@@ -1,29 +1,31 @@
 import { escapeHtml, format, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { createWriteStream } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pipeline } from "node:stream/promises";
-import { logPreviewFailure } from "./host-log.js";
+import { logPreviewFailure, inLanguagePreview } from "@molis-ai/molis-work-host-base";
 import { ActionError, pinProvider, isArtifactReferrersAction, platformErrorKind, objectLinkAt, type ActionReference, type BoundActionClient, type HostOfferedOriginalFile } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { BlobHandle } from "@molis-ai/molis-work-contracts/platform/asset-ref";
 import {
-  ARTIFACTS_PLUGIN_ID, ARTIFACTS_PROVIDER_ID, artifactsErrors, documentErrors, matchArtifactBrowserRoute, artifactsActions as artifactsContract, artifactVersionPath, importedFileOf, openArtifactOriginal,
-  type ArtifactFileImport, type ArtifactImportResult, type SubjectArtifactEmbed,
+  ARTIFACTS_PLUGIN_ID, ARTIFACTS_PROVIDER_ID, artifactsErrors, documentErrors, matchArtifactBrowserRoute, artifactsActions as artifactsContract, artifactVersionPath, importedFileOf,
+  type ArtifactFileImport, type ArtifactImportResult, type KeptOriginal, type SubjectArtifactEmbed,
 } from "@molis-ai/molis-work-module-artifacts";
 import { artifactWorkbench } from "@molis-ai/molis-work-app-workbench";
-import { artifactProducerSources, artifactContinuers, continuerReadsFile, type ArtifactTypeDeclaration } from "./artifact-type-registry.js";
+import { artifactProducerSources, artifactContinuers, continuerReadsFile, importedDocumentWarnings, type ArtifactTypeDeclaration, type ReadArtifactDisplay } from "./artifact-type-registry.js";
 import { renderFilePreviewHtml } from "@molis-ai/molis-work-design-system";
 import { IMPORTED_DOCUMENT_READ_TYPES, IMPORTED_DOCUMENT_TYPE, importedDocumentFile, isImportedDocumentVersion, type ArtifactReference, type ArtifactVersionRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { ActionProgressEvent, ArtifactCompareResult, ArtifactContinueResult, ArtifactReferrersResult, FileContent } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalWebActionClient } from "./local-web-actions.js";
-import { currentLocale, inLanguagePreview } from "./web-locale.js";
-import { importedDocumentWarnings, type ReadArtifactDisplay } from "./artifact-display-words.js";
+import { currentLocale } from "./web-locale.js";
+import { stageArtifact } from "./side-files-http.js";
+import type { UiFrameBlock } from "@molis-ai/molis-work-contracts/platform/ui";
 import { LOCAL_PAGE_CSP, requestHeader, sendLocalWebJson, sendLocalWebRefusal } from "./web-http.js";
 import { documentImports, readArtifactImportBody } from "./artifact-document-import.js";
+import { receiveFile } from "./received-file.js";
 import { responseAbortSignal } from "./web-entry-actions.js";
-import { answerPluginRouteStream } from "./plugin-route-stream.js";
-import { executorProviders, unavailableReason } from "./assistant/assistant-executor.js";
+import { answerPluginRouteStream } from "./plugin-route-operations.js";
+import { artifactHandoffExecutors } from "./assistant/assistant-executor.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import { PLACEMENT_PROVIDER_ID, placementActions as placementContract } from "@molis-ai/molis-work-contracts/services/placement";
 
@@ -39,6 +41,11 @@ export interface ArtifactHttpContext {
   readonly homeDirectory: string;
   /** The person's 成果库 actions for one import that comes with a file the Host received (`ActionCallContext.original_file`). */
   readonly offeredActions: (file: HostOfferedOriginalFile) => BoundActionClient;
+  /**
+   * An imported version's original over the inline size, which the 成果库 keeps as its own asset (batch 111-3b), opened for the person through the
+   * one asset reader (C-11, `openLibraryOriginal`); the version is one the person's `browser` read just answered.
+   */
+  readonly openOriginal: (version: ArtifactVersionRecord, original: Pick<KeptOriginal, "mime" | "sha256" | "size_bytes">, signal: AbortSignal) => Promise<BlobHandle>;
   /** A type owner's actions, bound with the permissions its preview declares (A4). */
   readonly ownerActions?: (permissions: readonly string[]) => BoundActionClient;
   /** The person's placement reading (`placement:read` only): where a pinned object that is no longer here was moved to. */
@@ -65,7 +72,7 @@ function continuersFor(version: ArtifactVersionRecord | null, projectId: string,
 
 function assertSupportedImportVersion(version: ArtifactVersionRecord | null): void {
   if (version?.artifact_type_id === IMPORTED_DOCUMENT_TYPE && !isImportedDocumentVersion(version)) {
-    throw documentErrors.unsupported_version(uiText.text("workbench.browser-ui.import-version-unsupported"));
+    throw documentErrors.unsupported_version("Unsupported import version", { key: "workbench.browser-ui.import-version-unsupported" });
   }
 }
 
@@ -174,7 +181,7 @@ export async function renderProjectArtifactContext(embeds: SubjectArtifactEmbed[
 function offeredFilename(raw: string | undefined): string {
   let name = "";
   try { name = decodeURIComponent(raw ?? "").trim(); } catch { name = ""; }
-  if (!name || name.length > 255 || /[\\/\u0000-\u001f]/u.test(name)) throw documentErrors.filename_invalid("文件名无效");
+  if (!name || name.length > 255 || /[\\/\u0000-\u001f]/u.test(name)) throw documentErrors.filename_invalid("Invalid import filename", { key: "workbench.artifacts.error.filename-invalid" });
   return name;
 }
 
@@ -191,7 +198,7 @@ async function importRawOriginal(request: IncomingMessage, response: ServerRespo
   const directory = await mkdtemp(join(tmpdir(), "molis-artifact-original-"));
   try {
     const path = join(directory, "original");
-    await pipeline(request, createWriteStream(path, { flags: "wx" }));
+    await receiveFile(request, path);
     const input: ArtifactFileImport = { source: "file", filename, original_file: { filename, mime } };
     const answer = async (on_progress?: (event: ActionProgressEvent) => void) => {
       const saved = await context.offeredActions({ path, install_id: ARTIFACTS_PLUGIN_ID }).invoke(artifactsActions.importFile, input, control, on_progress ? { on_progress } : undefined);
@@ -211,10 +218,10 @@ async function importArtifactJson(request: IncomingMessage, response: ServerResp
   // still validates the complete input before any business operation.
   const localFile = input.source === "file" && !Object.hasOwn(input, "url");
   if (!localFile && (typeof input.source !== "string" || !Object.hasOwn(await documentImports(context.homeDirectory, context.projectId), input.source))) {
-    throw documentErrors.source_invalid("请选择支持的文档来源");
+    throw documentErrors.source_invalid("Unsupported document source", { key: "workbench.artifacts.error.source-required" });
   }
   if (localFile && typeof input.content !== "string" && input.original_file === undefined) {
-    throw documentErrors.content_invalid("请选择要导入的文件");
+    throw documentErrors.content_invalid("No file selected for import", { key: "workbench.plugin-frame.choose-one-file" });
   }
   const answer = async (on_progress?: (event: ActionProgressEvent) => void) => {
     const transport = on_progress ? { on_progress } : undefined;
@@ -251,7 +258,7 @@ export function createLocalArtifactHttp() {
         const view = await context.actions.invoke(artifactsActions.read, { reference });
         assertSupportedImportVersion(view.selected);
         const continuer = continuersFor(view.selected, context.projectId, context.homeDirectory).find(item => item.plugin_id === body.plugin_id);
-        if (!view.selected || !continuer || !context.ownerActions) throw artifactsErrors.continue_unavailable("这一版不能在这个插件里继续");
+        if (!view.selected || !continuer || !context.ownerActions) throw artifactsErrors.continue_unavailable("Plugin cannot continue this version", { key: "workbench.artifacts.error.continue-unavailable" });
         const result = await context.ownerActions(continuer.action.action.permissions).invoke({ ...continuer.action, provider_id: continuer.plugin_id }, { artifact: view.selected }) as ArtifactContinueResult;
         sendLocalWebJson(response, 201, result);
         return true;
@@ -286,7 +293,7 @@ export function createLocalArtifactHttp() {
       if (!route) return false;
       const page = pluginPageRequest(request);
       if (page && (route.kind !== "detail" || requestHeader(request, "x-molis-work-fragment") !== "frame-block")) {
-        throw new ActionError("actions.forbidden", "插件页面无权读取此成果视图");
+        throw new ActionError("actions.forbidden", "Plugin page cannot read this artifact view", { text_key: "common.error.forbidden" });
       }
       page?.assertCurrent();
       if (route.kind === "file") {
@@ -295,12 +302,13 @@ export function createLocalArtifactHttp() {
           supported_types: IMPORTED_DOCUMENT_READ_TYPES });
         assertSupportedImportVersion(view.selected);
         const file = importedFileOf(view.selected);
-        const stream = file?.stored ? await openArtifactOriginal(context.homeDirectory, context.projectId, file.stored) : null;
-        if (!file || (file.stored && !stream)) throw artifactsErrors.file_missing(uiText.text("workbench.artifact-library-http.no-file"));
+        if (!view.selected || !file) throw artifactsErrors.file_missing("Artifact file missing", { key: "workbench.artifact-library-http.no-file" });
+        // An original over the inline size is the version's own asset, opened for the person; a missing or different one refuses the download.
+        const original = file.stored ? await context.openOriginal(view.selected, { mime: file.mime, ...file.stored }, responseAbortSignal(response)) : null;
         response.writeHead(200, { "content-type": file.mime, "cache-control": "no-store", "x-content-type-options": "nosniff",
           "content-security-policy": "default-src 'none'; sandbox",
           "content-disposition": `${file.inline ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(file.filename)}` });
-        if (file.stored) await pipeline(stream!, response); else response.end(file.bytes);
+        if (file.stored) await pipeline(original!.stream(), response); else response.end(file.bytes);
         return true;
       }
       if (route.kind === "export") {
@@ -327,6 +335,13 @@ export function createLocalArtifactHttp() {
         return true;
       }
       const selected = view.selected;
+      if (page) {
+        const label = selected && (await context.readArtifactDisplay([selected]))(selected)?.title;
+        page.assertCurrent();
+        response.setHeader("x-content-type-options", "nosniff");
+        sendLocalWebJson(response, 200, { kind: "artifact", version: stageArtifact(view, label ?? undefined) } satisfies UiFrameBlock);
+        return true;
+      }
       const fragment = requestHeader(request, "x-molis-work-fragment"), compact = fragment === "frame-block";
       const reference = selected && route.kind === "detail" ? { version_uuid: selected.version_uuid } : null;
       if (fragment === "artifact-reference-source") {
@@ -356,11 +371,8 @@ export function createLocalArtifactHttp() {
       const pluginInputs = reference && route.kind === "detail" && selected?.availability === "available" && selected.lifecycle_state !== "archived"
         ? (await context.actions.invoke(artifactsActions.pluginInputs, { reference }).catch(() => ({ inputs: [] }))).inputs : [];
       const handoffExecutors = route.kind === "detail" && selected?.availability === "available" && selected.lifecycle_state !== "archived"
-        ? executorProviders(await context.actions.discover().catch(() => []))
-          .filter(provider => unavailableReason(provider) === null)
-          .map(provider => ({ plugin_id: provider.plugin_id, title: provider.title }))
+        ? await artifactHandoffExecutors(context.actions, { homeDirectory: context.homeDirectory, projectId: context.projectId })
         : [];
-      page?.assertCurrent();
       response.writeHead(view.requested && !view.selected ? 404 : 200, {
         "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "vary": "x-molis-work-fragment",
         "content-security-policy": LOCAL_PAGE_CSP, "x-content-type-options": "nosniff",

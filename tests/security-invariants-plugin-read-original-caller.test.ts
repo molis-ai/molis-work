@@ -64,9 +64,9 @@ async function probeHome(t: TestContext) {
         { ...reread, handle: async () => { read(); await park("reread"); return read(); } },
         { ...journalRead, handle: async () => { await park("journal"); return { id: library.journal!.eventCursor() }; } },
         { ...command, handle: async (caller: ActionExecutionContext, input: { id: number }) => {
-          await library.transaction(async () => { await caller.beforeEffect(); await park("write"); }, tx => {
+          await library.transaction(tx => {
             tx.run("INSERT INTO bl943_notes(id) VALUES (?)", [input.id]);
-          });
+          }, { before: async () => { await caller.beforeEffect(); await park("write"); } });
           return { id: input.id };
         } },
       ] };
@@ -144,7 +144,7 @@ test("BL-read-check-generation a project membership change invalidates the same 
       project_id, permissions: ["bl943:read"], beforeEffect: async () => {},
       assert_authority_current() {
         if (!catalog.projectPluginMembership(project_id).plugins.includes(plugin_id))
-          throw new ActionError("actions.plugin_disabled", "Plugin no longer in this project");
+          throw new ActionError("actions.plugin_disabled", "Plugin no longer in this project", { text_key: "" });
       },
     };
     runInPluginAction({ ...instance, definition: origin, caller }, () => {

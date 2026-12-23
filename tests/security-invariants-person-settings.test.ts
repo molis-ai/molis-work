@@ -51,6 +51,8 @@ test("UPP-15 S-person-settings-private only the person on this machine and the p
     ["a plugin call carrying human principal", { audience: "plugin", principal: { kind: "human", entry: "workbench" }, plugin_install_id: INSTALL }],
     ["a plugin call carrying calling_plugin_uuid", { audience: "plugin", principal: { kind: "plugin", plugin_uuid: UNNAMED_TEST_PLUGIN }, calling_plugin_uuid: PLUGIN, plugin_install_id: INSTALL }],
     ["the person's call handed on by a plugin", { delegated_by: "other-install" }],
+    ["a person call from a scene binding", { judgment_use: { use_id: "s1" } } as Partial<ActionCallContext>],
+    ["a person call with calling_install_id", { calling_install_id: "other-install" }],
     ["its own background handed another plugin's call", { audience: "plugin", principal: { kind: "plugin", plugin_uuid: UNNAMED_TEST_PLUGIN }, plugin_install_id: INSTALL, delegated_by: "other-install" }],
     ["a runtime under the person's name", { principal: { kind: "assistant" } }],
   ];
@@ -216,4 +218,20 @@ test("PersonSettings set succeeds without expected_revision and with stale expec
   const psOwner = { install_id: "inst-1", plugin_id: "plugin-1" };
   assert.equal(personSettings.set(psCaller, psOwner, psDecl, "theme", "light").revision, 1);
   assert.equal(personSettings.set(psCaller, psOwner, psDecl, "theme", "dark", { expected_revision: 0 }).revision, 2);
+});
+
+test("PR-09 / P0-17: read-only, aborted, or revoked callers cannot write person settings", async t => {
+  const dir = await mkdtemp(join(tmpdir(), "person-settings-pr09-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const store = openPersonSettings(dir);
+  t.after(() => store.close());
+  const baseCaller = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], project_id: null } as const;
+  const aborted = new AbortController();
+  aborted.abort();
+  assert.throws(() => store.set({ ...baseCaller, query_only: true }, owner, declarations, "default_service", { provider: "ro" }), { code: "actions.forbidden" });
+  assert.throws(() => store.setMany({ ...baseCaller, query_only: true }, owner, declarations, [{ key: "default_service", value: { provider: "ro" } }]), { code: "actions.forbidden" });
+  assert.throws(() => store.remove({ ...baseCaller, query_only: true }, INSTALL, declarations, "default_service"), { code: "actions.forbidden" });
+  assert.throws(() => store.set({ ...baseCaller, signal: aborted.signal }, owner, declarations, "default_service", { provider: "aborted" }), { code: "actions.cancelled" });
+  assert.throws(() => store.set({ ...baseCaller, assert_authority_current: () => { throw new Error("REVOKED"); } }, owner, declarations, "default_service", { provider: "revoked" }), /REVOKED/);
+  assert.equal(store.list(person, INSTALL).length, 0);
 });

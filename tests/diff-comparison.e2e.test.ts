@@ -1,0 +1,133 @@
+import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import test from "node:test";
+import { promisify } from "node:util";
+import { DIFF_PLUGIN_ID } from "@molis-ai/molis-work-plugin-diff";
+import { GIT_PLUGIN_ID } from "@molis-ai/molis-work-plugin-git";
+import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
+import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
+import { serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
+import { setProjectDefaultFolder } from "./fixtures/project-directories-http.js";
+
+test("129-2 Diff opens the two pinned versions, escapes file content and refreshes without reading live edits", { timeout: 120_000 }, async t => {
+  const home = await serveHomeRuntime(t);
+  const { project_id } = await home.project("Shipping notes", [DIFF_PLUGIN_ID]);
+  const prefix = "/projects/" + project_id, directory = join(home.home, "shipping-notes");
+  await mkdir(directory);
+  const { workspace_id } = await setProjectDefaultFolder(home.web, project_id, directory);
+  const file = join(directory, "notes.txt");
+  const before = "Ship on Friday\n";
+  await writeFile(file, before);
+  await home.web.post(prefix + "/api/materials/capture", { workspace_id, path: ["notes.txt"],
+    fingerprint: createHash("sha256").update(before).digest("hex"), port: "before" });
+  const browser = await ChromeHarness.start(home.home, { executable: requiredHeadlessTestBrowser() });
+  assert.ok(browser);
+  try {
+    const page = await browser.page();
+    await page.viewport(1440, 900);
+    const frame = await pluginFrameBrowser(t, { sessionId: page.sessionId, command: browser.command.bind(browser),
+      on: browser.on.bind(browser), evaluate: <T = unknown>(expression: string) => page.evaluate<T>(expression) }, DIFF_PLUGIN_ID);
+    const next = prefix + "/?openPlugin=" + DIFF_PLUGIN_ID;
+    await page.command("Page.navigate", { url: home.origin + "/locale?lang=en&next=" + encodeURIComponent(next) });
+    await frame.waitFor("document.querySelector('[data-phase=waiting]')?.textContent.includes('Before')", 30_000);
+    assert.equal(await page.evaluate("!!document.querySelector('[data-companion-content]')"), false);
+    const materials = '[data-coding-companion=workbench][data-companion="' + DIFF_PLUGIN_ID + '"] [data-companion-open=materials]';
+    assert.equal(await frame.evaluate(`document.querySelector(${JSON.stringify(materials)})?.textContent.trim()`), "Open materials");
+    assert.doesNotMatch(await frame.evaluate<string>("document.body.innerText"), /diff\.stage\./);
+    const after = 'Ship <em>on Monday</em> </script><script>window.ran=true</script>';
+    await writeFile(file, after + "\n");
+    await frame.click(materials);
+    await page.wait("document.querySelector('[data-side-files-root]')?.checkVisibility()");
+    assert.equal(await page.evaluate("document.body.dataset.desktopSurface"), DIFF_PLUGIN_ID);
+    await page.click('[data-side-file] span[title="notes.txt"]');
+    await page.wait(`document.querySelector('[data-side-materials-window]')?.textContent.includes(${JSON.stringify(after)})`);
+    await page.click("[data-side-materials=pin]");
+    await page.click("[data-side-materials-menu] [data-port=after]");
+    await frame.waitFor("document.querySelector('[data-phase=ready] .mw-diff-rows')", 30_000);
+    const rows = "document.querySelector('.mw-diff-rows').textContent";
+    assert.ok(await frame.evaluate(rows + ".includes('Ship on Friday')"));
+    assert.ok(await frame.evaluate(rows + ".includes(" + JSON.stringify(after) + ")"));
+    assert.equal(await frame.evaluate("!!(window.ran || document.querySelector('.mw-diff-rows :is(em,script)'))"), false);
+    await writeFile(file, "Live only\n");
+    // Reading again brings the same fixed content, so what is on show stays as it is, with the reader's place in it.
+    await frame.evaluate(`(() => { const original = window.molisWorkRequest; window.reads = 0; window.firstRows = document.querySelector('.mw-diff-rows');
+      window.molisWorkRequest = Object.assign(async (...input) => { const answer = await original(...input); window.reads += 1; return answer; }, original); })()`);
+    await frame.click("[data-companion-refresh]");
+    await frame.waitFor("window.reads > 0 && document.querySelector('[data-companion]').getAttribute('aria-busy') === 'false'", 30_000);
+    assert.equal(await frame.evaluate("window.firstRows.isConnected"), true);
+    assert.ok(await frame.evaluate(rows + ".includes(" + JSON.stringify(after) + ")"));
+    assert.equal(await frame.evaluate(rows + ".includes('Live only')"), false);
+  } finally { await browser.close(); }
+});
+
+test("91B-3 Diff: the change pinned last is shown, the others are one press away, unchanged lines fold, and the layout and the patch are the reader's", { timeout: 100_000 }, async t => {
+  const home = await serveHomeRuntime(t);
+  const { project_id } = await home.project("Opening hours", [DIFF_PLUGIN_ID, GIT_PLUGIN_ID]);
+  const prefix = "/projects/" + project_id, directory = join(home.home, "shop");
+  await mkdir(directory);
+  const { workspace_id } = await setProjectDefaultFolder(home.web, project_id, directory);
+  const git = (...args: string[]) => promisify(execFile)("git", ["-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", ...args],
+    { cwd: directory, env: { ...process.env, GIT_DIR: undefined, GIT_WORK_TREE: undefined, GIT_INDEX_FILE: undefined } });
+  const lines = Array.from({ length: 40 }, (_, at) => `line ${at + 1}`), changed = lines.with(19, "open until ten").toSpliced(20, 0, "lamp on when it rains");
+  const put = async (name: string, rows: readonly string[]) => { const text = rows.join("\n") + "\n"; await writeFile(join(directory, name), text); return text; };
+  const pin = async (rows: readonly string[], port: string) => { const text = await put("hours.txt", rows);
+    await home.web.post(prefix + "/api/materials/capture", { workspace_id, path: ["hours.txt"], fingerprint: createHash("sha256").update(text).digest("hex"), port }); };
+  await put("till.txt", ["closed"]);
+  await git("init", "-b", "main"); await git("add", "."); await git("commit", "-m", "base");
+  await pin(lines, "before"); await pin(changed, "after");
+  await put("till.txt", ["open"]);
+  await home.web.post(prefix + `/api/plugins/${GIT_PLUGIN_ID}/diff`, { workspace_id, path: ["till.txt"], side: "worktree" });
+  const browser = await ChromeHarness.start(home.home, { executable: requiredHeadlessTestBrowser() });
+  assert.ok(browser);
+  try {
+    const page = await browser.page();
+    await page.viewport(1440, 900);
+    const { click, evaluate, waitFor } = await pluginFrameBrowser(t, { sessionId: page.sessionId, command: browser.command.bind(browser),
+      on: browser.on.bind(browser), evaluate: <T = unknown>(expression: string) => page.evaluate<T>(expression) }, DIFF_PLUGIN_ID);
+    await page.command("Page.navigate", { url: home.origin + "/locale?lang=en&next=" + encodeURIComponent(prefix + "/?openPlugin=" + DIFF_PLUGIN_ID) });
+    const group = (name: string) => `document.querySelector('.mw-diff-rows')?.closest('.mw-diff').dataset.group === '${name}'`;
+    const words = (selector: string) => evaluate<string[]>(`[...document.querySelectorAll(${JSON.stringify(selector)})].filter(node => node.checkVisibility()).map(node => node.textContent.trim().replace(/\\s+/g, ' '))`);
+
+    // Git's change was picked last, though the project's own choice is still the two file versions.
+    await waitFor(group("git-change-set"), 30_000);
+    assert.deepEqual(await words("[data-diff-source]"), ["File versions", "Git change"]);
+    assert.deepEqual(await words(".mw-diff-sides .mw-diff-path, .mw-diff-sides .mw-diff-counts"), ["till.txt", "+1 −1"]);
+    await click("[data-diff-source=snapshots]");
+    await waitFor(group("snapshots"));
+    assert.deepEqual(await words(".mw-diff-sides .mw-diff-path, .mw-diff-sides .mw-diff-counts"), ["hours.txt", "+2 −1"]);
+    assert.equal(await evaluate("document.querySelector('[data-diff-source=snapshots]').getAttribute('aria-pressed')"), "true");
+
+    // Three lines around a change stay; the rest opens in place, and stays open in the other layout.
+    const shownRows = () => evaluate<number>("[...document.querySelectorAll('.mw-diff-rows > li:not(.mw-diff-fold)')].filter(row => !row.hidden).length");
+    assert.deepEqual([await shownRows(), await words("[data-diff-unfold]")], [9, ["Show 16 unchanged lines", "Show 17 unchanged lines"]]);
+    await click("[data-diff-unfold]");
+    assert.deepEqual([await shownRows(), (await words("[data-diff-unfold]")).length], [25, 1]);
+    await click("[data-diff-layout=split]");
+    await waitFor("!!document.querySelector('.mw-diff-split')");
+    assert.deepEqual(await words("[data-diff-unfold]"), ["Show 17 unchanged lines"]);
+    assert.equal(await evaluate("(row => row.querySelector('.mw-diff-left').textContent + '|' + row.querySelector('.mw-diff-right').textContent)([...document.querySelectorAll('.mw-diff-split > li[data-kind=change]')][0])"), "−line 20|+open until ten");
+
+    await page.evaluate("Object.defineProperty(navigator, 'clipboard', { value: { writeText: async value => { window.copied = value; } } })");
+    await click("[data-diff-copy]");
+    await page.wait("typeof window.copied === 'string'");
+    assert.match(await page.evaluate<string>("window.copied"), /^--- a\/hours\.txt\n\+\+\+ b\/hours\.txt\n@@ -17,7 \+17,8 @@\n line 17\n line 18\n line 19\n-line 20\n\+open until ten\n\+lamp on when it rains\n line 21\n/u);
+
+    // Two columns do not fit a phone: the rows go back to one, and the choice returns with the room.
+    await page.viewport(390, 844);
+    await waitFor("!document.querySelector('.mw-diff-split') && !!document.querySelector('.mw-diff-rows')");
+    assert.deepEqual(await words("[data-diff-layout]"), []);
+    assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
+    await page.viewport(1440, 900);
+    await waitFor("!!document.querySelector('.mw-diff-split')");
+    // In one column already, nothing is redrawn when the room goes: the choice that no longer fits goes all the same.
+    await click("[data-diff-layout=unified]");
+    await waitFor("!document.querySelector('.mw-diff-split')");
+    await page.viewport(390, 844);
+    await waitFor("!document.querySelector('[data-diff-layouts]').checkVisibility()");
+    assert.deepEqual(await words("[data-diff-layout]"), []);
+  } finally { await browser.close(); }
+});

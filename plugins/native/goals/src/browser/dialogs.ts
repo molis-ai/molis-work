@@ -1,7 +1,8 @@
-import { GOALS_PLUGIN_ID } from "../identity.js";
+import type {} from "@molis-ai/molis-work-plugin-sdk/page-globals";
+import type { UiShowToastOptions } from "@molis-ai/molis-work-contracts/platform/ui";
 import { GOALS_PLUGIN_API } from "../plugin-api.js";
-import { elementOf, messageOf } from "./dom.js";
-import type { Route } from "./types.js";
+import { composing } from "@molis-ai/molis-work-plugin-sdk/browser";
+import type { Route } from "./dom.js";
 
 export interface DialogsHost {
   readonly dialog: HTMLDialogElement | null;
@@ -12,6 +13,11 @@ export interface DialogsHost {
   readonly clearCollectionUiState: () => void;
   readonly clearCurrentGoalUiState: () => void;
   readonly navigate: (url: string) => void;
+  readonly selectGoal: (goalId: string) => Promise<unknown> | unknown;
+  readonly showToast: (message: string, options?: boolean | UiShowToastOptions) => void;
+  readonly showError: (fallback: string, error: unknown) => void;
+  /** A Goal left the trash: the page goes back to the list it was opened from. */
+  readonly restored: (goalId: string) => void;
 }
 
 /** What the create form held when the board was drawn again, so the redraw keeps it. */
@@ -30,14 +36,14 @@ const textField = (form: HTMLFormElement | null, name: string) => {
 
 /** The create and trash dialogs of the Goals page. */
 export function dialogsClient(host: DialogsHost) {
-  const { dialog, form, route, refreshBoard, updateRelationPreviews, clearCollectionUiState, clearCurrentGoalUiState, navigate } = host;
+  const { dialog, form, route, refreshBoard, updateRelationPreviews, clearCollectionUiState, clearCurrentGoalUiState, showToast } = host;
   const formError = document.querySelector<HTMLElement>("[data-create-error]");
   const trashDialog = document.querySelector<HTMLDialogElement>("[data-goal-trash-dialog]");
   const trashForm = document.querySelector<HTMLFormElement>("[data-goal-trash-form]");
   const trashError = document.querySelector<HTMLElement>("[data-goal-trash-error]");
   const trashSubmit = document.querySelector<HTMLButtonElement>("[data-goal-trash-submit]");
   const trashReason = () => textField(trashForm, "reason");
-  let trashIntent: { goalId: string; goalTitle: string; trashed: boolean } | null = null;
+  let trashIntent: { goalId: string; goalTitle: string } | null = null;
   let trashTrigger: HTMLElement | null = null;
   let trashPending = false;
   const setText = (selector: string, text: string) => {
@@ -49,7 +55,7 @@ export function dialogsClient(host: DialogsHost) {
     trashForm?.setAttribute("aria-busy", String(pending));
     if (trashSubmit) {
       trashSubmit.disabled = pending;
-      trashSubmit.textContent = pending ? globalThis.t.text("goals.dialogs-client.saving") : globalThis.t.text(trashIntent?.trashed ? "goals.dialogs-client.move-trash" : "goals.dialogs-client.restore-goal-tree");
+      trashSubmit.textContent = globalThis.t.text(pending ? "goals.dialogs-client.saving" : "goals.dialogs-client.move-trash");
     }
     const reason = trashReason();
     if (reason) reason.readOnly = pending;
@@ -94,10 +100,11 @@ export function dialogsClient(host: DialogsHost) {
     // dialog was opened from, is the way back on a Goal's page (the package's own convention when an original entry is
     // lost; the work view shows the Goal's info open, without its summary), and a list page without one falls to a
     // genuinely usable create entry.
-    const info = goalId ? document.querySelector('[data-goal-view="' + CSS.escape(goalId) + '"] .goal-info-actions > [data-event-reader="description"]') : null;
+    const info = goalId ? document.querySelector('[data-goal-view="' + CSS.escape(goalId) + '"] [data-goal-requirements-entry]') : null;
     (shown(back) || shown(info) || shown(document.querySelector("[data-open-create]")))?.focus({ preventScroll: true });
   };
-  const openGoalTrashDialog = (trigger: HTMLElement, trashed: boolean) => {
+  /** Moving a Goal to the trash says what it pauses and takes an optional reason; restoring needs no dialog (`restoreGoal`). */
+  const openGoalTrashDialog = (trigger: HTMLElement) => {
     if (!trashDialog || !trashForm || trashPending) return;
     const goalId = String(trigger.dataset.goalId || "").trim();
     const goalTitle = String(trigger.dataset.goalTitle || goalId).trim();
@@ -107,31 +114,21 @@ export function dialogsClient(host: DialogsHost) {
     // entry outside one never closes an outer fold such as the Goal information disclosure.
     const menu = trigger.closest<HTMLDetailsElement>("details.goal-more");
     trashTrigger = shown(menu && menu.querySelector(":scope > summary")) || shown(trigger);
-    trashIntent = { goalId, goalTitle, trashed };
+    trashIntent = { goalId, goalTitle };
     if (trashError) {
       trashError.hidden = true;
       trashError.textContent = "";
     }
     const reason = trashReason();
     if (reason) reason.value = "";
-    setText("[data-goal-trash-title]", trashed ? globalThis.t.text("goals.dialogs-client.move-trash") : globalThis.t.text("goals.dialogs-client.restore-goal"));
-    setText("[data-goal-trash-description]", trashed
-      ? globalThis.t.text("goals.dialogs-client.confirm-goal-action")
-      : globalThis.t.text("goals.dialogs-client.confirm-restoring-goal-everyday-goal-tree"));
+    setText("[data-goal-trash-title]", globalThis.t.text("goals.dialogs-client.move-trash"));
+    setText("[data-goal-trash-description]", globalThis.t.text("goals.dialogs-client.confirm-goal-action"));
     setText("[data-goal-trash-target-title]", goalTitle);
     setText("[data-goal-trash-target-id]", goalId);
-    setText("[data-goal-trash-note]", trashed
-      ? globalThis.t.text("goals.dialogs-client.can-be-undone-goal-history-kept-currently-active")
-      : globalThis.t.text("goals.dialogs-client.restore-does-not-create-new-goal-does-not"));
-    setText("[data-goal-trash-reason-label]", trashed ? globalThis.t.text("goals.dialogs-client.why-move") : globalThis.t.text("goals.dialogs-client.why-restore"));
-    if (reason) reason.placeholder = trashed
-      ? globalThis.t.text("goals.dialogs-client.say-why-goal-should-leave-everyday-list-now")
-      : globalThis.t.text("goals.dialogs-client.say-why-goal-should-come-back-now");
-    if (trashSubmit) {
-      trashSubmit.classList.toggle("mw-btn--danger", trashed);
-      trashSubmit.classList.toggle("mw-btn--primary", !trashed);
-      trashSubmit.textContent = trashed ? globalThis.t.text("goals.dialogs-client.move-trash") : globalThis.t.text("goals.dialogs-client.restore-goal-tree");
-    }
+    setText("[data-goal-trash-note]", globalThis.t.text("goals.dialogs-client.can-be-undone-goal-history-kept-currently-active"));
+    setText("[data-goal-trash-reason-label]", globalThis.t.text("goals.dialogs-client.why-move"));
+    if (reason) reason.placeholder = globalThis.t.text("goals.dialogs-client.say-why-goal-should-leave-everyday-list-now");
+    if (trashSubmit) trashSubmit.textContent = globalThis.t.text("goals.dialogs-client.move-trash");
     // The menu that offered this action must not stay open: the host rightly reads an open menu as an active
     // interaction and skips the board refresh a close settles on. Only the nearest menu fold closes — the Goal
     // information fold above it stays as it is — and its summary, the visible way back, takes the focus so the
@@ -165,32 +162,61 @@ export function dialogsClient(host: DialogsHost) {
     trashError.hidden = true;
     const intent = { ...trashIntent };
     setTrashPending(true);
-    let redirecting = false;
     try {
       const result = await molisWorkRequest<{ status?: string }>(route(GOALS_PLUGIN_API + "/goals/" + encodeURIComponent(intent.goalId) + "/trash"), {
         method: "POST",
-        body: {
-          trashed: intent.trashed,
-          reason,
-        },
+        body: { trashed: true, reason },
         fallback: globalThis.t.text("goals.dialogs-client.action-failed"),
       });
-      const expected = intent.trashed
-        ? ["trashed", "already_trashed"]
-        : ["restored", "already_active"];
-      if (!expected.includes(String(result?.status))) throw new Error(globalThis.t.text("goals.dialogs-client.molis-work-returned-unrecognized-trash-state"));
-      redirecting = true;
-      // Navigation replaces the page, so the trigger is dropped here and no focus is restored on the way out.
+      if (!["trashed", "already_trashed"].includes(String(result?.status))) throw new Error(globalThis.t.text("goals.dialogs-client.molis-work-returned-unrecognized-trash-state"));
+      // Close and refresh in place so side-panel / [data-surface-host] views never lock on dropped navigate-own messages (129-2).
       trashTrigger = null;
       trashDialog?.close();
+      trashIntent = null;
       clearCollectionUiState();
-      navigate(route((intent.trashed ? "/trash/goals/" : "/goals/") + encodeURIComponent(intent.goalId)));
+      host.restored(intent.goalId);
+      void refreshBoard(true);
     } catch (error) {
-      trashError.textContent = messageOf(error) || globalThis.t.text("goals.dialogs-client.action-failed-check-try-again");
+      molisWorkRequest.show(trashError, error, globalThis.t.text("goals.dialogs-client.action-failed-check-try-again"));
       trashError.hidden = false;
     } finally {
-      if (!redirecting) setTrashPending(false);
+      setTrashPending(false);
     }
+  };
+
+  // Restoring from the trash takes effect at once and offers its undo (UXP-09): it loses nothing, so it asks for nothing.
+  const postTrash = (goalId: string, trashed: boolean) => molisWorkRequest<{ status?: string }>(route(GOALS_PLUGIN_API + "/goals/" + encodeURIComponent(goalId) + "/trash"), {
+    method: "POST", body: { trashed, reason: "" }, fallback: globalThis.t.text("goals.dialogs-client.action-failed"),
+  });
+  let restoring = false;
+  const restoreGoal = async (trigger: HTMLElement) => {
+    const goalId = String(trigger.dataset.goalId || "").trim();
+    const goalTitle = String(trigger.dataset.goalTitle || goalId).trim();
+    if (!goalId || restoring) return;
+    restoring = true;
+    const work = async () => {
+      const result = await postTrash(goalId, false);
+      if (!["restored", "already_active"].includes(String(result?.status))) throw new Error(globalThis.t.text("goals.dialogs-client.molis-work-returned-unrecognized-trash-state"));
+    };
+    try {
+      await (window.molisBusy ? window.molisBusy(trigger, work) : work());
+    } catch (error) {
+      restoring = false;
+      host.showError(globalThis.t.text("goals.dialogs-client.action-failed-check-try-again"), error);
+      return;
+    }
+    restoring = false;
+    clearCollectionUiState();
+    host.restored(goalId);
+    void refreshBoard();
+    showToast(globalThis.t.text("goals.dialogs-client.restored-title", { title: goalTitle }), {
+      tone: "success",
+      undo: () => {
+        void postTrash(goalId, true).then(() => refreshBoard(), (error: unknown) => {
+          host.showError(globalThis.t.text("goals.dialogs-client.action-failed-check-try-again"), error);
+        });
+      },
+    });
   };
 
   const composeExample = dialog?.querySelector<HTMLElement>("[data-create-example]");
@@ -271,10 +297,6 @@ export function dialogsClient(host: DialogsHost) {
     prepareCompose();
     requestAnimationFrame(() => titleField()?.focus());
   };
-  document.addEventListener("molis-work:select-item", (event) => {
-    const detail = (event as CustomEvent<{ panel?: string } | undefined>).detail;
-    if (detail?.panel === "create-dialog" && elementOf(event)?.closest?.('[data-plugin-owner="' + GOALS_PLUGIN_ID + '"]')) openCreate();
-  }, true);
   const handleGoalDialogClick = (target: Element) => {
     if (target.closest("[data-open-create]")) {
       openCreate();
@@ -287,12 +309,12 @@ export function dialogsClient(host: DialogsHost) {
     }
     const trashAction = target.closest<HTMLElement>("[data-open-goal-trash]");
     if (trashAction) {
-      openGoalTrashDialog(trashAction, true);
+      openGoalTrashDialog(trashAction);
       return true;
     }
     const restoreAction = target.closest<HTMLElement>("[data-open-goal-restore]");
     if (restoreAction) {
-      openGoalTrashDialog(restoreAction, false);
+      void restoreGoal(restoreAction);
       return true;
     }
     if (target.closest("[data-close-goal-trash]")) {
@@ -328,25 +350,33 @@ export function dialogsClient(host: DialogsHost) {
       try {
         const key = form.dataset.idempotencyKey || (globalThis.crypto?.randomUUID?.() || (String(Date.now()) + Math.random()));
         form.dataset.idempotencyKey = key;
-        const result = await molisWorkRequest<{ goal_path: string }>(route(GOALS_PLUGIN_API + "/goals"), {
+        const result = await molisWorkRequest<{ goal_path?: string; goal?: { goal_id?: string } }>(route(GOALS_PLUGIN_API + "/goals"), {
           method: "POST",
           body: { ...payload, idempotency_key: key },
           fallback: globalThis.t.text("goals.dialogs-client.create-failed"),
         });
         delete form.dataset.idempotencyKey;
         clearCurrentGoalUiState();
-        // The reply names the Goal inside Goals' own pages; the project prefix is the page's to join (BL-386).
-        navigate(route(result.goal_path));
+        form.reset();
+        syncExample();
+        dialog?.close();
+        const createdId = result?.goal?.goal_id
+          || (typeof result?.goal_path === "string" ? decodeURIComponent(result.goal_path.replace(/^\/goals\//, "")) : "");
+        // Refresh and select in place so side-panel / [data-surface-host] views never lock on dropped navigate-own messages (129-2).
+        await refreshBoard(true);
+        if (createdId) await host.selectGoal(createdId);
       } catch (error) {
         if (formError) {
-          formError.textContent = messageOf(error) || globalThis.t.text("goals.dialogs-client.create-failed-retry");
+          molisWorkRequest.show(formError, error, globalThis.t.text("goals.dialogs-client.create-failed-retry"));
           formError.hidden = false;
         }
+      } finally {
         if (submit) submit.disabled = false;
       }
     });
   };
   const handleGoalDialogEscape = (event: KeyboardEvent) => {
+    if (composing(event)) return;
     if (event.key === "Escape" && dialog?.open) {
       dialog.close();
       void refreshBoard();

@@ -1,9 +1,87 @@
 import { canonicalJsonText, isRecord } from "./json-value.js";
 import { isId, isOutputPath, isText } from "./action-declarations.js";
-import { readerKinds } from "./context-declarations.js";
-import { schemaFields, schemaPathExists } from "./schema-paths.js";
-import { workExecutorSetProblems } from "./work-executor-declarations.js";
+import { readerKinds } from "./source-declarations.js";
+import { workExecutorSetProblems } from "./service-declarations.js";
 import { TRUSTED_REVIEW_OWNER_DRAFT_INPUT_SCHEMA, TRUSTED_REVIEW_OWNER_INPUT_SCHEMA } from "@molis-ai/molis-work-contracts/services/project-approvals";
+
+// Where a dotted path, or a field name, is found in an action's input or output schema. The cross-reference checks
+// (`action-cross-references.ts`) ask this when a declaration points into a schema: an undo input read from the command's output,
+// a job id, a status field, a result object. Only what a schema says outright counts, so a plugin that points into an open object
+// (`{ "type": "object" }`) has to describe the field first. Not exported from the package.
+//
+// Read: `properties`; the branches `allOf`, `anyOf` and `oneOf` (a name found in any branch counts); and a `$ref` that points inside
+// the same schema (`#`, `#/definitions/…`, `#/$defs/…`). Nothing else: `patternProperties`, `additionalProperties`, `if`/`then`,
+// and a `$ref` to another document are not followed.
+
+type Schema = Record<string, unknown>;
+
+/** A schema that applies at one level of a value, and whether it applies to every value (not just to one branch of an `anyOf`). */
+interface Level { readonly schema: Schema; readonly always: boolean }
+
+const BRANCHES = ["allOf", "anyOf", "oneOf"] as const;
+
+/** Whether `path` (names joined by dots) leads to a property the schema declares. A missing schema declares nothing. */
+export function schemaPathExists(schema: unknown, path: string): boolean {
+  return isSchema(schema) && path.length > 0 && reaches(schema, schema, path.split("."));
+}
+
+/** The names a schema declares at its top level, and the ones it requires of every value (`anyOf`/`oneOf` require nothing). */
+export function schemaFields(schema: unknown): { properties: string[]; required: string[] } {
+  const levels = isSchema(schema) ? [...levelsOf(schema, schema, new Map(), true)] : [];
+  return {
+    properties: [...new Set(levels.flatMap(level => isSchema(level.schema.properties) ? Object.keys(level.schema.properties) : []))],
+    required: [...new Set(levels.filter(level => level.always).flatMap(level => strings(level.schema.required)))],
+  };
+}
+
+function reaches(root: Schema, schema: Schema, segments: readonly string[]): boolean {
+  const [name, ...rest] = segments;
+  return [...levelsOf(root, schema, new Map(), true)].some(({ schema: level }) => {
+    if (!isSchema(level.properties) || !Object.hasOwn(level.properties, name!)) return false;
+    const next = level.properties[name!];
+    return rest.length === 0 || (isSchema(next) && reaches(root, next, rest));
+  });
+}
+
+/** The schema and every schema it stands for at the same level: what its `$ref` leads to and its branches. */
+function* levelsOf(root: Schema, schema: Schema, seen: Map<Schema, boolean>, always: boolean): Generator<Level> {
+  // A reference first met through an optional branch can later be mandatory in an allOf.
+  if (seen.has(schema) && (!always || seen.get(schema))) return;
+  seen.set(schema, always);
+  yield { schema, always };
+  const target = typeof schema.$ref === "string" ? internalRef(root, schema.$ref) : undefined;
+  if (target) yield* levelsOf(root, target, seen, always);
+  for (const branch of BRANCHES) {
+    const members = Array.isArray(schema[branch]) ? schema[branch] as unknown[] : [];
+    for (const member of members) if (isSchema(member)) yield* levelsOf(root, member, seen, always && branch === "allOf");
+  }
+}
+
+/** The schema a `$ref` such as `#/definitions/note` names inside `root`, or nothing when it names anything else. */
+function internalRef(root: Schema, ref: string): Schema | undefined {
+  if (ref === "#") return root;
+  if (!ref.startsWith("#/")) return undefined;
+  let node: unknown = root;
+  for (const part of ref.slice(2).split("/")) {
+    const name = decodePointer(part);
+    if (!isSchema(node) || !Object.hasOwn(node, name)) return undefined;
+    node = node[name];
+  }
+  return isSchema(node) ? node : undefined;
+}
+
+function decodePointer(part: string): string {
+  try { return decodeURIComponent(part).replaceAll("~1", "/").replaceAll("~0", "~"); }
+  catch { return part; }
+}
+
+function strings(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
+}
+
+function isSchema(value: unknown): value is Schema {
+  return !!value && typeof value === "object" && !Array.isArray(value);
+}
 
 // The checks a group of action declarations gets as a whole: the actions one declaration points at (the undo command, the job's
 // status query, the targets of fragment and subject options) must be declared in the same group, as the kind of action the
@@ -25,8 +103,11 @@ interface Declared {
   readonly operation: unknown;
   readonly action: Record<string, unknown>;
 }
+
 type DeclaredGroup = ReadonlyMap<string, Declared>;
+
 type Pointer = Record<string, unknown> & { readonly capability_id: string };
+
 /** One option of a fragment or subject query, read far enough to say which action it points at. */
 interface Option { readonly offerId: string; readonly ref: string; readonly target: Declared | undefined; readonly subjectKinds: unknown }
 
@@ -43,11 +124,15 @@ export function inspectActionCrossReferences(definitions: unknown): string[] {
     ...resultSubjectProblems(source),
     ...composerKindProblems(source, readable),
     ...trustedReviewReaderProblems(source, group),
+    ...jobReportPathProblems(source),
   ]), ...workExecutorSetProblems([...group.values()])];
 }
 
 function trustedReviewReaderProblems(source: Declared, group: DeclaredGroup): string[] {
-  const ref = source.action.trusted_decision_request;
+  const ref = source.action.trusted_decision_request, sends = source.action.trusted_send;
+  if (isRecord(sends) && ![sends.action, sends.input].every(path => typeof path === "string" && schemaPathExists(source.action.input_schema, path))) {
+    return [`能力 ${source.key} 点头放行的那次外发，动作或输入的位置不在本动作的输入合同里`];
+  }
   if (!isRecord(ref) || !isPointer(ref)) return [];
   const reader = group.get(referenceText(ref)), audiences = reader?.action.audiences;
   if (reader?.operation === "query" && reader.action.scope === "project" && Array.isArray(audiences) && audiences.includes("user")
@@ -120,6 +205,14 @@ function backgroundJobProblems(source: Declared, group: DeclaredGroup): string[]
   if (target && !schemaPathExists(target.action.input_schema, input as string)) problems.push(`能力 ${source.key} 的状态查询输入位置 ${input} 不在 ${ref} 的输入合同里`);
   if (target && !schemaPathExists(target.action.output_schema, state as string)) problems.push(`能力 ${source.key} 的状态位置 ${state} 不在 ${ref} 的输出合同里`);
   return problems;
+}
+
+/** A status query reads its own answer to a person through these paths (`job_report`), so each is in its output. */
+function jobReportPathProblems(source: Declared): string[] {
+  const report = source.action.job_report;
+  if (!isRecord(report)) return [];
+  const paths = [report.state, report.title, report.steps, isRecord(report.open) ? report.open.id : undefined].filter(isOutputPath) as string[];
+  return paths.filter(path => !schemaPathExists(source.action.output_schema, path)).map(path => `能力 ${source.key} 的任务说明位置 ${path} 不在本次输出的合同里`);
 }
 
 // ---- the actions fragment and subject options point at ----------------------------------------------------------------------
@@ -209,4 +302,5 @@ function composerKindProblems(source: Declared, readable: ReadonlySet<string>): 
 // ---- small guards -----------------------------------------------------------------------------------------------------------
 
 function isPointer(value: Record<string, unknown>): value is Pointer { return isId(value.capability_id); }
+
 function referenceText(pointer: Pointer): string { return `${pointer.capability_id}`; }

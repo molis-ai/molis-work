@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { ActionCallContext, ActionDefinition, ActionExecutionContext, ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionSchemaAccepts, assertActionInput, compileActionSchema, createActionSchemaCompiler, freezeActionDeclaration } from "../packages/kernel/dist/action-schema.js";
 import { ActionService, checkCatalogActionSchemas, freezeCatalogActions } from "@molis-ai/molis-work-kernel";
 
 const dialects = ["http://json-schema.org/draft-07/schema#", "https://json-schema.org/draft/2020-12/schema"];
 const rootId = "https://schema.test/record";
 const valueId = "https://schema.test/value";
-const invalidSchema = { code: "actions.schema_invalid" };
+const invalidSchema = { code: "actions.schema_invalid", text_key: "common.error.invalid" };
 
 test("BFP-04 scene compatibility reads a mutable property of a shallow-frozen schema", () => {
   const item = { type: "string" };
@@ -23,6 +23,15 @@ test("a number in a schema is a finite one: what JSON reads from 1e400 is neithe
     const validate = createActionSchemaCompiler()({ type: "object", properties: { version: { type, minimum: 0 } }, required: ["version"] });
     assert.equal(validate(JSON.parse('{"version":3}')), true);
     assert.equal(validate(JSON.parse('{"version":1e400}')), false);
+  }
+});
+
+test("G-11: a field's own word is an annotation in both dialects: it says nothing of the value, and anything but a text reference is refused", () => {
+  for (const $schema of [undefined, "https://json-schema.org/draft/2020-12/schema"]) {
+    const schema = (title_text: unknown) => ({ ...($schema ? { $schema } : {}), type: "object", properties: { note: { type: "string", title: "Note", title_text } } }) as ActionSchema;
+    const validate = compileActionSchema(schema({ key: "shelf.field.note" }));
+    assert.deepEqual([validate({ note: "x" }), validate({ note: 1 })], [true, false]);
+    assert.throws(() => compileActionSchema(schema("shelf.field.note")), { code: "actions.schema_invalid" });
   }
 });
 
@@ -224,12 +233,21 @@ test("a registration check refuses exactly what a full compile refuses, with the
     { $schema: dialects[0], type: "array", prefixItems: [{ type: "string" }] },
     { $schema: dialects[1], type: "object", properties: { a: { $id: "https://schema.test/a" }, b: { $id: "https://schema.test/a" } } },
   ];
-  const message = (run: () => unknown) => { try { run(); } catch (error) { return (error as { code: string; message: string }); } return undefined; };
+  const refusal = (run: () => unknown) => {
+    try { run(); } catch (error) {
+      assert.ok(error instanceof ActionError);
+      assert.equal(error.code, invalidSchema.code);
+      assert.equal(error.text_key, invalidSchema.text_key);
+      return error;
+    }
+    assert.fail("Expected a schema refusal");
+  };
   for (const schema of refused) {
-    const checked = message(() => createActionSchemaCompiler()(schema)), compiled = message(() => compileActionSchema(schema));
-    assert.ok(compiled, `${JSON.stringify(schema)} is refused by a full compile`);
+    const checked = refusal(() => createActionSchemaCompiler()(schema)), compiled = refusal(() => compileActionSchema(schema));
     assert.deepEqual({ ...checked }, { ...compiled }, JSON.stringify(schema));
-    assert.equal(checked?.message, compiled.message);
+    assert.equal(checked.message, compiled.message);
+    assert.ok(checked.cause instanceof Error && compiled.cause instanceof Error);
+    assert.equal(checked.cause.message, compiled.cause.message);
   }
 });
 
@@ -323,4 +341,15 @@ test("conditional fields survive projection and nullable containers still check 
   const array = (type: string) => ({ type: ["array", "null"], items: { type } });
   assert.equal(actionSchemaAccepts(array("integer"), array("string")), false);
   assert.equal(actionSchemaAccepts(array("number"), array("integer")), true);
+});
+
+// 62-4B-1d (decision 90): a refused input names the fields that broke which rule as data, so no reader parses the message to find them.
+test("a refused input carries which fields broke which rule in its details, paths and keywords only, never the values", () => {
+  const schema = { type: "object", required: ["title"], properties: { title: { type: "string" }, count: { type: "integer", maximum: 3 } } } as ActionSchema;
+  let refused: unknown;
+  try { assertActionInput(schema, { count: 9 }); } catch (error) { refused = error; }
+  assert.ok(refused instanceof ActionError && refused.code === "actions.input_invalid");
+  const fields = refused.details?.fields as { path: string; rule: string }[];
+  assert.deepEqual([...fields].sort((a, b) => a.path.localeCompare(b.path)), [{ path: "/", rule: "required" }, { path: "/count", rule: "maximum" }]);
+  assert.ok(fields.every(field => Object.keys(field).sort().join() === "path,rule"), "nothing of what was sent");
 });

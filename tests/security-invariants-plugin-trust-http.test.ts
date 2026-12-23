@@ -32,7 +32,7 @@ async function setup(t: Parameters<typeof residentManagement>[0]) {
 test("RAC-407 the plugin routes need the control token, take only the steps they name, and drop a body that says who the person is", { timeout: 240_000 }, async t => {
   const env = await setup(t);
   const bundle = codeBundle(packageAuthor());
-  const control = ["installed/disable", "installed/enable", "installed/uninstall"];
+  const control = ["installed/disable", "installed/enable", "installed/uninstall", "installed/restore"];
   for (const step of ["install/preview", "install/confirm", ...control]) {
     assert.equal((await env.send(`/api/plugin-trust/${step}`, { body: { bundle }, headers: { "x-molis-work-control-token": undefined } })).status >= 400, true, `${step} without the control token`);
     assert.equal((await env.send(`/api/plugin-trust/${step}`, { body: { bundle }, headers: { origin: "http://127.0.0.1:1" } })).status >= 400, true, `${step} from another origin`);
@@ -91,7 +91,7 @@ test("BL910-03 S-103 the person's install preview lists an installed package's t
   assert.equal(existsSync(join(env.home, "plugin-packages")), false, "no kept package");
 });
 
-test("BL623-08 S-84 the project's 插件 page switches a signed plugin off and on and takes it off, as the person: each step is read back in the overview", sandboxTimeout, async t => {
+test("BL623-08 S-84 the project's 插件 page switches a signed plugin off and on and takes it off, as the person, and a preinstalled one the same way: each step is read back in the overview", sandboxTimeout, async t => {
   const env = await setup(t);
   const bundle = codeBundle(packageAuthor());
   const preview = await env.send<{ preview_id: string }>("/api/plugin-trust/install/preview", { body: { bundle } });
@@ -110,7 +110,31 @@ test("BL623-08 S-84 the project's 插件 page switches a signed plugin off and o
   assert.equal((await step("uninstall", { keep_data: true })).body.code, "actions.input_invalid", "taking it off names the row's installation");
   assert.deepEqual((await step("uninstall", { keep_data: true, target })).body, { plugin_id: PACKAGE_PLUGIN_ID, state: "uninstalled" });
   assert.equal(await row(), undefined, "it is gone from the overview");
-  assert.equal((await step("disable", { plugin_id: GOALS_PLUGIN_ID })).body.code, "plugin.state_invalid", "a plugin that did not come from a signed package is not touched");
+  assert.equal((await step("disable")).body.code, "plugin.state_invalid", "a plugin that is not installed here is not touched");
+  // 129-6 ⑤a (user 2026-12-18, R3 and F1): a preinstalled plugin is switched off, on and taken off through the same door, read back the same way,
+  // and each step holds at once for its actions (C-09): off, a call is refused and writes nothing; on, it answers; taken off, it is refused.
+  const goals = async () => (await env.overview()).plugins.find(item => item.plugin_id === GOALS_PLUGIN_ID);
+  const shipped = (name: string, body: Record<string, unknown> = {}) => step(name, { plugin_id: GOALS_PLUGIN_ID, ...body });
+  const person = await env.host.localPersonContext(env.reference);
+  const call = (capability_id: string, input: unknown) => env.host.actionClient(env.reference).invoke(person, { capability_id, provider_id: GOALS_PLUGIN_ID }, input);
+  const write = (key: string) => call("goals.board.initialize", { idempotency_key: key });
+  assert.ok(await call("goals.resume.summary", {}), "it answers while it runs");
+  assert.deepEqual((await shipped("disable")).body, { plugin_id: GOALS_PLUGIN_ID, state: "disabled" });
+  const off = await goals(); assert.equal(off?.state, "disabled");
+  let facts = (await env.facts()).length;
+  await assert.rejects(write("after-disable"), { code: "actions.plugin_disabled" }, "switched off, its write is refused at once");
+  assert.equal((await env.facts()).length, facts, "and writes nothing");
+  assert.equal((await shipped("enable")).body.code, "actions.input_invalid", "a project enable cannot skip the release seen by settings");
+  assert.deepEqual((await shipped("enable", { expected_installation: projectInstallation(off!) })).body, { plugin_id: GOALS_PLUGIN_ID, state: "running" });
+  assert.ok(await call("goals.resume.summary", {}), "switched on again, it answers");
+  const listed = (await goals())?.uninstall_target;
+  assert.ok(listed, "its row names the installation an uninstall takes off, as any plugin's does");
+  assert.equal((await shipped("uninstall", { keep_data: true })).body.code, "actions.input_invalid", "taking it off names the row's installation");
+  assert.deepEqual((await shipped("uninstall", { keep_data: true, target: listed })).body, { plugin_id: GOALS_PLUGIN_ID, state: "uninstalled" });
+  assert.equal(await goals(), undefined, "it is gone from the overview");
+  facts = (await env.facts()).length;
+  await assert.rejects(write("after-uninstall"), { code: "actions.missing" }, "taken off, its write is refused");
+  assert.equal((await env.facts()).length, facts, "and writes nothing");
 });
 
 test("RAC-409 taking an agreement back through the settings door writes revoked_at, and the overview shows it as revoked", sandboxTimeout, async t => {

@@ -3,8 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { collectRuntimeDependencies, removedByOverrides } from "../apps/local-host/src/installer/home-dependencies.ts";
-import type { RuntimeDependencyPackage } from "../apps/local-host/src/installer/home-contract.ts";
+import { collectRuntimeDependencies, removedByOverrides, type RuntimeDependencyPackage } from "@molis-ai/molis-work-service-installer/testing";
 
 const root = fileURLToPath(new URL("../package.json", import.meta.url));
 
@@ -15,11 +14,25 @@ function walk(dependencies: readonly RuntimeDependencyPackage[], visit: (depende
   }
 }
 
-test("Pages 与 Feed 共用一份 htmlparser2，不能平铺的另一主版本留在需要它的包下面", async () => {
+test("Pages and Feed share htmlparser2 when collected together, and ship outside the application dependency tree", async () => {
+  const metadata = JSON.parse(readFileSync(root, "utf8")) as { devDependencies: Record<string, string> };
+  const plugins = ["@molis-ai/molis-work-plugin-pages", "@molis-ai/molis-work-plugin-feed"];
+  const selected = Object.fromEntries(plugins.map(name => {
+    assert.ok(Object.hasOwn(metadata.devDependencies, name));
+    return [name, metadata.devDependencies[name]];
+  }));
+  const combined = await collectRuntimeDependencies(root, { dependencies: selected });
+  assert.deepEqual(combined.filter(item => item.name === "htmlparser2").map(item => item.version), ["12.0.0"]);
+  for (const name of plugins) assert.ok(combined.some(item => item.name === name));
+});
+
+test("the release omits plugin source packages and keeps incompatible readable-stream versions under their consumers", async () => {
   const metadata = JSON.parse(readFileSync(root, "utf8")) as { dependencies?: Record<string, unknown> };
   const dependencies = await collectRuntimeDependencies(root, metadata, await removedByOverrides(fileURLToPath(new URL("..", import.meta.url))));
-  const htmlparser = dependencies.filter((dependency) => dependency.name === "htmlparser2");
-  assert.deepEqual(htmlparser.map((dependency) => dependency.version), ["12.0.0"]);
+  walk(dependencies, dependency => {
+    assert.ok(!["@molis-ai/molis-work-plugin-pages", "@molis-ai/molis-work-plugin-feed"].includes(dependency.name));
+    assert.notEqual(dependency.name + "@" + dependency.version, "htmlparser2@12.0.0");
+  });
   const topLevelNames = dependencies.map((dependency) => dependency.name);
   assert.equal(new Set(topLevelNames).size, topLevelNames.length);
   const readable = dependencies.find((dependency) => dependency.name === "readable-stream");

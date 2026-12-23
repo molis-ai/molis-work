@@ -1,67 +1,88 @@
-import { roundMaterialId } from "./assistant-method-materials.js";
+import { roundMaterialId, carriesExternalSessionInput, sentMaterial } from "./assistant-external-sessions.js";
 import { CONTINUATION_RESUME, PARKED_ANSWER, type PromptMaterial, type TaskPromptDelivery, hostSupplement, supplementMaterial, SKILL_BINDINGS } from "@molis-ai/molis-work-service-agent-host";
 import { composePrompt } from "@molis-ai/molis-work-service-prompts";
-import { ASSIGNMENT, HAND_BACK_TRIGGER, REPORT_ONLY } from "./assistant-round-prompts.js";
+import { FOLDER_ANSWER, ASSIGNMENT, HAND_BACK_TRIGGER, REPORT_ONLY } from "./assistant-agent.js";
 import { joinMaterialText, MATERIALS_NOTICE, type MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { personalInputText } from "../memory/memory-source-identity.js";
 import { isTerminalAgentPhase, type AgentRunView, type AgentSessionView, type AgentRuntimeAdapter, type AgentRunRef, type AgentOriginalInputRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { HostOfferedOriginalInput } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { AgentAnswerControl } from "@molis-ai/molis-work-contracts/services/agent-interaction";
-import { AGENT_INPUT_KEY_PATTERN, type AgentInputSend, type AgentInputsPort, type AgentSteerMode, type AgentSteerReceipt } from "@molis-ai/molis-work-contracts/services/agent-inputs";
+import { personalInputText, AGENT_INPUT_KEY_PATTERN, AGENT_STEER_MODES, type AgentInputSend, type AgentInputsPort, type AgentSteerMode, type AgentSteerReceipt } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import type { AssistantContextSnapshot, AssistantMaterial, AssistantSendInput, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { WebLocale } from "../web-locale.js";
-import { textFieldId } from "../agent-question-card.js";
 import { assistantErrors } from "./assistant-errors.js";
-import { carriesExternalSessionInput, sentMaterial } from "./assistant-external-sessions.js";
 import type { StoredWork } from "./assistant-store.js";
 
-/** What became of a Send that reached a round already under way, or one that had just ended (its words wait for the next). */
-type RoundInputOutcome = "answered" | "steered" | "queued";
+/** Validate the destination before looking up a work or its receipt. The
+ * transport and direct callers share the same invalid combinations. */
+export function checkDelivery(input: AssistantSendInput) {
+  // A message cannot carry a question intent. Reject it before reserving a request or dispatching any words.
+  if ("target" in input || "answer_to" in input) throw assistantErrors.invalid("Messages cannot select an answer target", { key: "common.error.invalid" });
+  // D37. Re-asking starts a fresh round in the same work. Do not look up mixed targets.
+  if (input.reask !== undefined && (!input.work_id || input.about !== undefined
+    || input.delivery !== undefined || input.subtask !== undefined || input.steer_run_id !== undefined)) {
+    throw assistantErrors.invalid("A re-ask needs the original work and no other destination",
+      { key: "workbench.assistant.error.reask-separate" });
+  }
+  if (input.delivery !== undefined && (!(AGENT_STEER_MODES as readonly unknown[]).includes(input.delivery) || !input.work_id)) {
+    throw assistantErrors.invalid("Invalid delivery mode for this input", { key: "workbench.assistant-composer-labels.this-work-does-not-take-that-way-of" });
+  }
+  if (input.steer_run_id !== undefined && (typeof input.steer_run_id !== "string" || !input.steer_run_id || !input.work_id ||
+    input.subtask || input.about !== undefined)) {
+    throw assistantErrors.invalid("Invalid run target for a supplement", { key: "workbench.assistant-send.run-changed" });
+  }
+}
 
-/**
- * One press of Send as the round under way sees it. `id`: the page's id for it, which the supplement carries as its key,
- * so a Send repeated after a lost answer is the same supplement to the runtime, even when the Host crashed before it
- * recorded the outcome. `answer_to`: the exact question chosen while a question waits (§4.1, D14). `byHost`: the words are not
- * the person's (a page or the Host wrote them), so the runtime records them as the Host's. `about`: the earlier input
- * these words correct (D34); the runtime keeps the link, the words say what changes.
- */
+/** What became of a Send that reached a round already under way, or one that had just ended (its words wait for the next). */
+type RoundInputOutcome = "steered" | "queued";
+
 /** Host-authored events carry their own data. The displayed message is not parsed or sent as the person's task. */
 export type DelegationEvent =
-  | { source: "delegation"; brief: string; acceptance?: string; requirements?: readonly import("./assistant-delegated-delivery.js").ListedRequirement[] }
+  | { source: "delegation"; brief: string; acceptance?: string; requirements?: readonly import("./assistant-delegation.js").ListedRequirement[] }
   | { source: "handback"; results: string[]; pending: number };
 
 export function inputEvent(intent: SendIntent | undefined, text: string) {
   const event = intent?.event ?? (intent?.resume_wait ? { source: "wait" as const, reason: text } : undefined);
   if (!event) return;
-  const prompt = { wait: CONTINUATION_RESUME, delegation: ASSIGNMENT, handback: HAND_BACK_TRIGGER, report: REPORT_ONLY, "parked-answer": PARKED_ANSWER }[event.source];
+  const prompt = { wait: CONTINUATION_RESUME, delegation: ASSIGNMENT, handback: HAND_BACK_TRIGGER, report: REPORT_ONLY, "parked-answer": PARKED_ANSWER, "folder-answer": FOLDER_ANSWER }[event.source];
   if (event.source === "report") return { prompt, event: { source: event.source,
     tasks: event.tasks.map(({ title, outcome, source, detail }) => ({ title, outcome, source, detail })) } };
   return { prompt, event };
 }
 
-export interface SendIntent { schedule_label?: string; resume_wait?: true; reask?: true;
+/** The page's `id` identifies the same supplement across retries, even if the Host lost its receipt.
+ * `byHost` marks words from a page or the Host. `about` links a correction to the earlier input (D34). */
+export interface SendIntent { submission_id?: string; schedule_label?: string; resume_wait?: "explicit" | "subtask-update"; reask?: true;
+  folder?: ReturnType<typeof import("./assistant-service-shared.js").holdRoundFolder>;
+  folderAnswerRun?: string;
   /** Host-only, from the same scoped read as the supplied role bodies. */
   roles?: readonly PromptMaterial[];
-  event?: DelegationEvent | { source: "parked-answer" } | { source: "report"; tasks: readonly import("./assistant-task-reports.js").ReportFact[] };
-  id?: string; answer_to?: AssistantSendInput["answer_to"]; delivery?: AgentSteerMode; byHost?: boolean; about?: string; original_input?: Omit<HostOfferedOriginalInput, "action">; continued_from?: AgentRunRef; reply_locale?: WebLocale; draftCurrent?: () => boolean;
+  event?: DelegationEvent | { source: "parked-answer" | "folder-answer" } | { source: "report"; tasks: readonly import("./assistant-task-reports.js").ReportFact[] };
+  id?: string; steer_run_id?: string; delivery?: AgentSteerMode; byHost?: boolean; about?: string; original_input?: Omit<HostOfferedOriginalInput, "action">; continued_from?: AgentRunRef; reply_locale?: WebLocale; draftCurrent?: () => boolean;
   /** False: the person asked for this round without automatic Skills (`AssistantSendInput.auto_skills`). */
   auto_skills?: false;
   /** Only categories from Skill bodies the original Assistant read as the person. */
   connector_categories?: ReadonlySet<string>;
   bindings?: string;
   subtask?: AssistantSendInput["subtask"];
+  parent_answer?: boolean;
   resume_answer?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentStartRequest["resume_answer"];
   /**
    * Told when the input leaves this Host: a new round handed to the runtime (`AgentStartExecution.handing`, after the Host's own
    * checks), words sent to a running round, or a plugin executor's call. From then on its effect may stand even if the answer is lost.
    */
   handed?(): void;
-  /** A round the Host starts only to report a task no conversation started: it reads, and does nothing else (`reportOnlyAuthority`). */
+  /** An existing round acknowledged the input. A closing page can no longer change this outcome. */
+  delivered?(runId: string, outcome: RoundInputOutcome): void;
+  /**
+   * The first round of a conversation the Host opened with nobody watching: it reads, and does nothing else (`reportOnlyAuthority`). It reports
+   * a task no conversation started or, with `schedule_label`, does what a schedule's time came for.
+   */
   report_only?: true }
 
 /** Source identities point into the Runtime's immutable originals; run_id is only the route used to re-read them. */
 export interface AssistantMemorySourceRef { run_id: string; input_id: string | null; /** @record-revision Initial revision of immutable source input. */ version: "1"; original?: AgentOriginalInputRef }
+
 export interface AssistantMemorySource extends AssistantMemorySourceRef { text: string }
+
 export function memorySourceIdentity(source: AssistantMemorySourceRef): string {
   return JSON.stringify(source.original ? ["original", source.original.session_id, source.original.input_id, source.original.version] : ["input", source.input_id, source.version]);
 }
@@ -93,16 +114,28 @@ export function memoryLearningSources(views: readonly AgentRunView[]): { said: s
 
 /** Include the accepted latest Run: its first tool can run before the Assistant adds its display round. */
 export async function readAssistantInputs(adapter: AgentRuntimeAdapter, sessionRef: { session_id: string; runtime_id: string }, runIds: readonly string[]) {
-  const session = await adapter.readSession(sessionRef).catch(() => null);
-  const ids = [...new Set([...runIds.slice(-30), ...(session?.latest_run ? [session.latest_run.ref.run_id] : [])])];
-  const found = await Promise.all(ids.map(run_id => adapter.read({ session_id: sessionRef.session_id, run_id }).catch(() => null)));
-  const views = new Map(found.filter((view): view is AgentRunView => view !== null && view.ref.session_id === sessionRef.session_id).map(view => [view.ref.run_id, view]));
+  const session = await adapter.readSession(sessionRef);
+  const latest = session.latest_run?.ref.run_id;
+  const ids = new Set(runIds);
+  if (latest) ids.add(latest);
+  // Earlier details can expire independently of the saved conversation. The
+  // current read also supplies live questions and receipts. Losing it must
+  // interrupt the subscription so it can reconnect, never imply an idle work.
+  const found = await Promise.all([...ids].map(async run_id => {
+    const view = await adapter.read({ session_id: sessionRef.session_id, run_id }).catch(error => {
+      if (run_id === latest) throw error;
+      return null;
+    });
+    if (view && (view.ref.session_id !== sessionRef.session_id || view.ref.run_id !== run_id))
+      throw assistantErrors.scope("Run is outside this conversation.", { key: "workbench.assistant-stream.closed" });
+    return view;
+  }));
+  const views = new Map(found.filter((view): view is AgentRunView => view !== null).map(view => [view.ref.run_id, view]));
   return { session, views };
 }
 
 /** The round a Send reaches, whichever executor carries it (the Assistant's own runtime or an executor plugin's session). */
 interface RunningRoundPort {
-  answer(control: AgentAnswerControl & { pending_revision: number }): Promise<void>;
   send(input: AgentInputSend): Promise<AgentSteerReceipt | undefined>;
   /** Called before a supplement goes out; it throws when this executor cannot take one now. */
   beforeSteer?(): void;
@@ -110,7 +143,7 @@ interface RunningRoundPort {
 
 /** The runtime's supplement port, or a refusal that says this runtime has none. */
 export function inputsOf(adapter: { readonly inputs?: AgentInputsPort }): AgentInputsPort {
-  if (!adapter.inputs) throw assistantErrors.unsupported("当前运行时不能向进行中的一轮补充要求");
+  if (!adapter.inputs) throw assistantErrors.unsupported("Supplement port unavailable", { key: "workbench.assistant.error.supplement-unavailable" });
   return adapter.inputs;
 }
 
@@ -118,64 +151,61 @@ export function inputsOf(adapter: { readonly inputs?: AgentInputsPort }): AgentI
  * Takes back a supplement the model has not seen yet (specs/ai-input-receipts §4.6), from the work's round it was sent to
  * or from the session where it waits. The runtime refuses one already read: the person sends a correction then.
  */
-export async function withdrawInput(work: StoredWork, rounds: ReadonlyArray<{ run_id: string }>, { run_id, input_id }: { run_id: string; input_id: string },
-  via: { executor(): Promise<{ withdraw(sessionId: string, runId: string, inputId: string): Promise<void> }>; runtime(): Promise<AgentInputsPort>; beforeWithdraw(sessionId: string, inputId: string): void }): Promise<void> {
-  if (typeof run_id !== "string" || !run_id || typeof input_id !== "string" || !input_id) throw assistantErrors.invalid("撤回要指明是哪一轮的哪一条补充");
+export async function withdrawInput(work: StoredWork, rounds: ReadonlyArray<{ run_id: string; executor?: "plugin" }>, { run_id, input_id }: { run_id: string; input_id: string },
+  via: {
+    executor(): Promise<{ withdraw(sessionId: string, runId: string, inputId: string): Promise<void> }>;
+    runtime(): Promise<AgentInputsPort>;
+    beforeEffect(): Promise<void>;
+    assertCurrent(): void;
+    cancelMemoryUse(sessionId: string, inputId: string): void;
+  }): Promise<void> {
+  if (typeof run_id !== "string" || !run_id || typeof input_id !== "string" || !input_id) throw assistantErrors.invalid("Missing round or supplement reference", { key: "common.error.invalid" });
+  // A plugin may also own runs started on its page. The plugin checks membership
+  // of those runs in its session. Never pass it a known Assistant run, or vice versa.
+  const stored = rounds.find(round => round.run_id === run_id);
+  if (stored && (stored.executor ?? "assistant") !== work.executor.kind) throw assistantErrors.scope(
+    "The queued input belongs to another executor", { key: "workbench.assistant-send.queue-changed" });
   if (work.executor.kind === "plugin") {
-    if (!work.executor.session_id) throw assistantErrors.state("这项工作还没有交给执行方的补充");
+    if (!work.executor.session_id) throw assistantErrors.state("No supplement sent to executor", { key: "workbench.assistant.error.no-supplement" });
     return (await via.executor()).withdraw(work.executor.session_id, run_id, input_id);
   }
-  if (!work.session_id || !rounds.some(round => round.run_id === run_id)) throw assistantErrors.scope("这条补充不属于这项工作");
+  if (!work.session_id || !stored) throw assistantErrors.scope("The input is outside this session", { key: "workbench.assistant-send.queue-changed" });
   const inputs = await via.runtime();
-  if (!inputs.withdraw) throw assistantErrors.unsupported("当前运行时不能撤回补充");
-  via.beforeWithdraw(work.session_id, input_id);
-  await inputs.withdraw({ session_id: work.session_id, run_id }, input_id);
+  if (!inputs.withdraw) throw assistantErrors.unsupported("Withdrawal port unavailable", { key: "workbench.assistant.error.no-withdraw" });
+  const session_id = work.session_id;
+  await via.beforeEffect();
+  // An authorized withdrawal also cancels an in-flight memory write, even
+  // if the model already read the input and the adapter refuses to retract it.
+  via.assertCurrent();
+  via.cancelMemoryUse(session_id, input_id);
+  // Guard each actual attempt, including a later attempt on the session queue.
+  await inputs.withdraw({ session_id, run_id }, input_id, via.assertCurrent);
 }
 
 /**
- * What waits in the work's own session for its next round (specs/ai-input-receipts §4.4, D31), as the runtime read it: only
- * while none of its rounds is live. Not read (or no session) leaves it out, so the page never takes that for an empty queue.
+ * The queue is only read between rounds (D31). Undefined is different from an empty queue.
+ * Project the person's own words without exposing the Host's context or changing the ledger.
  */
-export function queuedInputs(session: AgentSessionView | null): Pick<AssistantWorkView, "queued_inputs"> {
-  return session?.queued_inputs ? { queued_inputs: session.queued_inputs } : {};
+export function queuedInputs(session: Pick<AgentSessionView, "queued_inputs"> | null): Pick<AssistantWorkView, "queued_inputs"> {
+  if (!session?.queued_inputs) return {};
+  return { queued_inputs: session.queued_inputs.map(input => {
+    const text = personalInputText(input.text, input);
+    return text === undefined ? input : { ...input, text, source: "person" };
+  }) };
 }
 
 /** The revision an answer names: the first one given. An answer to a question no one numbered is not sent. */
 export function exactRevision(...revisions: Array<number | undefined>): number {
   const revision = revisions.find(value => value !== undefined);
-  if (revision === undefined) throw assistantErrors.stale("这个问题没有版本号，回答没有发送；请刷新后再回答");
+  if (revision === undefined) throw assistantErrors.stale("Missing question revision", { key: "workbench.assistant.error.answer-refresh" });
   return revision;
 }
 
-/**
- * The person's words to a round under way (specs/ai-input-receipts §4.1): an answer to its one open free-text question
- * (a question in words, or a questionnaire whose one question asks for words: specs/ai-interaction-experience D34),
- * or a supplement it reads at its next boundary. One place decides, for the Assistant's own rounds and for the executor
- * sessions it carries, so the two never disagree on where the same words go.
- */
+/** Messages supplement the running turn even while a question waits. Only the question card sends an answer. */
 export class AssistantInputs {
-  /**
-   * The person chooses (D14): words go to the round as a supplement unless they chose to answer its question. Answering
-   * takes its one free-text question, without materials; anything else is refused, never quietly sent as a supplement.
-   * To answer, `round` is the run as read (a session's summary has not read a questionnaire's questions yet).
-   */
   async deliver(round: AgentRunView, text: string, materials: AssistantMaterial[], context: AssistantContextSnapshot | null, port: RunningRoundPort, intent: SendIntent = {}): Promise<RoundInputOutcome> {
     if (carriesExternalSessionInput(materials, context)) {
-      throw assistantErrors.state(isTerminalAgentPhase(round.phase)
-        ? "这一轮刚结束，留给下一轮的话不能带外部会话内容：直接再发一次，就会在只限本轮的新一轮里带上"
-        : "这一轮还在进行，外部会话内容只在单独的新一轮里可见（不会留在后续轮次历史里）：请等这一轮结束后再发，或先停止这一轮");
-    }
-    const to = intent.answer_to;
-    if (to) {
-      const found = composerQuestion(round.awaiting_input), question = found && !found.field ? found.question : undefined;
-      if (round.phase !== "awaiting-input" || !question || to.run_id !== round.ref.run_id
-        || to.pending_id !== question.pending_id || to.pending_revision !== question.pending_revision) {
-        throw assistantErrors.stale("原来的问题已经变化或结束，这句话没有发送");
-      }
-      if (materials.length) throw assistantErrors.invalid("回答不能带材料；要带上材料，请改选「补充这一轮」");
-      const words = question.questions?.length ? { answers: [{ question: question.questions[0]!.index, value: text }] } : { text };
-      await port.answer({ kind: "answer", pending_id: question.pending_id, pending_revision: exactRevision(question.pending_revision), ...words });
-      return "answered";
+      throw assistantErrors.state("External context requires a new turn", { key: isTerminalAgentPhase(round.phase) ? "workbench.assistant.error.external-resend" : "workbench.assistant.error.external-next" });
     }
     port.beforeSteer?.();
     const key = intent.id && new RegExp(AGENT_INPUT_KEY_PATTERN).test(`send.${intent.id}`) ? { key: `send.${intent.id}` } : {};
@@ -183,6 +213,8 @@ export class AssistantInputs {
     const event = inputEvent(intent, text);
     const attached = Boolean(materials.length || context?.selection || intent.bindings);
     const derived = intent.byHost || !original || attached || !!event;
+    // Words a page wrote for the person are shown as written; the instructions and materials that go with them, or an event's, never are.
+    const relayed = derived && !original && !event && text.trim() ? text : undefined;
     const named = materials.flatMap(item => item.kind === "method" && item.method?.kind === "skill" ? [item.method.ref] : []);
     const instructions = [...(event ? [event.prompt] : []), ...(intent.bindings ? [SKILL_BINDINGS] : [])];
     const payload = this.compose(event ? "" : text, materials, context, { bindings: intent.bindings, event: event?.event, key: key.key });
@@ -191,9 +223,13 @@ export class AssistantInputs {
     const receipt = await port.send(hostSupplement({ ...message, ...(derived && original ? { original } : {}), ...key,
       ...(derived ? { source: "host" as const } : {}), ...(intent.about ? { about: intent.about } : {}),
       ...(intent.delivery ? { mode: intent.delivery } : {}), ...(intent.subtask?.operation === "send" ? { require_running: true as const } : {}) },
-      attached || event ? [...instructions, MATERIALS_NOTICE] : [], named, intent.connector_categories, intent.roles?.map(item => item.use)));
+      attached || event ? [...instructions, MATERIALS_NOTICE] : [], named, intent.connector_categories, intent.roles?.map(item => item.use), relayed));
     // A round that ended as the words arrived does not take them; they wait in its session for the next round.
-    return receipt?.delivered === "queued" ? "queued" : "steered";
+    if (!receipt) throw assistantErrors.pending_request("The executor accepted the input without its delivery receipt.",
+      { key: "workbench.assistant.error.pending-request" });
+    const outcome = receipt.delivered === "queued" ? "queued" : "steered";
+    intent.delivered?.(round.ref.run_id, outcome);
+    return outcome;
   }
 
   /**
@@ -221,7 +257,7 @@ export class AssistantInputs {
       const material = materials[index]!;
       if (material.method?.kind === "role") {
         const mark = selected.get(roundMaterialId("role", material.material_id));
-        if (!mark || !material.text) throw assistantErrors.invalid("角色资料已变化，请重新选择");
+        if (!mark || !material.text) throw assistantErrors.invalid("Role material revision changed", { key: "workbench.assistant.error.role-changed" });
         const { start, end, use } = mark;
         const original = material.text;
         // sentMaterial keeps text last. Measure the extra escaping inside the outer JSON string.
@@ -235,16 +271,16 @@ export class AssistantInputs {
   }
 }
 
-type RoundTarget = Pick<SendIntent, "answer_to" | "delivery">;
+type RoundTarget = Pick<SendIntent, "steer_run_id" | "delivery">;
 
 /**
- * Answers, 打断并改向 and 下一轮再做 speak to the round under way (specs/unified-input-voice §4, UIV-17; specs/ai-input-receipts §4.1) and
+ * 打断并改向 and 下一轮再做 speak to the round under way (specs/unified-input-voice §4, UIV-17; specs/ai-input-receipts §4.1) and
  * never start one. A round that has ended still takes them: the runtime keeps them in its session for the next round the
  * person starts and says so (`queued`), just as when the round ends while they are on their way. 补充 (`next-boundary`, or
- * none) goes on as before: it starts a round when none is under way.
+ * none) starts a round when idle only when no specific run was addressed.
  */
 export function addressesRound(intent?: RoundTarget): boolean {
-  return !!intent?.answer_to || intent?.delivery === "interrupt" || intent?.delivery === "after-run";
+  return !!intent?.steer_run_id || intent?.delivery === "interrupt" || intent?.delivery === "after-run";
 }
 
 /**
@@ -253,21 +289,5 @@ export function addressesRound(intent?: RoundTarget): boolean {
  */
 export function assertRoundToAddress(hasRound: boolean, intent?: RoundTarget): void {
   if (hasRound) return;
-  if (intent?.answer_to) throw assistantErrors.stale("原来的问题已经结束，这句话没有发送");
-  if (addressesRound(intent)) throw assistantErrors.state("这项工作还没有开始过一轮，没有可以打断或排在后面的；这句话没有发送，可以直接发出开始第一轮");
-}
-
-/**
- * Where words from the composer can go while the round waits on one question (specs/ai-interaction-experience D34, R4):
- * they answer it when it asks only for words (a question in words, or a questionnaire whose one question asks for words);
- * they go into its draft when it is a questionnaire with more than one question and one of them asks for words (`field`
- * names that field; the card's own submit hands it back). The page shows its chip by the same answer (`from_composer`,
- * `draft_from_composer` on the drawn view), so the two never disagree.
- */
-export function composerQuestion(questions: AgentRunView["awaiting_input"]): { question: AgentRunView["awaiting_input"][number]; field?: string } | undefined {
-  const [only, ...more] = questions, asked = only?.questions ?? [], words = asked.filter(item => item.type === "text");
-  if (!only || more.length) return undefined;
-  if (!asked.length) return only.allows_free_text ? { question: only } : undefined;
-  if (words.length !== 1) return undefined;
-  return asked.length === 1 ? { question: only } : { question: only, field: textFieldId(words[0]!.index) };
+  if (addressesRound(intent)) throw assistantErrors.state("No turn to interrupt or queue behind", { key: "workbench.assistant.error.no-first-round" });
 }

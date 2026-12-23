@@ -2,6 +2,7 @@
 // what a snapshot holds, what a restore refuses (C-02 keys, C-03 paths, C-11 another Home or space, C-12 a held Home, an interrupted swap,
 // a runtime caught mid-write, another build's storage), and that memories, candidates and grants are exactly as they were at the snapshot.
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
 import { existsSync, linkSync, lstatSync, readdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
@@ -21,6 +22,8 @@ import { LocalHostHttpClient } from "@molis-ai/molis-work-test-kit/local-host-ht
 import { person } from "./fixtures/home-runtime.js";
 import { snapshotBusinessFingerprint } from "./fixtures/home-snapshot-small.js";
 import { createSingleHomeTestWebServer } from "./fixtures/local-web-core.js";
+import { appStore } from "./fixtures/sdk-app-store.js";
+import { inspectMemoryForgetting } from "./fixtures/memory-forgetting.js";
 
 const refused = { code: "host.home_restore.invalid" };
 const sha256 = (bytes: Buffer | string) => createHash("sha256").update(bytes).digest("hex");
@@ -151,6 +154,9 @@ test("HB-06 C-02 a snapshot is written only to a new folder outside the Home, an
   // What is in an output directory never blocks a snapshot: it is not read at all (SSC-23), links and libraries included.
   symlinkSync(join(f.area), join(f.home, "outputs", "project-a", "linked"));
   writeFileSync(join(f.home, "outputs", "project-a", "result.sqlite"), "SQLite format 3\0 not a real library");
+  // Nor does what a local MCP program downloaded for itself: `uvx` keeps links there.
+  await mkdir(join(f.home, "mcp-programs", "own", "one"), { recursive: true });
+  symlinkSync(process.execPath, join(f.home, "mcp-programs", "own", "one", "python"));
   await mkdir(join(f.area, "real-parent"));
   symlinkSync(join(f.area, "real-parent"), join(f.area, "linked-parent"));
   await mkdir(join(f.area, "taken"));
@@ -173,7 +179,7 @@ test("HB-06 C-02 a snapshot is written only to a new folder outside the Home, an
   assert.equal((await createHomeSnapshot({ homeDirectory: f.home, destination: f.snapshot })).status, "created");
   const paths = manifestOf(f.snapshot).entries.map(entry => entry.path);
   for (const secret of ["agent-runtime/storage.key", "security/secrets.key", "config/native-session-token", "config/web-control-token", "agent-runtime/.molis-runtime-owner.db", "storage-space.json",
-    "config/casebook.json", "outputs", "outputs/project-a/report.txt"]) {
+    "config/casebook.json", "outputs", "outputs/project-a/report.txt", "mcp-programs", "mcp-programs/own/one/python"]) {
     assert.equal(paths.includes(secret), false, secret);
     assert.equal(existsSync(join(f.snapshot, "data", secret)), false, secret);
   }
@@ -217,14 +223,14 @@ test("HB-09 a restore brings back the Home as it was and leaves keys, the storag
   // The replaced contents stay until the person removes them, by name; each restore's are kept apart (user decision 2026-12-01).
   assert.ok(result.status === "restored" && result.originals_bytes > 0);
   const second = await restoreHomeSnapshot({ homeDirectory: f.home, source: f.snapshot });
-  const kept = listRestoredOriginals({ homeDirectory: f.home });
+  const kept = await listRestoredOriginals({ homeDirectory: f.home });
   assert.equal(kept.length, 2);
   assert.ok(second.status === "restored" && kept.some(item => item.path === second.originals_directory));
   await assert.rejects(removeRestoredOriginals({ homeDirectory: f.home, name: "plugin-files" }), refused);
   await assert.rejects(removeRestoredOriginals({ homeDirectory: f.home, name: "../outside" }), refused);
   const removed = await removeRestoredOriginals({ homeDirectory: f.home, name: kept[0]!.name });
   assert.equal(existsSync(removed.path), false);
-  assert.deepEqual(listRestoredOriginals({ homeDirectory: f.home }).map(item => item.name), [kept[1]!.name]);
+  assert.deepEqual((await listRestoredOriginals({ homeDirectory: f.home })).map(item => item.name), [kept[1]!.name]);
   assert.ok(existsSync(join(f.home, "plugin-files", "kept", "original.bin")), "removing replaced contents never touches the Home's own");
 });
 
@@ -267,14 +273,12 @@ test("HB-14 C-02 C-09 S-mcp-client-credentials a restore takes the MCP client cr
 
 test("HB-12 C-12 a snapshot is one point in time for the runtime: its records are one SQLite library, backed up like every other; a leftover per-record folder is refused", { timeout: 90_000 }, async t => {
   const f = await initializedHome(t);
-  // The runtime opens its records library on its first write; one real write through the public SDK store gives it one.
+  // The runtime's records library opens on its first write; one real write through the Host, as the App's Runtime keys it, gives it one.
   const requireSdk = createRequire(new URL("../horizontal/agent-host/package.json", import.meta.url));
-  const { createRuntime } = await import(requireSdk.resolve("@prologue/sdk"));
   const { createNodeHost } = await import(requireSdk.resolve("@prologue/sdk/node"));
   const owner = acquireStorageOwner(f.root), host = createNodeHost({ storageRoot: f.root });
-  const runtime = await createRuntime({ app: { appId: "io.molis.work", appVersion: "1.0.0" }, host });
-  try { await runtime.store.commit({ kind: "hb-12", id: "one", expectedVersion: 0, metadata: {}, secureBody: new TextEncoder().encode("{}") }); }
-  finally { await runtime.shutdown(); await host.closeStorage(); owner.release(); }
+  try { await appStore(host, "io.molis.work").commit({ kind: "hb-12", id: "one", expectedVersion: 0, metadata: {}, secureBody: new TextEncoder().encode("{}") }); }
+  finally { await host.closeStorage(); owner.release(); }
   await createHomeSnapshot({ homeDirectory: f.home, destination: f.snapshot });
   const records = manifestOf(f.snapshot).entries.find(entry => entry.path === "agent-runtime/records.sqlite");
   assert.ok(records?.sqlite, "the runtime's records are taken by a SQLite backup (one point in time), not copied file by file");
@@ -283,7 +287,7 @@ test("HB-12 C-12 a snapshot is one point in time for the runtime: its records ar
   await mkdir(join(f.root, "records", "memories"), { recursive: true, mode: 0o700 });
   writeFileSync(join(f.root, "records", "memories", "a-record.json"), "{}", { mode: 0o600 });
   const before = await snapshotBusinessFingerprint(f.home);
-  await assert.rejects(createHomeSnapshot({ homeDirectory: f.home, destination: f.snapshot }), { code: "host.home_snapshot.invalid", message: /agent-runtime\/records/u });
+  await assert.rejects(createHomeSnapshot({ homeDirectory: f.home, destination: f.snapshot }), { code: "host.home_snapshot.invalid", text_key: "workbench.home-backup.error.unknown-entry", text_args: { path: "agent-runtime/records" } });
   assert.equal(existsSync(f.snapshot), false);
   assert.equal(readdirSync(f.area).some(name => name.startsWith(".molis-home-snapshot-")), false, "no partial copy is left");
   assert.deepEqual(await snapshotBusinessFingerprint(f.home), before);
@@ -336,7 +340,7 @@ test("HB-16 S-12 a snapshot whose sealed contents this Home's keys do not open i
     const entry = edited.entries.find(one => one.path === "security/secrets.json")!;
     entry.size = Buffer.byteLength(changed); entry.sha256 = sha256(changed);
   });
-  await assertRefusedUnchanged(f, { code: "host.home_restore.invalid", message: /密钥/u });
+  await assertRefusedUnchanged(f, { code: "host.home_restore.invalid", text_key: "workbench.home-backup.error.sealed", text_args: { path: "security" } });
   writeFileSync(file, original); writeFileSync(join(f.snapshot, "manifest.json"), manifest);
   assert.equal((await restoreHomeSnapshot({ homeDirectory: f.home, source: f.snapshot })).status, "restored");
 });
@@ -370,6 +374,30 @@ test("HB-15 a signed-in account's Home under spaces/ is backed up and restored l
   assert.deepEqual(readFileSync(inSpace("security/secrets.key")), key, "its key never comes from a snapshot");
   assert.equal(hasMcpClientCredential(space, "runtime:codex"), true);
   assert.equal(hasMcpClientCredential(space, "runtime:claude"), false, "a client connected in the account's Home after the snapshot is set aside too");
+});
+
+test("HB-18 C-02 a product file whose atomic write was cut off never blocks a snapshot or enters it; any other unregistered name is still refused", { timeout: 90_000 }, async t => {
+  const f = await initializedHome(t), config = join(f.home, "config"), security = join(f.home, "security");
+  await mkdir(config, { recursive: true, mode: 0o700 });
+  // The real writer, ended between its write and its rename.
+  const cutOff = (target: string) => execFileSync(process.execPath, ["--input-type=module", "-e", `
+    import fs from "node:fs";
+    import { atomicWriteFileSync } from "@molis-ai/molis-work-storage";
+    fs.renameSync = () => process.exit(0);
+    atomicWriteFileSync(process.argv[1], "half written");`, target]);
+  cutOff(join(config, "ui-locale.json"));
+  cutOff(join(security, "secrets.json"));
+  const leftovers = [config, security].map(directory => readdirSync(directory).filter(name => name.endsWith(".tmp")).map(name => join(directory, name)));
+  assert.deepEqual(leftovers.map(names => names.length), [1, 1]);
+  await createHomeSnapshot({ homeDirectory: f.home, destination: f.snapshot });
+  assert.deepEqual(manifestOf(f.snapshot).entries.filter(entry => entry.path.endsWith(".tmp")), []);
+  assert.equal((await restoreHomeSnapshot({ homeDirectory: f.home, source: f.snapshot })).status, "restored");
+
+  for (const name of [".ui-locale.json.tmp", "ui-locale.json.123.1766000000000.0a1b2c3d.tmp", ".ui-locale.json.123.1766000000000.0a1b2c3d", ".ui-locale.json.123.1766000000000.0a1b2c.tmp"]) {
+    writeFileSync(join(config, name), "not ours");
+    await assert.rejects(createHomeSnapshot({ homeDirectory: f.home, destination: join(f.area, "other") }), { code: "host.home_snapshot.invalid" }, name);
+    await rm(join(config, name));
+  }
 });
 
 /** A Host behind the desktop HTTP composition on an existing Home, closed by the test (not removed: the Home outlives it). */
@@ -412,7 +440,7 @@ test("HB-08 a restore takes memories, candidates and grants back to the snapshot
   await mkdir(join(home, "directory-access"), { recursive: true, mode: 0o700 });
   writeFileSync(join(home, "directory-access", "bookmarks.json"), "{\"bookmarks\":[\"granted before the snapshot\"]}", { mode: 0o600 });
   assert.equal((await createHomeSnapshot({ homeDirectory: home, destination: snapshot })).status, "created");
-  const forgettingThen = readFileSync(join(home, "memory-forgetting.json"));
+  const forgettingThen = inspectMemoryForgetting(home);
   let added: MemoryItem;
   { // After the snapshot: remove one, switch one off, clear the candidate, add a memory; revoke the folder grant.
     const s = await serve(home);
@@ -427,12 +455,12 @@ test("HB-08 a restore takes memories, candidates and grants back to the snapshot
     } finally { await s.close(); }
   }
   writeFileSync(join(home, "directory-access", "bookmarks.json"), "{\"bookmarks\":[]}", { mode: 0o600 });
-  assert.notDeepEqual(readFileSync(join(home, "memory-forgetting.json")), forgettingThen, "the removal was decided after the snapshot");
+  assert.notDeepEqual(inspectMemoryForgetting(home), forgettingThen, "the removal was decided after the snapshot");
 
   const restored = await restoreHomeSnapshot({ homeDirectory: home, source: snapshot });
   assert.ok(restored.status === "restored");
   // Exactly the snapshot: the forgetting decisions (and the learner's blocked sources they carry) and the folder grant are as they were then.
-  assert.deepEqual(readFileSync(join(home, "memory-forgetting.json")), forgettingThen);
+  assert.deepEqual(inspectMemoryForgetting(home), forgettingThen);
   assert.match(readFileSync(join(home, "directory-access", "bookmarks.json"), "utf8"), /granted before the snapshot/u);
   const s = await serve(home);
   try {

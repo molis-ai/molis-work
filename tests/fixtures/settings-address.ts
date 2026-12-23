@@ -1,6 +1,8 @@
-import { SETTINGS_DIRECTORY_FACTORY_SCRIPT } from "@molis-ai/molis-work-app-workbench";
+import { browserExport } from "./workbench-browser-module.js";
 import vm from "node:vm";
 import { pageText } from "./page-text.js";
+
+const SETTINGS_DIRECTORY_FACTORY_SCRIPT = browserExport("shell/settings-directory", "createSettingsDirectory");
 
 type Event = { type: string; detail?: { href?: string }; [key: string]: unknown };
 type Listener = (event: Event) => void;

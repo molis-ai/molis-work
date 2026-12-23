@@ -7,8 +7,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test, { after } from "node:test";
 import { fileURLToPath } from "node:url";
+import { PLUGIN_FRAME_STYLE_FEATURES } from "@molis-ai/molis-work-contracts/platform/ui";
 import { PLATFORM_SURFACE_CLIENT_PATHS } from "@molis-ai/molis-work-ui-host/platform-client-paths";
-import { pluginSurfaceClients, pluginFrameServedStylesheet, pluginWorkbenchPacks } from "@molis-ai/molis-work-app-workbench";
+import { HOST_FRAMED_SURFACES, pluginFrameServedStylesheet, pluginWorkbenchPacks } from "@molis-ai/molis-work-app-workbench";
 import { assetBudgetProblems, parsePageAssetBudgets } from "../scripts/gates/page-assets-policy.mjs";
 import { buildBaseline, command, cachedMeasurement, reportMatches, trustedRun } from "../scripts/gates/page-assets-baseline.mjs";
 const script = fileURLToPath(new URL("../scripts/gates/page-assets.mjs", import.meta.url));
@@ -48,8 +49,11 @@ const sampleBudgets = (overrides: Record<string, unknown> = {}) => ({
   ...overrides,
 });
 const installed = "5e20f0a3-18e4-472d-bdea-d804c0e6c437";
+// A preinstalled package the fixture build lists, with its page files (129-6 ④a): measured from its folder, not asked of the host.
+const PACKAGE = "7a1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b", DIGEST = "d".repeat(64);
+type FakePackage = { uuid: string; files: Record<string, string | undefined> };
 const SOURCE_ROUTES = (routes: string[]) => `${routes.map(route => `if (pathname === "${route}") { /* */ }`).join("\n")}\nconst packs = /^\\/assets\\/molis-work-plugins\\/([a-z0-9.-]+)\\.(js|css)$/;\n`;
-const fakeHost = (root: string, { routes, packs, unserved = [] as string[], withPty = false }: { routes: string[]; packs: Array<{ plugin_uuid: string; clientFactory?: string }>; unserved?: string[]; withPty?: boolean }) => {
+const fakeHost = (root: string, { routes, packs, packages = [] as FakePackage[], unserved = [] as string[], withPty = false }: { routes: string[]; packs: Array<{ plugin_uuid: string; platformClient?: string }>; packages?: FakePackage[]; unserved?: string[]; withPty?: boolean }) => {
   put("package.json", '{ "type": "module" }\n', root);
   put("apps/local-host/src/web-assets.ts", SOURCE_ROUTES(routes), root);
   put("apps/local-host/dist/web-assets.js", `import { readFileSync } from "node:fs";
@@ -69,10 +73,10 @@ export function createLocalWebAssets(ports) {
       response.end(readFileSync(ports.ptyClientFilePath()));
       return true;
     },` : ""}
-    serveWorkbenchAsset(request, response, pathname, declaresPlugin) {
+    serveWorkbenchAsset(request, response, pathname) {
       if (request.method !== "GET" || unserved.includes(pathname)) return false;
       const pack = pathname.match(/^\\/assets\\/molis-work-plugins\\/([a-z0-9.-]+)\\.js$/);
-      const body = declaresPlugin("${installed}") && pathname.startsWith("/assets/molis-work-plugins/${installed}.") ? "frame" : pack ? "pack:" + pack[1] + ":" + readFileSync(new URL("../../../pack-" + pack[1] + ".txt", import.meta.url), "utf8") : bodies[pathname]?.();
+      const body = pack ? "pack:" + pack[1] + ":" + readFileSync(new URL("../../../pack-" + pack[1] + ".txt", import.meta.url), "utf8") : bodies[pathname]?.();
       if (body === undefined) return false;
       response.writeHead(200, {});
       response.end(body);
@@ -89,18 +93,24 @@ export const renderMolisWorkWorkbenchClientScript = () => text("workbench.js");
 export const renderMolisWorkArrivalStylesheet = () => text("arrival.css");
 export const renderMolisWorkSettingsStylesheet = () => text("settings.css");
 `, root);
-  put("apps/workbench/dist/plugin-workbench.js", `export const BUILTIN_PLUGIN_WORKBENCH = ${JSON.stringify(packs)};\nexport const pluginFrameServedStylesheet = () => null;\n`, root);
+  put("packages/contracts/dist/platform/ui.js", "export const PLUGIN_FRAME_STYLE_FEATURES = [];", root);
+  put("apps/workbench/dist/host-surfaces.js", `export const HOST_FRAMED_SURFACES = ${JSON.stringify(packs)};\n`, root);
+  put("apps/workbench/dist/plugin-workbench.js", "export const pluginWorkbenchPacks = surfaces => surfaces;\nexport const pluginFrameServedStylesheet = () => null;\n", root);
+  put("apps/local-host/dist/preinstalled-plugins/preinstalled.json", JSON.stringify({ plugins: packages.map(({ uuid }) => ({ plugin_uuid: uuid, package_digest: DIGEST })) }), root);
+  for (const { uuid, files } of packages) for (const [file, text] of Object.entries(files)) if (text !== undefined) put(`apps/local-host/dist/preinstalled-plugins/${uuid}/${DIGEST}/${file}`, text, root);
   for (const [name, text] of Object.entries({ "workbench.css": "a".repeat(100), "workbench.js": "b".repeat(200), "arrival.css": "c".repeat(300), "settings.css": "d".repeat(400) })) put(name, text, root);
   writeFileSync(path.join(root, "font.woff2"), Buffer.alloc(77, 1));
   if (withPty) put("dist/web/pty-client.js", "p".repeat(55), root);
 };
 const FAKE_ROUTES = ["/assets/molis-work-workbench.css", "/assets/molis-work-workbench.js", "/assets/molis-work-arrival.css", "/assets/molis-work-settings.css", "/assets/font.woff2"];
-const FAKE_PACKS = [{ plugin_uuid: "alpha", clientFactory: "()=>1" }, { plugin_uuid: "plain" }];
+const FAKE_PACKS = [{ plugin_uuid: "desk", platformClient: "() => {}" }, { plugin_uuid: "plain" }];
+// A package with a page script and a sheet (UTF-8: 3 characters, 9 bytes), and one with neither.
+const FAKE_PACKAGES = [{ uuid: PACKAGE, files: { "client.mjs": "中中中", "client.css": "a{b:c}", "index.mjs": "x" } }, { uuid: installed, files: { "index.mjs": "x" } }];
 const freshHost = (name: string, host: Parameters<typeof fakeHost>[1]) => {
   const root = path.join(work, name);
   mkdirSync(root);
   fakeHost(root, host);
-  put("pack-alpha.txt", "中中中", root); // 3 characters, 9 bytes
+  put("pack-desk.txt", "host", root);
   return root;
 };
 
@@ -180,14 +190,14 @@ test("CCR-07 base checkout is removed after build failure and cancellation", asy
 });
 
 test("CCR-06 measurement uses the actual Host bytes including UTF-8 plugin packs and /desktop/pty-client.js", () => {
-  const root = freshHost("host", { routes: FAKE_ROUTES, packs: FAKE_PACKS, withPty: true });
+  const root = freshHost("host", { routes: FAKE_ROUTES, packs: FAKE_PACKS, packages: FAKE_PACKAGES, withPty: true });
   const result = run(root, "--report", "--json"); assert.equal(result.code, 0, result.out);
   assert.deepEqual(JSON.parse(result.out).measured, {
     "/assets/font.woff2": 77,
     "/assets/molis-work-arrival.css": 300,
-    "/assets/molis-work-plugins/alpha.js": 20,
-    [`/assets/molis-work-plugins/${installed}.js`]: 5,
-    [`/assets/molis-work-plugins/${installed}.css`]: 5,
+    [`/assets/molis-work-plugins/${PACKAGE}.js`]: 9,
+    [`/assets/molis-work-plugins/${PACKAGE}.css`]: 6,
+    "/assets/molis-work-plugins/desk.js": 14,
     "/assets/molis-work-settings.css": 400,
     "/assets/molis-work-workbench.css": 100,
     "/assets/molis-work-workbench.js": 200,
@@ -201,7 +211,7 @@ test("CCR-06 measurement uses the actual Host bytes including UTF-8 plugin packs
 });
 
 test("CCR-06 route discovery refuses unreadable spellings, missing routes and broken builds", () => {
-  const root = freshHost("refusals", { routes: FAKE_ROUTES, packs: FAKE_PACKS });
+  const root = freshHost("refusals", { routes: FAKE_ROUTES, packs: FAKE_PACKS, packages: FAKE_PACKAGES });
   const source = read("apps/local-host/src/web-assets.ts", root);
   for (const extra of ['const a = "/assets/" + name;', 'if (pathname === FONT) {}', 'if (FONT === pathname) {}', String.raw`const route = /\/assets\/other/;`, 'const a = `/assets/${id}.js`;']) {
     put("apps/local-host/src/web-assets.ts", source + "\n" + extra, root);
@@ -219,10 +229,29 @@ test("CCR-06 actual repository build measures all served workbench, plugin and /
   const result = run(repoRoot, "--report", "--json"); assert.equal(result.code, 0, result.out);
   const report = JSON.parse(result.out); assert.deepEqual(report.discoveryMisses, []);
   for (const asset of ["/assets/molis-work-workbench.css", "/assets/molis-work-plugin-base.css", "/assets/molis-work-workbench.js", "/assets/molis-work-arrival.css", "/assets/molis-work-settings.css", `/assets/molis-work-plugins/${builtinPluginUuid("pages")}.js`, "/desktop/pty-client.js"]) assert.ok(report.measured[asset] > 0, asset);
-  assert.ok(report.measured["/assets/molis-work-plugin-base.css"] < 80_000, `102-1: plugin base stylesheet must stay <80 KB minified (got ${report.measured["/assets/molis-work-plugin-base.css"]} B)`);
-  // The platform's own installed-package page (47-1, user 2026-11-22) is served beside the plugins' bundles.
-  const frame = [`/assets/molis-work-plugins/${installed}.js`, `/assets/molis-work-plugins/${installed}.css`];
-  const bundles = [...new Set([...Object.values(PLATFORM_SURFACE_CLIENT_PATHS), ...frame, ...pluginSurfaceClients().map(client => `/assets/molis-work-plugins/${client.bundle}.js`), ...pluginWorkbenchPacks().filter(pack => pluginFrameServedStylesheet(pack.plugin_uuid)).map(pack => `/assets/molis-work-plugins/${pack.plugin_uuid}.css`)])].sort();
+  // 82 KB since 91B-1: decision 63's scroll seam under a list page's bar is served to every plugin page (about 0.8 KB).
+  assert.ok(report.measured["/assets/molis-work-plugin-base.css"] < 82_000, `102-1: plugin base stylesheet must stay <82 KB minified (got ${report.measured["/assets/molis-work-plugin-base.css"]} B)`);
+  assert.ok(report.measured["/assets/molis-work-plugin-frame.js"] > 0);
+  const probe = path.join(work, "installed.json");
+  // An installation's page script and sheet are its package's, at their keyed addresses (`/plugins/<id>/client.mjs`, `client.css`): neither is a shared asset.
+  writeFileSync(probe, JSON.stringify([`/assets/molis-work-plugins/${installed}.js`, `/assets/molis-work-plugins/${installed}.css`]));
+  const actual = JSON.parse(execFileSync(process.execPath, [measurer, repoRoot, probe], { encoding: "utf8" }));
+  assert.deepEqual(actual.misses, [], "a shared script or sheet must not be served for an installation");
+  assert.deepEqual(actual.measured, report.measured);
+  const features = PLUGIN_FRAME_STYLE_FEATURES.map(feature => `/assets/molis-work-plugins/feature-${feature}.css`);
+  for (const asset of features) assert.ok(report.measured[asset] > 0, asset);
+  // Each preinstalled package's page files, as the build unpacked them (129-6 ④a), beside the platform's framed surfaces.
+  const list = path.join(repoRoot, "apps/local-host/dist/preinstalled-plugins");
+  const packageFiles = (JSON.parse(readFileSync(path.join(list, "preinstalled.json"), "utf8")) as { plugins: Array<{ plugin_uuid: string; package_digest: string }> }).plugins
+    .flatMap(({ plugin_uuid, package_digest }) => [["client.mjs", ".js"], ["client.css", ".css"]]
+      .filter(([file]) => existsSync(path.join(list, plugin_uuid, package_digest, file!))).map(([, suffix]) => `/assets/molis-work-plugins/${plugin_uuid}${suffix}`));
+  assert.ok(packageFiles.some(asset => asset.endsWith(".css")), "a preinstalled package ships its page's stylesheet");
+  const platform = pluginWorkbenchPacks(HOST_FRAMED_SURFACES);
+  const bundles = [...new Set([
+    ...Object.values(PLATFORM_SURFACE_CLIENT_PATHS), ...features, ...packageFiles,
+    ...platform.filter(pack => pack.platformClient).map(pack => `/assets/molis-work-plugins/${pack.plugin_uuid}.js`),
+    ...platform.filter(pack => pluginFrameServedStylesheet(pack.plugin_uuid)).map(pack => `/assets/molis-work-plugins/${pack.plugin_uuid}.css`),
+  ])].sort();
   assert.ok(bundles.length > 0); assert.deepEqual(Object.keys(report.measured).filter(asset => asset.startsWith("/assets/molis-work-plugins/") || asset.startsWith("/assets/platform/")).sort(), bundles);
 });
 
@@ -245,7 +274,7 @@ test("CCR-05 valid CI artifact reuses bytes; expired and corrupt artifacts fall 
 });
 
 test("CCR-05/07 successful cold baseline measures the built checkout and removes it", async () => {
-  const root = freshHost("base-success", { routes: FAKE_ROUTES, packs: FAKE_PACKS });
+  const root = freshHost("base-success", { routes: FAKE_ROUTES, packs: FAKE_PACKS, packages: FAKE_PACKAGES });
   gitAt(root, "init", "-q", "-b", "main"); gitAt(root, "add", "."); gitAt(root, "commit", "-qm", "base");
   const calls: string[][] = []; let checkout = "";
   const base = await buildBaseline(root, "HEAD", undefined, (async (name: string, args: string[], options?: { cwd?: string }) => {

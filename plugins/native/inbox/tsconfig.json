@@ -4,6 +4,7 @@
     "rootDir": "src",
     "outDir": "dist"
   },
+  "files": ["src/browser/workbench.ts"],
   "include": [
     "src/**/*.ts"
   ],

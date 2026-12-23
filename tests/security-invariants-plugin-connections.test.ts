@@ -1,19 +1,25 @@
+import { declarationIssues } from "./fixtures/declaration-manifest.js";
 import { connectorControl } from "./fixtures/connector-control.js";
 import assert from "node:assert/strict";
+import { resolveActionErrorText } from "@molis-ai/molis-work-host-base";
 import { execFileSync } from "node:child_process";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { createServer } from "node:https";
+import { syncBuiltinESMExports } from "node:module";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
+import timers from "node:timers/promises";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { activateConnectorConnection, connectorPluginSlotActions, createPluginConnectionsPort, pluginSlotScope, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import {
+  activateConnectorConnection, connectorPluginSlotActions, createPluginConnectionsPort, withConnectorConnections, withConnectorProtocols,
+} from "@molis-ai/molis-work-service-connectors";
+import { pluginSlotScope } from "@molis-ai/molis-work-service-connectors/testing";
 import { createPluginConnectionsClient, type PluginConnectionDispatch, type PluginConnectionsPort } from "@molis-ai/molis-work-plugin-runtime";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { connectionsProbe, grantConnections } from "./fixtures/connections-runtime.js";
-import { withConnectorProtocols } from "../apps/local-host/dist/connectors/store.js";
 import { startService } from "./fixtures/integration-plugins.js";
 import { deferred, person, serveHomeRuntime } from "./fixtures/home-runtime.js";
 
@@ -49,7 +55,7 @@ test("S-57 the SDK reads connection slots only with the permission and valid ser
   const slot = { slot_id: "github", service_id: "github", reason: "读取通知" };
   assert.deepEqual(parsePluginManifest(manifest({ connections: { slots: [slot] } })).connections, { slots: [slot] });
   const refused = (value: PluginManifest, fragment: RegExp) => assert.throws(() => parsePluginManifest(value),
-    (error: unknown) => error instanceof ActionError && error.code === "plugin.declaration_invalid" && fragment.test(error.message));
+    (error: unknown) => error instanceof ActionError && error.code === "plugin.declaration_invalid" && fragment.test(declarationIssues(error)));
   refused(manifest({ connections: { slots: [slot] } }, []), /connections:use/);
   // 统筹 12-05 ruling (not the user's words), decision 70: connections:use alone, with no slots, loads; it gives no services.connections
   // (below). Was: refused with plugin.declaration_invalid.
@@ -114,6 +120,9 @@ test("S-57 a request is refused outside the instance's own concurrent action dec
   for (const url of ["https://api.github.com.evil.example/user", "https://api.github.com:8443/user", "https://evil.example/", "https://github.com/login"]) {
     await refusedIn({ url }, "connector.plugin_requests.origin_refused");
   }
+  // Size is no reason to refuse: a long address with many long headers gets as far as the origin rule.
+  await refusedIn({ url: `https://evil.example/${"a".repeat(9_000)}`,
+    headers: Object.fromEntries(Array.from({ length: 33 }, (_, at) => [`x-part-${at}`, "v".repeat(9_000)])) }, "connector.plugin_requests.origin_refused");
   // A request kept past the end of its action is refused.
   const release = deferred(); let late: Promise<unknown> | undefined;
   one.behavior.send = async context => { late = release.promise.then(() => context.services!.connections!.request("github", { url: "https://api.github.com/user" })); return "finished"; };
@@ -130,7 +139,8 @@ test("S-57 RAC-656 a plugin writes no credential header of its own, in any heade
   // bare), PRIVATE-TOKEN, X-Figma-Token. A plugin writing any of them, beside or instead of it, is refused before anything is sent.
   for (const name of ["Authorization", "authorization", "Proxy-Authorization", "Cookie", "PRIVATE-TOKEN", "private-token", "Private-Token", "X-Figma-Token", "x-figma-token"]) {
     one.behavior.send = async context => context.services!.connections!.request("github", { url: "https://api.github.com/user", headers: { [name]: "plugin-written" } });
-    await assert.rejects(client.invoke(caller, one.send, {}), (error: unknown) => code("plugin.connections_request_invalid")(error) && String((error as Error).message).includes(name), name);
+    await assert.rejects(client.invoke(caller, one.send, {}), (error: unknown) => code("plugin.connections_request_invalid")(error)
+      && (error as ActionError).text_key === "common.error.invalid" && (error as Error).message === "Credential headers must come from the bound account", name);
   }
 });
 
@@ -143,7 +153,7 @@ test("S-57 only the person binds a slot; a bound account that is no longer usabl
   // The person binds it in the project the installation runs in (its slot's account is the installation's, every project's).
   const bind = { ...slot, service_id: "github", connection_id: connection.connection_id }, client = inProject;
   for (const audience of ["agent", "mcp", "plugin", "workflow"] as const) {
-    await assert.rejects(client.invoke({ ...as(MANAGEMENT), audience }, connectorPluginSlotActions.bind, bind), ActionError, audience);
+    await assert.rejects(client.invoke({ ...as(MANAGEMENT), audience }, connectorPluginSlotActions.bind, bind), { code: audience === "plugin" ? "host.plugin_caller_invalid" : "actions.forbidden" }, audience);
   }
   assert.equal(withConnectorConnections(home, store => store.binding(pluginSlotScope(install.install_id), probe.id, "github")), null, "nothing was bound");
   const bound = await client.invoke(as(MANAGEMENT), connectorPluginSlotActions.bind, bind) as { connection: { connection_id: string } | null };
@@ -157,10 +167,10 @@ test("S-57 only the person binds a slot; a bound account that is no longer usabl
   assert.equal(unbound.connection, null);
 });
 
-// BL-350 (RAC-652): binding an installation slot reads the installation's Manifest, as binding a record's does (S-71). A slot the plugin
+// BL-350: binding an installation slot reads the installation's Manifest, as binding a record's does (S-71). A slot the plugin
 // declares per_record, one it does not declare, another service, another plugin's installation, an installation that is not there:
 // each is refused and nothing is bound. Unbinding asks nothing, so a binding a plugin no longer declares can still be taken away.
-test("S-57 RAC-652 the person binds an installation slot only where an installation here declares it, for its service", async t => {
+test("S-57 the person binds an installation slot only where an installation here declares it, for its service", async t => {
   const probe = connectionsProbe("connectionsdeclared"), records = connectionsProbe("connectionsdeclaredrecords", { binding: "per_record" });
   const { host, home, space, client, as } = await serve(t, [probe.definition, records.definition]);
   const { install } = await grantConnections(host, space, probe), { install: recordsInstall } = await grantConnections(host, space, records);
@@ -233,7 +243,15 @@ test("S-57 RAC-657 the connections page tells the truth about a tenant's service
   // The plugin's request says the same: connect the account again, not choose another or unbind.
   await assert.rejects(createPluginConnectionsPort(home).request({ plugin_id: probe.id, install_id: install.install_id, slot_id: "github", service_id: "jira" },
     { ...connectorControl(), url: new URL("https://acme.atlassian.net/rest/api/3/myself"), method: "GET", headers: {}, signal: new AbortController().signal, beforeEffect: async () => {} }),
-  (error: unknown) => code("connector.plugin_requests.connection_unavailable")(error) && /重新连接/.test((error as Error).message) && !/解除/.test((error as Error).message));
+  (error: unknown) => {
+    assert.ok(error instanceof ActionError);
+    assert.equal(error.code, "connector.plugin_requests.connection_unavailable");
+    assert.equal(error.text_key, "workbench.connectors.error.site-unconfirmed");
+    const instruction = resolveActionErrorText(error, "zh")!;
+    assert.match(instruction, /重新连接/);
+    assert.doesNotMatch(instruction, /解除/);
+    return true;
+  });
   assert.equal(bound.includes(BEARER_VALUE), false);
 });
 
@@ -245,8 +263,8 @@ test("S-57 a request whose call lost its authority after DNS never leaves", asyn
   const port: PluginConnectionsPort = { async request(_target, dispatch) { atDns?.(); await dispatch.beforeEffect(); sent += 1; return { status: 200, headers: {}, body: "", authenticated: false }; }, describe: () => ({ bound: false } as never), release: () => {} };
   probe.behavior.send = async context => {
     const service = createPluginConnectionsClient(probe.definition.manifest, port, { install_id: context.install_id, installation_generation: context.installation_generation,
-      assertActive: () => { if (!active) throw new ActionError("actions.forbidden", "实例已停止"); },
-      requireGrant: permission => { if (!granted) throw new ActionError("actions.forbidden", `没有 ${permission}`); } });
+      assertActive: () => { if (!active) throw new ActionError("actions.forbidden", "实例已停止", { text_key: "" }); },
+      requireGrant: permission => { if (!granted) throw new ActionError("actions.forbidden", `没有 ${permission}`, { text_key: "" }); } });
     const first = await service.request("github", { url: "https://api.github.com/user" });
     atDns = () => { granted = false; };
     await assert.rejects(service.request("github", { url: "https://api.github.com/user" }), code("actions.forbidden"));
@@ -426,12 +444,19 @@ test("ASC-53 a short break is ridden out for a read only: at most two resends, o
   // A write is sent once: whether it took effect is for the caller to check, not for the Host to guess by sending it again.
   assert.equal((await port.request(target, dispatch("https://api.github.com/busy", { method: "POST", body: "{}" }))).status, 503);
   assert.equal(seen.filter(entry => entry.path === "/busy" && entry.method === "POST").length, 1);
-  // A call that ends while it waits to resend sends nothing more.
+  // The server seeing the request says nothing about whether the client has received the 503.
+  // End the call only once the real first resend timer has subscribed to its signal.
   const ending = new AbortController(), before = sent("/busy");
-  const stopped = port.request(target, dispatch("https://api.github.com/busy", { signal: ending.signal }));
-  while (sent("/busy") === before) await new Promise(resolve => setTimeout(resolve, 20));
-  ending.abort(new Error("call ended"));
-  // The request settles only once its resend loop has left (its wait is what refused), so nothing is left to send later.
-  await assert.rejects(stopped, { code: "ABORT_ERR" });
+  const pause = timers.setTimeout, reason = new Error("call ended");
+  const timer = t.mock.method(timers, "setTimeout", (...args: Parameters<typeof pause>) => {
+    const waiting = pause(...args);
+    if (args[0] === 500 && sent("/busy") === before + 1) ending.abort(reason);
+    return waiting;
+  });
+  syncBuiltinESMExports();
+  try {
+    const stopped = port.request(target, dispatch("https://api.github.com/busy", { signal: ending.signal }));
+    await assert.rejects(stopped, { code: "ABORT_ERR", cause: reason });
+  } finally { timer.mock.restore(); syncBuiltinESMExports(); }
   assert.equal(sent("/busy"), before + 1, "nothing was resent after the call ended");
 });

@@ -1,6 +1,8 @@
 # BL-b40-governance-help-acceptance
 
-| 编号 | 待办 | 来源 | 类型 | 现状 | 前置 | 优先级 | 负责人 |
+分组：1. 待你验收
+
+| 编号 | 事项 | 来源 | 类型 | 为什么还没做 | 依赖 | 优先级 | 负责人 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | BL-b40-governance-help-acceptance | 试用第 40 批四项治理简化与全产品方案 A 按需帮助及文案实物 | [第 40 批](../post-anticorruption-roadmap/reference/batches/40.md#batch-40) | 待你验收 | PR #2204 已通过工程门禁、回归、只读评审与隔离本机 Chrome 走查，视觉质感、人话口吻与 macOS 真实应用选择器待本人验收 | 第 40 批构建（PR #2204 合入后） | 中 | 一骏 |
 

@@ -1,64 +1,249 @@
-import { isPluginOrPlatformId } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
-import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { IncomingMessage, ServerResponse } from "node:http";
+import type { WebProjectNavigation } from "@molis-ai/molis-work-app-workbench";
 import type { ProjectDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
-import { agentWriteCheckerActions, hostsAgentSessions, resolveProjectRuntime, type AgentWriteCheckerList } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { NO_FAVICON_LINK, t as uiText, escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { pluginOperationOf } from "@molis-ai/molis-work-service-agent-host";
+import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionView, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
+import { isPluginOrPlatformId } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import type { PluginReviewReconcileAnswer, PluginReviewReconcileInput } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
+import { isDirectoryListSource, type DirectoryList, type DirectoryListInput, type DirectoryListRow } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
+import { agentWriteCheckerActions, hostsAgentSessions, resolveProjectRuntime, type AgentWriteCheckerList } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { hostErrors, hostLog, webManagementAuthenticated } from "@molis-ai/molis-work-host-base";
+import { artifactsActions } from "@molis-ai/molis-work-module-artifacts";
 import { isProjectOutputWorkspaceId } from "@molis-ai/molis-work-module-projects";
-import { PROJECT_RUNTIME_KEY, runtimeSettingsActions } from "./project-runtime-setting-actions.js";
-import { handleSkillSettingsHttp } from "./agent-definitions/skill-settings-http.js";
-import { handleKitSettingsHttp } from "./kit-settings-http.js";
-import { handleProjectGuidanceHttp } from "./project-guidance-http.js";
-import { handleMainlineHttp, mainlineAttention } from "./mainline-http.js";
+import { directoryList } from "@molis-ai/molis-work-plugin-sdk";
+import { escapeHtml, NO_FAVICON_LINK, pluginTextOwner, tryOwnedTextRef, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { pluginOperationOf, type AgentHost } from "@molis-ai/molis-work-service-agent-host";
+import { platformSurface } from "@molis-ai/molis-work-ui-host";
 import { handleAcceptanceHttp } from "./acceptance-http.js";
-import { handleMainlineEventSurfacesHttp } from "./mainline-event-surfaces-http.js";
-import { handlePluginPageHttp } from "./plugin-page-http.js";
-import { pluginReachDirectory } from "./effective-plugin-manifests.js";
-import { projectReachState } from "./project-action-availability.js";
-import { projectPluginPlatform } from "./project-plugins.js";
-import { runtimeSideView } from "./project-plugin-stages.js";
-import { installedStagePath } from "./installed-stage-identity.js";
-import { bindLocalWebActions } from "./local-web-actions.js";
-import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
-import { HOME_ACTION_PERMISSIONS } from "./home-actions.js";
-import { handleSideFilesHttp } from "./side-files-http.js";
-import { handleProjectWorkspaceHttp } from "./project-workspace-http.js";
-import type { MolisWorkProjectCatalog } from "./project-catalog.js";
-import { pickLocalDirectory } from "./directory-picker.js";
-import { handleFunctionsHttp } from "./judgment-rules-http.js";
-import { handleAgentReviewHttp } from "./agent-review-http.js";
-import { computerHolderFor } from "./computer/computer-surfaces.js";
-import { isPluginEventManagementPath } from "./plugin-event-http.js";
-import { handleInstalledPluginHttp, handleProjectPluginHttp, pluginEventsPending } from "./project-plugin-http.js";
-import { assistantNotices, assistantServiceFor, handleAssistantHttp } from "./assistant/assistant-http.js";
-import { assistantWords } from "./assistant/assistant-saved-text.js";
-import { handleAutomationRecommendationsHttp } from "./automation-recommendations-http.js";
-import { personalAccessAttention } from "./personal-access-http.js";
+import { handleSkillSettingsHttp } from "./agent-definitions/skill-settings-http.js";
+import { handleAgentReviewHttp, handleUnscopedAgentReviews } from "./agent-review-http.js";
+import { AGENT_NETWORK_PATH, handleAgentNetworkHttp } from "./agent-network.js";
+import { assistantWords } from "./assistant/assistant-errors.js";
+import { assistantNotices, assistantServiceFor, handleAssistantHttp, type AssistantHttpPorts } from "./assistant/assistant-http.js";
+import { installedPagesPort } from "./assistant/assistant-http-routes.js";
 import { handleAttentionHttp } from "./attention-http.js";
-import { backgroundTaskAttention } from "./home-overview.js";
-import { pluginPageRequest } from "./plugin-page-authority.js";
-import { handleMemoryHttp } from "./memory/memory-host.js";
-import { handleHomeDockJudgmentHttp } from "./home-dock-http.js";
-import { handleSearchHttp } from "./search-http.js";
-import { handleComposerSourcesHttp } from "./composer-sources-http.js";
-import { runningPluginTextIn } from "./running-plugin-text.js";
-import { handleDirectoryGrantHttp } from "./plugin-directory-http.js";
-import { handleKnowledgeHttp } from "./knowledge-http.js";
-import { existingPartitionPluginHost } from "./partition-plugin-host.js";
-import { handleMaterialsHttp } from "./materials-http.js";
-import { handlePluginTrustHttp } from "./plugin-trust-http.js";
-import { handlePlacementHttp } from "./placement-http.js";
-import { handleContextualHttp } from "./contextual/contextual-http.js";
-import { serviceProcessId } from "./web-runtime-settings.js";
-import { sendLocalWebRefusal, sendLocalWebJson as sendJson, writeLocalJson, readLocalWebBody as readBody, requestHeader } from "./web-http.js";
-import { htmlLang } from "./web-locale.js";
-import { assistantPortsFor } from "./web-catalog-index-routes.js";
-import { contextualPorts, projectRoutePrefix, readProjectUi, type ProjectRequestContext, type ProjectRuntimeContext } from "./web-project-context.js";
-import type { WebRoute } from "./web-route-table.js";
-import { handleObservationShellHttp } from "./observation-shell-entry.js";
-import { handleObservationHttp } from "./observation-http.js";
+import { handleAuthorizationManagementHttp } from "./agent-review-http.js";
+import { handleAutomationRecommendationsHttp } from "./attention-http.js";
 import { handleBlueprintHttp } from "./blueprint-http.js";
+import { projectOrNull } from "./catalog-lookup.js";
+import { handleComposerSourcesHttp } from "./side-files-http.js";
+import { computerHolderFor } from "./computer/computer-http.js";
+import { handleUnscopedComputerFiles } from "./computer/computer-record-source.js";
+import { handleContextualHttp } from "./contextual/contextual-http.js";
+import { pickLocalDirectory } from "./directory-picker.js";
+import { pluginReachDirectory } from "./effective-plugin-manifests.js";
+import { handleEvaluationHttp } from "./evaluation/host.js";
+import { HOME_ACTION_PERMISSIONS } from "./home-actions.js";
+import { handleHomeDockJudgmentHttp } from "./home-actions.js";
+import { backgroundTaskAttention } from "./home-overview.js";
+import { molisWorkHostProjectReference } from "./host-project-reference.js";
+import { installedStagePath } from "./installed-stage-identity.js";
+import { handleFunctionsHttp } from "./judgment-rules-http.js";
+import { handleKitSettingsHttp } from "./side-files-http.js";
+import { handleKnowledgeHttp } from "./knowledge-actions.js";
+import { bindLocalWebActions, LOCAL_OWNER_PERMISSIONS } from "./local-web-actions.js";
+import { handleMainlineEventSurfacesHttp } from "./mainline-http.js";
+import { handleMainlineHttp, mainlineAttention } from "./mainline-http.js";
+import { handleMaterialsHttp } from "./side-files-http.js";
+import { handleMemoryHttp } from "./memory/memory-host.js";
+import { validSelectorId } from "./memory/memory-session-binding.js";
+import { handleObservationHttp } from "./observation-http.js";
+import { handleObservationShellHttp } from "./observation-http.js";
+import { existingPartitionPluginHost } from "./partition-plugin-hosts.js";
+import { personalAccessAttention } from "./personal-access-http.js";
+import { handlePersonalCrossSpaceHttp } from "./personal-access-http.js";
+import { handlePlacementHttp } from "./placement-actions.js";
+import { handlePluginContextSettingsHttp } from "./plugin-context-settings-http.js";
+import { handlePluginConsentSettingsHttp, handleDirectoryGrantHttp, handlePluginPermissionSettingsHttp, handlePluginTrustHttp } from "./plugin-page-install-http.js";
+import { mergePluginDirectories, pagePluginDirectory } from "./plugin-directory.js";
+import { isPluginEventManagementPath } from "./plugin-stage-data-http.js";
+import { pluginPageRequest } from "./plugin-page-authority.js";
+import { handlePluginPageHttp } from "./plugin-page-http.js";
+import { projectReachState } from "./project-plugin-state.js";
+import type { MolisWorkProjectCatalog } from "./project-catalog.js";
+import { webProjectDeletionPorts } from "./project-deletion-service.js";
+import { handleProjectGuidanceHttp } from "./project-arrival.js";
+import type { MolisWorkLocalHost } from "./project-host.js";
+import { handleInstalledPluginHttp, handleProjectPluginHttp, pluginEventsPending } from "./project-plugin-http.js";
+import { runtimePanelView } from "./project-plugin-stages.js";
+import { projectPluginPlatform } from "./project-plugin-state.js";
+import { PROJECT_RUNTIME_KEY, runtimeSettingsActions } from "./project-guidance-actions.js";
+import { handleProjectWorkspaceHttp } from "./project-workspace-actions.js";
+import { handlePublishingHttp } from "./publishing-host.js";
+import { runningPluginTextIn, type RunningPluginText, type RunningRelease } from "./running-plugin-text.js";
+import { handleSearchHttp } from "./search-actions.js";
+import { handleSideFilesHttp } from "./side-files-http.js";
+import { directoryWordResolver } from "./ui-text-provider.js";
+import { handleLocalCatalogWebRequest } from "./web-catalog.js";
+import type { LocalWebComposition } from "./web-composition.js";
+import { responseAbortSignal } from "./web-entry-actions.js";
+import { decodeLocalWebPathPart, readLocalWebBody as readBody, refuseLocalWebRequest, requestHeader, sendLocalWebJson as sendJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
+import { htmlLang } from "./web-locale.js";
+import { contextualPorts, projectRoutePrefix, readProjectUi, type ProjectRequestContext, type ProjectRuntimeContext } from "./web-project-context.js";
+import type { WebRequestContext, WebRoute } from "./web-routing.js";
+import { serviceProcessId } from "./web-runtime-settings.js";
+
+/** One plugin's part of the directory as the page draws it: words resolved, or that it could not be read just now. */
+export type WorkbenchDirectoryGroup = { readonly plugin: string; readonly sections: ReadonlyArray<{ readonly title?: string; readonly rows: readonly DirectoryListRow[] }>; readonly more: number }
+  | { readonly plugin: string; readonly unreadable: true };
+
+const DIRECTORY_ROOM = 200;
+const directoryOwnerOf = (view: ActionView) => view.provider.plugin_id ?? view.provider.provider_id;
+/** A page the shell draws itself is named by its surface id; its rows come from the platform provider behind it. */
+const directoryProviderOf = (surface: string) => platformSurface(surface)?.provider_id ?? surface;
+
+/**
+ * The rows of the plugins whose pages are in front (decision 104). The page names them; each is asked through the directory of
+ * actions as the person, so a plugin turned off or no longer granted simply has no group, and one that fails leaves the others be.
+ */
+export async function handleWorkbenchDirectoryHttp(
+  request: IncomingMessage,
+  response: ServerResponse,
+  url: URL,
+  actions: (signal: AbortSignal) => BoundActionClient,
+  running: (release: RunningRelease) => Promise<RunningPluginText | null>,
+): Promise<boolean> {
+  if (url.pathname !== "/api/directory/list") return false;
+  if (request.method !== "POST") { sendJson(response, 405, { error: "Method not allowed" }); return true; }
+  try {
+    const body = await readBody(request), signal = responseAbortSignal(response), client = actions(signal);
+    const asked = new Map((Array.isArray(body.plugins) ? body.plugins.filter((id): id is string => typeof id === "string") : []).map(id => [directoryProviderOf(id), id]));
+    // The directory has room for a few screens of rows; whatever a plugin answers is kept to it, the rest counted.
+    const limit = typeof body.limit === "number" && Number.isSafeInteger(body.limit) && body.limit > 0 ? Math.min(body.limit, DIRECTORY_ROOM) : DIRECTORY_ROOM;
+    const sources = (await client.discover()).filter(view => isDirectoryListSource(view.action) && view.availability.available && asked.has(directoryOwnerOf(view)));
+    const groups = await Promise.all(sources.map(async (view): Promise<WorkbenchDirectoryGroup> => {
+      const plugin = asked.get(directoryOwnerOf(view))!;
+      try {
+        const answer = await client.invoke<DirectoryListInput, DirectoryList>({ capability_id: view.capability_id, provider_id: view.provider.provider_id, operation: view.operation, action: view.action }, { limit });
+        const list = directoryList(answer.sections, limit);
+        return { plugin, more: answer.more + list.more, sections: await directoryWordsOf(view, list, running) };
+      } catch (error) {
+        if (signal.aborted) throw error;
+        // One plugin that fails leaves the others be: its group says it could not be read, with a way to try again.
+        if (!(error instanceof ActionError)) hostLog.warn("plugins", "directory_list_failed", error, { plugin_id: plugin });
+        return { plugin, unreadable: true };
+      }
+    }));
+    sendJson(response, 200, { groups: [...asked.values()].flatMap(id => groups.find(group => group.plugin === id) ?? []) });
+  } catch (error) {
+    if (!response.destroyed) sendLocalWebRefusal(response, error);
+  }
+  return true;
+}
+
+/** A section named in the plugin's own words is read from the release that is running, in the page's language. */
+async function directoryWordsOf(view: ActionView, list: DirectoryList, running: (release: RunningRelease) => Promise<RunningPluginText | null>) {
+  const named = list.sections.some(section => section.title_text), id = view.provider.plugin_id;
+  const release = named && id ? await running({ plugin_id: id, ...(view.provider.plugin_install_id ? { install_id: view.provider.plugin_install_id } : {}) }) : null;
+  const resolve = release && directoryWordResolver(release.reader);
+  return list.sections.map(({ title, title_text, rows }) => {
+    const ref = resolve && title_text && tryOwnedTextRef(title_text, pluginTextOwner(release!.manifest));
+    const words = title ?? (ref ? "key" in ref ? resolve(ref, "") : ref.literal : "");
+    return { ...(words ? { title: words } : {}), rows };
+  });
+}
+
+/** The reference as the address carries it; an escape that does not decode is a reference that cannot be opened, not a failure of the Host. */
+function decodedProjectReference(encoded: string): string {
+  try { return decodeURIComponent(encoded); }
+  catch { throw hostErrors.project_reference_invalid("Invalid project reference encoding", { key: "common.error.invalid" }); }
+}
+
+export async function handleLocalProjectReferenceHttp(
+  request: IncomingMessage,
+  response: ServerResponse,
+  url: URL,
+  actions: BoundActionClient,
+): Promise<boolean> {
+  const projectReferenceMatch = url.pathname.match(/^\/api\/project-references\/([^/]+)$/);
+  if (request.method === "GET" && projectReferenceMatch) {
+    try {
+      const reference = decodedProjectReference(projectReferenceMatch[1]);
+      const opened = await actions.invoke(artifactsActions.projectReference, { reference });
+      response.writeHead(200, {
+        "content-type": "text/plain; charset=utf-8",
+        "cache-control": "no-store",
+        "content-disposition": `inline; filename="${opened.filename.replaceAll('"', "")}"`,
+        "x-content-type-options": "nosniff",
+      });
+      response.end(Buffer.from(opened.content_base64, "base64"));
+    } catch (error) {
+      sendLocalWebRefusal(response, error);
+    }
+    return true;
+  }
+  return false;
+}
+
+/** A request outside any project: the chooser, the global settings, and what the Home shows there. */
+interface CatalogIndexContext extends WebRequestContext {
+  readonly projects: WebProjectNavigation[];
+  readonly projectCount: number;
+  readonly assistant: (AssistantHttpPorts & { projectRef?: LocalHostProjectReference }) | null;
+}
+
+/** Outside a project, tried in this order; the catalog's own pages and APIs answer last, including the 404s. */
+export const CATALOG_INDEX_ROUTES: readonly WebRoute<CatalogIndexContext>[] = [
+  { id: "plugin-page", handle: context => handlePluginPageHttp(context) },
+  { id: "directory-grant", handle: context => handleDirectoryGrantHttp(context) },
+  { id: "plugin-consents", handle: handlePluginConsentSettingsHttp },
+  { id: "plugin-permissions", handle: handlePluginPermissionSettingsHttp },
+  { id: "plugin-context", handle: handlePluginContextSettingsHttp },
+  { id: "authorization-management", handle: handleAuthorizationManagementHttp },
+  { id: "personal-cross-space", handle: handlePersonalCrossSpaceHttp },
+  { id: "assistant-session-memory-settings", handle: ({ request, response, url, assistant, serverOptions }) => {
+    if (request.method !== "GET" || url.pathname !== "/settings/memory" || !assistant) return false;
+    const params = url.searchParams, kinds = params.getAll("memory_session_kind"), ids = params.getAll("memory_session_id");
+    const [id] = ids;
+    if (kinds.length !== 1 || kinds[0] !== "assistant" || ids.length !== 1 || !validSelectorId(id)
+      || params.has("memory_session_plugin") || params.has("memory_session_provider")) return false;
+    if (pluginPageRequest(request) || !webManagementAuthenticated(request)) { refuseLocalWebRequest(response); return true; }
+    serverOptions.assertAccountCurrent?.();
+    const { project_ref } = assistantServiceFor(assistant).service.memorySessionBinding(id);
+    const selection = new URLSearchParams({ memory_session_kind: "assistant", memory_session_id: id });
+    response.writeHead(302, { location: `/projects/${encodeURIComponent(project_ref.project_id)}/settings/memory?${selection}`, "cache-control": "no-store" });
+    response.end();
+    return true;
+  } },
+  // Personal memories are managed from the global settings, outside any project.
+  { id: "memory", handle: async ({ request, response, url, serverOptions, localHost, assistant }) =>
+    Boolean(serverOptions.homeDirectory) && url.pathname.startsWith("/api/memory/") && await handleMemoryHttp(request, response, url,
+      { localHost, ...(assistant ? { assistantBinding: id => assistantServiceFor(assistant).service.memorySessionBinding(id) } : {}) }) },
+  { id: "assistant", handle: async ({ request, response, url, assistant, serverOptions }) =>
+    Boolean(assistant) && url.pathname.startsWith("/api/assistant/") && await handleAssistantHttp(request, response, url, assistant!, serverOptions.assertAccountCurrent) },
+  { id: "attention", handle: async ({ request, response, url, assistant, localHost, runtimeIntegrations }) => Boolean(assistant) && await handleAttentionHttp(request, response, url,
+    { ...backgroundTaskAttention(localHost), notices: surface => assistantNotices(assistant!, surface), personalAccess: personalAccessAttention(localHost, runtimeIntegrations) }) },
+  { id: "side-files", handle: async ({ request, response, url, serverOptions, localHost }) => Boolean(serverOptions.homeDirectory)
+    && url.pathname.startsWith("/api/side/files/") && await handleUnscopedComputerFiles(request, response, url, bindLocalWebActions(localHost, undefined, LOCAL_OWNER_PERMISSIONS)) },
+  { id: "agent-reviews", handle: ({ request, response, url, serverOptions, agentHost, localHost, agentReady }) => handleUnscopedAgentReviews(request, response, url,
+    { host: localHost, agentHost, actorId: LOCAL_PERSON_ACTOR_ID, computerHolder: () => computerHolderFor(localHost)?.() ?? null, assertAccountCurrent: serverOptions.assertAccountCurrent, ready: agentReady }) },
+  { id: "catalog", handle: async context => {
+    const { request, response, url, serverOptions, runtimeIntegrations, webService, controlToken, localHost, projects, projectCount, composition, ptyHost, webViewCache, agentReady, agentHost } = context;
+    await handleLocalCatalogWebRequest(request, response, url, serverOptions, runtimeIntegrations, webService, controlToken, localHost, projects, projectCount, composition,
+      webProjectDeletionPorts({ isPanelAlive: panelId => ptyHost.alive(panelId), webViewCache, localHost }),
+      async () => { await agentReady(); return agentHost.descriptors(); });
+    return true;
+  } },
+];
+
+/** The Assistant's ports for a page: a project page scopes new works to its project; a work started elsewhere looks its own project up. */
+export function assistantPortsFor(
+  homeDirectory: string,
+  composition: LocalWebComposition,
+  localHost: MolisWorkLocalHost,
+  agentHost: AgentHost,
+  agentReady: () => Promise<void>,
+  page?: { reference: LocalHostProjectReference; title: string | undefined },
+): AssistantHttpPorts & { projectRef?: LocalHostProjectReference } {
+  const home = { homeDirectory };
+  return { localHost, homeDirectory, agentHost, agentReady, ...(page ? { projectRef: page.reference } : {}),
+    projectReference: async projectId => projectId === page?.reference.project_id ? page.reference : composition.withCatalog(home, catalog => {
+      const project = catalog.getProject(projectId); return molisWorkHostProjectReference({ databasePath: project.database_path, projectId }); }),
+    projectTitle: async projectId => projectId === page?.reference.project_id && page.title !== undefined ? page.title
+      : composition.withCatalog(home, catalog => projectOrNull(catalog, projectId)?.display_name ?? null),
+    pages: installedPagesPort(composition.withCatalog, homeDirectory),
+  };
+}
 
 // The project's own platform routes (specs/archive/repository-anti-corruption W5-07). None names a plugin package; the plugin
 // surfaces' entries, and the order of the whole table, are in web-request.ts.
@@ -79,26 +264,34 @@ export const sideViewRoute: WebRoute<ProjectRequestContext> = { id: "side-view",
   // The same plugins the page shows: the ones this partition has.
   const { state, directory } = await readProjectUi(context);
   const enabled = await shownPlugins(projectId), routePrefix = projectRoutePrefix(options);
-  const html = workbenchRenderer.renderSideViewDocument({ projectPluginId: decodeURIComponent(sideView[1]!), viewId: decodeURIComponent(sideView[2]!),
-    projectId, routePrefix, enabled, controlToken, directory,
-    resolve(view, model) {
+  let projectPluginId: string;
+  let viewId: string;
+  try {
+    projectPluginId = decodeLocalWebPathPart(sideView[1]!);
+    viewId = decodeLocalWebPathPart(sideView[2]!);
+  } catch (error) {
+    sendLocalWebRefusal(response, error);
+    return true;
+  }
+  const html = workbenchRenderer.renderSideViewDocument({ projectPluginId, viewId,
+    projectId, routePrefix, enabled, controlToken,
+    directory: mergePluginDirectories(directory, pagePluginDirectory(context.serverOptions.homeDirectory)),
+    resolve(view) {
       const platform = projectPluginPlatform(state, view.plugin_id), manifest = platform?.supervisor.manifest(view.plugin_id);
-      const bound = manifest && runtimeSideView(platform, { manifest }, view.view_id);
+      const bound = manifest && runtimePanelView(platform, { manifest }, "side", view.view_id);
       if (!bound) return;
       const { owner, mount } = bound;
       owner.assertCurrent();
       if (owner.packaged) return { mount, projection: installedStagePath(routePrefix, view.plugin_id, owner.installation, view.view_id) };
-      const html = owner.view.render({ contribution_id: mount.contribution_id, surface: mount.surface, model });
-      owner.assertCurrent();
-      return { mount, producer: owner.producer, html };
+      return { mount, producer: owner.producer };
     } });
   if (!html) {
     // Shown inside the panel's frame: a sentence in the panel's colours, not a JSON body.
-    response.writeHead(404, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": PAGE_CSP });
+    response.writeHead(404, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": PAGE_CSP, "x-content-type-options": "nosniff", "referrer-policy": "same-origin" });
     response.end(`<!doctype html><html lang="${htmlLang()}"><head><meta charset="utf-8"><meta name="color-scheme" content="light dark">${NO_FAVICON_LINK}</head><body style="margin:16px;font:13px/1.6 system-ui,sans-serif;color:GrayText;background:Canvas">${escapeHtml(uiText.text("workbench.project-platform-routes.side-panel-content-gone-plugin-may-have-been"))}</body></html>`);
     return true;
   }
-  response.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": PAGE_CSP });
+  response.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": PAGE_CSP, "x-content-type-options": "nosniff", "referrer-policy": "same-origin" });
   response.end(html);
   return true;
 } };
@@ -106,7 +299,7 @@ export const sideViewRoute: WebRoute<ProjectRequestContext> = { id: "side-view",
 /** The side panel's file tab: sources, entries and one preview, read through the action directory as the person. */
 export const sideFilesRoute: WebRoute<ProjectRequestContext> = { id: "side-files", handle: async ({ request, response, url, localHost, hostReference, options, shownPluginsFresh }) =>
   url.pathname.startsWith("/api/side/files/") && await handleSideFilesHttp(request, response, url, { localHost, reference: hostReference,
-    shownPlugins: async () => new Set(await shownPluginsFresh(options.project!.project_id)) }) };
+    shownPlugins: async () => new Set(await shownPluginsFresh(options.project?.project_id ?? hostReference.project_id)) }) };
 
 /**
  * The Runtime the project's Agent sessions run on: the registered project setting every caller uses (null is the Home default). This
@@ -122,9 +315,9 @@ export const projectRuntimeRoute: WebRoute<ProjectRuntimeContext> = { id: "proje
     let setting;
     if (request.method === "POST") {
       const { runtime_id: runtimeId, expected_revision, request_id } = await readBody(request);
-      if (runtimeId !== null && typeof runtimeId !== "string") throw new ActionError("actions.input_invalid", "请选择一个运行时，或恢复为默认运行时");
+      if (runtimeId !== null && typeof runtimeId !== "string") throw new ActionError("actions.input_invalid", "Expected a runtime selection or reset", { text_key: "workbench.web.error.choose-runtime" });
       if (typeof request_id !== "string" || (expected_revision !== undefined && typeof expected_revision !== "string")) {
-        throw new ActionError("actions.input_invalid", "保存需要请求编号，修订版本如提供须为字符串");
+        throw new ActionError("actions.input_invalid", "Invalid request identifier or revision", { text_key: "common.error.invalid" });
       }
       const result = await actions.invoke(runtimeSettingsActions.write, { key: PROJECT_RUNTIME_KEY, layer: "project",
         change: runtimeId === null ? { inherit: true } : { set: runtimeId }, request_id,
@@ -186,14 +379,11 @@ export const projectWriteCheckersRoute: WebRoute<ProjectRuntimeContext> = { id: 
 } };
 
 /** The project's installed packages: their pages and calls, each to the package's own sandboxed process (47-1: the platform's). */
-export const installedPluginsRoute: WebRoute<ProjectRuntimeContext> = { id: "installed-plugins", handle: ({ request, response, url, store, options, serverOptions, pluginServices, composition, controlToken }) =>
-  handleInstalledPluginHttp(request, response, url, { store, projectId: options.projectId, homeDirectory: serverOptions.homeDirectory,
-    routePrefix: projectRoutePrefix(options), accountRegistration: composition.accountRegistration, pageCsp: composition.PAGE_CSP, actorId: LOCAL_PERSON_ACTOR_ID, actions: pluginServices.actions,
-    ...(pluginServices.dependencyCheck ? { dependencyCheck: pluginServices.dependencyCheck } : {}) }, controlToken) };
+export const installedPluginsRoute: WebRoute<ProjectRuntimeContext> = { id: "installed-plugins", handle: ({ request, response, url, store, options, serverOptions, pluginServices, pluginPorts, composition, controlToken }) =>
+  handleInstalledPluginHttp(request, response, url, { ...pluginServices, store, artifacts: pluginPorts.artifacts, processItems: pluginPorts.processItems, projectId: options.projectId, homeDirectory: serverOptions.homeDirectory,
+    routePrefix: projectRoutePrefix(options), accountRegistration: composition.accountRegistration, pageCsp: composition.PAGE_CSP, actorId: LOCAL_PERSON_ACTOR_ID }, controlToken) };
 
-/**
- * Project routes use the installation's declaration and the same partition switch as its actions.
- */
+/** Project routes use the installation's declaration and the same partition switch as its actions. */
 export const runtimePluginsRoute: WebRoute<ProjectRuntimeContext> = { id: "runtime-plugins", handle: async ({ request, response, url, options, composition, serverOptions, pluginPorts }) => {
   const updates = url.pathname === "/api/plugins/runtime/updates" || isPluginEventManagementPath(url.pathname);
   const id = updates ? undefined : /^\/api\/plugins\/([^/]+)\//u.exec(url.pathname)?.[1];
@@ -205,7 +395,7 @@ export const runtimePluginsRoute: WebRoute<ProjectRuntimeContext> = { id: "runti
     if (options.project) enabled = await composition.withCatalog({ homeDirectory: home }, catalog =>
       projectReachState(catalog, options.project!.project_id, home, directory)(id) !== "outside");
   }
-  if (!enabled) { sendLocalWebRefusal(response, new ActionError("actions.plugin_disabled", "此项目未启用该插件")); return true; }
+  if (!enabled) { sendLocalWebRefusal(response, new ActionError("actions.plugin_disabled", "Plugin disabled in project", { text_key: "common.error.plugin-disabled" })); return true; }
   return handleProjectPluginHttp(request, response, url, pluginPorts);
 } };
 
@@ -233,6 +423,13 @@ export const projectProbeRoutes: readonly WebRoute<ProjectRuntimeContext>[] = [
   } },
 ];
 
+/** The person's network switches beside a conversation (115-2). */
+export const agentNetworkRoute: WebRoute<ProjectRuntimeContext> = { id: "agent-network", handle: async ({ request, response, url, localHost, options, agentHost, agentReady, serverOptions }) => {
+  if (url.pathname !== AGENT_NETWORK_PATH) return false;
+  await agentReady();
+  return handleAgentNetworkHttp(request, response, url, { host: localHost, projectId: options.projectId, agentHost, assertAccountCurrent: serverOptions.assertAccountCurrent });
+} };
+
 /**
  * The Host's review queue, including a confirm for the round that holds the computer while another project is open.
  * Deciding sits under /api/, so the local control guard already required same-origin, the token and a one-time key.
@@ -253,14 +450,14 @@ export const agentReviewsRoute: WebRoute<ProjectRuntimeContext> = { id: "agent-r
     // (batch 109-2): the platform reads no plugin's place itself. Its answer is evidence to look at, never proof of who changed it.
     observe: async review => {
       const operation = pluginOperationOf(review);
-      if (review.project_id !== projectId || !operation?.reconcile_action) throw new Error(uiText.text("workbench.agent-review.reconcile-unavailable"));
+      if (review.project_id !== projectId || !operation?.reconcile_action) throw new ActionError("actions.unavailable", "Original review action unavailable", { text_key: "workbench.agent-review.reconcile-unavailable" });
       const actions = bindLocalWebActions(localHost, hostReference, LOCAL_OWNER_PERMISSIONS);
       const view = await actions.discoverOne(operation.reconcile_action);
-      if (!view || view.provider.plugin_install_id !== review.reference.owner.install_id) throw new Error(uiText.text("workbench.agent-review.reconcile-unavailable"));
+      if (!view || view.provider.plugin_install_id !== review.reference.owner.install_id) throw new ActionError("actions.unavailable", "Original review action unavailable", { text_key: "workbench.agent-review.reconcile-unavailable" });
       const input: PluginReviewReconcileInput = { review_id: review.review_id, operation_id: operation.operation_id, workspace_id: operation.workspace_id };
       const answer = await actions.invoke(view, input) as PluginReviewReconcileAnswer;
       if (typeof answer?.revision !== "string" || !answer.revision || typeof answer.matches_before !== "boolean" || typeof answer.matches_after !== "boolean") {
-        throw new Error(uiText.text("workbench.agent-review.recovery-unreadable"));
+        throw new ActionError("actions.execution_failed", "Invalid review observation", { text_key: "workbench.agent-review.recovery-unreadable" });
       }
       return { revision: answer.revision, observed_at: new Date().toISOString(), matches_before: answer.matches_before, matches_after: answer.matches_after };
     },
@@ -280,7 +477,11 @@ export const directoryRoutes: readonly WebRoute<ProjectRuntimeContext>[] = [
     handleSearchHttp(request, response, url, signal => bindLocalWebActions(localHost, hostReference, LOCAL_OWNER_PERMISSIONS, { signal })) },
   // The unified input's `+` sources (S-composer-source-call): every plugin's `composer_source`, as the person, in this project.
   { id: "composer-sources", handle: ({ request, response, url, store, localHost, hostReference }) =>
-    handleComposerSourcesHttp(request, response, url, (signal) => bindLocalWebActions(localHost, hostReference, LOCAL_OWNER_PERMISSIONS, { signal }),
+    handleComposerSourcesHttp(request, response, url, signal => bindLocalWebActions(localHost, hostReference, LOCAL_OWNER_PERMISSIONS, { signal }),
+      runningPluginTextIn({ store, localHost, projectId: hostReference.project_id })) },
+  // The workbench directory: the rows of the plugins whose pages are in front, as the person (decision 104).
+  { id: "workbench-directory", handle: ({ request, response, url, store, localHost, hostReference }) =>
+    handleWorkbenchDirectoryHttp(request, response, url, signal => bindLocalWebActions(localHost, hostReference, LOCAL_OWNER_PERMISSIONS, { signal }),
       runningPluginTextIn({ store, localHost, projectId: hostReference.project_id })) },
   // Project knowledge's management page and side panel tab (specs/project-knowledge §8), as the person.
   { id: "knowledge", handle: ({ request, response, url, localHost, hostReference }) =>
@@ -303,13 +504,18 @@ export const directoryRoutes: readonly WebRoute<ProjectRuntimeContext>[] = [
   // The shell's UI stages in this project, through the same door as the Home's (observation-collection §4).
   { id: "observation-ui", handle: ({ request, response, url, localHost, hostReference }) => handleObservationShellHttp(request, response, url, localHost, hostReference) },
   { id: "observation-api", handle: ({ request, response, url, localHost, hostReference }) => handleObservationHttp(request, response, url, localHost, hostReference) },
+  // 设置 › 评测 opened inside a project: the evaluation is the Home's, the same as from the Home.
+  { id: "evaluation-api", handle: ({ request, response, url, localHost }) => handleEvaluationHttp(request, response, url, localHost) },
   { id: "placement", handle: ({ request, response, url, localHost, hostReference }) =>
     handlePlacementHttp(request, response, url, () => bindLocalWebActions(localHost, hostReference, LOCAL_OWNER_PERMISSIONS)) },
+  { id: "publishing", handle: ({ request, response, url, localHost, hostReference }) =>
+    handlePublishingHttp(request, response, url, () => bindLocalWebActions(localHost, hostReference, LOCAL_OWNER_PERMISSIONS)) },
   // What the person has in hand, ranked from the same directory under their own authority (specs/archive/contextual-interaction).
   { id: "contextual", handle: async context => context.url.pathname.startsWith("/api/contextual/")
     && await handleContextualHttp(context.request, context.response, context.url, contextualPorts(context)) },
   { id: "functions", handle: async ({ request, response, url, serverOptions, localHost, hostReference }) => Boolean(serverOptions.homeDirectory)
-    && await handleFunctionsHttp(request, response, url, serverOptions.homeDirectory!, {
+    && await handleFunctionsHttp(request, response, url, {
+      homeDirectory: serverOptions.homeDirectory,
       actions: bindLocalWebActions(localHost, hostReference, [...HOME_ACTION_PERMISSIONS, "functions:manage"]),
     }) },
 ];
@@ -371,6 +577,6 @@ export const projectNotFoundRoute: WebRoute<ProjectRuntimeContext> = { id: "not-
     response.end();
     return true;
   }
-  sendJson(response, 404, { error: uiText.text("workbench.project-platform-routes.page-api-not-found") });
+  sendLocalWebRefusal(response, new ActionError("actions.missing", "Page API not found", { text_key: "workbench.project-platform-routes.page-api-not-found" }));
   return true;
 } };

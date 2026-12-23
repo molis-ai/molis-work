@@ -1,3 +1,4 @@
+import "./fixtures/host-provisions.js";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -5,9 +6,16 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
-import { AgentReviewQueue, PrologueApprovalBridge, createPrologueNodeAdapter, createPrologueSurfaces, type ProloguePending, type ReviewDecisionControl } from "@molis-ai/molis-work-service-agent-host";
+import { AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
+import {
+  PrologueApprovalBridge,
+  createPrologueSurfaces,
+  type ProloguePending,
+  type ReviewDecisionControl,
+} from "@molis-ai/molis-work-service-agent-host/testing";
 import type { HostSurfaceContext, HostSurfaceDriver } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
-import { ComputerDriver, type DeskContext, type DesktopActionRiskAssessor } from "@molis-ai/molis-work-app-local-host";
+import type { DesktopActionRiskAssessor } from "@molis-ai/molis-work-service-computer";
+import { ComputerDriver, type DeskContext } from "@molis-ai/molis-work-service-computer/testing";
 import { desktopState } from "./fixtures/surface-target.js";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
@@ -82,9 +90,9 @@ function assembly(t: TestContext, browser: HostSurfaceDriver | null, desktop?: H
         closing.set(ref.id, work); return work;
       },
     },
-    effects: { remember() {}, forget: () => 0, releaseRun: () => 0 },
+    effects: { remember() {}, forget: () => 0 },
   };
-  const host = createPrologueSurfaces(() => runtime, { driverFor: owner => findDriver(owner), siteDecisions: () => [], ...(desktop ? { desktop: () => desktop } : {}) }, ref => readText(ref));
+  const host = createPrologueSurfaces(() => runtime, { driverFor: owner => findDriver(owner), siteDecisions: () => [], ...(desktop ? { desktop: () => desktop } : {}) }, ref => readText(ref), () => true);
   t.after(() => host.close());
   const attach = (id: string, control: ReviewDecisionControl = authority().control) => host.attach(session(id), "project", id, { readOnly: false, control });
   return { host, attached, targets, attach,
@@ -103,16 +111,16 @@ test("APR-11: each Surface round gets a new target; delayed old close cannot cle
   f.holdClose(async id => { if (id === f.attached[0]!.id) { entered.resolve(); await release.promise; } });
   const ending = first.release("completed"); await entered.promise;
   assert.equal(f.host.current("run-1", "session", "browser"), false);
-  await assert.rejects(f.attached[0]!.surface.perform({ what: "key", keys: ["Enter"] }, sdkTarget), /原轮次的界面已释放/);
+  await assert.rejects(f.attached[0]!.surface.perform({ what: "key", keys: ["Enter"] }, sdkTarget), { code: "agent.review_not_permitted", text_key: "workbench.prologue.error.surface-released" });
   const next = await f.attach("session"); next.noteRun("run-2");
   await f.attached[1]!.surface.observe("dom", sdkTarget);
   const nextContext = page.reads[1]!;
   assert.notEqual(oldContext, nextContext); assert.notEqual(f.attached[0]!.id, f.attached[1]!.id);
   release.resolve(); await ending; await first.release("completed");
   assert.deepEqual(page.releases, [oldContext]); assert.equal(f.host.current("run-2", "session", "browser"), true);
-  assert.throws(() => first.noteRun("run-2"), /原轮次的界面已释放/);
+  assert.throws(() => first.noteRun("run-2"), { code: "agent.review_not_permitted", text_key: "workbench.prologue.error.surface-released" });
   assert.throws(() => f.host.review("run-1", "session", { kind: "effect", id: f.attached[0]!.id, revision: 1 },
-    { surface: "browser", scope: sdkTarget.scope, action: "text" }), /原观察与这项审查/);
+    { surface: "browser", scope: sdkTarget.scope, action: "text" }), { code: "agent.review_not_permitted", text_key: "workbench.prologue.error.surface-mismatch" });
   await f.attached[1]!.surface.perform({ what: "key", keys: ["Enter"] }, sdkTarget);
   assert.deepEqual(page.inputs, [nextContext]); assert.deepEqual(await f.host.redact(new Uint8Array([42])), new Uint8Array([42]));
 });
@@ -152,7 +160,7 @@ test("APR-11: an original authority lost during driver discovery attaches nothin
 test("APR-11: closing the Surface owner rejects a delayed discovery without creating a target", async t => {
   const page = driver(), f = assembly(t, page.surface), entered = deferred(), release = deferred();
   f.find(async () => { entered.resolve(); await release.promise; return page.surface; });
-  const started = f.attach("session"), refused = assert.rejects(started, /界面|原轮次/);
+  const started = f.attach("session"), refused = assert.rejects(started, { code: "agent.review_not_permitted", text_key: "workbench.prologue.error.surface-released" });
   await entered.promise; await f.host.close(); release.resolve(); await refused;
   assert.equal(f.attached.length, 0);
 });
@@ -172,7 +180,7 @@ for (const finish of ["release", "revoke"] as const) test(`APR-11: ${finish} dur
   const old = await f.attach("session", control.control); old.noteRun("old");
   f.read(async () => { entered.resolve(); await release.promise; return "private old body"; });
   const action = f.attached[0]!.surface.perform({ what: "text", body: { kind: "resource", id: "old-body", revision: 1 } }, sdkTarget);
-  const refused = assert.rejects(action, /原轮次|original authority/); await entered.promise;
+  const refused = assert.rejects(action, finish === "release" ? { code: "agent.review_not_permitted", text_key: "workbench.prologue.error.surface-released" } : /original authority expired/); await entered.promise;
   if (finish === "release") await old.release(); else control.expire();
   release.resolve(); await refused;
   await old.release(); const next = await f.attach("session"); next.noteRun("new");
@@ -198,19 +206,20 @@ test("APR-13: a delayed approval description remains tied to its original Run an
   page.surface.focusedField = async context => { described.push(context); entered.resolve(); await release.promise; return { label: "Old field", sensitive: false }; };
   const review = (runId: string, index: number) => f.host.review(runId, "session", { kind: "effect", id: f.attached[index]!.id, revision: 1 },
     { surface: "browser", scope: sdkTarget.scope, action: "text" });
-  const description = review("old", 0).describe("text", "type text", "old secret"), refused = assert.rejects(description, /原轮次/);
+  const description = review("old", 0).describe("text", "type text", "old secret"), refused = assert.rejects(description, { code: "agent.review_not_permitted", text_key: "workbench.prologue.error.surface-released" });
   await entered.promise; await first.release(); const second = await f.attach("session"); second.noteRun("new");
   release.resolve(); await refused; assert.equal(described.length, 1);
   assert.equal(f.host.current("old", "session", "browser"), false); assert.equal(f.host.current("new", "another-session", "browser"), false);
   const detail = await review("new", 1).describe("text", "type text", "new body");
-  assert.match(detail.raw, /new body/); assert.notEqual(described[0], described[1]);
+  assert.match(JSON.stringify(detail.words), /new body/); assert.notEqual(described[0], described[1]);
 });
 
 test("APR-11: failing cleanup stays retryable and does not report the shared driver as closed", async t => {
   const page = driver(), f = assembly(t, page.surface); let failure = true;
-  page.surface.release = async context => { page.releases.push(context); if (failure) throw new Error("original cleanup failed"); };
+  const cleanupFailure = new Error("original cleanup failed");
+  page.surface.release = async context => { page.releases.push(context); if (failure) throw cleanupFailure; };
   const first = await f.attach("session");
-  await assert.rejects(first.release(), /原轮次界面尚未完成释放/);
+  await assert.rejects(first.release(), (error: unknown) => error instanceof AggregateError && error.errors.length === 1 && error.errors[0] === cleanupFailure);
   assert.equal(f.targets.size, 1); failure = false; await first.release(); assert.equal(f.targets.size, 0);
   assert.equal(page.releases[0], page.releases[1]);
   const next = await f.attach("session"); next.noteRun("new"); assert.equal(f.host.current("new", "session", "browser"), true);
@@ -234,9 +243,9 @@ test("APR-11: actual Adapter credential failure after attach releases that Surfa
   });
   t.after(async () => { await adapter.close(); await rm(root, { recursive: true, force: true }); });
   const owner = { project_id: "project", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", install_id: "test", actor_id: "person" };
-  const original = await adapter.createSession({ ...owner, workspace: "business", role_id: "helper", title: "Original Surface" });
-  const role = { role_id: "helper", workspace: "business" as const, execution: "operate" as const, prompts: [], host_tools: [] };
-  const request = { ...owner, session: original, workspace: "business" as const, role_id: role.role_id, role, task: "Read this page." };
+  const original = await adapter.createSession({ ...owner, role_id: "helper", title: "Original Surface" });
+  const role = { role_id: "helper", execution: "operate" as const, prompts: [], host_tools: ["context-remaining"], side_panel: true as const };
+  const request = { ...owner, session: original, role_id: role.role_id, role, task: "Read this page." };
   await assert.rejects(adapter.start(request), /credential temporarily unreadable/);
   assert.equal(modelCalls, 0); assert.equal(page.releases.length, 1); assert.throws(() => page.releases[0]!.assertCurrent(), { code: "agent.review_not_permitted" });
   fail = false;
@@ -279,14 +288,39 @@ async function sdkFixture(t: TestContext, surface: HostSurfaceDriver, script: (b
   });
   t.after(async () => { await adapter.close(); await rm(root, { recursive: true, force: true }); });
   const owner = { project_id: "project", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", install_id: "test", actor_id: "person" };
-  const original = await adapter.createSession({ ...owner, workspace: "business", role_id: "helper", title: "Original Surface" });
-  const role = { role_id: "helper", workspace: "business" as const, execution: "operate" as const, prompts: [], host_tools: [] };
-  const request = { ...owner, session: original, workspace: "business" as const, role_id: role.role_id, role, task: "Use the attached interface.", budget: { max_turns: 8 } };
+  const original = await adapter.createSession({ ...owner, role_id: "helper", title: "Original Surface" });
+  // The round's trusted Host caller gave it the project's side panel (`side_panel`), as the Assistant's own conversation is.
+  const role = { role_id: "helper", execution: "operate" as const, prompts: [], host_tools: ["context-remaining"], side_panel: true as const };
+  const request = { ...owner, session: original, role_id: role.role_id, role, task: "Use the attached interface.", budget: { max_turns: 8 } };
   const finished = (ref: Parameters<typeof adapter.read>[0]) => until(async () => {
     const view = await adapter.read(ref); return ["completed", "failed", "cancelled", "stopped"].includes(view.phase) ? view : undefined;
   }, "real Surface Run did not settle");
   return { adapter, queue, owner, request, finished, root, calls: () => calls };
 }
+
+test("only a round its Host caller gave the side panel attaches it; a round that may not operate only looks; a round given nothing gets nothing", { timeout: 30_000 }, async t => {
+  const page = driver(), offered: string[][] = [];
+  const f = await sdkFixture(t, page.surface, body => {
+    offered.push(Array.isArray(body.tools) ? body.tools.map(tool => tool.name) : []);
+    return cogniaScriptedResponse();
+  });
+  const directory = await mkdtemp(join(tmpdir(), "molis-surface-folder-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const folder = { ...f.request, role: { ...f.request.role, host_tools: ["read-file"] }, directory: { canonical_path: directory, realpath_verified: true } };
+  const { side_panel: _given, ...withoutPanel } = folder.role;
+  // A folder round given the panel; the same round not given it (a plugin's own start can never ask for it); a text-edit round
+  // given it; and a round given nothing at all.
+  for (const request of [folder, { ...folder, role: withoutPanel }, { ...folder, role: { ...folder.role, execution: "text-edit" as const } },
+    { ...f.request, role: { ...withoutPanel, host_tools: [] } }]) {
+    const handle = await f.adapter.start(request);
+    assert.equal((await f.finished(handle.ref)).phase, "completed");
+  }
+  assert.deepEqual(offered.map(names => names.includes("read")), [true, true, true, false]);
+  for (const tool of ["surface-list", "surface-observe"]) assert.deepEqual(offered.map(names => names.includes(tool)), [true, false, true, false], tool);
+  assert.deepEqual(offered.map(names => names.includes("surface-act")), [true, false, false, false], "only a round that may operate acts on the panel");
+  assert.deepEqual(offered[3], []);
+  assert.equal(page.releases.length, 2);
+});
 
 test("APR-11: the adopted SDK removes the old target and refuses its observation in the next real Run", { timeout: 30_000 }, async t => {
   const page = driver(); let originalTarget = "", originalObservation = "", secondResult = "";
@@ -355,13 +389,13 @@ for (const kind of ["browser", "desktop"] as const) for (const failure of ["expi
 
 for (const ending of ["cancelled", "expired"] as const) for (const stage of ["document", "reference", "authority"] as const) test(`APR-13: ${ending} during approval ${stage} read publishes and saves no new review`, async () => {
   const time = Date.now(), now = () => new Date(time);
-  const queue = new AgentReviewQueue({ permissions: testPermissionService(), now }), entered = deferred(), release = deferred(); let active = true, saved = 0;
-  const pending: ProloguePending = { ref: { kind: "pending", id: "original", revision: 1 }, kind: "effect-approval", state: "open", why: "Original request",
+  const queue = new AgentReviewQueue({ permissions: testPermissionService(), now }), entered = deferred(), release = deferred(); let active = true;
+  const pending: ProloguePending = { ref: { kind: "pending", id: "original", revision: 1 }, kind: "effect-approval", state: "open", preparedAtMs: Date.now(), why: "Original request",
     effectRef: { kind: "effect", id: "effect", revision: 1 }, origin: { session: "session", run: "run" } };
   const hold = async (at: typeof stage) => { if (stage === at) { entered.resolve(); await release.promise; } };
-  const bridge = new PrologueApprovalBridge({ queue, now, recordRequest: async () => { saved += 1; }, pendings: {
+  const bridge = new PrologueApprovalBridge({ queue, pendings: {
     read: async () => pending,
-    async document() { await hold("document"); return { kind: "tool-operation", tool: "surface-act", summary: "Original request", fields: [] }; },
+    async document() { await hold("document"); return { kind: "tool-operation", tool: "surface-act", summary_text: ["Original request"], fields: [] }; },
     async reference() { await hold("reference"); return { owner: { kind: "agent-review", project_id: "project", plugin_id: "plugin", install_id: "install" }, id: "original", version: "version" }; },
     async approvalAuthority() { await hold("authority"); return { beforeEffect() {}, assertCurrent() {} }; },
     canAnswer: () => active,
@@ -372,18 +406,18 @@ for (const ending of ["cancelled", "expired"] as const) for (const stage of ["do
     const refused = assert.rejects(mirrored, { code: "agent.pending_not_open" });
     await entered.promise; if (ending === "cancelled") active = false; else pending.state = "expired";
     release.resolve(); await refused;
-    assert.equal(queue.list("project").length, 0); assert.equal(saved, 0);
+    assert.equal(queue.list("project").length, 0);
   } finally { release.resolve(); await bridge.close(); }
 });
 
 test("Decision 70: an open approval pending waits without wall-clock expiry refusal", async () => {
   let time = Date.now(); const now = () => new Date(time);
   const queue = new AgentReviewQueue({ permissions: testPermissionService(), now });
-  const pending: ProloguePending = { ref: { kind: "pending", id: "open-wait", revision: 1 }, kind: "effect-approval", state: "open", why: "Wait for person",
+  const pending: ProloguePending = { ref: { kind: "pending", id: "open-wait", revision: 1 }, kind: "effect-approval", state: "open", preparedAtMs: Date.now(), why: "Wait for person",
     effectRef: { kind: "effect", id: "effect", revision: 1 }, origin: { session: "session", run: "run" } };
-  const bridge = new PrologueApprovalBridge({ queue, now, pendings: {
+  const bridge = new PrologueApprovalBridge({ queue, pendings: {
     read: async () => pending,
-    document: async () => ({ kind: "tool-operation", tool: "surface-act", summary: "Wait for person", fields: [] }),
+    document: async () => ({ kind: "tool-operation", tool: "surface-act", summary_text: ["Wait for person"], fields: [] }),
     reference: async () => ({ owner: { kind: "agent-review", project_id: "project", plugin_id: "plugin", install_id: "install" }, id: "prologue:open-wait", version: "version" }),
     approvalAuthority: async () => ({ beforeEffect() {}, assertCurrent() {} }),
     canAnswer: () => true,
@@ -429,7 +463,7 @@ test("APR-11 / BL-360: a failed stop save keeps the original Surface and waiter;
     () => f.adapter.control(run.ref, { kind: "stop" }));
   const failed = assert.rejects(stopping, error => error instanceof Error && "code" in error && error.code === "agent.control_failed" && error.cause === saveFailure);
   await entered.promise;
-  assert.throws(() => context.assertCurrent(), /正在停止/);
+  assert.throws(() => context.assertCurrent(), { code: "agent.review_not_permitted", text_key: "workbench.prologue.error.round-stopping" });
   assert.equal(page.releases.length, 0);
   const temporarily = await f.queue.decisions(review.review_id);
   assert.equal(temporarily.approve.available, false); assert.equal(temporarily.reject.available, true);
@@ -468,7 +502,7 @@ test("APR-13: cancelled pending projection is refused at the original session in
     () => f.adapter.control(run.ref, { kind: "stop" }));
   await writeEntered.promise; focusRelease.resolve();
   const review = await until(async () => f.queue.list(f.owner.project_id, "pending")[0], "refusal-only card did not appear while original index write was held");
-  f.queue.cancel(review.review_id, "Original pending ended while its projection was queued");
+  f.queue.cancel(review.review_id, { code: "actions.cancelled", text_key: "common.workspaces.cancelled" });
   writeRelease.resolve(); await stopping; await f.finished(run.ref); await f.adapter.close();
   const requireSdk = createRequire(new URL("../horizontal/agent-host/package.json", import.meta.url));
   const sdk: { createNodeHost(input: { storageRoot: string }): { storage: { readSecure(input: { kind: string; id: string }): Promise<Uint8Array> } } } = await import(requireSdk.resolve("@prologue/sdk/node"));
@@ -601,7 +635,8 @@ test("S-computer-action-risk C-08 D9: permanent UPS desktop grant auto-approves 
   );
   assert.equal(sendCard.document.kind, "tool-operation");
   assert.equal(sendCard.document.round_allow, undefined, "irreversible Japanese send cannot offer round_allow");
-  assert.match(JSON.stringify(sendCard.document), /IRREVERSIBLE/u);
+  assert.match(JSON.stringify(sendCard.document), /workbench\.assistant-review\.surface\.irreversible-warning/u);
+  assert.doesNotMatch(JSON.stringify(sendCard.document), /IRREVERSIBLE/u);
   assert.deepEqual(executed, ["click:Unread", "key:Tab", "click:Archived"], "reversible actions ran automatically via UPS grant before 送信 paused");
   await f.queue.respond({ review_id: sendCard.review_id, version: sendCard.reference.version, decision: "approve", actor_id: "person" });
 
@@ -612,7 +647,8 @@ test("S-computer-action-risk C-08 D9: permanent UPS desktop grant auto-approves 
   );
   assert.equal(uncertainCard.document.kind, "tool-operation");
   assert.equal(uncertainCard.document.round_allow, undefined);
-  assert.match(JSON.stringify(uncertainCard.document), /IRREVERSIBLE/u);
+  assert.match(JSON.stringify(uncertainCard.document), /workbench\.assistant-review\.surface\.irreversible-warning/u);
+  assert.doesNotMatch(JSON.stringify(uncertainCard.document), /IRREVERSIBLE/u);
   await f.queue.respond({ review_id: uncertainCard.review_id, version: uncertainCard.reference.version, decision: "reject", actor_id: "person" });
 
   await f.finished(run.ref);
@@ -643,7 +679,12 @@ for (const irreversible of [false, true]) test(`APR-13: a desktop node approval 
   const run = await f.adapter.start(f.request);
   const review = await until(async () => f.queue.list(f.owner.project_id, "pending")[0], "desktop selector review did not appear");
   assert.ok(JSON.stringify(review.document).includes(selector)); assert.deepEqual(selected, []);
-  if (irreversible) { assert.match(JSON.stringify(review.document), /IRREVERSIBLE/u); assert.ok(review.document.kind === "tool-operation"); assert.equal(review.document.round_allow, undefined); }
+  if (irreversible) {
+    assert.match(JSON.stringify(review.document), /workbench\.assistant-review\.surface\.irreversible-warning/u);
+    assert.doesNotMatch(JSON.stringify(review.document), /IRREVERSIBLE/u);
+    assert.ok(review.document.kind === "tool-operation");
+    assert.equal(review.document.round_allow, undefined);
+  }
   await f.queue.respond({ review_id: review.review_id, version: review.reference.version, decision: "approve", actor_id: "person" });
   await f.finished(run.ref); assert.deepEqual(selected, [selector]);
 });
@@ -656,15 +697,17 @@ test("APR-13: fractional and negative coordinates retain their exact position in
     f.host.review("run", "session", { kind: "effect", id: f.attached[index]!.id, revision: 1 }, { surface: kind, scope, action: "pointer" });
   const browserTarget = review(0, "browser", "https://example.com"), desktopTarget = review(1, "desktop", "io.fixture.editor");
   const browser = await browserTarget.describe("pointer", summary), desktop = await desktopTarget.describe("pointer", summary);
-  assert.match(browser.raw, /-1\.5.*0\.25/u); assert.match(desktop.raw, /-1\.5.*0\.25/u);
+  // The words carry the exact position as their data and arguments, whatever language they are read in.
+  const said = (detail: { readonly words: readonly unknown[] }) => JSON.stringify(detail.words);
+  assert.match(said(browser), /-1\.5.*0\.25/u); assert.match(said(desktop), /-1\.5.*0\.25/u);
   const odd = await browserTarget.describe("pointer", "click (1×left) at unknown-original-point");
-  assert.equal(odd.raw, "click (1×left) at unknown-original-point");
+  assert.deepEqual(odd.words, ["click (1×left) at unknown-original-point"]);
   const named = await desktopTarget.describe("pointer", "click node 按钮:Save draft (1×left); the point is read from the tree at injection");
-  assert.match(named.raw, /按钮:Save draft/u);
+  assert.match(said(named), /按钮:Save draft/u);
   const triple = await desktopTarget.describe("pointer", "click node 按钮:保存 (3×middle); the point is read from the tree at injection");
-  assert.match(triple.raw, /3×middle.*按钮:保存/u);
+  assert.match(said(triple), /3×middle.*按钮:保存/u);
   const doubleRight = await browserTarget.describe("pointer", "click (2×right) at -1.5,0.25");
-  assert.match(doubleRight.raw, /2×right.*-1\.5.*0\.25/u);
+  assert.match(said(doubleRight), /2×right.*-1\.5.*0\.25/u);
 });
 
 test("APR-11: a failed Surface close still drains the actual SDK and retains ownership until explicit successful cleanup", { timeout: 30_000 }, async t => {
@@ -703,7 +746,7 @@ test("APR-11: a dependent Git owner failing after Surface cleanup leaves its act
   assert.equal(page.releases.length, 1, "the SDK drain must not run while Git still needs it");
   assert.ok("diagnostics" in f.adapter && typeof f.adapter.diagnostics === "function");
   assert.equal(f.adapter.diagnostics().state, "ready");
-  const next = await f.adapter.createSession({ ...f.owner, workspace: "business", role_id: "helper", title: "Original runtime remains usable" });
+  const next = await f.adapter.createSession({ ...f.owner, role_id: "helper", title: "Original runtime remains usable" });
   assert.ok(next.session_id);
   await f.adapter.close(); assert.equal(attempts, 2); assert.equal(page.releases.length, 2); assert.deepEqual(page.inputs, []);
 });
@@ -717,8 +760,8 @@ for (const phase of ["prepare", "cancel", "cancel-unresolved"] as const) m_surfa
   t.after(() => m_surface_close_rm(root, { recursive: true, force: true }));
   const { stdout } = await promisify(execFile)(process.execPath, [fileURLToPath(new URL("./fixtures/surface-close-unknown.mjs", import.meta.url)), root, phase],
     { timeout: 20_000, maxBuffer: 512 * 1024 });
-  m_surface_close_assert.deepEqual(JSON.parse(stdout), { state: phase === "cancel-unresolved" ? "failed" : "stopped", lost: 1, inputs: 0, unsubscribed: 1,
-    ownerRetained: phase !== "cancel", confirmedCancellations: phase === "cancel" ? 1 : 0 });
+  // No close of the original process succeeds while a commit's result is unknown; restart below settles the same disk record.
+  m_surface_close_assert.deepEqual(JSON.parse(stdout), { state: "stopped", lost: 1, inputs: 0, unsubscribed: 1, ownerRetained: true, confirmedCancellations: 0 });
   const requireSdk = m_surface_close_createRequire(new URL("../horizontal/agent-host/package.json", import.meta.url));
   const sdk: { createNodeHost(input: { storageRoot: string }): { storage: {
     list(input: { kind: string }): Promise<{ records: Array<{ id: string }> }>;

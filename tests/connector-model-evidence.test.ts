@@ -6,7 +6,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test, { type TestContext } from "node:test";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { MolisWorkLocalHost, ensureSystemAgentService, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { ensureSystemAgentService, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createFileSecretStore, resetSecretStoreCache, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { toolField } from "./fixtures/connector-assistant-model.js";
@@ -96,17 +97,16 @@ async function assertOpenConfiguredAgentRefused(home: string) {
     assert.equal(health.ok, false);
     assert.equal(health.status, "needs_setup");
     const owner = { actor_id: "local-person", project_id: "model-secret-gate", plugin_id: "host", install_id: "host" };
-    const session = await adapter.createSession({ ...owner, workspace: "none", role_id: "reader", title: "Refused model check" });
+    const session = await adapter.createSession({ ...owner, role_id: "reader", title: "Refused model check" });
     await assert.rejects(
       adapter.start({
         ...owner,
         session,
-        workspace: "none",
         role_id: "reader",
         task: "Must not dispatch without an active origin-pinned model-api connection",
-        role: { role_id: "reader", workspace: "none", execution: "read-only", host_tools: [], prompts: [] },
+        role: { role_id: "reader", execution: "read-only", host_tools: [], prompts: [] },
       }),
-      (error: unknown) => error instanceof ActionError && error.code === "agent.model_not_configured",
+      (error: unknown) => error instanceof ActionError && error.code === "actions.model_required" && error.text_key === "common.error.model-required" && error.recovery === "open_model_settings",
       "Agent start must refuse when the model-api connection is disabled, mismatched, or missing",
     );
   } finally {

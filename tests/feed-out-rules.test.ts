@@ -15,34 +15,32 @@ import { ActionService } from "@molis-ai/molis-work-kernel";
 import { ActionError, bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ATTENTION_TABLE_SQL } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ownedFeedPartitionAttention } from "./fixtures/feed-assembly.js";
-import { DEMO_PROJECT_ID, LocalProjectDatabase, openProjectVersionStores, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import {
-  FEED_CAPTURE_ARTIFACT_TYPE_ID,
-  feedCaptureArtifactId,
   createFeedRuleHandlers, feedRuleActions,
 } from "@molis-ai/molis-work-plugin-feed";
-import { FEED_CAPTURE_SCENE_ID, INBOX_ADMIT_OPTION_ID } from "@molis-ai/molis-work-plugin-feed";
+import { FEED_CAPTURE_USE_ID, INBOX_ADMIT_OPTION_ID } from "@molis-ai/molis-work-plugin-feed";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import { FEED_API, feedTestRoutes } from "./fixtures/feed-http.js";
-import { installProducers } from "./fixtures/installed-producers.js";
+import { readFeedFrame } from "./workbench-renderer-fixture.js";
 
 const TOKEN = "feed-out-rules-test-token-0123456789012345";
 
-async function harness(artifacts?: Parameters<typeof createLocalFeedApplication>[1]) {
+async function harness(options?: Parameters<typeof createLocalFeedApplication>[1]) {
   const directory = mkdtempSync(join(tmpdir(), "molis-work-feed-out-rules-"));
   const path = join(directory, "project.sqlite");
   seedDemoBoard(path);
   const store = new LocalProjectDatabase(path);
-  installProducers(store.db, { plugin_id: builtinPluginUuid("feed"), artifact_types: [FEED_CAPTURE_ARTIFACT_TYPE_ID] });
-  const app = openProjectVersionStores(store);
-  const feed = createLocalFeedApplication(store.db, artifacts);
+  /** What the rules handed over to be kept: the item and the rules that matched it. How it is kept is tests/feed-runtime-ports.test.ts. */
+  const captured: Array<{ item_id: string; rules: string[] }> = [];
+  const feed = createLocalFeedApplication(store.db, { deferCapture: (item, matched) => { captured.push({ item_id: item.item_id, rules: matched.map(rule => rule.rule_id) }); }, ...options });
   const source = (await createLocalFeedSourceService(store.db, DEMO_PROJECT_ID).register({
     kind: "web_query",
     query: "launch coverage",
   })).source;
-  return { directory, store, app, feed, source };
+  return { directory, store, captured, feed, source };
 }
 
 function close(data: Awaited<ReturnType<typeof harness>>): void {
@@ -50,57 +48,7 @@ function close(data: Awaited<ReturnType<typeof harness>>): void {
   rmSync(data.directory, { recursive: true, force: true });
 }
 
-test("FVR-01 FVR-02 a capture line adds a version only when the captured content changes, including after a Feed upgrade", async () => {
-  const data = await harness();
-  try {
-    const rule = data.feed.outRules.create(DEMO_PROJECT_ID, { name: "发布相关", match: { contains: "launch" } });
-    const ingest = (revision: number, title: string) => data.feed.ingestItem({
-      source: data.source,
-      externalId: "launch-replay",
-      signal: { signal_id: "sig-replay", revision },
-      title,
-      summary: "s",
-      occurredAt: "2026-09-15T00:00:00.000Z",
-      attention: false,
-    });
-    const { item } = ingest(1, "Launch notes");
-    const artifactId = feedCaptureArtifactId(item.item_id, rule.rule_id);
-    const versions = () => data.app.artifacts.query.listArtifactVersions(DEMO_PROJECT_ID, artifactId);
-    const line = () => versions().map(version => [version.version, version.supersedes_version]);
-    const tryRules = async () => { for (let run = 0; run < 3; run++) await data.feed.evaluateItems(DEMO_PROJECT_ID, [item.item_id]); };
-
-    // The message is edited once: the line reaches v2, and stays there when the rules are tried by hand or the source re-sends the same content.
-    assert.equal(ingest(2, "Launch notes revised").updated, true);
-    assert.deepEqual(line(), [[1, null], [2, 1]]);
-    await tryRules();
-    assert.deepEqual(line(), [[1, null], [2, 1]], "trying the rules over unchanged content writes nothing");
-    assert.equal(ingest(3, "Launch notes revised").updated, true);
-    assert.deepEqual(line(), [[1, null], [2, 1]], "a source re-sending the same content writes nothing");
-
-    const beforeUpgradeReplay = versions();
-    await tryRules();
-    assert.deepEqual(versions(), beforeUpgradeReplay, "trying the rules over unchanged content leaves the stored versions intact");
-    assert.equal(ingest(4, "Launch notes revised").updated, true);
-    assert.deepEqual(versions(), beforeUpgradeReplay, "a source re-sending the same captured content writes nothing");
-    assert.equal(data.feed.listInboxEntries(DEMO_PROJECT_ID).some(entry =>
-      entry.subject_id === item.item_id && entry.reason === "artifact_out_failed"), false);
-
-    assert.equal(ingest(5, "Launch notes final").updated, true);
-    assert.deepEqual(line(), [[1, null], [2, 1], [3, 2]]);
-    const afterContentChange = versions();
-    assert.deepEqual(afterContentChange.slice(0, 2), beforeUpgradeReplay);
-    const newest = afterContentChange[2];
-    assert.ok(newest);
-    assert.equal(newest.title, "Launch notes final");
-    assert.equal((newest.payload as { title: string }).title, "Launch notes final");
-    await tryRules();
-    assert.deepEqual(versions(), afterContentChange);
-  } finally {
-    close(data);
-  }
-});
-
-test("new Feed Item matching an out rule leaves an exact Artifact and no success Inbox row", async () => {
+test("a new Feed item matching an out rule is handed over once and makes no Inbox row", async () => {
   const data = await harness();
   try {
     const rule = data.feed.outRules.create(DEMO_PROJECT_ID, {
@@ -117,14 +65,7 @@ test("new Feed Item matching an out rule leaves an exact Artifact and no success
       attention: false,
     });
     assert.equal(ingested.created, true);
-    const artifactId = feedCaptureArtifactId(ingested.item.item_id, rule.rule_id);
-    const artifact = data.app.artifacts.query.latestArtifactVersion(DEMO_PROJECT_ID, artifactId);
-    assert.ok(artifact);
-    assert.equal(artifact.version, 1);
-    assert.equal(artifact.artifact_type_id, FEED_CAPTURE_ARTIFACT_TYPE_ID);
-    const payload = artifact.payload as { title?: string; tags?: string[] };
-    assert.equal(payload.title, "Product launch checklist");
-    assert.deepEqual(payload.tags, ["launch"]);
+    assert.deepEqual(data.captured, [{ item_id: ingested.item.item_id, rules: [rule.rule_id] }]);
     assert.equal(
       data.feed.listInboxEntries(DEMO_PROJECT_ID).filter((entry) => entry.reason === "artifact_out_failed").length,
       0,
@@ -158,61 +99,11 @@ test("out-rule judgment records a suggestion without admitting the Feed Item", a
       attention: false,
     });
     await data.feed.flushPendingJudgments();
-    assert.equal(fixture.history[0]?.scene_id, FEED_CAPTURE_SCENE_ID);
+    assert.equal(fixture.history[0]?.use_id, FEED_CAPTURE_USE_ID);
     assert.equal(
       data.feed.listInboxEntries(DEMO_PROJECT_ID).filter((entry) => entry.subject_id === ingested.item.item_id).length,
       0,
     );
-  } finally {
-    close(data);
-  }
-});
-
-test("re-ingesting the same envelope does not create a new Artifact lineage", async () => {
-  const data = await harness();
-  try {
-    const rule = data.feed.outRules.create(DEMO_PROJECT_ID, {
-      name: "发布相关",
-      match: { contains: "launch" },
-    });
-    const first = data.feed.ingestItem({
-      source: data.source,
-      externalId: "launch-2",
-      signal: { signal_id: "sig-launch", revision: 1 },
-      title: "Launch notes",
-      summary: "Same payload",
-      occurredAt: "2026-09-15T00:00:00.000Z",
-      attention: false,
-    });
-    const artifactId = feedCaptureArtifactId(first.item.item_id, rule.rule_id);
-    const replay = data.feed.ingestItem({
-      source: data.source,
-      externalId: "launch-2",
-      signal: { signal_id: "sig-launch", revision: 2 },
-      title: "Launch notes",
-      summary: "Same payload",
-      occurredAt: "2026-09-15T01:00:00.000Z",
-      attention: false,
-    });
-    assert.equal(replay.created, false);
-    assert.equal(replay.updated, true);
-    const versions = data.app.artifacts.query.listArtifactVersions(DEMO_PROJECT_ID, artifactId);
-    assert.equal(versions.length, 1);
-    assert.equal(versions[0]?.version, 1);
-
-    const changed = data.feed.ingestItem({
-      source: data.source,
-      externalId: "launch-2",
-      signal: { signal_id: "sig-launch", revision: 3 },
-      title: "Launch notes revised",
-      summary: "Changed payload",
-      occurredAt: "2026-09-15T02:00:00.000Z",
-      attention: false,
-    });
-    assert.equal(changed.updated, true);
-    const updated = data.app.artifacts.query.listArtifactVersions(DEMO_PROJECT_ID, artifactId);
-    assert.equal(updated.length, 2);
-    assert.equal(data.app.artifacts.query.latestArtifactVersion(DEMO_PROJECT_ID, artifactId)?.version, 2);
   } finally {
     close(data);
   }
@@ -245,117 +136,14 @@ test("creating a rule does not backfill historical Feed Items", async () => {
     });
     assert.equal(replay.created, false);
     assert.equal(replay.updated, false);
-    assert.equal(
-      data.app.artifacts.query.listArtifacts(DEMO_PROJECT_ID, {
-        artifact_type_id: FEED_CAPTURE_ARTIFACT_TYPE_ID,
-      }).length,
-      0,
-    );
+    assert.deepEqual(data.captured, []);
     assert.equal(data.feed.getFeedItem(DEMO_PROJECT_ID, historical.item.item_id).title, "Product launch yesterday");
   } finally {
     close(data);
   }
 });
 
-test("registerVersion failure writes artifact_out_failed Attention and keeps the Feed Item", async () => {
-  const data = await harness({
-    artifacts: {
-      // The 成果库 refuses the capture itself, not the call: Feed records it as the item's failed capture.
-      capture: (_projectId, write) => write({
-        head: () => null,
-        publish() {
-          throw Object.assign(new Error("injected artifact failure"), { code: "artifacts.artifact.unavailable" });
-        },
-      }),
-    },
-  });
-  try {
-    data.feed.outRules.create(DEMO_PROJECT_ID, {
-      name: "发布相关",
-      match: { contains: "launch" },
-    });
-    const ingested = data.feed.ingestItem({
-      source: data.source,
-      externalId: "launch-fail",
-      title: "Launch blocked",
-      summary: "Need to retry capture",
-      occurredAt: "2026-09-15T00:00:00.000Z",
-      attention: false,
-    });
-    const failures = data.feed.listInboxEntries(DEMO_PROJECT_ID).filter((entry) =>
-      entry.subject_id === ingested.item.item_id && entry.reason === "artifact_out_failed"
-    );
-    assert.equal(failures.length, 1);
-    assert.equal(failures[0]?.status, "open");
-    assert.deepEqual(failures[0]?.detail.error_codes, ["artifacts.artifact.unavailable"]);
-    assert.equal(data.feed.getFeedItem(DEMO_PROJECT_ID, ingested.item.item_id).item_id, ingested.item.item_id);
-    assert.equal(
-      data.app.artifacts.query.listArtifacts(DEMO_PROJECT_ID, {
-        artifact_type_id: FEED_CAPTURE_ARTIFACT_TYPE_ID,
-      }).length,
-      0,
-    );
-  } finally {
-    close(data);
-  }
-});
-
-// RAC-510: a capture is pinned in the commit of its item, and a refusal of the call itself there (cancelled, revoked, stopped, a permission
-// withdrawn from the running installation, the provider replaced) is the call's, not a failed capture: it goes up, so the Runtime rolls the
-// whole commit back, and Feed records no artifact_out_failed for it.
-for (const [what, refusal, expected] of [
-  ["revoked", new ActionError("actions.forbidden", "所属安装已停止或撤权"), { code: "actions.forbidden" }],
-  ["permission withdrawn", new ActionError("actions.plugin_permission", "插件所需授权已撤销"), { code: "actions.plugin_permission" }],
-  ["provider replaced", new ActionError("actions.provider_changed", "所需能力的提供方已变化，原引用不能自动替换"), { code: "actions.provider_changed" }],
-  ["cancelled", new DOMException("This operation was aborted", "AbortError"), { name: "AbortError" }],
-] as const) {
-  test(`RAC-510 a refusal of the call while capturing (${what}) goes up and is not recorded as a failed capture`, async () => {
-    const data = await harness({
-      artifacts: { capture: () => { throw refusal; } },
-    });
-    try {
-      data.feed.outRules.create(DEMO_PROJECT_ID, { name: "发布相关", match: { contains: "launch" } });
-      assert.throws(() => data.feed.ingestItem({
-        source: data.source,
-        externalId: "launch-refused",
-        title: "Launch refused",
-        summary: "The call was refused",
-        occurredAt: "2026-09-15T00:00:00.000Z",
-        attention: false,
-      }), expected);
-      assert.equal(data.feed.listInboxEntries(DEMO_PROJECT_ID).filter((entry) => entry.reason === "artifact_out_failed").length, 0);
-    } finally {
-      close(data);
-    }
-  });
-}
-
-// Anything else a capture throws is the item's failed capture, as on main, an error without a code too (a TypeError of the content, a SQLite
-// error): the item stays, so one item that cannot be captured does not hold its batch back on every retry.
-test("RAC-510 a capture that throws without a code is recorded as feed_artifact_register_failed and keeps the Feed Item", async () => {
-  const data = await harness({
-    artifacts: { capture: (_projectId, write) => write({ head: () => null, publish() { throw new TypeError("不是可保存的 JSON 值"); } }) },
-  });
-  try {
-    data.feed.outRules.create(DEMO_PROJECT_ID, { name: "发布相关", match: { contains: "launch" } });
-    const ingested = data.feed.ingestItem({
-      source: data.source,
-      externalId: "launch-uncapturable",
-      title: "Launch uncapturable",
-      summary: "The content cannot be saved",
-      occurredAt: "2026-09-15T00:00:00.000Z",
-      attention: false,
-    });
-    const failures = data.feed.listInboxEntries(DEMO_PROJECT_ID).filter((entry) =>
-      entry.subject_id === ingested.item.item_id && entry.reason === "artifact_out_failed");
-    assert.deepEqual(failures.map((entry) => entry.detail.error_codes), [["feed_artifact_register_failed"]]);
-    assert.equal(data.feed.getFeedItem(DEMO_PROJECT_ID, ingested.item.item_id).item_id, ingested.item.item_id);
-  } finally {
-    close(data);
-  }
-});
-
-test("source_rule Attention can coexist with a successful out capture", async () => {
+test("source_rule Attention can coexist with a capture", async () => {
   const data = await harness();
   try {
     const rule = data.feed.outRules.create(DEMO_PROJECT_ID, {
@@ -375,10 +163,7 @@ test("source_rule Attention can coexist with a successful out capture", async ()
     );
     assert.equal(entries.some((entry) => entry.reason === "source_rule"), true);
     assert.equal(entries.some((entry) => entry.reason === "artifact_out_failed"), false);
-    assert.ok(data.app.artifacts.query.latestArtifactVersion(
-      DEMO_PROJECT_ID,
-      feedCaptureArtifactId(ingested.item.item_id, rule.rule_id),
-    ));
+    assert.deepEqual(data.captured, [{ item_id: ingested.item.item_id, rules: [rule.rule_id] }]);
   } finally {
     close(data);
   }
@@ -405,12 +190,7 @@ test("out-rule CRUD rejects an empty match and can disable a rule", async () => 
       occurredAt: "2026-09-15T00:00:00.000Z",
       attention: false,
     });
-    assert.equal(
-      data.app.artifacts.query.listArtifacts(DEMO_PROJECT_ID, {
-        artifact_type_id: FEED_CAPTURE_ARTIFACT_TYPE_ID,
-      }).length,
-      0,
-    );
+    assert.deepEqual(data.captured, [], "a rule that is off captures nothing");
     data.feed.outRules.delete(DEMO_PROJECT_ID, rule.rule_id);
     assert.equal(data.feed.outRules.list(DEMO_PROJECT_ID).length, 0);
     const rules = data.feed.outRules;
@@ -481,7 +261,8 @@ test("Feed out-rule HTTP CRUD is owned by Feed plugin routes", async (t) => {
   const registered = await webFetch(`${origin}${prefix}${FEED_API}/sources`, { method: "POST", headers: { "content-type": "application/json" },
     body: JSON.stringify({ kind: "configured", integration_id: "custom-rss", preset_id: listTestFeedSourceCatalog()[0]!.id, values: {} }) });
   assert.equal(registered.status, 201, await registered.clone().text());
-  const page = await (await webFetch(`${origin}${prefix}/`)).text();
+  const stage = await webFetch(`${origin}${prefix}/api/stage/${builtinPluginUuid("feed")}`);
+  const page = await readFeedFrame(stage, prefix);
   // A rule by description is one of the person's judgment rules, written only in the personal space (统筹 12-05 ruling 2, #2657, not the
   // user's words): a project's Feed offers no such field and points there instead. Was: the field was offered in every project.
   assert.doesNotMatch(page, /data-feed-rule-instructions/);
@@ -497,7 +278,7 @@ test("Feed out-rule HTTP CRUD is owned by Feed plugin routes", async (t) => {
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ name: "坏判断", contains: "launch", judgment: published("not_a_published_function") }),
   });
-  assert.equal(unpublished.status, 400);
+  assert.equal(unpublished.status, 404, "a rule no longer in the library is said as deleted");
   const emptyAfterUnpublished = await webFetch(`${origin}${prefix}${FEED_API}/out-rules`);
   assert.equal(((await emptyAfterUnpublished.json()) as { rules: unknown[] }).rules.length, 0);
 
@@ -600,7 +381,7 @@ test("Feed rule preview matches recent source messages without writes or backfil
     assert.equal(samples[0]?.input, "LAUNCH now\nsummary\nbody");
     assert.deepEqual(data.feed.snapshot(DEMO_PROJECT_ID), before);
     assert.deepEqual(data.store.db.prepare("SELECT total_changes() AS n").get(), writesBefore);
-    await assert.rejects(() => routes.handle({ ...request, body: { source_id: "source-from-another-project", contains: "launch" } }), /请选择当前项目的来源/);
+    await assert.rejects(() => routes.handle({ ...request, body: { source_id: "source-from-another-project", contains: "launch" } }), { code: "feed.invalid_transition", text_key: "feed.error.rule-project-source" });
     // The keyword has no length cap of Feed's own: a long phrase is previewed like a short one.
     assert.equal((await routes.handle({ ...request, body: { source_id: data.source.source_id, contains: "x".repeat(201) } }))?.status, 200);
   } finally { close(data); }
@@ -615,8 +396,9 @@ test("Feed rule saves the fields it gives and keeps a field edited elsewhere whi
     const ready = new Promise<void>(resolve => { entered = resolve; });
     service.registerProvider({ provider: { provider_id: "be12dc48-72ad-4a8e-a0ad-13586feddc6c", title: "Feed", kind: "plugin", project_id: DEMO_PROJECT_ID },
       definitions: Object.values(feedRuleActions), handlers: createFeedRuleHandlers(data.feed, DEMO_PROJECT_ID, item => item, {
-        catalog: async () => ({ choices: [], usages: [] }), recommendations: async () => ({ recommendations: [] }),
+        catalog: async () => ({ choices: [], uses: [] }), recommendations: async () => ({ recommendations: [] }),
         preview: async () => ({ status: "ok", suggested_behavior_ids: [] }),
+        slots: () => ({ use_id: "feed.capture", slots: [] }), changeSlot: async () => ({ use_id: "feed.capture", slots: [] }),
         validate: async reference => { entered(); await new Promise<void>(resolve => { release = resolve; }); return reference; },
       }) });
     const client = bindActionClient(service, () => ({ actor_id: "fixture", project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["feed:read", "feed:write"] }));
@@ -641,8 +423,9 @@ test("Feed rule save checks what it writes after the wait: no field it did not g
     const service = new ActionService();
     service.registerProvider({ provider: { provider_id: "be12dc48-72ad-4a8e-a0ad-13586feddc6c", title: "Feed", kind: "plugin", project_id: DEMO_PROJECT_ID },
       definitions: Object.values(feedRuleActions), handlers: createFeedRuleHandlers(data.feed, DEMO_PROJECT_ID, item => item, {
-        catalog: async () => ({ choices: [], usages: [] }), recommendations: async () => ({ recommendations: [] }),
+        catalog: async () => ({ choices: [], uses: [] }), recommendations: async () => ({ recommendations: [] }),
         preview: async () => ({ status: "ok", suggested_behavior_ids: [] }),
+        slots: () => ({ use_id: "feed.capture", slots: [] }), changeSlot: async () => ({ use_id: "feed.capture", slots: [] }),
         validate: async reference => { entered(); await new Promise<void>(resolve => { release = resolve; }); return reference; },
       }) });
     const client = bindActionClient(service, () => ({ actor_id: "fixture", project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["feed:read", "feed:write"] }));

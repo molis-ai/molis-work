@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
-import { DEMO_PROJECT_ID, LocalProjectDatabase, PLATFORM_PLUGIN_REGISTRATIONS, createPluginPlatform, openHomePluginStore, partitionPluginScope, projectDeletedHooksFor, seedDemoBoard, registerHostCode } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, LocalProjectDatabase, PREINSTALLED_LIST, createPluginPlatform, openHomePluginStore, partitionPluginScope, projectDeletedHooksFor, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { createFormPlugin } from "@molis-ai/molis-work-plugin-form";
@@ -12,6 +12,7 @@ import type { PluginDefinition, PluginManifest } from "@molis-ai/molis-work-cont
 import { MemoryPluginConsentLedger, installIdentity } from "@molis-ai/molis-work-plugin-runtime";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
+import { preinstalledEntry } from "./fixtures/preinstalled-fixture.js";
 
 // A plugin's own library in each partition (`databases.partition`, batch 107) lives in the project's directory: the project's deletion
 // removes the file there and runs none of the plugin's code.
@@ -27,8 +28,9 @@ function withHome(t: TestContext): string {
 
 function partitionPlatform(t: TestContext, home: string, manifest: PluginManifest) {
   const installs = openHomePluginStore(home);
-  const platform = projectPlatform(t, home, { installDatabase: installs.db,
-    partitionScope: partitionPluginScope(home, DEMO_PROJECT_ID, manifest.plugin_uuid, installIdentity(manifest)) });
+  const partitionScope = partitionPluginScope(home, DEMO_PROJECT_ID, manifest.plugin_uuid, installIdentity(manifest));
+  mkdirSync(partitionScope.root, { recursive: true });
+  const platform = projectPlatform(t, home, { installDatabase: installs.db, partitionScope });
   // Registered after the platform's own cleanup, which still reads the installs while it stops what runs.
   t.after(() => installs.db.close());
   return platform;
@@ -58,8 +60,8 @@ test("RAC-562 an existing catalog project plugin with a declared deletion owner 
   const home = withHome(t), definition = createFormPlugin(), platform = partitionPlatform(t, home, definition.manifest);
   // Forms keeps a library in each partition (batch 107): its deletion step is declared on that library and runs for the partition.
   const schema = t.mock.method(DatabaseSync.prototype, "exec"), library = definition.manifest.databases!.partition!;
-  assert.deepEqual(library, PLATFORM_PLUGIN_REGISTRATIONS.find(entry => entry.manifest.plugin_uuid === definition.manifest.plugin_uuid)?.manifest.databases?.partition);
-  assert.deepEqual((await platform.start([{ definition: registerHostCode(definition) }])).running, [definition.manifest.plugin_uuid]);
+  assert.deepEqual(library, PREINSTALLED_LIST.find(entry => entry.manifest.plugin_uuid === definition.manifest.plugin_uuid)?.manifest.databases?.partition);
+  assert.deepEqual((await platform.start([preinstalledEntry(platform, definition)])).running, [definition.manifest.plugin_uuid]);
   assert.ok(schema.mock.calls.some(call => call.arguments[0] === library.schema), "a supported real startup exercises the observed schema exec");
   assert.ok(existsSync(partitionLibraryFile(home, DEMO_PROJECT_ID, definition.manifest.plugin_uuid)));
   await platform.runtime.stop(platform.runtime.list()[0]!.install_id);
@@ -71,7 +73,7 @@ test("RAC-562 a copied catalog Manifest of a partition library keeps it in the p
   const home = withHome(t), original = createFormPlugin(), calls: string[] = [], platform = partitionPlatform(t, home, original.manifest);
   const definition: PluginDefinition = { ...original, manifest: { ...original.manifest }, async start(context) { calls.push("start"); return original.start(context); } };
   const file = partitionLibraryFile(home, DEMO_PROJECT_ID, definition.manifest.plugin_uuid);
-  assert.deepEqual((await platform.start([{ definition: registerHostCode(definition) }])).running, [definition.manifest.plugin_uuid]);
+  assert.deepEqual((await platform.start([preinstalledEntry(platform, definition)])).running, [definition.manifest.plugin_uuid]);
   assert.deepEqual(calls, ["start"]);
   assert.equal(existsSync(file), true, "its library is the partition's");
   assert.equal(existsSync(join(home, "libraries", `${definition.manifest.plugin_uuid}.db`)), false, "and none in the Home");

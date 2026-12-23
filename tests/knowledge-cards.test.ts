@@ -1,3 +1,5 @@
+import "./fixtures/host-provisions.js";
+import { shippedPagePack, withPagePacks } from "./fixtures/page-text-packs.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
@@ -424,7 +426,7 @@ test("PMAT-08 a piece kept back from agents is neither found nor read, and the r
   }
   for (const call of [() => f.knowledge.read(f.access(agent()), { subject: { kind: "page", id: "p1" } }),
     () => f.knowledge.outline(f.access(agent()), { subject: { kind: "page", id: "p1" } })]) {
-    await assert.rejects(call, (error: unknown) => error instanceof ActionError && error.code === "knowledge.excluded" && error.message.includes("不让 AI 读取"));
+    await assert.rejects(call, (error: unknown) => error instanceof ActionError && error.code === "knowledge.excluded" && error.text_key === "workbench.knowledge.error.excluded");
   }
   const grep = await f.knowledge.grep(f.access(agent()), { pattern: "试用", subjects: [{ kind: "page", id: "p1" }] });
   assert.deepEqual(grep.unread.map(item => item.subject.id), ["p1"]);
@@ -452,12 +454,19 @@ test("PMAT-16 when the day's allowance is used up organizing stops for the perso
 test("PMAT-16 a failed organizing is recorded on the card and tried again only when asked", async t => {
   let fail = true;
   const f = await fixture(t, { writer: async input => {
-    if (fail) throw new Error("模型两分钟内没有写完");
+    if (fail) throw new ActionError("actions.timeout", "Draft timed out", { text_key: "common.error.timeout" });
     return { title: input.title, brief: "简介", keywords: [], sections: [] };
   } });
   await f.indexAll();
   await f.organizer.kick("a");
-  assert.deepEqual([card(f, "p1").state, card(f, "p1").error], ["failed", "模型两分钟内没有写完"]);
+  const failed = card(f, "p1");
+  assert.equal(failed.state, "failed");
+  assert.deepEqual(JSON.parse(failed.error!), { code: "actions.timeout", text_key: "common.error.timeout" });
+  for (const locale of ["en", "ja"]) {
+    const pack = shippedPagePack("workbench", locale);
+    const listed = withPagePacks(locale, [pack], () => f.manage.list(owner, {}));
+    assert.equal(listed.cards.find(row => row.subject.id === "p1")!.error, pack.messages["common.error.timeout"]);
+  }
   fail = false;
   await f.organizer.kick("a");
   assert.equal(card(f, "p1").state, "failed", "not retried on its own");
@@ -561,6 +570,9 @@ test("BL-knowledge-restore-partial-catalog cards survive an emptied and partly l
 
   // A complete listing still retries a previously locked body, even without a new revision.
   locked.refuse = false;
+  // Search retries a body it could not read once its backoff has passed; a listing before then leaves it as it was.
+  const now = Date.now.bind(Date);
+  t.mock.method(Date, "now", () => now() + 11_000);
   await f.indexAll();
   await organizer.kick("a");
   assert.equal(card(f, "g3").state, "ready");
@@ -605,7 +617,9 @@ test("A4-K opaque organized material is preserved failed until the person's exis
   await adopted.kick("a");
   const failed = card(f, "p1");
   assert.deepEqual({ ...failed, state: original.state, error: original.error }, original);
-  assert.equal(failed.state, "failed"); assert.match(failed.error!, /手动整理/); assert.equal(sent.length, 0);
+  assert.equal(failed.state, "failed");
+  assert.deepEqual(JSON.parse(failed.error!), { code: "knowledge.revision_changed", text_key: "workbench.knowledge.error.revision-unknown" });
+  assert.equal(sent.length, 0);
   const manage = new KnowledgeCards(f.cards, adopted);
   assert.equal(manage.organize(owner, { subjects: [failed.subject] }).queued, 1);
   await adopted.kick("a");
@@ -633,7 +647,7 @@ for (const outcome of ["draft", "failure"] as const) {
     const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
     const organizer = new KnowledgeOrganizer({ store: f.cards,
       catalog: async project => settled(knowledgeCatalog(f.index, project).filter(piece => piece.subject.kind === "page").map(piece => ({ ...piece,
-        assertCurrent: () => { if (!current) throw new ActionError("actions.forbidden", "source withdrawn"); } }))),
+        assertCurrent: () => { if (!current) throw new ActionError("actions.forbidden", "source withdrawn", { text_key: "" }); } }))),
       writer: () => async () => { entered.resolve(); await release.promise; if (outcome === "failure") throw new Error("late model error"); return { title: "late draft", brief: "late body" }; },
     });
     t.after(async () => { release.resolve(); await organizer.close(); });
@@ -648,7 +662,7 @@ test("D0244-06 source withdrawal during model preparation is checked again at ac
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(); let current = true, sent = 0;
   const organizer = new KnowledgeOrganizer({ store: f.cards,
     catalog: async project => settled(knowledgeCatalog(f.index, project).filter(piece => piece.subject.kind === "page").map(piece => ({ ...piece,
-      assertCurrent: () => { if (!current) throw new ActionError("actions.forbidden", "withdrawn before dispatch"); } }))),
+      assertCurrent: () => { if (!current) throw new ActionError("actions.forbidden", "withdrawn before dispatch", { text_key: "" }); } }))),
     writer: () => async (_input, _signal, beforeDispatch) => { entered.resolve(); await release.promise; beforeDispatch?.(); sent++; return { title: "late", brief: "late" }; },
   });
   t.after(async () => { release.resolve(); await organizer.close(); });

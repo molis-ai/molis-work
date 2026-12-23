@@ -1,10 +1,10 @@
 [package]
 name = "molis-work-desktop"
 version = "0.1.0"
-description = "Molis Work macOS App: WebView plus local TUI PTY"
+description = "Molis Work macOS App: WebView shell and native host bridge"
 license-file = "../../../LICENSE"
 edition = "2021"
-rust-version = "1.88"
+rust-version = "1.92"
 
 [[bin]]
 name = "molis-work-desktop"
@@ -38,6 +38,8 @@ objc2-app-kit = { version = "0.3", default-features = false, features = [
   "NSApplication",
   "NSBezierPath",
   "NSButton",
+  "NSButtonCell",
+  "NSCell",
   "NSColor",
   "NSControl",
   "NSDragging",
@@ -50,6 +52,7 @@ objc2-app-kit = { version = "0.3", default-features = false, features = [
   "NSGraphicsContext",
   "NSImage",
   "NSImageRep",
+  "NSImageView",
   "NSPanel",
   "NSOpenPanel",
   "NSSavePanel",
@@ -59,10 +62,12 @@ objc2-app-kit = { version = "0.3", default-features = false, features = [
   "NSResponder",
   "NSRunningApplication",
   "NSScreen",
+  "NSShadow",
   "NSStatusBar",
   "NSStatusItem",
   "NSStringDrawing",
   "NSText",
+  "NSTextField",
   "NSAccessibility",
   "NSAttributedString",
   "NSView",
@@ -82,10 +87,13 @@ objc2-foundation = { version = "0.3", default-features = false, features = [
   "NSEnumerator",
   "NSGeometry",
   "NSError",
+  "NSNotification",
   "NSObject",
+  "NSOperation",
   "NSString",
   "NSURL",
   "NSValue",
+  "block2",
   "objc2-core-foundation",
 ] }
 objc2-core-graphics = { version = "0.3", default-features = false, features = [

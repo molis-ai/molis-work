@@ -1,49 +1,23 @@
+import { createImeGuard } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { CODING_PLUGIN_ID } from "../../contract.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { roundRequest, roundTask } from "../../rounds.js";
-import { sessionTitle } from "../session-title.js";
-import { showRoundDetails } from "../../timeline.js";
-import { directoryStatus, loadArchivedDirectory, renderDirectory } from "./directory.js";
-import { errorMessage } from "../dom.js";
-import { commitRound } from "./click-commit.js";
-import type { ClickRule } from "./click-types.js";
-import { continueRound, currentSelection, recoverAndContinue, startRound } from "./composer.js";
+import { roundRequest } from "../../rounds.js";
+import { sessionTitle } from "../dom.js";
+import { showRoundDetails } from "../../page/timeline.js";
+import { directoryStatus, loadArchivedDirectory, renderDirectory, commitRound } from "./workspace.js";
+import type { ClickRule } from "./helpers.js";
+import { continueRound, currentSelection, recoverAndContinue, startRound } from "./configuration.js";
 import { refreshState } from "./configuration.js";
-import { shut } from "./composer-state.js";
-import { controls } from "./controls.js";
+import { INTENT_BY_ROLE, shut } from "./helpers.js";
+import { controls } from "./helpers.js";
 import { renderGoalFace } from "./goals.js";
-import { renderMcp } from "./methods.js";
+import { renderMcp } from "./helpers.js";
 import type { Page } from "./page.js";
 import type { RoundSelection } from "./shapes.js";
 import { readCurrent } from "./read.js";
-import { api, sessionPath, status } from "./request.js";
+import { api, sessionPath, status } from "./helpers.js";
 import { leaveSession } from "./select.js";
 
-const INTENT_BY_ROLE: Readonly<Record<string, string>> = { builder: "execute", writer: "edit", reader: "discuss", reviewer: "review", planner: "plan", coordinator: "collaborate" };
-
-/** A round that only announced its next step goes on when the person asks, with the same way of working. */
-async function nudge(page: Page, target: HTMLButtonElement) {
-  const { s } = page;
-  if (s.sending) return;
-  const run = s.allRuns.find(item => item.ref.run_id === target.dataset.codingNudge);
-  if (!run || run.light) return;
-  const said = [...run.turns].reverse().find(turn => turn.kind === "assistant")?.text.trim() || "", asked = roundTask(run);
-  const intent = INTENT_BY_ROLE[run.frozen.role_id] || s.intent, id = s.current, modelValue = page.refs.composerModels.value();
-  s.sending = true;
-  controls(page);
-  try {
-    await startRound(page, id, asked, intent, modelValue, currentSelection(page, id), { continued_from: run.ref, nudge_reply: said, continuation_line: uiText.text("coding.round.nudge") });
-    status(page, uiText.text("coding.run.nudged"));
-    s.follow.resume();
-    await refreshState(page);
-    await readCurrent(page);
-  } catch (error) {
-    status(page, errorMessage(error), true);
-  } finally {
-    s.sending = false;
-    controls(page);
-  }
-}
 
 async function rerunChecks(page: Page, target: HTMLButtonElement) {
   const { s } = page;
@@ -62,7 +36,7 @@ async function rerunChecks(page: Page, target: HTMLButtonElement) {
     await refreshState(page);
     await readCurrent(page);
   } catch (error) {
-    status(page, errorMessage(error), true);
+    status(page, { error });
   } finally {
     s.sending = false;
     controls(page);
@@ -83,17 +57,17 @@ export async function openMcp(page: Page) {
 
 /** Brings an archived session back into the active list. */
 async function restore(page: Page, id: string) {
-  directoryStatus(page, "");
+  directoryStatus(page);
   try {
     await api(page, sessionPath(id), "PATCH", { archive: false });
     if (page.s.archivedDirectory) page.s.archivedDirectory.rows = page.s.archivedDirectory.rows.filter(row => row.session_id !== id);
     await refreshState(page); directoryStatus(page, uiText.text("coding.session.restored")); status(page, uiText.text("coding.session.restored"));
-  } catch (error) { directoryStatus(page, errorMessage(error)); throw error; }
+  } catch (error) { directoryStatus(page, error); throw error; }
 }
 
 /** Archives the session right away; the page goes back to the list and the toast offers it back (BP coding archive without confirm). */
 async function archive(page: Page, target: HTMLButtonElement) {
-  const { host, lifetime, root, s } = page, { changeReview, draft, taskboard } = page.refs;
+  const { host, lifetime, root, s } = page, { changeReview, draft } = page.refs;
   const id = s.current;
   if (!id) return;
   target.disabled = true;
@@ -108,7 +82,6 @@ async function archive(page: Page, target: HTMLButtonElement) {
       s.lastRun = null;
       root.dataset.codingDetail = "false";
       s.sessionOnShow = false;
-      taskboard.loading("");
       renderGoalFace(page);
     }
     await refreshState(page);
@@ -125,7 +98,8 @@ function rename(page: Page) {
   if (!id || title.querySelector("input")) return;
   const field = document.createElement("input");
   field.className = "mw-input";
-  field.value = title.textContent || "";
+  const current = s.state.sessions.find(item => item.session_id === id);
+  field.value = current ? (current.untitled ? "" : current.title) : (title.textContent || "");
   field.setAttribute("aria-label", uiText.text("coding.session.name"));
   title.replaceChildren(field);
   field.focus();
@@ -139,14 +113,16 @@ function rename(page: Page) {
     host.openItem(CODING_PLUGIN_ID, id, sessionTitle(result.session));
     status(page, uiText.text("coding.session.name-saved"));
   };
+  const ime = createImeGuard();
+  ime.bind(field, lifetime.signal);
   lifetime.listen(field, "keydown", event => {
-    const { key, isComposing, keyCode } = event as KeyboardEvent;
-    if (isComposing || keyCode === 229) return;
-    if (key === "Enter") {
+    const keyEvent = event as KeyboardEvent;
+    if (ime.isActive(keyEvent)) return;
+    if (keyEvent.key === "Enter") {
       event.preventDefault();
-      void save().catch(error => { if (s.current === id) status(page, errorMessage(error), true); });
+      void save().catch(error => { if (s.current === id) status(page, { error }); });
     }
-    if (key === "Escape") title.textContent = sessionTitle(s.state.sessions.find(item => item.session_id === s.current)) || "";
+    if (keyEvent.key === "Escape") title.textContent = sessionTitle(s.state.sessions.find(item => item.session_id === s.current)) || "";
   });
   status(page, uiText.text("coding.session.rename-hint"));
 }
@@ -155,8 +131,10 @@ function rename(page: Page) {
 function openSkillPick(_page: Page, target: HTMLButtonElement) {
   const line = target.closest<HTMLElement>("[data-skill-round]"), box = target.getBoundingClientRect(), index = target.dataset.skillPick;
   if (!line) return;
+  let picks: unknown = [];
+  try { picks = JSON.parse(line.dataset.skillPicks || "[]"); } catch { picks = []; }
   document.dispatchEvent(new CustomEvent("molis:skill-pick-open", { cancelable: true, detail: { reply: "coding:" + line.dataset.skillRound, consumer: "coding",
-    picks: JSON.parse(line.dataset.skillPicks || "[]"), index: index === "" ? null : Number(index), box: { x: box.left, y: box.top, width: box.width, height: box.height } } }));
+    picks: Array.isArray(picks) ? picks : [], index: index === "" ? null : Number(index), box: { x: box.left, y: box.top, width: box.width, height: box.height } } }));
 }
 
 /**
@@ -174,7 +152,7 @@ export function bindSkillRedo(page: Page) {
     void startRound(page, id, undefined, INTENT_BY_ROLE[run.frozen.role_id] || s.intent, page.refs.composerModels.value(),
       { ...currentSelection(page, id), skills: (detail.named ?? []).map(skill => skill.ref) }, { auto_skills: false, repeat_run_id: run.ref.run_id })
       .then(async () => { s.follow.resume(); await refreshState(page); await readCurrent(page); })
-      .catch(error => status(page, errorMessage(error), true))
+      .catch(error => status(page, { error }))
       .finally(() => { s.sending = false; controls(page); });
   });
 }
@@ -202,7 +180,6 @@ export const ROUND_CLICKS: readonly ClickRule[] = [
   ["[data-coding-env-action]", handleEnvAction],
   ["[data-skill-pick]", openSkillPick],
   ["[data-coding-mcp-settings-link],[data-coding-mcp-close]", page => page.q<HTMLDialogElement>("[data-coding-mcp-dialog]").close()],
-  ["[data-coding-nudge]", nudge],
   ["[data-coding-rerun-checks]", rerunChecks],
   ["[data-coding-commit-round]", commitRound],
   ["[data-coding-method-close]", page => {

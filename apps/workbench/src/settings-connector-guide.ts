@@ -1,7 +1,6 @@
-import { listArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { ConnectorMethodOption, ConnectorSetupLink } from "@molis-ai/molis-work-contracts/services/connector-host";
+import { listArg, renderCheckbox, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import type { ConnectorMethodOption, ConnectorSetupLink, ConnectorMethodKind } from "@molis-ai/molis-work-contracts/services/connector-host";
 import type { ConnectorSettingsCardView } from "./settings-view.js";
-import type { ConnectorSetupView } from "./settings-connector-request.js";
 
 export interface ConnectorPrimitives {
   readText(text: string, values?: Record<string, string | number>): string;
@@ -124,13 +123,13 @@ export function renderMethodGuide(card: ConnectorSettingsCardView, option: Conne
     const custom = card.declared_by === null && card.ui_kind === "mcp";
     const manual = custom || !option.login_ready && (option.mcp.client_registration === "manual" || card.card?.own_app);
     const select = (key: string, label: string, values: Array<[string, string]>, selected?: string) => `<label class="settings-connector-field"><span>${e(uiText.text(label))}</span><select class="mw-input" data-protocol-field="${key}">${values.map(([value, text]) => `<option value="${value}"${value === selected ? " selected" : ""}>${e(text)}</option>`).join("")}</select></label>`;
-    const fixed = ["authentication", "transport"].map(key => { const value = setup?.[key as "authentication" | "transport"]; return value ? `<input type="hidden" data-protocol-field="${key}" value="${e(value)}">` : ""; }).join("");
+    const fixed = ["authentication"].map(key => { const value = setup?.[key as "authentication"]; return value ? `<input type="hidden" data-protocol-field="${key}" value="${e(value)}">` : ""; }).join("");
     const start = primary('data-protocol-start="mcp"', uiText.text("workbench.settings-connector-guide.connect-name-tools", { name: connectorName(card) }));
     // The one-click path sends the declared address and nothing else: the settings a service may also take are under 高级.
     if (variant === "main" && !manual) body = `<p>${uiText("workbench.settings-connector-guide.after-connecting-can-view-use-tools-provider-offers")}</p><input type="hidden" data-protocol-field="endpoint" value="${e(option.mcp.endpoint)}">${fixed}${start}${manualReturn}`;
     else body = `<p>${e(option.note)}</p>${officialLinks(option.links, p)}
       ${manual ? `<p>${uiText("workbench.settings-connector-guide.service-needs-app-organization-configuration-before-authorizatio")}</p>` : ""}
-      ${field("endpoint", uiText.text("workbench.settings-connector-guide.official-tool-service-address"), option.mcp.endpoint)}${custom ? select("authentication", "workbench.settings-connector-guide.authentication", [["oauth", "OAuth"], ["none", uiText.text("workbench.settings-connector-guide.no-authentication")], ["bearer", "Bearer Token"]], setup?.authentication) + select("transport", "workbench.settings-connector-guide.transport", [["http", "Streamable HTTP"], ["sse", "SSE"]], setup?.transport) : fixed}${field("client_id", uiText.text("workbench.settings-connector-guide.app-client-id-app-id-enter-if-service"))}${field("client_secret", uiText.text("workbench.settings-connector-guide.client-secret-app-secret-enter-if-service-requires"), "", true)}${field("token", uiText.text("workbench.settings-connector-guide.access-token-optional-if-service-supports"), "", true)}<div class="settings-connector-copy"><code data-mcp-callback></code><button type="button" class="mw-btn mw-btn--ghost" data-copy-code>${uiText("workbench.settings-connector-guide.copy-callback")}</button></div>${field("redirect_uri", uiText.text("workbench.settings-connector-guide.registered-https-callback-optional"))}
+      ${field("endpoint", uiText.text("workbench.settings-connector-guide.official-tool-service-address"), option.mcp.endpoint)}${custom ? select("authentication", "workbench.settings-connector-guide.authentication", [["oauth", "OAuth"], ["none", uiText.text("workbench.settings-connector-guide.no-authentication")], ["bearer", "Bearer Token"]], setup?.authentication) : fixed}${field("client_id", uiText.text("workbench.settings-connector-guide.app-client-id-app-id-enter-if-service"))}${field("client_secret", uiText.text("workbench.settings-connector-guide.client-secret-app-secret-enter-if-service-requires"), "", true)}${field("token", uiText.text("workbench.settings-connector-guide.access-token-optional-if-service-supports"), "", true)}<div class="settings-connector-copy"><code data-mcp-callback></code><button type="button" class="mw-btn mw-btn--ghost" data-copy-code>${uiText("workbench.settings-connector-guide.copy-callback")}</button></div>${field("redirect_uri", uiText.text("workbench.settings-connector-guide.registered-https-callback-optional"))}
       ${variant === "own" ? primary('data-protocol-start="mcp"', uiText.text("workbench.settings-connector-guide.connect-these-settings")) : start}${manualReturn}`;
   } else if (option.cli) {
     const cli = option.cli, ready = cli.state === "ready";
@@ -211,4 +210,54 @@ export function renderConnectorWays(card: ConnectorSettingsCardView, p: Connecto
     ${others.map(m => way(methodLabel(m, readText), uiText.text(m.kind === "mcp" ? "workbench.settings-connector-guide.tool-calls" : m.kind === "cli" ? "workbench.settings-connector-guide.requires-official-client" : m.kind === "oauth" ? "workbench.settings-connector-guide.use-own-app-2" : "workbench.settings-connector-guide.get-credentials-official-console"), renderMethodGuide(card, m, p), m.kind)).join("")}
     <label class="settings-connector-field"><span>${uiText("workbench.settings-connector-guide.name-new-connection-optional")}</span><input class="mw-input" data-connector-new-name placeholder="${e(connectorName(card))}" autocomplete="off"></label>
     ${card.outbound_note ? `<p>${e(card.outbound_note)}</p>` : ""}${extra.length ? officialLinks(extra, p) : ""}`;
+}
+
+/** A local MCP the person runs from a program already on this machine (D5-04: Molis Work never installs it). */
+export function renderLocalConnectorPlan(plan: NonNullable<ConnectorSetupView["setup"]>, p: ConnectorPrimitives): string {
+  const { escapeHtml: e } = p, local = plan.local_setup!;
+  const localField = (label: string, value: string) => `<div class="settings-connector-field"><span>${e(uiText.text(label))}</span><code class="settings-connection-output">${e(value)}</code></div>`;
+  return `<form data-connector-local data-protocol="local" data-protocol-service="${e(plan.service_id)}" class="settings-connector-guide">
+    <p>${uiText("workbench.settings-connector-local.review-program-start-once-verified-will-join")}</p>
+    ${localField("workbench.settings-connector-local.executable", local.source.executable)}
+    ${localField("workbench.settings-connector-local.arguments", JSON.stringify(local.args)) + localField("workbench.settings-connector-local.working-directory", local.cwd)}
+    ${local.environment_names.map(name => `<label class="settings-connector-field"><span>${e(name)}</span><input class="mw-input" data-local-secret="${e(name)}" type="password" autocomplete="off" required></label>`).join("")}
+    <div class="settings-connector-field">${renderCheckbox({ label: uiText.text("workbench.settings-connector-local.isolated"), checked: true, attrs: { "data-local-isolated": true, "aria-describedby": "local-isolated-note" } })}<p id="local-isolated-note">${uiText("workbench.settings-connector-local.isolated-note")}</p></div>
+    <button type="submit" class="mw-btn mw-btn--primary" data-recheck-label="${e(uiText.text("workbench.settings-connector-guide.cli-recheck"))}">${uiText("workbench.settings-connector-local.start-verify")}</button><div data-protocol-result hidden></div>
+  </form>`;
+}
+
+export interface ConnectorSetupView {
+  id: string;
+  status: "prepared" | "pending" | "connected" | "cancelled" | "failed" | "expired";
+  connection_id: string;
+  expires_at: number;
+  setup?: { service_id: string; method: ConnectorMethodKind; display_name: string; connection_id?: string; endpoint?: string; authentication?: "none" | "bearer" | "oauth"; transport?: "http" | "stdio";
+    local_setup?: { source: { kind: "executable"; executable: string }; args: string[]; cwd: string; environment_names: string[] } };
+  presentation?: { authorization_url?: string; user_code?: string; cli_job?: string };
+}
+
+/** The requested method uses the existing protected form; none of its input is sent through the conversation. */
+export function renderConnectorRequest(request: ConnectorSetupView | null, cards: readonly ConnectorSettingsCardView[], p: ConnectorPrimitives): string {
+  const { escapeHtml: e } = p, plan = request?.setup;
+  const card = cards.find(row => row.connector_id === plan?.service_id);
+  const option = card?.method_options?.find(row => row.kind === plan?.method);
+  if (!request || !plan || !card || (!option && !plan.local_setup)) return `<section class="settings-document"><h1>${uiText("workbench.settings-connector-request.connection-request-no-longer-active")}</h1><p>${uiText("workbench.settings-connector-request.return-conversation-prepare-new-request-existing-connections-una")}</p></section>`;
+  const retry = request.status === "failed" && plan.method === "cli", prepared = request.status === "prepared" || retry, pending = request.status === "pending";
+  const selected = option?.mcp && plan.endpoint ? { ...option, mcp: { ...option.mcp, endpoint: plan.endpoint } } : option;
+  const message = uiText.text(retry ? "workbench.settings-connector-request.client-not-connected-check-sign-in-retry" : prepared ? "workbench.settings-connector-request.complete-step-here-credentials-kept-out-assistant-conversation" : pending ? plan.local_setup ? "workbench.settings-connector-request.checking-local-program-closing-page-does-not" : "workbench.settings-connector-request.waiting-authorization-closing-page-does-not-cancel-connection"
+    : request.status === "connected" ? "workbench.settings-connector-request.connection-saved-check-use-its-capabilities-verify-what" : "workbench.settings-connector-request.connection-request-did-not-complete-return-conversation-check");
+  return `<section class="settings-document" data-connectors-settings data-setup-id="${e(request.id)}" data-open-connector="${e(card.connector_id)}" data-setup-connection="${e(plan.connection_id ?? "")}">
+    <div data-connectors-list hidden></div>
+    <section class="settings-connector-detail" data-connector-detail="${e(card.connector_id)}">
+      <header class="settings-heading"><h2 tabindex="-1">${e(plan.display_name)}</h2><p>${e(plan.local_setup ? uiText.text("workbench.settings-connector-request.local-mcp") : connectorName(card))}</p></header>
+      <p data-connector-feedback>${e(message)}</p><div class="settings-body">
+      ${prepared ? `${plan.local_setup ? renderLocalConnectorPlan(plan, p) : renderMethodGuide(card, selected!, p, plan, request.presentation?.cli_job, requestGuideVariant(selected!))}<input data-connector-new-name type="hidden" value="${e(plan.display_name)}">` : ""}
+      ${pending ? `<div data-protocol="${e(plan.method)}" data-protocol-service="${e(card.connector_id)}" data-pending-setup="${e(request.id)}" data-setup-expires="${request.expires_at}"><div data-protocol-result></div>
+        ${request.presentation?.authorization_url ? `<a class="mw-btn mw-btn--secondary" href="${e(request.presentation.authorization_url)}" target="_blank" rel="noopener noreferrer">${uiText("workbench.settings-connector-request.reopen-official-authorization-page")}</a>` : ""}
+        ${request.presentation?.user_code ? `<p>${e(uiText.text("workbench.settings-connector-request.enter-device-code-name-code", { name: connectorName(card), code: request.presentation.user_code }))}</p>` : ""}</div>` : ""}
+      <footer class="settings-connector-actions settings-connector-request__footer">${prepared || pending ? `<button class="mw-btn mw-btn--ghost" data-setup-cancel>${uiText("workbench.settings-connector-request.cancel-connection-request")}</button>` : ""}
+      <a class="mw-btn mw-btn--secondary" href="/settings/connections">${uiText("workbench.settings-connector-request.view-all-connections")}</a></footer>
+      </div>
+    </section>
+  </section>`;
 }

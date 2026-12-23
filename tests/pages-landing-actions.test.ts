@@ -33,11 +33,13 @@ async function fixture(run: (f: { client: ReturnType<MolisWorkLocalHost["actionC
   } finally { await host.close(); await rm(home, { recursive: true, force: true }); }
 }
 
-test("Pages declares three attaches on its own documents, each taken back by pages.revert", async () => {
+test("Pages declares four attaches on its own documents, each taken back by pages.revert", async () => {
   await fixture(async ({ client, caller }) => {
     const pages = (await client.discover(caller)).filter(row => row.capability_id.startsWith("pages."));
     const attaches = pages.filter(row => row.action.attach).map(row => [row.capability_id, row.action.attach!.attach_id, row.action.attach!.positions, row.action.attach!.item_kind, row.action.undo?.capability_id]);
     assert.deepEqual(attaches.sort(), [
+      // On the document itself, found by its name (119-2): there is no position in it.
+      ["pages.landing.append", "append", undefined, "pages_document", "pages.revert"],
       ["pages.landing.insert", "insert", ["cursor", "end"], "pages_document", "pages.revert"],
       ["pages.landing.quote", "quote", ["cursor", "end"], "pages_document", "pages.revert"],
       ["pages.landing.replace", "replace", ["selection"], "pages_document", "pages.revert"],
@@ -85,9 +87,9 @@ test("a landing on a document changed since goes to its end; a position outside 
     assert.deepEqual(texts(((await client.invoke(caller, landing("insert"), at)) as Written).document.body), ["Changed", "!"]);
     const current = (await bound.invoke(actions.get, { id: document.id })).document;
     const fresh = { ...at, expected_version: current.version };
-    await assert.rejects(client.invoke(caller, landing("insert"), { ...fresh, anchor: 99, head: 99 }), { code: "pages.invalid" });
-    await assert.rejects(client.invoke(caller, landing("replace"), fresh), { code: "pages.invalid" }, "replacing needs a selection");
-    await assert.rejects(client.invoke(caller, landing("insert"), { ...fresh, head: 3 }), { code: "pages.invalid" }, "inserting needs a cursor");
+    await assert.rejects(client.invoke(caller, landing("insert"), { ...fresh, anchor: 99, head: 99 }), { code: "pages.invalid", text_key: "pages.error.position-outside" });
+    await assert.rejects(client.invoke(caller, landing("replace"), fresh), { code: "pages.invalid", text_key: "pages.error.selection-required" }, "replacing needs a selection");
+    await assert.rejects(client.invoke(caller, landing("insert"), { ...fresh, head: 3 }), { code: "pages.invalid", text_key: "pages.error.cursor-required" }, "inserting needs a cursor");
     await assert.rejects(client.invoke(caller, landing("quote"), fresh), { code: "actions.input_invalid" }, "a quote names its source");
     await assert.rejects(client.invoke({ ...caller, permissions: ["pages:read"] }, landing("insert"), fresh), { code: "actions.forbidden" });
     // Refused at its first authority check, before Pages starts: nothing is written. A call accepted first and withdrawn

@@ -6,10 +6,15 @@
   "type": "module",
   "files": [
     "index.mjs",
+    "client.mjs",
     "manifest.json",
     "locales",
+    "prompts",
     "README.md"
   ],
+  "scripts": {
+    "build": "node build.mjs"
+  },
   "dependencies": {
     "@molis-ai/molis-work-plugin-sdk": "0.0.0"
   }

@@ -21,7 +21,8 @@ import {
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { createContextLedger, createContextLedgerSchema, type ContextLedgerDatabase } from "@molis-ai/molis-work-module-context-ledger";
-import { TODO_ACTION_PERMISSIONS, createTodoActionHandlers, todoActions, todoManifest, ownTodoStores } from "@molis-ai/molis-work-plugin-todo";
+import { ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
+import { TODO_ACTION_PERMISSIONS, createTodoActionHandlers, todoActions, todoManifest } from "@molis-ai/molis-work-plugin-todo";
 import { openTodoStore } from "./fixtures/plugin-home-stores.js";
 import { PLACEMENT_LEDGER_ACCESS, PlacementService } from "@molis-ai/molis-work-service-placement";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
@@ -42,7 +43,7 @@ function todoHost(t: { after(fn: () => void): void }) {
   const store = openTodoStore(home);
   const service = new ActionService();
   service.registerProvider({ provider: { provider_id: todoManifest.plugin_uuid, plugin_id: todoManifest.plugin_uuid, title: "待办", kind: "plugin" },
-    definitions: [...todoManifest.actions!], handlers: createTodoActionHandlers({ ...ownTodoStores(run => run(store)) }) });
+    definitions: [...todoManifest.actions!], handlers: createTodoActionHandlers({ ...ownPartitionStores(run => run(store)) }) });
   t.after(() => { store.close(); rmSync(home, { recursive: true, force: true }); });
   // Todo works in a partition (batch 108): these calls are made in the personal space.
   const caller = (audience: ActionCallContext["audience"], project_id: string | null = "personal"): ActionCallContext =>
@@ -50,17 +51,18 @@ function todoHost(t: { after(fn: () => void): void }) {
   return { service, store, caller, person: bindActionClient(service, () => caller("user")) };
 }
 
-test("MCP action port: a Todo failure comes out as its own code and message, not as the generic 能力执行失败", async t => {
+test("MCP action port: a Todo failure keeps its code and the key for its words", async t => {
   // origin/main: TodoError was not an ActionError, so action-tools.ts answered { code: "actions.execution_failed", message: "能力执行失败" }.
   const { service, caller, person } = todoHost(t);
   const ports = createActionMcpPorts({ service, context: () => caller("mcp"), serverInfo: { name: "todo-edge", version: "1" } });
   const call = async (name: string, args: Record<string, unknown>) => {
     const reply = await handleMcpMessage({ id: 1, method: "tools/call", params: { name, arguments: args } }, ports);
     const result = reply!.result as { isError: boolean; content: Array<{ text: string }> };
-    return { isError: result.isError, ...(result.isError ? JSON.parse(result.content[0]!.text) as { code: string; error: string } : {}) };
+    return { isError: result.isError, ...(result.isError ? JSON.parse(result.content[0]!.text) as { code: string; error: string; text_key?: string } : {}) };
   };
-  const missing = await call(actionMcpToolName(todoActions.get), { id: "no-such-todo" });
-  assert.deepEqual(missing, { isError: true, code: "todo.not_found", error: "找不到这件待办，可能已被删除" });
+  const { error, ...missing } = await call(actionMcpToolName(todoActions.get), { id: "no-such-todo" });
+  assert.deepEqual(missing, { isError: true, code: "todo.not_found", text_key: "todo.error.not-found" });
+  assert.ok(error?.trim());
   const created = await person.invoke(todoActions.create, { title: "写周报" });
   // An undo that would reach past a later edit is the owner's conflict, and comes out as such.
   await person.invoke(todoActions.update, { id: created.item.id, title: "改过的标题" });
@@ -103,22 +105,23 @@ test("the Host's own MCP server: a Todo failure carries its code line", async t 
     { result: { isError: boolean; content: Array<{ text: string }> } };
   assert.equal(reply.result.isError, true, JSON.stringify(reply));
   // W3-02-H-01: one JSON error body; only the actual recorded read has a diagnostic number.
-  const line = JSON.parse(reply.result.content[0]!.text) as { error: string; code: string; call_id?: string };
-  assert.equal(line.error, "找不到这件待办，可能已被删除");
-  assert.deepEqual(Object.keys(line), ["error", "code", "call_id"]);
+  const line = JSON.parse(reply.result.content[0]!.text) as { error: string; code: string; text_key?: string; call_id?: string };
+  assert.equal(line.text_key, "todo.error.not-found");
+  assert.equal(line.error, pageText("zh", "todo")("todo.error.not-found"));
+  assert.deepEqual(Object.keys(line), ["error", "code", "text_key", "call_id"]);
   assert.equal(line.code, "todo.not_found");
   assert.match(line.call_id ?? "", /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
   assert.equal(host.callLog!.find(line.call_id!)[0]?.code, "todo.not_found", "the number finds the row of the failed read");
 });
 
 test("W3-02-G1-03 Home dock execute preserves the Todo owner's not_found kind and answers 404", async t => {
-  // The actual Todo reader refuses a deleted object; the common HTTP exit preserves its code and message.
+  // The actual Todo reader refuses a deleted object. The HTTP exit preserves its code and key.
   const { person } = todoHost(t);
   const failing: BoundActionClient = { discoverOne: async () => undefined, discover: async () => [], invoke: async () => await person.invoke(todoActions.get, { id: "no-such-todo" }) as never };
   const server = await serveNativeHttp((request, response, url) => handleHomeDockJudgmentHttp(request, response, url, { actions: failing, invalidateWebView: () => undefined }));
   try {
     const execute = await server.post("/api/home/actions/execute", "{}");
-    assert.deepEqual([execute.status, execute.body.code, execute.body.error], [404, "todo.not_found", "找不到这件待办，可能已被删除"]);
+    assert.deepEqual([execute.status, execute.body.code, execute.body.text_key], [404, "todo.not_found", "todo.error.not-found"]);
   } finally { await server.close(); }
 });
 
@@ -141,7 +144,7 @@ function placementOver(t: { after(fn: () => void): void }, client: ActionClient,
     ledger: createContextLedger(ledgerDatabase(db), { authorize: access => access.actor_id === PLACEMENT_LEDGER_ACCESS.actor_id }),
     spaces: async () => [{ project_id: "personal", title: "个人空间", kind: "personal" }, { project_id: "q4", title: "Q4 新版发布", kind: "project" }],
     scope: async projectId => {
-      if (projectId === "removed") throw new ActionError("placement.project_missing", "Project missing");
+      if (projectId === "removed") throw new ActionError("placement.project_missing", "Project missing", { text_key: "" });
       return { client, caller: { actor_id: "web-user", project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: TODO_ACTION_PERMISSIONS } };
     },
     titles: { get: (kind, id) => titles.get(`${kind}:${id}`) ?? null, set: (kind, id, title) => { titles.set(`${kind}:${id}`, title); } },
@@ -204,7 +207,7 @@ test("placement: a Todo deleted between the read and the move is the owner's not
   assert.equal((await placement.describe(todoRef(item.id))).state, "ok");
   await assert.rejects(placement.move(todoRef(item.id), "q4"), (error: unknown) => {
     assert.ok(error instanceof ActionError, `an ActionError, got ${error instanceof Error ? `${error.name}: ${error.message}` : String(error)}`);
-    assert.deepEqual([error.code, error.kind, error.message], ["todo.not_found", "not_found", "找不到这件待办，可能已被删除"]);
+    assert.deepEqual([error.code, error.kind, error.text_key], ["todo.not_found", "not_found", "todo.error.not-found"]);
     return true;
   });
   assert.equal(racing, false, "the move was reached after the read found the todo");

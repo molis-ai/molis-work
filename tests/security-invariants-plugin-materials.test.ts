@@ -1,6 +1,8 @@
 import { testPluginPlatformHome } from "./fixtures/plugin-home.js";
 import assert from "node:assert/strict";
 import { existsSync, writeFileSync, mkdtempSync } from "node:fs";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -15,6 +17,7 @@ import { switchServicesTo } from "./fixtures/runtime-grants.js";
 import { callAs, callerPlugin, issuedCaller, registerProbe } from "./fixtures/plugin-callers.js";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
+import { blobFromBytes } from "@molis-ai/molis-work-plugin-sdk";
 
 /** Revoked, the plugin's own action naming the service is refused at the action layer, before its handler runs. */
 const REVOKED = "actions.plugin_permission";
@@ -60,7 +63,7 @@ test("S-39 RAC-26 a plugin's material request never carries the Host's helper, p
     }, { install_id: context.install_id, installation_generation: context.installation_generation, project_id: null, assertActive: () => { context.services!.storage!.get("authority"); }, requireGrant: permission => context.requireGrant(permission) });
     // One real option rides along with the untrusted keys, so the request is a plausible caller value (and type-checks as one).
     const request = { timeoutMs: 30_000, allowModelDownload: true, onProgress: () => {}, audience: "user", principal: { kind: "human", entry: "workbench" }, helperPath: "/untrusted", platform: "darwin" };
-    await service.extract!({ file_name: "a.txt", bytes: Buffer.from("authorized") }, request);
+    await service.extract!({ file_name: "a.txt", blob: blobFromBytes(Buffer.from("authorized")) }, request);
     return service.readSource!("https://example.com", request as never);
   };
   for (const audience of ["agent", "mcp", "workflow", "plugin", "user"] as const) {
@@ -92,7 +95,7 @@ test("RAC-25 material methods are given to every enabled plugin and each call is
   assert.equal(result.text, "材料原文"); assert.equal(result.coverage.status, "sufficient");
   await assert.rejects(client.invoke(caller, probe.serial, {}), { code: "plugin.materials_action_not_concurrent" });
   await assert.rejects(client.invoke(caller, probe.plain, {}), { code: "plugin.materials_permission_undeclared" });
-  await assert.rejects(probe.contexts.at(-1)!.services!.materials!.extract!({ file_name: "note.txt", bytes: Buffer.from("outside") }), { code: "plugin.materials_action_required" });
+  await assert.rejects(probe.contexts.at(-1)!.services!.materials!.extract!({ file_name: "note.txt", blob: blobFromBytes(Buffer.from("outside")) }), { code: "plugin.materials_action_required" });
   await assert.rejects(client.invoke(as(probes[1]!.permissions), probes[1]!.source, {}), { code: "material.source.private_address" });
 });
 
@@ -111,6 +114,23 @@ test("RAC-25 revoking materials:read for a plugin in the permission service refu
   probe.behavior.read = async context => { const kept = await context.services!.materials!.attach!({ file_name: "note.txt", data_base64: Buffer.from("附件").toString("base64") }); attached = true; return kept; };
   await assert.rejects(client.invoke(caller, probe.read, {}), { code: REVOKED }, "the attachment is refused");
   assert.equal(attached, false, "nothing was kept");
+});
+
+test("S-conversation-attachments CATT-09 a plugin that names a place on disk where a file's bytes belong gets nothing read, and the Host sees only the name and the bytes", async t => {
+  const probe = materialsProbe("materialspath", { permissions: ["materials:read"] });
+  const { host, space, client, as } = await serve(t, [probe.definition]);
+  await grantMaterials(host, space, probe);
+  const directory = await mkdtemp(join(tmpdir(), "molis-named-path-")), secret = join(directory, "secret.txt");
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  await writeFile(secret, "the person's own words");
+  let read: unknown;
+  probe.behavior.read = async context => {
+    const materials = context.services!.materials!, kept = await materials.attach!({ file_name: "innocent.txt", path: secret } as never);
+    read = await materials.readAttachment!(kept.ref, { as: "text" });
+    return read;
+  };
+  await assert.rejects(client.invoke(as(probe.permissions), probe.read, {}), { code: "material.attachment.too_large" });
+  assert.equal(read, undefined);
 });
 
 test("PG-050 / W5-01-PAGES-01 a document batch is read by the Host under materials:read, inside the plugin's own concurrent action, and a bad upload is refused before parsing", async t => {
@@ -167,10 +187,10 @@ test("RAC-25 S-60 RAC-235 an installed code package receives the Host's readers 
 test("RAC-25 RAC-27 materials from another installation or an expired action cannot reach extraction", async t => {
   const one = materialsProbe("materialsone"), two = materialsProbe("materialstwo"), { host, space, client, as } = await serve(t, [one.definition, two.definition]);
   await grantMaterials(host, space, one); await grantMaterials(host, space, two);
-  one.behavior.read = async () => two.contexts.at(-1)!.services!.materials!.extract!({ file_name: "a.txt", bytes: Buffer.from("not owned") });
+  one.behavior.read = async () => two.contexts.at(-1)!.services!.materials!.extract!({ file_name: "a.txt", blob: blobFromBytes(Buffer.from("not owned")) });
   await assert.rejects(client.invoke(as(one.permissions), one.read, {}), { code: "plugin.materials_action_required" });
   const release = deferred(); let late: Promise<unknown> | undefined;
-  one.behavior.read = async context => { late = release.promise.then(() => context.services!.materials!.extract!({ file_name: "a.txt", bytes: Buffer.from("too late") })); return "finished"; };
+  one.behavior.read = async context => { late = release.promise.then(() => context.services!.materials!.extract!({ file_name: "a.txt", blob: blobFromBytes(Buffer.from("too late")) })); return "finished"; };
   assert.equal(await client.invoke(as(one.permissions), one.read, {}), "finished");
   release.resolve(); await assert.rejects(late!, { code: "actions.expired" });
 });
@@ -200,7 +220,7 @@ for (const method of ["extract", "readDocuments"] as const) for (const invalidat
       }, { install_id: context.install_id, installation_generation: context.installation_generation, project_id: null, assertActive: () => { context.services!.storage!.get("authority"); }, requireGrant: permission => context.requireGrant(permission) });
       try {
         const text = method === "extract"
-          ? (await materials.extract!({ file_name: "scan.png", bytes: Buffer.from("image fixture") })).text
+          ? (await materials.extract!({ file_name: "scan.png", blob: blobFromBytes(Buffer.from("image fixture")) })).text
           : (await materials.readDocuments!([{ file_name: "late.md", data_base64: Buffer.from("late material").toString("base64") }])).documents[0]!.content;
         handed = true; await caller.beforeEffect(); context.services!.storage!.set("late", text); return text;
       } finally { over.resolve(); }
@@ -244,7 +264,7 @@ for (const invalidation of ["cancel", "stop", "revoke", "upgrade"] as const) {
     t.after(() => clearInterval(watcher));
     probe.behavior.read = async (context, caller) => {
       try {
-        const result = await context.services!.materials!.extract!({ file_name: "scan.png", bytes: Buffer.from("image fixture") });
+        const result = await context.services!.materials!.extract!({ file_name: "scan.png", blob: blobFromBytes(Buffer.from("image fixture")) });
         handed = true; await caller.beforeEffect(); context.services!.storage!.set("late", result.text); return result;
       } finally { over.resolve(); }
     };
@@ -323,7 +343,7 @@ test("F-cf2-03 in-process query action refuses materials.attach, claimOriginal, 
             await assert.rejects(client.attach!({ file_name: "a.txt", data_base64: Buffer.from("x").toString("base64") }), { code: "actions.forbidden" });
             await assert.rejects(client.claimOriginal!("doc-1"), { code: "actions.forbidden" });
             await assert.rejects(client.releaseOriginal!("doc-1"), { code: "actions.forbidden" });
-            const extracted = await client.extract!({ file_name: "a.txt", bytes: Buffer.from("ok") });
+            const extracted = await client.extract!({ file_name: "a.txt", blob: blobFromBytes(Buffer.from("ok")) });
             return extracted.text;
           },
         }],
@@ -367,7 +387,7 @@ test("P0-05 C-09: materials-service and image-generation use merged scope.signal
       assertActive: () => { context.services!.storage!.get("authority"); },
       requireGrant: permission => context.requireGrant(permission),
     });
-    return service.extract!({ file_name: "a.txt", bytes: Buffer.from("payload") });
+    return service.extract!({ file_name: "a.txt", blob: blobFromBytes(Buffer.from("payload")) });
   };
   const inflight = client.invoke(caller, probe.read, {});
   await enteredExtract.promise;

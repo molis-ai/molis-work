@@ -16,8 +16,8 @@ test("the review queue takes a Git operation only as a declared plugin operation
   assert.throws(() => queue.request({ ...base, review_id: "r2", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" }, held), { code: "agent.review_not_permitted" }, "the review names the installation that asked");
   assert.throws(() => queue.request({ ...base, review_id: "r5", operation: { ...base.operation, kind: "git-worktree" } }, held), { code: "agent.review_not_permitted" }, "the authority holds only the kind it was built for");
   assert.throws(() => queue.request({ ...base, review_id: "r6" }, { ...held, holds: () => false }), { code: "agent.review_not_permitted" }, "an installation that no longer holds the kind cannot ask");
-  assert.throws(() => queue.request({ ...base, review_id: "r3", kind: "tool-operation", document: { kind: "tool-operation", tool: "git-reset-hard", summary: "Reset", fields: [] } } as never, held), /审查必须属于/, "only the platform's two shapes");
-  assert.throws(() => queue.request({ ...base, review_id: "r4", operation: { ...base.operation, workspace_id: "" } }, held), /审查必须属于/);
+  assert.throws(() => queue.request({ ...base, review_id: "r3", kind: "tool-operation", document: { kind: "tool-operation", tool: "git-reset-hard", summary_text: ["Reset"], fields: [] } } as never, held), { code: "agent.review_unknown", text_key: "common.error.invalid" }, "only the platform's two shapes");
+  assert.throws(() => queue.request({ ...base, review_id: "r4", operation: { ...base.operation, workspace_id: "" } }, held), { code: "agent.review_unknown", text_key: "common.error.invalid" });
 });
 
 
@@ -67,7 +67,7 @@ test("QEA-21 review choices follow current owner facts without writing decisions
   assert.equal(effects, 1);
   const cancelled = { ...request, reference: { ...request.reference, id: "cancelled", owner: { ...request.reference.owner, install_id: "next" } }, review_id: "cancelled" };
   queue.request(cancelled, { plugin_id: request.plugin_id, install_id: "next", kind: "git-operation", holds: () => held });
-  queue.cancel(cancelled.review_id, "Stopped by owner");
+  queue.cancel(cancelled.review_id, { code: "actions.cancelled", text_key: "common.workspaces.cancelled" });
   assert.equal((await queue.decisions(cancelled.review_id)).approve.available, false);
   assert.equal((await queue.decisions(cancelled.review_id)).reject.available, false);
 });

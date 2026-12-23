@@ -8,6 +8,7 @@ import { createRequire } from "node:module";
 import { execFileSync } from "node:child_process";
 import test from "node:test";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
+import type { AgentReviewRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
@@ -15,7 +16,7 @@ import { testPermissionService } from "./fixtures/test-permissions.js";
 import { withObservedSdk } from "./fixtures/observed-prologue-sdk.js";
 
 const requireSdk = createRequire(new URL("../horizontal/agent-host/package.json", import.meta.url));
-const { createRuntime } = await import(requireSdk.resolve("@prologue/sdk"));
+const { collectRun, createRuntime } = await import(requireSdk.resolve("@prologue/sdk"));
 const { createNodeHost } = await import(requireSdk.resolve("@prologue/sdk/node"));
 
 function toolResponse(name?: string, input?: unknown, suffix = "") {
@@ -42,7 +43,7 @@ test("PG035-WRITER-03 directory checks allow a held text inference but still ref
     await release.promise;
     return toolResponse();
   });
-  const queue = new AgentReviewQueue({ permissions: testPermissionService() });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService({ cautious: ["b"] }) });
   const model = { protocol: "anthropic-compatible", endpoint, model: "fixture", credential_ref: "fixture" };
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards,
     app: { appId: "molis.writer.inference", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
@@ -55,10 +56,10 @@ test("PG035-WRITER-03 directory checks allow a held text inference but still ref
     const prompts = await registeredCodingPrompts(root, owner.plugin_id), host = new AgentHost({ prompts, reviews: queue });
     host.register(adapter);
     const directory = { canonical_path: project, realpath_verified: true };
-    const session = await adapter.createSession({ ...owner, directory, title: "Held writer" });
+    const session = await adapter.createSession({ ...owner, title: "Held writer" });
     const writer = await host.start("prologue", { ...owner, session, directory, role_id: "writer", task: "Update the README" },
       { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [project] });
-    await assert.rejects(adapter.assertDirectoriesIdle([project]), /Held writer.*仍有涉及此目录/);
+    await assert.rejects(adapter.assertDirectoriesIdle([project]), { code: "agent.directory_busy", text_key: "workbench.prologue.error.folder-busy", text_args: { title: "Held writer" } });
     await adapter.control(writer.ref, { kind: "cancel" });
   } finally {
     release.resolve();
@@ -69,15 +70,18 @@ test("PG035-WRITER-03 directory checks allow a held text inference but still ref
 test("PG035-WRITER-03 an unindexed SDK run needs proof even in an ephemeral session", t => withObservedSdk(t, import.meta.url, async sdk => {
   const root = await mkdtemp(join(tmpdir(), "molis-writer-unknown-"));
   t.after(() => rm(root, { recursive: true, force: true }));
-  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards,
+  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService({ cautious: ["b"] }), boardPermission: sameProjectBoards,
     app: { appId: "molis.writer.unknown", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), modelConfiguration: async () => null });
-  const release = Promise.withResolvers<void>();
+  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  const endpoint = await loopbackModel(t, async () => { entered.resolve(); await release.promise; return toolResponse(); });
   try {
     const unknown = await sdk().sessions.create({ ephemeral: true });
-    const run = await unknown.startRun({ protocol: "anthropic-compatible", endpoint: "http://127.0.0.1/v1/messages", model: "fixture",
-      messages: [{ role: "user", text: "Hold" }] }, async () => { await release.promise; });
+    const run = await unknown.startRun({ protocol: "anthropic-compatible", endpoint, model: "fixture",
+      messages: [{ role: "user", text: "Hold" }] });
+    const finished = collectRun(run, { signal: t.signal, maxTextChars: 1024, maxEvents: 100 });
+    assert.equal(await Promise.race([entered.promise, finished]), undefined, "the unindexed request reached the provider and is still held");
     assert.ok((await sdk().listOpenWork()).items.some(item => item.kind === "run" && item.id === run.ref.id && item.origin.session === unknown.ref.id));
-    await assert.rejects(adapter.assertDirectoriesIdle([root]), /未结束执行缺少目录归属/);
+    await assert.rejects(adapter.assertDirectoriesIdle([root]), { code: "agent.directory_busy", text_key: "workbench.prologue.error.folder-unknown" });
   } finally { release.resolve(); await adapter.close(); }
 }));
 
@@ -86,7 +90,7 @@ test("PG035-WRITER-03 an inference that starts and finishes inside the scan excu
   t.after(() => rm(root, { recursive: true, force: true }));
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   const endpoint = await loopbackModel(t, async () => { entered.resolve(); await release.promise; return toolResponse(); });
-  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards,
+  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService({ cautious: ["b"] }), boardPermission: sameProjectBoards,
     app: { appId: "molis.writer.scan", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), modelConfiguration: async () => null });
   try {
     const runtime = sdk(), list = runtime.listOpenWork.bind(runtime);
@@ -105,16 +109,16 @@ test("PG035-WRITER-03 an inference that starts and finishes inside the scan excu
     for (const item of [{ ...run, id: "other" }, { ...run, origin: { ...run.origin, session: "other" } }, { ...run, origin: { ...run.origin, session: undefined } },
       { ...run, kind: "pending" as const }, { ...run, kind: "effect" as const }]) {
       scan.mock.mockImplementationOnce(async () => ({ ...open, items: [item] }));
-      await assert.rejects(adapter.assertDirectoriesIdle([root]), /未结束执行缺少目录归属/);
+      await assert.rejects(adapter.assertDirectoriesIdle([root]), { code: "agent.directory_busy", text_key: "workbench.prologue.error.folder-unknown" });
     }
     scan.mock.mockImplementationOnce(async () => ({ ...open, unavailable: [{ kind: "effect" as const, why: "unreadable" }] }));
-    await assert.rejects(adapter.assertDirectoriesIdle([root]), /未能查清未结束执行/);
+    await assert.rejects(adapter.assertDirectoriesIdle([root]), { code: "agent.directory_busy", text_key: "workbench.prologue.error.work-unreadable" });
     release.resolve(); await reply;
     assert.deepEqual((await list()).items, []);
     snapshot.resolve(open);
     await checking;
     scan.mock.mockImplementationOnce(async () => open);
-    await assert.rejects(adapter.assertDirectoriesIdle([root]), /未结束执行缺少目录归属/, "a later scan has no stale exemption");
+    await assert.rejects(adapter.assertDirectoriesIdle([root]), { code: "agent.directory_busy", text_key: "workbench.prologue.error.folder-unknown" }, "a later scan has no stale exemption");
   } finally { release.resolve(); await adapter.close(); }
 }));
 
@@ -167,7 +171,7 @@ for (const decision of ["approve", "reject", "reject-bare", "stop", "bridge-fail
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
     const isChild = body.messages.some((message: any) => message.role === "user" && (typeof message.content === "string"
       ? message.content.startsWith("CHILD_WRITE") : message.content.some((block: any) => block.type === "text" && block.text.startsWith("CHILD_WRITE"))));
-    if (JSON.stringify(body.messages).includes(note)) recipients.push(isChild ? "child" : "parent");
+    if (JSON.stringify(body.messages).includes("review-rejected")) recipients.push(isChild ? "child" : "parent");
     if (isChild) {
       childCalls++;
       if (decision === "command") return childCalls === 1 ? toolResponse("run-command", { executable: "pwd", argv: [] }) : toolResponse();
@@ -182,7 +186,7 @@ for (const decision of ["approve", "reject", "reject-bare", "stop", "bridge-fail
     return toolResponse("dispatch-subagent", { instruction: "CHILD_WRITE: update sample.txt in your own root only.",
       tools: ["read", "write", ...(decision === "command" ? ["run-command"] : [])], workspace: "writer-a", character, idempotencyKey: "writer-a", maxTurns: 3 });
   });
-  let queue = new AgentReviewQueue({ permissions: testPermissionService() });
+  let queue = new AgentReviewQueue({ permissions: testPermissionService({ cautious: ["b"] }) });
   if (decision === "bridge-failure") {
     const original = queue.request.bind(queue);
     t.mock.method(queue, "request", (input: Parameters<typeof original>[0]) => {
@@ -199,25 +203,25 @@ for (const decision of ["approve", "reject", "reject-bare", "stop", "bridge-fail
     role.subagent_workspaces = "required"; role.execution = "read-only"; role.host_tools = ["read-file", "dispatch-subagent", "await-subagents", "write", ...(decision === "command" ? ["run-command"] : [])];
     const writer = codingPrompts.find(prompt => prompt.prompt_id === "coding-writer");
     assert.ok(writer);
-    manifest.subagents!.roles = [{ role_id: writer.prompt_id, name: "独立写入", execution: decision === "command" ? "workspace-write" : "text-edit", host_tools: ["read-file", "write", ...(decision === "command" ? ["run-command"] : [])] }];
+    manifest.subagents!.roles = [{ role_id: writer.prompt_id, name: "独立写入", execution: decision === "command" ? "operate" : "text-edit", host_tools: ["read-file", "write", ...(decision === "command" ? ["run-command"] : [])] }];
     const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" }, directory = { canonical_path: parent, realpath_verified: true };
     const prompts = await registeredCodingPrompts(root, owner.plugin_id), host = new AgentHost({ prompts, reviews: queue });
     host.register(adapter);
-    const session = await adapter.createSession({ ...owner, directory, title: "Parent" });
+    const session = await adapter.createSession({ ...owner, title: "Parent" });
     const request = { ...owner, session, directory, role_id: "coordinator", task: "Delegate an isolated write.",
       subagent_workspaces: [{ worktree_id: "writer-a", directory: { canonical_path: childPath, realpath_verified: true } }] };
     // A child works only in a worktree the Host made of the output (plan A): a directory that is not one, even a linked one, is refused.
-    await assert.rejects(host.start("prologue", request, { manifest, prompts: codingPrompts, authorizedDirectories: [parent] }), /不是宿主建的独立工作树/u);
-    await assert.rejects(host.start("prologue", request, { manifest, prompts: codingPrompts, authorizedDirectories: [parent, childPath], worktrees: async () => [] }), /不是宿主建的独立工作树/u);
+    await assert.rejects(host.start("prologue", request, { manifest, prompts: codingPrompts, authorizedDirectories: [parent] }), { code: "agent.directory_unauthorized", text_key: "workbench.agent-host.error.subtask-folder-invalid" });
+    await assert.rejects(host.start("prologue", request, { manifest, prompts: codingPrompts, authorizedDirectories: [parent, childPath], worktrees: async () => [] }), { code: "agent.directory_unauthorized", text_key: "workbench.agent-host.error.subtask-folder-invalid" });
     await assert.rejects(host.start("prologue", request, { manifest, prompts: codingPrompts, authorizedDirectories: [parent],
-      worktrees: async () => [{ worktree_id: "writer-b", canonical_path: childPath }] }), /不是宿主建的独立工作树/u, "the worktree's own id, not just its path");
+      worktrees: async () => [{ worktree_id: "writer-b", canonical_path: childPath }] }), { code: "agent.directory_unauthorized", text_key: "workbench.agent-host.error.subtask-folder-invalid" }, "the worktree's own id, not just its path");
     const worktrees = async () => [{ worktree_id: "writer-a", canonical_path: childPath }, { worktree_id: "parent", canonical_path: parent }, { worktree_id: "outer", canonical_path: root }, { worktree_id: "sibling", canonical_path: sibling }];
     if (decision === "approve") {
       const authority = { manifest, prompts: codingPrompts, authorizedDirectories: [parent], worktrees };
-      await assert.rejects(host.start("prologue", { ...request, subagent_workspaces: [] }, authority), /独立的已授权目录/u);
-      await assert.rejects(host.start("prologue", { ...request, subagent_workspaces: [{ worktree_id: "parent", directory }] }, authority), /指向主工作区/u);
-      await assert.rejects(host.start("prologue", { ...request, subagent_workspaces: [...request.subagent_workspaces, ...request.subagent_workspaces] }, authority), /重复/u);
-      await assert.rejects(host.start("prologue", { ...request, subagent_workspaces: [{ worktree_id: "outer", directory: { canonical_path: root, realpath_verified: true } }] }, authority), /互不包含/u);
+      await assert.rejects(host.start("prologue", { ...request, subagent_workspaces: [] }, authority), { code: "agent.capability_unavailable", text_key: "workbench.agent-host.error.subtask-folder-required" });
+      await assert.rejects(host.start("prologue", { ...request, subagent_workspaces: [{ worktree_id: "parent", directory }] }, authority), { code: "agent.directory_unauthorized", text_key: "workbench.agent-host.error.subtask-folder-invalid" });
+      await assert.rejects(host.start("prologue", { ...request, subagent_workspaces: [...request.subagent_workspaces, ...request.subagent_workspaces] }, authority), { code: "agent.directory_unauthorized", text_key: "workbench.agent-host.error.subtask-folder-invalid" });
+      await assert.rejects(host.start("prologue", { ...request, subagent_workspaces: [{ worktree_id: "outer", directory: { canonical_path: root, realpath_verified: true } }] }, authority), { code: "agent.directory_unauthorized", text_key: "workbench.agent-host.error.folders-overlap" });
     }
     assert.equal(calls, 0);
     const handle = await host.start("prologue", request, { manifest, prompts: codingPrompts, authorizedDirectories: [parent], worktrees });
@@ -250,7 +254,7 @@ for (const decision of ["approve", "reject", "reject-bare", "stop", "bridge-fail
           writeReview = review.review_id;
           if (decision === "restart-pending") {
             const count = calls;
-            await adapter.close(); queue = new AgentReviewQueue({ permissions: testPermissionService() }); adapter = await make();
+            await adapter.close(); queue = new AgentReviewQueue({ permissions: testPermissionService({ cautious: ["b"] }) }); adapter = await make();
             await queue.refresh("b");
             assert.equal(calls, count, "restart at pending cannot call the provider");
             await assert.rejects(queue.respond({ review_id: review.review_id, version: review.reference.version, decision: "approve", actor_id: "user" }), { code: "agent.review_already_decided" });
@@ -285,19 +289,32 @@ for (const decision of ["approve", "reject", "reject-bare", "stop", "bridge-fail
     const before = await adapter.subagents!.list(handle.ref);
     assert.equal(before[0]!.workspace_path, childPath); assert.match(before[0]!.task, /CHILD_WRITE/u);
     assert.equal(before[0]!.state, ["stop", "bridge-failure", "restart-pending"].includes(decision) ? "cancelled" : "completed");
-    assert.deepEqual(recipients, decision === "reject" ? ["child"] : [], "a bare SDK refusal needs no duplicate Host message");
+    const refused = decision === "reject" || decision === "reject-bare";
+    assert.deepEqual(recipients, refused ? ["child"] : [], "the subtask hears that the person declined, with a reason or without: the runtime's own words speak of a policy (134-2)");
     const revision = prompts.uses("system:agent-host/review.revise");
-    assert.equal(revision.length, decision === "reject" ? 1 : 0);
-    if (decision === "reject") assert.equal(revision[0]!.call_id, prompts.uses(`${owner.plugin_id}/${writer.prompt_id}`)[0]!.call_id);
-    if (decision === "bridge-failure") assert.match(before[0]!.error!, /宿主审查或归属记录失败/u);
+    assert.equal(revision.length, refused ? 1 : 0);
+    if (refused) assert.equal(revision[0]!.call_id, prompts.uses(`${owner.plugin_id}/${writer.prompt_id}`)[0]!.call_id);
+    if (decision === "bridge-failure") {
+      assert.equal(before[0]!.stop_category, "outcome-unknown", "the person is told to check before going on, in words read from the category");
+      assert.equal(before[0]!.error, "Host review or ownership record of the subtask failed; it was stopped", "the error is the developers' diagnostic");
+    }
     if (escaped) assert.ok(before[0]!.activity!.some(item => item.name === "write" && item.state === "failed"));
     if (decision === "approve" || decision === "command") assert.equal(queue.receipt(writeReview!)?.effect_settled, true);
     const commandResult = decision === "command" ? await adapter.readCommandOutput({ runtime_id: "prologue", session_id: before[0]!.child_run!.session_id }, { run_id: before[0]!.child_run!.run_id, call_id: "fixture-run-command" }) : undefined;
-    if (commandResult) assert.ok(JSON.stringify(commandResult).includes(childPath), "command result identifies the actual child cwd");
-    const originalReviews = queue.list("b").map(request => ({ request, receipt: queue.receipt(request.review_id) }));
-    const count = calls; await adapter.close(); queue = new AgentReviewQueue({ permissions: testPermissionService() }); adapter = await make();
+    if (commandResult) {
+      assert.ok(JSON.stringify(commandResult).includes(childPath), "command result identifies the actual child cwd");
+      const childRun = before[0]!.child_run!;
+      await assert.rejects(adapter.readCommandOutput({ runtime_id: "prologue", session_id: childRun.session_id },
+        { run_id: childRun.run_id, call_id: "absent-command" }),
+        { code: "agent.command_receipt_unknown", text_key: "workbench.prologue.error.command-unknown", recovery: "check_result" });
+    }
+    // A wait the runtime ended itself has no decision behind it: only the decision store and the runtime's own records survive a restart,
+    // so the time the Host noticed the end is not kept (S-review-decision-provenance). Everything a person or a rule decided is.
+    const terminal = (request: AgentReviewRequest) => { const receipt = queue.receipt(request.review_id); return { request, receipt: receipt && !receipt.source ? { ...receipt, decided_at: null } : receipt }; };
+    const originalReviews = queue.list("b").map(terminal);
+    const count = calls; await adapter.close(); queue = new AgentReviewQueue({ permissions: testPermissionService({ cautious: ["b"] }) }); adapter = await make();
     assert.deepEqual(await adapter.subagents!.list(handle.ref), before); await queue.refresh("b");
-    const restoredReviews = queue.list("b").map(request => ({ request, receipt: queue.receipt(request.review_id) }));
+    const restoredReviews = queue.list("b").map(terminal);
     assert.deepEqual(restoredReviews.filter(row => originalReviews.some(old => old.request.review_id === row.request.review_id)), originalReviews,
       "parent and child original requests and every terminal review decision survive restart exactly");
     const newlyRecovered = restoredReviews.filter(row => !originalReviews.some(old => old.request.review_id === row.request.review_id));
@@ -306,7 +323,7 @@ for (const decision of ["approve", "reject", "reject-bare", "stop", "bridge-fail
     if (newlyRecovered.length) {
       assert.equal(newlyRecovered[0]!.receipt?.status, "cancelled");
       assert.equal(newlyRecovered[0]!.receipt?.decided_at, null, "the unknown cancellation time is not the restart time");
-      await adapter.close(); queue = new AgentReviewQueue({ permissions: testPermissionService() }); adapter = await make(); await queue.refresh("b");
+      await adapter.close(); queue = new AgentReviewQueue({ permissions: testPermissionService({ cautious: ["b"] }) }); adapter = await make(); await queue.refresh("b");
       assert.deepEqual(queue.list("b").map(request => ({ request, receipt: queue.receipt(request.review_id) })), restoredReviews);
     }
     assert.equal(calls, count, "restoring children never replays model or file operations");
@@ -375,7 +392,7 @@ test("production writers role runs two isolated children concurrently with indep
     return toolResponse();
   });
   let parentLooked = "";
-  let queue = new AgentReviewQueue({ permissions: testPermissionService() });
+  let queue = new AgentReviewQueue({ permissions: testPermissionService({ cautious: ["b"] }) });
   const make = () => createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "7a5498c9-42f2-4226-8e40-671f179c9e42", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: endpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
   let adapter = await make();
@@ -383,7 +400,7 @@ test("production writers role runs two isolated children concurrently with indep
     const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" }, directory = { canonical_path: parent, realpath_verified: true };
     const prompts = await registeredCodingPrompts(root, owner.plugin_id), host = new AgentHost({ prompts, reviews: queue });
     host.register(adapter);
-    const session = await adapter.createSession({ ...owner, directory, title: "Two parallel changes" });
+    const session = await adapter.createSession({ ...owner, title: "Two parallel changes" });
     const handle = await host.start("prologue", { ...owner, session, directory, role_id: "writers", task: "Implement the two specified assignments independently.",
       subagent_workspaces: childPaths.map((canonical_path, index) => ({ worktree_id: `writer-${index}`, directory: { canonical_path, realpath_verified: true } })) },
       { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [parent],
@@ -419,7 +436,7 @@ test("production writers role runs two isolated children concurrently with indep
       tool === "run-command" ? /^COMMAND_DENIED: .*may not run commands\./u : /^COMMAND_DENIED: .*may not change files\./u, JSON.stringify(probeResults[index])));
     assert.equal(queue.list("b").some(review => (review.document.kind === "text-edit" || review.document.kind === "command") && review.document.workspace_path === parent), false,
       "the parent's refused operations never reach a person as something to approve");
-    assert.throws(() => execFileSync("git", ["rev-parse", "--verify", "HEAD"], { cwd: parent, stdio: "ignore" }), Error, "the parent's commit never happened");
+    assert.throws(() => execFileSync("git", ["rev-parse", "--verify", "HEAD"], { cwd: parent, stdio: "ignore" }), { status: 128 }, "the parent's commit never happened");
     // Child 1's write was rejected, so its directory still reads ORIGINAL through the parent's read-only view.
     assert.match(parentLooked, /CHILD 0[\s\S]*ORIGINAL/);
     assert.equal(await readFile(join(parent, "sample.txt"), "utf8"), "ORIGINAL\n");
@@ -433,7 +450,7 @@ test("production writers role runs two isolated children concurrently with indep
     assert.ok(prompts.uses(`${owner.plugin_id}/coding-builder`).some(use => use.call_id === revisions[0]!.call_id));
     assert.notEqual(revisions[0]!.call_id, prompts.uses("system:agent-host/children.isolated")[0]!.call_id);
     assert.deepEqual(before.map(child => child.workspace_path).sort(), [...childPaths].sort());
-    const count = calls; await adapter.close(); queue = new AgentReviewQueue({ permissions: testPermissionService() }); adapter = await make();
+    const count = calls; await adapter.close(); queue = new AgentReviewQueue({ permissions: testPermissionService({ cautious: ["b"] }) }); adapter = await make();
     assert.deepEqual(await adapter.subagents!.list(handle.ref), before); await queue.refresh("b"); assert.equal(calls, count);
     assert.equal(queue.list("b").filter(review => review.kind === "text-edit").length, 2);
     for (const review of queue.list("b").filter(review => review.kind === "text-edit")) assert.equal(queue.receipt(review.review_id)?.effect_settled, review.document.kind === "text-edit" && review.document.workspace_path === childPaths[0]);

@@ -22,17 +22,21 @@ test("Settings links the docs page that lists every outbound class, in the inter
   const zhPage = await (await fetch(`${origin}/settings/connectors`)).text();
   // The link sits in the page heading, before the catalog, and the page has no footnote at its foot (the settings convention).
   const heading = /<header class="settings-heading">([\s\S]*?)<\/header>/u.exec(zhPage)?.[1] ?? "";
-  assert.match(heading, /<h1 id="settings-title">服务连接<\/h1>/u);
+  assert.match(heading, /<h1 id="settings-title">外部连接<\/h1>/u);
   assert.match(heading, /data-network-doc/u, "the link is in the heading block, where it is seen");
   assert.ok(zhPage.indexOf("data-network-doc") < zhPage.indexOf("data-connectors-list"), "and above the list of connections and the catalog");
   assert.doesNotMatch(zhPage, /class="settings-footnote"/u);
   const zh = link(zhPage);
   assert.equal(zh?.[1], "https://github.com/molis-ai/molis-work/blob/main/docs/platform/NETWORK.md");
   assert.equal(zh?.[2], "Molis Work 会联网去哪里");
-  const en = link(await (await fetch(`${origin}/settings/connectors`, { headers: { "accept-language": "en-US" } })).text());
-  assert.equal(en?.[1], "https://github.com/molis-ai/molis-work/blob/main/docs/platform/NETWORK.en.md");
+  const enPage = await (await fetch(`${origin}/settings/connectors`, { headers: { "accept-language": "en-US" } })).text();
+  assert.match(enPage, /<h1 id="settings-title">External connections<\/h1>/u);
+  const en = link(enPage);
+  assert.equal(en?.[1], "https://github.com/molis-ai/molis-work/blob/main/docs/platform/NETWORK.md");
   assert.equal(en?.[2], "Where Molis Work connects to");
-  const ja = link(await (await fetch(`${origin}/settings/connectors`, { headers: { "accept-language": "ja-JP" } })).text());
-  assert.equal(ja?.[1], "https://github.com/molis-ai/molis-work/blob/main/docs/platform/NETWORK.en.md");
+  const jaPage = await (await fetch(`${origin}/settings/connectors`, { headers: { "accept-language": "ja-JP" } })).text();
+  assert.match(jaPage, /<h1 id="settings-title">外部接続<\/h1>/u);
+  const ja = link(jaPage);
+  assert.equal(ja?.[1], "https://github.com/molis-ai/molis-work/blob/main/docs/platform/NETWORK.md");
   assert.match(ja?.[2] ?? "", /[\p{Script=Hiragana}\p{Script=Katakana}]/u);
 });

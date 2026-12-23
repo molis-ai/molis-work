@@ -8,15 +8,24 @@ import {
   type ObservationCleanupScopeInput,
   type ObservationRecordKind,
 } from "@molis-ai/molis-work-contracts/services/observation";
-import { classifyRecordKind } from "./classification.js";
-import { observationErrors } from "./errors.js";
-import { collectUnreferenced } from "./evidence.js";
+import { activeHoldSql, collectUnreferenced, holdsKept } from "./lifecycle.js";
 import { readStoredSettings, retentionDaysOf, writeStoredSettings } from "./management-state.js";
-import { BLOB_STORED_BYTES_SQL, RECORD_ROW_BYTES_SQL, parseQueryTimestamp } from "./queries.js";
-
-export { BLOB_STORED_BYTES_SQL, RECORD_ROW_BYTES_SQL };
+import {
+  BLOB_STORED_BYTES_SQL,
+  RECORD_ROW_BYTES_SQL,
+  classifyRecordKind,
+  observationErrors,
+  parseQueryTimestamp,
+  parseTimeBounds,
+  pushProjectWhere,
+} from "./queries.js";
 
 const DAY_MS = 86_400_000;
+const RANGE_DAYS: Partial<Record<ObservationCleanupScopeInput["time_range"], number>> = {
+  before_90d: 90,
+  before_30d: 30,
+  before_7d: 7,
+};
 
 interface ResolvedCleanupScope {
   readonly scope: ObservationCleanupPreview["scope"];
@@ -32,28 +41,19 @@ function resolveCleanupScope(input: ObservationCleanupScopeInput, now: Date): Re
   let resolved_until: string;
   let inclusive_until = false;
 
-  if (input.time_range === "before_90d") {
-    resolved_until = new Date(nowMs - 90 * DAY_MS).toISOString();
-  } else if (input.time_range === "before_30d") {
-    resolved_until = new Date(nowMs - 30 * DAY_MS).toISOString();
-  } else if (input.time_range === "before_7d") {
-    resolved_until = new Date(nowMs - 7 * DAY_MS).toISOString();
+  const rangeDays = RANGE_DAYS[input.time_range];
+  if (rangeDays !== undefined) {
+    resolved_until = new Date(nowMs - rangeDays * DAY_MS).toISOString();
+  } else if (input.since !== undefined || input.until !== undefined) {
+    if (!input.until) throw observationErrors.invalid_query("Custom cleanup range requires an end time", { key: "workbench.observation.error.end-required" });
+    const bounds = parseTimeBounds(input.since, input.until, "Cleanup starts after its end");
+    resolved_since = bounds.since;
+    resolved_until = bounds.until!;
+    inclusive_until = true;
+  } else if (input.before !== undefined) {
+    resolved_until = parseQueryTimestamp(input.before, false);
   } else {
-    if (input.since !== undefined || input.until !== undefined) {
-      if (!input.until) throw observationErrors.invalid_query("自定义时间段需要指定结束时间");
-      resolved_until = parseQueryTimestamp(input.until, true);
-      inclusive_until = true;
-      if (input.since !== undefined) {
-        resolved_since = parseQueryTimestamp(input.since, false);
-        if (Date.parse(resolved_since) > Date.parse(resolved_until)) {
-          throw observationErrors.invalid_query("起始时间不能晚于结束时间");
-        }
-      }
-    } else if (input.before !== undefined) {
-      resolved_until = parseQueryTimestamp(input.before, false);
-    } else {
-      throw observationErrors.invalid_query("自定义清理范围需要提供 before 或 until");
-    }
+    throw observationErrors.invalid_query("Custom cleanup has no cutoff", { key: "workbench.observation.error.end-required" });
   }
 
   const kinds: readonly ObservationRecordKind[] = input.kinds === undefined
@@ -84,10 +84,6 @@ export const CLEANUP_BATCH_ROWS = 500;
 const PICK = "temp.observation_cleanup_pick";
 const DIGESTS = "temp.observation_cleanup_digests";
 
-/** An active evaluation hold covers the record (`?` = now). The records row is `records`. */
-const ACTIVE_HOLD_SQL = `EXISTS (SELECT 1 FROM evaluation_hold_records hr JOIN evaluation_holds h ON h.hold_id = hr.hold_id
-  WHERE hr.seq = records.seq AND hr.record_id = records.record_id AND (h.expires_at IS NULL OR h.expires_at > ?))`;
-
 function resetPick(db: DatabaseSync): void {
   db.exec(`CREATE TEMP TABLE IF NOT EXISTS observation_cleanup_pick (seq INTEGER PRIMARY KEY); DELETE FROM ${PICK};`);
 }
@@ -102,30 +98,12 @@ function scopeWhere(resolved: ResolvedCleanupScope): { readonly sql: string; rea
   }
   where.push(resolved.inclusive_until ? "occurred_at <= ?" : "occurred_at < ?");
   params.push(resolved.resolved_until);
-  if (resolved.scope.project_id !== undefined) {
-    if (resolved.scope.project_id === null) where.push("project_id IS NULL");
-    else { where.push("project_id = ?"); params.push(resolved.scope.project_id); }
-  }
+  pushProjectWhere(where, params, resolved.scope.project_id);
   return { sql: where.join(" AND "), params };
-}
-
-/** Classify one streamed `records` row into its kind (a kind subset cannot be asked in SQL). */
-function kindOf(row: ClassifiedRow, flowOwners?: ReadonlySet<string>): ObservationRecordKind {
-  return classifyRecordKind({
-    owner_kind: row.owner_kind,
-    owner_id: row.owner_id,
-    fact: row.fact,
-    entry: row.entry,
-    audience: row.audience,
-    source_class: row.source_class,
-    provider_id: row.provider_id,
-    ...(row.operation ? { operation: row.operation } : {}),
-  }, flowOwners);
 }
 
 const CLASSIFIED_FIELDS = `seq, owner_kind, owner_id, fact, entry, audience, source_class, provider_id,
   json_extract(detail, '$.operation') AS operation`;
-const CLASSIFIED_COLUMNS = `${CLASSIFIED_FIELDS}, ${ACTIVE_HOLD_SQL} AS held`;
 
 interface ClassifiedRow {
   readonly seq: number;
@@ -153,7 +131,7 @@ function pickMatching(
   resetPick(db);
   if (!resolved.kinds.length) return { more: false };
   const scope = scopeWhere(resolved);
-  const where = `seq > ? AND ${scope.sql} AND NOT ${ACTIVE_HOLD_SQL}`;
+  const where = `seq > ? AND ${scope.sql} AND NOT ${activeHoldSql(db)}`;
   const params = [options.after ?? 0, ...scope.params, nowIso];
   if (resolved.kinds.length === OBSERVATION_RECORD_KINDS.length) {
     const picked = Number(db.prepare(`INSERT INTO ${PICK} (seq) SELECT seq FROM records WHERE ${where} ORDER BY seq LIMIT ?`)
@@ -168,7 +146,7 @@ function pickMatching(
   let more = false;
   for (const raw of db.prepare(`SELECT ${CLASSIFIED_FIELDS} FROM records WHERE ${where} ORDER BY seq`).iterate(...params)) {
     const row = raw as unknown as ClassifiedRow;
-    if (!kinds.has(kindOf(row, options.flowOwners))) continue;
+    if (!kinds.has(classifyRecordKind(row, options.flowOwners))) continue;
     if (selected.length === CLEANUP_BATCH_ROWS) { more = true; break; }
     selected.push(row.seq);
   }
@@ -186,7 +164,7 @@ function previewMatching(db: DatabaseSync, resolved: ResolvedCleanupScope, nowIs
   const scope = scopeWhere(resolved);
   if (resolved.kinds.length === OBSERVATION_RECORD_KINDS.length) {
     return {
-      with: `WITH scoped AS MATERIALIZED (SELECT seq, ${ACTIVE_HOLD_SQL} AS held FROM records WHERE ${scope.sql}),
+      with: `WITH scoped AS MATERIALIZED (SELECT seq, ${activeHoldSql(db)} AS held FROM records WHERE ${scope.sql}),
         picked(seq) AS (SELECT seq FROM scoped WHERE NOT held), held(seq) AS (SELECT seq FROM scoped WHERE held)`,
       params: [nowIso, ...scope.params],
     };
@@ -195,9 +173,9 @@ function previewMatching(db: DatabaseSync, resolved: ResolvedCleanupScope, nowIs
   const picked: number[] = [];
   const held: number[] = [];
   if (kindSet.size > 0) {
-    for (const raw of db.prepare(`SELECT ${CLASSIFIED_COLUMNS} FROM records WHERE ${scope.sql} ORDER BY seq`).iterate(nowIso, ...scope.params)) {
+    for (const raw of db.prepare(`SELECT ${CLASSIFIED_FIELDS}, ${activeHoldSql(db)} AS held FROM records WHERE ${scope.sql} ORDER BY seq`).iterate(nowIso, ...scope.params)) {
       const row = raw as unknown as ClassifiedRow;
-      if (!kindSet.has(kindOf(row, flowOwners))) continue;
+      if (!kindSet.has(classifyRecordKind(row, flowOwners))) continue;
       (row.held ? held : picked).push(row.seq);
     }
   }
@@ -241,7 +219,7 @@ export function previewCleanup(db: DatabaseSync, input: ObservationCleanupScopeI
   const matching = { count: Number(matchingRow.count), bytes: Number(matchingRow.bytes) };
   const unrefRow = db.prepare(`${query.with} ${unreferencedBlobsSql("picked")}`).get(...query.params) as { count: number; bytes: number };
   const unref = { count: Number(unrefRow.count), bytes: Number(unrefRow.bytes) };
-  const heldSamples = Number((db.prepare(`${query.with} SELECT COUNT(DISTINCT h.sample_id) AS n
+  const heldSamples = !holdsKept(db) ? 0 : Number((db.prepare(`${query.with} SELECT COUNT(DISTINCT h.sample_id) AS n
     FROM evaluation_holds h
     JOIN evaluation_hold_records hr ON hr.hold_id = h.hold_id
     JOIN records r ON r.seq = hr.seq AND r.record_id = hr.record_id
@@ -257,8 +235,6 @@ export function previewCleanup(db: DatabaseSync, input: ObservationCleanupScopeI
     unreferenced_snapshots: unref.count,
     preserved: {
       business_objects: true,
-      pages_versions: true,
-      saved_briefs: true,
       evaluation_samples_count: heldSamples,
     },
     impacts: [
@@ -343,7 +319,7 @@ export function applyCleanup(db: DatabaseSync, input: ObservationCleanupScopeInp
 }
 
 /** One retention sweep: what it removed, and whether expired records are left for a later batch. */
-export interface RetentionSweep {
+interface RetentionSweep {
   readonly result: ObservationCleanupResult;
   readonly more: boolean;
 }
@@ -422,7 +398,7 @@ export function enforceDiskCap(
       // Credit a shared snapshot to its final reference only. Pick the shortest oldest-first prefix
       // that frees the excess, or the whole batch when the store needs another pass.
       db.prepare(`WITH oldest AS MATERIALIZED (
-          SELECT seq, occurred_at, ${RECORD_ROW_BYTES_SQL} AS bytes FROM records WHERE NOT ${ACTIVE_HOLD_SQL}
+          SELECT seq, occurred_at, ${RECORD_ROW_BYTES_SQL} AS bytes FROM records WHERE NOT ${activeHoldSql(db)}
           ORDER BY occurred_at, seq LIMIT ?
         ), batch AS MATERIALIZED (SELECT *, row_number() OVER (ORDER BY occurred_at, seq) AS pos FROM oldest),
         released AS (

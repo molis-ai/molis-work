@@ -10,17 +10,57 @@ import { dirname, join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
-import { createHomeSnapshot, createMolisWorkLocalHost, MolisWorkUninstallService, MolisWorkWebServiceManager, RuntimeIntegrationService,
-  type MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import {
+  hostInstaller, runningHost,
+  runV1Cli,
+  createHomeSnapshot,
+  createMolisWorkLocalHost,
+  type MolisWorkLocalHost,
+} from "@molis-ai/molis-work-app-local-host";
 import { createDesktopUninstallService, openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { acquireStorageOwner } from "@molis-ai/molis-work-storage";
 import { isCompletePrefs, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
-import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { cliAccountUncertain, connectResidentAccount } from "../apps/local-host/dist/management-action-client.js";
+import { readWorkbenchText, resolveActionErrorText } from "@molis-ai/molis-work-host-base";
+import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { smallSnapshotHome, snapshotBusinessFingerprint } from "./fixtures/home-snapshot-small.js";
 
 const fixture = fileURLToPath(new URL("./fixtures/home-snapshot-entry-window.ts", import.meta.url));
 const cli = fileURLToPath(new URL("../dist/cli/main.js", import.meta.url));
-const REACHED = /找不到当前项目和原安装的决定请求/u;
+// The CLI says a refusal in dictionary words of its language, never the developer diagnostic. The child CLI is pinned to one language so that
+// its stderr can be compared with the words the dictionary has for the refusal's `text_key`.
+const CLI_LOCALE = "en";
+const cliEnv = (home: string) => ({ ...process.env, MOLIS_WORK_HOME: home, MOLIS_WORK_LOCALE: CLI_LOCALE });
+/** What the CLI child says for a structured refusal: the dictionary words of its key and arguments, in the child's language. */
+const cliWords = (error: unknown) => resolveActionErrorText(error, CLI_LOCALE);
+// A Home held by another owner is refused in the words of `workbench.storage.error.in-use`.
+const STORAGE_IN_USE = readWorkbenchText("workbench.storage.error.in-use", CLI_LOCALE);
+/**
+ * The selected-Home fixture is the embedding port, not the shipped CLI: it prints the refusal's own diagnostic. Bind it to the structured
+ * refusal of the same owner lock (`storage.owner.busy`, said to people in the words of `workbench.storage.error.in-use`).
+ */
+function storageBusyDiagnostic(home: string): string {
+  try { acquireStorageOwner(join(home, "agent-runtime")); } catch (error) {
+    assert.ok(error instanceof ActionError);
+    assert.equal(error.code, "storage.owner.busy");
+    assert.equal(error.text_key, "workbench.storage.error.in-use");
+    return error.message;
+  }
+  throw new assert.AssertionError({ message: "the snapshot's storage owner is not held" });
+}
+// The child exposes only stderr. Bind what it printed to the structured refusal of the same public command: the shipped CLI says the
+// dictionary words of the refusal's key; the selected-Home fixture (the embedding port) prints the refusal's own diagnostic.
+async function assertReached(result: { status: number | null; stderr: string }, homeDirectory: string, database: string, project: string, printed: "words" | "diagnostic" = "diagnostic") {
+  assert.equal(result.status, 1, result.stderr);
+  await assert.rejects(runV1Cli(cliEntryProbe(database, project), { homeDirectory }), (error: unknown) => {
+    assert.ok(error instanceof ActionError);
+    assert.equal(error.code, "actions.missing");
+    assert.equal(error.text_key, "workbench.agent-review.review-missing");
+    const said = printed === "words" ? cliWords(error) : error.message;
+    assert.ok(said && result.stderr.includes(said), result.stderr);
+    return true;
+  });
+}
 const selectedCli = fileURLToPath(new URL("./fixtures/home-snapshot-selected-cli.ts", import.meta.url));
 
 // PG094-CLI-04: initialize only these fresh CLI Homes before adding business files; unknown-Home fixtures stay unchanged.
@@ -53,10 +93,10 @@ function pausedEntry(t: TestContext, mode: "snapshot" | "cli" | "ledger", home: 
 }
 
 function uninstallOptions(home: string, area: string, localHost?: MolisWorkLocalHost) {
-  return { homeDirectory: home, localHost,
-    runtimeIntegrationService: new RuntimeIntegrationService({ homeDirectory: home, userHomeDirectory: area,
+  return { homeDirectory: home, ...(localHost ? { runningHost: runningHost(localHost) } : {}),
+    runtimeIntegrationService: hostInstaller.runtimeIntegrations({ homeDirectory: home, userHomeDirectory: area,
       runtimeExecutables: { codex: null, "claude-code": null, opencode: null, "pi-agent": null, "grok-build": null } }),
-    webServiceManager: new MolisWorkWebServiceManager({ homeDirectory: home, userHomeDirectory: area, platform: "linux" }),
+    webServiceManager: hostInstaller.webService({ homeDirectory: home, userHomeDirectory: area, platform: "linux" }),
   };
 }
 
@@ -66,7 +106,7 @@ function uninstaller(home: string, area: string, localHost?: MolisWorkLocalHost)
 
 function snapshotPeer(home: string, destination: string) {
   return spawnSync(process.execPath, [cli, "home", "snapshot", "--home", home, "--to", destination, "--json"],
-    { env: process.env, encoding: "utf8", timeout: 60_000 });
+    { env: { ...process.env, MOLIS_WORK_LOCALE: CLI_LOCALE }, encoding: "utf8", timeout: 60_000 });
 }
 
 test("RAC-105-S-06 S-07: snapshot refuses confirmed uninstall and purge before receipts or installation effects; the same plan retries", { timeout: 60_000 }, async t => {
@@ -111,7 +151,7 @@ test("RAC-105-S-07 S-07: purge keeps the original lock directory and inode until
       reached = true;
       const peer = snapshotPeer(f.home, f.snapshot);
       assert.equal(peer.status, 1, peer.stderr);
-      assert.match(peer.stderr, /占用|所有权|使用/u);
+      assert.ok(peer.stderr.includes(STORAGE_IN_USE), peer.stderr);
       assert.equal(existsSync(f.snapshot), false);
       assert.equal((await fs.lstat(lock)).ino, identity.ino);
       assert.equal((await fs.lstat(dirname(lock))).ino, directory.ino);
@@ -139,10 +179,10 @@ test("RAC-105-S-08 S-07: an explicitly selected Home CLI fallback refuses while 
     { env: { ...process.env, MOLIS_WORK_HOME: f.home }, encoding: "utf8", timeout: 60_000 });
   const refused = invoke();
   assert.equal(refused.status, 1, refused.stderr);
-  assert.match(refused.stderr, /占用|所有权|使用/u);
+  assert.ok(refused.stderr.includes(storageBusyDiagnostic(f.home)), refused.stderr);
   assert.deepEqual(await snapshotBusinessFingerprint(f.home), before);
   await entry.release();
-  const accepted = invoke(); assert.match(accepted.stderr, REACHED, "after release the command opens the library and reaches the platform");
+  await assertReached(invoke(), f.home, database, "entry-window");
 });
 
 test("ASR-02 RAC-105-S-08: the shipped installation CLI cannot open anonymous Home business before or after snapshot releases ownership", { timeout: 120_000 }, async t => {
@@ -151,16 +191,24 @@ test("ASR-02 RAC-105-S-08: the shipped installation CLI cannot open anonymous Ho
   const entry = pausedEntry(t, "snapshot", f.home, f.snapshot); await entry.ready;
   const before = await snapshotBusinessFingerprint(f.home);
   const invoke = () => spawnSync(process.execPath, [cli, "v1", ...cliEntryProbe(database, "anonymous-refused")],
-    { env: { ...process.env, MOLIS_WORK_HOME: f.home }, encoding: "utf8", timeout: 60_000 });
-  const assertRefused = () => {
+    { env: cliEnv(f.home), encoding: "utf8", timeout: 60_000 });
+  const assertRefused = async () => {
+    let diagnostic = "";
+    await assert.rejects(connectResidentAccount(f.home, "http://127.0.0.1:1", cliAccountUncertain, undefined, true), (error: unknown) => {
+      assert.ok(error instanceof ActionError);
+      assert.equal(error.code, "actions.forbidden");
+      assert.equal(error.text_key, "workbench.mcp-access.error.installation-credential");
+      diagnostic = cliWords(error) ?? "";
+      return true;
+    });
     const result = invoke(); assert.equal(result.status, 1, result.stderr);
-    assert.match(result.stderr, /缺少原生连接凭据.*不能打开匿名业务/u);
+    assert.ok(diagnostic && result.stderr.includes(diagnostic), result.stderr);
     assert.equal(existsSync(dirname(database)), false);
   };
-  assertRefused();
+  await assertRefused();
   assert.deepEqual(await snapshotBusinessFingerprint(f.home), before);
   await entry.release();
-  assertRefused();
+  await assertRefused();
   assert.deepEqual(await snapshotBusinessFingerprint(f.home), before, "releasing the storage owner never grants anonymous account authority");
 });
 
@@ -183,8 +231,8 @@ test("RAC-105-S-08 PG094-CLI-01: an unrelated standalone database still runs whi
   const entry = pausedEntry(t, "snapshot", f.home, f.snapshot); await entry.ready;
   const before = await snapshotBusinessFingerprint(f.home);
   const result = spawnSync(process.execPath, [cli, "v1", ...cliEntryProbe(database, "standalone")],
-    { env: { ...process.env, MOLIS_WORK_HOME: f.home }, encoding: "utf8", timeout: 60_000 });
-  assert.match(result.stderr, REACHED, "the command opened the external library and reached the platform");
+    { env: cliEnv(f.home), encoding: "utf8", timeout: 60_000 });
+  await assertReached(result, f.home, database, "standalone", "words");
   assert.throws(() => acquireStorageOwner(join(f.home, "agent-runtime")), { code: "storage.owner.busy" });
   assert.deepEqual(await snapshotBusinessFingerprint(f.home), before, "the external command did not touch the selected Home");
   await entry.release();
@@ -202,11 +250,11 @@ test("RAC-105-S-08 S-07: Home and database aliases retain the same ownership bou
   for (const [home, target] of [[f.home, join(alias, "projects", "alias", "molis-work.db")], [alias, database]]) {
     const refused = invoke(home!, target!);
     assert.equal(refused.status, 1, refused.stderr);
-    assert.match(refused.stderr, /占用|所有权|使用/u);
+    assert.ok(refused.stderr.includes(storageBusyDiagnostic(f.home)), refused.stderr);
     assert.deepEqual(await snapshotBusinessFingerprint(f.home), before);
   }
   await entry.release();
-  const result = invoke(alias, database); assert.match(result.stderr, REACHED, "after release the aliased command reaches the platform");
+  await assertReached(invoke(alias, database), alias, database, "alias");
 });
 
 test("RAC-105-S-08 S-07: a catalog-owned project's never-delivered resident call cannot bypass snapshot through fallback", { timeout: 120_000 }, async t => {
@@ -221,10 +269,10 @@ test("RAC-105-S-08 S-07: a catalog-owned project's never-delivered resident call
   const invoke = () => spawnSync(process.execPath, [selectedCli, f.home, ...cliEntryProbe(project.database_path, project.project_id)],
     { env: { ...process.env, MOLIS_WORK_HOME: f.home }, encoding: "utf8", timeout: 60_000 });
   const refused = invoke(); assert.equal(refused.status, 1, refused.stderr);
-  assert.match(refused.stderr, /占用|所有权|使用/u);
+  assert.ok(refused.stderr.includes(storageBusyDiagnostic(f.home)), refused.stderr);
   assert.deepEqual(await snapshotBusinessFingerprint(f.home), before);
   await entry.release();
-  const result = invoke(); assert.match(result.stderr, REACHED, "after release the fallback opens the project and reaches the platform");
+  await assertReached(invoke(), f.home, project.database_path, project.project_id);
 });
 
 test("RAC-105-S-09 S-07: an accepted ordinary uninstall retains the real parent until settlement when Host.close interleaves", { timeout: 120_000 }, async t => {
@@ -234,7 +282,7 @@ test("RAC-105-S-09 S-07: an accepted ordinary uninstall retains the real parent 
   let inspected = 0, entered!: () => void, release!: () => void;
   const reached = new Promise<void>(resolve => { entered = resolve; });
   const gate = new Promise<void>(resolve => { release = resolve; });
-  const service = new MolisWorkUninstallService({ ...uninstallOptions(f.home, f.area, host), projects: {
+  const service = hostInstaller.uninstall({ ...uninstallOptions(f.home, f.area, host), projects: {
     inspect: async () => {
       if (++inspected === 2) { entered(); await gate; }
       return { projects: [], conflict: null };
@@ -319,7 +367,7 @@ test("RAC-105-S-10 S-07: a committed business WAL invalidates the preview before
   assert.deepEqual(await snapshotBusinessFingerprint(f.home), before);
   assert.equal(existsSync(service.receiptPath), false);
   const ledger = openMemoryLedger({ homeDirectory: f.home });
-  try { assert.deepEqual(ledger.marker(LOCAL_PERSON_ACTOR_ID, "purge-preview-business-change")?.body, { value: "committed after preview" }); }
+  try { assert.deepEqual(ledger.task("tidy", LOCAL_PERSON_ACTOR_ID, "purge-preview-business-change")?.body, { value: "committed after preview" }); }
   finally { ledger.close(); }
 });
 
@@ -333,7 +381,7 @@ test("RAC-105-S-11 S-07: purge with a live Host stays busy without consuming its
       purge_confirmation: { home_directory: f.home, user_project_count: plan.user_project_count } };
     for (let attempt = 0; attempt < 2; attempt++) await assert.rejects(service.confirm(input), error => {
       assert.ok(error instanceof Error && "code" in error);
-      assert.equal(error.code, "storage.owner.busy"); assert.match(error.message, /先关闭 App/u); return true;
+      assert.equal(error.code, "storage.owner.busy"); assert.equal((error as ActionError).text_key, "workbench.installer.error.purge-busy"); return true;
     });
     assert.deepEqual(await snapshotBusinessFingerprint(f.home), before);
     assert.equal(existsSync(service.receiptPath), false);

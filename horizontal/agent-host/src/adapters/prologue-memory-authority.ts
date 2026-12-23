@@ -1,4 +1,4 @@
-import { prologueMemoryRecaller, type MemorySelection } from "./prologue-memory-recaller.js";
+import { prologueMemoryRecaller, type MemorySelection } from "./prologue-memory-values.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { isDeepStrictEqual } from "node:util";
 import type { AgentMemoryCaller, AgentMemoryExtractor, AgentMemoryPromotion, AgentMemorySourceRequest, AgentMemorySourceRef, AgentMemorySourceIdentity, AgentMemorySourceSnapshot, AgentSessionView, AgentSessionWriteObservation } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -6,9 +6,9 @@ import { isTerminalEventType, type Run } from "@prologue/sdk";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isMemoryClassRestrictions } from "@molis-ai/molis-work-contracts/services/memory";
 import type { MemoryAuthority, MemoryAuthorizationRequest, MemoryCallerContext, MemoryExtractor, MemoryPolicyConfig, MemoryReadRestriction, MemorySourcePort, MemoryPromotionPolicy } from "@prologue/sdk";
-import { prologueMemoryPromotion } from "./prologue-memory-promotion.js";
-import { prologueMemoryExtractor } from "./prologue-memory-formation.js";
-import { sourceIdentityToSdk, sourceIdentityView } from "./prologue-memory-values.js";
+import { prologueMemoryPromotion } from "./prologue-memory-values.js";
+import { prologueMemoryExtractor } from "./prologue-memory-values.js";
+import { dimensionTags, sourceIdentityToSdk, sourceIdentityView } from "./prologue-memory-values.js";
 import { agentErrors } from "../errors.js";
 import type { PrologueMemoryBinding, PrologueMemoryCallFrame, PrologueMemoryWriteTarget } from "./prologue-memory.js";
 import type { SessionIndex, SessionIndexStore } from "./prologue-session-index.js";
@@ -17,6 +17,8 @@ import type { PrologueEffects } from "./prologue-effects.js";
 /** App policy and live grants; SDK types occur only at this SDK adapter boundary. */
 export interface PrologueMemoryOptions {
   policy: MemoryPolicyConfig;
+  /** Hands over the App's new policy when it changes while the runtime runs (a plugin's memory scene came or went); returns the unsubscribe. */
+  watchPolicy?(changed: (policy: MemoryPolicyConfig) => void): () => void;
   promotion?: AgentMemoryPromotion;
   extractor?: AgentMemoryExtractor;
   selection?: MemorySelection;
@@ -36,7 +38,7 @@ export interface PrologueMemoryOptions {
 }
 
 /** The App's answer to one memory operation (see `PrologueMemoryOptions.authorize`). */
-export interface PrologueMemoryDecision {
+interface PrologueMemoryDecision {
   allowed: boolean;
   restrictions?: readonly MemoryReadRestriction[];
   current?(): boolean;
@@ -61,25 +63,33 @@ function revokedWhen(stillCurrent: () => boolean): AbortSignal {
 }
 
 /** Live source proofs belong to one existing call/Run; later reads cannot refresh an invalidated proof. */
-class SourceObservations {
-  private readonly seen = new Set<string>();
-  private readonly held: AgentSessionWriteObservation[] = [];
-  private closed = false;
-  constructor(private readonly observe: NonNullable<PrologueMemoryOptions["sources"]>["capture"]) {}
-  assertCurrent = () => {
-    if (this.closed) throw agentErrors.memory_read_changed("原来源调用已结束，不能继续使用旧检查");
-    for (const observation of this.held) observation.assert_current();
+type SourceObservations = {
+  assertCurrent(): void;
+  capture(caller: AgentMemoryCaller, request: AgentMemorySourceRequest & { refs: readonly AgentMemorySourceRef[] }): void;
+  close(): void;
+};
+
+function createSourceObservations(observe: NonNullable<PrologueMemoryOptions["sources"]>["capture"]): SourceObservations {
+  const seen = new Set<string>();
+  const held: AgentSessionWriteObservation[] = [];
+  let closed = false;
+  const assertCurrent = () => {
+    if (closed) throw agentErrors.memory_read_changed("The original source call has ended", { key: "common.error.conflict" });
+    for (const observation of held) observation.assert_current();
   };
-  capture(caller: AgentMemoryCaller, request: AgentMemorySourceRequest & { refs: readonly AgentMemorySourceRef[] }) {
-    this.assertCurrent();
-    const refs = request.refs.filter(ref => !this.seen.has(JSON.stringify([ref.event_id, ref.version])));
-    if (!refs.length || !this.observe) return;
-    const observation = this.observe(caller, { ...request, refs });
-    this.held.push(observation);
-    for (const ref of refs) this.seen.add(JSON.stringify([ref.event_id, ref.version]));
-    this.assertCurrent();
-  }
-  close() { this.closed = true; for (const observation of this.held) observation.dispose(); this.held.length = 0; this.seen.clear(); }
+  return {
+    assertCurrent,
+    capture(caller, request) {
+      assertCurrent();
+      const refs = request.refs.filter(ref => !seen.has(JSON.stringify([ref.event_id, ref.version])));
+      if (!refs.length || !observe) return;
+      const observation = observe(caller, { ...request, refs });
+      held.push(observation);
+      for (const ref of refs) seen.add(JSON.stringify([ref.event_id, ref.version]));
+      assertCurrent();
+    },
+    close() { closed = true; for (const observation of held) observation.dispose(); held.length = 0; seen.clear(); },
+  };
 }
 
 /** A started SDK Run outlives its start promise; its published terminal event releases this frame. */
@@ -101,33 +111,30 @@ async function retainRunSources<T extends { run: Pick<Run, "subscribe"> }>(sourc
 }
 
 export function createPrologueMemoryAuthority(options: PrologueMemoryOptions | undefined, index: SessionIndexStore, effects: Pick<PrologueEffects, "beforeEffect" | "assertCurrent" | "observeMemoryWrites">): {
-  forAttempt<T extends { run: Pick<Run, "subscribe"> }>(sessionId: string, attemptIndex: number, work: () => Promise<T>, prepareDispatch: () => Promise<() => void>, disposeDispatch?: () => void): Promise<T>;
+  admitClone(parent: string, child: string): void;
+  forAttempt<T extends { run: Pick<Run, "subscribe"> }>(sessionId: string, attemptIndex: number, work: () => Promise<T>, prepareDispatch: () => Promise<() => void>, disposeDispatch?: () => void, clone?: SessionIndex["ref"]): Promise<T>;
   close(): void;
   authority: MemoryAuthority; binding: PrologueMemoryBinding; sources?: MemorySourcePort; promotion?: MemoryPromotionPolicy; extractor?: MemoryExtractor; recaller?: ReturnType<typeof prologueMemoryRecaller>;
 } {
   const calls = new AsyncLocalStorage<{ caller: AgentMemoryCaller; sources: SourceObservations; answered?: boolean } & PrologueMemoryCallFrame>();
-  type RunFrame = { ref: SessionIndex["ref"]; owner: SessionIndex["owner"]; attempt: SessionIndex["attempts"][number]; caller?: AgentMemoryCaller; sources: SourceObservations; prepareDispatch: () => Promise<() => void>; taskRead?: AbortSignal };
+  type RunFrame = { ref: SessionIndex["ref"]; owner: SessionIndex["owner"]; attempt: SessionIndex["attempts"][number]; caller?: AgentMemoryCaller; sources: SourceObservations; prepareDispatch: () => Promise<() => void>; taskRead?: AbortSignal; clones?: Map<string, RunFrame> };
   const runs = new AsyncLocalStorage<RunFrame>();
   const activeRuns = new Set<() => void>();
   let closed = false;
-  const assertOpen = () => { if (closed) throw agentErrors.capability_unavailable("原 Runtime 已关闭，不能再准备记忆来源"); };
+  const assertOpen = () => { if (closed) throw agentErrors.capability_unavailable("Cannot prepare memory sources after runtime shutdown", { key: "common.error.invalid" }); };
   const sourcePort = options?.sources;
   const assertSources = () => { (calls.getStore() ?? runs.getStore())?.sources.assertCurrent(); };
   const sourceEffects = { beforeEffect: () => effects.beforeEffect(), assertCurrent: () => { effects.assertCurrent(); assertSources(); } };
   const captureSources = (caller: AgentMemoryCaller, request: AgentMemorySourceRequest & { refs: readonly AgentMemorySourceRef[] }) => {
     const frame = calls.getStore() ?? runs.getStore();
-    if (!frame) throw agentErrors.capability_unavailable("来源检查缺少所属调用");
+    if (!frame) throw agentErrors.capability_unavailable("Source check is outside its owning call", { key: "common.error.invalid" });
     frame.sources.capture(caller, request);
   };
   const context = (caller: AgentMemoryCaller): MemoryCallerContext => {
-    if (!caller.actor_id || !caller.consumer || !caller.current_scene) throw agentErrors.capability_unavailable("记忆调用缺少可信身份或场景");
+    if (!caller.actor_id || !caller.consumer || !caller.current_scene) throw agentErrors.capability_unavailable("Memory call has no trusted identity or scene", { key: "common.error.invalid" });
     return { consumer: caller.consumer, currentScene: caller.current_scene, purpose: caller.purpose,
       ...(caller.session_id ? { sessionRef: { kind: "session", id: caller.session_id, revision: 1 } } : {}),
-      ...(caller.facts ? { facts: {
-        ...(caller.facts.plugins ? { plugins: caller.facts.plugins } : {}),
-        ...(caller.facts.object_kinds ? { objectKinds: caller.facts.object_kinds } : {}),
-        ...(caller.facts.objects ? { objects: caller.facts.objects.map(obj => ({ plugin: obj.plugin_id, kind: obj.kind, id: obj.id })) } : {}),
-      } } : caller.plugin_id ? { facts: { plugins: [caller.plugin_id] } } : {}) };
+      ...(caller.facts ? { facts: { tags: dimensionTags(caller.facts) } } : caller.plugin_id ? { facts: { tags: dimensionTags({ plugins: [caller.plugin_id] }) } } : {}) };
   };
   const runCaller = (current: AgentMemoryCaller | undefined, frame: RunFrame): AgentMemoryCaller | undefined => {
     const memory = frame.attempt.memory_context, policy = memory?.class_restrictions;
@@ -145,8 +152,10 @@ export function createPrologueMemoryAuthority(options: PrologueMemoryOptions | u
     return caller && same(context(caller), requested) ? caller : undefined;
   };
   const runFor = (requested: MemoryCallerContext) => {
-    const frame = runs.getStore();
-    return requested.purpose === "task" && frame && same(frame.ref, requested.sessionRef) ? frame : undefined;
+    if (requested.purpose !== "task" || !requested.sessionRef) return undefined;
+    const parent = runs.getStore();
+    const frame = parent?.ref.id === requested.sessionRef.id ? parent : parent?.clones?.get(requested.sessionRef.id);
+    return frame && same(frame.ref, requested.sessionRef) ? frame : undefined;
   };
   const callerFor = async (requested: MemoryCallerContext): Promise<AgentMemoryCaller | undefined> => {
     assertSources();
@@ -163,15 +172,22 @@ export function createPrologueMemoryAuthority(options: PrologueMemoryOptions | u
   });
   return {
     close() { closed = true; for (const release of activeRuns) release(); },
-    async forAttempt(sessionId, attemptIndex, work, prepareDispatch, disposeDispatch) {
+    admitClone(parent, child) {
+      // The SDK opens the child under this exact parent attempt. Only its session changes, never the scene, facts or restrictions.
+      const frame = runs.getStore();
+      if (!frame?.caller || frame.ref.id !== parent) return;
+      (frame.clones ??= new Map()).set(child, { ...frame, clones: undefined, ref: { ...frame.ref, id: child },
+        caller: { ...frame.caller, session_id: child } });
+    },
+    async forAttempt(sessionId, attemptIndex, work, prepareDispatch, disposeDispatch, clone) {
       assertOpen();
-      const sources = new SourceObservations(sourcePort?.capture);
+      const sources = createSourceObservations(sourcePort?.capture);
       return retainRunSources(sources, activeRuns, async () => {
         const saved = await index.read(sessionId), attempt = saved?.attempts[attemptIndex];
         assertOpen();
-        if (!saved || !attempt) throw agentErrors.capability_unavailable("原执行的记忆配方不可读取");
-        const frame: RunFrame = { ref: saved.ref, owner: saved.owner, attempt, sources, prepareDispatch };
-        const caller = options && runCaller(await options.callerForSession(frame.owner, saved.ref.id), frame);
+        if (!saved || !attempt) throw agentErrors.capability_unavailable("Cannot read the original run’s memory configuration", { key: "common.error.invalid" });
+        const frame: RunFrame = { ref: clone ?? saved.ref, owner: saved.owner, attempt, sources, prepareDispatch };
+        const caller = options && runCaller(await options.callerForSession(frame.owner, frame.ref.id), frame);
         if (caller) frame.caller = Object.freeze(structuredClone(caller));
         assertOpen();
         return runs.run(frame, work);
@@ -182,11 +198,11 @@ export function createPrologueMemoryAuthority(options: PrologueMemoryOptions | u
       if (!frame?.caller || !grant || calls.getStore()) return undefined;
       const unchanged = effects.observeMemoryWrites();
       let dispatch: (() => void) | undefined;
-      return { caller: frame.caller, task: frame.attempt.task, model: frame.attempt.model_selection,
+      return { caller: frame.caller, model: frame.attempt.model_selection,
         beforeDispatch: async () => { dispatch = await frame.prepareDispatch(); },
         assertCurrent: () => {
           assertOpen(); unchanged(); sourceEffects.assertCurrent(); dispatch?.();
-          if (grant.aborted) throw agentErrors.memory_read_changed("记忆读取授权已改变");
+          if (grant.aborted) throw agentErrors.memory_read_changed("Memory read grant changed", { key: "workbench.agent-host.error.memory-access-changed" });
         } };
     }) } : {}),
     ...(options?.extractor ? { extractor: prologueMemoryExtractor(options.extractor, () => calls.getStore(), sourceEffects) } : {}),
@@ -195,7 +211,7 @@ export function createPrologueMemoryAuthority(options: PrologueMemoryOptions | u
       return requested ? callerFor(requested) : Promise.resolve(bound);
     }) } : {}),
     binding: { context, run: (caller, work, call = {}) => {
-      const frame = { caller: Object.freeze(structuredClone(caller)), sources: new SourceObservations(sourcePort?.capture),
+      const frame = { caller: Object.freeze(structuredClone(caller)), sources: createSourceObservations(sourcePort?.capture),
         ...(call.formation ? { formation: structuredClone(call.formation) } : {}), ...(call.validateContext ? { validateContext: call.validateContext } : {}),
         ...(call.target ? { target: Object.freeze(structuredClone(call.target)) } : {}) };
       return calls.run(frame, async () => { try { return await work(); } finally { frame.sources.close(); } });
@@ -255,7 +271,7 @@ export function createPrologueMemoryAuthority(options: PrologueMemoryOptions | u
           const now = boundCaller(requested) ?? runFor(requested)?.caller;
           if (!now || !same(context(now), requested)) return false;
           const holds = decision.current?.() ?? true;
-          requireSynchronous(holds, "记忆最终授权检查必须同步完成");
+          requireSynchronous(holds, "Final memory authority check must complete synchronously");
           return holds;
         };
         const revoked = revokedWhen(stillCurrent);

@@ -1,14 +1,59 @@
-import { LOCAL_JSON_CONTROL_BYTES } from "../native-plugin-http.js";
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { ActionError, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
-import { SKILLS_PERMISSIONS, skillAuthoringActions, skillCatalogActions, skillWorkshopActions } from "@molis-ai/molis-work-contracts/services/skills";
-import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
+import { ActionError, requireSynchronous, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { dispatchNativePluginJsonHttp } from "../native-plugin-http.js";
-import { localWebActionContext } from "../local-web-actions.js";
+import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
+import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
+import { SKILLS_PERMISSIONS, skillAuthoringActions, skillCatalogActions, skillWorkshopActions } from "@molis-ai/molis-work-contracts/services/skills";
+import { captureWebSessionAuthority } from "@molis-ai/molis-work-host-base";
+import { localPersonCaller, localWebActionContext } from "../local-web-actions.js";
+import { dispatchNativePluginJsonHttp, LOCAL_JSON_CONTROL_BYTES } from "../native-plugin-http.js";
 import { pluginPageRequest } from "../plugin-page-authority.js";
-import type { MolisWorkLocalHost } from "../project-host.js";
+import type { HostPersonEntry } from "../project-host-ports.js";
+import type { AgentDefinitions } from "./agent-definitions.js";
+import { agentDisplayModel, displayAgentRole } from "./display-words.js";
+import { promptEditor } from "./instructions.js";
+
+export interface AgentDefinitionsHttpOptions {
+  readonly assertAccountCurrent?: () => void;
+  readonly assertHostRunning?: () => void;
+}
+
+/**
+ * `/api/agent-definitions/*`: the prompts a person may edit and every registered role, and their edits of prompts. A prompt
+ * of class `internal` is not shown here at all (neither listed nor read), and every write to one is refused. Who may save or reset is the Home's permission service's answer for the person at this page. Editing text never changes what a role may do; the Host enforces that in code, and the page says so.
+ */
+export async function handleAgentDefinitionsHttp(request: IncomingMessage, response: ServerResponse, url: URL, definitions: AgentDefinitions,
+  permissions: UnifiedPermissionService | undefined, locale?: string, options?: AgentDefinitionsHttpOptions): Promise<boolean> {
+  // C-09: capture session authority synchronously before awaiting the request body so a logout,
+  // space switch, session revocation, or host shutdown during body read can never persist writes.
+  const sessionCurrent = captureWebSessionAuthority();
+  const assertCurrent = () => {
+    if (request.aborted || response.destroyed) throw new ActionError("actions.cancelled", "Request cancelled", { text_key: "common.error.cancelled" });
+    sessionCurrent();
+    requireSynchronous(options?.assertAccountCurrent?.());
+    requireSynchronous(options?.assertHostRunning?.());
+  };
+  return dispatchNativePluginJsonHttp(request, response, url, { prefix: "/api/agent-definitions", maxBodyBytes: 200_000,
+    async handle({ method, pathname, body }) {
+      const path = pathname.slice("/api/agent-definitions".length);
+      const key = url.searchParams.get("key") ?? (typeof body.key === "string" ? body.key : "");
+      const { prompts } = definitions;
+      if (method === "GET" && path === "/prompts") return { status: 200, body: { prompts: prompts.views(locale) } };
+      if (method === "GET" && path === "/roles") {
+        const words = agentDisplayModel(definitions.registrations(), locale, "role");
+        return { status: 200, body: { roles: definitions.roles().map(role => displayAgentRole(role, words)) } };
+      }
+      if (method === "GET" && path === "/diagnostics") return { status: 200, body: definitions.diagnostics() };
+      if (method === "GET" && path === "/prompt") return { status: 200, body: { prompt: prompts.view(key, locale) } };
+      if (method !== "POST" || (path !== "/prompt" && path !== "/prompt/reset")) return null;
+      const by = promptEditor(localPersonCaller(undefined, []), permissions);
+      assertCurrent();
+      if (path === "/prompt") return { status: 200, body: { prompt: prompts.save(key, body.body, by, locale) } };
+      return { status: 200, body: { prompt: prompts.reset(key, by, locale) } };
+    },
+  });
+}
 
 /** A Skill's known answers, trying, 「告诉助理怎么改」 and source; saving is under `/api/plugin-trust/skills/authored/save`. */
 const WORKSHOP_ROUTES = new Map<string, ActionDefinition>([
@@ -20,9 +65,9 @@ const FORM_ROUTES = new Set(["/api/skills/trial", "/api/skills/revise", "/api/sk
 
 /** The partition URL (including personal space) supplies the caller's project; the global URL supplies no project. */
 export async function handleSkillSettingsHttp(request: IncomingMessage, response: ServerResponse, url: URL,
-  host: MolisWorkLocalHost, project?: LocalHostProjectReference): Promise<boolean> {
+  host: HostPersonEntry, project?: LocalHostProjectReference): Promise<boolean> {
   if (!url.pathname.startsWith("/api/skills/")) return false;
-  const controller = new AbortController(), cancel = () => controller.abort(new ActionError("actions.cancelled", "技能设置请求已经结束"));
+  const controller = new AbortController(), cancel = () => controller.abort(new ActionError("actions.cancelled", "Request cancelled", { text_key: "common.error.cancelled" }));
   const disconnected = () => { if (!response.writableEnded) cancel(); };
   request.once("aborted", cancel); response.once("close", disconnected);
   // Every other skills request names Skills and states, and gets no room the form needs (MR21-13).
@@ -32,7 +77,7 @@ export async function handleSkillSettingsHttp(request: IncomingMessage, response
       const definition = pathname === "/api/skills/list" ? skillCatalogActions.list : pathname === "/api/skills/set" ? skillCatalogActions.setState : pathname === "/api/skills/body" ? skillCatalogActions.readBodies
         : pathname === "/api/skills/source" ? skillAuthoringActions.read : WORKSHOP_ROUTES.get(pathname);
       if (!definition || method !== "POST") return null;
-      if (pluginPageRequest(request)) throw new ActionError("actions.forbidden", "插件页面不能代本人管理技能");
+      if (pluginPageRequest(request)) throw new ActionError("actions.forbidden", "Plugin pages cannot manage skills", { text_key: "workbench.skill-catalog.error.personal" });
       const caller = { ...await localWebActionContext(host, project, [...new Set([...SKILLS_PERMISSIONS, ...definition.action.permissions])], controller.signal),
         user_action: { source: "web" as const, conversation_ref: `web:${project?.project_id ?? "home"}`, message_ref: `web:${randomUUID()}` } };
       const client = project ? host.actionClient(project) : host.homeActionClient();

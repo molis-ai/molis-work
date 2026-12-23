@@ -1,6 +1,24 @@
-import type { ArtifactReference } from "./artifact-reference.js";
-import { isUuid } from "../platform/uuid.js";
-import type { TextRef } from "../platform/ui-text.js";
+import { UUID_PATTERN, isUuid } from "../platform/uuid.js";
+import type { TextRef } from "../platform/ui-surface-types.js";
+import type { PluginDataSectionSnapshot } from "../platform/plugin-data-specs.js";
+
+// ── artifact-reference.ts ──
+
+/**
+ * One fixed version, named by its own UUID (batch 111): whichever line it is on, in whichever project, and whether the 成果库 stores it or
+ * only indexes a version its owner keeps. Anything outside the 成果库 keeps this and reads the version back by it; the line and the number
+ * shown next to it are facts of the version, not its name.
+ */
+export interface ArtifactReference {
+  version_uuid: string;
+}
+
+/** The wire shape of an `ArtifactReference`. */
+export const ARTIFACT_REFERENCE_SCHEMA = {
+  type: "object", properties: { version_uuid: { type: "string", pattern: UUID_PATTERN } }, required: ["version_uuid"],
+} as const;
+
+// ── artifacts.ts ──
 
 /** Above this size a document names its original in the per-project store. */
 export const ARTIFACT_ORIGINAL_INLINE_MAX_BYTES = 6_000_000;
@@ -17,9 +35,6 @@ export type ArtifactMetadata = Record<string, ArtifactJsonValue>;
 export type ArtifactScope = "personal" | "team_project";
 export type ArtifactAvailability = "available" | "unavailable";
 export type ArtifactLifecycleState = "active" | "archived";
-
-export type { ArtifactReference } from "./artifact-reference.js";
-export { ARTIFACT_REFERENCE_SCHEMA } from "./artifact-reference.js";
 
 export const ARTIFACT_SUBJECT_KIND = "artifact";
 
@@ -40,13 +55,17 @@ export function isImportedDocumentVersion(artifact: Pick<FixedVersionRecord, "ar
 }
 
 /**
- * `data_base64`: the original's bytes, kept inline in the version (up to 6 MB). `stored`: a bigger original, kept in the 成果库's own
- * store and read through the 成果库 (its file route, or the Host's reader); `text` then is the text read out of it, for a reader
- * that continues from text. Both are current shapes, chosen by the original's size (onboarding limits, 2026-10-22).
+ * `data_base64`: the original's bytes, kept in the version's body (up to 6 MB). `stored`: a bigger original, kept as the 成果库's own asset
+ * for the version and read through the 成果库 (its file route, or the Host's reader); `text` then is the text read out of it, for a reader
+ * that continues from text. Both are current shapes, chosen by the original's size (onboarding limits, 2026-10-22; batch 111-3b).
  */
 export interface ImportedDocumentFile { filename: string; mime: string; data_base64?: string; stored?: { sha256: string; size_bytes: number }; text?: string }
-export function importedDocumentFile(artifact: Pick<FixedVersionRecord, "artifact_type_id" | "schema_version" | "availability" | "content_kind" | "payload"> & { title: string } | null): ImportedDocumentFile | null {
-  if (!artifact || !isImportedDocumentVersion(artifact) || artifact.availability !== "available" || artifact.content_kind !== "inline") return null;
+/**
+ * Read off the version's payload: the body the 成果库 keeps in the store, read for the one version asked for (batch 111-3b). A version whose body
+ * was not read has no payload, and so no file.
+ */
+export function importedDocumentFile(artifact: Pick<FixedVersionRecord, "artifact_type_id" | "schema_version" | "availability" | "payload"> & { title: string } | null): ImportedDocumentFile | null {
+  if (!artifact || !isImportedDocumentVersion(artifact) || artifact.availability !== "available" || artifact.payload === null) return null;
   const payload = artifact.payload as { content?: unknown; format?: unknown; original_file?: { filename?: unknown; mime?: unknown; data_base64?: unknown; sha256?: unknown; size_bytes?: unknown } } | null;
   const original = payload?.original_file;
   if (original && typeof original.filename === "string" && typeof original.mime === "string" && typeof original.data_base64 === "string") {
@@ -141,8 +160,12 @@ export type ArtifactOrigin =
   | { kind: "pinned"; subject: { kind: string; id: string }; revision: string }
   | { kind: "imported"; file_name: string };
 
-/** One version in the 成果库: what people keep, cite and hand in. */
+/**
+ * One version in the 成果库: what people keep, cite and hand in. Every one is a reference to its body (batch 111-3b): its owner's own version, the
+ * body the 成果库 keeps itself, or a placeholder for one that is not there. `payload` is only filled by a reader that read the body for one version.
+ */
 export interface ArtifactVersionRecord extends FixedVersionRecord {
+  content_kind: "reference";
   origin: ArtifactOrigin;
   /** What people see in lists and links; never guessed from the payload. */
   title: string;
@@ -186,7 +209,9 @@ export interface RecordFixedVersionInput {
 
 export type RecordProcessItemInput = RecordFixedVersionInput;
 
+/** A 成果库 version is registered as a reference to its body, never with inline content: only a process item keeps its content in its row. */
 export interface RegisterArtifactVersionInput extends RecordFixedVersionInput {
+  content: ReferencedArtifactContent;
   origin: ArtifactOrigin;
   title: string;
   media_type: string;
@@ -243,6 +268,8 @@ export interface ArtifactConsumptionCompatibility {
 
 export interface FixedVersionQueryApi<R extends FixedVersionRecord> {
   getArtifactVersion(projectId: string, reference: ArtifactReference): R | null;
+  /** Reads a version strictly by UUID without triggering owner-kept index reconciliation writes. */
+  peekArtifactVersion?(projectId: string, reference: ArtifactReference): R | null;
   /** One version by its line and number on it: for the 成果库's own lists and for rows that still record a line (batch 111 transition). */
   getLineVersion(projectId: string, artifactId: string, version: number): R | null;
   listArtifactVersions(projectId: string, artifactId: string): R[];
@@ -257,9 +284,10 @@ export interface FixedVersionQueryApi<R extends FixedVersionRecord> {
   ): ArtifactConsumptionCompatibility;
 }
 
-// The store validates and normalizes these open JSON fields when it writes a version.
+// The store validates and normalizes these open JSON fields when it writes a version; a store that takes only references takes no payload.
+type RegistrationContent<C> = C extends InlineArtifactContent ? { kind: "inline"; payload: unknown } : C;
 type FixedVersionRegistrationInput<I extends RecordFixedVersionInput> = Omit<I, "content" | "metadata"> & {
-  content: { kind: "inline"; payload: unknown } | ReferencedArtifactContent;
+  content: RegistrationContent<I["content"]>;
   metadata?: unknown;
 };
 
@@ -297,4 +325,63 @@ export interface ArtifactsApplicationApi {
 export interface ProcessItemsApplicationApi {
   query: FixedVersionQueryApi<ProcessItemRecord>;
   commands: FixedVersionCommandApi<ProcessItemRecord, RecordProcessItemInput>;
+}
+
+/**
+ * The work-assets bundle (`molis-work-assets`): the versions of a shared project one person explicitly selected, exported by the collaboration
+ * server and restored into a new project by the Host (batch 111-3b). Each version carries its body itself, or says why it does not. There is one
+ * version of the format; a restore refuses any other (pre-1.0, no older bundles).
+ */
+export const WORK_ASSET_BUNDLE_FORMAT = "molis-work-assets";
+export const WORK_ASSET_BUNDLE_VERSION = 2;
+/** The most bytes one version may bring (its body, and an imported file's original beside it): what one sync attachment may hold. */
+export const WORK_ASSET_VERSION_MAX_BYTES = 96 * 1024 * 1024;
+/** The most bytes a bundle may bring in all, so the bundle stays well inside one JavaScript string. */
+export const WORK_ASSET_BUNDLE_MAX_BYTES = 256 * 1024 * 1024;
+
+/** Why a version came without its body: over the per-version limit, past the bundle's limit, or not readable when it was exported. */
+export type WorkAssetLeftOut = "too_large" | "bundle_full" | "unavailable";
+
+/**
+ * A version's body in the bundle. `json`: the body as JSON, and for an imported file whose original is kept beside its body, that original's
+ * bytes; `bytes`: a body that is not JSON (an owner's picture), of the entry's media type; `unavailable`: no body, and why.
+ */
+export type WorkAssetContent =
+  | { readonly kind: "json"; readonly payload: ArtifactJsonValue; readonly original?: { readonly data_base64: string } }
+  | { readonly kind: "bytes"; readonly data_base64: string }
+  | { readonly kind: "unavailable"; readonly reason: WorkAssetLeftOut };
+
+/** One version as the bundle records it: its identity, producer and presentation, and its body with the digest and size it was fixed with. */
+export interface WorkAssetVersion {
+  readonly version_uuid: string;
+  readonly artifact_id: string;
+  readonly version: number;
+  readonly artifact_type_id: string;
+  readonly schema_version: number;
+  readonly owner_actor_id: string;
+  readonly producer: ArtifactProducerIdentity;
+  readonly content: WorkAssetContent;
+  readonly content_digest: string;
+  readonly size_bytes: number;
+  readonly metadata: ArtifactMetadata;
+  readonly scope: ArtifactScope;
+  readonly origin: ArtifactOrigin;
+  readonly title: string;
+  readonly media_type: string;
+  readonly trace: readonly ArtifactReference[];
+  readonly availability: ArtifactAvailability;
+  readonly lifecycle_state: ArtifactLifecycleState;
+  readonly supersedes_version: null;
+}
+
+/** A whole bundle: the project it came from, its plugins' data sections, and the versions. */
+export interface WorkAssetBundle {
+  readonly format: typeof WORK_ASSET_BUNDLE_FORMAT;
+  readonly version: typeof WORK_ASSET_BUNDLE_VERSION;
+  readonly source_project_id: string;
+  readonly title: string;
+  readonly sections: readonly PluginDataSectionSnapshot[];
+  readonly artifacts: readonly WorkAssetVersion[];
+  /** Each version's producer, and whether its body has to be brought back from its source (it came without one). */
+  readonly dependencies: ReadonlyArray<{ readonly plugin_id: string; readonly credential_required: boolean }>;
 }

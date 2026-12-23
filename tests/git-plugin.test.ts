@@ -16,6 +16,7 @@ import { postChunkedJson } from "@molis-ai/molis-work-plugin-sdk/chunked-json";
 import {
   GIT_PLUGIN_ID,
   createGitPlugin,
+  gitActions,
   gitManifest,
   headLabel,
   mayHaveChangedFiles,
@@ -56,7 +57,7 @@ test("有冲突时不能提交，干净时也不能", () => withPageText("zh", [
 
   const clean = projectGit({ phase: "ready", status: parsePorcelainStatus({ stdout: porcelain("## main") }) });
   assert.equal(clean.committable, false);
-  assert.match(clean.message, /干净/);
+  assert.match(clean.message, /没有改动/);
 
   const staged = projectGit({
     phase: "ready",
@@ -87,7 +88,7 @@ test("回执里只有 reconcile / conflict / succeeded 说明文件可能动了"
   assert.equal(mayHaveChangedFiles("cancelled"), false);
   assert.throws(
     () => parseGitResult({ workspace_id: "ws", operation_id: "op", outcome: "maybe", summary: "x" }),
-    /outcome 无效/,
+    { code: "git.invalid", kind: "invalid", text_key: "common.error.invalid" },
   );
 });
 
@@ -96,7 +97,7 @@ test("空 paths 表示“动得太多列不过来”，仍然是合法事件", (
   assert.deepEqual(event.paths, []);
   assert.throws(
     () => parseGitFileChanged({ workspace_id: "ws-1", operation_id: "op-1", paths: [[".."]] }),
-    /无效/,
+    { code: "work.workspace.invalid_path", kind: "invalid" },
   );
 });
 
@@ -263,7 +264,7 @@ test("F-plugins-rest-w2-12: conflict parser preserves 8+ equals lines inside our
   for (const content of [tabbed, wide]) {
     await assert.rejects(
       prepareGitOperation(context, workspace.workspace_id, read.revision, { action: "resolve", path: "note.txt", content }),
-      /git\.error\.resolution-has-markers|还有冲突标记/u,
+      { code: "git.invalid", text_key: "git.error.resolution-has-markers" },
     );
   }
 });
@@ -324,7 +325,7 @@ test("QEA-34: read-only conflict directory refuses resolve without writing, and 
       revision: initial.revision,
       operation: { action: "resolve", path: "one.txt", content: resolution },
     }),
-    (error: { status?: number }) => (error.status ?? 0) >= 400,
+    { status: 409, code: "git.changed" },
     "old conflict revision must be refused after disk content changed",
   );
   assert.equal(await readFile(join(root, "one.txt"), "utf8"), changed);
@@ -373,4 +374,63 @@ test("QEA-34: read-only conflict directory refuses resolve without writing, and 
   );
   assert.equal(decided.receipt.effect_settled, true);
   assert.ok(await readFile(join(root, "one.txt"), "utf8") === largeResolution, "approval writes the entire reassembled resolution byte for byte");
+});
+
+test("Git missing local VCS or review services report actions.unavailable without connector reconnect recovery", async () => {
+  const defaultDir = {
+    workspace_id: "ws-default",
+    display_name: "repo",
+    default: true,
+    access: "read_write",
+    state: "ok",
+  };
+  const context: PluginStartContext = {
+    install_id: "git-unavailable-check",
+    installation_generation: "1",
+    provider_id: "git-unavailable-check",
+    plugin_id: gitManifest.plugin_uuid,
+    deployment: "local",
+    grants: gitManifest.permissions.map((item) => item.permission),
+    project_id: "project",
+    actor_id: "web-user",
+    requireGrant: () => {},
+    services: {
+      ui: { register: () => {}, unregister: () => {}, invalidate: () => {} },
+      actions: {
+        availability: () => ({ available: true }),
+        invoke: async () => ({ directories: [defaultDir] }),
+      } as never,
+      storage: { get: () => null, set: () => {}, delete: () => {} } as never,
+    },
+  };
+  const contribution = await createGitPlugin().start(context);
+  const caller = {
+    actor_id: "web-user", project_id: "project", audience: "plugin",
+    principal: { kind: "plugin", plugin_id: GIT_PLUGIN_ID, install_id: "caller" },
+    permissions: [], signal: new AbortController().signal, beforeEffect: async () => {},
+  } as never;
+
+  const opsHandler = contribution.actions?.find((binding) => binding.capability_id === gitActions.operations.capability_id);
+  assert.ok(opsHandler);
+  await assert.rejects(
+    async () => opsHandler.handle(caller, { workspace_id: "ws-default" }),
+    (error: unknown) => {
+      assert.equal((error as { code?: string }).code, "actions.unavailable");
+      assert.equal((error as { text_key?: string }).text_key, "common.error.unavailable");
+      assert.equal((error as { recovery?: string }).recovery, undefined, "missing local review service must not offer reconnect");
+      return true;
+    },
+  );
+
+  const integrationHandler = contribution.actions?.find((binding) => binding.capability_id === gitActions.integrationRead.capability_id);
+  assert.ok(integrationHandler);
+  await assert.rejects(
+    async () => integrationHandler.handle(caller, { session_id: "s1", run_id: "r1" }),
+    (error: unknown) => {
+      assert.equal((error as { code?: string }).code, "actions.unavailable");
+      assert.equal((error as { text_key?: string }).text_key, "common.error.unavailable");
+      assert.equal((error as { recovery?: string }).recovery, undefined, "missing local VCS service must not offer reconnect");
+      return true;
+    },
+  );
 });

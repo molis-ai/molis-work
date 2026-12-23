@@ -1,32 +1,22 @@
 import { localEnvironmentName } from "./active-release-profile.js";
-import { installHostUiText, projectTextPacks, registeredBuiltinText } from "./ui-text-provider.js";
-import { INSTALLED_PLUGIN_PAGE_CLASS, createWorkbenchRenderer, renderInstalledPluginBody, renderPluginDocumentShell, hostSettingsSectionLabel, renderOwnerUnavailablePage, renderPluginFrameSurface, renderWorkbenchRefreshDocument,
+import { installHostUiText, pluginPackageText, projectTextPacks } from "./ui-text-provider.js";
+import { INSTALLED_PLUGIN_PAGE_CLASS, createWorkbenchRenderer, renderPluginDocumentShell, hostSettingsSectionLabel, renderOwnerUnavailablePage,
   type OwnerUnavailableCard, type PluginDirectoryEntry, type UnavailablePluginStage, type WorkbenchRenderer, type WorkbenchRendererPorts } from "@molis-ai/molis-work-app-workbench";
-import type { SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/services/surface-composition";
-import { installedStagePath } from "./installed-stage-identity.js";
-import { readText, currentLocale, htmlLang, dateTimeLocale, localeSwitchHref } from "./web-locale.js";
+import { currentLocale, htmlLang, dateTimeLocale, localeSwitchHref } from "./web-locale.js";
+import { readText } from "@molis-ai/molis-work-host-base";
+
+export const catalogTextPacks: WorkbenchRendererPorts["catalogTextPacks"] = manifest => {
+  const reader = pluginPackageText(manifest), locale = currentLocale();
+  return reader ? projectTextPacks(reader, locale, reader.available.includes(locale)) : [];
+};
 
 /** Bind Workbench to this Host's request scope; Desktop supplies its own optional-shell behavior. */
-export function createLocalHostWorkbenchRenderer(desktop: WorkbenchRendererPorts["desktop"], accountRegistration=false, appearance?: WorkbenchRendererPorts["appearance"], projectDeletionLabels?: WorkbenchRendererPorts["projectDeletionLabels"], localWorkbench=false): WorkbenchRenderer {
+export function createLocalHostWorkbenchRenderer(desktop: WorkbenchRendererPorts["desktop"], accountRegistration=false, appearance?: WorkbenchRendererPorts["appearance"], projectDeletionLabels?: WorkbenchRendererPorts["projectDeletionLabels"], localWorkbench = false): WorkbenchRenderer {
   installHostUiText();
   return createWorkbenchRenderer({
     locale: { readText, currentLocale, htmlLang, dateTimeLocale, localeSwitchHref },
     desktop, accountRegistration, localWorkbench, appearance, projectDeletionLabels, environmentName: localEnvironmentName,
-    catalogTextPacks(manifest) {
-      const reader = registeredBuiltinText(manifest), locale = currentLocale();
-      return reader ? projectTextPacks(reader, locale, reader.available.includes(locale)) : [];
-    },
-  });
-}
-
-/**
- * An installed package's stage in the workbench: a work surface that frames the package's own page and loads only when opened. The
- * agent-built plugins of a project and the packages installed in the Home are drawn with this one markup; `prefix` is the
- * route the page is served under. `installation` binds the page to the exact installation this section shows.
- */
-export function installedStageSection(input: { pluginId: string; label: string; prefix: string; installation: SurfaceInstallationRef; html?: string }): string {
-  return renderPluginFrameSurface(renderInstalledPluginBody(input.pluginId, input.html), input.pluginId, input.label, true, false, input.pluginId, undefined, undefined, undefined, false, {
-    owner: input.pluginId, page: installedStagePath(input.prefix, input.pluginId, input.installation),
+    catalogTextPacks,
   });
 }
 
@@ -35,8 +25,7 @@ export function installedStageSection(input: { pluginId: string; label: string; 
  * takes the workbench's renderers, so page recovery does not reach into the workbench on its own.
  */
 export const hostRecoveryPages = { ownerUnavailablePage: renderOwnerUnavailablePage, settingsSectionLabel: hostSettingsSectionLabel };
-export { renderWorkbenchRefreshDocument };
-/** The installed package page's drawing, for the Host's project-plugin HTTP routes (`project-plugin-http.ts`). */
-export { INSTALLED_PLUGIN_PAGE_CLASS, renderInstalledPluginBody, renderPluginDocumentShell };
+/** The Host’s standalone carrier and recovery page. */
+export { INSTALLED_PLUGIN_PAGE_CLASS, renderPluginDocumentShell };
 export type { PluginDirectoryEntry, UnavailablePluginStage };
 export type { OwnerUnavailableCard };

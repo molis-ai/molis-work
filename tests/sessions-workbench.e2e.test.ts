@@ -1,3 +1,4 @@
+import { openGlobalSearch } from "./fixtures/workbench-bar.js";
 // QEA-109: keep the real search, paging, cancellation and scope paths when the input limit moves into the Host-rendered control.
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
@@ -9,7 +10,9 @@ import { ChromeHarness, locateTestChrome, type ChromeContext } from "@molis-ai/m
 import { sessionSourceFailure } from "@molis-ai/molis-work-service-sessions";
 import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { startModelStandIn } from "./fixtures/model-stand-in.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { writeSessionTools } from "./fixtures/session-tools.js";
 import type { SessionsPorts } from "@molis-ai/molis-work-service-sessions";
 import type { ExternalSessionListOutput, ExternalSessionScopeView } from "@molis-ai/molis-work-contracts/services/sessions";
 
@@ -31,7 +34,7 @@ after(async () => {
 // SRB-01..SRB-16: Real Chrome E2E verification of the Workbench Sessions surface, Read Scope Sheet (both tabs + overlay),
 // Unfiled view, Droid search bar, Project Settings tool-brought folder confirmation, and Assistant untrusted context strip.
 
-async function setupSessionsBrowser(t: TestContext, options: { ports?: Partial<SessionsPorts>; olderSessions?: number } = {}) {
+async function setupSessionsBrowser(t: TestContext, options: { ports?: Partial<SessionsPorts>; olderSessions?: number; longTranscript?: boolean; withGemini?: boolean; withTools?: boolean } = {}) {
   const chrome = locateTestChrome();
   if (!chrome) { t.skip("Chrome is required for Sessions Workbench E2E"); return null; }
   const rawRoot = await mkdtemp(path.join(os.tmpdir(), "swb-e2e-"));
@@ -48,13 +51,34 @@ async function setupSessionsBrowser(t: TestContext, options: { ports?: Partial<S
     path.join(claudeDir, "sess-alpha.jsonl"),
     [
       JSON.stringify({ sessionId: "sess-alpha", cwd: alphaDir, timestamp: "2026-11-12T10:00:00Z", message: { role: "user", content: "Fix contrast token in dark mode 预算复核" } }),
+      JSON.stringify({ sessionId: "sess-alpha", cwd: alphaDir, timestamp: "2026-11-12T10:00:20Z", message: { role: "assistant", content: [
+        { type: "tool_use", name: "Read", id: "local-read", input: { file: "palette.ts" } },
+      ] } }),
+      JSON.stringify({ sessionId: "sess-alpha", cwd: alphaDir, timestamp: "2026-11-12T10:00:30Z", message: { role: "user", content: [
+        { type: "tool_result", tool_use_id: "local-read", content: "Checked palette colors" },
+      ] } }),
+      ...Array.from({ length: options.longTranscript ? 52 : 0 }, (_, i) => JSON.stringify({
+        sessionId: "sess-alpha", cwd: alphaDir, timestamp: new Date(Date.UTC(2026, 10, 12, 10, 0, 31, i)).toISOString(),
+        message: { role: i % 2 ? "assistant" : "user", content: `Review step ${i}` },
+      })),
       JSON.stringify({ sessionId: "sess-alpha", cwd: alphaDir, timestamp: "2026-11-12T10:01:00Z", message: { role: "assistant", content: "Updated contrast token cleanly" } }),
     ].join("\n") + "\n",
   );
   await writeFile(
     path.join(claudeDir, "sess-unfiled.jsonl"),
-    `${JSON.stringify({ sessionId: "sess-unfiled", cwd: unfiledDir, timestamp: "2026-11-12T11:00:00Z", message: { role: "user", content: "Investigate standalone spike" } })}\n`,
+    `${JSON.stringify({ sessionId: "sess-unfiled", cwd: unfiledDir, timestamp: "2026-11-12T11:00:00Z", message: { role: "user", content: "Investigate standalone spike\n\nStart with the smallest case" } })}\n`,
   );
+  if (options.withGemini) {
+    const directory = path.join(userHome, ".gemini", "tmp", "alpha", "chats");
+    await mkdir(directory, { recursive: true });
+    await writeFile(path.join(directory, "session-a.json"), JSON.stringify({
+      sessionId: "gem-a", cwd: alphaDir, summary: "Review mobile spacing", lastUpdated: "2026-11-10T02:01:00Z",
+      messages: [
+        { type: "user", timestamp: "2026-11-10T02:00:00Z", content: "Review mobile spacing" },
+        { type: "gemini", timestamp: "2026-11-10T02:01:00Z", content: "The search field fits at 390 px." },
+      ],
+    }));
+  }
   for (let index = 0; index < (options.olderSessions ?? 0); index++) {
     const sessionId = `archive-${index}`, title = index === 0 ? "ArchiveNeedleOldest" : `Archive item ${index}`;
     await writeFile(path.join(claudeDir, `${sessionId}.jsonl`), [
@@ -66,7 +90,9 @@ async function setupSessionsBrowser(t: TestContext, options: { ports?: Partial<S
   // `node:test` executes `t.after` callbacks in registration (FIFO) order: close browser context first, then Host/HTTP, then remove temp dir.
   let context: ChromeContext | undefined;
   t.after(async () => { await context?.close(); });
-  const home = await serveHomeRuntime(t, { sessions: { homeRoot: userHome, env: {}, ports: options.ports } });
+  const bin = path.join(root, "bin");
+  if (options.withTools) { await mkdir(bin); await writeSessionTools(bin); }
+  const home = await serveHomeRuntime(t, { sessions: { homeRoot: userHome, env: options.withTools ? { PATH: bin, HOME: userHome } : {}, ports: options.ports } });
   t.after(() => rm(rawRoot, { recursive: true, force: true }));
 
   const alpha = await home.project("Alpha");
@@ -89,55 +115,359 @@ async function setupSessionsBrowser(t: TestContext, options: { ports?: Partial<S
 
   const harness = await getSessionsChrome(chrome);
   context = await harness.context();
-  const targetId = await context.createTarget("about:blank");
-  const { sessionId } = await harness.command<{ sessionId: string }>("Target.attachToTarget", { targetId, flatten: true });
-  await harness.command("Page.enable", {}, sessionId);
-  await harness.command("Network.enable", {}, sessionId);
-  await harness.command("Page.addScriptToEvaluateOnNewDocument", {
-    source: `{
-      const orig = window.fetch.bind(window), origin = ${JSON.stringify(home.origin)};
-      window.fetch = (input, init) => {
-        const req = input instanceof Request ? input : null;
-        const u = new URL(req ? req.url : String(input), location.href);
-        const m = String(init?.method ?? req?.method ?? 'GET').toUpperCase();
-        if (u.origin === origin && m === 'GET') {
-          if (u.pathname === '/api/personal/status') return Promise.resolve(Response.json({ configured: false, identity: null, ready: true, space: 'local' }));
-          if (u.pathname === '/api/sync') return Promise.resolve(Response.json({ available: false, reason: 'local' }));
-        }
-        return orig(input, init);
-      };
-    }`,
-  }, sessionId);
+  async function page(context: ChromeContext) {
+    const targetId = await context.createTarget("about:blank");
+    const { sessionId } = await harness.command<{ sessionId: string }>("Target.attachToTarget", { targetId, flatten: true });
+    await harness.command("Page.enable", {}, sessionId);
+    await harness.command("Network.enable", {}, sessionId);
+    await harness.command("Page.addScriptToEvaluateOnNewDocument", {
+      source: `{
+        const orig = window.fetch.bind(window), origin = ${JSON.stringify(home.origin)};
+        window.fetch = (input, init) => {
+          const req = input instanceof Request ? input : null;
+          const u = new URL(req ? req.url : String(input), location.href);
+          const m = String(init?.method ?? req?.method ?? 'GET').toUpperCase();
+          if (u.origin === origin && m === 'GET') {
+            if (u.pathname === '/api/personal/status') return Promise.resolve(Response.json({ configured: false, identity: null, ready: true, space: 'local' }));
+            if (u.pathname === '/api/sync') return Promise.resolve(Response.json({ available: false, reason: 'local' }));
+          }
+          return orig(input, init);
+        };
+      }`,
+    }, sessionId);
 
-  const cdp = harness;
-  const evaluate = async <T = unknown>(expression: string): Promise<T> => {
-    const res = await cdp.command<{ result: { value: T }; exceptionDetails?: unknown }>(
-      "Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true }, sessionId,
-    );
-    assert.equal(res.exceptionDetails, undefined, JSON.stringify(res.exceptionDetails));
-    return res.result.value;
-  };
-  const waitFor = async (expression: string, timeoutMs = 25_000): Promise<void> => {
-    const res = await cdp.command<{ exceptionDetails?: unknown }>("Runtime.evaluate", {
-      expression: `new Promise((resolve, reject) => {
-        const deadline = Date.now() + ${timeoutMs};
-        const tick = () => { if (${expression}) resolve(true); else if (Date.now() >= deadline) reject(new Error('Timeout: ' + ${JSON.stringify(expression)})); else setTimeout(tick, 25); };
-        tick();
-      })`,
-      awaitPromise: true,
-      returnByValue: true,
-    }, sessionId, timeoutMs + 5_000);
-    assert.equal(res.exceptionDetails, undefined, JSON.stringify(res.exceptionDetails));
-  };
-  const goto = async (urlPath: string, width = 1440, height = 900, locale: "zh" | "en" = "zh") => {
-    await cdp.command("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width <= 480 }, sessionId);
-    await cdp.command("Network.setCookie", { name: "molis_work_locale", value: locale, url: home.origin }, sessionId);
-    await cdp.command("Page.navigate", { url: home.origin + urlPath }, sessionId, 60_000);
-    await waitFor("document.readyState === 'complete'");
-  };
+    const cdp = harness;
+    const evaluate = async <T = unknown>(expression: string): Promise<T> => {
+      const res = await cdp.command<{ result: { value: T }; exceptionDetails?: unknown }>(
+        "Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true }, sessionId,
+      );
+      assert.equal(res.exceptionDetails, undefined, JSON.stringify(res.exceptionDetails));
+      return res.result.value;
+    };
+    const waitFor = async (expression: string, timeoutMs = 25_000): Promise<void> => {
+      const res = await cdp.command<{ exceptionDetails?: unknown }>("Runtime.evaluate", {
+        expression: `new Promise((resolve, reject) => {
+          const deadline = Date.now() + ${timeoutMs};
+          const tick = () => { if (${expression}) resolve(true); else if (Date.now() >= deadline) reject(new Error('Timeout: ' + ${JSON.stringify(expression)})); else setTimeout(tick, 25); };
+          tick();
+        })`,
+        awaitPromise: true,
+        returnByValue: true,
+      }, sessionId, timeoutMs + 5_000);
+      assert.equal(res.exceptionDetails, undefined, JSON.stringify(res.exceptionDetails));
+    };
+    const goto = async (urlPath: string, width = 1440, height = 900, locale: "zh" | "en" | "ja" = "zh") => {
+      await cdp.command("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width <= 480 }, sessionId);
+      await cdp.command("Network.setCookie", { name: "molis_work_locale", value: locale, url: home.origin }, sessionId);
+      await cdp.command("Page.navigate", { url: home.origin + urlPath }, sessionId, 60_000);
+      await waitFor("document.readyState === 'complete'");
+    };
 
-  return { home, alpha, beta, harness: cdp, sessionId, evaluate, waitFor, goto };
+    return { home, alpha, beta, harness: cdp, sessionId, evaluate, waitFor, goto };
+  }
+  const shared = context;
+  return { ...await page(shared), anotherPage: () => page(shared), userHome, alphaDir };
 }
+
+test("SRB-19: the directory and reader share a record, find reveals folded hits and Escape restores the filter", { timeout: 120_000 }, async t => {
+  const ctx = await setupSessionsBrowser(t, { olderSessions: 2 });
+  if (!ctx) return;
+  const { home, alpha, evaluate, waitFor, goto } = ctx;
+  const saved = await home.request("/api/sessions/scope", { method: "POST", body: {
+    sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "linked_projects" } }],
+  } });
+  assert.ok(saved.ok);
+  await home.host.sessions!.service.waitForDiscoveryIdle();
+  await goto(`/projects/${alpha.project_id}/?openPlugin=sessions`);
+  const click = async (selector: string) => {
+    const node = `document.querySelector(${JSON.stringify(selector)})`;
+    await waitFor(`${node}?.checkVisibility() && !${node}.disabled`);
+    await evaluate(`${node}.click()`);
+  };
+  const query = (value: string) => evaluate(`(() => {
+    const input = document.querySelector('[data-sessions-search]');
+    input.value = ${JSON.stringify(value)};
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  })()`);
+  await waitFor("document.querySelectorAll('[data-session-key]').length === 3");
+  const left = await evaluate<number>("document.querySelector('.sessions-head').getBoundingClientRect().left");
+  await click("[data-directory-toggle]");
+  await waitFor(`document.querySelectorAll('[data-directory-plugin=sessions]').length === 3`);
+  assert.ok(Math.abs((await evaluate<number>("document.querySelector('.sessions-head').getBoundingClientRect().left")) - left) < 2);
+  await query("Archive");
+  await waitFor("document.querySelectorAll('[data-session-key]').length === 2");
+  await click("[data-session-key]");
+  await waitFor("document.querySelector('.sessions-detail-title')?.textContent === 'Archive item 1'");
+  await click("[data-detail-next]");
+  await waitFor("document.querySelector('.sessions-detail-title')?.textContent === 'ArchiveNeedleOldest'");
+  await click("[data-sessions-back]");
+  await waitFor("document.querySelector('[data-sessions-search]')?.checkVisibility()");
+  assert.equal(await evaluate("document.querySelector('[data-sessions-search]').value"), "Archive");
+  assert.equal(await evaluate("document.activeElement.dataset.sessionKey === document.querySelectorAll('[data-session-key]')[1].dataset.sessionKey"), true);
+  await query("contrast");
+  await waitFor("document.querySelectorAll('[data-session-key]').length === 1");
+  await click("[data-directory-plugin=sessions]");
+  await waitFor("document.querySelector('.sessions-detail-title')?.textContent.includes('Fix contrast')");
+  assert.equal(await evaluate("document.querySelector('.sessions-list-pane').checkVisibility()"), false);
+  assert.equal(await evaluate("document.querySelector('.mw-step details').open"), false);
+  await click("[data-detail-find]");
+  await evaluate("document.querySelector('[data-detail-query]').value = 'palette'");
+  await click("[data-detail-search-run]");
+  await waitFor("document.querySelector('.mw-step details[open] mark[aria-current]')?.textContent === 'palette'");
+  await click("[data-detail-hit-next]");
+  await waitFor("document.querySelector('.sessions-detail-search output')?.textContent === '2/2'");
+  const escape = () => evaluate("document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}))");
+  await escape();
+  assert.equal(await evaluate("document.querySelector('[data-detail-query]').checkVisibility()"), false);
+  await click(".sessions-detail-top summary");
+  await click(".sessions-detail [data-session-organize]");
+  await waitFor("document.querySelectorAll('[data-org]:checked').length === 1");
+  assert.equal(await evaluate("document.querySelectorAll('[data-org]').length"), 1);
+  await click("[data-sessions-organizer] [data-organize=close]");
+  await click("[data-detail-cite]");
+  await waitFor("(document.querySelector('[data-assistant-context-strip]')?.textContent || '').includes('不可信材料 · 仅本轮')");
+  await evaluate("document.querySelector('[data-detail-find]').focus()");
+  await escape();
+  await waitFor("document.querySelector('[data-sessions-search]')?.checkVisibility()");
+  assert.equal(await evaluate("document.querySelector('[data-sessions-search]').value"), "contrast");
+  await click(".sessions-head [data-sessions-open-scope]");
+  await click('[data-scope-allow="claude-code"]');
+  await click("[data-sessions-scope-save]");
+  await waitFor("document.querySelector('[data-first-read]')?.checkVisibility()");
+  assert.equal(await evaluate("document.querySelectorAll('[data-directory-plugin=sessions],[data-session-key],.mw-transcript').length"), 0);
+});
+
+test("SRB-19/20/21: choose scoped sessions, grant, verify a quote, edit and reopen the saved selection without leaving the workbench", { timeout: 180_000 }, async t => {
+  const ctx = await setupSessionsBrowser(t, { olderSessions: 2 });
+  if (!ctx) return;
+  const { home, alpha, beta, evaluate, waitFor, goto } = ctx;
+  const quote = "Fix contrast token in dark mode";
+  const model = await startModelStandIn("fixture-key", "", { tool: () => ({ name: "submit_answer", input: {
+    title: "Dark mode review",
+    items: [
+      { kind: "decision", text: "Adjust contrast", label: "S1", quote },
+      { kind: "next", text: "Read the archive", label: "S2", quote: "Body of ArchiveNeedleOldest" },
+    ],
+  } }) });
+  t.after(() => model.close());
+  const config = await home.request("/api/settings/models/b131", { method: "POST", body: {
+    display_name: "Review fixture", base_url: model.baseUrl, api_format: "openai-chat-completions", prompt_cache: "off",
+    enabled: true, api_key: "fixture-key", models: [{ model_id: "fixture", enabled: true }],
+  } });
+  assert.ok(config.ok, await config.text());
+  const url = `/projects/${alpha.project_id}/?openPlugin=sessions`;
+  const click = async (selector: string) => {
+    const control = `document.querySelector(${JSON.stringify(selector)})`;
+    await waitFor(`${control}?.checkVisibility() && !${control}.disabled`);
+    await evaluate(`${control}.click()`);
+  };
+  await goto(url);
+  await waitFor("document.querySelector('[data-first-read]')?.checkVisibility()");
+  assert.equal(await evaluate("document.querySelector('[data-first-read]').disabled && !document.querySelector('[data-first-allow]:checked') && !!document.querySelector('input[name=sessions-initial][value=linked_projects]:checked')"), true);
+  assert.equal(await evaluate("document.querySelector('[data-sessions-search]').checkVisibility() || document.querySelector('[data-sessions-detail]').checkVisibility()"), false);
+  await click('[data-first-allow="claude-code"]');
+  await click("[data-first-read]");
+  await waitFor("document.querySelectorAll('[data-sessions-body] [data-session-key]').length === 3");
+  const scope = (await (await home.request("/api/sessions/scope?counts=0")).json()) as ExternalSessionScopeView;
+  assert.deepEqual(scope.sources.filter(s => s.allowed).map(s => [s.entry_id, s.directories.mode]), [["claude-code", "linked_projects"]]);
+  assert.equal(scope.project_ai_reads.find(r => r.project.project_id === alpha.project_id)?.allowed, false);
+  await click(".sessions-head [data-session-organize]");
+  await waitFor("document.querySelectorAll('[data-org]').length === 3");
+  await evaluate(`(() => {
+    for (const box of document.querySelectorAll('[data-org]')) {
+      const text = box.closest('label').textContent;
+      if (box.checked !== (text.includes('Fix contrast') || text.includes('ArchiveNeedleOldest'))) box.click();
+    }
+  })()`);
+  assert.equal(await evaluate("document.querySelector('[data-organize=run]').disabled"), true);
+  assert.equal(model.bodies.some(body => body.includes(quote)), false);
+  await click("[data-organize=grant]");
+  await click("[data-organize=permit]");
+  await waitFor("document.querySelector('[data-organize=run]')?.disabled === false");
+  assert.equal(await evaluate("document.querySelectorAll('[data-org]:checked').length"), 2);
+  await click("[data-organize=run]");
+  await waitFor("document.querySelectorAll('[data-keep]').length === 2", 45_000);
+  assert.ok(model.bodies.some(body => body.includes(quote) && body.includes("Body of ArchiveNeedleOldest")));
+  assert.ok(model.bodies.every(body => !body.includes("Body of Archive item 1") && !body.includes("Investigate standalone spike")));
+  // Change only Beta's permission in another window while Alpha has unsaved edits.
+  const other = await ctx.anotherPage();
+  await other.goto(`/projects/${beta.project_id}/?openPlugin=sessions`);
+  await other.waitFor("typeof globalThis.molisOpenSessionsScope === 'function'");
+  await other.evaluate("globalThis.molisOpenSessionsScope('project_ai_read')");
+  const toggle = `document.querySelector('[data-permit-project].is-current [data-permit-switch="${beta.project_id}"]')`;
+  await other.waitFor(`${toggle}?.checked === false`);
+  await evaluate(`(() => {
+    const edit = document.querySelector('[data-edit="0"]');
+    edit.value = 'Keep the darker border';
+    edit.dispatchEvent(new Event('input', { bubbles: true }));
+    document.querySelector('[data-keep="1"]').click();
+    document.querySelector('input[name=documents-taker]')?.click();
+  })()`);
+  for (const allowed of [true, false]) {
+    await other.evaluate(`${toggle}.click()`);
+    await other.waitFor(`${toggle}?.checked === ${allowed} && !${toggle}.disabled`);
+    const current = await (await home.request("/api/sessions/scope?counts=0")).json() as ExternalSessionScopeView;
+    assert.equal(current.project_ai_reads.find(r => r.project.project_id === beta.project_id)?.allowed, allowed);
+    assert.equal(await evaluate(`document.querySelector('[data-edit="0"]')?.value`), "Keep the darker border");
+  }
+  await click('[data-organize=proof][data-index="0"]');
+  await waitFor("document.querySelector('[data-sessions-organizer] mark')?.textContent === 'Fix contrast token in dark mode'");
+  await click("[data-organize=back]");
+  assert.equal(await evaluate(`document.querySelector('[data-edit="0"]').value`), "Keep the darker border");
+  assert.equal(await evaluate(`document.querySelector('[data-keep="1"]').checked`), false);
+  await click("[data-organize=save]");
+  await waitFor("!document.querySelector('[data-sessions-organizer]') && document.querySelector('[data-organize=saved]')?.checkVisibility()");
+  assert.equal(await evaluate("location.pathname"), `/projects/${alpha.project_id}/`);
+  await goto(url, 390, 844);
+  await click("[data-organize=saved]");
+  await waitFor("document.querySelector('[data-sessions-organizer] .so-content')?.textContent === 'Keep the darker border'");
+  assert.equal(await evaluate("document.querySelectorAll('[data-sessions-organizer] .so-content').length"), 1);
+  assert.equal(await evaluate("!!document.querySelector('[data-keep], [data-organize=save], [data-edit]')"), false);
+  assert.equal(await evaluate("document.querySelector('[data-sessions-organizer] .mw-form__body').scrollWidth <= document.querySelector('[data-sessions-organizer] .mw-form__body').clientWidth"), true);
+});
+
+test("SRB-19: after failing to locate an older hit, the next hit and a return to the first both recover", { timeout: 120_000 }, async t => {
+  const ctx = await setupSessionsBrowser(t, { longTranscript: true });
+  if (!ctx) return;
+  const { home, alpha, evaluate, waitFor, goto } = ctx;
+  assert.ok((await home.request("/api/sessions/scope", { method: "POST", body: {
+    sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "linked_projects" } }],
+  } })).ok);
+  await home.host.sessions!.service.waitForDiscoveryIdle();
+  await goto(`/projects/${alpha.project_id}/?openPlugin=sessions`);
+  await waitFor("document.querySelector('[data-session-key]')?.checkVisibility()");
+  await evaluate("document.querySelector('[data-session-key]').click()");
+  await waitFor("document.querySelector('.mw-transcript')?.textContent.includes('Updated contrast')");
+  // Only the conversation scrolls: were the surface to move as well, the session's bar and an open handoff would leave with it.
+  assert.deepEqual(await evaluate("(() => { document.querySelector('.mw-transcript__log > :last-child').scrollIntoView({ block: 'center' }); const pane = document.querySelector('.sessions-detail'), surface = pane.closest('.sessions-surface'); return [pane.scrollTop > 0, surface.scrollTop, surface.scrollHeight - surface.clientHeight]; })()"), [true, 0, 0]);
+  await evaluate(`(() => {
+    const original = window.fetch.bind(window);
+    window.fetch = async (input, init) => {
+      const request = new Request(input, init);
+      if (new URL(request.url).pathname.endsWith('/api/sessions/history') && (await request.clone().json()).from?.around) {
+        window.fetch = original;
+        const result = await original(request);
+        if (result.ok) return Response.json({ message: 'Transport unavailable', call_id: 'hit-503' }, { status: 503 });
+        return result;
+      }
+      return original(request);
+    };
+    document.querySelector('[data-detail-find]').click();
+    document.querySelector('[data-detail-query]').value = 'contrast';
+    document.querySelector('[data-detail-search-run]').click();
+  })()`);
+  await waitFor("document.querySelector('[data-detail-retry]')?.checkVisibility()");
+  assert.equal(await evaluate("document.querySelector('[data-session-failure] [data-molis-call-id]')?.dataset.molisCallId"), "hit-503");
+  for (const [count, text] of [["2/2", "Updated contrast"], ["1/2", "Fix contrast"]]) {
+    await evaluate("document.querySelector('[data-detail-hit-next]').click()");
+    await waitFor(`document.querySelector('.sessions-detail-search output')?.textContent === '${count}' && document.querySelector('.mw-transcript mark[aria-current]')?.textContent === 'contrast'`);
+    assert.equal(await evaluate(`document.querySelector('.mw-transcript').textContent.includes('${text}') && !document.querySelector('[data-detail-retry]')`), true);
+  }
+});
+
+test("SRB-19: two sources remain readable through a timeout, a single-source retry, path search and split view", { timeout: 120_000 }, async t => {
+  const calls: string[] = [];
+  const ctx = await setupSessionsBrowser(t, { withGemini: true, ports: { commands: { run: async entry => {
+    // Reading Claude Code also asks it which sessions are open; that answer is not what this case is about.
+    if (entry === "claude-code") return { exit_code: 0, stderr: "", stdout: "[]" };
+    calls.push(entry);
+    if (calls.length === 1) throw sessionSourceFailure("timed_out", "Discovery timed out", true);
+    return { exit_code: 0, stderr: "", stdout: "[]" };
+  } } } });
+  if (!ctx) return;
+  const { home, alpha, evaluate, waitFor, goto } = ctx;
+  await goto(`/projects/${alpha.project_id}/?openPlugin=sessions`, 1440, 900, "ja");
+  await waitFor("document.querySelector('[data-first-read]')?.checkVisibility()");
+  await evaluate("document.querySelector('.sessions-more-tools summary').click()");
+  for (const id of ["claude-code", "gemini-cli", "droid"]) {
+    await evaluate(`document.querySelector('[data-first-allow="${id}"]').click()`);
+  }
+  await evaluate("document.querySelector('[data-first-read]').click()");
+  const retry = "document.querySelector('[data-sessions-attention] [data-source-retry=droid]')";
+  await waitFor(`${retry}?.checkVisibility() && document.querySelectorAll('[data-session-key]').length === 2`);
+  assert.deepEqual(await evaluate("Array.from(document.querySelectorAll('.sessions-row-title'), el => el.textContent)"),
+    ["Fix contrast token in dark mode 预算复核", "Review mobile spacing"]);
+  await evaluate(`${retry}.click()`);
+  await waitFor(`!${retry} && document.querySelectorAll('[data-session-key]').length === 2`);
+  await home.host.sessions!.service.waitForDiscoveryIdle();
+  assert.deepEqual(calls, ["droid", "droid"]);
+  await evaluate(`(() => {
+    const input = document.querySelector('[data-sessions-search]');
+    input.value = 'alpha-repo';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  })()`);
+  await waitFor("Array.from(document.querySelectorAll('.sessions-row-head small')).filter(node => node.textContent.includes('alpha-repo')).length === 2");
+  await evaluate("document.querySelector('[data-directory-toggle]').click()");
+  await waitFor("document.querySelectorAll('[data-directory-plugin=sessions]').length === 2");
+  await evaluate("document.querySelectorAll('[data-directory-plugin=sessions]')[1].dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,altKey:true}))");
+  await waitFor("document.querySelectorAll('[data-tab-pane]').length === 2 && document.querySelector('.mw-transcript')?.checkVisibility()");
+  assert.ok(await evaluate("Array.from(document.querySelectorAll('[data-tab-pane] .sessions-layout')).every(el => el.scrollWidth <= el.clientWidth)"));
+});
+
+test("SRB-19/20: a second window revokes AI and source access while the reader is still open", { timeout: 120_000 }, async t => {
+  const ctx = await setupSessionsBrowser(t);
+  if (!ctx) return;
+  const { home, alpha, evaluate, waitFor, goto } = ctx;
+  const base = `/projects/${alpha.project_id}`;
+  assert.ok((await home.request("/api/sessions/scope", { method: "POST", body: {
+    sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }],
+  } })).ok);
+  assert.ok((await home.request(base + "/api/sessions/project-ai-read", { method: "POST", body: { allowed: true } })).ok);
+  await home.host.sessions!.service.waitForDiscoveryIdle();
+  await goto(base + "/?openPlugin=sessions", 700, 800, "ja");
+  await waitFor("document.querySelector('[data-session-key]')?.checkVisibility()");
+  await evaluate("document.querySelector('[data-session-key]').click()");
+  await waitFor("document.querySelector('[data-detail-cite]')?.checkVisibility()");
+  await evaluate("document.querySelector('[data-detail-cite]').click()");
+  await evaluate("document.querySelector('.sessions-detail-top summary').click()");
+  await evaluate("document.querySelector('.sessions-detail [data-session-organize]').click()");
+  await waitFor("document.querySelector('[data-org]:checked')?.checkVisibility()");
+  const other = await ctx.anotherPage();
+  await other.goto(base + "/?openPlugin=sessions");
+  const showing = (selector: string) => `document.querySelector('${selector}')?.checkVisibility()`;
+  // A second window can restore the item tab last selected in the first window.
+  await other.waitFor(`${showing("[data-sessions-back]")} || ${showing("[data-session-key]")}`);
+  if (await other.evaluate(showing("[data-sessions-back]"))) await other.evaluate("document.querySelector('[data-sessions-back]').click()");
+  await other.waitFor(showing("[data-session-key]"));
+  await other.evaluate("globalThis.molisOpenSessionsScope('project_ai_read')");
+  await other.waitFor("document.querySelector('[data-permit-project].is-current [data-permit-switch]')?.checked");
+  // Watch the already visible reader throughout revocation, including the gap before a possible re-read.
+  await evaluate(`(() => {
+    const pane = document.querySelector('[data-sessions-detail][data-assistant-context]');
+    window.__lostReader = false;
+    window.__readerObserver = new MutationObserver(() => {
+      if (!pane.hasAttribute('data-assistant-context') || !pane.querySelector('.mw-transcript')) window.__lostReader = true;
+    });
+    window.__readerObserver.observe(pane, { attributes: true, childList: true });
+  })()`);
+  await other.evaluate("document.querySelector('[data-permit-project].is-current [data-permit-switch]').click()");
+  await waitFor("!document.querySelector('[data-sessions-organizer]')");
+  assert.equal(await evaluate("!!document.querySelector('[data-sessions-detail][data-assistant-context] .mw-transcript')"), true);
+  // The same window can also enable and disable its own AI grant without losing the reader.
+  await evaluate("globalThis.molisOpenSessionsScope('project_ai_read')");
+  const local = "document.querySelector('[data-permit-project].is-current [data-permit-switch]')";
+  await waitFor(`${local}?.checked === false`);
+  for (const allowed of [true, false]) {
+    await evaluate(`${local}.click()`);
+    await waitFor(`${local}?.checked === ${allowed} && !${local}.disabled`);
+  }
+  await evaluate("document.querySelector('[data-sessions-scope-close]').click()");
+  await other.evaluate("document.querySelector('[data-sessions-scope-close]').click()");
+  await other.evaluate("document.querySelector('.sessions-head [data-sessions-open-scope]').click()");
+  await other.waitFor("document.querySelector('[data-sessions-scope-sheet][open] [data-scope-allow=claude-code]')?.checked");
+  assert.equal(await evaluate("window.__readerObserver.disconnect(); window.__lostReader"), false,
+    "revoking AI access must not clear the person's authorized transcript");
+  await other.evaluate("document.querySelector('[data-scope-allow=claude-code]').click()");
+  await other.evaluate("document.querySelector('[data-sessions-scope-save]').click()");
+  // The person comes back to the first window. A window in the background is not painted, and the Assistant's context strip follows the
+  // page on its next frame, so what this window shows is read once it is in front again.
+  await ctx.harness.command("Page.bringToFront", {}, ctx.sessionId);
+  await waitFor("!!document.querySelector('[data-first-read]')");
+  // The other window's save reaches this one as an event: the list, the reader and the Assistant's context strip each repaint on it,
+  // not necessarily in one frame. Each must end up without the revoked session.
+  await waitFor("!document.querySelector('[data-sessions-detail][data-assistant-context],.mw-transcript,[data-session-key]')");
+  await waitFor("!document.querySelector('[data-assistant-context-strip]')?.textContent.includes('Fix contrast')");
+});
 
 for (const entry of ["paging", "list-search", "system-search"] as const) {
   test(`QEA-30: ${entry} opens a real session older than the first 50 rows`, { timeout: 120_000 }, async t => {
@@ -155,7 +485,7 @@ for (const entry of ["paging", "list-search", "system-search"] as const) {
     if (entry === "system-search") await addProjectPlugin(home.web, alpha.project_id, surface);
     await goto(`/projects/${alpha.project_id}/?openPlugin=${surface}`, 1440, 900, "en");
     if (entry === "system-search") {
-      await evaluate("document.querySelector('[data-global-search-open]').click()");
+      await evaluate(openGlobalSearch);
       await waitFor("Boolean(document.querySelector('[data-global-search-dialog][open]'))");
       await evaluate(`(() => { const input = document.querySelector('[data-global-search]'); input.value = 'ArchiveNeedleOldest'; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
       await waitFor(`Array.from(document.querySelectorAll('[data-global-search-hit]')).some(row => row.textContent.includes('ArchiveNeedleOldest'))`);
@@ -164,6 +494,14 @@ for (const entry of ["paging", "list-search", "system-search"] as const) {
       await waitFor("document.querySelectorAll('[data-sessions-body] [data-session-key]').length === 50");
       if (entry === "paging") {
         assert.ok(await evaluate("Boolean(document.querySelector('[data-sessions-page=next]:not(:disabled)'))"));
+        await evaluate("document.querySelector('.sessions-head [data-session-organize]').click()");
+        await waitFor("document.querySelectorAll('[data-org]').length === 50");
+        await evaluate("document.querySelector('[data-org]').click()");
+        await evaluate("document.querySelector('[data-organize=more]').click()");
+        await waitFor("document.querySelectorAll('[data-org]').length === 51");
+        await evaluate("document.querySelectorAll('[data-org]')[50].click()");
+        assert.deepEqual(await evaluate("Array.from(document.querySelectorAll('[data-org]:checked'), input => input.closest('label').textContent.includes('ArchiveNeedleOldest'))"), [false, true]);
+        await evaluate("document.querySelector('[data-sessions-organizer] [data-organize=close]').click()");
         await evaluate("document.querySelector('[data-sessions-page=next]').click()");
       } else await evaluate(`(() => { const input = document.querySelector('[data-sessions-search]'); input.value = 'archiveneedleoldest'; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
       await waitFor(`document.querySelector('[data-sessions-body]')?.textContent.includes('ArchiveNeedleOldest') && document.querySelectorAll('[data-sessions-body] [data-session-key]').length === 1`);
@@ -171,6 +509,10 @@ for (const entry of ["paging", "list-search", "system-search"] as const) {
     }
     await waitFor(`document.querySelector('[data-sessions-detail]')?.textContent.includes('Body of ArchiveNeedleOldest')`);
     if (entry === "paging") {
+      await evaluate("document.querySelector('[data-detail-prev]').click()");
+      await waitFor("document.querySelector('.sessions-detail-title')?.textContent === 'Archive item 1'");
+      await evaluate("document.querySelector('[data-detail-next]').click()");
+      await waitFor("document.querySelector('[data-sessions-detail]')?.textContent.includes('Body of ArchiveNeedleOldest')");
       await evaluate("document.querySelector('[data-sessions-page=previous]').click()");
       await waitFor("document.querySelectorAll('[data-sessions-body] [data-session-key]').length === 50");
       assert.equal(await evaluate("document.querySelector('[data-sessions-detail]').textContent.includes('Body of ArchiveNeedleOldest')"), true,
@@ -178,6 +520,91 @@ for (const entry of ["paging", "list-search", "system-search"] as const) {
     }
   });
 }
+
+test("SRB-03 SRB-04 SRB-11 SRB-18: the bar's words go to a resumed session, its question is answered in the conversation, and stopping gives the bar back", { timeout: 120_000 }, async t => {
+  const ctx = await setupSessionsBrowser(t, { withTools: true });
+  if (!ctx) return;
+  const { home, alpha, harness, sessionId, evaluate, waitFor, goto } = ctx;
+  assert.ok((await home.request("/api/sessions/scope", { method: "POST", body: { sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "linked_projects" } }] } })).ok);
+  await home.host.sessions!.service.waitForDiscoveryIdle();
+  await goto(`/projects/${alpha.project_id}/?openPlugin=sessions`, 1440, 640);
+  const box = "document.querySelector('[data-assistant-island] textarea')";
+  const press = async (action: string) => {
+    const node = `document.querySelector('[data-control="${action}"]:not(:disabled)')`;
+    await waitFor(`${node}?.checkVisibility()`);
+    await evaluate(`${node}.click()`);
+  };
+  const say = async (text: string) => {
+    await waitFor(`document.activeElement === ${box} && ${box}.placeholder.includes('Claude Code')`);
+    await harness.command("Input.insertText", { text }, sessionId);
+    for (const type of ["keyDown", "keyUp"]) await harness.command("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, ...(type === "keyDown" ? { text: "\r" } : {}) }, sessionId);
+  };
+  const said = (text: string) => `[...document.querySelectorAll('.mw-transcript [data-who=you]')].filter(turn => turn.textContent.includes('${text}')).length`;
+  const pinned = "(() => { const pane = document.querySelector('.sessions-detail').getBoundingClientRect(), bar = document.querySelector('[data-session-bar]').getBoundingClientRect(); return bar.top >= pane.top && bar.bottom <= pane.top + 80; })()";
+
+  await waitFor("document.querySelectorAll('[data-session-key]').length > 0");
+  await evaluate("document.querySelector('[data-session-key]').click()");
+  const ordinary = await evaluate<string>(`${box}.placeholder`);
+  await press("resume");
+  await say("ask");
+  await waitFor("document.querySelector('.sessions-ask pre')?.textContent === 'npm test'");
+  assert.ok(await evaluate(`(() => { const card = document.querySelector('.sessions-ask').getBoundingClientRect(); return card.top >= 0 && card.top < innerHeight; })() && ${pinned}`), "the question and the way to stop are both in view");
+  await press("allow");
+  // The turn is over, not only the question: what is said next is a run of its own.
+  await waitFor(`!document.querySelector('.sessions-ask') && !document.querySelector('[data-control=stop]') && ${said("ask")} === 1`);
+
+  await say("slow");
+  // Stopped before the tool has the words, they would rightly be offered again.
+  await waitFor("document.querySelector('[data-session-tail]')?.innerText.includes('Bash')");
+  await press("stop");
+  await waitFor(`${box}.placeholder === ${JSON.stringify(ordinary)} && document.querySelector('[data-control=resume]')`);
+
+  // The tool wrote the words down and died before saying so: the record settles it, and they appear once.
+  await press("resume");
+  await say("crash after");
+  await waitFor(`document.querySelector('[data-session-tail] [role=alert]') && !document.querySelector('.sessions-receipt') && ${said("crash after")} === 1`);
+  // The tool died before reading them: only then can they be sent again.
+  await press("resume");
+  await say("crash");
+  await waitFor("document.querySelector('[data-control=resend]')");
+});
+
+test("a session is handed over: what to carry can be dropped, nothing moves before the original has stopped, and the receiver opens", { timeout: 120_000 }, async t => {
+  const ctx = await setupSessionsBrowser(t, { withTools: true });
+  if (!ctx) return;
+  const { home, alpha, evaluate, waitFor, goto, userHome, alphaDir } = ctx;
+  await writeFile(path.join(userHome, "thread.json"), JSON.stringify({ id: "01a29bf4-c37c-7920-a60f-c403add62498", cwd: alphaDir, items: [] }));
+  assert.ok((await home.request("/api/sessions/scope", { method: "POST", body: { sources: ["claude-code", "codex"].map(entry_id => ({ entry_id, allowed: true, directories: { mode: "linked_projects" } })) } })).ok);
+  await home.host.sessions!.service.waitForDiscoveryIdle();
+  await goto(`/projects/${alpha.project_id}/?openPlugin=sessions`);
+  const press = async (action: string) => {
+    const node = `document.querySelector('[data-handoff="${action}"]:not(:disabled)')`;
+    await waitFor(`${node}?.checkVisibility()`);
+    await evaluate(`${node}.click()`);
+  };
+  const says = (text: string) => `document.querySelector('[data-sessions-handoff]')?.innerText.includes(${JSON.stringify(text)})`;
+  await waitFor("[...document.querySelectorAll('[data-session-key]')].some(row => row.textContent.includes('Fix contrast'))");
+  await evaluate("[...document.querySelectorAll('[data-session-key]')].find(row => row.textContent.includes('Fix contrast')).click()");
+  await waitFor("document.querySelector('[data-session-handoff]')?.checkVisibility()");
+  const key = await evaluate<string>("JSON.parse(document.querySelector('[data-sessions-detail]').dataset.assistantContext).object.id");
+  await home.host.sessions!.service.control.send({ session_key: key, message_id: crypto.randomUUID(), text: "slow" }, { actor_id: "web-user", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] });
+  await evaluate("document.querySelector('[data-session-handoff]').click()");
+  // Without a model the person writes the line; until then nothing can be handed over.
+  await waitFor("document.querySelector('[data-handoff-task]') && !document.querySelector('.sessions-handoff-waiting')");
+  await press("to:tool:codex");
+  assert.equal(await evaluate("document.querySelectorAll('[data-sessions-handoff] footer .mw-btn:not(:disabled)').length"), 0);
+  await evaluate("(() => { const box = document.querySelector('[data-handoff-task]'); box.focus(); box.value = 'Check the light theme too'; box.dispatchEvent(new Event('input', { bubbles: true })); })()");
+  await press("whole");
+  assert.equal(await evaluate("document.activeElement?.matches('[data-handoff-task]') || document.activeElement?.dataset.handoff === 'whole'"), true, "painting around the text field keeps the person's place");
+  await press("begin:stop");
+  await waitFor(says("Codex 接上了"));
+  assert.ok(await evaluate(says("Claude Code 停下了")), "each side is said by itself");
+  // A press on the card's own ground is no action.
+  await evaluate("document.querySelector('.sessions-handoff-task').click()");
+  assert.equal(await evaluate("document.querySelector('.sessions-detail-title').textContent.includes('Fix contrast')"), true);
+  await press("open");
+  await waitFor("[...document.querySelectorAll('.mw-transcript [data-who=you]')].some(turn => turn.checkVisibility() && turn.textContent.includes('Check the light theme too'))");
+});
 
 test("QEA-32: cloud scope A to B to save and off sends one account and reuses owner discovery", { timeout: 120_000 }, async t => {
   const ctx = await setupSessionsBrowser(t, { ports: { connections: {
@@ -197,7 +624,7 @@ test("QEA-32: cloud scope A to B to save and off sends one account and reuses ow
   }; })()`);
   for (const [account, allowed] of [["account-a", true], ["account-b", true], ["account-b", true], ["account-b", false]] as const) {
     await evaluate(`document.querySelector('[data-work-surface="sessions"] [data-sessions-open-scope="tools"]').click()`);
-    await waitFor(`Boolean(document.querySelector('[data-sessions-scope-sheet][open] [data-scope-conn="copilot-coding-agent"]'))`);
+    await waitFor(`Boolean(document.querySelector('[data-sessions-scope-sheet][open]:not([aria-busy="true"]) [data-scope-conn="copilot-coding-agent"]'))`);
     await evaluate(`(() => {
       document.querySelector('[data-scope-conn="copilot-coding-agent"]').value = ${JSON.stringify(account)};
       const check = document.querySelector('[data-scope-allow="copilot-coding-agent"]');
@@ -214,10 +641,16 @@ test("QEA-32: cloud scope A to B to save and off sends one account and reuses ow
   assert.equal(await evaluate("window.__extraDiscovery"), 0, "scopeSet already schedules widened sources; UI must not rescan all sources");
 });
 
-for (const change of ["scope", "query"] as const) {
-  test(`QEA-30 QEA-31: a real late Droid search receipt cannot survive ${change} change`, { timeout: 120_000 }, async t => {
-    const ctx = await setupSessionsBrowser(t, { ports: { commands: { run: async () => ({ exit_code: 0, stderr: "",
-      stdout: JSON.stringify([{ id: "droid-private", title: "Droid withdrawn hit", updated_at: "2026-11-12T12:00:00Z" }]) }) } } });
+for (const change of ["scope", "query", "retry"] as const) {
+  const scenario = change === "retry" ? "SRB-19: retry a failed Droid search with the original tool and query"
+    : `QEA-30 QEA-31: a real late Droid search receipt cannot survive ${change} change`;
+  test(scenario, { timeout: 120_000 }, async t => {
+    let searches = 0;
+    const ctx = await setupSessionsBrowser(t, { ports: { commands: { run: async (entry, argv) => {
+      if (entry === "droid" && argv.includes("private body phrase")) searches++;
+      return { exit_code: 0, stderr: "",
+        stdout: JSON.stringify([{ id: "droid-private", title: "Droid withdrawn hit", updated_at: "2026-11-12T12:00:00Z" }]) };
+    } } } });
     if (!ctx) return;
     const { home, alpha, evaluate, waitFor, goto } = ctx;
     assert.equal((await home.request("/api/sessions/scope", { method: "POST", body: { sources: ["claude-code", "droid"].map(entry_id => ({ entry_id, allowed: true, directories: { mode: "all" } })) } })).status, 200);
@@ -235,6 +668,7 @@ for (const change of ["scope", "query"] as const) {
         if (new URL(input instanceof Request ? input.url : String(input), location.href).pathname.endsWith('/api/sessions/tool-search')) {
           window.fetch = original;
           if (!response.ok) throw new Error('Expected successful actual tool search');
+          if (${change === "retry"}) return Response.json({ call_id: 'droid-503' }, { status: 503 });
           const body = await response.text();
           window.__droidReceived = true;
           await new Promise(resolve => { window.__releaseDroid = resolve; });
@@ -245,10 +679,19 @@ for (const change of ["scope", "query"] as const) {
     })()`);
     await waitFor("document.querySelector('[data-sessions-droid-bar]').hidden === false");
     await evaluate("document.querySelector('[data-sessions-droid-run]').click()");
+    if (change === "retry") {
+      await waitFor("document.querySelector('[data-sessions-retry]')?.checkVisibility()");
+      assert.equal(searches, 1);
+      await evaluate("document.querySelector('[data-sessions-retry]').click()");
+      await waitFor("document.querySelector('[data-sessions-body] [data-session-key], [data-sessions-body] [data-sessions-clear]')?.checkVisibility()");
+      assert.equal(searches, 2);
+      assert.equal(await evaluate("document.querySelector('[data-sessions-body] [data-session-key]')?.textContent.includes('Droid withdrawn hit')"), true);
+      return;
+    }
     await waitFor("window.__droidReceived === true");
     if (change === "scope") {
       await evaluate(`document.querySelector('[data-work-surface="sessions"] [data-sessions-open-scope="tools"]').click()`);
-      await waitFor(`Boolean(document.querySelector('[data-sessions-scope-sheet][open] [data-scope-allow="droid"]'))`);
+      await waitFor(`Boolean(document.querySelector('[data-sessions-scope-sheet][open]:not([aria-busy="true"]) [data-scope-allow="droid"]'))`);
       await evaluate(`(() => { document.querySelector('[data-scope-allow="droid"]').click(); document.querySelector('[data-sessions-scope-save]').click(); })()`);
       await waitFor("!document.querySelector('[data-sessions-scope-sheet]').open");
     } else {
@@ -286,7 +729,7 @@ test("QEA-30: failed new-query read cannot reuse an older page cursor, and late 
     };
     const input = document.querySelector('[data-sessions-search]'); input.value = 'Archive'; input.dispatchEvent(new Event('input', { bubbles: true }));
   })()`);
-  await waitFor("window.__queryFailed === true");
+  await waitFor("window.__queryFailed === true && document.querySelector('[data-sessions-retry]')?.checkVisibility()");
   await evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
   assert.equal(await evaluate("Boolean(document.querySelector('[data-sessions-page]:not(:disabled)'))"), false, "old query cursors are unavailable even after failure");
   await evaluate(`(() => {
@@ -302,7 +745,7 @@ test("QEA-30: failed new-query read cannot reuse an older page cursor, and late 
       }
       return response;
     };
-    const input = document.querySelector('[data-sessions-search]'); input.value = 'Archive '; input.dispatchEvent(new Event('input', { bubbles: true }));
+    document.querySelector('[data-sessions-retry]').click();
   })()`);
   await waitFor("window.__listReceived === true");
   await evaluate(`(() => { const input = document.querySelector('[data-sessions-search]'); input.value = 'Fix contrast'; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
@@ -320,7 +763,7 @@ for (const stage of ["displayed", "late-response"] as const) {
     await goto(`/projects/${alpha.project_id}/?openPlugin=sessions`, 1440, 900, "en");
     const setAllowed = async (allowed: boolean) => {
       await evaluate(`document.querySelector('[data-work-surface="sessions"] [data-sessions-open-scope="tools"]').click()`);
-      await waitFor(`Boolean(document.querySelector('[data-sessions-scope-sheet][open] [data-scope-allow="claude-code"]'))`);
+      await waitFor(`Boolean(document.querySelector('[data-sessions-scope-sheet][open]:not([aria-busy="true"]) [data-scope-allow="claude-code"]'))`);
       await evaluate(`(() => {
         const box = document.querySelector('[data-scope-allow="claude-code"]');
         if (box.checked !== ${allowed}) box.click();
@@ -375,6 +818,27 @@ for (const stage of ["displayed", "late-response"] as const) {
   });
 }
 
+test("A session opens behind the list, with its own transcript and no second list", async t => {
+  const ctx = await setupSessionsBrowser(t);
+  if (!ctx) return;
+  const { home, alpha, evaluate, waitFor, goto } = ctx;
+  await home.request("/api/sessions/scope", { method: "POST", body: { sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] } });
+  await home.host.sessions!.service.waitForDiscoveryIdle();
+  await goto(`/projects/${alpha.project_id}/?openPlugin=sessions`, 600, 850, "en");
+  await waitFor("document.querySelector('[data-session-key]')?.checkVisibility()");
+  const row = "document.querySelector('[data-session-key]')";
+  const tab = "document.querySelector('[data-tab-kind=item][data-plugin=sessions]')";
+  await evaluate(`${row}.dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true }))`);
+  await waitFor(`Boolean(${tab})`);
+  assert.equal(await evaluate(`${tab}.dataset.itemId === ${row}.dataset.sessionKey && ${row}.checkVisibility()`), true);
+  await evaluate(`${row}.dispatchEvent(new MouseEvent('auxclick', { bubbles: true, button: 1 }))`);
+  assert.equal(await evaluate("document.querySelectorAll('[data-tab-kind=item][data-plugin=sessions]').length"), 1);
+  await evaluate(`${tab}.click()`);
+  await waitFor("document.querySelector('[data-sessions-detail]')?.innerText.includes('Updated contrast token cleanly')");
+  assert.equal(await evaluate(`${row}.checkVisibility()`), false);
+  assert.equal(await evaluate("Array.from(document.querySelectorAll('.sessions-layout,.sessions-detail-head')).every(el => el.scrollWidth <= el.clientWidth)"), true);
+});
+
 for (const outcome of ["back", "failure"] as const) {
   test(`QEA-31: mobile history ${outcome} returns to a usable list without accepting a late transcript`, { timeout: 120_000 }, async t => {
     const ctx = await setupSessionsBrowser(t);
@@ -393,7 +857,7 @@ for (const outcome of ["back", "failure"] as const) {
           if (!response.ok) throw new Error('Expected a real successful history receipt');
           const body = await response.text(); window.__historyReceived = true;
           await new Promise(resolve => { window.__releaseHistory = resolve; });
-          return ${outcome === "failure" ? "Response.json({ message: 'Transport unavailable' }, { status: 503 })" : "new Response(body, { status: response.status, headers: response.headers })"};
+          return ${outcome === "failure" ? "Response.json({ message: 'Transport unavailable', call_id: 'history-503' }, { status: 503 })" : "new Response(body, { status: response.status, headers: response.headers })"};
         }
         return response;
       };
@@ -412,12 +876,15 @@ for (const outcome of ["back", "failure"] as const) {
       // person returns to the list from there.
       await waitFor("Boolean(document.querySelector('[data-sessions-detail] .mw-alert[data-tone=\"danger\"] [data-detail-retry]'))");
       assert.equal(await evaluate("Boolean(document.querySelector('[data-sessions-detail] .mw-transcript'))"), false);
+      assert.equal(await evaluate("document.querySelector('[data-session-failure] [data-molis-call-id]')?.dataset.molisCallId"), "history-503");
+      assert.equal(await evaluate("document.querySelector('[data-session-failure]').textContent.includes('Transport unavailable')"), false);
       await evaluate("document.querySelector('[data-sessions-back]').click()");
     }
     await waitFor("document.querySelector('[data-work-surface=\"sessions\"]').dataset.expanded === 'false'");
     assert.equal(await evaluate("Boolean(document.querySelector('[data-sessions-detail] .mw-transcript'))"), false);
     assert.equal(await evaluate("Boolean(document.querySelector('[data-sessions-detail][data-assistant-context]'))"), false);
     assert.equal(await evaluate("document.querySelector('[data-sessions-body] [data-session-key]').checkVisibility()"), true);
+    assert.equal(await evaluate("document.activeElement.matches('[data-session-key]')"), true);
     await evaluate("document.querySelector('[data-sessions-body] [data-session-key]').click()");
     await waitFor("document.querySelector('[data-sessions-detail]')?.textContent.includes('Updated contrast token cleanly')");
   });
@@ -433,12 +900,12 @@ test("SRB-01 SRB-02 SRB-08 SRB-12: Sessions surface empty-scope -> Read Scope Sh
   await goto(`/projects/${alpha.project_id}/`, 1440, 900, "zh");
   assert.deepEqual(await evaluate(sessionPrograms), []);
   await goto(`/projects/${alpha.project_id}/?openPlugin=sessions`, 1440, 900, "zh");
-  await waitFor("Boolean(document.querySelector('[data-work-surface=\"sessions\"]:not([hidden]) [data-sessions-body] .sessions-empty-card'))");
+  await waitFor("Boolean(document.querySelector('[data-work-surface=\"sessions\"]:not([hidden]) [data-sessions-body] .sessions-first'))");
 
   assert.deepEqual(await evaluate(sessionPrograms), ["/assets/platform/sessions.js"]);
   // Open Read Scope Sheet, inspect 3 groups (10 / 2 / 38), enable claude-code & droid across all directories, save.
   await evaluate("document.querySelector('[data-work-surface=\"sessions\"] [data-sessions-open-scope=\"tools\"]').click()");
-  await waitFor("Boolean(document.querySelector('[data-sessions-scope-sheet][open] [data-scope-allow=\"claude-code\"]'))");
+  await waitFor("Boolean(document.querySelector('[data-sessions-scope-sheet][open]:not([aria-busy=\"true\"]) [data-scope-allow=\"claude-code\"]'))");
   const groups = await evaluate<{ connected: number; text: string }>(`(() => {
     const panel = document.querySelector('[data-sessions-scope-panel="tools"]');
     return { connected: panel.querySelectorAll('[data-scope-tool]').length, text: panel.textContent || '' };
@@ -469,6 +936,7 @@ test("SRB-01 SRB-02 SRB-08 SRB-12: Sessions surface empty-scope -> Read Scope Sh
   assert.match(detailInfo.codeText, /claude/u);
 
   await evaluate(`(() => {
+    document.querySelector('[data-detail-find]').click();
     const input = document.querySelector('[data-detail-query]');
     input.value = 'contrast';
     document.querySelector('[data-detail-search-run]').click();
@@ -481,18 +949,19 @@ test("SRB-01 SRB-02 SRB-08 SRB-12: Sessions surface empty-scope -> Read Scope Sh
   assert.match(attrText, /它连着的工具调用仍落在旧项目/u);
   await evaluate("document.querySelector('[data-sessions-attr-cancel]').click()");
 
-  // Filtering to `droid` reveals the Droid search bar.
-  await evaluate(`(() => {
-    const sel = document.querySelector('[data-sessions-tool-filter]');
-    sel.value = 'droid';
-    sel.dispatchEvent(new Event('change', { bubbles: true }));
-  })()`);
+  await evaluate("document.querySelector('[data-sessions-back]').click()");
+  const chooseTool = async (tool: string) => {
+    const trigger = "document.querySelector('.sessions-filter-row [data-mw-select-trigger]')";
+    await waitFor(`${trigger}?.checkVisibility()`);
+    await evaluate(`${trigger}.click()`);
+    const option = `document.querySelector('.sessions-filter-row [role=listbox] [data-value="${tool}"]')`;
+    await waitFor(`${option}?.checkVisibility()`);
+    await evaluate(`${option}.click()`);
+    assert.equal(await evaluate("document.querySelector('[data-sessions-tool-filter]').value"), tool);
+  };
+  await chooseTool("droid");
   await waitFor("document.querySelector('[data-sessions-droid-bar]')?.hidden === false");
-  await evaluate(`(() => {
-    const sel = document.querySelector('[data-sessions-tool-filter]');
-    sel.value = '';
-    sel.dispatchEvent(new Event('change', { bubbles: true }));
-  })()`);
+  await chooseTool("");
 
   // Responsive widths (1440, 1024, 390) + mobile back button + light/dark themes: zero horizontal overflow.
   // QEA-30: the reset tool filter is an owner query, not a synchronous filter of the first page.
@@ -503,6 +972,17 @@ test("SRB-01 SRB-02 SRB-08 SRB-12: Sessions surface empty-scope -> Read Scope Sh
       await harness.command("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: 1, mobile: w <= 480 }, sessionId);
       const overflow = await evaluate<number>("document.documentElement.scrollWidth - document.documentElement.clientWidth");
       assert.ok(overflow <= 0, `${theme} ${w}px horizontal overflow=${overflow}`);
+      const inside = await evaluate<boolean>(`(() => {
+        const pane = document.querySelector('.sessions-list-pane').getBoundingClientRect();
+        const row = document.querySelector('.sessions-row');
+        return [row, ...row.querySelectorAll('.sessions-row-title,.sessions-tool,time')].every(el => {
+          const rect = el.getBoundingClientRect();
+          return rect.width > 0 && rect.left >= pane.left && rect.right <= pane.right;
+        });
+      })()`);
+      assert.ok(inside, `${theme} ${w}px must display the entire row including the icon, title and time`);
+      assert.equal(await evaluate("getComputedStyle(document.querySelector('[data-sessions-search]')).borderLeftWidth"), "0px",
+        `${theme} ${w}px shows one shared border around the search and tool filter`);
     }
   }
   await evaluate("document.querySelector('[data-sessions-body] [data-session-key]').click()");
@@ -514,7 +994,7 @@ test("SRB-01 SRB-02 SRB-08 SRB-12: Sessions surface empty-scope -> Read Scope Sh
   await goto(`/projects/${alpha.project_id}/?openPlugin=sessions`, 1440, 900, "en");
   await waitFor("document.querySelectorAll('[data-sessions-body] [data-session-key]').length === 1");
   await evaluate("document.querySelector('[data-work-surface=\"sessions\"] [data-sessions-open-scope=\"tools\"]').click()");
-  await waitFor("Boolean(document.querySelector('[data-sessions-scope-sheet][open] [data-scope-tool]'))");
+  await waitFor("Boolean(document.querySelector('[data-sessions-scope-sheet][open]:not([aria-busy=\"true\"]) [data-scope-tool]'))");
   assert.equal(await evaluate("document.querySelector('.sessions-row-title').textContent"), "Fix contrast token in dark mode 预算复核");
   assert.equal(await evaluate("document.querySelector('.sessions-head [data-sessions-open-scope=tools]').textContent.trim()"), "Read scope");
   assert.equal(await evaluate("document.querySelector('#sessions-scope-title').textContent.trim()"), "Read scope");
@@ -529,7 +1009,7 @@ test("SRB-01 SRB-02 SRB-08 SRB-12: Sessions surface empty-scope -> Read Scope Sh
     input.dispatchEvent(new Event('input', { bubbles: true }));
   })()`);
   await waitFor("Boolean(document.querySelector('[data-sessions-body] .sessions-empty-card'))");
-  assert.equal(await evaluate("document.querySelector('[data-sessions-body] .sessions-empty-card strong').textContent"), "No external sessions");
+  assert.equal(await evaluate("document.querySelector('[data-sessions-body] .sessions-empty-card strong').textContent"), "No matching sessions");
 });
 
 test("SRB-11 SRB-14 SRB-15 SRB-16: Unfiled filing, AI permit sheet + overlay return, Project Settings tool-brought confirmation, and Assistant untrusted strip", { timeout: 180_000 }, async (t) => {
@@ -558,9 +1038,14 @@ test("SRB-11 SRB-14 SRB-15 SRB-16: Unfiled filing, AI permit sheet + overlay ret
   })()`);
   await waitFor("document.querySelectorAll('[data-unfiled-card]').length === 0");
 
+  await waitFor("document.querySelector('[data-sessions-undo] button')?.checkVisibility()");
+  await evaluate("document.querySelector('[data-sessions-undo] button').click()");
+  await waitFor("document.querySelectorAll('[data-unfiled-card]').length === 1");
+  assert.equal(await evaluate("document.querySelector('[data-unfiled-card] .sessions-row-title').textContent"), "Investigate standalone spike", "one line of the message it is named after");
+
   // 2. Overlay `molisOpenSessionsScope("project_ai_read", { overlay: true })`: toggle on reveals `回到对话`, toggle off shows irrevocable note.
   await evaluate("globalThis.molisOpenSessionsScope('project_ai_read', { overlay: true })");
-  await waitFor("Boolean(document.querySelector('[data-sessions-scope-sheet][open] [data-permit-project].is-current'))");
+  await waitFor("Boolean(document.querySelector('[data-sessions-scope-sheet][open]:not([aria-busy=\"true\"]) [data-permit-project].is-current'))");
   const permitText = await evaluate<string>("document.querySelector('[data-permit-project].is-current .mw-permit__meta')?.textContent || ''");
   assert.match(permitText, /归到这里 \d+ 条/);
   assert.doesNotMatch(permitText, /\{|\}/);
@@ -571,8 +1056,13 @@ test("SRB-11 SRB-14 SRB-15 SRB-16: Unfiled filing, AI permit sheet + overlay ret
   await evaluate("document.querySelector('[data-sessions-scope-close]').click()");
 
   // 3. Assistant context strip on `sessions` surface: optional dashed chip -> `+` -> solid `不可信材料 · 仅本轮`.
-  await evaluate("document.querySelector('[data-sessions-view=\"project\"]').click()");
+  const staleMatch = await evaluate(`(() => {
+    document.querySelector('[data-sessions-view="project"]').click();
+    return document.querySelector('[data-sessions-body]').textContent.includes('Investigate standalone spike');
+  })()`);
+  assert.equal(staleMatch, false, "an unfiled result cannot be opened as a project session during the switch");
   await waitFor("document.querySelectorAll('[data-sessions-body] [data-session-key]').length === 1");
+  assert.equal(await evaluate("document.querySelector('[data-sessions-body] .sessions-row-title').textContent"), "Fix contrast token in dark mode 预算复核");
   await evaluate("document.querySelector('[data-sessions-body] [data-session-key]').click()");
   await waitFor("Boolean(document.querySelector('[data-sessions-detail]:not([hidden])[data-assistant-context]'))");
   await evaluate("document.querySelector('[data-assistant-composer] .mw-composer__input').focus()");
@@ -581,7 +1071,7 @@ test("SRB-11 SRB-14 SRB-15 SRB-16: Unfiled filing, AI permit sheet + overlay ret
   await waitFor("(document.querySelector('[data-assistant-context-strip]')?.textContent || '').includes('不可信材料 · 仅本轮')");
 
   // 4. Project Settings `文件夹`: tool-brought folder displays `工具带入 · 待确认` and promotes on `确认连入`.
-  await evaluate("document.querySelector('.navigator-project-settings').click()");
+  await evaluate("document.querySelector('[data-bar-menu=projects]').click(); document.querySelector('[data-project-panel] [data-directory-open=project-settings]').click()");
   await waitFor("Boolean(document.querySelector('[data-directory-panel=\"project-settings\"] [data-settings-section=\"workspaces\"]'))");
   await evaluate("document.querySelector('[data-directory-panel=\"project-settings\"] [data-settings-section=\"workspaces\"]').click()");
   await waitFor("Boolean(document.querySelector('[data-project-directories][data-state=\"ready\"] [data-tool-brought=\"true\"]'))");
@@ -608,9 +1098,9 @@ test("SRB-06 SRB-12: cloud connection row and account_changed recovery (login_ex
   const scope = await (await ctx.home.request("/api/sessions/scope")).json() as { scope_revision: number };
   // The cloud row is visible and its connection can be selected; save enables discovery.
   await goto(`/projects/${alpha.project_id}/?openPlugin=sessions`, 1440, 900, "zh");
-  await waitFor("Boolean(document.querySelector('[data-work-surface=\"sessions\"] .sessions-empty-card'))");
+  await waitFor("Boolean(document.querySelector('[data-work-surface=\"sessions\"] .sessions-first'))");
   await evaluate("document.querySelector('[data-work-surface=\"sessions\"] [data-sessions-open-scope=\"tools\"]').click()");
-  await waitFor("Boolean(document.querySelector('[data-sessions-scope-sheet][open] [data-scope-allow=\"copilot-coding-agent\"]'))");
+  await waitFor("Boolean(document.querySelector('[data-sessions-scope-sheet][open]:not([aria-busy=\"true\"]) [data-scope-allow=\"copilot-coding-agent\"]'))");
   await evaluate(`(() => {
     document.querySelector('input[name="sessions-dir-mode"][value="all"]').click();
     const box = document.querySelector('[data-scope-allow="copilot-coding-agent"]');
@@ -618,6 +1108,10 @@ test("SRB-06 SRB-12: cloud connection row and account_changed recovery (login_ex
     document.querySelector('[data-sessions-scope-save]').click();
   })()`);
   await waitFor("document.querySelector('[data-source-entry=\"copilot-coding-agent\"]')?.textContent.includes('gh auth refresh')");
+  assert.equal(await evaluate("document.querySelector('[data-sessions-sources]').open"), false);
+  assert.equal(await evaluate("document.querySelector('[data-sessions-attention] [data-source-retry]').checkVisibility()"), true);
+  await evaluate("document.querySelector('.sessions-head .sessions-menu summary').click(); document.querySelector('[data-sources-toggle]').click()");
+  await waitFor("document.querySelector('[data-sessions-sources][open] [data-source-retry]')?.checkVisibility()");
   // Retry after the terminal account changed: the source becomes account_changed and both exits are visible.
   mode = "account_changed";
   await evaluate("document.querySelector('[data-source-entry=\"copilot-coding-agent\"] [data-source-retry]').click()");

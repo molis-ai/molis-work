@@ -1,3 +1,4 @@
+import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { feedErrors } from "./contract/feed.js";
 import type { SignalCommands } from "./contract/signals.js";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
@@ -6,10 +7,11 @@ import type { PluginConnectionsClient } from "@molis-ai/molis-work-contracts/pla
 import type { PluginConnectorSourceClient } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
 import type { ConnectorHostApi, ConnectorRawEvent } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { listenerErrors } from "./store/listener.js";
-import type { ConnectorAuthStatus } from "./connector-auth-status.js";
+import type { ConnectorAuthStatus } from "./source-sync-support.js";
 import type { FeedApplication } from "./application.js";
+import type { FeedInboxActionPorts } from "./inbox-actions.js";
 import { FeedConnectorSync } from "./connector-sync.js";
-import { accountSyncKind, connectorSlotOf, integrationKeyOf } from "./integration-key.js";
+import { accountSyncKind, connectorSlotOf, integrationKeyOf } from "./helpers.js";
 import type { FeedSourceRecord } from "./projection.js";
 import { ListenerHost, readListenerCheckpoint, type FeedRawEventAdapter, type FeedSql } from "./store/index.js";
 
@@ -18,13 +20,14 @@ import { ListenerHost, readListenerCheckpoint, type FeedRawEventAdapter, type Fe
 // platform reads that binding and pulls through the Home's integration, and Feed never holds a connection, a credential or a token reference.
 // The listener is the Host's own (`ListenerHost`); what changes is the connector under it and that every write after a wait is a commit.
 
-export interface RuntimeConnectorServices {
+interface RuntimeConnectorServices {
   readonly connector: PluginConnectorSourceClient;
   readonly connections: PluginConnectionsClient;
 }
 
-export interface RuntimeConnectorSyncPorts {
+interface RuntimeConnectorSyncPorts {
   readonly feed: FeedApplication;
+  readonly caller: ActionCallContext;
   readonly projectId: string;
   readonly sql: FeedSql;
   readonly signals: SignalCommands;
@@ -35,7 +38,7 @@ export interface RuntimeConnectorSyncPorts {
   appendEvent(projectId: string, sourceId: string, type: string, reason: string, payload: Record<string, unknown>): void;
 }
 
-const unavailable = (): never => { throw pluginErrors.integration_unavailable("Runtime 里的 Feed 不直接使用连接器"); };
+const unavailable = (): never => { throw pluginErrors.integration_unavailable("Direct connector access is unavailable in the Feed runtime", { key: "common.error.unavailable" }); };
 
 /** A connector host that pulls through the platform: `invoke` is the only part a listener uses. */
 function platformConnector(services: RuntimeConnectorServices, source: FeedSourceRecord, slot: string, integration_id: string, signal: AbortSignal | undefined): ConnectorHostApi {
@@ -58,7 +61,7 @@ export function createRuntimeConnectorSync(ports: RuntimeConnectorSyncPorts): Fe
   // The name the person gave the account, read when a sync starts and written to the source with the sync's result.
   const labels = new Map<string, string>();
   return new FeedConnectorSync({
-    feed: ports.feed, acquireSync: ports.acquireSync, commit: ports.commit, appendEvent: ports.appendEvent, transaction: operation => operation(),
+    feed: ports.feed, caller: ports.caller, acquireSync: ports.acquireSync, commit: ports.commit, appendEvent: ports.appendEvent, transaction: operation => operation(),
     connectionAuthority(source) {
       const slot = connectorSlotOf(source);
       let original: string | undefined;
@@ -68,12 +71,12 @@ export function createRuntimeConnectorSync(ports: RuntimeConnectorSyncPorts): Fe
         const now = await services.connections.describe(slot, source.source_id);
         const mark = JSON.stringify([now.bound, now.state ?? null, now.display_name ?? null, now.origin ?? null]);
         original ??= mark;
-        if (mark !== original) throw feedErrors.source_connection_changed("账号连接已断开或改变，请重新确认来源账号后拉取");
+        if (mark !== original) throw feedErrors.source_connection_changed("Source account binding changed during pull", { key: "feed.error.source-connection-changed" });
       };
     },
     async createListener(source, afterAccepted, checked) {
       const slot = connectorSlotOf(source), integration_id = integrationKeyOf(source);
-      if (slot === null || integration_id === null) throw pluginErrors.integration_unavailable(`来源 ${source.source_id} 没有可用的账号集成`);
+      if (slot === null || integration_id === null) throw pluginErrors.integration_unavailable(`Source ${source.source_id} has no account integration`, { key: "common.error.unavailable" });
       const { adapter } = await services.connector.open(slot, integration_id);
       const described = await services.connections.describe(slot, source.source_id);
       if (described.display_name) labels.set(source.source_id, described.display_name);
@@ -82,6 +85,7 @@ export function createRuntimeConnectorSync(ports: RuntimeConnectorSyncPorts): Fe
       return {
         run: (operationId, mode, execution) => new ListenerHost(ports.sql, platformConnector(services, source, slot, integration_id, execution?.signal), ports.signals, {
           commit: checked ?? ports.commit,
+          ownsSourceLease: true,
           afterSignalAccepted: (event, receipt) => afterAccepted(providerItemOf(event.payload), receipt.signal, event.occurred_at),
         }).run({ ...execution, project_id: projectId, source_id: source.source_id, connection_id: `source:${source.source_id}`, operation_id: operationId,
           adapter: raw, intent: { sync_mode: mode } }),
@@ -99,6 +103,7 @@ const KINDS: ReadonlySet<unknown> = new Set(["message", "notification", "issue",
 const PRIORITIES: ReadonlySet<unknown> = new Set(["low", "medium", "high", "urgent"]);
 const text = (value: unknown): string | undefined => typeof value === "string" ? value : undefined;
 
+// R8 L5 structural DoS guardrails for attention detail JSON payloads.
 const ATTENTION_DETAIL_MAX_KEYS = 32;
 const ATTENTION_DETAIL_MAX_ARRAY = 32;
 const ATTENTION_DETAIL_MAX_STRING = 500;
@@ -190,7 +195,7 @@ const attentionOf = (value: unknown): IntegrationProviderItem["attention"] => {
 /** The provider's item as the integration put it in the raw event's payload; a payload without the fields every item has is not one. */
 export function providerItemOf(payload: ConnectorRawEvent["payload"]): IntegrationProviderItem {
   const { externalId, title, summary, kind, priority, tags } = payload;
-  if (typeof externalId !== "string" || typeof title !== "string" || typeof summary !== "string") throw listenerErrors.delivery_failed("连接器事件缺少消息的必要字段");
+  if (typeof externalId !== "string" || typeof title !== "string" || typeof summary !== "string") throw listenerErrors.delivery_failed("Connector event lacks required item fields", { key: "common.error.invalid" });
   const body = text(payload.body), url = text(payload.url), occurredAt = text(payload.occurredAt), author = text(payload.author), attention = attentionOf(payload.attention);
   return { externalId, title, summary,
     ...(typeof payload.sourceCreatedAt === "string" ? { sourceCreatedAt: payload.sourceCreatedAt } : {}),
@@ -202,16 +207,19 @@ export function providerItemOf(payload: ConnectorRawEvent["payload"]): Integrati
 }
 
 /** Whether an account source may be read now: the person bound an account to it and it still works. A public source needs none. */
-export function authorizeRuntimeSource(connections: PluginConnectionsClient | undefined) {
-  return async (source: FeedSourceRecord): Promise<{ authorized: boolean; reason?: string }> => {
+export function authorizeRuntimeSource(connections: PluginConnectionsClient | undefined): FeedInboxActionPorts["authorize"] {
+  return async source => {
     const lifecycle = source.config._molis_work_lifecycle as { deleted_at?: string } | undefined;
-    if (!source.enabled || source.status !== "active" || lifecycle?.deleted_at) return { authorized: false, reason: "来源已暂停、断开或移除" };
+    if (!source.enabled || source.status !== "active" || lifecycle?.deleted_at) return { authorized: false, reason: "Source is inactive or removed", text_key: "feed.error.source-inactive" };
     if (["manual", "public_source"].includes(source.sync_kind)) return { authorized: true };
     const slot = connectorSlotOf(source);
-    if (slot === null || !connections) return { authorized: false, reason: "来源连接暂不可用" };
+    if (slot === null || !connections) return { authorized: false, reason: "Source connection service is unavailable", text_key: "common.error.unavailable" };
     const account = await connections.describe(slot, source.source_id);
-    if (!account.bound) return { authorized: false, reason: "来源缺少当前有效的账号连接" };
-    return account.state === "connected" ? { authorized: true } : { authorized: false, reason: account.state === "disconnected" ? "连接已断开" : "账号需要重新授权" };
+    if (!account.bound) return { authorized: false, reason: "Source has no account binding", text_key: "feed.sources.choose-account-connection" };
+    if (account.state === "connected") return { authorized: true };
+    return account.state === "disconnected"
+      ? { authorized: false, reason: "Source account is disconnected", text_key: "feed.error.account-disconnected" }
+      : { authorized: false, reason: "Source account requires reauthorization", text_key: "feed.error.account-authorization" };
   };
 }
 

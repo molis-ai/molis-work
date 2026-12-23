@@ -1,3 +1,4 @@
+import { pageText } from "./fixtures/page-text.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -32,7 +33,7 @@ for (const graph of [
   { types: ["part_of", "part_of", "part_of"], code: "goals.planning.part_of_cycle" },
   { types: ["depends_on", "depends_on", "depends_on"], code: "goals.planning.dependency_cycle" },
   { types: ["part_of", "part_of", "depends_on"], code: "goals.planning.execution_cycle" },
-] as const) test(`W2-18-GOALS-01/02 restore refuses ${graph.code} atomically and the same request recovers after a graph correction`, async t => {
+] as const) test(`W2-18-GOALS-01/02 restore isolates ${graph.code} without deadlocking the Goal and rolls back atomically on event write failure`, async t => {
   const home = await mkdtemp(join(tmpdir(), "goal-restore-cycle-"));
   const project = await withCatalog({ homeDirectory: home }, async c => { const created = await c.createProject({ display_name: "Restore graph", actor_id: "user" }); c.addProjectPlugin({ project_id: created.project_id, plugin_id: builtinPluginUuid("goals"), actor_id: "user" }); return created; });
   const ref = molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });
@@ -58,24 +59,29 @@ for (const graph of [
     };
   });
   const before = await state(), restore = { goal_id: "A", trashed: false, reason: "Restore the original Goal", idempotency_key: "restore-A" };
-  await assert.rejects(actions.invoke(goalsActions.trash, restore), { code: graph.code });
-  assert.deepEqual(await state(), before);
-  assert.ok((await actions.invoke(goalsActions.trashed, {})).items.some(goal => goal.goal_id === "A"));
-  await host.closeProject(ref);
-  assert.deepEqual(await state(), before, "reopening the real database retains the rejected transaction");
-  await assert.rejects(actions.invoke(goalsActions.trash, restore), { code: graph.code });
-  assert.deepEqual(await state(), before);
-  await host.withProject(ref, r => goalApplicationOf(r).goals.commands.deactivateRelation(project.project_id, { relation_id: currentEdge.relation_id, reason: "Remove the conflicting current edge" }, { actor_id: caller.actor_id, idempotency_key: "correct-B-C" }));
-  const corrected = await state();
   await host.withProject(ref, r => goalApplicationOf(r).goalsStore.db.exec("CREATE TRIGGER reject_restore BEFORE INSERT ON events WHEN NEW.type = '1bb0edb2-133e-4ec8-a8aa-f6461b1ba891:goal.restored_from_trash' BEGIN SELECT RAISE(ABORT, 'injected restore append failure'); END"));
   await assert.rejects(actions.invoke(goalsActions.trash, restore), /injected restore append failure/);
-  assert.deepEqual(await state(), corrected, "an owner event failure rolls back both restored edges and the Goal");
+  assert.deepEqual(await state(), before, "an owner event failure rolls back both the restored acyclic edge and the Goal");
   await host.withProject(ref, r => goalApplicationOf(r).goalsStore.db.exec("DROP TRIGGER reject_restore"));
   const restored = await actions.invoke(goalsActions.trash, restore);
   assert.equal(restored.goal.trashed_at, null); assert.equal(restored.replayed, false);
-  assert.deepEqual([...restored.restored_relation_ids].sort(), [ca.relation_id, ab.relation_id].sort());
-  assert.deepEqual(restored.pending_relation_ids, []);
+  assert.equal((await actions.invoke(goalsActions.trashed, {})).items.some(goal => goal.goal_id === "A"), false);
+  assert.equal(restored.restored_relation_ids.length, 1);
+  assert.equal(restored.pending_relation_ids.length, 1);
+  assert.deepEqual([...restored.restored_relation_ids, ...restored.pending_relation_ids].sort(), [ca.relation_id, ab.relation_id].sort());
+  const [restoredId] = restored.restored_relation_ids;
+  const [isolatedId] = restored.pending_relation_ids;
   const after = await state();
+  const relById = new Map(after.graph.relations.map(rel => [rel.relation_id, rel]));
+  assert.equal(relById.get(restoredId!)?.state, "active");
+  assert.equal(relById.get(isolatedId!)?.state, "inactive");
+  assert.equal(relById.get(currentEdge.relation_id)?.state, "active");
+  const trashRelById = new Map((after.relations as Array<{ relation_id: string; restored_at: string | null }>).map(row => [row.relation_id, row]));
+  assert.ok(trashRelById.get(restoredId!)?.restored_at);
+  assert.equal(trashRelById.get(isolatedId!)?.restored_at, null);
+  assert.deepEqual(await host.withProject(ref, r => goalApplicationOf(r).goals.planning.validateBoardGraph(project.project_id).issues), [], "active graph remains acyclic after isolating cyclic historical edge");
+  await host.closeProject(ref);
+  assert.deepEqual(await state(), after, "reopening the real database retains the restored Goal and isolated cyclic edge");
   assert.equal((await actions.invoke(goalsActions.trash, restore)).replayed, true);
   assert.deepEqual(await state(), after, "retry records no duplicate restore event or relation change");
 });
@@ -87,7 +93,7 @@ test("lifecycle actions preserve old receipts, active Goal, relations, history, 
   const ref = molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });
   const denied = new Set<string>();
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null, actionAvailability: (_caller, action) =>
-    denied.has(action.capability_id) ? { available: false, code: "actions.plugin_disabled", reason: "Lifecycle disabled" } : { available: true } });
+    denied.has(action.capability_id) ? { available: false, code: "actions.plugin_disabled", reason: "Lifecycle disabled", text_key: "common.error.plugin-disabled" } : { available: true } });
   const caller: ActionCallContext = { actor_id: "runtime:lifecycle", project_id: project.project_id, audience: "agent", principal: { kind: "assistant" }, permissions: ["goals:read", "goals:write"] };
   const client = host.actionClient(ref), bound = bindActionClient(client, () => caller);
   const snapshot = () => host.withProject(ref, r => boardSnapshot(r.store, project.project_id));
@@ -180,7 +186,7 @@ test("Web lifecycle routes obey live policy and the user's confirmation", async 
   const ref = molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });
   const denied = new Set<string>();
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null, actionAvailability: (_caller, action) =>
-    denied.has(action.capability_id) ? { available: false, code: "actions.plugin_disabled", reason: "Lifecycle disabled" } : { available: true } });
+    denied.has(action.capability_id) ? { available: false, code: "actions.plugin_disabled", reason: "Lifecycle disabled", text_key: "common.error.plugin-disabled" } : { available: true } });
   const token = "lifecycle-control-token-0123456789";
   const server = createMolisWorkWebServer({ homeDirectory: home, localHost: host, controlToken: token });
   const bound = bindActionClient(host.actionClient(ref), () => ({ actor_id: "user", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: project.project_id, permissions: ["goals:read", "goals:write"] }));
@@ -197,7 +203,11 @@ test("Web lifecycle routes obey live policy and the user's confirmation", async 
     const trash = { trashed: true };
     for (const [path, action, body] of [["/active", goalsActions.active, {}], ["/archive", goalsActions.archive, { archived: true }], ["/trash", goalsActions.trash, trash]] as const) {
       denied.add(action.capability_id);
-      const response = await request(path, body); assert.equal(response.status, 403); assert.match(await response.text(), /Lifecycle disabled/);
+      const response = await request(path, body); assert.equal(response.status, 403);
+      // The refusal's own reason never reaches the person: the body carries the shared words for the code.
+      const refusal = await response.json() as { error: string; code: string };
+      assert.equal(refusal.code, "actions.plugin_disabled");
+      assert.equal(refusal.error, pageText("zh")("common.error.plugin-disabled"));
     }
     denied.clear();
     const saved = await request("/trash", trash); assert.equal(saved.status, 200);

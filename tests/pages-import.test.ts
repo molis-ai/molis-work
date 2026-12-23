@@ -103,7 +103,7 @@ test("Pages 导入的文件夹隔离：别的项目的文件夹被拒绝，且�
       const foreignFolder = elsewhere.createFolder({ title: "其他项目" });
       await assert.rejects(() => post(store, "/api/pages/import", {
         files: FILES, selected_keys: [prepared.documents[0].key], request_id: randomUUID(), folder_id: foreignFolder.id,
-      }), /找不到这个文件夹/u);
+      }), { code: "pages.not_found", text_key: "pages.error.folder-not-found" });
       assert.equal(store.list().length, 0);
       assert.equal(elsewhere.list().length, 0);
       elsewhere.close();
@@ -138,7 +138,7 @@ test("Pages 整批创建失败会回滚，失败请求可用相同标识重试",
         request_id: randomUUID(), request_hash: "a".repeat(64),
         documents: [{ title: "第一篇", body: bodyOf("第一篇") }, { title: "第二篇", body: { type: "paragraph" } as never }],
       };
-      assert.throws(() => store.importDocuments(batch), /正文须是文档对象/u);
+      assert.throws(() => store.importDocuments(batch), { code: "pages.invalid", kind: "invalid", text_key: "common.error.invalid" });
       assert.deepEqual(store.list(), [existing]);
       const retried = store.importDocuments({ ...batch, documents: [{ title: "第一篇", body: bodyOf("第一篇") }] });
       assert.equal(retried.length, 1);
@@ -206,7 +206,8 @@ test("Pages 同一导入标识更改文件、选择或文件夹都会冲突，�
       ];
       for (const alternate of alternatives) {
         await assert.rejects(() => post(store, "/api/pages/import", alternate), (error: unknown) => {
-          assert.equal(actionErrorResponse(error).status, 409);
+          const { status, body } = actionErrorResponse(error);
+          assert.deepEqual([status, body.code, body.text_key], [409, "pages.unavailable", "pages.error.import-changed"]);
           return true;
         });
         assert.deepEqual(store.list(), before);
@@ -227,7 +228,7 @@ test("Pages 导入已删除文档的旧请求不会把文档重新创建", async
       await assert.rejects(() => post(store, "/api/pages/import", input), (error: unknown) => {
         const result = actionErrorResponse(error);
         assert.equal(result.status, 409, "已完成的导入不能被当作初次输入错误而重新创建");
-        assert.match(result.body.error, /导入已完成.*部分文档已删除.*不会重新创建/u);
+        assert.deepEqual([result.body.code, result.body.text_key], ["pages.unavailable", "pages.error.import-removed"]);
         return true;
       });
       assert.deepEqual(store.list(), [documents[1]]);

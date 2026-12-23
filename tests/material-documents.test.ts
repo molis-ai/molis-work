@@ -8,12 +8,14 @@ import { join } from "node:path";
 import { ActionError, bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { contextFileSkip } from "@molis-ai/molis-work-contracts/services/materials";
 import { ActionService } from "@molis-ai/molis-work-kernel";
-import { createPagesActionHandlers, createPagesContentHandlers, ownPagesStores, pagesActions, pagesManifest, PAGES_ACTION_PERMISSIONS, preparePagesImport } from "@molis-ai/molis-work-plugin-pages";
+import { createPagesActionHandlers, createPagesContentHandlers, pagesActions, pagesManifest, PAGES_ACTION_PERMISSIONS, preparePagesImport } from "@molis-ai/molis-work-plugin-pages";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
-import { readMaterialDocuments, readMaterialUploads } from "../apps/local-host/dist/material-documents.js";
+import { readMaterialUploads } from "@molis-ai/molis-work-service-materials";
+import { readMaterialDocuments } from "@molis-ai/molis-work-service-materials/testing";
 import { actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
+import { callStores } from "./fixtures/call-stores.js";
 
-const { zipSync } = createRequire(new URL("../apps/local-host/package.json", import.meta.url))("fflate") as { zipSync(entries: Record<string, Uint8Array>, options?: { level: number }): Uint8Array };
+const { zipSync } = createRequire(new URL("../horizontal/materials/package.json", import.meta.url))("fflate") as { zipSync(entries: Record<string, Uint8Array>, options?: { level: number }): Uint8Array };
 const docx = () => zipSync({
   "[Content_Types].xml": Buffer.from('<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/></Types>'),
   "word/document.xml": Buffer.from('<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:rPr><w:b/></w:rPr><w:t>保留事实</w:t></w:r></w:p></w:body></w:document>'),
@@ -29,7 +31,7 @@ test("the shared document reader returns semantic content; Pages separately owns
   const prepared = preparePagesImport(materials);
   assert.deepEqual(prepared.documents.map(document => document.key), ["document-1", "document-2"]);
   assert.equal(prepared.documents[1]!.title, "标题"); assert.match(JSON.stringify(prepared.documents[0]!.body), /"type":"strong"/);
-  assert.throws(() => preparePagesImport({ ...materials, documents: [{ ...materials.documents[0]!, coverage: { status: "partial", issues: [], truncated: true } }] }), /截断/);
+  assert.throws(() => preparePagesImport({ ...materials, documents: [{ ...materials.documents[0]!, coverage: { status: "partial", issues: [], truncated: true } }] }), { code: "pages.invalid", text_key: "pages.error.import-truncated", text_args: { name: "source.docx" } });
 });
 
 test("SLIM-20-L1 reads each of 105 selected documents", async () => {
@@ -52,13 +54,13 @@ test("DOCX/ZIP parsing cancellation and timeout release the real worker and do n
   const controller = new AbortController(), stopped = new Error("stop importing");
   const pending = readMaterialDocuments(source, { signal: controller.signal }); controller.abort(stopped);
   await assert.rejects(pending, error => error === stopped); assert.equal(ports(), initial);
-  await assert.rejects(readMaterialDocuments(source, { timeoutMs: 1 }), error => error instanceof ActionError && error.code === "material.timeout" && actionHttpStatus(error) === 502);
+  await assert.rejects(readMaterialDocuments(source, { timeoutMs: 1 }), error => error instanceof ActionError && error.code === "material.timeout" && error.text_key === "workbench.material-native.error.timeout" && actionHttpStatus(error) === 502);
   assert.equal(ports(), initial);
   assert.match((await readMaterialDocuments(source)).documents[0]!.content, /保留事实/); assert.equal(ports(), initial);
 });
 
 test("transport validation precedes parsing and BOM decoding is opt-in for document imports", async () => {
-  await assert.rejects(readMaterialUploads([{ file_name: "bad.txt", data_base64: "YR==" }]), /编码无效/);
+  await assert.rejects(readMaterialUploads([{ file_name: "bad.txt", data_base64: "YR==" }]), { code: "material.invalid_document", text_key: "workbench.material.error.invalid-upload", text_args: { name: "bad.txt" } });
   const utf16 = Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from("中文原文", "utf16le")]);
   const result = await readMaterialUploads([{ file_name: "export.txt", data_base64: utf16.toString("base64") }]);
   assert.equal(result.documents[0]!.content, "中文原文");
@@ -72,17 +74,18 @@ for (const mode of ["cancelled", "revoked", "replaced"] as const) for (const pre
     const home = await mkdtemp(join(tmpdir(), "pages-import-authority-")), store = openPagesStore(home, "a"), other = openPagesStore(home, "b"), service = new ActionService();
     const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
     let permitted = true, pause = true, controller = new AbortController();
+    const { stores, within } = callStores<typeof store>(run => run(store));
     const register = () => service.registerProvider({ provider: { provider_id: pagesManifest.plugin_uuid, title: "Pages", kind: "plugin", project_id: "a" },
-      definitions: pagesManifest.actions!, handlers: [...createPagesActionHandlers({ ...ownPagesStores(run => run(store)), modelAvailability: () => ({ available: false, code: "offline", reason: "unused" }),
+      definitions: pagesManifest.actions!, handlers: [...createPagesActionHandlers({ ...stores, modelAvailability: () => ({ available: false, code: "offline", reason: "unused" }),
         async prepareImport(files, caller) {
           const prepared = preparePagesImport(await readMaterialUploads(files.map(file => ({ file_name: file.name, data_base64: file.data })), { signal: caller.signal }));
           if (pause) { entered.resolve(); await release.promise; }
           return prepared;
         },
-      }), ...createPagesContentHandlers(bindActionClient(service, () => caller()))] });
+      }), ...createPagesContentHandlers(bindActionClient(service, () => caller()))].map(within) });
     let dispose = register(), pending: Promise<unknown> | undefined;
     const caller = (): ActionCallContext => ({ actor_id: "owner", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: "a", permissions: PAGES_ACTION_PERMISSIONS, signal: controller.signal,
-      validate_permissions() { if (!permitted) throw new ActionError("actions.revoked", "权限已撤销"); } });
+      validate_permissions() { if (!permitted) throw new ActionError("actions.revoked", "权限已撤销", { text_key: "" }); } });
     const files = [{ name: "source.docx", data: Buffer.from(docx()).toString("base64") }];
     const input = { files, selected_keys: ["document-1"], request_id: randomUUID() };
     try {
@@ -120,11 +123,12 @@ test("decoded archive text also obeys the aggregate output bound without returni
   }
   const bytes = zipSync({ "a.txt": text, "b.txt": text, "c.txt": text }, { level: 6 });
   assert.ok(bytes.length < 10 * 1024 * 1024);
-  await assert.rejects(readMaterialDocuments([{ file_name: "expanded.zip", bytes }]), /正文合计不能超过 20 MiB/);
+  await assert.rejects(readMaterialDocuments([{ file_name: "expanded.zip", bytes }]), { code: "material.extraction_failed", text_key: "workbench.material.error.text-size" });
 });
 
-test("contextFileSkip allows OOXML .xlsx and .pptx files while marking legacy .xls unreadable", () => {
+test("contextFileSkip takes Office files old and new, and marks the ones without a reader unreadable", () => {
   assert.equal(contextFileSkip("report.xlsx"), null);
   assert.equal(contextFileSkip("slides.pptx"), null);
-  assert.equal(contextFileSkip("legacy.xls"), "unreadable");
+  assert.equal(contextFileSkip("budget.xls"), null);
+  assert.equal(contextFileSkip("budget.numbers"), "unreadable");
 });

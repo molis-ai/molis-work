@@ -1,0 +1,174 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { AttentionDispositions } from "@molis-ai/molis-work-app-local-host";
+import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
+import { seedBoard } from "./fixtures/goal-application.js";
+import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
+import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
+
+// One Chrome for the file; each test still gets its own Home and browser context (#2459).
+const chrome = sharedGoalChrome();
+
+test("91B-2 Inbox: views and search share their counts, the list picks by keyboard, handling takes effect at once with undo, the reading page moves on, and a refused write leaves it as it was", { timeout: 150_000 }, async t => {
+  // An empty goal board, no sample goals: this project holds only the Feed messages below.
+  const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { projectPlugins: ["feed", "inbox"], chrome });
+  if (!b) return;
+  const { command, sessionId, origin, projectId, store } = b;
+  const inboxId = builtinPluginUuid("inbox");
+  const feed = createLocalFeedApplication(store.db);
+  const { source } = await createLocalFeedSourceService(store.db, projectId!).register({
+    kind: "configured", integration_id: "research-library", values: { repository: "molis-ai/research-library", research_source: "example-news" },
+  });
+  const seeded: Array<[string, "open" | "done" | "dismissed"]> = [
+    ["法务提醒：数据处理协议第 7 条需要重新确认", "open"], ["研究报告：中小团队 AI 工具采用率一年翻番", "open"],
+    ["供应商通知：12 月 28 日机房迁移", "open"], ["客户来信：希望下周三前拿到第二版报价", "open"],
+    ["发票抬头变更通知", "done"], ["市场活动邀约：年终设计沙龙", "dismissed"],
+  ];
+  const keys = new Map<string, { key: string; owner: string; id: string }>();
+  seeded.forEach(([title, status], index) => {
+    const { item } = feed.ingestItem({ source, externalId: "inbox-e2e-" + index, title, summary: title, body: null, occurredAt: new Date(Date.now() - (index + 1) * 3_600_000).toISOString(), attention: false });
+    const { entry } = feed.ensureInboxEntryForFeedItem(projectId!, item.item_id, "manual");
+    if (status !== "open") feed.setInboxEntryStatus(projectId!, entry.entry_id, status);
+    keys.set(title, { key: attentionEntryKey(entry), owner: entry.owner_plugin_uuid, id: entry.entry_id });
+  });
+  /** The person's handling, as the platform records it (the owner's own row is not written). */
+  const handled = (title: string) => { const entry = keys.get(title)!; return new AttentionDispositions(store.db).get(projectId!, entry.owner, entry.id)?.status ?? "open"; };
+  const { click, evaluate, waitFor, frameCommand } = await pluginFrameBrowser(t, b, inboxId);
+  const press = async (key: string, code: string, keyCode: number, modifiers = 0) => {
+    await command("Input.dispatchKeyEvent", { type: key === "Enter" ? "keyDown" : "rawKeyDown", modifiers, key, code, windowsVirtualKeyCode: keyCode, ...(key === "Enter" ? { text: "\r" } : {}) }, sessionId);
+    await command("Input.dispatchKeyEvent", { type: "keyUp", modifiers, key, code, windowsVirtualKeyCode: keyCode }, sessionId);
+  };
+  const shownTitles = () => evaluate<string[]>("[...document.querySelectorAll('[data-inbox-row]')].filter(row => !row.hidden).map(row => row.dataset.frameAssetTitle)");
+  const counts = () => evaluate<string>("[...document.querySelectorAll('[data-inbox-view]')].map(button => button.textContent.trim()).join(' ')");
+  const focused = () => evaluate<string>("(document.activeElement?.closest('[data-inbox-row]')?.dataset.frameAssetTitle ?? '') + (document.activeElement?.matches('[data-inbox-done]') ? ' ✓' : '')");
+  const search = (value: string) => evaluate(`(() => { const field = document.querySelector('[data-inbox-search]'); field.focus(); field.value = ${JSON.stringify(value)}; field.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  const openDetail = (title: string) => `document.querySelector('[data-inbox-detail="${keys.get(title)!.key}"]:not([hidden])')?.checkVisibility()`;
+  const toast = "document.querySelector('[data-toast], [data-molis-host-toast]')";
+  /** The workbench's toast says it, with 撤销; the pointer rests on it so it stays while the page is checked (it pauses under the pointer). */
+  const toastSays = async (words: string) => {
+    await b.waitFor(`${toast}?.classList.contains('is-visible') && ${toast}.textContent.includes(${JSON.stringify(words)}) && ${toast}.querySelector('[data-toast-action]')`, 10_000);
+    const at = await b.evaluate<{ x: number; y: number }>(`(() => { const box = ${toast}.getBoundingClientRect(); return { x: box.x + 8, y: box.y + box.height / 2 }; })()`);
+    await command("Input.dispatchMouseEvent", { type: "mouseMoved", ...at }, sessionId);
+  };
+
+  await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
+  await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
+  await b.navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=${inboxId}` }, sessionId));
+  await waitFor("document.querySelectorAll('[data-inbox-row]').length === 6");
+  // Added in one moment, the entries keep Inbox's own order; the checks follow the order on the page.
+  const order = await shownTitles();
+  const [first, second] = order;
+
+  // 「待处理」 by default; every view says how many it holds; one list box, one Tab stop.
+  assert.deepEqual([...order].sort(), seeded.filter(([, status]) => status === "open").map(([title]) => title).sort());
+  assert.equal(await counts(), "待处理4 已处理1 已忽略1 全部6");
+  assert.deepEqual(await evaluate("[document.querySelector('[data-inbox-rows]').getAttribute('role'), document.querySelector('[data-inbox-rows]').getAttribute('aria-multiselectable')]"), ["listbox", "true"]);
+  await waitFor("[...document.querySelectorAll('[data-inbox-row]')].filter(row => !row.hidden && row.tabIndex === 0).length === 1");
+
+  // A search counts in every view; finding nothing here says where it is and goes there.
+  await search("发票");
+  await waitFor("!document.querySelector('[data-inbox-empty]').hidden");
+  assert.equal(await counts(), "待处理0 已处理1 已忽略0 全部1");
+  assert.deepEqual(await evaluate("['[data-inbox-empty-title]', '[data-inbox-empty-text]', '[data-inbox-empty-go]'].map(selector => document.querySelector(selector).textContent)"),
+    ["「待处理」里没有「发票」", "「已处理」里有 1 条。", "去「已处理」看 1 条"]);
+  assert.equal(await evaluate("document.querySelector('[data-inbox-search-clear]').hidden"), false);
+  await click("[data-inbox-empty-go]");
+  await waitFor("document.querySelector('[data-inbox-view=done]').getAttribute('aria-pressed') === 'true' && document.querySelector('[data-inbox-empty]').hidden");
+  assert.deepEqual(await shownTitles(), ["发票抬头变更通知"]);
+  assert.equal(await evaluate("[...document.querySelectorAll('[data-inbox-row]')].filter(row => !row.hidden).every(row => row.hasAttribute('data-dimmed'))"), true);
+  await search("");
+  await click("[data-inbox-view=open]");
+  await waitFor(`document.querySelectorAll('[data-inbox-row]:not([hidden])').length === 4`);
+
+  // Picking: Space, Shift+↓, ⌘/Ctrl+A, Esc; picking writes nothing.
+  await evaluate("document.querySelector('[data-inbox-row]:not([hidden])').focus()");
+  await press(" ", "Space", 32);
+  await waitFor("document.querySelector('[data-inbox-batch-count]')?.textContent === '已选 1 条'");
+  await press("ArrowDown", "ArrowDown", 40, 8);
+  await waitFor("document.querySelector('[data-inbox-batch-count]').textContent === '已选 2 条'");
+  await press("a", "KeyA", 65, 2);
+  await waitFor("document.querySelector('[data-inbox-batch-count]').textContent === '已选 4 条'");
+  // A search narrows the batch too. Clearing the search cannot put unseen entries back into that batch.
+  await search(second);
+  assert.deepEqual(await shownTitles(), [second]);
+  await search("");
+  assert.deepEqual(await shownTitles(), order);
+  assert.deepEqual(await evaluate("[...document.querySelectorAll('[data-inbox-row][aria-selected=true]')].map(row => row.dataset.frameAssetTitle)"), [second]);
+  assert.equal(await evaluate("document.querySelector('[data-inbox-batch-count]').textContent"), "已选 1 条");
+  await evaluate("document.querySelector('[data-inbox-row][aria-selected=true]').focus()");
+  await press("Escape", "Escape", 27);
+  await waitFor("document.querySelector('[data-inbox-batch]').hidden && !document.querySelector('[data-inbox-row][aria-selected=true]')");
+  assert.equal(handled(first), "open");
+
+  // The row's mark: → reaches it, Enter handles the entry; the row leaves 「待处理」 with the keyboard on the next one's mark.
+  await evaluate("document.querySelector('[data-inbox-row]:not([hidden])').focus()");
+  await press("ArrowRight", "ArrowRight", 39);
+  assert.equal(await focused(), first + " ✓");
+  await press("Enter", "Enter", 13);
+  await toastSays(`已处理「${first}」`);
+  await waitFor("document.querySelectorAll('[data-inbox-row]:not([hidden])').length === 3");
+  assert.equal(handled(first), "done");
+  assert.equal(await focused(), second + " ✓");
+  assert.equal(await counts(), "待处理3 已处理2 已忽略1 全部6");
+  // 撤销 on the workbench's toast puts it back where it was.
+  await b.click("[data-toast-action]");
+  await waitFor(`document.querySelectorAll('[data-inbox-row]:not([hidden])').length === 4`);
+  assert.deepEqual(await shownTitles(), order);
+  assert.equal(handled(first), "open");
+
+  // The reading page: 1 / 4; its one primary is handling, at the foot under the text. (撤销 was pressed in the workbench: the
+  // keyboard comes back into the page with a press there.)
+  await click("[data-inbox-view=open]");
+  await evaluate("document.querySelector('[data-inbox-row]:not([hidden])').focus()");
+  await press("Enter", "Enter", 13);
+  await waitFor(openDetail(first));
+  assert.equal(await evaluate("document.querySelector('[data-inbox-position]').textContent"), "1 / 4");
+  const detail = `[data-inbox-detail="${keys.get(first)!.key}"]`;
+  assert.deepEqual(await evaluate(`(() => {
+    const detail = document.querySelector('${detail}'), foot = detail.querySelector('.inbox-foot'), text = detail.querySelector('.inbox-scroll');
+    const primary = [...document.querySelectorAll('.mw-btn--primary')].filter(button => button.checkVisibility());
+    return [primary.map(button => button.dataset.inboxAction), foot.getBoundingClientRect().top >= text.getBoundingClientRect().bottom - 1,
+      Math.abs(foot.getBoundingClientRect().bottom - document.querySelector('[data-inbox-stage-workspace]').getBoundingClientRect().bottom) <= 1,
+      detail.querySelector('[data-inbox-action=dismissed]').classList.contains('mw-btn--secondary')];
+  })()`), [["done"], true, true, true]);
+  assert.equal(await evaluate("document.activeElement?.tagName"), "H1");
+  // Handling it opens the next one waiting, in the same view; 撤销 brings back the page of the one handled.
+  await click(`${detail} [data-inbox-action=done]`);
+  await waitFor(`${openDetail(second)} && document.querySelector('[data-inbox-position]').textContent === '1 / 3'`);
+  assert.equal(handled(first), "done");
+  await toastSays(`已处理「${first}」`);
+  await b.click("[data-toast-action]");
+  await waitFor(`${openDetail(first)} && document.querySelector('[data-inbox-position]').textContent === '1 / 4'`);
+  assert.equal(handled(first), "open");
+
+  // Inbox refuses: nothing moves, the page says why, and the entry still waits.
+  const pattern = { patterns: [{ urlPattern: "*/entries/*/status*" }] };
+  await command("Fetch.enable", pattern, sessionId);
+  await frameCommand("Fetch.enable", pattern);
+  const refuse = b.on("Fetch.requestPaused", (params, session) => {
+    const answer = { requestId: params.requestId, errorReason: "ConnectionFailed" };
+    void (session && session !== sessionId ? frameCommand("Fetch.failRequest", answer) : command("Fetch.failRequest", answer, sessionId));
+  });
+  try {
+    await click(`${detail} [data-inbox-action=dismissed]`);
+    await waitFor(`!document.querySelector('${detail} [data-inbox-action-status]').hidden && document.querySelector('${detail} [data-inbox-action-status]').textContent.trim()`);
+    assert.equal(await evaluate(openDetail(first)), true);
+    assert.equal(handled(first), "open");
+  } finally {
+    refuse();
+    await command("Fetch.disable", {}, sessionId);
+    await frameCommand("Fetch.disable", {});
+  }
+
+  // Esc goes back to the list, onto the row that was open.
+  await evaluate(`document.querySelector('${detail} h1').focus()`);
+  await press("Escape", "Escape", 27);
+  await waitFor("document.querySelector('[data-inbox-stage-workspace]').hidden");
+  assert.equal(await focused(), first);
+  // 「全部」 says which rows were handled or ignored; they step back and keep their marks.
+  await click("[data-inbox-view=all]");
+  await waitFor("document.querySelectorAll('[data-inbox-row]:not([hidden])').length === 6");
+  assert.deepEqual((await evaluate<string[]>("[...document.querySelectorAll('[data-inbox-row][data-dimmed] .inbox-closed-tag')].map(tag => tag.checkVisibility() && tag.textContent)")).sort(), ["已处理", "已忽略"].sort());
+});

@@ -1,27 +1,84 @@
+import type {
+  IntegrationProviderItem,
+  IntegrationProviderPort,
+  IntegrationProviderSyncResult,
+} from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ConnectorCallControl } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { controlledConnectorFetch, parseRetryAfter } from "@molis-ai/molis-work-plugin-sdk";
-import { githubAccountIdentity, grantedScopes, type GithubAccountIdentity } from "./account-identity.js";
+import { dateArg } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { catalogAction } from "../../fallback-text.js";
+import { githubLocales } from "../../locale-files.js";
+import { serviceWords } from "../../provider-words.js";
+
+/** GitHub's own words (`providers/github/locales/`) in the reader's language, cycle-free. */
+export const { says: githubSays } = serviceWords("07f1ab23-3499-4e60-b804-8c6150d9c277", "github", githubLocales);
+
+export const githubConnectionLinks = [
+  { label: { key: "github.setup.create-a-personal-access-token" }, url: "https://github.com/settings/tokens/new?scopes=notifications,read:user&description=Molis%20Work" },
+  { label: { key: "github.setup.register-an-oauth-app" }, url: "https://github.com/settings/applications/new" },
+] as const;
+
+export const githubConnectionGuide = [
+  { kind: "oauth", support: "in_app", links: [{ label: { key: "github.guide.oauth-link" }, url: "https://github.com/settings/applications/new" }] },
+  { kind: "cli", support: "external", note: { key: "common.connector.cli-external" }, links: [{ label: { key: "github.guide.cli-link" }, url: "https://cli.github.com/manual/gh_auth_login" }] },
+  { kind: "token", support: "paste", note: { key: "github.guide.token-note" }, links: [githubConnectionLinks[0]] },
+  { kind: "mcp", support: "external", note: { key: "common.connector.mcp-external" }, links: [{ label: { key: "github.guide.mcp-link" }, url: "https://github.com/github/github-mcp-server" }] },
+] as const;
+
+/** Non-sensitive identity returned by the authenticated GitHub /user endpoint. */
+interface GithubAccountIdentity { login: string; account_id?: string }
+
+function parseAccountIdentity(raw: unknown): GithubAccountIdentity | undefined {
+  if (!raw || typeof raw !== "object" || !("login" in raw) || typeof raw.login !== "string" || !raw.login.trim()) return undefined;
+  const id = "id" in raw && typeof raw.id === "number" && Number.isSafeInteger(raw.id) && raw.id > 0 ? String(raw.id) : undefined;
+  return { login: raw.login.trim(), ...(id ? { account_id: id } : {}) };
+}
+
+function grantedScopes(response: Response): string[] {
+  return (response.headers.get("x-oauth-scopes") ?? "").split(",").map(scope => scope.trim()).filter(Boolean).sort();
+}
+
+/** Interpret GitHub notification cursor identity and the read-only source-sync authorization shown to users. */
+export function githubAccountPresentation(cursor: unknown, currentAccountLabel: string | null) {
+  if (!cursor || typeof cursor !== "object" || Array.isArray(cursor)) return null;
+  const record = cursor as Record<string, unknown>;
+  if (record.provider !== "github") return null;
+  const accountLabel = typeof record.account_login === "string" && record.account_login.trim()
+    ? `@${record.account_login.trim()}`
+    : currentAccountLabel;
+  const scopes = Array.isArray(record.granted_scopes)
+    ? record.granted_scopes.filter((scope): scope is string => typeof scope === "string" && Boolean(scope.trim()))
+    : [];
+  const authorizationKind = record.authorization_kind === "classic_pat_or_oauth_repo"
+    ? "classic_pat_or_oauth_repo"
+    : record.authorization_kind === "classic_pat_or_oauth_notifications"
+      ? "classic_pat_or_oauth_notifications"
+      : "unknown";
+  const scopeCopy = authorizationKind === "classic_pat_or_oauth_repo"
+    ? githubSays("github.account.scope-repo")
+    : authorizationKind === "classic_pat_or_oauth_notifications"
+      ? githubSays("github.account.scope-notifications")
+      : githubSays("github.account.scope-unknown");
+  return {
+    account_label: accountLabel,
+    scope: scopeCopy,
+    authorization: {
+      provider: "github",
+      kind: authorizationKind,
+      granted_scopes: scopes,
+      // Source sync reads only; separate write actions declare their own POST/PATCH scopes.
+      molis_work_http_methods: ["GET"],
+    },
+  };
+}
+
 /**
  * GitHub Connector — live mode by default.
  * Fixture mode is available only in an explicit test/fixture process.
  * Tokens never written to Item rows.
  * Live failures are closed typed results (no silent fixture fallback).
  */
-import {
-  integrationLiveFailure,
-  type IntegrationProviderItem,
-  type IntegrationProviderPort,
-  type IntegrationProviderSyncResult,
-} from "@molis-ai/molis-work-contracts/platform/plugin";
-
-type ConnectorHealth = Awaited<ReturnType<IntegrationProviderPort["health"]>>;
-type ConnectorIngestItem = IntegrationProviderItem;
-type ConnectorPort = IntegrationProviderPort;
-type ConnectorSyncFailure = Extract<IntegrationProviderSyncResult, { ok: false }>;
-type ConnectorSyncResult = IntegrationProviderSyncResult;
-type ConnectorSyncSuccess = Extract<IntegrationProviderSyncResult, { ok: true }>;
-
-const FIXTURE_ISSUES: ConnectorIngestItem[] = [
+const FIXTURE_ISSUES: IntegrationProviderItem[] = [
   {
     externalId: "gh-issue-1001",
     title: "Bug: null pointer in auth middleware",
@@ -62,6 +119,8 @@ export type GithubFetch = (
 
 const GITHUB_API_VERSION = "2026-03-10";
 const GITHUB_NOTIFICATIONS_URL = "https://api.github.com/notifications?all=false&participating=false&per_page=50";
+// R8 single-batch pagination checkpoint size so large GitHub notification backlogs commit safely instead of throwing and discarding fetched items.
+const GITHUB_NOTIFICATIONS_MAX_PAGES_PER_BATCH = 20;
 const GITHUB_ATTENTION_REASONS = new Set([
   "approval_requested",
   "assign",
@@ -80,6 +139,10 @@ interface GithubNotificationCursor {
   granted_scopes: string[];
   authorization_kind: "classic_pat_or_oauth_notifications" | "classic_pat_or_oauth_repo" | "unknown";
   last_modified?: string;
+  /** Last-Modified captured on page 1 of a multi-batch walk; promoted to last_modified once the final page commits. */
+  pending_last_modified?: string;
+  /** Next GitHub notifications page to fetch when a previous pull checkpointed mid-walk. */
+  next_page?: number;
   last_provider_updated_at?: string;
   poll_interval_seconds: number;
   next_poll_at: string;
@@ -90,7 +153,7 @@ interface GithubIdentity extends GithubAccountIdentity {
   scopes: string[];
 }
 
-function fixtureSuccess(items: ConnectorIngestItem[]): ConnectorSyncSuccess {
+function fixtureSuccess(items: IntegrationProviderItem[]): Extract<IntegrationProviderSyncResult, { ok: true }> {
   return {
     ok: true,
     mode: "fixture",
@@ -104,7 +167,7 @@ function fixtureSuccess(items: ConnectorIngestItem[]): ConnectorSyncSuccess {
 }
 
 export function createGithubProvider(opts?: {
-  fixture?: ConnectorIngestItem[];
+  fixture?: IntegrationProviderItem[];
   token?: string;
   resolveToken?: (control: ConnectorCallControl) => Promise<string | null | undefined>;
   /** Explicitly allow deterministic fixture responses (tests only). */
@@ -115,7 +178,7 @@ export function createGithubProvider(opts?: {
   fetchForCall?: (control: ConnectorCallControl) => GithubFetch;
   /** Injectable clock for polling and retry tests. */
   now?: () => Date;
-}): ConnectorPort {
+}): IntegrationProviderPort {
   const fixture = opts?.fixture ?? FIXTURE_ISSUES;
   const allowFixture = opts?.allowFixture ?? false;
   const resolveToken = (control: ConnectorCallControl) =>
@@ -129,7 +192,7 @@ export function createGithubProvider(opts?: {
 
   return {
     type: "github",
-    async health(control: ConnectorCallControl): Promise<ConnectorHealth> {
+    async health(control) {
       control.current();
       const fetchImpl = fetchFor(control);
       const token = await resolveToken(control);
@@ -139,33 +202,31 @@ export function createGithubProvider(opts?: {
           return {
             ok: false,
             status: "disconnected",
-            message: "GitHub 未绑定凭据",
-            action: "在设置中绑定 GitHub Token 或完成 Device Flow",
+            message: "GitHub credentials missing",
+            action: catalogAction("catalog.error.connect"),
           };
         }
         return {
           ok: true,
           status: "mock",
-          message:
-            "Fixture mode — bind token in Settings or set MOLIS_WORK_GITHUB_TOKEN",
-          action: "Settings › Service connections · PAT / Device Flow",
+          message: "Fixture mode — bind token in Settings or set MOLIS_WORK_GITHUB_TOKEN",
+          action: "Settings › External connections · PAT / Device Flow",
         };
       }
       if (!fetchImpl) {
-        return {
-          ok: true,
-          status: "connected",
-          message: "Token present but fetch unavailable",
-        };
+        return { ok: true, status: "connected", message: "Token present but fetch unavailable" };
       }
       try {
         const identity = await fetchGithubIdentity(fetchImpl, token, now());
         await control.beforeEffect(); control.current();
-        const scopeCopy = identity.scopes.length ? ` · scopes: ${identity.scopes.join(", ")}` : " · scope 将在首次通知拉取时验证";
+        const scopeCopy = identity.scopes.length
+          ? ` · ${githubSays("github.health.scopes", { scopes: identity.scopes.join(", ") })}`
+          : ` · ${githubSays("github.health.scope-pending")}`;
         return {
           ok: true,
           status: "connected",
-          message: `GitHub live as @${identity.login}${scopeCopy}`, account: { login: identity.login, ...(identity.account_id ? { account_id: identity.account_id } : {}) },
+          message: `GitHub live as @${identity.login}${scopeCopy}`,
+          account: { login: identity.login, ...(identity.account_id ? { account_id: identity.account_id } : {}) },
         };
       } catch (error) {
         await control.beforeEffect(); control.current();
@@ -180,25 +241,27 @@ export function createGithubProvider(opts?: {
         };
       }
     },
-    async sync({ cursor }, control: ConnectorCallControl): Promise<ConnectorSyncResult> {
+    async sync({ cursor }, control) {
       control.current();
       const fetchImpl = fetchFor(control);
       const token = await resolveToken(control);
       await control.beforeEffect(); control.current();
       if (!token) {
         if (!allowFixture) {
-          return integrationLiveFailure(
-            "needs_auth",
-            "GitHub 未绑定凭据",
-            { action: "在设置中绑定 GitHub Token 或完成 Device Flow" },
-          );
+          return {
+            ok: false, mode: "live", failure: "needs_auth",
+            message: "GitHub credentials missing",
+            action: catalogAction("catalog.error.connect"),
+          };
         }
         return fixtureSuccess(fixture);
       }
       if (!fetchImpl) {
-        return integrationLiveFailure("provider", "GitHub fetch unavailable", {
-          action: "检查本机网络能力后重试",
-        });
+        return {
+          ok: false, mode: "live", failure: "provider",
+          message: "GitHub fetch unavailable",
+          action: catalogAction("catalog.error.network"),
+        };
       }
       const previous = githubCursor(cursor);
       const syncAt = now();
@@ -212,11 +275,7 @@ export function createGithubProvider(opts?: {
           && !identity.scopes.includes("notifications")
           && !identity.scopes.includes("repo")
         ) {
-          throw new GithubLiveError(
-            "needs_auth",
-            403,
-            "请使用带 notifications scope 的 classic PAT 或 OAuth 授权；该端点不支持 fine-grained PAT / GitHub App token",
-          );
+          throw new GithubLiveError("needs_auth", 403, githubSays("github.error.notifications"));
         }
         const synced = await liveSyncNotifications(fetchImpl, token, previous, syncAt);
         await control.beforeEffect(); control.current();
@@ -244,51 +303,6 @@ export function createGithubProvider(opts?: {
   };
 }
 
-function classifyGithubLiveError(e: unknown): ConnectorSyncFailure {
-  if (e && typeof e === "object" && "kind" in e) {
-    const err = e as {
-      kind: "needs_auth" | "provider" | "network" | "rate_limited";
-      status?: number;
-      action?: string;
-      retryAfterAt?: string;
-    };
-    if (err.kind === "needs_auth") {
-      return integrationLiveFailure(
-        "needs_auth",
-        `GitHub reauth required HTTP ${err.status ?? 401}`,
-        {
-          action: err.action || "重新连接带 notifications scope 的 classic PAT 或 OAuth 授权",
-          httpStatus: err.status,
-        },
-      );
-    }
-    if (err.kind === "rate_limited") {
-      return integrationLiveFailure(
-        "rate_limited",
-        "GitHub 暂时限制轮询频率",
-        {
-          action: err.action || "等待 GitHub 指定的时间后自动重试",
-          httpStatus: err.status,
-          retryAfterAt: err.retryAfterAt,
-        },
-      );
-    }
-    if (err.kind === "provider") {
-      return integrationLiveFailure(
-        "provider",
-        `GitHub notifications HTTP ${err.status ?? 0}`.replace(/ HTTP 0$/, " error"),
-        { httpStatus: err.status, action: err.action || "稍后重试同步" },
-      );
-    }
-    return integrationLiveFailure("network", "GitHub notifications network error", {
-      action: "网络恢复后重试",
-    });
-  }
-  return integrationLiveFailure("network", "GitHub notifications network error", {
-    action: "网络恢复后重试",
-  });
-}
-
 class GithubLiveError extends Error {
   constructor(
     readonly kind: "needs_auth" | "provider" | "network" | "rate_limited",
@@ -299,6 +313,41 @@ class GithubLiveError extends Error {
     super(kind);
     this.name = "GithubLiveError";
   }
+}
+
+function classifyGithubLiveError(e: unknown): Extract<IntegrationProviderSyncResult, { ok: false }> {
+  if (e instanceof GithubLiveError) {
+    if (e.kind === "needs_auth") {
+      return {
+        ok: false, mode: "live", failure: "needs_auth",
+        message: `GitHub reauth required HTTP ${e.status ?? 401}`,
+        action: e.action || githubSays("github.error.notifications"),
+        httpStatus: e.status,
+      };
+    }
+    if (e.kind === "rate_limited") {
+      return {
+        ok: false, mode: "live", failure: "rate_limited",
+        message: "GitHub polling rate limited",
+        action: e.action || githubSays("github.error.auto-retry"),
+        httpStatus: e.status,
+        retryAfterAt: e.retryAfterAt,
+      };
+    }
+    if (e.kind === "provider") {
+      return {
+        ok: false, mode: "live", failure: "provider",
+        message: e.status ? `GitHub notifications HTTP ${e.status}` : "GitHub notifications error",
+        httpStatus: e.status,
+        action: e.action || catalogAction("catalog.error.retry"),
+      };
+    }
+  }
+  return {
+    ok: false, mode: "live", failure: "network",
+    message: "GitHub notifications network error",
+    action: catalogAction("catalog.error.network"),
+  };
 }
 
 function githubHeaders(token: string): Record<string, string> {
@@ -321,9 +370,7 @@ function retryAfterAt(response: Response, at: Date): string {
 }
 
 function throwGithubResponseError(response: Response, at: Date): never {
-  if (response.status === 401) {
-    throw new GithubLiveError("needs_auth", response.status);
-  }
+  if (response.status === 401) throw new GithubLiveError("needs_auth", response.status);
   if (
     response.status === 429
     || (response.status === 403 && (
@@ -335,16 +382,12 @@ function throwGithubResponseError(response: Response, at: Date): never {
     throw new GithubLiveError(
       "rate_limited",
       response.status,
-      `等待到 ${retryAt} 后自动重试`,
+      githubSays("github.error.auto-retry-at", { at: dateArg(retryAt, "datetime-with-seconds") }),
       retryAt,
     );
   }
   if (response.status === 403) {
-    throw new GithubLiveError(
-      "needs_auth",
-      response.status,
-      "重新连接带 notifications scope 的 classic PAT 或 OAuth 授权",
-    );
+    throw new GithubLiveError("needs_auth", response.status, githubSays("github.error.notifications"));
   }
   throw new GithubLiveError("provider", response.status);
 }
@@ -366,9 +409,7 @@ export async function githubWhoami(input: {
   now?: () => Date;
 }): Promise<GithubWhoamiResult> {
   const fetchImpl = input.fetchImpl ?? globalThis.fetch?.bind(globalThis);
-  if (!fetchImpl) {
-    return { ok: false, failure: "network", message: "GitHub 请求不可用" };
-  }
+  if (!fetchImpl) return { ok: false, failure: "network", message: "GitHub fetch unavailable" };
   try {
     const identity = await fetchGithubIdentity(fetchImpl, input.token, input.now?.() ?? new Date());
     return { ok: true, ...identity };
@@ -400,15 +441,9 @@ async function fetchGithubIdentity(
   }
   if (!res.ok) throwGithubResponseError(res, at);
   let raw: unknown;
-  try {
-    raw = await res.json();
-  } catch {
-    throw new GithubLiveError("provider");
-  }
-  const account = githubAccountIdentity(raw);
-  if (!account) {
-    throw new GithubLiveError("provider", res.status);
-  }
+  try { raw = await res.json(); } catch { throw new GithubLiveError("provider"); }
+  const account = parseAccountIdentity(raw);
+  if (!account) throw new GithubLiveError("provider", res.status);
   return { ...account, scopes: grantedScopes(res) };
 }
 
@@ -435,6 +470,8 @@ function githubCursor(value: unknown): GithubNotificationCursor | null {
       ? cursor.authorization_kind
       : "unknown",
     ...(typeof cursor.last_modified === "string" ? { last_modified: cursor.last_modified } : {}),
+    ...(typeof cursor.pending_last_modified === "string" ? { pending_last_modified: cursor.pending_last_modified } : {}),
+    ...(Number.isSafeInteger(cursor.next_page) && Number(cursor.next_page) >= 2 ? { next_page: Number(cursor.next_page) } : {}),
     ...(typeof cursor.last_provider_updated_at === "string" ? { last_provider_updated_at: cursor.last_provider_updated_at } : {}),
     poll_interval_seconds: Number.isInteger(cursor.poll_interval_seconds) && Number(cursor.poll_interval_seconds) > 0
       ? Number(cursor.poll_interval_seconds)
@@ -473,7 +510,7 @@ function safeProviderTime(value: unknown, fallback: string): string {
   return new Date(value).toISOString();
 }
 
-function latestProviderTime(items: ConnectorIngestItem[], previous?: string): string | undefined {
+function latestProviderTime(items: IntegrationProviderItem[], previous?: string): string | undefined {
   const values = [previous, ...items.map((item) => item.occurredAt)]
     .filter((value): value is string => typeof value === "string" && Number.isFinite(Date.parse(value)));
   return values.sort((left, right) => Date.parse(right) - Date.parse(left))[0];
@@ -484,13 +521,16 @@ async function liveSyncNotifications(
   token: string,
   previous: GithubNotificationCursor | null,
   at: Date,
-): Promise<{ items: ConnectorIngestItem[]; cursor: GithubNotificationCursor }> {
+): Promise<{ items: IntegrationProviderItem[]; cursor: GithubNotificationCursor }> {
+  const resuming = typeof previous?.next_page === "number" && previous.next_page >= 2;
   const headers = githubHeaders(token);
-  if (previous?.last_modified) headers["If-Modified-Since"] = previous.last_modified;
+  if (!resuming && previous?.last_modified) headers["If-Modified-Since"] = previous.last_modified;
   const syncedAt = at.toISOString();
-  const items: ConnectorIngestItem[] = [];
+  const items: IntegrationProviderItem[] = [];
   let first: Response | undefined;
-  let page = 1;
+  let page = resuming ? previous!.next_page! : 1;
+  let fetchedPages = 0;
+  let nextPage: number | undefined;
   for (;;) {
     const url = page === 1 ? GITHUB_NOTIFICATIONS_URL : GITHUB_NOTIFICATIONS_URL + "&page=" + page;
     let res: Response;
@@ -506,21 +546,31 @@ async function liveSyncNotifications(
     try { raw = await res.json(); } catch { throw new GithubLiveError("provider", res.status); }
     if (!Array.isArray(raw)) throw new GithubLiveError("provider", res.status);
     items.push(...notificationItems(raw, syncedAt, res.status));
+    fetchedPages += 1;
     const next = nextNotificationPage(res.headers.get("link"), page);
     if (next === null) break;
-    if (page === 20) throw new GithubLiveError("provider", res.status);
+    if (fetchedPages >= GITHUB_NOTIFICATIONS_MAX_PAGES_PER_BATCH) {
+      nextPage = next;
+      break;
+    }
     page = next;
     delete headers["If-Modified-Since"];
   }
   const pollSeconds = pollIntervalSeconds(first!);
-  const lastModified = first!.headers.get("last-modified") ?? previous?.last_modified;
+  const walkLastModified = resuming ? previous?.pending_last_modified : (first!.headers.get("last-modified") ?? undefined);
+  const lastModified = nextPage === undefined ? (walkLastModified ?? previous?.last_modified) : previous?.last_modified;
+  const pendingLastModified = nextPage !== undefined ? walkLastModified : undefined;
   const providerTime = latestProviderTime(items, previous?.last_provider_updated_at);
   return { items, cursor: {
     v: 1, provider: "github", mode: "live", granted_scopes: previous?.granted_scopes ?? [],
     authorization_kind: previous?.authorization_kind ?? "unknown",
-    poll_interval_seconds: pollSeconds, next_poll_at: new Date(at.getTime() + pollSeconds * 1_000).toISOString(), synced_at: syncedAt,
+    poll_interval_seconds: pollSeconds,
+    next_poll_at: nextPage !== undefined ? syncedAt : new Date(at.getTime() + pollSeconds * 1_000).toISOString(),
+    synced_at: syncedAt,
     ...(previous?.account_login ? { account_login: previous.account_login } : {}),
     ...(lastModified ? { last_modified: lastModified } : {}),
+    ...(pendingLastModified ? { pending_last_modified: pendingLastModified } : {}),
+    ...(nextPage !== undefined ? { next_page: nextPage } : {}),
     ...(providerTime ? { last_provider_updated_at: providerTime } : {}),
   } };
 }
@@ -546,8 +596,8 @@ function nextNotificationPage(link: string | null, current: number): number | nu
   return next;
 }
 
-function notificationItems(raw: unknown[], syncedAt: string, status: number): ConnectorIngestItem[] {
-  return raw.map((value): ConnectorIngestItem => {
+function notificationItems(raw: unknown[], syncedAt: string, status: number): IntegrationProviderItem[] {
+  return raw.map((value): IntegrationProviderItem => {
     if (!value || typeof value !== "object" || Array.isArray(value)) {
       throw new GithubLiveError("provider", status);
     }

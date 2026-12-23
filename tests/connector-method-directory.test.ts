@@ -6,8 +6,11 @@ import { join } from "node:path";
 import { CATALOG_CONNECTORS } from "@molis-ai/molis-work-integration-catalog";
 import { registration } from "@molis-ai/molis-work-integration-catalog/registration";
 import { fixtureIntegrations } from "./fixtures/integration-plugins.js";
-import { connectorDirectory, homeIntegrationRegistry, runWithLocale } from "@molis-ai/molis-work-app-local-host";
-import { workbenchPlatformText } from "@molis-ai/molis-work-app-workbench";
+import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
+import { connectorDirectory } from "@molis-ai/molis-work-service-connectors";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
+import { browserBundle } from "./fixtures/workbench-browser-module.js";
+import { settingsClientAsset, workbenchPlatformText } from "@molis-ai/molis-work-app-workbench";
 import { pluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
 import type { PluginConnectionWord } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { renderMolisWorkSettings, type MolisWorkSettingsView } from "./workbench-renderer-fixture.js";
@@ -19,10 +22,10 @@ const listConnectorSettingsCards = async () => connectorDirectory(await director
 const HOST_CONNECTOR_DIRECTORY = await runWithLocale("zh", () => listConnectorSettingsCards());
 const OFFICIAL_CONNECTOR_METHODS = Object.fromEntries(registration.flatMap(({ manifest, readLocale }) => {
   const fallback = pluginLocaleReader(manifest, readLocale)?.pack("zh");
-  const project = (word: PluginConnectionWord): string => typeof word === "string" ? word : "literal" in word ? word.literal : String(
+  const project = (word?: PluginConnectionWord): string => !word ? "" : typeof word === "string" ? word : "literal" in word ? word.literal : String(
     (word.key.startsWith("common.") ? workbenchPlatformText.pack("zh") : fallback)?.messages[word.key] ?? "");
   return (manifest.connection_services ?? []).filter(service => service.guides?.length).map(({ service_id: id, guides = [] }) => [id, guides.map(method => ({
-    ...method, note: project(method.note), links: method.links.map(link => ({ ...link, label: project(link.label) })),
+    ...method, hasNote: Boolean(method.note ?? method.connected_note), note: project(method.note ?? method.connected_note), links: method.links.map(link => ({ ...link, label: project(link.label) })),
   }))] as const);
 }));
 const officialMethodsFor = (id: string) => OFFICIAL_CONNECTOR_METHODS[id] ?? [];
@@ -50,7 +53,7 @@ test("every catalog service and the two host account services have official meth
     if (id !== "loom") assert.ok(methods.some((method) => method.kind === "token" && method.support === "paste"), id);
     else assert.deepEqual(methods.map(method => method.kind), ["mcp"]);
     for (const method of methods) {
-      assert.ok(method.note.trim().length > 0, `${id}:${method.kind}`);
+      if (method.hasNote) assert.ok(method.note.trim().length > 0, `${id}:${method.kind}`);
       assert.ok(method.links.length > 0, `${id}:${method.kind}`);
       for (const link of method.links) {
         assert.match(link.url, /^https:\/\/[^/]+/, `${id}:${method.kind}`);
@@ -113,7 +116,7 @@ test("every displayed official method has an executable host adapter and configu
         assert.ok(html.includes(`data-protocol="${method.kind}" data-protocol-service="${service.connector_id}"`));
       }
     }
-    assert.ok(html.includes(`data-connector-mark="${service.connector_id}"`));
+    assert.ok(html.includes(`data-connector-item="${service.connector_id}"`));
   }
 });
 
@@ -131,9 +134,11 @@ test("ASC-28: MCP method facts distinguish authentication from OAuth client regi
 test("onboarding prefers ready account login and keeps developer configuration optional", () => {
   const connect = (entry: NonNullable<DirectoryView["connectors"]>[number]) => connectPart(renderDirectory({ connectors: [entry] }), entry.connector_id);
   const waysOf = (entry: NonNullable<DirectoryView["connectors"]>[number]) => serviceBody(renderDirectory({ connectors: [entry] }), entry.connector_id).split(advanced)[1]!;
-  const script = [...renderDirectory({ connectors: HOST_CONNECTOR_DIRECTORY }).matchAll(/<script(?:\s+[^>]*)?>([\s\S]*?)<\/script>/gu)]
+  const loader = [...renderDirectory({ connectors: HOST_CONNECTOR_DIRECTORY }).matchAll(/<script(?:\s+[^>]*)?>([\s\S]*?)<\/script>/gu)]
     .find(match => match[1]?.includes("molisWorkBindConnectorsSettings"))?.[1];
-  assert.ok(script);
+  assert.ok(loader);
+  assert.ok(settingsClientAsset("/assets/molis-work-settings-connectors.js"));
+  const script = browserBundle("browser/settings/connectors/entry");
   for (const service of ["gmail", "notion", "github"]) {
     const entry = HOST_CONNECTOR_DIRECTORY.find(c => c.connector_id === service)!;
     // Gmail's and Notion's ready login is their OAuth method's own `login_ready` (the generic flow's product client), never a per-service flag.
@@ -145,8 +150,8 @@ test("onboarding prefers ready account login and keeps developer configuration o
     // The device button names the service the code is typed at, and the page script starts the device flow from it, never the web one.
     if (service === "github") {
       assert.match(html, /data-device-login="GitHub"/u);
-      assert.match(script, /'deviceLogin' in button\.dataset[^;]*deviceFlow\(area, body, popup, button\.dataset\.deviceLogin\)/u);
-      assert.match(script, /api\('methods\/device\/start', body\)/u);
+      assert.match(script, /"deviceLogin" in button\.dataset[^;]*deviceFlow\(area, body, popup, button\.dataset\.deviceLogin\)/u);
+      assert.match(script, /api\(\s*"methods\/device\/start",\s*body,?\s*\)/u);
       assert.doesNotMatch(script, /输入设备码[^)]*GitHub/u, "no service is written into the generic script");
     }
     assert.ok(html.includes("data-protocol-start=\"oauth\""), service);
@@ -182,7 +187,7 @@ test("ASC-73 ASC-75: a ready official login is the row's one click; account mana
   }
   for (const id of ["gmail", "dropbox", "box", "zoom", "x"]) {
     assert.doesNotMatch(connectPart(html, id), /data-protocol-start/, id);
-    assert.match(connectPart(html, id), /data-mw-state="unavailable">(还不能一键连接|暂未接入)/, id);
+    assert.match(connectPart(html, id), /class="settings-connector-pending"><p>(暂未开通|这项服务暂未接入)/, id);
   }
   const jira = cards.find(c => c.connector_id === "jira")!;
   const productJira = { ...jira, method_options: jira.method_options!.map(m => m.kind === "oauth" ? { ...m, login_ready: true } : m) };

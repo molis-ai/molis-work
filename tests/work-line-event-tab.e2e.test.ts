@@ -1,3 +1,4 @@
+import { foldConversation, selectMatter } from "./fixtures/workbench-bar.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdir, writeFile } from "node:fs/promises";
@@ -13,6 +14,8 @@ import { codingSessions, noEffect } from "./fixtures/coding-sessions.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 
 const chrome = sharedGoalChrome();
+import { recordingTextModel } from "./fixtures/recording-text-model.js";
+import { cogniaScriptedResponse as reply } from "./fixtures/cognia-model-response.js";
 import { assistantTextModel } from "./fixtures/assistant-text-model.js";
 import { reviewEvidenceUrl, shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
 
@@ -39,10 +42,10 @@ test("WLHR-02 WLHR-03: the real event card shows each Agent proposal and records
   } finally { store.close(); }
   await setViewport(1440, 900);
   await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/` }, sessionId));
-  const event = `[data-work-line] [data-work-event*="todo-planned:${eventId}"]`;
+  const event = `[data-work-lists] [data-work-event*="todo-planned:${eventId}"]`;
   const card = `[data-assistant-event-card] [data-event-card="todo_item:${eventId}"]`;
   await waitFor(`document.querySelector(${JSON.stringify(event)})`, 20_000);
-  await evaluate(press(event));
+  await openEvent(browser, event);
   await waitFor(`document.querySelector(${JSON.stringify(card)})?.getClientRects().length`, 15_000);
   const reference = molisWorkHostProjectReference({ projectId, databasePath });
   const tasks = defineBackgroundTasksAction("fixture.quotes", ["quote"], "Quotes", []);
@@ -105,7 +108,12 @@ test("WLHR-02 WLHR-03: the real event card shows each Agent proposal and records
     await writeFile(new URL(name, directory), Buffer.from(screenshot.data, "base64"));
   };
   await capture("held-review-event-card.png");
+  const showInformation = async () => {
+    const toggle = "[data-assistant-side-toggle]";
+    if (await evaluate(`document.querySelector('${toggle}').ariaExpanded === 'false'`)) await click(toggle);
+  };
   await setViewport(1024, 800);
+  await showInformation();
   await waitFor(`innerWidth === 1024 && document.querySelector(${JSON.stringify(rejection)})?.getClientRects().length`);
   assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth"), true, "1024px: the event card fits the page");
   await capture("held-review-event-card-1024.png");
@@ -120,6 +128,7 @@ test("WLHR-02 WLHR-03: the real event card shows each Agent proposal and records
   const expand = "[data-work-bar] .work-expand[aria-controls=assistant-panel]";
   await waitFor(`document.readyState === 'complete' && document.documentElement.lang === 'en' && document.querySelector(${JSON.stringify(approval)})?.textContent.trim() === 'Approve' && document.querySelector(${JSON.stringify(expand)})`, 20_000);
   if (await evaluate(`document.querySelector(${JSON.stringify(expand)}).getAttribute('aria-expanded') === 'false'`)) await click(expand);
+  await showInformation();
   await waitFor(`document.querySelector(${JSON.stringify(approval)})?.getClientRects().length`, 15_000);
   const fullChange = kept[0] + ' [data-review-detail="full-change"]';
   await click(fullChange + " > summary");
@@ -142,12 +151,12 @@ test("WLHR-02 WLHR-03: the real event card shows each Agent proposal and records
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }] }, sessionId);
   await waitFor("document.documentElement.dataset.resolvedTheme === 'dark'");
   await setViewport(680, 844);
+  await showInformation();
   await waitFor(`innerWidth === 680 && document.querySelector(${JSON.stringify(rejection)})?.getClientRects().length`);
   assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth"), true, "680px: the event card fits the page");
   await setViewport(390, 844, true);
   await waitFor("innerWidth === 390 && document.querySelector('[data-assistant-panel][data-layout=drawer]')");
-  const information = "[data-assistant-side-toggle]";
-  if (await evaluate(`document.querySelector(${JSON.stringify(information)}).getAttribute('aria-expanded') === 'false'`)) await click(information);
+  await showInformation();
   await waitFor(`document.querySelector(${JSON.stringify(rejection)})?.getClientRects().length`);
   assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth"), true, "390px: the event card fits the page");
   await capture("held-review-event-card-390-dark.png");
@@ -157,16 +166,37 @@ test("WLHR-02 WLHR-03: the real event card shows each Agent proposal and records
   assert.deepEqual(queue.receipt(ids[1])?.source, { kind: "person", actor_id: LOCAL_PERSON_ACTOR_ID });
   assert.deepEqual(delivered, [[ids[0], "approve"], [ids[1], "reject"]]);
 });
-/** A press by script: a row of a list is pressed whether or not the conversation is open (the lists are drawn either way). */
+type EventBrowser = NonNullable<Awaited<ReturnType<typeof openGoalBrowser>>>;
+
+async function openEvent(browser: EventBrowser, row: string) {
+  await foldConversation(browser);
+  const target = row.replace("[data-work-lists]", "[data-work-overview]");
+  await browser.click("[data-work-state]");
+  if (await browser.evaluate("document.querySelector('[data-work-overview-open]')?.checkVisibility()")) {
+    await browser.click("[data-work-overview-open]");
+  }
+  await browser.waitFor(`document.querySelector(${JSON.stringify(target)})?.checkVisibility()`);
+  await browser.click(target);
+}
+
 const press = (selector: string) => `document.querySelector(${JSON.stringify(selector)}).click()`;
 /** The page in front, at the top: its tab, and the key that closes it (which goes back to a new conversation, WLN-07). */
 const PAGE = "[...document.querySelectorAll('.tab-item.is-active')].find(tab => tab.getClientRects().length)";
 const CLOSE_PAGE = `${PAGE}.querySelector('[data-tab-close]').click()`;
 /** Back with the Assistant: 「给谁」 → 助理 (WLN-03: the receiver, the conversation's line and the placeholder are one thing). */
 const TAG = "document.querySelector('[data-assistant-composer] [data-composer-receiver]')", SEND_TO = "document.querySelector('[data-assistant-send-to]')";
-async function toAssistant(evaluate: <T>(expression: string) => Promise<T>, waitFor: (expression: string, timeout?: number) => Promise<void>): Promise<void> {
-  await evaluate(`${TAG}.click()`);
+async function openReceiver({ click, evaluate, waitFor }: EventBrowser) {
+  // A new conversation names nobody in the input. More opens the same menu.
+  if (await evaluate(`${TAG}?.checkVisibility()`)) await click("[data-assistant-composer] [data-composer-receiver]");
+  else {
+    await click("[data-assistant-composer] [data-composer-add]");
+    await click("[data-assistant-composer] [data-composer-control=to]");
+  }
   await waitFor(`${SEND_TO}?.matches(':popover-open')`, 15_000);
+}
+async function toAssistant(browser: EventBrowser): Promise<void> {
+  const { evaluate, waitFor } = browser;
+  await openReceiver(browser);
   await evaluate(`[...${SEND_TO}.querySelectorAll('[role=menuitemradio]')].find(item => item.querySelector('[data-slot=menu-item-label] > span').textContent === '助理').click()`);
   await waitFor(`${ABOUT} === ${NEW_TITLE}`, 10_000);
 }
@@ -205,18 +235,11 @@ test("MLN-06 WLN-20: returning to an item's event restores its conversation, dra
   // A desktop window: the demo project has five more plugins' rows since batch 108, and the default window no longer holds the item list.
   await browser.setViewport(1440, 960);
   await browser.navigate(() => browser.command("Page.navigate", { url: browser.origin + "/projects/" + projectId + "/" }, browser.sessionId));
-  const selectItem = async (id: string, name: string) => {
-    await click("[data-top-corner-toggle]");
-    await waitFor("!!document.querySelector('[data-mainline-search]')");
-    await evaluate(`{ const box = document.querySelector('[data-mainline-search]'); box.value = ${JSON.stringify(name)}; box.dispatchEvent(new Event('input', { bubbles: true })); }`);
-    await waitFor(`Boolean(document.querySelector('[data-ml-pick="${id}"]'))`, 10_000);
-    await click(`[data-ml-pick="${id}"]`);
-    await waitFor(`document.querySelector('.top-corner-page-name')?.textContent.trim() === ${JSON.stringify(name)}`);
-  };
+  const selectItem = (id: string, name: string) => selectMatter(browser, id, name);
   await selectItem(first, "合同事项");
-  const row = `[data-work-line] [data-work-event*="todo-planned:${task.id}"]`;
+  const row = `[data-work-lists] [data-work-event*="todo-planned:${task.id}"]`;
   await waitFor(`Boolean(document.querySelector(${JSON.stringify(row)}))`);
-  await evaluate(press(row));
+  await openEvent(browser, row);
   const aboutTask = `${INPUT}?.placeholder.includes('核对合同')`;
   await waitFor(aboutTask);
   await evaluate(type("再确认落款日期"));
@@ -237,7 +260,8 @@ test("MLN-06 WLN-20: returning to an item's event restores its conversation, dra
   const url = browser.origin + "/projects/" + projectId + "/?openObject=coding_session&openItem=" + sessionId;
   await browser.navigate(() => browser.command("Page.navigate", { url }, browser.sessionId));
   const coding = `${CODING_OPEN} && globalThis.molisBarReceivers.front()?.options.receiver()?.label === '合同代码'`;
-  await waitFor(coding);
+  // The first open of the Coding page in this Home loads its client cold; on an overloaded runner that passed the default 10 seconds.
+  await waitFor(coding, 30_000);
   await click(CODING_BOX);
   await browser.command("Input.insertText", { text: "先核对这两行代码" }, browser.sessionId);
   await evaluate(`${INPUT}.setSelectionRange(1, 4, 'backward')`);
@@ -264,7 +288,7 @@ test("WLN-03 WLN-07 WLN-08 WLN-12 WLN-13 POLISH-66: a press on an event turns th
   store.close();
   const subject = { kind: "todo_item", id: item.id };
   // The todo's event among the line's others (the demo project's Inbox and Feed put theirs there too).
-  const PRESS = `[data-work-line] [data-work-event*="todo-planned:${item.id}"]`, EVENT = `document.querySelector(${JSON.stringify(PRESS)})`;
+  const PRESS = `[data-work-lists] [data-work-event*="todo-planned:${item.id}"]`, EVENT = `document.querySelector(${JSON.stringify(PRESS)})`;
   // Every Send's body, as the page posted it.
   await command("Page.addScriptToEvaluateOnNewDocument", { source: `window.__sent = []; (() => { const real = window.fetch; window.fetch = function (input, init) {
     try { const url = typeof input === 'string' ? input : input.url; if (/\\/api\\/assistant\\/send$/.test(new URL(url, location.href).pathname) && init && typeof init.body === 'string') window.__sent.push(JSON.parse(init.body)); } catch {}
@@ -279,7 +303,7 @@ test("WLN-03 WLN-07 WLN-08 WLN-12 WLN-13 POLISH-66: a press on an event turns th
 
   // WLN-07: a press opens the conversation on the event — its name in the conversation's line, its page in a tab at the top;
   // the event keeps its place in its list and is the one marked there.
-  await evaluate(press(PRESS));
+  await openEvent(browser, PRESS);
   await waitFor(`${ABOUT} === '给王总回电话'`);
   assert.equal(await evaluate("document.querySelector('[data-assistant-panel]').hidden"), false, "the conversation opened");
   assert.equal(await evaluate(`${EVENT}.getAttribute('aria-current')`), "true", "its row is the one marked in the list");
@@ -301,11 +325,11 @@ test("WLN-03 WLN-07 WLN-08 WLN-12 WLN-13 POLISH-66: a press on an event turns th
 
   // WLN-13: words half written here stay here; a new conversation's box is its own.
   await evaluate(type("先问预算"));
-  await toAssistant(evaluate, waitFor);
+  await toAssistant(browser);
   await waitFor(`${INPUT}.value === ''`);
   assert.equal(await evaluate(`${EVENT}.hasAttribute('aria-current')`), false, "back with the Assistant no row is marked");
   assert.doesNotMatch(String(await evaluate(`${INPUT}.placeholder`)), /给王总回电话/u);
-  await evaluate(press(PRESS));
+  await openEvent(browser, PRESS);
   await waitFor(`${ABOUT} === '给王总回电话' && ${INPUT}.value === '先问预算'`);
 
   // WLN-12: sent here, the words start a work done for this event — not a conversation of its own, not another work.
@@ -331,7 +355,15 @@ test("WLN-03 WLN-07 WLN-08 WLN-12 WLN-13 POLISH-66: a press on an event turns th
   assert.match(String(await evaluate(`${ROW}.closest('.work-list-item').textContent`)), /给王总回电话[\s\S]*先问预算/u, "the row stands under the event it is done for");
   await evaluate(openRow);
   await waitFor(`${CARD} && document.activeElement?.matches('[data-task-panel-close]')`);
-  assert.equal(await evaluate(`(() => { const card = document.querySelector('[data-work-task-float]').getBoundingClientRect(), column = document.querySelector('[data-assistant-side]').getBoundingClientRect(), tabs = document.querySelector('[data-info-tabs]').getBoundingClientRect(); return card.left >= column.left && card.right <= column.right && card.top >= tabs.bottom && card.bottom <= column.bottom; })()`), true, "decision 49: the card stands in the information column's place, under its tabs");
+  // Report a layout regression independently so Escape and the subsequent keyboard checks still run.
+  await t.test("decision 49: the task card fits under the information tabs", async () => {
+    const { card, column, tabs } = await evaluate<Record<string, { left: number; right: number; top: number; bottom: number }>>(`(() => {
+      const rect = selector => document.querySelector(selector).getBoundingClientRect().toJSON();
+      return { card: rect('[data-work-task-float]'), column: rect('[data-assistant-side]'), tabs: rect('[data-info-tabs]') };
+    })()`);
+    assert.ok(card.left >= column.left && card.right <= column.right && card.top >= tabs.bottom && card.bottom <= column.bottom,
+      JSON.stringify({ card, column, tabs }));
+  });
   // Esc takes the innermost first (36A-3): the card goes, the row it was opened from has the focus again and its list still shows.
   for (const type of ["keyDown", "keyUp"]) await command("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }, sessionId);
   await waitFor(`!document.querySelector('[data-work-task-float]') && document.activeElement === ${ROW} && document.querySelector('[data-assistant-side]').dataset.info === ${LIST}`);
@@ -351,13 +383,13 @@ test("WLN-03 WLN-07 WLN-08 WLN-12 WLN-13 POLISH-66: a press on an event turns th
   assert.deepEqual(await evaluate("[...document.querySelectorAll('[data-place-menu] [aria-checked=\"true\"]')].map(item => item.textContent.trim())"), ["给王总回电话"], "the menu ticks where it is now");
   await click('[data-place-menu] [data-place-to="new_event"]');
   await waitForWorks(evaluate, works, list => list.some(work => work.work_id === made[0]!.work_id && !(work.serves || []).length), 15_000);
-  await waitFor(`/为哪个事件先问预算/u.test(${CARD}?.querySelector('.work-task-facts').textContent || '') && [...document.querySelectorAll('[data-work-line] [data-work-event]')].some(node => node.textContent.includes('先问预算'))`, 20_000);
+  await waitFor(`/为哪个事件先问预算/u.test(${CARD}?.querySelector('.work-task-facts').textContent || '') && [...document.querySelectorAll('[data-work-lists] [data-work-event]')].some(node => node.textContent.includes('先问预算'))`, 20_000);
   await click("[data-work-task-float] [data-place-change]");
   await click(`[data-place-menu] [data-place-event*="todo-planned:${item.id}"]`);
   await waitForWorks(evaluate, works, list => list.some(work => work.work_id === made[0]!.work_id && (work.serves || []).some(one => one.id === item.id)), 15_000);
   await waitFor(`/为哪个事件给王总回电话/u.test(${CARD}?.querySelector('.work-task-facts').textContent || '')`, 20_000);
   // One step from the card to the event; the card's back key is one press back to the list.
-  await toAssistant(evaluate, waitFor);
+  await toAssistant(browser);
   await evaluate(openRow);
   await waitFor(`Boolean(${CARD})`);
   await evaluate(press("[data-work-task-float] [data-task-event]"));
@@ -397,30 +429,27 @@ test("WLN-03 WLN-07 WLN-08 WLN-12 WLN-13 POLISH-66: a press on an event turns th
   await waitFor("document.querySelector('[data-acceptance-column]').hidden");
 
   // WLN-07: closing the event's page goes back to a new conversation with the Assistant.
-  await evaluate(press(PRESS));
+  await openEvent(browser, PRESS);
   await waitFor(`${ABOUT} === '给王总回电话' && (${PAGE}?.textContent ?? '').includes('给王总回电话')`, 15_000);
   await evaluate(CLOSE_PAGE);
   await waitFor(`${ABOUT} === ${NEW_TITLE}`);
   assert.equal(await evaluate(`${EVENT}.hasAttribute('aria-current')`), false);
   assert.equal(await evaluate("document.documentElement.scrollWidth <= window.innerWidth"), true, "no sideways scroll");
 
-  // WLN-17 (as §16 rewrote it): Alt+L puts the focus on the front card in the stack (or, with no card, on the column's chosen
-  // tab while the conversation is open); ← → move between the column's tabs, ↓ from a list's tab goes to its first row, ↑ ↓
-  // move between rows, Enter opens the event, and Esc goes back innermost first: the list to 信息, then the conversation closes.
+  // WLN-17: Alt+L opens the overview. Escape returns to the circle. The conversation's tabs and rows keep their own arrow navigation.
   const key = (init: string) => `(document.activeElement && document.activeElement !== document.body ? document.activeElement : document).dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ${init} }))`;
-  const hasCard = await evaluate<boolean>("document.querySelector('[data-work-stack] [data-work-stack-card]') !== null");
   await evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, code: 'KeyL', key: 'l', altKey: true }))`);
-  assert.equal(await evaluate(hasCard
-    ? "document.activeElement === document.querySelector('[data-work-stack] [data-work-stack-card] button')"
-    : "document.activeElement === document.querySelector('[data-info-tabs] [aria-selected=\"true\"]')"), true,
-    hasCard ? "Alt+L lands on the front card in the stack" : "Alt+L lands on the column's chosen tab");
+  assert.equal(await evaluate("document.activeElement === document.querySelector('[data-work-pop] button')"), true, "Alt+L opens the state and focuses its first action");
+  await evaluate(key("key: 'Escape'"));
+  await waitFor("document.querySelector('[data-work-pop]').hidden && document.activeElement.matches('[data-work-state]')");
+  if (await evaluate("document.querySelector('[data-assistant-panel]').hidden")) await browser.click("button[data-dialog-open]");
   const list = await evaluate<string>(`${EVENT}.closest('[data-work-list-rows]').dataset.workListRows`);
   const LIST_TAB = `document.querySelector('[data-info-tab="${list}"]')`, INFO_TAB = `document.querySelector('[data-info-tab="info"]')`;
   await evaluate(`${INFO_TAB}.click(); ${INFO_TAB}.focus()`);
   for (let at = 0; at < 4 && !await evaluate<boolean>(`document.activeElement === ${LIST_TAB}`); at++) await evaluate(key("key: 'ArrowRight'"));
   await waitFor(`document.activeElement === ${LIST_TAB} && ${LIST_TAB}.getAttribute('aria-selected') === 'true' && !document.querySelector('[data-work-lists]').hidden`);
   await evaluate(key("key: 'ArrowDown'"));
-  const ROWS = `[...document.querySelectorAll('[data-work-list-rows="${list}"] :is([data-work-event],[data-task-open],[data-subtask-open],[data-work-lists-earlier])')]`;
+  const ROWS = `[...document.querySelectorAll('[data-work-lists] [data-work-list-rows="${list}"] :is([data-work-event],[data-task-open],[data-subtask-open],[data-work-lists-earlier])')]`;
   assert.equal(await evaluate(`document.activeElement === ${ROWS}[0]`), true, "↓ from the list's tab goes to its first row");
   if (await evaluate<number>(`${ROWS}.length`) > 1) {
     await evaluate(key("key: 'ArrowDown'"));
@@ -435,31 +464,32 @@ test("WLN-03 WLN-07 WLN-08 WLN-12 WLN-13 POLISH-66: a press on an event turns th
   await evaluate(key("key: 'Escape'"));
   await waitFor("document.querySelector('[data-assistant-panel]').hidden");
 
-  // On a desktop the account bar opens notices. Start from another focus target so simply
+  // The personal menu opens notices. Start from another focus target so simply
   // hiding the popup without restoring keyboard focus cannot satisfy either assertion.
   for (const [name, trigger, popup] of [
     ["composer add menu", "[data-assistant-composer] [data-composer-add]", "[data-assistant-composer] .mw-composer__start [data-compose-menu]"],
     ["notices", "[data-bar-notices]", "[data-assistant-notices]"],
   ] as const) {
+    if (name === "notices") await browser.click("[data-bar-you]");
     const button = `document.querySelector('${trigger}')`, panel = `document.querySelector('${popup}')`;
     await waitFor(`${button}?.checkVisibility() && ${panel}?.hidden`);
     await evaluate(`${INPUT}.focus(); ${button}.click()`);
     await waitFor(`${panel}.checkVisibility() && document.activeElement !== ${button}`);
     await evaluate(`${panel}.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))`);
     await waitFor(`${panel}.hidden`);
-    assert.equal(await evaluate(`document.activeElement === ${button}`), true, "Escape returns focus to the button for " + name);
+    assert.equal(await evaluate(name === "notices" ? "document.activeElement.matches('[data-bar-you]')" : `document.activeElement === ${button}`), true, "Escape returns focus to the button for " + name);
   }
-  // The list's mark inside the input opens the conversation on that list; Enter on a row opens its event.
-  await evaluate(press(`[data-work-counts] [data-work-list="${list}"]`));
+  await browser.click("button[data-dialog-open]");
+  await browser.click(`[data-info-tab="${list}"]`);
   await waitFor(`!document.querySelector('[data-assistant-panel]').hidden && ${LIST_TAB}.getAttribute('aria-selected') === 'true'`);
   await evaluate(`${EVENT}.focus()`);
   const from = await evaluate<string>("document.activeElement.dataset.workEvent");
   await evaluate("document.activeElement.click()");
-  await waitFor(`${ABOUT} === '给王总回电话' && document.querySelector('[data-work-line] [data-work-event][aria-current]')?.dataset.workEvent === ${JSON.stringify(from)}`);
+  await waitFor(`${ABOUT} === '给王总回电话' && document.querySelector('[data-work-lists] [data-work-event][aria-current]')?.dataset.workEvent === ${JSON.stringify(from)}`);
   await waitFor(`(${PAGE}?.textContent ?? '').includes('给王总回电话')`, 15_000);
   await evaluate(CLOSE_PAGE);
   await waitFor(`${ABOUT} === ${NEW_TITLE}`);
-  assert.equal(await evaluate("document.querySelectorAll('[data-work-line] [data-work-event][aria-current]').length"), 0, "closing its page goes back to a new conversation");
+  assert.equal(await evaluate("document.querySelectorAll('[data-work-lists] [data-work-event][aria-current]').length"), 0, "closing its page goes back to a new conversation");
 
   // The card route answers only for an event that is on the person's line.
   const refused = await evaluate<{ status: number; code?: string }>(`fetch(${JSON.stringify(`/projects/${projectId}/api/mainline/event/surfaces`)}, { method: 'POST', headers: { 'content-type': 'application/json', ...(globalThis.molisWorkControlHeaders?.() || {}) },
@@ -467,19 +497,19 @@ test("WLN-03 WLN-07 WLN-08 WLN-12 WLN-13 POLISH-66: a press on an event turns th
   assert.equal(refused.status >= 400, true, "an object that is not on the line gets no card");
 });
 
-test("WLN-18: at 390 the event's conversation is a layer above the one input and the three keys inside it, which stay in reach", { timeout: 120_000 }, async t => {
+test("WLN-18: at 390 the event's conversation is a layer above the one input and its work state, which stay in reach", { timeout: 120_000 }, async t => {
   const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome });
   if (!browser) return;
   const { command, sessionId, navigate, origin, projectId, homeDirectory, evaluate, waitFor } = browser;
   const store = openTodoStore(homeDirectory, undefined, projectId!);
   const item = store.create({ title: "给王总回电话", planned_date: today() }, { actor: "user" as const, actorId: "test" }).item;
   store.close();
-  const PRESS = `[data-work-line] [data-work-event*="todo-planned:${item.id}"]`;
+  const PRESS = `[data-work-lists] [data-work-event*="todo-planned:${item.id}"]`;
   await command("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true }, sessionId);
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
   await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/` }, sessionId));
   await waitFor(`document.querySelector(${JSON.stringify(PRESS)})`, 20_000);
-  await evaluate(press(PRESS));
+  await openEvent(browser, PRESS);
   await waitFor(`${ABOUT} === '给王总回电话'`);
   await waitFor("(document.querySelector('[data-assistant-event-card]')?.textContent || '').includes('给王总回电话')", 15_000);
   if (shouldSaveReviewScreenshots()) {
@@ -488,76 +518,74 @@ test("WLN-18: at 390 the event's conversation is a layer above the one input and
     await evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
     await writeFile(new URL("event-tab-390.png", shot), Buffer.from((await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId)).data, "base64"));
   }
-  const box = await evaluate<{ panel: number; foot: number; input: number; width: boolean; small: number }>(`(() => { const rect = (selector) => document.querySelector(selector).getBoundingClientRect();
+  const box = await evaluate<{ panel: number; foot: number; input: number; width: boolean; small: string[] }>(`(() => { const rect = (selector) => document.querySelector(selector).getBoundingClientRect();
     return { panel: Math.round(rect('[data-assistant-panel]').bottom), foot: Math.round(rect('[data-work-line-slot]').top), input: Math.round(rect('[data-assistant-composer] .mw-composer__input').top),
       width: document.documentElement.scrollWidth <= window.innerWidth,
-      small: [...document.querySelectorAll('[data-work-line] [data-work-event], [data-work-counts] .work-count, [data-assistant-head] .dock-window-action, [data-info-tab]')].filter(node => { const at = node.getBoundingClientRect(); return at.width > 0 && (at.height < 44 || at.width < 44); }).length }; })()`);
+      small: [...document.querySelectorAll('[data-work-state], button[data-dialog-open], [data-assistant-head] .dock-window-action, [data-info-tab]')].filter(node => { const at = node.getBoundingClientRect(); return at.width > 0 && (at.height < 44 || at.width < 44); }).map(node => [node.outerHTML.slice(0,100), node.offsetWidth, node.offsetHeight].join(" ")) }; })()`);
   assert.equal(box.width, true, "no sideways scroll");
-  // Under 960px the foot is the input alone, 办完 · 在办 · 接下来 inside its top right (WLN-18 as §16 rewrote it; the track is gone).
+  // The conversation must leave the input and its work state within reach.
   assert.ok(box.panel <= box.foot + 1 && box.panel <= box.input + 1, `the dialog ends above the input's block and the input (${JSON.stringify(box)})`);
-  assert.equal(box.small, 0, "every target in the foot, the conversation's line and the column's tabs is at least 44px");
+  assert.deepEqual(box.small, [], "every target in the foot, the conversation's line and the column's tabs is at least 44px");
 });
 
-// WLN-32: under the reply that handed a task to the background the conversation says where the task went, with 「改」. The
-// fixture model delegates nothing by itself: the page's read of the conversation is given the round
-// and one task it handed out — the work started for the event, with where the Host says it stands now — and everything after
-// that read is the product's own.
+// A genuine delegation with a still-running child. A change of event must reach
+// both the original reply and the open task through their authorised streams.
 test("WLN-32: the reply that handed a task out says where it went; 「改」 opens the task's card with where it can go, and the row follows the change", { timeout: 150_000 }, async t => {
-  // A task behind an event is one under way: the fixture model holds its first reply, so the round the words start is really running.
-  const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome, prepareHome: async home => { await assistantTextModel(t, home, "好的。"); } });
+  let eventId: string, handed = false, childCalls = 0;
+  const finish = Promise.withResolvers<void>();
+  t.after(() => finish.resolve());
+  const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome, prepareHome: async home => {
+    await recordingTextModel(t, home, async body => {
+      const first = JSON.stringify(body.messages.find(message => message.role === "user")?.content);
+      if (first?.includes("询问会议预算")) {
+        childCalls++;
+        await finish.promise;
+      } else if (!handed && first?.includes("顺便订会议室")) {
+        handed = true;
+        return reply({ name: "delegate-work", input: { title: "先问预算", brief: "询问会议预算", acceptance: "确认金额", for_event: { kind: "todo_item", id: eventId } } });
+      }
+      return reply(undefined, "好的。");
+    });
+  } });
   if (!browser) return;
   const { command, sessionId, navigate, origin, projectId, homeDirectory, evaluate, waitFor, click } = browser;
   const store = openTodoStore(homeDirectory, undefined, projectId!);
   const item = store.create({ title: "给王总回电话", planned_date: today() }, { actor: "user" as const, actorId: "test" }).item;
   store.close();
-  const PRESS = `[data-work-line] [data-work-event*="todo-planned:${item.id}"]`;
-  await command("Page.addScriptToEvaluateOnNewDocument", { source: `window.__handed = null; (() => { const real = window.fetch; window.fetch = async function (input, init) {
-    const response = await real.apply(this, arguments);
-    try {
-      const url = new URL(typeof input === 'string' ? input : input.url, location.href);
-      if (!window.__handed || !/\\/api\\/assistant\\/(works\\/[^/]+|send$)/.test(url.pathname)) return response;
-      // Every way the page gets the conversation: a read, the wait that follows it, the answer to a Send.
-      const body = await response.clone().json(), view = body.view && body.view.work ? body.view : body;
-      if (!view.work || view.work.work_id === window.__handed || (view.work.serves || []).length || !Array.isArray(view.rounds)) return response;
-      // (The model here hands nothing out by itself: the reply that handed the task out is given, with its round if none is there yet.)
-      if (!view.rounds.length) view.rounds = [{ run_id: 'run-handed', text: '顺便订会议室', materials: [], context: null, started_at: view.work.created_at, phase: 'completed', turns: [], activity: [], awaiting_input: [] }];
-      const child = (await real(url.pathname.replace(/\\/api\\/assistant\\/.*$/, '/api/assistant/works/' + encodeURIComponent(window.__handed))).then(read => read.json())).work, serves = child.serves || [];
-      view.delegated = [{ work_id: child.work_id, title: child.title, state: child.state, follow_ups: 0, created_at: view.rounds[view.rounds.length - 1].started_at, ...(serves.length ? { serves } : { line_event: true }) }];
-      return new Response(JSON.stringify(body), { status: response.status, headers: { "content-type": "application/json" } });
-    } catch { return response; }
-  }; })();` }, sessionId);
+  const PRESS = `[data-work-lists] [data-work-event*="todo-planned:${item.id}"]`;
+  eventId = item.id;
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
   await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/` }, sessionId));
   const send = "document.querySelector('[data-assistant-composer] [data-composer-send]').click()";
   const works = `fetch(${JSON.stringify(`/projects/${projectId}/api/assistant/works`)}).then(response => response.json()).then(body => body.items)`;
 
-  // A task done for the todo's event (the words said in its tab), then words in a new conversation.
   await waitFor(`document.querySelector(${JSON.stringify(PRESS)})?.textContent.includes('给王总回电话')`, 20_000);
-  await evaluate(press(PRESS));
-  await waitFor(`${ABOUT} === '给王总回电话'`);
-  await evaluate(type("先问预算")); await evaluate(send);
-  const firstWorks = await waitForWorks(evaluate, works, list => list.some(work => (work.serves || []).some(one => one.id === item.id)), 15_000);
-  const task = firstWorks.find(work => (work.serves || []).some(one => one.id === item.id))!.work_id;
-  await toAssistant(evaluate, waitFor);
+  await toAssistant(browser);
   await waitFor(`${INPUT}.value === ''`);
-  await evaluate(`window.__handed = ${JSON.stringify(task)}`);
   await evaluate(type("顺便订会议室")); await evaluate(send);
-  // The answer to the Send is not a read of the work; coming back to the conversation (from the list of works) is.
-  const nextWorks = await waitForWorks(evaluate, works, list => list.some(work => work.work_id !== task), 15_000);
-  const talk = nextWorks.find(work => work.work_id !== task)!.work_id;
-  await evaluate(press(PRESS));
+  const made = await waitForWorks(evaluate, works, list => childCalls > 0 && list.some(work => work.serves?.some(one => one.id === item.id)), 20_000);
+  const task = made.find(work => work.serves?.some(one => one.id === item.id))!.work_id;
+  const talk = made.find(work => work.work_id !== task)!.work_id;
+  // Come back through the list: both the initial snapshot and later changes matter.
+  await openEvent(browser, PRESS);
   await waitFor(`${ABOUT} === '给王总回电话'`);
   await evaluate("document.querySelector('[data-assistant-works-toggle]').click()");
   await waitFor(`document.querySelector('[data-assistant-works] [data-work-id=${JSON.stringify(talk)}]')`, 15_000);
   await evaluate(`document.querySelector('[data-assistant-works] [data-work-id=${JSON.stringify(talk)}]').click()`);
-  await waitFor(`${ABOUT} === '顺便订会议室'`, 15_000);
+  await waitFor(`${ABOUT} === '测试工作' && document.querySelector('[data-assistant-thread] .assistant-msg--user')?.textContent === '顺便订会议室'`, 15_000);
 
   // The row stands under that reply: done for the event, by the event's name on the line.
   const ROW = `document.querySelector(${JSON.stringify(`[data-assistant-thread] [data-placed-task="${task}"]`)})`, WHERE = `${ROW}?.querySelector('.work-reply-placed-where')?.textContent`;
   await waitFor(`${WHERE} === '为「给王总回电话」办'`, 20_000);
   assert.equal(await evaluate(`${ROW}.previousElementSibling?.matches('.assistant-round')`), true, "it ends the reply that handed the task out");
-  const button = await evaluate<{ name: string; border: string }>(`(() => { const node = ${ROW}.querySelector('[data-place-change]'); return { name: node.textContent.trim(), border: getComputedStyle(node).borderTopWidth }; })()`);
+  const entry = ".assistant-board button.mw-task-line:not([data-board-group])";
+  await waitFor(`document.querySelector('${entry}')?.offsetWidth > 0`);
+  assert.equal(await evaluate(`${ROW}.checkVisibility()`), false, "the board represents the child only once");
+  await click(entry);
+  const placed = `.assistant-main > [data-placed-task="${task}"]`, current = `document.querySelector('${placed} .work-reply-placed-where')`;
+  await waitFor(`${current}?.checkVisibility() && ${current}.textContent === '为「给王总回电话」办'`);
+  const button = await evaluate<{ name: string; border: string }>(`(() => { const node = document.querySelector('${placed} [data-place-change]'); return { name: node.textContent.trim(), border: getComputedStyle(node).borderTopWidth }; })()`);
   assert.deepEqual(button, { name: "改", border: "1px" }, "「改」 is a button with an edge");
   if (shouldSaveReviewScreenshots()) {
     const shot = new URL("../.impeccable/qa/review/work-line/", import.meta.url);
@@ -566,18 +594,88 @@ test("WLN-32: the reply that handed a task out says where it went; 「改」 ope
   }
 
   // 「改」: the task's card in the information column's place, with where it can go; the event it is on is ticked.
-  await click(`[data-placed-task="${task}"] [data-place-change]`);
+  await click(`${placed} [data-place-change]`);
   await waitFor("document.querySelector('[data-work-task-float] [data-task-card] [data-place-menu]')", 20_000);
   assert.deepEqual(await evaluate("[...document.querySelectorAll('[data-place-menu] [aria-checked=\"true\"]')].map(node => node.textContent.trim())"), ["给王总回电话"]);
   // Moved: the work goes on as it was (same work, nothing started again), and the row, the line and the panel say the new place.
   const before = await evaluate<Array<{ work_id: string }>>(works);
+  // Focus must not reread a streamed conversation. Hold a real view from the
+  // step switch instead, until the child has moved on the live subscription.
+  await evaluate(`(() => {
+    const inner = window.fetch, target = '/api/assistant/works/' + encodeURIComponent(${JSON.stringify(talk)});
+    window.__reads = 0;
+    window.fetch = async function (input, init) {
+      const path = new URL(typeof input === 'string' ? input : input.url, location.href).pathname;
+      if (path.endsWith(target) && (init?.method || 'GET') === 'GET') window.__reads++;
+      const response = await inner.apply(this, arguments);
+      if (path.endsWith(target + '/ask-each-step')) {
+        window.__oldTask = (await response.clone().json()).delegated?.find(task => task.work_id === ${JSON.stringify(task)});
+        await new Promise(resolve => { window.__releaseLate = resolve; });
+        window.__delivered = true;
+      }
+      return response;
+    };
+    window.dispatchEvent(new Event('focus'));
+    document.querySelector('[data-assistant-block="path"] input[role="switch"]').click();
+  })()`);
+  await waitFor("window.__releaseLate", 10_000);
+  assert.equal(await evaluate("window.__oldTask?.serves?.[0]?.id"), item.id, "the held reply really has the old place");
   await click('[data-place-menu] [data-place-to="new_event"]');
   await waitFor(`${WHERE} === '新事件「先问预算」'`, 25_000);
-  await waitFor("[...document.querySelectorAll('[data-work-line] [data-work-event]')].some(node => node.textContent.includes('先问预算'))", 20_000);
+  await waitFor(`${current}?.checkVisibility() && ${current}.textContent === '新事件「先问预算」'`);
+  const said = await evaluate<string[]>(`new Promise(resolve => {
+    const seen = new Set(), end = performance.now() + 500;
+    window.__releaseLate();
+    const look = () => {
+      seen.add(${WHERE}); seen.add(${current}?.textContent);
+      if (performance.now() < end || !window.__delivered) requestAnimationFrame(look);
+      else resolve([...seen]);
+    };
+    look();
+  })`);
+  assert.deepEqual(said, ["新事件「先问预算」"], "neither the reply nor the open task shows the old place for even one frame");
+  assert.equal(await evaluate("window.__reads"), 0, "focus did not reread the streamed work");
+  assert.equal(childCalls, 1, "changing the event never restarts the child");
+  await waitFor("[...document.querySelectorAll('[data-work-lists] [data-work-event]')].some(node => node.textContent.includes('先问预算'))", 20_000);
   assert.match(String(await evaluate("document.querySelector('[data-work-task-float] .work-task-facts').textContent")), /为哪个事件先问预算/u);
   assert.deepEqual((await evaluate<Array<{ work_id: string }>>(works)).map(work => work.work_id).sort(), before.map(work => work.work_id).sort(), "no work was started or ended by moving it");
   assert.equal(await evaluate("document.querySelector('[data-toast]:not([hidden])')?.textContent || ''"), "");
   assert.equal(await evaluate("document.documentElement.scrollWidth <= window.innerWidth"), true, "no sideways scroll");
+});
+
+// WLN-32: the list under the circle is drawn again whenever an event changes. Drawn between a press and its release, the row
+// pressed was another node by then: the browser sent no click, and the focus fell off the page.
+test("an event pressed as the line changes still opens: its row stays until the press is over", { timeout: 120_000 }, async t => {
+  const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome });
+  if (!browser) return;
+  const { command, sessionId, navigate, origin, projectId, homeDirectory, evaluate, waitFor, click, setViewport } = browser;
+  const add = (title: string) => {
+    const store = openTodoStore(homeDirectory, undefined, projectId!);
+    try { return store.create({ title, planned_date: today() }, { actor: "user" as const, actorId: "test" }).item.id; } finally { store.close(); }
+  };
+  const id = add("给王总回电话"), OVERVIEW = "document.querySelector('[data-work-overview]')";
+  const ROW = `document.querySelector('[data-work-overview] [data-work-event*="todo-planned:${id}"]')`;
+  await setViewport(1440, 900);
+  await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/` }, sessionId));
+  await waitFor(`document.querySelector('[data-work-lists] [data-work-event*="todo-planned:${id}"]')`, 20_000);
+  await foldConversation(browser);
+  await click("[data-work-state]");
+  if (await evaluate("document.querySelector('[data-work-overview-open]')?.checkVisibility()")) await click("[data-work-overview-open]");
+  await waitFor(`${ROW}?.checkVisibility()`);
+  const point = await evaluate<{ x: number; y: number }>(`(() => { window.__row = ${ROW}; const box = __row.getBoundingClientRect(); return { x: box.x + box.width / 2, y: box.y + box.height / 2 }; })()`);
+  const mouse = (type: string) => command("Input.dispatchMouseEvent", { type, ...point, button: "left", clickCount: 1 }, sessionId);
+  // The read that brings the change is the page's own; it is seen here to have arrived while the button is still held.
+  await evaluate(`document.addEventListener('molis-work:attention', event => { if (event.detail.line?.events.some(one => one.title === '核对合同')) setTimeout(() => { window.__read = true; }); })`);
+  await mouse("mousePressed");
+  add("核对合同");
+  await evaluate("document.dispatchEvent(new CustomEvent('molis-work:attention-refresh'))");
+  await waitFor("window.__read", 15_000);
+  assert.equal(await evaluate("__row.isConnected"), true, "the row pressed is still there");
+  await mouse("mouseReleased");
+  await waitFor(`${ABOUT} === '给王总回电话'`);
+  await foldConversation(browser);
+  await click("[data-work-state]");
+  await waitFor(`${OVERVIEW}.textContent.includes('核对合同')`);
 });
 
 // WLN-03, WLN-40, B36F-04: 「发给」 lists the project's real Characters and the line's events. The chosen member has its own draft
@@ -601,11 +699,14 @@ test("WLN-03 WLN-40: 「发给」 lists the Assistant, the Characters and the li
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
   await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/` }, sessionId));
-  await waitFor(`document.querySelector('[data-work-line] [data-work-event*="todo-planned:${item.id}"]')?.textContent.includes('给王总回电话')`, 20_000);
+  await waitFor(`document.querySelector('[data-work-lists] [data-work-event*="todo-planned:${item.id}"]')?.textContent.includes('给王总回电话')`, 20_000);
 
   const MENU = SEND_TO;
   const rows = `[...${MENU}.querySelectorAll('[role=menuitemradio]')].map(item => item.getAttribute('aria-checked') + ':' + item.querySelector('[data-slot=menu-item-label] > span').textContent)`;
-  const open = async () => { await evaluate(`${TAG}.click()`); await waitFor(`${MENU}.matches(':popover-open') && ${MENU}.textContent.includes('严格的编辑')`, 15_000); };
+  const open = async () => {
+    await openReceiver(browser);
+    await waitFor(`${MENU}.textContent.includes('严格的编辑')`, 15_000);
+  };
   const pick = (label: string) => evaluate(`[...${MENU}.querySelectorAll('[role=menuitemradio]')].find(item => item.textContent.includes(${JSON.stringify(label)})).click()`);
 
   // At now the Assistant is ticked; BLIND-25 lists project discussion alongside the line's events.
@@ -665,12 +766,12 @@ test("WLN-09 WLN-14: an event's card lists the tasks done for it; parked in the 
   const store = openTodoStore(homeDirectory, undefined, projectId!);
   const item = store.create({ title: "给王总回电话", planned_date: today() }, { actor: "user" as const, actorId: "test" }).item;
   store.close();
-  const PRESS = `[data-work-line] [data-work-event*="todo-planned:${item.id}"]`, KEY = `todo_item:${item.id}`;
+  const PRESS = `[data-work-lists] [data-work-event*="todo-planned:${item.id}"]`, KEY = `todo_item:${item.id}`;
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
   await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/` }, sessionId));
   await waitFor(`document.querySelector(${JSON.stringify(PRESS)})?.textContent.includes('给王总回电话')`, 20_000);
-  await evaluate(press(PRESS));
+  await openEvent(browser, PRESS);
   const CARD = `document.querySelector('[data-assistant-event-card] [data-event-card=${JSON.stringify(KEY)}]')`;
   await waitFor(`${CARD}?.querySelector('[data-card-body]')?.textContent.includes('给王总回电话')`, 15_000);
   // A duplicate title chip is hidden in this card. Refresh the owner's actual presentation while the card stays open.
@@ -700,7 +801,7 @@ test("WLN-09 WLN-14: an event's card lists the tasks done for it; parked in the 
   await click("[data-assistant-event-card] [data-event-park]");
   const SIDE = `document.querySelector('[data-side-body="conversation"] [data-event-card=${JSON.stringify(KEY)}]')`;
   await waitFor(`${SIDE} && !document.querySelector('[data-side-body="conversation"]').hidden && document.querySelector('[data-assistant-panel]').hidden`, 15_000);
-  assert.equal(await evaluate("document.querySelector('[data-side-tab=\"conversation\"]').hidden"), false, "the page is offered while a card is parked");
+  assert.equal(await evaluate("document.querySelector('[data-side-tool=\"conversation\"]').hidden"), false, "the page is offered while a card is parked");
   await waitFor(`${SIDE}.querySelector('[data-card-name] strong')?.textContent === '给王总回电话（已确认）' && ${SIDE}.querySelector('[data-card-body]')?.textContent.includes('给王总回电话') && ${SIDE}.querySelector('[data-card-tasks] .work-task-row-title')?.textContent === '先问预算'`, 15_000);
   assert.equal(await evaluate(`(() => { const box = ${SIDE}.getBoundingClientRect(), side = document.querySelector('[data-side-panel]').getBoundingClientRect(); return box.left >= side.left && box.right <= side.right + 1 && ${SIDE}.scrollWidth <= ${SIDE}.clientWidth + 1; })()`), true, "the card fits the side panel");
   if (shouldSaveReviewScreenshots()) {
@@ -739,7 +840,7 @@ test("WLN-10: a waiting task's question heads the event's card with what would c
   const store = openTodoStore(homeDirectory, undefined, projectId!);
   const item = store.create({ title: "给王总回电话", planned_date: today() }, { actor: "user" as const, actorId: "test" }).item;
   store.close();
-  const PRESS = `[data-work-line] [data-work-event*="todo-planned:${item.id}"]`, KEY = `todo_item:${item.id}`;
+  const PRESS = `[data-work-lists] [data-work-event*="todo-planned:${item.id}"]`, KEY = `todo_item:${item.id}`;
   const choice = "给王总发一封确认邮件，主题写 work-decision-changes";
   await command("Page.addScriptToEvaluateOnNewDocument", { source: `window.__asks = []; window.__decided = []; (() => { const real = window.fetch; window.fetch = async function (input, init) {
     const url = new URL(typeof input === 'string' ? input : input.url, location.href);
@@ -762,7 +863,7 @@ test("WLN-10: a waiting task's question heads the event's card with what would c
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
   await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/` }, sessionId));
   await waitFor(`document.querySelector(${JSON.stringify(PRESS)})?.textContent.includes('给王总回电话')`, 20_000);
-  await evaluate(press(PRESS));
+  await openEvent(browser, PRESS);
   const CARD = `document.querySelector('[data-assistant-event-card] [data-event-card=${JSON.stringify(KEY)}]')`, ASKS = `[...${CARD}.querySelectorAll('[data-card-decisions] [data-task-decision]')]`;
   await evaluate(type("先问预算"));
   await evaluate("document.querySelector('[data-assistant-composer] [data-composer-send]').click()");
@@ -781,7 +882,8 @@ test("WLN-10: a waiting task's question heads the event's card with what would c
   const stackOpen = `[data-work-stack] [data-work-stack-open*="todo-planned:${item.id}"]`;
   for (let turn = 0; turn < 2; turn++) {
     await evaluate(press("[data-assistant-panel-close]"));
-    await waitFor("document.querySelector('[data-work-stack]').dataset.count === '1'");
+    await browser.click("[data-work-state]");
+    await waitFor("document.querySelector('[data-work-stack-card]')?.checkVisibility()");
     assert.equal(await evaluate(`Boolean(document.querySelector(${JSON.stringify(stackOpen)}))`), true);
     await evaluate(press(stackOpen));
     await waitFor(`!document.querySelector('[data-assistant-panel]').hidden && ${ASKS}.length === 2`);

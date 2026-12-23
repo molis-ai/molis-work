@@ -41,7 +41,20 @@ pub(crate) async fn read(
         return Err(Failure(503, "INVALID_STORAGE"));
     };
     let policy = policy_store::decode(policy.results::<Value>()?.first(), space)?;
-    let heads = heads.results::<Value>()?;
+    let heads = heads
+        .results::<Value>()?
+        .into_iter()
+        .map(|row| {
+            let mut head = json!({
+                "namespace": row["namespace"],
+                "revision": row["revision"],
+            });
+            if let Some(count) = row["purged_count"].as_i64().filter(|n| *n > 0) {
+                head["purgedCount"] = json!(count);
+            }
+            head
+        })
+        .collect::<Vec<_>>();
     let quota = match (limit, usage) {
         (Some(limit), [usage]) => quota::decode(usage.results::<Value>()?.first(), limit)?,
         (None, []) => Value::Null,

@@ -7,7 +7,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { createCodeIntelligence, ensureTool, languageServerSettings } from "@molis-ai/molis-work-service-agent-host";
+import { languageServerSettings, createCodeIntelligence } from "@molis-ai/molis-work-service-code-intelligence";
+import { ensureTool } from "@molis-ai/molis-work-service-code-intelligence/testing";
+import { symbolReplies, isProtectedWorkspacePath } from "@molis-ai/molis-work-service-agent-host/testing";
 import { resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-host";
 
 /** How the Host finds a program (`agent-host-composition.ts`): absolute `PATH` entries only. */
@@ -60,11 +62,18 @@ test("Q5 CLS-02: downloads off is a refusal, and a failed install leaves nothing
   try {
     await assert.rejects(ensureTool(spec, { findProgram, toolsRoot: home.tools, allow: () => false, install: async () => undefined }), /downloads are off/u);
     let run = 0;
+    const disconnected = new Error("the registry hung up");
     await assert.rejects(ensureTool(spec, {
       findProgram,
       toolsRoot: home.tools, allow: () => true,
-      install: async ({ destination }: { readonly destination: string }) => { run += 1; installFake(destination); throw new Error("the registry hung up"); },
-    }), /could not install fake-lsp@1\.2\.3: the registry hung up/u);
+      install: async ({ destination }: { readonly destination: string }) => { run += 1; installFake(destination); throw disconnected; },
+    }), (error: unknown) => {
+      assert.ok(error instanceof Error && "check_cause" in error);
+      assert.equal(error.check_cause, "failed");
+      assert.match(error.message, /fake-lsp@1\.2\.3/u);
+      assert.equal(error.cause, disconnected);
+      return true;
+    });
     assert.equal(run, 1);
     // A half-installed version directory is not marked usable and the temporary directory is gone.
     assert.equal(existsSync(join(home.tools, "fake-lsp", "1.2.3")), false);
@@ -98,7 +107,7 @@ test("Q5: a downloaded server is actually started for a round and closed with it
     writeFileSync(join(workspace, "src/a.ts"), "export function greet(): string {\n  return 'hi';\n}\n");
     process.env.FAKE_LSP_LOG = join(home.root, "server.log");
     let installs = 0;
-    const intelligence = createCodeIntelligence({ findProgram,
+    const intelligence = createCodeIntelligence({ protectedPath: isProtectedWorkspacePath, say: symbolReplies(), findProgram,
       servers: [{ extensions: [".ts"], command: "/nonexistent/fake-lsp", languageId: "typescript", install: spec }],
       rootPath: workspace,
       tools: { root: home.tools, allow: () => true, registry: "https://registry.npmjs.org" },
@@ -139,7 +148,7 @@ test("Q5: scoped packages and build versions can be installed; a local command i
       mkdirSync(join(workspace, "src"), { recursive: true });
       writeFileSync(join(workspace, "src/a.ts"), "export function greet(): string {\n  return 'hi';\n}\n");
       process.env.FAKE_LSP_LOG = join(home.root, "local.log");
-      const intelligence = createCodeIntelligence({ findProgram,
+      const intelligence = createCodeIntelligence({ protectedPath: isProtectedWorkspacePath, say: symbolReplies(), findProgram,
         servers: [{ extensions: [".ts"], command: "fake-lsp-local", languageId: "typescript",
           install: { package: "not-downloaded", version: "9.9.9", bin: "not-downloaded" } }],
         rootPath: workspace,

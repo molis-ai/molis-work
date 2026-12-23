@@ -1,7 +1,8 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DEMO_PROJECT_ID, LocalProjectDatabase, installHostUiText, registeredBuiltinText, runWithLocale, runWithRegisteredText, type WebLocale } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, LocalProjectDatabase, installHostUiText, pluginPackageText, type WebLocale } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-host-base";
 import { seedDemoGoals } from "./demo-seed.js";
 import assert from "node:assert/strict";
 import { goalsManifest } from "@molis-ai/molis-work-plugin-goals";
@@ -30,7 +31,7 @@ function ordered(value: unknown): unknown {
 /** The view the golden pages are drawn from, as the text of `view.json`. */
 export async function recordGoldenView(locale: WebLocale = "zh"): Promise<string> {
   installHostUiText();
-  const owner = registeredBuiltinText(goalsManifest);
+  const owner = pluginPackageText(goalsManifest);
   assert.ok(owner);
   const directory = mkdtempSync(join(tmpdir(), "goals-golden-view-"));
   try {

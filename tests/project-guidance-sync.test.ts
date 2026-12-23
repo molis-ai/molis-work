@@ -9,6 +9,7 @@ import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { createProjectGuidance, pendingTeamGuidanceRevisions, projectGuidanceReplica, writeProjectRoot } from "@molis-ai/molis-work-module-projects";
 import { canonicalJsonText } from "@molis-ai/molis-work-plugin-sdk";
 import { LocalSqliteJournal } from "@molis-ai/molis-work-storage";
+import { projectGuidancePrompt } from "@molis-ai/molis-work-service-prompts";
 
 // The project guidance's own sync collection (contract-design §9, batch 44 item 2): until batch 44 it travelled inside Goals'
 // `project_goals`; now the platform carries it, so a second device has it whichever plugins either device's project enables.
@@ -31,7 +32,7 @@ test("PEQ-01 the guidance collection carries entries and revisions, refuses a re
   const sender = projectGuidanceReplica(from.db, "p1", "same-space", () => undefined);
   let revoke = false;
   const receiver = projectGuidanceReplica(to.db, "p1", "same-space", () => {
-    if (revoke) throw new ActionError("actions.forbidden", "sync selection revoked");
+    if (revoke) throw new ActionError("actions.forbidden", "sync selection revoked", { text_key: "" });
   });
 
   const added = from.guidance.add("p1", "person", { ...write, kind: "constraint", content: "保留源文件。", source_refs: [], idempotency_key: "add" });
@@ -41,15 +42,18 @@ test("PEQ-01 the guidance collection carries entries and revisions, refuses a re
   receiver.receive({ ...first, revision: 1 }, { retry: true });
   sender.acknowledge(first.key, first.operationId, 1);
   assert.deepEqual(to.guidance.read("p1").entries.map(entry => [entry.guidance_id, entry.revision, entry.content]), [[added.entry.guidance_id, 1, "保留源文件。"]]);
-  assert.match(to.guidance.read("p1").runtime_prompt_prefix, /保留源文件/, "the second device starts its Runs with it");
+  assert.match(projectGuidancePrompt(to.guidance.read("p1").entries), /保留源文件/, "the second device starts its Runs with it");
 
   from.guidance.update("p1", "person", { ...write, guidance_id: added.entry.guidance_id, action: "edit", kind: "constraint", content: "保留源文件和备份。",
     idempotency_key: "edit" });
   const second = sender.next()!;
+  const before = receiver.cursor();
+  assert.equal(before, 1);
   revoke = true;
   assert.throws(() => receiver.receive({ ...second, revision: 2 }), { code: "actions.forbidden" });
-  assert.equal(receiver.cursor(), 1);
+  assert.throws(() => receiver.cursor(), { code: "actions.forbidden" });
   revoke = false;
+  assert.equal(receiver.cursor(), before);
   receiver.receive({ ...second, revision: 2 });
   const copied = to.guidance.read("p1");
   assert.deepEqual(copied.entries.map(entry => [entry.revision, entry.content]), [[2, "保留源文件和备份。"]]);
@@ -100,7 +104,10 @@ test('T2-02 accepting a compared same-revision guidance conflict keeps the losin
   assert.equal(comparison.revision, 2);
   assert.equal(member.guidance.read('p1').entries[0]?.content, 'Member retained branch');
   assert.deepEqual(pendingTeamGuidanceRevisions(member.db).map(row => row.content), ['Member retained branch']);
-  assert.throws(() => receiver.resolve(event.key, 'remote', comparison.revision, '0'.repeat(64)), { code: 'sync_journal.sync_conflict', message: 'sync.comparison_changed' });
+  assert.throws(() => receiver.resolve(event.key, 'remote', comparison.revision, '0'.repeat(64)), {
+    code: 'sync_journal.sync_conflict', text_key: 'workbench.sync-error.comparison-changed',
+    details: { reason: 'sync.comparison_changed', sync_waiting: false },
+  });
   assert.deepEqual(receiver.counts(), {pending: 1, conflicts: 1});
 
   receiver.resolve(event.key, 'remote', comparison.revision, comparison.state);

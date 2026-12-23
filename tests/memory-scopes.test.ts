@@ -35,7 +35,7 @@ test("a Character's memory is used only in work that Character carries: not by a
   assert.equal(kept.memory!.character_title, "写作顾问");
   assert.match(kept.memory!.origin, /写周报/, "provenance names the work it was said in");
   // Without a Character carrying the work, there is nowhere to keep it.
-  await assert.rejects(keep(service, work(null), { scope: "character", text: "x", said: "记住 x" }), /角色/);
+  await assert.rejects(keep(service, work(null), { scope: "character", text: "x", said: "记住 x" }), { code: "memory.scope", text_key: "workbench.memory.error.no-character" });
 
   const query = { query: "写周报 语气 风险 要点" };
   assert.deepEqual(texts((await service.recall(work(writer), query)).items), ["Q4 plan 的周报先写风险", "写周报时语气克制，不用感叹号", "周报用要点列表"]);
@@ -65,7 +65,7 @@ test("a Character's memory is used only in work that Character carries: not by a
   service.savePrefs(personIn("project-q4"), "project", { consumers: { agent: false } } as never);
   const agentRun = await service.recall({ ...work(writer), consumer: "agent" }, query);
   assert.deepEqual(texts(agentRun.items), ["周报用要点列表"]);
-  assert.match(agentRun.reason ?? "", /项目记忆和角色记忆|角色记忆和项目记忆/);
+  assert.match(agentRun.reason ?? "", /project memory and role memory|role memory and project memory/);
 
   // Clearing the project clears what its page shows, its Characters' memories included; a change after the preview stops it.
   assert.equal((await service.list(personIn("project-q4"))).items.filter(item => item.scope !== "personal").length, 2);
@@ -102,19 +102,19 @@ test("memories limited to a plugin, an object kind or a Goal come only where tha
   assert.equal(own.memory!.source, "plugin");
   assert.equal(own.memory!.plugin_id, "tables");
   assert.deepEqual(own.memory!.approved_by, { by: "policy", policy: "plugin:tables", version: 1 });
-  assert.match(own.memory!.origin, /插件「tables」记下/);
+  assert.match(own.memory!.origin, /Saved by plugin "tables"/);
   assert.ok((await service.recall(tables, { query: "导出 格式" })).items.some(item => item.text === "上次导出用的是 CSV 格式"));
   assert.equal((await service.recall(pages, { query: "导出 格式" })).items.some(item => item.text === "上次导出用的是 CSV 格式"), false, "another plugin never reads it");
   assert.equal((await service.recall(work(null), { query: "导出 格式" })).items.some(item => item.text === "上次导出用的是 CSV 格式"), false, "nor the Assistant");
   assert.ok((await service.list(person)).items.some(item => item.text === "上次导出用的是 CSV 格式" && item.source === "plugin"), "the person sees everything kept for them");
   // The person's switches hold for plugins: this plugin blocked → it neither writes nor reads; switched off for plugins → the same.
   service.savePrefs(person, "project", { plugins: { tables: { allowed: false, kinds: ["preference"] } } } as never);
-  await assert.rejects(service.write(tables, { scope: "project", text: "再记一条" }), /没有允许这个插件/);
+  await assert.rejects(service.write(tables, { scope: "project", text: "再记一条" }), { code: "memory.forbidden", text_key: "workbench.memory.error.plugin-forbidden" });
   const blocked = await service.recall(tables, { query: "导出 格式 金额" });
   assert.deepEqual(blocked.items, [], "none of the project's memories, its own included");
-  assert.match(blocked.reason ?? "", /插件.*项目记忆/);
+  assert.match(blocked.reason ?? "", /Plugin.*project memory/);
   service.savePrefs(person, "project", { plugins: { tables: { allowed: true, kinds: ["preference", "convention"] } }, consumers: { plugin: false } } as never);
-  await assert.rejects(service.write(tables, { scope: "project", text: "再记一条" }), /没有允许这个插件/);
+  await assert.rejects(service.write(tables, { scope: "project", text: "再记一条" }), { code: "memory.forbidden", text_key: "workbench.memory.error.plugin-forbidden" });
   // A disabled plugin memory stays off even for its own plugin.
   service.savePrefs(person, "project", { consumers: { plugin: true } } as never);
   await service.change(person, { memory_id: own.memory!.memory_id, action: "disable" });

@@ -1,4 +1,5 @@
 // RAC-20, RAC-21, RAC-22: protocol, request-body refusal and bounded progress over real HTTP.
+import { pageText } from "./fixtures/page-text.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -121,13 +122,13 @@ test("W5-01-STREAM-01 an action failure after progress ends with the shared erro
   const probe = streamProbe("project");
   probe.behavior.action = async caller => {
     caller.on_progress?.({ stage: "checking", progress: 0.2 });
-    throw new ActionError("actions.input_invalid", "The input was refused");
+    throw new ActionError("actions.input_invalid", "The input was refused", { text_key: "" });
   };
   const { request } = await servePartition(t, [probe.definition], {}, "Stream project");
   const lines = await streamLines(await request(`/api/plugins/${probe.id}/run`, { method: "POST", body: {} }));
   assert.deepEqual(lines.map(line => line.type), ["progress", "error"]);
   assert.equal(lines[1].code, "actions.input_invalid"); assert.equal(lines[1].status, 400);
-  assert.equal(lines[1].error, "The input was refused");
+  assert.equal(lines[1].error, pageText("zh")("common.error.invalid"), "the raise's message never reaches the stream; the shared words for the code do");
   assert.equal(probe.contexts.at(-1)!.services!.storage!.get("result"), null);
 });
 
@@ -153,7 +154,7 @@ test("W5-01-STREAM-07 NDJSON 2xx commit after mid-flight client disconnect keeps
     entered.resolve();
     try {
       await release.promise;
-      if (mode === "fail") throw new ActionError("actions.execution_failed", "stream failed after disconnect");
+      if (mode === "fail") throw new ActionError("actions.execution_failed", "stream failed after disconnect", { text_key: "" });
       return { status: 200, body: { committed: true, run: executions } };
     } finally {
       finished.resolve();

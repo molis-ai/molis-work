@@ -2,27 +2,40 @@ import type {} from "@molis-ai/molis-work-plugin-sdk";
 import { markRecordText } from "@molis-ai/molis-work-plugin-sdk/open-record";
 import type { UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { FEED_PAGE_SIZE } from "../contract/feed-page.js";
-import { readFeedDocument } from "./refresh.js";
-import { feedStage, FILTER_FIELDS } from "./stage.js";
+import { FEED_PAGE_SIZE } from "../constants.js";
+import { feedFocusReplacement, feedStage, feedSurface, FILTER_FIELDS, refreshSurface } from "./stage.js";
 import { feedSources } from "./sources.js";
 import { feedRules } from "./rule-authoring.js";
-import { feedFocusReplacement } from "./focus.js";
 
 const uiText = globalThis.t;
 type FeedField = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
 
-export type FeedHost = Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "root" | "scope" | "pluginRoute" | "route" | "mount" | "search" | "view" | "openView" | "openItem" | "openPlugin" | "showToast" | "invalidate" | "onRefresh" | "onOpenRecord" | "connectionSlot" | "connectionNeed" | "invokeAction" | "actionAvailability" | "confirm">;
+export type FeedHost = Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "root" | "scope" | "pluginRoute" | "route" | "mount" | "placeKey" | "search" | "view" | "openView" | "openItem" | "openPlugin" | "showToast" | "invalidate" | "onRefresh" | "onOpenRecord" | "connectionSlot" | "connectionNeed" | "invokeAction" | "actionAvailability" | "confirm">;
 export interface FeedPage {
   host: FeedHost;
   q<T extends HTMLElement = HTMLElement>(selector: string, within?: ParentNode): T | null;
   all<T extends HTMLElement = HTMLElement>(selector: string, within?: ParentNode): T[];
   listen<K extends keyof HTMLElementEventMap>(type: K, handler: (event: HTMLElementEventMap[K]) => void): void;
   guard(): () => void;
+  /** Whether the view a guard was taken from is still the one on show. */
+  holds(check: () => void): boolean;
   change(): void;
   signal(): AbortSignal;
   pending(cleanup: () => void): () => void;
+  /**
+   * A GET reads for the view that asks: browsing away cancels it, and a late answer is refused. A write is the person's and not the view's:
+   * browsing never cancels it, it answers wherever they are by then, and the caller asks `holds` before drawing on what it left.
+   */
   api<T = Record<string, unknown>>(path: string, method?: "GET" | "POST" | "PATCH" | "PUT" | "DELETE", body?: unknown): Promise<T>;
+  /** One request that goes with the mount and not with the view: a write, or a read that is a step of one. */
+  send<T = Record<string, unknown>>(path: string, method?: "GET" | "POST" | "PATCH" | "PUT" | "DELETE", body?: unknown): Promise<T>;
+  /** The read after a write. A newer view takes it over without stopping the caller, so the write is still told. */
+  reread(check: () => void, read: Promise<void>): Promise<void>;
+  /**
+   * How a write that did not get through is told: `inPlace` while the person is still where they pressed it. After they moved on it is a
+   * toast, led by `lead`, and what is on screen now is read again (the Host does not echo a page's own command back to it).
+   */
+  failed(check: () => void, error: unknown, inPlace: () => void, lead?: string): void;
   selection: string;
   panel: string;
   /** What the person has chosen for this surface's list: every read of the page carries it. */
@@ -34,12 +47,26 @@ export interface FeedPage {
   error(error: unknown, element?: HTMLElement | null): void;
 }
 
+/** Redraws `root` around `kept`, which never leaves the page: at each level, what stands beside it becomes what stands beside `fresh`. */
+function replaceAround(root: HTMLElement, kept: Element, fresh: Element): void {
+  for (let at = kept, to = fresh; at !== root; at = at.parentElement!, to = to.parentElement!) {
+    const siblings = [...to.parentNode!.childNodes], place = siblings.indexOf(to);
+    for (const node of [...at.parentNode!.childNodes]) if (node !== at) node.remove();
+    at.before(...siblings.slice(0, place));
+    at.after(...siblings.slice(place + 1));
+  }
+}
+
 /** Each declared surface has its own root, requests and selection; only the Host owns pane/tab state. */
-export function feedClient(host: FeedHost): void {
+export default function feedClient(host: FeedHost): void {
   let epoch = 0, reads = new AbortController();
   let drawingSignal: AbortSignal | undefined;
   const pending = new Set<() => void>();
   const { root, scope } = host;
+  const first = feedSurface(host, host.view.initial);
+  for (const attr of first.attributes) if (attr.name !== "hidden") root.setAttribute(attr.name, attr.value);
+  root.replaceChildren(...first.childNodes);
+  const refreshErrors = new WeakSet<object>();
   const page: FeedPage = {
     host, selection: "all", panel: "messages",
     q: <T extends HTMLElement = HTMLElement>(selector: string, within: ParentNode = root) => within.querySelector<T>(selector),
@@ -49,20 +76,43 @@ export function feedClient(host: FeedHost): void {
       const original = epoch, signal = drawingSignal;
       return () => { scope.assertCurrent(); signal?.throwIfAborted(); if (!scope.visible || !root.isConnected || original !== epoch) throw new DOMException("View changed", "AbortError"); };
     },
+    holds: check => { try { check(); return true; } catch { return false; } },
     change: () => { epoch++; drawingSignal = undefined; reads.abort(); for (const cleanup of [...pending]) cleanup(); reads = new AbortController(); },
     signal: () => drawingSignal ? AbortSignal.any([reads.signal, drawingSignal]) : reads.signal,
     pending: cleanup => { let alive = true; const finish = () => { if (!alive) return; alive = false; pending.delete(finish); cleanup(); }; pending.add(finish); return finish; },
     api: async <T>(path: string, method: "GET" | "POST" | "PATCH" | "PUT" | "DELETE" = "GET", body?: unknown): Promise<T> => {
+      if (method !== "GET") return page.send<T>(path, method, body);
       const check = page.guard();
-      const result = await molisWorkRequest<T>(host.pluginRoute(path), { method, body, scope, signal: page.signal() }); check();
+      const result = await molisWorkRequest<T>(host.pluginRoute(path), { scope, signal: page.signal() }); check();
       return result;
+    },
+    send: <T>(path: string, method: "GET" | "POST" | "PATCH" | "PUT" | "DELETE" = "GET", body?: unknown): Promise<T> =>
+      molisWorkRequest<T>(host.pluginRoute(path), { method, body, scope }),
+    reread: (check, read) => read.catch(error => { if (page.holds(check)) throw error; page.error(error); }),
+    failed: (check, error, inPlace, lead) => {
+      if (page.holds(check)) { inPlace(); return; }
+      if (!scope.alive || error instanceof DOMException && error.name === "AbortError") return;
+      host.showToast((lead ? lead + " " : "") + molisWorkRequest.text(error), true);
+      void page.refresh().catch(page.error);
     },
     refreshSubject: (kind, id) => page.refresh({ trigger: "invalidated", target: { subjects: [{ kind, id }] }, signal: page.signal() }),
     flushMessages: () => {},
     input: () => ({}), refresh: async () => {}, select: () => {},
-    error: (error, element) => { if (!scope.alive || !scope.visible || error instanceof DOMException && error.name === "AbortError") return; if (element?.isConnected) molisWorkRequest.show(element, error); else host.showToast(molisWorkRequest.text(error), true); },
+    error: (error, element) => {
+      if (!scope.alive || !scope.visible || error instanceof DOMException && error.name === "AbortError") return;
+      if (element?.isConnected) molisWorkRequest.show(element, error);
+      else {
+        const message = error && typeof error === "object" && refreshErrors.has(error)
+          ? uiText.text("feed.factory.list-refresh-failed-input-kept") + " " + molisWorkRequest.text(error)
+          : molisWorkRequest.text(error);
+        host.showToast(message, true);
+      }
+    },
   };
   const stage = feedStage(page), sources = feedSources(page), rules = feedRules(page);
+  const viewport = root.ownerDocument.defaultView;
+  viewport?.addEventListener("resize", stage.fitFilter);
+  scope.own(() => viewport?.removeEventListener("resize", stage.fitFilter));
   page.input = () => host.mount?.surface === "workbench" ? stage.queryInput() : {};
   type RefreshSubject = NonNullable<NonNullable<RefreshEvent["target"]>["subjects"]>[number];
   type QueuedRefresh = {
@@ -83,10 +133,9 @@ export function feedClient(host: FeedHost): void {
     messagesStale = false;
     const input = page.input();
     if (more) input.page_size = String(Number(input.page_size) + FEED_PAGE_SIZE);
-    const next = await readFeedDocument(page, input, signal).catch(error => {
+    const next = await refreshSurface(host, input, signal).catch(error => {
       check();
-      const reason = molisWorkRequest.text(error);
-      if (reason && error instanceof Error) error.message = uiText.text("feed.factory.list-refresh-failed-input-kept") + " " + reason;
+      if (error && typeof error === "object") refreshErrors.add(error);
       throw error;
     });
     check();
@@ -103,7 +152,8 @@ export function feedClient(host: FeedHost): void {
         return;
       }
       const controls = page.all<FeedField>("[data-feed-search]," + FILTER_FIELDS).map(field => ({ attr: [...field.attributes].find(attr => attr.name.startsWith("data-feed-"))!.name, field, value: field.value }));
-      const filterOpen = page.q("[data-feed-filter-panel]")?.hidden === false;
+      const filterPanel = page.q("[data-feed-filter-panel]");
+      const filterTop = filterPanel && !filterPanel.hidden ? filterPanel.scrollTop : undefined;
       const focus = root.ownerDocument.hasFocus() ? root.ownerDocument.activeElement : null;
       let nextFocus: HTMLElement | null = focus instanceof HTMLElement && root.contains(focus) ? focus : null;
       const replacementFocus = nextFocus && feedFocusReplacement(nextFocus, next);
@@ -140,26 +190,10 @@ export function feedClient(host: FeedHost): void {
           if (dirty && control) { control.value = field.value; if (control instanceof HTMLInputElement && field instanceof HTMLInputElement) control.checked = field.checked; }
           if (control && field === focus) nextFocus = control;
         }
-        for (const details of replacement.querySelectorAll<HTMLDetailsElement>("[data-feed-task-details]")) {
-          const old = previous.querySelector<HTMLDetailsElement>(`[data-feed-task-details="${details.dataset.feedTaskDetails}"]`);
-          if (old) details.open = old.open;
-        }
-        const runtimeDelete = previous.querySelector<HTMLDetailsElement>(".source-runtime-actions details");
-        const nextRuntimeDelete = replacement.querySelector<HTMLDetailsElement>(".source-runtime-actions details");
-        if (runtimeDelete && nextRuntimeDelete) {
-          if (runtimeDelete.textContent === nextRuntimeDelete.textContent) nextRuntimeDelete.replaceWith(runtimeDelete);
-          else nextRuntimeDelete.open = runtimeDelete.open;
-        }
-        const tab = previous.querySelector<HTMLElement>('[data-source-detail-tab][aria-selected="true"]')?.dataset.sourceDetailTab;
-        if (tab) {
-          for (const button of replacement.querySelectorAll<HTMLElement>("[data-source-detail-tab]")) {
-            const active = button.dataset.sourceDetailTab === tab;
-            button.classList.toggle("is-active", active);
-            button.setAttribute("aria-selected", String(active));
-          }
-          for (const panel of replacement.querySelectorAll<HTMLElement>("[data-source-detail-panel]")) panel.hidden = panel.dataset.sourceDetailPanel !== tab;
-        }
       }
+      // The column head itself stays on the page: it says the same after every read, and the workbench's Help button lives in it. A press
+      // under way there ends on the button it began on, and closing Help finds that button again.
+      const head = page.q("[data-feed-source-header]"), nextHead = page.q("[data-feed-source-header]", next);
       // Keep the disclosure, its Add control, and the inline form while rows/configuration refresh beneath them.
       const menu = page.q("[data-feed-source-menu]"), nextMenu = page.q("[data-feed-source-menu]", next);
       if (menu && nextMenu) {
@@ -172,18 +206,17 @@ export function feedClient(host: FeedHost): void {
           const label = rail.querySelector<HTMLElement>(".feed-rail-label"), nextLabel = nextRail.querySelector<HTMLElement>(".feed-rail-label");
           if (label && nextLabel) label.hidden = nextLabel.hidden;
         }
-        nextMenu.replaceWith(menu);
+        if (!head || !nextHead) nextMenu.replaceWith(menu);
       }
       const dialog = page.q("[data-feed-sources-dialog]"), nextDialog = page.q("[data-feed-sources-dialog]", next);
       if (dialog && nextDialog) { const draft = page.q<HTMLFormElement>("[data-feed-add-form]", dialog), nextDraft = page.q<HTMLFormElement>("[data-feed-add-form]", nextDialog); if (draft && nextDraft) nextDraft.replaceWith(draft); for (const account of page.all<HTMLFormElement>("[data-feed-add-account]", dialog)) { const replacement = page.q<HTMLFormElement>('[data-feed-add-account="' + CSS.escape(account.dataset.feedAddAccount!) + '"]', nextDialog); if (replacement) replacement.replaceWith(account); } dialog.replaceChildren(...nextDialog.childNodes); nextDialog.replaceWith(dialog); }
-      const scroll = stage.scroll(), rootTop = root.scrollTop; root.replaceChildren(...next.childNodes); drawn = html;
+      const scroll = stage.scroll(), rootTop = root.scrollTop; if (head && nextHead) replaceAround(root, head, nextHead); else root.replaceChildren(...next.childNodes); drawn = html;
       for (const saved of controls) {
         const control = page.q<FeedField>("[" + saved.attr + "]");
         if (control) { control.value = saved.value; if (saved.field === focus) nextFocus = control; }
       }
-      const filterPanel = page.q("[data-feed-filter-panel]"); if (filterPanel) filterPanel.hidden = !filterOpen;
-      page.q("[data-feed-filter-trigger]")?.setAttribute("aria-expanded", String(filterOpen));
       page.select(page.selection, "restore", page.panel);
+      stage.setFilterOpen(filterTop !== undefined, filterTop);
       if (rootTop) root.scrollTop = rootTop;
       check();
       if (more) stage.keepDepth();
@@ -260,7 +293,7 @@ export function feedClient(host: FeedHost): void {
     drainRefresh();
   });
   page.flushMessages = () => {
-    if (!messagesStale || host.mount?.surface === "source-directory") return;
+    if (!messagesStale) return;
     messagesStale = false;
     void page.refresh().catch(page.error);
   };
@@ -268,13 +301,13 @@ export function feedClient(host: FeedHost): void {
     if (host.mount?.surface === "workbench" && !page.all("[data-feed-task]").some(node => node.dataset.feedTask === id)) id = "all";
     // A change of selection cancels this page's reads. The page document is the same whichever view is selected, so a
     // refresh it cancels reads again: a change announced from outside meanwhile is still drawn.
-    const changed = id !== page.selection;
+    const changed = stage.syncPlace() || id !== page.selection;
     const interruptedRefresh = changed && (refreshInFlight || queuedRefresh !== null);
     if (changed) { page.change(); stage.resetPage(); stage.clearFocus(); }
     page.selection = id; if (panel) page.panel = panel; else if (intent !== "restore") page.panel = "messages";
     sources.select(id, intent); stage.filter();
     const surface = host.mount?.surface;
-    if (changed && surface !== "source-directory") {
+    if (changed) {
       if (surface === "source-workbench") {
         // The source workbench already renders every source panel; only refresh on selection when an in-flight refresh was aborted or the panel is not yet drawn.
         const missingDetail = id !== "all" && !page.q('[data-source-detail="' + CSS.escape(id) + '"]');
@@ -327,6 +360,3 @@ export function feedClient(host: FeedHost): void {
     else host.showToast(uiText.text("feed.factory.original-capture-rule-doesn-t-exist-may-have"));
   }
 }
-
-declare const host: FeedHost;
-feedClient(host);

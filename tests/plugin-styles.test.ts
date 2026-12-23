@@ -1,26 +1,28 @@
+import { releasePage } from "./fixtures/release-pages.js";
+import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
+import { renderCodingSettings } from "../plugins/native/coding/dist/browser/settings/document.js";
+import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
+import { frameDocumentFor } from "./fixtures/frame-documents.js";
 import { builtinPluginUuid, SHELF_PLUGIN_ID } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import nodeTest from "node:test";
-import { createLocalWebAssets, htmlLang, readText, runWithLocale } from "@molis-ai/molis-work-app-local-host";
+import { createLocalWebAssets, htmlLang, pluginPackageText } from "@molis-ai/molis-work-app-local-host";
+import { readText, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-host-base";
 import {
   pluginFrameServedStylesheet,
   pluginOnDemandStylesheet,
-  pluginSettingsStyleLinks,
   pluginSurfaceClients,
   renderCharacters,
-  renderPluginSettingsContribution,
   pluginWorkbenchPacks,
-  renderPluginFrameSurface,
-  SETTINGS_DIRECTORY_FACTORY_SCRIPT,
-  type BuiltinPluginWorkbenchPack,
-  type MolisWorkSettingsView,
+  renderPlatformFrameSurface, renderPluginFrameSurface,
+  type PlatformFramePack,
 } from "@molis-ai/molis-work-app-workbench";
 import { parseConditionFrame, renderMolisWorkConditionsSpecimen } from "@molis-ai/molis-work-app-workbench/board";
-import { renderMolisWorkPluginBaseStylesheet, renderMolisWorkSettings, renderMolisWorkSettingsStylesheet, renderMolisWorkWorkbenchStylesheet } from "./workbench-renderer-fixture.js";
+import { renderMolisWorkPluginBaseStylesheet, renderMolisWorkSettingsStylesheet, renderMolisWorkWorkbenchStylesheet } from "./workbench-renderer-fixture.js";
 import { sanitizePluginFrameStyleFeatures } from "@molis-ai/molis-work-contracts/platform/ui";
-import { PRIMITIVE_PLUGIN_STYLES, PRIMITIVE_STYLES } from "@molis-ai/molis-work-design-system";
+import { PRIMITIVE_PLUGIN_STYLES, PRIMITIVE_STYLES, RESTING_STATE_STYLES } from "@molis-ai/molis-work-design-system";
 import {
   renderAgentDot,
   renderColumnChart,
@@ -52,9 +54,22 @@ test("RAC-757 / 113-B1 every framed plugin serves its full stylesheet on demand;
   const workbenchSheet = renderMolisWorkWorkbenchStylesheet();
   const settingsSheet = renderMolisWorkSettingsStylesheet();
   let servedTotal = 0;
+  for (const { manifest, workbench } of PAGE_REGISTRATIONS) {
+    const id = manifest.plugin_uuid;
+    const { style, client } = releasePage(id);
+    assert.equal(pluginOnDemandStylesheet(id, packs), null);
+    assert.equal(Boolean(style), Boolean(workbench.stylesheet), id);
+    if (!style) continue;
+    assert.ok(client, id);
+    for (const sheet of [workbenchSheet, settingsSheet]) {
+      assert.equal(sheet.includes(style.trim()), false, id);
+      assert.equal(sheet.includes(workbench.stylesheet!.trim()), false, id);
+    }
+    servedTotal += style.length;
+  }
   for (const pack of packs.filter((one) => one.stylesheet)) {
     const id = pack.plugin_uuid;
-    assert.ok(pack.clientFactory, `${id}: every plugin with a stylesheet runs in a frame with a clientFactory`);
+    assert.ok(pack.platformClient, `${id}: every plugin with a stylesheet has a frame client`);
     const own = pluginOnDemandStylesheet(id, packs);
     assert.equal(own, pack.stylesheet, `${id}: on-demand sheet is the plugin's full stylesheet`);
     assert.equal(workbenchSheet.includes(pack.stylesheet!.trim()), false, `${id}: plugin stylesheet is not injected into molis-work-workbench.css`);
@@ -63,7 +78,7 @@ test("RAC-757 / 113-B1 every framed plugin serves its full stylesheet on demand;
   }
   assert.ok(servedTotal > 200_000, `plugins keep their styles in their own frame sheets (${servedTotal} bytes)`);
   assert.equal(pluginOnDemandStylesheet("jelly", packs), null, "a package short name cannot select a plugin stylesheet");
-  const jelly = pluginOnDemandStylesheet(builtinPluginUuid("jelly"), packs);
+  const jelly = releasePage(builtinPluginUuid("jelly")).style;
   assert.ok(jelly, "Jelly must have its own sheet");
   // A single private selector leaking out is enough. Do not reject shared host stage decorations.
   const selectors = new Set(jelly.match(/\.jelly-[\w-]+|\[data-jelly[^\]]*\]/g));
@@ -74,16 +89,14 @@ test("RAC-757 / 113-B1 every framed plugin serves its full stylesheet on demand;
   }
 });
 
-const link = (name: string) => `<link rel="stylesheet" href="/assets/molis-work-plugins/${name}.css">`;
-function assertSheetOrder(page: string, host: "workbench" | "settings", plugin: string) {
-  const main = page.indexOf(`href="/assets/molis-work-${host}.css"`);
-  const own = page.indexOf(`href="/assets/molis-work-plugins/${plugin}.css"`);
-  assert.ok(main >= 0, `missing ${host} stylesheet`);
-  assert.ok(own >= 0, `missing ${plugin} stylesheet`);
-  assert.ok(main < own, `${plugin} must follow ${host}`);
-}
-/** The page a surface hands its frame: the JSON string in the surface's data script. */
-const documentOf = (surface: string): string => JSON.parse(/<script type="application\/json" data-plugin-document>([\s\S]*?)<\/script>/.exec(surface)![1]!) as string;
+const frameSheets = (doc: string) => [...doc.matchAll(/<link rel="stylesheet" href="http:\/\/127\.0\.0\.1:4173\/assets\/molis-work-plugins\/([^"]+)\.css">/gu)].map(match => match[1]);
+const packagedDocument = (id: string, surface = id) => {
+  const page = "/projects/p/plugins/" + id;
+  const style = releasePage(id).style ? "http://127.0.0.1:4173" + page + "/client.css?v=digest&k=key" : undefined;
+  return frameDocumentFor(renderPluginFrameSurface({ id: surface, title: surface, pluginId: id, installed: { owner: id, page } }), id, [], style);
+};
+const pluginDocument = (bundle: string, id = bundle, features: readonly string[] = []) =>
+  frameDocumentFor(renderPluginFrameSurface({ id, title: id, pluginId: bundle }), bundle, features);
 
 test("RAC-759 C-10 a frame's page links strictly its own plugin stylesheet (never another plugin's), and no plugin lists a sheet that does not exist", () => {
   const clients = pluginSurfaceClients(packs);
@@ -91,16 +104,35 @@ test("RAC-759 C-10 a frame's page links strictly its own plugin stylesheet (neve
     const wanted = pluginFrameServedStylesheet(client.id, packs) !== null ? [client.id] : [];
     assert.deepEqual([...client.styles], wanted, `${client.id}: links strictly its own sheet when present`);
   }
-  const coding = clients.find((client) => client.id === builtinPluginUuid("coding"))!;
-  assert.deepEqual([...coding.styles], [builtinPluginUuid("coding")], "Coding links strictly its own sheet and never Git's (C-10 isolation)");
-  assert.ok(!clients.find((client) => client.id === builtinPluginUuid("diff"))!.styles.includes(builtinPluginUuid("diff")), "the Diff plugin's rules are all shared, so it has no sheet to link");
+  for (const { manifest } of PAGE_REGISTRATIONS) assert.equal(clients.some(client => client.id === manifest.plugin_uuid), false);
   assert.deepEqual([...clients.find((client) => client.id === SHELF_PLUGIN_ID)!.styles], [SHELF_PLUGIN_ID], "Shelf's page loads Shelf's own sheet");
-  assert.equal(documentOf(renderPluginFrameSurface("<p>x</p>", builtinPluginUuid("coding"), "Coding")), `${link(builtinPluginUuid("coding"))}<p>x</p>`);
-  assert.equal(documentOf(renderPluginFrameSurface("<p>x</p>", builtinPluginUuid("diff"), "Diff")), "<p>x</p>", "a plugin with no sheet of its own adds nothing");
-  assert.equal(documentOf(renderPluginFrameSurface("<p>x</p>", builtinPluginUuid("feed"), "Feed")), `${link(builtinPluginUuid("feed"))}<p>x</p>`, "the Feed owner loads its own sheet");
-  assert.equal(documentOf(renderPluginFrameSurface("<p>x</p>", "a-copy", "t", false, false, builtinPluginUuid("coding"))), `${link(builtinPluginUuid("coding"))}<p>x</p>`,
-    "a standalone view of a plugin's bundle takes strictly its own sheet");
-  assert.ok(!renderPluginFrameSurface("<p>x</p>", builtinPluginUuid("coding"), "Coding").includes("<link"), "the links travel inside the inert page data, never in the shell's own markup");
+  for (const plugin of ["coding", "feed"] as const) {
+    const id = builtinPluginUuid(plugin);
+    const frame = packagedDocument(id);
+    assert.deepEqual(frameSheets(frame), []);
+    assert.ok(frame.includes("/plugins/" + id + "/client.css?"));
+    assert.equal(frame.includes("/plugins/" + builtinPluginUuid("git") + "/client.css"), false);
+    assert.ok(!renderPluginFrameSurface({ id, title: plugin }).includes("<link"), "styles are loaded only by the frame");
+  }
+  assert.equal(packagedDocument(builtinPluginUuid("diff")).includes("/client.css"), false);
+  assert.ok(packagedDocument(builtinPluginUuid("coding"), "a-copy").includes("/plugins/" + builtinPluginUuid("coding") + "/client.css?"));
+});
+
+test("129-6 ④a C-10 a package's page links its own client.css from the address its page names, after the platform's sheets, and no workbench sheet of its id", () => {
+  const id = builtinPluginUuid("coding"), page = `/projects/p1/plugins/${id}`;
+  const style = `http://127.0.0.1:4173${page}/client.css?v=abc&k=def`;
+  for (const surface of [
+    renderPluginFrameSurface({ id, title: id, pluginId: id, installed: { owner: id, page: page + "?frame=workbench" } }),
+    renderPluginFrameSurface({ id, title: id, pluginId: id, packaged: true }),
+  ]) {
+    assert.ok(!surface.includes('"module":true'), "its page code is its package's, not a workbench bundle");
+    const doc = frameDocumentFor(surface, id, [], style);
+    assert.deepEqual(frameSheets(doc), [], "no sheet of the same id from the workbench's assets");
+    const own = doc.indexOf(`<link rel="stylesheet" crossorigin="anonymous" href="${style.replaceAll("&", "&amp;")}">`);
+    assert.ok(own > doc.indexOf("/assets/molis-work-plugin-base.css"), "its own sheet, linked as CORS after the platform's");
+  }
+  const bare = frameDocumentFor(renderPluginFrameSurface({ id, title: id, pluginId: id, packaged: true }), id);
+  assert.ok(!bare.includes('crossorigin="anonymous"'), "a package without a stylesheet links none");
 });
 
 const serve = (assets: ReturnType<typeof createLocalWebAssets>, pathname: string): Promise<{ status: number; type: string; body: string }> => new Promise((resolve, reject) => {
@@ -119,21 +151,19 @@ test("RAC-760 the host serves a plugin's own sheet at its address, and nothing a
   const assets = createLocalWebAssets({ ptyClientFilePath: () => "/missing-pty-client.js", renderer: {
     renderMolisWorkWorkbenchClientScript: () => "", renderMolisWorkWorkbenchStylesheet: () => "", renderMolisWorkArrivalStylesheet: () => "", renderMolisWorkSettingsStylesheet: () => "" } });
   const coding = await serve(assets, `/assets/molis-work-plugins/${builtinPluginUuid("coding")}.css`);
-  assert.equal(coding.status, 200);
-  assert.match(coding.type, /^text\/css/);
-  assert.match(coding.body, /\.coding-/);
+  assert.equal(coding.status, 404);
+  assert.match(releasePage(builtinPluginUuid("coding")).style!, /\.coding-/);
   const shelf = await serve(assets, `/assets/molis-work-plugins/${SHELF_PLUGIN_ID}.css`);
   assert.equal(shelf.status, 200);
   assert.match(shelf.body, /\.shelf-/, "Shelf's rules are served as its own sheet");
   const feed = await serve(assets, `/assets/molis-work-plugins/${builtinPluginUuid("feed")}.css`);
-  assert.equal(feed.status, 200);
-  assert.match(feed.type, /^text\/css/);
-  assert.match(feed.body, /\.feed-workbench\b/, "the Feed owner's rules are served as its own sheet");
+  assert.equal(feed.status, 404);
+  assert.match(releasePage(builtinPluginUuid("feed")).style!, /\.feed-workbench\b/);
   for (const none of ["diff", "not-a-plugin", "feature-not-a-feature"]) assert.equal((await serve(assets, `/assets/molis-work-plugins/${none}.css`)).status, 404, `${none} has no sheet of its own`);
   const feature = await serve(assets, "/assets/molis-work-plugins/feature-detail-reading.css");
   assert.equal(feature.status, 200, "installed & studio plugins can load manifest.ui.style_features sheets");
   assert.match(feature.body, /\.mw-detail\b/);
-  assert.equal((await serve(assets, `/assets/molis-work-plugins/${builtinPluginUuid("coding")}.js`)).status, 200, "the client bundle keeps its address");
+  assert.equal((await serve(assets, `/assets/molis-work-plugins/${builtinPluginUuid("coding")}.js`)).status, 404, "a plugin has no public shell bundle");
 });
 
 test("RAC-761 the plugin sheets come after the lightweight plugin base sheet in the frame's head, inside the sheet sources its policy already allows (102-1)", () => {
@@ -146,22 +176,23 @@ test("RAC-761 the plugin sheets come after the lightweight plugin base sheet in 
 
 test("RAC-762 the component board's plugin rows link the sheets of the plugins whose rows they draw", () => {
   const options = parseConditionFrame(new URLSearchParams("part=rows"));
-  const page = renderMolisWorkConditionsSpecimen(options, { readText, htmlLang });
-  assert.match(page, new RegExp(String.raw`<link rel="stylesheet" href="\/assets\/molis-work-plugins\/${builtinPluginUuid("coding")}\.css">`), "Coding's rows are drawn with Coding's sheet");
-  assertSheetOrder(page, "workbench", builtinPluginUuid("coding"));
-  assert.doesNotMatch(renderMolisWorkConditionsSpecimen(parseConditionFrame(new URLSearchParams("part=reply")), { readText, htmlLang }),
+  const ports = { readText, htmlLang, catalogTextPacks: () => [] };
+  const page = renderMolisWorkConditionsSpecimen(options, ports);
+  assert.ok(page.includes(CODING_OWN_MARKER));
+  assert.ok(page.indexOf(CODING_OWN_MARKER) > page.indexOf("/assets/molis-work-workbench.css"));
+  assert.equal(page.includes("/assets/molis-work-plugins/" + builtinPluginUuid("coding") + ".css"), false);
+  assert.doesNotMatch(renderMolisWorkConditionsSpecimen(parseConditionFrame(new URLSearchParams("part=reply")), ports),
     /molis-work-plugins\//, "the reply part draws no plugin row");
 });
 
-const SHELF_SETTINGS_CONTRIBUTION = "io.molis.work.native.shelf.settings.v1";
 
-test("RAC-763 Shelf's whole sheet is its own page asset, linked by its frame and by the settings page the shell draws", () => {
+test("RAC-763 Shelf's whole sheet is its own page asset, linked only by its frame", () => {
   const own = pluginOnDemandStylesheet(SHELF_PLUGIN_ID, packs);
   assert.ok(own?.includes(".shelf-"), "Shelf's rules leave the shared sheet for a sheet of its own");
-  assert.equal(pluginSettingsStyleLinks(SHELF_SETTINGS_CONTRIBUTION, packs), link(SHELF_PLUGIN_ID), "the settings page the shell draws links the same sheet");
-  assert.equal(pluginSettingsStyleLinks("io.molis.work.native.diff.ui.v1", packs), "", "a page with no sheet of its own adds nothing");
-  assert.equal(pluginSettingsStyleLinks("no.such.contribution", packs), "", "so does an unknown page");
-  assert.equal(documentOf(renderPluginFrameSurface("<p>x</p>", SHELF_PLUGIN_ID, "Shelf")), `${link(SHELF_PLUGIN_ID)}<p>x</p>`, "the frame links it first");
+  const shelfFrame = renderPlatformFrameSurface({ id: SHELF_PLUGIN_ID, title: "Shelf" }, "<p>x</p>");
+  const shelfDoc = frameDocumentFor(shelfFrame, SHELF_PLUGIN_ID);
+  assert.deepEqual(frameSheets(shelfDoc), [SHELF_PLUGIN_ID]);
+  assert.ok(shelfDoc.includes("<p>x</p>") && shelfDoc.indexOf(SHELF_PLUGIN_ID + ".css") < shelfDoc.indexOf("<p>x</p>"));
   // The host's own rules may name a Shelf class (the stage chrome craft draws); the Shelf sheet's rules must not be in either sheet.
   const shelfSheet = own!;
   for (const rule of ["[data-shelf-material-dialog]", "[data-shelf-back]", ".shelf-doc"]) {
@@ -169,19 +200,10 @@ test("RAC-763 Shelf's whole sheet is its own page asset, linked by its frame and
     assert.ok(!renderMolisWorkWorkbenchStylesheet().includes(rule), `the workbench sheet no longer carries ${rule}`);
     assert.ok(!renderMolisWorkSettingsStylesheet().includes(rule), `nor does the settings sheet: ${rule}`);
   }
-  // The shell-drawn settings page: the plugin sheet follows the settings sheet.
-  const view: MolisWorkSettingsView = {
-    section: SHELF_PLUGIN_ID, plugin_settings_html: "<p>s</p>", runtimes: [], projects: [],
-    web_service: { provider: "unsupported", state: "unsupported", supported: false, owned: false, running: false, label: "", plist_path: "", command: [], stdout_log: "", stderr_log: "", message: "" },
-    diagnostics: { home_directory: "/", installation_state: "ready", version: null, release_directory: null, project_count: 0, launchers: [] },
-  };
-  const page = renderMolisWorkSettings(view);
-  assertSheetOrder(page, "settings", SHELF_PLUGIN_ID);
 });
 
 test("RAC-765 the diff view's classes belong to the host page, so the Diff plugin brings no sheet", () => {
-  const diff = packs.find((pack) => pack.plugin_uuid === builtinPluginUuid("diff"))!;
-  assert.equal(diff.stylesheet, undefined, "no stylesheet is registered");
+  assert.equal(releasePage(builtinPluginUuid("diff")).style, null);
   assert.equal(pluginOnDemandStylesheet(builtinPluginUuid("diff"), packs), null);
   const sheet = renderMolisWorkWorkbenchStylesheet();
   for (const token of ["mw-diff", "mw-diff-sides", "mw-diff-source", "mw-diff-rows", "mw-diff-split", "mw-diff-before", "mw-diff-after", "mw-diff-sign", "mw-diff-fold", "mw-diff-notices"]) {
@@ -191,55 +213,41 @@ test("RAC-765 the diff view's classes belong to the host page, so the Diff plugi
   assert.ok(!pluginSurfaceClients(packs).some((client) => client.id === builtinPluginUuid("diff") && client.styles.length), "no frame links a Diff sheet");
 });
 
-test("RAC-768 the workbench's settings panel loads a fetched page's plugin sheets before it shows it", () => {
-  const script = SETTINGS_DIRECTORY_FACTORY_SCRIPT;
-  assert.match(script, /molis-work-plugins\//u);
-  assert.ok(script.includes("ensureStyleSheets(html)"), "the panel reads the sheets a fetched page links");
-  assert.ok(script.indexOf("ensureStyleSheets(html)") < script.indexOf("loadFromHtml(section, html, fetchPath)"), "and waits for them before it inserts the page");
-  // The script is a template string: a regex written `\b` there is a backspace, no link tag is ever found and the sheet never loads (found by tests/shelf-plugin.e2e.test.ts).
-  const statement = /const sources = [^\n]*;/u.exec(script)?.[0];
-  assert.ok(statement, "the panel reads the links of a fetched page");
-  const sheets = new Function("html", `${statement} return sources;`) as (html: string) => string[];
-  assert.deepEqual(sheets(`<head><link rel="stylesheet" href="/assets/molis-work-settings.css"><link rel="stylesheet" href="/assets/molis-work-plugins/${SHELF_PLUGIN_ID}.css"></head><p>x</p>`),
-    [`/assets/molis-work-plugins/${SHELF_PLUGIN_ID}.css`], "only a plugin's own sheet is brought");
-});
-
-const CODING_SETTINGS_CONTRIBUTION = "io.molis.work.native.coding.settings.v1";
+// RAC-768 goes through the real settings panel in settings-modules.e2e.test.ts.
 // One marker from each place Coding's rules live. [data-coding-method-list] and [data-coding-change-reader] [data-line]
 // belong inside Coding's own scoped sheet (coding.css); .tok-keyword names no plugin so it stays in the shared sheet.
 const CODING_OWN_MARKER = "[data-coding-method-list]";
 const CODING_SHARED_MARKERS = [".tok-keyword"] as const;
-const codingSettingsView = (): MolisWorkSettingsView => ({
-  section: builtinPluginUuid("coding"), plugin_settings_html: "<p>s</p>", runtimes: [], projects: [],
-  web_service: { provider: "unsupported", state: "unsupported", supported: false, owned: false, running: false, label: "", plist_path: "", command: [], stdout_log: "", stderr_log: "", message: "" },
-  diagnostics: { home_directory: "/", installation_state: "ready", version: null, release_directory: null, project_count: 0, launchers: [] },
-});
-
-const codingSettingsHtml = () => renderPluginSettingsContribution(CODING_SETTINGS_CONTRIBUTION, {
-  context: { project: null, projects: [], runtimes: [] }, primitives: { escape: String, text: String, icon: () => "" },
-});
+const codingSettingsHtml = () => runWithRegisteredText(pluginPackageText(codingManifest)!, () => renderCodingSettings({
+  settings: { project: { project_id: "sample", name: "Sample", href: "/projects/sample/" }, projects: [], runtimes: [] },
+}));
 
 test("RAC-2590 the settings sheet carries none of Coding's styles: its settings page uses the registered .coding-settings rules", () => {
-  const coding = packs.find((pack) => pack.plugin_uuid === builtinPluginUuid("coding"))!;
+  const coding = releasePage(builtinPluginUuid("coding"));
   const settings = renderMolisWorkSettingsStylesheet();
-  assert.ok(coding.stylesheet!.length > 50_000, "Coding's sheet is served inside coding.css");
-  assert.ok(!settings.includes(coding.stylesheet!.trim()), "none of Coding's sheet is in the settings sheet");
+  assert.ok(coding.style!.length > 50_000, "Coding's sheet is served inside coding.css");
+  assert.ok(!settings.includes(coding.style!.trim()), "none of Coding's sheet is in the settings sheet");
   for (const rule of [CODING_OWN_MARKER, ...CODING_SHARED_MARKERS]) assert.ok(!settings.includes(rule), `the settings sheet does not hold ${rule}`);
   assert.doesNotMatch(settings, /\.coding-settings/u, "RAC-2848: the settings sheet no longer owns its rules");
   assert.match(codingSettingsHtml(), /<section[^>]+coding-settings[^>]*>\s*<style>[\s\S]*?\.coding-settings details/u, "the real registered settings section carries the positive control");
 });
 
 test("RAC-2591 Coding's rules reach the pages that use them: its own from coding.css, .tok-* from design-system, and its settings page links coding.css", () => {
-  const own = pluginOnDemandStylesheet(builtinPluginUuid("coding"), packs)!;
+  const own = releasePage(builtinPluginUuid("coding")).style!;
   const workbench = renderMolisWorkWorkbenchStylesheet();
   const pluginBase = renderMolisWorkPluginBaseStylesheet();
   assert.ok(own.includes(CODING_OWN_MARKER) && !workbench.includes(CODING_OWN_MARKER), "Coding's own rules live in coding.css and not in the workbench sheet");
   for (const rule of CODING_SHARED_MARKERS) {
     assert.ok(workbench.includes(rule) && pluginBase.includes(rule) && !own.includes(rule), `${rule} lives in design-system (shared by workbench and plugin-base)`);
   }
-  assert.equal(pluginSettingsStyleLinks(CODING_SETTINGS_CONTRIBUTION, packs), link(builtinPluginUuid("coding")), "the settings page links strictly its own sheet (C-10 isolation)");
-  const page = renderMolisWorkSettings(codingSettingsView());
-  assertSheetOrder(page, "settings", builtinPluginUuid("coding"));
+  const id = builtinPluginUuid("coding");
+  const style = "http://127.0.0.1:4173/projects/p/plugins/" + id + "/client.css";
+  const frame = frameDocumentFor(renderPluginFrameSurface({
+    id, packaged: true, title: "Coding", pluginId: builtinPluginUuid("coding"), settings: { routePrefix: "" },
+    mount: { contribution_id: "io.molis.work.native.coding.settings.v1", surface: "settings", target_slot_id: "workbench.settings" },
+  }), id, [], style);
+  assert.ok(frame.includes(style));
+  assert.deepEqual(frameSheets(frame), []);
 });
 
 test("RAC-2848 Coding owns its settings rules inside its registered settings section (three since its method library went, 09; one more for the fields of its own MCP form, POLISH-30)", () => {
@@ -284,7 +292,7 @@ test("PEQ-08 Goals styles live in plugins/native/goals as an on-demand frame she
   const { renderMolisWorkArrivalStylesheet } = await import("./workbench-renderer-fixture.js");
   assert.equal(existsSync(new URL("../apps/workbench/src/styles/goal-canvas.ts", import.meta.url)), false, "PEQ-08: goal-canvas.ts stays deleted");
   assert.equal(existsSync(new URL("../packages/design-system/src/styles/momentum.ts", import.meta.url)), false, "PEQ-08: momentum.ts stays deleted");
-  const goalsSheet = pluginOnDemandStylesheet(builtinPluginUuid("goals"), packs);
+  const goalsSheet = releasePage(builtinPluginUuid("goals")).style;
   assert.ok(goalsSheet && goalsSheet.includes(".goal-canvas-shell") && goalsSheet.includes(".goal-node-workspace"), "PEQ-08: goals.css holds Goals rules");
   for (const shared of [renderMolisWorkWorkbenchStylesheet(), renderMolisWorkSettingsStylesheet(), renderMolisWorkArrivalStylesheet()]) {
     assert.equal(shared.includes(".goal-canvas-shell"), false, "PEQ-08: shared sheets exclude Goals canvas rules");
@@ -296,7 +304,8 @@ test("PEQ-08 Goals styles live in plugins/native/goals as an on-demand frame she
   const withGoals = renderer.renderMolisWorkWeb({ ...baseView, shown_plugins: ["goals", "schedule"].map(builtinPluginUuid) }, "tok");
   assert.doesNotMatch(withoutGoals, new RegExp(String.raw`data-plugin-shell-style="${builtinPluginUuid("goals")}"|molis-work-plugins\/${builtinPluginUuid("goals")}\.css`), "PEQ-08: projects without Goals do not link goals.css");
   assert.doesNotMatch(withGoals, new RegExp(`data-plugin-shell-style="${builtinPluginUuid("goals")}"`), "PEQ-08: shell never links Goals styles directly once Goals runs in srcdoc");
-  assert.equal(documentOf(renderPluginFrameSurface("<p>x</p>", builtinPluginUuid("goals"), "Goals")), `${link(builtinPluginUuid("goals"))}<p>x</p>`, "PEQ-08: Goals frame document links goals.css on demand");
+  assert.ok(packagedDocument(builtinPluginUuid("goals")).includes("/plugins/" + builtinPluginUuid("goals") + "/client.css?"),
+    "PEQ-08: Goals frame links goals.css on demand");
 });
 
 test("91-0c a plugin that declares the list-stage feature gets rules for every part the SDK list stage and selection bar draw", () => {
@@ -324,10 +333,10 @@ test("102-1 PEQ plugin-base stylesheet ships all core SDK primitives and plugin-
     assert.ok(base.includes(marker), `102-1: molis-work-plugin-base.css must include core SDK primitive/invariant ${marker}`);
   }
   assert.ok(pluginFrameServedStylesheet("feature-composer")?.includes(".mw-composer"), "113-B1: installed & studio plugins fetch individual feature-<name>.css sheets");
-  const sharedOnlyPack: BuiltinPluginWorkbenchPack = {
+  const sharedOnlyPack: PlatformFramePack = {
     plugin_uuid: "acme-shared-only",
     contributions: [],
-    clientFactory: "() => {}",
+    platformClient: "() => {}",
     stylesheet: "@keyframes acme-spin { from { opacity: 0; } to { opacity: 1; } } .pc-acme-note { color: var(--ink); }",
   };
   const sharedOnlyServed = pluginFrameServedStylesheet("acme-shared-only", [sharedOnlyPack]);
@@ -341,11 +350,38 @@ test("102-1 PEQ plugin-base stylesheet ships all core SDK primitives and plugin-
   assert.match(base, /\.plugin-stage-detail-bar \{[\s\S]*?> span \{ flex: none;/, "102-1: detail-bar > span must stay (0,1,1) so span[data-placement-slot] (0,2,1) can shrink at 390px");
 });
 
-test("Ruling A4 P1-12 opt-in notices, charts, composition, and resting-state style_features serve identical CSS to external & builtin frames while plugin-base stays <80 KB and free of .mw-catalog*", async () => {
+test("91B-0a plugin frames, the workbench and the catalog each get one pair of dimmed row and action rules by default", async () => {
+  const renderer = await import("./workbench-renderer-fixture.js");
+  const assets = createLocalWebAssets({ ptyClientFilePath: () => "", renderer });
+  // The catalog links the settings sheet and adds the inactive-window feature for its separate window specimen.
+  for (const name of ["plugin-base", "workbench", "settings"]) {
+    const { status, body } = await serve(assets, `/assets/molis-work-${name}.css`);
+    assert.equal(status, 200, name);
+    const rules = [...body.matchAll(/(?:^|[{}])([^{}]*\[data-dimmed\][^{}]*)\{([^{}]*)/gu)];
+    assert.equal(rules.length, 2, `${name} needs one row rule and one control rule`);
+    const row = rules.find(([, selector]) => selector.trim() === "[data-dimmed]");
+    const controls = rules.find(([, selector]) => selector.includes(":where([data-dimmed])"));
+    assert.ok(row?.[2].includes("var(--muted)") && row[2].includes("var(--faint)"), name);
+    assert.ok(controls && controls[2].includes("var(--text)"), name);
+    const targets = controls[1].split(/[(),\s]+/u);
+    for (const tag of ["button", "a", "input", "select"]) assert.ok(targets.includes(tag), `${name} keeps ${tag} readable`);
+    for (const [, , declarations] of rules) assert.doesNotMatch(declarations, /opacity|pointer-events/u, name);
+    // Decision 63 ①: both the workbench shell and every plugin frame (via plugin-base) step back when the window is not in front,
+    // while preserving --amber for "your turn" signals.
+    assert.equal(body.includes("[data-window-active="), name === "workbench" || name === "plugin-base", name);
+    if (name === "plugin-base") {
+      assert.ok(body.includes("--rest-accent") && body.includes("--rest-action"), "plugin-base carries two-stage resting-state desaturation");
+    }
+  }
+  assert.ok(!RESTING_STATE_STYLES.includes("[data-dimmed]"));
+  assert.ok(!RESTING_STATE_STYLES.includes("--amber"), "resting-state rules must preserve --amber strength");
+});
+
+test("Ruling A4 P1-12 opt-in notices, charts, composition, and resting-state style_features serve identical CSS to external & builtin frames while plugin-base stays <82 KB and free of .mw-catalog*", async () => {
   const optIn = ["notices", "charts", "composition", "resting-state"] as const;
   assert.deepEqual(sanitizePluginFrameStyleFeatures([...optIn, "notices"]), [...optIn]);
 
-  // 1. Base plugin iframe CSS stays free of dev .mw-catalog* rules (as do PRIMITIVE_STYLES / PRIMITIVE_PLUGIN_STYLES) and <80 KB minified when served.
+  // 1. Base plugin iframe CSS stays free of dev .mw-catalog* rules (as do PRIMITIVE_STYLES / PRIMITIVE_PLUGIN_STYLES) and <82 KB minified when served.
   const baseRaw = renderMolisWorkPluginBaseStylesheet();
   assert.doesNotMatch(baseRaw, /\.mw-catalog/u, "plugin-base must never ship dev .mw-catalog* CSS");
   assert.doesNotMatch(PRIMITIVE_STYLES, /\.mw-catalog/u, "PRIMITIVE_STYLES must not ship dev .mw-catalog* CSS");
@@ -374,7 +410,8 @@ test("Ruling A4 P1-12 opt-in notices, charts, composition, and resting-state sty
     const servedBaseRes = await fetch(`${origin}/assets/molis-work-plugin-base.css`);
     assert.equal(servedBaseRes.status, 200);
     const servedBase = await servedBaseRes.text();
-    assert.ok(Buffer.byteLength(servedBase, "utf8") < 80 * 1024, `served minified plugin-base must stay <80 KB (got ${Buffer.byteLength(servedBase, "utf8")} bytes)`);
+    // 82 KB since 91B-1: decision 63's scroll seam under a list page's bar is served to every plugin page (about 0.8 KB).
+    assert.ok(Buffer.byteLength(servedBase, "utf8") < 82_000, `served minified plugin-base must stay <82 KB (got ${Buffer.byteLength(servedBase, "utf8")} bytes)`);
     assert.doesNotMatch(servedBase, /\.mw-catalog/u, "served plugin-base has zero .mw-catalog* rules");
 
     // 2. Every new opt-in feature sheet is served at /assets/molis-work-plugins/feature-<name>.css with zero undefined CSS custom properties.
@@ -420,74 +457,33 @@ test("Ruling A4 P1-12 opt-in notices, charts, composition, and resting-state sty
     }
 
     const restingCss = servedSheets.get("resting-state")!;
-    assert.ok(restingCss.includes("[data-dimmed]") && restingCss.includes('[data-window-active="false"]') || restingCss.includes("[data-window-active=false]"),
-      "feature-resting-state.css styles dimmed rows and inactive windows");
+    assert.ok(!restingCss.includes("[data-dimmed]"), "the inactive-window feature must not duplicate the base row styles");
+    assert.ok(restingCss.includes('[data-window-active="false"]') || restingCss.includes("[data-window-active=false]"),
+      "feature-resting-state.css styles inactive windows");
 
     // 4. External packaged and builtin settings/stage frames receive identical feature stylesheet links.
     const externalUuid = "7a11b22c-3d4e-4f5a-8b6c-7d8e9f0a1b2c";
-    const externalDoc = documentOf(renderPluginFrameSurface(
-      "<div class=\"mw-notices\"></div>",
-      "settings",
-      "External",
-      false,
-      true,
-      externalUuid,
-      { contribution_id: `${externalUuid}.settings`, surface: "settings", target_slot_id: "workbench.settings" },
-      externalUuid,
-      undefined,
-      false,
-      { owner: externalUuid, page: `/plugins/${externalUuid}` },
-      undefined,
-      { styleFeatures: optIn },
-    ));
-    const builtinDoc = documentOf(renderPluginFrameSurface(
-      "<div class=\"mw-notices\"></div>",
-      "settings",
-      "Builtin",
-      false,
-      true,
-      builtinPluginUuid("goals"),
-      { contribution_id: `${builtinPluginUuid("goals")}.settings`, surface: "settings", target_slot_id: "workbench.settings" },
-      builtinPluginUuid("goals"),
-      undefined,
-      false,
-      undefined,
-      undefined,
-      { styleFeatures: optIn },
-    ));
-    for (const feature of optIn) {
-      const expected = link(`feature-${feature}`);
-      assert.ok(externalDoc.includes(expected), `external frame links ${expected}`);
-      assert.ok(builtinDoc.includes(expected), `builtin frame links ${expected}`);
+    const builtin = builtinPluginUuid("goals");
+    for (const pluginId of [externalUuid, builtin]) {
+      const frame = renderPluginFrameSurface({
+        id: "settings", title: "Settings", pluginId, hidden: false,
+        mount: { contribution_id: `${pluginId}.settings`, surface: "settings", target_slot_id: "workbench.settings" },
+        installed: { owner: pluginId, page: `/plugins/${pluginId}` },
+        settings: { routePrefix: "", styleFeatures: optIn },
+      });
+      const style = `http://127.0.0.1:4173/plugins/${pluginId}/client.css?v=abc&k=def`;
+      const doc = frameDocumentFor(frame, pluginId, [], style);
+      assert.deepEqual(frameSheets(doc), optIn.map(name => "feature-" + name));
+      const own = doc.indexOf(`href="${style.replaceAll("&", "&amp;")}"`);
+      assert.ok(own > doc.indexOf("/feature-resting-state.css"), "the package's own sheet follows all requested platform features");
     }
 
-    // 5. Production stage srcdoc frame assembly (`frameDocument`) injects the exact same feature CSS links for both external and builtin plugins.
-    const { buildSync } = await import("esbuild");
-    const { runInNewContext } = await import("node:vm");
-    const { fileURLToPath } = await import("node:url");
-    const docBundle = buildSync({
-      entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/document.ts", import.meta.url))],
-      bundle: true, write: false, platform: "browser", format: "iife", globalName: "FrameDoc",
-    }).outputFiles[0]!.text;
-    const vmCtx: Record<string, unknown> = {
-      location: { origin: "http://127.0.0.1:4173" },
-      URL,
-      document: {
-        documentElement: { lang: "zh", dataset: { theme: "light" }, hasAttribute: () => false },
-        querySelector: () => null,
-      },
-    };
-    vmCtx.globalThis = vmCtx;
-    runInNewContext(docBundle, vmCtx);
-    const { frameDocument } = vmCtx.FrameDoc as {
-      frameDocument(root: unknown, pack: { id: string; bundle: string; assets: readonly string[]; styleFeatures?: readonly string[] }, challenge: string): string;
-    };
-    const stageRoot = (html: string) => ({
-      dataset: { pluginSlot: "workbench.main" },
-      querySelector: (selector: string) => selector.includes("data-plugin-document") ? { textContent: JSON.stringify(html) } : null,
-    });
-    const extStageDoc = frameDocument(stageRoot('<div class="mw-chart"></div>'), { id: externalUuid, bundle: externalUuid, assets: [], styleFeatures: optIn }, "c1");
-    const builtinStageDoc = frameDocument(stageRoot('<div class="mw-chart"></div>'), { id: builtinPluginUuid("goals"), bundle: builtinPluginUuid("goals"), assets: [], styleFeatures: optIn }, "c2");
+    // 5. Stage features follow the base and precede the page's own sheet.
+    const noticeDoc = pluginDocument(externalUuid, externalUuid, ["notices"]);
+    assert.ok(noticeMarkup.includes(" data-dimmed") && noticeDoc.includes("/assets/molis-work-plugin-base.css"));
+    assert.ok(!noticeDoc.includes("/feature-resting-state.css"));
+    const extStageDoc = pluginDocument(externalUuid, externalUuid, optIn);
+    const builtinStageDoc = pluginDocument(builtin, builtin, optIn);
     for (const feature of optIn) {
       const href = `http://127.0.0.1:4173/assets/molis-work-plugins/feature-${feature}.css`;
       assert.ok(extStageDoc.includes(href), `external stage srcdoc iframe injects ${href}`);
@@ -499,4 +495,3 @@ test("Ruling A4 P1-12 opt-in notices, charts, composition, and resting-state sty
     await new Promise<void>(resolve => server.close(() => resolve()));
   }
 });
-

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
-import { completeApiOAuth, homeIntegrationRegistry, startApiOAuth, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
-import { checkCandidateKey, rememberCandidateCheck } from "../apps/local-host/dist/connectors/access.js";
+import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
+import { checkCandidateKey, completeApiOAuth, rememberCandidateCheck, startApiOAuth, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { oauthNetwork } from "./fixtures/oauth-network.js";
 import { openTestHome } from "./fixtures/test-home.js";
 
@@ -372,12 +372,163 @@ test("Notion binds each data source to one encoded path segment and keeps the qu
     assert.equal(body.start_cursor, "second");
     return Response.json({ results: [], has_more: false, next_cursor: null, request_status: { type: "incomplete" } });
   });
-  for (const data_source_id of ["parent/other", ".."]) {
-    await assert.rejects(call(id, { ...input, data_source_id }), { code: "service.forbidden" });
+  for (const data_source_id of ["parent/other", ".", ".."]) {
+    await assert.rejects(call(id, { ...input, data_source_id }), { code: "actions.input_invalid" });
   }
   await assert.rejects(call("notion.content.search", { query: "mutation Change { publish }" }), { code: "service.forbidden" });
   assert.deepEqual(sent, []);
   const first = await call(id, input) as { items: unknown[]; next_cursor: string };
   assert.deepEqual(first.items, [row]);
   assert.deepEqual(await call(id, { ...input, cursor: first.next_cursor }), { items: [], next_cursor: null, incomplete: true });
+});
+
+test("P1-74: figma 401, feishu/lark auth codes, and wechat auth/HTTP refusals map to definite failures", async t => {
+  const { call, token } = await setup(t);
+  token("figma");
+  token("feishu", "application:fixture-secret");
+  token("lark", "application:fixture-secret");
+  token("wechat", "corporation:fixture-secret");
+  let mode: string = "figma-401";
+  oauthNetwork(t, url => {
+    if (url.endsWith("/internal")) return Response.json({ code: 0, tenant_access_token: "tenant-token" });
+    if (new URL(url).pathname === "/cgi-bin/gettoken") return Response.json({ errcode: 0, access_token: "wecom-token" });
+    switch (mode) {
+      case "figma-401": return new Response(null, { status: 401 });
+      case "code-99991661": return Response.json({ code: 99991661 });
+      case "code-99991663": return Response.json({ code: 99991663 });
+      case "code-99991679": return Response.json({ code: 99991679 });
+      case "code-0-missing": return Response.json({ code: 0 });
+      case "err-40001": return Response.json({ errcode: 40001 });
+      case "err-41001": return Response.json({ errcode: 41001 });
+      case "http-401": return new Response(null, { status: 401 });
+      case "http-403": return new Response(null, { status: 403 });
+      case "http-429": return new Response(null, { status: 429 });
+      case "err-0-missing": return Response.json({ errcode: 0 });
+      default: throw new Error("unexpected mode: " + mode);
+    }
+  });
+  mode = "figma-401";
+  await assert.rejects(call("figma.comment.create", { file_key: "F1", message: "hi" }), { code: "service.reauth_required" });
+  const text = { msg_type: "text", content: JSON.stringify({ text: "hi" }) };
+  for (const service of ["feishu", "lark"] as const) {
+    for (const [id, input] of [
+      [service + ".message.send", { receive_id: "oc_1", ...text }],
+      [service + ".message.reply", { message_id: "om_1", ...text }],
+      [service + ".document.create", { title: "Doc" }],
+    ] as const) {
+      for (const [nextMode, code] of [
+        ["code-99991661", "service.reauth_required"],
+        ["code-99991663", "service.reauth_required"],
+        ["code-99991679", "service.forbidden"],
+        ["code-0-missing", "actions.outcome_unknown"],
+      ] as const) {
+        mode = nextMode;
+        await assert.rejects(call(id, input), { code });
+      }
+    }
+  }
+  const wechatInput = { touser: "u1", agentid: 1, msgtype: "text", text: { content: "hi" } };
+  for (const [nextMode, code] of [
+    ["err-40001", "service.reauth_required"],
+    ["err-41001", "service.reauth_required"],
+    ["http-401", "service.reauth_required"],
+    ["http-403", "service.forbidden"],
+    ["http-429", "service.rate_limited"],
+    ["err-0-missing", "actions.outcome_unknown"],
+  ] as const) {
+    mode = nextMode;
+    await assert.rejects(call("wechat.message.send", wechatInput), { code });
+  }
+});
+
+test("P1-75: notion.page.update normalizes UUID case and hyphens without masking a mismatched page ID", async t => {
+  const { call, token } = await setup(t);
+  token("notion");
+  const canonical = "12345678-90ab-cdef-1234-567890abcdef";
+  const compact = "1234567890abcdef1234567890abcdef";
+  const uppercase = canonical.toUpperCase();
+  const properties = { title: { title: [{ type: "text", text: { content: "Hi" } }] } };
+  let replyId = canonical;
+  oauthNetwork(t, () => Response.json({ id: replyId }));
+  assert.deepEqual(await call("notion.page.update", { page_id: compact, properties }), { id: canonical });
+  assert.deepEqual(await call("notion.page.update", { page_id: uppercase, properties }), { id: canonical });
+  replyId = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+  await assert.rejects(call("notion.page.update", { page_id: compact, properties }), { code: "actions.outcome_unknown" });
+});
+
+test("P1-76: collaboration path-segment parameters reject traversal values before any outbound request", async t => {
+  const { call, token, oauth } = await setup(t);
+  token("feishu", "application:fixture-secret");
+  token("lark", "application:fixture-secret");
+  token("notion");
+  token("discord");
+  await oauth("canva", { team_user: { user_id: "user", team_id: "team" } });
+  await oauth("confluence", { accountId: "editor", displayName: "Editor" });
+  await oauth("figma", { id: "U1", handle: "Ada" });
+  await oauth("teams", { id: "U1", userPrincipalName: "editor@example.org" });
+  const sent = oauthNetwork(t, url => { throw new Error("unexpected outbound request: " + url); });
+  const text = { msg_type: "text", content: JSON.stringify({ text: "hi" }) };
+  const properties = { title: { title: [{ type: "text", text: { content: "Hi" } }] } };
+  const children = [{ object: "block", type: "paragraph", paragraph: { rich_text: [{ type: "text", text: { content: "Hi" } }] } }];
+  const body = { content: "hi" };
+  const checks: [string, string, Record<string, unknown>][] = [
+    ["feishu.document.read", "document_id", {}],
+    ["lark.document.read", "document_id", {}],
+    ["feishu.message.reply", "message_id", text],
+    ["lark.message.reply", "message_id", text],
+    ["notion.page.read", "page_id", {}],
+    ["notion.page.append", "page_id", { children }],
+    ["notion.page.update", "page_id", { properties }],
+    ["canva.design.read", "design_id", {}],
+    ["canva.comment.create", "design_id", { message_plaintext: "hi" }],
+    ["confluence.page.read", "page_id", {}],
+    ["confluence.page.update", "page_id", { id: "1", status: "current", title: "T", version: { number: 1 }, body: { representation: "storage", value: "<p>x</p>" } }],
+    ["discord.channel.list", "guild_id", {}],
+    ["discord.channel.messages", "channel_id", {}],
+    ["discord.message.send", "channel_id", { content: "hi" }],
+    ["figma.file.read", "file_key", {}],
+    ["figma.comment.list", "file_key", {}],
+    ["figma.comment.create", "file_key", { message: "hi" }],
+    ["teams.channel.list", "team_id", {}],
+    ["teams.channel.messages", "team_id", { channel_id: "c1" }],
+    ["teams.channel.messages", "channel_id", { team_id: "t1" }],
+    ["teams.chat.messages", "chat_id", {}],
+    ["teams.chat.send", "chat_id", { body }],
+    ["teams.channel.send", "team_id", { channel_id: "c1", body }],
+    ["teams.channel.send", "channel_id", { team_id: "t1", body }],
+    ["teams.channel.reply", "team_id", { channel_id: "c1", message_id: "m1", body }],
+    ["teams.channel.reply", "channel_id", { team_id: "t1", message_id: "m1", body }],
+    ["teams.channel.reply", "message_id", { team_id: "t1", channel_id: "c1", body }],
+  ];
+  for (const [id, field, rest] of checks) {
+    for (const bad of ["..", ".", "a/b"]) {
+      await assert.rejects(call(id, { ...rest, [field]: bad }), { code: "actions.input_invalid" });
+    }
+  }
+  assert.deepEqual(sent, []);
+});
+
+test("P1-80 feishu/lark and wechat reads map expired token codes to service.reauth_required", async t => {
+  const { call, token } = await setup(t);
+  for (const [service, origin] of [["feishu", "https://open.feishu.cn"], ["lark", "https://open.larksuite.com"]] as const) {
+    token(service, "application:fixture-secret");
+    for (const expired of [99991661, 99991663]) {
+      oauthNetwork(t, url => {
+        assert.equal(new URL(url).origin, origin);
+        if (url.endsWith("/internal")) return Response.json({ code: 0, tenant_access_token: "expired-token" });
+        return Response.json({ code: expired });
+      });
+      await assert.rejects(call(`${service}.chat.list`, {}), { code: "service.reauth_required" }, `${service} ${expired}`);
+      await assert.rejects(call(`${service}.document.read`, { document_id: "doc" }), { code: "service.reauth_required" }, `${service} doc ${expired}`);
+    }
+  }
+  token("wechat", "corporation:fixture-secret");
+  for (const errcode of [40001, 40014, 42001]) {
+    oauthNetwork(t, url => {
+      const { pathname } = new URL(url);
+      if (pathname === "/cgi-bin/gettoken") return Response.json({ errcode: 0, access_token: "expired-token" });
+      return Response.json({ errcode });
+    });
+    await assert.rejects(call("wechat.member.read", { userid: "u1" }), { code: "service.reauth_required" }, `wechat ${errcode}`);
+  }
 });

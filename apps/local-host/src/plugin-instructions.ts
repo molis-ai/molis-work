@@ -1,26 +1,27 @@
-import { declaresOnly } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { declaresOnly, pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { resolveHomeDirectory } from "@molis-ai/molis-work-storage";
 import type { AgentDefinitionRegistration, AgentDefinitionSource } from "@molis-ai/molis-work-contracts/services/agent-definitions";
-import { sceneRulePrompt, type PromptDefinition } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { judgmentRulePrompt, type PromptDefinition } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginDefinition, PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { canonicalJsonText } from "@molis-ai/molis-work-plugin-sdk";
 import { promptHash } from "@molis-ai/molis-work-service-prompts";
 import { definitionOrigin, pluginManifestDigest } from "@molis-ai/molis-work-plugin-runtime";
 import { agentDeclarationsFor, agentDefinitionsFor, agentRegistration, assertInstructionRoles, declaredMethods } from "./agent-definitions/agent-definitions.js";
-import { notRunning } from "./agent-definitions/agent-declarations.js";
+import { notRunning } from "./agent-definitions/skill-settings.js";
 import { builtinRegistrations } from "./agent-definitions/builtin-agents.js";
 import type { PluginPlatformHome } from "./home-side.js";
-import { registeredBuiltinText } from "./ui-text-provider.js";
+import { pluginPackageText } from "./ui-text-provider.js";
 import { installedLocalePacks } from "./installed-code-definition.js";
 import { bindAgentDisplayWords } from "./agent-definitions/display-words.js";
+import { dropHomeTable, existingHomeTable, homeSlot, homeTable } from "@molis-ai/molis-work-host-base";
 
 /** An installId identifies one plugin UUID. Even content declaring nothing can become the newest one still running. */
 type Hold = { pendingGeneration?: string };
 type HeldVersion = { order: number; holds: Set<Hold>; registration: AgentDefinitionRegistration | null };
 type Installation = { owner: string; nextOrder: number; versions: Map<string, HeldVersion>; remembered?: HeldVersion };
-const holders = new Map<string, Installation>();
-const installationKey = (home: PluginPlatformHome, installId: string) => `${resolveHomeDirectory(home.directory)}\0${installId}`;
+// Each installation's holds are its running instances': they leave with them, and every instance stops before its Host lets the Home go.
+const holders = homeSlot("plugin-instruction-holds", () => new Map<string, Installation>());
+const heldInstallation = (home: PluginPlatformHome, installId: string) => existingHomeTable(home.directory, holders)?.get(installId);
 let hostOwners: ReadonlySet<string> | undefined;
 
 // Re-enabling a disabled project can still be cancelled. Runtime also starts disabled records to restore a failed upgrade.
@@ -57,7 +58,7 @@ function newestHeld(installation: Installation): HeldVersion | undefined {
 function showDeclaration(home: PluginPlatformHome, owner: string, installId: string, registration: AgentDefinitionRegistration | null): void {
   const registry = homeAgentDefinitions(home.directory);
   const concurrent: PromptDefinition[] = [];
-  for (const content of holders.get(installationKey(home, installId))?.versions.values() ?? []) {
+  for (const content of heldInstallation(home, installId)?.versions.values() ?? []) {
     if (content.registration && content.registration !== registration && [...content.holds].some(hold => hold.pendingGeneration === undefined)) {
       concurrent.push(...content.registration.prompts);
     }
@@ -120,11 +121,11 @@ export function registerPluginAgentDefinitions(home: PluginPlatformHome | null |
   hostOwners ??= new Set(builtinRegistrations().map(row => row.owner_id));
   if (hostOwners.has(owner)) {
     if (!registration) return undefined;
-    throw new Error(`${owner} 的 Agent 定义由平台自己登记，插件定义不能再登记第二个来源`);
+    throw pluginErrors.declaration_invalid(`Agent definitions for ${owner} are registered by the platform`, { key: "common.error.invalid" });
   }
 
-  const key = installationKey(home, installId);
-  const installation = holders.get(key) ?? { owner, nextOrder: 0, versions: new Map<string, HeldVersion>() };
+  const byInstall = homeTable(home.directory, holders);
+  const installation = byInstall.get(installId) ?? { owner, nextOrder: 0, versions: new Map<string, HeldVersion>() };
   const previous = newestHeld(installation);
   const revision = contentOf(definition);
   const row = installation.versions.get(revision) ?? { order: ++installation.nextOrder, holds: new Set<Hold>(), registration };
@@ -132,14 +133,17 @@ export function registerPluginAgentDefinitions(home: PluginPlatformHome | null |
   const firstActive = hold.pendingGeneration === undefined && ![...row.holds].some(h => h.pendingGeneration === undefined);
   row.holds.add(hold);
   installation.versions.set(revision, row);
-  holders.set(key, installation);
+  byInstall.set(installId, installation);
   if (firstActive && previous && previous !== row && !newerThan(row, previous)) showDeclaration(home, owner, installId, previous.registration);
 
   return () => {
     const before = newestHeld(installation);
     if (!row.holds.delete(hold)) return;
     if (!row.holds.size) installation.versions.delete(revision);
-    if (!installation.versions.size) holders.delete(key);
+    if (!installation.versions.size && byInstall.get(installId) === installation) {
+      byInstall.delete(installId);
+      if (!byInstall.size) dropHomeTable(home.directory, holders, byInstall);
+    }
     const remaining = newestHeld(installation);
     if (remaining === before) {
       // An older content's last running instance has left. Its default can no longer stand in for the survivor.
@@ -162,7 +166,7 @@ export const homeAgentDefinitions = (homeDirectory: string) => agentDefinitionsF
 export function pluginPrompts(definition: Pick<PluginDefinition, "manifest" | "prompt_bodies">): PromptDefinition[] {
   return (definition.manifest.prompts ?? []).map(prompt => {
     const body = definition.prompt_bodies?.[prompt.prompt_id];
-    if (body === undefined) throw new Error(`插件 ${definition.manifest.plugin_uuid} 声明了 Prompt ${prompt.prompt_id}，包里没有 prompts/${prompt.prompt_id}.md`);
+    if (body === undefined) throw pluginErrors.declaration_invalid(`Plugin ${definition.manifest.plugin_uuid} lacks the declared prompt file for ${prompt.prompt_id}`, { key: "common.error.invalid" });
     return { ...prompt, body };
   });
 }
@@ -171,15 +175,15 @@ export function pluginPrompts(definition: Pick<PluginDefinition, "manifest" | "p
 export function pluginAgentRegistration(definition: PluginDefinition, source: AgentDefinitionSource = pluginDefinitionSource(definition)): AgentDefinitionRegistration | null {
   const { plugin_uuid: owner, agent } = definition.manifest;
   const bodies = definition.methods ?? [], prompts = pluginPrompts(definition);
-  for (const { default_rule: rule } of definition.manifest.action_scenes ?? []) {
-    if (rule) prompts.push(sceneRulePrompt(rule.function_key, rule.instructions));
+  for (const { default_rule: rule } of definition.manifest.judgment_uses ?? []) {
+    if (rule) prompts.push(judgmentRulePrompt(rule.function_key, rule.instructions));
   }
   if (!agent && !prompts.length && !bodies.length) return null;
   const { methods, notes } = declaredMethods(definition.manifest.methods ?? [], bodies);
   const registration: AgentDefinitionRegistration = { ...agentRegistration(owner, source, agent, prompts),
     ...(methods.length ? { methods } : {}), ...(notes.length ? { notes } : {}) };
   assertInstructionRoles(registration);
-  const reader = installedLocalePacks(definition) ?? registeredBuiltinText(definitionOrigin(definition).manifest);
+  const reader = installedLocalePacks(definition) ?? pluginPackageText(definitionOrigin(definition).manifest);
   return reader ? bindAgentDisplayWords(registration, reader) : registration;
 }
 
@@ -192,7 +196,7 @@ function pluginDefinitionSource(definition: PluginDefinition): AgentDefinitionSo
 /** A lifecycle refresh confirms this version without acquiring a hold. Other projects keep their running versions, even during rollback. */
 export function updatePluginAgentDefinitions(home: PluginPlatformHome, definition: PluginDefinition, installId: string, state: "enabled" | "disabled", generation?: string): void {
   const { plugin_uuid: owner } = definition.manifest;
-  const installation = holders.get(installationKey(home, installId));
+  const installation = heldInstallation(home, installId);
   if (installation) {
     const row = installation.versions.get(contentOf(definition));
     if (row && state === "enabled" && generation) {
@@ -245,7 +249,7 @@ export function declaredOnlyHolds(home: PluginPlatformHome | null | undefined) {
 /** An uninstallation's declarations leave the register and the Home (PG-051 Q1 b), unless it still runs somewhere. */
 export function forgetPluginAgentDefinitions(home: PluginPlatformHome | null | undefined, installId: string): void {
   if (!home) return;
-  const installation = holders.get(installationKey(home, installId));
+  const installation = heldInstallation(home, installId);
   if (installation) {
     const remaining = newestHeld(installation);
     if (remaining) { rememberHeld(home, installId, installation, remaining); return; }

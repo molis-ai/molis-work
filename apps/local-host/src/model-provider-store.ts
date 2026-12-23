@@ -1,6 +1,10 @@
+import type { ModelTemplateChoice } from "@molis-ai/molis-work-app-workbench";
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
+import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { KeychainUnavailableError } from "@molis-ai/molis-work-storage";
 import type {
+  ImageModelTemplate,
   ModelApiFormat,
   ModelProviderHealth,
   ModelProviderRecord,
@@ -17,6 +21,7 @@ import {
   inspectPromptCacheChoice,
   inspectThinkingChoice,
   isCompactAtPercent,
+  isModelPrice,
   isModelThinkingMode,
   providerHealth,
 } from "@molis-ai/molis-work-contracts/modules/model-providers";
@@ -136,17 +141,20 @@ export interface ModelProviderStoreOptions {
   db: ModelProviderSqlite;
   secrets: ModelSecretPort;
   now?: () => Date;
+  onChanged?: () => void;
 }
 
 export class ModelProviderStore {
   readonly #db: ModelProviderSqlite;
   readonly #secrets: ModelSecretPort;
   readonly #now: () => Date;
+  readonly #onChanged?: () => void;
 
   constructor(options: ModelProviderStoreOptions) {
     this.#db = options.db;
     this.#secrets = options.secrets;
     this.#now = options.now ?? (() => new Date());
+    this.#onChanged = options.onChanged;
   }
 
   list(): ModelProviderRecord[] {
@@ -205,26 +213,27 @@ export class ModelProviderStore {
       record.credential_ref, record.enabled ? 1 : 0, record.prompt_cache, writeThinking(record.thinking), record.auth_mode ?? "key",
       JSON.stringify(record.models), record.created_at, record.updated_at,
     );
+    this.#onChanged?.();
     return record;
   }
 
   /** The record `upsert` would write, without its credential; throws what `upsert` would refuse. Writes nothing. */
   check(input: ModelProviderInput): ModelProviderRecord {
     if (!PROVIDER_ID.test(input.provider_id)) {
-      throw modelProviderErrors.invalid(`供应商 id 不合法：${input.provider_id}`);
+      throw modelProviderErrors.invalid("Invalid provider ID", { key: "common.error.invalid" });
     }
     if (input.provider_id === "molis-managed") {
-      throw modelProviderErrors.invalid("molis-managed 是内置的平台积分模型，不能作为自带密钥供应商保存");
+      throw modelProviderErrors.invalid("The managed model cannot be saved as a custom provider", { key: "workbench.model-settings-http.provider-form-invalid" });
     }
     if (!API_FORMATS.includes(input.api_format)) {
-      throw modelProviderErrors.invalid(`不认识的 API 格式：${input.api_format}`);
+      throw modelProviderErrors.invalid("Unknown provider API format", { key: "common.error.invalid" });
     }
     let endpoint: URL;
     try { endpoint = new URL(input.base_url); }
-    catch { throw modelProviderErrors.invalid("Base URL 必须是完整地址"); }
+    catch { throw modelProviderErrors.invalid("Incomplete provider URL", { key: "workbench.model-provider-list.base-url-must-be-full-address" }); }
     const localHttp = isLoopbackHttpUrl(endpoint);
     if ((!localHttp && endpoint.protocol !== "https:") || endpoint.username || endpoint.password || endpoint.hash || endpoint.search) {
-      throw modelProviderErrors.invalid("Base URL 必须使用 HTTPS 或本机 HTTP，不能包含密码、查询参数或片段");
+      throw modelProviderErrors.invalid("Invalid provider origin or URL components", { key: "workbench.model-provider-list.base-url-must-use-https-http-machine-no" });
     }
     if (input.models !== undefined && (input.models.some((model) =>
       typeof model.model_id !== "string" || !model.model_id.trim()
@@ -233,13 +242,18 @@ export class ModelProviderStore {
       || (model.max_output_tokens !== undefined && (!Number.isSafeInteger(model.max_output_tokens) || model.max_output_tokens <= 0))
       || (model.compact_at_percent !== undefined && !isCompactAtPercent(model.compact_at_percent)))
       || new Set(input.models.map((model) => model.model_id)).size !== input.models.length)) {
-      throw modelProviderErrors.invalid(`模型 ID 必须非空且不重复，最大窗口与最大输出必须是正整数，压缩率必须是 ${COMPACT_AT_PERCENT.minimum} 到 ${COMPACT_AT_PERCENT.maximum} 的整数`);
+      throw modelProviderErrors.invalid("Invalid model name, limits or compaction threshold", { key: "workbench.model-provider-setup.error.model-fields", args: { minimum: COMPACT_AT_PERCENT.minimum, maximum: COMPACT_AT_PERCENT.maximum } });
     }
-    const at = this.#now().toISOString();
+    // 75-A: a price is kept only whole, so the estimate never reads a half-filled one as free or as another currency.
+    if (input.models?.some(model => model.price !== undefined && !isModelPrice(model.price))) {
+      throw modelProviderErrors.invalid("Invalid model price", { key: "workbench.model-provider-setup.error.model-price" });
+    }
     const existing = this.get(input.provider_id);
+    // Usage and the model form compare this version even when the two writes fall in the same millisecond.
+    const at = new Date(Math.max(this.#now().getTime(), existing ? Date.parse(existing.updated_at) + 1 : 0)).toISOString();
     const promptCache = input.prompt_cache ?? existing?.prompt_cache ?? DEFAULT_PROMPT_CACHE_MODE;
     if (!PROMPT_CACHE_MODES.includes(promptCache)) {
-      throw modelProviderErrors.invalid(`不认识的缓存档位：${promptCache}`);
+      throw modelProviderErrors.invalid("Invalid prompt cache mode", { key: "common.error.invalid" });
     }
     // Refused here, while the user is looking at the field they just changed —
     // not at the first Run, days later, on a different screen.
@@ -248,14 +262,14 @@ export class ModelProviderStore {
       prompt_cache: promptCache,
     });
     if (cacheProblem !== null) {
-      throw modelProviderErrors.invalid(cacheProblem);
+      throw modelProviderErrors.invalid("Provider cannot require prompt caching", { key: "workbench.model-provider-setup.error.cache-unsupported" });
     }
     const thinking = input.thinking ?? existing?.thinking ?? "off";
-    if (!isModelThinkingMode(thinking)) throw modelProviderErrors.invalid(`不认识的思考档：${JSON.stringify(thinking)}`);
+    if (!isModelThinkingMode(thinking)) throw modelProviderErrors.invalid("Invalid thinking mode", { key: "common.error.invalid" });
     const thinkingProblem = inspectThinkingChoice({ api_format: input.api_format, thinking });
-    if (thinkingProblem !== null) throw modelProviderErrors.invalid(thinkingProblem);
+    if (thinkingProblem !== null) throw modelProviderErrors.invalid("Provider does not support thinking", { key: "workbench.model-provider-setup.error.thinking-unsupported" });
     const authMode = input.auth_mode ?? existing?.auth_mode ?? "key";
-    if (!AUTH_MODES.includes(authMode)) throw modelProviderErrors.invalid(`不认识的鉴权方式：${authMode}`);
+    if (!AUTH_MODES.includes(authMode)) throw modelProviderErrors.invalid("Invalid provider authentication mode", { key: "common.error.invalid" });
     const record: ModelProviderRecord = {
       provider_id: input.provider_id,
       display_name: input.display_name.trim() === "" ? input.provider_id : input.display_name.trim(),
@@ -277,6 +291,7 @@ export class ModelProviderStore {
   remove(providerId: string): boolean {
     if (this.get(providerId) === null) return false;
     this.#db.prepare("DELETE FROM model_providers WHERE provider_id = ?").run(providerId);
+    this.#onChanged?.();
     return true;
   }
 
@@ -297,8 +312,8 @@ export class ModelProviderStore {
         return { provider_id: provider.provider_id, status: "credential-unavailable" as const,
           credential_status: "unavailable" as const,
           detail: error instanceof KeychainUnavailableError
-            ? "钥匙串访问失败，已停止自动重试。请恢复本机钥匙串访问后重启 Molis Work；MCP 连接需重新启动。已保存的密钥没有被替换。"
-            : "密钥库暂不可用，请恢复本机密钥库访问后重试。已保存的密钥没有被替换。" };
+            ? readWorkbenchText("workbench.model-provider-setup.error.keychain-stopped")
+            : readWorkbenchText("workbench.model-provider-setup.error.keychain-unavailable") };
       }
     });
   }
@@ -336,4 +351,161 @@ export class ModelProviderStore {
     }
     return null;
   }
+}
+
+// ── Built-in model provider templates ────────────────────────────────────────────────────────────────────────────────
+
+/**
+ * A provider the first-time setup offers as one click.
+ *
+ * A template is only a starting form: the name, the address, the format and, where the provider has a model name that
+ * stays put, that model. It holds no key and nothing about the user; saving still goes through the same check as a
+ * form filled in by hand, so a wrong address or a model name that has moved is told at save, not at the first Run.
+ */
+interface ModelProviderTemplate {
+  /** Lower-case key used in the settings address (`?template=`). Not a provider id: saving mints a fresh one. */
+  template_id: string;
+  /** The brand or the default title placed in the editable name field. */
+  display_name: string;
+  /** A platform label for template names that vary with the language. */
+  display_name_key?: string;
+  base_url: string;
+  api_format: ModelApiFormat;
+  /**
+   * Models whose names the provider keeps stable (aliases), each with the window its documentation promises; the person can change
+   * it. Empty when we cannot promise a name: the person types it.
+   */
+  models: readonly (Required<Pick<ModelRecord, "model_id" | "context_tokens">> & Pick<ModelRecord, "price" | "thinking_off">)[];
+  /** Where the person gets a key: the console and its section, as a stable interface key (no link to follow blind). */
+  key_hint: string;
+  /** The image model this service offers as a starting choice. Omitted base_url uses the service address. */
+  image?: Pick<ImageModelTemplate, "model" | "sizes" | "api_format"> & { base_url?: string };
+  /** `none`: a model served on this machine, reached without a key (D-30). Absent: the provider needs a key. */
+  auth_mode?: "none";
+}
+
+/**
+ * MiniMax's Anthropic-compatible base address, mainland China. The one place that writes it: the MiniMax template below
+ * and the development-only `MINIMAX_API_KEY` default (`host-complete-text.ts`) both read it, so the product has a single
+ * "China default" for MiniMax. MiniMax's documentation moved to platform.minimax.cn (platform.minimaxi.com redirects
+ * there) and its Anthropic-compatible page sets `ANTHROPIC_BASE_URL=https://api.minimax.cn/anthropic` (2026-10-10).
+ */
+export const MINIMAX_ANTHROPIC_BASE_URL = "https://api.minimax.cn/anthropic";
+
+// R8: provider catalog data. Gemini serves its OpenAI-compatible interface under this API root.
+const GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta";
+
+const TEMPLATE_DISPLAY_NAME: Readonly<Record<string, string>> = {
+  qwen: "workbench.model-provider-template.qwen-name",
+  kimi: "workbench.model-provider-template.kimi-name",
+  glm: "workbench.model-provider-template.glm-name",
+  "anthropic-compatible": "workbench.model-provider-template.anthropic-compatible-name",
+  "openai-compatible": "workbench.model-provider-template.openai-compatible-name",
+};
+const TEMPLATE_KEY_HINT: Readonly<Record<string, string>> = {
+  anthropic: "workbench.model-provider-template.anthropic-key",
+  openai: "workbench.model-provider-template.openai-key",
+  deepseek: "workbench.model-provider-template.deepseek-key",
+  minimax: "workbench.model-provider-template.minimax-key",
+  qwen: "workbench.model-provider-template.qwen-key",
+  kimi: "workbench.model-provider-template.kimi-key",
+  glm: "workbench.model-provider-template.glm-key",
+  openrouter: "workbench.model-provider-template.openrouter-key",
+  gemini: "workbench.model-provider-template.gemini-key",
+  ollama: "workbench.model-provider-template.local-no-key",
+  "lm-studio": "workbench.model-provider-template.local-no-key",
+};
+const ANY_CONSOLE = "workbench.settings-models.find-api-key-services-console";
+
+export const MODEL_PROVIDER_TEMPLATES: readonly ModelProviderTemplate[] = [
+  { template_id: "anthropic", display_name: "Anthropic", base_url: "https://api.anthropic.com", api_format: "anthropic-messages", models: [],
+    key_hint: TEMPLATE_KEY_HINT.anthropic! },
+  // R8: provider catalog data, including the image model and its accepted sizes.
+  { template_id: "openai", display_name: "OpenAI", base_url: "https://api.openai.com/v1", api_format: "openai-chat-completions", models: [],
+    image: { api_format: "openai-images", model: "gpt-image-1.5", sizes: ["1024x1024", "1536x1024", "1024x1536", "auto"] },
+    key_hint: TEMPLATE_KEY_HINT.openai! },
+  // Editable defaults only, checked 2026-12-19. DeepSeek off-peak (peak is double), MiniMax standard up to 512K.
+  // https://api-docs.deepseek.com/zh-cn/quick_start/pricing/ · https://platform.minimax.cn/docs/pricing/overview
+  { template_id: "deepseek", display_name: "DeepSeek", base_url: "https://api.deepseek.com", api_format: "openai-chat-completions", models: [{ model_id: "deepseek-flash", context_tokens: 1_000_000,
+    // It thinks unless told not to: https://api-docs.deepseek.com/guides/thinking_mode (2026-12-22).
+    thinking_off: true,
+    price: { currency: "CNY", input: 1, output: 4, cache_read: 0.02 } }],
+  key_hint: TEMPLATE_KEY_HINT.deepseek! },
+  // R8 (provider catalog): the settings form and the dev/test environment share MiniMax’s endpoint, protocol and model.
+  // MiniMax states up to 1M for M3 and guarantees 512K (minimax.io/models/text/m3, 2026-12-12).
+  { template_id: "minimax", display_name: "MiniMax", base_url: MINIMAX_ANTHROPIC_BASE_URL, api_format: "anthropic-messages", models: [{ model_id: "MiniMax-M3", context_tokens: 512_000,
+    price: { currency: "CNY", input: 2.1, output: 8.4, cache_read: 0.42 } }],
+  key_hint: TEMPLATE_KEY_HINT.minimax! },
+  { template_id: "qwen", display_name: "通义千问（阿里云）", display_name_key: TEMPLATE_DISPLAY_NAME.qwen, base_url: "https://dashscope.aliyuncs.com/compatible-mode/v1", api_format: "openai-chat-completions", models: [],
+    key_hint: TEMPLATE_KEY_HINT.qwen! },
+  { template_id: "kimi", display_name: "Kimi（月之暗面）", display_name_key: TEMPLATE_DISPLAY_NAME.kimi, base_url: "https://api.moonshot.cn/v1", api_format: "openai-chat-completions", models: [],
+    key_hint: TEMPLATE_KEY_HINT.kimi! },
+  { template_id: "glm", display_name: "GLM（智谱）", display_name_key: TEMPLATE_DISPLAY_NAME.glm, base_url: "https://open.bigmodel.cn/api/paas/v4", api_format: "openai-chat-completions", models: [],
+    key_hint: TEMPLATE_KEY_HINT.glm! },
+  { template_id: "openrouter", display_name: "OpenRouter", base_url: "https://openrouter.ai/api/v1", api_format: "openai-chat-completions", models: [],
+    key_hint: TEMPLATE_KEY_HINT.openrouter! },
+  // R8: provider catalog data. Image generation uses the native Gemini endpoint and accepts aspect ratios.
+  { template_id: "gemini", display_name: "Gemini", base_url: `${GEMINI_BASE_URL}/openai`, api_format: "openai-chat-completions", models: [],
+    image: { api_format: "gemini-images", base_url: GEMINI_BASE_URL, model: "gemini-3.1-flash-image",
+      sizes: ["1:1", "3:2", "2:3", "4:3", "3:4", "16:9", "9:16", "21:9"] },
+    key_hint: TEMPLATE_KEY_HINT.gemini! },
+  // Models served on this machine, at each app's default port, reached without a key (BLIND-18).
+  { template_id: "ollama", display_name: "Ollama", base_url: "http://127.0.0.1:11434/v1", api_format: "openai-chat-completions", models: [],
+    key_hint: TEMPLATE_KEY_HINT.ollama!, auth_mode: "none" },
+  { template_id: "lm-studio", display_name: "LM Studio", base_url: "http://127.0.0.1:1234/v1", api_format: "openai-chat-completions", models: [],
+    key_hint: TEMPLATE_KEY_HINT["lm-studio"]!, auth_mode: "none" },
+  { template_id: "anthropic-compatible", display_name: "Anthropic 兼容", display_name_key: TEMPLATE_DISPLAY_NAME["anthropic-compatible"], base_url: "", api_format: "anthropic-messages", models: [], key_hint: ANY_CONSOLE },
+  { template_id: "openai-compatible", display_name: "OpenAI 兼容", display_name_key: TEMPLATE_DISPLAY_NAME["openai-compatible"], base_url: "", api_format: "openai-chat-completions", models: [], key_hint: ANY_CONSOLE },
+];
+
+const addressOf = (baseUrl: string): string => baseUrl.trim().replace(/\/+$/u, "");
+
+function templateAt(baseUrl: string, templateId?: string | null): ModelProviderTemplate | undefined {
+  const address = addressOf(baseUrl);
+  return modelProviderTemplate(templateId) ?? MODEL_PROVIDER_TEMPLATES.find(one => one.base_url !== "" && one.base_url === address);
+}
+
+/** Where to get a key for the provider the settings page shows. */
+export function modelKeyHint(baseUrl: string, templateId?: string | null): string {
+  const template = templateAt(baseUrl, templateId);
+  return template && TEMPLATE_KEY_HINT[template.template_id] ? uiText.text(TEMPLATE_KEY_HINT[template.template_id]!) : uiText.text(ANY_CONSOLE);
+}
+
+/** Whether the address is the one a template fills in, so the page may say the template filled it (and not of a custom one). */
+export function modelAddressFromTemplate(baseUrl: string, templateId?: string | null): boolean {
+  const template = templateAt(baseUrl, templateId);
+  return template !== undefined && template.base_url !== "" && template.base_url === addressOf(baseUrl);
+}
+
+/** A saved connection may have been renamed or redirected. Only a known endpoint earns the vendor mark. */
+export function modelTemplateIdForAddress(baseUrl: string): string | undefined {
+  return baseUrl ? templateAt(baseUrl)?.template_id : undefined;
+}
+
+/** The template an address names, or null for anything else (an unknown id opens the blank form). */
+export function modelProviderTemplate(templateId: string | null | undefined): ModelProviderTemplate | null {
+  return MODEL_PROVIDER_TEMPLATES.find(template => template.template_id === templateId) ?? null;
+}
+
+/** The translated suggestion is resolved only when the person sees the template, before they can edit it. */
+export function modelTemplateName(template: ModelProviderTemplate): string {
+  return template.display_name_key ? uiText.text(TEMPLATE_DISPLAY_NAME[template.template_id]!) : template.display_name;
+}
+
+/** What the settings page is given: the name to draw and what the template fills in, never an address or a model name. */
+export function modelTemplateChoices(): readonly ModelTemplateChoice[] {
+  return MODEL_PROVIDER_TEMPLATES.map(template => ({
+    template_id: template.template_id,
+    display_name: modelTemplateName(template),
+    fills_base_url: template.base_url !== "",
+    fills_model: template.models.length > 0,
+    ...(template.auth_mode === "none" ? { no_key: true as const } : {}),
+  }));
+}
+
+/** Image choices in provider catalog order, including only the public fields the plugin's form uses. */
+export function imageModelTemplates(): readonly ImageModelTemplate[] {
+  return MODEL_PROVIDER_TEMPLATES.flatMap(({ template_id, display_name, base_url, image }) => image
+    ? [{ template_id, display_name, base_url: image.base_url ?? base_url, api_format: image.api_format, model: image.model, sizes: [...image.sizes] }]
+    : []);
 }

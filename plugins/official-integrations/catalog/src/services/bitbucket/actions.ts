@@ -1,8 +1,7 @@
 import { arraySchema, objectSchema, serviceAction } from "@molis-ai/molis-work-plugin-sdk";
 import type { ServiceActions } from "../../service-actions.js";
-import { cursor, definite_failures, segment, str } from "../action-helpers.js";
+import { cursor, definite_failures, positiveIntSchema as id, segment, str } from "../action-helpers.js";
 
-const id = { type: "integer", minimum: 1 } as const;
 const repo = { workspace: segment, repository: segment };
 const account = { service_id: "bitbucket", methods: ["oauth", "token"], scopes: ["pullrequest"] } as const;
 const pull = objectSchema({ id, title: str, state: str });
@@ -48,7 +47,7 @@ const receipt = objectSchema({ id });
 const post = serviceAction("bitbucket.pull.comment", {
   title: "Bitbucket · Comment on a pull request", description: "Post a comment on the specified Bitbucket pull request.",
   title_text: { key: "bitbucket.pull.comment" }, description_text: { key: "bitbucket.pull.comment.help" },
-  account: { ...account, send }, effect: "external_send",
+  account: { ...account, scopes: ["pullrequest:write"], send }, effect: "external_send",
   input: objectSchema({ ...repo, id, content: { ...objectSchema({ raw: str }), additionalProperties: false } }), output: receipt,
 }, async ({ content }, { request }) => {
   const { data } = await request(send.path, { method: send.method, headers: { "content-type": "application/json" },
@@ -56,4 +55,4 @@ const post = serviceAction("bitbucket.pull.comment", {
   return { id: data.id };
 });
 
-export default { actions: [list, read, post], additional_scopes: ["pullrequest"], scope_upgrade: "reconnect" } satisfies ServiceActions;
+export default { actions: [list, read, post], additional_scopes: ["pullrequest", "pullrequest:write"], scope_upgrade: "reconnect" } satisfies ServiceActions;

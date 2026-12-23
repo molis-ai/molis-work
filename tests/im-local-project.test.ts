@@ -5,7 +5,7 @@ import {mkdtemp,readdir,rm,stat} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {randomUUID} from 'node:crypto';
-import {openServerDatabase} from '@molis-ai/molis-work-module-local-collab';
+import { openTestSqlite } from '@molis-ai/molis-work-test-kit/sqlite';
 import {createLocalImServer} from '../apps/local-host/dist/im-server.js';
 import {authorizeLocalWebRequest, homeStores, installHostUiText} from '@molis-ai/molis-work-app-local-host';
 import {PERSONAL_SPACE_PROJECT_ID} from '@molis-ai/molis-work-contracts/platform/actions';
@@ -63,8 +63,8 @@ test('local project connection requires operator token and catalog identity with
     const messages=await (await fetch(origin+'/im/api/rooms/'+room.id+'/messages',{headers:{cookie:restoredCookie}})).json() as {messages:{body:string}[]};
     assert.equal(messages.messages[0]!.body,body);
     assert.equal(messages.messages.length,1,'an uncertain submission must not duplicate after session recovery');
-    const storage=openServerDatabase(join(home,'server'));
-    storage.db.prepare('UPDATE mw_sessions SET expires_at=0 WHERE member_id=?').run(member.member.id);storage.close();
+    const storage=openTestSqlite(join(home,'server','server.sqlite'));
+    storage.prepare('UPDATE mw_sessions SET expires_at=0 WHERE member_id=?').run(member.member.id);storage.close();
     const expired=await connect(restoredCookie,'actual-project',token);
     assert.equal(expired.status,200);
     const nextCookie=expired.headers.get('set-cookie')!.split(';')[0]!;
@@ -77,7 +77,9 @@ test('local project connection requires operator token and catalog identity with
     im.stop();im.close();im=createLocalImServer(home,async id=>{if(id==='broken-project')throw Object.assign(new Error('database disk image is malformed'),{code:'ERR_SQLITE_CORRUPT'});return id==='actual-project'?{id,title:'Actual project'}:null;});
     const broken=await connect(nextCookie,'broken-project',token);
     assert.equal(broken.status,500);
-    assert.equal(((await broken.json()) as {code:string}).code,'im.server.catalog_unavailable');
+    const failure = await broken.json() as { code: string; text_key: string };
+    assert.equal(failure.code, 'im.server.catalog_unavailable');
+    assert.equal(failure.text_key, 'common.error.internal');
     assert.equal((await connect(nextCookie,'forged-project',token)).status,403);
     assert.equal((await connect(nextCookie,'actual-project',token)).status,200);
 

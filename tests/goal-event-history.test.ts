@@ -8,8 +8,8 @@ import {
   mergeGoalHistoryItems,
   mixedPageIsStable,
   pageHistoryItems,
-  renderHistoryItemBody,
 } from "@molis-ai/molis-work-plugin-goals";
+import { renderHistoryItemBody } from "@molis-ai/molis-work-plugin-goals/page";
 import type { GoalEventTimelineItem } from "@molis-ai/molis-work-plugin-goals/contract";
 
 test("history merges event work with the journal's records, keeps original IDs and does not duplicate work events", () => {

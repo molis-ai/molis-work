@@ -1,3 +1,4 @@
+import { declarationRefusal } from "./fixtures/declaration-manifest.js";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import test from "node:test";
@@ -46,7 +47,7 @@ test("RAC-421: link kinds are scoped by (plugin_uuid, kind) with strict per-plug
   assert.equal(linkKindOf(both, { type: "goal.input", source: { module: "plugins", plugin_id: "undeclared-plugin" } }), null);
   const twice = structuredClone(goalsManifest);
   twice.artifacts.links = [...twice.artifacts.links!, { kind: "goal.input", role: "input" }];
-  assert.throws(() => parsePluginManifest(twice), /声明了不止一次/);
+  assert.throws(() => parsePluginManifest(twice), declarationRefusal(/声明了不止一次/));
   const bad = structuredClone(goalsManifest);
   bad.artifacts.links = [{ kind: "Goal Input", role: "input" }, { kind: "x.y", role: "sideways" as "input" }];
   assert.throws(() => parsePluginManifest(bad), { code: "plugin.declaration_invalid" });

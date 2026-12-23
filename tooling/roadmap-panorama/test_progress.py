@@ -162,6 +162,142 @@ class ProgressTest(unittest.TestCase):
                 with self.assertRaises(ValueError, msg=parts):
                     read({20, 21})
 
+    def test_post_cutoff_merged_receipts_settle_progress_automatically(self):
+        p1 = item('127', '2', '提示词')
+        p1['display'] = {'code': '127-2', 'aliases': ['127-2a', '127-2c']}
+        p2 = item('127', '3', '角色技能')
+        p2['display'] = {'code': '127-3'}
+        batch = {'id': '127', 'items': [p1, p2], 'nodes': []}
+        receipts = [
+            {
+                'number': 4100,
+                'title': 'feat(127-2): 底座',
+                'branch': 'lane/127-2-base',
+                'mergedAt': '2026-12-18T01:00:00Z',
+                'body': '<!-- delivery\nitem: 127-2\nstatus: partial\nparts: 127-2a, 127-2c\nnote: 底座已合，余下单插件\n-->',
+            },
+            {
+                'number': 4101,
+                'title': 'feat(127-3): 技能',
+                'branch': 'lane/127-3',
+                'mergedAt': '2026-12-18T02:00:00Z',
+                'body': '<!-- delivery\nitem: 127-3\nstatus: done\nnote: 角色技能已合入\n-->',
+            },
+            {
+                'number': 4102,
+                'title': 'fix(127-3): 文档补遗',
+                'branch': 'lane/127-3-doc',
+                'mergedAt': '2026-12-18T03:00:00Z',
+                'body': '<!-- delivery\nitem: 127-3\nstatus: followup\nnote: 补齐说明\n-->',
+            },
+            {
+                'number': 4103,
+                'title': 'fix(127-3): 误标 partial 不降级',
+                'branch': 'lane/127-3-fix',
+                'mergedAt': '2026-12-18T04:00:00Z',
+                'body': '<!-- delivery\nitem: 127-3\nstatus: partial\nnote: 边缘修复\n-->',
+            },
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            mapped = progress_for(tmp, [batch], (), {4100, 4101, 4102, 4103}, merged_receipts=receipts)
+        r1, r2 = mapped[p1['anchor']], mapped[p2['anchor']]
+        self.assertEqual((r1['s'], r1['prs'], r1['parts']), ('部分合入', ['4100'], ['127-2a', '127-2c']))
+        self.assertEqual((r2['s'], r2['prs']), ('已合入', ['4101', '4102', '4103']))
+        self.assertIn('补齐说明', r2['note'])
+        self.assertIn('边缘修复', r2['note'])
+
+    def test_merged_pr_without_receipt_falls_back_to_partial_and_opt_out_is_ignored(self):
+        a = item('91', '3', '`91-3` · 助理')
+        a['display'] = {'code': '91-3'}
+        batch = {'id': '91', 'items': [a], 'nodes': []}
+        receipts = [
+            {
+                'number': 4200,
+                'title': 'docs(91-3): 仅说明',
+                'branch': 'lane/91-3-doc',
+                'mergedAt': '2026-12-18T01:00:00Z',
+                'body': '<!-- delivery\nnone\n-->',
+            },
+            {
+                'number': 4201,
+                'title': 'feat(91-3): 首批流式实现',
+                'branch': 'lane/91-3-stream',
+                'mergedAt': '2026-12-18T02:00:00Z',
+                'body': '忘记写回执',
+            },
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            mapped = progress_for(tmp, [batch], (), {4200, 4201}, merged_receipts=receipts)
+        row = mapped[a['anchor']]
+        self.assertEqual((row['s'], row['prs']), ('部分合入', ['4201']))
+        self.assertIn('未附交付回执', row['note'])
+
+    def test_open_pr_opt_out_does_not_claim_and_unverified_baseline_is_not_cleared_by_receipt(self):
+        a = item('91', '3', '`91-3` · 助理')
+        a['display'] = {'code': '91-3'}
+        b = item('91', '4', '`91-4` · Coding')
+        b['display'] = {'code': '91-4'}
+        batch = {'id': '91', 'items': [a, b], 'nodes': []}
+        open_prs = [
+            dict(pr(4300, 'lane/91-3-docs', 'docs(91-3): 仅说明'), body='<!-- delivery\nnone\n-->'),
+        ]
+        records = {'batch-91-item-4': {'s': '已合入', 'prs': [9999]}}
+        receipts = [{
+            'number': 4301,
+            'title': 'feat(91-4): Coding',
+            'branch': 'lane/91-4',
+            'mergedAt': '2026-12-18T02:00:00Z',
+            'body': '<!-- delivery\nitem: 91-4\nstatus: done\nnote: 补交\n-->',
+        }]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / STATUS_FILE
+            path.parent.mkdir(parents=True)
+            path.write_text(json.dumps(records, ensure_ascii=False))
+            mapped = progress_for(tmp, [batch], open_prs, {4301}, merged_receipts=receipts)
+        self.assertEqual(mapped[a['anchor']]['s'], '待认领')
+        self.assertNotIn('openPrs', mapped[a['anchor']])
+        self.assertEqual(mapped[b['anchor']]['s'], '待核实')
+        self.assertIn('4301', mapped[b['anchor']]['prs'])
+
+    def test_multiple_partial_receipts_preserve_and_deduplicate_distinct_notes(self):
+        a = item('127', '2', '`127-2` · 提示词')
+        a['display'] = {'code': '127-2', 'aliases': ['127-2a', '127-2c']}
+        batch = {'id': '127', 'items': [a], 'nodes': []}
+        baseline = {'batch-127-item-2': {'s': '部分合入', 'prs': [4000], 'note': '基线底座已合'}}
+        receipts = [
+            {
+                'number': 4401,
+                'title': 'feat(127-2): 角色模板',
+                'branch': 'lane/127-2a',
+                'mergedAt': '2026-12-18T01:00:00Z',
+                'body': '<!-- delivery\nitem: 127-2\nstatus: partial\nparts: 127-2a\nnote: 角色模板已合\n-->',
+            },
+            {
+                'number': 4402,
+                'title': 'feat(127-2): 插件词条',
+                'branch': 'lane/127-2c',
+                'mergedAt': '2026-12-18T02:00:00Z',
+                'body': '<!-- delivery\nitem: 127-2\nstatus: partial\nparts: 127-2c\nnote: 插件词条已合\n-->',
+            },
+            {
+                'number': 4403,
+                'title': 'fix(127-2): 重复备注不重复拼',
+                'branch': 'lane/127-2c-dup',
+                'mergedAt': '2026-12-18T03:00:00Z',
+                'body': '<!-- delivery\nitem: 127-2\nstatus: partial\nnote: 角色模板已合\n-->',
+            },
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / STATUS_FILE
+            path.parent.mkdir(parents=True)
+            path.write_text(json.dumps(baseline, ensure_ascii=False), encoding='utf-8')
+            mapped = progress_for(tmp, [batch], (), {4000, 4401, 4402, 4403}, merged_receipts=receipts)
+        row = mapped[a['anchor']]
+        self.assertEqual(row['s'], '部分合入')
+        self.assertEqual(row['prs'], ['4000', '4401', '4402', '4403'])
+        self.assertEqual(row['parts'], ['127-2a', '127-2c'])
+        self.assertEqual(row['note'], '基线底座已合；角色模板已合；插件词条已合')
+
 
 if __name__ == '__main__':
     unittest.main()

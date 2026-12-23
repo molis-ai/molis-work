@@ -17,9 +17,11 @@ import {
 } from "@molis-ai/molis-work-module-artifacts";
 import type {
   ArtifactJsonValue,
+  RecordProcessItemInput,
   RegisterArtifactVersionInput,
 } from "@molis-ai/molis-work-contracts/modules/artifacts";
-import { eventCursorOf, pinnedArtifact } from "./fixtures/artifacts.js";
+import { eventCursorOf, pinnedArtifact, withBody } from "./fixtures/artifacts.js";
+import { keepLibraryVersion, libraryHome, type LibraryVersionInput } from "./fixtures/library-versions.js";
 
 function createHarness(now?: () => string) {
   const db = openTestSqlite(":memory:");
@@ -76,9 +78,10 @@ function createHarness(now?: () => string) {
   return { db, module, cursorProjects };
 }
 
+// A 成果库 version is a reference to the body the 成果库 keeps (batch 111-3b): `payload` is that body, kept by `keepLibraryVersion`.
 function registration(
-  overrides: Partial<RegisterArtifactVersionInput> = {},
-): RegisterArtifactVersionInput {
+  overrides: Partial<LibraryVersionInput> = {},
+): LibraryVersionInput {
   return {
     project_id: "board-artifacts",
     artifact_id: "artifact-report",
@@ -90,12 +93,9 @@ function registration(
       plugin_id: "db155760-96b5-4c7f-aa1c-ce05ad88f8c4",
       binding_signature: "publisher-signature-a",
     },
-    content: {
-      kind: "inline",
-      payload: {
-        title: "Sprint report",
-        custom: { score: 7, sections: ["summary", "risks"] },
-      },
+    payload: {
+      title: "Sprint report",
+      custom: { score: 7, sections: ["summary", "risks"] },
     },
     metadata: { source: "plugin-private-shape" },
     ...pinnedArtifact("Sprint report"),
@@ -103,63 +103,86 @@ function registration(
   };
 }
 
-// I1-01: the owner raises the shared model and keeps the current exact code and HTTP category.
-function expectCode(operation: () => unknown, code: string): void {
-  assert.throws(operation, (error: unknown) =>
+// A process item keeps its content inline in its row: the same registration, its payload carried as inline content.
+function processRegistration(overrides: Partial<LibraryVersionInput> = {}): RecordProcessItemInput {
+  const { payload, ...rest } = registration(overrides);
+  return { ...rest, content: { kind: "inline", payload: payload as ArtifactJsonValue } };
+}
+
+// The paging tests below write hundreds of 成果 and never read a body back, so the bodies are kept in memory, not in a Home's asset store.
+function memoryBodies(): { put(asset: { asset_uuid: string; content: unknown }): Promise<void> } {
+  const bodies = new Map<string, unknown>();
+  return { async put(asset) { bodies.set(asset.asset_uuid, asset.content); } };
+}
+
+// I1-01: the owner raises the shared model and keeps the current exact code and HTTP category; a 成果库 write is awaited, so both a throw and
+// a rejection count.
+async function expectCode(operation: () => unknown, code: string): Promise<void> {
+  await assert.rejects(async () => operation(), (error: unknown) =>
     error instanceof ActionError && error.code === code && error.kind === "invalid" && actionHttpStatus(error) === 400
     && actionErrorBody(error).code === code && actionErrorBody(error).error === error.message);
 }
 
-test("Artifacts Module owns exact id + version, opaque content, scope and producer binding", () => {
+test("Artifacts Module owns exact id + version, opaque content, scope and producer binding", async t => {
   const { db, module } = createHarness();
+  // The module's rows are in memory; the Home only holds the bodies the 成果库 keeps.
+  const home = libraryHome(t);
   try {
     // W5-08-MOD-03/04: public version services retain replay and refusal behavior below.
     assert.equal("ArtifactsRepository" in artifactsPackage, false);
     for (const entry of [module, module.service, module.query, module.commands]) {
       assert.equal("repository" in entry, false);
     }
-    const payload = (registration().content as { kind: "inline"; payload: ArtifactJsonValue }).payload;
+    const payload = registration().payload as ArtifactJsonValue;
     const expectedDigest = artifactContentDigest(canonicalArtifactJson(payload));
     const firstInput = registration({ expected_digest: expectedDigest });
-    const first = module.commands.registerVersion(firstInput);
+    const first = await keepLibraryVersion(home, module, firstInput);
     assert.equal(first.replayed, false);
     assert.equal(first.artifact.scope, "personal");
     assert.equal(first.artifact.content_digest, expectedDigest);
-    assert.deepEqual(first.artifact.payload, payload);
+    // The row is a reference to the body the 成果库 keeps; the body is the payload exactly as registered.
+    assert.deepEqual([first.artifact.content_kind, first.artifact.payload], ["reference", null]);
+    assert.deepEqual(withBody(home, first.artifact).payload, payload);
     assert.deepEqual(first.artifact.metadata, { source: "plugin-private-shape" });
 
-    const replayed = module.commands.registerVersion(firstInput);
+    const replayed = await keepLibraryVersion(home, module, firstInput);
     assert.equal(replayed.replayed, true);
     assert.equal(replayed.artifact.created_at, first.artifact.created_at);
     assert.equal((db.prepare("SELECT COUNT(*) AS count FROM artifact_versions WHERE visibility = 'library'").get() as { count: number }).count, 1);
 
     const journalBeforeRefusals = db.prepare("SELECT * FROM events ORDER BY seq").all();
-    expectCode(
-      () => module.commands.registerVersion(registration({
-        content: { kind: "inline", payload: { title: "conflicting overwrite" } },
+    await expectCode(
+      () => keepLibraryVersion(home, module, registration({
+        payload: { title: "conflicting overwrite" },
       })),
       // R4B-01: a conflicting version still leaves the prior bytes and revision intact.
       "artifacts.artifact.version_conflict",
     );
-    expectCode(
-      () => module.commands.registerVersion(registration({
+    await expectCode(
+      () => keepLibraryVersion(home, module, registration({
         artifact_id: "artifact-bad-hash",
         expected_digest: `sha256:${"0".repeat(64)}`,
       })),
       "artifacts.artifact.hash_mismatch",
     );
 
-    expectCode(
-      () => module.commands.registerVersion(registration({
+    await expectCode(
+      () => keepLibraryVersion(home, module, registration({
         version: 3,
         scope: "team_project",
         supersedes_version: 1,
       })),
       "artifacts.artifact.team_share_not_authorized",
     );
-    // I1-01: conflict, bad digest and unauthorized sharing leave the version and journal unchanged.
+    // A 成果库 version never keeps its content inline (batch 111-3b): only a process item does.
+    await expectCode(
+      () => module.commands.registerVersion({ ...processRegistration({ artifact_id: "artifact-inline" }) } as never),
+      "artifacts.artifact.content_invalid",
+    );
+    // I1-01: conflict, bad digest, unauthorized sharing and inline content leave the version and journal unchanged.
     assert.deepEqual(module.query.getArtifactVersion("board-artifacts", { version_uuid: first.artifact.version_uuid }), first.artifact);
     assert.equal(module.query.getLineVersion("board-artifacts", "artifact-bad-hash", 1), null);
+    assert.equal(module.query.getLineVersion("board-artifacts", "artifact-inline", 1), null);
     assert.deepEqual(module.query.listArtifactVersions("board-artifacts", "artifact-report"), [first.artifact]);
     assert.deepEqual(db.prepare("SELECT * FROM events ORDER BY seq").all(), journalBeforeRefusals);
     const thirdInput = registration({
@@ -168,31 +191,31 @@ test("Artifacts Module owns exact id + version, opaque content, scope and produc
         plugin_id: "db155760-96b5-4c7f-aa1c-ce05ad88f8c4",
         binding_signature: "publisher-signature-a",
       },
-      content: { kind: "inline", payload: { result: { score: 9 }, extension: [1, 2, 3] } },
+      payload: { result: { score: 9 }, extension: [1, 2, 3] },
       scope: "team_project",
       team_share_authorized: true,
       supersedes_version: 1,
     });
-    const third = module.commands.registerVersion(thirdInput);
+    const third = await keepLibraryVersion(home, module, thirdInput);
     assert.equal(third.artifact.version, 3);
     assert.equal(third.artifact.scope, "team_project");
     assert.equal(third.artifact.supersedes_version, 1);
     assert.deepEqual(module.query.listArtifactVersions("board-artifacts", "artifact-report")
       .map((item) => item.version), [1, 3]);
 
-    expectCode(
-      () => module.commands.registerVersion(registration({ version: 2 })),
+    await expectCode(
+      () => keepLibraryVersion(home, module, registration({ version: 2 })),
       "artifacts.artifact.version_not_increasing",
     );
-    expectCode(
-      () => module.commands.registerVersion(registration({
+    await expectCode(
+      () => keepLibraryVersion(home, module, registration({
         version: 4,
         actor_id: "user-b",
       })),
       "artifacts.artifact.not_owner",
     );
-    expectCode(
-      () => module.commands.registerVersion(registration({
+    await expectCode(
+      () => keepLibraryVersion(home, module, registration({
         version: 4,
         producer: {
           plugin_id: "db155760-96b5-4c7f-aa1c-ce05ad88f8c4",
@@ -216,7 +239,7 @@ test("Artifacts Module owns exact id + version, opaque content, scope and produc
       [{ artifact_type_id: "d91a8c21-a846-4afb-8463-25cf375569c2", schema_version: 1 }],
     ).consumable, true);
 
-    expectCode(
+    await expectCode(
       () => module.commands.markUnavailable({
         project_id: "board-artifacts",
         version_uuid: third.artifact.version_uuid,
@@ -237,7 +260,7 @@ test("Artifacts Module owns exact id + version, opaque content, scope and produc
       { version_uuid: third.artifact.version_uuid },
       [{ artifact_type_id: "d91a8c21-a846-4afb-8463-25cf375569c2", schema_version: 1 }],
     ).reason, "artifact_unavailable");
-    const replayAfterAvailabilityChange = module.commands.registerVersion(thirdInput);
+    const replayAfterAvailabilityChange = await keepLibraryVersion(home, module, thirdInput);
     assert.equal(replayAfterAvailabilityChange.replayed, true);
     assert.equal(replayAfterAvailabilityChange.artifact.availability, "unavailable");
 
@@ -257,31 +280,39 @@ test("Artifacts Module owns exact id + version, opaque content, scope and produc
   }
 });
 
-test("SUP-11 artifact registration keeps the producer's full title on the stored version", t => {
+test("SUP-11 artifact registration keeps the producer's full title on the stored version", async t => {
   const { db, module } = createHarness();
   t.after(() => db.close());
+  const home = libraryHome(t);
+  await assert.rejects(keepLibraryVersion(home, module, registration({ title: " " })), {
+    code: "artifacts.artifact.input_invalid", text_key: "workbench.artifacts.error.title-required", details: { path: "title" },
+  });
+  await assert.rejects(keepLibraryVersion(home, module, registration({ origin: { kind: "imported", file_name: "x".repeat(256) } })), {
+    code: "artifacts.artifact.input_invalid", text_key: "workbench.artifacts.error.filename-limit", text_args: { max: 255 }, details: { path: "origin.file_name" },
+  });
   const title = "Project history 📚 / ".repeat(32) + "Final review";
-  const saved = module.commands.registerVersion(registration({ title }));
+  const saved = await keepLibraryVersion(home, module, registration({ title }));
   assert.equal(saved.artifact.title, title);
   assert.equal(module.query.getArtifactVersion("board-artifacts", saved.artifact)?.title, title);
 });
 
-test("a replay reports the journal cursor the Host injected, for the project it was asked about", () => {
+test("a replay reports the journal cursor the Host injected, for the project it was asked about", async t => {
   const { db, module, cursorProjects } = createHarness();
+  const home = libraryHome(t);
   const unrelatedEvent = (name: string): number => Number(db.prepare(`
     INSERT INTO events (event_id, project_id, actor_id, type, object_type, object_id, reason, payload_json, at)
     VALUES (?, 'board-artifacts', 'user-a', 'unrelated.happened', 'unrelated', ?, 'another owner wrote this', '{}', '2026-09-02T01:00:00.000Z')
   `).run(`event:unrelated:${name}`, name).lastInsertRowid);
   try {
     const input = registration();
-    const first = module.commands.registerVersion(input);
+    const first = await keepLibraryVersion(home, module, input);
     assert.equal(first.replayed, false);
     assert.equal(cursorProjects.length, 0, "a first write reports the cursor appendEvent returned and reads none");
 
     // Registration replay: another owner's event lands after the version; the replay answers with the journal's cursor now.
     const afterRegistration = unrelatedEvent("after-registration");
     assert.ok(afterRegistration > first.observed_event_cursor);
-    const registrationReplay = module.commands.registerVersion(input);
+    const registrationReplay = await keepLibraryVersion(home, module, input);
     assert.equal(registrationReplay.replayed, true);
     assert.equal(registrationReplay.observed_event_cursor, afterRegistration);
     assert.deepEqual(cursorProjects, ["board-artifacts"]);
@@ -318,23 +349,31 @@ test("a replay reports the journal cursor the Host injected, for the project it 
   }
 });
 
-test("Artifact reference digest mismatch is rollback-safe, and the owner schema creates only the current tables", () => {
+test("Artifact reference digest mismatch is rollback-safe, and the owner schema creates only the current tables", async () => {
   const { db, module } = createHarness();
+  // A registration that names its reference itself, with no body for the 成果库 to keep.
+  const referenceRegistration = (content: RegisterArtifactVersionInput["content"]): RegisterArtifactVersionInput => {
+    const { payload: _body, ...rest } = registration({ artifact_id: "artifact-blob" });
+    return { ...rest, content };
+  };
   try {
-    expectCode(
-      () => module.commands.registerVersion(registration({
-        artifact_id: "artifact-blob",
-        content: {
-          kind: "reference",
-          content_ref: "blob://sha256/report",
-          digest: `sha256:${"1".repeat(64)}`,
-          observed_digest: `sha256:${"2".repeat(64)}`,
-          size_bytes: 4096,
-        },
+    await expectCode(
+      () => module.commands.registerVersion(referenceRegistration({
+        kind: "reference",
+        content_ref: "blob://sha256/report",
+        digest: `sha256:${"1".repeat(64)}`,
+        observed_digest: `sha256:${"2".repeat(64)}`,
+        size_bytes: 4096,
       })),
       "artifacts.artifact.hash_mismatch",
     );
     assert.equal(module.query.listArtifactVersions("board-artifacts", "artifact-blob").length, 0);
+    const { artifact } = module.commands.registerVersion(referenceRegistration(
+      { kind: "reference", content_ref: "unavailable://report", digest: `sha256:${"1".repeat(64)}`, size_bytes: 4096, available: false },
+    ));
+    const saved = module.query.getArtifactVersion("board-artifacts", artifact);
+    assert.equal(saved?.availability, "unavailable");
+    assert.equal(saved?.unavailable_reason, null);
   } finally {
     db.close();
   }
@@ -361,10 +400,11 @@ test("Artifact reference digest mismatch is rollback-safe, and the owner schema 
 });
 
 
-test("D0264: filtered artifact pages retain later matches and stable ties without truncating complete callers", () => {
+test("D0264: filtered artifact pages retain later matches and stable ties without truncating complete callers", async () => {
   const { db, module } = createHarness(() => "2026-11-08T00:00:00.000Z");
+  const bodies = memoryBodies();
   try {
-    for (let n = 0; n < 405; n++) module.commands.registerVersion(registration({ artifact_id: `page-${String(n).padStart(3, "0")}`, artifact_type_id: n % 2 ? "f64208a8-629a-4b23-84e8-8ac6d9331bfc" : "d91a8c21-a846-4afb-8463-25cf375569c2" }));
+    for (let n = 0; n < 405; n++) await keepLibraryVersion(bodies, module, registration({ artifact_id: `page-${String(n).padStart(3, "0")}`, artifact_type_id: n % 2 ? "f64208a8-629a-4b23-84e8-8ac6d9331bfc" : "d91a8c21-a846-4afb-8463-25cf375569c2" }));
     const filter = { artifact_type_id: "d91a8c21-a846-4afb-8463-25cf375569c2", schema_version: 1, lifecycle_state: "active" as const };
     const first = module.query.listArtifacts("board-artifacts", { ...filter, limit: 200, offset: 0 });
     const next = module.query.listArtifacts("board-artifacts", { ...filter, limit: 200, offset: 200 });
@@ -379,19 +419,20 @@ test("D0264: filtered artifact pages retain later matches and stable ties withou
 });
 
 
-test("D0264 listConsumable reads bounded declared pages and keeps same-line UUIDs independent without loading rejected bodies", t => {
+test("D0264 listConsumable reads bounded declared pages and keeps same-line UUIDs independent without loading rejected bodies", async t => {
   const { db, module } = createHarness(() => "2026-11-08T00:00:00.000Z");
+  const bodies = memoryBodies();
   try {
     const process = new artifactsPackage.ProcessItemsModule({ db, appendEvent: () => 0, eventCursor: () => 0 });
-    for (let n = 0; n < 405; n++) module.commands.registerVersion(registration({ artifact_id: `unrelated-${n}`, artifact_type_id: "586543a2-1f9a-44a6-bf72-9f0bcd767a36", content: { kind: "inline", payload: { content: "unselected body".repeat(100) } } }));
+    for (let n = 0; n < 405; n++) await keepLibraryVersion(bodies, module, registration({ artifact_id: `unrelated-${n}`, artifact_type_id: "586543a2-1f9a-44a6-bf72-9f0bcd767a36", payload: { content: "unselected body".repeat(100) } }));
     for (let n = 0; n < 205; n++) {
-      module.commands.registerVersion(registration({ artifact_id: `wanted-artifact-${n}` }));
-      process.commands.registerVersion(registration({ artifact_id: `wanted-process-${n}` }));
+      await keepLibraryVersion(bodies, module, registration({ artifact_id: `wanted-artifact-${n}` }));
+      process.commands.registerVersion(processRegistration({ artifact_id: `wanted-process-${n}` }));
     }
-    const { artifact: shadowed } = module.commands.registerVersion(registration({ artifact_id: "shadowed", artifact_type_id: "586543a2-1f9a-44a6-bf72-9f0bcd767a36" }));
-    assert.throws(() => process.commands.registerVersion(registration({ artifact_id: "shadowed", version_uuid: shadowed.version_uuid })),
+    const { artifact: shadowed } = await keepLibraryVersion(bodies, module, registration({ artifact_id: "shadowed", artifact_type_id: "586543a2-1f9a-44a6-bf72-9f0bcd767a36" }));
+    assert.throws(() => process.commands.registerVersion(processRegistration({ artifact_id: "shadowed", version_uuid: shadowed.version_uuid })),
       /UNIQUE constraint failed: artifact_versions.version_uuid/);
-    process.commands.registerVersion(registration({ artifact_id: "foreign-personal", actor_id: "someone-else" }));
+    process.commands.registerVersion(processRegistration({ artifact_id: "foreign-personal", actor_id: "someone-else" }));
     let loaded = 0, bodiesByReference = 0;
     for (const query of [module.query, process.query]) {
       const list = query.listArtifacts.bind(query);
@@ -407,7 +448,7 @@ test("D0264 listConsumable reads bounded declared pages and keeps same-line UUID
     const listed = operations.client.listConsumable();
     assert.deepEqual([listed.filter(item => item.kind === "artifact").length, listed.filter(item => item.kind === "process_item").length], [205, 205]);
     assert.ok(!listed.some(item => item.artifact_id === "shadowed" || item.artifact_id === "foreign-personal"));
-    const { artifact: distinct } = process.commands.registerVersion(registration({ artifact_id: "shadowed" }));
+    const { artifact: distinct } = process.commands.registerVersion(processRegistration({ artifact_id: "shadowed" }));
     assert.notEqual(distinct.version_uuid, shadowed.version_uuid);
     assert.ok(loaded <= 420, "unrelated and foreign-personal content never enters the list's pages");
     assert.equal(bodiesByReference, 0, "compatibility and listing do not re-read content per candidate");

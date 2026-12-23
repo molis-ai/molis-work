@@ -38,9 +38,9 @@ test("personal Characters survive reopening, isolate actors and do not expose mu
     // CHAR-01: another actor still cannot see or modify this draft.
     assert.ok(error instanceof ActionError);
     assert.equal(error.code, "characters.not_found");
-    assert.equal(error.message, "找不到本人的角色");
-    assert.equal(error.kind, "invalid");
-    assert.equal(actionHttpStatus(error), 400);
+    assert.equal(error.text_key, "workbench.characters.error.not-found");
+    assert.equal(error.kind, "not_found");
+    assert.equal(actionHttpStatus(error), 404);
     return true;
   });
   assert.deepEqual(first.get(created.character_id), unchanged);
@@ -81,8 +81,8 @@ test("Character payload validation distinguishes inherited tools from no tools a
   assert.deepEqual(input.host_tools, patch.host_tools);
   assert.equal(parseCharacterTools(null), null);
   assert.deepEqual(parseCharacterTools([]), []);
-  for (const tools of [undefined, "inherit", ["read-file", "read-file"], ["mcp:*"], [42]]) assert.throws(() => parseCharacterTools(tools), { message: /工具范围无效或重复/ });
-  for (const [value, message] of [[null, /内容无效/], [{}, /正文或来源不完整/], [{ ...input, instructions: 2 }, /正文或来源不完整/]] as const) assert.throws(() => parseCharacterContent(value), { message });
+  for (const tools of [undefined, "inherit", ["read-file", "read-file"], ["mcp:*"], [42]]) assert.throws(() => parseCharacterTools(tools), { message: /invalid or duplicate .*tool/i });
+  for (const [value, message] of [[null, /character object/], [{}, /content or source/], [{ ...input, instructions: 2 }, /content or source/]] as const) assert.throws(() => parseCharacterContent(value), { message });
 });
 
 

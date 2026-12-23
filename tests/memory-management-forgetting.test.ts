@@ -121,7 +121,7 @@ test("B4 batch: two owner groups are accepted before first physical failure and 
     applyBatch: async () => { throw new Error("first physical batch failed"); },
   })) });
   const selection: import("@molis-ai/molis-work-contracts/services/memory").MemoryBatchRequest = { scope: "project", action: "remove", items: [a, b, a2].map(item => ({ memory_id: item.memory_id, expected_version: item.version })) };
-  await assert.rejects(failing.changeBatch({ ...person, operation_id: "confirm" }, selection), error => { t.diagnostic(JSON.stringify({ error: String(error), ...(error as object) })); return true; });
+  await assert.rejects(failing.changeBatch({ ...person, operation_id: "confirm" }, selection), { code: "memory.unavailable" });
   assert.equal(f.ledger().forgetting.read().decisions.length, 2);
   assert.deepEqual((await service.page(person, { scope: "project" })).items, []);
   await f.close(); service = await f.open();
@@ -166,7 +166,7 @@ test("B4 batch retains SDK success across ledger failure, confirms its original 
   const fail = t.mock.method(f.ledger(), "forget", () => { throw new Error("ledger unavailable after SDK success"); });
   await assert.rejects(service.changeBatch(caller("confirm"), selection), { code: "memory.unavailable" });
   assert.deepEqual(await f.raw().list(where.scope, where.owner), []);
-  const plan = f.ledger().marker(LOCAL_PERSON_ACTOR_ID, "memory-batch:confirm")!;
+  const plan = f.ledger().task("batch", LOCAL_PERSON_ACTOR_ID, "confirm")!;
   assert.equal(JSON.stringify(plan).includes(a.text), false);
   fail.mock.restore(); await f.close(); service = await f.open();
   const pending = await service.listOperations(caller("read"), { scope: "personal" });
@@ -267,10 +267,10 @@ test("B4 v2 missing original clear SDK decision stays needs-reconcile and cannot
   })) });
   await assert.rejects(failing.clearScope(caller("clear"), "personal"), { code: "memory.unavailable" });
   assert.equal(f.ledger().forgetting.read().decisions.length, 1, "the original real clear was accepted before its physical failure");
-  const key = "memory-clear:clear", marker = f.ledger().marker(LOCAL_PERSON_ACTOR_ID, key)!;
+  const marker = f.ledger().task("scope-clear", LOCAL_PERSON_ACTOR_ID, "clear")!;
   const broken = structuredClone(marker.body) as { parts: Array<{ decision?: unknown }> };
   delete broken.parts[0]!.decision;
-  f.ledger().setMarker(LOCAL_PERSON_ACTOR_ID, key, broken, marker.at);
+  f.ledger().saveTask("scope-clear", LOCAL_PERSON_ACTOR_ID, "clear", broken, marker.at);
   const found = await service.listOperations(caller("read"), { scope: "personal" });
   const original = found.items.find(item => item.operation_id === "clear")!;
   assert.equal(original.cleanup, "needs-reconcile");

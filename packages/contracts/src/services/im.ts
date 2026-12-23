@@ -22,6 +22,14 @@
  * with or without text. Duplicates keep their first position. Ordinary chat
  * responses, quotes and shares carry message identity, not object references
  * or display values. The workbench uses that identity to read current objects.
+ * `excerpts` (ImExcerptInput[], in the draft's order) are words quoted from outside
+ * the chat. POST .../messages, .../threads/:thread/messages and .../threads take
+ * them; share does not. A blank one refuses the request, so none is dropped unseen;
+ * with one or more, neither a body nor an object is needed. They are part of what a client_id stands for and of the
+ * request's size. The sender must be able to read an `object` source at that moment.
+ * Batch 119-5 step 6 brings this to the protected local project discussion only:
+ * until a server reads them it drops them without a word, so a page offers excerpts
+ * only where it knows they are read.
  * GET /rooms/:room/search?q=text&page_size=n&cursor=c -> ImSearchPage, matching
  * message bodies or topic titles within this room, newest first. The caller picks
  * page_size (default 50); next_cursor, passed back as cursor, reads the next page.
@@ -38,6 +46,7 @@
  * Other mutation receipts replay their original result; invitation receipts
  * cannot report an old token as current, so that route rereads the safe state.
  */
+import type { ActionSubject } from "../platform/actions.js";
 import type { Page } from "../platform/refresh.js";
 
 /** Shared group chat DTOs. Runtime Sessions are a separate product. */
@@ -57,6 +66,21 @@ export interface ImRoom {
   latest_message: string | null;
 }
 
+/**
+ * Where quoted words came from. `object` is something the sender can read now. `assistant` is an answer from the sender's
+ * own assistant, which nobody else has. `none` is anything else: words whose place has no reader, so there is nothing to look up.
+ */
+export type ImExcerptSource = { kind: "object"; subject: ActionSubject } | { kind: "assistant" } | { kind: "none" };
+/** Words from outside the chat, whole as the person took them, on their way into a message. */
+export interface ImExcerptInput { text: string; source: ImExcerptSource }
+/**
+ * The same words in a message. The person sent them, so everyone in the room reads them, and they stay when their source changes or goes.
+ * A message does not say that an object is behind them, let alone which: like object references, not even their number is returned
+ * (S-im-discussion-objects). Without a `source`, the workbench asks by message and by the excerpt's place in it, and each reader is told
+ * only what they may read today, which may be nothing.
+ */
+export interface ImExcerpt { text: string; source?: "assistant" }
+
 export interface ImMessage {
   id: string;
   sequence: number;
@@ -65,7 +89,9 @@ export interface ImMessage {
   author: ImMember;
   body: string;
   created_at: string;
-  quoted_message: null | { id: string; body: string; author: ImMember; thread_id: string | null };
+  /** Quoted from outside the chat, in order; absent when nothing is. `body` is empty when the message holds only these. Not a reply: that is `quoted_message`. */
+  excerpts?: ImExcerpt[];
+  quoted_message: null | { id: string; body: string; excerpts?: ImExcerpt[]; author: ImMember; thread_id: string | null };
   /** A group message sharing a real reply; original content is not copied. */
   shared_reply: null | {
     message_id: string;
@@ -73,6 +99,7 @@ export interface ImMessage {
     thread_title: string;
     author: ImMember;
     body: string;
+    excerpts?: ImExcerpt[];
   };
 }
 
@@ -96,7 +123,8 @@ export type ImSearchPage = Page<ImMessage>;
 export interface ImReadState { positions: Record<string, number>; unread: Record<string, boolean> }
 /** Safe invitation state. The caller keeps the original token only in its current page's memory. */
 export interface ImInviteState { room_id: string; token_hash: string | null }
-export interface ImFailure { code: string; error: string }
+/** A refusal body: `error` is the sentence in the reader's language, `text_key` the dictionary words it was read from (decision 97). */
+export interface ImFailure { code: string; error: string; text_key: string }
 export interface ImChange {
   cursor: number;
   room_id: string;

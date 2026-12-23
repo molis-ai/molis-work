@@ -1,4 +1,3 @@
-import type { WebSearchReader } from "@molis-ai/molis-work-contracts/platform/plugin-readers";
 import type { BoundSource, PluginContribution, PluginDefinition, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import {
@@ -8,59 +7,37 @@ import {
   type IntegrationBinding,
   type IntegrationKind,
   type IntegrationSourceBinding,
-  type IntegrationSourceReadMethod,
   type OAuthGrant,
-  type PluginAuthMethodDeclaration,
   type PluginConnectionServiceDeclaration,
-  type PluginMcpMethodDeclaration,
   type SourcePresentation,
   type SourcePresentationInput,
 } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
-import { currentPluginInvocation, definitionOrigin, type PluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
+import { existingHomeTable, homeSlot, homeTable, inLanguagePreview, languagePreviewUnavailable } from "@molis-ai/molis-work-host-base";
+import { currentPluginInvocation, type PluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
 import { checkedSourcePresentation, checkedSourcePresentationInput, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
-import { registeredByHost } from "./host-code-registration.js";
-import { builtinPluginByManifestId, PLATFORM_PLUGIN_REGISTRATIONS } from "./plugin-registry.js";
-import { registeredBuiltinText } from "./ui-text-provider.js";
+import { builtinPluginByManifestId } from "./plugin-registry.js";
+import { PREINSTALLED_LIST, isPreinstalledDefinition, preinstalledIcons, preinstalledRelease } from "./preinstalled-packages.js";
 import { openPersonalPlugins } from "./home-side.js";
-import { installedAuthPins } from "./connectors/install-auth.js";
-import { HomeServices } from "./connectors/service-records.js";
-import { anonymousWebSearch } from "./anysearch-web-search.js";
-import { homeKey } from "./permission-host.js";
-import { PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
 import {
-  HOST_CORE_CONNECTION_SERVICES,
-  IntegrationDeclarations,
   acceptsAccounts,
   assertConnectorText,
+  type ConnectorIntegrations,
   hasIntegrationDeclarations,
-  matchesSite,
-  type ConnectorWordReader,
+  HomeServices,
+  HOST_CORE_CONNECTION_SERVICES,
+  installedAuthPins,
+  IntegrationDeclarations,
   type IntegrationDeclarationsView,
+  matchesSite,
+  type McpServiceOwner,
+  type OAuthServiceOwner,
   type RegisteredConnectionService,
   type RegisteredIntegration,
-} from "./integration-declarations.js";
-import { inLanguagePreview, languagePreviewUnavailable } from "./web-locale.js";
-
-export type { IntegrationDeclarationsView } from "./integration-declarations.js";
-
-export interface OAuthServiceOwner {
-  readonly additionalScopes?: readonly string[];
-  readonly plugin_id: string;
-  readonly install_id: string;
-  readonly method: PluginAuthMethodDeclaration | null;
-  readonly word?: ConnectorWordReader;
-  readonly installation_generation: string;
-  readonly requestService?: ConnectorRequestService;
-  readonly accountOrigins?: readonly string[];
-}
-
-/** The service record that authorizes a remote MCP operation. */
-export interface McpServiceOwner {
-  readonly plugin_id: string;
-  readonly install_id: string;
-  readonly installation_generation: string;
-  readonly method: PluginMcpMethodDeclaration;
-}
+  type RegisteredWebSearch,
+  type SourceAccountScope,
+} from "@molis-ai/molis-work-service-connectors";
+import { anonymousWebSearch } from "./anysearch-transport.js";
+import { PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
 
 /** A package's instance in one partition: what it contributes, whether it still runs as the installation recorded, and what that installation holds. */
 interface PackageInstance {
@@ -71,23 +48,6 @@ interface PackageInstance {
   current: () => boolean;
   live: () => boolean;
   granted: (permission: string) => boolean;
-}
-
-/**
- * What one source call's account may reach (S-95, C7), read from the Home's registry and never from anything the integration says:
- * the service it pulls, its Manifest-declared request profile (`origins` / `tenant` / `request_credential` / `refresh`) and allowed
- * read methods, the installation the call runs as, and whether that
- * installation holds a permission now.
- */
-export interface SourceAccountScope {
-  readonly service_id: string;
-  readonly origins?: readonly string[];
-  readonly requestService?: ConnectorRequestService;
-  readonly readMethods?: readonly IntegrationSourceReadMethod[];
-  readonly install_id: string;
-  /** Whether the integration this scope was read for still runs: the same driver, its instance not let go (stopped, disabled, uninstalled). */
-  live(): boolean;
-  granted(permission: string): boolean;
 }
 
 /** S-95: the account can only be reached through the call's control.account. */
@@ -101,20 +61,11 @@ interface Registration {
   readonly declared: string;
 }
 
-/** A search source advertised by this registry. Account sources use a call-scoped handle to the selected connection. */
-export interface RegisteredWebSearch {
-  readonly id: string;
-  readonly title: string;
-  readonly max_query_characters?: number;
-  readonly account?: SourceAccountScope;
-  resolve(): Promise<WebSearchReader>;
-}
-
-export class IntegrationRegistry {
+export class IntegrationRegistry implements ConnectorIntegrations {
   private readonly declarations: IntegrationDeclarations;
   private readonly registrations = new Map<string, Registration>();
 
-  constructor(options: { platform?: readonly PluginConnectionServiceDeclaration[] } = {}, home?: string) {
+  constructor(options: { platform?: readonly PluginConnectionServiceDeclaration[] } = {}, private readonly home?: string) {
     this.declarations = new IntegrationDeclarations(options.platform, home ? new HomeServices(home) : undefined);
   }
 
@@ -122,8 +73,9 @@ export class IntegrationRegistry {
   attach(instance: PackageInstance, reader: PluginLocaleReader | null = null, iconDataUris?: Readonly<Record<string, string>>): boolean {
     const { definition, installId, partitionId } = instance;
     const { manifest } = definition;
-    // S-75: only the definition registered by the Host carries its authorization.
-    const confirmed = registeredByHost(definitionOrigin(definition));
+    // S-75, S-104: only the release's own package of its UUID (its listed package and Manifest digests, in the extension process) carries
+    // its authorization, and may take over a service id the Home holds for it.
+    const confirmed = isPreinstalledDefinition(definition);
     if (!confirmed) this.assertFree(manifest);
     const id = manifest.plugin_uuid, held = this.registrations.get(id);
     const declared = JSON.stringify(manifest);
@@ -161,7 +113,7 @@ export class IntegrationRegistry {
   assertFree(manifest: PluginManifest): void {
     const parsed = parsePluginManifest(manifest);
     if (builtinPluginByManifestId(parsed.plugin_uuid)) {
-      throw pluginErrors.integration_declaration_conflict(`插件 ${parsed.plugin_uuid} 已由宿主自带的插件占用；请给这个包换一个插件 ID`);
+      throw pluginErrors.integration_declaration_conflict(`Plugin UUID ${parsed.plugin_uuid} is reserved by a built-in plugin`, { key: "workbench.integration.error.built-in-conflict" });
     }
     installedAuthPins(parsed);
     builtinIntegrationDeclarations().assertFree(parsed);
@@ -181,7 +133,8 @@ export class IntegrationRegistry {
   mcpOwner(serviceId: string): McpServiceOwner | undefined {
     const service = this.connectionService(serviceId);
     const method = service?.declaration.auth.methods.find(declaredMcpMethod);
-    return service && method ? { ...this.authOwner(service), method } : undefined;
+    if (!service || !method) return undefined;
+    return { ...this.authOwner(service), method, ...(this.home ? { home: this.home } : {}) };
   }
 
   private authOwner({ owner: plugin_id, generation, installId }: RegisteredConnectionService) {
@@ -199,7 +152,7 @@ export class IntegrationRegistry {
     const service_id = entry.declaration.service_id;
     const service = this.declarations.connectionService(service_id);
     const held = this.registrations.get(entry.plugin_id), instance = held?.instances.get(partitionId);
-    if (!instance && partitionId === PERSONAL_SPACE_PROJECT_ID) throw pluginErrors.integration_unavailable(`插件 ${entry.plugin_id} 在个人空间未启用`);
+    if (!instance && partitionId === PERSONAL_SPACE_PROJECT_ID) throw pluginErrors.integration_unavailable(`Plugin ${entry.plugin_id} is disabled in personal space`, { key: "workbench.integration.error.personal-disabled" });
     if (!held || !instance) return undefined;
     const live = () => this.registrations.get(entry.plugin_id)?.instances.get(partitionId) === instance && instance.live();
     const granted = (permission: string) => live() && instance.granted(permission);
@@ -220,13 +173,13 @@ export class IntegrationRegistry {
   /** An account call is bound to the service and its live provider, including when the Host reads the identity. */
   accountProvider(serviceId: string, partitionId = PERSONAL_SPACE_PROJECT_ID) {
     const service = this.connectionService(serviceId);
-    if (!service) throw pluginErrors.integration_unavailable("Account service is unavailable");
+    if (!service) throw pluginErrors.integration_unavailable("Account service is unavailable", { key: "common.error.unavailable" });
     const { owner, generation } = service;
     const instance = this.registrations.get(owner)?.instances.get(partitionId);
     const captured = this.capture(owner, partitionId);
     const current = () => {
       const contribution = captured();
-      if (this.connectionService(serviceId)?.generation !== generation) throw pluginErrors.integration_unavailable("Account provider is unavailable");
+      if (this.connectionService(serviceId)?.generation !== generation) throw pluginErrors.integration_unavailable("Account provider is unavailable", { key: "common.error.unavailable" });
       return contribution;
     };
     current();
@@ -247,14 +200,15 @@ export class IntegrationRegistry {
     const service = scope && this.connectionService(scope.service_id);
     if (!entry || !scope || !service || entry.plugin_id !== service.owner
       || entry.declaration.kind !== (key === "documents" ? "document_import" : "recent_mail")) {
-      throw pluginErrors.integration_unavailable(`Account reader ${id} is unavailable`);
+      throw pluginErrors.integration_unavailable(`Account reader ${id} is unavailable`, { key: "common.error.unavailable" });
     }
     const captured = this.capture(entry.plugin_id, partitionId);
-    const reader = captured()[key]?.[id];
-    if (!reader) throw pluginErrors.integration_unavailable(`Account reader ${id} is unavailable`);
+    const readers = captured()[key];
+    const reader = readers && Object.hasOwn(readers, id) ? readers[id] : undefined;
+    if (typeof reader?.read !== "function") throw pluginErrors.integration_unavailable(`Account reader ${id} is unavailable`, { key: "common.error.unavailable" });
     const current = () => {
       captured();
-      if (!scope.granted("connections:use")) throw pluginErrors.grant_denied("Account access was withdrawn", undefined, { key: "common.error.forbidden" });
+      if (!scope.granted("connections:use")) throw pluginErrors.grant_denied("Account access was withdrawn", { key: "common.error.forbidden" });
     };
     return { service, scope, reader: reader as NonNullable<PluginContribution[K]>[string], current };
   }
@@ -276,7 +230,7 @@ export class IntegrationRegistry {
     if (!reader || !instance.granted("materials:fetch")) return;
     const current = (permission = "materials:fetch") => {
       captured();
-      if (!instance.granted(permission)) throw pluginErrors.grant_denied("Material access was withdrawn", undefined, { key: "common.error.forbidden" });
+      if (!instance.granted(permission)) throw pluginErrors.grant_denied("Material access was withdrawn", { key: "common.error.forbidden" });
     };
     return { reader, current };
   }
@@ -297,7 +251,7 @@ export class IntegrationRegistry {
         id: declaration.service_id, title: service.word(service.declaration.title), account,
         max_query_characters: declaration.max_query_characters,
         async resolve() {
-          if (!account.live() || instance.contribution()?.web_search?.[id] !== search) throw pluginErrors.integration_unavailable(`集成 ${id} 的网页搜索不可用`);
+          if (!account.live() || instance.contribution()?.web_search?.[id] !== search) throw pluginErrors.integration_unavailable(`Web search integration ${id} is unavailable`, { key: "workbench.integration.error.search-unavailable" });
           return search;
         },
       });
@@ -342,10 +296,10 @@ export class IntegrationRegistry {
   /** No source binding, account, credential or transport enters this pure presentation call. */
   async presentSource(id: string, input: SourcePresentationInput, partitionId = PERSONAL_SPACE_PROJECT_ID): Promise<SourcePresentation> {
     const checked = checkedSourcePresentationInput(input), entry = this.declarations.presentation(id);
-    if (!entry) throw pluginErrors.integration_unavailable(`来源展示 ${id} 没有已启用的提供方`);
+    if (!entry) throw pluginErrors.integration_unavailable(`No enabled provider for source presentation ${id}`, { key: "workbench.integration.error.presentation-unavailable" });
     const current = this.capture(entry.plugin_id, partitionId);
     const contribution = current();
-    if (!contribution.presentSource) throw pluginErrors.integration_unavailable(`来源展示 ${id} 没有运行中的实现`);
+    if (!contribution.presentSource) throw pluginErrors.integration_unavailable(`Source presentation ${id} is not running`, { key: "common.error.unavailable" });
     const answer = await contribution.presentSource(id, checked);
     current();
     return checkedSourcePresentation(answer);
@@ -355,16 +309,16 @@ export class IntegrationRegistry {
   async bind(integrationId: string, kind: IntegrationKind, binding: IntegrationSourceBinding,
     retain?: (validate: () => void) => void, partitionId = PERSONAL_SPACE_PROJECT_ID): Promise<BoundSource> {
     const entry = this.declarations.integration(integrationId);
-    if (!entry) throw pluginErrors.integration_unavailable(`集成 ${integrationId} 不可用：没有已启用的插件登记它`);
+    if (!entry) throw pluginErrors.integration_unavailable(`No enabled plugin registered integration ${integrationId}`, { key: "workbench.integration.error.plugin-required" });
     if (entry.declaration.kind !== kind) {
-      throw pluginErrors.integration_unavailable(`集成 ${integrationId} 是 ${entry.declaration.kind}，不能当 ${kind} 用`);
+      throw pluginErrors.integration_unavailable(`Integration ${integrationId} has kind ${entry.declaration.kind}, expected ${kind}`, { key: "common.error.unavailable" });
     }
     const current = this.capture(entry.plugin_id, partitionId);
     // A failed bind belongs to this activation too (RAC-2615).
     retain?.(current);
     const sources = current().sources;
     const source = sources && Object.hasOwn(sources, integrationId) ? sources[integrationId] : undefined;
-    if (!source) throw pluginErrors.integration_unavailable(`来源 ${integrationId} 不可用`);
+    if (!source) throw pluginErrors.integration_unavailable(`Source ${integrationId} is unavailable`, { key: "workbench.integration.error.source-unavailable" });
     // A producer stopped while its worker loads or binds must not hand out the binding (RAC-2615).
     const bound = await source(handedBinding(binding));
     current();
@@ -373,12 +327,12 @@ export class IntegrationRegistry {
 
   private capture(pluginId: string, partitionId: string) {
     const instance = this.registrations.get(pluginId)?.instances.get(partitionId);
-    if (!instance && partitionId === PERSONAL_SPACE_PROJECT_ID) throw pluginErrors.integration_unavailable(`插件 ${pluginId} 在个人空间未启用`);
+    if (!instance && partitionId === PERSONAL_SPACE_PROJECT_ID) throw pluginErrors.integration_unavailable(`Plugin ${pluginId} is disabled in personal space`, { key: "workbench.integration.error.personal-disabled" });
     const contribution = instance?.contribution();
     return () => {
       if (!instance || !contribution || this.registrations.get(pluginId)?.instances.get(partitionId) !== instance
         || !instance.live() || instance.contribution() !== contribution) {
-        throw pluginErrors.integration_unavailable(`插件 ${pluginId} 在这个分区的原提供实例已变化`);
+        throw pluginErrors.integration_unavailable(`Provider instance changed for plugin ${pluginId}`, { key: "workbench.integration.error.provider-changed" });
       }
       return contribution;
     };
@@ -391,35 +345,25 @@ let builtinDeclarations: IntegrationDeclarations | undefined;
 export function builtinIntegrationDeclarations(): IntegrationDeclarationsView & Pick<IntegrationDeclarations, "assertFree"> {
   if (!builtinDeclarations) {
     const declarations = new IntegrationDeclarations(HOST_CORE_CONNECTION_SERVICES);
-    for (const { manifest, iconDataUris } of PLATFORM_PLUGIN_REGISTRATIONS) {
+    for (const entry of PREINSTALLED_LIST) {
+      const { manifest } = entry;
       if (!hasIntegrationDeclarations(manifest)) continue;
-      const source = { reader: registeredBuiltinText(manifest) };
+      // The listed package's own words, read from the package as any installation's are.
+      const source = { reader: preinstalledRelease(entry).packaged.localePacks ?? null };
       assertConnectorText(manifest, source);
-      declarations.declare(manifest, source, iconDataUris);
+      declarations.declare(manifest, source, preinstalledIcons(entry));
     }
     builtinDeclarations = declarations;
   }
   return builtinDeclarations;
 }
 
-const registries = new Map<string, IntegrationRegistry>();
+// It outlives a Host: the connectors and sessions read the same registry with or without one (user decision 2026-12-21).
+const registries = homeSlot("integrations", home => new IntegrationRegistry({ platform: HOST_CORE_CONNECTION_SERVICES }, home), { lifetime: "process" });
 
-export const syncIntegrationRegistry = (home?: string): IntegrationRegistry | undefined => home ? registries.get(homeKey(home)) : undefined;
+export const syncIntegrationRegistry = (home?: string): IntegrationRegistry | undefined => home ? existingHomeTable(home, registries) : undefined;
 
-export function integrationRegistryFor(home: string): IntegrationRegistry {
-  const key = homeKey(home);
-  let registry = registries.get(key);
-  if (!registry) {
-    registry = new IntegrationRegistry({ platform: HOST_CORE_CONNECTION_SERVICES }, home);
-    registries.set(key, registry);
-  }
-  return registry;
-}
-
-/** Resolves a service's Manifest-declared outbound request profile from the Home's live registry (including attached packages) or shipped Manifests. */
-export function declaredRequestService(serviceId: string, home?: string): ConnectorRequestService | undefined {
-  return (home ? integrationRegistryFor(home) : builtinIntegrationDeclarations()).requestService(serviceId);
-}
+export const integrationRegistryFor = (home: string): IntegrationRegistry => homeTable(home, registries);
 
 /** A running partition uses its own instances. Global settings open personal space even before the first project. */
 export async function homeIntegrationRegistry(home: string): Promise<IntegrationRegistry> {

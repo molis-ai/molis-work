@@ -13,7 +13,7 @@ import type {
   PluginOutputsClient,
   PluginInputDeliveryContext,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { UiContribution } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { UiPageContribution } from "@molis-ai/molis-work-contracts/platform/ui";
 import { PLUGIN_ROUTE_PREFIX } from "@molis-ai/molis-work-plugin-runtime";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { afterTransaction, ArtifactsModule, onVersionStoreWrite, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
@@ -29,7 +29,7 @@ const CONSUMER = "d2d5f1e5-3d4e-492a-9361-fa9eddb79310";
 const TYPE = "demo.payload";
 const EVENT = `${PRODUCER}.updated`;
 
-function view(pluginId: string): UiContribution {
+function view(pluginId: string): UiPageContribution {
   return {
     descriptor: {
       contribution_id: `${pluginId}.main`,
@@ -37,7 +37,6 @@ function view(pluginId: string): UiContribution {
       label: "main",
       slots: [],
     },
-    render: () => "<section></section>",
   };
 }
 
@@ -167,11 +166,18 @@ function project(directory: string) {
 test('stopped activation event clients remain revoked after restart and bus close releases a waiting subscriber', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'plugin-event-lifetime-')), { store, platform } = project(directory);
   const clients: PluginEventsClient[] = [], recorder: Recorder = { received: [], delivered: [] };
-  const entered = Promise.withResolvers<void>(), finish = Promise.withResolvers<void>(); let writes = 0;
+  const entered = Promise.withResolvers<void>(), aborted = Promise.withResolvers<void>(), finish = Promise.withResolvers<void>(); let writes = 0;
   const producer = definitionFor(manifestFor({ id: PRODUCER, publishes: true }), recorder, services => clients.push((services as { events: PluginEventsClient }).events));
   const base = definitionFor(manifestFor({ id: CONSUMER, subscribes: true }), recorder);
   const consumer: PluginDefinition = { ...base, async start(context) { return { ...await base.start(context),
-    onEvent: async (_event, delivery) => { entered.resolve(); await finish.promise; delivery.beforeEffect(); writes++; } }; } };
+    onEvent: async (_event, delivery) => {
+      delivery.signal.addEventListener("abort", () => aborted.resolve(), { once: true });
+      if (delivery.signal.aborted) aborted.resolve();
+      entered.resolve();
+      await finish.promise;
+      delivery.beforeEffect();
+      writes++;
+    } }; } };
   try {
     await platform.start([{ definition: producer }, { definition: consumer }]);
     await platform.supervisor.restart(PRODUCER);
@@ -179,9 +185,11 @@ test('stopped activation event clients remain revoked after restart and bus clos
     // BL-411: the stopped activation's client is refused and, outside every call, throws nothing: no publish result comes back.
     assert.equal(clients[0]!.publish(input), undefined);
     clients.at(-1)!.publish(input); await entered.promise;
-    await platform.events.close();
+    const closing = platform.events.close();
+    await aborted.promise;
     assert.throws(() => clients.at(-1)!.publish(input), { code: 'plugin.event_identity_invalid' });
-    finish.resolve(); await new Promise(resolve => setImmediate(resolve));
+    finish.resolve();
+    await closing;
     assert.equal(writes, 0);
     assert.equal(platform.events.cursors(DEMO_PROJECT_ID, CONSUMER)[0]!.state, 'quarantined');
     assert.equal(platform.events.cursors(DEMO_PROJECT_ID, CONSUMER)[0]!.delivered_sequence, 0);
@@ -364,7 +372,7 @@ test('committed changes to a port\'s process item refresh existing inputs across
     await afterWatcher(); assert.equal(refreshes, 0, 'another project does not invalidate this input graph');
     assert.throws(() => createPluginPlatform({ actions: pluginActions(store, DEMO_PROJECT_ID), project_id: DEMO_PROJECT_ID,
       actor_id: 'tester', db: store.db, journal: other, artifacts, processItems, ui: new UiHost(), home: null,
-      privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }) }), /当前项目连接/u);
+      privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }) }), { name: "Error", message: /journal\.db.*project.*connection/iu });
     store.db.exec('BEGIN IMMEDIATE');
     const rolledBackHeard = heard();
     processItems.commands.markUnavailable({ actor_id: 'tester', ...first, reason: 'rolled back' });

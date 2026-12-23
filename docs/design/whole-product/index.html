@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<title>Molis Work 整体设计</title>
+<meta name="claude:search" content="Molis Work 整个产品的可点高保真原型，第四版，各批次已细化。按批次看：62-1A 能力与交接、91-0c 列表与 @、91-2T 任务板、111-3a 空间发布引用、114-2 创作台、115 Coding 两波、116-1 记忆、117-1 助理、117-10 助理里的终端、118-1 引导、119-1 情境与置物架、120-1 输入回执、121-1 智能呈现、122-1 主线、123-1 文稿数据、124-1 资料连接、125-1 日程提醒、126-1 外观、128-1 空间传递，以及 114-4 改已装的、114-6 搭场景、63-2 评测、75-A 用量、129-6 插件分组、REL-4 更新、SRV 同步共享团队备份。页签、双栏、分屏，右上角分屏，左下角选插件，右下角六格在右边开出一块块区域，主屏让开不遮挡，底部输入胶囊。深浅、中英、三种宽度。Clickable whole-product UI prototype organized by delivery batch.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="proto" id="proto"></div>
+<div class="tour" id="tour" hidden></div>
+<main class="stage">
+  <div class="app">
+    <div class="win"><div class="main" id="main"></div><aside class="side" id="side" hidden></aside></div>
+    <div class="lay" id="lay"></div>
+    <div class="cv" id="cv" hidden></div>
+    <footer class="ft" id="ft">
+      <div class="rings" id="rings"></div>
+      <div class="cap" id="cap">
+        <div id="ch" hidden></div>
+        <button id="ro" data-a="who" hidden></button>
+        <textarea id="say" rows="1" spellcheck="false"></textarea>
+        <div id="rec" hidden></div>
+        <button id="stt" data-a="card"></button>
+        <button class="pl" id="mx" data-a="grow" hidden></button>
+        <div id="tl"></div>
+        <button id="sd" data-a="send" disabled></button>
+      </div>
+      <div class="drop" id="drop"></div>
+      <div class="rail" id="rail" role="tablist"></div>
+    </footer>
+  </div>
+</main>
+<script src="cover.js"></script>
+<script src="core.js"></script>
+<script src="scenes.js"></script>
+<script src="b-side.js"></script>
+<script src="b-space.js"></script>
+<script src="b-studio.js"></script>
+<script src="b-coding.js"></script>
+<script src="b-memory.js"></script>
+<script src="b-assistant.js"></script>
+<script src="b-context.js"></script>
+<script src="b-data.js"></script>
+<script src="b-origin-123.js"></script>
+<script src="b-sources-124.js"></script>
+<script src="b-time.js"></script>
+<script src="b-look.js"></script>
+<script src="b-make.js"></script>
+<script src="b-run.js"></script>
+<script src="b-team.js"></script>
+<script src="b-list.js"></script>
+<script src="b-board.js"></script>
+<script src="b-capability.js"></script>
+<script src="b-publish.js"></script>
+<script src="b-eval.js"></script>
+<script src="b-assistant-117.js"></script>
+<script src="b-terminal-117.js"></script>
+<script src="b-time-125.js"></script>
+<script src="b-onboard.js"></script>
+<script src="b-discussion.js"></script>
+<script src="b-look-126.js"></script>
+<script src="b-coding-115.js"></script>
+<script src="b-sessions-115.js"></script>
+<script src="b-flow-124.js"></script>
+<script>start()</script>
+</body>
+</html>

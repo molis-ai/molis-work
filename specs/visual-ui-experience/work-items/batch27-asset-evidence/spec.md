@@ -4,7 +4,7 @@
 
 承接[第 27 批第 5 项](../../../post-anticorruption-roadmap/reference/batches/27.md#batch-27-item-5)和[对抗式审查台账 R7／N2](../../../../docs/reviews/adversarial-review-2026-11-01.md)。N2 发现旧门禁的 `--base` 路径缺少「新资源超许可 1 字节即拒绝」的回归。依赖（`depends_on`）：#1904（`56a55cfae`）已交的[实际字节比较和独立许可](../../../archive/ci-conflict-reduction/spec.md#验收)，在本片基点 `17ad605da` 中。旧 `baseErrors` 已移除；现有测试直接验证纯函数的新资源审批，也通过 CLI 验证旧资源的合计增量。新资源的首次批准和超额仍缺 CLI 证据。本片目标是补齐工程回归。
 
-只改[原测试文件](../../../../tests/page-assets-budget.test.ts)与本 spec。用临时 Git 仓库、真实许可读取路径和 `--base main` 比较，沿现有 `--base-sizes`、`--sizes` 入口提供字节夹具，检查 CLI 退出码和诊断。相较增加纯函数断言，这会走 Git 基点和许可文件读取；相较新增构建资源，这能单独验证许可边界并保留原有实际 Host 测量用例。许可里的 `user decision fixture` 仅代表测试输入。沿用[现行规则](../../../../docs/cli-and-development.md#页面资源体积)，不改门禁、CI、实际许可或页面资源。
+只改[原测试文件](../../../../tests/page-assets-budget.test.ts)与本 spec。用临时 Git 仓库、真实许可读取路径和 `--base main` 比较，沿现有 `--base-sizes`、`--sizes` 入口提供字节夹具，检查 CLI 退出码和诊断。相较增加纯函数断言，这会走 Git 基点和许可文件读取；相较新增构建资源，这能单独验证许可边界并保留原有实际 Host 测量用例。许可里的 `user decision fixture` 仅代表测试输入。沿用[现行规则](../../../../docs/cli-and-development.md#page-asset-sizes)，不改门禁、CI、实际许可或页面资源。
 
 ## 开工前检查
 

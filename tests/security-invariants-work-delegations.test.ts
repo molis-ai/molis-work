@@ -5,9 +5,12 @@ import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { subjectKeyOf } from "@molis-ai/molis-work-contracts/platform/permissions";
+import type { PluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createPermissionService, memoryPermissionDatabase } from "@molis-ai/molis-work-service-permissions";
-import { WorkDelegationStore, actionDelegationMatches, createPrologueNodeAdapter, delegationScopesNarrow, workDelegationKey, type WorkDelegationStorage } from "@molis-ai/molis-work-service-agent-host";
+import { WorkDelegationStore, createPrologueNodeAdapter, workDelegationKey } from "@molis-ai/molis-work-service-agent-host";
+import { actionDelegationMatches, delegationScopesNarrow, type WorkDelegationStorage } from "@molis-ai/molis-work-service-agent-host/testing";
 import type { AgentActionDelegationScope, AgentDelegationState, AgentDelegationSubject, AgentDelegationTargetOwner } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 
@@ -33,16 +36,27 @@ function fixture(now: () => number = () => Date.parse("2026-11-13T12:00:00.000Z"
   const records = new Map<string, { version: number; value: unknown }>();
   const faults: { beforeCommit?: () => Promise<void>; afterCommit?: () => void | Promise<void>; beforeRead?: () => Promise<void>; beforeList?: () => Promise<void> } = {};
   const calls = { list: 0, read: 0, write: 0 };
+  const memory = memoryPermissionDatabase();
+  const permissions = createPermissionService({ database: memory.database, host: { enabled: () => true, holdsPermission: () => true, pathFloor: () => undefined } });
   const storage: WorkDelegationStorage = {
     async read(id) { await faults.beforeRead?.(); calls.read++; return structuredClone(records.get(id)?.value); },
     async list() { await faults.beforeList?.(); calls.list++; return [...records.keys()]; },
     async compareAndSet(id, expected, value, authority) {
       await faults.beforeCommit?.(); await authority.beforeEffect(); authority.assertCurrent();
       if ((records.get(id)?.version ?? 0) !== expected) throw new Error("storage CAS conflict");
+      const next = value as AgentDelegationState;
+      const current = next.selection_id ? next.selections.find(row => row.id === next.selection_id) : undefined;
+      const automatic = next.lifecycle === "open" && current?.mode === "automatic" && current.revoked_at === null && current.scopes.length > 0;
+      const scope = next.subject.project_id === null ? { kind: "home" as const } : { kind: "partition" as const, partitionId: next.subject.project_id };
+      const subjectKey = subjectKeyOf({ kind: "plugin", pluginUuid: next.subject.executor.plugin_id as PluginUuid });
+      await permissions.recordGrant(
+        { principal: { kind: "human", entry: "workbench" }, project_id: next.subject.project_id },
+        { scope, subjectKey, capability: `delegation:${id}`, effect: automatic ? "allow" : "deny", origin: automatic ? "action_as_grant" : "explicit_grant", source: "approval_card", coverage: { state: value } },
+      );
       calls.write++; records.set(id, { version: expected + 1, value: structuredClone(value) }); await faults.afterCommit?.();
     },
   };
-  return { store: new WorkDelegationStore(storage, now), restart: () => new WorkDelegationStore(storage, now), records, faults, calls };
+  return { store: new WorkDelegationStore(storage, now, permissions), restart: () => new WorkDelegationStore(storage, now, permissions), records, faults, calls };
 }
 
 test("APR-07/08: complete target rows match without combining separate object/folder grants", () => {
@@ -92,13 +106,13 @@ test("H1/APR-11: stale or widened narrowing cannot restore a removed row, while 
   const fewer = [{ ...scope, operations: [scope.operations[0]!] }];
   const narrow = await f.store.narrow(subject, change(original), { mode: "automatic", scopes: fewer, expires_at: null }, control);
   // Stale grant MUST still be refused (whitelisted permission-grant CAS, Decision 88 / P1-06).
-  await assert.rejects(f.store.grant(subject, grant(0), control), /授权已变化/);
+  await assert.rejects(f.store.grant(subject, grant(0), control), { code: "agent.delegation_changed", text_key: "workbench.agent-host.error.grant-changed" });
   // Stale narrowing cannot widen or restore a removed row (`delegationScopesNarrow` checks against live state).
-  await assert.rejects(f.store.narrow(subject, change(original), { mode: "automatic", scopes: [scope], expires_at: null }, control), /只能收窄/);
-  await assert.rejects(f.store.narrow(subject, change(narrow), { mode: "automatic", scopes: [scope], expires_at: null }, control), /只能收窄/);
+  await assert.rejects(f.store.narrow(subject, change(original), { mode: "automatic", scopes: [scope], expires_at: null }, control), { code: "agent.delegation_invalid", text_key: "workbench.agent-host.error.grant-narrow-only" });
+  await assert.rejects(f.store.narrow(subject, change(narrow), { mode: "automatic", scopes: [scope], expires_at: null }, control), { code: "agent.delegation_invalid", text_key: "workbench.agent-host.error.grant-narrow-only" });
   // Stale strict narrowing (tightening mode/scopes) succeeds without being bounced by stale storage_version (P1-06).
   const confirm = await f.store.narrow(subject, change(original), { mode: "confirm", scopes: fewer, expires_at: null }, control);
-  await assert.rejects(f.store.narrow(subject, change(confirm), { mode: "automatic", scopes: fewer, expires_at: null }, control), /只能收窄/);
+  await assert.rejects(f.store.narrow(subject, change(confirm), { mode: "automatic", scopes: fewer, expires_at: null }, control), { code: "agent.delegation_invalid", text_key: "workbench.agent-host.error.grant-narrow-only" });
   assert.equal(f.calls.write, 3, "all refused mutations leave persisted state unchanged");
   assert.equal((await f.restart().permission(subject)).mode, "confirm");
   // Decision 70 / P3b: reinstalling the same executor plugin (new installation_generation) keeps the same delegation identity;
@@ -114,18 +128,18 @@ test("APR-11: stopping races a first grant before the final CAS and persists a t
   const entered = deferred(), resume = deferred();
   f.faults.beforeCommit = async () => { f.faults.beforeCommit = undefined; entered.resolve(); await resume.promise; };
   const saving = f.store.grant(subject, grant(), control);
-  const refused = assert.rejects(saving, /结束/);
+  const refused = assert.rejects(saving, { code: "agent.delegation_ended", text_key: "workbench.agent-host.error.work-ending" });
   await entered.promise;
   const ending = f.store.beginEnd(subject, null, "stopped", control);
   resume.resolve(); await refused;
   const stopped = await ending;
   assert.equal(stopped.lifecycle, "ending"); assert.equal(stopped.selections.length, 0); assert.equal(f.calls.write, 1);
-  await assert.rejects(f.restart().ensureWork(subject, control), /结束/);
-  await assert.rejects(f.store.reopen(subject, grant(stopped.storage_version), control), /尚未完成停止/);
+  await assert.rejects(f.restart().ensureWork(subject, control), { code: "agent.delegation_ended", text_key: "workbench.agent-host.error.grant-inactive" });
+  await assert.rejects(f.store.reopen(subject, grant(stopped.storage_version), control), { code: "agent.delegation_ended", text_key: "workbench.agent-host.error.grant-reopen" });
   const ended = await f.store.finishEnd(subject, stopped.epoch, control);
   const reopened = await f.store.reopen(subject, grant(ended.storage_version), control);
   assert.notEqual(reopened.epoch, ended.epoch);
-  await assert.rejects(f.store.beginEnd(subject, ended.epoch, "late old stop", control), /epoch/);
+  await assert.rejects(f.store.beginEnd(subject, ended.epoch, "late old stop", control), { code: "agent.delegation_changed", text_key: "workbench.agent-host.error.work-changed", message: /epoch/ });
   f.store.assertCurrent(subject, reopened.epoch, change(reopened));
   assert.equal((await f.restart().permission(subject)).automatic?.selection.id, reopened.selection_id);
 });
@@ -158,7 +172,7 @@ test("APR-11: revoke invalidates synchronously and waits for original cancellati
 test("APR-07/11: exact arguments reject noncanonical JSON; storage corruption and uncertain writes cannot create permissive defaults", async () => {
   const f = fixture();
   for (const input_json of ['{"x":1,"x":2}', '{ "x":1}', '{"x":1e999}', "undefined"]) {
-    await assert.rejects(f.store.grant(subject, { ...grant(), scopes: [{ kind: "command-exact", workspace_id: "ws", workspace_path: "/workspace", input_json }] }, control), /范围/);
+    await assert.rejects(f.store.grant(subject, { ...grant(), scopes: [{ kind: "command-exact", workspace_id: "ws", workspace_path: "/workspace", input_json }] }, control), { code: "agent.delegation_invalid", text_key: "workbench.agent-host.error.grant-invalid" });
   }
   f.faults.afterCommit = () => { throw new Error("acknowledgement lost"); };
   const saved = await f.store.grant(subject, grant(), control);
@@ -166,11 +180,11 @@ test("APR-07/11: exact arguments reject noncanonical JSON; storage corruption an
   f.faults.afterCommit = undefined;
   f.faults.beforeCommit = async () => { throw new Error("disk refused"); };
   await assert.rejects(f.store.revoke(subject, change(saved), control), /disk refused/);
-  assert.throws(() => f.store.assertCurrent(subject, saved.epoch, change(saved)), /撤销/);
+  assert.throws(() => f.store.assertCurrent(subject, saved.epoch, change(saved)), { code: "agent.delegation_changed", text_key: "workbench.agent-host.error.grant-reduced" });
   assert.equal(f.calls.write, 1);
   f.records.set(workDelegationKey(subject), { version: 1, value: { schema: 1, subject, mode: "automatic" } });
-  await assert.rejects(f.restart().read(subject), /不可读/);
-  await assert.rejects(f.restart().permission(subject), /不可读/);
+  await assert.rejects(f.restart().read(subject), { code: "agent.delegation_unreadable", text_key: "workbench.agent-host.error.grant-unreadable" });
+  await assert.rejects(f.restart().permission(subject), { code: "agent.delegation_unreadable", text_key: "workbench.agent-host.error.grant-unreadable" });
 });
 
 test("H1: management lists stored owner facts once, and closing never leaves a usable cached permission", async () => {
@@ -179,18 +193,18 @@ test("H1: management lists stored owner facts once, and closing never leaves a u
   const list = await f.store.list(); assert.equal(list.length, 2); assert.equal(f.calls.list, 1);
   assert.equal(list.find(row => row.subject.kind === "work")?.selection_id, saved.selection_id);
   await f.store.close();
-  assert.throws(() => f.store.assertCurrent(subject, saved.epoch), /结束/);
-  await assert.rejects(f.store.read(subject), /关闭/);
+  assert.throws(() => f.store.assertCurrent(subject, saved.epoch), { code: "agent.delegation_ended", text_key: "workbench.agent-host.error.grant-inactive" });
+  await assert.rejects(f.store.read(subject), { code: "agent.delegation_ended", text_key: "common.error.forbidden" });
 });
 
 test("APR-11: original and automatic permission guards include an absent or stricter ongoing choice", async () => {
   const f = fixture(), initial = await f.store.ensureWork(subject, control);
   const original = await f.store.permission(subject); original.assertCurrent();
   const current = await f.store.grant(subject, grant(initial.storage_version), control);
-  assert.throws(() => original.assertCurrent(), /权限选择已变化/);
+  assert.throws(() => original.assertCurrent(), { code: "agent.delegation_changed", text_key: "workbench.agent-host.error.grant-selection-changed" });
   const automatic = await f.store.permission(subject); automatic.assertCurrent();
   await f.store.grant(ongoing, { ...grant(), mode: "read-only", scopes: [] }, control);
-  assert.throws(() => automatic.assertCurrent(), /持续权限选择已变化/);
+  assert.throws(() => automatic.assertCurrent(), { code: "agent.delegation_changed", text_key: "workbench.agent-host.error.grant-selection-changed" });
   assert.equal((await f.store.permission(subject)).mode, "read-only");
   f.store.assertCurrent(subject, current.epoch, change(current));
   assert.equal((await f.store.read(subject))?.selection_id, current.selection_id, "the source still exists, but cannot override the separate ongoing limit");
@@ -205,10 +219,10 @@ test("APR-08/H1: a revoked or asynchronous management authority cannot invalidat
   await assert.rejects(f.store.revoke(subject, change(saved), stale), /caller changed/);
   assert.throws(() => f.store.beginEnd(subject, saved.epoch, "stop", stale), /caller changed/);
   const asynchronous = { beforeEffect: () => {}, assertCurrent: async () => {} };
-  await assert.rejects(f.store.revoke(subject, change(saved), asynchronous), /同步/);
+  await assert.rejects(f.store.revoke(subject, change(saved), asynchronous), { code: "actions.async_required", message: /synchronous/ });
   assert.equal(invalidations, 0); assert.equal(f.calls.write, 1); permit.assertCurrent();
   const empty = fixture(); await empty.store.read(subject);
-  await assert.rejects(empty.store.beginEnd(subject, "not-an-epoch", "stop", control), /epoch/);
+  await assert.rejects(empty.store.beginEnd(subject, "not-an-epoch", "stop", control), { code: "agent.delegation_changed", text_key: "workbench.agent-host.error.work-changed", message: /epoch/ });
   await empty.store.ensureWork(subject, control);
 });
 
@@ -220,11 +234,11 @@ test("APR-11: unreadable CAS acknowledgement recovers in process without revivin
     throw new Error("acknowledgement lost");
   };
   await assert.rejects(f.store.grant(subject, grant(initial.storage_version), control), /temporary read failure/);
-  assert.throws(() => old.assertCurrent(), /尚未核清/);
+  assert.throws(() => old.assertCurrent(), { code: "agent.delegation_ended", text_key: "workbench.agent-host.error.grant-inactive" });
   f.faults.beforeRead = undefined;
   const actual = await f.store.read(subject); assert.equal(actual?.storage_version, 2);
   assert.equal((await f.store.permission(subject)).mode, "automatic");
-  assert.throws(() => old.assertCurrent(), /权限选择已变化/);
+  assert.throws(() => old.assertCurrent(), { code: "agent.delegation_changed", text_key: "workbench.agent-host.error.grant-selection-changed" });
   assert.equal(f.calls.write, 2, "recovery reads the same submission and never grants again");
 });
 
@@ -235,10 +249,10 @@ test("APR-11/H1: failed original cancellation can reenter the owner and retry wi
     assert.equal((await f.store.read(subject))?.selection_id, saved.selection_id);
     if (++attempts === 1) throw new Error("original cancellation acknowledgement lost");
   } }));
-  await assert.rejects(f.store.revoke(subject, change(saved), control), /停止回执待核对/);
+  await assert.rejects(f.store.revoke(subject, change(saved), control), { code: "agent.delegation_cancellation_pending", text_key: "workbench.agent-host.error.stop-unconfirmed" });
   assert.equal(f.store.cancellationPending(subject), true);
   assert.equal((await f.store.permission(subject)).mode, "confirm");
-  await assert.rejects(f.store.revoke(subject, change(saved), control), /授权已变化/);
+  await assert.rejects(f.store.revoke(subject, change(saved), control), { code: "agent.delegation_changed", text_key: "workbench.agent-host.error.grant-revoked" });
   assert.equal(attempts, 1, "a stale request does not retry another request's original cancellation");
   const settled = await f.store.settle(subject);
   assert.equal(f.store.cancellationPending(subject), false); assert.equal(attempts, 2);
@@ -254,7 +268,7 @@ test("H1/APR-11: list reads serialize with CAS and are drained before owner clos
   assert.equal((await listing)[0]!.storage_version, 1); assert.equal((await revoking).storage_version, 2);
   const again = deferred(), finish = deferred();
   f.faults.beforeRead = async () => { again.resolve(); await finish.promise; };
-  const late = f.store.list(), refused = assert.rejects(late, /关闭/); await again.promise;
+  const late = f.store.list(), refused = assert.rejects(late, { code: "agent.delegation_unreadable", text_key: "common.error.unavailable" }); await again.promise;
   let closed = false; const closing = f.store.close().then(() => { closed = true; });
   await Promise.resolve(); assert.equal(closed, false); finish.resolve(); await refused; await closing;
   assert.equal(closed, true);
@@ -272,7 +286,7 @@ test("APR-11: an already-ended stop cannot fence a committed reopen whose acknow
   assert.notEqual(reopened.epoch, ended.epoch); (await f.store.permission(subject)).assertCurrent();
   const row = f.records.get(workDelegationKey(subject))!;
   f.records.set(workDelegationKey(subject), { ...row, value: { ...reopened, schema: 1, submission_id: "damaged", lifecycle: ["ending"] } });
-  await assert.rejects(f.restart().read(subject), /不可读/);
+  await assert.rejects(f.restart().read(subject), { code: "agent.delegation_unreadable", text_key: "workbench.agent-host.error.grant-unreadable" });
 });
 
 test("APR-08: management authority and original Run invalidation share the same synchronous segment", async () => {
@@ -292,7 +306,7 @@ test("APR-11: permission aggregation refuses a mode change marked while its othe
   const f = fixture(), initial = await f.store.ensureWork(subject, control);
   const reading = deferred(), finishRead = deferred(), writing = deferred(), finishWrite = deferred();
   f.faults.beforeRead = async () => { f.faults.beforeRead = undefined; reading.resolve(); await finishRead.promise; };
-  const old = f.store.permission(subject), refused = assert.rejects(old, /变更尚未落定/); await reading.promise;
+  const old = f.store.permission(subject), refused = assert.rejects(old, { code: "agent.delegation_changed", text_key: "workbench.agent-host.error.grant-pending" }); await reading.promise;
   f.faults.beforeCommit = async () => { f.faults.beforeCommit = undefined; writing.resolve(); await finishWrite.promise; };
   const narrowing = f.store.grant(subject, { ...grant(initial.storage_version), mode: "read-only", scopes: [] }, control);
   await writing.promise; finishRead.resolve(); await refused;
@@ -313,9 +327,9 @@ test("APR-11: stopping waits for a durable ending barrier and cannot finish befo
   assert.equal(stops, 0); assert.equal((await f.restart().read(subject))?.lifecycle, "open");
   assert.equal(f.store.cancellationPending(subject), false);
   f.faults.beforeCommit = undefined;
-  await assert.rejects(f.store.beginEnd(subject, initial.epoch, "stopped", control), /停止回执待核对/);
+  await assert.rejects(f.store.beginEnd(subject, initial.epoch, "stopped", control), { code: "agent.delegation_cancellation_pending", text_key: "workbench.agent-host.error.stop-unconfirmed" });
   assert.equal(stops, 1); assert.equal((await f.restart().read(subject))?.lifecycle, "ending");
-  await assert.rejects(f.store.finishEnd(subject, initial.epoch, control), /停止回执待核对/);
+  await assert.rejects(f.store.finishEnd(subject, initial.epoch, control), { code: "agent.delegation_cancellation_pending", text_key: "workbench.agent-host.error.stop-unconfirmed" });
   assert.equal((await f.restart().read(subject))?.lifecycle, "ending");
   refuse = false;
   const ended = await f.store.finishEnd(subject, initial.epoch, control);
@@ -326,10 +340,10 @@ test("APR-11: closing refuses new stops and recovery before any original cancell
   const f = fixture(), initial = await f.store.ensureWork(subject, control), reading = deferred(), resume = deferred();
   let invalidations = 0; f.store.subscribe(() => { invalidations++; });
   f.faults.beforeRead = async () => { reading.resolve(); await resume.promise; };
-  const listing = f.store.list(), refused = assert.rejects(listing, /关闭/); await reading.promise;
+  const listing = f.store.list(), refused = assert.rejects(listing, { code: "agent.delegation_unreadable", text_key: "common.error.unavailable" }); await reading.promise;
   const closing = f.store.close();
-  await assert.rejects(f.store.beginEnd(subject, initial.epoch, "stop", control), /关闭/);
-  await assert.rejects(f.store.settle(subject), /关闭/); assert.equal(invalidations, 0);
+  await assert.rejects(f.store.beginEnd(subject, initial.epoch, "stop", control), { code: "agent.delegation_ended", text_key: "common.error.forbidden" });
+  await assert.rejects(f.store.settle(subject), { code: "agent.delegation_ended", text_key: "common.error.forbidden" }); assert.equal(invalidations, 0);
   resume.resolve(); await refused; await closing;
 });
 
@@ -366,7 +380,7 @@ test("APR-11: a failed ending cannot attach its stop to a different unknown gran
   assert.equal((await f.store.settle(subject))?.lifecycle, "open");
   assert.deepEqual(settled, ["selection"], "only the grant's actual CAS owns a recoverable cancellation");
   assert.equal(f.calls.write, 2, "an ending barrier never committed");
-  await assert.rejects(f.store.permission(subject), /结束/);
+  await assert.rejects(f.store.permission(subject), { code: "agent.delegation_ended", text_key: "workbench.agent-host.error.grant-inactive" });
 });
 
 test("C-09: the production delegation transaction rechecks the caller, the work ending, and the persisted revision", async t => {
@@ -468,7 +482,7 @@ test("APR-11/ASC-51/P3b: work delegations converge onto UnifiedPermissionService
 
   // Disabling the executor plugin (C-09) immediately refuses the cached delegation via permissions.check().
   pluginEnabled = false;
-  assert.throws(() => restored.assertCurrent(), /撤销或停用/);
+  assert.throws(() => restored.assertCurrent(), { code: "agent.delegation_changed", text_key: "workbench.agent-host.error.grant-revoked" });
   pluginEnabled = true;
   restored.assertCurrent();
 
@@ -497,13 +511,13 @@ test("APR-11/ASC-51/P3b: work delegations converge onto UnifiedPermissionService
   adapter = await createPrologueNodeAdapter(options);
   const interrupted = await adapter.delegations.read(nodeSubject);
   assert.equal(interrupted?.lifecycle, "ending");
-  await assert.rejects(adapter.delegations.permission(nodeSubject), /结束/);
-  await assert.rejects(adapter.delegations.grant(nodeSubject, { expected_version: interrupted!.storage_version, mode: "automatic", scopes: [], expires_at: null }, control), /结束/);
+  await assert.rejects(adapter.delegations.permission(nodeSubject), { code: "agent.delegation_ended", text_key: "workbench.agent-host.error.grant-inactive" });
+  await assert.rejects(adapter.delegations.grant(nodeSubject, { expected_version: interrupted!.storage_version, mode: "automatic", scopes: [], expires_at: null }, control), { code: "agent.delegation_ended", text_key: "workbench.agent-host.error.grant-inactive" });
   const ended = await adapter.delegations.finishEnd(nodeSubject, regranted.epoch, control);
   assert.equal(ended.lifecycle, "ended");
   await adapter.close();
   adapter = await createPrologueNodeAdapter(options);
-  await assert.rejects(adapter.delegations.ensureWork(nodeSubject, control), /结束/);
+  await assert.rejects(adapter.delegations.ensureWork(nodeSubject, control), { code: "agent.delegation_ended", text_key: "workbench.agent-host.error.grant-inactive" });
 });
 
 test("APR-11/C-12: narrowing a UnifiedPermissionService delegation is atomic in one SQLite transaction; insert failure rolls back intact", async t => {
@@ -617,8 +631,8 @@ test("APR-11/S-work-delegations/C-09: direct permissions.revoke keeps work confi
   await adapter.close();
   adapter = await createPrologueNodeAdapter(options);
   assert.equal((await adapter.delegations.read(workSub))?.lifecycle, "ended", "ended tombstone survives direct permissions.revoke");
-  await assert.rejects(adapter.delegations.ensureWork(workSub, control), /结束/);
-  await assert.rejects(adapter.delegations.permission(workSub), /结束/);
+  await assert.rejects(adapter.delegations.ensureWork(workSub, control), { code: "agent.delegation_ended", text_key: "workbench.agent-host.error.grant-inactive" });
+  await assert.rejects(adapter.delegations.permission(workSub), { code: "agent.delegation_ended", text_key: "workbench.agent-host.error.grant-inactive" });
 });
 
 test("C-09 a withdrawn subtask caller records no stop and never wakes its parent", async t => {

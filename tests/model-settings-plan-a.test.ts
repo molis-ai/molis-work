@@ -1,3 +1,4 @@
+import { resolveActionErrorText, runWithLocale } from "@molis-ai/molis-work-host-base";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import type { Server } from "node:http";
@@ -7,10 +8,10 @@ import path from "node:path";
 import test from "node:test";
 
 import { providerHealth, type ModelProviderHealth, type ModelProviderRecord } from "@molis-ai/molis-work-contracts/modules/model-providers";
-import { renderModelSettingsDocument, workbenchClientSource, type ModelSettingsModel, type ModelSettingsPrimitives } from "@molis-ai/molis-work-app-workbench";
+import { renderModelSettingsDocument, settingsClientAsset, type ModelSettingsModel, type ModelSettingsPrimitives } from "@molis-ai/molis-work-app-workbench";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { startModelStandIn } from "./fixtures/model-stand-in.js";
-import { installHostUiText, runWithLocale } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { pageText } from "./fixtures/page-text.js";
 
 installHostUiText();
@@ -70,6 +71,22 @@ test("ASC-60 a draft asks for one key and says where to get it; what its templat
   assert.doesNotMatch(advanced(blank), /data-model-base-url|data-model-api-format/, "each field is drawn once");
 });
 
+test("列表区分未检查、当前可连接、检查失败和检查后已更改的配置", () => {
+  const overview = (last_check?: ModelProviderHealth["last_check"]) => render({
+    providers: [provider()], selected_provider_id: null,
+    health: [{ provider_id: "alpha-1", status: "ready", detail: "", last_check }],
+  });
+  const at = "2026-11-06T10:08:00.000Z";
+  assert.match(overview(), /未检查/);
+  assert.match(overview({ at, outcome: "connected", current: true }), /连接正常/);
+  assert.match(overview({ at, outcome: "failed", code: "model_provider.key_rejected", current: true }), /检查未通过/);
+  for (const outcome of ["connected", "failed"] as const) {
+    const changed = overview({ at, outcome, current: false });
+    assert.match(changed, /未检查/);
+    assert.doesNotMatch(changed, /连接正常|检查未通过/);
+  }
+});
+
 test("ASC-61 a saved provider reads as four plain rows: its key, whether it answers and when, what it can do, who uses it", () => {
   const second = provider({ provider_id: "alpha-2", display_name: "Alpha 备用", credential_ref: "connector-connection:alpha:token" });
   const page = (last?: ModelProviderHealth["last_check"], selected = "alpha-1") => render({
@@ -83,7 +100,7 @@ test("ASC-61 a saved provider reads as four plain rows: its key, whether it answ
   const facts = never.slice(never.indexOf('class="mw-card model-facts"'), never.indexOf("</article>"));
   assert.deepEqual([...facts.matchAll(/<strong>([^<]+)<\/strong><span>/g)].map((match) => match[1]), ["用的密钥", "连得上吗", "能做什么", "谁在用"]);
   assert.match(facts, /<strong>Alpha 密钥<\/strong>/, "the key by its connection's name, never its value");
-  assert.match(facts, /还没检查过 · 下次保存时检查/, "never verified is not shown as verified");
+  assert.match(facts, /data-mw-state="idle"[\s\S]*?未检查/, "direct save does not claim a connectivity check");
   assert.match(facts, /用 a、b 等 3 个模型/);
   assert.match(facts, /默认模型：没指定模型的地方都用它/, "the first provider that can run is the default");
   assert.match(facts, /同一把密钥也给 Alpha 备用 用/, "a key two providers share says so");
@@ -92,11 +109,11 @@ test("ASC-61 a saved provider reads as four plain rows: its key, whether it answ
   assert.doesNotMatch(never, /data-connection-progress/, "a saved provider has no first-key steps");
 
   const at = new Date(2026, 10, 6, 10, 8).toISOString();
-  assert.match(page({ at, outcome: "connected", current: true }), /data-mw-state="connected"[\s\S]*?连得上 · 11-06 10:08 检查/);
-  assert.match(page({ at, outcome: "connected", current: false }), /改过之后还没检查 · 上次 11-06 10:08 连得上/);
-  assert.match(page({ at, outcome: "failed", code: "model_provider.key_rejected", current: true }), /data-mw-state="failed"[\s\S]*?密钥被拒 · 11-06 10:08/);
+  assert.match(page({ at, outcome: "connected", current: true }), /data-mw-state="connected"[\s\S]*?连得上 · 11月6日 10:08 检查/);
+  assert.match(page({ at, outcome: "connected", current: false }), /改过之后还没检查 · 上次 11月6日 10:08 连得上/);
+  assert.match(page({ at, outcome: "failed", code: "model_provider.key_rejected", current: true }), /data-mw-state="failed"[\s\S]*?密钥被拒 · 11月6日 10:08/);
   const limited = page({ at, outcome: "failed", code: "model_provider.rate_limited", retry_at: new Date(2026, 10, 6, 10, 9).toISOString(), current: true });
-  assert.match(limited, /data-mw-state="retrying"[\s\S]*?请求太多或额度用完 · 11-06 10:08 · 11-06 10:09 后再查/, "a 429 says both causes and when it checks again");
+  assert.match(limited, /data-mw-state="retrying"[\s\S]*?请求太多或额度用完 · 11月6日 10:08 · 11月6日 10:09 后再查/, "a 429 says both causes and when it checks again");
   assert.match(advanced(limited), /model_provider\.rate_limited/, "the raw check is in 高级's diagnostics, not in the rows");
   assert.doesNotMatch(before(limited), /model_provider\./);
 
@@ -130,9 +147,10 @@ test("ASC-62 a save whose check the service refuses is coded, writes nothing, an
   for (const [key, code] of [[wrong, "model_provider.key_rejected"], [throttled, "model_provider.rate_limited"]] as const) {
     const refused = await save(key);
     assert.equal(refused.status, 400);
-    const body = await refused.json() as { error: string; code?: string };
+    const body = await refused.json() as { error: string; code?: string; text_key?: string };
     assert.equal(body.code, code, "the page is told why, so it can say it where it belongs");
-    assert.match(body.error, /连接检查没有通过，所以没有保存/);
+    assert.equal(body.text_key, key === wrong ? "workbench.model-provider-setup.error.save-key" : "workbench.model-provider-setup.error.save-limit");
+    assert.equal(body.error, resolveActionErrorText(body, "zh"));
     assert.equal(body.error.includes(key), false, "the reason never quotes the key");
     assert.deepEqual(await providers(), [], "a refused check saves nothing");
   }
@@ -141,7 +159,7 @@ test("ASC-62 a save whose check the service refuses is coded, writes nothing, an
   assert.equal(((await saved.json()) as { checked: boolean }).checked, true);
   const html = await (await fetch(`${origin}/settings/models?provider=stand-in`)).text();
   assert.match(html, /class="mw-card model-facts"/, "the saved provider reads as its four rows");
-  assert.match(html, /连得上 · \d\d-\d\d \d\d:\d\d 检查/, "with the check the save just ran, and when");
+  assert.match(html, /连得上 · \d{1,2}月\d{1,2}日 \d\d:\d\d 检查/, "with the check the save just ran, and when");
   assert.match(html, /在你用的服务的控制台里找 API 密钥|data-model-connection/, "the key field says where to get a key, or offers the saved one");
   assert.equal(html.includes(good), false, "the key is nowhere in the page");
   assert.doesNotMatch(html, /模板已经填好/, "the stand-in's address is no template's, so the page does not say a template filled it");
@@ -164,7 +182,8 @@ test("D-16 model settings: direct save, explicit save and check, one-step remove
   assert.doesNotMatch(modelHtml, /data-model-delete-confirm|data-model-save-only/, "no 2-step provider remove dialog or legacy save-only button");
   assert.match(modelHtml, /data-model-save=""[^>]*>[\s\S]*?保存/);
   assert.match(modelHtml, /data-model-save-check=""[^>]*>[\s\S]*?保存并检查/);
-  const modelScript = workbenchClientSource();
+  const modelScript = settingsClientAsset("/assets/molis-work-settings-models.js");
+  assert.ok(modelScript);
   assert.match(modelScript, /data-model-save-check/);
   assert.match(modelScript, /modelUndoRemove/);
 });

@@ -8,26 +8,24 @@ import type { AssistantSendResult } from "@molis-ai/molis-work-contracts/service
 import { MEMORY_PERMISSIONS, MEMORY_PROVIDER_ID, memoryActions, type MemoryItem } from "@molis-ai/molis-work-contracts/services/memory";
 import { ensureSystemAgentService, MolisWorkLocalHost, molisWorkHostProjectReference, prologueMemoryBackend, workspaceRefFor } from "@molis-ai/molis-work-app-local-host";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { PrologueAgentAdapter, type PrologueRuntimePort } from "@molis-ai/molis-work-service-agent-host";
-import { MemoryService, inspectMemoryForgetting, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
+import { PrologueAgentAdapter, type PrologueRuntimePort } from "@molis-ai/molis-work-service-agent-host/testing";
+import { MemoryService, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import { codingProductHost, type CodingProviderRequest } from "./fixtures/coding-product-host.js";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
 import { memorySelectionAnswer } from "./fixtures/memory-selection-answer.js";
-import { endingReviewAnswer } from "./fixtures/ending-review.js";
 import { CODING_SESSION_TITLE_ANSWER, isCodingSessionTitle } from "./fixtures/coding-session-title.js";
 import { untilSetup } from "./fixtures/connector-assistant-model.js";
 import { serveTestHost } from "./fixtures/test-home.js";
 import { extractFencedMaterials } from "./fixtures/fenced-materials.js";
+import { inspectMemoryForgetting } from "./fixtures/memory-forgetting.js";
 
 type Request = CodingProviderRequest & { tools?: Array<{ name: string; description?: string }> };
-/** Selection, review and session naming run alongside the scripted conversation. */
+/** Selection and session naming run alongside the scripted conversation. */
 function asideResponse(request: Request): Response | undefined {
   const selection = memorySelectionAnswer(request);
   if (selection) return cogniaScriptedResponse({ name: "submit_answer", input: selection });
-  const answer = endingReviewAnswer(request, () => [])
-    ?? (isCodingSessionTitle(JSON.stringify(request.system ?? "")) ? CODING_SESSION_TITLE_ANSWER : undefined);
-  return answer === undefined ? undefined : cogniaScriptedResponse(undefined, answer);
+  return isCodingSessionTitle(JSON.stringify(request.system ?? "")) ? cogniaScriptedResponse(undefined, CODING_SESSION_TITLE_ANSWER) : undefined;
 }
 const toolResults = (request: Request) => request.messages.flatMap(message => Array.isArray(message.content) ? message.content.filter(block => block.type === "tool_result") : []);
 function canonical(request: Request): Array<{ memory?: { id: string; scope: string }; text: string }> {
@@ -67,7 +65,7 @@ for (const failure of ["start-failed", "waiting-cancelled", "unavailable", "ende
     }, shutdown: async () => {} };
   const adapter = new PrologueAgentAdapter({ runtime, modelConfiguration: async () => ({ protocol: "anthropic-messages", endpoint: "https://unused.test", model: "unused", credential_ref: "unused" }) });
   const owner = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "binding-project", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "binding-install" }, directory = { canonical_path: "/tmp/binding", realpath_verified: true };
-  const session = await adapter.createSession({ ...owner, directory, title: "Binding lifecycle" });
+  const session = await adapter.createSession({ ...owner, title: "Binding lifecycle" });
   const starting = adapter.start({ ...owner, session, directory, task: "Read", role_id: "reader", role: { role_id: "reader", execution: "read-only", prompts: [], host_tools: [], memory: recipe, actions: { tools: [view], client } } });
   await started.promise; assert.equal(invokes, 0); assert.equal(expansions, 0);
   if (failure === "waiting-cancelled") { cancel.abort(new Error("cancelled while waiting")); await assert.rejects(tool, /cancelled while waiting/); }
@@ -140,13 +138,13 @@ test("C1 actual generic gateway Memory Action uses the same body-free expansion 
     const memory = new MemoryService({ ledger, backend: prologueMemoryBackend(async () => adapter.memory!) });
     const chosen = await memory.forRun({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: f.project.project_id, consumer: "agent", current_scene: "coding", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" }, {}); assert.ok(chosen);
     const owner = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: f.project.project_id, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "gateway-host-test" };
-    const session = await adapter.createSession({ ...owner, workspace: "business", role_id: "reader", title: "Gateway selection" });
+    const session = await adapter.createSession({ ...owner, role_id: "reader", title: "Gateway selection" });
     const context = (signal?: AbortSignal, selection?: { assert_current(): void }) => ({ actor_id: "agent:prologue", project_id: f.project.project_id, audience: "agent" as const, principal: { kind: "assistant" as const },
       permissions: [...MEMORY_PERMISSIONS], runtime_session_id: session.session_id, runtime_memory: { plugin_id: owner.plugin_id, current_scene: chosen.current_scene, class_restrictions: chosen.class_restrictions },
       ...(signal ? { signal } : {}), ...(selection ? { memory_context_selection: selection } : {}) });
     const client: AgentActionClient = { discover: async () => service.discover(context()), invoke: (ref, input, signal, selection) => service.invoke(context(signal, selection), ref, input) };
-    const handle = await adapter.start({ ...owner, session, workspace: "business", task: "Read saved material", role_id: "reader", model_selection: { provider_id: "fixture", model_id: "fixture-model" },
-      role: { role_id: "reader", workspace: "business", execution: "read-only", prompts: [], host_tools: [], memory: chosen, action_gateway: { client, operate: false } } } as AgentStartRequest);
+    const handle = await adapter.start({ ...owner, session, task: "Read saved material", role_id: "reader", model_selection: { provider_id: "fixture", model_id: "fixture-model" },
+      role: { role_id: "reader", execution: "read-only", prompts: [], host_tools: [], memory: chosen, action_gateway: { client, operate: false } } } as AgentStartRequest);
     const view = await f.ended(handle.ref); assert.equal(view.phase, "completed", view.stop_reason ?? ""); assert.equal(seen.length, 2);
     assert.doesNotMatch(JSON.stringify(seen[0]), /GATEWAY_BODY_ONLY_CONTEXT/);
     assert.doesNotMatch(JSON.stringify(toolResults(seen[1]!)), /GATEWAY_BODY_ONLY_CONTEXT/);

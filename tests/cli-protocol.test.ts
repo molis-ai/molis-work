@@ -4,9 +4,12 @@ import { createStandaloneProject } from "./fixtures/standalone-project.js";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
-import { cliFlagValue, dispatchCli, printCliLine, readCliJsonPayload, withCliText, type CliCommandPorts } from "@molis-ai/molis-work-app-cli";
-import { createMolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
-import { runV1Cli } from "@molis-ai/molis-work-app-local-host";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionErrorFromResponse } from "@molis-ai/molis-work-plugin-sdk";
+import {
+  cliFlagValue, createMolisWorkLocalHost, dispatchCli, printCliLine, readCliJsonPayload, runLocalCli, runV1Cli, withCliText,
+  type CliCommandPorts, type CliTextFn,
+} from "@molis-ai/molis-work-app-local-host";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 
 async function captureCli(operation: () => Promise<number>): Promise<string[]> {
@@ -36,17 +39,101 @@ test("RAC-112: plugin dispatch keeps successful arguments and catches synchronou
   assert.deepEqual(errors, []);
 
   // The error line is the caller's catalog sentence (Local Host passes the Workbench's), filled with the failure.
-  const say = (key: string, values?: Readonly<Record<string, string | number>>) => `${key}: ${values?.message ?? ""}`;
+  const say: CliTextFn = (key, values) => `${key}: ${values?.message ?? ""}`;
+  const command = "unknown-" + "🐎".repeat(250);
+  const seen: unknown[] = [];
+  assert.equal(await withCliText((key, values) => {
+    seen.push([key, values?.command ?? values?.message]); return key;
+  }, () => dispatchCli([command], ports)), 1);
+  assert.deepEqual(seen, [["workbench.cli.unknown-command", command], ["workbench.cli.error-prefix", "workbench.cli.unknown-command"]]);
+  assert.deepEqual(errors.splice(0), ["workbench.cli.error-prefix"]);
+
   ports.plugin = () => { throw new Error("sync failure"); };
   assert.equal(await withCliText(say, () => dispatchCli(["plugin", "list"], ports)), 1);
-  assert.deepEqual(errors.splice(0), ["workbench.cli.error-prefix: sync failure"]);
+  assert.deepEqual(errors.splice(0), ["workbench.cli.error-prefix: common.error.internal: "]);
 
   const pending = Promise.withResolvers<number>();
   ports.plugin = () => pending.promise;
   const dispatched = withCliText(say, () => dispatchCli(["plugin", "install"], ports));
   pending.reject(new Error("async failure"));
   assert.equal(await dispatched, 1);
-  assert.deepEqual(errors, ["workbench.cli.error-prefix: async failure"]);
+  assert.deepEqual(errors, ["workbench.cli.error-prefix: common.error.internal: "]);
+});
+
+test("CLI error sanitization never leaks raw OS paths, renders forwarded plugin words, guards non-platform keys, and covers uninstall", async t => {
+  const errors: string[] = [];
+  t.mock.method(console, "error", (message: string) => { errors.push(message); });
+  const unused = async () => assert.fail("unexpected port");
+  const ports: CliCommandPorts = { home: unused, plugin: unused, install: unused, service: unused, uninstall: unused, v1: unused };
+  const keysSeen: string[] = [];
+  const say: CliTextFn = (key, values) => {
+    keysSeen.push(key);
+    return values?.message !== undefined ? `${key}:${values.message}` : `[${key}]`;
+  };
+
+  // 1. Raw OS errors (ENOENT or non-Home-entry EACCES even with forged text_key) must never leak to stderr; fall back to common.error.internal.
+  ports.plugin = () => { throw Object.assign(new Error("ENOENT: no such file or directory, open '/Users/alice/.secret/token.json'"), { code: "ENOENT" }); };
+  assert.equal(await withCliText(say, () => dispatchCli(["plugin", "list"], ports)), 1);
+  assert.deepEqual(errors.splice(0), ["workbench.cli.error-prefix:[common.error.internal]"]);
+  assert.equal(keysSeen.includes("ENOENT"), false);
+
+  ports.plugin = () => {
+    throw Object.assign(new Error("EACCES: permission denied, open '/Users/alice/.secret/key'"), {
+      code: "EACCES",
+      text_key: "workbench.storage.error.folder-permission",
+      text_args: { path: "/Users/alice/.secret/key" },
+    });
+  };
+  assert.equal(await withCliText(say, () => dispatchCli(["plugin", "list"], ports)), 1);
+  assert.deepEqual(errors.splice(0), ["workbench.cli.error-prefix:[common.error.internal]"]);
+
+  // 2. Forwarded Host response carrying localized plugin dictionary words renders those words directly via responseWords.
+  keysSeen.length = 0;
+  ports.plugin = () => {
+    throw actionErrorFromResponse(404, { code: "todo.not_found", text_key: "todo.error.not-found", error: "找不到这件待办" });
+  };
+  assert.equal(await withCliText(say, () => dispatchCli(["plugin", "list"], ports)), 1);
+  assert.deepEqual(errors.splice(0), ["workbench.cli.error-prefix:找不到这件待办"]);
+  assert.deepEqual(keysSeen, ["workbench.cli.error-prefix"], "forwarded response words skip cliText lookup for foreign plugin keys");
+
+  // 3. Local ActionError naming a non-platform plugin text_key never passes that key to cliText; falls back to its kind's shared key.
+  keysSeen.length = 0;
+  ports.plugin = () => {
+    throw new ActionError("todo.not_found", "raw debug message", { kind: "not_found", text_key: "todo.error.not-found" });
+  };
+  assert.equal(await withCliText(say, () => dispatchCli(["plugin", "list"], ports)), 1);
+  assert.deepEqual(errors.splice(0), ["workbench.cli.error-prefix:[common.error.not-found]"]);
+  assert.deepEqual(keysSeen, ["common.error.not-found", "workbench.cli.error-prefix"]);
+
+  // 4. Platform text_key renders via cliText with its args.
+  keysSeen.length = 0;
+  ports.plugin = () => {
+    throw new ActionError("actions.missing", "debug only", { text_key: "workbench.cli.protocol-db-missing", text_args: { path: "/tmp/x.db" } });
+  };
+  assert.equal(await withCliText(say, () => dispatchCli(["plugin", "list"], ports)), 1);
+  assert.deepEqual(errors.splice(0), ["workbench.cli.error-prefix:[workbench.cli.protocol-db-missing]"]);
+  assert.deepEqual(keysSeen, ["workbench.cli.protocol-db-missing", "workbench.cli.error-prefix"]);
+
+  // 5. runLocalCli routes `uninstall` through dispatchCli so thrown ActionErrors exit 1 cleanly using localized dictionary words (never raw debug message).
+  const previousLocale = process.env.MOLIS_WORK_LOCALE;
+  const uninstallHome = mkdtempSync(join(tmpdir(), "molis-work-cli-uninstall-"));
+  process.env.MOLIS_WORK_LOCALE = "zh";
+  try {
+    // `--purge-user-data --confirm` without matching `--confirm-home` causes `service.confirm` to throw `installer.uninstall.purge_confirmation_required`.
+    const exitCode = await runLocalCli(["uninstall", "--home", uninstallHome, "--purge-user-data", "--confirm"], {
+      defaultSourceDirectory: () => uninstallHome,
+      withCatalog: async () => assert.fail("unused"),
+      runPlugin: async () => 0,
+    });
+    assert.equal(exitCode, 1);
+    assert.equal(errors.length, 1);
+    assert.equal(errors[0]!.includes("Purge confirmation does not match"), false, "uninstall error renders dictionary copy instead of raw debug message");
+    assert.match(errors[0]!, /失败|清除/u, "uninstall error renders localized zh dictionary words");
+  } finally {
+    rmSync(uninstallHome, { recursive: true, force: true });
+    if (previousLocale === undefined) delete process.env.MOLIS_WORK_LOCALE;
+    else process.env.MOLIS_WORK_LOCALE = previousLocale;
+  }
 });
 
 test("CLI preserves first-flag and inline JSON precedence, file errors and Goal URL output", () => {
@@ -59,8 +146,8 @@ test("CLI preserves first-flag and inline JSON precedence, file errors and Goal 
     assert.deepEqual(readCliJsonPayload(["--file", file]), { title: "文件中的目标" });
     assert.deepEqual(readCliJsonPayload(["--file", join(directory, "missing.json"), "--json", '{"title":"inline"}']), { title: "inline" });
     assert.deepEqual(readCliJsonPayload([]), {});
-    assert.throws(() => readCliJsonPayload(["--json", "{", "--file", file]), SyntaxError);
-    assert.throws(() => readCliJsonPayload(["--file", join(directory, "missing.json")]), { code: "ENOENT" });
+    assert.throws(() => readCliJsonPayload(["--json", "{", "--file", file]), { code: "actions.input_invalid" });
+    assert.throws(() => readCliJsonPayload(["--file", join(directory, "missing.json")]), { code: "actions.not_found" });
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
@@ -89,18 +176,18 @@ test("CLI help and failed input retain storage side effects, error order and inj
     assert.match(jaHelp.join("\n"), /--db PATH[^\n]*既定パスはありません/);
     process.env.MOLIS_WORK_LOCALE = "zh";
     await assert.rejects(runV1Cli(["review-request", "--db", databasePath, "--json", "{"], { localHost: host }), {
-      message: `Molis Work 数据库不存在: ${databasePath}`,
+      code: "actions.missing", text_key: "workbench.cli.protocol-db-missing", text_args: { path: databasePath },
     });
     assert.equal(existsSync(dirname(databasePath)), false, "a command does not make the library it was pointed at");
 
     const projectId = "cli-input-board";
     await createStandaloneProject(databasePath, projectId);
-    await assert.rejects(runV1Cli(["review-request", "--db", databasePath, "--json", "{"], { localHost: host }), SyntaxError);
+    await assert.rejects(runV1Cli(["review-request", "--db", databasePath, "--json", "{"], { localHost: host }), { code: "actions.input_invalid" });
     assert.equal(opens, 0, "failed input must not open a runtime");
     // PEQ-15: the Goals commands are gone; each is an unknown operation now.
     for (const operation of ["unknown", "init", "snapshot", "active-goal", "goal-tree-propose", "goal-tree-read", "goal-tree-check"]) {
       await assert.rejects(runV1Cli([operation, "--db", databasePath, "--project-id", projectId], { localHost: host }), {
-        message: `未知 V1 operation: ${operation}`,
+        code: "actions.input_invalid", text_key: "workbench.cli.protocol-unknown-op", text_args: { operation },
       }, operation);
     }
     assert.equal(host.status().state, "running", "the injected Host outlives the commands");
@@ -126,13 +213,23 @@ test("BLIND-15 v1 --project names a project of the Home by id or name, and a nam
   try {
     const run = (...flags: string[]) => runV1Cli(["review-request", ...flags, "--json", "{"], { localHost: host, homeDirectory: home });
     // The project is found and its library opened: what stops the command is the broken payload, read only after that.
-    for (const wanted of [single!.project_id, "只此一个", twinA!.project_id]) await assert.rejects(run("--project", wanted), SyntaxError, wanted);
-    await assert.rejects(run("--project", "同名"), (error: Error & { code?: string }) => error.code === "actions.subject_ambiguous"
-      && error.message.includes(twinA!.project_id) && error.message.includes(twinB!.project_id));
-    await assert.rejects(run("--project", "没有这个"), (error: Error & { code?: string }) => error.code === "actions.missing" && /没有叫「没有这个」的项目/u.test(error.message));
+    for (const wanted of [single!.project_id, "只此一个", twinA!.project_id]) await assert.rejects(run("--project", wanted), { code: "actions.input_invalid" }, wanted);
+    await assert.rejects(run("--project", "同名"), (error: unknown) => {
+      assert.ok(error instanceof ActionError);
+      assert.equal(error.code, "actions.subject_ambiguous");
+      assert.equal(error.text_key, "workbench.cli.protocol-project-ambiguous");
+      assert.equal(error.text_args?.project, "同名");
+      const candidates = error.text_args?.candidates as { kind?: string; items?: readonly string[] } | undefined;
+      assert.equal(candidates?.kind, "list");
+      assert.deepEqual([...candidates?.items ?? []].sort(), [twinA!.project_id, twinB!.project_id].sort(), "each project of that name is named by its id");
+      return true;
+    });
+    await assert.rejects(run("--project", "没有这个"), {
+      code: "actions.missing", text_key: "workbench.cli.protocol-project-unknown", text_args: { project: "没有这个" },
+    });
     await assert.rejects(run("--project", single!.project_id, "--db", twinA!.database_path),
       (error: Error & { code?: string }) => error.code === "actions.scope_mismatch", "a --db that is another project's library is refused");
-    await assert.rejects(run("--project", single!.project_id, "--db", single!.database_path), SyntaxError, "the same library both ways is fine");
+    await assert.rejects(run("--project", single!.project_id, "--db", single!.database_path), { code: "actions.input_invalid" }, "the same library both ways is fine");
   } finally {
     if (previousLocale === undefined) delete process.env.MOLIS_WORK_LOCALE;
     else process.env.MOLIS_WORK_LOCALE = previousLocale;
@@ -155,7 +252,7 @@ test("CLI has no default database: a command without --db fails before it create
     const flagAfter = ["--json", JSON.stringify({ project_id: "p" })];
     for (const args of [["review-request"], ["review-request", "--db"], ["review-request", "--db", ""], ["review-decide", "--db", "  "], ["review-decide"],
       ["review-request", "--db", ...flagAfter], ["review-decide", "--db", "--file", "payload.json"]]) {
-      await assert.rejects(runV1Cli(args, { localHost: host }), { message: /需要 --project[^\n]*--db PATH/ }, args.join(" "));
+      await assert.rejects(runV1Cli(args, { localHost: host }), { code: "actions.input_invalid", text_key: "workbench.cli.protocol-db-required" }, args.join(" "));
     }
     assert.deepEqual(readdirSync(directory), [], "nothing is created relative to the working directory");
     assert.equal(opens, 0);

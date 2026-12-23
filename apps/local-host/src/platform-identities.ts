@@ -1,14 +1,25 @@
-import type { ActionDefinition, ActionSceneDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { assistantHandedActions } from "@molis-ai/molis-work-contracts/services/assistant-handed";
+import { assistantScheduledActions } from "@molis-ai/molis-work-contracts/services/assistant-scheduled";
 import { ARTIFACT_ACTIONS } from "@molis-ai/molis-work-module-artifacts";
 import { CHARACTERS_ACTIONS } from "@molis-ai/molis-work-module-characters";
-import { ASSISTANT_LINE_ACTIONS, ASSISTANT_TASK_TABLE_ACTION } from "./assistant/assistant-line-actions.js";
-import { assistantRelatedAction } from "./assistant/assistant-related-action.js";
-import { ASSISTANT_FOLLOW_UP_ACTIONS, ASSISTANT_METHOD_ACTIONS, ASSISTANT_RULE_ACTIONS, ASSISTANT_RUNS_ACTIONS } from "./assistant/assistant-rule-actions.js";
-import { assistantThreadActions } from "./assistant/assistant-thread-actions.js";
+import { memorySettingOwner } from "@molis-ai/molis-work-service-memory";
+import { observationSettingOwner } from "@molis-ai/molis-work-service-observation";
+import {
+  ASSISTANT_FOLLOW_UP_ACTIONS,
+  ASSISTANT_LINE_ACTIONS,
+  ASSISTANT_METHOD_ACTIONS,
+  ASSISTANT_RULE_ACTIONS,
+  ASSISTANT_RUNS_ACTIONS,
+  ASSISTANT_TASK_TABLE_ACTION,
+  assistantRelatedAction,
+  assistantThreadActions,
+} from "./assistant/assistant-line-actions.js";
+import { assistantSettingOwner } from "./assistant/assistant-setting-records.js";
 import { computerRecordActions } from "./computer/computer-record-source.js";
-import { HOME_PROVIDER_DEFINITIONS, HOME_SCENES } from "./home-actions.js";
+import { HOME_PROVIDER_DEFINITIONS, HOME_JUDGMENT_USES } from "./home-actions.js";
 import { PROJECT_GUIDANCE_DEFINITIONS } from "./project-guidance-actions.js";
-import { RUNTIME_SETTING_DEFINITIONS } from "./project-runtime-setting-actions.js";
+import { RUNTIME_SETTING_DEFINITIONS, projectRuntimeSettingOwner } from "./project-guidance-actions.js";
 import { PROJECT_WORKSPACE_DEFINITIONS } from "./project-workspace-actions.js";
 import { SURFACE_ACTION_DEFINITIONS } from "./surface-actions.js";
 import { SYSTEM_MATERIALS_DEFINITIONS } from "./system-materials-actions.js";
@@ -34,14 +45,16 @@ export const platformActions = (): readonly Identity[] => [
   ...SURFACE_ACTION_DEFINITIONS, ...RUNTIME_SETTING_DEFINITIONS, ...PROJECT_WORKSPACE_DEFINITIONS, ...ARTIFACT_ACTIONS, ...SYSTEM_MATERIALS_DEFINITIONS,
   ...PROJECT_GUIDANCE_DEFINITIONS, ...CHARACTERS_ACTIONS, ...HOME_PROVIDER_DEFINITIONS,
   ...Object.values(ASSISTANT_RULE_ACTIONS), ...Object.values(ASSISTANT_FOLLOW_UP_ACTIONS), ...Object.values(ASSISTANT_METHOD_ACTIONS),
-  ...Object.values(ASSISTANT_RUNS_ACTIONS), ...Object.values(assistantThreadActions), assistantRelatedAction,
+  ...Object.values(ASSISTANT_RUNS_ACTIONS), ...Object.values(assistantThreadActions), ...Object.values(assistantScheduledActions), ...Object.values(assistantHandedActions), assistantRelatedAction,
   ...Object.values(ASSISTANT_LINE_ACTIONS), ASSISTANT_TASK_TABLE_ACTION, ...Object.values(computerRecordActions),
 ];
 
 /**
- * Every scene the platform's own providers register, reserved the same way (`ActionService.reserveScenes`): plugins' scenes of one id
- * coexist, each its own (user decision 94), but a plugin cannot register a scene of one of these identities. A platform scene is only
- * ever one of these: one not listed that arrives after a plugin's of its id is refused (`actions.scene_duplicate`) and the plugin's is
- * kept; a platform scene never takes a plugin's back. Read when the Host is constructed, like the actions.
+ * Every judgment use the platform's own providers declare, reserved the same way (`ActionService.reserveJudgmentUses`): plugins' uses of
+ * one id coexist, each its own (user decision 94), but a plugin cannot declare one of these. Read when the Host is constructed, like the
+ * actions.
  */
-export const platformScenes = (): readonly Pick<ActionSceneDefinition, "scene_id" | "version">[] => HOME_SCENES;
+export const platformJudgmentUses = (): readonly string[] => HOME_JUDGMENT_USES.map(use => use.use_id);
+
+/** The same host declarations reserve setting keys at installation and identify them in the live action directory. */
+export const systemSettingOwners = [projectRuntimeSettingOwner, observationSettingOwner, memorySettingOwner, assistantSettingOwner];

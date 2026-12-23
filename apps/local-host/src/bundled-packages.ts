@@ -59,7 +59,7 @@ function readReleaseFile(file: string): string | undefined {
   }
   try {
     const stat = fstatSync(fd);
-    if (!stat.isFile() || stat.size > MAX_PACKAGE_BYTES) throw pluginErrors.package_invalid('随包文件无效');
+    if (!stat.isFile() || stat.size > MAX_PACKAGE_BYTES) throw pluginErrors.package_invalid("Invalid bundled file", { key: "common.error.invalid" });
     return readFileSync(fd, 'utf8');
   } finally { closeSync(fd); }
 }
@@ -78,21 +78,21 @@ export interface BundledRefusal {
   error: ActionError;
 }
 
-const refusal = (error: unknown): ActionError => error instanceof ActionError ? error : pluginErrors.package_invalid(error instanceof Error ? error.message : String(error));
+const refusal = (error: unknown): ActionError => error instanceof ActionError ? error : pluginErrors.package_invalid("Failed to read bundled plugin", { key: "common.error.invalid" });
 
 /** Read and validate each release file independently. */
 export async function readBundledPackages(directory: string): Promise<{ packages: BundledPackage[]; refused: BundledRefusal[] }> {
   const packages: BundledPackage[] = [], refused: BundledRefusal[] = [];
   const folder = await lstat(directory).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return undefined; throw error; });
   if (!folder) return { packages, refused };
-  if (!folder.isDirectory()) return { packages, refused: [{ file: '.', error: pluginErrors.package_invalid('随包插件的位置不是一个目录') }] };
+  if (!folder.isDirectory()) return { packages, refused: [{ file: '.', error: pluginErrors.package_invalid("Bundled plugin location is not a directory", { key: "common.error.invalid" }) }] };
   const files = (await readdir(directory)).sort();
   for (const file of files) {
     try {
       const bundle = parsePluginPackage(JSON.parse(await readRegularFile(path.join(directory, file))));
       const { manifest, localePacks } = readKeptPackage(bundle.payload);
-      if (!declaresOnly(manifest)) throw pluginErrors.declaration_invalid('随安装包带上的内容包只能包含没有代码入口的插件');
-      if (file !== `${manifest.plugin_uuid}.json`) throw pluginErrors.package_invalid(`随包插件的文件要叫 ${manifest.plugin_uuid}.json`);
+      if (!declaresOnly(manifest)) throw pluginErrors.declaration_invalid("Bundled content pack has a code entry", { key: "common.error.invalid" });
+      if (file !== `${manifest.plugin_uuid}.json`) throw pluginErrors.package_invalid("Bundled plugin filename does not match its UUID", { key: "common.error.invalid" });
       packages.push({ file, bundle, manifest, localePacks });
     } catch (error) { refused.push({ file, error: refusal(error) }); }
   }
@@ -102,10 +102,10 @@ export async function readBundledPackages(directory: string): Promise<{ packages
 /** A regular file's text, read without following a link and only within the package limit. */
 async function readRegularFile(location: string): Promise<string> {
   const stat = await lstat(location);
-  if (stat.isSymbolicLink() || !stat.isFile()) throw pluginErrors.package_invalid('随包插件只认普通文件，不认链接或目录');
+  if (stat.isSymbolicLink() || !stat.isFile()) throw pluginErrors.package_invalid("Expected a regular bundled file", { key: "common.error.invalid" });
   const handle = await open(location, constants.O_RDONLY | constants.O_NOFOLLOW);
   try {
-    if ((await handle.stat()).size > MAX_PACKAGE_BYTES) throw pluginErrors.package_invalid('随包插件超过 64 MiB');
+    if ((await handle.stat()).size > MAX_PACKAGE_BYTES) throw pluginErrors.package_invalid("Bundled plugin exceeds 64 MiB", { key: "common.error.invalid" });
     return await handle.readFile('utf8');
   } finally { await handle.close(); }
 }

@@ -1,6 +1,6 @@
 import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
-import { bindKnowledgeImport } from "./import.js";
-import { bindKnowledgePicker } from "./picker.js";
+import { bindKnowledgeImport, bindKnowledgePicker, takePicked } from "./picker.js";
+import { requestTransfer } from "../shell/spatial-transfer.js";
 import { bindKnowledgeSettings } from "./settings-page.js";
 
 const uiText = globalThis.t;
@@ -15,6 +15,10 @@ bindKnowledgePicker();
 document.addEventListener("molis-work:knowledge-picked", event => {
   const detail = (event as CustomEvent<{ request_id?: string; outcome?: string; items?: Array<{ ref: MaterialRef; title: string; hint?: string }> }>).detail;
   if (!detail?.request_id?.startsWith("assistant:") || detail.outcome !== "confirmed" || !detail.items?.length) return;
+  // The chosen pieces fly from the picker into the Assistant's strip (spatial transfer, T-19); the strip's own flight is not shown
+  // for what comes from here (assistant/page-messages.ts).
+  const from = takePicked();
+  if (from) requestTransfer({ from, to: { kind: "assistant-composer" }, count: detail.items.length });
   document.dispatchEvent(new CustomEvent("molis:assistant-open", { detail: { source: { surface: "knowledge", title: uiText.text("workbench.knowledge-entry.project-knowledge") },
     materials: detail.items.map(item => {
       const title = item.hint ? item.title + " · " + item.hint : item.title;

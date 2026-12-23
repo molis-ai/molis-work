@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
-import { createWorkbenchUiHost } from "@molis-ai/molis-work-app-workbench";
 import { goalsRenderers, testGoalUi as test, withGoalLocale } from "./goals-page-mount.js";
-import { GOALS_MOMENTUM_UI_CONTRIBUTION_ID, type GoalsMomentumItem, type GoalsMomentumBoardView } from "@molis-ai/molis-work-plugin-goals";
+import { type GoalsMomentumItem, type GoalsMomentumBoardView } from "@molis-ai/molis-work-plugin-goals";
 import type { GoalRelationRecord } from "@molis-ai/molis-work-plugin-goals/contract";
 import { icon, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { currentLocale } from "@molis-ai/molis-work-app-local-host";
@@ -17,7 +16,6 @@ const relation = (id: string, type: GoalRelationRecord["type"], from: string, to
 const view = (goals: GoalsMomentumItem[], relations: GoalRelationRecord[] = []): GoalsMomentumBoardView => ({ goals, archived_goals: [], trashed_goals: [], snapshot: { relations } });
 
 test("canvas renders provider-to-consumer edges, keeps parent membership separate, and escapes Goal content", () => {
-  assert.ok(createWorkbenchUiHost().list().some(entry => entry.contribution_id === GOALS_MOMENTUM_UI_CONTRIBUTION_ID));
   const consumer = item("APP", 'User "<title>'), provider = item("API"), parent = item("ROOT", "Parent");
   const dependency = relation("app-api", "depends_on", "APP", "API");
   const membership = relation("app-root", "part_of", "APP", "ROOT");

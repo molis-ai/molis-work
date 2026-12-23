@@ -1,32 +1,35 @@
 name: Roadmap panorama
 
 on:
-  pull_request:
-    branches: [main]
-    paths:
-      - 'specs/post-anticorruption-roadmap/**'
-      - 'tooling/roadmap-panorama/**'
-      - '.github/workflows/roadmap-board-sync.yml'
   push:
     branches: [main]
-    paths:
-      - 'specs/post-anticorruption-roadmap/**'
-      - 'tooling/roadmap-panorama/**'
-      - '.github/workflows/roadmap-board-sync.yml'
+  workflow_run:
+    workflows: ['Roadmap PR check']
+    types: [completed]
   schedule:
-    # Refresh the open PR evidence even when the roadmap itself has not changed.
+    # Hourly fallback refresh in case a webhook was missed.
     - cron: '17 * * * *'
   workflow_dispatch:
 
 permissions: {}
 
+# Serialize the entire build -> publish pipeline into one queue.
 concurrency:
-  group: roadmap-panorama-${{ github.event.pull_request.number || 'publish' }}
+  group: roadmap-panorama-publish
   cancel-in-progress: false
 
 jobs:
+  # Build and publish the live panorama from trusted `main` on every push to `main`,
+  # PR lifecycle completion via `workflow_run`, manual dispatch, or the hourly fallback cron.
   build:
-    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
+    if: >-
+      github.event_name == 'schedule' ||
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.event == 'pull_request' &&
+       github.event.workflow_run.conclusion != 'cancelled' &&
+       github.event.workflow_run.conclusion != 'skipped')
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -34,37 +37,67 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          # A queued or retried event must always use the latest merged inputs.
-          ref: ${{ github.event_name == 'pull_request' && github.sha || 'main' }}
+          # Always build from trusted main; PR metadata is read purely as data via GitHub API.
+          ref: main
+          persist-credentials: false
+      - name: Read previous gh-pages status cache (if present)
+        if: github.event_name != 'workflow_dispatch'
+        continue-on-error: true
+        uses: actions/checkout@v6
+        with:
+          ref: gh-pages
+          path: .gh-pages-cache
+          sparse-checkout: status.json
+          sparse-checkout-cone-mode: false
+          fetch-depth: 1
           persist-credentials: false
       - uses: actions/setup-node@v6
         with:
           node-version: 24.15.0
-      - name: Read open and merged pull requests
+      - name: Read open PRs, merged PR numbers, and post-cutoff delivery receipts
         env:
           GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
         run: |
-          gh api --paginate "repos/$GITHUB_REPOSITORY/pulls?state=open&base=main&per_page=100" \
-            --jq '.[] | {number,title,branch:.head.ref,login:.user.login,isDraft:.draft}' > "$RUNNER_TEMP/open-prs.jsonl"
-          # Every PR recorded in the delivery status table must really have reached main.
-          gh api --paginate "repos/$GITHUB_REPOSITORY/pulls?state=closed&base=main&per_page=100" \
-            --jq '.[] | select(.merged_at) | {number}' > "$RUNNER_TEMP/merged-prs.jsonl"
+          cache_args=()
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            cache_args+=(--full-backfill)
+          elif [ -f .gh-pages-cache/status.json ]; then
+            cp .gh-pages-cache/status.json "$RUNNER_TEMP/prev-status.json"
+            cache_args+=(
+              --merged-cache "$RUNNER_TEMP/prev-status.json"
+              --baseline-status "specs/post-anticorruption-roadmap/reference/delivery-status.json"
+            )
+          fi
+          rm -rf .gh-pages-cache
+          python3 -IB tooling/roadmap-panorama/fetch_prs.py \
+            --open "$RUNNER_TEMP/open-prs.jsonl" \
+            --merged-numbers "$RUNNER_TEMP/merged-prs.jsonl" \
+            --merged-receipts "$RUNNER_TEMP/merged-receipts.jsonl" \
+            "${cache_args[@]}"
       - name: Generate and check the site
         run: |
-          sh tooling/roadmap-panorama/render.sh "$RUNNER_TEMP/open-prs.jsonl" "$RUNNER_TEMP/site" "$RUNNER_TEMP/merged-prs.jsonl"
+          sh tooling/roadmap-panorama/render.sh \
+            "$RUNNER_TEMP/open-prs.jsonl" \
+            "$RUNNER_TEMP/site" \
+            "$RUNNER_TEMP/merged-prs.jsonl" \
+            "$RUNNER_TEMP/merged-receipts.jsonl"
           python3 -B -m unittest discover -s tooling/roadmap-panorama -p 'test_*.py'
-          PANORAMA_HTML="$RUNNER_TEMP/site/index.html" node --test tooling/roadmap-panorama/status.test.cjs
+          PANORAMA_HTML="$RUNNER_TEMP/site/index.html" \
+          PANORAMA_STATUS_JSON="$RUNNER_TEMP/site/status.json" \
+          node --test tooling/roadmap-panorama/status.test.cjs
       - uses: actions/upload-artifact@v4
-        if: github.event_name != 'pull_request'
         with:
           name: panorama
-          path: ${{ runner.temp }}/site/index.html
+          path: |
+            ${{ runner.temp }}/site/index.html
+            ${{ runner.temp }}/site/status.json
           if-no-files-found: error
           retention-days: 2
 
   publish:
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     needs: build
+    if: needs.build.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -77,17 +110,40 @@ jobs:
         with:
           name: panorama
           path: ${{ runner.temp }}/panorama
-      - name: Publish the verified HTML and request a Pages build
+      - name: Publish the verified HTML and status.json and request a Pages build
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp "$RUNNER_TEMP/panorama/index.html" index.html
-          git add -- index.html
-          if ! git diff --cached --quiet; then
-            git -c user.name='github-actions[bot]' \
-                -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
-                commit -m 'Refresh roadmap panorama'
-            git push origin HEAD:gh-pages
+          should_commit=$(python3 -IB - "$RUNNER_TEMP/panorama/status.json" status.json <<'PY'
+          import json, os, sys
+
+          new_path, old_path = sys.argv[1], sys.argv[2]
+          if not (os.path.exists('index.html') and os.path.exists(old_path)):
+              print('true')
+              sys.exit(0)
+
+          def semantic(path):
+              with open(path, encoding='utf-8') as f:
+                  data = json.load(f)
+              data.pop('generatedAt', None)
+              return data
+
+          try:
+              print('false' if semantic(new_path) == semantic(old_path) else 'true')
+          except Exception:
+              print('true')
+          PY
+          )
+          if [ "$should_commit" = "true" ]; then
+            cp "$RUNNER_TEMP/panorama/index.html" index.html
+            cp "$RUNNER_TEMP/panorama/status.json" status.json
+            git add -- index.html status.json
+            if ! git diff --cached --quiet; then
+              git -c user.name='github-actions[bot]' \
+                  -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+                  commit -m 'Refresh roadmap panorama'
+              git push origin HEAD:gh-pages
+            fi
           fi
           # Pushes made with GITHUB_TOKEN do not automatically trigger branch Pages builds.
           # A retry after a successful push must also recover a missing or failed deployment.

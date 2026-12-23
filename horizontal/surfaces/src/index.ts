@@ -1,20 +1,16 @@
-export { createSurfaceCorrections, type SurfaceCorrections, type SurfaceCorrectionsSnapshot } from "./corrections.js";
-export { SURFACE_CORRECTIONS_SCHEMA_SQL } from "./schema.js";
 export {
-  HOME_CUSTOM_PAGES_JOURNAL, homeCustomPageJournal, homeCustomPageOwner,
-  HOME_LAYOUT_JOURNAL, homeLayoutJournal, homeLayoutOwner,
-  SURFACE_CONFIG_JOURNAL, surfaceConfigJournal, surfaceConfigOwner,
-} from './replication.js';
-export {
-  createHomeLayouts, HOME_LAYOUTS_SCHEMA_SQL, homeLayoutOf, homeLayoutRowOverridesAsCorrections,
-  type HomeCustomPageBlock, type HomeLayouts, type HomeRowOverride,
-} from "./layout.js";
-export {
-  createHomeCustomPages, HOME_CUSTOM_PAGES_SCHEMA_SQL, homeCustomPageAssetOf,
-  type HomeCustomPageAsset, type HomeCustomPageInput, type HomeCustomPages,
-} from "./custom-pages.js";
+  createHomeCustomPages, createHomeLayouts, createSurfaceCorrections,
+  HOME_CUSTOM_PAGES_JOURNAL, HOME_CUSTOM_PAGES_SCHEMA_SQL,
+  HOME_LAYOUT_JOURNAL, HOME_LAYOUTS_SCHEMA_SQL,
+  homeCustomPageAssetOf, homeCustomPageJournal, homeCustomPageOwner,
+  homeLayoutJournal, homeLayoutOf, homeLayoutOwner, homeLayoutRowOverridesAsCorrections,
+  SURFACE_CONFIG_JOURNAL, SURFACE_CORRECTIONS_SCHEMA_SQL,
+  surfaceConfigJournal, surfaceConfigOwner,
+  type HomeCustomPageAsset, type HomeCustomPageBlock, type HomeCustomPageInput, type HomeCustomPages,
+  type HomeLayouts, type HomeRowOverride,
+  type SurfaceCorrections, type SurfaceCorrectionsSnapshot,
+} from "./stores.js";
+export { surfaceCandidates } from "./operations.js";
 export { SurfaceCompositionService } from "./composition.js";
 export type { SurfaceActionDirectory, SurfaceComposePorts, SurfaceCorrectPorts, SurfaceHomePlugin, SurfaceHomePorts, SurfacePlugin, SurfaceRelation } from "./ports.js";
-
-export { readSurfaceValues, startDeadline as startSurfaceRead } from "./values.js";
-export { isSurfaceFallbackReader, readSurfaceSubject, type SurfaceFallbackProof, type SurfaceSubjectSummary } from "./fallback.js";
+export { isSurfaceFallbackReader, readSurfaceSubject, readSurfaceValues, startDeadline as startSurfaceRead, type SurfaceFallbackProof, type SurfaceSubjectSummary } from "./values.js";

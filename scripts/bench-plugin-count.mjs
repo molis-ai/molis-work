@@ -12,7 +12,7 @@ import { prepareIsolatedTestEnv, testEnvironment } from "./ci-linux-probe/run.mj
 const { values } = parseArgs({ options: { rounds: { type: "string" }, profile: { type: "boolean" } } });
 const rounds = Number(values.rounds ?? (values.profile ? 1 : 5));
 if (!Number.isSafeInteger(rounds) || rounds < 1) throw Error("Expected positive integer --rounds");
-const ids = JSON.parse(readFileSync(new URL("../apps/local-host/dist/builtin-plugins/catalog.json", import.meta.url), "utf8"))
+const ids = JSON.parse(readFileSync(new URL("../apps/local-host/dist/preinstalled-plugins/preinstalled.json", import.meta.url), "utf8")).plugins
   .filter(entry => entry.manifest.runtime?.scope === "home").map(entry => entry.manifest.plugin_uuid);
 
 async function child(env, input) {

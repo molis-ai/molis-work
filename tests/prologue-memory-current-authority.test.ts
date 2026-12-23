@@ -153,7 +153,7 @@ test("append retries retain their operation identity after restart and stale upd
 test("classification, trusted session identity and disabled state survive the public snake-case mapping and restart", async t => {
   const f = await fixture(t);
   const session = await f.adapter.createSession({ project_id: "project-a", plugin_id: "3ac1f500-d636-4911-8038-b509e30ab5e8", install_id: "test-install", actor_id: "alice",
-    title: "Session memory", directory: { canonical_path: f.root, realpath_verified: true } });
+    title: "Session memory" });
   const caller = { ...alice, session_id: session.session_id };
   const meta: AgentMemoryMeta = { kind: "preference", classification: { scenes: ["coding"], lifecycle: "session", extra: { topic: ["format"] } },
     session_ref: { kind: "session", id: session.session_id, revision: 1 }, source: "manual", basis: "explicit",
@@ -202,7 +202,9 @@ test("clearing a fixed preview retries its original references and never deletes
   const retried = await f.bound().clearScope(command);
   assert.deepEqual(retried.items.map(item => item.outcome), ["already-absent"]);
   assert.deepEqual((await f.bound().list(where.scope, where.owner)).map(item => item.memory_id), [later.memory_id]);
-  await assert.rejects(f.bound().clearScope({ ...command, operation_id: "replacement-clear" }), { code: "agent.capability_unavailable" });
+  await assert.rejects(f.bound().clearScope({ ...command, operation_id: "replacement-clear" }), {
+    code: "agent.capability_unavailable", text_key: "workbench.agent-host.error.memory-clear-changed",
+  });
 });
 
 test("MEM-01 a secret anywhere in a write, or content too deep or too large, is refused before anything is stored, even when the App allows the write", async t => {

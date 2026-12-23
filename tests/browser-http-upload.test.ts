@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { handleBrowserHttp } from "@molis-ai/molis-work-app-local-host";
+import { browserTransport } from "./fixtures/surface-transport.js";
 
 /** The side panel browser's file upload (`/api/browser/upload`): the files the person picked reach the page's chooser under their own names. */
 
@@ -43,5 +44,195 @@ test("C-03/L5: a separator never becomes a path, and a name longer than a file s
   assert.deepEqual((await separated.json() as { chosen: string[] }).chosen, [".._escape.txt"], "the separator is replaced, nothing is cut");
   const refused = await upload([{ name: `${"名".repeat(100)}.txt`, text: "x" }]);
   assert.equal(refused.status, 400, "304 bytes is past what a file system names");
+  const body = await refused.json() as { code: string; text_key: string };
+  assert.equal(body.code, "browser.invalid");
+  assert.equal(body.text_key, "workbench.desktop-shelf.invalid-filename");
   assert.equal(chosen.length, 1, "nothing reaches the page for the refused upload");
+});
+
+test("F1: a download that cannot be read, or that the page stops taking, ends that answer and never the Host", async t => {
+  const root = mkdtempSync(path.join(tmpdir(), "browser-download-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  // What the disk holds for a finished download: a folder in its place fails on the first read; the other is a large file.
+  mkdirSync(path.join(root, "unreadable-file"));
+  writeFileSync(path.join(root, "large-file"), Buffer.alloc(32 * 1024 * 1024, 1));
+  const page = { download: () => ({ state: "completed", filename: "报告.bin" }) };
+  const browsers = () => ({ existingPage: () => page, downloadPath: (id: string) => path.join(root, id) }) as never;
+  const server = http.createServer((request, response) => {
+    void handleBrowserHttp(request, response, new URL(request.url ?? "/", "http://localhost"), { browsers, projectExists: async () => true });
+  });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise<void>(resolve => { server.closeAllConnections(); server.close(() => resolve()); }));
+  const download = (id: string, signal?: AbortSignal) => fetch(`http://127.0.0.1:${(server.address() as { port: number }).port}/projects/p/api/browser/downloads/${id}`, { signal });
+
+  const refused = await download("unreadable-file");
+  assert.equal(refused.status, 404);
+  assert.equal((await refused.json() as { code: string }).code, "browser.download_missing");
+
+  const leaving = new AbortController(), left = await download("large-file", leaving.signal);
+  await left.body!.getReader().read();
+  leaving.abort();
+
+  const whole = await download("large-file");
+  assert.equal(whole.headers.get("content-disposition"), `attachment; filename*=UTF-8''${encodeURIComponent("报告.bin")}`);
+  assert.equal((await whole.arrayBuffer()).byteLength, 32 * 1024 * 1024);
+});
+
+test("P2-02: /api/browser/sites and /api/browser/assistant preserve 413/400/500 statuses and structured error codes", async t => {
+  let failSet: Error | null = null;
+  const sites = {
+    assistantEnabled: true,
+    setAssistantEnabled() {},
+    list: () => [],
+    set: () => {
+      if (failSet) throw failSet;
+      return [];
+    },
+  };
+  const server = http.createServer(async (request, response) => {
+    const handled = await handleBrowserHttp(request, response, new URL(request.url ?? "/", "http://localhost"), {
+      browsers: () => { throw new Error("unused"); },
+      projectExists: async () => true,
+      sites: sites as never,
+    });
+    if (!handled) { response.writeHead(404); response.end(); }
+  });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise<void>(resolve => server.close(() => resolve())));
+  const origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  const post = async (route: string, body: unknown) => {
+    const res = await fetch(`${origin}${route}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    return { status: res.status, body: await res.json() as Record<string, unknown> };
+  };
+
+  // Oversized body (> 10_000 bytes) keeps 413 actions.input_too_large instead of flattening to codeless 400.
+  const oversizedSite = await post("/api/browser/sites", { scope: "https://example.com", decision: "allow", pad: "a".repeat(10_500) });
+  assert.equal(oversizedSite.status, 413);
+  assert.equal(oversizedSite.body.code, "actions.input_too_large");
+
+  // Invalid decision / malformed scope returns structured 400 actions.input_invalid.
+  const badDecision = await post("/api/browser/sites", { scope: "https://example.com", decision: "maybe" });
+  assert.equal(badDecision.status, 400);
+  assert.equal(badDecision.body.code, "actions.input_invalid");
+  assert.equal(badDecision.body.text_key, "common.error.invalid");
+
+  const badScope = await post("/api/browser/sites", { scope: "https://example.com/with/path", decision: "allow" });
+  assert.equal(badScope.status, 400);
+  assert.equal(badScope.body.code, "actions.input_invalid");
+  assert.equal(badScope.body.text_key, "workbench.browser.error.site-address");
+
+  // Unexpected internal failure stays 500 with actions.execution_failed and never leaks raw paths.
+  failSet = new Error("SQLITE_BUSY: /Users/secret/home.db");
+  const failedSite = await post("/api/browser/sites", { scope: "https://example.com", decision: "allow" });
+  failSet = null;
+  assert.equal(failedSite.status, 500);
+  assert.equal(failedSite.body.code, "actions.execution_failed");
+  assert.ok(!String(failedSite.body.error).includes("/Users/secret"));
+
+  // /api/browser/assistant also preserves 413 actions.input_too_large instead of swallowing body errors into 400.
+  const oversizedAssistant = await post("/api/browser/assistant", { enabled: true, pad: "b".repeat(1_500) });
+  assert.equal(oversizedAssistant.status, 413);
+  assert.equal(oversizedAssistant.body.code, "actions.input_too_large");
+});
+
+/** The real browser host and page on a protocol peer, and the uploads and downloads of its temporary Home. */
+async function privateCopies(t: test.TestContext) {
+  const f = await browserTransport(t), uploads = f.host.uploadsRoot, downloads = path.join(path.dirname(uploads), "downloads");
+  const server = http.createServer((request, response) => {
+    void handleBrowserHttp(request, response, new URL(request.url ?? "/", "http://localhost"), { browsers: () => f.host, projectExists: async () => true });
+  });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise<void>(resolve => server.close(() => resolve())));
+  const until = async (done: () => boolean, what: string) => {
+    for (const deadline = Date.now() + 5_000; !done();) {
+      if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}`);
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+  };
+  /** The page asks for a file; the id the panel answers with. */
+  const ask = async () => {
+    await f.page.ensure();
+    f.chooser();
+    await until(() => f.page.snapshot().file_chooser !== null, "the file chooser");
+    return f.page.snapshot().file_chooser!.id;
+  };
+  const upload = async (chooserId: string, files: { name: string; data: string }[]) => (await fetch(`http://127.0.0.1:${(server.address() as { port: number }).port}/projects/project/api/browser/upload`, {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ chooser_id: chooserId, files }) })).status;
+  /** The copy the page was handed. */
+  const given = () => (f.frames.filter(frame => frame.method === "DOM.setFileInputFiles").at(-1)!.params.files as string[])[0]!;
+  return { ...f, uploads, downloads, until, ask, upload, given };
+}
+const contract = [{ name: "合同.txt", data: Buffer.from("私人文件").toString("base64") }];
+
+test("F4: a copy the page does not take is removed at once, for a changed chooser and for an upload over the limit", { timeout: 60_000 }, async t => {
+  const f = await privateCopies(t), chooser = await f.ask();
+  assert.equal(await f.upload("another-chooser", contract), 409);
+  assert.deepEqual(readdirSync(f.uploads), []);
+  assert.equal(await f.upload(chooser, [...contract, { name: "large.bin", data: Buffer.alloc(64 * 1024 * 1024).toString("base64") }]), 409);
+  assert.deepEqual(readdirSync(f.uploads), [], "the files written before the limit was reached are removed too");
+  assert.equal(await f.upload(chooser, contract), 200, "the chooser is still open for a smaller choice");
+  assert.equal(readFileSync(f.given(), "utf8"), "私人文件");
+});
+
+test("F4: a copy the page took lasts as long as that page, and goes with it, with the browser, and with the Host", { timeout: 60_000 }, async t => {
+  const f = await privateCopies(t);
+  assert.equal(await f.upload(await f.ask(), contract), 200);
+  const first = f.given(), owner = (await f.page.ensure()).targetId;
+  await f.page.navigate("https://example.com/sent");
+  assert.ok(existsSync(first), "a form still sending the file as the page moves on can read it");
+  f.event("Target.targetDestroyed", { targetId: "some-other-page" });
+  f.event("Target.targetDestroyed", { targetId: owner });
+  await f.until(() => !existsSync(first), "the closed page's copy to be removed");
+
+  assert.equal(await f.upload(await f.ask(), contract), 200);
+  const second = f.given();
+  (await f.host.browser()).child.kill("SIGKILL");
+  await f.until(() => !existsSync(second), "the crashed browser's copy to be removed");
+
+  assert.equal(await f.upload(await f.ask(), contract), 200);
+  const third = f.given();
+  assert.ok(existsSync(third));
+  await f.host.close();
+  assert.equal(existsSync(third), false);
+  assert.deepEqual(readdirSync(f.uploads), []);
+});
+
+test("F4: starting the browser clears what an earlier run left, keeps a download that can still be opened, and follows no link out", { timeout: 60_000 }, async t => {
+  const f = await privateCopies(t), outside = mkdtempSync(path.join(tmpdir(), "browser-outside-"));
+  t.after(() => rmSync(outside, { recursive: true, force: true }));
+  writeFileSync(path.join(outside, "own.txt"), "the person's own file");
+  mkdirSync(path.join(f.uploads, "left-over"), { recursive: true });
+  writeFileSync(path.join(f.uploads, "left-over", "合同.txt"), "x");
+  symlinkSync(outside, path.join(f.uploads, "link"));
+  mkdirSync(f.downloads, { recursive: true });
+  writeFileSync(path.join(f.downloads, "earlier-download"), "x");
+  symlinkSync(path.join(outside, "own.txt"), path.join(f.downloads, "file-link"));
+  const target = (await f.page.ensure()).targetId;
+  assert.deepEqual([readdirSync(f.uploads), readdirSync(f.downloads)], [[], []]);
+  assert.equal(readFileSync(path.join(outside, "own.txt"), "utf8"), "the person's own file");
+
+  // The browser starts again within the same Host: the page still offers the finished download, and nothing offers the broken-off one.
+  for (const guid of ["finished-guid", "broken-off-guid"]) {
+    f.event("Browser.downloadWillBegin", { frameId: target, guid, suggestedFilename: "报告.pdf" });
+    writeFileSync(path.join(f.downloads, guid), guid);
+  }
+  f.event("Browser.downloadProgress", { guid: "finished-guid", state: "completed", receivedBytes: 1, totalBytes: 1 });
+  await f.until(() => f.page.download("finished-guid")?.state === "completed" && !!f.page.download("broken-off-guid"), "the downloads to be known");
+  await f.host.restart();
+  await f.page.ensure();
+  assert.deepEqual(readdirSync(f.downloads), ["finished-guid"]);
+});
+
+test("F4: a temporary directory that is itself a link is left alone, with everything behind it", { timeout: 60_000 }, async t => {
+  const f = await privateCopies(t), outside = mkdtempSync(path.join(tmpdir(), "browser-outside-"));
+  t.after(() => rmSync(outside, { recursive: true, force: true }));
+  writeFileSync(path.join(outside, "own.txt"), "the person's own file");
+  mkdirSync(path.dirname(f.uploads), { recursive: true });
+  for (const directory of [f.uploads, f.downloads]) symlinkSync(outside, directory);
+  await f.page.ensure();
+  assert.deepEqual(readdirSync(outside), ["own.txt"]);
 });

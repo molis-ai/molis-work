@@ -1,8 +1,9 @@
 import { arraySchema, objectSchema, serviceAction, type ServiceCall } from "@molis-ai/molis-work-plugin-sdk";
+import { externalDocumentErrors, isHost, record, string, type DocumentLocation, type DocumentRequests, type DocumentSourceReading } from "../document-import.js";
+import { catalogFallback } from "../fallback-text.js";
 import type { ServiceActions } from "../service-actions.js";
-import { accessFailures, cursor, str } from "./action-helpers.js";
+import { accessFailures, cursor, jsonContentTypeHeader as headers, segment, str, stringSchema as text } from "./action-helpers.js";
 
-const text = { type: "string" } as const;
 const code = { type: "integer" } as const;
 const chat = objectSchema({ chat_id: str, name: text });
 const message = objectSchema({ message_id: str, msg_type: str, body: objectSchema({ content: text }), create_time: str });
@@ -10,19 +11,24 @@ const content = objectSchema({ content: text });
 const receipt = objectSchema({ message_id: str });
 const document = objectSchema({ document_id: str });
 const fields = { msg_type: { type: "string", const: "text" }, content: str } as const;
-const headers = { "content-type": "application/json" };
-const definite_failures = { ...accessFailures, 99991672: "scope_required" } as const;
+const definite_failures = { ...accessFailures, 99991661: "reauth_required", 99991663: "reauth_required", 99991672: "scope_required", 99991679: "forbidden" } as const;
 const send = { method: "POST", path: "/open-apis/im/v1/messages?receive_id_type=chat_id", definite_failures } as const;
 const reply = { method: "POST", path: "/open-apis/im/v1/messages/{message_id}/reply", definite_failures } as const;
 const create = { method: "POST", path: "/open-apis/docx/v1/documents", definite_failures } as const;
 const scopes = ["im:message:send_as_bot"];
+
+function readFailure(status: number) {
+  if (status === 99991672) return "scope_required";
+  if (status === 99991661 || status === 99991663) return "reauth_required";
+  return "upstream";
+}
 
 async function list<S extends typeof chat | typeof message>(path: string, params: URLSearchParams, item: S, { request, cursor, refuse }: ServiceCall) {
   const position = cursor.read();
   if (position) params.set("page_token", position);
   const page = objectSchema({ items: arraySchema(item), has_more: { type: "boolean" }, page_token: text }, ["items", "has_more"]);
   const { data } = await request(params.size ? path + "?" + params : path, { response: objectSchema({ code, data: page }, ["code"]) });
-  if (data.code !== 0 || !data.data) return refuse(data.code === 99991672 ? "scope_required" : "upstream");
+  if (data.code !== 0 || !data.data) return refuse(readFailure(data.code));
   const { items, page_token, has_more } = data.data;
   if (has_more && !page_token) return refuse("upstream");
   return { items, next_cursor: has_more && page_token ? cursor.next(page_token) : null };
@@ -54,11 +60,11 @@ export function chatAndDocs(service_id: "feishu" | "lark", createScope: string,
 
   const read = serviceAction(service_id + ".document.read", {
     ...words.read, account, effect: "read",
-    input: objectSchema({ document_id: str }), output: content,
+    input: objectSchema({ document_id: segment }), output: content,
   }, async ({ document_id }, { request, refuse }) => {
     const { data } = await request(`/open-apis/docx/v1/documents/${encodeURIComponent(document_id)}/raw_content`,
       { response: objectSchema({ code, data: content }, ["code"]) });
-    if (data.code !== 0 || !data.data) return refuse(data.code === 99991672 ? "scope_required" : "upstream");
+    if (data.code !== 0 || !data.data) return refuse(readFailure(data.code));
     return { content: data.data.content };
   });
 
@@ -69,7 +75,7 @@ export function chatAndDocs(service_id: "feishu" | "lark", createScope: string,
 
   const respond = serviceAction(service_id + ".message.reply", {
     ...words.reply, account: { ...account, scopes, send: reply }, effect: "external_send",
-    input: objectSchema({ message_id: str, ...fields }), output: receipt,
+    input: objectSchema({ message_id: segment, ...fields }), output: receipt,
   }, ({ message_id, ...input }, call) => deliver(reply.path, input, call));
 
   const add = serviceAction(service_id + ".document.create", {
@@ -83,4 +89,43 @@ export function chatAndDocs(service_id: "feishu" | "lark", createScope: string,
   });
 
   return { actions: [chats, history, read, post, respond, add], additional_scopes: [...scopes, createScope], scope_upgrade: "reconnect" };
+}
+
+const RESOURCE_ID = /^[A-Za-z0-9_-]{10,128}$/u;
+
+async function feishuDocument(source: "feishu" | "lark", reference: DocumentLocation, reader: DocumentRequests) {
+  const origin = source === "feishu" ? "https://open.feishu.cn" : "https://open.larksuite.com";
+  let id = reference.id;
+  if (reference.wiki) {
+    const result = await reader.json(`${origin}/open-apis/wiki/v2/spaces/get_node?token=${encodeURIComponent(id)}`);
+    const node = record(record(result.data).node);
+    if (node.obj_type !== "docx") throw externalDocumentErrors.unsupported_document("Wiki node is not a docx document", { key: source === "feishu" ? "feishu.import.error.unsupported" : "lark.import.error.unsupported" });
+    id = string(node.obj_token);
+    if (!RESOURCE_ID.test(id)) throw externalDocumentErrors.provider("Invalid wiki document token", { key: "common.error.upstream" });
+  }
+  const page = await reader.json(`${origin}/open-apis/docx/v1/documents/${id}`);
+  const document = record(record(page.data).document);
+  if (string(document.document_id) !== id) throw externalDocumentErrors.provider("Document ID does not match the requested document", { key: "common.error.upstream" });
+  const body = await reader.json(`${origin}/open-apis/docx/v1/documents/${id}/raw_content`);
+  if (typeof record(body.data).content !== "string") throw externalDocumentErrors.provider("Document response has no body text", { key: "common.error.upstream" });
+  return {
+    source_id: id,
+    title: string(document.title).trim() || catalogFallback(source === "feishu" ? "catalog.fallback.feishu-document" : "catalog.fallback.lark-document"),
+    content: string(record(body.data).content),
+    format: "text" as const,
+    warnings: [{ key: "common.import.warning-lark-snapshot" }],
+  };
+}
+
+/** A Feishu or Lark document: a docx link, or a wiki link whose node holds one, read as its raw text. */
+export function larkDocuments(source: "feishu" | "lark"): DocumentSourceReading {
+  return {
+    locate(host, path) {
+      const validHost = source === "feishu"
+        ? isHost(host, "feishu.cn") : isHost(host, "larksuite.com") || isHost(host, "larkoffice.com");
+      const matched = /^\/(docx|wiki)\/([A-Za-z0-9_-]{10,128})$/u.exec(path);
+      return validHost && matched ? { id: matched[2]!, wiki: matched[1] === "wiki" } : null;
+    },
+    read: (location, reader) => feishuDocument(source, location, reader),
+  };
 }

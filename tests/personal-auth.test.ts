@@ -25,7 +25,7 @@ test('LOGIN-01 rejects a verified view for another user or login session before 
  await auth.begin(config.productOrigin+'/account/callback');
  const tx=await auth.authentication.create({purpose:'LOGIN',method:'EMAIL_PASSWORD'},control);
  await auth.authentication.submit(tx.handle,{step:'PASSWORD_LOGIN',email:'alice@example.test',password:'synthetic-fixture-password'},control);
- const {account}=await auth.authentication.submit(tx.handle,{step:'COMPLETE'},control);
+ const {account}=await auth.authentication.submit(tx.handle,{step:'COMPLETE'},control) as {account?: import("@molis-ai/molis-work-contracts/services/account").AccountView};
  assert.ok(account?.state==='AUTHENTICATED');
  const before=[...values];
  await assert.rejects(auth.adoptLogin(false,{...account,user:{...account.user,userId:'someone-else'}}),{code:'account.forbidden'});

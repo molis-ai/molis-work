@@ -1,4 +1,4 @@
-import { HOST_CODE_OWNERS, registerHostCode } from "@molis-ai/molis-work-app-local-host";
+import { HOST_CODE_OWNERS, PREINSTALLED_LIST } from "@molis-ai/molis-work-app-local-host";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -15,9 +15,15 @@ import { ActionError as m_in_process_host_ActionError } from "@molis-ai/molis-wo
 import { withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work-app-desktop";
 import { MolisWorkLocalHost, molisWorkHostProjectReference, runningPluginPlatform } from "@molis-ai/molis-work-app-local-host";
 import { homeProbePlugin, probePlugin } from "./fixtures/probe-plugin.js";
+import { preinstalled } from "./fixtures/preinstalled-fixture.js";
+import { listedPackage, ownersOf } from "./fixtures/isolated-host.js";
 
-// BL-588, S-75 ⑥ (RAC-990～993): code that runs in the Host's process is the Host's own build (the very definitions its code registered), unless the Host's own code admitted that very
-// definition object. The refusal is `plugin.in_process_denied`, before any record, consent or private data, and again before every start.
+// BL-588, S-75 ⑥ (RAC-990～993): no code runs in the Host's process unless the Host's own code admitted that very definition object; the
+// release's preinstalled packages run in the extension process like every package (129-6 ②). The refusal is `plugin.in_process_denied`,
+// before any record, consent or private data, and again before every start.
+
+/** A package the release preinstalls whose Manifest declares no presentation (these Runtimes check none). */
+const LISTED = PREINSTALLED_LIST.find(entry => !entry.manifest.presentation)!;
 
 const code = (expected: string) => (error: unknown) => error instanceof ActionError && error.code === expected;
 
@@ -83,9 +89,11 @@ test("RAC-990 S-75 a Runtime that admits no definition refuses code the Host doe
   assert.deepEqual(h.runtime.list(), []);
 });
 
-test("RAC-990 S-75 the Host's own build, and sandboxed definitions, are not what the rule refuses", () => {
-  const h = observed(new Set());
-  assert.equal(h.runtime.install({ definition: registerHostCode(inProcessDefinition(manifest("2606b0b4-383f-4be2-8ebd-be28265f5cc0"))), deployment: "local" }).install.execution, "host");
+test("RAC-990 S-75 nothing is exempt in the Host's process, a preinstalled plugin included; the release's own package and sandboxed definitions are not what the rule refuses", () => {
+  const h = observed(new Set()), before = h.snapshot();
+  assert.throws(() => h.runtime.install({ definition: inProcessDefinition(LISTED.manifest), deployment: "local" }), code("plugin.id_namespace_conflict"));
+  assert.deepEqual(h.snapshot(), before, "a refusal leaves no install, consent or effect");
+  assert.equal(h.runtime.install({ definition: preinstalled(inProcessDefinition(LISTED.manifest)), deployment: "local" }).install.execution, "sandbox");
   assert.equal(h.runtime.install({ definition: sandboxedDefinition(manifest("bd6899d5-6347-48e4-9e31-470ff3492e16")), deployment: "local", grants: [] }).install.execution, "sandbox");
 });
 
@@ -135,12 +143,12 @@ test("RAC-992 S-75 a live instance is rechecked when it is started again, and wi
   assert.equal(h.runtime.contribution(install.install_id), null, "its contribution is withdrawn");
 });
 
-test("RAC-996 S-75 a start entry the Host's code did not register runs nowhere in a strict Runtime; the Host's build and an admitted fixture do", async () => {
-  const forgotten = inProcessDefinition(manifest("5f676660-fbad-4136-8448-4f3c026b8579")), shipped = inProcessDefinition(manifest("d816edfb-1ff5-4964-bb10-5e9ffe1f0617"));
+test("RAC-996 S-75 a start entry the Host's code did not admit runs nowhere in a strict Runtime; the release's own package and an admitted fixture do", async () => {
+  const forgotten = inProcessDefinition(manifest("5f676660-fbad-4136-8448-4f3c026b8579")), shipped = listedPackage(inProcessDefinition(manifest("d816edfb-1ff5-4964-bb10-5e9ffe1f0617")));
   const fixture = inProcessDefinition(manifest("da452664-b412-41d7-8d1e-4f9e1282fdde"));
-  const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { owners: HOST_CODE_OWNERS, inProcess: { admit: new Set([fixture]) } });
+  const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { owners: ownersOf([shipped]), inProcess: { admit: new Set([fixture]) } });
   const supervisor = new PluginSupervisor(runtime);
-  const report = await supervisor.start([{ definition: forgotten }, { definition: registerHostCode(shipped) }, { definition: fixture }]);
+  const report = await supervisor.start([{ definition: forgotten }, { definition: shipped, grants: [] }, { definition: fixture }]);
   assert.deepEqual(report.running.sort(), ["d816edfb-1ff5-4964-bb10-5e9ffe1f0617", "da452664-b412-41d7-8d1e-4f9e1282fdde"]);
   assert.deepEqual(report.failed.map(state => [state.plugin_id, state.code]), [["5f676660-fbad-4136-8448-4f3c026b8579", "plugin.in_process_denied"]]);
   assert.deepEqual(runtime.list().filter(record => record.plugin_id === "5f676660-fbad-4136-8448-4f3c026b8579"), [], "nothing of it was installed");

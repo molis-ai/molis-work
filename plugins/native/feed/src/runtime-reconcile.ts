@@ -4,8 +4,8 @@ import type { PluginBackgroundClient, PluginJobControl, PluginJobDeclaration } f
 import type { PluginConnectionsClient } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import type { FeedApplication } from "./application.js";
 import { sourceDeletedAt } from "./contract/sources.js";
-import { connectorSlotOf } from "./integration-key.js";
-import { keptProjectBodyPages } from "./history-pages.js";
+import { connectorSlotOf } from "./helpers.js";
+import { keptProjectBodyPages } from "./source-history.js";
 
 // What a Runtime Feed sets right on its own, without a caller (FI-4 step 4e-2f, RAC-493 and RAC-518 of
 // specs/archive/repository-anti-corruption/slices/feed-inbox-home-reference-ledger.md): the stored state of its account sources follows the account the
@@ -13,7 +13,7 @@ import { keptProjectBodyPages } from "./history-pages.js";
 // Both run in a job the installation keeps, because nothing else of an installation runs without a call: the platform's account and ledger
 // services answer a call or a kept job.
 
-export const FEED_RECONCILE_JOB = "feed-reconcile";
+const FEED_RECONCILE_JOB = "feed-reconcile";
 export const feedReconcileJob: PluginJobDeclaration = {
   job_id: FEED_RECONCILE_JOB,
   reason: "让账号来源的状态跟上你的账号，并让证据账本记全这个空间留着的正文",
@@ -59,7 +59,7 @@ export function createConnectionWatch() {
     enqueueHold(groups: readonly FeedReconcileHoldGroup[]): Promise<void> {
       if (groups.length === 0) return Promise.resolve();
       if (stopped) {
-        return Promise.reject(new ActionError("actions.cancelled", "Feed 正文引用登记已停止"));
+        return Promise.reject(new ActionError("actions.cancelled", "Feed body registration stopped", { text_key: "common.error.cancelled" }));
       }
       return new Promise<void>((resolve, reject) => {
         pendingHolds.push({ groups, resolve, reject });
@@ -144,7 +144,7 @@ export interface FeedReconcilePorts {
  * active source to `disconnected`, a usable one gives it back; a paused source stays paused, and a source with no account is left to the
  * sync, which tells the person. Correctness never rests on this: a pull asks the account again before it reads or writes anything.
  */
-export async function refreshAccountSourceStates(ports: FeedReconcilePorts, control: PluginJobControl): Promise<number> {
+async function refreshAccountSourceStates(ports: FeedReconcilePorts, control: PluginJobControl): Promise<number> {
   const { feed, projectId, connections } = ports;
   if (!connections) return 0;
   let changed = 0;
@@ -202,10 +202,10 @@ async function drainPendingHolds(
     try {
       control.assert_authority_current();
       if (control.signal.aborted) {
-        throw new ActionError("actions.cancelled", "Feed 正文引用登记已取消");
+        throw new ActionError("actions.cancelled", "Feed body registration cancelled", { text_key: "common.error.cancelled" });
       }
       if (!ports.hold) {
-        throw new ActionError("actions.dependency_missing", "Feed 需要 evidence:collect 才能登记同步正文");
+        throw new ActionError("actions.dependency_missing", "Feed needs evidence:collect to hold synced bodies", { text_key: "common.error.unavailable" });
       }
       for (const group of request.groups) {
         if (group.refs.length === 0) continue;
@@ -261,7 +261,7 @@ export function keepFeedReconcile(
     // What the job uses is not allowed (the person turned the account use off, or never agreed to it; batch 113 P3): Feed runs without the
     // job, as a revocation would stop it, and a sync's body hold is refused at once instead of waiting for a job that never runs.
     if ((error as { code?: unknown }).code !== "plugin.grant_denied") throw error;
-    watch.failPendingHolds(new ActionError("actions.cancelled", "Feed 正文引用登记已停止"));
+    watch.failPendingHolds(new ActionError("actions.cancelled", "Feed body registration stopped", { text_key: "common.error.cancelled" }));
   }
 }
 
@@ -296,7 +296,7 @@ function keepReconcileJob(
         }
       }
     } finally {
-      watch.failPendingHolds(new ActionError("actions.cancelled", "Feed 正文引用登记已停止"));
+      watch.failPendingHolds(new ActionError("actions.cancelled", "Feed body registration stopped", { text_key: "common.error.cancelled" }));
     }
   });
 }

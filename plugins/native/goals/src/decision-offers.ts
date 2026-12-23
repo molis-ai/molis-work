@@ -1,18 +1,47 @@
+import { ActionError, type ActionCallContext, type ActionHandlerBinding, bindActionHandler, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { goalEventTrustedAuthoritySources, type GoalAcceptanceReading, type GoalEventTrustedAuthority, type GoalEventDecisionRequestView, type GoalEventStateView } from "./contract/goals.js";
+import { bindPreparedGoalAction, isDirectGoalHuman } from "./action-schema.js";
+import { goalEntryActions, type treeDecideInputSchema } from "./contract/goal-actions.js";
+import type { GoalEventApplication } from "./goal-event-application.js";
 import { createHash } from "node:crypto";
-import { ActionError, bindActionHandler, type ActionHandlerBinding, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { TrustedReviewOffer } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import type { ReviewTarget } from "@molis-ai/molis-work-contracts/platform/ui";
 import { canonicalJsonText, isRecord } from "@molis-ai/molis-work-plugin-sdk";
-import { goalEntryActions, type treeDecideInputSchema } from "./contract/goal-actions.js";
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { GoalTreeProposalRecord } from "./contract/governance-collaboration.js";
-import type { GoalEventDecisionRequestView, GoalEventStateView } from "./contract/goals.js";
+
+export const goalDecisionAction = goalEntryActions.decide;
+
+function authority(caller: ActionCallContext): GoalEventTrustedAuthority {
+  const provenance = caller.user_action;
+  if (!isDirectGoalHuman(caller) || !caller.actor_id.trim()
+    || !provenance?.conversation_ref.trim() || !provenance.message_ref.trim()) {
+    throw new ActionError("goals.event_decision.untrusted_actor", "Decision lacks a verified user or action source", { text_key: "goals.error.decision-person-only" });
+  }
+  const source = goalEventTrustedAuthoritySources.find(value => value === provenance.source);
+  if (!source) {
+    throw new ActionError("goals.event_decision.runtime_dialogue_not_user", "A model conversation cannot authorize a decision", { text_key: "goals.error.decision-person-only" });
+  }
+  return { actor_id: caller.actor_id, actor_kind: "user", authority_source: source,
+    conversation_ref: provenance.conversation_ref, message_ref: provenance.message_ref };
+}
+
+export function createGoalDecisionActionHandler(events: GoalEventApplication, projectId: string): ActionHandlerBinding {
+  return { ...bindPreparedGoalAction(goalDecisionAction, (input, caller, acceptance?: GoalAcceptanceReading) =>
+    events.recordTrustedDecision({ ...input, project_id: projectId, authority: authority(caller), acceptance })),
+    availability(caller) {
+      try { authority(caller); return { available: true }; }
+      catch (error) { if (error instanceof ActionError) return { available: false, code: error.code, reason: error.message, text_key: error.text_key, text_args: error.text_args }; throw error; }
+    },
+  };
+}
 
 type TreeDraft = InferActionInput<typeof treeDecideInputSchema>;
 type Request = InferActionInput<typeof import("@molis-ai/molis-work-contracts/services/project-approvals").TRUSTED_REVIEW_OWNER_DRAFT_INPUT_SCHEMA>;
 type Owner = ReviewTarget["owner"];
 type Choice = TrustedReviewOffer["request"]["choices"][number];
-const missing = () => new ActionError("actions.missing", "找不到本项目的原目标或待审提案");
-const stale = () => new ActionError("actions.conflict", "目标或提案内容已变化，请刷新后再审");
+const missing = () => new ActionError("actions.missing", "Original goal or pending proposal not found in this project", { text_key: "goals.error.review-missing" });
+const stale = () => new ActionError("actions.conflict", "The goal or proposal changed since review", { text_key: "goals.error.review-stale" });
 const version = (facts: unknown) => createHash("sha256").update(canonicalJsonText(facts, "null")).digest("hex");
 
 export function eventDecisionVersion(state: GoalEventStateView): string {
@@ -28,7 +57,7 @@ export function treeDecisionVersion(proposal: GoalTreeProposalRecord): string {
 
 function option(id: string, label: Choice["label"], available: boolean, accepts: readonly string[] = [], returns: readonly string[] = []): Choice {
   return { id, label, accepts, returns, availability: available ? { available: true }
-    : { available: false, code: "actions.conflict", reason: { literal: "这项决定当前已经不可用" } } };
+    : { available: false, code: "actions.conflict", reason: { key: "goals.error.decision-unavailable" } } };
 }
 
 /**
@@ -56,7 +85,7 @@ function eventOffer(input: Request, readState: (id: string) => GoalEventStateVie
     if (input.request_id !== (draft.request_id ?? draft.idempotency_key)) throw missing();
     const { observed_version: _, ...command } = draft;
     const label = request?.options.find(row => row.option_id === command.selected_option_id)?.label ?? command.conclusion;
-    if (typeof label !== "string" || !label.trim()) throw new ActionError("actions.input_invalid", "请给出本人决定的结论");
+    if (typeof label !== "string" || !label.trim()) throw new ActionError("actions.input_invalid", "Decision conclusion is missing", { text_key: "goals.error.event-decision.conclusion-required" });
     const { requirements, accepts, returns } = draftReview(request, command);
     return { target, request: { summary: request?.question ?? state.intent.title, requirements, approver: { kind: "person" },
       choices: [option("apply", { literal: label }, canDecide && (!!request || !draft.request_id), accepts, returns)], expires_at: null },
@@ -64,20 +93,20 @@ function eventOffer(input: Request, readState: (id: string) => GoalEventStateVie
   }
   if (!request) throw missing();
   const select = request.purpose === "agreement_change" ? [
-    { id: "authorize", label: "批准约定变更", effects: [{ kind: "authorize_agreement_change" }] },
-    { id: "deny", label: "拒绝约定变更", effects: [{ kind: "deny_action", action: request.scope.action ?? "set_agreement" }] },
-  ] : request.options.map(row => ({ id: row.option_id, label: row.label, effects: undefined }));
+    { id: "authorize", labelText: { key: "goals.decision.authorize-agreement" } as Choice["label"], conclusion: tryUiText("goals.decision.authorize-agreement") ?? "Approve agreement change", effects: [{ kind: "authorize_agreement_change" }] },
+    { id: "deny", labelText: { key: "goals.decision.deny-agreement" } as Choice["label"], conclusion: tryUiText("goals.decision.deny-agreement") ?? "Deny agreement change", effects: [{ kind: "deny_action", action: request.scope.action ?? "set_agreement" }] },
+  ] : request.options.map(row => ({ id: row.option_id, labelText: { literal: row.label } as Choice["label"], conclusion: row.label, effects: undefined }));
   // Business options carry words and impact. Only this owner's explicit agreement-change alternatives define their effect.
   const explicitEffects = request.purpose === "agreement_change" || !request.scope.requirement_ids.length && !request.scope.concern_ids.length && !request.scope.action;
   const choices = select.map(row => {
-    const choice = option(row.id, { literal: row.label }, canDecide && explicitEffects);
+    const choice = option(row.id, row.labelText, canDecide && explicitEffects);
     return !canDecide || explicitEffects ? choice : { ...choice, availability: { available: false as const, code: "actions.input_invalid",
-      reason: { literal: "请先选择决定的具体作用范围和效果" } } };
+      reason: { key: "goals.error.decision-scope-and-effect" } } };
   });
   return { target, request: { summary: request.question, requirements: [], approver: { kind: "person" }, choices, expires_at: null },
     commands: explicitEffects ? Object.fromEntries(select.map(row => [row.id, { goal_id: goalId, request_id: request.request_id,
       ...(row.effects ? { effects: row.effects } : { selected_option_id: row.id }),
-      conclusion: row.label, idempotency_key: request.request_id, scope: request.scope }])) : {} };
+      conclusion: row.conclusion, idempotency_key: request.request_id, scope: request.scope }])) : {} };
 }
 
 function treeOffer(input: Request, readProposal: (id: string) => GoalTreeProposalRecord, owner: Owner): TrustedReviewOffer {
@@ -103,16 +132,16 @@ function treeOffer(input: Request, readProposal: (id: string) => GoalTreeProposa
     const accepted = whole ? pending.map(item => item.item_id) : items.filter(row => row?.decision === "confirm").map(row => row.item_id);
     const returned = items.filter(row => row?.decision === "reject" || row?.decision === "revise").map(row => row.item_id);
     return { target, request: { summary: proposal.summary, requirements, approver: { kind: "person" },
-      choices: [option("apply", { literal: whole ? "确认整份目标树提案" : "提交这些条目的决定" },
+      choices: [option("apply", whole ? { key: "goals.decision.confirm-whole-proposal" } : { key: "goals.decision.submit-item-decisions" },
         canDecide && (!whole || pending.length === proposal.items.length), accepted, returned)], expires_at: null },
     commands: { apply: command }, ...(whole ? { whole_choices: ["apply"] } : {}) };
   }
   return { target, round_id: target.version, request: { summary: proposal.summary, requirements, approver: { kind: "person" },
-    choices: [option("confirm", { literal: "确认整份目标树提案" }, canDecide && pending.length === proposal.items.length, pending.map(item => item.item_id)),
-      option("return", { literal: "退回仍未决定的条目" }, canDecide, [], undecided.map(item => item.item_id))], expires_at: null },
+    choices: [option("confirm", { key: "goals.decision.confirm-whole-proposal" }, canDecide && pending.length === proposal.items.length, pending.map(item => item.item_id)),
+      option("return", { key: "goals.decision.return-undecided-items" }, canDecide, [], undecided.map(item => item.item_id))], expires_at: null },
   commands: {
-    confirm: { proposal_id: proposalId, confirm_all_pending: true, reason: "本人确认整份提案", idempotency_key: target.version },
-    return: { proposal_id: proposalId, decisions: undecided.map(item => ({ item_id: item.item_id, decision: "reject", reason: "本人退回条目" })),
+    confirm: { proposal_id: proposalId, confirm_all_pending: true, reason: tryUiText("goals.decision.confirm-whole-reason") ?? "Confirmed whole proposal", idempotency_key: target.version },
+    return: { proposal_id: proposalId, decisions: undecided.map(item => ({ item_id: item.item_id, decision: "reject", reason: tryUiText("goals.decision.return-item-reason") ?? "Returned item" })),
       idempotency_key: target.version },
   }, whole_choices: ["confirm"] };
 }

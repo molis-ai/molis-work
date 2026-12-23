@@ -1,17 +1,20 @@
 import { SHELF_PLUGIN_ID } from "./fixtures/builtin-plugin-uuids.js";
-import { extractMaterial } from "../apps/local-host/dist/material-extraction.js";
+import { extractMaterial } from "@molis-ai/molis-work-service-materials";
+import { openPluginOwnerFiles } from "../apps/local-host/dist/plugin-owner-files.js";
 import assert from "node:assert/strict";
-import { chmod, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
-import { existsSync, readFileSync } from "node:fs";
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { setImmediate } from "node:timers/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { blobFromBytes } from "@molis-ai/molis-work-plugin-sdk";
 import { ownedContribution } from "@molis-ai/molis-work-contracts/platform/ui";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { BASELINE_SKIN, INTERACTION_TEXTURE_STYLES, renderSkinScope } from "@molis-ai/molis-work-design-system";
 import {
+  openShelfService,
   CLIPBOARD_LIMIT,
   SAMPLE_PDF_TEXT,
   isShelfFailure,
@@ -38,16 +41,19 @@ import {
   shelfUiContribution,
   type ShelfListModel,
   type ShelfUiModel,
+  SHELF_OWNER_FILES,
 } from "@molis-ai/molis-work-module-shelf/surface";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { renderMolisWorkWorkbenchStylesheet } from "./workbench-renderer-fixture.js";
+import type { PluginOwnerFilesClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { openTestShelfFiles, openTestShelfStore } from "./shelf-direct-actions.js";
 import { shelfTestAi, shelfTestReceipt } from "./shelf-test-ai.js";
-import { registeredBuiltinText, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-app-local-host";
+import { pluginPackageText } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-host-base";
 import { pagePack, pageText } from "./fixtures/page-text.js";
 
-const shelfWords = registeredBuiltinText(shelfManifest);
+const shelfWords = pluginPackageText(shelfManifest);
 assert.ok(shelfWords);
 const drawShelf = <T>(draw: () => T, locale = "zh"): T => runWithLocale(locale, () => runWithRegisteredText(shelfWords, draw));
 const renderShelfWorkbench = (view: ShelfListModel) => drawShelf(() => drawShelfWorkbench(view));
@@ -127,10 +133,7 @@ test("empty shelf seeds a real extractable sample PDF and keeps origin hash", as
     assert.match(result?.preview_text ?? "", new RegExp(SAMPLE_PDF_TEXT));
     const copy = store.readFile(origin.item_id);
     assert.equal(hashBytes(copy.bytes), origin.origin_hash);
-    const jobRoot = join(home, "plugin-files", "system.shelf", "jobs", job.job_id);
-    assert.equal(existsSync(join(jobRoot, "input", origin.name)), true);
-    assert.equal(existsSync(join(jobRoot, "input", origin.name)), true);
-    assert.equal(existsSync(join(jobRoot, "output", "pdf.md")), true);
+    assert.deepEqual(readdirSync(join(home, "plugin-files", "system.shelf")).sort(), ["catalog.json", "files"], "a run keeps nothing beside the shelf's own copies");
     assert.equal((await store.snapshot()).results[0]?.name, "pdf.md");
   });
 });
@@ -149,13 +152,11 @@ test("admitting a local file copies bytes and refuses to write if the original h
     await writeFile(originPath, createExtractablePdf("changed original"));
     await assert.rejects(
       store.runJob({ recipe: "extract_text", item_id: item.item_id }),
-      (error: unknown) => isShelfFailure(error) && error.code === "shelf.origin_changed",
+      (error: unknown) => isShelfFailure(error) && error.code === "shelf.origin_changed" && error.text_key === "workbench.shelf.error.original-changed",
     );
     await assert.rejects(
       store.runJob({ recipe: "summarize", item_id: item.item_id }),
-      (error: unknown) => isShelfFailure(error)
-        && error.code === "shelf.no_model"
-        && /AI 模型/u.test(error.message),
+      { code: "actions.model_required", text_key: "common.error.model-required", recovery: "open_model_settings" },
     );
   });
 });
@@ -165,7 +166,7 @@ test("a folder over 32 MB is refused whole with a message that says how to split
     const store = openTestShelfStore(home, { extract: extractMaterial });
     const half = Buffer.alloc(16 * 1024 * 1024, 0x61);
     await assert.rejects(store.admitFolder({ name: "big", entries: [{ relative: "a.txt", bytes: half }, { relative: "b.txt", bytes: half }, { relative: "c.txt", bytes: Buffer.from("x") }] }),
-      (error: unknown) => isShelfFailure(error) && error.code === "shelf.too_large" && error.message === "这个文件夹超过 32 MB，请把它拆成几个小一点的文件夹再放进来");
+      (error: unknown) => isShelfFailure(error) && error.code === "shelf.too_large" && error.text_key === "workbench.desktop-shelf.folder-too-large");
     assert.equal((await store.snapshot()).materials.length, 0, "nothing of a refused folder lands on the shelf");
     const fits = await store.admitFolder({ name: "fits", entries: [{ relative: "a.txt", bytes: half }, { relative: "b.txt", bytes: half }] });
     assert.equal(fits.size_bytes, 32 * 1024 * 1024);
@@ -202,7 +203,7 @@ test("F-modules-server-16/17 artifact_source dedupes across empty project_path w
       admit: i => store.admit(i), admitText: (b, t, c) => store.admitText(b, t, c), captureUrl: u => store.captureUrl(u),
       claimOriginal: id => store.claimOriginal(id), admitFolder: i => store.admitFolder(i),
       readChild: (id, r) => store.readChild(id, r), seedSample: () => store.seedSample(), hide: id => store.hide(id),
-      deleteCopy: id => store.deleteCopy(id), runJob: i => store.runJob(i), cancelJob: id => store.cancelJob(id),
+      deleteCopy: id => store.deleteCopy(id), runJob: i => store.runJob(i), tryRecipe: i => store.tryRecipe(i), cancelJob: id => store.cancelJob(id),
       useAsMaterial: id => store.useAsMaterial(id), addClipboard: (b, e) => store.addClipboard(b, e),
       clipboardToMaterial: id => store.clipboardToMaterial(id), deleteClipboard: id => store.deleteClipboard(id),
       writeCopy: (id, t, h) => store.writeCopy(id, t, h), readFile: id => store.readFile(id),
@@ -350,7 +351,7 @@ test("writeCopy edits the shelf copy and leaves the original file hash untouched
   });
 });
 
-test("hide keeps the copy; delete removes the copy and job folder, not the original", async () => {
+test("hide keeps the copy; delete removes the copy, not the original", async () => {
   await withHome(async (home) => {
     const store = openTestShelfStore(home, { extract: extractMaterial });
     const originPath = join(home, "keep-me.md");
@@ -367,14 +368,11 @@ test("hide keeps the copy; delete removes the copy and job folder, not the origi
       mime: "application/pdf",
     });
     const extracted = await store.runJob({ recipe: "extract_text", item_id: source.item_id });
-    const jobRoot = join(home, "plugin-files", "system.shelf", "jobs", extracted.job.job_id);
-    assert.equal(existsSync(jobRoot), true);
     await store.hide(extracted.result!.item_id);
     assert.equal((await store.snapshot()).results.some((entry) => entry.item_id === extracted.result!.item_id), false);
     assert.match(store.readFile(extracted.result!.item_id).bytes.toString("utf8"), /Keep the original where it is/);
     await store.deleteCopy(extracted.result!.item_id);
     assert.equal(existsSync(join(home, "plugin-files", "system.shelf", extracted.result!.relative_path)), false);
-    assert.equal(existsSync(jobRoot), false);
     assert.equal(readFileSync(copyPath, "utf8"), "# original stays\n");
     await store.hide(item.item_id);
     assert.equal((await store.snapshot()).materials.some((entry) => entry.item_id === item.item_id), false);
@@ -395,7 +393,8 @@ test("Shelf UI contribution paints stage folds and DropAgent command chrome", ()
   assert.equal(host.list()[0]?.contribution_id, SHELF_UI_CONTRIBUTION_ID);
   // Shelf has one surface, its tab in the side panel; the work area has no Shelf stage or directory to render.
   for (const surface of ["directory", "workbench"]) {
-    assert.throws(() => host.render({ contribution_id: SHELF_UI_CONTRIBUTION_ID, surface, model: { primitives } }), /不存在/);
+    assert.throws(() => host.render({ contribution_id: SHELF_UI_CONTRIBUTION_ID, surface, model: { primitives } }),
+      { name: "Error", message: new RegExp(`Unknown .*surface ${surface}$`, "u") });
   }
   const side = drawShelf(() => host.render({ contribution_id: SHELF_UI_CONTRIBUTION_ID, surface: "side", model: { primitives } satisfies ShelfUiModel }));
   assert.match(side, /data-shelf-stage-shell/);
@@ -518,7 +517,7 @@ test("Shelf UI contribution paints stage folds and DropAgent command chrome", ()
   assert.match(SHELF_STYLES, /\[aria-disabled="true"\]/);
   assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /application\/x-molis-shelf/);
   assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /data-shelf-act-rule/);
-  assert.ok(clientSays("整理动作"));
+  assert.ok(clientSays("整理做法"));
   assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /data-shelf-confirm-title/);
   assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /is-fail/);
   assert.doesNotMatch(SHELF_CLIENT_FACTORY_SCRIPT, /others\.forEach/);
@@ -534,7 +533,7 @@ test("Shelf UI contribution paints stage folds and DropAgent command chrome", ()
   assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /\/edit/);
   assert.equal(english("正在编辑副本。原文件保持不变。"), "Editing a copy. The original stays unchanged.");
   assert.equal(english("将生成 pdf.md。原文件保持不变。"), "Creates pdf.md. Your original file stays unchanged.");
-  assert.equal(english("整理动作"), "Arrange actions");
+  assert.equal(english("整理做法"), "Arrange recipes");
   assert.equal(english("快捷键"), "Shortcuts");
   assert.equal(english("打开 / 关闭 Shelf"), "Open / close Shelf");
   assert.equal(english("按下…"), "Press…");
@@ -561,7 +560,6 @@ test("Shelf UI contribution paints stage folds and DropAgent command chrome", ()
   assert.doesNotMatch(SHELF_CLIENT_FACTORY_SCRIPT, /shelf-cap/);
   assert.match(SHELF_STYLES, /\.shelf-row \.shelf-when \{[\s\S]*color: var\(--da-faint\)/);
   assert.match(SHELF_STYLES, /\.shelf-row:is\(:hover, :focus-within, \.is-on\):not\(\.is-child\) :is\(\.shelf-when, \.shelf-status, \.shelf-now\)/);
-  assert.match(SHELF_STYLES, /html\[data-resolved-theme="dark"\] \[data-shelf\] \.shelf-paper \{[\s\S]*background: var\(--da-panel\)/);
   assert.match(SHELF_STYLES, /\.shelf-paper:active \{ background: var\(--da-press\); \}/);
   // No work-area stage, so no rule reaches into the workbench's plugin sections or its immersive body.
   assert.doesNotMatch(SHELF_STYLES, new RegExp(String.raw`data-plugin-section="${SHELF_PLUGIN_ID.replace(".", "\\.")}"|body\.immersive-workbench`));
@@ -595,7 +593,7 @@ test("C-04 D-19 Shelf requests only the material capabilities it uses and surfac
   }
   await withHome(async home => {
     const refused = new ActionError("material.source.unavailable", "SOCKS", {
-      kind: "invalid", details: { reason: "proxy_configuration" }, text_key: "common.error.socks-proxy",
+      kind: "unavailable", details: { reason: "proxy_configuration" }, text_key: "common.error.socks-proxy",
     });
     const store = openTestShelfStore(home, { readWebsite: async () => { throw refused; } });
     const before = (await store.snapshot()).materials;
@@ -701,7 +699,9 @@ test("the Shelf plugin routes admit, extract, and do not expose origin paths", a
     headers: headers(),
     body: JSON.stringify({ recipe: "summarize", item_id: first.materials[0]!.item_id }),
   });
-  assert.equal(denied.status, 503, "no model configured is the platform's actions.connection_required, as at Jelly, Todo, Form and Dataset");
+  assert.equal(denied.status, 503);
+  const refusal = await denied.json() as { code: string; text_key: string };
+  assert.deepEqual([refusal.code, refusal.text_key], ["actions.model_required", "common.error.model-required"]);
   const clipResponse = await fetch(`${origin}/api/platform/shelf/clipboard`, {
     method: "POST",
     headers: headers(),
@@ -763,15 +763,27 @@ test("C-08 deleting an edited copy removes the entire files/<item_id> directory 
   });
 });
 
-test("C-08 deleting a material removes associated frozen jobs/*/input directories while keeping surviving results", async () => {
+/** Shelf's files through the Host's own port, which refuses links; the plain test files do not. */
+function realShelfFiles(home: string) {
+  const root = join(home, "plugin-files", "system.shelf");
+  mkdirSync(root, { recursive: true });
+  const port = openPluginOwnerFiles(root, SHELF_OWNER_FILES);
+  const client: PluginOwnerFilesClient = { rootPath: () => root, stat: port.stat, read: port.read, open: port.open, list: port.list, write: async run => run(port) };
+  return { root, client };
+}
+
+/** Every file under the shelf whose bytes are exactly these. */
+function filesHolding(shelfRoot: string, bytes: Uint8Array): string[] {
+  return readdirSync(shelfRoot, { recursive: true, withFileTypes: true }).filter(entry => entry.isFile())
+    .map(entry => join(entry.parentPath, entry.name)).filter(file => readFileSync(file).equals(bytes));
+}
+
+test("C-08 deleting a material leaves no copy of it anywhere: a run reads the shelf's own copy and makes none, and its results survive", async () => {
   await withHome(async (home) => {
     const store = openTestShelfStore(home, { extract: extractMaterial });
     const shelfRoot = join(home, "plugin-files", "system.shelf");
-    const sensitive = await store.admit({
-      filename: "private-doc.pdf",
-      bytes: createExtractablePdf("Confidential material payload."),
-      mime: "application/pdf",
-    });
+    const secret = createExtractablePdf("Confidential material payload.");
+    const sensitive = await store.admit({ filename: "private-doc.pdf", bytes: secret, mime: "application/pdf" });
     const companion = await store.admit({
       filename: "companion.pdf",
       bytes: createExtractablePdf("Companion material payload."),
@@ -779,51 +791,108 @@ test("C-08 deleting a material removes associated frozen jobs/*/input directorie
     });
     const single = await store.runJob({ recipe: "extract_text", item_id: sensitive.item_id });
     const multi = await store.runJob({ recipe: "extract_text", item_ids: [sensitive.item_id, companion.item_id] });
-    const singleJobDir = join(shelfRoot, "jobs", single.job.job_id);
-    const multiJobDir = join(shelfRoot, "jobs", multi.job.job_id);
-    assert.equal(existsSync(join(singleJobDir, "input", sensitive.name)), true);
-    assert.equal(existsSync(join(multiJobDir, "input", sensitive.name)), true);
+    assert.deepEqual(filesHolding(shelfRoot, secret), [join(shelfRoot, sensitive.relative_path)], "two runs made no second copy");
 
     await store.deleteCopy(sensitive.item_id);
     assert.equal(existsSync(join(shelfRoot, "files", sensitive.item_id)), false);
-    assert.equal(existsSync(singleJobDir), false, "single-material job directory must be removed with its frozen input");
-    assert.equal(existsSync(multiJobDir), false, "multi-material job directory referencing the deleted material must be removed");
+    assert.deepEqual(filesHolding(shelfRoot, secret), []);
     assert.match(store.readFile(single.result!.item_id).bytes.toString("utf8"), /Confidential material payload/);
     assert.match(store.readFile(multi.result!.item_id).bytes.toString("utf8"), /Companion material payload/);
     assert.equal(existsSync(join(shelfRoot, companion.relative_path)), true);
   });
 });
 
-test("C-08 cancelling a running job removes jobs/<job_id> and its frozen read-only inputs", async () => {
+test("C-08 cancelling a running job files nothing, and a late answer adds nothing", async () => {
   await withHome(async (home) => {
     const shelfRoot = join(home, "plugin-files", "system.shelf");
     let finish: ((value: { text: string; execution: typeof shelfTestReceipt }) => void) | undefined;
     const ai = shelfTestAi(() => new Promise((resolve) => { finish = resolve; }));
     const store = openTestShelfStore(home, { extract: extractMaterial }, ai);
     const item = await store.admit({ filename: "notes.md", bytes: Buffer.from("Material to cancel"), mime: "text/markdown" });
+    const before = readdirSync(join(shelfRoot, "files"));
     const pending = store.runJob({ recipe: "summarize", item_id: item.item_id });
     for (let i = 0; i < 100 && !finish; i += 1) await setImmediate();
     assert.ok(finish);
     const running = store.snapshot().running_jobs[0]!;
     assert.ok(running);
-    const jobDir = join(shelfRoot, "jobs", running.job_id);
-    assert.equal(existsSync(join(jobDir, "input", item.name)), true);
 
     const cancelled = await store.cancelJob(running.job_id);
     assert.equal(cancelled.status, "cancelled");
-    assert.equal(existsSync(jobDir), false, "cancelled job directory must be removed immediately");
     finish({ text: "late output", execution: shelfTestReceipt });
     await assert.rejects(pending, (error: unknown) => isShelfFailure(error) && error.code === "shelf.cancelled");
-    assert.equal(existsSync(jobDir), false);
+    assert.deepEqual(readdirSync(join(shelfRoot, "files")), before);
+    assert.equal(store.snapshot().results.length, 0);
+    await store.deleteCopy(item.item_id);
   });
 });
 
-test("C-08 local-mode bounded garbage collector reclaims orphaned files, obsolete versions, and orphaned/stale jobs against catalog", async () => {
+test("C-08 a run goes on reading the version it started from: an edit and the collector leave it alone until the run ends", async () => {
   await withHome(async (home) => {
     const shelfRoot = join(home, "plugin-files", "system.shelf");
-    let finishLive: ((value: { text: string; execution: typeof shelfTestReceipt }) => void) | undefined;
-    const ai = shelfTestAi(() => new Promise((resolve) => { finishLive = resolve; }));
-    const store = openTestShelfStore(home, { extract: extractMaterial }, ai);
+    const started = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+    let seen = "";
+    const ai = shelfTestAi(async input => {
+      started.resolve(); await release.promise;
+      seen = Buffer.from(input.files.read(input.sources[0]!.relative_path)!).toString("utf8");
+      return { text: "summary", execution: shelfTestReceipt };
+    });
+    const store = openTestShelfStore(home, {}, ai);
+    const item = await store.admit({ filename: "draft.md", bytes: Buffer.from("as it was"), mime: "text/markdown" });
+    const pending = store.runJob({ recipe: "summarize", item_id: item.item_id });
+    await started.promise;
+    await store.writeCopy(item.item_id, "edited meanwhile", hashBytes(Buffer.from("as it was")));
+    await store.collectGarbage();
+    assert.equal(existsSync(join(shelfRoot, item.relative_path)), true, "the collector keeps what the run reads");
+    await assert.rejects(store.deleteCopy(item.item_id), { code: "shelf.busy" });
+    release.resolve();
+    assert.equal((await pending).job.status, "succeeded");
+    assert.equal(seen, "as it was");
+    assert.equal(store.readFile(item.item_id).bytes.toString("utf8"), "edited meanwhile");
+    await store.collectGarbage();
+    assert.equal(existsSync(join(shelfRoot, item.relative_path)), false, "and reclaims it once the run is over");
+  });
+});
+
+test("an answer already paid for is filed on a second attempt when the catalog could not be saved, once and without a leftover", async () => {
+  await withHome(async (home) => {
+    const files = openTestShelfFiles(home);
+    let failing = false;
+    const flaky: PluginOwnerFilesClient = { ...files, write: run => files.write(writer => run({ ...writer, replaceFileAtomic(relative, bytes) {
+      if (failing && relative === "catalog.json") { failing = false; throw new Error("disk full"); }
+      writer.replaceFileAtomic(relative, bytes);
+    } })) };
+    let calls = 0;
+    const store = openShelfService(flaky.rootPath(), flaky, {}, shelfTestAi(async () => { calls += 1; failing = true; return { text: "paid answer", execution: shelfTestReceipt }; }));
+    const item = await store.admit({ filename: "notes.md", bytes: Buffer.from("material"), mime: "text/markdown" });
+    const { job, result } = await store.runJob({ recipe: "summarize", item_id: item.item_id });
+    assert.equal(failing, false, "the first save did fail");
+    assert.equal(job.status, "succeeded"); assert.equal(calls, 1);
+    assert.deepEqual(store.snapshot().results.map(row => row.item_id), [result!.item_id]);
+    assert.equal(store.readFile(result!.item_id).bytes.toString("utf8"), "paid answer");
+    assert.deepEqual(readdirSync(join(home, "plugin-files", "system.shelf", "files")).sort(), [item.item_id, result!.item_id].sort());
+  });
+});
+
+test("a material hidden while the originals are compared is not read by the run that was about to start", async () => {
+  await withHome(async (home) => {
+    const comparing = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+    let calls = 0;
+    const store = openTestShelfStore(home, { readOriginal: async () => {
+      comparing.resolve(); await release.promise;
+      throw Object.assign(new Error("none"), { code: "material.original.not_registered" });
+    } }, shelfTestAi(async () => { calls += 1; return { text: "never", execution: shelfTestReceipt }; }));
+    const item = await store.admit({ filename: "notes.md", bytes: Buffer.from("material"), mime: "text/markdown" });
+    const refused = assert.rejects(store.runJob({ recipe: "summarize", item_id: item.item_id }), { code: "shelf.item_not_found" });
+    await comparing.promise; await store.hide(item.item_id); release.resolve();
+    await refused;
+    assert.equal(calls, 0); assert.equal(store.snapshot().running_jobs.length, 0);
+  });
+});
+
+test("C-08 local-mode bounded garbage collector reclaims orphaned files and obsolete versions against catalog", async () => {
+  await withHome(async (home) => {
+    const shelfRoot = join(home, "plugin-files", "system.shelf");
+    const store = openTestShelfStore(home, { extract: extractMaterial });
 
     // 1. Retained edited item with obsolete original and earlier version.
     const edited = await store.admit({ filename: "edited.md", bytes: Buffer.from("old original"), mime: "text/markdown" });
@@ -834,56 +903,20 @@ test("C-08 local-mode bounded garbage collector reclaims orphaned files, obsolet
     assert.equal(existsSync(oldV2Path), true);
     await store.writeCopy(edited.item_id, "current v3", hashBytes(store.readFile(edited.item_id).bytes));
 
-    // 2. Retained completed job whose material and result both still exist.
+    // 2. A material and the result of a finished run, both still on the shelf.
     const pdf = await store.admit({ filename: "kept.pdf", bytes: createExtractablePdf("Kept pdf body"), mime: "application/pdf" });
     const completed = await store.runJob({ recipe: "extract_text", item_id: pdf.item_id });
-    const keptJobDir = join(shelfRoot, "jobs", completed.job.job_id);
 
-    // 3. Actively running job (must NOT be removed while live).
-    const livePending = store.runJob({ recipe: "summarize", item_id: edited.item_id });
-    for (let i = 0; i < 100 && !finishLive; i += 1) await setImmediate();
-    assert.ok(finishLive);
-    const liveJob = store.snapshot().running_jobs[0]!;
-    const liveJobDir = join(shelfRoot, "jobs", liveJob.job_id);
-
-    // 4. Seed orphaned files, orphaned/cancelled/stale/deleted-ref jobs, unknown dirs, and symlinked orphan.
+    // 3. Seed orphaned files, unknown dirs, and a symlinked orphan.
     const orphanItemDir = join(shelfRoot, "files", "item_orphan01_aaaaaaaa");
     const orphanVersionDir = join(orphanItemDir, "versions", "a".repeat(64));
     await mkdir(orphanVersionDir, { recursive: true });
     await writeFile(join(orphanItemDir, "old.md"), "orphan original");
     await writeFile(join(orphanVersionDir, "old.md"), "orphan version");
 
-    const orphanJobDir = join(shelfRoot, "jobs", "job_orphan01_aaaaaaaa", "input");
-    await mkdir(orphanJobDir, { recursive: true });
-    await writeFile(join(orphanJobDir, "frozen.txt"), "unreferenced job input");
-    await chmod(join(orphanJobDir, "frozen.txt"), 0o400);
-
-    const staleJobId = "job_stale001_bbbbbbbb";
-    const cancelledJobId = "job_cancel01_cccccccc";
-    const deletedRefJobId = "job_delref01_dddddddd";
-    for (const [id, content] of [[staleJobId, "withdrawn"], [cancelledJobId, "cancelled"], [deletedRefJobId, "deleted-ref"]] as const) {
-      const inputDir = join(shelfRoot, "jobs", id, "input");
-      await mkdir(inputDir, { recursive: true });
-      await writeFile(join(inputDir, "copy.txt"), content);
-      await chmod(join(inputDir, "copy.txt"), 0o400);
-    }
-
-    const catalogPath = join(shelfRoot, "catalog.json");
-    const rawCatalog = JSON.parse(readFileSync(catalogPath, "utf8")) as { jobs: Array<Record<string, unknown>> };
-    const templateJob = rawCatalog.jobs[0]!;
-    rawCatalog.jobs.push(
-      { ...templateJob, job_id: staleJobId, status: "running", result_item_id: null, finished_at: null },
-      { ...templateJob, job_id: cancelledJobId, status: "cancelled", result_item_id: null },
-      { ...templateJob, job_id: deletedRefJobId, status: "succeeded", item_id: "item_missing0_11111111", item_ids: ["item_missing0_11111111"], result_item_id: null },
-    );
-    await writeFile(catalogPath, JSON.stringify(rawCatalog));
-
     const unknownFiles = join(shelfRoot, "files", "unknown-owner", "keep.txt");
-    const unknownJobs = join(shelfRoot, "jobs", "unknown-owner", "keep.txt");
     await mkdir(join(shelfRoot, "files", "unknown-owner"), { recursive: true });
-    await mkdir(join(shelfRoot, "jobs", "unknown-owner"), { recursive: true });
     await writeFile(unknownFiles, "keep-files");
-    await writeFile(unknownJobs, "keep-jobs");
 
     const externalFile = join(home, "outside.txt");
     await writeFile(externalFile, "must-not-touch");
@@ -891,28 +924,19 @@ test("C-08 local-mode bounded garbage collector reclaims orphaned files, obsolet
     await mkdir(symlinkOrphanDir, { recursive: true });
     await symlink(externalFile, join(symlinkOrphanDir, "escape.txt"));
 
-    // Run local-mode bounded GC while liveJob is running.
     const pass = await store.collectGarbage();
     assert.equal(pass.done, true);
-    assert.ok(pass.removed >= 7, `expected at least 7 reclaimed entries, got ${pass.removed}`);
+    assert.ok(pass.removed >= 3, `expected at least 3 reclaimed entries, got ${pass.removed}`);
     assert.equal(existsSync(orphanItemDir), false);
     assert.equal(existsSync(oldOrigPath), false);
     assert.equal(existsSync(oldV2Dir), false);
     assert.equal(store.readFile(edited.item_id).bytes.toString("utf8"), "current v3");
-    assert.equal(existsSync(join(shelfRoot, "jobs", "job_orphan01_aaaaaaaa")), false);
-    assert.equal(existsSync(join(shelfRoot, "jobs", staleJobId)), false);
-    assert.equal(existsSync(join(shelfRoot, "jobs", cancelledJobId)), false);
-    assert.equal(existsSync(join(shelfRoot, "jobs", deletedRefJobId)), false);
-    assert.equal(existsSync(liveJobDir), true, "actively running job must remain intact");
-    assert.equal(existsSync(keptJobDir), true, "referenced completed job stays intact");
+    assert.equal(existsSync(join(shelfRoot, pdf.relative_path)), true);
+    assert.equal(existsSync(join(shelfRoot, completed.result!.relative_path!)), true);
     assert.equal(readFileSync(unknownFiles, "utf8"), "keep-files");
-    assert.equal(readFileSync(unknownJobs, "utf8"), "keep-jobs");
     assert.equal(readFileSync(externalFile, "utf8"), "must-not-touch", "symlink targets must never be modified or deleted");
 
-    finishLive({ text: "finished live job", execution: shelfTestReceipt });
-    await livePending;
-
-    // 5. Verify bounded cap (20 removals per pass) and cursor advancement across passes.
+    // 4. Verify bounded cap (20 removals per pass) and cursor advancement across passes.
     await rm(symlinkOrphanDir, { recursive: true, force: true });
     for (let i = 0; i < 25; i += 1) {
       const hex = i.toString(16).padStart(8, "0");
@@ -920,37 +944,72 @@ test("C-08 local-mode bounded garbage collector reclaims orphaned files, obsolet
       await mkdir(dir, { recursive: true });
       await writeFile(join(dir, "stale.txt"), `orphan ${i}`);
     }
-    const extraJobDir = join(shelfRoot, "jobs", "job_batch99_99999999");
-    await mkdir(extraJobDir, { recursive: true });
-    await writeFile(join(extraJobDir, "stale.txt"), "orphan job");
 
     const firstPass = await store.collectGarbage();
     assert.equal(firstPass.removed, 20);
     assert.equal(firstPass.done, false);
     const secondPass = await store.collectGarbage();
-    assert.equal(secondPass.removed, 6);
+    assert.equal(secondPass.removed, 5);
     assert.equal(secondPass.done, true);
-    assert.equal(existsSync(extraJobDir), false);
   });
 
-  // 6. Verify local startup (`initialize()`) automatically runs bounded GC without breaking empty/seeded behavior.
+  // 5. Verify local startup (`initialize()`) automatically runs bounded GC without breaking empty/seeded behavior.
   await withHome(async (home) => {
     const shelfRoot = join(home, "plugin-files", "system.shelf");
     const store = openTestShelfStore(home, { extract: extractMaterial });
     const sample = await store.admit({ filename: "alive.md", bytes: Buffer.from("keep me"), mime: "text/markdown" });
     const bootOrphanFile = join(shelfRoot, "files", "item_boot0001_12345678");
-    const bootOrphanJob = join(shelfRoot, "jobs", "job_boot0001_12345678", "input");
     await mkdir(bootOrphanFile, { recursive: true });
     await writeFile(join(bootOrphanFile, "old.txt"), "leftover");
-    await mkdir(bootOrphanJob, { recursive: true });
-    await writeFile(join(bootOrphanJob, "frozen.txt"), "leftover");
-    await chmod(join(bootOrphanJob, "frozen.txt"), 0o400);
 
     const reopened = openTestShelfStore(home, { extract: extractMaterial });
     await reopened.initialize();
     assert.equal(existsSync(bootOrphanFile), false);
-    assert.equal(existsSync(join(shelfRoot, "jobs", "job_boot0001_12345678")), false);
     assert.equal(reopened.readFile(sample.item_id).bytes.toString("utf8"), "keep me");
+  });
+});
+
+test("C-08 a start empties the job folders an earlier version left, read-only copies included, and never through a link", async () => {
+  const leftover = async (home: string) => {
+    const shelfRoot = join(home, "plugin-files", "system.shelf"), store = openTestShelfStore(home);
+    const kept = await store.admit({ filename: "alive.md", bytes: Buffer.from("keep me"), mime: "text/markdown" });
+    const input = join(shelfRoot, "jobs", "job_former01_aaaaaaaa", "input");
+    await mkdir(input, { recursive: true });
+    await writeFile(join(input, "secret.md"), "deleted long ago", { mode: 0o400 });
+    return { shelfRoot, store, kept };
+  };
+  await withHome(async (home) => {
+    const { shelfRoot, store, kept } = await leftover(home);
+    await store.initialize();
+    assert.deepEqual(readdirSync(join(shelfRoot, "jobs")), []);
+    assert.deepEqual(filesHolding(shelfRoot, Buffer.from("deleted long ago")), []);
+    assert.equal(store.readFile(kept.item_id).bytes.toString("utf8"), "keep me");
+    await store.initialize();
+  });
+  await withHome(async (home) => {
+    const { root, client } = realShelfFiles(home), outside = join(home, "outside.txt"), jobs = join(root, "jobs");
+    await writeFile(outside, "must-not-touch");
+    for (const name of ["job_former01_aaaaaaaa", "job_former02_bbbbbbbb", "job_former03_cccccccc"]) {
+      await mkdir(join(jobs, name), { recursive: true });
+      await writeFile(join(jobs, name, "copy.txt"), "deleted long ago");
+    }
+    await symlink(outside, join(jobs, "job_former01_aaaaaaaa", "escape"));
+    let locked = "job_former02_bbbbbbbb";
+    const flaky: PluginOwnerFilesClient = { ...client, write: run => client.write(writer => run({ ...writer, removeTree(relative) {
+      if (locked && relative.endsWith(locked)) throw Object.assign(new Error("operation not permitted"), { code: "EPERM", syscall: "unlink" });
+      writer.removeTree(relative);
+    } })) };
+    const store = openShelfService(root, flaky);
+    await store.initialize();
+    assert.deepEqual(readdirSync(jobs).sort(), ["job_former01_aaaaaaaa", "job_former02_bbbbbbbb"], "only what holds a link or is locked stays");
+    locked = "";
+    await store.initialize();
+    assert.deepEqual(readdirSync(jobs), ["job_former01_aaaaaaaa"], "a locked one goes at the next start");
+    assert.equal(readFileSync(outside, "utf8"), "must-not-touch");
+    const revoked = Object.assign(new Error("revoked"), { code: "actions.forbidden" });
+    await assert.rejects(openShelfService(root, { ...client, write: run => client.write(writer => run({ ...writer, list(relative) { if (relative === "jobs") throw revoked; return writer.list(relative); } })) }).initialize(),
+      error => error === revoked, "lost authority is not taken for a disk problem");
+    assert.equal(store.snapshot().materials.length, 1, "the shelf still starts");
   });
 });
 
@@ -1008,18 +1067,19 @@ test("P1-10 / data-15 Shelf removes 30/40/2000 shortcut caps, keeps >256 KiB UTF
         recipe: "translate",
         option_id: "zh",
         selection: { provider_id: "p1", model_id: "m1" },
-        root: "run",
-        sources: [{ relative_path: "note.txt", name: "note.txt", kind: "text", mime: "text/plain" }],
+        minimum_count: 1,
+        sources: [{ item_id: "note", relative_path: "run/note.txt", name: "note.txt", kind: "text", mime: "text/plain" }],
         files: {
           read: (rel) => filesMap.get(rel) ?? null,
+          open: (rel) => filesMap.has(rel) ? blobFromBytes(filesMap.get(rel)!) : null,
           stat: (rel) => filesMap.has(rel) ? { kind: "file", byte_length: filesMap.get(rel)!.byteLength } : null,
           list: () => [],
         },
       },
       {},
     );
-    assert.ok(out.coverage?.some(note => note.includes("长度上限")), "truncated AI reply must record explicit coverage notice");
-    assert.ok(out.text.includes("材料覆盖说明") && out.text.includes("长度上限"), "deliverable text must explicitly notify truncation");
+    assert.equal(out.truncated, true, "a truncated AI reply says so to whoever files it");
+    assert.ok(/Material coverage:|材料覆盖说明：|資料の適用範囲：/u.test(out.text) && /length limit|长度上限|長さの上限/u.test(out.text), "deliverable text must explicitly notify truncation");
   });
 });
 
@@ -1048,7 +1108,8 @@ test("Wave 2C Shelf: writeCopy reverts B->A past stale expectedContentHash, enfo
     // L5-16: writeCopy rejects >2,000,000 characters upfront without modifying stored copy.
     await assert.rejects(
       store.writeCopy(item.item_id, "x".repeat(2_000_001)),
-      (error: unknown) => isShelfFailure(error) && error.code === "shelf.too_large",
+      (error: unknown) => isShelfFailure(error) && error.code === "shelf.too_large"
+        && error.text_key === "workbench.shelf.error.text-too-long" && error.text_args?.limit === 2_000_000,
     );
     assert.equal(store.readFile(item.item_id).bytes.toString("utf8"), "alpha");
 
@@ -1060,7 +1121,7 @@ test("Wave 2C Shelf: writeCopy reverts B->A past stale expectedContentHash, enfo
         choices: () => [{ provider_id: "p1", model_id: "m1", label: "Model 1", vision: false, reasoning_effort: false }],
         availability: () => ({ available: true }),
         complete: async (prompt) => {
-          promptSeen = JSON.stringify(prompt.data);
+          promptSeen = JSON.stringify(prompt.materials);
           return { text: "# Summary\n\nOffice content summarized.", validateResult: () => {} };
         },
       },
@@ -1071,7 +1132,7 @@ test("Wave 2C Shelf: writeCopy reverts B->A past stale expectedContentHash, enfo
             text: "Extracted quarterly revenue table from Word document.",
             extractor: "office-fixture",
             pages: [],
-            coverage: { status: "complete", processed_pages: 1, total_pages: 1, issues: [] },
+            coverage: { status: "sufficient", processed_pages: 1, total_pages: 1, issues: [] },
           };
         },
       },
@@ -1083,10 +1144,11 @@ test("Wave 2C Shelf: writeCopy reverts B->A past stale expectedContentHash, enfo
         recipe: "summarize",
         option_id: null,
         selection: { provider_id: "p1", model_id: "m1" },
-        root: "run",
-        sources: [{ relative_path: "proposal.docx", name: "proposal.docx", kind: "file", mime: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" }],
+        minimum_count: 1,
+        sources: [{ item_id: "proposal", relative_path: "run/proposal.docx", name: "proposal.docx", kind: "file", mime: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" }],
         files: {
           read: (rel) => filesMap.get(rel) ?? null,
+          open: (rel) => filesMap.has(rel) ? blobFromBytes(filesMap.get(rel)!) : null,
           stat: (rel) => filesMap.has(rel) ? { kind: "file", byte_length: filesMap.get(rel)!.byteLength } : null,
           list: () => [],
         },

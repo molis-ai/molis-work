@@ -72,7 +72,7 @@ test("CDSTORE-01/CDSTORE-02: 同一个会话 id 不会被悄悄覆盖", async ()
   const input = { project_id: BOARD, session_id: "s1", title: "第一次", runtime_id: "cli", at: "2026-09-19T14:00:00Z" };
   await store.create(noEffect, input);
   await assert.rejects(store.create(noEffect, { ...input, title: "第二次" }),
-    (error: unknown) => error instanceof ActionError && error.code === "coding.session_duplicate" && error.kind === "invalid" && error.message === "会话已存在：s1");
+    (error: unknown) => error instanceof ActionError && error.code === "coding.session_duplicate" && error.kind === "invalid" && error.text_key === "common.error.invalid" && error.message.includes(input.session_id));
   assert.equal(store.get(BOARD, "s1").title, "第一次");
   database.close();
 });
@@ -84,8 +84,9 @@ test("归档会话从活动目录移出，直接读取仍保留原执行引用",
   assert.equal((await store.archive(noEffect, BOARD, "s1", "2026-09-19T16:00:00Z")).archived, true);
   assert.equal(store.list(BOARD).length, 0);
   assert.equal(store.get(BOARD, "s1").runtime_session_id, "runtime-s1");
-  await assert.rejects(store.archive(noEffect, BOARD, "s1", "2026-09-19T17:00:00Z"), /已归档/);
-  await assert.rejects(store.archive(noEffect, BOARD, "s1", "2026-09-19T17:00:00Z"), { code: "coding.session_unknown", message: "会话已归档", kind: "not_found" });
+  await assert.rejects(store.archive(noEffect, BOARD, "s1", "2026-09-19T17:00:00Z"),
+    (error: unknown) => error instanceof ActionError && error.code === "coding.session_unknown" && error.text_key === "coding.error.already-archived");
+  await assert.rejects(store.archive(noEffect, BOARD, "s1", "2026-09-19T17:00:00Z"), { code: "coding.session_unknown", text_key: "coding.error.already-archived", kind: "not_found" });
   assert.equal(store.get(BOARD, "s1").runtime_session_id, "runtime-s1");
   database.close();
 });
@@ -169,8 +170,8 @@ test("B113-R5 the session directory pages by cursor with the size the caller ask
   assert.equal(new Set([...first.items, ...rest.items].map(item => item.session_id)).size, 120, "every session once");
   assert.equal(store.page(BOARD, false, { cursor: null }).items.length, 50, "Coding's own default page");
   assert.deepEqual(store.page(BOARD, false, { page_size: Number.MAX_SAFE_INTEGER }), { items: [...first.items, ...rest.items], next_cursor: null }, "the largest size reads them all");
-  assert.throws(() => store.page(BOARD, false, { page_size: 0 }), { code: "coding.session_unknown" });
-  assert.throws(() => store.page(BOARD, true, { cursor: first.next_cursor }), { code: "coding.session_unknown" }, "a cursor of the active directory is not the archived one's");
+  assert.throws(() => store.page(BOARD, false, { page_size: 0 }), { code: "coding.session_unknown", text_key: "common.error.not-found" });
+  assert.throws(() => store.page(BOARD, true, { cursor: first.next_cursor }), { code: "coding.session_unknown", text_key: "common.error.not-found" }, "a cursor of the active directory is not the archived one's");
   database.close();
 });
 

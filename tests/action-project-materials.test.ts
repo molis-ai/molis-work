@@ -257,7 +257,7 @@ test("SSC-26: map_source says which source it maps", async () => {
 });
 
 test("trusted identity does not come from input: the project, the actor and the confirmation never reach the provider", async () => {
-  const { service, seen } = serving(() => { throw new ActionError("test.reached", "reached"); });
+  const { service, seen } = serving(() => { throw new ActionError("test.reached", "reached", { text_key: "" }); });
   const reached = code("test.reached");
   await assert.rejects(service.invoke(person, reference(projectDirectoryActions.get), { project_id: "other" }), reached);
   await assert.rejects(service.invoke(person, reference(projectDirectoryActions.add), { workspace_path: "/w", expected_revision: "r" }), reached);
@@ -334,11 +334,11 @@ test("SSC-12, SSC-25: recent materials come back with an origin read just now an
 
 test("the refusals are declared codes of one error model, not error classes", () => {
   const cases = [
-    [projectDirectoryErrors.directory_read_only("x", { workspace_id: "ws1" }), "projects.directory_read_only", "forbidden"],
-    [projectDirectoryErrors.directory_missing("x"), "projects.directory_missing", "not_found"],
-    [projectDirectoryErrors.directory_unmapped("x"), "projects.directory_unmapped", "not_found"],
-    [projectDirectoryErrors.directory_revoked("x"), "projects.directory_revoked", "forbidden"],
-    [projectDirectoryErrors.directory_duplicate("x"), "projects.directory_duplicate", "conflict"],
+    [projectDirectoryErrors.directory_read_only("x", { key: "" }, { workspace_id: "ws1" }), "projects.directory_read_only", "forbidden"],
+    [projectDirectoryErrors.directory_missing("x", { key: "" }), "projects.directory_missing", "not_found"],
+    [projectDirectoryErrors.directory_unmapped("x", { key: "" }), "projects.directory_unmapped", "not_found"],
+    [projectDirectoryErrors.directory_revoked("x", { key: "" }), "projects.directory_revoked", "forbidden"],
+    [projectDirectoryErrors.directory_duplicate("x", { key: "" }), "projects.directory_duplicate", "conflict"],
   ] as const;
   for (const [error, expectedCode, kind] of cases) {
     assert.equal(error.constructor, ActionError);

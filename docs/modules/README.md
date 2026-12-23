@@ -14,9 +14,9 @@ Molis Work 是本地优先的插件基座加多个插件，每项事实只有一
 
 Identity, Team & Access、Automation 目前没有包（`absent`，见 [SSOT](../SSOT-MATRIX.md)），对应文档只记录目标边界；Actions 页描述的是已在用的系统级动作服务（`packages/kernel` 与 Local Host），个人/外部 Action 请求的 `modules/actions` 同样没有包。
 
-Sources、Signals、Feed 三页写的是边界，代码已并入 Feed 插件（`plugins/native/feed/src/store/`，FI-5）；Goals 与 Governance & Collaboration 两页描述 Goals 边界与 Goal Tree 提案，代码在 Goals 插件（`plugins/native/goals/src/module/`、`src/governance/`，S9-3），平台级项目指导、可信决定与项目审批规则、要求与逐项认可已分别归属 `modules/projects`、`horizontal/permissions`、`modules/acceptance`（第 44 批）。`modules/` 下登记的 11 个包包括 `acceptance`、`artifacts`、`attention-resumption`、`characters`、`context-ledger`、`judgment-rules`、`local-collab`、`private-work-context`、`projects`、`shelf`、`sync-replication`。
+Sources、Signals、Feed 三页写的是边界，代码已并入 Feed 插件（`plugins/native/feed/src/store/`，FI-5）；Goals 与 Governance & Collaboration 两页描述 Goals 边界与 Goal Tree 提案，代码在 Goals 插件（`plugins/native/goals/src/module/`、`src/governance/`，S9-3），平台级项目指导、可信决定与项目审批规则、要求与逐项认可已分别归属 `modules/projects`、`horizontal/permissions`、`modules/acceptance`（第 44 批）；注意事项处置（原 `modules/attention-resumption`）已并入 `apps/local-host/src/attention-dispositions.ts`（Phase 2C B-01）。`modules/` 下登记的 10 个包包括 `acceptance`、`artifacts`、`characters`、`context-ledger`、`judgment-rules`、`local-collab`、`private-work-context`、`projects`、`shelf`、`sync-replication`。
 
-共同边界、部署与调用规则见 [`docs/system/ARCHITECTURE.md`](../system/ARCHITECTURE.md)。逐包完整 Contract 见 [`specs/molis-work-architecture-reorganization/spec.md`](../../specs/molis-work-architecture-reorganization/spec.md) 第 20 节。
+共同边界、部署与调用规则见 [`docs/system/ARCHITECTURE.md`](../system/ARCHITECTURE.md)。逐包完整 Contract 见 [`specs/archive/molis-work-architecture-reorganization/spec.md`](../../specs/archive/molis-work-architecture-reorganization/spec.md) 第 20 节。
 
 当前 Goal 工作统一使用事件、约定、要求、决定、收尾和继续。旧 Claim/Run/Evidence/Review 协议及其历史已删除（#268），Execution 与 Evidence & Verification 两个模块随之删除；真实 Session、插件终端服务（`services.terminal`）与底层 PTY 宿主（`horizontal/runtime-host`）由平台负责；Goals 不再用终端（决定 77）。当前行为以[事件工作流需求书](../../specs/archive/goal-event-workflow-cleanup/spec.md)和各模块文档为准，早期架构 Contract 中的旧命令不再是可调用接口。
 

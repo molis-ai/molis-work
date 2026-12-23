@@ -76,7 +76,7 @@ async function assistant(t: import("node:test").TestContext, name: string) {
     return { workId: sent.work.work_id, runId: view.rounds[0]!.run_id!, pending: view.rounds[0]!.awaiting_input[0]! };
   };
   const closed = (workId: string, pendingId: string) => until(async () => (await service.read(workId)).rounds.flatMap(round => round.awaiting_input).find(item => item.pending_id === pendingId && item.answerable === false), "the closed card");
-  return { bodies, service, store, asked, closed, askNext() { askNext = true; }, reopen: async () => { await current.adapter.close(); current = await open(); } };
+  return { bodies, service, store, asked, closed, get host() { return current.host; }, get adapter() { return current.adapter; }, askNext() { askNext = true; }, reopen: async () => { await current.adapter.close(); current = await open(); } };
 }
 
 /** After 「请 AI 重新问」: the new round carried the question and the draft, marked; the old card stays closed and takes no answer. */
@@ -118,12 +118,47 @@ test("D5: a question a restart parked, its round closed instead of answered, is 
   const parked = (await fixture.service.read(workId)).rounds.flatMap(round => round.awaiting_input).find(item => item.pending_id === pending.pending_id);
   assert.equal(parked?.answerable, true, "after the restart the card can be answered");
   await assert.rejects(fixture.service.send({ work_id: workId, request_id: "reask-early", written_by: "page", text: "", reask: { run_id: runId, pending_id: pending.pending_id } }, { project_ref: project }),
-    (error: unknown) => error instanceof ActionError && error.code === "assistant.state" && error.message === "这个问题还能回答，请直接回答", "not asked again while it can still be answered");
+    (error: unknown) => error instanceof ActionError && error.code === "assistant.state" && error.text_key === "workbench.assistant.error.question-open", "not asked again while it can still be answered");
   const round = (await fixture.service.recovery(workId)).rounds.find(item => item.run_id === runId);
   assert.equal(round?.can_close, true);
   await fixture.service.closeInterrupted(workId, { run_id: round!.run_id, version: round!.version });
   await fixture.closed(workId, pending.pending_id);
   await reasked(fixture, workId, runId, pending.pending_id);
+}));
+
+for (const next of ["re-ask", "after-run"] as const) test(`D37: ${next} never cancels the send the runtime has just accepted`, { timeout: 60_000 }, t => inAssistantPage("ja", async () => {
+  const f = await assistant(t, `during-send-${next}`);
+  const { workId, runId, pending } = await f.asked();
+  await f.reopen();
+  const old = (await f.service.recovery(workId)).rounds.find(row => row.run_id === runId)!;
+  await f.service.closeInterrupted(workId, { run_id: runId, version: old.version });
+  await f.closed(workId, pending.pending_id);
+
+  const admitted = Promise.withResolvers<string>(), release = Promise.withResolvers<void>();
+  const start = f.host.start.bind(f.host);
+  t.mock.method(f.host, "start", async (...args: Parameters<typeof start>) => {
+    const result = await start(...args);
+    admitted.resolve(result.ref.run_id); await release.promise;
+    return result;
+  });
+  f.askNext();
+  const sending = f.service.send({ work_id: workId, request_id: randomUUID(), text: "別の相談" }, { project_ref: project });
+  const active = await Promise.race([admitted.promise, sending.then(() => assert.fail("round escaped the receipt barrier"))]);
+  try {
+    if (next === "re-ask") {
+      await assert.rejects(f.service.send({ work_id: workId, request_id: randomUUID(), written_by: "page", text: "",
+        reask: { run_id: runId, pending_id: pending.pending_id } }, { project_ref: project }), { code: "assistant.state" });
+    } else {
+      const queued = await f.service.send({ work_id: workId, request_id: randomUUID(), text: "次のお願い",
+        steer_run_id: active, delivery: "after-run" }, { project_ref: project });
+      assert.equal(queued.outcome, "queued");
+    }
+  } finally { release.resolve(); }
+  assert.equal((await sending).run_id, active);
+  const waiting = await until(async () => (await f.service.read(workId)).rounds.find(row => row.run_id === active && row.awaiting_input.length), "the accepted question");
+  assert.equal(waiting.text, "別の相談");
+  assert.equal(waiting.awaiting_input[0]?.answerable, true);
+  assert.equal((await f.service.read(workId)).rounds.length, 2);
 }));
 
 test("D37: a closed card cannot feed its unconfirmed draft into a different active round or its queue", { timeout: 60_000 }, t => inAssistantPage("ja", async () => {
@@ -150,7 +185,56 @@ test("D37: a closed card cannot feed its unconfirmed draft into a different acti
   assert.equal(f.bodies.length, count);
   assert.ok(!f.bodies.some(body => body.includes(draft.n0)));
   assert.deepEqual(f.store.get("web-user", workId).question_drafts?.[pending.pending_id], draft);
+
+  // Only the re-authorized, accepted turn can supersede a stop. It owns no composer draft.
+  const stopped = await f.service.control(workId, { kind: "stop" });
+  assert.equal(stopped.work.state, "stopped");
+  f.store.update("web-user", workId, null, { draft: "書きかけ" }, false);
+  const ended = (await f.adapter.delegations.list()).find(row => row.subject.kind === "work" && row.subject.work.id === workId)!;
+  assert.equal(ended.lifecycle, "ended");
+  const again = { ...reask, request_id: randomUUID() };
+  await assert.rejects(f.service.send(again, { project_ref: project }), { code: "agent.delegation_ended" });
+  assert.equal((await f.service.read(workId)).work.state, "stopped");
+  await f.adapter.delegations.reopen(ended.subject, { expected_version: ended.storage_version, mode: "confirm", expires_at: null, scopes: [] },
+    { async beforeEffect() {}, assertCurrent() {} });
+  f.askNext();
+  const newTurn = await f.service.send(again, { project_ref: project });
+  assert.equal(newTurn.outcome, "started");
+  const current = await until(async () => {
+    const view = await f.service.read(workId);
+    return view.rounds.at(-1)?.run_id === newTurn.run_id && view.rounds.at(-1)?.awaiting_input.length ? view : undefined;
+  }, "the new round's question");
+  assert.equal(current.work.state, "waiting-input");
+  assert.equal((await f.service.list()).find(work => work.work_id === workId)?.state, "waiting-input");
+  assert.equal(current.work.draft, "書きかけ");
 }));
+
+test("D37: an unreadable original cannot turn a structured draft into an empty new request", { timeout: 60_000 }, async t => {
+  const f = await assistant(t, "unreadable");
+  const { workId, runId, pending } = await f.asked();
+  await f.reopen();
+  const old = (await f.service.recovery(workId)).rounds.find(round => round.run_id === runId)!;
+  await f.service.closeInterrupted(workId, { run_id: runId, version: old.version });
+  const original = await f.closed(workId, pending.pending_id);
+  assert.equal(original.unavailable_code, "closed");
+  const stored = { n0: "45" };
+  f.store.update("web-user", workId, null, { question_drafts: { [pending.pending_id]: stored } }, false);
+  const read = f.adapter.read.bind(f.adapter), count = f.bodies.length;
+  for (const code of ["unreadable", "loading", "offline"] as const) {
+    const held = t.mock.method(f.adapter, "read", async (ref: Parameters<typeof read>[0]) => {
+      const run = await read(ref);
+      if (ref.run_id !== runId) return run;
+      return { ...run, awaiting_input: [{ ...original, questions: undefined, unavailable_code: code }] };
+    });
+    try {
+      await assert.rejects(f.service.send({ work_id: workId, request_id: randomUUID(), written_by: "page", text: "",
+        reask: { run_id: runId, pending_id: pending.pending_id } }, { project_ref: project }), { code: "assistant.state" });
+      assert.equal(f.bodies.length, count);
+      assert.deepEqual(f.store.get("web-user", workId).question_drafts?.[pending.pending_id], stored);
+    } finally { held.mock.restore(); }
+  }
+  await reasked(f, workId, runId, pending.pending_id);
+});
 
 test("D5: re-asking an open question, or one that is not this work's, is refused and starts nothing", { timeout: 60_000 }, async t => {
   const fixture = await assistant(t, "refused");
@@ -180,7 +264,9 @@ test("D5: the HTTP send refuses a re-ask without a work, or one that is also an 
     headers: { origin: server.origin, "content-type": "application/json", "x-molis-work-control-token": server.controlToken, "x-molis-work-idempotency-key": randomUUID() } });
   const reask = { run_id: "run-1", pending_id: "p1" };
   for (const body of [{ reask, scope: PERSONAL_SPACE_PROJECT_ID }, { reask, work_id: "w1", target: "answer" }, { reask, work_id: "w1", about: "input-1" },
-    { reask, work_id: "w1", target: "steer" }, { reask, work_id: "w1", delivery: "after-run" }]) {
+    { reask, work_id: "w1", target: "steer" }, { reask, work_id: "w1", delivery: "after-run" },
+    { reask, work_id: "w1", answer_to: reask }, { reask, work_id: "w1", steer_run_id: "run-1" },
+    { reask, work_id: "w1", subtask: { operation: "send", binding: { work_id: "w1" } } }]) {
     const refused = await send(body);
     assert.equal(refused.status, 400, JSON.stringify(body));
     assert.equal((await refused.json() as { code?: string }).code, "assistant.invalid");

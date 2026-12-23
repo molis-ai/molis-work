@@ -1,15 +1,15 @@
 import { arraySchema, objectSchema, serviceAction } from "@molis-ai/molis-work-plugin-sdk";
 import type { ServiceActions } from "../../service-actions.js";
-import { cursor, definite_failures, str } from "../action-helpers.js";
+import { cursor, definite_failures, idReceiptSchema as receipt, jsonContentTypeHeader as headers, segment, str } from "../action-helpers.js";
 
-const account = { service_id: "confluence", methods: ["oauth"] } as const;
+const account = { service_id: "confluence", methods: ["oauth", "token"] } as const;
 const summary = objectSchema({ id: str, title: str, type: str });
 const results = objectSchema({ results: arraySchema(summary), _links: objectSchema({ next: str }, []) });
 
 const search = serviceAction("confluence.content.search", {
   title: "Search Confluence content", description: "Search Confluence content with a CQL query.",
   title_text: { key: "confluence.content.search" }, description_text: { key: "confluence.content.search.description" },
-  account: { ...account, scopes: ["search:confluence"] }, effect: "read",
+  account: { ...account, scopes: ["search:confluence"] }, effect: "read", finds: true,
   input: objectSchema({ cql: str, cursor }, ["cql"]), output: objectSchema({ items: arraySchema(summary), next_cursor: cursor }),
 }, async ({ cql }, { request, cursor, refuse }) => {
   const params = new URLSearchParams({ cql });
@@ -27,7 +27,7 @@ const read = serviceAction("confluence.page.read", {
   title: "Read a Confluence page", description: "Read a Confluence page in storage format.",
   title_text: { key: "confluence.page.read" }, description_text: { key: "confluence.page.read.description" },
   account: { ...account, scopes: ["read:page:confluence"] }, effect: "read",
-  input: objectSchema({ page_id: str }), output: objectSchema({ id: str, title: str, spaceId: str, version: { type: "integer" }, content: { type: "string" } }),
+  input: objectSchema({ page_id: segment }), output: objectSchema({ id: str, title: str, spaceId: str, version: { type: "integer" }, content: { type: "string" } }),
 }, async ({ page_id }, { request }) => {
   const { data } = await request(`/wiki/api/v2/pages/${encodeURIComponent(page_id)}?body-format=storage`, { response: page });
   return { id: data.id, title: data.title, spaceId: data.spaceId, version: data.version.number, content: data.body.storage.value };
@@ -35,8 +35,6 @@ const read = serviceAction("confluence.page.read", {
 
 const writer = { ...account, methods: ["oauth", "token"] } as const;
 const body = { ...objectSchema({ representation: { type: "string", const: "storage" }, value: str }), additionalProperties: false } as const;
-const receipt = objectSchema({ id: str });
-const headers = { "content-type": "application/json" };
 const pages = { definite_failures, method: "POST", path: "/wiki/api/v2/pages" } as const;
 const create = serviceAction("confluence.page.create", {
   title: "Create a Confluence page", description: "Publish a Confluence page in the selected space, optionally under a parent page.",
@@ -53,7 +51,7 @@ const update = serviceAction("confluence.page.update", {
   title: "Update a Confluence page", description: "Set page_id and id to the same page ID. Supply the next version number, title and full body in storage format.",
   title_text: { key: "confluence.page.update" }, description_text: { key: "confluence.page.update.help" },
   account: { ...writer, scopes: ["write:page:confluence"], send: edit }, effect: "external_send",
-  input: objectSchema({ page_id: str, id: str, status: { type: "string", const: "current" }, title: str, body,
+  input: objectSchema({ page_id: segment, id: str, status: { type: "string", const: "current" }, title: str, body,
     version: { ...objectSchema({ number: { type: "integer", minimum: 1 } }), additionalProperties: false } }), output: receipt,
 }, async ({ page_id, ...input }, { request, refuse }) => {
   // Confluence requires the page ID both in the URL and in the reviewed body.

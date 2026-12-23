@@ -39,9 +39,9 @@ test("B2R-02 removing one installation while Home attention waits drops only its
   for (const project of [a, b]) {
     const library = codingLibrary(home.home, project.project_id);
     try {
-      await library.database.transaction(noEffect, tx => overviewRows(tx).upsert("background_task", {
+      await library.database.transaction(tx => overviewRows(tx).upsert("background_task", {
         row_id: project.project_id, title: "Projected " + project.project_id, state: "waiting", waiting: true, updated_at: new Date().toISOString(),
-      }));
+      }), { before: noEffect });
     } finally { library.close(); }
   }
   const release = Promise.withResolvers<void>(), entered = Promise.withResolvers<void>();
@@ -65,7 +65,7 @@ test("QEA-14/16 Home attention keeps partial failure, invalid-answer and timeout
   const provider = hostTaskSource(home, [a, b]);
   const read = async () => (await home.web.get<{ background_tasks: HomeBackgroundTasksReadResult }>("/api/attention")).background_tasks;
   const secret = "provider-private-error-content";
-  provider.answer = project => { if (project === b.project_id) throw new ActionError("example.read_failed", secret); return answer(project); };
+  provider.answer = project => { if (project === b.project_id) throw new ActionError("example.read_failed", secret, { text_key: "" }); return answer(project); };
   const partial = await read();
   assert.equal(partial.issues?.length, 1, "a failed source must not disappear from Home's answer");
   assert.deepEqual(partial.tasks.map(row => [row.project_id, row.project_name, row.subject.id]), [[a.project_id, "Alpha", a.project_id]]);
@@ -74,7 +74,7 @@ test("QEA-14/16 Home attention keeps partial failure, invalid-answer and timeout
   assert.equal(partial.issues[0]!.code, "example.read_failed");
   assert.ok(!JSON.stringify(partial).includes(secret), "only the error code crosses HTTP");
 
-  provider.answer = () => { throw new ActionError("example.read_failed", secret); };
+  provider.answer = () => { throw new ActionError("example.read_failed", secret, { text_key: "" }); };
   const failed = await read();
   assert.deepEqual(failed.tasks, []);
   assert.deepEqual(failed.issues.map(issue => issue.project_id).sort(), [a.project_id, b.project_id].sort());
@@ -85,7 +85,7 @@ test("QEA-14/16 Home attention keeps partial failure, invalid-answer and timeout
   assert.deepEqual(invalid.issues.map(issue => issue.code), ["actions.output_invalid", "actions.output_invalid"]);
 
   // D8: Mainline no longer imposes a 2s wall-clock kill; explicit timeout errors reported by a provider are still preserved as issue evidence.
-  provider.answer = () => { throw new ActionError("actions.timeout", "provider timed out"); };
+  provider.answer = () => { throw new ActionError("actions.timeout", "provider timed out", { text_key: "" }); };
   const timeout = await read();
   assert.deepEqual(timeout.tasks, []);
   assert.deepEqual(timeout.issues.map(issue => issue.code), ["actions.timeout", "actions.timeout"]);
@@ -106,7 +106,7 @@ test("QEA-14/16 Home attention keeps partial failure, invalid-answer and timeout
     if (id === a.project_id) {
       entered.resolve();
       await resume.promise;
-      throw new ActionError("example.read_failed", secret);
+      throw new ActionError("example.read_failed", secret, { text_key: "" });
     }
     return answer(id);
   };

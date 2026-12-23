@@ -51,7 +51,7 @@ test("C-09 C-11 S-inflight-dedupe: runRefreshAction isolates revoked and aborted
   const revokedCall = runRefreshAction(lifetime.signal, {
     ...baseReq,
     signal: new AbortController().signal,
-    beforeEffect: async () => { throw new ActionError("actions.forbidden", "revoked"); },
+    beforeEffect: async () => { throw new ActionError("actions.forbidden", "revoked", { text_key: "" }); },
   }, invoke);
   firstGate.resolve("lead-data");
   assert.equal(await lead, "lead-data");
@@ -92,7 +92,7 @@ test("C-09 merged refresh dispatches only subjects with live callers", async t =
       reference: { capability_id: "demo.refresh", provider_id: "demo" }, project_id: "p1", signal: t.signal,
       input: { trigger: "manual", topics: ["home"], subjects: [{ kind: "row", id }] },
       beforeEffect: async () => {
-        if (id === "withdrawn" && withdrawn) throw new ActionError("actions.forbidden", "withdrawn");
+        if (id === "withdrawn" && withdrawn) throw new ActionError("actions.forbidden", "withdrawn", { text_key: "" });
       }, assertCurrent() {}, async beforeBackgroundEffect() {},
     });
     const lead = runRefreshAction(t.signal, request("lead"), () => leadGate.promise);
@@ -141,7 +141,7 @@ test("C-09 C-11 S-inflight-dedupe: PluginRuntime.start isolates a caller whose b
   };
   const noOwners: PluginOwners = {
     ids: new Set(),
-    owns: () => false,
+    preinstalled: { has: () => false, matches: () => false },
     ruleKeyOwners: () => new Map(),
     textPrefixOwners: () => new Map(),
   };
@@ -149,7 +149,7 @@ test("C-09 C-11 S-inflight-dedupe: PluginRuntime.start isolates a caller whose b
   const { install } = runtime.install({ definition: def, deployment: "local", grants: [] });
   let aRevoked = false;
   const startA = runtime.start(install.install_id, {
-    beforeEffect: async () => { if (aRevoked) throw new ActionError("actions.cancelled", "A cancelled"); },
+    beforeEffect: async () => { if (aRevoked) throw new ActionError("actions.cancelled", "A cancelled", { text_key: "" }); },
   });
   const startB = runtime.start(install.install_id, { beforeEffect: async () => undefined });
   aRevoked = true;

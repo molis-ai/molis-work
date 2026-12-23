@@ -9,7 +9,7 @@ import { LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/moli
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { MemoryClassRestriction } from "@molis-ai/molis-work-contracts/services/memory";
 import { MemoryService, MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, characterOwner, defaultPrefs,
-  initializeMemoryForgetting, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
+  openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import { acquireStorageOwner } from "@molis-ai/molis-work-storage";
 import { memoryRuntimePolicy, type MemoryRuntimePolicyOwner } from "@molis-ai/molis-work-app-local-host";
 import { prologueMemoryBackend } from "@molis-ai/molis-work-app-local-host";
@@ -25,7 +25,6 @@ type Asked = Parameters<MemoryOptions["authorize"]>[1];
 async function fixture(t: TestContext, onAuthorize?: (caller: AgentMemoryCaller, request: Asked) => Promise<boolean>) {
   const home = mkdtempSync(join(tmpdir(), "molis-memory-runtime-policy-"));
   const storageOwner = acquireStorageOwner(join(home, "agent-runtime"));
-  initializeMemoryForgetting({ homeDirectory: home, storageOwner, assertCurrent() {} });
   const ledger = openMemoryLedger({ homeDirectory: home, storageOwner });
   for (const key of ["personal", "project-default"]) ledger.savePrefs(LOCAL_PERSON_ACTOR_ID, key, defaultPrefs(key === "personal" ? "personal" : "project", "reviewed"));
   const projects = new Set(["personal", "a", "b"]);
@@ -83,7 +82,7 @@ test("WARM-APP-01 production policy accepts the SDK's frozen operation question"
   });
   const plain = await f.save("plain");
   const session = await f.adapter.createSession({ actor_id: person.actor_id, project_id: "a", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8",
-    install_id: "coding", workspace: "none", role_id: "coding", title: "Frozen read context" });
+    install_id: "coding", role_id: "coding", title: "Frozen read context" });
   const caller: AgentMemoryCaller = { ...person, session_id: session.session_id, facts: { plugins: ["4195638c-0ef3-4d89-9f95-e97baad5e8c8"] } };
   const manager = f.bound(caller);
   const entry = await manager.write({ scope: "project", owner: "a", text: "Session convention", origin: "person", operation_id: "session-frozen",
@@ -139,10 +138,10 @@ test("MEM-20 with form off the assistant still turns a memory off; turning it on
   prefs({ form: false });
   const disabled = await memory.disable({ ...at(first), operation_id: "off-disable", reason: "assistant" });
   assert.ok(disabled.disabled);
-  await assert.rejects(memory.resume({ ...at(disabled), operation_id: "off-resume" }), Error, "turning it on again is not forgetting");
-  await assert.rejects(memory.update({ ...at(third), operation_id: "off-update", change: { text: "Rewritten convention" } }), Error, "an edit still needs form");
+  await assert.rejects(memory.resume({ ...at(disabled), operation_id: "off-resume" }), (error: unknown) => error instanceof Error && /form|disabled|denied|policy|not allowed|MEMORY_/i.test(String((error as { code?: string }).code ?? error.message)), "turning it on again is not forgetting");
+  await assert.rejects(memory.update({ ...at(third), operation_id: "off-update", change: { text: "Rewritten convention" } }), (error: unknown) => error instanceof Error && /form|disabled|denied|policy|not allowed|MEMORY_/i.test(String((error as { code?: string }).code ?? error.message)), "an edit still needs form");
   prefs({ form: false, consumers: { ...defaultPrefs("project", "reviewed").consumers, assistant: false } });
-  await assert.rejects(memory.disable({ ...at(third), operation_id: "off-revoked", reason: "assistant" }), Error, "the consumer's own grant still applies");
+  await assert.rejects(memory.disable({ ...at(third), operation_id: "off-revoked", reason: "assistant" }), (error: unknown) => error instanceof Error && /consumer|grant|denied|policy|not allowed|MEMORY_/i.test(String((error as { code?: string }).code ?? error.message)), "the consumer's own grant still applies");
   // The same refused calls pass once form and the grant are back: what refused them was the switch, nothing else.
   prefs({ form: true, consumers: { ...defaultPrefs("project", "reviewed").consumers, assistant: true } });
   assert.equal((await memory.resume({ ...at(disabled), operation_id: "on-resume" })).disabled, undefined);
@@ -253,7 +252,7 @@ test("only recorded character membership authorizes a task; background sessions 
   await f.bound().write({ scope: "character", owner, text: "Review in small steps", origin: "person", operation_id: "character", meta });
   assert.equal((await f.bound({ ...task, character_id: id }).list("character", owner)).length, 1);
   await assert.rejects(f.bound({ ...task, character_id: "other" }).list("character", owner), { code: "MEMORY_SCOPE_DENIED" });
-  const session = await f.adapter.createSession({ actor_id: person.actor_id, project_id: "a", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "coding", workspace: "none", role_id: "coding", title: "Code" });
+  const session = await f.adapter.createSession({ actor_id: person.actor_id, project_id: "a", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "coding", role_id: "coding", title: "Code" });
   const view = await f.adapter.readSession(session), restored = await f.options.callerForSession(view.owner, session.session_id);
   assert.equal(restored?.current_scene, "coding"); assert.equal(restored?.character_id, undefined);
   await assert.rejects(f.bound(restored!).list("character", owner), { code: "MEMORY_SCOPE_DENIED" });
@@ -322,7 +321,7 @@ test("an app or session scope cannot reuse a recorded character owner", async t 
 test("Assistant session owners restore their actual personal/project scope without a private plugin namespace", async t => {
   const f = await fixture(t);
   for (const project_id of [PERSONAL_SPACE_PROJECT_ID, "a"]) {
-    const session = await f.adapter.createSession({ actor_id: person.actor_id, project_id, plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID, workspace: "none", role_id: "assistant", title: "Assist" });
+    const session = await f.adapter.createSession({ actor_id: person.actor_id, project_id, plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID, role_id: "assistant", title: "Assist" });
     const view = await f.adapter.readSession(session), caller = await f.options.callerForSession(view.owner, session.session_id);
     assert.equal(caller?.consumer, "assistant"); assert.equal(caller?.current_scene, "assistant"); assert.equal(caller?.plugin_id, undefined);
     assert.equal(caller?.project_id, project_id);
@@ -374,13 +373,13 @@ test("demo cleanup keeps its operation after a failed dispatch and starts a new 
     alive: f.owner.alive, executes: () => true, ready: async () => undefined, projectExists: f.owner.projectExists });
   f.owner.deletingProject = deletion.deletingProject;
   await assert.rejects(projectDeletedHooksFor(f.home).clear("memory", "a"), { message: "controlled cleanup failure" });
-  const first = f.ledger.marker(person.actor_id, "memory-project-delete:a")?.body;
+  const first = f.ledger.task("project-delete", person.actor_id, "a")?.body;
   assert.ok(first && typeof first === "object" && "operation_id" in first && "complete" in first && first.complete === false);
   refuse = false; await projectDeletedHooksFor(f.home).clear("memory", "a");
-  assert.deepEqual(f.ledger.marker(person.actor_id, "memory-project-delete:a")?.body, { operation_id: first.operation_id, complete: true });
+  assert.deepEqual(f.ledger.task("project-delete", person.actor_id, "a")?.body, { operation_id: first.operation_id, complete: true });
   assert.deepEqual(await f.bound().list("project", "a"), []);
   await f.save("new-demo"); await projectDeletedHooksFor(f.home).clear("memory", "a");
-  assert.notDeepEqual(f.ledger.marker(person.actor_id, "memory-project-delete:a")?.body, { operation_id: first.operation_id, complete: true });
+  assert.notDeepEqual(f.ledger.task("project-delete", person.actor_id, "a")?.body, { operation_id: first.operation_id, complete: true });
   assert.deepEqual(await f.bound().list("project", "a"), []);
 });
 
@@ -465,7 +464,7 @@ test("candidate receipt reads bind exact scope, owner, id and version without gr
   await assert.rejects(bound.candidates.get({ ...lookup, candidate_id: second.candidate_id }), { code: "MEMORY_SCOPE_DENIED" });
   for (const candidate_access of [{ ...receipt, version: first.version + 1 }, { ...receipt, owner: "b" }, { ...receipt, scope: "user" as const }])
     await assert.rejects(f.bound({ ...caller, candidate_access }).candidates.get(lookup), { code: "MEMORY_SCOPE_DENIED" });
-  assert.equal(await bound.candidates.get({ ...lookup, candidate_id: "unknown-candidate" }), undefined, "no unknown body is granted");
+  await assert.rejects(bound.candidates.get({ ...lookup, candidate_id: "unknown-candidate" }), { code: "MEMORY_SCOPE_DENIED" }, "a scoped read authorizes the named identity before lookup");
   f.service.savePrefs({ ...person, consumer: "ui" }, "project", { class_restrictions: [] });
   await assert.rejects(f.bound({ ...caller, candidate_access: { ...receipt, version: first.version + 1 } }).candidates.get(lookup),
     { code: "MEMORY_SCOPE_DENIED" }, "a wrong receipt cannot fall back to broader normal read permission");

@@ -1,7 +1,7 @@
 # S-agent-invocation
 
-| ID | 不变量（拒绝什么） | 代码位置 | 测试（CI 里跑） | 测试（只在本机跑） |
+| ID | Invariant (what is refused) | Code | Tests (run in CI) | Tests (local only) |
 | --- | --- | --- | --- | --- |
-| S-agent-invocation | Agent 注册包装缺少真实调用控制或控制已拒绝时，拒绝执行处理器及业务写入；不得补空授权检查 | `horizontal/agent-host/src/capability-registration.ts` | `tests/agent-start-authority.test.ts`「D0134 missing invocation and failed authority never reach Agent Host」；`tests/security-invariants-project-mcp-management.test.ts`「C-09: the MCP store rechecks the enclosing operation after the saving action's last await」 | 无 |
+| S-agent-invocation | When the Agent registration wrapper lacks a real invocation control, or the control has already refused, it refuses to run the handler and any business write; it must not patch in an empty authority check | `horizontal/agent-host/src/capability-registration.ts` | `tests/agent-start-authority.test.ts`「D0134 missing invocation and failed authority never reach Agent Host」; `tests/security-invariants-project-mcp-management.test.ts`「C-09: the MCP store rechecks the enclosing operation after the saving action's last await」 | None |
 
-项目 MCP 管理沿用原调用的信号、异步核对和同步写前检查。保存凭据、派出传输帧、提交配置、记录检查结果时都要复核原调用与外层运行。普通保存按连接排队，绑定凭据时核对本人所见的配置版本。回归见 `tests/security-invariants-project-mcp-management.test.ts`、`tests/agent-host-actions.test.ts`。
+Project MCP management keeps the original call's signal, asynchronous checks and synchronous before-write check. Saving a credential, sending a transport frame, committing configuration and recording a check result each recheck the original call and the enclosing run. Ordinary saves queue per connection, and binding a credential checks the configuration version the person saw. Regressions: `tests/security-invariants-project-mcp-management.test.ts`, `tests/agent-host-actions.test.ts`.

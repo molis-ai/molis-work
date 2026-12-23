@@ -1,22 +1,22 @@
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { parseWorkspaceFileSubjectId, WORKSPACE_FILE_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
+import { parseWorkspaceFileSubjectId, WORKSPACE_FILE_SUBJECT_KIND, WORKSPACE_FOLDER_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { PRESENTATION_FORM_KINDS, type FieldRole, type FormKind, type OwnedPresentationObject, type PresentationObject, type PresentationOverview,
   type PresentationOverviewDeclaration, type PresentationValueItem, type PresentationValues, type PresentationValuesInput } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { OwnedTextRef, TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { isRecord } from "./json-value.js";
-import { PLATFORM_TEXT_OWNER } from "./ui/text-keys.js";
+import { PLATFORM_TEXT_OWNER } from "./ui/text-lookup.js";
 import { say } from "./ui/text.js";
-import { tryOwnedTextRef } from "./ui/text-ref.js";
-import { sentTextOwner } from "./ui/text-owner.js";
+import { tryOwnedTextRef } from "./ui/text-lookup.js";
+import { sentTextOwner } from "./ui/text-lookup.js";
 
 export { isItemPart, isPresentationOverviewReader, isPresentationValuesReader, presentationCatalog, validatePresentationDeclaration, type PresentationCatalog,
   type PresentationCatalogAnswer } from "./presentation-declaration.js";
 export { assertSurfaceDescription, type CheckedSurfaceDescription, type SurfaceDrop } from "./surface-description.js";
 
 // The message names the part that is wrong and never echoes a value: a reference can carry another owner's id or a local path.
-const refused = (part: string) => new ActionError("actions.input_invalid", `资料引用无效：${part}`);
+const refused = (part: string) => new ActionError("actions.input_invalid", `Invalid material reference at ${part}`, { text_key: "common.error.invalid" });
 
 /** An object with only these keys. A key outside the contract is refused, so a reference cannot claim an owner, a project or an installation. */
 function closed(value: unknown, part: string, keys: readonly string[]): Record<string, unknown> {
@@ -40,7 +40,7 @@ function subject(value: unknown): MaterialRef["subject"] {
   const named = closed(value, "subject", ["kind", "id"]);
   text(named.kind, "subject.kind");
   text(named.id, "subject.id");
-  if (named.kind === WORKSPACE_FILE_SUBJECT_KIND) {
+  if (named.kind === WORKSPACE_FILE_SUBJECT_KIND || named.kind === WORKSPACE_FOLDER_SUBJECT_KIND) {
     const file = parseWorkspaceFileSubjectId(named.id);
     // The folder id is what `projects.directories.map_source@1` names (at most 200, no control characters): a longer one could never be mapped back.
     if (!file || file.workspace_id.length > WORKSPACE_FOLDER_ID_MAX || hasControlCharacter(file.workspace_id)) throw refused("subject.id");
@@ -51,12 +51,18 @@ const WORKSPACE_FOLDER_ID_MAX = 200;
 const hasControlCharacter = (value: string) => [...value].some(character => character.charCodeAt(0) < 0x20 || character.charCodeAt(0) === 0x7f);
 /** A local file's revision: 64 hex digits are the sha256 of its bytes, the same as `knowledge.read`'s `revision`; `size:<bytes>` is its size alone, when its content cannot be read. */
 const WORKSPACE_FILE_REVISION = /^(?:[0-9a-f]{64}|size:\d+)$/u;
+/** A folder's revision is the sha256 of its listing (`workspaceFolderRevision`). */
+const WORKSPACE_FOLDER_REVISION = /^[0-9a-f]{64}$/u;
 function pin(value: unknown, named: MaterialRef["subject"]): void {
   const mode = closed(value, "pin", ["mode", "read_revision", "version"]).mode;
   if (mode === "current") {
     const revision = closed(value, "pin", ["mode", "read_revision"]).read_revision;
     text(revision, "pin.read_revision");
     if (named.kind === WORKSPACE_FILE_SUBJECT_KIND && !WORKSPACE_FILE_REVISION.test(revision)) throw refused("pin.read_revision");
+    if (named.kind === WORKSPACE_FOLDER_SUBJECT_KIND && !WORKSPACE_FOLDER_REVISION.test(revision)) throw refused("pin.read_revision");
+  } else if (named.kind === WORKSPACE_FOLDER_SUBJECT_KIND) {
+    // A folder is read as it is now: it has no fixed version or snapshot.
+    throw refused("pin.mode");
   } else if (mode === "fixed" || mode === "snapshot") {
     const uuid = version(closed(value, "pin", ["mode", "version"]).version);
     // Knowledge reads by subject. A fixed artifact must not claim a different version as the source of those bytes.
@@ -73,11 +79,15 @@ function range(value: unknown): void {
 /**
  * Whether this is a `MaterialRef`, for the platform when a reference enters a conversation or a task and for a plugin handed one by
  * someone else. Stricter than `MATERIAL_REF_SCHEMA`: a workspace file's id has to name a path inside its folder, and its current pin has to carry a file revision. A reference that passes
- * is well formed, nothing more: whether the caller may read it is decided when it is read.
+ * is well formed, nothing more: whether the caller may read it is decided when it is read. A folder of the project's folders
+ * (`WORKSPACE_FOLDER_SUBJECT_KIND`) is named as a file is, only ever `current`, pinned to the sha256 of its listing, and never by a range.
  */
 export function assertMaterialRef(value: unknown): asserts value is MaterialRef {
   const ref = closed(value, "引用", ["subject", "pin", "range"]);
-  pin(ref.pin, subject(ref.subject));
+  const named = subject(ref.subject);
+  pin(ref.pin, named);
+  // A folder is read whole, as its listing: there is no part of it to name.
+  if (ref.range !== undefined && named.kind === WORKSPACE_FOLDER_SUBJECT_KIND) throw refused("range");
   if (ref.range !== undefined) range(ref.range);
 }
 
@@ -169,18 +179,21 @@ function valueText(role: FieldRole, value: unknown, words: (ref: unknown) => str
 /**
  * The text form of one object for an external Agent, a terminal or a notification (IUI §4.5): one line per key of its `text.lines`, written
  * `label：value` from the same values the drawn forms read, after a line saying when they were read if the owner gave them `stale`. A word
- * in the values (`activity`, `judgment`) is bound to the object's owner without throwing, so one under another owner's prefix or of a wrong
- * shape shows as unavailable (a-section §2.3); a field with no value is left out. `locale: null` asks for the owner's default language
- * (a-section §5.2). A `forbidden` or `deleted` object has no text: what to say instead is the caller's. Plain text, unescaped: never
- * interpolate it into HTML.
+ * in the values (`activity`, `judgment`) or the owner's word for a state (`status.map.<state>.label`) is bound to the object's owner
+ * without throwing, so one under another owner's prefix or of a wrong shape shows as unavailable (a-section §2.3); a field with no value
+ * is left out. `locale: null` asks for the owner's default language (a-section §5.2). A `forbidden` or `deleted` object has no text: what
+ * to say instead is the caller's. Plain text, unescaped: never interpolate it into HTML.
  */
 export function presentationText(object: OwnedPresentationObject, item: PresentationValueItem, locale: string | null): string {
   if (item.state === "forbidden" || item.state === "deleted") return "";
   const owner = sentTextOwner(object.owner, object.owner_prefix);
   const words = (ref: unknown) => say.text((isRecord(ref) && owner !== null ? tryOwnedTextRef(ref as TextRef, owner) : null) ?? UNAVAILABLE, { locale });
   const lines = (object.text?.lines ?? []).flatMap(key => {
-    const field = object.fields.find(entry => entry.key === key);
-    const shown = field ? valueText(field.role, item.values?.[key], words, locale) : null;
+    const field = object.fields.find(entry => entry.key === key), value = item.values?.[key];
+    // A state the owner gave its own word for reads as that word, as on the drawn forms (`status.map.<state>.label`).
+    const named = field?.role === "status" && typeof value === "string" && object.status && Object.hasOwn(object.status.map, value)
+      ? object.status.map[value]?.label : undefined;
+    const shown = field ? named !== undefined ? words(named) : valueText(field.role, value, words, locale) : null;
     if (!field || shown === null) return [];
     return [field.label ? words(field.label) + say.text({ owner: PLATFORM_TEXT_OWNER, key: "common.punctuation.label-separator" }, { locale }) + shown : shown];
   });

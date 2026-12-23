@@ -2,7 +2,6 @@ import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { execFile, spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { chmod, copyFile, lstat, mkdtemp, mkdir, readFile, readdir, realpath, rename, rm, symlink, writeFile } from "node:fs/promises";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
@@ -10,6 +9,7 @@ import test from "node:test";
 import { NATIVE_SESSION_HEADER } from "@molis-ai/molis-work-app-local-host";
 import { objectLink } from "@molis-ai/molis-work-contracts/platform/actions";
 import { installedAccountAuth } from "./fixtures/installed-account.js";
+import { reserveLoopbackPort } from "../scripts/account-test-port.mjs";
 
 const execFileAsync = promisify(execFile);
 
@@ -20,19 +20,6 @@ async function withTemporaryDirectory<T>(run: (directory: string) => Promise<T>)
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
-}
-
-async function freePort(): Promise<number> {
-  const server = createServer();
-  await new Promise<void>((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(0, "127.0.0.1", resolve);
-  });
-  const address = server.address();
-  assert.ok(address && typeof address === "object");
-  const port = address.port;
-  await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
-  return port;
 }
 
 async function waitForWeb(origin: string, child: ChildProcessWithoutNullStreams): Promise<string> {
@@ -251,8 +238,8 @@ test("packed release completes fresh install, Web setup, Runtime dialogue, resta
     assert.match(packedChineseReadme, /docs\/screenshots\/showcase\/web-workspace-zh-dark\.jpg/);
     assert.doesNotMatch(packedChineseReadme, /(?:-en\.jpg|-en\.png|light\.jpg|codex-internal)/);
     assert.match(packedReadme, /pnpm install:local/);
-    assert.match(packedReadme, /service install/);
-    assert.match(packedReadme, /http:\/\/127\.0\.0\.1:4173/);
+    assert.match(packedReadme, /\.\/Start\.sh --env dev/);
+    assert.match(packedReadme, /http:\/\/127\.0\.0\.1:4207/);
     assert.match(packedReadme, /docs\/installation\.en\.md/);
     assert.match(packedReadme, /docs\/runtime\.en\.md/);
     assert.match(packedReadme, /docs\/mcp\.en\.md/);
@@ -265,9 +252,10 @@ test("packed release completes fresh install, Web setup, Runtime dialogue, resta
     const cliHelp = await execFileAsync(process.execPath, [installation.launchers.cli, "--help"], { cwd: directory, env: environment });
     assert.match(cliHelp.stdout, /molis-work v1 <operation>/);
 
-    const port = await freePort();
-    const origin = `http://127.0.0.1:${port}`;
+    const reserved = await reserveLoopbackPort(); t.after(reserved.release);
+    const { port, origin } = reserved;
     const auth = await installedAccountAuth(directory, origin); t.after(auth.close);
+    await reserved.release();
     const web = spawn(process.execPath, [installation.launchers.web, "--home", molisWorkHome, "--port", String(port)], {
       cwd: directory,
       // The Runtime check this Web runs starts the MCP launcher with the Web's own environment; without the URL the

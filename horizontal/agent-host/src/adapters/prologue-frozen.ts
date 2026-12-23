@@ -3,11 +3,11 @@ import { DEFAULT_ASSISTANT_BUDGETS, type AssistantBudgets } from "@molis-ai/moli
 import { createConservativeCounter, DEFAULT_CONTEXT_WINDOW_TOKENS } from "@prologue/sdk";
 import { agentErrors } from "../errors.js";
 import { promptIncludesCache } from "../inference.js";
-import { defaultPagingOutputReserve, reservedOutputTokens } from "./prologue-run-params.js";
+import { defaultPagingOutputReserve, reservedOutputTokens } from "./prologue-common.js";
 import type { ModelThinking } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { CONVERSATION_ATTACHMENT_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/services/materials";
 import { randomUUID } from "node:crypto";
-import { RUN_MATERIAL_BYTES, AGENT_REASONING_EFFORTS, agentTextMaterialContent, planTextMaterial, type AgentCreateSessionRequest, type AgentRunBudget, type AgentImageMaterial, type AgentRunView, type AgentStartRequest, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { RUN_MATERIAL_BYTES, AGENT_REASONING_EFFORTS, agentTextMaterialContent, onDemandTextMaterial, planTextMaterial, type AgentRunBudget, type AgentImageMaterial, type AgentRunView, type AgentStartRequest, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { promptLayerOf } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { type PrologueModelConfiguration } from "./prologue.js";
 
@@ -61,6 +61,15 @@ export function effectiveCompactionAboveTokens(
 }
 
 /**
+ * The runtime clears a lookup's result a few turns after it was read, however empty the window is, and tells the model to call it again.
+ * A run whose own compaction starts past a whole default window, and before its own window is full, has the room: its results stay until that compaction, which goes by
+ * their size. Screenshots still expire. A smaller run keeps the runtime's rule, or its lookups would bring on one compaction after another.
+ */
+export function observationRetention(compactAboveTokens: number, windowTokens: number | undefined): { microCompaction?: { minBytes: number } } {
+  return compactAboveTokens >= DEFAULT_CONTEXT_WINDOW_TOKENS && compactAboveTokens < (windowTokens ?? DEFAULT_CONTEXT_WINDOW_TOKENS) ? { microCompaction: { minBytes: Number.MAX_SAFE_INTEGER } } : {};
+}
+
+/**
  * What a Run is frozen with at its start: the role, its prompts and tools, the model and how it is asked, its materials,
  * plan, budget and workspace. Recorded once and shown as history; nothing here is looked up again later.
  */
@@ -68,9 +77,9 @@ export function freezeRunStart(input: { request: AgentStartRequest; role: NonNul
   textMaterials: readonly AgentTextMaterial[]; imageMaterials: readonly AgentImageMaterial[]; defaultWindow: number | undefined; callId?: string; budgets?: AssistantBudgets }): AgentRunView["frozen"] {
   const { budgets = DEFAULT_ASSISTANT_BUDGETS, request, role, model, textMaterials, imageMaterials, defaultWindow, callId } = input;
   // An effort goes out only to a model the person marked as taking one: otherwise the request is refused before it is sent.
-  if (request.reasoning_effort !== undefined && !AGENT_REASONING_EFFORTS.includes(request.reasoning_effort)) throw new ActionError("actions.input_invalid", "思考力度只能是快速、平衡或深入");
+  if (request.reasoning_effort !== undefined && !AGENT_REASONING_EFFORTS.includes(request.reasoning_effort)) throw new ActionError("actions.input_invalid", "Unknown reasoning effort", { text_key: "workbench.agent-host.error.effort-invalid" });
   if (request.reasoning_effort !== undefined && model.reasoning_effort !== true) {
-    throw agentErrors.capability_unavailable(`模型设置里没有标注「${model.model}」可调思考力度；没有发出。可以在模型设置里确认后再选，或不选力度直接发送`);
+    throw agentErrors.capability_unavailable("Selected model is not configured for reasoning effort", { key: "workbench.agent-host.error.effort-unsupported", args: { model: model.model } });
   }
   const resolvedWindow = defaultWindow !== undefined || model.context_tokens !== undefined || request.budget?.context_window_tokens !== undefined
     ? effectiveContextWindow(model.context_tokens, defaultWindow, request.budget?.context_window_tokens)
@@ -91,8 +100,6 @@ export function freezeRunStart(input: { request: AgentStartRequest; role: NonNul
     ...(request.model_selection ? { provider_id: request.model_selection.provider_id } : {}),
     model_id: model.model,
     ...(role.compaction ? { compaction: { prompt_id: role.compaction.prompt.prompt_id, hash: role.compaction.prompt.hash, above_tokens: compactionAboveTokens! } } : {}),
-    ...(role.ending_review ? { ending_review: { prompt_id: role.ending_review.prompt.prompt_id, hash: role.ending_review.prompt.hash,
-      ...(role.ending_review.prompt.user_revision !== undefined ? { user_revision: role.ending_review.prompt.user_revision } : {}) } } : {}),
     prompts: role.prompts.map((prompt) => ({
       prompt_id: prompt.prompt_id,
       ...(prompt.owner_id ? { owner_id: prompt.owner_id } : {}),
@@ -112,6 +119,7 @@ export function freezeRunStart(input: { request: AgentStartRequest; role: NonNul
       const item = {
         material_id: material.material_id,
         title: material.title,
+        ...(material.cite ? { cite: { anchor: material.cite.anchor, lines: material.cite.lines } } : {}),
         ...(material.subject ? { subject: structuredClone(material.subject) } : {}),
         ...(material.material_ref ? { material_ref: structuredClone(material.material_ref) } : {}),
         ...(material.read_revision ? { read_revision: material.read_revision } : {}),
@@ -130,7 +138,7 @@ export function freezeRunStart(input: { request: AgentStartRequest; role: NonNul
     ...(request.reasoning_effort ? { reasoning_effort: request.reasoning_effort } : {}),
     ...(modelContext ? { model_context: modelContext } : {}),
     budget: request.execution_plan ? { ...request.budget, max_turns: request.budget?.max_turns ?? Math.min(Number.MAX_SAFE_INTEGER, budgets.planBaseTurns + request.execution_plan.steps.length * budgets.planTurnsPerStep) } : request.budget ?? null,
-    ...(request.workspace === "none" ? { workspace: "none" } : request.workspace === "business" ? { workspace: "business" } : { directory: structuredClone(request.directory) }),
+    ...(request.directory ? { directory: structuredClone(request.directory) } : {}),
   };
 }
 
@@ -139,9 +147,9 @@ export { RUN_MATERIAL_BYTES };
 /** L5-16: UTF-8 includes the source header. Each staged resource and record consume at least one 4 KiB allocation. */
 export function addMaterialBytes(total: number, text: string): number {
   const size = Buffer.byteLength(text);
-  if (size > RUN_MATERIAL_BYTES.item) throw agentErrors.material_too_large(`单份材料超过运行时 ${RUN_MATERIAL_BYTES.item} 字节的缓冲容量`);
+  if (size > RUN_MATERIAL_BYTES.item) throw agentErrors.material_too_large("Material exceeds the per-item byte limit", { key: "common.error.agent-material-too-large" });
   const next = total + Math.max(size, RUN_MATERIAL_BYTES.minimumPerResource);
-  if (next > RUN_MATERIAL_BYTES.batch) throw agentErrors.material_batch_too_large(`本次材料合计超过运行时 ${RUN_MATERIAL_BYTES.batch} 字节的批次缓冲容量，请分几次发送`);
+  if (next > RUN_MATERIAL_BYTES.batch) throw agentErrors.material_batch_too_large("Materials exceed the batch byte limit", { key: "common.error.agent-materials-too-large" });
   return next;
 }
 
@@ -150,39 +158,29 @@ export function validateRunAttachments(request: AgentStartRequest, supportsImage
   const pin = request.execution_plan?.source;
   const textMaterials = (request.text_materials ?? []).map(item => {
     if (pin && item.source_version_uuid === pin.version_uuid) return planTextMaterial(item, budgets.untrustedChars);
-    if (request.workspace !== "business" || item.read_by_range || item.source_version_uuid !== undefined) return item;
+    if (item.read_by_range || item.source_version_uuid !== undefined) return item;
     if (agentTextMaterialContent(item, Number.MAX_SAFE_INTEGER).length <= budgets.untrustedChars) return item;
-    return { ...item, read_by_range: true as const, delivery: "on-demand" as const, total_chars: item.text.length, delivered_chars: 0 };
+    return onDemandTextMaterial(item);
   });
   let taskMaterialId: string | undefined;
   if (request.task.length > budgets.untrustedChars) {
     taskMaterialId = "round-task-" + randomUUID();
-    textMaterials.push({ material_id: taskMaterialId, title: "Current request", text: request.task, read_by_range: true,
-      delivery: "on-demand", total_chars: request.task.length, delivered_chars: 0 });
+    textMaterials.push(onDemandTextMaterial({ material_id: taskMaterialId, title: "Current request", text: request.task }));
   }
   const ids = new Set<string>();
   let bytes = 0;
   for (const item of textMaterials) {
     bytes = addMaterialBytes(bytes, agentTextMaterialContent(item, budgets.untrustedChars));
     if (item.read_by_range) {
-      if (request.workspace === "none" && item.material_id !== taskMaterialId) throw new ActionError("actions.input_invalid", "无工具会话不能按需读取原文");
       bytes = addMaterialBytes(bytes, item.title + "\n\n" + item.text);
     }
-    if (ids.has(item.material_id)) throw new ActionError("actions.input_invalid", "文本材料选择重复");
+    if (ids.has(item.material_id)) throw new ActionError("actions.input_invalid", "Duplicate text material selection", { text_key: "workbench.agent-host.error.material-duplicate" });
     ids.add(item.material_id);
   }
   const imageMaterials = request.image_materials ?? [];
   if (new Set(imageMaterials.map(item => item.material_id)).size !== imageMaterials.length
-    || imageMaterials.some(item => !item || item.attachment?.subject?.kind !== CONVERSATION_ATTACHMENT_SUBJECT_KIND || !/^image\//.test(String(item.media_type)))) throw new ActionError("actions.input_invalid", "图片重复或格式无效");
-  if (imageMaterials.length && !supportsImages) throw agentErrors.capability_unavailable("这个运行方式还不能把图片交给模型");
+    || imageMaterials.some(item => !item || item.attachment?.subject?.kind !== CONVERSATION_ATTACHMENT_SUBJECT_KIND || !/^image\//.test(String(item.media_type)))) throw new ActionError("actions.input_invalid", "Duplicate or invalid image attachment", { text_key: "workbench.agent-host.error.images-invalid" });
+  if (imageMaterials.length && !supportsImages) throw agentErrors.capability_unavailable("Image delivery is unavailable for this run", { key: "workbench.agent-host.error.images-unsupported" });
   return { textMaterials, imageMaterials, taskMaterialId };
 }
 
-export function assertSessionCreation(input: AgentCreateSessionRequest, workspaceNone: boolean | undefined, workspaceBusiness: boolean | undefined): void {
-  if (input.workspace === "none" && (!workspaceNone || input.directory !== undefined || !input.actor_id?.trim())) {
-    throw agentErrors.capability_unavailable("当前运行时不能创建此无工作区会话");
-  }
-  if (input.workspace === "business" && (!workspaceBusiness || input.directory !== undefined || !input.actor_id?.trim())) {
-    throw agentErrors.capability_unavailable("当前运行时不能创建此业务会话");
-  }
-}

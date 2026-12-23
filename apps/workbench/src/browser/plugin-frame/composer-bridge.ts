@@ -1,6 +1,6 @@
 import type { ComposerMaterial } from "@molis-ai/molis-work-contracts/platform/composer";
-import type { ComposerDelivery, ComposerFileFact, ComposerMention, ComposerSubmission } from "@molis-ai/molis-work-plugin-sdk/page-globals";
-import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ComposerAttachmentState, ComposerCommonOptions, ComposerDelivery, ComposerFileFact, ComposerHeldMessage, ComposerMentionPick, ComposerSubmission } from "@molis-ai/molis-work-plugin-sdk/page-globals";
+import type { ActionRecovery, ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 
 /**
  * One input (specs/unified-input-voice/spec.md §10.3, O2): a framed page's AI composer is not drawn in the page. The page's
@@ -10,13 +10,18 @@ import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/acti
  * - Up, the page's state as it stands (`ComposerSnapshot`): its words, who the next send goes to, deliveries, pause, the controls
  *   and commands without their functions, what is missing, running and held. The page's own text box stays in its document,
  *   hidden, as a copy of the bar's text, so a page that writes into it (a prefill, a receipt clearing it) keeps working.
- * - Down, only what the person did in the bar: a control changed, a command or button chosen, stop or pause, a send, a `@` query,
- *   a file to read, and the draft's read and writes through the page's own adapter. The page never reads another receiver's text
- *   or strip, and a pick reaches it only as the `MaterialRef` the person put on its strip.
+ * - Down, only what the person did in the bar: a control changed, a command or button chosen, stop or pause, a send, a `@` query
+ *   and the row of its answer chosen (`mention-take`), a file to read, and the draft's read and writes (with its displaced messages') through the page's own adapter.
+ *   The page never reads another receiver's text or strip, and a pick reaches it only as the `MaterialRef` the person put on its strip.
+ *   Up, a `@` answer crosses as its rows' words only; the pick a row's `take` gives is checked here (`assertMaterialRef`) before the
+ *   bar puts it on the strip.
  */
 
+/** One row of the page's `@` answer as it crosses: its words; choosing it comes back as `mention-take`, by the answer's `list` and its `index`. */
+export interface BridgedMention { title: string; hint?: string }
+
 export type BridgedControl =
-  | { kind: "select"; id: string; label: string; options: { value: string; label: string; disabled?: boolean }[]; value: string; disabled?: boolean }
+  | { kind: "select"; id: string; label: string; icon?: import("@molis-ai/molis-work-plugin-sdk/ui").PluginIconName; options: { value: string; label: string; disabled?: boolean }[]; value: string; disabled?: boolean }
   | { kind: "toggle"; id: string; label: string; on: boolean; disabled?: boolean }
   | { kind: "button"; id: string; label: string; title?: string; disabled?: boolean };
 export interface BridgedCommand { slash: string; label: string; hint?: string; keywords?: string[]; icon?: string; add?: false; group?: string; warning?: string }
@@ -38,16 +43,19 @@ export interface ComposerSnapshot {
   /** The command chip, without its function: its × comes back as `composer-act` `chip`. */
   chip: { name: string; source: string; remove: { label: string }; prompt?: { label: string; text: string } } | null;
   mentions: boolean;
-  attachments: { accept?: string; pictures?: { label: string; open: string; close: string } } | null;
+  newDraftOnSend?: ComposerCommonOptions["newDraftOnSend"];
+  attachments: { accept?: string; release?: boolean; pictures?: { label: string; open: string; close: string } } | null;
   sources: boolean;
   /** The page's own object; its owner is always the frame's plugin, whatever the page says. */
   near: ActionSubject | null;
-  voice?: string;
-  required: string | null;
+  required: string | { text: string; label: string } | null;
   /** The page's line above the box, without its function: its button is pressed with `composer-act` `notice`. */
   notice: { text: string; tone: "readonly" | "info"; icon?: string; action: { label: string } | null; also?: { label: string } | null } | null;
   submitKeys: boolean;
-  draft: boolean;
+  /** false has no draft, true uses composer ordering, owner orders its own writes. */
+  draft: boolean | "owner";
+  /** The draft's owner keeps displaced messages (`ComposerDraftAdapter.held`). */
+  held?: true;
   running: boolean;
   hold: string | null;
 }
@@ -55,19 +63,23 @@ export interface ComposerSnapshot {
 /** An outcome as it crosses: `unknown` names the page's check by a number the parent asks with. */
 export type BridgedOutcome =
   | { state: "sent"; receipt?: unknown }
-  | { state: "failed"; message: string; feedback?: "page"; unreadable?: { index: number; reason: string }[] }
+  | { state: "failed"; message: string; feedback?: "page"; unreadable?: { index: number; reason: string }[]; recovery?: ActionRecovery }
   | { state: "unknown"; check: number };
 
 export type ComposerCalls = {
   "draft-read": [undefined, string];
   "draft-write": [string, undefined];
   "draft-sent": [undefined, undefined];
+  "held-read": [undefined, readonly ComposerHeldMessage[]];
+  "held-keep": [ComposerHeldMessage, undefined];
+  "held-drop": [string, undefined];
   submit: [ComposerSubmission, BridgedOutcome];
   check: [number, "sent" | "not-sent" | "unknown"];
   stop: [undefined, undefined];
   pause: [undefined, undefined];
-  mentions: [string, ComposerMention[]];
-  upload: [File, { state: "attached"; ref: string; title: string } | { state: "failed"; reason: string }];
+  mentions: [string, { list: number; rows: BridgedMention[] }];
+  "mention-take": [{ list: number; index: number }, ComposerMentionPick];
+  upload: [File, ComposerAttachmentState];
 };
 export type ComposerOp = keyof ComposerCalls;
 
@@ -102,9 +114,12 @@ export type ComposerUp =
   | { type: "composer-attach"; id: number; files: File[]; replacing?: ComposerFileFact[] }
   /** The page pressed its own send (a way back from settings finishing the send the person began): the bar's send, if it is front. */
   | { type: "composer-send"; id: number }
+  /** The page's own read settled an in-doubt send: ask the bar to run the draft's check now. */
+  | { type: "composer-check"; id: number }
   /** The target's late receipt for one earlier submit call; grants no send or access to another selection. */
   | { type: "composer-acknowledge"; id: number; call: number }
-  | { type: "composer-destroy"; id: number }
+  /** `keep`: the page switched away from a draft-backed mount; drop the bar receiver without discarding the retained draft slot. */
+  | { type: "composer-destroy"; id: number; keep?: true }
   | { type: "composer-answer"; id: number; call: number; value?: unknown; error?: string };
 export type ComposerDown =
   | ComposerSourcePickerDown
@@ -112,11 +127,11 @@ export type ComposerDown =
   | { type: "composer-call"; id: number; call: number; op: ComposerOp; arg?: unknown }
   | { type: "composer-abort"; id: number; call: number }
   /** A control changed, a command chosen, (`receiver`) another of the page's receivers picked in 「发给」 by the id the page gave, (`notice`) the button of the line above the box, or (`chip`) the command chip's ×. */
-  | { type: "composer-act"; id: number; act: "control" | "command" | "receiver" | "notice" | "chip"; key: string; value?: string }
+  | { type: "composer-act"; id: number; act: "control" | "command" | "receiver" | "notice" | "required" | "chip" | "release"; key: string; value?: string }
   | { type: "composer-text"; id: number; text: string }
   | { type: "composer-materials"; id: number; materials: ComposerMaterial[]; files?: ComposerFileFact[] }
-  /** How wide and where the bar's input stands over the page, so its conversation column aligns with it (`--mw-bar-column` / `--mw-bar-left`). */
-  | { type: "composer-column"; id: number; width: number; left?: number };
+  /** How wide and where the bar's input stands, so the page's conversation column aligns with it (`--mw-bar-column` / `--mw-bar-left`), and how far it has grown over the page's foot, so what stands there is lifted clear (`--mw-bar-over`). */
+  | { type: "composer-column"; id: number; width: number; left?: number; over?: number };
 
 /** A receiver the bar can take: the framed page in front, as the bar's registry (`molisBarReceivers`) lists it. */
 export interface BarReceiver {

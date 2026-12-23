@@ -51,24 +51,25 @@ pub(super) fn plugin_uuid(id: &str) -> bool {
         })
 }
 
-// Team DTOs are an explicit privacy boundary. The opaque personal transport is tolerant
-// of extra fields, but arbitrary trailing data in an inspectable team DTO stays private.
-fn exact_fields(value: &Value, keys: &[&str]) -> bool {
-    value.as_object().is_some_and(|fields| {
-        fields.len() == keys.len() && keys.iter().all(|key| fields.contains_key(*key))
-    })
+// Team DTOs tolerate ordinary forward-compatible extra keys while explicitly blocking sensitive
+// credential, identity/authority spoofing, and personal-asset/directory keys (3C #15).
+fn required_safe_fields(value: &Value, keys: &[&str]) -> bool {
+    value
+        .as_object()
+        .is_some_and(|fields| keys.iter().all(|key| fields.contains_key(*key)))
+        && crate::validation::has_only_safe_unknown_fields(value, keys)
 }
 
 fn catalog_value(space: &str, key: &str, value: &Value) -> bool {
     let metadata = &value["project"];
-    exact_fields(value, &["format", "spaceId", "project", "plugins"])
+    required_safe_fields(value, &["format", "spaceId", "project", "plugins"])
         && value["plugins"].as_array().is_some_and(|ids| {
             ids.iter().all(|id| id.as_str().is_some_and(plugin_uuid))
                 && ids
                     .windows(2)
                     .all(|pair| pair[0].as_str() < pair[1].as_str())
         })
-        && exact_fields(metadata, &["id", "title", "created_at", "updated_at"])
+        && required_safe_fields(metadata, &["id", "title", "created_at", "updated_at"])
         && value["spaceId"] == space
         && value["format"] == 1
         && metadata["id"] == key
@@ -118,7 +119,7 @@ const REVISION_FIELDS: &[&str] = &[
 ];
 
 fn guidance_value(space: &str, project: &str, value: &Value) -> bool {
-    exact_fields(value, &["space_id", "project_id", "entries", "revisions"])
+    required_safe_fields(value, &["space_id", "project_id", "entries", "revisions"])
         && value["space_id"] == space
         && value["project_id"] == project
         && [("entries", ENTRY_FIELDS), ("revisions", REVISION_FIELDS)]
@@ -126,7 +127,7 @@ fn guidance_value(space: &str, project: &str, value: &Value) -> bool {
             .all(|(kind, columns)| {
                 value[kind].as_array().is_some_and(|rows| {
                     rows.iter().all(|row| {
-                        exact_fields(row, columns)
+                        required_safe_fields(row, columns)
                             && row["project_id"] == project
                             && columns.iter().all(|field| {
                                 row[field].is_string()
@@ -280,6 +281,11 @@ mod tests {
                 Err(DENIED)
             );
         }
+        change["mutation"]["value"]["project"]["futureTag"] = json!("v2");
+        assert_eq!(
+            write_capability("s", &change),
+            Ok(Some("work.project.create"))
+        );
         change["mutation"]["value"]["directory"] = json!("/private");
         assert_eq!(write_capability("s", &change), Err(DENIED));
         change["mutation"]["value"] = Value::Null;

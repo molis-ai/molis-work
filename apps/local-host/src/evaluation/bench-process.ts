@@ -1,0 +1,45 @@
+/**
+ * One question's own process (`bench.ts` starts it). A question runs a whole Host, and a Host keeps things by process as well as by Home, so this is
+ * what keeps it apart from the person's: their Home, their environment and their secrets are not in here. The Home it works on and an environment
+ * without the person's are given at the start; the question and the model come over IPC and stay in memory. When the Host goes away, so does it.
+ */
+import { realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, dirname } from "node:path";
+import { EvaluationBenchFailure } from "@molis-ai/molis-work-service-evaluation";
+import { releaseHeldHomeSqlite } from "@molis-ai/molis-work-storage";
+import { answerInRoom } from "./room.js";
+import { OWN_PREFIX, ROOM_PREFIX, type BenchOrder, type BenchReply } from "./host.js";
+
+const home = process.env.MOLIS_WORK_HOME, own = process.env.HOME, leaving = new AbortController();
+
+/**
+ * When the process that started this one is gone, nothing else will delete the question's folders. Only the two it was given, and only when they
+ * are where and what they were made as: directly in the temporary folder, under their own names.
+ */
+function leaveNothing(): void {
+  const made = (path: string | undefined, prefix: string): path is string => {
+    if (path === undefined || !basename(path).startsWith(prefix)) return false;
+    try { return realpathSync(dirname(path)) === realpathSync(tmpdir()); } catch { return false; }
+  };
+  if (made(home, ROOM_PREFIX)) { releaseHeldHomeSqlite(home); rmSync(home, { recursive: true, force: true }); }
+  if (made(own, OWN_PREFIX)) rmSync(own, { recursive: true, force: true });
+}
+let answering = false;
+const leave = () => leaving.abort();
+// Gone before it gave the question: there is nothing to finish, only the folders to delete.
+process.once("disconnect", () => { if (answering) leave(); else { leaveNothing(); process.exit(0); } });
+process.once("SIGTERM", leave);
+
+process.once("message", (order: BenchOrder) => {
+  answering = true;
+  void (async (): Promise<BenchReply> => {
+    if (!home) throw new Error("A question needs a Home of its own");
+    return { t: "done", result: await answerInRoom(home, order.sample, order.model, leaving.signal) };
+  })().catch((error: unknown): BenchReply => ({ t: "failed", reason: error instanceof EvaluationBenchFailure ? error.reason : "failed", message: error instanceof Error ? error.message : String(error) }))
+    .then(reply => {
+      if (process.connected) return process.send!(reply, () => process.exit(0));
+      leaveNothing();
+      process.exit(0);
+    });
+});

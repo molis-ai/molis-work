@@ -1,10 +1,11 @@
 /**
  * Behaviour for the craft layer (`styles/craft-finish.ts`). Everything here is presentation: it never writes Goal state, never
  * moves focus and never cancels another handler. Without it the pages look the same, only without tooltips, landing washes and
- * the completion moment. It also publishes `window.molisCraft` (`celebrate`, `land`, `turn`, `ask`, `carry`) for plugins to mark
- * their own moments.
+ * the completion moment. It also publishes `window.molisCraft` (`celebrate`, `land`, `turn`, `ask`, `carry`, `transfer`) for
+ * plugins to mark their own moments.
  */
 import type { MolisCraft } from "@molis-ai/molis-work-plugin-sdk/page-globals";
+import type { createTransfer, Transfer } from "./transfer-client.js";
 
 const flags = globalThis as typeof globalThis & { __molisCraftFinish?: boolean };
 
@@ -20,12 +21,11 @@ function craftFinish(): void {
   if (!body) return;
   const still = navigator.webdriver === true;
   if (still) root.setAttribute("data-craft-still", "");
-  const reduced = () => still || matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const embedded = body.hasAttribute("data-pane-embedded");
+  const reduced = () => still || root.hasAttribute("data-craft-still") || matchMedia("(prefers-reduced-motion: reduce)").matches;
   const workbench = body.classList.contains("immersive-workbench");
 
   /* Opening a project: the sheet and the bar settle in. Once per page. */
-  if (workbench && !embedded && !reduced()) {
+  if (workbench && !reduced()) {
     body.classList.add("is-craft-opening");
     setTimeout(() => body.classList.remove("is-craft-opening"), 1400);
   }
@@ -77,64 +77,6 @@ function craftFinish(): void {
     const row = event.target instanceof Element ? event.target.closest("[data-home-open-event]") : null;
     if (row) requestAnimationFrame(() => settleOpened(document.querySelector(".immersive-home .home-erow-wrap.is-open .home-erow__slot")));
   });
-
-  /* Tools zone: the three used last stay on the rail; 全部工具 opens the rest in place and closes
-   * again once one is chosen. Presentation only — opening a tool is still the rail's own click. */
-  const RECENT_KEY = "molis-work:rail-recent-tools";
-  const railList = document.querySelector<HTMLElement>(".plugin-rail-items");
-  if (railList) {
-    const readRecent = (): string[] => {
-      try {
-        const value: unknown = JSON.parse(localStorage.getItem(RECENT_KEY) || "[]");
-        return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
-      } catch {
-        return [];
-      }
-    };
-    const paintRecent = () => {
-      const recent = new Set(readRecent().slice(0, 3));
-      railList.querySelectorAll<HTMLElement>('[data-rail-zone="tool"][data-plugin-id]').forEach((node) => node.classList.toggle("is-recent", recent.has(node.dataset.pluginId ?? "")));
-    };
-    const remember = (id: string | undefined) => {
-      if (!id) return;
-      const list = readRecent();
-      if (list[0] === id) return;
-      try {
-        localStorage.setItem(RECENT_KEY, JSON.stringify([id, ...list.filter((item) => item !== id)].slice(0, 8)));
-      } catch {
-        /* Ignore localStorage write failure for recent plugin list. */
-      }
-      paintRecent();
-    };
-    const toggle = railList.querySelector<HTMLElement>("[data-rail-tools-toggle]");
-    const toggleLabel = toggle?.querySelector<HTMLElement>("span") ?? null;
-    const openText = toggleLabel?.textContent ?? "";
-    const closeText = toggleLabel?.dataset.railToggleLabel || openText;
-    const setOpen = (open: boolean) => {
-      railList.classList.toggle("is-tools-open", open);
-      if (!toggle) return;
-      const text = open ? closeText : openText;
-      toggle.setAttribute("aria-expanded", String(open));
-      toggle.setAttribute("aria-label", text);
-      toggle.title = text;
-      if (toggleLabel) toggleLabel.textContent = text;
-    };
-    if (toggle) toggle.addEventListener("click", () => setOpen(!railList.classList.contains("is-tools-open")));
-    railList.addEventListener("click", (event) => {
-      const chosen = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-rail-zone="tool"][data-plugin-id], [data-rail-zone="extend"]') : null;
-      if (!chosen) return;
-      if (chosen.matches("[data-plugin-id]") && chosen.dataset.railZone === "tool") remember(chosen.dataset.pluginId);
-      if (railList.classList.contains("is-tools-open")) requestAnimationFrame(() => setOpen(false));
-    });
-    // A tool opened any other way — search, a link, a restored tab — counts as used too.
-    new MutationObserver((records) => {
-      for (const record of records) {
-        const node = record.target;
-        if (node instanceof HTMLElement && node.matches('[data-rail-zone="tool"][data-plugin-id][aria-current]')) remember(node.dataset.pluginId);
-      }
-    }).observe(railList, { subtree: true, attributes: true, attributeFilter: ["aria-current"] });
-    paintRecent();
-  }
 
   /* Presentation of drag: the source leaves a faded hole; drop areas become visible. */
   const endDrag = () => {
@@ -219,8 +161,32 @@ function craftFinish(): void {
       name(carried(), "craft-carried");
     })).finished.then(clear, clear);
   };
+  /* Something went from one place to another (spatial transfer): it flies there and the place catches it. The spring is for
+     marks no larger than 32px: such a place springs, a control a little larger springs only its glyph (as a completed pill
+     springs only its mark), anything larger washes, and the person's turn rings. */
+  const catchAt = (node: Element, tone?: "ask") => {
+    if (reduced()) return;
+    if (tone === "ask") return ask(node);
+    const box = node.getBoundingClientRect(), side = Math.max(box.width, box.height);
+    const mark = side <= 32.5 ? node : side <= 48 ? node.querySelector("svg") : null;
+    if (!mark) return land(node);
+    mark.setAttribute("data-craft-catch", "");
+    setTimeout(() => mark.removeAttribute("data-craft-catch"), (parseFloat(getComputedStyle(mark).animationDuration) || 0) * 1000 + 100);
+  };
+  /* The flight itself comes with the documents that draw it (`transfer-client.ts`); without it, the place still answers. */
+  let fly: Transfer | undefined;
+  const transfer: MolisCraft["transfer"] = (from, to, options) => {
+    if (!to) return;
+    const kernel = (globalThis as typeof globalThis & { __molisCraftTransferKernel?: typeof createTransfer }).__molisCraftTransferKernel;
+    if (!kernel) {
+      const arrive = (options as { arrive?: () => void } | undefined)?.arrive;
+      return arrive ? arrive() : catchAt(to, options?.tone);
+    }
+    fly ??= kernel(reduced, catchAt);
+    fly(from, to, options);
+  };
   /* Plugins may mark their own moments; all of them are presentation only. */
-  const craft: MolisCraft = { celebrate, land, turn, ask, carry };
+  const craft: MolisCraft = { celebrate, land, turn, ask, carry, transfer };
   window.molisCraft = Object.freeze(craft);
 
   if (!workbench) return;

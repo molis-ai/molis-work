@@ -1,24 +1,36 @@
-import { bindOwnerPluginAction, createActionDefinition, openPrivateSyncDocument, createSyncJsonContent, defineErrorCodes, definePlugin, objectSchema, type InferActionInput, type PluginStartContext, type SyncDocument } from '@molis-ai/molis-work-plugin-sdk';
+import { bindOwnerPluginAction, createActionDefinition, localizeManifestActions, localizeManifestPermissions, openPrivateSyncDocument, createSyncJsonContent, defineErrorCodes, definePlugin, objectSchema, type InferActionInput, type PluginStartContext, type SyncDocument } from '@molis-ai/molis-work-plugin-sdk';
 
 type Note = { text: string; attachment: string | null };
 type Data = { notes: Record<string, Note> };
-// R8 catalog: the author's private KV key, dictionary and conflict protocol are the same for actions and sync.
+// The author's private KV key, dictionary and conflict protocol are shared by actions and sync.
 const notesCollection = {
-  id: 'notes', title: '笔记与附件', schema_version: 1, requires: [],
+  id: 'notes', title: 'Notes and attachments', schema_version: 1, requires: [],
   private_document: { storage_key: 'notes:v1', records: 'notes' },
   adapter: { projection: 'owner', conflict: 'keep-both', availability: 'active' },
 } as const;
 const errors = defineErrorCodes('sample_notes', { invalid: 'invalid', unavailable: 'unavailable' });
-function noteKey(key:string):void {if(!/^[a-z0-9-]{1,80}$/.test(key))throw errors.invalid('笔记标识无效');}
+function noteKey(key:string):void {if(!/^[a-z0-9-]{1,80}$/.test(key))throw errors.invalid('Invalid note key', { key: 'common.error.invalid' });}
 function attachmentReference(value: unknown): { digest: string; size: number } | null {
   if (value === null) return null;
-  if (!value || typeof value !== 'object' || !('digest' in value) || typeof value.digest !== 'string' || !('size' in value) || typeof value.size !== 'number') throw errors.invalid('笔记附件引用无效');
+  if (!value || typeof value !== 'object' || !('digest' in value) || typeof value.digest !== 'string' || !('size' in value) || typeof value.size !== 'number') throw errors.invalid('Invalid note attachment reference', { key: 'common.error.invalid' });
   return { digest: value.digest, size: value.size };
+}
+// Validate canonical base64 in 64 KiB (multiple-of-4) chunks to avoid doubling memory on large attachments.
+const BASE64_CHUNK = 65_536;
+function isCanonicalBase64(value: string): boolean {
+  if (!value || value.length % 4 !== 0) return false;
+  for (let offset = 0; offset < value.length; offset += BASE64_CHUNK) {
+    const chunk = value.slice(offset, offset + BASE64_CHUNK);
+    const isLast = offset + BASE64_CHUNK >= value.length;
+    if (!isLast && chunk.includes('=')) return false;
+    if (Buffer.from(chunk, 'base64').toString('base64') !== chunk) return false;
+  }
+  return true;
 }
 function note(value: unknown): Note {
   if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).sort().join(',') !== 'attachment,text'
     || !('text' in value) || typeof value.text !== 'string' || !('attachment' in value)
-    || (value.attachment !== null && (typeof value.attachment !== 'string' || !value.attachment || Buffer.from(value.attachment, 'base64').toString('base64') !== value.attachment))) throw errors.invalid('笔记内容无效');
+    || (value.attachment !== null && (typeof value.attachment !== 'string' || !isCanonicalBase64(value.attachment)))) throw errors.invalid('Invalid note content', { key: 'common.error.invalid' });
   return value as Note;
 }
 
@@ -28,11 +40,11 @@ const idSchema = { type: 'string', pattern: '^[a-z0-9-]{1,80}$' } as const;
 const readInput = objectSchema({ id: idSchema }), changeInput = objectSchema({ id: idSchema, value: noteSchema });
 const readAction = createActionDefinition<InferActionInput<typeof readInput>, { value: Note | null }>('com.example.personal-notes.read', 'query', {
   owner_only: true,
-  title: '读取个人笔记', description: '读取当前用户 Home 中的完整笔记与附件。',
+  title: 'Read personal note', description: 'Read a complete note and attachment from the current person’s Home.',
   scope: 'home', audiences: ['user'], permissions: ['storage:private'], subject_kinds: [], input_schema: readInput, output_schema: objectSchema({ value: noteSchema }) });
 const changeAction = createActionDefinition<InferActionInput<typeof changeInput>, { saved: true; previous: Note | null }>('com.example.personal-notes.change', 'local_write', {
   owner_only: true,
-  title: '保存个人笔记', description: '保存或删除笔记（本机后写胜出并回传旧值供一键撤销，不以单人 CAS 阻断本机保存；正文与同步日志原子提交）。',
+  title: 'Save personal note', description: 'Save or delete a note (local last-write-wins returning previous for one-click undo; commits body and sync log atomically).',
   scope: 'home', audiences: ['user'], permissions: ['storage:private'], subject_kinds: [], input_schema: changeInput, output_schema: objectSchema({ saved: { const: true }, previous: noteSchema }) });
 
 /** Author code imports only public contracts/SDK. No Host branch, DB schema or Cloudflare request. */
@@ -40,14 +52,24 @@ export function createPersonalNotesSample() {
   let document: SyncDocument<Data> | undefined;
   const definition = definePlugin({
     manifest: { plugin_uuid: '8d799bc6-28ff-4709-879d-e8b8f6207a51',
-      name: '个人同步笔记样例', publisher: { publisher_id: 'sample-author' },
-      entrypoints: [{ deployment: 'local', entrypoint: './plugin.js' }], permissions: [{ permission: 'storage:private', reason: '保存笔记和原子同步日志' }],
-      capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
-      actions:[readAction,changeAction],
+      name: 'Personal sync notes sample',
+      name_text: { key: 'syncnotes.name' },
+      publisher: { publisher_id: 'sample-author' },
+      entrypoints: [{ deployment: 'local', entrypoint: './plugin.js' }],
+      permissions: localizeManifestPermissions(
+        [{ permission: 'storage:private', reason: 'Save notes and atomic sync logs' }],
+        { 'storage:private': { reason: 'Save notes and atomic sync logs', key: 'syncnotes.permission.storage-private' } },
+      ),
+      artifacts: { produces: [], consumes: [] },
+      ui: { contributions: [], locales: { default: 'en', available: ['en', 'zh', 'ja'], text_prefix: 'syncnotes' } },
+      actions: localizeManifestActions([readAction, changeAction], {
+        'com.example.personal-notes.read': ['syncnotes.action.read.title', 'syncnotes.action.read.description'],
+        'com.example.personal-notes.change': ['syncnotes.action.change.title', 'syncnotes.action.change.description'],
+      }),
       sync: { protocol_version: 1, collections: [notesCollection] } },
     async start(context: PluginStartContext) {
       const storage = context.services?.storage, scope = context.sync;
-      if (!storage?.compareAndSet || !scope) throw errors.unavailable('样例需要个人空间与原子私人存储');
+      if (!storage?.compareAndSet || !scope) throw errors.unavailable('Personal notes require personal space and atomic private storage', { key: 'common.error.unavailable' });
       const authorize = () => { scope.assertActive(); context.requireGrant('storage:private'); };
       const documentRules = { authorizeKey: noteKey, validateValue: note };
       const current = openPrivateSyncDocument<'notes', Note>(context, notesCollection.private_document, documentRules);
@@ -68,7 +90,7 @@ export function createPersonalNotesSample() {
           project(_key, value, put) { if (value === null) return null; const item = note(value); return { text: item.text, attachment: item.attachment === null ? null : put(Buffer.from(item.attachment, 'base64')) }; },
           async restore(_key, value, read) {
             if (value === null) return null;
-            if (!value || typeof value !== 'object' || !('text' in value) || !('attachment' in value)) throw errors.invalid('笔记附件清单无效');
+            if (!value || typeof value !== 'object' || !('text' in value) || !('attachment' in value)) throw errors.invalid('Invalid note attachment list', { key: 'common.error.invalid' });
             const ref = attachmentReference(value.attachment);
             return note({ text: value.text, attachment: ref === null ? null : Buffer.from(await read({ digest: ref.digest, size: ref.size })).toString('base64') });
           },
@@ -76,8 +98,8 @@ export function createPersonalNotesSample() {
     },
   });
   return { definition,
-    edit(key: string, value: Note | null) { if (!document) throw errors.unavailable('插件尚未启动'); noteKey(key); document.update(data => { if (value === null) delete data.notes[key]; else data.notes[key] = note(value); }); },
-    read() { if (!document) throw errors.unavailable('插件尚未启动'); return document.read(); },
+    edit(key: string, value: Note | null) { if (!document) throw errors.unavailable('Personal notes have not started', { key: 'common.error.unavailable' }); noteKey(key); document.update(data => { if (value === null) delete data.notes[key]; else data.notes[key] = note(value); }); },
+    read() { if (!document) throw errors.unavailable('Personal notes have not started', { key: 'common.error.unavailable' }); return document.read(); },
   };
 }
 

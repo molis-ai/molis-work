@@ -3,6 +3,7 @@ import { personalPartition } from "./fixtures/assistant-partition.js";
 import { testProjectReference } from "./fixtures/test-home.js";
 import { reviewDecisionStorage } from "./fixtures/review-decision-storage.js";
 import { AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
+import { commandPermission, ReviewDecisionStore } from "@molis-ai/molis-work-service-agent-host/testing";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -11,8 +12,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test, { after } from "node:test";
 
-import { assistantServiceFor, ensureSystemAgentService, MolisWorkLocalHost, handleAgentReviewHttp, handleUnscopedAgentReviews, installHostUiText, resolveWebLocale, runWithLocale, WebSessions, webPageToken, withWebSessionRequest } from "@molis-ai/molis-work-app-local-host";
-import type { AgentReviewRequest, AgentReviewDecisions } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentReviewActions, assistantServiceFor, ensureSystemAgentService, MolisWorkLocalHost, handleAgentReviewHttp, handleUnscopedAgentReviews, installHostUiText, resolveWebLocale } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale, WebSessions, webPageToken, withWebSessionRequest } from "@molis-ai/molis-work-host-base";
+import type { AgentReviewRequest, AgentReviewDecisions, AgentReviewBatchResult, AgentReviewReceipt } from "@molis-ai/molis-work-contracts/services/agent-host";
 
 import { ActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -174,6 +176,157 @@ test("同一条不能决定两次——换个入口重放也不行", async () =>
   }
 });
 
+test("a selection from two runs in one session is refused before either answer is stored or delivered", async t => {
+  const f = await serveHomeRuntime(t), agents = ensureSystemAgentService(f.host, f.home);
+  await agents.ready;
+  const queue = agents.agentHost.reviews, delivered: string[] = [];
+  const path = "/api/agent/reviews/decide";
+  const approved = { version: "proposal-1" };
+  const save = t.mock.method(ReviewDecisionStore.prototype, "saveMany");
+  queue.request(pending("later", PERSONAL_SPACE_PROJECT_ID));
+  queue.registerDecisionHandler("later", async (_input, commit) => { delivered.push("later"); return commit(); });
+  queue.request({ ...pending("another-round", PERSONAL_SPACE_PROJECT_ID), run: { session_id: "s-1", run_id: "run-2" } });
+  queue.registerDecisionHandler("another-round", async (_input, commit) => { delivered.push("another-round"); return commit(); });
+  const mixed = await f.request(path, { method: "POST", body: { items: [
+    { ...approved, review_id: "later", decision: "reject" }, { ...approved, review_id: "another-round", decision: "reject" },
+  ] } });
+  assert.equal(mixed.status, 409);
+  assert.equal(save.mock.callCount(), 0);
+  assert.deepEqual(delivered, []);
+  assert.equal(queue.receipt("later")?.status, "pending");
+  assert.equal(queue.receipt("another-round")?.status, "pending");
+});
+
+test("the protected review door uses one web key, the Host's person and the same receipt for single and batch choices", async t => {
+  const f = await serveHomeRuntime(t), agents = ensureSystemAgentService(f.host, f.home);
+  await agents.ready;
+  const queue = agents.agentHost.reviews, entered = deferred(), release = deferred();
+  t.after(() => release.resolve());
+  const delivered: string[] = [];
+  for (const id of ["single", "first", "second", "stale", "later"]) {
+    queue.request(pending(id, PERSONAL_SPACE_PROJECT_ID));
+    queue.registerDecisionHandler(id, async (input, commit) => {
+      if (id === "first") { entered.resolve(); await release.promise; }
+      const receipt = await commit();
+      delivered.push(id);
+      if (input.decision === "reject") return receipt;
+      queue.consumeApproval(id);
+      return queue.settle(id, { ok: true });
+    });
+  }
+  const save = t.mock.method(ReviewDecisionStore.prototype, "saveMany");
+  const path = "/api/agent/reviews/decide", key = "same-person-submission";
+  const approved = { review_id: "first", version: "proposal-1", decision: "approve", note: "保留这一行\n和下一行", actor_id: "forged" };
+  const body = { actor_id: "forged", submission_id: "forged", items: [
+    approved, { ...approved, review_id: "second", decision: "reject" }, { ...approved, review_id: "stale", version: "old" },
+  ] };
+  const post = (authorized = true) => f.request(path, { method: "POST", body, authorized, headers: { "x-molis-work-idempotency-key": key } });
+  assert.equal((await post(false)).status, 403);
+  await assert.rejects(f.host.homeActionClient().invoke({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null,
+    audience: "agent", principal: { kind: "assistant" }, permissions: [] }, agentReviewActions.decide.definition, body),
+    { code: "actions.forbidden" });
+  assert.equal(save.mock.callCount(), 0); assert.deepEqual(delivered, []);
+  const first = post();
+  await Promise.race([entered.promise, first.then(response => { throw new Error(`owner not reached: ${response.status}`); })]);
+  const whileSaving = await f.request("/api/agent/reviews?submission_key=" + key + "&review_id=first&review_id=later");
+  assert.equal(whileSaving.status, 200);
+  assert.deepEqual(await whileSaving.json(), { results: [], not_saved: [{ review_id: "later", version: "proposal-1" }] },
+    "only an idle, still-open proposal without a stored decision is known to be unsaved");
+  const duplicate = await post();
+  assert.equal(duplicate.status, 409); assert.equal((await duplicate.json() as { code: string }).code, "request.in_flight");
+  assert.equal(save.mock.callCount(), 0); assert.deepEqual(delivered, []);
+  release.resolve();
+  const response = await first;
+  assert.equal(response.status, 200);
+  const { results } = await response.json() as { results: AgentReviewBatchResult[] };
+  assert.deepEqual(results.map(item => "receipt" in item ? item.receipt.status : item.code), ["approved", "rejected", "agent.review_version_changed"]);
+  assert.equal(queue.receipt("stale")?.status, "pending"); assert.equal(queue.receipt("later")?.status, "pending");
+  // 105-1b scheme D: the card handed back keeps its place in the round's deck beside the ones not yet answered; the saved answers
+  // leave the deck as their own result rows.
+  const listed = (await (await f.request("/api/agent/reviews")).json() as { html: string }).html;
+  assert.equal(listed.match(/data-agent-review-deck="run-1"/g)?.length, 1);
+  assert.deepEqual([...listed.matchAll(/<article class="agent-review-card" data-agent-review-item="([^"]+)"/g)].map(match => match[1]).sort(), ["later", "single", "stale"]);
+  assert.match(listed, /<article class="agent-review-row" data-agent-review-item="first"[^>]*data-agent-review-phase="done"/);
+  assert.match(listed, /<article class="agent-review-row" data-agent-review-item="second"[^>]*data-agent-review-phase="rejected"/);
+  assert.equal((await post()).status, 409);
+  const lookup = async (submission: string) => {
+    const query = new URLSearchParams({ submission_key: submission });
+    for (const item of body.items) query.append("review_id",item.review_id);
+    const reply = await f.request("/api/agent/reviews?" + query);
+    assert.equal(reply.status, 200);
+    return (await reply.json() as { results: { review_id: string; version: string; receipt: AgentReviewReceipt }[] }).results;
+  };
+  assert.deepEqual(await lookup("forged"), []);
+  const recovered = await lookup(key);
+  assert.deepEqual(recovered.sort((a,b) => a.review_id.localeCompare(b.review_id)),
+    results.slice(0,2).map(item => ({ ...item, version: "proposal-1" })));
+  assert.deepEqual(await lookup("different-key"), []);
+  assert.equal(save.mock.callCount(), 1);
+  assert.equal(save.mock.calls[0]!.arguments[1], "web:" + key);
+  assert.deepEqual(delivered.sort(), ["first", "second"]);
+  const single = await f.request(path, { method: "POST", body: { ...approved, review_id: "single" } });
+  assert.equal(single.status, 200);
+  const { receipt } = await single.json() as { receipt: AgentReviewReceipt };
+  assert.ok("receipt" in results[0]!);
+  const batchReceipt = results[0].receipt;
+  assert.deepEqual(batchReceipt.source, { kind: "person", actor_id: LOCAL_PERSON_ACTOR_ID });
+  assert.equal(batchReceipt.note, approved.note); assert.equal(batchReceipt.effect_settled, true);
+  assert.deepEqual(batchReceipt, { ...receipt, review_id: "first", decided_at: batchReceipt.decided_at });
+});
+
+// 105-1 (the person's decision of 2026-12-15 ②): a record the efficient workspace tier answered can switch its space back to cautious,
+// through the settings page's own door, and only that way round; it offers it only while the tier is still on.
+test("105-1: a tier-answered record offers 「改回谨慎」 while the tier is on, and the person's call from it turns that space back to cautious", async t => {
+  const f = await serveHomeRuntime(t), agents = ensureSystemAgentService(f.host, f.home);
+  await agents.ready;
+  const queue = agents.agentHost.reviews, service = f.host.permissions!.service, space = PERSONAL_SPACE_PROJECT_ID;
+  await service.setProjectTrustTier({ principal: { kind: "human", entry: "workbench" }, project_id: space }, space, "workspace-auto");
+  const permission = commandPermission({ project_id: space, plugin_id: ASSISTANT_PLUGIN_ID },
+    { executable: "pnpm", argv: ["test"], cwd: ".", envAllowlist: ["PATH"], timeoutMs: 30000, escalate: false }, true);
+  const request = queue.request({ ...pending("tiered", space), plugin_id: ASSISTANT_PLUGIN_ID, kind: "command",
+    reference: { owner: { kind: "agent-review", project_id: space, plugin_id: ASSISTANT_PLUGIN_ID, install_id: "install" }, id: "tiered", version: "proposal-1" },
+    document: { kind: "command", command: "pnpm", args: ["test"], cwd: ".", timeout_ms: 30000, env_allowlist: ["PATH"], escalate: false } });
+  queue.registerDecisionHandler("tiered", async (_input, commit) => { const receipt = await commit(); queue.consumeApproval("tiered"); return receipt; }, { permission });
+  const rule = await queue.matchRule(permission, true);
+  assert.equal(rule?.source.owner, "agent.workspace-tier");
+  await queue.respondAutomatically(request, rule.source, rule.assertCurrent);
+  const offered = async () => (await (await f.request("/api/agent/reviews")).json() as { html: string }).html.includes("data-agent-review-tier-off");
+  const tierOn = () => service.listGrantsSync({ scopeKey: `partition:${space}`, subjectKey: `space:${space}`, capabilityPrefix: "trust:workspace-auto", effect: "allow" }).length === 1;
+  const turnBack = (body: unknown, authorized = true) => f.request("/api/agent/reviews/workspace-tier", { method: "POST", body, authorized });
+  assert.equal(await offered(), true, "the record offers switching back while the tier is on");
+
+  assert.equal((await turnBack({ review_id: "tiered" }, false)).status, 403, "without the page's own credential");
+  assert.equal((await turnBack({ review_id: "absent" })).status, 404, "the space is the record's own, so a record is required");
+  assert.equal(tierOn(), true, "a refused call changes nothing");
+
+  const answer = await turnBack({ review_id: "tiered", tier: "workspace-auto" });
+  assert.equal(answer.status, 200);
+  assert.equal((await answer.json() as { tier: string }).tier, "cautious", "the card only ever turns the tier off, whatever it is sent");
+  assert.equal(tierOn(), false);
+  assert.throws(() => rule.assertCurrent(), { code: "agent.review_not_permitted", text_key: "workbench.agent-review.error.automatic-off" }, "the turn the tier answered no longer holds (C-09)");
+  assert.equal(await offered(), false, "a cautious space's records offer nothing to switch back");
+});
+
+test("a review submission cannot borrow a different project's row or choose the same operation twice", async t => {
+  const item = await fixture(), queue = item.agentHost.reviews;
+  t.after(() => { queue.close(); item.server.close(); });
+  let calls = 0;
+  for (const review of [pending("mine"), pending("foreign", "elsewhere")]) {
+    queue.request(review);
+    queue.registerDecisionHandler(review.review_id, async (_input, commit) => { calls++; return commit(); });
+  }
+  const mine = { review_id: "mine", version: "proposal-1", decision: "approve" };
+  const post = (items: unknown[]) => fetch(item.base + "/api/agent/reviews/decide", {
+    method: "POST", headers: { "content-type": "application/json", "x-molis-work-idempotency-key": "review-submission" },
+    body: JSON.stringify({ items }),
+  });
+  assert.equal((await post([mine, { ...mine, review_id: "foreign" }])).status, 404);
+  assert.equal((await post([mine, { ...mine, review_id: "absent" }])).status, 404);
+  assert.equal((await post([mine, { ...mine, decision: "reject" }])).status, 409);
+  assert.equal((await post([mine, { review_id: "missing-version", decision: "approve" }])).status, 400);
+  assert.equal(calls, 0); assert.equal(queue.receipt("mine")?.status, "pending"); assert.equal(queue.receipt("foreign")?.status, "pending");
+});
+
 test("review feedback is kept whole, scoped to the actual decision and cannot replace the Host actor", async () => {
   const item = await fixture();
   try {
@@ -293,7 +446,7 @@ test('SUP-04: recovery enforces project ownership and Host identity, closes not-
     assert.equal(request.document.kind, 'text-edit', 'browser cannot replace the stored review');
     if (revokeWhileReading) accountCurrent = false;
     return { revision: 'host-version', observed_at: 'now', files: [], matches_before: true, matches_after: false };
-  }, { assertAccountCurrent() { if (!accountCurrent) throw new ActionError("actions.forbidden", "original account revoked"); } });
+  }, { assertAccountCurrent() { if (!accountCurrent) throw new ActionError("actions.forbidden", "original account revoked", { text_key: "" }); } });
   try {
     const queue = item.agentHost.reviews;
     queue.request(pending('mine')); queue.request(pending('foreign', 'other-project'));
@@ -332,7 +485,9 @@ test('SUP-04: recovery enforces project ownership and Host identity, closes not-
     assert.deepEqual(seenActions.at(-1), { action: 'undo', reason: undefined });
     revokeWhileReading = true;
     const refused = await post({ review_id: 'mine', action: 'not-happened', reason: 'actual evidence', revision: 'host-version' });
-    assert.equal(refused.status, 403); assert.match(await refused.text(), /original account revoked/u);
+    assert.equal(refused.status, 403);
+    // The raise's message ("original account revoked") never reaches the person: the body carries the shared words for the code.
+    assert.deepEqual(await refused.json(), { error: pageText("zh")("common.error.forbidden"), code: "actions.forbidden" });
     assert.equal(reads, 5); assert.equal(resolves, 1);
   } finally { item.server.close(); }
 });
@@ -342,7 +497,7 @@ test("BL-360: GET carries current decisions and POST rechecks an owner lost afte
   try {
     const queue = item.agentHost.reviews;
     queue.request(pending("availability"));
-    queue.registerDecisionHandler("availability", async (_input, commit) => { calls++; return await commit(); }, async () => () => live);
+    queue.registerDecisionHandler("availability", async (_input, commit) => { calls++; return await commit(); }, { available: async () => () => live });
     const before = await (await fetch(`${item.base}/api/agent/reviews`)).json() as { reviews: Array<{ decisions: { approve: { available: boolean } } }>; html: string };
     assert.equal(before.reviews[0]?.decisions.approve.available, true);
     assert.match(before.html, /data-agent-review-approve/);
@@ -363,9 +518,9 @@ test("BL-360: GET rereads receipts and reapplies the pending filter after all ow
   const read = new Promise<void>(resolve => { entered = resolve; }), waiting = new Promise<void>(resolve => { release = resolve; });
   try {
     queue.request(pending("raced"));
-    queue.registerDecisionHandler("raced", async (_input, commit) => commit(), async () => { entered(); await waiting; return () => true; });
+    queue.registerDecisionHandler("raced", async (_input, commit) => commit(), { available: async () => { entered(); await waiting; return () => true; } });
     const response = fetch(`${item.base}/api/agent/reviews?status=pending`);
-    await read; queue.cancel("raced", "stopped"); release();
+    await read; queue.cancel("raced", { code: "actions.cancelled", text_key: "common.workspaces.cancelled" }); release();
     const listed = await (await response).json() as { reviews: unknown[]; total: number; html: string };
     assert.deepEqual(listed.reviews, []); assert.equal(listed.total, 0);
     assert.doesNotMatch(listed.html, /data-agent-review-approve|data-agent-review-reject/);
@@ -410,7 +565,7 @@ test("BL-360: a changed computer holder cannot return the previous project's pen
   const entered = new Promise<void>(resolve => { enter = resolve; }), waiting = new Promise<void>(resolve => { release = resolve; });
   try {
     queue.request(pending("other", "other-project"));
-    queue.registerDecisionHandler("other", async (_input, commit) => commit(), async () => { enter(); await waiting; return () => true; });
+    queue.registerDecisionHandler("other", async (_input, commit) => commit(), { available: async () => { enter(); await waiting; return () => true; } });
     const response = fetch(`${item.base}/api/agent/reviews?run_session_id=s-1&status=pending`);
     await entered; holder.sessionId = "replacement"; release();
     const read = await (await response).json() as { reviews: unknown[]; total: number; html: string };
@@ -518,7 +673,7 @@ test("F-hc-11: /api/agent/reviews/decide rechecks account currency after refresh
   let effects = 0;
   const item = await fixture(undefined, {
     assertAccountCurrent() {
-      if (!accountCurrent) throw new ActionError("actions.unavailable", "account switched");
+      if (!accountCurrent) throw new ActionError("actions.unavailable", "account switched", { text_key: "" });
     },
   });
   try {
@@ -564,7 +719,7 @@ test("F-hc-11: /api/agent/reviews/decide rechecks account currency after refresh
       host,
       agentHost: unscopedAgentHost,
       actorId: "user",
-      assertAccountCurrent: () => { throw new ActionError("actions.unavailable", "account unavailable"); },
+      assertAccountCurrent: () => { throw new ActionError("actions.unavailable", "account unavailable", { text_key: "" }); },
     }))).then(handled => {
       if (!handled) { response.writeHead(404); response.end(); }
     });

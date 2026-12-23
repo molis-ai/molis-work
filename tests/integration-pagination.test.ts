@@ -6,7 +6,7 @@ import { createGithubProvider } from "@molis-ai/molis-work-integration-catalog";
 import { createGmailProvider } from "@molis-ai/molis-work-integration-catalog";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { FeedApplication } from "@molis-ai/molis-work-plugin-feed";
-import { fromProjectConnection, SignalsModule } from "@molis-ai/molis-work-plugin-feed/store";
+import { countSetAsideDeliveries, fromProjectConnection, SignalsModule } from "@molis-ai/molis-work-plugin-feed/store";
 import { feedDatabaseOf } from "./fixtures/feed-library.js";
 import { withIntegrationHome } from "./fixtures/integration-home.js";
 
@@ -21,7 +21,7 @@ const sourceAttention = (feed: FeedApplication, sourceId: string) => {
 const gmailMessage = (id: string) => ({ id, internalDate: String(Date.parse(AT)), labelIds: ["INBOX", "UNREAD"], snippet: `Literal ${id}`,
   payload: { headers: [{ name: "Subject", value: `Message ${id}` }, { name: "From", value: "sender@example.com" }, { name: "To", value: "owner@example.com" }] } });
 
-test("W2-18-GMAIL-01 + W2-18-GMAIL-02: one large history record drains across durable batches and restart; a detail failure retains its exact offset", async () => {
+test("W2-18-GMAIL-01 + W2-18-GMAIL-02: one large history record drains within one run; a detail failure keeps the committed batch and its exact offset", async () => {
   await withIntegrationHome(async home => {
     const ids = Array.from({ length: 52 }, (_, index) => `m-${index + 1}`), reads: string[] = [];
     let fail = false, bootstrapped = false;
@@ -39,21 +39,15 @@ test("W2-18-GMAIL-01 + W2-18-GMAIL-02: one large history record drains across du
     const source = chain.source("gmail");
     await chain.sync.sync(source.source_id, { idempotencyKey: "gmail-record-bootstrap" });
     assert.deepEqual(chain.feed.sources.get(DEMO_PROJECT_ID, source.source_id).cursor, gmailCursor); bootstrapped = true;
-    const first = await chain.sync.sync(source.source_id, { idempotencyKey: "gmail-record-first" });
-    assert.equal(first.run.outcome, "completed");
-    const progress = chain.feed.sources.get(DEMO_PROJECT_ID, source.source_id).cursor;
-    assert.deepEqual(progress, { ...gmailCursor, provenance: "history", position: { historyId: "101", offset: 25 } });
-    assert.deepEqual(reads, ids.slice(0, 25));
-    assert.equal(sourceItems(chain.feed, source.source_id).length, 25);
-    home.reopen(); chain = home.chain(provider()); fail = true;
+    fail = true;
     await assert.rejects(chain.sync.sync(source.source_id, { idempotencyKey: "gmail-record-failed" }), error => error instanceof ActionError && error.code === "feed.connector_failed");
-    assert.deepEqual(chain.feed.sources.get(DEMO_PROJECT_ID, source.source_id).cursor, progress);
-    assert.equal(sourceItems(chain.feed, source.source_id).length, 25);
-    fail = false;
-    await chain.sync.sync(source.source_id, { idempotencyKey: "gmail-record-second" });
-    assert.deepEqual((chain.feed.sources.get(DEMO_PROJECT_ID, source.source_id).cursor as { position: unknown }).position, { historyId: "101", offset: 50 });
-    home.reopen(); chain = home.chain(provider());
-    await chain.sync.sync(source.source_id, { idempotencyKey: "gmail-record-third" });
+    assert.deepEqual(chain.feed.sources.get(DEMO_PROJECT_ID, source.source_id).cursor, { ...gmailCursor, provenance: "history", position: { historyId: "101", offset: 25 } });
+    assert.deepEqual(reads, ids.slice(0, 26));
+    assert.equal(sourceItems(chain.feed, source.source_id).length, 25, "the batch read before the failure stays");
+    home.reopen(); chain = home.chain(provider()); fail = false; reads.length = 0;
+    const recovered = await chain.sync.sync(source.source_id, { idempotencyKey: "gmail-record-recovery" });
+    assert.deepEqual([recovered.run.outcome, recovered.created], ["completed", 27]);
+    assert.deepEqual(reads, ids.slice(25));
     assert.equal((chain.feed.sources.get(DEMO_PROJECT_ID, source.source_id).cursor as { historyId: string }).historyId, "200");
     assert.equal("position" in (chain.feed.sources.get(DEMO_PROJECT_ID, source.source_id).cursor as Record<string, unknown>), false);
     assert.deepEqual(sourceItems(chain.feed, source.source_id).map(item => item.external_id).sort(), ids.map(id => `${source.source_id}:gmail-msg-${id}`).sort());
@@ -62,6 +56,89 @@ test("W2-18-GMAIL-01 + W2-18-GMAIL-02: one large history record drains across du
     assert.equal(sourceAttention(chain.feed, source.source_id).length, 52);
     await chain.sync.sync(source.source_id, { idempotencyKey: "gmail-record-repeat" });
     assert.equal(sourceItems(chain.feed, source.source_id).length, 52);
+  });
+});
+
+test("a Gmail catch-up stops between batches when the person cancels, keeping what it read; the next run finishes it", async () => {
+  await withIntegrationHome(async home => {
+    const ids = Array.from({ length: 60 }, (_, index) => `c-${index + 1}`), cancel = new AbortController();
+    let bootstrapped = false;
+    const port = createGmailProvider({ accessToken: "dummy-fixture-token", getNowMs: () => Date.parse(AT), fetchImpl: async url => {
+      if (url.includes("/profile")) return json({ historyId: bootstrapped ? "200" : "100", emailAddress: "owner@example.com" });
+      if (url.includes("/messages?")) return json({ messages: [] });
+      if (url.includes("/history?")) return json({ historyId: "200", history: new URL(url).searchParams.get("startHistoryId") === "200" ? []
+        : [{ id: "101", messagesAdded: ids.map(id => ({ message: { id } })) }] });
+      const id = new URL(url).pathname.split("/").at(-1)!;
+      if (id === "c-26") cancel.abort();
+      return json(gmailMessage(id));
+    } });
+    const chain = home.chain(port), source = chain.source("gmail");
+    await chain.sync.sync(source.source_id, { idempotencyKey: "gmail-cancel-bootstrap" }); bootstrapped = true;
+    await assert.rejects(chain.sync.sync(source.source_id, { idempotencyKey: "gmail-cancel", signal: cancel.signal }), { name: "AbortError" });
+    assert.deepEqual(chain.feed.sources.get(DEMO_PROJECT_ID, source.source_id).cursor, { ...gmailCursor, provenance: "history", position: { historyId: "101", offset: 25 } });
+    assert.equal(sourceItems(chain.feed, source.source_id).length, 25);
+    await chain.sync.sync(source.source_id, { idempotencyKey: "gmail-cancel-after" });
+    assert.equal(sourceItems(chain.feed, source.source_id).length, 60);
+  });
+});
+
+test("a message set aside in the first of two Gmail batches does not end the run, and each batch keeps its own cursor", async () => {
+  await withIntegrationHome(async home => {
+    const ids = Array.from({ length: 30 }, (_, index) => `s-${index + 1}`);
+    let bootstrapped = false, between: unknown;
+    const port = createGmailProvider({ accessToken: "dummy-fixture-token", getNowMs: () => Date.parse(AT), fetchImpl: async url => {
+      if (url.includes("/profile")) return json({ historyId: bootstrapped ? "200" : "100", emailAddress: "owner@example.com" });
+      if (url.includes("/messages?")) return json({ messages: [] });
+      if (url.includes("/history?")) return json({ historyId: "200", history: [{ id: "101", messagesAdded: ids.map(id => ({ message: { id } })) }] });
+      const id = new URL(url).pathname.split("/").at(-1)!;
+      if (id === "s-26") between = chain.feed.sources.get(DEMO_PROJECT_ID, source.source_id).cursor;
+      return json(gmailMessage(id));
+    } });
+    const chain = home.chain(port), source = chain.source("gmail");
+    await chain.sync.sync(source.source_id, { idempotencyKey: "gmail-aside-bootstrap" }); bootstrapped = true;
+    // The last message of the first batch, the one that carries that batch's cursor, cannot be read in.
+    const db = feedDatabaseOf(home.store().db, DEMO_PROJECT_ID);
+    db.exec("CREATE TEMP TRIGGER unreadable_mail BEFORE INSERT ON signals WHEN NEW.provider_dedupe_id = 'gmail-msg-s-25' BEGIN SELECT RAISE(ABORT, 'unreadable'); END");
+    for (const attempt of [1, 2, 3, 4]) {
+      await assert.rejects(chain.sync.sync(source.source_id, { idempotencyKey: `gmail-aside-${attempt}` }), { code: "feed.source_sync_interrupted" });
+    }
+    assert.equal(between, undefined, "until it is set aside the second batch is not asked for");
+    const setting = await chain.sync.sync(source.source_id, { idempotencyKey: "gmail-aside-5" });
+    assert.deepEqual([setting.run.outcome, setting.created, setting.deduped], ["completed", 5, 24]);
+    assert.deepEqual(between, { ...gmailCursor, provenance: "history", position: { historyId: "101", offset: 25 } });
+    assert.equal((chain.feed.sources.get(DEMO_PROJECT_ID, source.source_id).cursor as { historyId: string }).historyId, "200");
+    assert.deepEqual(countSetAsideDeliveries(fromProjectConnection(db)), { [source.source_id]: 1 });
+    assert.deepEqual(sourceItems(chain.feed, source.source_id).map(item => item.external_id).sort(),
+      ids.filter(id => id !== "s-25").map(id => `${source.source_id}:gmail-msg-${id}`).sort());
+  });
+});
+
+test("an expired Gmail history position is recovered by one full sync in the same run, and a full sync that fails is not repeated", async () => {
+  await withIntegrationHome(async home => {
+    let expired = false, limited = false; const calls: string[] = [];
+    const port = createGmailProvider({ accessToken: "dummy-fixture-token", getNowMs: () => Date.parse(AT), fetchImpl: async url => {
+      const { pathname } = new URL(url), path = pathname.split("/users/me/")[1]!;
+      calls.push(path);
+      if (path === "profile") return json({ historyId: expired ? "900" : "100", emailAddress: "owner@example.com" });
+      if (path === "history") return expired && new URL(url).searchParams.get("startHistoryId") === "100" ? json({}, { status: 404 }) : json({ historyId: "900", history: [] });
+      if (path === "messages") return limited ? json({}, { status: 429, headers: { "retry-after": "120" } })
+        : json({ messages: (expired ? ["old", "gap"] : ["old"]).map(id => ({ id })) });
+      return json(gmailMessage(path.split("/")[1]!));
+    } });
+    const chain = home.chain(port), source = chain.source("gmail");
+    await chain.sync.sync(source.source_id, { idempotencyKey: "gmail-expiry-bootstrap" });
+    expired = true; limited = true; calls.length = 0;
+    await assert.rejects(chain.sync.sync(source.source_id, { idempotencyKey: "gmail-expiry-limited" }), { code: "feed.connector_failed" });
+    assert.deepEqual(calls, ["profile", "history", "profile", "messages"], "one full sync is tried, once");
+    const failed = chain.feed.sources.get(DEMO_PROJECT_ID, source.source_id);
+    assert.equal(failed.last_error_code, "connector.rate_limited", "the person sees why the full sync stopped");
+    assert.equal((failed.cursor as { historyId: string }).historyId, "100");
+    limited = false;
+    const recovered = await chain.sync.sync(source.source_id, { idempotencyKey: "gmail-expiry" });
+    assert.deepEqual([recovered.run.outcome, recovered.created, recovered.deduped], ["completed", 1, 1]);
+    const cursor = chain.feed.sources.get(DEMO_PROJECT_ID, source.source_id).cursor as { historyId: string; provenance: string };
+    assert.deepEqual([cursor.historyId, cursor.provenance], ["900", "full_sync"]);
+    assert.equal(sourceItems(chain.feed, source.source_id).length, 2);
   });
 });
 
@@ -83,11 +160,9 @@ test("W2-18-GMAIL-01: page-boundary progress does not skip the 26th message; fai
     } });
     const chain = home.chain(port), source = chain.source("gmail");
     await chain.sync.sync(source.source_id, { idempotencyKey: "gmail-page-bootstrap" }); bootstrapped = true;
-    await chain.sync.sync(source.source_id, { idempotencyKey: "gmail-page-first" });
-    const progress = chain.feed.sources.get(DEMO_PROJECT_ID, source.source_id).cursor;
-    assert.equal((progress as { historyId: string }).historyId, "101");
     await assert.rejects(chain.sync.sync(source.source_id, { idempotencyKey: "gmail-page-fail" }), { code: "feed.connector_failed" });
-    assert.deepEqual(chain.feed.sources.get(DEMO_PROJECT_ID, source.source_id).cursor, progress);
+    assert.equal((chain.feed.sources.get(DEMO_PROJECT_ID, source.source_id).cursor as { historyId: string }).historyId, "101");
+    assert.equal(sourceItems(chain.feed, source.source_id).length, 25);
     failPage = false;
     await chain.sync.sync(source.source_id, { idempotencyKey: "gmail-page-recovery" });
     assert.deepEqual(sourceItems(chain.feed, source.source_id).map(item => item.external_id).sort(), ids.map(id => `${source.source_id}:gmail-msg-${id}`).sort());
@@ -98,8 +173,9 @@ test("W2-18-GMAIL-01: page-boundary progress does not skip the 26th message; fai
 test("W2-18-GMAIL-01 + W2-18-GMAIL-02: a later HTTP page failure retains the bootstrap checkpoint; recovery drains the partial record on that page", async () => {
   await withIntegrationHome(async home => {
     const ids = Array.from({ length: 30 }, (_, index) => `cross-${index + 1}`);
-    let bootstrapped = false, failPage = true;
+    let bootstrapped = false, failPage = true, committed = () => {};
     const port = createGmailProvider({ accessToken: "dummy-fixture-token", getNowMs: () => Date.parse(AT), fetchImpl: async url => {
+      if (new URL(url).searchParams.get("startHistoryId") === "101") committed();
       if (url.includes("/profile")) return json({ historyId: bootstrapped ? "200" : "100", emailAddress: "owner@example.com" });
       if (url.includes("/messages?")) return json({ messages: [] });
       if (url.includes("/history?")) {
@@ -116,10 +192,12 @@ test("W2-18-GMAIL-01 + W2-18-GMAIL-02: a later HTTP page failure retains the boo
     assert.deepEqual(chain.feed.sources.get(DEMO_PROJECT_ID, source.source_id).cursor, gmailCursor);
     assert.deepEqual(sourceItems(chain.feed, source.source_id), []);
     failPage = false;
-    await chain.sync.sync(source.source_id, { idempotencyKey: "gmail-cross-first" });
-    assert.deepEqual(chain.feed.sources.get(DEMO_PROJECT_ID, source.source_id).cursor, { ...gmailCursor, provenance: "history", historyId: "101", position: { historyId: "102", offset: 15 } });
-    assert.equal(sourceItems(chain.feed, source.source_id).length, 25);
-    await chain.sync.sync(source.source_id, { idempotencyKey: "gmail-cross-tail" });
+    let between: unknown;
+    committed = () => { between = [chain.feed.sources.get(DEMO_PROJECT_ID, source.source_id), sourceItems(chain.feed, source.source_id).length]; };
+    await chain.sync.sync(source.source_id, { idempotencyKey: "gmail-cross" });
+    const [, read] = between as [unknown, number];
+    assert.equal(read, 25, "the first batch is committed before the second is asked for");
+    assert.equal((chain.feed.sources.get(DEMO_PROJECT_ID, source.source_id).cursor as { historyId: string }).historyId, "200");
     assert.deepEqual(sourceItems(chain.feed, source.source_id).map(item => item.external_id).sort(), ids.map(id => `${source.source_id}:gmail-msg-${id}`).sort());
     assert.equal(sourceAttention(chain.feed, source.source_id).length, 30);
   });
@@ -140,15 +218,23 @@ test("initial Gmail snapshot fetches every listed detail before committing the p
 const notifications = Array.from({ length: 51 }, (_, index) => ({ id: `n-${index + 1}`, repository: { full_name: "fixture/repo", html_url: "https://github.com/fixture/repo" },
   subject: { title: `Literal ${index + 1}`, type: "Issue", url: `https://api.github.com/repos/fixture/repo/issues/${index + 1}` }, reason: "mention", unread: true, updated_at: AT }));
 
-test("W2-18-GITHUB-PAGES-01: the 20-page work bound rejects an unfinished response instead of issuing a complete cursor", async () => {
+test("W2-18-GITHUB-PAGES-01: the 20-page batch checkpoints at next_page 21 and keeps last_modified unchanged", async () => {
   let pages = 0;
+  const previousLastModified = "Sat, 29 Aug 2026 10:00:00 GMT";
+  const batchLastModified = "Sun, 30 Aug 2026 10:00:00 GMT";
   const port = createGithubProvider({ token: "dummy-fixture-token", fetchImpl: async url => {
     if (url.endsWith("/user")) return json({ login: "fixture" }, { headers: { "x-oauth-scopes": "notifications" } });
     const page = Number(new URL(url).searchParams.get("page") ?? 1); pages++;
-    return json([], { headers: { link: `<https://api.github.com/notifications?page=${page + 1}&per_page=50>; rel="next"` } });
+    return json([], { headers: { "last-modified": batchLastModified, link: `<https://api.github.com/notifications?page=${page + 1}&per_page=50>; rel="next"` } });
   } });
-  const result = await port.sync({ cursor: {} }, connectorControl());
-  assert.equal(pages, 20); assert.equal(result.ok, false); assert.equal("cursor" in result, false);
+  const result = await port.sync({ cursor: { v: 1, provider: "github", mode: "live", next_poll_at: AT, last_modified: previousLastModified } }, connectorControl());
+  assert.equal(pages, 20);
+  assert.equal(result.ok, true);
+  if (!result.ok) assert.fail("expected checkpointed success");
+  const cursor = result.cursor as { next_page?: number; pending_last_modified?: string; last_modified?: string };
+  assert.equal(cursor.next_page, 21);
+  assert.equal(cursor.pending_last_modified, batchLastModified);
+  assert.equal(cursor.last_modified, previousLastModified);
 });
 
 test("W2-18-GITHUB-PAGES-01: all pages reach Signals and Feed; a later page failure leaves the old cursor and recovers once", async () => {

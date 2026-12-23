@@ -1,14 +1,15 @@
 import { objectSchema as object, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
+import type { TextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { cursorSchema, keyedPage, pageFields } from "./pagination.js";
-import { feedCaptureContent } from "./scenes.js";
-import { bindActionHandler, retainActionAuthority, ActionError, type ActionCallContext, type ActionExecutionContext, type ActionReference, type ActionSceneUsage, type ActionDefinition, type ActionHandlerBinding, type InferActionInput, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
+import { cursorSchema, keyedPage, pageFields, createRuleInput, id, reference, ruleFields, text, type FeedOutRuleWrite } from "./page-schema.js";
+import { FEED_CAPTURE_USE_ID } from "./constants.js";
+import { feedCaptureContent } from "./judgments.js";
+import { bindActionHandler, defineJudgmentSlotActions, type JudgmentSlotChange, type JudgmentSlots, type JudgmentUseResult, retainActionAuthority, ActionError, type ActionCallContext, type ActionExecutionContext, type ActionReference, type ActionDefinition, type ActionHandlerBinding, type InferActionInput, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { FeedApplication } from "./application.js";
 import type { FeedOutRuleRecord } from "./projection.js";
-import type { FeedHydrate } from "./item-hydration.js";
+import type { FeedHydrate } from "./helpers.js";
 import { feedErrors } from "./contract/feed.js";
 import { feedOutRuleMatches } from "./out-rules.js";
-import { createRuleInput, id, reference, ruleFields, text, type FeedOutRuleWrite } from "./action-schema.js";
 
 const rule = { type: "object", properties: { ...ruleFields, project_id: id, rule_id: id, created_at: text, updated_at: text, revision: id },
   required: ["project_id", "rule_id", "name", "match", "enabled", "judgment", "admission", "revision", "created_at", "updated_at"] };
@@ -21,43 +22,53 @@ const define = <O>() => <const S extends ActionSchema>(suffix: string, title: st
   });
 };
 export interface FeedJudgmentChoice { reference: ActionReference; title: string; available: boolean; reason?: string }
-export interface FeedJudgmentCatalog { choices: FeedJudgmentChoice[]; usages: readonly ActionSceneUsage[] }
+/** A capture rule that judges, and whether its judgment can answer now. */
+export interface FeedRuleJudgmentState { rule_id: string; enabled: boolean; available: boolean; code: string | null; text_key?: string; text_args?: TextArgs }
+export interface FeedJudgmentCatalog { choices: FeedJudgmentChoice[]; uses: readonly FeedRuleJudgmentState[] }
 interface FeedCaptureRecommendations { recommendations: { item_id: string; suggested_behavior_ids: string[] }[] }
 export interface FeedRulePreview { samples: { item_id: string; title: string; matched: boolean; input: string }[] }
+/** Where Feed uses a judgment, for the page where rules are written: every capture rule is one place. */
+const slotActions = defineJudgmentSlotActions({ use_id: FEED_CAPTURE_USE_ID, subject_kinds: ["feed_item"] },
+  { capability_id: "feed.rules.slots", title: "捕捉规则用判断的地方", description: "List this project's capture rules and the judgment rule each one uses.", permissions: ["feed:read"] },
+  { capability_id: "feed.rules.slots.change", title: "捕捉规则用哪条判断规则", description: "Use a judgment rule in a capture rule, or turn that capture rule off. Existing messages are not judged again.", permissions: ["feed:read", "feed:write"], scheduling: "concurrent" });
+
 export const feedRuleActions = {
   recommendations: define<Page<FeedCaptureRecommendations["recommendations"][number]>>()("recommendations", "查看捕捉建议", "List currently valid capture suggestions, one page at a time.", object({ ...pageFields, item_ids: { type: "array", items: id } }, []), object({ items: { type: "array", items: object({ item_id: id, suggested_behavior_ids: { type: "array", items: text } }, ["item_id", "suggested_behavior_ids"]) }, next_cursor: cursorSchema }, ["items", "next_cursor"])),
-  judgments: define<Page<FeedJudgmentChoice> & Pick<FeedJudgmentCatalog, "usages">>()("judgments", "查看捕捉判断能力", "List authorized judgment functions and their scene bindings, one page at a time.", object(pageFields, []), { type: "object", properties: {
-    items: { type: "array", items: object({ reference, title: text, available: { type: "boolean" }, reason: text }, ["reference", "title", "available"]) }, next_cursor: cursorSchema, usages: { type: "array", items: { type: "object" } },
-  }, required: ["items", "next_cursor", "usages"] }),
-  previewJudgment: define<{ status: "ok" | "needs_review"; suggested_behavior_ids: string[] }>()("preview-judgment", "预览捕捉判断", "Try a compatible judgment function on one original item. Do not save the result or add anything to Inbox.", object({ judgment: reference, item_id: id }, ["judgment", "item_id"]),
+  judgments: define<Page<FeedJudgmentChoice> & Pick<FeedJudgmentCatalog, "uses">>()("judgments", "查看捕捉判断能力", "List the judgment rules a capture rule can use and the state of the ones in use, one page at a time.", object(pageFields, []), { type: "object", properties: {
+    items: { type: "array", items: object({ reference, title: text, available: { type: "boolean" }, reason: text }, ["reference", "title", "available"]) }, next_cursor: cursorSchema, uses: { type: "array", items: { type: "object" } },
+  }, required: ["items", "next_cursor", "uses"] }),
+  previewJudgment: define<JudgmentUseResult>()("preview-judgment", "预览捕捉判断", "Try a compatible judgment function on one original item. Do not save the result or add anything to Inbox.", object({ judgment: reference, item_id: id }, ["judgment", "item_id"]),
     { type: "object", properties: { status: { enum: ["ok", "needs_review"] }, suggested_behavior_ids: { type: "array", items: text } }, required: ["status", "suggested_behavior_ids"] }, "local_write", ["feed:read", "model:invoke"], { cost: "metered" }),
   list: define<Page<FeedOutRuleRecord>>()("list", "查看捕捉规则", "List this project's capture rules and their original function references, one page at a time.", object(pageFields, []), object({ items: { type: "array", items: rule }, next_cursor: cursorSchema }, ["items", "next_cursor"])),
   create: define<{ rule: FeedOutRuleRecord }>()("create", "创建捕捉规则", "Save a capture rule for this project. Existing items are not processed.", createRuleInput, result, "local_write"),
   update: define<{ rule: FeedOutRuleRecord }>()("update", "修改捕捉规则", "Change the existing rule in this project without copying it or reprocessing items.", object({ rule_id: id, patch: object(ruleFields, []) }, ["rule_id", "patch"]), result, "local_write"),
   delete: define<{ rule: FeedOutRuleRecord }>()("delete", "删除捕捉规则", "Delete this project's rule and its binding. Keep captured material and past judgments.", object({ rule_id: id }, ["rule_id"]), result, "local_write"),
-  evaluate: define<{ evaluated: number }>()("evaluate", "处理已有消息", "Apply current capture rules to the specified item and save the actual results.", object({ item_ids: { type: "array", minItems: 1, maxItems: 20, items: id } }, ["item_ids"]), object({ evaluated: { type: "integer", minimum: 0 } }, ["evaluated"]), "local_write", ["feed:read", "feed:write", "inbox:write", "model:invoke"], { cost: "metered" }),
+  evaluate: define<{ evaluated: number }>()("evaluate", "处理已有消息", "Apply current capture rules to the specified item and save the actual results.", object({ item_ids: { type: "array", minItems: 1, items: id } }, ["item_ids"]), object({ evaluated: { type: "integer", minimum: 0 } }, ["evaluated"]), "local_write", ["feed:read", "feed:write", "inbox:write", "model:invoke"], { cost: "metered" }),
   preview: define<FeedRulePreview>()("preview", "预览关键词命中", "Check keyword matches and show the original text of the five most recent items from the current source. No model call, Inbox write or output is created.", object({ source_id: id, contains: { type: "string" } }, ["source_id"]), {
     type: "object", properties: { samples: { type: "array", items: { type: "object", properties: { item_id: id, title: text, matched: { type: "boolean" }, input: text }, required: ["item_id", "title", "matched", "input"] } } }, required: ["samples"],
   }),
+  slots: slotActions.slots, changeSlot: slotActions.change,
 } as const;
 
 export interface FeedRuleJudgmentSelection {
-  validate(reference: ActionReference, caller: ActionCallContext): Promise<ActionReference>;
+  validate(reference: ActionReference): Promise<ActionReference>;
   catalog(caller: ActionCallContext): Promise<FeedJudgmentCatalog>;
-  recommendations(caller: ActionCallContext, itemIds?: ReadonlySet<string>): Promise<FeedCaptureRecommendations>;
-  preview(reference: ActionReference, content: string, caller: ActionCallContext): Promise<{ status: "ok" | "needs_review"; suggested_behavior_ids: string[] }>;
+  recommendations(itemIds?: ReadonlySet<string>): Promise<FeedCaptureRecommendations>;
+  preview(reference: ActionReference, content: string): Promise<JudgmentUseResult>;
+  slots(caller: ActionCallContext): JudgmentSlots;
+  changeSlot(change: JudgmentSlotChange, caller: ActionExecutionContext): Promise<JudgmentSlots>;
 }
 /**
- * A rule is saved after its judgment has been chosen, which waits (for the scene and the action directory). A Runtime Feed writes that as a
+ * A rule is saved after its judgment has been chosen, which waits (for the judgment directory). A Runtime Feed writes that as a
  * commit of the call's own, made after the wait; the Host's write is the transaction it is already in, so it only asks the caller again.
  */
-export type FeedRuleCommit = <T>(caller: ActionExecutionContext, body: () => T) => Promise<T>;
+type FeedRuleCommit = <T>(caller: ActionExecutionContext, body: () => T) => Promise<T>;
 
 export function createFeedRuleHandlers(feed: FeedApplication, projectId: string, hydrate: FeedHydrate, judgments?: FeedRuleJudgmentSelection, commit?: FeedRuleCommit): ActionHandlerBinding[] {
   // Automatic admission writes to Inbox, so a save that makes or keeps it on through a change of its own needs `inbox:write`.
   const checkAdmission = (next: FeedOutRuleRecord, patch: Partial<FeedOutRuleWrite>, caller: ActionCallContext, current?: FeedOutRuleRecord) => {
     if (next.enabled && next.admission === "inbox" && (!current || "judgment" in patch || "match" in patch || "admission" in patch || patch.enabled === true)
-      && !caller.permissions.includes("inbox:write")) throw new ActionError("actions.forbidden", "启用自动入箱需要 Inbox 写入权限");
+      && !caller.permissions.includes("inbox:write")) throw new ActionError("actions.forbidden", "Automatic admission requires inbox:write", { text_key: "feed.error.admission-permission" });
   };
   // A judgment is checked against the action directory when it is given, and when a rule using it is turned on.
   const needsCheck = (next: FeedOutRuleRecord, patch: Partial<FeedOutRuleWrite>, current?: FeedOutRuleRecord) =>
@@ -65,8 +76,8 @@ export function createFeedRuleHandlers(feed: FeedApplication, projectId: string,
   const select = async (next: FeedOutRuleRecord, patch: Partial<FeedOutRuleWrite>, caller: ActionCallContext, current?: FeedOutRuleRecord) => {
     checkAdmission(next, patch, caller, current);
     if (needsCheck(next, patch, current)) {
-      if (!judgments) throw new ActionError("actions.binding_invalid", "判断能力不可用，请重新选择");
-      next.judgment = await judgments.validate(next.judgment!, caller);
+      if (!judgments) throw new ActionError("actions.binding_invalid", "Judgment selection is unavailable", { text_key: "feed.rule-authoring.original-judgment-capability-unavailable-choose-again" });
+      next.judgment = await judgments.validate(next.judgment!);
     }
     return next;
   };
@@ -77,23 +88,23 @@ export function createFeedRuleHandlers(feed: FeedApplication, projectId: string,
   };
   const checkSource = (sourceId?: string) => {
     if (sourceId?.trim() && !feed.sources.list(projectId).some(source => source.source_id === sourceId.trim())) {
-      throw feedErrors.invalid_transition("请选择当前项目的来源");
+      throw feedErrors.invalid_transition("Capture rule source is outside this project", { key: "feed.error.rule-project-source" });
     }
   };
   return [
-    bindActionHandler(feedRuleActions.recommendations, async (request, caller) => {
-      const current = await judgments?.recommendations(caller, request.item_ids && new Set(request.item_ids));
+    bindActionHandler(feedRuleActions.recommendations, async (request) => {
+      const current = await judgments?.recommendations(request.item_ids && new Set(request.item_ids));
       return keyedPage(current?.recommendations ?? [], request, row => row.item_id);
     }),
     bindActionHandler(feedRuleActions.judgments, async (request, caller) => {
       const catalog = await judgments?.catalog(caller);
-      return { ...keyedPage(catalog?.choices ?? [], request, ({ reference: ref }) => JSON.stringify([ref.provider_id, ref.capability_id])), usages: catalog?.usages ?? [] };
+      return { ...keyedPage(catalog?.choices ?? [], request, ({ reference: ref }) => JSON.stringify([ref.provider_id, ref.capability_id])), uses: catalog?.uses ?? [] };
     }),
     // Not `async`: precondition checks and read run synchronously before awaiting hydration and preview.
-    bindActionHandler(feedRuleActions.previewJudgment, (args, caller) => {
-      if (!judgments) throw new ActionError("actions.scene_missing", "捕捉判断服务未连接");
+    bindActionHandler(feedRuleActions.previewJudgment, args => {
+      if (!judgments) throw new ActionError("actions.service_unavailable", "Capture judgment service is missing", { text_key: "common.error.not-found" });
       const item = feed.getFeedItem(projectId, args.item_id);
-      return Promise.resolve(hydrate(item)).then(hydrated => judgments.preview(args.judgment, feedCaptureContent(hydrated), caller));
+      return Promise.resolve(hydrate(item)).then(hydrated => judgments.preview(args.judgment, feedCaptureContent(hydrated)));
     }),
     bindActionHandler(feedRuleActions.list, request => feed.outRules.page(projectId, request)),
     bindActionHandler(feedRuleActions.create, async (args, caller) => {
@@ -116,16 +127,21 @@ export function createFeedRuleHandlers(feed: FeedApplication, projectId: string,
         checkAdmission(next, args.patch, caller, current);
         if ("judgment" in args.patch) next.judgment = checked.judgment;
         else if (needsCheck(next, args.patch, current)) {
-          if (!checkedAsked || JSON.stringify(next.judgment) !== JSON.stringify(asked)) throw new ActionError("actions.binding_changed", "捕捉判断在保存期间被改了，请再启用一次");
+          if (!checkedAsked || JSON.stringify(next.judgment) !== JSON.stringify(asked)) throw new ActionError("actions.binding_changed", "Capture judgment changed during save", { text_key: "feed.error.judgment-changed" });
           next.judgment = checked.judgment;
         }
         return feed.outRules.saveUpdate(next);
       }) };
     }),
+    bindActionHandler(feedRuleActions.slots, (_input, caller) => judgments?.slots(caller) ?? { use_id: FEED_CAPTURE_USE_ID, slots: [] }),
+    bindActionHandler(feedRuleActions.changeSlot, async (change, caller) => {
+      if (!judgments) throw new ActionError("actions.service_unavailable", "Capture judgment service is missing", { text_key: "common.error.unavailable" });
+      return judgments.changeSlot(change, caller);
+    }),
     bindActionHandler(feedRuleActions.delete, args => ({ rule: feed.outRules.delete(projectId, args.rule_id) })),
     bindActionHandler(feedRuleActions.evaluate, (args, caller) => feed.evaluateItems(projectId, args.item_ids, retainActionAuthority(caller, feedRuleActions.evaluate, caller.beforeEffect))),
     bindActionHandler(feedRuleActions.preview, async args => {
-      if (!feed.sources.list(projectId).some(source => source.source_id === args.source_id)) throw feedErrors.invalid_transition("请选择当前项目的来源");
+      if (!feed.sources.list(projectId).some(source => source.source_id === args.source_id)) throw feedErrors.invalid_transition("Capture rule source is outside this project", { key: "feed.error.rule-project-source" });
       const rule: FeedOutRuleRecord = { project_id: projectId, rule_id: "preview", name: "preview", enabled: true,
         match: { source_id: args.source_id, contains: args.contains?.trim() ?? "" }, judgment: null, revision: "preview", admission: "suggest", created_at: "", updated_at: "" };
       return { samples: await Promise.all(feed.reads.page(projectId, { source_id: args.source_id, limit: 5, offset: 0 }).map(async item => {

@@ -9,7 +9,7 @@ export type GoalBrowser = NonNullable<Awaited<ReturnType<typeof openGoalBrowser>
  * On the model settings page with no provider: pick the DeepSeek template, point it at the stand-in provider, type its
  * key and press save. Resolves once save is pressed; the caller waits for what it expects to happen.
  */
-export async function saveFirstModel(browser: GoalBrowser, baseUrl: string) {
+export async function saveFirstModel(browser: GoalBrowser, baseUrl: string, verify = false) {
   const { evaluate, waitFor, click } = browser;
   const setValue = (selector: string, value: string) => evaluate(`(() => { const field = document.querySelector(${JSON.stringify(selector)});
     field.value = ${JSON.stringify(value)}; field.dispatchEvent(new Event('input', { bubbles: true })); })()`);
@@ -18,5 +18,5 @@ export async function saveFirstModel(browser: GoalBrowser, baseUrl: string) {
   await waitFor("document.querySelector('[data-model-base-url]')?.value === 'https://api.deepseek.com'");
   await setValue("[data-model-base-url]", baseUrl);
   await setValue("[data-model-api-key]", standInKey);
-  await click("[data-model-save]");
+  await click(verify ? "[data-model-save-check]" : "[data-model-save]");
 }

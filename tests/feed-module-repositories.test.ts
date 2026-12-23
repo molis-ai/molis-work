@@ -48,14 +48,14 @@ test("Feed and Attention repositories preserve Signal revisions and state across
     let itemId = "";
     try {
       const { attention, feed } = feedModules(firstStore);
-      // FAS-01: real module refusals keep their wording and the public Feed/Inbox edge mapping.
+      // FAS-01: real module refusals name their words and keep the public Feed/Inbox edge mapping.
       const priorEvents = firstStore.db.prepare("SELECT * FROM events ORDER BY event_id").all();
       assert.throws(() => feed.query.get(DEMO_PROJECT_ID, "missing-fas-item"), (error: unknown) => error instanceof ActionError
-        && error.code === "feed.item_not_found" && error.message === "找不到这个 Feed Item" && actionHttpStatus(error) === 404);
+        && error.code === "feed.item_not_found" && error.text_key === "feed.error.item-not-found" && actionHttpStatus(error) === 404);
       assert.throws(() => attention.query.get(DEMO_PROJECT_ID, "missing-fas-entry"), (error: unknown) => error instanceof ActionError
-        && error.code === "attention.entry_not_found" && error.message === "找不到这个 Inbox Entry" && actionHttpStatus(error) === 400);
+        && error.code === "attention.entry_not_found" && error.text_key === "feed.error.entry-not-found" && actionHttpStatus(error) === 404);
       assert.throws(() => callAttention(() => attention.query.get(DEMO_PROJECT_ID, "missing-fas-entry")), (error: unknown) => error instanceof ActionError
-        && error.code === "feed.entry_not_found" && error.message === "找不到这个 Inbox Entry" && actionHttpStatus(error) === 404);
+        && error.code === "feed.entry_not_found" && error.text_key === "feed.error.entry-not-found" && actionHttpStatus(error) === 404);
       assert.deepEqual(firstStore.db.prepare("SELECT * FROM events ORDER BY event_id").all(), priorEvents);
       const first = feed.commands.ingest({
         project_id: DEMO_PROJECT_ID,

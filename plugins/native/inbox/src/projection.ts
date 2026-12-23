@@ -1,3 +1,6 @@
+import type { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import type { InboxStageData } from "./actions.js";
+import { FEED_PLUGIN_ID, GOALS_PLUGIN_ID } from "./identity.js";
 import type {
   AttentionEntryRecord,
   AttentionReason,
@@ -55,8 +58,29 @@ export interface InboxUiEntry {
   readonly suggested_behavior_ids: readonly string[];
 }
 
-export function isActiveInboxStatus(status: AttentionStatus): boolean {
+export function isActiveInboxStatus(status: string): boolean {
   return status === "open" || status === "in_progress";
+}
+
+export function isInboxFeedItem(entry: { readonly owner_plugin_uuid?: string; readonly subject_type: string }): boolean {
+  return entry.owner_plugin_uuid === FEED_PLUGIN_ID && entry.subject_type === "feed_item";
+}
+
+export function isInboxSourceFault(entry: { readonly owner_plugin_uuid?: string; readonly subject_type: string }): boolean {
+  return entry.owner_plugin_uuid === FEED_PLUGIN_ID && entry.subject_type === "source_fault";
+}
+
+export function sortWaitingEntries<T extends { readonly updated_at: string; readonly entry_id: string }>(entries: readonly T[]): T[] {
+  return [...entries].sort((a, b) => b.updated_at.localeCompare(a.updated_at) || a.entry_id.localeCompare(b.entry_id));
+}
+
+export function inboxEntryTitle(entry: Pick<AttentionEntryRecord, "owner_plugin_uuid" | "subject_type">, title: string | null | undefined, text: typeof uiText.text): string {
+  if (entry.owner_plugin_uuid === FEED_PLUGIN_ID) {
+    if (entry.subject_type === "feed_item") return title || text("inbox.ui.original-feed-item-unavailable");
+    if (entry.subject_type === "source_fault") return title != null ? text("inbox.ui.source-source-needs-attention", { source: title }) : text("inbox.ui.original-source-unavailable");
+  }
+  if (entry.owner_plugin_uuid === GOALS_PLUGIN_ID && entry.subject_type === "goal_decision") return title || text("inbox.ui.original-goal-unavailable");
+  return title || text("inbox.ui.original-object-unavailable");
 }
 
 export function inboxReasonLabel(
@@ -174,4 +198,27 @@ function nextAction(
     return text("inbox.projection.artifact-capture-failed-original-message-stays-feed-retry");
   }
   return text("inbox.projection.open-handle-original-message-complete-ignore-attention-reference");
+}
+
+export function inboxStageEntries(data: InboxStageData, routePrefix: string, text: typeof uiText.text): InboxUiEntry[] {
+  const { entries, subjects, judgments } = data;
+  const byEntry = new Map(judgments.map(record => [record.subject.id, record]));
+  const names = new Map(subjects.map(subject => [subject.entry_key, subject]));
+  return buildInboxUiEntries(entries.map(entry => {
+      const current = byEntry.get(entry.entry_key) ?? null;
+      return { ...entry, next_judgment: current, suggested_behavior_ids: current?.outcome === "ok" ? current.suggested_behavior_ids : [] };
+    }), entry => {
+      const subject = names.get(attentionEntryKey(entry)), available = subject?.title != null;
+      const title = inboxEntryTitle(entry, subject?.title, text);
+      if (isInboxFeedItem(entry)) return { available, title,
+        source_label: subject?.source_label || text("inbox.ui.other-source"), open: available ? { kind: "feed", item_id: entry.subject_id } : null };
+      if (isInboxSourceFault(entry)) return { available, title,
+        source_label: subject?.source_label || text("inbox.ui.other-source"), open: available ? { kind: "source", source_id: entry.subject_id } : null };
+      if (entry.owner_plugin_uuid !== GOALS_PLUGIN_ID || entry.subject_type !== "goal_decision") {
+        return { available, title, source_label: subject?.source_label || "Molis Work",
+          open: available && subject?.open ? { kind: "original", surface: subject.open.surface, id: subject.open.id } : null };
+      }
+      return { available, title, source_label: "Molis Work",
+        open: available ? { kind: "goal", href: `${routePrefix}/goals/${encodeURIComponent(entry.subject_id)}` } : null };
+    }, text);
 }

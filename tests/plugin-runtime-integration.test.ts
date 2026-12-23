@@ -22,7 +22,7 @@ import type {
   PluginStartContext,
   PluginUpstreamReadyInputs,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { UiContribution } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { UiPageContribution } from "@molis-ai/molis-work-contracts/platform/ui";
 import { fromProjectConnection, SignalsModule } from "@molis-ai/molis-work-plugin-feed/store";
 import { SourcesModule } from "@molis-ai/molis-work-plugin-feed/store";
 import { ListenerHost } from "@molis-ai/molis-work-plugin-feed/store";
@@ -30,9 +30,10 @@ import {
   createGithubIntegrationPlugin,
   githubIntegrationManifest,
 } from "@molis-ai/molis-work-integration-catalog";
-import { advanceReadCheckGeneration, currentReadCheckGeneration, MemoryPluginEventsRepository, MemoryPluginRuntimeRepository, MemoryPluginWiringRepository, PluginEventBus, PluginInputGraph, PluginRouteRouter, PluginRuntime, PluginSupervisor, SqlitePluginRuntimeRepository, readPluginRuntimeRecords, PLUGIN_RUNTIME_INSTALLS_SCHEMA_SQL } from "@molis-ai/molis-work-plugin-runtime";
+import { advanceReadCheckGeneration, currentReadCheckGeneration, MemoryPluginEventsRepository, MemoryPluginRuntimeRepository, MemoryPluginWiringRepository, platformRefusal, PluginEventBus, PluginInputGraph, PluginRouteRouter, PluginRuntime, PluginSupervisor, SqlitePluginRuntimeRepository, readInstalledManifest, readPluginRuntimeRecords, PLUGIN_RUNTIME_INSTALLS_SCHEMA_SQL } from "@molis-ai/molis-work-plugin-runtime";
 
 import { DEMO_PROJECT_ID, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import { libraryBodyUuid } from "@molis-ai/molis-work-module-artifacts";
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { installRecordsOf } from "./fixtures/plugin-installations.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
@@ -45,6 +46,7 @@ test("PCSYNC-20 passive installation inspection works query-only and never repai
   const db = openTestSqlite(":memory:");
   try {
     assert.throws(() => readPluginRuntimeRecords(db), /no such table/);
+    assert.equal(readInstalledManifest(db, { plugin_id: githubIntegrationManifest.plugin_uuid, manifest_digest: "absent" }), null);
     assert.deepEqual(db.prepare("SELECT name FROM sqlite_master").all(), []);
     db.exec(PLUGIN_RUNTIME_INSTALLS_SCHEMA_SQL);
     const repository = new SqlitePluginRuntimeRepository(db);
@@ -53,6 +55,15 @@ test("PCSYNC-20 passive installation inspection works query-only and never repai
       grants: [], deployment: "local" }).install;
     repository.save({ ...record, state: "disabled" });db.pragma("query_only = ON");
     assert.deepEqual(readPluginRuntimeRecords(db), [{ ...record, state: "disabled" }]);
+  } finally { db.close(); }
+});
+
+test("a present installation table with missing columns reports the database failure", () => {
+  const db = openTestSqlite(":memory:");
+  try {
+    db.exec("CREATE TABLE plugin_runtime_installs (install_id TEXT PRIMARY KEY)");
+    assert.throws(() => readInstalledManifest(db, { plugin_id: githubIntegrationManifest.plugin_uuid, manifest_digest: "unused" }),
+      { code: "ERR_SQLITE_ERROR", errcode: 1 });
   } finally { db.close(); }
 });
 
@@ -144,8 +155,8 @@ test("official GitHub Plugin installs, grants, produces Signal, recovers, and un
       assert.equal(runtime.holds(installId, "filesystem:all"), false);
       assert.throws(
         () => runtime.install({ definition, deployment: "local", grants: ["filesystem:all"] }),
-        (error: unknown) => (error instanceof ActionError && error.kind === "invalid")
-          && error.code === "plugin.grant_denied",
+        (error: unknown) => (error instanceof ActionError && error.kind === "forbidden")
+          && error.code === "plugin.grant_denied" && error.text_key === "common.error.invalid",
       );
       await runtime.start(installId);
 
@@ -235,7 +246,8 @@ test("A native definition keeps a single installation under its UUID", () => {
   // Decision 70: other content under the same UUID is a replacement the person confirms, never a silent install.
   assert.throws(
     () => new PluginRuntime(repository, undefined, { owners: ISOLATED_OWNERS }).install({ definition: silentlyChanged, deployment: "local" }),
-    (error: unknown) => error instanceof ActionError && error.code === "plugin.upgrade_required",
+    (error: unknown) => error instanceof ActionError && error.code === "plugin.upgrade_required"
+      && error.text_key === "workbench.plugin-runtime.error.confirm-replacement",
   );
 });
 
@@ -268,7 +280,7 @@ test("installation generations survive restart but change on same-millisecond re
 
 const PROBE_PERMISSION = "network:probe";
 
-function probeView(pluginId: string): UiContribution {
+function probeView(pluginId: string): UiPageContribution {
   return {
     descriptor: {
       contribution_id: `${pluginId}.main`,
@@ -276,7 +288,6 @@ function probeView(pluginId: string): UiContribution {
       label: "main",
       slots: [],
     },
-    render: () => "<section></section>",
   };
 }
 
@@ -316,7 +327,7 @@ test("J1A-01/02: a current owner crash code persists, revokes the live instance 
   const previous = live!;
   await runtime.reportCrash(id, "plugin.executor_failed");
   assert.deepEqual([runtime.get(id).state, runtime.get(id).last_error_code, runtime.contribution(id)], ["crashed", "plugin.executor_failed", null]);
-  assert.throws(() => previous.requireGrant(PROBE_PERMISSION), { code: "plugin.grant_denied" });
+  assert.throws(() => previous.requireGrant(PROBE_PERMISSION), { code: "plugin.grant_denied", text_key: "workbench.plugin-runtime.error.permission-required" });
   await runtime.recover(id);
   assert.equal(runtime.get(id).state, "running");
   assert.equal(runtime.get(id).last_error_code, null);
@@ -450,7 +461,7 @@ test("a rebuilt runtime activates a persisted running plugin and does not revive
       assert.notEqual(previous, current);
       assert.throws(
         () => previous?.requireGrant(PROBE_PERMISSION),
-        (error: unknown) => (error instanceof ActionError && error.kind === "invalid") && error.code === "plugin.grant_denied",
+        (error: unknown) => (error instanceof ActionError && error.kind === "forbidden") && error.code === "plugin.grant_denied",
       );
       current?.requireGrant(PROBE_PERMISSION);
     } finally {
@@ -518,7 +529,7 @@ test("a failed reactivation revokes grants, and a cold stop does not activate or
       assert.equal(runtimeB.contribution(failingInstall), null);
       assert.throws(
         () => failedContext?.requireGrant(PROBE_PERMISSION),
-        (error: unknown) => (error instanceof ActionError && error.kind === "invalid") && error.code === "plugin.grant_denied",
+        (error: unknown) => (error instanceof ActionError && error.kind === "forbidden") && error.code === "plugin.grant_denied",
       );
       await assert.rejects(
         runtimeB.start(failingInstall),
@@ -591,7 +602,7 @@ test("repeated and concurrent start register once, and a stop queued behind star
   assert.equal(runtime.contribution(installId), null);
   assert.throws(
     () => context?.requireGrant(PROBE_PERMISSION),
-    (error: unknown) => (error instanceof ActionError && error.kind === "invalid") && error.code === "plugin.grant_denied",
+    (error: unknown) => (error instanceof ActionError && error.kind === "forbidden") && error.code === "plugin.grant_denied",
   );
 
   await runtime.start(installId);
@@ -704,6 +715,7 @@ test("revoke withdraws enablement until enable, including delivery, routes, and 
     origin: "user",
     actor_id: "actor",
   });
+  // The 成果库's row as the store answers it: a reference to the body the 成果库 keeps, with no body of its own (batch 111-3b).
   const publishArtifact = (version: number) => {
     const reference = { version_uuid: randomUUID() };
     artifacts.set(reference.version_uuid, {
@@ -714,9 +726,9 @@ test("revoke withdraws enablement until enable, including delivery, routes, and 
       producer_plugin_id: producerId,
       producer_binding_signature: "sig",
       owner_actor_id: "actor",
-      content_kind: "inline",
-      payload: { version },
-      content_ref: null,
+      content_kind: "reference",
+      payload: null,
+      content_ref: libraryBodyUuid(projectId, reference.version_uuid),
       content_digest: "digest",
       size_bytes: 1,
       metadata: {},
@@ -785,7 +797,9 @@ test("revoke withdraws enablement until enable, including delivery, routes, and 
   assert.deepEqual(received, [{ path: "src/a.ts" }], "撤销后的新投递不能拿到活动实例");
   assert.equal(delivered.length, 1, "撤销后的输入不能拿到活动实例");
   assert.equal(denied?.status, 403);
-  assert.deepEqual(denied?.body, { error: "此项目未启用该插件", code: "actions.plugin_disabled" });
+  const { error, ...refusal } = denied!.body as Record<string, unknown>;
+  assert.ok(typeof error === "string" && error.length > 0);
+  assert.deepEqual(refusal, { code: "actions.plugin_disabled", text_key: "common.error.plugin-disabled" });
   assert.equal(routes, 1);
 
   await supervisor.start(entries);
@@ -869,7 +883,7 @@ test("a start that finishes after revoke does not become the active instance", a
   assert.equal(runtime.get(installId).recovery_count, 0);
   assert.throws(
     () => context?.requireGrant(PROBE_PERMISSION),
-    (error: unknown) => (error instanceof ActionError && error.kind === "invalid") && error.code === "plugin.grant_denied",
+    (error: unknown) => (error instanceof ActionError && error.kind === "forbidden") && error.code === "plugin.grant_denied",
   );
 
   const enabled = await supervisor.enable(pluginId);
@@ -919,6 +933,7 @@ test("ensureStarted that finishes after revoke cannot register an active instanc
   assert.equal(await pending, undefined);
   assert.equal(supervisor.generation(pluginId), undefined);
   assert.equal(supervisor.enabledPluginIds().includes(pluginId), false);
+  assert.deepEqual(supervisor.enabledPluginIds(pluginId), [], "asked about the one plugin, the revoke is seen as well");
   const installId = supervisor.state(pluginId)?.install_id;
   assert.ok(installId);
   assert.notEqual(runtime.get(installId).state, "running");
@@ -926,12 +941,19 @@ test("ensureStarted that finishes after revoke cannot register an active instanc
   assert.equal(enabled.status, "running");
   assert.equal((await supervisor.ensureStarted(pluginId))?.active(), true);
   assert.equal(supervisor.enabledPluginIds().includes(pluginId), true);
+  assert.deepEqual(supervisor.enabledPluginIds(pluginId), [pluginId]);
+  assert.deepEqual(supervisor.enabledPluginIds("unknown"), []);
   assert.equal(starts, 3);
 });
 
 // PRERR-02: real start failure keeps only Runtime-owned refusals detailed; every failure is still recorded.
-test("PRERR-02: Runtime distinguishes its current refusals from foreign common errors", async () => {
-  const failures = [pluginErrors.state_invalid("原始状态拒绝"), pluginErrors.storage_denied("private-store-fixture-detail"), new ActionError("actions.forbidden", "foreign-fixture-detail", { kind: "forbidden" })];
+test("PRERR-02: Runtime distinguishes its current refusals from plugin-raised and foreign common errors", async () => {
+  const failures = [
+    platformRefusal(pluginErrors.state_invalid("原始状态拒绝", { key: "" })),
+    pluginErrors.state_invalid("插件伪造的状态拒绝", { key: "" }),
+    pluginErrors.storage_denied("private-store-fixture-detail", { key: "" }),
+    new ActionError("actions.forbidden", "foreign-fixture-detail", { text_key: "", kind: "forbidden" }),
+  ];
   for (const [index, failure] of failures.entries()) {
     const pluginId = testPluginUuid(`prerr-02-${index}`);
     const repository = new MemoryPluginRuntimeRepository();
@@ -939,7 +961,8 @@ test("PRERR-02: Runtime distinguishes its current refusals from foreign common e
     const definition: PluginDefinition = { manifest: probeManifest(pluginId), async start() { throw failure; } };
     const { install } = runtime.install({ definition, deployment: "local", grants: ["network:probe"] });
     await assert.rejects(runtime.start(install.install_id), (error: unknown) => index === 0 ? error === failure : error instanceof ActionError
-      && error.code === "plugin.executor_failed" && error.message === "Plugin entrypoint 启动失败，已记录为 crashed" && error.kind === "invalid");
+      && error.code === "plugin.executor_failed" && error.kind === "invalid"
+      && error.text_key === "workbench.project-plugin-stages.start-failed" && error.message !== failure.message);
     assert.equal(runtime.get(install.install_id).state, "crashed");
     assert.equal(runtime.get(install.install_id).last_error_code, failure.code);
     assert.equal(runtime.contribution(install.install_id), null);

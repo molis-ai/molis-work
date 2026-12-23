@@ -1,15 +1,15 @@
 import { CODING_PLUGIN_ID } from "./contract.js";
 import { agentHostCapabilities as agent } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { sessionState } from "./projection.js";
-import { codingOutputs } from "./outputs.js";
+import { codingOutputs } from "./report.js";
 import { CODING_REPORT_TYPE } from "./artifacts.js";
-import { codingReportPreview } from "./report.js";
+import { codingReportEntry } from "./report.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { assertWorkEventWindow, defineWorkEventsAction, withinWorkEventWindow, type WorkEvent, type WorkEventCollection, type WorkEventWindow } from "@molis-ai/molis-work-contracts/platform/actions";
 import { bindOwnerPluginAction, type ActionHandlerBinding } from "@molis-ai/molis-work-plugin-sdk";
-import { CODING_RING, codingStanding } from "./home-background.js";
-import { sessionTitleFor } from "./session-title.js";
+import { CODING_RING, codingStanding } from "./store.js";
+import { sessionTitleFor } from "./words.js";
 import type { CodingSessionStore } from "./store.js";
 
 /**
@@ -21,7 +21,8 @@ import type { CodingSessionStore } from "./store.js";
 const rawCodingWorkEventsAction = defineWorkEventsAction("coding.events", ["coding_session", "coding_run", "artifact"], "Coding 事件", ["artifact:read"], ["round-finished", "artifact-delivered"]);
 export const codingWorkEventsAction = { ...rawCodingWorkEventsAction, action: { ...rawCodingWorkEventsAction.action, owner_only: true as const, title_text: { key: "coding.action.events.title" }, description: "Read this project's Coding session activity within a time window for the mainline.", description_text: { key: "coding.action.events.description" } } };
 
-/** The sessions that ended in the window, newest first, are many in a busy project; the line shows the latest of them. */
+/** The sessions that ended in the window, newest first; bounded to one mainline digest slice (results remain readable in full via session list). */
+// R8 mainline digest window cap (returns the latest ended items without blocking full session history).
 const MAX_ENDED = 20;
 
 export function codingWorkEvents(sessions: CodingSessionStore, projectId: string, window: WorkEventWindow): WorkEvent[] {
@@ -59,7 +60,7 @@ export function codingWorkEventsHandler(context: PluginStartContext, sessions: C
           open: { kind: "item", surface: CODING_PLUGIN_ID, id: session.session_id, title: title || label, label } }];
       });
     const delivered: WorkEvent[] = codingOutputs(context, [CODING_REPORT_TYPE]).flatMap(({ record, reference }) => {
-      const report = codingReportPreview(record);
+      const report = codingReportEntry(record);
       if (!report || report.archived || !withinWorkEventWindow(report.saved_at, input)) return [];
       return [{ event_id: `report:${reference.version_uuid}`, event_kind: "artifact-delivered",
         subject: { kind: "artifact", id: reference.version_uuid }, title: report.title,
@@ -67,6 +68,6 @@ export function codingWorkEventsHandler(context: PluginStartContext, sessions: C
         occurred_at: report.saved_at, needs_attention: false,
         open: { kind: "item", surface: CODING_PLUGIN_ID, id: report.session_id, title: report.title, label: uiText.text("coding.home-background.open-session") } }];
     });
-    return { source: { surface: CODING_PLUGIN_ID, title: "Coding", icon: "code" }, events: [...codingWorkEvents(sessions, context.project_id ?? "", input), ...finished, ...delivered] };
+    return { source: { surface: CODING_PLUGIN_ID, title: uiText.text("coding.directory.name"), icon: "code" }, events: [...codingWorkEvents(sessions, context.project_id ?? "", input), ...finished, ...delivered] };
   });
 }

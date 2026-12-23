@@ -11,7 +11,7 @@ import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { MolisWorkLocalHost, MolisWorkProjectCatalog, projectActionAvailability } from "@molis-ai/molis-work-app-local-host";
 import { acquireStorageOwner, releaseHeldHomeSqlite } from "@molis-ai/molis-work-storage";
-import { createWebCatalogAccess } from "../apps/local-host/dist/web-catalog-access.js";
+import { createWebCatalogAccess } from "../apps/local-host/dist/web-routing.js";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 
 test("current catalog reads under another writer without changing facts or waiting for its lock", async t => {
@@ -58,8 +58,8 @@ test("a real catalog mutation waits asynchronously, commits once and keeps healt
   await fetch(origin + "/projects");
   const writer = spawn(process.execPath, ["--input-type=module", "-e", `
     import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";const db=openTestSqlite(process.argv[1]);db.exec('BEGIN IMMEDIATE');
-    console.log('locked');setTimeout(()=>{db.exec('ROLLBACK');db.close();},1250);
-  `, database], { stdio: ["ignore", "pipe", "pipe"] });
+    console.log('locked');process.stdin.once('data',()=>{db.exec('ROLLBACK');db.close();});
+  `, database], { stdio: ["pipe", "pipe", "pipe"] });
   t.after(() => { if (writer.exitCode === null) writer.kill(); });
   const exit = once(writer, "exit"); await once(writer.stdout!, "data");
   let last = performance.now(), maxGap = 0;
@@ -72,11 +72,12 @@ test("a real catalog mutation waits asynchronously, commits once and keeps healt
       const at = performance.now(), health = await fetch(origin + "/health");
       assert.equal(health.status, 200); await health.text();
       assert.ok(performance.now() - at < 200, "health must not wait behind a business write");
-      await new Promise(resolve => setTimeout(resolve, 50));
+      await new Promise(resolve => setTimeout(resolve, 25));
     }
+    writer.stdin!.end("release");
     const response = await changing; assert.equal(response.status, 200, await response.text());
     assert.ok(maxGap < 100, `event loop stalled ${maxGap}ms`);
-  } finally { clearInterval(timer); }
+  } finally { clearInterval(timer); writer.stdin!.end("release"); }
   await exit;
   await withCatalog({ homeDirectory: home }, async verified => {
     assert.equal(verified.getProject(project.project_id).display_name, "已提交一次");

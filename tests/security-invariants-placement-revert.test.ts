@@ -61,7 +61,7 @@ function world({ lieTo, opening, authority, moving }: WorldOptions = {}) {
     actions.registerProvider({ provider: { provider_id: NOTES_PLUGIN_ID, plugin_id: NOTES_PLUGIN_ID, title: "笔记", kind: "plugin", project_id: project }, definitions: [reader, mover],
       handlers: [
         { ...reader, handle: caller => {
-          if (note.project !== caller.project_id) throw new ActionError("notes.not_found", "笔记不存在");
+          if (note.project !== caller.project_id) throw new ActionError("notes.not_found", "笔记不存在", { text_key: "" });
           return subjectContext({ subject: { kind: "note", id: "n1" }, revision: String(note.version), title: "检查清单", content: "", open: { surface: NOTES_PLUGIN_ID, id: "n1" } });
         } },
         bindObjectMoveHandler(mover, async (input, caller) => {
@@ -108,7 +108,7 @@ test("S-35 once the placement service has closed, a moved object is not put back
   assert.deepEqual(w.locate(old), { object: old, moved: false }, "no location edge was written");
 
   const opened = w.counts.opened;
-  await assert.rejects(placementCallPorts(w.ports, origin, () => false).revert!("q4"), { code: "actions.expired", message: "原放置服务已关闭" });
+  await assert.rejects(placementCallPorts(w.ports, origin, () => false).revert!("q4"), { code: "actions.expired", text_key: "common.error.conflict" });
   assert.equal(w.counts.opened, opened, "a refused move-back does not open the partition");
 });
 
@@ -187,19 +187,19 @@ function carryWorld({ remove, putting }: CarryOptions = {}) {
       handlers: [
         { ...reader, handle: caller => {
           const note = notes.get(caller.project_id!);
-          if (!note) throw new ActionError("notes.not_found", "笔记不存在", { kind: "not_found" });
+          if (!note) throw new ActionError("notes.not_found", "笔记不存在", { text_key: "", kind: "not_found" });
           return subjectContext({ subject: { kind: "note", id: "n1" }, revision: String(note.version), title: note.body, content: "", open: { surface: NOTES_PLUGIN_ID, id: "n1" } });
         } },
         { ...exporter, handle: caller => {
           exports.set(caller.project_id!, (exports.get(caller.project_id!) ?? 0) + 1);
-          if (!notes.has(caller.project_id!)) throw new ActionError("notes.not_found", "笔记不存在", { kind: "not_found" });
+          if (!notes.has(caller.project_id!)) throw new ActionError("notes.not_found", "笔记不存在", { text_key: "", kind: "not_found" });
           return { subject: { kind: "note", id: "n1" }, revision: String(notes.get(caller.project_id!)!.version), record: record(caller.project_id!) };
         } },
         { ...putter, handle: async (caller, input) => {
           await putting?.();
           const { record: carried } = input as { record: { body: string; version: number } };
           if (notes.has(caller.project_id!)) {
-            if (!sameCarriedRecord(record(caller.project_id!), carried)) throw new ActionError("notes.conflict", "目标位置已经有这份笔记，而且内容不同", { kind: "conflict" });
+            if (!sameCarriedRecord(record(caller.project_id!), carried)) throw new ActionError("notes.conflict", "目标位置已经有这份笔记，而且内容不同", { text_key: "", kind: "conflict" });
           } else notes.set(caller.project_id!, { version: carried.version, body: carried.body });
           return { subject: { kind: "note", id: "n1" }, project_id: caller.project_id!, revision: String(notes.get(caller.project_id!)!.version) };
         } },
@@ -208,8 +208,8 @@ function carryWorld({ remove, putting }: CarryOptions = {}) {
           removes.set(at, (removes.get(at) ?? 0) + 1);
           const refusal = cut ? "cut" : refusing ? remove?.(at) : undefined;
           if (refusal === "cut") { cut = true; throw new Error("宿主停了"); }
-          if (refusal === "conflict") throw new ActionError("notes.conflict", "笔记刚被修改", { kind: "conflict" });
-          if (String(notes.get(at)?.version) !== revision) throw new ActionError("notes.conflict", "笔记刚被修改", { kind: "conflict" });
+          if (refusal === "conflict") throw new ActionError("notes.conflict", "笔记刚被修改", { text_key: "", kind: "conflict" });
+          if (String(notes.get(at)?.version) !== revision) throw new ActionError("notes.conflict", "笔记刚被修改", { text_key: "", kind: "conflict" });
           notes.delete(at);
           return { subject: { kind: "note", id: "n1" }, removed: true };
         } },
@@ -229,8 +229,11 @@ function carryWorld({ remove, putting }: CarryOptions = {}) {
 }
 
 test("a carried object is offered to move and copy: its partition's exporter is what offers it, with no mover of the old kind (batch 107)", async () => {
-  const described = await carryWorld().service().describe(old);
-  assert.deepEqual([described.state, described.can.move, described.can.copy], ["ok", true, true]);
+  const { notes, service } = carryWorld();
+  const offered = async (object: typeof old) => { const { state, can } = await service().describe(object); return [state, can.move, can.copy]; };
+  assert.deepEqual(await offered(old), ["ok", true, false], "from the personal space a copy goes as a version the person publishes (publish-and-reference §1)");
+  notes.set("q4", notes.get("personal")!).delete("personal");
+  assert.deepEqual(await offered({ ...old, project_id: "q4" }), ["ok", true, true]);
 });
 
 test("S-35 a carried move whose remove is refused takes back what it put: the note is only where it was, and no carry is left", async () => {
@@ -445,7 +448,7 @@ test("AP-12 carryMove checks beforeEffect before noteCarrying, clears carrying e
     const origin: ActionExecutionContext = {
       ...owner("personal"),
       beforeEffect: async () => {
-        if (cancelled) throw new ActionError("actions.cancelled", "已取消");
+        if (cancelled) throw new ActionError("actions.cancelled", "Call cancelled", { text_key: "common.error.cancelled" });
       },
     };
     const wrappedPorts = placementCallPorts(w.ports, origin, () => true);
@@ -477,7 +480,7 @@ test("AP-12 carryMove checks beforeEffect before noteCarrying, clears carrying e
 
   // 2. Definite pre-effect forbidden refusal from target put clears the carrying edge immediately.
   {
-    const w = carryWorld({ putting: async () => { throw new ActionError("actions.forbidden", "目标禁止写入"); } });
+    const w = carryWorld({ putting: async () => { throw new ActionError("actions.forbidden", "目标禁止写入", { text_key: "" }); } });
     await assert.rejects(w.service().move(old, "q4"), { code: "actions.forbidden" });
     assert.equal(w.service().pendingCarries(), 0, "definite pre-effect forbidden refusal clears carrying edge");
   }
@@ -487,7 +490,7 @@ test("AP-12 carryMove checks beforeEffect before noteCarrying, clears carrying e
     const w = carryWorld({ putting: async () => { throw new Error("ambiguous IO failure"); } });
     await assert.rejects(w.service().move(old, "q4"), /ambiguous IO failure/u);
     assert.equal(w.service().pendingCarries(), 1, "ambiguous failure keeps carrying edge for settlement");
-    const blocked = new PlacementService({ ...w.ports, beforeEffect: async () => { throw new ActionError("actions.cancelled", "已取消"); } });
+    const blocked = new PlacementService({ ...w.ports, beforeEffect: async () => { throw new ActionError("actions.cancelled", "Call cancelled", { text_key: "common.error.cancelled" }); } });
     assert.equal(await blocked.settleCarries(), 1, "cancelled beforeEffect keeps carry_not_put unsettled");
     assert.equal(w.service().pendingCarries(), 1, "cancelled settleCarry does not mutate ledger on carry_not_put");
     await assert.rejects(blocked.move(old, "q4"), { code: "actions.cancelled" }, "move propagates cancelled settleCarry beforeEffect");

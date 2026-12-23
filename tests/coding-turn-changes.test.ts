@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
-import { createCodingTurnChanges } from "@molis-ai/molis-work-plugin-coding";
+import { createCodingTurnChanges } from "../plugins/native/coding/dist/page/turn-changes-client.js";
 import { pageText, withPageText } from "./fixtures/page-text.js";
 
 type TurnNode = {
@@ -20,7 +20,7 @@ function element(): TurnNode {
 
 test("the per-turn change UI typechecks as its own module and draws a row", () => {
   const pluginRoot = fileURLToPath(new URL("../plugins/native/coding/", import.meta.url));
-  const sourcePath = fileURLToPath(new URL("../plugins/native/coding/src/turn-changes-client.ts", import.meta.url));
+  const sourcePath = fileURLToPath(new URL("../plugins/native/coding/src/page/turn-changes-client.ts", import.meta.url));
   const source = readFileSync(sourcePath, "utf8");
   assert.match(source, /^export function createCodingTurnChanges\(/m);
   const config = ts.readConfigFile(`${pluginRoot}tsconfig.json`, ts.sys.readFile);
@@ -33,7 +33,7 @@ test("the per-turn change UI typechecks as its own module and draws a row", () =
   const block = element();
   const changes = { turn: 2, sequence: 4, files: [{ path: "src/app.ts", byte_length: 20, digest: "abc", checkpoint_id: "cp-1" }] };
   const run = { ref: { run_id: "run-1" }, phase: "completed", activity: [] };
-  const node = withPageText("zh", ["coding"], () => createCodingTurnChanges(pageText("zh", "coding")).place(block, changes, run, true));
+  const node = withPageText("zh", ["coding"], () => createCodingTurnChanges(pageText("zh", "coding")).place(block, changes, run));
   assert.match(node.innerHTML, /src\/app\.ts/);
   assert.match(node.innerHTML, /按实际写入记录统计的文件改动/);
   assert.equal(node.dataset.codingTurnChanges, "run-1:2");

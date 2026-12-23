@@ -4,10 +4,40 @@
     "summary": "能力包目录页走查已获本人豁免，未实际走查。",
     "source": "batches/09.md#batch-09-closing-check"
   },
+  "63": {
+    "status": "approved",
+    "summary": "「设置 › 评测」样稿 2026-12-17 已定稿。63-2 尚未开工，开工时间由本人另定。",
+    "source": "batches/63.md#batch-63"
+  },
   "113": {
     "status": "approved",
     "summary": "决定 70 和第 113 批入列已获批准。门禁修改和 SDK 换包另按各自授权核对。",
     "source": "decisions.md#decision-70"
+  },
+  "104": {
+    "status": "pending",
+    "summary": "跨服务发送材料的确认方式、授权有效范围和多轮会话是否适用仍待本人确认。如需改 Prologue 或换包，分别另行授权。",
+    "source": "batches/104.md#scope-104-1"
+  },
+  "131": {
+    "status": "approved",
+    "summary": "2026-12-20 本人确认外部会话页面与工作台内整理的高保真。115 的交接预演和产品实物验收不在此次确认范围内。",
+    "source": "decisions.md#policy-sessions-workbench"
+  },
+  "132": {
+    "status": "pending",
+    "summary": "排期已确认。启动后先看双入口与讨论回查的可操作样稿，定下候选范围。产品交付后另验实物。",
+    "source": "batches/132.md#scope-132"
+  },
+  "134": {
+    "status": "pending",
+    "summary": "一骏指定第 134 批，当前仅整理需求和方案。启动后核对两端样稿，确定资料位置、速览与打开的主次及过程收展。",
+    "source": "batches/134.md#scope-134"
+  },
+  "133": {
+    "status": "approved",
+    "summary": "2026-12-21 一骏只确认助理最大化界面定样，普通浮窗保持不变。仅登记需求，未开发，产品实物待验。",
+    "source": "decisions.md#policy-assistant-maximized"
   },
   "90": {
     "status": "pending",

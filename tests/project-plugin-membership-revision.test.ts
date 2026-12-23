@@ -392,7 +392,7 @@ test("UPP-21 P1-12 P2-4 host projectPluginMembershipActionProvider partitions.pl
   aborted.abort();
   await assert.rejects(
     client.invoke({ ...caller, signal: aborted.signal }, setPart, { changes: [{ plugin_id: builtinPluginUuid("schedule"), enabled: false }], expected_revision: initial.revision }),
-    (error: unknown) => error instanceof Error,
+    (error: unknown) => error instanceof Error && (error.name === "AbortError" || (error as { code?: string }).code === "actions.cancelled"),
     "aborted caller is refused before writing",
   );
   assert.deepEqual(await client.invoke(caller, getPart, {}), initial, "cancelled call leaves partition membership untouched");
@@ -403,7 +403,7 @@ test("UPP-21 P1-12 P2-4 host projectPluginMembershipActionProvider partitions.pl
   const realCommit = catalog.commit;
   t.mock.method(catalog, "commit", <T>(write: () => T, check?: () => Promise<void>) => realCommit(write, async () => {
     await check?.();
-    if (revoked) throw new ActionError("actions.forbidden", "调用授权已撤销");
+    if (revoked) throw new ActionError("actions.forbidden", "调用授权已撤销", { text_key: "" });
   }));
   revoked = true;
   await assert.rejects(
@@ -478,7 +478,7 @@ test("113 P3 C-09 enabling a plugin in a space is the person's agreement to the 
   for (const row of (await service.listGrants(PERSON_READER, { scopeKey: permissionScopeKey(scope), subjectKey: pluginSubjectKey(FEED_PLUGIN_ID) }, { page_size: 100 })).items) {
     await service.revoke(me, row.grantId);
   }
-  const scene = { ...caller, scene_binding: { scene_id: "scene-1", binding_id: "binding-1" } };
+  const scene = { ...caller, judgment_use: { use_id: "scene-1" } };
   const before = await client.invoke(caller, getPart, {}) as VersionedPartitionPluginMembership;
   const saved = await client.invoke(scene, setPart, { changes: [{ plugin_id: builtinPluginUuid("feed"), enabled: true }], expected_revision: before.revision }) as VersionedPartitionPluginMembership;
   assert.ok(saved.plugins.includes(builtinPluginUuid("feed")), "the scene's change is saved and returned");

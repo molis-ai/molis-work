@@ -13,7 +13,103 @@ import { shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
 const GIT_PLUGIN_ID = builtinPluginUuid("git");
 const DIFF_PLUGIN_ID = builtinPluginUuid("diff");
 const chrome = sharedGoalChrome();
-import { CODING_BOX, CODING_COMPOSER, CODING_TAKEN, codingAdd } from "./fixtures/coding-composer.js";
+import { CODING_BOX, CODING_COMPOSER, CODING_OPEN, CODING_SEND, CODING_SEND_READY, CODING_TAKEN, codingAdd } from "./fixtures/coding-composer.js";
+import { saveFirstModel, standInKey } from "./fixtures/first-model-browser.js";
+import { startModelStandIn } from "./fixtures/model-stand-in.js";
+
+const modelHint = ".mw-composer-requirement";
+
+test("Coding keeps one model action above the input until setup succeeds, without sending the draft", { timeout: 120_000 }, async t => {
+  const standIn = await startModelStandIn(standInKey);
+  t.after(() => standIn.close());
+  const b = await openGoalBrowser(t, "seeded", undefined, undefined, undefined, undefined, { chrome });
+  if (!b) return;
+  const id = builtinPluginUuid("coding"), frame = await pluginFrameBrowser(t, b, id);
+  await b.setViewport(1440, 960);
+  await b.navigate(() => b.command("Page.navigate", { url: `${b.origin}/projects/${b.projectId}/?openPlugin=${id}` }, b.sessionId));
+  await b.surfaceReady(id);
+  await frame.click("[data-coding-face=sessions]");
+  await frame.waitFor("document.querySelector('[data-coding-new]')?.disabled === false");
+  await frame.click("[data-coding-new]");
+  const ready = `${CODING_OPEN} && document.querySelector('${modelHint} button')?.checkVisibility()`;
+  await b.waitFor(ready, 25_000);
+  const mode = `${CODING_COMPOSER} [role=combobox]`;
+  const pickMode = async (way: string) => {
+    await b.click(mode);
+    const choice = `.mw-select-picker__menu:popover-open [data-value=${way}]`;
+    await b.waitFor(`document.querySelector('${choice}')?.checkVisibility()`);
+    await b.click(choice);
+    await b.waitFor(`document.querySelector('${CODING_COMPOSER} [data-composer-control=intent]')?.value === '${way}'`);
+  };
+  const draft = "你好  帮我看一下这个项目";
+  await b.click(CODING_BOX);
+  await b.command("Input.insertText", { text: draft }, b.sessionId);
+  await pickMode("plan");
+  await b.waitFor(`document.querySelector('${mode}')?.title.includes('规划')`);
+  await pickMode("discuss");
+  await b.waitFor(`document.querySelector('${mode}')?.getAttribute('aria-label')?.includes('讨论')`);
+  assert.equal(await b.evaluate(`document.querySelector('${CODING_BOX}').value`), draft);
+  for (const width of [1440, 320]) {
+    await b.setViewport(width, width === 320 ? 844 : 960, width === 320);
+    await b.waitFor(CODING_SEND_READY);
+    assert.ok(await b.evaluate(`(() => {
+      const key = document.querySelector('${mode}'), r = key.getBoundingClientRect();
+      const clock = document.querySelector('.mw-capsule__state:not([hidden])').getBoundingClientRect();
+      const icon = key.closest('.mw-composer__choice').querySelector(':scope > svg').getBoundingClientRect();
+      const x = r.x + r.width / 2, y = r.y + r.height / 2;
+      return r.width === clock.width && r.height === clock.height && clock.right < r.left
+        && Math.abs(r.top - clock.top) < 1 && Math.abs(x - icon.x - icon.width / 2) < 1
+        && Math.abs(y - icon.y - icon.height / 2) < 1 && key.contains(document.elementFromPoint(x, y));
+    })()`), `the mode glyph is centered inside a reachable circle next to history at ${width}px`);
+    await b.click(CODING_SEND);
+    await b.waitFor(`document.activeElement === document.querySelector('${modelHint} button')`);
+    assert.ok(await b.evaluate(`(() => {
+      const row = document.querySelector('${modelHint}'), input = document.querySelector('[data-assistant-island] .mw-composer__box');
+      const box = input.getBoundingClientRect(), line = row.getBoundingClientRect(), button = row.querySelector('button');
+      const tag = document.querySelector('[data-assistant-island] [data-composer-receiver]'), chip = tag.parentElement.getBoundingClientRect();
+      const mid = node => { const r = node.getBoundingClientRect(); return r.y + r.height / 2; };
+      const reachable = node => {
+        const rect = node.getBoundingClientRect();
+        return node.contains(document.elementFromPoint(rect.right - 12, mid(node)));
+      };
+      const status = row.querySelector('[role=status]'), warning = row.querySelector('svg');
+      return document.querySelectorAll('${modelHint}').length === 1 && !input.contains(row) && !input.contains(tag)
+        && line.bottom < box.top && chip.bottom < box.top && Math.abs(mid(button) - mid(tag)) < 1
+        && Math.abs(chip.top - line.top) < 1 && Math.abs(chip.bottom - line.bottom) < 1
+        && (innerWidth > 600 || (chip.height >= 44 && button.getBoundingClientRect().height >= 44))
+        && Math.abs(chip.left - box.left) < 1 && Math.abs(line.right - box.right) < 1 && chip.right + 5 <= line.left
+        && chip.left >= 0 && line.right <= innerWidth && reachable(button) && reachable(tag)
+        && Math.abs(mid(warning) - mid(button)) < 1
+        && (innerWidth === 320 ? button.title === status.textContent : Math.abs(mid(warning) - mid(status)) < 1)
+        && button.textContent.trim() === '打开模型设置' && !input.innerText.includes('请先选择可用的模型')
+        && status.textContent === '请先选择可用的模型' && row.scrollWidth <= row.clientWidth;
+    })()`), `one aligned, reachable action at ${width}px`);
+    assert.equal(await b.evaluate(`document.querySelector('${CODING_BOX}').value`), draft);
+    if (width === 320) {
+      assert.ok(await frame.evaluate(`(() => {
+        const title = document.querySelector('[data-coding-welcome] h2').getBoundingClientRect();
+        const turns = document.querySelector('[data-coding-turns]').getBoundingClientRect();
+        const help = document.querySelector('.mw-help-auto-trigger')?.getBoundingClientRect();
+        const workspace = document.querySelector('.coding-welcome-kicker').getBoundingClientRect();
+        return title.top >= turns.top && title.bottom <= turns.bottom && workspace.right <= turns.right && (!help || turns.bottom <= help.top);
+      })()`), "the welcome still starts in view when the bar takes more height");
+    }
+    await b.click(`${modelHint} button`);
+    await b.waitFor("document.querySelector('[data-assistant-island]')?.dataset.receiver !== 'page' && document.querySelector('[data-model-template]') && document.querySelector('[data-return-bar-back]')?.checkVisibility()", 15_000);
+    assert.equal(await b.evaluate(`!!document.querySelector('${modelHint}')?.checkVisibility()`), false, "the settings input has no Coding hint");
+    if (width === 1440) {
+      await b.click("[data-settings-return-bar] [data-return-bar-back]");
+      await b.waitFor(ready, 20_000);
+      assert.equal(await b.evaluate(`document.querySelector('${CODING_BOX}').value`), draft);
+    }
+  }
+  await saveFirstModel(b, standIn.baseUrl, true);
+  await b.waitFor(`!document.querySelector('[data-cover-chip=settings]') && ${CODING_OPEN} && !document.querySelector('${modelHint}')`, 25_000);
+  await frame.waitFor("document.querySelector('[data-coding-resume] [data-resume-prompt=dismiss]')?.checkVisibility()", 15_000);
+  await frame.click("[data-coding-resume] [data-resume-prompt=dismiss]");
+  assert.equal(await b.evaluate(`document.querySelector('${CODING_BOX}').value`), draft);
+  assert.equal(standIn.requests.length, 1, "only the connection test ran");
+});
 
 // W5-02-REG-06: real generated-catalog startup, materials snapshots, Diff and Git readers, and Coding's files face (WMD-05: a file
 // opened there shows in the side panel's reader, whose 固定快照 menu hands Diff its versions before and after). WMD-01: with Files
@@ -43,6 +139,8 @@ test("QEA-186: Coding tools open real stages, preserve session tabs and read fix
   // The box and its controls are the workbench bar's (one input): set in the top document.
   const barFill = (selector: string, value: string) => b.evaluate(`(()=>{const node=document.querySelector(${JSON.stringify(selector)});node.value=${JSON.stringify(value)};node.dispatchEvent(new Event('input',{bubbles:true}));node.dispatchEvent(new Event('change',{bubbles:true}));})()`);
   const open = async (plugin: string) => {
+    await b.click("[data-bar-menu=plugins]");
+    await b.waitFor("document.querySelector('[data-plugin-find]') === document.activeElement");
     await b.click(`[data-plugin-strip] [data-work-surface-open="${plugin}"]`);
     await b.waitFor(`document.querySelector('[data-work-surface="${plugin}"]').getBoundingClientRect().width > 100 && !document.querySelector('[data-work-surface="${plugin}"]').hidden`, 30_000);
     active = views[plugin]!;
@@ -63,7 +161,7 @@ test("QEA-186: Coding tools open real stages, preserve session tabs and read fix
   // Folders are added in project settings (「文件夹」); the default working directory is the folder Git and Coding use when none is named.
   const showWorkspaceSettings = async () => {
     active = b;
-    await click('.navigator-project-settings');
+    await click('[data-project-panel] [data-directory-open=project-settings]');
     await waitFor("!!document.querySelector('[data-directory-panel=project-settings] [data-settings-section=workspaces]')");
     await click('[data-directory-panel=project-settings] [data-settings-section=workspaces]');
     await waitFor("!!document.querySelector('[data-directories-add]') && document.querySelector('[data-project-directories]')?.dataset.state==='ready'");
@@ -115,30 +213,30 @@ test("QEA-186: Coding tools open real stages, preserve session tabs and read fix
   const compared = await evaluate<string>(`document.querySelector('[data-companion="${DIFF_PLUGIN_ID}"] [data-companion-content]').textContent`);
   assert.match(compared, /first/); assert.match(compared, /second/, "Diff reads both versions fixed from the reader");
   const diffStage = await stage(DIFF_PLUGIN_ID);
-  assert.match(diffStage.heading, /Diff/); assert.deepEqual(diffStage.actions, ["刷新", "打开资料", "帮助"]);
-  assert.ok(diffStage.inset >= 32 && diffStage.column <= 960 && diffStage.contentLeft >= 32, JSON.stringify(diffStage));
+  assert.match(diffStage.heading, /Diff/); assert.deepEqual(diffStage.actions, ["打开资料", "刷新", "帮助"]);
+  // A comparison takes the wide measure: two columns of code do not fit the one for reading.
+  assert.ok(diffStage.inset >= 32 && diffStage.column <= 1152 && diffStage.contentLeft >= 32, JSON.stringify(diffStage));
   await capture("diff-desktop");
   await writeFile(join(workspace, "note.txt"), "staged\n中文🙂\n");
   git("add", "note.txt");
   await writeFile(join(workspace, "note.txt"), "second\n中文🙂\n");
   await command("Network.setBlockedURLs", { urls: [`${prefix}/api/plugins/${GIT_PLUGIN_ID}/state`] }, sessionId);
   await open(GIT_PLUGIN_ID);
-  await waitFor(`/连不上/.test(document.querySelector('[data-companion="${GIT_PLUGIN_ID}"] [data-git-status]').textContent) && !/fetch/i.test(document.querySelector('[data-companion="${GIT_PLUGIN_ID}"] [data-git-status]').textContent)`);
+  await waitFor(`/连不上/.test(document.querySelector('[data-work-surface="${GIT_PLUGIN_ID}"] [data-git-status]').textContent) && !/fetch/i.test(document.querySelector('[data-work-surface="${GIT_PLUGIN_ID}"] [data-git-status]').textContent)`);
   await command("Network.setBlockedURLs", { urls: [] }, sessionId);
-  await click(`[data-companion="${GIT_PLUGIN_ID}"] [data-git-refresh]`);
-  await waitFor(`document.querySelector('[data-companion="${GIT_PLUGIN_ID}"] [data-git-list] button')`);
-  await waitFor(`!document.querySelector('[data-companion="${GIT_PLUGIN_ID}"] [data-git-refresh]').disabled`);
-  await click(`[data-companion="${GIT_PLUGIN_ID}"] [data-git-list] button`);
-  await waitFor(`document.querySelector('[data-companion="${GIT_PLUGIN_ID}"] [data-git-diff] [data-phase=ready]')`);
-  const staged = await evaluate<string>(`document.querySelector('[data-companion="${GIT_PLUGIN_ID}"] [data-git-diff]').textContent`);
+  await click(`[data-work-surface="${GIT_PLUGIN_ID}"] [data-git-status] button`);
+  await waitFor(`document.querySelector('[data-work-surface="${GIT_PLUGIN_ID}"] [data-git-path]')`);
+  await waitFor(`!document.querySelector('[data-work-surface="${GIT_PLUGIN_ID}"] [data-git-refresh]').disabled`);
+  await click(`[data-work-surface="${GIT_PLUGIN_ID}"] [data-git-group=staged] [data-git-path]`);
+  await waitFor(`document.querySelector('[data-work-surface="${GIT_PLUGIN_ID}"] [data-git-diff] [data-phase=ready]')`);
+  const staged = await evaluate<string>(`document.querySelector('[data-work-surface="${GIT_PLUGIN_ID}"] [data-git-diff]').textContent`);
   assert.match(staged, /first/); assert.match(staged, /staged/, "Git reads the actual HEAD→index change");
-  assert.equal(await evaluate(`document.querySelectorAll('[data-companion="${GIT_PLUGIN_ID}"] [data-git-list] .is-selected').length`), 1);
-  await click(`[data-companion="${GIT_PLUGIN_ID}"] [data-git-list] section:last-child button`);
-  await waitFor(`document.querySelector('[data-companion="${GIT_PLUGIN_ID}"] [data-git-scope]').textContent.includes('未暂存')`);
-  await waitFor(`document.querySelector('[data-companion="${GIT_PLUGIN_ID}"] [data-git-diff]').textContent.includes('second')`);
-  assert.match(await evaluate<string>(`document.querySelector('[data-companion="${GIT_PLUGIN_ID}"] [data-git-diff]').textContent`), /staged/,
+  await click(`[data-work-surface="${GIT_PLUGIN_ID}"] [data-git-close]`);
+  await click(`[data-work-surface="${GIT_PLUGIN_ID}"] [data-git-group=changes] [data-git-path]`);
+  await waitFor(`document.querySelector('[data-work-surface="${GIT_PLUGIN_ID}"] [data-git-diff]').textContent.includes('second')`);
+  assert.match(await evaluate<string>(`document.querySelector('[data-work-surface="${GIT_PLUGIN_ID}"] [data-git-diff]').textContent`), /staged/,
     "the worktree comparison reads the actual index→worktree change");
-  assert.equal(await evaluate(`document.querySelectorAll('[data-companion="${GIT_PLUGIN_ID}"] [data-git-list] .is-selected').length`), 1, "same path on two Git sides has only one selected row");
+  assert.equal(await evaluate(`document.querySelector('[data-work-surface="${GIT_PLUGIN_ID}"] [data-git-position]').textContent`), "2 / 2", "the same path on two Git sides is two files to read");
   await capture("git-desktop");
 
   await showCodingFiles();
@@ -161,7 +259,8 @@ test("QEA-186: Coding tools open real stages, preserve session tabs and read fix
   await waitFor(`Boolean(document.querySelector('${coding} [data-coding-new]')?.checkVisibility()) && !document.querySelector('${coding} [data-coding-new]').disabled`);
   await click(`${coding} [data-coding-new]`);
   await b.waitFor(`${CODING_TAKEN} && !document.querySelector('${CODING_COMPOSER} .mw-composer__input').disabled`, 30_000);
-  // K4/UIV-18: @ names this session's workspace files and definitions, and the chosen name goes into the box.
+  // K4/UIV-18, 62-4B-1a: @ names this session's workspace files and definitions; a chosen one goes on the strip as its exact reference,
+  // and its plain name into the box, sent as written and never read back.
   // Type the `@` first (the composer opens its lookup on that keystroke), then the words after it.
   const mention = (value: string) => b.evaluate(`(() => { const node = document.querySelector('${CODING_BOX}'); node.focus();
     node.value = '@'; node.setSelectionRange(1, 1); node.dispatchEvent(new InputEvent('input', { bubbles: true, data: '@', inputType: 'insertText' }));
@@ -171,11 +270,16 @@ test("QEA-186: Coding tools open real stages, preserve session tabs and read fix
   await mention("@note");
   await b.waitFor(`Boolean(${mentionRow("note.txt")})`, 15_000);
   await b.evaluate(`${mentionRow("note.txt")}.click()`);
-  await b.waitFor(`document.querySelector('${CODING_BOX}').value.includes('@note.txt')`, 30_000);
+  await b.waitFor(`document.querySelector('${CODING_BOX}').value === 'note.txt '`, 30_000);
   await mention("@symbols.ts#gre");
   await b.waitFor(`Boolean(${mentionRow("greet")})`, 30_000);
   await b.evaluate(`${mentionRow("greet")}.click()`);
-  await b.waitFor(`document.querySelector('${CODING_BOX}').value.includes('@symbols.ts#greet')`, 30_000);
+  await b.waitFor(`document.querySelector('${CODING_BOX}').value === 'greet '`, 30_000);
+  const strip = `[...document.querySelectorAll('${CODING_COMPOSER} .mw-composer__files .mw-upload')]`;
+  assert.deepEqual(await b.evaluate(`${strip}.map(row => row.querySelector('.mw-composer__name').textContent)`), ["note.txt", "greet"],
+    "each chosen one is on the strip by its exact reference; the box has only its plain name");
+  // Taken off again, so the draft below starts empty.
+  while (await b.evaluate<number>(`${strip}.length`)) await b.evaluate(`document.querySelector('${CODING_COMPOSER} [data-composer-remove]').click()`);
   await b.evaluate(`(() => { const node = document.querySelector('${CODING_BOX}'); node.value = ''; node.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'deleteContentBackward' })); })()`);
   await waitFor(`document.querySelector('${coding} [data-coding-prompt]')`);
   await capture("coding-welcome-desktop");
@@ -221,10 +325,10 @@ test("QEA-186: Coding tools open real stages, preserve session tabs and read fix
   await b.click(`[data-tab-id="${secondTab.id}"]`);
   await b.waitFor(`document.querySelector('${CODING_COMPOSER} .mw-composer__input').value === 'second session draft'`, 30_000);
   await b.reloadPage();
-  await b.waitFor(`document.querySelector('${CODING_COMPOSER} .mw-composer__input').value === 'second session draft'`, 30_000);
-  // No model: send says why instead of starting a run (the composer's `required`), and the words stay.
-  await b.click(`${CODING_COMPOSER} [data-composer-send]`);
-  await b.waitFor(`document.querySelector('${CODING_COMPOSER} .mw-composer__status')?.textContent.includes('请先选择可用的模型')`, 30_000);
+  // Send as soon as the field is restored, even if the project's models are still being read.
+  await b.waitFor(`document.querySelector('${CODING_BOX}').value === 'second session draft'`, 30_000);
+  await b.click(CODING_SEND);
+  await b.waitFor(`document.querySelector('${modelHint}')?.innerText.includes('请先选择可用的模型')`, 30_000);
   assert.equal(await b.evaluate(`document.querySelector('${CODING_COMPOSER} .mw-composer__input').value`), 'second session draft', "no model cannot execute a run");
   const sessionsResponse = await fetch(`${prefix}/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/state`);
   const sessionState = await sessionsResponse.json();
@@ -249,6 +353,15 @@ test("QEA-186: Coding tools open real stages, preserve session tabs and read fix
   assert.equal(await evaluate(`document.querySelector('${coding} [data-coding-rename]').getBoundingClientRect().height > 0`), true, 'compact session settings retain rename');
   await b.evaluate(codingAdd("context"));
   await capture("coding-mobile");
+  // The frame's actions dialog must release its modal focus before the workbench takes over.
+  await b.evaluate(codingAdd("actions"));
+  await click("[data-coding-actions-settings]");
+  const access = "document.querySelector('[data-runtime-settings] [data-mcp-access]')";
+  await b.waitFor(`${access}?.checkVisibility() && !${access}.closest('[inert]')`, 30_000);
+  await b.click("[data-settings-return-bar] [data-return-bar-back]");
+  await b.waitFor(`!document.querySelector('[data-settings-return-bar]')?.checkVisibility() && ${CODING_TAKEN}`, 30_000);
+  assert.equal(await b.evaluate(`document.querySelector('${CODING_BOX}').value`), "second session draft");
+  assert.equal(await evaluate("!!document.querySelector('[data-coding-actions-dialog][open]')"), false);
   await click(`${coding} [data-coding-results-open]`);
   // 07-1 S3: a phone's strip shows the current tab only; the others are opened from 全部标签.
   await b.click("[data-titlebar-tabs] [data-tab-all]");
@@ -265,30 +378,29 @@ test("QEA-186: Coding tools open real stages, preserve session tabs and read fix
   await b.waitFor(CODING_TAKEN, 30_000);
   // The drawer and the explicit main navigation, on a companion's page (Git's; Files', which this used, retired in batch 06).
   await open(GIT_PLUGIN_ID);
-  await waitFor(`!document.querySelector('[data-companion="${GIT_PLUGIN_ID}"] [data-git-history]').disabled`);
-  await b.click('.navigator-directory-toggle');
-  assert.equal(await b.evaluate(`document.querySelector('[data-workspace]').dataset.mobileView`), "document", "the real directory control closes the Dock's drawer");
-  assert.equal(await b.evaluate(`document.querySelector('[data-workspace]').classList.contains('is-directory-drawer-open')`), false);
-  await b.click('[data-directory-show]');
-  assert.equal(await b.evaluate(`document.querySelector('[data-workspace]').classList.contains('is-directory-drawer-open')`), true);
+  await waitFor(`!document.querySelector('[data-work-surface="${GIT_PLUGIN_ID}"] [data-git-refresh]').disabled`);
+  const drawer = "document.querySelector('[data-workspace]').dataset.directory";
+  await b.click("[data-directory-toggle]");
+  await b.waitFor(`${drawer} === 'over'`);
   await b.evaluate(`molisWorkOpenPlugin('${GIT_PLUGIN_ID}')`);
-  assert.equal(await b.evaluate(`document.querySelector('[data-workspace]').dataset.mobileView`), "document", "explicit main navigation dismisses the actual open drawer");
-  assert.equal(await b.evaluate(`document.querySelector('[data-workspace]').classList.contains('is-directory-drawer-open')`), false);
+  assert.equal(await b.evaluate(drawer), "closed", "explicit main navigation dismisses the floating directory");
   await b.evaluate("localStorage.setItem('molis-work:theme','dark');dispatchEvent(new StorageEvent('storage',{key:'molis-work:theme',newValue:'dark'}))");
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
   assert.equal(await evaluate("document.scrollingElement.scrollWidth <= innerWidth"), true);
   await open(GIT_PLUGIN_ID);
-  await waitFor(`!document.querySelector('[data-companion="${GIT_PLUGIN_ID}"] [data-git-history]').disabled`);
-  await b.click('.navigator-directory-toggle');
-  assert.equal(await b.evaluate(`document.querySelector('[data-workspace]').dataset.mobileView`), "document", "the real directory control closes the Git Dock's drawer");
-  assert.equal(await b.evaluate(`document.querySelector('[data-workspace]').classList.contains('is-directory-drawer-open')`), false);
-  await click(`[data-companion="${GIT_PLUGIN_ID}"] [data-git-history]`);
+  await waitFor(`!document.querySelector('[data-work-surface="${GIT_PLUGIN_ID}"] [data-git-refresh]').disabled`);
+  await b.click("[data-directory-toggle]");
+  await b.waitFor(`${drawer} === 'over'`);
+  await b.click("[data-directory-toggle]");
+  assert.equal(await b.evaluate(drawer), "closed");
+  await click(`[data-work-surface="${GIT_PLUGIN_ID}"] .git-more > summary`);
+  await click(`[data-work-surface="${GIT_PLUGIN_ID}"] [data-git-history]`);
   assert.equal(await evaluate("document.activeElement.hasAttribute('data-git-close')"), true);
-  assert.equal(await evaluate(`document.querySelector('[data-companion="${GIT_PLUGIN_ID}"] [data-git-results]').getAttribute('aria-busy')`), 'false');
-  await click(`[data-companion="${GIT_PLUGIN_ID}"] [data-git-close]`);
-  assert.equal(await evaluate("document.activeElement.hasAttribute('data-git-history')"), true);
-  await click(`[data-companion="${GIT_PLUGIN_ID}"] [data-git-reopen]`);
-  await waitFor(`document.querySelector('[data-companion="${GIT_PLUGIN_ID}"] [data-git-diff] [data-phase=ready]')`);
+  assert.equal(await evaluate(`document.querySelector('[data-work-surface="${GIT_PLUGIN_ID}"] [data-git-results]').getAttribute('aria-busy')`), 'false');
+  await click(`[data-work-surface="${GIT_PLUGIN_ID}"] [data-git-close]`);
+  assert.equal(await evaluate(`document.querySelector('[data-work-surface="${GIT_PLUGIN_ID}"] [data-git-list]').checkVisibility()`), true, "one side at a time: Back shows the list again");
+  await click(`[data-work-surface="${GIT_PLUGIN_ID}"] [data-git-path]`);
+  await waitFor(`document.querySelector('[data-work-surface="${GIT_PLUGIN_ID}"] [data-git-diff] [data-phase=ready]')`);
   assert.equal(await evaluate("document.activeElement.hasAttribute('data-git-close')"), true);
   await capture('git-mobile-dark');
   await showWorkspaceSettings();
@@ -312,7 +424,7 @@ test('received saved history is readable on a narrow new-device page without rev
  if((init?.method||'GET')==='GET'&&/\\/api\\/plugins\\/4195638c-0ef3-4d89-9f95-e97baad5e8c8\\/sessions\\/[^/]+(?:\\/runs)?$/.test(path)&&(response.ok||path.endsWith('/runs'))){const value=await response.json();window.historyCalls.push(path);value.runs=[];value.saved_history={total:25,offset:path.endsWith('/runs')?0:5,runs:[{run_id:path.endsWith('/runs')?'earlier-source-run':'saved-source-run',outcome:'completed',messages:[{role:'user',text:'原设备的完整请求 <script>window.historyXss=true</script>'},{role:'assistant',text:'已保存的完整答复 — 尾部标记'},{role:'tool',text:'原执行回执只供阅读'}]}]};return Response.json(value);}return response;};})();`},b.sessionId);
  await b.navigate(()=>b.command('Page.navigate',{url:b.origin+'/projects/'+b.projectId+'/'},b.sessionId));await b.click(`[data-plugin-strip] [data-work-surface-open="${builtinPluginUuid("coding")}"]`);await b.surfaceReady(builtinPluginUuid("coding"));await frame.waitFor("Boolean(document.querySelector('[data-coding-new]')?.checkVisibility()) && !document.querySelector('[data-coding-new]').disabled",30_000);await frame.click('[data-coding-new]',1,'center',30_000);
  await frame.waitFor("document.querySelector('[data-coding-saved-history]')?.textContent.includes('尾部标记')",30_000);assert.equal(await frame.evaluate('Boolean(window.historyXss)'),false);assert.equal(await frame.evaluate("Boolean(document.querySelector('[data-coding-turns] [data-coding-welcome]'))"),false,'saved history is not an empty new conversation');
- assert.equal(await frame.evaluate("document.querySelector('[data-coding-saved-history]').querySelectorAll('[data-coding-continue], [data-coding-approve], [data-coding-question], [data-coding-nudge]').length"),0);
+ assert.equal(await frame.evaluate("document.querySelector('[data-coding-saved-history]').querySelectorAll('[data-coding-continue], [data-coding-approve], [data-coding-question]').length"),0);
  await b.command('Emulation.setDeviceMetricsOverride',{width:390,height:900,deviceScaleFactor:1,mobile:false},b.sessionId);assert.equal(await frame.evaluate('document.documentElement.scrollWidth<=innerWidth'),true);
  if(shouldSaveReviewScreenshots()){const shot=await b.command<{data:string}>('Page.captureScreenshot',{format:'png'},b.sessionId);await mkdir('.impeccable/qa/review',{recursive:true});await writeFile('.impeccable/qa/review/coding-saved-history-390.png',Buffer.from(shot.data,'base64'));}
  await frame.evaluate("document.querySelector('[data-coding-saved-history] button').scrollIntoView({block:'center'})");await frame.click('[data-coding-saved-history] button',1,'center',30_000);await frame.waitFor("document.querySelector('[data-coding-saved-history]')?.textContent.includes('earlier-source-run')",30_000);

@@ -1,15 +1,16 @@
+import { pageClientScript } from "./fixtures/page-client-script.js";
 import assert from "node:assert/strict";
+import { getEventListeners } from "node:events";
 import test from "node:test";
 import vm from "node:vm";
-import { UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT, UI_REQUEST_CLIENT_SCRIPT } from "@molis-ai/molis-work-ui-host";
-import { IMAGES_CLIENT_FACTORY_SCRIPT, imagesManifest, imagesUiContribution } from "@molis-ai/molis-work-plugin-images";
-import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { pageText, pageTextScript, withPageText } from "./fixtures/page-text.js";
+import type { UiClientScope } from "@molis-ai/molis-work-contracts/platform/ui";
+import { FRAME_VISIBILITY_RELAY_SCRIPT, UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT, UI_REQUEST_CLIENT_SCRIPT } from "@molis-ai/molis-work-ui-host";
+import { imagesManifest } from "@molis-ai/molis-work-plugin-images";
+import { pageTextScript } from "./fixtures/page-text.js";
 
 /**
- * Lightweight zero-Chrome DOM harness for UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT and IMAGES_CLIENT_FACTORY_SCRIPT.
- * Supports real AbortSignal listener cleanup,MutationObserver notifications for `hidden` attributes & childList
- * mutations, cross-realm parent/iframe prototype checks, and deterministic short timers (zero >=500ms sleeps).
+ * Lightweight zero-Chrome DOM harness for UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT and the Images browser module.
+ * Supports AbortSignal cleanup, hidden and childList mutations, frame messages and short timers.
  */
 
 const VOID_TAGS = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"]);
@@ -24,7 +25,6 @@ interface ObservedEntry {
 
 class FakeMutationObserver {
   private readonly callback: (records: Array<{ type: string; target: FakeElement; addedNodes: FakeElement[] }>) => void;
-  readonly observed: Array<{ target: FakeElement; options: ObservedEntry["options"] }> = [];
   private active: ObservedEntry[] = [];
   private queued: Array<{ type: string; target: FakeElement; addedNodes: FakeElement[] }> = [];
   private scheduled = false;
@@ -33,7 +33,6 @@ class FakeMutationObserver {
   }
   observe(target: FakeElement, options: ObservedEntry["options"] = {}): void {
     const entry: ObservedEntry = { observer: this, target, options };
-    this.observed.push({ target, options });
     this.active.push(entry);
     target.ownerDocument._observers.add(entry);
   }
@@ -310,7 +309,7 @@ test("UI Host owns requests, timers, observers and visible SSE across hide, deta
   doc.body.innerHTML = '<section id="parent"><div id="root">current</div></section>';
   const parentView = doc.querySelector("#parent")!;
   const root = doc.querySelector("#root")!;
-  const win = Object.assign(new EventTarget(), { parent: null as unknown, frameElement: null as FakeElement | null });
+  const win = Object.assign(new EventTarget(), { parent: null as unknown });
   win.parent = win;
 
   let streams = 0, streamCloses = 0, slowStarted = 0, slowClosed = 0;
@@ -399,147 +398,167 @@ test("UI Host owns requests, timers, observers and visible SSE across hide, deta
   win.dispatchEvent(new Event("lifetime-test"));
   assert.equal(clicks, 1, "only the current mount handles global events");
   next.dispose();
-
-  // Same-origin embedded iframe inherits parent ancestor visibility and disposal.
-  const embed = doc.createElement("iframe");
-  parentView.append(embed);
-  const childDoc = new FakeDocument();
-  childDoc.body.innerHTML = '<div id="root">child</div>';
-  const childWin = Object.assign(new EventTarget(), { parent: win, frameElement: embed });
-  const childCtx = vm.createContext({
-    window: childWin,
-    document: childDoc,
-    MutationObserver: FakeMutationObserver,
-    EventSource: FakeEventSource,
-    fetch: fakeFetch,
-    AbortController,
-    AbortSignal,
-    DOMException,
-    Event,
-    setTimeout,
-    clearTimeout,
-    requestAnimationFrame: (cb: (ts: number) => void) => setTimeout(() => cb(Date.now()), 5),
-    cancelAnimationFrame: clearTimeout,
-    console,
-  });
-  const childMount = (vm.runInContext(`(${UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT})`, childCtx) as () => (node: FakeElement) => typeof scope)();
-  const childScope = childMount(childDoc.querySelector("#root")!);
-  t.after(() => childScope.dispose());
-  childScope.whenVisible(() => { const source = new FakeEventSource("/events"); return () => source.close(); });
-  await until(() => streams === 3);
-  parentView.hidden = true;
-  await until(() => streamCloses === 3);
-  parentView.hidden = false;
-  await until(() => streams === 4);
-  embed.remove();
-  // Removing an iframe unloads its document and fires a non-persisted `pagehide` on the child window.
-  childWin.dispatchEvent(Object.assign(new Event("pagehide"), { persisted: false }));
-  await until(() => streamCloses === 4);
-  assert.equal(childScope.alive, false);
 });
 
-test("An embedded view watches parent documents only for hidden attributes and never leaks child prototypes into the host realm", async t => {
-  // Host realm and embedded child realm are separate VM contexts (distinct Element/Object prototypes).
-  const hostDoc = new FakeDocument();
-  hostDoc.body.innerHTML = '<section id="surface"><iframe id="studio"></iframe></section><main id="host"></main>';
-  const surface = hostDoc.querySelector("#surface")!;
-  const iframe = hostDoc.querySelector("#studio")!;
-  const hostWin = Object.assign(new EventTarget(), { parent: null as unknown, frameElement: null });
-  hostWin.parent = hostWin;
+const origin = "https://workbench.test";
 
-  const childDoc = new FakeDocument();
-  childDoc.body.innerHTML = '<main id="root"><p>studio</p></main>';
-  const childRoot = childDoc.querySelector("#root")!;
-  const childWin = Object.assign(new EventTarget(), { parent: hostWin, frameElement: iframe });
-
-  const createdObservers: FakeMutationObserver[] = [];
-  class RecordingMutationObserver extends FakeMutationObserver {
-    constructor(cb: ConstructorParameters<typeof FakeMutationObserver>[0]) {
-      super(cb);
-      createdObservers.push(this);
-    }
+class FrameWindow extends EventTarget {
+  readonly parent: FrameWindow;
+  readonly doc = new FakeDocument();
+  readonly messages: boolean[] = [];
+  readonly context = vm.createContext({
+    window: this, document: this.doc, location: { origin }, HTMLIFrameElement: FakeFrame,
+    MutationObserver: FakeMutationObserver, EventTarget, Event, AbortController, AbortSignal, DOMException,
+  });
+  constructor(parent?: FrameWindow) {
+    super();
+    this.parent = parent ?? this;
   }
-  const childCtx = vm.createContext({
-    window: childWin,
-    document: childDoc,
-    MutationObserver: RecordingMutationObserver,
-    AbortController,
-    AbortSignal,
-    DOMException,
-    Event,
-    setTimeout,
-    clearTimeout,
-    requestAnimationFrame: (cb: (ts: number) => void) => setTimeout(() => cb(Date.now()), 5),
-    cancelAnimationFrame: clearTimeout,
-    console,
-  });
-  const childMount = (vm.runInContext(`(${UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT})`, childCtx) as () => (node: FakeElement) => {
-    visible: boolean; signal: AbortSignal; whenVisible(fn: () => () => void): void; dispose(): void;
-  })();
-  const studioScope = childMount(childRoot);
-  t.after(() => studioScope.dispose());
-  let running = 0;
-  studioScope.whenVisible(() => { running++; return () => { running--; }; });
-  assert.equal(studioScope.visible, true);
-  assert.equal(running, 1);
+  postMessage(data: { type: string; visible: boolean }, targetOrigin: string) {
+    assert.equal(targetOrigin, origin);
+    assert.equal(data.type, "molis:frame-visible");
+    this.messages.push(data.visible);
+    queueMicrotask(() => this.dispatchEvent(Object.assign(new Event("message"), { source: this.parent, origin, data })));
+  }
+  relay() { vm.runInContext(FRAME_VISIBILITY_RELAY_SCRIPT, this.context); }
+  lifecycle() {
+    return vm.runInContext(`(${UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT})()`, this.context) as (node: FakeElement) => UiClientScope;
+  }
+}
 
-  // Critical realm-safety invariant: parent document is watched ONLY for `hidden` attributes, NEVER `childList`.
-  const parentObservations = createdObservers.flatMap(obs => obs.observed).filter(entry => entry.target === hostDoc.documentElement);
-  assert.equal(parentObservations.length, 1, "embedded view observes its parent documentElement once");
-  assert.deepEqual(JSON.parse(JSON.stringify(parentObservations[0]!.options)), { subtree: true, attributes: true, attributeFilter: ["hidden"] },
-    "parent document must be observed only for hidden attributes, never childList (prevents cross-realm MutationRecord prototype capture)");
+class FakeFrame extends FakeElement {
+  readonly contentWindow: FrameWindow;
+  rendered = true;
+  constructor(host: FrameWindow) {
+    super("iframe", host.doc);
+    this.contentWindow = new FrameWindow(host);
+  }
+  checkVisibility() { return this.rendered && this.isConnected && !this.closest("[hidden]"); }
+  load() {
+    // An iframe load reaches the document in the capture phase.
+    this.ownerDocument.dispatchEvent(Object.defineProperty(new Event("load"), "target", { value: this }));
+  }
+}
 
-  // Host nodes rendered later keep host realm prototypes and delegated click handlers fire cleanly.
-  const hostCtx = vm.createContext({ FakeElement });
-  const HostButton = vm.runInContext("class HostButton extends FakeElement { constructor(doc) { super('button', doc); } }; HostButton", hostCtx) as new (doc: FakeDocument) => FakeElement;
-  const clicks: string[] = [];
-  hostDoc.body.addEventListener("click", event => {
-    const target = event.target;
-    const action = target instanceof FakeElement && target.closest("[data-action]");
-    if (action) clicks.push(action.dataset.action!);
-  });
-  const btn1 = new HostButton(hostDoc); btn1.dataset.action = "handback";
-  const btn2 = new HostButton(hostDoc); btn2.dataset.action = "body";
-  hostDoc.querySelector("#host")!.append(btn1);
-  hostDoc.body.append(btn2);
+test("The host pauses and resumes a nested pane, sending only changes and each frame's own load", async () => {
+  const host = new FrameWindow();
+  const panel = host.doc.createElement("section");
+  host.doc.body.append(panel);
+  host.relay();
+  const frame = new FakeFrame(host), pane = frame.contentWindow;
+  const sibling = new FakeFrame(host);
+  sibling.rendered = false;
+  panel.append(frame, sibling);
+  const embedded = new FakeFrame(pane), child = embedded.contentWindow;
+  pane.doc.body.append(embedded);
+  const paneScope = pane.lifecycle()(pane.doc.body);
+  const scope = child.lifecycle()(child.doc.body);
+  const runs: AbortSignal[] = [];
+  scope.whenVisible(signal => { runs.push(signal); });
+  pane.relay();
+  frame.load();
+  sibling.load();
   await flush();
-  assert.deepEqual([Object.getPrototypeOf(btn1) === HostButton.prototype, Object.getPrototypeOf(btn2) === HostButton.prototype], [true, true]);
-  btn1.dispatchEvent(new Event("click", { bubbles: true }));
-  btn2.dispatchEvent(new Event("click", { bubbles: true }));
-  assert.deepEqual(clicks, ["handback", "body"]);
+  assert.equal(getEventListeners(pane, "message").length, 1, "the relay shares the pane's receiver");
+  assert.deepEqual(pane.messages, [true]);
+  assert.deepEqual(sibling.contentWindow.messages, [false], "a frame without a layout box is hidden even without a hidden attribute");
+  assert.deepEqual(child.messages, [true]);
+  assert.equal(runs.length, 1);
 
-  // Parent visibility and frame removal / pagehide still drive child lifecycle.
-  surface.hidden = true;
-  await until(() => running === 0);
-  surface.hidden = false;
-  await until(() => running === 1);
+  panel.hidden = true;
+  await flush();
+  assert.equal(paneScope.visible, false);
+  assert.equal(scope.visible, false);
+  assert.equal(runs[0]!.aborted, true);
+  assert.equal(scope.signal.aborted, false);
+  const aside = host.doc.createElement("aside");
+  host.doc.body.append(aside);
+  aside.hidden = true;
+  await flush();
+  assert.deepEqual(pane.messages, [true, false], "unrelated hidden changes do not resend the same value");
+  embedded.load();
+  await flush();
+  assert.deepEqual(child.messages, [true, false, false], "a new document needs the current value even when unchanged");
 
-  // BFCache pagehide (persisted: true) pauses visible effects without aborting; pageshow resumes.
-  childWin.dispatchEvent(Object.assign(new Event("pagehide"), { persisted: true }));
-  assert.equal(running, 0);
-  assert.equal(studioScope.signal.aborted, false);
-  childWin.dispatchEvent(new Event("pageshow"));
-  assert.equal(running, 1);
+  panel.hidden = false;
+  await flush();
+  assert.equal(paneScope.visible, true);
+  assert.equal(scope.visible, true);
+  assert.equal(runs.length, 2);
+  assert.equal(runs[1]!.aborted, false);
+  host.doc.hidden = true;
+  host.doc.dispatchEvent(new Event("visibilitychange"));
+  await flush();
+  assert.equal(runs[1]!.aborted, true);
+  host.doc.hidden = false;
+  host.doc.dispatchEvent(new Event("visibilitychange"));
+  await flush();
+  assert.equal(runs.length, 3);
+  assert.deepEqual(pane.messages, [true, false, true, false, true]);
+  assert.deepEqual(sibling.contentWindow.messages, [false]);
+  assert.deepEqual(child.messages, [true, false, false, true, false, true]);
 
-  // Removing the iframe or non-persisted unload disposes the child scope.
-  iframe.remove();
-  childWin.dispatchEvent(Object.assign(new Event("pagehide"), { persisted: false }));
-  assert.equal(studioScope.signal.aborted, true, "removing the frame disposes its client");
-  assert.equal(running, 0);
+  child.dispatchEvent(Object.assign(new Event("pagehide"), { persisted: true }));
+  assert.equal(runs[2]!.aborted, true);
+  assert.equal(scope.alive, true);
+  child.dispatchEvent(new Event("pageshow"));
+  assert.equal(runs.length, 4);
+  embedded.remove();
+  child.dispatchEvent(Object.assign(new Event("pagehide"), { persisted: false }));
+  assert.equal(scope.signal.aborted, true);
+  assert.equal(runs[3]!.aborted, true);
+  paneScope.dispose();
+});
+
+test("Mounts share one receiver, accept only their same-origin parent and respect local document visibility", () => {
+  const parent = new FrameWindow(), child = new FrameWindow(parent);
+  const mount = child.lifecycle();
+  const first = mount(child.doc.body);
+  const other = child.doc.createElement("section");
+  child.doc.body.append(other);
+  const second = mount(other);
+  const send = (source: EventTarget, from: string, visible: unknown, type = "molis:frame-visible") =>
+    child.dispatchEvent(Object.assign(new Event("message"), { source, origin: from, data: { type, visible } }));
+  const events: string[] = [];
+  for (const [i, scope] of [first, second].entries()) {
+    scope.whenVisible(() => { events.push("start" + i); return () => events.push("stop" + i); });
+  }
+  assert.equal(getEventListeners(child, "message").length, 1);
+  send(new EventTarget(), origin, false);
+  send(parent, "https://other.test", false);
+  send(parent, origin, false, "state");
+  send(parent, origin, 0);
+  assert.deepEqual(events, ["start0", "start1"]);
+
+  send(parent, origin, false);
+  assert.deepEqual(events, ["start0", "start1", "stop0", "stop1"]);
+  first.dispose();
+  const remounted = mount(child.doc.body);
+  assert.equal(remounted.visible, false, "a new mount inherits the last parent state");
+  assert.equal(getEventListeners(child, "message").length, 1);
+  child.doc.hidden = true;
+  child.doc.dispatchEvent(new Event("visibilitychange"));
+  send(parent, origin, true);
+  assert.equal(second.visible, false);
+  assert.equal(remounted.visible, false);
+  child.doc.hidden = false;
+  child.doc.dispatchEvent(new Event("visibilitychange"));
+  assert.equal(remounted.visible, true);
+  assert.deepEqual(events, ["start0", "start1", "stop0", "stop1", "start1"]);
+  child.doc.hidden = true;
+  child.doc.dispatchEvent(new Event("visibilitychange"));
+  assert.equal(second.visible, false);
+  assert.equal(events.at(-1), "stop1");
+  second.dispose();
+  remounted.dispose();
 });
 
 test("Images uses Host lifetime: hidden views stop polling, reopening refreshes, and late detached responses cannot replace current rows", async t => {
   const doc = new FakeDocument();
-  const body = withPageText("zh", ["images"], () => imagesUiContribution.render({
-    contribution_id: imagesUiContribution.descriptor.contribution_id,
-    surface: "workbench",
-    model: { primitives: { escape: escapeHtml, text: pageText("zh", "images") } },
-  }));
-  doc.body.innerHTML = `<section id="parent" hidden>${body}</section>`;
+  doc.body.innerHTML = '<section id="parent" hidden><section id="page"></section></section>';
   const parent = doc.querySelector("#parent")!;
-  const root = doc.querySelector("[data-images=workbench]")!;
-  root.hidden = false;
-  const win = Object.assign(new EventTarget(), { parent: null as unknown, frameElement: null });
+  const root = doc.querySelector("#page")!;
+  const win = Object.assign(new EventTarget(), { parent: null as unknown });
   win.parent = win;
 
   const job = { id: "current", status: "running", prompt: "服务器上的当前记录", created_at: "2026-09-28T00:00:00Z", images: [], connection_name: "fixture", model: "fixture" };
@@ -609,7 +628,7 @@ test("Images uses Host lifetime: hidden views stop polling, reopening refreshes,
   const mount = (vm.runInContext(`(${UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT})`, ctx) as () => (node: FakeElement) => {
     alive: boolean; signal: AbortSignal; whenVisible(fn: (s: AbortSignal) => (() => void) | void): () => void; dispose(): void;
   } | null)();
-  const imagesFactory = vm.runInContext(`(${IMAGES_CLIENT_FACTORY_SCRIPT})`, ctx) as (host: Record<string, unknown>) => void;
+  const imagesFactory = vm.runInContext(pageClientScript("images"), ctx) as (host: Record<string, unknown>) => void;
 
   const boot = () => {
     let scope: ReturnType<typeof mount> = null;

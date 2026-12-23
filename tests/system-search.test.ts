@@ -1,4 +1,6 @@
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
+import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { shippedPagePack } from "./fixtures/page-text-packs.js";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { existsSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -21,12 +23,12 @@ import {
   type SearchEntry,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { SEARCH_PROVIDER_ID, searchActions } from "@molis-ai/molis-work-contracts/services/search";
-import { searchEntriesPage, bindSearchEntriesHandler, inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
+import { searchEntriesPage, bindSearchEntriesHandler, inspectActionDeclarations, ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
 import { acquireStorageOwner, homeSqlitePath } from "@molis-ai/molis-work-storage";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { MolisWorkLocalHost, projectActionAvailability } from "@molis-ai/molis-work-app-local-host";
 import { SearchService, openTextSearchIndex } from "@molis-ai/molis-work-service-search";
-import { TODO_ACTION_PERMISSIONS, createTodoActionHandlers, todoActions, todoManifest, ownTodoStores } from "@molis-ai/molis-work-plugin-todo";
+import { TODO_ACTION_PERMISSIONS, createTodoActionHandlers, todoActions, todoManifest } from "@molis-ai/molis-work-plugin-todo";
 import { openTodoStore } from "./fixtures/plugin-home-stores.js";
 import { serveTestHost, type TestHostServer } from "./fixtures/test-home.js";
 import { permitsInOneSpace } from "./fixtures/plugin-permits.js";
@@ -73,15 +75,15 @@ function register(service: ActionService, state: Source, provider: { provider_id
         state.lists += 1;
         state.onList?.();
         await state.hold;
-        if (state.fail) throw new ActionError("notes.broken", "笔记库暂时打不开");
+        if (state.fail) throw new ActionError("notes.broken", "Note store unavailable", { kind: "unavailable", text_key: "common.error.unavailable" });
         return [...state.notes.values()].map((note): SearchEntry => ({ subject: { kind: "note", id: note.id }, revision: String(note.version), title: note.title,
           summary: note.secret ? "（私密）" : "", updated_at: null, content: note.secret ? "summary" : "context", open: { surface: "notes", id: note.id } }));
       }),
       { ...ownReader, handle: (_caller, input) => {
         state.reads += 1;
         const note = state.notes.get((input as { subject_id: string }).subject_id);
-        if (!note) throw state.absent?.() ?? new ActionError("actions.subject_unavailable", "笔记已删除");
-        if (note.refuse) throw note.refuse instanceof Error ? note.refuse : new ActionError(note.refuse.code, note.refuse.text);
+        if (!note) throw state.absent?.() ?? new ActionError("actions.subject_unavailable", "笔记已删除", { text_key: "" });
+        if (note.refuse) throw note.refuse instanceof Error ? note.refuse : new ActionError(note.refuse.code, note.refuse.text, { text_key: "" });
         return subjectContext({ subject: { kind: "note", id: note.id }, revision: String(note.version), title: note.title, content: note.body });
       } },
     ],
@@ -175,7 +177,7 @@ test("QEA-12 a cancelled query does not cancel the shared index or duplicate the
   register(f.actions, notes, { provider_id: "notes-a", project_id: "a" });
   const entered = Promise.withResolvers<void>(), released = Promise.withResolvers<void>();
   notes.onList = () => entered.resolve(); notes.hold = released.promise;
-  const abort = new AbortController(), reason = new ActionError("actions.cancelled", "query abandoned");
+  const abort = new AbortController(), reason = new ActionError("actions.cancelled", "query abandoned", { text_key: "" });
   const first = assert.rejects(ask(f, { ...owner("a"), signal: abort.signal }, "quartz"), error => error === reason);
   try {
     await entered.promise;
@@ -196,7 +198,7 @@ test("QEA-11 opening personal-space results preserves the original caller's canc
   const hit = (await ask(f, owner(PERSONAL_SPACE_PROJECT_ID), "quartz")).hits[0]!;
   assert.deepEqual(hit.partition_label, { kind: "personal", partition_id: PERSONAL_SPACE_PROJECT_ID });
   const entered = Promise.withResolvers<void>(), released = Promise.withResolvers<void>();
-  const abort = new AbortController(), reason = new ActionError("actions.cancelled", "open abandoned");
+  const abort = new AbortController(), reason = new ActionError("actions.cancelled", "open abandoned", { text_key: "" });
   const invoke = f.actions.invoke.bind(f.actions);
   t.mock.method(f.actions, "invoke", async (...args: Parameters<typeof invoke>) => {
     if (args[1].capability_id === reader.capability_id) { entered.resolve(); await released.promise; }
@@ -394,7 +396,7 @@ test("a partition plugin's source is searched with its partition: Todo's todos s
     const store = openTodoStore(f.home, () => new Date("2026-10-01T10:00:00Z"), partition);
     t.after(() => store.close());
     f.actions.registerProvider({ provider: { provider_id: todoManifest.plugin_uuid, plugin_id: todoManifest.plugin_uuid, title: "待办", kind: "plugin", project_id: partition },
-      definitions: [...todoManifest.actions!], handlers: createTodoActionHandlers({ ...ownTodoStores(run => run(store)), today: () => "2026-10-01" }) });
+      definitions: [...todoManifest.actions!], handlers: createTodoActionHandlers({ ...ownPartitionStores(run => run(store)), today: () => "2026-10-01" }) });
   }
   await f.actions.invoke(person("a"), todoActions.create, { title: "复盘付款节奏（A）" });
   await f.actions.invoke(person("b"), todoActions.create, { title: "复盘付款节奏（B）" });
@@ -427,14 +429,16 @@ test("open verifies the object: a deleted one is reported and leaves the index",
   const missing = await f.search.open({ client: f.actions, caller: owner("a") }, { hit_id: hit.hit_id });
   assert.equal(missing.state, "missing");
   assert.deepEqual(ids(await ask(f, owner("a"), "临时")), []);
-  await assert.rejects(f.search.open({ client: f.actions, caller: owner("a") }, { hit_id: "not-a-hit" }), (error: { code?: string }) => error.code === "actions.input_invalid");
+  await assert.rejects(f.search.open({ client: f.actions, caller: owner("a") }, { hit_id: "not-a-hit" }), { code: "actions.input_invalid", text_key: "workbench.search.error.hit-stale" });
 });
 
 test("open on a listed object whose reader refuses reports it unavailable and keeps it searchable; only the owner's listing proves it gone", async t => {
+  const pack = shippedPagePack("workbench", "en");
+  t.after(installTextForTest({ locale: "en", packs: [pack] }));
   const f = await fixture(t);
   const notes = source([
     { id: "open", title: "预算 公开", body: "正文", version: 1 },
-    { id: "locked", title: "预算 加密", body: "", version: 1, secret: true, refuse: { code: "actions.subject_unavailable", text: "文档已加密锁定，解锁后才能读取" } },
+    { id: "locked", title: "预算 加密", body: "", version: 1, secret: true, refuse: new ActionError("actions.subject_unavailable", "Note locked", { text_key: "common.error.forbidden" }) },
   ]);
   register(f.actions, notes, { provider_id: "notes-a", project_id: "a" });
   const first = await ask(f, owner("a"), "预算");
@@ -442,7 +446,7 @@ test("open on a listed object whose reader refuses reports it unavailable and ke
   const hit = first.hits.find(candidate => candidate.subject.id === "locked")!;
   const refused = await f.search.open({ client: f.actions, caller: owner("a") }, { hit_id: hit.hit_id });
   assert.equal(refused.state, "unavailable", "the owner still lists it: it is locked, not deleted");
-  assert.match(refused.state === "unavailable" ? refused.reason : "", /加密锁定/);
+  assert.equal(refused.state === "unavailable" && refused.reason, pack.messages["common.error.forbidden"]);
   // The source's own listing is unchanged, so the next pass must not need a change to bring the hit back.
   const lists = notes.lists;
   f.tick(61_000);
@@ -519,8 +523,8 @@ test("Ruling A1 (P1-02): permission refusals during search.open return unavailab
         ...privReader,
         handle: (_caller, input) => {
           const id = (input as { subject_id: string }).subject_id;
-          if (id === "priv-1") throw new ActionError("shelf.forbidden", "敏感材料仅本人可见，AI 与插件不可读取内容");
-          throw new ActionError("actions.forbidden", "无权读取");
+          if (id === "priv-1") throw new ActionError("shelf.forbidden", "敏感材料仅本人可见，AI 与插件不可读取内容", { text_key: "" });
+          throw new ActionError("actions.forbidden", "无权读取", { text_key: "" });
         },
       },
     ],
@@ -541,6 +545,10 @@ test("Ruling A1 (P1-02): permission refusals during search.open return unavailab
 });
 
 test("a failing source keeps what it had, reports it, and recovers", async t => {
+  const pack = shippedPagePack("workbench", "en");
+  // A process holds one text context at a time: the English one is taken back before the Japanese one is installed, and put back after it.
+  let restoreText = installTextForTest({ locale: "en", packs: [pack] });
+  t.after(() => restoreText());
   const f = await fixture(t);
   const notes = source([{ id: "kept", title: "稳定内容", body: "索引里保留的正文", version: 1 }]);
   register(f.actions, notes, { provider_id: "notes-a", project_id: "a" });
@@ -552,7 +560,15 @@ test("a failing source keeps what it had, reports it, and recovers", async t => 
   assert.deepEqual(ids(failing), ["kept"], "a failed pass never deletes");
   assert.equal(failing.status, "partial");
   assert.equal(failing.sources[0]!.state, "stale");
-  assert.match(failing.sources[0]!.reason ?? "", /打不开/);
+  assert.deepEqual(JSON.parse(f.index.sources()[0]!.error!), { code: "notes.broken", text_key: "common.error.unavailable" });
+  assert.equal(failing.sources[0]!.reason, pack.messages["common.error.unavailable"]);
+  const ja = shippedPagePack("workbench", "ja");
+  restoreText();
+  restoreText = installTextForTest({ locale: "ja", packs: [ja] });
+  try {
+    const status = await f.search.status({ client: f.actions, caller: owner("a") }, {});
+    assert.equal(status.sources[0]!.reason, ja.messages["common.error.unavailable"]);
+  } finally { restoreText(); restoreText = installTextForTest({ locale: "en", packs: [pack] }); }
   notes.fail = false;
   f.tick(11_000);
   const recovered = await ask(f, owner("a"), "保留");
@@ -744,6 +760,8 @@ test("BRC-04 · a background window replaces an older foreground listing before 
 });
 
 test("RAC-129-SEARCH: close during a held listing preserves the old index and clock receiver, while another service remains independent", async t => {
+  const pack = shippedPagePack("workbench", "en");
+  t.after(installTextForTest({ locale: "en", packs: [pack] }));
   let first: SearchService | undefined;
   const a = await fixture(t, { clock(this: unknown) { assert.equal(this, first); return 1_000_000; } });
   first = a.search;
@@ -766,7 +784,7 @@ test("RAC-129-SEARCH: close during a held listing preserves the old index and cl
   await closed;
   assert.deepEqual(ids(answer), ["kept"], "the newly listed body cannot be indexed after close; the previous body stays");
   assert.equal(answer.status, "partial");
-  assert.match(answer.sources[0]!.reason ?? "", /关闭/);
+  assert.equal(answer.sources[0]!.reason, pack.messages["workbench.global-search.search-unavailable-right-now-try-again-shortly"]);
   assert.deepEqual(ids(await ask(b, owner("a"), "保留")), ["other"]);
 });
 
@@ -864,7 +882,13 @@ test("a declaration of the retired on-demand source protocol is refused, and can
   const f = await fixture(t);
   assert.match(inspectActionDeclarations([retiredQuery], undefined).join(), /搜索来源协议/, "the old declaration no longer passes as a source");
   assert.throws(() => f.actions.registerProvider({ provider: { provider_id: "memos", plugin_id: "memos", title: "备忘插件", kind: "plugin" }, definitions: [retiredQuery],
-    handlers: [{ capability_id: retiredQuery.capability_id, handle: () => ({ hits: [] }) }] }), /搜索来源协议/);
+    handlers: [{ capability_id: retiredQuery.capability_id, handle: () => ({ hits: [] }) }] }), (error: unknown) => {
+    assert.ok(error instanceof ActionError);
+    assert.equal(error.code, "actions.definition_invalid");
+    assert.equal(error.text_key, "common.error.invalid");
+    assert.ok(Array.isArray(error.cause) && error.cause.some(problem => /搜索来源协议/u.test(problem)));
+    return true;
+  });
 });
 
 test("an action shaped like the retired query source is an ordinary action: the search lists the owner's entries and never calls it", async t => {
@@ -900,8 +924,8 @@ for (const where of ["validate_authority", "assert_authority_current"] as const)
     const f = await fixture(t);
     register(f.actions, source([{ id: "a1", title: "A 项目合同", body: "甲方付款条款", version: 1 }]), { provider_id: "notes", project_id: "a" });
     assert.deepEqual(ids(await ask(f, owner("a"), "合同")), ["a1"], "with its reader the caller finds it");
-    for (const refusal of [new ActionError("fixture.reader_withheld", "不再交给这个调用者", { kind: "forbidden" }), new ActionError("actions.forbidden", "没有读取权限"),
-      new ActionError("mcp.action_revoked", "此客户端的能力授权已撤销", { kind: "forbidden" })]) {
+    for (const refusal of [new ActionError("fixture.reader_withheld", "不再交给这个调用者", { text_key: "", kind: "forbidden" }), new ActionError("actions.forbidden", "没有读取权限", { text_key: "" }),
+      new ActionError("mcp.action_revoked", "此客户端的能力授权已撤销", { text_key: "", kind: "forbidden" })]) {
       assert.deepEqual(ids(await ask(f, readerRefusing(where, refusal), "合同")), [], `${refusal.code}: the reader is left out, and with it what only it would show`);
     }
   });
@@ -909,7 +933,7 @@ for (const where of ["validate_authority", "assert_authority_current"] as const)
     const f = await fixture(t);
     register(f.actions, source([{ id: "a1", title: "A 项目合同", body: "甲方付款条款", version: 1 }]), { provider_id: "notes", project_id: "a" });
     assert.deepEqual(ids(await ask(f, owner("a"), "合同")), ["a1"]);
-    for (const failure of [new ActionError("fixture.reader_broken", "读取器坏了", { kind: "invalid" }), new ActionError("mcp.action_revoked", "此客户端的能力授权已撤销"), new Error("读取器坏了")]) {
+    for (const failure of [new ActionError("fixture.reader_broken", "读取器坏了", { text_key: "", kind: "invalid" }), new ActionError("mcp.action_revoked", "此客户端的能力授权已撤销", { text_key: "" }), new Error("读取器坏了")]) {
       await assert.rejects(ask(f, readerRefusing(where, failure), "合同"), (error: unknown) => error === failure,
         `${failure instanceof ActionError ? failure.code : "a plain Error"}: not a refusal, so the query fails as before`);
     }
@@ -932,7 +956,7 @@ for (const where of ["validate_authority", "assert_authority_current"] as const)
         { provider_id: "notes", project_id: "a", plugin_id: scenario.plugin_id });
       register(f.actions, source([{ id: "b1", title: "B 项目合同", body: "乙方付款条款", version: 1 }]), { provider_id: "memos", project_id: "a", plugin_id: "memos" },
         { entries: "memos.search.entries", reader: "memos.subject.read" });
-      const response = await ask(f, readerRefusing(where, new ActionError("fixture.reader_withheld", "不再交给这个调用者", { kind: "forbidden" })), "合同");
+      const response = await ask(f, readerRefusing(where, new ActionError("fixture.reader_withheld", "不再交给这个调用者", { text_key: "", kind: "forbidden" })), "合同");
       assert.deepEqual(ids(response), ["b1"], `${scenario.label}: the refused reader is left out; the other reader's result still comes back`);
       assert.equal(records.length, 1, `${scenario.label}: exactly one record for the one discarded reader`);
       const record = records[0]!;
@@ -945,23 +969,24 @@ for (const where of ["validate_authority", "assert_authority_current"] as const)
   });
 }
 
-// RAC-2737: the trace carries the code only. A discarded reader's own details, cause, kind and message must not reach the outlet: the
-// record is exactly the plain error shape, so its own property names are the assertion that pins what is absent.
+// RAC-2737: only the code comes from the source. Even the words are fixed so a reader cannot send data to the outlet through them.
 test("RAC-2737 a discarded reader's record carries the code only, never the details or cause it was refused with", async t => {
   const records: Array<{ error: unknown; where: string }> = [];
   const f = await fixture(t, { onError: (error, where) => { records.push({ error, where }); } });
   register(f.actions, source([{ id: "a1", title: "A 项目合同", body: "甲方付款条款", version: 1 }]),
     { provider_id: "notes", project_id: "a", plugin_id: "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c" });
   const original = new ActionError("fixture.reader_withheld", "不再交给这个调用者",
-    { kind: "forbidden", details: { ids: ["a1"] }, cause: new Error("the notes store broke") });
+    { kind: "forbidden", details: { ids: ["a1"] }, cause: new Error("the notes store broke"),
+      text_key: "fixture.error.private", text_args: { query: "合同" } });
   await ask(f, readerRefusing("validate_authority", original), "合同");
   assert.equal(records.length, 1, "one trace for the one discarded reader");
   const record = records[0]!;
   assert.ok(record.error instanceof ActionError, "the record carries the error's code");
   assert.equal(record.error.code, "fixture.reader_withheld");
   assert.equal(record.error.message, "");
-  assert.deepEqual(Object.getOwnPropertyNames(record.error).sort(), ["code", "message", "name", "stack"],
-    "only the plain error shape: no details, cause or kind from the refusal");
+  assert.equal(record.error.text_key, "common.error.forbidden");
+  assert.deepEqual(Object.getOwnPropertyNames(record.error).sort(), ["code", "message", "name", "stack", "text_key"],
+    "no details, cause, kind or arguments from the refusal");
   assert.equal("details" in record.error, false, "the refusal's details are not carried");
   assert.equal("cause" in record.error, false, "the refusal's cause is not carried");
 });

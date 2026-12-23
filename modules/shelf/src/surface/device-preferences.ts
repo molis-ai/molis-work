@@ -1,10 +1,11 @@
-import { platformActionUnavailable, ActionError, type ActionCallContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
-import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { actionErrorFromAvailability, type ActionCallContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isDirectPerson } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { JsonSchema } from "@molis-ai/molis-work-contracts/platform/json";
-import type { SettingsDeclaration, SettingEntryDeclaration } from "@molis-ai/molis-work-contracts/platform/settings";
+import type { SettingsDeclaration, SettingEntryDeclaration, SettingsValues } from "@molis-ai/molis-work-contracts/platform/settings";
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { bindSettingsHandlers, defineSettingsActions } from "@molis-ai/molis-work-plugin-sdk";
-import { shelfErrors, type ShelfStore } from "../index.js";
+import { METHOD_RECIPES, shelfErrors, type ShelfService } from "../index.js";
 import type { ShelfPreferenceKey, ShelfDeviceSettings } from "../contract.js";
 
 const rawShelfPreferences = defineSettingsActions({ scope: "home",
@@ -23,7 +24,8 @@ const object = (properties: Record<string, JsonSchema>, required = Object.keys(p
 const array = (items: JsonSchema): JsonSchema => ({ type: "array", items });
 const hotkey = object({ key_code: { type: "integer", minimum: 0, maximum: 255 }, carbon_modifiers: { type: "integer", minimum: 1, maximum: 65535 } });
 const panel = object({ code: text, meta: bool, ctrl: bool, shift: bool, alt: bool });
-const shortcut = object({ id: text, name: text, kinds: array(text), prompt: text });
+// A name may be empty only for words that stand in for a built-in action; the writer checks that with the rest of the list.
+const shortcut = object({ id: text, name: { type: "string" }, kinds: array(text), prompt: text, replaces: { type: "string", enum: [...METHOD_RECIPES] } }, ["id", "name", "kinds", "prompt"]);
 function device(key: ShelfPreferenceKey, title: string, schema: JsonSchema, consequence?: SettingEntryDeclaration["consequence"]): SettingEntryDeclaration {
   return { key, title: { key: title }, layers: ["personal"], device_only: true, schema, ...(consequence && { consequence }) };
 }
@@ -39,7 +41,7 @@ export const shelfSettings: SettingsDeclaration = {
   ],
 };
 
-export function bindShelfPreferences(context: PluginStartContext, store: () => ShelfStore, remember: (settings: ShelfDeviceSettings) => void): ActionHandlerBinding[] {
+export function bindShelfPreferences(context: PluginStartContext, store: () => ShelfService, remember: (settings: ShelfDeviceSettings) => void): ActionHandlerBinding[] {
   const bound = bindSettingsHandlers(shelfPreferences, shelfSettings, {
     owner_id: JSON.stringify([context.install_id, context.installation_generation]),
     errors: { setting_conflict: shelfErrors.conflict, setting_invalid: shelfErrors.invalid },
@@ -52,14 +54,18 @@ export function bindShelfPreferences(context: PluginStartContext, store: () => S
       return result;
     },
   });
-  const reason = "只有本机用户能查看或更改置物架设备设置";
   function availability(caller: ActionCallContext) {
-    if (caller.audience !== "user" || !isDirectHuman(caller) || caller.plugin_install_id || caller.host_plugin || caller.calling_plugin_uuid || caller.delegated_action)
-      return { ...platformActionUnavailable("actions.forbidden", reason), kind: "forbidden" as const };
+    if (!isDirectPerson(caller))
+      return { available: false, code: "actions.forbidden", kind: "forbidden", reason: "Shelf preferences require the local user",
+        text_key: "common.error.forbidden" } as const;
     return { available: true } as const;
   }
-  return Object.values(bound).map(binding => ({ ...binding, availability, handle(caller, input) {
-    if (!availability(caller).available) throw new ActionError("actions.forbidden", reason);
-    return binding.handle(caller, input);
+  return Object.values(bound).map(binding => ({ ...binding, availability, async handle(caller, input) {
+    const state = availability(caller);
+    if (!state.available) throw actionErrorFromAvailability(state);
+    // The saved choice survives going offline. A receipt keeps the code, even when replayed in another language.
+    const result = await binding.handle(caller, input) as SettingsValues;
+    return { ...result, values: result.values.map(value => value.state === "ok" && value.value_unavailable
+      ? { ...value, value_unavailable: tryUiText("shelf.settings-ui.selected-model-unavailable") } : value) };
   } }));
 }

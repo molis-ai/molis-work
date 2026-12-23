@@ -1,3 +1,4 @@
+import "./fixtures/host-provisions-source.js";
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -5,8 +6,9 @@ import path from "node:path";
 import test from "node:test";
 
 import { createDirectoryPicker, runDirectoryPickerCommand, type DirectoryPickerCommandResult } from "../apps/local-host/src/directory-picker.ts";
-import { handleProjectWorkspaceHttp, type ProjectWorkspaceHttpContext } from "../apps/local-host/src/project-workspace-http.ts";
+import { handleProjectWorkspaceHttp, type ProjectWorkspaceHttpContext } from "../apps/local-host/src/project-workspace-actions.ts";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 
 function commandResult(overrides: Partial<DirectoryPickerCommandResult> = {}): DirectoryPickerCommandResult {
   return { stdout: "", stderr: "", code: 0, ...overrides };
@@ -129,7 +131,8 @@ test("pick route reports the window result and does not open one without a proje
     },
   });
   assert.equal(opened, 0);
-  assert.deepEqual(calls.at(-1), { status: 400, body: { error: "请先选择 Project" } });
+  const refusal = (code: string, text_key: string) => ({ code, text_key, error: readWorkbenchText(text_key) });
+  assert.deepEqual(calls.at(-1), { status: 400, body: refusal("actions.project_required", "workbench.project-navigation.choose-molis-work-project-first") });
 
   const results = [
     { status: "picked" as const, path: "/tmp/repo" },
@@ -143,27 +146,28 @@ test("pick route reports the window result and does not open one without a proje
   assert.deepEqual(calls.slice(1).map((call) => call.body), [
     { path: "/tmp/repo" },
     { cancelled: true },
-    { error: "目录选择窗口已经打开" },
-    { error: "这台电脑打不开目录选择窗口" },
+    refusal("actions.conflict", "workbench.project.error.picker-open"),
+    refusal("actions.service_unavailable", "workbench.settings-skills.directory-unavailable"),
   ]);
   assert.deepEqual(calls.slice(1).map((call) => call.status), [200, 200, 409, 503]);
   const unexpected = new Error("unexpected picker failure");
   await assert.rejects(handleProjectWorkspaceHttp({ ...base, pickDirectory: async () => { throw unexpected; } }), unexpected);
   assert.equal(calls.length, 5, "an unexpected exception goes to the server without writing its message here");
   // Every refusal answers by its kind and with its code (SC-3): an action service that is down or not redeemed is unavailable (503), a missing permission forbidden (403).
-  for (const [failure, expectedStatus] of [
-    [new ActionError("actions.service_unavailable", "项目目录服务尚未装配"), 503],
-    [new ActionError("actions.input_invalid", "目录需要核对"), 400],
-    [new ActionError("actions.forbidden", "没有目录权限"), 403],
-    [new ActionError("actions.missing", "找不到当前 Project 的这条工作目录"), 404],
+  for (const [code, key, expectedStatus] of [
+    ["actions.service_unavailable", "common.error.unavailable", 503],
+    ["actions.input_invalid", "common.error.invalid", 400],
+    ["actions.forbidden", "common.error.forbidden", 403],
+    ["actions.missing", "common.error.not-found", 404],
   ] as const) {
+    const failure = new ActionError(code, "Directory action refused", { text_key: key });
     for (const request of [{ method: "GET", readBody: base.readBody }, { method: "POST", readBody: async () => ({ change: "repair", input: { workspace_id: "current", workspace_path: "/tmp/next", expected_revision: "r1" } }) }]) {
       let invoked = 0;
       await handleProjectWorkspaceHttp({ ...base, pathname: "/api/project-settings/directories", ...request,
         actions: { discoverOne: async () => undefined, discover: async () => [], invoke: async () => { invoked++; throw failure; } },
       });
       assert.equal(invoked, 1, request.method);
-      assert.deepEqual(calls.at(-1), { status: expectedStatus, body: { error: failure.message, code: failure.code } }, request.method);
+      assert.deepEqual(calls.at(-1), { status: expectedStatus, body: refusal(code, key) }, request.method);
     }
   }
   // A change the settings page does not know, or one with more than its name and input, is the caller's mistake: refused before any action runs.
@@ -172,7 +176,7 @@ test("pick route reports the window result and does not open one without a proje
     assert.equal(await handleProjectWorkspaceHttp({ ...base, pathname: "/api/project-settings/directories", readBody: async () => body,
       actions: { discoverOne: async () => undefined, discover: async () => [], invoke: async () => { invoked++; return {} as never; } },
     }), true);
-    assert.deepEqual(calls.at(-1), { status: 400, body: { error: "目录改动无效" } }, JSON.stringify(body));
+    assert.deepEqual(calls.at(-1), { status: 400, body: refusal("actions.input_invalid", "common.error.invalid") }, JSON.stringify(body));
     assert.equal(invoked, 0);
   }
   // The routes that linked, repaired or unlinked a folder by its id are gone: the Host's folder routes leave those addresses alone.

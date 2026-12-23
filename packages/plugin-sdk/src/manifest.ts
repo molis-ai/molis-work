@@ -1,6 +1,5 @@
-import { sceneRulePrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { directoryWordProblems } from "./ui/directory-words.js";
+import { judgmentRulePrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { directoryWordProblems } from "./ui/plugin-locales.js";
 import { declaresOnly, pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { isReservedCapability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { knownPluginSyncFields, parsePluginSyncDeclaration } from "./plugin-sync.js";
@@ -9,35 +8,36 @@ import { UI_VIEW_SLOTS } from "@molis-ai/molis-work-contracts/platform/ui";
 import { isMemoryPluginScene } from "@molis-ai/molis-work-contracts/services/memory";
 import { inspectActionCrossReferences } from "./action-cross-references.js";
 import { inspectActionDeclarations } from "./action-declarations.js";
-import { readManifestRefreshFields } from "./manifest-refresh.js";
+import { readManifestRefreshFields } from "./manifest-advisories.js";
 import { inspectAgentDeclaration } from "./agent-declarations.js";
-import { inspectDeclarationsOnly } from "./declarations-only.js";
+import { inspectDeclarationsOnly } from "./declaration-problems.js";
 import { quoted, refuseDeclarations } from "./declaration-problems.js";
 import { inspectSkillDeclarations } from "./skill-declarations.js";
-import { validateSettingsDeclaration } from "./settings-declaration.js";
+import { validateAdoptsDeclaration, validateSettingsDeclaration } from "./settings.js";
+import { isCodedFailure } from "./errors.js";
 import { isRecord } from "./json-value.js";
-import { artifactDeclarationProblems } from "./artifact-declarations.js";
-import { backgroundDeclarationProblems } from "./background-declarations.js";
-import { attentionDeclarationProblems, attentionSyncDeclarationProblems } from "./attention-declarations.js";
-import { readGroupDeclarationProblems } from "./read-group-declarations.js";
+import { artifactDeclarationProblems } from "./host-declarations.js";
+import { backgroundDeclarationProblems } from "./host-declarations.js";
+import { attentionDeclarationProblems, attentionSyncDeclarationProblems } from "./host-declarations.js";
+import { readGroupDeclarationProblems } from "./host-declarations.js";
 import { validatePresentationDeclaration } from "./presentation-declaration.js";
-import { connectionDeclarationProblems } from "./connection-declarations.js";
+import { connectionDeclarationProblems } from "./host-declarations.js";
 import { databaseDeclarationProblems } from "./database-declarations.js";
 import { integrationDeclarationProblems, validServiceAction } from "./integration-declarations.js";
-import { ownerFilesDeclarationProblems } from "./owner-files-declaration.js";
+import { ownerFilesDeclarationProblems } from "./host-declarations.js";
 import { imageGenerationDeclarationProblems, limitsDeclarationProblems, localAccessDeclarationProblems, localToolsDeclarationProblems, reviewsDeclarationProblems, runtimeDeclarationProblems, vcsDeclarationProblems } from "./service-declarations.js";
-import { inspectContextDeclarations } from "./context-declarations.js";
-import { localeDeclarationProblems } from "./locale-declarations.js";
-import { inspectEventDeclarations, inspectPortDeclarations } from "./wiring-declarations.js";
-import { pageRouteProblems } from "./page-routes.js";
-import { subjectContextProblems } from "./subject-context.js";
+import { inspectContextDeclarations } from "./source-declarations.js";
+import { localeDeclarationProblems } from "./host-declarations.js";
+import { inspectEventDeclarations, inspectPortDeclarations } from "./service-declarations.js";
+import { pageRouteProblems } from "./routes.js";
+import { subjectContextProblems } from "./subject-pages.js";
 import { settingsReadActions, stageDataPlacementProblems, uiIconDeclarationProblems, viewPlacementProblems } from "./view-placement-declarations.js";
-import { fileHandlerDeclarationProblems } from "./file-handler-declarations.js";
-import { observationDeclarationProblems } from "./observation-declarations.js";
-import { isPluginUuid } from "./plugin-uuid.js";
+import { fileHandlerDeclarationProblems } from "./host-declarations.js";
+import { observationDeclarationProblems } from "./host-declarations.js";
+import { isPluginUuid } from "./declaration-problems.js";
 import { isPluginOrPlatformId } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { partitionDeclarationProblems } from "./partition-declarations.js";
-import { inspectStateMachineDeclarations } from "./state-machine-declaration.js";
+import { inspectStateMachineDeclarations } from "./service-declarations.js";
 import { uiHelpDeclarationProblems } from "./ui/on-demand-help.js";
 
 
@@ -46,11 +46,11 @@ const ROUTE_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;
 const PERMISSION_ENTRY_KEYS: ReadonlySet<string> = new Set(["permission", "reason", "reason_text", "origins"]);
 // Adding or removing a contract field must also update the wire validator.
 const MANIFEST_FIELDS = {
-  action_scenes: true, actions: true, agent: true, artifacts: true, attention: true, background: true,
+  actions: true, adopts: true, agent: true, artifacts: true, attention: true, background: true,
   badges: true, blueprint: true, capabilities: true, connection_services: true, connections: true, databases: true,
   dependencies: true, entrypoints: true, events: true, file_handlers: true, home: true, image_generation: true,
   integrations: true, limits: true, local_access: true, local_tools: true, mainline: true, market: true,
-  memory_scene: true, methods: true, name: true, name_text: true, observation: true, overview_projection: true,
+  judgment_uses: true, memory_scene: true, methods: true, name: true, name_text: true, observation: true, overview_projection: true,
   owner_files: true, permissions: true, person_settings: true, plugin_uuid: true, ports: true, presentation: true,
   process_items: true, prompts: true, publisher: true, push: true, realtime: true, read_groups: true, requires: true, reviews: true, routes: true,
   runtime: true, settings_entries: true, source_presentations: true, state_machines: true, summary: true,
@@ -67,28 +67,28 @@ export function parsePluginManifest(input: unknown): PluginManifest {
   for (const field of Object.keys(manifest)) {
     if (!Object.hasOwn(MANIFEST_FIELDS, field)) {
       const label = quoted(field);
-      throw pluginErrors.manifest_invalid(`Unknown top-level Manifest field: ${label}`, { reason: "unknown_field", field },
-        { key: "common.plugin-manifest.unknown-top-level-field", args: { field: label } });
+      throw pluginErrors.manifest_invalid(`Unknown top-level Manifest field: ${label}`, { key: "common.plugin-manifest.unknown-top-level-field", args: { field: label } },
+        { reason: "unknown_field", field });
     }
   }
   const publisher = manifest.publisher === undefined ? undefined : record(manifest.publisher, "publisher");
   // A plugin's UUID, or a platform part's `system.<name>` (lower-case letters, digits and hyphens): the id stands in routes and file names.
   if (!text(manifest.plugin_uuid) || !isPluginOrPlatformId(manifest.plugin_uuid)
     || !text(manifest.name) || (publisher !== undefined && !text(publisher.publisher_id))) {
-    throw pluginErrors.manifest_invalid("Plugin Manifest 身份或名称不合法");
+    throw pluginErrors.manifest_invalid("Invalid plugin identity, publisher or name", { key: "common.error.invalid" });
   }
-  if (!Array.isArray(manifest.entrypoints)) throw pluginErrors.entrypoint_missing("Plugin entrypoints 必须为数组");
+  if (!Array.isArray(manifest.entrypoints)) throw pluginErrors.entrypoint_missing("Plugin entrypoints must be an array", { key: "common.error.invalid" });
   // A plugin with only declarations is held to its own list of keys first, so a key it may not write is refused by name.
   if (declaresOnly(manifest)) { const problems = inspectDeclarationsOnly(manifest); if (problems.length) refuseDeclarations(problems); }
   inspectOptionalDeclarations(manifest);
   inspectStateMachineDeclarations(manifest.state_machines, manifest.plugin_uuid);
   inspectPresentation(manifest);
   if (manifest.memory_scene !== undefined && !isMemoryPluginScene(manifest.memory_scene)) {
-    invalid('memory_scene 只能是 "common"，或这个插件自己的场景名：小写字母开头、只用小写字母、数字和连字符、至多 40 字，且不是 assistant、agent、both');
+    invalid("Invalid or reserved memory_scene");
   }
   if (manifest.supersedes !== undefined) {
     if (!text(manifest.supersedes) || !isPluginUuid(manifest.supersedes) || manifest.supersedes === manifest.plugin_uuid) {
-      invalid("supersedes 必须是另一个插件的 UUID");
+      invalid("supersedes must name a different plugin UUID");
     }
   }
   const deployments = new Set<string>();
@@ -96,86 +96,86 @@ export function parsePluginManifest(input: unknown): PluginManifest {
     const entry = record(value, "entrypoint");
     if ((entry.deployment !== "local" && entry.deployment !== "server")
       || !text(entry.entrypoint) || deployments.has(entry.deployment)) {
-      throw pluginErrors.entrypoint_missing("同一部署环境只能声明一个有效 entrypoint");
+      throw pluginErrors.entrypoint_missing("Expected one valid entrypoint per deployment", { key: "common.error.invalid" });
     }
     deployments.add(entry.deployment);
   }
   if (!Array.isArray(manifest.permissions)) {
-    throw pluginErrors.permission_invalid("Plugin permissions 必须为数组");
+    throw pluginErrors.permission_invalid("Plugin permissions must be an array", { key: "common.error.invalid" });
   }
   const permissions = new Set<string>();
   for (const value of manifest.permissions) {
     const permission = record(value, "permission");
     if (!text(permission.permission) || !text(permission.reason) || permissions.has(permission.permission)) {
-      throw pluginErrors.permission_invalid("Plugin permission 必须唯一并说明用途");
+      throw pluginErrors.permission_invalid("Plugin permissions must be unique and include a reason", { key: "common.error.invalid" });
     }
     // Install means grant (user decision 2026-11-28): every declared permission is in effect once installed, so none is optional.
-    if (Object.hasOwn(permission, "required")) throw pluginErrors.permission_invalid("Plugin permission 不再区分必需与可选：安装即授权，去掉 required");
+    if (Object.hasOwn(permission, "required")) throw pluginErrors.permission_invalid("Plugin permissions no longer accept required", { key: "common.error.invalid" });
     const unknownPermissionKeys = Object.keys(permission).filter(key => !PERMISSION_ENTRY_KEYS.has(key));
     if (unknownPermissionKeys.length > 0) {
-      throw pluginErrors.permission_invalid(`Plugin permission 包含未声明字段：${unknownPermissionKeys.join("、")}`);
+      throw pluginErrors.permission_invalid(`Unknown permission fields: ${unknownPermissionKeys.join(", ")}`, { key: "common.error.invalid" });
     }
     // A capability only the platform writes (a person's stored allow, a directory, a space, a platform service) is never a Manifest line: the
     // install sheet's agreement and the person's settings give it, so a Manifest cannot grant it to itself.
     // Read as written but compared as the platform keys it, so a leading space or another letter case is no way past (security review 12-05).
-    if (isReservedCapability(permission.permission.trim().toLowerCase())) throw pluginErrors.permission_invalid(`${permission.permission} 由平台按本人的同意记录，插件清单不能声明`);
+    if (isReservedCapability(permission.permission.trim().toLowerCase())) throw pluginErrors.permission_invalid(`Reserved capability ${permission.permission} requires platform consent`, { key: "common.error.invalid" });
     permissions.add(permission.permission);
     if (permission.permission === SURFACE_BROWSER_PERMISSION) {
       // Coarse and exact, like a site rule: a path or query would make the declaration say less than it allows.
       if (!Array.isArray(permission.origins) || permission.origins.length === 0 || permission.origins.some(origin => !isWebOrigin(origin))) {
-        throw pluginErrors.permission_invalid("surface:browser 的 origins 必须列出完整的网站来源（如 https://example.com），不带路径、查询串或片段");
+        throw pluginErrors.permission_invalid("surface:browser requires complete origins without paths, queries or fragments", { key: "common.error.invalid" });
       }
     } else if (permission.origins !== undefined) {
-      throw pluginErrors.permission_invalid("只有 surface:browser 可以列出 origins");
+      throw pluginErrors.permission_invalid("Only surface:browser accepts origins", { key: "common.error.invalid" });
     }
   }
   const databaseProblems = databaseDeclarationProblems(manifest.databases, permissions);
-  if (databaseProblems.length > 0) invalid(databaseProblems.join("；"));
+  if (databaseProblems.length > 0) invalid("Invalid database declarations", databaseProblems);
   const serviceProblems = [...ownerFilesDeclarationProblems(manifest.owner_files, permissions),
     ...imageGenerationDeclarationProblems(manifest.image_generation, permissions), ...localToolsDeclarationProblems(manifest.local_tools, permissions),
     ...vcsDeclarationProblems(manifest.vcs, permissions), ...reviewsDeclarationProblems(manifest.reviews, permissions),
     ...runtimeDeclarationProblems(manifest.runtime), ...localAccessDeclarationProblems(manifest.local_access), ...limitsDeclarationProblems(manifest.limits)];
-  if (serviceProblems.length > 0) invalid(serviceProblems.join("；"));
-  const capabilities = record(manifest.capabilities, "capabilities");
-  if (Object.hasOwn(capabilities, "consumes")) {
-    invalid("capabilities.consumes 已取消：同域已启用能力默认放行，请删除 consumes");
+  if (serviceProblems.length > 0) invalid("Invalid service declarations", serviceProblems);
+  if (manifest.capabilities !== undefined) {
+    const capabilities = record(manifest.capabilities, "capabilities");
+    if (Object.hasOwn(capabilities, "consumes")) invalid("capabilities.consumes is obsolete");
+    strings(capabilities.provides, "capabilities.provides");
   }
-  strings(capabilities.provides, "capabilities.provides");
   for (const field of ["artifacts", "process_items"] as const) {
     if (field === "process_items" && manifest.process_items === undefined) continue;
     const declared = record(manifest[field], field);
     for (const key of ["produces", "consumes"] as const) {
       const types = declared[key];
-      if (!Array.isArray(types)) invalid(`${field}.${key} 必须为数组`);
+      if (!Array.isArray(types)) invalid(`${field}.${key} must be an array`);
       for (const value of types) {
         const type = record(value, `${field}.${key}`);
         if (!text(type.artifact_type_id) || typeof type.schema_version !== "number"
           || !Number.isSafeInteger(type.schema_version) || type.schema_version < 1) {
-          invalid("类型必须声明 type ID 与正整数 schema_version");
+          invalid("Expected a type ID and positive integer schema_version");
         }
         if ((field !== "artifacts" || key !== "produces") && Object.hasOwn(type, "title_text")) {
-          invalid("title_text 只用于 artifacts.produces");
+          invalid("title_text is only allowed on artifacts.produces");
         }
         // Only a producer may let a person copy its type out of the project (Shelf), and only by writing `true`.
-        if (key === "consumes" && Object.hasOwn(type, "copy_out")) invalid(`${field}.consumes 不能写 copy_out，只有产出方能标`);
-        if (key === "produces" && type.copy_out !== undefined && type.copy_out !== true) invalid(`${field}.produces 的 copy_out 只能写 true`);
+        if (key === "consumes" && Object.hasOwn(type, "copy_out")) invalid(`${field}.consumes cannot declare copy_out`);
+        if (key === "produces" && type.copy_out !== undefined && type.copy_out !== true) invalid(`${field}.produces.copy_out must be true`);
       }
     }
   }
   const ui = record(manifest.ui, "ui");
   strings(ui.contributions, "ui.contributions");
   if (Object.hasOwn(ui, "messages")) {
-    throw pluginErrors.declaration_invalid("ui.messages 已取消：界面文字请放在 locales/<语言>.json 并声明 ui.locales，请删掉这一项");
+    throw pluginErrors.declaration_invalid("ui.messages is obsolete. Use ui.locales", { key: "common.error.invalid" });
   }
   if (Object.hasOwn(ui, "translations")) {
-    throw pluginErrors.declaration_invalid("ui.translations 已取消：界面文字请放在 locales/<语言>.json 并声明 ui.locales，请删掉这一项");
+    throw pluginErrors.declaration_invalid("ui.translations is obsolete. Use ui.locales", { key: "common.error.invalid" });
   }
-  if (ui.commands !== undefined) throw pluginErrors.declaration_invalid("ui.commands 已取消：没有界面调用插件的命令，请删掉这一项（BL-363）");
+  if (ui.commands !== undefined) throw pluginErrors.declaration_invalid("ui.commands is obsolete", { key: "common.error.invalid" });
 
   const parsed = input as PluginManifest;
   assertDeclarations(parsed, ui);
   const directory = directoryWordProblems(parsed);
-  if (directory.length) throw pluginErrors.declaration_invalid(directory.join("；"));
+  if (directory.length) throw Object.assign(pluginErrors.declaration_invalid("Invalid directory text declarations", { key: "common.error.invalid" }), { cause: directory });
   const read = readManifestRefreshFields(manifest) as PluginManifest;
   // Unknown sync keys were ignored by validation and are not carried into the effective manifest either.
   const effective = read.sync ? { ...read, sync: knownPluginSyncFields(read.sync) } : read;
@@ -187,7 +187,7 @@ function inspectOptionalDeclarations(manifest: Record<string, unknown>): void {
   if (manifest.sync === undefined) return;
   try { parsePluginSyncDeclaration(manifest.sync); }
   catch (error) {
-    if (error instanceof ActionError) throw pluginErrors.manifest_invalid(error.message, error.details);
+    if (isCodedFailure(error)) throw pluginErrors.manifest_invalid("Invalid plugin sync declaration", { key: "common.error.invalid" }, (error as { details?: Record<string, unknown> }).details);
     throw error;
   }
 }
@@ -196,23 +196,23 @@ function inspectOptionalDeclarations(manifest: Record<string, unknown>): void {
 /** What the market and the page heading show (W5-02 B2): `summary` is non-empty once trimmed. */
 function inspectPresentation(manifest: Record<string, unknown>): void {
   const summary = typeof manifest.summary === "string" ? manifest.summary.trim() : null;
-  if (manifest.summary !== undefined && !summary) invalid(`summary 必须是非空文字`);
-  if (Object.hasOwn(manifest, "name_en")) invalid("Manifest 不接收 name_en：请声明 name_text 并在语言文件中写词");
+  if (manifest.summary !== undefined && !summary) invalid("summary must be nonempty text");
+  if (Object.hasOwn(manifest, "name_en")) invalid("Use name_text instead of name_en");
 }
 
 function blueprintDeclarationProblems(manifest: PluginManifest, ui: Record<string, unknown>): PluginDeclarationProblem[] {
   const blueprint: unknown = manifest.blueprint;
   if (blueprint === undefined) return [];
-  if (!declaresOnly(manifest)) return [{ path: "blueprint", reason: "只有没有代码入口的插件可以声明场景包" }];
-  if (!isRecord(blueprint) || Object.keys(blueprint).some(key => key !== "locales") || !Array.isArray(blueprint.locales)) {
-    return [{ path: "blueprint", reason: "场景包必须只声明 locales 译文列表，单语言写空列表" }];
+  if (!declaresOnly(manifest)) return [{ path: "blueprint", code: "plugin.declaration.blueprint_code_forbidden", reason: "Only declaration-only plugins (without code entrypoints) may declare blueprint" }];
+  if (!isRecord(blueprint) || !Array.isArray(blueprint.locales)) {
+    return [{ path: "blueprint", code: "plugin.declaration.blueprint_invalid", reason: "blueprint requires a locales array (use [] for a single language)" }];
   }
   const locales = ui.locales;
-  if (!isRecord(locales) || !Array.isArray(locales.available)) return [{ path: "blueprint", reason: "场景包必须声明 ui.locales" }];
+  if (!isRecord(locales) || !Array.isArray(locales.available)) return [{ path: "blueprint", code: "plugin.declaration.blueprint_locales_missing", reason: "blueprint requires declaring ui.locales" }];
   const seen = new Set<string>(), problems: PluginDeclarationProblem[] = [];
   for (const [index, locale] of (blueprint.locales as unknown[]).entries()) {
     if (typeof locale !== "string" || !locales.available.includes(locale) || locale === locales.default || seen.has(locale)) {
-      problems.push({ path: `blueprint.locales[${index}]`, reason: "译文语言必须在 ui.locales.available 中，不能重复或使用默认语言" });
+      problems.push({ path: `blueprint.locales[${index}]`, code: "plugin.declaration.blueprint_locale_invalid", reason: "blueprint locale must be in ui.locales.available, unique, and not the default locale" });
     } else seen.add(locale);
   }
   return problems;
@@ -221,23 +221,24 @@ function blueprintDeclarationProblems(manifest: PluginManifest, ui: Record<strin
 function assertDeclarations(parsed: PluginManifest, ui: Record<string, unknown>): void {
   const problems: Array<string | PluginDeclarationProblem> = [];
   // The checks below that bind a text reference read the plugin's own prefix, in scope while the Manifest is read (`parsePluginManifest`).
-  problems.push(...inspectActionDeclarations(parsed.actions, parsed.action_scenes), ...inspectActionCrossReferences(parsed.actions));
+  problems.push(...inspectActionDeclarations(parsed.actions, parsed.judgment_uses), ...inspectActionCrossReferences(parsed.actions));
+  // The conversations with tools of their own are the platform's; a plugin's action is offered in every one of the Assistant's or in none.
+  for (const item of Array.isArray(parsed.actions) ? parsed.actions as { capability_id?: unknown; action?: { agent_session?: unknown } }[] : []) {
+    if (item?.action?.agent_session !== undefined) problems.push(`Action ${String(item.capability_id)} cannot declare agent_session: only the platform does`);
+  }
   const declaredPermissions = new Set(parsed.permissions.map(p => p.permission));
   for (const action of Array.isArray(parsed.actions) ? parsed.actions : []) {
     if (action?.action?.account !== undefined && !validServiceAction(action, parsed.connection_services))
       problems.push(`Invalid service account declaration for ${action.capability_id}`);
     for (const permission of Array.isArray(action?.action?.permissions) ? action.action.permissions : []) {
-      if (!declaredPermissions.has(permission)) problems.push(`能力 ${action.capability_id} 使用未声明权限 ${permission}`);
+      if (!declaredPermissions.has(permission)) problems.push(`Action ${action.capability_id} uses undeclared permission ${permission}`);
     }
   }
-  for (const scene of Array.isArray(parsed.action_scenes) ? parsed.action_scenes : []) {
-    const rule = scene?.default_rule;
+  for (const use of Array.isArray(parsed.judgment_uses) ? parsed.judgment_uses : []) {
+    const rule = use?.default_rule;
     if (typeof rule?.function_key === "string" && Array.isArray(parsed.prompts)) {
-      const { prompt_id } = sceneRulePrompt(rule.function_key, rule.instructions);
-      if (parsed.prompts.some(prompt => prompt?.prompt_id === prompt_id)) problems.push(`Prompt ${prompt_id} 与场景的默认判断规则重名`);
-    }
-    for (const permission of [...(Array.isArray(scene?.permissions) ? scene.permissions : []), ...(Array.isArray(scene?.configuration_permissions) ? scene.configuration_permissions : [])]) {
-      if (!declaredPermissions.has(permission)) problems.push(`场景 ${scene.scene_id} 使用未声明权限 ${permission}`);
+      const { prompt_id } = judgmentRulePrompt(rule.function_key, rule.instructions);
+      if (parsed.prompts.some(prompt => prompt?.prompt_id === prompt_id)) problems.push(`Prompt ${prompt_id} collides with a default rule prompt_id`);
     }
   }
   problems.push(...inspectPortDeclarations(parsed.ports, parsed.plugin_uuid));
@@ -247,11 +248,12 @@ function assertDeclarations(parsed: PluginManifest, ui: Record<string, unknown>)
     parsed.prompts,
     (parsed.ports?.inputs ?? []).map((input) => input.port),
     parsed.methods,
+    parsed.actions,
   ));
   problems.push(...inspectSkillDeclarations(parsed.methods));
   // A role's Skills are read from the shared catalog by its rounds, under the Plugin's own grant.
   if (parsed.agent?.roles?.some(role => role.skills?.length) && !declaredPermissions.has("skills:read")) {
-    problems.push("角色装配了技能（agent.roles[].skills），需要声明 skills:read 权限");
+    problems.push("Roles declaring skills (agent.roles[].skills) require skills:read permission");
   }
   problems.push(...uiIconDeclarationProblems(ui.icon, "ui.icon"));
   problems.push(...inspectViewDeclarations(parsed, ui));
@@ -261,7 +263,7 @@ function assertDeclarations(parsed: PluginManifest, ui: Record<string, unknown>)
   problems.push(...subjectContextProblems(parsed));
   problems.push(...localeDeclarationProblems(parsed));
   problems.push(...uiHelpDeclarationProblems(parsed));
-  problems.push(...validateSettingsDeclaration(parsed), ...blueprintDeclarationProblems(parsed, ui));
+  problems.push(...validateSettingsDeclaration(parsed), ...validateAdoptsDeclaration(parsed), ...blueprintDeclarationProblems(parsed, ui));
   problems.push(...inspectRouteDeclarations(parsed));
   problems.push(...inspectRequirementDeclarations(parsed));
   problems.push(...inspectPortPermissions(parsed));
@@ -280,7 +282,7 @@ function assertDeclarations(parsed: PluginManifest, ui: Record<string, unknown>)
 function inspectViewDeclarations(parsed: PluginManifest, ui: Record<string, unknown>): string[] {
   const views = parsed.ui.views;
   if (views === undefined) return [];
-  if (!Array.isArray(ui.views)) return ["ui.views 必须为数组"];
+  if (!Array.isArray(ui.views)) return ["ui.views must be an array"];
   const problems: string[] = [];
   const contributions = new Set(parsed.ui.contributions);
   const readables = settingsReadActions(parsed);
@@ -288,33 +290,33 @@ function inspectViewDeclarations(parsed: PluginManifest, ui: Record<string, unkn
   const seen = new Set<string>();
   for (const view of views) {
     if (!text(view.view_id)) {
-      problems.push("视图缺少 ID");
+      problems.push("View is missing view_id");
       continue;
     }
     if (seen.has(view.view_id)) {
-      problems.push(`视图重复：${view.view_id}`);
+      problems.push(`Duplicate view: ${view.view_id}`);
       continue;
     }
     seen.add(view.view_id);
     if (!UI_VIEW_SLOTS.includes(view.slot)) {
-      problems.push(`视图 ${view.view_id} 的 slot 不合法`);
+      problems.push(`View ${view.view_id} has invalid slot`);
     }
     if (view.context_binding !== undefined && (view.slot !== "side" || view.context_binding !== "focused-object")) {
-      problems.push(`视图 ${view.view_id} 的 context_binding 只支持 side 的 focused-object`);
+      problems.push(`View ${view.view_id} context_binding only supports focused-object on side views`);
     }
-    if (!text(view.title)) problems.push(`视图 ${view.view_id} 缺少标题`);
+    if (!text(view.title)) problems.push(`View ${view.view_id} is missing title`);
     const contributionId = view.contribution_id ?? `${parsed.plugin_uuid}.${view.view_id}`;
     if (!contributions.has(contributionId)) {
-      problems.push(`视图 ${view.view_id} 的 contribution ${contributionId} 未在 ui.contributions 声明`);
+      problems.push(`View ${view.view_id} contribution ${contributionId} is not declared in ui.contributions`);
     }
     problems.push(...viewPlacementProblems(view, readables, declaredActions));
   }
   problems.push(...stageDataPlacementProblems(views));
   for (const view of views) {
-    if (view.opens_items !== undefined && typeof view.opens_items !== "boolean") problems.push(`视图 ${view.view_id} 的 opens_items 必须是布尔值`);
-    else if (view.opens_items === true && view.slot !== "side") problems.push(`视图 ${view.view_id} 的 opens_items 只能用在 side 视图上`);
+    if (view.opens_items !== undefined && typeof view.opens_items !== "boolean") problems.push(`View ${view.view_id} opens_items must be a boolean`);
+    else if (view.opens_items === true && view.slot !== "side") problems.push(`View ${view.view_id} opens_items is only allowed on side views`);
   }
-  if (views.filter((view) => view.opens_items === true).length > 1) problems.push("一个插件至多一个视图写 opens_items");
+  if (views.filter((view) => view.opens_items === true).length > 1) problems.push("At most one view per plugin may set opens_items");
   return problems;
 }
 
@@ -330,32 +332,32 @@ function inspectRouteDeclarations(parsed: PluginManifest): string[] {
   const seenPaths = new Set<string>();
   for (const route of routes) {
     if (!text(route.route_id)) {
-      problems.push("路由缺少 ID");
+      problems.push("Route is missing route_id");
       continue;
     }
     if (seenIds.has(route.route_id)) {
-      problems.push(`路由重复：${route.route_id}`);
+      problems.push(`Duplicate route: ${route.route_id}`);
       continue;
     }
     seenIds.add(route.route_id);
     if (!ROUTE_METHODS.includes(route.method)) {
-      problems.push(`路由 ${route.route_id} 的方法不合法`);
+      problems.push(`Route ${route.route_id} has invalid method`);
     }
     if (!text(route.path) || !route.path.startsWith("/") || route.path.includes("..")) {
-      problems.push(`路由 ${route.route_id} 的路径不合法`);
+      problems.push(`Route ${route.route_id} has invalid path`);
       continue;
     }
     const key = `${route.method} ${route.path}`;
-    if (seenPaths.has(key)) problems.push(`路由路径重复：${key}`);
+    if (seenPaths.has(key)) problems.push(`Duplicate route path: ${key}`);
     seenPaths.add(key);
     if (route.permission !== undefined && !permissions.has(route.permission)) {
-      problems.push(`路由 ${route.route_id} 要求未声明的权限 ${route.permission}`);
+      problems.push(`Route ${route.route_id} requires undeclared permission ${route.permission}`);
     }
     if (route.max_body_bytes !== undefined && !(Number.isSafeInteger(route.max_body_bytes) && route.max_body_bytes > 0 && route.max_body_bytes <= MAX_ROUTE_BODY_BYTES)) {
-      problems.push(`路由 ${route.route_id} 的请求体上限不合法（1 到 ${MAX_ROUTE_BODY_BYTES} 字节）`);
+      problems.push(`Route ${route.route_id} max_body_bytes must be between 1 and ${MAX_ROUTE_BODY_BYTES}`);
     }
     if (route.stream !== undefined && !(route.stream === "ndjson" && route.method === "POST")) {
-      problems.push(`路由 ${route.route_id} 的流式回复不合法（只有 POST 能声明 "ndjson"）`);
+      problems.push(`Route ${route.route_id} stream is invalid (only POST may declare "ndjson")`);
     }
   }
   return problems;
@@ -368,17 +370,17 @@ function inspectRequirementDeclarations(parsed: PluginManifest): string[] {
   const seen = new Set<string>();
   for (const requirement of requires) {
     if (!text(requirement.capability_id)) {
-      problems.push("依赖缺少 Capability ID");
+      problems.push("Requirement is missing capability_id");
       continue;
     }
     const key = `${requirement.capability_id}`;
     if (seen.has(key)) {
-      problems.push(`依赖重复：${key}`);
+      problems.push(`Duplicate requirement: ${key}`);
       continue;
     }
     seen.add(key);
     if (!text(requirement.reason)) {
-      problems.push(`依赖 ${key} 必须说明用途`);
+      problems.push(`Requirement ${key} must include a reason`);
     }
   }
   return problems;
@@ -395,10 +397,10 @@ function inspectPortPermissions(parsed: PluginManifest): string[] {
   const permissions = new Set(parsed.permissions.map((item) => item.permission));
   const problems: string[] = [];
   if (ports.outputs.length > 0 && !permissions.has("artifact:write")) {
-    problems.push("声明了输出端口就必须声明 artifact:write 权限");
+    problems.push("Output ports require declaring artifact:write permission");
   }
   if (ports.inputs.length > 0 && !permissions.has("artifact:read")) {
-    problems.push("声明了输入端口就必须声明 artifact:read 权限");
+    problems.push("Input ports require declaring artifact:read permission");
   }
 
   // Ports and the type declarations must agree. `artifacts` and `process_items` remain the security-relevant lists the
@@ -412,18 +414,18 @@ function inspectPortPermissions(parsed: PluginManifest): string[] {
   const produces = new Set([...pinned, ...recorded]);
   const consumes = new Set([...keys(parsed.artifacts.consumes), ...keys(parsed.process_items?.consumes)]);
   for (const key of pinned) {
-    if (recorded.has(key)) problems.push(`类型 ${key} 不能既是成果又是过程项`);
+    if (recorded.has(key)) problems.push(`Type ${key} cannot be both an artifact and a process item`);
   }
   for (const output of ports.outputs) {
     const key = typeKey(output.artifact_type_id, output.schema_version);
     if (!produces.has(key)) {
-      problems.push(`输出端口 ${output.port} 的类型 ${key} 没有列入 artifacts.produces 或 process_items.produces`);
+      problems.push(`Output port ${output.port} type ${key} is missing from artifacts.produces and process_items.produces`);
     }
   }
   for (const port of ports.inputs) {
     const key = typeKey(port.artifact_type_id, port.schema_version);
     if (!consumes.has(key)) {
-      problems.push(`输入端口 ${port.port} 的类型 ${key} 没有列入 artifacts.consumes 或 process_items.consumes`);
+      problems.push(`Input port ${port.port} type ${key} is missing from artifacts.consumes and process_items.consumes`);
     }
   }
   return problems;
@@ -435,7 +437,7 @@ function isWebOrigin(value: unknown): boolean {
 }
 
 function record(value: unknown, label: string): Record<string, unknown> {
-  if (!value || typeof value !== "object" || Array.isArray(value)) invalid(`${label} 必须为对象`);
+  if (!value || typeof value !== "object" || Array.isArray(value)) invalid(`${label} must be an object`);
   return value as Record<string, unknown>;
 }
 
@@ -444,9 +446,11 @@ function text(value: unknown): value is string {
 }
 
 function strings(value: unknown, label: string): void {
-  if (!Array.isArray(value) || !value.every(text)) invalid(`${label} 必须为非空字符串数组（可为空数组）`);
+  if (!Array.isArray(value) || !value.every(text)) invalid(`${label} must be an array of nonempty strings`);
 }
 
-function invalid(message: string): never {
-  throw pluginErrors.manifest_invalid(message);
+function invalid(message: string, problems?: readonly string[]): never {
+  const error = pluginErrors.manifest_invalid(message, { key: "common.error.invalid" });
+  if (problems) error.cause = problems;
+  throw error;
 }

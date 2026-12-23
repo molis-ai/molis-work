@@ -2,13 +2,17 @@ import { startService } from "./fixtures/integration-plugins.js";
 import { connectorControl } from "./fixtures/connector-control.js";
 import { oauthNetwork } from "./fixtures/oauth-network.js";
 import assert from "node:assert/strict";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { completeApiOAuth, connectorProtocolSecrets, handleLocalConnectorsSettingsHttp, listConnectorConnectionViews, resolveApiConnection, startApiOAuth,
-  withConnectorConnections, withConnectorProtocols } from "@molis-ai/molis-work-app-local-host";
+import { handleLocalConnectorsSettingsHttp } from "@molis-ai/molis-work-app-local-host";
+import {
+  completeApiOAuth, listConnectorConnectionViews, resolveApiConnection, startApiOAuth, withConnectorConnections, withConnectorProtocols,
+} from "@molis-ai/molis-work-service-connectors";
+import { connectorProtocolSecrets } from "@molis-ai/molis-work-service-connectors/testing";
 import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 
 // W5-11 slices 6 and 7 (specs/archive/repository-anti-corruption/slices/w511-connector-oauth-declarations.md §2.6 "旧的 OAuth 连接", §10 Q2 "10-27 用户改定"):
@@ -53,10 +57,11 @@ test("RAC-2479: a Gmail connection of the dedicated flow's shape is reauth_requi
   const f = await nonProtocolGmail(t), sent = silent(t);
   const [view] = listConnectorConnectionViews(f.home, "gmail") as Array<{ state: string; reauth_note?: string }>;
   assert.equal(view!.state, "reauth_required");
+  assert.equal(view!.reauth_note, readWorkbenchText("workbench.connectors.error.replaced-auth"));
   assert.match(view!.reauth_note ?? "", /新增一条连接.*重新绑定/u);
   const before = f.everything();
-  await assert.rejects(resolveApiConnection(f.home, NON_PROTOCOL, connectorControl(), "gmail"), /新增一条连接/u);
-  await assert.rejects(resolveApiConnection(f.home, NON_PROTOCOL, connectorControl(), "gmail", true), /新增一条连接/u);
+  await assert.rejects(resolveApiConnection(f.home, NON_PROTOCOL, connectorControl(), "gmail"), { code: "connector.connection.invalid", text_key: "workbench.connectors.error.replaced-auth" });
+  await assert.rejects(resolveApiConnection(f.home, NON_PROTOCOL, connectorControl(), "gmail", true), { code: "connector.connection.invalid", text_key: "workbench.connectors.error.replaced-auth" });
   assert.equal(await resolveApiConnection(f.home, NON_PROTOCOL, connectorControl(), "gmail", "if_available"), null, "no refresh path");
   assert.deepEqual(sent, []);
   assert.equal(f.everything(), before, "reading it changes nothing, and does not fall into the token branch");
@@ -86,11 +91,11 @@ test("RAC-2480: reconnecting a non-protocol Gmail connection ends with \"add a n
   // The same address as the account label, the very case that must not be taken for the original account.
   const started = await startApiOAuth(f.home, { serviceId: "gmail", displayName: "Gmail", clientId: "gmail-app", clientSecret: "gmail-secret", connectionId: NON_PROTOCOL, origin: ORIGIN });
   const state = new URL(started.authorization_url).searchParams.get("state")!;
-  await assert.rejects(completeApiOAuth(f.home, { origin: ORIGIN, state, code: "c", callback: `${ORIGIN}/api/feed/connectors/gmail/oauth/callback` }), /请新增一条连接.*重新绑定/u);
+  await assert.rejects(completeApiOAuth(f.home, { origin: ORIGIN, state, code: "c", callback: `${ORIGIN}/api/feed/connectors/gmail/oauth/callback` }), { code: "connector.connection.invalid", text_key: "workbench.connectors.error.account-unconfirmed" });
   assert.equal(f.everything(), before, "the connection, its credentials and its bindings are as they were");
   assert.equal(connectorProtocolSecrets(f.home, NON_PROTOCOL).get("access") ?? null, null, "nothing of the new tokens was staged for it");
   assert.equal(withConnectorConnections(f.home, store => store.list()).length, 1, "no connection was added in its place");
-  await assert.rejects(completeApiOAuth(f.home, { origin: ORIGIN, state, code: "c", callback: `${ORIGIN}/api/feed/connectors/gmail/oauth/callback` }), /./u, "the state was consumed");
+  await assert.rejects(completeApiOAuth(f.home, { origin: ORIGIN, state, code: "c", callback: `${ORIGIN}/api/feed/connectors/gmail/oauth/callback` }), { code: "connector.connection.invalid", text_key: "workbench.connectors.error.session-used" }, "the state was consumed");
 });
 
 test("RAC-2482: the Gmail package holds no secret store, and the Host has no Gmail-only routes any more", async t => {

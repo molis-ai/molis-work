@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import vm from "node:vm";
-import { formFillPageHtml, FORM_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-plugin-form";
+import { pageClientScript } from "./fixtures/page-client-script.js";
+import { formFillPageHtml } from "@molis-ai/molis-work-plugin-form";
 import type { FormQuestion, FormRecord } from "@molis-ai/molis-work-plugin-form/contract";
 import { openFormStore } from "./fixtures/plugin-home-stores.js";
 import { pageText, pageTextScript, withPageText } from "./fixtures/page-text.js";
@@ -22,7 +23,9 @@ class FakeElement {
   readonly children: FakeElement[] = [];
   parent: FakeElement | null = null;
   textContent = "";
-  value = "";
+  protected rawValue = "";
+  get value() { return this.rawValue; }
+  set value(next: string) { this.rawValue = String(next ?? ""); }
   type = "";
   name = "";
   id = "";
@@ -73,11 +76,46 @@ class FakeElement {
   matches(selector: string) { return matchSelector(this, selector); }
   closest(selector: string) { let node: FakeElement | null = this; while (node) { if (matchSelector(node, selector)) return node; node = node.parent; } return null; }
   remove() { if (this.parent) this.parent.children.splice(this.parent.children.indexOf(this), 1); this.parent = null; }
-  reset() { for (const node of descendants(this)) if (node instanceof FakeInput) node.value = ""; }
+  get previousElementSibling(): FakeElement | null {
+    if (!this.parent) return null;
+    const index = this.parent.children.indexOf(this);
+    return index > 0 ? this.parent.children[index - 1] ?? null : null;
+  }
+  prepend(...nodes: FakeElement[]) {
+    for (const node of [...nodes].reverse()) {
+      node.remove();
+      node.parent = this;
+      this.children.unshift(node);
+    }
+  }
+  after(...nodes: FakeElement[]) {
+    if (!this.parent) return;
+    let index = this.parent.children.indexOf(this) + 1;
+    for (const node of nodes) {
+      node.remove();
+      node.parent = this.parent;
+      this.parent.children.splice(index++, 0, node);
+    }
+  }
+  replaceWith(...nodes: FakeElement[]) {
+    if (!this.parent) return;
+    const parent = this.parent;
+    const index = parent.children.indexOf(this);
+    if (index < 0) return;
+    parent.children.splice(index, 1);
+    this.parent = null;
+    let offset = index;
+    for (const node of nodes) {
+      node.remove();
+      node.parent = parent;
+      parent.children.splice(offset++, 0, node);
+    }
+  }
+  reset() { for (const node of descendants(this)) if (node instanceof FakeInput || node instanceof FakeTextarea) node.value = ""; }
   click() {}
   focus() {}
   scrollIntoView() {}
-  /** Only the editor's question rows use innerHTML; parse their tags into stub children so their fields can be found. */
+  /** The module builds its own workbench and question rows. Parse their fields into the test document. */
   set innerHTML(html: string) {
     this.children.length = 0;
     const stack: FakeElement[] = [this];
@@ -94,11 +132,21 @@ class FakeElement {
   }
   get innerHTML() { return ""; }
 }
-class FakeInput extends FakeElement { constructor() { super("input"); } }
+class FakeInput extends FakeElement {
+  constructor() { super("input"); }
+  override get value() { return this.rawValue; }
+  override set value(next: string) { this.rawValue = String(next ?? "").replace(/[\r\n]/gu, ""); }
+}
+class FakeTextarea extends FakeElement {
+  rows = 2;
+  constructor() { super("textarea"); }
+  override get value() { return this.rawValue; }
+  override set value(next: string) { this.rawValue = String(next ?? "").replace(/\r\n?/gu, "\n"); }
+}
 class FakeSelect extends FakeElement { constructor() { super("select"); } }
 class FakeLabel extends FakeElement { constructor() { super("label"); } }
 class FakeOption { constructor(readonly text: string, readonly value: string) {} }
-const createFakeElement = (tag: string): FakeElement => tag === "input" ? new FakeInput() : tag === "select" ? new FakeSelect() : tag === "label" ? new FakeLabel() : new FakeElement(tag);
+const createFakeElement = (tag: string): FakeElement => tag === "input" ? new FakeInput() : tag === "textarea" ? new FakeTextarea() : tag === "select" ? new FakeSelect() : tag === "label" ? new FakeLabel() : new FakeElement(tag);
 class FakeBlob { static made: FakeBlob[] = []; constructor(readonly parts: unknown[]) { FakeBlob.made.push(this); } }
 
 const descendants = (root: FakeElement): FakeElement[] => root.children.flatMap(child => [child, ...descendants(child)]);
@@ -119,6 +167,7 @@ const matchOne = (node: FakeElement, raw: string): boolean => {
   while (rest.length) {
     const not = /^:not\(([^)]*)\)/u.exec(rest);
     if (not) { if (matchOne(node, not[1]!)) return false; rest = rest.slice(not[0].length); continue; }
+    if (rest.startsWith(":focus")) return false;
     if (rest.startsWith(":checked")) { if (!node.checked) return false; rest = rest.slice(":checked".length); continue; }
     const attr = /^\[([\w-]+)(?:=["']?([^"'\]]*)["']?)?\]/u.exec(rest);
     if (attr) { const got = attribute(node, attr[1]!); if (got === undefined) return false; if (attr[2] !== undefined && got !== attr[2]) return false; rest = rest.slice(attr[0].length); continue; }
@@ -143,7 +192,7 @@ const pageDocument = (dataJson: string) => {
   body.append(form, ok, node("foot", "p"));
   const document = {
     documentElement, body,
-    createElement: (tag: string) => tag === "input" ? new FakeInput() : tag === "select" ? new FakeSelect() : tag === "label" ? new FakeLabel() : new FakeElement(tag),
+    createElement: (tag: string) => createFakeElement(tag),
     createTextNode: (text: string) => ({ textContent: text }),
     getElementById: (id: string) => byId.get(id) ?? descendants(body).find(element => element.id === id) ?? null,
   };
@@ -160,52 +209,26 @@ const runFillPage = (form: FormRecord) => {
   const context = vm.createContext({ document: page.document, navigator: { language: "zh-CN" }, crypto: { randomUUID: () => "00000000-0000-4000-8000-000000000000" },
     Blob: FakeBlob, URL: { createObjectURL: () => "blob:fixture" }, Option: FakeOption });
   vm.runInContext(script, context, { filename: "fillpage.js" });
-  const input = page.byId("qs").querySelectorAll("input").find(node => node.type === "text");
-  assert.ok(input instanceof FakeInput, "the page built the answer box");
+  const input = page.byId("qs").querySelectorAll("textarea")[0];
+  assert.ok(input instanceof FakeTextarea, "the page built a multiline textarea answer box");
   return { html, input, error: page.byId("e"), form: page.byId("f") };
 };
 
-/**
- * Drive the workbench's own Forms page from the build the package ships: `FORM_CLIENT_FACTORY_SCRIPT` is `dist/form-client.js`,
- * the client bundle the workbench mounts (the same build the other exports above come from). It paints the workbench DOM on a
- * stub document, opens a form from its list and hands back the answer box of the form's fill fields (`src/browser/fill-page.ts`
- * → `fields.ts`, bundled). No source file of the package is executed here.
- */
-const runWorkbenchFillPage = async (record: FormRecord) => {
-  const bench = new FakeElement("div");
-  bench.setAttribute("data-form", "workbench");
-  const node = (tag: string, attributes: ReadonlyArray<readonly [string, string?]> = [], parent: FakeElement = bench) => {
-    const element = createFakeElement(tag);
-    for (const [name, value] of attributes) element.setAttribute(name, value ?? "");
-    parent.appendChild(element);
-    return element;
-  };
-  node("div", [["data-form", "directory"]]);
-  const rows = node("div", [["data-form-rows"]]);
-  node("div", [["data-form-empty"]]);
-  node("button", [["data-form-more"]]);
-  const workspace = node("div", [["data-form-stage-workspace"]]);
-  node("h2", [["data-form-editor-title"]], workspace);
-  node("span", [["data-form-editor-status"]], workspace);
-  node("input", [["data-form-title"]], workspace);
-  node("textarea", [["data-form-description"]], workspace);
-  node("div", [["data-form-questions"]], workspace);
-  node("select", [["data-form-question-type"]], workspace);
-  node("textarea", [["data-form-ai-prompt"]], workspace);
-  const note = node("p", [["data-form-note"]], workspace);
-  const previewForm = node("form", [["data-form-pane", "preview"]], workspace);
-  const preview = node("div", [["data-form-preview"]], previewForm);
-  node("div", [["data-form-result-summary"]], workspace);
-  node("div", [["data-form-result-list"]], workspace);
-  node("button", [["data-form-results-more"]], workspace);
-  node("div", [["data-form-result-stats"]], workspace);
-  node("button", [["data-form-generate-ai"]], workspace);
-  node("p", [["data-form-ai-reason"]], workspace);
-  node("div", [["data-form-draft-ask"]], workspace);
-
+/** The slice of UiClientScope the Form page scripts use: `own` hands back the release that fill-page.ts calls when its tab closes. */
+const fakeScope = (lifetime: AbortController) => ({
+  get alive() { return !lifetime.signal.aborted; },
+  signal: lifetime.signal,
+  own(cleanup: () => void) {
+    lifetime.signal.addEventListener("abort", cleanup, { once: true });
+    return () => lifetime.signal.removeEventListener("abort", cleanup);
+  },
+});
+/** Mount the same browser module in an empty document and open a form from its list. */
+const runWorkbenchFillPage = async (record: FormRecord, lifetime: AbortController) => {
+  const bench = new FakeElement("section");
   const requests: Array<{ method: string; path: string }> = [];
   const document = {
-    querySelector: (selector: string) => selector === "[data-form=workbench]" ? bench : null,
+    querySelector: (selector: string) => bench.querySelector(selector),
     createElement: (tag: string) => createFakeElement(tag),
     createTextNode: (text: string) => ({ textContent: text }),
     addEventListener() {},
@@ -217,27 +240,35 @@ const runWorkbenchFillPage = async (record: FormRecord) => {
     dispatchEvent(event: { type: string }) { for (const fn of listeners.get(event.type) ?? []) fn(event); },
     molisReflow: undefined,
   };
-  const molisWorkRequest = async (url: string, init?: { method?: string }) => {
+  const molisWorkRequest = Object.assign(async (url: string, init?: { method?: string; body?: string | Record<string, unknown> }) => {
     const method = init?.method ?? "GET";
     requests.push({ method, path: url });
+    if (method === "POST" && init?.body) {
+      const parsed = typeof init.body === "string" ? JSON.parse(init.body) as Record<string, unknown> : init.body;
+      return { form: { ...record, ...parsed, version: record.version + 1 } };
+    }
     if (method === "GET" && url.includes("/forms/")) return { form: record };
     if (method === "GET") return { items: [record], next_cursor: null, ai_available: false };
     return {};
-  };
-  const factory = vm.runInNewContext(`${pageTextScript("zh", "form")}\n(${FORM_CLIENT_FACTORY_SCRIPT})`, {
-    document, window, molisWorkRequest, setTimeout, clearTimeout, crypto, HTMLElement: FakeElement, HTMLInputElement: FakeInput,
-    HTMLLabelElement: FakeLabel, HTMLSelectElement: FakeSelect, requestAnimationFrame: (callback: () => void) => callback(),
+  }, { show: () => {} });
+  const factory = vm.runInNewContext(`${pageTextScript("zh", "form")}\n(${pageClientScript("form")})`, {
+    document, window, molisWorkRequest, setTimeout, clearTimeout, crypto, AbortController, AbortSignal, HTMLElement: FakeElement, HTMLInputElement: FakeInput,
+    HTMLTextAreaElement: FakeTextarea, HTMLLabelElement: FakeLabel, HTMLSelectElement: FakeSelect,
+    requestAnimationFrame: (callback: () => void) => callback(),
   }) as (host: unknown) => void;
-  factory({ scope: { signal: new AbortController().signal }, translate: pageText("zh", "form"), download: async () => {}, pluginId: "320281a5-951e-4d88-8059-982a0578e75e", projectId: () => "p",
+  factory({ root: bench, scope: fakeScope(lifetime), translate: pageText("zh", "form"), download: async () => {}, pluginId: "320281a5-951e-4d88-8059-982a0578e75e", projectId: () => "p",
     route: (path: string) => path, pluginRoute: (path: string) => path, confirmBox: async () => false });
   await settle();
+  const rows = bench.querySelector("[data-form-rows]")!;
+  const preview = bench.querySelector("[data-form-preview]")!;
+  const note = bench.querySelector("[data-form-note]")!;
   const row = rows.querySelectorAll("button").find(candidate => candidate.dataset.formId === record.id);
   assert.ok(row, "the workbench list rendered the form");
   bench.fire("click", row);
   await settle();
-  const input = preview.querySelectorAll("input").find(candidate => candidate.type === "text");
-  assert.ok(input instanceof FakeInput, `the workbench's own fill fields built the answer box (${note.textContent})`);
-  return { input, requests };
+  const input = preview.querySelectorAll("textarea")[0];
+  assert.ok(input instanceof FakeTextarea, `the workbench's own fill fields built a multiline textarea answer box (${note.textContent})`);
+  return { bench, input, requests };
 };
 const settle = async () => { for (let index = 0; index < 20; index += 1) await new Promise(resolve => setImmediate(resolve)); };
 
@@ -245,25 +276,105 @@ const textQuestion = (): FormQuestion => ({ id: "words", title: "备注", type: 
 
 test("B-F2 the shipped fill page and the workbench fields keep a long answer as typed, and the saved answer file carries it whole", async t => {
   const home = await mkdtemp(join(tmpdir(), "form-fillpage-long-"));
-  t.after(() => rm(home, { recursive: true, force: true }));
+  const lifetime = new AbortController();
+  t.after(() => { lifetime.abort(); return rm(home, { recursive: true, force: true }); });
   const store = openFormStore(home, "a");
   let form: FormRecord;
   try { form = store.receive("fillpage-long", "长度", [textQuestion()]); }
   finally { store.close(); }
 
   const page = runFillPage(form);
-  const workbench = await runWorkbenchFillPage(form);
+  const workbench = await runWorkbenchFillPage(form, lifetime);
   for (const field of [page.input, workbench.input]) assert.equal(field.maxLength, -1, "neither native text field limits typing");
-  for (const text of ["a".repeat(4001), "🟢".repeat(4001), "混🟢".repeat(5000)]) {
+  for (const text of ["a".repeat(4001), "🟢".repeat(4001), "第一行\n第二行\n混🟢".repeat(2500)]) {
     page.input.value = text; page.input.fire("input");
     workbench.input.value = text; workbench.input.fire("input");
-    assert.equal(page.input.value, text, `the fill page keeps ${[...text].length} characters as typed`);
-    assert.equal(workbench.input.value, text, `the workbench fields keep ${[...text].length} characters as typed`);
+    assert.equal(page.input.value, text, `the fill page keeps ${[...text].length} characters and newlines as typed`);
+    assert.equal(workbench.input.value, text, `the workbench fields keep ${[...text].length} characters and newlines as typed`);
     assert.equal(page.error.textContent, "", "and no length line shows");
   }
   FakeBlob.made.length = 0;
   page.form.fire("submit");
   assert.equal(page.error.textContent, "", "the long answer is not refused on submit");
   const saved = JSON.parse(String(FakeBlob.made.at(-1)?.parts[0])) as { answers: Record<string, string> };
-  assert.equal(saved.answers.words, "混🟢".repeat(5000), "the saved answer file carries the answer whole");
+  assert.equal(saved.answers.words, "第一行\n第二行\n混🟢".repeat(2500), "the saved answer file carries the multiline answer whole");
+});
+
+test("P0-33 (Dec 91): workbench description and AI prompt render as <textarea> and preserve untouched CRLF lines on unrelated saves", async t => {
+  const home = await mkdtemp(join(tmpdir(), "form-editor-multiline-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const originalDescription = "第一行说明\r\n第二行说明\r\n第三行保留";
+  const store = openFormStore(home, "a");
+  let form: FormRecord;
+  try {
+    form = store.receive("editor-multiline", "多行说明问卷", [textQuestion()]);
+    form = store.update(form.id, { description: originalDescription });
+  } finally { store.close(); }
+
+  const bench = new FakeElement("section");
+  const sentBodies: Array<Record<string, unknown>> = [];
+  const document = {
+    querySelector: (selector: string) => bench.querySelector(selector),
+    createElement: (tag: string) => createFakeElement(tag),
+    createTextNode: (text: string) => ({ textContent: text }),
+    addEventListener() {},
+    body: new FakeElement("body"), documentElement: new FakeElement("html"),
+  };
+  const listeners = new Map<string, Array<(event: unknown) => void>>();
+  const window = {
+    addEventListener(type: string, fn: (event: unknown) => void) { const list = listeners.get(type) ?? []; list.push(fn); listeners.set(type, list); },
+    dispatchEvent(event: { type: string }) { for (const fn of listeners.get(event.type) ?? []) fn(event); },
+    molisReflow: undefined,
+  };
+  let savedForm = form;
+  const failures: unknown[] = [];
+  const molisWorkRequest = Object.assign(async (url: string, init?: { method?: string; body?: string | Record<string, unknown> }) => {
+    const method = init?.method ?? "GET";
+    if (method === "POST" && init?.body) {
+      const body = typeof init.body === "string" ? JSON.parse(init.body) as Record<string, unknown> : init.body;
+      sentBodies.push(body);
+      savedForm = { ...savedForm, ...(typeof body.title === "string" ? { title: body.title } : {}), ...(typeof body.description === "string" ? { description: body.description } : {}), version: savedForm.version + 1 };
+      return { form: savedForm };
+    }
+    if (method === "GET" && url.includes("/forms/")) return { form: savedForm };
+    if (method === "GET") return { items: [savedForm], next_cursor: null, ai_available: true };
+    return {};
+  }, { show: (_node: unknown, error: unknown) => { failures.push(error); } });
+  const timers: Array<() => void> = [];
+  const factory = vm.runInNewContext(`${pageTextScript("zh", "form")}\n(${pageClientScript("form")})`, {
+    document, window, molisWorkRequest,
+    setTimeout: (fn: () => void) => { timers.push(fn); return timers.length; },
+    clearTimeout: () => {},
+    crypto, AbortController, AbortSignal, HTMLElement: FakeElement, HTMLInputElement: FakeInput, HTMLTextAreaElement: FakeTextarea,
+    HTMLLabelElement: FakeLabel, HTMLSelectElement: FakeSelect,
+    requestAnimationFrame: (callback: () => void) => callback(),
+  }) as (host: unknown) => void;
+  const lifetime = new AbortController();
+  t.after(() => lifetime.abort());
+  factory({ root: bench, scope: fakeScope(lifetime), translate: pageText("zh", "form"), download: async () => {}, pluginId: "320281a5-951e-4d88-8059-982a0578e75e", projectId: () => "p",
+    route: (path: string) => path, pluginRoute: (path: string) => path, confirmBox: async () => false });
+  await settle();
+  const description = bench.querySelector("[data-form-description]");
+  const aiPrompt = bench.querySelector("[data-form-ai-prompt]");
+  assert.ok(description instanceof FakeTextarea, "description field must be a <textarea>");
+  assert.ok(aiPrompt instanceof FakeTextarea, "AI prompt field must be a <textarea>");
+  aiPrompt.value = "要求一\n要求二";
+  assert.equal(aiPrompt.value, "要求一\n要求二", "AI prompt preserves newlines");
+
+  const row = bench.querySelector("[data-form-rows]")!.querySelectorAll("button").find(candidate => candidate.dataset.formId === form.id)!;
+  bench.fire("click", row);
+  await settle();
+  assert.equal(description.value, "第一行说明\n第二行说明\n第三行保留", "opening form keeps multiline description");
+
+  // Edit an unrelated field (title): untouched CRLF description must NOT be sent or stripped.
+  const titleInput = bench.querySelector("[data-form-title]")!;
+  titleInput.value = "改标题不伤说明";
+  bench.fire("input", titleInput);
+  timers.at(-1)?.();
+  await settle();
+  assert.deepEqual(failures, [], "saving unrelated title must not trigger any request error");
+  assert.equal(sentBodies.length, 1);
+  assert.equal(sentBodies[0]!.title, "改标题不伤说明");
+  assert.equal("description" in sentBodies[0]!, false, "untouched CRLF description is omitted from save payload");
+  assert.equal(savedForm.description, originalDescription, "stored CRLF description stays intact");
 });

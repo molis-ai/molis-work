@@ -6,13 +6,17 @@ import {
 } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { FrameDown, FrameScope, FrameUp } from "./types.js";
 
-export type FrameGestureCheck = (credential?: unknown, options?: { readonly requireFocus?: boolean }) => boolean;
+/** A press and the click that ends it, or a token minted as focus arrives with the press, are one gesture within this time. */
+const SAME_GESTURE_MS = 1_000;
+
+/** `requirePress`: a press or key inside the frame itself; the one that opened or focused the frame does not count (S-voice-input). */
+export type FrameGestureCheck = (credential?: unknown, options?: { readonly requireFocus?: boolean; readonly requirePress?: boolean }) => boolean;
 export type TakeInteractionCredential = () => string | undefined;
 
 export interface FrameInteractionGate {
   /** Closed-over per-frame bootstrap secret sent to `startChild` before plugin scripts load (never exposed to plugins). */
   readonly claimSecret: string;
-  /** Verify and consume a parent-issued single-use credential (or live parent userActivation when omitted). */
+  /** Verify and consume a parent-issued single-use credential (never falls back to parent userActivation). */
   consume: FrameGestureCheck;
   /** Handle a child's authenticated `interaction-claim` after verifying frame focus and bootstrap secret. */
   onClaim(secret?: unknown, claimId?: unknown): void;
@@ -77,7 +81,9 @@ export function createFrameInteractionGate(options: {
   const claimSecret = mintClaimSecret();
   let lastTrustedPointerEnterAt = 0;
   let lastMintedPointerEnterAt = 0;
-  let deferredClaim: { readonly claimId: string; readonly expiresAt: number } | null = null;
+  let deferredClaim: { readonly claimId: string; readonly expiresAt: number } | null = null, mintedAt = -Infinity;
+  /** The active credential is for a press inside the frame, not for the focus that entered it. */
+  let fromPress = false;
 
   const isFrameLive = () => scope.alive && scope.visible && !frame.hidden && frame.isConnected;
   const hasParentActivation = () => Boolean(navigator.userActivation?.isActive);
@@ -88,9 +94,11 @@ export function createFrameInteractionGate(options: {
     return pending && now() <= pending.expiresAt ? pending.claimId : undefined;
   };
 
-  const mint = (claimId?: string): void => {
+  const mint = (claimId?: string, press = false): void => {
     if (!isFrameLive()) return;
     deferredClaim = null;
+    fromPress = press;
+    mintedAt = now();
     const issued = issuer.issue(claimId !== undefined ? { claimId } : undefined);
     port.postMessage({
       type: "interaction-credential",
@@ -115,14 +123,15 @@ export function createFrameInteractionGate(options: {
     if (!event.isTrusted || !isFrameLive()) return;
     lastTrustedPointerEnterAt = now();
     lastMintedPointerEnterAt = lastTrustedPointerEnterAt;
-    mint();
+    mint(undefined, true);
   };
   const onWindowBlur = (): void => {
     if (!isFrameLive() || document.activeElement !== frame) return;
     const freshEnter = hasFreshPointerEnter();
     if (hasParentActivation() || freshEnter) {
       if (freshEnter) lastMintedPointerEnterAt = lastTrustedPointerEnterAt;
-      mint(takeDeferredClaimId());
+      const claimId = takeDeferredClaimId();
+      mint(claimId, claimId !== undefined);
     }
   };
   const revokeIfUnfocused = (event?: Event): void => {
@@ -145,11 +154,11 @@ export function createFrameInteractionGate(options: {
 
   return {
     claimSecret,
-    consume(credential?: unknown, checkOptions?: { readonly requireFocus?: boolean }): boolean {
+    consume(credential?: unknown, checkOptions?: Parameters<FrameGestureCheck>[1]): boolean {
       if (!isFrameLive()) return false;
       if (checkOptions?.requireFocus && document.activeElement !== frame) return false;
       if (credential !== undefined) {
-        if (issuer.consume(credential)) {
+        if ((fromPress || !checkOptions?.requirePress) && issuer.consume(credential)) {
           deferredClaim = null;
           return true;
         }
@@ -164,7 +173,7 @@ export function createFrameInteractionGate(options: {
         }
         return false;
       }
-      return hasParentActivation();
+      return false;
     },
     onClaim(secret?: unknown, claimId?: unknown): void {
       if (!isFrameLive()) return;
@@ -178,11 +187,14 @@ export function createFrameInteractionGate(options: {
         return;
       }
       deferredClaim = null;
+      // The child's secret came with a trusted press or key: whichever credential stands for it now is a press.
+      fromPress = true;
       if (issuer.hasActive()) {
         // Parent may have preemptively minted an unbound token on pointerdown/blur before the child's
         // async reply arrived; attach the child's correlated claimId without extending TTL or stockpiling.
         if (claimId !== undefined) {
-          const bound = issuer.bindClaim(claimId);
+          // A token minted for the focus some time ago is not this press's: binding it would leave the press only what remains of it.
+          const bound = now() - mintedAt < SAME_GESTURE_MS ? issuer.bindClaim(claimId) : null;
           if (bound) {
             port.postMessage({
               type: "interaction-credential",
@@ -190,11 +202,16 @@ export function createFrameInteractionGate(options: {
               expiresAt: bound.expiresAt,
               claimId: bound.claimId,
             } satisfies FrameDown);
+          } else {
+            // An earlier bound claim was never consumed by a parent gate (e.g. a non-privileged link click,
+            // or a `pointerdown` followed by `click` before the async reply arrived): supersede it with this
+            // new authenticated claim so only one single-use credential remains active.
+            mint(claimId, true);
           }
         }
         return;
       }
-      mint(claimId);
+      mint(claimId, true);
     },
     revoke,
   };
@@ -202,19 +219,21 @@ export function createFrameInteractionGate(options: {
 
 /**
  * Default fallback gesture check for direct unit callers that do not pass a parent gate.
- * Explicit non-undefined credentials still fail closed without a real parent issuer.
+ * Always fails closed without a real parent issuer (C-05 / C-08).
  */
-export function fallbackGestureCheck(credential?: unknown): boolean {
-  if (credential !== undefined) return false;
-  return Boolean(navigator.userActivation?.isActive);
+export function fallbackGestureCheck(_credential?: unknown): boolean {
+  return false;
 }
 
 /**
  * Child-side closed-over interaction wallet (installed BEFORE plugin scripts load in `child.ts`).
  * Captures the browser-native `Event.prototype.isTrusted` and `MessageEvent.prototype.data` getters and bound
  * `port.postMessage` before plugin code can run, and sends an authenticated `interaction-claim` only on genuine
- * trusted `pointerdown`/`keydown` gestures when the wallet is empty.
+ * trusted `pointerdown`/`keydown` gestures. One gesture claims once; a later one claims again although the last credential is
+ * still good, and the parent puts the new one in its place. Without that, a press shortly before the held credential ran out
+ * was left with what remained of it, and what it asked for after a short save was dropped without a word.
  */
+
 export function installChildInteractionWallet(
   port: MessagePort,
   scope: FrameScope,
@@ -229,8 +248,8 @@ export function installChildInteractionWallet(
   const nativeMessageData = NativeMessageEvent ? Object.getOwnPropertyDescriptor(NativeMessageEvent.prototype, "data")?.get : undefined;
   const nativeRandomUUID = typeof globalThis.crypto?.randomUUID === "function" ? globalThis.crypto.randomUUID.bind(globalThis.crypto) : undefined;
   const nativeGetRandomValues = typeof globalThis.crypto?.getRandomValues === "function" ? globalThis.crypto.getRandomValues.bind(globalThis.crypto) : undefined;
-  const postToParent = port.postMessage.bind(port);
-  let claimSeq = 0;
+  const postToParent = port.postMessage.bind(port), clock = options?.now ?? Date.now.bind(Date);
+  let claimSeq = 0, claimedAt = -Infinity;
   const nextClaimId = (): string => {
     const seq = ++claimSeq;
     if (nativeRandomUUID) return `${seq}:${nativeRandomUUID()}`;
@@ -270,23 +289,36 @@ export function installChildInteractionWallet(
   port.addEventListener("message", onMessage);
 
   const onTrustedGesture = (event: Event): void => {
-    if (!claimSecret || !scope.alive || !scope.visible || !isTrusted(event) || wallet.hasValid()) return;
+    if (!claimSecret || !scope.alive || !scope.visible || !isTrusted(event)) return;
+    if (wallet.hasValid() && clock() - claimedAt < SAME_GESTURE_MS) return;
+    claimedAt = clock();
     const claimId = nextClaimId();
+    // The parent drops the credential held until now as soon as it hears of this claim, so what is asked in the meantime must name the claim.
+    wallet.clear();
     wallet.beginClaim(claimId, options?.ttlMs);
     postToParent({ type: "interaction-claim", secret: claimSecret, claimId } satisfies FrameUp);
   };
   const onBlur = (): void => { wallet.clear(); };
   childWindow.addEventListener("pointerdown", onTrustedGesture, { capture: true, passive: true });
   childWindow.addEventListener("keydown", onTrustedGesture, { capture: true, passive: true });
+  childWindow.addEventListener("click", onTrustedGesture, { capture: true, passive: true });
   childWindow.addEventListener("blur", onBlur);
 
   scope.own(() => {
     port.removeEventListener("message", onMessage);
     childWindow.removeEventListener("pointerdown", onTrustedGesture, { capture: true });
     childWindow.removeEventListener("keydown", onTrustedGesture, { capture: true });
+    childWindow.removeEventListener("click", onTrustedGesture, { capture: true });
     childWindow.removeEventListener("blur", onBlur);
     wallet.clear();
   });
 
-  return { take: () => wallet.take() };
+  return {
+    take: () => {
+      const credential = wallet.take();
+      // Spent: the next press claims for itself, also within the same second and also when focus brought another credential meanwhile.
+      if (credential !== undefined) claimedAt = -Infinity;
+      return credential;
+    },
+  };
 }

@@ -4,7 +4,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createServer } from "node:http";
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { ensureSystemAgentService, MolisWorkLocalHost, connectorManagementActions, connectorRecordActions, homeIntegrationRegistry, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { ensureSystemAgentService, homeIntegrationRegistry, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { connectorManagementActions, connectorRecordActions, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { openTestHome } from "./fixtures/test-home.js";
 
 async function account(t: test.TestContext, serviceId: string) {
@@ -50,7 +51,7 @@ for (const change of ["cancel", "revoke"] as const) test(`ASC-10 ASC-16: ${chang
   const library = (await ensureSystemAgentService(home.host, home.home).mcpLibrary())!;
   const owner = { project_id: project.project_id, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" };
   const saved = await library.save(owner, { expected_version: 0, label: "Observation service", transport: "http", enabled: true,
-    timeout_ms: 3000, endpoint: `http://127.0.0.1:${address.port}/mcp`, auth: { kind: "none" } });
+    connect_timeout_ms: 3000, idle_timeout_ms: 3000, endpoint: `http://127.0.0.1:${address.port}/mcp`, auth: { kind: "none" } });
   const scope = { ...caller, project_id: project.project_id, permissions: [...caller.permissions, "mcp:external"] };
   const client = home.host.actionClient(project.reference);
   const observation = async () => {
@@ -69,7 +70,7 @@ for (const change of ["cancel", "revoke"] as const) test(`ASC-10 ASC-16: ${chang
     const result = await originalList(...args); if (gate) { gate = false; entered.resolve(); await release.promise; } return result;
   });
   try {
-    const pending = client.invoke({ ...scope, signal: abort.signal, validate_authority: () => { if (!granted) throw new ActionError("actions.revoked", "Grant withdrawn"); } }, ref, {});
+    const pending = client.invoke({ ...scope, signal: abort.signal, validate_authority: () => { if (!granted) throw new ActionError("actions.revoked", "Grant withdrawn", { text_key: "" }); } }, ref, {});
     const stopped = pending.then(value => ({ ok: true as const, value }), error => ({ ok: false as const, error }));
     await Promise.race([entered.promise, pending.then(() => { throw new Error("call completed before the revision gate"); }, () => { throw new Error("call failed before the revision gate"); })]);
     if (change === "cancel") abort.abort(); else granted = false;
@@ -182,7 +183,7 @@ test("ASC-10 ASC-13 ASC-32: project MCP reports live state, caller scope and rea
   const library = (await ensureSystemAgentService(home.host, home.home).mcpLibrary())!;
   const owner = { project_id: project.project_id, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" };
   const saved = await library.save(owner, { expected_version: 0, label: "Project service", transport: "http", enabled: true,
-    timeout_ms: 3000, endpoint: `http://127.0.0.1:${address.port}/mcp`, auth: { kind: "none" } });
+    connect_timeout_ms: 3000, idle_timeout_ms: 3000, endpoint: `http://127.0.0.1:${address.port}/mcp`, auth: { kind: "none" } });
   const scope = { ...caller, project_id: project.project_id, permissions: [...caller.permissions, "mcp:external"] };
   const client = home.host.actionClient(project.reference);
   const status = async () => {
@@ -208,7 +209,9 @@ test("ASC-10 ASC-13 ASC-32: project MCP reports live state, caller scope and rea
   assert.equal((await status()).last_call?.outcome, "unknown"); assert.equal(calls, 3, "a lost result is not retried");
   assert.doesNotMatch(JSON.stringify(await status()), /private result/);
   rejectChecks = true;
-  await assert.rejects(client.invoke(scope, connectorManagementActions.check, { connection_id: saved.id }), { message: /"tools\/list" got no final result/ });
+  await assert.rejects(client.invoke(scope, connectorManagementActions.check, { connection_id: saved.id }), {
+    // The server's 503 on tools/list is a failed MCP call: the refusal names the Prologue code (the server's own prose is not carried) and says it in the shared upstream words.
+    code: "agent.mcp_refused", text_key: "common.error.upstream", message: "MCP operation failed (MCP_CALL_FAILED)" });
   assert.equal((await status()).connectivity.state, "failed");
   rejectChecks = false;
   await client.invoke(scope, connectorManagementActions.check, { connection_id: saved.id });

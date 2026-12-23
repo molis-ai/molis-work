@@ -7,9 +7,10 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { AgentHost, emptyCapabilityMatrix, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
+import { AgentHost, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
+import { emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host/testing";
 import { replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
-import { replyLanguage } from "../apps/local-host/dist/reply-language.js";
+import { replyLanguage } from "../apps/local-host/dist/product-home.js";
 import { homeAgentDefinitions, molisWorkHostProjectReference, pluginInstallActions, PLUGIN_INSTALL_PERMISSIONS, SkillCatalog, type CatalogSkill } from "@molis-ai/molis-work-app-local-host";
 import type { ActionCallContext, ActionSkillRound, ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentManifest } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
@@ -104,8 +105,8 @@ test("SKP-10: the round hands its consumer and frozen named list to the action c
   const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() }); host.register(adapter);
   const authority: AgentStartAuthority = { manifest, authorizedDirectories: [DIRECTORY],
     // Coding's declared scene, as the Host's composition passes it (`skillConsumerOf`, BL-b44-coding-scene-enum).
-    skillCatalog: { workspaceConsumer: "coding", named: [named], list: async (_consumer, refs) => refs.map(entry), readBodies: async (_consumer, refs) => refs.map(ref => ({ ref, ok: true as const, name: ref.skill_id, body: "做法" })) },
-    actions: async (_runtime, _validate, _session, skillRound) => { seen.push(skillRound); return { discover: async () => [viewUnderTest], invoke: async () => ({ results: [] }) }; } };
+    skillCatalog: { consumer: "coding", named: [named], list: async (_consumer, refs) => refs.map(entry), readBodies: async (_consumer, refs) => refs.map(ref => ({ ref, ok: true as const, name: ref.skill_id, body: "做法" })) },
+    actions: async (_runtime, { skillRound } = {}) => { seen.push(skillRound); return { discover: async () => [viewUnderTest], invoke: async () => ({ results: [] }) }; } };
   const request: AgentStartRequest = { session: { session_id: "session-1", runtime_id: "probe" }, project_id: "project", plugin_id: CODING, install_id: "install-1",
     actor_id: "tester", task: "读一下", role_id: "reader", directory: { canonical_path: DIRECTORY, realpath_verified: true }, skills: [named],
     action_tools: [{ capability_id: "skills.body.read", provider_id: "system.skills" }] };

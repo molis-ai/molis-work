@@ -23,7 +23,6 @@
     "outlook.connection.summary": "Mail and calendars.",
     "outlook.connection.token-label": "Microsoft Graph access token (Mail.Read)",
     "outlook.guide.cli-link": "View Microsoft Graph PowerShell",
-    "outlook.guide.cli-note": "Use Connect-MgGraph to sign in and call Graph. Molis Work doesn’t read the PowerShell session.",
     "outlook.guide.mcp-link": "Microsoft Work IQ MCP",
     "outlook.guide.mcp-note": "A tenant administrator must enable the Work IQ preview, a Copilot license and Entra app permissions.",
     "outlook.guide.oauth-link": "Register Microsoft Entra app",
@@ -33,6 +32,9 @@
     "outlook.setup.register-azure-app": "Register Azure app",
     "outlook.permission.network.reason": "Read Outlook mail and calendars and, with permission, save drafts, send and reply to mail and create events",
     "outlook.permission.connections.reason": "Use the account you choose to read source updates and run actions you request",
-    "outlook.permission.secret.reason": "Use your securely stored Outlook connection credentials"
+    "outlook.permission.secret.reason": "Use your securely stored Outlook connection credentials",
+    "outlook.does.things": "mail and events",
+    "outlook.does.writes": "saving drafts, sending, replying or creating events",
+    "outlook.does.watches": "new mail"
   }
 }

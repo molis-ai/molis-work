@@ -47,7 +47,9 @@ test("a round leaves a long command running in the background and parks on it: n
         : response("在等完整测试。"),
       // The command has ended by the time it would park: it is told so and goes on.
       QUICK: n => n === 1 ? takeUp("quick") : n === 2 ? response("", { name: "start-command", input: { executable: "sh", argv: ["-c", "echo quick"] } })
-        : n === 3 ? new Promise(resolve => setTimeout(() => resolve(response("", { name: "await-commands", input: { handles: [handleIn(messages)], park: true, reason: "等它" } })), 500))
+        // It asks to wait only once the command has ended, however long the sandbox took to start it.
+        : n === 3 ? until("the quick command ended", async () => (await adapter.background!.read("b")).some(task => task.task_id === handleIn(messages) && task.state !== "running"))
+          .then(() => response("", { name: "await-commands", input: { handles: [handleIn(messages)], park: true, reason: "等它" } }))
         : response("接着做完了。"),
       // Waits in place, without a model call in between.
       BLOCK: n => n === 1 ? response("", { name: "start-command", input: { executable: "sh", argv: ["-c", "sleep 0.5; echo built"] } })
@@ -73,7 +75,7 @@ test("a round leaves a long command running in the background and parks on it: n
   const authority = { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root] };
   const reviews: any[] = [];
   const open = async () => {
-    const queue = new AgentReviewQueue({ permissions: testPermissionService() });
+    const queue = new AgentReviewQueue({ permissions: testPermissionService({ cautious: ["b"] }) });
     const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "c1a0b6d8-33e8-4b16-a3c5-f3bc9184b287", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
       modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
     const host = new AgentHost({ prompts: declaredPrompts, reviews: queue }); host.register(adapter);
@@ -83,7 +85,7 @@ test("a round leaves a long command running in the background and parks on it: n
   // The person approves each command; what the card says is kept to check.
   const approve = async () => { for (const review of queue.list("b", "pending")) { reviews.push(review.document); await queue.respond({ review_id: review.review_id, version: review.reference.version, decision: "approve", actor_id: "user" }); } };
   const run = async (title: string, task: string, hold?: () => Promise<boolean>, again?: Awaited<ReturnType<typeof adapter.createSession>>) => {
-    const session = again ?? await adapter.createSession({ ...owner, directory, title });
+    const session = again ?? await adapter.createSession({ ...owner, title });
     const started = await host.start("prologue", { ...owner, session, directory, role_id: "builder", task, session_title: title } as never, authority);
     for (const deadline = Date.now() + 30_000; ;) {
       await approve();
@@ -104,7 +106,7 @@ test("a round leaves a long command running in the background and parks on it: n
     const waits = await adapter.collaboration!.read("b", park.session.session_id);
     assert.ok(waits[0]?.wait && !("deadline_at" in waits[0].wait), "background wake-up has no implicit deadline");
     assert.deepEqual(waits.map(view => [view.wait?.by, view.wait?.state, view.wait?.reason, view.wait?.conditions.map(one => one.label), view.continuation?.state]),
-      [["agent", "waiting", "等完整测试跑完再修", ["后台命令 sh -c sleep 1; echo tests-done结束"], "armed"]]);
+      [["agent", "waiting", "等完整测试跑完再修", ["Background command sh -c sleep 1; echo tests-done finishes"], "armed"]]);
     assert.equal((await adapter.background!.read("b", park.session.session_id))[0]!.state, "running");
     assert.equal(seen.PARK!.length, 4, "no model call while it runs");
     // Its end ends the wait: the step's continuation may go on, and the App learns it without polling.
@@ -154,7 +156,7 @@ test("a round leaves a long command running in the background and parks on it: n
     // The person gives it up: the step is given back and nothing is left to go on; it cannot be given up twice.
     const reconcile = afterRestart[0]!.wait!.wait_id;
     assert.deepEqual(await adapter.collaboration!.control("b", { kind: "cancel-wait", wait_id: reconcile }, "user"), { session_id: cut.session.session_id });
-    await assert.rejects(adapter.collaboration!.control("b", { kind: "cancel-wait", wait_id: reconcile }, "user"), /这个等待已经结束/);
+    await assert.rejects(adapter.collaboration!.control("b", { kind: "cancel-wait", wait_id: reconcile }, "user"), { code: "agent.collaboration_conflict", text_key: "workbench.prologue.error.wait-ended" });
     // Every command and wait of the project is kept, and still known after the restart.
     assert.deepEqual((await adapter.background!.read("b")).map(task => task.state).sort(), ["interrupted", "stopped", "succeeded", "succeeded", "succeeded", "succeeded"]);
     assert.equal((await adapter.background!.read("another")).length, 0);

@@ -1,16 +1,11 @@
 use crate::loopback_http;
-use crate::native_language::{text, text_with, texts, words, ShelfNoticeCode, Word};
-use crate::sensitive_path::{
-    is_blocked_home_path, is_credential_path, sensitive_path_reason, SensitivePathReason,
-};
-use crate::web_identity::control_token;
+use crate::native_language::{active_tag, text, text_with, texts, words, ShelfNoticeCode, Word};
+use crate::sensitive_path::{is_credential_path, sensitive_path_reason, SensitivePathReason};
 use serde::Deserialize;
 use std::fs;
 use std::io::Read;
 use std::path::Path;
-use std::sync::Mutex;
-use std::thread;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 /// Shelf's routes on its Home instance, outside any project.
 const SHELF_API: &str = "/api/platform/shelf";
@@ -18,6 +13,7 @@ const SHELF_API: &str = "/api/platform/shelf";
 const ORIGINAL_PATH_HEADER: &str = "sec-molis-work-original-path";
 const FILE_MAX_BYTES: u64 = 32 * 1024 * 1024;
 const FOLDER_MAX_BYTES: u64 = 32 * 1024 * 1024;
+const FOLDER_MIME: &str = "inode/directory";
 pub(crate) const ORIGINAL_NOT_REGISTERED_CODE: &str = "original-not-registered";
 
 pub(crate) fn original_not_registered_message() -> &'static str {
@@ -195,6 +191,86 @@ pub fn admit_file(path: &Path) -> Result<AdmitReceipt, String> {
     )
 }
 
+/// For a place that works from the name alone: what the Shelf cannot copy (a folder too large, an empty file, one that cannot be read) is
+/// kept there by its name, and its row noted in `named`. Dropped on the Shelf itself it is refused, since the person would take it for a copy.
+pub fn admit_by_name(path: &Path, named: &mut Vec<String>) -> Result<AdmitReceipt, String> {
+    admit_by_name_with(
+        path,
+        &crate::web_service::molis_work_home(),
+        named,
+        |target, body, original| {
+            post_json_offering(target, body, original).and_then(parse_admit_receipt)
+        },
+    )
+}
+
+fn admit_by_name_with<F>(
+    path: &Path,
+    molis_home: &Path,
+    named: &mut Vec<String>,
+    mut send: F,
+) -> Result<AdmitReceipt, String>
+where
+    F: FnMut(&str, &serde_json::Value, Option<&str>) -> Result<AdmitReceipt, String>,
+{
+    let refused = match admit_file_with(path, molis_home, &mut send) {
+        Ok(receipt) => return Ok(receipt),
+        Err(refused) => refused,
+    };
+    let (Ok(real), Some(name)) = (
+        fs::canonicalize(path),
+        path.file_name().and_then(|name| name.to_str()),
+    ) else {
+        return Err(refused);
+    };
+    let sensitive = is_credential_path(name) || holds_credential(&real, molis_home)?;
+    let mime = if real.is_dir() {
+        FOLDER_MIME
+    } else {
+        mime_for(name)
+    };
+    let receipt =
+        send_reference_only(name, mime, 0, sensitive, None, &mut send).map_err(|_| refused)?;
+    named.push(receipt.item_id.clone());
+    Ok(receipt)
+}
+
+/// C-03: whether a file, or anything in a folder at any depth, is a credential by its name. All of it is looked through and nothing opened,
+/// so the answer does not depend on what comes first. Molis Work Home, and a folder that holds it, is refused.
+fn holds_credential(real: &Path, molis_home: &Path) -> Result<bool, String> {
+    if fs::canonicalize(molis_home).is_ok_and(|home| home.starts_with(real)) {
+        return Err(blocked_home_err());
+    }
+    let judge = |path: &Path| match sensitive_path_reason(path, molis_home) {
+        Some(SensitivePathReason::MolisHome) => Err(blocked_home_err()),
+        Some(SensitivePathReason::Credential) => Ok(true),
+        None => Ok(false),
+    };
+    if judge(real)? {
+        return Ok(true);
+    }
+    let mut folders = vec![real.to_path_buf()];
+    while let Some(folder) = folders.pop() {
+        // One that cannot be listed was judged by its own name, with the folder it is in.
+        for child in fs::read_dir(&folder).into_iter().flatten().flatten() {
+            let Ok(kind) = child.file_type() else {
+                continue;
+            };
+            // As when copying: a link leads out of the folder or into a cycle.
+            if kind.is_symlink() {
+                continue;
+            }
+            if judge(&child.path())? {
+                return Ok(true);
+            }
+            if kind.is_dir() {
+                folders.push(child.path());
+            }
+        }
+    }
+    Ok(false)
+}
+
 fn read_file_err() -> String {
     text(words::SHELF_COULDNT_READ_FILE_CHECK_STILL).to_string()
 }
@@ -238,7 +314,14 @@ where
     let original = real.to_str().map(str::to_owned);
     let size = meta.len();
     if size > FILE_MAX_BYTES {
-        return send_reference_only(filename, size, sensitive, original.as_deref(), &mut send);
+        return send_reference_only(
+            filename,
+            mime_for(filename),
+            size,
+            sensitive,
+            original.as_deref(),
+            &mut send,
+        );
     }
     let file = fs::File::open(&real).map_err(|error| {
         eprintln!("shelf_http::admit_file open error: {error}");
@@ -258,6 +341,7 @@ where
         drop(bytes);
         return send_reference_only(
             filename,
+            mime_for(filename),
             latest_size,
             sensitive,
             original.as_deref(),
@@ -280,6 +364,7 @@ where
 
 fn send_reference_only<F>(
     filename: &str,
+    mime: &str,
     size_bytes: u64,
     sensitive: bool,
     original: Option<&str>,
@@ -292,7 +377,7 @@ where
         "filename": filename,
         "reference_only": true,
         "size_bytes": size_bytes,
-        "mime": mime_for(filename),
+        "mime": mime,
     });
     if sensitive {
         body["sensitive"] = serde_json::Value::Bool(true);
@@ -387,21 +472,32 @@ fn folder_entries(
             })?;
         children.sort_by_key(|entry| entry.file_name());
         for entry in children {
-            let kind = entry.file_type().map_err(|error| error.to_string())?;
+            let kind = entry.file_type().map_err(|error| {
+                eprintln!("shelf_http::folder_entries file_type error: {error}");
+                text(words::SHELF_COULDNT_READ_FOLDER_CHECK_PERMISSIONS).to_string()
+            })?;
             let file = entry.path();
             // Do not follow symlinks out of the selected folder or into cycles.
             if kind.is_symlink() {
                 continue;
             }
             if let Ok(real) = fs::canonicalize(&file) {
-                if is_blocked_home_path(&real, molis_home) {
-                    return Err(blocked_home_err());
+                match sensitive_path_reason(&real, molis_home) {
+                    Some(SensitivePathReason::MolisHome) => return Err(blocked_home_err()),
+                    Some(SensitivePathReason::Credential) => *has_sensitive = true,
+                    None => {}
                 }
             }
             if kind.is_dir() {
                 walk(root, &file, molis_home, entries, size, has_sensitive)?;
             } else if kind.is_file() {
-                let file_len = entry.metadata().map_err(|error| error.to_string())?.len();
+                let file_len = entry
+                    .metadata()
+                    .map_err(|error| {
+                        eprintln!("shelf_http::folder_entries metadata error: {error}");
+                        read_file_err()
+                    })?
+                    .len();
                 let next_size = size.saturating_add(file_len);
                 if next_size > FOLDER_MAX_BYTES {
                     return Err(folder_too_large());
@@ -425,7 +521,10 @@ fn folder_entries(
                 *size = size.saturating_add(bytes.len() as u64);
                 let relative = file
                     .strip_prefix(root)
-                    .map_err(|error| error.to_string())?
+                    .map_err(|error| {
+                        eprintln!("shelf_http::folder_entries strip_prefix error: {error}");
+                        read_file_err()
+                    })?
                     .to_string_lossy();
                 if is_credential_path(&relative) {
                     *has_sensitive = true;
@@ -468,9 +567,15 @@ where
 }
 
 /// A dropped link is captured as a page; other text lands as text.
-pub fn admit_text(text: &str) -> Result<String, String> {
+pub fn admit_text(text: &str) -> Result<AdmitReceipt, String> {
     let body = serde_json::json!({ "text": text });
-    post_json(&format!("{SHELF_API}/items"), &body).and_then(parse_item_id)
+    post_json(&format!("{SHELF_API}/items"), &body).and_then(parse_admit_receipt)
+}
+
+/// Takes back a copy the shell just made.
+pub fn delete_item(item_id: &str) -> Result<(), String> {
+    let path = format!("{SHELF_API}/items/{}/delete", percent_encode_path(item_id));
+    post_json(&path, &serde_json::json!({})).map(|_| ())
 }
 
 /// Captures an HTTP(S) URL through the local Host's Shelf capture chain (`shelf.admit` ->
@@ -516,137 +621,6 @@ pub fn set_drop_wheel_enabled(value: bool) {
     DROP_WHEEL_ENABLED.store(value, std::sync::atomic::Ordering::Release);
 }
 
-/// Whether the four recipe petals should light up.
-/// Never hits the network on the caller thread: a drag uses the last cache,
-/// and a stale cache is refreshed in the background.
-pub fn wheel_gates() -> bool {
-    let now = gate_now();
-    let (age_ok, recipe) = read_gate_cache(now);
-    if !age_ok {
-        refresh_wheel_gates();
-    }
-    recipe
-}
-
-pub fn refresh_wheel_gates() {
-    use std::sync::atomic::{AtomicBool, Ordering};
-    static REFRESHING: AtomicBool = AtomicBool::new(false);
-    if REFRESHING.swap(true, Ordering::AcqRel) {
-        return;
-    }
-    thread::spawn(|| {
-        let parsed = get_json(&format!("{SHELF_API}/"))
-            .ok()
-            .and_then(|payload| parse_wheel_gates(&payload));
-        // A temporarily unavailable host should not grey out working recipes.
-        let (_, recipe) = read_gate_cache(gate_now());
-        write_gate_cache(gate_now(), parsed.unwrap_or(recipe));
-        REFRESHING.store(false, Ordering::Release);
-    });
-}
-
-fn gate_now() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|value| value.as_millis() as u64)
-        .unwrap_or(0)
-}
-
-fn gate_cache() -> &'static Mutex<(u64, bool)> {
-    use std::sync::OnceLock;
-    static CACHE: OnceLock<Mutex<(u64, bool)>> = OnceLock::new();
-    CACHE.get_or_init(|| Mutex::new((0, false)))
-}
-
-fn read_gate_cache(now: u64) -> (bool, bool) {
-    match gate_cache().lock() {
-        Ok(guard) => (guard.0 != 0 && now.saturating_sub(guard.0) < 1_500, guard.1),
-        Err(_) => (true, false),
-    }
-}
-
-fn write_gate_cache(now: u64, recipe: bool) {
-    if let Ok(mut guard) = gate_cache().lock() {
-        *guard = (now, recipe);
-    }
-}
-
-/// The recipes the wheel's petals run, read from the shelf snapshot's `recipes` table.
-const WHEEL_RECIPES: [&str; 4] = ["summarize", "extract_structure", "translate", "to_markdown"];
-
-pub fn parse_wheel_gates(payload: &str) -> Option<bool> {
-    let value: serde_json::Value = serde_json::from_str(payload).ok()?;
-    let recipes = value.get("recipes")?.as_array()?;
-    Some(recipes.iter().any(|entry| {
-        let named = entry
-            .get("recipe")
-            .and_then(|item| item.as_str())
-            .is_some_and(|recipe| WHEEL_RECIPES.contains(&recipe));
-        named && entry.get("available").and_then(|item| item.as_bool()) == Some(true)
-    }))
-}
-
-fn recipe_action_failed() -> String {
-    text(words::SHELF_COULDNT_COMPLETE_ACTION_RIGHT_NOW).to_string()
-}
-
-fn non_empty_error_value(value: &serde_json::Value) -> Option<String> {
-    match value {
-        serde_json::Value::Null => None,
-        serde_json::Value::String(text) => {
-            let trimmed = text.trim();
-            if trimmed.is_empty() {
-                None
-            } else {
-                Some(trimmed.to_string())
-            }
-        }
-        serde_json::Value::Object(map) => map
-            .get("message")
-            .and_then(serde_json::Value::as_str)
-            .map(str::trim)
-            .filter(|text| !text.is_empty())
-            .map(str::to_string)
-            .or_else(|| Some(recipe_action_failed())),
-        _ => Some(recipe_action_failed()),
-    }
-}
-
-fn parse_recipe_response(payload: &str) -> Result<(), String> {
-    let parsed: serde_json::Value = serde_json::from_str(payload).map_err(|error| {
-        eprintln!("shelf_http::parse_recipe_response invalid json: {error}");
-        recipe_action_failed()
-    })?;
-    if let Some(error) = parsed.get("error").and_then(non_empty_error_value) {
-        return Err(error);
-    }
-    if parsed.get("ok").and_then(serde_json::Value::as_bool) == Some(false) {
-        return Err(recipe_action_failed());
-    }
-    if let Some(job) = parsed.get("job") {
-        if let Some(error) = job.get("error").and_then(non_empty_error_value) {
-            return Err(error);
-        }
-        if job.get("status").and_then(serde_json::Value::as_str) == Some("failed") {
-            return Err(recipe_action_failed());
-        }
-    }
-    Ok(())
-}
-
-/// A wheel petal runs its recipe with the default option, no confirmation page.
-pub fn run_recipe(recipe: &str, item_ids: &[String]) -> Result<(), String> {
-    if item_ids.is_empty() {
-        return Err(text(words::SHELF_NO_ITEMS_PROCESS).into());
-    }
-    let body = serde_json::json!({
-        "recipe": recipe,
-        "item_ids": item_ids,
-    });
-    let payload = post_json(&format!("{SHELF_API}/jobs"), &body)?;
-    parse_recipe_response(&payload)
-}
-
 fn parse_item_id(payload: String) -> Result<String, String> {
     parse_admit_receipt(payload).map(|receipt| receipt.item_id)
 }
@@ -674,7 +648,7 @@ fn json_error(payload: &str) -> Option<String> {
         .and_then(|value| value.error)
 }
 
-fn post_json(path: &str, body: &serde_json::Value) -> Result<String, String> {
+pub(crate) fn post_json(path: &str, body: &serde_json::Value) -> Result<String, String> {
     post_json_offering(path, body, None)
 }
 
@@ -693,35 +667,66 @@ fn post_json_offering(
 }
 
 /// `headers` are extra `(name, value)` pairs; the caller has already checked their values.
-pub(crate) fn post_json_with(
+fn post_json_with(
     path: &str,
     body: &serde_json::Value,
     headers: &[(&str, &str)],
 ) -> Result<String, String> {
-    let token = control_token()?;
-    let encoded = body.to_string();
-    let key = idempotency_key();
-    let mut all = vec![
-        ("x-molis-work-control-token", token.as_str()),
-        ("x-molis-work-idempotency-key", key.as_str()),
-    ];
-    all.extend_from_slice(headers);
-    let (host, origin) = (crate::host_port::host(), crate::host_port::origin());
-    let head = loopback_http::Head {
-        method: "POST",
-        target: path,
-        host: &host,
-        origin: &origin,
-        content_type: Some("application/json"),
-        content_length: Some(encoded.len() as u64),
-        headers: &all,
-    };
+    send_json("POST", path, body, headers, Duration::from_secs(30))
+}
+
+/// For an answer that may take the Host longer than the usual wait.
+pub(crate) fn post_json_within(
+    path: &str,
+    body: &serde_json::Value,
+    total: Duration,
+) -> Result<String, String> {
+    send_json("POST", path, body, &[], total)
+}
+
+pub(crate) fn delete_json(path: &str, body: &serde_json::Value) -> Result<String, String> {
+    send_json("DELETE", path, body, &[], Duration::from_secs(10))
+}
+
+pub(crate) fn get_json(path: &str) -> Result<String, String> {
+    let language = active_tag();
     exchange_http(
-        &token,
-        &head,
+        &loopback_http::ShellCall {
+            method: "GET",
+            target: path,
+            content_type: None,
+            content_length: None,
+            headers: &[("accept-language", &language)],
+        },
+        b"",
+        Duration::from_millis(400),
+        Duration::from_secs(10),
+    )
+}
+
+fn send_json(
+    method: &str,
+    path: &str,
+    body: &serde_json::Value,
+    headers: &[(&str, &str)],
+    total: Duration,
+) -> Result<String, String> {
+    let encoded = body.to_string();
+    let language = active_tag();
+    // What the Host refuses with is read by the person here.
+    let mut all = vec![("accept-language", language.as_str())];
+    all.extend_from_slice(headers);
+    exchange_http(
+        &loopback_http::ShellCall {
+            method,
+            target: path,
+            content_type: Some("application/json"),
+            content_length: Some(encoded.len() as u64),
+            headers: &all,
+        },
         encoded.as_bytes(),
         Duration::from_millis(800),
-        Duration::from_secs(if path.ends_with("/jobs") { 620 } else { 30 }),
+        total,
     )
 }
 
@@ -738,59 +743,39 @@ fn percent_encode_path(path: &str) -> String {
     out
 }
 
-pub(crate) fn get_json(path: &str) -> Result<String, String> {
-    let token = control_token()?;
-    let (host, origin) = (crate::host_port::host(), crate::host_port::origin());
-    let head = loopback_http::Head {
-        method: "GET",
-        target: path,
-        host: &host,
-        origin: &origin,
-        content_type: None,
-        content_length: None,
-        headers: &[("x-molis-work-control-token", token.as_str())],
-    };
-    exchange_http(
-        &token,
-        &head,
-        b"",
-        Duration::from_millis(400),
-        Duration::from_secs(3),
-    )
-}
-
 fn unreachable_message() -> String {
     text(words::SHELF_CANT_REACH_SHELF_RIGHT_NOW).to_string()
 }
 
-fn bad_response_message() -> String {
+pub(crate) fn bad_response_message() -> String {
     text(words::SHELF_SHELF_RETURNED_INCOMPLETE_RESPONSE_PLEASE).to_string()
 }
 
 fn exchange_http(
-    token: &str,
-    head: &loopback_http::Head<'_>,
+    call: &loopback_http::ShellCall<'_>,
     body: &[u8],
     connect: Duration,
     total: Duration,
 ) -> Result<String, String> {
-    loopback_http::exchange(
-        crate::host_port::address(),
-        token,
-        head,
-        body,
-        connect,
-        total,
-        None,
-    )
-    .map_err(|failure| match failure {
-        loopback_http::Failure::Refused(message) => message,
-        loopback_http::Failure::Unreachable | loopback_http::Failure::Invalid => {
-            unreachable_message()
-        }
-        loopback_http::Failure::Incomplete | loopback_http::Failure::TooLarge => {
-            bad_response_message()
-        }
+    loopback_http::shell_call(call, |control, head| {
+        loopback_http::exchange(
+            crate::host_port::address(),
+            control,
+            head,
+            body,
+            connect,
+            total,
+            None,
+        )
+        .map_err(|failure| match failure {
+            loopback_http::Failure::Refused(message) => message,
+            loopback_http::Failure::Unreachable | loopback_http::Failure::Invalid => {
+                unreachable_message()
+            }
+            loopback_http::Failure::Incomplete | loopback_http::Failure::TooLarge => {
+                bad_response_message()
+            }
+        })
     })
     .and_then(http_payload)
 }
@@ -803,14 +788,6 @@ fn http_payload(response: loopback_http::Response) -> Result<String, String> {
             .unwrap_or_else(|| text(words::SHELF_COULDNT_ADD_ITEM_SHELF_PLEASE).into()));
     }
     Ok(payload)
-}
-
-fn idempotency_key() -> String {
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|value| value.as_nanos())
-        .unwrap_or(0);
-    format!("shelf-wheel-{nanos}")
 }
 
 fn mime_for(filename: &str) -> &'static str {
@@ -863,11 +840,11 @@ fn encode_base64(bytes: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        encode_base64, finish_capture, folder_entries, http_payload, notify_admissions,
-        parse_admit_receipt, parse_wheel_gates, percent_encode_path,
+        admit_by_name_with, encode_base64, finish_capture, folder_entries, http_payload,
+        notify_admissions, parse_admit_receipt, percent_encode_path, AdmitReceipt, FOLDER_MIME,
     };
     use std::fs;
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
     use std::sync::atomic::{AtomicU64, Ordering};
     use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -1186,6 +1163,68 @@ mod tests {
     }
 
     #[test]
+    fn what_the_shelf_cannot_copy_is_kept_by_its_name_for_a_place_that_needs_only_that() {
+        let temp = TestDirectory::new();
+        let folder = temp.0.join("布展素材");
+        fs::create_dir(&folder).unwrap();
+        let molis_home = temp.0.join("molis-home");
+        fs::create_dir(&molis_home).unwrap();
+        // The Shelf answers as the Host does: it takes neither an empty folder nor an empty file.
+        let kept = |path: &Path| {
+            let (mut sent, mut named) = (Vec::new(), Vec::new());
+            let answer = admit_by_name_with(path, &molis_home, &mut named, |target, body, _| {
+                sent.push(body.clone());
+                if body["entries"] == serde_json::json!([]) || body["bytes_base64"] == "" {
+                    return Err("空的".into());
+                }
+                Ok(AdmitReceipt {
+                    item_id: target.into(),
+                    original_registered: None,
+                })
+            });
+            (
+                answer.map(|_| sent.pop().unwrap()),
+                named == ["/api/platform/shelf/items"],
+            )
+        };
+        let by_name = |name: &str, mime: &str, sensitive: bool| {
+            let mut body = serde_json::json!({"filename": name, "reference_only": true, "size_bytes": 0, "mime": mime});
+            if sensitive {
+                body["sensitive"] = true.into();
+            }
+            (Ok(body), true)
+        };
+        assert_eq!(kept(&folder), by_name("布展素材", FOLDER_MIME, false));
+        let empty = temp.0.join("会议.md");
+        fs::write(&empty, b"").unwrap();
+        assert_eq!(kept(&empty), by_name("会议.md", "text/markdown", false));
+
+        fs::write(folder.join("a.txt"), b"x").unwrap();
+        let (copied, named) = kept(&folder);
+        assert_eq!(
+            copied.unwrap()["entries"][0]["relative"],
+            "a.txt",
+            "one that fits is copied as before"
+        );
+        assert!(!named);
+
+        fs::File::create(folder.join("b-large.bin"))
+            .unwrap()
+            .set_len(32 * 1024 * 1024)
+            .unwrap();
+        assert_eq!(kept(&folder), by_name("布展素材", FOLDER_MIME, false));
+        // C-03: after the file that made it too large, and deep in it, a credential still marks the folder.
+        fs::create_dir_all(folder.join("infra/keys")).unwrap();
+        fs::write(folder.join("infra/keys/id_rsa"), b"-").unwrap();
+        assert_eq!(kept(&folder), by_name("布展素材", FOLDER_MIME, true));
+        assert_eq!(
+            kept(&temp.0).0,
+            Err(super::blocked_home_err()),
+            "a folder that holds Molis Work Home"
+        );
+    }
+
+    #[test]
     fn original_path_header_survives_spaces_and_non_ascii_names() {
         assert_eq!(
             percent_encode_path("/Users/me/中文 资料/a&b.pdf"),
@@ -1201,45 +1240,21 @@ mod tests {
     }
 
     #[test]
-    fn wheel_gates_follow_the_wheel_recipes_availability() {
-        assert_eq!(
-            parse_wheel_gates(
-                r#"{"recipes":[{"recipe":"extract_text","available":true},{"recipe":"summarize","available":true}]}"#
-            ),
-            Some(true)
-        );
-        // Only a wheel recipe counts: extract_text has no petal.
-        assert_eq!(
-            parse_wheel_gates(
-                r#"{"recipes":[{"recipe":"extract_text","available":true},{"recipe":"translate","available":false}]}"#
-            ),
-            Some(false)
-        );
-        assert_eq!(parse_wheel_gates(r#"{"recipes":[]}"#), Some(false));
-        assert_eq!(parse_wheel_gates("{}"), None);
-    }
-
-    #[test]
-    fn chunked_shelf_snapshot_still_reads_recipes() {
-        let json = r#"{"recipes":[{"recipe":"to_markdown","available":true}]}"#;
+    fn a_shelf_answer_reads_the_same_chunked_or_whole() {
+        let json = r#"{"item":{"item_id":"one"}}"#;
         let chunk = format!("{:x}\r\n{}\r\n0\r\n\r\n", json.len(), json);
-        let raw = format!("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n{chunk}");
-        let body = http_payload(crate::loopback_http::parse(raw.as_bytes(), None).unwrap())
-            .expect("decode chunked shelf body");
-        assert_eq!(parse_wheel_gates(&body), Some(true));
-        assert!(parse_wheel_gates(&chunk).is_none());
-    }
-
-    #[test]
-    fn identity_shelf_snapshot_still_reads_recipes() {
-        let json = r#"{"recipes":[{"recipe":"to_markdown","available":true}]}"#;
-        let raw = format!(
-            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{json}",
-            json.len()
-        );
-        let body = http_payload(crate::loopback_http::parse(raw.as_bytes(), None).unwrap())
-            .expect("read identity shelf body");
-        assert_eq!(parse_wheel_gates(&body), Some(true));
+        for raw in [
+            format!("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n{chunk}"),
+            format!(
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{json}",
+                json.len()
+            ),
+        ] {
+            let body = http_payload(crate::loopback_http::parse(raw.as_bytes(), None).unwrap())
+                .expect("a shelf body");
+            assert_eq!(parse_admit_receipt(body).unwrap().item_id, "one");
+        }
+        assert!(parse_admit_receipt(chunk).is_err());
     }
 
     #[test]
@@ -1251,34 +1266,6 @@ mod tests {
             }
         }
         assert_eq!(super::notice_code_for_error("custom error"), None);
-    }
-
-    #[test]
-    fn parse_recipe_response_accepts_null_error_and_rejects_real_failures() {
-        // Real POST /api/platform/shelf/jobs success payloads include `"error":null` on outcome.job
-        // and snapshot.running_jobs[], and may mention `"error"` inside generated result text.
-        assert!(super::parse_recipe_response(r#"{"ok":true,"error":null}"#).is_ok());
-        assert!(super::parse_recipe_response(
-            r#"{"job":{"job_id":"j1","status":"completed","error":null},"result":{"title":"fix \"error\" bug"},"snapshot":{"running_jobs":[{"job_id":"j2","error":null}]}}"#,
-        )
-        .is_ok());
-
-        assert_eq!(
-            super::parse_recipe_response(r#"{"error":"没有可用模型"}"#),
-            Err("没有可用模型".into())
-        );
-        assert_eq!(
-            super::parse_recipe_response(r#"{"job":{"status":"failed","error":"模型调用失败"}}"#),
-            Err("模型调用失败".into())
-        );
-        assert_eq!(
-            super::parse_recipe_response(r#"{"error":{"message":"bad request"}}"#),
-            Err("bad request".into())
-        );
-        assert!(super::parse_recipe_response(r#"{"ok":false,"error":null}"#).is_err());
-        let failed_job = r#"{"job":{"status":"failed","error":null}}"#;
-        assert!(super::parse_recipe_response(failed_job).is_err());
-        assert!(super::parse_recipe_response("not-json").is_err());
     }
 
     #[test]
@@ -1521,5 +1508,28 @@ mod tests {
             .is_err());
             assert!(!called);
         }
+    }
+
+    #[test]
+    fn pr26_c03_folder_entries_flags_nested_gnupg_as_sensitive() {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("clock")
+            .as_nanos();
+        let dir =
+            std::env::temp_dir().join(format!("molis-pr26-gnupg-{}-{nanos}", std::process::id()));
+        let gnupg = dir.join("backup").join(".gnupg");
+        std::fs::create_dir_all(&gnupg).expect("create .gnupg");
+        std::fs::write(gnupg.join("secring.gpg"), b"secret-ring").expect("write secring.gpg");
+        std::fs::write(gnupg.join("trustdb.gpg"), b"trust-db").expect("write trustdb.gpg");
+        let molis_home = std::path::Path::new("/tmp/molis-nonexistent-home-pr26");
+        let result = super::folder_entries(&dir, molis_home);
+        let _ = std::fs::remove_dir_all(&dir);
+        let (entries, has_sensitive) = result.expect("folder_entries succeeds");
+        assert_eq!(entries.len(), 2);
+        assert!(
+            has_sensitive,
+            "nested .gnupg folder must flag has_sensitive"
+        );
     }
 }

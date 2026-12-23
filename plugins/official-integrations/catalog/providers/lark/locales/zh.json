@@ -5,13 +5,12 @@
   "messages": {
     "lark.cli.note": "先运行 lark-cli config init 配置国际版 Lark 应用；CLI 只使用当前地区环境。",
     "lark.connection.auth-help": "Lark 国际版自建应用，格式 app_id:app_secret，与飞书凭据分开保存。导入正文需文档只读权限及文档共享，知识库链接还需知识库读取权限。Feed 拉会话另需 im 权限。",
-    "lark.connection.inbound": "Feed 拉会话；成果导入文档",
+    "lark.connection.inbound": "成果导入文档",
     "lark.connection.summary": "国际版 Lark 的消息与文档。",
     "lark.connection.token-label": "Lark 应用凭证",
     "lark.credential.app-id": "应用 ID",
     "lark.credential.app-secret": "应用密钥",
     "lark.guide.cli-link": "查看 Lark 官方 CLI",
-    "lark.guide.cli-note": "同一官方 CLI 支持 Lark 环境；Molis Work 的 Lark 连接暂未复用其登录。",
     "lark.guide.mcp-link": "查看 Lark 官方 MCP",
     "lark.guide.oauth-link": "查看 Lark 用户授权",
     "lark.guide.token-note": "国际版 Lark 自建应用需 app_id:app_secret。",
@@ -30,6 +29,19 @@
     "lark.message.reply": "回复Lark消息",
     "lark.message.reply.help": "回复指定的Lark消息。content 填写包含 text 字段的 JSON 字符串。",
     "lark.document.create": "新建Lark文档",
-    "lark.document.create.help": "按标题新建空白Lark文档，可以指定文件夹。"
+    "lark.document.create.help": "按标题新建空白Lark文档，可以指定文件夹。",
+    "lark.import.enter-document-s-https-url": "请输入文档的 HTTPS 链接。",
+    "lark.import.error.unsafe-link": "请使用文档的 HTTPS 链接，链接里不要包含账号、密码或自定义端口。",
+    "lark.import.error.source-mismatch": "所选来源无法导入这个链接。请核对来源，直接粘贴文档链接。",
+    "lark.import.error.read-permission": "这次没能读取文档。请检查应用的读取权限，并确认文档已共享给它。",
+    "lark.import.error.not-found": "找不到这份文档，或当前账号无权读取。请核对链接和共享设置。",
+    "lark.import.document-tool-not-connected-yet-connect-capabilities-connections": "还没连接这个文档工具。先到「设置 › 外部连接」完成连接，再回来导入。",
+    "lark.import.error.app-credentials": "应用连接失败。请在外部连接里核对所选服务和应用凭据，再重新连接。",
+    "lark.import.error.too-large": "文档超过了 {limit} MB 的导入上限。请拆分后分别导入。",
+    "lark.import.error.network": "没能连上文档服务，请检查网络后重试。",
+    "lark.import.error.empty": "没有读到可导入的正文，请检查文档内容和读取权限。",
+    "lark.import.error.unsupported": "暂时无法直接导入这类文档。请先导出为 Markdown、纯文本或 HTML 文件，再导入。",
+    "lark.does.things": "聊天和文档",
+    "lark.does.writes": "发消息、回复、建文档"
   }
 }

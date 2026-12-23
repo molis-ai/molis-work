@@ -72,13 +72,21 @@ test("Local Host discovers one runtime and serializes the actions called through
   assert.equal(closeCount, 1);
 });
 
+/** The registry refuses the declaration (`actions.definition_invalid`); the problems it found ride in `cause`, one of which names this capability's operation. */
+const refusesWait = (capability: string) => (error: unknown) => {
+  const { code, cause } = error as { code?: string; cause?: unknown };
+  assert.equal(code, "actions.definition_invalid");
+  assert.ok(Array.isArray(cause) && cause.some(problem => typeof problem === "string" && problem.includes(capability) && /operation does not match kind|operation must be query or command/.test(problem)), String(cause));
+  return true;
+};
+
 test("RAC-186 no capability is a wait: the registry refuses one, and a caller cannot claim a wait for a command", async () => {
   // Following a live round is a query declared concurrent (R8 batch 4), which runs beside the queue as the next tests show.
   const bump = hostAction<void, number>("test.bump", "command");
   const host = new LocalHost<{ value: number }>({ instanceId: "wait-host", runtimeFactory: { open: () => ({ value: 0 }), close: () => {} } });
   // Object.assign keeps the declared type while the value claims an operation the type no longer has.
   const follow = Object.assign(hostAction<void, string>("test.follow", "query"), { operation: "wait" });
-  assert.throws(() => host.registerAction(follow, () => "never"), /operation 与 kind 不一致|operation 必须是 query 或 command/);
+  assert.throws(() => host.registerAction(follow, () => "never"), refusesWait("test.follow"));
   host.registerAction(bump, runtime => ++runtime.value);
   const client = hostOwnClient(host, { project_id: "p", storage_key: "memory:p" });
   // The registered operation decides: what the caller's copy says is not read, so the claim changes nothing.
@@ -119,7 +127,7 @@ test("no action can be declared as a wait", async () => {
   const declared = Object.assign({ capability_id: "test.transport.declared", operation: "query",
     action: { title: "跟随", description: "等下一轮", kind: "operation", effect: "local_write", scope: "project", audiences: ["user", "mcp"], permissions: [], subject_kinds: [],
       input_schema: { type: "object" }, output_schema: { type: "string" } } } as ActionDefinition<Record<string, never>, string>, { operation: "wait" });
-  assert.throws(() => host.registerAction(declared, () => "never"), /operation 与 kind 不一致|operation 必须是 query 或 command/, "an action is a query or a command, never a wait");
+  assert.throws(() => host.registerAction(declared, () => "never"), refusesWait("test.transport.declared"), "an action is a query or a command, never a wait");
   const caller: ActionCallContext = { actor_id: "alice", project_id: "p", audience: "mcp", principal: { kind: "mcp_client", client_id: "alice" }, permissions: [] };
   await assert.rejects(host.actionClient({ project_id: "p", storage_key: "memory:p" }).invoke(caller, declared, {}), { code: "actions.missing" }, "nothing was registered");
   await host.close();
@@ -227,7 +235,7 @@ test("CLI snapshot, MCP intent, and Workbench-style client share one writer and 
   try {
     await assert.rejects(
       () => runV1Cli(["create-goal", "--db", databasePath, "--json", JSON.stringify(intent)], { localHost: host }),
-      /未知 V1 operation: create-goal/,
+      { code: "actions.input_invalid", text_key: "workbench.cli.protocol-unknown-op", text_args: { operation: "create-goal" } },
     );
 
     const reference = molisWorkHostProjectReference({ databasePath, projectId });

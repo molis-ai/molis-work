@@ -9,7 +9,7 @@ import {
   type ObservationSettingsView,
   type ObservationUses,
 } from "@molis-ai/molis-work-contracts/services/observation";
-import { currentObservationSource } from "./source-scope.js";
+import { currentObservationSource } from "./records.js";
 
 const SETTINGS_STATE_KEY = "settings";
 const DEFAULT_EVALUATION_RETENTION_DAYS = OBSERVATION_RETENTION_NEEDS.evaluation_samples;
@@ -21,6 +21,7 @@ export interface StoredObservationSettings {
     readonly assistant: boolean;
     readonly evaluation: boolean;
     readonly export: boolean;
+    readonly statistics: boolean;
   };
   readonly retention_mode: ObservationRetentionMode;
   readonly space_reminder_bytes: number | null;
@@ -35,7 +36,7 @@ export const DEFAULT_RETENTION_MODE: ObservationRetentionMode = "90";
 
 const DEFAULT_STORED_SETTINGS: StoredObservationSettings = {
   paused: false,
-  uses: { assistant: true, evaluation: true, export: false },
+  uses: { assistant: true, evaluation: true, export: false, statistics: false },
   retention_mode: DEFAULT_RETENTION_MODE,
   space_reminder_bytes: null,
 };
@@ -54,6 +55,8 @@ export function readStoredSettings(db: DatabaseSync): StoredObservationSettings 
       assistant: parsed.uses?.assistant !== false,
       evaluation: parsed.uses?.evaluation !== false,
       export: parsed.uses?.export === true,
+      // Counted only with the person's own yes (75-A): anything but an explicit `true` is off.
+      statistics: parsed.uses?.statistics === true,
     },
     retention_mode: mode,
     space_reminder_bytes: typeof parsed.space_reminder_bytes === "number" && parsed.space_reminder_bytes >= 0
@@ -79,16 +82,18 @@ export function preferenceLayer(db: DatabaseSync, preference: Preference): { exp
   return { explicit, revision: 0 };
 }
 
+export function setWriterState(db: DatabaseSync, key: string, value: string): void {
+  db.prepare("INSERT INTO writer_state (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value").run(key, value);
+}
+
 export function writeStoredSettings(db: DatabaseSync, settings: StoredObservationSettings, changes: Partial<Record<Preference, boolean>> = {}): void {
   for (const preference of ["retention", "space-reminder"] as const) {
     const layer = preferenceLayer(db, preference);
     const explicit = changes[preference];
     if (explicit !== undefined || !layer.explicit && layer.revision === 0)
-      db.prepare("INSERT INTO writer_state (key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value")
-        .run("settings." + preference + "-layer", JSON.stringify(explicit === undefined ? layer : { explicit, revision: layer.revision + 1 }));
+      setWriterState(db, "settings." + preference + "-layer", JSON.stringify(explicit === undefined ? layer : { explicit, revision: layer.revision + 1 }));
   }
-  db.prepare("INSERT INTO writer_state (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value")
-    .run(SETTINGS_STATE_KEY, JSON.stringify(settings));
+  setWriterState(db, SETTINGS_STATE_KEY, JSON.stringify(settings));
 }
 
 export function usesViewOf(stored: StoredObservationSettings): ObservationUses {
@@ -97,21 +102,20 @@ export function usesViewOf(stored: StoredObservationSettings): ObservationUses {
     assistant: stored.uses.assistant,
     evaluation: stored.uses.evaluation,
     export: stored.uses.export,
-    upload: false,
+    statistics: stored.uses.statistics,
   };
 }
 
-export function retentionDaysOf(mode: ObservationRetentionMode): number | null {
-  switch (mode) {
-    case "365": return 365;
-    case "180": return 180;
-    case "90": return 90;
-    case "30": return 30;
-    case "keep":
-    case "manual":
-      return null;
-  }
-}
+const RETENTION_DAYS: Record<ObservationRetentionMode, number | null> = {
+  "365": 365,
+  "180": 180,
+  "90": 90,
+  "30": 30,
+  keep: null,
+  manual: null,
+};
+
+export const retentionDaysOf = (mode: ObservationRetentionMode): number | null => RETENTION_DAYS[mode];
 
 function retentionRequirementsOf(mode: ObservationRetentionMode): {
   readonly requirements: readonly ObservationRetentionRequirement[];
@@ -182,6 +186,7 @@ export function recordingStateOf(
 export function settingsViewOf(
   db: DatabaseSync,
   stored: StoredObservationSettings,
+  readable: ReadonlySet<string> | undefined,
   evaluationHolds: ObservationSettingsView["evaluation_holds"] = {
     count: 0,
     bytes: 0,
@@ -192,6 +197,7 @@ export function settingsViewOf(
   return {
     recording: recordingStateOf(db, stored),
     uses: usesViewOf(stored),
+    statistics_projects: stored.uses.statistics && readable ? [...readable].sort() : [],
     retention: {
       mode: stored.retention_mode,
       requirements,

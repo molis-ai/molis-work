@@ -1,3 +1,4 @@
+import { createAssistantCodeGrow } from "../../scripts/client/assistant-code-grow.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 /**
  * The component board's conditions frame (apps/workbench/src/condition-frame.ts, specs/visual-ui-experience VUX-39): what the
@@ -8,23 +9,19 @@ import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
  */
 type Follower = { readonly state: string; pin(): void; toLatest(): void };
 type PagePrograms = {
-  molisBoardCodeGrow?: CodeGrow;
   molisCopy?: (button: HTMLElement, source: () => string | Promise<string>, labels?: { done?: string; failed?: string }) => Promise<boolean>;
   molisFollow?: (scroller: HTMLElement, options?: { onChange?: (state: string) => void }) => Follower;
-  molisStreamText?: (container: HTMLElement, html: string, options?: { reveal?: boolean; grow?: (kept: Element, next: Element) => boolean }) => unknown;
+  molisStreamText?: (container: HTMLElement, html: string, options?: { reveal?: boolean; grow?: ReturnType<typeof createAssistantCodeGrow>["growCode"] }) => unknown;
   molisShowMore?: (list: HTMLElement, options: { key: string; label: string; limit?: number; keep?: string }) => void;
 };
 type Frame = { steps: string[]; reply: string; copy: "ok" | "fail"; pace: number };
-/** The island's own code-figure program (`createAssistantCodeGrow`), which the page carries as written (condition-frame.ts). */
-type CodeGrow = (text: typeof uiText.text) => { bindMore(figure: HTMLElement): void; growCode(kept: Element, next: Element): boolean; paint(figure: HTMLElement): void };
-
 const page = window as Window & PagePrograms;
 const one = <T extends Element = HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
 
 const S = JSON.parse(one("#mw-cond-data").textContent ?? "{}") as Frame;
 const reply = one("[data-cond-reply]"), thread = one("[data-cond-thread]"), latest = one("[data-cond-latest]");
 const status = one("[data-cond-state]"), stop = one<HTMLButtonElement>("[data-cond-stop]");
-const code = page.molisBoardCodeGrow!(uiText.text);
+const code = createAssistantCodeGrow(uiText.text);
 
 const source = (read: () => string) => S.copy === "fail" ? () => Promise.reject(new Error("simulated")) : read;
 const copyFrom = (button: HTMLElement, read: () => string) => page.molisCopy?.(button, source(read), { done: uiText.text("workbench.conditions-frame.copied"), failed: uiText.text("workbench.conditions-frame.could-not-copy") });
@@ -32,8 +29,8 @@ const bindText = (root: HTMLElement) => root.querySelectorAll<HTMLElement>(".ass
   figure.dataset.bound = "";
   const copy = figure.querySelector<HTMLElement>(".assistant-code-copy")!;
   copy.addEventListener("click", () => { void copyFrom(copy, () => figure.dataset.code ?? ""); });
-  code.bindMore(figure);
-  if (figure.dataset.paint) code.paint(figure);
+  code.bindMore(figure as unknown as Parameters<typeof code.bindMore>[0]);
+  if (figure.dataset.paint) code.paint(figure as unknown as Parameters<typeof code.paint>[0]);
 });
 const follow = page.molisFollow?.(thread, { onChange: (state) => { if (state === "following") latest.hidden = true; } });
 const show = (html: string, reveal: boolean) => {

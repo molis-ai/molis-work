@@ -1,26 +1,17 @@
 import type { ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { FeedOutRuleMatch, FeedOutRuleWrite } from "./action-schema.js";
+import type { FeedOutRuleMatch, FeedOutRuleWrite } from "./page-schema.js";
 import type { PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { cursorPair, pageOf, pageSize } from "./pagination.js";
+import { cursorPair, pageOf, pageSize } from "./page-schema.js";
 import { actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { feedErrors } from "./contract/feed.js";
 import type { ArtifactJsonValue } from "@molis-ai/molis-work-contracts/modules/artifacts";
-import type { PluginArtifactWriter } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
 import type { FeedItemRecord, FeedOutRuleRecord } from "./projection.js";
 import type { FeedSql } from "./store/sql.js";
 
-import { FEED_CAPTURE_ARTIFACT_TYPE_ID, FEED_CAPTURE_SCHEMA_VERSION } from "./identity.js";
-export { FEED_CAPTURE_ARTIFACT_TYPE_ID, FEED_CAPTURE_SCHEMA_VERSION } from "./identity.js";
-
-/**
- * Where Feed pins what its out rules capture: `capture` runs `write` with the 成果库 inside Feed's current write transaction
- * (`services.artifacts.join`), so a capture is committed with its item or rolled back with it. The platform stamps the producer
- * (Feed's Manifest) and the author (the original caller); Feed names neither.
- */
-export interface FeedArtifactProducer {
-  capture<T>(projectId: string, write: (writer: PluginArtifactWriter) => T): T;
-}
+import { FEED_CAPTURE_ARTIFACT_TYPE_ID, FEED_CAPTURE_SCHEMA_VERSION } from "./constants.js";
+export { FEED_CAPTURE_ARTIFACT_TYPE_ID, FEED_CAPTURE_SCHEMA_VERSION } from "./constants.js";
 
 export type FeedOutRulePatch = Partial<Omit<FeedOutRuleWrite, "judgment"> & Pick<FeedOutRuleRecord, "judgment">>;
 
@@ -43,10 +34,6 @@ export const FEED_OUT_RULES_SCHEMA_SQL = `
     CREATE INDEX IF NOT EXISTS feed_out_rules_project_enabled_idx
       ON feed_out_rules(enabled, created_at, rule_id);
 `;
-
-export function feedCaptureArtifactId(itemId: string, ruleId: string): string {
-  return `feed-capture:${itemId}:${ruleId}`;
-}
 
 export class FeedOutRuleStore {
   /** The table is already there: the platform made it when the project's library opened with Feed. */
@@ -73,7 +60,7 @@ export class FeedOutRuleStore {
 
   get(projectId: string, ruleId: string): FeedOutRuleRecord {
     const row = this.db.get("SELECT * FROM feed_out_rules WHERE rule_id = ?", ruleId) as Row | undefined;
-    if (!row) throw feedErrors.out_rule_not_found("找不到这条捕捉规则");
+    if (!row) throw feedErrors.out_rule_not_found("Capture rule not found", { key: "feed.factory.original-capture-rule-doesn-t-exist-may-have" });
     return mapOutRule(row, projectId);
   }
 
@@ -135,7 +122,7 @@ export class FeedOutRuleStore {
     `,
     next.name, next.enabled ? 1 : 0, JSON.stringify(next.match), next.updated_at, next.admission, next.judgment ? JSON.stringify(next.judgment) : null, next.revision,
     next.rule_id, expectedRevision ?? null, expectedRevision ?? null);
-    if (!result.changes) throw feedErrors.revision_conflict("规则已变化，请刷新后再保存");
+    if (!result.changes) throw feedErrors.revision_conflict("Capture rule changed before save", { key: "feed.error.rule-changed" });
     if (formerSource && formerSource !== next.match.source_id) this.db.changed?.("source", formerSource, ["self"]);
     this.changed(next);
     return next;
@@ -181,32 +168,13 @@ function feedCapturePayload(item: FeedItemRecord): ArtifactJsonValue {
   };
 }
 
-function registerFeedCaptureVersion(
-  artifacts: PluginArtifactWriter,
-  item: FeedItemRecord,
-  rule: FeedOutRuleRecord,
-): void {
-  const artifactId = feedCaptureArtifactId(item.item_id, rule.rule_id);
-  const payload = feedCapturePayload(item);
-  const revision = createHash("sha256").update(JSON.stringify(payload)).digest("hex").slice(0, 16);
-  const latest = artifacts.head(artifactId);
-  // The pinned revision describes the captured content across producer upgrades.
-  if (latest?.origin_revision === revision) return;
-
-  artifacts.publish({
-    artifact_id: artifactId,
-    version: (latest?.version ?? 0) + 1,
-    artifact_type_id: FEED_CAPTURE_ARTIFACT_TYPE_ID,
-    schema_version: FEED_CAPTURE_SCHEMA_VERSION,
-    content: { kind: "inline", payload },
-    metadata: {
-      feed_item_id: item.item_id,
-      rule_id: rule.rule_id,
-    },
-    origin: { kind: "pinned", subject: { kind: "feed_item", id: item.item_id }, revision },
-    title: item.title || artifactId, media_type: "application/json",
-    supersedes_version: latest?.version ?? null,
-  });
+/**
+ * Keeps an item as its capture rules found it, as a fixed version of the item in Feed's own library. The words decide the version: two rules
+ * that match one message keep it once, and a message pulled again unchanged keeps nothing new.
+ */
+export async function captureFeedItem(versions: Pick<PluginFixedVersionsClient, "fix">, item: FeedItemRecord): Promise<void> {
+  await versions.fix({ object_kind: "feed_item", object_id: item.item_id, artifact_type_id: FEED_CAPTURE_ARTIFACT_TYPE_ID,
+    schema_version: FEED_CAPTURE_SCHEMA_VERSION, title: item.title || item.item_id, content: { json: feedCapturePayload(item) } });
 }
 
 /**
@@ -231,28 +199,13 @@ export function throwIfCallRefused(error: unknown): void {
 /**
  * The code Feed records as the item's `artifact_out_failed` for a capture that failed, as on main: the error's own code, or
  * `feed_artifact_register_failed` for one without (a TypeError of the content, a SQLite error), so an item that cannot be captured does not
- * hold back its batch on every retry. A refusal of the call itself is not a failed capture: it is thrown again (`throwIfCallRefused`),
- * and the whole commit is rolled back with the item.
+ * hold back its batch on every retry. A refusal of the call itself is not a failed capture: it is thrown again (`throwIfCallRefused`);
+ * the item, committed before the capture, stays, and no version is kept for it.
  */
 export function feedCaptureFailure(error: unknown): string {
   throwIfCallRefused(error);
   const code = error && typeof error === "object" && "code" in error && typeof error.code === "string" ? error.code : "";
   return code || "feed_artifact_register_failed";
-}
-
-/** Pins each matched rule's capture in `writer`; a rule whose capture failed is listed with its code (`feedCaptureFailure`). */
-export function captureFeedRules(writer: PluginArtifactWriter, item: FeedItemRecord, rules: readonly FeedOutRuleRecord[]): { failedRuleIds: string[]; errorCodes: string[] } {
-  const failedRuleIds: string[] = [];
-  const errorCodes: string[] = [];
-  for (const rule of rules) {
-    try {
-      registerFeedCaptureVersion(writer, item, rule);
-    } catch (error) {
-      errorCodes.push(feedCaptureFailure(error));
-      failedRuleIds.push(rule.rule_id);
-    }
-  }
-  return { failedRuleIds, errorCodes };
 }
 
 const requestMatch = (body: Readonly<Record<string, unknown>>): FeedOutRuleMatch => ({
@@ -286,13 +239,13 @@ export function parseFeedOutRulePatch(body: Readonly<Record<string, unknown>>): 
 function normalizeAdmission(value: unknown): "suggest" | "inbox" {
   if (value === undefined || value === "suggest") return "suggest";
   if (value === "inbox") return "inbox";
-  throw feedErrors.out_rule_invalid("请选择仅建议或自动加入 Inbox");
+  throw feedErrors.out_rule_invalid("Invalid capture rule admission mode", { key: "feed.error.rule-admission" });
 }
 
 function normalizeName(value: string): string {
   const name = value.trim();
   if (!name) {
-    throw feedErrors.out_rule_invalid("请填写规则名称");
+    throw feedErrors.out_rule_invalid("Capture rule needs a name", { key: "feed.error.rule-name-required" });
   }
   return name;
 }
@@ -302,7 +255,7 @@ function normalizeMatch(match: FeedOutRuleMatch): FeedOutRuleMatch {
   const sourceId = match.source_id?.trim() ?? "";
   const sourceKind = match.source_kind?.trim() ?? "";
   if (!contains && !sourceId && !sourceKind) {
-    throw feedErrors.out_rule_invalid("请填写包含关键字，或选择来源过滤");
+    throw feedErrors.out_rule_invalid("Capture rule needs a keyword or source filter", { key: "feed.error.rule-filter-required" });
   }
   return {
     ...(contains ? { contains } : {}),

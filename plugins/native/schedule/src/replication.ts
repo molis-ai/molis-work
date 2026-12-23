@@ -1,44 +1,81 @@
+import { assertJsonMatches, definePluginSyncErrors, isIsoTimestamp, isTimeZone, mergeOwnFields, recurrenceProblem, recurrenceTimingSchema, splitFields, sqlPlaceholders, type RecurrenceTiming } from "@molis-ai/molis-work-plugin-sdk";
 import { exceedsCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
-import { syncError } from './sync-errors.js';
+import type { JsonSchema } from "@molis-ai/molis-work-contracts/platform/json";
 import type { PluginSyncCollectionDefinition } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
 
-const TASK_COLUMNS = [
-  "task_id", "title", "instructions", "hour", "minute", "notify_important",
-  "enabled", "unread", "last_run_at", "last_error", "created_at", "updated_at",
-  "repeat", "run_at", "subject_kind", "subject_id",
-] as const;
+const syncError = definePluginSyncErrors("schedule", {
+  "schedule.error.sync_record_invalid": "schedule.error.sync-record-invalid",
+  "schedule.error.sync_task_active": "schedule.error.sync-task-active",
+} as const);
+
+const TASK_COLUMNS = ["task_id", "title", "instructions", "run_at", "repeat", "subject_kind", "subject_id", "enabled", "created_at", "updated_at"] as const;
 type Row = Record<string, unknown>;
 
 function invalid(): never {
   throw syncError("invalid", "schedule.error.sync_record_invalid");
 }
-function record(value: unknown): Row {
-  if (!value || typeof value !== "object" || Array.isArray(value)) invalid();
-  return value as Row;
+function requiredSplit<F extends string>(value: unknown, fields: readonly F[]): { fields: Record<F, unknown>; rest: Record<string, unknown> } {
+  const split = splitFields(value, fields, invalid);
+  for (const field of fields) if (!Object.hasOwn(split.fields, field)) invalid();
+  return split as { fields: Record<F, unknown>; rest: Record<string, unknown> };
 }
-function exact(value: Row, fields: readonly string[]): void {
-  if (Object.keys(value).length !== fields.length || fields.some(field => !Object.hasOwn(value, field))) invalid();
+type ScheduleExtras = {
+  envelope?: Record<string, unknown>;
+  project?: Record<string, unknown>;
+  task?: Record<string, unknown>;
+};
+function withExtras(value: { format: number; spaceId: string; project: Record<string, unknown>; task: Record<string, unknown> }, extras: ScheduleExtras | undefined) {
+  if (!extras) return value;
+  return mergeOwnFields(extras.envelope, {
+    format: value.format,
+    spaceId: value.spaceId,
+    project: mergeOwnFields(extras.project, value.project),
+    task: mergeOwnFields(extras.task, value.task),
+  });
 }
 function str(value: unknown, max: number, nullable = false): boolean {
   return nullable && value === null || typeof value === "string" && !exceedsCharacters(value, max);
 }
 function date(value: unknown, nullable = false): boolean {
-  return nullable && value === null || typeof value === "string" && Number.isFinite(Date.parse(value));
+  return nullable && value === null || isIsoTimestamp(value);
 }
-function validateTask(value: unknown, taskId: string): Row {
-  const row = record(value);
-  exact(row, TASK_COLUMNS);
+/** The stored text of a repeat rule another device sent: one this device could wait for. */
+function isTiming(value: unknown): boolean {
+  if (typeof value !== "string") return false;
+  let timing: unknown;
+  try { timing = JSON.parse(value); } catch { return false; }
+  assertJsonMatches(recurrenceTimingSchema as unknown as JsonSchema, timing, invalid);
+  const { rule, start, time, time_zone } = timing as RecurrenceTiming;
+  return recurrenceProblem(rule, start) === null && /^([01]\d|2[0-3]):[0-5]\d$/u.test(time) && (time_zone === null || isTimeZone(time_zone));
+}
+function validateTask(value: unknown, taskId: string): { task: Row; rest: Record<string, unknown> } {
+  const { fields: row, rest } = requiredSplit(value, TASK_COLUMNS);
   if (row.task_id !== taskId || typeof row.title !== "string" || !row.title.trim()
     || typeof row.instructions !== "string" || !row.instructions.trim()
-    || !Number.isInteger(row.hour) || Number(row.hour) < 0 || Number(row.hour) > 23
-    || !Number.isInteger(row.minute) || Number(row.minute) < 0 || Number(row.minute) > 59
-    || !["notify_important", "enabled", "unread"].every(key => row[key] === 0 || row[key] === 1)
-    || !date(row.last_run_at, true) || !str(row.last_error, 10_000, true)
+    || row.enabled !== 0 && row.enabled !== 1
     || !date(row.created_at) || !date(row.updated_at)
-    || !(row.repeat === "daily" && row.run_at === null || row.repeat === "none" && date(row.run_at))
+    || !(row.repeat === null ? date(row.run_at) : row.run_at === null && isTiming(row.repeat))
     || !str(row.subject_kind, 100, true) || !str(row.subject_id, 400, true)
     || (row.subject_kind === null) !== (row.subject_id === null)) invalid();
-  return row;
+  return { task: row, rest };
+}
+function parseWire(value: unknown, taskId: string, spaceId: string, projectId: string) {
+  const wireSplit = requiredSplit(value, ["format", "spaceId", "project", "task"]);
+  const wire = wireSplit.fields;
+  const projectSplit = requiredSplit(wire.project, ["id", "title"]);
+  const project = projectSplit.fields;
+  if (wire.format !== 1 || wire.spaceId !== spaceId || project.id !== projectId
+    || typeof project.title !== "string" || !project.title.trim()) invalid();
+  const { task, rest: taskRest } = validateTask(wire.task, taskId);
+  const extras: ScheduleExtras = {};
+  if (Object.keys(wireSplit.rest).length) extras.envelope = wireSplit.rest;
+  if (Object.keys(projectSplit.rest).length) extras.project = projectSplit.rest;
+  if (Object.keys(taskRest).length) extras.task = taskRest;
+  return {
+    project: { id: project.id, title: project.title },
+    task,
+    extras: Object.keys(extras).length ? extras : undefined,
+  };
 }
 export function scheduleCollection(projectId: string): PluginSyncCollectionDefinition {
  return {statusScope: "library", tracking:scheduleTracking,create(db, context) {
@@ -56,37 +93,37 @@ export function scheduleCollection(projectId: string): PluginSyncCollectionDefin
     belongsToProject(key, target) { keyId(key); return projectId === target; },
     read(key) {
       const id = keyId(key);
-      const source = db.prepare("SELECT * FROM schedule_conversation_tasks WHERE task_id=?").get(id) as Row | undefined;
+      const source = db.prepare("SELECT * FROM schedule_tasks WHERE task_id=?").get(id) as Row | undefined;
       if (!source) return null;
       const task = Object.fromEntries(TASK_COLUMNS.map(column => [column, source[column]]));
       validateTask(task, id);
-      // The run transcript (`schedule_conversation_turns`) stays on this device: decision 84 R-02/M-03 deletes it in 125-4.
       const value = { format: 1, spaceId: context.spaceId, project: { id: projectId, title: context.project(projectId).title }, task };
       return value;
     },
+    readReceived(key, value) {
+      const { project, task, extras } = parseWire(value, keyId(key), context.spaceId, projectId);
+      return withExtras({ format: 1, spaceId: context.spaceId, project, task }, extras);
+    },
+    extractExtras(key, value) {
+      return parseWire(value, keyId(key), context.spaceId, projectId).extras as Record<string, unknown> | undefined;
+    },
+    mergeExtras(_key, value, extras) {
+      return withExtras(value as { format: number; spaceId: string; project: Record<string, unknown>; task: Record<string, unknown> }, extras as ScheduleExtras);
+    },
     apply(key, value) {
       const id = keyId(key);
-      const current = db.prepare("SELECT enabled,job_id FROM schedule_conversation_tasks WHERE task_id=?").get(id) as Row | undefined;
-      if (current?.enabled === 1 && current.job_id) {
-        throw syncError("busy", "schedule.error.sync_task_active");
-      }
+      // A task this device is waiting for is never changed under it: the person turns it off here first.
+      if ((db.prepare("SELECT enabled FROM schedule_tasks WHERE task_id=?").get(id) as Row | undefined)?.enabled === 1) throw syncError("busy", "schedule.error.sync_task_active");
       if (value === null) {
-        db.prepare("DELETE FROM schedule_conversation_turns WHERE task_id=?").run(id);
-        db.prepare("DELETE FROM schedule_conversation_tasks WHERE task_id=?").run(id);
+        db.prepare("DELETE FROM schedule_runs WHERE timer_id=?").run(id);
+        db.prepare("DELETE FROM schedule_tasks WHERE task_id=?").run(id);
         return;
       }
-      const wire = record(value);
-      exact(wire, ["format", "spaceId", "project", "task"]);
-      const project = record(wire.project);
-      exact(project, ["id", "title"]);
-      if (wire.format !== 1 || wire.spaceId !== context.spaceId || project.id !== projectId
-        || typeof project.title !== "string" || !project.title.trim()) invalid();
-      const task = validateTask(wire.task, id);
-      const columns = [...TASK_COLUMNS, "job_id"];
-      const values = [...TASK_COLUMNS.map(column => column === "enabled" ? 0 : task[column] as string|number|null), null];
-      db.prepare(`INSERT INTO schedule_conversation_tasks (${columns.join(",")}) VALUES (${columns.map(() => "?").join(",")})
-        ON CONFLICT(task_id) DO UPDATE SET ${columns.filter(column => column !== "task_id").map(column => `${column}=excluded.${column}`).join(",")}`)
-        .run(...values);
+      const { task } = parseWire(value, id, context.spaceId, projectId);
+      // It arrives turned off: which computer carries it out is the person's to say, and two would do it twice.
+      db.prepare(`INSERT INTO schedule_tasks (${TASK_COLUMNS.join(",")}) VALUES (${sqlPlaceholders(TASK_COLUMNS.length)})
+        ON CONFLICT(task_id) DO UPDATE SET ${TASK_COLUMNS.filter(column => column !== "task_id").map(column => `${column}=excluded.${column}`).join(",")}`)
+        .run(...TASK_COLUMNS.map(column => column === "enabled" ? 0 : task[column] as string | null));
       context.authorize();
     },
   };
@@ -94,5 +131,5 @@ export function scheduleCollection(projectId: string): PluginSyncCollectionDefin
 }
 
 export const scheduleTracking: PluginSyncCollectionDefinition["tracking"] = [
-   {table:"schedule_conversation_tasks",key:[{scope:'projectId'},{literal:"schedule_task"},{column:"task_id"}],updateAny:[{changed:[...TASK_COLUMNS]}]},
+   {table:"schedule_tasks",key:[{scope:'projectId'},{literal:"schedule_task"},{column:"task_id"}],updateAny:[{changed:[...TASK_COLUMNS]}]},
 ];

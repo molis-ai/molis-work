@@ -1,10 +1,10 @@
-import { catalogLabels, materialLabel, methodLabel } from "../../material-labels.js";
+import { catalogLabels, materialLabels, methodLabel } from "../../words.js";
 import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { format, listArg, icon, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { codingUsageSummary } from "../../usage.js";
+import { codingUsageSummary } from "../../words.js";
 import { el } from "../dom.js";
 import { phaseRing } from "./helpers.js";
-import { status } from "./request.js";
+import { status } from "./helpers.js";
 import type { Page } from "./page.js";
 import type { FrozenSetup, RunView } from "./shapes.js";
 
@@ -28,14 +28,15 @@ function factsOf(page: Page, run: RunView): { values: Fact[]; unused: string[] }
   if (f.character) values.push([uiText.text("coding.facts.character"), f.character.title], [uiText.text("coding.facts.host-tools"), format.list.text(f.host_tools ?? []) || uiText.text("coding.facts.no-host-tools")]);
   else unused.push(uiText.text("coding.attach.character"));
   // Each piece with the version this round read; a round from before that was kept says so rather than guessing from the file now.
-  if (f.text_materials.length) values.push([uiText.text("coding.facts.materials"), format.list.text(f.text_materials.map(material => {
-    if (material.source_version_uuid !== undefined) return material.title || uiText.text("coding.turn.material");
-    const name = materialLabel(material) || material.material_id;
+  const labels = materialLabels(f.text_materials);
+  if (f.text_materials.length) values.push([uiText.text("coding.facts.materials"), format.list.text(f.text_materials.map((material, at) => {
+    if (material.source_version_uuid !== undefined) return labels[at] || uiText.text("coding.turn.material");
+    const name = labels[at] || material.material_id;
     return material.read_revision ? uiText.text("coding.facts.material-read", { name, version: material.read_revision.startsWith("size:") ? material.read_revision : material.read_revision.slice(0, 12) })
       : uiText.text("coding.facts.material-unrecorded", { name });
   }))]);
   else unused.push(uiText.text("coding.attach.material"));
-  if (f.compaction) values.push([uiText.text("coding.facts.compaction"), uiText.text("coding.facts.compaction-value", { tokens: f.compaction.above_tokens, version: f.compaction.version })]);
+  if (f.compaction) values.push([uiText.text("coding.facts.compaction"), uiText.text("coding.facts.compaction-value", { tokens: f.compaction.above_tokens })]);
   if (!run.usage.compaction && run.activity.some(item => item.name === "compaction")) values.push([uiText.text("coding.facts.usage-scope"), uiText.text("coding.facts.usage-scope-value")]);
   return { values, unused };
 }
@@ -81,9 +82,11 @@ export function renderFacts(page: Page, all: readonly RunView[]) {
     result.dataset.content = key;
   }
   const next = run.ref.run_id + ":" + run.phase + ":" + run.stop_reason;
-  // The round's own footer shows its live state and outcome; this line only carries a failure worth reading twice.
+  // The round's own footer shows its live state and outcome; this line only carries a failure worth reading twice, in words read from
+  // the run's structured facts (its `stop_reason` is for developers).
   if (s.statusKey !== next) {
     s.statusKey = next;
-    status(page, run.phase === "failed" ? run.stop_reason || s.phases.failed || "" : "", run.phase === "failed");
+    const explained = run.phase === "failed" ? page.refs.timeline.explainFailure(run) : null;
+    status(page, run.phase === "failed" ? explained?.title || s.phases.failed || "" : "", run.phase === "failed");
   }
 }

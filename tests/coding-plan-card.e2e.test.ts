@@ -6,7 +6,7 @@ import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { openCoding } from "./fixtures/coding-browser.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
 import { cogniaModelResponse, planningResponse } from "./fixtures/cognia-model-response.js";
-import { asideReply } from "./fixtures/ending-review.js";
+import { asideReply } from "./fixtures/background-calls.js";
 import { until } from "./fixtures/prologue-reviewed-tool.js";
 
 test("Coding draws the plan the round submitted and keeps an identical JSON example in the conversation", { timeout: 180_000 }, async t => {

@@ -5,16 +5,27 @@
 
 /** Prepare a reader for local calendar parts in a zone, with midnight at hour 00. */
 export function zonedParts(timeZone: string | undefined, { seconds, shortOffset }: { seconds?: boolean; shortOffset?: boolean } = {}) {
-  const format = new Intl.DateTimeFormat("en-US", { timeZone, hourCycle: "h23", year: "numeric", month: "2-digit",
+  const format = new Intl.DateTimeFormat("en-CA", { timeZone, hourCycle: "h23", year: "numeric", month: "2-digit",
     day: "2-digit", hour: "2-digit", minute: "2-digit", ...(seconds ? { second: "2-digit" } : {}),
     ...(shortOffset ? { timeZoneName: "shortOffset" } : {}) });
   return (at: number | Date): Record<string, string> => Object.fromEntries(format.formatToParts(at).map(part => [part.type, part.value]));
 }
 
-/** A zone accepted by this runtime's Intl implementation. The caller decides how to handle missing input. */
+/** More names than Intl knows zones; a plugin's own spellings of them (any case, any offset) can still be more, so the set starts over when full. */
+const KNOWN_ZONES_LIMIT = 1_024;
+const knownZones = new Set<string>();
+
+/**
+ * A zone accepted by this runtime's Intl implementation. The caller decides how to handle missing input. Building a formatter is the only way to
+ * ask and is slow, and the answer never changes while the process runs, so accepted names are remembered; a refused one is asked again.
+ */
 export function isTimeZone(value: string): boolean {
-  try { new Intl.DateTimeFormat("en", { timeZone: value }); return true; }
+  if (knownZones.has(value)) return true;
+  try { new Intl.DateTimeFormat("en", { timeZone: value }); }
   catch { return false; }
+  if (knownZones.size >= KNOWN_ZONES_LIMIT) knownZones.clear();
+  knownZones.add(value);
+  return true;
 }
 
 /** A moment's wall clock in a zone (the process's own when none is set): its day, its time and the zone's offset. */

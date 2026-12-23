@@ -16,7 +16,7 @@ import { openPagesStore } from "./fixtures/plugin-home-stores.js";
 import { surfaceCompositionActions } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import type { SurfaceHomeDisplay } from "@molis-ai/molis-work-design-system";
 import type { ImMessage, ImRoom } from "@molis-ai/molis-work-contracts/services/im";
-import { openServerDatabase } from "@molis-ai/molis-work-module-local-collab";
+import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { addProjectPlugin, LocalHostHttpClient } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import { deferred, serveHomeRuntime } from "./fixtures/home-runtime.js";
@@ -99,14 +99,14 @@ test("S-protected-position-commands IUI-07 IUI-10 IUI-13: discussion confirms on
   const call = (path: string, body: unknown, headers = join()) => f.request(path, { authorized: false, method: "POST", body, headers });
   await read(await call(prefix + "/api/im/connect", {}));
   const { room } = await read<{ room: ImRoom }>(await call("/im/api" + prefix + "/room", {}));
-  const base = "/im/api/rooms/" + room.id, db = openServerDatabase(joinPath(f.home, "server"));
+  const base = "/im/api/rooms/" + room.id, db = openTestSqlite(joinPath(f.home, "server", "server.sqlite"));
   t.after(() => db.close());
-  db.db.prepare("INSERT INTO mw_access VALUES (?,?,'editor')").run(project.project_id, guest.member);
+  db.prepare("INSERT INTO mw_access VALUES (?,?,'editor')").run(project.project_id, guest.member);
   const send = async (data: Record<string, unknown>) =>
     (await read<{ message: ImMessage }>(await call(base + "/messages", { client_id: randomUUID(), body: "", ...data }))).message;
   const message = await send({ subjects: [{ kind: "feed_item", id: item.item_id }] }), quote = await send({ body: "Original quote", quote_id: message.id });
   const replacement = await send({ body: "Unrelated message" });
-  const setQuote = (id: string) => db.db.prepare("UPDATE im_messages SET quote_id=? WHERE id=?").run(id, quote.id);
+  const setQuote = (id: string) => db.prepare("UPDATE im_messages SET quote_id=? WHERE id=?").run(id, quote.id);
   const view: View = { message_id: quote.id, part: "quote" }, request = { views: [view] };
   const post = (body: unknown, headers = join()) => call(base + "/surfaces", body, headers);
   const initial = await read<SurfaceHomeDisplay>(await post(request));
@@ -156,11 +156,11 @@ test("S-protected-position-commands IUI-07 IUI-10 IUI-13: discussion confirms on
   const writeRefused = pending.then(response => read(response, 403));
   try {
     await Promise.race([arrived.promise, writeRefused.then(() => { throw new Error("The action did not reach its own write check"); })]);
-    db.db.prepare("DELETE FROM mw_access WHERE project_id=? AND member_id=?").run(project.project_id, owner.member);
+    db.prepare("DELETE FROM mw_access WHERE project_id=? AND member_id=?").run(project.project_id, owner.member);
   } finally { Object.defineProperty(f.host, "surfaceOperation", { value: surface }); go.resolve(); }
   await writeRefused;
   assert.equal(current().revision, item.revision, "a late loss of the IM authority before the actual owner transaction writes nothing");
-  db.db.prepare("INSERT INTO mw_access VALUES (?,?,'owner')").run(project.project_id, owner.member);
+  db.prepare("INSERT INTO mw_access VALUES (?,?,'owner')").run(project.project_id, owner.member);
 
   let pastCommit = false;
   replaceDisposition(() => {
@@ -244,7 +244,7 @@ test("ARCV-18 S-protected-position-commands IUI-07 IUI-08 IUI-10 IUI-13: a discu
   };
   const issue = (offer: Prepared, label: string) => ({ ...request, offer: confirm(offer, label) });
   const db = new DatabaseSync(homeSqlitePath(f.home, "home"), { readOnly: true });
-  const serverDb = openServerDatabase(joinPath(f.home, "server"));
+  const serverDb = openTestSqlite(joinPath(f.home, "server", "server.sqlite"));
   t.after(() => { db.close(); serverDb.close(); });
   const edits = () => ({ titles: db.prepare("SELECT kind,id,title,seen_at FROM placement_titles ORDER BY kind,id").all(),
     edges: db.prepare("SELECT edge_key AS key,relation_type AS type,revision FROM context_edges ORDER BY edge_key").all() });
@@ -321,13 +321,13 @@ test("ARCV-18 S-protected-position-commands IUI-07 IUI-08 IUI-10 IUI-13: a discu
   swap(input => {
     receivedRequest = (input as { request_id: string }).request_id;
     assert.equal(pages.list().length, 2, "the receiver has already written its second document");
-    serverDb.db.prepare("UPDATE im_messages SET quote_id=? WHERE id=?").run(unrelated.id, quote.id);
+    serverDb.prepare("UPDATE im_messages SET quote_id=? WHERE id=?").run(unrelated.id, quote.id);
   });
   const late = issue(await prepare("hand_off"), "Pages");
   const refusal = await read<{ code: string }>(await surfaces(late), 500);
   assert.equal(refusal.code, "actions.outcome_unknown");
   assert.match(receivedRequest, /^placement:[a-f0-9-]{36}$/u);
-  serverDb.db.prepare("UPDATE im_messages SET quote_id=? WHERE id=?").run(message.id, quote.id);
+  serverDb.prepare("UPDATE im_messages SET quote_id=? WHERE id=?").run(message.id, quote.id);
   await read(await surfaces(late), 409);
   assert.equal(pages.list().length, 2, "an already committed receive was not invoked again");
 });
@@ -352,9 +352,14 @@ test("IUI-07 IUI-08 IUI-10: an Attention peek clears old content on close and a 
   const endpoint = prefix + "/api/host/surface-attention";
   const requests: Array<{ endpoint: string; mode: string; status: number }> = [];
   const inFlight = new Set<Promise<unknown>>();
+  let failPeek = true;
   const apiRead = <T>(body: Record<string, unknown>, _signal: AbortSignal): Promise<T> => {
     const offer = body.offer as { intent?: string } | undefined;
     const mode = offer?.intent ?? (body.click ? "peek" : "read");
+    if (mode === "peek" && failPeek) {
+      failPeek = false;
+      return Promise.reject(new Error("Network unavailable"));
+    }
     const task = (async () => {
       const response = await f.request(endpoint, { authorized: false, headers, method: "POST", body });
       requests.push({ endpoint, mode, status: response.status });
@@ -401,16 +406,16 @@ test("IUI-07 IUI-08 IUI-10: an Attention peek clears old content on close and a 
   };
   const makeNode = (tagName = "div", docRef?: unknown): MockNode => {
     let html = "";
-    const node: MockNode = {
+    const node: MockNode = Object.assign(new EventTarget(), {
       tagName: tagName.toUpperCase(), isConnected: true, hidden: false, open: false, className: "",
       dataset: {} as Record<string, string>, attrs: {} as Record<string, string>,
-      listeners: {},
+      listeners: {} as Record<string, Array<(e: unknown) => void>>,
       childElementCount: 0, children: [] as MockNode[], firstElementChild: null as MockNode | null, nextElementSibling: null as MockNode | null,
       parentElement: null as MockNode | null, ownerDocument: docRef,
       innerHTML: "",
-      addEventListener(type, fn) { (node.listeners[type] ||= []).push(fn); },
-      removeEventListener(type, fn) { node.listeners[type] = (node.listeners[type] || []).filter(x => x !== fn); },
-      fire(type, event) { for (const fn of [...(node.listeners[type] ?? [])]) fn(event); },
+      addEventListener(type: string, fn: (e: unknown) => void) { (node.listeners[type] ||= []).push(fn); },
+      removeEventListener(type: string, fn: (e: unknown) => void) { node.listeners[type] = (node.listeners[type] || []).filter(x => x !== fn); },
+      fire(type: string, event: unknown) { for (const fn of [...(node.listeners[type] ?? [])]) fn(event); },
       showModal() { node.open = true; },
       close() { node.open = false; },
       focus() {},
@@ -430,15 +435,21 @@ test("IUI-07 IUI-08 IUI-10: an Attention peek clears old content on close and a 
       },
       matches() { return false; },
       contains() { return true; },
-      querySelector(sel: string) {
+      querySelector(sel: string): MockNode | null {
         if (sel === "[data-position-peek]") return peekContentNode ?? null;
         if (sel === "[data-position-offers]") return peekOffersNode ?? null;
         if (sel === '[data-home-control="close"]') return closeButtonNode ?? null;
+        if (sel === "[data-position-error]" && html.includes("data-position-error")) {
+          return {
+            set textContent(next: string) { html += next; },
+            get textContent() { return html; },
+          } as unknown as MockNode;
+        }
         return null;
       },
       querySelectorAll() { return []; },
       checkVisibility() { return node.isConnected && !node.hidden; },
-    };
+    }) as unknown as MockNode;
     if (tagName === "template") node.content = { querySelectorAll: () => [], children: [] };
     if (tagName === "dialog") dialogNode = node;
     Object.defineProperty(node, "innerHTML", {
@@ -477,17 +488,18 @@ test("IUI-07 IUI-08 IUI-10: an Attention peek clears old content on close and a 
     localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
     sessionStorage: { getItem: (k: string) => storage.get(k) ?? null, setItem: (k: string, v: string) => { storage.set(k, v); }, removeItem: (k: string) => { storage.delete(k); } },
     Element: EventTarget, Event, CustomEvent, AbortController, DOMException, URL, CSS: { escape: (v: string) => v },
+    molisWorkRequest: { show(el: { textContent: string }, _error: unknown, fallback?: string) { el.textContent = fallback ?? ""; } },
     setTimeout, clearTimeout, console,
   };
   const ctx = vm.createContext(ctxGlobals);
   vm.runInContext(pageTextScript("zh", "feed", "inbox"), ctx);
   vm.runInContext(homeBundle, ctx);
   const homeView = ctxGlobals.molisWorkHomeView as {
-    createPositionViews(host: { navigationFrom(): () => boolean; changed(): void; receipt(msg: string): void }): {
+    createPositionViews(host: { shown(): boolean; navigationFrom(): () => boolean; changed(): void; receipt(msg: string): void }): {
       mount(root: unknown, read: typeof apiRead, options: { source(): Record<string, unknown> }): { update(): Promise<void>; destroy(): void };
     };
   };
-  const views = homeView.createPositionViews({ navigationFrom: () => () => false, changed: () => { changedCalls++; }, receipt: msg => { receipts.push(msg); } });
+  const views = homeView.createPositionViews({ shown: () => true, navigationFrom: () => () => false, changed: () => { changedCalls++; }, receipt: msg => { receipts.push(msg); } });
   const view = views.mount(root, apiRead, { source: () => ({}) });
   t.after(() => view.destroy());
 
@@ -517,6 +529,12 @@ test("IUI-07 IUI-08 IUI-10: an Attention peek clears old content on close and a 
   // 1. Initial load & open peek for samples[0], then close: dialog closes and both containers clear to 0 children.
   await view.update();
   await openPeekFor(samples[0]!.item.item_id);
+  assert.equal(dialogNode?.open, true, "a failed first read keeps the dialog open");
+  assert.ok(peekContentNode?.innerHTML.includes("暂时无法读取这条内容"));
+  assert.equal(peekOffersNode?.childElementCount, 0);
+  const retry = makeNode("button", doc);
+  retry.dataset.positionRetry = "";
+  await clickDialogButton(retry);
   assert.equal(dialogNode?.open, true, `dialog opened; reqs=${JSON.stringify(requests)}`);
   assert.match(peekContentNode?.innerHTML ?? "", new RegExp(samples[0]!.item.title, "u"));
   assert.ok((peekOffersNode?.childElementCount ?? 0) > 0, "peek renders offer controls");
@@ -565,7 +583,7 @@ test("IUI-07 IUI-08 IUI-10: an Attention peek clears old content on close and a 
 
 test("D8 position offers do not expire on a 5-minute wall clock, evict oldest idle offer FIFO, and still close on web session revoke", async t => {
   const { beginPositionOffer, takePositionOffer } = await import("../apps/local-host/dist/surface-position-offers.js");
-  const { WebSessions, WEB_PAGE_SESSION_HEADER, revokeWebSession, withWebSessionRequest } = await import("../apps/local-host/dist/web-sessions.js");
+  const { WebSessions, WEB_PAGE_SESSION_HEADER, revokeWebSession, withWebSessionRequest } = await import("@molis-ai/molis-work-host-base");
   t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
   const sessions = new WebSessions("d8-offer-home");
   const headers: Record<string, string | string[]> = {};

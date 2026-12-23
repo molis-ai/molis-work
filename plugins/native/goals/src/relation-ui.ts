@@ -1,12 +1,13 @@
+import { type GoalRelationRecord, goalRelationTypes } from "./contract/goals.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { goalRelationTypes, type GoalRelationRecord } from "./contract/goals.js";
-import type { UiContribution } from "@molis-ai/molis-work-contracts/platform/ui";
-import { goalRelationLabel, relationWord } from "./relation-presentation.js";
-import { sortGoalTreeItems as sortGoals } from "./tree-order.js";
-import type { GoalsRelationItem, GoalsRelationView, GoalsRelationUiPrimitives } from "./relation-ui-model.js";
+import {
+  GOALS_RELATION_LABELS, goalRelationLabel, relationWord, sortGoalTreeItems as sortGoals,
+  type GoalsRelationItem, type GoalsRelationUiPrimitives, type GoalsRelationView,
+} from "./view-models.js";
 
-export const GOALS_RELATION_UI_CONTRIBUTION_ID = "io.molis.work.native.goals.relations.v1";
-function createRelationRenderer(primitives: GoalsRelationUiPrimitives) {
+export { GOALS_RELATION_LABELS, goalRelationLabel, relationWord, type GoalsRelationItem, type GoalsRelationUiPrimitives, type GoalsRelationView };
+
+export function createRelationRenderer(primitives: GoalsRelationUiPrimitives) {
   const { escapeHtml, icon } = primitives;
 /** The reasons a relation was drawn and removed, each only when one was given (BP goals relation reason optional). */
 function relationReasons(created: string | null | undefined, removed: string | null | undefined): string {
@@ -114,16 +115,16 @@ function relationForm(item: GoalsRelationItem, view: GoalsRelationView): { kind:
   return { kind: "form", html: `<form class="relation-form" data-relation-form data-live-form="relation-${escapeHtml(item.goal.goal_id)}" data-goal-id="${escapeHtml(item.goal.goal_id)}" data-current-goal-name="${escapeHtml(item.goal.title)}" novalidate>
       <div class="relation-authority"><span>${icon("shield")}</span><p><strong>${uiText("goals.relation-ui.directly-editing-goal-relationships")}</strong><small>${uiText("goals.relation-ui.changes-made-here-take-effect-immediately-recorded-relationship")} <a href="/" data-work-surface-link="inbox_entry">${uiText("goals.relation-ui.open-inbox")}</a></small></p></div>
       <div class="relation-builder">
-        <label><span>${uiText("goals.relation-ui.what-does-relationship-mean")}</span><select name="relation_intent"><option value="needs">${uiText("goals.relation-ui.current-goal-needs-finish-before-can-close")}</option><option value="belongs">${uiText("goals.relation-ui.current-goal-part")}</option><option value="enables">${uiText("goals.relation-ui.needs-current-goal-finish-before-can-close")}</option><option value="contains">${uiText("goals.relation-ui.part-current-goal")}</option><option value="other">${uiText("goals.relation-ui.another-relationship")}</option></select></label>
-        <label><span>${uiText("goals.relation-ui.other-goal")}</span><select name="target_goal_id">${targetOptions}</select></label>
+        <label><span>${uiText("goals.relation-ui.what-does-relationship-mean")}</span><select class="mw-select" name="relation_intent"><option value="needs">${uiText("goals.relation-ui.current-goal-needs-finish-before-can-close")}</option><option value="belongs">${uiText("goals.relation-ui.current-goal-part")}</option><option value="enables">${uiText("goals.relation-ui.needs-current-goal-finish-before-can-close")}</option><option value="contains">${uiText("goals.relation-ui.part-current-goal")}</option><option value="other">${uiText("goals.relation-ui.another-relationship")}</option></select></label>
+        <label><span>${uiText("goals.relation-ui.other-goal")}</span><select class="mw-select" name="target_goal_id">${targetOptions}</select></label>
       </div>
       <div class="relation-live-preview" data-relation-live-preview><small>${uiText("goals.relation-ui.after-saving")}</small><strong>${escapeHtml(item.goal.title)} <span>${uiText("goals.relation-ui.depends")}</span> ${escapeHtml(firstTarget.title)}</strong><p>${uiText("goals.relation-ui.current-goal-cannot-close-until-other-goal-done")}</p></div>
       <label class="relation-reason-field"><span>${uiText("goals.relation-ui.why-relationship-needed")}</span><textarea name="reason" rows="3" placeholder="${uiText("goals.relation-ui.explain-why-these-goals-need-relationship-so-can")}"></textarea></label>
       <details class="factor-advanced" data-progressive-fields>
         <summary><span><strong>${uiText("goals.relation-ui.view-exact-direction-relationship-type")}</strong><small>${uiText("goals.relation-ui.change-these-only-when-common-choices-above-do")}</small></span>${icon("chevron-down")}</summary>
         <div class="factor-advanced-grid">
-          <label><span>${uiText("goals.relation-ui.exact-direction")}</span><select name="direction" required><option value="">${uiText("goals.relation-ui.choose-direction")}</option><option value="outgoing" selected>${uiText("goals.relation-ui.current-goal-other-goal")}</option><option value="incoming">${uiText("goals.relation-ui.other-goal-current-goal")}</option></select></label>
-          <label><span>${uiText("goals.relation-ui.exact-relationship-type")}</span><select name="type" required><option value="">${uiText("goals.relation-ui.choose-relationship-type")}</option>${typeOptions}</select></label>
+          <label><span>${uiText("goals.relation-ui.exact-direction")}</span><select class="mw-select" name="direction" required><option value="">${uiText("goals.relation-ui.choose-direction")}</option><option value="outgoing" selected>${uiText("goals.relation-ui.current-goal-other-goal")}</option><option value="incoming">${uiText("goals.relation-ui.other-goal-current-goal")}</option></select></label>
+          <label><span>${uiText("goals.relation-ui.exact-relationship-type")}</span><select class="mw-select" name="type" required><option value="">${uiText("goals.relation-ui.choose-relationship-type")}</option>${typeOptions}</select></label>
         </div>
       </details>
       <p class="form-error" data-relation-error role="alert" hidden></p>
@@ -148,20 +149,3 @@ function renderRelationEditor(item: GoalsRelationItem, view: GoalsRelationView):
 
   return { renderRelations, renderRelationForm };
 }
-export type GoalsRelationRenderer = ReturnType<typeof createRelationRenderer>;
-export type GoalsRelationUiModel = { primitives: GoalsRelationUiPrimitives } & (
-  | { kind: "relations"; args: Parameters<GoalsRelationRenderer["renderRelations"]> }
-  | { kind: "form"; args: Parameters<GoalsRelationRenderer["renderRelationForm"]> }
-);
-
-/** Which surface each renderer method mounts (W5-06): the shell builds its renderer from this, and the descriptor lists these. */
-export const GOALS_RELATION_UI_SURFACES = { renderRelations: "relations", renderRelationForm: "form" } as const satisfies Record<keyof GoalsRelationRenderer, GoalsRelationUiModel["kind"]>;
-export const goalsRelationUiContribution: UiContribution<GoalsRelationUiModel> = {
-  descriptor: { contribution_id: GOALS_RELATION_UI_CONTRIBUTION_ID, kind: "embedded", label: "Goal relations",
-    surfaces: Object.values(GOALS_RELATION_UI_SURFACES).map(surface_id => ({ surface_id, target_slot_id: "workbench.main", format: "declarative-html" })), slots: [] },
-  render({ surface, model }) {
-    if (surface !== model.kind) throw new Error("Goals relation surface does not match its model");
-    const renderer = createRelationRenderer(model.primitives);
-    return model.kind === "form" ? renderer.renderRelationForm(...model.args) : renderer.renderRelations(...model.args);
-  },
-};

@@ -7,11 +7,11 @@ import { KIT_REPORT_INPUT_TYPE, KIT_REPORT_OUTPUT_TYPE, type KitEntry, type KitR
 import { kitCatalogActions, type KitCatalog } from "@molis-ai/molis-work-contracts/services/kit";
 import { skillCatalogActions, type SkillBodyReadResult, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import { pluginManifestDigest } from "@molis-ai/molis-work-plugin-runtime";
-import { molisWorkHostProjectReference, pluginAgentRegistration, pluginControlActions, pluginInstallActions, PluginPackageStore, readHomePluginInstallations, runWithLocale } from "@molis-ai/molis-work-app-local-host";
+import { gatherKit, molisWorkHostProjectReference, pluginAgentRegistration, pluginControlActions, pluginInstallActions, PluginPackageStore, readHomePluginInstallations } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { AGENT_TOOLS } from "@molis-ai/molis-work-service-agent-host";
 import { charactersActions } from "@molis-ai/molis-work-module-characters";
 import { workbenchDisplayReader, workbenchPlatformText } from "../apps/local-host/dist/ui-text-provider.js";
-import { gatherKit } from "@molis-ai/molis-work-service-kit";
 import { CONTENT_PLUGIN_ID, MEETING_NOTES, contentBundle } from "./fixtures/content-package.js";
 import { kitHost } from "./fixtures/kit-host.js";
 import { packageAuthor } from "./fixtures/code-package.js";
@@ -166,22 +166,16 @@ test("an English reader sees where each prompt is used and each platform source'
   assert.equal(new Set(roleLinks.map(row => row.manage!.label)).size, 1, "one name for the place");
   assert.doesNotMatch(roleLinks[0]!.manage!.label, /\p{Script=Han}/u);
   assert.ok(prompts.some(row => row.where.includes("Coding commit message")), "a plugin's place, in its own words");
-  assert.ok(prompts.some(row => row.source.kind === "system" && row.source.title === "Project onboarding" && row.where.includes("Project onboarding")),
+  assert.ok(prompts.some(row => row.source.kind === "system" && row.source.title === "External sessions" && row.where.includes("Adding external sessions to a project")),
     "a platform source's name and place");
-  assert.ok(prompts.some(row => row.ref.owner_id === "system.shelf" && row.ref.prompt_id === "shelf.summarize" && row.where.includes("Shelf · Summarize")),
-    "Shelf recipe prompt place translates key and recipe arg in English");
-  assert.ok(prompts.some(row => row.ref.owner_id === "system.shelf" && row.ref.prompt_id === "shelf.shortcut" && row.where.includes("Shelf · Quick actions")),
-    "Shelf shortcut prompt place translates in English");
+  assert.equal(prompts.some(row => row.ref.owner_id === "system.shelf"), false, "what a Shelf recipe does is changed in Settings > Shelf, not here");
   assert.ok(prompts.filter(row => row.reporter.provider_id === "system.agent-definitions").every(row => row.reporter.title === "Prompts and roles"),
     "system reporter title translates via provider.title_text in English");
   assert.equal(prompts.some(row => row.where.some(place => /[一-鿿]/u.test(place))), false, "no place left in Chinese");
 
   const jaKit = await h.kit({ ...h.person, locale: "ja" });
   const jaPrompts = jaKit.entries.filter(row => row.kind === "prompt");
-  assert.ok(jaPrompts.some(row => row.ref.owner_id === "system.shelf" && row.ref.prompt_id === "shelf.summarize" && row.where.includes("Shelf · ファイルを要約")),
-    "Shelf recipe prompt place translates key and recipe arg in Japanese");
-  assert.ok(jaPrompts.some(row => row.ref.owner_id === "system.shelf" && row.ref.prompt_id === "shelf.shortcut" && row.where.includes("Shelf · クイックアクション")),
-    "Shelf shortcut prompt place translates in Japanese");
+  assert.ok(jaPrompts.some(row => row.where.includes("Coding のコミットメッセージ")), "a plugin's place, in its own words, in Japanese");
   assert.ok(jaPrompts.filter(row => row.reporter.provider_id === "system.agent-definitions").every(row => row.reporter.title === "プロンプトとロール"),
     "system reporter title translates via provider.title_text in Japanese");
 });
@@ -197,11 +191,6 @@ test("CPK-03: the global kit shows the personal partition's enabled packs and na
   // The default member's durable Home row is only "installed". Its enabled state belongs to the personal partition.
   assert.equal(readHomePluginInstallations(h.f.home, { installId: header.source!.install_id })[0]?.state, "installed", "reading the kit preserves the Home lifecycle");
   assert.deepEqual(header.state, { kind: "active" }, "enabled in personal space: active at Home, not disabled");
-  const schedulePrompts = kit.entries.filter(row => row.kind === "prompt" && row.source.kind === "plugin" && row.source.plugin_id === SCHEDULE);
-  const sources = schedulePrompts.map(row => row.source.kind === "plugin" ? row.source.title : "");
-  assert.ok(sources.length > 0, "its prompts are listed");
-  assert.equal(sources.includes(SCHEDULE), false, "no source titled by its UUID");
-  assert.ok(schedulePrompts.every(row => row.availability.available), "enabled personal-space plugin prompts are available at Home");
   assert.equal(packOf(kit, CODING), undefined, "project-only built-in plugin must not leak into Home as disabled");
 
   // A project-only package installed in f.project also must not leak into Home as disabled.
@@ -218,6 +207,11 @@ test("CPK-03: the global kit shows the personal partition's enabled packs and na
   const withTodo = await readHomeKit();
   const todoPack = packOf(withTodo, TODO);
   assert.deepEqual(todoPack?.state, { kind: "active" }, "a databases.partition built-in enabled in personal space is active at Home");
+  const todoPrompts = withTodo.entries.filter(row => row.kind === "prompt" && row.source.kind === "plugin" && row.source.plugin_id === TODO);
+  const sources = todoPrompts.map(row => row.source.kind === "plugin" ? row.source.title : "");
+  assert.ok(sources.length > 0, "its prompts are listed");
+  assert.equal(sources.includes(TODO), false, "no source titled by its UUID");
+  assert.ok(todoPrompts.every(row => row.availability.available), "enabled personal-space plugin prompts are available at Home");
   const homeActions = h.f.host.homeActionClient();
   const { skills } = await homeActions.invoke(home, skillCatalogActions.list, {}) as { skills: SkillCatalogEntry[] };
   const todoSkills = skills.filter(skill => skill.pack.plugin_id === TODO);
@@ -414,7 +408,7 @@ test("B-12 gatherKit lists only the reporters, each read anew: a grant taken bac
       ? { provider_id, title: provider_id, kind: "plugin", plugin_id: PLUGIN_ID, plugin_install_id: "i-notes" }
       : { provider_id, title: provider_id, kind: "system" },
     action: { input_type: KIT_REPORT_INPUT_TYPE, output_type: KIT_REPORT_OUTPUT_TYPE },
-    availability: available ? { available: true } : { available: false, reason: "授权已收回" },
+    availability: available ? { available: true } : { available: false, code: "actions.forbidden", text_key: "common.error.forbidden", reason: "Grant revoked" },
   }) as never;
   const prompt = {
     kind: "prompt", entry_id: "brief", name: "brief", description: "", version: { label: "1" },
@@ -446,7 +440,7 @@ test("B-12 gatherKit lists only the reporters, each read anew: a grant taken bac
   const revoked = await gatherKit(caller, client as never, WORDS);
   assert.deepEqual(names(revoked), [], "a grant taken back shows at the next gather");
   assert.deepEqual(asked, ["plugin-install"], "the reporter whose grant was taken back is not called");
-  assert.deepEqual(revoked.issues.map(issue => [issue.provider_id, issue.message]), [["notes.reporter", "授权已收回"]]);
+  assert.deepEqual(revoked.issues.map(issue => [issue.provider_id, issue.message]), [["notes.reporter", "actions.forbidden"]]);
 
   now.granted = true; now.enabled = false;
   const disabled = await gatherKit(caller, client as never, WORDS);

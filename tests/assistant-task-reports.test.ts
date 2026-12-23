@@ -1,4 +1,8 @@
-import { runWithLocale } from "../apps/local-host/dist/web-locale.js";
+import { runBackgroundWork, runWithLocale } from "@molis-ai/molis-work-host-base";
+import { attentionChanged, onAttentionChangeOf } from "../apps/local-host/dist/attention-reader.js";
+import { currentPluginTextCall, runInPluginAction } from "@molis-ai/molis-work-plugin-runtime";
+import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { defineBackgroundTasksAction } from "@molis-ai/molis-work-contracts/platform/actions";
 import { systemTextOf } from "./fixtures/prompt-body.js";
 import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { personalSpace } from "./fixtures/assistant-partition.js";
@@ -9,13 +13,13 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openBaselineHomeSqlite, releaseHeldHomeSqlite } from "@molis-ai/molis-work-storage";
-import type { ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ActionDefinition, ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { BackgroundTaskRow, BackgroundTasksReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
 import { backgroundTaskRow } from "@molis-ai/molis-work-service-mainline";
 import { reply } from "./fixtures/fixture-replies.js";
-import { answeringEndingReviews } from "./fixtures/ending-review.js";
-import { homePrompts, ASSISTANT_AGENT, ASSISTANT_REPORT_ROLE_ID, ASSISTANT_STORE_BASELINE, ASSISTANT_STORE_NAME, AssistantReportRounds, AssistantService, AssistantStore, AssistantTaskReports, LocalHost, REPORT_SURFACE, assistantRoundActions, installHostUiText, reportOnlyAuthority, reportTurn, roundStartInput, type TaskReport } from "@molis-ai/molis-work-app-local-host";
+import { answeringTitles } from "./fixtures/background-calls.js";
+import { homePrompts, ASSISTANT_AGENT, ASSISTANT_REPORT_ROLE_ID, ASSISTANT_STORE_BASELINE, ASSISTANT_STORE_NAME, AssistantReportRounds, AssistantService, AssistantStore, AssistantTaskReports, LocalHost, REPORT_SURFACE, assistantRoundActions, installHostUiText, reportOnlyAuthority, reportTurn, roundGetsSidePanel, type TaskReport } from "@molis-ai/molis-work-app-local-host";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
@@ -43,6 +47,29 @@ const task = (over: Record<string, unknown> = {}) => ({ subject: { kind: "demo_t
   executor: { kind: "plugin", label: "示例" }, serves: [], scope: "project", commands: [], decisions: [], open: null, reports_to: "assistant", ...over });
 const row = (over: Record<string, unknown> = {}) => backgroundTaskRow(task(over), SOURCE, ORIGIN, ["demo_task"])!;
 const table = (...tasks: BackgroundTaskRow[]): BackgroundTasksReadResult => ({ tasks, issues: [] });
+
+test("PWA-155 a deferred plugin change does not take the publisher's expired language into the task table or report", async t => {
+  installHostUiText();
+  const seen: string[] = [];
+  const source = () => runBackgroundWork("en", () => uiText.text("workbench.assistant-line.assistant"));
+  const watcher = new AssistantTaskReports({
+    changes: onAttentionChangeOf,
+    table: async id => { seen.push(id, source()); return table(row()); },
+    report: async batch => { seen.push(batch.project_id, source()); return "reported"; },
+  });
+  watcher.start();
+  t.after(() => watcher.close());
+  const definition = defineBackgroundTasksAction("demo.tasks", ["demo_task"], "示例", []);
+  runInPluginAction({ install_id: "demo", installation_generation: "g1", definition,
+    caller: { actor_id: "person", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: "p",
+      permissions: [], signal: new AbortController().signal, beforeEffect: async () => {}, locale: "zh" } }, () => {
+    attentionChanged("p");
+    assert.ok(currentPluginTextCall()?.live);
+  });
+  await new Promise<void>(resolve => setImmediate(resolve));
+  await watcher.idle();
+  assert.deepEqual(seen, ["p", "Assistant", "p", "Assistant"]);
+});
 
 test("PWA-155 a row may say it reports to the Assistant, and says nothing else there", () => {
   assert.equal(row().reports_to, "assistant");
@@ -109,10 +136,11 @@ test("PWA-156 the report's round runs as a read-only role with no host tools, an
   assert.equal(role?.execution, "read-only", "queries only, a browser only looked at");
   assert.deepEqual(role?.host_tools, [], "it waits on nothing and asks nothing: no host tool, so it takes up no continuation of the conversation");
   assert.deepEqual(role?.prompts, ["assistant-base"], "read-only report role omits the work prompt whose tools are unavailable");
+  // The Host attaches the side panel only to a round its caller gave it; a report's round is never given it.
   const work = { work_id: "w", title: "整理周报", scope: { kind: "project", project_id: "p" }, project_ref: P } as never;
-  const round = { actor_id: "user", session: { runtime_id: "prologue", session_id: "s" }, role_id: ASSISTANT_REPORT_ROLE_ID, task: { text: "t" }, text_materials: [], materials: [] } as never;
-  assert.equal(roundStartInput(work, { ...(round as object), report_only: true } as never).browser, false);
-  assert.equal(roundStartInput(work, round).browser, undefined, "an ordinary round keeps the side panel");
+  assert.equal(roundGetsSidePanel(work, true), false, "a report's round never drives the side panel");
+  assert.equal(roundGetsSidePanel(work, undefined), true, "the Assistant's own round keeps the side panel");
+  assert.equal(roundGetsSidePanel({ delegated_by: { taskboard_id: "b", node_id: "n", title: "t", acceptance: "a" } }, undefined), false, "a work delegated in the background does not drive it");
 });
 
 // PWA-133: a task no conversation started is reported once, in a new conversation the system opens for it.
@@ -202,7 +230,7 @@ for (const [race, name] of [
   const calls: string[] = [], systems: string[] = [];
   const releaseModel = Promise.withResolvers<void>(), inReport = Promise.withResolvers<void>();
   t.signal.addEventListener("abort", () => releaseModel.resolve(), { once: true });
-  const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, answeringTitles(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
     calls.push(JSON.stringify(body.messages));
     systems.push(systemTextOf(body));
@@ -566,23 +594,27 @@ test("RRC-02 a person's words stop a round under way only when its stored mark s
   await assert.rejects(reportTurn(stuck, ref, run("running"), () => true), { code: "assistant.state" }, "a report that did not stop keeps the words out");
 });
 
-test("WRB-05 followed scans beyond 50 works, ignores corrupt cards, and propagates real work-graph read failure instead of misreporting", async () => {
+test("WRB-05 followed scans beyond 50 works, opens graph on demand for pre-graph work, releases failed opens/follows, ignores corrupt cards, and propagates real work-graph read failure", async () => {
   const db = new DatabaseSync(":memory:");
   const store = new AssistantStore(db);
   let failGraphRead = false;
+  let failGraphOpen = false;
   let oldestWorkId = "";
   const releaseFollow = Promise.withResolvers<void>();
-  let followedNode = "";
+  let sessionSeq = 0;
+  const graphNodes = new Map<string, Array<{ taskboard_id: string; node_id: string; job: { job_id: string } }>>();
   const host = {
     adapter: () => ({
       readSession: async () => ({ latest_run: null }),
+      createSession: async () => ({ session_id: `session-${++sessionSeq}`, runtime_id: "prologue" }),
       collaboration: {
         boards: {
+          open: async ({ session_id }: { session_id: string }) => {
+            if (failGraphOpen) throw new Error("graph open failed");
+            return { taskboard_id: `graph-${session_id}` };
+          },
           read: async (graphId: string) => {
             if (failGraphRead) throw new Error("graph read failed");
-            if (graphId === "graph-other" && followedNode) {
-              return [{ taskboard_id: graphId, node_id: followedNode, job: { job_id: "job-claimed" } }];
-            }
             if (graphId === "graph-oldest") {
               return [{
                 taskboard_id: "graph-oldest",
@@ -592,13 +624,16 @@ test("WRB-05 followed scans beyond 50 works, ignores corrupt cards, and propagat
                 job: { action: SOURCE, job_id: "job-oldest", started_at: new Date().toISOString(), ended: "done", ended_at: new Date().toISOString() },
               }];
             }
-            return [];
+            return graphNodes.get(graphId) ?? [];
           },
-          follow: async ({ key, job_id }: { key: string; job_id: string }) => {
+          follow: async ({ taskboard_id, key, job_id }: { taskboard_id: string; key: string; job_id: string }) => {
             if (job_id === "job-unclaimed") throw new Error("graph follow failed");
-            await releaseFollow.promise;
-            followedNode = `job.${key}`;
-            return { node_id: followedNode };
+            if (job_id === "job-claimed") await releaseFollow.promise;
+            const node_id = `job.${key}`;
+            const list = graphNodes.get(taskboard_id) ?? [];
+            if (!list.some(item => item.node_id === node_id)) list.push({ taskboard_id, node_id, job: { job_id } });
+            graphNodes.set(taskboard_id, list);
+            return { node_id };
           },
         },
       },
@@ -626,7 +661,7 @@ test("WRB-05 followed scans beyond 50 works, ignores corrupt cards, and propagat
     });
     oldestWorkId = oldest.work_id;
     store.update("user", oldest.work_id, null, { taskboard_id: "graph-oldest", archived: true });
-    // Pre-graph work (no taskboard_id yet): a background job finishing before the work opens its graph must still be deduplicated.
+    // Pre-graph work (no session_id or taskboard_id yet): follow opens its graph on demand and registers the job step.
     const preGraph = store.create({
       actor_id: "user",
       title: "建图前对话",
@@ -651,7 +686,14 @@ test("WRB-05 followed scans beyond 50 works, ignores corrupt cards, and propagat
         },
       },
     } as unknown as ActionView;
-    assert.equal(await service.jobs.follow(preGraph, bgActionView, { job_id: "job-pregraph" }), null, "work has no graph yet");
+    const preGraphStep = await service.jobs.follow(preGraph, bgActionView, { job_id: "job-pregraph" });
+    assert.deepEqual(preGraphStep, {
+      taskboard_id: "graph-session-1",
+      node_id: `job.${preGraph.work_id}.${AssistantReportRounds.followedKey("plugin:demo", "job-pregraph")}`,
+    }, "pre-graph work opens its graph on demand and returns the bound step");
+    const persistedPreGraph = store.get("user", preGraph.work_id);
+    assert.deepEqual([persistedPreGraph.session_id, persistedPreGraph.taskboard_id], ["session-1", "graph-session-1"]);
+    assert.equal(store.setting("user", `followed-jobs:${preGraph.work_id}`), null, "never writes legacy followed-jobs setting");
     // Corrupt card JSON on a historical work must never break report deduplication (followedJobKeys skips cards storage).
     db.prepare("INSERT INTO assistant_cards(card_id, work_id, revision, status, created_at, body) VALUES (?, ?, 1, 'running', ?, '{corrupt')").run(
       "card-corrupt",
@@ -672,7 +714,7 @@ test("WRB-05 followed scans beyond 50 works, ignores corrupt cards, and propagat
       project_id: "p",
       tasks: [{ row: ended("job-oldest"), end: "done" }, { row: ended("job-pregraph"), end: "done" }],
     };
-    assert.equal(await service.reports.report(taskReport, P), "none", "archived >50 work and pre-graph work are both found in followed");
+    assert.equal(await service.reports.report(taskReport, P), "none", "archived >50 work and on-demand-graph work are both found in followed");
     assert.equal(started.length, 0);
 
     // Same job IDs from a different provider_id are NOT owned by plugin:demo's follow-up and report normally.
@@ -704,27 +746,62 @@ test("WRB-05 followed scans beyond 50 works, ignores corrupt cards, and propagat
     assert.equal(started.length, 2, "work-graph read error never misreports");
     failGraphRead = false;
 
+    // A failed graph open on a graphless work leaves no followed-jobs claim: the general report still delivers it.
+    const openFailedWork = store.create({
+      actor_id: "user",
+      title: "建图失败对话",
+      scope: "p",
+      project_ref: { project_id: "p", storage_key: "memory:p" },
+      origin: null,
+    });
+    failGraphOpen = true;
+    await assert.rejects(service.jobs.follow(openFailedWork, bgActionView, { job_id: "job-open-failed" }), /graph open failed/);
+    failGraphOpen = false;
+    assert.equal(store.get("user", openFailedWork.work_id).taskboard_id, undefined, "failed graph open persists no taskboard_id");
+    assert.equal(store.setting("user", `followed-jobs:${openFailedWork.work_id}`), null, "failed graph open writes no followed-jobs claim");
+    assert.equal(await service.reports.report({
+      project_id: "p",
+      tasks: [{ row: ended("job-open-failed"), end: "done" }],
+    }, P), "reported", "failed graph open leaves the task deliverable by AssistantReportRounds");
+    assert.equal(started.length, 3);
+
     // A failed registration left no job step. The general report is the only remaining delivery path.
-    const withGraph = store.update("user", preGraph.work_id, null, { taskboard_id: "graph-other" });
+    const otherWork = store.create({
+      actor_id: "user",
+      title: "已有图对话",
+      scope: "p",
+      project_ref: { project_id: "p", storage_key: "memory:p" },
+      origin: null,
+    });
+    const withGraph = store.update("user", otherWork.work_id, null, { taskboard_id: "graph-other" });
     await assert.rejects(service.jobs.follow(withGraph, bgActionView, { job_id: "job-unclaimed" }), /graph follow failed/);
     assert.equal(await service.reports.report({
       project_id: "p",
       tasks: [{ row: ended("job-unclaimed"), end: "done" }],
     }, P), "reported", "a rejected graph registration cannot claim the task");
-    assert.equal(started.length, 3);
+    assert.equal(started.length, 4);
 
-    // A completion can arrive while the graph is still registering the follow.
-    const registration = service.jobs.follow(withGraph, bgActionView, { job_id: "job-claimed" });
+    // A completion can arrive while the graph is still opening & registering the follow on a graphless work.
+    const racingWork = store.create({
+      actor_id: "user",
+      title: "并发建图注册",
+      scope: "p",
+      project_ref: { project_id: "p", storage_key: "memory:p" },
+      origin: null,
+    });
+    const registration = service.jobs.follow(racingWork, bgActionView, { job_id: "job-claimed" });
     const duringRegistration = service.reports.report({
       project_id: "p",
       tasks: [{ row: ended("job-claimed"), end: "done" }],
     }, P);
     await new Promise<void>(resolve => setImmediate(resolve));
     releaseFollow.resolve();
-    await registration;
-    assert.equal(await duringRegistration, "none", "a successfully registered job returns to its own work");
-    assert.equal(started.length, 3);
+    const claimedStep = await registration;
+    assert.ok(claimedStep?.taskboard_id && claimedStep?.node_id);
+    assert.equal(await duringRegistration, "none", "a successfully registered job on an on-demand graph returns to its own work");
+    assert.equal(started.length, 4);
   } finally {
+    service.close();
     service.continuations.close();
     db.close();
   }
@@ -960,4 +1037,240 @@ test("WRB-08 a report's round starts only in a conversation opened for it with n
     const waiting = store.update("user", (await opener(store)(P, "核对发票")).work_id, null, { session_id: "s-earlier-try" });
     await assert.rejects(report(waiting), /asked the Host/u);
   } finally { service.continuations.close(); db.close(); }
+});
+
+test("P1-05 action cards on graphless works open a work graph on demand, bind job_step, settle on completion without duplicate general reports, reuse taskboard_id on first conversation round, and release claims on failure or C-09", { timeout: 90_000 }, async t => {
+  installHostUiText();
+  const home = await mkdtemp(join(tmpdir(), "molis-p1-05-card-graph-"));
+  const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
+  const prompts = homePrompts(home);
+  const modelCalls: string[] = [];
+  const modelEndpoint = await loopbackModel(t, answeringTitles(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
+    const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
+    modelCalls.push(JSON.stringify(body.messages));
+    return reply(undefined, "已收到后台任务结果。");
+  }));
+  const jobStates = new Map<string, string>();
+  let nextJob = 0;
+  const startDef: ActionDefinition = {
+    capability_id: "demo.start",
+    operation: "command",
+    action: {
+      title: "发起后台任务",
+      description: "Start a background job",
+      kind: "operation",
+      effect: "local_write",
+      scope: "project",
+      audiences: ["agent", "user"],
+      permissions: [],
+      subject_kinds: [],
+      input_schema: { type: "object", properties: {} },
+      output_schema: { type: "object", properties: { job_id: { type: "string" } }, required: ["job_id"] },
+      background_job: {
+        status: { capability_id: "demo.status" },
+        id: "job_id",
+        input: "id",
+        state: "state",
+        done: ["done"],
+        failed: ["failed"],
+      },
+    },
+  };
+  const statusDef: ActionDefinition = {
+    capability_id: "demo.status",
+    operation: "query",
+    action: {
+      title: "查询后台任务状态",
+      description: "Read background job status",
+      kind: "query",
+      effect: "read",
+      scope: "project",
+      audiences: ["agent", "user"],
+      permissions: [],
+      subject_kinds: [],
+      input_schema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
+      output_schema: { type: "object", properties: { state: { type: "string" } }, required: ["state"] },
+    },
+  };
+  local.actionRegistry(P).registerProvider({
+    provider: { provider_id: "plugin:demo", kind: "plugin", title: "示例" },
+    definitions: [startDef, statusDef],
+    handlers: [
+      { ...startDef, handle: () => { const id = `job-${++nextJob}`; jobStates.set(id, "running"); return { job_id: id }; } },
+      { ...statusDef, handle: (_context, input) => ({ state: jobStates.get(String((input as { id?: unknown })?.id ?? "")) ?? "running" }) },
+    ],
+  });
+
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() });
+  const host = new AgentHost({ prompts, reviews: queue });
+  let service!: AssistantService;
+  const adapter = await createPrologueNodeAdapter({
+    permissions: queue.permissions,
+    boardPermission: sameProjectBoards,
+    app: { appId: "io.molis.work.p1-05-card-graph", appVersion: "1.0.0" },
+    storageRoot: join(home, "sdk"),
+    reviewQueue: queue,
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
+    resolveCredential: () => "fixture-only",
+    checks: { workAuthority: at => service.jobs.authority(at) },
+  });
+  host.register(adapter);
+  const boards = adapter.collaboration!.boards!;
+  const origFollow = boards.follow.bind(boards);
+  const origOpen = boards.open.bind(boards);
+  let failOpen = false;
+  let failFollow = false;
+  boards.open = async input => {
+    if (failOpen) throw new Error("forced board open failure");
+    return origOpen(input);
+  };
+  boards.follow = async input => {
+    if (failFollow) throw new Error("forced board follow failure");
+    return origFollow({ ...input, every: { first_ms: 1000, max_ms: 1000 } });
+  };
+
+  const db = openBaselineHomeSqlite(home, ASSISTANT_STORE_NAME, ASSISTANT_STORE_BASELINE);
+  const store = new AssistantStore(db);
+  service = new AssistantService(store, {
+    personalSpace,
+    pages: async () => ["home"],
+    host: async () => host,
+    projectTitle: async () => "项目",
+    authority: async (work, origin) => assistantRoundActions(
+      local,
+      work,
+      () => new Set(),
+      undefined,
+      (view, input, output) => service.outcomes.recordResult(work, view, input, output, origin?.source !== "card"),
+      service.delegation(work),
+    ),
+    scopeActions: async (_work, decision) => ({
+      discover: async () => local.actionClient(P).discover({ actor_id: "user", project_id: P.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] }),
+      invoke: async (action, input) => {
+        await decision?.beforeEffect();
+        decision?.assertCurrent();
+        return local.actionClient(P).invoke({ actor_id: "user", project_id: P.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], signal: decision?.signal }, action, input);
+      },
+    }),
+  }, "user");
+
+  const waitUntil = async <T>(probe: () => Promise<T | undefined>, label: string): Promise<T> => {
+    for (let i = 0; i < 400; i++) {
+      const value = await probe();
+      if (value !== undefined) return value;
+      await new Promise(resolve => setTimeout(resolve, 25));
+    }
+    throw new Error(`timed out waiting for ${label}`);
+  };
+
+  try {
+    // 1. Page action card (`offerFromPage`) creates a graphless work (`!session_id && !taskboard_id`), then runs a background_job action.
+    const placed = await service.offers.offerFromPage({
+      message_id: "p105-page-card-0001",
+      source: { surface: "demo", title: "示例" },
+      card: { title: "启动后台任务", summary: "执行后台任务", reference: { capability_id: "demo.start", provider_id: "plugin:demo" }, input: {} },
+    }, { project_ref: P });
+    const beforeRun = store.get("user", placed.work_id);
+    assert.deepEqual([beforeRun.session_id, beforeRun.taskboard_id], [null, undefined], "offerFromPage work starts without session or graph");
+
+    const ran = await service.offers.runCard(placed.work_id, placed.card.card_id, { revision: placed.card.revision });
+    assert.equal(ran.status, "running", "card stays running while following its background job");
+    const afterRunWork = store.get("user", placed.work_id);
+    assert.ok(afterRunWork.session_id, "follow created and persisted the work session");
+    assert.ok(afterRunWork.taskboard_id, "follow opened and persisted the work taskboard_id");
+    assert.equal(store.setting("user", `followed-jobs:${placed.work_id}`), null, "no legacy followed-jobs setting written");
+    const expectedNodeId = `job.${placed.work_id}.${AssistantReportRounds.followedKey("plugin:demo", "job-1")}`;
+    const storedCard = store.card(placed.work_id, ran.card_id);
+    assert.deepEqual(storedCard.job_step, { taskboard_id: afterRunWork.taskboard_id, node_id: expectedNodeId }, "card bound job_step to the new graph node");
+    const runningView = await service.read(placed.work_id);
+    assert.deepEqual(runningView.jobs?.map(job => [job.job_id, job.node_id, job.state, job.card_id]), [["job-1", expectedNodeId, "running", ran.card_id]]);
+
+    // Finish job-1 -> original card settles via onJobEnded, job notice is raised, and AssistantReportRounds does NOT duplicate-report.
+    jobStates.set("job-1", "done");
+    const settledCard = await waitUntil(async () => {
+      const card = (await service.read(placed.work_id)).cards.find(one => one.card_id === ran.card_id);
+      return card && card.status !== "running" ? card : undefined;
+    }, "page card settlement");
+    assert.equal(settledCard.status, "done");
+    assert.ok(service.notices.notices(null).some(notice => notice.work_id === placed.work_id && notice.kind === "result"), "job completion notice raised for the card work");
+    assert.equal(await service.reports.report({ project_id: "p", tasks: [{ row: ended("job-1"), end: "done" }] }, P), "none", "already followed by card work: no duplicate general report");
+
+    // 2. Starting the first conversation round on that work reuses the exact same session_id and taskboard_id without dropping the card's job node.
+    const sent = await service.send({ work_id: placed.work_id, text: "基于刚才的后台任务结果继续", request_id: "p105-first-round-0001" }, { project_ref: P });
+    assert.equal(sent.outcome, "started");
+    await waitUntil(async () => {
+      const view = await service.read(placed.work_id);
+      return view.rounds.length === 1 && view.work.state === "completed" ? view : undefined;
+    }, "first conversation round completion");
+    const afterRoundWork = store.get("user", placed.work_id);
+    assert.equal(afterRoundWork.session_id, afterRunWork.session_id, "first round reuses the card-opened session");
+    assert.equal(afterRoundWork.taskboard_id, afterRunWork.taskboard_id, "first round reuses the card-opened taskboard_id");
+    const boardNodes = await boards.read(afterRoundWork.taskboard_id!);
+    assert.ok(boardNodes.some(node => node.node_id === expectedNodeId && node.job?.job_id === "job-1"), "card job step remains intact on the reused board");
+    assert.ok(modelCalls.some(body => body.includes("job-1") && body.includes("done")), "first conversation round receives the card job outcome");
+
+    // 3. Host-placed person card (`placeForPerson`) on a graphless work also binds job_step and settles on failure without duplicate report.
+    const personPlaced = await service.offers.placeForPerson({
+      key: "p105-person-card",
+      work_title: "宿主建议卡",
+      scope: P.project_id,
+      source: { surface: "demo", title: "示例" },
+      card: { title: "以本人执行后台任务", summary: "测试本人卡后台任务", reference: { capability_id: "demo.start", provider_id: "plugin:demo" }, input: {} },
+    }, { project_ref: P });
+    assert.equal(store.get("user", personPlaced.work_id).taskboard_id, undefined);
+    const personRan = await service.offers.runCard(personPlaced.work_id, personPlaced.card.card_id, { revision: personPlaced.card.revision });
+    assert.equal(personRan.status, "running");
+    const personWork = store.get("user", personPlaced.work_id);
+    assert.ok(personWork.taskboard_id);
+    assert.equal(store.card(personPlaced.work_id, personRan.card_id).job_step?.taskboard_id, personWork.taskboard_id);
+    jobStates.set("job-2", "failed");
+    const settledPersonCard = await waitUntil(async () => {
+      const card = (await service.read(personPlaced.work_id)).cards.find(one => one.card_id === personRan.card_id);
+      return card && card.status !== "running" ? card : undefined;
+    }, "person card settlement");
+    assert.equal(settledPersonCard.status, "failed");
+    assert.equal(await service.reports.report({ project_id: "p", tasks: [{ row: ended("job-2", { state: "failed" }), end: "failed" }] }, P), "none");
+
+    // 4. Failure negative examples: if graph open or graphs.follow throws, nothing is claimed in followed-jobs and AssistantReportRounds still reports!
+    for (const mode of ["open", "follow"] as const) {
+      const cardPlaced = await service.offers.offerFromPage({
+        message_id: `p105-fail-${mode}-0001`,
+        source: { surface: "demo", title: "示例" },
+        card: { title: `失败场景-${mode}`, summary: "验证失败不占坑", reference: { capability_id: "demo.start", provider_id: "plugin:demo" }, input: {} },
+      }, { project_ref: P });
+      if (mode === "open") failOpen = true; else failFollow = true;
+      const failedRan = await service.offers.runCard(cardPlaced.work_id, cardPlaced.card.card_id, { revision: cardPlaced.card.revision });
+      failOpen = false;
+      failFollow = false;
+      const jobId = `job-${nextJob}`;
+      assert.equal(failedRan.status, "done", `when boards.${mode} fails, card does not hang as running`);
+      assert.equal(store.card(cardPlaced.work_id, failedRan.card_id).job_step, undefined);
+      assert.equal(store.setting("user", `followed-jobs:${cardPlaced.work_id}`), null, `boards.${mode} failure never claims followed-jobs`);
+      if (mode === "open") assert.equal(store.get("user", cardPlaced.work_id).taskboard_id, undefined);
+      assert.equal(await service.reports.report({ project_id: "p", tasks: [{ row: ended(jobId), end: "done" }] }, P), "reported",
+        `boards.${mode} failure leaves ${jobId} deliverable by AssistantReportRounds (no silent dual-channel loss)`);
+      const reportWork = store.list("user").find(one => one.title === `任务${jobId}`);
+      assert.ok(reportWork, `general report conversation opened for ${jobId}`);
+      await waitUntil(async () => (await service.read(reportWork.work_id)).work.state === "completed" ? true : undefined, `report round for ${jobId}`);
+    }
+
+    // 5. C-09: archived work or closed service writes no session/graph/claim.
+    const bgView: ActionView = { capability_id: startDef.capability_id, operation: "command", action: startDef.action!, provider: { provider_id: "plugin:demo", kind: "plugin", title: "示例" }, availability: { available: true } };
+    const archivedWork = store.update("user", store.create({ actor_id: "user", title: "已归档", scope: "p", project_ref: P, origin: null }).work_id, null, { archived: true });
+    assert.equal(await service.jobs.follow(archivedWork, bgView, { job_id: "job-archived" }), null);
+    assert.deepEqual([store.get("user", archivedWork.work_id).session_id, store.get("user", archivedWork.work_id).taskboard_id], [null, undefined]);
+
+    const openWork = store.create({ actor_id: "user", title: "关闭后", scope: "p", project_ref: P, origin: null });
+    service.close();
+    assert.equal(await service.jobs.follow(openWork, bgView, { job_id: "job-after-close" }), null);
+    assert.deepEqual([store.get("user", openWork.work_id).session_id, store.get("user", openWork.work_id).taskboard_id], [null, undefined]);
+  } finally {
+    service.close();
+    service.continuations.close();
+    db.close();
+    await adapter.close();
+    await local.close();
+    releaseHeldHomeSqlite(home);
+    await rm(home, { recursive: true, force: true });
+  }
 });

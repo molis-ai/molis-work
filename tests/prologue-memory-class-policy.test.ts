@@ -8,7 +8,7 @@ import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-ho
 import type { AgentMemoryCaller, AgentRecalledMemory, AgentRunHandle } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { MemoryClassRestriction } from "@molis-ai/molis-work-contracts/services/memory";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { MemoryService, defaultPrefs, MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, initializeMemoryForgetting, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
+import { MemoryService, defaultPrefs, MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import { acquireStorageOwner } from "@molis-ai/molis-work-storage";
 import { memoryRuntimePolicy, prologueMemoryBackend } from "@molis-ai/molis-work-app-local-host";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
@@ -30,7 +30,6 @@ async function fixture(t: { after(fn: () => Promise<void>): void }) {
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address(); assert.ok(address && typeof address !== "string");
   const storageOwner = acquireStorageOwner(join(home, "agent-runtime"));
-  initializeMemoryForgetting({ homeDirectory: home, storageOwner, assertCurrent() {} });
   const ledger = openMemoryLedger({ homeDirectory: home, storageOwner });
   for (const key of ["personal", "project-default"]) ledger.savePrefs(caller.actor_id, key, defaultPrefs(key === "personal" ? "personal" : "project", "reviewed"));
   let alive = true, service!: MemoryService, beforeCaller: () => Promise<void> = async () => {};
@@ -53,11 +52,11 @@ async function fixture(t: { after(fn: () => Promise<void>): void }) {
   const entry = await backend.withCaller(person).write({ scope: "project", owner: caller.project_id, text: "Release checklist: FROZEN_CONVENTION", origin: "person", operation_id: "seed",
     meta: { kind: "convention", source: "manual", approved_by: { by: "person" }, classification: { scenes: ["coding"], lifecycle: "long-term" } } });
   const owner = { project_id: caller.project_id, plugin_id: caller.plugin_id, install_id: "coding", actor_id: caller.actor_id };
-  const session = await adapter.createSession({ ...owner, workspace: "none", role_id: "reader", title: "Frozen policy" });
+  const session = await adapter.createSession({ ...owner, role_id: "reader", title: "Frozen policy" });
   const recipe = async () => { const memory = await service.forRun(caller, { query: "Release checklist" }); assert.ok(memory); return memory; };
   const run = async (memory: AgentRecalledMemory, beforeDispatch?: () => void | Promise<void>) => {
-    const handle = await adapter.start({ ...owner, session, workspace: "none", role_id: "reader", task: "Release checklist", history: "digest",
-      role: { role_id: "reader", workspace: "none", execution: "read-only", host_tools: [], prompts: [], memory } }, { beforeDispatch });
+    const handle = await adapter.start({ ...owner, session, role_id: "reader", task: "Release checklist", history: "digest",
+      role: { role_id: "reader", execution: "read-only", host_tools: [], prompts: [], memory } }, { beforeDispatch });
     return finish(handle);
   };
   const finish = async (handle: AgentRunHandle) => {

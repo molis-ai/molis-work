@@ -1,15 +1,247 @@
-import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
-import { syncSectionsTracking } from '@molis-ai/molis-work-plugin-sdk';
-import { sectionsPlatformPrelude, sectionsPlatformSchema } from './plugin-sync-sections.js';
-import { createHash } from 'node:crypto';
-import type { PluginManifest, PluginDatabaseDeclaration } from '@molis-ai/molis-work-contracts/platform/plugin';
-import { CONTEXT_LEDGER_SCHEMA } from '@molis-ai/molis-work-module-context-ledger';
-import { type PluginProjectDatabaseRecord } from '@molis-ai/molis-work-plugin-runtime';
-import { assertPluginSyncDeclarations } from '@molis-ai/molis-work-module-sync-replication';
-import { FIXED_VERSIONS_SCHEMA_SQL, FIXED_VERSIONS_TABLE, PLUGIN_JOURNAL_SCHEMA_SQL, describeSqliteBaseline, sqliteBaselineTriggers, assertSqliteBaselineTriggers } from '@molis-ai/molis-work-storage';
-import { replicaMarkSql, replicaSchemaSql, type ReplicaDatabase } from '@molis-ai/molis-work-sync-journal';
-import { compileSyncTrackingSql, compileAggregateTrackingSql } from '@molis-ai/molis-work-module-sync-replication';
-import { PLUGIN_CONSUMED_DECISIONS_SCHEMA_SQL } from './project-review-commit.js';
+import { AsyncLocalStorage } from "node:async_hooks";
+import { createHash } from "node:crypto";
+import { existsSync, lstatSync, readdirSync, realpathSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isPluginUuid, PLUGIN_LIBRARIES_DIRECTORY } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
+import { ATTENTION_SYNC_COLLECTION_ID, type PluginDatabaseDeclaration, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { AggregateReplicaContext } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
+import type { PluginSyncBinding, PluginSyncBusinessDatabase, PluginSyncCollectionOwner, PluginSyncIdentity, PluginSyncLibrary, SyncAggregateDefinition, SyncSectionsDefinition } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
+import type { ProjectReplicaDefinition, ProjectReplicaRows, SyncReplicaAdapter } from "@molis-ai/molis-work-contracts/platform/sync-transport";
+import { CONTEXT_LEDGER_SCHEMA, relationEdgesReplicationDefinition, relationEdgesTriggerCondition } from "@molis-ai/molis-work-module-context-ledger";
+import { partitionDatabasePath, partitionRoot } from "@molis-ai/molis-work-module-projects";
+import { assertPluginSyncDeclarations, compileAggregateTrackingSql, compileSyncTrackingSql, createAggregateCopy, createAggregateReplica, createCollectionCopy, createPluginSyncService, createProjectReplicaJournal, createProjectReplicaSection, emptyProjectReplicaRows, mapReplicaSequences, PROJECT_SECTIONS_INLINE_ENCODING, type ProjectSectionsExtras, receiveProjectSections, withProjectSectionsExtras } from "@molis-ai/molis-work-module-sync-replication";
+import type { PluginProjectDatabaseRecord } from "@molis-ai/molis-work-plugin-runtime";
+import { createSyncConflictIndex, syncSectionsTracking } from "@molis-ai/molis-work-plugin-sdk";
+import { assertSqliteBaselineTriggers, describeSqliteBaseline, FIXED_VERSIONS_SCHEMA_SQL, FIXED_VERSIONS_TABLE, LOCAL_JOURNAL_SCHEMA_SQL, openHomeSqliteFile, PLUGIN_JOURNAL_SCHEMA_SQL, readDatabaseSpace, readStorageSpace, rollbackPreservingError, sqliteBaselineTriggers } from "@molis-ai/molis-work-storage";
+import { createSqliteReplica, dueLocalDeletions, readReplicaExtras, type ReplicaDatabase, replicaDeletionSchemaSql, replicaMarkSql, replicaSchemaSql, sweepLocalDeletions, writeReplicaExtras } from "@molis-ai/molis-work-sync-journal";
+import { withAttentionExtras } from "./attention-reader.js";
+import { hostLog } from "@molis-ai/molis-work-host-base";
+import { outlivesCall } from "./extension-host/marshal.js";
+import { assertOwnPartitionFile, partitionPluginScope } from "./partition-plugin-scope.js";
+import { assertPersonalSpaceAuthority } from "./personal-space.js";
+import { projectApprovalSyncSelection } from "./platform-sync-catalog.js";
+import { hasApprovalOutcomes, verifyPluginApprovalLinks } from "./project-replication-content.js";
+import { createProjectChunkedContent } from "./project-replication-content.js";
+import { createProjectEvidenceContent } from "./project-replication-content.js";
+import { replicaError } from "./project-replication-content.js";
+import { PLUGIN_CONSUMED_DECISIONS_SCHEMA_SQL } from "./project-review-commands.js";
+import { databaseStamp, passiveSyncRevisions } from "./sync-owner-connections.js";
+
+export interface PluginSyncCollectionIdentity extends PluginSyncIdentity { readonly collection_id: string }
+
+/** Authority belongs to a synchronization/copy operation, never to a plugin's start or saved configuration. */
+export interface PluginSyncAuthority {
+  readonly home: string;
+  readonly context: AggregateReplicaContext;
+  assertCollection(identity: PluginSyncCollectionIdentity): void;
+}
+interface AuthorityScope { readonly authority: PluginSyncAuthority; live: boolean }
+const current = new AsyncLocalStorage<AuthorityScope>();
+
+export function withPluginSyncAuthority<T>(authority: PluginSyncAuthority, run: () => T): T;
+export function withPluginSyncAuthority(authority: PluginSyncAuthority, run: () => unknown): unknown {
+  authority.context.authorize();
+  const scope: AuthorityScope = { authority, live: true };
+  return current.run(scope, () => {
+    try {
+      const result = run();
+      const then = result !== null && (typeof result === 'object' || typeof result === 'function') ? Reflect.get(result, 'then') : undefined;
+      if (typeof then === 'function') {
+        // Assimilate once inside this operation, including foreign thenables and throwing getters.
+        return Promise.resolve({ then(resolve: (value: unknown) => void, reject: (reason: unknown) => void) {
+          Reflect.apply(then, result, [resolve, reject]);
+        } }).finally(() => { scope.live = false; });
+      }
+      scope.live = false;
+      return result;
+    } catch (error) {
+      scope.live = false;
+      throw error;
+    }
+  });
+}
+
+/** One Home whether a caller holds its path or its real path (an artifact-row library opens the real path; macOS temp folders are symlinks). */
+function sameHome(held: string, used: string): boolean {
+  return resolve(held) === resolve(used) || realpathSync(held) === realpathSync(used);
+}
+
+/** Called again for every adapter operation; a retained adapter grants no account or collection authority. */
+export function pluginSyncAuthority(home: string, identity: PluginSyncCollectionIdentity): AggregateReplicaContext {
+  const scope = current.getStore();
+  if (!scope?.live || !sameHome(scope.authority.home, home)) {
+    throw new ActionError('actions.forbidden', 'Plugin sync access requires an active sync or copy operation for this Home', { text_key: 'common.error.forbidden' });
+  }
+  const { authority } = scope;
+  authority.context.authorize();
+  authority.assertCollection(identity);
+  const authorize = () => {
+    if (!scope.live || current.getStore() !== scope) throw new ActionError('actions.forbidden', 'Plugin sync authority expired', { text_key: 'common.error.forbidden' });
+    authority.context.authorize();
+    authority.assertCollection(identity);
+  };
+  const lookup = <T>(read: () => T): T => { authorize(); const value = read(); authorize(); return value; };
+  return {
+    spaceId: authority.context.spaceId, authorize,
+    permissionRevision: () => lookup(() => authority.context.permissionRevision?.() ?? null),
+    // This pure token calculation has no owner access; only the lookup capabilities carry authority.
+    ...(authority.context.conflictState ? { conflictState: authority.context.conflictState } : {}),
+    project: id => lookup(() => authority.context.project(id)),
+    canUploadProject: id => lookup(() => authority.context.canUploadProject(id)),
+    hasArtifact: (projectId, id, version) => lookup(() => authority.context.hasArtifact(projectId, id, version)),
+    ...(authority.context.hasReference ? { hasReference: (projectId: string, reference: Parameters<NonNullable<AggregateReplicaContext['hasReference']>>[1]) => lookup(() => authority.context.hasReference!(projectId, reference)) } : {}),
+  };
+}
+
+/** The project the open library is bound to (`bindPluginSyncProject`); the namespaced database names its own `sync_context`. */
+const LIBRARY_PROJECT_SQL='(SELECT project_id FROM sync_context WHERE id=1)';
+type Context = ReturnType<typeof pluginSyncAuthority>;
+interface Port { readonly home: string; readonly manifest: PluginManifest; readonly approvalDb?: ReplicaDatabase; projectId(): string; assertActive(): void; authorize(permission: string): void }
+type Adapter = (id: string, create: (db: ReplicaDatabase, context: Context) => SyncReplicaAdapter) => SyncReplicaAdapter;
+
+/** Only structural owner relations are compiled. The shared journal is always the installation's namespace. */
+function definitions(manifest: PluginManifest, value: SyncSectionsDefinition): ProjectReplicaDefinition[] {
+  const namespace=manifest.plugin_uuid+':';
+  const result: ProjectReplicaDefinition[]=value.business.map(owner=>({ ...owner, assetKind:value.kind,
+    journalTypes:owner.journalTypes.map(type=>namespace+type), receiptOperations:owner.receiptOperations.map(type=>namespace+type),
+    tables:owner.tables.map(table=>{
+      const base = {name:table.name, columns:table.columns, keys:table.keys, keepRoot:table.keepRoot, projectColumn:table.projectColumn};
+      const column = table.projectColumn ?? 'project_id';
+      if (table.parent) {
+        const parent = table.parent, parentProject = parent.projectColumn ?? 'project_id';
+        // R8 C-11: when both rows name a project, neither the parent link nor the child's project may widen the other.
+        const ownScope = table.columns.includes(column) ? ` AND ${table.name}.${column}=${LIBRARY_PROJECT_SQL}` : '';
+        return {...base, where:`${parent.column} IN (SELECT ${parent.key} FROM ${parent.table} WHERE ${parentProject}=?)${ownScope}`,
+          projectExpression:`(SELECT ${parentProject} FROM ${parent.table} WHERE ${parent.key}=$row.${parent.column})`};
+      }
+      // A table without a project column belongs to its physical partition library (U3).
+      return table.columns.includes(column) ? base : {...base, where:`? = ${LIBRARY_PROJECT_SQL}`, projectExpression:LIBRARY_PROJECT_SQL};
+    }) }));
+  for(const platform of value.platform){if(platform==='relation-edges')result.push(relationEdgesReplicationDefinition(value.kind,manifest.plugin_uuid));}
+  return result;
+}
+function refuse():never{throw replicaError('replica_invalid');}
+function owner(db:ReplicaDatabase,context:Context,projectId:string,definition:SyncSectionsDefinition,parts:readonly ProjectReplicaDefinition[],
+  validateLinked: (facts: Readonly<Record<string, ProjectReplicaRows>>, previous?: () => Readonly<Record<string, ProjectReplicaRows>>) => void) {
+  const sections=parts.map(d=>createProjectReplicaSection(db,d,projectId));
+  const journal=definition.journal?createProjectReplicaJournal(db,projectId,parts):undefined;
+  const readFacts = () => Object.fromEntries(parts.map((d,i)=>[d.id,sections[i]!.read()]));
+  const fields=[...new Set(parts.flatMap(d=>d.sequenceFields))];
+  const key=JSON.stringify([projectId,definition.kind,projectId]);
+  const check=(input:string)=>{context.authorize();if(input!==key)throw replicaError('replica_key_invalid');context.project(projectId);};
+  /**
+   * Another device's copy as this version reads it (decision 105), still in its wire form (sequence anchors encoded): the declared parts,
+   * tables and columns it carries, and `extras` for the rest. What it lacks is filled from this device's own copy on apply.
+   */
+  const received=(value:unknown)=>{
+    const given=receiveProjectSections(value,parts,{spaceId:context.spaceId,projectId},{invalid:refuse,mismatch:()=>{throw replicaError('replica_scope_mismatch');}},journal?['journal']:[]);
+    const copy={...PROJECT_SECTIONS_INLINE_ENCODING,spaceId:context.spaceId,project:{id:projectId,title:given.title},facts:given.facts,...(journal?{journal:journal.validate(given.fields.journal)}:{})};
+    return {copy,facts:given.facts,extras:given.extras};
+  };
+  /** This device's facts as it would send them, sequence anchors encoded: what a received copy's gaps are filled from. */
+  const ownWire=()=>{const facts=readFacts(),history=journal?.read();return (history?mapReplicaSequences(facts,fields,history.encode):facts) as Record<string,ProjectReplicaRows>;};
+  return {authorize:context.authorize,conflictState:context.conflictState,authorizeKey:check,canUpload:()=>context.canUploadProject(projectId),
+    read(input:string){
+      check(input);const facts=readFacts();definition.validate?.(facts);validateLinked(facts);
+      const extras=readReplicaExtras(db,key) as ProjectSectionsExtras|undefined;
+      if(!extras&&!Object.values(facts).some(part=>Object.values(part).some(rows=>rows.length)))return null;
+      const history=journal?.read();return withProjectSectionsExtras({...PROJECT_SECTIONS_INLINE_ENCODING,spaceId:context.spaceId,project:{id:projectId,title:context.project(projectId).title},
+        facts:(history?mapReplicaSequences(facts,fields,history.encode):facts) as Record<string,ProjectReplicaRows>,...(history?{journal:history.value}:{})},parts,extras);
+    },
+    readReceived(input:string,value:unknown){check(input);if(value===null)return null;const {copy,extras}=received(value);return withProjectSectionsExtras(copy,parts,extras);},
+    apply(input:string,value:unknown){
+      check(input);db.exec('PRAGMA defer_foreign_keys=ON');
+      if(value===null){if(journal)throw replicaError('replica_invalid');for(let i=parts.length-1;i>=0;i--)sections[i]!.write(emptyProjectReplicaRows(parts[i]!));writeReplicaExtras(db,key,undefined);return;}
+      const {copy,extras}=received(value),own=ownWire();
+      const facts=Object.fromEntries(parts.map((d,i)=>[d.id,sections[i]!.fillFrom(copy.facts[d.id]??{},own[d.id])])) as Record<string,ProjectReplicaRows>;
+      // Stable event anchors are decoded before owner validation, then verified again against the committed journal sequence.
+      let restored=facts;
+      if(journal){const ids=new Map(copy.journal!.events.map((e,i)=>[String(e.event_id),i+1]));
+        const decode=(v:unknown)=>{if(v==='@start')return 0;if(typeof v!=='string'||!v.startsWith('@event:')||!ids.has(v.slice(7)))throw replicaError('replica_references_invalid');return ids.get(v.slice(7))!;};
+        restored=mapReplicaSequences(facts,fields,decode) as Record<string,ProjectReplicaRows>;
+      }
+      restored=Object.fromEntries(parts.map((d,i)=>[d.id,sections[i]!.validate(restored[d.id])]));definition.validate?.(restored);
+      validateLinked(restored, readFacts);
+      if(journal){const decode=journal.apply(copy.journal);restored=mapReplicaSequences(facts,fields,decode) as Record<string,ProjectReplicaRows>;
+        for(const rows of Object.values(restored).flatMap(part=>Object.values(part)))for(const row of rows)if('journal_seq' in row&&'event_id' in row&&row.journal_seq!==decode('@event:'+row.event_id))throw replicaError('replica_references_invalid');}
+      definition.validate?.(restored);parts.forEach((d,i)=>sections[i]!.write(sections[i]!.validate(restored[d.id])));
+      if(db.prepare('PRAGMA foreign_key_check').get())throw replicaError('replica_references_invalid');
+      writeReplicaExtras(db,key,extras as Record<string,unknown>|undefined);context.authorize();
+    },
+  };
+}
+export function createPluginSectionsBinding(port:Port,collectionId:string,definition:SyncSectionsDefinition,adapter:Adapter):PluginSyncBinding{
+  const parts=definitions(port.manifest,definition);
+  const collection = port.manifest.sync!.collections.find(row => row.id === collectionId)!;
+  const identity = { plugin_uuid: port.manifest.plugin_uuid, collection_id: collectionId };
+  const grants=()=>{
+    port.assertActive();
+    if(definition.journal)port.authorize('journal:project');
+    if(definition.platform.includes('relation-edges')){port.authorize('context-ledger:read');port.authorize('context-ledger:write');}
+    port.assertActive();
+  };
+  const authority=()=>{port.assertActive();grants();const context=pluginSyncAuthority(port.home,identity);context.authorize();return context;};
+  const authorize=()=>{authority();grants();};
+  const codec=()=>{const context=authority();return definition.journal?createProjectChunkedContent(context.spaceId,key=>{const value:unknown=JSON.parse(key);if(!Array.isArray(value)||value.length!==3||value[1]!==definition.kind||value[0]!==value[2]||typeof value[0]!=='string')throw replicaError('replica_key_invalid');return value[0];},authorize):createProjectEvidenceContent(port.home,parts,definition.kind,context.spaceId,authorize);};
+  return {collection_id:collectionId,replica:adapter(collectionId,(db,context)=>{
+    const check=context.authorize;const guarded={...context,authorize(){grants();check();grants();}};
+    guarded.authorize();
+    const projectId = port.projectId();
+    const validateLinked = (facts: Readonly<Record<string, ProjectReplicaRows>>, previous?: () => Readonly<Record<string, ProjectReplicaRows>>) => {
+      if (!hasApprovalOutcomes(collection)) return;
+      const approvals = pluginSyncAuthority(port.home, projectApprovalSyncSelection);
+      approvals.project(projectId);
+      const hasLocalDecisions = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='project_review_decisions'").get() !== undefined;
+      if (hasLocalDecisions) {
+        verifyPluginApprovalLinks(db, projectId, identity, collection, facts, previous?.());
+      } else if (port.approvalDb) {
+        verifyPluginApprovalLinks(port.approvalDb, projectId, identity, collection, facts, previous?.());
+      } else {
+        const projectDbPath = partitionDatabasePath(port.home, projectId);
+        if (!existsSync(projectDbPath)) {
+          verifyPluginApprovalLinks(db, projectId, identity, collection, facts, previous?.());
+        } else {
+          const opened = openHomeSqliteFile(projectDbPath, { readOnly: true });
+          try { verifyPluginApprovalLinks(opened as unknown as ReplicaDatabase, projectId, identity, collection, facts, previous?.()); }
+          finally { opened.close(); }
+        }
+      }
+      approvals.authorize();
+    };
+    return createSqliteReplica(db,owner(db,guarded,projectId,definition,parts,validateLinked));}),
+    content:{
+      encode:(...args)=>codec().encode(...args),
+      async encodeAsync(key,value){
+        const content=codec();
+        const encoded=await (content.encodeAsync?.(key,value) ?? content.encode(key,value));
+        authorize();
+        return encoded;
+      },
+      decode:(...args)=>codec().decode(...args),
+    },
+    locate:key=>{const value:unknown=JSON.parse(key);return Array.isArray(value)&&typeof value[0]==='string'?'/projects/'+encodeURIComponent(value[0])+'/':null;}};
+}
+
+/** Trusted platform tables exist only in the reference scratch; they are never plugin-owned objects. */
+export function sectionsPlatformPrelude(manifest:PluginManifest):string{
+  const selected=(manifest.sync?.collections??[]).filter(c=>c.sections);
+  const isPartition = manifest.databases?.partition !== undefined;
+  return (!isPartition && selected.some(c=>c.sections!.platform.includes('relation-edges'))?CONTEXT_LEDGER_SCHEMA:'') +
+    (!isPartition && selected.some(c=>c.sections!.journal)?LOCAL_JOURNAL_SCHEMA_SQL:'');
+}
+/** Changes to the explicitly joined platform slice participate in the same current baseline. */
+export function sectionsPlatformSchema(manifest:PluginManifest,collectionId:string,namespace:string):string{
+  const declared=manifest.sync?.collections.find(c=>c.id===collectionId)?.sections;if(!declared)return '';
+  const mark=(project:string)=>replicaMarkSql(`json_array(${project},'${declared.kind}',${project})`).replace(/\breplica_/gu,namespace+'_replica_');
+  let sql='';
+  if(declared.platform.includes('relation-edges'))for(const operation of ['INSERT','UPDATE','DELETE']){
+    const row=operation==='DELETE'?'OLD':'NEW';
+    sql+=`CREATE TRIGGER ${namespace}_context_${operation.toLowerCase()} ${operation==='DELETE'?'BEFORE':'AFTER'} ${operation} ON context_edges WHEN ${relationEdgesTriggerCondition(row,manifest.plugin_uuid)} BEGIN ${mark(row+'.scope_id')} END;\n`;
+  }
+  if(declared.journal){const prefix=(manifest.plugin_uuid+':').replaceAll("'","''"), ignored=(declared.journalIgnoredTypes??[]).map(type=>"'"+prefix+type.replaceAll("'","''")+"'").join(',');sql+=`CREATE TRIGGER ${namespace}_journal AFTER INSERT ON events WHEN substr(NEW.type,1,${manifest.plugin_uuid.length+1})='${prefix}'${ignored?' AND NEW.type NOT IN ('+ignored+')':''} BEGIN ${mark('NEW.project_id')} END;\n`;}
+  return sql;
+}
 
 /** Stable across activations, isolated by plugin UUID and collection: the same identity as the cloud namespace. */
 export function pluginSyncNamespace(manifest: PluginManifest, collectionId: string): string {
@@ -33,7 +265,7 @@ export function pluginSyncLibraryManifest(manifest: PluginManifest, declaration:
   const matches = partition !== undefined && (partition === declaration || (partition.version === declaration.version && partition.schema === declaration.schema));
   if (!matches) throw new Error('SYNC_LIBRARY_NOT_DECLARED');
   if (manifest.sync?.collections.some(row => row.id === fixedVersionsCollection.id))
-    throw new ActionError('actions.forbidden', '插件不能声明平台的固定版本同步集合');
+    throw new ActionError('actions.forbidden', 'The fixed version sync collection is reserved for the platform', { text_key: 'common.error.forbidden' });
   const collections = (manifest.sync?.collections ?? []).filter(collection =>
     !collection.private_document && !collection.owner_document);
   return {...manifest, ...(manifest.sync ? {sync: {...manifest.sync, collections}} : {})};
@@ -80,7 +312,7 @@ CREATE TRIGGER ${namespace}_gone AFTER DELETE ON ${FIXED_VERSIONS_TABLE} BEGIN $
 }
 
 function pluginSyncJournalSchema(namespace: string): string {
-  return replicaSchemaSql(namespace) + `
+  return replicaSchemaSql(namespace) + replicaDeletionSchemaSql(namespace) + `
 CREATE TABLE IF NOT EXISTS ${namespace}_aggregate_editor_versions (key TEXT PRIMARY KEY, version INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS ${namespace}_context (id INTEGER PRIMARY KEY CHECK(id=1), project_id TEXT);
 INSERT OR IGNORE INTO ${namespace}_context(id,project_id) VALUES(1,NULL);
@@ -102,7 +334,7 @@ export function pluginSyncBusinessTables(declaration: PluginDatabaseDeclaration)
   platformTables ??= new Set(Object.keys(describeSqliteBaseline({version: declaration.version,
     schema: [PLUGIN_JOURNAL_SCHEMA_SQL, CONTEXT_LEDGER_SCHEMA, PLUGIN_CONSUMED_DECISIONS_SCHEMA_SQL, FIXED_VERSIONS_SCHEMA_SQL].join('\n')}).tables));
   if (Object.keys(shape.tables).some(name => platformTables!.has(name.toLowerCase())))
-    throw new ActionError('actions.forbidden', '同步集合不能声明平台自有的数据表');
+    throw new ActionError('actions.forbidden', 'A plugin sync collection cannot own platform tables', { text_key: 'common.error.forbidden' });
   // C-11: names remapped by the replica connection cannot also be portable business tables.
   return new Map(Object.entries(shape.tables).filter(([name]) => name !== 'molis_storage_space' && !name.startsWith('replica_') && name !== 'aggregate_editor_versions' && name !== 'sync_context')
     .map(([name, table]) => [name, new Set(table.columns.map(column => column.name))]));
@@ -118,6 +350,51 @@ export function pluginSyncDatabase(db: ReplicaDatabase, namespace: string): Repl
     .replace(/\baggregate_editor_versions\b/gu, namespace + '_aggregate_editor_versions')
     .replace(/\bsync_context\b/gu, namespace + '_context');
   return { exec: text => db.exec(sql(text)), prepare: text => db.prepare(sql(text)) };
+}
+
+/**
+ * Clears the originals of deleted records that a partition's libraries have kept for 30 days (`services.sync.retain`), whether sync is
+ * selected or not and whether the plugin is enabled or not: it reads the library files that exist and starts no plugin. Only the personal
+ * space of the account signed in now is touched. `assertCurrent` is asked before each library and before each commit (C-09), and what it
+ * throws ends the sweep; a library that cannot be read or written is logged and left for the next one.
+ */
+export function sweepDeletedOriginals(home: string, partitionId: string, assertCurrent: () => void, now = Date.now()): void {
+  const space = readStorageSpace(home);
+  if (space?.kind !== "personal") return;
+  const check = () => { assertCurrent(); assertPersonalSpaceAuthority(home, space.spaceId); };
+  check();
+  const directory = join(partitionRoot(home, partitionId), PLUGIN_LIBRARIES_DIRECTORY);
+  if (!existsSync(directory)) return;
+  for (const name of readdirSync(directory)) {
+    const pluginId = name.endsWith(".db") ? name.slice(0, -".db".length) : "";
+    if (!isPluginUuid(pluginId)) continue;
+    check();
+    try { sweepLibrary(home, partitionId, pluginId, space.spaceId, check, now); }
+    catch (error) {
+      check();
+      hostLog.warn("sync", "deleted_originals_not_swept", error, { plugin_id: pluginId, partition_id: partitionId });
+    }
+  }
+}
+
+function sweepLibrary(home: string, partitionId: string, pluginId: string, spaceId: string, check: () => void, now: number): void {
+  const scope = partitionPluginScope(home, partitionId, pluginId, pluginId);
+  const file = assertOwnPartitionFile(home, partitionId, scope.assertOwnPath(scope.libraryPath()));
+  if (!lstatSync(file, { throwIfNoEntry: false })?.isFile()) return;
+  const reader = openHomeSqliteFile(file, { readOnly: true, waitForLock: true });
+  let due: string[];
+  try { due = readDatabaseSpace(reader)?.spaceId === spaceId ? dueLocalDeletions(reader as unknown as ReplicaDatabase, now) : []; }
+  finally { reader.close(); }
+  if (!due.length) return;
+  const db = openHomeSqliteFile(file, { waitForLock: true });
+  try {
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      for (const namespace of due) sweepLocalDeletions(db as unknown as ReplicaDatabase, namespace, now);
+      check();
+      db.exec("COMMIT");
+    } catch (error) { rollbackPreservingError(error, () => db.exec("ROLLBACK")); throw error; }
+  } finally { db.close(); }
 }
 
 /** Compare compiled triggers to the actual baseline before registering their narrowly scoped SQL effects. */
@@ -139,4 +416,197 @@ export function bindPluginSyncProject(db: ReplicaDatabase, manifest: PluginManif
     if (projectId && row.project_id === null) db.prepare(`UPDATE ${namespace}_context SET project_id=? WHERE id=1 AND project_id IS NULL`).run(projectId);
     if (!db.prepare(`SELECT device FROM ${namespace}_replica_state WHERE id=1`).get()) throw new Error('SYNC_LIBRARY_STATE_MISSING');
   }
+}
+
+/** Trusted verified-library owner. Its database accessor includes the collection's platform journal namespace. */
+export interface PluginSyncLibraryPort {
+  readonly databasePath?: string;
+  readonly approvalDb?: ReplicaDatabase;
+  inTransaction?(): boolean;
+  readonly home: string;
+  readonly manifest: PluginManifest;
+  readonly tables: ReadonlyMap<string, ReadonlySet<string>>;
+  assertActive(): void;
+  authorize(permission: string): void;
+  readonly readPermission: string;
+  readonly writePermission: string;
+  database(collectionId: string): ReplicaDatabase;
+  businessDatabase(authorize: () => void): PluginSyncBusinessDatabase;
+  actorId(): string;
+  projectId(): string;
+  retain(collectionId: string, transaction: import('@molis-ai/molis-work-contracts/platform/plugin').PluginDatabaseTransaction, key: string, value: unknown): void;
+}
+
+type PassiveSyncSample = NonNullable<ReturnType<typeof passiveSyncRevisions.get>>;
+const syncLibraryRevisions = new WeakMap<PluginSyncLibrary, Map<string, PassiveSyncSample>>();
+
+/** Passive status-revision probe captured for a collection built through `sync` (used when `binding.replica` crosses the ExtensionHost). */
+export function passiveSyncLibraryRevision(sync: PluginSyncLibrary | undefined, collectionId: string): PassiveSyncSample | undefined {
+  return sync ? syncLibraryRevisions.get(sync)?.get(collectionId) : undefined;
+}
+
+/** Keeps unknown Decision 105 fields in the Host's `replica_extras` table without exposing journal SQL to the plugin. */
+function withCollectionExtras(db: ReplicaDatabase, owner: PluginSyncCollectionOwner): PluginSyncCollectionOwner {
+  if (!owner.extractExtras && !owner.mergeExtras) return owner;
+  return {
+    ...owner,
+    read(key) {
+      const value = owner.read(key);
+      if (value === null || !owner.mergeExtras) return value;
+      const extras = readReplicaExtras(db, key);
+      return extras ? owner.mergeExtras(key, value, extras) : value;
+    },
+    apply(key, value) {
+      owner.apply(key, value);
+      if (value === null) {
+        writeReplicaExtras(db, key, undefined);
+        return;
+      }
+      if (owner.extractExtras) {
+        writeReplicaExtras(db, key, owner.extractExtras(key, value));
+      }
+    },
+  };
+}
+
+/** Retaining this service or an adapter never retains a login lease. Every operation reads its current authority scope. */
+export function pluginSyncLibrary(port: PluginSyncLibraryPort): PluginSyncLibrary {
+  const collectionRevisions = new Map<string, PassiveSyncSample>();
+  const authority = (collectionId: string, write = false) => {
+    port.assertActive();
+    const collection = port.manifest.sync?.collections.find(row => row.id === collectionId);
+    if (!collection) throw new ActionError('actions.forbidden', 'Plugin did not declare this sync collection', { text_key: 'common.error.forbidden' });
+    const context = pluginSyncAuthority(port.home, { plugin_uuid: port.manifest.plugin_uuid,
+      collection_id: collection.id });
+    const authorize = context.authorize;
+    context.authorize = () => { port.assertActive(); port.authorize(port.readPermission); if (write) port.authorize(port.writePermission); authorize(); port.assertActive(); };
+    context.authorize();
+    return context;
+  };
+  const use = <T>(collectionId: string, run: (db: ReplicaDatabase, context: ReturnType<typeof pluginSyncAuthority>) => T, write = false): T => {
+    const context = authority(collectionId, write);
+    const db = port.database(collectionId);
+    if (readDatabaseSpace(db)?.spaceId !== context.spaceId) throw new ActionError('actions.forbidden', 'Sync operation and library belong to different spaces', { text_key: 'common.error.forbidden' });
+    const result = run(db, context);
+    context.authorize();
+    return result;
+  };
+  const adapter = (collectionId: string, create: (db: ReplicaDatabase, context: ReturnType<typeof pluginSyncAuthority>, until: Promise<void>) => SyncReplicaAdapter, revision?: () => string | null): SyncReplicaAdapter => {
+    const call = <T>(run: (adapter: SyncReplicaAdapter) => T, write = false): T => use(collectionId, (db, context) => {
+      let end!: () => void;
+      const done = new Promise<void>(resolve => { end = resolve; });
+      // C-11: even a row that carries a project_id cannot name a sibling library or borrow its membership.
+      const partition = port.projectId();
+      const own = (id: string) => {
+        context.authorize();
+        if (id !== partition) throw new ActionError('actions.forbidden', 'Sync record belongs to another partition', { text_key: 'common.error.forbidden' });
+      };
+      const scoped: typeof context = { ...context,
+        project(id) { own(id); return context.project(id); },
+        canUploadProject(id) { return id === partition && context.canUploadProject(id); },
+        hasArtifact(id, asset, version) { own(id); return context.hasArtifact(id, asset, version); },
+        ...(context.hasReference ? {hasReference(id, reference) { own(id); return context.hasReference!(id, reference); }} : {}),
+      };
+      try { return run(create(db, scoped, done)); }
+      finally { end(); }
+    }, write);
+    const metadata = port.manifest.sync?.collections.find(c => c.id === collectionId);
+    const { databasePath, readPermission } = port;
+    const required = [readPermission];
+    if (metadata?.sections?.journal) required.push('journal:project');
+    if (metadata?.sections?.platform.includes('relation-edges')) required.push('context-ledger:read', 'context-ledger:write');
+    const sample = (check: (permission: string) => void) => {
+      required.forEach(check);
+      // Aggregate/section visibility is implemented by the Host and depends on project
+      // membership + this physical library. Tracking owners may consult additional grants.
+      const token = revision?.() ?? null;
+      const result = token === null || !databasePath ? null : JSON.stringify([token, databaseStamp(databasePath)]);
+      required.forEach(check);
+      return result;
+    };
+    const statusRevision = () => {
+      port.assertActive();
+      return port.inTransaction?.() ? null : sample(perm => port.authorize(perm));
+    };
+    const visible = () => call(a => a.conflicts());
+    const window = createSyncConflictIndex(() => {
+      const scope = authority(collectionId).permissionRevision?.();
+      const token = statusRevision();
+      return scope == null || token === null ? null : JSON.stringify([scope, token]);
+    });
+    const replica: SyncReplicaAdapter = {
+      statusRevision, conflictWindow: query => window(query, visible),
+      authorizeKey: (key, value) => call(a => {
+        if (!a.authorizeKey) throw new ActionError('actions.forbidden', 'Sync adapter has no key authorizer', { text_key: 'common.error.forbidden' });
+        a.authorizeKey(key, value);
+      }),
+      next: options => call(a => a.next(options)), acknowledge: (key, operation, revision) => call(a => a.acknowledge(key, operation, revision)),
+      receive: (event, options) => call(a => a.receive(event, options), true), cursor: () => call(a => a.cursor()), counts: () => call(a => a.counts()),
+      conflicts: visible, resolve: (key, choice, revision, state) => call(a => a.resolve(key, choice, revision, state), true),
+      retryWaiting: () => call(a => a.retryWaiting!(), true), hasProjectChanges: project => call(a => a.hasProjectChanges!(project)),
+      inspectConflict: key => call(a => a.inspectConflict!(key)), recoveries: () => call(a => a.recoveries!()),
+      inspectRecovery: id => call(a => a.inspectRecovery!(id)), restoreRecovery: (id, choice, revision) => call(a => a.restoreRecovery!(id, choice, revision), true),
+    };
+    passiveSyncRevisions.set(replica, sample);
+    collectionRevisions.set(collectionId, sample);
+    return replica;
+  };
+  const businessReader = (authorize: () => void) => {
+    const business = port.businessDatabase(authorize);
+    return Object.freeze({prepare(sql: string) { const statement = business.prepare(sql); return Object.freeze({get: statement.get, all: statement.all}); }});
+  };
+  const dependencies = (definitions: readonly SyncAggregateDefinition[], authorize: () => void): readonly SyncAggregateDefinition[] => definitions.map<SyncAggregateDefinition>(definition => ({...definition,
+    ...(definition.dependencies ? {dependencies: (value, context, projectId) => definition.dependencies!(value, context, projectId, businessReader(authorize))} : {}),
+  }));
+  const scopedBusinessDatabase = (authorize: () => void, until: Promise<void>): PluginSyncBusinessDatabase => {
+    const business = port.businessDatabase(authorize);
+    return outlivesCall({
+      exec(sql: string) { business.exec(sql); },
+      prepare(sql: string) { return outlivesCall(business.prepare(sql), until); },
+    }, until);
+  };
+  const aggregate = (collectionId: string, definitions: readonly SyncAggregateDefinition[]) => adapter(collectionId, (db, context) => createAggregateReplica(db, dependencies(definitions, context.authorize), context), () => 'library');
+  const service = createPluginSyncService({ ...port, aggregate, sections(collectionId, definition) { return createPluginSectionsBinding(port, collectionId, definition, (id, create) => adapter(id, create, () => 'library')); }, collection(collectionId, definition) {
+    return adapter(collectionId, (db, context, until) => {
+      const owner = definition.create(scopedBusinessDatabase(context.authorize, until), outlivesCall({ ...context, actorId: port.actorId() }, until));
+      const projection = collectionId === ATTENTION_SYNC_COLLECTION_ID ? withAttentionExtras(db, owner) : withCollectionExtras(db, owner);
+      const partition = port.manifest.databases?.partition ? port.projectId() : undefined;
+      const scopedProjection = partition === undefined ? projection : {
+        ...projection,
+        authorizeKey: (key: string) => { projection.authorizeKey?.(key); context.authorize(); context.project(partition); },
+        canUpload: (key: string) => {
+          if (projection.canUpload && projection.canUpload(key) === false) return false;
+          return context.canUploadProject(partition) !== false;
+        },
+        belongsToProject: (key: string, target: string, retained: () => readonly import('@molis-ai/molis-work-contracts/platform/sync-transport').SyncMutation[]) => {
+          projection.belongsToProject?.(key, target, retained);
+          return target === partition;
+        },
+      };
+      return createSqliteReplica(db, { ...scopedProjection, authorize: context.authorize, conflictState: context.conflictState });
+    }, definition.statusRevision ? () => definition.statusRevision!() : definition.statusScope === 'library' ? () => 'library' : undefined);
+  }, collectionCopy(collectionId, definition, direction) {
+    const strategy = definition.copy;
+    if (!strategy) throw new ActionError('actions.input_invalid', 'Sync collection has no local copy strategy', { text_key: 'common.error.invalid' });
+    const call = <T>(run: (owner: ReturnType<typeof createCollectionCopy>) => T, write = false): T => use(collectionId, (db, context) => {
+      let end!: () => void;
+      const done = new Promise<void>(resolve => { end = resolve; });
+      try {
+        const owner = definition.create(scopedBusinessDatabase(context.authorize, done), outlivesCall({ ...context, actorId: port.actorId() }, done));
+        return run(createCollectionCopy(db, businessReader(context.authorize), owner, strategy, {...context, direction}));
+      } finally { end(); }
+    }, write);
+    return {kinds: [strategy.kind], read: reference => call(owner => owner.read(reference)), snapshot: project => call(owner => owner.snapshot(project)),
+      references: asset => call(owner => owner.references(asset)), fork: (asset, identity) => call(owner => owner.fork(asset, identity)), apply: asset => call(owner => owner.apply(asset), true)};
+  }, copy(collectionId, definitions, direction) {
+    const call = <T>(run: (owner: ReturnType<typeof createAggregateCopy>) => T, write = false): T => use(collectionId, (db, context) => run(createAggregateCopy(db, dependencies(definitions, context.authorize), {...context, direction})), write);
+    return {
+      kinds: definitions.flatMap(definition => definition.copy ? [definition.copy.kind] : []),
+      read: reference => call(owner => owner.read(reference)), snapshot: project => call(owner => owner.snapshot(project)),
+      references: asset => call(owner => owner.references(asset)), fork: (asset, identity) => call(owner => owner.fork(asset, identity)),
+      apply: asset => call(owner => owner.apply(asset), true),
+    };
+  } });
+  syncLibraryRevisions.set(service, collectionRevisions);
+  return service;
 }

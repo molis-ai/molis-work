@@ -3,11 +3,7 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import test from "node:test";
 
-import {
-  PrologueAgentAdapter,
-  type PrologueEvent,
-  type PrologueRuntimePort,
-} from "@molis-ai/molis-work-service-agent-host";
+import { PrologueAgentAdapter, type PrologueEvent, type PrologueRuntimePort } from "@molis-ai/molis-work-service-agent-host/testing";
 import type { AgentStartRequest, AgentRunRef, AgentRunControl } from "@molis-ai/molis-work-contracts/services/agent-host";
 
 const requireSdk = createRequire(new URL("../horizontal/agent-host/package.json", import.meta.url));
@@ -62,7 +58,7 @@ async function adapterFor(answerPending?: (run: AgentRunRef, answer: Extract<Age
     }),
     ...(answerPending === undefined ? {} : { answerPending: async (run, answer) => (await answerPending(run, answer)) ?? "delivered" }),
   });
-  await adapter.createSession({ title: "t", project_id: "p", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "a", directory: { canonical_path: "/tmp/ws", realpath_verified: true } });
+  await adapter.createSession({ title: "t", project_id: "p", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "a" });
   const handle = await adapter.start(startRequest());
   return { adapter, emit: double.emit, ref: handle.ref };
 }
@@ -137,7 +133,7 @@ test("执行者拒绝答案时保留原问题，不把发送动作投影为已�
   // The real answer port is the SDK's; an expired question is refused there with PENDING_EXPIRED.
   const item=await adapterFor(async()=>{throw createPrologueError('PENDING_EXPIRED','pending expired');});
   item.emit({...question,pendingRef:{id:'q1',revision:1}});
-  await assert.rejects(()=>item.adapter.control(item.ref,{kind:'answer',pending_id:'q1',pending_revision:1,text:'回答'}),/已过期/);
+  await assert.rejects(()=>item.adapter.control(item.ref,{kind:'answer',pending_id:'q1',pending_revision:1,text:'回答'}),{ code: "agent.pending_not_open", text_key: "workbench.agent-host.error.question-expired" });
   assert.equal((await item.adapter.read(item.ref)).awaiting_input.length,1);
 });
 

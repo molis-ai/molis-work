@@ -23,7 +23,12 @@ test("D0103 shared content boundary refuses executable markup and preserves comp
       } finally { await rm(directory, { recursive: true, force: true }); }
     }
   });
-  const executable = locateTestChrome(); if (!executable) { t.skip("Chrome is unavailable"); return; }
+  const requested = process.env.MOLIS_WORK_TEST_CHROME;
+  const executable = locateTestChrome();
+  if (requested && executable !== requested) {
+    assert.fail(`The configured MOLIS_WORK_TEST_CHROME (${requested}) must exist; no system-browser fallback`);
+  }
+  assert.ok(executable, "Chrome is required for security-invariants content-html E2E");
   browser = await ChromeHarness.start(directory, { executable });
   const page = await browser.page();
   let external = 0;
@@ -56,7 +61,8 @@ test("D0103 shared content boundary refuses executable markup and preserves comp
 // subtask content HTML strips action hooks; even an injected fake button matching an active action ref cannot invoke the owner.
 test("B58-01/04: content cannot create actions; control binding survives navigation and rejects a stale execution", { timeout: 120_000 }, async t => {
   const bundled = await build({ entryPoints: ["tests/fixtures/subtask-probe.ts"], bundle: true, write: false, format: "iife", globalName: "SubtaskProbe", platform: "browser" });
-  const b = await openBoardBrowser(t, "empty"); if (!b) return;
+  const b = await openBoardBrowser(t, "empty", undefined, undefined, undefined, undefined, { requireChrome: true });
+  assert.ok(b, "Chrome is required for security-invariants content-html E2E");
   await b.navigate(() => b.command("Page.navigate", { url: `${b.origin}/__ui/catalog?chapter=all&lang=en` }, b.sessionId));
   await b.waitFor("globalThis.molisComposerProgram && window.molisFollow");
   await b.evaluate(bundled.outputFiles[0]!.text);

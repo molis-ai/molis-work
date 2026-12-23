@@ -1,18 +1,111 @@
-import { todoPublication } from "./publication.js";
-import { todoPrompts } from "./prompts.js";
-import { todoSync } from "./replication.js";
+import type { PromptDeclaration } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { HOST_ASSISTANT_WORK_CHANGED_EVENT, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { CONVERSATION_HOST_TOOLS, type AgentManifest, type PluginMethodDefinition } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import { localizeManifestActions, skillBodyPath } from "@molis-ai/molis-work-plugin-sdk";
+import { TODO_ACTIONS, TODO_ACTION_PERMISSIONS, todoPublication } from "./actions.js";
 import { TODO_PLUGIN_ID } from "./contract.js";
-import { TODO_ACTIONS, TODO_ACTION_PERMISSIONS } from "./actions.js";
-import { localizeManifestActions } from "@molis-ai/molis-work-plugin-sdk";
-import { ACTION_TEXT } from "./manifest-action-text.js";
+import { methodBody } from "./native-markdown.js";
+import { todoPresentation } from "./presentation.js";
+import { todoSync } from "./replication.js";
+import { TODO_DATABASE } from "./store-support.js";
 import { TODO_UI_CONTRIBUTION_ID } from "./ui.js";
-import { todoAgentManifest, todoSkills } from "./roles.js";
-import { TODO_DATABASE } from "./database.js";
 
 export { TODO_PLUGIN_ID };
+export const TODO_ORGANIZER_ROLE = "organizer";
 
-/** The most one request may carry, as on the Host's native path before W5-01. */
+const FIND_WORK = [{ source: { kind: "plugin" as const, plugin_id: TODO_PLUGIN_ID }, skill_id: "todo-find-work" }];
+
+/** Everything Todo tells a model, as its Manifest declares it. Each body is `prompts/<prompt_id>.md`. */
+export const todoPrompts: readonly PromptDeclaration[] = [
+  { prompt_id: "todo.organize.basic", kind: "instruction", class: "editable", reply_language: "follow",
+    title: { key: "todo.agent-prompt.todo-organize-basic.title" }, purpose: { key: "todo.agent-prompt.todo-organize-basic.purpose" },
+    used_by: [{ key: "todo.agent-prompt.todo-organize-basic.used-by-1" }, { key: "todo.agent-prompt.todo-organize-basic.used-by-2" }, { key: "todo.agent-prompt.todo-organize-organizer.used-by-1" }],
+    skills: FIND_WORK },
+  { prompt_id: "todo.organize.organizer", kind: "instruction", class: "editable", reply_language: "follow",
+    title: { key: "todo.agent-prompt.todo-organize-organizer.title" }, purpose: { key: "todo.agent-prompt.todo-organize-organizer.purpose" },
+    used_by: [{ key: "todo.agent-prompt.todo-organize-organizer.used-by-1" }], skills: FIND_WORK },
+  { prompt_id: "todo.dates.read", kind: "instruction", class: "editable", reply_language: "follow",
+    title: { key: "todo.agent-prompt.todo-dates-read.title" }, purpose: { key: "todo.agent-prompt.todo-dates-read.purpose" },
+    used_by: [{ key: "todo.agent-prompt.todo-dates-read.used-by-1" }] },
+  { prompt_id: "todo.nudge.draft", kind: "instruction", class: "editable", reply_language: "none",
+    title: { key: "todo.agent-prompt.todo-nudge-draft.title" }, purpose: { key: "todo.agent-prompt.todo-nudge-draft.purpose" },
+    used_by: [{ key: "todo.agent-prompt.todo-nudge-draft.used-by-1" }] },
+  { prompt_id: "todo-organizer", kind: "agent", class: "editable", reply_language: "follow",
+    title: { key: "todo.agent-prompt.todo-organizer.title" }, purpose: { key: "todo.agent-prompt.todo-organizer.purpose" },
+    used_by: [{ key: "todo.agent-prompt.todo-organize-organizer.used-by-1" }] },
+];
+
+/** 待办整理师: an optional specialist with no folder tools, only unified actions; every write goes through review. */
+export const todoAgentManifest: AgentManifest = {
+  roles: [{ role_id: TODO_ORGANIZER_ROLE, name: "待办整理师", execution: "operate", prompts: ["todo-organizer"], host_tools: [...CONVERSATION_HOST_TOOLS],
+    skills: ["todo-organize", "todo-advance", "todo-find-work"].map(skill_id => ({ source: { kind: "plugin" as const, plugin_id: TODO_PLUGIN_ID }, skill_id })) }],
+};
+
+export const todoSkills: readonly PluginMethodDefinition[] = [
+  { skill_id: "todo-organize", name: "Organize todos",
+    summary: "Turns mail, files, meeting notes, web pages or current content into candidate todos, finds missed ones and says which plans a message changes. Nothing is added before the person confirms.",
+    tools: ["find-capabilities", "read-capability", "change-capability", "ask-user"],
+    description: "Use when the user wants tasks extracted from mail, files, meeting notes, web pages, or current content, checks for missed tasks, or asks how an email affects plans. Present candidates for confirmation first.",
+    when_to_use: "There is material to turn into tasks, recent incoming material to check for omissions, or an email whose effect on plans needs review.",
+    when_not_to_use: "Don’t use to advance an existing task (use Advance a todo), or simply to add, list, or update a todo.",
+    applies_to: "assistant", body: methodBody("todo-organize") },
+  { skill_id: "todo-advance", name: "Advance a todo",
+    summary: "Moves one todo forward: names the next step and what blocks it, drafts the messages or notes it needs and proposes status changes for the person to apply.",
+    tools: ["find-capabilities", "read-capability", "change-capability", "ask-user"],
+    description: "Use when the user asks to move a specific todo forward. Clarify the next step and blockers, draft useful outputs, and propose status changes without applying them unasked.",
+    when_to_use: "The user has a specific todo and wants help drafting messages, preparing questions, writing a brief, or arranging time and reminders.",
+    when_not_to_use: "Don’t use to extract new tasks from material (use Organize todos), or merely to list todos or change status.",
+    applies_to: "assistant", body: methodBody("todo-advance") },
+  { skill_id: "todo-find-work", name: "Find the work in materials",
+    summary: "Tell what in a set of materials is the person's to move forward, what they promised, what they wait on and when it is due.",
+    tools: [],
+    description: "Use it to decide which parts of emails, minutes, files or messages are requests to the person, their own commitments, work they wait on or only background, and to read the dates mentioned.",
+    when_to_use: "Reading materials to find tasks, commitments, waiting items or due dates, including checking for missed ones.",
+    when_not_to_use: "Advancing an existing todo (use Advance a todo); only listing or editing todos.",
+    applies_to: "assistant", body: methodBody("todo-find-work") },
+];
+
+const ACTION_TEXT = {
+  "todo.item.pin": ["todo.item.artifact.pin.title", "todo.item.artifact.pin.description"],
+  "todo.item.preview": ["todo.item.artifact.preview.title", "todo.item.artifact.preview.description"],
+  "todo.item.compare": ["todo.item.artifact.compare.title", "todo.item.artifact.compare.description"],
+  "todo.item.continue": ["todo.item.artifact.continue.title", "todo.item.artifact.continue.description"],
+  "todo.items.list": ["todo.actions.items-list.title", "todo.actions.items-list.description"],
+  "todo.items.get": ["todo.actions.items-get.title", "todo.actions.items-get.description"],
+  "todo.items.create": ["todo.actions.items-create.title", "todo.actions.items-create.description"],
+  "todo.items.update": ["todo.actions.items-update.title", "todo.actions.items-update.description"],
+  "todo.items.status": ["todo.actions.items-status.title", "todo.actions.items-status.description"],
+  "todo.items.archive": ["todo.actions.items-archive.title", "todo.actions.items-archive.description"],
+  "todo.items.delete": ["todo.actions.items-delete.title", "todo.actions.items-delete.description"],
+  "todo.items.batch": ["todo.actions.items-batch.title", "todo.actions.items-batch.description"],
+  "todo.changes.revert": ["todo.actions.changes-revert.title", "todo.actions.changes-revert.description"],
+  "todo.items.link": ["todo.actions.items-link.title", "todo.actions.items-link.description"],
+  "todo.reminders.due": ["todo.actions.reminders-due.title", "todo.actions.reminders-due.description"],
+  "todo.reminders.acknowledge": ["todo.actions.reminders-acknowledge.title", "todo.actions.reminders-acknowledge.description"],
+  "todo.placement.export": ["todo.actions.placement-export.title", "todo.actions.placement-export.description"],
+  "todo.placement.put": ["todo.actions.placement-put.title", "todo.actions.placement-put.description"],
+  "todo.placement.remove": ["todo.actions.placement-remove.title", "todo.actions.placement-remove.description"],
+  "todo.events": ["todo.actions.events.title", "todo.actions.events.description"],
+  "todo.search.entries": ["todo.actions.search-entries.title", "todo.actions.search-entries.description"],
+  "todo.item.subject.read": ["todo.actions.item-subject-read.title", "todo.actions.item-subject-read.description"],
+  "todo.composer.pick": ["todo.actions.composer-pick.title", "todo.actions.composer-pick.description"],
+  "todo.fragment.offers": ["todo.actions.fragment-offers.title", "todo.actions.fragment-offers.description"],
+  "todo.organize.extract": ["todo.actions.organize-extract.title", "todo.actions.organize-extract.description"],
+  "todo.organize.list": ["todo.actions.organize-list.title", "todo.actions.organize-list.description"],
+  "todo.organize.get": ["todo.actions.organize-get.title", "todo.actions.organize-get.description"],
+  "todo.organize.apply": ["todo.actions.organize-apply.title", "todo.actions.organize-apply.description"],
+  "todo.organize.close": ["todo.actions.organize-close.title", "todo.actions.organize-close.description"],
+  "todo.batch.subject.read": ["todo.actions.batch-subject-read.title", "todo.actions.batch-subject-read.description"],
+  "todo.onboarding.draft": ["todo.actions.onboarding-draft.title", "todo.actions.onboarding-draft.description"],
+  "todo.onboarding.get": ["todo.actions.onboarding-get.title", "todo.actions.onboarding-get.description"],
+  "todo.onboarding.keep": ["todo.actions.onboarding-keep.title", "todo.actions.onboarding-keep.description"],
+  "todo.dates.read": ["todo.actions.dates-read.title", "todo.actions.dates-read.description"],
+  "todo.nudge.draft": ["todo.actions.nudge-draft.title", "todo.actions.nudge-draft.description"],
+  "todo.nudge.record": ["todo.actions.nudge-record.title", "todo.actions.nudge-record.description"],
+  "todo.presentation.values": ["todo.actions.presentation-values.title", "todo.actions.presentation-values.description"],
+  "todo.presentation.overview": ["todo.actions.presentation-overview.title", "todo.actions.presentation-overview.description"],
+} as const;
+
 const TODO_BODY_BYTES = 1_000_000;
 
 export const todoManifest: PluginManifest = {
@@ -21,8 +114,9 @@ export const todoManifest: PluginManifest = {
   name: "待办",
   name_text: { key: "todo.directory.name" },
   summary: "Track to-dos, dates, reminders and who the person is waiting on. Organize source materials into a draft for review.", summary_text: { key: "todo.directory.summary" },
+  market: { category: "plan" },
   publisher: { publisher_id: "molis" },
-  entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+  entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
   permissions: [
     { permission: "storage:private", reason: "在本机保存待办事项和修改记录", reason_text: { key: "todo.permission.storage-private.reason" } },
     { permission: "skills:read", reason: "待办整理师按需读取它装配的整理方法", reason_text: { key: "todo.permission.skills-read.reason" } },
@@ -31,20 +125,17 @@ export const todoManifest: PluginManifest = {
       : { permission, reason: "按你的权限读取、新建或整理待办", reason_text: { key: "todo.permission.action.reason" } }),
   ],
   capabilities: { provides: [] },
-  // The open todo lists the Assistant's works related to it: they change outside Todo, and the Host says so for Todo's own objects.
   events: { publishes: [], subscribes: [{ event_type_id: HOST_ASSISTANT_WORK_CHANGED_EVENT, type_version: 1 }] },
   artifacts: { produces: [todoPublication.produces], consumes: [] },
   push: { kinds: [todoPublication.push] },
-  actions: localizeManifestActions(TODO_ACTIONS, ACTION_TEXT), sync:todoSync,
-  // What another plugin's background task may be let read, one switch per group (specs/proactive-assistant/schedule-task-reads.md §3.2).
+  actions: localizeManifestActions(TODO_ACTIONS, ACTION_TEXT), sync: todoSync,
+  presentation: todoPresentation,
   read_groups: [{ group_id: "todo", title: "待办", title_text: { key: "todo.read-group.todo.title" },
     description: "待办事项、它们的日期与到期提醒", description_text: { key: "todo.read-group.todo.description" },
     actions: ["todo.items.list", "todo.items.get", "todo.item.subject.read", "todo.search.entries", "todo.reminders.due", "todo.events"] }],
-  // Each partition's own library (specs/unified-partition-plugins §4.2); its open todos are the overview's tasks, their reminders ring from there.
   databases: { partition: TODO_DATABASE },
   overview_projection: { kinds: ["task"], refresh: { revalidate_on_visible: true } },
   mainline: { refresh: { interval_ms: 60_000, revalidate_on_visible: true } },
-  // Fixed paths before `/items/:id`, and each mapped to the action of the same name in ./plugin.ts.
   routes: [
     { route_id: "todo.list", method: "GET", path: "/items" },
     { route_id: "todo.create", method: "POST", path: "/items", max_body_bytes: TODO_BODY_BYTES },
@@ -52,6 +143,8 @@ export const todoManifest: PluginManifest = {
     { route_id: "todo.revert", method: "POST", path: "/revert", max_body_bytes: TODO_BODY_BYTES },
     { route_id: "todo.reminders", method: "GET", path: "/reminders" },
     { route_id: "todo.dates.read", method: "POST", path: "/dates/read", max_body_bytes: TODO_BODY_BYTES },
+    { route_id: "todo.nudge.draft", method: "POST", path: "/nudge/draft", max_body_bytes: TODO_BODY_BYTES },
+    { route_id: "todo.nudge.record", method: "POST", path: "/nudge", max_body_bytes: TODO_BODY_BYTES },
     { route_id: "todo.organize.list", method: "GET", path: "/organize" },
     { route_id: "todo.organize.get", method: "GET", path: "/organize/:id" },
     { route_id: "todo.organize.apply", method: "POST", path: "/organize/:id/apply", max_body_bytes: TODO_BODY_BYTES },
@@ -65,8 +158,7 @@ export const todoManifest: PluginManifest = {
     { route_id: "todo.acknowledge", method: "POST", path: "/items/:id/acknowledge", max_body_bytes: TODO_BODY_BYTES },
   ],
   agent: todoAgentManifest,
-  // Offered to other Agents for business work; bodies in ./roles.ts.
-  methods: todoSkills.map(({ body: _body, ...declared }) => ({ ...declared, tools: [...declared.tools] })),
+  methods: todoSkills.map(({ body: _body, ...declared }) => ({ ...declared, tools: [...declared.tools], body: skillBodyPath(declared.skill_id) })),
   ui: { locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "todo" },
     help: {
       default_topic: "page",
@@ -84,7 +176,7 @@ export const todoManifest: PluginManifest = {
     contributions: [TODO_UI_CONTRIBUTION_ID],
     search_row: { selector: "[data-todo-id]", id_dataset: "todoId" },
     views: [
-      { view_id: "todo", slot: "navigator", refresh: { revalidate_on_visible: true, triggers: [HOST_ASSISTANT_WORK_CHANGED_EVENT] }, title: "待办", title_text: { key: "todo.directory.view-todo" }, contribution_id: TODO_UI_CONTRIBUTION_ID, icon: "list", hue: "green", order: 25, group: "personal" },
+      { view_id: "todo", slot: "navigator", refresh: { revalidate_on_visible: true, triggers: [HOST_ASSISTANT_WORK_CHANGED_EVENT] }, title: "待办", title_text: { key: "todo.directory.view-todo" }, contribution_id: TODO_UI_CONTRIBUTION_ID, icon: "list", order: 25, group: "personal", accepts_objects: true },
     ],
   },
 };

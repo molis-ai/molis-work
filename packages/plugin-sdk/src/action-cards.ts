@@ -1,11 +1,14 @@
-import { actionFieldInput, actionFieldLabel, actionFieldOptions, actionFieldValue, exactBoundActionView, type ActionFieldTextReader, type EffectClass, type ActionReference, type ActionSubjectContext, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
-import { presentActionResult, type ActionResultPresentation } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionFieldInput, actionFieldLabel, actionFieldOptions, actionFieldValue, exactBoundActionView, type ActionFieldTextReader, type ActionFieldWords, type EffectClass, type ActionReference, type ActionSubjectContext, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ACTION_ERROR_TEXT_KEYS, isSharedRefusalTextKey, presentActionResult, type ActionResultPresentation } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentActionOffer } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AssistantCard, AssistantCardChoice } from "@molis-ai/molis-work-contracts/services/assistant";
-import { type OwnedTextRef, type TextArg, type TextDateStyle } from "@molis-ai/molis-work-contracts/platform/ui";
-import { actionErrorKind } from "./errors.js";
+import { type OwnedTextRef, type TextArg, type TextDateStyle, type TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
+import { actionErrorBody, actionErrorKind, type ActionErrorBody } from "./errors.js";
+import { providerTextOwner, WORKBENCH_TEXT_OWNER } from "./ui/text-lookup.js";
+import { textArgs, tryOwnedTextRef, type TextOwner } from "./ui/text-lookup.js";
+import { recurrenceValueText } from "./ui/recurrence-text.js";
 import { tryUiText } from "./ui/text.js";
-import { PLATFORM_TEXT_OWNER } from "./ui/text-keys.js";
+import { PLATFORM_TEXT_OWNER } from "./ui/text-lookup.js";
 
 /**
  * Action cards (specs/ai-interaction-experience H2, D26): a suggestion the person runs with one click, exactly as shown,
@@ -25,10 +28,13 @@ export interface ActionCard {
   reference: ExactActionReference;
   input: unknown;
   input_schema: Record<string, unknown>;
+  /** The plugin whose dictionary the schema's own field names (`title_text`) are read from. */
+  text_owner?: TextOwner;
   editable: string[];
   missing: Array<{ field: string; question: string }>;
   status: ActionCardStatus;
-  /** What happened, or why not, as a key with its raw values (`common.action-card.*`), or the owner's own words as a `literal`; never a sentence made here. */
+  /** A refusal keeps its code and names its words in outcome. Only a successful result can provide literal text. */
+  failure_code?: string;
   outcome?: OwnedTextRef;
   /** The successful call's declared, bounded presentation; never the raw result. */
   presentation?: ActionResultPresentation;
@@ -133,11 +139,11 @@ function checkedChoices(offer: { input: unknown; editable?: readonly string[]; c
   for (const [key, list] of entries) {
     if (key.includes(".") || !offer.editable?.includes(key) || !Array.isArray(list) || !list.length
       || list.some(choice => !choice || !text(choice.value) || !text(choice.label) || choice.description !== undefined && !text(choice.description))
-      || new Set(list.map(choice => choice.value)).size !== list.length) throw refuse("invalid", `字段「${key}」的选项写法不对`);
+      || new Set(list.map(choice => choice.value)).size !== list.length) throw refuse("invalid", `Invalid choices for field ${key}`);
     const values = new Set(list.map(choice => choice.value));
     const held = plainObject(offer.input) ? offer.input[key] : undefined;
     const now = held === undefined ? [] : picked(schema.properties?.[key], held);
-    if (!now || now.some(value => !values.has(value))) throw refuse("invalid", `字段「${key}」准备的值不在它的选项里`);
+    if (!now || now.some(value => !values.has(value))) throw refuse("invalid", `Prepared value outside choices for field ${key}`);
     out[key] = list.map(choice => ({ value: choice.value, label: choice.label.trim(), ...(choice.description ? { description: choice.description.trim() } : {}) }));
   }
   return out;
@@ -150,15 +156,16 @@ function checkedChoices(offer: { input: unknown; editable?: readonly string[]; c
 export async function draftActionCard(cardId: string, offer: AgentActionOffer & { readonly choices?: Record<string, AssistantCardChoice[]> }, views: readonly ActionView[],
   ports: Pick<ActionCardPorts, "readSubject" | "now" | "refuse"> & Pick<CardAuthority, "check">): Promise<ActionCard> {
   const view = views.find(row => sameAction(row, offer.reference));
-  if (!view || !view.availability.available) throw ports.refuse("revoked", "That capability is not available here; nothing was suggested.");
+  if (!view || !view.availability.available) throw ports.refuse("revoked", "Suggested action unavailable");
   const missing = (offer.missing ?? []).filter(item => item.field && item.question);
   const choices = offer.choices === undefined ? undefined : checkedChoices(offer, view.action.input_schema as Schema, ports.refuse);
   const checked = missing.length ? undefined : await ports.check(view, offer.input);
   const input = checked === undefined ? offer.input : checked;
-  const at = ports.now().toISOString();
+  const at = ports.now().toISOString(), owner = providerTextOwner(view.provider);
   const card: ActionCard = { card_id: cardId, revision: 1, title: offer.title, summary: offer.summary, provider: view.provider.title, capability_title: view.action.title,
     effect: view.action.effect, reference: { capability_id: view.capability_id, provider_id: view.provider.provider_id },
-    input: structuredClone(input), input_schema: view.action.input_schema as Record<string, unknown>, editable: [...new Set(offer.editable ?? [])], missing,
+    input: structuredClone(input), input_schema: view.action.input_schema as Record<string, unknown>,
+    ...(owner ? { text_owner: owner } : {}), editable: [...new Set(offer.editable ?? [])], missing,
     status: missing.length ? "needs-input" : "ready", ...(choices ? { choices } : {}), created_at: at, updated_at: at };
   const subject = cardSubject(view, input);
   const read = subject ? await ports.readSubject(subject) : null;
@@ -229,9 +236,9 @@ function preparedInput(card: ActionCard, values: Record<string, string>, refuse:
   };
   const prepared = structuredClone(card.input);
   if (!Object.keys(values).length) return prepared;
-  if (!plainObject(prepared)) throw refuse("invalid", "这个建议没有可调整的字段");
+  if (!plainObject(prepared)) throw refuse("invalid", "Card has no editable fields");
   for (const [key, raw] of Object.entries(values)) {
-    if (!permitted(key)) throw refuse("invalid", `字段「${key}」不能在这里修改`);
+    if (!permitted(key)) throw refuse("invalid", `Card field ${key} is not editable`);
     const [head, child] = key.split(".") as [string, string | undefined];
     const properties = (card.input_schema as Schema).properties;
     const schema = child ? properties?.[head]?.properties?.[child] : properties?.[head];
@@ -242,7 +249,7 @@ function preparedInput(card: ActionCard, values: Record<string, string>, refuse:
       let parsed: unknown = raw;
       if (isArrayField(schema)) { try { parsed = raw === "" ? [] : raw.startsWith("[") ? JSON.parse(raw) : [raw]; } catch { parsed = null; } }
       const values = picked(schema, parsed);
-      if (!values || values.some(item => !listed.some(choice => choice.value === item)) || new Set(values).size !== values.length) throw refuse("invalid", `字段「${key}」只能从给出的选项里选`);
+      if (!values || values.some(item => !listed.some(choice => choice.value === item)) || new Set(values).size !== values.length) throw refuse("invalid", `Invalid choice for field ${key}`);
       prepared[key] = parsed;
       continue;
     }
@@ -251,7 +258,7 @@ function preparedInput(card: ActionCard, values: Record<string, string>, refuse:
     else if (!isTextField(schema) ) { try { value = JSON.parse(raw); } catch { value = raw; } }
     if (child) {
       const parent = prepared[head];
-      if (!plainObject(parent)) throw refuse("invalid", `字段「${key}」不能在这里修改`);
+      if (!plainObject(parent)) throw refuse("invalid", `Missing parent for card field ${key}`);
       parent[child] = value;
     } else prepared[key] = value;
   }
@@ -279,13 +286,23 @@ function isCancelledOrRevoked(error: unknown): boolean {
   return kind === "cancelled" || kind === "forbidden";
 }
 
+/** Bind the words to the provider that answered. A plugin cannot supply a platform-only sentence. */
+function refusalWords({ text_key, text_args }: Pick<ActionErrorBody, "text_key" | "text_args">, view: ActionView): OwnedTextRef | null {
+  if (!text_key) return null;
+  const shared = isSharedRefusalTextKey(text_key);
+  if (view.provider.kind !== "system" && !shared && text_key.startsWith("common.")) return null;
+  const owner = view.provider.kind === "system" || shared ? WORKBENCH_TEXT_OWNER : providerTextOwner(view.provider);
+  return owner && tryOwnedTextRef({ key: text_key, ...(text_args && { args: textArgs(text_args) }) }, owner);
+}
+
 /** How a run that threw reads, by the failure's code and kind alone, never by its wording (specs/ai-interaction-experience D26). */
-function settled(error: unknown): Partial<ActionCard> {
-  const message = error instanceof Error ? error.message : String(error);
-  if (OUTCOME_UNKNOWN.has(String((error as { code?: unknown } | null)?.code ?? ""))) return { status: "unknown", outcome: said("common.action-card.unknown", textArg("message", message)) };
+function settled(error: unknown, view: ActionView): Partial<ActionCard> {
+  const failure = actionErrorBody(error), kind = actionErrorKind(error);
+  const failure_code = failure.code, words = refusalWords(failure, view);
+  if (OUTCOME_UNKNOWN.has(failure_code)) return { status: "unknown", failure_code, outcome: words ?? said("common.action-card.unknown") };
   // The data moved on since the suggestion: say so, and let the person ask for a fresh one; never re-aim it quietly.
-  if (actionErrorKind(error) === "conflict") return { status: "stale", outcome: said("common.action-card.data-changed", textArg("message", message)) };
-  return { status: "failed", outcome: ownWords(message) };
+  if (kind === "conflict") return { status: "stale", failure_code, outcome: words ?? said("common.action-card.data-changed") };
+  return { status: "failed", failure_code, outcome: words ?? said(ACTION_ERROR_TEXT_KEYS[kind]) };
 }
 
 /**
@@ -321,34 +338,40 @@ export function actionCardStatus(card: Pick<ActionCard, "status" | "request_id" 
  */
 export async function runActionCard<Card extends ActionCard>(card: Card, input: { revision: number; values: Record<string, string> }, ports: ActionCardPorts<Card>): Promise<Card> {
   if (!["ready", "needs-input", "failed"].includes(card.status)) return card;
-  if (card.revision !== Number(input.revision)) throw ports.refuse("conflict", "这个建议已经变化，请查看最新内容后再点");
+  if (card.revision !== Number(input.revision)) throw ports.refuse("conflict", "Suggestion revision changed");
   const prepared = preparedInput(card, input.values, ports.refuse);
   const moved = outdated(card, prepared, ports) ?? await targetMoved(card, ports);
-  if (moved) return ports.store.update(card, card.revision, { status: "stale", outcome: moved });
+  if (moved) return ports.store.update(card, card.revision, { status: "stale", outcome: moved, failure_code: undefined });
   const stillMissing = card.missing.filter(item => { const value = plainObject(prepared) ? prepared[item.field] : undefined; return value === undefined || value === null || value === ""; });
-  if (stillMissing.length) throw ports.refuse("invalid", `还需要填写：${stillMissing.map(item => item.question).join("；")}`);
+  if (stillMissing.length) throw ports.refuse("invalid", "Required card answers are missing");
   const authority = await ports.authority();
   const view = await exactBoundActionView(authority, card.reference);
   // The card runs what it shows or not at all: never another capability, version or provider.
-  if (!view || !view.availability.available) return ports.store.update(card, card.revision, { status: "stale", outcome: view && !view.availability.available ? ownWords(view.availability.reason) : said("common.action-card.unavailable") });
+  if (!view || !view.availability.available) {
+    const blocked = view && !view.availability.available ? view.availability : undefined;
+    return ports.store.update(card, card.revision, { status: "stale", failure_code: blocked?.code ?? "actions.missing",
+      outcome: (view && blocked && refusalWords(blocked, view)) ?? said("common.action-card.unavailable") });
+  }
   let checked: unknown;
   try { checked = await authority.check(view, prepared); }
-  catch (error) { throw ports.refuse("invalid", `填写的内容不符合要求：${error instanceof Error ? error.message : String(error)}`); }
+  catch { throw ports.refuse("invalid", "Card input failed validation"); }
   const runs = checked === undefined ? prepared : checked;
   // In flight from before the claim is written, so no read meets a claim with nothing running it.
   const requestId = globalThis.crypto.randomUUID();
   return trackActionCardRun(requestId, async () => {
-    let claimed = ports.store.update(card, card.revision, { status: "running", request_id: requestId, input: runs, missing: [], outcome: undefined, presentation: undefined });
+    let claimed = ports.store.update(card, card.revision, { status: "running", request_id: requestId, input: runs, missing: [], outcome: undefined, failure_code: undefined, presentation: undefined });
     let result: unknown;
     try {
       result = await authority.invoke(claimed.reference, runs);
     } catch (error) {
       // Cancelled or revoked: nothing more is written (C-09); the claim reads as `unknown` once this run has ended.
       if (isCancelledOrRevoked(error)) throw error;
-      return ports.store.update(claimed, claimed.revision, settled(error));
+      return ports.store.update(claimed, claimed.revision, settled(error, view));
     }
     const presentation = presentActionResult(view.action.result_view, result, ports.projectId);
-    const outcome = presentation?.summary ? ownWords(presentation.summary) : summarizeResult(result);
+    const outcome = presentation?.summary_text
+      ? presentation.summary_text
+      : presentation?.summary ? ownWords(presentation.summary) : summarizeResult(result);
     // Background work it started: the card shows it running, then how it ended.
     if (await ports.started?.(view, result, claimed).catch(() => false)) return ports.store.update(claimed, claimed.revision, { status: "running", started_work: true, outcome: said("common.action-card.started") });
     claimed = ports.store.update(claimed, claimed.revision, { status: "done", ...(outcome ? { outcome } : {}), ...(presentation ? { presentation } : {}) });
@@ -370,11 +393,10 @@ export async function sweepActionCard<Card extends ActionCard>(card: Card, ports
   if (card.status !== "ready" && card.status !== "needs-input") return card;
   const moved = outdated(card, card.input, ports) ?? (card.target ? await targetMoved(card, ports) : null);
   if (!moved) return card;
-  try { return ports.store.update(card, card.revision, { status: "stale", outcome: moved }); } catch { return card; /* Clicked meanwhile: that click decides. */ }
+  try { return ports.store.update(card, card.revision, { status: "stale", outcome: moved, failure_code: undefined }); } catch { return card; /* Clicked meanwhile: that click decides. */ }
 }
 
-type SchemaProperties = Record<string, { title?: string; description?: string; properties?: SchemaProperties; type?: unknown }>;
-const labelOf = (properties: SchemaProperties | undefined, key: string, readText?: ActionFieldTextReader) => actionFieldLabel(key, properties?.[key], readText);
+type SchemaProperties = Record<string, ActionFieldWords & { properties?: SchemaProperties; type?: unknown }>;
 /**
  * A field with declared choices is shown by its label and edited by picking one; a day or a moment is picked too. The raw
  * value is what runs.
@@ -390,10 +412,12 @@ const choices = (declared: unknown, value: unknown, readText: ActionFieldTextRea
 /**
  * A card as the person reads it (specs/ai-interaction-experience H2), whoever keeps it: its input field by field, labelled from the
  * action's input schema; a field with declared choices by its label, a day or a moment to be picked, the raw value being what runs; the
- * object it acts on by its title. This is the `AssistantCard` the platform draws (`services.interaction.cardHtml`).
+ * object it acts on by its title. Pass this `AssistantCard` to `services.interaction.card` for the localized view.
  */
 export function actionCardView(card: ActionCard & { readonly run_id?: string | null; readonly from?: AssistantCard["from"]; readonly source_object?: AssistantCard["source_object"] }, reader?: ActionFieldTextReader): AssistantCard {
   const readText: ActionFieldTextReader = reader ?? tryUiText;
+  const readTitle = (title: TextRef) => { const own = card.text_owner && tryOwnedTextRef(title, card.text_owner); return own ? "literal" in own ? own.literal : tryUiText(own.key) : undefined; };
+  const labelOf = (declared: SchemaProperties | undefined, key: string) => actionFieldLabel(key, declared?.[key], readText, readTitle);
   const properties = (card.input_schema.properties ?? {}) as SchemaProperties;
   const input = plainObject(card.input) ? card.input : null;
   const missingField = (key: string) => card.missing.some(item => item.field === key);
@@ -402,11 +426,13 @@ export function actionCardView(card: ActionCard & { readonly run_id?: string | n
     for (const key of [...new Set([...(input ? Object.keys(input) : []), ...card.missing.map(item => item.field)])]) {
       const value = input?.[key];
       const editable = card.editable.includes(key) || missingField(key);
-      // One level of nesting is shown field by field, the way the person reads it; the parent's permission carries down.
+      // One level of nesting is shown field by field, the way the person reads it; the parent's permission carries down. A repeat rule is one thing.
+      const repeats = recurrenceValueText(properties[key], value);
+      if (repeats !== null) { fields.push({ key, label: labelOf(properties, key), value: repeats, editable: false }); continue; }
       if (plainObject(value)) {
         for (const [child, inner] of Object.entries(value)) {
           if (inner === undefined || inner === null || inner === "") continue;
-          fields.push({ key: `${key}.${child}`, label: labelOf(properties[key]?.properties, child, readText), value: actionFieldValue(child, inner, properties[key]?.properties?.[child], readText), editable: editable || card.editable.includes(`${key}.${child}`),
+          fields.push({ key: `${key}.${child}`, label: labelOf(properties[key]?.properties, child), value: recurrenceValueText(properties[key]?.properties?.[child], inner) ?? actionFieldValue(child, inner, properties[key]?.properties?.[child], readText), editable: editable || card.editable.includes(`${key}.${child}`),
             ...choices(properties[key]?.properties?.[child], inner, readText) });
         }
         continue;
@@ -415,17 +441,17 @@ export function actionCardView(card: ActionCard & { readonly run_id?: string | n
       if (listed) {
         const declared = properties[key] as Schema | undefined, now = picked(declared, value) ?? [];
         const labels = now.map(item => listed.find(choice => choice.value === item)?.label ?? item);
-        fields.push({ key, label: labelOf(properties, key, readText), value: actionFieldValue(key, labels, declared, readText), editable, options: listed.map(choice => ({ ...choice })),
+        fields.push({ key, label: labelOf(properties, key), value: actionFieldValue(key, labels, declared, readText), editable, options: listed.map(choice => ({ ...choice })),
           ...(isArrayField(declared) ? { multiple: true, raw: JSON.stringify(now) } : now[0] !== undefined ? { raw: now[0] } : {}) });
         continue;
       }
       // The object it acts on reads by its title, not by its identifier.
       const target = !editable && card.target?.title && value === card.target.id ? card.target.title : null;
-      fields.push({ key, label: labelOf(properties, key, readText), value: target ?? (value !== undefined ? actionFieldValue(key, value, properties[key], readText) : ""), editable, ...choices(properties[key], value, readText) });
+      fields.push({ key, label: labelOf(properties, key), value: target ?? (value !== undefined ? actionFieldValue(key, value, properties[key], readText) : ""), editable, ...choices(properties[key], value, readText) });
     }
   } else fields.push({ key: "", label: readText("common.action-field.content") || "内容", value: actionFieldValue("", card.input, undefined, readText), editable: false });
   return { card_id: card.card_id, revision: card.revision, run_id: card.run_id ?? null, title: card.title, summary: card.summary, provider: card.provider,
-    capability_title: card.capability_title, capability_id: card.reference.capability_id, effect: card.effect, fields, missing: card.missing, status: actionCardStatus(card),
+    capability_title: card.capability_title, capability_id: card.reference.capability_id, provider_id: card.reference.provider_id, effect: card.effect, fields, missing: card.missing, status: actionCardStatus(card),
     ...(card.outcome ? { outcome: card.outcome } : {}), ...(card.presentation ? { presentation: card.presentation } : {}), ...(card.from ? { from: { ...card.from } } : {}), ...(card.source_object ? { source_object: { ...card.source_object } } : {}),
     created_at: card.created_at, updated_at: card.updated_at };
 }

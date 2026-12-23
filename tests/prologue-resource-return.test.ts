@@ -169,7 +169,7 @@ test("a purge refused before the SDK took it leaves the sessions as they were, a
     const kept = (await store.read(parent.ref.id))!;
     const before = handed.length;
     await assert.rejects(purgeConversations({ runtime: { sessions: { ...sessions, open: async (ref: { id: string }) => ref.id === readOnly.ref.id ? undefined : runtime.sessions.open(ref as never) } }, index: store } as never, [kept]),
-      /属于别的会话/);
+      { code: "agent.history_invalid", text_key: "common.error.invalid" });
     assert.equal(handed.length, before, "the SDK was not handed anything");
     assert.equal((await runtime.sessions.open(other.ref))?.state, "active", "the session the stray decision names stays");
     assert.ok(await store.read(parent.ref.id), "the index stays for the next try");
@@ -187,12 +187,12 @@ test("a session record that cannot be read holds a project's deletion unless it 
     assert.deepEqual(await createSessionIndexStore(host, app.appId).ownedBy("gone"), []);
 
     await createSessionIndexStore(host, app.appId).save(unreadable("mine", { owner: owner("gone") }));
-    await assert.rejects(createSessionIndexStore(host, app.appId).ownedBy("gone"), /读不出来/);
+    await assert.rejects(createSessionIndexStore(host, app.appId).ownedBy("gone"), { code: "agent.history_invalid", text_key: "workbench.prologue.error.purge-unreadable" });
     assert.deepEqual(await createSessionIndexStore(host, app.appId).ownedBy("kept"), []);
 
     // One that names no project at all might be any project's.
     await createSessionIndexStore(host, app.appId).save(unreadable("nameless", {}));
-    await assert.rejects(createSessionIndexStore(host, app.appId).ownedBy("kept"), /读不出来/);
+    await assert.rejects(createSessionIndexStore(host, app.appId).ownedBy("kept"), { code: "agent.history_invalid", text_key: "workbench.prologue.error.purge-unreadable" });
   } finally { await rm(storageRoot, { recursive: true, force: true }); }
 });
 
@@ -212,7 +212,7 @@ test("a queued Skill receipt rechecks the tool, round and original authority und
     const session = await runtime.sessions.create();
     const run = "read-" + change;
     await store.save({ schema: 1, ref: session.ref, title: "t", owner: { project_id: "p", plugin_id: "test", install_id: "i", actor_id: "u" },
-      workspace: "none", attempts: [{ run_id: run, task: "t", frozen: { workspace: "none" } }] } as never);
+      attempts: [{ run_id: run, task: "t", frozen: {} }] } as never);
     const state = createRoundState();
     let allowed = true;
     state.activeRuns.set(run, { assertAuthority() { if (!allowed) throw new Error("Withdrawn"); } } as never);
@@ -224,7 +224,7 @@ test("a queued Skill receipt rechecks the tool, round and original authority und
       await store.update(...args);
     } };
     let hook!: (input: unknown) => Promise<{ kind: string }>;
-    const gateway = roundGateway({ state, index, runtime: { tools: runtime.tools, hooks: {
+    const gateway = roundGateway({ state, index, network: { open: () => true } as never, runtime: { tools: runtime.tools, hooks: {
       register: ({ handler }: { handler: typeof hook }) => { hook = handler; } } } as never,
       options: { budgets: { observationBytes: 400 } } as never },
       { character: { tools: [] }, session_id: session.ref.id, actions: { tools: [view], client } } as never, false, () => false, undefined, undefined);

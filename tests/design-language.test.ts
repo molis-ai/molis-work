@@ -57,7 +57,7 @@ test("CBC-01 CBC-02 the board is an overview and a page a chapter: a chapter's p
     assert.ok(overview.includes(`data-catalog-card="${chapter}"`), `the overview has a card for ${chapter}`);
   }
   const motion = withPageText("zh", [], () => renderPrimitiveCatalog({ page: "motion" }));
-  assert.deepEqual(sections(motion), ["motion", "reflow", "field-wash"], "the motion chapter's page");
+  assert.deepEqual(sections(motion), ["motion", "transfer", "reflow", "field-wash"], "the motion chapter's page");
   assert.match(motion, /data-catalog-group="motion"[^>]*aria-current="page"/u, "the index marks the chapter in view");
   const named = withPageText("zh", [], () => renderPrimitiveCatalog({ section: "dimmed-rows" }));
   assert.ok(sections(named).includes("dimmed-rows") && sections(named).includes("rows") && !sections(named).includes("motion"), "a section opens the page of the chapter it is in");
@@ -102,7 +102,7 @@ test("CBC-05 a stage carries the budget it is read against, and the budget is th
   for (const read of limits) assert.deepEqual(read, COMPOSITION_BUDGET);
   assert.deepEqual(COMPOSITION_BUDGET, { boxes: 4, shadows: 10, buttons: 12, chars: 420, colors: 5, sizes: 4 }, "DESIGN「Composition → Budget」");
   for (const limit of Object.values(COMPOSITION_BUDGET)) assert.ok(budget.includes(`<td>≤ ${limit}</td>`), `the table shows ${limit}`);
-  assert.match(source("tooling/design-board/src/browser/catalog-budget.ts"), /data-over/u, "a count over its limit is marked");
+  assert.match(source("tooling/design-board/src/browser/catalog-workspace.ts"), /data-over/u, "a count over its limit is marked");
 });
 
 test("CBC-06 charts and composed parts are flat and in one ink: no gradient, no glow, no colour of their own", () => {
@@ -154,7 +154,7 @@ test("UXUP-01 the principles name the three questions; UXUP-02 each colour has o
 
 test("UXUP-03 one change, one motion: turn, ask and carry are written once, on the shared clocks, and stand still under reduced motion", () => {
   const grammar = sectionOf("motion");
-  for (const name of ["craft-rise", "craft-fade-in", "molisCraft.carry", "molisCraft.turn", "molisCraft.land", "molisCraft.ask", "molisCraft.celebrate", "craft-drop"]) {
+  for (const name of ["craft-rise", "craft-fade-in", "molisCraft.carry", "molisCraft.transfer", "molisCraft.turn", "molisCraft.land", "molisCraft.ask", "molisCraft.celebrate", "craft-drop"]) {
     assert.ok(grammar.includes(`<code>${name}</code>`), `${name} is in the grammar table`);
   }
   for (const hook of ["data-lang-carry", 'data-lang-demo="forward"', 'data-lang-demo="back"', 'data-lang-demo="ask"']) assert.ok(grammar.includes(hook), hook);
@@ -171,7 +171,7 @@ test("UXUP-03 one change, one motion: turn, ask and carry are written once, on t
   for (const name of ["craft-turn", "craft-ask"]) assert.equal(styles.split(`@keyframes ${name} {`).length - 1, 1, `${name} is written once`);
 
   const script = source("packages/design-system/src/browser/craft-finish.ts");
-  assert.match(script, /const craft: MolisCraft = \{ celebrate, land, turn, ask, carry \};\s*window\.molisCraft = Object\.freeze\(craft\);/u);
+  assert.match(script, /const craft: MolisCraft = \{ celebrate, land, turn, ask, carry, transfer \};\s*window\.molisCraft = Object\.freeze\(craft\);/u);
   for (const body of [/const turn = \(node: Element \| null, back\?: boolean\) => \{\s*if \(!node \|\| reduced\(\)\) return;/u, /const ask = \(node: Element \| null\) => \{\s*if \(!node \|\| reduced\(\)\) return;/u]) assert.match(script, body);
   assert.match(script, /if \(!\(from instanceof HTMLElement\) \|\| reduced\(\) \|\| typeof document\.startViewTransition !== "function"\) return change\(\);/u,
     "without view transitions, or with reduced motion, the change simply happens");
@@ -180,7 +180,7 @@ test("UXUP-03 one change, one motion: turn, ask and carry are written once, on t
 
 test("UXUP-01 UXUP-02 POLISH-79 Home is headed by the project's name, and only the first next step carries the ink-blue button", () => {
   const page = source("apps/workbench/src/project-home.ts");
-  assert.match(page, /const pageKindKey = personal \? "workbench\.project-home\.daily-workspace" : "workbench\.project-home\.project-home";[\s\S]*?<div class="mw-first-page__meta"><span>\$\{uiText\(pageKindKey\)\}<\/span>[\s\S]*?<h1>\$\{e\(name\)\}<\/h1>/u);
+  assert.match(page, /<div class="mw-first-page__meta"><span>\$\{uiText\("workbench\.project-home\.project-home"\)\}<\/span>[\s\S]*?<h1>\$\{e\(name\)\}<\/h1>/u);
   const render = source("apps/workbench/src/browser/project-home-render.ts");
   assert.match(render, /variant: index === 0 && primary \? "primary" as const : "secondary" as const/u, "the first next step is the page's one primary button, unless the page invites the person to write it up");
   assert.match(render, /primary: false \}\];/u, "a row's own actions are all at rest");

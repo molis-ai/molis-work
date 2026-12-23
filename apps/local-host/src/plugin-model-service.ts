@@ -1,72 +1,243 @@
-import { outlivesCall } from "./extension-host/handle-lifetimes.js";
-import type { ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
+import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { MODEL_FAILURE_TEXT_KEYS, type ModelProviderCheckReason } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PromptCall, PromptDefinition } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginDefinition, PluginModelClient, PluginModelSelection, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { createPluginModelClient, pluginModelErrors, type PluginModelDispatch, type PluginModelPort } from "@molis-ai/molis-work-plugin-runtime";
-import { checkPrologueLocalStructure, PrologueInferenceError, reportedTokenTotal } from "@molis-ai/molis-work-service-agent-host";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
-import { preparePrompt, promptRequest } from "./agent-definitions/instructions.js";
-import { hostTextGeneration, textModelAvailability, textModelMissing, textModelRequired, type HostTextReceipt, type HostTextRequestOptions, type HostTextGenerationFailure } from "./host-complete-text.js";
-import { observeHostTextUsage } from "./host-text-observation.js";
-import { configuredModelChoices, openConfiguredModels, selectConfiguredTextModel } from "./configured-models.js";
-import { withPluginModelImages } from "./plugin-model-images.js";
-import { pluginModelStructure, pluginModelValue } from "./plugin-model-output.js";
+import type { AgentSkillRegistration } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { rememberInDirectoryPass } from "@molis-ai/molis-work-kernel";
-import type { PluginPlatformHome } from "./home-side.js";
-import { pluginPrompts } from "./plugin-instructions.js";
+import { createPluginModelClient, isOwnedRefusal, isPluginRaised, platformRefusal, type PluginModelDispatch, pluginModelErrors, type PluginModelPort } from "@molis-ai/molis-work-plugin-runtime";
+import { checkPrologueLocalStructure, type PrologueExecutionReceipt, PrologueInferenceError, type PrologueInputImage, reportedTokenTotal } from "@molis-ai/molis-work-service-agent-host";
 import type { PreparedPrompt } from "@molis-ai/molis-work-service-prompts";
+import { runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
+import { declaredMethods } from "./agent-definitions/agent-definitions.js";
+import { preparePrompt, promptRequest } from "./agent-definitions/instructions.js";
+import { configuredModelChoices, openConfiguredModels, selectConfiguredTextModel } from "./configured-models.js";
+import { outlivesCall } from "./extension-host/marshal.js";
+import type { PluginPlatformHome } from "./home-side.js";
+import { hostTextGeneration, type HostTextGenerationFailure, type HostTextReceipt, type HostTextRequestOptions, isModelCallFailureCode, textModelAvailability, textModelRequired, textModelUnavailable } from "./host-complete-text.js";
+import { observeHostTextUsage } from "./host-complete-text.js";
+import { pluginModelStructure, pluginModelValue } from "./plugin-callers.js";
+import { pluginPrompts } from "./plugin-instructions.js";
 import { resolvePrologueInference } from "./prologue-inference-host.js";
-import { readTeamAiAccess, teamPluginModelHome } from "./team-ai.js";
 import { readManagedPreferences } from "./managed-models.js";
+import { readTeamAiAccess, teamPluginModelHome } from "./team-ai.js";
+
+/** Only copied bytes enter this Host-owned source directory; the SDK owns its separate intake resources. */
+export async function withPluginModelImages<T>(dispatch: PluginModelDispatch, run: (images?: readonly PrologueInputImage[]) => Promise<T>): Promise<T> {
+  if (!dispatch.images?.length) return run();
+  await dispatch.beforeDispatch();
+  dispatch.signal.throwIfAborted();
+  const directory = await mkdtemp(join(tmpdir(), "molis-plugin-model-"));
+  try {
+    await chmod(directory, 0o700);
+    const images: PrologueInputImage[] = [];
+    for (const [index, image] of dispatch.images.entries()) {
+      await dispatch.beforeDispatch();
+      dispatch.signal.throwIfAborted();
+      const relative_path = String(index);
+      await writeFile(join(directory, relative_path), image.bytes, { mode: 0o600, flag: "wx" });
+      dispatch.signal.throwIfAborted();
+      images.push({ root_path: directory, relative_path, ...(image.label === undefined ? {} : { label: image.label }) });
+    }
+    await dispatch.beforeDispatch();
+    dispatch.signal.throwIfAborted();
+    return await run(images);
+  } finally { await rm(directory, { recursive: true, force: true }); }
+}
 
 /**
  * `services.model` for a plugin this Host runs: declared `model:read` or `model:invoke`, on a platform that reaches a Home. A
  * code package in the ExtensionHost gets the same client (PG-017 P1, S-66). `model:read` reaches only the list and availability; the Runtime decides whether a call may be made (inside one of the plugin's concurrent `model:invoke` actions, with the call's
  * `beforeEffect` agreeing before and after); the port below only makes it, through `hostTextGeneration`, which is agent-host's
- * Prologue inference and the one path every other caller of the Host's text model takes. No call id is passed on (user decision 2026-10-10).
+ * Prologue inference and the one path every other caller of the Host's text model takes. The action's id stays with the Host. The receipt carries the model request handles (104-1).
  */
 export function pluginModelFor(home: PluginPlatformHome | null | undefined, definition: PluginDefinition, context: PluginStartContext,
   assertActive: () => void): PluginModelClient | undefined {
   if (!home) return undefined;
   const gate = { keepRetry: outlivesCall, install_id: context.install_id, installation_generation: context.installation_generation, assertActive, requireGrant: (permission: string) => context.requireGrant(permission) };
-  return Object.freeze(createPluginModelClient(definition.manifest, createPluginModelPort(home, () => pluginPrompts(definition)), gate));
+  return Object.freeze(createPluginModelClient(
+    definition.manifest,
+    createPluginModelPort(home, () => pluginPrompts(definition), () => declaredMethods(definition.manifest.methods ?? [], definition.methods ?? []).methods),
+    gate,
+  ));
 }
 
 /** Either builds the service: `model:read` for the list and availability, `model:invoke` for those and requests. */
 
-const unavailable = (reason: string): ActionAvailability => ({ available: false, code: "actions.connection_required", reason });
+
+function configuredTextModel(home: PluginPlatformHome, selection: PluginModelSelection | undefined, team: ReturnType<typeof teamPluginModelHome>) {
+  if (!team || readManagedPreferences(home.directory).active_track === "managed") return hostTextGeneration({ homeDirectory: home.directory, selection });
+  const selected = selection ?? configuredModelChoices(team.directory)[0];
+  if (!selected) return undefined;
+  return hostTextGeneration({ homeDirectory: team.directory, selection: selected, resolveInference: () => resolvePrologueInference(home.directory) });
+}
+
+function classifyPluginModelFailure(error: unknown, receipts: readonly HostTextReceipt[]): unknown {
+  const source = error instanceof Error ? error as HostTextGenerationFailure : undefined;
+  // A blank response can be rejected before the plugin sees any text. Keep the platform reason, never provider prose.
+  const empty = error instanceof PrologueInferenceError && error.code === "agent.inference.empty";
+  // The provider's reason travels as data beside the plugin's code; the Host's exits pick the words from it (`ui-error-words.ts`).
+  // Only the provider's own reason, as the Host's model client read it: one the plugin's code raised (its `onText`) is not the Host's.
+  const provider = error instanceof ActionError && error.code.startsWith("model_provider.") && !isPluginRaised(error) ? error : undefined;
+  const reason = provider?.code.slice("model_provider.".length);
+  const key = empty ? "workbench.host-complete-text.error.empty-answer"
+    : reason && Object.hasOwn(MODEL_FAILURE_TEXT_KEYS, reason) ? MODEL_FAILURE_TEXT_KEYS[reason as ModelProviderCheckReason] : "common.error.upstream";
+  // Host refusals raised during generation (model_required, configuration_changed, service_unavailable, etc.) are vouched so
+  // in-process plugins preserve Host words through `pluginRefusalDoor`, while plugin-raised failures remain unvouched.
+  const failure = error instanceof ActionError && !isModelCallFailureCode(error.code)
+    ? (!isPluginRaised(error) ? platformRefusal(error) : error)
+    : platformRefusal(pluginModelErrors.model_failed(
+      empty ? "Model returned no text" : "Plugin model request failed", { key },
+      empty ? { reason: error.code } : provider ? { reason: provider.code } : undefined));
+  if (source?.execution) Object.defineProperty(failure, "execution", { value: pluginExecution(receipts, source.execution), configurable: true });
+  if (source?.validateResult) Object.defineProperty(failure, "validateResult", { value: source.validateResult, configurable: true });
+  return failure;
+}
+
+function completePluginModelCall(
+  home: PluginPlatformHome,
+  owner: string,
+  prompt: PromptCall,
+  dispatch: PluginModelDispatch,
+  declared: () => readonly PromptDefinition[],
+  methods?: () => readonly Pick<AgentSkillRegistration, "skill_id" | "body">[],
+) {
+  const sent = resolved(home.directory, owner, prompt, dispatch, declared(), methods?.());
+  // Track errors thrown by the plugin's own `onText` callback so they are never vouched as Host refusals or read as provider reasons.
+  let callbackFailure: { cause: unknown } | undefined;
+  const callOnText = (delta: string) => {
+    try { dispatch.onText!(delta); }
+    catch (error) { callbackFailure = { cause: error }; throw error; }
+  };
+  return runWithMolisWorkHome(home.directory, () => withPluginModelImages(dispatch, async images => {
+    const team = teamPluginModelHome(home.directory);
+    const injected = team ? undefined : home.completeText();
+    if (injected === null) throw platformRefusal(textModelRequired());
+    const text = sent.user;
+    // The plugin's schema goes the way every Host caller's does: the Agent Host asks for it by what the protocol declares (decision Q7).
+    const structured = dispatch.structured && pluginModelStructure(dispatch.structured);
+    // What the plugin gave is used as given; what it left out comes from the model: no clock of the call's own (its signal ends
+    // the wait) and a reply sized from the selected model's window (D-30).
+    const signal = team ? AbortSignal.any([dispatch.signal, team.authority.lease.signal]) : dispatch.signal;
+    const beforeDispatch = team ? async () => { await dispatch.beforeDispatch(); await readTeamAiAccess(team.authority, signal); } : dispatch.beforeDispatch;
+    const origin = team ? { ...dispatch.origin, actor_id: team.authority.lease.userId } : dispatch.origin;
+    const observe = observeHostTextUsage(home.directory, origin, prompt.prompt_id);
+    // A local lease alone cannot prove the member still has a cloud seat. Hold the provider's sequence
+    // until the existing final access check succeeds, without making a network check for every token.
+    const teamDeltas: string[] | undefined = team && dispatch.onText ? [] : undefined;
+    // Every Run of the call keeps its receipt (one per request it sent, 104-1): a retry after a context overflow is a second Run.
+    const receipts: HostTextReceipt[] = [];
+    const recordTeamUsage = () => {
+      signal.throwIfAborted();
+      team?.authority.assertCurrent();
+      for (const receipt of receipts) observe?.(receipt);
+    };
+    const request: HostTextRequestOptions = { ...(images ? { images } : {}), signal, beforeDispatch,
+      ...(dispatch.text_materials ? { text_materials: dispatch.text_materials } : {}),
+      ...(structured ? { structured } : {}), timeoutMs: dispatch.timeout_ms ?? "until-cancelled", maxOutputTokens: dispatch.max_output_tokens ?? "model-window",
+      onReceipt: receipt => { receipts.push(receipt); if (!team) observe?.(receipt); },
+      ...(dispatch.onText ? { onProgress: event => {
+        if (event.type !== "text-delta") return;
+        if (teamDeltas) teamDeltas.push(event.text);
+        else callOnText(event.text);
+      } } : {}) };
+    // Team use waits until the member still has access to the answer.
+    const accept = team && sent.holdForRecipient();
+    const options = promptRequest(sent, request);
+    if (injected) {
+      const answer = await injected(text, options);
+      if (!structured?.schema) return { text: answer, validateResult: () => {} };
+      // A model the Host was given for a test is held to the same check Prologue makes of a configured one.
+      let checked: { value: unknown } | undefined;
+      try { checked = checkPrologueLocalStructure(answer, structured.schema, structured.accepts); } catch { checked = undefined; }
+      return { text: answer, validateResult: () => {}, ...pluginModelValue(structured, checked?.value) };
+    }
+    const generate = configuredTextModel(home, dispatch.selection, team);
+    if (!generate) throw platformRefusal(textModelRequired());
+    let result;
+    try { result = await generate(text, options); }
+    catch (error) {
+      // A failure raised by the plugin's own `onText` callback is never the Host's to vouch for or classify as a provider refusal,
+      // even when the underlying inference runner wrapped or aborted the stream after the callback threw.
+      if (callbackFailure && !isOwnedRefusal(callbackFailure.cause)) throw callbackFailure.cause;
+      // The normal final membership check runs only for a returned answer. A failed
+      // provider call still incurred usage. Release only its receipts to a current member.
+      if (team && receipts.length && (error instanceof PrologueInferenceError || (error instanceof ActionError && isModelCallFailureCode(error.code)))) {
+        signal.throwIfAborted();
+        await beforeDispatch();
+        recordTeamUsage();
+      }
+      throw classifyPluginModelFailure(error, receipts);
+    }
+    if (callbackFailure) throw callbackFailure.cause;
+    if (team) {
+      recordTeamUsage();
+      accept?.();
+      if (teamDeltas) for (const delta of teamDeltas) {
+        // A callback can itself close the page or leave the account.
+        signal.throwIfAborted();
+        team.authority.assertCurrent();
+        callOnText(delta);
+      }
+      signal.throwIfAborted();
+    }
+    const execution = pluginExecution(receipts, result);
+    const input = reportedTokenTotal(execution.usage, "input"), output = reportedTokenTotal(execution.usage, "output");
+    const stopMeta = result.kept === "truncated"
+      ? { stop_reason: "max_tokens" as const, truncated: true as const }
+      : result.kept === "cancelled" ? { stop_reason: "cancelled" as const } : { stop_reason: "end_turn" as const };
+    const { validateResult } = result;
+    const recipient = team?.authority;
+    return {
+      text: result.value, ...stopMeta, ...pluginModelValue(structured, result.structured), execution,
+      validateResult: () => {
+        try { recipient?.assertCurrent(); validateResult(); }
+        catch (error) { throw error instanceof ActionError && !isPluginRaised(error) ? platformRefusal(error) : error; }
+      },
+      ...(recipient ? { recheckRecipient: async (recheckSignal: AbortSignal) => {
+        try { recipient.assertCurrent(); await readTeamAiAccess(recipient, recheckSignal); }
+        catch (error) { throw error instanceof ActionError && !isPluginRaised(error) ? platformRefusal(error) : error; }
+      } } : {}),
+      ...(input !== undefined && output !== undefined ? { usage: { input_tokens: input, output_tokens: output } } : {}),
+    };
+  })).catch((error: unknown) => {
+    // Vouch Host refusals raised by `withPluginModelImages` or team access checks; never vouch plugin callback or plugin-raised errors.
+    if (callbackFailure && !isOwnedRefusal(callbackFailure.cause)) throw callbackFailure.cause;
+    throw error instanceof ActionError && !isPluginRaised(error) ? platformRefusal(error) : error;
+  });
+}
 
 /**
  * The Host's model for one Home. What the Host was built with decides first, read when a call needs it and never kept: a function
  * stands in for the model (tests), `null` says there is none; otherwise the Home's own configuration, as for every other caller.
  * A call sends only prompts the calling definition declares, with the bodies its package ships. The register also keeps other installations' and not-running ones (PG-051 Q1 b), which are not this one's to send.
  */
-export function createPluginModelPort(home: PluginPlatformHome, declared: () => readonly PromptDefinition[]): PluginModelPort {
-  const teamUsesManaged = (team: ReturnType<typeof teamPluginModelHome>) =>
-    Boolean(team) && readManagedPreferences(home.directory).active_track === "managed";
-  const configured = (selection: PluginModelSelection | undefined, team: ReturnType<typeof teamPluginModelHome>) => {
-    if (!team || teamUsesManaged(team)) return hostTextGeneration({ homeDirectory: home.directory, selection });
-    const selected = selection ?? configuredModelChoices(team.directory)[0];
-    if (!selected) return undefined;
-    return hostTextGeneration({ homeDirectory: team.directory, selection: selected, resolveInference: () => resolvePrologueInference(home.directory) });
-  };
+export function createPluginModelPort(
+  home: PluginPlatformHome,
+  declared: () => readonly PromptDefinition[],
+  methods?: () => readonly Pick<AgentSkillRegistration, "skill_id" | "body">[],
+): PluginModelPort {
   return {
     choices: () => {
-      const team = teamPluginModelHome(home.directory);
-      return configuredModelChoices(team && !teamUsesManaged(team) ? team.directory : home.directory);
+      try {
+        const team = teamPluginModelHome(home.directory);
+        return configuredModelChoices(team && readManagedPreferences(home.directory).active_track !== "managed" ? team.directory : home.directory);
+      }
+      catch (error) { throw error instanceof ActionError && !isPluginRaised(error) ? platformRefusal(error) : error; }
     },
     availability(selection) {
       const team = teamPluginModelHome(home.directory);
       const injected = team ? undefined : home.completeText();
       // A model the Host was given for a test is handed images as they are.
-      if (injected !== undefined) return injected === null ? unavailable(textModelMissing()) : { available: true, vision: true };
+      if (injected !== undefined) return injected === null ? textModelUnavailable() : { available: true, vision: true };
       // Every model action of every plugin asks this within one directory: read the settings once per Home and selection there.
       return rememberInDirectoryPass(createPluginModelPort, JSON.stringify([home.directory, selection ?? null]), () => {
         let label: string | undefined, vision: boolean | undefined;
         const state = textModelAvailability(() => {
-          if (!configured(selection, team)) return false;
-          const modelHome = team && !teamUsesManaged(team) ? team.directory : home.directory;
+          if (!configuredTextModel(home, selection, team)) return false;
+          const modelHome = team && readManagedPreferences(home.directory).active_track !== "managed" ? team.directory : home.directory;
           const catalog = openConfiguredModels(modelHome);
           try {
             const selected = catalog && selectConfiguredTextModel(modelHome, catalog.store, selection);
@@ -79,105 +250,44 @@ export function createPluginModelPort(home: PluginPlatformHome, declared: () => 
         return state.available && label ? { ...state, runtime_label: label, ...(vision === undefined ? {} : { vision }) } : state;
       });
     },
-    complete(owner, prompt, dispatch) {
-      const sent = resolved(home.directory, owner, prompt, dispatch, declared());
-      return runWithMolisWorkHome(home.directory, () => withPluginModelImages(dispatch, async images => {
-        const team = teamPluginModelHome(home.directory);
-        const injected = team ? undefined : home.completeText();
-        if (injected === null) throw textModelRequired();
-        const text = sent.user;
-        // The plugin's schema goes the way every Host caller's does: the Agent Host asks for it by what the protocol declares (decision Q7).
-        const structured = dispatch.structured && pluginModelStructure(dispatch.structured);
-        // What the plugin gave is used as given; what it left out comes from the model: no clock of the call's own (its signal ends
-        // the wait) and a reply sized from the selected model's window (D-30).
-        const signal = team ? AbortSignal.any([dispatch.signal, team.authority.lease.signal]) : dispatch.signal;
-        const beforeDispatch = team ? async () => {
-          await dispatch.beforeDispatch();
-          await readTeamAiAccess(team.authority, signal);
-        } : dispatch.beforeDispatch;
-        const origin = team ? { ...dispatch.origin, actor_id: team.authority.lease.userId } : dispatch.origin;
-        const observe = observeHostTextUsage(home.directory, origin, prompt.prompt_id);
-        // A local lease alone cannot prove the member still has a cloud seat. Hold the provider's sequence
-        // until the existing final access check succeeds, without making a network check for every token.
-        const teamDeltas: string[] | undefined = team && dispatch.onText ? [] : undefined;
-        let teamReceipt: HostTextReceipt | undefined;
-        const request: HostTextRequestOptions = { ...(images ? { images } : {}), signal, beforeDispatch,
-          ...(dispatch.text_materials ? { text_materials: dispatch.text_materials } : {}),
-          ...(structured ? { structured } : {}), timeoutMs: dispatch.timeout_ms ?? "until-cancelled", maxOutputTokens: dispatch.max_output_tokens ?? "model-window",
-          onReceipt: team ? receipt => { teamReceipt = receipt; } : observe,
-          ...(dispatch.onText ? { onProgress: event => {
-            if (event.type !== "text-delta") return;
-            if (teamDeltas) teamDeltas.push(event.text);
-            else dispatch.onText!(event.text);
-          } } : {}) };
-        // Team use waits until the member still has access to the answer.
-        const accept = team && sent.holdForRecipient();
-        const options = promptRequest(sent, request);
-        if (injected) {
-          const answer = await injected(text, options);
-          if (!structured?.schema) return { text: answer, validateResult: () => {} };
-          // A model the Host was given for a test is held to the same check Prologue makes of a configured one.
-          let checked: { value: unknown } | undefined;
-          try { checked = checkPrologueLocalStructure(answer, structured.schema, structured.accepts); } catch { checked = undefined; }
-          return { text: answer, validateResult: () => {}, ...pluginModelValue(structured, checked?.value) };
-        }
-        const generate = configured(dispatch.selection, team);
-        if (!generate) throw textModelRequired();
-        let result;
-        try { result = await generate(text, options); }
-        catch (error) {
-          const source = error instanceof Error ? error as HostTextGenerationFailure : undefined;
-          // A blank response can be rejected before the plugin sees any text. Keep the platform reason, never provider prose.
-          const empty = error instanceof PrologueInferenceError && error.code === "agent.inference.empty";
-          const failure = error instanceof ActionError ? error : pluginModelErrors.model_failed(source?.message ?? "模型请求失败，请重试",
-            empty ? { reason: error.code } : undefined);
-          if (source?.execution) Object.defineProperty(failure, "execution", { value: structuredClone(source.execution), configurable: true });
-          if (source?.validateResult) Object.defineProperty(failure, "validateResult", { value: source.validateResult, configurable: true });
-          throw failure;
-        }
-        if (team) {
-          signal.throwIfAborted();
-          team.authority.assertCurrent();
-          accept?.();
-          if (teamReceipt) observe?.(teamReceipt);
-          if (teamDeltas) for (const delta of teamDeltas) {
-            // A callback can itself close the page or leave the account.
-            signal.throwIfAborted();
-            team.authority.assertCurrent();
-            dispatch.onText!(delta);
-          }
-          signal.throwIfAborted();
-        }
-        const input = reportedTokenTotal(result.usage, "input"), output = reportedTokenTotal(result.usage, "output");
-        const stopMeta = result.kept === "truncated"
-          ? { stop_reason: "max_tokens" as const, truncated: true as const }
-          : result.kept === "cancelled"
-            ? { stop_reason: "cancelled" as const }
-            : { stop_reason: "end_turn" as const };
-        const { validateResult } = result;
-        const recipient = team?.authority;
-        return {
-          text: result.value, ...stopMeta, ...pluginModelValue(structured, result.structured),
-          execution: structuredClone({ run_ref: result.run_ref, state: result.state, configuredModel: result.configuredModel,
-            reportedModels: result.reportedModels, usage: result.usage }),
-          validateResult: () => { recipient?.assertCurrent(); validateResult(); },
-          ...(recipient ? { recheckRecipient: async (signal: AbortSignal) => {
-            recipient.assertCurrent();
-            await readTeamAiAccess(recipient, signal);
-          } } : {}),
-          ...(input !== undefined && output !== undefined ? { usage: { input_tokens: input, output_tokens: output } } : {}),
-        };
-      }));
-    },
+    complete: (owner, prompt, dispatch) => completePluginModelCall(home, owner, prompt, dispatch, declared, methods),
   };
 }
 
+// The final Run usually arrived by callback too. Keep each earlier Run exactly once and
+// project only execution facts, never the answer, the Host binding or a provider address.
+function pluginExecution(receipts: readonly HostTextReceipt[], last: PrologueExecutionReceipt) {
+  const runs = [...receipts.filter(receipt => receipt.run_ref.id !== last.run_ref.id), last];
+  return structuredClone({
+    run_ref: last.run_ref, state: last.state, configuredModel: last.configuredModel,
+    reportedModels: [...new Set(runs.flatMap(run => run.reportedModels))],
+    usage: runs.flatMap(run => run.usage),
+    attempts: runs.flatMap(run => run.attempts),
+  });
+}
+
 /** What the call sends: the plugin's own prompt as the person left it with the reply language, after the instructions named by `system`; and its data. */
-function resolved(home: string, owner: string, prompt: PromptCall, { system, material_notice_offsets }: PluginModelDispatch, declared: readonly PromptDefinition[]): PreparedPrompt {
+function resolved(
+  home: string,
+  owner: string,
+  prompt: PromptCall,
+  { system, material_notice_offsets }: PluginModelDispatch,
+  declared: readonly PromptDefinition[],
+  declared_methods?: readonly Pick<AgentSkillRegistration, "skill_id" | "body">[],
+): PreparedPrompt {
   try {
-    return preparePrompt(home, { owner_id: owner, prompt_id: prompt.prompt_id, data: prompt.data, caller: owner, declared, material_notice_offsets, ...(system ? { before: system } : {}) });
+    return preparePrompt(home, {
+      owner_id: owner,
+      prompt_id: prompt.prompt_id,
+      data: prompt.data,
+      caller: owner,
+      declared,
+      ...(declared_methods !== undefined ? { declared_methods } : {}),
+      material_notice_offsets,
+      ...(system ? { before: system } : {}),
+    });
   } catch (error) {
-    if (error instanceof ActionError && ["prompts.not_found", "prompts.invalid"].includes(error.code)) throw pluginModelErrors.model_instruction_refused(`${error.message}：在 Manifest 的 prompts 里声明这段指令`);
-    throw error;
+    if (error instanceof ActionError && ["prompts.not_found", "prompts.invalid"].includes(error.code)) throw platformRefusal(pluginModelErrors.model_instruction_refused(`Plugin prompt is missing or invalid (${error.code})`, { key: "common.error.invalid" }));
+    throw error instanceof ActionError && !isPluginRaised(error) ? platformRefusal(error) : error;
   }
 }

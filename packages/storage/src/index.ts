@@ -1,106 +1,249 @@
-export { SQLITE_BUSY_TIMEOUT_MS } from "./sqlite-defaults.js";
 /** Local SQLite technical owner. */
-export { readSqliteKeysetPage } from "./sqlite-keyset-page.js";
-export { openSqliteConnection, sqliteErrorName, type SqliteAuthorizer } from "./sqlite-connection.js";
-export { readSqlStatementShape } from "./sqlite-statement-shape.js";
-export { LocalSqliteJournal, LocalSqliteStorage, LOCAL_JOURNAL_SCHEMA_SQL, PLUGIN_JOURNAL_SCHEMA_SQL, onEventAppended, type JournalSqliteDatabase, type SqliteDatabase } from "./sqlite.js";
-
-export { catalogSchemaVersion,LocalCatalogMetadata,catalogOwner,inspectCatalogFile } from "./catalog-metadata.js";
-
-export { atomicWriteFileSync, syncPath } from "./adapters/atomic-write.js";
-export { createAtomicFileDocument } from './adapters/file-document.js';
-export { ensureStorageSpace, readStorageSpace, personalStorageSpace, teamStorageSpace, bindDatabaseSpace, readDatabaseSpace, spaceAssetRef, STORAGE_SPACE_SCHEMA_SQL, type StorageSpace, type SpaceAssetRef } from './space.js';
-export { snapshotFileStat, isSnapshotSqlite, readSnapshotFile, snapshotFileDigest } from "./snapshot-files.js";
-export { backupSnapshotSqlite, type SqliteSnapshotOptions, type SqliteSnapshotInfo } from "./snapshot-sqlite.js";
-export { acquireStorageOwner, assertStorageOwner, retainStorageOwner, borrowStorageOwner, hasOnlyStorageOwnerFiles, hasStorageBusinessFiles, type StorageOwner, type StorageOwnerBorrow } from "./adapters/storage-owner.js";
-
 export {
-  homeSqlitePath,
-  openHomeSqliteDatabase,
-  openHomeSqliteFile,
-  openReadOnlyHomeSqlite,
-  type HomeSqliteOpenOptions,
-} from "./home-sqlite.js";
-export { HOME_BLOCKS, forgetHomeProject, openHomeDatabase, openHomeBlockDatabase, openExistingHomeBlockDatabase, registerHomeTables, homeTransaction, withHomeDatabase, withHomeTransaction,
-  type HomeBlock, type HomeDatabaseResult, type HomeProjectForgetting, type HomeTables } from "./home-database.js";
-export { checkedOwnerFilesBase, ensureOwnerFilesBase, ensurePlatformOwnerFilesBase, isOwnerFilesSegment, OWNER_FILES_DIRECTORY, ownerFilesBase, preparedOwnerFilesBase, removeOwnerFiles } from "./owner-files.js";
-export { isPathInsideRoot } from "./path-containment.js";
-export { isPathWithin } from "./path-within.js";
-export { derivedIndex, type DerivedIndex, type DerivedIndexOptions, type DerivedIndexRegistration, type DerivedResult } from "./derived-index.js";
-export { runLibraryTransaction, type AfterCommit, type LibraryCommitConnection, type LibraryTransactionHooks, type LibraryTransactionOptions, type LibraryTransactionResult } from "./library-commit.js";
-export {
-  createLibraryPool,
-  openLibraryFile,
-  openPartitionLibrary,
-  pluginLibraryFile,
-  type LibraryLease,
-  type LibraryPool,
-  type LibraryPoolOptions,
-  type PartitionLibrary,
-  type PartitionLibraryOpenInput,
-} from "./partition-library.js";
-export { readSqliteStore } from "./sqlite-read-only.js";
-export { homeStoreRegistry, type HomeStore, type HomeStoreDeclaration, type HomeStoreRegistry } from "./home-stores.js";
-export {
-  assertExistingHomeSpace,
-  idempotentSqliteSchema,
+  SQLITE_BUSY_TIMEOUT_MS,
+  describeSqliteSchema,
+  openSqliteConnection,
+  readKeysetPage,
+  readSqlStatementShape,
+  readSqliteKeysetPage,
+  readSqliteStore,
+  sqliteErrorName,
   sqliteStoreLabel,
   sqliteVersionRefusal,
   storageErrors,
-  applySqliteBaseline,
-  describeSqliteBaseline,
-  describeSqliteSchema,
-  listSqliteObjects,
-  openBaselineHomeSqlite,
-  type SqliteBaseline,
+  type KeysetColumnSpec,
+  type KeysetCursorField,
+  type ReadKeysetPageOptions,
+  type SqliteAuthorizer,
   type SqliteBaselineDatabase,
-  type SqliteSchemaObject,
   type SqliteSchemaShape,
-} from "./sqlite-baseline.js";
-
+} from "./sqlite-connection.js";
 export {
-  runWithMolisWorkHome,
-  scopedMolisWorkHome,
-  resolveMolisWorkHome,
-  resolveHomeDirectory,
-  resolveHomeSecurityDirectory,
-  HOME_SECURITY_DIRNAME,
-  readProductEnv,
-  resolveProjectDatabaseFile,
-  DEFAULT_HOME_DIRNAME,
-  PROJECT_DATABASE_FILENAME,
-} from "./adapters/local-security-paths.js";
-
-export { type SecretStore, type SecretStoreAccess, type SecretStoreBackendKind, type SecretStoreBackendInfo, KeychainUnavailableError, createFileSecretStore,
-  assertSecretStoreWritable, createLazyFileSecretStore, resetSecretStoreCache, peekSealedEntry, readSecretsFileMeta } from "./adapters/file-secret-store.js";
-export { inspectSealedSecretsSnapshot, readSealedSecretSnapshotEntry, readExistingSecret, type SealedSecretsSnapshotInspection } from "./adapters/file-secret-store.js";
-
-export { createEvidenceContentStore, evidenceContentRef, type EvidenceContentKeyStatus, type EvidenceContentStore } from "./adapters/evidence-content.js";
-export { ASSET_BLOBS_DIRECTORY, ASSET_BLOBS_HOME_TABLES, assetBlobErrors, openAssetBlobStore,
-  type AssetBlobInput, type AssetBlobRecord, type AssetBlobStore, type AssetBlobWrite } from "./asset-blobs.js";
-export { FIXED_VERSIONS_SCHEMA_SQL, FIXED_VERSIONS_TABLE, fixedVersionOf, fixedVersionRows, type FixedVersionsDatabase } from "./fixed-versions.js";
-export { EVIDENCE_HOME_TABLES, EvidenceLedger, openEvidenceLedger, type EvidenceHolder, type EvidenceHoldRecord } from "./adapters/evidence-ledger.js";
-export { createLocalPayloadProtection } from './adapters/local-payload-protection.js';
+  LocalSqliteJournal,
+  LocalSqliteStorage,
+  LOCAL_JOURNAL_SCHEMA_SQL,
+  PLUGIN_JOURNAL_SCHEMA_SQL,
+  PROJECT_JOURNAL_EVENT_COLUMNS,
+  PROJECT_JOURNAL_RECEIPT_COLUMNS,
+  clearProjectJournalFamilies,
+  insertProjectJournalEvent,
+  insertProjectJournalReceipt,
+  onEventAppended,
+  projectJournalEventOwner,
+  readProjectJournalEvents,
+  readProjectJournalReceipts,
+  setProjectJournalEventPayload,
+  type JournalSqliteDatabase,
+  type ProjectJournalFamilies,
+  type SqliteDatabase,
+} from "./sqlite.js";
 export {
-  foldSearchText, isRebuildableSearchDbError, normalizeSearchText, openSearchStoreDatabase, relatedQueryPlan, relatedTerms,
-  searchIndexIntegrityError, searchQueryPlan, searchTokens, TEXT_SEARCH_STORE, type Normalized, type QueryPlan, type Run,
-} from "./search-store.js";
-export { prepareFtsStatement } from "./fts-statement.js";
-export { openLocalAead, sealLocalAead } from "./adapters/local-aead.js";
-export { rankTextCandidates } from "./adapters/rank-text-candidates.js";
-
-export { nativeSqliteOwnerBoundary, type PluginSqlExecution } from './sqlite-owner-boundary.js';
-export { sqliteBaselineTriggers, assertSqliteBaselineTriggers } from './sqlite-baseline-inspection.js';
-export { inspectEvidenceContentSnapshot } from "./evidence-snapshot.js";
+  LocalCatalogMetadata,
+  STORAGE_SPACE_SCHEMA_SQL,
+  bindDatabaseSpace,
+  catalogOwner,
+  catalogSchemaVersion,
+  ensureStorageSpace,
+  inspectCatalogFile,
+  personalStorageSpace,
+  readDatabaseSpace,
+  readStorageSpace,
+  spaceAssetRef,
+  teamStorageSpace,
+  type SpaceAssetRef,
+  type StorageSpace,
+} from "./space.js";
 export {
   assertVersionedFileWritable,
+  backupSnapshotSqlite,
   entryAt,
+  isSnapshotSqlite,
+  readSnapshotFile,
   readVersionedFile,
+  snapshotFileDigest,
+  snapshotFileStat,
+  type SqliteSnapshotInfo,
+  type SqliteSnapshotOptions,
   type VersionedFile,
   type VersionedFileRead,
-} from "./versioned-file.js";
-export { rollbackPreservingError } from "./transaction-errors.js";
-
-export { openExistingBaselineHomeSqlite } from "./sqlite-baseline.js";
-export { readHomeSqliteSnapshot, heldHomeSqlite, onHeldHomeSqliteReleased, releaseHeldHomeSqlite, withHeldHomeSqlite, type ReleasedHomes } from "./sqlite-baseline.js";
-export { PROJECT_JOURNAL_EVENT_COLUMNS, PROJECT_JOURNAL_RECEIPT_COLUMNS, clearProjectJournalFamilies, insertProjectJournalEvent, insertProjectJournalReceipt, projectJournalEventOwner, readProjectJournalEvents, readProjectJournalReceipts, setProjectJournalEventPayload, type ProjectJournalFamilies } from './project-journal-rows.js';
+} from "./snapshot-files.js";
+export {
+  acquireStorageOwner,
+  assertStorageOwner,
+  borrowStorageOwner,
+  hasOnlyStorageOwnerFiles,
+  hasStorageBusinessFiles,
+  retainStorageOwner,
+  type StorageOwner,
+  type StorageOwnerBorrow,
+} from "./adapters/storage-owner.js";
+export {
+  HOME_BLOCKS,
+  forgetHomeProject,
+  homeStoreRegistry,
+  homeTablesExist,
+  openExistingHomeBlockDatabase,
+  openHomeBlockDatabase,
+  openHomeDatabase,
+  registerHomeTables,
+  homeTransaction,
+  withHomeDatabase,
+  withHomeTransaction,
+  type HomeBlock,
+  type HomeDatabaseResult,
+  type HomeProjectForgetting,
+  type HomeStore,
+  type HomeStoreDeclaration,
+  type HomeStoreRegistry,
+  type HomeTables,
+} from "./home-database.js";
+export {
+  OWNER_FILES_DIRECTORY,
+  canonicalHomePath,
+  checkedOwnerFilesBase,
+  ensureOwnerFilesBase,
+  ensurePlatformOwnerFilesBase,
+  homeKey,
+  isOwnerFilesSegment,
+  isPathInsideRoot,
+  isPathWithin,
+  ownerFilesBase,
+  preparedOwnerFilesBase,
+  realPathThroughExisting,
+  removeOwnerFiles,
+} from "./path-containment.js";
+export {
+  derivedIndex,
+  type DerivedIndex,
+  type DerivedIndexOptions,
+  type DerivedIndexRegistration,
+  type DerivedResult,
+} from "./derived-index.js";
+export {
+  FIXED_VERSIONS_SCHEMA_SQL,
+  FIXED_VERSIONS_TABLE,
+  createLibraryPool,
+  fixedVersionOf,
+  fixedVersionRows,
+  openLibraryFile,
+  openPartitionLibrary,
+  pluginLibraryFile,
+  runLibraryTransaction,
+  type AfterCommit,
+  type FixedVersionsDatabase,
+  type LibraryCommitConnection,
+  type LibraryLease,
+  type LibraryPool,
+  type LibraryPoolOptions,
+  type LibraryTransactionHooks,
+  type LibraryTransactionOptions,
+  type LibraryTransactionResult,
+  type PartitionLibrary,
+  type PartitionLibraryOpenInput,
+} from "./partition-library.js";
+export {
+  applySqliteBaseline,
+  assertExistingHomeSpace,
+  assertSqliteBaselineTriggers,
+  describeSqliteBaseline,
+  heldHomeSqlite,
+  homeSqlitePath,
+  idempotentSqliteSchema,
+  listSqliteObjects,
+  onHeldHomeSqliteReleased,
+  openBaselineHomeSqlite,
+  openExistingBaselineHomeSqlite,
+  openHomeSqliteDatabase,
+  openHomeSqliteFile,
+  openReadOnlyHomeSqlite,
+  readHomeSqliteSnapshot,
+  releaseHeldHomeSqlite,
+  sqliteBaselineTriggers,
+  withHeldHomeSqlite,
+  type HomeSqliteOpenOptions,
+  type ReleasedHomes,
+  type SqliteBaseline,
+  type SqliteSchemaObject,
+} from "./sqlite-baseline.js";
+export {
+  DEFAULT_HOME_DIRNAME,
+  HOME_SECURITY_DIRNAME,
+  PROJECT_DATABASE_FILENAME,
+  ATOMIC_WRITE_STAGING_NAME,
+  atomicWriteFileSync,
+  createAtomicFileDocument,
+  readProductEnv,
+  resolveHomeDirectory,
+  resolveHomeSecurityDirectory,
+  resolveMolisWorkHome,
+  resolveProjectDatabaseFile,
+  runWithMolisWorkHome,
+  scopedMolisWorkHome,
+  syncPath,
+} from "./adapters/local-security-paths.js";
+export {
+  KeychainUnavailableError,
+  assertSecretStoreWritable,
+  createFileSecretStore,
+  createLazyFileSecretStore,
+  inspectSealedSecretsSnapshot,
+  peekSealedEntry,
+  readExistingSecret,
+  readSealedSecretSnapshotEntry,
+  readSecretsFileMeta,
+  resetSecretStoreCache,
+  type SealedSecretsSnapshotInspection,
+  type SecretStore,
+  type SecretStoreAccess,
+  type SecretStoreBackendInfo,
+  type SecretStoreBackendKind,
+} from "./adapters/file-secret-store.js";
+export {
+  createEvidenceContentStore,
+  evidenceContentRef,
+  inspectEvidenceContentSnapshot,
+  type EvidenceContentKeyStatus,
+  type EvidenceContentStore,
+} from "./adapters/evidence-content.js";
+export {
+  ASSET_BLOBS_DIRECTORY,
+  ASSET_BLOBS_HOME_TABLES,
+  ASSET_STAGING_DIRECTORY,
+  assetBlobErrors,
+  openAssetBlobStore,
+  type AssetBlobInput,
+  type AssetBlobRecord,
+  type AssetBlobStore,
+  type AssetBlobWrite,
+} from "./asset-blobs.js";
+export {
+  EVIDENCE_HOME_TABLES,
+  EvidenceLedger,
+  openEvidenceLedger,
+  type EvidenceHoldRecord,
+  type EvidenceHolder,
+} from "./adapters/evidence-ledger.js";
+export {
+  createLocalPayloadProtection,
+  openLocalAead,
+  sealLocalAead,
+} from "./adapters/local-payload-protection.js";
+export {
+  TEXT_SEARCH_STORE,
+  foldSearchText,
+  isRebuildableSearchDbError,
+  normalizeSearchText,
+  openSearchStoreDatabase,
+  prepareFtsStatement,
+  rankTextCandidates,
+  relatedQueryPlan,
+  relatedTerms,
+  searchIndexIntegrityError,
+  searchQueryPlan,
+  searchTokens,
+  type Normalized,
+  type QueryPlan,
+  type Run,
+} from "./search-store.js";
+export { nativeSqliteOwnerBoundary, type PluginSqlExecution } from "./sqlite-owner-boundary.js";
+export { rollbackPreservingError, sqlPlaceholders } from "@molis-ai/molis-work-plugin-sdk";

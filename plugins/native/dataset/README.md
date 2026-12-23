@@ -1,49 +1,59 @@
-# Dataset 数据表入口
+# Dataset: tables entry
 
-表目录与快照历史接受 `cursor` 和 `page_size`，返回 `items` 与 `next_cursor`。目录响应手动刷新与本插件的写入通知。快照只影响本表目录，表内容的变动也通知搜索。刷新保留正在编辑的单元格。
+The table directory and the snapshot history accept `cursor` and `page_size` and return `items` and `next_cursor`. The directory responds to a manual refresh and to this plugin's own write notices. A snapshot affects only this table's directory; a change to a table's content also notifies search. A refresh keeps the cell being edited. The workbench directory and search open a table by table id, even when the target has not yet been loaded into the current list. Before switching tables, the page saves the edit in hand; when the person switches several times in a row, the last choice wins. While the last table is being restored automatically, the list is still usable, and a click or a key press cancels the restore.
 
-每个分区有自己的 `libraries/<plugin_uuid>.db`。表结构、单元格和回滚快照作为一组同步，目标设备独立维护编辑版本。项目复制时，快照里的表编号和分区跟着新表调整。表单来源绑定和操作回执留在本机。
+Each partition has its own `libraries/<plugin_uuid>.db`. A table is one record in `datasets` (title, description, columns, edit version) and one record per row in `dataset_rows`, ordered by `row_order`. A row stores only its filled cells, so a new column writes no row, and every reader still gets a cell for every column. `source_item_key` names the item a row came from (a questionnaire answer, a keyed append); it is unique within a table, and snapshots, moves and sync keep it, so the same item never enters twice. `src/rows.ts` is the only code that writes rows. The table structure, the rows and the rollback snapshots sync as one group, and the target device maintains its edit version independently. When a project is copied, the table ids and partitions inside snapshots follow the new table. Form-source bindings and operation receipts stay on this machine.
 
-包名：`@molis-ai/molis-work-plugin-dataset`。
+Package name: `@molis-ai/molis-work-plugin-dataset`.
 
-插件自身声明动作及输入输出合同，Host 注册同一组处理器。内部调用与原 HTTP 都通过动作服务执行，HTTP 只转换参数；MCP 客户端只经「能力 → 对外接入」授权的动作工具调用，目录由共同动作定义派生，客户端授权配置属于系统服务。
+The plugin declares its own actions and their input and output contracts, and the Host registers the same set of handlers. Internal calls and the original HTTP routes both run through the action service, and HTTP only converts parameters. An MCP client calls only action tools authorized under "Capabilities › External access"; the catalog is derived from the shared action definitions, and client authorization configuration belongs to a system service.
 
-“按列名加列”是本地操作，不调用模型。“AI 拟列名加列”明确调用当前文字模型，只拟一个列名，不发送表内数据，额外要求 `model:invoke`。无可用模型时保留本地操作；模型失败或取消时不追加列；等待期间表被改动时，列名照样加到最新的表上（付费结果不丢）。
+"Add a column by name" is a local operation and does not call a model. "Suggest and add with AI" explicitly calls the current text model, proposes only one column name, sends no data from the table, and additionally requires `model:invoke`. When no model is available, the local operation remains. When the model fails or is cancelled, no column is added. When the table is changed during the wait, the column name is still added to the latest table (a paid result is not lost).
 
-列名指令由 Manifest 登记为 `dataset.name-column`。中英日界面共用一份可编辑的英文正文，宿主按本次界面语言添加回复语言。插件将本次命名要求原样放在 `data` 中，交给模型作为用户任务。请求不附带表名、已有列名或单元格，也不登记资料围栏声明。输入超出模型窗口时，由宿主提供完整请求供模型分段读取。模型按结构返回 `name`。空名称或不符合结构的回答不会变成列名。格式不符时，`dataset.invalid` 的 `details` 携带 `json_invalid: true` 和原答 `text`。页面保留命名要求，单独显示完整原答，方便复制或重试。
+The column-name instruction is registered by the Manifest as `dataset.name-column`. The Chinese, English and Japanese UIs share one editable English text, and the Host adds the reply language for this UI language. The plugin puts this naming request in `data` exactly as written and hands it to the model as the person's task. The request carries no table name, existing column names or cells, and registers no material fence declaration. When the input exceeds the model window, the Host provides the complete request for the model to read in segments. The model returns `name` in the given structure. An empty name or an answer that does not match the structure never becomes a column name. When the format does not match, the `details` of `dataset.invalid` carry `json_invalid: true` and the original answer `text`. The page keeps the naming request and shows the complete original answer separately, so it can be copied or retried.
 
-整表保存（`dataset.update`）携带读取版本 `read_version`、改过的列与行 `edited` 和单元格 `edited_cells`。工作台串行保存，保留同时写入的新行、新列和其他格子的改动，同一格以本次填写的值为准。保存失败时保留本地输入，阻止发布或切表，用户可复制内容后重新读取。其余命令落在表此刻的内容上，不带读到的版本号（多设备同时写的冲突归同步 C-12）。CSV 支持带逗号、转义引号、多行文本的字段；编辑多行单元格不会丢掉换行。文件导入从确认到提交占用编辑器，使用保存后的目标；期间不能切表，表被移走后未提交的读取作废，迟到结果不再打开编辑器。读取失败保留输入，可继续编辑或重新选择同一文件。
+The page holds one page of 50 rows (`dataset.rows.list`), never the whole table. The other rows stay with the Host. Turning a page or changing the filter stores what is typed first. A page answer carries `previous_cursor`, `start` and the number of matching rows, and `last` asks for the page a new row lands on.
 
-标题、列名、说明、快照备注、列数和行数都不设上限，不截断。一次请求只受 Manifest 路由的 `max_body_bytes` 约束（新建、保存整张表与 CSV 导入共用 8 MB，其余动作 1 MB；上限只在 `src/contract.ts` 写一份，Manifest 与页面都读它）。保存时每行、每格都带 id（每行多约 55 字节、每格多约 11 字节），落库后的表是 CSV 的约 1.2 倍（长格）到 5 倍（几个字的短格），所以不到 8 MB、短格多时 2～3 MB 的 CSV 导入后也可能存不回去：导入按落库后的保存请求体积对照同一个上限判断，存不下的当场拒绝（`dataset.too_large`），表保持原样；保存超限时 Host 整份拒绝（`actions.input_too_large`）。两种情况界面都说「这张表太大，现在存不下」并建议拆成几张表再导入，不会只存一部分。分块上传等平台的二进制原语。
+`dataset.edit` saves only what changed since `read_version`: the rows added or changed, the cells changed (`edited_cells`), the rows removed, and a field or the columns when they changed. Rows that are not sent stay as they are, whoever wrote them. For a cell another writer also changed, this edit wins. When another writer moved the table on in the meantime, the page reads its rows again and keeps what is being typed. `dataset.update` takes whole lists for callers that replace the columns or rows, with the same merge. `dataset.rows.append` adds rows at the end by column id or unique column name; a `key` already in the table is skipped. With `keep_removed` an edit answers with the columns and rows it took out (`removed`: a column with every row's value and the columns before it, a row with its place), and the same thing passed back as `restore` puts them where they were. The page uses the two for the undo on its toast after a column or a row is removed (`src/browser/undo.ts`).
 
-## 固定版本与发布
+`dataset.content.append` is the same for another plugin: it names its columns by key and title, a column the table lacks is added unless it is marked optional, and each row carries the key of the item it came from.
 
-`dataset.promote` 和 `dataset.artifacts.pin` 读取当前表，通过 `services.fixedVersions.fix` 保存。两者都返回 `artifact.version_uuid`，内容未变时沿用最新未撤回版本。`promote` 另给显示用的 `ordinal`。固定不改变原表的编辑版本和更新时间。目录从 `fixedVersions.latest` 读取 `fixed_ordinal`，成果库只登记引用。固定版本由平台的「成果及固定版本」单独同步，随原表移动。删除表和回滚快照后仍能打开已保留的固定版本。
+`dataset.content.summary` gives another plugin the same exact figures as `dataset.summary`, with the columns named by key and title; a chart on a slide reads them this way.
 
-`push.kinds` 声明 `dataset`。固定内容含标题、说明和按顺序排列的 `{ columns, rows }`。列保存名称与类型，每行按列顺序保存原始字符串，重名列可以区分。表和行列的编号、编辑标记、回滚快照与来源绑定都不发布。读写边界分别是 `store.ts` 的 `fixedDatasetContent` 和 `saveFixed`。
+`dataset.summary` counts the rows and adds up the number columns, for the whole table and, with `group_by`, for each value of a column. SQLite gathers equal cells and the SDK's `decimalSum` adds them as decimals, so no digit is lost and no model is involved. A cell that is empty or holds words is not counted, which keeps it apart from a zero.
 
-预览、比较、另存通过 `fixedVersions.readJson` 按 UUID 读取。预览返回 CSV，比较只看表的内容。另存为项目自己的表时，按位置生成表内短列号，行由新表重新编号。这样每格重复携带的列号不会把保存请求撑大。新表和请求回执在一次事务内写入。重试同一请求会返回已建的表，保留后续编辑。相同请求改用另一版会被拒绝。放置服务记录来源并管理跨分区授权与撤回。
+The workbench saves serially. When a save fails, the local input is kept, publishing or switching tables is blocked, and the person can copy the content and read again. When the answer to a save is lost, the save line says so and offers to check: the page reads the rows again, reports the save as stored when they match, and sends it again only when they do not. Rows carry the ids the page gave them, so a repeated save adds nothing twice. The other commands apply to the table's content at that moment and carry no version number that was read (conflicts from several devices writing at once belong to sync C-12). CSV supports fields with commas, escaped quotes and multi-line text; editing a multi-line cell does not lose its line breaks. A file import occupies the editor from confirmation to commit and uses the saved target; the person cannot switch tables in the meantime, a read that was not committed becomes void once the table is moved away, and a late result no longer opens the editor. When a read fails, the input is kept, and the person can keep editing or choose the same file again.
 
-开发合同见 [Plugin 开发](../../../docs/platform/PLUGIN-DEVELOPMENT.md#对外-mcp)。对应验证为 `tests/dataset-actions.test.ts` 和 `tests/dataset-mcp.test.ts`。这项迁移不代表全系统工作流、客户端授权或其他插件已完成迁移。
+Titles, column names, descriptions, snapshot notes, the number of columns and the number of rows have no limit and are never truncated. A single request is limited only by the `max_body_bytes` of the Manifest route (create, save and CSV import share 8 MB; the other actions get 1 MB; the limit is written once, in `src/contract.ts`, and both the Manifest and the page read it). A save carries only what changed, so a table may grow past that size and stay editable. A CSV over the limit is refused whole (`actions.input_too_large`), never stored in part; the UI says the table is too large and suggests splitting the file.
 
-页面的客户端是 `src/browser/` 下的 TypeScript：`tsconfig.browser.json` 做类型检查，构建时 esbuild 从 `src/browser/factory.ts` 打成 `dist/dataset-client.js`（banner/footer 包成工作台要的 `(host) => {…}` 工厂），`src/client.ts` 只读这份包；请求经共同的 `molisWorkRequest`，路径来自 `host.pluginRoute`，浏览器代码里不写插件 id。
+## Fixed versions and publishing
 
-界面文字用 `dataset.*` 稳定键，在 Manifest 的 `ui.locales` 声明 [中文](locales/zh.json)、[英文](locales/en.json)和[日文](locales/ja.json)词包，服务端和浏览器共用。
+`dataset.artifacts.pin` reads the current table and saves it through `services.fixedVersions.fix`. The page, Goals, agents and outside clients all use it. It returns `artifact.version_uuid` and an `ordinal` for display, and when the content is unchanged it reuses the latest version that is not withdrawn. Fixing does not change the original table's edit version or update time. The directory reads `fixed_ordinal` from `fixedVersions.latest`, and the Artifacts library only registers the reference. Fixed versions are synced separately by the platform's "artifacts and fixed versions" and move with the original table. After a table or a rollback snapshot is deleted, a fixed version that was kept can still be opened.
+
+`push.kinds` declares `dataset`. The fixed content holds the title, the description and the ordered `{ columns, rows }`. A column stores its name and type, and each row stores the original strings in column order, so columns with the same name can be told apart. The table, row and column ids, edit marks, rollback snapshots and source bindings are not published. The read and write boundaries are `fixedDatasetContent` and `saveFixed` in `store.ts`.
+
+Preview, compare and save as a copy read by UUID through `fixedVersions.readJson`. A preview returns CSV, and a comparison looks only at the table's content. When saving as the project's own table, the table generates short in-table column ids by position, and the new table renumbers the rows. This way the column ids repeated in every row do not inflate the library. The new table and the request receipt are written in one transaction. Retrying the same request returns the table already created and keeps later edits. The same request with another version is refused. The placement service records the source and manages cross-partition authorization and withdrawal.
+
+For the development contract see [Plugin development](../../../docs/platform/PLUGIN-DEVELOPMENT.md#the-molis-work-mcp-server). The matching verification is `tests/dataset-actions.test.ts` and `tests/dataset-mcp.test.ts`. This migration does not mean that system-wide workflows, client authorization or other plugins have been migrated.
+
+The dataset list, the editor, CSV import and the version history are all drawn by the browser inside the isolated frame. At build time esbuild bundles `src/browser/factory.ts` into `dist/client.mjs`, and `tsconfig.browser.json` checks the types. Requests go through the shared `molisWorkRequest`, the path comes from `host.pluginRoute`, and browser code never contains the plugin id.
+
+UI text uses stable `dataset.*` keys; the Manifest's `ui.locales` declares the [Chinese](locales/zh.json), [English](locales/en.json) and [Japanese](locales/ja.json) dictionaries, shared by the server and the browser.
 
 - Contract: `@molis-ai/molis-work-contracts/platform/plugin`
 - Migration: `goal-reorg-f2`
 
-## 开发要求
+## Development requirements
 
-- 负责：表格目录、编辑、CSV 与版本。
-- 不负责：Goal 与 Artifact 事实、模型提供方、托管表格。
-- 公开入口：`@molis-ai/molis-work-plugin-dataset`（`src/index.ts`，经 `dist` 导出，不深入 `src/` 导入）；插件协议 `@molis-ai/molis-work-contracts/platform/plugin`，数据合同 `@molis-ai/molis-work-plugin-dataset/contract`（`src/contract.ts`）。
-- 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-plugin-sdk`（`defineErrorCodes`，错误码都是 `dataset.<原因>`，状态由错误种类决定，Dataset 不自带状态表）。方向：只依赖合同、SDK 与声明过的 Module/Service/UI 包；不导入另一个插件的实现（[包边界规则](../../../docs/system/PACKAGE-BOUNDARIES.md)第 1 节）。
-- 不变量：
-  - 数据按分区分库：一个实例只打开它所在分区的库，表里不再有 `project_id` 列。
-  - 冲突保留本地输入，并阻止发布或切表。
-  - 固定和另存都由平台在写入前复核原调用权限。取消、撤权或提供方变化会阻止提交。见 `tests/creative-promote-authority.test.ts` 和 `tests/dataset-fixed-versions.test.ts`。
-  - 项目被删除时平台删掉这个分区自己的整份库（`<分区根>/libraries/<plugin_uuid>.db` 与它的日志），也就删掉了数据表与保存的版本，连同创建回执；确认框里的说法与顺序来自 Manifest 的 `databases.partition.deletion`（`src/database.ts`）。插件的代码不参与，库不存在时不创建，重复运行没有副作用（PG-024，第 107 批起）。
-- 改动后必跑：`node scripts/run-tests.mjs tests/dataset-actions.test.ts tests/dataset-column.e2e.test.ts tests/dataset-fixed-versions.test.ts tests/dataset-mcp.test.ts tests/creative-artifact-promote.test.ts tests/document-pin-after-move.test.ts tests/artifact-compare-moved.test.ts tests/project-deletion-owners.test.ts tests/document-plugins-error-model.test.ts tests/creative-promote-authority.test.ts`
-- Owner 列名与跨 Form 转表改动加跑：`node scripts/run-tests.mjs tests/content-owner-regressions.test.ts`。
-- 相关手册：[skills/molis-plugin-dev/SKILL.md](../../../skills/molis-plugin-dev/SKILL.md)；通用要求见 [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../../docs/system/DEVELOPMENT-REQUIREMENTS.md)。
+- Owns: the table directory, editing, CSV and versions.
+- Does not own: Goal and Artifact facts, model providers, hosted tables.
+- Public entry: `@molis-ai/molis-work-plugin-dataset` (`src/index.ts`, exported through `dist`; do not import from `src/`); plugin protocol `@molis-ai/molis-work-contracts/platform/plugin`, data contract `@molis-ai/molis-work-plugin-dataset/contract` (`src/contract.ts`).
+- Depends on: `@molis-ai/molis-work-contracts`, `@molis-ai/molis-work-plugin-sdk` (`defineErrorCodes`; every error code is `dataset.<reason>`, the status is decided by the error kind, and Dataset has no status table of its own). Direction: depend only on contracts, the SDK and declared Module/Service/UI packages; do not import another plugin's implementation ([package boundary rules](../../../docs/system/PACKAGE-BOUNDARIES.md) section 1).
+- Invariants:
+  - Data is stored in one library per partition: an instance opens only the library of the partition it lives in, and the tables no longer have a `project_id` column.
+  - A conflict keeps the local input and blocks publishing or switching tables.
+  - Fixing and saving as a copy both have the platform recheck the original caller's permission before the write. A cancel, a revoke or a provider change blocks the commit. See `tests/creative-promote-authority.test.ts` and `tests/dataset-fixed-versions.test.ts`.
+  - When a project is deleted, the platform deletes this partition's whole library (`<partition root>/libraries/<plugin_uuid>.db` and its journal), which removes the tables and the saved versions together with the creation receipts. The wording and order in the confirmation dialog come from the Manifest's `databases.partition.deletion` (`src/manifest.ts`). The plugin's code does not take part, the library is not created when it does not exist, and repeated runs have no side effects (PG-024, since batch 107).
+- Run after a change: `node scripts/run-tests.mjs tests/dataset-actions.test.ts tests/dataset-rows.test.ts tests/dataset-column.e2e.test.ts tests/dataset-fixed-versions.test.ts tests/dataset-mcp.test.ts tests/creative-artifact-promote.test.ts tests/document-pin-after-move.test.ts tests/artifact-compare-moved.test.ts tests/project-deletion-owners.test.ts tests/document-plugins-error-model.test.ts tests/creative-promote-authority.test.ts tests/security-invariants-plugin-installations.test.ts`
+- Extra run for owner column-name and Form-to-table changes: `node scripts/run-tests.mjs tests/content-owner-regressions.test.ts`.
+- Related handbooks: [skills/molis-plugin-dev/SKILL.md](../../../skills/molis-plugin-dev/SKILL.md); for the general requirements see [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../../docs/system/DEVELOPMENT-REQUIREMENTS.md).

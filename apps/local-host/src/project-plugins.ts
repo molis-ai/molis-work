@@ -1,33 +1,35 @@
 import path from "node:path";
-import { inLanguagePreview, languagePreviewUnavailable } from "./web-locale.js";
+import { inLanguagePreview, languagePreviewUnavailable, hostLog, resolveActionErrorText } from "@molis-ai/molis-work-host-base";
 import type { ProjectVersionStores } from "./project-version-stores.js";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { createPluginPlatform, type PluginPlatform, type PluginPlatformEntry, type PartitionPluginEntry } from "./plugin-platform.js";
-import { closePlugin, supervisedInstall } from "./plugin-platform-close.js";
-import { noteProjectOpened, noteProjectReleased } from "./running-project-platforms.js";
-import type { LocalProjectDatabase } from "./project-database.js";
+import { createPluginPlatform, type PluginPlatform, type PluginPlatformEntry } from "./plugin-platform.js";
+import { closePlugin, supervisedInstall } from "./plugin-platform.js";
+import { noteProjectOpened, noteProjectReleased } from "./periodic-tasks.js";
+import type { LocalProjectDatabase } from "./project-database-schema.js";
 import { installIdentity } from "@molis-ai/molis-work-plugin-runtime";
 import { PartitionPrivateStorage } from "./partition-private-storage.js";
 import type { PluginDependencyCheck } from "./plugin-actions-client.js";
-import { consentRevision } from "./consent-revision.js";
-import { bindDeclaredDefaults } from "./plugin-default-bindings.js";
+import { consentRevision } from "./entry-user-action.js";
+import { bindDeclaredDefaults } from "./plugin-platform.js";
 import { afterTransaction } from "@molis-ai/molis-work-module-artifacts";
-import { hostLog } from "./host-log.js";
-import { pluginStopReason } from "./plugin-stop-words.js";
-import { registeredNativePlugin } from "./host-code-registration.js";
 import { fixtureAdmission, fixtureDeclarationsFor, installedFixturesFor, pluginHomeFor, projectFixtureEntries } from "./home-side.js";
-import { installationSwitchedOff, type ProjectPluginRefreshResult } from "./project-plugin-enablement.js";
-import { reviewSettlementForwarder, type ObserveReviewSettlements } from "./review-settlement-events.js";
+import { type ProjectPluginState, projectPluginPlatforms, type StartedProject, started, platformRuns, platformStopped, installationSwitchedOff, type ProjectPluginRefreshResult } from "./project-plugin-state.js";
+import { reviewSettlementForwarder, type ObserveReviewSettlements } from "./periodic-tasks.js";
 import { continuationForwarder, type ObserveContinuations } from "./agent-continuation-starts.js";
-import { builtinPluginByManifestId, projectRuntimeDeclarations } from "./plugin-registry.js";
-import { closeStandaloneExtensionHost } from "./extension-host/home-extension-host.js";
+import { closeStandaloneExtensionHost } from "./extension-host/extension-host.js";
 import { homelessInstallDatabase, isPartitionConnection, partitionHomeOf } from "./plugin-install-records.js";
-import { standalonePartitionPluginScope, type PartitionPluginScope } from "./partition-plugin-assembly.js";
-import { existingPartitionPluginHost, partitionPluginHostFor, PartitionPeers, releasePartitionPlugins, type PartitionPluginInstance } from "./partition-plugin-host.js";
+import { standalonePartitionPluginScope, type PartitionPluginScope } from "./partition-plugin-scope.js";
+import { partitionPluginHostFor, PartitionPeers, releasePartitionPlugins, type PartitionPluginInstance } from "./partition-plugin-host.js";
+import { existingPartitionPluginHost } from "./partition-plugin-hosts.js";
 import type { PluginRuntimeDatabase } from "@molis-ai/molis-work-plugin-runtime";
 import { resolveConfiguredHome } from "./product-home.js";
+import { pluginPagesFor } from "./plugin-page-authority.js";
+import { isPreinstalledRecord, PREINSTALLED_PACKAGES } from "./preinstalled-packages.js";
+import { ensurePreinstalled } from "./preinstall-reconcile.js";
+import { standaloneInstalledEntries } from "./partition-plugin-assembly.js";
+import type { SurfaceInstallRegistry } from "./surface-installation.js";
 
 export interface ProjectPluginPorts {
   /** Settled person-reviewed plugin operations, sent to the installation that asked as `host.review.settled@1` (X-6). */
@@ -57,121 +59,13 @@ export interface ProjectPluginPorts {
   installedByHand?: ReadonlySet<PluginDefinition>;
 }
 
-export interface ProjectPluginState {
-  /**
-   * The plugin ids this project's Runtime is meant to run, known before it starts: a plugin listed here and not running is
-   * unavailable, not absent, even when the whole partition failed to open.
-   */
-  plugins?: readonly string[];
-  /** Why opening the partition's plugins failed. Whether one plugin runs is that plugin's own state (`projectPluginProblem`). */
-  error?: string;
-  updateObservers?(): void;
-  stopObservers?(): void;
-  refreshEnablement?(reason?: "open" | "refresh"): Promise<ProjectPluginRefreshResult | null>;
-  /** The `consentRevision` this project last reconciled its default wirings at. */
-  reconciledAt?: number;
-  /** This partition's view of the per-partition assembly: every project plugin runs as its own (plugin, partition) instance. */
-  partitions?: ProjectPartitionPlugins;
-}
-
-/** The plugins of a project that run as their own (plugin, partition) instance, as one project reads them. */
-export interface ProjectPartitionPlugins {
-  /** Whether this plugin runs per partition (whether or not it runs here now). */
-  runs(pluginId: string): boolean;
-  platform(pluginId: string): PluginPlatform | undefined;
-  platforms(): PluginPlatform[];
-  failure(pluginId: string): { reason: string; code: string | null; details?: Readonly<Record<string, number>> } | undefined;
-}
-
-/**
- * Why one plugin of the project is not running, or null when it runs: the project refused its database, or the supervisor's own
- * state says why. Every plugin is read the same way; `reason` is null when nothing says why (the project does not run it at all).
- */
-export function projectPluginProblem(state: ProjectPluginState, _store: LocalProjectDatabase, pluginId: string): { readonly reason: string | null } | null {
-  const platform = projectPluginPlatform(state, pluginId), active = platform?.supervisor.state(pluginId);
-  if (active?.status === "running") return null;
-  // The platform's words for why it stopped (`pluginStopReason`), never the message its start threw.
-  return { reason: (platform ? pluginStopReason(platform, pluginId) : null)
-    ?? state.partitions?.failure(pluginId)?.reason ?? state.error ?? null };
-}
-
-/**
- * The platform a plugin of this project runs on: its own (plugin, partition) instance in the per-partition assembly.
- * None when it is not running now.
- */
-export function projectPluginPlatform(state: Pick<ProjectPluginState, "partitions">, pluginId: string): PluginPlatform | null {
-  return state.partitions?.platform(pluginId) ?? null;
-}
-
-/** A synchronous view of the state of a finished startup. */
-export const currentProjectPluginState = (store: LocalProjectDatabase, projectId: string): ProjectPluginState | null =>
-  started.get(store)?.get(projectId)?.current ?? null;
-
-/** The state of the project's plugins when they are running; never starts them. */
-export async function runningProjectPluginState(store: LocalProjectDatabase, projectId: string): Promise<ProjectPluginState | null> {
-  const opening = started.get(store)?.get(projectId);
-  return opening ? opening.ready : null;
-}
-
-/** Every (plugin, partition) instance running in this project now. */
-export function projectPluginPlatforms(state: Pick<ProjectPluginState, "partitions">): PluginPlatform[] {
-  return state.partitions?.platforms() ?? [];
-}
-
-type StartedProject = { ports: ProjectPluginPorts; ready: Promise<ProjectPluginState>; current?: ProjectPluginState };
-const started = new WeakMap<LocalProjectDatabase, Map<string, StartedProject>>();
-
-/** Every (plugin, partition) instance running in this project now; never starts one. */
-export async function runningProjectPluginPlatforms(store: LocalProjectDatabase, projectId: string): Promise<PluginPlatform[]> {
-  const opening = started.get(store)?.get(projectId);
-  return opening ? projectPluginPlatforms(await opening.ready) : [];
-}
-
-/** The platform this plugin of the project runs on now, when the project's plugins are running; never starts one. */
-export async function runningPluginPlatform(store: LocalProjectDatabase, projectId: string, pluginId: string): Promise<PluginPlatform | null> {
-  const opening = started.get(store)?.get(projectId);
-  return opening ? projectPluginPlatform(await opening.ready, pluginId) : null;
-}
-
-/**
- * Every platform running plugins for a partition now, from its creation until its stop, its plugins' starts included (batch 113 P3): the one
- * list of a partition's platforms, read by the Host's permission service as the partition's enabled set, so a plugin's start is served like
- * its later calls. A platform joins it when it is created (`running`) and leaves when it stops.
- */
-const live = new WeakMap<LocalProjectDatabase, Map<string, Set<PluginPlatform>>>();
-const liveIn = new WeakMap<PluginPlatform, Set<PluginPlatform>>();
-function running(ports: ProjectPluginPorts, platform: PluginPlatform): PluginPlatform {
-  const partitions = live.get(ports.store) ?? new Map<string, Set<PluginPlatform>>();
-  live.set(ports.store, partitions);
-  const set = partitions.get(ports.projectId) ?? new Set<PluginPlatform>();
-  partitions.set(ports.projectId, set);
-  set.add(platform); liveIn.set(platform, set);
-  return platform;
-}
-export const currentProjectPluginPlatforms = (store: LocalProjectDatabase, projectId: string): PluginPlatform[] => [...live.get(store)?.get(projectId) ?? []];
-
-/** The action handle the project's platform registers its plugins' actions with: whoever runs plugins on it registers through the same one. */
-export const projectPlatformActions = (store: LocalProjectDatabase, projectId: string) => started.get(store)?.get(projectId)?.ports.actions;
-
-/** Whether the project's plugins are still starting, or one of them has work running that closing the project would end. */
-export function projectPluginsHaveWork(store: LocalProjectDatabase, projectId: string): boolean {
-  const opening = started.get(store)?.get(projectId);
-  return !!opening && (!opening.current || projectPluginPlatforms(opening.current).some(platform => platform.hasProjectWork(projectId)));
-}
-
-/** Synchronous count of active background executions and command-kept jobs in this project's built-in plugins. */
-export function projectPluginsActiveWorkCount(store: LocalProjectDatabase, projectId: string): number {
-  const current = started.get(store)?.get(projectId)?.current;
-  return current ? projectPluginPlatforms(current).reduce((sum, platform) => sum + platform.activeWorkCount(), 0) : 0;
-}
-
 /** Reconcile through the project's existing queue without starting a plugin platform. */
 export async function refreshRunningProjectPlugins(store: LocalProjectDatabase, projectId: string): Promise<ProjectPluginRefreshResult | null> {
   const opening = started.get(store)?.get(projectId);
   if (!opening) return null;
   const state = await opening.ready;
   const result = await state.refreshEnablement?.();
-  if (result == null) throw new ActionError("actions.service_unavailable", "项目插件平台当前无法刷新");
+  if (result == null) throw new ActionError("actions.service_unavailable", "Cannot refresh project plugins", { text_key: "common.error.unavailable" });
   return result;
 }
 
@@ -198,11 +92,11 @@ export async function releaseProjectPlugins(store: LocalProjectDatabase, project
   if (stopStandalone) await stopStandalone().catch(error => { failures.push(...flatten(error)); });
   // Every instance of the partition runs on this store, so all stop before it closes.
   await releasePartitionPlugins(store, projectId).catch(error => { failures.push(...flatten(error)); });
-  if (failures.length) throw new AggregateError(failures, "项目插件停止失败");
+  if (failures.length) throw new AggregateError(failures, "Project plugin shutdown failed");
 }
 
 async function stopProjectPlugins(platform: PluginPlatform, projectId: string): Promise<void> {
-  try { await stopPlatformPlugins(platform, projectId); } finally { liveIn.get(platform)?.delete(platform); }
+  try { await stopPlatformPlugins(platform, projectId); } finally { platformStopped(platform); }
 }
 
 async function stopPlatformPlugins(platform: PluginPlatform, projectId: string): Promise<void> {
@@ -223,7 +117,7 @@ async function stopPlatformPlugins(platform: PluginPlatform, projectId: string):
   // a deletion's, on purpose: whatever moved the file, a record written now has nowhere to go. A plugin whose own stop failed there is
   // recorded as crashed by the same write, so that report is dropped with it, which a library that is gone cannot keep anyway.
   const kept = failures.filter(failure => !libraryMoved(failure));
-  if (kept.length) throw new AggregateError(kept, "项目插件停止失败");
+  if (kept.length) throw new AggregateError(kept, "Project plugin shutdown failed");
 }
 
 /** SQLite's extended result SQLITE_READONLY_DBMOVED: the database file was renamed or unlinked under the open connection. */
@@ -236,7 +130,7 @@ export async function ensureProjectPlugins(ports: ProjectPluginPorts, reason: "o
   const existing = boards.get(ports.projectId);
   if (existing) {
     if (existing.ports.actorId !== ports.actorId || existing.ports.homeDirectory !== homeDirectory
-      || existing.ports.actions.project_id !== ports.actions.project_id) throw new Error("项目插件实例的 Home、用户或项目身份不一致");
+      || existing.ports.actions.project_id !== ports.actions.project_id) throw new Error("Project plugin home, actor or project mismatch");
     if (inLanguagePreview()) return existing.ready;
     // Entry-point adapters can arrive after headless discovery; identity and storage stay bound.
     for (const key of ["routePrefix", "observeReviewSettlements", "observeContinuations"] as const) {
@@ -262,17 +156,19 @@ export async function ensureProjectPlugins(ports: ProjectPluginPorts, reason: "o
   return project.ready;
 }
 
-/** Partition declarations used before the first partition opens, so a due entry can resolve its own plugin on cold start. */
-export function declarePartitionPlugins(home: string): void {
-  const builtins = projectPluginEntries(home);
-  const builtinIds = new Set(builtins.map(entry => entry.definition.manifest.plugin_uuid));
-  const fixtures = fixtureDeclarationsFor(home, "project").filter(entry => !builtinIds.has(entry.definition.manifest.plugin_uuid));
-  // Execution checks for fixtures belong to their partition's opening (`openPartitionPlugins`).
-  const sandboxFixtures = new Set(fixtures.filter(entry => entry.definition.execution === "sandbox").map(entry => entry.definition));
+/**
+ * The Home's plugins as the Host starts: the release's preinstalled packages are reconciled into its install table (`ensurePreinstalled`),
+ * and the partition declarations are made before the first partition opens, so a due entry can resolve its own plugin on cold start.
+ * `registry`: the Host's, for the system actions a preinstalled presentation may name.
+ */
+export function declarePartitionPlugins(home: string, registry?: SurfaceInstallRegistry): void {
   const host = partitionPluginHostFor(home, startPartitionPluginInstance);
-  const admitted = fixtures.filter(({ definition }) => !sandboxFixtures.has(definition));
-  host.declare([...builtins, ...admitted], admitted);
-  host.syncInstalledEntries();
+  host.preinstall(registry);
+  // Fixtures never take a UUID the release preinstalls (RAC-565, S-08, S-15). Execution checks for fixtures belong to their partition's
+  // opening (`openPartitionPlugins`).
+  host.declareFixtures(fixtureDeclarationsFor(home, "project")
+    .filter(({ definition }) => !PREINSTALLED_PACKAGES.has(definition.manifest.plugin_uuid) && definition.execution !== "sandbox"));
+  // The installations' entries are built when something first asks for them (a partition's opening, `plugins()`), not as the Host starts.
 }
 
 /**
@@ -281,25 +177,26 @@ export function declarePartitionPlugins(home: string): void {
  * reading the Home's one install table. Closing the partition stops all of them.
  */
 async function openPartitionPlugins(ports: ProjectPluginPorts): Promise<ProjectPluginState> {
-  const builtins = projectPluginEntries(ports.homeDirectory);
-  const builtinIds = new Set(builtins.map(entry => entry.definition.manifest.plugin_uuid));
-  // Fixtures off the built-in start list never shadow or block a built-in plugin sharing its UUID (RAC-565, S-08, S-15).
-  const fixtures = projectFixtureEntries(ports.homeDirectory).filter(entry => !builtinIds.has(entry.definition.manifest.plugin_uuid));
-  const all = [...builtins, ...fixtures];
-  const record: ProjectPluginState = { plugins: all.map(entry => entry.definition.manifest.plugin_uuid) };
   if (ports.homeDirectory === undefined) {
     if (isPartitionConnection(ports.store.db) || partitionHomeOf(ports.store.db) !== undefined) {
-      record.error = "项目插件按分区运行，需要 Home 目录";
-      return record;
+      const refused: ProjectPluginState = { failure: { code: "actions.service_unavailable", text_key: "common.error.unavailable" }, get error() { return this.failure?.code; } };
+      return refused;
     }
     return openStandalonePartitionPlugins(ports);
   }
   const home = ports.homeDirectory, partitionId = ports.projectId;
   const host = partitionPluginHostFor(home, startPartitionPluginInstance);
-  host.declare(all, fixtures);
+  // A partition opened with no Host (a test's) reconciles the Home first; with a Host this was done as it started.
+  host.preinstall();
+  // Fixtures never take a UUID the release preinstalls (RAC-565, S-08, S-15).
+  host.declareFixtures(projectFixtureEntries(home).filter(entry => !PREINSTALLED_PACKAGES.has(entry.definition.manifest.plugin_uuid)));
+  const ids = new Set(host.plugins());
+  const record: ProjectPluginState = {
+    plugins: [...ids],
+    get error() { return this.failure?.code; },
+  };
   host.noteStore(ports.store, partitionId);
   const live = () => released.has(record) ? undefined : existingPartitionPluginHost(home);
-  const ids = new Set(all.map(entry => entry.definition.manifest.plugin_uuid));
   record.partitions = {
     runs: pluginId => ids.has(pluginId) || !!live()?.platform(pluginId, partitionId),
     platform: pluginId => live()?.platform(pluginId, partitionId),
@@ -317,8 +214,15 @@ async function openPartitionPlugins(ports: ProjectPluginPorts): Promise<ProjectP
     await host.openPartition(ports);
   } catch (error) {
     try { await releasePartitionPlugins(ports.store, partitionId); }
-    catch (cleanupError) { error = new AggregateError([error, cleanupError], "项目插件启动及清理失败"); }
-    record.error = error instanceof Error ? error.message : "项目插件平台启动失败";
+    catch (cleanupError) { error = new AggregateError([error, cleanupError], "Project plugin startup and cleanup failed"); }
+    if (error instanceof ActionError) {
+      const { code, kind, details, recovery } = error;
+      record.failure = {
+        code, kind, details, recovery,
+        ...(error.text_key ? { text_key: error.text_key, text_args: error.text_args }
+          : { text_key: "workbench.project-plugin-stages.start-failed" }),
+      };
+    } else record.failure = { code: "actions.service_unavailable", text_key: "workbench.project-plugin-stages.start-failed" };
   }
   return record;
 }
@@ -327,25 +231,30 @@ const released = new WeakSet<ProjectPluginState>();
 const standaloneTeardowns = new WeakMap<LocalProjectDatabase, Map<string, () => Promise<void>>>();
 
 /**
- * Runs built-in project plugins for a Home-free standalone project database (PG094-CLI-02/03) in the confined standalone
- * ExtensionHost without creating or touching any Home directory; its partition libraries sit beside `ports.store.path`.
+ * Runs the plugins of a Home-free standalone project database (PG094-CLI-02/03) in the confined standalone ExtensionHost without creating or
+ * touching any Home directory: the release's preinstalled packages are installed into the library's own install table, which records no
+ * consents, and every available installation there runs; its partition libraries sit beside `ports.store.path`.
  */
 async function openStandalonePartitionPlugins(ports: ProjectPluginPorts): Promise<ProjectPluginState> {
   const scopeKey = ports.store.path;
-  const builtins = standaloneProjectPluginEntries(scopeKey);
-  const record: ProjectPluginState = { plugins: builtins.map(entry => entry.definition.manifest.plugin_uuid) };
   const rootDirectory = path.dirname(scopeKey);
   const installDb = homelessInstallDatabase(ports.store.db);
+  ensurePreinstalled({ key: installDb, db: installDb });
+  const builtins = standaloneInstalledEntries(installDb, scopeKey);
+  const record: ProjectPluginState = { plugins: builtins.map(entry => entry.definition.manifest.plugin_uuid) };
   const peers = new PartitionPeers();
   const instances = new Map<string, PartitionPluginInstance>();
-  const failures = new Map<string, { reason: string; code: string | null; details?: Readonly<Record<string, number>> }>();
+  const failures = new Map<string, { code: string | null; text_key: string; text_args?: ActionError["text_args"]; details?: Readonly<Record<string, number>> }>();
   const ids = new Set(builtins.map(entry => entry.definition.manifest.plugin_uuid));
   const active = () => !released.has(record);
   record.partitions = {
     runs: pluginId => ids.has(pluginId),
     platform: pluginId => active() ? instances.get(pluginId)?.platform : undefined,
     platforms: () => active() ? [...instances.values()].map(item => item.platform) : [],
-    failure: pluginId => active() ? failures.get(pluginId) : undefined,
+    failure: pluginId => {
+      const failure = active() ? failures.get(pluginId) : undefined;
+      return failure && { ...failure, reason: resolveActionErrorText(failure) ?? "" };
+    },
   };
   record.updateObservers = () => { if (active()) for (const item of instances.values()) item.updateObservers(); };
   record.reconciledAt = consentRevision();
@@ -354,7 +263,7 @@ async function openStandalonePartitionPlugins(ports: ProjectPluginPorts): Promis
     for (const item of [...instances.values()]) await item.stop().catch(error => { stopErrors.push(error); });
     instances.clear();
     await closeStandaloneExtensionHost(scopeKey).catch(error => { stopErrors.push(error); });
-    if (stopErrors.length) throw new AggregateError(stopErrors, "独立项目插件停止失败");
+    if (stopErrors.length) throw new AggregateError(stopErrors, "Standalone project plugin shutdown failed");
   };
   let byProject = standaloneTeardowns.get(ports.store);
   if (!byProject) { byProject = new Map(); standaloneTeardowns.set(ports.store, byProject); }
@@ -369,7 +278,9 @@ async function openStandalonePartitionPlugins(ports: ProjectPluginPorts): Promis
       const code = error instanceof ActionError && typeof error.details?.code === "string" ? error.details.code : error instanceof ActionError ? error.code : null;
       const versionDetails = error instanceof ActionError && error.details && typeof error.details.version === "object" && error.details.version !== null
         ? error.details.version as Readonly<Record<string, number>> : undefined;
-      failures.set(pluginId, { reason: error instanceof Error ? error.message : "这个插件在这里没能启动", code, ...(versionDetails ? { details: versionDetails } : {}) });
+      failures.set(pluginId, { code, ...(versionDetails ? { details: versionDetails } : {}),
+        ...(error instanceof ActionError && error.text_key ? { text_key: error.text_key, text_args: error.text_args }
+          : { text_key: "workbench.project-plugin-stages.start-failed" }) });
     }
   }));
   return record;
@@ -383,7 +294,7 @@ async function openStandalonePartitionPlugins(ports: ProjectPluginPorts): Promis
  */
 export async function startPartitionPluginInstance(ports: ProjectPluginPorts, scope: PartitionPluginScope, entries: readonly PluginPlatformEntry[],
   installDatabase: PluginRuntimeDatabase, peers?: PartitionPeers, options: { keepFailedInstallation?: boolean; openingPartition?: boolean } = {}): Promise<PartitionPluginInstance> {
-  if (scope.partition_id !== ports.projectId) throw new Error("分区插件实例的分区与入口不一致");
+  if (scope.partition_id !== ports.projectId) throw new Error("Plugin partition does not match the entry");
   // An installed package is its own (package, partition) instance, started bare:
   // its installed-plugin host installs, restores and upgrades the package on it as on any platform, and nothing else runs there.
   if (entries.length === 0) {
@@ -396,7 +307,7 @@ export async function startPartitionPluginInstance(ports: ProjectPluginPorts, sc
   }
   const [entry] = entries;
   if (!entry || entries.length !== 1 || entry.definition.manifest.plugin_uuid !== scope.plugin_id || scope.install_id !== installIdentity(entry.definition.manifest)) {
-    throw new Error("分区插件实例的插件、安装或分区与入口不一致");
+    throw new Error("Plugin, installation or partition does not match the entry");
   }
   const { platform, closeStorage } = instancePlatform(ports, scope, installDatabase);
   const observers = instanceObservers(platform, ports, peers);
@@ -404,7 +315,7 @@ export async function startPartitionPluginInstance(ports: ProjectPluginPorts, sc
     // Only an uninstall keeps it from running (BL-755): the instance is there, and its routes and actions answer that it is not installed.
     const uninstalled = installationSwitchedOff(platform, scope.plugin_id);
     // C-10: only the definition the build registered can exercise its confirmation.
-    if (!uninstalled && ports.recordBuildMemberPermissions && platform.runtime.owns(entry.definition)) {
+    if (!uninstalled && ports.recordBuildMemberPermissions && isPreinstalledRecord(platform.installRecords.get(scope.plugin_id))) {
       await ports.recordBuildMemberPermissions([scope.plugin_id]);
     }
     const report = await platform.start([{ ...entry, enabled: !uninstalled }], { openingPartition: options.openingPartition });
@@ -420,7 +331,7 @@ export async function startPartitionPluginInstance(ports: ProjectPluginPorts, sc
     if (failed || (!uninstalled && !report.running.includes(scope.plugin_id))) {
       // The supervisor can report a generic entrypoint failure. This partition's instance still has the original code until shutdown.
       const cause = failed?.code === "plugin.executor_failed" ? lastError : null;
-      throw new ActionError("actions.plugin_unavailable", "这个插件在这里没能启动", { details: { plugin_id: scope.plugin_id, code: cause ?? failed?.code ?? null, ...(failed?.details ? { version: failed.details } : {}) } });
+      throw new ActionError("actions.plugin_unavailable", "Plugin failed to start in this partition", { text_key: "workbench.project-plugin-stages.start-failed", details: { plugin_id: scope.plugin_id, code: cause ?? failed?.code ?? null, ...(failed?.details ? { version: failed.details } : {}) } });
     }
     if (!uninstalled) bindDeclaredDefaults(platform, ports.projectId, ports.actorId);
   } catch (error) {
@@ -434,12 +345,6 @@ export async function startPartitionPluginInstance(ports: ProjectPluginPorts, sc
   } };
 }
 
-/** The definitions a partition may run, in any of its instances: the build's and the Host's fixtures, looked up by plugin id. */
-function partitionSources(ports: ProjectPluginPorts): (pluginId: string) => PluginPlatformEntry | undefined {
-  return pluginId => [...(ports.homeDirectory ? projectPluginEntries(ports.homeDirectory) : standaloneProjectPluginEntries(ports.store.path)), ...projectFixtureEntries(ports.homeDirectory)]
-    .find(entry => entry.definition.manifest.plugin_uuid === pluginId);
-}
-
 /** Whether the instance's Runtime holds this installation (its lifecycle is the instance's to recover), not a start refused before installing. */
 function heldInstallation(platform: PluginPlatform, installId: string | null | undefined): boolean {
   if (!installId) return false;
@@ -449,24 +354,30 @@ function heldInstallation(platform: PluginPlatform, installId: string | null | u
 /** The platform of one (plugin, partition) instance: over the partition's main library and the Home's one install table, scoped to its partition. */
 function instancePlatform(ports: ProjectPluginPorts, scope: PartitionPluginScope, installDatabase: PluginRuntimeDatabase): { platform: PluginPlatform; closeStorage: () => void } {
   const storage = new PartitionPrivateStorage({ homeDirectory: ports.homeDirectory ?? null, partitionRoot: scope.root });
-  const platform = running(ports, createPluginPlatform({
+  const platform = platformRuns(ports, createPluginPlatform({
     project_id: ports.projectId, actor_id: ports.actorId, db: ports.store.db, journal: ports.store, artifacts: ports.artifacts, processItems: ports.processItems,
     ui: new UiHost(), privateStorageFor: (context, manifest) => storage.forPlugin(context, manifest),
     deleteInstallationData: installId => storage.deleteInstallationData(installId),
     ...(ports.dependencyCheck ? { dependencyCheck: ports.dependencyCheck } : {}),
     inProcess: fixtureAdmission(
-      projectFixtureEntries(ports.homeDirectory).filter(entry => !builtinPluginByManifestId(entry.definition.manifest.plugin_uuid)),
+      projectFixtureEntries(ports.homeDirectory).filter(entry => !PREINSTALLED_PACKAGES.has(entry.definition.manifest.plugin_uuid)),
       ports.installedByHand ?? installedFixturesFor(ports.homeDirectory),
     ),
     actions: ports.actions, ...ports.servicePermits ? { servicePermits: ports.servicePermits } : {}, home: ports.homeDirectory ? pluginHomeFor(ports.homeDirectory) : null,
-    installDatabase, partitionScope: scope, peerSources: partitionSources(ports),
+    installDatabase, partitionScope: scope,
   }));
   return { platform, closeStorage: () => storage.close() };
 }
 
+/** A consumer takes a value this long after it was published at most for the move to be shown (it may have had to start first). */
+const JUST_PUBLISHED_MS = 15_000;
+/** One plugin's values reaching another are shown at most this often; the moves between lose only the picture. */
+const HINT_EVERY_MS = 1_000;
+
 /**
  * The forwarders every instance has: its installations hear their settled reviews and continuations (X-6), and it joins the other instances
- * of its partition (`PartitionPeers`): their plugin events, and their output ports as sources for its inputs.
+ * of its partition (`PartitionPeers`): their plugin events, and their output ports as sources for its inputs. Its inputs' arrivals are told
+ * to the open pages as a picture to show.
  */
 function instanceObservers(platform: PluginPlatform, ports: ProjectPluginPorts, peers: PartitionPeers | undefined): { update(): void; stop(): void } {
   const settlements = reviewSettlementForwarder(platform.hostEvents), continuations = continuationForwarder(platform.hostEvents);
@@ -479,6 +390,19 @@ function instanceObservers(platform: PluginPlatform, ports: ProjectPluginPorts, 
   const leavePeers = peers?.join({ events: platform.events, wiring: platform.wiring, supervisor: platform.supervisor,
     inputsChanged: () => whenCommitted(() => platform.wiring.evaluateAll()),
     defaultsChanged: () => whenCommitted(() => bindDeclaredDefaults(platform, ports.projectId, ports.actorId)) });
+  // One plugin's output reached another: the pages open now may show it going there (spatial transfer, T-25). Only a value given just
+  // now; inputs handed over again when the instance starts moved nothing.
+  // Each value once: another input arriving hands the consumer all of them again.
+  const home = ports.homeDirectory, told = new Map<string, { published_at: string; at: number }>();
+  const stopHints = home ? platform.wiring.observeDeliveries(({ plugin_id, sources }) => {
+    if (closed) return;
+    for (const source of sources) {
+      const now = Date.now(), pair = source.plugin_id + ">" + plugin_id, last = told.get(pair);
+      if (!(now - Date.parse(source.published_at) <= JUST_PUBLISHED_MS) || (last && (source.published_at <= last.published_at || now - last.at < HINT_EVERY_MS))) continue;
+      told.set(pair, { published_at: source.published_at, at: now });
+      pluginPagesFor(home).events.transferHint(ports.projectId, { from: { kind: "plugin", plugin_id: source.plugin_id }, to: { kind: "plugin", plugin_id } });
+    }
+  }) : undefined;
   const update = () => {
     if (closed) return;
     settlements.update(ports.observeReviewSettlements);
@@ -487,26 +411,10 @@ function instanceObservers(platform: PluginPlatform, ports: ProjectPluginPorts, 
   update();
   const stop = () => {
     closed = true;
+    stopHints?.();
     leavePeers?.();
     settlements.stop();
     continuations.stop();
   };
   return { update, stop };
-}
-
-/**
- * The built-in plugins every partition may run, before fixtures and refusals: each declaration's bundled entrypoint,
- * executed inside the Home's single confined ExtensionHost (`113-5 ②`, `SLIM-07` / `C-10`). Independent companions start together
- * so their Artifact inputs and outputs can connect; browsing roots come from current-project settings capabilities.
- */
-function projectPluginEntries(homeDirectory?: string): PartitionPluginEntry[] {
-  return projectRuntimeDeclarations().map(entry => ({
-    ...registeredNativePlugin(entry, homeDirectory),
-  }));
-}
-
-function standaloneProjectPluginEntries(standaloneScopeKey: string): PartitionPluginEntry[] {
-  return projectRuntimeDeclarations().map(entry => ({
-    ...registeredNativePlugin(entry, undefined, standaloneScopeKey),
-  }));
 }

@@ -1,3 +1,5 @@
+import { NO_JUDGE } from "./fixtures/judgment-provider.js";
+import { installTestRelease } from "./fixtures/plugin-installations.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { say } from "@molis-ai/molis-work-plugin-sdk/ui";
 import assert from "node:assert/strict";
@@ -8,7 +10,8 @@ import { basename, join } from "node:path";
 import test from "node:test";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { installHostUiText, ownerLabel, projectDeletedHooksFor, runWithLocale } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, ownerLabel, projectDeletedHooksFor } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { applySqliteBaseline, homeSqlitePath, openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
 import { openFormStore, openPagesStore, partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
 import { DatabaseSync } from "node:sqlite";
@@ -23,6 +26,7 @@ import { FUNCTIONS_STORE_BASELINE, createFunctionsService } from "@molis-ai/moli
 async function withHome<T>(run: (env: { home: string; catalog: Awaited<ReturnType<typeof openMolisWorkProjectCatalog>>; gone: string; kept: string }) => Promise<T>): Promise<T> {
   const directory = await mkdtemp(join(tmpdir(), "molis-project-deletion-"));
   const home = join(directory, "home");
+  installTestRelease(home);
   const catalog = await openMolisWorkProjectCatalog({ homeDirectory: home });
   try {
     const gone = (await catalog.createProject({ display_name: "要删除的项目", actor_id: "test-user" })).project_id;
@@ -63,7 +67,7 @@ function seed(home: string, projectId: string): void {
 
   const datasets = openDatasetStore(home, projectId); datasets.create({ title: "数据表" }); datasets.close();
   const ppt = openPptStore(home, projectId); ppt.create({ title: "演示稿" }); ppt.close();
-  const workflows = openWorkflowsStore(home, projectId); workflows.create({ title: "流程", chain: { stations: [], links: [] } }); workflows.close();
+  const workflows = openWorkflowsStore(home, projectId); workflows.create({ title: "流程", steps: [] }); workflows.close();
 
   // Todo keeps a library in each partition (batch 108): the project's todos are in the project's, the person's own in the personal space's.
   const todo = openTodoStore(home, undefined, projectId);
@@ -91,13 +95,13 @@ function seed(home: string, projectId: string): void {
   risk.prepare("INSERT INTO risk_events (event_id,risk_id,kind,detail_json,actor_id,at) VALUES (?,?,?,?,?,?)").run(`event-${projectId}`, `risk-${projectId}`, "created", "{}", "local-person", at);
   risk.close();
 
-  createFunctionsService({ home, credential: () => null }).close();
+  createFunctionsService({ home, provider: NO_JUDGE }).close();
   const functions = openHomeSqliteDatabase(home, "home");
   applySqliteBaseline(functions, homeSqlitePath(home, "home"), FUNCTIONS_STORE_BASELINE);
-  functions.prepare("INSERT INTO function_scene_bindings (scene_id, project_id, action_binding_json, binding_revision, updated_at) VALUES (?,?,?,?,?)")
-    .run("scene-1", projectId, "{}", "r1", new Date().toISOString());
-  functions.prepare(`INSERT INTO function_judgments (judgment_id, function_key, function_config_hash, subject_kind, subject_id, project_id, scene_id, outcome, suggested_json, error_code, created_at)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?)`).run(`judgment-${projectId}`, "f", null, "todo", "t", projectId, "scene-1", "matched", "[]", null, new Date().toISOString());
+  functions.prepare("INSERT INTO judgment_slots (use_id, project_id, capability_id, provider_id, enabled, revision, updated_at) VALUES (?,?,?,?,?,?,?)")
+    .run("use-1", projectId, "functions.rule.f", "system.functions", 1, "r1", new Date().toISOString());
+  functions.prepare(`INSERT INTO judgment_records (judgment_id, function_key, function_config_hash, subject_kind, subject_id, project_id, use_id, outcome, suggested_json, error_code, created_at)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?)`).run(`judgment-${projectId}`, "f", null, "todo", "t", projectId, "use-1", "matched", "[]", null, new Date().toISOString());
   functions.close();
 }
 
@@ -110,7 +114,7 @@ function held(home: string, projectId: string): Record<string, number> {
     answers: countIn(home, projectId, "form", "SELECT COUNT(*) n FROM submissions"),
     datasets: countIn(home, projectId, "dataset", "SELECT COUNT(*) n FROM datasets"),
     ppt: countIn(home, projectId, "ppt", "SELECT COUNT(*) n FROM presentations"),
-    workflows: countIn(home, projectId, "workflows", "SELECT COUNT(*) n FROM workflows"),
+    workflows: countIn(home, projectId, "workflows", "SELECT COUNT(*) n FROM workflow_definitions"),
     todos: countIn(home, projectId, "todo", "SELECT COUNT(*) n FROM todo_items"),
     todoHistory: countIn(home, projectId, "todo", "SELECT COUNT(*) n FROM todo_changes"),
     sparks: countIn(home, projectId, "lingguang", "SELECT COUNT(*) n FROM sparks"),
@@ -119,8 +123,8 @@ function held(home: string, projectId: string): Record<string, number> {
     imageJobs: countIn(home, projectId, "images", "SELECT COUNT(*) n FROM jobs"),
     risks: countIn(home, projectId, "risk", "SELECT COUNT(*) n FROM risk_items"),
     riskHistory: countIn(home, projectId, "risk", "SELECT COUNT(*) n FROM risk_events"),
-    bindings: count(home, "home", "SELECT COUNT(*) n FROM function_scene_bindings WHERE project_id = ?", projectId),
-    judgments: count(home, "home", "SELECT COUNT(*) n FROM function_judgments WHERE project_id = ?", projectId),
+    slots: count(home, "home", "SELECT COUNT(*) n FROM judgment_slots WHERE project_id = ?", projectId),
+    judgments: count(home, "home", "SELECT COUNT(*) n FROM judgment_records WHERE project_id = ?", projectId),
   };
 }
 const nothing = (left: Record<string, number>) => Object.fromEntries(Object.keys(left).map(key => [key, 0]));
@@ -197,7 +201,7 @@ test("RAC-2457 deleting a project through the catalog removes the directory reco
 });
 
 test("a retained library without an installation is named only in its own project", async () => {
-  const { projectDeletionLabels } = await import("../apps/local-host/dist/web-project-deletion.js");
+  const { projectDeletionLabels } = await import("../apps/local-host/dist/web-project-settings.js");
   const { partitionRoot } = await import("@molis-ai/molis-work-module-projects");
   const { pluginLibraryFile } = await import("@molis-ai/molis-work-storage");
   const { dirname } = await import("node:path");

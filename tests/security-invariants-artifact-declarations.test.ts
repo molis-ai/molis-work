@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import test, { type TestContext } from "node:test";
 import { defineArtifactPreviewAction, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ARTIFACT_ORIGINAL_INLINE_MAX_BYTES, IMPORTED_DOCUMENT_TYPE } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createGoalsPlugin, goalsManifest } from "@molis-ai/molis-work-plugin-goals";
 import { pagesManifest } from "@molis-ai/molis-work-plugin-pages";
@@ -12,9 +13,9 @@ import { pluginManifestDigest } from "@molis-ai/molis-work-plugin-runtime";
 import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { readRestoredAssets, registerHostCode, restoreWorkAssets } from "@molis-ai/molis-work-app-local-host";
-import { DEMO_PROJECT_ID, LocalProjectDatabase, artifactActionProvider, artifactLinkKindKey, artifactLinkKinds, artifactProducerSources, artifactTypeDeclarationKey, artifactTypeDeclarations, bindProjectArtifacts, createPluginPlatform, declaredArtifactTypes, heldInstalls, pluginHeldElsewhereExcluding, projectArtifactDeclaration, readHolders, watchPluginManifests, openProjectVersionStores, restoreArtifactVersions, seedDemoBoard, seedSceneRules, withFunctionsService } from "@molis-ai/molis-work-app-local-host";
-import { DECLARED_RULE_OPTIONS, declaredRule, declaredScene } from "./fixtures/declared-rules.js";
+import { readRestoredAssets, restoreWorkAssets } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, LocalProjectDatabase, artifactActionProvider, artifactLinkKindKey, artifactLinkKinds, artifactProducerSources, artifactTypeDeclarationKey, artifactTypeDeclarations, bindProjectArtifacts, createPluginPlatform, declaredArtifactTypes, heldInstalls, pluginHeldElsewhereExcluding, projectArtifactDeclaration, readHolders, watchPluginManifests, openProjectVersionStores, restoreArtifactVersions, seedDemoBoard, seedUseRules, withFunctionsService, type RestoredArtifactVersion } from "@molis-ai/molis-work-app-local-host";
+import { DECLARED_RULE_OPTIONS, declaredRule, declaredUse } from "./fixtures/declared-rules.js";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { installDatabaseFor, installRecordsOf } from "./fixtures/plugin-installations.js";
@@ -23,10 +24,14 @@ import m_artifact_link_writers_test from "node:test";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ActionService } from "@molis-ai/molis-work-kernel";
-import { ArtifactsModule, artifactsActions, createArtifactActionHandlers, createArtifactsSchema, ARTIFACTS_PROVIDER_ID, ARTIFACTS_PROVIDER_TITLE, ARTIFACT_ACTIONS } from "@molis-ai/molis-work-module-artifacts";
+import { ArtifactsModule, artifactsActions, createArtifactActionHandlers, createArtifactsSchema, ARTIFACTS_PROVIDER_ID, ARTIFACTS_PROVIDER_TITLE, ARTIFACT_ACTIONS, ARTIFACTS_PLUGIN_ID, artifactContentDigest, canonicalArtifactJson, libraryBodyOf, libraryBodyUuid, normalizeArtifactPayload } from "@molis-ai/molis-work-module-artifacts";
+import { openAssetBlobStore } from "@molis-ai/molis-work-storage";
+import { createHash } from "node:crypto";
 import { createContextLedger as m_artifact_link_writers_createContextLedger, createContextLedgerSchema } from "@molis-ai/molis-work-module-context-ledger";
 import { artifactLinkKinds as m_artifact_link_writers_artifactLinkKinds } from "@molis-ai/molis-work-app-local-host";
 import { eventCursorOf, pinnedArtifact } from "./fixtures/artifacts.js";
+import { preinstalledEntry } from "./fixtures/preinstalled-fixture.js";
+import { keepLibraryVersion, libraryHome } from "./fixtures/library-versions.js";
 
 // ac-artifacts A3 step 4 (slices/ac-artifacts.md §3.3, §3.5). RAC-415 the display registry follows the supervisors' installs;
 // RAC-416 / S-81 a project's writes are judged by that project's own supervisors, by the Manifest of the installation in effect
@@ -57,7 +62,7 @@ function project(t: TestContext, home: string, existing?: { file: string; projec
   const platform = createPluginPlatform({ actions, project_id: projectId, actor_id: "tester", db: store.db, journal: store, ...versions, ui: new UiHost(),
     privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }), home: testPluginPlatformHome(home, () => null) });
   const rig = { home, platform, store, versions, projectId, file, runtime: platform.runtime, supervisor: platform.supervisor,
-    write: (producerId: string, type: string, artifactId: string) => write(versions, projectId, producerId, type, artifactId),
+    write: (producerId: string, type: string, artifactId: string) => write(home, versions, projectId, producerId, type, artifactId),
     install: (definition: PluginDefinition) => platform.runtime.install({ definition, deployment: "local", grants: [] }),
     async close() {
       try { await platform.closeCoordination(); for (const instance of platform.runtime.list()) if (instance.state === "running") await platform.runtime.stop(instance.install_id); }
@@ -68,15 +73,32 @@ function project(t: TestContext, home: string, existing?: { file: string; projec
   else t.after(() => rig.close());
   return rig;
 }
-const write = (versions: ReturnType<typeof openProjectVersionStores>, projectId: string, producerId: string, type: string, artifactId: string) => versions.artifacts.commands.registerVersion({
+/** An ordinary write of a 成果: a reference to the body the 成果库 keeps in the project's Home (batch 111-3b). */
+const write = (home: string, versions: ReturnType<typeof openProjectVersionStores>, projectId: string, producerId: string, type: string, artifactId: string) => keepLibraryVersion(home, versions.artifacts, {
   project_id: projectId, actor_id: "web-user", artifact_id: artifactId, version: 1, artifact_type_id: type, schema_version: 1,
-  producer: { plugin_id: producerId, binding_signature: "sig" }, content: { kind: "inline", payload: { title: "笔记" } },
+  producer: { plugin_id: producerId, binding_signature: "sig" }, payload: { title: "笔记" },
   origin: { kind: "pinned", subject: { kind: "item", id: artifactId }, revision: "1" }, title: "笔记", media_type: "application/json" });
-/** A version as a bundle records it. */
-const restored = (projectId: string, producerId: string, type: string, artifactId: string) => ({
-  version_uuid: crypto.randomUUID(), artifact_id: artifactId, version: 1, artifact_type_id: type, schema_version: 1,
-  producer: { plugin_id: producerId, binding_signature: "sig" }, content: { kind: "inline" as const, payload: { title: "笔记", for: projectId } },
-  origin: { kind: "pinned" as const, subject: { kind: "item", id: artifactId }, revision: "1" }, title: "笔记", media_type: "application/json" });
+/** A version as the restore entry takes it: its body the 成果库's own in `projectId` (a reference to it; registration does not need it kept yet). */
+const restored = (projectId: string, producerId: string, type: string, artifactId: string) => {
+  const version_uuid = crypto.randomUUID();
+  return { version_uuid, artifact_id: artifactId, version: 1, artifact_type_id: type, schema_version: 1,
+    producer: { plugin_id: producerId, binding_signature: "sig" }, content: libraryBodyOf({ project_id: projectId, version_uuid, artifact_id: artifactId }, { title: "笔记", for: projectId }).content,
+    origin: { kind: "pinned" as const, subject: { kind: "item", id: artifactId }, revision: "1" }, title: "笔记", media_type: "application/json" };
+};
+/** A version as a work-assets bundle records it (format 2): its JSON body, with the digest and size it was fixed with. */
+const bundled = (producerId: string, type: string, artifactId: string, payload: unknown = { title: "笔记" }) => {
+  const canonical = canonicalArtifactJson(normalizeArtifactPayload(payload));
+  return { version_uuid: crypto.randomUUID(), artifact_id: artifactId, version: 1, artifact_type_id: type, schema_version: 1, owner_actor_id: "web-user",
+    producer: { plugin_id: producerId, binding_signature: "sig" }, content: { kind: "json" as const, payload } as Record<string, unknown>,
+    content_digest: artifactContentDigest(canonical), size_bytes: Buffer.byteLength(canonical), metadata: {} as Record<string, unknown>, scope: "personal" as string,
+    origin: { kind: "pinned" as const, subject: { kind: "item", id: artifactId }, revision: "1" }, title: "笔记", media_type: "application/json", trace: [],
+    availability: "available" as const, lifecycle_state: "active" as string, supersedes_version: null };
+};
+/** A picture as a bundle records it: bytes that are not JSON, by their own digest. */
+const PICTURE = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 7, 7, 7]);
+const bundledPicture = (producerId: string, type: string, artifactId: string) => ({ ...bundled(producerId, type, artifactId), media_type: "image/png",
+  content: { kind: "bytes", data_base64: Buffer.from(PICTURE).toString("base64") } as Record<string, unknown>,
+  content_digest: `sha256:${createHash("sha256").update(PICTURE).digest("hex")}`, size_bytes: PICTURE.byteLength });
 /** Every product source file under `directory` (tests, builds and dependencies left out). */
 function productSources(directory: string, found: string[] = []): string[] {
   for (const name of readdirSync(directory)) {
@@ -104,7 +126,10 @@ const bareHome = (t: TestContext) => {
   return home;
 };
 const types = () => declaredArtifactTypes().map(type => type.artifact_type_id);
-const undeclared = { code: "artifacts.artifact.type_undeclared" };
+const undeclared = { code: "artifacts.artifact.type_undeclared", kind: "invalid", text_key: "common.error.invalid" };
+const refusedType = (producer_plugin_id: string, artifact_type_id: string) => ({
+  ...undeclared, details: { artifact_type_id, producer_plugin_id },
+});
 const twoProjects = async (t: TestContext) => {
   const testHome = await openTestHome(t), [a, b] = [await testHome.createProject("项目 A"), await testHome.createProject("项目 B")];
   return { home: testHome.home, withCatalog: testHome.host.configurePersonalPlanning(testHome.home, withMolisWorkProjectCatalog), pa: project(t, testHome.home, { file: a.database_path, projectId: a.project_id }), pb: project(t, testHome.home, { file: b.database_path, projectId: b.project_id }) };
@@ -113,24 +138,26 @@ const twoProjects = async (t: TestContext) => {
 /** The production restore creates its catalog identity; every later call opens a new, unsupervised target connection. */
 async function restoreTarget(t: TestContext) {
   const home = bareHome(t);
-  const bundle = { format: "molis-work-assets", version: 1, source_project_id: "historical-source", title: "恢复", sections: [], artifacts: [], dependencies: [], notes: [] };
+  const bundle = { format: "molis-work-assets", version: 2, source_project_id: "historical-source", title: "恢复", sections: [], artifacts: [], dependencies: [] };
   const created = await restoreWorkAssets(bundle, home);
   const target = await withMolisWorkProjectCatalog({ homeDirectory: home }, catalog => catalog.getProject(created.project_id));
   const p = project(t, home, { file: target.database_path, projectId: target.project_id });
-  const asset = (producer: string, type: string, id: string) => ({ ...restored(p.projectId, producer, type, id), supersedes_version: null, owner_actor_id: "web-user", availability: "available" as const, lifecycle_state: "active" as const });
+  const asset = (producer: string, type: string, id: string) => bundled(producer, type, id, { title: "笔记", for: id });
+  const row = (producer: string, type: string, id: string) => ({ ...restored(p.projectId, producer, type, id), supersedes_version: null, owner_actor_id: "web-user", availability: "available" as const, lifecycle_state: "active" as const });
+  // The rows, the journal's cursor, and the assets the Home keeps.
   const state = () => {
     const reopened = new LocalProjectDatabase(target.database_path, { existingOnly: true });
-    try { return { artifacts: openProjectVersionStores(reopened).artifacts.query.listArtifacts(p.projectId), cursor: reopened.eventCursor(p.projectId) }; }
+    try { return { artifacts: openProjectVersionStores(reopened).artifacts.query.listArtifacts(p.projectId), cursor: reopened.eventCursor(p.projectId), assets: openAssetBlobStore(home).bytesByOwner() }; }
     finally { reopened.close(); }
   };
-  return { home, bundle, p, asset, state };
+  return { home, bundle, p, asset, row, state };
 }
 
 test("D0002-01 S-81 a work-assets bundle cannot authorize team sharing, before a Home or recovery record is created", async t => {
   const parent = bareHome(t), home = join(parent, "refused-team-restore");
-  const asset = { ...restored("source", OTHER, "example.note", "team-forgery"), owner_actor_id: "forged-owner", scope: "team_project",
-    team_share_authorized: true, actor_id: "forged-actor", availability: "available", lifecycle_state: "active", supersedes_version: null };
-  const bundle = { format: "molis-work-assets", version: 1, source_project_id: "source", title: "恢复", sections: [], artifacts: [asset], dependencies: [], notes: [] };
+  const asset = { ...bundled(OTHER, "example.note", "team-forgery"), owner_actor_id: "forged-owner", scope: "team_project",
+    team_share_authorized: true, actor_id: "forged-actor" };
+  const bundle = { format: "molis-work-assets", version: 2, source_project_id: "source", title: "恢复", sections: [], artifacts: [asset], dependencies: [] };
   await assert.rejects(() => restoreWorkAssets(bundle, home), { code: "actions.forbidden" });
   assert.ok(!readdirSync(parent).includes("refused-team-restore"), "a forged team scope creates neither catalog nor recovery identity");
 });
@@ -149,12 +176,63 @@ test("D0002-02 S-81 restore records the Host actor and keeps the bundle owner on
 });
 
 test("D0002-03 S-81 the internal restore also rejects a team scope without changing an existing project's versions or journal", async t => {
-  const r = await restoreTarget(t), asset = r.asset(OTHER, "example.note", "kept");
+  const r = await restoreTarget(t), asset = r.row(OTHER, "example.note", "kept");
   restoreArtifactVersions(r.p.store, r.p.projectId, [asset]);
   const before = r.state();
   assert.throws(() => restoreArtifactVersions(r.p.store, r.p.projectId, [asset, { ...asset, version_uuid: crypto.randomUUID(), artifact_id: "team-forgery", scope: "team_project" }]), { code: "actions.forbidden" });
   assert.deepEqual(r.state(), before, "a rejected bundle changes neither versions nor the event cursor");
   assert.equal(restoreArtifactVersions(r.p.store, r.p.projectId, [asset])[0]!.replayed, true);
+});
+
+test("D0002-06 S-81 a bundle whose body, bytes or original does not match its digest is refused before anything is written: no row, no journal entry, no asset", async t => {
+  const r = await restoreTarget(t), before = r.state();
+  const json = r.asset(OTHER, "example.note", "json"), picture = bundledPicture(OTHER, "example.picture", "picture");
+  // An imported file whose original is over the inline size brings that original beside its body, by the digest and size the body names.
+  const original = Buffer.alloc(ARTIFACT_ORIGINAL_INLINE_MAX_BYTES + 1, 1), named = { filename: "大.pdf", mime: "application/pdf",
+    sha256: createHash("sha256").update(original).digest("hex"), size_bytes: original.byteLength };
+  const document = bundled(OTHER, IMPORTED_DOCUMENT_TYPE, "document", { title: "大", content: "", format: "file", source: "file", source_id: "big", warnings: [], original_file: named });
+  const changedOriginal = Buffer.from(original);changedOriginal[0] = 2;
+  const tampered = [
+    ["a JSON body changed", { ...json, content: { kind: "json", payload: { title: "改过的" } } }],
+    ["a JSON body of another size", { ...json, size_bytes: json.size_bytes + 1 }],
+    ["bytes changed", { ...picture, content: { kind: "bytes", data_base64: Buffer.from([...PICTURE].reverse()).toString("base64") } }],
+    ["bytes of another size", { ...picture, size_bytes: PICTURE.byteLength + 1 }],
+    ["an original changed", { ...document, content: { ...document.content, original: { data_base64: changedOriginal.toString("base64") } } }],
+    ["an original of another size", { ...document, content: { ...document.content, original: { data_base64: original.subarray(1).toString("base64") } } }],
+  ] as const;
+  for (const [what, entry] of tampered) {
+    // Alongside a version that is whole: the bundle is refused as a whole.
+    await assert.rejects(() => restoreWorkAssets({ ...r.bundle, artifacts: [r.asset(OTHER, "example.note", "whole"), entry] }, r.home),
+      { code: "assets.content_mismatch", kind: "invalid", text_key: "workbench.work-assets.error.invalid" }, what);
+    assert.deepEqual(r.state(), before, what);
+  }
+  // A new Home is not even created.
+  const parent = bareHome(t);
+  await assert.rejects(() => restoreWorkAssets({ ...r.bundle, artifacts: [tampered[2][1]] }, join(parent, "never")), { code: "assets.content_mismatch" });
+  assert.deepEqual(readdirSync(parent), []);
+});
+
+test("D0002-07 S-81 a restored version keeps its producer and its body never lands in the producer's own store: the 成果库 keeps it, and the restore entry refuses any other body", async t => {
+  const r = await restoreTarget(t), json = r.asset(OTHER, "example.note", "json"), picture = bundledPicture(OTHER, "example.picture", "picture");
+  await restoreWorkAssets({ ...r.bundle, artifacts: [json, picture] }, r.home);
+  const store = openAssetBlobStore(r.home);
+  for (const entry of [json, picture]) {
+    const row = r.state().artifacts.find(version => version.version_uuid === entry.version_uuid)!;
+    assert.deepEqual([row.producer_plugin_id, row.producer_binding_signature, row.artifact_type_id, row.content_digest], [OTHER, "sig", entry.artifact_type_id, entry.content_digest]);
+    assert.equal(row.content_ref, libraryBodyUuid(r.p.projectId, entry.version_uuid), "a reference to the 成果库's body, never to the producer's own version");
+    const kept = store.record(row.content_ref!);
+    assert.deepEqual([kept?.owner, kept?.partition_id, kept?.object_id, `sha256:${kept?.sha256}`], [ARTIFACTS_PLUGIN_ID, r.p.projectId, entry.artifact_id, entry.content_digest]);
+    assert.equal(store.record(entry.version_uuid), null, "nothing is kept as the producer would keep its own version");
+  }
+  // The restore entry takes a body the 成果库 keeps in this project, or the placeholder of one not brought; never a producer's, never inline.
+  const before = r.state(), base = r.row(OTHER, "example.note", "json");
+  const ownerKept = { ...base, version_uuid: json.version_uuid, content: { kind: "reference" as const, content_ref: json.version_uuid, digest: json.content_digest, size_bytes: json.size_bytes } };
+  const inline = { ...base, version_uuid: json.version_uuid, content: { kind: "inline" as const, payload: { title: "笔记", for: "json" } } };
+  const elsewhere = { ...base, content: { ...base.content, content_ref: libraryBodyUuid("another-project", base.version_uuid) } };
+  for (const [what, row] of [["owner-kept", ownerKept], ["inline", inline], ["another project's body", elsewhere]] as const) {
+    assert.throws(() => restoreArtifactVersions(r.p.store, r.p.projectId, [row as unknown as RestoredArtifactVersion]), { code: "actions.input_invalid", text_key: "workbench.work-assets.error.invalid" }, what);
+  }
+  assert.deepEqual(r.state(), before);
 });
 
 for (const disabled of [false, true]) test(`RAC-416-R1 S-81 production restore checks the exact persisted ${disabled ? "disabled" : "installed"} release and rolls back the whole bundle`, async t => {
@@ -169,8 +247,8 @@ for (const disabled of [false, true]) test(`RAC-416-R1 S-81 production restore c
   const before = r.state();
   const historical = r.asset(OTHER, "example.old", "first-in-transaction"), forbidden = r.asset(PRODUCER, "example.secret", "forbidden");
   await assert.rejects(() => restoreWorkAssets({ ...r.bundle, artifacts: [historical, forbidden] }, r.home),
-    { ...undeclared, message: /没有在 artifacts\.produces 声明 example\.secret@1/ });
-  assert.deepEqual(r.state(), before, "new connection observes zero new versions or business events after the refusal");
+    refusedType(PRODUCER, "example.secret"));
+  assert.deepEqual(r.state(), before, "new connection observes zero new versions, business events or kept bodies after the refusal");
   assert.equal(starts, startsBeforeRestore, "persisted declarations suffice without activating any plugin");
   // RAC-416-R2: restoring declared fixed history is not an ordinary plugin write, including for a disabled producer.
   const allowed = r.asset(PRODUCER, "example.note", "declared-history");
@@ -183,17 +261,26 @@ test("RAC-416-R2 S-81 production restore preserves genuinely uninstalled history
   const r = await restoreTarget(t), asset = r.asset(OTHER, "example.old", "history");
   const result = await restoreWorkAssets({ ...r.bundle, artifacts: [asset] }, r.home);
   assert.equal(result.restored, 1);
-  assert.ok(result.warnings.some(warning => warning.includes(OTHER)));
+  assert.ok(result.warnings.some(warning => warning.key === "workbench.work-assets.warning.producer-missing"));
   const read = await readRestoredAssets(r.home, r.bundle.source_project_id);
   assert.equal(read.artifacts[0]?.producer_plugin_id, OTHER);
   assert.equal(read.artifacts[0]?.artifact_type_id, "example.old");
-  assert.deepEqual(read.artifacts[0]?.payload, asset.content.payload);
+  assert.deepEqual([read.artifacts[0]?.content_ref, read.artifacts[0]?.content_digest], [libraryBodyUuid(r.p.projectId, asset.version_uuid), asset.content_digest]);
   const before = r.state();
   await restoreWorkAssets({ ...r.bundle, artifacts: [asset] }, r.home);
   assert.deepEqual(r.state(), before, "replay appends no version or event");
-  assert.throws(() => r.p.write(OTHER, "example.old", "ordinary-after-restore"), undeclared);
-  const changed = { ...asset, content: { kind: "inline", payload: { changed: true } } };
-  await assert.rejects(() => restoreWorkAssets({ ...r.bundle, artifacts: [changed] }, r.home), /内容|版本|摘要/);
+  // The ordinary write keeps its body in a scratch Home: a test writer puts the body before it registers and, unlike the 成果库's own writers,
+  // does not let go of it when the registration is refused, while the state compared below counts this Home's assets.
+  await assert.rejects(() => write(bareHome(t), r.p.versions, r.p.projectId, OTHER, "example.old", "ordinary-after-restore"), undeclared);
+  // Other content under the same version: the body kept for it cannot be written over, so nothing changes.
+  const other = bundled(OTHER, "example.old", "history", { changed: true }), changed = { ...asset, content: other.content, content_digest: other.content_digest, size_bytes: other.size_bytes };
+  await assert.rejects(() => restoreWorkAssets({ ...r.bundle, artifacts: [changed] }, r.home), { code: "storage.asset.immutable", text_key: "workbench.storage.error.fixed-version" });
+  // Other content under the same line and number but a new UUID: the row is refused, and the body put for it is let go of again.
+  const renamed = { ...changed, version_uuid: crypto.randomUUID() };
+  await assert.rejects(() => restoreWorkAssets({ ...r.bundle, artifacts: [renamed] }, r.home), {
+    code: "artifacts.artifact.version_conflict", kind: "invalid", text_key: "workbench.artifacts.error.version-conflict",
+    details: { artifact_id: asset.artifact_id, version: asset.version },
+  });
   await assert.rejects(() => restoreWorkAssets({ ...r.bundle, artifacts: [r.asset(OTHER, "example.old", "outside")] }, r.home), { code: "actions.input_invalid" });
   assert.deepEqual(r.state(), before);
 });
@@ -204,13 +291,13 @@ test("RAC-416-R2 S-81 production restore refuses a missing exact release and an 
   // Simulate a persisted install whose stored manifest_json was wiped (unreadable declaration).
   installDatabaseFor(r.p.store.db).prepare("UPDATE plugin_runtime_installs SET manifest_json = NULL WHERE install_id = ?").run(install.install_id);
   const before = r.state(), asset = r.asset(PRODUCER, "example.note", "unreadable-release");
-  await assert.rejects(() => restoreWorkAssets({ ...r.bundle, artifacts: [asset] }, r.home), { ...undeclared, message: /Manifest|查不到/ });
+  await assert.rejects(() => restoreWorkAssets({ ...r.bundle, artifacts: [asset] }, r.home), refusedType(PRODUCER, "example.note"));
   assert.deepEqual(r.state(), before);
   // Corrupt a row in the Home's install table; the restore's new connection must observe the refusal without writing.
   installDatabaseFor(r.p.store.db).prepare("INSERT INTO plugin_runtime_installs (install_id, record_json) VALUES (?, ?)").run("corrupt-install", "{not-json");
   try {
     await assert.rejects(() => restoreWorkAssets({ ...r.bundle, artifacts: [r.asset(OTHER, "example.old", "unreadable-installs")] }, r.home),
-      { ...undeclared, message: /查不到/ });
+      refusedType(OTHER, "example.old"));
     assert.deepEqual(r.state(), before);
   } finally { installDatabaseFor(r.p.store.db).prepare("DELETE FROM plugin_runtime_installs WHERE install_id = ?").run("corrupt-install"); }
 });
@@ -221,7 +308,7 @@ test("RAC-417-R1 S-82 a missing catalog project's library keeps Home install rul
   await pb.supervisor.start([entry(plugin(PRODUCER, "1.0.0", ["example.note"]))]);
   const [ia, ib] = [pa.supervisor.installation(PRODUCER)!.install_id, pb.supervisor.installation(PRODUCER)!.install_id];
   assert.equal(ia, ib, "both projects run the Home's one installation (batch 109)");
-  seedSceneRules(home, { provider_id: PRODUCER, plugin_id: PRODUCER, title: "笔记", kind: "plugin" }, [declaredScene("example.pick", declaredRule("restore_rule_hold"))], DECLARED_RULE_OPTIONS);
+  seedUseRules(home, { provider_id: PRODUCER, plugin_id: PRODUCER, title: "笔记", kind: "plugin" }, [declaredUse("example.pick", declaredRule("restore_rule_hold"))], DECLARED_RULE_OPTIONS);
   const rule = () => withFunctionsService(home, service => service.getByKey("restore_rule_hold"), DECLARED_RULE_OPTIONS);
   const before = withFunctionsService(home, service => service.addSample(rule()!.id, { input: "安装时写下的用户样例" }), DECLARED_RULE_OPTIONS);
   const target = await withCatalog({ homeDirectory: home }, catalog => catalog.getProject(pb.projectId));
@@ -280,12 +367,19 @@ test("RAC-415 a built-in Plugin that is not in effect declares nothing, and Goal
   // Goals is the Host's own build, so the Host registers it as its own, as the Host starts it, with the prompt bodies its Manifest declares.
   const { presentation: _shown, databases: _databases, sync: _sync, ...declared } = structuredClone(goalsManifest);
   const manifest = { ...declared, ui: { locales: goalsManifest.ui.locales, contributions: [], views: [] }, routes: [] } as typeof goalsManifest;
-  const report = await p.platform.start([entry(registerHostCode({ manifest, prompt_bodies: createGoalsPlugin().prompt_bodies, async start() { return { views: [], actions: (manifest.actions ?? []).map(action => ({ ...action, async handle() { return {}; } })) }; } } as PluginDefinition))]);
+  const report = await p.platform.start([preinstalledEntry(p.platform, { manifest, prompt_bodies: createGoalsPlugin().prompt_bodies, async start() { return { views: [], actions: (manifest.actions ?? []).map(action => ({ ...action, async handle() { return {}; } })) }; } } as PluginDefinition)]);
   assert.deepEqual(report.failed, []);
   assert.equal(artifactLinkKinds(sources()).has(artifactLinkKindKey(goalsManifest.plugin_uuid, "goal.input")), true);
   p.supervisor.revoke(goalsManifest.plugin_uuid);
   assert.equal(artifactLinkKinds(sources()).size, 0, "Goals absent: no kinds");
-  assert.equal(declaredArtifactTypes(sources()).some(type => type.artifact_type_id === pagesManifest.artifacts.produces[0]!.artifact_type_id), true, "a built-in this supervisor never held is read from the build");
+  const pagesType = pagesManifest.artifacts.produces[0]!.artifact_type_id;
+  assert.equal(declaredArtifactTypes(sources()).some(type => type.artifact_type_id === pagesType), false, "the release list alone contributes no project declarations");
+  const other = await openTestHome(t);
+  const member = await other.createProject("Pages without a running supervisor", [pagesManifest.plugin_uuid]);
+  await other.host.closeProject(member.reference);
+  assert.equal(declaredArtifactTypes(artifactProducerSources(member.project_id, other.home)).some(type => type.artifact_type_id === pagesType), true,
+    "a sleeping project reads its member's installed Manifest");
+  assert.equal(declaredArtifactTypes(sources()).some(type => type.artifact_type_id === pagesType), false, "another Home's installation cannot supply it");
 });
 
 test("RAC-415 a supervisor whose project closed no longer answers; any other failure of a view is not swallowed", () => {
@@ -309,59 +403,66 @@ test("RAC-416 S-81 a project's writes are judged by its own installation: undecl
   const homeRows = () => installRecordsOf(pa.store.db).list().filter(record => record.plugin_id === PRODUCER);
   assert.equal(homeRows().length, 1, "both projects run the Home's one installation");
   let declaredUuid!: string;
-  assert.doesNotThrow(() => { declaredUuid = pa.write(PRODUCER, "example.note", "declared").artifact.version_uuid; }, "a declared type is written");
-  assert.throws(() => pa.write(PRODUCER, "example.secret", "undeclared"), { ...undeclared, message: /没有在 artifacts\.produces 声明 example\.secret@1/ });
+  await assert.doesNotReject(async () => { declaredUuid = (await pa.write(PRODUCER, "example.note", "declared")).artifact.version_uuid; }, "a declared type is written");
+  await assert.rejects(() => pa.write(PRODUCER, "example.secret", "undeclared"), refusedType(PRODUCER, "example.secret"));
 
   const installed = homeRows();
   pa.supervisor.revoke(PRODUCER);
-  assert.throws(() => pa.write(PRODUCER, "example.note", "disabled-in-a"), { ...undeclared, message: /已停用或已卸载/ }, "disabled in A though B has it enabled");
-  assert.doesNotThrow(() => pb.write(PRODUCER, "example.note", "enabled-in-b"), "A's disable does not refuse B's writes");
+  assert.equal(pa.supervisor.state(PRODUCER)?.code, "plugin.revoked");
+  await assert.rejects(() => pa.write(PRODUCER, "example.note", "disabled-in-a"), refusedType(PRODUCER, "example.note"), "disabled in A though B has it enabled");
+  await assert.doesNotReject(() => pb.write(PRODUCER, "example.note", "enabled-in-b"), "A's disable does not refuse B's writes");
   assert.deepEqual(homeRows(), installed, "a project's disable leaves the Home's installation row as it was");
   await pa.supervisor.enable(PRODUCER);
-  assert.doesNotThrow(() => pa.write(PRODUCER, "example.note", "enabled-again"));
+  await assert.doesNotReject(() => pa.write(PRODUCER, "example.note", "enabled-again"));
   pb.supervisor.revoke(PRODUCER);
-  assert.throws(() => pb.write(PRODUCER, "example.note", "disabled-in-b"), { ...undeclared, message: /已停用或已卸载/ }, "disabled in B");
-  assert.doesNotThrow(() => pa.write(PRODUCER, "example.note", "still-enabled-in-a"), "B's disable does not refuse A's writes");
+  assert.equal(pb.supervisor.state(PRODUCER)?.code, "plugin.revoked");
+  await assert.rejects(() => pb.write(PRODUCER, "example.note", "disabled-in-b"), refusedType(PRODUCER, "example.note"), "disabled in B");
+  await assert.doesNotReject(() => pa.write(PRODUCER, "example.note", "still-enabled-in-a"), "B's disable does not refuse A's writes");
   assert.deepEqual(homeRows(), installed, "B's disable leaves the Home's installation row as it was");
   await pb.supervisor.enable(PRODUCER);
 
   // A replacement updates the Home's installation. A's old activation owns neither the old declaration nor the replacement.
   await pb.platform.upgrade(PRODUCER, plugin(PRODUCER, "2.0.0", ["example.note", "example.sheet"]));
   assert.equal(homeRows()[0]?.manifest_digest, pluginManifestDigest(plugin(PRODUCER, "2.0.0", ["example.note", "example.sheet"]).manifest), "the upgrade moves the Home's one installation");
-  assert.doesNotThrow(() => pb.write(PRODUCER, "example.sheet", "v2-in-b"), "B runs v2, which declares the sheet");
-  assert.throws(() => pa.write(PRODUCER, "example.sheet", "v2-in-a"), undeclared);
-  assert.throws(() => pa.write(PRODUCER, "example.note", "v1-in-a"), undeclared);
+  await assert.doesNotReject(() => pb.write(PRODUCER, "example.sheet", "v2-in-b"), "B runs v2, which declares the sheet");
+  await assert.rejects(() => pa.write(PRODUCER, "example.sheet", "v2-in-a"), undeclared);
+  await assert.rejects(() => pa.write(PRODUCER, "example.note", "v1-in-a"), undeclared);
 
   // An uninstall is the Home's one installation's as well: it is out of effect in every project.
   await pb.runtime.uninstall(pb.supervisor.installation(PRODUCER)!.install_id, { retain_private_data: false });
-  assert.throws(() => pb.write(PRODUCER, "example.note", "uninstalled-in-b"), { ...undeclared, message: /已停用或已卸载/ }, "uninstalled");
-  assert.throws(() => pa.write(PRODUCER, "example.note", "uninstalled-in-a"), { ...undeclared, message: /已停用或已卸载/ }, "uninstalled from the Home, so from A too");
+  assert.equal(homeRows().some(row => row.state !== "uninstalled"), false);
+  await assert.rejects(() => pb.write(PRODUCER, "example.note", "uninstalled-in-b"), refusedType(PRODUCER, "example.note"), "uninstalled");
+  await assert.rejects(() => pa.write(PRODUCER, "example.note", "uninstalled-in-a"), refusedType(PRODUCER, "example.note"), "uninstalled from the Home, so from A too");
   assert.ok(pa.versions.artifacts.query.getArtifactVersion(pa.projectId, { version_uuid: declaredUuid }), "what it wrote while it was in effect stays readable");
 });
 
-test("RAC-416 S-81 a producer the project cannot be asked about is refused, never passed", t => {
+test("RAC-416 S-81 a producer the project cannot be asked about is refused, never passed", async t => {
   const p = project(t, bareHome(t));
-  assert.throws(() => p.write(OTHER, "example.note", "no-installation"), { ...undeclared, message: /不是这个项目里装着的插件/ }, "not installed in this project");
-  assert.throws(() => p.write(pagesManifest.plugin_uuid, "987af777-03f4-45aa-b1ad-b601c5d6ef14", "shipped-undeclared"), undeclared, "a shipped plugin is held to its Manifest");
+  assert.equal(p.runtime.list().some(row => row.plugin_id === OTHER), false);
+  await assert.rejects(() => p.write(OTHER, "example.note", "no-installation"), refusedType(OTHER, "example.note"), "not installed in this project");
+  await assert.rejects(() => p.write(pagesManifest.plugin_uuid, "987af777-03f4-45aa-b1ad-b601c5d6ef14", "shipped-undeclared"), undeclared, "a shipped plugin is held to its Manifest");
 
-  const file = join(bareHome(t), "alone.db");
+  const aloneHome = bareHome(t), file = join(aloneHome, "alone.db");
   seedDemoBoard(file);
   const store = new LocalProjectDatabase(file), alone = openProjectVersionStores(store);
   t.after(() => store.close());
-  assert.throws(() => write(alone, DEMO_PROJECT_ID, OTHER, "example.note", "x"), { ...undeclared, message: /没有找到这个项目的插件监督器/ }, "a project with no supervisor");
-  const unbind = bindProjectArtifacts(store.db, { alive: () => true, effectiveManifests: () => { throw new Error("cannot ask"); }, knownPluginIds: () => [] });
+  await assert.rejects(() => write(aloneHome, alone, DEMO_PROJECT_ID, OTHER, "example.note", "x"), refusedType(OTHER, "example.note"), "a project with no supervisor");
+  let lookups = 0;
+  const unbind = bindProjectArtifacts(store.db, { alive: () => true, effectiveManifests: () => { lookups++; throw new Error("cannot ask"); }, knownPluginIds: () => [] });
   t.after(unbind);
-  assert.throws(() => write(alone, DEMO_PROJECT_ID, OTHER, "example.note", "y"), { ...undeclared, message: /查不到（cannot ask）/ }, "a supervisor that cannot answer");
+  await assert.rejects(() => write(aloneHome, alone, DEMO_PROJECT_ID, OTHER, "example.note", "y"), refusedType(OTHER, "example.note"), "a supervisor that cannot answer");
+  assert.equal(lookups, 1, "the write consulted the failing supervisor");
+  assert.deepEqual(alone.artifacts.query.listArtifacts(DEMO_PROJECT_ID), []);
 });
 
 test("RAC-416 S-81 a project rebuilt from a bundle takes a producer it has not installed, and still holds an installed one to its Manifest", { timeout: 180_000 }, async t => {
   const p = project(t, bareHome(t));
   const asset = (producerId: string, type: string, artifactId: string) => ({ ...restored(p.projectId, producerId, type, artifactId), owner_actor_id: "web-user", availability: "available" as const, lifecycle_state: "active" as const });
   const history = asset(OTHER, "example.note", "restored"), second = asset(OTHER, "example.note", "second");
-  assert.throws(() => write(p.versions, p.projectId, OTHER, "example.note", "ordinary"), undeclared, "an ordinary write for an uninstalled producer is refused");
+  await assert.rejects(() => write(p.home, p.versions, p.projectId, OTHER, "example.note", "ordinary"), undeclared, "an ordinary write for an uninstalled producer is refused");
   assert.equal(restoreArtifactVersions(p.store, p.projectId, [history])[0]!.replayed, false, "the restore takes the history of a producer not installed here");
   assert.equal(restoreArtifactVersions(p.store, p.projectId, [history])[0]!.replayed, true, "restoring again changes nothing");
-  assert.throws(() => write(p.versions, p.projectId, OTHER, "example.note", "after"), undeclared, "the restored producer still writes nothing until it is installed here");
+  await assert.rejects(() => write(p.home, p.versions, p.projectId, OTHER, "example.note", "after"), undeclared, "the restored producer still writes nothing until it is installed here");
   assert.equal(p.versions.artifacts.query.getArtifactVersion(p.projectId, { version_uuid: history.version_uuid })?.producer_plugin_id, OTHER, "the version keeps the producer the bundle recorded");
   assert.throws(() => restoreArtifactVersions(p.store, p.projectId, [second]), { code: "actions.input_invalid" }, "outside a restore: a project that holds a version the bundle does not bring refuses");
   assert.equal(p.versions.artifacts.query.getArtifactVersion(p.projectId, { version_uuid: second.version_uuid }), null);
@@ -380,7 +481,7 @@ test("RAC-416 S-81 a restored version stays its producer's when another plugin d
   await p.supervisor.start([entry(plugin(PRODUCER, "1.0.0", ["example.note"]))]);
   assert.equal(projectArtifactDeclaration(p.store.db, version()), undefined, "the restored version has no declaration to preview by while its producer is not installed, though another plugin declares the type name");
   assert.throws(() => next(PRODUCER), { code: "artifacts.artifact.producer_mismatch" }, "the plugin that declares the same type name cannot continue the restored line");
-  assert.equal(projectArtifactDeclaration(p.store.db, p.write(PRODUCER, "example.note", "own").artifact)?.plugin_id, PRODUCER, "it still writes and previews its own");
+  assert.equal(projectArtifactDeclaration(p.store.db, (await p.write(PRODUCER, "example.note", "own")).artifact)?.plugin_id, PRODUCER, "it still writes and previews its own");
   await p.supervisor.start([entry(plugin(PRODUCER, "1.0.0", ["example.note"])), entry(plugin(OTHER, "1.0.0", ["example.note"]))]);
   assert.equal(projectArtifactDeclaration(p.store.db, version())?.plugin_id, OTHER, "once the recorded producer is installed, the restored version previews by its declaration");
   assert.equal(next(OTHER).artifact.version, 2, "and the recorded producer continues the line");
@@ -388,10 +489,10 @@ test("RAC-416 S-81 a restored version stays its producer's when another plugin d
 
 test("RAC-416 S-81 only the restore from a work-assets bundle calls the restore entry", () => {
   // The entry that takes a version from an uninstalled producer: defined with the stores, exported by the Host, called by the restore.
-  const allowed = new Set(["apps/local-host/src/project-version-stores.ts", "apps/local-host/src/index.ts", "apps/local-host/src/work-assets.ts", "modules/artifacts/src/index.ts"]);
+  const allowed = new Set(["apps/local-host/src/project-version-stores.ts", "apps/local-host/src/index.ts", "apps/local-host/src/work-assets.ts"]);
   const root = join(import.meta.dirname, "..");
   const users = ["apps", "packages", "modules", "plugins", "server", "horizontal"].flatMap(top => productSources(join(root, top)))
-    .map(file => relative(root, file)).filter(path => !allowed.has(path) && /restoreArtifactVersions|restoreVersionStores/u.test(readFileSync(join(root, path), "utf8")));
+    .map(file => relative(root, file)).filter(path => !allowed.has(path) && /restoreArtifactVersions/u.test(readFileSync(join(root, path), "utf8")));
   assert.deepEqual(users, []);
 });
 
@@ -421,11 +522,11 @@ test("RAC-417 S-82 artifact types and link kinds are scoped by (plugin_uuid, id)
   assert.equal(kinds.get(artifactLinkKindKey(OTHER, shippedLink))?.plugin_id, OTHER);
 
   // Both declaring plugins write example.note under their own producer_plugin_id, while THIRD (which did not declare it) is still refused (S-81).
-  const aVer = pa.write(PRODUCER, "example.note", "note-a").artifact;
-  const bVer = pa.write(OTHER, "example.note", "note-b").artifact;
+  const aVer = (await pa.write(PRODUCER, "example.note", "note-a")).artifact;
+  const bVer = (await pa.write(OTHER, "example.note", "note-b")).artifact;
   assert.equal(projectArtifactDeclaration(pa.store.db, aVer)?.plugin_id, PRODUCER);
   assert.equal(projectArtifactDeclaration(pa.store.db, bVer)?.plugin_id, OTHER);
-  assert.throws(() => pa.write(THIRD, "example.note", "note-c"), { ...undeclared, message: /没有在 artifacts\.produces 声明 example\.note@1/ });
+  await assert.rejects(() => pa.write(THIRD, "example.note", "note-c"), refusedType(THIRD, "example.note"));
 
   // Disabling PRODUCER drops only (PRODUCER, ...) entries; (OTHER, ...) remains active and writable.
   pa.supervisor.revoke(PRODUCER);
@@ -435,8 +536,8 @@ test("RAC-417 S-82 artifact types and link kinds are scoped by (plugin_uuid, id)
   assert.equal(afterDisableDecls.get(artifactTypeDeclarationKey(OTHER, "example.note"))?.plugin_id, OTHER);
   assert.equal(afterDisableKinds.has(artifactLinkKindKey(PRODUCER, "example.note.ref")), false);
   assert.equal(afterDisableKinds.get(artifactLinkKindKey(OTHER, "example.note.ref"))?.plugin_id, OTHER);
-  assert.throws(() => pa.write(PRODUCER, "example.note", "note-a-disabled"), { ...undeclared, message: /已停用或已卸载/ });
-  assert.doesNotThrow(() => pa.write(OTHER, "example.note", "note-b-still-enabled"));
+  await assert.rejects(() => pa.write(PRODUCER, "example.note", "note-a-disabled"), refusedType(PRODUCER, "example.note"));
+  await assert.doesNotReject(() => pa.write(OTHER, "example.note", "note-b-still-enabled"));
   assert.equal((await pa.supervisor.enable(PRODUCER)).status, "running", "re-enabling PRODUCER alongside OTHER succeeds");
 });
 
@@ -546,7 +647,7 @@ test("F-hc-14: artifactProducerSources isolates project views and artifactAction
 // kind written by another module does not count as its link, and once the owner is not in effect the versions it linked stay readable.
 const projectId = "link-writers", person: ActionCallContext = { actor_id: "web-user", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: projectId, permissions: ["artifacts:read"] };
 
-function rig(t: m_artifact_link_writers_test.TestContext, linkKinds: ReturnType<typeof m_artifact_link_writers_artifactLinkKinds>) {
+async function rig(t: m_artifact_link_writers_test.TestContext, linkKinds: ReturnType<typeof m_artifact_link_writers_artifactLinkKinds>) {
   const db = openTestSqlite(":memory:");
   t.after(() => db.close());
   db.exec(`CREATE TABLE project_root (project_id TEXT PRIMARY KEY); INSERT INTO project_root VALUES ('${projectId}'); CREATE TABLE events (seq INTEGER PRIMARY KEY AUTOINCREMENT, project_id TEXT NOT NULL);`);
@@ -555,8 +656,9 @@ function rig(t: m_artifact_link_writers_test.TestContext, linkKinds: ReturnType<
   const artifacts = new ArtifactsModule({ db, appendEvent: event => Number(db.prepare("INSERT INTO events (project_id) VALUES (?)").run(event.projectId).lastInsertRowid), eventCursor: eventCursorOf(db) });
   const ledger = m_artifact_link_writers_createContextLedger(db, { authorize: () => true });
   const at = { actor_id: "web-user", scope: { kind: "personal" as const, id: projectId } };
-  const { artifact: { version_uuid } } = artifacts.commands.registerVersion({ project_id: projectId, actor_id: "web-user", artifact_id: "a", version: 1, artifact_type_id: "d91a8c21-a846-4afb-8463-25cf375569c2", schema_version: 1,
-    producer: { plugin_id: "io.example", binding_signature: "s" }, content: { kind: "inline", payload: { title: "a" } }, ...pinnedArtifact("a") });
+  // The body the 成果库 keeps (batch 111-3b) needs a Home; nothing here reads it.
+  const { artifact: { version_uuid } } = await keepLibraryVersion(libraryHome(t), artifacts, { project_id: projectId, actor_id: "web-user", artifact_id: "a", version: 1, artifact_type_id: "d91a8c21-a846-4afb-8463-25cf375569c2", schema_version: 1,
+    producer: { plugin_id: "io.example", binding_signature: "s" }, payload: { title: "a" }, ...pinnedArtifact("a") });
   // Batch 44 C6: an object's end names the plugin it is in; the kind's owner is the plugin that declared it, whatever the object kind says.
   const edge = (pluginId: string, id: string) => ledger.commands.put(at, { key: `goal.input:${pluginId}:${id}:a@1`, type: "goal.input", cause: "reason",
     source: { module: "plugins", plugin_id: pluginId, object_type: "goal", id, version: null, scope: at.scope }, target: { module: "artifacts", id: version_uuid, version: null, scope: at.scope } });
@@ -574,7 +676,7 @@ m_artifact_link_writers_test("RAC-421 S-82 an edge of a link kind is attributed 
   const goalsId = goalsManifest.plugin_uuid;
   const otherSource = { plugin_id: OTHER, name: "Other Goals", surface: OTHER, actions: [],
     artifacts: { produces: [], consumes: [], links: [{ kind: "goal.input", role: "output" as const }] } };
-  const r = rig(t, m_artifact_link_writers_artifactLinkKinds([...artifactProducerSources(), otherSource]));
+  const r = await rig(t, m_artifact_link_writers_artifactLinkKinds([...artifactProducerSources(), otherSource]));
   r.edge("io.example", "X1");
   m_artifact_link_writers_assert.deepEqual(await r.links(), { plugins: [], other: 1 }, "an undeclared plugin's object of the same kind is counted only as other, never listed under any declaring plugin");
   r.edge(goalsId, "G1");
@@ -588,7 +690,7 @@ m_artifact_link_writers_test("RAC-421 S-82 an edge of a link kind is attributed 
 });
 
 m_artifact_link_writers_test("RAC-421 S-82 with the owner out of effect its kinds are gone, and the versions it linked stay readable", async t => {
-  const r = rig(t, new Map());
+  const r = await rig(t, new Map());
   r.edge(goalsManifest.plugin_uuid, "G1");
   m_artifact_link_writers_assert.deepEqual(await r.links(), { plugins: [], other: 1 }, "no kind, so no Goal link and no failure");
   m_artifact_link_writers_assert.equal(r.artifacts.query.getArtifactVersion(projectId, { version_uuid: r.version_uuid })?.artifact_id, "a", "the linked version is still there to read");

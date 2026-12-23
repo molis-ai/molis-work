@@ -1,14 +1,14 @@
-# 系统判断编辑器
+# System judgment editor
 
-从「设置 › 能力包 › 全部能力 → 编辑判断规则」进入 `/settings/judgment-rules`。定义、样本与试跑写入原 Functions 存储，保存即生效（D-16），判断不再是可安装的插件。
+Reach it at `/settings/judgment-rules` through “Settings › AI kits › All capabilities → Edit judgment rules”. Definitions, samples and trial runs are written to the original Functions store, and a save takes effect at once (D-16). A judgment is no longer an installable plugin.
 
-本目录只拥有界面、浏览器交互、样式与翻译。业务和动作合同在 [modules/judgment-rules](../../../../modules/judgment-rules/README.md)，HTTP 适配在 [Local Host](../../../local-host/src/judgment-rules-http.ts)。编辑操作要求 `functions:manage`，试跑另需 `functions:invoke`，通过同一 Host 动作客户端执行。凭据由服务连接管理，编辑器不保存密钥。
+This directory owns only the UI, browser interaction, styles and translations. The business logic and the action contract are in [modules/judgment-rules](../../../../modules/judgment-rules/README.md), and the HTTP adapter is in [Local Host](../../../local-host/src/judgment-rules-http.ts). Editing requires `functions:manage`, and a trial run also requires `functions:invoke`. Both go through the same Host action client. Credentials are managed by service connections, and the editor stores no secrets.
 
-`project` 指定使用场景的项目，`rule` 打开稳定记录 ID；`desktop` 保留桌面外壳。旧 Functions 页面链接和 HTTP 插件前缀仅转到同一系统入口。关闭或删除规则后清除详情 URL；删除后页面给出「已删除 · 撤销」提示条，撤销经新建动作带被删规则的 `definition` 与样本按原 key 再存，用到这条规则的位置随之接上；失效引用展示错误，不假装打开了另一条规则。
+`project` names the project of the scene being used, and `rule` opens a stable record ID. `desktop` keeps the desktop shell. Old Functions page links and the HTTP plugin prefix only redirect to this same system entry. After a rule is closed or deleted, the detail URL is cleared. After a delete, the page shows a “Deleted · Undo” bar. Undo creates the rule again through the create action, carrying the deleted rule's `definition` and samples under the original key, and the places that used the rule connect to it again. A stale reference shows an error and does not pretend to have opened another rule.
 
-当前编辑流程为「选择用途 → 判断规则 → 试跑与使用」。规则只有一份，保存即生效、后保存的为准，没有草稿/发布双轨与版本号；试跑可选，没试跑过保存时只给软提醒，不拦、不弹确认。规则内容齐全（`isReadyToEvaluate`）才在动作目录里出现。消费场景和配置位置从共同服务发现；Home、Inbox、Feed 与未知插件共用通用启停入口，配置按原 revision 写回 owner。用途保存准确场景版本与提供方，同名多版本分别选择，停用插件后仍保留原引用和映射；场景兼容在绑定时核对。使用位置按真实绑定展示，配置权独立于运行权；绑定指向已删规则时如实显示「这条规则已删除」。Agent 选项也从当前授权动作目录生成，Choice/Noul 可为结果选择准确能力版本，或只返回判断。失效映射保留，调用时复查；推荐不执行动作。非推荐结果合同、来源完全撤回后的持续用途展示及内置 Agent/Character 执行接入仍在迁移。
+The current editing flow is "choose a use → judgment rule → trial run and use". There is only one copy of a rule: a save takes effect at once and the later save wins. There is no draft/publish pair and no version number. A trial run is optional. If a rule was never tried, saving gives only a soft reminder and neither blocks nor asks for confirmation. A rule appears in the action catalog only when its content is complete (`isReadyToEvaluate`). Consumption scenes and configuration places are discovered from the shared service. Home, Inbox, Feed and unknown plugins share the generic enable/disable entry, and configuration is written back to the owner at the original revision. A use saves the exact scene version and provider. Several versions with the same name are chosen separately. After a plugin is disabled, the original reference and mapping are kept, and scene compatibility is checked at binding time. Where a rule is used is shown from the real bindings, and the right to configure is independent of the right to run. When a binding points to a deleted rule, the page says so: “This rule was deleted”. Agent options are also generated from the current authorized action catalog. Choice and Noul can pick the exact action version for a result, or return only the judgment. A stale mapping is kept and rechecked at call time. A recommendation does not run an action.
 
-验证：
+Verification:
 
 ```sh
 pnpm --filter @molis-ai/molis-work-app-workbench build
@@ -16,6 +16,6 @@ pnpm --filter @molis-ai/molis-work-app-local-host build
 node --import tsx --test tests/functions-plugin.test.ts tests/functions-authoring-actions.test.ts tests/functions-draft-retention.test.ts tests/functions-agent-references.test.ts tests/capabilities-page.test.ts
 ```
 
-`scripts/preview-functions.mts` 是仅编辑器的独立调试页面，不是产品组合根。
+`scripts/preview-functions.mts` is a standalone debug page for the editor only. It is not a product composition root.
 
-完整范围与未完成项见 [统一动作架构](../../../../specs/action-architecture/spec.md)。
+For the full scope and the open items, see [unified action architecture](../../../../specs/action-architecture/spec.md).

@@ -1,16 +1,16 @@
-import { workPartition } from "./assistant-service-shared.js";
-import { assistantErrors } from "./assistant-errors.js";
+import { savedFailure, type SavedFailure, assistantErrors } from "./assistant-errors.js";
+import { textArgs, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { readWorkbenchRef, readWorkbenchText } from "@molis-ai/molis-work-host-base";
+import { workPartition, type StartThreadReply } from "./assistant-service-shared.js";
 import { randomUUID } from "node:crypto";
 import { ActionError, requireSynchronous, type RetainedActionAuthority, type ActionClient, type ActionCallContext, type ActionExecutionContext, type ActionReference, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isDirectPerson } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { AssistantThreadContext } from "@molis-ai/molis-work-contracts/services/assistant";
-import { isTerminalAgentPhase, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { isTerminalAgentPhase, type AgentRunView, planTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import type { AssistantService } from "./assistant-service.js";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
-import type { StartThreadReply } from "./assistant-action-schema.js";
-import type { ThreadReplyStatus } from "./assistant-thread-types.js";
 
 interface ThreadPorts {
   actorId: string;
@@ -20,7 +20,9 @@ interface ThreadPorts {
   caller(project: LocalHostProjectReference): Promise<ActionCallContext>;
   alive(): boolean;
 }
+
 const reference = (view: ActionView): ActionReference => ({ capability_id: view.capability_id, provider_id: view.provider.provider_id });
+
 const identity = (input: StartThreadReply["target"]): string => JSON.stringify([input.provider_id, input.subject_kind, input.subject_id, input.thread_id]);
 
 /** Fixed destinations, retries and delivery. Runtime execution stays in the existing Assistant service. */
@@ -30,7 +32,7 @@ export class AssistantThreads {
   /** Per work, the delivery check under way after its run ended (`tick`): a stop waits for it, so nothing is delivered after. */
   private readonly ticking = new Map<string, Promise<void>>();
   private readonly guards = new Map<string, RetainedActionAuthority>();
-  private readonly failures = new Map<string, string>();
+  private readonly failures = new Map<string, SavedFailure>();
   private readonly delivering = new Map<string, AbortController>();
   private readonly stopping = new Map<string, Promise<void>>();
   constructor(private readonly store: AssistantStore, private readonly service: AssistantService, private readonly ports: ThreadPorts) {}
@@ -43,7 +45,7 @@ export class AssistantThreads {
     const find = (role: "context" | "reply") => views.filter(view => view.provider.provider_id === input.target.provider_id
       && view.action.thread_source?.role === role && view.action.thread_source.subject_kind === input.target.subject_kind && view.availability.available);
     const readers = find("context"), writers = find("reply");
-    if (readers.length !== 1 || writers.length !== 1) throw assistantErrors.scope("原评论没有可用的上下文或回复入口");
+    if (readers.length !== 1 || writers.length !== 1) throw assistantErrors.scope("Comment context or reply action unavailable", { key: "workbench.assistant.error.reply-unavailable" });
     const reader = reference(readers[0]!), writer = reference(writers[0]!);
     const context = this.context(await client.invoke(caller, reader, { subject_id: input.target.subject_id, thread_id: input.target.thread_id, message_id: input.message_id,
       ...(input.draft ? { draft: input.draft } : {}) }));
@@ -54,14 +56,14 @@ export class AssistantThreads {
       ? this.retry(work.work_id, work.revision, caller) : this.status(work.work_id, caller.project_id!);
     if (work?.thread_round && !["delivered", "stopped"].includes(work.thread_round.state)) {
       const run = await this.run(work);
-      if (!run || !isTerminalAgentPhase(run.phase) || run.phase === "completed") throw assistantErrors.state("这条评论的上一轮尚未结束，请先查看或停止它");
+      if (!run || !isTerminalAgentPhase(run.phase) || run.phase === "completed") throw assistantErrors.state("Previous comment turn still active", { key: "workbench.assistant.error.reply-busy" });
       await caller.beforeEffect();
     }
-    if (!work) work = this.store.create({ actor_id: this.ports.actorId, title: `${context.title} · 评论`,
+    if (!work) work = this.store.create({ actor_id: this.ports.actorId, title: readWorkbenchText("workbench.assistant.thread-reply-title", undefined, textArgs({ title: context.title })),
       scope: project.project_id, project_ref: project, origin: { surface: "discussion", plugin_id: input.target.provider_id, title: context.title } });
     if (work.archived || work.session_id) {
       await this.service.archive(work.work_id, false, { beforeEffect: () => caller.beforeEffect(),
-        assertCurrent: () => { caller.signal?.throwIfAborted(); requireSynchronous(caller.assert_authority_current?.(), "最终授权检查必须同步完成"); } });
+        assertCurrent: () => { caller.signal?.throwIfAborted(); requireSynchronous(caller.assert_authority_current?.(), "Final authority check must be synchronous"); } });
       work = this.store.get(this.ports.actorId, work.work_id);
     }
     work = this.store.update(this.ports.actorId, work.work_id, work.revision, {
@@ -77,8 +79,9 @@ export class AssistantThreads {
     if (state === "running") state = run?.phase === "completed"
       ? this.guards.has(workId) && !this.failures.has(workId) ? "delivering" : "delivery-pending" : run?.phase ?? "needs-check";
     if (state === "starting") state = "needs-check";
+    const failure = this.failures.get(workId);
     return { work_id: work.work_id, revision: work.revision, message_id: round.message_id, state,
-      ...(this.failures.has(workId) ? { error: this.failures.get(workId) } : {}) };
+      ...(failure ? { error: readWorkbenchRef(failure) } : {}) };
   }
 
   async list(target: StartThreadReply["target"], projectId: string): Promise<ThreadReplyStatus | null> {
@@ -90,7 +93,7 @@ export class AssistantThreads {
   async retry(workId: string, expected: number, caller: ActionExecutionContext): Promise<ThreadReplyStatus> {
     this.assertPerson(caller);
     let work = this.owned(workId, caller.project_id!);
-    if (work.revision !== expected) throw assistantErrors.stale("这项回复已改变，请刷新后重试");
+    if (work.revision !== expected) throw assistantErrors.stale("Comment reply revision changed", { key: "workbench.assistant.error.reply-changed" });
     const run = await this.run(work);
     await caller.beforeEffect();
     if (work.thread_round!.state === "delivered") return this.status(workId, caller.project_id!);
@@ -101,7 +104,7 @@ export class AssistantThreads {
     }
     if ((!run && work.thread_round!.state !== "failed") || (run && !isTerminalAgentPhase(run.phase))) {
       if (run) { this.retainAuthority(work, caller); this.watch(workId); return this.status(workId, caller.project_id!); }
-      throw assistantErrors.needs_check("上次启动的结果尚不明确，没有重新调用模型");
+      throw assistantErrors.needs_check("Previous start unconfirmed, no second model call", { key: "workbench.assistant.error.reply-check" });
     }
     this.retainAuthority(work, caller);
     await this.authorize(work, true);
@@ -143,7 +146,7 @@ export class AssistantThreads {
     await this.stopping.get(work.work_id)?.catch(() => undefined);
     const fence = () => {
       this.assertRoundCurrent(work, restarting);
-      if (this.guards.get(work.work_id) !== guard) throw new ActionError("actions.forbidden", "原评论回复授权已被替换");
+      if (this.guards.get(work.work_id) !== guard) throw new ActionError("actions.forbidden", "Reply authorization replaced or unavailable", { text_key: "workbench.assistant.error.reply-permission" });
       guard?.assertCurrent();
     };
     fence(); return fence;
@@ -153,7 +156,7 @@ export class AssistantThreads {
   assertAuthority(work: StoredWork): void {
     this.assertRoundCurrent(work);
     const guard = this.guards.get(work.work_id);
-    if (!guard) throw assistantErrors.authority("原评论回复的持续授权不可读取");
+    if (!guard) throw assistantErrors.authority("Reply authorization replaced or unavailable", { key: "workbench.assistant.error.reply-permission" });
     guard.assertCurrent();
   }
 
@@ -166,7 +169,7 @@ export class AssistantThreads {
       { project_ref: work.project_ref, thread_request: round.attempt_id, thread_context: { material_id: `thread-${round.attempt_id}`, kind: "text",
           title: round.context.title + " · " + uiText.text("workbench.assistant-threads.original-comment-context"),
           text: round.context.text, explicit: true }, beforeStart: async () => { await this.authorize(work); await caller.beforeEffect(); },
-        assertBeforeStart: () => { this.assertRoundCurrent(work); this.guards.get(work.work_id)?.assertCurrent(); requireSynchronous(caller.assert_authority_current?.(), "最终授权检查必须同步完成"); } }, "page");
+        assertBeforeStart: () => { this.assertRoundCurrent(work); this.guards.get(work.work_id)?.assertCurrent(); requireSynchronous(caller.assert_authority_current?.(), "Final authority check must be synchronous"); } }, "page");
       await this.authorize(work);
       const current = this.assertRoundCurrent(work);
       this.guards.get(work.work_id)?.assertCurrent();
@@ -186,7 +189,7 @@ export class AssistantThreads {
         await this.stopping.get(work.work_id)?.catch(() => undefined);
         await this.stopActiveRun(current);
       }
-      this.failures.set(work.work_id, error instanceof Error ? error.message : "助理未能开始");
+      this.failures.set(work.work_id, savedFailure(error));
       throw error;
     }
     return this.status(work.work_id, caller.project_id!);
@@ -198,7 +201,7 @@ export class AssistantThreads {
     let ended = false, stop: (() => void) | undefined;
     const end = () => { if (ended) return; ended = true; if (this.watching.get(workId) === end) this.watching.delete(workId); stop?.(); };
     this.watching.set(workId, end);
-    const failed = (error: unknown) => { this.failures.set(workId, error instanceof Error ? error.message : "回复暂未投递"); };
+    const failed = (error: unknown) => { this.failures.set(workId, savedFailure(error)); };
     void (async () => {
       const work = this.store.get(this.ports.actorId, workId);
       if (!work.session_id || !work.thread_round?.run_id) { end(); return; }
@@ -228,17 +231,17 @@ export class AssistantThreads {
     const control = new AbortController();this.delivering.set(work.work_id, control);
     try {
       const body = run.turns.filter(turn => turn.kind === "assistant" && turn.text.trim()).at(-1)?.text.trim();
-      if (!body) throw assistantErrors.empty_reply("这一轮没有可投递的回复，请查看运行结果");
+      if (!body) throw assistantErrors.empty_reply("Turn produced no deliverable reply", { key: "workbench.assistant.error.empty-reply" });
       await this.authorize(work);
       const caller = await this.ports.caller(work.project_ref);
       const retained = this.guards.get(work.work_id);
-      if (!retained) throw assistantErrors.authority("宿主没有提供后台回复的授权检查");
+      if (!retained) throw assistantErrors.authority("Background reply authority guard missing", { key: "common.error.invalid" });
       const assertCurrent = (reference?: ActionReference, permissions?: readonly string[]) => {
         control.signal.throwIfAborted();
         const current = this.assertRoundCurrent(work);
-        if (current.thread_round!.state !== "running") throw new ActionError("actions.cancelled", "原回复已经停止或被替换");
+        if (current.thread_round!.state !== "running") throw new ActionError("actions.cancelled", "Comment reply stopped or superseded", { text_key: "workbench.assistant.error.reply-stopped" });
         retained.assertCurrent();
-        requireSynchronous(caller.assert_authority_current?.(reference, permissions), "最终授权检查必须同步完成");
+        requireSynchronous(caller.assert_authority_current?.(reference, permissions), "Final authority check must be synchronous");
       };
       const guard = async (ref: ActionReference) => {
         await retained();
@@ -256,7 +259,7 @@ export class AssistantThreads {
   }
   private retainAuthority(work: StoredWork, caller: ActionExecutionContext): void {
     // The background work has its own lifetime. Keep revocable transport grants, never a completed handler's beforeEffect.
-    if (!caller.retainAuthority) throw assistantErrors.authority("宿主没有提供后台回复的授权检查");
+    if (!caller.retainAuthority) throw assistantErrors.authority("Background reply authority guard missing", { key: "common.error.invalid" });
     this.guards.set(work.work_id, caller.retainAuthority([work.thread_round!.reader, work.thread_round!.writer]));
   }
   private async run(work: StoredWork): Promise<AgentRunView | null> {
@@ -280,21 +283,48 @@ export class AssistantThreads {
   }
   private owned(workId: string, projectId: string): StoredWork {
     const work = this.store.get(this.ports.actorId, workId);
-    if (!work.reply_target || !work.thread_round || workPartition(work) !== projectId) throw assistantErrors.scope("这项回复不属于当前项目的评论");
+    if (!work.reply_target || !work.thread_round || workPartition(work) !== projectId) throw assistantErrors.scope("Comment reply outside current project", { key: "common.error.forbidden" });
     return work;
   }
   private assertRoundCurrent(work: StoredWork, restarting = false): StoredWork {
     const current = this.owned(work.work_id, work.project_ref.project_id);
-    if (current.archived || !restarting && current.thread_round?.state === "stopped" || current.thread_round?.attempt_id !== work.thread_round?.attempt_id) throw new ActionError("actions.cancelled", "这次评论回复已停止或被替换");
+    if (current.archived || !restarting && current.thread_round?.state === "stopped" || current.thread_round?.attempt_id !== work.thread_round?.attempt_id) throw new ActionError("actions.cancelled", "Comment reply stopped or superseded", { text_key: "workbench.assistant.error.reply-stopped" });
     return current;
   }
   private assertPerson(caller: ActionExecutionContext): void {
-    if (caller.actor_id !== this.ports.actorId || caller.audience !== "user" || !caller.project_id) throw new ActionError("actions.forbidden", "请从原评论显式召唤助理");
+    if (!isDirectPerson(caller) || caller.actor_id !== this.ports.actorId || !caller.project_id) throw new ActionError("actions.forbidden", "Thread invocation requires a person", { text_key: "workbench.assistant.error.invoke-comment" });
   }
   private context(value: unknown): AssistantThreadContext {
     const context = value as Partial<AssistantThreadContext> | null;
     if (!context || typeof context.title !== "string" || typeof context.revision !== "string" || typeof context.text !== "string"
-      || typeof context.message?.body !== "string" || typeof context.message.message_id !== "string" || typeof context.message.request_id !== "string") throw new ActionError("actions.output_invalid", "评论提供方返回了无效的上下文");
+      || typeof context.message?.body !== "string" || typeof context.message.message_id !== "string" || typeof context.message.request_id !== "string") throw new ActionError("actions.output_invalid", "Malformed comment context from provider", { text_key: "common.error.internal" });
     return context as AssistantThreadContext;
   }
+}
+
+export interface AssistantThreadRound {
+  request_id: string;
+  attempt_id: string;
+  message_id: string;
+  run_id: string | null;
+  state: "failed" | "starting" | "running" | "delivered" | "delivery-failed" | "stopped" | "needs-check";
+  error?: string;
+  context: AssistantThreadContext;
+  reader: ActionReference;
+  writer: ActionReference;
+}
+
+export interface ThreadReplyStatus {
+  work_id: string;
+  revision: number;
+  message_id: string;
+  state: string;
+  error?: string;
+}
+
+/** Discussion rounds consume only the owner-frozen snapshot; ordinary work memories and method catalogs stay out. */
+export function threadReplyMaterials(round: AssistantThreadRound) {
+  const title = round.context.title + " · Thread context";
+  return { materials: [planTextMaterial({ material_id: "thread-" + round.attempt_id, title, text: round.context.text })],
+    told: { undos: [] as string[], unsettled: [] as string[] } };
 }

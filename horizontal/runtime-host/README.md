@@ -1,69 +1,67 @@
-# 终端进程适配
+# Terminal process adapter
 
-把本机终端（PTY）进程的启动、接入、写入、缩放、结束统一到公开端口，使产品用例不绑定某个进程实现；Home 找本机程序也只经这里的一个 `resolveLocalExecutable()`。Codex 会话适配器与路由已随 Sessions 下线删除。
+Starting, attaching to, writing to, resizing and ending a local terminal (PTY) process all go through public ports, so product use cases are not tied to one process implementation. The Home also finds local programs only through the one `resolveLocalExecutable()` here. The Codex session adapter and routes were deleted when Sessions went offline.
 
-包名：`@molis-ai/molis-work-service-runtime-host`。工作区内部包，通过仓库构建和 Host 装配使用。
+Package name: `@molis-ai/molis-work-service-runtime-host`. It is an internal workspace package, used through the repository build and Host assembly.
 
-## 一次典型调用
+## A typical call
 
-宿主的终端 socket 调 `MolisWorkPtyHost` 管理终端进程；Goal 终端面板和工作区终端经它启动命令。
+The Host's terminal socket calls `MolisWorkPtyHost` to manage terminal processes. The Goal terminal panel and the workspace terminal start their commands through it.
 
-## 从哪里读代码
+## Where to read the code
 
-公开入口是 [src/index.ts](src/index.ts)。生产调用使用包名或 package.json 声明的子路径；下列链接用于定位实现，不是深层导入示例。
+The public entry is [src/index.ts](src/index.ts). Production callers use the package name or the subpaths declared in package.json; the links below are for locating the implementation and are not examples of deep imports.
 
-| 文件 | 用途 |
+| File | Purpose |
 | --- | --- |
-| [src/adapters/terminal-pty.ts](src/adapters/terminal-pty.ts) | PTY 生命周期 |
-| [src/adapters/terminal-pty-env.ts](src/adapters/terminal-pty-env.ts) | 终端环境与登录 shell 环境 |
-| [src/local-executable.ts](src/local-executable.ts) | 本机程序查找 `resolveLocalExecutable()` 与本机的 PATH 分隔 `LOCAL_SEARCH_PATH_SYNTAX`；C-06 的环境变量名单与可继承环境在合同 `@molis-ai/molis-work-contracts/platform/local-process`（各启动处怎样用，见手册「基础环境」） |
+| [src/adapters/terminal-pty.ts](src/adapters/terminal-pty.ts) | PTY lifecycle, terminal environment, and login shell environment |
+| [src/local-executable.ts](src/local-executable.ts) | Local program lookup `resolveLocalExecutable()` and this machine's PATH separator `LOCAL_SEARCH_PATH_SYNTAX`. The C-06 environment variable list and the inheritable environment are in the contract `@molis-ai/molis-work-contracts/platform/local-process` (for how each launch site uses them, see the handbook's "Base environment") |
 
-可对照现有调用方 [apps/local-host/src/pty-socket.ts](../../apps/local-host/src/pty-socket.ts) 阅读装配方式。
+To see how it is assembled, read the existing caller [apps/local-host/src/pty-socket.ts](../../apps/local-host/src/pty-socket.ts).
 
-## 接入与边界
+## Integration and boundaries
 
-Runtime 进程与 Molis Work Session 是不同身份。本包不创建 Goal，也不负责会话关联；原生终端依赖 node-pty 和可用的本机命令。
+A Runtime process and a Molis Work Session are different identities. This package does not create Goals and does not link sessions. The native terminal depends on node-pty and an available local command.
 
-工作区依赖：`@molis-ai/molis-work-contracts`。其他运行依赖见 [package.json](package.json)。
+Workspace dependency: `@molis-ai/molis-work-contracts`. For the other runtime dependencies see [package.json](package.json).
 
-## 本地开发
+## Local development
 
-以下命令在**仓库根目录**执行，使用 Node.js 24+ 与仓库配置的 pnpm。首次准备运行 `pnpm install --frozen-lockfile` 和 `pnpm build`；之后可单独检查此包。
+Run the commands below in the **repository root**, with Node.js 24+ and the pnpm the repository configures. For first-time setup, run `pnpm install --frozen-lockfile` and `pnpm build`; after that you can check this package alone.
 
 ```bash
 pnpm --filter @molis-ai/molis-work-service-runtime-host typecheck
 pnpm --filter @molis-ai/molis-work-service-runtime-host build
 ```
 
-已有行为示例与回归：[runtime-host.test.ts](../../tests/runtime-host.test.ts)。完成上述构建后运行：
+Examples of existing behavior and regressions: [runtime-host.test.ts](../../tests/runtime-host.test.ts). After the build above, run:
 
 ```bash
 node scripts/run-tests.mjs tests/runtime-host.test.ts
 ```
 
-阅读测试中的输入与断言，可以看到接入方式、结果和错误分支。
+Read the inputs and assertions in the test to see how to attach, what results come back and the error branches.
 
-## 开发要求
+## Development requirements
 
-- 负责：本机终端（PTY）进程的启动、接入、写入、缩放、结束与有限回放；把程序名解析成要运行的本机文件（终端、插件终端配方、外部会话、官方 CLI 共用这一处）。
-- 不负责：Goal、Session、工作目录、对话谱系、Artifact。
-- 公开入口：`@molis-ai/molis-work-service-runtime-host`（`src/index.ts`，经 `dist` 导出，不深入 `src/` 导入）；合同 `@molis-ai/molis-work-contracts/services/runtime-host`。
-- 依赖：`@molis-ai/molis-work-contracts`；第三方依赖见 `package.json`。方向：只依赖合同与同目录适配端口；不决定业务状态（[包边界规则](../../docs/system/PACKAGE-BOUNDARIES.md)第 1 节）。
-- 不变量：
-  - 终端进程退出后必须清理句柄；`killAll` 结束全部进程；重放缓冲有上限。
-  - 一个面板只认它当前的进程：被 `kill` 停掉或重启时换下的旧进程，之后的输出不进重放、不转给面板，退出也不报告。
-  - 终端环境里的 `MOLIS_WORK_*` 只来自调用方在 `env` 里给的那几个；用户登录 shell 配置里导出的（密钥、存储后端、测试开关等）一律不带进去，每一个终端都是（S-103，`tests/security-invariants-plugin-terminal-launch.test.ts` 的 RAC-2564，登录环境由用例给定，CI 上照样跑）。
-  - 本包与接入它的启动处用 `resolveLocalExecutable(name, searchPath)` 找平台代为启动的本机程序（C-06；本人在终端里自己敲的命令不经它）：绝对路径只认普通可执行文件；裸名只在调用方给的搜索路径的绝对目录里找，`.`、空段与相对段一律跳过；相对路径、带 `/`、`\` 或 NUL 的名字什么也找不到。终端配方与角色本机执行用 `localSearchPath()`（用户工具链、登录 shell 的 PATH、系统路径里的绝对段；它等登录环境读完再算，冷启动后只装在登录 PATH 里的程序也找得到）；外部会话与官方 CLI 用 `hostSearchPath()`（Host 自己的 PATH 在前、`localSearchPath()` 的目录在后；状态读取用不等待的 `hostSearchPathNow()`），`MOLIS_WORK_LOCAL_TOOLS_PATH`（`HOST_SEARCH_PATH_ENV`）钉死它，给隔离试用与测试用。
-  - 启动处共用合同 `platform/local-process` 的一份环境变量名单（C-06），分两组：`launch`（解释器或加载器一启动就执行或加载指定代码：`LD_*`、`DYLD_*`、`NODE_OPTIONS`、`BASH_ENV`、`JAVA_TOOL_OPTIONS`、`PYTHONPATH` 等）调用方不能给、继承来的也去掉；`redirect`（把工具链指到别处的配置、主目录或包装程序：`GIT_CONFIG_*`、`CARGO_HOME`、`RUSTC_WRAPPER`、npm/pnpm 的六个设置、`HOME`/`USERPROFILE`/`APPDATA`/`XDG_*` 主目录与配置目录等）调用方不能给、继承来的是本人设置照传（用户 2026-12-03 定，决定 95、96）。程序要用时才读的搜索路径与设置（`NODE_PATH`、`CLASSPATH`、`JAVA_HOME`、`NODE_EXTRA_CA_CERTS`）两组都不在。终端的登录环境原样带上（用户 2026-12-03 定），只去掉终端的清洁表（宿主应用自己的环境、JavaScript 运行时整族与 C-06 规格第 51 行点名的 `CLAUDE*`、`CODEX_*`、`PNPM_*`、`NODE_EXTRA_CA_CERTS`；后四类只在登录环境一路照传，调用方给的照清洁表去掉）；调用方给的变量两组都拒，调用方给的 `PATH` 只留绝对段。本机 MCP 的声明另按运行时前缀成族拒绝（用户同日定保持整类不让设）。命令与参数平台写死的程序用 `hostChildEnvironment()`（只去掉 `MOLIS_WORK_*`、`*_SECRET` 与 Host 自己读的供应商密钥），命令或变量受调用方影响的用 `inheritableEnvironment()`（再去掉 `launch` 组与相对 `PATH` 段）；各处基础环境见手册「基础环境」表。
-  - 登录 shell 环境在终端宿主建好时于后台读一次，不阻塞 Host；读成功的留到进程结束，读失败（没有 shell、配置太慢、非零退出）不留，下一个终端再读。还没读到时开的终端用最小环境与默认 PATH；`localSearchPath()` 会先等这次读完。
-  - 外部不导入本包 `src/**`；本包也不导入 Web Server 或任何业务 Store。
-- 改动后必跑：`node scripts/run-tests.mjs tests/runtime-host.test.ts tests/desktop-tui.test.ts`
-- 相关手册：[docs/horizontal/runtime-host.md](../../docs/horizontal/runtime-host.md)；通用要求见 [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../docs/system/DEVELOPMENT-REQUIREMENTS.md)。
+- Owns: starting, attaching to, writing to, resizing, ending and limited replay of local terminal (PTY) processes; resolving a program name to the local file to run (terminals, plugin terminal recipes, external sessions and the Molis Work CLI share this one place).
+- Does not own: Goals, Sessions, working folders, conversation lineage, Artifacts.
+- Public entry: `@molis-ai/molis-work-service-runtime-host` (`src/index.ts`, exported through `dist`; do not import into `src/`); contract `@molis-ai/molis-work-contracts/services/runtime-host`.
+- Depends on: `@molis-ai/molis-work-contracts`; for third-party dependencies see `package.json`. Direction: it depends only on the contract and the adapter ports in the same directory, and decides no business state ([package boundary rules](../../docs/system/PACKAGE-BOUNDARIES.md) section 1).
+- Invariants:
+  - After a terminal process exits, its handles must be cleaned up; `killAll` ends every process; the replay buffer has an upper limit.
+  - A panel recognizes only its current process. After an old process is stopped by `kill` or replaced by a restart, its later output does not enter replay, is not forwarded to the panel, and its exit is not reported.
+  - The `MOLIS_WORK_*` variables in a terminal environment come only from the few the caller gives in `env`. Anything exported by the person's login shell configuration (secrets, storage backends, test switches and so on) is never carried in, for every terminal (S-103, RAC-2564 in `tests/security-invariants-plugin-terminal-launch.test.ts`; the test supplies the login environment, so it runs on CI all the same).
+  - This package and the launch sites that use it find local programs the platform starts on the person's behalf with `resolveLocalExecutable(name, searchPath)` (C-06; commands the person types in the terminal themselves do not go through it). An absolute path is accepted only for an ordinary executable file. A bare name is looked up only in the absolute directories of the search path the caller gives; `.`, empty segments and relative segments are always skipped. A relative path, or a name containing `/`, `\` or NUL, finds nothing. Terminal recipes and local role execution use `localSearchPath()` (the absolute segments of the person's toolchains, the login shell's PATH and the system paths; it waits until the login environment has been read, so programs installed only on the login PATH are found after a cold start). External sessions and the Molis Work CLI use `hostSearchPath()` (the Host's own PATH first, then the directories of `localSearchPath()`; status reads use the non-waiting `hostSearchPathNow()`). `MOLIS_WORK_LOCAL_TOOLS_PATH` (`HOST_SEARCH_PATH_ENV`) pins it, for isolated trials and tests.
+  - Launch sites share one list of environment variable names in the contract `platform/local-process` (C-06), in two groups. `launch` (the interpreter or loader executes or loads given code as soon as it starts: `LD_*`, `DYLD_*`, `NODE_OPTIONS`, `BASH_ENV`, `JAVA_TOOL_OPTIONS`, `PYTHONPATH` and so on): the caller cannot set them, and inherited ones are removed. `redirect` (configuration, home directories or wrapper programs that point a toolchain elsewhere: `GIT_CONFIG_*`, `CARGO_HOME`, `RUSTC_WRAPPER`, the six npm/pnpm settings, the `HOME`/`USERPROFILE`/`APPDATA`/`XDG_*` home and config directories and so on): the caller cannot set them, and inherited ones pass through as the person set them (2026-12-03 user rulings in the pre-release contract-changes log; distinct from Decisions 95 and 96 in the roadmap). Search paths and settings that are read only when a program needs them (`NODE_PATH`, `CLASSPATH`, `JAVA_HOME`, `NODE_EXTRA_CA_CERTS`) are in neither group. A terminal's login environment is carried as it is (user decision 2026-12-03); only the terminal's clean list is removed (the host app's own environment, the whole JavaScript runtime family, and `CLAUDE*`, `CODEX_*`, `PNPM_*`, `NODE_EXTRA_CA_CERTS` named on line 51 of the C-06 spec; these last four pass through only along the login environment, and what the caller gives is removed by the clean list). Variables the caller gives are refused in both groups, and a caller-given `PATH` keeps only its absolute segments. A local MCP declaration is refused by runtime prefix as a family (the user ruled the same day to keep the whole class unsettable). Programs whose command and arguments the platform hardcodes use `hostChildEnvironment()` (it removes only `MOLIS_WORK_*`, `*_SECRET` and the model provider keys the Host itself reads). Programs whose command or variables the caller can influence use `inheritableEnvironment()` (which also removes the `launch` group and relative `PATH` segments). For the base environment of each place, see the handbook's "Base environment" table.
+  - The login shell environment is read once in the background when the terminal host is built, and does not block the Host. A successful read is kept until the process ends. A failed read (no shell, a slow configuration, a non-zero exit) is not kept, and the next terminal reads again. A terminal opened before the read finishes uses a minimal environment and the default PATH; `localSearchPath()` first waits for this read to finish.
+  - Nothing outside imports this package's `src/**`; this package imports neither the Web Server nor any business Store.
+- Run after a change: `node scripts/run-tests.mjs tests/runtime-host.test.ts tests/desktop-tui.test.ts`
+- Related handbooks: [docs/horizontal/runtime-host.md](../../docs/horizontal/runtime-host.md); for the general requirements see [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../docs/system/DEVELOPMENT-REQUIREMENTS.md).
 
-## 进一步阅读
+## Further reading
 
-- [职责与接入说明](../../docs/horizontal/runtime-host.md)
-- [架构与当前实现索引](../../docs/SSOT-MATRIX.md)
+- [Responsibilities and integration notes](../../docs/horizontal/runtime-host.md)
+- [Architecture and current implementation index](../../docs/SSOT-MATRIX.md)
 
-
-上述状态用于追踪架构实现范围；当前行为以本包公开入口、调用方和对应测试为准。
+The notes above track the scope of the architecture implementation. Current behavior is defined by this package's public entry, its callers and the matching tests.

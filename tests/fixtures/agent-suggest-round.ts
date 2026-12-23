@@ -59,23 +59,23 @@ export async function suggestRound(t: TestContext, budgets: Partial<typeof DEFAU
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   let adapter = await make(); host.register(adapter);
   const owner = { project_id: "project", plugin_id: "caller", install_id: "i", actor_id: "user" }, directory = { canonical_path: home, realpath_verified: true };
-  const authority = (execution: "read-only" | "workspace-write", hostTools: string[]): AgentStartAuthority => ({ authorizedDirectories: [home],
+  const authority = (execution: "read-only" | "operate", hostTools: string[]): AgentStartAuthority => ({ authorizedDirectories: [home],
     manifest: { roles: [{ role_id: "writer", name: "Writer", execution, prompts: [], host_tools: hostTools }] },
     actions: async () => ({
       discover: async () => available,
       check: async (_ref: ExactActionReference, input: unknown) => {
         counts.checked++;
-        if (typeof (input as { text?: unknown } | null)?.text !== "string") throw new ActionError("actions.input_invalid", "text must be a string");
+        if (typeof (input as { text?: unknown } | null)?.text !== "string") throw new ActionError("actions.input_invalid", "text must be a string", { text_key: "" });
       },
       invoke: async () => { counts.invoked++; return { saved: "ran" }; },
     }) });
-  const session = await adapter.createSession({ ...owner, directory, title: "Suggestions" });
+  const session = await adapter.createSession({ ...owner, title: "Suggestions" });
   return {
     home, queue, host, turns, requests, counts, owner, directory, session, authority,
     get adapter() { return adapter; },
     setAvailable(views: ActionView[]) { available = views; },
-    start: (task: string, execution: "read-only" | "workspace-write" = "workspace-write", hostTools: string[] = ["suggest-action"], action_tools = [refOf(NOTES_WRITE)]) =>
-      host.start("prologue", { ...owner, session, directory, task, role_id: "writer", action_tools }, authority(execution, hostTools)),
+    start: (task: string, execution: "read-only" | "operate" = "operate", hostTools: string[] = ["suggest-action"], action_tools = [refOf(NOTES_WRITE)]) =>
+      host.start("prologue", { ...owner, session, task, role_id: "writer", action_tools }, authority(execution, hostTools)),
     finished: (ref: Parameters<typeof adapter.read>[0]) => until(async () => { const run = await adapter.read(ref); return ["completed", "failed", "cancelled"].includes(run.phase) ? run : undefined; }),
     async reopen() { await adapter.close(); adapter = await make(); },
     async close() { await adapter.close(); await rm(home, { recursive: true, force: true }); },

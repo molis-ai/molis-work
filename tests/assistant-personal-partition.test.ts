@@ -1,5 +1,5 @@
 import type { RoundMaterials } from "../apps/local-host/dist/assistant/assistant-service-shared.js";
-import { runWithLocale } from "../apps/local-host/dist/web-locale.js";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
@@ -8,7 +8,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
-import { AssistantService, AssistantStore, LocalHost, assistantRelatedAction, assistantRoundActions, assistantServiceFor, ensureSystemAgentService, homeConnectorDirectory, installHostUiText, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import {
+  assistantRelatedAction, assistantRoundActions, AssistantService, assistantServiceFor, AssistantStore, ensureSystemAgentService, installHostUiText,
+  LocalHost,
+} from "@molis-ai/molis-work-app-local-host";
+import { homeConnectorDirectory, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import type { PluginActionClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { skillCatalogActions, SKILLS_PERMISSIONS, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import type { AssistantMethod, AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -18,14 +22,14 @@ import { describeObjects } from "../apps/local-host/dist/assistant/assistant-pre
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { composerSourcePlugin, NOTE_KIND } from "./fixtures/composer-plugins.js";
 import { grantPartitionFixture, person, serveHomeRuntime } from "./fixtures/home-runtime.js";
-import { accountQuestion, homeCategoryAccounts } from "../apps/local-host/dist/agent-definitions/skill-connector-categories.js";
+import { accountQuestion, homeCategoryAccounts } from "../apps/local-host/dist/agent-definitions/skill-catalog.js";
 import { workConnectionsKey } from "../apps/local-host/dist/assistant/assistant-work-connections.js";
 import { connectorAssistantModel, untilSetup } from "./fixtures/connector-assistant-model.js";
 import { testProjectReference } from "./fixtures/test-home.js";
 import { LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { personalPartition as personal } from "./fixtures/assistant-partition.js";
 import { reply } from "./fixtures/fixture-replies.js";
-import { answeringEndingReviews } from "./fixtures/ending-review.js";
+import { answeringTitles } from "./fixtures/background-calls.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
@@ -52,7 +56,7 @@ test("an Assistant without a personal-space resolver cannot create unbound work"
 async function fixture(t: TestContext) {
   const home = await mkdtemp(join(tmpdir(), "molis-personal-partition-"));
   const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
-  const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(undefined, text), async () => reply(undefined, "好的。")));
+  const modelEndpoint = await loopbackModel(t, answeringTitles(text => reply(undefined, text), async () => reply(undefined, "好的。")));
   const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "io.molis.work.personal-partition", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
@@ -96,7 +100,7 @@ test("a plugin in the personal space finds the result of a Home work, while the 
     clients.set(context.project_id!, context.services!.actions!);
     return notes.definition.start!(context);
   } }] } });
-  await connectorAssistantModel(t, f.home, () => "完成。", undefined, f.host.configurePersonalPlanning(f.home, withMolisWorkProjectCatalog));
+  await connectorAssistantModel(t, f.home, () => "完成。", f.host.configurePersonalPlanning(f.home, withMolisWorkProjectCatalog));
   const system = ensureSystemAgentService(f.host, f.home);
   const { service } = assistantServiceFor({ localHost: f.host, homeDirectory: f.home, projectReference: testProjectReference(f.host, f.home),
     agentHost: system.agentHost, agentReady: () => system.ready, projectTitle: async () => null, pages: async () => ["home"] });
@@ -122,7 +126,7 @@ test("Home accepts a personal work's account choice after another project is ref
   await connectorAssistantModel(t, f.home, (_body, turn) => turn === 1
     ? { name: "ask-user", input: { why: "Select an account", questions: [{ id: choice.id, type: "choice", prompt: "Which account?",
       options: choice.choices.map(({ label }) => ({ label })) }] } }
-    : "Done.", undefined, f.host.configurePersonalPlanning(f.home, withMolisWorkProjectCatalog));
+    : "Done.", f.host.configurePersonalPlanning(f.home, withMolisWorkProjectCatalog));
   const { work } = await f.web.post<AssistantSendResult>("/api/assistant/send", { text: "Choose an account", request_id: crypto.randomUUID() });
   const path = "/api/assistant/works/" + work.work_id, store = f.host.assistantStore!();
   const { run_id, awaiting_input: [pending] } = await untilSetup(async () =>

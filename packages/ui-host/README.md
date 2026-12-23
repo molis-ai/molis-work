@@ -1,104 +1,99 @@
-# UI 扩展注册与装载
+# UI extension registration and loading
 
-让 Workbench 按 contribution 和 slot 组合 Plugin 界面，并在注册与挂载时检查身份和格式。
+Lets the Workbench compose Plugin UI from contributions and slots, and checks identity and format when a contribution is registered and mounted.
 
-包名：`@molis-ai/molis-work-ui-host`。工作区内部包，通过仓库构建和 Host 装配使用。
+Package name: `@molis-ai/molis-work-ui-host`. It is an internal workspace package, used through the repository build and Host assembly.
 
-## 一次典型调用
+## A typical call
 
-UiHost.register 保存 contribution，render 调用对应渲染器；mount 检查 surface 与目标 slot 的兼容性；mountDeclared 只要 contribution 与 surface，按 surface 声明的 `target_slot_id` 从宿主构造时给的 slot 里取出那一个，再走 mount 的同一套检查，调用方不再自己维护 surface→slot 表（W5-06）。createPluginUiClient 为 Plugin 提供受权限约束的注册接口，以及让自己页面重新读取的 `invalidate()`：宿主给它这次激活的推送函数和「是否仍在运行」，client 检查激活仍有效，有声明视图时再推。
+A plugin submits a description with `UiPageContribution`. The platform fills in the owner from the current install and registers the contribution in `UiHost`. The browser loads the plugin page's module in its own isolated frame and draws it. [Platform-owned parts](../../apps/workbench/src/ui-composition.ts) may register renderers; `mount` checks that the surface is compatible with the target slot, and `mountDeclared` picks the slot from the declared `target_slot_id`. A plugin's `invalidate()` notifies the page to read again only when the activation is valid and views are declared.
 
-## 从哪里读代码
+## Where to read the code
 
-公开入口是 [src/index.ts](src/index.ts)。生产调用使用包名或 package.json 声明的子路径；下列链接用于定位实现，不是深层导入示例。
+The public entry point is [src/index.ts](src/index.ts). Production calls use the package name or the subpaths declared in package.json; the links below help you find the implementation and are not examples of deep imports.
 
-| 文件 | 用途 |
+| File | Purpose |
 | --- | --- |
-| [src/index.ts](src/index.ts) | UiHost 注册、渲染与挂载 |
-| [src/declared-mount-host.ts](src/declared-mount-host.ts) | 外壳的构造器对 UiHost 只要的那一个调用：`mountDeclared`（按 surface 声明的 slot 挂）；「方法→surface」表造渲染方法的构造器在 Goals 页（`plugins/native/goals/src/page/surfaces.ts`），这里不留第二份 |
-| [src/plugin-client.ts](src/plugin-client.ts) | Plugin UI 访问边界 |
-| [src/view-registry.ts](src/view-registry.ts) | 按声明排序的工作台视图。工作台用 `placements(slot)` 同时取原 manifest 输入与放置结果，以便保留不同目录条目的归属。 |
-| [src/text-sources.ts](src/text-sources.ts) | 由宿主按实际激活对象登记和撤回语言读取器。平台词源可共享，插件词源只供该实例使用。 |
-| [src/plugin-directory-words.ts](src/plugin-directory-words.ts) | 从 Manifest 的原文和准确词源投影目录纯文字。工作台接着裁剪显示字段。 |
-| [src/client-lifecycle.ts](src/client-lifecycle.ts) | 浏览器挂载、取消及资源释放，由 Host 注入 |
-| [src/call-id.ts](src/call-id.ts) | 诊断编号（调用编号）给人看的短形式 `shortCallId`：前 8 位，设置页服务端渲染用；怎样显示一个编号归界面，所以不在内核 |
-| [src/request-client.ts](src/request-client.ts) | 浏览器共用请求助手：控制头、一次性键、同源检查、错误形状与诊断编号按钮，由 Host 注入 |
+| [src/index.ts](src/index.ts) | UiHost registration, rendering, mounting (`mountDeclared`), Plugin UI access boundary (`createPluginUiClient`), `shortCallId`, and small UI port types |
+| [src/view-registry.ts](src/view-registry.ts) | Workbench views sorted by declaration (`UiViewRegistry` and directory placement helpers). The workbench uses `placements(slot)` to get the original manifest input and the placement result together, so the owner of different directory entries is kept. |
+| [src/text-sources.ts](src/text-sources.ts) | Locale reader registration by live activation plus plain directory word projection (`pluginNameWords`, `projectDirectoryWords`). |
+| [src/client-lifecycle.ts](src/client-lifecycle.ts) | Browser mounting, cancelling and resource release, injected by the Host |
+| [src/request-client.ts](src/request-client.ts) | The shared browser request helper: control headers, idempotency key, same-origin check, error shape and the diagnostic number button, injected by the Host |
 
-可对照现有调用方 [apps/local-host/src/plugin-executor.ts](../../apps/local-host/src/plugin-executor.ts) 阅读装配方式。
+Read the existing caller [apps/local-host/src/plugin-executor.ts](../../apps/local-host/src/plugin-executor.ts) to see how it is assembled.
 
-## 接入与边界
+## Integration and boundaries
 
-UI Host 不解释 Goal、Feed 或 Artifact 状态。Plugin 客户端的注册释放由 Host 生命周期负责；注册/渲染协议不等于任意 HTML 或脚本都获得隔离执行。
+The UI Host does not interpret Goal, Feed or Artifact state. The Host lifecycle is responsible for releasing the registration of a Plugin client; the registration and rendering protocol does not mean that arbitrary HTML or script gets isolated execution.
 
-工作区依赖见 [package.json](package.json)。界面合同来自 `@molis-ai/molis-work-contracts`，文字引用和词键规则复用 `@molis-ai/molis-work-plugin-sdk/ui`。
+See [package.json](package.json) for workspace dependencies. The UI contracts come from `@molis-ai/molis-work-contracts`, and text references and key rules reuse `@molis-ai/molis-work-plugin-sdk/ui`.
 
-## 浏览器生命周期
+## Browser lifecycle
 
-浏览器 Host 每页实例化一次 `UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT`，向原生插件 factory 注入 `mountPluginClient(root)`。同一根节点重复挂载返回 null；插件必须停止第二次初始化。scope 在 DOM 移除或页面离开时取消请求并释放资源，BFCache 隐藏时暂停可见性资源，恢复时重新读取。
+The workbench instantiates `UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT` and manages mounting per root node. A repeated mount returns null. A plugin in an isolated frame receives `host.root` and `host.scope` in the browser entry point it exports as default. While hidden, visibility resources are paused, and they are read again on demand after the view is shown. When the root node is destroyed or the page is left, requests are cancelled and resources released.
 
-`listen`、`timeout/clearTimeout`、`frame/cancelFrame/nextFrame`、`observe`、`own` 和可取消的 `delay` 归挂载生命周期；`whenVisible(signal => cleanup)` 和 `poll(read, delay, onError)` 归可见性生命周期。隐藏由文档 visibility 与根节点祖先的 `hidden` 合同确定；Host 不把业务内容是否为空当作可见性。
+`listen`, `timeout/clearTimeout`, `frame/cancelFrame/nextFrame`, `observe`, `own` and the cancellable `delay` belong to the mount lifecycle; `whenVisible(signal => cleanup)` and `poll(read, delay, onError)` belong to the visibility lifecycle. A mount is visible when this document is visible, neither the root node nor any ancestor has `hidden`, and the frame it is in is visible. Empty business content does not affect visibility.
 
-请求通过 `scope.fetch` 传递卸载信号；读完 response body 后必须 `scope.assertCurrent(signal)`，再修改状态。可见性查询使用 `whenVisible` 的 signal，写命令保持挂载 signal，离开页面不代表取消服务端任务，更不允许自动重试。SSE 在 `whenVisible` 的 cleanup 里关闭，恢复时先读取服务端状态。一次性键、错误形状和诊断编号归共用请求助手（下一节）；错误文案和放在页面哪里、要不要保留输入仍归各界面。
+Requests pass the unmount signal through `scope.fetch`. After reading the response body, `scope.assertCurrent(signal)` is required before changing any state. A visibility query uses the `whenVisible` signal, and a write command keeps the mount signal. Leaving the page does not cancel a server-side task, and an automatic retry is never allowed. SSE is closed in the `whenVisible` cleanup, and on resume the server state is read first. The idempotency key, the error shape and the diagnostic number belong to the shared request helper (next section); the error wording, where it goes on the page and whether to keep the input still belong to each UI.
 
-已接入 Images、Coding 及子面板、Git 伴随面板和独立 Diff、Host 审查视图、Builder 创作台/Studio 及其记录组件、Shelf 及结果面板。Pages 与灵光在页面被藏起来时用 `whenVisible` 收回空白项；文档关闭则在活跃时通过 `host.view.onClosing` 登记自身的条件撤销动作，由可信宿主发送后撤销页面授权。只是标签页或窗口被藏起来（`document.hidden`）不算离开。同源 iframe 同时观察外层页面的隐藏和移除，避免父视图已离开、内部订阅仍保留。
+Wired in so far: Images, Coding and its sub-panels, the Git companion panel and the standalone Diff, the Host review view, the Builder authoring surface/Studio and its record components, and the Shelf and its result panel. Pages and Lingguang use `whenVisible` to take back blank entries when the page is hidden. When the document closes, while it is active it registers its own conditional revoke action through `host.view.onClosing`, and the trusted Host sends it and then revokes the page grant. A tab or window that is only hidden (`document.hidden`) does not count as leaving. A page that hosts a same-origin child frame installs `FRAME_VISIBILITY_RELAY_SCRIPT` once, and sends `molis:frame-visible` to the child page when visibility changes or the frame loads. The child page accepts the notice only from its same-origin direct parent page, and when the frame is removed it releases the mount through `pagehide`. An opaque `srcdoc` still receives `state` through a `MessagePort`.
 
-## 浏览器请求
+## Browser requests
 
-`createUiRequest`、`createUiFailureView` 和把它们装到页面的 `UI_REQUEST_CLIENT_SCRIPT` 是浏览器向宿主发请求的唯一助手（W3-10）；类型在合同 `@molis-ai/molis-work-contracts/platform/ui`（`UiRequest`）。两个工厂各自独立，用 `toString()` 嵌进页面，所以不引用模块里的任何名字，页面的 `fetch`、origin、令牌、翻译、剪贴板和时钟都从端口传入（`UiRequestPorts`、`UiFailureViewPorts`）。页面预算按字节算（工作台主程序里就有这段），所以页面程序嵌的是去掉编译缩进的工厂源码，工厂里因此不能有跨行的字符串（不写模板字符串），`tests/ui-request-client.test.ts` 守着。页面程序每页只装一次，挂出 `molisWorkRequest`；插件客户端从 W5-04 起经宿主给的 `host.request` 拿到同一个。
+`createUiRequest`, `createUiFailureView` and `UI_REQUEST_CLIENT_SCRIPT`, which installs them in the page, are the only helpers with which a browser sends requests to the Host (W3-10); the type is in the contract `@molis-ai/molis-work-contracts/platform/ui` (`UiRequest`). The two factories are independent of each other and are embedded in the page with `toString()`, so they refer to no name in the module, and the page's `fetch`, origin, token, translation, clipboard and clock are all passed in through ports (`UiRequestPorts`, `UiFailureViewPorts`). The page budget is counted in bytes (the workbench main program has this part), so the page program embeds the factory source with the compiled indentation removed, and a factory therefore must not contain a multi-line string (no template strings); `tests/ui-request-client.test.ts` guards this. The page program is installed once per page and exposes `molisWorkRequest`; `host.request` in an isolated page is forwarded through the parent page.
 
-- 只发本页同源：别的源、别的端口、协议相对地址一律 `ui_host.cross_origin`，不发请求（安全不变量 S-03 的浏览器一侧，`tests/security-invariants-browser-request.test.ts`）。
-- 变更带控制令牌、一次性键和 JSON 类型，读取不带；调用方的 `headers` 盖不掉这三个。每个请求 `cache: "no-store"`，只发一次，不自动重试。
-- 失败是带 `code`、`status`、`callId`、`body` 的普通 `Error`（不是子类）；错误体只认 `{ error, code?, call_id? }`。没有回答时读取报 `ui_host.unreachable`，写入报 `ui_host.outcome_unknown`，都不显示浏览器英文原话。
-- `request.stream(url, { body, signal, scope, onProgress })` 发送一次 POST 并读取 Runtime 的 NDJSON：UTF-8 跨块分行，进度先交给视图，以唯一 result/error 末行收尾。HTTP 失败与 error 行使用相同错误对象，详情保留在 `body.details`；流无末行或中途断开报 `ui_host.outcome_unknown`，格式或末行后的数据报 `ui_host.invalid_response`。每块和每行都检查取消与挂载状态，结束时释放 reader；预览文字不代表已保存。
-- 诊断编号只读错误体里的 `call_id`（宿主只在调用记录里查得到时才写），不读响应头；`show`、`toast` 在错误区域或吐司里加一个「诊断编号 xxxxxxxx」按钮，点一下复制完整编号。显示的短编号是编号的前 8 个字符。
-- 码前缀 `ui_host.*` 归本包：`cross_origin`、`unreachable`、`outcome_unknown`、`invalid_response`、`uncoded`。
+- It sends only to the same origin as this page: another origin, another port or a protocol-relative address always gets `ui_host.cross_origin` and no request is sent (the browser side of security invariant S-03, `tests/security-invariants-browser-request.test.ts`).
+- A page request carries a page proof bound to the session cookie, and a change also carries an idempotency key and a content type. The caller cannot override reserved request headers. Every request uses `cache: "no-store"` and is sent once.
+- A failure is a plain `Error` (not a subclass) with `code`, `status`, `callId` and `body`; the error body is recognized only as `{ error, code?, call_id? }`. When there is no answer, a read reports `ui_host.unreachable` and a write reports `ui_host.outcome_unknown`, and neither shows the browser's own English words.
+- `request.stream(url, { body, signal, scope, onProgress })` sends one POST and reads the Runtime's NDJSON: UTF-8 is split into lines across chunks, progress goes to the view first, and the stream ends with exactly one result/error last line. An HTTP failure and an error line use the same error object, with the details kept in `body.details`; a stream with no last line or one that breaks midway reports `ui_host.outcome_unknown`, and a wrong format or data after the last line reports `ui_host.invalid_response`. Every chunk and every line checks cancellation and mount state, and the reader is released at the end; preview text does not mean it was saved.
+- The diagnostic number is read only from `call_id` in the error body (the Host writes it only when it can be found in the call records), and not from a response header. `show` and `toast` add a "Diagnostic ID xxxxxxxx" button to the error area or the toast, and one click copies the full number. The short number shown is the first 8 characters of the number.
+- The code prefix `ui_host.*` belongs to this package: `cross_origin`, `unreachable`, `outcome_unknown`, `invalid_response`, `uncoded`.
 
-**保留到 W5-04 的两处**（不是兼容层，各有删除条件）：
-- `molisWorkControlHeaders()` 是同一助手只给头的入口，供还没迁的调用方使用（工作台主程序里还没迁的脚本、编进主程序的 Goals 工厂、插件客户端和约 25 个浏览器用例）。它会把令牌加到调用方给的任何地址上，所以「令牌只发同源」只对经助手本身发出的请求成立。删除条件：W5-04 迁完最后一个插件客户端、用例改用 `molisWorkRequest` 之后，若再无调用方就删（W5-04 收尾 PR 决定）。
-- PTY 客户端包（`apps/workbench/src/terminal-client.ts`，只含终端渲染器与页面终端 `src/terminal/page-terminal.ts`，打成 `dist/web/pty-client.js`；Shelf 与 Characters 的终端客户端在各自的客户端包里，PG-053）认证 PTY socket 时自己读页面 meta：它是打包的 TypeScript，不发 HTTP 请求，读不到模板脚本里的全局。删除条件：W5-04 把工作台客户端段落改成打包代码时，从宿主注入的 `request.token()` 取。
+The workbench gets the write request headers from the same helper through `molisWorkControlHeaders()`. A plugin page uses the granted request capability only through ports and cannot get the workbench's credentials.
+The [page terminal](../../apps/workbench/src/terminal/index.ts) connection is managed by the shell. A plugin mounts a terminal view through `host.terminal.mount`.
 
-## 本地开发
+## Local development
 
-以下命令在**仓库根目录**执行，使用 Node.js 24+ 与仓库配置的 pnpm。首次准备运行 `pnpm install --frozen-lockfile` 和 `pnpm build`；之后可单独检查此包。
+Run the following commands in the **repository root**, with Node.js 24+ and the pnpm configured in the repository. For the first setup run `pnpm install --frozen-lockfile` and `pnpm build`; after that you can check this package alone.
 
 ```bash
 pnpm --filter @molis-ai/molis-work-ui-host typecheck
 pnpm --filter @molis-ai/molis-work-ui-host build
 ```
 
-已有行为示例与回归：[workbench-ui-platform.test.ts](../../tests/workbench-ui-platform.test.ts)、[plugin-host-executor.test.ts](../../tests/plugin-host-executor.test.ts)。完成上述构建后运行：
+Existing behavior examples and regressions: [workbench-ui-platform.test.ts](../../tests/workbench-ui-platform.test.ts), [plugin-host-executor.test.ts](../../tests/plugin-host-executor.test.ts). After the build above, run:
 
 ```bash
 node scripts/run-tests.mjs tests/workbench-ui-platform.test.ts tests/plugin-host-executor.test.ts
 ```
 
-阅读测试中的输入与断言，可以看到接入方式、结果和错误分支。
+Read the inputs and assertions in the tests to see how it is wired in, the results and the error branches.
 
-## 开发要求
+## Development requirements
 
-- 负责：UI 贡献、Slot、嵌入、隔离与宿主桥。
-- 不负责：插件产品行为、Module 业务事实。
-- 公开入口：`@molis-ai/molis-work-ui-host`（`src/index.ts`，经 `dist` 导出，不深入 `src/` 导入）；合同 `@molis-ai/molis-work-contracts/platform/ui`。
-- 依赖：`@molis-ai/molis-work-contracts` 与 `@molis-ai/molis-work-plugin-sdk`。遵守[包边界规则](../../docs/system/PACKAGE-BOUNDARIES.md)第 1 节。
-- 不变量：
-  - 挂载前检查 surface 与目标 slot 兼容、身份与格式。
-  - 贡献属于哪个插件由平台填，插件不写：`UiHost.register` 只收 `OwnedUiContribution`（`ownedContribution` 按受信任的 Manifest 合成）；`ui:register` 的声明自带 `plugin_id`（哪怕是自己的）一律 `ui_host.plugin_denied`（PG-098）。
-  - `mountDeclared` 只在宿主自己的 slot 里找 surface 声明的那一个；找不到就拒绝（`ui_host.slot_incompatible`），不退回别的 slot。
-  - 注册与渲染协议不等于任意 HTML 或脚本获得隔离执行。
-  - 插件客户端的注册释放由 Host 生命周期负责；不解释 Goal、Feed、Artifact 状态。
-  - `invalidate(target?)` 只通知本次激活所在的分区。运行中的插件没有声明 `ui.views` 时安静返回，停用后调用仍拒绝（`ui_host.plugin_denied`）。
-  - 请求助手只发本页同源，cookie 配对的页面 CSRF 证明不随它发到别的源；不读取宿主控制令牌；不自动重试；诊断编号只取错误体的 `call_id`。
-- 改动后必跑：`node scripts/run-tests.mjs tests/workbench-ui-platform.test.ts tests/plugin-host-executor.test.ts tests/plugin-declarative-mounting.test.ts tests/ui-client-lifecycle.test.ts tests/ui-request-client.test.ts tests/security-invariants-browser-request.test.ts tests/client-script-undeclared.test.ts tests/ui-request-client-pages.test.ts tests/ui-call-id.test.ts tests/plugin-ui-invalidate.test.ts`
-- 相关手册：[docs/platform/UI-PLATFORM.md](../../docs/platform/UI-PLATFORM.md)、[skills/molis-plugin-dev/ui.md](../../skills/molis-plugin-dev/ui.md)；通用要求见 [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../docs/system/DEVELOPMENT-REQUIREMENTS.md)。
+- Owns: UI contributions, slots, embedding, isolation and the Host bridge.
+- Does not own: plugin product behavior, Module business facts.
+- Public entry: `@molis-ai/molis-work-ui-host` (`src/index.ts`, exported through `dist`, with no deep import into `src/`); contract `@molis-ai/molis-work-contracts/platform/ui`.
+- Depends on: `@molis-ai/molis-work-contracts` and `@molis-ai/molis-work-plugin-sdk`. Follow section 1 of the [package boundary rules](../../docs/system/PACKAGE-BOUNDARIES.md).
+- Invariants:
+  - Before mounting, check that the surface and the target slot are compatible, and check identity and format.
+  - `UiHost.register` accepts only `OwnedUiContribution`. The platform copies the plugin's contribution description and fills in the owner from the trusted Manifest. Only platform-owned parts use `ownedContribution` to keep a draw function. A `ui:register` declaration that carries its own `plugin_id` (even its own) always gets `ui_host.plugin_denied` (PG-098).
+  - `mountDeclared` looks only in the Host's own slots for the one that the surface declares; if it is not found it refuses (`ui_host.slot_incompatible`) and does not fall back to another slot.
+  - The registration and rendering protocol does not mean that arbitrary HTML or script gets isolated execution.
+  - The Host lifecycle is responsible for releasing the registration of a plugin client; it does not interpret Goal, Feed or Artifact state.
+  - `invalidate(target?)` notifies only the partition of this activation. A running plugin that has not declared `ui.views` returns quietly, and a call after it is disabled is still refused (`ui_host.plugin_denied`).
+  - The request helper sends only to the same origin as this page; the cookie-paired page CSRF proof is not sent with it to another origin; it does not read the Host control token; it does not retry automatically; the diagnostic number is taken only from `call_id` in the error body.
+- Run after a change: `node scripts/run-tests.mjs tests/workbench-ui-platform.test.ts tests/plugin-host-executor.test.ts tests/plugin-declarative-mounting.test.ts tests/ui-client-lifecycle.test.ts tests/ui-request-client.test.ts tests/security-invariants-browser-request.test.ts tests/client-script-undeclared.test.ts tests/ui-request-client-pages.test.ts tests/ui-call-id.test.ts tests/plugin-ui-invalidate.test.ts`
+- Related handbooks: [docs/platform/UI-PLATFORM.md](../../docs/platform/UI-PLATFORM.md), [skills/molis-plugin-dev/ui.md](../../skills/molis-plugin-dev/ui.md); for the general requirements see [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../docs/system/DEVELOPMENT-REQUIREMENTS.md).
 
-## 进一步阅读
+## Further reading
 
-- [职责与接入说明](../../docs/platform/UI-PLATFORM.md)
-- [架构与当前实现索引](../../docs/SSOT-MATRIX.md)
+- [Responsibilities and integration notes](../../docs/platform/UI-PLATFORM.md)
+- [Architecture and current implementation index](../../docs/SSOT-MATRIX.md)
 
 
-上述状态用于追踪架构实现范围；当前行为以本包公开入口、调用方和对应测试为准。
+The statuses above track the architecture implementation scope. Current behavior is defined by this package's public entry points, its callers and the matching tests.
 
 Plugin owners register `host.onRefresh` to reread data in their visible mount. The workbench delivers changes over the Home session’s shared event stream. `whenVisible` owns the initial read and its cancellation.
 
-受保护的同源读取可在 `UiRequestInit` 显式设置 `control: true`；请求助手只使用页面拥有的控制 Token，仍移除调用方提供的同名头，且不为 GET 领取一次性写键。普通 GET 默认不附加控制 Token。对应拒绝测试为 `tests/ui-request-client.test.ts` 的 WUA-10 用例。
+A protected same-origin read can set `control: true` explicitly in `UiRequestInit`. The request helper attaches only the page's own session token (`x-molis-work-page-session`) to same-origin requests, strips any caller-supplied header of the same name, never sends the Host control token into the page, refuses cross-origin targets (`ui_host.cross_origin`), and does not claim a one-time write key for GET. A plain GET does not attach `x-molis-work-page-session` by default. The matching test is the WUA-10 case in `tests/ui-request-client.test.ts`.

@@ -1,0 +1,169 @@
+import { homedir } from "node:os";
+import { type ActionCallContext, type ActionDefinition, ActionError, type ActionProviderRegistration, bindActionHandler, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { declaresOnly, pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginPackageExport } from "@molis-ai/molis-work-contracts/services/kit";
+import { SKILL_AUTHORED_PLUGIN_UUIDS } from "@molis-ai/molis-work-contracts/services/skills";
+import { completeContentPackagePayload } from "@molis-ai/molis-work-plugin-sdk";
+import { offeredCapabilities } from "@molis-ai/molis-work-plugin-runtime";
+import type { LocalPermissionService } from "@molis-ai/molis-work-service-permissions";
+import { projectDirectoryWords } from "@molis-ai/molis-work-ui-host";
+import { homeAgentDefinitions } from "./agent-definitions/instructions.js";
+import { activeScopeSkillScenes, skillModel } from "./agent-definitions/skill-catalog-host.js";
+import { SKILL_DRAFT } from "./agent-definitions/system-prompts.js";
+import { holdAssetEditPermission, hostAssetEditPermission } from "./board-permission.js";
+import { bundledPackagesDirectory } from "./bundled-packages.js";
+import { capabilityOffered, homeInstallationDirectory, installedProjectPlugins } from "./effective-plugin-manifests.js";
+import { HomeConsentLedger } from "./home-plugin-store.js";
+import { homePermissionServiceNow } from "./home-side.js";
+import { type HostCompleteText, textModelAvailability } from "./host-complete-text.js";
+import { observeHostTextUsage } from "./host-complete-text.js";
+import { hasPackage } from "./installed-release.js";
+import { homeIntegrationRegistry, integrationRegistryFor } from "./integration-registry.js";
+import { pluginKitHeaders, pluginsKitReport } from "./kit-actions.js";
+import { skillAudienceActive } from "./plugin-scenes.js";
+import { activePermissionService, hasInheritablePredecessorGrants, inheritPredecessorGrants, recordInstallConsent } from "./permission-host.js";
+import { PLUGIN_INSTALL_PROVIDER_ID, PLUGIN_INSTALL_READ, pluginInstallDefinitions, pluginInstallHandlers, type SkillAuthoring } from "./plugin-install-actions.js";
+import { PluginInstallService } from "./plugin-install-service.js";
+import { PluginPackageStore } from "./plugin-package-store.js";
+import { controlPackageInProject, installationPresentationCatalog, installedHomePlugins, installedPluginsInProject, installPackageInProject, personalSpacePlugins, type ProjectPluginHost, reloadInstalledPackageInProject, repairInstalledPackage } from "./project-plugin-ports.js";
+import { scopeInstallations } from "./scope-installations.js";
+import { declarationText, directoryWordResolver } from "./ui-text-provider.js";
+import { draftSkill, SkillAuthoringService } from "./skill-authoring.js";
+import { localSkillScan, type SkillImportPorts, SkillImportService } from "./skill-authoring.js";
+
+// 「导出这个包」's package part (specs/capability-pack/contract-design.md §4.9): the plugin install service hands out a content package
+// exactly as it kept it from the install. It never re-signs, so a third party's package keeps its signer and this Home's keeps its own.
+
+const text = { type: "string", minLength: 1, maxLength: 200 } as const;
+
+const exportInput = { type: "object", properties: { install_id: text }, required: ["install_id"] } as const;
+
+export const pluginPackageExport: ActionDefinition<InferActionInput<typeof exportInput>, PluginPackageExport> = {
+  capability_id: "plugins.package.export", operation: "query",
+  action: { audiences: ["user"], subject_kinds: [], scope: "project", kind: "query", effect: "read", permissions: [PLUGIN_INSTALL_READ],
+    title: "导出插件的内容包", description: "把一个装着的内容包（只有声明、不带运行代码）原样交出：安装时本人确认并留存的那份包文本。带运行代码的插件包和读不到或内容不符的包导不出。只给本人。",
+    input_schema: exportInput,
+    output_schema: { type: "object", required: ["plugin_id", "filename", "media_type", "content"], properties: {
+      plugin_id: text, filename: text, media_type: { const: "application/json" }, content: { type: "string" } } } },
+};
+
+/** The kept package of one installation the call reaches. */
+export async function exportPluginPackage(home: string, source: ProjectPluginHost, caller: ActionCallContext, installId: string): Promise<PluginPackageExport> {
+  const { installations } = await scopeInstallations(source, caller);
+  const install = installations.find(row => row.record.install_id === installId);
+  if (!install) throw pluginErrors.export_unavailable("Plugin installation not found", { key: "workbench.installed-plugin.not-found" }, { reason: "package_missing" });
+  const { record, manifest } = install;
+  // The same answer for every plugin (129-6 ⑤a): a code package, preinstalled or installed by the person, is not exported; neither is a platform part.
+  // The kit's and the Skill catalog's flag follow this rule (`exportablePackage`): `keptText` refuses a package the release lists.
+  if (!manifest || !declaresOnly(manifest)) throw pluginErrors.export_unavailable("Export requires a content-only package", { key: "workbench.plugin-package.error.content-only" }, { reason: "not_content_package" });
+  let content: string;
+  try { content = new PluginPackageStore(home).keptText(record.plugin_id, record.package_digest); }
+  catch { throw pluginErrors.export_unavailable("Stored package is unreadable or does not match the installation", { key: "workbench.plugin-package.error.export-failed" }, { reason: "package_missing" }); }
+  return { plugin_id: record.plugin_id,
+    filename: `${record.plugin_id}.json`, media_type: "application/json", content };
+}
+
+export const pluginPackageExportHandler = (home: string, source: ProjectPluginHost) =>
+  bindActionHandler(pluginPackageExport, (input, caller) => exportPluginPackage(home, source, caller, input.install_id));
+
+const LOCAL_PUBLISHER_ID = "molis-home";
+/** The Host's own provider of installing a plugin from a package, and of importing Skills as one; it grants nothing to a plugin. */
+export function pluginInstallProvider(service: PluginInstallService, imports?: SkillImportService, authoring?: SkillAuthoring): ActionProviderRegistration {
+  const definitions = pluginInstallDefinitions(imports, authoring), handlers = pluginInstallHandlers(service, imports, authoring);
+  return { provider: { provider_id: PLUGIN_INSTALL_PROVIDER_ID, title: "插件的安装", title_text: { owner: "workbench", key: "workbench.provider.plugin-install" }, kind: "system" }, definitions, handlers };
+}
+
+/** Read the selected local Skills and install the confirmed content package in this Home. */
+export function skillImportFor(home: string, source: ProjectPluginHost, install: PluginInstallService, userHome = homedir()): SkillImportService {
+  return new SkillImportService({ ...skillPackagePorts(home, source, install), scan: localSkillScan(userHome) });
+}
+
+/** What making and installing a package of Skills needs of this Home: shared by importing Skills and by writing one's own. */
+function skillPackagePorts(home: string, source: ProjectPluginHost, install: PluginInstallService): Omit<SkillImportPorts, "scan"> {
+  const packages = new PluginPackageStore(home);
+  return { install,
+    retainedOf: pluginId => packages.releasesOf(pluginId),
+    preview: (input, who, caller) => install.preview({ bundle: { payload: completeContentPackagePayload(input, { publisher_id: LOCAL_PUBLISHER_ID }) } }, who, caller),
+    installed: async (pluginId, scope, projectId) => {
+      const rows = scope === "home" ? installedHomePlugins(home) : await installedPluginsInProject(source, projectId);
+      const row = rows.find(({ record }) => record.plugin_id === pluginId && record.state !== "uninstalled" && hasPackage(record));
+      return row && packages.installed(row.record).packaged;
+    },
+    activeScenes: (scope, projectId, locale) => activeScopeSkillScenes(source, scope === "home" ? null : projectId, locale) };
+}
+
+/**
+ * Writing Skills of one's own over the Home (batch 41): the same package ports as an import, taking the package off through the
+ * install service, and the configured text model for a draft (`completion`: the Host's injected one, `null` for none, absent for the
+ * person's configured model).
+ */
+export function skillAuthoringFor(home: string, source: ProjectPluginHost, install: PluginInstallService,
+  completion?: HostCompleteText | null, permissions?: UnifiedPermissionService): SkillAuthoring {
+  const model = () => skillModel(home, completion);
+  return {
+    service: new SkillAuthoringService({ ...skillPackagePorts(home, source, install),
+      // The personal pack is the Home's one installation, a member of every partition (user decision 2026-11-28): it comes off at the
+      // partition's door like the project's pack, and the uninstall applies in every partition.
+      uninstall: async (scope, who, caller) => {
+        await install.control({ action: "uninstall", plugin_id: SKILL_AUTHORED_PLUGIN_UUIDS[scope], keep_data: false }, who, caller);
+      },
+      mayEdit: (skillId, caller) => hostAssetEditPermission(permissions ?? activePermissionService(home) ?? homePermissionServiceNow(home), "skill")(skillId, caller),
+      holdEdit: (skillId, caller) => holdAssetEditPermission(permissions ?? activePermissionService(home) ?? homePermissionServiceNow(home), "skill")(skillId, caller),
+      }),
+    cases: homeAgentDefinitions(home).skillCases,
+    draft: async (intent, caller) => {
+      const scenes = await activeScopeSkillScenes(source, caller.project_id, caller.locale);
+      return draftSkill(intent, model(), { signal: caller.signal, beforeDispatch: caller.beforeEffect, onReceipt: observeHostTextUsage(home, caller, SKILL_DRAFT.prompt_id) },
+        appliesTo => skillAudienceActive(appliesTo, scenes));
+    },
+    draftAvailability: () => textModelAvailability(model),
+  };
+}
+
+/** The install provider over the Home: its ledger, its kept packages, and the project the plugin is installed in. */
+export function pluginInstallProviderFor(home: string, source: ProjectPluginHost,
+  completion: HostCompleteText | null | undefined, systemSkillsDirectory: string | undefined,
+  permissions: LocalPermissionService): ActionProviderRegistration {
+  const service = pluginInstallServiceFor(home, source, permissions);
+  const provider = pluginInstallProvider(service, skillImportFor(home, source, service), skillAuthoringFor(home, source, service, completion, permissions));
+  // The AI kit's pack headers and a content package's export come from the install records and packages this provider owns (§4.6, §4.9).
+  return { ...provider, definitions: [...provider.definitions, pluginsKitReport, pluginPackageExport],
+    handlers: [...provider.handlers, bindActionHandler(pluginsKitReport, (_input, caller) => pluginKitHeaders(home, source, caller, systemSkillsDirectory)), pluginPackageExportHandler(home, source)] };
+}
+
+function pluginInstallServiceFor(home: string, source: ProjectPluginHost, permissions: LocalPermissionService): PluginInstallService {
+  const packages = new PluginPackageStore(home);
+  return new PluginInstallService({ activeSkillScenes: (projectId, locale) => activeScopeSkillScenes(source, projectId, locale), skillStates: (scope, install) => new Map([...homeAgentDefinitions(home).skills.effectiveSettings(scope).values()].filter(row => row.install_id === install).map(row => [row.skill_id, row.state])), ledger: new HomeConsentLedger(home), packages,
+    recordInstallConsent: (manifest, projectId, caller) => recordInstallConsent(permissions, manifest, projectId, caller),
+    predecessorInfo: async (manifest, projectId) => {
+      const oldUuid = manifest.supersedes!;
+      const name = homeInstallationDirectory(home).get(oldUuid)?.manifest?.name ?? null;
+      const can_inherit_grants = await hasInheritablePredecessorGrants(permissions, manifest, { principal: { kind: "human", entry: "workbench" }, project_id: projectId });
+      return { name, can_inherit_grants };
+    },
+    inheritPredecessorGrants: (manifest, _projectId, caller) => inheritPredecessorGrants(permissions, manifest, caller),
+    installInProject: (projectId, release, check, complete, beforeInstall) => installPackageInProject(source, projectId, release, check, complete, beforeInstall),
+    reloadInstalled: (projectId, pluginId) => reloadInstalledPackageInProject(source, projectId, pluginId),
+    presentationCatalog: projectId => installationPresentationCatalog(source, projectId),
+    assertIntegrationsFree: async manifest => (await homeIntegrationRegistry(home)).assertFree(manifest),
+    integrationHolder: manifest => {
+      try { integrationRegistryFor(home).assertFree(manifest); return undefined; }
+      catch (error) { const holder = error instanceof ActionError ? error.details?.holder : undefined; return typeof holder === "string" ? holder : undefined; }
+    },
+    installed: (projectId, keptFor) => installedPluginsInProject(source, projectId, keptFor),
+    offers: (projectId, { capability_id }, pluginId) => {
+      const project = source.host.projects().find(row => row.project_id === projectId);
+      return project !== undefined && capabilityOffered(projectId, home, capability_id, pluginId, reference => source.host.client(project).availability(reference).available);
+    },
+    offeredWhenOn: (capabilityId, pluginId) => {
+      const entry = installedProjectPlugins(home).find(({ plugin_id, manifest }) => plugin_id !== pluginId && manifest && offeredCapabilities(manifest).has(capabilityId));
+      return entry?.manifest && projectDirectoryWords(entry.manifest, directoryWordResolver(declarationText(entry, home))).name;
+    },
+    repair: (input, caller) => repairInstalledPackage(source, input, caller),
+    control: (projectId, input) => controlPackageInProject(source, projectId, input),
+    homeInstalled: async keptFor => installedHomePlugins(home, keptFor),
+    personalSpaceInstalled: () => personalSpacePlugins(source),
+    bundledDirectory: source.options.bundledPluginsDirectory ?? bundledPackagesDirectory(),
+    });
+}

@@ -4,7 +4,8 @@ import path from "node:path";
 import type { Socket } from "node:net";
 import { fileURLToPath } from "node:url";
 import { createDesktopWebHost } from "@molis-ai/molis-work-app-desktop";
-import { DEFAULT_WEB_LOCALE, prepareDesktopHome, finishMcpWebStartup, HOST_CANDIDATE_PORTS, HOST_PORT_SPAN, hostLog, installHostUiText, isLoopbackPortAvailable, lastUsedLocale, reportMcpWebStartupFailure, reportSqliteVersion, resolveConfiguredHome, selectAvailableHostPort, watchMcpWebStartup } from "@molis-ai/molis-work-app-local-host";
+import { DEFAULT_WEB_LOCALE, finishMcpWebStartup, HOST_CANDIDATE_PORTS, HOST_PORT_SPAN, hostInstaller, installHostUiText, isLoopbackPortAvailable, lastUsedLocale, reportMcpWebStartupFailure, reportSqliteVersion, resolveConfiguredHome, selectAvailableHostPort, watchMcpWebStartup } from "@molis-ai/molis-work-app-local-host";
+import { hostLog } from "@molis-ai/molis-work-host-base";
 import { say, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { LOOPBACK_BIND_HOST, loopbackOrigin } from "@molis-ai/molis-work-contracts/platform/loopback";
 export type { WebServerOptions } from "@molis-ai/molis-work-app-local-host";
@@ -73,7 +74,7 @@ if (isMain) {
     const mcpStartup = process.env.MOLIS_WORK_MCP_WEB_STARTUP === "1";
     if (mcpStartup && (!homeArgument || !Number.isInteger(port) || port < 1 || port > 65535)) throw new Error(words.invalidMcpConfig);
     if (homeArgument && process.env.MOLIS_WORK_DESKTOP_PID && args.includes("--desktop-bootstrap")) {
-      await prepareDesktopHome(home);
+      await hostInstaller.prepareDesktopHome(home);
     }
     const server = createMolisWorkWebServer({
       ...(homeArgument ? { homeDirectory: path.resolve(homeArgument) } : {}),

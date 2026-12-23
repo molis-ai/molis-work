@@ -401,6 +401,7 @@ test("S-sessions-recheck-before-return 2: disabling a connector or switching its
 
     let connEnabled = true;
     let accountSwitched = false;
+    const switched = sessionSourceFailure("account_changed", "CLI account changed", false);
     const base = createHostSessionsPorts(homeDir, () => undefined, () => {}, { homeRoot: userHome, env: {} });
     const ports: SessionsPorts = {
       ...base,
@@ -411,9 +412,7 @@ test("S-sessions-recheck-before-return 2: disabling a connector or switching its
         current: id => (id === "conn-1" ? { enabled: connEnabled } : null),
         request: async () => ({ status: 404, headers: {}, body: "" }),
         command: async (_connId, _entry, argv) => {
-          if (accountSwitched) {
-            throw sessionSourceFailure("account_changed", "GitHub CLI 当前登录账号已变为另一账号", false);
-          }
+          if (accountSwitched) throw switched;
           if (argv.includes("list")) {
             return { exit_code: 0, stderr: "", stdout: JSON.stringify([{ id: "task-9", name: "Remote task", state: "completed", updatedAt: "2026-11-10T03:00:00Z" }]) };
           }
@@ -438,7 +437,14 @@ test("S-sessions-recheck-before-return 2: disabling a connector or switching its
       accountSwitched = true;
       await assert.rejects(
         () => svc.historyRead({ session_key: remoteKey }, PERSON),
-        (err: unknown) => err instanceof ActionError && err.code === "sessions.needs_login",
+        (err: unknown) => {
+          assert.ok(err instanceof ActionError);
+          assert.equal(err, switched);
+          assert.equal(err.code, "sessions.needs_login");
+          assert.equal(err.text_key, "workbench.sessions.reason-account-changed");
+          assert.deepEqual(err.details, { failure_kind: "account_changed", retryable: false });
+          return true;
+        },
       );
       const afterSwitch = await svc.list({ view: "all" }, PERSON);
       const copilotSrc = afterSwitch.sources.find(s => s.entry_id === "copilot-coding-agent")!;
@@ -451,7 +457,8 @@ test("S-sessions-recheck-before-return 2: disabling a connector or switching its
       assert.equal((await svc.list({ view: "all" }, PERSON)).sessions.length, 0);
       await assert.rejects(
         () => svc.historyRead({ session_key: remoteKey }, PERSON),
-        (err: unknown) => err instanceof ActionError && err.code === "sessions.needs_login",
+        (err: unknown) => err instanceof ActionError && err.code === "sessions.needs_login"
+          && err.text_key === "workbench.sessions.error.login-required",
       );
     } finally {
       svc.close();
@@ -494,7 +501,6 @@ test("S-sessions-untrusted-text 1: prompt-injection, HTML, script and tool paylo
       projects: { read: async op => op(snapshot) },
       directories: { identify: p => identifySessionDirectory(p, { homeDir: userHome }) },
       suggester: {
-        promptFingerprint: () => "1",
         suggest: async input => {
           capturedSuggestTitle = input.groups[0]?.titles[0] ?? "";
           capturedSuggestOpening = input.groups[0]?.opening[0] ?? "";
@@ -631,6 +637,8 @@ test("S-sessions-person-decides 1: plugins, workflows, MCP, project agents and d
 
       for (const caller of nonPersonCallers) {
         await assert.rejects(() => svc.scopeRead({}, caller), (e: unknown) => e instanceof ActionError && e.code === "actions.forbidden");
+        await assert.rejects(() => svc.follows.read({ session_key: reportedKey }, caller), { code: "actions.forbidden" });
+        await assert.rejects(() => svc.follows.set({ session_key: reportedKey, follow: true }, caller), { code: "actions.forbidden" });
         await assert.rejects(() => svc.scopeSet({ sources: [] }, caller), (e: unknown) => e instanceof ActionError && e.code === "actions.forbidden");
         await assert.rejects(() => svc.projectAiReadSet({ allowed: true }, caller), (e: unknown) => e instanceof ActionError && e.code === "actions.forbidden");
         await assert.rejects(() => svc.attributionSet({ session_key: reportedKey, decision: { kind: "project", project_id: "proj-1" } }, caller), (e: unknown) => e instanceof ActionError && e.code === "actions.forbidden");
@@ -682,7 +690,6 @@ test("S-sessions-person-decides 2: model attribution suggestions never write ses
       projects: { read: async op => op(snapshot) },
       directories: { identify: p => identifySessionDirectory(p, { homeDir: userHome }) },
       suggester: {
-        promptFingerprint: () => "1",
         suggest: async () => ({
           items: [{ group: 0, project: 0, alternatives: [], reason: "Matches Roadmap", evidence: [{ kind: "title", text: "Build roadmap" }] }],
         }),
@@ -709,11 +716,10 @@ test("S-sessions-person-decides 2: model attribution suggestions never write ses
 
       // Only after person calls `attributionSet` does it enter `proj-1`!
       const filed = await svc.attributionSet(
-        { session_key: key, decision: { kind: "project", project_id: "proj-1", suggestion_accepted: true } },
+        { session_key: key, decision: { kind: "project", project_id: "proj-1" } },
         PERSON,
       );
-      assert.equal(filed.attribution.state, "confirmed");
-      assert.equal(filed.attribution.state === "confirmed" ? filed.attribution.basis : undefined, "suggestion_accepted");
+      assert.equal(filed.attribution.state, "manual");
       assert.equal((await svc.list({ view: "project" }, agentCaller)).sessions.length, 1);
     } finally {
       svc.close();
@@ -787,7 +793,7 @@ test("S-sessions-person-decides 5: plugins with knowledge:read cannot proxy-read
     const listed = await projectClient.invoke(pluginCaller, { ...knowledgeActions.list, provider_id: KNOWLEDGE_PROVIDER_ID }, {}) as { pieces: Array<{ subject: { kind: string } }> };
     assert.equal(listed.pieces.some(p => p.subject.kind === "external_session"), false);
 
-    for (const [rev, allowAi] of [[0, false], [0, true]] as const) {
+    for (const allowAi of [false, true] as const) {
       if (allowAi) {
         await svc.projectAiReadSet({ allowed: true }, { ...PERSON, project_id: proj.project_id });
       }
@@ -939,7 +945,7 @@ test("S-sessions-recheck-before-return 3: unlinking a root-exact workspace direc
       // Steady-state calls after discovery hit the in-memory workspace cache + `dir_*` rows with zero disk `identify()` calls.
       identifyCalls = 0;
       const beforeList = await svc.list({ view: "all" }, PERSON);
-      assert.equal(beforeList.sessions[0]?.attribution.state, "automatic");
+      assert.equal(beforeList.sessions[0]?.attribution.state, "auto");
       const exactKey = beforeList.sessions[0]!.session_key;
       const agentHist = await svc.historyRead({ session_key: exactKey }, agentCaller);
       assert.equal(agentHist.entries.length, 1);
@@ -953,12 +959,9 @@ test("S-sessions-recheck-before-return 3: unlinking a root-exact workspace direc
       );
       assert.equal(identifyCalls, 0, "tail check detects unlinked root-exact workspace with zero disk identify calls");
 
-      // Subsequent person `list` re-evaluates `dir_*` row to `unfiled` (`relation_gone`) and AI `list` sees 0 sessions.
+      // Subsequent person `list` re-evaluates `dir_*` row to `unfiled` and AI `list` sees 0 sessions.
       const afterUnlink = await svc.list({ view: "all" }, PERSON);
       assert.equal(afterUnlink.sessions[0]?.attribution.state, "unfiled");
-      if (afterUnlink.sessions[0]?.attribution.state === "unfiled") {
-        assert.equal(afterUnlink.sessions[0].attribution.reason, "relation_gone");
-      }
       assert.equal((await svc.list({ view: "project" }, agentCaller)).sessions.length, 0);
     } finally {
       svc.close();
@@ -1007,7 +1010,22 @@ test("P0-07 F-wb2-02 scope-sheet toggling an already-allowed project switch send
     let html = "";
     const note = {
       dataset: {} as Record<string, string>,
+      textContent: "",
       retryButton: null as MockRetryButton | null,
+      setAttribute() {},
+      append(...nodes: Array<unknown>) {
+        for (const item of nodes) {
+          if (item && typeof item === "object" && "dataset" in item) {
+            const ds = (item as { dataset: Record<string, string> }).dataset;
+            if (ds.permitRetry && ds.permitWant) {
+              note.retryButton = {
+                dataset: { permitRetry: ds.permitRetry, permitWant: ds.permitWant },
+                closest(selector: string) { return selector === "[data-permit-retry]" ? this : null; },
+              };
+            }
+          }
+        }
+      },
       get innerHTML() { return html; },
       set innerHTML(next: string) {
         html = next;
@@ -1066,6 +1084,9 @@ test("P0-07 F-wb2-02 scope-sheet toggling an already-allowed project switch send
 
   const dlg = {
     open: false,
+    ownerDocument: {
+      createElement: () => ({ type: "", className: "", dataset: {} as Record<string, string>, textContent: "" }),
+    },
     showModal() { this.open = true; },
     close() { this.open = false; },
     addEventListener(type: string, fn: Listener) {
@@ -1095,7 +1116,7 @@ test("P0-07 F-wb2-02 scope-sheet toggling an already-allowed project switch send
   const requests: Array<{ url: string; method?: string; body?: unknown }> = [];
   let failNextSet = false;
   let serverRevision = 3;
-  const mockRequest = async (url: string, options?: { method?: string; body?: unknown }) => {
+  const mockRequest = Object.assign(async (url: string, options?: { method?: string; body?: unknown }) => {
     requests.push({ url, method: options?.method, body: options?.body });
     if (url.includes("/api/sessions/scope")) {
       return {
@@ -1127,7 +1148,12 @@ test("P0-07 F-wb2-02 scope-sheet toggling an already-allowed project switch send
       };
     }
     throw new Error(`Unexpected request: ${url}`);
-  };
+  }, {
+    text: (error: unknown, fallback?: string) => (error instanceof Error && error.message ? error.message : (fallback ?? "")),
+    show: (el: { textContent: string }, error: unknown, fallback?: string) => {
+      el.textContent = error instanceof Error && error.message ? error.message : (fallback ?? "");
+    },
+  });
 
   const tFn = Object.assign((key: string) => key, { text: (key: string) => key });
   const context = vm.createContext({
@@ -1226,6 +1252,7 @@ test("ARCV-14 S-sessions-read-roots 4 F-horiz-runtime-43: switching CODEX_HOME o
       projects: { read: async op => op(EMPTY_SNAPSHOT) },
       directories: { identify: () => null },
       protocols: {
+        codexThreadMessageIds: async () => new Set<string>(),
         codexThreadList: async r => {
           listRoots.push(r);
           return {
@@ -1290,6 +1317,7 @@ test("ARCV-14 S-sessions-read-roots 4 F-horiz-runtime-43: switching CODEX_HOME o
       projects: { read: async op => op(EMPTY_SNAPSHOT) },
       directories: { identify: () => null },
       protocols: {
+        codexThreadMessageIds: async () => new Set<string>(),
         codexThreadList: async r => {
           listRoots.push(r);
           return { threads: [], next_cursor: null };
@@ -1440,7 +1468,6 @@ test("S-sessions-untrusted-text 3: attribution suggest redacts secrets in the wh
       projects: { read: async op => op(snapshot) },
       directories: { identify: p => identifySessionDirectory(p, { homeDir: userHome }) },
       suggester: {
-        promptFingerprint: () => "1",
         suggest: async input => {
           capturedOpening = input.groups[0]?.opening[0] ?? "";
           capturedProject = input.projects[0]?.name ?? "";
@@ -1538,8 +1565,7 @@ test("S-sessions-untrusted-text 4: the person reads a long message whole, while 
       directories: { identify: p => identifySessionDirectory(p, { homeDir: userHome }) },
     });
     try {
-      const s0 = await svc.scopeRead({}, PERSON);
-      await svc.scopeSet({ expected_revision: s0.scope_revision, sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] }, PERSON);
+      await svc.scopeSet({ sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] }, PERSON);
       await svc.waitForDiscoveryIdle();
       await svc.projectAiReadSet({ allowed: true }, { ...PERSON, project_id: "proj-1" });
       const key = (await svc.list({ view: "project" }, AI_READER)).sessions[0]!.session_key;
@@ -1658,12 +1684,14 @@ process.stdin.on("data", chunk => {
     await chmod(fakeCodex, 0o755);
     const codexRpc = createHostCodexProtocolsPort({ homeRoot: userHome, sourceEnv: {}, resolveBinary: async () => ({ binary: fakeCodex, env: {} }) });
 
+    assert.ok(codexRpc);
     const base = createHostSessionsPorts(homeDir, () => undefined, () => {}, { homeRoot: userHome, env: { CODEX_HOME: codexDir } });
     const svc = new SessionsService(homeDir, {
       ...base,
       projects: { read: async op => op(filedProjectSnapshot(wsDir)) },
       directories: { identify: p => identifySessionDirectory(p, { homeDir: userHome }) },
       protocols: {
+        codexThreadMessageIds: async () => new Set<string>(),
         codexThreadList: async () => ({
           threads: [{ id: "codex-long-1", title: "Long", cwd: wsDir, updated_at: "2026-11-10T08:00:00Z", activity: "idle", parent_thread_id: null }],
           next_cursor: null,
@@ -1672,8 +1700,7 @@ process.stdin.on("data", chunk => {
       },
     });
     try {
-      const s0 = await svc.scopeRead({}, PERSON);
-      await svc.scopeSet({ expected_revision: s0.scope_revision, sources: [{ entry_id: "codex", allowed: true, directories: { mode: "all" } }] }, PERSON);
+      await svc.scopeSet({ sources: [{ entry_id: "codex", allowed: true, directories: { mode: "all" } }] }, PERSON);
       await svc.waitForDiscoveryIdle();
       await svc.projectAiReadSet({ allowed: true }, { ...PERSON, project_id: "proj-1" });
       const key = (await svc.list({ view: "project" }, AI_READER)).sessions[0]!.session_key;
@@ -1861,7 +1888,6 @@ test("P0-03 & P1-25 sessions enforce isDirectHuman, redact >64KiB JSON & boundar
         },
       },
       suggester: {
-        promptFingerprint: () => "p1-25-test",
         suggest: async (input, _signal, beforeDispatch) => {
           await beforeDispatch?.();
           return { items: input.groups.map(group => ({ group: group.ref, project: 0, alternatives: [], reason: "match", evidence: [] })) };
@@ -1878,7 +1904,7 @@ test("P0-03 & P1-25 sessions enforce isDirectHuman, redact >64KiB JSON & boundar
       directories: { identify: p => identifySessionDirectory(p, { homeDir: userHome }) },
     });
     const agentCaller: ActionCallContext = { actor_id: "agent:prologue", project_id: "proj-1", audience: "agent", principal: { kind: "assistant" }, permissions: [] };
-    const sceneCaller: ActionCallContext = { ...PERSON, project_id: "proj-1", scene_binding: { scene_id: "s1", binding_id: "b1" } };
+    const judgmentCaller: ActionCallContext = { ...PERSON, project_id: "proj-1", judgment_use: { use_id: "s1" } };
     const pluginPageCaller: ActionCallContext = { ...PERSON, project_id: "proj-1", principal: { kind: "plugin", plugin_uuid: UNNAMED_TEST_PLUGIN } };
     try {
       await svc.scopeSet({
@@ -1896,17 +1922,17 @@ test("P0-03 & P1-25 sessions enforce isDirectHuman, redact >64KiB JSON & boundar
       const piKey = personList.sessions.find(s => s.tool.entry_id === "pi-agent")!.session_key;
       const geminiKey = personList.sessions.find(s => s.tool.entry_id === "gemini-cli")!.session_key;
 
-      // 1. P0-03: scene_binding & non-human principal on user audience are refused on personal-only ops and require project AI read permit.
-      for (const indirect of [sceneCaller, pluginPageCaller]) {
+      // 1. P0-03: judgment_use & non-human principal on user audience are refused on personal-only ops and require project AI read permit.
+      for (const indirect of [judgmentCaller, pluginPageCaller]) {
         await assert.rejects(() => svc.scopeRead({}, indirect), (err: unknown) => err instanceof ActionError && err.code === "actions.forbidden");
         await assert.rejects(() => svc.list({ view: "all" }, indirect), (err: unknown) => err instanceof ActionError && err.code === "actions.forbidden");
         await assert.rejects(() => svc.historyRead({ session_key: claudeKey }, indirect), (err: unknown) => err instanceof ActionError && err.code === "sessions.project_ai_read_off");
       }
 
-      // Enable project AI read and verify BOTH sceneCaller and agentCaller receive redacted, <=64KiB entries for both claude-code and pi-agent.
+      // Enable project AI read and verify BOTH judgmentCaller and agentCaller receive redacted, <=64KiB entries for both claude-code and pi-agent.
       await svc.projectAiReadSet({ allowed: true }, { ...PERSON, project_id: "proj-1" });
       for (const [label, key] of [["claude-code", claudeKey], ["pi-agent", piKey]] as const) {
-        for (const [who, caller] of [["agent", agentCaller], ["scene_binding", sceneCaller], ["plugin-page", pluginPageCaller]] as const) {
+        for (const [who, caller] of [["agent", agentCaller], ["judgment_use", judgmentCaller], ["plugin-page", pluginPageCaller]] as const) {
           const hist = await svc.historyRead({ session_key: key }, caller);
           const step = hist.entries.find(e => e.role === "tool_step");
           assert.ok(step, `${label}/${who}: tool_step entry present`);
@@ -1983,7 +2009,7 @@ test("P0-03 & P1-25 sessions enforce isDirectHuman, redact >64KiB JSON & boundar
       );
       await svc.discoveryRun({ entry_id: "claude-code" }, PERSON);
       await svc.waitForDiscoveryIdle();
-      const unfiledKey = (await svc.list({ view: "unfiled" }, PERSON)).sessions.find(s => s.title.includes("Suggest me"))!.session_key;
+      const unfiledKey = (await svc.list({ view: "unfiled" }, PERSON)).sessions.find(s => s.title?.includes("Suggest me") ?? false)!.session_key;
       let suggestBeforeEffectCalls = 0;
       await assert.rejects(
         svc.attributionSuggest(
@@ -2015,10 +2041,12 @@ test("P0-03 & P1-25 sessions enforce isDirectHuman, redact >64KiB JSON & boundar
       await svc.scopeSet({ sources: [{ entry_id: "droid", allowed: true, directories: { mode: "all" } }] }, PERSON);
       await svc.waitForDiscoveryIdle();
       const droidSource = (await svc.list({ view: "all" }, PERSON)).sources.find(s => s.entry_id === "droid")!;
+      assert.ok("location_key" in droidSource && droidSource.location_key !== null);
+      const droidLocationKey = droidSource.location_key;
       let toolSearchBeforeEffectCalled = false;
       await assert.rejects(
         svc.toolSearch(
-          { entry_id: "droid", location_key: droidSource.location_key, query: "Droid" },
+          { entry_id: "droid", location_key: droidLocationKey, query: "Droid" },
           {
             ...PERSON,
             beforeEffect: async () => {

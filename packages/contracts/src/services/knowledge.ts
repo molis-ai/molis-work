@@ -1,7 +1,6 @@
-import { inputSchemaFor } from "../platform/action-input.js";
+import { inputSchemaFor } from "../platform/action-types-meta.js";
 import type { STATE_VOCABULARIES } from "../platform/state-vocabulary.js";
-import type { ActionDefinition, ActionSubject } from "../platform/actions.js";
-import { ACTION_SUBJECT_SCHEMA, SEARCH_OPEN_TARGET_SCHEMA, type SearchOpenTarget } from "../platform/actions.js";
+import { type ActionDefinition, type ActionSubject, ACTION_SUBJECT_SCHEMA, SEARCH_OPEN_TARGET_SCHEMA, type SearchOpenTarget } from "../platform/actions.js";
 import type { SearchQueryStatus } from "./search.js";
 
 export const KNOWLEDGE_PROVIDER_ID = "system.knowledge";

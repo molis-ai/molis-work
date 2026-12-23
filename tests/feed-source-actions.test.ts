@@ -5,10 +5,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
-import { FEED_ACTION_PERMISSIONS, feedSourceActions as s } from "@molis-ai/molis-work-plugin-feed";
+import { FEED_ACTION_PERMISSIONS, FeedSourceService, feedSourceActions as s } from "@molis-ai/molis-work-plugin-feed";
 import { FEED_API, feedTestRoutes } from "./fixtures/feed-http.js";
+import { createLocalFeedApplication } from "./fixtures/feed-library.js";
+import type { PluginConnectorSourceClient } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
 import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
-import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, LocalProjectDatabase, MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 
 const PROJECT = "project-feed-sources";
 
@@ -41,7 +43,7 @@ test("Feed sources are managed through registered actions; the Feed page route f
     assert.deepEqual([addressed.config.input.repository, addressed.config.values.repository], [typedAddress, "molis-ai/research-notes"]);
     const query = "AI   agent\n news 😀 ".repeat(40) + "最后";
     const queried = (await actions.invoke(s.register, { kind: "web_query", query: `  ${query}  ` })).source as unknown as { name: string; config: { input: Record<string, string>; values: Record<string, string>; [key: string]: unknown } };
-    assert.deepEqual([queried.config.query, queried.name], [query, `网页查询：${query}`]);
+    assert.deepEqual([queried.config.query, queried.name], [query, `Web query: ${query}`]);
     const typedFeed = "https://EXAMPLE.com/typed-feed.xml";
     const custom = (await actions.invoke(s.register, { kind: "configured", integration_id: "custom-rss", values: { feed_url: `  ${typedFeed}  ` } })).source as unknown as { source_id: string; config: { input: Record<string, string>; values: Record<string, string>; [key: string]: unknown } };
     assert.equal(custom.config.input.feed_url, typedFeed, "the address is kept as typed");
@@ -55,7 +57,7 @@ test("Feed sources are managed through registered actions; the Feed page route f
     await assert.rejects(actions.invoke(s.schedule, { source_id: id, mode: "interval", enabled: true, interval_minutes: 1e12 }), { code: "actions.input_invalid" });
     await assert.rejects(actions.invoke(s.schedule, { source_id: id, mode: "interval", enabled: false, interval_minutes: 52_560_001 }), { code: "actions.input_invalid" });
     const paused = (await actions.invoke(s.enabled, { source_id: id, enabled: false })).source as unknown as { enabled: boolean; schedule: { mode: string; interval_minutes?: number } };
-    assert.equal(paused.schedule.interval_minutes, 60, "poisoned schedule was never persisted");
+    assert.equal(paused.schedule.interval_minutes, 1, "the refused values were never persisted: the last accepted schedule stands");
     assert.equal(paused.enabled, false);
     await assert.rejects(actions.invoke(s.disconnect, { source_id: id }), { code: "feed.source_invalid_state" });
 
@@ -95,6 +97,76 @@ test("Feed sources are managed through registered actions; the Feed page route f
     assert.deepEqual([absent?.status, (absent?.body as { code: string }).code], [404, "feed.source_not_found"]);
   } finally {
     await host.close();
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("P1-61: FeedSourceService.update merges submitted fields with LWW when background sync refreshes updated_at during configure()", async () => {
+  const home = mkdtempSync(join(tmpdir(), "feed-source-lww-"));
+  const dbPath = join(home, "project.db");
+  seedDemoBoard(dbPath, DEMO_PROJECT_ID);
+  const store = new LocalProjectDatabase(dbPath);
+  const feed = createLocalFeedApplication(store.db);
+  const syncedAt = "2026-12-19T12:00:00.000Z";
+  let simulateConcurrentSync = false;
+  const connector: PluginConnectorSourceClient = {
+    catalog: async () => [{
+      integration_id: "custom-rss",
+      service_id: "rss",
+      plugin_id: "rss-plugin",
+      title: "RSS",
+      category: "content",
+      label_ref: { owner: "rss-plugin", key: "title" },
+      setup: {
+        fields: [{ key: "feed_url", label: "Feed URL", editable: true }],
+        target: { url_field: "feed_url" },
+      },
+    }] as unknown as Awaited<ReturnType<PluginConnectorSourceClient["catalog"]>>,
+    accounts: async () => ({}),
+    configure: (async (input: { values: Record<string, string | undefined> }) => {
+      if (simulateConcurrentSync) {
+        const latest = feed.sources.get(DEMO_PROJECT_ID, first.source.source_id);
+        feed.sources.upsert({
+          ...latest,
+          description: "Background description",
+          last_sync_at: syncedAt,
+          last_outcome: "completed",
+          updated_at: "2099-01-01T00:00:00.000Z",
+        });
+      }
+      return { values: { feed_url: input.values.feed_url!.toLowerCase() } };
+    }) as never,
+    pull: async () => { throw new Error("unused"); },
+    open: async () => { throw new Error("unused"); },
+    adapt: async () => { throw new Error("unused"); },
+  };
+  const service = new FeedSourceService({
+    feed,
+    sourcePull: { connector },
+    transaction: operation => operation(),
+    appendEvent: () => {},
+  }, DEMO_PROJECT_ID);
+  let first!: Awaited<ReturnType<FeedSourceService["register"]>>;
+  try {
+    first = await service.register({ kind: "configured", integration_id: "custom-rss", values: { feed_url: "https://example.com/a.xml" }, name: "My Blog" });
+    const second = await service.register({ kind: "configured", integration_id: "custom-rss", values: { feed_url: "https://example.com/b.xml" }, name: "Other Blog" });
+
+    simulateConcurrentSync = true;
+    const updated = await service.update(first.source.source_id, { name: "Renamed Blog", values: { feed_url: "https://example.com/c.xml" } });
+    assert.equal(updated.name, "Renamed Blog");
+    assert.equal((updated.config.input as Record<string, string>).feed_url, "https://example.com/c.xml");
+    assert.equal(updated.description, "Background description");
+    assert.equal(updated.last_sync_at, syncedAt);
+    assert.equal(updated.last_outcome, "completed");
+
+    simulateConcurrentSync = false;
+    await assert.rejects(
+      service.update(first.source.source_id, { values: { feed_url: "https://example.com/b.xml" } }),
+      { code: "feed.source_idempotency_conflict", text_key: "feed.error.source-exists" },
+    );
+    assert.equal(feed.sources.get(DEMO_PROJECT_ID, second.source.source_id).name, "Other Blog");
+  } finally {
+    store.close();
     rmSync(home, { recursive: true, force: true });
   }
 });

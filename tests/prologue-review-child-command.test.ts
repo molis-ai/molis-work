@@ -13,7 +13,7 @@ import { releaseHeldHomeSqlite } from "@molis-ai/molis-work-storage";
 import { PLUGIN_STUDIO_AGENT, PLUGIN_STUDIO_AGENT_OWNER, PLUGIN_STUDIO_INSTALL_ID, PLUGIN_STUDIO_PROMPTS,
   PLUGIN_STUDIO_REVIEWER_ROLE_ID, PLUGIN_STUDIO_ROLE_ID } from "@molis-ai/molis-work-plugin-studio";
 import { replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
-import { replyLanguage } from "../apps/local-host/dist/reply-language.js";
+import { replyLanguage } from "../apps/local-host/dist/product-home.js";
 import { codingAgentManifest, codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
@@ -73,14 +73,14 @@ for (const studio of [false, true]) test(studio
     if (parentCalls === 2 && ref) return respond({ name: "await-subagents", input: { refs: [ref], mode: "all", timeoutMs: 0 } });
     return respond(undefined, "Reviewer reported " + evidence);
   });
-  const queue = new AgentReviewQueue({ permissions: testPermissionService() });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService({ cautious: ["b"] }) });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "5e669fe2-4e48-4164-98ee-86a4824d66b1", appVersion: "1.0.0" }, storageRoot: join(home, "runtime"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture",
       ...(studio ? { prompt_cache: "best-effort" as const } : {}) }), resolveCredential: () => "test-only" });
   try {
     const host = new AgentHost({ prompts, reviews: queue }); host.register(adapter);
     const owner = { project_id: "b", plugin_id, install_id: studio ? PLUGIN_STUDIO_INSTALL_ID : "i", actor_id: "user" }, directory = { canonical_path: root, realpath_verified: true };
-    const session = await adapter.createSession({ ...owner, directory, title: "Collaborate" });
+    const session = await adapter.createSession({ ...owner, title: "Collaborate" });
     const handle = await host.start("prologue", { ...owner, session, directory, role_id, task: "Have the reviewer run a check." },
       { manifest, prompts: studio ? PLUGIN_STUDIO_PROMPTS : codingPrompts, authorizedDirectories: [root], reply_language: language });
     const kinds: string[] = []; const decided = new Set<string>();

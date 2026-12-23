@@ -8,6 +8,8 @@
 
 当前 P2 排期（2026-11-23）：P2-01～05 已排入 63A。62 供检索底座，63 冻结样本，64 消费，76 验长期效果。P2-06、广义语义召回和额外规模优化按触发条件推进。先核原文、现有记忆与 Dreaming 对下一次任务的差异，见 [MEM-75](#dreaming-comparison)。下列日期记录反映当时的决定。
 
+补充状态（2026-12-22，[决定 113](../post-anticorruption-roadmap/reference/decisions.md#decision-113)）：用户定下召回终态：AI 看着卡片目录自己翻，自动召回去掉字面匹配，也不建记忆检索索引。落在 [`116-4`](../post-anticorruption-roadmap/reference/batches/116.md#batch-116-recall)，新旧对照过线才切换；下文 P2-02 里改进开轮字面召回的部分以那里为准。A2 批准的独立遗忘文件也不再单独存，116-2 并进本地待办表。
+
 补充状态（2026-11-14）：用户要求对照 Anthropic《The components of agent memory》补记忆整理（Dreaming）、按需原文、召回语境与常驻层的方案并并入后续批次，写在 §15（P2-02～P2-06，MEM-64～76，未实施）；批次落点为拟定，改变决定 36 等处待用户确认（§15.9）。本次只改文档。
 
 补充状态（2026-11-13）：用户同意补清 P2 的判断质量范围，并将「模型判断长期价值与不同表达的关系」归为 P2 的第一个具体改进方案（P2-01，见 §14）；阶段关系及后续范围见 §9.1.1–§9.1.2，进一步的质量审查见 §14.9。本次仅修改文档，未实施、未验证新行为，也未授权代码修改、真实模型评测或真实 Home 数据操作。这项 P2 文档补充不改变 P0 的验收结论。
@@ -1051,7 +1053,7 @@ write 的 manual/said/plugin 与 offer 的 auto 同用此分支；公开候选 a
 
 Q0 复用真实 MemoryService、Agent Host、SDK/Node Host 及现有用量端口，不复写一套候选选择算法当基线。样本使用可公开审查的代表性材料，独立写出应记/不应记、应召回项与任务结果；保留 Coding、助理、临时要求、纠正、第三人引用、推断、跨场景、skip、显式回忆、遗忘重试及语义改写。材料中不使用私人 Home 内容。模型选择遵循现有用户配置，所有写入在隔离 Home；未配置/无授权不能换供应商或把失败伪造成成功。
 
-执行入口为 [薄回放脚本](../../scripts/memory-evaluation.mts)，当前 [校准材料](../../tests/fixtures/memory-evaluation-corpus.ts) 明确不充当留出验证集。观测不得改变 B1 的容错策略：召回失败即使被旧 Agent Host 吞掉继续主任务，也单列 recallFailure；SDK 初始 Context 回执仅证明 runtimePackedInjected，实际发出请求按 case/attempt 另外关联。超时/失败保留最后 Run view、部分答案、已知用量和未知项，不能只留下错误字符串。
+执行入口为 [薄回放脚本（已按 3C #8 归档）](../../docs/archive/memory-evaluation/scripts/memory-evaluation.mts)，当前 [校准材料（已归档）](../../docs/archive/memory-evaluation/tests/fixtures/memory-evaluation-corpus.ts) 明确不充当留出验证集。观测不得改变 B1 的容错策略：召回失败即使被旧 Agent Host 吞掉继续主任务，也单列 recallFailure；SDK 初始 Context 回执仅证明 runtimePackedInjected，实际发出请求按 case/attempt 另外关联。超时/失败保留最后 Run view、部分答案、已知用量和未知项，不能只留下错误字符串。
 
 复跑先在仓库根执行 `pnpm exec tsx scripts/memory-evaluation.mts --preflight`。预检从冻结提交比较全仓已提交、暂存、未暂存和未跟踪差异，仅放行脚本中逐一列明的 C0 文档、Q0 工具和合成材料；提示词或其他 Markdown 不因扩展名获豁免。仅提交这些文件后仍可复跑，任何生产依赖变化都拒绝作为 B1；同时继续检查构建记录、vendored 来源及实际安装 SDK。开始 M1 等生产改动后，需要从冻结提交另建隔离工作树，只从已审 Q0 提交带入预检允许的工具、测试及材料，安装依赖并构建后重新预检，不在新生产树放宽基线。预检不运行模型；确定性观测用 `pnpm exec tsx scripts/memory-evaluation.mts --out /tmp/<新的报告名>.json`。付费回放仍须按本节已批准的批次范围与预算执行，已有报告不覆盖、不补跑失败样本。后端 list 尝试在调用前计数，失败保留次数，返回条数只累加实际成功结果。
 
@@ -2263,7 +2265,7 @@ Host-only `ActionCallContext.memory_session` 仅带只读 `session:AgentSessionR
 | memory.session.clear.preview@1（query/read） | 严格空对象 | `{preview_id:string|null,memory_count:integer,candidate_count:integer}`；空选择只允许 null/0/0，零持久清理计划；非空至少一 count>0 才可确认。沿 B4 原 preview 保存约定，不接受不完整扫描。 |
 | memory.session.clear.apply@1（command/operation/irreversible） | `{preview_id:string}` | `{complete:boolean,items:SessionClearItem[]}`；原操作来自已保存计划，不收另一个 operation_id。所有原固定项按持久顺序返回，部分结果不谎报完成。 |
 
-SessionClearItem 的身份是互斥 `{kind:"memory",memory_id}` 或 `{kind:"memory-candidate",candidate_id}`，再加必填 outcome（completed/already-absent/conflict/not-executed/unknown）、forgetting（accepted/not-accepted）、cleanup（complete/pending/needs-reconcile）。所有对象 additionalProperties=false，新 ID 长1～200；计数非负整数；非空计划 items 至少1。complete 仅全部 completed/already-absent 且 cleanup=complete；already-absent 必须有原决定对应 SDK cleared 证据。顺序固定为 scope/owner、正式在前/候选在后、id，不回正文或来源。原 batch@1、scope.clear@2 和普通删除的 strict shape 不变。
+SessionClearItem 的身份是互斥 `{kind:"memory",memory_id}` 或 `{kind:"memory-candidate",candidate_id}`，再加必填 outcome（completed/already-absent/conflict/not-executed/unknown）、forgetting（accepted/not-accepted）、cleanup（complete/pending/needs-reconcile）。按决定 70（`SLIM-08` / `D-59`），非安全边界的内部对象不再加 `additionalProperties: false` 硬锁（未知字段宽容忽略，仅保留业务必需字段与 ID 非空校验）。计数非负整数；非空计划 items 至少1。complete 仅全部 completed/already-absent 且 cleanup=complete；already-absent 必须有原决定对应 SDK cleared 证据。顺序固定为 scope/owner、正式在前/候选在后、id，不回正文或来源。原 batch@1、scope.clear@2 和普通删除的 strict shape 不变。
 
 HTTP 仅为上述绑定前缀的 `POST /clear/preview`、`POST /clear/apply`，body 就是原 Action input；项目仍经现 projects 路由，个人 Assistant 经现 Home 路由。预览复用 SDK 已有 session selection 的正式/候选两个完整扫描，独立 purge-inspection 权限由 AgentHost 核当前 canonical owner/操作；普通 management 许可不能替代。保留每项真实 scope/owner/domain version 和原 SDK selection/operation tuple，坏行、partial/issues、未知 scope、未决候选都不得跳过。预览扫描至原计划保存、接受调用至独立决定分别使用本次 Memory 写观察，不能跨确认复用活授权。apply 核原 user、业务 target 与计划一致，再走原受控服务/AgentHost/ledger；跨业务 URL 借 preview 拒绝。
 
@@ -3129,7 +3131,7 @@ App真正采用增量仅lock、同名tgz及sha/provenance、vendor README五路�
 | 影响判断的因素 | 观察与可能后果 | 归属及必要处理 |
 | --- | --- | --- |
 | 看不全原话的语境 | **已确认材料缺口**：[提炼器](../../apps/local-host/src/memory/memory-extractor.ts)把来源投影为短 ID 与 text，另带工作标题，没有角色化的相邻对话、来源发生时间/时区；“以后按第二种写”中的“第二种”可能无法定位。 | P2-01 / MEM-59：补最少必要语境及来源边界，不把 AI 的提案变成用户证据；缺前文时不猜。 |
-| 长输入与容量限制 | **已确认限制**：[学习入口](../../apps/local-host/src/memory/memory-learning.ts)对 said 取末 6 条，单条超过 1500 字则不提炼；提炼正文/引文各最多 200 字，提示词最多三条。拒绝截断保护了语义，但也会漏掉长输入或多项要求；实际损失待测，不能直接认定应增大限额。 | P2-01 / MEM-46、52、59：完整保留条件，按价值选择并区分未处理与不值得记；先测预算内材料组织，再决定是否需有界补读或调整合同，不默认无限上下文。 |
+| 长输入与容量限制 | **历史限制（已由 D-91 / D-59 取代）**：原[学习入口](../../apps/local-host/src/memory/memory-learning.ts)曾跳过单条超 1500 字输入并将正文/引文截断至 200 字；按决定 91，不得因非 L5 业务长度静默跳过或截断用户原文，超长输入应完整作为按需材料交给模型。 | P2-01 / MEM-46、52、59：完整保留条件，按价值选择并区分未处理与不值得记；先测预算内材料组织，再决定是否需有界补读或调整合同，不默认无限上下文。 |
 | 旧记忆遗漏或缺少判断条件 | **已确认限制**：[学习快照](../../horizontal/memory/src/learning.ts)取最多 30 条正式、20 条待审；[形成投影](../../horizontal/memory/src/formation.ts)主要给正文/范围/类别，目标槽另带部分 task 条件，未向模型完整给出来源批准状态和内容有效期。Host 保存版本不等于模型已知道何时适用。 | P2-01 / MEM-47、50、61：相关检索加最小语义元数据，区分没找到、不能读和没有；Host 继续持有身份/版本和授权，不把整个历史库灌给模型。 |
 | 多个入口仍可能按字符拦截 | **已确认规则、影响待实测**：[候选 offer](../../horizontal/memory/src/service.ts)会用 sameText 或同工作内相似度阻止重复建议；[sameText](../../horizontal/memory/src/text.ts)会去标点/符号，提炼器另有待审过滤。同义模型改好后，这些入口仍可能误挡比较符号相反或仅部分重合的新内容。 | P2-01 / MEM-48、60：审查实际可达的候选、认可与正式写入链；事件重试幂等保留，但内容是否相同不再由字符近似代判。不能只改自动提炼提示词。 |
 | 复合要求、范围与时间 | **已确认表达限制，错误率待测**：模型输出只有正文和可选 task 条件；形成槽有固定待审期，新条目的正式期限另行投影。“这周”“这个客户”“仅改其中一项”不能仅靠新旧文字相近处理。 | P2-01 / MEM-46、49、60、61：按可独立改变的命题比较，保住条件和未改部分；有效期与候选等待期分开，单次项目选择不泛化为全局习惯。 |
@@ -3295,7 +3297,7 @@ Dreaming 是连接这四层的后台过程：拿原文核对笔记、补漏、�
 
 <a id="dreaming-comparison"></a>
 
-**MEM-75 的三组对照。** 使用[同一周报交办与成品标准](../proactive-assistant/spec.md#recall-workflow)。每组恢复同一份含错误旧笔记和后续用户纠正的起始材料，固定模型、参数、Skill、业务工具与来源权限。A 的历史依据仅来自获准的会话原文，关闭记忆注入与整理，保留取数和写草稿的工具。B 使用现有记忆并可查同一原文，关闭 Dreaming。C 在 B 的条件上让新证据触发一次 Dreaming。仅在隔离评测中控制这三个条件。先交付公共原文查询，再完成三组可比运行；早期版本缺某个入口时在基线注明，不能用测试直接喂给模型的原话代替。
+**对照设计（MEM-75）。** 使用[同一周报交办与成品标准](../proactive-assistant/spec.md#recall-workflow)。每组恢复同一份含错误旧笔记和后续用户纠正的起始材料，固定模型、参数、Skill、业务工具与来源权限。A 的历史依据仅来自获准的会话原文，关闭记忆注入与整理，保留取数和写草稿的工具。B 使用现有记忆并可查同一原文，关闭 Dreaming。C 在 B 的条件上让新证据触发一次 Dreaming。仅在隔离评测中控制这三个条件。先交付公共原文查询，再完成三组可比运行；早期版本缺某个入口时在基线注明，不能用测试直接喂给模型的原话代替。
 
 分别报告下一次投资人版、内部版和另一项目是否做对、返工次数及前台用量；C 另计后台整理成本、耗时与待续项。比较 B 与 C 定位整理的净效果，用 A 判断什么情形直接回查已足够。再按 MEM-67／73 从遗忘或撤权的分支重启，核原文仍在时是否学回、常驻或派生条目是否再出现。MEM-71 的转交同样按主人核实：可复用做法送 Skill 草稿，项目长期规则送项目指导，业务数据回原主人；用户采用和授权仍走对应入口。
 

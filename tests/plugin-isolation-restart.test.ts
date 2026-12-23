@@ -6,10 +6,10 @@ import type {
   PluginDefinition,
   PluginManifest,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { UiContribution } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { UiPageContribution } from "@molis-ai/molis-work-contracts/platform/ui";
 import { PluginRuntime, PluginSupervisor } from "@molis-ai/molis-work-plugin-runtime";
 
-function view(pluginId: string, viewId: string): UiContribution {
+function view(pluginId: string, viewId: string): UiPageContribution {
   return {
     descriptor: {
       contribution_id: `${pluginId}.${viewId}`,
@@ -17,7 +17,6 @@ function view(pluginId: string, viewId: string): UiContribution {
       label: viewId,
       slots: [],
     },
-    render: () => `<section data-view="${viewId}"></section>`,
   };
 }
 
@@ -96,8 +95,21 @@ test("one Plugin's start failure leaves its siblings running and names a reason"
   assert.equal(report.failed.length, 1);
   assert.equal(report.failed[0]?.plugin_id, "d6a9e730-9e41-4175-ac5a-0497c9a06aa7");
   assert.equal(report.failed[0]?.code, "plugin.executor_failed");
+  assert.equal(report.failed[0]?.text_key, "workbench.project-plugin-stages.start-failed");
   assert.ok(supervisor.contribution("b18b7209-4389-4c3c-924a-2358dba8e101"));
   assert.equal(supervisor.contribution("d6a9e730-9e41-4175-ac5a-0497c9a06aa7"), null);
+});
+
+test("a sandbox plugin without confirmed grants stays uninstalled and asks for permission", async () => {
+  const plugin = appPlugin({ id: "121b1545-a507-42e2-aed1-94452f9c228b" });
+  const runtime = new PluginRuntime(undefined, undefined, { owners: ISOLATED_OWNERS });
+  const supervisor = new PluginSupervisor(runtime);
+  const report = await supervisor.start([{ definition: { ...plugin.definition, execution: "sandbox" } }]);
+  assert.equal(report.failed.length, 1);
+  assert.equal(report.failed[0]?.code, "plugin.consent_required");
+  assert.equal(report.failed[0]?.text_key, "workbench.plugin-runtime.error.confirm-permissions");
+  assert.equal(plugin.starts(), 0);
+  assert.deepEqual(runtime.list(), []);
 });
 
 test("an explicit restart revives only its own Plugin and keeps siblings untouched", async () => {
@@ -165,6 +177,7 @@ test("a Plugin blocked by an unsatisfied dependency never starts and is not repo
   assert.equal(report.blocked.length, 1);
   assert.equal(report.blocked[0]?.plugin_id, "42243287-7395-4fe3-89ec-cf945dcbcceb");
   assert.equal(report.blocked[0]?.code, "plugin.capability_missing");
+  assert.equal(report.blocked[0]?.text_key, "workbench.plugin-runtime.error.dependency-unavailable");
   assert.equal(dependent.starts(), 0, "被阻塞的插件不应被执行");
 });
 
@@ -216,7 +229,8 @@ test("a Plugin that does not deliver its declared views fails to start", async (
 
   assert.deepEqual(report.running, []);
   assert.equal(report.failed[0]?.code, "plugin.contribution_unredeemed");
-  assert.match(report.failed[0]?.message ?? "", /没有兑现/u);
+  assert.equal(report.failed[0]?.plugin_id, unredeemed.definition.manifest.plugin_uuid);
+  assert.equal(report.failed[0]?.text_key, "common.error.invalid");
 });
 
 test("a Plugin cannot contribute a view its Manifest never declared", async () => {
@@ -230,7 +244,9 @@ test("a Plugin cannot contribute a view its Manifest never declared", async () =
   const report = await supervisor.start([{ definition: smuggler.definition }]);
 
   assert.deepEqual(report.running, []);
-  assert.match(report.failed[0]?.message ?? "", /没有在 Manifest 里声明/u);
+  assert.equal(report.failed[0]?.plugin_id, smuggler.definition.manifest.plugin_uuid);
+  assert.equal(report.failed[0]?.code, "plugin.contribution_unredeemed");
+  assert.equal(report.failed[0]?.text_key, "common.error.invalid");
 });
 
 test("RAC-637 a Plugin names no owner for a view: not another Plugin's, and not its own either (the platform fills it from the Manifest)", async () => {
@@ -240,7 +256,7 @@ test("RAC-637 a Plugin names no owner for a view: not another Plugin's, and not 
       id,
       contribution: () => {
         const own = view(id, "main");
-        return { views: [{ ...own, descriptor: { ...own.descriptor, plugin_id: claimed(id) } } as UiContribution] };
+        return { views: [{ ...own, descriptor: { ...own.descriptor, plugin_id: claimed(id) } } as UiPageContribution] };
       },
     });
   };
@@ -248,7 +264,9 @@ test("RAC-637 a Plugin names no owner for a view: not another Plugin's, and not 
     const supervisor = new PluginSupervisor(new PluginRuntime(undefined, undefined, { owners: ISOLATED_OWNERS }));
     const report = await supervisor.start([{ definition: claiming(claimed).definition }]);
     assert.deepEqual(report.running, []);
-    assert.match(report.failed[0]?.message ?? "", /自己写了插件身份/u);
+    assert.equal(report.failed[0]?.plugin_id, "52129916-dcd6-4472-8b99-06b19ab2c7e3");
+    assert.equal(report.failed[0]?.code, "plugin.contribution_unredeemed");
+    assert.equal(report.failed[0]?.text_key, "common.error.invalid");
   }
   // Without the field the same view is what the Manifest declared, and the plugin starts.
   const honest = appPlugin({ id: "04c92d99-2cca-4817-bd36-0fec50594c30", contribution: () => ({ views: [view("04c92d99-2cca-4817-bd36-0fec50594c30", "main")] }) });

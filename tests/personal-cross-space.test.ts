@@ -180,7 +180,7 @@ test("P1-33 localhost-19 C-09: Personal Space cross-space POST halts remaining t
       localHost: host,
       controlToken: token,
       assertAccountCurrent: () => {
-        if (!sessionAlive) throw new ActionError("actions.forbidden", "会话已撤销，不能继续修改跨空间设置");
+        if (!sessionAlive) throw new ActionError("actions.forbidden", "会话已撤销，不能继续修改跨空间设置", { text_key: "" });
       },
     });
     await new Promise<void>(resolve => server!.listen(0, "127.0.0.1", resolve));

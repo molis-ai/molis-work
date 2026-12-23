@@ -44,7 +44,7 @@ async function rig(t: test.TestContext, sizes: readonly number[]) {
     },
   };
   const gate = { install_id: "install-sbx", installation_generation: "g1", requireGrant: () => {},
-    assertActive: () => { if (!active) throw new ActionError("actions.forbidden", "the installation stopped"); } };
+    assertActive: () => { if (!active) throw new ActionError("actions.forbidden", "the installation stopped", { text_key: "" }); } };
   const imageGeneration = createPluginImageGenerationClient(MANIFEST, port, gate, DECLARATION);
   const started = await packages.start(CODE, { imageGeneration, probe: { delivered: (value: unknown) => { delivered.push(value); } } });
   const definition = serviceAction("draw", { permissions: PERMISSIONS, scheduling: "concurrent" });
@@ -81,7 +81,7 @@ test("BL-918 B27-IMG-04 a picture is delivered only while its call lasts: cancel
   await assert.rejects(pending, (error: unknown) => (error as { name?: string }).name === "AbortError", "cancelled");
   // The person's invocation no longer allows it.
   let allowed = true;
-  held = r.hold(); pending = r.draw({ assert_authority_current: () => { if (!allowed) throw new ActionError("actions.forbidden", "revoked"); } });
+  held = r.hold(); pending = r.draw({ assert_authority_current: () => { if (!allowed) throw new ActionError("actions.forbidden", "revoked", { text_key: "" }); } });
   await held.at; allowed = false; held.open();
   await assert.rejects(pending, code("actions.forbidden"), "revoked");
   // The connection changed under it: the picture is of a connection that is no longer the one bound.

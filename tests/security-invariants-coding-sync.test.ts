@@ -1,4 +1,3 @@
-import { pageText } from './fixtures/page-text.js';
 import { syncRefusal } from './fixtures/sync-refusal.js';
 import {createStaticPersonalSync as createPersonalSync} from './fixtures/static-personal-sync.js';
 import { partitionPluginSyncFixture } from './fixtures/project-plugin-sync.js';
@@ -109,7 +108,7 @@ test('S-116 PCSYNC-12/23 a tombstone cannot bypass execution guards and editor h
  assert.equal(f.stores[1]!.get(p,'session').state,'paused');assert.throws(()=>f.replicas[1]!.resolve(removed.key,'remote',2),syncRefusal('sync.dependency_pending'));
  (await f.stores[1]!.setState(noEffect,p,'session','done','2026-10-19T00:02:00Z'));f.replicas[1]!.retryWaiting!();assert.equal(f.stores[1]!.list(p).length,0);
  (await f.create(1));assert.equal(f.stores[1]!.planRevision(p,'session'),2);
- const conflict = { code: 'coding.plan_conflict', message: pageText('zh', 'coding')('coding.server.plan-changed-view') };
+ const conflict = { code: 'coding.plan_conflict', kind: 'conflict', text_key: 'coding.server.plan-changed-view' };
  await assert.rejects(f.plan(1,'session',0), conflict);
  await assert.rejects(f.plan(1,'session',1), conflict);
  assert.equal((await f.plan(1)).revision,3);assert.equal(f.stores[1]!.planRevision(p,'session'),3);
@@ -177,13 +176,13 @@ test('canonical saved SDK conversations round-trip through the Coding owner with
  const f=await fixture(t),p=f.project.project_id,identity={project_id:p,plugin_id:codingManifest.plugin_uuid,install_id:'source-coding',actor_id:'web-user'};
  let calls=0;const modelEndpoint=await loopbackModel(t,async()=>cogniaModelResponse('Actual SDK reply '+(++calls)+' — 完整中文结尾'));
  const adapter=await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards,app:{appId:'c1b98244-07c4-4ccb-b3df-d7eeb39157b5',appVersion:'1.0.0'},storageRoot:join(f.root,'sdk'),modelConfiguration:async()=>({protocol:'anthropic-compatible',endpoint:modelEndpoint,model:'fixture',credential_ref:'fixture'}),resolveCredential:()=> 'fixture-only'});
- t.after(()=>adapter.close());const runtime=await adapter.createSession({...identity,workspace:'business',role_id:'reader',title:'Portable conversation'});
+ t.after(()=>adapter.close());const runtime=await adapter.createSession({...identity,role_id:'reader',title:'Portable conversation'});
  (await f.stores[0]!.create(noEffect,{project_id:p,session_id:'conversation',title:'Portable conversation',runtime_id:'prologue',at:'2026-10-19T00:00:00Z'}));
  (await f.stores[0]!.setRuntimeSession(noEffect,p,'conversation',runtime.session_id,'2026-10-19T00:00:00Z'));
  const authorize=()=>{},owner={project_id:p,plugin_id:identity.plugin_id,actor_id:identity.actor_id};let revision=0;
- const role={role_id:'reader',workspace:'business' as const,execution:'read-only' as const,prompts:[],host_tools:[]};
+ const role={role_id:'reader',execution:'read-only' as const,prompts:[],host_tools:[]};
  for(const [index,task] of ['Original first request','Follow-up request — 后续问题'].entries()){
-  const handle=await adapter.start({...identity,workspace:'business',session:runtime,role_id:'reader',role,task}),deadline=Date.now()+15000;
+  const handle=await adapter.start({...identity,session:runtime,role_id:'reader',role,task}),deadline=Date.now()+15000;
   // Match the production start-round receipt (start-round.ts): acknowledge each accepted SDK run through its owner before observing termination.
   await f.stores[0]!.roundStarted(noEffect,p,'conversation',new Date().toISOString(),null);
   for(;;){const run=await adapter.read(handle.ref);if(['completed','failed','stopped','cancelled'].includes(run.phase)){assert.equal(run.phase,'completed');break;}assert.ok(Date.now()<deadline);await new Promise(resolve=>setTimeout(resolve,5));}
@@ -197,7 +196,7 @@ test('canonical saved SDK conversations round-trip through the Coding owner with
  const received=f.replicas[1]!.next();assert.equal(received,null,'archive adoption does not echo or start a new SDK session');
  // The SDK export carries no digest (#161/#181): its reader refuses a broken shape, so a run cut before its one terminal event is the damage.
  const cutTerminal=(json:string)=>{const value=JSON.parse(json) as {runs:Array<{events:unknown[]}>};value.runs.at(-1)!.events.pop();return JSON.stringify(value);};
- assert.throws(()=>readSavedAgentHistory(cutTerminal(saved[0]!)),{code:'agent.history_invalid'});
+ assert.throws(()=>readSavedAgentHistory(cutTerminal(saved[0]!)),{code:'agent.history_invalid',text_key:'workbench.prologue.error.history-damaged'});
  await assert.rejects(()=>adapter.savedHistory.read(runtime.session_id,{...owner,project_id:'foreign'},authorize),{code:'agent.history_scope'});
  await assert.rejects(()=>adapter.savedHistory.read(runtime.session_id,owner,()=>{throw new Error('REVOKED');}),/REVOKED/);
  const before=f.owners[1]!.client.all('SELECT archive_json FROM coding_saved_history');

@@ -20,9 +20,15 @@
 
 ## 1. 待你验收
 
+第 91-3 批个人助理待一骏实机体验。用中文、日文输入法在桌面端选词、换行、发送和补话，在触屏上展开过程、核对原文再回来。离开长任务后重开，不展开详情，五秒内判断成果、进展、异常和待决定事项。见[对话验收 CUI-17～19、23](conversation-execution-ui/spec.md#run-and-material-acceptance)。
+
 第 44C 批的置物架真机、服务卡、Google Docs 导入顺序和组件板由一骏体验后逐项登记。[BL-b44c-acceptance](backlog/BL-b44c-acceptance.md)
 
-第 38 批场景设置的采用范围、部分成功后继续和撤销见 [BL-b38-settings-adoption-acceptance](backlog/BL-b38-settings-adoption-acceptance.md)。第 40 批治理简化与全产品按需帮助／文案实物见 [BL-b40-governance-help-acceptance](backlog/BL-b40-governance-help-acceptance.md)。第 91 批前置段（`91-0a` / `91-0b`）四套皮肤、F1 字体、共享底座、组件板与设置页实物见 [BL-b91-0b-acceptance](backlog/BL-b91-0b-acceptance.md)。
+第 111 批的个人空间、发布与引用、随手记、市场分组和存储占用待一骏在真实界面试用。[BL-b111-3a-acceptance](backlog/BL-b111-3a-acceptance.md)
+
+第 124-2 步的 GitHub、Google 三项和三家网页搜索待一骏用真实账号走一遍。[BL-b124-2-acceptance](backlog/BL-b124-2-acceptance.md)
+
+第 38 批场景设置的采用范围、部分成功后继续和撤销见 [BL-b38-settings-adoption-acceptance](backlog/BL-b38-settings-adoption-acceptance.md)。第 40 批治理简化与全产品按需帮助／文案实物见 [BL-b40-governance-help-acceptance](backlog/BL-b40-governance-help-acceptance.md)。第 91 批前置段（`91-0a` / `91-0b`）四套皮肤、F1 字体、共享底座、组件板与设置页实物见 [BL-b91-0b-acceptance](backlog/BL-b91-0b-acceptance.md)。第 91 批 `91-4` 的 Coding 手感、触屏、五秒看懂、引用往返和引用在真实模型下的残留见 [BL-b91-4-acceptance](backlog/BL-b91-4-acceptance.md)。
 
 按[第 01 批本人试用单](post-anticorruption-roadmap/reference/acceptance-01.md)逐项试：已有实现与前置条件分别写明。BL-010／013 尚待对应实现，BL-929 的真实 Home 已重建、待你试；BL-001 已委托，BL-017 已接受已有验证、个人账号路径未实测。第 16 批外观/首屏/组件板本人验收见 [BL-b16-appearance-acceptance](backlog/BL-b16-appearance-acceptance.md)；第 19 批 Work Brief 本人验收见 [BL-b19-work-brief-acceptance](backlog/BL-b19-work-brief-acceptance.md)；第 41 批 Skill 选用与自写技能见 [BL-b41-acceptance](backlog/BL-b41-acceptance.md)；第 33 批 Coding 与材料恢复闭环本人验收见 [BL-batch33-acceptance](backlog/BL-batch33-acceptance.md)；第 32 批事项线、交办与结果回流、逐项认可见 [BL-b32-acceptance](backlog/BL-b32-acceptance.md)；第 34 批 Sessions 历史实现本人验收见 [BL-b34-sessions-acceptance](backlog/BL-b34-sessions-acceptance.md)。第 58 批子代理公共对话部件见 [BL-b58-subtask-acceptance](backlog/BL-b58-subtask-acceptance.md)。第 59 批助理与 Coding 的真实入口与恢复体验见 [BL-b59-subtask-acceptance](backlog/BL-b59-subtask-acceptance.md)。第 47 批创作台入口、原处的安装单、已装插件的设置与损坏恢复、同编号两位发布者见 [BL-b47-acceptance](backlog/BL-b47-acceptance.md)。不要把本节整体当作可立即验收或已获认可。
 
@@ -52,7 +58,13 @@
 
 [BL-hardcoding-reaudit-1211](backlog/BL-hardcoding-reaudit-1211.md) 记录按附录 B 复查 main 查出的中、低影响项。保留原编号和逐项处理情况，按剩余问题排期。
 
-第 113 批收口完成后集中优化波的架构清理项见 [BL-post113-giant-unit-refactor-and-pr-advisory](backlog/BL-post113-giant-unit-refactor-and-pr-advisory.md)（巨型类与超长客户端函数拆分及非阻断 PR 增量提醒）、[BL-post113-local-host-slimming-and-narrow-exports](backlog/BL-post113-local-host-slimming-and-narrow-exports.md)（`apps/local-host` 瘦身与拆 `export *` 窄入口）及 [BL-post113-platform-plugin-names-and-reload-cleanup](backlog/BL-post113-platform-plugin-names-and-reload-cleanup.md)（清零剩余平台点名插件与工作台非语言切换 `location.reload()` 改局部刷新）。
+第 113 批收口完成后集中优化波的架构清理项见 [BL-post113-giant-unit-refactor-and-pr-advisory](backlog/BL-post113-giant-unit-refactor-and-pr-advisory.md)（巨型类与超长客户端函数拆分及非阻断 PR 增量提醒）与 [BL-post113-local-host-slimming-and-narrow-exports](backlog/BL-post113-local-host-slimming-and-narrow-exports.md)（`apps/local-host` 瘦身与拆 `export *` 窄入口）；原 `BL-post113-platform-plugin-names-and-reload-cleanup` 经实测已满足并移入[移除记录](../docs/backlog-removed.md)。
+
+第 `91B-1` 批（工作台整体设计落地）合入后登记的三项交接余项见 [BL-b91b1-characters-edit-permission-actions](backlog/BL-b91b1-characters-edit-permission-actions.md)（本人明确要求助理修改指定角色即授权本次修改，无需单独设置权限）、[BL-b91b1-side-files-binary-original-export](backlog/BL-b91b1-side-files-binary-original-export.md)（工作台文件阅读器与助理共读，主内容区查看原件，助理按需读取 Markdown 正文并引用原文）与 [BL-b91b1-sessions-workbench-organize-entry](backlog/BL-b91b1-sessions-workbench-organize-entry.md)（[131-1](post-anticorruption-roadmap/reference/batches/131.md#batch-131-item-1) 已实现工作台内选择、核对、保存和重开整理稿，待实物验收）。
+
+118-3 的场景包新旧版本差异对比（ONB-55）用户定为发 1.0 前再定，见 [BL-scene-upgrade-diff](backlog/BL-scene-upgrade-diff.md)。同一步发现、还没补的三项缺口：[BL-declared-labels](backlog/BL-declared-labels.md)（插件声明的状态名、字段名在各处显示不出来）、[BL-search-quota-words](backlog/BL-search-quota-words.md)（内置搜索额度用完只说「请稍后再试」）与 [BL-written-source-links](backlog/BL-written-source-links.md)（助理写进文稿的原文链接偶尔抄错）。
+
+第 111 批 111-3b（成果库的版本一律是引用）合入时登记的三项：[BL-library-orphan-bodies](backlog/BL-library-orphan-bodies.md)（成果库自存的正文没有行指向时由谁放掉）、[BL-work-assets-large-export](backlog/BL-work-assets-large-export.md)（接近 256 MiB 的资产包导出可能超时）、[BL-studio-sandbox-fixed-versions](backlog/BL-studio-sandbox-fixed-versions.md)（Studio 沙箱里试不了固定版本和发布）。
 
 ### 状态与状态机
 
@@ -76,7 +88,7 @@
 
 ### 首屏加载与资源
 
-数字来自[字体皮肤语言的首屏实测与资源预算方案](font-and-skin-system/resource-budget.md)。第一屏总字节门禁已随第 16 批 #2031 合入（`scripts/gates/first-screen.mjs`、`tooling/gates/first-screen.json`、CI 的 First-screen budgets）；后续改动在这项检查里看数字变化，排期由碰到这块的批次主会话定。
+历史数据见[字体皮肤语言的首屏实测与资源预算方案](font-and-skin-system/resource-budget.md)。第 113-2 批起，页面资源和首屏字节改为[按需实测](../docs/cli-and-development.md#first-screen-bytes)。涉及首屏加载的改动按浏览器实际请求核对清单，分别记录冷启动和再次打开时的字节数。
 
 
 ### Prologue 上游

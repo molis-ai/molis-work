@@ -1,3 +1,9 @@
+import { settingsFrameInitial } from "./fixtures/plugin-settings-frame.js";
+import { pluginPackageText } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-host-base";
+import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
+import { renderCodingSettings } from "../plugins/native/coding/dist/browser/settings/document.js";
+import { loadCodingClient } from "./coding-page.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { projectPluginRevisionAt } from "./fixtures/project-plugin-settings.js";
 import assert from "node:assert/strict";
@@ -11,7 +17,6 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { addProjectFolder, directoriesWebOf } from "./fixtures/project-directories-http.js";
-import { CODING_WORKBENCH_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-plugin-coding";
 
 test("Coding formal routes preserve drafts and isolate projects across server restart", async () => {
   // BL305-BUSY-03: keep the existing archived 409, unknown-object 404 and unauthorized 403 HTTP paths.
@@ -33,7 +38,7 @@ test("Coding formal routes preserve drafts and isolate projects across server re
   }
   const close = () => new Promise<void>(resolve => server.close(() => resolve()));
   try {
-    new Function('return (' + CODING_WORKBENCH_CLIENT_FACTORY_SCRIPT + ')');
+    loadCodingClient();
     await start();
     const projects = [];
     for (const name of ["A","B"]) {
@@ -123,9 +128,9 @@ test("Coding formal routes preserve drafts and isolate projects across server re
     assert.equal(settingsResponse.status, 200);
     const settingsPage = await settingsResponse.text();
     assert.match(settingsPage, /data-plugin-slot="workbench\.settings"/, 'plugin settings render inside an opaque srcdoc settings slot');
-    const docMatch = /<script type="application\/json" data-plugin-document>([\s\S]*?)<\/script>/u.exec(settingsPage);
-    assert.ok(docMatch?.[1], 'settings frame carries inert JSON document payload');
-    const settingsHtml = JSON.parse(docMatch[1]) as string;
+    const initial = settingsFrameInitial(settingsPage);
+    assert.doesNotMatch(settingsPage, /<form[^>]*data-mcp-config/);
+    const settingsHtml = runWithLocale("zh", () => runWithRegisteredText(pluginPackageText(codingManifest)!, () => renderCodingSettings(initial)));
     assert.match(settingsHtml, /data-coding-settings/);
     for (const runtime of state.body.runtimes) assert.ok(settingsHtml.includes(runtime.display_name));
     assert.match(settingsHtml, /只读子任务协作/);
@@ -138,7 +143,7 @@ test("Coding formal routes preserve drafts and isolate projects across server re
     const bound=await addProjectFolder(directoriesWebOf(request),projects[0],workspace);
     const workspaceId=bound.workspace_id;
     assert.ok((await request(a+'/state')).body.workspaces.some((item:{workspace_id:string})=>item.workspace_id===workspaceId),'Coding offers the added input');
-    const mcpInput={expected_version:0,label:'HTTP fixture',transport:'http',endpoint:'http://127.0.0.1:1/mcp',enabled:true,timeout_ms:1000,auth:{kind:'none'}};
+    const mcpInput={expected_version:0,label:'HTTP fixture',transport:'http',endpoint:'http://127.0.0.1:1/mcp',enabled:true,connect_timeout_ms:1000, idle_timeout_ms:1000,auth:{kind:'none'}};
     assert.equal((await request(a+'/mcp','POST',mcpInput,false)).status,403);
     assert.equal((await request(a+'/mcp','POST',{...mcpInput,transport:'stdio',workspace_id:'other-project',executable:process.execPath,argv:[]})).status,400);
     const mcp=await request(a+'/mcp','POST',mcpInput);assert.equal(mcp.status,200,JSON.stringify(mcp.body));

@@ -18,7 +18,10 @@ import { join } from "node:path";
 import { LocalSqliteStorage, createFileSecretStore, runWithMolisWorkHome, resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { COGNIA_PLUGIN_ID, COGNIA_ACTION_PERMISSIONS, cogniaActions as actions } from "@molis-ai/molis-work-plugin-cognia";
-import { ensureSystemAgentService, homePrompts, ModelProviderStore, MolisWorkLocalHost, replyLanguage, runWithLocale, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { ensureSystemAgentService, homePrompts, ModelProviderStore, MolisWorkLocalHost, replyLanguage, textModelAvailability } from "@molis-ai/molis-work-app-local-host";
+import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
+import { pageText } from "./fixtures/page-text.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 const draftResponse = (title: string, body: string) => cogniaScriptedResponse({ name: "submit_answer", input: { title, body, cited: ["S1"] } });
 async function fixture(t: test.TestContext, endpoint: string) {
@@ -223,7 +226,7 @@ for (const change of ["disable", "disconnect"] as const) test(`Cognia packed Pro
   assert.equal((await f.bound.discover()).find(d => d.capability_id === actions.synthesize.capability_id)!.availability.available, false);
   release.resolve(); await rejected;
   assert.equal((await f.bound.invoke(actions.workspace, {})).drafts.length, 0);
-  await assert.rejects(f.bound.invoke(actions.synthesize, { material_ids: [material.id] }), { code: "actions.connection_required" });
+  await assert.rejects(f.bound.invoke(actions.synthesize, { material_ids: [material.id] }), { code: "actions.model_required" });
   assert.equal(requests, 1);
 });
 
@@ -271,10 +274,14 @@ test("disabled local model is unavailable before discovery or execution can star
   const f = await fixture(t, await loopbackModel(t, async () => { requests++; throw new Error("must not dispatch"); }, ""));
   f.models(store => store.upsert({ ...store.get("cognia-test")!, enabled: false }));
   const view = (await f.bound.discover()).find(d => d.capability_id === actions.synthesize.capability_id)!;
-  assert.equal(view.availability.available, false);
-  if (!view.availability.available) assert.match(view.availability.reason, /模型/);
-  const workspace = await f.bound.invoke(actions.workspace, {});
-  assert.equal(workspace.ai_available, false); assert.match(workspace.ai_unavailable_reason!, /模型/);
-  await assert.rejects(f.bound.invoke(actions.query, { question: "cannot start" }), { code: "actions.connection_required" });
+  const unavailable = textModelAvailability(() => false);
+  assert.ok(!view.availability.available && !unavailable.available);
+  assert.equal(view.availability.code, "actions.model_required");
+  assert.equal(view.availability.reason, unavailable.reason);
+  const workspace = await runWithLocale("zh", () => f.bound.invoke(actions.workspace, {}));
+  const words = pageText("zh");
+  assert.equal(workspace.ai_available, false);
+  assert.equal(workspace.ai_unavailable_reason, words("common.error.model-required"));
+  await assert.rejects(f.bound.invoke(actions.query, { question: "cannot start" }), { code: "actions.model_required", recovery: "open_model_settings" });
   assert.equal(requests, 0); assert.equal(existsSync(join(f.home, "cognia", "runtime")), false);
 });

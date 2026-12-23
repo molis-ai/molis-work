@@ -1,19 +1,30 @@
-import { existsSync, realpathSync } from "node:fs";
-import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
-import path from "node:path";
 import type { ProjectDeletionRecord } from "@molis-ai/molis-work-contracts/modules/projects";
-import { onPluginChanged, pluginManifestRevision } from "./plugin-manifest-changes.js";
-import { declaredProjectOwners, staticHomeProjectOwners } from "./project-deleted-owners.js";
-import { ProjectDeletedDeferred } from "./project-deleted-deferred.js";
+import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
+import { pluginTextOwner, say, t, tryOwnedTextRef, WORKBENCH_TEXT_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { projectDirectoryWords, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
+import { homeSlot, homeTable } from "@molis-ai/molis-work-host-base";
+import { pluginManifestRevision } from "./partition-plugin-scope.js";
+import type { HostProjects } from "./project-host-ports.js";
+import { directoryWordResolver } from "./ui-text-provider.js";
 
-export { ProjectDeletedDeferred };
 type CommittedDeletion = Readonly<Pick<ProjectDeletionRecord, "deletion_id" | "project_id">>;
 
 /**
- * One owner's part of deleting a project. Plugins and services keep data of a project in the Home, outside the
- * project's own directory (their stores are partitioned by `project_id`); each of them registers what it clears, and the
- * deletion runs them after the catalog commits. The host never lists an owner's tables or directories.
+ * An owner cannot clear the project's data in this process right now, though the data is still its to clear: the
+ * service that holds it belongs to another process (the Agent runtime, the search index of a running Host), or this
+ * process has no such service at all. It is not a failure: the step stays pending in the receipt, and a process that
+ * has the service runs it.
+ *
+ * `elsewhere` tells the two apart. True: the service is another process's for good (a CLI or a forwarding stdio MCP
+ * never runs the Agent runtime), so waiting here changes nothing. False: this process would clear it and only has to
+ * wait (another process is using the runtime right now), so a retry here can succeed.
  */
+export class ProjectDeletedDeferred extends Error {
+  readonly code = "host.project_deleted_deferred";
+  constructor(message: string, readonly elsewhere = false) { super(message); this.name = "ProjectDeletedDeferred"; }
+}
+
 /**
  * The priority of the steps that forget the project's work records (the `observation` block: the records and their evaluation). They run after
  * every other step, since any other step may still record work of the project; the file-level step and a running service that takes it over
@@ -88,19 +99,34 @@ export interface ProjectDeletedPort {
 export class ProjectDeletedHooks implements ProjectDeletedPort {
   private readonly stacks = new Map<string, ProjectDeletedOwner[]>();
   private readonly dynamicBase = new Map<string, ProjectDeletedOwner>();
-  private dynamicDirty = true;
   private lastRevision = -1;
+  private hasBase = false;
 
-  constructor(private readonly readDynamicBase?: () => readonly ProjectDeletedOwner[]) {}
+  constructor(private readDynamicBase?: () => readonly ProjectDeletedOwner[]) {}
 
-  markDynamicDirty(): void {
-    this.dynamicDirty = true;
+  /** Whether the Home's own owners are in it (`projectDeletedHooksFor` puts them there before anything is read or cleared). */
+  get based(): boolean { return this.hasBase; }
+
+  /**
+   * Puts the Home's own owners in, once: `declared` is read again after each plugin change, `fixed` stays. They take the places they have
+   * in a registry that started with them: first in order, and under a service's owner of the same id that was registered before.
+   */
+  addBase(declared: () => readonly ProjectDeletedOwner[], fixed: readonly ProjectDeletedOwner[]): void {
+    if (this.hasBase) return;
+    // Read before anything changes: a Home that cannot be read now leaves the registry as it was, to be asked again.
+    const first = declared(), registered = [...this.stacks];
+    this.stacks.clear();
+    this.readDynamicBase = declared;
+    this.lastRevision = pluginManifestRevision;
+    this.putDynamic(first);
+    for (const owner of fixed) this.register(owner);
+    for (const [id, stack] of registered) this.stacks.set(id, [...this.stacks.get(id) ?? [], ...stack]);
+    this.hasBase = true;
   }
 
   private syncDynamicBase(): void {
-    if (!this.readDynamicBase) return;
-    if (!this.dynamicDirty && this.lastRevision === pluginManifestRevision) return;
-    this.dynamicDirty = false;
+    // The revision advances on every change, even before a grouped notification reaches live subscribers.
+    if (!this.readDynamicBase || this.lastRevision === pluginManifestRevision) return;
     this.lastRevision = pluginManifestRevision;
     for (const [id, previous] of this.dynamicBase) {
       const stack = this.stacks.get(id);
@@ -110,7 +136,11 @@ export class ProjectDeletedHooks implements ProjectDeletedPort {
       if (!stack.length) this.stacks.delete(id);
     }
     this.dynamicBase.clear();
-    for (const owner of this.readDynamicBase()) {
+    this.putDynamic(this.readDynamicBase());
+  }
+
+  private putDynamic(owners: readonly ProjectDeletedOwner[]): void {
+    for (const owner of owners) {
       const stack = this.stacks.get(owner.id) ?? [];
       stack.unshift(owner);
       this.stacks.set(owner.id, stack);
@@ -163,11 +193,11 @@ export class ProjectDeletedHooks implements ProjectDeletedPort {
       catch (error) {
         if (!(error instanceof ProjectDeletedDeferred)) throw error;
         if (options.leaveElsewhere && error.elsewhere) continue;
-        waiting.push(`${owner.id}：${error.message}`);
+        waiting.push(owner.id);
         elsewhere = elsewhere && error.elsewhere;
       }
     }
-    if (waiting.length) throw new ProjectDeletedDeferred(waiting.join("；"), elsewhere);
+    if (waiting.length) throw new ProjectDeletedDeferred(`Project cleanup pending for ${waiting.join(", ")}`, elsewhere);
   }
 
   async clearAll(projectId: string, options: { skipDeferred?: boolean; leaveElsewhere?: boolean; rebuild?: boolean } = {}): Promise<string[]> {
@@ -179,38 +209,74 @@ export class ProjectDeletedHooks implements ProjectDeletedPort {
         await owner.clear(projectId);
       } catch (error) {
         if (error instanceof ProjectDeletedDeferred && (options.skipDeferred || (options.leaveElsewhere && error.elsewhere))) { left.push(owner.id); continue; }
-        failures.push(new Error(`${owner.id}: ${error instanceof Error ? error.message : String(error)}`, { cause: error }));
+        failures.push(new Error(`Project cleanup failed for ${owner.id}`, { cause: error }));
       }
     }
-    if (failures.length) throw new AggregateError(failures, failures.map(error => error.message).join("；"));
+    if (failures.length) throw new AggregateError(failures, "Project cleanup failed");
     return left;
   }
 }
 
-const registries = new Map<string, ProjectDeletedHooks>();
+// A catalog opened without a Host (the CLI, an MCP call) runs the owners a Host added while it ran (user decision 2026-12-21).
+const registries = homeSlot("project-deleted-owners", () => new ProjectDeletedHooks(), { lifetime: "process" });
 
-function canonicalHome(homeDirectory: string): string {
-  const resolved = path.resolve(homeDirectory);
-  return existsSync(resolved) ? (() => { try { return realpathSync(resolved); } catch { return resolved; } })() : resolved;
-}
+/** One Home's registry in this process, as `project-deletion-service.ts` completes it. It outlives a Host and needs no per-Home listener. */
+export const projectDeletedRegistry = (homeDirectory: string): ProjectDeletedHooks => homeTable(homeDirectory, registries);
 
 /**
- * The owners of one Home in this process. It starts with every owner whose data is plain files in the Home, so any
- * catalog opened on the Home (the Web server's, an MCP call's, the CLI's) clears them; a running Host adds the owners
- * that need its live services (runtimes, indexes, queues) for as long as it runs. Declared partition plugin owners
- * refresh automatically on `plugin.changed` so newly installed or removed external plugins stay accurate.
+ * For a service that only adds what it clears itself. It cannot read or run the owners: the Home's own may not be in yet, and a deletion
+ * that ran without them would leave their data (`projectDeletedHooksFor`).
  */
-export function projectDeletedHooksFor(homeDirectory: string): ProjectDeletedHooks {
-  const home = canonicalHome(homeDirectory);
-  let hooks = registries.get(home);
-  if (!hooks) {
-    hooks = new ProjectDeletedHooks(() => declaredProjectOwners(home));
-    hooks.owners();
-    for (const owner of staticHomeProjectOwners(home)) hooks.register(owner);
-    onPluginChanged(changedHome => {
-      if (!changedHome || canonicalHome(changedHome) === home) hooks!.markDynamicDirty();
-    });
-    registries.set(home, hooks);
-  }
-  return hooks;
+export const projectDeletedRegistrar = (homeDirectory: string): Pick<ProjectDeletedHooks, "register"> => projectDeletedRegistry(homeDirectory);
+
+/**
+ * A deleted project's open runtime is closed first, whichever way the project was deleted (the Web page closes it
+ * before asking; MCP and the demo's remove and rebuild do not). Closing stops what the project's runtime runs
+ * (generated plugins, Plugin Studio's runners) and lets go of its database, so a project made again under the same path
+ * never meets the old, unlinked database through a runtime that was left open.
+ */
+export function registerProjectRuntimeOwner(host: HostProjects, home: string): () => void {
+  return projectDeletedRegistrar(home).register({
+    id: "project-runtime",
+    label: null,
+    priority: -10,
+    alive: () => host.lifecycle() === "running",
+    async clear(projectId) {
+      for (const runtime of host.projects().filter(row => row.project_id === projectId)) await host.closeProject(runtime.storage_key);
+    },
+  });
+}
+
+type DeletionLabel = string | TextRef;
+
+/** Platform words and original author text need no plugin reader. A plugin label uses its exact registration below. */
+export function ownerLabel(owner: Pick<ProjectDeletedOwner, "label" | "readLabel">): string {
+  if (owner.readLabel) return owner.readLabel();
+  if (typeof owner.label === "string" || owner.label === null) return owner.label ?? "";
+  const ref = tryOwnedTextRef(owner.label, WORKBENCH_TEXT_OWNER);
+  return ref ? say.text(ref) : "";
+}
+
+function pluginLabel(label: DeletionLabel, manifest: PluginManifest, reader: PluginTextReader | null): string {
+  if (typeof label === "string") return label;
+  const ref = tryOwnedTextRef(label, pluginTextOwner(manifest));
+  if (ref && "literal" in ref) return ref.literal;
+  const fallback = t.text("workbench.project-deletion.data");
+  return ref && "key" in ref ? directoryWordResolver(reader)(ref, fallback) : fallback;
+}
+
+/** Closing this deletion owner's registration releases the reader that came with it. */
+export function projectDataLabel(label: DeletionLabel, manifest: PluginManifest, reader: PluginTextReader | null) {
+  return { label, readLabel: () => pluginLabel(label, manifest, reader) };
+}
+
+/** The wrapping sentence is the platform's; the name and detail each come from this exact declaration. */
+export function namedProjectDataLabel(key: string, manifest: PluginManifest, reader: PluginTextReader | null, detail?: DeletionLabel) {
+  return {
+    label: { key },
+    readLabel: () => t.text(key, {
+      name: projectDirectoryWords(manifest, directoryWordResolver(reader)).name,
+      ...(detail === undefined ? {} : { detail: pluginLabel(detail, manifest, reader) }),
+    }),
+  };
 }

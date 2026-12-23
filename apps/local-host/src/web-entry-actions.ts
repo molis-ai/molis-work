@@ -1,3 +1,4 @@
+import type { HostActionClients } from "./project-host-ports.js";
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { defineAction } from "@molis-ai/molis-work-plugin-sdk";
@@ -6,10 +7,8 @@ import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallCo
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { entryUserAction, webEntryMessage } from "./entry-user-action.js";
-import { captureWebSessionAuthority } from "./web-sessions.js";
-import { pageLocale } from "./web-locale.js";
-import { issueWebEntryAction, keepHostUserAction, releaseHostUserAction, revokeWebEntryAction } from "./plugin-consent-settings-entry.js";
-import type { MolisWorkLocalHost } from "./project-host.js";
+import { captureWebSessionAuthority, pageLocale } from "@molis-ai/molis-work-host-base";
+import { issueWebEntryAction, keepHostUserAction, releaseHostUserAction, revokeWebEntryAction } from "./installed-stage-identity.js";
 
 /**
  * A page's own door into its actions (B9, `specs/visual-ui-experience/work-items/batch27-http-write-actions`). The writes behind it were
@@ -55,7 +54,7 @@ export interface WebEntryActionSpec<S extends ActionSchema> {
 }
 
 export interface WebEntryCall<Entry> {
-  readonly host: Pick<MolisWorkLocalHost, "actionClient" | "homeActionClient">;
+  readonly host: Pick<HostActionClients, "actionClient" | "homeActionClient">;
   /** Only its headers are read: the one-time key names the act in the audit locator. */
   readonly request: Pick<IncomingMessage, "headers">;
   readonly reference?: LocalHostProjectReference;
@@ -78,19 +77,22 @@ export function responseAbortSignal(response: ServerResponse): AbortSignal {
   return controller.signal;
 }
 
+import { isDirectLocalPerson } from "@molis-ai/molis-work-contracts/platform/permissions";
 /** `scope` names the door in the call's audit locator (`web:<scope>`); it grants nothing. */
-export function webEntryDoor<Entry>(scope: string, refusal: () => string): WebEntryDoor<Entry> {
+export function webEntryDoor<Entry>(scope: string): WebEntryDoor<Entry> {
   const issued = new WeakMap<ActionUserAction, { readonly entry: Entry; readonly project_id: string | null }>();
   const entryOf = (caller: ActionCallContext): Entry => {
     const held = caller.user_action ? issued.get(caller.user_action) : undefined;
-    if (!held || caller.audience !== "user" || caller.actor_id !== LOCAL_PERSON_ACTOR_ID || caller.host_plugin || caller.delegated_by
-      || caller.project_id !== held.project_id) throw new ActionError("actions.forbidden", refusal());
+    if (!held || !isDirectLocalPerson(caller)
+      || caller.project_id !== held.project_id) throw new ActionError("actions.forbidden", `Web entry authority mismatch for ${scope}`, { text_key: "common.error.forbidden" });
     return held.entry;
   };
   function define<const S extends ActionSchema, Output>(spec: WebEntryActionSpec<S>,
     handle: (entry: Entry, input: InferActionInput<S>, caller: ActionExecutionContext) => Output | Promise<Output>) {
-    const definition: ActionDefinition<InferActionInput<S>, Output> = { capability_id: spec.capability_id, operation: "command",
-      action: { title: spec.title, description: spec.description, kind: "operation", scope: spec.scope, effect: spec.effect, scheduling: "concurrent",
+    // Decision 107 #26: a read-only entry door action is a query, not a command claiming effect: "read".
+    const isRead = spec.effect === "read";
+    const definition: ActionDefinition<InferActionInput<S>, Output> = { capability_id: spec.capability_id, operation: isRead ? "query" : "command",
+      action: { title: spec.title, description: spec.description, kind: isRead ? "query" : "operation", scope: spec.scope, effect: spec.effect, scheduling: "concurrent",
         audiences: ["user"], permissions: [], subject_kinds: [], input_schema: spec.input_schema, output_schema: { type: "object" },
         execution: { cost: spec.metered ? "metered" : "none" }, ...(spec.draft ? { draft: true as const } : {}) } };
     return defineAction<InferActionInput<S>, Output>(definition, (caller, input) => handle(entryOf(caller), input, caller));
@@ -121,7 +123,7 @@ export function webEntryDoor<Entry>(scope: string, refusal: () => string): WebEn
         sessionCurrent();
         call.assertCurrent?.();
         call.signal?.throwIfAborted();
-        if (target && (target.capability_id !== definition.capability_id)) throw new ActionError("actions.forbidden", refusal());
+        if (target && (target.capability_id !== definition.capability_id)) throw new ActionError("actions.forbidden", `Web entry authority mismatch for ${scope}`, { text_key: "common.error.forbidden" });
       };
       assertAuthority();
       // Called by the provider that registered it (batch 113 W1-f): a same-named action of anyone else is neither reached nor in the way.

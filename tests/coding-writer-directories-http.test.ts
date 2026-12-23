@@ -105,8 +105,7 @@ test("Coding formal worktree preparation requires the original review, grants on
 
 test("Coding preserves the saved worktree and split when removal receipts cannot be read", async () => {
   const { withoutRemovedWriters } = await import("../plugins/native/coding/dist/removed-worktrees.js");
-  const { noEffect } = await import("./fixtures/coding-sessions.js");
   const configuration = { workspace_id: "workspace", worktree: { worktree_id: "writer", canonical_path: "/fixture/writer" }, writer_assignments: [{ worktree_id: "writer", task: "keep" }] };
   const context = { services: { actions: { availability: () => ({ available: true }), invoke: async () => { throw new Error("receipts unavailable"); } } } } as unknown as Parameters<typeof withoutRemovedWriters>[0];
-  assert.equal(await withoutRemovedWriters(context, configuration, noEffect), configuration);
+  assert.equal(await withoutRemovedWriters(context, configuration, Object.assign(async () => {}, { assert_current() {} })), configuration);
 });

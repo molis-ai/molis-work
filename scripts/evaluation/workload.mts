@@ -20,7 +20,6 @@ import {
 } from "@molis-ai/molis-work-app-local-host";
 import { PAGES_SUBJECT_KIND, pagesActions, pagesManifest } from "@molis-ai/molis-work-plugin-pages";
 import { todoActions, todoManifest } from "@molis-ai/molis-work-plugin-todo";
-import { EVALUATION_RULES_REVISION } from "@molis-ai/molis-work-contracts/services/evaluation";
 import {
   STAND_IN_DUMMY_TOKEN,
   configureIsolatedModelProvider,
@@ -28,8 +27,6 @@ import {
   type StandInModelServer,
 } from "./stand-in-server.mjs";
 import type { SuiteContextIds } from "./suite.mjs";
-
-const REV = EVALUATION_RULES_REVISION;
 
 export interface WorkloadModelConfig {
   readonly mode: "stand-in" | "live";
@@ -102,7 +99,7 @@ async function runModelSummaryRound(
   };
   const session = await adapter.createSession({
     ...owner,
-    workspace: "business",
+    
     role_id: "eval-summarizer",
     title: "最小真实评测路径摘要",
   });
@@ -110,7 +107,7 @@ async function runModelSummaryRound(
     {
       ...owner,
       session,
-      workspace: "business",
+      
       role_id: "eval-summarizer",
       task: "请根据提供的批次说明输出一句中文总结，必须包含「留存豁免」与「隔离回放」两个词语，不要调用工具。",
       text_materials: [
@@ -122,11 +119,11 @@ async function runModelSummaryRound(
       ],
       role: {
         role_id: "eval-summarizer",
-        version: REV,
-        workspace: "business",
+        version: 1,
+        
         execution: "read-only",
         host_tools: [],
-        prompts: [{ prompt_id: "eval.summary", version: REV, body: "你只根据材料做简短准确的中文事实总结。" }],
+        prompts: [{ prompt_id: "eval.summary", version: 1, body: "Summarize the supplied material briefly and accurately in Chinese." }],
         skills: [],
       },
     },
@@ -182,7 +179,7 @@ async function seedMainProjectCases(
       subjects: [{ kind: PAGES_SUBJECT_KIND, id: updatedDoc.document.id, version: updatedDoc.document.version }],
       evidence: [{ role: "document", ref: { kind: "owner", owner: PAGES_SUBJECT_KIND, id: updatedDoc.document.id, version: updatedDoc.document.version } }],
     });
-  await pagesClient.invoke(pagesActions.promote, { id: createdDoc.document.id });
+  await pagesClient.invoke(pagesActions.artifactPin, { subject_id: createdDoc.document.id });
 
   const agentRunId = await runModelSummaryRound(system, mainRef.project_id);
   const selfCertCallId = "call-eval-self-cert";

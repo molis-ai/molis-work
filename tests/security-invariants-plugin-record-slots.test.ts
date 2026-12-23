@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { pluginInstallRecords, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
-import { pluginBindingScope } from "@molis-ai/molis-work-app-local-host";
+import { pluginInstallRecords } from "@molis-ai/molis-work-app-local-host";
+import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
+import { pluginBindingScope } from "@molis-ai/molis-work-service-connectors/testing";
 import { connectionsProbe } from "./fixtures/connections-runtime.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { grantPartitionFixture } from "./fixtures/partition-plugin-fixture-b.js";
@@ -58,13 +59,20 @@ test("S-71 RAC-2666 the record-slot path binds and reads a record's account as t
   for (const extra of [{ install_id: install.install_id }, { project_id: one.project_id }, { note: "x" }]) {
     const refused = await post(one.project_id, { ...body, ...extra });
     assert.equal(refused.status, 400, JSON.stringify(extra));
+    const failure = await refused.json();
+    assert.equal(failure.code, "actions.input_invalid");
+    assert.equal(failure.text_key, "workbench.plugin-slots.error.invalid-request-body");
   }
   const { connection_id: _omitted, ...missing } = body;
   assert.equal((await post(one.project_id, missing)).status, 400);
   assert.equal((await f.request(`${PATH}?project=${encodeURIComponent(one.project_id)}&install_id=${install.install_id}`, { method: "POST", body })).status, 400);
   assert.equal((await f.request(`${PATH}?${query(one.project_id, { install_id: install.install_id })}`)).status, 400);
   assert.equal((await f.request(`${PATH}?${query(one.project_id)}&project=${encodeURIComponent(two.project_id)}`)).status, 400, "a name twice");
-  assert.equal((await post("no-such-project", body)).status, 404);
+  const noProject = await post("no-such-project", body);
+  assert.equal(noProject.status, 404);
+  const missingProject = await noProject.json();
+  assert.equal(missingProject.code, "actions.missing");
+  assert.equal(missingProject.text_key, "workbench.plugin-slots.error.project-not-found");
   assert.ok([401, 403].includes((await post(one.project_id, body, { authorized: false })).status));
   // A body that is not one object is refused as a body, not taken apart.
   for (const raw of ["null", "[]", "\"text\"", "1", JSON.stringify([body])]) {
@@ -124,6 +132,11 @@ test("S-71 RAC-2666 a project with two live installations of the plugin is refus
   assert.equal(refused.status, 409);
   const read = await f.request(`${PATH}?${new URLSearchParams({ project: project.project_id, plugin_id: records.id, slot_id: "github", record_key: "src-1" })}`);
   assert.equal(read.status, 409);
+  for (const response of [refused, read]) {
+    const failure = await response.json();
+    assert.equal(failure.code, "actions.conflict");
+    assert.equal(failure.text_key, "workbench.plugin-slots.error.duplicate-installation");
+  }
   for (const install_id of [install.install_id, "record-slot-twice-a", "record-slot-twice-b"]) {
     assert.equal(withConnectorConnections(f.home, store => store.binding(pluginBindingScope({ install_id, project_id: project.project_id, record_key: "src-1" }), records.id, "github")), null);
   }

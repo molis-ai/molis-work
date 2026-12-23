@@ -1,8 +1,10 @@
+import { codingPiece } from "./coding-piece.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import vm from "node:vm";
-import { CODING_STEPS_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-plugin-coding";
 import { pageText, pageTextScript } from "./fixtures/page-text.js";
+
+const stepFactory = codingPiece("steps");
 
 // specs/ai-input-receipts §4.5, stage 3d-2: a step report that names a supplement offers to open its receipt in the
 // conversation, only when the page drew that receipt. The shipped step dialog runs here on a small DOM port.
@@ -22,11 +24,11 @@ test("RCPT-347, 3d-2: the step dialog links a report to the receipts this page d
   const opened: string[] = [];
   q("[data-coding-turns]"); // Coding's conversation: the surface its receipts are drawn on.
   const receipts = { link: (owner: Element, inputId: string, first: () => void) => owner === nodes.get("[data-coding-turns]") && inputId === "s1" ? Object.assign(new Element("button"), { textContent: "关于补充「改用新 fixture」", click() { first(); opened.push(`${inputId} after ${dialog.events.join(",")}`); } }) : null };
-  const data = { runs: [{ ref: { run_id: "r1" }, phase: "completed" }], taskboard_plans: [{ run_id: "r1", revision: 2, plan: { content: { steps: [{ title: "改登录", acceptance: "测试通过" }] } },
+  const data = { runs: [{ ref: { run_id: "r1" }, phase: "completed" }], round_plans: [{ run_id: "r1", revision: 2, plan: { content: { steps: [{ title: "改登录", acceptance: "测试通过" }] } },
     board: { taskboard_id: "p", plan: 1, version: 4, nodes: [{ id: "step-1", state: "succeeded", reports: [
       { note: "已改用新 fixture", inputs: [{ session_id: "sdk", input_id: "s1" }, { session_id: "sdk", input_id: "earlier" }] }, { note: "跑了测试" }] }] } }] };
   const steps = vm.runInNewContext(`${pageTextScript("zh", "coding")}
-(${CODING_STEPS_CLIENT_FACTORY_SCRIPT})`, {
+(${stepFactory})`, {
     document: { documentElement: {}, createElement: (tag: string) => new Element(tag) }, location: { pathname: "/" }, sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} },
   })({ lifetime: { alive: true, listen() {} }, translate: pageText("zh", "coding"), q, api: async () => data, current: () => "app", status() {}, refresh: async () => {}, prepareRework() {}, receipts }) as { open(id: string, run: string, step: string): Promise<void> };
   await steps.open("app", "r1", "step-1");

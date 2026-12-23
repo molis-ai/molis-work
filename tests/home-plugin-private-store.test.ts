@@ -1,4 +1,5 @@
-import { pluginDocuments } from "./fixtures/plugin-documents.js";
+import { pageText } from "./fixtures/page-text.js";
+import { platformDocuments } from "./fixtures/frame-documents.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
@@ -39,7 +40,7 @@ test("W3-06-F-05 W3-06-F-08 RAC-402 RAC-404 foreign-space home.db refuses Goals 
   } finally { db.close(); }
   releaseHeldHomeSqlite(home);
   const before = readStore(runtimePath(home)), beforeBytes = await readFile(runtimePath(home));
-  const refusal = { code: "actions.forbidden" };
+  const refusal = { code: "actions.forbidden", text_key: "common.error.forbidden" };
   assert.throws(() => openHomePluginStore(home), refusal);
   const client = host.actionClient(one.reference, false), caller = person(["goals:read"], one.project_id);
   await assert.rejects(client.invoke(caller, goalsActions.snapshot, {}), /SPACE_OWNERSHIP_MISMATCH|storage\.space_ownership_mismatch/u);
@@ -52,20 +53,24 @@ test("W3-06-F-05 W3-06-F-08 RAC-402 RAC-404 foreign-space home.db refuses Goals 
   assert.equal(html.match(/<html[\s>]/giu)?.length, 1);
   assert.equal(html.match(/<body[\s>]/giu)?.length, 1);
   assert.match(html, /<body\b[^>]*\bdata-home-plugin-store-unavailable\b/iu);
-  assert.deepEqual(pluginDocuments(html), [], "the recovery Host must not carry a plugin's separate document");
+  assert.doesNotMatch(html, /data-plugin-initial|data-plugin-page-source|data-plugin-client/u);
+  assert.deepEqual(platformDocuments(html), [], "the recovery Host must not carry a plugin's separate document");
   assert.doesNotMatch(html, /<(?:iframe|object|embed)\b|\bsrcdoc\s*=/iu, "no plugin page is mounted inside the recovery document");
   assert.doesNotMatch(html, /<script\b[^>]*\bsrc\s*=/iu, "only the inline Host theme/desktop bootstrap may run");
   assert.doesNotMatch(html, /\btarget\s*=\s*["']?_blank\b|\bwindow\s*\.\s*open\s*\(/iu, "recovery stays in the current Host page");
   assert.doesNotMatch(html, /id="molis-work-data"/u, "the failure response has no Goals snapshot");
   assert.match(html, /data-home-plugin-unavailable/u);
-  assert.match(html, /查看插件状态/u);
-  assert.match(html, /Home 插件运行库不可用/u);
+  assert.ok(html.includes(pageText("zh")("workbench.plugin-store-unavailable.saved-project-plugins")));
+  assert.match(html, /data-stored-project-plugin=/u);
+  assert.doesNotMatch(html, /original-install|original-generation|retained:read/u, "the recovery page reads no names or grants from the foreign ledger");
+  assert.ok(html.includes(pageText("zh")("workbench.plugin-store-unavailable.home-plugin-store-unavailable")));
   const settings = await request(`/settings/${builtinPluginUuid("coding")}`, { headers: { accept: "text/html" } });
   assert.equal(settings.status, 200);
   assert.match(settings.headers.get("content-type") ?? "", /^text\/html\b/iu);
   const settingsHtml = await settings.text();
   assert.match(settingsHtml, /<body\b[^>]*\bdata-home-plugin-store-unavailable\b/iu);
-  assert.deepEqual(pluginDocuments(settingsHtml), [], "settings show recovery without mounting the plugin");
+  assert.doesNotMatch(settingsHtml, /data-plugin-initial|data-plugin-page-source|data-plugin-client/u);
+  assert.deepEqual(platformDocuments(settingsHtml), [], "settings show recovery without mounting the plugin");
   assert.deepEqual(readStore(runtimePath(home)), before, "no installs, grants, generations or schema were changed");
   assert.deepEqual(await readFile(runtimePath(home)), beforeBytes, "rendering leaves the bad ledger bytes intact");
   assert.throws(() => openHomePluginStore(home), refusal);
@@ -80,7 +85,7 @@ test("W3-06-F-04 SLIM-14 a failed candidate startup marks the install crashed wh
   const { platform, install } = await grantHomeProbe(host, space, probe);
   probe.contexts.at(-1)!.services!.storage!.set("draft", "original draft");
   next.definition.start = async () => { throw new Error("candidate failed"); };
-  await assert.rejects(platform.runtime.upgrade({ install_id: install.install_id, definition: next.definition, grants: probe.permissions }), /启动失败/u);
+  await assert.rejects(platform.runtime.upgrade({ install_id: install.install_id, definition: next.definition, grants: probe.permissions }), { code: "plugin.executor_failed", kind: "invalid", text_key: "workbench.project-plugin-stages.start-failed" });
   assert.equal(platform.runtime.get(install.install_id).state, "crashed");
   assert.deepEqual(readPartitionPrivateValues(partitionRoot(home, space.project_id), install.install_id, home), [{ item_key: "draft", item_value: "original draft" }]);
 });

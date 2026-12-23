@@ -1,3 +1,4 @@
+import { platformRefusal } from "./lifecycle.js";
 import type { ConnectorCallControl, SourceAccountClient } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -6,7 +7,7 @@ import {
   isPluginConnectionRecordKey, matchPluginConnectionSlot, PLUGIN_CONNECTIONS_PERMISSION, type PluginConnectionDescription, type PluginConnectionMethod, type PluginConnectionRequest,
   type PluginConnectionResponse, type PluginConnectionsClient, type MatchedPluginConnectionSlot,
 } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
-import { assertCapturedPluginActionCurrent, currentPluginInvocation, inPluginInstance, pluginInvocationReadOnly, type PluginInstance } from "./action-scope.js";
+import { assertCapturedPluginActionCurrent, awaitPluginEffect, currentPluginInvocation, inPluginInstance, pluginInvocationReadOnly, type PluginInstance } from "./action-scope.js";
 
 const errors = defineErrorCodes("plugin", {
   connections_call_required: "forbidden", connections_permission_undeclared: "forbidden", connections_action_not_concurrent: "forbidden",
@@ -15,7 +16,6 @@ const errors = defineErrorCodes("plugin", {
 });
 
 const METHODS: readonly PluginConnectionMethod[] = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"];
-const MAX_URL = 8 * 1024, MAX_HEADERS = 32, MAX_HEADER_VALUE = 8 * 1024;
 /**
  * An in-process plugin's own signal for one request, as the platform reads a caller leaving (a sandboxed integration's request carries the
  * broker's lifetime of the call instead, a platform reason that is not read here): whatever reason the plugin aborts it for, it is a
@@ -28,7 +28,7 @@ function ownSignal(signal: AbortSignal | undefined, authority: () => void): { si
   const plugin = AbortSignal.any([signal]), own = new AbortController();
   const left = () => {
     try { authority(); } catch (error) { own.abort(error); return; }
-    own.abort(new ActionError("actions.cancelled", "插件中止了这次请求"));
+    own.abort(new ActionError("actions.cancelled", "The plugin cancelled its request", { text_key: "common.error.cancelled" }));
   };
   if (plugin.aborted) left(); else plugin.addEventListener("abort", left, { once: true });
   return { signal: own.signal, done: () => plugin.removeEventListener("abort", left) };
@@ -78,22 +78,22 @@ export interface PluginConnectionsGate extends PluginInstance {
 /**
  * The client a plugin's `services.connections` is. Authority comes from the call the plugin's code is running in, never from an
  * argument: this instance's own action declaring `connections:use` (with `scheduling: "concurrent"` to send a request), or one of its
- * kept jobs declaring it. A route, `start`, `stop`, a timer outside every call, a scene and another installation's call are all refused,
+ * kept jobs declaring it. A route, `start`, `stop`, a timer outside every call and another installation's call are all refused,
  * and so is any method but GET and HEAD, and `release`, inside a read-only call. A `per_record` slot's record is the call's project's.
  */
 export function createPluginConnectionsClient(manifest: PluginManifest, port: PluginConnectionsPort, gate: PluginConnectionsGate): PluginConnectionsClient {
   const enter = (slot_id: unknown, record_key: unknown, sends: boolean, releases = false) => {
     const scope = currentPluginInvocation();
-    if (!scope || !inPluginInstance(scope, gate) || "scene" in scope) throw errors.connections_call_required("连接只能在本插件自己的动作或后台作业里使用");
+    if (!scope || !inPluginInstance(scope, gate)) throw errors.connections_call_required("Connections require an action or job of this plugin", { key: "common.error.forbidden" });
     if ("definition" in scope) {
-      if (!scope.definition.action.permissions.includes(PLUGIN_CONNECTIONS_PERMISSION)) throw errors.connections_permission_undeclared(`动作 ${scope.definition.capability_id} 没有声明 ${PLUGIN_CONNECTIONS_PERMISSION}`);
-      if (sends && scope.definition.action.scheduling !== "concurrent") throw errors.connections_action_not_concurrent("使用连接的动作必须声明 scheduling: concurrent");
+      if (!scope.definition.action.permissions.includes(PLUGIN_CONNECTIONS_PERMISSION)) throw errors.connections_permission_undeclared(`Action ${scope.definition.capability_id} does not declare ${PLUGIN_CONNECTIONS_PERMISSION}`, { key: "common.error.forbidden" });
+      if (sends && scope.definition.action.scheduling !== "concurrent") throw errors.connections_action_not_concurrent("A connection request requires a concurrent action", { key: "common.error.forbidden" });
     }
-    if (!scope.caller.permissions.includes(PLUGIN_CONNECTIONS_PERMISSION)) throw errors.connections_permission_undeclared(`这次调用没有 ${PLUGIN_CONNECTIONS_PERMISSION}`);
+    if (!scope.caller.permissions.includes(PLUGIN_CONNECTIONS_PERMISSION)) throw errors.connections_permission_undeclared(`Caller lacks ${PLUGIN_CONNECTIONS_PERMISSION}`, { key: "common.error.forbidden" });
     const slot = matchPluginConnectionSlot(manifest.connections, slot_id);
     // C-02 / E2: a catalog source slot allows the source driver to pull, never a general HTTP request.
-    if (!slot || (sends && slot.service_kind === "source")) throw errors.connections_slot_undeclared(`连接槽 ${String(slot_id)} 没有为本次使用声明`);
-    if (releases && slot.binding !== "per_record") throw errors.connections_release_unsupported(`连接槽 ${slot.slot_id} 按安装绑定，账号只能由本人在设置里解除`);
+    if (!slot || (sends && slot.service_kind === "source")) throw errors.connections_slot_undeclared("Connection slot is not declared for this operation", { key: "common.error.invalid" });
+    if (releases && slot.binding !== "per_record") throw platformRefusal(errors.connections_release_unsupported(`Slot ${slot.slot_id} is bound to the installation`, { key: "workbench.plugin-runtime.error.disconnect-in-settings" }));
     return { scope, slot, target: slotTarget(manifest, gate, slot, record_key, scope.caller.project_id) };
   };
   const authorityOf = (scope: NonNullable<ReturnType<typeof currentPluginInvocation>>) => () => {
@@ -106,7 +106,7 @@ export function createPluginConnectionsClient(manifest: PluginManifest, port: Pl
     async request(slot_id: string, request: PluginConnectionRequest): Promise<PluginConnectionResponse> {
       const { scope, target } = enter(slot_id, request?.record_key, true);
       const checked = connectionRequest(request);
-      if (pluginInvocationReadOnly(scope) && checked.method !== "GET" && checked.method !== "HEAD") throw errors.connections_read_only("只读调用里只能发 GET 或 HEAD 请求");
+      if (pluginInvocationReadOnly(scope) && checked.method !== "GET" && checked.method !== "HEAD") throw errors.connections_read_only("Read-only calls can send only GET or HEAD requests", { key: "common.error.forbidden" });
       const own = ownSignal(request?.signal, authorityOf(scope));
       try {
         const signal = AbortSignal.any([scope.signal, own.signal].filter(item => item !== undefined));
@@ -129,10 +129,10 @@ export function createPluginConnectionsClient(manifest: PluginManifest, port: Pl
     },
     async release(slot_id: string, record_key: string): Promise<void> {
       const { scope, target } = enter(slot_id, record_key, false, true);
-      if (pluginInvocationReadOnly(scope)) throw errors.connections_read_only("只读调用里不能解除连接");
+      if (pluginInvocationReadOnly(scope)) throw errors.connections_read_only("A read-only call cannot release a connection", { key: "common.error.forbidden" });
       const current = currentFor(scope, scope.signal);
       current();
-      if ("definition" in scope) await scope.caller.beforeEffect();
+      await awaitPluginEffect();
       current();
       port.release(target);
     },
@@ -150,7 +150,7 @@ export interface SourceAccountPort {
  * integration's client and again by the Host's side that sends (`sourceAccountRequests`), so neither relies on the other.
  */
 export function assertSourceAccountMethod(method: string | undefined): void {
-  if (method !== "GET" && method !== "HEAD") throw errors.connections_read_only("来源拉取只能发 GET 或 HEAD 请求");
+  if (method !== "GET" && method !== "HEAD") throw errors.connections_read_only("Source pulls can send only GET or HEAD requests", { key: "common.error.forbidden" });
 }
 
 /**
@@ -189,36 +189,34 @@ export function slotTarget(manifest: PluginManifest, gate: PluginConnectionsGate
   const target = { plugin_id: manifest.plugin_uuid, install_id: gate.install_id, slot_id: slot.slot_id, service_id: slot.service_id,
     ...(slot.service_kind ? { service_kind: slot.service_kind } : {}) };
   if (slot.binding !== "per_record") {
-    if (record_key !== undefined) throw errors.connections_record_key_invalid(`连接槽 ${slot.slot_id} 按安装绑定，不带记录键`);
+    if (record_key !== undefined) throw errors.connections_record_key_invalid(`Installation-bound slot ${slot.slot_id} does not take a record key`, { key: "common.error.invalid" });
     return target;
   }
-  if (!isPluginConnectionRecordKey(record_key)) throw errors.connections_record_key_invalid(`连接槽 ${slot.slot_id} 按记录绑定：记录键必须是 1 到 128 个字符，不含 /、: 和控制字符`);
-  if (!project_id || (gate.project_id !== undefined && gate.project_id !== project_id)) throw errors.connections_project_required(`连接槽 ${slot.slot_id} 按记录绑定，只能在本项目的调用里使用`);
+  if (!isPluginConnectionRecordKey(record_key)) throw errors.connections_record_key_invalid(`Invalid record key for per-record slot ${slot.slot_id}`, { key: "common.error.invalid" });
+  if (!project_id || (gate.project_id !== undefined && gate.project_id !== project_id)) throw errors.connections_project_required(`Per-record slot ${slot.slot_id} requires a call in this project`, { key: "common.error.forbidden" });
   return { ...target, project_id, record_key };
 }
 
 /** The request's shape, settled once before anything reaches the Host: an https address and the headers a plugin may write. */
 function connectionRequest(request: PluginConnectionRequest): Omit<PluginConnectionDispatch, "signal" | "beforeEffect" | "current"> {
-  if (!request || typeof request !== "object") throw errors.connections_request_invalid("请求必须是对象");
+  if (!request || typeof request !== "object") throw errors.connections_request_invalid("Connection request must be an object", { key: "common.error.invalid" });
   const method = request.method ?? "GET";
-  if (!METHODS.includes(method)) throw errors.connections_request_invalid(`不支持的请求方法：${String(method)}`);
-  if (typeof request.url !== "string" || request.url.length > MAX_URL) throw errors.connections_request_invalid("网址必须是 8 KB 以内的文字");
+  if (!METHODS.includes(method)) throw errors.connections_request_invalid("Unsupported connection request method", { key: "common.error.invalid" });
+  if (typeof request.url !== "string") throw errors.connections_request_invalid("Connection URL must be text", { key: "common.error.invalid" });
   let url: URL;
-  try { url = new URL(request.url); } catch { throw errors.connections_request_invalid("网址无效"); }
-  if (url.protocol !== "https:" || url.username || url.password || url.hash) throw errors.connections_request_invalid("只能请求不带账号密码和片段的 https 网址");
+  try { url = new URL(request.url); } catch { throw errors.connections_request_invalid("Invalid connection URL", { key: "common.error.invalid" }); }
+  if (url.protocol !== "https:" || url.username || url.password || url.hash) throw errors.connections_request_invalid("Connection URL must use HTTPS without credentials or a fragment", { key: "common.error.invalid" });
   const headers: Record<string, string> = {};
-  const entries = Object.entries(request.headers ?? {});
-  if (entries.length > MAX_HEADERS) throw errors.connections_request_invalid(`请求头至多 ${MAX_HEADERS} 个`);
-  for (const [name, value] of entries) {
+  for (const [name, value] of Object.entries(request.headers ?? {})) {
     const key = name.toLowerCase();
-    if (CREDENTIAL_HEADERS.has(key)) throw errors.connections_request_invalid(`请求头 ${name} 由宿主决定：凭据只来自人绑定的账号`);
-    if (TRANSPORT_HEADERS.has(key) || !HEADER_NAME.test(key)) throw errors.connections_request_invalid(`不能设置请求头 ${name}`);
-    if (typeof value !== "string" || value.length > MAX_HEADER_VALUE || HEADER_VALUE_INVALID.test(value)) throw errors.connections_request_invalid(`请求头 ${name} 的值无效`);
+    if (CREDENTIAL_HEADERS.has(key)) throw errors.connections_request_invalid("Credential headers must come from the bound account", { key: "common.error.invalid" });
+    if (TRANSPORT_HEADERS.has(key) || !HEADER_NAME.test(key)) throw errors.connections_request_invalid("Invalid or reserved request header", { key: "common.error.invalid" });
+    if (typeof value !== "string" || HEADER_VALUE_INVALID.test(value)) throw errors.connections_request_invalid("Invalid request header value", { key: "common.error.invalid" });
     headers[key] = value;
   }
   if (request.body !== undefined) {
-    if (method === "GET" || method === "HEAD") throw errors.connections_request_invalid(`${method} 请求不能带内容`);
-    if (typeof request.body !== "string") throw errors.connections_request_invalid("请求内容必须是文字");
+    if (method === "GET" || method === "HEAD") throw errors.connections_request_invalid(`${method} request cannot have a body`, { key: "common.error.invalid" });
+    if (typeof request.body !== "string") throw errors.connections_request_invalid("Connection request body must be text", { key: "common.error.invalid" });
   }
   return { url, method, headers, ...(request.body === undefined ? {} : { body: request.body }) };
 }

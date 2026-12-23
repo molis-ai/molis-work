@@ -42,7 +42,7 @@ async function session(f: Host, title: string | null = "核对所选材料") {
     assert.equal(result.status, 200, JSON.stringify(result.body));
     return result.body.run.ref;
   };
-  return { path, start, view: () => f.call<{ session: { queued_inputs: AgentQueuedInput[]; runtime_session_id: string | null; state: string; queued: { note?: string } | null }; runs: AgentRunView[] }>(f.project.project_id, path) };
+  return { path, start, view: () => f.call<{ session: { queued_inputs: AgentQueuedInput[]; runtime_session_id: string | null; state: string; queued: { wait_id: string; note?: string } | null }; runs: AgentRunView[] }>(f.project.project_id, path) };
 }
 
 for (const mode of ["next-boundary", "interrupt"] as const) test(`QEA-43: ${mode} reads the selected material before delivering one supplement to a real active Run`, { timeout: 60_000 }, async t => {
@@ -67,9 +67,13 @@ for (const mode of ["next-boundary", "interrupt"] as const) test(`QEA-43: ${mode
   assert.equal(supplements.length, 1);
   assert.equal(supplements[0]!.steer!.source, "host");
   assert.deepEqual(supplements[0]!.steer!.original, { text, source: "person" });
-  assert.ok(supplements[0]!.text.includes(JSON.stringify(picked.ref.subject.id)));
-  assert.ok(!supplements[0]!.text.includes(body));
+  assert.equal(supplements[0]!.text, text, "the record holds the person's words; the pointer to the material is the model's (134-2)");
+  assert.ok(JSON.stringify(f.requests[1]!.messages).includes(picked.ref.subject.id) && !JSON.stringify(f.requests[1]!.messages).includes(body), "the model gets the pointer first, and the body only through its tool");
   assert.ok(JSON.stringify(f.requests.slice(1)).includes(body), "the material reached an actual subsequent SDK model request through its tool");
+  await f.restart();
+  const saved = (await s.view()).body.runs.find(item => item.ref.run_id === run.run_id);
+  assert.equal(saved?.phase, "completed");
+  assert.deepEqual(saved.turns.filter(turn => turn.steer?.key === `send.${id}`).map(turn => turn.steer!.id), [sent.body.receipt.input_id]);
 });
 
 test("QEA-42 QEA-43: a selected fixed material with a long title reaches a real first Run and an after-run supplement with one personal original", { timeout: 60_000 }, async t => {
@@ -97,8 +101,7 @@ test("QEA-42 QEA-43: a selected fixed material with a long title reaches a real 
   assert.ok(queued?.state === "queued");
   assert.equal(queued.input.source, "host");
   assert.deepEqual(queued.input.original, { text: raw, source: "person" });
-  assert.ok(queued.input.text.includes(JSON.stringify(picked.ref.subject.id)));
-  assert.ok(!queued.input.text.includes("青松与白鹭"));
+  assert.equal(queued.input.text, raw, "what waits is shown in the person's words, without the material's pointer");
   const repeated = await f.call<{ receipt: AgentSteerReceipt }>(f.project.project_id, s.path + "/control", send);
   assert.equal(repeated.status, 200, JSON.stringify(repeated.body));
   assert.equal(repeated.body.receipt.replayed, true);
@@ -107,7 +110,7 @@ test("QEA-42 QEA-43: a selected fixed material with a long title reaches a real 
   assert.notEqual(other.ref.subject.id, picked.ref.subject.id);
   const changed = await f.call<{ code: string }>(f.project.project_id, s.path + "/control", { ...send, materials: [other] });
   assert.equal(changed.status, 400, JSON.stringify(changed.body));
-  assert.equal(changed.body.code, "RUNTIME_IDEMPOTENCY_CONFLICT");
+  assert.equal(changed.body.code, "agent.input_key_reused", "the runtime's own code stays inside the Host (C-02)");
   assert.deepEqual(await adapter.inputs!.read!(ref), queued, "the refused replacement cannot alter the original receipt or material");
   const remaining = (await s.view()).body.session.queued_inputs;
   assert.equal(remaining.length, 1);
@@ -161,7 +164,9 @@ test("QEA-44: a real overlapping round refuses unreadable materials before queue
   assert.equal(before.body.session.runtime_session_id, null);
   assert.equal((await f.call(f.project.project_id, "/api/knowledge/exclude", { subject: picked.ref.subject, excluded: true })).status, 200);
   const refused = await f.call<{ code: string }>(f.project.project_id, waiting.path + "/runs", send);
-  assert.equal(refused.status, 400, JSON.stringify(refused.body)); assert.equal(refused.body.code, "coding.material_unreadable");
+  // The Host checks the picks Coding carries into the wait, as Coding, and refuses them the way a start would.
+  assert.equal(refused.status, 400, JSON.stringify(refused.body)); assert.equal(refused.body.code, "agent.material_unreadable");
+  assert.deepEqual((refused.body as unknown as { details: { failed_materials: Array<{ index: number; failure_kind: string }> } }).details.failed_materials.map(item => [item.index, item.failure_kind]), [[0, "forbidden"]]);
   assert.deepEqual((await waiting.view()).body.session, before.body.session, "no runtime binding, title change, queue or state write on refused send");
   assert.deepEqual((await adapter.projectBoard!.read(f.project.project_id)).items, work.items, "no SDK queue item");
   assert.equal(f.requests.length, 1);
@@ -176,6 +181,7 @@ test("QEA-44: a real overlapping round refuses unreadable materials before queue
   const stopped = await untilSetup(async () => { const view = await waiting.view(); return view.body.session.queued?.note ? view.body : undefined; }, "queued round reports its now-unreadable material");
   assert.equal(stopped.runs.length, 0);
   assert.equal(f.requests.length, 1, "revoked queued material starts no model, nor a title for the untitled session it never began");
+  assert.ok(stopped.session.queued?.wait_id);
   assert.equal((await f.call(f.project.project_id, waiting.path + "/queued", { action: "cancel", wait_id: stopped.session.queued.wait_id })).status, 200);
 });
 
@@ -215,7 +221,7 @@ test("QEA-43: unavailable materials leave no input, and a long personal suppleme
     const id = randomUUID(), refused = await f.call<{ code: string }>(f.project.project_id, s.path + "/control", { kind: "steer", run_id: first.ref.run_id, key: `send.${id}`, mode: "after-run", ...command,
       original_input: { input_id: id, text: command.text, use: "supplement" } });
     assert.equal(refused.status, 400, JSON.stringify(refused.body));
-    assert.equal(refused.body.code, "coding.material_unreadable", JSON.stringify(refused.body));
+    assert.equal(refused.body.code, "agent.material_unreadable", JSON.stringify(refused.body));
   }
   const after = (await s.view()).body;
   assert.deepEqual(after.session.queued_inputs, before.session.queued_inputs);
@@ -229,13 +235,14 @@ test("QEA-43: unavailable materials leave no input, and a long personal suppleme
   const queued = await adapter.inputs!.read!({ session_id: first.ref.session_id, input_id: accepted.body.receipt.input_id });
   assert.ok(queued?.state === "queued");
   assert.deepEqual(queued.input.original, { text, source: "person" });
-  assert.ok(!queued.input.text.includes(text));
+  assert.equal(queued.input.text, text);
   const completed = await f.ended(await s.start());
   assert.equal(completed.phase, "completed", completed.stop_reason);
   assert.equal(completed.turns.find(turn => turn.steer?.key === `send.${id}`)?.steer?.original?.text, text);
   assert.deepEqual(pages, [{ text: text.slice(offset - 64, offset), next: offset }, { text: tail, next: null }]);
   assert.ok(JSON.stringify(f.requests.slice(calls)).includes(tail), "the full input's tail is returned by the live SDK tool");
-  assert.ok(!queued.input.text.includes("next_offset"), "the supplement must not direct the reader to a role-only field");
+  const sent = JSON.stringify(f.requests[calls]!.messages);
+  assert.ok(!sent.includes(tail) && !sent.includes("next_offset"), "the model first gets the way to read the whole, not the whole, and is not directed to a role-only field");
   assert.equal((await s.view()).body.runs.at(-1)!.turns.find(turn => turn.steer?.key === `send.${id}`)?.text, text);
   historyId = "coding-earlier-words-" + completed.ref.run_id;
   const mark = f.requests.length;

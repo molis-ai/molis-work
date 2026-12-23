@@ -1,3 +1,5 @@
+import "./fixtures/host-provisions.js";
+import { declarationRefusal } from "./fixtures/declaration-manifest.js";
 import { builtinIntegrationDeclarations } from "../apps/local-host/dist/integration-registry.js";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
@@ -6,22 +8,10 @@ import test from "node:test";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { OAuthIdentityDeclaration, PluginConnectionServiceDeclaration, PluginOAuthMethodDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import {
-  oauthAccount,
-  oauthAccountRequest,
-  oauthAuthorizationContext,
-  oauthAuthorizationUrl,
-  oauthContextValue,
-  oauthEndpoint,
-  oauthEndpointFingerprint,
-  oauthExpiry,
-  oauthKept,
-  oauthPinnedTenant,
-  oauthSecretRequired,
-  oauthTenantOrigin,
-  oauthTokenRequest,
-  publicOAuthFetch,
-  resolveOAuthSettings,
-} from "@molis-ai/molis-work-app-local-host";
+  oauthAccount, oauthAccountRequest, oauthAuthorizationContext, oauthAuthorizationUrl, oauthContextValue, oauthEndpoint, oauthExpiry, oauthKept,
+  oauthPinnedTenant, oauthSecretRequired, oauthTenantOrigin, oauthTokenRequest, publicOAuthFetch, resolveOAuthSettings,
+} from "@molis-ai/molis-work-service-connectors/testing";
+import { oauthEndpointFingerprint } from "@molis-ai/molis-work-service-connectors";
 import { catalogIntegrationManifest, catalogOAuthMethod, catalogWhoami, githubIntegrationManifest, gmailIntegrationManifest } from "@molis-ai/molis-work-integration-catalog";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { oauthSettingValueFault } from "@molis-ai/molis-work-plugin-sdk/oauth";
@@ -65,7 +55,7 @@ function manifest(serviceId: string, oauth: unknown): PluginManifest {
 }
 
 const refused = (serviceId: string, oauth: unknown, message: RegExp) =>
-  assert.throws(() => parsePluginManifest(manifest(serviceId, oauth)), { code: "plugin.declaration_invalid", message }, message.source);
+  assert.throws(() => parsePluginManifest(manifest(serviceId, oauth)), declarationRefusal(message), message.source);
 
 test("RAC-1081 a well-formed oauth method passes, and a bare kind is a declaration error (slice 4: the platform's table is gone)", () => {
   assert.ok(parsePluginManifest(manifest("slack", method())));
@@ -224,7 +214,7 @@ test("RAC-1082 a path setting is one segment: no slash, dot-dot or encoded slash
   });
   assert.equal(oauthEndpoint(vercel.authorize_url!, resolved("vercel", vercel, { integration_slug: "molis" })), "https://vercel.com/integrations/molis/new");
   for (const bad of ["../admin", "a/b", "a%2fb", "a%2Fb", "a\\b"]) assert.throws(() => resolved("vercel", vercel, { integration_slug: bad }), { code: "connector.oauth_declarations.setting_invalid" }, bad);
-  assert.throws(() => resolved("vercel", vercel), { code: "connector.oauth_declarations.setting_invalid" }, "required");
+  assert.throws(() => resolved("vercel", vercel), { code: "connector.oauth_declarations.setting_invalid", text_key: "workbench.connector-oauth.setting-required" }, "required");
   const loose = method({ token_url: "https://auth.example.com/{setting.slug}/token", settings: [{ key: "slug", label: "slug", use: "path", pattern: ".+" }] });
   for (const bad of ["..", "a/b", "%2e%2e"]) assert.throws(() => resolved("vercel", loose, { slug: bad }), { code: "connector.oauth_declarations.setting_invalid" }, bad);
 });
@@ -284,7 +274,7 @@ test("RAC-1082 the authorization address and token request: the platform writes 
     settings: [{ key: "client_auth", label: "Client 认证方式", default: "basic", use: "client_auth", enum: ["basic", "post", "none"] }] });
   assert.equal(oauthSecretRequired(cloudflare, resolved("cloudflare", cloudflare)), true);
   assert.equal(oauthSecretRequired(cloudflare, resolved("cloudflare", cloudflare, { client_auth: "none" })), false);
-  assert.throws(() => resolved("cloudflare", cloudflare, { client_auth: "jwt" }), { code: "connector.oauth_declarations.setting_invalid" });
+  assert.throws(() => resolved("cloudflare", cloudflare, { client_auth: "jwt" }), { code: "connector.oauth_declarations.setting_invalid", text_key: "workbench.connector-oauth.setting-enum" });
   const exp = Math.floor(Date.UTC(2030, 0, 1) / 1000);
   const jwt = `x.${Buffer.from(JSON.stringify({ exp })).toString("base64url")}.y`;
   assert.equal(oauthExpiry(method({ quirks: { expiry: "jwt_exp" } }), { access_token: jwt }, 0), exp * 1000);
@@ -431,7 +421,7 @@ test("RAC-1080 the intended tightenings: x with no name, clickup and supabase wi
   }
   // An account with no workspace or organization yet has nothing to authorize; the message says what to do next.
   for (const [pointer, empty] of [["/*/id", []], ["/teams/*/id", { teams: [] }]] as const) {
-    assert.throws(() => oauthContextValue({ kind: "ids", pointer }, empty, { values: {} }), { code: "connector.oauth_declarations.context_missing", message: /先建一个或加入一个/u }, pointer);
+    assert.throws(() => oauthContextValue({ kind: "ids", pointer }, empty, { values: {} }), { code: "connector.oauth_declarations.context_missing", text_key: "workbench.connectors.error.workspace-required" }, pointer);
   }
 });
 
@@ -500,16 +490,19 @@ test("RAC-1082 the OAuth sender rechecks the call after the name resolves: one t
 test("RAC-1080 RAC-1082 the Host's source has no OAuth table, only the interpreter reads the account origins, and the flow imports no plugin", () => {
   const root = new URL("../apps/local-host/src/", import.meta.url);
   const read = (name: string) => readFileSync(new URL(name, root), "utf8");
-  const files = (readdirSync(root, { recursive: true }) as string[]).filter(name => name.endsWith(".ts"));
-  assert.ok(files.includes("connectors/oauth.ts"));
+  // Reading materials and the service connections were split out of the Host (62-4B-2e, 62-4B-2f) and are held to the same rule.
+  const materials = "../../../horizontal/materials/src/", connectors = "../../../horizontal/connectors/src/";
+  const files = [...readdirSync(root, { recursive: true }) as string[],
+    ...[materials, connectors].flatMap(directory => (readdirSync(new URL(directory, root), { recursive: true }) as string[]).map(name => directory + name))].filter(name => name.endsWith(".ts"));
+  assert.ok(files.includes(`${connectors}oauth.ts`) && files.includes(`${materials}material-source-reader.ts`));
   for (const name of files) {
     const text = read(name);
     assert.doesNotMatch(text, /API_OAUTH_PROVIDERS|cloudflare\/providers|CONNECTOR_ACCOUNT_ORIGINS|CONNECTOR_REQUEST_SERVICES/u, name);
-    if (name !== "connectors/oauth.ts" && name !== "integration-registry.ts") {
+    if (name !== `${connectors}oauth.ts` && name !== "integration-registry.ts") {
       assert.doesNotMatch(text, /\bdeclaredAccountOrigins\b/u, name);
     }
   }
-  for (const name of ["connectors/oauth.ts"]) {
+  for (const name of [`${connectors}oauth.ts`]) {
     assert.doesNotMatch(read(name), /catalogWhoami|["']@molis-ai\/molis-work-integration-|["']@molis-ai\/molis-work-plugin-(?!sdk["'/])/u, name);
   }
 });
@@ -527,14 +520,30 @@ const withMethods = (methods: unknown[], authKind = "oauth"): PluginManifest => 
 test("RAC-2547 a service declares one oauth method per grant: the same grant twice is refused, each grant once passes", () => {
   assert.ok(parsePluginManifest(withMethods([method(), device()])), "the web flow and the device grant side by side");
   assert.ok(parsePluginManifest(withMethods([device(), method()])), "in either order");
-  assert.throws(() => parsePluginManifest(withMethods([method(), method({ scopes: ["write"] })])), { code: "plugin.declaration_invalid", message: /接入方式重复：oauth/u });
-  assert.throws(() => parsePluginManifest(withMethods([device(), device({ scopes: ["write"] })])), { code: "plugin.declaration_invalid", message: /接入方式重复：oauth（device）/u });
-  assert.throws(() => parsePluginManifest(withMethods([method(), { kind: "token", label: "Token" }, { kind: "token", label: "Token again" }])), { code: "plugin.declaration_invalid", message: /接入方式重复：token/u }, "every other kind is still once");
+  assert.throws(() => parsePluginManifest(withMethods([method(), method({ scopes: ["write"] })])), declarationRefusal(/接入方式重复：oauth/u));
+  assert.throws(() => parsePluginManifest(withMethods([device(), device({ scopes: ["write"] })])), declarationRefusal(/接入方式重复：oauth（device）/u));
+  assert.throws(() => parsePluginManifest(withMethods([method(), { kind: "token", label: "Token" }, { kind: "token", label: "Token again" }])), declarationRefusal(/接入方式重复：token/u), "every other kind is still once");
 });
 
 test("RAC-2547 auth_kind accepts authentication mechanisms and rejects provider names", () => {
   for (const kind of ["oauth", "token", "none"]) assert.ok(parsePluginManifest(withMethods([method()], kind)), kind);
   for (const kind of ["feishu", "github", "gmail", "notion", "slack", ""]) {
-    assert.throws(() => parsePluginManifest(withMethods([method()], kind)), { code: "plugin.declaration_invalid", message: /auth_kind 不合法/u }, kind);
+    assert.throws(() => parsePluginManifest(withMethods([method()], kind)), declarationRefusal(/auth_kind 不合法/u), kind);
   }
+});
+
+test("P1-78 every refreshable catalog OAuth service declares refresh: host including feishu and lark", () => {
+  const declarations = builtinIntegrationDeclarations();
+  const checked: string[] = [];
+  for (const service of declarations.connectionServices()) {
+    const hasOAuth = service.declaration.auth.methods.some(m => m.kind === "oauth");
+    const hasApiOrigin = Boolean(service.declaration.origins?.length || service.declaration.tenant);
+    if (hasOAuth && hasApiOrigin) {
+      assert.equal(service.declaration.refresh, "host", `${service.declaration.service_id} must declare refresh: "host"`);
+      checked.push(service.declaration.service_id);
+    }
+  }
+  assert.ok(checked.includes("feishu"), "feishu checked");
+  assert.ok(checked.includes("lark"), "lark checked");
+  assert.ok(checked.length >= 34, `expected at least 34 refreshable OAuth services, got ${checked.length}`);
 });

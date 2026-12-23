@@ -1,0 +1,24 @@
+{
+  "plugin_uuid": "2b7e4c91-5d38-4f0a-9c6e-71a4d0b85f23",
+  "name": "行业观察与写作",
+  "summary": "盯住一个行业：找来源、比较说法，写成一篇观察。",
+  "publisher_id": "molis-work",
+  "name_text": {
+    "key": "industry-watch.title"
+  },
+  "summary_text": {
+    "key": "industry-watch.work"
+  },
+  "locales": {
+    "default": "zh",
+    "text_prefix": "industry-watch",
+    "available": [
+      "zh",
+      "en",
+      "ja"
+    ]
+  },
+  "system": {
+    "default_state": "manual"
+  }
+}

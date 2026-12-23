@@ -43,9 +43,9 @@ test("AC-11 AC-27-1 AC-27-3 AC-27-5 AC-27-6: the model is offered the six types,
   });
   t.after(async () => { await adapter.close(); await rm(home, { recursive: true, force: true }); });
   const owner = { project_id: "questions", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", install_id: "test", actor_id: "person" };
-  const session = await adapter.createSession({ ...owner, workspace: "business", role_id: "helper", title: "Questions" });
-  const role = { role_id: "helper", workspace: "business" as const, execution: "operate" as const, prompts: [], host_tools: ["ask-user"] };
-  const handle = await adapter.start({ ...owner, session, workspace: "business", role_id: "helper", role, task: "约复盘会" });
+  const session = await adapter.createSession({ ...owner, role_id: "helper", title: "Questions" });
+  const role = { role_id: "helper", execution: "operate" as const, prompts: [], host_tools: ["ask-user"] };
+  const handle = await adapter.start({ ...owner, session, role_id: "helper", role, task: "约复盘会" });
   const deadline = Date.now() + 20_000;
   let pending: AgentPendingQuestion | undefined;
   while (!(pending = (await adapter.read(handle.ref)).awaiting_input.find(item => item.answerable && item.kind === "questionnaire"))) {
@@ -89,8 +89,9 @@ test("AC-11 AC-27-1 AC-27-3 AC-27-5 AC-27-6: the model is offered the six types,
 
   // APR-13: the original SDK question can still take the person's answer after a full day.
   const now = performance.now.bind(performance);
-  const clock = t.mock.method(performance, "now", () => now() + 25 * 60 * 60 * 1000);
-  try { await send(good); } finally { clock.mock.restore(); }
+  // Keep the monotonic clock advanced through the resumed run and shutdown.
+  t.mock.method(performance, "now", () => now() + 25 * 60 * 60 * 1000);
+  await send(good);
   while (!["completed", "failed", "stopped", "cancelled"].includes((await adapter.read(handle.ref)).phase)) {
     assert.ok(Date.now() < deadline, "the run did not go on after the answer");
     await new Promise(resolve => setTimeout(resolve, 10));
@@ -173,9 +174,9 @@ test("AC-28-1: the ask-user schema names the Home's readable kinds, and a questi
   });
   t.after(async () => { await adapter.close(); await rm(home, { recursive: true, force: true }); });
   const owner = { project_id: "questions", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", install_id: "test", actor_id: "person" };
-  const session = await adapter.createSession({ ...owner, workspace: "business", role_id: "helper", title: "Questions" });
-  const role = { role_id: "helper", workspace: "business" as const, execution: "operate" as const, prompts: [], host_tools: ["ask-user"] };
-  const handle = await adapter.start({ ...owner, session, workspace: "business", role_id: "helper", role, task: "把复盘挂到资料下" });
+  const session = await adapter.createSession({ ...owner, role_id: "helper", title: "Questions" });
+  const role = { role_id: "helper", execution: "operate" as const, prompts: [], host_tools: ["ask-user"] };
+  const handle = await adapter.start({ ...owner, session, role_id: "helper", role, task: "把复盘挂到资料下" });
   const deadline = Date.now() + 20_000;
   while (bodies.length < 2) { assert.ok(Date.now() < deadline, "the model was not told about the refused question"); await new Promise(resolve => setTimeout(resolve, 10)); }
   const fields = bodies[0]!.tools!.find(tool => tool.name === "ask-user")!.input_schema.properties.questions.items.properties as Record<string, { items?: { enum?: string[] } }>;

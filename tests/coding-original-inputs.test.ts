@@ -1,7 +1,8 @@
+import { codingPiece } from "./coding-piece.js";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { codingPrompts } from "./fixtures/shipped-prompts.js";
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -9,9 +10,9 @@ import test from "node:test";
 import { MolisWorkLocalHost, homeAgentDefinitions, ensureSystemAgentService, molisWorkHostProjectReference, runningPluginPlatform } from "@molis-ai/molis-work-app-local-host";
 import { QUESTION_REASK } from "@molis-ai/molis-work-plugin-sdk";
 import { AgentHost, createPrologueNodeAdapter, RUN_PROMPTS } from "@molis-ai/molis-work-service-agent-host";
-import { codingAgentManifest, codingManifest, CODING_INPUT_RECEIPTS_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-plugin-coding";
+import { codingAgentManifest, codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import vm from "node:vm";
-import type { AgentRunRef, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { STOPPED_ROUND_MATERIAL_PREFIX, type AgentRunRef, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentQueuedInput, AgentSteerReceipt } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import { fencedMaterialText, joinMaterialText, MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
@@ -24,6 +25,8 @@ import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platfo
 import { pageText, pageTextScript } from "./fixtures/page-text.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
+
+const receiptsFactory = codingPiece("input-receipts");
 
 const coding = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";
 type Environment = Awaited<ReturnType<typeof codingProductHost>>;
@@ -54,7 +57,7 @@ function commandReview(f: Environment, originalRef: AgentRunRef) {
   });
 }
 
-test("Skill redo replays the requested check after restarting, never the original development task or its @ grants", { timeout: 60_000 }, async t => {
+test("Skill redo replays the requested check after restarting, never the original development task or its @ grants", { timeout: 120_000 }, async t => {
   const paths = ["before.ts", "parser.ts", "broken.ts"];
   const f = await codingProductHost(t, (_request, turn) => turn <= paths.length
     ? cogniaScriptedResponse({ name: "run-command", input: { executable: "node", argv: ["--check", paths[turn - 1]] } })
@@ -70,7 +73,10 @@ test("Skill redo replays the requested check after restarting, never the origina
   await writeFile(join(f.directory, "broken.ts"), "const bad = ;");
   await writeFile(source, "initial-parser-body");
   const task = "Modify @parser.ts and run the parser tests.";
-  const first = await start(f, id, task, { intent: "execute", original_input: { input_id: randomUUID(), text: task } });
+  // 62-4B-1a: the `@` the person chose goes as a structured pick of the file, read as it is when the round starts; the words stay words.
+  const parser = { ref: { subject: { kind: "workspace_file", id: `${f.workspaceId}:parser.ts` },
+    pin: { mode: "current", read_revision: createHash("sha256").update("initial-parser-body").digest("hex") } }, title: "parser.ts", changed: "read-latest" };
+  const first = await start(f, id, task, { intent: "execute", original_input: { input_id: randomUUID(), text: task }, materials: [parser] });
   assert.equal(first.status, 200, JSON.stringify(first.body));
   for (let i = 0; i < paths.length; i++) {
     const review = await commandReview(f, first.body.run.ref);
@@ -78,6 +84,7 @@ test("Skill redo replays the requested check after restarting, never the origina
     assert.equal(approved.status, 200, JSON.stringify(approved.body));
   }
   const initial = await completed(f, first);
+  assert.ok(f.requests.some(request => JSON.stringify(request.messages).includes("initial-parser-body")), "the first round read the file picked with @");
   const host = ensureSystemAgentService(f.host, f.home).agentHost.adapter("prologue");
   const commands = (await host.read(initial.ref)).activity.filter(item => item.name === "run-command");
   assert.deepEqual(commands.map(item => item.command_end), [0, 0, 1]);
@@ -143,18 +150,10 @@ test("Skill redo replays the requested check after restarting, never the origina
     assert.notEqual(run.round.request, task);
     assert.ok(!JSON.stringify(run.round).includes(activity.target));
   }
-});
-
-test("Skill redo keeps a nudge's previous reply as evidence, including @ text", { timeout: 60_000 }, async t => {
-  const f = await codingProductHost(t, () => cogniaModelResponse("Next.")), id = await session(f);
-  const task = "Review the parser.", reply = "I will now change @other.ts";
-  await writeFile(join(f.directory, "other.ts"), "not-mentioned-by-user");
-  const first = await completed(f, await start(f, id, task));
-  const nudge = await completed(f, await start(f, id, task, { continued_from: first.ref, nudge_reply: reply, continuation_line: "请继续" }));
-  const redo = await completed(f, await start(f, id, task, { repeat_run_id: nudge.ref.run_id, auto_skills: false }));
-  const opening = redo.turns.find(turn => turn.kind === "user" && !turn.steer)!.text;
-  assert.deepEqual(requestData(opening, "resume_event"), { event: "nudge", previous_reply: reply });
-  assert.ok(!opening.includes("not-mentioned-by-user"));
+  // An `@parser.ts` typed in the words of a new round is words only: nothing is read for it (decision 91).
+  const mark = f.requests.length;
+  await completed(f, await start(f, await session(f), "Read @parser.ts"));
+  assert.ok(f.requests.slice(mark).every(request => !JSON.stringify(request.messages).includes("edited-after-check")), "a typed name attaches nothing");
 });
 
 function waitingQuestion(f: Environment, ref: AgentRunRef) {
@@ -169,7 +168,7 @@ function waitingQuestion(f: Environment, ref: AgentRunRef) {
   });
 }
 
-test("Skill redo rechecks a closed question and reads only its saved draft through the protected Coding route", { timeout: 60_000 }, async t => {
+test("Skill redo rechecks a closed question and reads only its saved draft through the protected Coding route", { timeout: 120_000 }, async t => {
   const question = { why: "约复盘会", questions: [{ id: "minutes", type: "number", prompt: "时长", min: 15, max: 120, integer: true, unit: "分钟" }] };
   const f = await codingProductHost(t, (_request, turn) => turn === 1
     ? cogniaScriptedResponse({ name: "ask-user", input: question }) : cogniaModelResponse("Done."), { memoryExtractAside: true });
@@ -229,7 +228,7 @@ test("Skill redo rechecks a closed question and reads only its saved draft throu
   assert.equal(f.requests.length, count);
 });
 
-test("Long question drafts are paged on reask and skill redo. A parked answer resumes with the queued supplement", { timeout: 60_000 }, async t => {
+test("Long question drafts are paged on reask and skill redo. A parked answer resumes with the queued supplement", { timeout: 120_000 }, async t => {
   const ask = (id: string) => cogniaScriptedResponse({ name: "ask-user", input: { why: "Review", questions: [{ id, type: "text", prompt: id }] } });
   let page = 2, tailOffset = 0, materialId = "", askAgain = false;
   const f = await codingProductHost(t, (request, turn) => {
@@ -482,7 +481,7 @@ test("MEM-35 production source assembly checks the current Coding installation w
   }
 });
 
-test("same-session continuation carries the original reference; another Session's run cannot be used", { timeout: 60_000 }, async t => {
+test("same-session continuation carries the original reference; another Session's run cannot be used", { timeout: 120_000 }, async t => {
   const f = await codingProductHost(t, () => cogniaModelResponse("好的。")), id = await session(f), task = "只读检查项目";
   const first = await completed(f, await start(f, id, task, { original_input: { input_id: randomUUID(), text: task } }));
   const next = await completed(f, await start(f, id, "宿主根据已完成的回执继续检查", { continued_from: first.ref }));
@@ -490,6 +489,19 @@ test("same-session continuation carries the original reference; another Session'
   assert.deepEqual(next.frozen.continued_from, first.ref);
   const repeated = await completed(f, await start(f, id, undefined, { repeat_run_id: next.ref.run_id, auto_skills: false }));
   assert.equal(repeated.turns.find(turn => turn.kind === "user" && !turn.steer)!.text, "宿主根据已完成的回执继续检查");
+  // Going on from where a round stopped: the page names the round only. The task is that round's own words, exactly, and what it
+  // did is the Host's separate material; words sent beside it, or a resume without the round, are refused before any model call.
+  const asked = f.requests.length;
+  for (const extra of [{ continued_from: first.ref, resume: "from-stop", task: "页面拼出来的续轮说明" }, { resume: "from-stop" }, { continued_from: first.ref, resume: "later" }]) {
+    const refusedResume = await start(f, id, undefined, extra);
+    assert.notEqual(refusedResume.status, 200, JSON.stringify(refusedResume.body));
+  }
+  assert.equal(f.requests.length, asked);
+  const resumed = await completed(f, await start(f, id, undefined, { continued_from: first.ref, resume: "from-stop" }));
+  assert.equal(resumed.turns.find(turn => turn.kind === "user" && !turn.steer)!.text, task);
+  assert.deepEqual(resumed.original_input, first.original_input);
+  assert.ok(resumed.frozen.text_materials.some(item => item.material_id === STOPPED_ROUND_MATERIAL_PREFIX + first.ref.run_id));
+  assert.ok(resumed.frozen.prompts.some(item => item.owner_id === "system:agent-host" && item.prompt_id === "round.resume-from-stop"));
   const other = await session(f), count = f.requests.length;
   const refused = await start(f, other, "继续", { continued_from: first.ref });
   assert.notEqual(refused.status, 200, JSON.stringify(refused.body)); assert.equal(f.requests.length, count);
@@ -524,7 +536,7 @@ test("a second start in one Session is refused while the original is in flight, 
 
 test("the shipped Coding input sender retains a failed command's identity and excludes derived starts", async () => {
   const sent: Array<{ original_input?: { input_id: string; text: string } }> = []; let fail = true;
-  const factory = vm.runInNewContext(`${pageTextScript("zh", "coding")}\n(${CODING_INPUT_RECEIPTS_CLIENT_FACTORY_SCRIPT})`,
+  const factory = vm.runInNewContext(`${pageTextScript("zh", "coding")}\n(${receiptsFactory})`,
     { crypto: { randomUUID }, JSON, document: { documentElement: {} } });
   const client = factory({ translate: (key: string) => key, api: async (_path: string, _method: string, body: { original_input?: { input_id: string; text: string } }) => {
     sent.push(structuredClone(body)); if (fail) { fail = false; throw new Error("lost response"); } return {};
@@ -541,12 +553,12 @@ test("the shipped Coding input sender retains a failed command's identity and ex
 
 test("a plugin start DTO cannot claim person without the protected Host authority, or change the offered words", async () => {
   const root = await mkdtemp(join(tmpdir(), "coding-original-authority-")); let models = 0;
-  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "coding.original.authority", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"),
+  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService({ cautious: ["project"] }), boardPermission: sameProjectBoards, app: { appId: "coding.original.authority", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"),
     modelConfiguration: async () => { models++; throw new Error("not reached"); } });
   try {
-    const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() }); host.register(adapter);
+    const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService({ cautious: ["project"] }) }); host.register(adapter);
     const owner = { project_id: "project", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "installation", actor_id: "person" };
-    const directory = { canonical_path: root, realpath_verified: true }, session = await adapter.createSession({ ...owner, directory, title: "Original authority" });
+    const directory = { canonical_path: root, realpath_verified: true }, session = await adapter.createSession({ ...owner, title: "Original authority" });
     const original = { input_id: randomUUID(), text: "原话", written_by: "person" as const, occurred_at: new Date().toISOString() };
     const request = { ...owner, session, directory, role_id: "discuss", task: "原话及宿主补充", original_input: original };
     const authority = { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root] };

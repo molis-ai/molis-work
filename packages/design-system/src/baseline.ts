@@ -13,7 +13,7 @@ const baselineErrors = /* @__PURE__ */ defineErrorCodes("ui", { baseline_invalid
 
 /** A broken baseline is a build defect, not a person's data: the Host cannot draw a page without it, so it says which file and which field. */
 function invalid(problems: readonly UiFileProblem[]): never {
-  throw baselineErrors.baseline_invalid(`界面基线文件有问题：${problems.map(({ file, path, reason }) => `${file} ${path}：${reason}`).join("；")}`);
+  throw baselineErrors.baseline_invalid(`Invalid UI baseline: ${problems.map(({ file, path, code }) => `${file} ${path} (${code})`).join(", ")}`, { key: "common.error.internal" });
 }
 
 function must<T>(result: UiFileResult<T>): T {
@@ -24,7 +24,7 @@ function must<T>(result: UiFileResult<T>): T {
 const readResource = (path: string): string => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 const PACKAGE = "@molis-ai/molis-work-design-system";
 const specPath = "resources/ui-spec.json";
-const skinPath = "resources/skins/soft-workbench.json";
+const skinPath = "resources/skins/pure-studio.json";
 const fontPath = "resources/fonts/system-sans.json";
 const registryPath = "resources/registry.json";
 const SPEC: UiSpecFile = must(parseUiSpecFile(readResource(specPath), { file: specPath }));
@@ -40,7 +40,7 @@ export const BASELINE_DEFINITIONS = {
 export const BASELINE_REGISTRY: UiResourceRegistry = must(parseResourceRegistry(readResource(registryPath), { file: registryPath }));
 /** Every role, its type and what may vary. */
 export const BASELINE_SPEC: UiSpecFile = SPEC;
-/** The whole Soft Workbench skin, every role with a value on the axes it has. */
+/** The whole skin a new Home wears (decision 102), every role with a value on the axes it has; the other skins write only what they change. */
 export const BASELINE_SKIN: UiResolvedSkin = must(resolveSkin(SPEC, BASELINE_DEFINITIONS.skin.definition));
 /** The whole baseline font scheme. */
 export const BASELINE_FONT: UiResolvedFont = must(resolveFontScheme(SPEC, BASELINE_DEFINITIONS.font.definition));

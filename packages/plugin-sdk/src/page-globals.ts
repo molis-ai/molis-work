@@ -1,9 +1,11 @@
 /// <reference lib="dom" />
-import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { ComposerMaterial } from "@molis-ai/molis-work-contracts/platform/composer";
+import type { ActionRecovery, ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ComposerMaterial, ComposerPickItem } from "@molis-ai/molis-work-contracts/platform/composer";
+import type { UiDevicePreferences } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { UiTransferLook, UiTransferPoint, UiTransferTone, UiTransferVisualSnapshot } from "@molis-ai/molis-work-contracts/platform/ui-transfer";
 import type { AgentSteerMode, AgentSteerReceipt } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import type { MwComposerAiLabels, MwComposerLabels } from "./ui/composer.js";
-import type { PluginIconName } from "./ui/icon-names.js";
+import type { PluginIconName } from "./ui/html.js";
 
 /**
  * What the Workbench page puts on `window` for every plugin page, and the shapes those helpers take and give. The helpers are
@@ -60,6 +62,11 @@ export type ShowMoreOptions = {
 export type StreamTextOptions = {
   /** Whether text that arrived with this update is shown arriving. Only a reply still being written; never a restore, a redraw or history. */
   reveal?: boolean;
+  /** For one wrapped reply, only reparse HTML after a sealed prefix of complete
+   * blocks. `open` ends the wrapper's opening tag, `from` ends the prefix and
+   * `keep` counts its direct child nodes. Offsets are UTF-16 code units.
+   * Supply only when those blocks are already on screen. */
+  stable?: { open: number; from: number; keep: number };
   /** Coalesce burst mid-stream updates to at most one DOM patch per animation frame; final (`reveal: false`) flushes immediately. */
   pace?: boolean;
   /**
@@ -97,9 +104,10 @@ export type ScrollFollower = {
   pin(): void; toLatest(): void; resume(): void; restore(top: number): void; release(): void; dispose(): void;
 };
 
-/** `window.molisReflow(list, change)`: runs `change` (which adds, removes or redraws the list's children in place) and eases
- * the children that stayed from where they were seen to where they now are; a new child grows in. */
-export type Reflow = (list: Element, change: () => void) => void;
+/** `window.molisReflow(list, change, options)`: runs `change` (which adds, removes or redraws the list's children in place) and
+ * eases the children that stayed from where they were seen to where they now are; a new child (or one that was not seen) grows
+ * in, or comes in as `enter` says. */
+export type Reflow = (list: Element, change: () => void, options?: { readonly enter?: Keyframe[] }) => void;
 
 /** What a questionnaire holds, read from its controls by their `data-ix-*` hooks. */
 export interface InteractionValues {
@@ -182,6 +190,13 @@ export interface ComposerCommonOptions {
    * Absent: nothing is kept (a dialog's field that starts from what the page puts in it each time it opens).
    */
   draft?: { conversation: string } | { adapter: ComposerDraftAdapter };
+  /** When the page paints a pending message immediately, let the editor start
+   * a fresh draft on submit. The composer keeps the previous selection and
+   * materials until a receipt. Recovering it swaps drafts without merging them. */
+  newDraftOnSend?: { checking: string; restore: string; returnToDraft: string };
+  /** A local editor may carry context outside its field, e.g. the page selection. While its program loads, a press
+   * applies only if this value still matches at handover. Compared in this document only, never sent or persisted. */
+  sendContext?(): string;
   /** A decision's reason, say, is submitted by the page's own button: the send keys then only write. */
   submitKeys?: false;
   /** Scene controls, drawn with the board's controls and folded into "more" on a narrow screen. */
@@ -198,17 +213,29 @@ export interface ComposerCommonOptions {
    * `prompt` is the whole prompt that will be sent, drawn folded under the box; `remove` takes the command off. Null draws none.
    */
   chip?: () => ComposerChip | null;
+  /** A named group alongside system search. Only choosing a row invokes it, with no text insertion. */
+  mentionChoices?: (query: string, signal: AbortSignal) => Promise<readonly ComposerChoiceMention[]>;
   /**
    * What `@` names in this page's own text (Coding: a workspace's files and their definitions), in place of the system search: the
-   * words after `@` (no space, at most 200 characters) are looked up after a pause, and choosing one puts its `insert` in their place.
-   * A rejection's message is said in the menu. The page's own references: no other plugin reaches them.
+   * words after `@` (no space, at most 200 characters) are looked up after a pause. Choosing one waits for its `take`: its `label`
+   * goes in place of the `@words` as plain text, sent exactly as written and never read back, and its reference onto the strip as a
+   * `mention` (`ComposerMaterial`), which the page gets back with its send. A rejection's message, of the look-up or of `take`, is said
+   * in the menu, and nothing is put in. The page's own references: no other plugin reaches them.
    */
   mentions?: (query: string, signal: AbortSignal) => Promise<readonly ComposerMention[]>;
   /**
    * Files the person brings. With `pictures` the strip is one row of previews that scrolls sideways (Coding A3): `label` names the row,
    * `open` ("打开 {name}") names a preview's button, which opens the picture in the board's dialog, and `close` names its close.
    */
-  attachments?: { accept?: string; upload(file: File, signal: AbortSignal): Promise<ComposerAttachmentState>; pictures?: { label: string; open: string; close: string } };
+  attachments?: {
+    accept?: string;
+    upload(file: File, signal: AbortSignal): Promise<ComposerAttachmentState>;
+    /** Discard the temporary upload reference when its row is removed or delivered. Never delete a saved source. */
+    release?(ref: string): void;
+    pictures?: { label: string; open: string; close: string };
+  };
+  /** Something the page keeps beside the box goes with the send, so it may go without words. Call `refresh()` when it changes. A framed plugin page's input does not pass this on. */
+  carries?(): boolean;
   /** Called after what the strip carries (`ComposerHandle.materials()`) or its files (`files()`) changed, for a page that names it elsewhere too. */
   onMaterials?(): void;
   /** Whether the registered sources are listed in `+`; by default when `kind` is `ai`. */
@@ -218,10 +245,8 @@ export interface ComposerCommonOptions {
    * never learns which object of another owner the page shows (S-composer-source-call). `plugin_id` narrows to the page object's owner; otherwise the mount root's owner is used. Missing ownership means no near. This hint never grants access.
    */
   near?: () => (ActionSubject & { plugin_id?: string }) | null;
-  /** The microphone's name, for a page that takes voice (batch 54); the same option as `renderComposer`'s. */
-  voice?: string;
-  /** The page's own required check: what is missing, or null. */
-  required?: () => string | null;
+  /** A string explains a refused send. A requirement with an action is shown above the input while it blocks sending. */
+  required?: () => string | ComposerRequirement | null;
   /** A line above the box saying what holds for the next send (a read-only mode, say), with at most one way out; null draws none. Never stops a send: that is `required`. */
   notice?: () => ComposerNotice | null;
   /**
@@ -234,12 +259,23 @@ export interface ComposerCommonOptions {
 
 /** A draft its owner already keeps (the Assistant per work, Coding per session); the composer keeps no second persistent copy. Reuse the adapter object for the same draft within this document to retain its selected attachments. */
 export interface ComposerDraftAdapter {
+  /** Set only when this adapter enqueues write and sent in call order itself. The composer then calls write synchronously
+   * before submit, even during a previous save, so submit can capture that exact draft revision without waiting for storage. */
+  readonly serializesWrites?: true;
   read(signal: AbortSignal): Promise<string>;
   /** Throttled as the person writes; a rejection is told in the status line and the text stays. */
   write(text: string): Promise<void>;
   /** Settle a successful send when the owner already clears its persistent draft atomically. Otherwise the composer writes an empty draft. */
   sent?(): Promise<void>;
+  /**
+   * With `newDraftOnSend`, whole messages that newer words displaced from this draft before they were known to have been sent. The owner
+   * keeps them with the draft, exactly as written; `drop` takes one out once it is sent or back in the input. Without this the page says
+   * the input holds text a reload would lose. `id` is the send's `request_id` when it had one.
+   */
+  readonly held?: { read(): Promise<readonly ComposerHeldMessage[]>; keep(message: ComposerHeldMessage): Promise<unknown>; drop(id: string): Promise<unknown> };
 }
+
+export interface ComposerHeldMessage { readonly id: string; readonly text: string }
 
 /** Each delivery the target may take now, or why not: a mode it does not take is shown and cannot be picked, never sent as another. */
 export type ComposerDelivery = { readonly [Mode in AgentSteerMode]: { available: true } | { available: false; reason: string } };
@@ -250,9 +286,9 @@ export type ComposerDelivery = { readonly [Mode in AgentSteerMode]: { available:
  * saying why (a way of working this runtime does not offer yet).
  */
 export type ComposerControl =
-  | { kind: "select"; id: string; label: string; options: readonly { value: string; label: string; disabled?: boolean }[]; value: string; disabled?: boolean; change?(value: string): void }
+  | { kind: "select"; id: string; label: string; icon?: PluginIconName; options: readonly { value: string; label: string; disabled?: boolean }[]; value: string; disabled?: boolean; change?(value: string): void }
   | { kind: "toggle"; id: string; label: string; on: boolean; disabled?: boolean; change?(on: boolean): void }
-  | { kind: "button"; id: string; label: string; title?: string; disabled?: boolean; run(): void };
+  | { kind: "button"; id: string; label: string; icon?: PluginIconName; title?: string; disabled?: boolean; run(): void };
 
 /**
  * A `/` command. `keywords` are other words that find it (an English name, a synonym). `add: false` keeps it out of ＋, whose menu
@@ -273,15 +309,28 @@ export interface ComposerCommandMenu { groups?: readonly { label: string; empty?
  * The command chip at the start of the box (`chip`): its `/name`, where it is from, how to take it off, and the prompt it makes.
  * `name` is without its slash; `source` is where it is from, in the reader's words; `remove.label` names the command (「去掉 /补测试」).
  */
-export interface ComposerChip { name: string; source: string; remove: { label: string; run(): void }; prompt?: { label: string; text: string } }
+export interface ComposerChip { kind?: "command" | "folder"; name: string; source: string; remove: { label: string; run(): void }; prompt?: { label: string; text: string } }
 
-/** One thing `@` names (`mentions`): its name, a line saying where it is, and the text put in place of the `@words`. */
-export interface ComposerMention { title: string; hint?: string; insert: string }
+/** A named group's row beside the system search (`mentionChoices`): only choosing it runs `pick`, and nothing goes in the text. */
+export interface ComposerChoiceMention { title: string; hint: string; group: string; icon: PluginIconName; disabled?: boolean; pick(): void }
+/** One thing the page's own `@` names (`mentions`): its name, a line saying where it is, and how the page takes it once chosen. */
+export interface ComposerMention { title: string; hint?: string; take(signal: AbortSignal): Promise<ComposerMentionPick> }
+/**
+ * What a chosen `@` row is (`ComposerMention.take`): the exact reference that goes onto the strip, its `title` there, and `label`, the
+ * plain words that go in the text in place of the `@words` (Coding: `src/a.ts`, `src/lib/`, `currentStreak`; never with an `@`).
+ */
+export interface ComposerMentionPick extends ComposerPickItem { label: string }
+
+/** The page owns the action. The composer blocks sending and keeps the draft until the check clears. */
+export interface ComposerRequirement { text: string; label: string; run(): void }
 
 /**
  * One line above the box: what holds for the next send, with at most one way out (specs/coding-harness-optimization/batch12-design.md §2).
  * `readonly`: the next send changes nothing, and the box's outline takes the read-only colour; `info`: a plain line. The text is the
- * page's own words; the platform escapes it.
+ * page's own words; the platform escapes it. In the workbench's one-row input, a page whose only control is one select has the lock on
+ * that select for as long as the line is `readonly`; a line marked `lock` (as one with no `icon` is) and without an `action` then takes no
+ * line of its own, and its text is read with the box. So the select must be where this is changed, and the box's placeholder should say it
+ * too; a page with another lone select gives the line an `action`.
  */
 export interface ComposerNotice { text: string; tone: "readonly" | "info"; icon?: PluginIconName; action?: { label: string; run(): void };
   /** A lesser second way out beside `action` (「不带图发」 beside 「换成能看图的模型」), drawn quieter after it; only with an `action`. */
@@ -293,7 +342,7 @@ export interface ComposerPause { label: string; title: string; busy?: boolean; r
  * What an upload ends as; while it runs the strip says it is being read. `failed` is a file that will not go (its row offers only
  * ×); an upload that rejects could not be read this time, and its row offers 重试 beside × (VUX-18).
  */
-export type ComposerAttachmentState = { state: "attached"; ref: string; title: string; /** Its size and state in a few words, shown under it (「240 KB · 已存一份」). */ meta?: string } | { state: "failed"; reason: string };
+export type ComposerAttachmentState = { state: "attached"; ref: string; title: string; /** Its size and state in a few words, shown under it (「240 KB · 已存一份」). */ meta?: string; /** Plain-text excerpt shown only in the upload's source card. Never submitted. */ excerpt?: string } | { state: "failed"; reason: string };
 
 export interface ComposerSubmission {
   text: string;
@@ -305,7 +354,7 @@ export interface ComposerSubmission {
   /**
    * Names this send, so the target can tell a repeat of it. The mount page decides what it means: the Assistant sends it as the
    * Host's `request_id` and its unknown-outcome check looks the same id up; Coding keeps its own receipt keys (its `draft.adapter`
-   * and `input-receipts` own the retry identity on the Coding server) and ignores this value. The composer itself reuses the id
+   * and `input-receipts` own the retry identity on the Coding server) and names only a held message by it. The composer itself reuses the id
    * only for a retry of the same words while its outcome is unknown, and drops it once the words change.
    */
   request_id: string;
@@ -315,14 +364,39 @@ export interface ComposerSubmission {
  * `unknown`: the page cannot tell yet whether it went; `check` asks the target. A failure may name the materials the target could
  * not read (by their place in `materials`): the strip says why beside each, they stay, and the next send waits until the person
  * removes them (never sent without them unasked).
+ * `recovery` is the next step the failure names (`UiRequestFailure.recovery`, an `ActionError`'s): the input offers it instead of
+ * another send when it is not safe or not useful to send the same again (the outcome is not known, the materials are too large) or
+ * when the fix is elsewhere (the model settings, the service connections).
  * `feedback: "page"` means the calling page already shows this failure and its recovery actions. The input keeps the unsent
  * draft and materials, including unreadable rows, but does not repeat the error or offer a generic retry. Never use it for an
  * unknown outcome or a failure the page has not explained.
  */
 export type ComposerOutcome =
   | { state: "sent"; receipt?: AgentSteerReceipt }
-  | { state: "failed"; message: string; feedback?: "page"; unreadable?: readonly { index: number; reason: string }[] }
+  | { state: "failed"; message: string; feedback?: "page"; unreadable?: readonly { index: number; reason: string }[]; recovery?: ActionRecovery }
   | { state: "unknown"; check(): Promise<"sent" | "not-sent" | "unknown"> };
+
+/**
+ * Something handed to a box from elsewhere in the workbench (`ComposerHandle.put`). An upload is a file and comes in through `attach`; a
+ * `mention` is the page's own `@` and never comes from outside.
+ */
+export type ComposerReference = Extract<ComposerMaterial, { kind: "material" }> & {
+  /** Where it came from, in the person's language: the row's second line. Shown only, never sent. */
+  readonly from?: string;
+};
+/** What became of a `put`. */
+export interface ComposerPut {
+  /** How many went onto the strip. One already there (the same object, pin and range) is not put twice and not counted. */
+  readonly added: number;
+  /** Why nothing was taken, in the person's language: the page is on `hold`, or the draft this handle was mounted for is gone. Absent when it was. */
+  readonly refused?: string;
+  /**
+   * Takes back what this call added and nothing else: what was on the strip before, and what the person typed or added since, stays.
+   * While a send that carries it is under way, or its outcome is not known, this does nothing; it works again if that send comes back
+   * unsent. Once sent, or taken off by hand, there is nothing left to take back.
+   */
+  undo(): void;
+}
 
 /** What the page can tell of a file on the strip; a `File` is one. Across a frame it is these, not the file. */
 export type ComposerFileFact = Pick<File, "name" | "size" | "type" | "lastModified">;
@@ -348,10 +422,24 @@ export interface ComposerHandle {
    * Rows for the files in `replacing` go first: a picture the page shrank takes the place of the one that was too large.
    */
   attach(files: readonly File[], replacing?: readonly ComposerFileFact[]): void;
+  /**
+   * What the person brought from elsewhere in the workbench (let go over the box, or sent to it from the keyboard) goes onto the strip
+   * as if picked from `+`: a reference the target reads again when the person sends. It is never words in the text, which would make
+   * somebody else's words the person's own (S-13), and nothing is sent.
+   *
+   * It lands in the draft this handle was mounted for, also after the box has turned to another receiver: whoever has to save something
+   * first takes the handle at the drop and puts when the save is done. Like a pick, it is kept with that draft in this document.
+   *
+   * Only the workbench calls it, on the handle it mounted. It is there exactly where `sources` are offered; a framed page's own handle
+   * never has it, although the box drawn for that page does. Without it the box takes no references.
+   */
+  put?(references: readonly ComposerReference[]): ComposerPut;
   /** Read rows in strip order; none until loaded. A framed receiver sees only its own attachments here: parent source references arrive in submit after the person sends. */
   materials(): readonly ComposerMaterial[];
   /** The files on the strip now, read or not (a row the page refused included): a note about one goes once its row is gone. */
   files(): readonly ComposerFileFact[];
+  /** The page learned by itself, after a reload say, that this send (`request_id`) had landed: its held message goes. */
+  landed?(id: string): void;
   destroy(): void;
 }
 
@@ -402,14 +490,49 @@ export interface MolisCraft {
   turn(node: Element | null, back?: boolean): void;
   ask(node: Element | null): void;
   carry<T = unknown>(from: Element | null, change: () => T): T | void;
+  /**
+   * Something went from one place to another in this document: `from` (the element, or what it looks like and where) lifts,
+   * arcs into a small token and `to` catches it. `from: null` only marks `to` (work done out of sight). Presentation only; with
+   * reduced motion the place simply is as it is.
+   */
+  transfer(from: Element | MolisCraftTransferBox | null, to: Element | null, options?: MolisCraftTransferOptions): void;
+}
+
+/** A transfer's source that is not an element of this document (the shell draws a framed page's), in this viewport. */
+export type MolisCraftTransferBox = Omit<UiTransferVisualSnapshot<CanvasImageSource>, "thumbnail"> & { readonly thumbnail?: CanvasImageSource };
+
+export interface MolisCraftTransferOptions {
+  /** What the source looks like, where the element does not say it (or in place of an element). */
+  readonly snapshot?: UiTransferLook;
+  /** Where the source was pressed: a wide row gathers around it. */
+  readonly point?: UiTransferPoint;
+  /** How many went together; the flight carries `+N` for the others. */
+  readonly count?: number;
+  /** Transfers with the same key within 250 ms fly as one; by default, the same source element to the same place. */
+  readonly coalesceKey?: string;
+  readonly tone?: UiTransferTone;
 }
 
 declare global {
+  var molisWorkPreferences: {
+    theme(): UiDevicePreferences["theme"];
+    density(): UiDevicePreferences["density"];
+    sync(): void;
+  } | undefined;
   interface Window {
-    /** Shared Soft Workbench motion moments (`celebrate`, `land`, `turn`, `ask`, `carry`); presentation only. */
+    /** Shared Soft Workbench motion moments (`celebrate`, `land`, `turn`, `ask`, `carry`, `transfer`); presentation only. */
     molisCraft?: MolisCraft;
     /** `window.molisComposer(root, options)`: the unified input in `root`; mounting the same root again lets the last one go first. */
     molisComposer?: (root: HTMLElement, options: ComposerOptions) => ComposerHandle;
+    /**
+     * `window.molisDictate(field)`: the person speaks and the words go into `field` at its caret (120-2). Call it from their own press
+     * on a voice button (`icon: "mic"`): without one nothing starts. The platform shows the recording and asks what has to be asked; the
+     * page never gets the sound, only the words in its field, told by an `input` event as if typed. Words that arrive after the field was
+     * edited wait for the person to put them in. When `signal` aborts, or the field leaves the page, the dictation ends and nothing arrives:
+     * abort it when the field is to show another record. An input made with `molisComposer({ kind: "ai" })` has its microphone already. Whether
+     * voice input can be used is `voice.status.read` in the action directory.
+     */
+    molisDictate?: (field: HTMLTextAreaElement | HTMLInputElement, options?: { signal?: AbortSignal }) => void;
     /** `window.molisPicture(opener, picture)`: one picture larger in the board's dialog, named by its title; closing it gives focus back to `opener`. */
     molisPicture?: (opener: HTMLElement, picture: { src: string; title: string; close?: string }) => void;
     /** `window.molisMediaZoom(viewport, image, options)`: zoom about the point looked at, and bounded panning, for one image. */

@@ -1,17 +1,25 @@
 # Platform
 
-Molis Work 是本地优先的插件基座加多个插件。Platform 就是这个基座：一个 Home 的宿主、统一动作目录与授权、Plugin Runtime、工作台外壳和共享的 Prologue AI 运行时。它提供所有 Module、Service、Plugin 和 App 共用的机制，但不拥有 Goal、Artifact、Feed、Action、Session 等业务事实——内容和事实属于各插件，每项事实只有一个 owner（见 [SSOT](../SSOT-MATRIX.md)）。
+Molis Work is a local-first plugin base plus many plugins. The platform is this base: one Host per Home, the unified action catalog and grants, the Plugin Runtime, the workbench shell and the shared Prologue AI Runtime. It provides the mechanisms that every Module, service, plugin and app share, but it owns no business facts such as Goals, artifacts, Feed items, actions or sessions: content and facts belong to the plugins, and every fact has exactly one owner.
 
-- [Plugin Platform](PLUGIN-PLATFORM.md)：Kernel、Plugin Runtime、SDK、签名、授权和 Provider Binding。
-- [Plugin 开发](PLUGIN-DEVELOPMENT.md)：完整写插件见官方 Skill [`skills/molis-plugin-dev/`](../../skills/molis-plugin-dev/SKILL.md)（含 Host 装配、CLI、接入）；本手册管本地源码运行、MCP 贡献、动作录取、创建、开发、打包与安装（`create`、`dev`、`pack`、`install`），包按 UUID 与内容摘要识别。改平台合同时两处一起更新。
-- [Prologue AI 开发手册](PROLOGUE-AI.md)：单次有界模型调用、Agent 轮次、提示词治理、上下文设计与评测诊断的唯一 AI 手册。
-- [Local Host 与 Host Client](LOCAL-HOST.md)：本机常驻宿主进程边界、串行队列、并发声明、多语言错误出口与源码分区。
-- [项目设置与目录归属](PROJECT-SETTINGS.md)：项目的文件夹（只读 / 可读写、默认工作目录）、Agent 运行时选择与插件私有偏好的归属边界。
-- 公开状态词表与状态环家族（[`state-vocabulary.ts`](../../packages/contracts/src/platform/state-vocabulary.ts)、[`ui-state-rings.ts`](../../packages/contracts/src/platform/ui-state-rings.ts)）：平台 29 个公开状态、21 个状态环家族与七义映射。
-- [Storage and Exchange](STORAGE-AND-EXCHANGE.md)：本地存储、可靠交换、同步分工和 Server 边界。
-- [UI Platform](UI-PLATFORM.md)：Workbench、UI Host、Design System、Slot 与嵌入。
-- [Desktop App 与 Tauri](DESKTOP.md)：macOS 外壳、面板、菜单栏、Native Adapter 与发布边界。
-- [Contracts and Operations](CONTRACTS-AND-OPERATIONS.md)：Contracts、Observability、Test Kit 与边界门禁。
-- [Molis Work 会联网去哪里](NETWORK.md)（[English](NETWORK.en.md)）：Molis Work 自己发起的出站网络逐类登记：去哪里、发出去什么、有什么限制；新增出站请求先改这一页，设置页的「服务连接」里放着链接。
+- [Plugin Platform](PLUGIN-PLATFORM.md): the Kernel, Plugin Runtime, SDK, installation identity and digest checks, grants and provider binding.
+- [Plugin development](PLUGIN-DEVELOPMENT.md): to write a complete plugin, see the official Skill [`skills/molis-plugin-dev/`](../../skills/molis-plugin-dev/SKILL.md) (including Host wiring, CLI and integration). This handbook covers running local source, MCP contributions, admitting actions, and creating, developing, packing and installing (`create`, `dev`, `pack`, `install`); packages are identified by UUID and content digest.
+- [Prologue AI handbook](PROLOGUE-AI.md): the only AI handbook, covering bounded single model calls, Agent turns, prompt governance, context design, and evaluation and diagnosis.
+- [Local Host and Host Client](LOCAL-HOST.md): the resident Host process boundary, the serial queue, concurrency declarations, multilingual error output and source partitions.
+- [Project settings and folder ownership](PROJECT-SETTINGS.md): the ownership boundaries of project folders (read-only / read-write, default working folder), the choice of Agent Runtime and plugins' private preferences.
+- Public state vocabulary and state ring families (`@molis-ai/molis-work-contracts/platform/state-vocabulary` and `@molis-ai/molis-work-contracts/platform/ui`): the platform's 29 public states, 21 state ring families and the seven-meaning mapping.
+- [Storage and Exchange](STORAGE-AND-EXCHANGE.md): local storage, reliable exchange, the division of sync work and the Server boundary.
+- [UI Platform](UI-PLATFORM.md): the workbench, UI Host, design system, slots and embedding.
+- [Desktop app and Tauri](DESKTOP.md): the macOS shell, panels, menu bar, native adapters and the release boundary.
+- [Contracts and Operations](CONTRACTS-AND-OPERATIONS.md): contracts, observability, Test Kit and boundary guardrails.
+- [Where Molis Work connects to](NETWORK.md): every class of outbound network request Molis Work makes itself, with where it goes, what is sent and what limits apply. “Settings › External connections” links to it.
 
-Foundation package 的完整逐包 Contract 见架构 Spec 第 19 节；当前 package 清单与状态见 [`docs/SSOT-MATRIX.md`](../SSOT-MATRIX.md)。
+**How these docs are layered.** The docs in `docs/platform/` and the plugin-development Skills (starting at [`skills/molis-plugin-dev/`](../../skills/molis-plugin-dev/SKILL.md)) sort every rule into one of three layers. **Contract** is what the Host enforces or refuses: the safety floors `C-01..C-12`, Manifest fields and shapes, the SDK and wire protocol, and what `dev`, `pack` and install refuse; these rules say "must" or "the Host refuses". **Guidance** is craft advice the platform does not enforce; these rules say "prefer", "we recommend" or "avoid". **In this repository** covers rules that bind only code inside the molis-work repository, such as built-in plugins, CI and merge guardrails, and repository test commands; each file collects them in a final "In this repository" section, which plugin authors outside the repository can skip. The safety floors `C-01..C-12` are defined in [Plugin Platform › Safety floors](PLUGIN-PLATFORM.md#safety-floors-c-01c-12).
+
+## In this repository
+
+Use the [ownership matrix](../SSOT-MATRIX.md) to find the owner of a fact.
+
+- When you change a platform contract, update [Plugin development](PLUGIN-DEVELOPMENT.md) and the [`molis-plugin-dev`](../../skills/molis-plugin-dev/SKILL.md) Skill together.
+- Any new outbound request needs an entry in [Where Molis Work connects to](NETWORK.md) first.
+- The full per-package contract of the foundation packages is in section 19 of the architecture spec; the current package list and status are in [`docs/SSOT-MATRIX.md`](../SSOT-MATRIX.md).

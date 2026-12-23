@@ -119,7 +119,7 @@ test('RAC2874 a grant switched off and straight back on ends the run at the with
 test('RAC2874 cancelling one run or withdrawing its caller\'s authority leaves another executing run alone and permits the next', sandboxTimeout,async t=>{
   for(const reason of ['cancel','caller-authority'] as const)await t.test(reason,async s=>{
     const r=await backgroundRig(s);await r.install(signedBackgroundPackage());
-    let authorized=true;const who=r.caller({assert_authority_current(){if(!authorized)throw new ActionError('actions.forbidden','Only B lost its retained caller authority')}});
+    let authorized=true;const who=r.caller({assert_authority_current(){if(!authorized)throw new ActionError('actions.forbidden','Only B lost its retained caller authority', { text_key: "" })}});
     await r.launch('A','hold');await r.until(()=>r.read("SELECT state FROM jobs WHERE job_id='A'")[0]?.state==='running');
     const b=await r.launch('B','hold',who) as Job;await r.until(()=>r.read("SELECT state FROM jobs WHERE job_id='B'")[0]?.state==='running');
     if(reason==='cancel')assert.equal((await r.call('cancel',{job_id:'B',execution_id:b.execution_id}) as Job).cancelled,true);

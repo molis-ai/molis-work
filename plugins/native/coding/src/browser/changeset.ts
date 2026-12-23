@@ -1,31 +1,17 @@
-import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
+import { drawChange, type ChangeData } from "./change-view.js";
 import { dateArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { setContentHtml } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { el, errorMessage } from "./dom.js";
-import type { PagePorts } from "./types.js";
+import { readStoredJson, readStoredText, revealDiffFold, setContentHtml, svgIcon, writeStoredJson, writeStoredText } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { el, showFailure } from "./dom.js";
+import type { PagePorts } from "./dom.js";
 
-interface ChangeFile {
-  readonly path: string;
-  readonly kind: string;
-  readonly added_lines: number;
-  readonly removed_lines: number;
-  readonly review: { readonly decision: string; readonly execution: string };
-}
+type ChangeFile = ChangeData["change"]["files"][number];
 
 /** A file a round wrote several times: whether its writes read as one net change, and that change's lines when they do. */
 interface NetGroup { readonly path: string; readonly available: boolean; readonly reason?: string; readonly indices: readonly number[]; readonly added_lines?: number; readonly removed_lines?: number }
 
-/** A round's changes, as `GET …/changeset` answers them. */
-interface Changeset {
-  readonly html: string;
-  readonly change: { readonly files: readonly ChangeFile[] };
-  readonly view_mode: string;
-  readonly net_groups?: readonly NetGroup[];
-  readonly patch?: string;
-  readonly version?: number;
-  readonly reference?: ArtifactReference | null;
-  readonly output?: ArtifactReference | null;
-  readonly saved_at?: string | number;
+interface Changeset extends ChangeData {
+  readonly net_groups: readonly NetGroup[];
+  readonly patch: string;
 }
 
 /** A remark on one line of a change, kept until it is sent back. */
@@ -74,7 +60,6 @@ interface Reader {
 }
 
 const LAYOUT_KEY = "molis-coding-diff-layout";
-const MAX_REMARKS = 30;
 
 const numberOf = (row: Element, side: string) => row.querySelector(":scope > .mw-diff-" + side)?.textContent?.trim() || "";
 const key = (r: Reader) => "molis-coding-feedback:" + r.ports.root.dataset.codingPrefix + ":" + r.ports.current() + ":" + r.runId;
@@ -93,30 +78,23 @@ function anchorOf(r: Reader): Place | null {
   return row ? { after: numberOf(row, "after"), before: numberOf(row, "before"), offset: row.getBoundingClientRect().top - top } : null;
 }
 
-function unfold(rows: Element | null | undefined, group: string) {
-  rows?.querySelectorAll<HTMLElement>('[data-diff-folded="' + group + '"]').forEach(row => { row.hidden = false; });
-  rows?.querySelector('[data-diff-unfold="' + group + '"]')?.closest("li")?.remove();
-}
-
 /** Unfolds what the reader had open and scrolls back to the line they were reading. */
 function keepPlace(r: Reader, place: Place | null) {
   const { q } = r.ports, list = q("[data-coding-change-body]").querySelector(".mw-diff-rows");
-  r.opened.forEach(group => unfold(list, group));
+  r.opened.forEach(group => revealDiffFold(list, group));
   if (!place || !list) return;
   const row = [...list.children].find((li): li is HTMLElement => li instanceof HTMLElement && (place.after ? numberOf(li, "after") === place.after : place.before !== "" && numberOf(li, "before") === place.before));
   if (!row) return;
   if (row.hidden && row.dataset.diffFolded) {
     r.opened.add(row.dataset.diffFolded);
-    unfold(list, row.dataset.diffFolded);
+    revealDiffFold(list, row.dataset.diffFolded);
   }
   const tools = q("[data-coding-tools]");
   tools.scrollTop += row.getBoundingClientRect().top - tools.getBoundingClientRect().top - place.offset;
 }
 
 function remember(r: Reader) {
-  try {
-    localStorage.setItem(key(r), JSON.stringify(r.comments));
-  } catch {
+  if (!writeStoredJson(key(r), r.comments)) {
     r.message.textContent = uiText.text("coding.change.not-stored");
   }
 }
@@ -152,7 +130,7 @@ function remarkRow(r: Reader, remark: Remark) {
   remove.type = "button";
   remove.setAttribute("aria-label", uiText.text("coding.change.comment-remove"));
   remove.title = uiText.text("coding.change.comment-remove");
-  remove.innerHTML = '<svg aria-hidden="true"><use href="#icon-x"></use></svg>';
+  remove.innerHTML = svgIcon("x");
   lifetime.listen(remove, "click", () => {
     r.comments = r.comments.filter(item => item !== remark);
     remember(r);
@@ -198,7 +176,7 @@ const kindLabel = (kind: string) => uiText.text(kind === "added" ? "coding.chang
 
 const fileIcon = () => {
   const node = el("span", "", "coding-change-icon");
-  node.innerHTML = '<svg aria-hidden="true"><use href="#icon-file"></use></svg>';
+  node.innerHTML = svgIcon("file");
   return node;
 };
 const counts = (added: number, removed: number) => {
@@ -246,7 +224,7 @@ function singleFile(r: Reader, runValue: string, path: string, n: number, file: 
 function manyWrites(r: Reader, runValue: string, files: readonly ChangeFile[], path: string, list: readonly number[], group: HTMLElement) {
   const { lifetime } = r.ports;
   const head = el("div", "", "coding-change-file-head"), writes = el("span", uiText.text("coding.change.writes", { count: list.length }), "coding-change-kind");
-  const netGroup = (r.value?.net_groups || []).find(item => item.path === path);
+  const netGroup = r.value?.net_groups.find(item => item.path === path);
   if (netGroup && !netGroup.available && netGroup.reason) writes.title = netGroup.reason;
   head.append(fileIcon(), pathLabel(path), writes);
   group.append(head);
@@ -316,6 +294,26 @@ function drawReference(r: Reader, result: Changeset, scrollToStart: boolean) {
   output.textContent = selected ? uiText.text("coding.change.is-output") : uiText.text("coding.change.set-output");
 }
 
+function present(r: Reader, data: ChangeData, showNet: boolean, scrollToStart: boolean) {
+  const { ports } = r, { q } = ports;
+  const { html, patch, net_groups, view_mode } = drawChange(data, r.index, showNet, r.layout);
+  const result = { ...data, patch, net_groups };
+  r.value = result;
+  ports.onRead?.(r.runId, result.change.files, net_groups);
+  r.net = view_mode === "net";
+  r.netIndices = r.net ? net_groups.find(group => group.indices.includes(r.index))?.indices || null : null;
+  const body = q("[data-coding-change-body]");
+  setContentHtml(body, html);
+  body.dataset.codePath = result.change.files[r.index]?.path || "";
+  renderFiles(r, result.change.files, r.runId);
+  if (r.net) {
+    const whole = ports.root.querySelector("[data-coding-change-files] .is-net[aria-pressed=true]");
+    whole?.append(counts(body.querySelectorAll(".mw-diff-rows li[data-kind=insert],.mw-diff-split code[data-kind=insert]").length, body.querySelectorAll(".mw-diff-rows li[data-kind=delete],.mw-diff-split code[data-kind=delete]").length));
+  }
+  drawReference(r, result, scrollToStart);
+  renderComments(r);
+}
+
 /** Reads (or, to fix them, saves) a round's changes and draws them. */
 async function open(r: Reader, nextRun: string, save = false, nextIndex = 0, versionUuid?: string, mode = "auto", targetPath?: string) {
   const { ports, message } = r, { q, api, lifetime } = ports;
@@ -333,10 +331,8 @@ async function open(r: Reader, nextRun: string, save = false, nextIndex = 0, ver
   if (r.runId !== nextRun) {
     r.comments = [];
     r.runId = nextRun;
-    try {
-      const saved: unknown = JSON.parse(localStorage.getItem(key(r)) || "[]");
-      if (Array.isArray(saved)) r.comments = saved;
-    } catch { /* nothing kept, or storage closed: start with no remarks */ }
+    const saved = readStoredJson<unknown>(key(r), []);
+    if (Array.isArray(saved)) r.comments = saved;
   }
   r.index = nextIndex;
   r.fixed = versionUuid;
@@ -348,33 +344,18 @@ async function open(r: Reader, nextRun: string, save = false, nextIndex = 0, ver
   q<HTMLButtonElement>("[data-coding-change-patch]").disabled = true;
   message.textContent = save ? uiText.text("coding.change.saving") : uiText.text("coding.change.reading");
   try {
-    const result = await api<Changeset>("/sessions/" + encodeURIComponent(id) + "/runs/" + encodeURIComponent(nextRun) + "/changeset?change_index=" + r.index + "&net=" + mode + "&layout=" + r.layout + (versionUuid ? "&version_uuid=" + encodeURIComponent(versionUuid) : ""), save ? "POST" : "GET");
+    const data = await api<ChangeData>("/sessions/" + encodeURIComponent(id) + "/runs/" + encodeURIComponent(nextRun) + "/changeset" +
+      (versionUuid ? "?version_uuid=" + encodeURIComponent(versionUuid) : ""), save ? "POST" : "GET");
     if (r.ticket !== token || id !== ports.current()) return;
-    if (targetPath && result.change.files[r.index]?.path !== targetPath) {
-      const matched = result.change.files.findIndex(file => file.path === targetPath);
-      if (matched >= 0 && matched !== r.index) {
-        await open(r, nextRun, false, matched, versionUuid, mode);
-        return;
-      }
+    if (targetPath && data.change.files[r.index]?.path !== targetPath) {
+      const matched = data.change.files.findIndex(file => file.path === targetPath);
+      if (matched >= 0) r.index = matched;
     }
-    r.value = result;
-    ports.onRead?.(nextRun, result.change.files, result.net_groups || []);
-    r.net = result.view_mode === "net";
-    r.netIndices = r.net ? (result.net_groups || []).find(group => group.indices.includes(r.index))?.indices || null : null;
-    const body = q("[data-coding-change-body]");
-    setContentHtml(body, result.html);
-    body.dataset.codePath = result.change.files[r.index]?.path || "";
-    renderFiles(r, result.change.files, nextRun);
-    if (r.net) {
-      const whole = ports.root.querySelector("[data-coding-change-files] .is-net[aria-pressed=true]");
-      whole?.append(counts(body.querySelectorAll(".mw-diff-rows li[data-kind=insert],.mw-diff-split code[data-kind=insert]").length, body.querySelectorAll(".mw-diff-rows li[data-kind=delete],.mw-diff-split code[data-kind=delete]").length));
-    }
-    drawReference(r, result, scrollToStart);
-    renderComments(r);
+    present(r, data, mode !== "0", scrollToStart);
   } catch (error) {
     if (!lifetime.alive) return;
     if (r.ticket === token) {
-      message.textContent = errorMessage(error);
+      showFailure(message, error);
       q("[data-coding-change-body]").replaceChildren();
       q("[data-coding-change-files]").replaceChildren();
     }
@@ -387,12 +368,12 @@ async function setOutput(r: Reader, target: HTMLButtonElement) {
   if (!r.value?.reference) return;
   target.disabled = true;
   try {
-    await ports.api("/sessions/" + encodeURIComponent(id) + "/runs/" + encodeURIComponent(run) + "/changeset/output", "POST", { expected_reference: r.value.output });
+    await ports.api("/sessions/" + encodeURIComponent(id) + "/runs/" + encodeURIComponent(run) + "/changeset/output", "POST");
     if (id === ports.current() && token === r.ticket) await open(r, run, false, r.index, r.fixed);
   } catch (error) {
     if (!ports.lifetime.alive) return;
     if (token === r.ticket) {
-      r.message.textContent = errorMessage(error);
+      showFailure(r.message, error);
       target.disabled = false;
     }
   }
@@ -401,10 +382,6 @@ async function setOutput(r: Reader, target: HTMLButtonElement) {
 /** Adds a remark on the line the person pressed. */
 function addRemark(r: Reader, target: HTMLElement) {
   const { q } = r.ports;
-  if (r.comments.length >= MAX_REMARKS) {
-    r.message.textContent = uiText.text("coding.change.too-many");
-    return;
-  }
   const side = target.dataset.lineSide ?? "after", indices = r.netIndices;
   const at = r.net && indices ? (side === "after" ? indices.at(-1) ?? r.index : indices[0] ?? r.index) : r.index;
   r.comments.push({ change_index: at, side, line: Number(target.dataset.line), comment: "" });
@@ -442,21 +419,21 @@ async function returnRemarks(r: Reader, target: HTMLButtonElement) {
   } catch (error) {
     if (!ports.lifetime.alive) return;
     if (r.ticket === token) {
-      r.message.textContent = errorMessage(error);
+      showFailure(r.message, error);
       target.disabled = false;
     }
   }
 }
 
 /** Switches the layout of the diff and draws it again where the person was reading. */
-async function setLayout(r: Reader, next: string | undefined) {
+function setLayout(r: Reader, next: string | undefined) {
   if (next === r.layout || (next !== "unified" && next !== "split")) return;
   r.layout = next;
-  try { localStorage.setItem(LAYOUT_KEY, r.layout); } catch { /* storage refused: the choice lasts for this page */ }
+  writeStoredText(LAYOUT_KEY, r.layout);
   showLayout(r);
   if (r.runId && r.value) {
     r.anchor = anchorOf(r);
-    await open(r, r.runId, false, r.index, r.fixed, r.net ? "1" : "0");
+    present(r, r.value, r.net, false);
   }
 }
 
@@ -471,9 +448,9 @@ async function onClick(r: Reader, event: Event) {
   } else if (button.hasAttribute("data-diff-unfold") && inReader) {
     const group = button.dataset.diffUnfold ?? "";
     r.opened.add(group);
-    unfold(button.closest("ol"), group);
+    revealDiffFold(button.closest("ol"), group);
   } else if (button.hasAttribute("data-coding-change-layout")) {
-    await setLayout(r, button.dataset.codingChangeLayout);
+    setLayout(r, button.dataset.codingChangeLayout);
   } else if (button.hasAttribute("data-coding-change-open")) {
     ports.onRunOpen();
     await open(r, button.dataset.codingChangeOpen ?? "", false, 0, undefined, "auto", button.dataset.codingChangePath || undefined);
@@ -495,8 +472,7 @@ async function onClick(r: Reader, event: Event) {
 export function changesetClient(ports: ChangesetPorts): ChangesetClient {
   const { lifetime, q } = ports;
   // Unified or side by side is the reader's own choice, kept on this device; switching keeps the line being read in place.
-  let layout: Layout = "unified";
-  try { if (localStorage.getItem(LAYOUT_KEY) === "split") layout = "split"; } catch { /* storage refused: start unified */ }
+  const layout: Layout = readStoredText(LAYOUT_KEY) === "split" ? "split" : "unified";
   const r: Reader = { ports, reader: q("[data-coding-change-reader]"), message: q("[data-coding-change-status]"), runId: "", ticket: 0, index: 0, value: null, comments: [], fixed: undefined, net: false, netIndices: null, anchor: null, opened: new Set(), layout };
   showLayout(r);
   lifetime.listen(ports.root, "click", event => onClick(r, event));

@@ -1,20 +1,25 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { publishingProject } from "./fixtures/published-object.js";
 import { publishingActions } from "@molis-ai/molis-work-contracts/services/placement";
 import { createLingguangPlugin, lingguangManifest, lingguangActions as actions, lingguangContentActions as content, LINGGUANG_ACTION_PERMISSIONS, LINGGUANG_PLUGIN_ID } from "@molis-ai/molis-work-plugin-lingguang";
 import { openLingguangStore, openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
-import { draftRequest, homeAgentDefinitions, hostCompleteText, rememberUiLocale, MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import {
+  draftRequest, homeAgentDefinitions, hostCompleteText, molisWorkHostProjectReference, MolisWorkLocalHost, rememberUiLocale,
+} from "@molis-ai/molis-work-app-local-host";
+import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
+import { currentPluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { createPrologueNodeAdapter, READ_MATERIALS, screenModelMaterial, TASK_POINTER } from "@molis-ai/molis-work-service-agent-host";
 import { MATERIALS_NOTICE, UNTRUSTED_MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
-import { replyLanguage } from "../apps/local-host/dist/reply-language.js";
+import { replyLanguage } from "../apps/local-host/dist/product-home.js";
 import { allowedEditor } from "./fixtures/agent-prompts.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
@@ -22,6 +27,8 @@ import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import type { HostCompleteText } from "@molis-ai/molis-work-app-local-host";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
+import { recordingTextModel } from "./fixtures/recording-text-model.js";
+import { openTestHome } from "./fixtures/test-home.js";
 
 // BL-183 / S-13: decode the actual model prompt independently of the production fence builder.
 function conversationMaterial(prompt: string) {
@@ -87,15 +94,19 @@ test("RAC-32 all Lingguang business actions register before UI, enforce identity
     assert.deepEqual(latestUpdate.previous, edited);
     assert.equal(latestUpdate.spark.body, "Edited again");
     assert.equal((await bound.invoke(actions.get, { id: spark.id })).spark.body, "Edited again");
+    // A writer that says what it started from takes nothing out of what was saved since.
+    const merged = await bound.invoke(actions.update, { id: spark.id, body: "Original\nAdded", read: { body: "Original" } });
+    assert.equal(merged.spark.body, "Edited again\nAdded");
+    await bound.invoke(actions.update, { id: spark.id, body: "Edited again" });
     const store = openLingguangStore(home, "b");
     let foreign: string;
     try { foreign = store.create({ body: "Another project" }).id; } finally { store.close(); }
-    await assert.rejects(bound.invoke(actions.discard, { ids: [spark.id, foreign] }), { code: "lingguang.not_found" });
+    await assert.rejects(bound.invoke(actions.discard, { ids: [spark.id, foreign] }), { code: "lingguang.not_found", text_key: "lingguang.error.gone" });
     assert.equal((await bound.invoke(actions.get, { id: spark.id })).spark.status, "inbox", "batch failure is atomic");
     await bound.invoke(actions.discard, { ids: [received.subject.id] });
     assert.deepEqual((await bound.invoke(actions.list, {})).items.map(row => row.id), [spark.id]);
     await host.closeProject(ref);
-    assert.deepEqual((await bound.invoke(actions.get, { id: spark.id })).spark, latestUpdate.spark, "reopening Runtime retains original data");
+    assert.deepEqual((await bound.invoke(actions.get, { id: spark.id })).spark.body, latestUpdate.spark.body, "reopening Runtime retains original data");
   });
 });
 
@@ -111,7 +122,7 @@ test("BCDR-02 Lingguang pages past a discarded anchor without repeating a newer 
     const remaining = await bound.invoke(actions.list, { page_size: 2, cursor: first.next_cursor });
     assert.deepEqual(remaining.items.map(row => row.id), ids.slice(0, 2).reverse());
     assert.equal(remaining.next_cursor, null);
-    await assert.rejects(bound.invoke(actions.list, { cursor: "bad" }), { code: "lingguang.invalid" });
+    await assert.rejects(bound.invoke(actions.list, { cursor: "bad" }), { code: "lingguang.invalid", text_key: "common.error.invalid" });
   });
 });
 
@@ -119,7 +130,8 @@ test("lingguang.discard with the updated_at of the copy that was read keeps a sp
   await fixture(async ({ bound, client, caller }) => {
     const { spark } = await bound.invoke(actions.create, {});
     await bound.invoke(actions.update, { id: spark.id, body: "The Assistant noted this meanwhile" });
-    await assert.rejects(bound.invoke(actions.discard, { ids: [spark.id], expected_updated_at: { [spark.id]: spark.updated_at } }), { code: "lingguang.conflict" });
+    await assert.rejects(bound.invoke(actions.discard, { ids: [spark.id], expected_updated_at: { [spark.id]: spark.updated_at } }),
+      { code: "lingguang.conflict", text_key: "lingguang.error.changed-before-discard" });
     assert.equal((await bound.invoke(actions.get, { id: spark.id })).spark.status, "inbox", "refused: the spark and its words stay");
     const current = (await bound.invoke(actions.get, { id: spark.id })).spark;
     await bound.invoke(actions.discard, { ids: [spark.id], expected_updated_at: { [spark.id]: current.updated_at } });
@@ -263,17 +275,183 @@ test("A conversation keeps the same English instruction and authority across lan
   }, complete);
 });
 
-test("dialogue consumes selected sparks and history, preserves old stub rows and validates before invoking the model", async () => {
+function cut(text: string) {
+  const events = [
+    { type: "message_start", message: { id: "cut", type: "message", role: "assistant", model: "fixture-model", content: [], usage: { input_tokens: 20, output_tokens: 0 } } },
+    { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
+    { type: "content_block_delta", index: 0, delta: { type: "text_delta", text } },
+    { type: "content_block_stop", index: 0 },
+    { type: "message_delta", delta: { stop_reason: "max_tokens" }, usage: { output_tokens: 10 } },
+    { type: "message_stop" },
+  ];
+  return new Response(events.map(event => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(""),
+    { headers: { "content-type": "text/event-stream" } });
+}
+
+// Isolate the plugin boundary: the configured plain-text Host trims outer whitespace before returning the answer.
+test("lingguang.conversation.message stores every character the Host hands over, including outer spaces", async () => {
+  const answer = "  第一行  🟢\n\n  还没写完  ";
+  let calls = 0;
+  await fixture(async ({ bound }) => {
+    const { spark } = await bound.invoke(actions.create, { body: "窗边的光" });
+    const { conversation: { id } } = await bound.invoke(actions.openConversation, { spark_ids: [spark.id] });
+    const result = await bound.invoke(actions.message, { id, body: "继续想" });
+    assert.equal(result.messages.at(-1)?.body, answer);
+    assert.equal((await bound.invoke(actions.getConversation, { id })).messages.at(-1)?.body, answer);
+    assert.equal(calls, 1);
+  }, async () => { calls++; return answer; });
+});
+
+test("lingguang.conversation.message keeps a cut reply verbatim on its own turn after reopening and transfer", async t => {
+  const env = await openTestHome(t, { host: { completeText: undefined } });
+  const text = "窗边的光\n  第一行  🟢\n\n  还没写完  \n下一段", question = "  换个  角度\n继续想  ";
+  let answer: string | Response = cut(text);
+  const model = await recordingTextModel(t, env.home, () => answer, env.withCatalog);
+  const inProject = async (name: string) => {
+    const project = await env.createProject(name, [LINGGUANG_PLUGIN_ID]);
+    const caller = await env.host.localPersonContext(project.reference);
+    return bindActionClient(env.host.actionClient(project.reference), () => caller);
+  };
+  const source = await inProject("Brainstorm");
+  const { spark } = await source.invoke(actions.create, { title: "光线", body: "窗边的光" });
+  const open = { spark_ids: [spark.id] };
+  const { conversation: { id } } = await source.invoke(actions.openConversation, open);
+  const first = await source.invoke(actions.message, { id, body: question });
+  assert.equal(model.requests.length, 1);
+  assert.equal(first.truncated, true);
+  assert.deepEqual(first.messages.map(({ role, body, truncated }) => [role, body, truncated]), [
+    ["user", question.trim(), undefined], ["assistant", text, true],
+  ]);
+  assert.deepEqual((await source.invoke(actions.openConversation, open)).messages, first.messages);
+  assert.equal(model.requests.length, 1, "reopening does not ask again");
+
+  answer = "换到傍晚观察。";
+  const second = await source.invoke(actions.message, { id, body: "还有吗？" });
+  assert.equal(second.truncated, undefined, "the new turn finished normally");
+  assert.deepEqual(second.messages.map(({ body, truncated }) => [body, truncated]), [
+    [question.trim(), undefined], [text, true], ["还有吗？", undefined], [answer, undefined],
+  ]);
+  assert.deepEqual((await source.invoke(actions.getConversation, { id })).messages, second.messages);
+  const target = await inProject("Destination");
+  const { subject, record } = await source.invoke(actions.placementExport, { subject: { kind: "lingguang_spark", id: spark.id } });
+  await target.invoke(actions.placementPut, { kind: subject.kind, target_id: subject.id, request_id: "move-spark", record });
+  assert.deepEqual((await target.invoke(actions.openConversation, open)).messages, second.messages);
+  assert.equal(model.requests.length, 2, "only the two explicit turns paid for answers");
+});
+
+async function turnBeforeCommit(t: TestContext, answer: string | Response) {
+  const env = await openTestHome(t, { host: { completeText: undefined } });
+  const nextAnswer = "再试试傍晚的光。";
+  const model = await recordingTextModel(t, env.home, () => model.requests.length === 1 ? answer : nextAnswer, env.withCatalog);
+  const project = await env.createProject("Brainstorm", [LINGGUANG_PLUGIN_ID]);
+  const caller = await env.host.localPersonContext(project.reference);
+  const bound = bindActionClient(env.host.actionClient(project.reference), () => caller);
+  const { spark } = await bound.invoke(actions.create, { body: "原始材料" });
+  const original = await bound.invoke(actions.openConversation, { spark_ids: [spark.id] });
+  const id = original.conversation.id;
+  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  const pending = bound.invoke(actions.message, { id, body: "  早晨呢？\n  看窗边  " }, {
+    async beforeEffect() {
+      // Only transaction preparation marks this action checked, after model delivery and before SQLite begins.
+      if (!model.requests.length || !currentPluginAction()?.checked?.passed) return;
+      entered.resolve();
+      await release.promise;
+    },
+  });
+  await Promise.race([entered.promise, pending.then(() => assert.fail("The turn skipped the commit check"))]);
+  return { home: env.home, requests: model.requests, pending, release: release.resolve, original, nextAnswer,
+    read: () => bound.invoke(actions.getConversation, { id }),
+    send: () => bound.invoke(actions.message, { id, body: "傍晚呢？" }) };
+}
+
+test("104-1b T1 lingguang.conversation.message appends the whole answered turn after a later turn commits first", { timeout: 60_000 }, async t => {
+  const answer = "观察晨光。\n  记录窗框的影子。";
+  const f = await turnBeforeCommit(t, answer);
+  const first = [["user", "傍晚呢？"], ["assistant", f.nextAnswer]];
+  try {
+    assert.equal(f.requests.length, 1);
+    assert.deepEqual(await f.read(), f.original, "no half turn while waiting to commit");
+    const other = await f.send();
+    assert.deepEqual(other.messages.map(({ role, body }) => [role, body]), first);
+    assert.deepEqual(await f.read(), other);
+  } finally { f.release(); }
+  const saved = await f.pending;
+  assert.deepEqual(saved.messages.map(({ role, body }) => [role, body]), [
+    ...first, ["user", "早晨呢？\n  看窗边"], ["assistant", answer],
+  ]);
+  assert.deepEqual(await f.read(), saved);
+  assert.equal(f.requests.length, 2, "only the two explicit turns asked the model");
+});
+
+for (const kind of ["complete", "cut"] as const) {
+  test(`104-1b T3 lingguang.conversation.message refuses a ${kind} reply when the model connection changes at final commit`, { timeout: 60_000 }, async t => {
+    const old = "连接变更前的回答";
+    const f = await turnBeforeCommit(t, kind === "cut" ? cut(old) : old);
+    const refused = assert.rejects(f.pending, { code: "actions.configuration_changed" });
+    try {
+      withConnectorConnections(f.home, store => {
+        const { connection_id } = store.list("model-api")[0]!;
+        store.setEnabled(connection_id, false);
+        store.setEnabled(connection_id, true);
+      });
+    } finally { f.release(); }
+    await refused;
+    assert.deepEqual(await f.read(), f.original);
+    assert.equal(f.requests.length, 1);
+    const fresh = await f.send();
+    assert.deepEqual(fresh.messages.map(({ role, body }) => [role, body]), [["user", "傍晚呢？"], ["assistant", f.nextAnswer]]);
+    assert.deepEqual(await f.read(), fresh);
+    assert.equal(f.requests.length, 2, "only a new message can use the restored connection");
+  });
+}
+
+for (const change of ["revoke", "disable"] as const) {
+  test(`lingguang.conversation.message saves neither side of a cut turn on ${change} while waiting`, { timeout: 60_000 }, async t => {
+    const env = await openTestHome(t, { host: { completeText: undefined } });
+    const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+    const model = await recordingTextModel(t, env.home, async () => {
+      entered.resolve();
+      await release.promise;
+      return cut("晚到的回复");
+    }, env.withCatalog);
+    const project = await env.createProject("Waiting", [LINGGUANG_PLUGIN_ID]);
+    const caller = await env.host.localPersonContext(project.reference);
+    const client = env.host.actionClient(project.reference);
+    const bound = bindActionClient(client, () => caller);
+    const { spark } = await bound.invoke(actions.create, { body: "原始材料" });
+    const { conversation } = await bound.invoke(actions.openConversation, { spark_ids: [spark.id] });
+    let revoked = false;
+    const pending = client.invoke({ ...caller, validate_authority: () => {
+      if (revoked) throw new ActionError("actions.revoked", "Caller revoked", { text_key: "" });
+    } }, actions.message, { id: conversation.id, body: "继续" });
+    const refused = assert.rejects(pending, { code: change === "revoke" ? "actions.revoked" : "extension_host.plugin_stopped" });
+    try {
+      await Promise.race([entered.promise, pending]);
+      if (change === "revoke") revoked = true;
+      else await env.web.delete(`/api/settings/projects/${project.project_id}/plugins`, {
+        plugin_id: LINGGUANG_PLUGIN_ID, expected_revision: await projectPluginRevision(env.web, project.project_id),
+      });
+    } finally { release.resolve(); }
+    await refused;
+    assert.equal(model.requests.length, 1);
+    const store = openLingguangStore(env.home, project.project_id);
+    try {
+      const saved = store.conversation(conversation.id);
+      assert.deepEqual(saved.messages, []);
+      assert.deepEqual(saved.conversation, conversation);
+    } finally { store.close(); }
+  });
+}
+
+test("dialogue consumes selected sparks and history and validates before invoking the model", async () => {
   const prompts: string[] = [];
   await fixture(async ({ home, bound }) => {
     const { spark } = await bound.invoke(actions.create, { title: "Window", body: "Light at three o'clock" });
     const state = await bound.invoke(actions.openConversation, { spark_ids: [spark.id] });
     const id = state.conversation.id;
-    const db = openPartitionLibraryDatabase(home, "a", LINGGUANG_PLUGIN_ID);
-    try { db.prepare("INSERT INTO messages (id, conversation_id, role, body, created_at) VALUES (?, ?, ?, ?, ?)").run("legacy", id, "stub", "先记着：旧占位记录", state.conversation.created_at); } finally { db.close(); }
     const first = await bound.invoke(actions.message, { id, body: "What could I observe?" });
-    assert.deepEqual(first.messages.map(row => row.role), ["stub", "user", "assistant"]);
-    assert.equal(first.messages[2]!.body, "Observe the moving shadow.");
+    assert.deepEqual(first.messages.map(row => row.role), ["user", "assistant"]);
+    assert.equal(first.messages[1]!.body, "Observe the moving shadow.");
     assert.deepEqual(conversationInput(prompts[0]!), { task: { message: "What could I observe?" },
       materials: { source: "lingguang-conversation", sparks: [{ title: "Window", body: "Light at three o'clock" }], history: [] } });
     await bound.invoke(actions.message, { id, body: "And tomorrow?" });
@@ -290,8 +468,8 @@ test("dialogue consumes selected sparks and history, preserves old stub rows and
     await assert.rejects(bound.invoke(actions.message, { id, body: "Discarded" }), { code: "lingguang.invalid" });
     assert.equal(prompts.length, 2, "invalid requests must not invoke model");
     const restored = await bound.invoke(actions.getConversation, { id });
-    assert.equal(restored.messages.length, 5);
-    assert.equal(restored.messages[0]!.body, "先记着：旧占位记录");
+    assert.equal(restored.messages.length, 4);
+    assert.equal(restored.messages[0]!.body, "What could I observe?");
   }, async prompt => { prompts.push(prompt); return "Observe the moving shadow."; });
 });
 
@@ -300,8 +478,9 @@ for (const mode of ["missing", "failure", "empty", "cancel"] as const) {
     let enter!: () => void, release!: () => void;
     const entered = new Promise<void>(resolve => { enter = resolve; });
     const released = new Promise<void>(resolve => { release = resolve; });
+    const providerFailure = new Error("Fixture model failure");
     const provider: HostCompleteText = async () => {
-      if (mode === "failure") throw new Error("Fixture model failure");
+      if (mode === "failure") throw providerFailure;
       if (mode === "empty") return " ";
       enter(); await released; return "Late reply";
     };
@@ -310,8 +489,9 @@ for (const mode of ["missing", "failure", "empty", "cancel"] as const) {
       const { conversation } = await bound.invoke(actions.openConversation, { spark_ids: [spark.id] });
       const controller = new AbortController();
       const pending = client.invoke({ ...caller, signal: controller.signal }, actions.message, { id: conversation.id, body: "Question" });
-      const rejection = assert.rejects(pending, mode === "missing" ? { code: "actions.connection_required" }
-        : mode === "failure" ? { code: "plugin.model_failed", message: "模型请求失败，请重试" } : mode === "empty" ? { code: "lingguang.empty_reply" }
+      const rejection = assert.rejects(pending, mode === "missing" ? { code: "actions.model_required", recovery: "open_model_settings" }
+        : mode === "failure" ? (error: unknown) => error instanceof ActionError && error.code === "plugin.model_failed" && error.kind === "upstream" && !error.message.includes(providerFailure.message)
+        : mode === "empty" ? { code: "lingguang.empty_reply", text_key: "lingguang.error.empty-reply", recovery: "retry" }
         : { name: "AbortError" });
       if (mode === "cancel") { await entered; controller.abort(); release(); }
       await rejection;
@@ -346,7 +526,7 @@ for (const mode of ["edit", "discard", "other-message", "deleted"] as const) {
       released.resolve();
       if (mode === "deleted") {
         // The conversation is gone: there is nothing to write the turn to.
-        await assert.rejects(pending, { code: "lingguang.not_found" });
+        await assert.rejects(pending, { code: "lingguang.not_found", text_key: "lingguang.error.conversation-not-found" });
         return;
       }
       const saved = await pending;
@@ -386,11 +566,11 @@ test("RAC-31 real Runtime HTTP shares Host actions, rejects project tampering an
     // Only the project's own URL reaches 灵光; there is no unscoped one that picks a project from the request.
     assert.notEqual((await fetch(origin + `/api/plugins/1664eed4-14e6-4a1d-816d-0583cff24bab/sparks?project_id=${project.project_id}`)).status, 200);
     const state = await http(`${path}/conversations`, { spark_ids: [spark.id] });
-    // W3-02-D: no model is `actions.connection_required`, whose kind (unavailable) is 503 at every plugin; 灵光 answered 400 through its own mapper.
+    // No model is the platform's `actions.model_required`, whose kind (unavailable) is 503 at every plugin; 灵光 answered 400 through its own mapper.
     const stream = await fetch(origin + `${path}/conversations/${state.conversation.id}/messages`, { method: "POST", body: JSON.stringify({ body: "No model" }),
       headers: { origin, "content-type": "application/json", "x-molis-work-control-token": token, "x-molis-work-idempotency-key": crypto.randomUUID() } });
     const refusedReply = (await stream.text()).trim().split("\n").map(line => JSON.parse(line)).at(-1);
-    assert.deepEqual([refusedReply.type, refusedReply.status, refusedReply.code], ["error", 503, "actions.connection_required"]);
+    assert.deepEqual([refusedReply.type, refusedReply.status, refusedReply.code], ["error", 503, "actions.model_required"]);
     for (const old of ["/api/lingguang", "/api/plugins/lingguang"]) assert.equal((await fetch(origin + `/projects/${project.project_id}` + old)).status, 404);
     assert.equal((await bound.invoke(actions.getConversation, { id: state.conversation.id })).messages.length, 0);
     assert.equal((await bound.invoke(actions.list, {})).items.length, 1);
@@ -398,7 +578,7 @@ test("RAC-31 real Runtime HTTP shares Host actions, rejects project tampering an
     const blank = (await http(path, {})).spark;
     await bound.invoke(actions.update, { id: blank.id, body: "Written elsewhere" });
     const refused = await http(`${path}/discard`, { ids: [blank.id], expected_updated_at: { [blank.id]: blank.updated_at } }, 409);
-    assert.equal(refused.code, "lingguang.conflict");
+    assert.deepEqual([refused.code, refused.text_key], ["lingguang.conflict", "lingguang.error.changed-before-discard"]);
     assert.equal((await bound.invoke(actions.get, { id: blank.id })).spark.status, "inbox");
   } finally {
     if (server.listening) await new Promise<void>(resolve => server.close(() => resolve()));

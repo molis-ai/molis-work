@@ -1,11 +1,11 @@
-import { modelRequestShape } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { modelEndpointUrl } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { PrologueInferenceError, prologueProtocolFor, type ResolvedModelSelection } from "@molis-ai/molis-work-service-agent-host";
 import { resolvePrologueInference } from "./prologue-inference-host.js";
-import { readErrorWord, readWorkbenchText } from "./ui-error-words.js";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 
 /** As long as a real model call waits for its answer to begin (Prologue's own default): a model on this machine may start cold. */
 const CHECK_WAIT_MS = 180_000;
-/** Locale-neutral redaction marker used whenever an API key appears inside a provider probe error. */
+/** Never echo a provider response or the credential sent with the probe. */
 export const REDACTED_CREDENTIAL_MARKER = "[REDACTED]";
 
 /**
@@ -18,7 +18,7 @@ export async function testConfiguredModel(selection: ResolvedModelSelection, opt
   try {
     const inference = await resolvePrologueInference(options.home);
     await inference.probeModel({
-      protocol: prologueProtocolFor(selection.provider.api_format), endpoint: modelRequestShape(selection.provider, "").url,
+      protocol: prologueProtocolFor(selection.provider.api_format), endpoint: modelEndpointUrl(selection.provider),
       model: selection.model.model_id, credential_ref: credentialRef,
       resolveCredential: (ref) => ref === credentialRef ? selection.api_key : null,
       timeout_ms: CHECK_WAIT_MS, ...(options.signal ? { signal: options.signal } : {}),
@@ -27,10 +27,8 @@ export async function testConfiguredModel(selection: ResolvedModelSelection, opt
   } catch (error) {
     // The check reads a failure by its code and status (`model-provider-checks.ts`): a probe's comes first, as a Run's stop reason did.
     // The check's own clock running out is a timeout too, whatever words the runtime put on it.
-    const code = error instanceof PrologueInferenceError ? error.code
-      : error instanceof Error && error.name === "TimeoutError" ? "MODEL_TIMEOUT" : "agent.inference.failed";
-    const message = error instanceof Error ? error.message : readErrorWord("common.error.model-failed");
-    throw new PrologueInferenceError(code, selection.api_key ? message.replaceAll(selection.api_key, REDACTED_CREDENTIAL_MARKER) : message,
-      error instanceof PrologueInferenceError ? error.status : undefined);
+    const said = selection.api_key ? "Model probe failed with credential " + REDACTED_CREDENTIAL_MARKER : "Keyless model probe failed";
+    if (error instanceof PrologueInferenceError) throw error.saying(said);
+    throw new PrologueInferenceError(error instanceof Error && error.name === "TimeoutError" ? "MODEL_TIMEOUT" : "agent.inference.failed", said);
   }
 }

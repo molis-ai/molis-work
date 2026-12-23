@@ -1,28 +1,68 @@
-import { GATEWAY_FEEDBACK, feedbackFor, type GatewayFeedback } from "../gateway-feedback.js";
+import { actionRefOf, repeatableRead } from "./prologue-common.js";
+import { GATEWAY_FEEDBACK, feedbackFor, type GatewayFeedback, GATEWAY_TOOLS, FIXED_SUGGEST, SUGGEST_TOOL_PREFIX } from "../gateway-prompts.js";
 import { createHash, randomUUID } from "node:crypto";
-import { type DynamicTool, type EffectOrigin, type PackParameterBranches, type ScenarioPack, type ToolRunner } from "@prologue/sdk";
-import { compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
+import { type DynamicTool, type EffectOrigin, type ToolRegistration, type ToolRunner, SYSTEM_TOOL_NAMES, type PolicyRule } from "@prologue/sdk";
+import { compareCodeUnits, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { actionSchemaForModel, ActionError, type ActionSubject, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { knowledgeRefFromDigestHex, knowledgeSubjectHashInput } from "@molis-ai/molis-work-contracts/services/knowledge";
-import type { AgentFrozenRole, AgentRunOffer, AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { GATEWAY_TOOLS, FIXED_SUGGEST, SUGGEST_TOOL_PREFIX } from "../gateway-prompts.js";
-import { changeExecutor, changeTool, assertPinnedMaterialResult, capabilityInput, offerWords, withPinnedKnowledgeRevision } from "./prologue-action-gateway.js";
-import { actionClientFailure, currentAction, runActionTool, type RoundReadResults } from "./prologue-action-invocation.js";
-import { actionReads, actionDescription, actionEffect } from "./prologue-gateway-declared.js";
-import { actionDigest } from "../action-digest.js";
-import { afterWriteTool } from "./prologue-after-write.js";
+import type { AgentFrozenRole, AgentRunOffer, AgentTextMaterial, AgentRunSkillRead } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { changeExecutor, changeTool } from "./prologue-action-gateway.js";
+import { assertPinnedMaterialResult, withPinnedKnowledgeRevision } from "./prologue-action-invocation.js";
+import { capabilityInput, actionClientFailure, currentAction, runActionTool, toolFeedback, type RoundReadResults, actionReads, actionDescription, actionEffect } from "./prologue-action-invocation.js";
+import { offerWords } from "./prologue-gateway-review.js";
+import { actionDigest } from "../review-decisions.js";
 import type { PrologueActionReviews } from "./prologue-action-reviews.js";
+import type { RunToolAttempt } from "./prologue-node-kit.js";
+import { AGENT_TOOLS, SURFACE_TOOLS } from "../tool-catalog.js";
+import { skillReadFacts } from "../start-materials.js";
+import { SKILLS_PROVIDER_ID, skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
+import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 
-/** Every action tool's name starts with this: what tells an action call (recorded at the action exit) from the runtime's own tools. */
-export const MOLIS_ACTION_TOOL_PREFIX = "molis-action-";
-export const agentActionToolName = (ref: ExactActionReference, scope: string) => MOLIS_ACTION_TOOL_PREFIX + scope + "-" + createHash("sha256")
-  .update(JSON.stringify([ref.capability_id, ref.provider_id])).digest("hex").slice(0, 24);
-/** A run's action tools by the name the model calls them: the naming above, for the actions it froze under its scope. */
-export const actionToolRefs = (refs: readonly ExactActionReference[], scope: string): ReadonlyMap<string, ExactActionReference> =>
-  new Map(refs.map(ref => [agentActionToolName(ref, scope), { capability_id: ref.capability_id, provider_id: ref.provider_id }]));
+/** A round's tool before its runner is bound: the registration the model sees and the executor that answers it. */
+export interface RoundTool { readonly executor: string; readonly registration: ToolRegistration }
+
+/** The per-turn JSON Schema branches of a round's tools, by tool name (`DynamicTool.parameterBranches`). */
+export type RoundParameterBranches = (name: string) => ReturnType<NonNullable<DynamicTool["parameterBranches"]>>;
+
+/**
+ * Every action tool's name starts with this (S-28): what tells an action call (asked before it runs, recorded at the action exit) from the
+ * runtime's own tools, the gateway's and MCP's. No other tool name may start with it.
+ */
+export const ACTION_TOOL_PREFIX = "act__";
+
+/** The longest tool name every supported protocol accepts (the OpenAI and Anthropic tool APIs both stop at 64 characters). */
+const TOOL_NAME_CHARS = 64;
+
+/** Enough of the identity digest that two actions of one round never share a name; a clash is refused, never resolved by order. */
+const IDENTITY_HEX = 12;
+
+/**
+ * An action tool's name: the capability in a form the model can read, then a digest of exactly which provider's capability it is. It
+ * depends on that action alone, so reordering the round's tools or adding and removing other providers never renames it, and the same
+ * capability from two providers gets two names. The name is only for choosing: a call is run, reviewed and recorded against the provider
+ * and capability the Host bound to that name.
+ */
+export function agentActionToolName(ref: ExactActionReference): string {
+  const digest = sha256Json([ref.provider_id, ref.capability_id]).slice(0, IDENTITY_HEX);
+  // A capability id is an identifier: keep the characters a tool name may hold, so the model still reads which capability it is.
+  const readable = ref.capability_id.replace(/[^A-Za-z0-9_-]+/g, "_").slice(0, TOOL_NAME_CHARS - ACTION_TOOL_PREFIX.length - 2 - IDENTITY_HEX);
+  return `${ACTION_TOOL_PREFIX}${readable}__${digest}`;
+}
+
+/** A round's action tools by the name the model calls them, for the actions it froze: the one way back from a name to its action. */
+export function actionToolRefs(refs: readonly ExactActionReference[]): ReadonlyMap<string, ExactActionReference> {
+  const byName = new Map<string, ExactActionReference>();
+  for (const ref of refs) {
+    const name = agentActionToolName(ref), held = byName.get(name);
+    if (held && (held.capability_id !== ref.capability_id || held.provider_id !== ref.provider_id)) throw new Error(`Two actions of one round share the tool name ${name}`);
+    byName.set(name, { capability_id: ref.capability_id, provider_id: ref.provider_id });
+  }
+  return byName;
+}
 
 /** The host tool a role grants to suggest: its tool is the round's own (below), not a Prologue system tool. */
 export const SUGGEST_HOST_TOOL = GATEWAY_TOOLS.suggest;
+
 /** The suggestion preview fits the default SDK observation budget. */
 const SUGGEST_RESULT_BYTES = 32 * 1024;
 
@@ -34,6 +74,9 @@ function knowledgeSubjectHashRef(subject: ActionSubject): string {
 export function pinnedMaterialRevisions(materials: readonly AgentTextMaterial[] | undefined): ReadonlyMap<string, string> {
   const map = new Map<string, string>();
   const pinOne = (entry: { material_id?: string; subject?: ActionSubject; material_ref?: AgentTextMaterial["material_ref"]; source_version_uuid?: string; read_revision?: string }) => {
+    // Only a live pick pins its piece: a quote, a snapshot or a fixed version was read as its own version, never as the live file or
+    // piece it came from, which the round may still read as it is.
+    if (entry.material_ref && entry.material_ref.pin.mode !== "current") return;
     const rev = entry.read_revision ?? (entry.material_ref?.pin.mode === "current" ? entry.material_ref.pin.read_revision : undefined);
     let subject: ActionSubject | undefined = entry.subject
       ?? entry.material_ref?.subject
@@ -77,24 +120,28 @@ export function prologueActionTools(
 ) {
   const tools = [...(actions?.tools ?? [])].sort((a, b) => compareCodeUnits(JSON.stringify([a.capability_id, a.provider.provider_id]),
     JSON.stringify([b.capability_id, b.provider.provider_id])));
-  // The SDK retains the first declaration under an id. Fingerprint exactly what it will keep, including the
-  // effect and timeout. A localized label does not create a new tool; a new definition must.
+  // A session's tools are bound again every round (`runtime.sessions.open`), so a changed definition reaches the model under the same name,
+  // and an unchanged set sends the same tools byte for byte (the cached prefix stays).
   const suggests = Boolean(suggest && tools.length);
   const definitions = tools.map(view => {
     const schema = actionSchemaForModel(view.action.input_schema);
     return {
       description: actionDescription(view),
       parameters: schema.type !== "object" ? { type: "object", properties: { input: schema }, required: ["input"] } : schema,
-      effectKind: actionReads(view) ? "read" as const : "external_send" as const,
+      ...(actionReads(view)
+        ? repeatableRead(view.action.scheduling === "concurrent")
+        : { effectKind: "external_send" as const }),
       timeoutMs: Math.min(timeoutMs, view.action.execution?.timeout_ms ?? timeoutMs),
     };
   });
-  const scope = createHash("sha256").update(JSON.stringify({ timeoutMs, suggests, symbols, ...(queryGateway && { retry: true }), definitions, identities: tools.map(view => [view.provider.provider_id, view.capability_id]) })).digest("hex").slice(0, 24);
+  const names = actionToolRefs(tools.map(view => (actionRefOf(view))));
+  // Names the round's own suggest and symbol tools: they change with the set of actions they point at, never with their order.
+  const scope = sha256Json({ suggests, symbols, ...(queryGateway && { retry: true }), names: [...names.keys()] }).slice(0, 24);
   const executors: Record<string, ToolRunner> = {};
   const effects = new Map<string, ReturnType<typeof actionEffect>>();
   const contributions = tools.map((view, index) => {
-    const reference = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
-    const name = agentActionToolName(reference, scope);
+    const reference = actionRefOf(view);
+    const name = agentActionToolName(reference);
     effects.set(name, actionEffect(view));
     const wrapped = view.action.input_schema.type !== "object";
     executors[name] = call => runActionTool(call, runSignal, async execution => {
@@ -114,51 +161,41 @@ export function prologueActionTools(
     contributions.push(changeTool(timeoutMs));
     executors[GATEWAY_TOOLS.change] = changeExecutor(queryGateway, feedback, runSignal, reviews, undefined, results);
   }
-  const names = contributions.map(item => item.registration.name);
-  const writes = new Set(contributions.filter(item => item.registration.effectKind === "external_send" && item.registration.name.startsWith("molis-action-")).map(item => item.registration.name));
-  // Every round's pack also carries its after-write check, answered only where the round provides the executor; never offered to the model.
-  const check = afterWriteTool(scope);
-  const pack: ScenarioPack = { id: "molis-actions-" + scope,
-    source: { kind: "inline" }, needs: { hostCapabilities: [] },
-    permissions: { tools: [...names, check.registration.name], network: [], paths: [] }, memory: { scope: "session", write: "deny" },
-    roster: [{ role: "action-user", skills: [], writes: contributions.some(row => row.registration.effectKind !== "read") }],
-    planning: { plannedBy: "action-user", planFirst: false }, config: {}, tools: [...contributions, check] };
+  const toolNames = contributions.map(item => item.registration.name);
+  const writes = new Set(contributions.filter(item => item.registration.effectKind === "external_send" && item.registration.name.startsWith(ACTION_TOOL_PREFIX)).map(item => item.registration.name));
+  const roundTools: readonly RoundTool[] = contributions;
   const prepareReview = async (origin: EffectOrigin | undefined, name: string, args: unknown) => {
-    const view = tools.find(view => agentActionToolName({ capability_id: view.capability_id, provider_id: view.provider.provider_id }, scope) === name);
+    const view = tools.find(view => agentActionToolName(actionRefOf(view)) === name);
     if (!view || !reviews || actionReads(view)) return;
     const input = view.action.input_schema.type === "object" ? args : (args as Record<string, unknown>).input;
     try { await reviews.prepare(origin, name, args, view, input, actions!.client); }
     catch (error) { throw actionClientFailure(view, error); }
   };
-  return { pack, executors, names, scope, prepareReview, writes, effects };
+  return { tools: roundTools, executors, names: toolNames, scope, prepareReview, writes, effects };
 }
 
 /**
- * Project a round's action/gateway pack and live executors into ephemeral Session-scoped `DynamicTool`
- * entries so per-round tools never register in the process-global `PackRegistry` or `ToolCatalog`.
+ * A round's tools bound to their live runners, as the Session-scoped `DynamicTool` entries the SDK takes: per-round tools
+ * never enter the process-global catalog. Every tool must have its runner. This is the one place a round's tools, a child's included, meet
+ * their runners, so it is where each attempt is named (`RunToolAttempt`): by the run and the call number the runtime stamped on the call. A call
+ * it stamped with neither runs unnamed, and what it calls stays unlinked.
  */
-export function packToDynamicTools(
-  pack: ScenarioPack,
+export function bindRoundTools(
+  tools: readonly RoundTool[],
   executors: Readonly<Record<string, ToolRunner>>,
-  parameterBranches?: PackParameterBranches,
+  parameterBranches?: RoundParameterBranches,
+  attempt?: RunToolAttempt,
 ): readonly DynamicTool[] {
-  const result: DynamicTool[] = [];
-  for (const tool of pack.tools ?? []) {
-    const run = executors[tool.executor];
-    if (!run) {
-      // A round without checkers gives no after-write executor; that one tool is then simply absent.
-      if (tool.afterWriteCheck === true) continue;
-      throw new Error(`Missing executor "${tool.executor}" for dynamic tool "${tool.registration.name}"`);
-    }
+  return tools.map(tool => {
+    const execute = executors[tool.executor];
+    if (!execute) throw new Error(`Missing executor "${tool.executor}" for dynamic tool "${tool.registration.name}"`);
     const name = tool.registration.name;
-    result.push({
-      registration: tool.registration,
-      run,
-      ...(parameterBranches ? { parameterBranches: () => parameterBranches(name) } : {}),
-      ...(tool.afterWriteCheck === true ? { afterWriteCheck: true as const } : {}),
-    });
-  }
-  return result;
+    const run: ToolRunner = !attempt ? execute : call => {
+      const run_id = call.origin?.run, tool_call_id = call.callId;
+      return run_id && tool_call_id ? attempt({ run_id, tool_call_id }, () => execute(call)) : execute(call);
+    };
+    return { registration: tool.registration, run, ...(parameterBranches ? { parameterBranches: () => parameterBranches(name) } : {}) };
+  });
 }
 
 /** The round's suggest tool: names one of its own action tools, records the suggestion in its result, runs nothing. */
@@ -169,9 +206,9 @@ function suggestTool(actions: NonNullable<AgentFrozenRole["actions"]>, byName: R
     const args = (call.args ?? {}) as Record<string, unknown>;
     const view = typeof args.action === "string" ? byName.get(args.action) : undefined;
     // Exactly the actions this round was given: a suggestion cannot reach for anything else (specs/ai-interaction-experience D25).
-    if (!view) throw new ActionError("actions.forbidden", feedback("ownTools"));
+    if (!view) throw toolFeedback(new ActionError("actions.forbidden", feedback("ownTools"), { text_key: "common.error.forbidden" }));
     const current = await currentAction(actions.client, view, feedback);
-    const reference = { capability_id: current.capability_id, provider_id: current.provider.provider_id };
+    const reference = actionRefOf(current);
     const input = capabilityInput(current, args.input);
     try { await actions.client.check?.(reference, input); }
     catch (error) { throw actionClientFailure(view, error); }
@@ -179,7 +216,7 @@ function suggestTool(actions: NonNullable<AgentFrozenRole["actions"]>, byName: R
     const offer: AgentRunOffer = { offer_id: randomUUID(), offered_at: new Date().toISOString(), ...offerWords(args, feedback), reference, input, action_digest: actionDigest(current) };
     const result = JSON.stringify({ offered: offer.offer_id, offer, note: GATEWAY_FEEDBACK.offered.body });
     // The record travels in this result (prologue-stream.ts reads it back): one the SDK would cut short is refused, never told "shown".
-    if (Buffer.byteLength(result) > SUGGEST_RESULT_BYTES) throw new ActionError("actions.input_too_large", feedback("offerLimit", { limit: SUGGEST_RESULT_BYTES / 1024 }));
+    if (Buffer.byteLength(result) > SUGGEST_RESULT_BYTES) throw toolFeedback(new ActionError("actions.input_too_large", feedback("offerLimit", { limit: SUGGEST_RESULT_BYTES / 1024 }), { text_key: "common.error.too-large" }));
     feedback("offered");
     return result;
   }, feedback);
@@ -194,4 +231,56 @@ function suggestTool(actions: NonNullable<AgentFrozenRole["actions"]>, byName: R
       missing: { type: "array", items: { type: "object", properties: { field: { type: "string" }, question: { type: "string" } }, required: ["field", "question"] }, description: FIXED_SUGGEST.missing.body },
     } },
     effectKind: "external_send" as const, timeoutMs: 15_000 } };
+}
+
+/** Runtime tools the Host lets run without asking each time, as marked in `AGENT_TOOLS`. */
+const UNASKED: ReadonlySet<string> = new Set(AGENT_TOOLS.flatMap(tool => tool.unasked && tool.runtime_name ? [tool.runtime_name] : []));
+
+/** Scoped progress/read metadata runs automatically; external side effects still ask per policy. */
+export const agentExecutionRules: readonly PolicyRule[] = [
+  ...SYSTEM_TOOL_NAMES.filter(name => !UNASKED.has(name) && !(SURFACE_TOOLS as readonly string[]).includes(name))
+    .map(name => ({ source: "runtime" as const, effect: "ask" as const, match: { what: "tool" as const, name } })),
+  { source: "runtime", effect: "ask", match: { what: "tool", namePrefix: "mcp:" } },
+  { source: "runtime", effect: "ask", match: { what: "tool", namePrefix: ACTION_TOOL_PREFIX } },
+  // A round's suggestion to the person records a button and runs nothing; clicking it is the person's confirmation (D27).
+  { source: "runtime", effect: "allow", match: { what: "tool", namePrefix: SUGGEST_TOOL_PREFIX } },
+  ...(["path", "command", "network"] as const).map(what => ({ source: "runtime" as const, effect: "ask" as const, match: { what } })),
+  { source: "runtime", effect: "ask", match: { what: "other", labelPrefix: "" } },
+];
+
+const reads = [skillCatalogActions.readBodies, skillCatalogActions.readResource].map(({ capability_id }) => ({
+  capability_id, tool: agentActionToolName({ capability_id, provider_id: SKILLS_PROVIDER_ID }),
+}));
+
+/** Only these registered calls can record reads. Other capabilities can return arbitrary look-alike JSON. */
+export function skillReadCapability(name: string, input: Record<string, unknown> | undefined): string | undefined {
+  const byTool = reads.find(read => read.tool === name);
+  if (byTool) return byTool.capability_id;
+  if (name === GATEWAY_TOOLS.read && input?.provider_id === SKILLS_PROVIDER_ID) return reads.find(read => read.capability_id === input.capability_id)?.capability_id;
+  return undefined;
+}
+
+/** The catalog handles a read names, in its order (a body read's `refs`, a resource read's `ref`); a full selection has none. */
+export function skillReadHandles(name: string, input: Record<string, unknown> | undefined): readonly (string | undefined)[] {
+  const args = (name === GATEWAY_TOOLS.read ? input?.input : input) as { refs?: unknown; ref?: unknown } | undefined;
+  const asked = Array.isArray(args?.refs) ? args.refs : args?.ref === undefined ? [] : [args.ref];
+  return asked.map(value => typeof value === "string" ? value : undefined);
+}
+
+/** Only the result id is exposed to the model. Saved facts count only if the SDK reports success for the matching tool call. */
+export type SkillReadPages = Record<string, { call_id: string; reads: (Pick<AgentRunSkillRead, "ref" | "name"> | null)[] }>;
+
+/** A read's answers follow its request order, so the n-th answer was asked by the n-th handle. */
+export function rememberSkillReads(held: AgentRunSkillRead[], capability: string, callId: string, text: string,
+  handles: readonly (string | undefined)[], pages?: SkillReadPages): void {
+  let result: { source?: unknown; id?: unknown } | null;
+  try { result = JSON.parse(text); } catch { return; }
+  const page = result?.source === "untrusted-action-result" && typeof result.id === "string" ? pages?.[result.id] : undefined;
+  const facts = page?.call_id === callId ? page.reads : skillReadFacts(capability, result);
+  facts.forEach((fact, at) => {
+    if (!fact?.ref?.source || typeof fact.name !== "string") return;
+    if (held.some(entry => skillSelectionKey(entry.ref) === skillSelectionKey(fact.ref))) return;
+    const handle = handles[at];
+    held.push({ ref: fact.ref, name: fact.name, call_id: callId, ...(handle ? { handle } : {}) });
+  });
 }

@@ -28,10 +28,14 @@ test('Characters still lists the person\'s drafts in a Home that keeps the remov
   t.after(() => installs.db.close());
   const repository = new SqlitePluginRuntimeRepository(installs.db);
   repository.save(left);
+  // Above the phone breakpoint, but too narrow for settings and the section list side by side.
+  await b.setViewport(780, 493);
   await b.navigate(() => b.command('Page.navigate', { url: `${b.origin}/projects/${b.projectId}/` }, b.sessionId));
   // Characters' page is Settings › 角色 (specs/archive/page-interaction-flow), now a section of the Host's own settings.
-  await b.click('[data-directory-open="settings"]');
+  await b.click('#mw-account-menu [data-directory-open="settings"]');
+  assert.equal(await b.evaluate("document.querySelector('[data-workspace]').dataset.directory"), 'over');
   await b.click('[data-directory-panel=settings] [data-settings-section="characters"]');
+  assert.equal(await b.evaluate("document.querySelector('[data-plugin-stage]').inert"), false);
   // The first read of the person's roles opens the personal space (role actions are project actions): allow for its cold start.
   await b.waitFor(`document.querySelector('[data-characters] [data-character-id="${draft.character_id}"]')?.textContent.includes('升级前的角色草稿')`, 60_000);
   assert.deepEqual(repository.get(left.install_id), left, 'the left-behind record is neither started nor rewritten');
@@ -49,24 +53,22 @@ test('Shelf saves the last keystroke before returning and keeps a failed draft a
   // Pin the viewport to the regression scenario so geometry does not depend on the host window size.
   await command('Emulation.setDeviceMetricsOverride', { width: 756, height: 469, deviceScaleFactor: 1, mobile: false }, sessionId);
   await navigate(() => command('Page.navigate', { url: `${origin}/projects/${projectId}/` }, sessionId));
-  // side-shelf §3.1 & specs/screen-polish §3 方案 C (POLISH-05 / POLISH-07): Shelf, 灵光 and the rest are the side panel's views.
-  // The way in from the titlebar is the side switch (`[data-side-toggle]`). At this short, narrow window it must still be a whole,
-  // uncovered 32px+ target inside the viewport.
+  await b.waitFor("document.querySelector('[data-side-more]')?.checkVisibility()");
   const layout = await evaluate<any>(`(() => {
-    const shelf = document.querySelector('.immersive-titlebar [data-side-toggle]');
+    const shelf = document.querySelector('[data-side-more]');
     const r = shelf?.getBoundingClientRect();
     const hit = r ? document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) : null;
-    const neighbours = [...document.querySelectorAll('.immersive-titlebar :is(.tab-item, .tab-add-button, .tab-strip-button, [data-side-tab], [data-side-toggle], [data-layout-open], [data-project-menu])')].filter(e => e !== shelf && !e.contains(shelf) && e.getClientRects().length)
+    const neighbours = [...document.querySelectorAll('.workbench-bar button')].filter(e => e !== shelf && !e.contains(shelf) && e.getClientRects().length)
       .map(e => e.getBoundingClientRect()).filter(n => r && n.left < r.right && n.right > r.left && n.top < r.bottom && n.bottom > r.top).length;
     return { viewport: { w: innerWidth, h: innerHeight }, shelf: r ? { w: r.width, h: r.height, top: r.top, bottom: r.bottom, left: r.left, right: r.right } : null,
       hitsShelf: !!(hit && shelf.contains(hit)), hitTag: hit?.tagName.toLowerCase(), neighbours };
   })()`);
   assert.equal(layout.viewport.w, 756);
   assert.equal(layout.viewport.h, 469);
-  assert.ok(layout.shelf, "the titlebar has the side panel's current glyph");
+  assert.ok(layout.shelf, "the bar offers the overflow menu");
   assert.ok(layout.shelf.w >= 32 && layout.shelf.h >= 32, 'the side panel button keeps a whole target: ' + JSON.stringify(layout.shelf));
   assert.ok(layout.shelf.top >= 0 && layout.shelf.bottom <= layout.viewport.h && layout.shelf.right <= layout.viewport.w, 'the side panel button stays inside the viewport');
-  assert.equal(layout.neighbours, 0, "no other titlebar control overlaps the side panel's glyph");
+  assert.equal(layout.neighbours, 0, "no other bar control overlaps the side panel's glyph");
   assert.equal(layout.hitsShelf, true, `elementFromPoint must hit the side panel button (got ${layout.hitTag})`);
   // Shelf's side panel tab, in the document the panel's frame loads.
   await navigate(() => command('Page.navigate', { url: `${origin}/projects/${projectId}/side/${SHELF_PLUGIN_ID}/side` }, sessionId));
@@ -101,54 +103,46 @@ test('Shelf saves the last keystroke before returning and keeps a failed draft a
 
 test('Schedule keeps the submitting draft stable, retries failures, and opens the created task once', { timeout: 60_000 }, async t => {
   const b = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome }); if (!b) return;
-  const { navigate, command, sessionId, origin, projectId, click, evaluate, waitFor } = b;
-  const child=await pluginFrameBrowser(t,b,builtinPluginUuid("schedule"));
+  const { navigate, command, sessionId, origin, projectId, click, evaluate, waitFor } = b, SCHEDULE = builtinPluginUuid("schedule");
+  const child = await pluginFrameBrowser(t, b, SCHEDULE);
   await command('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true }, sessionId);
-  await command('Page.addScriptToEvaluateOnNewDocument',{source:`(()=>{
+  await command('Page.addScriptToEvaluateOnNewDocument', { source: `(()=>{
     const original = window.fetch; window.scheduleRequests = 0;
     window.fetch = async (url, options) => {
-      if (String(url).endsWith('/api/plugins/4bf2ba62-9fbf-4992-afb8-a439d8224336/tasks') && options?.method === 'POST') {
+      if (String(url).includes('/api/host/plugin-page-actions') && String(options?.body).includes('schedule.tasks.create')) {
         window.scheduleRequests++;
         if (window.scheduleRequests === 1) return new Response(JSON.stringify({ error: '服务暂时不可用' }), { status: 503 });
         const response = await original(url, options);
-        window.createdScheduleId = (await response.clone().json()).task.task_id;
         await new Promise(resolve => { window.releaseScheduleResponse = resolve; }); return response;
       }
       return original(url, options);
     };
-})()`},sessionId);
+})()` }, sessionId);
   await navigate(() => command('Page.navigate', { url: `${origin}/projects/${projectId}/` }, sessionId));
-  await click(`[data-plugin-strip] [data-work-surface-open="${builtinPluginUuid("schedule")}"]`);
-  await child.click('[data-schedule-new]');
-  await child.evaluate(`{ const form = document.querySelector('[data-schedule-create-form]');
-    form.elements.title.value = '第二轮交互检查'; form.elements.instructions.value = '仅用于隔离测试'; form.elements.time.value = '23:59';
-  }`);
-  await child.click('[data-schedule-create-form] [type=submit]');
-  await child.waitFor("document.querySelector('[data-schedule-create-error]').textContent.includes('服务暂时不可用')");
-  assert.equal(await child.evaluate("document.querySelector('[data-schedule-create-form]').elements.title.value"), '第二轮交互检查');
-  await child.click('[data-schedule-create-form] [type=submit]');
+  await click(`[data-plugin-strip] [data-work-surface-open="${SCHEDULE}"]`);
+  await child.click('[data-schedule-act="new"]');
+  const form = "document.querySelector('[data-schedule-form]')", save = '[data-schedule-act="save"]';
+  await child.waitFor(form);
+  await child.evaluate(`${form}.elements.title.value = '第二轮交互检查'; ${form}.elements.instructions.value = '仅用于隔离测试';`);
+  await child.click(save);
+  await child.waitFor("document.querySelector('.sch-side [data-schedule-error]').textContent.includes('服务暂时不可用')");
+  assert.equal(await child.evaluate(`${form}.elements.title.value`), '第二轮交互检查');
+  await child.click(save);
   await waitFor('Boolean(window.releaseScheduleResponse)');
-  // 服务接入 §10.6 ASC-40: cancellation is deliberately attempted while the real save response is held.
-  assert.equal(await child.evaluate("document.querySelector('[data-schedule-create-form] footer [data-schedule-create-close]').disabled"), true);
-  const closeBox=await child.evaluate<{x:number;y:number}>("(()=>{const r=document.querySelector('[data-schedule-create-form] footer [data-schedule-create-close]').getBoundingClientRect();return{x:r.x+r.width/2,y:r.y+r.height/2}})()");
-  const frameBox=await evaluate<{x:number;y:number}>(`(()=>{const r=document.querySelector('iframe[data-plugin-frame="${builtinPluginUuid("schedule")}"]').getBoundingClientRect();return{x:r.x,y:r.y}})()`);
-  for(const type of ['mousePressed','mouseReleased'])await command('Input.dispatchMouseEvent',{type,x:closeBox.x+frameBox.x,y:closeBox.y+frameBox.y,button:'left',clickCount:1},sessionId);
-  await command('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }, sessionId);
-  await command('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }, sessionId);
-  await child.evaluate("document.querySelector('[data-schedule-create-form]').requestSubmit()");
+  // 服务接入 §10.6 ASC-85 (renumbered from duplicate ASC-40): leaving is deliberately attempted while the real save response is held.
+  assert.deepEqual(await child.evaluate("[...document.querySelectorAll('.sch-side-head, .sch-side-body, .sch-side-foot')].map(part => part.inert)"), [true, true, true]);
+  const closeBox = await child.evaluate<{ x: number; y: number }>("(()=>{const r=document.querySelector('.sch-side-head [data-schedule-act=\"close\"]').getBoundingClientRect();return{x:r.x+r.width/2,y:r.y+r.height/2}})()");
+  const frameBox = await evaluate<{ x: number; y: number }>(`(()=>{const r=document.querySelector('iframe[data-plugin-frame="${SCHEDULE}"]').getBoundingClientRect();return{x:r.x,y:r.y}})()`);
+  for (const type of ['mousePressed', 'mouseReleased']) await command('Input.dispatchMouseEvent', { type, x: closeBox.x + frameBox.x, y: closeBox.y + frameBox.y, button: 'left', clickCount: 1 }, sessionId);
+  for (const type of ['keyDown', 'keyUp']) await command('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }, sessionId);
+  await child.evaluate(`${form}.requestSubmit()`);
   assert.equal(await evaluate('window.scheduleRequests'), 2);
-  assert.equal(await child.evaluate("!document.querySelector('[data-schedule-create-pane]').hidden"), true);
-  assert.equal(await child.evaluate("document.querySelector('[data-schedule-create-form] .mw-form__body').inert"), true);
+  assert.equal(await child.evaluate(`${form}.elements.title.value`), '第二轮交互检查');
   await evaluate('window.releaseScheduleResponse()');
-  const created=await evaluate<string>('window.createdScheduleId');
-  await child.waitFor(`document.querySelector('[data-schedule-create-pane]').hidden && document.querySelector('[data-schedule-detail="${created}"]:not([hidden])')`);
-  await child.click('[data-schedule-collapse]');
-  await child.click('[data-schedule-new]');
-  assert.equal(await child.evaluate("document.querySelector('[data-schedule-create-form]').elements.title.value"), '');
-  assert.equal(await child.evaluate("document.querySelector('[data-schedule-create-form] [type=submit]').disabled"), false);
-  assert.equal(await child.evaluate("document.querySelector('[data-schedule-create-form] .mw-form__body').inert"), false);
-  await child.click('[data-schedule-create-form] footer [data-schedule-create-close]');
-  const response = await fetch(`${origin}/projects/${projectId}/api/plugins/4bf2ba62-9fbf-4992-afb8-a439d8224336/list`);
-  const saved = await response.json();
-  assert.equal(saved.tasks.filter((task: { title: string }) => task.title === '第二轮交互检查').length, 1);
+  await child.waitFor("document.querySelector('.sch-side h2')?.textContent === '第二轮交互检查' && !document.querySelector('[data-schedule-form]')");
+  assert.equal(await child.evaluate("document.querySelectorAll('[data-schedule-row]').length"), 1);
+  await child.click('[data-schedule-act="close"]');
+  await child.click('[data-schedule-act="new"]');
+  await child.waitFor(form);
+  assert.deepEqual(await child.evaluate(`[${form}.elements.title.value, document.querySelector('${save}').disabled, document.querySelector('.sch-side-body').inert]`), ['', false, false]);
 });

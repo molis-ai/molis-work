@@ -3,15 +3,32 @@ import { observationActions, type ObservationCleanupResult, type ObservationFact
 import { defineAction } from "@molis-ai/molis-work-plugin-sdk";
 import { sweepExpiredRecords } from "./cleanup.js";
 import type { CoveragePlanEntry } from "./coverage-plan.js";
-import { retentionActions, retentionSettingHandlers } from "./retention-setting.js";
-import { exitRecord, exitSkips, type ExitAction, type ExitObservation } from "./exit.js";
-import { handleHoldsList, handleHoldsPut, handleHoldsRelease } from "./holds.js";
-import type { ObservationKeys } from "./keys.js";
-import type { PluginPurge } from "./lifecycle.js";
-import { handleCleanupApply, handleCleanupPreview, handleSettingsGet, handleSettingsSet, handleSpaceGet } from "./management-actions.js";
+import type { ObservationKeys, PluginPurge } from "./lifecycle.js";
+import {
+  handleCleanupApply,
+  handleCleanupPreview,
+  handleHoldsList,
+  handleHoldsPut,
+  handleHoldsRelease,
+  handleSettingsGet,
+  handleSettingsSet,
+  handleSpaceGet,
+  retentionActions,
+  retentionSettingHandlers,
+} from "./management-actions.js";
 import { handleCoverageGet, handleEvidenceGet, handleEvidenceList, handleRecordsQuery } from "./read-actions.js";
-import { handleReport } from "./report.js";
-import { factOwned, pendingRecord, type ObservationEnvironment, type Origin } from "./records.js";
+import {
+  exitRecord,
+  exitSkips,
+  factOwned,
+  handleReport,
+  pendingRecord,
+  type ExitAction,
+  type ExitObservation,
+  type ObservationEnvironment,
+  type Origin,
+} from "./records.js";
+import { handleRecordsSummarize } from "./summary.js";
 import { ObservationWriter } from "./writer.js";
 
 export interface ObservationLayerOptions {
@@ -89,6 +106,7 @@ export class ObservationLayer {
     const bound = [
       this.reportAction(shellEntry),
       defineAction(observationActions.recordsQuery, (caller, input) => handleRecordsQuery(deps, caller, input)),
+      defineAction(observationActions.recordsSummarize, (caller, input) => handleRecordsSummarize(deps, caller, input)),
       defineAction(observationActions.evidenceGet, (caller, input) => handleEvidenceGet(deps, caller, input)),
       defineAction(observationActions.evidenceList, (caller, input) => handleEvidenceList(deps, caller, input)),
       defineAction(observationActions.coverageGet, (caller, input) => handleCoverageGet(deps, caller, input)),

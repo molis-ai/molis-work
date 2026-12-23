@@ -870,7 +870,7 @@ QEA-110补同控制器的旧draft/read→新建并输入，以及显式新地址
 
 第50批实施检查点：build2完整构建、动作快照（一项可选输入）、API零差异、健康通过。公开动作/HTTP全部stage声明及route文件通过，但UI扩大回归2/13项通过；真实诊断显示collection guard把`details[open]`中的常开目录折叠栏当菜单，造成刷新一直延期（`quality-audit-collection-guard-diagnostic.log`）。已限于原record菜单/保存表单；原正文测试按正常展开信息栏后验证，保留原回退/保护断言，不把收起的正文假装可见。build3通过后7项定向UI通过（`quality-audit-collection-recovery.log`）：目录更新保留隐藏/dirty正文、Frame不重读正文、末次失败靠原poll恢复、在途新hint只在其投影应用后确认、原归档/恢复和full fallback。外部成果返回用例首次卡在800宽窗口里被覆盖的tab点击，改按1440桌面真实路径；尚待复验，不计产品通过。分栏/solo/cover/窄屏、其余原UI、包要求和五样本实测继续。
 
-QEA-115 build3五样本通过（`quality-audit-collection-inbox-performance.log`）：20条固定规则建议的notice/shown为5416、5404、4649、9144、8746ms，p50=5416ms，前检查点14127ms。每次health在3–4/20条返回，最大事件循环延迟407–759ms；Inbox每次仅1次页面重读、20条建议均先显示再提示。7–14次背景Goal请求全部为collection投影，没有声称目录请求已消失；Network响应事件中的bytes不是完整资源体积。此证据不含真实模型延迟，样本仍有波动；分栏、完整包要求及最终CI前不关闭整项。
+验证 QEA-115：build3五样本通过（`quality-audit-collection-inbox-performance.log`）：20条固定规则建议的notice/shown为5416、5404、4649、9144、8746ms，p50=5416ms，前检查点14127ms。每次health在3–4/20条返回，最大事件循环延迟407–759ms；Inbox每次仅1次页面重读、20条建议均先显示再提示。7–14次背景Goal请求全部为collection投影，没有声称目录请求已消失；Network响应事件中的bytes不是完整资源体积。此证据不含真实模型延迟，样本仍有波动；分栏、完整包要求及最终CI前不关闭整项。
 
 组合UI检查点：原Goal刷新13项、Feed实际菜单3项、隐藏后成果归档/输入确认再返回1项通过（`quality-audit-collection-ui-final.log`），当时唯一失败是新分栏用例要求隐藏iframe也收到attention。实际 `attention.ts:25` 对paneEmbedded原本即不建attention客户端，诊断确认两边均未设置hidden属性、独看的一边CSS不可见且无新hint；可见未聚焦窗格正常更新。验收改为外层工作台保持后台目录，真正隐藏的iframe正文不变、恢复可见后目录和正文均追到当前事实，不增第二条流或强迫隐藏窗格重复工作。此是既有事实归属的澄清，不放宽可见窗格的读取和恢复断言；分栏、queued force复验继续。
 

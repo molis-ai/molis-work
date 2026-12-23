@@ -1,5 +1,6 @@
 import { UI_HOST_CLIENT_CODES } from "@molis-ai/molis-work-contracts/platform/ui";
 import type {
+  UiFailureSteps,
   UiFailureTarget,
   UiFailureView,
   UiRequestCall,
@@ -68,6 +69,39 @@ export interface UiFailureViewPorts {
 }
 
 /**
+ * Parse a non-2xx HTTP `Response` into the same structured `UiRequestFailure` that `createUiRequest` throws,
+ * preserving the server's localized copy, `code`, `callId` and `recovery` while falling back cleanly on non-JSON bodies.
+ */
+export async function readRefusedResponse(
+  response: Pick<Response, "status" | "text">,
+  fallback: string,
+): Promise<UiRequestFailure> {
+  let raw = "";
+  try {
+    raw = await response.text();
+  } catch (error) {
+    if ((error as { name?: string } | null)?.name === "AbortError") throw error;
+  }
+  let body: unknown = null;
+  if (raw !== "") {
+    try {
+      body = JSON.parse(raw);
+    } catch {
+      body = raw;
+    }
+  }
+  const fields = body !== null && typeof body === "object" ? (body as Record<string, unknown>) : {};
+  const field = (value: unknown): string | null => (typeof value === "string" && value !== "" ? value : null);
+  return Object.assign(new Error(field(fields.error) ?? fallback), {
+    code: field(fields.code) ?? UI_HOST_CLIENT_CODES.uncoded,
+    status: response.status,
+    callId: field(fields.call_id),
+    body,
+    recovery: field(fields.recovery) as UiRequestFailure["recovery"],
+  });
+}
+
+/**
  * Requests to the Host. The page-session proof (the cookie-bound `x-molis-work-page-session` value, not the Host's
  * control credential) and one-time key go on every change and only to this page's origin; a request is sent once (a person
  * decides to try again); an answer is a value or a plain Error with `code`, `status`, `callId`, `body`. The address that is
@@ -81,12 +115,23 @@ export function createUiRequest(ports: UiRequestPorts, codes: typeof UI_HOST_CLI
   // Kept as controlHeaders/molisWorkControlHeaders for the callers that still use those names: the values are the page-session
   // proof and the one-time key (and the retired control-token header, listed so a caller cannot send one).
   const controlHeaders = ["content-type", pageSessionHeader, "x-molis-work-control-token", "x-molis-work-idempotency-key"];
-  const failure = (message: string, code: string, status: number, callId: string | null, body: unknown): UiRequestFailure =>
-    Object.assign(new Error(message), { code, status, callId, body });
+  const failure = (message: string, code: string, status: number, callId: string | null, body: unknown, recovery: string | null = null): UiRequestFailure =>
+    Object.assign(new Error(message), { code, status, callId, body, recovery: recovery as UiRequestFailure["recovery"] });
   const text = (value: unknown): string | null => (typeof value === "string" && value !== "" ? value : null);
-  const refused = (body: unknown, status: number, fallback: string): UiRequestFailure => {
+  const unknownMessage = () => ports.readText("common.request-client.we-can-t-tell-whether-finished-refresh-page");
+  const defaultMessage = () => ports.readText("common.request-client.can-t-do-that-right-now-try-again");
+  // A damaged reply does not prove a write was refused; never let a caller's retry fallback mask an unknown write outcome.
+  const invalidResponse = (status: number, write: boolean, fallback?: string, body: string | null = null) =>
+    failure(write ? unknownMessage() : (fallback ?? defaultMessage()), codes.invalidResponse, status, null, body, write ? "check_result" : null);
+  const noAnswer = (status: number, write: boolean) => write
+    ? failure(unknownMessage(), codes.outcomeUnknown, status, null, null, "check_result")
+    : failure(ports.readText("common.request-client.can-t-reach-molis-work-service-try-again"), codes.unreachable, status, null, null, "retry");
+  const refused = (body: unknown, status: number, fallback: string | undefined, write: boolean): UiRequestFailure => {
     const fields = body !== null && typeof body === "object" ? body as Record<string, unknown> : {};
-    return failure(text(fields.error) ?? fallback, text(fields.code) ?? codes.uncoded, status, text(fields.call_id), body);
+    // A write may be accepted before the Host reports a subsequent failure. Without a code or step the reply cannot prove refusal.
+    const code = text(fields.code), recovery = text(fields.recovery) ?? (write && !code ? "check_result" : null);
+    const message = text(fields.error) ?? (recovery === "check_result" ? unknownMessage() : (fallback ?? defaultMessage()));
+    return failure(message, code ?? codes.uncoded, status, text(fields.call_id), body, recovery);
   };
   const writeHeaders = (key?: string): Record<string, string> => ({
     "content-type": "application/json",
@@ -98,10 +143,10 @@ export function createUiRequest(ports: UiRequestPorts, codes: typeof UI_HOST_CLI
     const as = init.as ?? "json";
     const method = init.method ?? (init.body === undefined && init.file === undefined ? "GET" : "POST");
     const read = method === "GET";
-    const fallback = (): string => init.fallback ?? ports.readText("common.request-client.can-t-do-that-right-now-try-again");
+    const write = !read && !init.readOnly;
     let target: URL | null = null;
     try { target = new URL(url, ports.origin); } catch { target = null; }
-    if (!target || target.origin !== ports.origin) throw failure(fallback(), codes.crossOrigin, 0, null, null);
+    if (!target || target.origin !== ports.origin) throw failure(init.fallback ?? defaultMessage(), codes.crossOrigin, 0, null, null);
     const headers: Record<string, string> = {};
     for (const [name, value] of Object.entries(init.headers ?? {})) if (!controlHeaders.includes(name.toLowerCase())) headers[name] = value;
     const language = ports.language?.();
@@ -120,33 +165,47 @@ export function createUiRequest(ports: UiRequestPorts, codes: typeof UI_HOST_CLI
     let response: Response;
     let answer = "";
     try {
-      const intercepted=ports.intercept?.(target.href,options);
+      let intercepted: Promise<Response> | null | undefined;
+      if (ports.intercept) {
+        init.scope?.assertCurrent(init.signal);
+        let interceptOptions = options;
+        const scopeSignal = init.scope && "signal" in init.scope ? (init.scope as { readonly signal?: AbortSignal }).signal : undefined;
+        if (scopeSignal) {
+          const combined = init.signal && typeof AbortSignal !== "undefined" && typeof AbortSignal.any === "function"
+            ? AbortSignal.any([scopeSignal, init.signal])
+            : (init.signal ?? scopeSignal);
+          interceptOptions = { method: options.method, headers: options.headers, cache: options.cache, signal: combined };
+          if (options.body !== undefined) interceptOptions.body = options.body;
+          if (options.keepalive !== undefined) interceptOptions.keepalive = options.keepalive;
+        }
+        intercepted = ports.intercept(target.href, interceptOptions);
+      }
       response = await (intercepted ?? (init.scope ? init.scope.fetch(target.href, options) : ports.fetch(target.href, options)));
       if (as !== "response") answer = await response.text();
     } catch (error) {
       if ((error as { name?: string } | null)?.name === "AbortError") throw error;
-      throw read || init.readOnly
-        ? failure(ports.readText("common.request-client.can-t-reach-molis-work-service-try-again"), codes.unreachable, 0, null, null)
-        : failure(ports.readText("common.request-client.we-can-t-tell-whether-finished-refresh-page"), codes.outcomeUnknown, 0, null, null);
+      throw noAnswer(0, write);
     }
     init.scope?.assertCurrent(init.signal);
     if (as === "response") return response;
     if (response.ok || init.accept?.includes(response.status)) {
       if (as === "text") return answer;
-      try { return answer === "" ? null : JSON.parse(answer); } catch { throw failure(fallback(), codes.invalidResponse, response.status, null, answer); }
+      try { return answer === "" ? null : JSON.parse(answer); } catch {
+        throw invalidResponse(response.status, write, init.fallback, answer);
+      }
     }
     let body: unknown = null;
     if (answer !== "") {
       try { body = JSON.parse(answer); } catch { body = answer; }
     }
-    throw refused(body, response.status, fallback());
+    throw refused(body, response.status, init.fallback, write);
   }
 
   async function stream(url: string, init: UiStreamRequestInit = {}): Promise<unknown> {
     const response = await call(url, { ...init, method: "POST", as: "response" }) as Response;
-    const fallback = init.fallback ?? ports.readText("common.request-client.can-t-do-that-right-now-try-again");
-    const invalid = () => failure(fallback, codes.invalidResponse, response.status, null, null);
-    const interrupted = () => failure(ports.readText("common.request-client.we-can-t-tell-whether-finished-refresh-page"), codes.outcomeUnknown, response.status, null, null);
+    const write = !init.readOnly;
+    const invalid = () => invalidResponse(response.status, write, init.fallback);
+    const interrupted = () => noAnswer(response.status, write);
     const current = () => { init.signal?.throwIfAborted(); init.scope?.assertCurrent(init.signal); };
     current();
     if (!response.ok) {
@@ -157,7 +216,7 @@ export function createUiRequest(ports: UiRequestPorts, codes: typeof UI_HOST_CLI
       current();
       let body: unknown = null;
       if (raw) { try { body = JSON.parse(raw); } catch { body = raw; } }
-      throw refused(body, response.status, fallback);
+      throw refused(body, response.status, init.fallback, write);
     }
     if (!response.body) throw interrupted();
     const reader = response.body.getReader(), decoder = new TextDecoder();
@@ -191,7 +250,7 @@ export function createUiRequest(ports: UiRequestPorts, codes: typeof UI_HOST_CLI
       buffer += decoder.decode(); consume(buffer); current();
       const last = terminal as Record<string, unknown> | null;
       if (!last) throw interrupted();
-      if (last.type === "error") throw refused(last, last.status as number, fallback);
+      if (last.type === "error") throw refused(last, last.status as number, init.fallback, write);
       return last.result;
     } finally {
       await reader.cancel().catch(() => undefined);
@@ -212,7 +271,11 @@ export function createUiRequest(ports: UiRequestPorts, codes: typeof UI_HOST_CLI
  * button, so it can be copied by hand. The click handler listens while the event goes down (capture), so a dialog or panel
  * that stops a click on its way up cannot take the button away. A word space parts a message from the button after it: in a
  * block box (a form's error line) it is the gap and the place to wrap, and in the flex toast it collapses so the toast's own gap
- * stays the only one; with no button nothing follows the message. (No comments inside: the body ships as page script.)
+ * stays the only one; with no button nothing follows the message. After it comes the one next step the failure names
+ * (`recovery`), when there is one to offer: a link to the model settings or the service connections, which the platform owns,
+ * or a button for a step the caller carries out (`UiFailureSteps`); a step the caller did not give is not offered. The two settings
+ * addresses are written here because the body cannot import: tests/ui-request-client.test.ts holds them to `ACTION_RECOVERY_SETTINGS`. A toast with a
+ * step stays like one with an ID, and hiding it takes both away, so nothing hidden stays reachable by keyboard. (No comments inside: the body ships as page script.)
  */
 export function createUiFailureView(ports: UiFailureViewPorts): UiFailureView & { install(doc: UiViewDocument): void } {
   const named = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null;
@@ -223,33 +286,63 @@ export function createUiFailureView(ports: UiFailureViewPorts): UiFailureView & 
     if (named(error) && error.name === "Error" && typeof error.message === "string" && error.message !== "") return error.message;
     return fallback ?? ports.readText("common.request-client.can-t-do-that-right-now-try-again");
   };
-  const place = (target: UiFailureTarget, error: unknown, fallback?: string): UiViewElement | null => {
+  const handlers = new WeakMap<object, () => void>();
+  const stepOf = (error: unknown): string => (named(error) && typeof error.recovery === "string" ? error.recovery : "");
+  const stepControl = (step: string, surface: "page" | "toast", steps?: UiFailureSteps): UiViewElement | null => {
+    const href = step === "open_model_settings" ? "/settings/models" : step === "reconnect" ? "/settings/connectors" : "";
+    const run = step === "retry" ? steps?.retry : step === "retry_save" ? steps?.retry_save : step === "check_result" ? steps?.check_result
+      : step === "adjust_materials" ? steps?.adjust_materials : undefined;
+    if (href === "" && !run) return null;
+    const words = step === "open_model_settings" ? ports.readText("common.recovery.open-model-settings")
+      : step === "reconnect" ? ports.readText("common.recovery.reconnect") : step === "retry" ? ports.readText("common.recovery.retry")
+      : step === "retry_save" ? ports.readText("common.recovery.retry-save") : step === "check_result" ? ports.readText("common.recovery.check-result")
+      : ports.readText("common.recovery.adjust-materials");
+    const control = ports.createElement(href === "" ? "button" : "a");
+    control.setAttribute("class", href && surface === "page" ? "mw-btn mw-btn--primary mw-btn--sm" : "mw-btn mw-btn--secondary mw-btn--sm");
+    control.setAttribute("data-molis-failure-step", step);
+    if (href === "") { control.setAttribute("type", "button"); handlers.set(control, run!); } else control.setAttribute("href", href);
+    control.textContent = words;
+    return control;
+  };
+  const place = (target: UiFailureTarget, surface: "page" | "toast", error: unknown, fallback?: string, steps?: UiFailureSteps): UiViewElement[] => {
     const message = text(error, fallback);
     const id = idOf(error);
-    target.textContent = id !== "" && message !== "" ? message + " " : message;
-    if (id === "") return null;
+    const step = message === "" ? null : stepControl(stepOf(error), surface, steps);
+    target.textContent = (id !== "" || step) && message !== "" ? message + " " : message;
+    // Keep a page's recovery and copy action together below the explanation. A toast
+    // already lays out its controls and removes them individually when it expires.
+    let actions = target;
+    if (step && surface === "page") {
+      const row = ports.createElement("span");
+      row.setAttribute("class", "mw-failure-actions");
+      target.append(row);
+      actions = row;
+    }
+    if (step) actions.append(step);
+    if (id === "") return step ? [step] : [];
+    if (step) actions.append(" ");
     const button = ports.createElement("button");
     button.setAttribute("type", "button");
     button.setAttribute("class", "mw-btn mw-btn--link mw-btn--sm");
     button.setAttribute("data-molis-call-id", id);
     button.setAttribute("aria-label", ports.readText("common.request-client.copy-diagnostic-id-id", { id: id.slice(0, 8) }));
     button.textContent = label(id);
-    target.append(button);
-    return button;
+    actions.append(button);
+    return step ? [step, button] : [button];
   };
 
-  interface ToastState { timer: unknown; button: UiViewElement | null; ms: number; pausable: boolean; pointed: boolean; focused: boolean; live: boolean; arm(): void }
+  interface ToastState { timer: unknown; controls: UiViewElement[]; ms: number; pausable: boolean; pointed: boolean; focused: boolean; live: boolean; arm(): void }
   const toasts = new WeakMap<UiToastTarget, ToastState>();
   const watch = (target: UiToastTarget): ToastState => {
     const hide = () => {
       state.timer = null; state.live = false;
       target.classList.remove("is-visible");
       target.style.pointerEvents = "";
-      state.button?.remove();
-      state.button = null;
+      for (const control of state.controls) control.remove();
+      state.controls = [];
     };
     const state: ToastState = {
-      timer: null, button: null, ms: 0, pausable: false, pointed: false, focused: false, live: false,
+      timer: null, controls: [], ms: 0, pausable: false, pointed: false, focused: false, live: false,
       arm() {
         if (state.timer !== null) ports.clearTimeout(state.timer);
         state.timer = state.live && !(state.pausable && (state.pointed || state.focused)) ? ports.setTimeout(hide, state.ms) : null;
@@ -266,8 +359,8 @@ export function createUiFailureView(ports: UiFailureViewPorts): UiFailureView & 
   const toast = (target: UiToastTarget, error: unknown, fallback?: string, options?: UiToastOptions): void => {
     const state = toasts.get(target) ?? watch(target);
     state.focused = false;
-    state.button = place(target, error, fallback);
-    state.pausable = state.button !== null;
+    state.controls = place(target, "toast", error, fallback, options?.steps);
+    state.pausable = state.controls.length > 0;
     if (!state.pausable) state.pointed = false;
     state.live = true;
     state.ms = state.pausable ? 8000 : (options?.ms ?? 2600);
@@ -282,6 +375,9 @@ export function createUiFailureView(ports: UiFailureViewPorts): UiFailureView & 
     doc.documentElement.dataset.molisCallCopy = "1";
     doc.addEventListener("click", (event) => {
       const origin = event.target as { closest?: (selector: string) => UiViewElement | null } | null;
+      const step = origin?.closest?.("[data-molis-failure-step]") ?? null;
+      const run = step ? handlers.get(step) : undefined;
+      if (run) { run(); return; }
       const button = origin?.closest?.("[data-molis-call-id]") ?? null;
       const id = button?.getAttribute("data-molis-call-id");
       if (!button || !id) return;
@@ -290,7 +386,7 @@ export function createUiFailureView(ports: UiFailureViewPorts): UiFailureView & 
     }, true);
   };
 
-  return { text, show: (target, error, fallback) => { place(target, error, fallback); }, toast, install };
+  return { text, show: (target, error, fallback, steps) => { place(target, "page", error, fallback, steps); }, toast, install };
 }
 
 /**
@@ -302,7 +398,7 @@ export function createUiFailureView(ports: UiFailureViewPorts): UiFailureView & 
  * all that is taken out, which is safe because nothing in them spans lines inside a string (they have no template literal).
  */
 const compact = (source: string): string => source.replace(/\n[ \t]+/g, "\n");
-export const UI_REQUEST_CLIENT_SCRIPT = `
+export const UI_REQUEST_CLIENT_SCRIPT = /* @__PURE__ */ (() => `
 ;(() => {
   if (globalThis.molisWorkRequest) return;
   const readText = (key, values) => globalThis.t.text(key, values);
@@ -323,4 +419,4 @@ export const UI_REQUEST_CLIENT_SCRIPT = `
   globalThis.molisWorkRequest = Object.assign(call, { text: view.text, show: view.show, toast: (target, error, fallback, options) => { view.toast(target, error, fallback, options); if (target instanceof Element) target.setAttribute("data-mw-state", "failed"); } });
   globalThis.molisWorkControlHeaders ??= call.headers;
 })();
-`;
+`)();

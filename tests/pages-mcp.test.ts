@@ -10,7 +10,7 @@ import { molisWorkActionToolName } from "@molis-ai/molis-work-app-mcp";
 import { openTestHome } from "./fixtures/test-home.js";
 import { residentMcpGrants } from "./fixtures/resident-mcp-grants.js";
 
-// W5-01-PAGES-02 / -04: Pages' actions over the official MCP client on the project Runtime, including a failed promote that rolls back before the latest edit is pinned.
+// W5-01-PAGES-02 / -04: Pages' actions over the official MCP client on the project Runtime, including a failed pin that rolls back before the latest edit is pinned.
 // RAC-105-A-16: every MCP client starts a forwarding process, which takes several seconds on a loaded Linux CI runner (30–45 s for the
 // whole test at two files at once): the budget only stops a hang, it is not a speed check.
 test("official stdio MCP client queries, imports, edits and generates with actual Pages actions across isolated projects", { timeout: 120_000 }, async t => {
@@ -37,7 +37,7 @@ test("official stdio MCP client queries, imports, edits and generates with actua
   try {
     const a = await connect("a"), b = await connect("b"), reader = await connect("a", "read");
     const available = (await a.listTools()).tools.map(row => row.name);
-    for (const name of ["list", "get", "update", "delete", "templates", "folders.create", "folders.update", "folders.delete", "import.preview", "import", "ai", "extract", "promote", "documents.import", "generations.list", "generations.get", "generate"]) assert.ok(available.includes(tool(`pages.${name}`)));
+    for (const name of ["list", "get", "update", "delete", "templates", "folders.create", "folders.update", "folders.delete", "import.preview", "import", "ai", "extract", "artifacts.pin", "documents.import", "generations.list", "generations.get", "generate"]) assert.ok(available.includes(tool(`pages.${name}`)));
     assert.ok(available.includes(tool("pages.create")));
     assert.equal(available.includes(`${tool("pages.create")}__v2`), false);
     assert.equal((await a.callTool({ name: `${tool("pages.create")}__v2`, arguments: { title: "Old binding" } })).isError, true);
@@ -93,12 +93,13 @@ test("official stdio MCP client queries, imports, edits and generates with actua
     const db = openPartitionLibraryDatabase(home, projects.a.project_id, PAGES_PLUGIN_ID);
     try {
       const sentinel = (await call(restarted, "pages.create", { title: "Published constraint fixture" })).document;
-      await call(restarted, "pages.promote", { id: sentinel.id });
+      await call(restarted, "pages.artifacts.pin", { subject_id: sentinel.id });
       db.exec("CREATE UNIQUE INDEX fail_mcp_publication ON molis_fixed_versions ((1))");
       const before = (await call(reader, "pages.get", { id: document.id })).document;
-      const failed = await restarted.callTool({ name: tool("pages.promote"), arguments: { id: document.id } });
+      const failed = await restarted.callTool({ name: tool("pages.artifacts.pin"), arguments: { subject_id: document.id } });
       assert.equal(failed.isError, true);
-      assert.match(JSON.stringify(failed.content), /UNIQUE constraint failed/);
+      assert.match(JSON.stringify(failed.content), /actions\.execution_failed/);
+      assert.doesNotMatch(JSON.stringify(failed.content), /UNIQUE|constraint|molis_fixed_versions/, "the database's own words do not reach an MCP client (C-02)");
       const unchanged = (await call(reader, "pages.get", { id: document.id })).document;
       assert.deepEqual(unchanged, before);
       assert.deepEqual(db.prepare("SELECT version_uuid FROM molis_fixed_versions WHERE object_id = ?").all(document.id), []);
@@ -110,15 +111,16 @@ test("official stdio MCP client queries, imports, edits and generates with actua
     const recovering = await connect("a");
     // Reconnecting the client leaves the one resident and its Pages instance running.
     await call(recovering, "pages.list", {});
-    const recovered = await call(recovering, "pages.promote", { id: document.id });
+    const recovered = await call(recovering, "pages.artifacts.pin", { subject_id: document.id });
     assert.equal(recovered.recovered, false); assert.equal(recovered.ordinal, 1);
-    assert.equal(recovered.document.title, "Edited during recovery"); assert.equal("publication_pending" in recovered.document, false);
+    const kept = (await call(reader, "pages.get", { id: document.id })).document;
+    assert.equal(kept.title, "Edited during recovery"); assert.equal("publication_pending" in kept, false);
     const saved = openPagesStore(home, projects.a.project_id);
     const library = openPartitionLibraryDatabase(home, projects.a.project_id, PAGES_PLUGIN_ID);
     try {
       const fixed = library.prepare("SELECT version_uuid, ordinal FROM molis_fixed_versions WHERE object_id = ?").all(document.id) as { version_uuid: string; ordinal: number }[];
       assert.deepEqual(fixed.map(row => [row.version_uuid, row.ordinal]), [[recovered.artifact.version_uuid, 1]]);
-      assert.deepEqual(recovered.document, { ...saved.get(document.id), fixed_ordinal: 1 });
+      assert.deepEqual(kept, { ...saved.get(document.id), fixed_ordinal: 1 });
     } finally { saved.close(); library.close(); }
     await call(recovering, "pages.delete", { id: document.id });
     assert.equal((await call(reader, "pages.list", {})).items.length, 3);

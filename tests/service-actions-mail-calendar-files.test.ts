@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
-import { homeIntegrationRegistry, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
+import { completeApiOAuth, startApiOAuth, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
+import { materialOwner } from "@molis-ai/molis-work-service-connectors/testing";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { actionToolReview } from "../horizontal/agent-host/dist/adapters/prologue-action-gateway.js";
+import { actionToolReview } from "../horizontal/agent-host/dist/adapters/prologue-gateway-review.js";
 import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
-import { materialOwner } from "../apps/local-host/dist/connectors/action-files.js";
-import { readConversationAttachment } from "../apps/local-host/dist/material-attachments.js";
-import { completeApiOAuth, startApiOAuth } from "../apps/local-host/dist/connectors/oauth.js";
+import { readConversationAttachment } from "@molis-ai/molis-work-service-materials";
 import { oauthNetwork } from "./fixtures/oauth-network.js";
 import { openTestHome } from "./fixtures/test-home.js";
 
@@ -289,7 +289,7 @@ test("Gmail encodes only reviewed plain fields and preserves the original reply 
   assert.ok(card.fields.some(row => row.value === JSON.stringify(message)));
   const reviewed = { ...agent, reviewed_account: held.reviewedAccount };
   await assert.rejects(call(id, { ...message, to: "other@example.org" }, reviewed), { code: "actions.offer_changed" });
-  assert.deepEqual(sent, []);
+  assert.deepEqual([...sent], []);
   const receipt = { id: "m", threadId: "t" };
   answer(receipt);
   assert.deepEqual(await call(id, message, reviewed), receipt);
@@ -317,9 +317,26 @@ test("Gmail encodes only reviewed plain fields and preserves the original reply 
   assert.equal(response.threadId, reply.threadId);
   const raw = Buffer.from(response.raw, "base64url").toString();
   assert.ok(raw.includes("In-Reply-To: " + message_id + "\r\nReferences: " + message_id + "\r\n"));
+  answer({ ...receipt, threadId: "t2" });
+  assert.deepEqual(await call("gmail.message.reply", reply), { id: "m", threadId: "t2" });
   answer({}, 503);
   await assert.rejects(call(id, message), { code: "actions.outcome_unknown" });
-  assert.equal(sent.length, 4);
+  assert.equal(sent.length, 5);
+});
+
+test("P1-76: Google Calendar and SharePoint reject path traversal and slashes before sending requests", async t => {
+  const calendar = await worker(t, "google-calendar");
+  await calendar.grant("https://www.googleapis.com/auth/calendar.events.owned");
+  for (const bad of ["..", ".", "a/b"]) {
+    await assert.rejects(calendar.call("google-calendar.event.read", { eventId: bad }), { code: "actions.input_invalid" });
+    await assert.rejects(calendar.call("google-calendar.event.update", { eventId: bad, location: "Room A" }), { code: "actions.input_invalid" });
+  }
+  assert.deepEqual(calendar.sent, []);
+  const sharepoint = await worker(t, "sharepoint");
+  for (const bad of ["..", ".", "a/b"]) {
+    await assert.rejects(sharepoint.call("sharepoint.file.search", { siteId: bad, query: "plan" }), { code: "actions.input_invalid" });
+  }
+  assert.deepEqual(sharepoint.sent, []);
 });
 
 test("Dropbox search paginates separately and file arguments travel beside the selected bytes", async t => {

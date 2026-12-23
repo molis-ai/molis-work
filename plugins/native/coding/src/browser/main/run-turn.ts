@@ -1,28 +1,46 @@
+import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { contentHtml, setContentHtml } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { renderRichText } from "@molis-ai/molis-work-plugin-sdk/rich-text";
+import { citationOptions, citedSources } from "./report.js";
+import { turnHtml, writtenHtml } from "../rich-text.js";
 import { el } from "../dom.js";
-import { paintable } from "./boundary.js";
-import { enrichCode, linkedText } from "./code.js";
+import { enrichCode, linkedText } from "./results-index.js";
 import { foldTurn } from "./run-folds.js";
 import type { Page } from "./page.js";
-import { api, sessionPath } from "./request.js";
+import { api, sessionPath } from "./helpers.js";
 import type { RunView, TurnView } from "./shapes.js";
 
-/** What a turn's text is drawn from, so a turn already drawn from the same text is left alone. */
-function renderKeyOf(turn: TurnView, run: RunView): string {
+/** Signature of a round's citation sources so mid-stream citation changes rebuild the incremental Markdown writer (CUI-11). */
+const citesSignature = (turn: TurnView, run: RunView): string =>
+  turn.kind === "assistant" ? citedSources(run).map(source => `${source.anchor}:${source.lines}:${source.name}`).join("\0") : "";
+
+/** What a turn's text is drawn from, so a turn already drawn from the same text is left alone. An answer drawn before its round's
+ * record arrived is drawn again with the addresses it cites (CUI-11), and a streaming reply is drawn whole once writing ends. */
+function renderKeyOf(turn: TurnView, run: RunView, writing: boolean, cites: string): string {
   const titleReply = turn.kind === "user" && !turn.steer ? run.round?.title_draft_reply : undefined;
-  return (titleReply === undefined ? "" : "title-draft-reply|") + turn.text;
+  const state = turn.kind === "assistant" ? (writing ? "w|" : "f|") : "";
+  return state + (titleReply === undefined ? "" : "title-draft-reply|") + (cites && cites + "|") + turn.text;
 }
 
-/** Puts a turn's words in its node: a writer split as its own card, otherwise the Host's HTML (streamed while it is being written). */
-function drawText(page: Page, node: HTMLElement, run: RunView, turn: TurnView, writing: boolean) {
-  const { s } = page, { growCode, writerDirectories } = page.refs;
+/** How each reply being written is drawn, so each update parses only its open end; a finished reply is drawn whole and forgets it. */
+const writers = new WeakMap<HTMLElement, { readonly cites: string; readonly write: (text: string) => string }>();
+
+/** Puts a turn's words in its node: a writer split as its own card, otherwise sanitized Markdown (streamed while it is being written). */
+function drawText(page: Page, node: HTMLElement, run: RunView, turn: TurnView, writing: boolean, cites: string) {
+  const { growCode, writerDirectories } = page.refs;
   if (writerDirectories.renderTurn(node, run, turn)) return;
-  if (turn.html && window.molisStreamText) {
-    window.molisStreamText(node, contentHtml(turn.html, node.ownerDocument), { reveal: s.renderedText.has(node) && turn.kind === "assistant" && writing && !document.hidden, grow: (kept, next) => kept instanceof HTMLElement && next instanceof HTMLElement && growCode(paintable(kept), paintable(next)) });
+  const opening = Boolean(run.round?.digest) && run.turns.find(item => item.kind === "user" && !item.steer) === turn;
+  // An answer's links to the lines its round addressed become markers (CUI-11); no other turn cites.
+  const options = turn.kind === "assistant" ? citationOptions(page, run) : {};
+  if (!writing) writers.delete(node);
+  else if (writers.get(node)?.cites !== cites) writers.set(node, { cites, write: writtenHtml(options) });
+  const html = turnHtml(turn, opening, writers.get(node)?.write ?? (text => renderRichText(text, options)));
+  if (html && window.molisStreamText) {
+    window.molisStreamText(node, contentHtml(html, node.ownerDocument), { reveal: turn.kind === "assistant" && writing && !document.hidden, grow: (kept, next) => kept instanceof HTMLElement && next instanceof HTMLElement && growCode(kept, next) });
   } else {
-    setContentHtml(node, turn.html || "");
+    setContentHtml(node, html);
   }
-  if (!turn.html) linkedText(node, turn.text);
+  if (!html) linkedText(node, turn.text);
 }
 
 /**
@@ -63,13 +81,26 @@ export function turnNode(page: Page, block: HTMLElement, turn: TurnView, run: Ru
     node.dataset.turn = turn.turn_id;
     node.dataset.kind = turn.kind;
   }
-  const renderKey = renderKeyOf(turn, run);
+  const writing = run === all.at(-1) && ["starting", "running"].includes(run.phase);
+  const cites = citesSignature(turn, run);
+  const renderKey = renderKeyOf(turn, run, writing, cites);
   if (s.renderedText.get(node) !== renderKey) {
-    drawText(page, node, run, turn, run === all.at(-1) && ["starting", "running"].includes(run.phase));
+    if (turn.kind === "user") {
+      block.querySelector(`:scope > [data-coding-msg-more="${CSS.escape(turn.turn_id)}"]`)?.remove();
+      delete node.dataset.folded; delete node.dataset.overflowFade; delete node.dataset.more;
+    }
+    drawText(page, node, run, turn, writing, cites);
     foldTurn(page, node, turn, run);
     s.renderedText.set(node, renderKey);
     enrichCode(page, node);
   }
+  if (turn.kind === "user") {
+    const live = !isTerminalOrReconcilingAgentPhase(run.phase);
+    const fresh = live || Boolean(s.freshRuns?.has(run.ref.run_id)) || Boolean(turn.steer && s.freshSentText?.has(turn.text));
+    if (fresh) node.dataset.fresh = "";
+    if (!node.hasAttribute("data-fresh")) page.refs.historyFolds?.observe(node);
+  }
+  if (turn.kind === "assistant" && citedSources(run).length) page.refs.citations.markers(node, run);
   if (turn.kind === "user" && run.frozen.image_materials?.length && run.turns.find(one => one.kind === "user") === turn) roundPictures(page, node, run);
   const receipt = host.receipts.line(turns, turn, { run_id: run.ref.run_id, awaiting_input: run.awaiting_input, step_board: run.step_board }, inputReceipts.act(s.current, run.ref.run_id));
   if (receipt && receipt.parentNode !== node) node.append(receipt);

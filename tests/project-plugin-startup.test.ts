@@ -6,7 +6,8 @@ import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { tmpdir } from "node:os";
 import { MolisWorkLocalHost, seedDemoBoard, DEMO_PROJECT_ID, openProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
 import { DIFF_PLUGIN_ID } from "@molis-ai/molis-work-plugin-diff";
-import { ensureProjectPlugins, projectPluginPlatform, projectPluginPlatforms, releaseProjectPlugins, type ProjectPluginState } from "../apps/local-host/dist/project-plugins.js";
+import { ensureProjectPlugins, releaseProjectPlugins } from "../apps/local-host/dist/project-plugins.js";
+import { projectPluginPlatform, projectPluginPlatforms, type ProjectPluginState } from "../apps/local-host/dist/project-plugin-state.js";
 import type { PluginPlatform } from "../apps/local-host/dist/plugin-platform.js";
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -36,7 +37,8 @@ test("background startup shares its instance with later UI execution adapters an
     const count = directory.find(row => row.capability_id === "diff.compare")!;
     assert.ok(count);
     for (const changed of [{ actorId: "other" }, { homeDirectory: home + "-other" }, { actions: { ...actions, project_id: "other" } }]) {
-      await assert.rejects(ensureProjectPlugins({ ...ports, ...changed }), /身份不一致/);
+      await assert.rejects(ensureProjectPlugins({ ...ports, ...changed }), error => error instanceof Error && error.constructor === Error);
+      assert.equal(await ensureProjectPlugins(ports), first, "a conflicting caller cannot replace the original project instance");
     }
     await releaseProjectPlugins(store, DEMO_PROJECT_ID);
     assert.equal((await actions.client.discover(caller)).length, 0);
@@ -47,16 +49,22 @@ test("background startup shares its instance with later UI execution adapters an
     assert.ok(reopenedDiff);
     assert.equal((await actions.client.discover(caller)).find(row => row.capability_id === count.capability_id)!.provider.provider_id, count.provider.provider_id);
     let stopped = 0;
+    const stopFailure = new Error("one plugin stop failed");
     for (const platform of projectPluginPlatforms(reopened)) {
       const stop = platform.runtime.stop.bind(platform.runtime);
       platform.runtime.stop = async installId => {
         const receipt = await stop(installId);
-        if (++stopped === 1) throw new Error("one plugin stop failed");
+        if (++stopped === 1) throw stopFailure;
         return receipt;
       };
     }
     // The failed stop is reported (the Host's close goes on with its other owners); the rest are still stopped and revoked.
-    await assert.rejects(releaseProjectPlugins(store, DEMO_PROJECT_ID), /项目插件停止失败/);
+    await assert.rejects(releaseProjectPlugins(store, DEMO_PROJECT_ID), error => {
+      assert.ok(error instanceof AggregateError);
+      assert.equal(error.errors.length, 1);
+      assert.equal(error.errors[0], stopFailure);
+      return true;
+    });
     assert.ok(stopped > 1, "one failure cannot leave the other plugin providers live");
     assert.equal((await actions.client.discover(caller)).length, 0);
   } finally { await releaseProjectPlugins(store, DEMO_PROJECT_ID); store.close(); rmSync(home, { recursive: true, force: true }); }
@@ -145,7 +153,7 @@ test("RAC-1453 RAC-1922 a project plugin whose install record the Runtime cannot
     installs(store).prepare("DELETE FROM plugin_runtime_installs WHERE install_id = ?").run(gone.install);
     await assert.rejects(releaseProjectPlugins(store, DEMO_PROJECT_ID), error => {
       assert.ok(error instanceof AggregateError);
-      assert.match(error.message, /项目插件停止失败/);
+      assert.equal(error.name, "AggregateError");
       assert.equal(error.errors.length, 1);
       assert.equal((error.errors[0] as { code?: string }).code, "plugin.definition_missing");
       return true;
@@ -212,7 +220,7 @@ test("RAC-1453 RAC-1922 RAC-1923 another installation's unreadable record fails 
     installs(store).prepare("UPDATE plugin_runtime_installs SET record_json = '{' WHERE install_id = ?").run(broken.install);
     await assert.rejects(releaseProjectPlugins(store, DEMO_PROJECT_ID), error => {
       assert.ok(error instanceof AggregateError);
-      assert.match(error.message, /项目插件停止失败/);
+      assert.equal(error.name, "AggregateError");
       assert.equal(error.errors.length, 2, "one failure for the missing record, one for the unreadable one, none for the others");
       assert.equal(error.errors.filter(item => (item as { code?: string }).code === "plugin.definition_missing").length, 1);
       assert.equal(error.errors.filter(item => item instanceof SyntaxError).length, 1);

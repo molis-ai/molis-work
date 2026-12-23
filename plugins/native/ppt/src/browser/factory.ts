@@ -1,32 +1,24 @@
-import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { installCommands } from "./commands.js";
-import { installEditor } from "./editor.js";
-import { installEvents } from "./events.js";
-import { installList } from "./list.js";
+import { installCommands, installEvents } from "./commands.js";
+import { installEditor, installList } from "./editor.js";
 import { installOutline } from "./outline.js";
-import { createPage } from "./page.js";
-import { installPresent } from "./present.js";
-import { installSlides } from "./slides.js";
-import { installStatus } from "./status.js";
-import type { PptHost } from "./types.js";
-
-/** The workbench calls this bundle as `(host) => …`: the build wraps the entry in that function. */
-declare const host: PptHost;
+import { createPage, installStatus, type PptHost } from "./page.js";
+import { installPresent, installSlides } from "./slides.js";
+import { installVisuals } from "./visuals.js";
+import { mountPptWorkbench } from "./workbench.js";
 
 /** PPT's page: slides, theme colors, preview, presenting, PowerPoint/PDF export. The decks themselves belong to the local host. */
-function mountPpt(): void {
-  const bench = document.querySelector<HTMLElement>("[data-ppt=workbench]");
-  if (!bench) return;
+export default function mountPpt(host: PptHost): void {
+  const { root: bench } = host;
+  mountPptWorkbench(bench);
   const page = createPage(host, bench);
   installStatus(page);
   installSlides(page);
+  installVisuals(page);
   installList(page);
   installEditor(page);
   installOutline(page);
   installPresent(page);
   installCommands(page);
   installEvents(page);
-  void page.loadList().catch((error: unknown) => { page.showNote(messageOf(error), true); page.listFailed(error); });
+  void page.loadList().catch(page.listFailed);
 }
-
-mountPpt();

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { quotedFrom, sameWords, theirMessage, theirWords } from "@molis-ai/molis-work-service-memory";
+import { DO_NOT_REMEMBER, quotedFrom, sameWords, theirMessage, theirWords } from "@molis-ai/molis-work-service-memory";
 
 const said = (text: string, ...messages: string[]) => theirWords(text, messages) !== null;
 
@@ -223,4 +223,70 @@ test("however they asked to keep it, the request is part of their message: the w
   // Words that are not in the message are not found, whatever surrounds them.
   assert.equal(theirMessage("I prefer pnpm", ["remember that I use pnpm"]), null);
   assert.equal(theirMessage("了吗", ["记住了吗"]), "记住了吗", "found, so the message whole is what would be kept; whether to keep it is the model's call");
+});
+
+test("M28 DO_NOT_REMEMBER one-way veto covers Simplified Chinese, Traditional Chinese, English, and Japanese polite/colloquial forms without blocking log/file rules or 記得/記錄", () => {
+  const vetoed = [
+    // Simplified Chinese
+    "这条不要记",
+    "别帮我记住这个",
+    "不用记下",
+    "无需记住",
+    "不必记",
+    // Traditional Chinese
+    "這條不要記住",
+    "請不要幫我記住這件事",
+    "別記這個",
+    "別幫我記下",
+    "不用記下這條",
+    "無需記住",
+    "無須記",
+    "不必記住",
+    // English
+    "don't remember this",
+    "Please do not keep that in your memory",
+    "never remember my temporary token",
+    // Japanese polite & colloquial forms
+    "これは覚えないでください",
+    "覚えておかないで",
+    "覚えておかないでください",
+    "覚えとかないで",
+    "覚えておかなくていいです",
+    "覚えなくて結構です",
+    "覚えなくて大丈夫です",
+    "覚えなくて構いません",
+    "覚えていなくてよい",
+    "覚えてほしくないです",
+    "覚える必要はありません",
+    "覚えるな",
+    "おぼえないでください",
+    "記憶しないでください",
+    "記憶しなくて大丈夫です",
+    "記憶しなくて結構です",
+    "記憶する必要はありません",
+    "記憶は不要です",
+    "記憶に残さないでください",
+    "記憶に入れないでください",
+    "メモリに残さないでください",
+    "メモリーに保存しないで",
+  ];
+  for (const text of vetoed) assert.equal(DO_NOT_REMEMBER.test(text), true, `expected veto: ${text}`);
+
+  const allowed = [
+    // Non-matches for 记得/記得 and 记录/記錄
+    "不要记得那些旧习惯，请重新核对",
+    "不要記得那個舊密碼",
+    "記得以後 PR 標題要用英文",
+    "不要记录日志",
+    "不要記錄日誌",
+    "別記錄敏感資料到檔案",
+    // English & Japanese log/file/positive memory rules
+    "Never store secrets in the repo",
+    "覚えて：PR は小さく保つ",
+    "ログを残さないで",
+    "ログを記録しないで",
+    "ファイルを保存しないで",
+    "記憶にない事項は確認して",
+  ];
+  for (const text of allowed) assert.equal(DO_NOT_REMEMBER.test(text), false, `expected no veto: ${text}`);
 });

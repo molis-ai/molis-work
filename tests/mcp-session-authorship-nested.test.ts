@@ -7,9 +7,8 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { createMolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
-import { ActionError, bindActionClient, defineWorkflowContentActions, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindActionClient, defineWorkflowContentActions, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { WORKFLOWS_ACTION_PERMISSIONS, workflowsActions as w } from "@molis-ai/molis-work-plugin-workflows";
-import { workflowChoices } from "./fixtures/workflows-actions.js";
 import { MolisWorkServer } from "../apps/desktop/launchers/mcp/server.js";
 import { grantGoalsMcp } from "./fixtures/goals-mcp-grants.js";
 import { serveTestHost } from "./fixtures/test-home.js";
@@ -19,11 +18,11 @@ import { serveTestHost } from "./fixtures/test-home.js";
  * stable Session cannot have the workflows plugin create session-authored content for it, any more than it can create it itself.
  */
 const CLIENT = "runtime:codex";
-const START = "molis_work_v1_action_workflows.instances.start";
+const START = "molis_work_v1_action_workflows.runs.start";
 const station = defineWorkflowContentActions({ id: "authored-notes", title: "署名笔记", icon: "note", create: true, receive: false, subject_kind: "authored_note",
   read_permissions: ["authored:read"], write_permissions: ["authored:write"] });
 
-/** A project with a workflow from a station whose blank content is authored by a Session, into a plain step; the client holds every grant the run needs. */
+/** A project with a workflow whose first step creates content authored by a Session, and a plain second step; the client holds every grant the run needs. */
 async function fixture(t: TestContext) {
   const directory = mkdtempSync(join(tmpdir(), "molis-work-session-nested-"));
   const homeDirectory = join(directory, "home");
@@ -53,10 +52,10 @@ async function fixture(t: TestContext) {
   });
   const person = bindActionClient(host.actionClient(reference), () => ({ actor_id: "web-user", project_id: project.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const },
     permissions: [...WORKFLOWS_ACTION_PERMISSIONS, "authored:read", "authored:write"] }));
-  const step = (await workflowChoices(cursor => person.invoke(w.actionSteps, { cursor }))).find(row => row.ref.capability_id === "fixture.sink.write")!;
-  const { workflow } = await person.invoke(w.create, { title: "署名笔记流程", chain: { stations: [{ plugin: "authored-notes" },
-    { plugin: "action", action: { ref: step.ref, title: step.title, group: step.group, mapping: { title: { from: "title" } } } }],
-    links: [{ kind: "function", title_template: "", body_template: "{body}", instructions: "" }] } });
+  const at = (action: { capability_id: string }) => ({ capability_id: action.capability_id, provider_id: "fixture-authored-notes" });
+  const { workflow } = await person.invoke(w.create, { title: "署名笔记流程", steps: [
+    { step_id: "step-note1", type: "ability", title: "写笔记", group: "署名笔记", action: at(create), input: { title: { value: "笔记" } } },
+    { step_id: "step-sink1", type: "ability", title: "收下", group: "署名笔记", action: at(sink), input: { title: { step: "step-note1", path: "title" } } }] });
   // The station's actions are registered on this Host, which is bound to this Home: it serves the access settings the grants go through.
   const served = await serveTestHost(t, { home: homeDirectory, host });
   await grantGoalsMcp(served, project, CLIENT, [...definitions, w.start]);
@@ -66,24 +65,28 @@ async function fixture(t: TestContext) {
   return { workflow, authors, server, person };
 }
 
-test("a Runtime without a stable Session cannot start a workflow whose first station creates session-authored content", async (t) => {
-  const f = await fixture(t);
-  const mcp = f.server();
+/** Starts the workflow as the client, and the run once nothing carries it on. */
+async function started(f: Awaited<ReturnType<typeof fixture>>, mcp: MolisWorkServer) {
+  const { run } = JSON.parse(await mcp.callTool(START, { id: f.workflow.workflow_id })) as { run: { run_id: string } };
+  for (const end = Date.now() + 20_000; ; await new Promise(resolve => setTimeout(resolve, 25))) {
+    const now = (await f.person.invoke(w.run, { id: run.run_id })).run;
+    if (now.state !== "running" || Date.now() > end) return now;
+  }
+}
+
+test("a workflow started by a Runtime without a stable Session is held at the step that creates session-authored content", async (t) => {
+  const f = await fixture(t), mcp = f.server();
   try {
-    await assert.rejects(mcp.callTool(START, { id: f.workflow.workflow_id }),
-      (error: unknown) => error instanceof ActionError && error.code === "kernel.runtime_identity_missing" && error.kind === "invalid" && /稳定 Session/.test(error.message));
-    assert.deepEqual(f.authors, [], "the station's create never ran");
-    assert.equal((await f.person.invoke(w.instances, { id: f.workflow.workflow_id })).items.length, 0, "no run was started");
+    const run = await started(f, mcp);
+    assert.deepEqual([run.state, run.steps.map(step => step.state), run.steps[0]!.problem], ["held", ["failed", "queued"], { owner: "workbench", key: "workbench.kernel.error.session-required" }]);
+    assert.deepEqual(f.authors, [], "the step's create never ran");
   } finally { await mcp.close(); }
 });
 
-test("with a stable Session the same workflow starts and the station's content is the Session's", async (t) => {
-  const f = await fixture(t);
-  const mcp = f.server("native-session");
+test("with a stable Session the same workflow runs through and what its step created is the Session's", async (t) => {
+  const f = await fixture(t), mcp = f.server("native-session");
   try {
-    const started = JSON.parse(await mcp.callTool(START, { id: f.workflow.workflow_id })) as { instance: { instance_id: string } };
-    assert.ok(started.instance.instance_id);
-    assert.equal((await f.person.invoke(w.instances, { id: f.workflow.workflow_id })).items.length, 1);
+    assert.equal((await started(f, mcp)).state, "done");
     assert.deepEqual(f.authors, [`${CLIENT}:native-session`]);
   } finally { await mcp.close(); }
 });

@@ -5,7 +5,10 @@ import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { ORIGINAL_FILE_MAX_BYTES, ORIGINAL_RANGE_MAX_BYTES, readMaterialLocalPage, readOriginalFile, readOriginalRange, registerOriginalFile, releaseOriginalFile, trackHostPort } from "@molis-ai/molis-work-app-local-host";
+import { readMaterialLocalPage, readOriginalFile, readOriginalRange, registerOriginalFile, releaseOriginalFile } from "@molis-ai/molis-work-service-materials";
+import { MATERIAL_FILE_MAX_BYTES } from "@molis-ai/molis-work-contracts/services/materials";
+import { ORIGINAL_RANGE_MAX_BYTES } from "@molis-ai/molis-work-service-materials/testing";
+import { trackHostPort } from "@molis-ai/molis-work-host-base";
 import { ActionError, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createPluginMaterialsClient, type PluginMaterialsPort } from "@molis-ai/molis-work-plugin-runtime";
 import { codePackageServices, SERVICES_PLUGIN_ID, serviceAction, servicesCode } from "./fixtures/code-package-services.js";
@@ -79,8 +82,8 @@ async function rig(t: TestContext, options: { install?: string; home?: string; p
     releaseOriginal: (key, options) => { calls.push(`releaseOriginal ${key.record_key}`); return releaseOriginalFile(home, key, options.beforeEffect); },
   };
   const client = createPluginMaterialsClient(manifest, port, { install_id: install, installation_generation: "g1", project_id: project,
-    assertActive: () => { if (!state.active) throw new ActionError("actions.forbidden", "实例已停止"); },
-    requireGrant: permission => { if (!state.granted) throw new ActionError("actions.forbidden", `没有 ${permission}`); } });
+    assertActive: () => { if (!state.active) throw new ActionError("actions.forbidden", "实例已停止", { text_key: "" }); },
+    requireGrant: permission => { if (!state.granted) throw new ActionError("actions.forbidden", `没有 ${permission}`, { text_key: "" }); } });
   const { start } = await codePackageServices(t);
   const started = await start(CODE, { materials: client }, { install_id: install, ...(project ? { project_id: project } : {}) });
   const caller = (): Partial<ActionExecutionContext> => ({ permissions: ["materials:fetch_local", "materials:original"], audience: state.audience, principal: simulatedPrincipal(state.audience), signal: state.abort.signal,
@@ -224,7 +227,7 @@ test("S-65 RAC-366 the Host re-checks the file on every part: a path that now le
   rmSync(pipe); execFileSync("mkfifo", [pipe]);
   await r.refused("a pipe at the path", "material.original.not_file", "readOriginalRange", ["pipe", 0, 10, null]);
   // A file past the Host's cap is not read in parts either.
-  const huge = r.file("huge.bin", ""); truncateSync(huge, ORIGINAL_FILE_MAX_BYTES + 1);
+  const huge = r.file("huge.bin", ""); truncateSync(huge, MATERIAL_FILE_MAX_BYTES + 1);
   await claim("huge", huge);
   await r.refused("past 32 MiB", "material.original.too_large", "readOriginalRange", ["huge", 0, 10, null]);
   // A hard link is the same file: the Host reads what was registered and the registration is by real path.
@@ -240,7 +243,7 @@ test("S-65 RAC-367 a part is bounded: a length inside the Host's cap, a start in
   const INVALID = "material.original.invalid_range";
   const part = (...args: unknown[]) => r.refused(JSON.stringify(args).slice(0, 60), INVALID, "readOriginalRange", args);
   await part("k"); await part("k", 0); await part("k", -1, 10, null); await part("k", 1.5, 10, null); await part("k", "0", 10, null);
-  await part("k", ORIGINAL_FILE_MAX_BYTES + 1, 10, null); await part("k", 0, 0, null); await part("k", 0, ORIGINAL_RANGE_MAX_BYTES + 1, null); await part("k", 0, 1.5, null); await part("k", 0, "10", null);
+  await part("k", MATERIAL_FILE_MAX_BYTES + 1, 10, null); await part("k", 0, 0, null); await part("k", 0, ORIGINAL_RANGE_MAX_BYTES + 1, null); await part("k", 0, 1.5, null); await part("k", 0, "10", null);
   await part("k", 0, 10, ""); await part("k", 0, 10, "not-a-revision"); await part("k", 0, 10, "A".repeat(32)); await part("k", 0, 10, 7);
   for (const key of [7, ""]) await r.refused(`key ${JSON.stringify(key)}`, "plugin.materials_original_key_invalid", "readOriginalRange", [key, 0, 10, null]);
   // The longest part crosses.
@@ -270,7 +273,7 @@ test("S-65 RAC-369 a stopped installation, a taken-back grant, a cancelled call 
   r.state.granted = true; r.state.active = false;
   for (const [method, args] of asks()) await r.refused(`${method}: stopped`, "actions.forbidden", method, args);
   r.state.active = true;
-  r.state.beforeEffect = async () => { throw new ActionError("actions.forbidden", "这次调用已被撤销"); };
+  r.state.beforeEffect = async () => { throw new ActionError("actions.forbidden", "这次调用已被撤销", { text_key: "" }); };
   for (const [method, args] of asks()) await r.refused(`${method}: the call no longer allows it`, "actions.forbidden", method, args);
   r.state.beforeEffect = async () => {};
   assert.deepEqual(page.hits, [], "nothing was fetched");

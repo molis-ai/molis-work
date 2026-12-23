@@ -2,7 +2,8 @@ import { oauthNetwork } from "./fixtures/oauth-network.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { connectorRecordActions, CONNECTOR_RECORDS_READ, homeIntegrationRegistry, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
+import { CONNECTOR_RECORDS_READ, connectorRecordActions, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { openTestHome } from "./fixtures/test-home.js";
 
 const caller: ActionCallContext = { actor_id: "assistant:records", audience: "agent", principal: { kind: "assistant" }, project_id: null, permissions: [CONNECTOR_RECORDS_READ, "connections:use"] };
@@ -83,9 +84,10 @@ test("RAC-2417 a cli connection whose service id names a prototype member has no
   const refusal = async (id: string) => {
     const error = await read(id).then(() => null, (failure: unknown) => failure);
     assert.ok(error instanceof ActionError, `an error, not ${String(error)}`);
-    return { code: error.code, message: error.message };
+    return { code: error.code, text_key: error.text_key, message: error.message };
   };
   const missing = await refusal(unknown!.connection_id);
   assert.equal(missing.code, "connector.records.unsupported", "a CLI without a record adapter is refused by the records contract");
+  assert.equal(missing.text_key, "workbench.connectors.error.records-unsupported");
   assert.deepEqual(await refusal(prototype!.connection_id), missing);
 });

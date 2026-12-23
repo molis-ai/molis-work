@@ -11,8 +11,6 @@ export const STORED_ROW = "stored_row";
 
 export type StoredRow = Readonly<Record<string, unknown>>;
 
-const unreadableMessage = "Goals 存的一条记录读不出来（JSON 已损坏），读取已停止，没有按空值处理";
-
 /**
  * Decodes `row[column]` of `table`. SQL NULL is `fallback`; text that is not JSON raises `goals.storage.record_unreadable` with
  * `details.storage = { table, column, row_ref }` and nothing else: no stored text, parser message, business key or path (BL-821).
@@ -22,7 +20,7 @@ const unreadableMessage = "Goals 存的一条记录读不出来（JSON 已损坏
  */
 export function storedJson<T>(row: StoredRow, table: string, column: string, fallback: T): T {
   const ref = row[STORED_ROW];
-  if (typeof ref !== "number" && typeof ref !== "bigint") throw new TypeError(`读 ${table}.${column} 的语句没有带 rowid AS ${STORED_ROW}`);
+  if (typeof ref !== "number" && typeof ref !== "bigint") throw new TypeError(`Query for ${table}.${column} omitted rowid AS ${STORED_ROW}`);
   const value = row[column];
   if (value == null) return fallback;
   if (typeof value === "string" && value.length > 0) {
@@ -30,5 +28,5 @@ export function storedJson<T>(row: StoredRow, table: string, column: string, fal
       // Not JSON: reported below, without the parser's message (it quotes the text).
     }
   }
-  throw storedRecordErrors.record_unreadable(unreadableMessage, { storage: { table, column, row_ref: String(ref) } });
+  throw storedRecordErrors.record_unreadable("Invalid JSON in a stored Goals record", { key: "common.error.internal" }, { storage: { table, column, row_ref: String(ref) } });
 }

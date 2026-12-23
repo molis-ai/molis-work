@@ -1,5 +1,11 @@
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 
+/** The plugin's id, its id within a project, and the one object kind it owns. */
+export const RISK_PLUGIN_ID = "a2be2d9f-0fd8-4326-bf3a-fe0b50d0c1fe";
+export const RISK_KIND = "risk";
+/** How many risks one page of the overview holds. */
+export const RISK_PAGE_SIZE = 100;
+
 export const RISK_STATUSES = ["open", "mitigating", "accepted", "closed"] as const;
 export type RiskStatus = (typeof RISK_STATUSES)[number];
 export const RISK_LEVELS = ["high", "medium", "low"] as const;
@@ -38,12 +44,16 @@ export interface RiskEvent {
   at: string;
 }
 
+/** What a change of status answers: enough to take it back, and a review that a close could not pause (`task_id: null` when it could not be looked up). */
+export interface RiskStatusSet { risk: RiskRecord; previous_status: RiskStatus; review_paused: boolean; review_left?: { task_id: string | null } }
+
 /** A row of the overview: the risk and what it is linked to, read together in one statement. */
 export interface RiskRow extends RiskRecord { links: ActionSubject[] }
 
+const LEVEL_SCORE: Record<RiskLevel, number> = { high: 3, medium: 2, low: 1 };
+
 /** How serious a risk is, by where it sits on the impact × likelihood grid. */
-export function riskSeverity(risk: Pick<RiskRecord, "impact" | "likelihood">): "high" | "medium" | "low" {
-  const score = (level: RiskLevel) => (level === "high" ? 3 : level === "medium" ? 2 : 1);
-  const product = score(risk.impact) * score(risk.likelihood);
+export function riskSeverity(risk: Pick<RiskRecord, "impact" | "likelihood">): RiskLevel {
+  const product = LEVEL_SCORE[risk.impact] * LEVEL_SCORE[risk.likelihood];
   return product >= 6 ? "high" : product >= 3 ? "medium" : "low";
 }

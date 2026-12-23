@@ -1,23 +1,138 @@
-import { stripSkillFrontmatter } from "@molis-ai/molis-work-plugin-sdk";
-import { cutCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
-import { skillEntriesOf } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
-import { builtinActiveSkillScenes, skillSceneChoicesOf, type ActiveSkillScene } from "../memory/memory-plugin-scene.js";
-import type { SkillDisplayWords } from "./skill-display-words.js";
-import { skillConnections, useSkillConnections, type CategoryAccounts } from "./skill-connector-categories.js";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import type { ActionCallContext, ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginMethodDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
-import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
-import { SKILL_EXCERPT_CHARS, SKILL_SETTINGS_LOCKED_REASONS, skillErrors, type SkillAuthoredFields, type SkillAuthoredSource, type SkillAvailability, type SkillBodyReadAnswer, type SkillBodyReadResult,
-  type SkillCatalogEntry, type SkillCatalogListRequest, type SkillReadRefusal, type SkillResourceContent, type SkillSceneChoice, type SkillSettingsSetRequest } from "@molis-ai/molis-work-contracts/services/skills";
-import type { AgentDefinitions } from "./agent-definitions.js";
-import { skillUseKey, USES_KEPT, type SkillSetting } from "./skill-settings.js";
-import { skillSettingReceipt } from "./skill-setting-receipt.js";
-import { hostMethodInstallId } from "./host-methods.js";
 import type { KitReport } from "@molis-ai/molis-work-contracts/platform/kit-report";
-import { readWorkbenchText } from "../ui-error-words.js";
+import { skillEntriesOf, type PluginMethodDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
+import type { ObservationSkillStage } from "@molis-ai/molis-work-contracts/services/observation";
+import { SKILL_EXCERPT_CHARS, SKILL_SETTINGS_LOCKED_REASONS, skillErrors, type SkillAuthoredFields, type SkillAuthoredSource, type SkillAvailability, type SkillBodyReadAnswer, type SkillBodyReadResult,
+  type SkillCatalogEntry, type SkillCatalogListRequest, type SkillConnectionBinding, type SkillReadRefusal, type SkillResourceContent, type SkillSceneChoice, type SkillSettingsSetRequest, type SkillState } from "@molis-ai/molis-work-contracts/services/skills";
+import { stripSkillFrontmatter } from "@molis-ai/molis-work-plugin-sdk";
+import { cutCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
+import { homeConnectorDirectory, listConnectorConnectionViews } from "@molis-ai/molis-work-service-connectors";
+import { builtinActiveSkillScenes, skillSceneChoicesOf, type ActiveSkillScene } from "../plugin-scenes.js";
+import { readWorkbenchText, runWithLocale } from "@molis-ai/molis-work-host-base";
 import { DEFAULT_WEB_LOCALE } from "../web-locale.js";
+import type { AgentDefinitions } from "./agent-definitions.js";
+import type { SkillDisplayWords } from "./display-words.js";
+import { hostMethodInstallId } from "./host-methods.js";
+import { skillUseKey, USES_KEPT, type SkillSetting } from "./skill-settings.js";
+
+// ── Scoped skill-setting receipt hook ────────────────────────────────────────
+
+type SettingWrite = Pick<ActionCallContext, "actor_id" | "project_id"> & { input: SkillSettingsSetRequest; record(entry: SkillCatalogEntry, previous?: SkillState): void };
+const scopedReceipt = new AsyncLocalStorage<SettingWrite>();
+
+/** A Host operation can record the exact revision before this local write returns to its caller. */
+export function withSkillSettingReceipt<T>(write: SettingWrite, invoke: () => Promise<T>): Promise<T> {
+  return scopedReceipt.run(write, invoke);
+}
+
+export function skillSettingReceipt(caller: ActionCallContext, input: SkillSettingsSetRequest): SettingWrite["record"] | undefined {
+  const write = scopedReceipt.getStore();
+  return write && caller.actor_id === write.actor_id && caller.project_id === write.project_id && isDeepStrictEqual(input, write.input) ? write.record : undefined;
+}
+
+// ── Connector category bindings (specs/assistant-service-connections §13.7) ──
+
+/**
+ * A skill's connector categories against the person's connections (ASC-38～40). A service
+ * says which kinds of work it stands in for (`categories` on its declaration, the same words a skill's `connector_categories` takes);
+ * a skill is usable when every category it declares has a connected, enabled account. Its body names a category as a placeholder,
+ * `~~project tracker` for `project-tracker`. Bind only declared placeholders and pass accounts as separate data.
+ * Authored instructions stay unchanged, even if a person's account label looks like a placeholder or instruction.
+ */
+export interface CategoryAccount {
+  readonly service_id: string;
+  readonly service_title: string;
+  readonly connection_id: string;
+  readonly account_label: string | null;
+}
+
+/** Every declared category with the accounts that can stand in for it now, in the directory's order. */
+export type CategoryAccounts = ReadonlyMap<string, readonly CategoryAccount[]>;
+
+interface WorkConnections {
+  chosen(category: string): string | null;
+  used(category: string): void;
+}
+const workConnections = new AsyncLocalStorage<WorkConnections>();
+export const withWorkSkillConnections = <T>(work: WorkConnections, read: () => T): T => workConnections.run(work, read);
+
+export async function homeCategoryAccounts(home: string): Promise<CategoryAccounts> {
+  const directory = (await runWithLocale("en", () => homeConnectorDirectory(home))).filter(item => item.categories?.length);
+  if (!directory.length) return new Map();
+  const connections = listConnectorConnectionViews(home).filter(row => row.enabled && row.state === "connected");
+  const accounts = new Map<string, CategoryAccount[]>();
+  for (const item of directory) {
+    const live = connections.filter(row => row.service_id === item.connector_id);
+    for (const category of item.categories ?? []) {
+      const list = accounts.get(category) ?? [];
+      list.push(...live.map(row => ({ service_id: item.connector_id, service_title: item.title, connection_id: row.connection_id,
+        account_label: row.display_name !== item.title && row.display_name !== row.service_id ? row.display_name : row.account_label ?? null })));
+      accounts.set(category, list);
+    }
+  }
+  return accounts;
+}
+
+/** Unavailable with the categories that have no account (ASC-38), or null when every declared category has one. */
+export function categoryAvailability(declared: readonly string[], accounts: CategoryAccounts): Extract<SkillAvailability, { available: false }> | null {
+  const missing = declared.filter(category => !accounts.get(category)?.length);
+  return missing.length ? { available: false, reason: "connection_missing", detail: missing.join(", ") } : null;
+}
+
+const accountName = (account: CategoryAccount) => account.account_label ? `${account.service_title} · ${account.account_label}` : account.service_title;
+
+// Prologue's question IDs take at most 32 lowercase letters, digits and underscores.
+export const isAccountQuestionId = (id: string | undefined): boolean => id !== undefined && /^connection_[a-f0-9]{20}$/u.test(id);
+
+/** Keep the question tied to the exact live candidates the person is shown, including their labels. */
+export function accountQuestion(category: string, accounts: readonly CategoryAccount[]) {
+  const ordered = [...accounts].sort((left, right) => left.connection_id.localeCompare(right.connection_id));
+  const names = ordered.map(accountName);
+  const choices = ordered.map((row, index) => ({ connection_id: row.connection_id,
+    label: names.indexOf(names[index]!) === names.lastIndexOf(names[index]!) ? names[index]! : `${names[index]} · ${index + 1}` }));
+  const revision = createHash("sha256").update(JSON.stringify([category, choices])).digest("hex").slice(0, 20);
+  return { id: `connection_${revision}`, choices };
+}
+
+/** Parse only the declared `~~category` substitution syntax. It says nothing about the author's intent. */
+export function skillConnections(body: string, declared: readonly string[], accounts: CategoryAccounts): SkillConnectionBinding[] {
+  if (!declared.length) return [];
+  const work = workConnections.getStore();
+  const byName = new Map(declared.map(category => [category.toLowerCase(), category]));
+  const names = [...byName.keys()].sort((a, b) => b.length - a.length)
+    .map(category => category.split("-").map(word => word.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&")).join("[ _-]"));
+  const syntax = new RegExp(`~~(${names.join("|")})(?![A-Za-z0-9])`, "giu");
+  const placeholders = new Map<string, Set<string>>();
+  for (const [marker, matched] of body.matchAll(syntax)) {
+    const category = byName.get(matched!.toLowerCase().replace(/[ _]/gu, "-"));
+    if (category) {
+      const occurrences = placeholders.get(category) ?? new Set<string>();
+      occurrences.add(marker);
+      placeholders.set(category, occurrences);
+    }
+  }
+  return declared.flatMap(category => {
+    const found = accounts.get(category);
+    if (!found?.length) return [];
+    const chosen = work?.chosen(category);
+    const selected = chosen ? found.find(account => account.connection_id === chosen) : found.length === 1 ? found[0] : undefined;
+    const question = accountQuestion(category, selected ? [selected] : found);
+    return [{ category, placeholders: [...placeholders.get(category) ?? []], selected: Boolean(selected), choices: question.choices,
+      ...(!selected && work ? { question_id: question.id } : {}) }];
+  });
+}
+
+/** Only a successful read can introduce categories to the current work's account checks. */
+export function useSkillConnections(bindings: readonly SkillConnectionBinding[]): void {
+  const work = workConnections.getStore();
+  if (work) for (const binding of bindings) work.used(binding.category);
+}
+
+// ── Skill Catalog ────────────────────────────────────────────────────────────
 
 /** Ephemeral projection of the existing installation and Agent definition owners, never a second register. */
 export interface CatalogSkill {
@@ -38,12 +153,18 @@ export interface CatalogSkill {
   /** The captured snapshot still holds (installation identity); no owner is reopened. */
   assertCurrent(): void;
 }
+
 export interface SkillCatalogPorts {
   definitions: AgentDefinitions;
   /** Read current grants once, then call the consumer synchronously. The display view uses the partition's enablement for browsing. */
   withSkills<Result>(caller: ActionCallContext, use: (skills: readonly CatalogSkill[], scenes?: ReadonlyMap<string, ActiveSkillScene>) => Result,
     view?: "display"): Promise<Result>;
   resource(skill: CatalogSkill, path: string): Uint8Array;
+  /**
+   * How far each Skill got in a round, as the round's work records keep it (63-1): what its model could pick from, what it picked, what was cut
+   * for length and what it was given. Told here because the catalog decides it; the body stays the read's own record. Never throws.
+   */
+  recordStage?(caller: ActionCallContext, stage: ObservationSkillStage, refs: readonly SkillSelection[]): void;
   /** The person's view adds each own Skill's source (`SkillWorkshop.decorate`). */
   decorate?(caller: ActionCallContext, skills: readonly CatalogSkill[], entries: SkillCatalogEntry[]): SkillCatalogEntry[];
 }
@@ -133,14 +254,6 @@ export class SkillCatalog {
 
   constructor(private readonly ports: SkillCatalogPorts) {}
 
-  /**
-   * One read of a round's own choice (SKL-02): an `auto` Skill the person did not name, on a call that carries the round's number.
-   * Reading the same one again is free. A new one is `over_limit` once its body, as the model receives it, would take the round's
-   * picks past `skill_round.auto_chars` (user decision D-15: a text budget from the model's window, no fixed count), and so is every
-   * new one after the first cut: the order asked is the order of relevance, so the cut stops there. A round without a budget reads no
-   * Skill of its own choice (fail closed); the ones the person named are not counted here at all. The first read of each is recorded
-   * as used: the Host's round is what accepted it, so a read that is no round's (no number) still records nothing.
-   */
   private pick(skill: CatalogSkill, caller: ActionCallContext, round: string, body: string): SkillReadRefusal | undefined {
     let held = this.picked.get(round);
     if (!held) {
@@ -158,6 +271,11 @@ export class SkillCatalog {
     this.ports.definitions.skills.recordUse({ ref: skill.ref, name: (skill.display ?? skill.declaration).name, scope_ref: scopeOf(caller),
       caller: caller.skill_round?.consumer ?? "agent", at: new Date().toISOString() });
     return undefined;
+  }
+
+  /** Only a running round's reads are stages of that round; what it was frozen with at its start is recorded by the round itself. */
+  private stage(caller: ActionCallContext, stage: ObservationSkillStage, refs: readonly SkillSelection[]): void {
+    if (caller.skill_round?.round && refs.length) this.ports.recordStage?.(caller, stage, refs);
   }
 
   /** A round's own choice goes through `pick`; a read the person named, or one that is no round's, is not counted. */
@@ -182,11 +300,9 @@ export class SkillCatalog {
     settings: ReadonlyMap<string, SkillSetting>, scenes: ReadonlyMap<string, ActiveSkillScene>) {
     const scope = scopeOf(caller);
     const latest = this.ports.definitions.skills.latestUses(scope), counted = this.ports.definitions.skills.usesByCaller(scope);
-    // A Skill the round's role works with is listed for the round whatever its default state or the states asked for, unless the person
-    // turned it off; the same rule lets the round read it (`refusal`).
     const rows = skills.filter(skill => listable(skill, caller, input.applies_to)).map(skill => {
       const setting = settings.get(skillUseKey(skill.ref)), row = entry(skill, setting, scope, input.view === "model" || caller.audience === "agent");
-      return assembled(skill, caller) && setting?.state !== "off" ? { ...row, assembled: true as const } : row;
+      return assembled(skill, caller) && setting?.state !== "off" && caller.skill_round?.auto !== false ? { ...row, assembled: true as const } : row;
     })
       .map(row => {
         const used = latest.get(settingKey(row.ref.install_id, row.ref.skill_id)), uses = counted.get(skillUseKey(row.ref));
@@ -194,6 +310,7 @@ export class SkillCatalog {
       })
       .filter(row => row.assembled || ((caller.audience === "user" || row.state !== "off") && (!input.states || input.states.includes(row.state))));
     const listed = this.ports.decorate ? this.ports.decorate(caller, skills, rows) : rows;
+    this.stage(caller, "offered", listed.map(row => row.ref));
     return catalogView(caller) ? { skills: listed, scenes: skillSceneChoicesOf(scenes) } : { skills: listed };
   }
 
@@ -203,12 +320,10 @@ export class SkillCatalog {
     if (!skill.availability.available && !(skill.availability.reason === "native_only" && caller.skill_round?.engine === "local")) return skill.availability.reason;
     if (!applicable(skill, caller)) return "not_applicable";
     const named = caller.skill_round?.named.some(item => isDeepStrictEqual(item, ref)) ?? false;
-    // The role's own Skill: only the person turning it off, or asking for this round without automatic Skills, closes it.
     if (!named && assembled(skill, caller)) return setting?.state === "off" ? "off" : caller.skill_round?.auto === false ? "not_named" : undefined;
     const state = setting?.state ?? skill.default_state ?? "off";
     if (state === "off") return "off";
     if (named) return undefined;
-    // Not named: a `manual` Skill stays closed, and so does every `auto` one in a round the person asked to run without them.
     if (state === "manual" || caller.skill_round?.auto === false) return "not_named";
     return undefined;
   }
@@ -221,7 +336,7 @@ export class SkillCatalog {
       const settings = this.ports.definitions.skills.effectiveSettings(scopeOf(caller));
       for (const skill of selected) {
         const reason = this.refusal(skill, skill.ref, caller, settings.get(skillUseKey(skill.ref)));
-        if (reason) throw skillErrors.read_refused(`The selected skill is unavailable (${reason}).`, { reason });
+        if (reason) throw skillErrors.read_refused("Selected skill unavailable", { key: "workbench.skill-catalog.error.unreadable" }, { reason });
       }
     });
   }
@@ -244,21 +359,19 @@ export class SkillCatalog {
           ...(data!.connections.length ? { connections: data!.connections } : {}) };
       });
       this.holdRead(caller, selected);
-      const cut = results.filter(result => !result.ok && result.reason === "over_limit").length;
+      const over = results.filter(result => !result.ok && result.reason === "over_limit").map(result => result.ref), cut = over.length;
+      this.stage(caller, "selected", [...selected.map(skill => skill.ref), ...over]);
+      this.stage(caller, "effective", selected.map(skill => skill.ref));
+      this.stage(caller, "rejected_over_limit", over);
       return cut ? { results, cut } : { results };
     });
   }
 
-  /**
-   * One Skill as the fields the settings form edits (batch 41): the person's own view, whatever state the Skill is in, since nothing is
-   * used and no round reads it. `mine` says it sits in the package of Skills written in settings; whether this Home may rewrite that
-   * package is the save's to check. The body is without its frontmatter, which an imported Skill's file carries.
-   */
   readSource(caller: ActionCallContext, ref: SkillSelection): Promise<SkillAuthoredSource> {
     return this.withSnapshot(caller, skills => {
       const skill = skills.find(item => isDeepStrictEqual(item.ref, ref));
-      if (!skill) throw skillErrors.authored_unknown("这个技能已经不是目录里的当前版本，请刷新后再试");
-      try { skill.assertCurrent(); } catch { throw skillErrors.authored_unknown("这个技能已经不是目录里的当前版本，请刷新后再试"); }
+      if (!skill) throw skillErrors.authored_unknown("Skill version no longer current", { key: "workbench.settings-skills.the-skill-version-or-setting-changed-refresh-the" });
+      try { skill.assertCurrent(); } catch { throw skillErrors.authored_unknown("Skill version no longer current", { key: "workbench.settings-skills.the-skill-version-or-setting-changed-refresh-the" }); }
       return { skill_id: ref.skill_id, scope: skill.pack.scope, mine: isOwnSkill(skill), ...skillFields(skill) };
     });
   }
@@ -267,20 +380,17 @@ export class SkillCatalog {
     return this.withSnapshot(caller, (skills, settings) => {
       const skill = skills.find(item => item.ref.install_id === ref.install_id && item.ref.skill_id === ref.skill_id);
       const reason = this.refusal(skill, ref, caller, settings.get(settingKey(ref.install_id, ref.skill_id)));
-      if (reason) throw skillErrors.read_refused("这个技能当前不能读取", { reason });
+      if (reason) throw skillErrors.read_refused("Selected skill unavailable", { key: "workbench.skill-catalog.error.unreadable" }, { reason });
       const resource = skill!.declaration.resources?.find(item => item.path === path);
-      if (!resource) throw skillErrors.resource_undeclared("技能没有声明这个附带文件");
+      if (!resource) throw skillErrors.resource_undeclared("Undeclared skill resource", { key: "common.error.not-found" });
       let bytes: Buffer;
       try { bytes = Buffer.from(this.ports.resource(skill!, path)); }
-      catch { throw skillErrors.read_refused("技能的附带文件无法读取", { reason: "resource_invalid" }); }
+      catch { throw skillErrors.read_refused("Skill resource missing or unreadable", { key: "workbench.skill-catalog.error.resource-unavailable" }, { reason: "resource_invalid" }); }
       if (bytes.length !== resource.bytes || createHash("sha256").update(bytes).digest("hex") !== resource.sha256)
-        throw skillErrors.read_refused("技能的附带文件与声明不符", { reason: "resource_invalid" });
-      // A resource is its Skill's: reading one is choosing that Skill, so it counts as the body does — but only once the
-      // resource itself is known to be readable and unchanged. A refused read never takes one of the round's choices or
-      // writes a use (S-skill-catalog).
+        throw skillErrors.read_refused("Skill resource does not match its declaration", { key: "common.error.forbidden" }, { reason: "resource_invalid" });
       const data = methodData(skill!);
       const chosen = this.roundPick(skill!, ref, caller, data.budgetText);
-      if (chosen) throw skillErrors.read_refused("这个技能当前不能读取", { reason: chosen });
+      if (chosen) throw skillErrors.read_refused("Selected skill unavailable", { key: "workbench.skill-catalog.error.unreadable" }, { reason: chosen });
       this.holdRead(caller, [skill!]);
       useSkillConnections(data.connections);
       const encoding = resource.media_type.startsWith("text/") || resource.media_type === "application/json" ? "utf8" : "base64";
@@ -288,10 +398,6 @@ export class SkillCatalog {
     });
   }
 
-  /**
-   * The AI kit's Skill entries (specs/capability-pack/contract-design.md §4.8): the person's own view of the catalog, each entry as
-   * `skills.catalog.list@1` gives it, in its installation's pack, with the uses on record. Who it comes from is the install record's.
-   */
   async kitReport(caller: ActionCallContext): Promise<KitReport> {
     const { skills, scenes, exportable } = await this.withSnapshot(caller, (items, settings, scenes) => ({
       ...this.listFrom(caller, {}, items, settings, scenes),
@@ -302,18 +408,16 @@ export class SkillCatalog {
     const assistantLabel = readWorkbenchText("workbench.skill-catalog.assistant", locale);
     const active = scenes ?? skillSceneChoicesOf(builtinActiveSkillScenes());
     const sceneNames = new Map(active.map(row => [row.scene, row.name]));
-    const forWhom = (entry: string) => entry === "assistant" ? assistantLabel : sceneNames.get(entry) ?? entry;
+    const forWhom = (item: string) => item === "assistant" ? assistantLabel : sceneNames.get(item) ?? item;
     return { entries: skills.map(skill => {
       const used = counts.get(settingKey(skill.ref.install_id, skill.ref.skill_id));
       return { kind: "skill" as const, entry_id: settingKey(skill.ref.install_id, skill.ref.skill_id).replace("\0", "/"), name: skill.name, description: skill.description,
-        // Skills are versionless (decision 70: only latest is kept, save takes effect immediately).
         version: { label: "" },
         declares: { tools: [...skill.tools], permissions: [], connector_categories: [...skill.connector_categories] }, scope: skill.pack.scope,
         where: skillEntriesOf(skill.applies_to, active.map(row => row.scene)).map(forWhom), availability: skill.availability.available
           ? { available: true as const } : { available: false as const, reason: skill.availability.reason, ...(skill.availability.detail ? { detail: skill.availability.detail } : {}) },
         usage: used ? { kind: "recent" as const, count: used.count, last_at: used.last_at, kept: { rows_per_key: USES_KEPT } } : { kind: "none" as const },
         export: exportable.has(skill.ref.install_id) ? "package" as const : "reference" as const, skill,
-        // A platform module's own methods are Molis Work's, in its built-in pack; every other Skill is its package's.
         ...(skill.ref.install_id === hostMethodInstallId(skill.pack.plugin_id)
           ? { source: { kind: "system" as const, module: skill.pack.plugin_id, title: skill.pack.title }, pack: "system:builtin" as const }
           : { source: { kind: "plugin" as const, plugin_id: skill.pack.plugin_id, title: skill.pack.title, install_id: skill.ref.install_id,
@@ -325,13 +429,11 @@ export class SkillCatalog {
   async recordAcceptedUses(caller: ActionExecutionContext, receipt: { accepted: boolean; refs: readonly SkillSelection[]; run_ref?: string }): Promise<void> {
     if (!receipt.accepted) return;
     const round = caller.skill_round;
-    // A round owner records its round's uses; a call without a round consumer (such as a settings preview) records none.
     if (!round?.consumer) return;
     const skills = await this.ports.withSkills(caller, skills => skills);
     await caller.beforeEffect();
     caller.assert_authority_current?.(); caller.signal?.throwIfAborted();
     const store = this.ports.definitions.skills, scope = scopeOf(caller), seen = new Set<string>();
-    // After the await: one settings read, reused for every reference (N42–N44), never one per Skill.
     const settings = store.effectiveSettings(scope);
     for (const ref of receipt.refs) {
       const id = settingKey(ref.install_id, ref.skill_id);
@@ -346,21 +448,19 @@ export class SkillCatalog {
   }
 
   async setState(caller: ActionExecutionContext, input: SkillSettingsSetRequest): Promise<SkillCatalogEntry> {
-    if (input.scope === "project" && !caller.project_id) throw skillErrors.scope_mismatch("需要当前项目才能设置项目技能");
+    if (input.scope === "project" && !caller.project_id) throw skillErrors.scope_mismatch("Project skill requires a project", { key: "workbench.skill-catalog.error.project-required" });
     const scoped = input.scope === "home" ? { ...caller, project_id: null } : caller;
-    // Await authority, then recheck the captured installation synchronously before committing. The person sets what their list shows:
-    // the same view decides whether the plugin is on, so a Skill listed as available is never refused as locked.
     const skills = await this.ports.withSkills(scoped, skills => skills, catalogView(caller));
     await caller.beforeEffect();
     caller.assert_authority_current?.();
     caller.signal?.throwIfAborted();
     const skill = skills.find(item => item.ref.install_id === input.install_id && item.ref.skill_id === input.skill_id);
-    if (!skill) throw skillErrors.not_found("这个范围里没有这个技能");
+    if (!skill) throw skillErrors.not_found("Skill missing in selected scope", { key: "workbench.skill-catalog.error.not-found" });
     skill.assertCurrent();
-    if (input.scope === "home" && skill.pack.scope !== "home") throw skillErrors.scope_mismatch(readWorkbenchText("workbench.scene.scope_mismatch", caller.locale ?? DEFAULT_WEB_LOCALE));
+    if (input.scope === "home" && skill.pack.scope !== "home") throw skillErrors.scope_mismatch("Project skill cannot be configured at Home scope", { key: "workbench.scene.scope_mismatch" });
     const availability = skill.availability;
     if (!availability.available && SKILL_SETTINGS_LOCKED_REASONS.some(reason => reason === availability.reason))
-      throw skillErrors.settings_locked("请先恢复技能所在的插件", { reason: availability.reason });
+      throw skillErrors.settings_locked("Skill settings locked by plugin state", { key: "workbench.skill-catalog.error.restore-plugin" }, { reason: availability.reason });
     const store = this.ports.definitions.skills, scope = scopeOf(scoped);
     const record = skillSettingReceipt(caller, input);
     const previous = record ? store.setting(scope, input.install_id, input.skill_id) : undefined;
@@ -368,7 +468,6 @@ export class SkillCatalog {
     const result = entry(skill, store.effectiveSettings(scope).get(skillUseKey(skill.ref)), scope);
     try { record?.(result, previous?.state); }
     catch (error) {
-      // The local write cannot yield between committing its revision, recording it and restoring it on a receipt failure.
       store.set(scope, input.install_id, input.skill_id, previous?.state ?? "inherit", caller.actor_id);
       throw error;
     }

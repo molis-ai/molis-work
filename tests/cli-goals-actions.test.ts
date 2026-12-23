@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { mock } from "node:test";
 
-import { bindStandaloneReviewActions, MolisWorkLocalHost, molisWorkHostProjectReference, reviewOnly, runV1Cli } from "@molis-ai/molis-work-app-local-host";
+import { bindStandaloneReviewActions, dispatchCliProjectCommand, MolisWorkLocalHost, molisWorkHostProjectReference, reviewOnly, runV1Cli } from "@molis-ai/molis-work-app-local-host";
 import { goalsActions } from "@molis-ai/molis-work-plugin-goals";
 import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ReviewRequest } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -16,7 +16,6 @@ import { managementCaller, managementGoals } from "./goal-management-caller.js";
 import { prepareGoalReview } from "./fixtures/project-review-entry.js";
 import { createStandaloneProject } from "./fixtures/standalone-project.js";
 import { currentCallId } from "@molis-ai/molis-work-kernel";
-import { dispatchCliProjectCommand } from "@molis-ai/molis-work-app-cli";
 
 // N-12 / W3-07: the CLI is a management entry. A `molis-work v1` command calls one platform action as the person on this machine
 // (origin management); it does not go through a typed Host capability that calls the action a second time. Its Goals commands were
@@ -199,12 +198,13 @@ test("PEQ-15 H6 the command line's port refuses a Goals action on either path be
 test("PEQ-15 C-05 the command line answers only the two review commands: a retired decision command or any other is unknown and sends nothing", async () => {
   const sent: unknown[] = [];
   const port = { project_id: "p-1", invoke: async <Output>(...args: unknown[]) => { sent.push(args); return {} as Output; } };
-  const unknown = (operation: string) => (error: unknown) => error instanceof Error && error.message.includes(operation);
+  const unknown = (operation: string) => ({ name: "ActionError", code: "actions.input_invalid",
+    text_key: "workbench.cli.protocol-unknown-op", text_args: { operation } });
   for (const operation of ["goal-tree-decide", "snapshot", "init", "list"])
     await assert.rejects(dispatchCliProjectCommand(port, [operation], { project_id: "p-1", decision: "approve" }), unknown(operation), operation);
-  // No command at all is refused the same way, with nothing named: the message the retired command got, without its name.
-  const named = await dispatchCliProjectCommand(port, ["goal-tree-decide"], { project_id: "p-1" }).then(() => "", (error: Error) => error.message);
-  await assert.rejects(dispatchCliProjectCommand(port, [], { project_id: "p-1" }), { message: named.replace("goal-tree-decide", "") }, "no command at all");
+  await assert.rejects(dispatchCliProjectCommand(port, [], { project_id: "p-1" }), unknown(""), "no command at all");
+  await assert.rejects(dispatchCliProjectCommand(port, ["review-request"], { project_id: "p-2" }),
+    { code: "actions.scope_mismatch", text_key: "workbench.cli.protocol-scope-mismatch" });
   assert.deepEqual(sent, []);
   await dispatchCliProjectCommand(port, ["review-request"], { project_id: "p-1", request_key: "k" });
   assert.deepEqual(sent, [[trustedReviewActions.read, { request_key: "k" }]], "control: a review command goes through");

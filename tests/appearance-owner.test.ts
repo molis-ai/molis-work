@@ -18,7 +18,7 @@ registerHomeTables(APPEARANCE_HOME_TABLES);
 const person: ActionCallContext = { actor_id: "appearance-person", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: null,
   permissions: [APPEARANCE_READ_PERMISSION, APPEARANCE_WRITE_PERMISSION] };
 const font = { id: "system-sans", revision: 1 };
-const baseline: UiAppearanceSelection = { skin: { id: "soft-workbench", revision: 1 }, font: { policy: "follow-skin" }, mono: null };
+const baseline: UiAppearanceSelection = { skin: { id: "pure-studio", revision: 1 }, font: { policy: "follow-skin" }, mono: null };
 const pinned: UiAppearanceSelection = { skin: baseline.skin, font: { policy: "pinned", scheme: font }, mono: font };
 const select = (selection = pinned): UiAppearanceApplyInput => ({ choice: { kind: "selection", selection } });
 const restore: UiAppearanceApplyInput = { choice: { kind: "restore" } };
@@ -100,7 +100,7 @@ test("FSS-19 FSS-24 FSS-27 refuse a caller without the write permission and an u
   setup.owner.subscribe(() => { notified++; });
   const client = setup.client();
   await assert.rejects(setup.client({ ...person, permissions: [APPEARANCE_READ_PERMISSION] }).invoke(actions.apply, restore), { code: "actions.forbidden" });
-  await assert.rejects(client.invoke(actions.apply, select({ ...pinned, skin: { ...pinned.skin, revision: 2 } })), { code: "appearance.selection_unavailable" });
+  await assert.rejects(client.invoke(actions.apply, select({ ...pinned, skin: { ...pinned.skin, revision: 2 } })), { code: "appearance.selection_unavailable", text_key: "workbench.appearance.error.selection-unavailable" });
   assert.equal(fs.existsSync(setup.database) ? storedRow(setup.database) : undefined, undefined);
   assert.equal(notified, 0);
 
@@ -131,12 +131,12 @@ for (const stop of ["cancel", "revoke", "close"] as const) {
       if (++checks !== 2) return;
       entered.resolve();
       await release.promise;
-      if (revoked) throw new ActionError("actions.forbidden", "Revoked");
+      if (revoked) throw new ActionError("actions.forbidden", "Revoked", { text_key: "" });
     } }).invoke(actions.apply, restore);
     t.after(() => release.resolve());
     await Promise.race([entered.promise, delayed.then(() => { throw new Error("action did not wait at beforeEffect"); })]);
     const refusal = assert.rejects(delayed, { code: { cancel: "actions.cancelled", revoke: "actions.forbidden", close: "actions.host_closed" }[stop] });
-    if (stop === "cancel") abort.abort(new ActionError("actions.cancelled", "Cancelled"));
+    if (stop === "cancel") abort.abort(new ActionError("actions.cancelled", "Cancelled", { text_key: "" }));
     if (stop === "revoke") revoked = true;
     if (stop === "close") setup.owner.close();
     release.resolve();
@@ -219,7 +219,7 @@ test("FSS-27 a Home block that cannot be opened reads as the baseline and refuse
   const read = await setup.client().invoke(actions.get, {});
   assert.deepEqual(read.effective_selection, baseline);
   assert.ok(read.problems.some(problem => problem.code === "appearance.state_unreadable"));
-  await assert.rejects(setup.client().invoke(actions.apply, select()), { code: "appearance.write_failed" });
+  await assert.rejects(setup.client().invoke(actions.apply, select()), { code: "appearance.write_failed", text_key: "workbench.appearance-entry.save-failed" });
   assert.equal(fs.readFileSync(broken, "utf8"), "this is not a database");
   assert.equal(notified, 0);
 });
@@ -265,7 +265,7 @@ test("F-horiz-runtime-33 C-09 a personal-space write keeps ActionError and Abort
   let revokeChecks = 0;
   await assert.rejects(invokeApply(baseCaller({
     assert_authority_current() {
-      if (++revokeChecks >= 2) throw new ActionError("actions.forbidden", "授权已撤销");
+      if (++revokeChecks >= 2) throw new ActionError("actions.forbidden", "授权已撤销", { text_key: "" });
     },
   }), restore), { code: "actions.forbidden" });
   assert.deepEqual(JSON.parse(storedRow(setup.database)!.selection_json!), pinned);

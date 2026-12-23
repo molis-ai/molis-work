@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import {openD1} from '../../scripts/bench-personal-sync/d1.mjs';
 import {TeamAIInvocation} from '../src/team-ai/invocation.mjs';
-import {teamAI} from '../src/team-ai/gateway.mjs';
+import {containsSensitiveTeamAiKey, isSensitiveTeamAiKey, teamAI} from '../src/team-ai/gateway.mjs';
 
 const actor = {teamId:'t',userId:'alice',displayName:'Alice Chen'};
 const ok = value => Response.json(value);
@@ -247,13 +248,40 @@ test('T6 failure, cancellation, insufficient credit and untrusted fields cannot 
   assert.equal(cancel.requests[1].body.procurement.attribution,'PLATFORM_FAULT');
   assert.equal(cancel.sql.prepare('SELECT count(*) AS n FROM team_content_parts').get().n,0);
   assert.equal(cancel.sql.prepare('SELECT count(*) AS n FROM team_ai_results').get().n,0);
-  for (const key of ['actorUserId','displayName','apiKey','tools','remoteDeviceId','amount','segments']) {
+  for (const key of ['actorUserId','displayName','apiKey','tools','remoteDeviceId','amount','segments',
+    'secrets','tokens','cookies','authTokens','userSecrets','passcodes','proofs','jwt','sshKey','signingKey']) {
     assert.equal((await cancel.send({requestId:'two',prompt:'safe',[key]:'x'})).status,400);
   }
   assert.equal((await cancel.send({requestId:'three',taskId:'task_1'},'cancel')).status,400);
   assert.equal((await cancel.send({requestId:'four',promptId:'assistant.work-title'},'cancel')).status,400);
   assert.equal((await cancel.send({requestId:'five',prompt:'safe',taskId:'bad task!'})).status,400);
   assert.equal((await cancel.send({requestId:'six',prompt:'safe',promptId:7})).status,400);
+  const extra = fixture();
+  assert.equal((await extra.send({requestId:'three',prompt:'safe',futureHint:'v2'})).status,200);
+  assert.equal('futureHint' in extra.state.runInput,false);
+  assert.equal('futureHint' in extra.state.quoteInput,false);
+});
+
+test('C-02 gateway sensitive-key mirror stays aligned with sensitive-keys.json fixture, accepts DAGs, and bounds recursion', () => {
+  const fixture = JSON.parse(readFileSync(new URL('../../tests/fixtures/sensitive-keys.json', import.meta.url), 'utf8'));
+  for (const key of fixture.credential_sensitive) {
+    assert.equal(isSensitiveTeamAiKey(key), true, `credential_sensitive must match gateway: ${key}`);
+  }
+  for (const key of fixture.allowed) {
+    assert.equal(isSensitiveTeamAiKey(key), false, `allowed must not match gateway: ${key}`);
+  }
+  const shared = {futureFlag: true, note: 'benign'};
+  assert.equal(containsSensitiveTeamAiKey([shared, shared]), false);
+  let diamond = {note: 'leaf'};
+  for (let i = 0; i < 40; i++) diamond = [diamond, diamond];
+  assert.equal(containsSensitiveTeamAiKey(diamond), false);
+  const cyclic = {};
+  cyclic.self = cyclic;
+  assert.equal(containsSensitiveTeamAiKey(cyclic), true);
+  let okNested = 'leaf';
+  for (let i = 0; i < fixture.max_depth; i++) okNested = {future: okNested};
+  assert.equal(containsSensitiveTeamAiKey(okNested), false);
+  assert.equal(containsSensitiveTeamAiKey({future: okNested}), true);
 });
 
 test('T6 renewed admission reuses the original hold and runs or charges once', async () => {

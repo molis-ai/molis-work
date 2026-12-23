@@ -1,12 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { renderInteractionQuestion, type InteractionField } from "@molis-ai/molis-work-design-system";
+import { renderInteractionQuestion, type InteractionField } from "@molis-ai/molis-work-plugin-sdk/ui";
 
-/**
- * The consumer's conversion, written here as the specimen of how a real adapter reads the SDK's question shape
- * (Prologue docs/slices/ask-user-fields.md: PendingQuestion, QuestionnaireProblem). The design system never imports
- * the SDK or Molis contracts; this is the transformation a consumer owns, and it must stay a pure, local function.
- */
+/** A consumer maps Prologue PendingQuestion and QuestionnaireProblem to the public SDK's field views. */
 interface SdkOption { index: number; label: string; description?: string; recommended?: boolean }
 interface SdkQuestion {
   index: number; prompt: string; options: SdkOption[]; multiple?: boolean; allowOther?: boolean; id?: string;

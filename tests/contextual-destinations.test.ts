@@ -1,12 +1,12 @@
 import { SHELF_PLUGIN_ID } from "@molis-ai/molis-work-module-shelf/surface";
-import { questionPort, selectionData } from "./fixtures/contextual-prompts.js";
+import { questionPort, selectionData, shippedQuestions } from "./fixtures/contextual-prompts.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { defineFragmentOffersAction, defineSubjectContextAction, defineSubjectOffersAction, type ActionView, type FragmentOfferChoice } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ContextualCandidate, SurfaceFocus, SurfaceLanding } from "@molis-ai/molis-work-contracts/services/contextual";
 import {
-  contextualCandidates, judgedCandidates, judgmentState, planContextualLayout, privateObjectKinds,
-} from "@molis-ai/molis-work-kernel/contextual";
+  contextualCandidates, judgedCandidates, judgmentQuestions, judgmentState, planContextualLayout, privateObjectKinds, readContextualJudgment,
+} from "../apps/local-host/dist/contextual/ranking.js";
 import { createContextualJudgmentService, readJudgeRequest } from "@molis-ai/molis-work-app-local-host";
 
 /** W1-5 (context-program §18): destinations are candidates derived from declarations, and only ever take a recommended slot. */
@@ -95,7 +95,9 @@ test("W1-05: places narrow where something is offered, for destinations and for 
 
 test("W1-05: a disabled provider's destination is unavailable, and an irreversible command is never offered", () => {
   const found = contextualCandidates([view(todo, "todo.items.create", { intake: intake("todo") }, "command", false), view(todo, "todo.items.delete", { intake: intake("gone"), effect: "destructive" })], hand());
-  assert.deepEqual(found.map(item => [item.title, item.available, item.reason]), [["记成todo", false, "Todo 已停用"], ["记成gone", false, "不可撤回的动作不在情境推荐里提供"]]);
+  assert.deepEqual(found.map(item => [item.title, item.available]), [["记成todo", false], ["记成gone", false]]);
+  assert.equal(found[0]!.reason, "Todo 已停用");
+  assert.partialDeepStrictEqual(found[1], { code: "actions.unavailable", text_key: "workbench.kernel.error.irreversible" });
 });
 
 test("W1-05: destinations only take recommended slots: never in more, and listed in the plan only when they hold one", () => {
@@ -116,17 +118,18 @@ test("W1-05: destinations only take recommended slots: never in more, and listed
   // A word is not a passage to put anywhere: with actions of its own, the rules give it no destination.
   const wordChoice = (id: string): FragmentOfferChoice => ({ ...fragment(id, "understand"), granularities: ["word"] });
   const wordOffers = [view(pages, "pages.fragment.offers", { ...defineFragmentOffersAction("pages.fragment.offers", ["shelf_item"], "t", [], [wordChoice("w1"), wordChoice("w2"), wordChoice("w3")]).action }, "query"), view(pages, "pages.ai")];
-  const word = planContextualLayout({ focus: hand({ granularity: "word" }), candidates: contextualCandidates([...wordOffers, ...many], hand({ granularity: "word" })) });
+  const oneWord = hand({ granularity: "word", targets: [{ kind: "text_range", role: "paragraph", text: "主因" }] });
+  const word = planContextualLayout({ focus: oneWord, candidates: contextualCandidates([...wordOffers, ...many], oneWord) });
   assert.equal(word.primary.length, 3);
   assert.equal(word.primary.some(key => word.candidates.find(item => item.key === key)?.origin === "intake"), false, "a word keeps its slots for its own actions");
   // A judgment that likes two destinations puts them in the slots, and they are listed with them.
   const [first, second] = [...destinationKeys];
-  const judged = planContextualLayout({ focus: hand(), candidates, judgment: { basis: "jev", next: { [first!]: 0.5, [second!]: 0.3 }, intent: {}, surface: "none", surface_probability: null, speak_up: null, confidence: 0.7, latency_ms: 1 } });
+  const judged = planContextualLayout({ focus: hand(), candidates, judgment: { next: { [first!]: 0.5, [second!]: 0.3 }, intent: {}, surface: "none", surface_probability: null, confidence: 0.7, latency_ms: 1 } });
   assert.deepEqual(judged.primary.slice(0, 2), [first, second]);
   assert.deepEqual(judged.candidates.filter(item => item.origin === "intake").map(item => item.key).sort(), judged.primary.filter(key => destinationKeys.has(key)).sort());
 });
 
-test("W4-1 §6.1: the rules pick their one destination by directory order alone, and a judgment leaves the rule out", () => {
+test("W4-1 §6.1: the rules pick their one destination by directory order alone, and it stays when a judgment names only actions", () => {
   const fragment = (id: string): FragmentOfferChoice => ({ offer_id: id, title: id, intent: "understand", apply: "result", hint: id, action: { capability_id: "pages.ai" }, granularities: ["block"] });
   const offers = [view(pages, "pages.fragment.offers", { ...defineFragmentOffersAction("pages.fragment.offers", ["shelf_item"], "t", [], ["a", "b", "c", "d"].map(fragment)).action }, "query"), view(pages, "pages.ai")];
   const entries = Array.from({ length: 3 }, (_, index) => view(todo, `notes.make${index}`, { intake: intake(`n${index}`) }));
@@ -137,11 +140,66 @@ test("W4-1 §6.1: the rules pick their one destination by directory order alone,
   // Nothing in the rules tells one entry from another: the first in the shared directory takes the slot, whichever it is.
   assert.deepEqual(pick([...offers, ...entries]), ["notes.make0"]);
   assert.deepEqual(pick([...offers, ...entries].reverse()), ["notes.make2"]);
-  // With a judgment the rule does not apply: the slots are what the judgment ranks, as before W4-1.
+  // A judgment that names none leaves it there (user 2026-12-22): nothing else on the bar or under 更多 puts the words anywhere.
   const candidates = contextualCandidates([...offers, ...entries], hand());
   const own = candidates.filter(item => item.origin !== "intake").map(item => item.key);
-  const judged = planContextualLayout({ focus: hand(), candidates, judgment: { basis: "jev", next: { [own[0]!]: 0.6, [own[1]!]: 0.5, [own[2]!]: 0.4 }, intent: {}, surface: "none", surface_probability: null, speak_up: null, confidence: 0.7, latency_ms: 1 } });
-  assert.deepEqual(judged.primary, own.slice(0, 3));
+  const judged = planContextualLayout({ focus: hand(), candidates, judgment: { next: { [own[0]!]: 0.6, [own[1]!]: 0.5, [own[2]!]: 0.4 }, intent: {}, surface: "none", surface_probability: null, confidence: 0.7, latency_ms: 1 } });
+  const entry = candidates.find(item => item.origin === "intake")!.key;
+  assert.deepEqual(judged.primary, [own[0], own[1], entry]);
+  assert.equal(judged.emphasis, own[0]);
+});
+
+test("119-2: a judgment that comes for a row on screen swaps an action for an action and a destination for a destination, and the row still on screen can be chosen", () => {
+  const candidates = contextualCandidates([...ownFragments(4), plain("one"), plain("two"), plain("three")], hand());
+  const own = candidates.filter(item => item.origin !== "intake").map(item => item.key), [one, two] = ["one", "two"].map(id => capabilityOf(candidates, `notes.${id}`).key);
+  const row = [own[0]!, own[1]!, one!], context_id = hand().context_id;
+  const plan = (next: string, pinned: readonly string[] = []) => planContextualLayout({ focus: hand(), candidates, judgment: verdict({ [next]: 1 }), previous: { context_id, primary: row }, pinned });
+  const action = plan(own[3]!);
+  assert.deepEqual([action.primary, action.emphasis], [[own[0], own[3], one], own[3]]);
+  const elsewhere = plan(two!);
+  assert.deepEqual([elsewhere.primary, elsewhere.emphasis], [[own[0], own[1], two], two]);
+  assert.ok(elsewhere.candidates.some(item => item.key === one), "the pointer may rest on the row before: a press on what it shows still works");
+  assert.deepEqual(plan(own[3]!, [own[1]!]).primary, [own[3], own[1], one], "what is under the pointer stays where it is");
+});
+
+test("119-2: where the words go is asked on its own: the answer takes the entry's slot, unemphasised, and nothing else moves", () => {
+  const focus = hand(), directory = [...ownFragments(4), proposing, plain("one"), plain("two"), plain("three")], candidates = contextualCandidates(directory, focus);
+  const own = candidates.filter(item => !item.origin).map(item => item.key), [one, two] = ["one", "two"].map(id => capabilityOf(candidates, `notes.${id}`).key), proposal = capabilityOf(candidates, "goals.tree.submit").key;
+  const asked = (over: Partial<SurfaceFocus> = {}, from = directory) => { const at = hand(over); return Object.keys(judgmentQuestions(contextualCandidates(from, at), at, shippedQuestions).place?.criteria ?? {}); };
+  assert.deepEqual(asked(), [...candidates.filter(item => item.origin === "intake" && item.key !== proposal).map(item => item.key), "none"], "a proposal always has its card: it is no place to keep words");
+  assert.deepEqual([asked({ granularity: "object" }), asked({ granularity: "word", targets: [{ kind: "text_range", role: "paragraph", text: "主因" }] }), asked({}, [...ownFragments(4), plain("one")]),
+    Object.keys(judgmentQuestions(contextualCandidates([...directory, view(pages, "pages.insert", { attach: attach("insert") })], focus, landing()), focus, shippedQuestions).place?.criteria ?? {})], [[], [], [], []], "nothing to put anywhere, or nothing to choose between");
+
+  const answer = (next: string, place: string) => readContextualJudgment({ answers: { next: { choice: next }, place: { choice: place }, surface: { choice: "none" } } }, candidates, 1)!;
+  const row = [own[0]!, own[1]!, one!], previous = { context_id: focus.context_id, primary: row };
+  const plan = (next: string, place: string, pinned: readonly string[] = []) => planContextualLayout({ focus, candidates, judgment: answer(next, place), previous, pinned });
+  const both = plan(own[3]!, two!);
+  assert.deepEqual([both.primary, both.emphasis], [[own[0], own[3], two], own[3]]);
+  assert.ok(both.candidates.some(item => item.key === one), "the row before can still be pressed");
+  const rules = planContextualLayout({ focus, candidates }).primary, only = planContextualLayout({ focus, candidates, judgment: answer("none", two!), previous: { context_id: focus.context_id, primary: rules } });
+  assert.deepEqual([only.primary, only.emphasis, only.basis], [rules.map(key => key === one ? two : key), null, "judgment"], "no action stands out, and the place is still known: the row says a model chose it");
+  const weighed = readContextualJudgment({ answers: { next: { choice: "none" }, place: { probabilities: { [one!]: 0.2, [two!]: 0.7, none: 0.1, "intake.invented": 0.9 } } } }, candidates, 1)!;
+  assert.equal(weighed.place, two, "a service that weighs the options instead of picking one");
+  assert.deepEqual(plan(own[0]!, two!, [one!]).primary, row, "not from under the pointer");
+  assert.deepEqual([plan(one!, two!).primary, plan(one!, two!).emphasis], [row, one], "a destination picked as the next action is the answer");
+  for (const invented of ["none", proposal, own[0]!, "intake.invented"]) assert.deepEqual([answer(own[0]!, invented).place, plan(own[0]!, invented).primary], [undefined, row]);
+});
+
+test("119-2: a creation entry the judgment picks does not take the place of what goes into the document on the left", () => {
+  const focus = hand(), candidates = contextualCandidates([...ownFragments(4), view(pages, "pages.replace", { attach: attach("replace", { positions: ["selection"] }) }), plain("one")], focus, landing({ position: "selection" }));
+  const into = candidates.find(item => item.origin === "attach")!.key, own = candidates.filter(item => !item.origin).map(item => item.key), one = capabilityOf(candidates, "notes.one").key;
+  const plan = planContextualLayout({ focus, candidates, judgment: verdict({ [one]: 1 }), previous: { context_id: focus.context_id, primary: [into, own[0]!, own[1]!] } });
+  assert.deepEqual(plan.primary, [into, own[0], one]);
+});
+
+test("119-2: a run of several words in a script without spaces may be a sentence: a destination has its slot; one word keeps its own actions", () => {
+  const wordChoice = (id: string): FragmentOfferChoice => ({ offer_id: id, title: id, intent: "understand", apply: "result", hint: id, action: { capability_id: "pages.ai" }, granularities: ["word"] });
+  const offers = [view(pages, "pages.fragment.offers", { ...defineFragmentOffersAction("pages.fragment.offers", ["shelf_item"], "t", [], ["w1", "w2", "w3"].map(wordChoice)).action }, "query"), view(pages, "pages.ai")];
+  const destinations = (text: string) => {
+    const focus = hand({ granularity: "word", targets: [{ kind: "text_range", role: "paragraph", text }] }), candidates = contextualCandidates([...offers, plain("one")], focus);
+    return planContextualLayout({ focus, candidates }).primary.map(key => candidates.find(item => item.key === key)!).filter(item => item.origin === "intake").length;
+  };
+  assert.deepEqual(["周四前给王总回电话", "来週までに議事録を共有する", "候補日", "原型", "Prototype", "project_component_lookup"].map(destinations), [1, 1, 0, 0, 0, 0]);
 });
 
 /** W4-2 (context-program §21.10, decision D-1): an entry that always needs a card is for the judgment to name, never the rules' pick. */
@@ -150,7 +208,8 @@ const ownFragments = (count: number) => {
   return [view(pages, "pages.fragment.offers", { ...defineFragmentOffersAction("pages.fragment.offers", ["shelf_item"], "t", [], ["a", "b", "c", "d"].slice(0, count).map(fragment)).action }, "query"), view(pages, "pages.ai")];
 };
 const proposing = view(todo, "goals.tree.submit", { intake: intake("breakdown", { effect: "proposes" }) });
-const batching = view(todo, "notes.extract", { intake: intake("extract", { multiple: true }) });
+const batching = view(todo, "notes.extract", { intake: intake("extract", { effect: "proposes", multiple: true }) });
+const severalAtOnce = view(todo, "notes.several", { intake: intake("several", { multiple: true }) });
 const plain = (id: string) => view(todo, `notes.${id}`, { intake: intake(id) });
 const pickedBy = (directory: readonly ActionView[], judgment?: Parameters<typeof planContextualLayout>[0]["judgment"]) => {
   const candidates = contextualCandidates(directory, hand()), plan = planContextualLayout({ focus: hand(), candidates, ...(judgment ? { judgment } : {}) });
@@ -169,10 +228,16 @@ test("W4-2-01: with rules only, proposal-type and batch entries are skipped for 
   assert.deepEqual(judgedCandidates(candidates, hand()).filter(item => item.origin === "intake").map(item => item.action.capability_id), ["goals.tree.submit", "notes.extract", "notes.one", "notes.two"]);
 });
 
+test("119-2: an entry that can make several Items is recommended like any other: the page shows them before anything is made", () => {
+  const { candidates, destinations } = pickedBy([...ownFragments(4), severalAtOnce, plain("one")]);
+  assert.deepEqual(destinations, ["notes.several"]);
+  assert.equal(candidates.find(item => item.origin === "intake")!.always_card, undefined);
+});
+
 test("W4-2-01: a judgment that names a proposal-type entry puts it in a slot, and the rules' skip does not apply", () => {
   const directory = [...ownFragments(4), proposing, plain("one")];
   const proposalKey = contextualCandidates(directory, hand()).find(item => item.action.capability_id === "goals.tree.submit")!.key;
-  const judgment = { basis: "jev" as const, next: { [proposalKey]: 0.7 }, intent: {}, surface: "none" as const, surface_probability: null, speak_up: null, confidence: 0.8, latency_ms: 1 };
+  const judgment = { next: { [proposalKey]: 0.7 }, intent: {}, surface: "none" as const, surface_probability: null, confidence: 0.8, latency_ms: 1 };
   const { plan, destinations } = pickedBy(directory, judgment);
   assert.equal(plan.basis, "judgment");
   assert.equal(plan.primary[0], proposalKey);
@@ -201,7 +266,7 @@ const spreadFragments = () => {
 };
 
 /** W4-2 (context-program §21.10, decision D-4): an entry that always needs a card and has no slot waits under 更多, with or without a judgment. */
-const verdict = (next: Record<string, number>) => ({ basis: "jev" as const, next, intent: {}, surface: "none" as const, surface_probability: null, speak_up: null, confidence: 0.8, latency_ms: 1 });
+const verdict = (next: Record<string, number>) => ({ next, intent: {}, surface: "none" as const, surface_probability: null, confidence: 0.8, latency_ms: 1 });
 const capabilityOf = (candidates: readonly ContextualCandidate[], capability_id: string) => candidates.find(item => item.action.capability_id === capability_id)!;
 /** The creation entries under 更多, as [the group's intent, capability id] in the order shown. */
 const waiting = (plan: ReturnType<typeof planContextualLayout>, candidates: readonly ContextualCandidate[]) =>
@@ -234,7 +299,7 @@ test("W4-2-09: with a judgment, an entry it does not name waits under 更多, an
   assert.equal(unnamed.primary.includes(proposal), false);
   assert.deepEqual(waiting(unnamed, candidates), [["capture", "goals.tree.submit"]]);
   assert.equal(unnamed.candidates.some(item => item.key === proposal), true, "listed, so the bar can run it");
-  assert.equal(unnamed.candidates.some(item => item.key === one) || unnamed.more.flatMap(group => group.keys).includes(one), false, "a destination the judgment did not name is not shown");
+  assert.deepEqual([unnamed.primary[2], unnamed.more.flatMap(group => group.keys).includes(one)], [one, false], "one that can be made at once keeps the last slot, and is never under 更多");
   const named = planContextualLayout({ focus: hand(), candidates, judgment: verdict({ [proposal]: 0.7 }) });
   assert.equal(named.primary[0], proposal);
   assert.deepEqual(waiting(named, candidates), [], "named, it has its slot and is not under 更多 as well");
@@ -300,7 +365,7 @@ test("W4-2-10: with rules only, the one destination pushed for a passage is anot
   assert.equal(pushedPlan.primary[2], capabilityOf(spread, "todo.items.create").key, "pushed into the last slot");
   assert.equal(pushedPlan.candidates.some(item => item.key === capabilityOf(spread, "pages.create").key), false, "and its own entry is not offered at all");
   // A word is not a passage: the rule is about what the rules push for a passage, so its slots are not touched.
-  const wordFocus = hand({ plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", granularity: "word" });
+  const wordFocus = hand({ plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", granularity: "word", targets: [{ kind: "text_range", role: "paragraph", text: "主因" }] });
   const wordCandidates = contextualCandidates([entry, other], wordFocus), word = planContextualLayout({ focus: wordFocus, candidates: wordCandidates });
   assert.deepEqual(word.primary.map(key => wordCandidates.find(item => item.key === key)!.action.capability_id), ["pages.create", "todo.items.create"]);
   // The mark is the declaration's owner against the plugin the passage is in, and it goes with the candidate.
@@ -323,6 +388,10 @@ test("W1-05: at most eight destinations go to the judgment; the actions on the t
   assert.equal(asked.filter(item => item.origin === "intake").length, 8);
   assert.equal(asked.filter(item => item.origin !== "intake").length, 3);
   assert.deepEqual(asked.filter(item => item.origin === "intake").map(item => item.offer_id), ["d0", "d1", "d2", "d3", "d4", "d5", "d6", "d7"], "the first eight, in declared order");
+  // Over the budget it is the actions that give way: a place the model never sees could never be chosen (a to-do was not, 2026-12-22).
+  const busy = [view(pages, "pages.fragment.offers", { ...defineFragmentOffersAction("pages.fragment.offers", ["shelf_item"], "t", [], Array.from({ length: 20 }, (_, index) => fragment(`a${index}`))).action }, "query"), view(pages, "pages.ai")];
+  const full = judgedCandidates(contextualCandidates([...busy, ...many.slice(0, 3)], hand()), hand());
+  assert.deepEqual([full.length, full.filter(item => item.origin === "intake").map(item => item.offer_id)], [16, ["d0", "d1", "d2"]]);
 });
 
 const reader = (p: ActionView["provider"], kind: string, scope: "home" | "project") => view(p, `${p.title.toLowerCase()}.read`, { ...defineSubjectContextAction(`${p.title.toLowerCase()}.read`, kind, "读", [], scope).action }, "query");
@@ -349,17 +418,18 @@ test("W1-05 AC-P05: what is in a person's own space reaches the judgment as shap
 test("W1-05 AC-P05: the service keeps a person's own space out of the model and out of recall, and says so in the receipt", async () => {
   const dir = [reader(shelf, "shelf_item", "home"), view(shelf, "shelf.fragment.offers", { ...defineFragmentOffersAction("shelf.fragment.offers", ["shelf_item"], "t", [], [
     { offer_id: "explain", title: "解释", intent: "understand", apply: "result", hint: "h", action: { capability_id: "shelf.ai" }, granularities: ["block"] }]).action }, "query"), view(shelf, "shelf.ai")];
-  const states: string[] = []; let recalls = 0;
+  const states: string[] = [], asked: string[][] = []; let recalls = 0;
   const key = contextualCandidates(dir, hand())[0]!.key;
   const service = createContextualJudgmentService<string>({ wording: questionPort,
     directory: async () => dir,
     recall: async () => { recalls += 1; return { state: "ok", items: [] }; },
-    evaluate: async ({ state }) => { states.push(state); return { basis: "jev", body: { answers: { next: { choice: key, probabilities: { [key]: 0.6 }, confidence: 0.7 }, intent: { choice: "understand", probabilities: { understand: 0.7 } }, surface: { choice: "none" }, speak_up: { noul: 0.1 } } } }; },
+    evaluate: async ({ state, questions }) => { states.push(state); asked.push(Object.keys(questions)); return { body: { answers: { next: { choice: key, probabilities: { [key]: 0.6 }, confidence: 0.7 }, intent: { choice: "understand", probabilities: { understand: 0.7 } }, surface: { choice: "none" }, speak_up: { noul: 0.1 } } } }; },
   });
   const secretFocus = hand({ object: { kind: "shelf_item", id: "i1", title: "SECRET-TITLE" }, targets: [{ kind: "block", role: "paragraph", text: "SECRET-WORDS" }] });
   const out = await service.judge({ pane_id: "p", focus: secretFocus }, "me");
   assert.equal(states.length, 1); assert.equal(states[0]!.includes("SECRET"), false);
   assert.equal(recalls, 0, "recall would send the words as its query");
+  assert.deepEqual(asked, [["next", "surface"]], "with no words sent, where they fit is not asked");
   assert.ok(out.receipt.screened.includes("仅本人可见：内容不进判断，只按形状和种类"));
   assert.equal(out.plan.basis, "judgment", "the shape alone is enough to rank");
 });
@@ -374,7 +444,7 @@ test("AC-P05: private parents and destinations keep their own words out of reque
     recall: async focus => { recalls.push(JSON.stringify(focus)); return { state: "ok", items: [] }; },
     evaluate: async ({ state }) => {
       states.push(state);
-      return { basis: "jev", body: { answers: { next: { choice: key, probabilities: { [key]: 1 }, confidence: 1 } } } };
+      return { body: { answers: { next: { choice: key, probabilities: { [key]: 1 }, confidence: 1 } } } };
     } });
   const focus = hand({ object: { kind: "public_item", id: "public", title: "public focus" }, selection_text: "public passage" });
   const privateRef = { plugin_id: SHELF_PLUGIN_ID, kind: "private_document", id: "private", title: "SECRET TITLE" };

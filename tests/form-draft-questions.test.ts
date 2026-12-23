@@ -8,12 +8,12 @@ import type { ActionExecutionContext, ActionHandlerBinding } from "@molis-ai/mol
 import type { FormRecord } from "@molis-ai/molis-work-plugin-form/contract";
 import type { InvalidateTarget } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { AgentQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
-import { formActions, createFormActionHandlers, ownFormStores } from "@molis-ai/molis-work-plugin-form";
+import { formActions, createFormActionHandlers, type FormStore } from "@molis-ai/molis-work-plugin-form";
 import { promptCallData, UNTRUSTED_MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { AGENT_TEXT_MATERIAL_CHARS, type AgentOnDemandTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { parseFencedMaterials } from "./fixtures/fenced-materials.js";
 import { openFormStore } from "./fixtures/plugin-home-stores.js";
-import { inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
+import { inspectActionDeclarations, ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
 
 // specs/ai-interaction-experience S1 (AC-26): 「AI 生成题目」 first asks what it needs to know when the request does not say,
 // keeps those questions, checks the person's answer against them, and drafts with the answer; a call that went wrong writes nothing.
@@ -45,7 +45,7 @@ async function fixture(t: import("node:test").TestContext, replies: unknown[], r
   const heard: string[] = [], outputs: unknown[] = [], attachments: AgentOnDemandTextMaterial[] = [];
   const notices: Array<InvalidateTarget | undefined> = [];
   const released: number[] = [];
-  const handlers: ActionHandlerBinding[] = createFormActionHandlers({ ...ownFormStores(run => run(forms)), ui: { invalidate: target => { if (refuseNotice) throw new Error("the caller's access has ended"); notices.push(target); } }, modelAvailability: () => ({ available: true }),
+  const handlers: ActionHandlerBinding[] = createFormActionHandlers({ ...ownPartitionStores(run => run(forms)), ui: { invalidate: target => { if (refuseNotice) throw new Error("the caller's access has ended"); notices.push(target); } }, modelAvailability: () => ({ available: true }),
     complete: async (prompt, request) => {
       heard.push(promptCallData(prompt).text);
       outputs.push(request.output);
@@ -76,8 +76,10 @@ test("AC-09 AC-26 a request that does not say enough is asked about first, in qu
 test("AC-09 AC-26 the answer is checked against the questions asked, each field on its own, and then drafting goes on with it", async t => {
   const f = await fixture(t, [ASK, DONE]);
   const { interaction } = await f.call({});
-  await assert.rejects(f.call({ interaction: { interaction_id: interaction.interaction_id, values: { q0: { picked: ["0"] }, q1: [] } } }), (error: { code?: string; details?: { problems?: unknown } }) =>
-    error.code === "form.answer_invalid" && JSON.stringify(error.details?.problems) === JSON.stringify([{ question: 1, id: "size", reason: "required" }]));
+  await assert.rejects(f.call({ interaction: { interaction_id: interaction.interaction_id, values: { q0: { picked: ["0"] }, q1: [] } } }), {
+    code: "form.answer_invalid", text_key: "form.error.follow-up-answers", text_args: { count: 1 },
+    details: { problems: [{ question: 1, id: "size", reason: "required" }] },
+  });
   assert.equal(f.heard.length, 1, "a refused answer does not call the model");
   const done = await f.call({ interaction: { interaction_id: interaction.interaction_id, values: { q0: { picked: [], other: "合作伙伴" }, q1: ["1"] } } });
   assert.equal(done.status, "done");
@@ -113,7 +115,7 @@ test("AC-26 B-F1 a form changed while the person answered still gets the questio
   const done = await f.call({ interaction: { interaction_id: interaction.interaction_id, values: { q0: ["0"], q1: ["0"] } } });
   assert.equal(done.status, "done", "the asked questions and the person's answer are not thrown away");
   assert.deepEqual([done.form.title, done.form.questions.length, done.form.version], ["试用反馈（改）", 3, edited.version + 1], "the questions land on the edited form");
-  await assert.rejects(f.call({ interaction: { interaction_id: "draft-made-up", values: {} } }), (error: { code?: string }) => error.code === "form.invalid");
+  await assert.rejects(f.call({ interaction: { interaction_id: "draft-made-up", values: {} } }), { code: "form.invalid", text_key: "form.error.follow-up-expired" });
   assert.equal(f.heard.length, 2);
 });
 
@@ -153,14 +155,14 @@ test("AC-26 BP form drafted questions kept: a reply with nothing Form can hold w
 });
 
 test("P1-07 an answer outside the schema (json_invalid) keeps its raw text as an editable draft instead of discarding paid AI output", async t => {
-  const rawText = "1. 你最常用的功能是什么？\n2. 还有哪些建议？";
-  const f = await fixture(t, ["  " + rawText + "  "]);
+  const rawText = "  1. 你最常用的功能是什么？\n2. 还有哪些建议？  ";
+  const f = await fixture(t, [rawText]);
   const done = await f.call({});
   assert.equal(done.status, "done");
   assert.equal(done.raw_reply, rawText);
   assert.equal(done.form.questions.length, 1);
-  assert.deepEqual([done.form.questions[0]!.type, done.form.questions[0]!.title, done.form.questions[0]!.required], ["text", rawText, false]);
-  assert.equal(f.forms.get(f.form.id).questions[0]!.title, rawText, "persisted on the form for editing");
+  assert.deepEqual([done.form.questions[0]!.type, done.form.questions[0]!.title, done.form.questions[0]!.required], ["text", rawText.trim(), false]);
+  assert.equal(f.forms.get(f.form.id).questions[0]!.title, rawText.trim(), "persisted on the form for editing");
 });
 
 test("hardcoding-remediation B2 a scene change: the model wraps its answer in prose, the Host hands it back json_invalid, and the whole text is kept", async t => {
@@ -176,7 +178,7 @@ test("hardcoding-remediation B2 a scene change: the model wraps its answer in pr
   assert.equal(f.forms.get(f.form.id).questions[0]!.title, prose, "persisted on the form for editing");
 });
 
-test("BP form drafted questions kept: valid questions are kept as written, and one Form cannot hold becomes a text question to finish", async t => {
+test("BP form drafted questions kept: valid questions and single-option choices keep their type and options verbatim", async t => {
   const f = await fixture(t, [{ status: "done", questions: [
     { title: "你最常用的工具是什么？", type: "text" },
     { title: "选一个", type: "singleChoice", options: ["只有一个"] },
@@ -187,9 +189,9 @@ test("BP form drafted questions kept: valid questions are kept as written, and o
   assert.equal(done.status, "done");
   assert.deepEqual(done.form.questions.map((question: { type: string; title: string; options?: readonly { label: string }[] }) => [question.type, question.title, question.options?.map(option => option.label)]), [
     ["text", "你最常用的工具是什么？", undefined],
-    ["text", "选一个", undefined],
-    ["dropdown", "问题 3", ["甲", "乙"]],
-  ], "a choice with one option becomes a text question; a question without a title gets the form's own name to finish; an empty row is left out");
+    ["singleChoice", "选一个", ["只有一个"]],
+    ["dropdown", "Question 3", ["甲", "乙"]],
+  ], "a single-option choice keeps its type and option text verbatim for the person to decide; a missing title gets the form's own name; an empty row is left out");
 });
 
 test("LOGIC-05 questions the form cannot store leave the answers in place, so the same card can be sent again", async t => {
@@ -203,7 +205,7 @@ test("LOGIC-05 questions the form cannot store leave the answers in place, so th
   assert.equal(done.form.questions.length, 3);
 });
 
-for (const reason of ["save error", "cancellation", "changed answer", "expired"] as const)
+for (const reason of ["save error", "cancellation", "changed answer", "evicted"] as const)
 test("LOGIC-05 an unsaved card keeps only its current answers: " + reason, async t => {
   const home = await mkdtemp(join(tmpdir(), "form-draft-"));
   const forms = openFormStore(home, "p");
@@ -212,17 +214,19 @@ test("LOGIC-05 an unsaved card keeps only its current answers: " + reason, async
   let failWrite = true;
   const events: string[] = [];
   const controller = new AbortController();
-  const stores = ownFormStores(run => run(forms));
+  let evicting = false;
+  const stores = ownPartitionStores<FormStore>(run => run(forms));
   const handlers: ActionHandlerBinding[] = createFormActionHandlers({ ...stores, modelAvailability: () => ({ available: true }),
-    write: async (caller, run) => {
+    write: async run => {
       if (failWrite) {
         failWrite = false;
         if (reason !== "cancellation") throw new Error("落库失败");
         controller.abort();
+        controller.signal.throwIfAborted(); // as the platform's write refuses a cancelled call
       }
-      return stores.write(caller, run);
+      return stores.write(run);
     },
-    complete: async (_, request) => ({ ...answer(replies.shift()), ...(request.retain_for_retry ? { retry: {
+    complete: async (_, request) => ({ ...answer(evicting ? ASK : replies.shift()), ...(request.retain_for_retry ? { retry: {
       async recheck() { events.push("rechecked"); }, release() { events.push("released"); },
     } } : {}) }) });
   const draft = handlers.find(handler => handler.capability_id === formActions.draft.capability_id)!;
@@ -230,15 +234,17 @@ test("LOGIC-05 an unsaved card keeps only its current answers: " + reason, async
   const form = forms.create({ title: "试用反馈" });
   const call = (input: Record<string, unknown>, signal?: AbortSignal) => draft.handle({ ...caller, signal,
     beforeEffect: async () => signal?.throwIfAborted() }, { id: form.id, prompt: "做一份试用反馈问卷", ...input }) as Promise<Drafted>;
-  if (reason === "expired") t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
   const { interaction } = await call({});
   const values = { q0: ["0"], q1: ["0"] };
   await assert.rejects(call({ interaction: { interaction_id: interaction.interaction_id, values } }, controller.signal),
     reason === "cancellation" ? { name: "AbortError" } : /落库失败/);
   assert.deepEqual(forms.get(form.id).questions, []);
   assert.deepEqual(events, []);
-  if (reason === "expired") {
-    t.mock.timers.tick(24 * 60 * 60 * 1000 + 1);
+  if (reason === "evicted") {
+    // B7 replaced the 24h wall-clock TTL with an LRU cap (MAX_KEPT_DRAFTS = 200).
+    evicting = true;
+    for (let i = 0; i < 200; i += 1) await call({});
+    evicting = false;
     await assert.rejects(call({ interaction: { interaction_id: interaction.interaction_id, values } }), { code: "form.invalid" });
     assert.deepEqual(events, ["released"]);
     assert.deepEqual(forms.get(form.id).questions, []);
@@ -340,7 +346,7 @@ test("two submissions of the same follow-up generate and store one set of questi
   const { interaction } = await f.call({});
   const input = { interaction: { interaction_id: interaction.interaction_id, values: { q0: ["0"], q1: ["0"] } } };
   const first = f.call(input);
-  await assert.rejects(f.call(input), { code: "form.conflict" });
+  await assert.rejects(f.call(input), { code: "form.conflict", text_key: "form.error.drafting" });
   reply.resolve(DONE);
   assert.equal((await first).status, "done");
   assert.equal(f.heard.length, 2);
@@ -368,4 +374,51 @@ test("opening other forms leaves an unanswered question usable", async t => {
   const saved = await f.call({ interaction: { interaction_id: interaction.interaction_id, values: { q0: ["0"], q1: ["0"] } } });
   assert.equal(saved.form.id, f.form.id);
   assert.deepEqual(f.forms.get(f.form.id).questions.map(row => row.title), DONE.questions.map(row => row.title));
+});
+
+test("P1-91 Form draft surfaces truncated: true even when JSON closed cleanly, and on empty/incomplete truncated replies", async t => {
+  const make = async (reply: { text: string; value?: unknown; json_invalid?: true; truncated?: true }) => {
+    const home = await mkdtemp(join(tmpdir(), "form-draft-trunc-"));
+    const forms = openFormStore(home, "p");
+    t.after(async () => { forms.close(); await rm(home, { recursive: true, force: true }); });
+    const handlers = createFormActionHandlers({
+      ...ownPartitionStores(run => run(forms)),
+      modelAvailability: () => ({ available: true }),
+      complete: async () => reply,
+    });
+    const draft = handlers.find(handler => handler.capability_id === formActions.draft.capability_id)!;
+    const caller: ActionExecutionContext = { actor_id: "web-user", project_id: "p", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], beforeEffect: async () => {} };
+    const form = forms.create({ title: "Feedback" });
+    return { forms, form, call: () => draft.handle(caller, { id: form.id, prompt: "Draft questions." }) as Promise<Drafted & { json_invalid?: boolean; truncated?: boolean }> };
+  };
+
+  const closedDone = await make({ text: JSON.stringify(DONE), value: DONE, truncated: true });
+  const done = await closedDone.call();
+  assert.equal(done.status, "done");
+  assert.equal(done.truncated, true);
+  assert.equal(done.json_invalid, undefined);
+  assert.equal(done.raw_reply, undefined);
+  assert.equal(done.form.questions.length, DONE.questions.length);
+
+  const closedAsk = await make({ text: JSON.stringify(ASK), value: ASK, truncated: true });
+  const asked = await closedAsk.call();
+  assert.equal(asked.status, "needs_input");
+  assert.equal(asked.truncated, true);
+  assert.equal(asked.interaction.questions.length, ASK.questions.length);
+
+  const blankTruncated = await make({ text: "   ", json_invalid: true, truncated: true });
+  await assert.rejects(blankTruncated.call(), {
+    code: "form.invalid",
+    text_key: "common.error.model-output-truncated",
+    details: { json_invalid: true, truncated: true },
+  });
+  assert.equal(blankTruncated.forms.get(blankTruncated.form.id).questions.length, 0);
+
+  const emptyDoneTruncated = await make({ text: JSON.stringify({ status: "done", questions: [] }), value: { status: "done", questions: [] }, truncated: true });
+  await assert.rejects(emptyDoneTruncated.call(), {
+    code: "form.invalid",
+    text_key: "common.error.model-output-truncated",
+    details: { truncated: true },
+  });
+  assert.equal(emptyDoneTruncated.forms.get(emptyDoneTruncated.form.id).questions.length, 0);
 });

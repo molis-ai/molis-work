@@ -30,7 +30,7 @@ const NOOP_STATEMENT = {
 function assertNotLink(file: string): void {
   const stat = lstatSync(file, { throwIfNoEntry: false });
   if (stat?.isSymbolicLink()) {
-    throw new ActionError("actions.forbidden", "插件库文件不能是链接", { kind: "forbidden" });
+    throw new ActionError("actions.forbidden", "Plugin database is a symbolic link", { kind: "forbidden", text_key: "common.error.forbidden" });
   }
 }
 
@@ -38,11 +38,11 @@ function openStandalonePrivateLibrary(root: string, pluginUuid: string): SqliteD
   const file = pluginLibraryFile(root, pluginUuid);
   const directory = path.dirname(file);
   if (!isPathInsideRoot(root, directory)) {
-    throw new ActionError("actions.forbidden", "插件库只能放在它所在的目录内", { kind: "forbidden" });
+    throw new ActionError("actions.forbidden", "Plugin database outside its directory", { kind: "forbidden", text_key: "common.error.forbidden" });
   }
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   if (!isPathInsideRoot(root, file)) {
-    throw new ActionError("actions.forbidden", "插件库只能放在它所在的目录内", { kind: "forbidden" });
+    throw new ActionError("actions.forbidden", "Plugin database outside its directory", { kind: "forbidden", text_key: "common.error.forbidden" });
   }
   for (const suffix of ["", "-wal", "-shm"]) assertNotLink(file + suffix);
   const db = openSqliteConnection(file, { timeout: SQLITE_BUSY_TIMEOUT_MS });

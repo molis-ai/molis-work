@@ -1,4 +1,6 @@
+import "./fixtures/host-provisions.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { pageText } from "./fixtures/page-text.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { randomUUID } from "node:crypto";
@@ -7,9 +9,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { readCurrentRole, resolveRoleCharacter } from "../apps/local-host/dist/characters-host.js";
+
+/** No plugin here brings a role. */
+const noPlugins = (project_id: string) => ({ project_id, list: () => [], read: () => null });
 import type { CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/modules/characters";
 import { renderCharacters, platformSurfaceClientScript } from "@molis-ai/molis-work-app-workbench";
 import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { openCharacters } from "./fixtures/characters-store.js";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 
 test("ROLE-01 ROLE-04 ROLE-07 ROLE-08 roles are saved, added to a project, frozen and listed through the real project routes without requiring Coding", async t => {
@@ -37,7 +43,13 @@ test("ROLE-01 ROLE-04 ROLE-07 ROLE-08 roles are saved, added to a project, froze
   // RAC-459: the Assistant's picker in a project reads the same catalog the page does, through Characters' public action.
   const choices = async (project: string) => {
     const response = await fetch(`${origin}/projects/${project}/api/assistant/characters`, { headers: { origin, "x-molis-work-control-token": token } });
-    assert.equal(response.status, 200); return (await response.json()).catalog as CharacterRoleCatalog;
+    assert.equal(response.status, 200);
+    const { catalog, role_tools } = await response.json() as { catalog: CharacterRoleCatalog; role_tools: string[] };
+    for (const tool of ["ask-user", "read-file", "list", "search"]) assert.ok(role_tools.includes(tool), tool);
+    // A read-write folder given for one round lets the Assistant edit there, each change reviewed (user 2026-12-16); commands stay out.
+    for (const tool of ["write", "edit-file"]) assert.ok(role_tools.includes(tool), tool);
+    assert.ok(!role_tools.includes("run-command"), "run-command");
+    return catalog;
   };
   const a = (method: string, path: string, body?: unknown, authorized = true) => request(first.project_id, method, path, body, authorized);
   const b = (method: string, path: string, body?: unknown) => request(second.project_id, method, path, body);
@@ -47,24 +59,33 @@ test("ROLE-01 ROLE-04 ROLE-07 ROLE-08 roles are saved, added to a project, froze
   const created = await a("POST", "/originals", { ...patch, owner_actor_id: "other" }); assert.equal(created.status, 200, JSON.stringify(created.body));
   assert.equal(created.body.character.instructions, patch.instructions);
   const id = created.body.character.character_id, path = `/originals/${id}`;
-  // RAC-71: the Host's door answers what the person's action answers: a role that is not there and a body that is no object are 400.
+  // RAC-71: the Host's door answers what the person's action answers: a role that is not there is 404, a body that is no object 400.
   const missing = await a("POST", "/originals/missing/state", { state: "disabled" });
-  assert.deepEqual([missing.status, missing.body.code], [400, "characters.not_found"]);
+  assert.deepEqual([missing.status, missing.body.code], [404, "characters.not_found"]);
   const shapeless = await a("POST", path + "/state", [1]);
   assert.deepEqual([shapeless.status, shapeless.body.code], [400, "actions.input_invalid"]);
+  // S2A-P1-07 (decision 97): both refusals read as their dictionary words in a shipped language, never the English developer message.
+  const shipped = (key: string) => (["zh", "en", "ja"] as const).map(locale => pageText(locale)(key));
+  for (const refusal of [missing, shapeless]) {
+    // A key the answer keeps is what it reads as; one with no key left reads as its kind's shared sentence.
+    const key = typeof refusal.body.text_key === "string" ? refusal.body.text_key : "common.error.invalid";
+    assert.ok(shipped(key).includes(refusal.body.error), JSON.stringify(refusal.body));
+  }
+  assert.doesNotMatch(String(missing.body.error), /^Character /u);
+  assert.notEqual(shapeless.body.error, "Invalid character request");
   // ROLE-04: a member in this project, both sections following the original.
   const added = await a("POST", "/members", { character_id: id }); assert.equal(added.status, 200, JSON.stringify(added.body));
   const member = added.body.role.current.member_id as string, choice = { kind: "project", member_id: member } as const;
   assert.deepEqual(added.body.role.current.original, { kind: "personal", character_id: id });
-  const frozen = resolveRoleCharacter(home, "web-user", first.project_id, choice);
+  const frozen = resolveRoleCharacter(home, "web-user", first.project_id, choice, noPlugins(first.project_id));
   assert.deepEqual([frozen.instructions, frozen.owner_actor_id, frozen.project_id], [patch.instructions, "web-user", first.project_id]);
-  assert.throws(() => resolveRoleCharacter(home, "other-user", first.project_id, choice), /角色|不在/u, "another person never resolves this member");
-  assert.throws(() => resolveRoleCharacter(home, "web-user", second.project_id, choice), /角色|不在/u, "a member of one project is not another project's role");
+  assert.throws(() => resolveRoleCharacter(home, "other-user", first.project_id, choice, noPlugins(first.project_id)), { code: "characters.disabled", kind: "invalid", text_key: "common.error.character-removed" }, "another person never resolves this member");
+  assert.throws(() => resolveRoleCharacter(home, "web-user", second.project_id, choice, noPlugins(second.project_id)), { code: "characters.disabled", kind: "invalid", text_key: "common.error.character-removed" }, "a member of one project is not another project's role");
   // ROLE-07: the running round retains its admitted content across an edit.
   const edited = await a("PUT", path, { ...patch, instructions: "新的做事方式" });
   assert.equal(edited.status, 200, JSON.stringify(edited.body)); assert.equal(edited.body.character.instructions, "新的做事方式");
   assert.equal(frozen.instructions, patch.instructions);
-  assert.equal(resolveRoleCharacter(home, "web-user", first.project_id, choice).instructions, "新的做事方式", "a new choice follows the original's newest version");
+  assert.equal(resolveRoleCharacter(home, "web-user", first.project_id, choice, noPlugins(first.project_id)).instructions, "新的做事方式", "a new choice follows the original's newest version");
   // The picker lists the original and this project's member; another project has the original and no member.
   const offered = await choices(first.project_id);
   assert.deepEqual(offered.members.map(item => [item.role.current.member_id, item.title, item.availability.available]), [[member, patch.title, true]]);
@@ -73,18 +94,18 @@ test("ROLE-01 ROLE-04 ROLE-07 ROLE-08 roles are saved, added to a project, froze
   // ROLE-08: a turned-off member is offered with Characters' reason and refused as a new choice, while the current content remains readable.
   const turnedOff = await a("POST", `/members/${member}/state`, { state: "disabled" });
   assert.equal(turnedOff.status, 200, JSON.stringify(turnedOff.body));
-  assert.throws(() => resolveRoleCharacter(home, "web-user", first.project_id, choice), { code: "characters.disabled" });
+  assert.throws(() => resolveRoleCharacter(home, "web-user", first.project_id, choice, noPlugins(first.project_id)), { code: "characters.disabled" });
   assert.deepEqual((await choices(first.project_id)).members.map(item => item.availability), [{ available: false, reason: "disabled" }]);
-  assert.equal(readCurrentRole(home, "web-user", first.project_id, frozen.ref).instructions, "新的做事方式");
+  assert.equal(readCurrentRole(home, "web-user", first.project_id, frozen.ref, noPlugins(first.project_id)).instructions, "新的做事方式");
   const fromOtherProject = await b("POST", "/roles/content", { role: choice });
-  assert.deepEqual([fromOtherProject.status, fromOtherProject.body.code], [400, "characters.not_found"]);
+  assert.deepEqual([fromOtherProject.status, fromOtherProject.body.code], [404, "characters.not_found"]);
   await new Promise<void>(resolve => server.close(() => resolve()));
   server = createMolisWorkWebServer({ homeDirectory: home, controlToken: token }); origin = await start();
   const reopened = await a("GET", "/roles"); assert.equal(reopened.status, 200);
   assert.deepEqual([reopened.body.originals[0].ref.character_id, reopened.body.members[0].availability.available], [id, false]);
   // Deleting the original ends access for new and running rounds alike.
-  assert.equal((await a("POST", path + "/state", { state: "tombstoned" })).status, 200);
-  assert.throws(() => readCurrentRole(home, "web-user", first.project_id, frozen.ref), /找不到|已删除/u);
+  const records = openCharacters(home, "web-user"); records.service.setState(id, "tombstoned"); records.close();
+  assert.throws(() => readCurrentRole(home, "web-user", first.project_id, frozen.ref, noPlugins(first.project_id)), { code: "characters.not_found", kind: "not_found", text_key: "workbench.characters.error.not-found" });
   // Plan C: the project's roles page is 项目设置 › 角色, embedded in project settings.
   const page = await fetch(`${origin}/projects/${first.project_id}/settings/characters?embed=1`, { headers: { "x-molis-work-control-token": token } }); assert.equal(page.status, 200);
   const html = await page.text(); assert.ok(html.includes('data-settings-panel="characters"')); assert.ok(html.includes('data-character-api="/projects/' + first.project_id));

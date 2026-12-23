@@ -1,10 +1,9 @@
 import { arraySchema, objectSchema, serviceAction } from "@molis-ai/molis-work-plugin-sdk";
 import type { ServiceActions } from "../../service-actions.js";
-import { cursor, definite_failures, str } from "../action-helpers.js";
+import { cursor, definite_failures, idReceiptSchema as receipt, str } from "../action-helpers.js";
 
 const properties = { type: "object", additionalProperties: { type: "string" }, minProperties: 1 } as const;
 const record = objectSchema({ id: str, properties: objectSchema({}) });
-const receipt = objectSchema({ id: str });
 const total = { type: "integer", minimum: 0 } as const;
 const page = objectSchema({ total, results: arraySchema(record), paging: objectSchema({ next: objectSchema({ after: str }) }) },
   ["total", "results"]);
@@ -42,7 +41,7 @@ const actions = objects.flatMap(({ object, plural, fields, ...words }) => {
   const prefix = "hubspot." + object;
   // The source uses v3 for its GET list. Its path must remain separate from the reserved create endpoint.
   const path = "/crm/objects/2026-09/" + plural;
-  const account = { service_id: "hubspot", methods: ["oauth"] } as const;
+  const account = { service_id: "hubspot", methods: ["oauth", "token"] } as const;
   const scope = "crm.objects." + plural;
   const read = { ...account, scopes: [scope + ".read"] };
   const post = { path: path + "/search", fixed: { properties: fields }, parameters: ["query", "after"], cursor_parameter: "after" };
@@ -52,7 +51,7 @@ const actions = objects.flatMap(({ object, plural, fields, ...words }) => {
   return [
     serviceAction(prefix + ".search", {
       title: "Search " + plural, description: "Search HubSpot " + plural + " by keyword.",
-      ...words.search, account: { ...read, post }, effect: "read",
+      ...words.search, account: { ...read, post }, effect: "read", finds: true,
       input: objectSchema({ query: str, cursor }, ["query"]),
       output: objectSchema({ items: arraySchema(record), next_cursor: cursor, total, incomplete: { type: "boolean" } }),
     }, async ({ query }, { request, cursor }) => {

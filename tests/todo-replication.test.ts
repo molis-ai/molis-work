@@ -9,7 +9,8 @@ import { type AggregateReplicaContext } from "@molis-ai/molis-work-module-sync-r
 import type { SyncEvent } from "@molis-ai/molis-work-contracts/platform/sync-transport";
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ActionService } from "@molis-ai/molis-work-kernel";
-import {type TodoAccess, createTodoActionHandlers, ownTodoStores, todoActions, todoManifest, TODO_ACTION_PERMISSIONS, } from "@molis-ai/molis-work-plugin-todo";
+import { ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
+import {type TodoAccess, createTodoActionHandlers, todoActions, todoManifest, TODO_ACTION_PERMISSIONS, } from "@molis-ai/molis-work-plugin-todo";
 
 const access: TodoAccess = { actor: "user", actorId: "alice" };
 
@@ -42,7 +43,7 @@ function fixture(t: TestContext) {
 function actionsFor(store: ReturnType<typeof openTodoStore>, permissions = TODO_ACTION_PERMISSIONS) {
   const service = new ActionService();
   service.registerProvider({ provider: { provider_id: todoManifest.plugin_uuid, plugin_id: todoManifest.plugin_uuid, title: "待办", kind: "plugin" },
-    definitions: [...todoManifest.actions!], handlers: createTodoActionHandlers({ ...ownTodoStores(run => run(store)),
+    definitions: [...todoManifest.actions!], handlers: createTodoActionHandlers({ ...ownPartitionStores(run => run(store)),
       today: () => "2026-10-22", now: () => new Date("2026-10-22T10:00:00Z") }) });
   return bindActionClient(service, () => ({ actor_id: "alice", project_id: "personal", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions }));
 }
@@ -175,7 +176,7 @@ test("UPP-31 a Todo deletion replicates without touching another item, and the o
   a!.delete(first.id, access);
   f.replicas[1]!.receive(f.take());
   assert.deepEqual(f.replicas[1]!.conflicts(), []);
-  assert.throws(() => b!.get(first.id, access), /找不到/);
+  assert.throws(() => b!.get(first.id, access), { code: "todo.not_found", text_key: "todo.error.not-found" });
   assert.equal(b!.get(second.id, access).title, "留下的待办");
   assert.deepEqual(overview(b), [second.id]);
 });
@@ -266,4 +267,58 @@ test("F-plugins-rest-02: offline cross-device deterministic request_id collision
   // Local idempotent retry keeps each device's own original mapping.
   assert.equal(b!.create({ title: "设备 B 离线待办", request_id: sharedRequestId }, access).item.id, fromB.id);
   assert.equal(a!.create({ title: "设备 A 离线待办", request_id: sharedRequestId }, access).item.id, fromA.id);
+});
+
+test("Decision 105: Todo keeps unknown extra fields on envelope, item, changes and requests across round-trip, conflicts and deletion", t => {
+  const f = fixture(t), [a, b] = f.stores;
+  const created = a!.create({ title: "前向兼容待办", request_id: "req-extra" }, access).item;
+  const first = f.take();
+  const wire = (value: unknown) => JSON.parse(JSON.stringify(value)) as {
+    format: number; spaceId: string; item: Record<string, unknown>; changes: Record<string, unknown>[]; requests: Record<string, unknown>[];
+  } & Record<string, unknown>;
+  const base = wire(first.value);
+  const rawItem = JSON.stringify(base.item).slice(1);
+  const enriched = JSON.parse(
+    JSON.stringify({
+      ...base,
+      envelope_tag: "v2",
+      item: "@",
+      changes: base.changes.map(row => ({ ...row, change_meta: "kept-change" })),
+      requests: base.requests.map(row => ({ ...row, request_meta: "kept-request" })),
+    }).replace('"item":"@"', `"item":{"future_priority":7,"__proto__":{"polluted":true},${rawItem}`),
+  ) as typeof base;
+
+  f.replicas[1]!.receive({ ...first, value: enriched });
+  assert.deepEqual(f.replicas[1]!.conflicts(), []);
+  assert.equal(({} as Record<string, unknown>).polluted, undefined, "__proto__ stays data, never a prototype");
+
+  b!.update(created.id, { notes: "B 补充" }, access);
+  const up = f.take(1);
+  const sent = wire(up.value);
+  assert.equal(sent.envelope_tag, "v2");
+  assert.equal(sent.item.notes, "B 补充");
+  assert.equal(sent.item.future_priority, 7);
+  assert.deepEqual(Object.getOwnPropertyDescriptor(sent.item, "__proto__")?.value, { polluted: true });
+  assert.equal(sent.changes.find(row => row.change_id === base.changes[0]!.change_id)?.change_meta, "kept-change");
+  assert.equal(sent.requests[0]!.request_meta, "kept-request");
+
+  // Held conflict keeps unknown fields via readReceived and restores them when remote wins.
+  a!.update(created.id, { title: "A 冲突版" }, access);
+  const conflictVal = wire(up.value);
+  conflictVal.item.title = "远端胜出版";
+  conflictVal.item.future_priority = 9;
+  f.replicas[0]!.receive({ ...up, operationId: "todo-conflict-extra", revision: 99, value: conflictVal });
+  assert.equal(f.replicas[0]!.counts().conflicts, 1);
+  f.replicas[0]!.resolve(first.key, "remote");
+  a!.update(created.id, { notes: "A 再编辑" }, access);
+  const after = wire(f.replicas[0]!.next()!.value);
+  assert.equal(after.item.title, "远端胜出版");
+  assert.equal(after.item.future_priority, 9);
+  assert.equal(after.envelope_tag, "v2");
+
+  // Remote deletion clears kept extras cleanly.
+  f.replicas[1]!.receive({ ...first, operationId: "todo-delete-extra", revision: 100, value: null });
+  assert.throws(() => b!.get(created.id, access), { code: "todo.not_found" });
+  const extrasTable = (b!.database().get("SELECT name FROM sqlite_master WHERE type='table' AND name LIKE '%_replica_extras'") as { name: string }).name;
+  assert.equal((b!.database().get(`SELECT COUNT(*) AS n FROM ${extrasTable}`) as { n: number }).n, 0);
 });

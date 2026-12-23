@@ -3,9 +3,9 @@ import { createServer } from "node:http";
 import { randomUUID } from "node:crypto";
 import type { TestContext } from "node:test";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { runWithMolisWorkHome, resetSecretStoreCache } from "@molis-ai/molis-work-storage";
-import { asideReply } from "./ending-review.js";
+import { asideReply } from "./background-calls.js";
 import { systemTextOf } from "./prompt-body.js";
 
 /** The request body an Anthropic-compatible model receives. */
@@ -15,7 +15,8 @@ export interface ModelWire { system?: unknown; tools?: unknown; messages: Array<
  * The Home's configured text model, on 127.0.0.1: it records every request the Host's real path sends (instructions resolved from
  * the register, the Host's system text, the data) and answers each with `answer(request)`.
  */
-export async function recordingTextModel(t: TestContext, home: string, answer: (request: ModelWire) => string | Response | Promise<string | Response>, withCatalog = withMolisWorkProjectCatalog) {
+type Answer = string | Response | AsyncIterable<string>;
+export async function recordingTextModel(t: TestContext, home: string, answer: (request: ModelWire) => Answer | Promise<Answer>, withCatalog = withMolisWorkProjectCatalog) {
   const prior = process.env.MOLIS_WORK_SECRET_BACKEND; process.env.MOLIS_WORK_SECRET_BACKEND = "file";
   const requests: ModelWire[] = [];
   const model = createServer(async (request, response) => {
@@ -32,7 +33,11 @@ export async function recordingTextModel(t: TestContext, home: string, answer: (
     const emit = (type: string, value: object) => response.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...value })}\n\n`);
     emit("message_start", { message: { id: randomUUID(), type: "message", role: "assistant", model: "fixture-model", content: [], stop_reason: null, usage: { input_tokens: 20, output_tokens: 0 } } });
     emit("content_block_start", { index: 0, content_block: { type: "text", text: "" } });
-    emit("content_block_delta", { index: 0, delta: { type: "text_delta", text: answerValue } });
+    // A test may hold the next delta until it has seen the previous one at the page.
+    for await (const text of typeof answerValue === "string" ? [answerValue] : answerValue) {
+      if (response.destroyed) return;
+      emit("content_block_delta", { index: 0, delta: { type: "text_delta", text } });
+    }
     emit("content_block_stop", { index: 0 });
     emit("message_delta", { delta: { stop_reason: "end_turn", stop_sequence: null }, usage: { output_tokens: 10 } });
     emit("message_stop", {}); response.end();

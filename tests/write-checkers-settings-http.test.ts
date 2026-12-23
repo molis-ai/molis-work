@@ -120,9 +120,9 @@ test("PA-43 the page's markup holds every sentence; its program holds none, asks
     assert.ok(english.text.includes('aria-label="Add checker ({folder})"') && english.text.includes('aria-label="Edit {name}"'), "the same markup in English");
     assert.ok(english.text.includes("Delete checker “{name}”?") && english.text.includes("&quot;stale&quot;:&quot;These checkers were changed elsewhere"), "and the dialog and the data");
 
-    const inline = page.text.slice(page.text.indexOf("<script>", page.text.indexOf("data-settings-toast")));
+    const inline = page.text.slice(page.text.indexOf("<script>", page.text.indexOf("</main>")));
     assert.ok(inline.includes(bundle), "the project settings page carries the program");
-    assert.ok(inline.indexOf(bundle) < inline.indexOf("bindWorkspaces"), "before the script that looks for it");
+    assert.ok(inline.indexOf(bundle) < inline.indexOf("typeof molisWorkWriteCheckers"), "before the script that looks for it");
 
     const global = await f.get("/settings/models");
     assert.equal(global.status, 200);

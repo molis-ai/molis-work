@@ -50,17 +50,19 @@ test("Projects Module owns canonical project identity and workspace membership",
 
     assert.equal(projects.query.listProjects().length, 2, "duplicate display names do not change identity");
     // PERSAF-05: a never-installed plugin and an explicit user removal are different facts.
-    assert.equal(projects.query.wasProjectPluginRemoved(first.project_id, builtinPluginUuid("pages")), false);
+    assert.equal(projects.query.projectPluginRemovals(first.project_id).includes(builtinPluginUuid("pages")), false);
     projects.commands.addProjectPlugin({ project_id: first.project_id, plugin_id: builtinPluginUuid("pages"), actor_id: "user-1" });
     projects.commands.removeProjectPlugin({ project_id: first.project_id, plugin_id: builtinPluginUuid("pages"), actor_id: "user-1" });
-    assert.equal(projects.query.wasProjectPluginRemoved(first.project_id, builtinPluginUuid("pages")), true);
-    assert.equal(projects.query.wasProjectPluginRemoved(second.project_id, builtinPluginUuid("pages")), false);
+    assert.equal(projects.query.projectPluginRemovals(first.project_id).includes(builtinPluginUuid("pages")), true);
+    assert.equal(projects.query.projectPluginRemovals(second.project_id).includes(builtinPluginUuid("pages")), false);
     assert.deepEqual(projects.query.selections().map((project) => project.project_id), [first.project_id, second.project_id]);
     // I4-01: the Host's existing missing-project classification is preserved by the owner.
     assert.throws(() => projects.query.getProject("absent-project"), (error: unknown) => {
       assert.ok(error instanceof ActionError);
       assert.equal(error.code, "catalog.project_not_found");
-      assert.equal(error.message, "找不到 Molis Work 项目: absent-project");
+      assert.equal(error.text_key, "workbench.index.project-not-found");
+      assert.match(error.message, /\babsent-project$/u, "the diagnostic identifies the missing project");
+      assert.equal(error.text_args, undefined);
       assert.equal(error.kind, "not_found");
       assert.equal(actionHttpStatus(error), 404);
       return true;
@@ -94,7 +96,7 @@ test("Projects Module owns canonical project identity and workspace membership",
       (error: unknown) => {
         assert.ok(error instanceof ActionError);
         assert.equal(error.code, "catalog.invalid_name");
-        assert.equal(error.message, "项目显示名称不能为空");
+        assert.equal(error.text_key, "workbench.project-settings.project-name-cannot-be-empty");
         assert.equal(actionHttpStatus(error), 400);
         return true;
       },

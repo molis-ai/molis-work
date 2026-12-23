@@ -1,3 +1,5 @@
+import "./fixtures/host-provisions.js";
+import { pressSideTool } from "./fixtures/workbench-bar.js";
 import { observeSurface, performSurface, surfaceContext, surfaceTarget } from "./fixtures/surface-target.js";
 import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
@@ -6,17 +8,18 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import test from "node:test";
 import { WebSocket } from "ws";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isHostSurfaceRefusal } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
+import { readReviewWords } from "@molis-ai/molis-work-contracts/services/agent-host";
 
-import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
-import { BrowserHost, type BrowserListener, type BrowserPage } from "../apps/local-host/dist/browser/browser-host.js";
-import { createBrowserSurfaceDriver } from "../apps/local-host/dist/browser/surface-driver.js";
-import { locateBrowser } from "../apps/local-host/dist/browser/locate.js";
+import { captureHostLog, readWorkbenchRef, readWorkbenchText, type HostLogEntry } from "@molis-ai/molis-work-host-base";
+import { BrowserHost, type BrowserListener, type BrowserPage, createBrowserSurfaceDriver, locateBrowser } from "@molis-ai/molis-work-service-browser";
 import { BROWSER_SOCKET_PATH, type BrowserClientMessage, type BrowserPageState, type BrowserServerMessage } from "@molis-ai/molis-work-contracts/services/browser";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 
 const sharedUiChrome = sharedGoalChrome();
 import { locateTestChrome } from "@molis-ai/molis-work-test-kit/browser";
-import { AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
+import { AgentReviewQueue, createPrologueNodeAdapter, reviewText } from "@molis-ai/molis-work-service-agent-host";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
@@ -116,7 +119,7 @@ test("RAC-115: a real input protocol refusal reaches the existing socket, stays 
     assert.ok(refusal.message.includes(privateMethod), "Chrome's original error contains private protocol details");
     const errors = () => messages.filter(message => message.type === "error");
     await until(errors, value => value.length === 1, "input failure on the existing browser socket", 5_000);
-    assert.deepEqual(errors(), [{ type: "error", message: "无法确认这次输入是否完成，请检查页面。" }]);
+    assert.deepEqual(errors(), [{ type: "error", code: "browser.load_failed", text_key: "workbench.browser.error.check-result", message: readWorkbenchText("workbench.browser.error.check-result", "zh") }]);
     assert.equal(inputAttempts, 1, "no automatic retry after an uncertain input result");
     assert.equal(await evaluate("document.getElementById('probe').value"), "");
     const diagnostics = entries.filter(entry => entry.event === "input_dispatch_failed");
@@ -189,8 +192,8 @@ test("R5B-01/03: real page and browser process crashes retain their distinct rec
   })();` }, ui.sessionId);
   await ui.navigate(() => ui.command("Page.navigate", { url: `${ui.origin}/projects/${ui.projectId}/` }, ui.sessionId));
   await ui.waitFor("window.browserRecoverySocket?.readyState===1 && document.querySelector('[data-browser]')");
-  await ui.click('[data-side-tab="browser"]');
-  await ui.waitFor("document.querySelector('[data-side-tab=browser]').getAttribute('aria-selected')==='true'");
+  await pressSideTool(ui, `browser`);
+  await ui.waitFor("document.querySelector('[data-side-tool=browser]').getAttribute('aria-pressed')==='true'");
   const home = await mkdtemp(join(tmpdir(), "browser-recovery-owner-")), site = await serve();
   // The test machine's Chrome (CI runs it unsandboxed): on a runner that restricts user namespaces a sandboxed renderer told to
   // crash hangs instead of dying, so the page never reports the crash (diagnosed on ubuntu-latest, 2026-10-15).
@@ -279,10 +282,10 @@ test("T405-S4-02 T405-S4-03 browser node tokens keep the real object through mov
     context = surfaceContext("node-session");
     return driver.release!(original);
   };
-  const refused = async (node: string, reason: string) => {
+  const refused = async (node: string, reason: string, text_key = "workbench.browser.error.target-unavailable") => {
     const beforeInputs = mouseInputs, beforeClicks = await clicks();
-    await assert.rejects(describeNode(node), /目标已不可用|原观察的页面或来源已变化|已释放/u, `${reason}: approval cannot name a replacement`);
-    await assert.rejects(pointer(node), /目标已不可用|原观察的页面或来源已变化|已释放/u, `${reason}: injection itself refuses`);
+    await assert.rejects(describeNode(node), { code: "browser.load_failed", text_key }, `${reason}: approval cannot name a replacement`);
+    await assert.rejects(pointer(node), { code: "browser.load_failed", text_key }, `${reason}: injection itself refuses`);
     assert.equal(mouseInputs, beforeInputs, `${reason}: no mouse input was dispatched`);
     assert.equal(await clicks(), beforeClicks, `${reason}: no target or fallback-point effect`);
   };
@@ -333,7 +336,9 @@ test("T405-S4-02 T405-S4-03 browser node tokens keep the real object through mov
         if (interrupt === "replace") await page.evaluate("const original=document.getElementById('target'),replacement=original.cloneNode(true);replacement.dataset.target='raced replacement';original.replaceWith(replacement)");
         else { void release().catch(() => undefined); }
         resume();
-        await assert.rejects(acting, interrupt === "replace" ? /目标已不可用/u : /目标已不可用|已释放/u, `${interrupt} during the real CDP wait refuses the remaining action`);
+        await assert.rejects(acting, {
+          code: "browser.load_failed", text_key: interrupt === "replace" ? "workbench.browser.error.target-unavailable" : "workbench.prologue.error.surface-released",
+        }, `${interrupt} during the real CDP wait refuses the remaining action`);
         assert.equal(mousePresses, beforePresses, `${interrupt}: no press follows the invalidated object or observation`);
         assert.equal(mouseInputs, beforeInputs + (heldMethod === "Input.dispatchMouseEvent" ? 1 : 0), `${interrupt}: count an already-dispatched move, with no later input`);
         assert.equal(await clicks(), beforeClicks, `${interrupt}: the replacement and fallback point have no click effect`);
@@ -347,10 +352,13 @@ test("T405-S4-02 T405-S4-03 browser node tokens keep the real object through mov
     afterPress = async () => { void release().catch(() => undefined); };
     try {
       await assert.rejects(pointer(downNode), error => {
-        assert.ok(error instanceof Error);
-        const detail = `${error.message} ${error.cause instanceof Error ? error.cause.message : ""}`;
-        assert.match(detail, /目标已不可用|已释放/u);
-        assert.doesNotMatch(detail, /未能释放|无法确认原鼠标手势已释放/u);
+        assert.ok(error instanceof ActionError && isHostSurfaceRefusal(error));
+        assert.equal(error.partial, true);
+        assert.equal(error.code, "browser.load_failed");
+        assert.equal(error.text_key, "workbench.browser.error.check-result");
+        assert.ok(error.cause instanceof ActionError, "the original refusal survives without a mouse release failure");
+        assert.equal(error.cause.code, "browser.load_failed");
+        assert.equal(error.cause.text_key, "workbench.prologue.error.surface-released");
         return true;
       });
     } finally { afterPress = null; }
@@ -392,15 +400,15 @@ test("T405-S4-02 T405-S4-03 browser node tokens keep the real object through mov
     await until(() => page.evaluate("performance.timeOrigin"), value => value !== timeOrigin, "a new document at the same address");
     await until(() => page.evaluate("document.readyState === 'complete' && Array.isArray(window.nodeClicks)"), value => value === true, "the new document's click listener");
     await until(() => page.snapshot(), state => state.title === "Node target" && !state.loading, "the new document ready");
-    await refused(current, "a changed document at the same URL");
+    await refused(current, "a changed document at the same URL", "workbench.prologue.error.surface-changed");
     const released = await observeNode();
     await release();
     assert.equal(groups.size, 0, "round release releases the retained CDP object group");
-    await refused(released, "round release");
+    await refused(released, "round release", "workbench.prologue.error.surface-released");
     const closed = await observeNode();
     await driver.close();
     assert.equal(groups.size, 0, "driver close releases the retained CDP object group");
-    await refused(closed, "driver close");
+    await refused(closed, "driver close", "workbench.prologue.error.surface-released");
   } finally {
     await driver.close(); detach(); await browsers.close();
     await new Promise<void>(resolve => site.server.close(() => resolve()));
@@ -492,7 +500,8 @@ test("the side panel browser shows and drives a real page, and the Assistant's d
     // since what it saw before may have changed under the person's hands.
     const seenBefore = await driver.identity(context);
     page.setControl({ mode: "taken-over", work_id: "s1", activity: null });
-    await assert.rejects(driver.perform({ what: "wait", ms: 10 }, context, expected), /用户已接手/u);
+    await assert.rejects(driver.perform({ what: "wait", ms: 10 }, context, expected),
+      { code: "browser.load_failed", text_key: "workbench.side-panel-browser.while-hold-page-step-wont-run-after-hand" });
     page.setControl({ mode: "person", work_id: null, activity: null });
     assert.notEqual(await driver.identity(context), seenBefore, "an observation from before the takeover is stale afterwards");
     await performSurface(driver, { what: "key", keys: ["Tab"] }, context);
@@ -538,7 +547,7 @@ test("the side panel browser shows and drives a real page, and the Assistant's d
     await page.navigate(`${site.origin}/`);
     await until(() => state, value => !!value && value.title === "侧栏测试页" && !value.loading, "the test page again");
     await driver.release?.(context);
-    await assert.rejects(observeSurface(blocking, "dom", context), /禁止/u);
+    await assert.rejects(observeSurface(blocking, "dom", context), { code: "actions.forbidden", text_key: "workbench.browser.error.site-blocked" });
   } finally {
     await browsers.close();
     site.server.close(); forbidden.server.close();
@@ -683,7 +692,8 @@ test("BL-101: delayed text approval types into the approved field or refuses; it
   });
   t.after(() => adapter.close());
   const owner = { project_id: "project", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", install_id: "test", actor_id: "person" };
-  const role = { role_id: "helper", workspace: "business" as const, execution: "operate" as const, prompts: [], host_tools: [] };
+  // The side panel is a grant its trusted caller gives the round.
+  const role = { role_id: "helper", execution: "operate" as const, prompts: [], host_tools: ["context-remaining"], side_panel: true as const };
   const fields = async () => JSON.parse(String(await page.evaluate("JSON.stringify(Object.fromEntries([...document.querySelectorAll('textarea,input')].map(el => [el.id + (el.dataset.gen ? '#' + el.dataset.gen : ''), el.value])))"))) as Record<string, string>;
   const focused = async () => String(await page.evaluate("(() => { const el = document.activeElement; return el && el !== document.body ? el.id + (el.dataset.gen ? '#' + el.dataset.gen : '') : 'body'; })()"));
 
@@ -691,18 +701,28 @@ test("BL-101: delayed text approval types into the approved field or refuses; it
     await page.navigate(`http://127.0.0.1:${address.port}/${name}`);
     await until(() => page.snapshot(), state => state.title === `BL101 ${name}` && !state.loading, `the ${name} page`);
     turn = 0; target = undefined;
-    const session = await adapter.createSession({ ...owner, workspace: "business", role_id: "helper", title: name });
-    const run = await adapter.start({ ...owner, session, workspace: "business", role_id: role.role_id, role, task: "Search.", budget: { max_turns: 10 } });
-    const seen = new Set<string>(), row = { focusAtCard: "", card: "", decision: "" };
+    const session = await adapter.createSession({ ...owner, role_id: "helper", title: name });
+    const run = await adapter.start({ ...owner, session, role_id: role.role_id, role, task: "Search.", budget: { max_turns: 10 } });
+    const seen = new Set<string>(), row = { focusAtCard: "", card: "", decision: "" as string | Error };
     const settled = () => adapter.read(run.ref).then(view => ["completed", "failed", "cancelled", "stopped"].includes(view.phase));
     for (let n = 0; n < 3000 && !await settled(); n++) {
       const review = queue.list(owner.project_id, "pending").find(item => !seen.has(item.review_id));
       if (!review) { await new Promise(resolve => setTimeout(resolve, 10)); continue; }
       seen.add(review.review_id);
       const decision = { review_id: review.review_id, version: review.reference.version, actor_id: "person" };
-      if (/Molis Work|输入文字/u.test(JSON.stringify(review.document))) {
+      const doc = review.document;
+      assert.equal(doc.kind, "tool-operation");
+      assert.equal(doc.tool, "surface-act");
+      const action = doc.fields.find(field => field.key === "action")?.value_text;
+      if (action?.some(word => typeof word !== "string" && "key" in word && word.key === "workbench.assistant-review.surface.browser.text")) {
         row.focusAtCard = await focused();
-        row.card = JSON.stringify(review.document);
+        const detail = doc.fields.find(field => field.key === "detail")?.value_text;
+        assert.ok(detail);
+        assert.ok(doc.summary_text?.some(word => typeof word !== "string" && "key" in word && word.key === "workbench.assistant-review.surface.browser.text"));
+        assert.deepEqual(detail, name === "no-focus"
+          ? [reviewText("workbench.assistant-review.surface.input-unreadable")]
+          : [reviewText("workbench.assistant-review.surface.input-in-field"), " ", "搜索", ":\n", "Molis Work"]);
+        row.card = readReviewWords(detail, word => "literal" in word ? word.literal : readWorkbenchRef(word, "zh"));
         if (name === "rerender-on-focus") {
           await until(focused, value => value === "q#2", "rerendered field to gain focus");
           row.focusAtCard = await focused();
@@ -718,45 +738,53 @@ test("BL-101: delayed text approval types into the approved field or refuses; it
         if (delay > 0) await new Promise(resolve => setTimeout(resolve, delay));
       }
       try { row.decision = (await queue.respond({ ...decision, decision: "approve" })).status; }
-      catch (error) { row.decision = (error as Error).message; await queue.respond({ ...decision, decision: "reject" }); }
+      catch (error) { assert.ok(error instanceof Error); row.decision = error; await queue.respond({ ...decision, decision: "reject" }); }
     }
     await until(settled, Boolean, `the ${name} round to settle`);
     return { ...row, fields: await fields() };
   };
 
+  const searchInput = readWorkbenchText("workbench.assistant-review.surface.input-in-field", "zh") + " 搜索:\nMolis Work";
   for (const delay of [0, 150]) {
     const plain = await scenario("plain", delay);
-    assert.equal(plain.focusAtCard, "q"); assert.match(plain.card, /在「搜索」里输入/u);
+    assert.equal(plain.focusAtCard, "q"); assert.equal(plain.card, searchInput);
     assert.equal(plain.decision, "approved"); assert.deepEqual(plain.fields, { q: "Molis Work", other: "" }, `delay ${delay}`);
   }
   const moved = await scenario("plain", 0, true);
-  assert.match(moved.card, /在「搜索」里输入/u);
-  assert.match(moved.decision, /输入焦点已变化/u, "a focus the person moved refuses the approval before any input");
+  assert.equal(moved.card, searchInput);
+  assert.ok(moved.decision instanceof ActionError);
+  assert.equal(moved.decision.code, "agent.review_not_permitted");
+  assert.equal(moved.decision.text_key, "workbench.prologue.error.focus-changed", "a focus the person moved refuses the approval before any input");
   assert.deepEqual(moved.fields, { q: "", other: "" });
 
   const swapped = await scenario("rerender-on-focus", 0);
-  assert.equal(swapped.focusAtCard, "q#2"); assert.match(swapped.card, /在「搜索」里输入/u);
+  assert.equal(swapped.focusAtCard, "q#2"); assert.equal(swapped.card, searchInput);
   assert.equal(swapped.decision, "approved"); assert.deepEqual(swapped.fields, { "q#2": "Molis Work", other: "" });
 
   const replaced = await scenario("late-rerender", 0);
-  assert.match(replaced.card, /在「搜索」里输入/u);
-  assert.match(replaced.decision, /无法核对原输入框/u, "a field replaced during the wait refuses instead of typing into nothing");
+  assert.equal(replaced.card, searchInput);
+  assert.ok(replaced.decision instanceof ActionError);
+  assert.equal(replaced.decision.code, "browser.load_failed");
+  assert.equal(replaced.decision.text_key, "workbench.computer.error.field", "a field replaced during the wait refuses instead of typing into nothing");
   assert.deepEqual(replaced.fields, { "q#2": "", other: "" });
 
   const none = await scenario("no-focus", 0);
   assert.equal(none.focusAtCard, "body");
-  assert.match(none.card, /输入内容或目标无法核对/u); assert.doesNotMatch(none.card, /在当前输入框里输入/u);
-  assert.doesNotMatch(none.decision, /^approved$/u, "a card without a focused field cannot be approved");
+  assert.equal(none.card, readWorkbenchText("workbench.assistant-review.surface.input-unreadable", "zh"));
+  assert.ok(!none.card.includes(readWorkbenchText("workbench.assistant-review.surface.input-in-current-field", "zh")));
+  assert.notEqual(none.decision, "approved", "a card without a focused field cannot be approved");
   assert.deepEqual(none.fields, { q: "", other: "" });
 });
 
-test("BROWERR-01/BROWERR-02: no installed browser refuses with its current code and original message", async () => {
+test("BROWERR-01/BROWERR-02: no installed browser refuses with its current code, an English message for developers, and the dictionary key of the person's sentence", async () => {
   const home = await mkdtemp(join(tmpdir(), "browser-no-engine-"));
   const browsers = new BrowserHost({ homeDirectory: home, locate: () => null });
   try {
+    // Decision 97: the sentence a person reads lives in the dictionary (`text_key`); the error's own message stays English.
     await assert.rejects(browsers.browser(), {
       code: "browser.not_found", kind: "invalid",
-      message: "没有找到可用的浏览器。请安装 Google Chrome（或 Chromium、Microsoft Edge），然后重试。",
+      message: "No supported Chrome-family browser found.",
+      text_key: "workbench.side-panel-browser.problem-not-found",
     });
   } finally {
     await browsers.close();

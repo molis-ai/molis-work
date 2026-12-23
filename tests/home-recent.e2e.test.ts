@@ -9,7 +9,7 @@ import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pluginPagesFor } from "../apps/local-host/dist/plugin-page-authority.js";
 import { MemoryService } from "@molis-ai/molis-work-service-memory";
-import { memoryActions, MEMORY_PERMISSIONS, MEMORY_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/memory";
+import { memoryActions, MEMORY_PERMISSIONS, MEMORY_PROVIDER_ID, type MemoryWriteResult } from "@molis-ai/molis-work-contracts/services/memory";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { installIdentity } from "@molis-ai/molis-work-plugin-runtime";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
@@ -21,6 +21,7 @@ test("BL-home-recent-coverage Home shows a completed Coding round at desktop and
   const endpoint = await loopbackModel(t, async () => cogniaModelResponse("本轮完成。"));
   const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["coding"], prepareHome: home => seedConfiguredModels(home, [{ provider_id: "fixture", model_id: "fixture" }], endpoint) });
   if (!b) return;
+  assert.ok(b.localHost);
   const project = b.projectId!, sessions = codingSessions(b.homeDirectory, project);
   const service = ensureSystemAgentService(b.localHost, b.homeDirectory); await service.ready;
   const adapter = service.agentHost.adapter("prologue");
@@ -28,13 +29,13 @@ test("BL-home-recent-coverage Home shows a completed Coding round at desktop and
   for (const [id, title, task] of [["recent-session", "首页最近验收", "打开并核实这一轮原文"], ["other-session", "另一个会话", "这是用来排除的会话"]] as const) {
     const at = new Date(Date.now() - 60_000).toISOString();
     await sessions.create(noEffect, { project_id: project, session_id: id, title, runtime_id: "prologue", at });
-    const session = await adapter.createSession({ ...owner, title, workspace: "none", role_id: "recent-fixture" });
+    const session = await adapter.createSession({ ...owner, title, role_id: "recent-fixture" });
     await sessions.setRuntimeSession(noEffect, project, id, session.session_id, at);
     // Simulate the host's accepted original. The model also sees context that must never be attributed to the person.
     const run = await adapter.start({ ...owner, session, task: `HOST_ONLY_CONTEXT\n${task}`,
       original_input: { input_id: `input-${id}`, text: task, written_by: "person", occurred_at: at },
-      workspace: "none", role_id: "recent-fixture", model_selection: { provider_id: "fixture", model_id: "fixture" },
-      role: { role_id: "recent-fixture", workspace: "none", execution: "read-only", prompts: [], host_tools: [] } });
+      role_id: "recent-fixture", model_selection: { provider_id: "fixture", model_id: "fixture" },
+      role: { role_id: "recent-fixture", execution: "read-only", prompts: [], host_tools: [] } });
     for (const deadline = Date.now() + 20_000;;) {
       const view = await adapter.read(run.ref);
       if (view.phase === "completed") { await sessions.setState(noEffect, project, id, "done", view.ended_at!); break; }
@@ -67,11 +68,12 @@ test("BL-home-recent-coverage Home shows a completed Coding round at desktop and
 test("two Home pages sharing a browser session each receive their own late project memory and open its settings", { timeout: 120_000 }, async t => {
   const b = await openGoalBrowser(t, "user", undefined, null);
   if (!b) return;
+  assert.ok(b.localHost);
   const project = b.projectId!;
   const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user" as const, project_id: project,
     principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [...MEMORY_PERMISSIONS] };
   const client = b.localHost.actionClient({ project_id: project, storage_key: b.databasePath });
-  const saved = await client.invoke(caller, memoryActions.write, { scope: "project", text: "项目总结先列结论" });
+  const saved = await client.invoke(caller, memoryActions.write, { scope: "project", text: "项目总结先列结论" }) as MemoryWriteResult;
   assert.ok(saved.memory);
   const entered = Promise.withResolvers<void>(), first = Promise.withResolvers<void>(), second = Promise.withResolvers<void>();
   let gate = first;

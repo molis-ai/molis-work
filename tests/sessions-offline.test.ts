@@ -1,10 +1,10 @@
+import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { projectDeletedHooksFor, homeStores } from "@molis-ai/molis-work-app-local-host";
-import { BUILTIN_PLUGIN_CATALOG } from "@molis-ai/molis-work-app-workbench";
 
 // SC-4 (specs/archive/repository-anti-corruption/slices/sc-4-sessions-offline.md): the Sessions plugin is gone; what is left is the
 // clean Home has no retired sessions directory, offline reader or registry exemption.
@@ -32,20 +32,19 @@ function productSources(): string[] {
 
 test("RAC-210 the Work package and every `sessions` plugin entry are gone", () => {
   assert.equal(existsSync(join(root, "plugins/native/work")), false);
-  const shipped = BUILTIN_PLUGIN_CATALOG.map(entry => entry.package_name);
+  const shipped = PAGE_REGISTRATIONS.map(entry => entry.package_name);
   assert.ok(shipped.includes("@molis-ai/molis-work-plugin-coding"));
   assert.equal(shipped.some(name => name.includes("sessions")), false);
   const frozen = text("tests/builtin-plugin-assembly-gate.test.ts");
   assert.doesNotMatch(frozen, /["']sessions["']/u, "the frozen assembly list no longer names sessions");
   assert.doesNotMatch(text("apps/local-host/src/project-plugins.ts"), /molis-work-plugin-work["']/u);
-  assert.doesNotMatch(text("apps/workbench/src/builtin-plugins.ts"), /plugin-work["']|workRegistration/u);
+  assert.doesNotMatch(text("apps/workbench/src/plugin-catalog.ts"), /plugin-work["']|workRegistration/u);
 });
 
 test("RAC-211 the private work context module keeps only Runtime context bindings", () => {
   const files = readdirSync(join(root, "modules/private-work-context/src")).sort();
   assert.deepEqual(files, [
-    "binding-errors.ts", "context-binding-references.ts", "context-bindings.ts", "index.ts", "project-binding-commands.ts",
-    "project-binding-validation.ts", "project-resolution.ts", "project-setup.ts", "project-suggestions.ts", "runtime-binding-records.ts", "runtime-context-module.ts",
+    "context-bindings.ts", "index.ts", "project-binding-commands.ts", "project-binding-validation.ts", "project-resolution.ts",
   ]);
   const contract = text("packages/contracts/src/modules/private-work-context.ts");
   assert.doesNotMatch(contract, /WorkSession|sessionErrors|PrivateWorkContextApplicationApi/u);
@@ -100,12 +99,16 @@ test("RAC-215 the Sessions routes are gone while workspace settings and Goal ter
 
 const EXTERNAL_SESSIONS_WORKBENCH_FILES = new Set([
   // Onboarding's source of the person's AI tool sessions reads them through the BL-177 surface (batch 35, SRB-09).
-  "apps/workbench/src/scripts/context-onboarding.ts",
-  "apps/workbench/src/scripts/context-onboarding-sessions.ts",
-  "apps/workbench/src/browser/sessions/api.ts",
+  "apps/workbench/src/browser/onboarding/actions.ts",
+  "apps/workbench/src/browser/onboarding/ask.ts",
+  "apps/workbench/src/browser/onboarding/flow.ts",
+  "apps/workbench/src/browser/onboarding/materials.ts",
+  "apps/workbench/src/browser/onboarding/selection.ts",
+  "apps/workbench/src/browser/onboarding/state.ts",
   "apps/workbench/src/browser/sessions/detail-view.ts",
-  "apps/workbench/src/scripts/client/assistant-materials.ts",
-  "apps/workbench/src/scripts/client/initialization.ts",
+  "apps/workbench/src/browser/sessions/detail-view.ts",
+  "apps/workbench/src/browser/assistant/materials.ts",
+  "apps/workbench/src/browser/shell/initialization.ts",
   "apps/workbench/src/sessions/ui.ts",
   // The Sessions surface's on-demand help words, rendered only by sessions/ui.ts above (batch 40, VUX-55).
   "apps/workbench/src/settings-help-topics.ts",
@@ -119,7 +122,7 @@ test("RAC-217 SRB-08 design-system and builtin plugin lists carry no retired ses
   const workbenchOffenders = productSources().map(path => relative(root, path))
     .filter(path => path.startsWith("apps/workbench/src/") && !EXTERNAL_SESSIONS_WORKBENCH_FILES.has(path) && listed.test(text(path)));
   assert.deepEqual(workbenchOffenders, []);
-  assert.doesNotMatch(text("apps/workbench/src/builtin-plugins.ts"), listed);
+  assert.doesNotMatch(text("apps/workbench/src/plugin-catalog.ts"), listed);
   assert.doesNotMatch(text("plugins/native/goals/src/canvas-styles.ts"), listed);
 });
 
@@ -127,6 +130,9 @@ test("RAC-219 the product documents say Sessions is offline and the redo is BL-1
   for (const path of ["PRODUCT.md", "docs/SSOT-MATRIX.md", "docs/system/HOME-DATA.md", "docs/system/GLOSSARY.md", "docs/product-operations/产品介绍.md"]) {
     const document = text(path);
     assert.match(document, /BL-177/u, `${path} points at the redo`);
-    assert.match(document, /下线|作废/u, `${path} says Sessions is offline`);
+    const offline = path === "docs/system/HOME-DATA.md" || path === "docs/system/GLOSSARY.md"
+      ? /\bSessions\b[^\n.]*\btaken offline\b/u
+      : /下线|作废/u;
+    assert.match(document, offline, `${path} says Sessions is offline`);
   }
 });

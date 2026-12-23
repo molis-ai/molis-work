@@ -2,7 +2,7 @@ import { isImageModelApiFormat } from "@molis-ai/molis-work-contracts/modules/mo
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PersonSettingDeclaration, PluginPersonSettingsClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ImageConnection } from "./contract.js";
-import { imagesErrors } from "./error.js";
+import { imagesErrors } from "./providers.js";
 
 /**
  * One image service as the person set it up: no key and no account (the person connects one on the platform's connection card, which
@@ -78,7 +78,7 @@ export class ImagesConnections {
       }),
       planDelete: id => edit(list => list.map(item => item.id === id ? { ...item, deleting: true as const } : item)),
       delete: id => edit(list => {
-        if (!list.some(item => item.id === id)) throw imagesErrors.not_found("找不到要删除的生图服务。");
+        if (!list.some(item => item.id === id)) throw imagesErrors.not_found("Image service to delete not found", { key: "images.error.service-not-found" });
         return list.filter(item => item.id !== id);
       }),
     });

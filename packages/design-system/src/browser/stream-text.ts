@@ -1,5 +1,5 @@
 import type { StreamTextOptions, StreamTextResult } from "@molis-ai/molis-work-plugin-sdk/page-globals";
-import { freshStart } from "../stream-text.js";
+import { freshStart } from "../micro-rules.js";
 
 /**
  * Put a streamed reply's latest HTML into its container (specs/visual-ui-experience §stream-rendering, VUX-14/15):
@@ -41,7 +41,15 @@ function remember(node: Node) {
 function finish(piece: HTMLElement) {
   const parent = piece.parentNode;
   if (!parent) return;
-  piece.replaceWith(...piece.childNodes);
+  // Moving a selected Text out of its reveal span collapses the selection.
+  // Restore its direction before normalize merges neighboring text nodes.
+  const selection = piece.ownerDocument.getSelection();
+  const anchor = selection?.anchorNode, focus = selection?.focusNode;
+  if (selection && anchor && focus && (piece.contains(anchor) || piece.contains(focus))) {
+    const { anchorOffset, focusOffset } = selection;
+    piece.replaceWith(...piece.childNodes);
+    if (anchor.isConnected && focus.isConnected) selection.setBaseAndExtent(anchor, anchorOffset, focus, focusOffset);
+  } else piece.replaceWith(...piece.childNodes);
   parent.normalize();
 }
 
@@ -113,11 +121,29 @@ function finishDirect(container: HTMLElement, parent: Node) {
   }
 }
 
-function patch(container: HTMLElement, parent: Node, incoming: Node[], shown: boolean, result: StreamTextResult, grow?: StreamTextOptions["grow"]) {
+function patch(container: HTMLElement, parent: Node, incoming: Node[], shown: boolean, result: StreamTextResult, grow?: StreamTextOptions["grow"], inside = 0, skip = 0) {
+  // The preceding piece can still be easing when the next packet arrives.
+  // Leave those spans alone on a pure text append. If a grapheme joined across
+  // the boundary, the regular patch below resegments it as one unit.
+  if (shown && !skip && incoming.length === 1 && incoming[0] instanceof Text && easing.get(container)?.some(piece => piece.parentNode === parent)) {
+    const value = incoming[0].data, before = parent.textContent ?? "";
+    if (value.startsWith(before) && freshStart(value, before.length, segments) === before.length
+        && [...parent.childNodes].every(node => node instanceof Text || (node instanceof HTMLElement && node.classList.contains("mw-fresh")))) {
+      if (value.length > before.length) {
+        const extra = document.createTextNode(value.slice(before.length));
+        parent.appendChild(extra);
+        result.fresh += reveal(container, extra, 0);
+      }
+      return;
+    }
+  }
   finishDirect(container, parent);
-  const current = [...parent.childNodes];
+  const current: ChildNode[] = [];
+  const children = parent.childNodes;
+  for (let index = skip; index < children.length; index++) current.push(children[index]!);
+  result.kept += skip;
   let same = 0;
-  while (same < incoming.length && same < current.length && sources.get(current[same]!)?.html === sourceOf(incoming[same]!).html) {
+  while (!inside && same < incoming.length && same < current.length && sources.get(current[same]!)?.html === sourceOf(incoming[same]!).html) {
     same += 1;
   }
   result.kept += same;
@@ -128,8 +154,17 @@ function patch(container: HTMLElement, parent: Node, incoming: Node[], shown: bo
   const descend = old instanceof Element && next instanceof Element && !old.matches(WHOLE) && was?.shell != null && was.shell === sourceOf(next).shell;
   if (descend) {
     // Only finish in-flight reveals inside the branch being modified; keep untouched blocks smoothly easing.
+    // A partial wrapper is never a source for equality with a later full reply.
+    const source = sourceOf(next);
+    sources.set(old, inside ? { ...source, html: "" } : source);
+    patch(container, old, [...next.childNodes], shown, result, grow, 0, inside);
+    same += 1;
+  } else if (old instanceof Text && next instanceof Text && next.textContent?.startsWith(old.textContent ?? "")) {
+    // Extending the existing Text preserves a selection in the open paragraph.
+    const at = old.length;
     sources.set(old, sourceOf(next));
-    patch(container, old, [...next.childNodes], shown, result, grow);
+    old.appendData(next.data.slice(at));
+    if (shown) result.fresh += reveal(container, old, freshStart(next.data, at, segments));
     same += 1;
   } else if (grow && old instanceof Element && next instanceof Element && old.tagName === next.tagName && was) {
     // Read before the owner may move the children of `next` over.
@@ -140,6 +175,9 @@ function patch(container: HTMLElement, parent: Node, incoming: Node[], shown: bo
       same += 1;
     }
   }
+  // A delimiter closed inside a paragraph. Never replay the letters just
+  // because one text node became a link, emphasis or inline code.
+  const rewritten = old instanceof Text && incoming.slice(first).some(node => node instanceof Element);
   for (const node of current.slice(same)) {
     finishInside(container, node);
     node.remove();
@@ -148,7 +186,7 @@ function patch(container: HTMLElement, parent: Node, incoming: Node[], shown: bo
     remember(node);
     parent.appendChild(node);
     result.replaced += 1;
-    if (!shown) {
+    if (!shown || rewritten) {
       return;
     }
     // The first node that differs grew if its text only went on; any later one is new from its first character.
@@ -160,7 +198,7 @@ function patch(container: HTMLElement, parent: Node, incoming: Node[], shown: bo
   });
 }
 
-function applyStreamPatch(container: HTMLElement, html: string, shown: boolean, grow?: StreamTextOptions["grow"]): StreamTextResult {
+function applyStreamPatch(container: HTMLElement, html: string, shown: boolean, grow?: StreamTextOptions["grow"], stable?: StreamTextOptions["stable"]): StreamTextResult {
   if (!shown) {
     // Final update, redraw, or reduced motion finishes every in-flight reveal immediately.
     for (const piece of easing.get(container) ?? []) {
@@ -169,13 +207,18 @@ function applyStreamPatch(container: HTMLElement, html: string, shown: boolean, 
     easing.delete(container);
   }
   const template = document.createElement("template");
-  template.innerHTML = html;
+  const wrapper = container.firstChild;
+  // A changed outer element requires the entire source, including the sealed paragraphs.
+  const tail = stable && stable.keep > 0 && stable.open > 0 && stable.open <= stable.from && stable.from <= html.length
+    && wrapper instanceof Element && !wrapper.nextSibling && wrapper.childNodes.length >= stable.keep
+    && !wrapper.matches(WHOLE) && sources.get(wrapper)?.shell?.startsWith(html.slice(0, stable.open));
+  template.innerHTML = tail ? html.slice(0, stable.open) + html.slice(stable.from) : html;
   const result = { kept: 0, replaced: 0, fresh: 0, grown: 0 };
-  patch(container, container, [...template.content.childNodes], shown, result, grow);
+  patch(container, container, [...template.content.childNodes], shown, result, grow, tail ? stable.keep : 0);
   return result;
 }
 
-function molisStreamText(container: HTMLElement, html: string, { reveal: show = false, pace = false, grow }: StreamTextOptions = {}): StreamTextResult {
+function molisStreamText(container: HTMLElement, html: string, { reveal: show = false, pace = false, grow, stable }: StreamTextOptions = {}): StreamTextResult {
   if (show) {
     container.dataset.streamed = "";
   }
@@ -201,7 +244,7 @@ function molisStreamText(container: HTMLElement, html: string, { reveal: show = 
     cancelAnimationFrame(pending.frame);
     queued.delete(container);
   }
-  return applyStreamPatch(container, html, shown, grow);
+  return applyStreamPatch(container, html, shown, grow, pending ? undefined : stable);
 }
 
 window.molisStreamText ??= molisStreamText;

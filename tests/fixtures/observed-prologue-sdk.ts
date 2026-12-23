@@ -18,9 +18,11 @@ if (observing) {
   const sdkPath = createRequire(import.meta.resolve("@molis-ai/molis-work-service-agent-host")).resolve("@prologue/sdk");
   const sdk = await import(sdkPath);
   async function createRuntime(options: SdkConfig) {
-    runtime = await sdk.createRuntime(maxToolTimeout === undefined ? options : {
+    const actual = await sdk.createRuntime(maxToolTimeout === undefined ? options : {
       ...options, config: { ...options.config, tool: { ...options.config.tool, maxTimeoutMs: maxToolTimeout } },
     });
+    // The SDK freezes its public ports. Give the observed process its own replaceable stage method.
+    runtime = Object.create(actual, { resources: { value: { ...actual.resources } } });
     return runtime;
   }
   const replacement = { cache: true, exports: { ...sdk, createRuntime } };

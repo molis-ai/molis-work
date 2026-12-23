@@ -29,20 +29,28 @@ function pageHtml(): string {
 <script>
 ${embed(pageTextScriptForPacks("zh", packs))}
 ${embed(MICRO_INTERACTION_CLIENT_SCRIPT)}
+const catalog = {
+  subjects: [],
+  destinations: [{ destination_id: "agent.mcp", kind: "mcp", title: "Agent", when: "", configure_at: "", effect: "", subject_kinds: [], option_ids: ["action.notes"] }],
+  options: [{ option_id: "action.notes", destination_id: "agent.mcp", title: "读取笔记", source: "plugin",
+    plugin_id: "notes", plugin_title: "项目笔记", subject_kinds: [], clickable: true,
+    action_ref: { capability_id: "notes.read", provider_id: "notes-install" } }]
+};
 var records = {
-  "fn-1": { id: "fn-1", name: "旧名称", function_key: "old_key", instructions: "旧说明",  primitive: "choice", criteria: [{ key: "yes", description: "是" }, { key: "no", description: "否" }], updated_at: "t0", scene_id: null, subject_kinds: [], scene_map: {}, samples: [], last_preview: null },
-  "fn-2": { id: "fn-2", name: "另一条", function_key: "other_key", instructions: "另一说明",  primitive: "choice", criteria: [{ key: "yes", description: "是" }, { key: "no", description: "否" }], updated_at: "t0", scene_id: null, subject_kinds: [], scene_map: {}, samples: [], last_preview: null }
+  "fn-1": { id: "fn-1", name: "旧名称", function_key: "old_key", instructions: "旧说明",  primitive: "choice", criteria: [{ key: "yes", description: "是" }, { key: "no", description: "否" }], updated_at: "t0", use_id: "agent.mcp", subject_kinds: [], option_map: {},
+    action_map: { yes: { provider_id: "notes-install", capability_id: "notes.read" } }, samples: [], last_preview: null },
+  "fn-2": { id: "fn-2", name: "另一条", function_key: "other_key", instructions: "另一说明",  primitive: "choice", criteria: [{ key: "yes", description: "是" }, { key: "no", description: "否" }], updated_at: "t0", use_id: null, subject_kinds: [], option_map: {}, samples: [], last_preview: null }
 };
 window.__posts = [];
 window.__delay = null;
 window.__handle = async (method, path, body) => {
-  if (method === "GET" && path === "/api/functions/catalog") return { status: 200, body: { catalog: { subjects: [], destinations: [], options: [] } } };
+  if (method === "GET" && path === "/api/functions/catalog") return { status: 200, body: { catalog } };
   if (method === "GET" && path === "/api/functions") return { status: 200, body: { functions: Object.values(records) } };
   const one = path.match(/^\\/api\\/functions\\/([^/]+)$/);
   if (method === "GET" && one && records[decodeURIComponent(one[1])]) return { status: 200, body: { function: records[decodeURIComponent(one[1])] } };
   if (method === "POST" && path === "/api/functions") {
     window.__posts.push({ path, body });
-    const created = { id: "fn-created-" + window.__posts.length, name: body.primitive, function_key: body.primitive + window.__posts.length, instructions: "",  primitive: body.primitive, criteria: body.primitive === "score" ? [{ endpoint: "low" }, { endpoint: "high" }] : body.primitive === "noul" ? { true_description: "", false_description: "" } : [{ key: "yes", description: "" }, { key: "no", description: "" }], updated_at: "t-created", scene_id: null, subject_kinds: [], scene_map: {}, samples: [], last_preview: null };
+    const created = { id: "fn-created-" + window.__posts.length, name: body.primitive, function_key: body.primitive + window.__posts.length, instructions: "",  primitive: body.primitive, criteria: body.primitive === "score" ? [{ endpoint: "low" }, { endpoint: "high" }] : body.primitive === "noul" ? { true_description: "", false_description: "" } : [{ key: "yes", description: "" }, { key: "no", description: "" }], updated_at: "t-created", use_id: null, subject_kinds: [], option_map: {}, samples: [], last_preview: null };
     records[created.id] = created;
     return { status: 200, body: { function: created } };
   }
@@ -187,6 +195,12 @@ test("failed rule saves keep the typed fields, a trial runs once at a time, swit
   const saveSettled = (name: string, statusKey: string) => `window.__posts.at(-1)?.body.name === ${JSON.stringify(name)} && document.querySelector('[data-functions-save-status]').textContent === globalThis.t.text(${JSON.stringify(statusKey)})`;
   await evaluate("window.__clickRow('fn-1')");
   await waitFor(opened("fn-1", "旧名称"));
+  assert.deepEqual(await evaluate(`(() => {
+    const selected = document.querySelector('[data-map-key="yes"]').selectedOptions[0];
+    return { label: selected.textContent, ref: JSON.parse(selected.value), disabled: selected.disabled };
+  })()`), {
+    label: "读取笔记 · 项目笔记", ref: { capability_id: "notes.read", provider_id: "notes-install" }, disabled: false,
+  }, "the saved recommendation selects the provider's action without a version suffix");
   assert.equal(await evaluate("window.__type('name', '')"), "");
   await waitFor(saveSettled("", "workbench.client-records.not-saved-fix-issue-retry") + " && !document.querySelector('[data-functions-note]').hidden");
   const kept = await evaluate<any>("window.__read()");

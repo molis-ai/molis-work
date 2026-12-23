@@ -1,5 +1,6 @@
-import { listArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { materialLabel } from "../../material-labels.js";
+import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { svgIcon } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { materialLabels } from "../../words.js";
 import type { CodingRound } from "../../rounds.js";
 import { el } from "../dom.js";
 import type { Page } from "./page.js";
@@ -11,7 +12,7 @@ const MATERIAL_HEAD = "Untrusted context data.";
 /** The one-line summary of a folded turn: its mark and its words. */
 function summaryOf(icon: string, label: string, truncated = false): HTMLElement {
   const summary = el("summary");
-  summary.innerHTML = `<svg aria-hidden="true"><use href="#icon-${icon}"></use></svg>`;
+  summary.innerHTML = svgIcon(icon);
   summary.append(document.createTextNode(label));
   if (truncated) summary.append(" ", uiText.text("coding.timeline.truncated"));
   return summary;
@@ -19,8 +20,9 @@ function summaryOf(icon: string, label: string, truncated = false): HTMLElement 
 
 /**
  * The opening of a round Coding put together reads as the person's request; what Coding put around it (the digest of
- * earlier rounds, a continuation's facts, the files named with @) stays one click away. Which parts there are comes
- * from the round's record, never from finding the headings in the text (rounds.ts, decision 90).
+ * earlier rounds, that it goes on from a stop) stays one click away. Which parts there are comes from the round's record, never
+ * from finding the headings in the text (rounds.ts, decision 90). The files, folders and definitions named with @ are the
+ * round's picks, each drawn as the material it is (`foldMaterial`).
  */
 function foldOpening(node: HTMLElement, round: CodingRound) {
   node.replaceChildren();
@@ -38,12 +40,6 @@ function foldOpening(node: HTMLElement, round: CodingRound) {
     details.append(summaryOf("play", title), el("pre", round.request, "coding-continuation-facts"));
     node.append(details);
   } else node.append(el("div", round.request, "coding-turn-own"));
-  if (round.mentions) {
-    const { files, folders } = round.mentions, details = el("details", "", "coding-digest");
-    const what = listArg([files ? uiText.text("coding.turn.attached-files", { count: files }) : "", folders ? uiText.text("coding.turn.attached-folders", { count: folders }) : ""].filter(Boolean));
-    details.append(summaryOf("paperclip", uiText.text("coding.turn.attached", { what })), el("pre", round.mentions.paths?.join("\n") ?? ""));
-    node.append(details);
-  }
 }
 
 /** Material the runtime handed the model arrives wrapped as reference data; it reads as one line naming the material. */
@@ -53,7 +49,7 @@ function foldMaterial(node: HTMLElement, run: Pick<RunView, "frozen" | "turns">,
   const entries = run.turns.filter(one => one !== opening && one.kind === "user" && !one.steer && one.text.startsWith(MATERIAL_HEAD));
   const titles = run.frozen.text_materials;
   const material = entries.length === titles.length && titles[entries.indexOf(turn)];
-  const name = material && materialLabel(material);
+  const name = material && materialLabels(titles)[titles.indexOf(material)];
   node.classList.add("is-material");
   node.replaceChildren(el("span", name ? uiText.text("coding.turn.material-named", { name }) : uiText.text("coding.turn.material")));
 }
@@ -62,7 +58,7 @@ function foldMaterial(node: HTMLElement, run: Pick<RunView, "frozen" | "turns">,
 export function foldTurn(_page: Page, node: HTMLElement, turn: TurnView, run: Pick<RunView, "turns" | "round" | "frozen">) {
   if (turn.kind !== "user") return;
   const round = run.round, opening = run.turns.find(one => one.kind === "user" && !one.steer) === turn;
-  if (opening && round && !round.writers && (round.digest || round.continues || round.resumes || round.mentions)) foldOpening(node, round);
+  if (opening && round && !round.writers && (round.digest || round.continues || round.resumes)) foldOpening(node, round);
   else if (opening && !turn.text) node.replaceChildren(el("p", uiText.text("coding.turn.request-unavailable")));
   else if (!opening && !turn.steer && turn.text.startsWith(MATERIAL_HEAD)) foldMaterial(node, run, turn);
   if (opening && round?.title_draft_reply !== undefined) {

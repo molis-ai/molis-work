@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginOwnerFilesClient, PluginOwnerFilesWriter } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { openShelfStore } from "@molis-ai/molis-work-module-shelf";
+import { openShelfService } from "@molis-ai/molis-work-module-shelf";
 import { SHELF_ACTION_PERMISSIONS, SHELF_OWNER_FILES, SHELF_PLUGIN_ID, shelfActions } from "@molis-ai/molis-work-module-shelf/surface";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
@@ -28,15 +28,13 @@ async function withHome<T>(run: (home: string, root: string) => Promise<T>): Pro
   finally { rmSync(home, { recursive: true, force: true }); }
 }
 
-const linesOf = (bytes: string | Buffer): string[] => String(bytes).split("\n").filter(Boolean).map(line => (JSON.parse(line) as { message: string }).message);
-
-test("PG-026-S1-1 Shelf declares its catalog, copies and jobs, and nothing else", () => {
+test("PG-026-S1-1 Shelf declares its catalog, its copies and the former job folder it empties, and nothing else", () => {
   assert.deepEqual(SHELF_OWNER_FILES.entries, [
     { name: "catalog.json", kind: "file" }, { name: "files", kind: "directory" }, { name: "jobs", kind: "directory" },
   ]);
 });
 
-test("PG-026-S1-7 a real job writes its events through the client, and the catalog keeps every row of work started together", async () => {
+test("PG-026-S1-7 the catalog keeps every row of work started together, and a run writes only its result", async () => {
   await withHome(async (home, root) => {
     const store = openTestShelfStore(home, {}, shelfTestAi());
     const [one, two] = await Promise.all([
@@ -53,10 +51,9 @@ test("PG-026-S1-7 a real job writes its events through the client, and the catal
     assert.equal(snapshot.clipboard.length, 2, "two clipboard rows added together are both kept");
     assert.equal(snapshot.results.length, 2, "two jobs finished together leave two results");
     assert.equal(snapshot.running_jobs.length, 0);
-    for (const outcome of [first, second]) {
-      const events = linesOf(readFileSync(join(root, "jobs", outcome.job.job_id, "events.jsonl"), "utf8"));
-      assert.deepEqual(events, ["复制到只读 input/", "写入 output/"]);
-    }
+    const items = [...snapshot.materials, first.result!, second.result!].map(item => item.item_id).sort();
+    assert.deepEqual(readdirSync(root).sort(), ["catalog.json", "files"]);
+    assert.deepEqual(readdirSync(join(root, "files")).sort(), items, "one folder for each row and none besides");
   });
 });
 
@@ -115,10 +112,10 @@ test("PG-026-S1-9 a cancel decides on the run's row as its write finds it: a run
     const host = openTestShelfFiles(home);
     let open!: () => void;
     const turn = new Promise<void>(resolve => { open = resolve; });
-    const files: PluginOwnerFilesClient = { rootPath: () => host.rootPath(), stat: relative => host.stat(relative), read: relative => host.read(relative), list: relative => host.list(relative),
+    const files: PluginOwnerFilesClient = { rootPath: () => host.rootPath(), stat: relative => host.stat(relative), read: relative => host.read(relative), open: relative => host.open(relative), list: relative => host.list(relative),
       write: <Result>(run: (writer: PluginOwnerFilesWriter) => Result | PromiseLike<Result>) => turn.then(() => host.write(run)) };
     await host.write(writer => writer.replaceFileAtomic("catalog.json", running));
-    const cancelling = openShelfStore(root, files).cancelJob(jobId);
+    const cancelling = openShelfService(root, files).cancelJob(jobId);
     // The run finishes after the cancel read its row and before the cancel's write lands.
     await host.write(writer => writer.replaceFileAtomic("catalog.json", finished));
     open();
@@ -152,7 +149,7 @@ test("PG-026-S2-2 the Home instance captures a page on this machine through the 
     `https://localhost:${port}/page`, `${origin}/api/settings/models`]) {
     const copy = await shelve(url);
     assert.ok(copy.includes(url), `${url} keeps its link`);
-    assert.match(copy, /没有抓到正文/, `${url} has no body`);
+    assert.match(copy, /No body text was captured|没有抓到正文/, `${url} has no body`);
   }
   assert.equal(hits.length, 2, "none of them reached the page server");
 });

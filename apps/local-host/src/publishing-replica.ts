@@ -32,8 +32,8 @@ CREATE TRIGGER IF NOT EXISTS push_reference_versions_changed AFTER UPDATE ON pus
 interface Extras { readonly envelope?: Record<string, unknown>; readonly versions?: Record<string, Record<string, unknown>> }
 interface Received { readonly row: PublishingRow; readonly versions: PublishingRow[]; readonly extras: Extras }
 
-const invalid = () => new ActionError("actions.input_invalid", "发布记录的同步内容与原空间不符");
-const collision = () => new ActionError("actions.conflict", "同一个已发布版本在两台设备上的内容不一样，原件已保留");
+const invalid = () => new ActionError("actions.input_invalid", "Publication record does not match its source space", { text_key: "common.error.invalid" });
+const collision = () => new ActionError("actions.conflict", "Published version content differs across devices", { text_key: "workbench.publishing.error.version-conflict" });
 const text = (value: unknown): value is string => typeof value === "string" && value.length > 0;
 const time = (value: unknown) => text(value) && Number.isFinite(Date.parse(value));
 const earliest = (...times: readonly PublishingRow[string][]) => times.filter(item => item !== null).sort()[0] ?? null;

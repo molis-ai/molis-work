@@ -104,6 +104,24 @@ test("SLIM-20 K1 author checks and packing report the same notes and preserve th
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });
 
+test("129-6 ④a the CLI packs the pages' stylesheet client.css as written, and refuses an empty or non-UTF-8 one by name", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "molis-work-author-sheet-"));
+  try {
+    writeFileSync(join(directory, "manifest.json"), JSON.stringify({ ...manifest(), entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }] }));
+    writeFileSync(join(directory, "index.mjs"), "export default {};\n");
+    const sheet = "/* the page */\n.notes { color: red; }\n";
+    writeFileSync(join(directory, "client.css"), sheet);
+    const packed = await packPluginProject(directory, join(directory, "bundle.json"));
+    const file = packed.payload.files.find(item => item.path === "client.css");
+    assert.equal(file && Buffer.from(file.content_base64, "base64").toString(), sheet, "packed as written, at its path in the package");
+    for (const [bytes, key] of [[Buffer.alloc(0), "workbench.plugin-cli.error.empty-file"], [Buffer.from([0x2e, 0x61, 0xff, 0x7b, 0x7d]), "workbench.plugin-cli.error.utf-8"]] as const) {
+      writeFileSync(join(directory, "client.css"), bytes);
+      await assert.rejects(packPluginProject(directory, join(directory, "refused-" + key + ".json")), (error: unknown) =>
+        error instanceof ActionError && error.code === "plugin.package_invalid" && error.text_key === key && error.text_args?.file === "client.css");
+    }
+  } finally { rmSync(directory, { recursive: true, force: true }); }
+});
+
 test("wire Manifest rejects missing shapes, invalid permissions and incompatible Artifact declarations", () => {
   for (const input of [null, [], { ...manifest(), publisher: null },
     { ...manifest(), capabilities: { provides: [false] } },
@@ -169,15 +187,19 @@ test("standalone Plugin CLI refuses dev and install with plugin.host_required an
     const state = join(directory, "state");
     for (const run of [invoke("dev", directory, "--state", state), invoke("dev", directory, "--state", state, "--locale", "en")]) {
       assert.equal(run.status, 1, run.stderr);
-      const refusal = JSON.parse(run.stderr) as { code: string; message: string };
+      const refusal = JSON.parse(run.stderr);
       assert.equal(refusal.code, "plugin.host_required");
-      assert.match(refusal.message, /molis-work plugin dev/);
+      assert.equal(refusal.text_key, "workbench.plugin-cli.error.app-command");
+      assert.deepEqual(refusal.text_args, { command: "molis-work plugin dev" });
       assert.equal(run.stdout, "");
     }
     assert.equal(existsSync(state), false, "the refusal comes before any state directory is made");
     const install = invoke("install", join(directory, "manifest.json"), "project-1");
     assert.equal(install.status, 1);
-    assert.equal(JSON.parse(install.stderr).code, "plugin.host_required");
+    const refused = JSON.parse(install.stderr);
+    assert.equal(refused.code, "plugin.host_required");
+    assert.equal(refused.text_key, "workbench.plugin-cli.error.app-command");
+    assert.deepEqual(refused.text_args, { command: "molis-work plugin install" });
     const help = invoke("--help");
     assert.equal(help.status, 0);
     assert.match(help.stdout, /^  molis-work-plugin pack /m);
@@ -281,7 +303,7 @@ test("P1-14 plugin-cli declares esbuild dependency, blocks private @molis-ai/* &
   writeFileSync(join(pluginDir, "index.mjs"), 'import "@molis-ai/molis-work-storage"; export default {};\n');
   await assert.rejects(
     () => packPluginProject(pluginDir, join(work, "private-pkg.bundle.json")),
-    (error: unknown) => error instanceof ActionError && error.code === "plugin.package_invalid" && /禁止引入非公开平台包|@molis-ai\/molis-work-storage/.test(error.message),
+    (error: unknown) => error instanceof ActionError && error.code === "plugin.package_invalid" && error.text_key === "workbench.plugin-cli.error.private-package" && error.text_args?.name === "@molis-ai/molis-work-storage",
   );
 
   // 2. Transitive relative import escaping plugin root is rejected.
@@ -289,7 +311,7 @@ test("P1-14 plugin-cli declares esbuild dependency, blocks private @molis-ai/* &
   writeFileSync(join(pluginDir, "index.mjs"), 'import { secret } from "./helper.mjs"; export default { secret };\n');
   await assert.rejects(
     () => packPluginProject(pluginDir, join(work, "transitive-escape.bundle.json")),
-    (error: unknown) => error instanceof ActionError && error.code === "plugin.package_invalid" && /超出插件目录|插件目录之外/.test(error.message),
+    (error: unknown) => error instanceof ActionError && error.code === "plugin.package_invalid" && error.text_key === "workbench.plugin-cli.error.outside-project" && error.text_args?.file === "../../outside.mjs",
   );
 
   // 3. Symlink inside plugin dir pointing outside plugin root is rejected.
@@ -297,7 +319,7 @@ test("P1-14 plugin-cli declares esbuild dependency, blocks private @molis-ai/* &
   writeFileSync(join(pluginDir, "index.mjs"), 'import { secret } from "./linked.mjs"; export default { secret };\n');
   await assert.rejects(
     () => packPluginProject(pluginDir, join(work, "symlink-escape.bundle.json")),
-    (error: unknown) => error instanceof ActionError && error.code === "plugin.package_invalid" && /超出插件目录|插件目录之外/.test(error.message),
+    (error: unknown) => error instanceof ActionError && error.code === "plugin.package_invalid" && error.text_key === "workbench.plugin-cli.error.outside-project" && error.text_args?.file === "./linked.mjs",
   );
 
   // 3b. Symlinked subpath planted under plugin node_modules/@molis-ai/molis-work-plugin-sdk pointing outside plugin root is rejected.
@@ -352,10 +374,10 @@ test("P1-14 plugin-cli declares esbuild dependency, blocks private @molis-ai/* &
           uninstalled_at: null,
           retain_private_data: true,
         },
-        health: { ok: true, status: "healthy", checked_at: new Date(0).toISOString() },
-        poll: { ok: true, emitted_artifacts: 0, polled_at: new Date(0).toISOString() },
+        health: { ok: true, status: "connected", message: "ok" },
+        poll: { ok: true, mode: "fixture", events: [], cursor_after: null },
         artifacts: [],
-        rendered_ui: [],
+        locale: null, pages: [],
       }),
       install: async () => ({}),
     },

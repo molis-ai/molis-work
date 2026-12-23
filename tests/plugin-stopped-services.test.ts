@@ -7,7 +7,8 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginHostServices, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { captureHostLog, DEMO_PROJECT_ID, LocalProjectDatabase, PluginHostExecutor, seedDemoBoard, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, LocalProjectDatabase, PluginHostExecutor, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-host-base";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { inertAfterStop, PluginRuntime, StoppedServiceCalls, type StoppedServiceCall } from "@molis-ai/molis-work-plugin-runtime";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
@@ -48,7 +49,7 @@ function stopProbe(name: string) {
     ui: { contributions: [view.contribution_id], views: [{ view_id: "list", slot: "navigator", title: "列表" }] }, actions: [touch] },
   async start(context) {
     const activation = contexts.push(context);
-    return { views: [{ descriptor: view, render: () => "<p>列表</p>" }],
+    return { views: [{ descriptor: view }],
       actions: [{ ...touch, async handle() { ran.push(activation); return on.touch ? on.touch(context.services!, activation) : "touched"; } }] };
   },
   async stop(context) {

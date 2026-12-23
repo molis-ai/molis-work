@@ -7,8 +7,20 @@ import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/a
  * on the request's history. Everything here reads letters; nothing touches storage or the Host.
  */
 import type { AgentMessageAttachment, AgentSessionMessage } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { DELEGATION_STATE_KEY, type DelegationState } from "./cooperation.js";
 import { type CodingText, codingText } from "./words.js";
+
+/**
+ * Sessions working together: who executes and who writes.
+ * Received is not delivered, delivered is not accepted, accepted is not done: each step has its own receipt.
+ */
+export type DelegationState = "received" | "delivered" | "accepted" | "committing" | "completed" | "rejected" | "cancelled" | "failed";
+export const DELEGATION_ENDED: readonly DelegationState[] = ["completed", "rejected", "cancelled", "failed"];
+/** Each state's stable key; the words are in Coding's dictionary, in the language of the page that asked. */
+export const DELEGATION_STATE_KEY: Record<DelegationState, string> = {
+  received: "coding.delegation-state.received", delivered: "coding.delegation-state.delivered", accepted: "coding.delegation-state.accepted",
+  committing: "coding.delegation-state.committing", completed: "coding.delegation-state.completed", rejected: "coding.delegation-state.rejected",
+  cancelled: "coding.delegation-state.cancelled", failed: "coding.delegation-state.failed",
+};
 
 export const isDelegation = (letter: AgentSessionMessage) => letter.audience === "people" && letter.kind === "request";
 export const letterBody = (letter: AgentSessionMessage): Record<string, unknown> => {

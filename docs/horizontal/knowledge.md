@@ -1,13 +1,23 @@
 # Knowledge
 
-**白话：** 项目里的任何 Agent 用同一组动作找资料、按分节读原文；资料还是各插件的，这里只指路和代读。
+**In plain words:** any Agent in a project uses the same set of actions to find material and read the original by section. The material still belongs to the plugins; this service only points the way and reads on the Agent's behalf.
 
-**类别：** 平台产品服务（[系统架构 §3](../system/ARCHITECTURE.md)）。资料目录由插件已声明的搜索来源合成，正文总向所属插件读。位置在 `horizontal/knowledge`。
+**Category:** a platform product service ([System Architecture §3](../system/ARCHITECTURE.md)). The material catalog is composed from the search sources that plugins have declared, and the body is always read from the owning plugin. The location is `horizontal/knowledge`.
 
-**提供：** 系统动作 `knowledge.list`（按来源列出卡片，可带 `related_to` 按相关排）、`knowledge.search`（卡片；每个词都有的不够时补上只有部分词的，标 `related`）、`knowledge.outline`（分节树与每节一句摘要）、`knowledge.read`（原文一段：按节连同子节、按行或按位置）、`knowledge.grep`（逐行查字面文字与备选词，范围是点名的资料、工作目录的路径模式或全项目，可只给哪几份有；只点名一份时用 `from_line` 接着上次的 `next_line` 找）、`knowledge.glob`（按路径模式找项目工作目录里的文件，经宿主的工作目录读取、以调用者的授权）、`knowledge.locate`（项目的文字模型读取调用方点名资料的分节树，按标题和摘要选节。调用方可用 `max_data_chars` 指定本次材料预算，`omitted` 报告预算外的整节数。省略预算会提供完整分节树），提供方 `system.knowledge`，权限 `knowledge:read`；受众是 `user`、`agent`、`workflow`、`mcp`、`plugin`：插件要调，直接经 `services.actions.invoke`（能不能调只问统一权限服务），并在 `permissions` 里声明 `knowledge:read`（样例：`plugins/native/coding/src/manifest.ts`），插件这样读到的是项目所有者的授权范围，回执仍记在插件这次调用名下；本人管理用的 `knowledge.cards`、`knowledge.card.edit`、`knowledge.card.exclude`、`knowledge.organize`（只对 user，权限 `knowledge:manage`）。后台按资料的版本用项目的文字模型整理卡片与大纲（提示词 `knowledge.organize`），每个项目每天有额度。
+**Provides:** the system actions below. The provider is `system.knowledge` and the permission is `knowledge:read`. The audiences are `user`, `agent`, `workflow`, `mcp` and `plugin`.
 
-**技术状态：** Home 的 `home/home.db`（`knowledge_*` 三张表）：每份资料一张卡片（模型写的与人改的字段分开记）、每天的整理用量、读原文的使用记录（`knowledge.receipts`，30 天）。卡片自己的字（标题、简介、关键词、分节摘要）的全文索引在可重建的 `search/search.db`，与系统搜索同一分词，从 `home.db` 的卡片重填。不保存正文。长资料用原调用方的权限把主人的 `next_cursor` 逐页传回，读到同一修订的文本末尾；Agent 的一轮（宿主给的 `call_id`）最多拿 6 万字原文，用完返回 `round_chars_left: 0` 与剩余量。
+- `knowledge.list`: lists cards by source; may carry `related_to` to rank by relevance.
+- `knowledge.search`: searches cards. When results that contain every word are not enough, it adds those that contain only some of the words and marks them `related`.
+- `knowledge.outline`: the section tree with a one-sentence summary for each section.
+- `knowledge.read`: one stretch of the original, by section together with its subsections, by line or by position.
+- `knowledge.grep`: searches line by line for literal text and alternative words. The range is the named material, a path pattern in the working folder, or the whole project; it may report only which files have a match. When only one file is named, `from_line` continues from the last `next_line`.
+- `knowledge.glob`: finds files in the project's working folder by path pattern. It reads through the Host's working folder, under the caller's authorization.
+- `knowledge.locate`: the project's text model reads the section tree of the material the caller named, and picks sections by title and summary. The caller may use `max_data_chars` to set this call's material budget, and `omitted` reports the number of whole sections beyond the budget. If the budget is left out, the full section tree is given.
 
-**不拥有：** 插件的表与正文、搜索索引（`horizontal/search`）、权限授予、模型调用。
+A plugin that wants to call these goes directly through `services.actions.invoke` (whether it may call is decided only by the Unified Permission Service) and declares `knowledge:read` in `permissions` (sample: `plugins/native/coding/src/manifest.ts`). What the plugin reads this way is within the project owner's authorization, and the receipt is still recorded under the plugin's own call. For the person's own management there are `knowledge.cards`, `knowledge.card.edit`, `knowledge.card.exclude` and `knowledge.organize` (`user` only, permission `knowledge:manage`). In the background, the project's text model organizes cards and outlines per version of each material (prompt `knowledge.organize`), and each project has a daily quota.
 
-**当前来源与 Goal：** `horizontal/knowledge`，Host 装配 `apps/local-host/src/knowledge-actions.ts`。见 `specs/archive/project-knowledge/spec.md`。
+**Technical state:** the Home's `home/home.db` (three `knowledge_*` tables): one card per material (fields written by the model and fields edited by the person are recorded apart), the daily organizing usage, and the usage record for reading originals (`knowledge.receipts`, 30 days). The full-text index of the card's own words (title, description, keywords, section summaries) is in the rebuildable `search/search.db`, with the same tokenizing as system search, refilled from the cards in `home.db`. No body is stored. For a long material, the owner's `next_cursor` is passed back page by page under the original caller's permissions, up to the end of the text of the same revision. In one Agent turn (the `call_id` the Host gives), at most 60,000 characters of original text can be taken. When they are used up, the call returns `round_chars_left: 0` with the remaining amount.
+
+**Does not own:** a plugin's tables and body; the search index (`horizontal/search`); granting of permission; model calls.
+
+**Current source and Goal:** `horizontal/knowledge`; the Host wires it in `apps/local-host/src/knowledge-actions.ts`. See `specs/archive/project-knowledge/spec.md`.

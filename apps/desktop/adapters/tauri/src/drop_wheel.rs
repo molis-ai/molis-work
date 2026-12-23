@@ -1,34 +1,27 @@
-//! DropAgent drop-wheel geometry and drag session.
+//! The edge wheel: where it opens, what it offers and what a drag does to it.
 //!
-//! Coordinates match AppKit: origin bottom-left, y grows up. Slice 0 is straight
-//! up. Hit tests follow `EdgePlacement.tilePath` (stroked mid-radius arc with
-//! round caps), not a raw annular sector.
+//! While something is dragged, resting at the right edge of the screen opens half a ring there. Each sector is a place the
+//! thing can go. Coordinates match AppKit: origin bottom-left, y grows up; angles are degrees, counterclockwise from the right.
 
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-pub const INNER_RADIUS: f64 = 64.0;
-pub const OUTER_RADIUS: f64 = 128.0;
+pub const INNER_RADIUS: f64 = 84.0;
+pub const OUTER_RADIUS: f64 = 188.0;
+/// Half the gap between two sectors, in degrees.
+pub const SECTOR_GAP: f64 = 0.7;
+/// How close to the edge the pointer rests for the wheel to open.
+pub const EDGE_BAND: f64 = 44.0;
 pub const LEAVE_SLOP: f64 = 18.0;
-pub const SLICE_COUNT: usize = 5;
-pub const SLICE_DEGREES: f64 = 72.0;
-pub const PETAL_GAP: f64 = 8.0;
+/// The top of a screen belongs to browser tabs and the menu bar.
 pub const TAB_SAFE: f64 = 80.0;
-pub const WINDOW_PADDING: f64 = 44.0;
+/// Room for the shadow around the ring and the caption.
+pub const SHADOW_ROOM: f64 = 30.0;
+pub const CAPTION_WIDTH: f64 = 240.0;
+pub const CAPTION_GAP: f64 = 18.0;
 pub const REVEAL_DELAY: Duration = Duration::from_millis(180);
 pub const REVEAL_FADE: Duration = Duration::from_millis(200);
 pub const CONCEAL_DURATION: Duration = Duration::from_millis(120);
-pub const BOUNCE_DURATION: Duration = Duration::from_millis(220);
-pub const BOUNCE_SCALE: f64 = 1.06;
-pub const PETAL_PAD: f64 = 14.0;
-pub const LABEL_MAX_WIDTH: f64 = 72.0;
-pub const ICON_LIFT: f64 = 10.0;
-pub const LABEL_DROP: f64 = 13.0;
-pub const SHADOW_OFFSET_Y: f64 = -5.0;
-pub const SHADOW_RADIUS: f64 = 7.0;
-pub const SHADOW_RADIUS_HOT: f64 = 12.0;
-pub const SHADOW_OPACITY: f32 = 0.14;
-pub const SHADOW_OPACITY_HOT: f32 = 0.24;
-pub const SHADOW_OPACITY_DISABLED: f32 = 0.08;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Point {
@@ -42,190 +35,136 @@ impl Point {
     }
 
     pub fn distance(self, other: Self) -> f64 {
-        hypot(self.x - other.x, self.y - other.y)
+        (self.x - other.x).hypot(self.y - other.y)
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum WheelBand {
-    Hole,
-    Slice(usize),
-    Outside,
+/// The part of a display the wheel may use: a Dock on the right keeps its own strip.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Area {
+    pub right: f64,
+    pub bottom: f64,
+    pub top: f64,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum WheelAction {
+/// A plugin's entry that takes a file, in the space it was offered for (`hand_over`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Place {
+    /// The route prefix of that space.
+    pub space: String,
+    pub capability_id: String,
+    pub provider_id: String,
+    pub intake_id: String,
+    /// The plugin's words, in the language the app shows.
+    pub title: String,
+    /// What letting go there does with what is being dragged.
+    pub hint: String,
+    /// It works from what a file is called, so a folder too large to copy goes there too.
+    pub name_only: bool,
+}
+
+/// Where a drop on the wheel can go. The wheel only places things: what to do with them is chosen there.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Destination {
+    /// Kept until it is needed.
     Shelf,
-    Summarize,
-    Extract,
-    Translate,
-    ToMarkdown,
+    /// Into the Assistant's message box; nothing starts until the person says what to do.
+    Assistant,
+    /// Made into what this plugin's entry makes, at once; it can be taken back.
+    Plugin(Arc<Place>),
+    /// Kept on the Shelf, with Molis opened on it to pick another place.
+    More,
 }
 
-impl WheelAction {
-    /// The recipe a petal runs straight away, with that recipe's default option.
-    /// Shelf only stages, never runs a job.
-    pub fn recipe_id(self) -> Option<&'static str> {
-        match self {
-            WheelAction::Summarize => Some("summarize"),
-            WheelAction::Extract => Some("extract_structure"),
-            WheelAction::Translate => Some("translate"),
-            WheelAction::ToMarkdown => Some("to_markdown"),
-            WheelAction::Shelf => None,
-        }
-    }
-}
+/// More sectors than this are too narrow to read and to hit; the other places are under 更多….
+const MOST_PLACES: usize = 4;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct WheelSlice {
-    pub action: WheelAction,
-    pub title: &'static str,
-    pub enabled: bool,
+pub fn destinations(places: &[Arc<Place>]) -> Vec<Destination> {
+    let offered = places.iter().take(MOST_PLACES).cloned();
+    [Destination::Shelf, Destination::Assistant]
+        .into_iter()
+        .chain(offered.map(Destination::Plugin))
+        .chain([Destination::More])
+        .collect()
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum WheelFrame {
     Hidden,
-    Visible { center: Point, hot: Option<usize> },
+    /// The pointer has just come to rest at the edge: ask again after `REVEAL_DELAY`, it may not move until then.
+    Arming,
+    Visible {
+        center: Point,
+        hot: Option<usize>,
+    },
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum MouseUpOutcome {
     Ignore,
     Hide,
-    Admit(WheelAction),
+    Admit(Destination),
 }
 
-pub fn window_size() -> f64 {
-    OUTER_RADIUS * 2.0 + WINDOW_PADDING * 2.0
-}
-
-pub fn mid_radius() -> f64 {
-    (INNER_RADIUS + OUTER_RADIUS) / 2.0
-}
-
-pub fn tile_thickness() -> f64 {
-    OUTER_RADIUS - INNER_RADIUS
-}
-
-pub fn window_frame(center: Point) -> (Point, f64) {
-    let size = window_size();
+pub fn window_size() -> (f64, f64) {
     (
-        Point::new(center.x - size / 2.0, center.y - size / 2.0),
-        size,
+        SHADOW_ROOM + CAPTION_WIDTH + CAPTION_GAP + OUTER_RADIUS,
+        (OUTER_RADIUS + SHADOW_ROOM) * 2.0,
     )
 }
 
-pub fn in_tab_safe_zone(mouse_y: f64, screen_max_y: f64) -> bool {
-    mouse_y >= screen_max_y - TAB_SAFE
+/// The window's bottom-left corner: its right side is the edge the ring stands on.
+pub fn window_origin(center: Point) -> Point {
+    let (width, height) = window_size();
+    Point::new(center.x - width, center.y - height / 2.0)
+}
+
+fn at_edge(mouse: Point, area: Area) -> bool {
+    mouse.x >= area.right - EDGE_BAND
+        && mouse.x <= area.right
+        && mouse.y < area.top - TAB_SAFE
+        && mouse.y >= area.bottom
+}
+
+/// Level with the pointer, moved only as far as the whole ring needs to fit.
+fn wheel_center(mouse: Point, area: Area) -> Point {
+    let room = OUTER_RADIUS + SHADOW_ROOM;
+    let (low, high) = (area.bottom + room, area.top - room);
+    let y = if low <= high {
+        mouse.y.clamp(low, high)
+    } else {
+        (area.bottom + area.top) / 2.0
+    };
+    Point::new(area.right, y)
 }
 
 pub fn left_range(mouse: Point, center: Point) -> bool {
     mouse.distance(center) > OUTER_RADIUS + LEAVE_SLOP
 }
 
-pub fn band(mouse: Point, center: Point) -> WheelBand {
-    band_offset(mouse.x - center.x, mouse.y - center.y)
+/// The first sector is at the top; the rest follow down the edge. The ends lie flat against the edge, without a gap.
+pub fn sector_angles(index: usize, count: usize) -> (f64, f64) {
+    let each = 180.0 / count as f64;
+    let start = 90.0 + index as f64 * each;
+    let gap = |at_end: bool| if at_end { 0.0 } else { SECTOR_GAP };
+    (
+        start + gap(index == 0),
+        start + each - gap(index + 1 == count),
+    )
 }
 
-pub fn slice_index(mouse: Point, center: Point) -> Option<usize> {
-    match band(mouse, center) {
-        WheelBand::Slice(index) => Some(index),
-        _ => None,
+/// The sector under the pointer. A gap belongs to the sector it borders, so moving across the ring never drops the choice.
+pub fn sector_at(mouse: Point, center: Point, count: usize) -> Option<usize> {
+    let distance = mouse.distance(center);
+    if count == 0 || !(INNER_RADIUS..=OUTER_RADIUS).contains(&distance) || mouse.x > center.x {
+        return None;
     }
-}
-
-pub fn slices(has_recipe: bool) -> [WheelSlice; SLICE_COUNT] {
-    [
-        WheelSlice {
-            action: WheelAction::Shelf,
-            title: "加入材料",
-            enabled: true,
-        },
-        WheelSlice {
-            action: WheelAction::Summarize,
-            title: "总结",
-            enabled: has_recipe,
-        },
-        WheelSlice {
-            action: WheelAction::Extract,
-            title: "提取信息",
-            enabled: has_recipe,
-        },
-        WheelSlice {
-            action: WheelAction::Translate,
-            title: "翻译",
-            enabled: has_recipe,
-        },
-        WheelSlice {
-            action: WheelAction::ToMarkdown,
-            title: "转 MD",
-            enabled: has_recipe,
-        },
-    ]
-}
-
-pub fn arc_angles(index: usize) -> (f64, f64) {
-    let cap = (tile_thickness() / 2.0 / mid_radius()).atan().to_degrees();
-    let inset = cap + PETAL_GAP / 2.0;
-    // Slice 0 sits centred at the top (90°); the rest run clockwise.
-    let sector_start = 90.0 + SLICE_DEGREES / 2.0 - index as f64 * SLICE_DEGREES;
-    let sector_end = sector_start - SLICE_DEGREES;
-    (sector_start - inset, sector_end + inset)
-}
-
-fn band_offset(dx: f64, dy: f64) -> WheelBand {
-    for index in 0..SLICE_COUNT {
-        if tile_contains(index, dx, dy) {
-            return WheelBand::Slice(index);
-        }
-    }
-    if hypot(dx, dy) < INNER_RADIUS {
-        return WheelBand::Hole;
-    }
-    WheelBand::Outside
-}
-
-fn tile_contains(index: usize, dx: f64, dy: f64) -> bool {
-    let mid = mid_radius();
-    let half = tile_thickness() / 2.0;
-    let (start, end) = arc_angles(index);
-    let r = hypot(dx, dy);
-    let angle = dy.atan2(dx).to_degrees();
-    if angle_in_clockwise_sweep(angle, start, end) && (r - mid).abs() <= half {
-        return true;
-    }
-    cap_contains(dx, dy, start, mid, half) || cap_contains(dx, dy, end, mid, half)
-}
-
-fn cap_contains(dx: f64, dy: f64, angle_deg: f64, radius: f64, half: f64) -> bool {
-    let radians = angle_deg.to_radians();
-    let cx = radius * radians.cos();
-    let cy = radius * radians.sin();
-    hypot(dx - cx, dy - cy) <= half
-}
-
-fn angle_in_clockwise_sweep(angle: f64, start: f64, end: f64) -> bool {
-    let angle = normalize_deg(angle);
-    let start = normalize_deg(start);
-    let end = normalize_deg(end);
-    if start >= end {
-        angle <= start && angle >= end
-    } else {
-        angle <= start || angle >= end
-    }
-}
-
-fn normalize_deg(angle: f64) -> f64 {
-    let mut value = angle % 360.0;
-    if value < 0.0 {
-        value += 360.0;
-    }
-    value
-}
-
-fn hypot(dx: f64, dy: f64) -> f64 {
-    dx.hypot(dy)
+    let angle = (mouse.y - center.y)
+        .atan2(mouse.x - center.x)
+        .to_degrees()
+        .rem_euclid(360.0);
+    let index = ((angle - 90.0) / (180.0 / count as f64)) as usize;
+    Some(index.min(count - 1))
 }
 
 const IMAGE: &[&str] = &[
@@ -286,6 +225,18 @@ pub struct PanelBox {
     pub height: f64,
 }
 
+impl PanelBox {
+    /// The same box in screen points, for a page shown at `zoom`.
+    pub fn on_screen(self, zoom: f64) -> Self {
+        Self {
+            x: self.x * zoom,
+            y: self.y * zoom,
+            width: self.width * zoom,
+            height: self.height * zoom,
+        }
+    }
+}
+
 /// The reported box, if it is one (finite, at or after the content's origin, with area).
 pub fn reported_panel(panel: Option<PanelBox>) -> Option<PanelBox> {
     let panel = panel?;
@@ -314,11 +265,11 @@ pub fn over_reported_panel(mouse: Point, panel: PanelBox, content: (Point, f64, 
 #[derive(Debug)]
 pub struct DropWheelSession {
     pub show_wheel: bool,
-    pub has_recipe: bool,
-    drag_origin: Option<Point>,
-    drag_started_at: Option<Instant>,
-    revealed: bool,
-    dismissed: bool,
+    destinations: Vec<Destination>,
+    dragging: bool,
+    // A drag that starts at the edge (an icon in the desktop's last column) is not on its way to the wheel yet.
+    away_from_edge: bool,
+    resting_since: Option<Instant>,
     center: Option<Point>,
     did_admit: bool,
 }
@@ -327,11 +278,10 @@ impl Default for DropWheelSession {
     fn default() -> Self {
         Self {
             show_wheel: true,
-            has_recipe: false,
-            drag_origin: None,
-            drag_started_at: None,
-            revealed: false,
-            dismissed: false,
+            destinations: destinations(&[]),
+            dragging: false,
+            away_from_edge: false,
+            resting_since: None,
             center: None,
             did_admit: false,
         }
@@ -339,91 +289,82 @@ impl Default for DropWheelSession {
 }
 
 impl DropWheelSession {
-    pub fn wheel_owns(&self, mouse: Point) -> bool {
-        match self.center {
-            Some(center) if self.revealed && !self.dismissed => !left_range(mouse, center),
-            _ => false,
+    /// What the wheel offers when it next opens. An open one keeps its sectors: they do not move under the pointer.
+    pub fn offer(&mut self, places: &[Arc<Place>]) {
+        if self.center.is_none() {
+            self.destinations = destinations(places);
         }
     }
 
-    // One argument per input the macOS drag monitor reads in a tick; a struct would only move the same eight values.
-    #[allow(clippy::too_many_arguments)]
+    pub fn destinations(&self) -> &[Destination] {
+        &self.destinations
+    }
+
+    pub fn wheel_owns(&self, mouse: Point) -> bool {
+        self.center.is_some_and(|center| !left_range(mouse, center))
+    }
+
     pub fn on_drag(
         &mut self,
         mouse: Point,
         now: Instant,
-        has_cargo: bool,
-        change: isize,
-        consumed: isize,
+        has_payload: bool,
         over_panel: bool,
-        screen_max_y: f64,
+        area: Area,
     ) -> WheelFrame {
-        if self.drag_origin.is_none() && !new_drag_has_payload(change, consumed, has_cargo) {
+        if !self.dragging && !has_payload {
             return WheelFrame::Hidden;
         }
-        if self.drag_origin.is_none() {
-            self.drag_origin = Some(mouse);
-            self.drag_started_at = Some(now);
-        }
-        if over_panel && !self.revealed {
-            return WheelFrame::Hidden;
-        }
-        if !self.show_wheel || self.dismissed {
-            return WheelFrame::Hidden;
-        }
-        if !self.revealed {
-            let started = self.drag_started_at.unwrap_or(now);
-            if now.duration_since(started) < REVEAL_DELAY || in_tab_safe_zone(mouse.y, screen_max_y)
-            {
-                return WheelFrame::Hidden;
+        self.dragging = true;
+        if let Some(center) = self.center {
+            // In a corner the ring stands further along the edge than the pointer: resting there does not count as leaving.
+            let resting = at_edge(mouse, area) && wheel_center(mouse, area) == center;
+            if self.show_wheel && (resting || !left_range(mouse, center)) {
+                return WheelFrame::Visible {
+                    center,
+                    hot: sector_at(mouse, center, self.destinations.len()),
+                };
             }
-            self.revealed = true;
-            self.center = Some(mouse);
-        }
-        let Some(center) = self.center else {
-            return WheelFrame::Hidden;
-        };
-        if left_range(mouse, center) {
-            self.dismissed = true;
+            self.center = None;
+            self.resting_since = None;
             return WheelFrame::Hidden;
         }
-        let hot = match band(mouse, center) {
-            WheelBand::Slice(index) if self.slices()[index].enabled => Some(index),
-            _ => None,
+        let edge = at_edge(mouse, area);
+        self.away_from_edge |= !edge;
+        if !edge || !self.away_from_edge || !self.show_wheel || over_panel {
+            self.resting_since = None;
+            return WheelFrame::Hidden;
+        }
+        let Some(since) = self.resting_since else {
+            self.resting_since = Some(now);
+            return WheelFrame::Arming;
         };
-        WheelFrame::Visible { center, hot }
+        if now.duration_since(since) < REVEAL_DELAY {
+            return WheelFrame::Hidden;
+        }
+        let center = wheel_center(mouse, area);
+        self.center = Some(center);
+        WheelFrame::Visible {
+            center,
+            hot: sector_at(mouse, center, self.destinations.len()),
+        }
     }
 
     pub fn on_up(&mut self, mouse: Point, over_panel: bool) -> MouseUpOutcome {
-        if self.drag_origin.is_none() && !self.revealed {
-            self.reset();
-            return MouseUpOutcome::Ignore;
-        }
-        if panel_takes_drop(over_panel, self.wheel_owns(mouse)) {
-            let outcome = if self.did_admit {
-                MouseUpOutcome::Hide
-            } else {
-                self.did_admit = true;
-                MouseUpOutcome::Admit(WheelAction::Shelf)
-            };
-            self.reset();
-            return outcome;
-        }
-        if self.revealed && !self.dismissed {
-            if let Some(center) = self.center {
-                if let WheelBand::Slice(index) = band(mouse, center) {
-                    let slice = self.slices()[index];
-                    if slice.enabled && !self.did_admit {
-                        self.did_admit = true;
-                        let action = slice.action;
-                        self.reset();
-                        return MouseUpOutcome::Admit(action);
-                    }
-                }
-            }
-        }
+        let destination = if panel_takes_drop(over_panel, self.wheel_owns(mouse)) {
+            Some(Destination::Shelf)
+        } else {
+            self.center
+                .and_then(|center| sector_at(mouse, center, self.destinations.len()))
+                .map(|index| self.destinations[index].clone())
+        };
+        let outcome = match destination {
+            _ if !self.dragging => MouseUpOutcome::Ignore,
+            Some(destination) if !self.did_admit => MouseUpOutcome::Admit(destination),
+            _ => MouseUpOutcome::Hide,
+        };
         self.reset();
-        MouseUpOutcome::Hide
+        outcome
     }
 
     pub fn mark_admitted(&mut self) {
@@ -434,21 +375,16 @@ impl DropWheelSession {
         self.did_admit
     }
 
-    pub fn has_origin(&self) -> bool {
-        self.drag_origin.is_some()
-    }
-
-    pub fn slices(&self) -> [WheelSlice; SLICE_COUNT] {
-        slices(self.has_recipe)
+    pub fn is_dragging(&self) -> bool {
+        self.dragging
     }
 
     pub fn reset(&mut self) {
-        self.drag_origin = None;
-        self.drag_started_at = None;
-        self.revealed = false;
-        self.dismissed = false;
-        self.center = None;
-        self.did_admit = false;
+        *self = Self {
+            show_wheel: self.show_wheel,
+            destinations: std::mem::take(&mut self.destinations),
+            ..Self::default()
+        };
     }
 }
 
@@ -462,6 +398,53 @@ mod tests {
         width: 360.0,
         height: 700.0,
     };
+
+    const SCREEN: Area = Area {
+        right: 1440.0,
+        bottom: 0.0,
+        top: 900.0,
+    };
+
+    /// A session whose wheel has opened level with `y`, and when.
+    fn opened(y: f64) -> (DropWheelSession, Point, Instant) {
+        let mut session = DropWheelSession::default();
+        session.offer(&[place("待办"), place("文档")]);
+        let start = Instant::now();
+        let edge = Point::new(1430.0, y);
+        session.on_drag(Point::new(700.0, y), start, true, false, SCREEN);
+        assert_eq!(
+            session.on_drag(edge, start, true, false, SCREEN),
+            WheelFrame::Arming
+        );
+        let later = start + REVEAL_DELAY;
+        let WheelFrame::Visible { center, .. } = session.on_drag(edge, later, true, false, SCREEN)
+        else {
+            panic!("the wheel opens after resting at the edge");
+        };
+        (session, center, later)
+    }
+
+    fn place(title: &str) -> Arc<Place> {
+        Arc::new(Place {
+            space: "/projects/prj_1".into(),
+            capability_id: format!("{title}.create"),
+            provider_id: title.into(),
+            intake_id: title.into(),
+            title: title.into(),
+            hint: String::new(),
+            name_only: false,
+        })
+    }
+
+    fn middle_of(index: usize, count: usize, center: Point) -> Point {
+        let (start, end) = sector_angles(index, count);
+        let angle = ((start + end) / 2.0).to_radians();
+        let radius = (INNER_RADIUS + OUTER_RADIUS) / 2.0;
+        Point::new(
+            center.x + radius * angle.cos(),
+            center.y + radius * angle.sin(),
+        )
+    }
 
     #[test]
     fn s14_a_reported_shelf_box_that_is_not_a_box_is_refused() {
@@ -524,6 +507,23 @@ mod tests {
             !over_reported_panel(Point::new(1100.0, 819.0), SHELF_TAB, content),
             "the title bar above it"
         );
+        // At 125% the same box reaches further right and down; the page still counts it in its own pixels.
+        let zoomed = PanelBox {
+            x: 720.0,
+            y: 25.6,
+            width: 288.0,
+            height: 560.0,
+        };
+        assert!(!over_reported_panel(
+            Point::new(1300.0, 400.0),
+            zoomed,
+            content
+        ));
+        assert!(over_reported_panel(
+            Point::new(1300.0, 400.0),
+            zoomed.on_screen(1.25),
+            content
+        ));
         // A box wider or taller than the content is never hit, wherever the mouse is.
         let wide = PanelBox {
             width: 1000.0,
@@ -546,58 +546,268 @@ mod tests {
     }
 
     #[test]
-    fn the_wheel_reads_left_to_right_the_way_dropagent_lays_it_out() {
-        let petals = slices(true);
+    fn the_wheel_offers_places_from_the_top_of_the_edge_down_and_never_a_recipe() {
+        let (todo, pages) = (place("待办"), place("文档"));
         assert_eq!(
-            petals.map(|petal| petal.title),
-            ["加入材料", "总结", "提取信息", "翻译", "转 MD"]
+            destinations(&[todo.clone(), pages.clone()]),
+            [
+                Destination::Shelf,
+                Destination::Assistant,
+                Destination::Plugin(todo.clone()),
+                Destination::Plugin(pages),
+                Destination::More
+            ]
         );
-        // No recipe available: only 加入材料 stays live.
-        let none = slices(false);
+        let many = vec![todo; 9];
+        assert_eq!(destinations(&many).len(), MOST_PLACES + 3);
+        for count in 1..=7 {
+            let center = Point::new(1440.0, 450.0);
+            let mut last = f64::INFINITY;
+            for index in 0..count {
+                let (start, end) = sector_angles(index, count);
+                let angle = ((start + end) / 2.0).to_radians();
+                let point = Point::new(
+                    center.x + 130.0 * angle.cos(),
+                    center.y + 130.0 * angle.sin(),
+                );
+                assert_eq!(sector_at(point, center, count), Some(index));
+                assert!(point.y < last && point.x <= center.x);
+                last = point.y;
+            }
+        }
+    }
+
+    #[test]
+    fn the_ring_meets_the_edge_without_a_gap() {
+        assert_eq!(sector_angles(0, 3).0, 90.0);
+        assert_eq!(sector_angles(2, 3).1, 270.0);
+        assert!(sector_angles(0, 3).1 < sector_angles(1, 3).0);
+        assert_eq!(sector_angles(0, 1), (90.0, 270.0));
+    }
+
+    #[test]
+    fn only_the_ring_is_a_place() {
+        let center = Point::new(1440.0, 450.0);
+        let at = |distance: f64| sector_at(Point::new(center.x - distance, center.y), center, 3);
+        assert_eq!(at(10.0), None, "the hole lets the person change their mind");
+        assert_eq!(at(INNER_RADIUS + 1.0), Some(1));
+        assert_eq!(at(OUTER_RADIUS - 1.0), Some(1));
+        assert_eq!(at(OUTER_RADIUS + 1.0), None);
+        assert_eq!(sector_at(center, center, 0), None);
+    }
+
+    #[test]
+    fn it_opens_only_after_resting_at_the_right_edge() {
+        let mut session = DropWheelSession::default();
+        let start = Instant::now();
+        let later = start + REVEAL_DELAY * 3;
+        for middle in [Point::new(700.0, 450.0), Point::new(1300.0, 450.0)] {
+            assert_eq!(
+                session.on_drag(middle, later, true, false, SCREEN),
+                WheelFrame::Hidden,
+                "dragging about the screen opens nothing"
+            );
+        }
+        let edge = Point::new(1430.0, 450.0);
         assert_eq!(
-            none.map(|petal| petal.enabled),
-            [true, false, false, false, false]
+            session.on_drag(edge, later, true, false, SCREEN),
+            WheelFrame::Arming
+        );
+        assert_eq!(
+            session.on_drag(
+                edge,
+                later + Duration::from_millis(100),
+                true,
+                false,
+                SCREEN
+            ),
+            WheelFrame::Hidden,
+            "passing the edge on the way to another display opens nothing"
+        );
+        assert!(matches!(
+            session.on_drag(edge, later + REVEAL_DELAY, true, false, SCREEN),
+            WheelFrame::Visible { hot: None, .. }
+        ));
+    }
+
+    #[test]
+    fn a_drag_that_starts_at_the_edge_has_to_leave_it_first() {
+        let mut session = DropWheelSession::default();
+        let start = Instant::now();
+        let edge = Point::new(1430.0, 450.0);
+        session.on_drag(edge, start, true, false, SCREEN);
+        assert_eq!(
+            session.on_drag(edge, start + REVEAL_DELAY * 4, true, false, SCREEN),
+            WheelFrame::Hidden
+        );
+        session.on_drag(Point::new(1200.0, 450.0), start, true, false, SCREEN);
+        assert_eq!(
+            session.on_drag(edge, start, true, false, SCREEN),
+            WheelFrame::Arming
         );
     }
 
     #[test]
-    fn recipe_petals_name_a_recipe_and_shelf_does_not() {
-        assert_eq!(WheelAction::Summarize.recipe_id(), Some("summarize"));
-        assert_eq!(WheelAction::Extract.recipe_id(), Some("extract_structure"));
-        assert_eq!(WheelAction::Translate.recipe_id(), Some("translate"));
-        assert_eq!(WheelAction::ToMarkdown.recipe_id(), Some("to_markdown"));
-        assert_eq!(WheelAction::Shelf.recipe_id(), None);
+    fn the_whole_ring_fits_wherever_the_pointer_rests() {
+        for y in [2.0, 300.0, 450.0, 810.0] {
+            let (mut session, center, later) = opened(y);
+            assert!(
+                matches!(
+                    session.on_drag(Point::new(1430.0, y), later, true, false, SCREEN),
+                    WheelFrame::Visible { .. }
+                ),
+                "it does not close under a pointer that has not moved ({y})"
+            );
+            assert_eq!(center.x, SCREEN.right);
+            assert!(center.y - OUTER_RADIUS >= SCREEN.bottom);
+            assert!(center.y + OUTER_RADIUS <= SCREEN.top);
+        }
+        assert_eq!(opened(450.0).1.y, 450.0, "level with the pointer");
+        let short = Area {
+            top: 300.0,
+            ..SCREEN
+        };
+        assert_eq!(wheel_center(Point::new(1430.0, 10.0), short).y, 150.0);
+        let (width, height) = window_size();
+        let origin = window_origin(Point::new(1440.0, 450.0));
+        assert_eq!((origin.x + width, origin.y + height / 2.0), (1440.0, 450.0));
     }
 
     #[test]
-    fn center_is_a_hole_and_top_mid_ring_is_shelf() {
-        let origin = Point::new(400.0, 400.0);
-        assert_eq!(band(origin, origin), WheelBand::Hole);
-        let up = Point::new(origin.x, origin.y + mid_radius());
-        assert_eq!(band(up, origin), WheelBand::Slice(0));
-        assert_eq!(slices(false)[0].action, WheelAction::Shelf);
-        assert!(slices(false)[0].enabled);
-        assert!(!slices(false)[1].enabled);
-        assert!(!slices(false)[2].enabled);
+    fn each_sector_admits_to_its_own_place_once() {
+        let all = destinations(&[place("待办"), place("文档")]);
+        for (index, destination) in all.iter().cloned().enumerate() {
+            let (mut session, center, later) = opened(450.0);
+            let point = middle_of(index, all.len(), center);
+            assert_eq!(
+                session.on_drag(point, later, true, false, SCREEN),
+                WheelFrame::Visible {
+                    center,
+                    hot: Some(index)
+                }
+            );
+            assert_eq!(
+                session.on_up(point, false),
+                MouseUpOutcome::Admit(destination)
+            );
+            assert!(!session.is_dragging());
+            assert_eq!(session.on_up(point, false), MouseUpOutcome::Ignore);
+
+            let (mut session, center, _) = opened(450.0);
+            session.mark_admitted();
+            assert_eq!(
+                session.on_up(middle_of(index, all.len(), center), false),
+                MouseUpOutcome::Hide,
+                "the drop AppKit already delivered is not taken twice"
+            );
+        }
     }
 
     #[test]
-    fn leave_range_is_outside_outer_plus_slop() {
-        let origin = Point::new(0.0, 0.0);
-        let up = Point::new(0.0, mid_radius());
-        assert!(!left_range(up, origin));
-        let far = Point::new(0.0, OUTER_RADIUS + LEAVE_SLOP + 8.0);
-        assert!(left_range(far, origin));
-        let (frame, size) = window_frame(origin);
-        assert!((frame.x + size / 2.0).abs() < 0.5);
-        assert!((frame.y + size / 2.0).abs() < 0.5);
-        assert_eq!(slices(true).len(), 5);
+    fn a_list_that_arrives_late_waits_for_the_next_time_the_wheel_opens() {
+        let (mut session, center, _) = opened(450.0);
+        session.offer(&[]);
+        assert_eq!(session.destinations().len(), 5, "an open wheel stays");
+        session.on_up(center, false);
+        session.offer(&[]);
+        assert_eq!(session.destinations().len(), 3);
     }
 
     #[test]
-    fn tab_safe_zone_is_the_top_80pt() {
-        assert!(in_tab_safe_zone(1112.0, 1120.0));
-        assert!(!in_tab_safe_zone(600.0, 1120.0));
+    fn letting_go_in_the_hole_puts_nothing_anywhere() {
+        let (mut session, center, _) = opened(450.0);
+        assert_eq!(
+            session.on_up(Point::new(center.x - 5.0, center.y), false),
+            MouseUpOutcome::Hide
+        );
+    }
+
+    #[test]
+    fn moving_away_closes_it_and_coming_back_opens_it_again() {
+        let (mut session, center, later) = opened(450.0);
+        let away = Point::new(center.x - OUTER_RADIUS - LEAVE_SLOP - 8.0, center.y);
+        assert_eq!(
+            session.on_drag(away, later, true, false, SCREEN),
+            WheelFrame::Hidden
+        );
+        assert_eq!(
+            session.on_drag(middle_of(2, 5, center), later, true, false, SCREEN),
+            WheelFrame::Hidden,
+            "a closed wheel has no places"
+        );
+        let edge = Point::new(1430.0, 450.0);
+        assert_eq!(
+            session.on_drag(edge, later, true, false, SCREEN),
+            WheelFrame::Arming
+        );
+        assert!(matches!(
+            session.on_drag(edge, later + REVEAL_DELAY, true, false, SCREEN),
+            WheelFrame::Visible { .. }
+        ));
+        assert_eq!(
+            session.on_drag(Point::new(1430.0, 150.0), later, true, false, SCREEN),
+            WheelFrame::Hidden,
+            "sliding along the edge leaves the ring behind too"
+        );
+    }
+
+    #[test]
+    fn the_top_of_the_screen_and_the_open_shelf_keep_their_own_drops() {
+        let start = Instant::now();
+        for (edge, over_panel) in [
+            (Point::new(1430.0, 830.0), false),
+            (Point::new(1430.0, 450.0), true),
+        ] {
+            let mut session = DropWheelSession::default();
+            session.on_drag(Point::new(700.0, 450.0), start, true, false, SCREEN);
+            for wait in [0, 4] {
+                assert_eq!(
+                    session.on_drag(edge, start + REVEAL_DELAY * wait, true, over_panel, SCREEN),
+                    WheelFrame::Hidden
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_wheel_switched_off_never_opens_but_the_shelf_still_takes_drops() {
+        let mut session = DropWheelSession {
+            show_wheel: false,
+            ..Default::default()
+        };
+        let start = Instant::now();
+        session.on_drag(Point::new(700.0, 450.0), start, true, false, SCREEN);
+        let edge = Point::new(1430.0, 450.0);
+        for wait in [0, 4] {
+            assert_eq!(
+                session.on_drag(edge, start + REVEAL_DELAY * wait, true, false, SCREEN),
+                WheelFrame::Hidden
+            );
+        }
+        assert_eq!(
+            session.on_up(edge, true),
+            MouseUpOutcome::Admit(Destination::Shelf)
+        );
+        assert!(!session.show_wheel, "a finished drag keeps the setting");
+    }
+
+    #[test]
+    fn a_drag_with_nothing_new_on_the_board_is_not_a_drag() {
+        let mut session = DropWheelSession::default();
+        let edge = Point::new(1430.0, 450.0);
+        let now = Instant::now();
+        assert_eq!(
+            session.on_drag(edge, now, false, false, SCREEN),
+            WheelFrame::Hidden
+        );
+        assert!(!session.is_dragging());
+        assert_eq!(session.on_up(edge, false), MouseUpOutcome::Ignore);
+        // Once under way, a board the source app empties does not end it.
+        let (mut session, center, later) = opened(450.0);
+        assert_eq!(
+            session.on_drag(edge, later, false, false, SCREEN),
+            WheelFrame::Visible { center, hot: None }
+        );
     }
 
     #[test]
@@ -636,178 +846,9 @@ mod tests {
     }
 
     #[test]
-    fn session_pins_after_delay_and_shelf_petal_admits() {
-        let mut session = DropWheelSession::default();
-        let start = Instant::now();
-        let center = Point::new(500.0, 500.0);
-        assert_eq!(
-            session.on_drag(center, start, true, 1, 0, false, 1120.0),
-            WheelFrame::Hidden
-        );
-        let later = start + REVEAL_DELAY;
-        let frame = session.on_drag(center, later, true, 1, 0, false, 1120.0);
-        assert_eq!(frame, WheelFrame::Visible { center, hot: None });
-        let petal = Point::new(center.x, center.y + mid_radius());
-        let hot = session.on_drag(
-            petal,
-            later + Duration::from_millis(20),
-            true,
-            1,
-            0,
-            false,
-            1120.0,
-        );
-        assert_eq!(
-            hot,
-            WheelFrame::Visible {
-                center,
-                hot: Some(0)
-            }
-        );
-        assert_eq!(
-            session.on_up(petal, false),
-            MouseUpOutcome::Admit(WheelAction::Shelf)
-        );
-    }
-
-    #[test]
-    fn session_hides_in_tab_safe_zone_and_over_panel_before_reveal() {
-        let mut session = DropWheelSession::default();
-        let start = Instant::now();
-        let mouse = Point::new(400.0, 1100.0);
-        let later = start + REVEAL_DELAY;
-        assert_eq!(
-            session.on_drag(mouse, later, true, 1, 0, false, 1120.0),
-            WheelFrame::Hidden
-        );
-        session.reset();
-        assert_eq!(
-            session.on_drag(Point::new(400.0, 400.0), later, true, 1, 0, true, 1120.0),
-            WheelFrame::Hidden
-        );
-    }
-
-    #[test]
-    fn leaving_the_ring_dismisses_for_the_rest_of_the_drag() {
-        let mut session = DropWheelSession::default();
-        let start = Instant::now();
-        let center = Point::new(500.0, 500.0);
-        let later = start + REVEAL_DELAY;
-        session.on_drag(center, start, true, 1, 0, false, 1120.0);
-        assert_eq!(
-            session.on_drag(center, later, true, 1, 0, false, 1120.0),
-            WheelFrame::Visible { center, hot: None }
-        );
-        let far = Point::new(center.x, center.y + OUTER_RADIUS + LEAVE_SLOP + 8.0);
-        assert_eq!(
-            session.on_drag(
-                far,
-                later + Duration::from_millis(10),
-                true,
-                1,
-                0,
-                false,
-                1120.0
-            ),
-            WheelFrame::Hidden
-        );
-        let petal = Point::new(center.x, center.y + mid_radius());
-        assert_eq!(
-            session.on_drag(
-                petal,
-                later + Duration::from_millis(20),
-                true,
-                1,
-                0,
-                false,
-                1120.0
-            ),
-            WheelFrame::Hidden
-        );
-        assert_eq!(session.on_up(petal, false), MouseUpOutcome::Hide);
-    }
-
-    #[test]
     fn panel_drop_beats_the_wheel_only_when_the_wheel_does_not_own_the_route() {
         assert!(panel_takes_drop(true, false));
         assert!(!panel_takes_drop(false, false));
         assert!(!panel_takes_drop(true, true));
-    }
-
-    #[test]
-    fn hole_release_does_not_admit() {
-        let mut session = DropWheelSession::default();
-        let start = Instant::now();
-        let center = Point::new(500.0, 500.0);
-        let later = start + REVEAL_DELAY;
-        session.on_drag(center, start, true, 1, 0, false, 1120.0);
-        assert_eq!(
-            session.on_drag(center, later, true, 1, 0, false, 1120.0),
-            WheelFrame::Visible { center, hot: None }
-        );
-        assert_eq!(session.on_up(center, false), MouseUpOutcome::Hide);
-    }
-
-    #[test]
-    fn leftover_cargo_with_the_same_change_count_does_not_rearm() {
-        let mut session = DropWheelSession::default();
-        let start = Instant::now();
-        let later = start + REVEAL_DELAY;
-        let center = Point::new(500.0, 500.0);
-        assert_eq!(
-            session.on_drag(center, later, true, 5, 5, false, 1120.0),
-            WheelFrame::Hidden
-        );
-        assert!(!session.has_origin());
-        assert_eq!(
-            session.on_drag(center, start, true, 6, 5, false, 1120.0),
-            WheelFrame::Hidden
-        );
-        assert!(session.has_origin());
-        assert_eq!(
-            session.on_drag(center, later, true, 6, 5, false, 1120.0),
-            WheelFrame::Visible { center, hot: None }
-        );
-    }
-
-    #[test]
-    fn an_armed_drag_keeps_the_wheel_if_the_board_goes_empty() {
-        let mut session = DropWheelSession::default();
-        let start = Instant::now();
-        let later = start + REVEAL_DELAY;
-        let center = Point::new(500.0, 500.0);
-        session.on_drag(center, start, true, 1, 0, false, 1120.0);
-        session.on_drag(center, later, true, 1, 0, false, 1120.0);
-        let still = session.on_drag(
-            center,
-            later + Duration::from_millis(20),
-            false,
-            2,
-            0,
-            false,
-            1120.0,
-        );
-        assert_eq!(still, WheelFrame::Visible { center, hot: None });
-    }
-
-    #[test]
-    fn motion_matches_dropagent_edge_placement() {
-        assert_eq!(REVEAL_DELAY, Duration::from_millis(180));
-        assert_eq!(REVEAL_FADE, Duration::from_millis(200));
-        assert_eq!(CONCEAL_DURATION, Duration::from_millis(120));
-        assert_eq!(BOUNCE_DURATION, Duration::from_millis(220));
-        assert!((BOUNCE_SCALE - 1.06).abs() < f64::EPSILON);
-        assert_eq!(LEAVE_SLOP, 18.0);
-        assert_eq!(PETAL_GAP, 8.0);
-        assert_eq!(WINDOW_PADDING, 44.0);
-    }
-
-    #[test]
-    fn an_available_recipe_opens_the_other_four_petals() {
-        let open = slices(true);
-        assert!(open.iter().all(|slice| slice.enabled));
-        let closed = slices(false);
-        assert!(closed[0].enabled);
-        assert!(closed[1..].iter().all(|slice| !slice.enabled));
     }
 }

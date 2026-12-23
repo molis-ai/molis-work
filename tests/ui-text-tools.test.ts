@@ -148,7 +148,7 @@ test("FSS-69: where no language is given in a test, `t`, `format` and `say` thro
       assert.match(error.message, /TextRef/, "the error says what to do instead");
       return true;
     });
-    assert.throws(() => t.text("notes.main.title"), { code: "ui.text_no_context" });
+    assert.throws(() => t.text("notes.main.title"), { code: "ui.text_no_context", text_key: "common.error.internal" });
     assert.throws(() => say(ref("notes.main.title")), (error: Error) => /notes\.main\.title/.test(error.message));
     assert.throws(() => format.date("2026-11-07", "date"), { code: "ui.text_no_context" });
     assert.throws(() => format.number(1), { code: "ui.text_no_context" });

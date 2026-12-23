@@ -11,8 +11,8 @@ import type {
   ShelfItemRecord,
 } from "../contract.js";
 import { icon, renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { SHELF_GLYPH, glyphForKind, toneForKind } from "./glyphs.js";
-import { clipLabel } from "../clip-label.js";
+import { emptyMaterials, SHELF_GLYPH, glyphForKind, toneForKind } from "./glyphs.js";
+import { clipLabel, splitDisplayFilename } from "../action-schema.js";
 
 export const SHELF_UI_CONTRIBUTION_ID = "io.molis.work.native.shelf.ui.v1";
 
@@ -48,7 +48,7 @@ export const shelfUiDescriptor: UiContributionDeclaration = {
 export const shelfUiContribution: UiContribution<ShelfUiModel> = {
   descriptor: shelfUiDescriptor,
   render(request: UiRenderRequest<ShelfUiModel>): string {
-    if ((request.surface as ShelfUiSurface) !== "side") throw new Error(`Shelf UI surface ${(request as UiRenderRequest).surface} 不存在`);
+    if ((request.surface as ShelfUiSurface) !== "side") throw new Error(`Unknown Shelf UI surface ${(request as UiRenderRequest).surface}`);
     return renderShelfWorkbench({ materials: [], results: [], clipboard: [], selected_id: null, primitives: request.model.primitives });
   },
 };
@@ -56,26 +56,28 @@ export const shelfUiContribution: UiContribution<ShelfUiModel> = {
 export function renderShelfWorkbench(model: ShelfListModel): string {
   const { primitives: p } = model;
   return `<section data-work-surface="${SHELF_PLUGIN_ID}" data-work-surface-label="Shelf" hidden data-shelf="workbench" data-shelf-stage-shell data-expanded="false">
+    <div class="shelf-admissions" data-shelf-admissions aria-live="polite"></div>
     <div class="plugin-stage-list" data-shelf="directory">
       <header class="shelf-side-head shelf-stage-chrome">
         <label class="shelf-search shelf-stage-search">${SHELF_GLYPH.search}<input type="search" data-shelf-search placeholder="${uiText("shelf.ui.search-materials")}" aria-label="${uiText("shelf.ui.search-materials")}" autocomplete="off"></label>
-        <span class="shelf-side-op shelf-side-op--add" role="button" tabindex="0" data-shelf-pick aria-label="${uiText("shelf.ui.add-files")}" title="${uiText("shelf.ui.add-files")}">${SHELF_GLYPH.plus}<b>${uiText("shelf.ui.add-files")}</b></span>
-        <span class="shelf-side-op" role="button" tabindex="0" data-shelf-side-more aria-label="${uiText("shelf.ui.more")}" title="${uiText("shelf.ui.more")}" aria-haspopup="menu">${SHELF_GLYPH.more}</span>
+        <button type="button" class="shelf-side-op shelf-side-op--add" data-shelf-pick aria-label="${uiText("shelf.ui.add-files")}" title="${uiText("shelf.ui.add-files")}">${SHELF_GLYPH.plus}<b>${uiText("shelf.ui.add-files")}</b></button>
+        <button type="button" class="shelf-side-op" data-shelf-side-more aria-label="${uiText("shelf.ui.more")}" title="${uiText("shelf.ui.more")}" aria-haspopup="menu">${SHELF_GLYPH.more}</button>
         <div class="mw-popover shelf-side-menu" data-shelf-side-menu role="menu" hidden>
-          <span class="shelf-more-item" role="menuitem" tabindex="0" data-shelf-receive-open>${uiText("shelf.ui.receive-project-results")}</span>
-          <span class="shelf-more-item" role="menuitem" tabindex="0" data-shelf-paste-clip>${uiText("shelf.ui.paste-current-clipboard")}</span>
-          <span class="shelf-more-item" role="menuitem" tabindex="0" data-shelf-multi aria-pressed="false">${uiText("shelf.rows.select-multiple-files")}</span>
+          <button type="button" class="shelf-more-item" role="menuitem" data-shelf-receive-open>${uiText("shelf.ui.receive-project-results")}</button>
+          <button type="button" class="shelf-more-item" role="menuitem" data-shelf-paste-clip>${uiText("shelf.ui.paste-current-clipboard")}</button>
+          <button type="button" class="shelf-more-item" role="menuitem" data-shelf-multi aria-pressed="false">${uiText("shelf.rows.select-multiple-files")}</button>
         </div>
         <input data-shelf-file hidden type="file" multiple>
         <ul class="mw-popover shelf-find" data-shelf-find hidden></ul>
       </header>
+      <div data-shelf-read-error role="alert" hidden></div>
       <div class="shelf-side-scroll">
-      ${stageFold(uiText.text("shelf.preview.material"), "materials", model.materials.length, `<ul class="shelf-tree" data-shelf-list="materials">${model.materials.map((item) => renderRow(item, item.item_id === model.selected_id, p)).join("") || `<li class="shelf-empty-line shelf-drop-line" data-shelf-empty role="button" tabindex="0" data-shelf-pick>${SHELF_GLYPH.tray}<span>${uiText("shelf.ui.drop-files-here-or-press")}</span></li>`}</ul>`)}
-      ${stageFold(uiText.text("shelf.ui.results"), "results", model.results.length, `<ul class="shelf-tree" data-shelf-list="results">${model.results.map((item) => renderRow(item, item.item_id === model.selected_id, p)).join("") || emptyLine(uiText.text("shelf.rows.no-results-yet"))}</ul>`)}
-      ${stageFold(uiText.text("shelf.ui.clipboard-history"), "clipboard", model.clipboard.length, `<p class="shelf-clip-hint" data-shelf-clip-hint ${model.clipboard.length ? "" : "hidden"}>${uiText("shelf.ui.click-to-select-double-make")}</p><ul class="shelf-tree" data-shelf-list="clipboard">${model.clipboard.map((clip) => renderClip(clip, clip.clip_id === model.current_clip_id, clip.clip_id === model.selected_id, p)).join("") || emptyLine(uiText.text("shelf.rows.clipboard-is-empty"))}</ul><button class="shelf-clip-more" type="button" data-shelf-clip-more hidden>${uiText("shelf.rows.show-all")}</button>`)}
+      ${stageFold(uiText.text("shelf.preview.material"), "materials", model.materials.length, `<ul class="shelf-tree" data-shelf-list="materials" role="listbox" aria-multiselectable="true" aria-label="${uiText("shelf.preview.material")}">${model.materials.map((item) => renderRow(item, item.item_id === model.selected_id, p)).join("") || emptyMaterials(uiText("shelf.ui.drop-files-here-or-press"))}</ul>`)}
+      ${stageFold(uiText.text("shelf.ui.results"), "results", model.results.length, `<ul class="shelf-tree" data-shelf-list="results" role="listbox" aria-multiselectable="true" aria-label="${uiText("shelf.ui.results")}">${model.results.map((item) => renderRow(item, item.item_id === model.selected_id, p)).join("") || emptyLine(uiText.text("shelf.rows.no-results-yet"))}</ul>`)}
+      ${stageFold(uiText.text("shelf.ui.clipboard-history"), "clipboard", model.clipboard.length, `<p class="shelf-clip-hint" data-shelf-clip-hint ${model.clipboard.length ? "" : "hidden"}>${uiText("shelf.ui.click-to-select-double-make")}</p><ul class="shelf-tree" data-shelf-list="clipboard" role="listbox" aria-multiselectable="true" aria-label="${uiText("shelf.ui.clipboard-history")}">${model.clipboard.map((clip) => renderClip(clip, clip.clip_id === model.current_clip_id, clip.clip_id === model.selected_id, p)).join("") || emptyLine(uiText.text("shelf.rows.clipboard-is-empty"))}</ul><button class="shelf-clip-more" type="button" data-shelf-clip-more hidden>${uiText("shelf.rows.show-all")}</button>`)}
       </div>
       <footer class="shelf-side-foot"><span data-shelf-foot-left>${uiText("shelf.rows.working-copies")}</span><span>${uiText("shelf.ui.v-pastes-current")}</span></footer>
-      ${renderDropOverlay(p)}
+      ${renderDropOverlay()}
     </div>
     <dialog class="mw-dialog mw-dialog--form" data-shelf-result-dialog aria-label="${uiText("shelf.ui.receive-project-results")}">
       <form class="mw-form mw-dialog__shell" data-shelf-result-form>
@@ -99,14 +101,14 @@ export function renderShelfWorkbench(model: ShelfListModel): string {
         ${renderButton({ label: uiText.text("shelf.ui.save-to-project-knowledge"), variant: "ghost", attrs: { "data-shelf-project-material": "", hidden: true, title: uiText.text("shelf.ui.save-an-unchanging-copy-to") } })}
         <a class="mw-btn mw-btn--ghost" data-shelf-original-artifact hidden>${uiText("shelf.ui.view-original-saved-result")}</a>
         <span class="shelf-chrome-tag" data-shelf-origin-gone hidden>${uiText("shelf.preview.origin-project-deleted")}</span>
-        <span class="shelf-paper" role="button" tabindex="0" data-shelf-edit hidden>${uiText("shelf.preview.edit-copy")}</span>
+        <button type="button" class="shelf-paper" data-shelf-edit hidden>${uiText("shelf.preview.edit-copy")}</button>
       </header>
       <div class="shelf-stage" data-shelf-stage>
       <div class="shelf-tools">
-        <span class="shelf-paper" role="button" tabindex="0" data-shelf-compare aria-pressed="false">${SHELF_GLYPH.compare}${uiText("shelf.ui.compare-original")}</span>
+        <button type="button" class="shelf-paper" data-shelf-compare aria-pressed="false">${SHELF_GLYPH.compare}${uiText("shelf.ui.compare-original")}</button>
         <span style="flex:1"></span>
-        <span class="shelf-paper" role="button" tabindex="0" data-shelf-copy-file>${SHELF_GLYPH.copy}${uiText("shelf.preview.copy-file")}</span>
-        <span class="shelf-paper" role="button" tabindex="0" data-shelf-use-material>${SHELF_GLYPH.download}${uiText("shelf.bar.use-as-material")}</span>
+        <button type="button" class="shelf-paper" data-shelf-copy-file>${SHELF_GLYPH.copy}${uiText("shelf.preview.copy-file")}</button>
+        <button type="button" class="shelf-paper" data-shelf-use-material>${SHELF_GLYPH.download}${uiText("shelf.bar.use-as-material")}</button>
       </div>
       <div class="shelf-preview" data-shelf-preview></div>
       <div class="shelf-drawer" data-shelf-drawer>
@@ -117,7 +119,7 @@ export function renderShelfWorkbench(model: ShelfListModel): string {
         <p class="shelf-confirm-out" data-shelf-confirm-out>${uiText("shelf.ui.creates-pdf-md-your-original")}</p>
         <div class="shelf-choice" data-shelf-choice hidden>
           <span class="shelf-choice-label" data-shelf-choice-label></span>
-          <select class="mw-input" data-shelf-ocr-language aria-label="${uiText("shelf.recipe.extract-text.choice-label")}" hidden></select>
+          <select class="mw-select" data-shelf-ocr-language aria-label="${uiText("shelf.recipe.extract-text.choice-label")}" hidden></select>
           <span class="shelf-seg" role="radiogroup" data-shelf-seg><span class="shelf-seg-plate" data-shelf-seg-plate aria-hidden="true"></span></span>
           <span class="shelf-choice-hint" data-shelf-choice-hint></span>
         </div>
@@ -129,24 +131,25 @@ export function renderShelfWorkbench(model: ShelfListModel): string {
         </dl>
         <p class="shelf-actor" data-shelf-actor>${uiText("shelf.confirm.on-device-extraction-not-sent-2")}</p>
         <div class="shelf-drawer-actions">
-          <span class="shelf-primary" role="button" tabindex="0" data-shelf-run>${uiText("shelf.confirm.start-extraction")}</span>
-          <span class="shelf-paper" role="button" tabindex="0" data-shelf-back>${uiText("shelf.confirm.back")}</span>
-          <span class="shelf-paper" role="button" tabindex="0" data-shelf-cancel hidden>${uiText("shelf.composer.cancel")}</span>
+          <button type="button" class="shelf-paper" data-shelf-back>${uiText("shelf.confirm.back")}</button>
+          <button type="button" class="shelf-paper" data-shelf-cancel hidden>${uiText("shelf.composer.cancel")}</button>
+          <button type="button" class="shelf-primary" data-shelf-run>${uiText("shelf.confirm.start-extraction")}</button>
         </div>
         <p class="shelf-run-line" data-shelf-run-line hidden>${uiText("shelf.run.extracting-selectable-text-from-the")}</p>
+        <p class="shelf-kept" data-shelf-kept>${uiText("shelf.panes.the-materials-are-still-on")}</p>
       </div>
       <div class="shelf-bar-wrap">
-        <p class="shelf-bar-hint" data-shelf-bar-hint hidden>${uiText("shelf.ui.configure-an-ai-model-in")}</p>
+        <p class="shelf-bar-hint" data-shelf-bar-hint hidden></p>
         <div class="shelf-bar" data-shelf-bar></div>
       </div>
-      ${renderDropOverlay(p)}
+      ${renderDropOverlay()}
       </div>
     </div>
-    ${renderDropOverlay(p)}
+    ${renderDropOverlay()}
   </section>`;
 }
 
-function renderDropOverlay(_p: ShelfUiPrimitives): string {
+function renderDropOverlay(): string {
   return `<div class="shelf-drop" data-shelf-drop data-drop-target aria-hidden="true"><div class="shelf-drop-veil"></div><div class="shelf-drop-frame"></div><div class="shelf-drop-card">${SHELF_GLYPH.tray}<b>${uiText("shelf.bar.add-to-materials")}</b></div></div>`;
 }
 
@@ -181,24 +184,24 @@ function clockLabel(stamp: string): string {
 
 /** Keep a file extension visible while the stem yields. URLs stay one run of text. */
 function renderShelfName(name: string, escape: (value: unknown) => string): string {
-  const match = name.includes("://") ? null : name.match(/^(.+?)(\.[A-Za-z0-9]{1,8})$/);
-  if (!match || match[1].length < 2) return `<span class="shelf-name">${escape(name)}</span>`;
-  return `<span class="shelf-name"><span class="shelf-name__stem">${escape(match[1])}</span><span class="shelf-name__ext">${escape(match[2])}</span></span>`;
+  const split = splitDisplayFilename(name);
+  if (!split) return `<span class="shelf-name">${escape(name)}</span>`;
+  return `<span class="shelf-name"><span class="shelf-name__stem">${escape(split[0])}</span><span class="shelf-name__ext">${escape(split[1])}</span></span>`;
 }
 
 export function renderRow(item: ShelfItemRecord, selected: boolean, p: ShelfUiPrimitives): string {
   const tone = toneForKind(item.kind, item.group);
   const failed = item.status === "failed";
   const when = item.group === "result" && !failed ? clockLabel(item.created_at) : "";
-  return `<li class="shelf-row${selected ? " is-on" : ""}${failed ? " is-failed" : ""}" data-shelf-item="${p.escape(item.item_id)}" data-shelf-kind="${item.kind}" data-shelf-group="${item.group}" data-shelf-name="${p.escape(item.name)}" role="option" aria-label="${p.escape(item.name)}" aria-selected="${selected ? "true" : "false"}" draggable="${failed && !item.relative_path ? "false" : "true"}">
+  return `<li class="shelf-row${selected ? " is-on" : ""}${failed ? " is-failed" : ""}" data-shelf-item="${p.escape(item.item_id)}" data-shelf-kind="${item.kind}" data-shelf-group="${item.group}" data-shelf-name="${p.escape(item.name)}" role="option" tabindex="-1" aria-label="${p.escape(item.name)}" aria-selected="${selected ? "true" : "false"}" draggable="${failed && !item.relative_path ? "false" : "true"}">
     <span class="shelf-glyph tone-${tone}">${glyphForKind(item.kind)}</span>
     ${renderShelfName(item.name, p.escape)}
     ${when ? `<span class="shelf-when">${when}</span>` : ""}
     ${failed ? `<span class="shelf-status" title="${uiText("shelf.rows.failed")}" aria-label="${uiText("shelf.rows.failed")}">${SHELF_GLYPH.alert}</span>` : ""}
-    <span class="shelf-ops">
-      <span class="shelf-op" role="button" tabindex="0" data-shelf-row-action="copy" aria-label="${uiText("shelf.rows.copy")}">${SHELF_GLYPH.copy}</span>
-      <span class="shelf-op" role="button" tabindex="0" data-shelf-row-action="hide" aria-label="${uiText("shelf.rows.hide-from-list-keep-the")}" title="${uiText("shelf.rows.hide-from-list-keep-the")}">${SHELF_GLYPH.hide}</span>
-      <span class="shelf-op is-danger" role="button" tabindex="0" data-shelf-row-action="delete" aria-label="${uiText("shelf.rows.delete-copy")}" title="${uiText("shelf.rows.delete-copy")}">${SHELF_GLYPH.trash}</span>
+    <span tabindex="-1" class="shelf-ops">
+      <button type="button" tabindex="-1" class="shelf-op" data-shelf-row-action="copy" aria-label="${uiText("shelf.rows.copy")}">${SHELF_GLYPH.copy}</button>
+      <button type="button" tabindex="-1" class="shelf-op" data-shelf-row-action="hide" aria-label="${uiText("shelf.rows.hide-from-list-keep-the")}" title="${uiText("shelf.rows.hide-from-list-keep-the")}">${SHELF_GLYPH.hide}</button>
+      <button type="button" tabindex="-1" class="shelf-op is-danger" data-shelf-row-action="delete" aria-label="${uiText("shelf.rows.delete-copy")}" title="${uiText("shelf.rows.delete-copy")}">${SHELF_GLYPH.trash}</button>
     </span>
   </li>`;
 }
@@ -206,14 +209,14 @@ export function renderRow(item: ShelfItemRecord, selected: boolean, p: ShelfUiPr
 function renderClip(clip: ShelfClipboardRecord, current: boolean, selected: boolean, p: ShelfUiPrimitives): string {
   const kind: ShelfItemKind = clip.kind === "url" ? "url" : "text";
   const tone = toneForKind(kind, "clipboard"), label = clipLabel(clip);
-  return `<li class="shelf-row${selected ? " is-on" : ""}" data-shelf-clip="${p.escape(clip.clip_id)}" data-shelf-kind="${kind}" data-shelf-group="clipboard" data-shelf-name="${p.escape(label)}" role="option" aria-label="${p.escape(label)}" aria-selected="${selected ? "true" : "false"}">
+  return `<li class="shelf-row${selected ? " is-on" : ""}" data-shelf-clip="${p.escape(clip.clip_id)}" data-shelf-kind="${kind}" data-shelf-group="clipboard" data-shelf-name="${p.escape(label)}" role="option" tabindex="-1" aria-label="${p.escape(label)}" aria-selected="${selected ? "true" : "false"}">
     <span class="shelf-glyph tone-${tone}">${glyphForKind(kind)}</span>
     ${renderShelfName(label, p.escape)}
     ${current ? `<span class="shelf-now" data-shelf-current>${uiText("shelf.rows.current")}</span>` : ""}
-    <span class="shelf-ops">
-      <span class="shelf-op" role="button" tabindex="0" data-shelf-row-action="copy" aria-label="${uiText("shelf.rows.copy")}">${SHELF_GLYPH.copy}</span>
-      <span class="shelf-op" role="button" tabindex="0" data-shelf-row-action="join" aria-label="${uiText("shelf.bar.add-to-materials")}">${SHELF_GLYPH.download}</span>
-      <span class="shelf-op is-danger" role="button" tabindex="0" data-shelf-row-action="delete" aria-label="${uiText("shelf.rows.delete-entry")}" title="${uiText("shelf.rows.delete-entry")}">${SHELF_GLYPH.trash}</span>
+    <span tabindex="-1" class="shelf-ops">
+      <button type="button" tabindex="-1" class="shelf-op" data-shelf-row-action="copy" aria-label="${uiText("shelf.rows.copy")}">${SHELF_GLYPH.copy}</button>
+      <button type="button" tabindex="-1" class="shelf-op" data-shelf-row-action="join" aria-label="${uiText("shelf.bar.add-to-materials")}">${SHELF_GLYPH.download}</button>
+      <button type="button" tabindex="-1" class="shelf-op is-danger" data-shelf-row-action="delete" aria-label="${uiText("shelf.rows.delete-entry")}" title="${uiText("shelf.rows.delete-entry")}">${SHELF_GLYPH.trash}</button>
     </span>
   </li>`;
 }

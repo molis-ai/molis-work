@@ -275,6 +275,7 @@ test("B47-F3 S-94 project package repair keeps the exact installation and its da
     // UUID-05: even with the very same Manifest, a different entrypoint cannot repair this installation.
     const other = { payload: { ...bundle.payload, files: bundle.payload.files.map(file => file.path === PLUGIN_PACKAGE_FILES.entry
       ? { ...file, content_base64: Buffer.from("export default {};\n").toString("base64") } : file) } };
+    await assert.rejects(client().invoke(caller, ref(pluginControlActions.restore), { plugin_id: PACKAGE_PLUGIN_ID, target, package_digest: "0".repeat(64) }), failsWith("actions.forbidden"));
     await assert.rejects(client().invoke(caller, ref(pluginControlActions.repair), { plugin_id: PACKAGE_PLUGIN_ID, target }), failsWith("actions.forbidden"));
     await assert.rejects(repair({ target: { ...target, manifest_digest: "0".repeat(64) }, bundle }), failsWith("plugin.install_replaced"));
     await assert.rejects(repair({ bundle: other }), failsWith("plugin.package_invalid"));

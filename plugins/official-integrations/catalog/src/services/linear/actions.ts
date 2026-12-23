@@ -1,6 +1,6 @@
 import { arraySchema, objectSchema, serviceAction } from "@molis-ai/molis-work-plugin-sdk";
 import type { ServiceActions } from "../../service-actions.js";
-import { accessFailures, cursor, deliverMutation, str } from "../action-helpers.js";
+import { accessFailures, cursor, deliverMutation, idReceiptSchema as receipt, str } from "../action-helpers.js";
 
 const fields = { title: str, stateId: str, assigneeId: str, dueDate: { type: "string", format: "date" } } as const;
 
@@ -14,7 +14,7 @@ const find = { path: "/graphql", parameters: ["term", "after"],
 const search = serviceAction("linear.task.search", {
   title: "Linear · Search tasks", description: "Find Linear issues matching the search text.",
   title_text: { key: "linear.task.search" }, description_text: { key: "linear.task.search.help" },
-  account: { ...account, post: find }, effect: "read",
+  account: { ...account, post: find }, effect: "read", finds: true,
   input: objectSchema({ query: { ...str, maxLength: 1024 }, cursor }, ["query"]),
   output: objectSchema({ items: arraySchema(task), next_cursor: cursor }),
 }, async ({ query }, { request, cursor, refuse }) => {
@@ -50,7 +50,6 @@ const read = serviceAction("linear.task.read", {
 });
 
 const send = { method: "POST", path: "/graphql", definite_failures: accessFailures } as const;
-const receipt = objectSchema({ id: str });
 const response = objectSchema({ data: objectSchema({ result: objectSchema({ success: { type: "boolean", const: true }, record: receipt }) }) });
 
 const deliver = deliverMutation(send.path, response, data => data.data.result.record.id);

@@ -5,10 +5,11 @@ import test from "node:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createConnectorAuthorizationMonitor } from "../apps/workbench/dist/scripts/connector-authorization-monitor.js";
-import { beginConnectorAuthorization, cancelConnectorAuthorization, connectorAuthorizationStatus, finishConnectorAuthorization } from "../apps/local-host/dist/connectors/oauth.js";
-import { startApiOAuth, completeApiOAuth } from "../apps/local-host/dist/connectors/oauth.js";
-import { withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { createConnectorAuthorizationMonitor } from "../apps/workbench/dist/scripts/connector-replacement.js";
+import { beginConnectorAuthorization, finishConnectorAuthorization } from "@molis-ai/molis-work-service-connectors/testing";
+import {
+  cancelConnectorAuthorization, completeApiOAuth, connectorAuthorizationStatus, startApiOAuth, withConnectorConnections,
+} from "@molis-ai/molis-work-service-connectors";
 
 test("authorization receipts survive polling, distinguish denial and expiry, and cannot be overwritten by replay", async () => {
   const home = mkdtempSync(join(tmpdir(), "molis-authorization-recovery-"));
@@ -18,7 +19,7 @@ test("authorization receipts survive polling, distinguish denial and expiry, and
     const first = await startApiOAuth(home, { serviceId: "asana", displayName: "Work", clientId: "app", clientSecret: "fixture-secret", origin });
     const state = new URL(first.authorization_url).searchParams.get("state")!;
     assert.equal(connectorAuthorizationStatus(home, first.authorization_id)?.status, "pending");
-    await assert.rejects(completeApiOAuth(home, { origin, state, error: "access_denied" }), { message: /授权被取消或拒绝/ });
+    await assert.rejects(completeApiOAuth(home, { origin, state, error: "access_denied" }), { code: "connector.connection.invalid", text_key: "workbench.connectors.error.authorization-denied" });
     assert.equal(connectorAuthorizationStatus(home, first.authorization_id)?.status, "cancelled");
     finishConnectorAuthorization(home, state, "connected");
     assert.equal(connectorAuthorizationStatus(home, first.authorization_id)?.status, "cancelled");
@@ -71,7 +72,7 @@ test("disconnected custom OAuth never borrows credentials from a product app wit
     await completeApiOAuth(home, { origin, state: new URL(first.authorization_url).searchParams.get("state")!, code: "fixture" }, async url => new Response(JSON.stringify(String(url).includes("oauth_token") ? { access_token: "fixture-token" } : { data: { gid: "account", name: "Custom" } })));
     withConnectorConnections(home, store => store.disconnect(first.connection_id));
     process.env[keys[0]!] = "same-id"; process.env[keys[1]!] = "product-secret";
-    await assert.rejects(startApiOAuth(home, { serviceId: "asana", displayName: "Custom", clientId: "", connectionId: first.connection_id, origin }), /自定义应用/);
+    await assert.rejects(startApiOAuth(home, { serviceId: "asana", displayName: "Custom", clientId: "", connectionId: first.connection_id, origin }), { code: "connector.connection.invalid", text_key: "workbench.connectors.error.app-removed" });
   } finally {
     keys.forEach((key, i) => { if (previous[i] === undefined) delete process.env[key]; else process.env[key] = previous[i]; });
     rmSync(home, { recursive: true, force: true });
@@ -98,10 +99,10 @@ for (const phase of ["before-exchange", "exchange", "identity"] as const) test(`
     if (phase === "before-exchange") cancelConnectorAuthorization(home, started.authorization_id);
     const pending = completeApiOAuth(home, { origin, state, code: "fixture-code" }, transport);
     if (phase !== "before-exchange") { await entered; assert.equal(cancelConnectorAuthorization(home, started.authorization_id)?.status, "cancelled"); release(); }
-    await assert.rejects(pending, { message: phase === "before-exchange" ? /授权会话不存在或已使用/ : /授权未完成/ });
+    await assert.rejects(pending, { code: "connector.connection.invalid", text_key: phase === "before-exchange" ? "workbench.connectors.error.session-used" : "workbench.connectors.error.authorization-ended" });
     assert.equal(connectorAuthorizationStatus(home, started.authorization_id)?.status, "cancelled");
     assert.deepEqual(withConnectorConnections(home, store => store.list()), []);
-    await assert.rejects(completeApiOAuth(home, { origin, state, code: "fixture-code" }, transport), { message: /授权会话不存在或已使用/ });
+    await assert.rejects(completeApiOAuth(home, { origin, state, code: "fixture-code" }, transport), { code: "connector.connection.invalid", text_key: "workbench.connectors.error.session-used" });
     if (phase === "before-exchange") assert.equal(calls, 0);
   } finally { rmSync(home, { recursive: true, force: true }); }
 });

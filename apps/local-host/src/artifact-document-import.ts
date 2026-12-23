@@ -1,17 +1,92 @@
-import { catalogLabel } from "./integration-declarations.js";
-import type { IncomingMessage } from "node:http";
+import { isUtf8 } from "node:buffer";
+import { createHash } from "node:crypto";
+import fs, { createReadStream } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
-import { readOriginalText } from "./artifact-original-text.js";
-import { readMaterialHtml } from "./material-extraction.js";
+import type { IncomingMessage } from "node:http";
+import path from "node:path";
+import type { ImportedDocumentWarning } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
+import { materialFormatOf, type MaterialExtraction, type MaterialExtractionOptions } from "@molis-ai/molis-work-contracts/services/materials";
 import {
-  documentErrors, importArtifactDocument, stageArtifactOriginal,
-  type ArtifactDocumentImportPorts, type ArtifactDocumentSourceOffer, type OfferedOriginal,
+  ARTIFACTS_PLUGIN_ID, documentErrors, importArtifactDocument,
+  type ArtifactDocumentImportPorts, type ArtifactDocumentSourceOffer, type LibraryAssetWriter, type OfferedOriginal,
 } from "@molis-ai/molis-work-module-artifacts";
-import { resolveConfiguredHome } from "./product-home.js";
-import { listConnectorConnectionViews, resolveApiConnection, withAccount } from "./connectors/access.js";
-import { withConnectorConnections, withConnectorRequest } from "./connectors/store.js";
+import { blobFromBytes } from "@molis-ai/molis-work-plugin-sdk";
+import { openAssetBlobStore } from "@molis-ai/molis-work-storage";
+import {
+  catalogLabel, listConnectorConnectionViews, resolveApiConnection, withAccount, withConnectorConnections, withConnectorRequest,
+} from "@molis-ai/molis-work-service-connectors";
+import { hostErrors, readErrorWord } from "@molis-ai/molis-work-host-base";
 import { homeIntegrationRegistry } from "./integration-registry.js";
+import { extractHomeMaterial, extractMaterial, isMaterialFailure, readMaterialHtml, runMaterialWorker } from "@molis-ai/molis-work-service-materials";
+import { resolveConfiguredHome } from "./product-home.js";
+
+/** The import waits for the text (user 2026-10-19: during import, with a time limit); past it the original is kept without text. */
+const LIMIT_MS = { office: 60_000, pdf: 60_000, image: 60_000, scan: 120_000 };
+
+type OriginalText = { text: string; warnings: ImportedDocumentWarning[] };
+interface OriginalTextOptions { signal?: AbortSignal }
+const nameOnly = (key: string): OriginalText => ({ text: "", warnings: [{ key }] });
+const unreadable = () => nameOnly("workbench.import.warning-unreadable");
+
+/** The bytes as text when they are valid UTF-8 with no NUL (a binary file almost always has one); null otherwise. */
+function utf8Text(bytes: Buffer): string | null {
+  if (!bytes.length || bytes.includes(0)) return null;
+  try {
+    const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    return text.trim() ? text : null;
+  } catch { return null; }
+}
+
+/** Why the macOS helper gave no text, said as the import's warning (a failure the person can act on keeps its own words). */
+function nativeFailure(error: unknown): OriginalText {
+  if (!isMaterialFailure(error)) return unreadable();
+  if (error.code === "material.native_unavailable") return nameOnly("workbench.import.warning-ocr-unavailable");
+  if (error.code === "material.timeout") return nameOnly("workbench.import.warning-ocr-timeout");
+  return nameOnly("workbench.import.warning-ocr-failed");
+}
+
+/**
+ * The text of an original the import keeps as it is (specs/project-knowledge PMAT-14, PMAT-44, PMAT-47): Office, OpenDocument, RTF
+ * and EPUB as Markdown (officeparser, in a worker); a PDF's text layer, recognized when it has none; an image's recognized text
+ * (the macOS helper); and any other file that is plain UTF-8 text. Audio and video, and any file it cannot read, are still imported,
+ * with a note saying why and no text (they then get a card from their name and are not sent to a model).
+ */
+export async function readOriginalText(file: { filename: string; bytes: Buffer }, options: OriginalTextOptions = {}): Promise<OriginalText> {
+  const { signal } = options;
+  const format = materialFormatOf(file.filename), type = format?.extractor;
+  const source = { file_name: file.filename, blob: blobFromBytes(file.bytes) };
+  const within = (timeoutMs: number) => ({ ...(signal ? { signal } : {}), timeoutMs });
+  const native = async (extractOptions: MaterialExtractionOptions, empty: string): Promise<OriginalText> => {
+    let read: MaterialExtraction;
+    try { read = await extractHomeMaterial(source, extractOptions); }
+    catch (error) { signal?.throwIfAborted(); return nativeFailure(error); }
+    return read.text.trim() ? { text: read.text, warnings: [{ key: "workbench.import.warning-ocr-text" }] } : nameOnly(empty);
+  };
+  try {
+    if (format?.office) {
+      const read = await runMaterialWorker<{ text: string }>("material-office-worker.js", { bytes: new Uint8Array(file.bytes), type: format.office }, within(LIMIT_MS.office), "Document");
+      return read.text ? { text: read.text, warnings: [] } : nameOnly("workbench.import.warning-empty-document");
+    }
+    if (type === "image") return await native(within(LIMIT_MS.image), "workbench.import.warning-empty-image");
+    if (type !== "pdf") {
+      // Any other file that is plain UTF-8 text (a CSV, JSON, YAML, source code) is its own text; anything else keeps only its name.
+      const text = utf8Text(file.bytes);
+      return text !== null ? { text, warnings: [] } : unreadable();
+    }
+    const layer = await extractMaterial(source, { ...within(LIMIT_MS.pdf), pdfMode: "text", textFormat: "markdown" });
+    if (layer.coverage.status === "sufficient") return { text: layer.text, warnings: [] };
+    // Scanned pages have no text layer: recognize the whole PDF, and keep whichever reading has more text.
+    const scanned = await native({ ...within(LIMIT_MS.scan), pdfMode: "ocr" }, "workbench.import.warning-empty-pdf");
+    if (scanned.text.length > layer.text.trim().length) return { text: scanned.text, warnings: [{ key: "workbench.import.warning-scanned-pdf" }] };
+    return layer.text.trim() ? { text: layer.text, warnings: [{ key: "workbench.import.warning-partial-pdf" }] } : scanned;
+  } catch (error) {
+    signal?.throwIfAborted();
+    if (isMaterialFailure(error) && error.code === "material.locked_office") return nameOnly("workbench.import.warning-office-locked");
+    if (isMaterialFailure(error) && error.code === "material.office_too_old") return nameOnly("workbench.import.warning-office-too-old");
+    return unreadable();
+  }
+}
 
 /**
  * What the Host's side of the document import refuses: reading the request, the HTML file and the connected service. Every code is
@@ -26,23 +101,64 @@ const artifactImportErrors = defineErrorCodes("artifacts.document", {
   connection_required: "invalid",
   credentials_unavailable: "invalid",
   driver_unavailable: "unavailable",
-});
+}, { connection_revoked: "reconnect", credentials_unavailable: "reconnect" });
+
+/** Why a declared document_import source cannot read documents in this partition right now (BL-1003). */
+export interface DocumentImportProblem {
+  readonly code: string;
+  readonly reason: string;
+  readonly text_key: string;
+}
+
+function documentReaderProblem(
+  registry: Awaited<ReturnType<typeof homeIntegrationRegistry>>,
+  integrationId: string,
+  partitionId: string,
+  locale?: string | null,
+): DocumentImportProblem | null {
+  try {
+    const provider = registry.accountRead("documents", integrationId, partitionId);
+    provider.current();
+    if (!provider.scope.requestService) {
+      return { code: "artifacts.document.driver_unavailable", text_key: "common.error.unavailable", reason: readErrorWord("common.error.unavailable", locale) };
+    }
+    return null;
+  } catch (error) {
+    if (error instanceof ActionError && error.code === "plugin.grant_denied") {
+      return { code: "plugin.grant_denied", text_key: "common.error.forbidden", reason: readErrorWord("common.error.forbidden", locale) };
+    }
+    return { code: "artifacts.document.driver_unavailable", text_key: "common.error.unavailable", reason: readErrorWord("common.error.unavailable", locale) };
+  }
+}
 
 /**
- * List only providers that can answer in the importing partition. A registry failure fails the call.
+ * List only providers that can answer in the importing partition, together with whether an actual readable
+ * implementation and `connections:use` grant are present now (BL-1003). A registry failure fails the call.
  */
-export async function documentImports(home: string, partitionId: string) {
+export async function documentImports(home: string, partitionId: string, locale?: string | null) {
   const registry = await homeIntegrationRegistry(home);
   return Object.fromEntries(registry.listIntegrations("document_import", partitionId).map(entry => [entry.declaration.document_source!,
-    { id: entry.declaration.integration_id, service: entry.declaration.service_id, methods: entry.declaration.connection_methods as readonly string[] }]));
+    {
+      id: entry.declaration.integration_id,
+      service: entry.declaration.service_id,
+      methods: entry.declaration.connection_methods as readonly string[],
+      problem: documentReaderProblem(registry, entry.declaration.integration_id, partitionId, locale),
+    }]));
 }
 
 /** The sources a person can pick, with the name each was declared with: its own, or its service's. */
-export async function documentImportOffers(home: string, partitionId: string): Promise<ArtifactDocumentSourceOffer[]> {
+export async function documentImportOffers(home: string, partitionId: string, locale?: string | null): Promise<ArtifactDocumentSourceOffer[]> {
   const registry = await homeIntegrationRegistry(home), services = registry.connectionServices();
   return registry.listIntegrations("document_import", partitionId).flatMap(({ declaration }) => {
     const service = services.find(item => item.declaration.service_id === declaration.service_id);
-    return service ? [{ source: declaration.document_source!, service_id: declaration.service_id, ...catalogLabel(service, declaration.title) }] : [];
+    if (!service) return [];
+    const problem = documentReaderProblem(registry, declaration.integration_id, partitionId, locale);
+    return [{
+      source: declaration.document_source!,
+      service_id: declaration.service_id,
+      ...catalogLabel(service, declaration.title),
+      ...(problem ? { problem: { code: problem.code, text_key: problem.text_key, reason: problem.reason } } : {}),
+    }];
   });
 }
 
@@ -51,18 +167,22 @@ const readsWith = (row: ConnectionView, entry: { service: string; methods: reado
   row.service_id === entry.service && entry.methods.includes(row.auth_method);
 
 export async function documentImportConnections(home: string, partitionId: string) {
-  const imports = Object.values(await documentImports(home, partitionId));
+  const imports = Object.values(await documentImports(home, partitionId)).filter(entry => entry.problem === null);
   return listConnectorConnectionViews(home).filter(row => imports.some(entry => readsWith(row, entry)));
 }
+
 export async function documentImportConnectionStatus(home: string, partitionId: string): Promise<Record<string, boolean>> {
   const imports = await documentImports(home, partitionId), connections = listConnectorConnectionViews(home);
-  return Object.fromEntries(Object.entries(imports).map(([source, entry]) => [source, connections.some(row => readsWith(row, entry) && row.state === "connected")]));
+  return Object.fromEntries(Object.entries(imports).map(([source, entry]) => [
+    source,
+    entry.problem === null && connections.some(row => readsWith(row, entry) && row.state === "connected"),
+  ]));
 }
 
-export async function importLocalArtifactDocument(input: Record<string, unknown>, ports: Omit<ArtifactDocumentImportPorts, "readExternal" | "readHtml" | "offered"> & {
+export async function importLocalArtifactDocument(input: Record<string, unknown>, ports: Omit<ArtifactDocumentImportPorts, "readExternal" | "readHtml" | "offered" | "assets"> & {
   /**
    * The file the person gave the Host for this import (`ActionCallContext.original_file`, checked by the caller: the person's own call,
-   * offered to the 成果库), read here and, over the inline size, kept in the 成果库's store. Never read from the input.
+   * offered to the 成果库), read here and, over the inline size, kept as the 成果库's asset for the version. Never read from the input.
    */
   offeredPath?: string;
   beforeDispatch?(): void | Promise<void>;
@@ -75,15 +195,16 @@ export async function importLocalArtifactDocument(input: Record<string, unknown>
     checkReader?.();
     if (!usedConnection) return;
     const active = withConnectorConnections(home, store => { const row = store.require(usedConnection!); return store.state(row) === "connected" && row.updated_at === usedRevision; }, "required");
-    if (!active) throw artifactImportErrors.connection_revoked("读取期间连接已断开或改变，请重新授权后导入");
+    if (!active) throw artifactImportErrors.connection_revoked("Document connection changed during import", { key: "workbench.artifacts.error.connection-changed" });
   };
-  const offered = ports.offeredPath ? await offeredOriginal(home, ports.projectId, ports.offeredPath, ports.signal) : undefined;
+  const offered = ports.offeredPath ? await offeredOriginal(ports.offeredPath, ports.signal) : undefined;
   let cachedImports: ReturnType<typeof documentImports> | undefined;
   const loadImports = () => (cachedImports ??= documentImports(home, ports.projectId));
   return importArtifactDocument(input, {
     ...ports,
     externalSources: ports.externalSources ?? (async () => Object.keys(await loadImports())),
     ...offered ? { offered } : {},
+    assets: libraryAssets(home),
     async beforeSave() {
       await ports.beforeSave?.();
       ports.signal?.throwIfAborted();
@@ -91,51 +212,72 @@ export async function importLocalArtifactDocument(input: Record<string, unknown>
     },
     async readHtml(html) {
       try { const parsed = await readMaterialHtml(html, { signal: ports.signal }); return { title: parsed.title ?? "", content: parsed.text }; }
-      catch { ports.signal?.throwIfAborted(); throw artifactImportErrors.html_invalid("无法读取这个 HTML 文件，请改用 Markdown 或 TXT 导出"); }
+      catch { ports.signal?.throwIfAborted(); throw artifactImportErrors.html_invalid("HTML import failed", { key: "workbench.artifacts.error.html-unreadable" }); }
     },
     readFileText: file => readOriginalText(file, ports.signal ? { signal: ports.signal } : {}),
     async readExternal(document) {
       const imports = await loadImports(), entry = imports[document.source], service = entry?.service;
-      if (!entry) throw documentErrors.source_invalid("请选择支持的文档来源");
+      if (!entry) throw documentErrors.source_invalid("Unsupported document source", { key: "workbench.artifacts.error.source-required" });
       const registry = await homeIntegrationRegistry(home);
-      const provider = registry.accountRead("documents", entry.id, ports.projectId);
-      checkReader = provider.current;
+      const wrapReaderCheck = (verify: () => void) => () => {
+        try { verify(); }
+        catch (error) {
+          if (error instanceof ActionError && error.code === "plugin.integration_unavailable") {
+            throw artifactImportErrors.driver_unavailable("Document reader unavailable", { key: "common.error.unavailable" });
+          }
+          throw error;
+        }
+      };
+      let provider: ReturnType<typeof registry.accountRead<"documents">>;
+      try {
+        provider = registry.accountRead("documents", entry.id, ports.projectId);
+      } catch (error) {
+        if (error instanceof ActionError && error.code === "plugin.integration_unavailable") {
+          throw artifactImportErrors.driver_unavailable("Document reader unavailable", { key: "common.error.unavailable" });
+        }
+        throw error;
+      }
+      checkReader = wrapReaderCheck(provider.current);
+      checkReader();
       const candidates = listConnectorConnectionViews(home, entry.service).filter(row => readsWith(row, entry) && row.state === "connected");
       const id = document.connection_id || (candidates.length === 1 ? candidates[0]!.connection_id : undefined);
-      if (!id) throw artifactImportErrors.connection_required(candidates.length ? "该来源有多个账号，请选择要使用的连接" : "请先在连接器设置中连接所选文档工具，并授予文档读取权限");
+      if (!id) throw candidates.length
+        ? artifactImportErrors.connection_required("Multiple document accounts available", { key: "workbench.artifacts.error.choose-connection" })
+        : artifactImportErrors.connection_required("Document connection required", { key: "workbench.artifacts.error.connect" });
       const selected = candidates.find(row => row.connection_id === id);
-      if (!selected) throw artifactImportErrors.credentials_unavailable("所选连接不可用，请在连接器设置中重新授权");
+      if (!selected) throw artifactImportErrors.credentials_unavailable("Document credentials unavailable", { key: "workbench.artifacts.error.reauthorize" });
       usedConnection = id;
       usedRevision = withConnectorConnections(home, store => store.require(id, service).updated_at, "required");
-      try { return await withConnectorRequest(home, id, ports.signal, async signal => {
-        const beforeDispatch = async () => { await ports.beforeDispatch?.(); signal.throwIfAborted(); assertConnection(); };
-        await beforeDispatch();
-        const control = { signal, beforeEffect: beforeDispatch, current: () => { signal.throwIfAborted(); assertConnection(); } };
-        let access: Awaited<ReturnType<typeof resolveApiConnection>>;
-        try { access = await resolveApiConnection(home, id, control, service); }
-        catch { signal.throwIfAborted(); throw artifactImportErrors.credentials_unavailable("所选连接不可用，请在连接器设置中重新授权"); }
-        const read = async () => {
-          const result = await withAccount(home, provider.service.declaration, { kind: "document_import", access }, provider.scope, control,
-            call => provider.reader.read({ url: document.url }, call));
-          const { source_id, source_url, title, content, format, warnings } = result ?? {};
-          if (typeof source_id !== "string" || !source_id || typeof source_url !== "string" || typeof title !== "string"
-            || typeof content !== "string" || format !== "text" && format !== "markdown" || !Array.isArray(warnings)
-            || warnings.some(warning => typeof warning?.key !== "string")) {
-            throw artifactImportErrors.driver_unavailable("该文档来源的读取驱动当前不可用");
-          }
-          return { source: document.source, source_id, source_url, title, content, format, warnings, connection_id: id };
-        };
-        try { return await read(); }
-        catch (error) {
-          signal.throwIfAborted();
-          assertConnection();
-          if (access.connection.auth_method !== "oauth" || !(error instanceof ActionError) || error.details?.credential_refused !== true) throw error;
+      try {
+        return await withConnectorRequest(home, id, ports.signal, async signal => {
+          const beforeDispatch = async () => { await ports.beforeDispatch?.(); signal.throwIfAborted(); assertConnection(); };
           await beforeDispatch();
-          access = await resolveApiConnection(home, id, control, service, true);
-          return read();
-        }
-      }); }
-      catch (error) {
+          const control = { signal, beforeEffect: beforeDispatch, current: () => { signal.throwIfAborted(); assertConnection(); } };
+          let access: Awaited<ReturnType<typeof resolveApiConnection>>;
+          try { access = await resolveApiConnection(home, id, control, service); }
+          catch { signal.throwIfAborted(); throw artifactImportErrors.credentials_unavailable("Document credentials unavailable", { key: "workbench.artifacts.error.reauthorize" }); }
+          const read = async () => {
+            const result = await withAccount(home, provider.service.declaration, { kind: "document_import", access }, provider.scope, control,
+              call => provider.reader.read({ url: document.url }, call));
+            const { source_id, source_url, title, content, format, warnings } = result ?? {};
+            if (typeof source_id !== "string" || !source_id || typeof source_url !== "string" || typeof title !== "string"
+              || typeof content !== "string" || (format !== "text" && format !== "markdown") || !Array.isArray(warnings)
+              || warnings.some(warning => typeof warning?.key !== "string")) {
+              throw artifactImportErrors.driver_unavailable("Document reader unavailable", { key: "common.error.unavailable" });
+            }
+            return { source: document.source, source_id, source_url, title, content, format, warnings, connection_id: id };
+          };
+          try { return await read(); }
+          catch (error) {
+            signal.throwIfAborted();
+            assertConnection();
+            if (access.connection.auth_method !== "oauth" || !(error instanceof ActionError) || error.details?.credential_refused !== true) throw error;
+            await beforeDispatch();
+            access = await resolveApiConnection(home, id, control, service, true);
+            return read();
+          }
+        });
+      } catch (error) {
         ports.signal?.throwIfAborted();
         assertConnection();
         throw error;
@@ -144,11 +286,26 @@ export async function importLocalArtifactDocument(input: Record<string, unknown>
   });
 }
 
-/** The offered file as the import reads it: its size now, its bytes or a copy in the 成果库's store when asked. */
-async function offeredOriginal(home: string, projectId: string, path: string, signal?: AbortSignal): Promise<OfferedOriginal> {
+/** The offered file as the import reads it: its size now, its bytes, or, streamed and never whole in memory, its digest and its bytes in order. */
+async function offeredOriginal(path: string, signal?: AbortSignal): Promise<OfferedOriginal> {
   const info = await stat(path).catch(() => undefined);
-  if (!info?.isFile()) throw documentErrors.original_not_offered("交给宿主的原文件已经不在了，请重新选择");
-  return { size_bytes: info.size, read: () => readFile(path, signal ? { signal } : {}), stage: () => stageArtifactOriginal(home, projectId, path, signal) };
+  if (!info?.isFile()) throw documentErrors.original_not_offered("Offered original is missing", { key: "workbench.artifacts.error.original-missing" });
+  const stream = () => createReadStream(path, signal ? { signal } : {});
+  return {
+    size_bytes: info.size, read: () => readFile(path, signal ? { signal } : {}), stream,
+    async hash() {
+      const hash = createHash("sha256");
+      let size_bytes = 0;
+      for await (const chunk of stream() as AsyncIterable<Buffer>) { hash.update(chunk); size_bytes += chunk.length; }
+      return { sha256: hash.digest("hex"), size_bytes };
+    },
+  };
+}
+
+/** The Home's asset store, as the 成果库 (`system.artifacts`): where an import keeps a version's body and its original over the inline size. */
+function libraryAssets(home: string): LibraryAssetWriter {
+  const store = openAssetBlobStore(home);
+  return { put: (input, write) => store.put(input, write), release: uuids => { store.release(ARTIFACTS_PLUGIN_ID, uuids); } };
 }
 
 // L5-16: bound the complete JSON request buffer. Larger files can use the raw upload route.
@@ -166,7 +323,7 @@ export async function readArtifactImportBody(request: IncomingMessage): Promise<
       if (size > maxBytes) {
         rejected = true;
         chunks.length = 0;
-        reject(documentErrors.too_large(`导入请求超过本机 ${maxBytes} 字节的 JSON 请求缓冲容量，请改用文件上传`, { max_bytes: maxBytes }));
+        reject(documentErrors.too_large("Inline document exceeds request size limit", { key: "workbench.artifacts.error.import-limit", args: { limit: maxBytes } }, { max_bytes: maxBytes }));
       } else chunks.push(chunk);
     });
     request.on("end", () => {
@@ -176,9 +333,67 @@ export async function readArtifactImportBody(request: IncomingMessage): Promise<
         const body: unknown = JSON.parse(raw);
         if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error("object required");
         resolve(body as Record<string, unknown>);
-      } catch { reject(artifactImportErrors.request_invalid("导入请求必须是有效的 UTF-8 JSON 对象")); }
+      } catch { reject(artifactImportErrors.request_invalid("Expected a UTF-8 JSON object for document import", { key: "common.error.invalid" })); }
     });
     request.on("error", reject);
-    request.on("aborted", () => reject(artifactImportErrors.request_aborted("导入请求已中断，请重新尝试")));
+    request.on("aborted", () => reject(artifactImportErrors.request_aborted("Document import request aborted", { key: "workbench.artifacts.error.interrupted" })));
   });
+}
+
+/** Reading a `project://` reference from the project's workspace: bounded, contained in the root, text only. */
+const MAX_PROJECT_REFERENCE_BYTES = 512 * 1024;
+
+function isWithinDirectory(candidate: string, directory: string): boolean {
+  const relative = path.relative(directory, candidate);
+  return relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative));
+}
+
+function splitProjectLocator(locator: string): { path: string; anchor: string | null } {
+  const hashIndex = locator.indexOf("#");
+  const locatorPath = hashIndex >= 0 ? locator.slice(0, hashIndex) : locator;
+  let anchor: string | null = null;
+  if (hashIndex >= 0) {
+    try { anchor = decodeURIComponent(locator.slice(hashIndex + 1)); }
+    catch { throw hostErrors.project_reference_invalid("Malformed Markdown anchor", { key: "common.error.invalid" }); }
+  }
+  return { path: locatorPath, anchor };
+}
+
+function projectReferenceSegments(locator: string): string[] {
+  const { path: locatorPath } = splitProjectLocator(locator.trim());
+  const encodedPath = locatorPath.startsWith("project://") ? locatorPath.slice("project://".length) : locatorPath;
+  if (!locatorPath) throw hostErrors.project_reference_invalid("Empty project reference", { key: "common.error.invalid" });
+  if (locatorPath.startsWith("project://") && /^[/\\]/.test(encodedPath)) throw hostErrors.project_reference_invalid("Absolute project reference", { key: "workbench.project.error.relative-path" });
+  if (!locatorPath.startsWith("project://") && /^[a-z][a-z0-9+.-]*:/i.test(locatorPath)) throw hostErrors.project_reference_invalid("Project reference is not relative", { key: "workbench.project.error.relative-path" });
+  if (path.isAbsolute(encodedPath) || encodedPath.includes("\0")) throw hostErrors.project_reference_invalid("Unsafe project reference", { key: "workbench.project.error.relative-path" });
+  const segments = encodedPath.replaceAll("\\", "/").split("/").filter(segment => segment && segment !== ".");
+  if (!segments.length || segments.some(segment => segment === "..")) throw hostErrors.project_reference_invalid("Project reference escapes its root", { key: "workbench.project.error.relative-path" });
+  return segments;
+}
+
+function resolveProjectReference(projectRoot: string, locator: string, authorizePath?: (resourcePath: string) => void) {
+  let realRoot: string;
+  try { realRoot = fs.realpathSync(path.resolve(projectRoot)); }
+  catch { throw hostErrors.project_reference_not_found("Project reference root is unavailable", { key: "workbench.project.error.root-unavailable" }); }
+  const candidate = path.resolve(realRoot, ...projectReferenceSegments(locator));
+  if (!isWithinDirectory(candidate, realRoot)) throw hostErrors.project_reference_invalid("Project reference escapes its root", { key: "workbench.project.error.relative-path" });
+  let realFile: string;
+  try { realFile = fs.realpathSync(candidate); }
+  catch {
+    authorizePath?.(candidate);
+    throw hostErrors.project_reference_not_found("Referenced project file is missing", { key: "workbench.project.error.file-missing" });
+  }
+  if (!isWithinDirectory(realFile, realRoot)) throw hostErrors.project_reference_invalid("Project link resolves outside its root", { key: "workbench.project.error.relative-path" });
+  authorizePath?.(realFile);
+  const statResult = fs.statSync(realFile);
+  if (!statResult.isFile()) throw hostErrors.project_reference_invalid("Project reference is not a regular file", { key: "workbench.project.error.text-only" });
+  return { fileName: (path.basename(realFile) || "reference.txt").replace(/[\r\n"]/g, ""), realFile, anchor: splitProjectLocator(locator).anchor, size: statResult.size };
+}
+
+export function readProjectReference(projectRoot: string, locator: string, authorizePath?: (resourcePath: string) => void): { content: Buffer; fileName: string; realFile: string; anchor: string | null } {
+  const resolved = resolveProjectReference(projectRoot, locator, authorizePath);
+  if (resolved.size > MAX_PROJECT_REFERENCE_BYTES) throw hostErrors.project_reference_too_large("Project reference exceeds the file size limit", { key: "workbench.project.error.reference-size", args: { limit: MAX_PROJECT_REFERENCE_BYTES } });
+  const content = fs.readFileSync(resolved.realFile);
+  if (content.includes(0) || !isUtf8(content)) throw hostErrors.project_reference_invalid("Project reference is not a text file", { key: "workbench.project.error.text-only" });
+  return { content, fileName: resolved.fileName, realFile: resolved.realFile, anchor: resolved.anchor };
 }

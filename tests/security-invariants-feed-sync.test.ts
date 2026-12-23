@@ -21,6 +21,7 @@ function fixture(){
    list:()=>(db.prepare('SELECT * FROM molis_attention_entries').all()),
    get:()=>{throw new Error('unused');},
    findForSubject:()=>[],
+   seenForSubject:()=>[],
   },
   commands:{
    create:()=>{throw new Error('unused');},

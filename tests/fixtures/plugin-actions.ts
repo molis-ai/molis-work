@@ -7,6 +7,7 @@ import { agentHostCapabilities } from "@molis-ai/molis-work-contracts/services/a
 import { projectDirectoryActions, projectSettingsCapabilities, type ProjectDirectories, type ProjectDirectory, type ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules/projects";
 import { KNOWLEDGE_PROVIDER_ID, knowledgeActions, type KnowledgeReadRequest, type KnowledgeReadResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { characterRoleActions, type CharacterRoleResolution } from "@molis-ai/molis-work-contracts/modules/characters";
+import { createProjectJudgments } from "../../apps/local-host/dist/judgment-uses.js";
 import { typedActionClient } from "./typed-actions.js";
 
 /**
@@ -30,7 +31,8 @@ export function pluginActions(owner: object, project_id: string, settled?: CallS
     denials.set(service, denied);
     projects.set(project_id, service);
   }
-  return { registry: service, client: typedActionClient(service), scenes: service, project_id };
+  const client = typedActionClient(service);
+  return { registry: service, client, judgments: createProjectJudgments({ actions: client }), project_id };
 }
 
 /** The person denies plugins this action in the fixture's space (113 P 0a PW-4): the next plugin call to it is refused before it runs. */
@@ -46,7 +48,7 @@ export function fakeKnowledgeReader(actions: ReturnType<typeof pluginActions>, r
   actions.registry.registerProvider({ provider: { provider_id: KNOWLEDGE_PROVIDER_ID, title: "项目资料", kind: "system" }, definitions: [knowledgeActions.read],
     handlers: [{ ...knowledgeActions.read, handle: (_caller, input) => {
       const asked = input as KnowledgeReadRequest, subject = typeof asked.subject === "string" ? null : asked.subject, piece = subject ? read(subject) : null;
-      if (!subject || !piece) throw new ActionError("knowledge.unreadable", "这份资料现在读不到");
+      if (!subject || !piece) throw new ActionError("knowledge.unreadable", "Material is unreadable", { text_key: "workbench.knowledge.error.unreadable" });
       const text = piece.text.slice(0, asked.max_chars ?? 6_000);
       return { subject, ref: null, revision: piece.revision, title: piece.title, layer: "original", text, start: 0, end: text.length, start_line: 1, end_line: 1, total_lines: 1,
         remaining: piece.text.length - text.length, owner_truncated: false, round_chars_left: null } satisfies KnowledgeReadResponse;
@@ -210,7 +212,7 @@ const USAGE = { tokens: { input: 0, output: 0 } };
 const RUN_VIEW = { ref: { session_id: "session", run_id: "run" }, phase: "completed", frozen: FROZEN, turns: [], activity: [], usage: USAGE, awaiting_input: [], started_at: "2026-01-01T00:00:00.000Z", ended_at: null };
 const SESSION_VIEW = { owner: { project_id: "project", plugin_id: "plugin", install_id: "install" }, session: { session_id: "session", runtime_id: "runtime" }, title: "", runs: [], latest_run: null };
 const RUNTIME = { display_name: "", provider_version: "", capabilities: {} };
-const MCP_SERVER = { id: "server", version: 0, label: "", enabled: true, transport: "http", timeout_ms: 1000, credential: "none", health: "disconnected", tools: [], resources: [] };
+const MCP_SERVER = { id: "server", version: 0, label: "", enabled: true, transport: "http", connect_timeout_ms: 1000, idle_timeout_ms: 1000, credential: "none", health: "disconnected", tools: [], resources: [] };
 const runView = (value: unknown) => isRecord(value)
   ? { ...RUN_VIEW, ...value, frozen: { ...FROZEN, ...(isRecord(value.frozen) ? value.frozen : {}) }, usage: { ...USAGE, ...(isRecord(value.usage) ? value.usage : {}) } } : value;
 const filled = (base: object) => (value: unknown) => isRecord(value) ? { ...base, ...value } : value;

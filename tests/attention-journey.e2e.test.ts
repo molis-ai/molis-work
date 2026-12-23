@@ -1,8 +1,10 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { DEMO_PROJECT_ID } from "@molis-ai/molis-work-app-local-host";
-import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
+import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { DEMO_PROJECT_ID, molisWorkHostProjectReference, PLUGIN_INSTALL_PERMISSIONS, pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
+import { codeBundle, withActionNamespace } from "./fixtures/code-package.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 
 const chrome = sharedGoalChrome();
@@ -55,14 +57,51 @@ test("Kanban routes wheel by pointer and axis without switching axes at column b
 });
 
 test("Frame picker adds a persistent reference in place; current tab, directory and form focus agree", { timeout: 60_000 }, async t => {
-  const b = await openGoalBrowser(t, "user", seedBoard, undefined, undefined, undefined, { chrome, projectPlugins: ["goals", "feed"] }); if (!b) return;
+  const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { chrome, projectPlugins: ["goals"] }); if (!b) return;
   const { command, sessionId, navigate, origin, click, evaluate, waitFor, projectId: maybeProjectId, reloadPage, goals } = b;
   const projectId = maybeProjectId!;
   const app = new GoalProjectApplication(b.store);
   const goal = app.goalEvents.createIntent({project_id:projectId,title:"整理设计反馈",outcome:"明确下一轮体验改动",actor_id:"attention-test",actor_kind:"user",idempotency_key:"attention-intent"}).goal;
-  const source = (await createLocalFeedSourceService(b.store.db, projectId).register({kind:"web_query",query:"设计反馈"})).source;
-  const feed = createLocalFeedApplication(b.store.db);
-  const item = feed.ingestItem({source,externalId:"attention-reference",title:"核对键盘焦点",summary:"需要保留当前输入位置",body:"需要保留当前输入位置",occurredAt:new Date().toISOString(),attention:false}).item;
+  // Install an authorized non-U-01 frame-assets producer (Goals intentionally lacks `feed:read` under U-01).
+  const notesPluginId = "8b30df72-1812-4cf0-9b7a-7c1b3e9c9411";
+  const notesItemId = "attention-reference";
+  const notesBundle = codeBundle(undefined, (files, manifest) => {
+    withActionNamespace(files, manifest, "attention.notes");
+    const contribution_id = manifest.plugin_uuid + ".main";
+    const descriptor = {
+      contribution_id, kind: "primary-page", label: manifest.name, slots: [],
+      surfaces: [
+        { surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" },
+        { surface_id: "frame-block", target_slot_id: "workbench.main", format: "declarative-html" },
+      ],
+    };
+    const list = manifest.actions![0]!;
+    manifest.actions = [{ ...list, action: { ...list.action,
+      input_schema: { type: "object", properties: { object_id: { type: "string" } } }, output_schema: { type: "object" } } }];
+    manifest.ui = { contributions: [contribution_id], views: [{ slot: "stage", view_id: "notes", title: manifest.name, contribution_id,
+      stage_data: { action: list.capability_id, object_action: list.capability_id, frame_assets: {} } }] };
+    files[PLUGIN_PACKAGE_FILES.entry] = `export default { start() { return { views: [{ descriptor: ${JSON.stringify(descriptor)} }],
+      actions: [{ capability_id: ${JSON.stringify(list.capability_id)}, version: 1, handle(_, { object_id }) {
+        if (object_id) return { frame_reading: { body: "需要保留当前输入位置", source: "参考笔记", time: "", empty: "" } };
+        return { frame_assets: { items: [{
+          kind: "notes", id: ${JSON.stringify(notesItemId)}, reference: { kind: "note", id: ${JSON.stringify(notesItemId)} },
+          title: "核对键盘焦点", caption: "需要保留当前输入位置",
+          readingSurface: ${JSON.stringify(manifest.plugin_uuid)}, readingObject: ${JSON.stringify(notesItemId)},
+          reading: { reason: "", relation: "", next: "", status: "" },
+        }] } };
+      } }] }; } };`;
+    files[PLUGIN_PACKAGE_FILES.client] = 'export default host => { host.root.textContent = "Notes"; };';
+  }, { pluginId: notesPluginId, name: "参考笔记" });
+  const reference = molisWorkHostProjectReference({ databasePath: b.databasePath, projectId });
+  const person = {
+    actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user" as const,
+    principal: { kind: "human" as const, entry: "workbench" as const },
+    permissions: PLUGIN_INSTALL_PERMISSIONS, project_id: projectId,
+    user_action: { source: "management" as const, conversation_ref: "attention:install", message_ref: "attention:confirm" },
+  };
+  const installClient = b.localHost!.actionClient(reference);
+  const preview = await installClient.invoke(person, { capability_id: pluginInstallActions.preview.capability_id }, { bundle: notesBundle }) as { preview_id: string };
+  await installClient.invoke(person, { capability_id: pluginInstallActions.confirm.capability_id }, { preview_id: preview.preview_id, consent: true });
   const before = boardSnapshot(b.store, projectId);
   await command("Emulation.setDeviceMetricsOverride",{width:1280,height:800,deviceScaleFactor:1,mobile:false},sessionId);
   await navigate(()=>command("Page.navigate",{url:`${origin}/projects/${projectId}/`},sessionId));
@@ -97,7 +136,7 @@ test("Frame picker adds a persistent reference in place; current tab, directory 
   await goals.frameCommand("Input.insertText",{text:"不存在的内容"});
   assert.match(await goals.evaluate<string>("document.querySelector('[data-frame-picker-list]').textContent"),/没有匹配/);
   await goals.evaluate("document.querySelector('[data-frame-picker-search]').value='核对键盘';document.querySelector('[data-frame-picker-search]').dispatchEvent(new Event('input',{bubbles:true}))");
-  await goals.click(`[data-frame-picker-asset="feed:${item.item_id}"]`);
+  await goals.click(`[data-frame-picker-asset="notes:${notesItemId}"]`);
   await goals.waitFor("!document.querySelector('[data-frame-picker]').open && [...document.querySelectorAll('[data-frame-block]')].some(block=>block.textContent.includes('核对键盘焦点'))");
   assert.equal(await goals.evaluate("document.querySelector('[data-frame-picker]').open"),false);
   assert.equal(await goals.evaluate("document.querySelector('[data-frame-block]').textContent.includes('核对键盘焦点')"),true);
@@ -105,8 +144,8 @@ test("Frame picker adds a persistent reference in place; current tab, directory 
   await goals.clientReady();
   await goals.waitFor("document.querySelector('[data-frame-block]')?.textContent.includes('核对键盘焦点')");
   await goals.click('.frame-goal-actions [data-frame-add-content]');
-  await goals.waitFor(`document.querySelector('[data-frame-picker]').open && document.querySelector('[data-frame-picker-asset="feed:${item.item_id}"]')`);
-  assert.equal(await goals.evaluate(`document.querySelector('[data-frame-picker-asset="feed:${item.item_id}"]').disabled`),true);
+  await goals.waitFor(`document.querySelector('[data-frame-picker]').open && document.querySelector('[data-frame-picker-asset="notes:${notesItemId}"]')`);
+  assert.equal(await goals.evaluate(`document.querySelector('[data-frame-picker-asset="notes:${notesItemId}"]').disabled`),true);
   await goals.frameCommand("Input.dispatchKeyEvent",{type:"keyDown",key:"Escape",code:"Escape",windowsVirtualKeyCode:27});
   await goals.waitFor("!document.querySelector('[data-frame-picker]').open");
   await b.openGoalWork();

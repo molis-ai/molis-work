@@ -11,7 +11,7 @@ import { AssistantService, AssistantStore, LocalHost, assistantRoundActions, ins
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { assistantUnderWay } from "@molis-ai/molis-work-contracts/services/assistant";
 import { reply } from "./fixtures/fixture-replies.js";
-import { answeringEndingReviews } from "./fixtures/ending-review.js";
+import { answeringTitles } from "./fixtures/background-calls.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
@@ -29,7 +29,7 @@ async function until<T>(read: () => T | Promise<T>, what: string): Promise<NonNu
 async function fixture(t: TestContext, line: Array<{ kind: string; id: string }> = [], modelSet = true) {
   const home = await mkdtemp(join(tmpdir(), "molis-conversations-"));
   const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
-  const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(undefined, text), async () => reply(undefined, "好的。")));
+  const modelEndpoint = await loopbackModel(t, answeringTitles(text => reply(undefined, text), async () => reply(undefined, "好的。")));
   const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "io.molis.work.conversations", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => modelSet ? { protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" } : null, resolveCredential: () => "fixture-only" });
@@ -87,7 +87,7 @@ test("a first Send that fails before any round (no model set up) leaves its conv
   const { service, store } = await fixture(t, [], false);
   const board = { project_id: "board", storage_key: "memory:board" };
   await assert.rejects(service.send({ text: "帮我起草周报", request_id: "req-fail-0001" }, { project_ref: board }),
-    (error: unknown) => error instanceof ActionError && error.code === "assistant.model_missing");
+    (error: unknown) => error instanceof ActionError && error.code === "actions.model_required" && error.text_key === "common.error.model-required" && error.recovery === "open_model_settings");
   const [kept] = store.list("web-user");
   assert.ok(kept, "the conversation keeps the words");
   assert.equal(kept.draft, "帮我起草周报");
@@ -95,4 +95,23 @@ test("a first Send that fails before any round (no model set up) leaves its conv
   const view = await service.read(kept.work_id);
   assert.equal(view.rounds.length, 0);
   assert.equal(assistantUnderWay(view.work.state), false, `not under way, so not on the line (${view.work.state})`);
+});
+
+test("104-2 a Send again to a conversation none of whose words ever ran (still no model) reads as not started, not paused or running", { timeout: 90_000 }, async t => {
+  const { service, store } = await fixture(t, [], false);
+  const board = { project_id: "board", storage_key: "memory:board" };
+  const noModel = (error: unknown) => error instanceof ActionError && error.code === "actions.model_required" && error.recovery === "open_model_settings";
+  await assert.rejects(service.send({ text: "帮我起草周报", request_id: "req-again-0001" }, { project_ref: board }), noModel);
+  const [first] = store.list("web-user");
+  assert.ok(first);
+  // The person sends again in the same conversation, which may by now hold a session its first start never ran in.
+  await assert.rejects(service.send({ text: "帮我起草周报，再试一次", work_id: first.work_id, request_id: "req-again-0002" }, { project_ref: board }), noModel);
+  const kept = store.get("web-user", first.work_id);
+  // With a session the newer words still stand over any wait in it, so the hold stays (ASC-34); it is what the person sees that changes.
+  assert.equal(kept.continuation_hold, kept.session_id ? "input" : undefined);
+  assert.equal(kept.draft, "帮我起草周报，再试一次", "the newer words are kept as its draft");
+  const view = await service.read(kept.work_id);
+  assert.equal(view.rounds.length, 0);
+  assert.equal(view.work.state, "idle", "no round ever ran under the hold");
+  assert.equal(assistantUnderWay(view.work.state), false, `no round is open, so nothing shows it as running (${view.work.state})`);
 });

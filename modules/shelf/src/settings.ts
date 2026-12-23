@@ -1,23 +1,22 @@
 import { DEFAULT_SHORTCUT_KINDS } from "./contract.js";
+import { shelfErrors, type ShelfFailure } from "./errors.js";
 import type {
   ShelfModelSelection,
   ShelfDeviceSettings,
   ShelfHotKeys,
   ShelfItemKind,
+  ShelfMethodRecipe,
   ShelfPanelKeyChord,
   ShelfPanelKeys,
   ShelfPanelKeySlot,
   ShelfSettingsPatch,
   ShelfShortcutAction,
 } from "./contract.js";
-import { defaultShelfHotKeys, normalizeHotKeys, parseHotkeysPatch, SHELF_HOTKEY_SLOTS } from "./hotkeys.js";
+import { defaultShelfHotKeys, normalizeHotKeys, parseHotkeysPatch } from "./hotkeys.js";
 import { SHELF_BUTTONS } from "./buttons.js";
-import { newId } from "./ids.js";
-
-export const SETTINGS_EMPTY = "请提供要保存的设置";
-export const SHORTCUT_PREFIX = "shortcut:";
-export const SHORTCUT_NAME_REQUIRED = "给这个动作起个名字";
-export const SHORTCUT_PROMPT_REQUIRED = "写一句话说明要做什么";
+import { newId } from "./copy-tree.js";
+import { SHORTCUT_PREFIX, shortcutIdFromSlot, shortcutOutputName } from "./action-schema.js";
+export { SHORTCUT_PREFIX, shortcutIdFromSlot, shortcutOutputName };
 
 export const SHELF_PANEL_KEY_SLOTS = ["hide", "paste", "copy", "delete"] as const satisfies readonly ShelfPanelKeySlot[];
 
@@ -89,22 +88,24 @@ function normalizePanelKeys(raw: unknown): ShelfPanelKeys {
   return keys;
 }
 
-function parsePanelKeysPatch(raw: unknown): { ok: Partial<ShelfPanelKeys> } | { error: string } {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { error: "panel_keys 无效" };
+function parsePanelKeysPatch(raw: unknown): { ok: Partial<ShelfPanelKeys> } | { error: ShelfFailure } {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { error: shelfErrors.invalid("Invalid panel key map", { key: "common.error.invalid" }) };
   const record = raw as Record<string, unknown>;
   const patch: Record<string, ShelfPanelKeyChord> = {};
   for (const slot of SHELF_PANEL_KEY_SLOTS) {
     if (!(slot in record)) continue;
     const parsed = parsePanelKey(record[slot]);
-    if (!parsed) return { error: "这个键不能用" };
+    if (!parsed) return { error: shelfErrors.invalid("Invalid panel key", { key: "workbench.shelf.error.hotkey-invalid" }) };
     patch[slot] = parsed;
   }
   return { ok: patch as Partial<ShelfPanelKeys> };
 }
 
-const ITEM_KINDS: readonly ShelfItemKind[] = [
+export const ITEM_KINDS: readonly ShelfItemKind[] = [
   "pdf", "image", "text", "markdown", "url", "website", "file", "folder",
 ];
+
+export const METHOD_RECIPES: readonly ShelfMethodRecipe[] = SHELF_BUTTONS.flatMap(button => button.requires_agent ? [button.recipe] : []);
 
 /** Default action bar: the recipes, in DropAgent's order. */
 export function defaultActionOrder(): string[] {
@@ -139,23 +140,6 @@ export function normalizeShelfSettings(raw: unknown): ShelfDeviceSettings {
   };
 }
 
-/**
- * Whether stored settings have the current shape: every field and key slot, nothing else, each passing the checks a
- * write passes. Only the shape: a recipe slot this build no longer offers is not a format change, and
- * normalizeShelfSettings still settles it on read.
- */
-export function isCurrentShelfSettings(raw: unknown): raw is ShelfDeviceSettings {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return false;
-  const record = raw as Record<string, unknown>;
-  const exactly = (value: unknown, keys: readonly string[]) => Boolean(value) && typeof value === "object"
-    && Object.keys(value as object).length === keys.length && keys.every(key => Object.hasOwn(value as object, key));
-  const texts = (value: unknown) => Array.isArray(value) && value.every(item => typeof item === "string");
-  return exactly(record, Object.keys(defaultShelfDeviceSettings()))
-    && exactly(record.hotkeys, SHELF_HOTKEY_SLOTS) && exactly(record.panel_keys, SHELF_PANEL_KEY_SLOTS)
-    && texts(record.action_order) && texts(record.hidden_actions)
-    && "ok" in parseSettingsWriteBody(record);
-}
-
 export function mergeShelfSettings(current: ShelfDeviceSettings, patch: ShelfSettingsPatch): ShelfDeviceSettings {
   const shortcuts = patch.shortcuts ?? current.shortcuts;
   return {
@@ -173,9 +157,9 @@ export function mergeShelfSettings(current: ShelfDeviceSettings, patch: ShelfSet
   };
 }
 
-export function parseSettingsWriteBody(body: unknown): { ok: ShelfSettingsPatch } | { error: string } {
+export function parseSettingsWriteBody(body: unknown): { ok: ShelfSettingsPatch } | { error: ShelfFailure } {
   if (!body || typeof body !== "object" || Array.isArray(body)) {
-    return { error: SETTINGS_EMPTY };
+    return { error: shelfErrors.invalid("Empty Shelf settings patch", { key: "workbench.shelf.error.settings-empty" }) };
   }
   const record = body as Record<string, unknown>;
   const patch: {
@@ -189,7 +173,7 @@ export function parseSettingsWriteBody(body: unknown): { ok: ShelfSettingsPatch 
   } = {};
   if ("drop_wheel_enabled" in record) {
     if (typeof record.drop_wheel_enabled !== "boolean") {
-      return { error: "drop_wheel_enabled 必须是布尔值" };
+      return { error: shelfErrors.invalid("Drop wheel toggle is not a boolean", { key: "common.error.invalid" }) };
     }
     patch.drop_wheel_enabled = record.drop_wheel_enabled;
   }
@@ -205,7 +189,7 @@ export function parseSettingsWriteBody(body: unknown): { ok: ShelfSettingsPatch 
   }
   if ("model_selection" in record) {
     const selection = parseModelSelection(record.model_selection);
-    if (record.model_selection !== null && !selection) return { error: "请选择有效的 AI 模型" };
+    if (record.model_selection !== null && !selection) return { error: shelfErrors.invalid("Invalid model selection", { key: "workbench.shelf.error.model-invalid" }) };
     patch.model_selection = selection;
   }
   if ("shortcuts" in record) {
@@ -214,32 +198,19 @@ export function parseSettingsWriteBody(body: unknown): { ok: ShelfSettingsPatch 
     patch.shortcuts = parsed.ok;
   }
   if ("action_order" in record) {
-    if (!Array.isArray(record.action_order)) return { error: "action_order 无效" };
+    if (!Array.isArray(record.action_order)) return { error: shelfErrors.invalid("Invalid action order", { key: "common.error.invalid" }) };
     patch.action_order = normalizeStrings(record.action_order);
   }
   if ("hidden_actions" in record) {
-    if (!Array.isArray(record.hidden_actions)) return { error: "hidden_actions 无效" };
+    if (!Array.isArray(record.hidden_actions)) return { error: shelfErrors.invalid("Invalid hidden actions", { key: "common.error.invalid" }) };
     patch.hidden_actions = normalizeStrings(record.hidden_actions);
   }
-  if (!Object.keys(patch).length) return { error: SETTINGS_EMPTY };
+  if (!Object.keys(patch).length) return { error: shelfErrors.invalid("Empty Shelf settings patch", { key: "workbench.shelf.error.settings-empty" }) };
   return { ok: patch };
 }
 
 export function shortcutSlotId(id: string): string {
   return `${SHORTCUT_PREFIX}${id}`;
-}
-
-export function shortcutIdFromSlot(slot: string): string | null {
-  if (!slot.startsWith(SHORTCUT_PREFIX)) return null;
-  const id = slot.slice(SHORTCUT_PREFIX.length);
-  return id || null;
-}
-
-/** `报价.pdf` + 「摘要」 → `报价-摘要.md`, DropAgent's shortcut output name. */
-export function shortcutOutputName(sourceName: string, actionName: string): string {
-  const base = sourceName.replace(/\.[^.]+$/u, "") || "output";
-  const action = actionName.replace(/[\\/:*?"<>|]/gu, "").trim() || "动作";
-  return `${base}-${action}.md`;
 }
 
 function normalizeStrings(raw: unknown): string[] {
@@ -256,7 +227,8 @@ function normalizeStrings(raw: unknown): string[] {
 }
 
 function normalizeOrder(raw: unknown, shortcuts: readonly ShelfShortcutAction[]): string[] {
-  const wanted = [...defaultActionOrder(), ...shortcuts.map((action) => shortcutSlotId(action.id))];
+  // Words that stand in for a built-in action use its slot.
+  const wanted = [...defaultActionOrder(), ...shortcuts.filter((action) => !action.replaces).map((action) => shortcutSlotId(action.id))];
   const listed = normalizeStrings(raw).filter((slot) => wanted.includes(slot));
   for (const slot of wanted) {
     if (!listed.includes(slot)) listed.push(slot);
@@ -269,24 +241,29 @@ function normalizeShortcuts(raw: unknown): ShelfShortcutAction[] {
   return "ok" in parsed ? [...parsed.ok] : [];
 }
 
-function parseShortcuts(raw: unknown): { ok: ShelfShortcutAction[] } | { error: string } {
-  if (!Array.isArray(raw)) return { error: "shortcuts 无效" };
+function parseShortcuts(raw: unknown): { ok: ShelfShortcutAction[] } | { error: ShelfFailure } {
+  if (!Array.isArray(raw)) return { error: shelfErrors.invalid("Invalid shortcut list", { key: "common.error.invalid" }) };
   const out: ShelfShortcutAction[] = [];
   for (const entry of raw) {
-    if (!entry || typeof entry !== "object") return { error: "shortcuts 无效" };
+    if (!entry || typeof entry !== "object") return { error: shelfErrors.invalid("Invalid shortcut list", { key: "common.error.invalid" }) };
     const record = entry as Record<string, unknown>;
     const name = String(record.name ?? "").trim();
     const prompt = String(record.prompt ?? "").trim();
-    if (!name) return { error: SHORTCUT_NAME_REQUIRED };
-    if (!prompt) return { error: SHORTCUT_PROMPT_REQUIRED };
-    const kinds = Array.isArray(record.kinds)
+    const replaces = record.replaces === undefined ? undefined : METHOD_RECIPES.find(recipe => recipe === record.replaces);
+    if (record.replaces !== undefined && (!replaces || out.some(action => action.replaces === replaces))) {
+      return { error: shelfErrors.invalid("Shortcut replaces an unknown action, or one already replaced", { key: "common.error.invalid" }) };
+    }
+    if (!name && !replaces) return { error: shelfErrors.invalid("Shortcut name is empty", { key: "workbench.shelf.error.shortcut-name-required" }) };
+    if (!prompt) return { error: shelfErrors.invalid("Shortcut instructions are empty", { key: "workbench.shelf.error.shortcut-prompt-required" }) };
+    const kinds = !replaces && Array.isArray(record.kinds)
       ? record.kinds.map(String).filter((kind): kind is ShelfItemKind => (ITEM_KINDS as readonly string[]).includes(kind))
       : [];
     out.push({
       id: String(record.id ?? "").trim() || newId("shortcut"),
       name,
-      kinds: kinds.length ? kinds : DEFAULT_SHORTCUT_KINDS,
+      kinds: kinds.length || replaces ? kinds : DEFAULT_SHORTCUT_KINDS,
       prompt,
+      ...(replaces ? { replaces } : {}),
     });
   }
   return { ok: out };

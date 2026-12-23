@@ -49,7 +49,7 @@ async function harness(completeText: ((prompt: unknown) => Promise<string>) | nu
       sent.on("error", reject); sent.end(JSON.stringify(input));
     });
     const body = JSON.parse(text) as Result | { error: string; code: string; details?: unknown };
-    if (body && typeof body === "object" && "code" in body) throw new ActionError(body.code, body.error, { details: body.details as never });
+    if (body && typeof body === "object" && "code" in body) throw new ActionError(body.code, body.error, { text_key: "", details: body.details as never });
     return body as Result;
   };
   const mine = async () => (await client.invoke(person, ref(skillCatalogActions.list), {}) as { skills: SkillCatalogEntry[] }).skills.filter(skill => skill.pack.plugin_id === SKILL_AUTHORED_PLUGIN_UUIDS.project);
@@ -131,7 +131,7 @@ test("SKL-41-2-AU-02 B42-F06 B42-F07 B42-F08 removal takes only the settings doo
         [skillAuthoringActions.remove, { scope: "project", skill_id: a.skill_id }],
         [skillAuthoringActions.draft, { intent: "帮我写一个技能" }],
       ] as const) {
-        await assert.rejects(h.client.invoke({ ...h.person, audience }, ref(action), input), (error: unknown) => error instanceof ActionError,
+        await assert.rejects(h.client.invoke({ ...h.person, audience }, ref(action), input), { code: audience === "plugin" ? "host.plugin_caller_invalid" : "actions.forbidden" },
           `${action.capability_id} must be refused for ${audience}`);
       }
     }
@@ -194,7 +194,7 @@ test("SKL-41-2-AU-03 a draft is the text model's proposal, kept whole, and write
     assert.deepEqual(await h.mine(), [], "a kept draft still writes nothing");
   } finally { await h.close(); }
   const none = await harness(null);
-  try { await assert.rejects(none.post("draft", { intent: "帮我写周报" }), (error: unknown) => error instanceof ActionError, "no text model, no draft"); }
+  try { await assert.rejects(none.post("draft", { intent: "帮我写周报" }), (error: unknown) => error instanceof ActionError && (error.code.startsWith("skills.") || error.code.startsWith("model.") || error.code.startsWith("actions.")), "no text model, no draft"); }
   finally { await none.close(); }
 });
 

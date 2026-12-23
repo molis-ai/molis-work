@@ -1,3 +1,4 @@
+import { pageText } from "./fixtures/page-text.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { projectPluginRevisionAt } from "./fixtures/project-plugin-settings.js";
@@ -14,6 +15,7 @@ import test, { type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import * as hostModule from "@molis-ai/molis-work-app-local-host";
+import { captureHostLog, runWithLocale, type HostLogEntry } from "@molis-ai/molis-work-host-base";
 import { newCallId, withCallId } from "@molis-ai/molis-work-kernel";
 import { ActionError, type ActionDefinition, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import * as artifactsModule from "@molis-ai/molis-work-module-artifacts";
@@ -47,7 +49,7 @@ hostModule.installHostUiText();
 const REPOSITORY = join(dirname(fileURLToPath(import.meta.url)), "..");
 const CHINESE_REFUSAL = "本地控制请求校验失败";
 
-interface Raisers { readonly [reason: string]: (message: string, details?: Readonly<Record<string, unknown>>) => ActionError }
+interface Raisers { readonly [reason: string]: (message: string, text?: { key: string }, details?: Readonly<Record<string, unknown>>) => ActionError }
 const declared = (module: object, name: string): Raisers => {
   const value = (module as Record<string, unknown>)[name];
   assert.ok(value && typeof value === "object", `${name} is exported`);
@@ -83,11 +85,16 @@ const FUNCTIONS_STATUS: Readonly<Record<string, number>> = {
   invalid: 400, key_conflict: 400, declared_fixed: 400, would_become_incomplete: 400,
   edit_not_allowed: 403,
   not_found: 404, sample_not_found: 404,
-  conflict: 409, version_conflict: 409, provider_not_configured: 409,
+  conflict: 409, version_conflict: 409,
   // FI-2 (#1283): a plugin declaring a default rule whose key another plugin holds; it came after the mapper, as a conflict.
   rule_key_taken: 409,
-  provider_unauthorized: 502, provider_failed: 502,
-  provider_timeout: 504,
+  provider_failed: 502,
+};
+
+/** The shared dictionary key the Host reads for each status a Functions code answers. */
+const FUNCTIONS_STATUS_WORDS: Readonly<Record<number, string>> = {
+  400: "common.error.invalid", 403: "common.error.forbidden", 404: "common.error.not-found", 409: "common.error.conflict",
+  502: "common.error.upstream",
 };
 
 async function failingFunctionsEdge(t: TestContext) {
@@ -95,7 +102,7 @@ async function failingFunctionsEdge(t: TestContext) {
   const actions: BoundActionClient = { discoverOne: async () => undefined, discover: async () => [], invoke: async () => { throw failure.current; } };
   const home = await mkdtemp(join(tmpdir(), "host-pages-error-model-functions-"));
   t.after(() => rm(home, { recursive: true, force: true }));
-  const server = await serveNativeHttp((request, response, url) => hostModule.handleFunctionsHttp(request, response, url, home, { actions }));
+  const server = await serveNativeHttp((request, response, url) => hostModule.handleFunctionsHttp(request, response, url, { actions }));
   t.after(() => server.close());
   return {
     async fail(error: unknown, body = "{}") { failure.current = error; return server.post("/api/functions", body); },
@@ -103,7 +110,7 @@ async function failingFunctionsEdge(t: TestContext) {
   };
 }
 
-test("Functions declares its codes, and every one answers the status the deleted mapper gave it (provider_unauthorized is 502, not 401)", async t => {
+test("Functions declares its codes, and every one answers the status the deleted mapper gave it", async t => {
   const functionsErrors = declared(functionsModule, "functionsErrors");
   assert.deepEqual(Object.keys(functionsErrors).sort(), Object.keys(FUNCTIONS_STATUS).sort(), "functionsErrors declares exactly the codes Functions raises");
   const edge = await failingFunctionsEdge(t);
@@ -111,7 +118,8 @@ test("Functions declares its codes, and every one answers the status the deleted
     const error = functionsErrors[reason]!(`functions ${reason}`);
     assert.ok(error instanceof ActionError && error.code === `functions.${reason}`, `functionsErrors.${reason} raises functions.${reason}`);
     const answer = await edge.fail(error);
-    assert.deepEqual([answer.status, answer.body], [status, { error: `functions ${reason}`, code: `functions.${reason}` }], `functions.${reason}`);
+    // A Functions code has no sentence of its own: the body says the dictionary words of its status's kind, never the raise site's message.
+    assert.deepEqual([answer.status, answer.body], [status, { error: pageText("zh")(FUNCTIONS_STATUS_WORDS[status]!), code: `functions.${reason}` }], `functions.${reason}`);
   }
 });
 
@@ -122,7 +130,7 @@ test("a platform code answers the status of its table row at the Functions edge,
     ["actions.input_invalid", 400], ["actions.connection_required", 503], ["actions.plugin_unavailable", 503],
   ];
   for (const [code, status] of platform) {
-    const answer = await edge.fail(new ActionError(code, "平台的失败"));
+    const answer = await edge.fail(new ActionError(code, "平台的失败", { text_key: "" }));
     assert.deepEqual([answer.status, answer.body.code], [status, code], code);
   }
   const uncoded = await edge.fail(new Error("磁盘写满了"));
@@ -131,14 +139,12 @@ test("a platform code answers the status of its table row at the Functions edge,
   assert.deepEqual([driver.status, driver.body.code], [500, "actions.execution_failed"], "a system code is not ours");
 });
 
-test("the Functions edge reads its body inside the answer: too large is 413, not JSON is 400, and choosing no connection is a coded caller's mistake", async t => {
+test("the Functions edge reads its body inside the answer: too large is 413 and not JSON is 400", async t => {
   const edge = await failingFunctionsEdge(t);
   const tooLarge = await edge.post("/api/functions", JSON.stringify({ padding: " ".repeat(1_100_000) }));
   assert.deepEqual([tooLarge.status, tooLarge.body.code], [413, "actions.input_too_large"]);
   const notJson = await edge.post("/api/functions", "{");
   assert.deepEqual([notJson.status, notJson.body.code], [400, "actions.input_invalid"]);
-  const unchosen = await edge.post("/api/functions/settings", JSON.stringify({}));
-  assert.deepEqual([unchosen.status, unchosen.body], [400, { error: "请在「设置 › 服务连接」中选择 TypeSafe 连接", code: "functions.invalid" }]);
 });
 
 // ---- 2. The project catalog ------------------------------------------------------------------------------------------
@@ -156,10 +162,10 @@ test("the catalog's failures are ActionErrors with a code and the kind each answ
     assert.deepEqual([error.code, actionHttpStatus(error)], [code, status], code);
   };
   expect(capture(() => catalog.getProject("no-such-project")), "catalog.project_not_found", 404);
-  await assert.rejects(catalog.createProject({ display_name: "  ", actor_id: "user" }), (error: unknown) => { expect(error, "catalog.invalid_name", 400); return true; });
+  await assert.rejects(catalog.createProject({ display_name: "  ", actor_id: "user" }), (error: unknown) => { expect(error, "catalog.invalid_name", 400); return (error as ActionError).code === "catalog.invalid_name"; });
   expect(capture(() => catalog.addProjectPlugin({ project_id: "no-such-project", plugin_id: builtinPluginUuid("goals"), actor_id: "user" })), "catalog.project_not_found", 404);
   const project = await catalog.createProject({ display_name: "目录项目", actor_id: "user" });
-  expect(capture(() => catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "no-such-plugin", actor_id: "user" })), "catalog.plugin_not_found", 400);
+  expect(capture(() => catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "no-such-plugin", actor_id: "user" })), "catalog.plugin_not_found", 404);
   // The codes of the runtime-context entries the catalog serves are its callers' mistakes: 400, as the class answered them.
   expect(capture(() => catalog.bindRuntimeContext({ context: { runtime_id: "codex", stable_work_context_id: "entry-1", host_declares_stable: true }, project_id: project.project_id, actor_id: "runtime", binding_scope: "workspace_default" })),
     "work.context.workspace_required", 400);
@@ -168,7 +174,7 @@ test("the catalog's failures are ActionErrors with a code and the kind each answ
     actor_id: "user", key: "terminal", subject: "goal-1", runtime: "command", launch_command: "/bin/cat", launch_args: [], title: "cat" }, directory));
   const service = new hostModule.ProjectDeletionService(async (_options, operation) => operation(catalog), { isPanelAlive: id => id === panel.panel_id, releaseProject: async () => undefined });
   await assert.rejects(service.deleteProject(home, { project_id: project.project_id, actor_id: "user", delete_confirmed: true, idempotency_key: "delete-with-terminal" }),
-    (error: unknown) => { expect(error, "catalog.project_terminal_live", 409); return true; });
+    (error: unknown) => { expect(error, "catalog.project_terminal_live", 409); return (error as ActionError).code === "catalog.project_terminal_live"; });
 });
 
 test("W3-02-G2 MCP context_resolve names a catalog at another version and its versions without rewriting its facts", async t => {
@@ -193,7 +199,8 @@ test("W3-02-G2 MCP context_resolve names a catalog at another version and its ve
   const path = join("projects", "catalog.db");
   // The catalog's place in its Home, relative, so a page can name the part it stops.
   const { error, ...fields } = line;
-  assert.deepEqual(fields, { code: "storage.schema_version_mismatch", details: { path, found: supported + 1, expected: supported } });
+  assert.deepEqual(fields, { code: "storage.schema_version_mismatch", details: { path, found: supported + 1, expected: supported },
+    text_key: "workbench.storage.error.version-mismatch", text_args: { store: path, found: supported + 1, expected: supported } });
   assert.equal(typeof error === "string" && !error.includes(home), true, "the message names no absolute path");
   const preserved = openTestSqlite(databasePath, { readonly: true });
   try {
@@ -209,7 +216,7 @@ for (const leavesRow of [false, true]) {
     const ordinary = { actual_schema_version: 9, supported_schema_min: 1, supported_schema_max: 8, recovery: "new_or_fork_session_then_context_resolve" };
     const forgedId = "11111111-1111-1111-1111-111111111111";
     const details = { ...ordinary, code: "forged.code", call_id: forgedId };
-    const failure = new ActionError("storage.schema_version_mismatch", "目录读取器版本过旧", { details });
+    const failure = new ActionError("storage.schema_version_mismatch", "目录读取器版本过旧", { text_key: "", details });
     // The public catalog port fails inside the real MCP message scope. A failed Home read is a real Host settlement,
     // so the recorded case proves that its displayed number finds a row, without manufacturing a call-id marker.
     // Only the MCP's own catalog read fails. The server also gives this runner to the Home it shares, and a Home read may reach the catalog
@@ -230,7 +237,9 @@ for (const leavesRow of [false, true]) {
     assert.equal(reply.result.isError, true);
     const line = JSON.parse(reply.result.content[0]!.text) as Record<string, unknown>;
     const { call_id: id, ...fields } = line;
-    assert.deepEqual(fields, { error: "目录读取器版本过旧", code: "storage.schema_version_mismatch", details: ordinary }, "ordinary details survive, and the error owns its code");
+    // A failure that names no words reads as its code's shared sentence (decision 97, S3-5-P1-05): the raise site's own message never reaches the client.
+    assert.deepEqual(fields, { error: pageText("zh")("common.error.storage-unavailable"), code: "storage.schema_version_mismatch", details: ordinary },
+      "ordinary details survive, and the error owns its code");
     if (leavesRow) {
       assert.equal(typeof id, "string");
       assert.notEqual(id, forgedId);
@@ -264,7 +273,7 @@ test("the plugin routes of the settings tell a missing project from every other 
   const missing = await call("POST", "/api/settings/projects/no-such-project/plugins", { plugin_id: builtinPluginUuid("goals"), expected_revision: await projectPluginRevisionAt(origin, project.project_id) });
   assert.deepEqual([missing.status, missing.body.code], [404, "catalog.project_not_found"]);
   const unknown = await call("POST", `/api/settings/projects/${project.project_id}/plugins`, { plugin_id: testPluginUuid("no-such-plugin"), expected_revision: await projectPluginRevisionAt(origin, project.project_id) });
-  assert.deepEqual([unknown.status, unknown.body.code], [400, "catalog.plugin_not_found"]);
+  assert.deepEqual([unknown.status, unknown.body.code], [404, "catalog.plugin_not_found"]);
   const removed = await call("DELETE", "/api/settings/projects/no-such-project/plugins", { plugin_id: builtinPluginUuid("goals"), expected_revision: await projectPluginRevisionAt(origin, project.project_id) });
   assert.deepEqual([removed.status, removed.body.code], [404, "catalog.project_not_found"]);
   // IUI-02: pre-runWithLocale 404 (inner platform-part route) responds in the request's resolved locale (en/ja), never leaking Chinese.
@@ -284,39 +293,42 @@ const artifactPath = "/artifacts/versions/37cbb289-2c17-431c-969c-52ea29ef0354";
 async function artifactEdge(t: TestContext, failure: { current: unknown }, invoke: BoundActionClient["invoke"] = async () => { throw failure.current; }) {
   const actions = { discoverOne: async () => undefined, discover: async () => [], declaredMatching: async () => [], invoke };
   const handle = hostModule.createLocalArtifactHttp();
-  return serve((request, response, url) => hostModule.runWithLocale(request.headers["accept-language"] === "en" ? "en" : "zh", () => handle(request, response, url.pathname, {
-    projectId: "p1", routePrefix: "/projects/p1", projectTitle: "项目", actions, homeDirectory: "", offeredActions: () => actions, typeFor: () => undefined, readArtifactDisplay: async () => { throw new Error("unused"); }, controlToken: "token", pageCsp: "default-src 'none'",
-  })), t);
+  // As the server runs it: what the edge does not answer as a refusal goes to the Host's unhandled-error exit.
+  return serve((request, response, url) => runWithLocale(request.headers["accept-language"] === "en" ? "en" : "zh", () => handle(request, response, url.pathname, {
+    projectId: "p1", routePrefix: "/projects/p1", projectTitle: "项目", actions, homeDirectory: "", offeredActions: () => actions, openOriginal: async () => { throw new Error("unused"); }, typeFor: () => undefined, readArtifactDisplay: async () => { throw new Error("unused"); }, controlToken: "token", pageCsp: "default-src 'none'",
+  }).catch(error => { hostModule.sendUnhandledWebError(response, error, request); return true; })), t);
 }
 
 test("the artifact edge answers by kind: a plugin that is off is 403, and the code and the details of the failure are in the body", async t => {
   const failure: { current: unknown } = { current: undefined };
   const edge = await artifactEdge(t, failure);
-  const cases: Array<[ActionError, number]> = [
-    [new ActionError("actions.plugin_disabled", "此项目未启用该插件"), 403],
-    [new ActionError("actions.forbidden", "没有权限"), 403],
-    [new ActionError("actions.missing", "找不到这个成果"), 404],
-    [new ActionError("actions.input_invalid", "输入无效"), 400],
-    [new ActionError("actions.connection_required", "请先连接"), 503],
+  // The body says the dictionary words of the code's own key, never the raise site's message.
+  const cases: Array<[ActionError, number, string]> = [
+    [new ActionError("actions.plugin_disabled", "Plugin is off in this project", { text_key: "" }), 403, "common.error.plugin-disabled"],
+    [new ActionError("actions.forbidden", "No permission", { text_key: "" }), 403, "common.error.forbidden"],
+    [new ActionError("actions.missing", "Artifact not found", { text_key: "" }), 404, "common.error.not-found"],
+    [new ActionError("actions.input_invalid", "Invalid input", { text_key: "" }), 400, "common.error.invalid"],
+    [new ActionError("actions.connection_required", "Connection needed", { text_key: "" }), 503, "common.error.connection-required"],
   ];
-  for (const [error, status] of cases) {
+  for (const [error, status, key] of cases) {
     failure.current = error;
     const answer = await edge.send("GET", artifactPath, { headers: { "x-molis-work-fragment": "artifact-workbench" } });
-    assert.deepEqual([answer.status, answer.body], [status, { error: error.message, code: error.code }], error.code);
+    assert.deepEqual([answer.status, answer.body], [status, { error: pageText("zh")(key), code: error.code, ...(error.recovery ? { recovery: error.recovery } : {}) }], error.code);
   }
   failure.current = new Error("读取失败");
   const uncoded = await edge.send("GET", artifactPath, { headers: { "x-molis-work-fragment": "artifact-workbench" } });
-  assert.deepEqual([uncoded.status, uncoded.body], [500, { error: "这次没能完成，请稍后再试。", code: "actions.execution_failed", text_key: "common.error.internal" }]);
+  assert.deepEqual([uncoded.status, uncoded.body], [500, { error: pageText("zh")("workbench.http.request-could-not-be-completed-please-try-again"), code: "actions.execution_failed", text_key: "workbench.http.request-could-not-be-completed-please-try-again" }]);
 });
 
 // Since #2307 the Web edge keeps a refusal written in the page's language and says one written in another language in the page's own words (ui-error-words).
 test("the artifact edge keeps the original action refusal in its language and says it in the page's language otherwise", async t => {
-  const failure: { current: unknown } = { current: new ActionError("actions.missing", "外部来源拒绝原文") };
+  const failure: { current: unknown } = { current: new ActionError("actions.missing", "External source refused the original", { text_key: "" }) };
   const edge = await artifactEdge(t, failure);
   const english = await edge.send("GET", artifactPath, { headers: { "x-molis-work-fragment": "artifact-workbench", "accept-language": "en" } });
   const chinese = await edge.send("GET", artifactPath, { headers: { "x-molis-work-fragment": "artifact-workbench" } });
-  assert.equal(chinese.body.error, "外部来源拒绝原文");
-  assert.equal(english.body.error, "Couldn’t find this item. It may have been deleted or moved.");
+  // The message is for developers: each page reads the code's dictionary words in its own language.
+  assert.equal(chinese.body.error, pageText("zh")("common.error.not-found"));
+  assert.equal(english.body.error, pageText("en")("common.error.not-found"));
   assert.equal(english.body.code, "actions.missing");
 });
 
@@ -325,18 +337,19 @@ test("the artifact download's own missing-file message follows the request langu
     assert.equal(action.capability_id, artifactsModule.artifactsActions.browser.capability_id);
     return { selected: null } as Output;
   });
-  for (const [language, error] of [["zh", "这个版本没有可取回的文件"], ["en", "This version has no file to retrieve"]] as const) {
+  const text_key = "workbench.artifact-library-http.no-file";
+  for (const language of ["zh", "en"] as const) {
     const answer = await edge.send("GET", `/api${artifactPath}/file`, { headers: { "accept-language": language } });
-    assert.deepEqual([answer.status, answer.body], [404, { code: "artifacts.file_missing", error }]);
+    assert.deepEqual([answer.status, answer.body], [404, { code: "artifacts.file_missing", error: pageText(language)(text_key), text_key }]);
   }
 });
 
 test("the 成果 browser's route failures carry a code and the status of their kind", async t => {
   const edge = await artifactEdge(t, { current: undefined });
   const badVersion = await edge.send("GET", "/artifacts/versions/0", { headers: { "x-molis-work-fragment": "artifact-workbench" } });
-  assert.deepEqual([badVersion.status, badVersion.body], [400, { error: "成果版本编号无效", code: "artifacts.reference_invalid" }]);
+  assert.deepEqual([badVersion.status, badVersion.body], [400, { error: pageText("zh")("common.error.invalid"), code: "artifacts.reference_invalid", text_key: "common.error.invalid" }]);
   const badId = await edge.send("GET", "/artifacts/versions/%E0%A4%A", { headers: { "x-molis-work-fragment": "artifact-workbench" } });
-  assert.deepEqual([badId.status, badId.body], [400, { error: "成果版本编号无效", code: "artifacts.reference_invalid" }]);
+  assert.deepEqual([badId.status, badId.body], [400, { error: pageText("zh")("common.error.invalid"), code: "artifacts.reference_invalid", text_key: "common.error.invalid" }]);
   const artifactsErrors = declared(artifactsModule, "artifactsErrors");
   assert.deepEqual(Object.keys(artifactsErrors).sort(), ["continue_unavailable", "file_missing", "reference_invalid", "version_not_found", "workspace_unconfirmed"]);
   const status = (reason: string) => actionHttpStatus(artifactsErrors[reason]!("x"));
@@ -374,7 +387,7 @@ test("the import's failures are declared, each with the status of its kind: 415 
 
 /** What `ExternalDocumentImportError` answered on the merge-base, by reason (its own `status`); needs_auth was 401 and the three 422s are 400 now. */
 const EXTERNAL_DOCUMENT_STATUS: Readonly<Record<string, number>> = {
-  invalid_url: 400, needs_auth: 503, permission_denied: 403, not_found: 404, rate_limited: 429, network: 502, timeout: 504, provider: 502, too_large: 413,
+  invalid_url: 400, needs_auth: 503, permission_denied: 403, not_found: 404, rate_limited: 429, network: 502, provider: 502, too_large: 413,
   incomplete_content: 400, empty_content: 400, unsupported_document: 400,
 };
 
@@ -485,11 +498,11 @@ test("the project-reference route answers by kind, and an escape that does not d
     catch (error) { hostModule.sendUnhandledWebError(response, error, request); }
   }), t);
   const get = (reference: string) => edge.send("GET", `/api/project-references/${reference}`);
-  failure.current = new ActionError("actions.forbidden", "没有权限");
+  failure.current = new ActionError("actions.forbidden", "没有权限", { text_key: "" });
   assert.deepEqual([(await get("project%3A%2F%2Fa.md")).status], [403]);
-  failure.current = new ActionError("host.project_reference_not_found", "项目内引用文件不存在", { kind: "not_found" });
+  failure.current = new ActionError("host.project_reference_not_found", "项目内引用文件不存在", { text_key: "", kind: "not_found" });
   assert.deepEqual([(await get("project%3A%2F%2Fa.md")).status], [404]);
-  failure.current = new ActionError("artifacts.workspace_unconfirmed", "项目没有可确认的工作区", { kind: "conflict" });
+  failure.current = new ActionError("artifacts.workspace_unconfirmed", "项目没有可确认的工作区", { text_key: "", kind: "conflict" });
   assert.deepEqual([(await get("project%3A%2F%2Fa.md")).status], [409]);
   const bad = await get("%E0%A4%A");
   assert.deepEqual([bad.status, bad.body.code], [400, "host.project_reference_invalid"]);
@@ -498,8 +511,8 @@ test("the project-reference route answers by kind, and an escape that does not d
   const keyed = await get("project%3A%2F%2Fa.md");
   assert.deepEqual([keyed.status, keyed.body.code, keyed.body.error], [409, "account.conflict", messages["common.error.account-changed"]]);
   assert.equal(keyed.body.diagnostic_id, undefined);
-  const log: hostModule.HostLogEntry[] = [];
-  t.after(hostModule.captureHostLog(log));
+  const log: HostLogEntry[] = [];
+  t.after(captureHostLog(log));
   failure.current = new Error("读取失败");
   const failed = await get("project%3A%2F%2Fa.md");
   assert.deepEqual([failed.status], [500]);
@@ -523,7 +536,7 @@ test("the Host edge tells the generic failure and a contract mismatch by the key
   const server = await serveNativeHttp(async (request, response, url) => {
     const handler = cases[url.pathname];
     if (!handler) return false;
-    hostModule.runWithLocale((url.searchParams.get("locale") ?? "zh") as never, () => handler(response, request));
+    runWithLocale((url.searchParams.get("locale") ?? "zh") as never, () => handler(response, request));
     return true;
   });
   try {
@@ -536,10 +549,11 @@ test("the Host edge tells the generic failure and a contract mismatch by the key
       assert.deepEqual([whole.status, whole.body.code, whole.body.text_key], [400, "actions.input_invalid", "common.error.invalid"], locale);
       assert.notEqual(whole.body.error, raw, `${locale}: the kernel's sentence is not shown, its key is`);
     }
-    // The same words without the key: in Chinese they are the owner's sentence and are kept; in en/ja they are only the wrong language.
-    assert.equal((await server.post("/owner-generic-words?locale=zh", "{}")).body.error, "能力执行失败");
-    assert.equal((await server.post("/owner-contract-words?locale=zh", "{}")).body.error, "输入不符合能力合同：标题还没写");
-    assert.doesNotMatch(String((await server.post("/owner-contract-words?locale=en", "{}")).body.error), /\p{Script=Han}/u);
+    // 104-2 (decision 97): the same words without the key are only a message, never shown: every language reads the code's sentence.
+    for (const locale of ["zh", "en", "ja"] as const) {
+      assert.equal((await server.post(`/owner-generic-words?locale=${locale}`, "{}")).body.error, pageText(locale)("common.error.internal"), locale);
+      assert.equal((await server.post(`/owner-contract-words?locale=${locale}`, "{}")).body.error, pageText(locale)("common.error.invalid"), locale);
+    }
   } finally {
     await server.close();
   }
@@ -556,8 +570,8 @@ test("the mapper, the catalog class, the artifact classes and the Functions clas
     { cwd: REPOSITORY, encoding: "utf8" });
   assert.deepEqual([found.status, found.stdout.trim()], [1, ""], "no source names the removed classes or the mapper");
   assert.equal(existsSync(join(REPOSITORY, "apps/local-host/src/judgment-rules-http/route-error.ts")), false);
-  const scan = spawnSync("git", ["grep", "-n", "-E", "new Error\\(", "--", "apps/local-host/src/judgment-rules-http.ts", "apps/local-host/src/web-project-reference.ts",
-    "apps/local-host/src/artifact-library-http.ts", "apps/local-host/src/artifact-document-import.ts", "apps/local-host/src/project-file-reference.ts", "modules/judgment-rules/src"],
+  const scan = spawnSync("git", ["grep", "-n", "-E", "new Error\\(", "--", "apps/local-host/src/judgment-rules-http.ts", "apps/local-host/src/web-project-platform-routes.ts",
+    "apps/local-host/src/artifact-library-http.ts", "apps/local-host/src/artifact-document-import.ts", "modules/judgment-rules/src"],
   { cwd: REPOSITORY, encoding: "utf8" });
   const bare = scan.stdout.trim().split("\n").filter(line => line && !/\/\/ .*new Error\(|object required/.test(line));
   assert.deepEqual(bare, [], "a caller's mistake on these edges has a code (a bare Error would answer 500)");

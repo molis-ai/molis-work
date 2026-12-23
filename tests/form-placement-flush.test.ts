@@ -1,8 +1,9 @@
+import { pageRequest } from "./fixtures/page-request.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
 
-import { FORM_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-plugin-form";
+import { pageClientScript } from "./fixtures/page-client-script.js";
 import { chinesePagePacks, installPageClientText, pageTextForPacks } from "./fixtures/page-text-packs.js";
 
 // LOGIC-08: the placement bar asks the open form to store editor edits before it moves the form.
@@ -84,22 +85,23 @@ test("LOGIC-08 moving the open form stores its unsaved editor edits first", asyn
         calls.push({ method, url, body: init?.body });
         if (method === "GET") abortWhileReading?.abort();
         if (url.includes("/forms/f0")) return { form: second };
-        if (url.includes("/forms/f1")) return { form: { ...form, title: String(init?.body?.title ?? form.title), version: method === "POST" ? form.version + 1 : form.version } };
+        if (url.includes("/forms/f1")) return { form: { ...form, title: String(init?.body?.title ?? form.title).trim(), version: method === "POST" ? form.version + 1 : form.version } };
         const query = new URL(url, "http://localhost").searchParams;
         if (query.get("cursor") === boundary) return { items: [second], next_cursor: null, ai_available: false };
         if (Number(query.get("page_size")) > 50) return { items: [form, second], next_cursor: null, ai_available: false };
         return { items: [form], next_cursor: boundary, ai_available: false };
       },
     });
-    const factory = Function(`return (${FORM_CLIENT_FACTORY_SCRIPT})`)() as (host: { scope: { signal: AbortSignal; own(fn: () => void): void }; onRefresh(fn: typeof refresh): () => void; translate: (text: string) => string; projectId: () => string; pluginId: string; route: (path: string) => string; pluginRoute: (path: string) => string }) => void;
-    factory({ scope: { signal: lifetime.signal, own: fn => lifetime.signal.addEventListener("abort", fn) },
-      onRefresh(fn) { refresh = fn; return () => {}; }, translate: pageTextForPacks("zh", packs), projectId: () => "p", pluginId: "320281a5-951e-4d88-8059-982a0578e75e", route: path => path, pluginRoute: path => path });
+    const factory = Function(`return (${pageClientScript("form")})`)() as (host: { root: Node; scope: { signal: AbortSignal; own(fn: () => void): void }; onRefresh(fn: typeof refresh): () => void; translate: (text: string) => string; projectId: () => string; pluginId: string; route: (path: string) => string; pluginRoute: (path: string) => string }) => void;
+    factory({ root: bench, scope: { signal: lifetime.signal, own: fn => lifetime.signal.addEventListener("abort", fn) },
+      onRefresh(fn) { refresh = fn; return () => {}; }, translate: pageTextForPacks("zh", packs), projectId: () => "p", pluginId: "320281a5-951e-4d88-8059-982a0578e75e", route: path => "/shell" + path, pluginRoute: path => "/plugin" + path });
     for (let i = 0; i < 8; i += 1) await new Promise(resolve => setImmediate(resolve));
     const more = parts.get("[data-form-more]")!;
     assert.equal(more.hidden, false);
     more.closest = selector => selector === "button" || selector === "[data-form-more]" ? more : null;
     bench.listeners.click?.({ target: more });
     await refresh({ signal: lifetime.signal, trigger: "manual" });
+    assert.ok(calls.length && calls.every(call => call.url.startsWith("/plugin/forms")));
     const listReads = calls.map(call => new URL(call.url, "http://localhost").searchParams);
     assert.ok(listReads.some(query => query.get("cursor") === boundary), "the button continues at the returned cursor");
     assert.ok(Number(listReads.at(-1)?.get("page_size")) > Number(listReads[0]?.get("page_size")), "manual refresh keeps both expanded pages");
@@ -117,7 +119,7 @@ test("LOGIC-08 moving the open form stores its unsaved editor edits first", asyn
     bench.listeners.input?.({ target: title });
     calls.length = 0;
     await refresh({ signal: lifetime.signal, trigger: "invalidated", target: { subjects: [{ kind: "form", id: "f1" }] } });
-    assert.deepEqual(calls.map(call => new URL(call.url, "http://localhost").pathname), ["/forms/f1"]);
+    assert.deepEqual(calls.map(call => new URL(call.url, "http://localhost").pathname), ["/plugin/forms/f1"]);
     assert.equal(title.value, "改过的问卷", "a peer refresh keeps the unsaved title");
     const beforeAbort = parts.get("[data-form-rows]")!.children[0];
     abortWhileReading = new AbortController();
@@ -130,6 +132,17 @@ test("LOGIC-08 moving the open form stores its unsaved editor edits first", asyn
     await Promise.all(settle);
     const savedCall = calls.find(call => call.body?.title === "改过的问卷");
     assert.ok(savedCall, "the editor title is stored before the move");
+
+    const flush = async () => {
+      const waits: Array<Promise<unknown>> = [];
+      for (const fn of windowListeners.get("molis:placement-flush") ?? []) fn({ type: "molis:placement-flush", detail: { mode: "move", object: { kind: "form", id: "f1" }, settle: waits } });
+      await Promise.all(waits);
+    };
+    title.value = "改过的问卷 ";
+    bench.listeners.input?.({ target: title });
+    await flush();
+    assert.equal(calls.at(-1)?.body?.title, undefined, "the space before the next word is no change to send");
+    assert.equal(title.value, "改过的问卷 ", "and stays in the field");
   } finally {
     lifetime.abort();
     Object.assign(globalThis, saved);
@@ -205,18 +218,18 @@ test("P1-21 & P2 Form client recovers from saveError on edit, unblocks back/dele
         removeEventListener() {},
       },
       window: { addEventListener() {}, dispatchEvent() {} },
-      molisWorkRequest: async (url: string, init?: { method?: string; body?: Record<string, unknown> }) => {
+      molisWorkRequest: Object.assign(async (url: string, init?: { method?: string; body?: Record<string, unknown> }) => {
         const method = init?.method ?? "GET";
         calls.push({ method, url, body: init?.body });
         if (url.includes("/forms/f1/draft-questions")) {
           draftStage += 1;
-          if (draftStage === 1) return { status: "needs_input", interaction: { interaction_id: "i1", html: "<div>ask</div>" } };
+          if (draftStage === 1) return { status: "needs_input", interaction: { interaction_id: "i1", view: { id: "q-i1", kicker: "", title: "Which?", fields: [], footer: { note: "", actions: [] } } } };
           return holdDraft ? await holdDraft.promise : { status: "done", form: { ...formA, title: "AI 生成表单", version: version + 5 } };
         }
         if (url.includes("/forms/f1/delete")) return { deleted: true };
         if (url.includes("/forms/f1")) {
           if (method === "POST") {
-            if (failSave) throw Object.assign(new Error("Payload too large"), { status: 413, code: "http.too_large" });
+            if (failSave) throw Object.assign(new Error(pageTextForPacks("zh", packs)("common.error.too-large")), { status: 413, code: "http.too_large", callId: "form-save-refusal" });
             if (holdSave) return await holdSave.promise;
             version += 1;
             return { form: { ...formA, title: String(init?.body?.title ?? formA.title), version } };
@@ -225,10 +238,14 @@ test("P1-21 & P2 Form client recovers from saveError on edit, unblocks back/dele
         }
         if (url.includes("/forms/f2")) return { form: formB };
         return { items: [formA, formB], next_cursor: null, ai_available: true };
-      },
+      }, pageRequest({
+        origin: "http://localhost", token: () => "", newKey: () => "test", fetch: async () => { throw new Error("Unexpected request"); },
+        readText: pageTextForPacks("zh", packs),
+      }, trackedElement)),
     });
-    const factory = Function(`return (${FORM_CLIENT_FACTORY_SCRIPT})`)() as (host: Record<string, unknown>) => void;
+    const factory = Function(`return (${pageClientScript("form")})`)() as (host: Record<string, unknown>) => void;
     factory({
+      root: bench,
       scope: { signal: lifetime.signal, own: (fn: () => void) => lifetime.signal.addEventListener("abort", fn) },
       onRefresh: () => () => {},
       translate: pageTextForPacks("zh", packs),
@@ -267,6 +284,9 @@ test("P1-21 & P2 Form client recovers from saveError on edit, unblocks back/dele
     flushTimers();
     await settleMicro();
     assert.equal(attrsByPart.get(kept)?.has("data-draft-kept"), false, "saveError clears data-draft-kept");
+    const note = parts.get("[data-form-note]")!;
+    assert.equal(note.textContent.trim(), pageTextForPacks("zh", packs)("common.error.too-large"));
+    assert.ok(note.children.some(child => attrsByPart.get(child)?.get("data-molis-call-id") === "form-save-refusal"), "the save refusal carries its diagnostic ID");
 
     failSave = false;
     title.value = "缩短后的草稿";
@@ -312,7 +332,7 @@ test("P1-21 & P2 Form client recovers from saveError on edit, unblocks back/dele
     assert.ok(calls.some(c => c.url.includes("/forms/f1/delete")), "delete succeeds despite saveError");
     assert.equal(calls.some(c => c.method === "POST" && c.url.endsWith("/forms/f1")), false, "delete does not invoke save before deleting");
 
-    // 5. editorSeq drops a late in-flight autosave response that arrives after AI draft-questions calls fillEditor.
+    // 5. What is typed while the model drafts stays: the drafted questions come in beside it, after the save already out is answered.
     failSave = false;
     await openRow("f1");
     const aiBtn = trackedElement();
@@ -331,17 +351,205 @@ test("P1-21 & P2 Form client recovers from saveError on edit, unblocks back/dele
     bench.listeners.input?.({ target: title });
     flushTimers();
     await settleMicro();
-    // AI draft finishes first -> fillEditor bumps editorSeq and loads the new AI-generated form.
+    // The draft is answered first; the form it added to is shown once the earlier save is settled.
     resolveDraft({ status: "done", form: { ...formA, title: "AI 生成的新表单", version: version + 10 } });
     holdDraft = null;
     await settleMicro();
-    assert.equal(title.value, "AI 生成的新表单");
-    // Now the stale earlier autosave resolves with an outdated title -> editorSeq must drop it cleanly!
-    resolveLateSave({ form: { ...formA, title: "迟到保存绝不能覆盖", version: version + 1 } });
+    assert.equal(title.value, "发出的旧编辑");
+    resolveLateSave({ form: { ...formA, title: "较早的一版", version: version + 1 } });
     holdSave = null;
     await settleMicro();
-    assert.equal(title.value, "AI 生成的新表单", "stale autosave response must never overwrite newer fillEditor state");
-    assert.equal(parts.get("[data-form-editor-title]")!.textContent, "AI 生成的新表单");
+    assert.equal(title.value, "发出的旧编辑", "neither answer replaces what the person typed");
+    assert.equal(parts.get("[data-form-editor-title]")!.textContent, "AI 生成的新表单", "the page stands on the newer of the two");
+  } finally {
+    lifetime.abort();
+    Object.assign(globalThis, saved);
+  }
+});
+
+test("P2-10 Form: disposes saveTimer/autosave on abort, supersedes slow A->B row clicks with choose/unchoose, and shows save error on cancelled discard", async t => {
+  const packs = chinesePagePacks("form");
+  t.after(installPageClientText("zh", packs));
+  const formA = { id: "f1", project_id: "p", title: "表单 A", description: "", status: "draft", questions: [], version: 1, updated_at: "2026-10-16T00:00:00.000Z", created_at: "2026-10-16T00:00:00.000Z" };
+  const formB = { id: "f2", project_id: "p", title: "表单 B", description: "", status: "draft", questions: [], version: 1, updated_at: "2026-10-16T00:00:00.000Z", created_at: "2026-10-16T00:00:00.000Z" };
+  const formC = { id: "f3", project_id: "p", title: "表单 C", description: "", status: "draft", questions: [], version: 1, updated_at: "2026-10-16T00:00:00.000Z", created_at: "2026-10-16T00:00:00.000Z" };
+  const lifetime = new AbortController();
+  const bench = element();
+  const parts = new Map<string, Node>();
+  const attrsByPart = new Map<Node, Map<string, string>>();
+  const trackedElement = () => {
+    const node = element();
+    const map = new Map<string, string>();
+    attrsByPart.set(node, map);
+    node.setAttribute = (name?: string, value?: string) => { map.set(String(name), String(value ?? "")); };
+    node.getAttribute = (name?: string) => map.get(String(name)) ?? null;
+    node.removeAttribute = (name?: string) => { map.delete(String(name)); };
+    return node;
+  };
+  bench.querySelector = (selector?: string) => {
+    const key = selector ?? "";
+    let found = parts.get(key);
+    if (!found) { found = trackedElement(); parts.set(key, found); }
+    return found;
+  };
+  const timers = new Map<number, () => void>();
+  let nextTimer = 1;
+  const settleMicro = async () => { for (let i = 0; i < 12; i += 1) await new Promise(resolve => setImmediate(resolve)); };
+  const saved = {
+    document: globalThis.document,
+    window: (globalThis as { window?: unknown }).window,
+    molisWorkRequest: (globalThis as { molisWorkRequest?: unknown }).molisWorkRequest,
+    setTimeout: globalThis.setTimeout,
+    clearTimeout: globalThis.clearTimeout,
+  };
+  let autosaveDisposed = 0;
+  const readsA: Array<{ resolve: (value: unknown) => void; signal?: AbortSignal }> = [];
+  const readsC: Array<{ resolve: (value: unknown) => void; signal?: AbortSignal }> = [];
+  let failSave = false;
+  let confirmAnswer = false;
+  let confirmCount = 0;
+  const posts: string[] = [];
+  class FakeHTMLElement {
+    dataset: Record<string, string> = {};
+  }
+  try {
+    Object.assign(globalThis, {
+      HTMLElement: FakeHTMLElement,
+      requestAnimationFrame: (fn: () => void) => { fn(); return 0; },
+      setTimeout: ((fn: () => void) => { const id = nextTimer++; timers.set(id, fn); return id; }) as unknown as typeof setTimeout,
+      clearTimeout: ((id: number) => { timers.delete(id); }) as unknown as typeof clearTimeout,
+      document: {
+        querySelector: (selector: string) => selector === "[data-form=workbench]" ? bench : null,
+        createElement: () => trackedElement(),
+        createTextNode: (text: string) => ({ textContent: text }),
+        addEventListener() {},
+        removeEventListener() {},
+      },
+      window: {
+        addEventListener() {},
+        dispatchEvent() {},
+        molisAutosave: (_line: unknown, _save: () => Promise<unknown>) => ({
+          markDirty() {},
+          flush: async () => {},
+          dispose() { autosaveDisposed += 1; },
+        }),
+      },
+      molisWorkRequest: Object.assign(async (url: string, init?: { method?: string; signal?: AbortSignal; body?: Record<string, unknown> }) => {
+        const method = init?.method ?? "GET";
+        const pathname = new URL(url, "http://localhost").pathname;
+        if (method === "POST") {
+          posts.push(url);
+          if (pathname === "/forms") return { form: { ...formC, id: "f-new", title: "新建表单" } };
+          if (failSave) throw Object.assign(new Error(pageTextForPacks("zh", packs)("common.error.too-large")), { status: 413, code: "http.too_large", callId: "leave-save-err" });
+          return { form: { ...formB, title: String(init?.body?.title ?? formB.title), version: formB.version + 1 } };
+        }
+        if (pathname === "/forms/f1") {
+          return await new Promise(resolve => { readsA.push({ resolve, signal: init?.signal }); });
+        }
+        if (pathname === "/forms/f2") return { form: formB };
+        if (pathname === "/forms/f3") {
+          return await new Promise(resolve => { readsC.push({ resolve, signal: init?.signal }); });
+        }
+        return { items: [formA, formB, formC], next_cursor: null, ai_available: false };
+      }, pageRequest({
+        origin: "http://localhost", token: () => "", newKey: () => "test", fetch: async () => { throw new Error("Unexpected request"); },
+        readText: pageTextForPacks("zh", packs),
+      }, trackedElement)),
+    });
+    const factory = Function(`return (${pageClientScript("form")})`)() as (host: Record<string, unknown>) => void;
+    factory({
+      root: bench,
+      scope: {
+        get alive() { return !lifetime.signal.aborted; },
+        signal: lifetime.signal,
+        own: (fn: () => void) => lifetime.signal.addEventListener("abort", fn, { once: true }),
+      },
+      onRefresh: () => () => {},
+      translate: pageTextForPacks("zh", packs),
+      projectId: () => "p",
+      pluginId: "320281a5-951e-4d88-8059-982a0578e75e",
+      route: (path: string) => path,
+      pluginRoute: (path: string) => path,
+      confirmBox: async () => {
+        confirmCount += 1;
+        return confirmAnswer;
+      },
+    });
+    await settleMicro();
+
+    const clickRow = (id: string) => {
+      const row = trackedElement();
+      row.dataset.formId = id;
+      row.closest = (selector?: string) => selector === "button" || selector === "[data-form-id]" ? row : null;
+      return bench.listeners.click?.({ target: row, preventDefault() {}, stopPropagation() {} });
+    };
+
+    // 1. Fast A -> B row clicks supersede slow A immediately via work.choose.
+    void clickRow("f1");
+    await settleMicro();
+    assert.equal(readsA.length, 1, "slow GET /forms/f1 is in flight");
+    const holdReadA = readsA[0]!;
+    assert.equal(holdReadA.signal?.aborted, false);
+
+    await clickRow("f2");
+    await settleMicro();
+    assert.equal(holdReadA.signal?.aborted, true, "clicking B aborts slow A read via choose()");
+    assert.equal(parts.get("[data-form-title]")!.value, "表单 B", "B opened without waiting for A");
+    // Even if slow A resolves late, it must not overwrite B.
+    holdReadA.resolve({ form: formA });
+    await settleMicro();
+    assert.equal(parts.get("[data-form-title]")!.value, "表单 B");
+
+    // 2. Cancelled discard in leaveEditing when save fails displays the visible save failure note.
+    const title = parts.get("[data-form-title]")!;
+    title.closest = (selector?: string) => selector?.includes("data-form-title") ? title : null;
+    failSave = true;
+    confirmAnswer = false;
+    title.value = "离开时保存失败的标题";
+    bench.listeners.input?.({ target: title });
+    const note = parts.get("[data-form-note]")!;
+    note.hidden = true;
+    note.textContent = "";
+    const backBtn = trackedElement();
+    backBtn.closest = (selector?: string) => selector === "button" || selector === "[data-form-back]" ? backBtn : null;
+    await bench.listeners.click?.({ target: backBtn, preventDefault() {}, stopPropagation() {} });
+    await settleMicro();
+    assert.equal(confirmCount, 1, "asked whether to discard unsaved edits");
+    assert.equal(parts.get("[data-form-stage-workspace]")!.hidden, false, "cancelling discard keeps editor open");
+    assert.equal(note.hidden, false, "save failure note stays visible after cancelling discard");
+    assert.equal(note.textContent.trim(), pageTextForPacks("zh", packs)("common.error.too-large"));
+    assert.ok(note.children.some(child => attrsByPart.get(child)?.get("data-molis-call-id") === "leave-save-err"));
+
+    // 3. Clicking back/create while a slow row click is in flight cancels the pending choose via unchoose().
+    failSave = false;
+    confirmAnswer = true;
+    await bench.listeners.click?.({ target: backBtn, preventDefault() {}, stopPropagation() {} });
+    await settleMicro();
+    void clickRow("f3");
+    await settleMicro();
+    assert.equal(readsC.length, 1);
+    const holdReadC = readsC[0]!;
+    assert.equal(holdReadC.signal?.aborted, false);
+    const newBtn = trackedElement();
+    newBtn.closest = (selector?: string) => selector === "button" || selector === "[data-form-new]" ? newBtn : null;
+    await bench.listeners.click?.({ target: newBtn, preventDefault() {}, stopPropagation() {} });
+    await settleMicro();
+    assert.equal(holdReadC.signal?.aborted, true, "create calls unchoose() and cancels pending row read");
+    assert.equal(parts.get("[data-form-title]")!.value, "新建表单");
+    holdReadC.resolve({ form: formC });
+    await settleMicro();
+    assert.equal(parts.get("[data-form-title]")!.value, "新建表单");
+
+    // 4. Unmount aborts lifetime -> clears queued saveTimer and disposes autosave controller.
+    const disposedBefore = autosaveDisposed;
+    const postsBeforeAbort = posts.length;
+    title.value = "卸载前排队草稿";
+    bench.listeners.input?.({ target: title });
+    assert.ok(timers.size > 0, "edit queued a saveTimer");
+    lifetime.abort();
+    assert.equal(timers.size, 0, "abort clears pending saveTimer");
+    assert.equal(autosaveDisposed, disposedBefore + 1, "abort disposes active autosave controller");
+    assert.equal(posts.length, postsBeforeAbort, "no save POST fired after abort");
   } finally {
     lifetime.abort();
     Object.assign(globalThis, saved);

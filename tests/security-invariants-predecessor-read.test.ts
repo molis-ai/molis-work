@@ -1,8 +1,10 @@
+import { declarationRefusal } from "./fixtures/declaration-manifest.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { buffer } from "node:stream/consumers";
 import test from "node:test";
 import { LOCAL_PERSON_ACTOR_ID, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability, permissionScopeKey, permissionSubjectOf, type PermissionCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -25,6 +27,7 @@ import {
 } from "@molis-ai/molis-work-app-local-host";
 import { codeBundle, packageAuthor } from "./fixtures/code-package.js";
 
+const noAccess = { name: "ActionError", code: "actions.forbidden", text_key: "workbench.plugin-predecessor.error.no-access" };
 const PREDECESSOR_UUID = "11111111-1111-4111-8111-111111111111";
 const SUCCESSOR_UUID = "22222222-2222-4222-8222-222222222222";
 const OTHER_UUID = "33333333-3333-4333-8333-333333333333";
@@ -106,23 +109,25 @@ function seedPredecessorPartition(home: string, partitionId: string, pluginUuid:
 }
 
 test("S-predecessor-read Manifest validation refuses self supersedes, invalid UUID, content kind and reserved plugin: permission", () => {
-  assert.throws(() => parsePluginManifest(baseManifest({ supersedes: SUCCESSOR_UUID })), /supersedes 必须是另一个插件的 UUID/);
-  assert.throws(() => parsePluginManifest(baseManifest({ supersedes: "not-a-uuid" })), /supersedes 必须是另一个插件的 UUID/);
+  assert.throws(() => parsePluginManifest(baseManifest({ supersedes: SUCCESSOR_UUID })), { code: "plugin.manifest_invalid", text_key: "common.error.invalid", message: /supersedes.*different.*UUID/ });
+  assert.throws(() => parsePluginManifest(baseManifest({ supersedes: "not-a-uuid" })), { code: "plugin.manifest_invalid", text_key: "common.error.invalid", message: /supersedes.*different.*UUID/ });
   assert.throws(() => parsePluginManifest(baseManifest({
     entrypoints: [],
     permissions: [],
     supersedes: PREDECESSOR_UUID,
-  })), /plugin\.declaration_invalid|内容包|supersedes/);
+  })), declarationRefusal(/supersedes/));
   assert.throws(() => parsePluginManifest(baseManifest({
     permissions: [{ permission: `plugin:read-predecessor:${PREDECESSOR_UUID}`, reason: "self-grant" }],
-  })), /插件清单不能声明/);
+  })), { code: "plugin.permission_invalid", text_key: "common.error.invalid", message: new RegExp(`plugin:read-predecessor:${PREDECESSOR_UUID}`) });
   const ok = parsePluginManifest(baseManifest({ supersedes: PREDECESSOR_UUID }));
   assert.equal(ok.supersedes, PREDECESSOR_UUID);
 });
 
 test("S-predecessor-read refuses predecessor access without explicit install consent (never scope_default) and invalidates held handles immediately on revocation or disablement (C-09, C-10)", async t => {
   const home = makeTempHome(t);
-  seedPredecessorPartition(home, PROJECT_A, PREDECESSOR_UUID, "secret-a");
+  const seeded = seedPredecessorPartition(home, PROJECT_A, PREDECESSOR_UUID, "secret-a");
+  const large = Buffer.alloc(600_000, "secret-a");
+  writeFileSync(join(seeded.filesDir, "nested", "large.bin"), large);
   const active = new Map<string, Set<string>>([[PROJECT_A, new Set([SUCCESSOR_UUID])]]);
   const permissions = makePermissions(t, home, active);
   const manifest = baseManifest({ supersedes: PREDECESSOR_UUID });
@@ -157,6 +162,13 @@ test("S-predecessor-read refuses predecessor access without explicit install con
     { name: "nested", kind: "directory" },
   ]);
 
+  const opened = handle.client.files!.open("nested/large.bin")!;
+  assert.equal(opened.info.size, large.length);
+  assert.deepEqual(await buffer(opened.stream()), large);
+  assert.equal(handle.client.files!.open("missing.txt"), null);
+  const reading = opened.stream()[Symbol.asyncIterator]();
+  assert.equal((await reading.next()).done, false);
+
   // Revoking the grant immediately invalidates already-held database and files handles with zero reads (C-09).
   await permissions.service.patchToggle(personCaller(PROJECT_A), {
     scope: { kind: "partition", partitionId: PROJECT_A },
@@ -164,12 +176,15 @@ test("S-predecessor-read refuses predecessor access without explicit install con
     capability: capability.readPredecessor(PREDECESSOR_UUID),
     enabled: false,
   });
-  assert.throws(() => reader.get("SELECT body FROM notes WHERE id = ?", ["n1"]), /已撤销|未获授权/);
-  assert.throws(() => reader.all("SELECT body FROM notes"), /已撤销|未获授权/);
-  assert.throws(() => handle.client.database(), /已撤销|未获授权/);
-  assert.throws(() => handle.client.files!.read("export.txt"), /已撤销|未获授权/);
-  assert.throws(() => handle.client.files!.stat("export.txt"), /已撤销|未获授权/);
-  assert.throws(() => handle.client.files!.list(""), /已撤销|未获授权/);
+  assert.throws(() => reader.get("SELECT body FROM notes WHERE id = ?", ["n1"]), noAccess);
+  assert.throws(() => reader.all("SELECT body FROM notes"), noAccess);
+  assert.throws(() => handle.client.database(), noAccess);
+  assert.throws(() => handle.client.files!.read("export.txt"), noAccess);
+  await assert.rejects(reading.next(), noAccess, "a file half read stops at its next part");
+  await assert.rejects(buffer(opened.stream()), noAccess);
+  assert.throws(() => handle.client.files!.open("export.txt"), noAccess);
+  assert.throws(() => handle.client.files!.stat("export.txt"), noAccess);
+  assert.throws(() => handle.client.files!.list(""), noAccess);
   handle.dispose();
 
   // Re-granting allows a fresh activation; disabling the plugin immediately refuses held handles too (C-09).
@@ -191,8 +206,8 @@ test("S-predecessor-read refuses predecessor access without explicit install con
   assert.equal(reader3.get("SELECT body FROM notes WHERE id = ?", ["n1"])?.body, "secret-a");
 
   active.get(PROJECT_A)!.delete(SUCCESSOR_UUID);
-  assert.throws(() => reader3.get("SELECT body FROM notes WHERE id = ?", ["n1"]), /未获授权|已撤销/);
-  assert.throws(() => handle3.client.files!.read("export.txt"), /未获授权|已撤销/);
+  assert.throws(() => reader3.get("SELECT body FROM notes WHERE id = ?", ["n1"]), noAccess);
+  assert.throws(() => handle3.client.files!.read("export.txt"), noAccess);
   isActive = false;
   handle3.dispose();
 });
@@ -243,10 +258,11 @@ test("S-predecessor-read enforces partition isolation, nonexistent/other-space r
   try {
     writer.prepare("INSERT INTO notes (id, body) VALUES (?, ?)").run("n2", "live-wal-write");
     assert.equal(readerA.get("SELECT body FROM notes WHERE id = ?", ["n2"])?.body, "live-wal-write", "WAL concurrent read sees predecessor commit without blocking writer");
-    assert.throws(() => readerA.all("INSERT INTO notes (id, body) VALUES ('n3', 'nope')"), /SELECT 或 WITH/);
-    assert.throws(() => readerA.all("DELETE FROM notes"), /SELECT 或 WITH/);
-    assert.throws(() => readerA.all("PRAGMA writable_schema = ON"), /SELECT 或 WITH/);
-    assert.throws(() => readerA.all(`ATTACH DATABASE '${dbFileA}' AS stolen`), /SELECT 或 WITH/);
+    const readOnly = { code: "actions.forbidden", text_key: "common.error.forbidden", details: { reason: "read_statement_required" } };
+    assert.throws(() => readerA.all("INSERT INTO notes (id, body) VALUES ('n3', 'nope')"), readOnly);
+    assert.throws(() => readerA.all("DELETE FROM notes"), readOnly);
+    assert.throws(() => readerA.all("PRAGMA writable_schema = ON"), readOnly);
+    assert.throws(() => readerA.all(`ATTACH DATABASE '${dbFileA}' AS stolen`), readOnly);
   } finally {
     writer.close();
     handleA.dispose();
@@ -273,6 +289,7 @@ test("S-predecessor-read refuses symlink escapes on predecessor database and fil
   const filesDir = join(root, OWNER_FILES_DIRECTORY, PREDECESSOR_UUID);
   mkdirSync(filesDir, { recursive: true });
   symlinkSync(outsideSecret, join(filesDir, "escape.txt"));
+  writeFileSync(join(filesDir, "swapped.txt"), "own content", "utf8");
 
   const active = new Map<string, Set<string>>([[PROJECT_A, new Set([SUCCESSOR_UUID])]]);
   const permissions = makePermissions(t, home, active);
@@ -286,6 +303,12 @@ test("S-predecessor-read refuses symlink escapes on predecessor database and fil
   try {
     assert.throws(() => handle.client.database(), (error: unknown) => (error as { code?: string })?.code === "host.owner_file_unsafe");
     assert.throws(() => handle.client.files!.read("escape.txt"), (error: unknown) => (error as { code?: string })?.code === "host.owner_file_unsafe");
+    assert.throws(() => handle.client.files!.open("escape.txt"), { code: "host.owner_file_unsafe" });
+    assert.throws(() => handle.client.files!.open("../escape.txt"), { code: "host.owner_file_invalid" });
+    const opened = handle.client.files!.open("swapped.txt")!;
+    rmSync(join(filesDir, "swapped.txt"));
+    symlinkSync(outsideSecret, join(filesDir, "swapped.txt"));
+    await assert.rejects(buffer(opened.stream()), { code: "host.owner_file_unsafe" }, "a link put in place of an opened file is not followed");
     assert.throws(() => handle.client.files!.read("../escape.txt"), (error: unknown) => (error as { code?: string })?.code === "host.owner_file_invalid");
     assert.throws(() => handle.client.files!.list(""), (error: unknown) => (error as { code?: string })?.code === "host.owner_file_unsafe");
   } finally {
@@ -400,7 +423,9 @@ test("S-predecessor-read install preview shows predecessor info and opt-in grant
 
   // Non-human caller cannot invoke inheritPredecessorGrants (C-05).
   const pluginCaller: PermissionCaller = { principal: { kind: "plugin", plugin_uuid: successor2 }, project_id: PROJECT_A };
-  await assert.rejects(() => inheritPredecessorGrants(permissions.service, baseManifest({ plugin_uuid: successor2, supersedes: PREDECESSOR_UUID }), pluginCaller), /只有本人|forbidden|权限/);
+  await assert.rejects(() => inheritPredecessorGrants(permissions.service, baseManifest({ plugin_uuid: successor2, supersedes: PREDECESSOR_UUID }), pluginCaller), {
+    code: "actions.forbidden", text_key: "workbench.permissions.error.edit-person-only", details: { floor: "C-05" },
+  });
 });
 
 test("S-predecessor-read writes zero grants on failed, refused, or cancelled install and reloads supersedes plugin after post-commit consent (C-09, S-80, S-82)", async t => {
@@ -645,14 +670,14 @@ test("P1-11 home-scoped supersedes plugin records consent in home scope, reads p
     effect: "deny",
     source: "ui_toggle",
   });
-  assert.throws(() => readerA.get("SELECT body FROM notes WHERE id = ?", ["n1"]), /已撤销|未获授权/);
+  assert.throws(() => readerA.get("SELECT body FROM notes WHERE id = ?", ["n1"]), noAccess);
   assert.deepEqual(readerB.get("SELECT body FROM notes WHERE id = ?", ["n1"]), { body: "home-note-b" }, "partition A deny does not break partition B");
 
   // Partition disablement immediately refuses reads in partition B and latches the held handle closed (C-09).
   active.get(PROJECT_B)!.delete(SUCCESSOR_UUID);
-  assert.throws(() => readerB.get("SELECT body FROM notes WHERE id = ?", ["n1"]), /已撤销|未获授权/);
+  assert.throws(() => readerB.get("SELECT body FROM notes WHERE id = ?", ["n1"]), noAccess);
   active.get(PROJECT_B)!.add(SUCCESSOR_UUID);
-  assert.throws(() => readerB.get("SELECT body FROM notes WHERE id = ?", ["n1"]), /已撤销|未获授权/, "revoked handle stays permanently closed even after re-enabling");
+  assert.throws(() => readerB.get("SELECT body FROM notes WHERE id = ?", ["n1"]), noAccess, "revoked handle stays permanently closed even after re-enabling");
 
   // Fail closed: any UPS refusal floor other than `permissions.deny.predecessor_not_held` refuses even when Home consent exists.
   const otherFloorPermissions = {
@@ -680,6 +705,6 @@ test("P1-11 home-scoped supersedes plugin records consent in home scope, reads p
     capability: capability.readPredecessor(PREDECESSOR_UUID),
     enabled: false,
   });
-  assert.throws(() => readerB2.get("SELECT body FROM notes WHERE id = ?", ["n1"]), /已撤销|未获授权/);
-  assert.throws(() => handleB2.client.files!.read("export.txt"), /已撤销|未获授权/);
+  assert.throws(() => readerB2.get("SELECT body FROM notes WHERE id = ?", ["n1"]), noAccess);
+  assert.throws(() => handleB2.client.files!.read("export.txt"), noAccess);
 });

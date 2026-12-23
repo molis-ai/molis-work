@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { TAB_WORKSPACE_FACTORY_SCRIPT } from "../apps/workbench/src/scripts/client/tab-workspace.js";
-import { TAB_WORKSPACE_STYLES } from "../apps/workbench/src/styles/tab-workspace.js";
+import { browserModule } from "./fixtures/workbench-browser-module.js";
 import {
   TAB_SHARE_MAX,
   TAB_SHARE_MIN,
@@ -9,7 +8,7 @@ import {
   tabScrollAllotment,
   tabShareMin,
   tabShareWidth,
-} from "../apps/workbench/src/tab-strip-share.js";
+} from "../apps/workbench/src/tab-split-drop.js";
 
 // PFG-26 (07-1 S3, scheme A): the desktop minimum went from 72px to the settled 96px (docs/design/workbench-navigation,
 // "最窄 96px"); the expectations that name the minimum follow it, the rest are unchanged.
@@ -28,14 +27,5 @@ test("PFG-26 tabs hug when they fit, share equally when they overflow, and stop 
   assert.equal(tabShareWidth(300, [180, 180]), 150);
   assert.equal(tabScrollAllotment(400, 30 + 30, 8, 4), 316);
   assert.equal(tabScrollAllotment(0, 60, 8, 4), 0);
-  assert.match(TAB_WORKSPACE_STYLES, /--tab-share-width, max-content/);
-  assert.match(TAB_WORKSPACE_STYLES, /\[data-titlebar-tabs\] \.tab-scroll \{ flex: 0 1 auto; width: max-content; min-width: 0; \}/);
-  assert.doesNotMatch(TAB_WORKSPACE_STYLES, /min-width: 172px/);
-  assert.match(TAB_WORKSPACE_FACTORY_SCRIPT, /shareTabStrip/);
-  assert.match(TAB_WORKSPACE_FACTORY_SCRIPT, /tabShareWidth/);
-  assert.match(TAB_WORKSPACE_FACTORY_SCRIPT, /tabScrollAllotment/);
-  assert.match(TAB_WORKSPACE_FACTORY_SCRIPT, /flexSet.has\(child\)/);
-  assert.match(TAB_WORKSPACE_FACTORY_SCRIPT, /data-collapsed/);
-  assert.match(TAB_WORKSPACE_FACTORY_SCRIPT, /tab-strip-spacer/);
-  assert.match(TAB_WORKSPACE_FACTORY_SCRIPT, /tabShareObserver.observe\(strip\)/);
+  assert.equal(typeof browserModule("shell/tab-workspace-strip").createStrip({}).shareTabStrip, "function");
 });

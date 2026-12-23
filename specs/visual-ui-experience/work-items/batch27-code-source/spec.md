@@ -30,9 +30,9 @@ SDK 输入仍是现有的可空字符串，返回现有的清洗后 HTML 或压�
 
 实验使用本地固定 Marked、现行 `sanitize-html` 配置和固定公开候选版本。重现时先逐项用公开解析入口打印 token 范围及正文，再通过基线 SDK 的同一白名单清洗。先模拟 HTML 行尾预处理，再回读 `<pre><code>` 文本并逐字比较。安全样本包含闭标签、脚本、带引号的语言名及字面 `&#13;`。临时脚本曾位于 `/private/tmp/molis-rich-text-probe.g16IAm1v/` 的 `fence-probe.mjs` 与 `markdown-it-fence-probe.mjs`，需指向有基线 SDK 构建物和固定依赖的工作树。上表及验收样本足以在仓库测试中重建，临时路径只作实验索引。[Marked 扩展接口](https://github.com/markedjs/marked/blob/master/docs/USING_PRO.md) · [Micromark 4.0.2](https://github.com/micromark/micromark/tree/4.0.2) · [Markdown-it 15.0.3](https://registry.npmjs.org/markdown-it/15.0.3)
 
-上面的 `- >` 样本在 Micromark 的围栏范围是 `[4, 51)`，`codeFlowValue` 是 `[16, 35)`，编译后正文为 `  \tconst row = 1;  \r\n`。着色另用生产 `codeTokens` 与 `growCodeTokens` 复现 `// first\rconst second = 2;\rconst third = 3;`。现行实现把整段标为注释，尾追加从偏移 0 重分。同样三行用 LF 或 CRLF 时，注释在首行结束，分别从偏移 25 或 26 重分。
+上面的 `- >` 样本在 Micromark 的围栏范围是 `4, 51)`，`codeFlowValue` 是 `[16, 35)`，编译后正文为 `  \tconst row = 1;  \r\n`。着色另用生产 `codeTokens` 与 `growCodeTokens` 复现 `// first\rconst second = 2;\rconst third = 3;`。现行实现把整段标为注释，尾追加从偏移 0 重分。同样三行用 LF 或 CRLF 时，注释在首行结束，分别从偏移 25 或 26 重分。
 
-直接 npm 包解包体积约 230 KB（Micromark 与 GFM，传递依赖另计）和 2.06 MB（Markdown-it，含分发文件）。实验的浏览器 bundle 分别约 77.2 KB 和 124.7 KB，Marked 现有库文件约 43.8 KB。当前 `/rich-text` 生产导入在 [Coding 服务端](../../../../plugins/native/coding/src/rich-html.ts) 和 [Feed 服务端](../../../../plugins/native/feed/src/stage-ui.ts)，页面收到渲染后的 HTML。解析器体积用于评估依赖成本，实际页面资源变化由候选构建和 Host 测量。`/highlight` 及 painter 的改动会进入客户端资源。
+直接 npm 包解包体积约 230 KB（Micromark 与 GFM，传递依赖另计）和 2.06 MB（Markdown-it，含分发文件）。实验的浏览器 bundle 分别约 77.2 KB 和 124.7 KB，Marked 现有库文件约 43.8 KB。当前 `/rich-text` 生产导入在 [Coding 服务端（原路径 `../../../../plugins/native/coding/src/rich-html.ts`，已移除或迁移） 和 Feed 服务端（原路径 `../../../../plugins/native/feed/src/stage-ui.ts`，已移除或迁移），页面收到渲染后的 HTML。解析器体积用于评估依赖成本，实际页面资源变化由候选构建和 Host 测量。`/highlight` 及 painter 的改动会进入客户端资源。
 
 ## 推荐实现
 
@@ -53,9 +53,9 @@ SDK 输入仍是现有的可空字符串，返回现有的清洗后 HTML 或压�
 | 定向用例 | `tests/plugin-sdk-rich-text.test.ts`（拟新增的公开 SDK 精确和安全用例）、`tests/plugin-sdk-subpaths.test.ts`、`tests/plugin-sample.e2e.test.ts`（现有离线夹具补 `/highlight` 加载）、`tests/feed-rich-content.test.ts`、`tests/code-incremental-colour.test.ts`、`tests/code-incremental.e2e.test.ts`、`tests/code-scale.e2e.test.ts`。Assistant 与 Diff 先复用现有 `tests/assistant-text-html.e2e.test.ts`、`tests/code-diff-reader.e2e.test.ts`。若需新增消费者断言，按各文件归属交统筹。 |
 | 设计与记录 | 本工作项。主视觉规格、批次清单与整批证据由统筹更新。 |
 
-新解析器与 GFM 依赖仍只由 `/rich-text` 加载，沿用可选 peer 与 SDK 开发依赖设计，普通外部插件仅装 contracts 和 SDK 的离线路径继续成立。已经使用 `/rich-text` 且只声明旧 Marked 和 sanitizer 的插件需要声明新 peer，导出签名稳定也须由公共 C 确认这项安装合同、内外消费者切换及离线包证据。[SDK 安装说明](../../../../packages/plugin-sdk/README.md#富文本子路径-rich-text) · [合同变更流程](../../../../docs/system/CONTRACT-CHANGES.md)
+新解析器与 GFM 依赖仍只由 `/rich-text` 加载，沿用可选 peer 与 SDK 开发依赖设计，普通外部插件仅装 contracts 和 SDK 的离线路径继续成立。已经使用 `/rich-text` 且只声明旧 Marked 和 sanitizer 的插件需要声明新 peer，导出签名稳定也须由公共 C 确认这项安装合同、内外消费者切换及离线包证据。[SDK 安装说明](../../../../packages/plugin-sdk/README.md#rich-text-subpath-rich-text) · [合同变更流程](../../../../docs/system/CONTRACT-CHANGES.md)
 
-VUX-33 已授权围栏原文和边界修复，普通 HTML 序列化空白差异按可见内容比较。现有 `    real code\n    not paragraph` 因全局 trim 显示为段落，候选可能显示为缩进代码。现有 ```` ```js\nx\n```~\n\nnext ```` 可让 `next` 成为普通段落，候选可能将其放进仍开放的围栏。若这些差异在候选中保留，向统筹提交精确输入及两边结果，由统筹对实际用户可见语义集中裁定。页面资源有必要增长时先审，单项实际 Host 字节增长超过 10,000 或出现新资源时由统筹先问用户。库包体积本身不触发该门槛。放宽清洗、门禁、安装边界或新增兼容路径需要另行定范围。[开发流程](../../../post-anticorruption-roadmap/reference/development-workflow.md) · [页面资源体积](../../../../docs/cli-and-development.md#页面资源体积)
+VUX-33 已授权围栏原文和边界修复，普通 HTML 序列化空白差异按可见内容比较。现有 `    real code\n    not paragraph` 因全局 trim 显示为段落，候选可能显示为缩进代码。现有 ```` ```js\nx\n```~\n\nnext ```` 可让 `next` 成为普通段落，候选可能将其放进仍开放的围栏。若这些差异在候选中保留，向统筹提交精确输入及两边结果，由统筹对实际用户可见语义集中裁定。页面资源有必要增长时先审，单项实际 Host 字节增长超过 10,000 或出现新资源时由统筹先问用户。库包体积本身不触发该门槛。放宽清洗、门禁、安装边界或新增兼容路径需要另行定范围。[开发流程](../../../post-anticorruption-roadmap/reference/development-workflow.md) · [页面资源体积](../../../../docs/cli-and-development.md#page-asset-sizes)
 
 ## 开工前检查
 
@@ -135,7 +135,7 @@ git diff --check
   另外，围栏的尾 LF 不再强加，这是本项的目的。
 - 证据：
   - `tests/plugin-sdk-rich-text.test.ts`（B27SRC-01、02：spec 表与更多容器、行尾样本，同文异行尾的两个围栏，原始 HTML 与缩进代码，语言与正文作数据，NUL／`&#0;`，清洗、GFM、两处差异）
-  - `tests/plugin-sdk-subpaths.test.ts`、`tests/coding-rich-html.test.ts` PG062-07、`tests/plugin-sample.e2e.test.ts`（B27SRC-03：peer 一致、Coding 页面包不带解析器、离线安装能加载 `/highlight`，不装 peer 时 `/rich-text` 报 `ERR_MODULE_NOT_FOUND`）
+  - `tests/plugin-sdk-subpaths.test.ts`、`tests/coding-rich-html.test.ts` PG062-07、`tests/plugin-sample.e2e.test.ts`（B27SRC-03：peer 一致、Coding 页面包不带服务端的消毒库（91-4 起页面自己画正在跟随的那一轮，带 SDK 浏览器版解析器）、离线安装能加载 `/highlight`，不装 peer 时 `/rich-text` 报 `ERR_MODULE_NOT_FOUND`）
   - `tests/code-incremental-colour.test.ts`（B27SRC-04）
   - `tests/code-scale.e2e.test.ts` B27SRC-05：9 万字符 LF、CRLF、CR 三份，渲染出的 HTML 与 Coding 分片着色都逐字读回、显示 1823 行同高；一个单独 CR 先到、LF 后到也不出现重行。
   - 消费者回归 `tests/code-incremental.e2e.test.ts`、`tests/assistant-text-html.e2e.test.ts`、`tests/code-diff-reader.e2e.test.ts`、`tests/feed-rich-content.test.ts` 均通过（B27SRC-06）。

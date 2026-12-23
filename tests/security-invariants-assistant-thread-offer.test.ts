@@ -9,12 +9,12 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 import { buildSync } from "esbuild";
-import { ASSISTANT_STEP_ROW_FACTORY_SCRIPT, ASSISTANT_THREAD_REPLY_SCRIPT } from "@molis-ai/molis-work-app-workbench";
+import { assistantModule } from "./fixtures/assistant-browser-module.js";
 import { assistantThreadActions } from "@molis-ai/molis-work-app-local-host";
 import { pageTextScript } from "./fixtures/page-text.js";
 
 const PAGES = builtinPluginUuid("pages");
-const PRESENTATION = buildSync({ entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/presentation.ts", import.meta.url))],
+const PRESENTATION = buildSync({ entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/messaging.ts", import.meta.url))],
   bundle: true, write: false, format: "iife", globalName: "Presentation", platform: "browser", target: "es2022" }).outputFiles[0]!.text;
 const COMMENTS = buildSync({ entryPoints: [fileURLToPath(new URL("../plugins/native/pages/src/comment-side-client.ts", import.meta.url))],
   bundle: true, write: false, format: "iife", globalName: "Comments", platform: "browser", target: "es2022" }).outputFiles[0]!.text;
@@ -82,8 +82,8 @@ const row = () => {
     querySelector: (selector: string) => selector === ".mw-ix-steps" ? group : selector === ".mw-ix-step" ? steps[0] ?? null : null };
   const context = vm.createContext({ CSS: { escape: (value: string) => value }, document: { documentElement: {} } });
   vm.runInContext(pageTextScript("zh"), context);
-  const factory = vm.runInContext(`(${ASSISTANT_STEP_ROW_FACTORY_SCRIPT})`, context) as (input: unknown) => { offer(message: unknown, unconfirmed: boolean): void };
-  const made = factory({ row: rowNode, thread: { querySelectorAll: () => [] }, readText: vm.runInContext("t.text", context), el,
+  const factory = assistantModule("step-row", context).createStepRow as (input: unknown) => { offer(message: unknown, unconfirmed: boolean): void };
+  const made = factory({ row: rowNode, settled: (draw: () => void) => draw(), thread: { querySelectorAll: () => [] }, readText: vm.runInContext("t.text", context), el,
     drawn: () => {}, jumpTo: () => {}, bindText: () => {}, view: () => null, open: () => false, other: () => {},
     take: (message: unknown) => { taken.push(message); }, reply: (message: unknown) => { replied.push(message); } });
   return { steps, replied, taken, offer: (message: unknown) => made.offer(message, false) };
@@ -109,7 +109,7 @@ test("RAC-916 S-47: the reply goes to the plugin the shell named, for that objec
   const calls: Array<{ path: string; body: Record<string, unknown> }> = [], opened: unknown[] = [];
   const context = vm.createContext({ api: async (path: string, _method: string, body: Record<string, unknown>) => { calls.push({ path, body }); return { work_id: "w9" }; },
     loadWorks: async () => {}, switchTo: async (id: string) => { opened.push(id); }, setPanel: () => {}, showError: (error: unknown) => { throw error; } });
-  const { tidyThread, replyToThread } = vm.runInContext(`${ASSISTANT_THREAD_REPLY_SCRIPT}; ({ tidyThread, replyToThread })`, context) as {
+  const { tidyThread, replyToThread } = assistantModule("thread-reply", context).createThreadReply({ ...context, listing: context }) as {
     tidyThread(raw: unknown): unknown; replyToThread(message: unknown): Promise<void> };
   const draft = { text: "未保存的段落", revision: "7" };
   await replyToThread({ source: { surface: PAGES, title: "Pages", plugin_id: PAGES }, object: { kind: "pages_document", id: "doc-1" }, thread: tidyThread({ ...THREAD, draft }) });
@@ -125,6 +125,8 @@ test("RAC-916 S-47: the reply goes to the plugin the shell named, for that objec
 });
 
 class CommentNode {
+  scrollTargets: string[] = [];
+  scrollIntoView(options: { block: string }): void { this.scrollTargets.push(options.block); }
   value = ""; textContent = ""; hidden = false; disabled = false; checked = false;
   private handlers = new Map<string, (event: { preventDefault(): void }) => void>();
   setAttribute(): void {}
@@ -195,6 +197,7 @@ test("RAC-916-L1 decision 91: a long comment with a long unsaved draft is saved 
   // Past what the frame bridge once capped (100000 serialized units), with characters JSON escapes.
   const body = "c".repeat(19000) + "尾", draft = '"\n'.repeat(60000) + "x".repeat(85000) + "末";
   const side = await commentSide();side.ai();side.body(body);side.draft(draft);
+  assert.deepEqual(side.node("unsaved").scrollTargets, ["nearest"], "the new draft choice is brought into view once");
   await side.send();
   assert.equal(side.saves, 1, "the comment is saved once");
   assert.equal(side.framed.sent.length, 1, "the offer crosses the bridge");
@@ -216,7 +219,10 @@ test("RAC-916-L2: an ordinary comment beside a long draft reads no draft and off
   const side = await commentSide();side.savedDocument();side.body("c".repeat(20000));side.draft('"\n'.repeat(50000));await side.send();
   assert.deepEqual([side.saves, side.draftReads, side.raw.length], [1, 0, 0]);
   assert.equal(side.node("run").textContent, "");
-  side.ai();side.body("请助理回复");await side.send();
+  side.ai();side.body("请助理回复");
+  assert.deepEqual(side.node("scope").scrollTargets, ["nearest"], "a saved page brings the scope hint into view");
+  assert.deepEqual(side.node("unsaved").scrollTargets, []);
+  await side.send();
   assert.equal(side.node("run").textContent, HANDED);
   assert.equal(side.draftReads, 0, "a saved document has no draft to attach");
 });

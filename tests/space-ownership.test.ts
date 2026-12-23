@@ -1,6 +1,6 @@
 import {accountPeer} from './fixtures/account-peer.js';
 import {completeInstallationLogin} from './fixtures/installation-login.js';
-import { changeMcpClientCredential } from "@molis-ai/molis-work-app-local-host";
+import { hostInstaller, changeMcpClientCredential } from "@molis-ai/molis-work-app-local-host";
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { mkdtempSync, rmSync, readFileSync, cpSync, copyFileSync, mkdirSync, readdirSync, statSync, writeFileSync, existsSync } from 'node:fs';
@@ -14,18 +14,19 @@ import {
   ensureStorageSpace, personalStorageSpace, teamStorageSpace, bindDatabaseSpace, readDatabaseSpace, spaceAssetRef,
   openHomeSqliteDatabase, homeSqlitePath, openBaselineHomeSqlite, openExistingBaselineHomeSqlite,
 } from '@molis-ai/molis-work-storage';
-import { LocalProjectDatabase, RuntimeIntegrationService, MolisWorkWebServiceManager } from '@molis-ai/molis-work-app-local-host';
+import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { openMolisWorkProjectCatalog } from '@molis-ai/molis-work-app-desktop';
 import { createMolisWorkWebServer } from '../apps/desktop/launchers/web/server.js';
 import { LocalActionGatewayClient } from '@molis-ai/molis-work-app-local-host';
 import { attachMolisWorkPtySocket } from '@molis-ai/molis-work-app-local-host';
 import { MolisWorkPtyHost } from '@molis-ai/molis-work-service-runtime-host';
+import { listenerAttachments } from './fixtures/web-core-attachments.js';
 
 test('terminal jobs receive the Host space, not a caller-selected Home', async t => {
   let received:Record<string,unknown>|undefined;
   t.mock.method(MolisWorkPtyHost.prototype,'spawn',(request: Parameters<MolisWorkPtyHost['spawn']>[0])=>{received=request as unknown as Record<string,unknown>;return {attached:false,started:true,replay:''};});
   const server=createServer();
-  const host=attachMolisWorkPtySocket(server,'synthetic-control-token','/trusted/space');
+  const host=attachMolisWorkPtySocket(listenerAttachments(server),'synthetic-control-token','/trusted/space');
   host.spawn({panelId:'test',command:'/bin/cat',args:[],cwd:tmpdir(),env:{MOLIS_WORK_HOME:'/wrong/space',CUSTOM:'retained'}});
   assert.deepEqual(received!.env,{MOLIS_WORK_HOME:'/trusted/space',CUSTOM:'retained'});
   await close(server);
@@ -124,7 +125,7 @@ test('ASR-02/03 real Web routing isolates A/B, keeps local data separate before 
   const localSnapshot = () => {
     const db = openTestSqlite(localProject.database_path, {readonly:true, fileMustExist:true});
     try {
-      const schema = db.prepare("SELECT name, type, sql FROM sqlite_master ORDER BY type, name").all();
+      const schema = db.prepare("SELECT name, type, sql FROM sqlite_master ORDER BY type, name").all() as { name: string; type: string; sql: string | null }[];
       const tables = schema.filter(row => row.type === "table").map(row => {
         const name = String(row.name).replaceAll('"', '""');
         return [name, db.prepare('SELECT * FROM "' + name + '"').all()];
@@ -136,8 +137,8 @@ test('ASR-02/03 real Web routing isolates A/B, keeps local data separate before 
   mkdirSync(join(home,'config'),{recursive:true});
   writeFileSync(join(home,'config','installation.json'),JSON.stringify({installer:'molis-work-home-install-v1',version:'account-owner-test',release_path:'releases/account-owner-test'}));
   const userHome=join(home,'synthetic-user');
-  const runtimeIntegrationService=new RuntimeIntegrationService({homeDirectory:home,userHomeDirectory:userHome,pathEnvironment:''});
-  const webServiceManager=new MolisWorkWebServiceManager({homeDirectory:home,userHomeDirectory:userHome,platform:'linux'});
+  const runtimeIntegrationService=hostInstaller.runtimeIntegrations({homeDirectory:home,userHomeDirectory:userHome,pathEnvironment:''});
+  const webServiceManager=hostInstaller.webService({homeDirectory:home,userHomeDirectory:userHome,platform:'linux'});
   const server=createMolisWorkWebServer({homeDirectory:home,controlToken:rootToken,runtimeIntegrationService,webServiceManager});
   const origin=await listen(server);let cookie='',token=rootToken,sequence=0;
   process.env.MOLIS_WORK_ACCOUNT_CONFIG=peer.configure(origin);

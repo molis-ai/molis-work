@@ -50,7 +50,7 @@ test("RAC-751 a current Manifest accepts locale files and rejects each retired i
   assert.doesNotThrow(() => parsePluginManifest(manifest({})));
   for (const [field, value] of [["messages", { [TITLE]: { zh: "笔记", en: "Notes" } }], ["translations", { 笔记: "Notes" }]] as const) {
     for (const extra of [{ [field]: value }, { locales: declared, [field]: value }]) {
-      assert.throws(() => parsePluginManifest(manifest(extra)), { code: "plugin.declaration_invalid", message: new RegExp(`^ui\\.${field} 已取消：.*ui\\.locales`, "u") }, field);
+      assert.throws(() => parsePluginManifest(manifest(extra)), { code: "plugin.declaration_invalid", text_key: "common.error.invalid", message: new RegExp(`^ui\\.${field} .*ui\\.locales`, "u") }, field);
     }
   }
 });

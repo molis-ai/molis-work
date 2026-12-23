@@ -1,9 +1,12 @@
+import { releasePage } from "./fixtures/release-pages.js";
+import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { molisWorkActionToolName } from "@molis-ai/molis-work-app-mcp";
 import { assembleMcpCatalog, changeMcpClientCredential, homeStores } from "@molis-ai/molis-work-app-local-host";
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { COGNIA_ACTION_PERMISSIONS, cogniaActions } from "@molis-ai/molis-work-plugin-cognia";
-import { captureHostLog, homePrompts, MolisWorkLocalHost, molisWorkHostProjectReference, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
+import { homePrompts, MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-host-base";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -12,8 +15,6 @@ import { tmpdir } from "node:os";
 import { organizedCard } from "./fixtures/knowledge-organize.js";
 import { pageTextForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
-import { BUILTIN_PLUGIN_CATALOG } from "@molis-ai/molis-work-app-workbench";
-import { BUILTIN_PLUGIN_WORKBENCH } from "../apps/workbench/dist/plugin-workbench.js";
 import { COGNIA_PLUGIN_ID } from "@molis-ai/molis-work-plugin-cognia";
 import { serveTestHost } from "./fixtures/test-home.js";
 
@@ -41,17 +42,24 @@ test("HTTP preview/commit roundtrip, concurrent retry, malformed JSON, downloads
   assert.equal((await fetch(url+'/import/preview?path=/etc')).status,404);
   assert.equal((await f.request(path + '/domains', { method: 'POST', raw: '{invalid' })).status,400);
   assert.equal((await post('/domains',null)).status,400);assert.equal((await post('/import/preview',{kind:'markdown',name:'x',files:[{path:'../x.md',data:'eA=='}]})).status,400);
-  const noModel=await post('/ai',{mode:'synthesize',material_ids:[material.id]});assert.equal(noModel.status,503);const missing = await noModel.json(); assert.equal(missing.error, "请先在「模型设置」里连接文字模型"); assert.equal(missing.code, "actions.connection_required"); assert.equal(typeof missing.call_id, "string");
+  const noModel = await post("/ai", { mode: "synthesize", material_ids: [material.id] });
+  assert.equal(noModel.status, 503);
+  const missing = await noModel.json();
+  assert.equal(missing.code, "actions.model_required");
+  assert.equal(missing.recovery, "open_model_settings");
+  assert.equal(typeof missing.call_id, "string");
   for (const locale of ["zh", "en", "ja"]) {
     const words = pageTextForPacks(locale, [shippedPagePack("workbench", locale)]);
-    const expected = words("workbench.host-complete-text.connect-text-model-settings-models-first", { page: words("workbench.settings-sections.models") });
+    // The platform's shared sentence, which Cognia passes on whole and the exit says in the page's language.
+    const expected = words("common.error.model-required");
+    if (locale === "zh") assert.equal(missing.error, expected);
     const headers = { "accept-language": locale };
     const workspace = await (await f.request(path, { headers })).json();
     assert.equal(workspace.ai_unavailable_reason, expected);
     const response = await f.request(path + "/ai", { method: "POST", headers, body: { mode: "query", question: "What is in the note?" } });
     assert.equal(response.status, 503);
     const refusal = await response.json();
-    assert.equal(refusal.code, "actions.connection_required");
+    assert.equal(refusal.code, "actions.model_required");
     assert.equal(refusal.error, expected);
   }
   assert.equal((await(await fetch(url+'?q=Original')).json()).items.length,1);
@@ -86,9 +94,9 @@ test("Cognia refuses an invalid source selection in every locale without startin
 });
 
 test("Cognia is a partition plugin: no personal mark, project-scoped read-only actions that read that partition's library", async t => {
-  const entry = BUILTIN_PLUGIN_CATALOG.find(e => e.manifest.plugin_uuid === COGNIA_PLUGIN_ID);
+  const entry = PAGE_REGISTRATIONS.find(e => e.manifest.plugin_uuid === COGNIA_PLUGIN_ID);
   assert.equal(Object.hasOwn(entry ?? {}, "personal"), false); assert.equal(entry?.manifest.plugin_uuid, COGNIA_PLUGIN_ID); assert.ok(entry?.manifest.databases?.partition);
-  assert.ok(BUILTIN_PLUGIN_WORKBENCH.some(e => e.plugin_uuid === COGNIA_PLUGIN_ID));
+  assert.ok(releasePage(COGNIA_PLUGIN_ID).client);
   assert.ok(!homeStores().stores.some(store => store.path === 'cognia'), 'no Home library: each partition keeps its own');
   for (const action of [cogniaActions.search, cogniaActions.read]) { assert.equal(action.operation, 'query'); assert.equal(action.action.scope, 'project'); }
   assert.ok(!assembleMcpCatalog({ audience: 'runtime' }).entries.some(row => row.action?.provider.plugin_id === COGNIA_PLUGIN_ID), 'no Cognia tool without a grant');
@@ -98,18 +106,19 @@ test("Cognia is a partition plugin: no personal mark, project-scoped read-only a
   const actions = bindActionClient(host.actionClient(reference), () => ({ actor_id: "mcp-test", project_id: "a", audience: "mcp", principal: { kind: "mcp_client", client_id: "mcp-test" }, permissions: COGNIA_ACTION_PERMISSIONS }));
   const workspace = await actions.invoke(cogniaActions.workspace, {});
   assert.equal(workspace.ai_available, false);
-  assert.equal(workspace.ai_unavailable_reason, "actions.connection_required");
+  assert.equal(workspace.ai_unavailable_reason, "actions.model_required");
   const catalog = await actions.discover();
   for (const action of [cogniaActions.synthesize, cogniaActions.query]) {
     const access = catalog.find(view => view.capability_id === action.capability_id)?.availability;
     assert.ok(access && !access.available);
-    assert.equal(access.code, "actions.connection_required");
+    assert.equal(access.code, "actions.model_required");
     assert.equal(access.reason, access.code);
   }
   const { material } = await actions.invoke(cogniaActions.createMaterial, { title: 'Reference', body: 'Exact body' });
   const found = await actions.invoke(cogniaActions.search, { query: 'Exact' }); assert.equal(found.items[0]!.id, material.id);
   assert.equal((await actions.invoke(cogniaActions.read, { id: material.id, revision: 1 })).material.body, 'Exact body');
-  await assert.rejects(actions.invoke(cogniaActions.read, { id: '/etc/passwd' }), /不存在/);
+  await assert.rejects(actions.invoke(cogniaActions.read, { id: '/etc/passwd' }),
+    { code: "cognia.not_found", text_key: "cognia.error.material-not-found" });
 });
 
 test("Cognia action tools run in the project the MCP connection is bound to and disappear when the grant is revoked", async t => {

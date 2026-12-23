@@ -1,9 +1,12 @@
-import { Fragment, Mark, Slice, type Node } from "prosemirror-model";
-import { EditorState, Plugin, TextSelection, type Transaction } from "prosemirror-state";
-import { Decoration, DecorationSet, type EditorView } from "prosemirror-view";
+import { Fragment, Mark, Slice } from "prosemirror-model";
+import type { Node } from "prosemirror-model";
+import { EditorState, Plugin, TextSelection } from "prosemirror-state";
+import type { Transaction } from "prosemirror-state";
+import { Decoration, DecorationSet } from "prosemirror-view";
+import type { EditorView } from "prosemirror-view";
 import { pagesSchema } from "./schema.js";
-import type { Translate } from "./editor-types.js";
-import { t } from "./editor-view-ui.js";
+import { t } from "./editor-ui.js";
+import type { Translate } from "./editor-ui.js";
 
 /**
  * Keeps every top-level block's `id` (roadmap item 75): a save made on an older read merges by these. A block without one
@@ -128,14 +131,21 @@ function docOf(value: unknown): Node | null {
   try { return pagesSchema.nodeFromJSON(value); } catch { return null; }
 }
 
+function checkpoint(value: unknown) {
+  return value && typeof value === "object" && "room_checkpoint" in value ? value.room_checkpoint : undefined;
+}
+
 /**
  * The top-level blocks of `body` the person added or changed since `base` (the body of the version the page read): what a
  * save sends as `edited_blocks`, so a block only another place changed meanwhile keeps that change.
+ * null omits an unchanged body (including schema defaults). [] still writes a move, deletion or new room checkpoint.
  */
-export function editedBlocks(body: unknown, base: unknown): string[] {
+export function editedBlocks(body: unknown, base: unknown): string[] | null {
   const doc = docOf(body);
   if (!doc) return [];
   const before = docOf(base);
+  const nextCheckpoint = checkpoint(body);
+  if (before && doc.eq(before) && (!nextCheckpoint || nextCheckpoint === checkpoint(base))) return null;
   const known = before ? blocksById(before) : new Map<string, Node>();
   const edited: string[] = [];
   doc.forEach(node => {
@@ -156,7 +166,7 @@ export function editedBlocks(body: unknown, base: unknown): string[] {
 export function absorbBlocks(view: EditorView, sent: unknown, saved: unknown): boolean {
   const target = docOf(saved);
   const base = docOf(sent);
-  if (!target || !base) return false;
+  if (!target || !base || target.eq(base)) return false;
   const doc = view.state.doc;
   const current: Node[] = [];
   doc.forEach(node => { current.push(node); });

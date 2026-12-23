@@ -7,7 +7,7 @@ import test, { type TestContext } from "node:test";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { MemoryService, defaultPrefs, MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, type MemoryCaller,
-  initializeMemoryForgetting, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
+  openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import { acquireStorageOwner } from "@molis-ai/molis-work-storage";
 import { prologueMemoryBackend, memoryRuntimePolicy, type MemoryRuntimePolicyOwner } from "@molis-ai/molis-work-app-local-host";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
@@ -23,7 +23,6 @@ async function fixture(t: TestContext) {
   t.mock.timers.enable({ apis: ["Date"], now: START });
   const home = await mkdtemp(join(tmpdir(), "molis-memory-retention-"));
   let storageOwner = acquireStorageOwner(join(home, "agent-runtime"));
-  initializeMemoryForgetting({ homeDirectory: home, storageOwner, assertCurrent() {} });
   let ledger = openMemoryLedger({ homeDirectory: home, storageOwner }), service!: MemoryService, beforeProject: (() => Promise<void>) | undefined;
   for (const key of ["personal", "project-default"]) ledger.savePrefs(LOCAL_PERSON_ACTOR_ID, key, defaultPrefs(key === "personal" ? "personal" : "project", "reviewed"));
   const owner: MemoryRuntimePolicyOwner = { alive: () => true, prefsFor: (scope, project) => service.prefsFor(LOCAL_PERSON_ACTOR_ID, scope, project),
@@ -119,7 +118,7 @@ for (const [days, elapsed] of [[1, 1], [14, 14], [14, 15]] as const) {
     const pending = await f.service.propose(caller("proposal"), proposal("Use a temporary afternoon schedule"), { formal_expires_at: expires });
     const snapshot = async () => ({ canonical: await f.raw().candidates.list("project", "project-a"),
       notes: f.ledger.candidates(LOCAL_PERSON_ACTOR_ID),
-      markers: f.ledger.listMarkers(LOCAL_PERSON_ACTOR_ID, { prefix: "memory-operation:", limit: 100 }) });
+      markers: f.ledger.tasks("operation", LOCAL_PERSON_ACTOR_ID) });
     const before = await snapshot();
     assert.equal(before.canonical.length, 1, "the SDK lists the pending suggestion");
     assert.equal((await f.service.candidates(caller("before"), { scope: "project" }))[0]!.candidate_id, pending.candidate_id);
@@ -244,7 +243,7 @@ test("expiry undo cannot turn a short-term item into permanent memory", async t 
     { memory_id: saved.memory!.memory_id, action: "disable", expected_version: saved.memory!.version });
   t.mock.timers.setTime(START + 2 * DAY);
   const change = disabled.change;
-  await assert.rejects(f.service.undo(caller("undo"), change.change_id), /到期.*期限/);
+  await assert.rejects(f.service.undo(caller("undo"), change.change_id), { code: "memory.invalid", text_key: "workbench.memory.error.undo-expired" });
   const formal = (await f.raw().list("project", "project-a"))[0]!;
   assert.equal(formal.meta.expires_at_ms, Date.parse(expires));
   assert.equal(f.ledger.change(change.change_id)!.state, "active", "an unsuccessful undo is not recorded as undone");
@@ -263,7 +262,7 @@ test("a proposal's original formal deadline survives ledger failure without acce
   const repaired = await f.service.propose(who, input, { formal_expires_at: thirty });
   assert.equal(repaired.candidate_id, held[0]!.candidate_id);
   assert.equal(f.ledger.candidates(who.actor_id)[0]!.formal_expires_at, thirty);
-  const marker = f.ledger.marker(who.actor_id, "memory-operation:proposal:propose")!;
+  const marker = f.ledger.task("operation", who.actor_id, "proposal:propose")!;
   assert.deepEqual(Object.keys(marker.body as object).sort(), ["at", "expected_version", "formal_expires_at", "kind", "operation_id", "owner", "phase", "result", "scope"]);
   assert.equal(JSON.stringify(marker).includes(input.text), false, "the operation marker has no proposed body");
   assert.equal((await f.raw().candidates.list("project", "project-a")).length, 1);
@@ -314,7 +313,7 @@ test("importing an existing automatic value preserves repeated basis while the p
 test("a session-bound v2 entry retains its original Session and requires that trusted binding after restart", async t => {
   const f = await fixture(t);
   const session = await f.adapter.createSession({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8",
-    install_id: "coding", workspace: "none", role_id: "coding", title: "Session retention" });
+    install_id: "coding", role_id: "coding", title: "Session retention" });
   const who = caller("session", { session_id: session.session_id, current_scene: "coding" });
   const session_ref = { kind: "session" as const, id: session.session_id, revision: 1 };
   await f.raw(who).write({ scope: "personal", owner: who.actor_id, text: "Use the session's working assumptions", origin: "Session note", operation_id: "session-seed",
@@ -331,7 +330,7 @@ test("a session-bound v2 entry retains its original Session and requires that tr
   assert.deepEqual(entry.meta.classification, { scenes: ["coding"], lifecycle: "session" });
 });
 
-test("merge undo recreates the removed canonical classification and retention snapshot after restart", async t => {
+test("merge undo brings back the duplicate with its own classification, retention and source after restart", async t => {
   const f = await fixture(t), expires = START + 30 * DAY;
   // Seed existing automatic records through the actual authorized backend; this does not test automatic promotion.
   const meta = { kind: "convention" as const, source: "auto" as const, basis: "repeated" as const, approved_by: { by: "person" as const },
@@ -356,7 +355,8 @@ test("merge undo recreates the removed canonical classification and retention sn
   const change = (await f.service.changes(caller("changes"))).find(item => item.kind === "merged")!;
   await f.reopen(); await f.service.undo(caller("undo-merge"), change.change_id); await f.reopen();
   const restored = (await f.raw().list("project", "project-a")).find(item => item.text === b.text)!;
-  assert.notEqual(restored.memory_id, b.memory_id, "recreate retains the existing new-ref contract");
+  assert.equal(restored.memory_id, b.memory_id, "a merged duplicate was only switched off, so it comes back as itself");
+  assert.equal(restored.disabled, undefined); assert.equal(restored.meta.source, "auto"); assert.deepEqual(restored.meta, b.meta);
   assert.deepEqual(restored.meta.classification, meta.classification);
   assert.equal(restored.meta.namespace, meta.namespace); assert.equal(restored.meta.expires_at_ms, expires);
   assert.equal(restored.meta.basis, "repeated"); assert.equal(restored.origin, b.origin);

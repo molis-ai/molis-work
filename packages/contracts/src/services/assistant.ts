@@ -1,25 +1,28 @@
+import type { ActionRecovery } from "../platform/action-errors-and-client.js";
+import type { RecurrenceTiming } from "../platform/recurrence.js";
 import type { Page } from "../platform/refresh.js";
-import type { AssistantSubtaskBinding } from "./assistant-subtasks.js";
-export type { AssistantSubtaskBinding, AssistantSubtaskAnswer, AssistantSubtaskResumeAnswer, AssistantSubtaskReview, AssistantSdkSubtaskReview, AssistantRequestResult } from "./assistant-subtasks.js";
-import type { CharacterRoleRef, PersonalCharacterRef, ProjectCharacterMemberRef } from "../modules/characters.js";
+import type { AssistantSubtaskBinding, AssistantMemoryCandidate, AssistantRoundMemory, AssistantCard, AssistantPreparedCard, AssistantActivity, AssistantPendingReview } from "./assistant-parts.js";
+import type { CharacterChoiceRef, CharacterRoleRef } from "../modules/characters.js";
 import type { ModelThinking } from "../modules/model-providers.js";
 import type { MaterialRef } from "../platform/project-materials.js";
 import type { SkillRef, SkillSelection } from "./agent-definitions.js";
 import type { SkillCatalogEntry, SkillPick } from "./skills.js";
-import type { AssistantMemoryCandidate, AssistantRoundMemory } from "./assistant-memory.js";
-export type { AssistantMemory, AssistantMemoryCandidate, AssistantMemoryPrefs, AssistantRoundMemory } from "./assistant-memory.js";
-import type { AssistantCard, AssistantPreparedCard } from "./assistant-cards.js";
-export type { AssistantCard, AssistantCardChoice, AssistantPreparedCard } from "./assistant-cards.js";
-import type { AssistantActivity } from "./assistant-activity.js";
-import type { AssistantPendingReview } from "./assistant-review.js";
-export type { AssistantActivity, AssistantActivityFailure } from "./assistant-activity.js";
 import type { DirectoryReadOrigin } from "../platform/plugin-directory.js";
-import type { OwnedTextRef } from "../platform/ui-text.js";
+import type { OwnedTextRef } from "../platform/ui-surface-types.js";
 import type { AgentRetryWait, AgentRunPhase, AgentRunUsage, AgentUsageCoverage, AgentRuntimeDiagnostics, AgentTurnView } from "./agent-host.js";
 import type { AgentPendingQuestion, AgentQuestionReask } from "./agent-interaction.js";
 import type { AgentInputSend, AgentQueuedInput, AgentSteerMode } from "./agent-inputs.js";
 import type { PartitionId } from "../platform/partition-scope.js";
 import type { MemoryChange } from "./memory.js";
+
+export type { AssistantRoundChange, AssistantStreamFrame } from "./assistant-parts.js";
+export type { AssistantTakeBack, AssistantSubtaskBinding, AssistantSubtaskAnswer, AssistantSubtaskResumeAnswer, AssistantSubtaskReview, AssistantSdkSubtaskReview, AssistantRequestResult } from "./assistant-parts.js";
+export type { AssistantMemory, AssistantMemoryCandidate, AssistantMemoryPrefs, AssistantRoundMemory } from "./assistant-parts.js";
+export type { AssistantCard, AssistantCardChoice, AssistantPreparedCard } from "./assistant-parts.js";
+export { assistantChildActivity, type AssistantActivity, type AssistantActivityFailure } from "./assistant-parts.js";
+/** An effect held for the person's decision in this work, exactly as the Runtime will execute it. */
+export { ASSISTANT_NEXT_STEP_REVIEW, type AssistantPendingReview } from "./assistant-parts.js";
+export type { AssistantRecovery } from "./assistant-parts.js";
 
 /** The identity the Assistant's sessions are owned by. It is a system module, not an installed Plugin. */
 export const ASSISTANT_PLUGIN_ID = "system.assistant";
@@ -28,6 +31,7 @@ export const ASSISTANT_INSTALL_ID = "system";
 /** What a work is doing, as the person can act on it. Derived from the real run, never from model prose. */
 export type AssistantWorkState =
   | "idle"
+  | "queued"
   | "running"
   | "waiting-input"
   | "waiting-review"
@@ -47,8 +51,9 @@ export type AssistantWorkState =
  * - `waits_on_person`: nothing goes on until the person acts: an answer, a review, or a check of an interrupted round.
  * - `unknown`: the state could not be read, so nothing may assume the round is over: hand-over, archive and a follow-up wait.
  */
-export const ASSISTANT_WORK_STATE_TRAITS: Readonly<Record<AssistantWorkState, { readonly round_open: boolean; readonly resumes: boolean; readonly waits_on_person: boolean; readonly unknown: boolean }>> = Object.freeze({
+export const ASSISTANT_WORK_STATE_TRAITS: Readonly<Record<AssistantWorkState, { readonly round_open: boolean; readonly resumes: boolean; readonly waits_on_person: boolean; readonly unknown: boolean }>> = /* @__PURE__ */ Object.freeze({
   idle: { round_open: false, resumes: false, waits_on_person: false, unknown: false },
+  queued: { round_open: true, resumes: true, waits_on_person: false, unknown: false },
   running: { round_open: true, resumes: true, waits_on_person: false, unknown: false },
   "waiting-input": { round_open: true, resumes: true, waits_on_person: true, unknown: false },
   "waiting-review": { round_open: true, resumes: true, waits_on_person: true, unknown: false },
@@ -95,6 +100,8 @@ export interface AssistantSurfaceContext {
   object?: AssistantObjectRef;
   /** The object has edits not saved yet. */
   unsaved?: boolean;
+  /** Those edits are kept as a draft and come back by themselves: leaving or reloading the page loses nothing, so the workbench does not ask first. */
+  draft_kept?: boolean;
   /** The unsaved content itself, bounded, when the surface can give it; it is a draft, never the saved version. */
   draft_text?: string;
 }
@@ -188,6 +195,15 @@ export interface AssistantObjectRef {
   title?: string;
 }
 
+/** Display only. If two sources would have the same label, use their positions
+ * in the round. Reads and citations always keep their material IDs. */
+export function assistantMaterialVersion(materials: readonly Pick<AssistantMaterial, "title" | "object">[], index: number): string | undefined {
+  const item = materials[index], version = item?.object?.version;
+  if (version === undefined || String(version) === "") return;
+  if (!materials.some((other, i) => i !== index && other.title === item.title && other.object?.version !== undefined
+    && String(other.object.version) === String(version))) return String(version);
+}
+
 /**
  * What the current surface says the person is looking at, captured when they send.
  *
@@ -224,6 +240,9 @@ export interface AssistantLanding {
 }
 /** A material the person put into this message, or one the page offered and they kept. */
 export interface AssistantMaterial {
+  /** Issued only by the host for this round's source text. A Markdown fragment
+   * addresses a 1-based line in that edition. Neither field confers read access. */
+  citation?: { anchor: string; lines: number };
   material_id: string;
   kind: "selection" | "object" | "text" | "file" | "image" | "capability" | "method";
   title: string;
@@ -245,7 +264,7 @@ export interface AssistantMaterial {
   /** How many parts its text is delivered in, and the whole text's length, when it is longer than one part. */
   chunks?: number;
   total_chars?: number;
-  /** The reader took only the first part of the document. The page words these facts at display time; the title stays the file name. */
+  /** The reader took only part of the source. The page words these facts at display time; the title stays the file name. */
   truncated?: boolean;
   /** In a work's view: an image whose bytes are no longer kept (removed, or brought before attachments were kept); it cannot be shown or sent again. */
   expired?: boolean;
@@ -259,6 +278,9 @@ export interface AssistantMaterial {
   url?: string;
   /** From unsaved edits: the saved object says something else. */
   draft?: boolean;
+  /** What the Host read of the person's own terminal in this conversation when they sent: how many lines, and how many secrets it took out first. Never from a page. */
+  terminal?: { lines: number; secrets?: number; /** The person keeps it from the Assistant: nothing was read. */ hidden?: true;
+    /** The message that brought it into a round already running, as its turn names it (`steer.key`). */ input?: string };
 }
 /**
  * Who carries a work. The Assistant itself, or a plugin's own Agent: then the work is that plugin's session, driven through the
@@ -288,7 +310,12 @@ export interface AssistantExecutorOffer {
   problem?: string;
 }
 
+/** One message kept beside a draft. `id` is its send's request id, when it had one. */
+export interface AssistantHeldDraft { id: string; text: string }
+
 export interface AssistantWork {
+  /** This conversation arranges a space (118-2): its rounds hold the arranging tools of this arrangement and no others. */
+  arrangement?: { id: string };
   /** This work replies into an owner-held discussion; its scope cannot become global. */
   reply_target?: AssistantReplyTarget;
   work_id: string;
@@ -301,12 +328,16 @@ export interface AssistantWork {
   /** Where the person started it. */
   origin: AssistantSurfaceRef | null;
   state: AssistantWorkState;
+  /** Requested while the round is still active. Only the runtime can confirm paused or stopped. */
+  pending_control?: "pausing" | "stopping";
   /** The Prologue session carrying this work; null until its first round. */
   session_id: string | null;
   /** Unsent text for this work. Never sent, never read by a model. */
   draft: string;
   /** Advances on every draft write, independently of other work changes. */
   draft_revision: number;
+  /** Whole messages newer words displaced from `draft` before they were known to have been sent. Never read by a model. */
+  held_drafts?: AssistantHeldDraft[];
   created_at: string;
   updated_at: string;
   archived: boolean;
@@ -314,22 +345,27 @@ export interface AssistantWork {
   character?: AssistantCharacter;
   /** A saved selection is invalid and the person must explicitly select a role or the Assistant before sending. */
   character_selection_required?: true;
-  /** Set on a work another work delegated: which one, what it was asked to deliver, and (`taken_back_at`) when the person took this part back into it (it stopped; what it made stays). */
-  delegated_by?: { work_id: string; title: string; acceptance: string; taken_back_at?: string };
+  /** Set on a work another work delegated: which one, what it was asked to deliver, optional originating Character label (3C #22), and (`taken_back_at`) when the person took this part back into it (it stopped; what it made stays). */
+  delegated_by?: { work_id: string; title: string; acceptance: string; taken_back_at?: string; origin_character?: { character_id: string; title: string } };
   ask_each_step?: true; // 「每步先问我」 (PWA-156): before each step it would go on to by itself (a part handed back, a wait that ended), it asks the person first.
+  /** The person keeps this conversation's terminal from the Assistant (decision 111); unset, the Assistant reads what is new in it when the person sends. */
+  terminal_hidden?: true;
   /** When this work belongs to a project work item (specs/work-mainline §4.3, MLN-16); immutable once created, omitted for whole-project or personal work. */
   work_item_id?: string;
   serves?: Array<{ kind: string; id: string }>; line_event?: true; // On a background task: the events on the work line it is done for (the `serves` relation), and whether it is an event in its own right.
 }
 
-/** A role as the person chose it: one of their originals, or a member of this project. Never a version. */
-export type AssistantCharacterRef = PersonalCharacterRef | ProjectCharacterMemberRef;
-/** The chosen role with its title, and the original it is (a member's original): its memories are keyed by it, per project. */
+/** A role as the person chose it: one of their originals, a member of this project or a role one of its plugins brings. Never a version. */
+export type AssistantCharacterRef = CharacterChoiceRef;
+/** The chosen role with its title, and whose it is (its original, or the plugin's role itself, `characterIdOf`): its memories are keyed by it, per project. */
 export interface AssistantCharacter { ref: AssistantCharacterRef; title: string; character_id: string }
 
 /** One round the person started, with the run's own facts. */
 export interface AssistantRound {
+  folder?: AssistantFolder;
   run_id: string;
+  /** Echo only the accepted opening's client submission, never a textual match. */
+  submission_id?: string;
   /** Who ran it: the Assistant, or the plugin's Agent the work was handed to. */
   executor?: "assistant" | "plugin";
   /** The role that really carried this round, with the version frozen at its start when the runtime still has the run; absent when the Assistant itself did. */
@@ -338,18 +374,15 @@ export interface AssistantRound {
   text: string;
   /** Set when the Host wrote `text`, not the person: a timed round, or the round a work goes on in when its sub-tasks came back. */
   written_by?: "host";
-  materials: Array<Pick<AssistantMaterial, "material_id" | "kind" | "title" | "explicit" | "draft" | "source" | "object">>;
+  /** A background child woke this same conversation. The Host opening is context for that update, not another request. */
+  trigger?: "subtask-update";
+  materials: Array<Pick<AssistantMaterial, "material_id" | "kind" | "title" | "explicit" | "draft" | "source" | "object" | "citation" | "expired" | "terminal" | "truncated">>;
   context: AssistantContextSnapshot | null;
   started_at: string;
   phase: AgentRunPhase | "unknown";
   turns: AgentTurnView[];
   activity: AssistantActivity[];
-  awaiting_input: readonly AgentPendingQuestion[];
-  /**
-   * The step list the round keeps as it goes (the runtime's update-todo, its latest version): what the Agent means to
-   * do, shown as a checklist. It has no authority — what happened is in the activity and the objects.
-   */
-  steps?: Array<{ id: string; text: string; state: "pending" | "in-progress" | "done" | "abandoned" }>;
+  awaiting_input: readonly (AgentPendingQuestion & { delegated_from?: { work_id: string; run_id: string } })[];
   usage?: AgentRunUsage;
   /**
    * The model this round really ran on, as the runtime froze it at its start (`model_id`), the one its calls went to after
@@ -368,9 +401,6 @@ export interface AssistantRound {
   memories_used?: { used: AssistantRoundMemory[]; omitted: Array<AssistantRoundMemory & { reason: "budget" | "limit" }>;
     uncertain?: AssistantRoundMemory[]; unverified?: true; recording_error?: "memory.receipt_unrecorded" };
 }
-
-/** An effect held for the person's decision in this work, exactly as the Runtime will execute it. */
-export { ASSISTANT_NEXT_STEP_REVIEW, type AssistantPendingReview } from "./assistant-review.js";
 
 /**
  * How a work relates to an object, as Context Ledger edges the Assistant owns. The object itself, its content and its
@@ -450,7 +480,31 @@ export interface AssistantRelatedWork {
   updated_at: string;
 }
 
+export type AssistantHandoffFact = { kind: "request" | "later" | "history" | "decision" | "file" | "todo" | "correction" | "approval" | "unknown"; text: string };
+export function requiredHandoffFact({ kind }: AssistantHandoffFact) {
+  return kind === "correction" || kind === "approval" || kind === "unknown";
+}
+export interface AssistantHandoffPreview { revision: string; facts: AssistantHandoffFact[]; busy: boolean }
+export interface AssistantHandoffChoice { revision: string; omit: number[] }
+
+export interface AssistantHandoffCheck {
+  title: string;
+  state: "pending" | "completed" | "failed";
+}
+
+/** The person's terminal in a conversation while it runs: the panel a page attaches to. */
+export interface AssistantTerminal { panel_id: string }
+
 export interface AssistantWorkView {
+  terminal?: AssistantTerminal;
+  /** The restored work's grant ended on archive. Only a fresh work grant can reopen it. */
+  archived_permission_ended?: true;
+  /** Receipt order is stable. The page can name a position, never an arbitrary effect. */
+  handoff_checks?: AssistantHandoffCheck[];
+  handoff?: AssistantHandoffFact[];
+  /** Read-only link to the source of withdrawn approvals, never supplied to the model. */
+  handoff_source?: string;
+  withdrawn_reviews?: Pick<AssistantPendingReview, "review_id" | "version" | "run_id" | "summary">[];
   /** Original SDK dispatches, separate from delegated Works; read failure is never an empty child list. */
   sdk_subtasks?: { children: import("./agent-host.js").AgentSubagentView[] } | { error: string };
   work: AssistantWork;
@@ -467,11 +521,10 @@ export interface AssistantWorkView {
   objects: AssistantWorkObject[];
   /** Continue reading the work’s related objects from their owners. */
   objects_next_cursor?: string;
-  delegated?: Array<{ work_id: string; title: string; state: AssistantWorkState; follow_ups: number; taken_back?: boolean; created_at: string; serves?: Array<{ kind: string; id: string }>; line_event?: true }>; // Sub-tasks this work handed to works of their own (its task board): each one's state and follow-ups, when it was handed out, and where it stands on the work line (as on the work itself).
+  /** Only steps observed on this parent's board and still held by the delegated session. */
+  delegated?: Array<{ work_id: string; steps?: readonly { task_id: string; session_id: string }[]; title: string; state: AssistantWorkState; follow_ups: number; taken_back?: boolean; created_at: string; serves?: Array<{ kind: string; id: string }>; line_event?: true }>; // Sub-tasks this work handed to works of their own (its task board): each one's state and follow-ups, when it was handed out, and where it stands on the work line (as on the work itself).
   /** Timed rounds the person asked this work to run. */
   scheduled?: AssistantFollowUp[];
-  /** Whether those timed rounds still run with the window closed (the runtime queue's own claim). */
-  schedule_survives_close?: boolean;
   /** Changes still running at their owner when a round stopped or ran out of time, and what the owner finally did. */
   unsettled?: AssistantUnsettledChange[];
   /** Changes of this work that say how they are undone: each can be taken back once, by the person. */
@@ -489,7 +542,7 @@ export interface AssistantWorkView {
    */
   usage?: AssistantUsageTotals & { tokens: number };
   /** Why the work cannot run now, when it cannot (no model, a busy session…), with one next step. */
-  problem?: { message: string; action?: string; action_kind?: AssistantProblemActionKind };
+  problem?: { message: string; action?: string; recovery?: ActionRecovery };
   /**
    * What waits in the work's own session for its next round (specs/ai-input-receipts §4.4, D31), read only while none of its
    * rounds is live. Absent: not read this time (a round is live, or a plugin runs the work); `[]`: read, and nothing waits.
@@ -504,12 +557,22 @@ export interface AssistantRoundsPage {
   earlier_rounds?: string;
 }
 
-/** Structured next-step action attached to an Assistant work or Send failure; replaces locale-fragile string matching on the client. */
-export type AssistantProblemActionKind = "open_model_settings";
+/** Project membership and access are read at send. No path is accepted from the composer. */
+export interface AssistantFolder {
+  workspace_id: string;
+  name: string;
+  access: "read" | "read_write" | null;
+}
 
-export type { AssistantRecovery } from "./assistant-recovery.js";
+/** Reserved structured ask-user id, declared by the Assistant work prompt (62-1A). */
+export const PROJECT_FOLDER_QUESTION = "project-folder";
+export function folderQuestion(questions?: readonly import("./agent-interaction.js").AgentQuestion[]) {
+  const one = questions?.length === 1 ? questions[0] : undefined;
+  return one?.id === PROJECT_FOLDER_QUESTION && one.type === "text" && !one.required ? one : undefined;
+}
 
 export interface AssistantSendInput extends Pick<AgentInputSend, "about"> {
+  workspace_id?: string;
   /** The child conversation never silently redirects to a newer execution or starts from a plain supplement. */
   subtask?: { binding: AssistantSubtaskBinding; operation: "send" | "continue" };
   /** Omitted starts a new work. */
@@ -530,6 +593,11 @@ export interface AssistantSendInput extends Pick<AgentInputSend, "about"> {
   text: string;
   context?: AssistantContextSnapshot;
   materials?: AssistantMaterial[];
+  /**
+   * For a new work: the external session handoff this Send starts, by its id; `title` names what is carried, in the person's language. The
+   * Host adds what the handoff keeps and refuses a Send that is not the start it waits for, so a page cannot claim its content.
+   */
+  session_handoff?: { handoff_id: string; title: string };
   /** On a new work, the explicit material whose object the person handed over to start it. This only records the origin. */
   origin_material_id?: string;
   /**
@@ -538,17 +606,12 @@ export interface AssistantSendInput extends Pick<AgentInputSend, "about"> {
    * rounds the Host writes (a timed one) and the Assistant writes (a sub-task's brief) are marked by Host code, never claimed from outside.
    */
   written_by?: "page";
-  /**
-   * While the round under way waits on a question, the person chooses (specs/ai-input-receipts D14): `answer` answers its
-   * one free-text question, `steer` adds the words to the round. Absent is `steer`: the Host never decides it is an answer.
-   */
-  target?: "answer" | "steer";
-  /** Required for an answer. The round and question revision the person saw when sending. */
-  answer_to?: { run_id: string; pending_id: string; pending_revision: number };
+  /** The running or queued turn the user addressed. Never retarget an in-flight input at a different turn. */
+  steer_run_id?: string;
   /**
    * How a supplement reaches the round under way (specs/ai-input-receipts §4.1; specs/unified-input-voice §4): `next-boundary`
    * (补充) when absent, `interrupt` (打断并改向) or `after-run` (下一轮再做). Only for an existing work's supplement: refused
-   * (`assistant.invalid`) with `target: "answer"`, on a new work, and for any other value. `interrupt` and `after-run` never start
+   * (`assistant.invalid`) on a new work or for an unknown mode. `interrupt` and `after-run` never start
    * a round: when the round has ended they wait in its session for the next one (outcome `queued`); a work with no round yet
    * refuses them (`assistant.state`).
    */
@@ -564,9 +627,9 @@ export interface AssistantSendInput extends Pick<AgentInputSend, "about"> {
   request_id: string;
 }
 
-/** What one Send did: started a round, reached a running one, waits for the next (its round had just ended), or answered its question. */
+/** Receipt shared by messages and explicit subtask question actions. A chat message never answers a question. */
 export interface AssistantSendResult {
-  /** An explicit original-question request; absent on historical Send outcomes, including Send's own `answered`. */
+  /** Identifies the explicit question action that owns an answer receipt. */
   question_request?: { operation: "answer" | "resume-answer"; binding: AssistantSubtaskBinding; pending_id: string; fingerprint: string };
   /** The content attempt that won request_id, when the caller supplied one; replays and read-only checks preserve it. */
   submission_id?: string;
@@ -589,7 +652,7 @@ export interface AssistantHandover {
 export type AssistantControl = (
   | { kind: "pause" }
   | { kind: "resume" }
-  | { kind: "stop"; keep_connections?: boolean }
+  | { kind: "stop"; keep_connections?: boolean; reply_run_id?: string }
   | { kind: "stop-following"; node_id: string }
   | { kind: "withdraw"; run_id: string; input_id: string }) & { subtask?: AssistantSubtaskBinding; request_id?: string };
 
@@ -701,8 +764,10 @@ export const DIRECTORY_NOTICE_KEYS = {
  * `connection`: one of the person's service connections needs them (ASC-53, ASC-58): it must be logged in again, its key or permission was
  * refused more than once, or it kept failing; raised once for one problem of one connection version, never for a connection the person
  * disconnected, disabled or removed, and settled once the problem is gone. It belongs to no work; `settings_path` opens the connection settings of its service (the settings have no
- * address for one account of a service). The connection's own name remains as given. */
-export type AssistantNoticeKind = "failed" | "needs-decision" | "completed" | "result" | "material" | "reminder" | "directory-read" | "connection";
+ * address for one account of a service). The connection's own name remains as given.
+ * `plugin`: one of the person's preinstalled plugins is no longer included with the app (129-6 ②): told once for each release that left it
+ * out; its data stays until they uninstall it. It belongs to no work; `settings_path` opens the plugin settings, where its row says the same. */
+export type AssistantNoticeKind = "failed" | "needs-decision" | "completed" | "result" | "material" | "reminder" | "directory-read" | "connection" | "plugin";
 type AssistantTextKey = Extract<OwnedTextRef, { readonly key: string }>;
 /** Host words stay a bound key; an original refusal, receipt or other text is kept without a display length limit. */
 export type AssistantSavedText = AssistantTextKey | { readonly original: string; readonly label?: AssistantTextKey };
@@ -721,7 +786,7 @@ export interface AssistantNotice {
   additional_count?: number;
   created_at: string;
   /**
-   * For a `connection` notice: the settings address that opens the connection settings of its service, a same-origin path that starts with
+   * For a `connection` or `plugin` notice: the settings address that opens the settings it is about, a same-origin path that starts with
    * `/settings/` (such as `/settings/connectors?connector=<service_id>`), never a full URL, another origin or any other path. The Host checks it before it writes the
    * notice and the page checks it again before it opens it; a notice whose path fails either check offers no way to open it.
    */
@@ -798,17 +863,14 @@ export interface AssistantFollowUp {
   work_id: string;
   label: string;
   text: string;
-  repeat: "none" | "daily" | "weekly";
-  /** The requested first occurrence (ISO). Recurrences keep its local clock time even after a skipped hour. */
-  first_at: string;
-  /** The next time it is due (ISO); absent once a one-time follow-up has run or been missed. */
+  /** The platform's rule and the clock it is read on; null runs once. */
+  repeat: RecurrenceTiming | null;
+  /** The next time it is due (ISO); absent once it has none left. */
   next_at?: string;
   time_zone: string;
   enabled: boolean;
   created_at: string;
   last?: { due_at: string; at: string; outcome: "started" | "missed" | "skipped" | "failed"; detail?: AssistantSavedText };
-  /** Missed times nobody decided on, newest last; past seven days one is skipped on its own (scheduled-runs.ts), kept a month to be counted. */
-  missed?: Array<{ due_at: string; missed_at: string }>;
 }
 
 /**

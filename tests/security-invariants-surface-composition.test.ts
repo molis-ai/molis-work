@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ActionError, LOCAL_PERSON_ACTOR_ID, bindActionClient, defineSubjectContextAction, type ActionDefinition, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, LOCAL_PERSON_ACTOR_ID, bindActionClient, defineSubjectContextAction, type ActionCallContext, type ActionDefinition, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { surfaceCompositionActions, type SurfaceDescription } from "@molis-ai/molis-work-contracts/services/surface-composition";
+import { SKILLS_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/skills";
+import { surfaceCompositionActions, type SurfaceCandidate, type SurfaceDescription } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { definePresentationValuesAction, type PresentationObject, type PresentationValues } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { SurfaceCompositionService, type SurfaceComposePorts, type SurfacePlugin } from "@molis-ai/molis-work-service-surfaces";
 import { openTestHome } from "./fixtures/test-home.js";
@@ -35,7 +36,7 @@ test("S-surface-composition SCS-09 one whole deadline cancels four real in-fligh
   const result = await service.compose(request, ports({ values: (_view, _input, signal) => {
     const index = started++;
     signals.push(signal);
-    if (index === 0) return Promise.reject(new ActionError("actions.timeout", "Gateway deadline while the owner still runs"));
+    if (index === 0) return Promise.reject(new ActionError("actions.timeout", "Gateway deadline while the owner still runs", { text_key: "" }));
     return delayed[index]!.promise;
   } }));
   assert.equal(started, 4, "a short gateway timeout did not make room for the fifth owner call");
@@ -58,7 +59,7 @@ test("S-surface-composition SCS-09 cancelling the parent rejects the call and ab
     return stopped.promise;
   } }));
   await ready.promise;
-  const error = new ActionError("actions.cancelled", "Parent cancelled");
+  const error = new ActionError("actions.cancelled", "Parent cancelled", { text_key: "" });
   parent.abort(error);
   await assert.rejects(compose, error);
   stopped.resolve({ items: [] });
@@ -72,7 +73,7 @@ test("S-surface-composition SCS-04 revoked authority prevents a completed value 
   const service = new SurfaceCompositionService();
   const compose = service.compose({ ...request, subjects: [note(0)] }, ports({ values: () => { began.resolve(); return held.promise; },
     discover: () => ({ views: [...readers, ...values],
-      retain: () => () => { if (!authorized) throw new ActionError("actions.forbidden", "Owner authority changed"); } }),
+      retain: () => () => { if (!authorized) throw new ActionError("actions.forbidden", "Owner authority changed", { text_key: "" }); } }),
   }));
   await began.promise;
   authorized = false;
@@ -156,7 +157,7 @@ test("IUI-02 SCS-09 fallback uses the original four live slots and one deadline 
     discover: () => ({ views: [readers[0]!, values[0]!, ...local], retain: () => () => undefined }),
     values: async (_view, _input, signal) => {
       signals.push(signal);
-      throw new ActionError("actions.timeout", "The original provider can still be running");
+      throw new ActionError("actions.timeout", "The original provider can still be running", { text_key: "" });
     },
     subject: (_view, input, signal) => {
       started.push(input.subject_id);
@@ -186,7 +187,7 @@ test("IUI-02 refuses a changed reader after its fallback read is already in flig
     catalog: () => [{ ...catalog, presentation: undefined }],
     discover: () => ({ views: [exact], retain: selected => {
       assert.deepEqual(selected, [exact]);
-      return () => { if (current !== exact) throw new ActionError("actions.provider_changed", "Original registration changed"); };
+      return () => { if (current !== exact) throw new ActionError("actions.provider_changed", "Original registration changed", { text_key: "" }); };
     } }),
     subject: () => { started.resolve(); return held.promise; },
     keepFallback: () => assert.fail("no proof from a replaced registration"),
@@ -195,4 +196,18 @@ test("IUI-02 refuses a changed reader after its fallback read is already in flig
   current = { ...exact };
   held.resolve({ subject: note(0), title: "Old title", revision: "r1", content: "Old body", next_cursor: null, truncated: false });
   await assert.rejects(compose, { code: "actions.provider_changed" });
+});
+
+test("S-surface-composition what a surface can be composed from is listed for the person alone, and whole or not at all", { timeout: 120_000 }, async t => {
+  const h = await openTestHome(t), project = await h.createProject("Candidates"), client = h.host.actionClient(project.reference);
+  // The person as the Host itself grants them, so a permission the Host forgot to give over `system.surfaces` shows here.
+  const person = await h.host.localPersonContext(project.reference);
+  const list = (caller: ActionCallContext) => client.invoke(caller, surfaceCompositionActions.candidates, {});
+  const { candidates } = await list(person) as { candidates: SurfaceCandidate[] };
+  const named = new Set(["kind", "title", "description", "provider", "ref", "provider_id", "consequence", "effect", "subject_kinds", "needs_input", "skill", "when_to_use", "applies_to"]);
+  assert.ok(candidates.length);
+  assert.deepEqual(candidates.flatMap(row => Object.keys(row)).filter(key => !named.has(key)), [], "no input schema, Skill body or connection travels with a row");
+  for (const audience of ["agent", "plugin", "workflow", "mcp"] as const) await assert.rejects(list({ ...person, audience }), { name: "ActionError" }, audience);
+  // Without the Skill catalog the answer would be short without saying so.
+  await assert.rejects(list({ ...person, permissions: person.permissions.filter(permission => permission !== SKILLS_READ_PERMISSION) }), { code: "actions.forbidden" });
 });

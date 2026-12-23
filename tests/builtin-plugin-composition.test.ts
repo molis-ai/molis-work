@@ -1,14 +1,16 @@
+import { releasePage } from "./fixtures/release-pages.js";
+import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { browserModule } from "./fixtures/workbench-browser-module.js";
 import { withPageText } from "./fixtures/page-text.js";
 import { readdirSync, readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 import type { ActionDefinition } from '@molis-ai/molis-work-contracts/platform/actions';
 import type { HostSurfaceRegistration } from '@molis-ai/molis-work-contracts/platform/plugin-registration';
-import { BUILTIN_PLUGIN_CATALOG, HOST_FRAMED_SURFACES, clientPluginDirectory, createWorkbenchUiHost, pluginSurfaceClients, pluginWorkbenchClientAsset, pluginWorkbenchPacks, renderHomePluginPage, sanitizePluginDirectory, WORKBENCH_UI_SLOTS } from '@molis-ai/molis-work-app-workbench';
+import { HOST_FRAMED_SURFACES, clientPluginDirectory, createWorkbenchUiHost, pluginSurfaceClients, pluginWorkbenchClientAsset, pluginWorkbenchPacks, renderHomePluginPage, sanitizePluginDirectory, WORKBENCH_UI_SLOTS } from '@molis-ai/molis-work-app-workbench';
 import { pluginOnDemandStylesheet } from '../apps/workbench/dist/plugin-workbench.js';
 import { parsePluginManifest } from '@molis-ai/molis-work-plugin-sdk';
 import { projectDirectoryWords } from '@molis-ai/molis-work-ui-host';
@@ -19,6 +21,11 @@ const action: ActionDefinition = { capability_id: 'fixture.future.read', operati
     output_schema: { type: 'string' } } };
 function futurePlugin(): HostSurfaceRegistration {
   const id = '760f271d-1119-4e07-ad4c-bf38070f77d8', contribution = id + '.panel';
+  const entry = {
+    descriptor: { contribution_id: contribution, kind: 'primary-page' as const, label: 'Future', slots: [],
+      surfaces: [{ surface_id: 'workbench', target_slot_id: 'workbench.main', format: 'declarative-html' as const }] },
+    get render(): never { return assert.fail("the registry cannot read a plugin renderer"); },
+  };
   return { manifest: { plugin_uuid: id, name: 'Future',
       publisher: { publisher_id: 'fixture' }, entrypoints: [{ deployment: 'local', entrypoint: './index.js' }],
       permissions: [{ permission: 'fixture:read', reason: 'read fixture' }], actions: [action],
@@ -28,50 +35,51 @@ function futurePlugin(): HostSurfaceRegistration {
         search_row: { selector: '[data-future-id]', id_dataset: 'futureId' },
         views: [{ view_id: 'panel', slot: 'stage', title: 'Future', contribution_id: contribution }],
       } },
-    workbench: { order: 0, contributions: [{ descriptor: { contribution_id: contribution, kind: 'primary-page', label: 'Future', slots: [],
-      surfaces: [{ surface_id: 'panel', target_slot_id: 'workbench.main', format: 'declarative-html' }] },
-      render: ({ model }) => `<article>${(model as { title: string }).title}</article>` }],
-      stylesheet: '.future{color:red}', clientFactory: "api => api.mountPluginClient('future', api.projectId())" },
+    workbench: { order: 0, contributions: [entry],
+      stylesheet: '.future{color:red}', clientFactory: new URL('./fixtures/future-client.mjs', import.meta.url) },
   };
 }
 
-test('one unknown bundled entry supplies actual UI mounting, ordered assets, client initialization and search bindings', () => {
+test('one unknown bundled entry supplies actual UI mounting, ordered assets, client initialization and search bindings', async () => {
   const entry = futurePlugin(), second: HostSurfaceRegistration = { ...entry, manifest: { ...entry.manifest, plugin_uuid: '0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb', ui: { contributions: [], views: [] } },
     workbench: { order: 20, contributions: [], stylesheet: '.other{color:blue}' } };
   const packs = pluginWorkbenchPacks([second, entry]);
   const host = createWorkbenchUiHost(packs);
-  assert.equal(host.mount({ slot: WORKBENCH_UI_SLOTS.main, contribution: { contribution_id: '760f271d-1119-4e07-ad4c-bf38070f77d8.panel', surface: 'panel', model: { title: 'Mounted from one entry' } } }).html,
-    '<article>Mounted from one entry</article>');
+  assert.throws(() => host.mount({ slot: WORKBENCH_UI_SLOTS.main, contribution: {
+    contribution_id: entry.manifest.ui.contributions[0]!, surface: 'workbench', model: {},
+  } }), { code: 'ui_host.surface_invalid' });
   assert.equal(pluginOnDemandStylesheet(entry.manifest.plugin_uuid, packs), '.future{color:red}', 'its frame links them in a sheet of its own');
   assert.equal(pluginOnDemandStylesheet(second.manifest.plugin_uuid, packs), '.other{color:blue}');
-  const surfaceClient = pluginSurfaceClients(packs).find(client => client.id === entry.manifest.plugin_uuid);
-  assert.equal(surfaceClient?.plugin_id, '760f271d-1119-4e07-ad4c-bf38070f77d8');
-  const mounted: unknown[] = [];
-  runInNewContext(`(${surfaceClient!.factory})({ mountPluginClient, projectId: () => 'project-1' })`, {
-    mountPluginClient: (...args: unknown[]) => mounted.push(args),
-  });
-  assert.deepEqual(mounted.map(args => [...args as unknown[]]), [['future', 'project-1']]);
+  assert.equal(pluginSurfaceClients(packs).some(client => client.id === entry.manifest.plugin_uuid), false);
+  assert.equal(pluginWorkbenchClientAsset(entry.manifest.plugin_uuid, packs), null);
+  assert.ok(entry.workbench.clientFactory);
+  const page = await import(entry.workbench.clientFactory.href);
+  const root = { textContent: "" };
+  page.default({ root, view: { initial: { data: { title: "Mounted from one entry" } } } });
+  assert.equal(root.textContent, "Mounted from one entry");
 });
 
 test('RAC-635 a built-in contribution is registered under the plugin its Manifest names, whatever the contribution itself says', () => {
-  // Native UI is composed statically, not redeemed as a Runtime contribution; the platform fills the owner from the catalog entry's Manifest (PG-098).
-  const ui = createWorkbenchUiHost().list();
+  const shell = createWorkbenchUiHost().list();
+  const plugins = new Set(PAGE_REGISTRATIONS.map(entry => entry.manifest.plugin_uuid));
+  assert.deepEqual(shell.filter(entry => plugins.has(entry.plugin_id)), []);
+  const ui = createWorkbenchUiHost(pluginWorkbenchPacks([...PAGE_REGISTRATIONS, ...HOST_FRAMED_SURFACES])).list();
   // The platform's own framed surface (the studio, 47-1 C) is composed the same way, under its Manifest's owner.
-  const owners = new Map([...BUILTIN_PLUGIN_CATALOG, ...HOST_FRAMED_SURFACES].flatMap(entry => (entry.workbench?.contributions ?? []).map(item => [item.descriptor.contribution_id, entry.manifest.plugin_uuid] as const)));
+  const owners = new Map([...PAGE_REGISTRATIONS, ...HOST_FRAMED_SURFACES].flatMap(entry => (entry.workbench?.contributions ?? []).map(item => [item.descriptor.contribution_id, entry.manifest.plugin_uuid] as const)));
   owners.set("io.molis.work.native.artifacts.browser.v1", "system.artifacts");
   owners.set("io.molis.work.native.artifacts.reference.v1", "system.artifacts");
   assert.ok(ui.length > 20, 'the catalog registers its contributions');
   for (const descriptor of ui) assert.equal(descriptor.plugin_id, owners.get(descriptor.contribution_id), descriptor.contribution_id);
-  assert.equal(ui.find(entry => entry.contribution_id === 'io.molis.work.native.goals.proposal')?.plugin_id, '1bb0edb2-133e-4ec8-a8aa-f6461b1ba891');
+  assert.equal(ui.find(entry => entry.contribution_id === 'io.molis.work.goals.stage')?.plugin_id, '1bb0edb2-133e-4ec8-a8aa-f6461b1ba891');
   // A contribution that names an owner of its own is refused, naming the plugin and the contribution; it is not overwritten with the Manifest's.
-  const withOwner = (plugin_id: string) => BUILTIN_PLUGIN_CATALOG.map(entry => entry.manifest.plugin_uuid === builtinPluginUuid("todo") && entry.workbench
+  const withOwner = (plugin_id: string) => PAGE_REGISTRATIONS.map(entry => entry.manifest.plugin_uuid === builtinPluginUuid("todo") && entry.workbench
     ? { ...entry, workbench: { ...entry.workbench, contributions: entry.workbench.contributions.map(item => ({ ...item, descriptor: { ...item.descriptor, plugin_id } })) } } : entry);
-  const first = BUILTIN_PLUGIN_CATALOG.find(entry => entry.manifest.plugin_uuid === builtinPluginUuid("todo"))?.workbench?.contributions[0]?.descriptor.contribution_id;
+  const first = PAGE_REGISTRATIONS.find(entry => entry.manifest.plugin_uuid === builtinPluginUuid("todo"))?.workbench?.contributions[0]?.descriptor.contribution_id;
   assert.ok(first);
   for (const claimed of ['bda5c243-89d0-4fdd-97a6-ef3ea0e941f1', 'e09bb1cc-e709-492a-a1f8-b27ed89514c8']) {
     assert.throws(() => pluginWorkbenchPacks(withOwner(claimed)), (error: Error) => error.message.includes(builtinPluginUuid("todo")) && error.message.includes(first) && error.message.includes('plugin_id'), claimed);
   }
-  const pack = pluginWorkbenchPacks().find(candidate => candidate.plugin_uuid === builtinPluginUuid("todo"));
+  const pack = pluginWorkbenchPacks(PAGE_REGISTRATIONS).find(candidate => candidate.plugin_uuid === builtinPluginUuid("todo"));
   assert.ok(pack?.contributions.length);
   for (const item of pack.contributions) assert.equal(item.descriptor.plugin_id, 'e09bb1cc-e709-492a-a1f8-b27ed89514c8');
   // SC-3 (PG-082): the Goal terminal pane is the workbench's own surface (apps/workbench/src/terminal/pane.ts), no longer a Work contribution.
@@ -84,7 +92,7 @@ test('BL-host-surface-stage-owner the shipped packs carry the platform framed su
   assert.ok(framed.length, 'the platform ships a framed surface with a workbench pack');
   const shipped = ids(pluginWorkbenchPacks());
   for (const id of framed) assert.ok(shipped.has(id), `${id} is composed with the shipped packs`);
-  const pluginsOnly = ids(pluginWorkbenchPacks(BUILTIN_PLUGIN_CATALOG));
+  const pluginsOnly = ids(pluginWorkbenchPacks(PAGE_REGISTRATIONS));
   for (const id of framed) assert.equal(pluginsOnly.has(id), false, `${id} is not added to a catalog that does not list it`);
 });
 
@@ -128,21 +136,31 @@ test('RAC-635 no plugin source writes a plugin_id into a contribution declaratio
 test('RAC-540 PG-070 every client is a bundle of its own: Git and Diff borrow nothing from Coding', () => {
   const clients = new Map(pluginSurfaceClients().map(client => [client.id, client]));
   for (const id of ['coding', 'git', 'diff'].map(builtinPluginUuid)) {
-    assert.equal(clients.get(id)?.bundle, id, `${id} is its own bundle`);
-    assert.ok(pluginWorkbenchClientAsset(id), `the Host serves ${id}.js`);
+    assert.equal(clients.has(id), false);
+    assert.equal(pluginWorkbenchClientAsset(id), null);
+    assert.ok(releasePage(id).client, id);
   }
-  for (const id of ['git', 'diff'].map(builtinPluginUuid)) assert.notEqual(clients.get(id)?.factory, clients.get(builtinPluginUuid('coding'))?.factory, `${id} has a client of its own`);
-  for (const client of clients.values()) assert.equal(client.bundle, client.id, client.id);
-  // C-10 frame isolation: no plugin preloads another plugin's client bundle into its own srcdoc frame.
-  assert.deepEqual(clients.get(builtinPluginUuid('coding'))?.assets, []);
-  for (const client of clients.values()) assert.deepEqual(client.assets, [], `${client.id} loads no foreign plugin bundle`);
+  for (const id of ["git", "diff"].map(builtinPluginUuid))
+    assert.notEqual(releasePage(id).client, releasePage(builtinPluginUuid("coding")).client, id);
+  const { framePolicy } = browserModule("plugin-frame/frame-io", { URL });
+  const origin = "http://127.0.0.1:4173";
+  for (const client of clients.values()) {
+    assert.equal(client.bundle, client.id, client.id);
+    const directives = (framePolicy(origin, client) as string).split("; ").map(entry => entry.split(" "));
+    const scripts = directives.find(([kind]) => kind === "script-src")?.slice(1);
+    assert.deepEqual(scripts, [
+      origin + "/assets/molis-work-plugin-frame.js", origin + "/assets/molis-work-composer.js",
+      origin + "/assets/molis-work-rich-text.js", origin + "/desktop/pty-client.js",
+      origin + "/assets/molis-work-plugins/" + client.id + ".js",
+    ], `${client.id} allows no foreign plugin bundle`);
+  }
 });
 
 test('RAC-541 C-10 every plugin renders in its own isolated frame without cross-plugin client injection', () => {
-  const gitUuid = BUILTIN_PLUGIN_CATALOG.find(entry => entry.manifest.plugin_uuid === builtinPluginUuid("git"))!.manifest.plugin_uuid;
-  assert.ok(pluginWorkbenchPacks().find(pack => pack.plugin_uuid === builtinPluginUuid("git"))?.clientFactory, 'git ships its own client bundle');
-  assert.doesNotMatch(pluginWorkbenchClientAsset(builtinPluginUuid("coding")) ?? '', new RegExp(`clients: \\{ "${gitUuid}":`, 's'), 'Coding no longer receives spliced Git client factory');
-  assert.doesNotMatch(pluginWorkbenchClientAsset(builtinPluginUuid("coding")) ?? '', /"files": ports =>/);
+  const gitUuid = PAGE_REGISTRATIONS.find(entry => entry.manifest.plugin_uuid === builtinPluginUuid("git"))!.manifest.plugin_uuid;
+  assert.ok(releasePage(gitUuid).client, 'git ships its own client bundle');
+  assert.doesNotMatch(releasePage(builtinPluginUuid("coding")).client!, new RegExp(`clients: \\{ "${gitUuid}":`, 's'), 'Coding no longer receives spliced Git client factory');
+  assert.doesNotMatch(releasePage(builtinPluginUuid("coding")).client!, /"files": ports =>/);
 });
 
 test('113-B1 installed and studio plugins declaring manifest.ui search_row, record_row, and style_features flow through the runtime directory identically to built-ins', () => {
@@ -236,9 +254,9 @@ test('113-B1 C-05 malformed or overbroad manifest search_row/record_row selector
 });
 
 test('W5-02 / 113-B3 built-in catalog is sorted deterministically by package name with no catalog_order field', () => {
-  const keys = BUILTIN_PLUGIN_CATALOG.map(entry => entry.manifest.plugin_uuid);
+  const keys = PAGE_REGISTRATIONS.map(entry => entry.manifest.plugin_uuid);
   assert.equal(new Set(keys).size, keys.length, 'no two registrations share a UUID');
-  const packages = BUILTIN_PLUGIN_CATALOG.map(entry => entry.package_name);
+  const packages = PAGE_REGISTRATIONS.map(entry => entry.package_name);
   assert.deepEqual(packages, [...packages].sort(), 'the derived catalog is sorted deterministically');
-  for (const entry of BUILTIN_PLUGIN_CATALOG) assert.equal('catalog_order' in entry, false, `${entry.manifest.plugin_uuid} carries no retired catalog_order`);
+  for (const entry of PAGE_REGISTRATIONS) assert.equal('catalog_order' in entry, false, `${entry.manifest.plugin_uuid} carries no retired catalog_order`);
 });

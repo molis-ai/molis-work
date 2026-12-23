@@ -1,10 +1,152 @@
-/** The agent-host contract (`services/agent-host`): a started run's handle and controls, and what a run and a session show. */
-import type { AgentRunRef, AgentRunPhase, AgentSessionRef, AgentStopCategory } from "./agent-host-runtime.js";
+import { inputSchemaFor } from "../platform/action-types-meta.js";
+import type { ActionDefinition, ExactActionReference } from "../platform/actions.js";
+import type { ModelProviderCheckReason } from "../modules/model-providers.js";
+import type { AgentRunRef, AgentRunPhase, AgentSessionRef, AgentStopCategory, AgentStepBoard } from "./agent-host-runtime.js";
 import type { AgentFrozenStart, AgentSessionOwner } from "./agent-host-start.js";
 import type { AgentAnswerControl, AgentPendingQuestion } from "./agent-interaction.js";
-import type { AgentStepBoard } from "./agent-host-session.js";
 import type { AgentMemoryRecallFact } from "./agent-host-memory.js";
-import type { AgentRunOffer } from "./agent-host-offers.js";
+
+// ── agent-host-offers.ts ──
+
+/**
+ * An action the model proposes for the person to run with one click: the exact capability and prepared input, what
+ * it does in plain words, and which fields the person may adjust or must still supply. A proposal runs nothing.
+ */
+export interface AgentActionOffer {
+  /** The button's words, verb first ("加入计划（3 项）"). */
+  title: string;
+  /** What clicking does: to which object, with which key values, in the person's words. */
+  summary: string;
+  reference: ExactActionReference;
+  input: unknown;
+  /** Top-level input fields the person may change before running it. */
+  editable?: string[];
+  /** Fields still needed, each with the question to ask; the card cannot run until they are given. */
+  missing?: Array<{ field: string; question: string }>;
+}
+
+/** A suggestion as a Run recorded it: once, under its own id, never changed afterwards. */
+export interface AgentRunOffer extends AgentActionOffer {
+  offer_id: string;
+  offered_at: string;
+  /**
+   * The action's contract as the round froze it (sha256 of its declaration and operation): running the offer later is
+   * refused once the action's current contract differs (`actions.definition_changed`).
+   */
+  action_digest: string;
+}
+
+/** A plugin runs a suggestion of one of its sessions' rounds, as the person clicked it, with the fields they changed. */
+export interface AgentOfferRunRequest {
+  runtime_id: string;
+  session_id: string;
+  run_id: string;
+  offer_id: string;
+  /** The reference the plugin's card shows: it must be the offer's own, exactly. */
+  reference: ExactActionReference;
+  /** The prepared input, the person's changes included; the action's own check decides it. */
+  input: unknown;
+}
+
+const id = { type: "string", minLength: 1 } as const;
+
+/**
+ * Running a round's suggestion (specs/ai-interaction-experience D25, D27): the Host runs only the action that offer names,
+ * under the grant the round itself had, as that grant reads now; a click is the person's confirmation. Only for plugins:
+ * the plugin keeps the card and its claim, so a second click runs nothing (the Host keeps no state for it).
+ */
+export const agentOfferActions = {
+  run: {
+    capability_id: "agent.offers.run", operation: "command",
+    action: { title: "Run a suggestion from a turn", description: "Only a plugin may run the exact action and version named on a suggestion card the person selected, under the original turn's authority. Validate its input against that action. Refuse without execution if the reference differs, the action is disabled or the contract has changed.", kind: "operation", scope: "project", effect: "local_write", scheduling: "concurrent",
+      audiences: ["plugin"], permissions: [], subject_kinds: [],
+      input_schema: inputSchemaFor<AgentOfferRunRequest>()({ type: "object", required: ["runtime_id", "session_id", "run_id", "offer_id", "reference", "input"], properties: {
+        runtime_id: id, session_id: id, run_id: id, offer_id: id, input: {},
+        reference: { type: "object", required: ["capability_id", "provider_id"], properties: { capability_id: id, provider_id: id } } } }),
+      output_schema: { type: "object", required: ["output"], properties: { output: {} } } },
+  } as ActionDefinition<AgentOfferRunRequest, { output: unknown }>,
+} as const;
+
+// ── agent-host-run-stream.ts ──
+
+type Turn = AgentRunView["turns"][number];
+type Step = AgentRunView["activity"][number];
+
+/**
+ * A published view and everything in it is read-only. Host and page subscribers share entries. Freeze only the new parts
+ * of each publication; an unchanged tail or field is already frozen.
+ */
+function deepFreeze<T>(value: T): T {
+  if (value === null || typeof value !== "object" || Object.isFrozen(value)) return value;
+  Object.freeze(value);
+  for (const child of Object.values(value)) deepFreeze(child);
+  return value;
+}
+
+export function freezeAgentRunView(view: AgentRunView): AgentRunView {
+  return deepFreeze(view);
+}
+
+/** The tail of a list from its first entry that is not the same as before: everything before `from` is kept as it was. */
+export interface AgentRunListTail<T> {
+  readonly from: number;
+  readonly entries: readonly T[];
+}
+
+/**
+ * One frame of a followed round (91-2). The first frame is the whole view. Each later frame carries only what changed since the frame
+ * before it: the fields whose value changed, the fields that went away, and for the turn and step lists the tail from the first entry
+ * that changed. A published view never changes an entry in place, so an unchanged entry is the same object. `end` says the round has
+ * ended and nothing more will come; a stream that stops without it was cut (the page's access, its account, or the connection).
+ */
+export type AgentRunStreamFrame =
+  | { readonly type: "view"; readonly view: AgentRunView }
+  | {
+    readonly type: "patch";
+    readonly fields?: Partial<AgentRunView>;
+    readonly removed?: readonly (keyof AgentRunView)[];
+    readonly turns?: AgentRunListTail<Turn>;
+    readonly activity?: AgentRunListTail<Step>;
+  }
+  | { readonly type: "end" };
+
+const LISTS = new Set<keyof AgentRunView>(["turns", "activity"]);
+
+function tail<T>(before: readonly T[], after: readonly T[]): AgentRunListTail<T> | undefined {
+  let from = 0;
+  while (from < before.length && from < after.length && before[from] === after[from]) from++;
+  return from === before.length && from === after.length ? undefined : { from, entries: after.slice(from) };
+}
+
+/** What changed from `before` to `after`, both published views of the same round; nothing when they are the same. */
+export function agentRunPatch(before: AgentRunView, after: AgentRunView): AgentRunStreamFrame | undefined {
+  const fields: Record<string, unknown> = {}, removed: (keyof AgentRunView)[] = [];
+  for (const key of new Set([...Object.keys(before), ...Object.keys(after)]) as Set<keyof AgentRunView>) {
+    if (LISTS.has(key) || before[key] === after[key]) continue;
+    if (after[key] !== undefined) fields[key] = after[key];
+    else removed.push(key);
+  }
+  const turns = tail(before.turns, after.turns), activity = tail(before.activity, after.activity);
+  if (!turns && !activity && !removed.length && !Object.keys(fields).length) return undefined;
+  return { type: "patch", ...(Object.keys(fields).length ? { fields: fields as Partial<AgentRunView> } : {}), ...(removed.length ? { removed } : {}),
+    ...(turns ? { turns } : {}), ...(activity ? { activity } : {}) };
+}
+
+/** The view after `frame`: a `view` frame replaces it, a `patch` applies to it, and `end` leaves it as it is. */
+export function applyAgentRunFrame(view: AgentRunView | undefined, frame: AgentRunStreamFrame): AgentRunView | undefined {
+  if (frame.type === "view") return frame.view;
+  if (frame.type === "end" || !view) return view;
+  const next: AgentRunView = {
+    ...view,
+    ...frame.fields,
+    ...(frame.turns ? { turns: [...view.turns.slice(0, frame.turns.from), ...frame.turns.entries] } : {}),
+    ...(frame.activity ? { activity: [...view.activity.slice(0, frame.activity.from), ...frame.activity.entries] } : {}),
+  };
+  for (const key of frame.removed ?? []) Reflect.deleteProperty(next, key);
+  return next;
+}
+
+// ── agent-host-run-view.ts ──
 
 export interface AgentRunHandle {
   ref: AgentRunRef;
@@ -14,7 +156,7 @@ export interface AgentRunHandle {
 export type AgentRunControl =
   | { kind: "pause" }
   | { kind: "resume" }
-  | { kind: "stop" }
+  | { kind: "stop"; reply_only?: true }
   | { kind: "cancel" }
   /**
    * Send this Run's later model calls to another configured model, from its next model call. History, tools,
@@ -32,12 +174,86 @@ export type AgentRunControl =
 
 export type AgentTurnKind = "user" | "assistant" | "system" | "notice";
 
+/** Notices another session's input or a subtask stood for: every page that shows a conversation words these. */
+export const AGENT_PEER_NOTICES = ["peer-update", "subagent-input", "task-unavailable"] as const;
+export type AgentPeerNotice = typeof AGENT_PEER_NOTICES[number];
+/**
+ * The platform's own notices, each with its structured facts on the turn; a page that does not word one leaves it out. `review-declined`:
+ * the model was told of the person's refusal, which the declined step itself shows. `host-note`: the Host told the model something and
+ * kept no words or facts for people with it.
+ */
+export type AgentPlatformNotice = "repeat" | "execution-reminder" | "review-declined" | "host-note" | AgentHostNotice;
+export const isAgentPeerNotice = (notice: AgentPeerNotice | AgentPlatformNotice | undefined): notice is AgentPeerNotice =>
+  (AGENT_PEER_NOTICES as readonly string[]).includes(notice ?? "");
+
+/**
+ * What the Host itself tells the person: a round it closed after an interruption, history it held back, a message from another
+ * conversation, another conversation given priority over shared files, a changed plan. Every page words these.
+ */
+export const AGENT_HOST_NOTICES = ["recovered", "history-omitted", "session-message", "session-priority", "plan-updated"] as const;
+export type AgentHostNotice = typeof AGENT_HOST_NOTICES[number];
+export const isAgentHostNotice = (notice: AgentPeerNotice | AgentPlatformNotice | undefined): notice is AgentHostNotice =>
+  (AGENT_HOST_NOTICES as readonly string[]).includes(notice ?? "");
+
+/**
+ * What a note the Host gave the model says to people: which note it was and its facts, kept by the Host when it sends the note. The
+ * wording, the fenced data and the ids the model reads are never part of a run's record.
+ */
+export type AgentHostNoteFacts =
+  | { readonly notice: "review-declined" | "plan-updated" }
+  | { readonly notice: "session-message" | "session-priority"; readonly other_session?: { readonly title: string } };
+
+export type AgentRecoveredOperationOutcome = "completed" | "failed" | "not-dispatched" | "unknown";
+
+const RECOVERED_OPERATION_KEYS = {
+  completed: "common.agent.recovered.operation.completed",
+  failed: "common.agent.recovered.operation.failed",
+  "not-dispatched": "common.agent.recovered.operation.not-dispatched",
+  unknown: "common.agent.recovered.operation.unknown",
+} as const satisfies Record<AgentRecoveredOperationOutcome, string>;
+
+/**
+ * A Host notice in words (decision 97), read with the page's own reader of platform words; undefined for any other turn. A recovered
+ * round says it ended, then one line per operation the runtime settled, its own summary in a slot; held-back history says how many parts;
+ * a message or a priority names the other conversation as it was called then, or says only that there is one when it had no title yet.
+ */
+export function agentHostNoticeText(turn: Pick<AgentTurnView, "notice" | "recovered" | "history" | "other_session">,
+  read: (key: string, args?: Record<string, string | number>) => string): string | undefined {
+  if (turn.notice === "recovered") return [read("common.agent.recovered.notice"),
+    ...(turn.recovered?.operations ?? []).map(operation => read(RECOVERED_OPERATION_KEYS[operation.outcome], { summary: operation.summary }))].join("\n");
+  if (turn.notice === "history-omitted") return read("common.agent.history.omitted", { count: turn.history?.omitted ?? 0 });
+  if (turn.notice === "session-message") return turn.other_session ? read("common.agent.note.session-message", { ...turn.other_session }) : read("common.agent.note.session-message-untitled");
+  if (turn.notice === "session-priority") return turn.other_session ? read("common.agent.note.session-priority", { ...turn.other_session }) : read("common.agent.note.session-priority-untitled");
+  if (turn.notice === "plan-updated") return read("common.agent.note.plan-updated");
+  return undefined;
+}
+
 export interface AgentTurnView {
   turn_id: string;
   kind: AgentTurnKind;
   text: string;
-  /** Localized presentation for an empty notice only; never authorship, authority or a model instruction. */
-  notice?: "peer-update" | "subagent-input" | "task-unavailable";
+  /**
+   * Localized presentation for an empty notice only; never authorship, authority or a model instruction. `repeat`: the runtime noted
+   * that the round keeps repeating itself (`repeat`); `execution-reminder`: the platform reminded the round of something it did
+   * (`reminder`, 62-4B-1f); `review-declined`: the model was told of a refusal; `recovered`, `history-omitted`,
+   * `session-message`, `session-priority` and `plan-updated`: the Host's own notices (`recovered`, `history`, `other_session`), worded
+   * through `agentHostNoticeText`; `host-note`: a note to the model with nothing for people.
+   */
+  notice?: AgentPeerNotice | AgentPlatformNotice;
+  /** With `notice: "repeat"`: what repeated and how many times in a row, as the runtime counted it. No tool name or arguments. */
+  repeat?: { kind: "repeated-errors" | "repeated-calls" | "repeated-text"; count: number };
+  /** With `notice: "execution-reminder"`: which reminder and the Host's facts it was given on; its English wording is not repeated here. */
+  reminder?: import("./agent-execution-reminders.js").AgentExecutionReminderFacts;
+  /** With `notice: "recovered"`: the operations the runtime settled when it closed the interrupted round, each with its own summary. */
+  recovered?: { operations: ReadonlyArray<{ summary: string; outcome: AgentRecoveredOperationOutcome }> };
+  /** With `notice: "history-omitted"`: how many parts of the earlier background could not be traced to their source and were not sent. */
+  history?: { omitted: number };
+  /** With `notice: "session-message"` or `"session-priority"`: the other conversation, by its title when the note was given; absent when it had none. */
+  other_session?: { title: string };
+  /** An empty update from the recipient session itself, verified against the original envelope. */
+  self_update?: true;
+  /** This notice is a verified report for a subagent activity in this run. Its text is the original report. */
+  report_for?: string;
   /** Observation time; null when the original replay has no recorded time. */
   at: string | null;
   /** Relative presentation order within this Run, reconstructed from its events. */
@@ -48,22 +264,66 @@ export interface AgentTurnView {
 
 export type AgentToolActivityState = "started" | "completed" | "failed" | "unknown";
 
+/** What happened to a round's working snapshot during a `compaction` step, so each page words it from `common.agent.compaction.*` (decision 97). */
+export type AgentCompactionOutcome = "started" | "updated" | "skipped" | "cancelled" | "failed";
+
+export interface AgentCompactionActivity {
+  readonly outcome: AgentCompactionOutcome;
+  /** Present when `outcome === "updated"` and the runtime reported how many earlier context entries the snapshot replaced. */
+  readonly replaced?: number;
+}
+
+/**
+ * What sort of thing a step did, declared by the Agent Host's tool catalog for each tool it offers. For any question a kind answers,
+ * readers sort steps by it rather than by a list of tool names. Absent for a tool the catalog does not list (a capability's own `act__…` tool, an MCP tool, a round
+ * extension's tool) and for a step the Host records itself (`reasoning`, `compaction`, `subagent`, …): such a step is read by its name.
+ */
+export const AGENT_ACTIVITY_KINDS = [
+  "file-read", "file-change", "command", "command-output", "command-stop", "tool-lookup", "context", "capability-lookup", "capability-read",
+  "capability-change", "suggest", "ask", "board", "plan-step", "subagent", "message", "delegate", "memory", "result", "mcp-resource", "surface",
+] as const;
+export type AgentActivityKind = typeof AGENT_ACTIVITY_KINDS[number];
+
 export interface AgentToolActivity {
+  /** A returned Skill invocation, on its original tool call. Reading a Skill is not an invocation. */
+  skill?: {
+    id: string; revision: number; name?: string;
+    mode: "inline" | "fork"; source: "model" | "person" | "derived"; status: "succeeded" | "failed";
+  };
+  /** The exact attempt that started this child step, which may outlive this round. */
+  child_run?: AgentRunRef;
   /** Frozen material identified by a successful content read. */
   read_material_id?: string;
+  /** Exact completed attempts returned to this run by its delegation tools. */
+  read_delegated_runs?: readonly string[];
   call_id: string;
   name: string;
+  /** From the tool catalog, written once by the platform when the step is recorded. */
+  activity_kind?: AgentActivityKind;
+  /** Provider named in the structured capability call. A display hint only, never a grant. */
+  provider_id?: string;
   /** Safe target summary (path, command, query). Never raw credentials. */
   target: string;
   /** The round used its desktop surface for this activity. */
   surface?: "desktop";
   state: AgentToolActivityState;
   summary: string;
+  /** The action owner's structured failure kind, recorded with the code, never extracted from the receipt's text. */
+  error_kind?: import("../platform/action-errors-and-client.js").ActionErrorKind;
+  /**
+   * For an input its contract refused, which fields broke which rule (at most three), as the platform's validator recorded them: `path` is
+   * the JSON pointer into the input (`/` is the whole input; a path can name a key the person typed), `rule` the schema keyword. Never
+   * a value, never read from the step's text.
+   */
+  error_fields?: readonly { readonly path: string; readonly rule: string }[];
   /** Why a tool did not run, recorded by its owner or original approval receipt. */
   failure_reason?: "declined" | "not-authorized" | "interrupted" | "unavailable";
   /** The verified command receipt's end; absent means no readable receipt. */
   command_end?: number | "cancelled" | "timed-out" | "signal";
-  /** Bounded execution evidence, shown only when the user expands the activity. */
+  /** Original answers or selected labels grouped by question (decision 91). Only from a successful ask-user receipt. */
+  answered_by_parent?: true;
+  answers?: readonly { question_id?: string; values: readonly string[] }[];
+  /** Execution preview, bounded independently of the person's input (L5-16). */
   output?: string;
   output_truncated?: boolean;
   /** On a display copy only: lines of output left out because the surface never shows them. */
@@ -84,6 +344,11 @@ export interface AgentToolActivity {
    * `round-ended` — the round ended while it still waited for their approval.
    */
   ended_by?: AgentToolActivityEnd;
+  /**
+   * With `name: "compaction"`: structured facts of the working snapshot update so pages word it in the viewer's language
+   * from `common.agent.compaction.*` (decision 97), never pre-localized into `target`, `summary` or `output`.
+   */
+  compaction?: AgentCompactionActivity;
 }
 
 export type AgentToolActivityEnd = "person-declined" | "round-ended";
@@ -179,13 +444,6 @@ export interface AgentEvidenceCheck {
   }>;
 }
 
-/** One step of a Run's own list, as the runtime keeps it. */
-export interface AgentTodoItem {
-  id: string;
-  text: string;
-  state: "pending" | "in-progress" | "done" | "abandoned";
-}
-
 /**
  * A model call the runtime is about to try again: the wall-clock time it will (`until`), the attempt that failed and why —
  * the provider limited the rate, was unavailable after the request went out, or the request was never sent. The page counts
@@ -201,6 +459,10 @@ export interface AgentRetryWait {
 export interface AgentRunSkillRead {
   ref: import("./agent-definitions.js").SkillSelection;
   name: string;
+  /** The tool call that read it. */
+  call_id: string;
+  /** The round's catalog handle it was read by (`s1`…`sN`, numbered in catalog order); absent when the call named the Skill itself. */
+  handle?: string;
 }
 
 export interface AgentRunView {
@@ -222,6 +484,11 @@ export interface AgentRunView {
   frozen: AgentFrozenStart;
   turns: AgentTurnView[];
   activity: AgentToolActivity[];
+  /** Live drafts, keyed by model call and index. Only a committed tool call starts an activity. */
+  tool_previews?: readonly { model_call_id?: string; index: number; call_id?: string; name: string;
+    phase: "started" | "receiving" | "ready"; bytes: number; target?: string }[];
+  /** The latest foreground output sample. A command receipt is separate and survives a restart. */
+  command_preview?: { call_id: string; command_id: string; bytes: number; tail: readonly string[] };
   /** References to durable command facts, not inferred from assistant text. */
   command_outputs?: AgentCommandOutputRef[];
   usage: AgentRunUsage;
@@ -237,15 +504,10 @@ export interface AgentRunView {
   stop_reason?: string;
   /** What kind of end `stop_reason` describes, when the Host knows it from a code or event rather than from words. */
   stop_category?: AgentStopCategory;
-  /**
-   * The round ended only saying what it would do: the Host held that ending (its review read it as a promise), let it
-   * go on once, and it still called nothing. Set by the Host from the round's facts, never from the reply's words.
-   */
-  ended_without_acting?: true;
+  /** With `stop_category` `model-failed`: why the provider failed the model call, as for a single call (`model_provider.<reason>`). */
+  model_failure?: ModelProviderCheckReason;
   /** What the Run took from memory at its start (references only), when it was given memory. */
   memory_recalled?: AgentMemoryRecallFact;
-  /** The steps this Run keeps for itself (the runtime's todo list), the latest list as a whole; absent when it keeps none. */
-  todo?: readonly AgentTodoItem[];
   /**
    * Files this Run really wrote, turn by turn, as the runtime computed them from its write receipts (never from what
    * the model said). A turn that only read has no entry. Absent until a turn writes.
@@ -290,8 +552,6 @@ export interface AgentTurnChanges {
 }
 
 export interface AgentSessionView {
-  /** Immutable session mode; absent means required. A sub-task's index entry need not write it: its frozen intent carries the granted directory. */
-  workspace?: "required" | "none" | "business";
   /** A manual rewind is in progress or has an unresolved execution outcome. */
   checkpoint_busy?: boolean;
   /** Persisted work exists but is not safe to continue automatically. */
@@ -299,6 +559,10 @@ export interface AgentSessionView {
   owner: AgentSessionOwner;
   session: AgentSessionRef;
   title: string;
+  /** The session this one took its conversation over from: the conversation's earlier rounds are there. */
+  continues?: AgentSessionRef;
+  /** The conversation this one branched off, and the round it branched after when it was not the latest. */
+  forked_from?: import("./agent-conversations.js").AgentForkOrigin;
   runs: AgentRunRef[];
   latest_run: AgentRunView | null;
   /**

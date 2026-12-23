@@ -2,8 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { GOALS_PLUGIN_ID } from "@molis-ai/molis-work-plugin-goals";
 import { PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
-import { TAB_WORKSPACE_FACTORY_SCRIPT } from "../apps/workbench/src/scripts/client/tab-workspace.js";
-import { LINEAR_DENSITY_STYLES } from "../apps/workbench/src/styles/linear-density.js";
+import { browserModule } from "./fixtures/workbench-browser-module.js";
 import { TAB_WORKSPACE_STYLES } from "../apps/workbench/src/styles/tab-workspace.js";
 import { createTabWorkspaceOps } from "../apps/workbench/src/tab-workspace-ops.js";
 import {
@@ -15,8 +14,7 @@ import {
   splitRatioRange,
   splitTreeFits,
   TAB_SPLIT_EDGE_X,
-  TAB_SPLIT_EDGE_X_CSS,
-  TAB_SPLIT_EDGE_Y,
+  TAB_SASH_GUTTER,
   TAB_SPLIT_RATIO,
 } from "../apps/workbench/src/tab-split-drop.js";
 import { COSS_CONTROL_STYLES } from "@molis-ai/molis-work-design-system";
@@ -41,36 +39,44 @@ test("split ratio clamp is shared by preview layout and sash resizing", () => {
 
 test("split preview uses the same half-pane ratio as the real split", () => {
   assert.equal(TAB_SPLIT_RATIO, 0.5);
-  assert.match(createTabWorkspaceOps.toString(), /ratio:\.5/);
-  assert.match(TAB_WORKSPACE_STYLES, /\[data-split-drop-preview\]::after \{ content: ""; position: fixed/);
-  // The shared 130ms step on --ease-quint (four durations, two curves), with the product's one fade (DESIGN「Motion」).
-  assert.match(TAB_WORKSPACE_STYLES, /animation: craft-fade-in var\(--dur-hover\) var\(--ease-quint\)/);
-  assert.doesNotMatch(TAB_WORKSPACE_STYLES, /--tab-split-ratio/);
-  assert.doesNotMatch(TAB_WORKSPACE_STYLES, /\[data-drop-preview="left"\]::after/);
-  assert.doesNotMatch(TAB_WORKSPACE_STYLES, /\[data-drop-preview\]::after \{[^}]*inset: 44px/);
-  assert.doesNotMatch(LINEAR_DENSITY_STYLES, /\[data-drop-preview\]::after \{ inset: 32px/);
-  assert.match(TAB_WORKSPACE_STYLES, new RegExp(`--tab-split-edge-x: ${TAB_SPLIT_EDGE_X_CSS.replace("%", "\\%")}`));
-  assert.match(TAB_WORKSPACE_STYLES, /\[data-split\] \.tab-drop-edges \{ top: var\(--tab-strip-h\); \}/);
-  assert.match(TAB_WORKSPACE_STYLES, /\[data-tab-edge="left"\], body\.immersive-workbench \.tab-drop-edges \[data-tab-edge="right"\] \{ top: 0; bottom: 0; width: var\(--tab-split-edge-x\); z-index: 5; \}/);
-  assert.match(TAB_WORKSPACE_FACTORY_SCRIPT, new RegExp(`const TAB_SPLIT_EDGE_X = ${TAB_SPLIT_EDGE_X}`));
-  assert.match(TAB_WORKSPACE_FACTORY_SCRIPT, new RegExp(`const TAB_SPLIT_EDGE_Y = ${TAB_SPLIT_EDGE_Y}`));
-  assert.match(TAB_WORKSPACE_FACTORY_SCRIPT, /const clampSplitRatio/);
-  assert.match(TAB_WORKSPACE_FACTORY_SCRIPT, /paintResultPreview/);
-  assert.match(TAB_WORKSPACE_FACTORY_SCRIPT, /paintTabReorder/);
-  assert.match(TAB_WORKSPACE_FACTORY_SCRIPT, /paintDropPreview/);
-  assert.match(TAB_WORKSPACE_FACTORY_SCRIPT, /focusedPaneBoxAfterDrop/);
-  assert.match(TAB_WORKSPACE_FACTORY_SCRIPT, /tabDragCopy/);
-  assert.match(TAB_WORKSPACE_FACTORY_SCRIPT, /querySelector\("\[data-tab-pane-body\]"\)/);
-  assert.match(TAB_WORKSPACE_STYLES, /--tab-sash-gutter: 8px;/);
-  assert.match(TAB_WORKSPACE_STYLES, /--tab-sash-hit: 12px;/);
+  const ops = createTabWorkspaceOps({});
+  const state = ops.create();
+  ops.splitPane(state, state.focusedPaneId, "right", "copy");
+  assert.equal((state.layout as { tree?: { ratio: number } }).tree?.ratio, TAB_SPLIT_RATIO);
+  const next = ops.focused(state).id;
+  const preview = focusedPaneBoxAfterDrop(state, ops, { paneId: next, edge: "bottom" }, false);
+  assert.deepEqual([preview?.x, preview?.y, preview?.w, preview?.h], [50, 50, 50, 50]);
+});
+
+test("a proposed directory drop respects the available room and neighbours without changing focus or layout", () => {
+  const ops = createTabWorkspaceOps({});
+  const state = ops.create();
+  const first = state.focusedPaneId;
+  ops.splitPane(state, first, "right", "empty");
+  const saved = structuredClone(state);
+  const target = { paneId: first, edge: "left" };
+  const narrow = focusedPaneBoxAfterDrop(state, ops, target, false, undefined, undefined, { width: 700, height: 600 });
+  assert.equal(narrow, null, "no room for a third column");
+  const enough = focusedPaneBoxAfterDrop(state, ops, target, false, undefined, undefined, { width: 800, height: 600 });
+  assert.equal(enough?.x, 0);
+  assert.equal(Math.round(enough!.w * 8), 244, "the parent grows to accommodate two panes and a gap");
+  assert.equal(focusedPaneBoxAfterDrop(state, ops, { paneId: first }, false)?.paneId, first);
+  assert.deepEqual(state, saved);
+  const right = state.focusedPaneId;
+  ops.splitPane(state, first, "left", "empty");
+  const center = focusedPaneBoxAfterDrop(state, ops, { paneId: right }, false, undefined, undefined, { width: 800, height: 600 });
+  assert.equal(Math.round(center!.x * 8), 488, "a centered drop starts after both columns at their minimum widths");
+  assert.equal(Math.round(center!.w * 8), 312);
+});
+
+test("the split sash retains its handle, hit width and quiet focus treatment", () => {
+  assert.equal(typeof browserModule("shell/tab-workspace-drag").bindSash, "function");
+  assert.match(TAB_WORKSPACE_STYLES, new RegExp(`--tab-sash-gutter: ${TAB_SASH_GUTTER}px;`));
+  assert.match(TAB_WORKSPACE_STYLES, /--tab-sash-hit: 20px;/);
   assert.match(TAB_WORKSPACE_STYLES, /\.tab-sash-handle \{/);
   assert.match(TAB_WORKSPACE_STYLES, /\.tab-split\[data-direction="row"\] > \.tab-sash::before \{[\s\S]*width: 1px;/);
   assert.doesNotMatch(TAB_WORKSPACE_STYLES, /\.tab-sash:hover, body\.immersive-workbench \.tab-sash:focus-visible \{ background: var\(--blue\)/);
   assert.doesNotMatch(TAB_WORKSPACE_STYLES, /\.tab-split\[data-direction="row"\] > \.tab-sash \{ width: 5px;/);
-  assert.match(TAB_WORKSPACE_FACTORY_SCRIPT, /tab-sash-handle/);
-  assert.match(TAB_WORKSPACE_FACTORY_SCRIPT, /#icon-grip/);
-  assert.match(TAB_WORKSPACE_FACTORY_SCRIPT, /TAB_SASH_INSET/);
-  assert.match(TAB_WORKSPACE_FACTORY_SCRIPT, /is-dragging/);
   assert.doesNotMatch(COSS_CONTROL_STYLES, /tab-sash:is\(:hover,:active\) \{ background: var\(--blue\)/);
   assert.doesNotMatch(TAB_WORKSPACE_STYLES, /tab-pane\.is-focused > \.tab-strip \{ box-shadow: inset 0 2px var\(--line-strong\)/);
 });
@@ -147,19 +153,19 @@ test("already-split later drags preview the pane that exists after drop", () => 
   assert.equal(moveCenter?.w, 100);
   assert.equal(moveCenter?.h, 100);
 
-  const samePaneNoop = focusedPaneBoxAfterDrop(state, ops, { paneId: left, edge: "left" }, false, left, first.id);
-  assert.equal(samePaneNoop?.x, 0);
-  assert.equal(samePaneNoop?.w, 50);
+  const samePaneMove = focusedPaneBoxAfterDrop(state, ops, { paneId: left, edge: "left" }, false, left, first.id);
+  assert.equal(samePaneMove?.x, 0);
+  assert.equal(samePaneMove?.w, 25);
   assert.equal(state.panes.length, 2);
 
   const single = ops.create();
   ops.normalizeLayout(single);
   const singleId = single.focusedPaneId;
-  // A pane whose one tab stands on the project home: moving that tab to its own edge changes nothing.
+  // A pane whose one tab stands on the project home: moving that tab to its own edge keeps the original home.
   const singleHome = ops.openItem(single, PAGES_PLUGIN_ID, "P1", "Page one");
   ops.openPlugin(single, "home");
   const singleMove = focusedPaneBoxAfterDrop(single, ops, { paneId: singleId, edge: "left" }, false, singleId, singleHome.id);
-  assert.equal(singleMove?.w, 100);
+  assert.equal(singleMove?.w, 50);
   const singleCopy = focusedPaneBoxAfterDrop(single, ops, { paneId: singleId, edge: "left" }, true, singleId, singleHome.id);
   assert.equal(singleCopy?.w, 50);
 

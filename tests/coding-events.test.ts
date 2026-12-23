@@ -22,7 +22,7 @@ test("正常的工作区相对路径通过", () => {
 test("想爬出工作区的路径被拒，而不是被悄悄normalize掉", () => {
   for (const bad of [[".."], ["apps", ".."], ["."], ["a/b"], ["a\\b"], [""]]) {
     assert.throws(() => parseCodingFileChanged({ project_id: "p1", path: bad }),
-      /path 路径片段无效/, `${JSON.stringify(bad)} 应当被拒`);
+      /Invalid path segment at index \d+/, `${JSON.stringify(bad)} 应当被拒`);
   }
 });
 
@@ -30,7 +30,7 @@ test("控制字符一概拒绝，不只是空字节", () => {
   for (const code of [0, 9, 10, 13, 27, 31]) {
     assert.throws(
       () => parseCodingFileChanged({ project_id: "p1", path: [`a${String.fromCharCode(code)}b`] }),
-      /path 路径片段无效/,
+      /Invalid path segment at index \d+/,
       `charCode ${code} 应当被拒`,
     );
   }
@@ -39,18 +39,18 @@ test("控制字符一概拒绝，不只是空字节", () => {
 test("超长与超深的路径被拒", () => {
   assert.throws(() => parseCodingFileChanged({
     project_id: "p1", path: Array.from({ length: 65 }, () => "a"),
-  }), /path 超出上限/);
+  }), /path depth limit/);
   assert.throws(() => parseCodingFileChanged({
     project_id: "p1", path: ["a".repeat(256)],
-  }), /path 路径片段无效/);
+  }), /Invalid path segment at index \d+/);
 });
 
 test("缺字段、空 project_id、空路径都被拒", () => {
-  assert.throws(() => parseCodingFileChanged(null), /不是对象/);
-  assert.throws(() => parseCodingFileChanged({ path: ["a"] }), /project_id 无效/);
-  assert.throws(() => parseCodingFileChanged({ project_id: "  ", path: ["a"] }), /project_id 无效/);
-  assert.throws(() => parseCodingFileChanged({ project_id: "p1", path: [] }), /path 无效/);
-  assert.throws(() => parseCodingFileChanged({ project_id: "p1", path: [1] }), /必须是字符串/);
+  assert.throws(() => parseCodingFileChanged(null), /file-changed object/);
+  assert.throws(() => parseCodingFileChanged({ path: ["a"] }), /project_id.*nonempty/);
+  assert.throws(() => parseCodingFileChanged({ project_id: "  ", path: ["a"] }), /project_id.*nonempty/);
+  assert.throws(() => parseCodingFileChanged({ project_id: "p1", path: [] }), /nonempty path array/);
+  assert.throws(() => parseCodingFileChanged({ project_id: "p1", path: [1] }), /string at path\[0\]/);
 });
 
 test("工作区失效事件带上评审与它对应的内容版本", () => {
@@ -62,10 +62,10 @@ test("工作区失效事件带上评审与它对应的内容版本", () => {
 });
 
 test("内容版本不是整数就拒——它是用来比对的，不能是浮点或缺失", () => {
-  for (const [review, expected] of [[{ review_id: "r" }, /content_version 无效/], [{ review_id: "r", content_version: 1.5 }, /content_version 无效/], [{ review_id: "", content_version: 1 }, /review_id 无效/]] as const) {
+  for (const [review, expected] of [[{ review_id: "r" }, /integer review\.content_version/], [{ review_id: "r", content_version: 1.5 }, /integer review\.content_version/], [{ review_id: "", content_version: 1 }, /review\.review_id.*nonempty/]] as const) {
     assert.throws(() => parseCodingWorkspaceInvalidated({ project_id: "p", run_id: "r", review }), expected);
   }
-  assert.throws(() => parseCodingWorkspaceInvalidated({ project_id: "p", run_id: "r" }), /review 无效/);
+  assert.throws(() => parseCodingWorkspaceInvalidated({ project_id: "p", run_id: "r" }), /review object/);
 });
 
 test("声明的事件与带校验器的实现一一对应，不多不少", async () => {
@@ -90,8 +90,8 @@ test("偏好事件只接受本插件声明过的角色", async () => {
     assert.equal(parseCodingPreference({ role_id, project_trusted: false }).role_id, role_id);
   }
   assert.throws(() => parseCodingPreference({ role_id: "hacker", project_trusted: true }),
-    /不是这个插件声明过的角色/);
-  assert.throws(() => parseCodingPreference({ role_id: "reader" }), /project_trusted 必须是布尔值/);
+    /Undeclared .*role_id/);
+  assert.throws(() => parseCodingPreference({ role_id: "reader" }), /boolean project_trusted/);
 });
 
 test("六个角色都在 Manifest 里，并且各自的 Prompt 都声明过", async () => {
@@ -115,7 +115,7 @@ test("只读协调可共享目录，并行写入仍要求子代理各自独立�
     // The coordinator may run commands (each reviewed) so its reviewer can run checks; it holds no tool that writes files.
     // The writers parent holds the writing tools only to hand them to its children (a child never holds a tool its parent
     // lacks); its own run is read-only, where the runtime refuses them (tests/prologue-writer-authority.test.ts asserts the refusal itself).
-    assert.equal(role?.execution, roleId === "writers" ? "read-only" : "workspace-write");
+    assert.equal(role?.execution, roleId === "writers" ? "read-only" : "operate");
     assert.equal(role?.host_tools?.some((tool) => tool === "write" || tool === "edit-file"), roleId === "writers", `${roleId} 的写工具只为交给子代理`);
     assert.equal(role?.subagent_workspaces, roleId === "writers" ? "required" : undefined,
       `${roleId} 的目录要求必须与子代理的写入权限一致`);

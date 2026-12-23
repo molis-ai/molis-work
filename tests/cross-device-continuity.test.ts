@@ -1,18 +1,37 @@
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { fakeActionClient } from "@molis-ai/molis-work-test-kit";
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { randomUUID } from "node:crypto";
-import { MolisWorkLocalHost, molisWorkHostProjectReference, LocalProjectDatabase, openProjectVersionStores, restoreWorkAssets, readRestoredAssets } from "@molis-ai/molis-work-app-local-host";
+import { createHash, randomUUID } from "node:crypto";
+import { MolisWorkLocalHost, molisWorkHostProjectReference, LocalProjectDatabase, openProjectVersionStores, openVersionBody, restoreWorkAssets, readRestoredAssets, versionBodyJson, type VersionBodyRecord } from "@molis-ai/molis-work-app-local-host";
 import { installProducers } from "./fixtures/installed-producers.js";
-import { openServerDatabase, Identity, ServerEvents, ContinuityService, CONTINUITY_BASE_ACTIONS, startServer, memberClientId } from "@molis-ai/molis-work-module-local-collab";
+import { createLocalCollabService, CONTINUITY_BASE_ACTIONS, startServer, memberClientId } from "@molis-ai/molis-work-module-local-collab";
 import type { ActionFactory } from "@molis-ai/molis-work-module-local-collab";
-import { artifactContentDigest, canonicalArtifactJson } from "@molis-ai/molis-work-module-artifacts";
+import { ARTIFACTS_PLUGIN_ID, artifactContentDigest, canonicalArtifactJson, libraryBodyUuid } from "@molis-ai/molis-work-module-artifacts";
+import { WORK_ASSET_BUNDLE_MAX_BYTES, WORK_ASSET_VERSION_MAX_BYTES, type ArtifactVersionRecord, type WorkAssetBundle } from "@molis-ai/molis-work-contracts/modules/artifacts";
+import { openAssetBlobStore } from "@molis-ai/molis-work-storage";
+import { createPermissionService, memoryPermissionDatabase } from "@molis-ai/molis-work-service-permissions";
 import { pinnedArtifact } from "./fixtures/artifacts.js";
+import { keepLibraryVersion } from "./fixtures/library-versions.js";
 import { writeProjectRoot } from "@molis-ai/molis-work-module-projects";
+
+/**
+ * The asset reader of a Home a case restored into, with a permission service of its own: the person reads a version's body as the Host's readers
+ * do, through the one asset reader (C-11), from the asset the row names.
+ */
+function bodies(t: TestContext, home: string) {
+  const { database, close } = memoryPermissionDatabase();
+  t.after(close);
+  const permissions = createPermissionService({ database, invalidations: () => () => {}, callEnded: () => () => {},
+    host: { enabled: () => true, pathFloor: () => undefined, holdsPermission: () => false } });
+  const reader = { homeDirectory: home, permissions: () => permissions };
+  const person = (project_id: string): ActionCallContext => ({ actor_id: "person", project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["artifacts:read"] });
+  return { json: (record: VersionBodyRecord) => versionBodyJson(reader, person(record.project_id), record),
+    open: (record: VersionBodyRecord) => openVersionBody(reader, person(record.project_id), record) };
+}
 
 class Client {
   cookie="";
@@ -26,7 +45,7 @@ class Client {
   async post(path:string,input:unknown) {const r=await this.request('/continuity/api'+path,input);assert.equal(r.status,200,JSON.stringify(r.value));return r.value;}
 }
 
-test("BLIND-25 real Artifact continuity survives pairing, two members, revocation, restart and asset relocation without Goals coupling", {timeout:120000}, async()=>{
+test("BLIND-25 real Artifact continuity survives pairing, two members, revocation, restart and asset relocation without Goals coupling", {timeout:120000}, async t=>{
   const directory=await mkdtemp(join(tmpdir(),'molis-continuity-'));
   let host=new MolisWorkLocalHost({homeDirectory:directory,membersWithoutCatalog:"every shipped plugin",completeText:null});
   const projectId='shared-project';
@@ -34,8 +53,9 @@ test("BLIND-25 real Artifact continuity survives pairing, two members, revocatio
   const db=new LocalProjectDatabase(dbPath);
   writeProjectRoot(db.db,projectId,new Date().toISOString());
   installProducers(db.db,{plugin_id:'3fcbfd13-5353-4ea8-8119-111e4bff3529',artifact_types:['io.test.document']});
-  const {artifact} = openProjectVersionStores(db).artifacts.commands.registerVersion({...pinnedArtifact('操作说明'),project_id:projectId,artifact_id:'shared-artifact',version:2,actor_id:'desktop',artifact_type_id:'io.test.document',schema_version:1,
-    producer:{plugin_id:'3fcbfd13-5353-4ea8-8119-111e4bff3529',binding_signature:'original'},content:{kind:'inline',payload:{content:'实际固定成果正文'}},metadata:{title:'操作说明',source_path:'/private/home/never-export'},scope:'team_project',team_share_authorized:true});
+  // A reference to the body the 成果库 keeps in the Host's Home (batch 111-3b), which the Host reads for continuity and the bundle.
+  const {artifact} = await keepLibraryVersion(directory,openProjectVersionStores(db).artifacts,{...pinnedArtifact('操作说明'),project_id:projectId,artifact_id:'shared-artifact',version:2,actor_id:'desktop',artifact_type_id:'io.test.document',schema_version:1,
+    producer:{plugin_id:'3fcbfd13-5353-4ea8-8119-111e4bff3529',binding_signature:'original'},payload:{content:'实际固定成果正文'},metadata:{title:'操作说明',source_path:'/private/home/never-export'},scope:'team_project',team_share_authorized:true});
   db.close();
   const ref=molisWorkHostProjectReference({projectId,databasePath:dbPath});
   let hold:Promise<void>|null=null,entered:()=>void=()=>{};
@@ -48,13 +68,12 @@ test("BLIND-25 real Artifact continuity survives pairing, two members, revocatio
       return client.invoke(c,a,i);
     }})};
   };
-  let storage=openServerDatabase(join(directory,'server'));
-  let identity=new Identity(storage.db),events=new ServerEvents(storage.db),service=new ContinuityService(storage.db,identity,events,factory);
+  let collab=createLocalCollabService({directory:join(directory,'server'),actions:factory});
+  let {identity,events,continuity:service}=collab;
   const owner=identity.createMember('桌面用户');
   const manyRefs=Array.from({length:101},()=>({version_uuid:crypto.randomUUID()}));
   service.registerProject({id:'catalog-only',title:'共享资料',item_ids:[],artifacts:manyRefs},owner.id);
-  const catalog=storage.db.prepare('SELECT scope_json FROM mw_projects WHERE id=?').get('catalog-only');
-  assert.deepEqual(JSON.parse(String(catalog?.scope_json)).artifacts,manyRefs);
+  assert.deepEqual(service.scope('catalog-only').artifacts,manyRefs);
   service.registerProject({id:projectId,title:'设备接续',item_ids:[],artifacts:[{version_uuid:artifact.version_uuid}]},owner.id);
   let running=await startServer({identity,events,continuity:service,port:0});
   const desktop=new Client(()=>running.origin),phone=new Client(()=>running.origin),member=new Client(()=>running.origin),viewer=new Client(()=>running.origin);
@@ -72,9 +91,9 @@ test("BLIND-25 real Artifact continuity survives pairing, two members, revocatio
     assert.equal(first.artifacts[0].version_uuid,artifact.version_uuid);
     assert.match(first.artifacts[0].content,/实际固定成果正文/);
     assert.doesNotMatch(JSON.stringify(first),/never-export|database_path/);
-    await running.close();storage.close();await host.close();
+    await running.close();collab.close();await host.close();
     host=new MolisWorkLocalHost({homeDirectory:directory,membersWithoutCatalog:"every shipped plugin",completeText:null});
-    storage=openServerDatabase(join(directory,'server'));identity=new Identity(storage.db);events=new ServerEvents(storage.db);service=new ContinuityService(storage.db,identity,events,factory);
+    collab=createLocalCollabService({directory:join(directory,'server'),actions:factory});({identity,events,continuity:service}=collab);
     running=await startServer({identity,events,continuity:service,port:0});
     assert.match((await desktop.get(path)).artifacts[0].content,/实际固定成果正文/);
     const invitation=await desktop.post(path+'/invite',{role:'editor'});
@@ -103,57 +122,72 @@ test("BLIND-25 real Artifact continuity survives pairing, two members, revocatio
     await desktop.post('/devices/revoke',{device_id:phoneId});
     assert.equal((await phone.get('/session')).member,null);
     assert.equal((await phone.request('/continuity/api'+path)).status,401);
-    const bundle=await desktop.get(path+'/assets');assert.doesNotMatch(JSON.stringify(bundle),/never-export|database_path/);
+    const bundle=await desktop.get(path+'/assets') as WorkAssetBundle;assert.doesNotMatch(JSON.stringify(bundle),/never-export|database_path/);
+    assert.deepEqual([bundle.format,bundle.version],['molis-work-assets',2]);
     assert.deepEqual(bundle.sections,[]);
-    assert.equal(bundle.artifacts[0].version_uuid,artifact.version_uuid);
-    assert.equal(bundle.artifacts[0].supersedes_version,null);
-    assert.equal(Object.hasOwn(bundle.artifacts[0],"source_supersedes_version"),false);
+    assert.equal(bundle.artifacts[0]!.version_uuid,artifact.version_uuid);
+    assert.deepEqual(bundle.artifacts[0]!.content,{kind:'json',payload:{content:'实际固定成果正文'}});
+    assert.deepEqual([bundle.artifacts[0]!.content_digest,bundle.artifacts[0]!.size_bytes],[artifact.content_digest,artifact.size_bytes]);
+    assert.equal(bundle.artifacts[0]!.supersedes_version,null);
+    assert.equal(Object.hasOwn(bundle.artifacts[0]!,"source_supersedes_version"),false);
     assert.equal(invokedCapabilities.every(id => id === "artifacts.read"), true, "continuity invokes only neutral artifacts.read");
     // D0002-04: exporting a shared version grants no authority to share it in a destination Home.
     await assert.rejects(()=>restoreWorkAssets(bundle,join(directory,'refused-team-device')),{code:'actions.forbidden'});
     assert.ok(!(await readdir(directory)).includes('refused-team-device'));
     // A separate, explicitly personal input exercises permitted local restore; production never rewrites a team's scope.
-    const personalBundle={...bundle,artifacts:bundle.artifacts.map((asset:typeof bundle.artifacts[number])=>({...asset,scope:'personal'}))};
+    const personalBundle={...bundle,artifacts:bundle.artifacts.map(asset=>({...asset,scope:'personal' as const}))};
     const unadopted=await mkdtemp(join(directory,'unadopted-'));
     await writeFile(join(unadopted,'retained.txt'),'retained');
     await assert.rejects(()=>restoreWorkAssets(personalBundle,unadopted),{code:'memory.unavailable'});
     assert.deepEqual(await readdir(unadopted),['retained.txt'],'refused Home has no recovery identity or catalog writes');
     assert.equal(await readFile(join(unadopted,'retained.txt'),'utf8'),'retained');
     const restored=await restoreWorkAssets(personalBundle,join(directory,'new-device'));
-    assert.equal(restored.restored,1);assert.ok(restored.warnings.some(w=>w.includes('3fcbfd13-5353-4ea8-8119-111e4bff3529')));
+    assert.equal(restored.restored,1);
+    assert.deepEqual(restored.warnings.map(w=>w.key),["workbench.work-assets.warning.producer-missing","workbench.work-assets.warning.history-not-migrated"]);
+    assert.deepEqual(restored.warnings[0]!.args,{title:'操作说明',version:2},'a plugin that is not here is not named; its version is');
     const moved=await readRestoredAssets(join(directory,'new-device'),projectId);
     assert.equal(moved.artifacts[0]?.version_uuid,artifact.version_uuid);assert.equal(moved.artifacts[0]?.artifact_id,'shared-artifact');assert.equal(moved.artifacts[0]?.version,2);
-    assert.deepEqual(moved.artifacts[0]?.payload,{content:'实际固定成果正文'});
+    // The body is the 成果库's own in the new project, read as any library-kept body is.
+    assert.deepEqual([moved.artifacts[0]?.content_kind,moved.artifacts[0]?.content_ref,moved.artifacts[0]?.content_digest],
+      ['reference',libraryBodyUuid(restored.project_id,artifact.version_uuid),artifact.content_digest]);
+    assert.deepEqual(await bodies(t,join(directory,'new-device')).json(moved.artifacts[0]!),{content:'实际固定成果正文'});
     await restoreWorkAssets(personalBundle,join(directory,'new-device'));assert.equal((await readRestoredAssets(join(directory,'new-device'),projectId)).artifacts.length,1);
-    const tampered=structuredClone(personalBundle);tampered.artifacts[0].content.payload={content:'tampered'};
-    await assert.rejects(()=>restoreWorkAssets(tampered,join(directory,'bad-device')),/摘要|内容/);
-    const foreign=structuredClone(personalBundle);foreign.artifacts[0].content={kind:'reference',content_ref:'../../private-home',digest:'x',size_bytes:3,available:true};
-    await assert.rejects(()=>restoreWorkAssets(foreign,join(directory,'bad-reference')),/引用/);
-  } finally {await running.close();storage.close();await host.close();await rm(directory,{recursive:true,force:true});}
+    // A body that is not the one its digest records refuses the bundle before anything is created.
+    const tampered=structuredClone(personalBundle) as unknown as {artifacts:Array<{content:{payload:unknown}}>};tampered.artifacts[0]!.content.payload={content:'tampered'};
+    await assert.rejects(()=>restoreWorkAssets(tampered,join(directory,'bad-device')),{ code: "assets.content_mismatch", kind: "invalid", text_key: "workbench.work-assets.error.invalid" });
+    assert.ok(!(await readdir(directory)).includes('bad-device'));
+    // A body that names somewhere else instead of carrying itself is no content the bundle knows.
+    const foreign=structuredClone(personalBundle) as unknown as {artifacts:Array<{content:unknown}>};foreign.artifacts[0]!.content={kind:'reference',content_ref:'../../private-home',digest:'x',size_bytes:3,available:true};
+    await assert.rejects(()=>restoreWorkAssets(foreign,join(directory,'bad-reference')),{ code: "assets.invalid", kind: "invalid", text_key: "workbench.work-assets.error.invalid" });
+    // There is one version of the format: any other is refused.
+    await assert.rejects(()=>restoreWorkAssets({...personalBundle,version:1},join(directory,'old-format')),{ code: "assets.invalid", text_key: "workbench.work-assets.error.invalid" });
+    assert.ok(!(await readdir(directory)).some(name=>name==='bad-reference'||name==='old-format'));
+  } finally {await running.close();collab.close();await host.close();await rm(directory,{recursive:true,force:true});}
 });
 
 test("BLIND-25 Continuity serves artifacts-only projects cleanly and refuses retired Goals progress lookups without invoking Goals actions", async () => {
   const directory = await mkdtemp(join(tmpdir(), "molis-continuity-role-"));
-  const storage = openServerDatabase(join(directory, "server"));
-  const identity = new Identity(storage.db), events = new ServerEvents(storage.db);
+  const invoked: string[] = [];
+  const collab = createLocalCollabService({
+    directory: join(directory, "server"),
+    actions: ({ projectId, memberId, validate, signal }) => ({
+      caller: { actor_id: memberClientId(memberId), project_id: projectId, audience: "mcp", principal: { kind: "mcp_client", client_id: memberClientId(memberId) }, permissions: [], validate_authority: validate, signal },
+      client: fakeActionClient({
+        discover: async () => [],
+        invoke: async (_caller, action) => {
+          invoked.push(action.capability_id);
+          throw new Error(`unexpected action ${action.capability_id}`);
+        },
+      }),
+    }),
+  });
+  const { identity, continuity: service } = collab;
   const longName = "名".repeat(41);
   const owner = identity.createMember(longName);
   assert.equal(owner.display_name, longName);
-  assert.throws(() => identity.createMember("   "), { code: "im.invalid_input" });
+  assert.throws(() => identity.createMember("   "), { code: "im.invalid_input", status: 400, text_key: "workbench.local-collab.error.name-required" });
   const bootstrap = identity.code("bootstrap", owner.id).code;
   const session = identity.connect({ code: bootstrap, display_name: "Owner", device_label: "test" }, { headers: {} } as never, { setHeader() {} } as never, false);
-  const invoked: string[] = [];
-
-  const service = new ContinuityService(storage.db, identity, events, ({ projectId, memberId, validate, signal }) => ({
-    caller: { actor_id: memberClientId(memberId), project_id: projectId, audience: "mcp", principal: { kind: "mcp_client", client_id: memberClientId(memberId) }, permissions: [], validate_authority: validate, signal },
-    client: fakeActionClient({
-      discover: async () => [],
-      invoke: async (_caller, action) => {
-        invoked.push(action.capability_id);
-        throw new Error(`unexpected action ${action.capability_id}`);
-      },
-    }),
-  }));
 
   try {
     // 1. Artifacts-only project without Goals works cleanly.
@@ -174,50 +208,144 @@ test("BLIND-25 Continuity serves artifacts-only projects cleanly and refuses ret
     }), { code: "im.continuity.progress_unavailable" });
     assert.deepEqual(invoked, [], "no Goals-coupled states.read/progress.receipt/progress.record action is ever invoked");
   } finally {
-    storage.close();
+    collab.close();
     await rm(directory, { recursive: true, force: true });
   }
 });
 
-test("a version its plugin keeps itself is shared and exported with its content, and one whose content cannot be read is not shared", async t => {
-  const directory = await mkdtemp(join(tmpdir(), "molis-continuity-kept-"));
-  const storage = openServerDatabase(join(directory, "server"));
-  t.after(async () => { storage.close(); await rm(directory, { recursive: true, force: true }); });
-  const identity = new Identity(storage.db), version_uuid = randomUUID(), body = { text: "插件自己保存的正文" };
-  const owner = identity.createMember("桌面用户");
+const KEEPER = "3fcbfd13-5353-4ea8-8119-111e4bff3529";
+
+/** What `artifacts.read` answers for a version its plugin keeps itself: the index row, without content until it is asked for. */
+function keptRow(version_uuid: string, more: Partial<ArtifactVersionRecord>): ArtifactVersionRecord {
+  return { version_uuid, project_id: "kept", artifact_id: `line-${version_uuid}`, version: 1, title: "方案", artifact_type_id: "io.test.document", schema_version: 1,
+    owner_actor_id: "desktop", producer_plugin_id: KEEPER, producer_binding_signature: "original", content_kind: "reference", content_ref: version_uuid,
+    content_digest: "", size_bytes: 0, payload: null, metadata: {}, scope: "personal", origin: { kind: "pinned", subject: { kind: "doc", id: "d-1" }, revision: "1" },
+    media_type: "application/json", trace: [], availability: "available", lifecycle_state: "active", supersedes_version: null, unavailable_reason: null,
+    created_by: "desktop", created_at: "2026-12-18T00:00:00.000Z", archived_at: null, archived_by: null, ...more };
+}
+
+/**
+ * A collaboration server whose project shares `rows`, with an `artifacts.read` that answers each as the 成果库 does: the row, its JSON body when
+ * content is asked for, and for a bundle (`bytes_up_to`) the bytes of a body that is not JSON, or how many bytes it holds back.
+ */
+function sharing(t: TestContext, directory: string, rows: ReadonlyArray<{ row: ArtifactVersionRecord; json?: unknown; bytes?: Uint8Array }>) {
+  const asked: Array<{ with_content?: boolean; bytes_up_to?: number }> = [];
+  const collab = createLocalCollabService({
+    directory: join(directory, "server"),
+    actions: ({ projectId, memberId, validate, signal }) => ({
+      caller: { actor_id: memberClientId(memberId), project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" },
+        permissions: ["artifacts:read"], validate_authority: validate, signal },
+      client: fakeActionClient({
+        discover: async () => [],
+        invoke: async (_caller, action, input) => {
+          assert.equal(action.capability_id, "artifacts.read");
+          const read = input as { reference: { version_uuid: string }; with_content?: boolean; bytes_up_to?: number };
+          asked.push({ with_content: read.with_content, bytes_up_to: read.bytes_up_to });
+          const shared = rows.find(entry => entry.row.version_uuid === read.reference.version_uuid)!;
+          if (read.bytes_up_to !== undefined && shared.row.size_bytes > read.bytes_up_to) return { selected: shared.row, withheld_bytes: shared.row.size_bytes } as never;
+          const selected = read.with_content && shared.json !== undefined ? { ...shared.row, payload: shared.json } : shared.row;
+          return { selected, ...read.bytes_up_to !== undefined && shared.bytes ? { content_base64: Buffer.from(shared.bytes).toString("base64") } : {} } as never;
+        },
+      }),
+    }),
+  });
+  t.after(() => collab.close());
+  const { identity, continuity: service } = collab, owner = identity.createMember("桌面用户");
   const session = identity.connect({ code: identity.code("bootstrap", owner.id).code, display_name: "桌面用户", device_label: "桌面" },
     { headers: {} } as never, { setHeader() {} } as never, false);
-  // What `artifacts.read` answers for such a version: the index row without content, the content only when it is asked for.
-  const row = { version_uuid, artifact_id: "kept-line", version: 1, title: "方案", artifact_type_id: "io.test.document", schema_version: 1, owner_actor_id: "desktop",
-    producer_plugin_id: "3fcbfd13-5353-4ea8-8119-111e4bff3529", producer_binding_signature: "original", content_kind: "reference", content_ref: version_uuid,
-    content_digest: artifactContentDigest(canonicalArtifactJson(body)), size_bytes: Buffer.byteLength(canonicalArtifactJson(body)), payload: null, metadata: {}, scope: "personal", origin: { kind: "imported", file_name: "方案.md" },
-    media_type: "application/json", availability: "available", lifecycle_state: "active", supersedes_version: null };
+  service.registerProject({ id: "kept", title: "自存成果", item_ids: [], artifacts: rows.map(entry => ({ version_uuid: entry.row.version_uuid })) }, owner.id);
+  return { service, session, asked };
+}
+
+/** A fake picture: bytes that are not JSON, as an owner keeps them. */
+const PICTURE = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4, 5]);
+const sha256 = (bytes: Uint8Array) => `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
+
+test("a version its plugin keeps itself is shared and exported with its content, and one whose content cannot be read is not shared", async t => {
+  const directory = await mkdtemp(join(tmpdir(), "molis-continuity-kept-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const version_uuid = randomUUID(), body = { text: "插件自己保存的正文" };
+  const row = keptRow(version_uuid, { content_digest: artifactContentDigest(canonicalArtifactJson(body)), size_bytes: Buffer.byteLength(canonicalArtifactJson(body)) });
   let readable = true;
-  const service = new ContinuityService(storage.db, identity, new ServerEvents(storage.db), ({ projectId, memberId, validate, signal }) => ({
-    caller: { actor_id: memberClientId(memberId), project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" },
-      permissions: ["artifacts:read"], validate_authority: validate, signal },
-    client: fakeActionClient({
-      discover: async () => [],
-      invoke: async (_caller, action, input) => {
-        assert.equal(action.capability_id, "artifacts.read");
-        const asked = input as { reference: { version_uuid: string }; with_content?: boolean };
-        assert.deepEqual(asked.reference, { version_uuid });
-        if (!readable) throw new ActionError("actions.subject_unavailable", "这一版暂时读不到");
-        return { selected: asked.with_content ? { ...row, payload: body } : row } as never;
-      },
-    }),
-  }));
-  service.registerProject({ id: "kept", title: "自存成果", item_ids: [], artifacts: [{ version_uuid }] }, owner.id);
+  const { service, session, asked } = sharing(t, directory, [{ row, get json() { if (!readable) throw new ActionError("actions.subject_unavailable", "Version unreadable for now", { text_key: "workbench.artifacts.error.version-unavailable" }); return body; } }]);
   assert.deepEqual(JSON.parse((await service.read(session, "kept")).artifacts[0]!.content), body);
   const bundle = await service.assets(session, "kept");
-  assert.deepEqual(bundle.artifacts[0]?.content, { kind: "inline", payload: body });
+  assert.deepEqual(bundle.artifacts[0]?.content, { kind: "json", payload: body });
+  assert.deepEqual(asked.at(-1), { with_content: true, bytes_up_to: WORK_ASSET_VERSION_MAX_BYTES }, "a version may bring up to the per-version limit");
   assert.equal(bundle.artifacts[0]?.version_uuid, version_uuid);
   assert.deepEqual(bundle.dependencies.map(item => item.credential_required), [false]);
   // The exported package holds the content itself, so another device restores the same version without the plugin that kept it.
-  await restoreWorkAssets(bundle, join(directory, "restored"));
-  const [restored] = (await readRestoredAssets(join(directory, "restored"), "kept")).artifacts;
-  assert.deepEqual([restored?.version_uuid, restored?.payload, restored?.content_kind], [version_uuid, body, "inline"]);
+  const home = join(directory, "restored"), result = await restoreWorkAssets(bundle, home);
+  const [restored] = (await readRestoredAssets(home, "kept")).artifacts;
+  assert.deepEqual([restored?.version_uuid, restored?.content_kind, restored?.content_ref, restored?.producer_plugin_id],
+    [version_uuid, "reference", libraryBodyUuid(result.project_id, version_uuid), KEEPER]);
+  assert.deepEqual(await bodies(t, home).json(restored!), body);
   readable = false;
   await assert.rejects(() => service.read(session, "kept"), { code: "actions.subject_unavailable" });
   await assert.rejects(() => service.assets(session, "kept"), { code: "actions.subject_unavailable" });
+});
+
+test("an owner-kept picture is exported with its bytes and restores as the 成果库's own body of those bytes, readable, its producer kept though it is not installed there", async t => {
+  const directory = await mkdtemp(join(tmpdir(), "molis-continuity-picture-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const version_uuid = randomUUID();
+  const row = keptRow(version_uuid, { title: "封面", media_type: "image/png", content_digest: sha256(PICTURE), size_bytes: PICTURE.byteLength });
+  const { service, session } = sharing(t, directory, [{ row, bytes: PICTURE }]);
+  const bundle = await service.assets(session, "kept");
+  assert.deepEqual(bundle.artifacts[0]?.content, { kind: "bytes", data_base64: Buffer.from(PICTURE).toString("base64") });
+  assert.deepEqual([bundle.artifacts[0]?.media_type, bundle.artifacts[0]?.content_digest], ["image/png", sha256(PICTURE)]);
+  const home = join(directory, "restored"), result = await restoreWorkAssets(bundle, home);
+  // The producer is not installed in the new project: the row and its bytes are kept, and the person is told.
+  assert.deepEqual(result.warnings.map(warning => warning.key), ["workbench.work-assets.warning.producer-missing", "workbench.work-assets.warning.history-not-migrated"]);
+  const [restored] = (await readRestoredAssets(home, "kept")).artifacts;
+  assert.deepEqual([restored?.producer_plugin_id, restored?.media_type, restored?.content_digest, restored?.availability], [KEEPER, "image/png", sha256(PICTURE), "available"]);
+  const kept = openAssetBlobStore(home).record(restored!.content_ref!);
+  assert.deepEqual([kept?.owner, kept?.partition_id, kept?.object_id, kept?.media_type], [ARTIFACTS_PLUGIN_ID, result.project_id, restored?.artifact_id, "image/png"]);
+  assert.equal(openAssetBlobStore(home).record(version_uuid), null, "nothing is kept under the producer's own version, as its store would keep it");
+  const handle = bodies(t, home).open(restored!);
+  assert.equal(handle.info.media_type, "image/png");
+  assert.deepEqual(new Uint8Array(await handle.bytes()), PICTURE);
+});
+
+test("restoring the same bundle again is the same write: the same project, rows and bodies, nothing added", async t => {
+  const directory = await mkdtemp(join(tmpdir(), "molis-continuity-retry-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const json = { text: "再来一次" }, picture = keptRow(randomUUID(), { media_type: "image/png", content_digest: sha256(PICTURE), size_bytes: PICTURE.byteLength });
+  const document = keptRow(randomUUID(), { content_digest: artifactContentDigest(canonicalArtifactJson(json)), size_bytes: Buffer.byteLength(canonicalArtifactJson(json)) });
+  const { service, session } = sharing(t, directory, [{ row: picture, bytes: PICTURE }, { row: document, json }]);
+  const bundle = await service.assets(session, "kept"), home = join(directory, "restored");
+  const first = await restoreWorkAssets(bundle, home), before = await readRestoredAssets(home, "kept");
+  const kept = () => before.artifacts.map(row => openAssetBlobStore(home).record(row.content_ref!));
+  const assets = kept();
+  const again = await restoreWorkAssets(bundle, home);
+  assert.deepEqual([again.project_id, again.restored], [first.project_id, 2]);
+  assert.deepEqual(await readRestoredAssets(home, "kept"), before);
+  assert.deepEqual(kept(), assets, "the bodies are the ones kept the first time");
+  assert.deepEqual(openAssetBlobStore(home).bytesByOwner().map(row => ({ ...row })), [{ partition_id: first.project_id, owner: ARTIFACTS_PLUGIN_ID, bytes: PICTURE.byteLength + document.size_bytes }]);
+});
+
+test("a version over the per-version limit, and one that no longer fits in the bundle, are exported without their body and say why; the restore keeps them unavailable and says which", async t => {
+  const directory = await mkdtemp(join(tmpdir(), "molis-continuity-limits-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const MiB = 1024 * 1024, json = { text: "放得下" };
+  // The sizes are what the rows record; the 成果库 holds back what does not fit before reading a byte of it.
+  const tooLarge = keptRow(randomUUID(), { title: "超大", media_type: "video/mp4", size_bytes: WORK_ASSET_VERSION_MAX_BYTES + 1, content_digest: sha256(PICTURE) });
+  const fillers = [1, 2].map(n => keptRow(randomUUID(), { title: `大件 ${n}`, media_type: "image/png", size_bytes: 90 * MiB, content_digest: sha256(PICTURE) }));
+  const full = keptRow(randomUUID(), { title: "放不下", media_type: "image/png", size_bytes: 90 * MiB, content_digest: sha256(PICTURE) });
+  const small = keptRow(randomUUID(), { title: "小件", content_digest: artifactContentDigest(canonicalArtifactJson(json)), size_bytes: Buffer.byteLength(canonicalArtifactJson(json)) });
+  const { service, session, asked } = sharing(t, directory, [{ row: tooLarge }, ...fillers.map(row => ({ row, bytes: PICTURE })), { row: full }, { row: small, json }]);
+  const bundle = await service.assets(session, "kept");
+  assert.deepEqual(bundle.artifacts.map(entry => entry.content.kind === "unavailable" ? entry.content.reason : entry.content.kind), ["too_large", "bytes", "bytes", "bundle_full", "json"]);
+  assert.deepEqual(asked.map(read => read.bytes_up_to), [WORK_ASSET_VERSION_MAX_BYTES, WORK_ASSET_VERSION_MAX_BYTES, WORK_ASSET_VERSION_MAX_BYTES,
+    WORK_ASSET_BUNDLE_MAX_BYTES - 180 * MiB, WORK_ASSET_BUNDLE_MAX_BYTES - 180 * MiB], "each read may bring what the bundle has left, up to the per-version limit");
+  assert.deepEqual(bundle.dependencies.map(item => item.credential_required), [false, false, false, false, false], "a body left out for its size needs no source");
+  // Restore what was left out with the one that fits; the left-out ones keep their rows, unavailable, and the person is told why.
+  const home = join(directory, "restored");
+  const result = await restoreWorkAssets({ ...bundle, artifacts: bundle.artifacts.filter(entry => entry.content.kind !== "bytes") }, home);
+  assert.deepEqual(result.warnings.filter(warning => warning.key.startsWith("workbench.work-assets.warning.left-")), [
+    { key: "workbench.work-assets.warning.left-too-large", args: { title: "超大", version: 1, limit: 96 } },
+    { key: "workbench.work-assets.warning.left-bundle-full", args: { title: "放不下", version: 1, limit: 256 } }]);
+  const rows = (await readRestoredAssets(home, "kept")).artifacts;
+  assert.deepEqual(rows.map(row => [row.title, row.availability, row.content_ref?.startsWith("unavailable://")]).sort(),
+    [["小件", "available", false], ["放不下", "unavailable", true], ["超大", "unavailable", true]]);
 });

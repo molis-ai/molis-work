@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ActionError, actionReachesAudience, bindActionClient, findSubjectReader, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ActionService } from "@molis-ai/molis-work-kernel";
+import type { ShelfJobFailure } from "@molis-ai/molis-work-module-shelf/contract";
 import { createExtractablePdf, isShelfFailure } from "@molis-ai/molis-work-module-shelf";
 import { SHELF_ACTIONS, SHELF_ACTION_PERMISSIONS, SHELF_PROJECT_ACTIONS, SHELF_RUNTIME_ACTIONS, shelfActions as a } from "@molis-ai/molis-work-module-shelf/surface";
 import { createActionMcpPorts, handleMcpMessage } from "@molis-ai/molis-work-app-mcp";
@@ -73,7 +74,7 @@ test("C-03: Shelf checks the current caller on both item reads and search, inclu
     { parent_action: { provider_id: "system.search", capability_id: "search.open" }, enclosing_plugins: [plugin] },
     { parent_action: { provider_id: "system.search", capability_id: "search.open" }, delegated_by: { plugin_uuid: plugin } },
     { parent_action: { provider_id: "system.search", capability_id: "search.open" }, calling_plugin_uuid: plugin },
-    { parent_action: { provider_id: "system.search", capability_id: "search.open" }, scene_binding: { scene_id: "scene-1", role: "member" } },
+    { parent_action: { provider_id: "system.search", capability_id: "search.open" }, judgment_use: { use_id: "use-1" } },
     { enclosing_plugins: [plugin] },
     { audience: "agent" as const },
     { principal: { kind: "plugin" as const, plugin_uuid: plugin } },
@@ -118,7 +119,7 @@ test("SYS-15-F1 the personal Shelf runs in Home Runtime; clipboard, settings and
     assert.deepEqual(preferences.map(row => row.capability_id).sort(), ["shelf.preferences.read", "shelf.preferences.write"]);
     for (const action of preferences) {
       await assert.rejects(client.invoke({ ...user, audience: "agent" }, action, { keys: ["shelf.hotkeys"] }), { code: "actions.forbidden" });
-      await assert.rejects(client.invoke({ ...user, scene_binding: { scene_id: "s1", binding_id: "b1" } }, action, { keys: ["shelf.hotkeys"] }), { code: "actions.forbidden" });
+      await assert.rejects(client.invoke({ ...user, judgment_use: { use_id: "s1" } }, action, { keys: ["shelf.hotkeys"] }), { code: "actions.forbidden" });
       await assert.rejects(client.invoke({ ...user, plugin_install_id: "system.shelf" }, action, { keys: ["shelf.hotkeys"] }), { code: "actions.forbidden" });
       // Even when the delegating/calling plugin is system.shelf itself (which owns the home grants), isDirectHuman rejects delegation and plugin principals.
       await assert.rejects(client.invoke({ ...user, delegated_by: "system.shelf" }, action, { keys: ["shelf.hotkeys"] }), { code: "actions.forbidden" });
@@ -224,7 +225,7 @@ test("SYS-15-F1 the personal Shelf runs in Home Runtime; clipboard, settings and
     await agent.invoke(a.edit, { item_id: item.item_id, text: "会议纪要：周五前定稿" });
 
     // Without a configured model the automatic action refuses before creating a job, with the platform's word for it (as Jelly, Todo, Form and Dataset do).
-    await assert.rejects(bound.invoke(a.generate, { recipe: "summarize", item_id: item.item_id }), { code: "actions.connection_required" });
+    await assert.rejects(bound.invoke(a.generate, { recipe: "summarize", item_id: item.item_id }), { code: "actions.model_required", text_key: "common.error.model-required", recovery: "open_model_settings" });
     await bound.invoke(a.hide, { item_id: item.item_id });
     assert.ok(!(await bound.invoke(a.list, {})).materials.some(row => row.item_id === item.item_id));
 
@@ -347,7 +348,11 @@ for (const mode of ["source", "model", "shortcut"] as const) {
 }
 
 // A failure always leaves its row: the step's own timeout or a model failure closes the job as failed, with the reason filed beside it.
-for (const [label, failure] of [["timeout", () => new ActionError("actions.timeout", "模型调用超时")], ["model", () => new Error("模型不可用")]] as const) {
+for (const [label, failure, reason] of [
+  ["timeout", () => new ActionError("actions.timeout", "Test inference timed out", { text_key: "common.error.timeout" }),
+    { code: "actions.timeout", text_key: "common.error.timeout" }],
+  ["model", () => new Error("Test model failed"), { code: "shelf.job_failed", text_key: "shelf.panes.the-job-failed" }],
+] as const) {
   test(`Shelf records a ${label} failure as a failed job with its reason`, async () => {
     const home = await mkdtemp(join(tmpdir(), "shelf-failed-"));
     const store = openTestShelfStore(home, {}, shelfTestAi(async () => { throw failure(); }));
@@ -355,13 +360,13 @@ for (const [label, failure] of [["timeout", () => new ActionError("actions.timeo
       const item = await store.admit({ filename: "材料.md", bytes: Buffer.from("原材料") });
       await assert.rejects(store.runJob({ recipe: "summarize", item_id: item.item_id }), { code: "shelf.job_failed" });
       const catalog = JSON.parse(readFileSync(join(store.root, "catalog.json"), "utf8")) as {
-        jobs: Array<{ status: string; error: string | null }>; items: Array<{ group: string; status?: string; failure_reason?: string | null; source_item_ids?: string[] }> };
+        jobs: Array<{ status: string; error: ShelfJobFailure | null }>; items: Array<{ group: string; status?: string; failure_reason?: ShelfJobFailure | null; source_item_ids?: string[] }> };
       assert.equal(catalog.jobs[0]!.status, "failed");
-      assert.ok(catalog.jobs[0]!.error);
+      assert.deepEqual(catalog.jobs[0]!.error, reason);
       const filed = catalog.items.filter(row => row.group === "result");
       assert.equal(filed.length, 1);
       assert.equal(filed[0]!.status, "failed");
-      assert.equal(filed[0]!.failure_reason, catalog.jobs[0]!.error);
+      assert.deepEqual(filed[0]!.failure_reason, reason);
       assert.deepEqual(filed[0]!.source_item_ids, [item.item_id]);
     } finally {
       await rm(home, { recursive: true, force: true });
@@ -396,7 +401,7 @@ test("F-modules-server-19 recordFailure preserves cancelled status under concurr
         (error: unknown) => isShelfFailure(error) && error.code === "shelf.cancelled",
       );
       assert.equal(simulated, true, "concurrent cancel happened right before recordFailure");
-      const catalog = JSON.parse(readFileSync(join(store.root, "catalog.json"), "utf8")) as { jobs: Array<{ status: string; error: string | null }> };
+      const catalog = JSON.parse(readFileSync(join(store.root, "catalog.json"), "utf8")) as { jobs: Array<{ status: string; error: ShelfJobFailure | null }> };
       assert.equal(catalog.jobs[0]!.status, "cancelled");
       assert.equal(catalog.jobs[0]!.error, null);
       assert.equal((await store.snapshot()).results.length, 0);
@@ -424,10 +429,10 @@ test("C-09 ShelfJobs checks authority before stageJob and cancelJob and leaves n
   await assert.rejects(
     store.runJob({ recipe: "summarize", item_id: doc.item_id }, {
       beforeEffect: async () => {
-        if (revoked) throw new ActionError("actions.forbidden", "revoked before stage");
+        if (revoked) throw new ActionError("actions.forbidden", "revoked before stage", { text_key: "" });
       },
       assertCurrent: () => {
-        if (revoked) throw new ActionError("actions.forbidden", "revoked before stage");
+        if (revoked) throw new ActionError("actions.forbidden", "revoked before stage", { text_key: "" });
       },
     }),
     { code: "actions.forbidden" },
@@ -449,11 +454,92 @@ test("C-09 ShelfJobs checks authority before stageJob and cancelJob and leaves n
   const runningJob = (await store2.snapshot()).running_jobs[0]!;
   await assert.rejects(
     store2.cancelJob(runningJob.job_id, {
-      assertCurrent: () => { throw new ActionError("actions.forbidden", "revoked before cancel"); },
+      assertCurrent: () => { throw new ActionError("actions.forbidden", "revoked before cancel", { text_key: "" }); },
     }),
     { code: "actions.forbidden" },
   );
   assert.equal((await store2.snapshot()).running_jobs[0]?.status, "running", "revoked cancel must leave job running");
   release.resolve();
   assert.equal((await running).job.status, "succeeded");
+});
+
+test("PR-26 / P0-30 C-03: shelf.items.admit text preserves sensitive flag and flags credential titles; admitFolder marks nested .gnupg sensitive", async t => {
+  const home = await mkdtemp(join(tmpdir(), "shelf-pr26-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const store = openTestShelfStore(home);
+  const service = new ActionService();
+  t.after(service.registerProvider(shelfStoreProvider(() => store)));
+  const person: ActionCallContext = {
+    actor_id: "owner", project_id: null, audience: "user",
+    principal: { kind: "human", entry: "workbench" }, permissions: SHELF_ACTION_PERMISSIONS,
+  };
+  const client = bindActionClient(service, () => person);
+
+  const byFlag = (await client.invoke(a.admit, { text: "TOKEN=abc", title: "notes", sensitive: true })).item;
+  assert.equal(byFlag.sensitive, true);
+  assert.equal(byFlag.preview_text, null);
+
+  const byTitle = (await client.invoke(a.admit, { text: "TOKEN=def", title: ".env" })).item;
+  assert.equal(byTitle.sensitive, true);
+  assert.equal(byTitle.preview_text, null);
+
+  const folder = await store.admitFolder({
+    name: "backup-bundle",
+    entries: [{ relative: "backup/.gnupg/secring.gpg", bytes: Buffer.from("secret-ring") }],
+  });
+  assert.equal(folder.sensitive, true);
+  assert.equal(folder.preview_text, null);
+
+  // An entry of several segments can start at the folder's own name.
+  const config = await store.admitFolder({ name: ".config", entries: [{ relative: "gcloud/access_tokens.db", bytes: Buffer.from("token") }] });
+  assert.equal(config.sensitive, true);
+  const notes = await store.admitFolder({ name: ".config", entries: [{ relative: "gcloud-notes.md", bytes: Buffer.from("notes") }] });
+  assert.equal(notes.sensitive, undefined);
+});
+
+test("PR-27 / P0-28: shelf job read and cancel routes declare permissions and authorize before touching tracked jobs", async t => {
+  const { shelfManifest, createShelfRouteHandlers, ShelfRouteJobRegistry } = await import("@molis-ai/molis-work-module-shelf/surface");
+  const readRoute = shelfManifest.routes?.find(route => route.route_id === "shelf.job.read");
+  const cancelRoute = shelfManifest.routes?.find(route => route.route_id === "shelf.job.cancel");
+  assert.equal(readRoute?.permission, "shelf:read");
+  assert.equal(cancelRoute?.permission, "shelf:write");
+
+  const jobs = new ShelfRouteJobRegistry();
+  t.after(() => jobs.close());
+  const started = jobs.start(() => new Promise(() => {}));
+  let allow = false;
+  const invoked: string[] = [];
+  const handlers = createShelfRouteHandlers({
+    jobs,
+    actions: {
+      discoverOne: async () => undefined,
+      discover: async () => [],
+      invoke: async (definition) => {
+        invoked.push(definition.capability_id);
+        if (!allow) throw new ActionError("actions.forbidden", "permission denied", { text_key: "common.error.forbidden" });
+        if (definition.capability_id === a.snapshot.capability_id) {
+          return { materials: [], results: [], running_jobs: [], clipboard: [], settings: {} } as never;
+        }
+        throw new ActionError("shelf.item_not_found", "job missing", { text_key: "common.error.not-found" });
+      },
+    },
+  });
+
+  await assert.rejects(
+    async () => handlers["shelf.job.read"]!({ params: { job_id: started.job_id }, request: { method: "GET", pathname: `/jobs/${started.job_id}`, query: new URLSearchParams(), body: {} } }),
+    { code: "actions.forbidden" },
+  );
+  await assert.rejects(
+    async () => handlers["shelf.job.cancel"]!({ params: { job_id: started.job_id }, request: { method: "POST", pathname: `/jobs/${started.job_id}/cancel`, query: new URLSearchParams(), body: {} } }),
+    { code: "actions.forbidden" },
+  );
+  assert.equal(jobs.read(started.job_id)?.status, "running", "denied cancel must leave tracked job running");
+  assert.deepEqual(invoked, [a.snapshot.capability_id, a.cancelJob.capability_id]);
+
+  allow = true;
+  const readOk = await handlers["shelf.job.read"]!({ params: { job_id: started.job_id }, request: { method: "GET", pathname: `/jobs/${started.job_id}`, query: new URLSearchParams(), body: {} } });
+  assert.equal(readOk.status, 200);
+  const cancelOk = await handlers["shelf.job.cancel"]!({ params: { job_id: started.job_id }, request: { method: "POST", pathname: `/jobs/${started.job_id}/cancel`, query: new URLSearchParams(), body: {} } });
+  assert.equal(cancelOk.status, 200);
+  assert.equal(jobs.read(started.job_id)?.status, "cancelled");
 });

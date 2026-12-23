@@ -1,14 +1,15 @@
+import { HISTORY_DIGEST_RATIO, type HistoryDigestReason } from "../history-digest.js";
 import type { CodingSessionUsage as UsageTotal } from "../session-window.js";
 import { format, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { errorMessage } from "./dom.js";
-import type { PagePorts } from "./types.js";
+import { createElement as el } from "@molis-ai/molis-work-plugin-sdk/browser";
+import type { PagePorts } from "./dom.js";
 
 /** What the session read says about spending (src/usage.ts, routes-sessions.ts write it). */
 export interface UsageData {
   readonly run_count: number;
   readonly usage_total?: UsageTotal | null;
   readonly budget?: { readonly tokens: number } | null;
-  readonly next_history?: { readonly history: string; readonly reason?: string };
+  readonly next_history?: { readonly history: string; readonly reason?: HistoryDigestReason };
   readonly compact_requested?: boolean;
 }
 
@@ -29,12 +30,6 @@ interface MeterView { readonly data: UsageData; readonly run: MeterRun | null | 
 
 const RING = 2 * Math.PI * 8;
 
-const el = <Tag extends keyof HTMLElementTagNameMap>(tag: Tag, cls?: string, text?: string): HTMLElementTagNameMap[Tag] => {
-  const node = document.createElement(tag);
-  if (cls) node.className = cls;
-  if (text !== undefined) node.textContent = text;
-  return node;
-};
 const n = (value: unknown) => format.number(Number(value));
 const short = (value: number) => format.number(value, "compact");
 
@@ -65,7 +60,7 @@ function drawContext({ ports, panel }: PanelParts, { data, run }: MeterView) {
     const bar = el("div", "coding-meter-bar"), level = el("span");
     level.style.width = (context.share === null ? 0 : Math.min(100, context.share * 100)) + "%";
     bar.append(level);
-    bar.dataset.tone = (context.share ?? 0) >= 0.85 ? "attention" : (context.share ?? 0) >= 0.6 ? "notice" : "";
+    bar.dataset.tone = (context.share ?? 0) >= 0.85 ? "attention" : data.next_history?.history === "digest" ? "notice" : "";
     const count = n(context.used) + (context.windowTokens ? " / " + n(context.windowTokens) : "");
     const figure = uiText.text(context.coverage === "reported" ? "coding.meter.tokens" : "coding.meter.about", { amount: count })
       + (context.share === null ? "" : " · " + Math.round(context.share * 100) + "%");
@@ -75,7 +70,12 @@ function drawContext({ ports, panel }: PanelParts, { data, run }: MeterView) {
     box.append(el("p", "coding-meter-figure", figure), bar, el("p", "coding-meter-note", context.windowTokens ? source : uiText.text("coding.meter.no-window", { source })));
   }
   const next = data.next_history || { history: "session", reason: undefined };
-  box.append(el("p", "", next.history === "digest" ? uiText.text("coding.meter.next-digest", { reason: next.reason ?? "" }) : uiText.text("coding.meter.next-full")));
+  const reasonText = next.reason?.code === "requested" ? uiText.text("coding.meter.next-reason.requested")
+    : next.reason?.code === "compaction-failed" ? uiText.text("coding.meter.next-reason.compaction-failed")
+    : next.reason?.code === "context-budget-exceeded" ? uiText.text("coding.meter.next-reason.context-budget-exceeded")
+    : next.reason?.code === "context-ratio" ? uiText.text("coding.meter.next-reason.context-ratio", { percent: next.reason.percent })
+    : "";
+  box.append(el("p", "", next.history === "digest" ? uiText.text("coding.meter.next-digest", { reason: reasonText }) : uiText.text("coding.meter.next-full", { percent: HISTORY_DIGEST_RATIO * 100 })));
   if (!data.run_count) return;
   const compact = el("button", "mw-btn mw-btn--ghost", data.compact_requested ? uiText.text("coding.meter.compact-cancel") : uiText.text("coding.meter.compact"));
   compact.type = "button";
@@ -87,12 +87,24 @@ function drawContext({ ports, panel }: PanelParts, { data, run }: MeterView) {
       status(data.compact_requested ? uiText.text("coding.meter.compact-cancelled") : uiText.text("coding.meter.compact-set"));
     } catch (error) {
       if (!lifetime.alive) return;
-      status(errorMessage(error), true);
+      status({ error });
     } finally {
       compact.disabled = false;
     }
   });
   box.append(compact);
+}
+
+const QUALIFIERS = { partial: "coding.usage-line.partial", estimated: "coding.usage-line.estimated", "partial-estimated": "coding.usage-line.partial-estimated" } as const;
+
+/** How much of the person's budget is used, as far as the usage was recorded; with no budget, what one would count. */
+function budgetLine(data: UsageData): string {
+  const { budget, usage_total: total } = data;
+  if (!budget) return uiText.text("coding.meter.budget-how");
+  const sources = total ? [total.coverage.input, total.coverage.output] : data.run_count ? ["unknown" as const] : [], spent = spentOf(data), limit = short(budget.tokens);
+  if (sources.includes("unknown")) return uiText.text("coding.meter.budget-unknown", { budget: limit });
+  const doubt = (["partial-estimated", "partial", "estimated"] as const).find(source => sources.includes(source));
+  return uiText.text("coding.meter.budget-used", { spent: short(spent), budget: limit, qualifier: doubt ? uiText.text(QUALIFIERS[doubt]) : "", percent: Math.round(spent / budget.tokens * 100) });
 }
 
 /** What the session has used, as a list. */
@@ -101,11 +113,10 @@ function drawUsage({ panel }: PanelParts, total: UsageTotal) {
   const row = (key: string, value: string) => list.append(el("dt", "", key), el("dd", "", value));
   row(uiText.text("coding.meter.rounds"), n(total.rounds));
   const labels = { input: "coding.usage-line.input", output: "coding.usage-line.output", cached_input: "coding.usage-line.cached_input" };
-  const qualifiers = { partial: "coding.usage-line.partial", estimated: "coding.usage-line.estimated", "partial-estimated": "coding.usage-line.partial-estimated" };
   for (const key of ["input", "output", "cached_input"] as const) {
     const source = total.coverage[key], value = total.tokens[key];
     const amount = source === "unknown" || value === undefined ? uiText.text("coding.usage-line.unknown", { label: "" }).trim()
-      : n(value) + " tokens" + (source === "reported" ? "" : uiText.text(qualifiers[source]));
+      : n(value) + " tokens" + (source === "reported" ? "" : uiText.text(QUALIFIERS[source]));
     row(uiText.text(labels[key]), amount);
   }
   if (total.digests) row(uiText.text("coding.meter.digests"), uiText.text("coding.meter.digests-value", { calls: total.digests.calls, tokens: n(total.digests.tokens.input + total.digests.tokens.output) }));
@@ -118,7 +129,7 @@ function drawUsage({ panel }: PanelParts, total: UsageTotal) {
 /** The line the person sets for the session, and how much of it is spent. */
 function drawBudget({ ports, panel, budgetSaved, setBudgetDirty }: PanelParts, data: UsageData) {
   const { lifetime, api, current, status, refresh } = ports;
-  const budget = data.budget, spent = spentOf(data);
+  const budget = data.budget;
   const limit = section(panel, uiText.text("coding.meter.budget")), form = el("form", "coding-meter-budget"), input = el("input", "mw-input"), save = el("button", "mw-btn mw-btn--secondary", uiText.text("coding.meter.save"));
   input.type = "number";
   input.min = "0.0001";
@@ -147,13 +158,12 @@ function drawBudget({ ports, panel, budgetSaved, setBudgetDirty }: PanelParts, d
       await refresh();
     } catch (error) {
       if (!lifetime.alive) return;
-      status(errorMessage(error), true);
+      status({ error });
     } finally {
       save.disabled = false;
     }
   });
-  const used = budget ? uiText.text("coding.meter.budget-used", { spent: short(spent), budget: short(budget.tokens), percent: Math.round(spent / budget.tokens * 100) }) : uiText.text("coding.meter.budget-how");
-  limit.append(form, el("p", "coding-meter-note", used));
+  limit.append(form, el("p", "coding-meter-note", budgetLine(data)));
 }
 
 /**
@@ -200,10 +210,7 @@ export function usageMeter(ports: UsageMeterPorts): UsageMeter {
       drawUsage({ ...parts, panel: summaryBox }, view.data.usage_total);
       if (!force && (budgetActive || budgetDirty) && budgetBox.childElementCount > 0) {
         const note = budgetBox.querySelector<HTMLElement>(".coding-meter-note");
-        if (note) {
-          const budget = view.data.budget, spent = spentOf(view.data);
-          note.textContent = budget ? uiText.text("coding.meter.budget-used", { spent: short(spent), budget: short(budget.tokens), percent: Math.round(spent / budget.tokens * 100) }) : uiText.text("coding.meter.budget-how");
-        }
+        if (note) note.textContent = budgetLine(view.data);
       } else {
         budgetBox.replaceChildren();
         drawBudget({ ...parts, panel: budgetBox }, view.data);

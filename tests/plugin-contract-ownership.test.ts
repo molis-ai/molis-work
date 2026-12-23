@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import ts from "typescript";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionErrorText } from "@molis-ai/molis-work-contracts/platform/actions";
 import { connectorControl } from "./fixtures/connector-control.js";
 import { actionErrorResponse, pollingSource } from "@molis-ai/molis-work-plugin-sdk";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
@@ -72,8 +72,8 @@ test("RAC-820: Form, Lingguang, PPT and Dataset each expose their own public con
     DATASET_ARTIFACT_SCHEMA_VERSION: 1,
     DATASET_BODY_BYTES: 1_000_000,
     DATASET_TABLE_BODY_BYTES: 8_000_000,
-    datasetSaveBodyBytes: dataset.datasetSaveBodyBytes,
     datasetContent: dataset.datasetContent,
+    datasetSnapshot: dataset.datasetSnapshot,
   });
 });
 
@@ -170,13 +170,13 @@ test("RAC-1750: Feed exposes its own public contract, and its root and store ent
   assert.equal(contract.sourceDeletedAt({ config: { _molis_work_lifecycle: { deleted_at: "2026-10-29T00:00:00.000Z" } } }), "2026-10-29T00:00:00.000Z");
   assert.equal(contract.sourceDeletedAt({ config: {} }), null);
   // The two declarations whose owner is the store file that raises them, not Feed: same codes and kinds as before the move.
-  const codes = (declared: Record<string, (message: string) => ActionError>) => Object.fromEntries(Object.entries(declared).map(([reason, raise]) => {
-    const error = raise("m");
+  const codes = (declared: Record<string, (message: string, text: ActionErrorText) => ActionError>) => Object.fromEntries(Object.entries(declared).map(([reason, raise]) => {
+    const error = raise("m", { key: "" });
     return [reason, [error.code, actionErrorResponse(error).status]];
   }));
   assert.deepEqual(codes(store.sourceErrors), { not_found: ["sources.not_found", 400], invalid_schedule: ["sources.invalid_schedule", 400], invalid_transition: ["sources.invalid_transition", 400] });
   assert.deepEqual(codes(store.listenerErrors), { lease_busy: ["listener.lease_busy", 400], delivery_failed: ["listener.delivery_failed", 400],
-    delivery_quarantined: ["listener.delivery_quarantined", 400], connector_failed: ["listener.connector_failed", 400] });
+    connector_failed: ["listener.connector_failed", 400] });
 });
 
 test("RAC-1751: the platform no longer exports Feed's, Sources', Signals' or the Listener's contracts", async () => {
@@ -241,22 +241,22 @@ test("RAC-1752: an integration's adapter and the platform's source response are 
 test("RAC-1753: what the RSS integration refuses, YouTube channels included (folded in by 44B), is refused in its own names, 400, through the real normalizers", async () => {
   const rss = await import("@molis-ai/molis-work-integration-catalog");
   const refusal = (run: () => unknown) => {
-    try { run(); } catch (error) { assert.ok(error instanceof ActionError, "an ActionError"); const { status, body } = actionErrorResponse(error); return [body.code, status]; }
+    try { run(); } catch (error) { assert.ok(error instanceof ActionError, "an ActionError"); const { status, body } = actionErrorResponse(error); return [body.code, status, body.text_key]; }
     return assert.fail("expected a refusal");
   };
-  assert.deepEqual(refusal(() => rss.normalizeCustomRssFeedUrl("https://Feeds.Corp./rss")), ["rss.custom_url_invalid", 400]);
+  assert.deepEqual(refusal(() => rss.normalizeCustomRssFeedUrl("https://Feeds.Corp./rss")), ["rss.custom_url_invalid", 400, "rss.error.address-invalid"]);
   assert.equal(rss.normalizeCustomRssFeedUrl("https://feeds.corp.example/rss"), "https://feeds.corp.example/rss");
-  assert.deepEqual(refusal(() => rss.normalizeCustomRssFeedUrl("http://127.0.0.1/feed.xml")), ["rss.custom_url_invalid", 400]);
-  assert.deepEqual(refusal(() => rss.normalizeCustomRssFeedUrl(`https://example.com/${"a".repeat(rss.CUSTOM_RSS_MAX_URL_LENGTH)}`)), ["rss.custom_url_invalid", 400]);
-  assert.deepEqual(refusal(() => rss.normalizeCustomRssFeedUrl("https://www.youtube.com/feeds/videos.xml?channel_id=UCabcdefghijklmnopqrstuv")), ["rss.use_youtube_channel", 400]);
-  assert.deepEqual(refusal(() => rss.normalizeCustomRssFeedUrl("https://www.reddit.com/r/news/.rss")), ["rss.use_official_reddit", 400]);
-  assert.deepEqual(refusal(() => rss.normalizeYouTubeChannelId("not a channel")), ["youtube.channel_invalid", 400]);
+  assert.deepEqual(refusal(() => rss.normalizeCustomRssFeedUrl("http://127.0.0.1/feed.xml")), ["rss.custom_url_invalid", 400, "rss.error.address-invalid"]);
+  assert.deepEqual(refusal(() => rss.normalizeCustomRssFeedUrl(`https://example.com/${"a".repeat(rss.CUSTOM_RSS_MAX_URL_LENGTH)}`)), ["rss.custom_url_invalid", 400, "rss.error.address-too-long"]);
+  assert.deepEqual(refusal(() => rss.normalizeCustomRssFeedUrl("https://www.youtube.com/feeds/videos.xml?channel_id=UCabcdefghijklmnopqrstuv")), ["rss.use_youtube_channel", 400, "rss.error.use-channel"]);
+  assert.equal(rss.normalizeCustomRssFeedUrl("https://www.reddit.com/r/news/.rss"), "https://www.reddit.com/r/news/.rss");
+  assert.deepEqual(refusal(() => rss.normalizeYouTubeChannelId("not a channel")), ["youtube.channel_invalid", 400, "rss.error.channel-invalid"]);
   const declared = (holder: Record<string, unknown>, name: string) => Object.keys(holder[name] as object).sort();
-  assert.deepEqual(declared(rss, "rssErrors"), ["custom_url_invalid", "use_official_reddit", "use_youtube_channel"]);
+  assert.deepEqual(declared(rss, "rssErrors"), ["custom_url_invalid", "use_youtube_channel"]);
   assert.deepEqual(declared(rss, "youtubeErrors"), ["channel_invalid"]);
 });
 
-test("RAC-1754: the Host, the integrations and the Runtime name no Feed contract, and only files that already named the Feed package do", () => {
+test("RAC-1754: the Host, the integrations and the Runtime name no Feed contract, or Feed package", () => {
   const roots = ["apps/local-host/src", "plugins/official-integrations/catalog/src", "packages/plugin-runtime/src", "packages/plugin-sdk/src", "packages/contracts/src"];
   const naming: string[] = [];
   for (const root of roots) for (const [file, text] of sourcesUnder(join(REPOSITORY, root))) {
@@ -264,6 +264,5 @@ test("RAC-1754: the Host, the integrations and the Runtime name no Feed contract
     for (const name of FEED_SUBPATHS) assert.ok(!text.includes(`molis-work-contracts/${name}"`) && !text.includes(`../${name}.js"`), `${where} names ${name}`);
     if (text.includes("@molis-ai/molis-work-plugin-feed")) naming.push(where);
   }
-  // The Host files that assembled or read Feed before T-110; the integrations and the platform packages name none.
-  assert.deepEqual(naming.sort(), ["apps/local-host/src/plugin-registry.generated.ts"]);
+  assert.deepEqual(naming, []);
 });

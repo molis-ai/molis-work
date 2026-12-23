@@ -1,11 +1,167 @@
+import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { saveOnDraftFlush } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
-import type { LingguangPage, SaveState, Spark } from "./types.js";
+import { mergeWritten } from "@molis-ai/molis-work-plugin-sdk/merge";
+import { createSaveWatcher, fieldAfterSave } from "@molis-ai/molis-work-plugin-sdk/page-work";
+import type { EditorBase, LingguangPage, SaveState, Spark } from "./page.js";
 
 const uiText = globalThis.t;
+
+const isBlank = (title: string, body: string, given: string): boolean =>
+  !body.trim() && (!title.trim() || title === given);
 
 function revealEditor({ workbench, workspace }: LingguangPage["el"]): void {
   workbench.setAttribute("data-expanded", "true");
   workspace.hidden = false;
+}
+
+function clearSaveStatus(saveStatus: HTMLElement): void {
+  delete saveStatus.dataset.mwState;
+  saveStatus.replaceChildren();
+}
+
+// "转为待办" puts the spark into the creation entry named todo from what the button carries, so it always carries what is on screen.
+function syncTodoButton({ el, s }: LingguangPage): void {
+  if (!s.selected) return;
+  const button = el.todoButton, title = el.titleInput.value.trim(), body = el.bodyInput.value;
+  button.dataset.contextId = s.selected.id;
+  button.dataset.contextTitle = title || (body.trim().split(/\r?\n/)[0] ?? "");
+  // The whole spark goes to the todo entry (decision 91).
+  button.dataset.contextText = (el.titleInput.value + "\n" + body).trim();
+}
+
+/** The spark on screen, for the placement bar and the Assistant. */
+function publishEditorContext(page: LingguangPage, unsaved: boolean): void {
+  const { host, el, s } = page;
+  const context: { plugin_id: string; surface_title: string; object?: { kind: string; id: string; version: string; title: string }; unsaved?: boolean } = {
+    plugin_id: host.pluginId, surface_title: uiText.text("lingguang.page.title"),
+  };
+  if (s.selected) {
+    context.object = { kind: "lingguang_spark", id: s.selected.id, version: s.selected.updated_at + ":" + (s.selected.status || "inbox"), title: el.titleInput.value || s.selected.title || uiText.text("lingguang.untitled") };
+    if (unsaved) context.unsaved = true;
+  }
+  el.workbench.setAttribute("data-assistant-context", JSON.stringify(context));
+  updateClosingBlank(page);
+}
+
+// Registered with the Host while the open spark is a blank one this page made and nothing has changed: the Host runs it when
+// the page goes away (reload, window closed), so the list is what comes back.
+function updateClosingBlank({ host, el, s }: LingguangPage): void {
+  const record = s.selected ?? undefined;
+  const given = record ? s.fresh.get(record.id) : undefined;
+  const blank = record !== undefined && given !== undefined
+    && isBlank(el.titleInput.value, el.bodyInput.value, given)
+    && isBlank(record.title, record.body || "", given) && s.saveState === "saved";
+  host.view.onClosing(blank ? { reference: { capability_id: "lingguang.revert" }, input: { id: record.id, expected_updated_at: record.updated_at } } : null);
+}
+
+async function dropBlankSpark(page: LingguangPage, id: string | undefined): Promise<void> {
+  const { s, request, api } = page;
+  const given = id ? s.fresh.get(id) : undefined;
+  if (!id || given === undefined) return;
+  s.fresh.delete(id);
+  try {
+    const { spark } = await request<{ spark: Spark }>("GET", `${api}/${encodeURIComponent(id)}`);
+    if (!isBlank(spark.title, spark.body || "", given)) return;
+    await request("POST", `${api}/discard`, { ids: [id], expected_updated_at: { [id]: spark.updated_at } });
+    s.records = s.records.filter(item => item.id !== id);
+    page.renderList();
+  } catch { /* stays as it was */ }
+}
+
+async function leaveBlankSpark(page: LingguangPage): Promise<void> {
+  const { el, s } = page;
+  const id = s.selected?.id, given = id ? s.fresh.get(id) : undefined;
+  if (!id || given === undefined || !isBlank(el.titleInput.value, el.bodyInput.value, given)) return;
+  await page.save();
+  if (s.selected?.id !== id) return;
+  page.closeWorkspace();
+  await dropBlankSpark(page, id);
+}
+
+function setEditorSave(page: LingguangPage, state: SaveState): void {
+  page.s.saveState = state;
+  // The title and body save themselves, so a reload (a language switch) loses nothing there, unless a save failed.
+  page.el.workbench.querySelector('[data-lingguang-pane="editor"]')?.toggleAttribute("data-draft-kept", state !== "failed");
+  publishEditorContext(page, state !== "saved");
+}
+
+/** Puts a text into the field in place: the caret stays at the words it was in. */
+function putText(field: HTMLTextAreaElement, text: string): void {
+  const before = field.value, { selectionStart, selectionEnd } = field;
+  if (before === text) return;
+  const moved = (at: number) => text.startsWith(before.slice(0, at)) ? at : text.endsWith(before.slice(at)) ? text.length - (before.length - at) : Math.min(at, text.length);
+  field.value = text;
+  if (document.activeElement === field) field.setSelectionRange(moved(selectionStart), moved(selectionEnd));
+  window.molisFit?.(field);
+}
+
+/** A save met a change made elsewhere: say what became of it, with one press to have it the other way. */
+function sayMerged(page: LingguangPage, base: EditorBase, met: { readonly id: string; readonly body?: { readonly mine: string; readonly merged: string }; readonly title?: string }): void {
+  const { host, el, s, request, api } = page, { id, body, title } = met;
+  const said = [...(body ? [uiText.text("lingguang.save.merged")] : []), ...(title === undefined ? [] : [uiText.text("lingguang.save.title-kept", { title: title || uiText.text("lingguang.untitled") })])];
+  host.showToast?.(said.join(" "), { duration: "long", undo: () => {
+    if (s.editorBase === base) {
+      // Taken out of what is on screen, so words typed since stay.
+      if (body) putText(el.bodyInput, mergeWritten({ base: body.merged, mine: el.bodyInput.value, theirs: body.mine }));
+      else el.titleInput.value = title!;
+      page.syncTodo();
+      page.queueSave();
+      return;
+    }
+    void request("POST", `${api}/${encodeURIComponent(id)}`, body ? { body: body.mine, read: { body: body.merged } } : { title })
+      .then(() => page.loadList()).catch((error: unknown) => page.showFailure(error, uiText.text("lingguang.save.failed")));
+  } });
+}
+
+function saveOpenSpark(page: LingguangPage, follow: (write: Promise<unknown> | null) => void, resetSaveLine: () => void): Promise<Spark | null> {
+  const { el, s, request, api } = page;
+  clearTimeout(s.saveTimer);
+  const base = s.editorBase;
+  if (!s.selected || !base || s.conversation) return Promise.resolve(null);
+  const { id } = s.selected, open = () => s.editorBase === base;
+  const written = () => ({ title: el.titleInput.value, body: el.bodyInput.value }), leaving = written();
+  const settled = () => el.titleInput.value.trim() === base.read.title.trim() && el.bodyInput.value === base.read.body;
+  const pending = s.saveQueue.then(async () => {
+    // Behind another write, what the fields hold by now is what goes out: that write may have brought in a change made elsewhere.
+    const { title, body } = open() ? written() : leaving, { read } = base;
+    const sending = {
+      // An emptied title is stored as the body's first line, so it goes along with every change of the body.
+      ...(title.trim() !== read.title.trim() || !title.trim() && base.record.title ? { title } : {}),
+      ...(body !== read.body ? { body, read: { body: read.body } } : {}),
+    };
+    if (sending.body === undefined && title.trim() === read.title.trim()) {
+      if (open() && settled()) {
+        if (s.saveState !== "saved") resetSaveLine();
+        setEditorSave(page, "saved");
+      }
+      return base.record;
+    }
+    const sent = request<{ spark: Spark; previous: Spark }>("POST", `${api}/${encodeURIComponent(id)}`, sending);
+    if (open()) { setEditorSave(page, "saving"); follow(sent); }
+    const { spark, previous } = await sent;
+    base.record = spark;
+    // The fields stand on what was sent until what is stored has come into them.
+    base.read = { title, body, stored: sending.title === undefined ? read.stored : spark.title };
+    page.remember(spark, base);
+    if (open()) {
+      // An emptied title does not get its stored one while the person is naming the spark there.
+      const next = title.trim() || document.activeElement !== el.titleInput ? fieldAfterSave(el.titleInput.value, title, spark.title) : title;
+      if (el.titleInput.value === title && next !== title) { el.titleInput.value = next; base.read.title = base.read.stored = spark.title; }
+      if (el.bodyInput.value === body && !s.composing) { putText(el.bodyInput, spark.body); base.read.body = el.bodyInput.value; }
+      if (settled()) { setEditorSave(page, "saved"); page.showNote("", false); }
+    }
+    const merged = sending.body !== undefined && spark.body !== body ? { mine: body, merged: spark.body } : undefined;
+    const theirs = sending.title !== undefined && title.trim() && previous.title !== read.stored && previous.title !== spark.title ? previous.title : undefined;
+    if (merged || theirs !== undefined) sayMerged(page, base, { id, body: merged, title: theirs });
+    return spark;
+  }).catch((error: unknown) => {
+    if (open()) setEditorSave(page, "failed");
+    throw error;
+  });
+  // Behind an earlier write, the save line waits for this one too.
+  if (s.saveState !== "saved") s.writing = pending;
+  s.saveQueue = pending.catch(() => {});
+  return pending;
 }
 
 /**
@@ -33,167 +189,102 @@ function revealEditor({ workbench, workspace }: LingguangPage["el"]): void {
  * is done, the blank spark is left like any other. An event with no item that is not followed by a fold leaves it open.
  */
 export function installEditor(page: LingguangPage): void {
-  const { host, el, s, request, api } = page;
-  const saveText = (state: SaveState) => state === "saved" ? uiText.text("lingguang.save.saved") : state === "unsaved" ? uiText.text("lingguang.save.unsaved")
-    : state === "saving" ? uiText.text("lingguang.save.saving") : uiText.text("lingguang.save.failed");
-
-  // "转为待办" puts the spark into the creation entry named todo from what the button carries, so it always carries what is on screen.
-  page.syncTodo = () => {
-    if (!s.selected) return;
-    const button = el.todoButton, title = el.titleInput.value.trim(), body = el.bodyInput.value;
-    button.dataset.contextId = s.selected.id;
-    button.dataset.contextTitle = title || (body.trim().split(/\r?\n/)[0] ?? "");
-    // The whole spark goes to the todo entry (decision 91).
-    button.dataset.contextText = (el.titleInput.value + "\n" + body).trim();
+  const { life, el, s, request, api } = page;
+  const saveWatcher = createSaveWatcher({
+    line: el.saveStatus,
+    words: { unsaved: uiText.text("lingguang.save.unsaved"), saving: uiText.text("lingguang.save.saving"), saved: uiText.text("lingguang.save.saved"),
+      failed: uiText.text("lingguang.save.failed"), retry: uiText.text("lingguang.save.retry") },
+    save: () => s.writing ?? Promise.resolve(),
+    retry: () => void page.save().catch((error: unknown) => page.showFailure(error, uiText.text("lingguang.save.failed"))),
+  });
+  // A word still being composed is not written over; what came from elsewhere waits for the next save.
+  for (const type of ["compositionstart", "compositionend"]) el.bodyInput.addEventListener(type, () => { s.composing = type === "compositionstart"; });
+  life.own(() => { clearTimeout(s.saveTimer); saveWatcher.dispose(); s.autosave = null; });
+  /** The save line of the spark now open. 「重试」 on it sends the same words again. */
+  const watchSave = () => {
+    s.writing = null;
+    s.autosave = saveWatcher.watch();
   };
+  /** The save line follows this write; `null` is a write that turned out to have nothing to send. */
+  const follow = (write: Promise<unknown> | null) => { s.writing = write; void saveWatcher.flush(); };
+  /** Returns the save line to quiet/idle without flashing "Saved" when edits were reverted back to the saved copy. */
+  const resetSaveLine = () => { clearSaveStatus(el.saveStatus); watchSave(); };
 
-  /** The spark on screen, for the placement bar and the Assistant. */
-  page.publishContext = (unsaved) => {
-    const context: { plugin_id: string; surface_title: string; object?: { kind: string; id: string; version: string; title: string }; unsaved?: boolean } = {
-      plugin_id: host.pluginId, surface_title: uiText.text("lingguang.page.title"),
-    };
-    if (s.selected) {
-      context.object = { kind: "lingguang_spark", id: s.selected.id, version: s.selected.updated_at + ":" + (s.selected.status || "inbox"), title: el.titleInput.value || s.selected.title || uiText.text("lingguang.untitled") };
-      if (unsaved) context.unsaved = true;
-    }
-    el.workbench.setAttribute("data-assistant-context", JSON.stringify(context));
-    page.closingBlank();
-  };
-
-  page.showSave = (state) => {
-    const failed = state === "failed";
-    el.saveStatus.textContent = saveText(state);
-    el.saveStatus.dataset.failed = String(failed);
-    el.saveStatus.dataset.mwState = state;
-    el.saveRetry.hidden = !failed;
-    // The title and body save themselves, so a reload (a language switch) loses nothing there, unless a save failed.
-    el.workbench.querySelector('[data-lingguang-pane="editor"]')?.toggleAttribute("data-draft-kept", !failed);
-    page.publishContext(failed || state !== "saved");
-  };
-
-  // Registered with the Host while the open spark is a blank one this page made and nothing has changed: the Host runs it when
-  // the page goes away (reload, window closed), so the list is what comes back.
-  page.closingBlank = () => {
-    const record = s.selected ?? undefined;
-    const given = record ? s.fresh.get(record.id) : undefined;
-    const blank = record !== undefined && given !== undefined && !el.bodyInput.value.trim() && (!el.titleInput.value.trim() || el.titleInput.value === given)
-      && !(record.body || "").trim() && (!record.title.trim() || record.title === given) && el.saveStatus.dataset.mwState === "saved";
-    host.view.onClosing(blank ? { reference: { capability_id: "lingguang.revert" }, input: { id: record.id, expected_updated_at: record.updated_at } } : null);
-  };
-
-  page.dropBlank = async (id) => {
-    const given = id ? s.fresh.get(id) : undefined;
-    if (!id || given === undefined) return;
-    s.fresh.delete(id);
-    try {
-      const { spark } = await request<{ spark: Spark }>("GET", `${api}/${encodeURIComponent(id)}`);
-      if ((spark.body || "").trim() || (spark.title.trim() && spark.title !== given)) return;
-      await request("POST", `${api}/discard`, { ids: [id], expected_updated_at: { [id]: spark.updated_at } });
-      s.records = s.records.filter((item) => item.id !== id);
-      page.renderList();
-    } catch { /* stays as it was */ }
-  };
-
-  page.leaveBlank = async () => {
-    const id = s.selected?.id, given = id ? s.fresh.get(id) : undefined;
-    if (!id || given === undefined || el.bodyInput.value.trim() || (el.titleInput.value.trim() && el.titleInput.value !== given)) return;
-    await page.save();
-    if (s.selected?.id !== id) return;
-    page.closeWorkspace();
-    await page.dropBlank(id);
-  };
-
+  page.syncTodo = () => syncTodoButton(page);
+  page.dropBlank = id => dropBlankSpark(page, id);
+  page.leaveBlank = () => leaveBlankSpark(page);
   page.leaveOnFold = () => queueMicrotask(() => {
     if (el.workbench.getAttribute("data-expanded") === "false") void page.leaveBlank().catch(() => {});
   });
-
-  page.resumeEditor = (id) => {
+  page.resumeEditor = id => {
     if (!el.workspace.hidden) return;
     revealEditor(el);
     page.markSelected(id);
-    page.publishContext(el.saveStatus.dataset.mwState !== "saved");
+    publishEditorContext(page, s.saveState !== "saved");
   };
-
-  page.openRecord = async (id) => {
+  page.openRecord = async id => {
     const { spark } = await request<{ spark: Spark }>("GET", `${api}/${encodeURIComponent(id)}`);
     if (spark.status !== "inbox") return false;
     page.fillEditor(spark);
     return true;
   };
-
-  page.fillEditor = (record) => {
+  page.fillEditor = record => {
     const left = s.selected && s.selected.id !== record.id ? s.selected.id : undefined;
     s.selected = record;
-    s.editorBase = { record };
+    el.titleInput.value = record.title;
+    el.bodyInput.value = record.body || "";
+    s.editorBase = { record, read: { title: el.titleInput.value, body: el.bodyInput.value, stored: record.title } };
     s.conversation = null;
     revealEditor(el);
     page.showChat(false);
     el.titleEl.textContent = record.title || uiText.text("lingguang.untitled");
-    page.showSave("saved");
-    el.titleInput.value = record.title;
-    el.bodyInput.value = record.body || "";
+    resetSaveLine();
+    setEditorSave(page, "saved");
+    window.molisFit?.(el.bodyInput);
     page.syncTodo();
     page.markSelected(record.id);
     void page.dropBlank(left);
   };
-
   page.closeWorkspace = () => {
     clearTimeout(s.saveTimer);
     s.selected = null;
     s.editorBase = null;
     s.conversation = null;
-    s.picks = new Set();
+    saveWatcher.dispose();
+    s.autosave = null;
+    s.saveState = "saved";
+    clearSaveStatus(el.saveStatus);
+    s.picks.clear();
     el.workbench.setAttribute("data-expanded", "false");
     el.workspace.hidden = true;
     page.showChat(false);
+    page.showAsk(false);
     page.markSelected("");
-    page.syncSelectionBar();
-    page.publishContext(false);
+    page.paintPicks();
+    publishEditorContext(page, false);
   };
-
-  page.save = async () => {
+  page.save = () => saveOpenSpark(page, follow, resetSaveLine);
+  page.leaveEditing = async () => {
+    if (!s.selected || s.conversation) return true;
     clearTimeout(s.saveTimer);
-    const record = s.selected, base = s.editorBase;
-    if (!record || !base || s.conversation) return null;
-    const title = el.titleInput.value, body = el.bodyInput.value;
-    const captured = base.record, queued = base.submitted;
-    const submitted = base.submitted = { title, body };
-    const pending = s.saveQueue.then(async () => {
-      const current = base.record;
-      const changed = {
-        ...((captured.title !== title || (queued && queued.title !== title)) && current.title !== title ? { title } : {}),
-        ...(((captured.body ?? "") !== body || (queued && queued.body !== body)) && (current.body ?? "") !== body ? { body } : {}),
-      };
-      if (!Object.keys(changed).length) {
-        if (s.editorBase === base && el.titleInput.value === title && el.bodyInput.value === body) page.showSave("saved");
-        return current;
-      }
-      if (s.editorBase === base) page.showSave("saving");
-      const payload = await request<{ spark: Spark }>("POST", `${api}/${encodeURIComponent(record.id)}`, changed);
-      base.record = payload.spark;
-      page.remember(payload.spark, base);
-      if (s.editorBase === base) {
-        if (el.titleInput.value === title && document.activeElement !== el.titleInput) el.titleInput.value = payload.spark.title;
-        if (el.bodyInput.value === body && document.activeElement !== el.bodyInput) el.bodyInput.value = payload.spark.body || "";
-      }
-      if (s.editorBase === base && el.titleInput.value === title && el.bodyInput.value === body) {
-        page.showSave("saved");
-        page.showNote("", false);
-      }
-      return payload.spark;
-    }).catch((error: unknown) => {
-      if (s.editorBase === base) page.showSave("failed");
-      throw error;
-    });
-    s.saveQueue = pending.catch(() => {}).finally(() => { if (base.submitted === submitted) delete base.submitted; });
-    return pending;
+    if (s.saveState === "failed") {
+      return page.ask(uiText.text("lingguang.dialog.discard-confirm"), uiText.text("lingguang.dialog.discard"));
+    }
+    try {
+      await page.save();
+      return true;
+    } catch (error) {
+      if (isAbort(error)) return false;
+      page.showFailure(error, uiText.text("lingguang.save.failed"));
+      return page.ask(uiText.text("lingguang.dialog.discard-confirm"), uiText.text("lingguang.dialog.discard"));
+    }
   };
-
   page.queueSave = () => {
-    page.showSave("unsaved");
+    setEditorSave(page, "unsaved");
+    saveWatcher.markDirty();
     clearTimeout(s.saveTimer);
     s.saveTimer = setTimeout(() => {
-      void page.save().catch((error: unknown) => page.showNote((error as Error).message || uiText.text("lingguang.save.failed"), true));
+      void page.save().catch((error: unknown) => page.showFailure(error, uiText.text("lingguang.save.failed")));
     }, 400);
   };
   // The title and body save after a pause: a reload (a language switch) saves them now, and waits for it.

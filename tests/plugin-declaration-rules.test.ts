@@ -1,3 +1,4 @@
+import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 // Characterisation of the declaration rules a Manifest is held to (W3-03 PR-0). The rules moved out of the contracts
 // package into the plugin SDK and the two longest were split by declaration segment (B1, B2); what an author is told, word
@@ -6,7 +7,9 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 // dropped, reworded or reordered fails here, not somewhere downstream.
 import assert from "node:assert/strict";
 import test from "node:test";
-import { BUILTIN_PLUGIN_CATALOG } from "@molis-ai/molis-work-app-workbench";
+import { CONTENT_ADOPTION_RESULT_SCHEMA, CONTENT_ADOPTION_REVERT_INPUT_SCHEMA, CONTENT_ADOPTION_REVERT_RESULT_SCHEMA, contentAdoptionInputSchema, contentAdoptionReadInputSchema,
+  contentAdoptionReadOutputSchema } from "@molis-ai/molis-work-contracts/platform/blueprints";
+import type { JsonSchema } from "@molis-ai/molis-work-contracts/platform/json";
 import {
   DUE_REMINDERS_INPUT_TYPE, FILE_ENTRIES_INPUT_TYPE, FRAGMENT_OFFERS_INPUT_TYPE, WORK_EVENTS_INPUT_TYPE, PLACEMENT_MOVE_INPUT_TYPE,
   SEARCH_ENTRIES_INPUT_TYPE, SUBJECT_OFFERS_OUTPUT_TYPE, SUBJECT_REFERENCE_TYPE, WORKFLOW_CONTENT_SCHEMAS,
@@ -29,24 +32,27 @@ function defined(over: Part = {}, top: Part = {}): Part {
   };
 }
 
-/** A consumption scene that satisfies every rule. */
-function scene(over: Part = {}): Part {
-  return { scene_id: "example.review", version: 1, title: "Review", description: "Review the note", trigger: "Note submitted",
-    scope: "project", subject_kinds: [], permissions: [], input_schema: { type: "object" }, result_schema: { type: "object" }, ...over };
+/** A judgment use that satisfies every rule. */
+function use(over: Part = {}): Part {
+  return { use_id: "example.review", title: "Review", description: "Review the note", trigger: "Note submitted", subject_kinds: [],
+    options: [{ key: "keep", title: "Keep" }, { key: "skip", title: "Skip" }], ...over };
 }
+const useRule = (over: Part = {}): Part => ({ function_key: "example_review", name: "Review", instructions: "Review it", subject_kinds: [],
+  options: [{ key: "keep", description: "Keep it" }, { key: "skip", description: "Skip it" }], ...over });
+const noOptions = "Judgment use example.review requires two or more worded options, or the subject-offers source", unworded = "Judgment use example.review lacks a title, trigger, description or subject kinds";
 
 // ---- (a) every bundled Manifest -------------------------------------------------------------------------------------
 
 test("every bundled Manifest parses and its action declarations raise no problem", () => {
-  const manifests = BUILTIN_PLUGIN_CATALOG.map(entry => entry.manifest);
+  const manifests = PAGE_REGISTRATIONS.map(entry => entry.manifest);
   const failures = manifests.flatMap(manifest => {
-    const problems = inspectActionDeclarations(manifest.actions, manifest.action_scenes);
+    const problems = inspectActionDeclarations(manifest.actions, manifest.judgment_uses);
     return problems.length ? [`${manifest.plugin_uuid}: ${problems.join(SEPARATOR)}`] : [];
   });
   assert.deepEqual(failures, []);
   assert.deepEqual(manifests.flatMap(manifest => { const verdict = manifestProblems(manifest); return verdict ? [`${manifest.plugin_uuid}: ${verdict}`] : []; }), []);
   // The sweep means something only while the bundled set exercises every kind of declaration the rules check.
-  for (const field of ["actions", "action_scenes", "agent", "methods", "ports", "events"] as const) {
+  for (const field of ["actions", "judgment_uses", "agent", "methods", "ports", "events"] as const) {
     assert.ok(manifests.some(manifest => manifest[field] !== undefined && (!Array.isArray(manifest[field]) || manifest[field].length > 0)), `no bundled Manifest declares ${field}`);
   }
 });
@@ -55,13 +61,13 @@ test("every bundled Manifest parses and its action declarations raise no problem
 
 test("the fixture Manifest is clean, so a problem in a case below is the case's own", () => {
   assert.equal(manifestProblems(declarationManifest({})), "");
-  assert.equal(manifestProblems(declarationManifest({ actions: [defined()], action_scenes: [scene()] })), "");
+  assert.equal(manifestProblems(declarationManifest({ actions: [defined()], judgment_uses: [use()] })), "");
 });
 
 // ---- (b) actions: one rule, one violation ---------------------------------------------------------------------------
 
-const incomplete = [`能力 ${KEY} 的输入输出、权限或展示定义不完整`];
-const unmarked = [`能力 ${KEY} 要写明 effect：read | local_write | exec | external_send | destructive 之一（读、改本机数据、起进程、发出 Home、删了找不回）`];
+const incomplete = [`Action ${KEY} has incomplete input, output, permission, or display metadata`];
+const unmarked = [`Action ${KEY} must declare effect as one of: read | local_write | exec | external_send | destructive`];
 const workflowShape = { id: "example-list", title: "Example", icon: "list", protocol: 1, role: "list" };
 /** A `receive` as the protocol declares it now (W4-6-01): the current flat input with a required request id. */
 const receiveNow = { workflow_content: { ...workflowShape, role: "receive" }, kind: "operation", effect: "local_write", scope: "project", audiences: ["user", "agent", "workflow", "mcp"],
@@ -71,14 +77,14 @@ const oldReceiveInput = { type: "object", required: ["payload", "context"],
   properties: { payload: WORKFLOW_CONTENT_SCHEMAS.read.output, context: { type: "object" } } };
 const { request_id: _requestId, ...flatWithoutRequestId } = (WORKFLOW_CONTENT_SCHEMAS.receive.input as { properties: Record<string, unknown> }).properties;
 
-const ACTION_RULES: ReadonlyArray<{ rule: string; actions: unknown; scenes?: unknown; expected: string[] }> = [
+const ACTION_RULES: ReadonlyArray<{ rule: string; actions: unknown; uses?: unknown; expected: string[] }> = [
   { rule: "nothing declared", actions: undefined, expected: [] },
   { rule: "an empty list", actions: [], expected: [] },
   { rule: "a conforming definition", actions: [defined()], expected: [] },
-  { rule: "actions is not a list", actions: {}, expected: ["actions 必须是数组"] },
-  { rule: "no identity", actions: [{}], expected: ["能力需要有效身份"] },
-  { rule: "a blank capability id", actions: [defined({}, { capability_id: " " })], expected: ["能力需要有效身份"] },
-  { rule: "a definition twice", actions: [defined(), defined()], expected: [`能力重复：${KEY}`] },
+  { rule: "actions is not a list", actions: {}, expected: ["actions must be an array"] },
+  { rule: "no identity", actions: [{}], expected: ["Action requires a valid capability_id"] },
+  { rule: "a blank capability id", actions: [defined({}, { capability_id: " " })], expected: ["Action requires a valid capability_id"] },
+  { rule: "a definition twice", actions: [defined(), defined()], expected: [`Duplicate action: ${KEY}`] },
   { rule: "no action body", actions: [defined({}, { action: 5 })], expected: incomplete },
   { rule: "a blank title", actions: [defined({ title: " " })], expected: incomplete },
   { rule: "no description", actions: [defined({ description: undefined })], expected: incomplete },
@@ -96,27 +102,26 @@ const ACTION_RULES: ReadonlyArray<{ rule: string; actions: unknown; scenes?: unk
   { rule: "plugin: true", actions: [defined({ plugin: true })], expected: incomplete },
   { rule: "no input schema", actions: [defined({ input_schema: undefined })], expected: incomplete },
   { rule: "an output schema that is not an object", actions: [defined({ output_schema: "x" })], expected: incomplete },
-  { rule: "a result scene without a provider", actions: [defined({ result_scene: { scene_id: "example.review", version: 1 } })], expected: [`能力 ${KEY} 的结果场景引用无效`] },
-  { rule: "a conforming result scene", actions: [defined({ result_scene: { scene_id: "example.review", version: 1, provider_id: "7dbf91a7-59c1-407d-97e9-67ad0b76db20" } })], expected: [] },
-  { rule: "a result view without a summary", actions: [defined({ result_view: { summary: "" } })], expected: [`能力 ${KEY} 的结果展示定义无效`] },
+  { rule: "a result use without an owner", actions: [defined({ result_use: { use_id: "example.review" } })], expected: [`Action ${KEY} result_use reference is invalid`] },
+  { rule: "a conforming result use", actions: [defined({ result_use: { use_id: "example.review", owner: "7dbf91a7-59c1-407d-97e9-67ad0b76db20" } })], expected: [] },
+  { rule: "a result view without a summary", actions: [defined({ result_view: { summary: "" } })], expected: [`Action ${KEY} result_view definition is invalid`] },
   { rule: "a conforming result view", actions: [defined({ result_view: { summary: "Done" } })], expected: [] },
-  { rule: "a zero timeout", actions: [defined({ execution: { timeout_ms: 0 } })], expected: [`能力 ${KEY} 的执行策略无效`] },
+  { rule: "a zero timeout", actions: [defined({ execution: { timeout_ms: 0 } })], expected: [`Action ${KEY} execution policy is invalid`] },
   { rule: "a conforming execution policy", actions: [defined({ execution: { timeout_ms: 1000, cost: "none" } })], expected: [] },
-  { rule: "a required scene without a version", actions: [defined({ required_scene: { scene_id: "example.review" } })], expected: [`能力 ${KEY} 的消费场景依赖无效`] },
-  { rule: "required actions that are not a list", actions: [defined({ required_actions: "x" })], expected: [`能力 ${KEY} 的能力依赖无效`] },
-  { rule: "a required action without a capability id", actions: [defined({ required_actions: [{}] })], expected: [`能力 ${KEY} 的能力依赖无效`] },
-  { rule: "a required action with a blank provider", actions: [defined({ required_actions: [{ capability_id: "other.read", provider_id: " " }] })], expected: [`能力 ${KEY} 的能力依赖无效`] },
-  { rule: "conforming required actions", actions: [defined({ required_scene: { scene_id: "example.review", version: 1 }, required_actions: [{ capability_id: "other.read", provider_id: "0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb" }] })], expected: [] },
-  { rule: "the subject context type with the wrong schemas", actions: [defined({ input_type: SUBJECT_REFERENCE_TYPE })], expected: [`能力 ${KEY} 没有兑现对象上下文协议 v1 的输入输出合同`] },
-  { rule: "the subject offers type with the wrong schemas", actions: [defined({ output_type: SUBJECT_OFFERS_OUTPUT_TYPE })], expected: [`能力 ${KEY} 没有兑现事项动作协议 v1 的输入输出合同`] },
-  { rule: "subject offer choices on an action that is not the offers query", actions: [defined({ subject_offer_choices: [] })], expected: [`能力 ${KEY} 的事项推荐选项必须有唯一标识、名称及本提供方的目标动作版本`] },
-  { rule: "the home event type with the wrong schemas", actions: [defined({ input_type: WORK_EVENTS_INPUT_TYPE })], expected: [`${KEY} 首页事件查询必须使用完整规范合同`] },
-  { rule: "the due reminder type with the wrong schemas", actions: [defined({ input_type: DUE_REMINDERS_INPUT_TYPE })], expected: [`${KEY} 到期提醒查询必须是 Home 范围、使用完整规范合同`] },
+  { rule: "required actions that are not a list", actions: [defined({ required_actions: "x" })], expected: [`Action ${KEY} required_actions dependency is invalid`] },
+  { rule: "a required action without a capability id", actions: [defined({ required_actions: [{}] })], expected: [`Action ${KEY} required_actions dependency is invalid`] },
+  { rule: "a required action with a blank provider", actions: [defined({ required_actions: [{ capability_id: "other.read", provider_id: " " }] })], expected: [`Action ${KEY} required_actions dependency is invalid`] },
+  { rule: "conforming required actions", actions: [defined({ required_actions: [{ capability_id: "other.read", provider_id: "0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb" }] })], expected: [] },
+  { rule: "the subject context type with the wrong schemas", actions: [defined({ input_type: SUBJECT_REFERENCE_TYPE })], expected: [`Action ${KEY} does not satisfy the subject context v1 input/output contract`] },
+  { rule: "the subject offers type with the wrong schemas", actions: [defined({ output_type: SUBJECT_OFFERS_OUTPUT_TYPE })], expected: [`Action ${KEY} does not satisfy the subject offers v1 input/output contract`] },
+  { rule: "subject offer choices on an action that is not the offers query", actions: [defined({ subject_offer_choices: [] })], expected: [`Action ${KEY} subject_offer_choices must declare unique ids, titles, and same-provider target actions`] },
+  { rule: "the home event type with the wrong schemas", actions: [defined({ input_type: WORK_EVENTS_INPUT_TYPE })], expected: [`Action ${KEY} work events query must satisfy the full contract`] },
+  { rule: "the due reminder type with the wrong schemas", actions: [defined({ input_type: DUE_REMINDERS_INPUT_TYPE })], expected: [`Action ${KEY} due reminders query must use home scope and satisfy the full contract`] },
   { rule: "a background job with a nonpositive follow-up deadline", actions: [defined({ kind: "operation", effect: "local_write",
     background_job: { status: { capability_id: "jobs.status" }, id: "id", input: "id", state: "status", done: ["done"], failed: ["failed"], deadline_ms: 0 } }, { operation: "command" })],
-    expected: [`能力 ${KEY} 的后台任务跟进期限必须是正整数毫秒数`] },
-  { rule: "a background job that names nothing", actions: [defined({ background_job: {} })], expected: [`能力 ${KEY} 的后台任务声明必须是命令，并写明状态查询、任务标识与状态的位置和结束状态`] },
-  { rule: "an undo that names nothing", actions: [defined({ undo: {} })], expected: [`能力 ${KEY} 的撤销声明必须是可撤回的命令，并写明同一提供方的撤销命令与其输入在本次输出里的位置`] },
+    expected: [`Action ${KEY} background_job.deadline_ms must be a positive integer in milliseconds`] },
+  { rule: "a background job that names nothing", actions: [defined({ background_job: {} })], expected: [`Action ${KEY} background_job must be a command declaring status query, id/input/state paths, and done/failed states`] },
+  { rule: "an undo that names nothing", actions: [defined({ undo: {} })], expected: [`Action ${KEY} undo must be a reversible command declaring a same-provider undo capability_id and output paths for its input`] },
   { rule: "a search source declared on a plain action", actions: [defined({ search_source: { kinds: [] } })], expected: [`能力 ${KEY} 没有兑现搜索来源协议 v1：需要规范输入输出、查询类型、对本机用户开放与对应对象种类的打开位置（图标须取平台图标集）`] },
   { rule: "the search entries type with the wrong schemas", actions: [defined({ input_type: SEARCH_ENTRIES_INPUT_TYPE })], expected: [`能力 ${KEY} 没有兑现搜索来源协议 v1：需要规范输入输出、查询类型、对本机用户开放与对应对象种类的打开位置（图标须取平台图标集）`] },
   { rule: "fragment offer choices on a plain action", actions: [defined({ fragment_offer_choices: [{}] })], expected: [`能力 ${KEY} 没有兑现片段动作协议 v1 的输入输出合同`, `能力 ${KEY} 的片段动作选项必须有唯一标识、名称、意图、说明及本提供方的目标动作版本`] },
@@ -124,41 +129,47 @@ const ACTION_RULES: ReadonlyArray<{ rule: string; actions: unknown; scenes?: unk
   { rule: "a file source declared on a plain action", actions: [defined({ file_source: {} })], expected: [`能力 ${KEY} 没有兑现文件来源协议 v1：需要规范输入输出、查询类型、对本机用户开放、与角色一致的声明和对应文件种类的打开位置`] },
   { rule: "the file entries type with the wrong schemas", actions: [defined({ input_type: FILE_ENTRIES_INPUT_TYPE })], expected: [`能力 ${KEY} 没有兑现文件来源协议 v1：需要规范输入输出、查询类型、对本机用户开放、与角色一致的声明和对应文件种类的打开位置`] },
   { rule: "the placement type with the wrong schemas", actions: [defined({ input_type: PLACEMENT_MOVE_INPUT_TYPE })], expected: [`能力 ${KEY} 没有兑现放置协议 v1：需要规范输入输出、项目作用域、只对本机用户开放的操作，以及对象种类`] },
-  { rule: "a workflow content declaration that is not one", actions: [defined({ workflow_content: {} })], expected: [`能力 ${KEY} 的工作流内容合同无效`] },
-  { rule: "a workflow content protocol other than 1", actions: [defined({ workflow_content: { ...workflowShape, protocol: 2 } })], expected: [`能力 ${KEY} 的工作流内容合同无效`] },
-  { rule: "workflow content that receives while it is the receiver", actions: [defined({ workflow_content: { ...workflowShape, role: "receive", receives: false } })], expected: [`能力 ${KEY} 的工作流内容合同无效`] },
-  { rule: "workflow content without the station contract", actions: [defined({ workflow_content: workflowShape })], expected: [`能力 ${KEY} 没有兑现工作流内容协议 list v1 的输入输出合同`] },
+  { rule: "a workflow content declaration that is not one", actions: [defined({ workflow_content: {} })], expected: [`Action ${KEY} workflow_content declaration is invalid`] },
+  { rule: "a workflow content protocol other than 1", actions: [defined({ workflow_content: { ...workflowShape, protocol: 2 } })], expected: [`Action ${KEY} workflow_content declaration is invalid`] },
+  { rule: "workflow content that receives while it is the receiver", actions: [defined({ workflow_content: { ...workflowShape, role: "receive", receives: false } })], expected: [`Action ${KEY} workflow_content declaration is invalid`] },
+  { rule: "workflow content without the station contract", actions: [defined({ workflow_content: workflowShape })], expected: [`Action ${KEY} does not satisfy workflow content protocol list v1 input/output contract`] },
   { rule: "W4-6-01 a receive at the current version", actions: [defined(receiveNow, { operation: "command", version: 1 })], expected: [] },
   { rule: "W4-6-01 a receive whose version moved up on its own", actions: [defined(receiveNow, { operation: "command", version: 3 })], expected: [] },
   { rule: "W4-6-01 a receive naming a retired input type with the current schema", actions: [defined({ ...receiveNow, input_type: "molis.workflow.content.receive.input.v2" }, { operation: "command" })],
-    expected: [`能力 ${KEY} 没有兑现工作流内容协议 receive v1 的输入合同`] },
+    expected: [`Action ${KEY} does not satisfy workflow content protocol receive v1 input contract`] },
   { rule: "W4-6-01 a receive with the old wrapped input shape", actions: [defined({ ...receiveNow, input_type: "molis.workflow.content.receive.input.v1", input_schema: oldReceiveInput }, { operation: "command" })],
-    expected: [`能力 ${KEY} 没有兑现工作流内容协议 receive v1 的输入合同`] },
+    expected: [`Action ${KEY} does not satisfy workflow content protocol receive v1 input contract`] },
   { rule: "W4-6-01 a receive whose flat input has no request id", actions: [defined({ ...receiveNow, input_schema: { ...WORKFLOW_CONTENT_SCHEMAS.receive.input, properties: flatWithoutRequestId, required: ["title", "body"] } }, { operation: "command" })],
-    expected: [`能力 ${KEY} 没有兑现工作流内容协议 receive v1 的输入合同`] },
+    expected: [`Action ${KEY} does not satisfy workflow content protocol receive v1 input contract`] },
   { rule: "W4-6-01 a receive that names the current input type but returns another output", actions: [defined({ ...receiveNow, output_type: "molis.workflow.content.receive.output.v2" }, { operation: "command" })],
-    expected: [`能力 ${KEY} 没有兑现工作流内容协议 receive v1 的输出合同`] },
-  { rule: "a query whose kind is operation", actions: [defined({ kind: "operation" })], expected: [`能力 ${KEY} 的 operation 与 kind 不一致`] },
-  { rule: "a query whose kind is judgment", actions: [defined({ kind: "judgment" })], expected: [`能力 ${KEY} 的 operation 与 kind 不一致`] },
-  { rule: "a navigation whose operation is command", actions: [defined({ kind: "navigation" }, { operation: "command" })], expected: [`能力 ${KEY} 的 operation 与 kind 不一致`] },
-  { rule: "scenes are not a list", actions: undefined, scenes: {}, expected: ["action_scenes 必须是数组"] },
-  { rule: "no scene identity", actions: undefined, scenes: [{}], expected: ["消费场景需要有效身份和版本"] },
-  { rule: "a conforming scene", actions: undefined, scenes: [scene()], expected: [] },
-  { rule: "a scene event schema that is not an object", actions: undefined, scenes: [scene({ event_schema: "x" })], expected: ["消费场景 example.review 的事件合同无效"] },
-  { rule: "an unknown recommendation source", actions: undefined, scenes: [scene({ recommendation_source: "other" })], expected: ["消费场景 example.review 的推荐来源合同无效"] },
-  { rule: "a recommendation source without the recommendation result type", actions: undefined, scenes: [scene({ recommendation_source: "subject-offers" })], expected: ["消费场景 example.review 的推荐来源合同无效"] },
-  { rule: "recommendation labels that are not an object", actions: undefined, scenes: [scene({ recommendation_labels: [] })], expected: ["消费场景 example.review 的推荐名称必须对应结果合同中的选项"] },
-  { rule: "a scene twice", actions: undefined, scenes: [scene(), scene()], expected: ["消费场景重复：example.review@1"] },
-  { rule: "a scene without a title", actions: undefined, scenes: [scene({ title: " " })], expected: ["消费场景 example.review@1 的触发、输入输出或权限定义不完整"] },
-  { rule: "a scene with an unknown scope", actions: undefined, scenes: [scene({ scope: "global" })], expected: ["消费场景 example.review@1 的触发、输入输出或权限定义不完整"] },
-  { rule: "scene permissions that are not strings", actions: undefined, scenes: [scene({ permissions: [1] })], expected: ["消费场景 example.review@1 的触发、输入输出或权限定义不完整"] },
-  { rule: "scene configuration permissions that are not strings", actions: undefined, scenes: [scene({ configuration_permissions: "x" })], expected: ["消费场景 example.review@1 的触发、输入输出或权限定义不完整"] },
-  { rule: "a scene without a result schema", actions: undefined, scenes: [scene({ result_schema: undefined })], expected: ["消费场景 example.review@1 的触发、输入输出或权限定义不完整"] },
+    expected: [`Action ${KEY} does not satisfy workflow content protocol receive v1 output contract`] },
+  { rule: "a query whose kind is operation", actions: [defined({ kind: "operation" })], expected: [`Action ${KEY} operation does not match kind`] },
+  { rule: "a query whose kind is judgment", actions: [defined({ kind: "judgment" })], expected: [`Action ${KEY} operation does not match kind`] },
+  { rule: "a navigation whose operation is command", actions: [defined({ kind: "navigation", effect: "local_write" }, { operation: "command" })], expected: [`Action ${KEY} operation does not match kind`] },
+  { rule: "124-2 a write that says it searches", actions: [defined({ kind: "operation", effect: "local_write", finds: true }, { operation: "command" })], expected: [`Action ${KEY} finds may only be true, on an action whose effect is read`] },
+  { rule: "124-2 a field name that is not a word reference", actions: [defined({ input_schema: { type: "object", properties: { coupon: { type: "string", title_text: "优惠码" } } } })], expected: [`Action ${KEY} input coupon title_text must be a single-line text reference without args`] },
+  { rule: "Decision 107 #26 a command claiming effect read", actions: [defined({ kind: "operation", effect: "read" }, { operation: "command" })],
+    expected: [`Action ${KEY} cannot declare command with effect "read" (read-only actions must be declared as query)`] },
+  { rule: "a conforming judgment use", actions: undefined, uses: [use({ default_rule: useRule() })], expected: [] },
+  { rule: "a use answered with subject offers", actions: undefined, uses: [use({ options: undefined, option_source: "subject-offers" })], expected: [] },
+  { rule: "an unknown option source", actions: undefined, uses: [use({ options: undefined, option_source: "other" })], expected: [noOptions] },
+  { rule: "options beside an option source", actions: undefined, uses: [use({ option_source: "subject-offers" })], expected: [noOptions] },
+  { rule: "one option", actions: undefined, uses: [use({ options: [{ key: "keep", title: "Keep" }] })], expected: [noOptions] },
+  { rule: "an option without words", actions: undefined, uses: [use({ options: [{ key: "keep", title: "Keep" }, { key: "skip" }] })], expected: [noOptions] },
+  { rule: "an option twice", actions: undefined, uses: [use({ options: [{ key: "keep", title: "Keep" }, { key: "keep", title: "Again" }] })], expected: [noOptions] },
+  { rule: "a use twice", actions: undefined, uses: [use(), use()], expected: ["Duplicate judgment use: example.review"] },
+  { rule: "a use without a title", actions: undefined, uses: [use({ title: " " })], expected: [unworded] },
+  { rule: "subject kinds that are not strings", actions: undefined, uses: [use({ subject_kinds: [1] })], expected: [unworded] },
+  { rule: "a default rule that answers outside the use", actions: undefined, uses: [use({ default_rule: useRule({ options: [{ key: "keep", description: "Keep it" }, { key: "other", description: "Else" }] }) })],
+    expected: ["Judgment use example.review default_rule options must be options of the use"] },
+  { rule: "a default rule without instructions", actions: undefined, uses: [use({ default_rule: useRule({ instructions: "" }) })], expected: ["Judgment use example.review default_rule is invalid"] },
+  { rule: "uses are not a list", actions: undefined, uses: {}, expected: ["judgment_uses must be an array"] },
+  { rule: "no use identity", actions: undefined, uses: [{}], expected: ["Judgment use requires a valid use_id"] },
 ];
 
-for (const { rule, actions, scenes, expected } of ACTION_RULES) {
+for (const { rule, actions, uses, expected } of ACTION_RULES) {
   test(`action declarations: ${rule}`, () => {
-    assert.deepEqual(inspectActionDeclarations(actions, scenes), expected);
+    assert.deepEqual(inspectActionDeclarations(actions, uses), expected);
   });
 }
 
@@ -166,10 +177,9 @@ for (const { rule, actions, scenes, expected } of ACTION_RULES) {
 
 // Everything one definition can break that does not depend on its input/output type, in the order the checks run.
 const MANY_IN_ONE = defined({
-  result_scene: { scene_id: "example.review" },
+  result_use: { use_id: "example.review" },
   result_view: { summary: "" },
   execution: { timeout_ms: 0 },
-  required_scene: { scene_id: "example.review" },
   required_actions: "x",
   subject_offer_choices: [],
   background_job: {},
@@ -181,20 +191,20 @@ const MANY_IN_ONE = defined({
   workflow_content: {},
 }, { operation: "command" });
 const MANY_IN_ONE_EXPECTED = [
-  `能力 ${KEY} 的结果场景引用无效`,
-  `能力 ${KEY} 的结果展示定义无效`,
-  `能力 ${KEY} 的执行策略无效`,
-  `能力 ${KEY} 的消费场景依赖无效`,
-  `能力 ${KEY} 的能力依赖无效`,
-  `能力 ${KEY} 的事项推荐选项必须有唯一标识、名称及本提供方的目标动作版本`,
-  `能力 ${KEY} 的后台任务声明必须是命令，并写明状态查询、任务标识与状态的位置和结束状态`,
-  `能力 ${KEY} 的撤销声明必须是可撤回的命令，并写明同一提供方的撤销命令与其输入在本次输出里的位置`,
+  `Action ${KEY} result_use reference is invalid`,
+  `Action ${KEY} result_view definition is invalid`,
+  `Action ${KEY} execution policy is invalid`,
+  `Action ${KEY} required_actions dependency is invalid`,
+  `Action ${KEY} subject_offer_choices must declare unique ids, titles, and same-provider target actions`,
+  `Action ${KEY} background_job must be a command declaring status query, id/input/state paths, and done/failed states`,
+  `Action ${KEY} undo must be a reversible command declaring a same-provider undo capability_id and output paths for its input`,
   `能力 ${KEY} 没有兑现搜索来源协议 v1：需要规范输入输出、查询类型、对本机用户开放与对应对象种类的打开位置（图标须取平台图标集）`,
   `能力 ${KEY} 没有兑现片段动作协议 v1 的输入输出合同`,
   `能力 ${KEY} 的片段动作选项必须有唯一标识、名称、意图、说明及本提供方的目标动作版本`,
   `能力 ${KEY} 没有兑现文件来源协议 v1：需要规范输入输出、查询类型、对本机用户开放、与角色一致的声明和对应文件种类的打开位置`,
-  `能力 ${KEY} 的工作流内容合同无效`,
-  `能力 ${KEY} 的 operation 与 kind 不一致`,
+  `Action ${KEY} workflow_content declaration is invalid`,
+  `Action ${KEY} operation does not match kind`,
+  `Action ${KEY} cannot declare command with effect "read" (read-only actions must be declared as query)`,
 ];
 
 test("action declarations: one definition that breaks every independent segment reports them in the order of the checks", () => {
@@ -206,47 +216,40 @@ test("action declarations: the protocol segments follow the generic ones, whiche
     input_type: SUBJECT_REFERENCE_TYPE, output_type: SUBJECT_OFFERS_OUTPUT_TYPE, result_view: { summary: "" }, undo: {},
   });
   assert.deepEqual(inspectActionDeclarations([protocols], undefined), [
-    `能力 ${KEY} 的结果展示定义无效`,
-    `能力 ${KEY} 没有兑现对象上下文协议 v1 的输入输出合同`,
-    `能力 ${KEY} 没有兑现事项动作协议 v1 的输入输出合同`,
-    `能力 ${KEY} 的撤销声明必须是可撤回的命令，并写明同一提供方的撤销命令与其输入在本次输出里的位置`,
+    `Action ${KEY} result_view definition is invalid`,
+    `Action ${KEY} does not satisfy the subject context v1 input/output contract`,
+    `Action ${KEY} does not satisfy the subject offers v1 input/output contract`,
+    `Action ${KEY} undo must be a reversible command declaring a same-provider undo capability_id and output paths for its input`,
   ]);
   const placement = defined({ input_type: PLACEMENT_MOVE_INPUT_TYPE, undo: {}, workflow_content: {} });
   assert.deepEqual(inspectActionDeclarations([placement], undefined), [
-    `能力 ${KEY} 的撤销声明必须是可撤回的命令，并写明同一提供方的撤销命令与其输入在本次输出里的位置`,
+    `Action ${KEY} undo must be a reversible command declaring a same-provider undo capability_id and output paths for its input`,
     `能力 ${KEY} 没有兑现放置协议 v1：需要规范输入输出、项目作用域、只对本机用户开放的操作，以及对象种类`,
-    `能力 ${KEY} 的工作流内容合同无效`,
+    `Action ${KEY} workflow_content declaration is invalid`,
   ]);
 });
 
 test("action declarations: definitions are reported one after the other, an incomplete one without the checks that need its body", () => {
-  const first = defined({ result_scene: { scene_id: "example.review" } });
-  const broken = defined({ title: " ", result_scene: { scene_id: "example.review" } }, { capability_id: "example.broken" });
+  const first = defined({ result_use: { use_id: "example.review" } });
+  const broken = defined({ title: " ", result_use: { use_id: "example.review" } }, { capability_id: "example.broken" });
   const again = defined({ undo: {} });
   assert.deepEqual(inspectActionDeclarations([first, { nothing: true }, broken, again], undefined), [
-    `能力 ${KEY} 的结果场景引用无效`,
-    "能力需要有效身份",
-    "能力 example.broken 的输入输出、权限或展示定义不完整",
-    `能力重复：${KEY}`,
-    `能力 ${KEY} 的撤销声明必须是可撤回的命令，并写明同一提供方的撤销命令与其输入在本次输出里的位置`,
+    `Action ${KEY} result_use reference is invalid`,
+    "Action requires a valid capability_id",
+    "Action example.broken has incomplete input, output, permission, or display metadata",
+    `Duplicate action: ${KEY}`,
+    `Action ${KEY} undo must be a reversible command declaring a same-provider undo capability_id and output paths for its input`,
   ]);
 });
 
-test("action declarations: definition problems come before scene problems, and a scene reports its checks in order", () => {
-  const brokenScene = scene({ event_schema: "x", recommendation_source: "other", recommendation_labels: [], title: " " });
-  assert.deepEqual(inspectActionDeclarations([defined({ undo: {} })], [brokenScene, brokenScene]), [
-    `能力 ${KEY} 的撤销声明必须是可撤回的命令，并写明同一提供方的撤销命令与其输入在本次输出里的位置`,
-    "消费场景 example.review 的事件合同无效",
-    "消费场景 example.review 的推荐来源合同无效",
-    "消费场景 example.review 的推荐名称必须对应结果合同中的选项",
-    "消费场景 example.review@1 的触发、输入输出或权限定义不完整",
-    "消费场景 example.review 的事件合同无效",
-    "消费场景 example.review 的推荐来源合同无效",
-    "消费场景 example.review 的推荐名称必须对应结果合同中的选项",
-    "消费场景重复：example.review@1",
-    "消费场景 example.review@1 的触发、输入输出或权限定义不完整",
+test("action declarations: definition problems come before those of the judgment uses, and a use reports its checks in order", () => {
+  const broken = use({ options: [], title: " ", default_rule: useRule({ name: "" }) });
+  const own = [unworded, noOptions, "Judgment use example.review default_rule is invalid"];
+  assert.deepEqual(inspectActionDeclarations([defined({ undo: {} })], [broken, broken]), [
+    `Action ${KEY} undo must be a reversible command declaring a same-provider undo capability_id and output paths for its input`,
+    ...own, "Duplicate judgment use: example.review", ...own,
   ]);
-  assert.deepEqual(inspectActionDeclarations({}, {}), ["actions 必须是数组", "action_scenes 必须是数组"]);
+  assert.deepEqual(inspectActionDeclarations({}, {}), ["actions must be an array", "judgment_uses must be an array"]);
 });
 
 // ---- (b) the Manifest-level checks: what `parsePluginManifest` adds around the action declarations ---------------------
@@ -272,19 +275,18 @@ const portsOf = (over: Part = {}): Part => ({ inputs: [{ port: "source", ...INPU
 const NAMESPACE = DECLARATION_PLUGIN_ID;
 const MANIFEST_RULES: ReadonlyArray<{ rule: string; manifest: Record<string, unknown>; expected: string }> = [
   // permissions the declarations use
-  { rule: "an action permission the Manifest never declared", manifest: declarationManifest({ actions: [defined({ permissions: ["storage:private"] })] }), expected: "能力 example.read 使用未声明权限 storage:private" },
+  { rule: "an action permission the Manifest never declared", manifest: declarationManifest({ actions: [defined({ permissions: ["storage:private"] })] }), expected: "Action example.read uses undeclared permission storage:private" },
   { rule: "a declared action permission", manifest: declarationManifest({ permissions: [{ permission: "storage:private", reason: "Keep notes" }], actions: [defined({ permissions: ["storage:private"] })] }), expected: "" },
-  { rule: "scene permissions the Manifest never declared", manifest: declarationManifest({ action_scenes: [scene({ permissions: ["a:one"], configuration_permissions: ["c:two"] })] }), expected: "场景 example.review 使用未声明权限 a:one；场景 example.review 使用未声明权限 c:two" },
   // ports
   { rule: "conforming ports", manifest: withPorts(portsOf({ input_groups: [{ group_id: "only", title: "Only", ports: ["source"] }] })), expected: "" },
   { rule: "an input port with a bad name", manifest: withPorts(portsOf({ inputs: [{ port: "Bad Name", ...INPUT_TYPE }] })), expected: "输入端口名不合法" },
   { rule: "an input port twice", manifest: withPorts(portsOf({ inputs: [{ port: "source", ...INPUT_TYPE }, { port: "source", ...INPUT_TYPE }] })), expected: "输入端口重复：source" },
-  { rule: "an input port without a type", manifest: withPorts(portsOf({ inputs: [{ port: "source", schema_version: 1 }] })), expected: "输入端口 source 缺少成果类型；输入端口 source 的类型 undefined@1 没有列入 artifacts.consumes 或 process_items.consumes" },
-  { rule: "an input port with schema_version 0", manifest: withPorts(portsOf({ inputs: [{ port: "source", artifact_type_id: "example.input", schema_version: 0 }] })), expected: "输入端口 source 的 schema_version 无效；输入端口 source 的类型 example.input@0 没有列入 artifacts.consumes 或 process_items.consumes" },
+  { rule: "an input port without a type", manifest: withPorts(portsOf({ inputs: [{ port: "source", schema_version: 1 }] })), expected: "输入端口 source 缺少成果类型；Input port source type undefined@1 is missing from artifacts.consumes and process_items.consumes" },
+  { rule: "an input port with schema_version 0", manifest: withPorts(portsOf({ inputs: [{ port: "source", artifact_type_id: "example.input", schema_version: 0 }] })), expected: "输入端口 source 的 schema_version 无效；Input port source type example.input@0 is missing from artifacts.consumes and process_items.consumes" },
   { rule: "an output port with a bad name", manifest: withPorts(portsOf({ outputs: [{ port: "Bad Name", ...OUTPUT_TYPE }] })), expected: "输出端口名不合法" },
   { rule: "an output port twice", manifest: withPorts(portsOf({ outputs: [{ port: "result", ...OUTPUT_TYPE }, { port: "result", ...OUTPUT_TYPE }] })), expected: "输出端口重复：result" },
-  { rule: "an output port without a type", manifest: withPorts(portsOf({ outputs: [{ port: "result", schema_version: 1 }] })), expected: "输出端口 result 缺少成果类型；输出端口 result 的类型 undefined@1 没有列入 artifacts.produces 或 process_items.produces" },
-  { rule: "an output port with schema_version 0", manifest: withPorts(portsOf({ outputs: [{ port: "result", artifact_type_id: "example.output", schema_version: 0 }] })), expected: "输出端口 result 的 schema_version 无效；输出端口 result 的类型 example.output@0 没有列入 artifacts.produces 或 process_items.produces" },
+  { rule: "an output port without a type", manifest: withPorts(portsOf({ outputs: [{ port: "result", schema_version: 1 }] })), expected: "输出端口 result 缺少成果类型；Output port result type undefined@1 is missing from artifacts.produces and process_items.produces" },
+  { rule: "an output port with schema_version 0", manifest: withPorts(portsOf({ outputs: [{ port: "result", artifact_type_id: "example.output", schema_version: 0 }] })), expected: "输出端口 result 的 schema_version 无效；Output port result type example.output@0 is missing from artifacts.produces and process_items.produces" },
   { rule: "an input group without an id", manifest: withPorts(portsOf({ input_groups: [{ title: "x", ports: ["source"] }] })), expected: "输入组缺少 ID" },
   { rule: "an input group twice", manifest: withPorts(portsOf({ input_groups: [{ group_id: "g", ports: ["source"] }, { group_id: "g", ports: ["source"] }] })), expected: "输入组重复：g" },
   { rule: "an input group without ports", manifest: withPorts(portsOf({ input_groups: [{ group_id: "g", ports: [] }] })), expected: "输入组 g 必须至少包含一个端口" },
@@ -298,12 +300,12 @@ const MANIFEST_RULES: ReadonlyArray<{ rule: string; manifest: Record<string, unk
   { rule: "one default input group", manifest: withPorts(portsOf({ input_groups: [{ group_id: "a", title: "A", ports: ["source"], default: true }, { group_id: "b", title: "B", ports: ["source"] }] })), expected: "" },
   { rule: "two default input groups", manifest: withPorts(portsOf({ input_groups: [{ group_id: "a", title: "A", ports: ["source"], default: true }, { group_id: "b", title: "B", ports: ["source"], default: true }] })), expected: "最多一个输入组是默认组" },
   { rule: "an input group default that is not a boolean", manifest: withPorts(portsOf({ input_groups: [{ group_id: "a", title: "A", ports: ["source"], default: "yes" }] })), expected: "输入组 a 的 default 必须是布尔值" },
-  { rule: "outputs without the write permission", manifest: withPorts(portsOf(), { permissions: [ARTIFACT_PERMISSIONS[0]] }), expected: "声明了输出端口就必须声明 artifact:write 权限" },
-  { rule: "inputs without the read permission", manifest: withPorts(portsOf(), { permissions: [ARTIFACT_PERMISSIONS[1]] }), expected: "声明了输入端口就必须声明 artifact:read 权限" },
-  { rule: "a type that is both a pinned artifact and a process item", manifest: withPorts(portsOf(), { process_items: { produces: [OUTPUT_TYPE], consumes: [] } }), expected: "类型 example.output@1 不能既是成果又是过程项" },
+  { rule: "outputs without the write permission", manifest: withPorts(portsOf(), { permissions: [ARTIFACT_PERMISSIONS[0]] }), expected: "Output ports require declaring artifact:write permission" },
+  { rule: "inputs without the read permission", manifest: withPorts(portsOf(), { permissions: [ARTIFACT_PERMISSIONS[1]] }), expected: "Input ports require declaring artifact:read permission" },
+  { rule: "a type that is both a pinned artifact and a process item", manifest: withPorts(portsOf(), { process_items: { produces: [OUTPUT_TYPE], consumes: [] } }), expected: "Type example.output@1 cannot be both an artifact and a process item" },
   { rule: "an output port whose type is only a process item", manifest: withPorts(portsOf(), { artifacts: { produces: [], consumes: [INPUT_TYPE] }, process_items: { produces: [OUTPUT_TYPE], consumes: [] } }), expected: "" },
-  { rule: "an output port whose type is declared nowhere", manifest: withPorts(portsOf(), { artifacts: { produces: [], consumes: [INPUT_TYPE] } }), expected: "输出端口 result 的类型 example.output@1 没有列入 artifacts.produces 或 process_items.produces" },
-  { rule: "an input port whose type is declared nowhere", manifest: withPorts(portsOf(), { artifacts: { produces: [PRODUCED_OUTPUT], consumes: [] } }), expected: "输入端口 source 的类型 example.input@1 没有列入 artifacts.consumes 或 process_items.consumes" },
+  { rule: "an output port whose type is declared nowhere", manifest: withPorts(portsOf(), { artifacts: { produces: [], consumes: [INPUT_TYPE] } }), expected: "Output port result type example.output@1 is missing from artifacts.produces and process_items.produces" },
+  { rule: "an input port whose type is declared nowhere", manifest: withPorts(portsOf(), { artifacts: { produces: [PRODUCED_OUTPUT], consumes: [] } }), expected: "Input port source type example.input@1 is missing from artifacts.consumes and process_items.consumes" },
   // events
   { rule: "conforming events", manifest: declarationManifest({ events: { publishes: [{ event_type_id: `${NAMESPACE}.changed`, type_version: 1 }], subscribes: [{ event_type_id: "4d58cf59-d69d-4fb8-8bfe-246a66520f93.refreshed", type_version: 1, from_plugin_ids: ["4d58cf59-d69d-4fb8-8bfe-246a66520f93"] }] } }), expected: "" },
   { rule: "a published event without a valid type id", manifest: declarationManifest({ events: { publishes: [{ event_type_id: "Bad Id", type_version: 1 }] } }), expected: "发布事件缺少合法类型 ID" },
@@ -329,35 +331,35 @@ const MANIFEST_RULES: ReadonlyArray<{ rule: string; manifest: Record<string, unk
   { rule: "a method without a summary", manifest: declarationManifest({ methods: [method({ summary: "" })] }), expected: "方法 summarize 需要适用说明" },
   // RAC-1757: renaming METHOD_TOOLS to SKILL_TOOLS and the SDK check to inspectSkillDeclarations (T-111) leaves these refusals word for word.
   { rule: "RAC-2636: a text-only method explicitly declares an empty tools array", manifest: declarationManifest({ methods: [method({ tools: [] })] }), expected: "" },
-  { rule: "a method omitting its tools array", manifest: declarationManifest({ methods: [method({ tools: undefined })] }), expected: "方法 summarize 只能使用业务工具：find-capabilities、read-capability、change-capability、suggest-action、ask-user、update-todo、find-tools、context-remaining、board-open、board-plan、board-revise、board-wait" },
-  { rule: "a method with a tool outside the business set", manifest: declarationManifest({ methods: [method({ tools: ["find-capabilities", "write"] })] }), expected: "方法 summarize 只能使用业务工具：find-capabilities、read-capability、change-capability、suggest-action、ask-user、update-todo、find-tools、context-remaining、board-open、board-plan、board-revise、board-wait" },
+  { rule: "a method omitting its tools array", manifest: declarationManifest({ methods: [method({ tools: undefined })] }), expected: "方法 summarize 只能使用业务工具：find-capabilities、read-capability、change-capability、suggest-action、ask-user、find-tools、context-remaining、board-read、board-open、board-plan、board-revise、board-report、board-wait" },
+  { rule: "a method with a tool outside the business set", manifest: declarationManifest({ methods: [method({ tools: ["find-capabilities", "write"] })] }), expected: "方法 summarize 只能使用业务工具：find-capabilities、read-capability、change-capability、suggest-action、ask-user、find-tools、context-remaining、board-read、board-open、board-plan、board-revise、board-report、board-wait" },
   { rule: "ASC-19: a business method can declare persistent waiting", manifest: declarationManifest({ methods: [method({ tools: ["board-wait"] })] }), expected: "" },
   // views
   { rule: "conforming views", manifest: declarationManifest({ ui: uiOf() }), expected: "" },
-  { rule: "views that are not a list", manifest: declarationManifest({ ui: uiOf({ views: {} }) }), expected: "ui.views 必须为数组" },
-  { rule: "a view without an id", manifest: declarationManifest({ ui: uiOf({ views: [{ slot: "stage", title: "Main" }] }) }), expected: "视图缺少 ID" },
-  { rule: "a view twice", manifest: declarationManifest({ ui: uiOf({ views: [view(), view()] }) }), expected: "视图重复：main" },
-  { rule: "a view with an unknown slot", manifest: declarationManifest({ ui: uiOf({ views: [view({ slot: "floating" })] }) }), expected: "视图 main 的 slot 不合法" },
-  { rule: "a view without a title", manifest: declarationManifest({ ui: uiOf({ views: [view({ title: " " })] }) }), expected: "视图 main 缺少标题" },
-  { rule: "a view whose contribution is not declared", manifest: declarationManifest({ ui: uiOf({ contributions: [] }) }), expected: `视图 main 的 contribution ${NAMESPACE}.main 未在 ui.contributions 声明` },
+  { rule: "views that are not a list", manifest: declarationManifest({ ui: uiOf({ views: {} }) }), expected: "ui.views must be an array" },
+  { rule: "a view without an id", manifest: declarationManifest({ ui: uiOf({ views: [{ slot: "stage", title: "Main" }] }) }), expected: "View is missing view_id" },
+  { rule: "a view twice", manifest: declarationManifest({ ui: uiOf({ views: [view(), view()] }) }), expected: "Duplicate view: main" },
+  { rule: "a view with an unknown slot", manifest: declarationManifest({ ui: uiOf({ views: [view({ slot: "floating" })] }) }), expected: "View main has invalid slot" },
+  { rule: "a view without a title", manifest: declarationManifest({ ui: uiOf({ views: [view({ title: " " })] }) }), expected: "View main is missing title" },
+  { rule: "a view whose contribution is not declared", manifest: declarationManifest({ ui: uiOf({ contributions: [] }) }), expected: `View main contribution ${NAMESPACE}.main is not declared in ui.contributions` },
   // routes
   { rule: "conforming routes", manifest: declarationManifest({ routes: [route()] }), expected: "" },
-  { rule: "a route without an id", manifest: declarationManifest({ routes: [route({ route_id: undefined })] }), expected: "路由缺少 ID" },
-  { rule: "a route id twice", manifest: declarationManifest({ routes: [route(), route({ path: "/other" })] }), expected: "路由重复：example.list" },
-  { rule: "a route with an unknown method", manifest: declarationManifest({ routes: [route({ method: "TRACE" })] }), expected: "路由 example.list 的方法不合法" },
-  { rule: "a route path without a leading slash", manifest: declarationManifest({ routes: [route({ path: "items" })] }), expected: "路由 example.list 的路径不合法" },
-  { rule: "a route path that climbs out", manifest: declarationManifest({ routes: [route({ path: "/../items" })] }), expected: "路由 example.list 的路径不合法" },
-  { rule: "a route path twice under another id", manifest: declarationManifest({ routes: [route(), route({ route_id: "example.again" })] }), expected: "路由路径重复：GET /items" },
-  { rule: "a route permission the Manifest never declared", manifest: declarationManifest({ routes: [route({ permission: "storage:private" })] }), expected: "路由 example.list 要求未声明的权限 storage:private" },
+  { rule: "a route without an id", manifest: declarationManifest({ routes: [route({ route_id: undefined })] }), expected: "Route is missing route_id" },
+  { rule: "a route id twice", manifest: declarationManifest({ routes: [route(), route({ path: "/other" })] }), expected: "Duplicate route: example.list" },
+  { rule: "a route with an unknown method", manifest: declarationManifest({ routes: [route({ method: "TRACE" })] }), expected: "Route example.list has invalid method" },
+  { rule: "a route path without a leading slash", manifest: declarationManifest({ routes: [route({ path: "items" })] }), expected: "Route example.list has invalid path" },
+  { rule: "a route path that climbs out", manifest: declarationManifest({ routes: [route({ path: "/../items" })] }), expected: "Route example.list has invalid path" },
+  { rule: "a route path twice under another id", manifest: declarationManifest({ routes: [route(), route({ route_id: "example.again" })] }), expected: "Duplicate route path: GET /items" },
+  { rule: "a route permission the Manifest never declared", manifest: declarationManifest({ routes: [route({ permission: "storage:private" })] }), expected: "Route example.list requires undeclared permission storage:private" },
   // RAC-21 / RAC-37: explicit limits may reach 45,000,000 bytes, preserving Cognia batch uploads (user decision 2026-10-17).
   { rule: "a route body limit within the bound", manifest: declarationManifest({ routes: [route({ max_body_bytes: 96 * 1024 * 1024 })] }), expected: "" },
-  { rule: "a route body limit past the bound", manifest: declarationManifest({ routes: [route({ max_body_bytes: 96 * 1024 * 1024 + 1 })] }), expected: "路由 example.list 的请求体上限不合法（1 到 100663296 字节）" },
-  { rule: "a route body limit that is not a whole positive number", manifest: declarationManifest({ routes: [route({ max_body_bytes: 0.5 })] }), expected: "路由 example.list 的请求体上限不合法（1 到 100663296 字节）" },
+  { rule: "a route body limit past the bound", manifest: declarationManifest({ routes: [route({ max_body_bytes: 96 * 1024 * 1024 + 1 })] }), expected: "Route example.list max_body_bytes must be between 1 and 100663296" },
+  { rule: "a route body limit that is not a whole positive number", manifest: declarationManifest({ routes: [route({ max_body_bytes: 0.5 })] }), expected: "Route example.list max_body_bytes must be between 1 and 100663296" },
   // required capabilities
   { rule: "a conforming requirement", manifest: declarationManifest({ capabilities: { provides: [] }, requires: [requirement()] }), expected: "" },
-  { rule: "a requirement without a capability id", manifest: declarationManifest({ requires: [requirement({ capability_id: undefined })] }), expected: "依赖缺少 Capability ID" },
-  { rule: "a requirement twice", manifest: declarationManifest({ capabilities: { provides: [] }, requires: [requirement(), requirement()] }), expected: "依赖重复：projects.read.v1" },
-  { rule: "a requirement without a reason", manifest: declarationManifest({ capabilities: { provides: [] }, requires: [requirement({ reason: " " })] }), expected: "依赖 projects.read.v1 必须说明用途" },
+  { rule: "a requirement without a capability id", manifest: declarationManifest({ requires: [requirement({ capability_id: undefined })] }), expected: "Requirement is missing capability_id" },
+  { rule: "a requirement twice", manifest: declarationManifest({ capabilities: { provides: [] }, requires: [requirement(), requirement()] }), expected: "Duplicate requirement: projects.read.v1" },
+  { rule: "a requirement without a reason", manifest: declarationManifest({ capabilities: { provides: [] }, requires: [requirement({ reason: " " })] }), expected: "Requirement projects.read.v1 must include a reason" },
 ];
 
 function method(over: Part = {}): Part {
@@ -393,7 +395,6 @@ for (const { rule, manifest, expected } of MANIFEST_RULES) {
 const reader = { role_id: "reader", name: "Reader" };
 const promptOf = (prompt_id: string, over: Part = {}): Part => ({ prompt_id, kind: "agent", class: "editable", reply_language: "follow", title: { literal: prompt_id }, ...over });
 const readerPrompt = promptOf("reader");
-const BUSINESS_ROLE_ERROR = "业务角色 reader 只能只读或经审查操作，工具限于无目录业务工具；派发须显式声明子角色";
 const TASK_DELEGATE = { role_id: "child", name: "Child" };
 
 /** An Agent block that satisfies every rule, with `over` laid over it; its `prompts` are the Manifest's own (`agentParts`). */
@@ -425,18 +426,18 @@ const AGENT_RULES: ReadonlyArray<{ rule: string; agent: Part; ports?: Part; expe
   { rule: "a prompt in the task layer", agent: agentOf({ prompts: [readerPrompt, promptOf("other", { layer: "task" })] }), expected: "Prompt other: layer task cannot be declared" },
   { rule: "a role with a bad id", agent: agentOf({ roles: [reader, { role_id: "Bad", name: "Bad" }] }), expected: "Agent 角色声明不合法" },
   { rule: "a role twice", agent: agentOf({ roles: [reader, reader] }), expected: "Agent 角色重复：reader" },
-  { rule: "a role with an unknown workspace", agent: roleOf({ workspace: "elsewhere" }), expected: "Agent 角色 reader 的工作区声明无效" },
-  { rule: "a business role that writes", agent: roleOf({ workspace: "business", execution: "workspace-write" }), expected: BUSINESS_ROLE_ERROR },
-  { rule: "a business role with a tool outside the business set", agent: roleOf({ workspace: "business", host_tools: ["write"] }), expected: BUSINESS_ROLE_ERROR },
-  { rule: "SAI-01: a business role with declared child roles can dispatch", agent: withChild({}, { roles: [{ ...reader, workspace: "business", host_tools: ["dispatch-subagent"] }] }), expected: "" },
-  { rule: "SAI-08: a business role cannot dispatch without declared children", agent: roleOf({ workspace: "business", host_tools: ["dispatch-subagent"] }), expected: BUSINESS_ROLE_ERROR },
-  { rule: "a conforming operating business role", agent: roleOf({ workspace: "business", execution: "operate", host_tools: ["ask-user"] }), expected: "" },
-  { rule: "ASC-19: a business role can declare persistent waiting", agent: roleOf({ workspace: "business", execution: "operate", host_tools: ["board-wait"] }), expected: "" },
-  { rule: "operate outside a business role", agent: roleOf({ execution: "operate" }), expected: "Agent 角色 reader 的 operate 执行方式只用于业务角色" },
-  { rule: "a no-workspace role that writes", agent: roleOf({ workspace: "none", execution: "text-edit" }), expected: "无工作区角色 reader 必须为不使用工具、技能或子任务的只读推理" },
-  { rule: "a no-workspace role with tools", agent: roleOf({ workspace: "none", host_tools: ["read-file"] }), expected: "无工作区角色 reader 必须为不使用工具、技能或子任务的只读推理" },
-  { rule: "a no-workspace role with Skills", agent: roleOf({ workspace: "none", skills: [{ source: { kind: "plugin", plugin_id: DECLARATION_PLUGIN_ID }, skill_id: "method" }] }),
-    expected: "无工作区角色 reader 必须为不使用工具、技能或子任务的只读推理；角色装配了技能（agent.roles[].skills），需要声明 skills:read 权限" },
+  { rule: "a role with an unknown execution level", agent: roleOf({ execution: "elsewhere" }), expected: "Agent 角色 reader 的执行方式无效" },
+  { rule: "an operating role may combine commands and conversation tools", agent: roleOf({ execution: "operate", host_tools: ["run-command", "ask-user"] }), expected: "" },
+  { rule: "a text editor may combine file and conversation tools", agent: roleOf({ execution: "text-edit", host_tools: ["write", "ask-user"] }), expected: "" },
+  { rule: "SAI-01: a role with declared children can dispatch", agent: withChild({}, { roles: [{ ...reader, host_tools: ["dispatch-subagent"] }] }), expected: "" },
+  { rule: "SAI-08: a role cannot dispatch without declared children", agent: roleOf({ host_tools: ["dispatch-subagent"] }), expected: "Agent 角色 reader 没有声明子角色，不能持有分派子任务的工具" },
+  { rule: "an operating role may hold only conversation tools", agent: roleOf({ execution: "operate", host_tools: ["ask-user"] }), expected: "" },
+  { rule: "ASC-19: a role can declare persistent waiting", agent: roleOf({ execution: "operate", host_tools: ["board-wait"] }), expected: "" },
+  { rule: "operate does not require a tool declaration", agent: roleOf({ execution: "operate" }), expected: "" },
+  { rule: "text-edit does not require a tool declaration", agent: roleOf({ execution: "text-edit" }), expected: "" },
+  { rule: "a read-only role can name a folder tool without a directory port", agent: roleOf({ host_tools: ["read-file"] }), expected: "" },
+  { rule: "a role without host tools still needs permission to use Skills", agent: roleOf({ skills: [{ source: { kind: "plugin", plugin_id: DECLARATION_PLUGIN_ID }, skill_id: "method" }] }),
+    expected: "Roles declaring skills (agent.roles[].skills) require skills:read permission" },
   { rule: "a role with no prompt of its own and none named", agent: { roles: [reader] }, expected: "Agent 角色 reader 既没有声明 prompts，也没有同名 Prompt" },
   { rule: "a role that names its prompts", agent: { roles: [{ ...reader, prompts: ["shared"] }], prompts: [promptOf("shared")] }, expected: "" },
   { rule: "a parent of own workspaces that is not read-only", agent: roleOf({ subagent_workspaces: "required", execution: "text-edit" }), expected: "Agent 角色 reader 要求独立子目录时必须是只读父角色" },
@@ -455,9 +456,10 @@ const AGENT_RULES: ReadonlyArray<{ rule: string; agent: Part; ports?: Part; expe
   { rule: "a sub-Agent role twice", agent: agentOf({ prompts: [readerPrompt, promptOf("child")], subagents: { parent_role_ids: ["reader"], roles: [TASK_DELEGATE, TASK_DELEGATE] } }), expected: "子 Agent 角色重复：child" },
   { rule: "a sub-Agent role without a prompt of its id", agent: agentOf({ subagents: { parent_role_ids: ["reader"], roles: [TASK_DELEGATE] } }), expected: "子 Agent 角色 child 没有对应 Prompt 声明" },
   { rule: "a sub-Agent role naming a parent the block did not register", agent: withChild({ parent_role_ids: ["other"] }), expected: "子 Agent 角色 child 引用了未登记的父角色 other" },
-  { rule: "a sub-Agent that writes under a parent without own directories", agent: withChild({ execution: "workspace-write" }), expected: "可写子 Agent child 只能属于要求独立子目录的父角色" },
-  { rule: "a sub-Agent that writes under a parent with own directories", agent: withChild({ execution: "workspace-write" }, { roles: [{ ...reader, subagent_workspaces: "required" }] }), expected: "" },
-  { rule: "a sub-Agent that only runs commands", agent: withChild({ execution: "workspace-write", host_tools: ["read-file", "run-command"] }), expected: "" },
+  { rule: "a sub-Agent that writes under a parent without own directories", agent: withChild({ execution: "operate" }), expected: "可写子 Agent child 只能属于要求独立子目录的父角色" },
+  { rule: "a sub-Agent that writes under a parent with own directories", agent: withChild({ execution: "operate" }, { roles: [{ ...reader, subagent_workspaces: "required" }] }), expected: "" },
+  { rule: "a text-edit child that edits files also needs an independent directory", agent: withChild({ execution: "text-edit", host_tools: ["edit-file"] }), expected: "可写子 Agent child 只能属于要求独立子目录的父角色" },
+  { rule: "a sub-Agent that only runs commands", agent: withChild({ execution: "operate", host_tools: ["read-file", "run-command"] }), expected: "" },
 ];
 
 for (const { rule, agent, ports, expected } of AGENT_RULES) {
@@ -479,7 +481,7 @@ test("Agent declarations: a block that breaks every segment reports them in the 
     prompts: [readerPrompt, promptOf("Bad"), promptOf("chat", { layer: "task" }), readerPrompt, promptOf("old", { layer: "system" })],
     directory_input_port: "elsewhere",
     text_sources: [{ input_port: "nowhere", output_port: "text", artifact_type_id: "example.text", schema_version: 0 }],
-    roles: [{ ...reader, prompts: ["nowhere"], workspace: "none", execution: "text-edit" }, { role_id: "Bad2", name: "Bad" }, reader],
+    roles: [{ ...reader, prompts: ["nowhere"], execution: "unknown" }, { role_id: "Bad2", name: "Bad" }, reader],
     characters: { selection: "any", scope: "owner", role_ids: ["reader"] },
     compaction: { prompt_id: "nowhere", above_tokens: 0 },
     skills: [agentSkill({ skill_id: "tooling", tools: [] })],
@@ -494,7 +496,7 @@ test("Agent declarations: a block that breaks every segment reports them in the 
     "Prompt chat: layer task cannot be declared",
     "Prompt reader: declared twice",
     "Prompt old: layer system cannot be declared",
-    "无工作区角色 reader 必须为不使用工具、技能或子任务的只读推理",
+    "Agent 角色 reader 的执行方式无效",
     "Agent 角色声明不合法",
     "Agent 角色重复：reader",
     "Agent Character 必须声明本人范围、角色选择和已声明的角色",
@@ -509,8 +511,8 @@ test("Agent declarations: a block that breaks every segment reports them in the 
 
 test("Manifest declarations: a Manifest that breaks every section reports them in the order the sections are checked", () => {
   const broken = declarationManifest({
-    actions: [defined({ permissions: ["storage:private"], result_scene: { scene_id: "example.review" } })],
-    action_scenes: [scene({ permissions: ["a:one"], configuration_permissions: ["c:two"] })],
+    actions: [defined({ permissions: ["storage:private"], result_use: { use_id: "example.review" } })],
+    judgment_uses: [use({ title: " " })],
     ports: { inputs: [{ port: "Bad Name", ...INPUT_TYPE }], outputs: [] },
     events: { publishes: [{ event_type_id: "host.stopped", type_version: 1 }] },
     agent: { roles: [] },
@@ -520,18 +522,17 @@ test("Manifest declarations: a Manifest that breaks every section reports them i
     requires: [requirement()],
   });
   assert.equal(manifestProblems(broken), [
-    `能力 ${KEY} 的结果场景引用无效`,
-    "能力 example.read 使用未声明权限 storage:private",
-    "场景 example.review 使用未声明权限 a:one",
-    "场景 example.review 使用未声明权限 c:two",
+    `Action ${KEY} result_use reference is invalid`,
+    unworded,
+    "Action example.read uses undeclared permission storage:private",
     "输入端口名不合法",
     "不能发布宿主保留事件 host.stopped",
     "Agent 至少需要一个角色",
     "方法声明必须是列表",
-    `视图 main 的 contribution ${NAMESPACE}.main 未在 ui.contributions 声明`,
-    "路由 example.list 的方法不合法",
-    "声明了输入端口就必须声明 artifact:read 权限",
-    "输入端口 Bad Name 的类型 example.input@1 没有列入 artifacts.consumes 或 process_items.consumes",
+    `View main contribution ${NAMESPACE}.main is not declared in ui.contributions`,
+    "Route example.list has invalid method",
+    "Input ports require declaring artifact:read permission",
+    "Input port Bad Name type example.input@1 is missing from artifacts.consumes and process_items.consumes",
   ].join(SEPARATOR));
 });
 
@@ -545,7 +546,7 @@ const BLOCKS: ReadonlyArray<readonly [string, (manifest: BlockFixture) => void]>
   ["requires", manifest => { manifest.requires = []; }],
   ["agent", manifest => { Object.assign(manifest, agentParts(agentOf())); }],
   ["actions", manifest => { manifest.actions = []; }],
-  ["action_scenes", manifest => { manifest.action_scenes = []; }],
+  ["judgment_uses", manifest => { manifest.judgment_uses = []; }],
   ["ui.views", manifest => { manifest.ui.views = []; }],
 ];
 
@@ -564,7 +565,7 @@ test("N26: each extended declaration is read", () => {
 test("ui.commands remains invalid even in the current format (BL-363)", () => {
   const manifest = blockFixture();
   manifest.ui.commands = [];
-  assert.match(manifestProblems(manifest), /^ui\.commands 已取消/);
+  assert.throws(() => parsePluginManifest(manifest), { code: "plugin.declaration_invalid", text_key: "common.error.invalid", message: /^ui\.commands\b.*obsolete/u });
 });
 
 // ---- (e) the shape checks that run before any declaration is read ---------------------------------------------------------
@@ -572,64 +573,75 @@ test("ui.commands remains invalid even in the current format (BL-363)", () => {
 /** A background job the fixture Manifest may declare: it names no permission, since the fixture declares none. */
 const JOB = { job_id: "follow", reason: "Follow what was accepted", permissions: [] };
 type ManifestCode = "plugin.manifest_invalid" | "plugin.entrypoint_missing" | "plugin.permission_invalid" | "plugin.declaration_invalid";
-const SHAPE_RULES: ReadonlyArray<{ rule: string; input: unknown; code: ManifestCode; message: string }> = [
-  { rule: "not an object", input: null, code: "plugin.manifest_invalid", message: "Manifest 必须为对象" },
-  { rule: "an array", input: [], code: "plugin.manifest_invalid", message: "Manifest 必须为对象" },
-  { rule: "a publisher that is not an object", input: declarationManifest({ publisher: "example" }), code: "plugin.manifest_invalid", message: "publisher 必须为对象" },
-  { rule: "a plugin_uuid that is not a UUID", input: declarationManifest({ plugin_uuid: "thing" }), code: "plugin.manifest_invalid", message: "Plugin Manifest 身份或名称不合法" },
-  { rule: "a blank name", input: declarationManifest({ name: " " }), code: "plugin.manifest_invalid", message: "Plugin Manifest 身份或名称不合法" },
-  { rule: "a kind: there is one kind of plugin", input: declarationManifest({ kind: "service" }), code: "plugin.manifest_invalid", message: "Unknown top-level Manifest field: \"kind\"" },
-  { rule: "no entrypoint and nothing it declares instead", input: declarationManifest({ entrypoints: [] }), code: "plugin.declaration_invalid", message: "没有代码入口的插件至少要声明一个方法（methods）或场景包（blueprint）" },
-  { rule: "an entrypoint for an unknown deployment", input: declarationManifest({ entrypoints: [{ deployment: "edge", entrypoint: "./entry.mjs" }] }), code: "plugin.entrypoint_missing", message: "同一部署环境只能声明一个有效 entrypoint" },
-  { rule: "two entrypoints for one deployment", input: declarationManifest({ entrypoints: [{ deployment: "local", entrypoint: "./a.mjs" }, { deployment: "local", entrypoint: "./b.mjs" }] }), code: "plugin.entrypoint_missing", message: "同一部署环境只能声明一个有效 entrypoint" },
-  { rule: "permissions that are not a list", input: declarationManifest({ permissions: {} }), code: "plugin.permission_invalid", message: "Plugin permissions 必须为数组" },
-  { rule: "a permission without a reason", input: declarationManifest({ permissions: [{ permission: "artifact:read" }] }), code: "plugin.permission_invalid", message: "Plugin permission 必须唯一并说明用途" },
-  { rule: "a permission marked required (install means grant: no permission is optional)", input: declarationManifest({ permissions: [{ permission: "artifact:read", required: true, reason: "x" }] }), code: "plugin.permission_invalid", message: "Plugin permission 不再区分必需与可选：安装即授权，去掉 required" },
+const SHAPE_RULES: ReadonlyArray<{ rule: string; input: unknown; code: ManifestCode; problem: string | RegExp }> = [
+  { rule: "not an object", input: null, code: "plugin.manifest_invalid", problem: /^Manifest .*object/u },
+  { rule: "an array", input: [], code: "plugin.manifest_invalid", problem: /^Manifest .*object/u },
+  { rule: "a publisher that is not an object", input: declarationManifest({ publisher: "example" }), code: "plugin.manifest_invalid", problem: /^publisher .*object/u },
+  { rule: "a plugin_uuid that is not a UUID", input: declarationManifest({ plugin_uuid: "thing" }), code: "plugin.manifest_invalid", problem: /identity.*publisher.*name/u },
+  { rule: "a blank name", input: declarationManifest({ name: " " }), code: "plugin.manifest_invalid", problem: /identity.*publisher.*name/u },
+  { rule: "no entrypoint and nothing it declares instead", input: declarationManifest({ entrypoints: [] }), code: "plugin.declaration_invalid", problem: "没有代码入口的插件至少要声明一个方法（methods）或场景包（blueprint）" },
+  { rule: "an entrypoint for an unknown deployment", input: declarationManifest({ entrypoints: [{ deployment: "edge", entrypoint: "./entry.mjs" }] }), code: "plugin.entrypoint_missing", problem: /one .*entrypoint.*deployment/u },
+  { rule: "two entrypoints for one deployment", input: declarationManifest({ entrypoints: [{ deployment: "local", entrypoint: "./a.mjs" }, { deployment: "local", entrypoint: "./b.mjs" }] }), code: "plugin.entrypoint_missing", problem: /one .*entrypoint.*deployment/u },
+  { rule: "permissions that are not a list", input: declarationManifest({ permissions: {} }), code: "plugin.permission_invalid", problem: /permissions .*array/u },
+  { rule: "a permission without a reason", input: declarationManifest({ permissions: [{ permission: "artifact:read" }] }), code: "plugin.permission_invalid", problem: /permissions .*unique.*reason/u },
+  { rule: "a permission marked required (install means grant: no permission is optional)", input: declarationManifest({ permissions: [{ permission: "artifact:read", required: true, reason: "x" }] }), code: "plugin.permission_invalid", problem: /permissions .*required/u },
   // Security review 12-05 item 4: read as the platform reads it, so a space before it or another letter case is no way past.
   ...["service:terminal:run", "local:files", "sessions:read", "dir:write:d1", "space:use:all", " Service:terminal:run", "LOCAL:files", "\tsessions:read"].map(permission => (
-    { rule: `a platform-only capability ${permission} (X-3: only the person's stored allow gives it)`, input: declarationManifest({ permissions: [{ permission, reason: "x" }] }), code: "plugin.permission_invalid" as const, message: `${permission} 由平台按本人的同意记录，插件清单不能声明` })),
-  { rule: "a permission twice", input: declarationManifest({ permissions: [ARTIFACT_PERMISSIONS[0], ARTIFACT_PERMISSIONS[0]] }), code: "plugin.permission_invalid", message: "Plugin permission 必须唯一并说明用途" },
-  { rule: "surface:browser without origins", input: declarationManifest({ permissions: [{ permission: "surface:browser", reason: "Show a site" }] }), code: "plugin.permission_invalid", message: "surface:browser 的 origins 必须列出完整的网站来源（如 https://example.com），不带路径、查询串或片段" },
-  { rule: "surface:browser with an origin that has a path", input: declarationManifest({ permissions: [{ permission: "surface:browser", reason: "Show a site", origins: ["https://example.com/docs"] }] }), code: "plugin.permission_invalid", message: "surface:browser 的 origins 必须列出完整的网站来源（如 https://example.com），不带路径、查询串或片段" },
-  { rule: "origins on another permission", input: declarationManifest({ permissions: [{ ...ARTIFACT_PERMISSIONS[0], origins: ["https://example.com"] }] }), code: "plugin.permission_invalid", message: "只有 surface:browser 可以列出 origins" },
-  { rule: "no capabilities object", input: declarationManifest({ capabilities: undefined }), code: "plugin.manifest_invalid", message: "capabilities 必须为对象" },
-  { rule: "capabilities.provides that is not a list of strings", input: declarationManifest({ capabilities: { provides: "x" } }), code: "plugin.manifest_invalid", message: "capabilities.provides 必须为非空字符串数组（可为空数组）" },
-  { rule: "artifacts.produces that is not a list", input: declarationManifest({ artifacts: { produces: "x", consumes: [] } }), code: "plugin.manifest_invalid", message: "artifacts.produces 必须为数组" },
-  { rule: "an artifact type without an id", input: declarationManifest({ artifacts: { produces: [{ schema_version: 1 }], consumes: [] } }), code: "plugin.manifest_invalid", message: "类型必须声明 type ID 与正整数 schema_version" },
-  { rule: "an artifact type with schema_version 0", input: declarationManifest({ artifacts: { produces: [], consumes: [{ artifact_type_id: "example.input", schema_version: 0 }] } }), code: "plugin.manifest_invalid", message: "类型必须声明 type ID 与正整数 schema_version" },
-  { rule: "process_items that are not an object", input: declarationManifest({ process_items: "x" }), code: "plugin.manifest_invalid", message: "process_items 必须为对象" },
-  { rule: "a process item type with schema_version 0", input: declarationManifest({ process_items: { produces: [{ artifact_type_id: "example.item", schema_version: 0 }], consumes: [] } }), code: "plugin.manifest_invalid", message: "类型必须声明 type ID 与正整数 schema_version" },
-  { rule: "ui that is not an object", input: declarationManifest({ ui: "x" }), code: "plugin.manifest_invalid", message: "ui 必须为对象" },
-  { rule: "ui.contributions that is not a list of strings", input: declarationManifest({ ui: { contributions: [1] } }), code: "plugin.manifest_invalid", message: "ui.contributions 必须为非空字符串数组（可为空数组）" },
-  { rule: "background that is not an object", input: declarationManifest({ background: [] }), code: "plugin.declaration_invalid", message: "background 必须为对象" },
-  { rule: "background with a field it does not know", input: declarationManifest({ background: { jobs: [JOB], extra: 1 } }), code: "plugin.declaration_invalid", message: "background 不认这些字段：extra" },
-  { rule: "background without jobs", input: declarationManifest({ background: { jobs: [] } }), code: "plugin.declaration_invalid", message: "background.jobs 至少要声明一项" },
-  { rule: "a job_id that is not a lowercase name", input: declarationManifest({ background: { jobs: [{ ...JOB, job_id: "Follow" }] } }), code: "plugin.declaration_invalid", message: "后台作业的 job_id 必须是小写字母开头、只含小写字母、数字和连字符的名字" },
-  { rule: "a job declared twice", input: declarationManifest({ background: { jobs: [JOB, JOB] } }), code: "plugin.declaration_invalid", message: "后台作业重复：follow" },
-  { rule: "a job with a field it does not know", input: declarationManifest({ background: { jobs: [{ ...JOB, schedule: "hourly" }] } }), code: "plugin.declaration_invalid", message: "后台作业 follow 不认这些字段：schedule" },
-  { rule: "a job without a reason", input: declarationManifest({ background: { jobs: [{ ...JOB, reason: " " }] } }), code: "plugin.declaration_invalid", message: "后台作业 follow 要写明用途（reason）" },
-  { rule: "a job whose permissions are not strings", input: declarationManifest({ background: { jobs: [{ ...JOB, permissions: [1] }] } }), code: "plugin.declaration_invalid", message: "后台作业 follow 的 permissions 必须为字符串数组" },
-  { rule: "a job naming a permission the Manifest does not declare", input: declarationManifest({ background: { jobs: [{ ...JOB, permissions: ["storage:private"] }] } }), code: "plugin.declaration_invalid", message: "后台作业 follow 使用未声明权限 storage:private" },
-  { rule: "a declaration problem is its own code", input: declarationManifest({ routes: [route({ method: "TRACE" })] }), code: "plugin.declaration_invalid", message: "路由 example.list 的方法不合法" },
+    { rule: `a platform-only capability ${permission} (X-3: only the person's stored allow gives it)`, input: declarationManifest({ permissions: [{ permission, reason: "x" }] }), code: "plugin.permission_invalid" as const, problem: new RegExp(`^Reserved capability ${permission} .*platform consent$`, "u") })),
+  { rule: "a permission twice", input: declarationManifest({ permissions: [ARTIFACT_PERMISSIONS[0], ARTIFACT_PERMISSIONS[0]] }), code: "plugin.permission_invalid", problem: /permissions .*unique.*reason/u },
+  { rule: "surface:browser without origins", input: declarationManifest({ permissions: [{ permission: "surface:browser", reason: "Show a site" }] }), code: "plugin.permission_invalid", problem: /surface:browser .*origins.*paths.*queries.*fragments/u },
+  { rule: "surface:browser with an origin that has a path", input: declarationManifest({ permissions: [{ permission: "surface:browser", reason: "Show a site", origins: ["https://example.com/docs"] }] }), code: "plugin.permission_invalid", problem: /surface:browser .*origins.*paths.*queries.*fragments/u },
+  { rule: "origins on another permission", input: declarationManifest({ permissions: [{ ...ARTIFACT_PERMISSIONS[0], origins: ["https://example.com"] }] }), code: "plugin.permission_invalid", problem: /Only surface:browser .*origins/u },
+  { rule: "capabilities that are not an object", input: declarationManifest({ capabilities: [] }), code: "plugin.manifest_invalid", problem: /^capabilities .*object/u },
+  { rule: "capabilities.provides that is not a list of strings", input: declarationManifest({ capabilities: { provides: "x" } }), code: "plugin.manifest_invalid", problem: /^capabilities\.provides .*array.*nonempty strings/u },
+  { rule: "artifacts.produces that is not a list", input: declarationManifest({ artifacts: { produces: "x", consumes: [] } }), code: "plugin.manifest_invalid", problem: /^artifacts\.produces .*array/u },
+  { rule: "an artifact type without an id", input: declarationManifest({ artifacts: { produces: [{ schema_version: 1 }], consumes: [] } }), code: "plugin.manifest_invalid", problem: /type ID .*positive integer schema_version/u },
+  { rule: "an artifact type with schema_version 0", input: declarationManifest({ artifacts: { produces: [], consumes: [{ artifact_type_id: "example.input", schema_version: 0 }] } }), code: "plugin.manifest_invalid", problem: /type ID .*positive integer schema_version/u },
+  { rule: "process_items that are not an object", input: declarationManifest({ process_items: "x" }), code: "plugin.manifest_invalid", problem: /^process_items .*object/u },
+  { rule: "a process item type with schema_version 0", input: declarationManifest({ process_items: { produces: [{ artifact_type_id: "example.item", schema_version: 0 }], consumes: [] } }), code: "plugin.manifest_invalid", problem: /type ID .*positive integer schema_version/u },
+  { rule: "ui that is not an object", input: declarationManifest({ ui: "x" }), code: "plugin.manifest_invalid", problem: /^ui .*object/u },
+  { rule: "ui.contributions that is not a list of strings", input: declarationManifest({ ui: { contributions: [1] } }), code: "plugin.manifest_invalid", problem: /^ui\.contributions .*array.*nonempty strings/u },
+  { rule: "background that is not an object", input: declarationManifest({ background: [] }), code: "plugin.declaration_invalid", problem: "background 必须为对象" },
+  { rule: "background with a field it does not know", input: declarationManifest({ background: { jobs: [JOB], extra: 1 } }), code: "plugin.declaration_invalid", problem: "background 不认这些字段：extra" },
+  { rule: "background without jobs", input: declarationManifest({ background: { jobs: [] } }), code: "plugin.declaration_invalid", problem: "background.jobs 至少要声明一项" },
+  { rule: "a job_id that is not a lowercase name", input: declarationManifest({ background: { jobs: [{ ...JOB, job_id: "Follow" }] } }), code: "plugin.declaration_invalid", problem: "后台作业的 job_id 必须是小写字母开头、只含小写字母、数字和连字符的名字" },
+  { rule: "a job declared twice", input: declarationManifest({ background: { jobs: [JOB, JOB] } }), code: "plugin.declaration_invalid", problem: "后台作业重复：follow" },
+  { rule: "a job with a field it does not know", input: declarationManifest({ background: { jobs: [{ ...JOB, schedule: "hourly" }] } }), code: "plugin.declaration_invalid", problem: "后台作业 follow 不认这些字段：schedule" },
+  { rule: "a job without a reason", input: declarationManifest({ background: { jobs: [{ ...JOB, reason: " " }] } }), code: "plugin.declaration_invalid", problem: "后台作业 follow 要写明用途（reason）" },
+  { rule: "a job whose permissions are not strings", input: declarationManifest({ background: { jobs: [{ ...JOB, permissions: [1] }] } }), code: "plugin.declaration_invalid", problem: "后台作业 follow 的 permissions 必须为字符串数组" },
+  { rule: "a job naming a permission the Manifest does not declare", input: declarationManifest({ background: { jobs: [{ ...JOB, permissions: ["storage:private"] }] } }), code: "plugin.declaration_invalid", problem: "后台作业 follow 使用未声明权限 storage:private" },
+  { rule: "a declaration problem is its own code", input: declarationManifest({ routes: [route({ method: "TRACE" })] }), code: "plugin.declaration_invalid", problem: "Route example.list has invalid method" },
 ];
 
-function parseFailure(input: unknown): { code: string; message: string } | null {
-  try { parsePluginManifest(input); return null; }
-  catch (error) {
-    if ((error instanceof ActionError && ["plugin.manifest_invalid","plugin.entrypoint_missing","plugin.permission_invalid","plugin.declaration_invalid"].includes(error.code) && error.kind === "invalid")) return { code: error.code, message: error.message };
-    throw error;
-  }
-}
-
-for (const { rule, input, code, message } of SHAPE_RULES) {
+for (const { rule, input, code, problem } of SHAPE_RULES) {
   test(`Manifest shape: ${rule}`, () => {
-    assert.deepEqual(parseFailure(input), { code, message });
+    assert.throws(() => parsePluginManifest(input), (error: unknown) => {
+      assert.ok(error instanceof ActionError);
+      assert.equal(error.code, code);
+      assert.equal(error.kind, "invalid");
+      assert.equal(error.text_key, "common.error.invalid");
+      if (typeof problem === "string") assert.deepEqual((error.details?.problems as readonly { reason: string }[]).map(item => item.reason), [problem]);
+      else assert.match(error.message, problem);
+      return true;
+    });
   });
 }
 
+test("Manifest shape: a kind is an unknown top-level field", () => {
+  assert.throws(() => parsePluginManifest(declarationManifest({ kind: "service" })), {
+    code: "plugin.manifest_invalid", kind: "invalid", text_key: "common.plugin-manifest.unknown-top-level-field",
+    text_args: { field: JSON.stringify("kind") }, details: { reason: "unknown_field", field: "kind" },
+  });
+});
+
+test("Manifest shape: a plugin that promises other plugins nothing leaves capabilities out", () => {
+  const { capabilities: _omitted, ...without } = declarationManifest();
+  assert.equal(parsePluginManifest(without).capabilities, undefined);
+});
+
 test("Manifest shape: omitting optional publisher parses cleanly (Decision 70)", () => {
   const { publisher: _omitted, ...withoutPublisher } = declarationManifest();
-  assert.equal(parseFailure(withoutPublisher), null);
+  assert.doesNotThrow(() => parsePluginManifest(withoutPublisher));
 });
 
 test("Manifest shape: a current Manifest with every optional block spelled out parses and comes back as the same value", () => {
@@ -644,7 +656,7 @@ test("Manifest shape: a current Manifest with every optional block spelled out p
 
 
 test("every bundled Manifest passes the same contract a new plugin must meet, including declared action permissions", () => {
-  const failures = BUILTIN_PLUGIN_CATALOG.flatMap(entry => {
+  const failures = PAGE_REGISTRATIONS.flatMap(entry => {
     try {
       parsePluginManifest(entry.manifest);
       return [];
@@ -653,4 +665,34 @@ test("every bundled Manifest passes the same contract a new plugin must meet, in
     }
   });
   assert.deepEqual(failures, []);
+});
+
+// ---- scene content a plugin takes (`adopts`, 118-2) -------------------------------------------------------------------
+
+test("adopts: each content type names the plugin's own actions, in the platform's fixed envelope around the declared body", () => {
+  const body = { type: "object", properties: { text: { type: "string" } }, required: ["text"] } satisfies JsonSchema;
+  const action = (name: string, read: boolean, input_schema: unknown, output_schema: unknown, over: Part = {}) => defined({
+    kind: read ? "query" : "operation", effect: read ? "read" : "local_write", input_schema, output_schema, ...over }, { capability_id: `example.outline.${name}`, operation: read ? "query" : "command" });
+  const actions = (over: Record<string, Part> = {}) => [
+    action("adopt", false, contentAdoptionInputSchema(body), CONTENT_ADOPTION_RESULT_SCHEMA, over.adopt),
+    action("read", true, contentAdoptionReadInputSchema(body), contentAdoptionReadOutputSchema(), over.read),
+    action("revert", false, CONTENT_ADOPTION_REVERT_INPUT_SCHEMA, CONTENT_ADOPTION_REVERT_RESULT_SCHEMA, over.revert),
+  ];
+  const declared = (over: Part = {}) => ({ type: "example.outline.v1", title: { key: "common.connect" }, schema: body, adopt: { capability_id: "example.outline.adopt" },
+    read: { capability_id: "example.outline.read" }, revert: { capability_id: "example.outline.revert" }, ...over });
+  const verdict = (adopts: unknown, over?: Record<string, Part>) => manifestProblems(declarationManifest({ actions: actions(over), adopts }));
+  assert.equal(verdict([declared()]), "");
+  const { revert: _revert, ...withoutUndo } = declared();
+  assert.equal(verdict([withoutUndo]), "", "taking content back is optional");
+  for (const [adopts, over, expected] of [
+    [{}, undefined, /adopts 必须是数组/],
+    [[declared(), declared()], undefined, /同一种内容只能声明一次/],
+    [[declared({ type: "outline" })], undefined, /<主人>\.<名字>\.v<正整数>/],
+    [[declared({ adopt: { capability_id: "other.adopt" } })], undefined, /本插件唯一声明的动作/],
+    [[declared({ note: 1 })], undefined, /不认识字段/],
+    [[declared()], { adopt: { audiences: ["agent"] } }, /受众必须有 user/],
+    [[declared()], { adopt: { effect: "external_send" } }, /只能写本机数据/],
+    [[declared()], { read: { input_schema: { type: "object" } } }, /平台固定的采用 schema/],
+    [[declared()], { revert: { scope: "home" } }, /同一个 scope/],
+  ] as const) assert.match(verdict(adopts, over as Record<string, Part> | undefined), expected);
 });

@@ -1,11 +1,12 @@
+import "./fixtures/host-provisions.js";
 import { WORKBENCH_LANGUAGES } from "@molis-ai/molis-work-app-workbench";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
-import { inferenceMaterialReader } from "../horizontal/agent-host/dist/adapters/prologue-inference-materials.js";
+import { inferenceMaterialReader } from "../horizontal/agent-host/dist/adapters/prologue-inference.js";
 import { allowedEditor } from "./fixtures/agent-prompts.js";
 import { extractFencedMaterials } from "./fixtures/fenced-materials.js";
 import { preparePrompt, homePrompts, promptRequest } from "../apps/local-host/dist/agent-definitions/instructions.js";
-import { replyLanguage } from "../apps/local-host/dist/reply-language.js";
+import { replyLanguage } from "../apps/local-host/dist/product-home.js";
 import { ASSISTANT_WORK_TITLE } from "../apps/local-host/dist/agent-definitions/system-prompts.js";
 import { replyLanguageLine, REPLY_LANGUAGE } from "@molis-ai/molis-work-service-prompts";
 import { ROLE_POINTER, READ_MATERIALS } from "@molis-ai/molis-work-service-agent-host";
@@ -18,17 +19,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { createServer } from "node:http";
-import { createPrologueNodeAdapter, truncateForModel } from "@molis-ai/molis-work-service-agent-host";
+import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { hostTextGeneration } from "../apps/local-host/dist/host-complete-text.js";
 import { fitKey, modelAutomationFit } from "../apps/local-host/dist/automation-recommender/fit.js";
 import { scanProjectAutomation } from "../apps/local-host/dist/automation-recommender/scan.js";
 import { createPrologueInference } from "../horizontal/agent-host/dist/adapters/prologue-inference.js";
-import { PrologueCredentialBridge } from "@molis-ai/molis-work-service-agent-host";
+import { PrologueCredentialBridge, createNodeRuntime, prologueEffects } from "@molis-ai/molis-work-service-agent-host/testing";
 import { isDispatchRefusal } from "@molis-ai/molis-work-service-agent-host";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
-import { createNodeRuntime, prologueEffects } from "@molis-ai/molis-work-service-agent-host/testing";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 
 const require = createRequire(new URL("../horizontal/agent-host/package.json", import.meta.url));
@@ -55,29 +55,11 @@ test("SLIM-20-L1q collection returns every part of a large model reply and close
   } finally { await inference.close(); }
 });
 
-test("a model preview counts whole characters and marks only material it leaves out", () => {
-  const head = "  🪁", tail = "\r\n青🪴  ", text = head + tail, ref = "source:report";
-  for (const prefix of ["", head, text]) {
-    const preview = truncateForModel(text, [...prefix].length, ref);
-    assert.ok(preview.startsWith(prefix));
-    const notice = preview.slice(prefix.length);
-    if (prefix === text) assert.equal(notice, "");
-    else {
-      assert.deepEqual(notice.match(/\d+/g), [String([...text.slice(prefix.length)].length)]);
-      assert.ok(notice.includes(ref));
-      assert.ok(!notice.includes(tail));
-    }
-  }
-  assert.equal(truncateForModel("", 0, ref), "");
-  assert.throws(() => truncateForModel(text, 0, " "), TypeError);
-  for (const invalid of [-1, 0.5, NaN]) assert.throws(() => truncateForModel(text, invalid, ref), RangeError);
-});
-
 test("on-demand text inference exposes only the supplied material reader and returns exact pages", async t => {
   const home = await mkdtemp(join(tmpdir(), "inference-text-material-"));
   t.after(() => rm(home, { recursive: true, force: true }));
   const material = { material_id: "material:report", title: "Generated report", delivery: "on-demand" as const, text: '🪁A\r\n  "tail"  ' };
-  const preview = truncateForModel(material.text, 1, material.material_id);
+  const preview = `Read ${material.material_id} before answering.`;
   const pages: string[] = [];
   const requests: string[] = [];
   let contextRefusal = false;
@@ -119,7 +101,7 @@ test("on-demand text inference exposes only the supplied material reader and ret
     pages.length = 0;
 
     const run = () => generate(material.text, { onContextOverflow: () => ({ prompt: material.material_id, text_materials: [material] }), structured });
-    await assert.rejects(run(), { code: "MODEL_HTTP_ERROR", status: 413 });
+    await assert.rejects(run(), { code: "model_provider.context_overflow", sdk_code: "MODEL_HTTP_ERROR", status: 413 });
     assert.equal(requests.length, 1, "a proxy size refusal does not send the material again");
     contextRefusal = true;
     requests.length = 0;
@@ -251,9 +233,9 @@ test("#2693 a model check's temporary key is destroyed after success, a refusal 
   try {
     await probe();
     answer = async () => ({ reachable: false, why: "Provider refused the request (401, auth)." });
-    await assert.rejects(probe(), (error: { code?: string; status?: number }) => error.code === "MODEL_HTTP_ERROR" && error.status === 401);
+    await assert.rejects(probe(), { code: "model_provider.key_rejected", sdk_code: "MODEL_HTTP_ERROR", status: 401 });
     answer = async () => ({ reachable: false, why: 'Egress on the "model" channel needs a credential.' });
-    await assert.rejects(probe(), (error: { code?: string }) => error.code === "MODEL_KEYLESS_REMOTE");
+    await assert.rejects(probe(), { code: "model_provider.keyless_remote", sdk_code: "MODEL_KEYLESS_REMOTE" });
     answer = signal => new Promise((_resolve, reject) => signal.addEventListener("abort", () => reject(signal.reason), { once: true }));
     await assert.rejects(probe(50), (error: Error) => error.name === "TimeoutError");
   } finally { await inference.close(); }
@@ -262,7 +244,7 @@ test("#2693 a model check's temporary key is destroyed after success, a refusal 
 });
 
 test("#2693 a keyless model is refused past this machine with its own reason, and reached on loopback", { timeout: 20_000 }, async () => {
-  const { modelCheckReason } = await import("../apps/local-host/dist/model-provider-checks.js");
+  const { modelCheckReason } = await import("../apps/local-host/dist/model-provider-setup.js");
   const home = await mkdtemp(join(tmpdir(), "prologue-keyless-probe-"));
   let requests = 0, authorization: string | undefined;
   const server = createServer((request, response) => {
@@ -281,7 +263,7 @@ test("#2693 a keyless model is refused past this machine with its own reason, an
     await probe(`http://127.0.0.1:${address.port}/v1/chat/completions`);
     assert.equal(requests, 1); assert.equal(authorization, undefined, "a keyless check sends no key");
     const refused = await probe("https://models.example.com/v1/chat/completions").then(() => undefined, (error: { code?: string; message?: string }) => error);
-    assert.equal(refused?.code, "MODEL_KEYLESS_REMOTE");
+    assert.equal(refused?.code, "model_provider.keyless_remote");
     assert.equal(modelCheckReason(refused), "keyless_remote");
     assert.equal(requests, 1, "nothing is sent for a refused keyless check");
   } finally {
@@ -297,7 +279,8 @@ test("Host structured generation exposes real Run progress and receipts; an answ
     let raw = "";
     for await (const chunk of request.setEncoding("utf8")) raw += chunk;
     const body = JSON.parse(raw); requests++;
-    assert.equal(body.response_format?.type, "json_schema", "a protocol with native structured output is asked natively (decision Q7)");
+    assert.equal(body.tool_choice, "required", "the answer is asked for through the one required submit tool (decision 99)");
+    assert.equal(body.response_format, undefined, "no protocol's own structured-output field is sent (decision 99)");
     response.writeHead(200, { "content-type": "text/event-stream" });
     response.end(`data: ${JSON.stringify({ model: "provider-reported", choices: [{ index: 0, delta: { content: text }, finish_reason: null }] })}\n\n` +
       `data: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: "stop" }], usage: { prompt_tokens: 8, completion_tokens: 2 } })}\n\ndata: [DONE]\n\n`);
@@ -430,7 +413,7 @@ test("C-04 an image source that is, or resolves to, a private or metadata addres
   const none = () => undefined;
   // The Runtime Work builds (prologue-node-port.ts), so the network settings checked are Work's own.
   const runtime = await createNodeRuntime({ app: { appId: "0d3c6c0e-5d1c-4f6e-9f2c-5a1b7e3d9c42", appVersion: "1.0.0" } } as never, effects, async () => {}, none,
-    { forRun: none, onAdmitted: async () => {} } as never, {} as never, { authority: undefined } as never, new Set() as never, { current: none } as never, () => false, () => false);
+    { forRun: none, onAdmitted: async () => {} } as never, {} as never, { authority: undefined } as never, new Set() as never, { current: none } as never, () => false, () => false, async () => ({ status: "met" as const }));
   const resolveCredential = async () => "fixture-key";
   const bridge = new PrologueCredentialBridge({ host: { writeCredential: input => runtime.credentials.write(input) }, resolve: resolveCredential });
   const inference = createPrologueInference(runtime, async (input, signal) => ({ ref: await bridge.prologueRefFor(input.credential_ref, input.resolveCredential, signal), assertCurrent: async () => {} }),
@@ -478,13 +461,13 @@ test("SLIM-20-L1s the requested token budget bounds both text and stream events;
       credential_ref: "test", resolveCredential: () => "test", prompt: "reply", timeout_ms: 10_000 };
     try {
       for (const invalid of [NaN, Infinity, 0, 0.5]) {
-        await assert.rejects(inference.completeText({ ...input, max_output_tokens: invalid }), { code: "agent.inference.invalid_output_tokens" });
+        await assert.rejects(inference.completeText({ ...input, max_output_tokens: invalid }), { code: "agent.inference.invalid_output_tokens", text_key: "common.error.invalid" });
       }
       const truncated = inference.completeTextResult({ ...input, max_output_tokens: 1 });
       if (mode === "text") {
         const kept = await truncated;
         assert.equal(kept.kept, "truncated"); assert.ok(kept.value.length > 0 && kept.value.length <= 128 && /^a+$/.test(kept.value));
-      } else await assert.rejects(truncated, { code: "agent.inference.empty" }, "only empty deltas came before the budget ran out: no text to keep");
+      } else await assert.rejects(truncated, { code: "agent.inference.empty", text_key: "common.error.model-failed" }, "only empty deltas came before the budget ran out: no text to keep");
       assert.equal(cancelled, 1); assert.equal(archived, 1);
       assert.equal(await inference.completeText({ ...input, max_output_tokens: 512 }), mode === "text" ? "a".repeat(512) : "ok");
       assert.equal(cancelled, 1); assert.equal(archived, 2);
@@ -713,16 +696,14 @@ test("P1-03: provider max_tokens/length truncation reports kept='truncated' and 
     const structuredPartial = await generate("return json", {
       structured: { schema: { type: "object", properties: { title: { type: "string" } }, required: ["title"] } },
     });
-    // On Anthropic (tool route), SDK emits stopReason="max-tokens" -> kept="truncated".
-    // On OpenAI (native structured route), upstream @prologue/sdk/dist/session/core/run.js:510 overwrites
-    // stopReason="max-tokens" with MODEL_STRUCTURED_INVALID before emitting; paid output is still preserved without `structured`.
-    assert.equal(structuredPartial.kept, format === "anthropic-messages" ? "truncated" : "structure_invalid");
+    // Both lines take the tool route (decision 99): the SDK emits stopReason="max-tokens" -> kept="truncated".
+    assert.equal(structuredPartial.kept, "truncated");
     assert.equal(structuredPartial.value, partial);
     assert.equal("structured" in structuredPartial, false);
 
     partial = "";
-    await assert.rejects(generate("empty truncation"), (error: { code?: string; message?: string }) =>
-      error.code === "MODEL_OUTPUT_TRUNCATED" && /输出达到上限/.test(error.message ?? ""), `${format}: empty truncation surfaces MODEL_OUTPUT_TRUNCATED`);
+    await assert.rejects(generate("empty truncation"), { code: "model_provider.output_truncated", text_key: "common.error.model-output-truncated" },
+      `${format}: empty truncation is the output limit`);
   }
 });
 
@@ -762,8 +743,7 @@ test("P1-03: MODEL_OUTPUT_TRUNCATED failure event preserves paid partial text in
     assert.equal(preserved.value, "已经生成的付费正文");
 
     emitPartial = false;
-    await assert.rejects(generate("write long"), (error: { code?: string; message?: string }) =>
-      error.code === "MODEL_OUTPUT_TRUNCATED" && /输出达到上限/.test(error.message ?? ""));
+    await assert.rejects(generate("write long"), { code: "model_provider.output_truncated", text_key: "common.error.model-output-truncated" });
   } finally {
     await inference.close();
   }
@@ -797,7 +777,7 @@ test("reply language cannot move an identical saved instruction across the inlin
   const generate = hostTextGeneration({ homeDirectory: home, resolveInference: async () => adapter.inference, env: {
     MOLIS_WORK_TEXT_API_KEY: "fixture", MOLIS_WORK_TEXT_BASE_URL: new URL(endpoint).origin, MOLIS_WORK_TEXT_MODEL: "fixture",
   } })!;
-  const prefixes = new Set<string>();
+  const prefixes = new Set<string>(), suffixes = new Set<string>();
   for (const { locale, line: language } of languages) {
     assert.ok(language.length <= REPLY_LANGUAGE.body.length, `${locale} exceeds the shared character reserve`);
     const start = requests.length;
@@ -807,12 +787,15 @@ test("reply language cannot move an identical saved instruction across the inlin
     assert.deepEqual(pair.map(r => r.readers), [["read-role-prompt"], ["read-role-prompt"]], locale);
     assert.ok(pair[1]!.messages.includes(tail), locale);
     for (const { system } of pair) {
-      assert.ok(system.endsWith(language) && !system.includes(tail), locale);
-      assert.equal(system.split(language).length, 2);
-      prefixes.add(system.slice(0, -language.length));
+      // The reply language closes Work's own instructions; the SDK's dynamic context (its clock line) may follow it, the same for every language.
+      assert.ok(!system.includes(tail), locale);
+      const [before, after] = system.split(language);
+      assert.equal(system.split(language).length, 2, locale);
+      prefixes.add(before!); suffixes.add(after!);
     }
   }
   assert.equal(prefixes.size, 1);
+  assert.equal(suffixes.size, 1, "only the reply language differs between languages");
   assert.equal(register.uses(key).length, languages.length);
 });
 
@@ -857,7 +840,8 @@ test("BL-1002 one structured request keeps a long saved instruction separate fro
       assert.deepEqual(tools, ["read-role-prompt", "read_text_material"]);
       assert.ok(system.includes(key) && system.includes(READ_MATERIALS.body));
       assert.equal(system.split(replyLanguageLine("日本語")).length, 2);
-      assert.ok(system.trimEnd().endsWith(replyLanguageLine("日本語")));
+      const after = system.split(replyLanguageLine("日本語"))[1]!;
+      assert.ok(!after.includes(key) && !after.includes(READ_MATERIALS.body), "the reply language closes Work's own instructions");
       assert.ok(!system.includes(last) && !system.includes(document) && !system.includes("TEST_127"));
     }
     assert.ok(!requests[0]!.messages.includes(last) && !requests[0]!.messages.includes(document));
@@ -1036,7 +1020,7 @@ test("a smaller provider window gets one retry with separate readers for the lon
     const next = preparePrompt(home, { ...ASSISTANT_WORK_TITLE, data, locale: "en" });
     await assert.rejects(generate(next.user, promptRequest(next, {
       text_materials: [{ material_id: "existing", title: "Earlier attachment", text: "ATTACHMENT_END", delivery: "on-demand" }],
-    })), { code: "MODEL_CONTEXT_OVERFLOW" });
+    })), { code: "model_provider.context_overflow", sdk_code: "MODEL_CONTEXT_OVERFLOW" });
     assert.ok(calls[1]!.includes("ATTACHMENT_END"));
     assert.equal(calls.length, 2);
     assert.equal(register.uses(key).length, 2);

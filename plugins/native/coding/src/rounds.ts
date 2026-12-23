@@ -1,15 +1,15 @@
 import type { MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { ReaskRef } from "./reask.js";
-import type { AgentImageMaterial, AgentRunView, AgentToolActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { ReaskRef } from "./interaction-data.js";
+import type { AgentImageMaterial, AgentPickedMaterial, AgentRunView, AgentToolActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
 
 /**
  * How Coding put a round's text together, kept when the round starts (decision 90). The model reads one text: the
- * digest of earlier rounds, the round's own request, the files named with @. Every reader that needs one of those
- * parts reads this record, never the markers inside the text.
+ * digest of earlier rounds and the round's own request; the files, folders and definitions named with @ are picks of the round,
+ * read by the platform. Every reader that needs one of those parts reads this record, never the markers inside the text.
  */
 export interface CodingRound {
-  /** What this round was asked, before Coding added the digest of earlier rounds or the files named with @. */
+  /** What this round was asked, before Coding added the digest of earlier rounds. */
   readonly request: string;
   /** The person's task this round serves: its own request, or the one a continuation, a nudge or a plan carries on. */
   readonly origin_task: string;
@@ -20,12 +20,21 @@ export interface CodingRound {
     readonly opening?: MaterialText;
     readonly reask?: ReaskRef;
     readonly rerun_check?: true;
+    /** The round went on from where this earlier round of its session stopped (`resume: "from-stop"`); a repeat does the same. */
+    readonly resume_from?: string;
     readonly images?: readonly AgentImageMaterial[];
     /** One-time composer picks that would otherwise disappear when only the session's picks are sent. */
     readonly required_materials?: readonly string[];
+    /**
+     * What the person named with @ for this round (`changed: "read-latest"`): a repeat or a continuation from where it stopped takes them
+     * again with the session's picks, each read as it is then; a rerun check and a reask take none.
+     */
+    readonly mentions?: readonly AgentPickedMaterial[];
     readonly unavailable?: true;
   };
   readonly resumes?: "wait" | "parked_question_answered";
+  /** The round runs in a Host worktree of its folder: what is named with @ is read there by the round itself, at its start and in a supplement. */
+  readonly in_worktree?: true;
   /** The round goes on from an unfinished one; `line` is what the continuation says it picks up. */
   readonly continues?: { readonly line: string };
   /** The account of earlier rounds the round carried ahead of its request, who wrote it, and how many rounds it covers. */
@@ -33,17 +42,15 @@ export interface CodingRound {
   /** Original reply when the Host could not validate the title drafted during this round. */
   readonly title_draft_reply?: string;
   readonly title_draft_truncated?: boolean;
-  /** Files and folders named with @ travelled after the request, as they were when sent. */
-  readonly mentions?: { readonly files: number; readonly folders: number; readonly paths?: readonly string[] };
   /** A parallel-writers round: the split the person confirmed, one row per granted directory, in grant order. */
   readonly writers?: readonly { readonly directory: string; readonly task: string; readonly branch: string; readonly base_commit: string }[];
 }
 
 /** Use the same completed activity for the report card and the subsequent check. */
-export const completedCommand = (item: { readonly name: string; readonly state: string }) =>
-  item.state === "completed" && (item.name === "run-command" || item.name === "start-command");
+export const completedCommand = (item: { readonly activity_kind?: AgentToolActivity["activity_kind"]; readonly state: string }) =>
+  item.state === "completed" && item.activity_kind === "command";
 
-type CheckActivity = Pick<AgentToolActivity, "name" | "call_id" | "target" | "command_end"> & { readonly state: string };
+type CheckActivity = Pick<AgentToolActivity, "name" | "activity_kind" | "call_id" | "target" | "command_end"> & { readonly state: string };
 
 /** A successful receipt can be stale even if it can no longer be identified for a rerun.
  * Never substitute a later unknown or failed command, or fall back to an older successful one. */
@@ -71,6 +78,22 @@ export function saveRound(storage: Storage, ref: AgentRunView["ref"], round: Cod
 export function readRound(storage: Storage | undefined, ref: AgentRunView["ref"]): CodingRound | undefined {
   const saved = storage?.get(key(ref));
   if (saved) try { return JSON.parse(saved) as CodingRound; } catch { /* Unreadable record. */ }
+  return undefined;
+}
+
+const startKey = (ref: AgentRunView["ref"]) => `round-start:${ref.session_id}:${ref.run_id}`;
+
+/**
+ * How a round was started, so a round that goes on from it later (a wait is over, a parked question was answered) starts the same way.
+ * Kept by round, not by session: the person may start others while sub-tasks of this one still go on.
+ */
+export function saveStart(storage: Storage, ref: AgentRunView["ref"], body: Record<string, unknown>): void {
+  storage.set(startKey(ref), JSON.stringify(body));
+}
+
+export function readStart(storage: Storage | undefined, ref: AgentRunView["ref"]): Record<string, unknown> | undefined {
+  const saved = storage?.get(startKey(ref));
+  if (saved) try { return JSON.parse(saved) as Record<string, unknown>; } catch { /* Unreadable record. */ }
   return undefined;
 }
 

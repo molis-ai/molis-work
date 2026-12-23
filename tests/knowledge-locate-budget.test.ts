@@ -1,3 +1,5 @@
+import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { pageTextForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { KnowledgeService, knowledgeLocateData, locateSections, type KnowledgeLocateDraftInput, openKnowledgeCards, KNOWLEDGE_HOME_TABLES } from "@molis-ai/molis-work-service-knowledge";
@@ -117,26 +119,36 @@ test("RAC-2445: the tree title and the section title shown to the locator keep t
 });
 
 const OVER_BY_HALF = `${"x".repeat(199)}🙂`;
+const refusedField = (field: string) => new ActionError("notes.locked", "Note field exceeds the limit", {
+  text_key: "common.input-mismatch.too_long", text_args: { field, limit: 1 },
+});
 const assertWholeReason = (reason: string, what: string) => {
   assert.equal(reason, OVER_BY_HALF, `${what}: the full reason reaches the caller`);
   assert.equal(LONE_HALF.test(reason), false, `${what}: no half of a character`);
 };
 
-test("BL-981: why a piece could not be read and why the model chose a section keep their complete characters", async () => {
+test("BL-981: why a piece could not be read and why the model chose a section keep their complete characters", async t => {
+  const pack = shippedPagePack("workbench", "en");
+  t.after(installTextForTest({ locale: "en", packs: [pack] }));
+  const words = pageTextForPacks("en", [pack]);
   const fine = tree("p1", 1, () => "节", () => "摘要");
   const found = await locateSections({ question: "库房着火第一步做什么？", subjects: [{ kind: "page", id: "gone" }, fine.subject] },
-    async subject => { if (subject.id === "gone") throw new Error(OVER_BY_HALF); return fine; },
+    async subject => { if (subject.id === "gone") throw refusedField(OVER_BY_HALF); return fine; },
     async () => ({ sections: [{ piece: 1, anchor: "h1", reason: OVER_BY_HALF }] }));
-  assertWholeReason(found.unread[0]!.reason, "the unread reason");
+  assert.equal(found.unread[0]!.reason, words("common.input-mismatch.too_long", { field: OVER_BY_HALF, limit: 1 }));
+  assert.ok(found.unread[0]!.reason.includes(OVER_BY_HALF));
+  assert.equal(LONE_HALF.test(found.unread[0]!.reason), false);
   assertWholeReason(found.sections[0]!.reason, "the model's reason");
   // A reason within the budget comes back as it was: 198 x's plus 🙂 is exactly 200 units.
   const exact = `${"x".repeat(198)}🙂`;
   const within = await locateSections({ question: "q", subjects: [{ kind: "page", id: "gone" }, fine.subject] },
-    async subject => { if (subject.id === "gone") throw new Error(exact); return fine; }, async () => ({ sections: [{ piece: 1, anchor: "h1", reason: exact }] }));
-  assert.deepEqual([within.unread[0]!.reason, within.sections[0]!.reason], [exact, exact]);
+    async subject => { if (subject.id === "gone") throw refusedField(exact); return fine; }, async () => ({ sections: [{ piece: 1, anchor: "h1", reason: exact }] }));
+  assert.deepEqual([within.unread[0]!.reason, within.sections[0]!.reason], [words("common.input-mismatch.too_long", { field: exact, limit: 1 }), exact]);
 });
 
 test("BL-981: knowledge.grep names a piece its owner refused with the owner's reason with all characters intact", async t => {
+  const pack = shippedPagePack("workbench", "en");
+  t.after(installTextForTest({ locale: "en", packs: [pack] }));
   const f = await referenceOwners(t);
   const cards = openKnowledgeCards({ homeDirectory: f.home });
   t.after(() => cards.close());
@@ -144,11 +156,14 @@ test("BL-981: knowledge.grep names a piece its owner refused with the owner's re
   // An owner whose reader refuses with a long reason: 199 x's plus 🙂.
   const reader = defineSubjectContextAction("notes.subject.read", "note", "笔记", ["pages:read"]);
   f.actions.registerProvider({ provider: { provider_id: "notes", plugin_id: "notes", title: "Notes", kind: "plugin", project_id: "a" }, definitions: [reader],
-    handlers: [{ ...reader, handle: () => { throw new ActionError("notes.locked", OVER_BY_HALF); } }] });
+    handlers: [{ ...reader, handle: () => { throw refusedField(OVER_BY_HALF); } }] });
   const caller = { ...person("a"), audience: "agent" as const, actor_id: "agent:assistant" };
   const found = await knowledge.grep(f.access(caller), { pattern: "试用", subjects: [{ kind: "note", id: "n1" }] });
   assert.deepEqual(found.unread.map(item => item.subject.id), ["n1"]);
-  assertWholeReason(found.unread[0]!.reason, "the grep unread reason");
+  const words = pageTextForPacks("en", [pack]);
+  assert.equal(found.unread[0]!.reason, words("common.input-mismatch.too_long", { field: OVER_BY_HALF, limit: 1 }));
+  assert.ok(found.unread[0]!.reason.includes(OVER_BY_HALF));
+  assert.equal(LONE_HALF.test(found.unread[0]!.reason), false);
 });
 
 test("locate only accepts sections shown to the model, even if it guesses an omitted anchor", async () => {

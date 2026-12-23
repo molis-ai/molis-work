@@ -10,6 +10,14 @@
   },
   "sideEffects": false,
   "exports": {
+    "./platform/recurrence": {
+      "types": "./dist/platform/recurrence.d.ts",
+      "import": "./dist/platform/recurrence.js"
+    },
+    "./platform/mcp-connection": {
+      "types": "./dist/platform/mcp-connection.d.ts",
+      "import": "./dist/platform/mcp-connection.js"
+    },
     "./platform/timer": {
       "types": "./dist/platform/timer.d.ts",
       "import": "./dist/platform/timer.js"
@@ -130,6 +138,10 @@
       "types": "./dist/platform/local-process.d.ts",
       "import": "./dist/platform/local-process.js"
     },
+    "./platform/html-sanitize": {
+      "types": "./dist/platform/html-sanitize.d.ts",
+      "import": "./dist/platform/html-sanitize.js"
+    },
     "./platform/public-address": {
       "types": "./dist/platform/public-address.d.ts",
       "import": "./dist/platform/public-address.js"
@@ -174,10 +186,6 @@
       "types": "./dist/platform/plugin-judgments.d.ts",
       "import": "./dist/platform/plugin-judgments.js"
     },
-    "./platform/plugin-scenes": {
-      "types": "./dist/platform/plugin-scenes.d.ts",
-      "import": "./dist/platform/plugin-scenes.js"
-    },
     "./platform/plugin-trust": {
       "types": "./dist/platform/plugin-trust.d.ts",
       "import": "./dist/platform/plugin-trust.js"
@@ -214,9 +222,25 @@
       "types": "./dist/platform/ui.d.ts",
       "import": "./dist/platform/ui.js"
     },
+    "./platform/ui-transfer": {
+      "types": "./dist/platform/ui-transfer.d.ts",
+      "import": "./dist/platform/ui-transfer.js"
+    },
+    "./services/arrangement": {
+      "types": "./dist/services/arrangement.d.ts",
+      "import": "./dist/services/arrangement.js"
+    },
     "./services/agent-host": {
       "types": "./dist/services/agent-host.d.ts",
       "import": "./dist/services/agent-host.js"
+    },
+    "./services/agent-conversations": {
+      "types": "./dist/services/agent-conversations.d.ts",
+      "import": "./dist/services/agent-conversations.js"
+    },
+    "./services/mcp-client": {
+      "types": "./dist/services/mcp-client.d.ts",
+      "import": "./dist/services/mcp-client.js"
     },
     "./services/agent-inputs": {
       "types": "./dist/services/agent-inputs.d.ts",
@@ -226,9 +250,21 @@
       "types": "./dist/services/prompt-commands.d.ts",
       "import": "./dist/services/prompt-commands.js"
     },
+    "./services/agent-execution-reminders": {
+      "types": "./dist/services/agent-execution-reminders.d.ts",
+      "import": "./dist/services/agent-execution-reminders.js"
+    },
     "./services/assistant-budgets": {
       "types": "./dist/services/assistant-budgets.d.ts",
       "import": "./dist/services/assistant-budgets.js"
+    },
+    "./services/assistant-handed": {
+      "types": "./dist/services/assistant-handed.d.ts",
+      "import": "./dist/services/assistant-handed.js"
+    },
+    "./services/assistant-scheduled": {
+      "types": "./dist/services/assistant-scheduled.d.ts",
+      "import": "./dist/services/assistant-scheduled.js"
     },
     "./services/assistant": {
       "types": "./dist/services/assistant.d.ts",
@@ -261,6 +297,10 @@
     "./services/connector-host": {
       "types": "./dist/services/connector-host.d.ts",
       "import": "./dist/services/connector-host.js"
+    },
+    "./services/voice": {
+      "types": "./dist/services/voice.d.ts",
+      "import": "./dist/services/voice.js"
     },
     "./services/web-search": {
       "types": "./dist/services/web-search.d.ts",
@@ -346,9 +386,17 @@
       "types": "./dist/services/kit.d.ts",
       "import": "./dist/services/kit.js"
     },
+    "./services/work-line": {
+      "types": "./dist/services/work-line.d.ts",
+      "import": "./dist/services/work-line.js"
+    },
     "./services/mainline": {
       "types": "./dist/services/mainline.d.ts",
       "import": "./dist/services/mainline.js"
+    },
+    "./modules/character-refs": {
+      "types": "./dist/modules/character-refs.d.ts",
+      "import": "./dist/modules/character-refs.js"
     },
     "./modules/characters": {
       "types": "./dist/modules/characters.d.ts",
@@ -365,6 +413,14 @@
     "./platform/plugin-builder": {
       "types": "./dist/platform/plugin-builder.d.ts",
       "import": "./dist/platform/plugin-builder.js"
+    },
+    "./services/material-formats": {
+      "types": "./dist/services/material-formats.d.ts",
+      "import": "./dist/services/material-formats.js"
+    },
+    "./services/conversation-attachments": {
+      "types": "./dist/services/conversation-attachments.d.ts",
+      "import": "./dist/services/conversation-attachments.js"
     },
     "./services/materials": {
       "types": "./dist/services/materials.d.ts",
@@ -398,6 +454,14 @@
       "types": "./dist/platform/plugin-integrations.d.ts",
       "import": "./dist/platform/plugin-integrations.js"
     },
+    "./platform/plugin-context": {
+      "types": "./dist/platform/plugin-context.d.ts",
+      "import": "./dist/platform/plugin-context.js"
+    },
+    "./platform/action-call-fields": {
+      "types": "./dist/platform/action-call-fields.d.ts",
+      "import": "./dist/platform/action-call-fields.js"
+    },
     "./platform/project-materials": {
       "types": "./dist/platform/project-materials.d.ts",
       "import": "./dist/platform/project-materials.js"
@@ -405,6 +469,10 @@
     "./platform/composer": {
       "types": "./dist/platform/composer.d.ts",
       "import": "./dist/platform/composer.js"
+    },
+    "./platform/workbench-directory": {
+      "types": "./dist/platform/workbench-directory.d.ts",
+      "import": "./dist/platform/workbench-directory.js"
     },
     "./platform/presentation": {
       "types": "./dist/platform/presentation.d.ts",
@@ -429,6 +497,14 @@
     "./platform/realtime": {
       "types": "./dist/platform/realtime.d.ts",
       "import": "./dist/platform/realtime.js"
+    },
+    "./platform/local-date": {
+      "types": "./dist/platform/local-date.d.ts",
+      "import": "./dist/platform/local-date.js"
+    },
+    "./platform/sensitive-keys": {
+      "types": "./dist/platform/sensitive-keys.d.ts",
+      "import": "./dist/platform/sensitive-keys.js"
     }
   },
   "files": [

@@ -11,7 +11,7 @@ import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { inboxActions } from "@molis-ai/molis-work-plugin-inbox";
 import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { HOME_ACTION_PERMISSIONS } from "../apps/local-host/dist/home-actions.js";
-import { homeOfferActions, type HomeActionOffers } from "../apps/local-host/dist/home-offer-actions.js";
+import { homeOfferActions, type HomeActionOffers } from "../apps/local-host/dist/home-actions.js";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import { goalApplicationOf } from "./fixtures/goal-application.js";
 
@@ -40,7 +40,7 @@ test("Feed item commands are directory actions: Home prepares and runs them, the
   try {
     // Goals confirms the promoted input through the ledger; a caller missing that permission cannot start a partial promotion.
     const withoutLedger = { ...caller, permissions: caller.permissions.filter(permission => permission !== "context-ledger:write") };
-    assert.ok(!(await prepare(third.item_id, withoutLedger)).offers.some(offer => offer.title === "转为目标"));
+    assert.ok(!(await prepare(third.item_id, withoutLedger)).offers.some(offer => offer.title === "Create a goal"));
     // Feed links the item to its Goal through the platform's ledger, so promotion declares `context-ledger:write` itself: the directory
     // does not list it to a caller without that permission, and a direct call is refused below.
     const declared = (await client.discover(caller)).find(view => view.capability_id === feedItemActions.promote.capability_id)!;
@@ -61,28 +61,28 @@ test("Feed item commands are directory actions: Home prepares and runs them, the
 
     // The offers come from Feed's own declaration, named for what they do; on this machine the last action wins, so no offer carries a revision.
     const offered = await prepare(first.item_id);
-    assert.deepEqual(offered.offers.map(offer => offer.title), ["加入 Inbox", "保存为资料", "转为目标", "忽略"]);
+    assert.deepEqual(offered.offers.map(offer => offer.title), ["Add to Inbox", "Save as material", "Create a goal", "Dismiss"]);
     assert.ok(offered.offers.every(offer => offer.availability.available && offer.recommendation_key), JSON.stringify(offered));
     assert.ok(offered.offers.every(offer => (offer.input as { item_id: string }).item_id === first.item_id && !("expected_revision" in (offer.input as object))));
 
-    const saved = await run(first.item_id, offered.offers.find(offer => offer.title === "保存为资料")!) as { title: string; result: { item: { disposition: string } } };
-    assert.equal(saved.title, "保存为资料");
+    const saved = await run(first.item_id, offered.offers.find(offer => offer.title === "Save as material")!) as { title: string; result: { item: { disposition: string } } };
+    assert.equal(saved.title, "Save as material");
     assert.equal(saved.result.item.disposition, "saved");
     const after = await prepare(first.item_id);
-    assert.deepEqual(after.offers.map(offer => offer.title), ["加入 Inbox", "转为目标", "忽略"]);
+    assert.deepEqual(after.offers.map(offer => offer.title), ["Add to Inbox", "Create a goal", "Dismiss"]);
 
     // An offer the item no longer has is not replayed.
-    await assert.rejects(run(first.item_id, offered.offers.find(offer => offer.title === "保存为资料")!), { code: "actions.offer_changed" });
+    await assert.rejects(run(first.item_id, offered.offers.find(offer => offer.title === "Save as material")!), { code: "actions.offer_changed" });
 
-    await run(first.item_id, after.offers.find(offer => offer.title === "加入 Inbox")!);
+    await run(first.item_id, after.offers.find(offer => offer.title === "Add to Inbox")!);
     const { items: entries } = await actions.invoke(inboxActions.list, {});
     assert.ok(entries.some(entry => entry.subject_type === "feed_item" && entry.subject_id === first.item_id && entry.status === "open"));
-    assert.ok(!(await prepare(first.item_id)).offers.some(offer => offer.title === "加入 Inbox"));
+    assert.ok(!(await prepare(first.item_id)).offers.some(offer => offer.title === "Add to Inbox"));
 
-    const promoted = await run(second.item_id, (await prepare(second.item_id)).offers.find(offer => offer.title === "转为目标")!) as { result: { goal_id: string; created: boolean; item: { linked_goal_id: string | null } } };
+    const promoted = await run(second.item_id, (await prepare(second.item_id)).offers.find(offer => offer.title === "Create a goal")!) as { result: { goal_id: string; created: boolean; item: { linked_goal_id: string | null } } };
     assert.equal(promoted.result.created, true);
     assert.equal(promoted.result.item.linked_goal_id, promoted.result.goal_id);
-    assert.ok(!(await prepare(second.item_id)).offers.some(offer => offer.title === "转为目标"));
+    assert.ok(!(await prepare(second.item_id)).offers.some(offer => offer.title === "Create a goal"));
 
     // Without Feed write permission the same offers are listed but cannot run.
     const reader = { ...caller, permissions: caller.permissions.filter(permission => permission !== "feed:write") };
@@ -93,7 +93,7 @@ test("Feed item commands are directory actions: Home prepares and runs them, the
     const archived = await table.handle({ method: "POST", pathname: `${FEED_API}/items/${third.item_id}/archive`, query: new URLSearchParams(), body: {} });
     assert.equal(archived?.status, 200);
     assert.equal((archived?.body as { item: { disposition: string } }).item.disposition, "archived");
-    assert.deepEqual((await prepare(third.item_id)).offers.map(offer => offer.title), ["恢复到 Feed"]);
+    assert.deepEqual((await prepare(third.item_id)).offers.map(offer => offer.title), ["Restore to Feed"]);
     // An ignored item comes back through restore; saving it directly is refused as a transition, whatever revision the page last read.
     const ignored = await table.handle({ method: "POST", pathname: `${FEED_API}/items/${third.item_id}/save`, query: new URLSearchParams(), body: { expected_revision: third.revision } }).catch(actionErrorResponse);
     assert.deepEqual([ignored?.status, (ignored?.body as { code: string }).code], [400, "feed.invalid_transition"]);

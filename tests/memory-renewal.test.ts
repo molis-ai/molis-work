@@ -159,7 +159,7 @@ test("direct Service cancellation after SDK renewal commit leaves the ledger unc
   const f = await fixture(t); f.advance();
   const id = f.saved.memory_id, who = caller("direct-cancel-after-sdk"), request = renewal(id, f.saved.version);
   const snapshot = () => ({ revisions: f.ledger().revisions(id), changes: f.ledger().changesOf(id), uses: f.ledger().uses({ memory_id: id }),
-    operations: ["change-request", `change:${id}`, `renew:${id}`].map(key => f.ledger().marker(who.actor_id, `memory-operation:${who.operation_id}:${key}`)) });
+    operations: ["change-request", `change:${id}`, `renew:${id}`].map(key => f.ledger().task("operation", who.actor_id, `${who.operation_id}:${key}`)) });
   const before = snapshot(), controller = new AbortController(), cancellation = new Error("Original caller cancelled after SDK commit");
   let atCommit: ReturnType<typeof snapshot> | undefined;
   const service = new MemoryService({ ledger: f.ledger(), now: f.now, backend: observeMemoryBackend(f.raw(), bound => ({ ...bound,
@@ -207,14 +207,14 @@ test("renewal preserves unknown source facts and makes the original automatic un
 test("App renewal refuses Session memory even when its original Session is active and explicitly bound", async t => {
   const f = await fixture(t);
   const session = await f.adapter().createSession({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8",
-    install_id: "coding", workspace: "none", role_id: "coding", title: "Renewal Session boundary" });
+    install_id: "coding", role_id: "coding", title: "Renewal Session boundary" });
   const who = caller("session", { session_id: session.session_id, current_scene: "coding" });
   const entry = await f.raw(who).write({ scope: "personal", owner: who.actor_id, text: "Only in this original Session", origin: "Session source", operation_id: "session-entry",
     meta: { kind: "convention", source: "manual", classification: { scenes: ["coding"], lifecycle: "session" },
       session_ref: { kind: "session", id: session.session_id, revision: 1 }, expires_at_ms: START + 1000 } });
   f.advance(); const request = renewal(entry.memory_id, entry.version);
   // The App's own management entry carries no Session management binding, so the Session guard refuses before renewal is considered.
-  await assert.rejects(f.service.change(who, request), { code: "memory.forbidden", message: /只能在原业务会话中管理/ });
+  await assert.rejects(f.service.change(who, request), { code: "memory.forbidden", text_key: "workbench.memory.error.session-only" });
   await assert.rejects(f.service.change(caller("no-session"), request), { code: "memory.forbidden" });
   assert.deepEqual((await f.raw(who).list("personal", who.actor_id))[0], entry);
   assert.deepEqual(f.ledger().revisions(entry.memory_id), []);

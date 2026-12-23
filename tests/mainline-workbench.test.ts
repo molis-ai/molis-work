@@ -17,7 +17,7 @@ import { openTestHome } from "./fixtures/test-home.js";
 import { startProjectPlugins } from "./fixtures/plugin-callers.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { reply } from "./fixtures/fixture-replies.js";
-import { answeringEndingReviews } from "./fixtures/ending-review.js";
+import { answeringTitles } from "./fixtures/background-calls.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
@@ -55,7 +55,7 @@ async function assistantFixture(t: TestContext) {
   const home = await mkdtemp(join(tmpdir(), "molis-mainline-assistant-"));
   const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
   const requests: string[] = [];
-  const modelEndpoint = await loopbackModel(t, answeringEndingReviews((text) => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, answeringTitles((text) => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
     requests.push(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
     return reply(undefined, "收到，按当前事项推进。");
   }));
@@ -109,7 +109,7 @@ async function assistantFixture(t: TestContext) {
           const itemId = (input as { item_id?: string })?.item_id ?? "";
           const entry = items.get(itemId);
           if (!entry || entry.project_id !== projectId) {
-            throw new ActionError("mainline.not_found", "事项不存在");
+            throw new ActionError("mainline.not_found", "事项不存在", { text_key: "" });
           }
           return { held: entry.held.map((h) => ({ kind: h.kind, id: h.id })), next_cursor: null, related: [], issues: [] };
         }
@@ -119,7 +119,7 @@ async function assistantFixture(t: TestContext) {
             const hit = entry.held.find((h) => h.kind === subj?.kind && h.id === subj?.id);
             if (hit) return { title: hit.title, target: { kind: "object", subject: { kind: hit.kind, id: hit.id } } };
           }
-          throw new ActionError("actions.not_found", "未找到对象");
+          throw new ActionError("actions.not_found", "未找到对象", { text_key: "" });
         }
         return { events: [], issues: [] };
       },

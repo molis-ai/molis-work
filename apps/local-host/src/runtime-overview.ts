@@ -1,18 +1,23 @@
 import { networkInterfaces } from "node:os";
-import { ActionError, RUN_DECISION_INPUT_TYPE, RUN_DECISION_OUTPUT_TYPE, RUNS_OVERVIEW_INPUT_TYPE, RUNS_OVERVIEW_OUTPUT_TYPE, type ActionReference, type ActionView,
-  type MissedRun, type RunDecided, type RunDecision, type RunsOverview, type RunsWindow, type ScheduledRun } from "@molis-ai/molis-work-contracts/platform/actions";
+import {
+  ActionError,
+  RUN_DECISION_INPUT_TYPE,
+  RUN_DECISION_OUTPUT_TYPE,
+  RUNS_OVERVIEW_INPUT_TYPE,
+  RUNS_OVERVIEW_OUTPUT_TYPE,
+  type ActionReference,
+  type ActionView,
+  type MissedRun,
+  type RunDecided,
+  type RunDecision,
+  type RunsOverview,
+  type RunsWindow,
+  type ScheduledRun,
+} from "@molis-ai/molis-work-contracts/platform/actions";
 import { createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk";
 import type { HomeScheduledRuns } from "./home-overview.js";
-import { expiredOwnerKey, type ExpiredSeen } from "./runs-expired-seen.js";
-import type { RuntimeGap } from "./host-presence.js";
-
-/**
- * What runs on its own here, side by side (specs/proactive-assistant/resident-runtime-design.md §2.2): the partitions' runs as their plugins
- * wrote them into the overview (`scheduled_run`, V17: Schedule, Feed …), read without opening a partition, and the Home's own owners (the
- * Assistant's follow-ups …), found by type and asked once each; all put together with when Molis Work was not running and what a run is
- * waiting for. Nothing here names an owner or reads its record; 「现在做」 and 「跳过」 go back to the owner of that one run, found again by
- * type in the same place.
- */
+import type { RuntimeGap } from "./host-endpoint.js";
+import { expiredOwnerKey, type ExpiredSeen } from "./navigation-pins-store.js";
 
 /** Where an owner lives and how to reach its actions: the project its provider runs in (null: the Home), and the provider (in a project: its plugin). */
 export interface RuntimeRunSource { readonly scope_project_id: string | null; readonly provider_id: string; readonly surface: string; readonly title: string }
@@ -40,19 +45,13 @@ export interface RuntimeOverview {
 /** The person's own actions in the Home, or in one open project (`work` runs while it stays open; undefined once it is not open). */
 export interface RunsClient { discover(): Promise<readonly ActionView[]>; invoke(reference: Required<ActionReference>, input: unknown): Promise<unknown> }
 export interface RuntimeOverviewPorts {
-  /**
-   * The partitions' runs as their plugins wrote them into the overview (`homeScheduledRuns`), up to `until`; null when no overview is read here.
-   */
   projectRuns(window: { readonly now: Date; readonly until: Date }): Promise<HomeScheduledRuns | null>;
   readableProjects?(ids: readonly string[]): readonly string[];
   within<T>(projectId: string | null, work: (client: RunsClient) => Promise<T>): Promise<T | undefined>;
   now(): Date;
-  /** Whether this computer has a network to reach anything on; false is written as 「没联网」. */
   online(): boolean;
-  /** Whether a text model is set to run with; false is written as 「没有可用的模型」. */
   model(): boolean;
   gaps(): readonly RuntimeGap[];
-  /** Owner by owner, the moment the person was last told about its runs skipped on their own (`runs-expired-seen.ts`). */
   expiredSeen(): ExpiredSeen;
 }
 
@@ -67,7 +66,7 @@ function runOf(value: unknown): ScheduledRun | null {
   if (!value || typeof value !== "object") return null;
   const run = value as Partial<Record<keyof ScheduledRun, unknown>>;
   const open = run.open === null ? null : run.open && typeof run.open === "object" ? run.open as { surface?: unknown; id?: unknown } : undefined;
-  if (!text(run.run_id, 300) || typeof run.title !== "string" || !run.title.trim() || !instant(run.due_at) || !(run.project_id === null || text(run.project_id, 120)) || open === undefined
+  if (!text(run.run_id, 300) || typeof run.title !== "string" || !run.title.trim() || !instant(run.due_at) || !text(run.project_id, 120) || open === undefined
     || (open && (!text(open.surface, 64) || !SURFACE.test(open.surface) || !text(open.id, 400))) || !Array.isArray(run.needs)) return null;
   const needs = run.needs.filter((need): need is ScheduledRun["needs"][number] => need === "network" || need === "model");
   return { run_id: run.run_id, title: run.title, due_at: run.due_at, project_id: run.project_id, open: open ? { surface: open.surface as string, id: open.id as string } : null, needs };
@@ -119,7 +118,6 @@ export async function runtimeOverview(ports: RuntimeOverviewPorts, signal?: Abor
     if (rows.expired) owners.push(expiredOwnerKey(scope, providerId));
     if (rows.expired) expired.set(rows.title, (expired.get(rows.title) ?? 0) + rows.expired);
   };
-  // The partitions' runs from the overview, and the Home's own owners, at the same time.
   const [collected] = await Promise.all([
     ports.projectRuns({ now, until: new Date(now.getTime() + UPCOMING_HOURS * 3_600_000) }),
     ports.within(null, async client => {
@@ -147,9 +145,9 @@ export async function runtimeOverview(ports: RuntimeOverviewPorts, signal?: Abor
   const waiting = { network: !ports.online(), model: !ports.model() };
   return {
     state: "running", ...(projects?.refreshing?.some(id => allowed.has(id)) && { updating: true }), waiting, gaps: ports.gaps(),
-    upcoming: upcoming.filter(run => !run.project_id || allowed.has(run.project_id)).sort((a, b) => Date.parse(a.due_at) - Date.parse(b.due_at))
+    upcoming: upcoming.filter(run => allowed.has(run.project_id)).sort((a, b) => Date.parse(a.due_at) - Date.parse(b.due_at))
       .map(run => ({ ...run, waiting: run.needs.some(need => need === "network" ? waiting.network : waiting.model) })),
-    missed: missed.filter(run => !run.project_id || allowed.has(run.project_id)).sort((a, b) => Date.parse(b.due_at) - Date.parse(a.due_at)),
+    missed: missed.filter(run => allowed.has(run.project_id)).sort((a, b) => Date.parse(b.due_at) - Date.parse(a.due_at)),
     expired: { count: [...expired.values()].reduce((sum, count) => sum + count, 0), through: now.toISOString(),
       sources: [...expired].map(([title, count]) => ({ title, count })).sort((a, b) => b.count - a.count || a.title.localeCompare(b.title)), owners: owners.sort() },
     unavailable_sources: unavailable,
@@ -162,22 +160,24 @@ export interface RuntimeRunDecisionRequest extends RunDecision { readonly scope_
 export function runtimeRunDecisionRequest(body: Record<string, unknown>): RuntimeRunDecisionRequest {
   const { scope_project_id: scope, provider_id: provider, run_id: run, decision } = body;
   if (!(scope === null || text(scope, 120)) || !text(provider, 200) || !text(run, 300) || (decision !== "run_now" && decision !== "skip"))
-    throw new ActionError("actions.input_invalid", "要处理的那件事说得不完整");
+    throw new ActionError("actions.input_invalid", "Incomplete runtime decision", { text_key: "common.error.invalid" });
   return { scope_project_id: scope, provider_id: provider, run_id: run, decision };
 }
 
-/**
- * Hand one decision to the owner of that run: its decision action, found by type under the same provider in the same place. An owner
- * no longer there (the project closed, the plugin turned off) has nothing to decide: the row is `gone` and the panel drops it.
- */
-export async function decideRuntimeRun(ports: Pick<RuntimeOverviewPorts, "within">, request: RuntimeRunDecisionRequest): Promise<RunDecided> {
+export async function decideRuntimeRun(
+  ports: Pick<RuntimeOverviewPorts, "within"> & Partial<Pick<RuntimeOverviewPorts, "readableProjects">>,
+  request: RuntimeRunDecisionRequest,
+): Promise<RunDecided> {
+  if (request.scope_project_id !== null && ports.readableProjects) {
+    const allowed = await ports.readableProjects([request.scope_project_id]);
+    if (!allowed.includes(request.scope_project_id)) return { state: "gone" };
+  }
   const decided = await ports.within(request.scope_project_id, async client => {
-    // In a project the owner is named by its plugin (the overview's rows carry no provider); in the Home, by its provider.
     const view = (await client.discover()).find(entry => isDecision(entry) && entry.availability.available
       && (request.scope_project_id === null ? entry.provider.provider_id === request.provider_id : entry.provider.plugin_id === request.provider_id));
     if (!view) return { state: "gone" } satisfies RunDecided;
     const answer = await client.invoke(referenceOf(view), { run_id: request.run_id, decision: request.decision } satisfies RunDecision) as Partial<RunDecided> | null;
-    if (answer?.state !== "started" && answer?.state !== "skipped" && answer?.state !== "gone") throw new ActionError("actions.output_invalid", "这件事的主人没有给出处理结果");
+    if (answer?.state !== "started" && answer?.state !== "skipped" && answer?.state !== "gone") throw new ActionError("actions.output_invalid", "Run owner did not return a decision result", { text_key: "common.error.internal" });
     return { state: answer.state } satisfies RunDecided;
   });
   return decided ?? { state: "gone" };
@@ -185,7 +185,7 @@ export async function decideRuntimeRun(ports: Pick<RuntimeOverviewPorts, "within
 
 /** The summary the person read, as the panel sends it back: the `through` of that summary. */
 export function runtimeExpiredSeenRequest(body: Record<string, unknown>): { through: string } {
-  if (!instant(body.through)) throw new ActionError("actions.input_invalid", "要记下的时刻无效");
+  if (!instant(body.through)) throw new ActionError("actions.input_invalid", "Invalid expiration timestamp", { text_key: "common.error.invalid" });
   return { through: body.through };
 }
 

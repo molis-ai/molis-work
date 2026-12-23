@@ -21,6 +21,7 @@ import { grantGoalsMcp } from "./fixtures/goals-mcp-grants.js";
 import { serveTestHost } from "./fixtures/test-home.js";
 import { projectRulesPage } from "./fixtures/project-review-entry.js";
 import { goalApplicationOf, boardSnapshot } from "./fixtures/goal-application.js";
+import { projectGuidancePrompt } from "@molis-ai/molis-work-service-prompts";
 
 // The launcher compiles the TS entry through tsx on every spawn: about 5 s cold, and each MCP test here takes
 // 7–10.5 s on an idle machine (whole file 32.7 s). The old 60 s ceiling left no room for a fully loaded machine;
@@ -219,7 +220,9 @@ test("official MCP launcher: granted reads and the trash lifecycle use the share
     assert.deepEqual(missing.structuredContent, { result: null });
     const history = await sdk.callTool({ name: molisWorkActionToolName(goalsActions.historyItem), arguments: { goal_id: input.goal_id, item_id: eventId } });
     assert.equal(history.isError, false, JSON.stringify(history));
-    assert.match((history.structuredContent as { result: { html: string } }).result.html, /来自标准 MCP 的原文/);
+    const detail = (history.structuredContent as { result: { work_event: unknown } }).result;
+    assert.deepEqual(detail.work_event, event);
+    assert.equal("html" in detail, false);
     const lifecycleInput = { goal_id: input.goal_id, reason: "用户确认整理", idempotency_key: "public-active" };
     assert.equal((await invokePlanning(goalsActions.active, lifecycleInput)).active_goal_id, input.goal_id);
     const repeatActive = { ...lifecycleInput, idempotency_key: "repeat-active" };
@@ -285,7 +288,7 @@ test("official MCP launcher: guidance, live planning and user-owned configuratio
       project_id: project.project_id, permissions: ["projects:guidance-read", "projects:guidance"] };
     const guidance = await typedActionClient(host.actionClient(ref)).invoke(person, projectGuidanceActions.add, { kind: "constraint", content: "保留用户原始文件。", reason: "数据边界",
       idempotency_key: "public-guidance" });
-    assert.match((await invokePlanning(projectGuidanceActions.read, {})).runtime_prompt_prefix, /保留用户原始文件/);
+    assert.match(projectGuidancePrompt((await invokePlanning(projectGuidanceActions.read, {})).entries), /保留用户原始文件/);
     const offered = (await sdk.listTools()).tools.map(tool => tool.name);
     for (const action of [projectGuidanceActions.add, projectGuidanceActions.update, projectGuidanceActions.propose, projectGuidanceActions.withdraw, projectGuidanceActions.decide]) {
       assert.equal(offered.includes(molisWorkActionToolName(action)), false, `${action.capability_id} is not an MCP tool`);

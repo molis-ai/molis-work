@@ -1,10 +1,7 @@
 import type { PluginWorkbenchRegistration, PluginRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
-import { issuesManifest, issuesUiContribution, createIssuesPlugin, ISSUES_CLIENT_FACTORY_SCRIPT } from "./index.js";
+import { issuesManifest, issuesUiContribution, createIssuesPlugin } from "./index.js";
 
-/**
- * This plugin's entry in the built-in catalog (W5-02). `node scripts/generate-plugin-registry.mjs` lists it in
- * apps/workbench/src/builtin-plugins.ts; change the entry here, then regenerate.
- */
+/** Build input for this package. The application loads its installed files. */
 export const registration: PluginRegistration = {
   manifest: issuesManifest,
   create: createIssuesPlugin,
@@ -16,5 +13,5 @@ export const registration: PluginRegistration = {
 export const workbench: PluginWorkbenchRegistration = {
   order: 5,
   contributions: [issuesUiContribution],
-  clientFactory: ISSUES_CLIENT_FACTORY_SCRIPT,
+  clientFactory: new URL("./client.mjs", import.meta.url),
 };

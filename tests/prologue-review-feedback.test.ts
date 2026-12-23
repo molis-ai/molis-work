@@ -33,13 +33,13 @@ test('AC-11: packed SDK: rejected review feedback reaches the next model request
     emit('content_block_stop',{index:0});emit('message_delta',{delta:{stop_reason:round<=3?'tool_use':'end_turn',stop_sequence:null},usage:{output_tokens:10}});emit('message_stop',{});
     return new Response(events.join(''),{headers:{'content-type':'text/event-stream'}});
   });
-  let queue=new AgentReviewQueue({ permissions: testPermissionService() });
+  let queue=new AgentReviewQueue({ permissions: testPermissionService({ cautious: ["board"] }) });
   const make=()=>createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards,app:{appId:'molis.review-feedback.test',appVersion:'1.0.0'},storageRoot:join(root,'sdk'),reviewQueue:queue,
     modelConfiguration:async()=>({protocol:'anthropic-compatible',endpoint:modelEndpoint,model:'fixture',credential_ref:'test'}),resolveCredential:()=> 'test-only'});
   let adapter=await make();
   try{
     const owner={project_id:'board',plugin_id:'4195638c-0ef3-4d89-9f95-e97baad5e8c8',install_id:'installed',actor_id:'user'},directory={canonical_path:project,realpath_verified:true as const};
-    const session=await adapter.createSession({...owner,directory,title:'review feedback'});
+    const session=await adapter.createSession({...owner,title:'review feedback'});
     const prompts = homePrompts(root), host = new AgentHost({ prompts, reviews: queue });
     host.register(adapter);
     const handle = await host.start("prologue", { ...owner,directory,session,task:'Change a.ts after host review.', role_id: "writer" }, {
@@ -62,10 +62,10 @@ test('AC-11: packed SDK: rejected review feedback reaches the next model request
     const completed=await until(async()=>{const view=await adapter.read(handle.ref);return view.phase==='completed'?view:null;});
     assert.equal(await readFile(join(project,'a.ts'),'utf8'),'revised\n');assert.equal(requests.length,4);
     // The Host's forwarding is a notice, not the person's words (ai-input-receipts D18); its receipt reached the model (applied, then read: D17).
-    const steer=completed.turns.find(turn=>turn.kind==='notice' && (turn.steer?.state==='applied' || turn.steer?.state==='read') && turn.text.includes(note));assert.ok(steer,'SDK keeps the original durable feedback event: '+JSON.stringify(completed.turns));
+    const steer=completed.turns.find(turn=>turn.kind==='notice' && (turn.steer?.state==='applied' || turn.steer?.state==='read') && turn.notice==='review-declined' && turn.text==='');assert.ok(steer,'SDK keeps the original durable feedback event: '+JSON.stringify(completed.turns));
     await queue.refresh('board');const before=[queue.receipt(first.review_id),queue.receipt(second.review_id)];
     const originalRequests=queue.list('board');
-    await adapter.close();queue=new AgentReviewQueue({ permissions: testPermissionService() });adapter=await make();const restored=await adapter.readSession(session);await queue.refresh('board');
+    await adapter.close();queue=new AgentReviewQueue({ permissions: testPermissionService({ cautious: ["board"] }) });adapter=await make();const restored=await adapter.readSession(session);await queue.refresh('board');
     assert.deepEqual(queue.list('board'),originalRequests,'the original request timestamps, deadlines and proposal survive restart');
     assert.deepEqual([queue.receipt(first.review_id),queue.receipt(second.review_id)],before);assert.deepEqual(restored.latest_run?.turns,completed.turns);assert.equal(requests.length,4,'restoration cannot send feedback or execute again');
     assert.equal(await readFile(join(project,'a.ts'),'utf8'),'revised\n');
@@ -90,16 +90,16 @@ test('AC-11: packed SDK: a refused command carries its reason, naming the comman
     emit('content_block_stop',{index:0});emit('message_delta',{delta:{stop_reason:round===1?'tool_use':'end_turn',stop_sequence:null},usage:{output_tokens:10}});emit('message_stop',{});
     return new Response(events.join(''),{headers:{'content-type':'text/event-stream'}});
   });
-  const queue=new AgentReviewQueue({ permissions: testPermissionService() });
+  const queue=new AgentReviewQueue({ permissions: testPermissionService({ cautious: ["board"] }) });
   const adapter=await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards,app:{appId:'molis.review-command.test',appVersion:'1.0.0'},storageRoot:join(root,'sdk'),reviewQueue:queue,
     modelConfiguration:async()=>({protocol:'anthropic-compatible',endpoint:modelEndpoint,model:'fixture',credential_ref:'test'}),resolveCredential:()=> 'test-only'});
   try{
     const owner={project_id:'board',plugin_id:'4195638c-0ef3-4d89-9f95-e97baad5e8c8',install_id:'installed',actor_id:'user'},directory={canonical_path:project,realpath_verified:true as const};
-    const session=await adapter.createSession({...owner,directory,title:'command feedback'});
+    const session=await adapter.createSession({...owner,title:'command feedback'});
     const prompts = homePrompts(root), host = new AgentHost({ prompts, reviews: queue });
     host.register(adapter);
     const handle = await host.start("prologue", { ...owner,directory,session,task:'Touch a file.', role_id: "builder" }, {
-      authorizedDirectories: [project], manifest: { directory_input_port: "project", roles: [{ name: "builder", role_id:'builder',execution:'workspace-write',prompts:[],host_tools:['read-file','run-command'] }] },
+      authorizedDirectories: [project], manifest: { directory_input_port: "project", roles: [{ name: "builder", role_id:'builder',execution:'operate',prompts:[],host_tools:['read-file','run-command'] }] },
     });
     const asked=await until(async()=>{const review=queue.list('board','pending')[0];const view=await adapter.read(handle.ref);if(!review && ['failed','completed'].includes(view.phase))throw new Error(JSON.stringify({view,requests}));return review;});
     assert.equal(asked.document.kind,'command');
@@ -111,7 +111,8 @@ test('AC-11: packed SDK: a refused command carries its reason, naming the comman
     assert.equal(next.split(note).length - 1, 1, "the reason reaches the model once");
     assert.equal(prompts.uses("system:agent-host/review.revise").length, 1);
     assert.ok(next.includes('touch ran.txt'),'the refused command is named, not just its kind');
-    assert.ok(completed.turns.some(turn=>turn.kind==='notice' && turn.text.includes(note)),'the refusal reaches the run as the Host\'s notice, not as the person\'s words (ai-input-receipts D18)');
+    assert.ok(completed.turns.some(turn=>turn.kind==='notice' && turn.notice==='review-declined'),'the refusal reaches the run as the Host\'s notice, not as the person\'s words (ai-input-receipts D18)');
+    assert.ok(!JSON.stringify(completed.turns).includes(note),'its wording is the model\'s (134-2); the reason stays on the review\'s receipt');
     await assert.rejects(access(join(project,'ran.txt')),{code:'ENOENT'},'a refused command never runs');
   }finally{await adapter.close();await rm(root,{recursive:true,force:true});}
 });

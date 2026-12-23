@@ -32,14 +32,16 @@ async function preview(platform: ReturnType<typeof fakePlatform>, reference: typ
 // The producer is named by its UUID (batch 113 W1-c). Only the text and the fingerprints were taken again.
 // BL-coding-changeset-diff-field (#2896) dropped the change set's unused `diff` field from the payload, so its content hash and
 // fingerprint were taken again; the text is unchanged.
+// Batch 111-3b: the content hash is read off the version's recorded digest, not its payload (a body the 成果库 keeps as an asset is not in
+// the record), so the content hashes and fingerprints were taken again; both fixtures record the same digest. The text is unchanged.
 test("W5-01-CODING-07 the preview of a fixed report is the very copy the host used to compose: source and fingerprint, the text as Coding gave it", async () => {
   const platform = fakePlatform({ artifacts: [reportRecord()] }, CONSUMED);
   const copy = await preview(platform, REPORT_REFERENCE);
   assert.deepEqual(copy, {
     title: "已固定的原报告",
     text: REPORT_BODY,
-    source: source(REPORT_REFERENCE, "2903e1e56689b2bf03ed6d8543af273f95834aab8604a2eddf1ad9033af7d617"),
-    fingerprint: "7af953999973f2142bd25288999cb79d6982706c02bf9b1c537828f41f4066a2",
+    source: source(REPORT_REFERENCE, "0bf474896363505e5ea5e5d6ace8ebfb13a760a409b1fb467d428fc716f9f284"),
+    fingerprint: "6df91e179ff62067fb38b6fe874f6e99a7fe24eb246761aa824ab0fed876db5e",
   });
   assert.deepEqual(Object.keys((copy as { source: object }).source), ["project_id", "project_path", "reference", "producer_plugin_id", "content_hash"]);
 });
@@ -49,8 +51,8 @@ test("W5-01-CODING-08 the preview of a fixed change set is the very copy the hos
   assert.deepEqual(await preview(platform, CHANGESET_REFERENCE), {
     title: "这一轮的固定变更",
     text: CHANGE_SET_MARKDOWN,
-    source: source(CHANGESET_REFERENCE, "e01aae99eb61258f24533f94881b2a368d21aaa7eeca6d7b08a356ffa69115d5"),
-    fingerprint: "11077375f32ec0e830e44dc2977d56eb429aa0f3e3a67348eed53604cdae72ac",
+    source: source(CHANGESET_REFERENCE, "0bf474896363505e5ea5e5d6ace8ebfb13a760a409b1fb467d428fc716f9f284"),
+    fingerprint: "f8dfb96245866adff1d5040c874c5c125f780574a6eaaeb5828a11b45f4ae7c5",
   });
 });
 
@@ -67,7 +69,7 @@ test("W5-01-CODING-09 Audit #10 Coding declares the artifact-document role and S
 
 test("P-07 Shelf names no plugin's types: Coding marks the report and the change set copy_out, and not its plan", () => {
   assert.deepEqual({ artifacts: shelfManifest.artifacts.consumes, process_items: shelfManifest.process_items }, { artifacts: [], process_items: undefined });
-  assert.deepEqual([...CONSUMED].sort(), ["coding.changeset.v1", "coding.report.v1"]);
+  assert.deepEqual([...CONSUMED].sort(), ["coding.report.v1", "workspace.run-changeset.v1"]);
 });
 
 test("SCC-03 W5-01-CODING-10 Shelf uses the platform's consumable list for the caller's project, and skips candidates whose producer declares no way to read them", async () => {

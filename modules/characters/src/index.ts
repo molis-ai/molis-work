@@ -1,11 +1,8 @@
 export { CharactersService } from "./service.js";
-export { CHARACTERS_STORE_BASELINE, createCharactersStore, type CharactersStore } from "./open.js";
-export { createCharactersActionHandlers } from "./action-handlers.js";
-export { bindCharactersActions, characterCallGuard, type CharacterCallGuard } from "./action-bindings.js";
+export { CHARACTERS_STORE_BASELINE, createCharactersOwner, type CharactersOwner } from "./open.js";
+export { bindCharactersActions, characterCallGuard, createCharactersActionHandlers } from "./action-handlers.js";
 export { CHARACTER_ACTION_PERMISSIONS, CHARACTERS_ACTIONS, charactersActions } from "./actions.js";
-export type { CharactersActionHandlers, CharactersActionPorts, CharactersActionRuntime } from "./action-handlers.js";
-export type { CharacterCreateInput, CharacterLaunchInput, CharacterUpdateInput } from "./action-schema.js";
-export { CharacterRoles, stableRefOf } from "./roles.js";
-export type { CharactersAgentCatalog } from "./agent-actions.js";
-export type { CharacterLaunchControl, CharactersImportPorts, CharacterTerminalAttach } from "./imports.js";
-export type { CharacterNativeRun, CharacterRunRecord, CharacterRuns } from "./runs.js";
+export type { CharacterCallGuard, CharacterLaunchControl, CharacterTerminalAttach, CharactersActionHandlers, CharactersActionPorts, CharactersActionRuntime, CharactersAgentCatalog, CharactersImportPorts } from "./action-handlers.js";
+export type { CharacterCreateInput, CharacterLaunchInput, CharacterUpdateInput } from "./actions.js";
+export { CharacterRoles, type PluginRoleOffer, type PluginRoleSource } from "./roles.js";
+export type { CharacterNativeRun, CharacterRunRecord, CharacterRuns } from "./open.js";

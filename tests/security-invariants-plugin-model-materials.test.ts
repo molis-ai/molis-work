@@ -2,19 +2,20 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
-import { createFormPlugin } from "@molis-ai/molis-work-plugin-form";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
-import { registerPluginAgentDefinitions } from "../apps/local-host/dist/plugin-instructions.js";
+import { requestEnvelope } from "./coding-request-data.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
-import { testPluginPlatformHome } from "./fixtures/plugin-home.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginModelFailure, PluginModelResult } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
-import { draftText, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { hostTextGeneration, type HostTextRequestOptions } from "@molis-ai/molis-work-app-local-host";
+import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
+import { planPromptMaterials, promptCallData } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { AGENT_TEXT_MATERIAL_CHARS } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { deferred } from "./fixtures/home-runtime.js";
@@ -122,7 +123,7 @@ for (const change of ["unchanged", "vision", "connection", "disabled", "revoke",
       f.probe.contexts.at(-1)!.services!.storage!.set("committed", result.text);
       return result.text;
     }, { validate_authority: async () => { if (finalWait) { entered.resolve(); await release.promise; } },
-      assert_authority_current: () => { if (revoked) throw new ActionError("actions.forbidden", "original caller revoked"); } });
+      assert_authority_current: () => { if (revoked) throw new ActionError("actions.forbidden", "original caller revoked", { text_key: "" }); } });
     const outcome = pending.then(value => ({ value }), error => ({ error }));
     try {
       await entered.promise;
@@ -271,21 +272,22 @@ test("S-15 draft overflow reaches only its caller-scoped material reader in exac
   const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards,
     storageRoot: join(home, "runtime"), app: { appId: "io.molis.material-reader.test", appVersion: "1.0.0" }, modelConfiguration: async () => { throw new Error("unused"); } });
   try {
-    const definition = createFormPlugin();
-    registerPluginAgentDefinitions(testPluginPlatformHome(home, () => undefined), definition, "form-install");
     const options = { homeDirectory: home, resolveInference: async () => adapter.inference, env: {
       MOLIS_WORK_TEXT_API_KEY: "fixture", MOLIS_WORK_TEXT_BASE_URL: new URL(endpoint).origin, MOLIS_WORK_TEXT_MODEL: "fixture",
     } };
-    const schema = { type: "object", required: ["ok"], properties: { ok: { type: "boolean" } } };
+    const schema = { type: "object", required: ["ok"], properties: { ok: { type: "boolean" } } } as const;
     for (const output of ["text", { schema }] as const) {
       requests.length = 0;
       pages.length = 0;
-      const result = await draftText(options, { prompt: "form.draft-questions", purpose: "Draft from this text", material, output },
-        { plugin: { plugin_id: definition.manifest.plugin_uuid, declaration: definition } });
-      assert.equal(result.text, '{"ok":true}');
-      assert.deepEqual(result.value, output === "text" ? undefined : { ok: true });
+      const { materials, text_materials } = planPromptMaterials({ source: "draft", material }, "Draft material", AGENT_TEXT_MATERIAL_CHARS);
+      const request: HostTextRequestOptions = { text_materials: text_materials! };
+      if (output !== "text") request.structured = output;
+      const result = await hostTextGeneration(options)!(promptCallData({ data: "", materials }).text, request);
+      assert.equal(result.value, '{"ok":true}');
+      assert.deepEqual(result.structured, output === "text" ? undefined : { ok: true });
       assert.ok(requests[0] && !requests[0].includes("🪁tail"));
-      assert.equal(pages.join(""), material);
+      assert.equal(pages.join(""), text_materials![0]!.text);
+      assert.deepEqual(requestEnvelope(pages.join(""), "draft"), { source: "draft", material });
     }
   } finally { await adapter.close(); }
 });

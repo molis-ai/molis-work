@@ -13,10 +13,14 @@ import type { IntegrationProviderPort, PluginContribution, PluginStartContext, P
 import type { IntegrationBinding, PluginConnectionServiceDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import type { ConnectorCallControl, SourceAccountClient } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { openTestHome } from "./fixtures/test-home.js";
-import { codePackageDefinition, type ExtensionHost, sourceAccountClientFor, createConnectorSourcePort, homeIntegrationRegistry, IntegrationRegistry, PluginInstallService, PluginPackageStore, sourceAccountRequests, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
-import { MemoryPluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
+import {
+  codePackageDefinition, createConnectorSourcePort, type ExtensionHost, homeIntegrationRegistry, IntegrationRegistry, PluginInstallService,
+  PluginPackageStore,
+} from "@molis-ai/molis-work-app-local-host";
+import { createDeclaredSourceAccountClient, pluginBindingScope, sourceAccountClientFor, sourceAccountRequests } from "@molis-ai/molis-work-service-connectors/testing";
+import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
+import { createSourceAccountClient, MemoryPluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
 import { createGithubProvider } from "@molis-ai/molis-work-integration-catalog";
-import { pluginBindingScope } from "@molis-ai/molis-work-app-local-host";
 import { definePlugin, parsePluginManifest, pollingSource } from "@molis-ai/molis-work-plugin-sdk";
 import { integrationPackage } from "./fixtures/home-upgrade-source.js";
 import { oauthNetwork } from "./fixtures/oauth-network.js";
@@ -267,8 +271,8 @@ test("S-95 C7 RAC-2464: the account of a call that has ended (finished or cancel
   f.setSync(async control => { kept = control.account; });
   await f.pull();
   assert.ok(kept);
-  await assert.rejects(kept.request({ url: `${ORIGIN}/feed` }), /这次连接调用已结束/u);
-  await assert.rejects(kept.describe(), /这次连接调用已结束/u);
+  await assert.rejects(kept.request({ url: `${ORIGIN}/feed` }), { code: "actions.cancelled", text_key: "workbench.connectors.error.request-ended" });
+  await assert.rejects(kept.describe(), { code: "actions.cancelled", text_key: "workbench.connectors.error.request-ended" });
   // Cancelled while the package still runs: the refusal is the cancellation itself.
   const reason = new Error("fixture: the person stopped the pull");
   const { error } = await f.within(async account => { f.abort.abort(reason); return account.request({ url: `${ORIGIN}/feed` }); });
@@ -628,4 +632,18 @@ test("S-95 C7: an upgrade's preview marks the origins the installed version lack
   assert.equal(confirmed.error, undefined, String(confirmed.error));
   assert.deepEqual(f.seen.slice(-1).map(({ host, authorization }) => ({ host, authorization })), [{ host: "other.example-feed.com", authorization: `Bearer ${BEARER}` }],
     "confirmed, the added origin receives the person's credential");
+});
+
+test("S-95 size is no reason to refuse a source request: a long address with many long headers leaves by either client", async () => {
+  const sent: Array<{ url: string; headers: number }> = [];
+  const port = { async request(request: { url: URL; headers: Readonly<Record<string, string>> }) {
+    sent.push({ url: request.url.href, headers: Object.keys(request.headers).length });
+    return { status: 200, headers: {}, body: "{}", authenticated: true };
+  }, describe: () => ({}) } as never;
+  const call = { signal: new AbortController().signal, current() {}, async beforeEffect() {} } as never;
+  const url = `https://api.example-feed.com/${"a".repeat(9_000)}`;
+  const headers = Object.fromEntries(Array.from({ length: 33 }, (_, at) => [`x-part-${at}`, "v".repeat(9_000)]));
+  await createSourceAccountClient(port, call).request({ url, headers });
+  await createDeclaredSourceAccountClient(port, call, ["GET", "POST"], false).request({ url, headers });
+  assert.deepEqual(sent, [{ url, headers: 33 }, { url, headers: 33 }]);
 });

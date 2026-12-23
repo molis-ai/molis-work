@@ -210,6 +210,31 @@ test("W5-01-DELEGATE-02 S-43 outside a running action, from another installation
   assert.deepEqual(s.ran, []);
 });
 
+test("S-plugin-context S-43 a call from another conversation neither joins nor keeps alive one made for the first", async t => {
+  const f = await setup(t), reference = { ...ref(OPEN), provider_id: "delegation-targets" };
+  f.offer([OPEN]);
+  for (const other of ["talk-1", "talk-2"]) {
+    const held = Promise.withResolvers<void>(), reached = Promise.withResolvers<void>(), checked = Promise.withResolvers<void>(), leave = new AbortController();
+    let leads = true;
+    f.hold.wait = () => { reached.resolve(); return held.promise; };
+    f.probe.behavior.handle = async context => {
+      const directory = context.services!.actions!.directory!;
+      if (leads) { leads = false; return directory.invoke(reference, {}); }
+      await directory.check(reference, {}); checked.resolve(); await held.promise;
+      return "done";
+    };
+    const from = (runtime_session_id: string, signal?: AbortSignal) => f.run({ op: "invoke" }, { ...f.caller, runtime_session_id, ...(signal ? { signal } : {}) });
+    const leader = from("talk-1", leave.signal); leader.catch(() => undefined);
+    await reached.promise;
+    const peer = from(other);
+    await checked.promise;
+    leave.abort(new Error("left"));
+    assert.equal(f.targetsSeen.at(-1)!.signal!.aborted, other !== "talk-1", other);
+    held.resolve();
+    await Promise.allSettled([leader, peer]);
+  }
+});
+
 test("W5-01-DELEGATE-02 S-43 a malformed reference is refused before any directory is asked", async t => {
   const s = await setup(t); s.offer([OPEN]);
   for (const bad of [{ capability_id: "../x" }, { capability_id: "" }, { capability_id: OPEN.capability_id, provider_id: "bad\nid" },
@@ -333,22 +358,6 @@ test("113 W1-e C-05 a plugin that rewrites the principal on its view of the call
   assert.equal(nested.delegated_by, s.probe.id);
 });
 
-test("T405-FULL17-D S-43 directory delegation removes stage metadata before target availability or dispatch", async t => {
-  const s = await setup(t); s.offer([OPEN]);
-  const entry = (await s.client.discover(s.caller)).find(view => view.capability_id === s.probe.action.capability_id)!;
-  const install = s.installation(s.probe);
-  const original: ActionCallContext = { ...s.caller, stage_scene_metadata: { actor_id: s.caller.actor_id, audience: s.caller.audience, project_id: s.caller.project_id,
-    entry: { capability_id: entry.capability_id, provider_id: entry.provider.provider_id },
-    owner: { plugin_id: s.probe.id, install_id: install.install_id, installation_generation: install.installation_generation, scope: "project" }, scenes: [],
-    actions: [{ ...ref(OPEN), provider_id: "delegation-targets" }] } };
-  s.availabilitySeen.length = 0;
-  assert.equal(await s.run({ op: "invoke", reference: ref(OPEN) }, original), "done");
-  const downstream = s.availabilitySeen.filter(context => context.delegated_by === s.probe.id);
-  assert.ok(downstream.length > 0, "the delegated target availability was checked");
-  assert.ok(s.targetsSeen.length > 0); assert.ok(s.probe.seen.length > 0);
-  for (const context of [...downstream, ...s.targetsSeen, ...s.probe.seen]) assert.equal(Object.hasOwn(context, "stage_scene_metadata"), false);
-});
-
 test("W5-01-DELEGATE-05 S-43 a target not open to workflow, a permission the original caller lacks, and a pinned provider that is not the owner are refused", async t => {
   const s = await setup(t); s.offer([OPEN, NO_WORKFLOW, NEEDS_MORE]);
   await assert.rejects(s.run({ op: "invoke", reference: ref(NO_WORKFLOW) }), { code: "actions.dependency_missing" });
@@ -384,7 +393,7 @@ test("W5-01-DELEGATE-05 S-43 the target's audience is checked against workflow o
 function mcpShaped(base: ActionCallContext, granted: () => readonly ActionReference[]): ActionCallContext {
   const assertGranted = (reference?: ActionReference) => {
     if (reference && !granted().some(item => item.capability_id === reference.capability_id)) {
-      throw new ActionError("mcp.action_revoked", "此客户端的能力授权已撤销或发生变化，请重新检查对外接入设置");
+      throw new ActionError("mcp.action_revoked", "此客户端的能力授权已撤销或发生变化，请重新检查对外接入设置", { text_key: "" });
     }
   };
   return { ...base, actor_id: "mcp:client", audience: "mcp", get allowed_actions() { return granted().map(item => ({ ...item })); },
@@ -448,7 +457,7 @@ for (const [mutation, expected] of [["source-stop", { code: "actions.forbidden" 
     let remove = s.offer([OPEN]), active = true;
     const abort = new AbortController();
     const pending = s.run({ op: "invoke", reference: ref(OPEN) }, { ...s.caller, signal: abort.signal,
-      assert_authority_current: () => { if (!active) throw new ActionError("actions.forbidden", "Origin revoked"); } });
+      assert_authority_current: () => { if (!active) throw new ActionError("actions.forbidden", "Origin revoked", { text_key: "" }); } });
     const rejected = assert.rejects(pending, expected);
     try {
       await Promise.race([entered.promise, pending.then(() => { throw new Error("Missed delegated wait"); })]);
@@ -793,7 +802,7 @@ test("W5-01-DELEGATE-09 S-43 check asks the original caller's own checks of the 
   // Both callers list the target; what refuses it is each caller's own check, made after the list (the action switched off, the grant withdrawn).
   const listed = [{ capability_id: s.probe.action.capability_id, provider_id: s.probe.id }, ref(OPEN)].map(item => ({ ...item }));
   const off = new Set([OPEN.capability_id]);
-  const refuse = (reference: ActionReference | undefined, code: string) => { if (reference && off.has(reference.capability_id)) throw new ActionError(code, "这项能力已关闭或授权已撤销"); };
+  const refuse = (reference: ActionReference | undefined, code: string) => { if (reference && off.has(reference.capability_id)) throw new ActionError(code, "这项能力已关闭或授权已撤销", { text_key: "" }); };
   const assistant: ActionCallContext = { ...s.caller, actor_id: "assistant:round", audience: "agent", allowed_actions: listed,
     validate_authority: async reference => refuse(reference, "assistant.action_revoked") };
   const mcp: ActionCallContext = { ...s.caller, actor_id: "mcp:client", audience: "mcp", allowed_actions: listed,

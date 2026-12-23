@@ -3,21 +3,19 @@ import { agentPrompt, instructionPrompt, allowedEditor } from "./fixtures/agent-
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
+import { createServer, request as httpRequest, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import type { AgentDefinitionRegistration } from "@molis-ai/molis-work-contracts/services/agent-definitions";
-import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability, type CallPrincipal } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { PromptOverridesFile } from "@molis-ai/molis-work-contracts/services/prompts";
-import {
-  homeAgentDefinitions,
-  personalConfigRegistrations,
-  preparePrompt,
-  promptEditor,
-  promptOverrideActions,
-} from "@molis-ai/molis-work-app-local-host";
+import { homeAgentDefinitions, personalConfigRegistrations, preparePrompt, promptEditor, promptOverrideActions } from "@molis-ai/molis-work-app-local-host";
+import { WebSessions, withWebSessionRequest, WEB_PAGE_SESSION_HEADER } from "@molis-ai/molis-work-host-base";
 import { ensureStorageSpace, openBaselineHomeSqlite, personalStorageSpace } from "@molis-ai/molis-work-storage";
+import { handleAgentDefinitionsHttp } from "../apps/local-host/dist/agent-definitions/skill-settings-http.js";
 import { homePermissionServiceNow } from "../apps/local-host/dist/home-side.js";
 import { kitHost } from "./fixtures/kit-host.js";
 import { openTestHome, type TestHome } from "./fixtures/test-home.js";
@@ -43,7 +41,6 @@ function protectedRegistration(policy: "internal" | "editable" = "internal"): Ag
         name: "安全门控员",
         purpose: "安全门控测试角色",
         execution: "read-only",
-        workspace: "none",
         prompt_ids: [AGENT_PROMPT_ID],
       },
     ],
@@ -374,4 +371,148 @@ test("S-protected-prompt-override: edits brought back from a file are refused wh
   const again = await preview();
   const done = await h.invoke<{ applied: unknown[] }>(promptOverrideActions.confirm, { preview_id: again.preview_id, row_ids: again.rows.map(row => row.row_id) });
   assert.equal(done.applied.length, 2);
+});
+
+async function postMidBody(
+  server: Server,
+  origin: string,
+  controlToken: string,
+  route: string,
+  payload: Record<string, unknown>,
+  onBodyReading: () => void,
+  extraHeaders: Record<string, string> = {},
+): Promise<{ status: number; body: Record<string, unknown> }> {
+  let readerReady!: () => void;
+  const reading = new Promise<void>(resolve => { readerReady = resolve; });
+  server.prependOnceListener("request", req => {
+    req.on("newListener", (event: string) => {
+      if (event === "data") setImmediate(readerReady);
+    });
+  });
+  const raw = JSON.stringify(payload);
+  return new Promise((resolve, reject) => {
+    const target = new URL(origin + route);
+    const req = httpRequest({
+      hostname: target.hostname,
+      port: target.port,
+      path: target.pathname + target.search,
+      method: "POST",
+      headers: {
+        origin,
+        "content-type": "application/json",
+        "transfer-encoding": "chunked",
+        ...(WEB_PAGE_SESSION_HEADER in extraHeaders ? {} : { "x-molis-work-control-token": controlToken }),
+        "x-molis-work-idempotency-key": randomUUID(),
+        ...extraHeaders,
+      },
+    }, res => {
+      const chunks: Buffer[] = [];
+      res.on("data", (chunk: Buffer) => chunks.push(chunk));
+      res.on("end", () => {
+        try {
+          resolve({ status: res.statusCode ?? 0, body: JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<string, unknown> });
+        } catch (error) { reject(error); }
+      });
+    });
+    req.on("error", reject);
+    req.flushHeaders();
+    void reading.then(() => {
+      onBodyReading();
+      req.end(raw);
+    });
+  });
+}
+
+test("P2-01 (C-09): POST /api/agent-definitions/prompt and /prompt/reset refuse with zero disk writes if session, account, or host changes during async body read", { timeout: 60_000 }, async t => {
+  const key = "system:knowledge/knowledge.organize";
+
+  // 1. Account change mid-body (end-to-end through web-request.ts) refuses both /prompt and /prompt/reset with zero writes.
+  let accountOk = true;
+  const accountHome = await openTestHome(t, {
+    assertAccountCurrent: () => {
+      if (!accountOk) throw new ActionError("space.changed", "SPACE_CHANGED", { kind: "conflict", text_key: "common.error.account-changed" });
+    },
+  });
+  const accountDefs = homeAgentDefinitions(accountHome.home);
+  assert.equal((await postJson(accountHome, "/api/agent-definitions/prompt", { key, body: "Initial edit." })).status, 200);
+  const initialRevision = accountDefs.prompts.edit(key)?.revision;
+  assert.equal(initialRevision, 1);
+
+  const saveAfterSwitch = await postMidBody(accountHome.server, accountHome.origin, accountHome.controlToken, "/api/agent-definitions/prompt", { key, body: "Late save." }, () => { accountOk = false; });
+  assert.deepEqual([saveAfterSwitch.status, saveAfterSwitch.body.code], [409, "space.changed"]);
+  assert.equal(accountDefs.prompts.view(key).body, "Initial edit.");
+  assert.equal(accountDefs.prompts.edit(key)?.revision, initialRevision);
+
+  accountOk = true;
+  const resetAfterSwitch = await postMidBody(accountHome.server, accountHome.origin, accountHome.controlToken, "/api/agent-definitions/prompt/reset", { key }, () => { accountOk = false; });
+  assert.deepEqual([resetAfterSwitch.status, resetAfterSwitch.body.code], [409, "space.changed"]);
+  assert.equal(accountDefs.prompts.view(key).body, "Initial edit.");
+  assert.equal(accountDefs.prompts.edit(key)?.revision, initialRevision);
+
+  // 2. Host shutdown mid-body (end-to-end through web-request.ts) refuses both /prompt and /prompt/reset with actions.host_closed and zero writes.
+  for (const route of ["/api/agent-definitions/prompt", "/api/agent-definitions/prompt/reset"] as const) {
+    const closingHome = await openTestHome(t);
+    const closingDefs = homeAgentDefinitions(closingHome.home);
+    assert.equal((await postJson(closingHome, "/api/agent-definitions/prompt", { key, body: "Before close." })).status, 200);
+    const beforeRev = closingDefs.prompts.edit(key)?.revision;
+    const payload = route === "/api/agent-definitions/prompt" ? { key, body: "After close." } : { key };
+    let closingPromise: Promise<void> | undefined;
+    const closedRes = await postMidBody(closingHome.server, closingHome.origin, closingHome.controlToken, route, payload, () => {
+      closingPromise = closingHome.host.close();
+    });
+    await closingPromise;
+    assert.deepEqual([closedRes.status, closedRes.body.code], [503, "actions.host_closed"], `${route} must refuse once host begins closing`);
+    const verifyDb = openBaselineHomeSqlite(closingHome.home, "home", PROMPT_BASELINE);
+    try {
+      const persisted = verifyDb.prepare("SELECT body, revision FROM prompt_edits WHERE key = ?").get(key) as { body?: string; revision?: number } | undefined;
+      assert.deepEqual([persisted?.body, persisted?.revision], ["Before close.", beforeRev]);
+    } finally { verifyDb.close(); }
+  }
+
+  // 3. Web session revocation mid-body (captured before async body read) refuses both /prompt and /prompt/reset with 403 actions.forbidden and zero writes.
+  const sessionHome = await openTestHome(t);
+  const sessionDefs = homeAgentDefinitions(sessionHome.home);
+  const service = homePermissionServiceNow(sessionHome.home);
+  assert.equal((await postJson(sessionHome, "/api/agent-definitions/prompt", { key, body: "Before revoke." })).status, 200);
+  const sessionBeforeRev = sessionDefs.prompts.edit(key)?.revision;
+  const sessions = new WebSessions(sessionHome.home);
+  t.after(() => sessions.close());
+  let latestRequest: Parameters<WebSessions["revoke"]>[0] | null = null;
+  const sessionServer = createServer((req, res) => {
+    const url = new URL(req.url ?? "/", "http://127.0.0.1");
+    if (req.method === "GET" && url.pathname === "/") {
+      sessions.bind(req, sessionHome.controlToken, res);
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ proof: sessions.pageToken(req) }));
+      return;
+    }
+    // Bind without response so revoking the session exercises handleAgentDefinitionsHttp's captureWebSessionAuthority() fence directly.
+    sessions.bind(req, sessionHome.controlToken);
+    latestRequest = req;
+    void withWebSessionRequest(req, () => handleAgentDefinitionsHttp(req, res, url, sessionDefs, service, "zh-CN"))
+      .then(handled => { if (!handled) { res.writeHead(404); res.end(); } });
+  });
+  await new Promise<void>(resolve => sessionServer.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise<void>(resolve => sessionServer.close(() => resolve())));
+  const sessionOrigin = `http://127.0.0.1:${(sessionServer.address() as AddressInfo).port}`;
+  for (const route of ["/api/agent-definitions/prompt", "/api/agent-definitions/prompt/reset"] as const) {
+    const navRes = await fetch(`${sessionOrigin}/`, { headers: { "sec-fetch-site": "same-origin" } });
+    const cookie = (navRes.headers.getSetCookie?.() ?? []).map(part => part.split(";")[0]!).join("; ");
+    const { proof } = await navRes.json() as { proof: string };
+    assert.ok(proof && cookie, "browser page session issued");
+
+    const payload = route === "/api/agent-definitions/prompt" ? { key, body: "After revoke." } : { key };
+    const revokedRes = await postMidBody(
+      sessionServer,
+      sessionOrigin,
+      sessionHome.controlToken,
+      route,
+      payload,
+      () => { if (latestRequest) sessions.revoke(latestRequest); },
+      { cookie, [WEB_PAGE_SESSION_HEADER]: proof },
+    );
+    assert.deepEqual([revokedRes.status, revokedRes.body.code], [403, "actions.forbidden"], `${route} must refuse revoked session`);
+    assert.equal(sessionDefs.prompts.view(key).body, "Before revoke.");
+    assert.equal(sessionDefs.prompts.edit(key)?.revision, sessionBeforeRev);
+  }
 });

@@ -10,6 +10,7 @@ import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { createProjectGuidance, writeProjectRoot, type ProjectGuidance } from "@molis-ai/molis-work-module-projects";
 import { canonicalJsonText } from "@molis-ai/molis-work-plugin-sdk";
 import { LocalSqliteJournal } from "@molis-ai/molis-work-storage";
+import { projectGuidancePrompt } from "@molis-ai/molis-work-service-prompts";
 
 // A project's guidance over the platform's store (batch 44: these two cases were Goals' in tests/v1.test.ts and keep their assertions).
 // The writes still carry the project and the actor beside the input, as the Goals commands took them; the store takes them apart.
@@ -47,9 +48,8 @@ test("project guidance is user-confirmed, deduplicated, and rendered as a stable
   assert.equal(first.entry.content, "所有发布 Goal 都必须验证升级路径。\r\n保留可复现记录。", "kept as written, line breaks included");
   assert.deepEqual(first.entry.source_refs, ["conversation://guidance"]);
   const firstView = guidance.read("board-1");
-  assert.equal(firstView.virtual_document, firstView.runtime_prompt_prefix);
-  assert.match(firstView.runtime_prompt_prefix, /^<MOLIS_WORK_PROJECT_GUIDANCE>/);
-  assert.match(firstView.runtime_prompt_prefix, /\[constraint\]/);
+  assert.match(projectGuidancePrompt(firstView.entries), /^<MOLIS_WORK_PROJECT_GUIDANCE>/);
+  assert.match(projectGuidancePrompt(firstView.entries), /\[constraint\]/);
 
   const duplicate = addGuidance(guidance, {
     project_id: "board-1",
@@ -74,13 +74,13 @@ test("project guidance is user-confirmed, deduplicated, and rendered as a stable
   });
   assert.equal(second.entry.position, 2);
   const secondView = guidance.read("board-1");
-  const stablePrefix = firstView.runtime_prompt_prefix.slice(
+  const stablePrefix = projectGuidancePrompt(firstView.entries).slice(
     0,
-    firstView.runtime_prompt_prefix.lastIndexOf("</MOLIS_WORK_PROJECT_GUIDANCE>"),
+    projectGuidancePrompt(firstView.entries).lastIndexOf("</MOLIS_WORK_PROJECT_GUIDANCE>"),
   );
-  assert.ok(secondView.runtime_prompt_prefix.startsWith(stablePrefix));
-  assert.equal((secondView.runtime_prompt_prefix.match(/<\/MOLIS_WORK_PROJECT_GUIDANCE>/g) ?? []).length, 1);
-  assert.match(secondView.runtime_prompt_prefix, /&lt;\/MOLIS_WORK_PROJECT_GUIDANCE&gt;/);
+  assert.ok(projectGuidancePrompt(secondView.entries).startsWith(stablePrefix));
+  assert.equal((projectGuidancePrompt(secondView.entries).match(/<\/MOLIS_WORK_PROJECT_GUIDANCE>/g) ?? []).length, 1);
+  assert.match(projectGuidancePrompt(secondView.entries), /&lt;\/MOLIS_WORK_PROJECT_GUIDANCE&gt;/);
   assert.deepEqual(guidance.read("board-1").entries.map((entry) => entry.position), [1, 2]);
   assert.equal(
     (store.db.prepare("SELECT COUNT(*) AS count FROM events WHERE type = ?").get("project.guidance_added") as { count: number }).count,
@@ -145,7 +145,7 @@ test("project guidance edits, deactivation, and restoration preserve immutable r
   });
   assert.equal(replay.replayed, true);
   assert.equal(replay.entry.revision, 2);
-  assert.doesNotMatch(guidance.read("board-1").runtime_prompt_prefix, /发布前检查升级路径。/);
+  assert.doesNotMatch(projectGuidancePrompt(guidance.read("board-1").entries), /发布前检查升级路径。/);
 
   const deactivated = updateGuidance(guidance, {
     project_id: "board-1",
@@ -161,7 +161,7 @@ test("project guidance edits, deactivation, and restoration preserve immutable r
   const inactiveView = guidance.read("board-1");
   assert.deepEqual(inactiveView.entries, []);
   assert.equal(inactiveView.inactive_entries.length, 1);
-  assert.doesNotMatch(inactiveView.runtime_prompt_prefix, /回滚和安装路径/);
+  assert.doesNotMatch(projectGuidancePrompt(inactiveView.entries), /回滚和安装路径/);
   assert.deepEqual(guidance.read("board-1").entries, []);
 
   const restored = updateGuidance(guidance, {
@@ -178,7 +178,7 @@ test("project guidance edits, deactivation, and restoration preserve immutable r
   const restoredView = guidance.read("board-1");
   assert.equal(restoredView.entries.length, 1);
   assert.equal(restoredView.revisions.filter((revision) => revision.guidance_id === created.entry.guidance_id).length, 4);
-  assert.match(restoredView.runtime_prompt_prefix, /回滚和安装路径/);
+  assert.match(projectGuidancePrompt(restoredView.entries), /回滚和安装路径/);
   assert.equal(
     (store.db.prepare("SELECT COUNT(*) AS count FROM project_review_decisions").get() as { count: number }).count,
     0,

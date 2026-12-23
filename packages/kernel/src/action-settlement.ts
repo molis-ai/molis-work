@@ -1,12 +1,11 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import { requireSynchronous, type ActionCallContext, type ActionExecutionContext, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { defineErrorCodes, requireSynchronous, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionProvider, type ActionReference, type ActionUserAction } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { HostCapabilityDescriptor } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { currentCallId, insideHandler, newCallId, withCallId, withCallIdSync } from "./call-scope.js";
-import { outsideDirectoryPass } from "./directory-pass.js";
-import { resolveAction, type ActionResolutionSource } from "./action-resolution.js";
+import { currentCallId, currentInvocationId, insideHandler, newCallId, withCallId, withCallIdSync, withInvocation, withInvocationSync } from "./call-scope.js";
+import { outsideDirectoryPass, resolveAction, type ActionResolutionSource } from "./action-resolution.js";
 import { redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
-import { currentInvocationId, withInvocation, withInvocationSync } from "./invocation-scope.js";
 
 /** One call as the host sees it: the caller's context, plus the number of the operation it belongs to. */
 export type CallContext = ActionCallContext & { readonly call_id: string };
@@ -17,10 +16,17 @@ export interface CallDescription extends ActionReference {
   readonly plugin?: { readonly uuid: string; readonly partition: string | null };
   readonly title: string;
   readonly provider_title: string;
+  /** The action's and its provider's display words as keys (decision 97): a record of the call reads them in its reader's language. */
+  readonly words?: CallWords;
   /** The definition says its input is an unsent draft, whose words the exit does not keep. */
   readonly draft?: true;
   /** The Host's registration classifies this call as one (today only a trial), not as real work. */
   readonly source_class?: "trial";
+}
+/** Whose words name a call, as keys: the action's `title_text` and its provider's, read by whoever shows the record. */
+export interface CallWords {
+  readonly title_text?: TextRef;
+  readonly provider: Pick<ActionProvider, "kind" | "plugin_id" | "title_text" | "title_args">;
 }
 /** How a call ended. `refused`: it was turned away before its handler ran, so nothing was done. */
 export type CallOutcome = ({ readonly ok: true } | { readonly ok: false; readonly code?: string; readonly message: string; readonly refused?: true }) & {
@@ -61,7 +67,7 @@ export interface CallReports {
 
 /** No asynchronous policy may run after this check and before the owner's synchronous effect. */
 export function assertCurrentAuthority(context: ActionCallContext, reference?: ActionReference, requiredPermissions?: readonly string[]): void {
-  requireSynchronous(context.assert_authority_current?.(reference, requiredPermissions), "最终授权检查必须同步完成");
+  requireSynchronous(context.assert_authority_current?.(reference, requiredPermissions), "Final authority check must be synchronous");
 }
 
 /** Preserve the dispatcher's own registration/lifetime when this context reaches a nested call. */
@@ -90,7 +96,7 @@ const started = new WeakSet<object>();
  * Called by the registered entry to enter the handler. From here the call has begun, so a failure is no longer a refusal; and what the handler
  * calls is its own, not covered by a refusal the caller was looking for (`expectingRefusal`).
  */
-export function startHandler<R>(call: object, enter: () => R): R { started.add(call); return insideHandler(enter); }
+function startHandler<R>(call: object, enter: () => R): R { started.add(call); return insideHandler(enter); }
 
 /** Commands whose result did not fit their `output_schema`, keyed like `started`: where it did not fit, for the diagnostic call log. */
 const outputMismatches = new WeakMap<object, readonly string[]>();
@@ -136,6 +142,8 @@ export function describeCall(source: ActionResolutionSource,
   if (!found?.action || !provider || (provider.project_id && provider.project_id !== call.project_id)) return describeUnknown(reference);
   return { ...reference, provider_id: provider.provider_id, operation: found.operation,
     ...(provider.kind === "plugin" && provider.plugin_id ? { plugin: { uuid: provider.plugin_id, partition: provider.project_id ?? null } } : {}), title: found.action.title, provider_title: provider.title,
+    words: { ...(found.action.title_text ? { title_text: found.action.title_text } : {}), provider: { kind: provider.kind, ...(provider.plugin_id ? { plugin_id: provider.plugin_id } : {}),
+      ...(provider.title_text ? { title_text: provider.title_text } : {}), ...(provider.title_args ? { title_args: provider.title_args } : {}) } },
     ...(found.action.draft ? { draft: true as const } : {}), ...(found.observation_source ? { source_class: found.observation_source } : {}) };
 }
 
@@ -218,4 +226,40 @@ export function settleCallSync<T>(reports: CallReports | undefined, call: CallCo
 /** A call turned away on the spot, before any dispatch, is settled like any other; it is named by the caller's reference alone. */
 export function refuseCall(reports: CallReports | undefined, context: ActionCallContext, reference: ActionReference, error: unknown): Promise<never> {
   return settleCall(reports, bindCall(context), () => describeUnknown(reference), () => Promise.reject(error));
+}
+
+const authorshipErrors = defineErrorCodes("kernel", { runtime_identity_missing: "invalid", user_action_untrusted: "forbidden" });
+
+/** What every dispatch asks of the caller's own claims before anything runs: the Session authorship below, and the person's operation (PG-029). */
+export function assertCallerProvenance(action: ActionDefinition["action"], context: ActionCallContext): void {
+  assertSessionAuthorship(action, context);
+  assertUserActionFromEntry(context);
+}
+
+/**
+ * Only a protected entry gives `user_action`. A call dispatched inside a running handler (its own code, a plugin's, anything that handler
+ * started) carries the one that handler was given, or none: one it wrote or changed is not the person's, and the call is refused before
+ * its handler runs. This holds after the handler returned too, for work it left behind.
+ */
+function assertUserActionFromEntry(context: ActionCallContext): void {
+  const handler = runningHandlerContext();
+  if (!handler || !context.user_action || sameUserAction(context.user_action, handler.user_action)) return;
+  throw authorshipErrors.user_action_untrusted("Only the host can establish user action provenance", { key: "common.error.forbidden" });
+}
+
+function sameUserAction(left: ActionUserAction, right: ActionUserAction | undefined): boolean {
+  const fields = ["source", "conversation_ref", "message_ref", "whole_confirmation_prompted", "prompted_subject_id"];
+  return !!right && Reflect.ownKeys(left).every(key => fields.some(field => field === key)) && left.source === right.source && left.conversation_ref === right.conversation_ref && left.message_ref === right.message_ref
+    && left.whole_confirmation_prompted === right.whole_confirmation_prompted && left.prompted_subject_id === right.prompted_subject_id;
+}
+
+/**
+ * The one place `authorship: "session"` is enforced. The trusted MCP adapter marks the call context of an external Runtime that
+ * has no stable Session; every dispatch passes through here with its own context, so a call a wrapper action makes on that
+ * client's behalf (an offer the Home runs, a workflow step) is refused like the client's own.
+ */
+function assertSessionAuthorship(action: ActionDefinition["action"], context: Pick<ActionCallContext, "runtime_session_missing">): void {
+  if (action.authorship !== "session" || !context.runtime_session_missing) return;
+  throw authorshipErrors.runtime_identity_missing(
+    "MCP caller lacks a stable runtime session", { key: "workbench.kernel.error.session-required" });
 }

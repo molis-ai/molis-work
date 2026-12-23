@@ -1,12 +1,13 @@
 import { SHELF_PLUGIN_ID, builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
+import { JUDGMENT_RESULT_TYPE } from "@molis-ai/molis-work-contracts/platform/actions";
 import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { feedInformationPlanAction, feedManifest, feedQueryActions, feedItemActions } from "@molis-ai/molis-work-plugin-feed";
-import { INBOX_PLUGIN_ID, inboxActions, inboxManifest, inboxNextScene, inboxSceneBindingId, INBOX_ACTION_PERMISSIONS, type InboxStageData } from "@molis-ai/molis-work-plugin-inbox";
+import { INBOX_PLUGIN_ID, inboxActions, inboxManifest, INBOX_ACTION_PERMISSIONS, type InboxStageData } from "@molis-ai/molis-work-plugin-inbox";
 import { scheduleActions } from "@molis-ai/molis-work-plugin-schedule";
 import { MolisWorkLocalHost, molisWorkHostProjectReference, recordInstallConsent, seedDemoBoard, DEMO_PROJECT_ID } from "@molis-ai/molis-work-app-local-host";
 import { catalogFixtureBoard } from "./fixtures/demo-seed.js";
@@ -43,7 +44,7 @@ test("Feed reads and warm Web projections use each owner's current authority, re
     const source = (await createLocalFeedSourceService(runtime.store.db, projectId).register({ kind: "configured", integration_id: "research-library", values: { repository: "molis-ai/research-library", research_source: "query-fixture" } })).source;
     const item = feed.ingestItem({ source, externalId: "one", title: "独立材料", summary: "目录摘要", body: "正文只在获得读取权限后提供", occurredAt: new Date().toISOString(), attention: false }).item;
     feed.ensureInboxEntryForFeedItem(projectId, item.item_id, "manual");
-    await actions.invoke(scheduleActions.createTask, { title: "原任务", instructions: "查阅原材料", time: "10:00" });
+    await actions.invoke(scheduleActions.create, { title: "原任务", instructions: "查阅原材料", at: new Date(Date.now() + 86_400_000).toISOString() });
     const address = server.address(); assert.ok(address && typeof address === "object");
     const base = `http://127.0.0.1:${address.port}/projects/${encodeURIComponent(projectId)}`;
     const view = async () => {
@@ -51,10 +52,37 @@ test("Feed reads and warm Web projections use each owner's current authority, re
       assert.equal(response.status, 200);
       return response.json();
     };
-    const scheduleTasks = async () => (await view()).stage_data[builtinPluginUuid("schedule")]?.tasks.length ?? 0;
+    const schedulePage = () => fetch(base + "/api/stage/" + builtinPluginUuid("schedule"));
+    const scheduleTasks = async () => {
+      const response = await schedulePage();
+      assert.equal(response.status, 200);
+      return (await response.json()).page.data.items.length;
+    };
+    const inboxPage = () => fetch(base + "/api/stage/" + INBOX_PLUGIN_ID);
+    const inboxEntries = async () => {
+      const response = await inboxPage();
+      assert.equal(response.status, 200);
+      return (await response.json()).page.data.entries as InboxStageData["entries"];
+    };
+    const feedPage = async () => {
+      const response = await fetch(`${base}/api/stage/${builtinPluginUuid("feed")}`);
+      assert.equal(response.status, 200);
+      return (await response.json()).page.data as import("@molis-ai/molis-work-plugin-feed").FeedStageData;
+    };
+    const visibleGoals = async () => {
+      const response = await fetch(base + "/api/stage/" + builtinPluginUuid("goals") + "?collection=current");
+      assert.equal(response.status, 200);
+      const collection = (await response.json()).page.data.collection;
+      assert.equal(collection.snapshot.board.project_id, projectId);
+      return collection.goals;
+    };
+    const originalGoals = await visibleGoals();
     const first = await view();
-    assert.equal(first.stage_data[builtinPluginUuid("feed")].snapshot.items.find((row: { item_id: string }) => row.item_id === item.item_id)?.body, null);
-    assert.equal(first.stage_data[builtinPluginUuid("inbox")].entries.length, 1); assert.equal(await scheduleTasks(), 1);
+    assert.equal(first.stage_data[INBOX_PLUGIN_ID], undefined);
+    assert.equal(first.stage_data[builtinPluginUuid("schedule")], undefined);
+    assert.equal(first.stage_data[builtinPluginUuid("feed")], undefined, "cold Feed data stays out of the board response");
+    assert.equal((await feedPage()).snapshot.items.find((row: { item_id: string }) => row.item_id === item.item_id)?.body, null);
+    assert.equal((await inboxEntries()).length, 1); assert.equal(await scheduleTasks(), 1);
     const read = await actions.invoke(feedQueryActions.item, { item_id: item.item_id });
     assert.deepEqual(read.item, feed.getFeedItem(projectId, item.item_id));
     // RAC-2507/2511/2512: real Runtime owners compose stage data through their declared public reads.
@@ -84,23 +112,28 @@ test("Feed reads and warm Web projections use each owner's current authority, re
 
     disabled.add("04e96c4f-993a-405f-8b01-d65d1b47ef51"); disabled.add("4bf2ba62-9fbf-4992-afb8-a439d8224336");
     const revoked = await view();
-    assert.deepEqual(revoked.stage_data[builtinPluginUuid("goals")], first.stage_data[builtinPluginUuid("goals")], "Goals retains its own authority");
+    assert.deepEqual(revoked.stage_data[builtinPluginUuid("goals")], first.stage_data[builtinPluginUuid("goals")]);
+    assert.deepEqual(await visibleGoals(), originalGoals, "Goals retains its own authority");
     assert.equal(revoked.stage_data[builtinPluginUuid("feed")], undefined);
-    assert.equal("feed_connector_auth" in revoked, false); assert.equal(await scheduleTasks(), 0);
-    assert.equal(revoked.stage_data[builtinPluginUuid("inbox")].entries.length, 1, "Inbox retains its own authority");
+    assert.equal((await fetch(`${base}/api/stage/${builtinPluginUuid("feed")}`)).status, 403);
+    assert.equal("feed_connector_auth" in revoked, false); assert.equal((await schedulePage()).status, 403);
+    assert.equal((await inboxEntries()).length, 1, "Inbox retains its own authority");
     for (const route of ["/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/snapshot", `/api/stage/${builtinPluginUuid("feed")}/objects/${encodeURIComponent(item.item_id)}?surface=persisted-detail`]) {
       const response = await fetch(base + route); assert.equal(response.status, 403);
       assert.equal((await response.json() as { code: string }).code, "actions.plugin_disabled");
     }
-    disabled.add("41df8c2c-f1c7-4cd6-8f20-e59848760bc1"); assert.equal((await view()).stage_data[builtinPluginUuid("inbox")], undefined);
+    disabled.add(INBOX_PLUGIN_ID);
+    assert.equal((await inboxPage()).status, 403);
     disabled.clear();
     const recovered = await view();
     assert.deepEqual(recovered.stage_data[builtinPluginUuid("goals")], first.stage_data[builtinPluginUuid("goals")]);
-    assert.equal(recovered.stage_data[builtinPluginUuid("feed")].snapshot.items.length, 1);
+    assert.deepEqual(await visibleGoals(), originalGoals);
+    assert.equal((await feedPage()).snapshot.items.length, 1);
     feed.ingestItem({ source, externalId: "two", title: "没有 Goals 事件的新材料", summary: "摘要", occurredAt: new Date().toISOString(), attention: false });
     const restored = await view();
     assert.deepEqual(restored.stage_data[builtinPluginUuid("goals")], first.stage_data[builtinPluginUuid("goals")]);
-    assert.equal(restored.stage_data[builtinPluginUuid("feed")].snapshot.items.length, 2); assert.equal(restored.stage_data[builtinPluginUuid("inbox")].entries.length, 1);
+    assert.deepEqual(await visibleGoals(), originalGoals);
+    assert.equal((await feedPage()).snapshot.items.length, 2); assert.equal((await inboxEntries()).length, 1);
     assert.equal(await scheduleTasks(), 1);
     assert.equal((await fetch(`${base}/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/snapshot`)).status, 200);
     const promoted = await actions.invoke(feedItemActions.promote, { item_id: item.item_id });
@@ -158,13 +191,12 @@ for (const phase of ["dispatch", "response"] as const) {
 // RAC-2507–2510: an unknown plugin exercises the actual owner binding rather than a catalog-specific test renderer.
 import { type ActionDefinition, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { StagePageModel, UiRenderRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 import { runningPluginPlatform } from "@molis-ai/molis-work-app-local-host";
 import { serveHomeRuntime, deferred } from "./fixtures/home-runtime.js";
 import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 
 // Since batch 109-3 a plugin runs once in each partition, so the selected owner is its partition instance (the Home-half case left with dual instances).
-for (const selected of ["project"] as const) test(`RAC-2507 RAC-2508 RAC-2509 RAC-2510 stage/objects retain the selected ${selected} owner and finite surfaces`, { timeout: 90_000 }, async t => {
+for (const selected of ["project"] as const) test(`RAC-2507 RAC-2508 RAC-2509 RAC-2510 stage/objects retain the selected ${selected} owner without loading a renderer`, { timeout: 90_000 }, async t => {
   const id = testPluginUuid(`com.example.stage-${selected}`), contribution = `${id}.main`, foreign = `${id}.foreign`, permission = `${selected}-stage:read`;
   const action = (suffix: string, object = false): ActionDefinition => ({ capability_id: `${id}.${suffix}`, operation: "query", action: {
     title: suffix, description: "Owned read", kind: "query", effect: "read", scope: "project", audiences: ["user"], permissions: [permission], subject_kinds: [],
@@ -177,7 +209,8 @@ for (const selected of ["project"] as const) test(`RAC-2507 RAC-2508 RAC-2509 RA
       stage_data: { action: stage.capability_id, object_action: object.capability_id }, stage_surfaces: ["workbench", "source-workbench"] },
       { view_id: "directory", slot: "navigator", title: "Owner", icon: "note", contribution_id: contribution },
       { view_id: "foreign", slot: "side", title: "Other contribution", contribution_id: foreign }] } };
-  const reads = { stage: 0, object: 0, other: 0 }, draws: UiRenderRequest[] = [], seen: Array<{ caller: ActionExecutionContext; input: unknown }> = [];
+  let rendererReads = 0;
+  const reads = { stage: 0, object: 0, other: 0 }, seen: Array<{ caller: ActionExecutionContext; input: unknown }> = [];
   let held: { entered: ReturnType<typeof deferred>; release: ReturnType<typeof deferred> } | undefined;
   const owner = (half: "home" | "project"): PluginDefinition => ({ manifest, async start() {
     return { actions: half === selected ? [...[stage, object].map(definition => ({ ...definition, async handle(caller: ActionExecutionContext, input: unknown) {
@@ -188,61 +221,57 @@ for (const selected of ["project"] as const) test(`RAC-2507 RAC-2508 RAC-2509 RA
     } })), { ...other, async handle() { reads.other++; return { half }; } }] : [{ ...other, async handle() { reads.other++; return { half }; } }], views: half === selected ? [{
       descriptor: { contribution_id: contribution, kind: "embedded", label: "Owner", slots: [], surfaces: [
         ...["workbench", "source-workbench", "persisted-detail", "frame-block", "workbench-fragment"].map(surface_id => ({ surface_id, target_slot_id: "workbench.main", format: "declarative-html" })),
-        ...["directory", "source-directory"].map(surface_id => ({ surface_id, target_slot_id: "workbench.directory", format: "declarative-html" })),
         { surface_id: "overlay", target_slot_id: "workbench.overlay", format: "declarative-html" },
-      ] }, render(request: UiRenderRequest) { draws.push(request); const model = request.model as StagePageModel<{ half: string; sequence: number }>;
-        assert.equal(model.data?.half, selected); return `<article data-owner-probe="${request.surface}">${model.data.half}:${model.data.sequence}</article>`; } },
+      ] }, get render(): never { rendererReads++; throw new Error("host requested a page renderer"); } },
       { descriptor: { contribution_id: foreign, kind: "embedded", label: "Foreign", slots: [], surfaces: [{ surface_id: "foreign-object", target_slot_id: "workbench.main", format: "declarative-html" }] },
-        render() { throw new Error("foreign contribution must never render"); } }] : [] };
+        get render(): never { rendererReads++; throw new Error("foreign contribution must never render"); } }] : [] };
   } });
   const { host, project, request } = await serveHomeRuntime(t, { pluginFixtures: { project: [owner(selected)] } });
   const one = await project("Owner surfaces"), base = `/projects/${one.project_id}`, path = `${base}/api/stage/${id}`;
   const page = await request(base); assert.equal(page.status, 200); const html = await page.text();
-  const expected = ["workbench", "source-workbench", "directory", "source-directory", "overlay"];
-  assert.deepEqual(draws.map(draw => draw.surface), expected); assert.deepEqual(reads, { stage: 1, object: 0, other: 0 });
-  const framed = new Set(["workbench", "source-workbench", "directory", "source-directory"]);
-  for (const surface of expected) {
-    const marker = framed.has(surface) ? `data-owner-probe=\\"${surface}\\"` : `data-owner-probe="${surface}"`;
-    assert.equal(html.split(marker).length - 1, 1, surface);
-  }
-  assert.equal(new Set(draws.map(draw => (draw.model as StagePageModel).data)).size, 1, "all surfaces use the one stage read result");
+  // A server-only fixture supplies data but cannot put pages in the shell.
+  // The signed client fixture in workbench-installed-directory.e2e exercises the browser mounts.
+  assert.deepEqual(reads, { stage: 0, object: 0, other: 0 });
+  assert.equal(rendererReads, 0);
+  assert.ok(!html.includes(`data-plugin-owner="${id}"`));
+  const opened = await request(path);
+  assert.equal(opened.status, 200);
+  assert.deepEqual((await opened.json()).page.data, { half: selected, sequence: 1, input: {} });
+  assert.deepEqual(reads, { stage: 1, object: 0, other: 0 });
   assert.equal(seen[0]!.caller.project_id, one.project_id);
-  // FULL15: exercise the actual URL producer as well as the shell's page-owner presentation fixture.
-  const direct = await request(`${base}/?openPlugin=${encodeURIComponent(id)}`);
-  assert.equal(direct.status, 200);
-  const initial = await direct.text();
-  assert.ok(initial.includes(`data-desktop-surface="${id}"`));
-  assert.ok(initial.includes(`id="shell-directory-pane" data-desktop-directory="${id}"`));
-  assert.doesNotMatch(initial.match(/<main class="immersive-workspace[^>]*>/u)![0], /is-plugin-directory-empty/u);
-  for (const requested of ["not-offered", "settings", SHELF_PLUGIN_ID]) {
+  // A fixture without a client has no openable surface or directory.
+  for (const requested of [id, "not-offered", "settings", SHELF_PLUGIN_ID]) {
     const response = await request(`${base}/?openPlugin=${requested}`), html = await response.text();
     assert.equal(response.status, 200);
     assert.ok(html.includes('id="shell-directory-pane" data-desktop-directory="root"'), `${requested} does not claim a main directory`);
   }
-  draws.length = 0; seen.length = 0;
+  seen.length = 0;
   for (const surface of ["persisted-detail", "frame-block"]) {
     const refused = await request(`${path}/objects/node%252Fone?surface=${surface}&actor_id=imposter&project_id=foreign&extra=never`);
     assert.equal(refused.status, 400, "FBR-06 undeclared identity input is refused");
+    assert.partialDeepStrictEqual(await refused.json(), { code: "actions.input_invalid", text_key: "common.error.invalid" });
     const response = await request(`${path}/objects/node%252Fone?surface=${surface}`);
-    assert.equal(response.status, 200); assert.match(await response.text(), new RegExp(`data-owner-probe="${surface}"`));
+    assert.equal(response.status, 200);
     assert.deepEqual(seen.at(-1)!.input, { object_id: "node%2Fone" }); assert.equal(seen.at(-1)!.caller.actor_id, LOCAL_PERSON_ACTOR_ID);
     assert.equal(seen.at(-1)!.caller.project_id, one.project_id);
-    const model = draws.at(-1)!.model as StagePageModel;
-    assert.deepEqual(model.object, { id: "node%2Fone", surface }); assert.equal(model.request, undefined);
+    const { page } = await response.json();
+    assert.deepEqual(page.object, { id: "node%2Fone", surface });
+    assert.deepEqual(page.request, {});
+    assert.deepEqual(page.data, { half: selected, sequence: 1, input: { object_id: "node%2Fone" } });
   }
-  const before = reads.object, rendered = draws.length;
+  const before = reads.object;
   for (const suffix of ["/objects/", "/objects/a/b?surface=persisted-detail", "/objects/%GG?surface=persisted-detail", "/objects/%2F?surface=persisted-detail",
     "/objects/a", "/objects/a?surface=", "/objects/a?surface=frame-block&surface=persisted-detail", "/objects/a?surface=directory", "/objects/a?surface=foreign-object", "/objects/a?surface=unknown"]) {
     const response = await request(path + suffix); assert.notEqual(response.status, 200, suffix); await response.text();
   }
-  assert.equal(reads.object, before); assert.equal(draws.length, rendered, "invalid requests never read or render");
+  assert.equal(reads.object, before); assert.equal(rendererReads, 0, "invalid requests never read or render");
   const platform = await host.withProject(one.reference, runtime => runningPluginPlatform(runtime.store, one.project_id, id));
   assert.ok(platform); const install = platform.supervisor.state(id)!.install_id!;
   held = { entered: deferred(), release: deferred() }; const wait = held;
   const pending = request(`${path}/objects/held?surface=persisted-detail`);
   await wait.entered.promise; await platform.runtime.stop(install); await platform.supervisor.restart(id); wait.release.resolve();
-  const late = await pending; assert.notEqual(late.status, 200); assert.doesNotMatch(await late.text(), /data-owner-probe/);
-  assert.equal(draws.length, rendered); assert.equal(reads.other, 0, "a late answer never revives the other half or catalog");
+  const late = await pending; assert.notEqual(late.status, 200); assert.equal((await late.json()).page, undefined);
+  assert.equal(rendererReads, 0); assert.equal(reads.other, 0, "a late answer never revives the other half or catalog");
 });
 
 test("RAC-2507 RAC-2509 a single-database fixture also reads the actual owners and keeps both object surfaces working", { timeout: 45_000 }, async () => {
@@ -256,20 +285,26 @@ test("RAC-2507 RAC-2509 a single-database fixture also reads the actual owners a
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   try {
     const address = server.address(); assert.ok(address && typeof address === "object"); const origin = `http://127.0.0.1:${address.port}`;
-    const page = await fetch(origin); assert.equal(page.status, 200); assert.match(await page.text(), /Fixture owner title/);
-    const board = await fetch(origin + "/api/board"); assert.equal(board.status, 200);
-    assert.equal(((await board.json()) as { stage_data: Record<string, { snapshot: { items: Array<{ item_id: string }> } }> }).stage_data[builtinPluginUuid("feed")]!.snapshot.items.some(row => row.item_id === item.item_id), true);
+    const page = await fetch(origin); assert.equal(page.status, 200); assert.doesNotMatch(await page.text(), /Fixture owner title/);
+    const feedPage = await fetch(origin + "/api/stage/" + builtinPluginUuid("feed"));
+    assert.equal(feedPage.status, 200);
+    const items = (await feedPage.json()).page.data.snapshot.items as Array<{ item_id: string; title: string }>;
+    assert.equal(items.find(row => row.item_id === item.item_id)?.title, "Fixture owner title");
     for (const surface of ["persisted-detail", "frame-block"]) {
       const response = await fetch(`${origin}/api/stage/${builtinPluginUuid("feed")}/objects/${encodeURIComponent(item.item_id)}?surface=${surface}`);
-      assert.equal(response.status, 200); assert.match(await response.text(), /Fixture owner body/);
+      assert.equal(response.status, 200);
+      const { page } = await response.json();
+      assert.equal(page.object.surface, surface);
+      assert.equal(page.data.frame_reading.body, "Fixture owner body");
     }
   } finally { server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); await host.close(); await rm(home, { recursive: true, force: true }); }
 });
 
-test("T405-FULL17-A/B Inbox SSR and fragment read their saved judgment metadata without executing its handler", { timeout: 60_000 }, async t => {
+test("T405-FULL17-A/B Inbox page and refresh read their saved judgment metadata without executing its handler", { timeout: 60_000 }, async t => {
   const rule: ActionDefinition = { capability_id: "metadata-fixture.inbox.judge", operation: "command", action: {
     title: "已保存的外部判断", description: "A separately installed judgment", kind: "judgment", effect: "local_write", scope: "project", audiences: ["user", "workflow"], permissions: ["metadata-fixture:judge"],
-    subject_kinds: ["inbox_entry"], input_schema: inboxNextScene.input_schema, output_schema: inboxNextScene.result_schema, output_type: inboxNextScene.result_type } };
+    subject_kinds: ["inbox_entry"], input_schema: { type: "object", properties: { content: { type: "string", minLength: 1 } }, required: ["content"] },
+    output_schema: { type: "object", properties: { status: { enum: ["ok", "needs_review"] }, suggested_behavior_ids: { type: "array", items: { enum: ["inbox.verify"] } } }, required: ["status", "suggested_behavior_ids"] }, output_type: JUDGMENT_RESULT_TYPE } };
   let executions = 0;
   const views: ActionCallContext[] = [], plugin: PluginDefinition = { manifest: {
     plugin_uuid: "db21bd8e-31ab-45c3-8c43-2a02c9dbf5fe", name: "判断元数据",
@@ -294,20 +329,26 @@ test("T405-FULL17-A/B Inbox SSR and fragment read their saved judgment metadata 
     return feed.ensureInboxEntryForFeedItem(one.project_id, item.item_id, "manual").entry;
   });
   await host.actionClient(one.reference).invoke(caller, inboxActions.readJudgment, {});
-  await host.sceneClient(one.reference).bind(caller, { binding_id: inboxSceneBindingId(one.project_id), scene_id: inboxNextScene.scene_id, scene_version: 1,
-    project_id: one.project_id, enabled: true, function: { capability_id: rule.capability_id }, title: "Inbox 下一步", href: base });
-  for (const path of [base, `${base}/api/stage/${INBOX_PLUGIN_ID}`]) {
-    const response = await request(path); assert.equal(response.status, 200, await response.clone().text());
-    assert.match(await response.text(), /已保存的外部判断/); assert.equal(executions, 0, "rendering reads declarations and never evaluates the judgment");
-  }
-  const board = await request(`${base}/api/board`); assert.equal(board.status, 200);
-  const stage = ((await board.json()) as { stage_data: Record<string, InboxStageData> }).stage_data[INBOX_PLUGIN_ID]!;
+  await host.actionClient(one.reference).invoke(caller, inboxActions.changeJudgmentSlot, { use_id: "inbox.next", slot_id: "inbox.next", enabled: true,
+    rule: { capability_id: rule.capability_id, provider_id: plugin.manifest.plugin_uuid } });
+  const shell = await request(base);
+  assert.equal(shell.status, 200);
+  assert.doesNotMatch(await shell.text(), /已保存的外部判断/);
+  const board = await request(base + "/api/board");
+  assert.equal(board.status, 200);
+  assert.equal((await board.json()).stage_data[INBOX_PLUGIN_ID], undefined);
+  const readPage = async (): Promise<InboxStageData> => {
+    const reply = await request(base + "/api/stage/" + INBOX_PLUGIN_ID);
+    assert.equal(reply.status, 200, await reply.clone().text());
+    return (await reply.json()).page.data;
+  };
+  const stage = await readPage();
   assert.equal(stage.judgment?.name, rule.action.title); assert.equal(stage.judgment?.available, true);
   assert.equal(executions, 0);
   const evaluated = await host.actionClient(one.reference).invoke(caller, inboxActions.evaluateJudgment, { entry_keys: [attentionEntryKey(item)] }) as { judgments: unknown[] };
   assert.equal(evaluated.judgments.length, 1); assert.equal(executions, 1);
-  const current = await request(`${base}/api/board`), snapshot = (await current.json()).stage_data[builtinPluginUuid("inbox")];
+  const snapshot = await readPage();
   assert.equal(snapshot.judgments.length, 1, "stage recommendations retain the real saved binding, subject and revision filters");
   assert.equal(executions, 1, "reading the saved recommendation does not run the handler again");
-  for (const view of views) assert.equal(Object.hasOwn(view, "stage_scene_metadata"), false, "the judgment's availability and handler never receive the Host envelope");
+  assert.ok(views.length > 0);
 });

@@ -6,7 +6,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { createPagesPlugin, generatePagesFromMaterials, ownPagesStores, pagesCollection, pagesManifest, PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
+import { ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
+import { createPagesPlugin, generatePagesFromMaterials, pagesCollection, pagesManifest, PAGES_PLUGIN_ID, type PagesStore } from "@molis-ai/molis-work-plugin-pages";
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { openPagesStore, openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
 
@@ -19,11 +20,11 @@ test("a running generation from another process keeps its lease; an ended attemp
   try {
     const mine = store.beginGeneration(record);
     // Still in progress here: a second call is told it is still generating.
-    assert.throws(() => store.beginGeneration(record), /仍在生成/);
+    assert.throws(() => store.beginGeneration(record), { code: "pages.unavailable", text_key: "pages.error.generation-busy" });
     const future = Date.parse(mine.updated_at) + 181_000;
     assert.equal(store.recoverExpiredGenerations(future), 0);
     const clock = t.mock.method(Date, "now", () => future);
-    try { assert.throws(() => store.beginGeneration(record), /仍在生成/); }
+    try { assert.throws(() => store.beginGeneration(record), { code: "pages.unavailable", text_key: "pages.error.generation-busy" }); }
     finally { clock.mock.restore(); }
     // This call ended without writing (cancelled or refused): the next call takes the request over.
     store.releaseGenerationAttempt(mine);
@@ -34,7 +35,7 @@ test("a running generation from another process keeps its lease; an ended attemp
     const db = openPartitionLibraryDatabase(home, record.project_id, PAGES_PLUGIN_ID);
     try { db.prepare("UPDATE page_generations SET updated_at = ?, record_json = json_set(record_json, '$.updated_at', ?) WHERE request_id = ?").run(foreign, foreign, "lease-1"); }
     finally { db.close(); }
-    assert.throws(() => store.beginGeneration(record), /仍在生成/);
+    assert.throws(() => store.beginGeneration(record), { code: "pages.unavailable", text_key: "pages.error.generation-busy" });
     const aged = new Date(Date.now() - 181_000).toISOString();
     const again = openPartitionLibraryDatabase(home, record.project_id, PAGES_PLUGIN_ID);
     try { again.prepare("UPDATE page_generations SET updated_at = ?, record_json = json_set(record_json, '$.updated_at', ?) WHERE request_id = ?").run(aged, aged, "lease-1"); }
@@ -54,20 +55,24 @@ test("releasing a reopened Home attempt cannot release the same request in anoth
   const reopened = openPagesStore(homeA, record.project_id);
   try {
     reopened.releaseGenerationAttempt(a);
-    assert.throws(() => second.beginGeneration(record), /仍在生成/);
+    assert.throws(() => second.beginGeneration(record), { code: "pages.unavailable", text_key: "pages.error.generation-busy" });
     assert.notEqual(reopened.beginGeneration(record).updated_at, a.updated_at);
     assert.equal(second.generation(record.request_id)?.updated_at, b.updated_at);
   } finally { reopened.close(); second.close(); }
 });
 
-test("Pages renders its own generation failures on read and keeps an identical external message literal", async t => {
+test("Pages renders its own generation failures on read and never shows an external message, even one spelled like its own words", async t => {
   const home = mkdtempSync(join(tmpdir(), "pages-generation-language-"));
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const store = openPagesStore(home, record.project_id);
   const external = pageText("en", "pages")("pages.generate.empty-result");
   try {
-    const stores = ownPagesStores(run => run(store)), caller = { beforeEffect: async () => {} };
-    await assert.rejects(generatePagesFromMaterials(stores, caller, { ...record, request_id: "no-model" }), { code: "pages.unavailable" });
+    const stores = ownPartitionStores<PagesStore>(run => run(store)), caller = { beforeEffect: async () => {} };
+    await assert.rejects(generatePagesFromMaterials(stores, caller, { ...record, request_id: "no-model" }),
+      { code: "actions.model_required", text_key: "common.error.model-required", recovery: "open_model_settings" });
+    await assert.rejects(generatePagesFromMaterials(stores, caller, { ...record, request_id: "too-large" },
+      async () => ({ text: "x".repeat(1_500_000), validateResult() {} })),
+      { code: "pages.body_too_large", text_key: "pages.error.body-too-large", text_args: { limit: 1_500_000 } });
     await assert.rejects(generatePagesFromMaterials(stores, caller, { ...record, request_id: "external" },
       async () => { throw new Error(external); }), { message: external });
     const interrupted = store.beginGeneration({ ...record, request_id: "interrupted" });
@@ -82,7 +87,8 @@ test("Pages renders its own generation failures on read and keeps an identical e
       const word = pageText(locale, "pages");
       const receipts = withPagePacks(locale, [shippedPagePack("pages", locale)], () => reopened.generations().items);
       assert.deepEqual(Object.fromEntries(receipts.map(row => [row.request_id, row.error])), {
-        "no-model": word("pages.generate.missing-model"), interrupted: word("pages.generate.interrupted"), external,
+        "no-model": word("pages.generate.missing-model"), interrupted: word("pages.generate.interrupted"), external: word("pages.editor.could-not-write"),
+        "too-large": word("pages.error.body-too-large", { limit: 1_500_000 }),
       });
       assert.ok(receipts.every(row => row.status === "failed" && !row.document_id && row.instructions === record.instructions && !("text_key" in row) && !("failure" in row)));
     }
@@ -111,13 +117,13 @@ test("F-pm3-14: actions.configuration_changed writes no failed status (S-18) and
   const home = mkdtempSync(join(tmpdir(), "pages-generation-config-changed-"));
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const store = openPagesStore(home, record.project_id);
-  const stores = ownPagesStores(run => run(store));
+  const stores = ownPartitionStores<PagesStore>(run => run(store));
   const caller = { beforeEffect: async () => {} };
   try {
     const req1 = { ...record, request_id: "cfg-changed-during-model" };
     await assert.rejects(
       generatePagesFromMaterials(stores, caller, req1, async () => {
-        throw new ActionError("actions.configuration_changed", "生成期间模型已切换");
+        throw new ActionError("actions.configuration_changed", "生成期间模型已切换", { text_key: "" });
       }),
       { code: "actions.configuration_changed" },
     );
@@ -134,7 +140,7 @@ test("F-pm3-14: actions.configuration_changed writes no failed status (S-18) and
     await assert.rejects(
       generatePagesFromMaterials(stores, caller, req2, async () => ({
         text: "Stale draft",
-        validateResult() { throw new ActionError("actions.configuration_changed", "提交前模型已切换"); },
+        validateResult() { throw new ActionError("actions.configuration_changed", "提交前模型已切换", { text_key: "" }); },
       })),
       { code: "actions.configuration_changed" },
     );
@@ -153,19 +159,19 @@ test("F-pm3-14: a refused write inside fail() still releases the attempt lease i
   const home = mkdtempSync(join(tmpdir(), "pages-generation-fail-write-refused-"));
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const store = openPagesStore(home, record.project_id);
-  const stores = ownPagesStores(run => run(store));
+  const stores = ownPartitionStores<PagesStore>(run => run(store));
   let checks = 0;
   const revokingCaller = {
     beforeEffect: async () => {
       checks += 1;
       // Call 1: beginGeneration write, Call 2: refusedEnds() inside fail(), Call 3: failGeneration write.
-      if (checks === 3) throw new ActionError("actions.revoked", "Revoked");
+      if (checks === 3) throw new ActionError("actions.revoked", "Revoked", { text_key: "" });
     },
   };
   try {
     const req = { ...record, request_id: "fail-write-revoked" };
     await assert.rejects(
-      generatePagesFromMaterials(stores, revokingCaller, req, async () => { throw new Error("model timeout"); }),
+      generatePagesFromMaterials({ ...stores, write: run => stores.write(run, { before: revokingCaller.beforeEffect }) }, revokingCaller, req, async () => { throw new Error("model timeout"); }),
       { code: "actions.revoked" },
     );
     assert.equal(store.generation(req.request_id)?.status, "running");
@@ -199,8 +205,7 @@ test("plugins-07: startup recovery marks lease-expired running generations as fa
     };
     const adapter = {
       ...tx,
-      async transaction<T>(beforeEffect: () => Promise<void> | void, run: (inner: typeof tx) => T): Promise<T> {
-        await beforeEffect();
+      async transaction<T>(run: (inner: typeof tx) => T): Promise<T> {
         db.exec("BEGIN IMMEDIATE");
         try {
           const result = run(tx);
@@ -217,7 +222,7 @@ test("plugins-07: startup recovery marks lease-expired running generations as fa
       project_id: record.project_id,
       grants,
       requireGrant(permission: string) {
-        if (!grants.includes(permission)) throw new ActionError("actions.forbidden", `missing ${permission}`);
+        if (!grants.includes(permission)) throw new ActionError("actions.forbidden", `missing ${permission}`, { text_key: "" });
       },
       services: {
         database: adapter,

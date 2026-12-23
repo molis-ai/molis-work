@@ -1,6 +1,7 @@
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { SkillCatalogEntry, SkillPick, SkillPickConsumer, SkillState } from "@molis-ai/molis-work-contracts/services/skills";
 import { renderSkillWhy, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { requestTransfer } from "./shell/spatial-transfer.js";
 
 /**
  * What a page sends with `molis:skill-pick-open` (specs/prologue-strategies/skill.md §10): the round's Skills as its line shows them,
@@ -21,10 +22,9 @@ interface Ports {
   /** The project the shell is in; null in the personal space. */
   project: string | null;
   /** The shell's card toast, with its follow-up buttons (placement.ts). */
-  card(title: string, detail: string, actions: Array<{ label: string; run(): void }>, tone: "done" | "error"): void;
+  card(title: string, detail: unknown, actions: Array<{ label: string; run(): void }>, tone: "done" | "error"): void;
 }
 
-declare const molisWorkRequest: <T>(path: string, options: { body: unknown }) => Promise<T>;
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", text?: string): HTMLElementTagNameMap[K] => {
   const node = document.createElement(tag); if (cls) node.className = cls; if (text != null) node.textContent = text; return node;
 };
@@ -45,9 +45,17 @@ const NOW_DETAIL = {
  * for another round on `molis:skill-redo`. The catalog is read when the panel opens; nothing here is kept.
  */
 export function mountSkillPicks(ports: Ports): void {
-  const api = <T>(home: boolean, path: string, body: unknown = {}) =>
-    molisWorkRequest<T>((ports.project && !home ? "/projects/" + encodeURIComponent(ports.project) : "") + "/api/skills/" + path, { body });
-  const redo = (request: SkillPickRequest, named: SkillRedo["named"]) => document.dispatchEvent(new CustomEvent<SkillRedo>("molis:skill-redo", { detail: { reply: request.reply, named } }));
+  const api = <T>(home: boolean, path: string, body: unknown = {}, key?: string) =>
+    molisWorkRequest<T>((ports.project && !home ? "/projects/" + encodeURIComponent(ports.project) : "") + "/api/skills/" + path, { body, key });
+  const redo = (request: SkillPickRequest, named: SkillRedo["named"]) => {
+    // Skills chosen for another round fly from the picker to the input carrying them (spatial transfer, T-21).
+    if (named.length && request.box.width > 0 && request.box.height > 0) requestTransfer({
+      from: { rect: request.box, layout: "chip", title: named[named.length - 1]!.name },
+      to: { kind: "assistant-composer" },
+      ...(named.length > 1 ? { count: named.length } : {}),
+    });
+    document.dispatchEvent(new CustomEvent<SkillRedo>("molis:skill-redo", { detail: { reply: request.reply, named } }));
+  };
 
   const open = (request: SkillPickRequest): void => {
     document.querySelector("[data-skill-why]")?.remove();
@@ -75,20 +83,20 @@ export function mountSkillPicks(ports: Ports): void {
     body.addEventListener("click", event => { const id = (event.target as Element).closest<HTMLElement>("[data-skill-why-action]")?.dataset.skillWhyAction; if (id !== undefined) runs.get(id)?.(); });
     const close = () => pop.hidePopover();
     const failed = (cause: unknown, retry: () => void) => {
-      fail.hidden = false; const again = el("button", "mw-btn mw-btn--secondary mw-btn--sm", uiText.text("common.control.retry")); again.type = "button";
-      again.addEventListener("click", () => { fail.hidden = true; retry(); });
-      fail.replaceChildren(el("p", "", uiText.text("workbench.skill-picks.failed") + (cause instanceof Error && cause.message ? " " + cause.message : "")), again); place();
+      fail.hidden = false;
+      molisWorkRequest.show(fail, cause, uiText.text("workbench.skill-picks.failed"), { retry: () => { fail.hidden = true; retry(); } });
+      place();
     };
     // Sets one Skill's state where its setting lives (the project's or the personal space's); the toast offers the way back.
-    const setState = async (entry: SkillCatalogEntry, state: SkillState, undo: boolean): Promise<void> => {
+    const setState = async (entry: SkillCatalogEntry, state: SkillState, undo: boolean, key = crypto.randomUUID()): Promise<void> => {
       const home = entry.enabled?.scope === "home" || !ports.project, was = entry.state;
       try {
-        const next = await api<SkillCatalogEntry>(home, "set", { scope: home ? "home" : "project", install_id: entry.ref.install_id, skill_id: entry.ref.skill_id, state });
+        const next = await api<SkillCatalogEntry>(home, "set", { scope: home ? "home" : "project", install_id: entry.ref.install_id, skill_id: entry.ref.skill_id, state }, key);
         close();
         ports.card(uiText.text(undo ? "workbench.skill-picks.restored" : NOW[state], { name: entry.name }), undo ? "" : uiText.text(NOW_DETAIL[state]),
           undo ? [] : [{ label: uiText.text("workbench.skill-picks.undo"), run: () => void setState({ ...next, enabled: entry.enabled }, was, true) }], "done");
       } catch (cause) {
-        if (undo) ports.card(uiText.text("workbench.skill-picks.failed"), cause instanceof Error ? cause.message : "", [], "error"); else failed(cause, () => void setState(entry, state, false));
+        if (undo) ports.card(uiText.text("workbench.skill-picks.failed"), cause, [], "error"); else failed(cause, () => void setState(entry, state, false, key));
       }
     };
     // 「换一个重做」 and 「选一个」: the other Skills this page's rounds can use here, each with what it is for.
@@ -113,7 +121,11 @@ export function mountSkillPicks(ports: Ports): void {
             : { label: uiText.text("workbench.skill-picks.make-auto"), detail: uiText.text("workbench.skill-picks.make-auto-detail"), run: () => void setState(entry, "auto", false) },
           { label: uiText.text("workbench.skill-picks.turn-off"), detail: uiText.text("workbench.skill-picks.turn-off-detail"), run: () => void setState(entry, "off", false) },
           // Everything else about the Skill (its text, its files, who published it) is on the 「能力包」 page, not copied here.
-          { label: uiText.text("workbench.skill-picks.details"), run: () => location.assign((ports.project ? "/projects/" + encodeURIComponent(ports.project) : "") + "/settings/kit") }] }] : [])]);
+          { label: uiText.text("workbench.skill-picks.details"), run: () => {
+            const href = new URL((ports.project ? "/projects/" + encodeURIComponent(ports.project) : "") + "/settings/kit", location.origin).href;
+            close();
+            if (document.dispatchEvent(new CustomEvent("molis-work:open-settings-path", { detail: { href }, cancelable: true }))) location.assign(href);
+          } }] }] : [])]);
     };
     pop.addEventListener("toggle", event => { if ((event as ToggleEvent).newState === "closed") pop.remove(); });
     show({ note: uiText.text("workbench.skill-picks.loading") }, []); pop.showPopover(); place();

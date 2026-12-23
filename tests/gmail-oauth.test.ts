@@ -8,7 +8,11 @@ import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { connectorLoginReady, connectorProtocolSecrets, handleConnectorApiMethodsHttp, listConnectorConnectionViews, resolveApiConnection, startApiOAuth, withConnectorConnections, withContextJourneys } from "@molis-ai/molis-work-app-local-host";
+import { handleConnectorApiMethodsHttp, withContextJourneys } from "@molis-ai/molis-work-app-local-host";
+import {
+  connectorLoginReady, listConnectorConnectionViews, resolveApiConnection, startApiOAuth, withConnectorConnections,
+} from "@molis-ai/molis-work-service-connectors";
+import { connectorProtocolSecrets } from "@molis-ai/molis-work-service-connectors/testing";
 
 // W5-11 slice 6 (specs/archive/repository-anti-corruption/slices/w511-connector-oauth-declarations.md §2.4): Gmail signs in through the generic
 // OAuth flow, by what its Manifest declares. What these show is that the person-facing behavior of the dedicated flow it replaced is
@@ -102,7 +106,7 @@ test("RAC-2484: Gmail's refresh rotates the refresh token and writes it back to 
   // Google refuses the next refresh: the connection needs the person, and the Host says so in its list.
   remote.options.tokenStatus = 400;
   secrets.put("expires", String(Date.now() - 60_000));
-  await assert.rejects(resolveApiConnection(f.home, started.connection_id, connectorControl(), "gmail"), /重新授权|拒绝/u);
+  await assert.rejects(resolveApiConnection(f.home, started.connection_id, connectorControl(), "gmail"), { code: "connector.connection.invalid", text_key: "workbench.connectors.error.oauth-refused" });
   assert.equal((listConnectorConnectionViews(f.home, "gmail")[0] as { state: string }).state, "reauth_required");
 });
 
@@ -147,9 +151,9 @@ test("RAC-2481: the Gmail return address is an alias only when it is exactly the
   assert.equal((await f.get(`/projects/a/b${ALIAS}?state=${await gmailState()}&code=c`)).status, 404);
   assert.equal((await f.get(`/x${ALIAS}?state=${await gmailState()}&code=c`)).status, 404);
   // A start with an address that is not this service's alias, or not this machine's, is refused before any record exists.
-  await assert.rejects(startApiOAuth(f.home, { serviceId: "asana", displayName: "Work", clientId: "app", clientSecret: "secret", origin: f.origin, redirectUri: `${f.origin}${ALIAS}` }), /回调地址/u);
-  await assert.rejects(startApiOAuth(f.home, { ...CLIENT, origin: f.origin, redirectUri: `http://evil.example${ALIAS}` }), /回调地址/u);
-  await assert.rejects(startApiOAuth(f.home, { ...CLIENT, origin: f.origin, redirectUri: `${f.origin}${ALIAS}?next=1` }), /回调地址/u);
+  await assert.rejects(startApiOAuth(f.home, { serviceId: "asana", displayName: "Work", clientId: "app", clientSecret: "secret", origin: f.origin, redirectUri: `${f.origin}${ALIAS}` }), { code: "connector.connection.invalid", text_key: "workbench.connectors.error.redirect-invalid" });
+  await assert.rejects(startApiOAuth(f.home, { ...CLIENT, origin: f.origin, redirectUri: `http://evil.example${ALIAS}` }), { code: "connector.connection.invalid", text_key: "workbench.connectors.error.redirect-invalid" });
+  await assert.rejects(startApiOAuth(f.home, { ...CLIENT, origin: f.origin, redirectUri: `${f.origin}${ALIAS}?next=1` }), { code: "connector.connection.invalid", text_key: "workbench.connectors.error.redirect-invalid" });
   assert.equal(withConnectorConnections(f.home, store => store.list()).length, 1, "only the project-path authorization became a connection");
 });
 
@@ -163,7 +167,7 @@ test("Gmail's return address must be a loopback host: 127.0.0.1, localhost and [
     assert.ok(started.authorization_url, `${host} starts a flow`);
   }
   for (const host of ["127.0.0.2:3000", "0.0.0.0:3000", "localhost.evil.example:3000", "localhost.:3000", "[::ffff:127.0.0.1]:3000", "[::2]:3000", "evil.example", "192.168.1.5:3000", "10.0.0.1:3000"]) {
-    await assert.rejects(startApiOAuth(home, { ...CLIENT, origin: `http://${host}`, redirectUri: `http://${host}${ALIAS}` }), /本机/u, host);
+    await assert.rejects(startApiOAuth(home, { ...CLIENT, origin: `http://${host}`, redirectUri: `http://${host}${ALIAS}` }), { code: "connector.connection.invalid", text_key: "workbench.connectors.error.local-only" }, host);
   }
 });
 
@@ -204,6 +208,16 @@ test("RAC-2477: an onboarding journey that starts Gmail returns to onboarding on
   assert.equal(read(JOURNEY).oauth_status, "pending");
   assert.equal(read(JOURNEY).oauth_state, stateOf(newer.authorization_url));
   assert.equal(withConnectorConnections(f.home, store => store.list()).length, 1, "the older one created no connection");
+  // One started from the first run comes back to it, also when its record has outlived its time.
+  const firstRun = await begin(JOURNEY, { onboarding_first_run: true });
+  assert.equal((await f.get(`${ALIAS}?state=${stateOf(firstRun.authorization_url)}&error=access_denied`)).headers.get("location"), `/onboarding?journey=${JOURNEY}&oauth=cancelled`);
+  const late = await begin(JOURNEY, { onboarding_first_run: true });
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() + 11 * 60_000 });
+  const expired = await f.get(`${ALIAS}?state=${stateOf(late.authorization_url)}&code=c`);
+  t.mock.timers.reset();
+  assert.equal(expired.headers.get("location"), `/onboarding?journey=${JOURNEY}&oauth=failed`);
+  await begin(JOURNEY);
+  assert.equal(read(JOURNEY).oauth_first_run, undefined, "the next one is from where it was started");
   // A journey that is no longer choosing sources, or does not exist, cannot start one.
   withContextJourneys(f.home, store => { const row = store.get(JOURNEY); row.phase = "reading"; store.save(row); });
   assert.equal((await f.post("/api/settings/connectors/methods/oauth/start", { service_id: "gmail", display_name: "Gmail", client_id: "gmail-app", client_secret: "gmail-secret", onboarding_id: JOURNEY })).status, 400);
@@ -220,7 +234,8 @@ test("RAC-2485 / RAC-2486: the product's Gmail client is MOLIS_WORK_CONNECTOR_GM
   const origin = "http://127.0.0.1:19358";
   process.env.MOLIS_WORK_GMAIL_CLIENT_ID = "old-name-client"; process.env.MOLIS_WORK_GMAIL_CLIENT_SECRET = "old-name-secret";
   assert.equal(await connectorLoginReady(home, "gmail"), false, "the old names are not a client");
-  await assert.rejects(startApiOAuth(home, { serviceId: "gmail", displayName: "Gmail", clientId: "", origin }), /Client ID/u);
+  await assert.rejects(startApiOAuth(home, { serviceId: "gmail", displayName: "Gmail", clientId: "", origin }),
+    { code: "connector.connection.invalid", text_key: "workbench.connectors.error.client-id" });
   process.env.MOLIS_WORK_CONNECTOR_GMAIL_OAUTH_CLIENT_ID = "product-client";
   assert.equal(await connectorLoginReady(home, "gmail"), false, "the declaration wants a secret with the client");
   process.env.MOLIS_WORK_CONNECTOR_GMAIL_OAUTH_CLIENT_SECRET = "product-secret";

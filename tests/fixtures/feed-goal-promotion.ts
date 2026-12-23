@@ -4,7 +4,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { LocalProjectDatabase, MolisWorkLocalHost, installHostUiText, molisWorkHostProjectReference, registeredBuiltinText, runWithLocale, runWithRegisteredText, type WebLocale } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase, MolisWorkLocalHost, installHostUiText, molisWorkHostProjectReference, pluginPackageText, type WebLocale } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-host-base";
 import { FEED_PLUGIN_ID, feedManifest } from "@molis-ai/molis-work-plugin-feed";
 import { GOALS_PLUGIN_ID } from "@molis-ai/molis-work-plugin-goals";
 import { seedBoard } from "./goal-application.js";
@@ -14,7 +15,7 @@ export const PROJECT = "project-feed-promotion";
 /** Direct promotion tests enter the same language and Feed pack as a dispatched action. */
 export function withFeedText<T>(locale: WebLocale, run: () => T): T {
   installHostUiText();
-  const reader = registeredBuiltinText(feedManifest);
+  const reader = pluginPackageText(feedManifest);
   assert.ok(reader);
   assert.ok(reader.pack(locale));
   return runWithLocale(locale, () => runWithRegisteredText(reader, run));

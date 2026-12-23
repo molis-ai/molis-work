@@ -1,5 +1,4 @@
-import type { UiIconDeclaration } from "./ui-views.js";
-import type { TextRef } from "./ui-text.js";
+import type { UiIconDeclaration, TextRef } from "./ui-surface-types.js";
 
 export type ConnectorAuthKind = "oauth" | "token" | "none";
 /** R8 catalog data. Headings and order for the directory’s presentation kinds and ordinary service groups. */
@@ -39,7 +38,7 @@ export type ConnectorMethodSupport = "in_app" | "paste" | "external";
 export interface IntegrationConnectionGuide {
   readonly kind: ConnectorMethodKind;
   readonly support: ConnectorMethodSupport;
-  readonly note: PluginConnectionWord;
+  readonly note?: PluginConnectionWord;
   readonly connected_note?: PluginConnectionWord;
   readonly links: readonly PluginConnectionLink[];
 }
@@ -385,6 +384,18 @@ export interface PluginConnectionCardDeclaration {
   readonly own_app?: true;
   /** What signing in through its official client does, in place of the shared sentence. */
   readonly client_note?: PluginConnectionWord;
+  readonly does?: PluginConnectionDoesDeclaration;
+}
+
+/**
+ * The words of the one line that says what an account does here. Whether it reads, searches, writes or is watched comes from the plugin's
+ * actions (`effect`, `finds`) and sources; these only name what, as short phrases that fit "reads and searches {things}",
+ * "asks before {writes}" and "brings {watches} into the feed". A part without words is said without naming what.
+ */
+export interface PluginConnectionDoesDeclaration {
+  readonly things?: PluginConnectionWord;
+  readonly writes?: PluginConnectionWord;
+  readonly watches?: PluginConnectionWord;
 }
 
 export interface PluginConnectionCredentialDeclaration {

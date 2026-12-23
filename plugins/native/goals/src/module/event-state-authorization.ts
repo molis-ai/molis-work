@@ -1,29 +1,297 @@
-import { canonicalJsonValue as canonicalizeValue } from "@molis-ai/molis-work-plugin-sdk";
+import type { GoalsCommandContext } from "./command-support.js";
+import { type GoalEventDecisionRequestView, type GoalEventUnmetReason, type GoalEventWorkStatus, type GoalRecord, type GoalEventScope, type GoalAcceptanceReading, type GoalRequirementLink, type GoalEventSystemPayload, type GoalSystemWorkEventRecord, goalEventClosureKinds, goalEventDecisionEffectKinds, type GoalEventAgreementChange, type GoalEventAppliedDecisionView, type GoalEventClosureKind, type GoalEventDecisionCommitment, type GoalEventDecisionEffect, type GoalEventRequirementCommitment, type RecordGoalUserDecisionInput } from "../contract/goals.js";
+import type { GoalRequirementTerm } from "./event-facts-validation.js";
+import { agreementView } from "./event-state-records.js";
+import type { GoalEventStateRepository } from "./event-state-records.js";
+import type { AppliedDecisionWithRound } from "./event-state-records.js";
+import type { GoalEventWrite } from "../contract/goal-event-state.js";
 import { goalErrors, type GoalErrorCode } from "./errors.js";
-import {
-  goalEventClosureKinds,
-  goalEventDecisionEffectKinds,
-  type GoalEventAgreementChange,
-  type GoalEventAppliedDecisionView,
-  type GoalEventClosureKind,
-  type GoalEventDecisionCommitment,
-  type GoalEventDecisionEffect,
-  type GoalEventDecisionRequestView,
-  type GoalEventRequirementCommitment,
-  type GoalEventScope,
-  type RecordGoalUserDecisionInput,
-} from "../contract/goals.js";
-import type { GoalRequirementTerm } from "./event-facts-requirements.js";
-import { emptyScope, scopeIsSubset } from "./event-state-scope.js";
+import type { ActionErrorText } from "@molis-ai/molis-work-contracts/platform/actions";
+import { canonicalJsonValue as canonicalizeValue } from "@molis-ai/molis-work-plugin-sdk";
+
+export interface GoalEventCompletionContext {
+  open_dependencies: Array<{ goal_id: string; title: string }>;
+  human_approval_required: boolean;
+}
+
+export function completionUnmetReasons(input: {
+  goal: GoalRecord;
+  result: string | null;
+  /** The Goal's requirements as the platform had them when the closure was submitted (§10.3). */
+  requirements: GoalRequirementTerm[];
+  agreement: ReturnType<typeof agreementView>;
+  blockingConcerns: Array<{ concern_id: string; title: string }>;
+  pendingDecisions: GoalEventDecisionRequestView[];
+  /** Every trusted decision of the Goal; `in_current_round` marks the ones recorded since it was last reopened or resumed. */
+  appliedDecisions: AppliedDecisionWithRound[];
+  context: GoalEventCompletionContext;
+}): GoalEventUnmetReason[] {
+  const reasons: GoalEventUnmetReason[] = [];
+  if (!input.agreement.has_minimum_result_agreement) {
+    reasons.push({
+      code: "goals.event_closure.missing_agreement",
+      missing: [...input.agreement.missing],
+    });
+  }
+  if (!input.result) {
+    reasons.push({
+      code: "goals.event_closure.missing_result",
+    });
+  }
+  // Whether each requirement is met is the platform's acceptance (contract-design §10.3): checked by the platform, or accepted by the person.
+  for (const requirement of input.requirements) {
+    if (requirement.satisfied) continue;
+    if (requirement.returned) {
+      reasons.push({
+        code: "goals.event_closure.requirement_rejected",
+        words: requirement.statement,
+        requirement_id: requirement.requirement_id,
+      });
+      continue;
+    }
+    if (requirement.human_decision_required) {
+      reasons.push({
+        code: "goals.event_closure.human_decision_required",
+        words: requirement.statement,
+        requirement_id: requirement.requirement_id,
+      });
+      continue;
+    }
+    reasons.push({
+      code: "goals.event_closure.requirement_unsupported",
+      words: requirement.statement,
+      requirement_id: requirement.requirement_id,
+    });
+  }
+  for (const concern of input.blockingConcerns) {
+    reasons.push({
+      code: "goals.event_closure.blocking_concern",
+      words: concern.title,
+      concern_id: concern.concern_id,
+    });
+  }
+  for (const dependency of input.context.open_dependencies) {
+    reasons.push({
+      code: "goals.event_closure.open_dependency",
+      words: dependency.title,
+      goal_id: dependency.goal_id,
+    });
+  }
+  if (
+    input.context.human_approval_required
+    && !hasCurrentHumanApproval(input.requirements, input.agreement.outcome, input.appliedDecisions)
+  ) {
+    reasons.push({
+      code: "goals.event_closure.human_approval_required",
+    });
+  }
+  for (const pending of input.pendingDecisions) {
+    if (!pendingBlocksCompletion(pending)) continue;
+    reasons.push({
+      code: "goals.event_closure.pending_decision",
+      words: pending.question,
+      request_id: pending.request_id,
+    });
+  }
+  const currentComplete = currentActionDecision(input.appliedDecisions, "complete");
+  if (currentComplete && decisionHasEffect(currentComplete, "deny_action", "complete")) {
+    reasons.push({
+      code: "goals.event_closure.denied_action",
+    });
+  }
+  return reasons;
+}
+
+function fulfillmentForWorkStatus(status: GoalEventWorkStatus): "unmet" | "satisfied" {
+  return status === "completed" ? "satisfied" : "unmet";
+}
+
+export function syncClosedState(
+  records: GoalEventStateRepository,
+  goal: GoalRecord,
+  status: GoalEventWorkStatus,
+  at: string,
+): void {
+  records.owner.setWorkStatus(goal.goal_id, status, at);
+  records.outcomes.setFulfillment(goal.goal_id, fulfillmentForWorkStatus(status), at);
+}
+
+/**
+ * Whether the person has given the nod the project's approval rule asks for: the latest trusted decision about completing, when it
+ * authorizes completing. It is good for the agreement they were shown and the round of work they were told about, no longer: it
+ * counts only if it was recorded since the Goal was last reopened or resumed and its commitment is the agreement as it stands, word
+ * for word. Any change to the agreement, or a new round, asks for it again. Accepting a requirement only says that requirement is met
+ * and never stands in for this nod (user decision 2026-11-05: accepting requirements and approving completion are separate), and
+ * whoever clicks complete is not it either: the closure itself is no decision.
+ */
+function hasCurrentHumanApproval(
+  requirements: GoalRequirementTerm[],
+  outcome: string,
+  decisions: AppliedDecisionWithRound[],
+): boolean {
+  const inRound = decisions.filter((item) => item.in_current_round);
+  // What a decision does decides it, not the action its scope names: one that names complete but only accepts a requirement is an
+  // acceptance, and an acceptance is not an approval to complete.
+  const latest = currentActionDecision(inRound, "complete");
+  return Boolean(
+    latest
+    && decisionHasEffect(latest, "authorize_action", "complete")
+    && decisionCommitsToCurrentAgreement(latest, requirements, outcome),
+  );
+}
+
+
+export function reopenCompletion(
+  records: GoalEventStateRepository,
+  context: GoalsCommandContext,
+  core: GoalEventStateCore,
+  goal: GoalRecord,
+  actorId: string,
+  actorKind: "user" | "runtime" | null,
+  requirementIds: string[],
+): void {
+  const previous = records.owner.workStatus(goal.goal_id);
+  const at = context.now().toISOString();
+  // Why is the cause, put into words when read (`goals.event-reason.decision-rejected`); no sentence of Goals' own is stored (plugins-10).
+  records.outcomes.supersedeAppliedClosures(goal.goal_id, null);
+  syncClosedState(records, goal, "open", at);
+  core.insertSystem(goal, actorId, actorKind, {
+    operation: "completion_reopened",
+    cause: "decision_rejected",
+    requirement_ids: requirementIds,
+    reason: "",
+    previous_work_status: previous,
+  });
+}
+
+import { EMPTY_SCOPE } from "./event-state-records.js";
+
+export function normalizeScope(raw?: Partial<GoalEventScope> | null): GoalEventScope {
+  return {
+    requirement_ids: uniqueStrings(raw?.requirement_ids),
+    event_ids: uniqueStrings(raw?.event_ids),
+    concern_ids: uniqueStrings(raw?.concern_ids),
+    action: raw?.action?.trim() ? raw.action.trim() : null,
+  };
+}
+
+export function scopeIsSubset(inner: GoalEventScope, outer: GoalEventScope): boolean {
+  const outerRequirements = new Set(outer.requirement_ids);
+  const outerEvents = new Set(outer.event_ids);
+  const outerConcerns = new Set(outer.concern_ids);
+  if (inner.requirement_ids.some((id) => !outerRequirements.has(id))) return false;
+  if (inner.event_ids.some((id) => !outerEvents.has(id))) return false;
+  if (inner.concern_ids.some((id) => !outerConcerns.has(id))) return false;
+  if (inner.action && outer.action && inner.action !== outer.action) return false;
+  if (inner.action && !outer.action && (outer.requirement_ids.length > 0 || outer.event_ids.length > 0 || outer.concern_ids.length > 0)) {
+    return false;
+  }
+  return true;
+}
+
+export function emptyScope(scope: GoalEventScope): boolean {
+  return scope.requirement_ids.length === 0
+    && scope.event_ids.length === 0
+    && scope.concern_ids.length === 0
+    && !scope.action;
+}
+
+function uniqueStrings(values?: string[]): string[] {
+  return [...new Set((values ?? []).map((value) => value.trim()).filter(Boolean))];
+}
+
+export interface GoalEventStateHost {
+  requireWritableGoal(projectId: string, goalId: string): GoalRecord;
+  actorKind(kind: "user" | "runtime" | undefined): "user" | "runtime" | null;
+  configVersion(goalId: string): number;
+  /** The requirements Goals hung on the Goal (its own record). */
+  requirementLinks(goalId: string): GoalRequirementLink[];
+  /** The Goal's requirements as the platform had them in `reading`, with Goals' bindings; refused without a reading. */
+  requirementTerms(goalId: string, reading: GoalAcceptanceReading | undefined): GoalRequirementTerm[];
+  readCompletionContext(projectId: string, goalId: string): GoalEventCompletionContext;
+}
+
+export interface GoalEventStateCore {
+  mutate<T extends { event_id: string; observed_event_cursor: number; recorded: true }>(
+    input: GoalEventWrite,
+    operation: string,
+    hash: string,
+    write: (goal: GoalRecord, actorKind: "user" | "runtime" | null) => T,
+  ): T & { replayed: boolean };
+  insertSystem(
+    goal: GoalRecord,
+    actorId: string,
+    actorKind: "user" | "runtime" | null,
+    payload: GoalEventSystemPayload,
+  ): GoalSystemWorkEventRecord;
+  requireOwnedWritable(projectId: string, goalId: string): GoalRecord;
+  /** The scope as named, each event, concern and requirement checked to be this Goal's; a requirement by the platform's `reading`. */
+  requireLocalScope(goal: GoalRecord, raw: Partial<GoalEventScope> | undefined, reading: GoalAcceptanceReading | undefined): GoalEventScope;
+}
+
+/** What the write path needs from the event-state class: the command context, the state records and two host checks. */
+export interface GoalEventStateWriteDeps {
+  readonly context: GoalsCommandContext;
+  readonly records: GoalEventStateRepository;
+  readonly host: Pick<GoalEventStateHost, "requireWritableGoal" | "actorKind">;
+}
+
+/** Ordinary records a cancelled goal still takes. Anything else needs the goal to be resumed first. */
+const ORDINARY_RECORD_OPERATIONS: ReadonlySet<string> = new Set(["record_goal_note", "record_goal_progress", "acknowledge_goal_event"]);
+
+/** The kind a write names for its actor: `user`, `runtime`, or none. Anything else is refused. */
+export function eventActorKind(kind: "user" | "runtime" | undefined): "user" | "runtime" | null {
+  if (kind == null) return null;
+  if (kind !== "user" && kind !== "runtime") throw goalErrors["goals.event_report.invalid_actor_kind"]("Invalid goal event actor kind", { key: "common.error.invalid" });
+  return kind;
+}
+
+/** Resuming is the one explicit way out of "cancelled", so a cancelled goal takes it too. */
+function cancelledGoalTakes(operation: string): boolean {
+  return ORDINARY_RECORD_OPERATIONS.has(operation) || operation === "resume_goal_event_work";
+}
+
+/** The goal a state write may land on: writable, and already owned by the event state. */
+export function requireOwnedWritableGoal(deps: GoalEventStateWriteDeps, projectId: string, goalId: string): GoalRecord {
+  const goal = deps.host.requireWritableGoal(projectId, goalId);
+  if (!deps.records.owner.isOwner(goalId)) {
+    throw goalErrors["goals.event_state.not_owner"]("Goal has no event state owner", { key: "goals.error.event-state.not-owner" });
+  }
+  return goal;
+}
+
+/** One state write in one immediate transaction: replay by idempotency key, check the goal, write, remember the outcome. */
+export function mutateGoalEventState<T extends { event_id: string; observed_event_cursor: number; recorded: true }>(
+  deps: GoalEventStateWriteDeps,
+  input: GoalEventWrite,
+  operation: string,
+  hash: string,
+  write: (goal: GoalRecord, actorKind: "user" | "runtime" | null) => T,
+): T & { replayed: boolean } {
+  const { context, records, host } = deps;
+  return context.repository.immediate(() => {
+    const replay = context.replay<T>(input.project_id, input.actor_id, operation, input.idempotency_key, hash);
+    if (replay) return { ...replay, replayed: true };
+    const goal = requireOwnedWritableGoal(deps, input.project_id, input.goal_id);
+    const cancelled = records.owner.workStatus(goal.goal_id) === "cancelled";
+    if (cancelled && !cancelledGoalTakes(operation)) {
+      throw goalErrors["goals.event_closure.cancelled"]("Cannot record work on a cancelled goal", { key: "goals.error.event-closure.cancelled" });
+    }
+    const outcome = write(goal, host.actorKind(input.actor_kind));
+    context.remember(goal.project_id, input.actor_id, operation, input.idempotency_key, hash, outcome, context.now().toISOString());
+    return { ...outcome, replayed: false };
+  });
+}
 
 function requiredEnum<T extends string>(
   value: unknown,
   allowed: readonly T[],
   code: GoalErrorCode,
   message: string,
+  text: ActionErrorText,
 ): T {
   if (typeof value !== "string" || !(allowed as readonly string[]).includes(value)) {
-    throw goalErrors[code](message, { value });
+    throw goalErrors[code](message, text, { value });
   }
   return value as T;
 }
@@ -33,7 +301,7 @@ export function requiredClosureKind(value: unknown): GoalEventClosureKind {
     value,
     goalEventClosureKinds,
     "goals.event_closure.invalid_kind",
-    "收尾类型只能是 complete 或 cancel",
+    "Closure kind must be complete or cancel", { key: "goals.error.event-closure.invalid-kind" },
   );
 }
 
@@ -62,7 +330,7 @@ function normalizeTrustedDecision(
     if (scope.action) effects.push({ kind: "deny_action", action: scope.action });
   }
   if (!effects.length && scope.requirement_ids.length) {
-    throw goalErrors["goals.event_decision.effect_scope_mismatch"]("认可或退回要求在平台的逐项审阅里做，这里的决定只管问题、动作和结果说明");
+    throw goalErrors["goals.event_decision.effect_scope_mismatch"]("Requirement review is outside goal decision scope", { key: "goals.error.review-requirements-separately" });
   }
   return { effects, accepts_requirements: input.accepts_requirements === true };
 }
@@ -256,13 +524,13 @@ function assertEffectsMatchScope(
   for (const effect of effects) {
     if (effect.kind === "accept_concerns" || effect.kind === "reject_concerns") {
       if (scope.concern_ids.length === 0) {
-        throw goalErrors["goals.event_decision.effect_scope_mismatch"]("Concern 效果必须声明适用的 concern_ids");
+        throw goalErrors["goals.event_decision.effect_scope_mismatch"]("Concern effect has no concerns in scope", { key: "goals.error.event-decision.effect-scope-mismatch" });
       }
       continue;
     }
     if (effect.kind === "authorize_agreement_change") continue;
     if (!scope.action || effect.action !== scope.action) {
-      throw goalErrors["goals.event_decision.effect_scope_mismatch"]("动作效果必须匹配声明的 scope.action，不能把授权扩大到范围之外");
+      throw goalErrors["goals.event_decision.effect_scope_mismatch"]("Action effect is outside the declared scope", { key: "goals.error.event-decision.effect-scope-mismatch" });
     }
   }
 }
@@ -275,7 +543,7 @@ export function resolveRecordedDecision(
   if (request?.purpose === "agreement_change") {
     const proposed = request.proposed_change;
     if (!proposed) {
-      throw goalErrors["goals.event_decision.missing_proposed_change"]("约定变更请求必须带有可审阅的具体变化");
+      throw goalErrors["goals.event_decision.missing_proposed_change"]("Agreement change request lacks a proposed change", { key: "goals.error.event-decision.missing-proposed-change" });
     }
     const callerEffects = input.effects ?? [];
     const denyAction = request.scope.action || "set_agreement";
@@ -287,26 +555,26 @@ export function resolveRecordedDecision(
       return true;
     });
     if (extra.length) {
-      throw goalErrors["goals.event_decision.effect_widened"]("批准约定变更时不能附加请求里没有的效果或另一份变化");
+      throw goalErrors["goals.event_decision.effect_widened"]("Approval adds an effect or change outside the request", { key: "goals.error.event-decision.effect-widened" });
     }
     if (authorize && deny) {
-      throw goalErrors["goals.event_decision.effect_conflict"]("不能同时批准和拒绝同一份约定变更");
+      throw goalErrors["goals.event_decision.effect_conflict"]("Agreement change both approved and denied", { key: "goals.error.event-decision.effect-conflict" });
     }
     if (input.scope && (input.scope.requirement_ids?.length || input.scope.event_ids?.length || input.scope.concern_ids?.length || input.scope.action)) {
       if (!scopeIsSubset(scope, request.scope) || !scopeIsSubset(request.scope, scope)) {
-        throw goalErrors["goals.event_decision.scope_expanded"]("批准约定变更时不能替换请求中的范围");
+        throw goalErrors["goals.event_decision.scope_expanded"]("Approval changed the requested scope", { key: "goals.error.event-decision.scope-expanded" });
       }
     }
     const accepts = input.accepts_requirements === true || authorize;
     if (accepts) {
       if (deny) {
-        throw goalErrors["goals.event_decision.effect_conflict"]("不能同时批准和拒绝同一份约定变更");
+        throw goalErrors["goals.event_decision.effect_conflict"]("Agreement change both approved and denied", { key: "goals.error.event-decision.effect-conflict" });
       }
       if (input.authorized_change) {
         const left = JSON.stringify(canonicalizeValue(input.authorized_change));
         const right = JSON.stringify(canonicalizeValue(proposed));
         if (left !== right) {
-          throw goalErrors["goals.event_decision.change_mismatch"]("批准时的约定变化必须与请求中的具体变化一致，不能加宽或替换");
+          throw goalErrors["goals.event_decision.change_mismatch"]("Approved change differs from requested change", { key: "goals.error.event-decision.change-mismatch" });
         }
       }
       return {
@@ -326,7 +594,7 @@ export function resolveRecordedDecision(
   const normalized = normalizeTrustedDecision(input, scope);
   if (normalized.effects.some((effect) => effect.kind === "authorize_agreement_change")) {
     if (!input.authorized_change) {
-      throw goalErrors["goals.event_decision.missing_proposed_change"]("授权约定变更必须带上可审阅的具体变化");
+      throw goalErrors["goals.event_decision.missing_proposed_change"]("Agreement change authorization lacks a proposed change", { key: "goals.error.event-decision.missing-proposed-change" });
     }
     return { ...normalized, authorized_change: input.authorized_change, scope };
   }
@@ -341,11 +609,11 @@ function normalizeEffects(effects: DecisionEffects): DecisionEffects {
       raw?.kind,
       goalEventDecisionEffectKinds,
       "goals.event_decision.invalid_effect",
-      "决定效果必须是有限的明确授权，不能从结论或选项猜测；认可或退回要求在平台的逐项审阅里做",
+      "Invalid goal decision effect", { key: "goals.error.event-decision.invalid-effect" },
     );
     const action = raw.action?.trim();
     if ((kind === "authorize_action" || kind === "deny_action") && !action) {
-      throw goalErrors["goals.event_decision.invalid_effect"]("动作授权必须写明具体动作");
+      throw goalErrors["goals.event_decision.invalid_effect"]("Action authorization lacks a target action", { key: "goals.error.event-decision.invalid-effect" });
     }
     const key = `${kind}:${action ?? ""}`;
     if (seen.has(key)) continue;
@@ -354,3 +622,5 @@ function normalizeEffects(effects: DecisionEffects): DecisionEffects {
   }
   return normalized;
 }
+
+export { EMPTY_SCOPE };

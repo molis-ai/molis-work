@@ -1,5 +1,5 @@
 import { materialFormatOf } from "@molis-ai/molis-work-contracts/services/materials";
-import { editableFile } from "./editable-file.js";
+import { editableFile } from "./action-schema.js";
 import path from "node:path";
 import type { ShelfItemKind } from "./contract.js";
 
@@ -54,8 +54,21 @@ export function classify(filename: string, mime: string): ShelfItemKind {
   if (mime === "text/x-shelf-website") return "website";
   if (mime === "text/uri-list" || mime === "text/x-uri" || filename.toLowerCase().endsWith(".url")) return "url";
   if (format?.document === "markdown" || mime === "text/markdown") return "markdown";
+  // Browsers call an RTF `text/rtf`: its bytes are markup, for the platform's reader to take the text out of.
+  if (format?.office) return "file";
   if (mime.startsWith("text/") || format?.document === "text") return "text";
   return "file";
+}
+
+/**
+ * The kind of a copy whose bytes are here. A name no format claims (`LICENSE`, `Dockerfile`, `movie.srt`) goes by what the file holds: the
+ * platform's text reader takes UTF-8 without control characters, and so does this.
+ */
+export function copyKind(filename: string, mime: string, bytes: Uint8Array): ShelfItemKind {
+  const kind = classify(filename, mime);
+  if (kind !== "file" || materialFormatOf(filename)) return kind;
+  try { return /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/u.test(new TextDecoder("utf-8", { fatal: true }).decode(bytes)) ? kind : "text"; }
+  catch { return kind; }
 }
 
 export function mimeFor(kind: ShelfItemKind, filename: string): string {
@@ -90,26 +103,13 @@ export function resultMime(name: string): string {
   return kind === "file" ? mimeFor(kind, name) : materialFormatOf(name)?.mime ?? mimeFor(kind, name);
 }
 
-/** DropAgent `JobWorkspace.uniqueURL`: never overwrite a name already in the folder. */
+/** DropAgent `JobWorkspace.uniqueURL` / `ResultRecord.uniqueTitle`: never overwrite a name already taken. */
 export function uniqueName(preferred: string, taken: (candidate: string) => boolean): string {
   const base = preferred.replace(/\.[^.]+$/u, "");
   const extension = path.extname(preferred);
   let candidate = preferred;
   let index = 2;
   while (taken(candidate)) {
-    candidate = `${base}-${index}${extension}`;
-    index += 1;
-  }
-  return candidate;
-}
-
-/** DropAgent `ResultRecord.uniqueTitle`: summary.md, then summary-2.md. */
-export function uniqueTitle(preferred: string, taken: readonly string[]): string {
-  const base = preferred.replace(/\.[^.]+$/u, "");
-  const extension = path.extname(preferred);
-  let candidate = preferred;
-  let index = 2;
-  while (taken.includes(candidate)) {
     candidate = `${base}-${index}${extension}`;
     index += 1;
   }

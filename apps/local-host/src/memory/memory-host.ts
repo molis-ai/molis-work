@@ -1,39 +1,42 @@
-import { memoryWorkEvents, memoryWorkEventsAction } from "./memory-work-events.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import type { StorageOwner } from "@molis-ai/molis-work-storage";
-import type { SettingsValues } from "@molis-ai/molis-work-contracts/platform/settings";
-import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
-import type { AgentMemoryCapability, AgentMemoryExecutionControl, AgentMemorySourceRef, AgentMemoryUseReceipt, AgentScheduledTask } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { readMemoryInputSource } from "./memory-source-identity.js";
-import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
-import { ActionError, bindActionHandler, type ActionCallContext, type ActionExecutionContext, type ActionHandlerBinding, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionHandler, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionExecutionContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
+import { isDirectPerson } from "@molis-ai/molis-work-contracts/platform/permissions";
+import type { SettingsValues } from "@molis-ai/molis-work-contracts/platform/settings";
+import type {
+  AgentMemoryCapability, AgentMemoryExecutionControl, AgentMemorySourceRef,
+  AgentMemoryUseReceipt, AgentRuntimeAdapter, AgentScheduledTask, AgentSessionView,
+} from "@molis-ai/molis-work-contracts/services/agent-host";
+import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import {
-  isMemorySessionBindingAction,
-  MEMORY_PROVIDER_ID,
-  memoryActions,
-  memoryLearningActions,
-  type MemoryPageResponse,
+  isMemorySessionBindingAction, MEMORY_PROVIDER_ID, memoryActions, memoryLearningActions, type MemoryPageResponse,
 } from "@molis-ai/molis-work-contracts/services/memory";
-import { decodePreferenceSetting, MEMORY_SETTING_KEYS, memorySettingActions, memorySettingHandlers, memoryErrors,
-  MemoryService, type MemoryCaller, type MemoryServicePorts, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
+import { hostLog, localizeActionErrorResponse } from "@molis-ai/molis-work-host-base";
+import type { AgentHost, PrologueNodeAdapterOptions } from "@molis-ai/molis-work-service-agent-host";
+import {
+  decodePreferenceSetting, MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, MEMORY_SETTING_KEYS,
+  MemoryService, memoryErrors, memorySettingActions, memorySettingHandlers, openMemoryLedger,
+  type MemoryCaller, type MemoryServicePorts,
+} from "@molis-ai/molis-work-service-memory";
+import type { StorageOwner } from "@molis-ai/molis-work-storage";
+import { assistantMemorySources, assistantMemorySourceWork, type AssistantMemoryLearningRequest } from "../assistant/assistant-memory-bridge.js";
+import { LOCAL_OWNER_PERMISSIONS, localWebActionContext } from "../local-web-actions.js";
 import { dispatchNativePluginJsonHttp } from "../native-plugin-http.js";
-import { localWebActionContext } from "../local-web-actions.js";
-import { LOCAL_OWNER_PERMISSIONS } from "../local-owner-permissions.js";
-import type { MolisWorkLocalHost } from "../project-host.js";
-import { pluginMemoryLearning } from "./memory-learning-owner.js";
-import { learnFromQueuedWork } from "./memory-learning.js";
-import { assistantMemorySources, assistantMemorySourceWork, type AssistantMemoryLearningRequest } from "../assistant/assistant-memory-sources.js";
-import { objectTitles, queueMemoryUpkeep, runMemoryUpkeepTask, runUpkeep } from "./memory-upkeep.js";
-import { controlledMemoryService, memoryCallService, memoryCaller, memoryCommandBody, memoryEditBinding, memoryEditCheck } from "./memory-effect.js";
+import { existingPartitionPluginHost } from "../partition-plugin-hosts.js";
+import type { HostActionClients, HostActionDirectory, HostAuthorizationAccess, HostHomeParts, HostPluginReach, HostProjects } from "../project-host-ports.js";
+import {
+  controlledMemoryService, memoryCallService, memoryCaller, memoryCommandBody,
+  memoryEditBinding, memoryEditCheck, prologueMemoryBackend, registerMemoryProjectDeletion,
+} from "./memory-effect.js";
+import { learnFromQueuedWork, pluginMemoryLearning } from "./memory-learning.js";
+import {
+  memorySceneChoices, memoryWorkEvents, memoryWorkEventsAction, pluginMemoryScene, readMemoryInputSource,
+} from "./memory-plugin-scene.js";
+import { memoryRuntimePolicy, memorySources, type MemoryRuntimePolicyOwner } from "./memory-runtime-policy.js";
 import { bindMemorySession, type AssistantMemoryBindingReader, type MemorySessionOwnerView } from "./memory-session-binding.js";
-import { memorySources } from "./memory-sources.js";
-import { hostLog } from "../host-log.js";
-import { prologueMemoryBackend } from "./memory-backend.js";
-import { memorySceneChoices, pluginMemoryScene } from "./memory-plugin-scene.js";
-import type { MemoryRuntimePolicyOwner } from "./memory-runtime-policy.js";
-import { registerMemoryProjectDeletion } from "./memory-project-deletion.js";
-export { prologueMemoryBackend } from "./memory-backend.js";
+import { memoryExtractor, modelMemorySelection, objectTitles, queueMemoryUpkeep, runMemoryUpkeepTask, runUpkeep } from "./memory-upkeep.js";
+
+export { prologueMemoryBackend } from "./memory-effect.js";
 
 /**
  * Host wiring of the platform memory (specs/archive/memory-system §5.2): Prologue Memory of this Home's one runtime as the
@@ -70,27 +73,27 @@ interface MemoryHost {
   close(): void;
 }
 
-const hosts = new WeakMap<MolisWorkLocalHost, { home: string; host: MemoryHost; settleUses(receipt: AgentMemoryUseReceipt): void }>();
+const hosts = new WeakMap<object, { home: string; host: MemoryHost; settleUses(receipt: AgentMemoryUseReceipt): void }>();
 
-export function memoryHostFor(localHost: MolisWorkLocalHost): MemoryHost | undefined {
+export function memoryHostFor(localHost: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostPluginReach & HostProjects): MemoryHost | undefined {
   return hosts.get(localHost)?.host;
 }
 
 /** Only the Runtime's persisted session owner may report usage; deleted projects stay forgotten. */
-export async function recordMemoryUsage(localHost: MolisWorkLocalHost, receipt: AgentMemoryUseReceipt): Promise<void> {
+export async function recordMemoryUsage(localHost: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostPluginReach & HostProjects, receipt: AgentMemoryUseReceipt): Promise<void> {
   const held = hosts.get(localHost);
-  if (!held) throw memoryErrors.unavailable("记忆使用记录暂不可保存");
+  if (!held) throw memoryErrors.unavailable("Memory usage recording is unavailable", { key: "common.error.unavailable" });
   const { host } = held;
-  if (receipt.owner.actor_id !== LOCAL_PERSON) throw memoryErrors.forbidden("记忆回执不属于当前使用者");
+  if (receipt.owner.actor_id !== LOCAL_PERSON) throw memoryErrors.forbidden("Memory receipt belongs to another actor", { key: "common.error.forbidden" });
   const exists = await host.policy.projectExists(receipt.owner.project_id);
   if (exists === false) return;
-  if (exists !== true) throw memoryErrors.unavailable("记忆回执所属项目暂不可核实");
-  if (hosts.get(localHost) !== held) throw memoryErrors.unavailable("原记忆使用记录已关闭");
+  if (exists !== true) throw memoryErrors.unavailable("Cannot verify the project on the memory receipt", { key: "common.error.unavailable" });
+  if (hosts.get(localHost) !== held) throw memoryErrors.unavailable("Memory usage recorder closed", { key: "common.error.unavailable" });
   held.settleUses(receipt);
 }
 
 interface MemoryHostPorts {
-  localHost: MolisWorkLocalHost;
+  localHost: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostPluginReach & HostProjects;
   homeDirectory: string;
   storageOwner: StorageOwner;
   agentHost: AgentHost;
@@ -117,28 +120,46 @@ interface MemoryHostPorts {
 function memoryBackgroundWork(input: {
   ports: MemoryHostPorts; service: MemoryService; servicePorts: MemoryServicePorts;
   store(): Promise<AgentMemoryCapability>; businessAlive(): boolean; assertBusiness(): void;
+  shutdownSignal: AbortSignal;
 }) {
-  const { ports, service, servicePorts, store, businessAlive, assertBusiness } = input;
+  const { ports, service, servicePorts, store, businessAlive, assertBusiness, shutdownSignal } = input;
   const { ledger, backend } = servicePorts;
   // Drawing out memories, and daily upkeep: tasks of the runtime's own durable queue (one runner for each kind).
   const LEARN_KIND = "memory.learn", UPKEEP_KIND = "memory.upkeep";
   let queueAttached = false;
   const person: MemoryCaller = { actor_id: LOCAL_PERSON, project_id: null, consumer: "ui", person: true };
-  const upkeepNow = async (current = service) => {
+  const upkeepNow = async (current = service, callContext?: Pick<ActionExecutionContext, "signal" | "beforeEffect">) => {
+    const signal = callContext?.signal ? AbortSignal.any([callContext.signal, shutdownSignal]) : shutdownSignal;
+    const beforeDispatch = async () => {
+      signal.throwIfAborted();
+      assertBusiness();
+      if (callContext) await callContext.beforeEffect();
+      signal.throwIfAborted();
+      assertBusiness();
+    };
+    signal.throwIfAborted();
     assertBusiness();
     const projects = await ports.projects?.().catch(() => []) ?? [];
+    signal.throwIfAborted();
     assertBusiness();
-    return runUpkeep(current, { homeDirectory: ports.homeDirectory, localHost: ports.localHost, caller: person, projects });
+    return runUpkeep(current, {
+      homeDirectory: ports.homeDirectory,
+      localHost: ports.localHost,
+      caller: { ...person, signal },
+      projects,
+      signal,
+      beforeDispatch,
+    });
   };
   /** The runtime's queue hangs tasks on a session: upkeep has its own, made once and kept in the ledger. */
   const upkeepSession = async (): Promise<string> => {
     assertBusiness();
-    const saved = ledger.marker(LOCAL_PERSON, "upkeep-session")?.body as { session_id?: string } | undefined;
+    const saved = ledger.task("upkeep-session", LOCAL_PERSON, "current")?.body as { session_id?: string } | undefined;
     if (saved?.session_id) return saved.session_id;
     const session = await ports.agentHost.adapter(RUNTIME).createSession({ project_id: MEMORY_PROVIDER_ID, plugin_id: MEMORY_PROVIDER_ID, install_id: MEMORY_PROVIDER_ID,
-      actor_id: LOCAL_PERSON, workspace: "none", role_id: "memory-upkeep", title: "记忆整理" });
+      actor_id: LOCAL_PERSON, role_id: "memory-upkeep", title: "记忆整理" });
     assertBusiness();
-    ledger.setMarker(LOCAL_PERSON, "upkeep-session", { session_id: session.session_id }, new Date().toISOString());
+    ledger.saveTask("upkeep-session", LOCAL_PERSON, "current", { session_id: session.session_id }, new Date().toISOString());
     return session.session_id;
   };
   /** Next upkeep: at four in the morning local time, or soon after start when the last one is more than a day old. */
@@ -176,7 +197,15 @@ function memoryBackgroundWork(input: {
   const pluginLearning = pluginMemoryLearning({ home: ports.homeDirectory, localHost: ports.localHost, service, ports: servicePorts,
     adapter: () => ports.agentHost.adapter(RUNTIME), store, ready: ports.ready, alive: businessAlive, attachQueue,
     projectReference: ports.projectReference, projectExists: ports.projectExists });
-  void ports.started?.().then(attachQueue).catch(() => undefined);
+  /** What the person decided to forget and a stop cut short is finished as soon as the store is there: until then its space is closed to reads. */
+  const resumeUnfinished = async () => {
+    const { failures } = await service.resumeUnfinished({ ...person, signal: shutdownSignal }, await ports.projects?.().catch(() => []) ?? []);
+    for (const error of failures) hostLog.warn("memory", "deletion_unfinished", error);
+  };
+  void ports.started?.().then(() => {
+    attachQueue();
+    void resumeUnfinished().catch(error => { if (businessAlive()) hostLog.warn("memory", "deletion_unfinished", error); });
+  }).catch(() => undefined);
   return { upkeepNow, pluginLearning,
     learnLater: async (request: AssistantMemoryLearningRequest) => {
       assertBusiness();
@@ -188,15 +217,15 @@ function memoryBackgroundWork(input: {
       if (!sources || !service.worthLearning(sources.request.caller, sources.request.said)) { hostLog.debug("memory", "learning_skipped", { key }); return; }
       attachQueue();
       const schedule = ports.agentHost.adapter(RUNTIME).schedule;
-      if (!schedule) throw memoryErrors.unavailable("持久学习队列不可用");
+      if (!schedule) throw memoryErrors.unavailable("Memory learning queue is unavailable", { key: "common.error.unavailable" });
       const current = () => { assertBusiness();
         if (!service.worthLearning(sources.request.caller, sources.request.said) || !sources.request.caller.session_id
           || assistantMemorySourceWork(ports.homeDirectory, sources.request.caller.actor_id, sources.request.caller.session_id)?.project_id !== sources.request.caller.project_id)
-          throw memoryErrors.forbidden("原工作或学习权限已失效"); };
+          throw memoryErrors.forbidden("Work or learning authorization expired", { key: "workbench.memory.error.learning-changed" }); };
       const queued = await schedule.enqueue({ ...task, kind: LEARN_KIND, due_at: new Date().toISOString(), max_attempts: 2 },
         { beforeCommit: async () => {
           if (!await sources.current() || sources.request.caller.project_id && await ports.projectExists?.(sources.request.caller.project_id) !== true)
-            throw memoryErrors.forbidden("原工作来源或项目已经变化");
+            throw memoryErrors.forbidden("Source work or project changed", { key: "workbench.memory.error.learning-changed" });
           current(); return current;
         } });
       hostLog.debug("memory", "learning_queued", { key: queued.key, state: queued.state, due_at: queued.due_at });
@@ -208,34 +237,35 @@ function memoryBackgroundWork(input: {
  * The memories an Agent run is given, for Agent work (Coding, plugin Agents, scheduled runs): the platform recall with
  * this Home's person and the run's project, under the Agent consumer's switch. Null when there is no memory host yet.
  */
-export async function memoryForAgentRun(localHost: MolisWorkLocalHost, input: { project_id: string | null; task: string; used_for: string; plugin_id?: string;
-  memory_scene?: string; character?: { character_id: string; title: string } }) {
+export async function memoryForAgentRun(localHost: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostPluginReach & HostProjects, input: { project_id: string | null; task: string; used_for: string; plugin_id?: string;
+  memory_scene?: string; character?: { character_id: string; title: string } }): ReturnType<MemoryService["forRun"]> {
   const held = hosts.get(localHost);
   if (!held) return null;
   return held.host.service.forRun({ actor_id: LOCAL_PERSON, project_id: input.project_id, consumer: "agent", current_scene: pluginMemoryScene(input.plugin_id, input.memory_scene, input.project_id, held.home), ...(input.plugin_id ? { plugin_id: input.plugin_id } : {}), ...(input.character ? { character: { id: input.character.character_id, title: input.character.title } } : {}) },
     { query: input.task, used_for: input.used_for, ...(input.plugin_id ? { situation: { plugin_id: input.plugin_id } } : {}) });
 }
 
-/** Registered once per Local Host, next to the Agent service that owns the runtime. */
 /** A learning pass, for `MOLIS_WORK_DEBUG=memory`: whether it ran and how many memories it kept, never what they say. */
 export function logMemoryLearning(outcome: { ran: boolean; learned: readonly unknown[] }): void {
   hostLog.debug("memory", "learned", { ran: outcome.ran, learned: outcome.learned.length });
 }
 
+/** Registered once per Local Host, next to the Agent service that owns the runtime. */
 export function registerMemoryHost(ports: MemoryHostPorts): MemoryHost {
   const existing = hosts.get(ports.localHost);
   if (existing && existing.home === ports.homeDirectory) return existing.host;
   const permissions = ports.localHost.ensureHomePermissions(ports.homeDirectory, ports.storageOwner).service;
   let stopped = false, closed = false;
+  const shutdown = new AbortController();
   const businessAlive = () => !stopped && !closed && ports.localHost.lifecycle() === "running";
-  const assertBusiness = () => { if (!businessAlive()) throw memoryErrors.unavailable("原记忆服务已关闭"); };
+  const assertBusiness = () => { if (!businessAlive()) throw memoryErrors.unavailable("Memory service closed", { key: "common.error.unavailable" }); };
   const ledger = openMemoryLedger({ homeDirectory: ports.homeDirectory, storageOwner: ports.storageOwner });
   const store = async (): Promise<AgentMemoryCapability> => {
     assertBusiness();
     await ports.ready();
     assertBusiness();
     const memory = ports.agentHost.adapter(RUNTIME).memory;
-    if (!memory) throw memoryErrors.off("当前运行时没有记忆能力");
+    if (!memory) throw memoryErrors.off("Runtime does not support memory", { key: "common.error.invalid" });
     return memory;
   };
   const backend = prologueMemoryBackend(store);
@@ -248,7 +278,7 @@ export function registerMemoryHost(ports: MemoryHostPorts): MemoryHost {
   const forCall = (context: ActionExecutionContext) => memoryCallService(context, servicePorts, control => prologueMemoryBackend(store, control), businessAlive,
     memoryEditCheck(permissions, context));
   const caller = memoryCaller;
-  const { upkeepNow, learnLater, pluginLearning } = memoryBackgroundWork({ ports, service, servicePorts, store, businessAlive, assertBusiness });
+  const { upkeepNow, learnLater, pluginLearning } = memoryBackgroundWork({ ports, service, servicePorts, store, businessAlive, assertBusiness, shutdownSignal: shutdown.signal });
   const bindings: ActionHandlerBinding[] = [
     ...memorySettingHandlers(ledger, assertBusiness),
     bindActionHandler(memoryWorkEventsAction, async (input, context) => {
@@ -270,7 +300,7 @@ export function registerMemoryHost(ports: MemoryHostPorts): MemoryHost {
     bindActionHandler(memoryActions.erase, async (input, context) => { const call = forCall(context); await context.beforeEffect();
       return call.change(caller(context), { ...input, action: "erase" }); }),
     bindActionHandler(memoryActions.history, (input, context) => forCall(context).history(caller(context), input.memory_id)),
-    bindActionHandler(memoryActions.candidates, async (input, context) => { return { candidates: await forCall(context).candidates(caller(context), input) }; }),
+    bindActionHandler(memoryActions.candidates, async (input, context) => ({ candidates: await forCall(context).candidates(caller(context), input) })),
     bindActionHandler(memoryActions.accept, async (input, context) => { const call = forCall(context); await context.beforeEffect();
       return call.accept(caller(context), input.candidate_id, input); }),
     bindActionHandler(memoryActions.discard, async (input, context) => { const call = forCall(context); await context.beforeEffect();
@@ -281,15 +311,15 @@ export function registerMemoryHost(ports: MemoryHostPorts): MemoryHost {
     bindActionHandler(memoryActions.savePrefs, async (input, context) => { const call = forCall(context); await context.beforeEffect();
       return call.savePrefs(caller(context), input.scope, input.preset ?? input.prefs); }),
     bindActionHandler(memoryActions.signal, async (input, context) => { const call = forCall(context); await context.beforeEffect(); return call.signal(caller(context), input); }),
-    bindActionHandler(memoryActions.pairs, async (input, context) => { return { pairs: await forCall(context).pairs(caller(context), input) }; }),
+    bindActionHandler(memoryActions.pairs, async (input, context) => ({ pairs: await forCall(context).pairs(caller(context), input) })),
     bindActionHandler(memoryActions.resolvePair, async (input, context) => { const call = forCall(context); await context.beforeEffect();
       return call.resolvePair(caller(context), input.pair_id, input.keep); }),
-    bindActionHandler(memoryActions.upkeep, async (_input, context) => { if (context.audience !== "user") throw memoryErrors.forbidden("只有本人能立即整理"); const call = forCall(context); await context.beforeEffect(); return upkeepNow(call); }),
+    bindActionHandler(memoryActions.upkeep, async (_input, context) => { if (!isDirectPerson(context)) throw memoryErrors.forbidden("Only the person can start memory upkeep", { key: "workbench.memory.error.person-only" }); const call = forCall(context); await context.beforeEffect(); return upkeepNow(call, context); }),
     bindActionHandler(memoryActions.batch, async (input, context) => { const call = forCall(context); await context.beforeEffect(); return call.changeBatch(caller(context), input); }),
     bindActionHandler(memoryActions.sessionClear, async (_input, context) => { const call = forCall(context); await context.beforeEffect(); return call.sessionClear.clear(caller(context)); }),
     bindActionHandler(memoryActions.operations, (input, context) => forCall(context).listOperations(caller(context), input)),
     bindActionHandler(memoryActions.clear, async (input, context) => { const call = forCall(context); await context.beforeEffect(); return call.clearScope(caller(context), input.scope); }),
-    bindActionHandler(memoryActions.export, async (input, context) => { return { package: await forCall(context).exportScope(caller(context), input.scope) }; }),
+    bindActionHandler(memoryActions.export, async (input, context) => ({ package: await forCall(context).exportScope(caller(context), input.scope) })),
     bindActionHandler(memoryActions.import, async (input, context) => { const call = forCall(context); await context.beforeEffect();
       return call.importScope(caller(context), input.scope, input.package); }),
   ];
@@ -321,7 +351,14 @@ export function registerMemoryHost(ports: MemoryHostPorts): MemoryHost {
     },
     caller,
     learnLater,
-    stopBusiness: () => { stopped = true; dispose(); deletion.dispose(); },
+    stopBusiness: () => {
+      stopped = true;
+      if (!shutdown.signal.aborted) {
+        shutdown.abort(memoryErrors.unavailable("Memory service closed", { key: "common.error.unavailable" }));
+      }
+      dispose();
+      deletion.dispose();
+    },
     close: () => {
       host.stopBusiness();
       if (closed) return;
@@ -336,26 +373,70 @@ export function registerMemoryHost(ports: MemoryHostPorts): MemoryHost {
     sessionAllowed: async owner => owner.actor_id === LOCAL_PERSON && owner.plugin_id === ASSISTANT_PLUGIN_ID && owner.install_id === ASSISTANT_INSTALL_ID,
   });
   hosts.set(ports.localHost, { home: ports.homeDirectory, host, settleUses: receipt => {
-    if (closed) throw memoryErrors.unavailable("原记忆使用记录已关闭");
+    if (closed) throw memoryErrors.unavailable("Memory usage recorder closed", { key: "common.error.unavailable" });
     projection.settleUses(receipt);
   } });
   return host;
 }
 
+// --- Prologue runtime memory assembly ---
+
+/**
+ * Reads the installation owner without starting a stopped plugin or creating/upgrading a project database. Running is a partition instance's
+ * state held in memory (batch 109-3): the Home install row never says so, so the owner counts only while the instance that runs it in that
+ * project's partition reports it running.
+ */
+async function sourceSessionAllowed(owner: AgentSessionView["owner"], home: string, projectPath: (projectId: string) => Promise<string | undefined>): Promise<boolean> {
+  if (owner.actor_id !== LOCAL_PERSON_ACTOR_ID) return false;
+  if (owner.plugin_id === ASSISTANT_PLUGIN_ID) return owner.install_id === ASSISTANT_INSTALL_ID;
+  if (!owner.plugin_id) return false;
+  const path = await projectPath(owner.project_id);
+  if (!path) return false;
+  const platform = existingPartitionPluginHost(home)?.platform(owner.plugin_id, owner.project_id);
+  const record = platform?.runtime.list().find(row => row.install_id === owner.install_id);
+  return !!record && record.plugin_id === owner.plugin_id && record.state === "running";
+}
+
+/** One assembly of live permission, canonical sources and the existing Memory ledger's promotion owner. */
+export function memoryRuntime(localHost: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostPluginReach & HostProjects, home: string, adapter: () => AgentRuntimeAdapter,
+  projectPath: (projectId: string) => Promise<string | undefined>): NonNullable<PrologueNodeAdapterOptions["memory"]> {
+  const current = () => {
+    const memory = memoryHostFor(localHost);
+    if (!memory?.policy.alive()) throw memoryErrors.unavailable("Memory service is not running", { key: "workbench.settings-assistant.memory-not-ready-yet-look-again-shortly" });
+    return memory;
+  };
+  return {
+    ...memoryRuntimePolicy(() => memoryHostFor(localHost)?.policy, memoryExtractor(home), home, modelMemorySelection(home)),
+    sources: memorySources(home, () => {
+      const memory = memoryHostFor(localHost);
+      if (!memory?.policy.alive()) return undefined;
+      return { adapter: adapter(), policy: memory.policy,
+        sourceAllowed: (actor, scope, owner, refs) => memory.service.sourceAllowed(actor, scope, owner, refs),
+        sessionAllowed: owner => sourceSessionAllowed(owner, home, projectPath) };
+    }),
+    promotion: {
+      policy: MEMORY_GATE_POLICY, version: MEMORY_GATE_VERSION,
+      decide: (caller, request) => current().service.promotion.decide(caller, request),
+    },
+  };
+}
+
+// --- HTTP routes (`/api/memory/*`) ---
+
 function parseMemorySessionRoute(parts: string[], url: URL): { kind: string; id: string; pluginId?: string; providerId?: string; rest: string[] } {
   const providers = url.searchParams.getAll("memory_session_provider");
-  if (providers.length > 1) throw memoryErrors.invalid("会话记忆提供方参数重复");
+  if (providers.length > 1) throw memoryErrors.invalid("Duplicate session memory provider parameter", { key: "common.error.invalid" });
   const providerId = providers.length === 1 ? providers[0]! : undefined;
   if (parts[1] === "assistant") {
-    if (parts.length < 3) throw memoryErrors.invalid("会话记忆需要明确的业务会话入口");
-    if (providerId !== undefined) throw memoryErrors.invalid("助理会话记忆不能指定插件提供方");
+    if (parts.length < 3) throw memoryErrors.invalid("Missing session memory route", { key: "common.error.invalid" });
+    if (providerId !== undefined) throw memoryErrors.invalid("Assistant session cannot specify a plugin provider", { key: "common.error.invalid" });
     return { kind: "assistant", id: parts[2]!, rest: parts.slice(3) };
   }
-  if (parts.length < 4) throw memoryErrors.invalid("插件会话记忆需要明确的场景、插件与会话标识");
+  if (parts.length < 4) throw memoryErrors.invalid("Plugin session requires scene, plugin and session IDs", { key: "common.error.invalid" });
   return { kind: parts[1]!, pluginId: parts[2]!, ...(providerId !== undefined ? { providerId } : {}), id: parts[3]!, rest: parts.slice(4) };
 }
 
-function projectSessionPluginTitles(localHost: MolisWorkLocalHost, caller: ActionCallContext, projectRef?: LocalHostProjectReference): Record<string, string> | undefined {
+function projectSessionPluginTitles(localHost: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostPluginReach & HostProjects, caller: ActionCallContext, projectRef?: LocalHostProjectReference): Record<string, string> | undefined {
   if (!projectRef) return undefined;
   const titles: Record<string, string> = {};
   for (const view of localHost.inspectActionMetadata(caller, projectRef)) {
@@ -371,14 +452,14 @@ function projectSessionPluginTitles(localHost: MolisWorkLocalHost, caller: Actio
  * invoked with the local person's own context in this page's scope (the project page reaches that project's memories).
  */
 export async function handleMemoryHttp(request: IncomingMessage, response: ServerResponse, url: URL,
-  ports: { localHost: MolisWorkLocalHost; projectRef?: LocalHostProjectReference; assistantBinding?: AssistantMemoryBindingReader }): Promise<boolean> {
+  ports: { localHost: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostPluginReach & HostProjects; projectRef?: LocalHostProjectReference; assistantBinding?: AssistantMemoryBindingReader }): Promise<boolean> {
   const abort = new AbortController();
   let releaseSession: (() => void) | undefined;
-  const disconnected = () => { if (!response.writableEnded) abort.abort(new ActionError("actions.cancelled", "调用已取消")); };
+  const disconnected = () => { if (!response.writableEnded) abort.abort(new ActionError("actions.cancelled", "Memory request cancelled", { text_key: "common.error.cancelled" })); };
   request.once("aborted", disconnected); response.once("close", disconnected);
   try { return await dispatchNativePluginJsonHttp(request, response, url, { prefix: "/api/memory", maxBodyBytes: 400_000,
-    async handle({ method, pathname, body: rawBody }) {
-      if (!memoryHostFor(ports.localHost)) return { status: 503, body: { error: "记忆服务还没有就绪，请稍后再试", code: "memory.unavailable" } };
+    async handle({ method, pathname, body: rawBody }) { try {
+      if (!memoryHostFor(ports.localHost)) throw memoryErrors.unavailable("Memory service is not ready", { key: "workbench.settings-assistant.memory-not-ready-yet-look-again-shortly" });
       let parts = pathname.slice("/api/memory/".length).split("/").map(decodeURIComponent);
       const { projectRef } = ports;
       const client = projectRef ? ports.localHost.actionClient(projectRef) : ports.localHost.homeActionClient();
@@ -421,13 +502,13 @@ export async function handleMemoryHttp(request: IncomingMessage, response: Serve
       const scope = (value: unknown) => value === "project" || value === "personal" ? value : undefined;
       const preferenceView = (result: unknown) => {
         const setting = (result as SettingsValues).values[0];
-        if (setting?.state !== "ok") throw memoryErrors.unavailable(setting?.reason ?? "记忆偏好暂不可用");
+        if (setting?.state !== "ok") throw memoryErrors.unavailable("Memory preference read returned no usable value", { key: "common.error.unavailable" });
         return { preference_setting: setting, prefs: decodePreferenceSetting(setting.value) };
       };
       const pageLabels = async (page: MemoryPageResponse) => ({ objects: await objectTitles(ports.localHost, projectRef,
         page.items.flatMap(item => item.applies.objects ?? []), await context()).catch(() => ({})) });
       if (method === "GET" && parts.length === 1 && parts[0] === "operations") {
-        if (session && url.searchParams.has("scope")) throw memoryErrors.invalid("会话操作查询不能另选范围");
+        if (session && url.searchParams.has("scope")) throw memoryErrors.invalid("Session operations cannot specify another scope", { key: "common.error.invalid" });
         const query = { ...(url.searchParams.has("scope") ? { scope: url.searchParams.get("scope")! } : {}),
           ...(url.searchParams.has("limit") ? { limit: Number(url.searchParams.get("limit")) } : {}),
           ...(url.searchParams.get("cursor") ? { cursor: url.searchParams.get("cursor")! } : {}) };
@@ -435,9 +516,9 @@ export async function handleMemoryHttp(request: IncomingMessage, response: Serve
       }
       if (method === "GET" && parts.length === 1 && parts[0] === "page") {
         const encoded = url.searchParams.get("input") ?? "{}";
-        if (encoded.length > 70000) throw memoryErrors.invalid("管理页查询超出限额");
+        if (encoded.length > 70000) throw memoryErrors.invalid("Memory page query exceeds the input limit", { key: "workbench.memory.error.query-too-long" });
         let input: unknown;
-        try { input = JSON.parse(encoded); } catch { throw memoryErrors.invalid("管理页查询不是有效 JSON"); }
+        try { input = JSON.parse(encoded); } catch { throw memoryErrors.invalid("Memory page query is not JSON", { key: "common.error.invalid" }); }
         const page = await call(memoryActions.page, input) as MemoryPageResponse;
         return { status: 200, body: { ...page, labels: await pageLabels(page) } };
       }
@@ -471,7 +552,7 @@ export async function handleMemoryHttp(request: IncomingMessage, response: Serve
       if (parts.length === 1 && parts[0] === "change") return { status: 200, body: await call(body.action === "remove" ? memoryActions.remove : memoryActions.change, body) };
       if (parts.length === 1 && parts[0] === "prefs") {
         if (!("key" in body)) return { status: 200, body: await call(memoryActions.savePrefs, body) };
-        if (session) throw memoryErrors.forbidden("请从记忆设置页修改偏好");
+        if (session) throw memoryErrors.forbidden("Session routes cannot change memory preferences", { key: "workbench.memory.error.preferences-page" });
         return { status: 200, body: preferenceView(await call(memorySettingActions.write, body)) };
       }
       if (parts.length === 3 && parts[0] === "candidates" && parts[2] === "accept") return { status: 200, body: await call(memoryActions.accept, { candidate_id: parts[1], expected_version: body.expected_version, ...(typeof body.text === "string" && body.text.trim() ? { text: body.text } : {}) }) };
@@ -484,6 +565,10 @@ export async function handleMemoryHttp(request: IncomingMessage, response: Serve
       if (parts.length === 1 && parts[0] === "export") return { status: 200, body: await call(memoryActions.export, body) };
       if (parts.length === 1 && parts[0] === "import") return { status: 200, body: await call(memoryActions.import, body) };
       return null;
-    },
+    } catch (error) {
+      // Resolve Memory's workbench keys on the original refusal. The generic plugin route can only resolve shared keys.
+      if (!(error instanceof ActionError)) throw error;
+      return localizeActionErrorResponse(error);
+    } },
   }); } finally { releaseSession?.(); request.off("aborted", disconnected); response.off("close", disconnected); }
 }

@@ -9,7 +9,8 @@ import { join } from "node:path";
 import type { TestContext } from "node:test";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { createSingleHomeTestWebServer } from "./local-web-core.js";
-import { MolisWorkLocalHost, pluginPagesFor, molisWorkHostProjectReference, recordInstallConsent, runningPluginPlatform, type WebServerOptions, type WebSessions } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, pluginPagesFor, molisWorkHostProjectReference, recordInstallConsent, runningPluginPlatform, type WebServerOptions } from "@molis-ai/molis-work-app-local-host";
+import { type WebSessions } from "@molis-ai/molis-work-host-base";
 import { capability, permissionScopeKey, type PermissionScope } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -58,7 +59,7 @@ async function within(name: string, operation: Promise<unknown>) {
 }
 
 /** An isolated Host behind the actual desktop HTTP composition, with the Catalog's directory list. No store writes or grant shortcuts. */
-export async function serveHomeRuntime(t: TestContext, options: NonNullable<ConstructorParameters<typeof MolisWorkLocalHost>[0]> = {}, webOptions: Pick<WebServerOptions, "chooseDirectory" | "webSessions" | "cloudImLease"> = {}) {
+export async function serveHomeRuntime(t: TestContext, options: NonNullable<ConstructorParameters<typeof MolisWorkLocalHost>[0]> = {}, webOptions: Pick<WebServerOptions, "chooseDirectory" | "webSessions" | "cloudImLease" | "voiceHelper"> = {}) {
   const home = options.homeDirectory ?? await mkdtemp(join(tmpdir(), "home-runtime-"));
   let host: MolisWorkLocalHost | undefined, server: ReturnType<typeof createSingleHomeTestWebServer> | undefined;
   t.after(async () => {
@@ -130,7 +131,7 @@ export async function partitionInstallation(host: MolisWorkLocalHost, space: { p
 }
 
 /**
- * A probe definition with read, write, model and configuration permissions. `scope` "project" makes every action and scene a project's, for a
+ * A probe definition with read, write, model and configuration permissions. `scope` "project" makes every action a project's, for a
  * fixture that runs in each partition (batch 109-3: fixtures are partition plugins); "home" keeps the Home actions some suites still read.
  */
 export function homeProbe(name = "homeprobe", version = "1.0.0", scope: "home" | "project" = "home") {
@@ -148,16 +149,15 @@ export function homeProbe(name = "homeprobe", version = "1.0.0", scope: "home" |
   const project = action<Record<string, never>, string>("project", "project", [read], "query", empty);
   const serial = action<Record<string, never>, string>("serial", "home", ["model:invoke"], "command", empty);
   const ask = { ...serial, capability_id: `${name}.ask`, action: { ...serial.action, scheduling: "concurrent" as const } };
-  const scenes = (["home", "project"] as const).map(declared => ({ scene_id: `${name}.${declared}-review`, version: 1, title: `${declared} 审核位置`, description: "Home 提供方的消费场景",
-    trigger: "读取材料", scope: scope === "project" ? "project" as const : declared, permissions: [read], configuration_permissions: [configure], subject_kinds: [], input_schema: empty, result_schema: empty }));
-  const seen: Array<Pick<ActionExecutionContext, "project_id" | "page_context" | "audience" | "principal">> = [];
+  const uses = [{ use_id: `${name}.review`, title: "审核", description: "提供方的判断用途", trigger: "读取材料", subject_kinds: [], options: [{ key: "keep", title: "留下" }, { key: "drop", title: "忽略" }] }];
+  const seen: Array<Pick<ActionExecutionContext, "project_id" | "audience" | "principal">> = [];
   const behavior = { ask: async (context: PluginStartContext) => (await context.services!.model!.complete(promptCall(instruction, "  原始材料\n"))).text,
     stop: async (_context: PluginStartContext) => {} };
   const definition: PluginDefinition = { manifest: { prompts: declarationsOf([instruction]), plugin_uuid: id, name, summary: "Revision " + version,
     publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: permissions.map(permission => ({ permission, reason: "Home 探针的声明授权" })),
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
-    actions: [state, save, project, ask, serial], action_scenes: scenes,
+    actions: [state, save, project, ask, serial], judgment_uses: uses,
     routes: [{ route_id: "state", method: "GET", path: "/state", permission: read }, { route_id: "save", method: "POST", path: "/save", permission: write },
       { route_id: "project", method: "GET", path: "/project", permission: read }, { route_id: "ask", method: "POST", path: "/ask", permission: "model:invoke" }],
 }, prompt_bodies: bodiesOf([instruction]),
@@ -165,14 +165,13 @@ export function homeProbe(name = "homeprobe", version = "1.0.0", scope: "home" |
       contexts.push(context);
       const stateRoute = bindPluginActionRoute(context, state, () => ({}), "state");
       return { actions: [
-        { ...state, handle(caller) { seen.push({ project_id: caller.project_id, page_context: caller.page_context, audience: caller.audience, principal: caller.principal }); return { value: context.services!.storage!.get("note"), project_id: caller.project_id }; } },
+        { ...state, handle(caller) { seen.push({ project_id: caller.project_id, audience: caller.audience, principal: caller.principal }); return { value: context.services!.storage!.get("note"), project_id: caller.project_id }; } },
         { ...save, async handle(caller, input) { await caller.beforeEffect(); context.services!.storage!.set("note", (input as { text: string }).text); return "stored"; } },
         { ...project, handle: caller => caller.project_id },
         ...[ask, serial].map(action => ({ ...action, handle: () => behavior.ask(context) })),
       ], routes: [{ ...stateRoute, handle(request) { routed.push(request.execution?.project_id ?? null); return stateRoute.handle(request); } },
         bindPluginActionRoute(context, save, request => request.body as { text: string }, "save"),
-        bindPluginActionRoute(context, project, () => ({}), "project"), bindPluginActionRoute(context, ask, () => ({}), "ask")],
-        action_scenes: scenes.map(scene => ({ ...scene, targets: () => [{ binding_id: "original", title: `${name} 原配置位置`, revision: null }], bindings: () => [], bind: () => {}, consume: () => ({}) })) };
+        bindPluginActionRoute(context, project, () => ({}), "project"), bindPluginActionRoute(context, ask, () => ({}), "ask")] };
     },
     async stop(context) {
       let refusal: unknown;
@@ -183,7 +182,7 @@ export function homeProbe(name = "homeprobe", version = "1.0.0", scope: "home" |
       stopped.push(refusal); await behavior.stop(context);
     },
   };
-  return { id, definition, state, save, project, ask, serial, scenes, permissions, contexts, stopped, instruction, behavior, seen, routed };
+  return { id, definition, state, save, project, ask, serial, uses, permissions, contexts, stopped, instruction, behavior, seen, routed };
 }
 
 /**

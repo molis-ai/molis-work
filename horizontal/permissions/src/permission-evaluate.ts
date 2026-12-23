@@ -1,7 +1,7 @@
 import { PERSONAL_SPACE_PROJECT_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
 import {
-  ASSET_MANAGE_PERMISSIONS, ASSISTANT_ON_REQUEST, PERSONAL_CLIENT_PROMPT_KEY, capability as capabilities, editableAssetKindOf, isDirectHuman, isExternalRuntimeClient, permissionScopeKey, permissionSubjectOf, subjectKeyOf,
+  ALL_PLUGINS_SUBJECT_KEY, ASSET_MANAGE_PERMISSIONS, ASSISTANT_ON_REQUEST, PERSONAL_CLIENT_PROMPT_KEY, capability as capabilities, editableAssetKindOf, isDirectHuman, isExternalRuntimeClient, permissionScopeKey, permissionSubjectOf, subjectKeyOf,
   type EffectClass, type PermissionCheckRequest, type PermissionDecision, type PermissionDenyFloor, type PermissionScope, type PermissionScopeKey,
   type PermissionSubject, type UnifiedPermissionService,
 } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -38,6 +38,7 @@ export interface PermissionHost {
 /** A stored row as the evaluation needs it. */
 export interface GrantView {
   readonly grantId: string;
+  readonly mcpIdentity?: string;
   readonly origin: "action_as_grant" | "explicit_grant";
 }
 
@@ -68,6 +69,8 @@ function inScope(request: PermissionCheckRequest): boolean {
 export const spaceSubjectKey = (partitionId: string) => `space:${partitionId}`;
 
 const SERVICE_PREFIX = capabilities.service("");
+/** One item of what the person is working on, as a plugin reads it: an ordinary read, with two switches above its own (`pluginContext`). */
+const CONTEXT_ITEM_PREFIX = `${capabilities.pluginContext}:`;
 
 const ASKS: ReadonlySet<EffectClass> = new Set(["external_send", "destructive"]);
 const HOME_SCOPE_KEY = permissionScopeKey({ kind: "home" });
@@ -282,12 +285,28 @@ export function evaluatePermission(request: PermissionCheckRequest, host: Permis
   // under the plugin: in the space it was installed or enabled in (checked as `own`, below), or in the Home scope for one that reaches this
   // computer itself (`THIS_COMPUTER_SERVICES`), read here for every space; the Home scope is never read for any other. A deny in either, the
   // person turning it off, refuses.
-  const held: { readonly allow?: GrantView; readonly deny?: GrantView } = (THIS_COMPUTER_CAPABILITIES.has(capability) || capability.startsWith("plugin:dir:")) && scopeKey !== HOME_SCOPE_KEY
-    ? grants.find(HOME_SCOPE_KEY, subjectKey, capability) : {};
-  if (own.deny || held.deny) return deny("explicit_deny", "explicit");
+  const homeGrant = scopeKey !== HOME_SCOPE_KEY && (
+    THIS_COMPUTER_CAPABILITIES.has(capability)
+    || capability.startsWith("plugin:dir:")
+    || capability.startsWith(SERVICE_PREFIX)
+  )
+    ? grants.find(HOME_SCOPE_KEY, subjectKey, capability)
+    : {};
+  const held: { readonly allow?: GrantView; readonly deny?: GrantView } =
+    THIS_COMPUTER_CAPABILITIES.has(capability) || capability.startsWith("plugin:dir:")
+      ? homeGrant
+      : { deny: homeGrant.deny };
+  const contextOff = capability.startsWith(CONTEXT_ITEM_PREFIX)
+    && [subjectKey, ALL_PLUGINS_SUBJECT_KEY].some(key => grants.find(HOME_SCOPE_KEY, key, capabilities.pluginContext).deny);
+  if (own.deny || held.deny || contextOff) return deny("explicit_deny", "explicit");
   // A Home-only outside MCP client (project_id: null) has no partition switch; an explicit lasting Home allow enables that action only (`C-09`).
   const homeClientExplicit = request.subject.kind === "mcp_client" && request.scope.kind === "home" && !request.caller.project_id && Boolean(own.allow && !own.deny);
-  if (!host.enabled(request.subject, request.scope, capability) && !clientTurnedOn(request, subjectKey, grants) && !homeClientExplicit) {
+  // A connector or Home-scoped service grant lives in Home. Its calling plugin must still be enabled in the project that started the round (`C-09`).
+  const enabledScope = scopeKey === HOME_SCOPE_KEY && (capability.startsWith("mcp-tool:") || capability.startsWith(SERVICE_PREFIX)) && request.caller.project_id
+    && request.subject.kind === "plugin" && request.caller.principal.kind === "plugin"
+    && request.caller.principal.plugin_uuid === request.subject.pluginUuid
+    ? { kind: "partition", partitionId: request.caller.project_id } as const : request.scope;
+  if (!host.enabled(request.subject, enabledScope, capability) && !clientTurnedOn(request, subjectKey, grants) && !homeClientExplicit) {
     return personalClientAsk(request, subjectKey, grants) ?? deny("C-09", "disabled");
   }
   // Required plugin permissions are a precondition of any action grant (Decision 87 A2 / U-01). A service switch can withdraw a
@@ -307,6 +326,11 @@ export function evaluatePermission(request: PermissionCheckRequest, host: Permis
   const assetEdit = capability.startsWith("asset:edit:"), localAccess = capability.startsWith("local:"), predecessorRead = capability.startsWith("plugin:read-predecessor:"),
     delegationGrant = capability.startsWith("delegation:"), pluginConsent = capability.startsWith("plugin:consent:"),
     pluginDir = capability.startsWith("plugin:dir:"), operateComputer = capability === capabilities.operateComputer;
+  // D-22. Even the person reading settings cannot turn a hint on by reading it.
+  if (capability === capabilities.mcpTrustAnnotations) {
+    return request.subject.kind === "mcp" && own.allow?.mcpIdentity && own.allow.mcpIdentity === request.mcpIdentity
+      ? allowed(own.allow) : deny("explicit_deny", "permission_required");
+  }
   // The person's own act is itself the grant, past the floors and denies above; their external or destructive act needs the press on it that
   // the Host's protected entry signs into the call (`user_action`).
   if (person && !localAccess && !predecessorRead && !delegationGrant && !pluginConsent && !pluginDir && !operateComputer && (!ASKS.has(effect) || caller.user_action !== undefined)) return { verdict: "allow", via: "action_as_grant" };
@@ -315,7 +339,7 @@ export function evaluatePermission(request: PermissionCheckRequest, host: Permis
   // Publishing into a project is the person's act; the Assistant does it only where the person turned it on, working in the personal space.
   if (capability.startsWith(capabilities.spacePush(""))) {
     return own.allow && request.subject.kind === "assistant" && partition === PERSONAL_SPACE_PROJECT_ID && caller.project_id === PERSONAL_SPACE_PROJECT_ID
-      && caller.delegated_by === undefined && caller.scene_binding === undefined ? allowed(own.allow) : deny("explicit_deny", "space_push");
+      && caller.delegated_by === undefined && caller.judgment_use === undefined ? allowed(own.allow) : deny("explicit_deny", "space_push");
   }
   // A file write or delete is answered by its folder first (SUP-03, spec §5.9 item 38, user 12-01): the Host resolves the path to the folder
   // it lies in and asks for `dir:write:<dir_id>` (`local_write` to write, `destructive` to delete or overwrite-move); `resourcePath` is there
@@ -335,10 +359,17 @@ export function evaluatePermission(request: PermissionCheckRequest, host: Permis
     if (once) return { verdict: "allow", grantId: once.grantId, via: "once" };
   }
   // Who may change a Skill, a Character or a judgment rule is the person alone unless a grant says otherwise, or an enabled plugin that holds
-  // the kind's manage permission (user decision 103; step 1 already refused a disabled one, C-09): anyone else is refused, not asked.
+  // the kind's manage permission (user decision 103; step 1 already refused a disabled one, C-09) and has not had that service explicitly
+  // denied in this scope or in the Home: anyone else is refused, not asked.
   if (assetEdit) {
     const kind = editableAssetKindOf(capability), manage = kind && ASSET_MANAGE_PERMISSIONS[kind];
-    if (manage && request.subject.kind === "plugin" && host.holdsPermission(request.subject, request.scope, manage)) return { verdict: "allow", via: "manage_permission" };
+    const manageCapability = manage ? capabilities.service(manage) : undefined;
+    if (manage && manageCapability && request.subject.kind === "plugin"
+      && host.holdsPermission(request.subject, request.scope, manage)
+      && !grants.find(scopeKey, subjectKey, manageCapability).deny
+      && !grants.find(HOME_SCOPE_KEY, subjectKey, manageCapability).deny) {
+      return { verdict: "allow", via: "manage_permission" };
+    }
     // What the person asks the Assistant to do to their own asset (`ASSISTANT_ON_REQUEST`): the asking is the consent, in the space the call
     // comes from only (C-11 refused any other above), and for no other subject.
     if (kind && request.subject.kind === "assistant" && ASSISTANT_ON_REQUEST[kind]?.includes(effect) && sameSpace(request)) return { verdict: "allow", via: "assistant_on_request" };
@@ -365,10 +396,12 @@ export function evaluatePermission(request: PermissionCheckRequest, host: Permis
   const touchesFolder = request.resourcePath !== undefined || capability.startsWith("dir:") || capability.startsWith("exec:");
   if ((effect === "read" || effect === "local_write") && !touchesFolder && defaults) return { verdict: "allow", via: "scope_default" };
   // 4. A command inside a project folder: the efficient workspace lets it through, the cautious tier asks (the tier governs commands only).
+  // Efficient is the default (user 2026-12-21): only the person's stored `cautious` turns it off.
   if (partition !== undefined && touchesFolder && effect === "exec") {
     const tier = grants.find(scopeKey, spaceSubjectKey(partition), capabilities.workspaceAuto);
     // An outside MCP server reads and writes through its own tools, never this machine's project folders by the trust tier.
-    if (tier.allow && !tier.deny && defaults && request.subject.kind !== "mcp") return { verdict: "allow", via: "tier_default" };
+    // The tier's own grant is the answer's source, so an automatic answer records it and stops when the person turns the tier off (105-1a).
+    if (!tier.deny && defaults && request.subject.kind !== "mcp") return { verdict: "allow", ...(tier.allow ? { grantId: tier.allow.grantId } : {}), via: "tier_default" };
   }
   if (effect === "read" && defaults) return { verdict: "allow", via: "scope_default" };
   // 5. External or destructive (C-08), and anything not let through above, asks: "allow, lasting" first.

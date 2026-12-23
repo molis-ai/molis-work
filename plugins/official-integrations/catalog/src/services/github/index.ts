@@ -1,15 +1,16 @@
-import { services } from "../../service-actions.js";
-import { githubAccountReader } from "../../accounts.js";
+import { accountFetch, pluginDefinition } from "../../account-fetch.js";
 import { cliMethods } from "../../cli-methods.js";
-import { researchSource } from "./research-source.js";
-import { connectionGuide, connectionLinks } from "./connection-guide.js";
+import githubActions from "./actions.js";
+import { githubAccountPresentation, githubConnectionGuide, githubConnectionLinks, githubWhoami } from "./provider.js";
+import { researchSource } from "./research-library.js";
 import type {
   IntegrationProviderPort,
+  PluginAccountReader,
+  PluginDefinition,
   PluginManifest,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { IntegrationBinding } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
-import { definePlugin, pollingSource } from "@molis-ai/molis-work-plugin-sdk";
-import { githubAccountPresentation } from "./account-presentation.js";
+import { pollingSource } from "@molis-ai/molis-work-plugin-sdk";
 
 export { createGithubProvider, githubWhoami, type GithubFetch, type GithubWhoamiResult } from "./provider.js";
 export { readResearchLibrary, type ResearchLibraryEntry } from "./research-library.js";
@@ -21,24 +22,21 @@ export const githubIntegrationManifest = {
     publisher_id: "io.adeptify",
   },
   runtime: { scope: "home" },
-  entrypoints: [{ deployment: "local", entrypoint: "./dist/index.js" }],
+  entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
   permissions: [
     { permission: "sources:read_repository", reason: "读取你输入的仓库里的文件，包括本机 Git 有权读取的私有仓库", reason_text: { key: "github.repository.read" } },
     { permission: "network:github.com", reason: "读取 GitHub 账号数据，并执行你确认的外部操作", reason_text: { key: "github.permission.network.reason" } },
     { permission: "secret:github", reason: "使用已安全保存的 GitHub 连接凭据", reason_text: { key: "github.permission.secret.reason" } },
     { permission: "connections:use", reason: "使用你选择的账号读取来源更新，并执行你请求的操作", reason_text: { key: "github.permission.connections.reason" } },
   ],
-  capabilities: {
-    provides: ["connector.driver.github.v1", "signal.adapter.github.v1"],
-  },
   artifacts: { produces: [], consumes: [] },
   ui: { contributions: ["settings.integration.github"], locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "github" } },
-  actions: services.get("github")?.actions.map(action => action.definition),
+  actions: githubActions.actions.map(action => action.definition),
   connection_services: [{
-    guides: connectionGuide,
+    guides: githubConnectionGuide,
     service_id: "github",
-    additional_scopes: services.get("github")?.additional_scopes,
-    scope_upgrade: services.get("github")?.scope_upgrade,
+    additional_scopes: githubActions.additional_scopes,
+    scope_upgrade: githubActions.scope_upgrade,
     mark: { svg_path: "assets/marks/github.svg" },
     title: "GitHub",
     group_id: "code",
@@ -48,13 +46,14 @@ export const githubIntegrationManifest = {
     // R8 catalog data. This service brings in organization work.
     category: "organization",
     project_hints: { git_hosts: ["github.com"], files: [".github/"] },
-    card: { purpose: { key: "github.connection.purpose" } },
+    card: { purpose: { key: "github.connection.purpose" }, does: { things: { key: "github.does.things" }, writes: { key: "github.does.writes" }, watches: { key: "github.does.watches" } } },
     // Two ways to sign in, side by side: the web flow for a client of the person's own, and the device flow for the product's (the person
     // types a code on GitHub's page). Both read the account the same way.
     account_reader: {},
     auth: { methods: [...cliMethods("github"), {
       kind: "oauth", grant: "authorization_code", authorize_url: "https://github.com/login/oauth/authorize",
       token_url: "https://github.com/login/oauth/access_token", scopes: ["notifications", "read:user"], pkce: "S256",
+      note: { key: "github.oauth.note" },
       identity: { url: "{service}/user", account_id: [["identity:/id"]], label: ["identity:/login"] },
     }, {
       kind: "oauth", grant: "device", device_authorization_url: "https://github.com/login/device/code",
@@ -66,7 +65,7 @@ export const githubIntegrationManifest = {
       { label: { key: "common.connector.check-current-account" }, fulfillment: "live" },
     ],
     outbound_note: { key: "github.connection.outbound" },
-    setup_links: connectionLinks,
+    setup_links: githubConnectionLinks,
     origins: ["https://api.github.com"],
     request_credential: { token: "bearer", oauth: "bearer" },
     refresh: "host",
@@ -87,16 +86,20 @@ export const githubIntegrationManifest = {
   ],
 } as const satisfies PluginManifest;
 
+const githubAccountReader: PluginAccountReader = {
+  identity: control => githubWhoami({ token: "host-account", fetchImpl: accountFetch(control) }),
+};
+
 export function createGithubIntegrationPlugin(input: {
   providerFor(binding: IntegrationBinding): IntegrationProviderPort;
   now?: () => Date;
-}) {
+}): PluginDefinition {
   const manifest = githubIntegrationManifest;
-  return definePlugin({
+  return pluginDefinition({
     manifest,
     async start(context) {
       return {
-        actions: services.get("github")?.actions.map(action => action.handler),
+        actions: githubActions.actions.map(action => action.handler),
         accounts: { github: githubAccountReader },
         sources: { "research-library": researchSource(manifest), github: pollingSource({
           manifest, now: input.now,

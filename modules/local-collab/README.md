@@ -4,63 +4,63 @@ Workspace registration: `goal-reorg-f2`.
 
 The desktop Host embeds this module for local discussion, device identity and project continuity. The local server CLI composes the same public entry point.
 
-## 本地启动
+## Local start
 
-使用 Node 24 构建后，在仓库根目录运行：
+After building with Node 24, run this in the repository root:
 
 ```sh
 pnpm build
 node dist/cli/main.js server serve --state /absolute/server-state --config /absolute/projects.json --host-home /absolute/molis-home
 ```
 
-现有桌面 Host 必须已启动。`projects.json` 显式列出允许传输的项目和固定成果版本。当前桌面端尚未接入工作项进展，导出成果时保留空的 `item_ids`，不填写私有数据库路径：
+The existing desktop Host must already be running. `projects.json` explicitly lists the projects and fixed artifact versions that may be transferred. The desktop does not yet connect work item progress, so when exporting artifacts keep `item_ids` empty and do not fill in a private database path:
 
 ```json
 {"projects":[{"id":"EXISTING_PROJECT_ID","title":"项目接续","item_ids":[],"artifacts":[{"version_uuid":"EXISTING_VERSION_UUID"}]}]}
 ```
 
-打开启动时打印的接续页地址。可在 `projects.json` 顶层设置数字 `port`，也可用 `--port` 覆盖；填 0 由系统分配。服务从 `--host-home` 读取宿主当前地址，显式传入的 `--host-url` 优先。使用 state 目录中 `connect.json` 的一次性代码连接第一个设备（10 分钟有效）；文件权限为 0600，代码不写到日志。重新启动会生成新代码。每次启动都以当前 projects.json 为准：移除项目会撤回全部设备成员的该项目访问并作废旧邀请；重新加入只恢复所有者，原成员需重新邀请。后续同用户设备通过“连接另一台设备”配对；项目邀请创建或复用另一位成员，仅授予指定项目权限。
+Open the continuity page address printed at startup. You can set a numeric `port` at the top level of `projects.json`, or override it with `--port`; 0 lets the system assign one. The service reads the Host's current address from `--host-home`, and an explicitly passed `--host-url` takes precedence. Connect the first device with the one-time code in `connect.json` in the state directory (valid for 10 minutes). The file permission is 0600, and the code is not written to logs. A restart generates a new code. Every start follows the current projects.json: removing a project withdraws every device member's access to that project and voids old invitations; adding it back restores only the owner, and the former members must be invited again. Later devices of the same person pair through “Connect another device”. A project invitation creates or reuses another member and grants only the permissions for the named project.
 
-`/im` 是同一服务下的群聊，使用同一成员身份与设备 cookie。不同 state 数据库使用不同 cookie 名，同数据库重启保持名称；浏览器同一域名的多端口不会互相覆盖身份。关闭设备会停止该设备的 SSE，取消仍在等待的跨端请求。项目访问每次读取、操作前和返回前重查，已经发生的事实不会被撤权伪装成未发生。
+`/im` is the group chat under the same service, and it uses the same member identity and device cookie. Different state databases use different cookie names, and the same database keeps its name across restarts. Several ports on the same browser domain do not overwrite each other's identity. Closing a device stops that device's SSE and cancels cross-device requests that are still waiting. Project access is rechecked on every read, before every operation and before every return; a fact that has already happened is not disguised as one that never happened because of a revoke.
 
-## 首次授权与撤回
+## First grant and withdrawal
 
-项目访问和 Host 动作授权是两个必要条件。邀请不暗授 Host 权限。每位成员的 client 是 `runtime:cross-device:<member-id>`，仅使用平台基础接续动作 `CONTINUITY_BASE_ACTIONS`（`artifacts.read`），不在服务核心耦合特定业务插件（BLIND-25）。
+Project access and the Host action grant are both required. An invitation grants no Host permission implicitly. Each member's client is `runtime:cross-device:<member-id>`, and it uses only the platform's base continuity action `CONTINUITY_BASE_ACTIONS` (`artifacts.read`); the service core is not coupled to a specific business plugin (BLIND-25).
 
-网页中撤回项目访问立即阻断接续入口、取消等待请求并关闭事件流。不能把控制令牌发送到手机，或把本机 Host 暴露到公网。
+Withdrawing project access on the web page immediately blocks the continuity entry, cancels waiting requests and closes the event stream. The control token must not be sent to a phone, and this machine's Host must not be exposed to the public internet.
 
-## 接续与资产
+## Continuity and assets
 
-桌面本机仍是事实来源：页面只读取显式选中的固定成果版本，不返回私人历史或 Home，不耦合 Goals 进展调用（BLIND-25）。退出、会话失效或撤权事件会清除页面、代码和待发送内容。已授权下载的资产无法远程收回。首次打开仍需要联网，未提供离线安装的 PWA。
+The local desktop remains the source of truth. The page reads only the fixed artifact versions that were explicitly selected. It returns no private history or Home, and it is not coupled to the Goals progress call (BLIND-25). A sign-out, a session expiry or a revoke event clears the page, the code and anything waiting to be sent. An asset that was downloaded under a grant cannot be taken back remotely. The first open still needs a network, and no PWA with offline install is provided.
 
-## 换设备使用资产
+## Using assets on another device
 
-“保存工作资产”只导出选中的固定 Artifact 内容、来源身份、插件依赖与目标接续摘要。团队邀请前，选中的 Artifact 必须已是 `team_project` 版本；不会把私人版本原地改成共享。引用型内容不导出文件路径或凭据，恢复时保留 unavailable。
+“Save work assets” exports only the selected fixed Artifact content, the source identity, the plugin dependencies and the continuity summary of the target. Before a team invitation, the selected Artifact must already be a `team_project` version; a private version is not changed into a shared one in place. The asset package format is `molis-work-assets` version 2. Each version carries its own body (JSON; a body that is not JSON, such as an image a plugin stores itself, carries its bytes as base64; an imported file's original over 6 MB is carried together with the body), and the digest and size are recorded as they are. A single version over 96 MiB, a version that would take the package past 256 MiB, and a version whose body cannot be read at export time carry no body and record only the reason; the page tells the person about each one. After a restore these versions show as unavailable. File paths and credentials are not exported.
 
 ```sh
 node dist/cli/main.js server restore --bundle /absolute/molis-work-assets.json --destination /absolute/new-molis-home
 node dist/cli/main.js server read-assets --destination /absolute/new-molis-home --project SOURCE_PROJECT_ID
 ```
 
-restore 使用原 Catalog、LocalHost 公开项目数据库与 Artifacts owner，在新 Home 创建正式项目并注册固定成果。原项目标识保留为 `source_project_id`，目标项目采用 Catalog 支持的独立恢复标识；映射在创建前保存，重试继续同一目标项目。可通过该 Home 的正式 Artifact 浏览器继续读取；缺插件时原始正文仍保留。相同版本重复导入不重复注册，内容冲突或摘要不符拒绝。目标只迁移接续摘要（`continuity/<source-project-id>.json`），不重建完整执行历史、权限与完成验收；依旧连接原项目时，可继续操作原目标。第一次恢复失败可能留下空项目容器，可修正后重试。
+restore uses the original Catalog, the LocalHost public project database and the Artifacts owner to create a formal project in the new Home and register the fixed artifacts. Only a version 2 asset package is accepted. Every body is first checked against its recorded digest and size (JSON in its normalized form); if they do not match, the whole package is refused and nothing is created. The Artifacts library stores the bodies itself in the target project (owner `system.artifacts`), the producer is recorded as it was, and nothing is written into the producer's own store. Version numbers are kept, and body ids are computed from the target project and the version, so a retry is the same write; on a failure, bodies that were put in but have no row pointing at them are released. The original project id is kept as `source_project_id`, and the target project uses an independent restore id that the Catalog supports. The mapping is saved before creation, and a retry continues with the same target project. You can keep reading through that Home's formal Artifact browser. When a plugin is missing, the original body is still kept and becomes readable once the plugin is installed. Importing the same version again does not register it again, and a content conflict or a digest mismatch is refused. The reminders printed by the command line are in the language of the target Home. The target moves only the continuity summary (`continuity/<source-project-id>.json`); it does not rebuild the full execution history, permissions or completed acceptance. While it is still connected to the original project, the original goal can still be operated. A first restore that fails may leave an empty project container, and you can fix the problem and retry.
 
-## 局域网手机
+## Phone on the local network
 
-默认只绑定数字 loopback。实际手机须使用同一受信任网络的显式 HTTPS 入口：
+By default it binds only the numeric loopback. A real phone must use an explicit HTTPS entry on the same trusted network:
 
 ```sh
 node dist/cli/main.js server serve --state /absolute/server-state --config /absolute/projects.json --host-home /absolute/molis-home --hostname LAN_ADDRESS --port PORT --origin https://LAN_ADDRESS:PORT --cert /absolute/cert.pem --key /absolute/key.pem
 ```
 
-证书必须由设备信任，工具不会绕过证书警告。没有购买服务、公开部署或接入私人账号。本轮浏览器与窄屏验证不等于真机手机验收。
+The certificate must be trusted by the device, and the tool does not bypass certificate warnings. No service was bought, nothing was deployed publicly and no private account was connected. This turn's browser and narrow-screen checks are not a real phone acceptance.
 
-## 嵌入已有桌面
+## Embedding in an existing desktop
 
-`createServerRequestHandler(options, getOrigin)` 与 `startServer(options)` 共用保护逻辑。桌面 owner 仅对 `/im*`、`/continuity*` 路由挂载 handler，传入经过 Host 校验的真实 origin。`Identity`、`ServerEvents`、`ContinuityService` 与 `createImDomain` 使用同一个 `openServerDatabase`。`ActionFactory` 由可信 adapter 注入稳定成员身份、精确 action refs、权限重查与取消信号；浏览器不提供 actor/grant。
+`createServerRequestHandler(options, getOrigin)` and `startServer(options)` share the protection logic. The desktop owner mounts the handler only on the `/im*` and `/continuity*` routes and passes in the real origin that the Host verified. `createLocalCollabService` encapsulates the SQLite connection (internal `openServerDatabase`) and composes `Identity`, `ServerEvents`, `ContinuityService`, `createImDomain`, `transaction()`, and `serverOptions()`. `ActionFactory` is injected by a trusted adapter with a stable member identity, exact action refs, permission rechecks and a cancel signal; the browser provides no actor/grant.
 
-`ServerEvents.append` 在领域事务内写事件；事务成功后 `notify()`。SSE 发 `ready`/`change`/`revoked`，支持 Last-Event-ID，关闭服务时调用 `events.close()`。该事件流是刷新提示，项目读取结果仍来自业务 owner。
+`ServerEvents.append` writes the event inside the domain transaction, and `notify()` runs after the transaction succeeds. SSE sends `ready`/`change`/`revoked`, supports Last-Event-ID, and calls `events.close()` when the service closes. This event stream is a refresh hint; project read results still come from the business owner.
 
-## 验证
+## Verification
 
 ```sh
 node --import tsx --test tests/cross-device-continuity.test.ts tests/cross-device-http.test.ts
@@ -69,24 +69,24 @@ node --import tsx --test tests/cross-device-client.test.ts tests/cross-device-la
 node --import tsx modules/local-collab/tooling/continuity-demo.mts /tmp/molis-continuity-isolated-qa
 ```
 
-QA 工具只写系统临时目录中的专用子目录；启动前核对真实祖先路径，拒绝真实 Home 和指向临时目录以外的链接。该 QA 进程固定使用临时 Home 的文件密钥，不读取用户钥匙串或沿用环境中的加密键。先构建公开包，再运行上面的命令；可追加 `--port 0` 使用空闲端口。工具从公开 owner 入口创建/读取成员，按当前来源、标题和媒体类型注册固定成果，重启复用原成员与业务事实。`lose-next-response` 文件只由该工具读取，用于在真实进展已提交后丢弃响应；原键重试先核回执，不另写一条进展。该故障入口不存在于产品 HTTP。`tests/cross-device-launcher.test.ts` 的 W2-18-CONTINUITY-QA-01 实际启动这条命令并核重试、重启；验证状态与交接见 `specs/archive/bp-delivery-parallel/work-items/cross-device-team/verification.md`。
+The QA tool writes only to a dedicated subdirectory of the system temp directory. Before it starts it checks the real ancestor path, and it refuses the real Home and links that point outside the temp directory. The QA process always uses the temp Home's file key; it does not read the person's keychain or reuse an encryption key from the environment. Build the public packages first, then run the commands above; you can add `--port 0` to use a free port. The tool creates and reads members through the public owner entry, registers fixed artifacts by the current source, title and media type, and reuses the original members and business facts after a restart. The `lose-next-response` file is read only by this tool, to drop a response after the real progress has been committed. A retry with the original key checks the receipt first and does not write another progress entry. This fault entry does not exist in the product HTTP. W2-18-CONTINUITY-QA-01 in `tests/cross-device-launcher.test.ts` actually starts this command and checks the retry and the restart. For the verification status and handoff see `specs/archive/bp-delivery-parallel/work-items/cross-device-team/verification.md`.
 
-## 开发要求
+## Development requirements
 
-- 负责：共享的身份、设备、项目访问、HTTP/SSE 与接续回执，以及群聊（IM）领域（`src/im`）。它是在用、还会迭代的业务功能，按 Module 规则检查，不算平台包（2026-10-08 决定第 4 项）。
-- 不负责：Goal 或 Artifact 事实、模型执行、独立的 App 启动器。
-- 错误由 `im` 归属：设备身份、接续与传输分别使用 `im.identity.*`、`im.continuity.*`、`im.server.*`，群聊保留 `im.*`。来自 Goals 或 Host 的拒绝保留原提供方的错误码；历史持久码按防腐维护八一次性处理，不在读取时改写。
-- 公开入口：`@molis-ai/molis-work-module-local-collab`（`src/index.ts`，经 `dist` 导出，不深入 `src/` 导入）；合同 `@molis-ai/molis-work-contracts/platform/app-host`。
-- 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-storage`、`@molis-ai/molis-work-plugin-sdk`（共同错误的 HTTP 出口）。方向：Module 只依赖合同与平台包，不依赖 Horizontal Service、App 或 Plugin（[包边界规则](../../docs/system/PACKAGE-BOUNDARIES.md)第 1、2 节）。
-- 不变量：
-  - 项目访问在每次读取、操作前和返回前重查；已经发生的事实不会因撤权被伪装成未发生。
-  - 控制令牌不发到手机，也不把本机 Host 暴露到公网；令牌文件权限 0600，不写日志。
-  - 页面按字段投影选中的目标，不返回完整约定、私人历史或 Home。
-  - 手机只能记录进展、下一步和接手人，不提交用户决定、不启动 Agent、不自动完成 Goal；最终幂等归 Goal 业务事务。
-  - 私人版本不原地改成共享；邀请前被选中的 Artifact 必须已是 `team_project` 版本。
-  - `mw_*`、`im_*` 表只由本包读写：宿主的 IM 挂载（`apps/local-host/src/im-server.ts`）与 `apps/server` 启动器用 `Identity`、`ContinuityService` 的方法（`roleOf`、`hasMember`、`memberAccess`、`projectOwner`、`closeProjectsExcept`），不写 SQL（`scripts/gates/table-owners.mjs`）。
-  - 讨论消息的有序对象引用和原消息一同提交。引用或转发依原消息关系读取；普通消息响应不投影对象引用。项目对象的受保护读取与发送由工作台 Host 同时复核本人会话、IM 项目主人和当前可访问群，消息事实仍由本包保存与读取。
-  - Home 讨论库 `{home}/server/server.sqlite` 是当前基线 v1，属于用户内容，由 `homeStores()` 登记（[HOME-DATA](../../docs/system/HOME-DATA.md)）。普通卸载保留，明确 purge 才清；路径、版本与清除规则改变时同步登记和发布 CHECKLIST。邀请仅存 SHA-256，回执不含 token/path/url；安全 GET 不生成或更换。显式生成/更换与重放都先检查当前 owner，较旧回执不会重新激活旧令牌。开发前阶段旧 Home 直接清空重建当前库，不运行迁移或转换工具。
-- 运行前构建：`pnpm --filter @molis-ai/molis-work-module-local-collab run build`；若改过源码或共享依赖，先在仓库根目录运行 `pnpm build`。
-- 改动后必跑：`node scripts/run-tests.mjs tests/cross-device-continuity.test.ts tests/cross-device-http.test.ts tests/cross-device-launcher.test.ts tests/im-domain.test.ts tests/im-local-project.test.ts tests/server-database-baseline.test.ts tests/security-invariants-im-invites.test.ts`
-- 相关手册：[docs/platform/STORAGE-AND-EXCHANGE.md](../../docs/platform/STORAGE-AND-EXCHANGE.md)；通用要求见 [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../docs/system/DEVELOPMENT-REQUIREMENTS.md)。
+- Owns: the shared identity, devices, project access, HTTP/SSE and continuity receipts, and the group chat (IM) domain (`src/im`). It is a business feature in use that will keep iterating, so it is checked by the Module rules and does not count as a platform package (decision item 4 of 2026-10-08).
+- Does not own: Goal or Artifact facts, model execution, a standalone App launcher.
+- Errors belong to `im`: device identity, continuity and transport use `im.identity.*`, `im.continuity.*` and `im.server.*` respectively, and the group chat keeps `im.*`. A refusal that comes from Goals or the Host keeps the original provider's error code. Historical persisted codes were handled once in anti-corruption maintenance 8 and are not rewritten on read.
+- Public entry: `@molis-ai/molis-work-module-local-collab` (`src/index.ts`, exported through `dist`; do not import into `src/`); contract `@molis-ai/molis-work-contracts/platform/app-host`.
+- Depends on: `@molis-ai/molis-work-contracts`, `@molis-ai/molis-work-storage`, `@molis-ai/molis-work-plugin-sdk` (the HTTP exit of the shared errors). Direction: a Module depends only on contracts and platform packages, not on horizontal services, Apps or plugins ([package boundary rules](../../docs/system/PACKAGE-BOUNDARIES.md) sections 1 and 2).
+- Invariants:
+  - Project access is rechecked on every read, before every operation and before every return. A fact that has already happened is not disguised as one that never happened because of a revoke.
+  - The control token is not sent to a phone, and this machine's Host is not exposed to the public internet. The token file permission is 0600, and it is not written to logs.
+  - The page projects the selected goal field by field and returns no full agreement, no private history and no Home.
+  - A phone can only record progress, the next step and the person taking over. It submits no user decision, starts no Agent and completes no Goal automatically. Final idempotency belongs to the Goal's business transaction.
+  - A private version is not changed into a shared one in place; the Artifact selected before an invitation must already be a `team_project` version.
+  - The `mw_*` and `im_*` tables are read and written only by this package. The Host's IM mount (`apps/local-host/src/im-server.ts`) and the `apps/desktop/src/server.ts` launcher use `createLocalCollabService` and the methods of `Identity` and `ContinuityService` (`roleOf`, `hasMember`, `memberAccess`, `projectOwner`, `closeProjectsExcept`) and write no SQL (`scripts/gates/table-owners.mjs`).
+  - The ordered object references of a discussion message are committed together with the original message. A reference or a forward reads along the relation of the original message. An ordinary message response does not project object references. For the protected read and send of project objects, the workbench Host rechecks together the person's session, the IM project owner and the group that is currently accessible. The message facts are still stored and read by this package.
+  - The Home discussion database `{home}/server/server.sqlite` is the current baseline v1. It is the person's content and is registered by `homeStores()` ([HOME-DATA](../../docs/system/HOME-DATA.md)). An ordinary uninstall keeps it, and only an explicit purge clears it. When the path, version or clearing rules change, update the registration and the release CHECKLIST together. An invitation stores only SHA-256, and the receipt contains no token/path/url. A safe GET does not generate or replace one. An explicit generate/replace and a replay both check the current owner first, and an older receipt does not reactivate an old token. Before 1.0 an old Home is simply wiped and the current database is rebuilt, and no migration or conversion tool runs.
+- Build before running: `pnpm --filter @molis-ai/molis-work-module-local-collab run build`; if you changed the source or a shared dependency, run `pnpm build` in the repository root first.
+- Run after a change: `node scripts/run-tests.mjs tests/cross-device-continuity.test.ts tests/cross-device-http.test.ts tests/cross-device-launcher.test.ts tests/im-domain.test.ts tests/im-local-project.test.ts tests/server-database-baseline.test.ts tests/security-invariants-im-invites.test.ts`
+- Related handbooks: [docs/platform/STORAGE-AND-EXCHANGE.md](../../docs/platform/STORAGE-AND-EXCHANGE.md); for the general requirements see [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../docs/system/DEVELOPMENT-REQUIREMENTS.md).

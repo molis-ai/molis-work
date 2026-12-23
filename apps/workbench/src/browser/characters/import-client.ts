@@ -1,16 +1,86 @@
+import type { UiTerminalEvent, UiTerminalView } from "@molis-ai/molis-work-contracts/platform/ui";
 import {
-  el, messageOf,
-  type CharacterRecord, type CharacterRequest, type ImportSnapshot, type Part,
+  el,
+  type CharacterRecord,
+  type CharacterRequest,
+  type ImportSnapshot,
+  type Part,
+  type SnapshotFile,
   type SnapshotSkill,
 } from "./common.js";
-import { detail, diff, filePreview, files } from "./import-files.js";
 
-const uiText = globalThis.t;
+/* ───────── Snapshot file previews & diff ───────── */
+
+type FileOwner = { candidate_id: string } | { character_id: string };
+interface FileResult { encoding: string; content: string; bytes: number }
+
+function detailBlock(title: string, content: string): HTMLDetailsElement {
+  const box = el("details");
+  box.append(el("summary", title), el("pre", content));
+  return box;
+}
+
+function filePreview(request: CharacterRequest, file: SnapshotFile, skill: SnapshotSkill, owner: FileOwner): HTMLDetailsElement {
+  const uiText = globalThis.t;
+  const box = detailBlock(uiText.text("workbench.characters.attachment-size", { path: file.path, bytes: file.bytes ?? 0 }), uiText.text("workbench.characters.read-file"));
+  let loaded = false;
+  box.addEventListener("toggle", async () => {
+    const pre = box.querySelector("pre");
+    if (!box.open || loaded || !pre) return;
+    loaded = true;
+    pre.textContent = uiText.text("workbench.characters.loading");
+    try {
+      const path = "candidate_id" in owner ? "/imports/file" : "/originals/" + encodeURIComponent(owner.character_id) + "/file";
+      const result = await request<FileResult>("POST", path, { ...owner, skill_id: skill.id, path: file.path });
+      pre.translate = result.encoding !== "utf8";
+      pre.textContent = result.encoding === "utf8" ? result.content : uiText.text("workbench.characters.binary-kept", { bytes: result.bytes });
+    } catch (error) {
+      molisWorkRequest.show(pre, error, uiText.text("workbench.characters.request-failed"));
+      loaded = false;
+    }
+  });
+  return box;
+}
+
+function appendSnapshotFiles(request: CharacterRequest, target: HTMLElement, snapshot: ImportSnapshot, owner: FileOwner): void {
+  const uiText = globalThis.t;
+  for (const rule of snapshot.rules) {
+    target.append(detailBlock(
+      uiText.text(rule.scope === "project"
+        ? (rule.condition ? "workbench.characters.conditional-project" : "workbench.characters.project-path")
+        : (rule.condition ? "workbench.characters.conditional-global" : "workbench.characters.global-path"), { path: rule.path }),
+      rule.content,
+    ));
+  }
+  for (const skill of snapshot.skills) {
+    const box = el("details");
+    box.append(el("summary", uiText.text(skill.compatibility === "portable" ? "workbench.characters.portable-file-count" : "workbench.characters.native-file-count", { name: skill.name, count: skill.files.length })));
+    for (const file of skill.files) box.append(filePreview(request, file, skill, owner));
+    target.append(box);
+  }
+}
+
+function snapshotDiff(before: ImportSnapshot | undefined, after: ImportSnapshot): string {
+  if (!before) return "";
+  const rows = (snapshot: ImportSnapshot): Map<string, string> => new Map<string, string>([
+    ...snapshot.rules.map((rule): [string, string] => ["rule:" + rule.path, rule.content]),
+    ...snapshot.skills.map((skill): [string, string] => ["skill:" + skill.path, JSON.stringify(skill.files)]),
+  ]);
+  const a = rows(before), b = rows(after);
+  let added = 0, changed = 0, removed = 0;
+  for (const [name, value] of b) {
+    if (!a.has(name)) added++;
+    else if (a.get(name) !== value) changed++;
+  }
+  for (const name of a.keys()) if (!b.has(name)) removed++;
+  return globalThis.t.text("workbench.characters.source-changes", { added, changed, removed });
+}
+
+/* ───────── Import & native run dialogs ───────── */
 
 /** What the Character page lends the import and run dialogs. */
 export interface ImportHost {
   q: Part;
-  /** What the page calls each import source, as the host rendered it. */
   runtimeNames: Record<string, string>;
   request: CharacterRequest;
   current: () => CharacterRecord | undefined;
@@ -20,17 +90,16 @@ export interface ImportHost {
   save: () => Promise<CharacterRecord | null>;
   dirty: () => boolean;
   note: (text: string) => void;
+  failure: (error: unknown) => void;
 }
 
 export interface ImportClient {
   render(record: CharacterRecord | null): void;
-  /** Opens the import dialog: a new import, or `update` to check the open original's source again. */
   open(update: boolean): void;
 }
 
 interface Candidate { candidate_id: string; label: string; executable: string | null; snapshot: ImportSnapshot; warnings: string[] }
 interface Selection { rule_paths: string[]; skill_ids: string[] }
-/** A native run as Characters records it (`characters.runs@1`): no terminal output is kept, the terminal shows it while the process runs. */
 interface RunRecord { run_id: string; panel_id: string; created_at: string; character_id: string; status: "starting" | "dispatched" | "failed"; status_message: string | null }
 interface Execution { workspaces: Array<{ workspace_id: string; canonical_path: string }>; notice: string; executable: boolean }
 
@@ -38,13 +107,13 @@ function skillChoice(skill: SnapshotSkill): HTMLLabelElement {
   const label = el("label"), check = el("input");
   label.className = "mw-check-row"; check.type = "checkbox"; check.className = "mw-check";
   check.value = skill.id; check.disabled = skill.compatibility !== "portable";
-  label.append(check, el("span", check.disabled ? uiText.text("workbench.characters.skill-needs-native", { name: skill.name }) : skill.name));
+  label.append(check, el("span", check.disabled ? globalThis.t.text("workbench.characters.skill-needs-native", { name: skill.name }) : skill.name));
   return label;
 }
 
 function warningsOf(warnings: string[]): HTMLDetailsElement {
   const box = el("details");
-  box.append(el("summary", uiText.text("workbench.characters.scan-notes", { count: warnings.length })));
+  box.append(el("summary", globalThis.t.text("workbench.characters.scan-notes", { count: warnings.length })));
   for (const warning of warnings) box.append(el("p", warning));
   return box;
 }
@@ -89,7 +158,7 @@ class ImportView {
   private count(): void {
     const confirm = this.q<HTMLButtonElement>("import-confirm"), { rule_paths, skill_ids } = this.selection;
     confirm.disabled = this.pending || !this.candidate || !(rule_paths.length + skill_ids.length);
-    confirm.textContent = uiText.text(this.editing ? "workbench.characters.update-counts" : "workbench.characters.import-counts", { rules: rule_paths.length, skills: skill_ids.length });
+    confirm.textContent = globalThis.t.text(this.editing ? "workbench.characters.update-counts" : "workbench.characters.import-counts", { rules: rule_paths.length, skills: skill_ids.length });
   }
 
   private addRow(name: string, path: string, kind: keyof Selection, key: string, description: string, body: HTMLElement): void {
@@ -105,6 +174,7 @@ class ImportView {
   }
 
   private selectionButtons(snapshot: ImportSnapshot): HTMLElement {
+    const uiText = globalThis.t;
     const actions = el("div", undefined, "characters-actions");
     const choices: Array<[string, boolean]> = [[uiText.text("workbench.characters.select-all"), false], [uiText.text("workbench.characters.select-portable"), true]];
     for (const [label, onlyPortable] of choices) {
@@ -120,16 +190,16 @@ class ImportView {
   }
 
   private renderPreview(): void {
-    const { preview, candidate } = this;
+    const uiText = globalThis.t, { preview, candidate } = this;
     preview.replaceChildren();
     if (!candidate) { this.count(); return; }
     const snapshot = candidate.snapshot;
     preview.append(el("h3", candidate.label), el("p", uiText.text(candidate.executable ? "workbench.characters.found-cli" : "workbench.characters.config-no-cli", { path: snapshot.config_root }), "characters-hint"));
     if (candidate.warnings.length) preview.append(warningsOf(candidate.warnings));
-    if (this.editing) preview.append(el("p", diff(this.editing.import_snapshot, snapshot), "characters-hint"));
+    if (this.editing) preview.append(el("p", snapshotDiff(this.editing.import_snapshot, snapshot), "characters-hint"));
     preview.append(this.selectionButtons(snapshot));
     for (const rule of snapshot.rules) {
-      this.addRow(uiText.text(rule.scope === "project" ? "workbench.characters.project-rule" : "workbench.characters.global-rule", { name: rule.path.split("/").pop() ?? rule.path }), rule.path, "rule_paths", rule.path, rule.condition || uiText.text("workbench.characters.always-applies"), detail(uiText.text("workbench.characters.full-read"), rule.content));
+      this.addRow(uiText.text(rule.scope === "project" ? "workbench.characters.project-rule" : "workbench.characters.global-rule", { name: rule.path.split("/").pop() ?? rule.path }), rule.path, "rule_paths", rule.path, rule.condition || uiText.text("workbench.characters.always-applies"), detailBlock(uiText.text("workbench.characters.full-read"), rule.content));
     }
     for (const skill of snapshot.skills) {
       const body = el("details");
@@ -154,32 +224,26 @@ class ImportView {
   }
 
   private sourceButton(item: Candidate): HTMLButtonElement {
-    const button = el("button", uiText.text("workbench.characters.candidate-counts", { name: item.label, rules: item.snapshot.rules.length, skills: item.snapshot.skills.length }), "mw-btn mw-btn--secondary");
+    const button = el("button", globalThis.t.text("workbench.characters.candidate-counts", { name: item.label, rules: item.snapshot.rules.length, skills: item.snapshot.skills.length }), "mw-btn mw-btn--secondary");
     button.type = "button"; button.dataset.id = item.candidate_id; button.onclick = () => this.choose(item);
     return button;
   }
 
-  private async discover(): Promise<Candidate[]> {
-    const { q } = this;
-    const runtime = q<HTMLSelectElement>("import-runtime").value, config = q<HTMLInputElement>("import-config").value.trim(), project = q<HTMLInputElement>("import-project").value.trim();
-    if (config && !runtime) throw new Error(uiText.text("workbench.characters.choose-before-config"));
-    const result = await this.host.request<{ candidates: Candidate[] }>("POST", "/imports/discover",
-      { ...(runtime ? { runtime_id: runtime } : {}), ...(config ? { config_root: config } : {}), ...(project ? { project_root: project } : {}) });
-    return result.candidates;
-  }
-
   private async scan(): Promise<void> {
     if (this.pending) return;
-    const { q } = this;
+    const uiText = globalThis.t, { q } = this;
     this.pending = true; this.candidate = null; this.preview.replaceChildren(); q("sources").replaceChildren();
     q("import-notice").textContent = uiText.text("workbench.characters.scanning"); q<HTMLButtonElement>("scan").disabled = true; this.count();
     try {
-      const candidates = await this.discover();
+      const runtime = q<HTMLSelectElement>("import-runtime").value, config = q<HTMLInputElement>("import-config").value.trim(), project = q<HTMLInputElement>("import-project").value.trim();
+      if (config && !runtime) throw new Error(uiText.text("workbench.characters.choose-before-config"));
+      const { candidates } = await this.host.request<{ candidates: Candidate[] }>("POST", "/imports/discover",
+        { ...(runtime ? { runtime_id: runtime } : {}), ...(config ? { config_root: config } : {}), ...(project ? { project_root: project } : {}) });
       for (const item of candidates) q("sources").append(this.sourceButton(item));
       if (candidates.length) this.choose(candidates[0]);
       q("import-notice").textContent = candidates.length ? uiText.text("workbench.characters.import-originals") : uiText.text("workbench.characters.nothing-importable");
     } catch (error) {
-      q("import-notice").textContent = messageOf(error);
+      molisWorkRequest.show(q("import-notice"), error, uiText.text("workbench.characters.request-failed"));
     } finally {
       this.pending = false; q<HTMLButtonElement>("scan").disabled = false; this.count();
     }
@@ -187,7 +251,7 @@ class ImportView {
 
   open(update: boolean): void {
     const { host, q } = this;
-    if (host.dirty()) { host.note(uiText.text("workbench.characters.save-before-rescan")); return; }
+    if (host.dirty()) { host.note(globalThis.t.text("workbench.characters.save-before-rescan")); return; }
     this.editing = update ? (structuredClone(host.current()) ?? null) : null;
     const source = this.editing?.import_snapshot;
     q<HTMLSelectElement>("import-runtime").value = source?.runtime_id || "";
@@ -197,7 +261,7 @@ class ImportView {
   }
 
   private async importSelected(): Promise<void> {
-    const { host, q, candidate } = this;
+    const uiText = globalThis.t, { host, q, candidate } = this;
     if (this.pending || !candidate) return;
     this.pending = true; this.count();
     try {
@@ -206,21 +270,17 @@ class ImportView {
       this.dialog.close(); await host.load(); host.select(result.character.character_id);
       host.note(result.replayed ? uiText.text("workbench.characters.already-imported") : uiText.text("workbench.characters.character-saved"));
     } catch (error) {
-      q("import-notice").textContent = messageOf(error);
+      molisWorkRequest.show(q("import-notice"), error, uiText.text("workbench.characters.request-failed"));
     } finally {
       this.pending = false; this.count();
     }
   }
 
-  private showRun(item: RunRecord): void {
-    const { q } = this;
-    q("native-section").hidden = false;
-    window.dispatchEvent(new CustomEvent("molis-work:character-terminal", { detail: { panelId: item.panel_id, attachOnly: true } }));
-  }
-
   private runButton(item: RunRecord): HTMLButtonElement {
+    const uiText = globalThis.t;
     const button = el("button", uiText.text(item.status === "failed" ? "workbench.characters.native-failed-at" : "workbench.characters.native-run-at", { date: { kind: "date", at: item.created_at, style: "datetime-with-seconds" } }), "mw-btn mw-btn--ghost");
-    button.type = "button"; button.title = uiText.text("workbench.characters.view-terminal") + (item.status_message ? " · " + item.status_message : ""); button.onclick = () => this.showRun(item);
+    button.type = "button"; button.title = uiText.text("workbench.characters.view-terminal") + (item.status_message ? " · " + item.status_message : "");
+    button.onclick = () => { this.q("native-section").hidden = false; window.dispatchEvent(new CustomEvent("molis-work:character-terminal", { detail: { panelId: item.panel_id, attachOnly: true } })); };
     return button;
   }
 
@@ -232,9 +292,7 @@ class ImportView {
       const target = q("native-runs");
       target.replaceChildren(); q("native-section").hidden = !result.runs.length;
       for (const item of result.runs) target.append(this.runButton(item));
-    } catch (error) {
-      host.note(messageOf(error));
-    }
+    } catch (error) { host.failure(error); }
   }
 
   render(record: CharacterRecord | null): void {
@@ -246,37 +304,16 @@ class ImportView {
     const snapshot = record?.import_snapshot;
     q("source-detail").hidden = !snapshot;
     if (record && snapshot) {
-      q("source-summary").textContent = uiText.text("workbench.characters.snapshot-summary", { name: this.host.runtimeNames[snapshot.runtime_id], rules: snapshot.rules.length, skills: snapshot.skills.length, date: { kind: "date", at: snapshot.captured_at, style: "datetime-with-seconds" } });
+      q("source-summary").textContent = globalThis.t.text("workbench.characters.snapshot-summary", { name: this.host.runtimeNames[snapshot.runtime_id], rules: snapshot.rules.length, skills: snapshot.skills.length, date: { kind: "date", at: snapshot.captured_at, style: "datetime-with-seconds" } });
       q("source-files").replaceChildren();
-      files(this.host.request, q("source-files"), snapshot, { character_id: record.character_id });
+      appendSnapshotFiles(this.host.request, q("source-files"), snapshot, { character_id: record.character_id });
     }
     if (record) void this.loadRuns(record.character_id);
     else { this.runTicket++; q("native-section").hidden = true; }
   }
 
-  private fillRunDialog(content: CharacterRecord, execution: Execution): void {
-    const { q } = this;
-    q("run-title").textContent = content.title;
-    const workspaces = q<HTMLSelectElement>("run-workspace");
-    workspaces.replaceChildren();
-    for (const item of execution.workspaces) {
-      const option = el("option", item.canonical_path);
-      option.value = item.workspace_id; workspaces.append(option);
-    }
-    const snapshot = content.import_snapshot;
-    q("native-name").textContent = snapshot ? uiText.text("workbench.characters.local-engine", { name: this.host.runtimeNames[snapshot.runtime_id] }) : uiText.text("workbench.characters.local-agent");
-    q("native-notice").textContent = execution.notice + (execution.executable ? "" : " " + uiText.text("workbench.characters.no-cli"));
-    const incompatible = (snapshot?.skills || []).filter(s => s.compatibility !== "portable");
-    q("internal-status").textContent = uiText.text("workbench.characters.choose-run-skills") + (incompatible.length ? " " + uiText.text("workbench.characters.skills-require-native", { count: incompatible.length }) : "");
-    q("run-skills").replaceChildren();
-    for (const skill of snapshot?.skills || []) q("run-skills").append(skillChoice(skill));
-    q<HTMLButtonElement>("run-internal").disabled = false;
-    q<HTMLButtonElement>("run-native").disabled = !execution.executable || !execution.workspaces.length;
-    q("run-notice").textContent = execution.workspaces.length ? "" : uiText.text("workbench.characters.no-working-directory");
-  }
-
   private async prepareRun(): Promise<void> {
-    const { host } = this;
+    const uiText = globalThis.t, { host, q } = this;
     const active = host.current();
     if (active?.state !== "active") throw new Error(uiText.text("workbench.characters.must-enable"));
     const record = host.dirty() ? await host.save() : active;
@@ -285,22 +322,35 @@ class ImportView {
     const execution = await host.request<Execution>("POST", "/execution", { character_id: record.character_id });
     this.execution = execution;
     await host.load();
-    this.fillRunDialog(record, execution);
+    q("run-title").textContent = record.title;
+    const workspaces = q<HTMLSelectElement>("run-workspace");
+    workspaces.replaceChildren();
+    for (const item of execution.workspaces) { const option = el("option", item.canonical_path); option.value = item.workspace_id; workspaces.append(option); }
+    const snapshot = record.import_snapshot;
+    q("native-name").textContent = snapshot ? uiText.text("workbench.characters.local-engine", { name: host.runtimeNames[snapshot.runtime_id] }) : uiText.text("workbench.characters.local-agent");
+    q("native-notice").textContent = execution.notice + (execution.executable ? "" : " " + uiText.text("workbench.characters.no-cli"));
+    const incompatible = (snapshot?.skills || []).filter(s => s.compatibility !== "portable");
+    q("internal-status").textContent = uiText.text("workbench.characters.choose-run-skills") + (incompatible.length ? " " + uiText.text("workbench.characters.skills-require-native", { count: incompatible.length }) : "");
+    q("run-skills").replaceChildren();
+    for (const skill of snapshot?.skills || []) q("run-skills").append(skillChoice(skill));
+    q<HTMLButtonElement>("run-internal").disabled = false;
+    q<HTMLButtonElement>("run-native").disabled = !execution.executable || !execution.workspaces.length;
+    q("run-notice").textContent = execution.workspaces.length ? "" : uiText.text("workbench.characters.no-working-directory");
     this.runDialog.showModal();
   }
 
   private runInternal(): void {
     const { q } = this;
-    // A run opens in a surface that says it takes Character runs (M6), whichever plugin it belongs to.
-    if (!document.querySelector("[data-character-run-target]")) { q("run-notice").textContent = uiText.text("workbench.characters.no-run-target"); return; }
+    if (!document.querySelector("[data-character-run-target]")) { q("run-notice").textContent = globalThis.t.text("workbench.characters.no-run-target"); return; }
     const skillIds = [...q("run-skills").querySelectorAll<HTMLInputElement>("input:checked")].map(input => input.value);
-    window.dispatchEvent(new CustomEvent("molis-work:character-run-open", { detail: { character_id: this.runContent?.character_id, title: this.runContent?.title,
-      task: q<HTMLTextAreaElement>("run-task").value, workspace_id: q<HTMLSelectElement>("run-workspace").value, skill_ids: skillIds } }));
+    window.dispatchEvent(new CustomEvent("molis-work:character-run-open", {
+      detail: { character_id: this.runContent?.character_id, title: this.runContent?.title, task: q<HTMLTextAreaElement>("run-task").value, workspace_id: q<HTMLSelectElement>("run-workspace").value, skill_ids: skillIds },
+    }));
     this.runDialog.close();
   }
 
   private async runNative(): Promise<void> {
-    const { host, q } = this;
+    const uiText = globalThis.t, { host, q } = this;
     if (this.pending || !this.execution?.executable) return;
     if (!q<HTMLTextAreaElement>("run-task").value.trim()) { q("run-notice").textContent = uiText.text("workbench.characters.must-enter-task"); return; }
     this.pending = true; q<HTMLButtonElement>("run-native").disabled = true; this.requestId = this.requestId || crypto.randomUUID();
@@ -313,19 +363,110 @@ class ImportView {
       const record = host.current();
       if (record) await this.loadRuns(record.character_id);
       const busy = result.folder_busy;
-      // The platform's sentence that a plugin's approved operation is changing this folder, with that plugin's own name in it (batch 109-2 B4).
       host.note(busy ? globalThis.say.text("literal" in busy.text ? busy.text : { ...busy.text, args: [{ name: "plugin", kind: "text", text: globalThis.say.text(busy.plugin_text) }] }) : uiText.text("workbench.characters.run-in-terminal"));
       this.requestId = null;
     } catch (error) {
-      q("run-notice").textContent = messageOf(error);
+      molisWorkRequest.show(q("run-notice"), error, uiText.text("workbench.characters.request-failed"));
     } finally {
       this.pending = false; q<HTMLButtonElement>("run-native").disabled = !this.execution?.executable;
     }
   }
 }
 
-/** The import and run dialogs of the Character page: the host lends what the page already has. */
 export function characterImportClient(host: ImportHost): ImportClient {
   const view = new ImportView(host);
   return { render: record => view.render(record), open: update => view.open(update) };
+}
+
+/* ───────── Native run terminal attachment ───────── */
+
+let pendingObserver: MutationObserver | null = null;
+let activeBinding: { host: HTMLElement; dispose(): void } | null = null;
+
+function whenPresent(selector: string, start: () => void): void {
+  pendingObserver?.disconnect();
+  const host = document.querySelector("[data-characters]") || document.querySelector("[data-tab-workspace]") || document.querySelector("main") || document.body;
+  const observer = pendingObserver = new MutationObserver(() => {
+    if (!document.querySelector(selector)) return;
+    observer.disconnect();
+    if (pendingObserver === observer) pendingObserver = null;
+    start();
+  });
+  observer.observe(host, { childList: true, subtree: true });
+}
+
+function waitForPageTerminal(): Promise<typeof globalThis.molisPageTerminal | undefined> {
+  if ("molisPageTerminal" in globalThis && globalThis.molisPageTerminal) return Promise.resolve(globalThis.molisPageTerminal);
+  const existing = document.querySelector<HTMLScriptElement>('script[src$="/desktop/pty-client.js"]');
+  if (!existing) return Promise.resolve(undefined);
+  return new Promise(resolve => {
+    let settled = false;
+    const done = () => {
+      if (settled) return;
+      settled = true; clearTimeout(timer);
+      existing.removeEventListener("load", done);
+      existing.removeEventListener("error", done);
+      resolve(globalThis.molisPageTerminal);
+    };
+    const timer = setTimeout(done, 5000);
+    existing.addEventListener("load", done, { once: true });
+    existing.addEventListener("error", done, { once: true });
+  });
+}
+
+export function startCharacterTerminal(): void {
+  const uiText = globalThis.t;
+  const selector = "[data-characters] [data-character-terminal]";
+  const root = document.querySelector<HTMLElement>("[data-characters]");
+  const host = root?.querySelector<HTMLElement>("[data-character-terminal]");
+  const status = root?.querySelector<HTMLElement>("[data-character-terminal-status]");
+  if (!host || !status || !root) {
+    if (activeBinding && !activeBinding.host.isConnected) { activeBinding.dispose(); activeBinding = null; }
+    whenPresent(selector, startCharacterTerminal);
+    return;
+  }
+  pendingObserver?.disconnect(); pendingObserver = null;
+  if (activeBinding?.host === host) return;
+  activeBinding?.dispose(); activeBinding = null;
+
+  const controller = new AbortController();
+  let active: string | null = null, view: UiTerminalView | undefined, opening = 0;
+  const note = (message: string) => { status.textContent = message; };
+  const failure = (error: unknown) => molisWorkRequest.show(status, error, uiText.text("workbench.characters.terminal-failed"));
+  const release = () => { opening++; view?.dispose(); view = undefined; };
+  const dispose = () => { controller.abort(); release(); active = null; if (activeBinding?.host === host) activeBinding = null; };
+  const onEvent = (event: UiTerminalEvent) => {
+    if (event.type === "spawned") note(event.started || event.attached ? uiText.text("workbench.characters.terminal-native") : uiText.text("workbench.characters.terminal-inactive"));
+    else if (event.type === "exit") note(uiText.text("workbench.characters.terminal-exit", { code: event.exitCode }));
+    else if (event.type === "disconnected") note(uiText.text("workbench.characters.terminal-reconnect"));
+    else if (event.type === "error") failure(event);
+  };
+  const attach = async (panelId: string) => {
+    if (!host.isConnected) { dispose(); return; }
+    release(); const ticket = opening; active = panelId;
+    note(uiText.text("workbench.characters.terminal-connecting"));
+    try {
+      const terminal = await waitForPageTerminal();
+      if (ticket !== opening || !host.isConnected) return;
+      if (!terminal) { note(uiText.text("workbench.characters.terminal-failed")); return; }
+      const next = await terminal.mount(host, { panelId, onEvent });
+      if (ticket !== opening || !host.isConnected) { next.dispose(); return; }
+      view = next; next.focus();
+    } catch (error) { if (host.isConnected) failure(error); }
+  };
+  window.addEventListener("molis-work:character-terminal-reset", () => {
+    if (!host.isConnected) { dispose(); return; }
+    release(); active = null; note(uiText.text("workbench.characters.terminal-select-run"));
+  }, { signal: controller.signal });
+  window.addEventListener("molis-work:character-terminal", event => {
+    if (!host.isConnected) { dispose(); return; }
+    const panelId = (event as CustomEvent<{ panelId?: string }>).detail?.panelId;
+    if (panelId) void attach(panelId);
+  }, { signal: controller.signal });
+  root.querySelector("[data-character-terminal-stop]")?.addEventListener("click", () => {
+    if (active && "molisPageTerminal" in globalThis && globalThis.molisPageTerminal) {
+      void globalThis.molisPageTerminal.send({ type: "kill", panelId: active }).then(() => note(uiText.text("workbench.characters.terminal-stop-requested"))).catch(failure);
+    }
+  }, { signal: controller.signal });
+  activeBinding = { host, dispose };
 }

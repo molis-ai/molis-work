@@ -7,7 +7,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { captureHostLog, PluginHostExecutor, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
+import { PluginHostExecutor } from "@molis-ai/molis-work-app-local-host";
+import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-host-base";
 import { PluginRuntime, SqlitePluginPrivateStorage } from "@molis-ai/molis-work-plugin-runtime";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
@@ -16,10 +17,10 @@ import { parsePluginManifest, pollingSource } from "@molis-ai/molis-work-plugin-
 import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { seedDemoBoard, DEMO_PROJECT_ID } from "@molis-ai/molis-work-app-local-host";
 import { LocalProjectDatabase, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
-import { pinnedArtifact } from "./fixtures/artifacts.js";
-import { artifactPreview } from "./fixtures/artifact-preview.js";
 
 import { hostOwnClient } from "./fixtures/principals.js";
+/** The kind each Runtime refusal carries (P1-20): a denied grant is forbidden, a definition clash a conflict, the rest invalid. */
+const runtimeRefusalKind = (code: string) => code === "plugin.grant_denied" ? "forbidden" : code === "plugin.definition_conflict" ? "conflict" : "invalid";
 
 function localSourceFixture(): PluginDefinition {
   const manifest = parsePluginManifest(declarationManifest({
@@ -89,29 +90,28 @@ test("Host gives a real Plugin private storage, Artifact exchange and revocable 
   let firstVersion: string;
   const base = localSourceFixture();
   const id = base.manifest.plugin_uuid;
-  // The 成果 type the plugin pins is named and has a preview of its own (specs/artifact-positioning A1/A7).
-  const preview = artifactPreview(id);
+  // A plugin fixes a 成果 only inside a call, through `services.fixedVersions` (batch 111); what it writes from its own `start` is a
+  // process item, which the same artifact client reads back.
+  const note = { artifact_type_id: "example.note", schema_version: 1 };
   const definition: PluginDefinition = { manifest: { ...base.manifest,
     permissions: [...base.manifest.permissions, ...["storage:private", "artifact:write", "artifact:read", "ui:register"]
       .map(permission => ({ permission, reason: "Hosted sample" }))],
-    actions: [...(base.manifest.actions ?? []), preview.definition],
-    artifacts: { produces: [preview.type],
-      consumes: [{ artifact_type_id: "example.note", schema_version: 1 }] }, ui: { contributions: ["example.notes"] } },
+    artifacts: { produces: [], consumes: [] }, process_items: { produces: [note], consumes: [note] }, ui: { contributions: ["example.notes"] } },
     async start(context) {
       contexts.push(context);
       const services = context.services!;
       const count = Number(services.storage!.get("visits") ?? "0") + 1;
       const descriptor = { contribution_id: "example.notes", kind: "primary-page" as const,
         label: "Notes", slots: [], surfaces: [{ surface_id: "main", target_slot_id: "main", format: "html" }] };
-      services.ui.register({ descriptor, render: () => `<p>Visit ${count}</p>` });
+      const page = { descriptor, get render(): never { return assert.fail("the host must not access a plugin renderer"); } };
+      services.ui.register(page);
       (descriptor as { label: string }).label = "changed-after-registration";
       if (failStart) throw new Error("start failed after UI registration");
       services.storage!.set("visits", String(count));
-      const { artifact } = services.artifacts!.publish({ artifact_id: "hosted-note", version: count, artifact_type_id: "example.note",
-        schema_version: 1, content: { kind: "inline", payload: { visits: count } }, ...pinnedArtifact("Visits", { kind: "counter", id: "visits" }, String(count)) });
+      const { artifact } = services.processItems!.record({ artifact_id: "hosted-note", version: count, ...note,
+        content: { kind: "inline", payload: { visits: count } } });
       if (count === 1) firstVersion = artifact.version_uuid;
-      const contribution = await base.start(context);
-      return { ...contribution, actions: [...(contribution.actions ?? []), preview.handler] };
+      return await base.start(context);
     }, async stop(context) { assert.ok(context.services); if (failStop) throw new Error("stop failed"); } };
   try {
     const installation = runtime.install({ definition, deployment: "local",
@@ -121,16 +121,16 @@ test("Host gives a real Plugin private storage, Artifact exchange and revocable 
     const old = contexts[0]!.services!;
     assert.equal(ui.list()[0]!.plugin_id, id, "RAC-635 the owner is the one the installation's Manifest names");
     assert.equal(ui.list()[0]!.label, "Notes", "what the plugin changes after registering is not what the registry holds");
-    assert.equal(ui.mount({ slot: { slot_id: "main", accepts: ["html"] },
-      contribution: { contribution_id: "example.notes", surface: "main", model: null } }).html, "<p>Visit 1</p>");
+    assert.throws(() => ui.mount({ slot: { slot_id: "main", accepts: ["html"] },
+      contribution: { contribution_id: "example.notes", surface: "main", model: null } }), { code: "ui_host.surface_invalid" });
     assert.deepEqual(old.artifacts!.read({ version_uuid: firstVersion! })!.payload, { visits: 1 });
     // UIERR-01: an actual Plugin client cannot remove another owner or register undeclared content.
     assert.throws(() => old.ui.unregister("another-plugin"), (error: unknown) => error instanceof ActionError && error.code === "ui_host.plugin_denied" && error.kind === "forbidden");
     assert.throws(() => old.ui.register({ descriptor: { contribution_id: "undeclared",
-      kind: "primary-page", label: "No", slots: [] }, render: () => "bad" }), (error: unknown) => error instanceof ActionError && error.code === "ui_host.plugin_denied" && error.kind === "forbidden");
+      kind: "primary-page", label: "No", slots: [] } }), (error: unknown) => error instanceof ActionError && error.code === "ui_host.plugin_denied" && error.kind === "forbidden");
     // RAC-636: a declaration that names an owner is refused, another plugin's and its own alike; the Host fills it, so there is nothing to compare.
     for (const claimed of ["another-plugin", id]) {
-      assert.throws(() => old.ui.register({ descriptor: { contribution_id: "example.notes", plugin_id: claimed, kind: "primary-page", label: "Claimed", slots: [] }, render: () => "bad" } as never),
+      assert.throws(() => old.ui.register({ descriptor: { contribution_id: "example.notes", plugin_id: claimed, kind: "primary-page", label: "Claimed", slots: [] } } as never),
         (error: unknown) => error instanceof ActionError && error.code === "ui_host.plugin_denied" && error.kind === "forbidden", claimed);
     }
     assert.equal(ui.list().length, 1);
@@ -144,7 +144,7 @@ test("Host gives a real Plugin private storage, Artifact exchange and revocable 
     assert.equal(old.artifacts!.read({ version_uuid: firstVersion! }), undefined, "nor after the recovery started another activation");
 
     failStop = true;
-    await assert.rejects(runtime.uninstall(installId), (error: unknown) => (error instanceof ActionError && ["plugin.manifest_invalid","plugin.definition_missing","plugin.definition_conflict","plugin.entrypoint_missing","plugin.grant_denied","plugin.state_invalid","plugin.install_replaced","plugin.executor_failed","plugin.contribution_unredeemed","plugin.quarantined","plugin.upgrade_required","plugin.kept_data_incompatible","plugin.upgrade_validation_missing"].includes(error.code) && error.kind === "invalid"));
+    await assert.rejects(runtime.uninstall(installId), (error: unknown) => (error instanceof ActionError && ["plugin.manifest_invalid","plugin.definition_missing","plugin.definition_conflict","plugin.entrypoint_missing","plugin.grant_denied","plugin.state_invalid","plugin.install_replaced","plugin.executor_failed","plugin.contribution_unredeemed","plugin.quarantined","plugin.upgrade_required","plugin.kept_data_incompatible","plugin.upgrade_validation_missing"].includes(error.code) && error.kind === runtimeRefusalKind(error.code)));
     assert.equal(runtime.get(installId).state, "crashed");
     assert.equal(runtime.contribution(installId), null);
     assert.deepEqual(ui.list(), []);
@@ -155,16 +155,16 @@ test("Host gives a real Plugin private storage, Artifact exchange and revocable 
       "the Host noted the refused write");
     await runtime.uninstall(installId);
     assert.equal(runtime.get(installId).state, "uninstalled");
-    assert.equal(artifacts.query.listArtifactVersions(DEMO_PROJECT_ID, "hosted-note").length, 2);
+    assert.equal(processItems.query.listArtifactVersions(DEMO_PROJECT_ID, "hosted-note").length, 2);
 
     failStart = true;
     failStop = false;
     runtime.install({ definition, deployment: "local", grants: definition.manifest.permissions.map(permission => permission.permission) });
-    await assert.rejects(runtime.start(installId), (error: unknown) => (error instanceof ActionError && ["plugin.manifest_invalid","plugin.definition_missing","plugin.definition_conflict","plugin.entrypoint_missing","plugin.grant_denied","plugin.state_invalid","plugin.install_replaced","plugin.executor_failed","plugin.contribution_unredeemed","plugin.quarantined","plugin.upgrade_required","plugin.kept_data_incompatible","plugin.upgrade_validation_missing"].includes(error.code) && error.kind === "invalid"));
+    await assert.rejects(runtime.start(installId), (error: unknown) => (error instanceof ActionError && ["plugin.manifest_invalid","plugin.definition_missing","plugin.definition_conflict","plugin.entrypoint_missing","plugin.grant_denied","plugin.state_invalid","plugin.install_replaced","plugin.executor_failed","plugin.contribution_unredeemed","plugin.quarantined","plugin.upgrade_required","plugin.kept_data_incompatible","plugin.upgrade_validation_missing"].includes(error.code) && error.kind === runtimeRefusalKind(error.code)));
     assert.deepEqual(ui.list(), []);
     assert.deepEqual(pluginActions(store, DEMO_PROJECT_ID).registry.registry.descriptors(), [], "failed startup must release SDK actions");
     assert.equal(runtime.get(installId).state, "crashed");
-    assert.equal(artifacts.query.listArtifactVersions(DEMO_PROJECT_ID, "hosted-note").length, 2);
+    assert.equal(processItems.query.listArtifactVersions(DEMO_PROJECT_ID, "hosted-note").length, 2);
   } finally { store.close(); privateDb.close(); rmSync(directory, { recursive: true, force: true }); }
 });
 
@@ -184,16 +184,15 @@ test("a confirmed replacement keeps the installation's private data and Artifact
   let firstVersion: string;
   let failStart = false;
   const base = localSourceFixture();
-  const preview = artifactPreview(base.manifest.plugin_uuid);
+  // What the plugin writes from its own `start` is a process item: a 成果 is fixed only inside a call (`services.fixedVersions`, batch 111).
+  const note = { artifact_type_id: "example.note", schema_version: 1 };
   const make = (version: string): PluginDefinition => ({
     ...base,
     // A plugin has no version: the label only makes the content differ under the same UUID.
     manifest: { ...base.manifest, summary: "Revision " + version,
       permissions: [...base.manifest.permissions, ...["storage:private", "artifact:write", "artifact:read", "ui:register"]
         .map(permission => ({ permission, reason: "Compatible Host fixture" }))],
-      actions: [...(base.manifest.actions ?? []), preview.definition],
-      artifacts: { produces: [preview.type],
-        consumes: [{ artifact_type_id: "example.note", schema_version: 1 }] },
+      artifacts: { produces: [], consumes: [] }, process_items: { produces: [note], consumes: [note] },
       ui: { contributions: ["example.compatible"] } },
     async start(context) {
       contexts.push(context);
@@ -201,13 +200,11 @@ test("a confirmed replacement keeps the installation's private data and Artifact
       const count = Number(context.services!.storage!.get("visits") ?? "0") + 1;
       context.services!.storage!.set("visits", String(count));
       context.services!.ui.register({ descriptor: { contribution_id: "example.compatible",
-        kind: "primary-page", label: "Compatible", slots: [], surfaces: [{ surface_id: "main", target_slot_id: "main", format: "html" }] },
-        render: () => `<p>${version}</p>` });
-      const { artifact } = context.services!.artifacts!.publish({ artifact_id: "compatible-note", version: count,
-        artifact_type_id: "example.note", schema_version: 1, content: { kind: "inline", payload: { count } }, ...pinnedArtifact("Count", { kind: "counter", id: "count" }, String(count)) });
+        kind: "primary-page", label: version, slots: [], surfaces: [{ surface_id: "main", target_slot_id: "main", format: "html" }] } });
+      const { artifact } = context.services!.processItems!.record({ artifact_id: "compatible-note", version: count, ...note,
+        content: { kind: "inline", payload: { count } } });
       if (count === 1) firstVersion = artifact.version_uuid;
-      const contribution = await base.start(context);
-      return { ...contribution, actions: [...(contribution.actions ?? []), preview.handler] };
+      return await base.start(context);
     },
   });
   try {
@@ -224,8 +221,7 @@ test("a confirmed replacement keeps the installation's private data and Artifact
     await runtime.start(installed.install_id);
     assert.equal(contexts.at(-1)!.services!.storage!.get("visits"), "2");
     assert.deepEqual(contexts.at(-1)!.services!.artifacts!.read({ version_uuid: firstVersion! })!.payload, { count: 1 });
-    assert.equal(ui.mount({ slot: { slot_id: "main", accepts: ["html"] },
-      contribution: { contribution_id: "example.compatible", surface: "main", model: null } }).html, "<p>2.0.0</p>");
+    assert.equal(ui.list().find(entry => entry.contribution_id === "example.compatible")?.label, "2.0.0");
     const previous = contexts.at(-1)!;
     await runtime.reportCrash(installed.install_id);
     assert.equal(previous.services!.storage!.get("visits"), undefined, "BL-411: outside every call a crashed activation's handle is refused and answers nothing");
@@ -238,10 +234,10 @@ test("a confirmed replacement keeps the installation's private data and Artifact
     for (const code of ["plugin.executor_failed", "plugin.executor_failed", "plugin.quarantined"])
       await assert.rejects(runtime.recover(installed.install_id), { code });
     assert.equal(runtime.get(installed.install_id).state, "quarantined");
-    await assert.rejects(runtime.recover(installed.install_id), /只有 crashed/);
-    await assert.rejects(runtime.recover(installed.install_id, { release_quarantine: true }), /已隔离/);
+    await assert.rejects(runtime.recover(installed.install_id), { code: "plugin.state_invalid", kind: "invalid", text_key: "workbench.project-plugin-stages.quarantined" });
+    await assert.rejects(runtime.recover(installed.install_id, { release_quarantine: true }), { code: "plugin.quarantined", kind: "invalid", text_key: "workbench.project-plugin-stages.quarantined" });
     assert.equal(runtime.get(installed.install_id).state, "quarantined");
-    assert.throws(() => contexts.at(-1)!.requireGrant("storage:private"), (error: unknown) => (error instanceof ActionError && ["plugin.manifest_invalid","plugin.definition_missing","plugin.definition_conflict","plugin.entrypoint_missing","plugin.grant_denied","plugin.state_invalid","plugin.install_replaced","plugin.executor_failed","plugin.contribution_unredeemed","plugin.quarantined","plugin.upgrade_required","plugin.kept_data_incompatible","plugin.upgrade_validation_missing"].includes(error.code) && error.kind === "invalid"));
+    assert.throws(() => contexts.at(-1)!.requireGrant("storage:private"), (error: unknown) => (error instanceof ActionError && ["plugin.manifest_invalid","plugin.definition_missing","plugin.definition_conflict","plugin.entrypoint_missing","plugin.grant_denied","plugin.state_invalid","plugin.install_replaced","plugin.executor_failed","plugin.contribution_unredeemed","plugin.quarantined","plugin.upgrade_required","plugin.kept_data_incompatible","plugin.upgrade_validation_missing"].includes(error.code) && error.kind === runtimeRefusalKind(error.code)));
     failStart = false;
     await runtime.recover(installed.install_id, { release_quarantine: true });
     assert.equal(runtime.get(installed.install_id).state, "running");
@@ -285,7 +281,7 @@ test("MEM-V0-C2 current owner invocation discovers its plugin-only command, reta
   const installed = runtime.install({ definition, deployment: "local", grants: [] }).install;
   const expected = { actor_id: "author", project_id: DEMO_PROJECT_ID, plugin_id: definition.manifest.plugin_uuid, install_id: installed.install_id, installation_generation: installed.installation_generation };
   const reference = { capability_id: ownerAction.capability_id, provider_id: installed.plugin_id };
-  const control = { beforeEffect: async () => {}, assert_memory_sources_current: () => { if (!sourceCurrent) throw new ActionError("actions.forbidden", "source no longer current"); } };
+  const control = { beforeEffect: async () => {}, assert_memory_sources_current: () => { if (!sourceCurrent) throw new ActionError("actions.forbidden", "source no longer current", { text_key: "" }); } };
   try {
     await runtime.start(installed.install_id);
     const publicRows = await actions.client.discover({ actor_id: "author", project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] });
@@ -298,7 +294,7 @@ test("MEM-V0-C2 current owner invocation discovers its plugin-only command, reta
     const stopGate = Promise.withResolvers<void>(); release = stopGate.promise; entered = Promise.withResolvers<void>();
     const old = executor.invokeOwnedAction(expected, reference, {}, control); await entered.promise;
     await runtime.stop(installed.install_id); await runtime.start(installed.install_id); stopGate.resolve();
-    await assert.rejects(old, error => error instanceof ActionError);
+    await assert.rejects(old, { code: "actions.plugin_unavailable" });
     assert.equal(writes, 1, "new activation cannot revive an old pending invocation");
     await assert.rejects(executor.invokeOwnedAction({ ...expected, installation_generation: "different-installation" }, reference, {}, control), { code: "actions.provider_stopped" });
     await assert.rejects(executor.invokeOwnedAction({ ...expected, plugin_id: "another-owner" }, reference, {}, control), { code: "actions.provider_stopped" });

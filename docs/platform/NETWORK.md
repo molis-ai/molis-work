@@ -1,131 +1,131 @@
-# Molis Work 会联网去哪里
+# Where Molis Work connects to
 
-[English](NETWORK.en.md)
+Molis Work is a local-first workbench: your goals, notes and files live on your own computer. This page sets out the network requests Molis Work makes **itself**: which features go online, to which site, what they send and what limits apply. There are 16 numbered classes (class 0 is models; classes 1–16 are not model calls; the former class 6, the Casebook reference client, was removed with Casebook, and class 7 with the old Alchemist; numbers are kept and never reused).
 
-Molis Work 是本地优先的工作台：你的目标、笔记和文件放在你自己的电脑上。这一页写清楚的是它**自己**向外发起的网络请求：哪些功能会联网、去哪个网站、发出去什么、有什么限制。共 16 类编号（第 0 类是模型，第 1–16 类不是模型调用；原来的第 6 类 Casebook 参考客户端已随 Casebook 删除、第 7 类已随旧炼金术士删除，其余编号保留不复用）。
+Commands you run in the terminal panel, commands the Host runs after you approve them (such as `git push`), external Agents you start yourself, and external links you click are your own actions and are outside the scope of this page.
 
-你在终端面板里运行的命令、你批准后由宿主运行的命令（如 `git push`）、你自己启动的外部 Agent，以及你点击的外部链接，都是你的操作，不在本页范围内。
+## At a glance
 
-> 给维护者：新增任何向外的请求（`fetch`、`https.request`、子进程里的联网命令），要先在本页加一类或补进已有的类，写明主机、触发、发出去什么和限制。最初对照 2026-10-09 的 `main`；第 0 类于 2026-10-10 对着 `06a64c98c` 核对；第 14–16 类（账号头像、中央账号 V2 Auth 服务、个人云同步 Cloudflare Worker/R2）于 2026-11-26 对照 `2ca43ef58f` 补齐；第 5 类已按第 129 批 `129-4` 宿主网络转发口同步（旧创作台 `hostNetwork` 已随 `113-5` 退役）。
-
-## 一眼看完
-
-| 类 | 功能 | 去哪里 | 发出去的 |
+| Class | Feature | Where to | What is sent |
 | --- | --- | --- | --- |
-| 0 | 模型、图片、判断服务 | 你在「设置 › 模型设置」「服务连接」里配置的服务地址 | 本次材料和该服务所需的密钥。直接保存模型设置不会测试连接。选择检查后保存或单独测试模型时，可能发送一次简短测试请求 |
-| 1 | 服务连接与工具安装 | 你连接的服务，以及工具的官方发布站和包源 | 对服务的授权与读取请求。准备或安装工具时，查询包名、版本和适合本机的发行文件。 |
-| 2 | 订阅源（RSS、YouTube） | 目录里的订阅源，和你填的公开 RSS 地址 | 普通的读取请求 |
-| 3 | 网页搜索（AnySearch） | `api.anysearch.com` | 搜索词 |
-| 4 | 你点名的网页和链接 | 你给的网址 | 普通的读取请求，不带你的凭据 |
-| 5 | 获授 `local:network` 的已安装插件（宿主转发口，129-4） | 插件经宿主网络转发口访问的公网地址（拒云元数据、内网与回环） | 插件自身发出的 HTTP(S) 请求（经逐 worker 凭证核验与公网地址固定） |
-| 7 | （已不再有）原炼金术士的市场脉搏 | — | 随旧炼金术士删除，编号保留不复用 |
-| 8 | 本机内部 | 本机回环地址 | 不出你的电脑 |
-| 9 | （已不再有）原创作台的构建检查 | — | 随旧创作台在 113-5 删除，编号保留不复用 |
-| 10 | 代理占位地址的 DNS 核验 | 本机配置的 DNS | 目标网站名和记录类型 |
-| 11 | （已不再有）本机转写模型下载 | — | 随本机语音转写在第 112 批删除，编号保留不复用 |
-| 12 | 侧栏浏览器 | 你或助理要打开的网页 | 浏览器的普通访问 |
-| 13 | Feed 的研究库来源 | `github.com` | `git fetch` |
-| 14 | 账号头像 | `*.googleusercontent.com`、`avatars.githubusercontent.com` | 展示绑定账号头像时由浏览器请求图片；不发送 Auth 令牌，使用 no-referrer |
-| 15 | 中央账号登录与会话管理（Auth v1） | 你当前环境配置的中央认证服务地址（测试/生产为 HTTPS，如 `https://auth.test.molis.ai`；本机开发为配置的数字回环地址） | 账号登录/验证码/OAuth 回调换取、会话查询与刷新、退出撤销、个人资料、租户与审计查询（令牌只在 Host 保管，不传给插件或浏览器） |
-| 16 | 个人云同步（Cloudflare Worker / R2） | 仅在显式配置同步服务地址（`MOLIS_WORK_SYNC_ORIGIN` 等，如 `https://work.test.molis.ai`）且你登录并开启本设备同步时访问 | 你勾选集合的增量变更记录、受保护的私有附件分块（SHA-256 校验，共享服务端配置的账号配额）以及配额/保留历史/回收站查询；仅带 Auth 访问令牌，不传模型密钥或第三方连接凭据 |
+| 0 | Model, image and judgment services | The service addresses you configure in “Settings › Models” and “External connections” | This call's materials and the key the service needs. Saving model settings directly does not test the connection. When you choose to check before saving, or test a single model, one short test request may be sent |
+| 1 | Service connections and tool installation | The services you connect, and the tools' official release sites and package sources | Authorization and read requests to the service. When a tool is prepared or installed, queries for package names, versions and the release files that suit this computer. |
+| 2 | Feed sources (RSS, YouTube) | Feeds in the catalog, and the public RSS addresses you enter | Ordinary read requests |
+| 3 | Web search (AnySearch) | `api.anysearch.com` | The search words |
+| 4 | Web pages and links you name | The addresses you give | Ordinary read requests, without your credentials |
+| 5 | Installed plugins granted `local:network` (Host network forwarder) | Public addresses the plugin reaches through the Host network forwarder (cloud metadata, private networks and loopback are refused) | The plugin's own HTTP(S) requests (checked against a per-worker credential and pinned to a public address) |
+| 7 | (No longer used) the former Alchemist market pulse | — | Removed with the old Alchemist; the number is kept and not reused |
+| 8 | Inside this computer | Loopback addresses on this computer | Never leaves your computer |
+| 9 | (No longer used) the former Studio build check | — | Removed with the old Studio; the number is kept and not reused |
+| 10 | DNS checks for proxy placeholder addresses | This computer's configured DNS | The target site name and the record type |
+| 11 | (No longer used) on-device transcription model download | — | Removed with on-device speech transcription; the number is kept and not reused |
+| 12 | Side panel browser | Pages you or the assistant open | Ordinary browser visits |
+| 13 | Feed's research library source | `github.com` | `git fetch` |
+| 14 | Account avatars | `*.googleusercontent.com`, `avatars.githubusercontent.com` | The browser requests the images when it shows avatars of linked accounts; no Auth token is sent, and `no-referrer` is used |
+| 15 | Central account sign-in and session management (Auth v1) | The central authentication service address configured for your current environment (HTTPS in test and production, such as `https://auth.test.molis.ai`; the configured numeric loopback address in local development) | Account sign-in, verification codes and the OAuth callback exchange, session lookup and refresh, revocation at sign-out, profile, tenant and audit queries (tokens stay with the Host and are never passed to plugins or the browser) |
+| 16 | Personal cloud sync (Cloudflare Worker / R2) | Only when a sync service address is explicitly configured (`MOLIS_WORK_SYNC_ORIGIN` and related settings, such as `https://work.test.molis.ai`), and you are signed in and have turned on sync for this device | Incremental change records of the collections you selected, protected private attachment chunks (SHA-256 verified, sharing the account quota the server configures), and queries for quota, retained history and trash; carries only the Auth access token, never model keys or third-party connection credentials |
 
-DNS 使用本机配置。Work 不再向固定的公共 DNS 提供商发送联网探测。
+DNS uses this computer's configuration. Molis Work sends no connectivity probe to a fixed public DNS provider.
 
-## 逐类说明
+## Class by class
 
-### 0. 模型、图片、判断服务
+### 0. Model, image and judgment services
 
-- **联网时机** 包括使用助理、插件里的 AI 功能、图片生成或判断服务。直接保存供应商设置不会测试连接。选择检查后保存时，只有供应商已启用、有启用的文本模型且连接方式发生变化时才会发送一次简短请求。变化包括启用供应商或模型、新增模型、更换密钥、连接、地址、认证方式、API 格式、思考或缓存设置。只改名或只关掉模型会跳过检查。也可以单独点「测试这个模型」。
-- **去哪里**：你自己在「设置 › 模型设置」或「服务连接」里配置的服务地址。Molis Work 不替你选模型厂商，没有哪个厂商的地址是默认联网的；代码里带着厂商地址的有三处，前两处在你保存之前都不会联系任何地方：（1）「设置 › 模型设置」的一键模板（代码里叫 `MODEL_PROVIDER_TEMPLATES`）：选一个模板只是把地址、API 格式和长期不变的模型名预填进表单，不带密钥，共 8 家的官方地址：`api.anthropic.com`、`api.openai.com/v1`、`api.deepseek.com`、`api.minimax.cn/anthropic`、`dashscope.aliyuncs.com/compatible-mode/v1`、`api.moonshot.cn/v1`、`open.bigmodel.cn/api/paas/v4`、`openrouter.ai/api/v1`；（2）图片连接的表单里点选 OpenAI 或 Gemini 预设时预填它们的接口基址（你保存之后才会用）；（3）一条仅在开发或测试发布档位生效的环境变量路径，不经过保存：只有开发者设置了 `MINIMAX_API_KEY`、又没有配置任何模型供应商时，才把 `https://api.minimax.cn/anthropic` 当作文本模型地址，文本模型请求直接发往那里；普通使用不会碰到。判断服务（Functions）使用 `api.typesafe.ai`。
-- **限制**：所有模型请求都经同一个 Home 的 Prologue 推理端口。这个端口默认拒绝一切出站，Molis Work 只放行三条：模型、外部 MCP 服务（助理和 Coding 调用你连接的 MCP 服务）、本机回环地址。派出前会复查授权和配置，被取消或撤权的调用不再发出。连接检查和「测试这个模型」也通过这个端口发送到你设置的地址。需要认证时才带该连接的密钥。选择检查后保存而检查失败时，保留输入并提示错误，密钥会从错误信息中遮去。
+- **When it goes online**: when you use the assistant, AI features in plugins, image generation or the judgment service. Saving model provider settings directly does not test the connection. When you choose to check before saving, one short request is sent only if the model provider is enabled, has an enabled text model, and its connection changed. A change includes enabling the model provider or a model, adding a model, or changing the key, connection, address, authentication method, API format, or thinking or cache settings. Only renaming a model, or only turning a model off, skips the check. You can also click “Test this model” on its own.
+- **Where to**: the service address you configured yourself in “Settings › Models” or “External connections”. Molis Work does not pick a model provider for you, and no model provider's address is contacted by default. The code carries model provider addresses in three places, and the first two contact nothing before you save: (1) the one-click templates in “Settings › Models” (called `MODEL_PROVIDER_TEMPLATES` in the code): choosing a template only pre-fills the form with the address, the API format and model names that stay stable over time, never a key; they hold the official addresses of 8 model providers: `api.anthropic.com`, `api.openai.com/v1`, `api.deepseek.com`, `api.minimax.cn/anthropic`, `dashscope.aliyuncs.com/compatible-mode/v1`, `api.moonshot.cn/v1`, `open.bigmodel.cn/api/paas/v4`, `openrouter.ai/api/v1`; (2) the image connection form pre-fills the API base address of the OpenAI or Gemini preset when you pick it (it is used only after you save); (3) an environment variable path that works only in the development or test release profile and skips saving: only when a developer sets `MINIMAX_API_KEY` and no model provider is configured is `https://api.minimax.cn/anthropic` used as the text model address, and text model requests go straight there; ordinary use never reaches it. The judgment service uses `api.typesafe.ai`.
+- **Limits**: every model request goes through the one Prologue inference port of the Home. This port refuses all outbound traffic by default, and Molis Work allows exactly three kinds: models, external MCP services (the assistant and Coding calling MCP services you connected), and this computer's loopback address. Before dispatch, the grant and configuration are checked again, and a call that was cancelled or revoked is not sent. The connection check and “Test this model” also go through this port, to the address you set. The connection's key is included only when authentication needs it. When you chose to check before saving and the check fails, your input stays and an error shows, with the key masked out of the error message.
 
-### 1. 服务连接
+### 1. Service connections
 
-- **什么时候**：你在「设置 › 服务连接」连接第三方账号时；之后连接器同步、读文档，或助理、Feed、成果库用到这个连接时。开新项目时如果你在项目上手里选了 Gmail 来源，Molis Work 会用这条连接直接读你最近的邮件作为上手材料（只读近 7 天或 30 天、排除垃圾邮件和已删除、至多 20 封、不读附件）。
-- **去哪里**：各服务自己的主机（目录里有数十个）。可选的 OAuth 经纪服务（`auth.molis.ai`，一个 Cloudflare Worker，只有配置了才用，不在你的电脑上运行）。
-- **限制**：访问令牌由连接提供，不从插件输入里读；插件经连接发的请求只在该服务登记的地址之内跟随跳转，每一跳重新检查，换了地址就不带令牌；去别处的跳转不跟，原样交回插件；授权、换令牌与刷新的请求不跟随跳转；单次请求有时限。
-- **本机命令行与 MCP 子进程**：有的连接用你本机的命令行（`gh`、`hf`、`sentry`、`lark-cli` 等）登录，联网的是那条命令。飞书和 Lark 的 MCP 连接器会在你的电脑上启动一个子进程：运行的是随 Molis Work 一起安装、版本固定的 `@larksuiteoapi/lark-mcp`（不再用 `npx` 临时下载），这个子进程只拿到 App ID、App Secret、令牌、你已经设置的代理与证书变量，以及系统的 `HOME`、`PATH` 这类基本变量，拿不到你的模型密钥或其他环境变量。同一个连接、同一个项目里同一个调用方的多次调用共用一个子进程（不同项目、不同插件、不同外部客户端各起各的；你自己、你的助理和它的子任务、后台任务、定时与自动流程算同一个调用方，接着用同一份连接状态），闲置 5 分钟、连接被停用或断开、项目被删除、插件被卸载、你在权限设置里撤回这个调用方用外部服务的授权、或者 Molis Work 关闭时立刻结束，它自己再启动的程序也一起结束（Molis Work 异常退出时来不及结束，这一点还在补）。别处撤回的授权（对外接入、助理的授权策略、插件同意）会让之后的每次调用被拒，闲着的子进程等 5 分钟闲置后结束。每次启动它的工作目录都是一个新建的空目录（只有你的账号能写），子进程结束时删除：这个包会读工作目录里的 `.env` 文件，里面写一个代理变量就能改变带着 App Secret 的请求发往哪里，所以不在 `/tmp` 这类共用目录里运行。
+- **When**: when you connect a third-party account in “Settings › External connections”; after that, when a connector syncs or reads documents, or when the assistant, Feed or the Artifacts library uses that connection. When you start a new project and choose a Gmail source in “Project onboarding”, Molis Work uses this connection to read your recent mail directly as onboarding material (only the last 7 or 30 days, excluding spam and deleted mail, at most 20 messages, no attachments).
+- **Where to**: each service's own hosts (the catalog has dozens). The optional OAuth broker (`auth.molis.ai`, a Cloudflare Worker, used only when configured, not run on your computer).
+- **Limits**: access tokens come from the connection, never from a plugin's input. A plugin's request through a connection follows redirects only within the addresses registered for that service, checks every hop again, and drops the token when the address changes; a redirect to anywhere else is not followed and is handed back to the plugin as it is. Authorization, token exchange and refresh requests do not follow redirects. Each request has a time limit.
+- **Local command-line tools and MCP child processes**: some connections sign in through a command-line tool on your computer (`gh`, `hf`, `sentry`, `lark-cli` and others), and that command is what goes online. The Feishu and Lark MCP connectors start a child process on your computer: it runs the version-pinned `@larksuiteoapi/lark-mcp` installed with Molis Work (it is not downloaded on the fly with `npx`). The child process gets only the App ID, App Secret, token, the proxy and certificate variables you have already set, and basic system variables such as `HOME` and `PATH`; it does not get your model keys or other environment variables. Calls from the same caller in the same project on the same connection share one child process (different projects, different plugins and different external clients each start their own; you, your assistant and its sub-tasks, background tasks, and scheduled and automatic flows count as one caller and keep using the same connection state). It ends at once after 5 idle minutes, or when the connection is disabled or disconnected, the project is deleted, the plugin is uninstalled, you withdraw that caller's grant to use external services in the permission settings, or Molis Work closes; programs it started itself end with it (if Molis Work exits abnormally, there is no time to end them; this is still being fixed). A grant withdrawn elsewhere (external access, the assistant's authorization policy, a plugin consent) refuses every later call, and an idle child process ends after its 5 idle minutes. Each start uses a newly created empty working directory (only your account can write to it), deleted when the child process ends: this package reads a `.env` file in its working directory, and a single proxy variable written there could change where requests carrying the App Secret go, so it never runs in a shared directory such as `/tmp`.
 
-- **连接用的程序。** Molis Work 不替你下载或安装连接用的程序：官方命令行、它需要的 PowerShell 模块、本机 MCP 程序都由你自己按官方说明安装，Molis Work 只运行这台电脑上已有的那一个，所以接入时没有安装带来的联网。你自己的程序运行时（例如 `npx`、`uvx`）去哪里取包、从哪个包源取，由它自己的配置决定。
+- **Programs a connection uses.** Molis Work does not download or install connection programs for you: you install the official command-line tool, the PowerShell module it needs, and local MCP programs yourself, following the official instructions, and Molis Work only runs the one already on this computer, so connecting causes no installation traffic. Where your own program runtimes (such as `npx` and `uvx`) fetch packages from, and from which package source, is decided by their own configuration. A local MCP program that runs isolated cannot read a file that may hold a key, `.npmrc` included, so its `npx` uses the public npm source; one that needs your own source has to have the isolation turned off for it.
 
-### 2. 订阅源（RSS、YouTube）
+### 2. Feed sources (RSS, YouTube)
 
-- **什么时候**：Feed 手动或定时拉取来源。
-- **去哪里**：目录里的现成 RSS/Atom 源、你填的公开 RSS 地址、YouTube 公共频道订阅（`www.youtube.com`）。
-- **限制**：白名单传输；你填的公开地址会先解析并拒绝本机和内网地址；使用条件请求（etag、last-modified）。
+- **When**: Feed pulls a source, manually or on a schedule.
+- **Where to**: ready-made RSS/Atom feeds in the catalog, public RSS addresses you enter, and public YouTube channel feeds (`www.youtube.com`).
+- **Limits**: allow-listed transport; a public address you enter is resolved first, and local and private network addresses are refused; requests are conditional (etag, last-modified).
 
-### 3. 网页搜索（AnySearch）
+### 3. Web search (AnySearch)
 
-- **什么时候**：平台默认网页搜索选了内置来源时，每次搜索一次（只发一次 search，不逐页提取），包括 Feed 网页查询来源的手动或定时拉取。默认来源选了你连接的搜索服务时，搜索发给那个服务（第 1 类），不经 AnySearch。
-- **去哪里**：只有 `api.anysearch.com:443/mcp`，匿名，不带凭据。
-- AnySearch 只访问固定的匿名 HTTPS 端点。Work 检查全部 DNS 结果，固定公网地址并验证站点证书。直连还核对套接字对端，代理隧道使用已核验的数字地址。拒绝重定向，请求上限 64 KiB，响应上限 1 MiB。
-- **发出去的**：搜索词（整句发出，不截短）。
+- **When**: when the platform's default web search uses the built-in source, once per search (one search call only, no page-by-page extraction), including manual or scheduled pulls of a Feed web-query source. When the default source is a search service you connected, the search goes to that service (class 1), not through AnySearch.
+- **Where to**: only `api.anysearch.com:443/mcp`, anonymously, with no credentials.
+- AnySearch reaches only a fixed anonymous HTTPS endpoint. Molis Work checks every DNS answer, pins a public address and verifies the site certificate. An answer in `198.18.0.0/15`, which a fake-IP proxy gives every name, counts as one (user decision, 2026-12-22). A direct connection also checks the socket's peer, and a proxy tunnel uses the verified numeric address. Redirects are refused; requests are capped at 64 KiB and responses at 1 MiB.
+- **What is sent**: the search words (the whole sentence, not shortened).
 
-### 4. 你点名的网页和链接
+### 4. Web pages and links you name
 
-- **什么时候**：置物架导入网页，或在灵光中读取链接；Feed 网页查询来源拉取时，读搜索结果里前几条的网页（条数由 Feed 声明，现在是 3），按公开地址规则读。
-- **去哪里**：你给的 http(s) 地址。资料读取器的哔哩哔哩适配器还会去固定的 `api.bilibili.com`，并下载接口返回的字幕地址；小红书适配器下载笔记里给出的图片地址（必须是公开的 https）。音频和视频不下载、不转写。
-- 在工作台粘贴 HTTP(S) 链接后，本次操作可以读取该网址上的资料。公司域名可以指向内网地址。要读取本机回环服务，网址必须写明 `localhost`、`127.0.0.1` 或 `[::1]`，且全部解析结果都是回环地址。其他域名只要有一个回环结果就会被拒绝。每次跳转都重新核对地址，只有同一内网来源的跳转可以继续读取内网。公网网页跳往内网或回环时会被拒绝。助理、定时动作、插件自调和网页中发现的链接按公网规则读取。Markdown、JSON、PDF 结果和网站的 HTTP 错误都保留原始状态码。
-- 请求不带登录凭据和 Cookie。链路本地地址、已知云元数据及工作负载凭据地址、Work 自身的回环服务端口均受保护。模型服务、MCP 与 OAuth 端点各自沿用原有规则。资料读取和 AnySearch 遵循系统 HTTP(S) 代理和 `NO_PROXY` 设置。目标需要走代理而只配置了 SOCKS 时，请求会停止并提示改用 HTTP 代理。
+- **When**: importing a web page into Shelf, or reading a link in Lingguang; and, when a Feed web-query source is pulled, reading the pages of the first few search results (Feed declares how many, currently 3) under the public-address rules.
+- **Where to**: the http(s) address you give. The material reader's Bilibili adapter also contacts the fixed `api.bilibili.com` and downloads the subtitle addresses its API returns; the Xiaohongshu adapter downloads the image addresses a note lists (they must be public https). Audio and video are neither downloaded nor transcribed.
+- After you paste an HTTP(S) link into the workbench, this operation can read the material at that address. A company domain may point to a private network address. To read a loopback service on this computer, the address must name `localhost`, `127.0.0.1` or `[::1]`, and every answer it resolves to must be a loopback address. Any other domain is refused if even one answer is loopback. Each redirect checks the address again, and only a redirect within the same private-network origin may keep reading the private network. A public page that redirects to a private or loopback address is refused. The assistant, scheduled actions, plugin self-calls and links found in web pages read under the public-address rules. Markdown, JSON and PDF results, and HTTP errors from the site, keep the original status code.
+- Requests carry no sign-in credentials or cookies. Link-local addresses, known cloud metadata and workload credential addresses, and Molis Work's own loopback service ports are protected. Model services, MCP and OAuth endpoints each keep their own rules. Material reading and AnySearch follow the system HTTP(S) proxy and `NO_PROXY` settings. When the target needs a proxy and only SOCKS is configured, the request stops and you are asked to use an HTTP proxy instead.
 
-### 5. 获授 `local:network` 的已安装插件（宿主网络转发口，129-4）
+### 5. Installed plugins granted `local:network` (Host network forwarder)
 
-- **什么时候**：你安装并授予了 `local:network` 权限的代码插件（含内置、插件创作台生成与外部安装包）在 `ExtensionHost` 联网档中发起网络请求时。旧版封闭创作台专用的 `hostNetwork` 已随旧创作台在 `113-5` 删除，现行所有代码插件统一走第 129 批 `129-4` 宿主网络转发口（见 [`S-plugin-network-forwarder`](../system/security-invariants/S-plugin-network-forwarder.md)）。
-- **去哪里**：插件通过宿主转发口访问的公网 HTTP/HTTPS 目标；端口不设白名单（`C-04` 底线按目标地址划定）。
-- **限制**：
-  - **唯一出站通道**：macOS 上 Seatbelt 仅放行转发口在本机的单个数字回环端口；Linux 上联网档启用 `bwrap --unshare-net`，通过宿主持有的私有 `0600` Unix 套接字中转，插件无法直接建立外部套接字。
-  - **独立转发子进程与逐 worker 凭证**：每个 Home 首次启动联网档时拉起独立空环境转发子进程，每个 worker 领取独立凭证（无凭证或吊销返回 `407`）；仅接受 `CONNECT host:port` 与普通 `http:` 代理请求（其余返回 `400`）。
-  - **严格公网地址与防 DNS 重绑定（`C-04`）**：拒绝本机与私有网络域名（`localhost`、`.internal`、`.local`、`.lan`、`.corp` 等）以及所有受保护 IP（云元数据、内网、回环、链路本地、IPv4 映射 IPv6 与数字简写，`403`）；解析后任一结果受保护则整次拒绝，放行时固定直连已核验的真实公网地址（fake-IP 代理占位地址亦先经系统 DNS 核实全部真实记录为公网后直连真实记录）。
-  - **撤权即断（`C-09`）**：撤销权限、停用、卸载或关闭 Home 时，转发口立即吊销该 worker 凭证、断开所有进行中的隧道与普通代理请求，并阻止核验途中的请求继续建连。
+- **When**: when a code plugin you installed and granted the `local:network` permission (built-in, generated by Plugin Studio, or installed from an outside package) makes network requests in the networked tier of `ExtensionHost`. All code plugins go through the Host network forwarder.
+- **Where to**: public HTTP/HTTPS destinations the plugin reaches through the Host forwarder; ports are not allow-listed (the [`C-04`](PLUGIN-PLATFORM.md#safety-floors-c-01c-12) floor is drawn by destination address).
+- **Limits**:
+  - **One way out**: on macOS, Seatbelt allows only the forwarder's single numeric loopback port on this computer; on Linux, the networked tier runs under `bwrap --unshare-net` and relays through a private `0600` Unix socket that the Host holds, so the plugin cannot open an external socket directly.
+  - **A separate forwarder child process and per-worker credentials**: the first time a Home starts the networked tier, it launches a separate forwarder child process with an empty environment; each worker receives its own credential (a missing or revoked credential gets `407`); only `CONNECT host:port` and plain `http:` proxy requests are accepted (anything else gets `400`).
+  - **Strict public addresses and DNS-rebinding defense (`C-04`)**: local and private network domain names (`localhost`, `.internal`, `.local`, `.lan`, `.corp` and others) and every protected IP (cloud metadata, private networks, loopback, link-local, IPv4-mapped IPv6 and numeric shorthand) are refused (`403`); if any resolved answer is protected, the whole request is refused; an allowed request connects directly to the verified real public address (for a fake-IP proxy placeholder, the system DNS first confirms that every real record is public, and the connection goes directly to the real records).
+  - **Revocation cuts off at once (`C-09`)**: when the permission is revoked, the plugin is disabled or uninstalled, or the Home closes, the forwarder revokes that worker's credential at once, cuts every tunnel and plain proxy request in progress, and stops requests that are still being checked from connecting.
 
-### 7. （已不再有）
+### 7. (No longer used)
 
-原来的第 7 类是炼金术士的市场脉搏，随旧炼金术士在第 44B 批删除；编号保留，不给别的类用。
+Class 7 was the Alchemist market pulse, removed with the old Alchemist; the number is kept and not given to another class.
 
-### 8. 本机内部
+### 8. Inside this computer
 
-Molis Work 的组件之间用回环地址（`127.0.0.1`）联系：动作网关、安装器对本机服务的健康检查、对侧栏浏览器和创作台预览浏览器的调试端口。不出你的电脑。
+Molis Work's components talk to each other over the loopback address (`127.0.0.1`): the action gateway, the installer's health checks of local services, and the debugging ports of the side panel browser and the Plugin Studio preview browser. Nothing leaves your computer.
 
-### 9. （已不再有）
+### 9. (No longer used)
 
-原来的第 9 类是旧创作台构建检查从 npm 下载依赖，随旧创作台在 113-5 删除；编号保留，不给别的类用。新创作台在本机打包，构建时不联网。
+Class 9 was the old Studio's build check downloading dependencies from npm, removed with the old Studio; the number is kept and not given to another class. The new Plugin Studio bundles on this computer and does not go online to build.
 
-### 10. 代理返回占位地址时的系统 DNS 查询
+### 10. System DNS lookups when a proxy returns placeholder addresses
 
-Work 使用本机配置的解析器查询目标站点。系统返回代理占位地址时，未限定域名的资料读取会向系统 DNS 查询该站点的 A 与 AAAA 记录。模型服务和 AnySearch 在配置了代理时也使用这条路径。无法核实的占位地址不能证明目标是公网。插件读取明确获准的域名时，沿用既有的 IPv4 假地址规则。
+Molis Work looks up the target site with this computer's configured resolver. When the system returns a proxy placeholder address, a material read that is not limited to specific domains asks the system DNS for that site's A and AAAA records. Model services and AnySearch also use this path when a proxy is configured. A placeholder address that cannot be verified does not prove the target is public. When a plugin reads a domain it was explicitly granted, the existing IPv4 fake-address rule applies.
 
-### 11. （已不再有）
+### 11. (No longer used)
 
-原来的第 11 类是本机语音转写组件下载约 626 MB 的模型；第 112 批删除了本机语音转写，音视频只保存原件。编号保留，不给别的类用。
+Class 11 was the on-device speech transcription component downloading a model of about 626 MB; on-device speech transcription was removed, and audio and video are kept only as originals. The number is kept and not given to another class.
 
-### 12. 侧栏浏览器
+### 12. Side panel browser
 
-你在侧栏浏览器里输入网址，或助理在同一页上操作时，Molis Work 启动的 Chrome 系浏览器（无头、独立的用户数据目录）访问任意 http(s) 网站；首次输入搜索词时由你选择搜索引擎，选好才发送。之后使用记住的引擎，可在设置中更改。本服务自己的回环地址禁止加载；助理的每次查看和动作由 Prologue 判断，站点按你允许或屏蔽的决定执行。
+When you type an address in the side panel browser, or the assistant works on the same page, the Chrome-family browser that Molis Work starts (headless, with its own user data directory) visits any http(s) site. The first time you type search words, you choose the search engine, and nothing is sent until you have chosen. After that, the remembered engine is used, and you can change it in settings. This service's own loopback addresses are blocked from loading; Prologue judges each look and action of the assistant, and sites follow what you allowed or blocked.
 
-### 13. Feed 的研究库来源
+### 13. Feed's research library source
 
-Feed 的「研究库」来源同步时，Molis Work 起一个 `git` 子进程，向 `https://github.com/<owner>/<repo>.git` 的 `main` 分支浅拉取（`git fetch --depth=1`）到 Molis Work 自己的缓存目录，不碰你的检出；不弹出终端提问；120 秒、输出 16 MiB；只读 `sources.json`、`catalog.json` 和每个包下的 `manifest.json`、`research.json`、`report.md`。
+When Feed's “Research library” source syncs, Molis Work starts a `git` child process that shallow-fetches the `main` branch of `https://github.com/<owner>/<repo>.git` (`git fetch --depth=1`) into Molis Work's own cache directory, without touching your checkouts; it never opens a terminal prompt; it is limited to 120 seconds and 16 MiB of output; it reads only `sources.json`, `catalog.json`, and each package's `manifest.json`, `research.json` and `report.md`.
 
-### 14. 账号头像
+### 14. Account avatars
 
-- **什么时候**：你在已登录状态下查看包含绑定第三方账号头像的界面（例如顶栏账号菜单或账号设置页）时，由浏览器加载头像图片。
-- **去哪里**：Google 与 GitHub 的头像图片域名（`*.googleusercontent.com`、`avatars.githubusercontent.com`）。
-- **发出去的与限制**：仅普通图片请求，不发送中央 Auth 令牌或 Molis Work 凭据，且使用 `no-referrer` 策略；未登录或未绑定对应头像时不发起请求。
+- **When**: while you are signed in, when you view a screen that shows avatars of linked third-party accounts (such as the account menu in the top bar or the account settings page), the browser loads the avatar images.
+- **Where to**: Google and GitHub avatar image domains (`*.googleusercontent.com`, `avatars.githubusercontent.com`).
+- **What is sent, and limits**: ordinary image requests only; no central Auth token or Molis Work credential is sent, and the `no-referrer` policy applies; no request is made when you are signed out or have no matching linked avatar.
 
-### 15. 中央账号登录与会话管理（Auth v1）
+### 15. Central account sign-in and session management (Auth v1)
 
-- **什么时候**：你在 Molis Work 中点击登录（密码、邮箱/手机验证码、Google/GitHub 授权）、恢复或刷新账号会话、查看或修改个人资料与登录方式、查看租户与审计记录、打开账号中心，或退出登录撤销会话时。
-- **去哪里**：宿主环境配置中固定的中央认证服务地址（`horizontal/account`；测试环境如 `https://auth.test.molis.ai`，生产环境为经平台核准的 HTTPS Auth 域名，本机开发为配置的数字回环地址如 `http://127.0.0.1:8787`）。前端、插件与业务输入不能指定或篡改上游 Auth 地址。管理订阅时，浏览器在同一 Auth 来源打开 `/console`，链接不含账号或凭据。
-- **发出去的与限制**：仅按冻结的 Auth OpenAPI 合同发送认证事务、会话刷新/撤销及资料、租户与审计请求；不遵循 HTTP 重定向、拒绝超大或结构异常响应、不对带副作用的写请求自动重试；中央访问令牌与刷新令牌只在 Host 密钥库与内存会话管理器内使用，绝不暴露给浏览器、插件或模型。未配置中央 Auth 或未登录时，不发起请求，本地空间完全离线可用。
+- **When**: when you sign in within Molis Work (password, email or phone verification code, Google or GitHub authorization), restore or refresh an account session, view or change your profile and sign-in methods, view tenant and audit records, open the account center, or sign out and revoke the session.
+- **Where to**: the central authentication service address fixed in the Host's environment configuration (in test environments such as `https://auth.test.molis.ai`; in production an HTTPS Auth domain the platform has approved; in local development the configured numeric loopback address, such as `http://127.0.0.1:8787`). The front end, plugins and business input cannot set or alter the upstream Auth address. To manage a subscription, the browser opens `/console` on the same Auth origin, and the link carries no account or credential.
+- **What is sent, and limits**: only authentication transactions, session refresh and revocation, and profile, tenant and audit requests, as defined by the frozen Auth OpenAPI contract. HTTP redirects are not followed, oversized or malformed responses are refused, and writes with side effects are never retried automatically. The central access and refresh tokens are used only inside the Host's key store and in-memory session manager and are never exposed to the browser, plugins or models. When central Auth is not configured or you are not signed in, no requests are made, and local spaces work fully offline.
 
-### 16. 个人云同步（Cloudflare Worker / R2）
+### 16. Personal cloud sync (Cloudflare Worker / R2)
 
-- **什么时候**：仅当你已登录个人账号、主动进入个人空间、且在本台设备上明确选择开启自动同步或手动点击「立即同步」／查看云端保留历史与回收站时（默认关闭；新设备首次进入个人空间会先询问，未同意不启动后台传输）。
-- **去哪里**：可信宿主环境显式配置的规范 HTTPS 同步服务地址（`modules/sync-replication` 与 `apps/sync-worker` 经 `MOLIS_WORK_SYNC_ORIGIN` 等配置，测试环境如 `https://work.test.molis.ai`，或开发显式开启的本机 `http://127.0.0.1:8788`）。同步服务运行在 Cloudflare Workers + D1 + 私有 R2 上；浏览器、插件与登录页参数不能选择或覆盖同步目标。
-- **发出去的与限制**：仅上传你在「设置 › 同步」里明确勾选的集合的增量变更记录，以及由各内容主人显式声明的受保护私有附件分块（固定 4 MiB 分块、逐块与整体 SHA-256 校验，结构化记录与附件共享服务端配置的账号配额；不扫描本地任意目录，不上传本地空间数据、模型密钥、第三方服务连接凭据或外部 AI 工具会话原文）。请求仅携带当前账号的 Auth Bearer 令牌（或短时签名读取证明），不跟随重定向；退出登录、切号或切回本地空间时立即中止在途同步。未配置 `syncOrigin` 或未开启设备同步时，零网络请求。
+- **When**: only when you are signed in to a personal account, have entered your personal space yourself, and on this device have explicitly turned on automatic sync, clicked “Sync now”, or opened the cloud's retained history or trash (off by default; the first time a new device enters the personal space, it asks first, and no background transfer starts without your consent).
+- **Where to**: the canonical HTTPS sync service address that the trusted Host environment configures explicitly (through `MOLIS_WORK_SYNC_ORIGIN` and related settings; in test environments such as `https://work.test.molis.ai`, or the local `http://127.0.0.1:8788` turned on explicitly for development). The sync service runs on Cloudflare Workers + D1 + private R2; browsers, plugins and sign-in page parameters cannot choose or override the sync target.
+- **What is sent, and limits**: only incremental change records of the collections you explicitly selected in “Settings › Sync”, and protected private attachment chunks that each content owner explicitly declares (fixed 4 MiB chunks, SHA-256 verified per chunk and as a whole; structured records and attachments share the account quota the server configures; no arbitrary local folder is scanned, and no local-space data, model keys, third-party service connection credentials or original text of external AI tool sessions are uploaded). Requests carry only the current account's Auth Bearer token (or a short-lived signed read proof) and do not follow redirects; signing out, switching accounts or switching back to a local space stops in-flight sync at once. With no `syncOrigin` configured, or with device sync off, there are zero network requests.
 
-## 想少联网
+## To go online less
 
-- 不连接服务、不添加订阅源、不用网页搜索，对应的类就不会发生。
-- 使用 Molis Work 需要登录中央账号，所以第 15 类在登录和会话刷新时会发生；第 14 类只在你绑定了带头像的第三方账号时发生；不开启本设备云同步就不会触发第 16 类。
-- 模型请求只发给你配置的那个服务，不会发给其他厂商。
+- If you do not connect services, add feed sources or use web search, the matching classes never happen.
+- Using Molis Work requires signing in with a central account, so class 15 happens at sign-in and on session refresh; class 14 happens only if you link a third-party account that has an avatar; class 16 never happens unless you turn on cloud sync for this device.
+- Model requests go only to the service you configured, never to another model provider.
+
+## In this repository
+
+- Any new outbound request (`fetch`, `https.request`, a networked command in a child process) first needs a class on this page, or an entry in an existing class, that states the host, the trigger, what is sent and the limits.

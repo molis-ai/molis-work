@@ -18,7 +18,7 @@ depends_on：基点 `4547c26b5` 的现行工作台槽、Form 和共用披露控�
 | B27-FORM-02 · QA-032 | 同一矩阵下，必填真、假在实页可辨：选中有可见对比的勾号，未选中有边界且无勾号；用 Space 切换后，owner 保存所见状态。填写页空答显示缺题且不落答卷；用键盘填写文字、选择并提交后，结果和 Form 的答卷都保留两项答案。 |
 | B27-FORM-03 · F-17 | 同一矩阵下，在真实编辑态查浏览器无障碍树：问卷标题为有名称的文本框，返回、题目上移／下移／删除、选项删除为有对应动作名的按钮。用 Tab 到达标题和题目操作，按键移动题目后保持焦点，并从 owner 读回顺序。其他插件及组件板的条目仍由原积压项跟踪。 |
 
-验证：用 [Form 的开发要求](../../../../plugins/native/form/README.md#开发要求) 中的真实 Host 与 Chrome 测试方式，隔离 Home 和 profile；本片先在基点跑新用例留下原失败，再验证候选。运行 `pnpm build`、`node scripts/run-tests.mjs --jobs 1 tests/form-experience.e2e.test.ts`、`node scripts/check-health-gates.mjs --base origin/main` 与 `git diff --check`。Form README 的其余相关用例和页面资源由整批跑；截图留临时目录。浏览器无障碍树验证不等于读屏实听。
+验证：用 [Form 的开发要求](../../../../plugins/native/form/README.md#development-requirements) 中的真实 Host 与 Chrome 测试方式，隔离 Home 和 profile；本片先在基点跑新用例留下原失败，再验证候选。运行 `pnpm build`、`node scripts/run-tests.mjs --jobs 1 tests/form-experience.e2e.test.ts`、`node scripts/check-health-gates.mjs --base origin/main` 与 `git diff --check`。Form README 的其余相关用例和页面资源由整批跑；截图留临时目录。浏览器无障碍树验证不等于读屏实听。
 
 ## 验证记录
 

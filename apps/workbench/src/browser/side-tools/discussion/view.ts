@@ -1,0 +1,467 @@
+import { renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
+import type { ImMessage } from "@molis-ai/molis-work-contracts/services/im";
+import type { DiscussionObjectBridge } from "../../project-position.js";
+import { createAttachedCheck, type Drafts } from "./drafts.js";
+import { paintNotices as drawNotices } from "./notices.js";
+import type { Sender } from "./outgoing.js";
+import type { Reading } from "./reading.js";
+import { el, formatTime, wordsOf, type DiscussionState } from "./room.js";
+import { focusBox, type Steps } from "./steps.js";
+import { sortDiscussionTopics as sortTopics } from "./topics.js";
+import type { Trail } from "./trail.js";
+
+export type DiscussionObjects = (container: HTMLElement) => DiscussionObjectBridge | undefined;
+
+type MessageAction = (message: ImMessage) => void;
+interface StreamActions {
+  paintAll(): void;
+  saveAttached(): void;
+  steps: Steps;
+  trail: Trail;
+  hold: Reading["hold"];
+}
+
+function renderMessageRow(
+  msg: ImMessage,
+  onQuote: MessageAction,
+  onTopic: MessageAction,
+  onShare: MessageAction,
+  onFollow: (threadId: string, messageId: string, act: string) => void,
+): HTMLElement {
+  const row = el("article", "mw-disc-msg");
+  row.dataset.message = msg.id;
+  const head = el("div", "mw-disc-msg-head");
+  head.append(
+    el("span", "mw-disc-msg-author", msg.author?.display_name || ""),
+    el("span", "mw-disc-msg-time", formatTime(msg.created_at)),
+  );
+  const acts = el("span", "mw-disc-msg-acts");
+  const quoteBtn = el(
+    "button",
+    "mw-btn mw-btn--ghost mw-btn--sm",
+    globalThis.t.text("workbench.discussion.reply-quote"),
+  );
+  quoteBtn.type = "button";
+  quoteBtn.dataset.discussionAct = "quote";
+  quoteBtn.dataset.action = "quote";
+  quoteBtn.addEventListener("click", () => onQuote(msg));
+  acts.append(quoteBtn);
+  if (!msg.thread_id) {
+    const topicBtn = el(
+      "button",
+      "mw-btn mw-btn--ghost mw-btn--sm",
+      globalThis.t.text("workbench.discussion.start-topic"),
+    );
+    topicBtn.type = "button";
+    topicBtn.dataset.discussionAct = "topic";
+    topicBtn.addEventListener("click", () => onTopic(msg));
+    acts.append(topicBtn);
+  } else if (onShare) {
+    const shareBtn = el(
+      "button",
+      "mw-btn mw-btn--ghost mw-btn--sm",
+      globalThis.t.text("workbench.discussion.share-main"),
+    );
+    shareBtn.type = "button";
+    shareBtn.dataset.discussionAct = "share";
+    shareBtn.addEventListener("click", () => onShare(msg));
+    acts.append(shareBtn);
+  }
+  head.append(acts);
+  row.append(head);
+  /** Someone's words from elsewhere: pressing them leads to the message itself. */
+  const reference = (cls: string, act: string, text: string, threadId: string, messageId: string) => {
+    const button = el("button", cls + " mw-disc-reference", text);
+    button.type = "button";
+    button.dataset.discussionAct = act;
+    button.title = globalThis.t.text("workbench.discussion.view-original");
+    button.addEventListener("click", () => {
+      if (getSelection()?.isCollapsed !== false) onFollow(threadId, messageId, act);
+    });
+    return button;
+  };
+  const quoted = msg.quoted_message,
+    shared = msg.shared_reply;
+  if (quoted) {
+    row.append(
+      reference(
+        "mw-disc-msg-quote",
+        "open-quote",
+        (quoted.author?.display_name || "") + ": " + (quoted.body || globalThis.t.text("workbench.discussion.view-original")),
+        quoted.thread_id || "",
+        quoted.id,
+      ),
+    );
+  }
+  const bodyEl = el("p", "mw-disc-msg-body", msg.body || "");
+  if (!msg.body) bodyEl.classList.add("mw-disc-msg-body--empty");
+  row.append(bodyEl);
+  if (shared) {
+    row.append(
+      reference(
+        "mw-disc-msg-share",
+        "open-share",
+        (shared.thread_title || "") + " · " + (shared.author?.display_name || "") + ": " + (shared.body || globalThis.t.text("workbench.discussion.objects-only")),
+        shared.thread_id,
+        shared.message_id,
+      ),
+    );
+  }
+  return row;
+}
+
+export function paintStream(
+  state: DiscussionState,
+  { paintAll, saveAttached, steps, trail, hold }: StreamActions,
+  scrollEl: HTMLElement | null,
+  emptyEl: HTMLElement | null,
+) {
+  if (!scrollEl) return;
+  const keepPlace = hold(scrollEl);
+  scrollEl.setAttribute("aria-busy", String(!state.loaded && !state.error));
+  const existing = new Map(
+    [...scrollEl.querySelectorAll<HTMLElement>(":scope > [data-message]")].map((node) => [node.dataset.message!, node]),
+  );
+  // An empty conversation is said to be empty only once it has been read.
+  if (emptyEl) emptyEl.hidden = !state.loaded || state.messages.length > 0 || Boolean(state.error);
+  const onQuote = (msg: ImMessage) => {
+    state.quote = {
+      id: msg.id,
+      sequence: msg.sequence,
+      state: "read",
+      author: msg.author?.display_name || "",
+      body: wordsOf(msg),
+    };
+    saveAttached();
+    paintAll();
+    focusBox(state);
+  };
+  const keep = new Set(state.messages.map((msg) => msg.id));
+  for (const [id, node] of existing) if (!keep.has(id)) node.remove();
+  let prev = emptyEl?.parentElement === scrollEl ? emptyEl : null;
+  for (const msg of state.messages) {
+    const old = existing.get(msg.id);
+    const node = old || renderMessageRow(
+      msg,
+      onQuote,
+      (source) => void steps.topic(source),
+      steps.share,
+      (threadId, messageId, act) => trail.follow(threadId, messageId, { message: msg.id, act }),
+    );
+    // Earlier messages go in above; the rows already here, and the unread line between them, are not moved.
+    const above = node.previousElementSibling;
+    if (!old || (above?.matches("[data-discussion-unread]") ? above.previousElementSibling : above) !== prev) {
+      if (prev) prev.after(node);
+      else scrollEl.prepend(node);
+    }
+    prev = node;
+  }
+  keepPlace();
+}
+
+function paintStatusBars(state: DiscussionState): void {
+  const msg = state.error || "",
+    isErr = Boolean(msg);
+  for (const status of document.querySelectorAll<HTMLElement>(
+    "[data-discussion-dock-status], [data-discussion-status]",
+  )) {
+    if (typeof msg === "string") status.textContent = msg;
+    else molisWorkRequest.show(status, msg.cause, globalThis.t.text("workbench.discussion.request-failed"));
+    status.classList.toggle("is-error", isErr);
+    if (status.hasAttribute("data-discussion-status")) status.hidden = !isErr;
+    if (state.retryRefresh && isErr) {
+      const retry = el("button", "mw-btn mw-btn--ghost mw-btn--sm", globalThis.t.text("common.control.retry"));
+      retry.type = "button";
+      retry.addEventListener("click", () => {
+        retry.disabled = true;
+        state.retryRefresh?.();
+      });
+      status.prepend(retry);
+    }
+  }
+}
+
+function paintTopicsList(
+  state: DiscussionState,
+  listEl: HTMLElement,
+  selectTarget: (threadId: string) => Promise<void>,
+): void {
+  listEl.replaceChildren();
+  const makeRow = (id: string, label: string, isUnread: boolean, active: boolean) => {
+    const btn = el("button", "mw-disc-topic-item");
+    btn.type = "button";
+    btn.dataset.discussionTopic = id || "main";
+    if (active) btn.setAttribute("aria-current", "true");
+    btn.append(el("span", "mw-disc-topic-name", label));
+    if (isUnread) {
+      const dot = el("i", "mw-disc-unread-dot");
+      dot.dataset.discussionUnreadDot = "";
+      dot.setAttribute("aria-hidden", "true");
+      btn.dataset.unread = "";
+      btn.append(dot, el("span", "mw-sr-only", globalThis.t.text("common.presentation.state.unread")));
+    }
+    btn.addEventListener("click", () => void selectTarget(id));
+    return btn;
+  };
+  listEl.append(
+    makeRow(
+      "",
+      globalThis.t.text("workbench.discussion.main-title"),
+      Boolean(state.unread?.[""]),
+      !state.target.threadId,
+    ),
+  );
+  for (const thread of sortTopics(state.threads, state.unread)) {
+    listEl.append(
+      makeRow(thread.id, thread.title, Boolean(state.unread?.[thread.id]), state.target.threadId === thread.id),
+    );
+  }
+}
+
+function paintSourceAndQuote(state: DiscussionState, prefix: "" | "dock-"): void {
+  const sourceBar = document.querySelector<HTMLElement>("[data-discussion-" + prefix + "source]");
+  const sourceCopy = document.querySelector<HTMLElement>("[data-discussion-" + prefix + "source-copy]");
+  if (sourceBar && sourceCopy) {
+    sourceBar.hidden = !state.sourceMessage;
+    if (state.sourceMessage)
+      sourceCopy.textContent = globalThis.t.text("workbench.discussion.from-source", {
+        text: wordsOf(state.sourceMessage),
+      });
+  }
+  const quoteBar = document.querySelector<HTMLElement>("[data-discussion-" + prefix + "quote]");
+  const quoteCopy = document.querySelector<HTMLButtonElement>("[data-discussion-" + prefix + "quote-copy]");
+  if (quoteBar && quoteCopy) {
+    quoteBar.hidden = !state.quote;
+    quoteCopy.disabled = state.quote?.state !== "read";
+    if (state.quote)
+      quoteCopy.textContent =
+        state.quote.state === "read"
+          ? globalThis.t.text("workbench.discussion.quoting", { author: state.quote.author, text: state.quote.body })
+          : state.quote.state === "gone"
+            ? globalThis.t.text("workbench.discussion.message-unavailable")
+            : globalThis.t.text("workbench.discussion.quote-loading");
+  }
+}
+
+function paintSubjectChips(state: DiscussionState, saveAttached: () => void, paintAll: () => void): void {
+  for (const bar of document.querySelectorAll<HTMLElement>("[data-discussion-subjects], [data-im-draft-objects]")) {
+    bar.replaceChildren(
+      ...state.subjects.map((subject, index) => {
+        const chip = el("span", "mw-disc-chip"),
+          seen = state.checked.get(subject.kind + ":" + subject.id),
+          label =
+            seen ||
+            (seen === undefined
+              ? globalThis.t.text("workbench.discussion.object-checking")
+              : globalThis.t.text("workbench.discussion.object-unavailable"));
+        chip.innerHTML = renderButton({
+          label: globalThis.t.text("workbench.discussion.remove-object", { name: label }),
+          variant: "ghost",
+          iconOnly: true,
+          icon: "x",
+        });
+        chip.prepend(el("span", "", label));
+        chip.querySelector("button")!.addEventListener("click", () => {
+          state.subjects.splice(index, 1);
+          saveAttached();
+          paintAll();
+        });
+        return chip;
+      }),
+    );
+    bar.hidden = state.subjects.length === 0;
+  }
+}
+
+// Amber pending approval card ("轮到你") ALWAYS keeps the page's sole mw-btn--primary over discussion Send.
+function syncPrimaryYield(): void {
+  const yieldPrimary = Boolean(
+    document.querySelector<HTMLElement>("[data-work-stack] .work-stack-card .mw-btn--primary")?.checkVisibility(),
+  );
+  const dockSend = document.querySelector<HTMLButtonElement>("[data-discussion-dock-send]");
+  if (dockSend) {
+    dockSend.dataset.primaryYielded = String(yieldPrimary);
+    dockSend.classList.toggle("mw-btn--primary", !yieldPrimary);
+    dockSend.classList.toggle("mw-btn--secondary", yieldPrimary);
+  }
+  const island = document.querySelector<HTMLElement>("[data-assistant-island]");
+  const bottomSend = island?.querySelector<HTMLButtonElement>("[data-assistant-composer] [data-composer-send]");
+  if (bottomSend && island?.dataset.receiver === "discussion") {
+    bottomSend.dataset.primaryYielded = String(yieldPrimary);
+    bottomSend.classList.toggle("mw-btn--primary", !yieldPrimary);
+    bottomSend.classList.toggle("mw-btn--secondary", yieldPrimary);
+  }
+}
+
+interface ViewActions {
+  selectTarget(threadId: string): Promise<void>;
+  roomPath(): string;
+  settle(): Sender["settle"];
+  steps(): Steps;
+  trail(): Trail;
+}
+
+/** The bottom and the right side render one conversation. `reading.ts` keeps the one place the person is at in it. */
+export function createView(
+  state: DiscussionState,
+  drafts: Drafts,
+  { selectTarget, roomPath, settle, steps, trail }: ViewActions,
+  reading: Reading,
+  discussionObjects?: DiscussionObjects,
+) {
+  const setError = (message: DiscussionState["error"], retryRefresh: DiscussionState["retryRefresh"] = null) => {
+    state.error = message || "";
+    state.retryRefresh = retryRefresh;
+    paintStatusBars(state);
+  };
+  const totalUnreadCount = () =>
+    Object.values(state.unread || {}).reduce<number>(
+      (sum, val) => sum + (typeof val === "number" ? val : val ? 1 : 0),
+      0,
+    );
+  const visibleInSide = () =>
+    Boolean(
+      state.dockedRight &&
+        document.querySelector<HTMLElement>("[data-discussion-dock]")?.checkVisibility({ visibilityProperty: true }),
+    );
+  const emitState = () => {
+    const unreadCount = totalUnreadCount();
+    const visibleAnywhere = state.bottomActive || visibleInSide();
+    document.dispatchEvent(
+      new CustomEvent("molis:discussion-state", {
+        detail: {
+          room: state.room,
+          threads: sortTopics(state.threads, state.unread),
+          unread: state.unread,
+          unreadCount,
+          showUnreadDot: unreadCount > 0 && !visibleAnywhere,
+          target: state.target,
+          dockedRight: state.dockedRight,
+          bottomActive: state.bottomActive,
+        },
+      }),
+    );
+  };
+  const stackRoot = document.querySelector<HTMLElement>("[data-work-pop]");
+  if (stackRoot)
+    new MutationObserver(syncPrimaryYield).observe(stackRoot, { childList: true, subtree: true, attributes: true });
+
+  const bridges = new Map<HTMLElement, DiscussionObjectBridge>();
+  const bridgeFor = (container: HTMLElement | null) => {
+    if (!container || !discussionObjects) return null;
+    let bridge = bridges.get(container);
+    if (!bridge) {
+      bridge = discussionObjects(container);
+      if (bridge) bridges.set(container, bridge);
+    }
+    return bridge;
+  };
+  const anyBridge = () =>
+    bridgeFor(document.querySelector<HTMLElement>("[data-discussion-dock]")) ||
+    bridgeFor(document.querySelector<HTMLElement>("[data-discussion-bottom]"));
+  const paintTopics = () => {
+    for (const list of document.querySelectorAll<HTMLElement>(
+      "[data-discussion-topics], [data-discussion-dock-topics]",
+    ))
+      paintTopicsList(state, list, async (threadId) => {
+        steps().leave();
+        await selectTarget(threadId);
+      });
+  };
+  const activeTitle = () =>
+    state.target.threadId
+      ? state.threads.find((t) => t.id === state.target.threadId)?.title ||
+        globalThis.t.text("workbench.discussion.topic-untitled")
+      : globalThis.t.text("workbench.discussion.main-title");
+
+  const paintNotices = () => drawNotices(state, drafts, settle());
+  const paintAttached = () => {
+    paintSourceAndQuote(state, "");
+    paintSourceAndQuote(state, "dock-");
+    paintSubjectChips(state, drafts.saveAttached, () => {
+      paintAttached();
+      // The bottom's box can be sent for the objects alone, so it follows what is left of them.
+      emitState();
+    });
+  };
+  const checkAttached = createAttachedCheck(
+    state,
+    roomPath,
+    async (query) => (state.room ? anyBridge()?.search(state.room.id, query, new AbortController().signal) : undefined),
+    paintAttached,
+  );
+  const paintDraft = () => {
+    drafts.showInDock();
+    paintAttached();
+    paintNotices();
+  };
+  const paintAll = () => {
+    const needsName = Boolean(state.booted && !state.member);
+    for (const gate of document.querySelectorAll<HTMLElement>(
+      "[data-discussion-name-gate], [data-discussion-dock-name-gate]",
+    ))
+      gate.hidden = !needsName;
+    const actions: StreamActions = {
+      paintAll,
+      saveAttached: drafts.saveAttached,
+      steps: steps(),
+      trail: trail(),
+      hold: reading.hold,
+    };
+    paintStream(
+      state,
+      actions,
+      document.querySelector<HTMLElement>("[data-discussion-messages]"),
+      document.querySelector<HTMLElement>("[data-discussion-empty]"),
+    );
+    paintTopics();
+    const membersEl = document.querySelector<HTMLElement>("[data-discussion-members]");
+    if (membersEl) membersEl.replaceChildren(...state.members.map((m) => el("li", "", m.display_name)));
+    const dockTitle = document.querySelector<HTMLElement>("[data-discussion-dock-title]"),
+      dockMeta = document.querySelector<HTMLElement>("[data-discussion-dock-meta]");
+    if (dockTitle) dockTitle.textContent = activeTitle();
+    if (dockMeta)
+      dockMeta.textContent = state.members.length
+        ? globalThis.t.text("workbench.discussion.member-count", { count: state.members.length })
+        : "";
+    paintStream(
+      state,
+      actions,
+      document.querySelector<HTMLElement>("[data-discussion-dock-messages]"),
+      document.querySelector<HTMLElement>("[data-discussion-dock-empty]"),
+    );
+    paintDraft();
+    paintStatusBars(state);
+    steps().paint();
+    trail().paint();
+    const bottomContainer = document.querySelector<HTMLElement>("[data-discussion-bottom]"),
+      bottomScroll = document.querySelector<HTMLElement>("[data-discussion-messages]");
+    if (bottomContainer && bottomScroll)
+      bridgeFor(bottomContainer)?.update(
+        state.room?.id || "",
+        bottomScroll,
+        Boolean(state.room && !bottomContainer.closest("[hidden]")),
+      );
+    const dockContainer = document.querySelector<HTMLElement>("[data-discussion-dock]"),
+      dockScroll = document.querySelector<HTMLElement>("[data-discussion-dock-messages]");
+    if (dockContainer && dockScroll)
+      bridgeFor(dockContainer)?.update(state.room?.id || "", dockScroll, Boolean(state.room && visibleInSide()));
+    syncPrimaryYield();
+    reading.settle();
+    emitState();
+  };
+  return {
+    paintAll,
+    paintDraft,
+    paintNotices,
+    checkAttached,
+    paintTopics,
+    emitState,
+    setError,
+    syncPrimaryYield,
+    activeTitle,
+    totalUnreadCount,
+    anyBridge,
+  };
+}
+export type DiscussionView = ReturnType<typeof createView>;

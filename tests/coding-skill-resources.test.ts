@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { molisWorkHostProjectReference, pluginInstallActions, PLUGIN_INSTALL_PERMISSIONS, type BundledPluginList } from "@molis-ai/molis-work-app-local-host";
-import { CODING_PLUGIN_ID } from "@molis-ai/molis-work-plugin-coding";
+import { skillLine } from "../plugins/native/coding/dist/browser/run-parts.js";
+import { pluginPackageText } from "@molis-ai/molis-work-app-local-host";
+import { runWithRegisteredText, runWithLocale } from "@molis-ai/molis-work-host-base";
+import { CODING_PLUGIN_ID, codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
@@ -124,13 +127,15 @@ test("Coding reads a declared attachment for automatic and selected methods, the
       const words = JSON.parse(await readFile(new URL(`locales/${locale}.json`, pack), "utf8"));
       assert.equal(method.name, words.messages["design-accessibility.skill.design-system.name"]);
       names.add(method.name);
-      const page = await f.call<{ runs: Array<{ fingerprint: string; skills_html: string; turns: Array<{ text: string }> }> }>(
+      const page = await f.call<{ runs: Array<{ fingerprint: string; ref: { run_id: string }; skill_picks: Parameters<typeof skillLine>[1]; turns: Array<{ text: string }> }> }>(
         projectId, `${url}?window=6&known=${previous}`, undefined, locale);
       assert.equal(page.status, 200);
       const latest = page.body.runs.at(-1)!;
       assert.notEqual(latest.fingerprint, previous, "changing the page language refreshes the labels of a completed round");
       previous = latest.fingerprint;
-      assert.ok(latest.skills_html.includes(method.name), `the displayed pick follows the menu in ${locale}`);
+      assert.ok(!("skills_html" in latest));
+      const line = runWithLocale(locale, () => runWithRegisteredText(pluginPackageText(codingManifest)!, () => skillLine(latest.ref.run_id, latest.skill_picks)));
+      assert.ok(line.includes(method.name), `the displayed pick follows the menu in ${locale}`);
       assert.ok(latest.turns.some(turn => turn.text === tail));
     }
   }

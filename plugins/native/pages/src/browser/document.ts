@@ -1,47 +1,461 @@
-import { saveOnDraftFlush } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
-import { publishContext, syncEditorChrome } from "./context.js";
-import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { said, statusOf } from "./dom.js";
-import { adoptSaved, draftOf, enqueueSave, fillEditor, remember, setDraftKept, storeDocument } from "./editor.js";
-import { loadList, readDocuments } from "./library.js";
-import { readTeamPage } from "./shared.js";
-import { noteFailure, showNote } from "./notes.js";
-import type { PagesVersionChoice, PagesVersionDiffResult } from "../version-diff.js";
-import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { createSaveWatcher, fieldAfterSave, type SaveWatcher } from "@molis-ai/molis-work-plugin-sdk/page-work";
+import { pageTail } from "./page.js";
 import type { PagesPage } from "./page.js";
-import { pageTail } from "./request.js";
-import { withCursor } from "./read-pages.js";
-import type { DocumentAnswer, PagesRecord, PlacedDetail } from "./types.js";
+import type { ActionSubjectContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { InvalidateTarget, Page } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { PRESS_HOLDS_MS, readAllPages, statusOf } from "./dom.js";
+import type { ArtifactPinResult } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { DocumentAnswer, Draft, PagesFolder, PagesRecord, PlacedDetail } from "./dom.js";
+import { renderList } from "./list.js";
+import { noteFailure, showNote } from "./notes.js";
+import { keepDraft, saveOnDraftFlush } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
+import { closeCreate, closeMore, closeMove, markSelected, publishContext, publishTools, reportFocus, sendPanel, syncEditorChrome } from "./context.js";
+import { leaveDocument, retrySave } from "./leaving.js";
+import { materializeShared, readTeamPage } from "./shared.js";
+import type { PagesAiResult } from "../schema-attrs.js";
+import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 const uiText = globalThis.t;
+
+const saveWatchers = new WeakMap<PagesPage, SaveWatcher>();
+
+function saveWatcherOf(page: PagesPage): SaveWatcher {
+  let watcher = saveWatchers.get(page);
+  if (!watcher) {
+    watcher = createSaveWatcher({
+      line: page.statusEl,
+      words: { unsaved: uiText.text("pages.status.unsaved"), saving: uiText.text("pages.status.saving"), saved: uiText.text("pages.status.saved"),
+        failed: uiText.text("pages.error.save"), retry: uiText.text("pages.action.retry") },
+      save: () => page.writing ?? Promise.resolve(),
+      retry: () => void retrySave(page),
+    });
+    saveWatchers.set(page, watcher);
+  }
+  return watcher;
+}
+
+/** The save line beside the title, for the document now open. 「重试」 on it sends the same draft again. */
+export function watchSave(page: PagesPage) {
+  page.writing = null;
+  page.autosave = saveWatcherOf(page).watch();
+}
+
+/** The save line follows this write until it is stored or refused. */
+export function followWrite(page: PagesPage, write: Promise<unknown>) {
+  page.writing = write;
+  void saveWatchers.get(page)?.flush();
+}
+
+/** The room takes no edits from here now: the line says so in place of how the last save went. */
+export function sayReadOnly(page: PagesPage) {
+  unwatchSave(page);
+  page.statusEl.className = "mw-status mw-status--plain mw-status--quiet";
+  delete page.statusEl.dataset.mwState;
+  page.statusEl.textContent = uiText.text("pages.realtime.read-only");
+}
+
+export function unwatchSave(page: PagesPage) {
+  saveWatchers.get(page)?.dispose();
+  page.autosave = null;
+  page.writing = null;
+}
+
+type Folder = Pick<PagesFolder, "id" | "title">;
+// SQLite's lower(title) folds ASCII. Its UTF-8 BINARY order compares Unicode code points.
+const lower = (s: string) => s.replace(/[A-Z]/g, c => c.toLowerCase());
+function binary(a: string, b: string): number {
+  if (a === b) return 0;
+  for (let i = 0; i < a.length && i < b.length;) {
+    const left = a.codePointAt(i)!, right = b.codePointAt(i)!;
+    if (left !== right) return left - right;
+    i += left > 0xffff ? 2 : 1;
+  }
+  return a.length - b.length;
+}
+const byName = (a: Folder, b: Folder) => binary(lower(a.title), lower(b.title)) || binary(a.id, b.id);
+const seconds = (date: string) => Math.floor(Date.parse(date) / 1000);
+const byDocument = (a: PagesRecord, b: PagesRecord) => Number(b.starred) - Number(a.starred) || seconds(b.updated_at) - seconds(a.updated_at) || byName(a, b);
+
+async function readChanged<T>(ids: readonly string[], read: (id: string) => Promise<T>, signal?: AbortSignal): Promise<T[]> {
+  const items: T[] = [];
+  for (const id of ids) {
+    signal?.throwIfAborted();
+    try { items.push(await read(id)); }
+    catch (error) {
+      if (statusOf(error) !== 404 && statusOf(error) !== 403) throw error;
+    }
+    signal?.throwIfAborted();
+  }
+  return items;
+}
+
+async function readLibrary(page: PagesPage, target?: InvalidateTarget, signal = page.lifetime?.signal) {
+  if (signal?.aborted || (target?.topics && !target.topics.some(topic => topic === "self" || topic === "view:directory"))) return;
+  const subjects = target?.subjects;
+  const documentIds = new Set(subjects?.filter(s => s.kind === "pages_document").map(s => s.id));
+  const folderIds = new Set(subjects?.filter(s => s.kind === "pages_folder").map(s => s.id));
+  if (subjects && !documentIds.size && !folderIds.size) return;
+  const open = page.sel;
+  const before = new Map(page.records.map(record => [record.id, record]));
+  const [documents, folders] = await Promise.all([
+    subjects ? readChanged([...documentIds], async id => (await page.api<DocumentAnswer>("GET", pageTail(id), undefined, signal)).document, signal)
+      : readAllPages("", path => page.api<Page<PagesRecord>>("GET", path, undefined, signal), signal),
+    subjects ? readChanged([...folderIds], async id => {
+      const folder = await page.api<ActionSubjectContext>("GET", "/folders" + pageTail(id), undefined, signal);
+      return { id: folder.subject.id, title: folder.title };
+    }, signal) : readAllPages("/folders", path => page.api<Page<Folder>>("GET", path, undefined, signal), signal),
+  ]);
+  if (signal?.aborted) return;
+  const next = new Map(documents.map(record => [record.id, record]));
+  const current = new Set(page.records.map(record => record.id));
+  for (const id of before.keys()) if (!current.has(id)) next.delete(id);
+  for (const local of page.records) {
+    const read = next.get(local.id);
+    // An acknowledged local create/save can land while this read is on the wire.
+    if ((subjects && !documentIds.has(local.id)) || (read && local.version > read.version)
+      || (!read && before.get(local.id) !== local)) next.set(local.id, local);
+  }
+  if (page.sharedPreview && !next.has(page.sharedPreview.id)) next.set(page.sharedPreview.id, page.sharedPreview);
+  page.records = [...next.values()].sort(byDocument);
+  page.folders = subjects ? [...page.folders.filter(folder => !folderIds.has(folder.id)), ...folders].sort(byName) : folders;
+  renderList(page);
+  if (!open || open.id !== page.sel?.id || (subjects && !documentIds.has(open.id))) return;
+  const saved = next.get(open.id);
+  if (saved && saved.version === page.sel.version) return;
+  if (page.dirty || page.saveTimer || page.editor?.view?.composing) {
+    showNote(page, uiText.text("pages.note.changed-elsewhere"), true, saved?.version);
+  } else if (saved) {
+    remember(page, saved);
+    page.editRev++;
+  } else {
+    closeEditor(page);
+  }
+}
+
+/** Keep a startup/full read and a later targeted read in order, even when a page command also reloads the list. */
+export function loadList(page: PagesPage, target?: InvalidateTarget, signal?: AbortSignal): Promise<void> {
+  const read = page.listQueue.then(() => readLibrary(page, target, signal));
+  page.listQueue = read.catch(() => {});
+  return read;
+}
+
+/** A successful page command can identify the same subjects as an external invalidation. */
+export const readDocuments = (page: PagesPage, ids: readonly string[]) =>
+  loadList(page, { subjects: ids.map(id => ({ kind: "pages_document", id })) });
+
+export function setDraftKept(page: PagesPage, kept: boolean) {
+  const pane = page.el('[data-pages-pane="editor"]');
+  const fields = [pane, page.titleInput, page.editorHost].filter(
+    (node): node is HTMLElement => Boolean(node && typeof node.toggleAttribute === "function"),
+  );
+  keepDraft(fields, kept);
+}
+
+function syncEditability(page: PagesPage) {
+  const locked = page.unshowable || Boolean(page.roomReadOnly);
+  page.editor?.view?.setProps({ editable: () => !locked });
+  page.titleInput.disabled = locked;
+  if (page.goalSelect) page.goalSelect.disabled = locked;
+}
+
+/** Adopt an external revision in the existing EditorView. Its undo history, caret and open controls belong to this page. */
+export function remember(page: PagesPage, record: PagesRecord) {
+  const prior = page.sel;
+  if (!prior || prior.id !== record.id || record.version < prior.version) return;
+  const unsupported = Boolean(record.body && !page.Editor.canShow(record.body));
+  if (page.editor && record.version !== prior.version) {
+    const scroller = page.el(".pages-workspace"), top = scroller?.scrollTop;
+    page.filling = true;
+    try {
+      if (page.unshowable || unsupported) page.Editor.setDoc(page.editor, record.body);
+      else if (!unsupported) page.Editor.absorb(page.editor, prior.body, record.body);
+    } finally {
+      page.filling = false;
+      if (scroller && top !== undefined) scroller.scrollTop = top;
+    }
+  }
+  page.unshowable = unsupported;
+  syncEditability(page);
+  if (page.titleInput.value.trim() !== record.title) {
+    const { selectionStart, selectionEnd, selectionDirection } = page.titleInput;
+    page.titleInput.value = record.title;
+    if (document.activeElement === page.titleInput && selectionStart != null && selectionEnd != null) {
+      page.titleInput.setSelectionRange(selectionStart, selectionEnd, selectionDirection ?? undefined);
+    }
+  }
+  page.sel = record;
+  page.titleEl.textContent = record.title || uiText.text("pages.doc.untitled");
+  markSelected(page, record.id);
+  syncEditorChrome(page);
+  showNote(page, "", false);
+}
+
+function ensureEditor(page: PagesPage, body: unknown) {
+  const { Editor, editorHost, readText } = page;
+  if (!editorHost) throw new Error(uiText.text("pages.error.editor-missing"));
+  if (page.editor) {
+    Editor.setDoc(page.editor, body);
+    return;
+  }
+  page.editor = Editor.mount(editorHost, {
+    doc: body,
+    onComment: (markId) => { void page.commentOpen(markId); },
+    onChange: () => { if (!page.filling) queueSave(page); },
+    onFocus: (focus) => { page.focusNow = focus; reportFocus(page); },
+    onTools: () => { publishTools(page); page.landing.report(); },
+    onScreen: () => reportFocus(page),
+    openPanel: (panel) => Boolean(page.focusShown || !panel.node) && sendPanel(page, panel),
+    translate: readText,
+    pictures: { ...page.pictures,
+      leftBehind: count => showNote(page, uiText.text("pages.editor.pictures-left-behind", { count }), true),
+      refused: name => showNote(page, uiText.text("pages.error.picture-refused", { name: name || uiText.text("pages.editor.image") }), true),
+      failed: error => noteFailure(page, error, uiText.text("pages.error.save")),
+    },
+    pages: () => page.records.map((item) => ({ id: item.id, title: item.title })),
+    onOpenPage: (id) => {
+      const record = page.records.find((item) => item.id === id);
+      if (record) void openDocument(page, record).catch((error) => noteFailure(page, error, uiText.text("pages.error.save")));
+    },
+    runAi: async (input, signal) => {
+      if (!page.sel) throw new Error(uiText.text("pages.error.request"));
+      const id = page.sel.id;
+      if (page.saveTimer || page.dirty) await persist(page);
+      signal.throwIfAborted();
+      if (!page.sel || page.sel.id !== id) throw new Error(uiText.text("pages.ai.doc-changed"));
+      const result = await page.api<PagesAiResult>("POST", pageTail(id, "/ai"), input, signal);
+      // Typing meanwhile keeps the result: the candidate lands at the frozen range, which follows the edits. Another document open now has nowhere for it.
+      if (!page.sel || page.sel.id !== id) throw new Error(uiText.text("pages.ai.doc-changed"));
+      return result;
+    },
+    onCreateFromAi: async (input, current) => {
+      const content = String(input.text || "").split(/\n{2,}/).map((part) => (
+        part.trim()
+          ? { type: "paragraph", content: [{ type: "text", text: part.trim() }] }
+          : { type: "paragraph" }
+      ));
+      await createPage(page, { title: input.title, body: { type: "doc", content }, request_id: input.request_id }, current);
+    },
+  });
+}
+
+/** What would be saved from the open document now, or nothing when it has none or cannot show it. */
+export function draftOf(page: PagesPage): Draft | null {
+  const { sel } = page;
+  if (!sel || page.unshowable) return null;
+  return {
+    id: sel.id,
+    title: page.titleInput.value,
+    body: page.editor ? page.Editor.getDoc(page.editor) : sel.body,
+    version: page.editRev,
+    server_version: sel.version, baseTitle: sel.title,
+    base: sel.body,
+  };
+}
+
+export function storeDocument(page: PagesPage, document: PagesRecord) {
+  const index = page.records.findIndex((item) => item.id === document.id);
+  if (index >= 0 && page.records[index]!.version > document.version) return;
+  if (index >= 0) page.records[index] = document;
+  else page.records.unshift(document);
+  renderList(page);
+}
+
+/**
+ * What the Host saved comes back to the page: kept in the list and taken as what the page has read. A save merged what
+ * another place changed meanwhile into the draft (roadmap item 75), and a publication fixes the document as it is now: either
+ * way the saved blocks come into the editor block by block, beside whatever the person typed since the draft, and the caret
+ * stays where it is. The title box takes the saved title only while the person has not changed it since.
+ */
+export function adoptSaved(page: PagesPage, draft: Draft, saved: PagesRecord): PagesRecord {
+  storeDocument(page, saved);
+  if (!page.sel || page.sel.id !== draft.id || saved.version < page.sel.version) return saved;
+  if (page.editor && !page.unshowable && JSON.stringify(saved.body) !== JSON.stringify(draft.body)) {
+    page.filling = true;
+    try { page.Editor.absorb(page.editor, draft.body, saved.body); } finally { page.filling = false; }
+  }
+  page.titleInput.value = fieldAfterSave(page.titleInput.value, draft.title, saved.title);
+  page.sel = saved;
+  if (page.pendingGoalId === saved.goal_id) page.pendingGoalId = undefined;
+  page.titleEl.textContent = page.titleInput.value || uiText.text("pages.doc.untitled");
+  markSelected(page, saved.id);
+  syncEditorChrome(page);
+  if (page.note?.dataset.externalRevision && saved.version >= Number(page.note.dataset.externalRevision)) showNote(page, "", false);
+  setDraftKept(page, true);
+  return saved;
+}
+
+/**
+ * Read the open draft when its turn comes, against the preceding save. Only send fields the person changed.
+ * A title or goal change alone must leave concurrent block reorders intact.
+ */
+export function enqueueSave(page: PagesPage, draft: Draft): Promise<PagesRecord> {
+  const run = page.saveQueue.then(async () => {
+    if (page.roomKey && page.sel?.id === draft.id && page.editor) {
+      if (page.roomReadOnly || !await page.Editor.confirmedForSave(page.editor)) throw new Error(uiText.text("pages.realtime.waiting"));
+    }
+    if (page.sharedPreview?.id === draft.id) {
+      await materializeShared(page, page.sharedPreview);
+      page.sharedPreview = undefined;
+    }
+    const sending = page.sel?.id === draft.id ? draftOf(page) ?? draft : draft;
+    const goalId = page.sel?.id === draft.id ? page.pendingGoalId : undefined;
+    // The space kept in the box while the next word is on its way is not a change to send.
+    const titleChanged = sending.title.trim() !== sending.baseTitle;
+    const edited = sending.body === sending.base ? null : page.Editor.editedBlocks(sending.body, sending.base);
+    if (goalId === undefined && !titleChanged && edited === null && page.sel?.id === sending.id) {
+      setDraftKept(page, true);
+      return page.sel;
+    }
+    const payload = await page.api<DocumentAnswer>("POST", pageTail(draft.id), {
+      ...(goalId !== undefined ? { goal_id: goalId } : {}),
+      ...(titleChanged ? { title: sending.title } : {}),
+      ...(edited !== null ? { body: sending.body, edited_blocks: edited } : {}),
+      read_version: sending.server_version,
+    });
+    if (!payload.document || payload.document.id !== draft.id) throw new Error(uiText.text("pages.error.request"));
+    return adoptSaved(page, sending, payload.document);
+  });
+  page.saveQueue = run.then(() => undefined, () => undefined);
+  return run;
+}
+
+/** Shows a record after its caller has saved the leaving draft. */
+export function fillEditor(page: PagesPage, record: PagesRecord) {
+  const { Editor, bench, workspace } = page;
+  page.editorEpoch += 1;
+  const roomKey = page.host.realtime && JSON.stringify([page.host.projectId(), record.id]);
+  const sameRoom = Boolean(roomKey && page.roomKey === roomKey);
+  if (!sameRoom) leaveRoom(page);
+  page.prepared = undefined;
+  clearTimeout(page.saveTimer);
+  page.saveTimer = 0;
+  page.filling = true;
+  page.sel = record;
+  page.pendingGoalId = undefined;
+  bench.setAttribute("data-expanded", "true");
+  workspace.hidden = false; delete workspace.dataset.missing;
+  page.titleEl.textContent = record.title || uiText.text("pages.doc.untitled");
+  watchSave(page);
+  setDraftKept(page, true);
+  page.titleInput.value = record.title;
+  // A body this editor cannot show (written elsewhere in another structure) is not shown as an empty page: the next
+  // keystroke would save that empty page over it. It stays read-only and unsaved until it is replaced or undone.
+  page.unshowable = Boolean(record.body && !Editor.canShow(record.body));
+  try {
+    if (sameRoom && page.editor && !page.unshowable) {
+      Editor.absorb(page.editor, Editor.getDoc(page.editor), record.body);
+    } else {
+      ensureEditor(page, record.body || Editor.emptyDoc());
+    }
+  } finally {
+    page.filling = false;
+  }
+  syncEditability(page);
+  if (page.unshowable) leaveRoom(page);
+  else if (roomKey && !sameRoom && page.editor) {
+    page.roomKey = roomKey;
+    page.closeRoom = Editor.connectPageEditor(page.editor.view, page.host, record.id, locked => {
+      if (page.roomKey !== roomKey) return;
+      page.roomReadOnly = locked;
+      syncEditability(page);
+      if (locked) {
+        clearTimeout(page.saveTimer);
+        page.saveTimer = 0;
+        sayReadOnly(page);
+      } else {
+        watchSave(page);
+        if (page.dirty) queueSave(page);
+      }
+    }, record.body.room_checkpoint, {
+      title: () => page.titleInput.value,
+      receiveTitle(title) {
+        page.titleInput.value = page.titleEl.textContent = title;
+        if (!page.roomReadOnly) queueSave(page);
+      },
+      storageFailed: () => showNote(page, uiText.text("pages.error.save"), true),
+      rejected: () => showNote(page, uiText.text("pages.realtime.rejected"), true),
+    });
+  }
+  const shareId = page.el<HTMLInputElement>("[data-pages-share-id]");
+  if (shareId) shareId.value = record.id;
+  markSelected(page, record.id);
+  syncEditorChrome(page);
+  showNote(page, "", false);
+}
+
+function leaveRoom(page: PagesPage) {
+  if (page.editor) page.Editor.endPagesTransients(page.editor.view);
+  page.roomKey = undefined;
+  page.closeRoom?.();
+  page.closeRoom = undefined;
+  page.roomReadOnly = false;
+}
+
+export function closeEditor(page: PagesPage) {
+  leaveRoom(page);
+  const { bench, workspace } = page;
+  page.selectionSeq++; page.openingId = null;
+  clearTimeout(page.saveTimer);
+  unwatchSave(page);
+  page.sel = null; page.editorEpoch += 1;
+  page.pendingGoalId = undefined;
+  syncEditorChrome(page);
+  bench.setAttribute("data-expanded", "false");
+  workspace.hidden = true; delete workspace.dataset.missing;
+  closeMore(page);
+  closeCreate(page);
+  closeMove(page);
+  page.els(".pages-slash, .pages-pop, .pages-block-handle, .pages-block-menu, .pages-block-ghost, .pages-drop-line").forEach((node) => { node.hidden = true; });
+  sendPanel(page, { node: null });
+}
 
 export async function save(page: PagesPage): Promise<PagesRecord | null> {
   clearTimeout(page.saveTimer);
   page.saveTimer = 0;
   const draft = draftOf(page);
   if (!draft) return null;
+  const waiting = page.dirty, write = enqueueSave(page, draft);
+  if (waiting) followWrite(page, write);
   try {
-    const saved = await enqueueSave(page, draft);
-    if (page.editRev === draft.version && !page.saveTimer) page.dirty = false;
+    const saved = await write;
+    if (page.editRev === draft.version && !page.saveTimer) {
+      page.dirty = false;
+      if (page.note?.dataset.autosaveFailure) showNote(page, "");
+    }
     publishContext(page);
     return saved;
   } catch (error) {
     page.dirty = true;
-    page.statusEl.textContent = uiText.text("pages.error.save"); page.statusEl.dataset.mwState = "failed";
+    if (!waiting) followWrite(page, write);
     setDraftKept(page, false);
     throw error;
   }
 }
 
-/** A change was made: say so, and save it after a short quiet. */
-export function queueSave(page: PagesPage) {
+/** A save nobody waits for. Why it was refused stays on the note line until one goes through. */
+export function saveQuietly(page: PagesPage) {
+  void save(page).catch((error) => noteSaveFailure(page, error));
+}
+
+export function noteSaveFailure(page: PagesPage, error: unknown) {
+  const note = noteFailure(page, error, uiText.text("pages.error.save"));
+  if (note) note.dataset.autosaveFailure = "true";
+}
+
+/** Whether the open document holds words that are not stored and that this page can store. */
+export const hasUnsaved = (page: PagesPage) => Boolean(page.sel && (page.saveTimer || page.dirty) && !page.unshowable && !page.roomReadOnly);
+
+/** A goal choice flushes typing immediately, so its response acknowledges the same draft. */
+export function queueSave(page: PagesPage, goalId?: string) {
   if (page.unshowable || page.roomReadOnly) return;
-  page.statusEl.textContent = uiText.text("pages.status.saving"); page.statusEl.dataset.mwState = "saving";
+  if (goalId !== undefined) page.pendingGoalId = goalId;
   page.editRev += 1;
   page.dirty = true;
+  page.autosave?.markDirty();
   publishContext(page);
   clearTimeout(page.saveTimer);
-  page.saveTimer = setTimeout(() => { void save(page).catch((error) => noteFailure(page, error, uiText.text("pages.error.save"))); }, 400);
+  if (goalId !== undefined) saveQuietly(page);
+  else page.saveTimer = setTimeout(() => saveQuietly(page), 400);
 }
 
 export async function persist(page: PagesPage) {
@@ -58,6 +472,13 @@ function revealEditor(page: PagesPage) {
   syncEditorChrome(page);
 }
 
+/** Puts a record in the editor, after what was there has been left. */
+export function showDocument(page: PagesPage, record: PagesRecord) {
+  fillEditor(page, record);
+  page.dirty = false;
+  page.editRev += 1;
+}
+
 export async function openDocument(page: PagesPage, record: PagesRecord | null | undefined, current = () => true): Promise<boolean> {
   if (!record || !current()) return false;
   const seq = ++page.selectionSeq;
@@ -66,21 +487,18 @@ export async function openDocument(page: PagesPage, record: PagesRecord | null |
     revealEditor(page);
     return true;
   }
-  if (page.sel && (page.saveTimer || page.dirty)) await persist(page);
-  if (seq !== page.selectionSeq || !current()) return false;
-  fillEditor(page, record);
-  page.dirty = false;
-  page.editRev += 1;
+  if (!await leaveDocument(page) || seq !== page.selectionSeq || !current()) return false;
+  showDocument(page, record);
   return true;
 }
 
 /** Tell the workbench what just happened, so it can say where the result is and what comes next. */
 export const placed = (detail: PlacedDetail) => { window.dispatchEvent(new CustomEvent("molis:placement-result", { detail })); };
 
-const safeName = (_page: PagesPage, value: string | undefined) => [...String(value || uiText.text("pages.doc.untitled")).replace(/[\\/:*?"<>|]/g, "_")].slice(0, 80).join("");
+const safeName = (title: string) => [...title.replace(/[\\/:*?"<>|]/g, "_")].slice(0, 80).join("");
 
-const htmlDocument = (page: PagesPage, body: unknown) => {
-  const title = escapeHtml(page.sel!.title);
+const htmlDocument = (page: PagesPage, rawTitle: string, body: unknown) => {
+  const title = escapeHtml(rawTitle);
   // The exported/printed page keeps the language the page is shown in; the frame's `lang` already follows the language switch.
   const lang = escapeHtml(document.documentElement.lang || "");
   return '<!doctype html><html lang="' + lang + '"><head><meta charset="utf-8"><title>' + title
@@ -92,31 +510,76 @@ export const assertReadable = (page: PagesPage, record: PagesRecord | null = pag
   if (record?.body && !page.Editor.canShow(record.body)) throw new Error(uiText.text("pages.note.unsupported-op"));
 };
 
-export function exportDocument(page: PagesPage, format: string) {
-  const { sel, editor, Editor } = page;
-  assertReadable(page); if (!sel) return;
-  const body = editor ? Editor.getDoc(editor) : sel.body;
-  const markdown = format === "md";
-  const content = markdown ? "# " + (sel.title || uiText.text("pages.doc.untitled")) + "\n\n" + Editor.toMarkdown(body) : htmlDocument(page, body);
-  const blob = new Blob([content], { type: markdown ? "text/markdown;charset=utf-8" : "text/html;charset=utf-8" });
-  const name = safeName(page, sel.title) + (markdown ? ".md" : ".html");
-  void page.host.download(blob, name).then(() => {
-    placed({ verb: "exported", title: sel.title, file: { name, format: markdown ? "Markdown" : uiText.text("pages.export.web") } });
-  }).catch((error: unknown) => showNote(page, said(error, ""), true));
+function outputDraft(page: PagesPage) {
+  assertReadable(page);
+  const draft = draftOf(page);
+  return draft && { title: draft.title || uiText.text("pages.doc.untitled"), body: draft.body };
 }
 
-export function printDocument(page: PagesPage) {
-  const { sel, editor, Editor } = page;
-  assertReadable(page); if (!sel) return;
-  page.host.printDocument(htmlDocument(page, editor ? Editor.getDoc(editor) : sel.body));
-  placed({ verb: "printed", title: sel.title });
+/** The open document written out with its pictures in it: what is on the page now, stored or not. */
+async function writtenDocument(page: PagesPage, format: string) {
+  const draft = outputDraft(page);
+  if (!draft) return null;
+  const { title } = draft, markdown = format === "md", key = JSON.stringify([page.sel?.id, markdown, title, draft.body]);
+  let ready = page.prepared?.key === key ? page.prepared : undefined;
+  if (!ready) {
+    const { body, missing } = await page.pictures.whole(draft.body);
+    ready = { key, missing, html: markdown ? "# " + title + "\n\n" + page.Editor.toMarkdown(body) : htmlDocument(page, title, body) };
+  }
+  return { ...ready, title, markdown };
+}
+
+type Written = NonNullable<Awaited<ReturnType<typeof writtenDocument>>>;
+
+const fileOf = ({ html, title, markdown }: Written) => ({
+  blob: new Blob([html], { type: markdown ? "text/markdown;charset=utf-8" : "text/html;charset=utf-8" }),
+  name: safeName(title) + (markdown ? ".md" : ".html"), format: markdown ? "Markdown" : uiText.text("pages.export.web"),
+});
+
+
+/** Reads the pictures for a press. When that took longer than the press holds, what was read is kept and the person is asked to press again. */
+async function forPress(page: PagesPage, format: string): Promise<Written | null> {
+  const pressed = performance.now(), written = await writtenDocument(page, format);
+  page.prepared = undefined;
+  if (!written || performance.now() - pressed < PRESS_HOLDS_MS) return written;
+  page.prepared = written;
+  showNote(page, uiText.text("pages.export.press-again"), false);
+  return null;
+}
+
+/** The open document as a Markdown file for this press, for words that cannot be stored. What it answers also serves the next press. */
+export async function draftFile(page: PagesPage) {
+  const written = await forPress(page, "md");
+  if (!written) throw new Error(uiText.text("pages.export.press-again"));
+  page.prepared = written;
+  return { ...fileOf(written), missing: written.missing };
+}
+
+const leftOut = (missing: number) => missing ? { note: uiText.text("pages.export.pictures-left-out", { count: missing }) } : {};
+
+export async function exportDocument(page: PagesPage, wanted: string) {
+  try {
+    const written = await forPress(page, wanted);
+    if (!written) return;
+    const { blob, name, format } = fileOf(written);
+    await page.host.download(blob, name);
+    placed({ verb: "exported", title: written.title, file: { name, format }, ...leftOut(written.missing) });
+  } catch (error) { noteFailure(page, error, uiText.text("pages.error.save")); }
+}
+
+export async function printDocument(page: PagesPage) {
+  try {
+    const written = await forPress(page, "html");
+    if (!written) return;
+    page.host.printDocument(written.html);
+    placed({ verb: "printed", title: written.title, ...leftOut(written.missing) });
+  } catch (error) { noteFailure(page, error, uiText.text("pages.error.save")); }
 }
 
 /** Makes a document (blank, from a template, in a folder, from a text) and opens it with its title selected. */
 export async function createPage(page: PagesPage, body?: Record<string, unknown>, current = () => true) {
   const epoch = page.editorEpoch;
-  if (page.sel && (page.saveTimer || page.dirty)) await persist(page);
-  if (page.editorEpoch !== epoch || !current()) return;
+  if (!await leaveDocument(page) || page.editorEpoch !== epoch || !current()) return;
   const payload = await page.api<DocumentAnswer>("POST", "", body || {});
   storeDocument(page, payload.document); placed({ verb: "created", title: payload.document.title || uiText.text("pages.doc.untitled"), object: { kind: "pages_document", id: payload.document.id } });
   // The create is accepted. A later list/read/save failure must not turn its receipt into a new create attempt.
@@ -137,14 +600,6 @@ export async function toggleStar(page: PagesPage, id: string) {
   await readDocuments(page, [id]);
 }
 
-export async function movePage(page: PagesPage, id: string, folderId: string) {
-  const record = page.records.find((item) => item.id === id);
-  if (!record || (record.folder_id || "") === folderId) return;
-  await saveOpen(page, id);
-  await page.api("POST", pageTail(id), { folder_id: folderId });
-  await readDocuments(page, [id]);
-}
-
 /** Saves the document as a fixed version (an artifact); a half-finished earlier save is picked up where it stopped. */
 export async function publishPage(page: PagesPage, id: string) {
   if (page.publishing.has(id)) return;
@@ -157,13 +612,14 @@ export async function publishPage(page: PagesPage, id: string) {
     if (!current) return;
     assertReadable(page, current);
     draft = page.sel?.id === id ? draftOf(page) : null;
-    const payload = await page.api<DocumentAnswer>("POST", pageTail(id, "/promote"), {
-      goal_id: current.goal_id ?? "",
-    });
-    if (draft) adoptSaved(page, draft, payload.document); else storeDocument(page, payload.document);
-    if (payload.recovered) showNote(page, uiText.text("pages.version.recovered"), false);
-    placed({ verb: "versioned", title: payload.document.title, object: { kind: "pages_document", id: payload.document.id }, artifact: payload.artifact,
-      note: uiText.text("pages.version.saved-note", { version: payload.ordinal ?? payload.document.fixed_ordinal }) });
+    const { artifact, ordinal, recovered } = await page.api<ArtifactPinResult>("POST", pageTail(id, "/pin"), {});
+    // A pin writes nothing on the document: only the number of its newest version is new here.
+    const { sel } = page, open = sel?.id === id;
+    storeDocument(page, { ...(open ? sel : page.records.find(record => record.id === id) ?? current), fixed_ordinal: ordinal });
+    if (open) { page.sel = { ...sel, fixed_ordinal: ordinal }; syncEditorChrome(page); }
+    if (recovered) showNote(page, uiText.text("pages.version.recovered"), false);
+    placed({ verb: "versioned", title: current.title, object: { kind: "pages_document", id }, artifact,
+      note: uiText.text("pages.version.saved-note", { version: ordinal }) });
   } catch (error) {
     // This read may contain somebody else's edits. It is not an acknowledgement of our draft.
     try {
@@ -179,150 +635,10 @@ export async function publishPage(page: PagesPage, id: string) {
   } finally { page.publishing.delete(id); }
 }
 
-const changeLabel = {
-  equal: "pages.version.equal", modified: "pages.version.modified", added: "pages.version.added", removed: "pages.version.removed",
-} as const;
-
-function renderVersionDiff(container: HTMLElement, diff: PagesVersionDiffResult) {
-  const doc = container.ownerDocument;
-  const fragment = doc.createDocumentFragment();
-  const appendText = (parent: Node, tag: string, text: string) => {
-    const element = doc.createElement(tag);
-    element.textContent = text;
-    parent.appendChild(element);
-  };
-  if (diff.title_changed) {
-    const title = doc.createElement("section");
-    appendText(title, "h3", uiText.text("pages.version.title-change"));
-    appendText(title, "p", uiText.text("pages.version.previous-title", { title: diff.before_title }));
-    appendText(title, "p", uiText.text("pages.version.next-title", { title: diff.after_title }));
-    fragment.append(title);
-  }
-  const list = doc.createElement("ul");
-  for (const row of diff.paragraphs) {
-    const item = doc.createElement("li");
-    item.className = "pages-version-block";
-    appendText(item, "h3", uiText.text(changeLabel[row.kind]));
-    if (row.before_text !== null && row.before_index !== null && row.kind !== "equal") {
-      appendText(item, "p", uiText.text("pages.version.previous-block", { index: row.before_index }));
-      appendText(item, "pre", row.before_text);
-    }
-    if (row.after_text !== null && row.after_index !== null) {
-      const location = row.kind === "equal" && row.before_index !== null
-        ? uiText.text("pages.version.same-block", { before: row.before_index, after: row.after_index })
-        : uiText.text("pages.version.next-block", { index: row.after_index });
-      appendText(item, "p", location);
-      appendText(item, "pre", row.after_text);
-    }
-    list.append(item);
-  }
-  fragment.append(list);
-  container.replaceChildren(fragment);
-}
-
-export function openVersionDiff(page: PagesPage) {
-  const sel = page.sel;
-  const dialog = page.el<HTMLDialogElement>("[data-pages-version-diff]");
-  const before = dialog?.querySelector<HTMLSelectElement>("[data-pages-version-before]");
-  const after = dialog?.querySelector<HTMLSelectElement>("[data-pages-version-after]");
-  const status = dialog?.querySelector<HTMLElement>("[data-pages-version-status]");
-  const result = dialog?.querySelector<HTMLElement>("[data-pages-version-result]");
-  const more = dialog?.querySelector<HTMLButtonElement>("[data-pages-version-more]");
-  if (!sel || sel.fixed_ordinal < 2 || !dialog || dialog.open || !before || !after || !status || !result || !more) return;
-  const projectId = page.host.projectId(), epoch = page.editorEpoch;
-  const active = () => dialog.open && page.editorEpoch === epoch && page.host.projectId() === projectId;
-  before.replaceChildren(); after.replaceChildren();
-  result.replaceChildren(); more.hidden = true;
-  let sequence = 0;
-  const update = async (signal?: AbortSignal) => {
-    const requested = ++sequence;
-    const current = () => active() && requested === sequence && !signal?.aborted;
-    if (!current()) return;
-    result.replaceChildren();
-    if (!before.value || !after.value) {
-      status.textContent = uiText.text("pages.version.missing");
-      return;
-    }
-    if (before.value === after.value) {
-      status.textContent = uiText.text("pages.version.different");
-      return;
-    }
-    status.textContent = uiText.text("pages.version.loading");
-    const query = new URLSearchParams({ before: before.value, after: after.value });
-    try {
-      const diff = await page.api<PagesVersionDiffResult>("GET", pageTail(sel.id, "/versions/diff?" + query), undefined, signal);
-      if (!current()) return;
-      status.textContent = uiText.text(diff.identical ? "pages.version.identical" : "pages.version.summary", { ...diff.summary });
-      renderVersionDiff(result, diff);
-    } catch (error) {
-      if (current()) {
-        status.textContent = statusOf(error) === 404 ? uiText.text("pages.version.missing") : uiText.text("pages.error.request");
-      }
-    }
-  };
-  let cursor: string | null = null, loading = 0;
-  const versions = async (append: boolean, signal?: AbortSignal) => {
-    if (!active() || signal?.aborted) return;
-    const seq = ++loading;
-    const current = () => active() && seq === loading && !signal?.aborted;
-    let next = append ? cursor : null;
-    const values: PagesVersionChoice[] = [];
-    const seen = new Set<string>();
-    more.disabled = true;
-    try {
-      // Restore the visible window and both selections by identity, even across a page boundary.
-      do {
-        const rows: Page<PagesVersionChoice> = await page.api("GET", withCursor(pageTail(sel.id, "/versions"), next), undefined, signal);
-        if (!current()) return;
-        for (const row of rows.items) {
-          if (!seen.has(row.version_uuid)) values.push(row);
-          seen.add(row.version_uuid);
-        }
-        next = rows.next_cursor;
-      } while (!append && next !== null && (values.length < before.options.length ||
-        (before.value && !seen.has(before.value)) || (after.value && !seen.has(after.value))));
-      const left = before.value, right = after.value;
-      const initial = !before.options.length;
-      if (!append) { before.replaceChildren(); after.replaceChildren(); }
-      for (const { version_uuid, ordinal } of values) {
-        const option = dialog.ownerDocument.createElement("option");
-        option.value = version_uuid;
-        option.textContent = uiText.text("pages.version.number", { version: ordinal });
-        before.append(option); after.append(option.cloneNode(true));
-      }
-      // An unavailable selection must not silently become a different version.
-      before.value = initial ? (values[1] ?? values[0])?.version_uuid ?? "" : left;
-      after.value = initial ? values[0]?.version_uuid ?? "" : right;
-      cursor = next;
-      more.hidden = cursor === null;
-      if (!append || initial) await update(signal);
-    } catch (error) {
-      if (current()) { status.textContent = said(error, uiText.text("pages.error.request")); more.hidden = false; }
-    } finally { if (current()) more.disabled = false; }
-  };
-  more.onclick = () => { void versions(cursor !== null); };
-  before.onchange = after.onchange = () => { void update(); };
-  const off = page.host.onRefresh?.(({ target, signal }) => {
-    if (target?.topics && !target.topics.some(t => t === "self" || t === "view:directory")) return;
-    if (target?.subjects && !target.subjects.some(s => s.kind === "pages_document" && s.id === sel.id)) return;
-    return versions(false, signal);
-  });
-  dialog.onclose = () => {
-    off?.();
-    sequence++;
-    loading++;
-    result.replaceChildren();
-  };
-  dialog.dataset.pageId = sel.id;
-  dialog.showModal();
-  status.textContent = uiText.text("pages.version.loading");
-  void versions(false);
-}
-
 /** Listeners that keep the open document and the list in step with the workbench: opening an item, a placement, a flush before a move. */
 export function bindDocument(page: PagesPage) {
   const { bench, host, readText } = page;
-  page.commentOpen = page.Editor.bindComments({ workbench: bench, messages: host.messages, persistCurrent: () => persist(page), showNote: (message, isError) => showNote(page, message, isError), translate: readText,
+  page.commentOpen = page.Editor.bindComments({ workbench: bench, messages: host.messages, persistCurrent: () => persist(page), showFailure: error => noteFailure(page, error, uiText.text("pages.error.save")), translate: readText,
     get selected() { return page.sel; }, get editor() { return page.editor; }, get unshowable() { return page.unshowable; }, get dirty() { return page.dirty || Boolean(page.saveTimer); } });
   bench.addEventListener("molis-work:select-item", (event) => {
     const detail = (event as CustomEvent<{ itemId?: string | null; quiet?: boolean } | undefined>).detail;
@@ -338,26 +654,20 @@ export function bindDocument(page: PagesPage) {
     page.openingId = id;
     const seq = ++page.selectionSeq;
     void (async () => {
-      if (page.sel && (page.saveTimer || page.dirty)) await persist(page);
-      if (seq !== page.selectionSeq) return;
-      const payload = await page.api<DocumentAnswer>("GET", pageTail(id)).catch(async error => {
+      const { document } = await page.api<DocumentAnswer>("GET", pageTail(id)).catch(async error => {
         if (statusOf(error) !== 404 || !page.host.realtime) throw error;
         return { document: await readTeamPage(page, id) };
       });
-      if (seq !== page.selectionSeq) return;
-      // Reading the destination can take time. The still-visible draft may have changed meanwhile.
-      if (page.sel && (page.saveTimer || page.dirty)) await persist(page);
-      if (seq !== page.selectionSeq) return;
-      fillEditor(page, payload.document);
-      page.dirty = false;
-      page.editRev += 1;
-      showNote(page, "", false);
+      // The document now open stays editable while the other one is read, so it is stored and left only once that one is here.
+      if (seq !== page.selectionSeq || !await leaveDocument(page) || seq !== page.selectionSeq) return;
+      showDocument(page, document);
     })().catch((error: unknown) => {
       if (seq !== page.selectionSeq) return;
+      // Only reading the document asked for gets here: a save of the one being left has its own question.
       const status = statusOf(error);
       if (status === 404 || status === 403) bench.dispatchEvent(new CustomEvent("molis-work:item-unreadable", { bubbles: true, detail: { itemId: id } }));
       if (!page.sel && (!detail?.quiet || status === 403)) { bench.setAttribute("data-expanded", "true"); page.workspace.hidden = false; page.workspace.dataset.missing = ""; page.titleEl.textContent = uiText.text("pages.doc.name"); }
-      showNote(page, said(error, uiText.text("pages.error.save")), true);
+      noteFailure(page, error, uiText.text("pages.error.save"));
     }).finally(() => { if (seq === page.selectionSeq) page.openingId = null; });
   });
   window.addEventListener?.("molis:placement-flush", (event) => {
@@ -366,7 +676,10 @@ export function bindDocument(page: PagesPage) {
   });
   saveOnDraftFlush(
     document,
-    () => (page.sel && (page.saveTimer || page.dirty) && !page.unshowable && !page.roomReadOnly ? persist(page) : null),
+    () => (hasUnsaved(page) ? persist(page) : null),
     page.lifetime?.signal,
   );
+  window.addEventListener?.("beforeunload", (event) => {
+    if (hasUnsaved(page)) { event.preventDefault(); event.returnValue = ""; }
+  }, { signal: page.lifetime?.signal });
 }

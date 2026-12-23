@@ -1,13 +1,140 @@
-import { SQLITE_BUSY_TIMEOUT_MS } from "@molis-ai/molis-work-storage";
-import { chmodSync, lstatSync, mkdirSync, realpathSync, rmSync } from "node:fs";
+import { lstatSync, realpathSync, rmSync } from "node:fs";
 import path from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { declaresOnly, pluginErrors, type PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { isPluginUuid, PLUGIN_LIBRARIES_DIRECTORY } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
-import { pluginErrors, type PartitionPluginDatabaseDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { partitionRoot, partitionRootsOnDisk } from "@molis-ai/molis-work-module-projects";
-import { applySqliteBaseline, bindDatabaseSpace, ensureStorageSpace, openHomeSqliteFile, pluginLibraryFile, readDatabaseSpace } from "@molis-ai/molis-work-storage";
+import { currentCallId } from "@molis-ai/molis-work-kernel";
+import { partitionRootsOnDisk } from "@molis-ai/molis-work-module-projects";
+import { type PluginRuntimeDatabase, type PluginStartNotice, readInstalledManifest } from "@molis-ai/molis-work-plugin-runtime";
+import type { DueEntryRecord } from "@molis-ai/molis-work-service-scheduler";
+import { pluginLibraryFile } from "@molis-ai/molis-work-storage";
+import { homeExtensionHost, standaloneExtensionHost } from "./extension-host/extension-host.js";
+import { isHomePluginStoreRefusal, withReadOnlyHomePluginStore } from "./home-plugin-store.js";
+import { hostLog } from "@molis-ai/molis-work-host-base";
+import { type CodeDefinitionPorts, codePackageDefinition, installedLocalAccess } from "./installed-code-definition.js";
+import { hasPackage, isAvailableInstallState } from "./installed-release.js";
+import { CLOCK_ENTRY } from "./observation-host.js";
+import { liveObservation } from "./observation-live.js";
+import { partitionPluginScope, type PartitionPluginScope } from "./partition-plugin-scope.js";
+import { closePluginLibraries } from "./plugin-home-database-client.js";
+import { pluginInstallRecords } from "./plugin-install-records.js";
+import { installedPackage } from "./plugin-package-store.js";
+import type { PartitionPluginEntry } from "./plugin-platform.js";
+import { isWithdrawnRecord } from "./preinstalled-packages.js";
 
-type LibraryConnection = ReturnType<typeof openHomeSqliteFile>;
+/**
+ * An installation every partition runs an entry for, the one rule for every plugin (129-6 ⑤a): one with a package whose Home row is
+ * available. One off, quarantined or uninstalled has none: the installed-package host brings it back off, where it is enabled, restarted
+ * or released again (R8, C-09).
+ */
+const isPartitionInstallation = (record: PluginInstanceRecord): record is PluginInstanceRecord & { readonly package_digest: string } =>
+  hasPackage(record) && isAvailableInstallState(record);
+
+/**
+ * The plugins of `home` whose lifecycle each partition keeps, read from its install rows alone, without building an entry: every installation
+ * a partition runs an entry for whose Manifest (as its row keeps it) declares code, unless the release that installed it no longer ships it.
+ */
+export function partitionInstallationIds(home: string): ReadonlySet<string> {
+  try {
+    return withReadOnlyHomePluginStore(home, db => new Set(pluginInstallRecords(db).list()
+      .filter(record => isPartitionInstallation(record) && !isWithdrawnRecord(record))
+      .filter(record => { const manifest = readInstalledManifest(db, record); return manifest !== null && !declaresOnly(manifest); })
+      .map(record => record.plugin_id))) ?? new Set();
+  } catch (error) {
+    if (isHomePluginStoreRefusal(error)) return new Set();
+    throw error;
+  }
+}
+
+/**
+ * The entry a partition runs an installation from, the one way for every plugin (129-6 ②): its package as the installation names it
+ * (`installedPackage`), its code run in the extension process, and the grants and deployment its row holds, so a start replays the
+ * row and never installs one. None for a content package (nothing runs per partition) or a row whose package cannot be read (that
+ * plugin alone does not run; the failure is logged).
+ */
+export function installedPartitionEntry(record: PluginInstanceRecord & { readonly package_digest: string }, options: { readonly home?: string } & Pick<CodeDefinitionPorts, "host" | "localAccess">): PartitionPluginEntry | undefined {
+  try {
+    const release = installedPackage(record, options.home === undefined ? {} : { home: options.home });
+    if (!release.packaged.code) return undefined;
+    const definition = codePackageDefinition(release, { host: options.host, ...(options.localAccess ? { localAccess: options.localAccess } : {}) });
+    return { definition, preparePartitionSync: definition.preparePartitionSync, deployment: record.deployment, grants: record.grants,
+      localePacks: () => release.packaged.localePacks ?? null };
+  } catch (error) {
+    hostLog.warn("plugins", "installation_manifest_unavailable", error, { install_id: record.install_id, plugin_id: record.plugin_id });
+    return undefined;
+  }
+}
+
+/**
+ * The entries a library without a Home runs (PG094-CLI-02/03): every installation of its own install table that is not uninstalled, read from
+ * the application's folder (it keeps no packages), run in the library's confined standalone ExtensionHost. Kept as before 129-6 ⑤a: such a
+ * library has no installed-package host, so a row off or quarantined in its table keeps its entry. The overlay keeps stops in memory; a stored
+ * `disabled` would start again, and `quarantined` stays down until it is released (R8, C-09).
+ */
+export function standaloneInstalledEntries(installDb: PluginRuntimeDatabase, scopeKey: string): PartitionPluginEntry[] {
+  return pluginInstallRecords(installDb).list().filter(record => record.install_id === record.plugin_id)
+    .filter((record): record is PluginInstanceRecord & { readonly package_digest: string } => hasPackage(record) && record.state !== "uninstalled")
+    .flatMap(record => installedPartitionEntry(record, { host: () => standaloneExtensionHost(scopeKey) }) ?? []);
+}
+
+const entryCache = new Map<string, { readonly stamp: string; readonly entry: PartitionPluginEntry }>();
+
+/** Drops cached `PartitionPluginEntry` definitions for `home` (or one `pluginId` in `home`). */
+export function forgetInstalledPackageEntry(home: string, pluginId?: string): void {
+  if (pluginId) { entryCache.delete(`${home}\0${pluginId}`); return; }
+  const prefix = `${home}\0`;
+  for (const key of [...entryCache.keys()]) if (key.startsWith(prefix)) entryCache.delete(key);
+}
+
+/** Reads available package rows and the live install-store stamp without loading package bytes; fails closed on store refusal. */
+function readAvailablePackageSnapshot(home: string, previousStamp: string | null | undefined): {
+  readonly stamp: string | null;
+  readonly records: Array<PluginInstanceRecord & { readonly package_digest: string }>;
+} {
+  try {
+    const result = withReadOnlyHomePluginStore(home, (db, stamp) => ({
+      stamp,
+      records: stamp === previousStamp ? [] : pluginInstallRecords(db).list().filter(isPartitionInstallation),
+    }));
+    return result ?? { stamp: null, records: [] };
+  } catch (error) {
+    if (isHomePluginStoreRefusal(error)) return { stamp: null, records: [] };
+    throw error;
+  }
+}
+
+function buildInstalledEntry(home: string, record: PluginInstanceRecord & { readonly package_digest: string }): PartitionPluginEntry | undefined {
+  const key = `${home}\0${record.plugin_id}`;
+  const stamp = JSON.stringify([record.package_digest, record.deployment, record.grants]);
+  const cached = entryCache.get(key);
+  if (cached?.stamp === stamp) return cached.entry;
+  const entry = installedPartitionEntry(record, { home, host: localAccess => homeExtensionHost(home, localAccess),
+    localAccess: (manifest, projectId, revoke) => installedLocalAccess(home, projectId, manifest, revoke) });
+  if (entry) entryCache.set(key, { stamp, entry });
+  return entry;
+}
+
+/**
+ * Reads the live install-store stamp and derives the entries of every available installation of `home`, the release's preinstalled packages
+ * and the packages its people installed alike, skipping package loads
+ * completely when `previousStamp` already matches the live SQLite stamp (`P0-1 / host-01`).
+ */
+export function readInstalledPackageEntries(
+  home: string,
+  previousStamp: string | null | undefined,
+): { readonly unchanged: true; readonly stamp: string | null } | { readonly unchanged: false; readonly stamp: string | null; readonly entries: ReadonlyMap<string, PartitionPluginEntry> } {
+  const snapshot = readAvailablePackageSnapshot(home, previousStamp);
+  if (previousStamp !== undefined && snapshot.stamp === previousStamp) {
+    return { unchanged: true, stamp: snapshot.stamp };
+  }
+  const entries = new Map<string, PartitionPluginEntry>();
+  for (const record of snapshot.records) {
+    if (entries.has(record.plugin_id)) continue;
+    const entry = buildInstalledEntry(home, record);
+    if (entry) entries.set(record.plugin_id, entry);
+  }
+  return { unchanged: false, stamp: snapshot.stamp, entries };
+}
 
 // The one assembly (specs/unified-partition-plugins §4.2 第 2 条, batch 106): an instance per (plugin, partition), started when its partition
 // is opened, a due entry fires, a push or a synchronized write arrives, and stopped again when idle, so the number of running instances follows
@@ -23,20 +150,7 @@ type LibraryConnection = ReturnType<typeof openHomeSqliteFile>;
 // for an input in another.
 
 /** A membership refresh can start a plugin only in an already open partition (S-partition-wake-scope). */
-export type PartitionWakeReason = "open" | "refresh" | "due" | "push" | "sync";
-
-/** What a per-partition instance may reach: its own partition's root and the paths under it, nothing above or beside it. */
-export interface PartitionPluginScope {
-  readonly partition_id: string;
-  readonly plugin_id: string;
-  readonly install_id: string;
-  /** The partition's root, resolved (`partitionRoot`). */
-  readonly root: string;
-  /** `<partition root>/libraries/<plugin_uuid>.db` (U2): named by the plugin's UUID alone, so no two plugins share one. */
-  libraryPath(): string;
-  /** Refuses a path that is not under this partition's root once links are resolved: another partition's library or files among them. */
-  assertOwnPath(candidate: string): string;
-}
+export type PartitionWakeReason = "open" | "refresh" | "due" | "call" | "push" | "sync";
 
 /** A started instance: the assembly stops it when idle, when the plugin is disabled or uninstalled there, or when the partition goes. */
 export interface PartitionPluginHandle {
@@ -90,6 +204,8 @@ interface Running<Handle> {
   readonly ready: Promise<Handle>;
   /** The started instance, once `ready` settled with it. */
   handle?: Handle;
+  /** Retained solely so the next stop can finish. This activation cannot be leased again. */
+  stopFailed?: true;
   leases: number;
   /** Callers currently awaiting `ready`: `sweep()` never treats an instance with pending waiters as idle. */
   pending: number;
@@ -121,24 +237,29 @@ export class PartitionPluginAssembly<Handle extends PartitionPluginHandle = Part
    * installed, or is not enabled in this partition: a partition never runs a plugin it did not choose.
    */
   async acquire(pluginId: string, partitionId: string, reason: PartitionWakeReason): Promise<PartitionPluginLease> {
-    if (!this.options.partitioned(pluginId)) throw new ActionError("actions.plugin_unavailable", "这个插件还不按分区运行");
+    if (!this.options.partitioned(pluginId)) throw new ActionError("actions.plugin_unavailable", "Plugin does not run per partition", { text_key: "common.error.unavailable" });
     const key = keyOf(pluginId, partitionId);
     const read = { plugin_id: pluginId, partition_id: partitionId, stale: false };
     this.reads.add(read);
     try {
       for (let attempt = 0; attempt < MEMBERSHIP_READS; attempt++) {
-        if (this.closed) throw new ActionError("actions.plugin_unavailable", "插件宿主已关闭");
+        if (this.closed) throw new ActionError("actions.plugin_unavailable", "Partition plugin host closed", { text_key: "common.error.unavailable" });
         read.stale = false;
         const record = this.options.installation(pluginId);
-        if (!record) throw new ActionError("actions.plugin_unavailable", "这个插件没有安装");
+        if (!record) throw new ActionError("actions.plugin_unavailable", "Plugin not installed", { text_key: "workbench.installed.error.not-installed" });
         const members = await this.options.members(partitionId);
-        if (!members.includes(pluginId)) throw new ActionError("actions.plugin_unavailable", "这个插件没有在这里启用");
+        if (!members.includes(pluginId)) throw new ActionError("actions.plugin_unavailable", "Plugin not enabled in partition", { text_key: "workbench.partition.error.not-enabled" });
         const stopping = this.stopping.get(key);
         if (stopping) await stopping.done.catch(() => {});
         if (read.stale || this.closed) continue;
+        if (this.hasUnfinishedStop(pluginId, partitionId)) {
+          await this.stopPlugin(pluginId, partitionId);
+          // The stop awaited plugin code. Re-read the installation and membership before starting its replacement.
+          continue;
+        }
         return this.lease(key, () => partitionPluginScope(this.options.home, partitionId, pluginId, record.install_id), reason);
       }
-      throw new ActionError("actions.plugin_unavailable", "这个插件在这里刚被停下，请再试一次");
+      throw new ActionError("actions.plugin_unavailable", "Partition plugin instance stopped", { text_key: "common.error.plugin-unavailable" });
     } finally {
       this.reads.delete(read);
     }
@@ -158,7 +279,7 @@ export class PartitionPluginAssembly<Handle extends PartitionPluginHandle = Part
   ): Promise<{ readonly handle: Handle; readonly lease: PartitionPluginLease }> {
     const key = keyOf(pluginId, partitionId);
     for (let attempt = 0; ; attempt += 1) {
-      if (this.closed) throw new ActionError("actions.plugin_unavailable", "插件宿主已关闭");
+      if (this.closed) throw new ActionError("actions.plugin_unavailable", "Partition plugin host closed", { text_key: "common.error.unavailable" });
       const stopping = this.stopping.get(key);
       if (stopping) {
         await stopping.done.catch(() => {});
@@ -166,9 +287,9 @@ export class PartitionPluginAssembly<Handle extends PartitionPluginHandle = Part
       }
       const existing = this.running.get(key);
       if (existing) {
-        if (existing.scope.install_id !== installId) {
+        if (existing.stopFailed || existing.scope.install_id !== installId) {
           await this.stopPlugin(pluginId, partitionId);
-          if (attempt + 1 >= MEMBERSHIP_READS) throw new ActionError("actions.plugin_unavailable", "这个插件在这里刚被停下，请再试一次");
+          if (attempt + 1 >= MEMBERSHIP_READS) throw new ActionError("actions.plugin_unavailable", "Partition plugin instance stopped", { text_key: "common.error.plugin-unavailable" });
           continue;
         }
         existing.pending += 1;
@@ -179,7 +300,7 @@ export class PartitionPluginAssembly<Handle extends PartitionPluginHandle = Part
           existing.pending -= 1;
         }
         if (this.running.get(key) !== existing) {
-          if (attempt + 1 >= MEMBERSHIP_READS) throw new ActionError("actions.plugin_unavailable", "这个插件在这里刚停下");
+          if (attempt + 1 >= MEMBERSHIP_READS) throw new ActionError("actions.plugin_unavailable", "Partition plugin instance stopped", { text_key: "common.error.plugin-unavailable" });
           continue;
         }
         existing.handle ??= handle;
@@ -219,7 +340,7 @@ export class PartitionPluginAssembly<Handle extends PartitionPluginHandle = Part
       } finally {
         created.pending -= 1;
       }
-      if (this.running.get(key) !== created) throw new ActionError("actions.plugin_unavailable", "这个插件在这里刚停下");
+      if (this.running.get(key) !== created) throw new ActionError("actions.plugin_unavailable", "Partition plugin instance stopped", { text_key: "common.error.plugin-unavailable" });
       created.handle ??= handle;
       created.leases += 1;
       created.lastUsed = this.now();
@@ -237,6 +358,12 @@ export class PartitionPluginAssembly<Handle extends PartitionPluginHandle = Part
         },
       };
     }
+  }
+
+  /** A lease on the instance that runs, or is starting, now; none when there is none. It reads no membership and starts nothing. */
+  async hold(pluginId: string, partitionId: string): Promise<PartitionPluginLease | undefined> {
+    const key = keyOf(pluginId, partitionId), entry = this.running.get(key);
+    return entry && !entry.stopFailed ? this.lease(key, () => entry.scope, "call") : undefined;
   }
 
   private async lease(key: string, scopeOf: () => PartitionPluginScope, reason: PartitionWakeReason): Promise<PartitionPluginLease> {
@@ -263,7 +390,7 @@ export class PartitionPluginAssembly<Handle extends PartitionPluginHandle = Part
       entry.pending -= 1;
     }
     // Stopped while it was starting (disabled, uninstalled, its partition gone): no lease on an instance that is no longer running.
-    if (this.running.get(key) !== entry) throw new ActionError("actions.plugin_unavailable", "这个插件在这里刚停下");
+    if (this.running.get(key) !== entry) throw new ActionError("actions.plugin_unavailable", "Partition plugin instance stopped", { text_key: "common.error.plugin-unavailable" });
     entry.handle ??= await entry.ready;
     entry.leases += 1;
     entry.lastUsed = this.now();
@@ -280,6 +407,10 @@ export class PartitionPluginAssembly<Handle extends PartitionPluginHandle = Part
   /** The started instance of this plugin in this partition, or none while it is not running (or still starting); never starts one. */
   started(pluginId: string, partitionId: string): Handle | undefined {
     return this.running.get(keyOf(pluginId, partitionId))?.handle;
+  }
+
+  hasUnfinishedStop(pluginId: string, partitionId: string): boolean {
+    return this.running.get(keyOf(pluginId, partitionId))?.stopFailed === true;
   }
 
   /** Whether an instance of this plugin in this partition is running or currently starting; never starts one. */
@@ -301,7 +432,7 @@ export class PartitionPluginAssembly<Handle extends PartitionPluginHandle = Part
   /** Stop one partition or all matching partitions, leaving the one making an installation change running. */
   async stopPlugin(pluginId: string, partitionId?: string, reason: PartitionStopReason = "plugin", except?: string): Promise<void> {
     await this.stopMatching(scope => scope.plugin_id === pluginId && scope.partition_id !== except
-      && (partitionId === undefined || scope.partition_id === partitionId), reason, except === undefined ? undefined : "插件实例停止失败");
+      && (partitionId === undefined || scope.partition_id === partitionId), reason, except === undefined ? undefined : "Failed to stop plugin instances");
   }
 
   /** Stops every instance in a partition, before the partition is deleted or recycled. */
@@ -327,7 +458,7 @@ export class PartitionPluginAssembly<Handle extends PartitionPluginHandle = Part
     await this.stopEntries([...this.running.values()].filter(entry => matches(entry.scope)), reason, pending, failureMessage);
   }
 
-  private async stopEntries(entries: readonly Running<Handle>[], reason: PartitionStopReason, stops: Promise<void>[] = [], failureMessage = "分区插件实例停止失败"): Promise<number> {
+  private async stopEntries(entries: readonly Running<Handle>[], reason: PartitionStopReason, stops: Promise<void>[] = [], failureMessage = "Failed to stop partition plugin instances"): Promise<number> {
     let stopped = 0;
     for (const entry of entries) {
       if (this.running.get(entry.key) !== entry) continue;
@@ -359,7 +490,10 @@ export class PartitionPluginAssembly<Handle extends PartitionPluginHandle = Part
           error => {
             if (this.stopping.get(entry.key) === tracked) this.stopping.delete(entry.key);
             // A failed disable still owns resources until the next reconcile or partition release.
-            if (tracked.restoreOnFailure && !this.closed && !this.running.has(entry.key)) this.running.set(entry.key, entry);
+            if (tracked.restoreOnFailure && !this.closed && !this.running.has(entry.key)) {
+              entry.stopFailed = true;
+              this.running.set(entry.key, entry);
+            }
             throw error;
           },
         ),
@@ -383,38 +517,10 @@ export class PartitionPluginAssembly<Handle extends PartitionPluginHandle = Part
   }
 }
 
-const SEGMENT = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/u;
-
-/** The scope of one (plugin, partition) instance: every path is derived from `partitionRoot` and the plugin's UUID, never named by the plugin. */
-export function partitionPluginScope(home: string, partitionId: string, pluginId: string, installId: string): PartitionPluginScope {
-  return scopedPartitionRoot(partitionRoot(realpathSync(home), partitionId), partitionId, pluginId, installId);
-}
-
-/** The scope of one (plugin, partition) instance in a Home-free standalone project directory (PG094-CLI-02/03). */
-export function standalonePartitionPluginScope(rootDirectory: string, partitionId: string, pluginId: string, installId: string): PartitionPluginScope {
-  return scopedPartitionRoot(realpathSync(rootDirectory), partitionId, pluginId, installId);
-}
-
-function scopedPartitionRoot(root: string, partitionId: string, pluginId: string, installId: string): PartitionPluginScope {
-  if (!SEGMENT.test(installId)) throw new ActionError("actions.plugin_unavailable", "安装 ID 不是一个普通的目录名");
-  const inside = (candidate: string): string => {
-    const resolved = resolveExisting(candidate);
-    if (resolved !== root && !resolved.startsWith(root + path.sep)) {
-      throw new ActionError("actions.forbidden", "插件只能读写它所在分区的库和文件");
-    }
-    return resolved;
-  };
-  return Object.freeze({
-    partition_id: partitionId, plugin_id: pluginId, install_id: installId, root,
-    libraryPath: () => pluginLibraryFile(root, pluginId),
-    assertOwnPath: inside,
-  });
-}
-
 /** A library's files: its SQLite sidecars first, the database last, so a partial removal never leaves a journal or WAL beside a fresh database. */
 const LIBRARY_FILES = ["-journal", "-wal", "-shm", ""] as const;
 
-const libraryRefused = () => pluginErrors.declaration_invalid("存它数据的文件夹指向这个空间之外，为稳妥没有动；处理好后可以重试");
+const libraryRefused = () => pluginErrors.declaration_invalid("Unsafe plugin data directory", { key: "workbench.partition.error.unsafe-folder" });
 
 /**
  * Every partition root on disk (`partitionRootsOnDisk`) where a plugin's library may sit, each checked before any is touched (S-partition-isolation,
@@ -424,7 +530,7 @@ const libraryRefused = () => pluginErrors.declaration_invalid("存它数据的�
  */
 function checkedPartitionLibraryRoots(home: string, pluginUuid: string): string[] {
   // Only an installed package's library is cleaned up this way, and a package installs under a UUID only.
-  if (!isPluginUuid(pluginUuid)) throw pluginErrors.declaration_invalid("只清理按插件 UUID 存放的分区库");
+  if (!isPluginUuid(pluginUuid)) throw pluginErrors.declaration_invalid("Expected a plugin UUID for partition database removal", { key: "common.error.invalid" });
   const roots = partitionRootsOnDisk(realpathSync(home)).filter(root => lstatSync(root, { throwIfNoEntry: false })?.isSymbolicLink() === false);
   for (const root of roots) {
     const libraries = path.join(root, PLUGIN_LIBRARIES_DIRECTORY);
@@ -448,8 +554,10 @@ function checkedPartitionLibraryRoots(home: string, pluginUuid: string): string[
  * (`plugin.uninstall_cleanup_pending`) and a retry finishes it.
  */
 export function discardPartitionLibraries(home: string, pluginUuid: string): void {
+  const roots = checkedPartitionLibraryRoots(home, pluginUuid);
+  closePluginLibraries(home, pluginUuid);
   const failures: unknown[] = [];
-  for (const root of checkedPartitionLibraryRoots(home, pluginUuid)) {
+  for (const root of roots) {
     const file = pluginLibraryFile(root, pluginUuid);
     try {
       for (const suffix of LIBRARY_FILES) rmSync(file + suffix, { force: true });
@@ -458,59 +566,40 @@ export function discardPartitionLibraries(home: string, pluginUuid: string): voi
   if (failures.length > 0) throw failures[0];
 }
 
-/** The real location of a path, through the deepest part of it that exists: a link inside a partition that points elsewhere counts as elsewhere. */
-function resolveExisting(candidate: string): string {
-  const absolute = path.resolve(candidate);
-  const rest: string[] = [];
-  let at = absolute;
-  for (;;) {
-    try {
-      return path.join(realpathSync(at), ...rest.reverse());
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-      const parent = path.dirname(at);
-      if (parent === at) return absolute;
-      rest.push(path.basename(at));
-      at = parent;
-    }
-  }
+/**
+ * The work records of per-partition plugins (docs/horizontal/observation.md「平台服务的 sink」, batch 108): each start and stop of a
+ * (plugin, partition) instance, and each fallen-due entry handed to one. Only who, where, when, how it ended and the error's code: never the
+ * plugin's data or an error's message. Without a running observation layer (a command-line tool) nothing is recorded.
+ */
+export function partitionLifecycleRecords(home: string): (event: PartitionPluginLifecycleEvent) => void {
+  return event => {
+    const { scope } = event;
+    liveObservation(home)?.sink("home").bind({ kind: "background", entry: "host", actor_id: `plugin:${scope.plugin_id}`, project_id: scope.partition_id,
+      install_id: scope.install_id }).record({ fact: "home.partition_plugin_lifecycle", outcome: event.outcome, stage: event.stage, occurred_at: event.started_at,
+      subjects: [{ kind: "plugin", id: scope.plugin_id }],
+      detail: { reason: event.reason, duration_ms: event.duration_ms, ...(event.code ? { code: event.code } : {}) } });
+  };
 }
 
 /**
- * Opens an instance's own library, `<partition root>/libraries/<plugin_uuid>.db`, with its declaration's one current schema (U2): a writer and a
- * read-only reader, bound to the Home's storage space. The path is the scope's, checked again after the directory exists, so a link swapped in under
- * the partition root cannot lead the library elsewhere.
+ * What a plugin's start let through but the Host keeps on record (D-07): today, a Manifest that declares state machines its code never
+ * returned. The start goes on; the record holds only the code and how many, never the machines or the plugin's data.
  */
-export function openPartitionPluginLibrary(scope: PartitionPluginScope, home: string | null, declaration: PartitionPluginDatabaseDeclaration): { writer: LibraryConnection; reader: LibraryConnection; close(): void } {
-  const file = scope.libraryPath();
-  // Checked before the directory is made (a link swapped in must not have it made elsewhere) and again after.
-  scope.assertOwnPath(path.dirname(file));
-  mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
-  scope.assertOwnPath(file);
-  const writer = openHomeSqliteFile(file);
-  let reader: LibraryConnection | undefined;
-  try {
-    // C-11: refuse a foreign space binding BEFORE applySqliteBaseline writes any DDL or WAL state to disk.
-    const space = home !== null ? ensureStorageSpace(home) : null;
-    if (space !== null && readDatabaseSpace(writer) !== null) bindDatabaseSpace(writer, space);
-    applySqliteBaseline(writer, file, declaration);
-    if (space !== null) bindDatabaseSpace(writer, space);
-    writer.exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;");
-    writer.exec(`PRAGMA busy_timeout=${SQLITE_BUSY_TIMEOUT_MS}`);
-    try {
-      chmodSync(file, 0o600);
-    } catch { /* Mode is best-effort on this volume. */ }
-    reader = openHomeSqliteFile(file, { readOnly: true });
-  } catch (error) {
-    writer.close();
-    throw error;
-  }
-  let closed = false;
-  const close = () => {
-    if (closed) return;
-    closed = true;
-    reader!.close();
-    writer.close();
-  };
-  return { writer, reader, close };
+export function pluginStartNotices(home: string, projectId: string | null): (notice: PluginStartNotice) => void {
+  return notice => liveObservation(home)?.sink("home").bind({ kind: "background", entry: "host", actor_id: `plugin:${notice.plugin_id}`,
+    project_id: projectId, install_id: notice.install_id }).record({ fact: "home.plugin_start_notice", outcome: "succeeded", stage: notice.code,
+    occurred_at: new Date().toISOString(), subjects: [{ kind: "plugin", id: notice.plugin_id }], detail: { code: notice.code, machines: notice.machines } });
+}
+
+/** What became of one fallen-due entry: handed over and a reminder told (`succeeded`), handed over with nothing to tell (`no_action`), or not. */
+export type DueWakeupOutcome = { readonly outcome: "succeeded" | "no_action" } | { readonly outcome: "failed"; readonly error: unknown };
+
+/** One fallen-due entry's wakeup of its (plugin, partition) instance; a failure stays in the registry and is tried again (`DueTimer`). */
+export function dueWakeupRecord(home: string, entry: DueEntryRecord, startedAt: Date, ended: DueWakeupOutcome): void {
+  const code = ended.outcome === "failed" && ended.error instanceof ActionError ? ended.error.code : undefined;
+  const call_id = currentCallId();
+  liveObservation(home)?.sink("scheduler").bind({ kind: "background", entry: CLOCK_ENTRY, actor_id: `plugin:${entry.plugin_id}`, project_id: entry.partition_id,
+    install_id: entry.install_id, ...(call_id ? { call_id } : {}) }).record({ fact: "scheduler.due_wakeup", outcome: ended.outcome, stage: entry.source, occurred_at: startedAt.toISOString(),
+    subjects: [{ kind: "due_entry", id: entry.entry_key }],
+    detail: { due_at: entry.due_at, late_ms: Math.max(0, startedAt.getTime() - Date.parse(entry.due_at)), ...(code ? { code } : {}) } });
 }

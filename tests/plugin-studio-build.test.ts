@@ -1,3 +1,4 @@
+import "./fixtures/host-provisions-source.js";
 import { agentPrompt, declarationsOf, instructionPrompt } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -82,13 +83,13 @@ test("SLIM-20 K1 the Studio build action returns localized warnings and persists
     assert.equal(result.ok, true);
     assert.deepEqual(result.errors, []);
     const saved: StudioBuildResult = JSON.parse(readFileSync(join(folders.build, "build-result.json"), "utf8"));
-    assert.deepEqual(saved.warnings.flatMap(item => "message" in item ? [[item.code, item.file, item.path]] : []), [
+    assert.deepEqual(saved.warnings.flatMap(item => "message" in item && "path" in item ? [[item.code, item.file, item.path]] : []), [
       ...["prompts[0].body", "agent.execution", "agent.roles[0].grants", "agent.subagents.budget", "agent.subagents.roles[0].sandbox"]
         .map(path => ["unknown-agent-field", "manifest.json", path]),
       ["unknown-invalidate-topic", "manifest.json", "actions[0].action.invalidates[0]"],
       ["invalidate-without-receiver", "client.mjs", "client.mjs"],
     ]);
-    assert.deepEqual(result.warnings, saved.warnings.map(item => "message" in item ? { ...item, text: packs[1]!.messages[item.message.key] } : item));
+    assert.deepEqual(result.warnings, saved.warnings.map(item => "message" in item && item.message && "key" in item.message ? { ...item, text: packs[1]!.messages[item.message.key] } : item));
     for (const item of saved.warnings) if ("message" in item) assert.equal(Object.hasOwn(item, "text"), false);
     assert.deepEqual(JSON.parse(readFileSync(join(folders.build, "manifest.json"), "utf8")), manifest);
     // An unfinished manifest still builds; a best-effort advisory read cannot turn into an install or build check.
@@ -109,14 +110,19 @@ test("3b one-click install: the latest build packages as a standard code package
     const pack = (build_uuid: string) => service.invoke(person, { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: "plugin_builder.package" }, { build_uuid }) as
       Promise<{ bundle: PluginPackageBundle; build_ok: boolean }>;
     const draft = await drafts.create("Notes"), folders = drafts.folders(draft.build_uuid);
-    await assert.rejects(pack(draft.build_uuid), { code: "plugin_builder.package_unbuilt" });
+    await assert.rejects(pack(draft.build_uuid), { code: "plugin_builder.package_unbuilt", text_key: "workbench.plugin-studio.error.build-first" });
     assert.equal((await drafts.build(draft.build_uuid, {})).ok, true);
     const replacement = folders.build + "-next";
     cpSync(folders.build, replacement, { recursive: true });
+    // Hold publication between its two renames. Even if the report could not be opened, this draft had a build.
+    const duringPublish = drafts.package(draft.build_uuid);
+    renameSync(folders.build, folders.build + "-held");
+    await assert.rejects(duringPublish, { code: "plugin_builder.package_changed", text_key: "workbench.plugin-studio.error.package-changed" });
+    renameSync(folders.build + "-held", folders.build);
     const inFlight = drafts.package(draft.build_uuid);
     renameSync(folders.build, folders.build + "-old");
     renameSync(replacement, folders.build);
-    await assert.rejects(inFlight, { code: "plugin_builder.package_changed" });
+    await assert.rejects(inFlight, { code: "plugin_builder.package_changed", text_key: "workbench.plugin-studio.error.package-changed" });
     const starter = readCodePackage((await pack(draft.build_uuid)).bundle.payload);
     assert.equal(starter.manifest.entrypoints[0]?.entrypoint, "./index.mjs");
     // A finished Manifest, where the author typed another UUID: the package still carries the draft's, so installing the draft again
@@ -215,7 +221,7 @@ test("drafts are the person's: rows in home.db, files under the Studio's owner f
     assert.deepEqual(own.map(definition => definition.action.audiences),
       [EVERY, EVERY, EVERY, ["user"], EVERY].map(audiences => [...audiences]));
     type Answer = { draft: StudioDraft; drafts: StudioDraft[]; removed: boolean; errors: unknown[] };
-    const call = async (index: number, input: unknown) => provider.handlers[index]!.handle({} as never, input) as Promise<Answer>;
+    const call = async (index: number, input: unknown) => provider.handlers[index]!.handle({ signal: new AbortController().signal, beforeEffect: async () => {} } as never, input) as Promise<Answer>;
     const { draft } = await call(0, { title: "Counter" });
     const owner = join(partition, "plugin-files", "plugin-studio");
     assert.equal(existsSync(join(home, "home", "home.db")), true);
@@ -269,15 +275,15 @@ test("a build replaces the output whole: a failed rebuild leaves nothing install
     rmSync(join(d.root, "locales/zh.json"));
     const failed = await buildDraft({ root: d.root, out: d.out });
     assert.equal(failed.ok, false);
-    assert.ok(failed.errors.some(error => error.code === "compile" && error.file === "src/index.ts"));
+    assert.ok(failed.errors.some(error => error.code === "compile" && error.file === "src/index.ts" && error.text_key === "workbench.plugin-studio.error.compile"));
     assert.deepEqual(files(), ["build-result.json", "locales", "locales/en.json", "manifest.json"]);
     assert.deepEqual(JSON.parse(readFileSync(join(d.out, "build-result.json"), "utf8")), failed);
     // A refusal before bundling leaves only its own result, too.
     symlinkSync(join(d.base, "elsewhere.ts"), join(d.root, "src/away.ts"));
-    await assert.rejects(buildDraft({ root: d.root, out: d.out }), (error: { code?: string }) => error.code === "plugin_builder.build_path_escape");
+    await assert.rejects(buildDraft({ root: d.root, out: d.out }), { code: "plugin_builder.build_path_escape", text_key: "workbench.plugin-studio.error.external-link" });
     assert.deepEqual(files(), ["build-result.json"]);
     const refused = JSON.parse(readFileSync(join(d.out, "build-result.json"), "utf8")) as StudioBuildResult;
-    assert.deepEqual([refused.ok, refused.errors.map(error => [error.code, error.file])], [false, [["path_escape", "src/away.ts"]]]);
+    assert.deepEqual([refused.ok, refused.errors.map(error => [error.code, error.file, error.text_key])], [false, [["path_escape", "src/away.ts", "workbench.plugin-studio.error.external-link"]]]);
     assert.deepEqual(readdirSync(d.base).filter(name => name.includes(".build-") || name.includes(".previous-")), []);
   } finally { d.done(); }
 });

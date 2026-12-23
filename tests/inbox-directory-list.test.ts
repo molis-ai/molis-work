@@ -1,0 +1,48 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { isDirectoryListSource } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
+import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
+import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { shippedPagePack } from "./fixtures/page-text-packs.js";
+import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { createInboxPlugin, inboxManifest } from "@molis-ai/molis-work-plugin-inbox";
+import { inboxDirectoryListAction } from "../plugins/native/inbox/dist/content-actions.js";
+import { FEED_PLUGIN_ID } from "../plugins/native/inbox/dist/identity.js";
+
+test("Inbox names open and in-progress entries across pages in time order, without priority or activity marks", async t => {
+  t.after(installTextForTest({ locale: "en", packs: [shippedPagePack("workbench", "en"), shippedPagePack("inbox", "en")] }));
+  const entry = (entry_id: string, status: string, day: number, subject_type = "feed_item") => ({
+    owner_plugin_uuid: FEED_PLUGIN_ID, entry_id, subject_type, subject_id: "object-" + entry_id, status,
+    updated_at: "2026-12-0" + day + "T10:00:00Z",
+  });
+  const attention = { listWaiting: ({ cursor }: { cursor: string | null }) => cursor
+    ? { items: [entry("new", "open", 3), entry("missing", "open", 2), entry("hidden", "dismissed", 4)], next_cursor: null }
+    : { items: [entry("fault", "in_progress", 1, "source_fault"), entry("closed", "done", 5)], next_cursor: "next" } };
+  const directory = { async invoke({ capability_id }: { capability_id: string }, input: { item_ids?: string[]; source_ids?: string[] }) {
+    assert.equal(capability_id, "feed.briefs.read");
+    if (input.item_ids) {
+      assert.deepEqual(input.item_ids, ["object-new", "object-missing"]);
+      return { items: [{ item_id: "object-new", title: "Morning mail" }], sources: [] };
+    }
+    assert.deepEqual(input.source_ids, ["object-fault"]);
+    return { items: [], sources: [{ source_id: "object-fault", name: "Team news" }] };
+  } };
+  const plugin = await createInboxPlugin().start({ project_id: "project", services: { database: { journal: {} }, scenes: {}, judgments: {},
+    attention, actions: { availability: () => ({ available: true }), directory } } } as unknown as PluginStartContext);
+  const handlers = plugin.actions!;
+  const id = inboxManifest.plugin_uuid, provider = { provider_id: id, plugin_id: id, kind: "plugin" as const, title: inboxManifest.name };
+  const source = inboxManifest.actions!.find(entry => isDirectoryListSource(entry.action))!;
+  const handler = handlers.find(entry => entry.capability_id === source.capability_id)!;
+  const { boundActions } = createIsolatedPluginHarness({
+    defaultCaller: { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "isolated-test-project", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: source.action.permissions },
+    plugins: [{ id, actions: [{ ...source, provider, availability: { available: true } }],
+    invoke: (_reference, input, caller) => handler.handle({ ...caller, beforeEffect: async () => {} }, input) }],
+  });
+  const list = (limit: number) => boundActions.invoke(inboxDirectoryListAction, { limit });
+  assert.deepEqual(await list(10), { sections: [{ rows: [
+    { id: FEED_PLUGIN_ID + ":new", title: "Morning mail" },
+    { id: FEED_PLUGIN_ID + ":missing", title: "Original Feed item unavailable" },
+    { id: FEED_PLUGIN_ID + ":fault", title: "Source “Team news” needs attention" },
+  ] }], more: 0 });
+});

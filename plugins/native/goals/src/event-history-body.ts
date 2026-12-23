@@ -1,24 +1,37 @@
-import { format, listArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import type { GoalEventAcknowledgementBy, GoalEventAcknowledgementCategory, GoalEventAcknowledgementTreatment } from "./contract/goals.js";
+import { acknowledgementReferenceTitle } from "./event-history-map.js";
+type Acknowledgement = Extract<GoalEventSystemPayload, { operation: "input_acknowledged" }>;
+type Translate = GoalsDocumentUiPrimitives["translate"];
+import { UI_ITEM_TITLE_LIMIT } from "@molis-ai/molis-work-contracts/platform/ui";
+import { format, listArg, escapeHtml, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { GoalProgressArtifactSource, GoalEventScope, GoalEventSystemPayload, GoalWorkEventRecord } from "./contract/goals.js";
-import type { GoalsDecisionEvent } from "./decision-view.js";
-import type { GoalsDocumentUiPrimitives } from "./document-ui-model.js";
-import { renderAcknowledgementBody, type AcknowledgementContext } from "./event-acknowledgement-body.js";
-import { reopenReasonText, shownTitle, unmetReasonText, workEventHeading } from "./event-title.js";
+import type { GoalHistoryReadResult } from "./stage-action.js";
+import { goalRelationLabel, type GoalsDecisionEvent } from "./view-models.js";
+import type { GoalsDocumentUiPrimitives } from "./document-ui.js";
+import { reopenReasonText, shownTitle, unmetReasonText, workEventHeading } from "./event-history-map.js";
 import type { GoalHistoryIndexItem } from "./event-history-map.js";
-import { goalRelationLabel } from "./relation-presentation.js";
 import { historyTypeLabel, isHistoryType } from "./event-history-keys.js";
 
 export function renderProgressSource(source: GoalProgressArtifactSource | undefined, escapeHtml: GoalsDocumentUiPrimitives["escapeHtml"]): string {
   if (!source) return "";
-  return `<p>${escapeHtml(source.title)}</p><p><button type="button" class="mw-btn mw-btn--secondary" aria-label="${uiText("common.punctuation.label-value", { label: uiText.text("goals.event-history-body.open-fixed-artifact"), value: source.title })}" data-workbench-item-plugin="${escapeHtml(source.origin.plugin_id)}" data-workbench-item-id="${escapeHtml(source.origin.item_id)}" data-workbench-item-title="${escapeHtml(source.title)}">${uiText("goals.event-history-body.open-fixed-artifact")}</button></p>`;
+  const tabTitle = source.title.length <= UI_ITEM_TITLE_LIMIT ? source.title : uiText.text("common.artifact.deliverable");
+  return `<p>${escapeHtml(source.title)}</p><p><button type="button" class="mw-btn mw-btn--secondary" aria-label="${uiText("common.punctuation.label-value", { label: uiText.text("goals.event-history-body.open-fixed-artifact"), value: source.title })}" data-workbench-item-plugin="${escapeHtml(source.origin.plugin_id)}" data-workbench-item-id="${escapeHtml(source.origin.item_id)}" data-workbench-item-title="${escapeHtml(tabTitle)}">${uiText("goals.event-history-body.open-fixed-artifact")}</button></p>`;
 }
 
+type JournalDetail = Pick<GoalsDecisionEvent, "actor_id" | "at" | "object_id" | "reason" | "type" | "payload">;
 interface GoalHistoryBodyLookups {
   workEvent?: GoalWorkEventRecord | null;
-  journal?: GoalsDecisionEvent | null;
+  journal?: JournalDetail | null;
   requirementNames?: Readonly<Record<string, string>>;
   /** Who wrote the record an acknowledgement answers, so the card can say 「你的」 only for the person's own. */
-  acknowledgedActorKind?: AcknowledgementContext["acknowledgedActorKind"];
+  acknowledgement?: Omit<AcknowledgementContext, "actorId">;
+}
+
+export function renderGoalHistory(detail: GoalHistoryReadResult): string {
+  return renderHistoryItemBody(detail.item, {
+    workEvent: detail.work_event, journal: detail.journal, requirementNames: detail.requirement_names,
+    acknowledgement: { acknowledgedActorKind: detail.acknowledged_actor_kind, runtimeName: detail.acknowledgement_runtime_name },
+  }, { translate: uiText.text, escapeHtml });
 }
 
 export function renderHistoryItemBody(
@@ -27,7 +40,7 @@ export function renderHistoryItemBody(
   primitives: Pick<GoalsDocumentUiPrimitives, "translate" | "escapeHtml">,
 ): string {
   const { translate: readText, escapeHtml } = primitives;
-  if (item.source === "event_work" && lookups.workEvent) return renderWorkEventBody(lookups.workEvent, readText, escapeHtml, lookups.requirementNames, lookups.acknowledgedActorKind);
+  if (item.source === "event_work" && lookups.workEvent) return renderWorkEventBody(lookups.workEvent, readText, escapeHtml, lookups.requirementNames, lookups.acknowledgement);
   if (item.source === "journal" && lookups.journal) return renderJournal(lookups.journal, readText, escapeHtml, item.relation);
   const fallbackType = isHistoryType(item.type_key) ? historyTypeLabel(item.type_key, uiText.text) : item.type_label;
   return `<article class="event"><h2>${escapeHtml(item.title)}</h2><p class="event-meta">${escapeHtml(fallbackType)} · ${escapeHtml(item.actor_id)}</p><p>${uiText("goals.event-history-body.original-text-currently-unreadable-record-still-keeps-original")}</p></article>`;
@@ -38,7 +51,7 @@ export function renderWorkEventBody(
   readText: GoalsDocumentUiPrimitives["translate"],
   escapeHtml: GoalsDocumentUiPrimitives["escapeHtml"],
   requirementNames: Readonly<Record<string, string>> = {},
-  acknowledgedActorKind: AcknowledgementContext["acknowledgedActorKind"] = null,
+  acknowledgement: Omit<AcknowledgementContext, "actorId"> = { acknowledgedActorKind: null, runtimeName: null },
 ): string {
   const typeName = event.kind === "report"
     ? (event.type?.name || uiText.text("goals.event-history-body.work-record"))
@@ -61,7 +74,7 @@ export function renderWorkEventBody(
       ${types ? `<h3>${uiText("goals.event-history-body.register-type")}</h3><ul>${types}</ul>` : ""}
     </article>`;
   }
-  return renderSystemPayload(shownTitle(event.title, workEventHeading(event)), meta, event.payload, readText, escapeHtml, requirementNames, { actorId: event.actor_id, acknowledgedActorKind });
+  return renderSystemPayload(shownTitle(event.title, workEventHeading(event)), meta, event.payload, readText, escapeHtml, requirementNames, { actorId: event.actor_id, ...acknowledgement });
 }
 
 function renderSystemPayload(
@@ -70,8 +83,8 @@ function renderSystemPayload(
   payload: GoalEventSystemPayload,
   readText: GoalsDocumentUiPrimitives["translate"],
   escapeHtml: GoalsDocumentUiPrimitives["escapeHtml"],
-  requirementNames: Readonly<Record<string, string>> = {},
-  acknowledgement: AcknowledgementContext = { actorId: "", acknowledgedActorKind: null },
+  requirementNames: Readonly<Record<string, string>>,
+  acknowledgement: AcknowledgementContext,
 ): string {
   const heading = `<article class="event"><h2>${escapeHtml(title)}</h2><p class="event-meta">${escapeHtml(meta)}</p>`;
   switch (payload.operation) {
@@ -141,7 +154,7 @@ function renderScope(
   return parts.length ? `<p>${uiText("goals.event-history-body.scope")}${uiText.text("common.punctuation.label-separator")}${parts.join(" · ")}</p>` : "";
 }
 
-function renderJournal(event: GoalsDecisionEvent, _readText: GoalsDocumentUiPrimitives["translate"], escapeHtml: GoalsDocumentUiPrimitives["escapeHtml"], relationInfo?: GoalHistoryIndexItem["relation"]): string {
+function renderJournal(event: JournalDetail, _readText: GoalsDocumentUiPrimitives["translate"], escapeHtml: GoalsDocumentUiPrimitives["escapeHtml"], relationInfo?: GoalHistoryIndexItem["relation"]): string {
   if (relationInfo) {
     const relation = relationInfo;
     const status = relation.removed ? uiText.text("goals.event-history-body.removed") : uiText.text("goals.event-history-body.established");
@@ -180,3 +193,59 @@ function renderCited(subjects: readonly { kind: string; id: string }[], escapeHt
   return `<div class="goal-cited">${uiText("goals.event-history-body.cited")}${subjects.map((subject) =>
     `<div data-goal-cited data-kind="${escapeHtml(subject.kind)}" data-id="${escapeHtml(subject.id)}">${uiText("goals.event-history-body.cited-object")}</div>`).join("")}</div>`;
 }
+
+export interface AcknowledgementContext { actorId: string; acknowledgedActorKind: "user" | "runtime" | null; runtimeName: string | null }
+
+const SESSION_ID_SHOWN = 8;
+
+/** Goals' own words for how a session says it will handle a record: the vocabulary is Goals' (`goalEventAcknowledgementTreatments`). */
+const TREATMENT_WORDS: Record<GoalEventAcknowledgementTreatment, string> = {
+  "apply-now": "goals.event-acknowledgement-body.treatment.apply-now",
+  "later-step": "goals.event-acknowledgement-body.treatment.later-step",
+  "new-task": "goals.event-acknowledgement-body.treatment.new-task",
+  "needs-clarification": "goals.event-acknowledgement-body.treatment.needs-clarification",
+  "not-adopted": "goals.event-acknowledgement-body.treatment.not-adopted",
+  answered: "goals.event-acknowledgement-body.treatment.answered",
+  noted: "goals.event-acknowledgement-body.treatment.noted",
+  merged: "goals.event-acknowledgement-body.treatment.merged",
+};
+
+/**
+ * One acknowledgement record on the Goal timeline: who read what, at which cursor, how it says it will be handled, and what it wrote.
+ * It is the session's own word, so the card says so; 「你的」 appears only when the person wrote the record answered.
+ */
+export function renderAcknowledgementBody(
+  heading: string,
+  payload: Acknowledgement,
+  context: AcknowledgementContext,
+  readText: Translate,
+  escapeHtml: GoalsDocumentUiPrimitives["escapeHtml"],
+): string {
+  const sentence = uiText.text("goals.event-acknowledgement-body.who-read-what-title-cursor-cursor", {
+    who: whoRead(payload.by, context),
+    cursor: String(payload.read_cursor),
+    what: whatRead(payload.reference.category, context.acknowledgedActorKind === "user", readText),
+    title: acknowledgementReferenceTitle(payload.reference),
+  });
+  const treatment = uiText.text("goals.event-acknowledgement-body.how-will-be-handled-treatment", {
+    treatment: uiText.text(TREATMENT_WORDS[payload.treatment]),
+  });
+  return `${heading}<p>${escapeHtml(sentence)}</p><p>${escapeHtml(treatment)}</p><p>${escapeHtml(payload.note)}</p>`
+    + `<p class="form-note">${uiText("goals.event-acknowledgement-body.what-ai-says-itself-molis-has-not-checked")}</p>`
+    + `<p><button type="button" class="mw-btn mw-btn--link" data-locate-event="${escapeHtml(payload.reference.event_id)}">${uiText("goals.event-acknowledgement-body.locate-record-answers")}</button></p></article>`;
+}
+
+function whatRead(category: GoalEventAcknowledgementCategory, mine: boolean, _L: Translate): string {
+  if (category === "note") return mine ? uiText.text("goals.event-acknowledgement-body.note") : uiText.text("goals.event-acknowledgement-body.note-2");
+  if (category === "requirement") return mine ? uiText.text("goals.event-acknowledgement-body.requirement") : uiText.text("goals.event-acknowledgement-body.requirement-2");
+  return mine ? uiText.text("goals.event-acknowledgement-body.decision") : uiText.text("goals.event-acknowledgement-body.decision-2");
+}
+
+function whoRead(by: GoalEventAcknowledgementBy, { actorId, runtimeName }: AcknowledgementContext): string {
+  const session = by.session_id ? by.session_id.slice(0, SESSION_ID_SHOWN) : "";
+  if (by.channel === "assistant") return session ? uiText.text("goals.event-acknowledgement-body.assistant-session-session", { session }) : uiText.text("goals.event-acknowledgement-body.assistant");
+  if (by.channel === "agent") return uiText.text("goals.event-acknowledgement-body.agent-actor", { actor: actorId });
+  const runtime = runtimeName ?? uiText.text("goals.event-acknowledgement-body.external-ai");
+  return session ? uiText.text("goals.event-acknowledgement-body.runtime-session-session", { runtime, session }) : uiText.text("goals.event-acknowledgement-body.runtime-session", { runtime });
+}
+

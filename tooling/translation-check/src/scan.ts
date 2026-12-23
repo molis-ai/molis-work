@@ -1,7 +1,7 @@
 import path from "node:path";
 import ts from "typescript";
 import { STABLE_KEY } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { TranslationFileScan, TranslationSnapshot } from "./types.js";
+import type { TranslationFileScan, TranslationSnapshot } from "./index.js";
 
 type Wrappers = Map<string, Set<number>>;
 type ReadModule = (from: string, specifier: string) => ts.SourceFile | null;
@@ -38,33 +38,39 @@ export const literalText = (node: ts.Expression | undefined): string | null => {
   }
   return null;
 };
+function bindingIn(pattern: ts.BindingName, text: string): ts.BindingElement | undefined {
+  if (!ts.isObjectBindingPattern(pattern) && !ts.isArrayBindingPattern(pattern)) return undefined;
+  for (const item of pattern.elements) {
+    if (ts.isBindingElement(item) && nameOf(item.name) === text) return item;
+  }
+  return undefined;
+}
+const isNamedDecl = (statement: ts.Statement, text: string): statement is ts.FunctionDeclaration | ts.TypeAliasDeclaration | ts.InterfaceDeclaration =>
+  (ts.isFunctionDeclaration(statement) || ts.isTypeAliasDeclaration(statement) || ts.isInterfaceDeclaration(statement)) && statement.name?.text === text;
 // Use lexical declarations so a local variable cannot inherit another function's table or TextRef.
 function declaration(id: ts.Identifier, readModule?: ReadModule): ts.Declaration | undefined {
   for (let scope: ts.Node | undefined = id.parent; scope; scope = scope.parent) {
     if (ts.isFunctionLike(scope)) {
       for (const parameter of scope.parameters) {
         if (nameOf(parameter.name) === id.text) return parameter;
-        if (ts.isObjectBindingPattern(parameter.name) || ts.isArrayBindingPattern(parameter.name)) {
-          const item = parameter.name.elements.find(item => ts.isBindingElement(item) && nameOf(item.name) === id.text);
-          if (item && ts.isBindingElement(item)) return item;
-        }
+        const item = bindingIn(parameter.name, id.text);
+        if (item) return item;
       }
     }
     if (!ts.isBlock(scope) && !ts.isSourceFile(scope)) continue;
     for (const statement of scope.statements) {
       if (ts.isVariableStatement(statement)) for (const variable of statement.declarationList.declarations) {
         if (nameOf(variable.name) === id.text) return variable;
-        if (ts.isObjectBindingPattern(variable.name) || ts.isArrayBindingPattern(variable.name)) for (const item of variable.name.elements) {
-          if (ts.isBindingElement(item) && nameOf(item.name) === id.text) return item;
-        }
+        const item = bindingIn(variable.name, id.text);
+        if (item) return item;
       }
-      if ((ts.isFunctionDeclaration(statement) || ts.isTypeAliasDeclaration(statement) || ts.isInterfaceDeclaration(statement)) && statement.name?.text === id.text) return statement;
+      if (isNamedDecl(statement, id.text)) return statement;
     }
     if (readModule && ts.isSourceFile(scope)) {
       const imported = importedName(scope, id.text, readModule);
       if (imported) for (const statement of imported.source.statements) {
         if (!ts.canHaveModifiers(statement) || !ts.getModifiers(statement)?.some(modifier => modifier.kind === ts.SyntaxKind.ExportKeyword)) continue;
-        if ((ts.isFunctionDeclaration(statement) || ts.isTypeAliasDeclaration(statement) || ts.isInterfaceDeclaration(statement)) && statement.name?.text === imported.name) return statement;
+        if (isNamedDecl(statement, imported.name)) return statement;
         if (ts.isVariableStatement(statement)) for (const item of statement.declarationList.declarations) if (nameOf(item.name) === imported.name) return item;
       }
     }
@@ -224,7 +230,7 @@ function tableReader(repository: boolean, readModule?: ReadModule, sdkTables?: S
     if (!item.initializer || !(item.parent.flags & ts.NodeFlags.Const)) return;
     const value = unwrap(item.initializer);
     const selected = read(value, path);
-    if (!selected && repository && path[0] === "key" && ts.isObjectLiteralExpression(value) && value.properties.some(isTextKey)) return [];
+    if (!selected && repository && path[0] === "key" && ts.isObjectLiteralExpression(value) && value.properties.some(property => isTextKey(property, repository))) return [];
     return selected;
   }
   return read;
@@ -234,17 +240,15 @@ function keysOf(argument: ts.Expression, table: Tables, inferred: boolean): KeyC
   const node = unwrap(argument);
   const direct = literalText(node);
   if (direct !== null) return { keys: [{ key: direct, inferred }], dynamic: false };
-  if (ts.isConditionalExpression(node)) {
-    const a = keysOf(node.whenTrue, table, inferred), b = keysOf(node.whenFalse, table, inferred);
+  const pair = ts.isConditionalExpression(node) ? [node.whenTrue, node.whenFalse] as const
+    : ts.isBinaryExpression(node) && (node.operatorToken.kind === ts.SyntaxKind.BarBarToken || node.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken)
+      ? [node.left, node.right] as const : undefined;
+  if (pair) {
+    const a = keysOf(pair[0], table, inferred), b = keysOf(pair[1], table, inferred);
     return { keys: [...a.keys, ...b.keys], dynamic: a.dynamic || b.dynamic, prefix: a.prefix ?? b.prefix };
   }
-  if (ts.isBinaryExpression(node)) {
-    const operator = node.operatorToken.kind;
-    if (operator === ts.SyntaxKind.BarBarToken || operator === ts.SyntaxKind.QuestionQuestionToken) {
-      const a = keysOf(node.left, table, inferred), b = keysOf(node.right, table, inferred);
-      return { keys: [...a.keys, ...b.keys], dynamic: a.dynamic || b.dynamic, prefix: a.prefix ?? b.prefix };
-    }
-    if (operator === ts.SyntaxKind.PlusToken) return { keys: [], dynamic: true, prefix: literalText(node.left) ?? undefined };
+  if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.PlusToken) {
+    return { keys: [], dynamic: true, prefix: literalText(node.left) ?? undefined };
   }
   const values = table(node);
   if (values) return { keys: values.map(key => ({ key, inferred: true })), dynamic: false };
@@ -252,10 +256,12 @@ function keysOf(argument: ts.Expression, table: Tables, inferred: boolean): KeyC
   return { keys: [], dynamic: true };
 }
 
+const isTextRefName = (name: string) => name.endsWith("TextRef") || name === "ActionErrorText";
+
 function textReferenceType(type: ts.TypeNode, path: FieldPath = [], readModule?: ReadModule): boolean {
   if (ts.isUnionTypeNode(type)) return type.types.some(part => textReferenceType(part, path, readModule));
   if (ts.isTypeReferenceNode(type) && ts.isIdentifier(type.typeName)) {
-    if (!path.length) return type.typeName.text.endsWith("TextRef") || type.typeName.text === "ActionErrorText";
+    if (!path.length) return isTextRefName(type.typeName.text);
     const shape = declaration(type.typeName, readModule);
     if (!shape || !ts.isInterfaceDeclaration(shape)) return false;
     const field = shape.members.find(member => nameOf(member.name) === path[0]);
@@ -265,18 +271,128 @@ function textReferenceType(type: ts.TypeNode, path: FieldPath = [], readModule?:
     && type.members.every(member => textFields.has(nameOf(member.name) ?? ""));
 }
 
+function namedTextReferenceType(type: ts.TypeNode): boolean {
+  if (ts.isParenthesizedTypeNode(type)) return namedTextReferenceType(type.type);
+  if (ts.isUnionTypeNode(type)) return type.types.some(namedTextReferenceType);
+  if (!ts.isTypeReferenceNode(type)) return false;
+  const name = ts.isIdentifier(type.typeName) ? type.typeName.text : type.typeName.right.text;
+  if (name === "Readonly" && type.typeArguments?.length === 1) return namedTextReferenceType(type.typeArguments[0]);
+  return isTextRefName(name);
+}
+
 function outerExpression(node: ts.Expression): ts.Expression {
   while (ts.isParenthesizedExpression(node.parent)) node = node.parent;
   return node;
+}
+
+function textRefContext(object: ts.ObjectLiteralExpression): { outer: ts.Expression; parent: ts.Node } {
+  let outer: ts.Expression = outerExpression(object);
+  for (;;) {
+    if (ts.isAsExpression(outer.parent) && outer.parent.expression === outer && typeText(outer.parent.type) === "const") {
+      outer = outerExpression(outer.parent);
+      continue;
+    }
+    if (ts.isConditionalExpression(outer.parent) && outer.parent.condition !== outer) {
+      outer = outerExpression(outer.parent);
+      continue;
+    }
+    return { outer, parent: outer.parent };
+  }
+}
+
+function hasExplicitTextRefType(outer: ts.Expression, parent: ts.Node): boolean {
+  if ((ts.isVariableDeclaration(parent) || ts.isPropertyDeclaration(parent)) && parent.initializer === outer) {
+    return !!parent.type && namedTextReferenceType(parent.type);
+  }
+  if ((ts.isAsExpression(parent) || ts.isSatisfiesExpression(parent)) && parent.expression === outer) {
+    return namedTextReferenceType(parent.type);
+  }
+  if (ts.isReturnStatement(parent) && parent.expression === outer) {
+    const fn = ts.findAncestor(parent, ts.isFunctionLike);
+    return !!fn?.type && namedTextReferenceType(fn.type);
+  }
+  if (ts.isArrowFunction(parent) && parent.body === outer) {
+    return !!parent.type && namedTextReferenceType(parent.type);
+  }
+  return false;
 }
 
 const textFields = new Set(["owner", "key", "args", "fallback"]);
 // A lone `{ key }` handed to a function as its only argument is as often a record's, a cache entry's or a query's key
 // (`lookup({ key })`) as a word's, and the call does not say which. It is a TextRef there only when the function reads
 // words (`say`, `*.text`); a key written out as a literal counts as mentioned wherever it stands.
-const readsWords = (callee: ts.Expression) => ts.isIdentifier(callee) ? callee.text === "say"
-  : ts.isPropertyAccessExpression(callee) && callee.name.text === "text";
-function isTextKey(node: ts.Node): node is ts.PropertyAssignment | ts.ShorthandPropertyAssignment {
+const hasTranslator = (callee: string, names: ReadonlySet<string>) => {
+  const name = callee.endsWith(".text") ? callee.slice(0, -5) : callee;
+  return names.has(name) || name.startsWith("this.") && names.has(name.slice(5));
+};
+const readsWords = (callee: ts.Expression, sayAliases?: Set<string>, reference?: Reference) => {
+  if (ts.isIdentifier(callee) && callee.text === "say") return true;
+  if (ts.isPropertyAccessExpression(callee) && callee.name.text === "text") return true;
+  if (sayAliases?.size && reference) {
+    const target = reference(callee);
+    if (target && hasTranslator(target, sayAliases)) return true;
+  }
+  return false;
+};
+/**
+ * The words of a `defineErrorCodes` raiser, `errors.reason(message, { key, args? }, details?)`: the second argument of a call of a
+ * member of a name bound to `defineErrorCodes(...)` (`raisers`, read from the sources), whatever names the message (a literal, a
+ * variable, words read for it). Another call with a `{ key }` second argument (`client.invoke(action, { key })`) passes data.
+ */
+function raisedWords(call: ts.Node, argument: ts.Expression, raisers?: ReadonlySet<string>): call is ts.CallExpression {
+  if (!raisers || !ts.isCallExpression(call) || call.arguments.length < 2 || call.arguments.length > 3 || call.arguments[1] !== argument) return false;
+  if (!ts.isPropertyAccessExpression(call.expression) && !ts.isElementAccessExpression(call.expression)) return false;
+  return ts.isIdentifier(call.expression.expression) && raisers.has(call.expression.expression.text);
+}
+
+/** Collect `defineErrorCodes` local aliases (including renamed imports) in a source file. */
+function defineErrorCodesAliases(source: ts.SourceFile): Set<string> {
+  const aliases = new Set<string>(["defineErrorCodes"]);
+  for (const statement of source.statements) {
+    if (!ts.isImportDeclaration(statement) || !statement.importClause?.namedBindings) continue;
+    const bindings = statement.importClause.namedBindings;
+    if (!ts.isNamedImports(bindings)) continue;
+    for (const element of bindings.elements) {
+      if ((element.propertyName ?? element.name).text === "defineErrorCodes") aliases.add(element.name.text);
+    }
+  }
+  return aliases;
+}
+
+/** Names bound to `defineErrorCodes(...)` in a parsed source file, supporting type annotations, casts, and renamed imports. */
+export function collectRaiserNames(source: ts.SourceFile): Set<string> {
+  const aliases = defineErrorCodesAliases(source);
+  const raisers = new Set<string>();
+  const visit = (node: ts.Node) => {
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name)) {
+      const init = unwrap(node.initializer);
+      if (init && ts.isCallExpression(init) && ts.isIdentifier(init.expression) && aliases.has(init.expression.text)) {
+        raisers.add(node.name.text);
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return raisers;
+}
+
+/** The names bound to `defineErrorCodes(...)` in these sources, extracted via the TypeScript AST (handles type annotations, casts, and renamed imports). */
+function raiserNames(texts: Iterable<string>): Set<string> {
+  const names = new Set<string>();
+  for (const text of texts) {
+    if (!text.includes("defineErrorCodes")) continue;
+    for (const name of collectRaiserNames(sourceOf("source.tsx", text))) names.add(name);
+  }
+  return names;
+}
+
+function isTextKey(
+  node: ts.Node,
+  repository = true,
+  sayAliases?: Set<string>,
+  reference?: Reference,
+  raisers?: ReadonlySet<string>,
+): node is ts.PropertyAssignment | ts.ShorthandPropertyAssignment {
   if (!ts.isPropertyAssignment(node) && !ts.isShorthandPropertyAssignment(node)) return false;
   const name = nameOf(node.name);
   if (name === "text_key") return true;
@@ -284,20 +400,24 @@ function isTextKey(node: ts.Node): node is ts.PropertyAssignment | ts.ShorthandP
   if (name !== "key" || !ts.isObjectLiteralExpression(object)) return false;
   const fields = object.properties.filter(field => !ts.isSpreadAssignment(field));
   if (fields.some(field => !textFields.has(nameOf(field.name) ?? ""))) return false;
+  if (ts.isPropertyAssignment(node) && ts.isObjectLiteralExpression(node.initializer)) return false;
+  const { outer, parent } = textRefContext(object);
+  if (hasExplicitTextRefType(outer, parent)) return true;
+  if (ts.isCallExpression(parent) && parent.arguments[0] === outer && readsWords(parent.expression, sayAliases, reference)) return true;
+  if (raisedWords(parent, outer, raisers) && ts.isPropertyAssignment(node) && object.properties.length === fields.length
+    && fields.every(field => { const fieldName = nameOf(field.name); return fieldName === "key" || fieldName === "args"; })) return true;
+  // In third-party plugin mode, heuristic `{ key }` data literals must not block packaging;
+  // only explicit `text_key`, explicit `TextRef` annotations, `say`/`*.text` refs, and a raiser's ActionErrorText qualify.
+  if (!repository) return false;
   if (fields.length > 1 || ts.isVariableDeclaration(object.parent) && object.parent.type && textReferenceType(object.parent.type)) return true;
   // A lone key in a partial update or a request's data argument also names records and resources.
-  if (object.properties.length > 1 || ts.isPropertyAssignment(node) && ts.isObjectLiteralExpression(node.initializer)) return false;
-  const parent = object.parent;
-  if (ts.isCallExpression(parent)) {
-    if (parent.arguments.length === 1) return readsWords(parent.expression);
-    return parent.arguments[2] === object && ts.isPropertyAssignment(node);
-  }
-  if (ts.isReturnStatement(parent)) {
-    const fn = ts.findAncestor(parent, ts.isFunctionLike);
+  if (object.properties.length > 1 || ts.isCallExpression(object.parent)) return false;
+  if (ts.isReturnStatement(object.parent)) {
+    const fn = ts.findAncestor(object.parent, ts.isFunctionLike);
     return !fn?.type || textReferenceType(fn.type);
   }
-  if (ts.isConditionalExpression(parent) && (ts.isSpreadAssignment(outerExpression(parent).parent)
-    || ts.isObjectLiteralExpression(parent.whenFalse) && !parent.whenFalse.properties.length)) return false;
+  if (ts.isConditionalExpression(object.parent) && (ts.isSpreadAssignment(outerExpression(object.parent).parent)
+    || ts.isObjectLiteralExpression(object.parent.whenFalse) && !object.parent.whenFalse.properties.length)) return false;
   return ts.isShorthandPropertyAssignment(node) || node.initializer.kind !== ts.SyntaxKind.FalseKeyword;
 }
 
@@ -309,7 +429,45 @@ function importedName(source: ts.SourceFile, name: string, readModule: ReadModul
     const binding = bindings.elements.find(item => item.name.text === name);
     if (!binding) continue;
     const target = readModule(source.fileName, node.moduleSpecifier.text);
-    if (target) return { source: target, specifier: node.moduleSpecifier.text, name: binding.propertyName?.text ?? name };
+    if (!target) continue;
+    const exported = binding.propertyName?.text ?? name;
+    const found = exportingModule(target, exported, readModule) ?? { source: target, name: exported };
+    return { source: found.source, specifier: node.moduleSpecifier.text, name: found.name };
+  }
+}
+
+const exportedHere = (source: ts.SourceFile, name: string) => source.statements.some(statement =>
+  ts.isExportDeclaration(statement) && !statement.moduleSpecifier && statement.exportClause && ts.isNamedExports(statement.exportClause)
+    && statement.exportClause.elements.some(item => item.name.text === name)
+  || ts.canHaveModifiers(statement) && ts.getModifiers(statement)?.some(modifier => modifier.kind === ts.SyntaxKind.ExportKeyword)
+    && (ts.isVariableStatement(statement) ? statement.declarationList.declarations.some(item => nameOf(item.name) === name)
+      : (ts.isFunctionDeclaration(statement) || ts.isClassDeclaration(statement) || ts.isTypeAliasDeclaration(statement)
+        || ts.isInterfaceDeclaration(statement) || ts.isEnumDeclaration(statement)) && statement.name?.text === name));
+
+/**
+ * The module that exports `name` itself, followed through `export { a as name } from` and `export * from`: a package's entry
+ * re-exports what its files define, and a word read through it is the defining file's.
+ */
+function exportingModule(source: ts.SourceFile, name: string, readModule: ReadModule, seen = new Set<string>()): { source: ts.SourceFile; name: string } | undefined {
+  const key = source.fileName + ":" + name;
+  if (seen.has(key)) return;
+  seen.add(key);
+  if (exportedHere(source, name)) return { source, name };
+  const stars: string[] = [];
+  for (const statement of source.statements) {
+    if (!ts.isExportDeclaration(statement) || !statement.moduleSpecifier || !ts.isStringLiteralLike(statement.moduleSpecifier)) continue;
+    if (!statement.exportClause) { stars.push(statement.moduleSpecifier.text); continue; }
+    if (!ts.isNamedExports(statement.exportClause)) continue;
+    const item = statement.exportClause.elements.find(item => item.name.text === name);
+    if (!item) continue;
+    // A name re-exported from a module the scan cannot read is that module's, not a same-named export behind an `export *`.
+    const from = readModule(source.fileName, statement.moduleSpecifier.text);
+    return from ? exportingModule(from, item.propertyName?.text ?? name, readModule, seen) : undefined;
+  }
+  for (const specifier of stars) {
+    const from = readModule(source.fileName, specifier);
+    const found = from && exportingModule(from, name, readModule, seen);
+    if (found) return found;
   }
 }
 
@@ -343,7 +501,10 @@ function pluginReference(source: ts.SourceFile): Reference {
     }
     if (!ts.isIdentifier(node) && !ts.isPropertyAccessExpression(node)) return null;
     checker ??= ts.createProgram([source.fileName], options, host).getTypeChecker();
-    const declaration = checker.getSymbolAtLocation(node)?.declarations?.[0];
+    const symbol = ts.isIdentifier(node) && ts.isShorthandPropertyAssignment(node.parent) && node.parent.name === node
+      ? checker.getShorthandAssignmentValueSymbol(node.parent)
+      : checker.getSymbolAtLocation(node);
+    const declaration = symbol?.declarations?.[0];
     return declaration ? String(declaration.pos) : null;
   }
   return reference;
@@ -353,8 +514,7 @@ const NO_ARGUMENTS = Object.freeze([]);
 const FIRST_ARGUMENT = Object.freeze([0]);
 const argumentIndexes = (callee: string | null, wrappers: Wrappers, declared: Set<string>): readonly number[] => {
   if (!callee) return NO_ARGUMENTS;
-  const name = callee.endsWith(".text") ? callee.slice(0, -5) : callee;
-  if (declared.has(name) || name.startsWith("this.") && declared.has(name.slice(5))) return FIRST_ARGUMENT;
+  if (hasTranslator(callee, declared)) return FIRST_ARGUMENT;
   const indexes = wrappers.get(callee) ?? wrappers.get(callee.startsWith("this.") ? callee.slice(5) : callee);
   return indexes ? [...indexes].sort((a, b) => a - b) : NO_ARGUMENTS;
 };
@@ -371,7 +531,7 @@ function textAliases(tree: ts.SourceFile, names: Set<string>, reference: Referen
   visit(tree);
   for (let last = -1; last !== declared.size;) {
     last = declared.size;
-    for (const [alias, value] of aliases) if (argumentIndexes(value, new Map(), declared).length) declared.add(alias);
+    for (const [alias, value] of aliases) if (hasTranslator(value, declared)) declared.add(alias);
   }
   return declared;
 }
@@ -381,7 +541,14 @@ function textAliases(tree: ts.SourceFile, names: Set<string>, reference: Referen
 // translates a title and a hint has two keys at every call. `seed` is what the other files of the same browser program have
 // already shown (linkPrograms). A few rounds settle chains (`button` -> `tx` -> `L`) and wrappers that gain a second parameter
 // once the callee they forward to is known.
-const discoverWrappers = (tree: ts.SourceFile, declared: Set<string>, reference: Reference, seed?: Wrappers, repository = true) => {
+const discoverWrappers = (
+  tree: ts.SourceFile,
+  declared: Set<string>,
+  reference: Reference,
+  seed?: Wrappers,
+  repository = true,
+  sayAliases?: Set<string>,
+) => {
   const binding = (node: ts.Node) => ts.isIdentifier(node) ? reference(node) : nameOf(node);
   const bindings: { name: string; fn: ts.FunctionLikeDeclaration }[] = [];
   const functionLike = (node: ts.Expression | undefined) => { const inner = unwrap(node); return inner && (ts.isArrowFunction(inner) || ts.isFunctionExpression(inner)) ? inner : null; };
@@ -415,7 +582,7 @@ const discoverWrappers = (tree: ts.SourceFile, declared: Set<string>, reference:
         };
         if (ts.isCallExpression(node)) {
           for (const index of argumentIndexes(reference(node.expression), wrappers, declared)) forward(unwrap(node.arguments[index]));
-        } else if (repository && isTextKey(node)) {
+        } else if (isTextKey(node, repository, sayAliases, reference)) {
           forward(ts.isPropertyAssignment(node) ? unwrap(node.initializer) : node.name);
         }
         ts.forEachChild(node, inspect);
@@ -505,6 +672,7 @@ function linkPrograms(scans: Map<string, TranslationFileScan>, rescan: (file: st
 
 export const sourceOf = (file: string, text: string, js = false) => ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, js ? ts.ScriptKind.JS : undefined);
 const SDK = "@molis-ai/molis-work-plugin-sdk";
+const PLATFORM_SCOPE = "@molis-ai/molis-work-";
 const SDK_UI = SDK + "/ui";
 // A CommonJS import must target the SDK itself and use the module loader, never a local function called require.
 function requiresUi(node: ts.Expression | undefined, reference: Reference) {
@@ -515,30 +683,40 @@ function requiresUi(node: ts.Expression | undefined, reference: Reference) {
 }
 const sdkTranslators = (source: ts.SourceFile, reference: Reference, repository: boolean) => {
   const names = new Set<string>();
+  const sayNames = new Set<string>();
+  const addNamespace = (node: ts.Identifier) => {
+    const target = reference(node);
+    if (!target) return;
+    names.add(`${target}.t`);
+    names.add(`${target}.tryUiText`);
+    sayNames.add(`${target}.say`);
+  };
+  const addNamed = (local: ts.Identifier, exported: string) => {
+    const target = reference(local);
+    if (!target) return;
+    if (exported === "t" || exported === "tryUiText") names.add(target);
+    else if (exported === "say") sayNames.add(target);
+  };
   for (const statement of source.statements) {
     if (!repository && ts.isVariableStatement(statement) && statement.declarationList.flags & ts.NodeFlags.Const) {
       for (const { name, initializer } of statement.declarationList.declarations) {
         if (!requiresUi(initializer, reference)) continue;
-        if (ts.isIdentifier(name)) {
-          names.add(`${reference(name)}.t`);
-          names.add(`${reference(name)}.tryUiText`);
-        }
+        if (ts.isIdentifier(name)) addNamespace(name);
         if (ts.isObjectBindingPattern(name)) for (const item of name.elements) {
-          if (["t", "tryUiText"].includes(nameOf(item.propertyName ?? item.name) ?? "") && ts.isIdentifier(item.name)) names.add(reference(item.name)!);
+          if (ts.isIdentifier(item.name)) addNamed(item.name, nameOf(item.propertyName ?? item.name) ?? "");
         }
       }
     }
     if (!ts.isImportDeclaration(statement) || !ts.isStringLiteralLike(statement.moduleSpecifier)
       || statement.moduleSpecifier.text !== SDK_UI || (!repository && statement.importClause?.isTypeOnly)) continue;
     const bindings = statement.importClause?.namedBindings;
-    if (bindings && ts.isNamespaceImport(bindings)) {
-      names.add(`${reference(bindings.name)}.t`);
-      names.add(`${reference(bindings.name)}.tryUiText`);
+    if (bindings && ts.isNamespaceImport(bindings)) addNamespace(bindings.name);
+    if (bindings && ts.isNamedImports(bindings)) for (const item of bindings.elements) {
+      if (!repository && item.isTypeOnly) continue;
+      addNamed(item.name, item.propertyName?.text ?? item.name.text);
     }
-    if (bindings && ts.isNamedImports(bindings)) for (const item of bindings.elements)
-      if ((repository || !item.isTypeOnly) && ["t", "tryUiText"].includes(item.propertyName?.text ?? item.name.text)) names.add(reference(item.name)!);
   }
-  return names;
+  return { names, sayNames };
 };
 // Recognize the typed text port as well as SDK imports. Follow a named function type through local imports so
 // an injected Say/TranslateText parameter is checked without a list of files or receiver names.
@@ -562,17 +740,10 @@ function translatorAlias(name: string, source: ts.SourceFile, readModule: ReadMo
   const key = source.fileName + ":" + name;
   if (seen.has(key)) return false;
   seen.add(key);
-  for (const node of source.statements) {
-    if (ts.isTypeAliasDeclaration(node) && node.name.text === name) return translatorType(node.type, source, readModule, seen);
-    if (!ts.isImportDeclaration(node) || !ts.isStringLiteralLike(node.moduleSpecifier)) continue;
-    const bindings = node.importClause?.namedBindings;
-    if (!bindings || !ts.isNamedImports(bindings)) continue;
-    const binding = bindings.elements.find(item => item.name.text === name);
-    if (!binding) continue;
-    const definition = readModule?.(source.fileName, node.moduleSpecifier.text);
-    if (definition && translatorAlias(binding.propertyName?.text ?? name, definition, readModule, seen)) return true;
-  }
-  return false;
+  const alias = source.statements.find((node): node is ts.TypeAliasDeclaration => ts.isTypeAliasDeclaration(node) && node.name.text === name);
+  if (alias) return translatorType(alias.type, source, readModule, seen);
+  const imported = readModule && importedName(source, name, readModule);
+  return !!imported && translatorAlias(imported.name, imported.source, readModule, seen);
 }
 
 function declaredTranslators(source: ts.SourceFile, readModule?: ReadModule) {
@@ -596,10 +767,11 @@ type ReadDeclaration = (source: ts.SourceFile, node: ts.ObjectLiteralExpression)
 
 type ModuleLinks = { sdkTables?: SdkTables; imports: Wrappers; exports: Wrappers; bindings: { from: string; name: string; local: string }[] };
 
-export function scanFile(file: string, text: string, shared?: Wrappers, readModule?: ReadModule, repository = true, readDeclaration?: ReadDeclaration, links?: ModuleLinks) {
+export function scanFile(file: string, text: string, shared?: Wrappers, readModule?: ReadModule, repository = true, readDeclaration?: ReadDeclaration, links?: ModuleLinks,
+  raisers = raiserNames([text])) {
   const source = sourceOf(file, text);
   const reference = repository ? calleeText : pluginReference(source);
-  const imports = sdkTranslators(source, reference, repository);
+  const { names: imports, sayNames: sayImports } = sdkTranslators(source, reference, repository);
   if (repository) {
     imports.add("globalThis.t");
     // An imported or locally defined readText can also be a file reader. Follow its definition.
@@ -616,14 +788,15 @@ export function scanFile(file: string, text: string, shared?: Wrappers, readModu
   function mention(node: ts.Node) {
     if (ts.isStringLiteralLike(node) && STABLE_KEY.test(node.text)) result.mentions.add(node.text);
   }
-  if (!imports.size && !/\b(?:text_key|key)\b/.test(text)) {
+  if (!imports.size && !sayImports.size && !/\b(?:text_key|key)\b/.test(text)) {
     const visit = (node: ts.Node) => { mention(node); ts.forEachChild(node, visit); };
     visit(source);
     return result;
   }
   function inspect(tree: ts.SourceFile, first: number, embedded = false) {
     const declared = textAliases(tree, imports, reference);
-    const { wrappers, forwards } = discoverWrappers(tree, declared, reference, embedded ? shared : links?.imports, repository);
+    const sayAliases = textAliases(tree, sayImports, reference);
+    const { wrappers, forwards } = discoverWrappers(tree, declared, reference, embedded ? shared : links?.imports, repository, sayAliases);
     const tables = tableReader(repository, repository ? readModule : undefined, links?.sdkTables);
     if (!embedded && links) {
       const publish = (name: string, exported = name) => {
@@ -633,7 +806,7 @@ export function scanFile(file: string, text: string, shared?: Wrappers, readModu
       for (const statement of tree.statements) {
         if (ts.isImportDeclaration(statement) && ts.isStringLiteralLike(statement.moduleSpecifier) && !statement.importClause?.isTypeOnly) {
           const bindings = statement.importClause?.namedBindings;
-          if (bindings && ts.isNamedImports(bindings) && (statement.moduleSpecifier.text.startsWith(".") || statement.moduleSpecifier.text === SDK)) {
+          if (bindings && ts.isNamedImports(bindings) && (statement.moduleSpecifier.text.startsWith(".") || statement.moduleSpecifier.text.startsWith(PLATFORM_SCOPE))) {
             for (const item of bindings.elements) if (!item.isTypeOnly) {
               links.bindings.push({ from: statement.moduleSpecifier.text, name: item.propertyName?.text ?? item.name.text, local: item.name.text });
             }
@@ -657,16 +830,22 @@ export function scanFile(file: string, text: string, shared?: Wrappers, readModu
         const callee = calleeText(node.expression);
         if (repository && callee && (testCall(callee) || callee === "host.translate")) result.retired.push({ file, line, callee });
         const target = reference(node.expression);
-        if (callee) for (const index of argumentIndexes(target, wrappers, declared)) {
-          if (!node.arguments[index]) continue;
-          // An optional wrapper can use an empty label to omit the control's words. Direct SDK calls still require a key.
-          const direct = argumentIndexes(target, new Map(), declared).length > 0;
-          const found = keysOf(node.arguments[index], tables, !direct);
-          for (const choice of found.keys) if (choice.key || direct) result.calls.push({ file, line, ...choice, callee, embedded });
-          if (found.dynamic && !forwards.has(unwrap(node.arguments[index]))) result.dynamic.push({ file, line, callee, prefix: found.prefix, embedded });
+        const indexes = callee ? argumentIndexes(target, wrappers, declared) : NO_ARGUMENTS;
+        if (callee && indexes.length) {
+          const direct = target !== null && hasTranslator(target, declared);
+          for (const index of indexes) {
+            if (!node.arguments[index]) continue;
+            // An optional wrapper can use an empty label to omit the control's words. Direct SDK calls still require a key.
+            const found = keysOf(node.arguments[index], tables, !direct);
+            for (const choice of found.keys) if (choice.key || direct) result.calls.push({ file, line, ...choice, callee, embedded });
+            if (found.dynamic && !forwards.has(unwrap(node.arguments[index]))) result.dynamic.push({ file, line, callee, prefix: found.prefix, embedded });
+          }
+        } else if (callee && target && hasTranslator(target, sayAliases) && node.arguments[0]) {
+          const direct = literalText(node.arguments[0]);
+          if (direct !== null) result.calls.push({ file, line, key: direct, inferred: false, callee, embedded });
         }
       }
-      if (isTextKey(node)) {
+      if (isTextKey(node, repository, sayAliases, reference, raisers)) {
         const value = ts.isPropertyAssignment(node) ? unwrap(node.initializer) : node.name;
         if (!forwards.has(value)) {
           const found = keysOf(value, tables, false);
@@ -694,16 +873,35 @@ export function scanFile(file: string, text: string, shared?: Wrappers, readModu
   return result;
 }
 
+/**
+ * The source entry of each of the platform's own workspace packages, by package name, so a word read through a package import is
+ * checked like one read through a relative import. The Plugin SDK keeps its own reading (`SDK`, `SDK_UI`); contracts subpaths
+ * resolve above; plugins are not platform packages.
+ */
+function platformPackageEntries(snapshot: TranslationSnapshot, known: Set<string>) {
+  const entries = new Map<string, string>();
+  for (const file of snapshot.files) {
+    const root = /^((?:apps|packages|modules|horizontal|tooling)\/[^/]+)\/package\.json$/u.exec(file)?.[1];
+    if (!root || !known.has(`${root}/src/index.ts`)) continue;
+    let name: unknown;
+    try { name = (JSON.parse(snapshot.read(file) ?? "{}") as { name?: unknown }).name; } catch { continue; }
+    if (typeof name === "string" && name.startsWith(PLATFORM_SCOPE) && name !== SDK) entries.set(name, `${root}/src/index.ts`);
+  }
+  return entries;
+}
+
 export function scanSources(snapshot: TranslationSnapshot, isSource: (file: string) => boolean, plugin: boolean, readDeclaration?: ReadDeclaration) {
   const scans = new Map<string, TranslationFileScan>(), known = new Set(snapshot.files), definitions = new Map<string, ts.SourceFile>();
+  const raisers = raiserNames(snapshot.files.filter(isSource).map(file => snapshot.read(file) ?? ""));
   const definitionOf = (file: string) => {
     if (!definitions.has(file)) definitions.set(file, sourceOf(file, snapshot.read(file) ?? ""));
     return definitions.get(file)!;
   };
+  const packages = platformPackageEntries(snapshot, known);
   const readModule: ReadModule = (from, specifier) => {
     const contracts = "@molis-ai/molis-work-contracts/";
     const file = specifier.startsWith(".") ? resolveModule(from, specifier, known)
-      : specifier.startsWith(contracts) ? "packages/contracts/src/" + specifier.slice(contracts.length) + ".ts" : null;
+      : specifier.startsWith(contracts) ? "packages/contracts/src/" + specifier.slice(contracts.length) + ".ts" : packages.get(specifier) ?? null;
     return file ? definitionOf(file) : null;
   };
   const modules = new Map<string, ModuleLinks>();
@@ -723,13 +921,13 @@ export function scanSources(snapshot: TranslationSnapshot, isSource: (file: stri
   const rescan = (file: string, shared?: Wrappers) => {
     const links = modules.get(file);
     if (links) links.bindings.length = 0;
-    return scanFile(file, snapshot.read(file)!, shared, readModule, !plugin, readDeclaration, links);
+    return scanFile(file, snapshot.read(file)!, shared, readModule, !plugin, readDeclaration, links, raisers);
   };
   for (const file of snapshot.files.filter(isSource)) {
     const text = snapshot.read(file);
     if (text === null) continue;
     if (!plugin) modules.set(file, { imports: new Map(), exports: new Map(), bindings: [] });
-    scans.set(file, scanFile(file, text, undefined, readModule, !plugin, readDeclaration, modules.get(file)));
+    scans.set(file, scanFile(file, text, undefined, readModule, !plugin, readDeclaration, modules.get(file), raisers));
   }
   if (!plugin) {
     for (const [file, links] of modules) if (file.startsWith("packages/plugin-sdk/src/") && scans.get(file)?.dynamic.length) {
@@ -743,9 +941,11 @@ export function scanSources(snapshot: TranslationSnapshot, isSource: (file: stri
         let grew = false;
         for (const { from, name, local } of links.bindings) {
           if (from === SDK) continue;
-          const target = resolveModule(file, from, known);
-          if (!target || ownerOf(target) !== ownerOf(file)) continue;
-          const indexes = modules.get(target)?.exports.get(name);
+          const relative = from.startsWith(".");
+          const entry = relative ? resolveModule(file, from, known) : packages.get(from);
+          if (!entry || relative && ownerOf(entry) !== ownerOf(file)) continue;
+          const found = relative ? { source: definitionOf(entry), name } : exportingModule(definitionOf(entry), name, readModule);
+          const indexes = found && modules.get(found.source.fileName)?.exports.get(found.name);
           if (indexes) grew = mergeInto(links.imports, new Map([[local, indexes]])) || grew;
         }
         if (grew) { scans.set(file, rescan(file)); changed = true; }

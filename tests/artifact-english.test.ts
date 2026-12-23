@@ -9,6 +9,7 @@ import { LocalProjectDatabase, openProjectVersionStores, releaseProjectPlugins }
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { pinnedArtifact } from "./fixtures/artifacts.js";
 import { installProducers } from "./fixtures/installed-producers.js";
+import { keepLibraryVersion } from "./fixtures/library-versions.js";
 
 // RAC-776 (hub review 2026-10-25): the 成果库 shows a type by the name its owner declares, and says the rest of its own page in
 // its own words. Dataset's "数据表" is English only in Dataset's declared words, which the Host applies where it draws that name.
@@ -28,16 +29,16 @@ test("RAC-776 the 成果库 shows a type's name in its owner's English and its o
   const releaseDataset = installProducers(store.db, { plugin_id: "2c190cf4-acdf-4090-b805-ddfbc6327da3", artifact_types: ["io.molis.work.dataset.table"] });
   let artifact: ReturnType<typeof app.artifacts.commands.registerVersion>["artifact"];
   try {
-    artifact = app.artifacts.commands.registerVersion({ ...pinnedArtifact("销售表"), project_id: project.project_id, actor_id: "web-user", ...line,
+    artifact = (await keepLibraryVersion(home, app.artifacts, { ...pinnedArtifact("销售表"), project_id: project.project_id, actor_id: "web-user", ...line,
       artifact_type_id: "io.molis.work.dataset.table", schema_version: 1, producer: { plugin_id: "2c190cf4-acdf-4090-b805-ddfbc6327da3", binding_signature: "2c190cf4-acdf-4090-b805-ddfbc6327da3" },
-      content: { kind: "inline", payload: { title: "销售表" } } }).artifact;
+      payload: { title: "销售表" } })).artifact;
   } finally { releaseDataset(); }
   const detail = async (locale: "en" | "zh") => (await fetch(origin + prefix + `/artifacts/versions/${artifact.version_uuid}`,
     { headers: { "x-molis-work-fragment": "detail", cookie: `molis_work_locale=${locale}` } })).text();
-  const typeRow = (html: string) => html.match(/<dt>[^<]*<\/dt><dd>[\s\S]*?<\/dd>/gu)?.find(row => row.includes("io.molis.work.dataset.table")) ?? "";
+  const typeRow = (html: string) => html.match(/<dt>[^<]*<\/dt><dd>[\s\S]*?<\/dd>/gu)?.[0] ?? "";
 
   const english = await detail("en");
-  assert.match(typeRow(english), /<dt>Result type<\/dt><dd>Dataset ·/u, "the type is named by its owner, in the owner's English; the label is Artifacts' own");
+  assert.match(typeRow(english), /<dt>Result type<\/dt><dd>Dataset<\/dd>/u, "the type is named by its owner, in the owner's English; the label is Artifacts' own");
   assert.doesNotMatch(typeRow(english), /[一-鿿]/u, typeRow(english));
-  assert.match(typeRow(await detail("zh")), /<dt>结果类型<\/dt><dd>数据表 ·/u, "the Chinese page shows the declared name");
+  assert.match(typeRow(await detail("zh")), /<dt>结果类型<\/dt><dd>数据表<\/dd>/u, "the Chinese page shows the declared name");
 });

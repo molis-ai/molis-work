@@ -18,9 +18,11 @@ import {
   lifecycleGuarded, pluginManifestDigest, projectStateMachines, stateMachineActionProvider, type PluginStartNotice,
 } from "@molis-ai/molis-work-plugin-runtime";
 import { releaseHeldHomeSqlite } from "@molis-ai/molis-work-storage";
-import { installedPluginDeclarations, openHomePluginStore, MolisWorkLocalHost, molisWorkHostProjectReference, PluginPackageStore, readCodePackage, readKeptPackage, registerHostCode, HOST_CODE_OWNERS } from "@molis-ai/molis-work-app-local-host";
+import { PREINSTALLED_LIST, installedPluginDeclarations, openHomePluginStore, MolisWorkLocalHost, molisWorkHostProjectReference, PluginPackageStore, readCodePackage, readKeptPackage, HOST_CODE_OWNERS } from "@molis-ai/molis-work-app-local-host";
+import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { codeBundle, PACKAGE_PLUGIN_ID, packageFiles, payloadOf } from "./fixtures/code-package.js";
+import { preinstalled, preinstalledEntry } from "./fixtures/preinstalled-fixture.js";
 
 /**
  * The three state machine boundaries of the Runtime (specs/state-machine-platform §4.3, §4.4, §5.2): a lifecycle step the platform
@@ -98,9 +100,9 @@ test("SMP-06 S-state-machine-redemption a built-in plugin whose code runs other 
   for (const [label, delivered] of wrong) {
     const starts: string[] = [];
     const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { owners: HOST_CODE_OWNERS });
-    const broken = runtime.install({ definition: registerHostCode(definitionOf(manifestOf(id, [declared]), delivered, starts)), deployment: "local" }).install.install_id;
-    const sound = runtime.install({ definition: registerHostCode(definitionOf(manifestOf(other, [machineOf(other)]), () => [machineOf(other)], starts)), deployment: "local" }).install.install_id;
-    await assert.rejects(runtime.start(broken), error => error instanceof Error && (!Array.isArray(delivered()) || error.message.includes(id + ".")), label);
+    const broken = runtime.install({ definition: preinstalled(definitionOf(manifestOf(id, [declared]), delivered, starts)), deployment: "local" }).install.install_id;
+    const sound = runtime.install({ definition: preinstalled(definitionOf(manifestOf(other, [machineOf(other)]), () => [machineOf(other)], starts)), deployment: "local" }).install.install_id;
+    await assert.rejects(runtime.start(broken), error => error instanceof Error && /state machine/i.test(error.message) && (!Array.isArray(delivered()) || error.message.includes(id + ".")), label);
     assert.notEqual(runtime.get(broken).state, "running", label);
     assert.equal(runtime.contribution(broken), null, label);
     await runtime.start(sound);
@@ -108,12 +110,12 @@ test("SMP-06 S-state-machine-redemption a built-in plugin whose code runs other 
   }
   const notices: PluginStartNotice[] = [];
   const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { owners: HOST_CODE_OWNERS, notice: notice => notices.push(notice) });
-  const matching = runtime.install({ definition: registerHostCode(definitionOf(manifestOf(id, [declared]), () => [declared])), deployment: "local" }).install.install_id;
+  const matching = runtime.install({ definition: preinstalled(definitionOf(manifestOf(id, [declared]), () => [declared])), deployment: "local" }).install.install_id;
   await runtime.start(matching);
   assert.equal(runtime.get(matching).state, "running");
   assert.deepEqual(notices, [], "code that gives its machines leaves nothing to note");
   // Decision 70 (D-07): machines are declared by choice, so code that gives none owes none, whoever wrote it; the start is only noted.
-  const silent = runtime.install({ definition: registerHostCode(definitionOf(manifestOf(other, [machineOf(other)]), undefined)), deployment: "local" }).install.install_id;
+  const silent = runtime.install({ definition: preinstalled(definitionOf(manifestOf(other, [machineOf(other)]), undefined)), deployment: "local" }).install.install_id;
   await runtime.start(silent);
   assert.equal(runtime.get(silent).state, "running", "the Host's own code that gives no machines is not checked against code");
   assert.deepEqual(notices, [{ code: "plugin.state_machines_undelivered", plugin_id: other, install_id: silent, machines: 1 }],
@@ -145,7 +147,8 @@ function registryFixture(t: { after(fn: () => void): void }) {
     if (!archive) db.prepare("UPDATE plugin_runtime_installs SET manifest_json = NULL WHERE install_id = ?").run(id);
     return id;
   };
-  const builtin = installedPluginDeclarations(home).find(entry => entry.manifest?.databases?.partition)!.manifest!;
+  const builtin = PREINSTALLED_LIST.find(entry => entry.manifest.databases?.partition)!.manifest;
+  assert.ok(!installedPluginDeclarations(home).some(entry => entry.plugin_id === builtin.plugin_uuid));
   const provider = stateMachineActionProvider(async projectId => projectId === "p1" ? installedPluginDeclarations(home) : []);
   const person: ActionCallContext = { actor_id: "local-person", project_id: "p1", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] };
   const invoke = <T>(capability: string, input: unknown, caller: ActionCallContext = person, from = provider) => {
@@ -160,6 +163,7 @@ test("SMP-08 SMP-13 the registry reads stopped, switched-off and never-started i
   try {
     const stopped = "18c364d2-f07d-4517-a471-0a0c504dbfcf", off = "8982cd2b-651a-451b-8c99-c3f3140d659a", bare = "670ae5bb-2a07-4c3c-a6f0-69168540f3f3",
       lost = "4c4a5dce-ed44-46d0-bd6f-52c754f96879", gone = "8d2a4ffb-4f8b-4b97-963d-0c7f37b8d1da";
+    preinstalledEntry(f.db, definitionOf(f.builtin, undefined, f.starts));
     f.install(manifestOf(stopped, [machineOf(stopped)]));
     const offId = f.install(manifestOf(off, [machineOf(off), { ...machineOf(off), machine_id: off + ".second" }]));
     await f.runtime.start(offId);
@@ -178,8 +182,8 @@ test("SMP-08 SMP-13 the registry reads stopped, switched-off and never-started i
     const by = new Map(listed.entries.map(entry => [entry.owner_id, entry]));
     assert.deepEqual(by.get("platform.plugin-runtime"), { owner: "platform", owner_id: "platform.plugin-runtime", scope: "platform",
       source: "platform", install_id: null, installation_state: null, machines: [PLUGIN_LIFECYCLE_MACHINE.describe()] });
-    assert.deepEqual(by.get(f.builtin.plugin_uuid), { owner: "plugin", owner_id: f.builtin.plugin_uuid, scope: "project", source: "builtin",
-      install_id: null, installation_state: null, machines: f.builtin.state_machines ?? [] });
+    assert.deepEqual(by.get(f.builtin.plugin_uuid), { owner: "plugin", owner_id: f.builtin.plugin_uuid, scope: "project", source: "installed",
+      install_id: f.builtin.plugin_uuid, installation_state: "installed", machines: f.builtin.state_machines ?? [] });
     assert.equal(by.get(stopped)?.installation_state, "installed");
     assert.deepEqual(by.get(stopped)?.machines, [machineOf(stopped)]);
     assert.equal(by.get(off)?.installation_state, "disabled");
@@ -261,11 +265,14 @@ test("SMP-06 SMP-11 a code package's machines are its Manifest's: one that decla
     const { files, manifest } = packageFiles("example", (_files, manifest) => { (manifest as { state_machines?: unknown }).state_machines = declared; });
     return readCodePackage(payloadOf(manifest, files));
   };
-  const refused = (words: string) => (error: unknown) => error instanceof ActionError && error.code === "plugin.declaration_invalid" && error.message.includes(words);
 
   const sound = read(machines);
   assert.deepEqual(sound.manifest.state_machines, machines, "the Manifest's machines, as written");
-  assert.throws(() => read([...machines, machines[0]]), refused("重复声明"), "the Manifest declares one machine twice");
+  const duplicate = [...machines, machines[0]!];
+  assert.throws(() => parsePluginManifest({ ...sound.manifest, state_machines: duplicate }),
+    (error: unknown) => error instanceof ActionError && error.code === "state_machines.declaration_invalid" && error.text_key === "common.error.invalid"
+      && /duplicate/i.test(error.message) && error.message.includes(machines[0]!.machine_id));
+  assert.throws(() => read(duplicate), { code: "plugin.declaration_invalid", text_key: "common.error.invalid" }, "the Manifest declares one machine twice");
 
   const f = registryFixture(t);
   try {

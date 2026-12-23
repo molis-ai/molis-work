@@ -1,4 +1,5 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { chinesePagePacks, pageTextForPacks, pageTextScriptForPacks } from "./fixtures/page-text-packs.js";
 import { build } from "esbuild";
 import { CODING_STYLES } from "@molis-ai/molis-work-plugin-coding";
 import { openStudioChrome } from "./fixtures/plugin-builder-browser.js";
@@ -22,8 +23,8 @@ const { createRuntime } = await import(requireSdk.resolve("@prologue/sdk"));
 const app = { appId: "666408e6-e0a7-4d35-9d68-d2e50d85b6d1", appVersion: "1.0.0" };
 const owner = { project_id: "p", plugin_id: builtinPluginUuid("coding"), install_id: "i", actor_id: "person" };
 /** A session of its own, outside any workspace. */
-const openSession = (adapter: Awaited<ReturnType<typeof createPrologueNodeAdapter>>, title: string) => adapter.createSession({ ...owner, workspace: "none", role_id: "reader", title });
-const role = { role_id: "reader", workspace: "none" as const, execution: "read-only" as const, host_tools: [], prompts: [] };
+const openSession = (adapter: Awaited<ReturnType<typeof createPrologueNodeAdapter>>, title: string) => adapter.createSession({ ...owner, role_id: "reader", title });
+const role = { role_id: "reader", execution: "read-only" as const, host_tools: [], prompts: [] };
 const text = (body: string) => JSON.stringify(JSON.parse(body).messages);
 async function ended(adapter: Awaited<ReturnType<typeof createPrologueNodeAdapter>>, handle: AgentRunHandle): Promise<AgentRunView> {
   for (const deadline = Date.now() + 10_000; Date.now() < deadline;) {
@@ -37,25 +38,24 @@ async function fixture(tool?: () => { name: string; input: unknown } | undefined
   const home = await mkdtemp(join(tmpdir(), "molis-c3-opening-"));
   const server = await startModelStandIn("fixture", "ORDINARY_REPLY", { tool });
   const open = () => createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app, storageRoot: home, modelConfiguration: async () => ({ protocol: "openai-compatible", endpoint: `${server.baseUrl}/chat/completions`, model: "scripted", credential_ref: "fixture" }), resolveCredential: () => "fixture" });
-  const start = (adapter: Awaited<ReturnType<typeof open>>, session: { runtime_id: string; session_id: string }, task: string) => adapter.start({ ...owner, session, workspace: "none", role_id: "reader", role, task });
+  const start = (adapter: Awaited<ReturnType<typeof open>>, session: { runtime_id: string; session_id: string }, task: string) => adapter.start({ ...owner, session, role_id: "reader", role, task });
   return { home, requests: server.bodies, open, start, async close() { await server.close(); await rm(home, { recursive: true, force: true }); } };
 }
 
-/** Historical Session fixture uses public SDK Session adoption and encrypted Host storage, never a product test branch. */
+/** Historical Session fixture uses public SDK Session import and encrypted Host storage, never a product test branch. */
 async function legacy(home: string, frozen: AgentRunView["frozen"], words: string[], mode: "valid" | "missing" | "duplicate" | "child" = "valid") {
   const host = createNodeHost({ storageRoot: home });
   const runtime = await createRuntime({ app, host, preset: "local-agent" });
   try {
-    const session = await runtime.sessions.create();
     const run = { kind: "run", id: "legacy-run", revision: 1 } as const;
     const events = [...words.map(word => ({ type: "prompt", role: "user", text: word, atMs: 1 })),
       { type: "prompt", role: "user", source: "peer", text: "LEGIT_PEER", atMs: 1 },
       { type: "text-delta", text: "ORDINARY_REPLY" }, { type: "completed" }];
-    await session.adoptRun(run, events);
+    const session = await runtime.sessions.import({ sessionId: "legacy", runs: [{ runId: run.id, events }] });
     const raw = await session.exportPackage();
     const kind = `molis-agent-index-${createHash("sha256").update(app.appId).digest("hex").slice(0, 24)}`;
     const attempt = { run_id: run.id, task: mode === "missing" ? "" : "EXACT_CALLER", frozen, started_at: "2026-11-04T00:00:00.000Z" };
-    await host.storage.commit({ kind, id: session.ref.id, expectedVersion: 0, metadata: { schema: 1 }, secureBody: new TextEncoder().encode(JSON.stringify({ schema: 1, workspace: "none", ref: session.ref, owner, title: "Legacy", ...(mode === "child" ? { parent_run: { session_id: "parent", run_id: "parent-run" } } : {}), attempts: mode === "duplicate" ? [attempt, { ...attempt }] : [attempt] })) });
+    await host.storage.commit({ kind, id: session.ref.id, expectedVersion: 0, metadata: { schema: 1 }, secureBody: new TextEncoder().encode(JSON.stringify({ schema: 1, ref: session.ref, owner, title: "Legacy", ...(mode === "child" ? { parent_run: { session_id: "parent", run_id: "parent-run" } } : {}), attempts: mode === "duplicate" ? [attempt, { ...attempt }] : [attempt] })) });
     return { session: { runtime_id: "prologue", session_id: session.ref.id }, ref: session.ref, run, raw };
   } finally { await runtime.shutdown(); }
 }
@@ -74,14 +74,18 @@ test("old extra opening stays readable but is absent from next and restarted mod
     const sent = text(f.requests.at(-1)!);
     assert.match(sent, /EXACT_CALLER/); assert.match(sent, /LEGIT_PEER/); assert.match(sent, /ORDINARY_REPLY/);
     assert.doesNotMatch(sent, /UNKNOWN_OLD_MEMORY/);
-    const notice = second.turns.find(turn => turn.kind === "notice" && /旧|背景/.test(turn.text));
+    const notice = second.turns.find(turn => turn.kind === "notice" && turn.notice === "history-omitted");
     assert.ok(notice, "the actual omission event must be visible");
+    assert.equal(notice.history?.omitted, 1);
+    assert.equal(notice.text, "");
+    const packs = chinesePagePacks("coding");
     // Draw the actual projected turn with the production renderer and its shipped styles in a real browser.
     const profile = await mkdtemp(join(tmpdir(), "molis-c3-notice-browser-"));
     const browser = await openStudioChrome(profile); assert.ok(browser, "a dedicated test browser is required");
     try {
       const page = await browser.page();
       const bundle = await build({ entryPoints: ["plugins/native/coding/src/browser/main/run-turn.ts"], bundle: true, write: false, platform: "browser", format: "iife", globalName: "C3Turn" });
+      await page.evaluate(pageTextScriptForPacks("zh", packs));
       await page.evaluate(bundle.outputFiles[0]!.text);
       const visible = await page.evaluate<{ text: string; visible: boolean }>(`(() => {
         const style = document.createElement('style'); style.textContent = ${JSON.stringify(CODING_STYLES)}; document.head.append(style);
@@ -93,7 +97,7 @@ test("old extra opening stays readable but is absent from next and restarted mod
         const node = C3Turn.turnNode(page, block, ${JSON.stringify(notice)}, run, [run]); block.append(node);
         return { text: node.innerText, visible: node.getClientRects().length > 0 && getComputedStyle(node).visibility !== 'hidden' };
       })()`);
-      assert.equal(visible.text, notice.text); assert.equal(visible.visible, true);
+      assert.equal(visible.text, pageTextForPacks("zh", packs)("common.agent.history.omitted", { count: 1 })); assert.equal(visible.visible, true);
       const evidence = join(REVIEW_EVIDENCE, "memory-session-opening");
       await mkdir(evidence, { recursive: true });
       await page.screenshot(join(evidence, "history-notice.png"));
@@ -121,7 +125,7 @@ for (const mode of ["missing", "duplicate", "child"] as const) test(`unattributa
     adapter = await f.open();
     assert.ok((await adapter.read({ session_id: old.ref.id, run_id: old.run.id })).turns.some(turn => turn.text === "UNKNOWN"));
     const count = f.requests.length;
-    await assert.rejects(f.start(adapter, old.session, "followup"), (e: unknown) => e instanceof Error && "code" in e && e.code === "agent.capability_unavailable" && /原记录仍可查看/.test(e.message) && /请新建会话并补充必要背景/.test(e.message));
+    await assert.rejects(f.start(adapter, old.session, "followup"), (e: unknown) => e instanceof Error && "code" in e && e.code === "agent.capability_unavailable" && "text_key" in e && e.text_key === "workbench.prologue.error.history-unverified");
     assert.equal(f.requests.length, count);
     assert.ok((await adapter.read({ session_id: old.ref.id, run_id: old.run.id })).turns.some(turn => turn.text === "UNKNOWN"));
   } finally { await adapter.close(); await f.close(); }
@@ -145,7 +149,7 @@ test("repeated opening claims the earliest match and omits the rest without send
     assert.doesNotMatch(sent, /BEFORE_CALLER/);
     assert.equal(sent.split("EXACT_CALLER").length - 1, 1, "only the attributed opening reaches the model");
     assert.doesNotMatch(sent, /UNKNOWN/); assert.match(sent, /LEGIT_PEER/); assert.match(sent, /ORDINARY_REPLY/);
-    assert.ok(next.turns.some(turn => turn.kind === "notice" && /旧|背景/.test(turn.text)), "the omission is visible");
+    assert.ok(next.turns.some(turn => turn.kind === "notice" && turn.notice === "history-omitted" && turn.history?.omitted === 3), "the omission is visible");
     assert.ok((await adapter.read({ session_id: old.ref.id, run_id: old.run.id })).turns.some(turn => turn.text === "UNKNOWN"), "raw history stays readable");
   } finally { await adapter.close(); await f.close(); }
 });
@@ -155,9 +159,9 @@ test("new caller task stays distinct from raw original through continued_from an
   const f = await fixture(); let adapter = await f.open();
   try {
     const session = await openSession(adapter, "New exact task");
-    const first = await ended(adapter, await adapter.start({ ...owner, session, workspace: "none", role_id: "reader", role, task: "ASSEMBLED_CALLER_TASK",
+    const first = await ended(adapter, await adapter.start({ ...owner, session, role_id: "reader", role, task: "ASSEMBLED_CALLER_TASK",
       original_input: { input_id: "original-one", text: "RAW_PERSON_WORDS", written_by: "host", occurred_at: "2026-11-04T00:00:00.000Z" } }));
-    const second = await ended(adapter, await adapter.start({ ...owner, session, workspace: "none", role_id: "reader", role, task: "CONTINUATION_CALLER_TASK", continued_from: first.ref }));
+    const second = await ended(adapter, await adapter.start({ ...owner, session, role_id: "reader", role, task: "CONTINUATION_CALLER_TASK", continued_from: first.ref }));
     assert.equal(second.phase, "completed", second.stop_reason);
     assert.equal(second.original_input?.text, "RAW_PERSON_WORDS");
     assert.match(text(f.requests.at(-1)!), /ASSEMBLED_CALLER_TASK/); assert.match(text(f.requests.at(-1)!), /CONTINUATION_CALLER_TASK/); assert.doesNotMatch(text(f.requests.at(-1)!), /RAW_PERSON_WORDS/);

@@ -1,5 +1,5 @@
 import { joinMaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { codingData, taskFields, noticeFields } from "./model-data.js";
+import { codingData, taskFields, noticeFields } from "./words.js";
 /**
  * A session's step waits on the Host's task graph (a background command, a reply, another session's round); these read
  * one session's wait and decide what the page shows and what the next round is told. They touch no storage: the caller
@@ -7,7 +7,7 @@ import { codingData, taskFields, noticeFields } from "./model-data.js";
  */
 import type { AgentCollaborationSessionView, AgentCollaborationWait } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { codingFailure } from "./words.js";
+import { codingErrors } from "./words.js";
 
 /** A session view with its wait. */
 export type CodingWaitView = AgentCollaborationSessionView & { wait: AgentCollaborationWait };
@@ -28,7 +28,7 @@ export const isHeldWait = (view: CodingWaitView): boolean => {
 /** What it waits on, for a person, in the active UI language. */
 const waitingOnUi = (wait: AgentCollaborationWait) => wait.conditions.map(one => one.label)
   .join(wait.mode === "any" ? waitWord("coding.wait.join-any", "，或") : waitWord("coding.wait.join-all", "，以及"));
-export const waitingFor = (wait: AgentCollaborationWait) => wait.by === "app" ? "work" : wait.conditions.some(one => one.kind === "envelope") ? "reply" : "command";
+export const waitingFor = (wait: AgentCollaborationWait) => wait.by === "app" ? "work" : wait.background_subtasks ? "subtasks" : wait.conditions.some(one => one.kind === "envelope") ? "reply" : "command";
 /** What the page shows about a waiting session; `note` is what was kept when the wait was held for the person. */
 export const waitViewOf = (view: CodingWaitView, note: string | undefined) => ({ wait_id: view.wait.wait_id, after_title: waitingOnUi(view.wait), waiting_for: waitingFor(view.wait),
   reason: view.wait.reason, at: view.wait.created_at, ...(note ? { note } : {}) });
@@ -51,20 +51,22 @@ export const holdReason = (view: CodingWaitView): string | undefined => {
 /**
  * The round a wait goes on to: what it waited for, how each thing stands, and the task it had been doing. What the wait
  * brought (a reply, a command's output) is put into the session's next turn by the Runtime; this only says where things
- * stand. `last` is the body of the round that waited (saved as `last-start:<session>`); `queued` is the round the person
+ * stand. `last` is the body of the round that waited (saved as `round-start:<run>`); `queued` is the round the person
  * queued behind another; `person` means the person chose to go on without it.
  */
 export const wakeBodyOf = (view: CodingWaitView, last: Record<string, unknown>, person = false, queued?: { body: Record<string, unknown> }) => {
   if (view.wait.by === "app") {
-    if (!queued) throw codingFailure("coding.server.queued-round-missing");
+    if (!queued) throw codingErrors.invalid("Queued round not found", { key: "coding.server.queued-round-missing" });
     return { ...queued.body, queued_wait_id: view.wait.wait_id };
   }
   if (!view.wait.run_id || view.wait.run_id !== last.origin_run_id || view.wait.session_id !== view.session_id)
-    throw codingFailure("coding.server.start-unknown");
+    throw codingErrors.invalid("Round origin is unavailable", { key: "coding.server.start-unknown" });
   const { reason, mode, until, state, conditions } = view.wait;
-  return continuedBody(last, { event: "wait", reason, mode, until, state, continued_by_person: person,
+  const body = continuedBody(last, { event: "wait", reason, mode, until, state, continued_by_person: person,
     // An external check's note is the Host's display explanation. The SDK delivers the actual observation on wake.
     conditions: conditions.map(({ kind, ref, last }) => ({ kind, ref, status: last.status, ...(kind !== "external" && last.note ? { note: last.note } : {}) })) });
+  // Starting a wait early changes its timing only. New picks in the composer are for the person's next send.
+  return view.wait.background_subtasks && !view.wait.background_stopped ? { ...body, background_wait_id: view.wait.wait_id, materials: [] } : body;
 };
 /**
  * The next round of a round that stopped on something (a wait, a question asked before a restart): started the way `last`

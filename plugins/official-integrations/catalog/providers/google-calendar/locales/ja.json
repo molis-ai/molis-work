@@ -17,7 +17,6 @@
     "google-calendar.connection.token-label": "Google アクセストークン（calendar.readonly）",
     "google-calendar.guide.mcp-connected-note": "Google Workspace 開発者プレビューへの参加資格が必要です。",
     "google-calendar.guide.mcp-link": "Calendar 公式 MCP を見る（開発者プレビュー）",
-    "google-calendar.guide.mcp-note": "Google Workspace 開発者プレビューへの参加資格が必要です。Molis Work ではまだ接続していません。",
     "google-calendar.guide.oauth-link": "Google OAuth クライアントを作成",
     "google-calendar.guide.token-note": "OAuth Playground で calendar.readonly のアクセストークンを取得して貼り付けてください。期限切れ後は再取得が必要です。",
     "google-calendar.setup.create-oauth-client": "OAuth クライアントを作成",
@@ -25,6 +24,9 @@
     "google-calendar.setup.get-a-token-in-oauth-playground": "OAuth Playground でトークンを取得",
     "google-calendar.permission.network.reason": "Google カレンダーの予定を読み取り、許可を得て予定を作成・変更します",
     "google-calendar.permission.connections.reason": "選択したアカウントでソースの更新を読み取り、リクエストした操作を実行します",
-    "google-calendar.permission.secret.reason": "安全に保存された Google Calendar の接続資格情報を使用します"
+    "google-calendar.permission.secret.reason": "安全に保存された Google Calendar の接続資格情報を使用します",
+    "google-calendar.does.things": "予定",
+    "google-calendar.does.writes": "予定の作成と変更",
+    "google-calendar.does.watches": "予定と会議"
   }
 }

@@ -55,6 +55,7 @@ export function compactClientFactory(source) {
 if (isMainScript(import.meta.url)) {
   const [mode, file] = process.argv.slice(2);
   if (mode === '--factory' && file) writeFileSync(file, compactClientFactory(readFileSync(file, 'utf8')));
+  else if (mode === '--module' && file) writeFileSync(file, compactClientScript(readFileSync(file, 'utf8')));
   else if (mode === undefined) process.stdout.write(compactClientScript(readFileSync(0, 'utf8')));
-  else throw new Error('Usage: client-literals.mjs [--factory <path>]');
+  else throw new Error('Usage: client-literals.mjs [--factory|--module <path>]');
 }

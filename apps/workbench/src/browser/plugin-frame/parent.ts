@@ -1,450 +1,52 @@
-import { WORK_SURFACE } from "@molis-ai/molis-work-contracts/platform/object-link";
-import { PLUGIN_ROUTE_OWNER_HEADER } from "@molis-ai/molis-work-contracts/platform/ui";
-import { pageDialogs } from "./dialogs.js";
+import { type UiPageData } from "@molis-ai/molis-work-contracts/platform/ui";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { pageTaskFloat, type TaskFrame, type TaskFrameContext } from "./task-parent.js";
-import { collapsePage, pageRefreshTransport } from "./view.js";
-import { slowSurface } from "../../scripts/client/slow-surface.js";
 import { accountTransition } from "../account-transition.js";
-import { pagePlacement } from "./placement.js";
-import { pageReviews } from "./reviews.js";
-import { pageEmbeds } from "./embed.js";
-import { pageFramedAreas } from "./framed-area.js";
-import { pageSurfaceSlots } from "./surface-slot-parent.js";
-import { pageConnectionNeed } from "./connection-need.js";
-import { pagePackageInstall } from "./package-install.js";
-import { pageReturns } from "./returns.js";
-import { downloadFrameFile, downloadPageBlob } from "./links.js";
-import { printPageDocument } from "./files.js";
-import { pageMessages } from "./messages.js";
-import { frameRequests } from "./fetch.js";
-import { frameDocument } from "./document.js";
-import { frameTerminal } from "./terminal.js";
-import { handoffPageFiles, nativeFileInvoke } from "./native-files.js";
-import { readPageDocument } from "./view.js";
-import { copyFromPage } from "./clipboard.js";
-import { frameAssistantContext, writeFrameStorage } from "./frame-writes.js";
-import { frameContext } from "./context.js";
-import { pageDrafts } from "./drafts.js";
-import { pageNavigation } from "./navigation.js";
-import { pageIntake } from "./intake.js";
-import { subjectSurfaces } from "./subjects.js";
-import { pageModal } from "./modal.js";
-import { pagePresentation } from "./presentation.js";
-import { pageConnectionSlot } from "./connection-slot.js";
-import { pageFilePicker } from "./file-picker.js";
-import { pageMaterialsPicker } from "./materials-picker.js";
-import { pageSkillPicks } from "./skill-picks.js";
-import { pageWorkspaces } from "./workspaces.js";
-import { pageFrameAssets, pageFrameAssetsConsumer } from "./frame-assets.js";
-import { pageProjectReview } from "./project-review.js";
-import { pageOpenRecords } from "./open-record.js";
-import { createFrameInteractionGate, type FrameGestureCheck } from "./interaction-credential.js";
-import type { FrameConfig, FrameDown, FrameHost, FramePack, FrameScope, FrameUp } from "./types.js";
-import { frameEnvironment } from "./appearance.js";
-import { displayedLanguage, frameStageWords, openingFrameLanguage, pageLanguage } from "./language.js";
+import { toastFailure } from "../browser-utils.js";
+import { setSurfaceState, slowSurface } from "../shell/pane-messages.js";
+import { displayedLanguage, frameEnvironment, frameStageWords, openingFrameLanguage } from "./appearance.js";
+import { pageNetwork } from "./agent-network.js";
 import { barTakes, pageComposer } from "./composer-parent.js";
-import { pageComposerSourcePicker } from "./composer-source-picker.js";
-import { pageToolbarActions } from "./toolbar-actions.js";
+import { pageConnectionNeed, pageConnectionSlot } from "./connection-need.js";
+import { pageLetter } from "./letter.js";
+import { pageSendCard } from "./send-card.js";
+import { pageDialogs } from "./dialogs.js";
+import { pageFrameAssets, pageFrameAssetsConsumer } from "./frame-assets.js";
+import { frameDocument, framePage, frameRequests, pageDrafts } from "./frame-io.js";
+import { pageFramedAreas } from "./framed-area.js";
+import { createFrameInteractionGate } from "./interaction-credential.js";
+import { downloadFrameFile, downloadPageBlob, printPageDocument } from "./links.js";
+import { pageMessages, pagePresentation, pageReturns } from "./messaging.js";
+import { copyFromPage, handoffPageFiles, nativeFileInvoke, pageFilePicker } from "./native-files.js";
+import { pageVoice } from "./voice.js";
+import { frameContext, pageCharacterRun, pageNavigation } from "./navigation.js";
+import { embeddedView, pageEmbeds, pageModal } from "./over-frame.js";
+import { pagePackageInstall } from "./package-install.js";
+import {
+  bindFrameDocument, claimShellRefresh, codePageFiles, createPluginFrame, frameAssistantContext,
+  frameUi, handleSurfaceBridgeMessage, matchesDeclaredRoute, navigate, openFrameGrant, ownItemTab, ownProjectRouteUrl,
+  pageToolbarActions, readShellPluginTitles, readStoredPrefix, relayFrameEvents,
+  sanitizeFrameToastOptions, saveSetting, subjectSurfaces, surfaceBridgeConfig, trustedMount, writeFrameStorage,
+} from "./parent-shell.js";
+import { pageComposerSourcePicker, pageIntake, pageNew, pageMaterialsPicker, pageSkillPicks, pageWorkspaces } from "./pickers.js";
+import { focusPaneOf } from "./port-rpc.js";
+import { pageProjectReview, pageReviews } from "./review-permission.js";
+import { pagePlacement, pageSurfaceSlots } from "./surface-slot-parent.js";
+import { frameTerminal } from "./terminal.js";
+import { pageTransfer } from "./transfer.js";
+import type { FrameDown, FrameHost, FramePack, FrameScope, FrameUp } from "./types.js";
+import { collapsePage, pageOpenRecords, pageRefreshTransport, pageTaskFloat, readFrameData, replyPageData, type TaskFrame, type TaskFrameContext } from "./view.js";
+
+export { frameUi, navigate, sanitizeFrameToastOptions };
 
 const storagePeers = new Map<string, Set<{ port: MessagePort }>>();
 
-function hasShellSessionMeta(html: string): boolean {
-  return new DOMParser().parseFromString(html, "text/html").querySelector('meta[name="molis-work-page-session"]') !== null;
-}
-
-/** Extract only this plugin's own embedded document from a shell page response, never shell credentials or sibling surfaces. */
-function extractOwnPluginDocument(shellHtml: string, surfaceId: string): string | null {
-  const parsed = new DOMParser().parseFromString(shellHtml, "text/html");
-  const escaped = CSS.escape(surfaceId);
-  const script = parsed.querySelector(`[data-work-surface="${escaped}"] > script[data-plugin-document]`)?.textContent;
-  if (script) {
-    try {
-      const decoded: unknown = JSON.parse(script);
-      if (typeof decoded === "string" && !hasShellSessionMeta(decoded)) return decoded;
-    } catch { return null; }
-  }
-  const srcdoc = parsed.querySelector(`iframe[data-plugin-frame="${escaped}"]`)?.getAttribute("srcdoc");
-  return typeof srcdoc === "string" && srcdoc.length > 0 && !hasShellSessionMeta(srcdoc) ? srcdoc : null;
-}
-
-function stored(prefix: string): FrameConfig["storage"] {
-  const storage: FrameConfig["storage"] = { localStorage: {}, sessionStorage: {} };
-  for (const area of ["localStorage", "sessionStorage"] as const) {
-    try {
-      for (let index = 0; index < window[area].length; index++) {
-        const key = window[area].key(index);
-        if (key?.startsWith(prefix)) storage[area][key.slice(prefix.length)] = window[area].getItem(key) ?? "";
-      }
-    } catch { /* Storage can be unavailable; the view itself still opens. */ }
-  }
-  return storage;
-}
-
-/** An isolated directory has no in-flow owner content to give its Host column height. */
-function directoryLayout(root: HTMLElement): void {
-  if (root.dataset.pluginSlot !== "workbench.directory" || document.querySelector("style[data-plugin-directory-layout]")) return;
-  const style = document.createElement("style"); style.dataset.pluginDirectoryLayout = "";
-  style.textContent = '.plugin-section:has(>.plugin-section-body>[data-plugin-slot="workbench.directory"]:not([hidden])),.plugin-section-body:has(>[data-plugin-slot="workbench.directory"]:not([hidden])){flex:1;min-height:0}';
-  document.head.append(style);
-}
-
-/**
- * Another project's home, and nothing else of it: the bare `/projects/<id>/`, no query, no fragment (user decision 2026-11-14, S-47).
- * Whether the person may enter it is the server's answer to that address, as for an address they typed.
- */
-function otherProjectHome(url: URL, prefix: string): string | null {
-  if (!/^\/projects\/[A-Za-z0-9._~%-]{1,200}\/$/u.test(url.pathname) || url.search || url.hash) return null;
-  // The project this page is in, however its id is spelled, is not another project: a page cannot reload its own shell this way.
-  const id = (path: string) => { try { return decodeURIComponent(path.split("/")[2] ?? ""); } catch { return null; } };
-  const target = id(url.pathname);
-  return target && target !== id(prefix + "/") ? url.pathname : null;
-}
-const PROJECT_JUMP_KEY = "molis-work:page-project-jump", PROJECT_JUMP_COOLDOWN_MS = 500;
-function openProjectHome(path: string, held: () => void): void {
-  // One jump per half second for the whole tab, kept across the load it causes: two pages cannot bounce the person between projects,
-  // and a second jump right after the first is said, not dropped in silence.
-  try {
-    const last = Number(sessionStorage.getItem(PROJECT_JUMP_KEY) ?? 0);
-    if (Date.now() - last < PROJECT_JUMP_COOLDOWN_MS) {
-      held();
-      return;
-    }
-    sessionStorage.setItem(PROJECT_JUMP_KEY, String(Date.now()));
-  } catch { /* Without storage the jump still happens; the shell's own load is the limit. */ }
-  let shell: Window = window;
-  try { if (window.top && window.top.location.origin === location.origin) shell = window.top; } catch { /* A foreign embedder keeps its own document. */ }
-  shell.location.assign(path);
-}
-
-/** Matches a project-local pathname against this plugin's own server-trusted `ui.page_routes` declarations. */
-function matchesDeclaredRoute(localPathname: string, patterns: readonly string[] | undefined): boolean {
-  if (!patterns?.length || !localPathname.startsWith("/")) return false;
-  const normalized = localPathname.length > 1 && localPathname.endsWith("/") ? localPathname.slice(0, -1) : localPathname;
-  const actual = normalized === "/" ? [] : normalized.slice(1).split("/");
-  if (actual.some(seg => !seg || seg === "." || seg === "..")) return false;
-  for (const pattern of patterns) {
-    const clean = pattern.length > 1 && pattern.endsWith("/") ? pattern.slice(0, -1) : pattern;
-    const expected = clean === "/" ? [] : clean.slice(1).split("/");
-    if (actual.length !== expected.length) continue;
-    let ok = true;
-    for (let i = 0; i < expected.length; i++) {
-      const part = expected[i]!, value = actual[i]!;
-      if (part.startsWith(":")) {
-        let decoded: string;
-        try { decoded = decodeURIComponent(value); } catch { ok = false; break; }
-        if (!decoded || decoded.includes("/") || decoded.length > 256) { ok = false; break; }
-      } else if (part !== value) {
-        ok = false; break;
-      }
-    }
-    if (ok) return true;
-  }
-  return false;
-}
-
-/** Strips the current project prefix and verifies `url` points to a declared route of this plugin in the same project. */
-function ownProjectRouteUrl(raw: string, prefix: string, patterns: readonly string[] | undefined): URL | null {
-  if (!patterns?.length) return null;
-  let url: URL;
-  try { url = new URL(raw, location.origin); } catch { return null; }
-  if (url.origin !== location.origin || url.username || url.password) return null;
-  if (prefix) {
-    if (url.pathname !== prefix && !url.pathname.startsWith(prefix + "/")) return null;
-  }
-  const localPathname = prefix ? (url.pathname.slice(prefix.length) || "/") : url.pathname;
-  return matchesDeclaredRoute(localPathname, patterns) ? url : null;
-}
-
-function readShellPluginTitles(): Readonly<Record<string, string>> {
-  try {
-    const parsed = JSON.parse(document.querySelector("#workbench-plugin-titles")?.textContent ?? "null");
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
-    const out: Record<string, string> = {};
-    for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
-      if (typeof v === "string") out[k] = v;
-    }
-    return out;
-  } catch { return {}; }
-}
-
-/**
- * A page navigates the owner document in two bounded cases: the bare home of another project, or a same-project route
- * explicitly declared in this plugin's own `ui.page_routes`. Otherwise an object link opens in the workbench and a settings
- * address opens its settings (returns.ts); any other address changes nothing.
- */
-function navigate(root: HTMLElement, message: Extract<FrameUp, { type: "link" }>, prefix: string, openSettings: (url: URL) => void, notice: (text: string) => void, consumeGesture: FrameGestureCheck, pageRoutes?: readonly string[]): void {
-  let url: URL;
-  try { url = new URL(message.url); } catch { return; }
-  const objectLink = url.pathname === prefix + "/" && WORK_SURFACE.test(url.searchParams.get("openPlugin") ?? "")
-    && [...url.searchParams.keys()].every(key => ["openPlugin", "openItem", "openTitle", "openVersion"].includes(key));
-  if (url.origin !== location.origin) {
-    if (!consumeGesture(message.credential)) return;
-    if (url.protocol === "https:" || url.protocol === "http:") {
-      const external = globalThis.molisWorkOpenExternalUrl;
-      if (typeof external === "function") void Promise.resolve(external(url.href)).catch(() => undefined);
-      else window.open(url.href, "_blank", "noopener,noreferrer");
-    } else if (url.protocol === "mailto:") {
-      window.open(url.href, "_blank", "noopener,noreferrer");
-    }
-    return;
-  }
-  const project = objectLink ? null : otherProjectHome(url, prefix);
-  if (project) { openProjectHome(project, () => notice(uiText.text("workbench.plugin-frame.project-jump-held"))); return; }
-  if (!objectLink) {
-    const ownPage = ownProjectRouteUrl(url.href, prefix, pageRoutes);
-    if (ownPage) {
-      let shell: Window = window;
-      try { if (window.top && window.top.location.origin === location.origin) shell = window.top; } catch { /* A foreign embedder keeps its own document. */ }
-      shell.location.assign(ownPage.pathname + ownPage.search + ownPage.hash);
-      return;
-    }
-    openSettings(url);
-    return;
-  }
-  const link = document.createElement("a"); link.href = url.pathname + url.search; link.hidden = true; root.append(link); link.click(); link.remove();
-}
-
-/** Per-frame once + 5 s cooldown for newly-installed surface fallback navigation in `openPlugin`. */
-function claimShellRefresh(storageScope: string, alreadyRefreshed: boolean): boolean {
-  if (alreadyRefreshed) return false;
-  // Parent-only key survives document reload; plugin storage cannot write outside its own prefix.
-  const key = "molis-shell-refresh:" + storageScope + ":" + location.pathname;
-  try {
-    const last = Number(sessionStorage.getItem(key) ?? 0), now = Date.now();
-    if (!Number.isFinite(last) || now - last < 5000) return false;
-    sessionStorage.setItem(key, String(now));
-  } catch { return false; /* Storage unavailable: fail closed instead of entering a reload loop. */ }
-  return true;
-}
-
-/** An installed surface may have appeared since this shell loaded. The server rebuilds the current project's catalog. */
-function openPlugin(host: FrameHost, surface: unknown, prefix: string, claimReload: () => boolean, consumeGesture: FrameGestureCheck, credential?: unknown, view?: unknown, panel?: unknown): void {
-  if (typeof surface !== "string" || !WORK_SURFACE.test(surface)) return;
-  if (host.openPlugin && document.querySelector('[data-work-surface="' + CSS.escape(surface) + '"]')) {
-    host.openPlugin(surface, typeof view === "string" && view.length <= 1000 ? view : undefined, typeof panel === "string" && panel.length <= 100 ? panel : undefined);
-    return;
-  }
-  if (!consumeGesture(credential)) return;
-  let shell: Window = window;
-  if (host.side) {
-    try {
-      if (window.top && window.top !== window && window.top.location.origin === location.origin) shell = window.top;
-      else return;
-    } catch { return; }
-  }
-  if (!claimReload()) return;
-  shell.location.assign(prefix + "/?openSurface=" + encodeURIComponent(surface));
-}
-
-type ShelfEventName = "molis:shelf-refresh" | "molis:shelf-notice";
-function relayShelfEvents(pluginId: string, scope: FrameScope, port: MessagePort, isReady: () => boolean): () => void {
-  if (pluginId !== "system.shelf") return () => {};
-  const queue: Array<{ name: ShelfEventName; detail: unknown }> = [];
-  const post = (name: ShelfEventName, detail: unknown) => {
-    try { port.postMessage({ type: "shelf-event", name, detail }); } catch { /* ignore uncloneable detail */ }
-  };
-  const relay = (name: ShelfEventName) => (event: Event) => {
-    const detail = (event as CustomEvent).detail ?? null;
-    if (!isReady()) {
-      if (queue.length < 64) queue.push({ name, detail });
-    } else if (scope.alive) {
-      post(name, detail);
-    }
-  };
-  scope.listen(window, "molis:shelf-refresh", relay("molis:shelf-refresh"));
-  scope.listen(window, "molis:shelf-notice", relay("molis:shelf-notice"));
-  return () => {
-    while (queue.length && scope.alive) {
-      const next = queue.shift()!;
-      post(next.name, next.detail);
-    }
-  };
-}
-
-export function sanitizeFrameToastOptions(opt: unknown): boolean | { tone?: "default" | "success" | "warning" | "error"; duration?: "short" | "normal" | "long" | number } | null {
-  if (opt === undefined || typeof opt === "boolean") {
-    return opt === true;
-  }
-  if (!opt || typeof opt !== "object" || Array.isArray(opt)) {
-    return null;
-  }
-  const record = opt as Record<string, unknown>;
-  const tone = record.tone === "error" || record.tone === "warning" || record.tone === "success" || record.tone === "default" ? record.tone : undefined;
-  const duration = typeof record.duration === "number"
-    ? (Number.isFinite(record.duration) && record.duration >= 0 ? Math.min(30_000, record.duration) : undefined)
-    : (record.duration === "short" || record.duration === "normal" || record.duration === "long" ? record.duration : undefined);
-  return { tone, duration };
-}
-
-/** D0124/D0335: one typed UI boundary, after the live/visible frame check. */
-export function frameUi(host: FrameHost, pack: FramePack, message: Extract<FrameUp, { type: "ui" }>, prefix: string, tabId: string | undefined, root: HTMLElement, claimReload: () => boolean, port: MessagePort, scope: FrameScope, consumeGesture: FrameGestureCheck): void {
-  const args = message.args;
-  if (!Array.isArray(args) || args.length > 4) return;
-  const text = (value: unknown, limit = 1000): value is string => typeof value === "string" && value.length <= limit;
-  const paneId = root.closest<HTMLElement>("[data-tab-pane]")?.dataset.tabPane;
-  if (message.name === "showToast") {
-    if (text(args[0], 4000)) {
-      const normalized = sanitizeFrameToastOptions(args[1]);
-      if (normalized !== null) {
-        // A page's `undo` stays in the frame; the frame sends a token, and 「撤销」 hands it back while the frame is still live.
-        const token = args[1] && typeof args[1] === "object" ? (args[1] as Record<string, unknown>).undo : undefined;
-        const undo = typeof token === "string" && /^[0-9]{1,9}$/u.test(token)
-          ? () => {
-            // The token is kept only by the document that made the toast; once that page has been reloaded or closed, 「撤销」 says it can no longer undo.
-            const gone = () => host.showToast?.(uiText.text("workbench.plugin-frame.undo-gone"), true);
-            if (!scope.alive) return gone();
-            try { port.postMessage({ type: "toast-undo", token } satisfies FrameDown); } catch { gone(); }
-          }
-          : undefined;
-        host.showToast?.(args[0], undo ? { ...(typeof normalized === "object" ? normalized : { tone: normalized ? "error" : "default" }), undo } : normalized);
-      }
-    }
-  } else if (message.name === "openPlugin") {
-    if ((args[1] === undefined || text(args[1])) && (args[2] === undefined || text(args[2], 100))) {
-      if (paneId) host.focusPane?.(paneId);
-      openPlugin(host, args[0], prefix, claimReload, consumeGesture, message.credential, args[1], args[2]);
-    }
-  } else if (message.name === "openItem" || message.name === "openBeside") {
-    if (!text(args[0], 101) || !WORK_SURFACE.test(args[0]) || !text(args[1]) || !args[1] || (args[2] !== undefined && !text(args[2])) || (args[3] !== undefined && !text(args[3], 100))) return;
-    if (paneId) host.focusPane?.(paneId);
-    const view = typeof args[3] === "string" ? args[3] : undefined;
-    if (message.itemTabId !== undefined) {
-      if (message.name !== "openItem" || message.itemTabId !== tabId) return;
-      host.openItem?.(pack.id, args[1], args[2], view, { from: pack.id });
-    } else if (message.name === "openItem") host.openItem?.(args[0], args[1], args[2], view, { from: pack.id });
-    else host.openBeside?.(args[0], args[1], args[2]);
-  } else if (message.name === "setItemView") {
-    if (args.length <= 1 && (args[0] === undefined || args[0] === null || text(args[0], 100))) {
-      host.setItemView?.(pack.id, typeof args[0] === "string" ? args[0] : undefined, paneId);
-    }
-  } else if (message.name === "recordGone") {
-    if (args.length === 1 && text(args[0], 1000) && args[0]) {
-      document.dispatchEvent(new CustomEvent("molis-work:record-gone", { detail: { plugin: pack.id, itemId: args[0] } }));
-    }
-  } else if (message.name === "recordSelected") {
-    if (scope.visible && args.length === 2 && text(args[0], 1000) && args[0] && text(args[1], 1000)) {
-      document.dispatchEvent(new CustomEvent("molis-work:record-selected", {
-        detail: { plugin: pack.id, itemId: args[0], title: args[1], paneId, paneTab: root.dataset.paneTab },
-      }));
-    }
-  } else if (message.name === "setTitle") {
-    if (args.length === 1 && text(args[0], 300) && args[0] && !host.side && !document.body.hasAttribute("data-pane-embedded")) {
-      const focusedPane = document.querySelector<HTMLElement>("[data-tab-pane].is-focused");
-      if (!paneId || !focusedPane || focusedPane.dataset.tabPane === paneId) {
-        document.title = args[0] + " · Molis Work";
-      }
-    }
-  } else if (message.name === "hideDirectory" && !args.length) host.hideDirectory?.();
-  else if (message.name === "status" && args.length === 1 && (args[0] === null || text(args[0], 4000))) host.status?.(args[0]);
-}
-
-/** The current item belongs to this surface's own pane, including a pane with its own local strip. */
-function ownItemTab(root: HTMLElement, pack: FramePack): FrameConfig["itemTab"] {
-  const pane = root.closest<HTMLElement>("[data-tab-pane]");
-  if (!root.isConnected || !pane) return null;
-  const chrome = root.ownerDocument.querySelector<HTMLElement>("[data-titlebar-tabs]");
-  const strip = chrome?.checkVisibility({ visibilityProperty: true }) && chrome.dataset.chromePane === pane.dataset.tabPane
-    ? chrome : pane.querySelector<HTMLElement>("[data-tab-strip]");
-  const tab = strip?.querySelector<HTMLElement>('[data-tab-id][aria-current="page"]');
-  return tab?.dataset.tabKind === "item" && tab.dataset.plugin === pack.id && tab.dataset.tabId && tab.dataset.itemId
-    ? { tabId: tab.dataset.tabId, itemId: tab.dataset.itemId } : null;
-}
-
-/** A WindowProxy can survive navigation. Only the document that knows this mount and holds its hello port gets the business channel. */
-function bindFrameDocument(frame: HTMLIFrameElement, scope: FrameScope, documentFor: (challenge: string) => string,
-  port: MessagePort, config: () => Promise<FrameConfig>, fail: (error: Error) => void, connected: () => void): void {
-  let loaded = false;
-  const transition = accountTransition();
-  // A view whose document asks to connect while the account is being prepared (signing out or switching) has nothing to save
-  // yet. It joins once the preparation is over; failing it here would close the view, and a view closing mid-preparation
-  // cancels the very sign-out or switch the person asked for.
-  const settledConfig = async (): Promise<FrameConfig> => {
-    for (;;) {
-      while (scope.alive && transition.preparing) await new Promise(resolve => setTimeout(resolve, 50));
-      try {
-        const prepared = await config();
-        scope.assertCurrent();
-        return prepared;
-      } catch (error) {
-        if (!scope.alive || !transition.preparing) throw error;
-      }
-    }
-  };
-  const reject = (error: Error) => { fail(error); scope.dispose(); };
-  frame.onload = () => {
-    if (loaded) { reject(new Error("Plugin page navigated")); return; }
-    loaded = true;
-  };
-  const challenge = crypto.randomUUID();
-  const unlisten = scope.listen(window, "message", incoming => {
-    const event = incoming as MessageEvent<{ type?: string; challenge?: string }>;
-    if (!event.isTrusted || event.source !== frame.contentWindow || event.origin !== "null" || event.data?.type !== "molis:plugin-mount"
-      || event.data.challenge !== challenge || event.ports.length !== 1) return;
-    unlisten();
-    const reply = event.ports[0]!;
-    void settledConfig().then(prepared => {
-      if (!frame.isConnected || (!prepared.static && prepared.text.language.tag !== pageLanguage())) throw new Error("View closed or language changed");
-      reply.postMessage({ type: "molis:plugin-connect", config: prepared }, [port]);
-      connected();
-    }).catch(error => reject(error instanceof Error ? error : new Error(String(error)))).finally(() => reply.close());
-  });
-  frame.srcdoc = documentFor(challenge);
-}
-
-async function openFrameGrant(root: HTMLElement, pack: Pick<FramePack, "plugin_id" | "view_id" | "projection" | "authorization">, scope: FrameScope, route: (path: string) => string,
-  mount: import("@molis-ai/molis-work-contracts/platform/ui").UiClientMount | null, leaving: () => Extract<FrameUp, {type: "on-closing"}>["action"]) {
-  const projected = pack.projection ? await molisWorkRequest<{ authorization: NonNullable<FramePack["authorization"]>; page: { mode: string; plugin_id: string } & Pick<FramePack, "pageRoutes" | "fragmentRoutes"> }>(
-    pack.projection, { control: true, headers: { accept: "application/json" }, signal: scope.signal }) : null;
-  if (pack.projection && (!projected?.authorization?.page_id || !projected.authorization.storage_scope
-    || projected.page?.mode !== "code" || projected.page.plugin_id !== pack.plugin_id)) throw new Error("Invalid installed view");
-  const grant = pack.authorization ?? projected?.authorization ?? await molisWorkRequest<NonNullable<FramePack["authorization"]>>(route("/api/host/plugin-pages"), { body: { plugin_id: pack.plugin_id, ...(pack.view_id ? { view_id: pack.view_id } : {}), ...(mount ? { mount, ...(root.dataset.pluginProducer ? { producer: root.dataset.pluginProducer } : {}) } : {}) }, scope });
-  scope.own(() => {
-    const closing = leaving();
-    void molisWorkRequest(route("/api/host/plugin-pages/" + encodeURIComponent(grant.page_id)), { method: "DELETE", body: closing ? { closing } : {}, keepalive: true }).catch(() => { /* Host shutdown already revokes the activation. */ });
-  });
-  return { grant, page: projected?.page };
-}
-
-function trustedMount(root: HTMLElement, plugin: string) {
-  const { pluginContribution, pluginSurface, pluginSlot, pluginOwner } = root.dataset;
-  if (!pluginContribution || !pluginSurface || !pluginSlot) return null;
-  if (pluginOwner !== plugin) throw new Error("View owner changed");
-  return { contribution_id: pluginContribution, surface: pluginSurface, target_slot_id: pluginSlot };
-}
-
-/**
- * A code package's page names its own `client.mjs`: the one module its frame imports, on this Host only. Any other page has none, and a
- * page naming another origin's address is refused rather than loaded.
- */
-function codeClientModule(page: unknown): string | undefined {
-  const value = page && typeof page === "object" ? page as { mode?: unknown; client?: unknown } : null;
-  if (value?.mode !== "code" || typeof value.client !== "string") return undefined;
-  const resolved = new URL(value.client, location.origin);
-  if (resolved.origin !== location.origin || resolved.username || resolved.password) throw new Error("Invalid installed view");
-  return resolved.href;
-}
-
-/**
- * The trusted shell binds a real frame, channel and server authorization; child-supplied identity never selects them.
- */
-function createPluginFrame(root: HTMLElement, pack: FramePack, directory: string | undefined, settingsSlot = false): HTMLIFrameElement {
-  const frame = document.createElement("iframe");
-  frame.setAttribute("sandbox", "allow-scripts allow-forms"); frame.setAttribute("referrerpolicy", "no-referrer");
-  frame.title = root.dataset.workSurfaceLabel || uiText.text("workbench.immersive-shell.plugin"); frame.dataset.pluginFrame = directory ? pack.id + ":" + directory : settingsSlot ? pack.id + ":settings" : root.dataset.workSurface || pack.id;
-  const hasToolbar = Boolean(pack.toolbarActions?.length);
-  frame.style.cssText = hasToolbar
-    ? "position:absolute;top:var(--mw-plugin-toolbar-h,40px);right:0;bottom:0;left:0;width:100%;height:calc(100% - var(--mw-plugin-toolbar-h,40px));border:0;padding:0;background:transparent"
-    : "position:absolute;inset:0;width:100%;height:100%;border:0;padding:0;background:transparent";
-  return frame;
-}
-
-/** Only source frames may open a task; task frames return through their original close owner. */
-function taskMessages(root: HTMLElement, frame: HTMLIFrameElement, host: FrameHost, pack: FramePack, scope: FrameScope, port: MessagePort,
-  pageId: string, route: (path: string) => string, task?: TaskFrameContext) {
+function taskMessages(
+  root: HTMLElement, frame: HTMLIFrameElement, host: FrameHost, pack: FramePack,
+  scope: FrameScope, port: MessagePort, pageId: string, route: (path: string) => string, task?: TaskFrameContext,
+) {
   const open = pageTaskFloat({ root, frame, scope, port, pageId, route, mount: (child, context) => {
     const fresh = { ...pack }; delete fresh.authorization;
-    return mountFrame(child, { ...host, side: false }, fresh, context);
+    return mountFrame(child, { ...host, side: false, surfaceBridge: undefined }, fresh, { task: context });
   } });
   return (message: FrameUp) => {
     if (message.type === "task-close") { task?.close(); return true; }
@@ -454,234 +56,149 @@ function taskMessages(root: HTMLElement, frame: HTMLIFrameElement, host: FrameHo
   };
 }
 
-export async function mountFrame(root: HTMLElement, host: FrameHost, pack: FramePack, task?: TaskFrameContext, reloaded?: { own: boolean }): Promise<TaskFrame> {
-  if (accountTransition().preparing) throw new Error("Account is switching");
-  const route = host.route ?? (path => path), scope = host.mountPluginClient(root);
-  if (!scope) throw new Error("View is already mounted");
-  // The owner's deferred client already wrote the same guard before it called this; only the raw mounts own it.
-  let own = false;
-  // The person's「重新加载」on the still-loading note ends this attempt; its scope closes, so a late ready of it lands nowhere.
-  const reload = new Error("View reloaded");
-  try {
-  const mount = trustedMount(root, pack.plugin_id);
-  const settingsSlot = mount?.target_slot_id === "workbench.settings";
-  const clientMount = root.hasAttribute("data-plugin-integrated") ? null : mount;
-  directoryLayout(root);
-  const staticFrame = Boolean(pack.static || root.dataset.pluginStatic === "true");
-  const effectivePack: FramePack = staticFrame ? { ...pack, static: true } : pack;
-  let closing: Extract<FrameUp, {type: "on-closing"}>["action"] = null;
-  // The declared search sources are read beside the grant, not after it (BL-458); a mount that ends first leaves the read to the page.
-  const surfacesRead = staticFrame ? Promise.resolve({}) : subjectSurfaces(route, scope);
-  surfacesRead.catch(() => undefined);
-  const { grant, page } = staticFrame
-    ? { grant: { page_id: "", storage_scope: "static:" + pack.plugin_id }, page: undefined }
-    : await openFrameGrant(root, effectivePack, scope, route, mount, () => closing);
-  const pageRoutes = page?.pageRoutes ?? pack.pageRoutes, fragmentRoutes = page?.fragmentRoutes ?? pack.fragmentRoutes;
-  const clientModule = staticFrame ? undefined : codeClientModule(page ?? host.page?.() ?? null);
-  const surfaces = await surfacesRead;
-  scope.assertCurrent();
-  if (accountTransition().preparing) throw new Error("Account is switching");
-  if (grant.page_id) root.dataset.pluginPage = grant.page_id;
-  const storagePrefix = "molis-plugin-page:" + grant.storage_scope + ":", storage = staticFrame ? { localStorage: {}, sessionStorage: {} } : stored(storagePrefix);
-  const frame = createPluginFrame(root, effectivePack, mount?.target_slot_id === "workbench.directory" ? mount.surface : undefined, settingsSlot), channel = new MessageChannel();
-  const transition = accountTransition();
-  const businessScope = new Proxy(scope, {get(target, key) {
-    if (key === "assertCurrent") return () => { target.assertCurrent(); if (transition.preparing) throw new Error("Account is switching"); };
-    return Reflect.get(target, key);
-  }});
-  const port = channel.port1, pasteDialog = pageDialogs(businessScope, uiText.text, true);
-  let pasted: string | null = null;
-  businessScope.whenVisible(() => () => { pasted = null; });
-  const requests = frameRequests(port, grant.page_id, businessScope,
-    { root, pluginId: pack.plugin_id, actionPath: new URL(route("/api/host/plugin-page-actions"), location.origin).pathname },
-    value => {
-      if (!businessScope.visible || !value || value !== pasted) return false;
-      pasted = null;
-      return true;
-    });
-  let flushSequence = 0;
-  let draftsPrepared = false;
-  const draftWork = new Set<Promise<void>>();
-  // How long the page waits for a view is decided once, by the page's preparation (account-transition.ts): a late answer is ignored.
-  const flushes = new Map<number, {resolve(edited: boolean): void; reject(error: Error): void}>();
-  // Until its document is connected the view holds no drafts, and it cannot answer a flush (its port is not handed over yet).
-  let childConnected = false;
-  const flush = () => new Promise<boolean>((resolve, reject) => {
-    scope.assertCurrent();
-    draftsPrepared = false;
-    if (staticFrame || !childConnected) {
-      resolve(false);
-      return;
-    }
-    const id = ++flushSequence;
-    flushes.set(id, {resolve, reject}); port.postMessage({type: "draft-flush", id});
+function setupFrameStorageSync(staticFrame: boolean, storagePrefix: string, scope: FrameScope, port: MessagePort): void {
+  if (staticFrame) return;
+  const peer = { port };
+  let peers = storagePeers.get(storagePrefix);
+  if (!peers) { peers = new Set(); storagePeers.set(storagePrefix, peers); }
+  peers.add(peer);
+  scope.own(() => { peers?.delete(peer); if (peers && !peers.size) storagePeers.delete(storagePrefix); });
+  scope.listen(window, "storage", event => {
+    const storageEvent = event as StorageEvent;
+    if (storageEvent.storageArea !== window.localStorage || typeof storageEvent.key !== "string" || !storageEvent.key.startsWith(storagePrefix)) return;
+    port.postMessage({ type: "storage-sync", area: "localStorage", key: storageEvent.key.slice(storagePrefix.length), newValue: storageEvent.newValue } satisfies FrameDown);
   });
-  scope.own(transition.page(root, flush, () => scope.dispose(), () => { draftsPrepared = false; flushes.clear(); port.postMessage({type: "draft-resume"}); }));
-  scope.own(() => { for (const pending of flushes.values()) pending.reject(new Error("View closed")); flushes.clear(); });
-  const documentReads = new Map<number, AbortController>();
-  const cancelDocuments = () => { for (const controller of documentReads.values()) controller.abort(); documentReads.clear(); };
-  scope.own(cancelDocuments);
-  const fragmentReads = new Map<number, AbortController>();
-  const cancelFragments = () => { for (const controller of fragmentReads.values()) controller.abort(); fragmentReads.clear(); };
-  scope.own(cancelFragments);
-  let navigatedOwn = false;
-  const ownLocalPath = () => {
-    const prefix = route("");
-    const pathname = prefix && location.pathname.startsWith(prefix) ? (location.pathname.slice(prefix.length) || "/") : location.pathname;
-    return pageRoutes?.length && matchesDeclaredRoute(pathname, pageRoutes) ? pathname : "";
-  };
-  if (pageRoutes?.length && !host.side && !document.body.hasAttribute("data-pane-embedded")) {
-    const notifyOwnUrl = () => {
-      if (!scope.alive) return;
-      const pathname = ownLocalPath();
-      if (pathname) port.postMessage({ type: "own-url-changed", pathname, hash: location.hash } satisfies FrameDown);
-    };
-    scope.listen(window, "popstate", notifyOwnUrl);
-    scope.listen(window, "hashchange", notifyOwnUrl);
-  }
-  const terminal = frameTerminal(port, scope, grant.page_id);
-  const contextMessage = frameContext(port, scope, root, frame, pack.plugin_id, grant.page_id);
-  let childReady = false;
-  const toolbar = pageToolbarActions({ root, port, scope, pack: effectivePack, pageId: grant.page_id, route, ready: () => childReady, showToast: host.showToast });
-  const drafts = pageDrafts(port, scope, storagePrefix, grant.team_drafts ? body =>
-    molisWorkRequest(route('/api/host/plugin-page-drafts'), {body, scope, headers: {'x-molis-context-page': grant.page_id}}) : undefined), navigation = pageNavigation(scope, port, Boolean(host.side), frame, () => childReady);
-  const receiveMessage = pageMessages(port, scope, pack.plugin_id, Boolean(host.side), root);
-  const interactionGate = createFrameInteractionGate({ frame, port, scope });
-  const makeIntake = pageIntake(scope, frame, root, interactionGate.consume);
-  const placement = pagePlacement(port, scope, root, frame, pack.plugin_id, grant.page_id, route, interactionGate.consume);
-  const presentation = pagePresentation(scope, frame, root, pack, grant.page_id, interactionGate.consume);
-  const modal = pageModal(scope, frame);
-  const embed = pageEmbeds(port, scope, root, frame, grant.page_id, route);
-  const workspaces = pageWorkspaces(port, scope, grant.page_id, route, uiText.text, frame.title, host.projectTitle?.() ?? "", interactionGate.consume);
-  let childExpanded: string | null = null;
-  let readyResolve!: () => void, readyReject!: (error: Error) => void;
-  const ready = new Promise<void>((resolve, reject) => { readyResolve = resolve; readyReject = reject; });
-  // A view not ready after 10 s only says it is still loading (decision 70); it keeps waiting and a late ready mounts as usual.
-  // A running account preparation holds the view's connection back (bindFrameDocument), so it does not count against the view.
-  let dismissSlow: (() => void) | undefined;
-  const slow = () => {
-    if (transition.preparing) {
-      deadline = setTimeout(slow, 10000);
-      return;
-    }
-    if (scope.alive && !childReady) dismissSlow = slowSurface(root, uiText.text, () => readyReject(reload));
-  };
-  let deadline = setTimeout(slow, 10000);
-  const settleSlow = () => {
-    clearTimeout(deadline);
-    dismissSlow?.();
-  };
-  scope.own(() => {
-    if (closing) collapsePage(root);
-    settleSlow();
-    readyReject(new Error("View closed")); port.postMessage({ type: "dispose" }); port.close(); frame.remove();
+}
+
+function setupFrameFocusAndSelection(
+  root: HTMLElement, frame: HTMLIFrameElement, pack: FramePack, scope: FrameScope, port: MessagePort,
+  visible: () => boolean, state: () => void, takeStateRecords: () => MutationRecord[], placeKey: () => string,
+  childExpanded: () => string | null,
+): void {
+  scope.listen(root, "molis-work:focus-object", () => {
+    if (!visible() || frame.hidden) return;
+    frame.focus({ preventScroll: true }); frame.contentWindow?.focus();
+    port.postMessage({ type: "focus" } satisfies FrameDown);
   });
-  let shellRefreshed = false;
-  const claimReload = () => {
-    if (!claimShellRefresh(grant.storage_scope, shellRefreshed)) return false;
-    shellRefreshed = true;
+  let handing = false;
+  const handoffEnded = () => {
+    if (!handing || document.activeElement === frame) return;
+    handing = false; port.postMessage({ type: "focus-left" } satisfies FrameDown);
+  };
+  scope.listen(document, "focusin", handoffEnded);
+  scope.listen(window, "focus", handoffEnded);
+  scope.listen(root, "molis-work:select-item", event => {
+    const detail = (event as CustomEvent<{ intent?: string; panel?: string } | undefined>).detail;
+    const active = document.activeElement;
+    const busyShell = Boolean(document.querySelector(":popover-open:not(.mw-transfer-stage), dialog[open]"))
+      || Boolean(active && active !== document.body && active !== document.documentElement && !root.contains(active)
+        && !active.hasAttribute("data-focus-holding") && active.closest(".tab-item, [data-tab-strip], [data-titlebar-tabs], [data-workspace-tab-menu], #shell-directory-pane, [data-work-bar], [data-side-panel]"));
+    const ownPane = root.closest<HTMLElement>("[data-tab-pane]");
+    handing = false;
+    if ((detail?.intent === "open" || detail?.panel) && visible() && frame.isConnected && !busyShell && (!ownPane || ownPane.classList.contains("is-focused"))) {
+      frame.focus({ preventScroll: true });
+      try { frame.contentWindow?.focus(); } catch { /* Ignore cross-origin focus handoff refusal. */ }
+      handing = document.hasFocus() && document.activeElement === frame;
+    }
+    if (takeStateRecords().length) state();
+    port.postMessage({ type: "select", detail, itemTab: ownItemTab(root, pack), placeKey: placeKey(), ...(handing ? { focus: true as const } : {}) } satisfies FrameDown);
+  });
+  scope.observe(new MutationObserver(() => {
+    if (root.dataset.expanded === "false" && childExpanded() !== "false") port.postMessage({ type: "collapse" });
+  }), root, { attributes: true, attributeFilter: ["data-expanded"] });
+  scope.listen(document, "molis-work:model-ready", () => { state(); port.postMessage({ type: "model-ready" }); });
+}
+
+interface MessageRouterDeps {
+  root: HTMLElement; frame: HTMLIFrameElement; host: FrameHost; pack: FramePack; effectivePack: FramePack;
+  scope: FrameScope; businessScope: FrameScope; port: MessagePort; route: (path: string) => string;
+  grant: NonNullable<FramePack["authorization"]>; storagePrefix: string; staticFrame: boolean; settingsSlot: boolean;
+  pageRoutes: readonly string[] | undefined; editor: ReturnType<typeof framePage> extends infer P ? P extends { editor?: infer E } ? E : undefined : undefined;
+  transition: ReturnType<typeof accountTransition>; visible: () => boolean; own: boolean;
+  flushes: Map<number, { resolve(edited: boolean): void; reject(error: Error): void }>;
+  draftWork: Set<Promise<void>>; pageReads: Map<number, AbortController>;
+  project: (page: UiPageData) => UiPageData;
+  isDraftsPrepared: () => boolean; setDraftsPrepared: (v: boolean) => void;
+  setClosing: (action: Extract<FrameUp, { type: "on-closing" }>["action"]) => void;
+  setChildReady: () => void; setChildExpanded: (value: string) => void;
+  setChildSubscribed: (active: boolean) => void;
+  takePasted: (value: string | null) => void; getPasted: () => string | null;
+  claimReload: () => boolean; settleSlow: () => void; fail: (error: Error) => void;
+  readyResolve: () => void; state: () => void; flushBridge: () => void;
+  handlers: {
+    contextMessage: ReturnType<typeof frameContext>; characterRun: ReturnType<typeof pageCharacterRun>;
+    toolbar: ReturnType<typeof pageToolbarActions>; drafts: ReturnType<typeof pageDrafts>;
+    navigation: ReturnType<typeof pageNavigation>; pageMessage: ReturnType<typeof pageMessages>;
+    interactionGate: ReturnType<typeof createFrameInteractionGate>; makeIntake: ReturnType<typeof pageIntake>; makeNew: ReturnType<typeof pageNew>;
+    placement: ReturnType<typeof pagePlacement>; presentation: ReturnType<typeof pagePresentation>;
+    embed: ReturnType<typeof pageEmbeds>; workspaces: ReturnType<typeof pageWorkspaces>;
+    modal: ReturnType<typeof pageModal>; reviews: ReturnType<typeof pageReviews>; network: ReturnType<typeof pageNetwork>;
+    surfaceSlot: ReturnType<typeof pageSurfaceSlots>; returns: ReturnType<typeof pageReturns>;
+    connectionNeed: ReturnType<typeof pageConnectionNeed>; letter: ReturnType<typeof pageLetter>; sendCard: ReturnType<typeof pageSendCard>; packageInstall: ReturnType<typeof pagePackageInstall>;
+    refresh: { subscribe(active: boolean): void; setVisible(shown: boolean): void; invalidate(target?: Parameters<ReturnType<typeof pageRefreshTransport>["invalidate"]>[0]): void };
+    connectionSlot: ReturnType<typeof pageConnectionSlot>; pickFile: ReturnType<typeof pageFilePicker>; voice: ReturnType<typeof pageVoice>;
+    pickMaterials: ReturnType<typeof pageMaterialsPicker>; pickSkill: ReturnType<typeof pageSkillPicks>;
+    composerSourcePicker: ReturnType<typeof pageComposerSourcePicker>; composer: ReturnType<typeof pageComposer>;
+    openRecord: ReturnType<typeof pageOpenRecords>; assets: ReturnType<typeof pageFrameAssets>;
+    frameAssetsConsumer: ReturnType<typeof pageFrameAssetsConsumer>; projectReview: ReturnType<typeof pageProjectReview>;
+    tasks: ReturnType<typeof taskMessages>; transfer: ReturnType<typeof pageTransfer>;
+    terminal: ReturnType<typeof frameTerminal>; requests: ReturnType<typeof frameRequests>;
+    pasteDialog: ReturnType<typeof pageDialogs>;
+  };
+}
+
+function handleEarlyFrameMessage(message: FrameUp, d: MessageRouterDeps): boolean {
+  const { scope, port, root, route, grant, transition, visible, editor } = d;
+  if (message.type === "draft-flushed") {
+    const pending = d.flushes.get(message.id); if (!pending) return true;
+    d.flushes.delete(message.id); d.setDraftsPrepared(true);
+    if (message.error) pending.reject(new Error(uiText.text("common.parent.draft-could-not-be-saved-return-page-try")));
+    else void Promise.all([...d.draftWork]).then(() => pending.resolve(message.edited === true), error => pending.reject(error));
     return true;
-  };
-  const flushShelf = relayShelfEvents(pack.plugin_id, scope, port, () => childReady);
-  const environment = frameEnvironment(port, scope, root, frame);
-  const { visible } = environment;
-  const refresh = staticFrame
-    ? { subscribe: () => {}, setVisible: () => {}, invalidate: () => {} }
-    : pageRefreshTransport(root, scope, pack.plugin_id, grant, route, visible,
-      event => port.postMessage({ type: "refresh", ...event } satisfies FrameDown),
-      () => port.postMessage({ type: "refresh-revoke" } satisfies FrameDown), error => {
-      if (scope.alive) host.showToast?.(error instanceof Error ? error.message : String(error), true);
-    });
-  const reviews = pageReviews(port, scope, root, frame, grant.page_id, route, host, visible);
-  // The page's framed areas share one trusted layer and the same visibility and press checks.
-  const areas = pageFramedAreas(scope, root, frame, visible, uiText.text), owner = frame.title;
-  let childSubscribed = false, slotsSubscribed = false;
-  const updateSubscription = () => refresh.subscribe(childSubscribed || slotsSubscribed);
-  const surfaceSlot = pageSurfaceSlots(port, scope, areas, grant.page_id, JSON.stringify([grant.storage_scope, mount ?? pack.id]), route, host, root,
-    active => { slotsSubscribed = active; updateSubscription(); });
-  const returns = pageReturns(port, scope, root, pack, grant.storage_scope, visible), connectionNeed = pageConnectionNeed(port, scope, areas, grant.page_id, route, uiText.text, owner, returns.connection);
-  // 原处的安装单: the sheet's 「打开」 reloads the project on the installed plugin's place (it is not in this document yet), and
-  // 「管理权限」 opens 设置 › 插件 as a link of this page does.
-  const packageInstall = pagePackageInstall(port, scope, areas, grant.page_id, route, uiText.text, () => frame.title,
-    surface => location.assign(route("") + "/?openSurface=" + encodeURIComponent(surface)), () => returns.link(new URL(route("/settings/plugins"), location.origin)));
-  const state = () => {
-    const shown = visible(); reviews.sync(shown);
-    environment.publishState(shown);
-    refresh.setVisible(shown);
-  };
-  environment.observeState(state);
-  scope.whenVisible(() => { state(); navigation.focus(); return state; });
-  const fail = (error: Error) => {
-    settleSlow();
-    if (own) { root.inert = false; root.removeAttribute("aria-busy"); root.dataset.uiClientState = "failed"; }
-    readyReject(error);
-  };
-  const connectionSlot = pageConnectionSlot(port, scope, frame, root, grant.page_id, route, uiText.text);
-  const pickFile = pageFilePicker(port, scope, frame, grant.page_id, route, uiText.text, interactionGate.consume);
-  const pickMaterials = pageMaterialsPicker(port, scope, grant.page_id, route, text => host.showToast?.(text, true), interactionGate.consume);
-  const pickSkill = pageSkillPicks(port, scope, frame, grant.page_id, interactionGate.consume);
-  const composerSourcePicker = pageComposerSourcePicker(port, scope, frame, pack, grant.page_id, route, visible, interactionGate.consume);
-  const composer = task ? () => {} : pageComposer(port, scope, root, frame, pack, visible, () => ownItemTab(root, pack)?.tabId ?? null);
-  const openRecord = pageOpenRecords(port, scope, root, pack, visible, ready);
-  const frameAssetsConsumer = pageFrameAssetsConsumer(port, scope, grant.page_id, route, visible);
-  const projectReview = pageProjectReview(port, scope, root, frame, pack.plugin_id, grant.page_id, route, visible, interactionGate.consume);
-  const tasks = taskMessages(root, frame, host, pack, scope, port,
-    grant.page_id, route, task);
-  port.onmessage = (event: MessageEvent<FrameUp>) => {
+  }
+  if (transition.preparing && !d.isDraftsPrepared() && message.type === "context-report") { void d.handlers.contextMessage(message); return true; }
+  if (message.type === "page-data-cancel") { d.pageReads.get(message.id)?.abort(); d.pageReads.delete(message.id); return true; }
+  if (message.type === "read-page-data") {
+    if (!Number.isSafeInteger(message.id) || message.id <= 0 || d.pageReads.has(message.id)) return true;
+    if (transition.preparing) { port.postMessage({ type: "page-data", id: message.id, error: { message: uiText.text("common.error.cancelled") } } satisfies FrameDown); return true; }
+    const controller = new AbortController(); d.pageReads.set(message.id, controller);
+    void replyPageData(port, message.id, root, route, grant.page_id, scope, d.project, message.object, controller.signal, message.input)
+      .finally(() => { if (d.pageReads.get(message.id) === controller) d.pageReads.delete(message.id); });
+    return true;
+  }
+  if (message.type === "setting-submit") {
+    if (!editor) return true;
+    const reply = (result: Extract<FrameDown, { type: "setting-saved" }>["result"]) => {
+      if (scope.alive) port.postMessage({ type: "setting-saved", key: message.key, result } satisfies FrameDown);
+    };
+    if (transition.preparing || !root.isConnected || !visible()) reply({ error: uiText.text("common.error.cancelled") });
+    else if (!d.handlers.interactionGate.consume(message.credential)) reply({ error: editor.form.invalid });
+    else void saveSetting(editor, message, d.businessScope).then(reply);
+    return true;
+  }
+  if (transition.preparing && !["draft", "storage", "fetch", "abort", "pull", "ready", "context-placement-flushed"].includes(message.type)) return true;
+  if (message.type === "interaction-claim") { d.handlers.interactionGate.onClaim(message.secret, message.claimId); return true; }
+  if (message.type === "bridge") {
+    handleSurfaceBridgeMessage(message, d.staticFrame ? undefined : d.host.surfaceBridge, scope, port);
+    return true;
+  }
+  return false;
+}
+
+function createFrameMessageRouter(d: MessageRouterDeps, slot: ReturnType<typeof embeddedView>): (event: MessageEvent<FrameUp>) => void {
+  const { scope, port, root, frame, host, pack, route, grant, transition, visible, handlers: h } = d;
+  let navigatedOwn = false;
+  return event => {
     const message = event.data;
     if (!scope.alive || !message || typeof message.type !== "string") return;
-    if (message.type === "draft-flushed") {
-      const pending = flushes.get(message.id); if (!pending) return;
-      flushes.delete(message.id);
-      draftsPrepared = true;
-      if (message.error) pending.reject(new Error(uiText.text("common.parent.draft-could-not-be-saved-return-page-try")));
-      else void Promise.all([...draftWork]).then(() => pending.resolve(message.edited === true), error => pending.reject(error));
-      return;
-    }
-    // Preserve the last already-submitted unsaved declaration before the child's FIFO flush acknowledgement.
-    if (transition.preparing && !draftsPrepared && message.type === "context-report") { void contextMessage(message); return; }
-    if (transition.preparing && !["draft", "storage", "fetch", "abort", "pull", "ready"].includes(message.type)) return;
-    if (message.type === "interaction-claim") { interactionGate.onClaim(message.secret, message.claimId); return; }
-    if (message.type === "shelf-settings-invoke") {
-      if (pack.plugin_id === "system.shelf" && settingsSlot && (message.name === "shelf_hotkey_status" || message.name === "shelf_setup_status")) {
-        const invoke = (globalThis as typeof globalThis & { __TAURI__?: { core?: { invoke?: (name: string, payload?: unknown) => Promise<unknown> } } }).__TAURI__?.core?.invoke;
-        void (typeof invoke === "function" ? invoke(message.name) : Promise.resolve(null))
-          .catch(() => null)
-          .then(value => { if (scope.alive) port.postMessage({ type: "shelf-settings-result", id: message.id, value } satisfies FrameDown); });
-      }
-      return;
-    }
-    if (message.type === "shelf-settings-refresh-prefs") {
-      if (pack.plugin_id === "system.shelf" && settingsSlot) {
-        void Promise.resolve(globalThis.molisWorkRefreshShelfPreferences?.())
-          .catch(() => undefined)
-          .then(() => { if (scope.alive) port.postMessage({ type: "shelf-settings-result", id: message.id, value: true } satisfies FrameDown); });
-      }
-      return;
-    }
-    if (message.type === "shelf-settings-notify") {
-      if (pack.plugin_id === "system.shelf" && settingsSlot) window.dispatchEvent(new CustomEvent("molis:shelf-refresh"));
-      return;
-    }
-    if (message.type === "document-cancel") { documentReads.get(message.id)?.abort(); documentReads.delete(message.id); return; }
-    if (message.type === "page-fragment-cancel") { fragmentReads.get(message.id)?.abort(); fragmentReads.delete(message.id); return; }
-    if (message.type === "frame-assets-list" || message.type === "frame-assets-resolve" || message.type === "frame-assets-drag" || message.type === "frame-assets-read-block" || message.type === "frame-assets-cancel") {
-      void frameAssetsConsumer(message);
-      return;
-    }
-    if (message.type === "project-review-request" || message.type === "project-review-decide") {
-      void projectReview(message);
-      return;
-    }
-    if (message.type === "frame-asset-layout") { assetLayout(message); return; }
-    if (message.type === "connection-slot-cancel") { connectionSlot.cancel(message.id); return; }
-    if (message.type === "connection-slot") { void connectionSlot(message); return; }
-    if (message.type === "automation-suggestions") {
-      if (visible() && root.isConnected && document.body.dataset.projectId) {
-        document.dispatchEvent(new CustomEvent("molis:automation-suggestions-open", { detail: { trigger: frame } }));
-      }
-      return;
-    }
+    if (slot && ["view-open", "open-behind", "navigate-own", "replace-own-url", "character-run-target"].includes(message.type)) return;
+    if (handleEarlyFrameMessage(message, d)) return;
+    if (message.type === "frame-assets-list" || message.type === "frame-assets-resolve" || message.type === "frame-assets-drag" || message.type === "frame-assets-read-block" || message.type === "frame-assets-cancel") { void h.frameAssetsConsumer(message); return; }
+    if (message.type === "project-review-request" || message.type === "project-review-decide") { void h.projectReview(message); return; }
+    if (message.type === "frame-asset-layout") { h.assets.layout(message); return; }
+    if (message.type === "connection-slot-cancel") { h.connectionSlot.cancel(message.id); return; }
+    if (message.type === "connection-slot") { void h.connectionSlot(message); return; }
+    if (message.type === "automation-suggestions") { if (visible() && root.isConnected && document.body.dataset.projectId) document.dispatchEvent(new CustomEvent("molis:automation-suggestions-open", { detail: { trigger: frame } })); return; }
     if (message.type === "view-open") {
       const value = message.selection;
       if (scope.visible && value && typeof value.surface === "string" && value.surface.length < 200
@@ -690,293 +207,320 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
         && (value.intent === undefined || value.intent === "open" || value.intent === "select")) host.openView?.(root, value);
       return;
     }
-    if (tasks(message)) return;
+    if (h.tasks(message)) return;
     if (message.type === "on-closing") {
-      try { if (message.action === null || message.action && typeof message.action === "object" && JSON.stringify(message.action).length <= 16000) closing = message.action; }
-      catch { /* A cyclic registration is not a closing action. */ }
+      try { if (message.action === null || message.action && typeof message.action === "object" && JSON.stringify(message.action).length <= 16000) d.setClosing(message.action); } catch { /* ignore */ }
       return;
     }
-    if (message.type === "placement-slots" || message.type === "placement-open" || message.type === "placement-materials-sync" || message.type === "placement-material-act") { placement(message); return; }
-    if (message.type === "surface-slot-open" || message.type === "surface-slot-layout" || message.type === "surface-slot-close") { surfaceSlot(message); return; }
-    if (message.type === "review-show" || message.type === "review-layout" || message.type === "review-close") { void reviews(message); return; }
+    if (message.type === "placement-slots" || message.type === "placement-open" || message.type === "placement-materials-sync" || message.type === "placement-material-act") { h.placement(message); return; }
+    if (message.type === "surface-slot-open" || message.type === "surface-slot-layout" || message.type === "surface-slot-close") { h.surfaceSlot(message); return; }
+    if (message.type === "review-show" || message.type === "review-layout" || message.type === "review-close") { void h.reviews(message); return; }
+    if (message.type === "agent-network-show" || message.type === "agent-network-layout" || message.type === "agent-network-close") { void h.network(message); return; }
     if (message.type === "open-behind") {
       if (scope.visible && typeof message.itemId === "string" && message.itemId.length <= 1000 && typeof message.title === "string") {
-        const paneId = root.closest<HTMLElement>("[data-tab-pane]")?.dataset.tabPane;
-        if (paneId) host.focusPane?.(paneId);
-        host.openBehind?.(pack.id, message.itemId, message.title.slice(0, 1000));
+        focusPaneOf(host, root); host.openBehind?.(pack.id, message.itemId, message.title.slice(0, 1000));
       }
       return;
     }
-    if (message.type === "workspace") { void workspaces(message); return; }
-    if (message.type === "open-record-result" || message.type === "locate-text-result") { openRecord(message); return; }
-    if (message.type === "embed-open" || message.type === "embed-layout" || message.type === "embed-close") { void embed(message); return; }
-    if (message.type === "connection-need-open" || message.type === "connection-need-layout" || message.type === "connection-need-close") { connectionNeed(message); return; }
-    if (message.type === "package-install-open" || message.type === "package-install-layout" || message.type === "package-install-close") {
-      packageInstall(message);
-      return;
-    }
-    if (message.type === "return-go" || message.type === "return-arrived" || message.type === "return-abort") { returns.receive(message); return; }
-    if (message.type === "refresh-subscribe") { childSubscribed = message.active; updateSubscription(); return; }
-    if (message.type === "invalidate") { refresh.invalidate(message.target); return; }
-    if (message.type === "fetch" || message.type === "abort" || message.type === "pull") { void requests(message); return; }
+    if (message.type === "workspace") { void h.workspaces(message); return; }
+    if (message.type === "open-record-result" || message.type === "locate-text-result") { h.openRecord(message); return; }
+    if (message.type === "embed-open" || message.type === "embed-layout" || message.type === "embed-close") { h.embed.receive(message); return; }
+    if (message.type === "letter-open" || message.type === "letter-update" || message.type === "letter-layout" || message.type === "letter-close") { h.letter(message); return; }
+    if (message.type === "connection-need-open" || message.type === "connection-need-layout" || message.type === "connection-need-close") { h.connectionNeed(message); return; }
+    if (message.type === "send-card-open" || message.type === "send-card-layout" || message.type === "send-card-close") { h.sendCard(message); return; }
+    if (message.type === "package-install-open" || message.type === "package-install-layout" || message.type === "package-install-close") { h.packageInstall(message); return; }
+    if (message.type === "return-go" || message.type === "return-arrived" || message.type === "return-abort") { h.returns.receive(message); return; }
+    if (message.type === "refresh-subscribe") { d.setChildSubscribed(message.active); return; }
+    if (message.type === "invalidate") { h.refresh.invalidate(message.target); return; }
+    if (message.type === "fetch" || message.type === "abort" || message.type === "pull") { void h.requests(message); return; }
     if (message.type === "draft") {
-      if (transition.preparing && draftsPrepared) { port.postMessage({type: "draft-result", id: message.id, error: "Account is switching"}); return; }
-      const work = drafts(message); draftWork.add(work);
-      void work.then(() => draftWork.delete(work), () => draftWork.delete(work)); return;
+      if (transition.preparing && d.isDraftsPrepared()) { port.postMessage({ type: "draft-result", id: message.id, error: "Account is switching" }); return; }
+      const work = h.drafts(message); d.draftWork.add(work);
+      void work.then(() => d.draftWork.delete(work), () => d.draftWork.delete(work)); return;
     }
-    if (message.type === "context-intake") { makeIntake(message); return; }
-    if (message.type === "presentation") { presentation(message); return; }
-    if (message.type === "modal") { modal(message.open); return; }
-    if (message.type === "interaction") {
-      if (scope.visible) {
-        const paneId = root.closest<HTMLElement>("[data-tab-pane]")?.dataset.tabPane;
-        if (paneId) host.focusPane?.(paneId);
-        window.dispatchEvent(new CustomEvent("molis:surface-interaction"));
-      }
-      return;
-    }
-    if (message.type === "shortcut" || message.type === "close-side") {
-      if (scope.visible && message.type === "shortcut") {
-        const paneId = root.closest<HTMLElement>("[data-tab-pane]")?.dataset.tabPane;
-        if (paneId) host.focusPane?.(paneId);
-      }
-      navigation.receive(message);
-      return;
-    }
-    if (message.type === "terminal") { void terminal(message); return; }
-    if (message.type === "context-key" || message.type === "context-report" || message.type === "context-taken" || message.type === "context-call" || message.type === "context-unreadable") {
-      if (scope.visible && message.type === "context-key") {
-        const paneId = root.closest<HTMLElement>("[data-tab-pane]")?.dataset.tabPane;
-        if (paneId) host.focusPane?.(paneId);
-      }
-      void contextMessage(message);
-      return;
+    if (message.type === "context-intake") { h.makeIntake(message); return; }
+    if (message.type === "context-new") { h.makeNew(message); return; }
+    if (message.type === "presentation") { h.presentation(message); return; }
+    if (message.type.startsWith("transfer-")) { h.transfer(message); return; }
+    if (message.type === "modal") { h.modal.report(message.open); return; }
+    if (message.type === "interaction") { if (scope.visible) { focusPaneOf(host, root); window.dispatchEvent(new CustomEvent("molis:surface-interaction")); } return; }
+    if (message.type === "shortcut" || message.type === "close-side") { if (scope.visible && message.type === "shortcut") focusPaneOf(host, root); h.navigation.receive(message); return; }
+    if (message.type === "terminal") { void h.terminal(message); return; }
+    if (message.type === "character-run-target") { h.characterRun(message.active); return; }
+    if (message.type === "context-key" || message.type === "context-report" || message.type === "context-taken" || message.type === "context-call" || message.type === "context-unreadable" || message.type === "context-placement-flushed") {
+      if (scope.visible && message.type === "context-key") focusPaneOf(host, root);
+      void h.contextMessage(message); return;
     }
     if (message.type === "material-paste") {
       void (async () => {
-        pasted = null;
-        const text = businessScope.visible && document.activeElement === frame
-          ? await pasteDialog.prompt(uiText.text("workbench.plugin-frame.paste-material")) : null;
-        if (!businessScope.alive) return;
+        d.takePasted(null);
+        const text = d.businessScope.visible && document.activeElement === frame ? await h.pasteDialog.prompt(uiText.text("workbench.plugin-frame.paste-material")) : null;
+        if (!d.businessScope.alive) return;
         const value = text?.trim() || null;
-        pasted = value && /^https?:\/\//iu.test(value) ? value : null;
+        d.takePasted(value && /^https?:\/\//iu.test(value) ? value : null);
         port.postMessage({ type: "material-pasted", id: message.id, text: value } satisfies FrameDown);
       })();
       return;
     }
-    if (message.type === "native-files") { void handoffPageFiles(port, scope, grant.page_id, route, message, interactionGate.consume); return; }
-    if (message.type === "native-file-pick") { void pickFile(message); return; }
-    if (message.type === "composer-picker-open" || message.type === "composer-picker-close") { composerSourcePicker(message); return; }
-    if (message.type.startsWith("composer-")) { composer(message as Extract<FrameUp, { type: `composer-${string}` }>); return; }
-    if (message.type === "knowledge-pick") { pickMaterials(message); return; }
-    if (message.type === "skill-pick") { pickSkill(message); return; }
+    if (message.type === "native-files") { void handoffPageFiles(port, scope, grant.page_id, route, message, h.interactionGate.consume); return; }
+    if (message.type === "native-file-pick") { void h.pickFile(message); return; }
+    if (message.type === "voice-open" || message.type === "voice-box" || message.type === "voice-inserted" || message.type === "voice-close") { h.voice(message); return; }
+    if (message.type === "composer-picker-open" || message.type === "composer-picker-close") { h.composerSourcePicker(message); return; }
+    if (message.type.startsWith("composer-")) { h.composer(message as Extract<FrameUp, { type: `composer-${string}` }>); return; }
+    if (message.type === "knowledge-pick") { h.pickMaterials(message); return; }
+    if (message.type === "skill-pick") { h.pickSkill(message); return; }
     if (["ui", "link", "navigate-own", "replace-own-url", "print", "download"].includes(message.type) && (!root.isConnected || !visible())) return;
     if (message.type === "navigate-own") {
-      if (navigatedOwn || host.side) return;
-      const target = typeof message.path === "string" ? ownProjectRouteUrl(message.path, route(""), pageRoutes) : null;
+      if (navigatedOwn || host.side || root.closest("[data-surface-host]")) return;
+      const target = typeof message.path === "string" ? ownProjectRouteUrl(message.path, route(""), d.pageRoutes) : null;
       if (!target) return;
-      navigatedOwn = true;
-      const dest = target.pathname + target.search + target.hash;
-      if (message.replace) location.replace(dest);
-      else location.assign(dest);
+      navigatedOwn = true; const dest = target.pathname + target.search + target.hash;
+      if (message.replace) location.replace(dest); else location.assign(dest);
       return;
     }
     if (message.type === "replace-own-url") {
-      if (host.side || document.body.hasAttribute("data-pane-embedded") || document.querySelectorAll("[data-tab-pane]").length > 1) return;
-      const target = typeof message.path === "string" ? ownProjectRouteUrl(message.path, route(""), pageRoutes) : null;
+      if (host.side || root.closest("[data-surface-host]") || document.querySelectorAll("[data-tab-pane]").length > 1) return;
+      const target = typeof message.path === "string" ? ownProjectRouteUrl(message.path, route(""), d.pageRoutes) : null;
       if (!target) return;
       const dest = target.pathname + target.search + target.hash;
-      if (message.push) history.pushState(history.state, "", dest);
-      else history.replaceState(history.state, "", dest);
+      if (message.push) history.pushState(history.state, "", dest); else history.replaceState(history.state, "", dest);
       return;
     }
-    if (message.type === "read-page-fragment") {
-      const id = message.id;
-      if (!Number.isSafeInteger(id) || id <= 0 || fragmentReads.has(id)) return;
-      const fragmentTarget = typeof message.path === "string" ? ownProjectRouteUrl(message.path, route(""), fragmentRoutes) : null;
-      const pageTarget = !fragmentTarget && typeof message.path === "string" ? ownProjectRouteUrl(message.path, route(""), pageRoutes) : null;
-      const target = fragmentTarget ?? pageTarget;
-      if (!target) {
-        if (scope.alive) port.postMessage({ type: "page-fragment-result", id, error: "View unavailable" } satisfies FrameDown);
-        return;
-      }
-      const controller = new AbortController();
-      fragmentReads.set(id, controller);
-      void (async () => {
-        try {
-          const signal = AbortSignal.any([scope.signal, controller.signal]);
-          await molisWorkRequest(route("/api/host/plugin-page-check"), { body: {}, scope, signal, headers: { "x-molis-plugin-page": grant.page_id } });
-          scope.assertCurrent(signal);
-          const response = await molisWorkRequest<Response>(target.pathname + target.search, { as: "response", scope, signal });
-          // C-10: a declared path can also match another owner's route. Only the responding A2 handler identifies the owner.
-          if (response.redirected || response.headers.get(PLUGIN_ROUTE_OWNER_HEADER) !== pack.plugin_id) {
-            await response.body?.cancel();
-            throw new Error("View unavailable");
-          }
-          const rawText = await response.text();
-          let body: unknown = null;
-          if (!response.ok) { try { body = rawText ? JSON.parse(rawText) : null; } catch { body = null; } }
-          await molisWorkRequest(route("/api/host/plugin-page-check"), { body: {}, scope, signal, headers: { "x-molis-plugin-page": grant.page_id } });
-          scope.assertCurrent(signal);
-          let ok = response.ok;
-          let status = response.status;
-          let text = rawText;
-          if (pageTarget) {
-            if (response.ok) {
-              const extracted = extractOwnPluginDocument(rawText, pack.id);
-              if (extracted === null) {
-                ok = false;
-                status = 404;
-                text = "";
-                body = null;
-              } else {
-                text = extracted;
-              }
-            } else {
-              text = "";
-            }
-          } else if (hasShellSessionMeta(rawText)) {
-            ok = false;
-            status = 403;
-            text = "";
-            body = null;
-          }
-          if (scope.alive && !controller.signal.aborted) {
-            port.postMessage({ type: "page-fragment-result", id, result: { ok, status, text, body } } satisfies FrameDown);
-          }
-        } catch (error) {
-          if (scope.alive && !controller.signal.aborted) {
-            port.postMessage({ type: "page-fragment-result", id, error: error instanceof Error ? error.message : "View unavailable" } satisfies FrameDown);
-          }
-        } finally {
-          if (fragmentReads.get(id) === controller) fragmentReads.delete(id);
-        }
-      })();
-      return;
-    }
-    if (message.type === "read-document") {
-      if (!Number.isSafeInteger(message.id) || message.id <= 0 || documentReads.has(message.id)) return;
-      const controller = new AbortController(); documentReads.set(message.id, controller);
-      void readPageDocument(port, message.id, root, route, grant.page_id, scope, message.object, controller.signal, message.input)
-        .finally(() => { if (documentReads.get(message.id) === controller) documentReads.delete(message.id); });
-      return;
-    }
-    if (message.type === "copy") { void copyFromPage(port, message, interactionGate.consume); return; }
-    // A plugin's words are said by this page's one announcer, and only while its view is in sight (S-47); an empty line says
-    // nothing, and how often is held by the announcer's own queue.
+    if (message.type === "copy") { void copyFromPage(port, message, h.interactionGate.consume); return; }
     if (message.type === "announce") {
-      const text = message.text;
-      if (typeof text === "string" && text.trim() && scope.visible && !frame.hidden) window.molisAnnounce?.(text, { urgent: message.urgent === true });
+      if (typeof message.text === "string" && message.text.trim() && scope.visible && !frame.hidden) window.molisAnnounce?.(message.text, { urgent: message.urgent === true });
       return;
     }
-    try {
-      if (message.type === "page-message") receiveMessage(message.message);
-      else if (message.type === "download" && message.bytes instanceof ArrayBuffer && typeof message.filename === "string" && typeof message.mime === "string") {
-        if (!scope.visible || frame.hidden || !interactionGate.consume(message.credential)) return;
-        downloadPageBlob(new Blob([message.bytes], { type: message.mime }), message.filename, scope);
-      }
-      else if (message.type === "print" && typeof message.html === "string") {
-        if (!scope.visible || frame.hidden || !interactionGate.consume(message.credential)) return;
-        printPageDocument(message.html, scope);
-      }
-      else if (message.type === "ready") {
-        settleSlow();
-        childReady = true;
-        if (own) { root.inert = false; root.removeAttribute("aria-busy"); root.dataset.uiClientState = "ready"; }
-        const sideRoot = root.closest<HTMLElement>("[data-side-view-root]");
-        if (sideRoot) {
-          sideRoot.inert = false;
-          sideRoot.removeAttribute("aria-busy");
-        }
-        root.removeAttribute("data-deferred-surface"); toolbar.enable(); environment.reset(); state(); navigation.focus(); flushShelf(); readyResolve();
-      }
-      else if (message.type === "failed") fail(new Error(message.message));
-      else if (message.type === "ui") {
-        frameUi(host, pack, message, route(""), ownItemTab(root, pack)?.tabId, root, claimReload, port, scope, interactionGate.consume);
-      } else if (message.type === "link") {
-        if (message.download) void downloadFrameFile(new URL(message.url), grant.page_id, scope).catch(error => host.showToast?.(String(error.message), true));
-        else navigate(root, message, route(""), returns.link, text => host.showToast?.(text), interactionGate.consume, pageRoutes);
-      }
-      else if (message.type === "context") {
-        const { context, refusal } = frameAssistantContext(message.value, pack.plugin_id);
-        if (context === null) root.removeAttribute("data-assistant-context"); else root.setAttribute("data-assistant-context", context);
-        if (refusal) port.postMessage(refusal satisfies FrameDown);
-        if (message.expanded === "true" || message.expanded === "false") { childExpanded = message.expanded; root.setAttribute("data-expanded", message.expanded); }
-      } else if (message.type === "storage" && ["localStorage", "sessionStorage"].includes(message.area) && typeof message.key === "string") {
-        if (transition.preparing && draftsPrepared) return;
-        const refusal = writeFrameStorage(() => window[message.area], storagePrefix, message);
-        if (refusal) {
-          port.postMessage(refusal satisfies FrameDown);
-          host.showToast?.(uiText.text("workbench.plugin-frame.storage-write-failed"), true);
-        } else if (!staticFrame) {
-          for (const peer of storagePeers.get(storagePrefix) ?? []) {
-            if (peer.port !== port) peer.port.postMessage({ type: "storage-sync", area: message.area, key: message.key, newValue: message.value } satisfies FrameDown);
-          }
-        }
-      }
-    } catch (error) { host.showToast?.(error instanceof Error ? error.message : String(error), true); }
+    dispatchFrameUiEffect(message, d);
   };
-  if (!staticFrame) {
-    const peer = { port };
-    let peers = storagePeers.get(storagePrefix);
-    if (!peers) { peers = new Set(); storagePeers.set(storagePrefix, peers); }
-    peers.add(peer);
-    scope.own(() => {
-      peers?.delete(peer);
-      if (peers && !peers.size) storagePeers.delete(storagePrefix);
-    });
-    scope.listen(window, "storage", event => {
-      const storageEvent = event as StorageEvent;
-      if (storageEvent.storageArea !== window.localStorage || typeof storageEvent.key !== "string" || !storageEvent.key.startsWith(storagePrefix)) return;
-      port.postMessage({ type: "storage-sync", area: "localStorage", key: storageEvent.key.slice(storagePrefix.length), newValue: storageEvent.newValue } satisfies FrameDown);
-    });
-  }
-  scope.listen(root, "molis-work:select-item", event => {
-    const detail = (event as CustomEvent<{ intent?: string; panel?: string } | undefined>).detail;
-    const active = document.activeElement;
-    // Never steal focus from an open popover/dialog or active shell chrome (tab strip, tab menu, directory pane, assistant, side panel) when a deferred frame finishes mounting.
-    const busyShell = Boolean(document.querySelector(":popover-open, dialog[open]"))
-      || Boolean(active && active !== document.body && active !== document.documentElement && !root.contains(active)
-        && active.closest(".tab-item, [data-tab-strip], [data-titlebar-tabs], [data-workspace-tab-menu], [data-plugin-picker-popover], #shell-directory-pane, [data-directory-panel], [data-assistant-island], [data-side-panel]"));
-    const ownPane = root.closest<HTMLElement>("[data-tab-pane]");
-    if ((detail?.intent === "open" || detail?.panel) && visible() && frame.isConnected && !busyShell && (!ownPane || ownPane.classList.contains("is-focused"))) {
-      frame.focus({ preventScroll: true });
-      try { frame.contentWindow?.focus(); } catch { /* Ignore cross-origin focus handoff refusal. */ }
+}
+
+function dispatchFrameUiEffect(message: FrameUp, d: MessageRouterDeps): void {
+  const { scope, port, root, frame, host, pack, route, grant, own, handlers: h } = d;
+  try {
+    if (message.type === "page-message") h.pageMessage(message.message);
+    else if (message.type === "side-reading-end") h.pageMessage.endReading(message.reading);
+    else if (message.type === "download" && message.bytes instanceof ArrayBuffer && typeof message.filename === "string" && typeof message.mime === "string") {
+      if (!scope.visible || frame.hidden || !h.interactionGate.consume(message.credential)) return;
+      downloadPageBlob(new Blob([message.bytes], { type: message.mime }), message.filename, scope);
+    } else if (message.type === "print" && typeof message.html === "string") {
+      if (!scope.visible || frame.hidden || !h.interactionGate.consume(message.credential)) return;
+      printPageDocument(message.html, scope);
+    } else if (message.type === "ready") {
+      d.settleSlow(); d.setChildReady(); frame.style.removeProperty("opacity");
+      if (own) setSurfaceState(root, "ready");
+      const sideRoot = root.closest<HTMLElement>("[data-side-view-root]");
+      if (sideRoot) { sideRoot.inert = false; sideRoot.removeAttribute("aria-busy"); }
+      root.removeAttribute("data-deferred-surface"); h.toolbar.enable(); d.state(); h.navigation.focus(); d.flushBridge(); d.readyResolve();
+    } else if (message.type === "failed") d.fail(new Error(message.message));
+    else if (message.type === "ui") frameUi(host, pack, message, route(""), ownItemTab(root, pack)?.tabId, root, d.claimReload, port, scope, h.interactionGate.consume);
+    else if (message.type === "link") {
+      if (message.download) {
+        if (!scope.visible || frame.hidden || !h.interactionGate.consume(message.credential)) return;
+        void downloadFrameFile(new URL(message.url), grant.page_id, scope).catch(error => toastFailure(error));
+      } else navigate(root, message, route(""), h.returns.link, text => host.showToast?.(text), h.interactionGate.consume, d.pageRoutes);
+    } else if (message.type === "context") {
+      const { context, refusal } = frameAssistantContext(message.value, pack.plugin_id);
+      if (context === null) root.removeAttribute("data-assistant-context"); else root.setAttribute("data-assistant-context", context);
+      if (refusal) port.postMessage(refusal satisfies FrameDown);
+      if (message.expanded === "true" || message.expanded === "false") { d.setChildExpanded(message.expanded); root.setAttribute("data-expanded", message.expanded); }
+    } else if (message.type === "storage" && ["localStorage", "sessionStorage"].includes(message.area) && typeof message.key === "string") {
+      if (d.transition.preparing && d.isDraftsPrepared()) return;
+      const refusal = writeFrameStorage(() => window[message.area], d.storagePrefix, message);
+      if (refusal) { port.postMessage(refusal satisfies FrameDown); host.showToast?.(uiText.text("workbench.plugin-frame.storage-write-failed"), true); }
+      else if (!d.staticFrame) {
+        for (const peer of storagePeers.get(d.storagePrefix) ?? []) {
+          if (peer.port !== port) peer.port.postMessage({ type: "storage-sync", area: message.area, key: message.key, newValue: message.value } satisfies FrameDown);
+        }
+      }
     }
-    port.postMessage({ type: "select", detail, itemTab: ownItemTab(root, pack) });
-  });
-  scope.observe(new MutationObserver(() => {
-    if (root.dataset.expanded === "false" && childExpanded !== "false") port.postMessage({ type: "collapse" });
-  }), root, { attributes: true, attributeFilter: ["data-expanded"] });
-  scope.listen(document, "molis-work:model-ready", () => { state(); port.postMessage({ type: "model-ready" }); });
-  bindFrameDocument(frame, businessScope, challenge => frameDocument(root, effectivePack, challenge, environment.initial, clientModule), channel.port2, async () => ({
-    ...(staticFrame ? { static: true } : {}),
-    interactionClaimSecret: interactionGate.claimSecret,
-    teamDrafts: grant.team_drafts, realtime: grant.realtime, mount: clientMount, subjectSurfaces: surfaces, pluginTitles: readShellPluginTitles(), search: root.dataset.paneSearch || location.search, origin: location.origin,
-    pluginId: pack.plugin_id, bundle: pack.bundle, assets: pack.assets, surface: pack.id, ...(clientModule ? { module: clientModule } : {}),
-    searchRow: pack.searchRow, recordRow: pack.recordRow, itemTab: ownItemTab(root, pack),
-    nativeFiles: Boolean(nativeFileInvoke()), shortcuts: navigation.shortcuts, bar: task || settingsSlot ? false : barTakes(Boolean(host.side), mount?.target_slot_id), ...(task ? { task: task.input() } : {}), appearance: environment.initial, text: staticFrame
-      ? { language: displayedLanguage(), owner: pack.plugin_id, packs: [] }
-      : await openingFrameLanguage(route(""), grant, pack.plugin_id, businessScope),
-    stage: frameStageWords(root, pack.id),
-    projectId: host.projectId?.() ?? "", projectTitle: host.projectTitle?.() ?? "", routePrefix: route(""), side: Boolean(host.side),
-    ownPathname: ownLocalPath(), ownHash: ownLocalPath() ? location.hash : "",
-    sideHelp: !host.side && !settingsSlot && (Boolean(document.querySelector('[data-side-tab="help"]')) || document.body.hasAttribute("data-pane-embedded")),
-    page: page ?? host.page?.() ?? null,
-    storage,
-  }), fail, () => { childConnected = true; });
-  own = reloaded ? reloaded.own : root.dataset.uiClientState !== "loading";
-  if (own) { root.inert = true; root.setAttribute("aria-busy", "true"); root.dataset.uiClientState = "loading"; }
-  frame.hidden = Boolean(root.dataset.previewTab);
-  root.append(frame);
-  const assetLayout = pageFrameAssets(port, scope, root, frame);
-  await ready; return { frame, scope, pageId: grant.page_id, taskInput(input) { if (scope.alive && task) port.postMessage({ type: "task-input", input: { ...input } }); } };
+  } catch (error) { toastFailure(error); }
+}
+
+function createFrameHandlers(ctx: {
+  root: HTMLElement; frame: HTMLIFrameElement; host: FrameHost; pack: FramePack; effectivePack: FramePack;
+  scope: FrameScope; businessScope: FrameScope; port: MessagePort; route: (path: string) => string;
+  grant: NonNullable<FramePack["authorization"]>; storagePrefix: string; staticFrame: boolean; settingsSlot: boolean;
+  mount: ReturnType<typeof trustedMount>; slot: ReturnType<typeof embeddedView>; task?: TaskFrameContext;
+  editor: boolean; placeKey: () => string; ready: Promise<void>; childReady: () => boolean;
+  environment: ReturnType<typeof frameEnvironment>; getPasted: () => string | null; setPasted: (v: string | null) => void;
+}) {
+  const { root, frame, host, pack, effectivePack, scope, businessScope, port, route, grant, storagePrefix, staticFrame, settingsSlot, mount, slot, task, environment } = ctx;
+  const { visible } = environment;
+  const pasteDialog = pageDialogs(businessScope, uiText.text, true);
+  const requests = frameRequests(port, grant.page_id, businessScope, { root, pluginId: pack.plugin_id, actionPath: new URL(route("/api/host/plugin-page-actions"), location.origin).pathname },
+    value => { if (!businessScope.visible || !value || value !== ctx.getPasted()) return false; ctx.setPasted(null); return true; });
+  const terminal = frameTerminal(port, scope, grant.page_id);
+  const contextMessage = frameContext(port, scope, root, frame, pack.plugin_id, grant.page_id, { canFlushPlacement: () => !staticFrame && ctx.childReady() });
+  const characterRun = pageCharacterRun(port, scope, root, !staticFrame && !slot && !host.side && !settingsSlot);
+  const toolbar = pageToolbarActions({ root, port, scope, pack: effectivePack, pageId: grant.page_id, route, ready: ctx.childReady });
+  const drafts = pageDrafts(port, scope, storagePrefix, grant.team_drafts ? body => molisWorkRequest(route("/api/host/plugin-page-drafts"), { body, scope, headers: { "x-molis-context-page": grant.page_id } }) : undefined);
+  const navigation = pageNavigation(scope, port, Boolean(host.side), frame, ctx.childReady, ctx.editor);
+  const pageMessage = pageMessages(port, scope, pack.plugin_id, Boolean(host.side), root, frame);
+  scope.own(pageMessage.endAll);
+  const interactionGate = createFrameInteractionGate({ frame, port, scope });
+  const makeIntake = pageIntake(scope, frame, root, interactionGate.consume), makeNew = pageNew(port, scope, frame, root, pack.plugin_id, interactionGate.consume);
+  const placement = pagePlacement(port, scope, root, frame, pack.plugin_id, grant.page_id, route, interactionGate.consume);
+  const presentation = pagePresentation(scope, frame, root, pack, grant.page_id, interactionGate.consume);
+  const embed = pageEmbeds(port, scope, root, frame, grant.page_id, route, ctx.placeKey, host.mountObject);
+  const workspaces = pageWorkspaces(port, scope, grant.page_id, route, frame.title, host.projectTitle?.() ?? "", interactionGate.consume);
+  const refresh = staticFrame ? { subscribe: () => {}, setVisible: () => {}, invalidate: () => {} }
+    : pageRefreshTransport(root, scope, pack.plugin_id, grant, route, visible,
+      event => port.postMessage({ type: "refresh", ...event } satisfies FrameDown),
+      () => { port.postMessage({ type: "refresh-revoke" } satisfies FrameDown); embed.revoke(); },
+      error => { if (scope.alive) toastFailure(error); });
+  const modal = pageModal(scope, frame, visible);
+  const reviews = pageReviews(port, scope, root, frame, grant.page_id, route, host, visible);
+  const network = pageNetwork(port, scope, root, frame, grant.page_id, route, host, visible);
+  const areas = pageFramedAreas(scope, root, frame, visible, uiText.text), owner = frame.title;
+  let childSubscribed = false, slotsSubscribed = false;
+  const updateSubscription = () => refresh.subscribe(childSubscribed || slotsSubscribed);
+  const surfaceSlot = pageSurfaceSlots(port, scope, areas, grant.page_id, JSON.stringify([grant.storage_scope, mount ?? pack.id]), route, host, root, active => { slotsSubscribed = active; updateSubscription(); });
+  const returns = pageReturns(port, scope, root, pack, grant.storage_scope, visible);
+  const connectionNeed = pageConnectionNeed(port, scope, areas, grant.page_id, route, uiText.text, owner, returns.connection);
+  const letter = pageLetter(port, scope, areas, grant.page_id, route, uiText.text, owner, returns.connection);
+  const sendCard = pageSendCard(port, scope, areas, grant.page_id, route, uiText.text, owner);
+  const packageInstall = pagePackageInstall(port, scope, areas, grant.page_id, route, uiText.text, () => frame.title,
+    surface => location.assign(route("") + "/?openSurface=" + encodeURIComponent(surface)), () => returns.link(new URL(route("/settings/plugins"), location.origin)));
+  const connectionSlot = pageConnectionSlot(port, scope, frame, grant.page_id, route);
+  const pickFile = pageFilePicker(port, scope, frame, grant.page_id, route, interactionGate.consume);
+  const voice = pageVoice(port, scope, frame, visible, interactionGate.consume);
+  const pickMaterials = pageMaterialsPicker(port, scope, grant.page_id, route, text => host.showToast?.(text, true), interactionGate.consume);
+  const pickSkill = pageSkillPicks(port, scope, frame, grant.page_id, interactionGate.consume);
+  const composerSourcePicker = pageComposerSourcePicker(port, scope, frame, pack, grant.page_id, route, visible, interactionGate.consume);
+  const composer = task ? () => {} : pageComposer(port, scope, root, frame, pack, visible, () => ownItemTab(root, pack)?.tabId ?? null);
+  const openRecord = pageOpenRecords(port, scope, root, pack, visible, ctx.ready);
+  const assets = pageFrameAssets(port, scope, root, frame);
+  const frameAssetsConsumer = pageFrameAssetsConsumer(port, scope, grant.page_id, route, visible);
+  const projectReview = pageProjectReview(port, scope, root, frame, pack.plugin_id, grant.page_id, route, visible, interactionGate.consume);
+  const tasks = taskMessages(root, frame, host, pack, scope, port, grant.page_id, route, task);
+  const transfer = pageTransfer(port, scope, frame, pack.plugin_id, visible);
+  return {
+    setChildSubscribed(active: boolean) { childSubscribed = active; updateSubscription(); },
+    handlers: {
+      contextMessage, characterRun, toolbar, drafts, navigation, pageMessage, interactionGate, makeIntake, makeNew, placement,
+      presentation, embed, workspaces, modal, reviews, network, surfaceSlot, returns, connectionNeed, letter, sendCard, packageInstall, refresh,
+      connectionSlot, pickFile, voice, pickMaterials, pickSkill, composerSourcePicker, composer, openRecord, assets,
+      frameAssetsConsumer, projectReview, tasks, transfer, terminal, requests, pasteDialog,
+    },
+  };
+}
+
+export async function mountFrame(
+  root: HTMLElement, host: FrameHost, pack: FramePack,
+  { task, scope: prepared, own: reloaded }: { task?: TaskFrameContext; scope?: FrameScope; own?: boolean } = {},
+): Promise<TaskFrame> {
+  const transition = accountTransition();
+  if (transition.preparing) throw new Error("Account is switching");
+  const route = host.route ?? (path => path), scope = prepared ?? host.mountPluginClient(root);
+  if (!scope) throw new Error("View is already mounted");
+  const own = reloaded ?? root.dataset.uiClientState !== "loading";
+  if (own) setSurfaceState(root, "loading");
+  const reload = new Error("View reloaded");
+  try {
+    scope.assertCurrent();
+    const mount = trustedMount(root, pack.plugin_id), slot = embeddedView(root);
+    const settingsSlot = mount?.target_slot_id === "workbench.settings";
+    const placeKey = () => task ? `task:${pack.plugin_id}/${root.dataset.pluginContribution}`
+      : pack.placeKey || root.closest<HTMLElement>("[data-pane-tab]")?.dataset.paneTab
+      || (mount ? `${mount.target_slot_id}:${mount.contribution_id}/${mount.surface}` : `surface:${pack.id}`);
+    const staticFrame = Boolean(pack.static || root.dataset.pluginStatic === "true");
+    const effectivePack: FramePack = staticFrame ? { ...pack, static: true } : pack;
+    let closing: Extract<FrameUp, { type: "on-closing" }>["action"] = null;
+    const surfacesRead = staticFrame ? Promise.resolve({}) : subjectSurfaces(route, scope);
+    surfacesRead.catch(() => undefined);
+    const { grant, page } = staticFrame
+      ? { grant: { page_id: "", storage_scope: "static:" + pack.plugin_id }, page: undefined }
+      : await openFrameGrant(root, effectivePack, scope, route, mount, () => closing);
+    const pageRoutes = page?.pageRoutes ?? pack.pageRoutes, content = framePage(root);
+    const editor = staticFrame && settingsSlot && content?.editor?.identity.plugin_id === pack.plugin_id ? content.editor : undefined;
+    const code = staticFrame ? {} : codePageFiles(page ?? host.page?.() ?? null);
+    const surfaces = await surfacesRead;
+    scope.assertCurrent();
+    if (transition.preparing) throw new Error("Account is switching");
+    if (grant.page_id) root.dataset.pluginPage = grant.page_id;
+    const storagePrefix = "molis-plugin-page:" + grant.storage_scope + ":";
+    const storage = staticFrame ? { localStorage: {}, sessionStorage: {} } : readStoredPrefix(storagePrefix);
+    const frame = createPluginFrame(root, effectivePack, settingsSlot), channel = new MessageChannel(), port = channel.port1;
+    const businessScope = new Proxy(scope, { get(target, key) {
+      if (key === "assertCurrent") return () => { target.assertCurrent(); if (transition.preparing) throw new Error("Account is switching"); };
+      return Reflect.get(target, key);
+    } });
+    let flushSequence = 0, draftsPrepared = false, childConnected = false, childReady = false, childExpanded: string | null = null;
+    let pasted: string | null = null, shellRefreshed = false, dismissSlow: (() => void) | undefined;
+    businessScope.whenVisible(() => () => { pasted = null; });
+    const draftWork = new Set<Promise<void>>(), pageReads = new Map<number, AbortController>();
+    const flushes = new Map<number, { resolve(edited: boolean): void; reject(error: Error): void }>();
+    const flush = () => new Promise<boolean>((resolve, reject) => {
+      scope.assertCurrent(); draftsPrepared = false;
+      if (!childConnected || (staticFrame && !editor)) { resolve(false); return; }
+      const id = ++flushSequence; flushes.set(id, { resolve, reject }); port.postMessage({ type: "draft-flush", id });
+    });
+    scope.own(transition.page(root, flush, () => scope.dispose(), () => { draftsPrepared = false; flushes.clear(); port.postMessage({ type: "draft-resume" }); }));
+    scope.own(() => { for (const pending of flushes.values()) pending.reject(new Error("View closed")); flushes.clear(); for (const c of pageReads.values()) c.abort(); pageReads.clear(); });
+    const ownLocalPath = () => {
+      if (slot || root.closest("[data-surface-host]")) return "";
+      const prefix = route("");
+      const pathname = prefix && location.pathname.startsWith(prefix) ? (location.pathname.slice(prefix.length) || "/") : location.pathname;
+      return pageRoutes?.length && matchesDeclaredRoute(pathname, pageRoutes) ? pathname : "";
+    };
+    if (pageRoutes?.length && !slot && !host.side) {
+      const notifyOwnUrl = () => { if (!scope.alive) return; const pathname = ownLocalPath(); if (pathname) port.postMessage({ type: "own-url-changed", pathname, hash: location.hash } satisfies FrameDown); };
+      scope.listen(window, "popstate", notifyOwnUrl); scope.listen(window, "hashchange", notifyOwnUrl);
+    }
+    let readyResolve!: () => void, readyReject!: (error: Error) => void;
+    const ready = new Promise<void>((resolve, reject) => { readyResolve = resolve; readyReject = reject; });
+    const slow = () => { if (transition.preparing) { deadline = setTimeout(slow, 10000); return; } if (scope.alive && !childReady) dismissSlow = slowSurface(root, uiText.text, () => readyReject(reload)); };
+    let deadline = setTimeout(slow, 10000);
+    const settleSlow = () => { clearTimeout(deadline); dismissSlow?.(); };
+    scope.own(() => { if (closing) collapsePage(root); settleSlow(); readyReject(new Error("View closed")); port.postMessage({ type: "dispose" }); port.close(); frame.remove(); });
+    const environment = frameEnvironment(port, scope, root, frame);
+    const { handlers, setChildSubscribed } = createFrameHandlers({
+      root, frame, host, pack, effectivePack, scope, businessScope, port, route, grant, storagePrefix, staticFrame, settingsSlot,
+      mount, slot, task, editor: Boolean(editor), placeKey, ready, childReady: () => childReady, environment, getPasted: () => pasted, setPasted: v => { pasted = v; },
+    });
+    const state = () => { const shown = environment.visible(); handlers.reviews.sync(shown); handlers.network.sync(); handlers.modal.sync(shown); environment.publishState(shown); handlers.refresh.setVisible(shown); };
+    const stateChanges = environment.observeState(state);
+    scope.whenVisible(() => { state(); handlers.navigation.focus(); return state; });
+    const fail = (error: Error) => { settleSlow(); if (own) setSurfaceState(root, "failed"); readyReject(error); };
+    const project = (data: UiPageData) => { handlers.assets.project(data); return handlers.connectionSlot.project(data); };
+    const bridge = surfaceBridgeConfig(staticFrame ? undefined : host.surfaceBridge);
+    const flushBridge = relayFrameEvents(bridge?.events, scope, port, () => childReady);
+    port.onmessage = createFrameMessageRouter({
+      root, frame, host, pack, effectivePack, scope, businessScope, port, route, grant, storagePrefix, staticFrame, settingsSlot, pageRoutes, editor,
+      transition, visible: environment.visible, own, flushes, draftWork, pageReads, project,
+      isDraftsPrepared: () => draftsPrepared, setDraftsPrepared: v => { draftsPrepared = v; },
+      setClosing: action => { closing = action; }, setChildReady: () => { childReady = true; environment.reset(); },
+      setChildExpanded: value => { childExpanded = value; }, setChildSubscribed,
+      takePasted: v => { pasted = v; }, getPasted: () => pasted,
+      claimReload: () => { if (!claimShellRefresh(grant.storage_scope, shellRefreshed)) return false; shellRefreshed = true; return true; },
+      settleSlow, fail, readyResolve, state, flushBridge, handlers,
+    }, slot);
+    setupFrameStorageSync(staticFrame, storagePrefix, scope, port);
+    setupFrameFocusAndSelection(root, frame, pack, scope, port, environment.visible, state, () => stateChanges.takeRecords(), placeKey, () => childExpanded);
+    bindFrameDocument(frame, businessScope, challenge => frameDocument(root, effectivePack, challenge, environment.initial, code.module, content, code.style), channel.port2, async () => ({
+      initial: content?.query ? project(await readFrameData(root, route, grant.page_id, businessScope, { input: content.request })) : content?.initial,
+      ...(staticFrame ? { static: true, settingsForm: editor?.form } : {}),
+      ...(bridge ? { bridge } : {}),
+      interactionClaimSecret: handlers.interactionGate.claimSecret,
+      teamDrafts: grant.team_drafts, realtime: grant.realtime, mount, subjectSurfaces: surfaces, pluginTitles: readShellPluginTitles(),
+      search: slot ? "" : location.search, origin: location.origin, pluginId: pack.plugin_id, bundle: pack.bundle, surface: pack.id,
+      ...(code.module ? { module: code.module } : {}), searchRow: pack.searchRow, recordRow: pack.recordRow,
+      nativeFiles: Boolean(nativeFileInvoke()), shortcuts: handlers.navigation.shortcuts, bar: task || settingsSlot || slot ? false : barTakes(Boolean(host.side)),
+      ...(task ? { task: task.input() } : {}), appearance: environment.initial,
+      text: staticFrame ? { language: displayedLanguage(), owner: pack.plugin_id, packs: editor?.words ?? [] } : await openingFrameLanguage(route(""), grant, pack.plugin_id, businessScope),
+      itemTab: ownItemTab(root, pack), placeKey: placeKey(), stage: frameStageWords(root, pack.id),
+      projectId: host.projectId?.() ?? "", projectTitle: host.projectTitle?.() ?? "", routePrefix: route(""), side: Boolean(host.side),
+      ownPathname: ownLocalPath(), ownHash: ownLocalPath() ? location.hash : "",
+      sideHelp: !host.side && !settingsSlot && Boolean(document.querySelector('[data-side-tool="help"]')),
+      page: page ?? host.page?.() ?? null, storage,
+    }), fail, () => { childConnected = true; });
+    frame.style.opacity = "0"; frame.hidden = Boolean(root.dataset.previewTab); root.append(frame);
+    await ready;
+    return { frame, scope, pageId: grant.page_id, taskInput(input) { if (scope.alive && task) port.postMessage({ type: "task-input", input: { ...input } }); } };
   } catch (error) {
-    if (error === reload) {
-      scope.dispose();
-      return mountFrame(root, host, pack, task, { own });
-    }
-    if (own) { root.inert = false; root.removeAttribute("aria-busy"); root.dataset.uiClientState = "failed"; }
+    if (error === reload) { scope.dispose(); return mountFrame(root, host, pack, { task, own }); }
+    if (own) setSurfaceState(root, "failed");
     scope.dispose(); throw error;
   }
 }

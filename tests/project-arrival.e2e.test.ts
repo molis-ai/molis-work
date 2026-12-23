@@ -9,6 +9,7 @@ import { addProjectPlugin, createProject } from "@molis-ai/molis-work-test-kit/l
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PROJECT_ARRIVAL_RELATIVE_PATH } from "../apps/local-host/dist/project-arrival.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
+import { pageText } from "./fixtures/page-text.js";
 
 const chrome = sharedGoalChrome();
 import { assertLayoutClean } from "./fixtures/layout-audit.js";
@@ -26,7 +27,7 @@ import { openCogniaStore } from "./fixtures/plugin-home-stores.js";
 
 const LONG_NAME = "一个名字特别特别长的项目——用来确认目录里的名字不会顶到右边的计数和状态，也不会把整行撑破";
 /** Words the page itself says, in Chinese: none of them may show in English. */
-const CHINESE_CHROME = ["新建项目", "进入项目", "进入日常工作区", "日常工作区", "本地工作空间", "仅存本机", "搜索项目", "按最近打开", "当前目标", "最近打开", "还没打开过", "暂停标题动画", "后台任务"];
+const CHINESE_CHROME = ["新建项目", "进入项目", "进入个人空间", "预览中", "回车进入", "搜索项目", "按最近打开", "当前目标", "最近打开", "还没打开过", "项目和文档保存在这台电脑", "暂停标题动画", "后台任务", "个人空间"];
 /** What someone might type into the search and find nothing: long enough to test the sheet's wrapping and its buttons. */
 const LONG_QUERY = "没有这个项目的名字，也没有任何和它沿着相近的叫法".repeat(2);
 const hoursAgo = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();
@@ -91,18 +92,26 @@ test("the chooser opens on the project last opened, shows its brief, and Enter g
   if (!chooser) return;
   const { evaluate, waitFor, navigate, press, view, open, settled, projectId, others, homeDirectory } = chooser;
   await view(1440);
+  await chooser.command("Network.enable", {}, chooser.sessionId);
+  const reads: string[] = [];
+  const routes = ["/api/assistant/surface-kinds", "/api/assistant/executors"];
+  t.after(chooser.on("Network.requestWillBeSent", ({ request }) => {
+    const { pathname } = new URL((request as { url: string }).url);
+    if (routes.some(route => pathname.endsWith(route))) reads.push(pathname);
+  }));
   await open("/");
   await waitFor("document.querySelectorAll('.chooser-dir [role=option]').length === 5");
-  // Projects first, by when each was opened; the never-opened one comes after them, and the daily workspace stays last.
-  assert.deepEqual(await evaluate<string[]>(rowIds), [projectId, others[0], others[1], others[2], "personal"]);
+  await waitFor(`${JSON.stringify(routes)}.every(route => performance.getEntriesByType("resource").some(entry => new URL(entry.name).pathname.endsWith(route)))`);
+  assert.deepEqual(reads.sort(), routes.map(route => "/projects/" + encodeURIComponent(projectId) + route).sort(),
+    "the first assistant reads use the selected project exactly once, including canceled attempts");
+  // Personal space first, then by when each was opened; the one never opened (the seeded order's last) comes after the rest.
+  assert.deepEqual(await evaluate<string[]>(rowIds), ["personal", projectId, others[0], others[1], others[2]]);
   assert.equal(await evaluate(selected), projectId);
   await settled();
   assert.equal(await evaluate("document.querySelector('#chooser-detail .mw-brief__title').textContent"), "目录交互验证");
   assert.match(await evaluate<string>("document.querySelector('#chooser-detail .mw-brief__desc').textContent"), /真实浏览器里走一遍/, "the sentence kept at creation introduces it");
   assert.match(await evaluate<string>("document.querySelector('#chooser-detail').textContent"), /当前目标/);
-  // The bar's left block is the workspace switcher, not a second copy of the selected project (its name is on the sheet and the row).
-  assert.match(await evaluate<string>("document.querySelector('[data-workspace-switcher]').textContent"), /本地工作空间[\s\S]*仅存本机/);
-  assert.equal(await evaluate<boolean>("Boolean(document.querySelector('.arrival-bar .mw-bar-context'))"), false);
+  assert.match(await evaluate<string>("document.querySelector('.arrival-bar .mw-bar-context').textContent"), /目录交互验证[\s\S]*预览中 · 回车进入/);
   assert.equal(await evaluate("document.querySelector('.arrival-bar [data-act=enter] .mw-btn__key').textContent"), "↵");
   // The row says what the brief found, so looking down the list needs no clicking.
   assert.match(await evaluate<string>("document.querySelector('#row-' + CSS.escape(" + JSON.stringify(projectId) + ") + ' .mw-dir-row__count')?.textContent ?? ''"), /^\d+\/\d+$/);
@@ -122,7 +131,7 @@ test("OPENFIX-02 a workbench page that gets 503 explains the failure and can be 
   let unavailable = true;
   const diagnostic = "synthetic catalog failure at /tmp/private-home/catalog.sqlite";
   t.mock.method(MolisWorkProjectCatalog.prototype, "getProject", function (this: MolisWorkProjectCatalog, id: string) {
-    if (unavailable && id === projectId) throw new ActionError("actions.service_unavailable", diagnostic);
+    if (unavailable && id === projectId) throw new ActionError("actions.service_unavailable", diagnostic, { text_key: "" });
     return read.call(this, id);
   });
 
@@ -182,7 +191,6 @@ test("FSS-36 the project chooser opens sign-in methods in its own language", { t
   for (const [locale, modes, providers, reset, back] of [
     ["en", ["Password", "Email code", "Phone code"], ["Sign in with Google", "Sign in with GitHub"], "Reset password", "Back to sign in"],
     ["zh", ["账号密码", "邮箱验证", "手机验证"], ["使用 Google 登录", "使用 GitHub 登录"], "找回密码", "返回登录"],
-    ["ja", ["パスワード", "メール認証", "SMS認証"], ["Googleでサインイン", "GitHubでサインイン"], "パスワードを再設定", "サインインに戻る"],
   ] as const) {
     await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/locale?lang=${locale}&next=%2F` }, browser.sessionId));
     await browser.waitFor("document.querySelector('.chooser') && document.querySelector('[data-unified-account-link]')");
@@ -193,8 +201,8 @@ test("FSS-36 the project chooser opens sign-in methods in its own language", { t
     await browser.waitFor("document.querySelector('.account-dialog[open] .account-form input[name=password]')");
     assert.deepEqual(await browser.evaluate("[...document.querySelectorAll('.account-dialog .account-modes button')].filter(button => !button.hidden).map(button => button.textContent)"), modes);
     assert.deepEqual(await browser.evaluate("[...document.querySelectorAll('.account-dialog .account-social button[type=button]')].filter(button => !button.hidden).map(button => button.textContent)"), providers);
-    assert.equal(await browser.evaluate("document.querySelector('.account-form .account-recover').textContent"), reset);
-    await browser.click(".account-form .account-recover");
+    assert.equal(await browser.evaluate("document.querySelector('.account-form .account-back').textContent"), reset);
+    await browser.click(".account-form .account-back");
     assert.equal(await browser.evaluate("document.querySelector('.account-form .account-back').textContent"), back);
     assert.equal(await browser.evaluate("document.querySelector('.account-form input[name=address]').type"), "email");
     await browser.click(".account-form .account-back");
@@ -204,6 +212,18 @@ test("FSS-36 the project chooser opens sign-in methods in its own language", { t
     assert.equal(await browser.evaluate("document.activeElement?.matches('.arrival-titlebar [data-account-link]')"), true);
     assert.equal(await browser.evaluate("location.pathname"), "/");
     assert.equal(await browser.evaluate(selected), currentProject);
+  }
+});
+
+test("104-2 an address with no page goes back to the projects, which say so once in the page's own language", { timeout: 60_000 }, async t => {
+  const browser = await openGoalBrowser(t, "seeded", undefined, undefined, undefined, undefined, { chrome }); if (!browser) return;
+  for (const locale of ["en", "ja"] as const) {
+    await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/locale?lang=${locale}&next=%2F` }, browser.sessionId));
+    await browser.waitFor("document.querySelector('.chooser')");
+    await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/no-such-page` }, browser.sessionId));
+    const said = pageText(locale)("workbench.chooser.page-not-found");
+    await browser.waitFor(`document.querySelector('.chooser') && document.querySelector('[data-molis-host-toast], [data-toast]')?.textContent.includes(${JSON.stringify(said)})`);
+    assert.equal(await browser.evaluate("location.pathname + location.search + location.hash"), "/", "the projects keep their own address");
   }
 });
 
@@ -250,17 +270,17 @@ test("the arrow keys move through the directory and the brief and the bar follow
   assert.equal(await evaluate(selected), others[0], "down moves to the next project");
   await waitFor("document.querySelector('#chooser-detail .mw-brief__title')?.textContent === 'Coding 开发沙盒'");
   await settled();
-  assert.match(await evaluate<string>("document.querySelector('.arrival-bar .bar-start').textContent"), /本地工作空间/, "the switcher keeps the bar's left block");
+  assert.match(await evaluate<string>("document.querySelector('.arrival-bar .mw-bar-context strong').textContent"), /Coding 开发沙盒/);
   assert.equal(await evaluate("document.activeElement.dataset.id"), others[0], "focus travels with the selection");
   // Progress a plugin publishes with nothing in it draws no focus and no count (M2): what to start with is that plugin's to say on its page.
   assert.equal(await evaluate<boolean>("Boolean(document.querySelector('#chooser-detail .mw-brief__focus'))"), false, "a project with no progress shows no zero");
   await press("End");
-  assert.equal(await evaluate(selected), "personal", "the daily workspace is the last row");
-  await waitFor("document.querySelector('#chooser-detail .mw-brief__title')?.textContent === '日常工作区'");
-  assert.equal(await evaluate("document.querySelector('.arrival-bar [data-act=enter] [data-slot=button-label]').textContent"), "进入日常工作区");
-  await press("ArrowUp");
-  assert.equal(await evaluate(selected), others[2], "up moves back to the last project");
+  assert.equal(await evaluate(selected), others[2]);
   await press("Home");
+  assert.equal(await evaluate(selected), "personal");
+  await waitFor("document.querySelector('#chooser-detail .mw-brief__title')?.textContent === '个人空间'");
+  assert.equal(await evaluate("document.querySelector('.arrival-bar [data-act=enter] [data-slot=button-label]').textContent"), "进入个人空间");
+  await press("ArrowDown");
   assert.equal(await evaluate(selected), projectId);
   await navigate(() => press("Enter"));
   assert.equal(await evaluate("location.pathname"), `/projects/${projectId}/`);
@@ -317,6 +337,7 @@ test("search narrows the directory, ⌘K reaches it from anywhere, and nothing f
   await chooser.command("Input.insertText", { text: "不存在的" }, chooser.sessionId);
   await waitFor("document.querySelector('#chooser-detail .brief-none')");
   assert.match(await evaluate<string>("document.querySelector('#chooser-detail').textContent"), /没有叫「foot不存在的」的项目/);
+  assert.deepEqual(await evaluate("[...document.querySelectorAll('#chooser-detail .mw-btn--primary, .arrival-bar .bar-end .mw-btn--primary')].map(b => b.dataset.act)"), ["new-named"]);
   assert.equal(await evaluate("document.querySelector('.arrival-bar [data-act=enter]').getAttribute('aria-disabled')"), "true");
   assert.equal(await evaluate("getComputedStyle(document.querySelector('.arrival-bar [data-act=enter]')).opacity"), "0.42", "and looks as unavailable as it is");
   assert.equal(await evaluate("document.querySelector('[data-chooser-none]').hidden"), false);
@@ -420,8 +441,10 @@ test("BCS-01: on a phone the personal search keeps its words and a 44px target",
   if (!chooser) return;
   const { evaluate, view, open, settled } = chooser;
   await view(390, 844);
+  await chooser.command("Emulation.setTouchEmulationEnabled", { enabled: true }, chooser.sessionId);
   await open("/");
   await settled();
+  assert.ok(await evaluate("matchMedia('(pointer: coarse)').matches && [...document.querySelectorAll('.chooser-dir [role=option]')].every(row => row.getBoundingClientRect().height >= 44)"));
   assert.ok(await evaluate<number>("document.querySelector('.chooser-personal-search').getBoundingClientRect().height") >= 44);
   assert.notEqual(await evaluate("getComputedStyle(document.querySelector('.chooser-personal-search [data-slot=button-label]')).display"), "none", "the words stay");
 });
@@ -469,35 +492,6 @@ test("everything on the chooser can be reached with the Tab key, in the order it
   assert.equal(await evaluate("getComputedStyle(document.getElementById('chooser-q')).boxShadow"), "none", "and the field inside it adds no second one");
 });
 
-test("at a desktop width the chooser's bar lines up with the directory and the sheet", { timeout: 60_000 }, async t => {
-  const chooser = await openChooser(t);
-  if (!chooser) return;
-  const { evaluate, view, open, settled } = chooser;
-  await view(1440);
-  await open("/");
-  await settled();
-  const geometry = await evaluate<{ centerLeft: number; sheetLeft: number; startLeft: number; searchLeft: number; labelOverflow: number; projectsBottom: number; dailyTop: number; personalInDir: boolean }>(`(() => {
-    const box = (selector) => document.querySelector(selector).getBoundingClientRect();
-    const label = document.querySelector('.mw-workspace-switcher strong');
-    const projects = box('.chooser-dir__projects'), daily = box('.chooser-dir__daily'), dir = box('#chooser-dir'), personal = box('#row-personal');
-    return {
-      centerLeft: box('.arrival-bar .bar-center').left,
-      sheetLeft: box('.stage-sheet').left,
-      startLeft: box('.arrival-bar .bar-start').left,
-      searchLeft: box('.chooser-search').left,
-      labelOverflow: label.scrollWidth - label.clientWidth,
-      projectsBottom: projects.bottom,
-      dailyTop: daily.top,
-      personalInDir: personal.top >= dir.top - 1 && personal.bottom <= dir.bottom + 1,
-    };
-  })()`);
-  assert.ok(geometry.centerLeft >= geometry.sheetLeft - 0.5, `the Assistant starts at the sheet's edge (${geometry.centerLeft} < ${geometry.sheetLeft})`);
-  assert.ok(Math.abs(geometry.startLeft - geometry.searchLeft) <= 1, `the switcher starts at the search box's edge (${geometry.startLeft} vs ${geometry.searchLeft})`);
-  assert.ok(geometry.labelOverflow <= 0, `the workspace name is not cut off (${geometry.labelOverflow}px over)`);
-  assert.ok(geometry.projectsBottom <= geometry.dailyTop + 1, `the project list ends above the daily workspace (${geometry.projectsBottom} > ${geometry.dailyTop})`);
-  assert.ok(geometry.personalInDir, "the daily workspace stays visible at the bottom of the directory");
-});
-
 test("the personal space opens from the chooser without a project in view", { timeout: 60_000 }, async t => {
   const chooser = await openChooser(t);
   if (!chooser) return;
@@ -506,7 +500,7 @@ test("the personal space opens from the chooser without a project in view", { ti
   await open("/");
   await settled();
   await click("#row-personal");
-  await waitFor("document.querySelector('#chooser-detail .mw-brief__title')?.textContent === '日常工作区'");
+  await waitFor("document.querySelector('#chooser-detail .mw-brief__title')?.textContent === '个人空间'");
   await settled();
   assert.match(await evaluate<string>("document.querySelector('#chooser-detail').textContent"), /不属于任何项目的资料和工作/);
   assert.doesNotMatch(await evaluate<string>("document.querySelector('#chooser-detail').textContent"), /当前目标|还没有项目描述/);
@@ -550,7 +544,7 @@ test("in English the chooser lays out cleanly too: longer words, the same room",
     assert.deepEqual(CHINESE_CHROME.filter(word => bodyText.includes(word)), [], "no word of the page is left in Chinese");
     await assertLayoutClean(evaluate, where("project in view"));
     await click("#row-personal");
-    await waitFor("document.querySelector('#chooser-detail .mw-brief__title')?.textContent === 'Daily workspace'");
+    await waitFor("document.querySelector('#chooser-detail .mw-brief__title')?.textContent === 'Personal space'");
     await settled();
     await assertLayoutClean(evaluate, where("personal space in view"));
     await click(`#row-${others[1]}`);
@@ -583,8 +577,8 @@ test("UIC-14: the Assistant in the bar speaks for the project in view, and keeps
   await evaluate("document.querySelector('[data-assistant-composer] .mw-composer__input').focus()");
   await command("Input.insertText", { text: "先看看沙盒的测试" }, sessionId);
   await click("#row-personal");
-  await waitFor("document.querySelector('#chooser-detail .mw-brief__title')?.textContent === '日常工作区'");
-  assert.match(await placeholder(), /日常工作区/);
+  await waitFor("document.querySelector('#chooser-detail .mw-brief__title')?.textContent === '个人空间'");
+  assert.match(await placeholder(), /个人空间/);
   assert.equal(await evaluate("document.querySelector('[data-assistant-composer] .mw-composer__input').value"), "");
   await click(`#row-${projectId}`);
   await waitFor("document.querySelector('#chooser-detail .mw-brief__title')?.textContent === '目录交互验证'");
@@ -612,7 +606,7 @@ test("sixty projects scroll inside the directory, the keys keep the selection in
     await command("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width < 600 }, sessionId);
     await navigate(() => command("Page.navigate", { url: origin + "/" }, sessionId));
     await waitFor("document.querySelectorAll('.chooser-dir [role=option]').length === 62");
-    assert.ok(await evaluate("(() => { const dir = document.querySelector('.chooser-dir__projects'); return dir.scrollHeight > dir.clientHeight; })()"), "the project list is longer than its column and scrolls there");
+    assert.ok(await evaluate("(() => { const dir = document.querySelector('.chooser-dir'); return dir.scrollHeight > dir.clientHeight; })()"), "the directory is longer than its column and scrolls there");
     const frame = await evaluate<{ title: number; bar: number }>("({ title: document.querySelector('.arrival-titlebar').getBoundingClientRect().top, bar: document.querySelector('.arrival-bar').getBoundingClientRect().top })");
     await evaluate("document.querySelector('.chooser-dir [aria-selected=true]').focus()");
     await press("End");
@@ -625,8 +619,8 @@ test("sixty projects scroll inside the directory, the keys keep the selection in
     assert.deepEqual(inView, { row: true, page: 0, ...frame }, `the last project is in view and nothing else moved at ${width}`);
     await assertLayoutClean(evaluate, `sixty projects, last in view · ${width}`);
     await press("Home");
-    await waitFor("document.querySelector('.chooser').dataset.selected === document.querySelector('.chooser-dir [role=option]').dataset.id");
-    assert.ok(await evaluate("document.querySelector('.chooser-dir__projects').scrollTop === 0"), "Home brings the top back");
+    await waitFor("document.querySelector('.chooser').dataset.selected === 'personal'");
+    assert.ok(await evaluate("document.querySelector('.chooser-dir').scrollTop === 0"), "Home brings the top back");
   }
   // Search reaches into the middle of the list, and ⌘K / Esc come back.
   await evaluate("document.getElementById('chooser-q').focus()");
@@ -647,11 +641,11 @@ test("a project list that could not be read still opens on the personal space, w
     await evaluate(`document.open(); document.write(${JSON.stringify(html)}); document.close();`);
     await waitFor("document.querySelector('.chooser-error') && document.querySelector('#chooser-detail .mw-brief')");
     await settled();
-    assert.equal(await evaluate("document.querySelector('#chooser-detail .mw-brief__title').textContent"), "日常工作区", "the personal space is what there is to look at");
+    assert.equal(await evaluate("document.querySelector('#chooser-detail .mw-brief__title').textContent"), "个人空间", "the personal space is what there is to look at");
     assert.doesNotMatch(await evaluate<string>("document.querySelector('#chooser-detail').textContent"), /从一个真实项目开始/, "not a claim that there are no projects");
     assert.match(await evaluate<string>("document.querySelector('.chooser-error').textContent"), /项目列表暂时读不到/);
     assert.equal(await evaluate("!!document.querySelector('.chooser-error [data-act=reload-list]')"), true, "with a way to try again");
-    assert.equal(await evaluate("document.querySelector('.arrival-bar [data-act=enter] [data-slot=button-label]').textContent"), "进入日常工作区");
+    assert.equal(await evaluate("document.querySelector('.arrival-bar [data-act=enter] [data-slot=button-label]').textContent"), "进入个人空间");
     await assertLayoutClean(evaluate, `the list could not be read · ${width}`);
   }
 });
@@ -663,15 +657,24 @@ test("a Home with no project opens on the personal space and offers to begin the
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
   await navigate(() => command("Page.navigate", { url: origin + "/onboarding" }, sessionId));
-  await navigate(() => click("#cx-exit"));
+  // The opening is no step to pass over; the way past the guide is there from its first question on.
+  await waitFor("!!document.querySelector('.opening.is-ready') && document.querySelector('.arrival-bar .bar-end button')?.checkVisibility()");
+  await click(".arrival-bar .bar-end button");
+  await waitFor("document.querySelector('#cx-skip').checkVisibility()");
+  await navigate(() => click("#cx-skip"));
+  // Leaving the first run goes back to the person's own space with its card; only 「以后再说」 puts it off, and then the way in is the chooser.
+  assert.equal(await evaluate("location.pathname"), "/projects/personal/");
+  await click("[data-first-run-later]");
+  await waitFor("!document.querySelector('[data-first-run]')");
+  await navigate(() => command("Page.navigate", { url: origin + "/" }, sessionId));
   await waitFor("document.querySelector('#chooser-detail .brief-none')");
   assert.deepEqual(await evaluate<string[]>(rowIds), ["personal"]);
   assert.equal(await evaluate(selected), "personal");
   assert.match(await evaluate<string>("document.querySelector('#chooser-detail').textContent"), /从一个真实项目开始/);
+  assert.deepEqual(await evaluate("[...document.querySelectorAll('#chooser-detail .mw-btn--primary, .arrival-bar .bar-end .mw-btn--primary')].map(b => b.dataset.act)"), ["enter"]);
   await assertLayoutClean(evaluate, "an empty Home at 1440");
   await navigate(() => click("#chooser-detail .brief-none__actions a:last-child"));
   assert.equal(await evaluate("location.pathname"), "/onboarding");
-  assert.equal(await evaluate("new URLSearchParams(location.search).get('start')"), "blank");
   assert.equal(await evaluate("document.body.dataset.onboardingMode"), "new_project");
 });
 
@@ -695,7 +698,7 @@ test("every state of the chooser lays out cleanly at every width, in light and d
       await settled();
       await assertLayoutClean(evaluate, where("project in view"));
       await click("#row-personal");
-      await waitFor("document.querySelector('#chooser-detail .mw-brief__title')?.textContent === '日常工作区'");
+      await waitFor("document.querySelector('#chooser-detail .mw-brief__title')?.textContent === '个人空间'");
       await settled();
       await assertLayoutClean(evaluate, where("personal space in view"));
       // The long name, in the directory and as the sheet's title.

@@ -6,13 +6,15 @@ import { realpathSync } from "node:fs";
 import { feedErrors } from "@molis-ai/molis-work-plugin-feed/contract";
 import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ConnectorConnectionRecord } from "@molis-ai/molis-work-contracts/services/connector-host";
-import { homeIntegrationRegistry, sourceAccountClientFor, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
-import { pluginBindingScope } from "@molis-ai/molis-work-app-local-host";
+import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
+import { pluginBindingScope, sourceAccountClientFor } from "@molis-ai/molis-work-service-connectors/testing";
+import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { driverConnector } from "./connector-control.js";
+import { openPartitionLibraryDatabase } from "./plugin-home-stores.js";
 import { LocalSqliteJournal, type SqliteDatabase } from "@molis-ai/molis-work-storage";
 import {
-  FEED_PLUGIN_ID, FeedConnectorSync, FeedSourceScheduler, createFeedSourceSyncLease, connectorSlotOf, integrationKeyOf, providerItemOf,
-  type FeedApplication, type FeedSourceRecord, type FeedSourceSchedulerDispatch, type FeedSourceService, type FeedSourceSyncLease,
+  FEED_PLUGIN_ID, FeedConnectorSync, pullDueSource, createFeedSourceSyncLease, connectorSlotOf, integrationKeyOf, providerItemOf,
+  type FeedApplication, type FeedSourceRecord, type FeedDuePullDispatch, type FeedDuePullOutcome, type FeedSourceSyncAuthority, type FeedSourceService, type FeedSourceSyncLease,
 } from "@molis-ai/molis-work-plugin-feed";
 import { rssIntegrationManifest } from "@molis-ai/molis-work-integration-catalog";
 import { ListenerHost, SignalsModule, fromProjectConnection } from "@molis-ai/molis-work-plugin-feed/store";
@@ -41,15 +43,16 @@ export function createLocalFeedSourceService(db: SqliteDatabase, projectId: stri
   return createDemoFeedSourceService(db, projectId, sourcePullFactory, now, { ...feedOptions, acquireSync: feedSourceSyncLease(db) });
 }
 
-export function createLocalFeedSourceScheduler(db: SqliteDatabase, projectId: string, dispatch: FeedSourceSchedulerDispatch, now: () => Date = () => new Date(),
-  feedOptions?: LocalFeedApplicationOptions): FeedSourceScheduler {
-  return new FeedSourceScheduler(projectId, () => createLocalFeedSourceService(db, projectId, undefined, now, feedOptions), dispatch, now);
+/** One source's pull at the time it is due, over `dispatch`, as Feed runs it when the platform wakes it. */
+export function pullLocalDueSource(db: SqliteDatabase, projectId: string, sourceId: string, dispatch: FeedDuePullDispatch, now: () => Date = () => new Date(),
+  feedOptions?: LocalFeedApplicationOptions, authority: FeedSourceSyncAuthority = {}): Promise<FeedDuePullOutcome> {
+  return pullDueSource(createLocalFeedSourceService(db, projectId, undefined, now, feedOptions), dispatch, sourceId, now().toISOString(), authority, now());
 }
 
 // This fixture runs without a Plugin Runtime installation, but uses the same record key and connector owner's store as one.
 function accountTarget(source: FeedSourceRecord) {
   const serviceId = connectorSlotOf(source);
-  if (serviceId === null) throw pluginErrors.integration_unavailable(`来源 ${source.source_id} 没有可用的账号集成`);
+  if (serviceId === null) throw pluginErrors.integration_unavailable(`Source ${source.source_id} has no account integration`, { key: "common.error.unavailable" });
   const scopeId = pluginBindingScope({ install_id: "feed-library-fixture", project_id: source.project_id, record_key: source.source_id });
   return { scopeId, pluginId: FEED_PLUGIN_ID, slotId: serviceId, serviceId };
 }
@@ -80,7 +83,7 @@ export function createLocalFeedConnectorSync(db: SqliteDatabase, projectId: stri
     const account = store.binding(scopeId, pluginId, slotId);
     return account?.service_id === serviceId && store.state(account) === "connected" ? account : null;
   });
-  const missingAccount = () => feedErrors.connector_failed("这个来源还没有选好可用的账号连接");
+  const missingAccount = () => feedErrors.connector_failed("Source account is disconnected", { key: "feed.error.account-disconnected" });
   return new FeedConnectorSync({
     feed, acquireSync: feedSourceSyncLease(db),
     connectionAuthority(source) {
@@ -94,7 +97,7 @@ export function createLocalFeedConnectorSync(db: SqliteDatabase, projectId: stri
           return;
         }
         if (!current || current.connection_id !== original.connection_id || current.updated_at !== original.updated_at || current.credential_ref !== original.credential_ref) {
-          throw feedErrors.source_connection_changed("账号连接已断开或改变，请重新确认来源账号后拉取");
+          throw feedErrors.source_connection_changed("Source account binding changed during pull", { key: "feed.error.source-connection-changed" });
         }
       };
     },
@@ -138,3 +141,15 @@ const rss = rssIntegrationManifest.integrations.find(entry => entry.integration_
 export const listTestFeedSourceCatalog = () => rss.setup.presets.map(item => ({
   id: item.id, name: item.label, feed_url: item.values.feed_url, limitations: item.limitations ?? [],
 }));
+
+/** Feed's run records as stored. What a page reads says a run without a pull is interrupted; a refused pull must not have written that. */
+export function storedFeedRuns(home: string, partition: string): unknown[] {
+  const db = openPartitionLibraryDatabase(home, partition, FEED_PLUGIN_ID);
+  try { return db.prepare("SELECT * FROM feed_source_runs ORDER BY run_id").all(); } finally { db.close(); }
+}
+/**
+ * Runs as a page reads them once no pull is left: one without its own end reads as interrupted. A Feed that has started again since may have
+ * settled it by then, which its error code and time show, so those two are left out.
+ */
+export const endedFeedRuns = <Run extends { phase: string }>(runs: readonly Run[]) =>
+  runs.map(run => run.phase === "terminal" ? run : { ...run, phase: "interrupted", error_code: null, updated_at: null });

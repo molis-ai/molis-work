@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
+import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
 import { OPEN_DETAILS } from "./fixtures/assistant-current-work.js";
 import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
@@ -15,8 +15,8 @@ test("the person stops a job's open-ended follow-up from its card after the work
   const agents = ensureSystemAgentService(home.host, home.home);
   await agents.ready;
   const adapter = agents.agentHost.adapter("prologue"), boards = adapter.collaboration!.boards!;
-  const session = await adapter.createSession({ project_id: project.project_id, actor_id: LOCAL_PERSON_ACTOR_ID, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8",
-    install_id: "fixture", title: "Research", workspace: "business", role_id: "assistant" });
+  const session = await adapter.createSession({ project_id: project.project_id, actor_id: LOCAL_PERSON_ACTOR_ID, plugin_id: ASSISTANT_PLUGIN_ID,
+    install_id: ASSISTANT_INSTALL_ID, title: "Research", role_id: "assistant" });
   const store = home.host.assistantStore!();
   const work = store.create({ actor_id: LOCAL_PERSON_ACTOR_ID, title: "Research", scope: project.project_id, project_ref: project.reference, origin: null });
   const { taskboard_id } = await boards.open({ session_id: session.session_id, title: work.title });

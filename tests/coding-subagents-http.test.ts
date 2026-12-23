@@ -1,3 +1,4 @@
+import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { pluginActions, withFakeAgentHost } from "./fixtures/plugin-actions.js";
 import assert from "node:assert/strict";
@@ -16,7 +17,7 @@ import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { setProjectDefaultFolder } from "./fixtures/project-directories-http.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
-import { asideReply } from "./fixtures/ending-review.js";
+import { asideReply } from "./fixtures/background-calls.js";
 import { untilSetup } from "./fixtures/connector-assistant-model.js";
 
 test('Coding child controls bind original run, keep acceptance separate, reject stale and foreign requests',async()=>{
@@ -25,7 +26,7 @@ test('Coding child controls bind original run, keep acceptance separate, reject 
   let state='running',cancels=0;
   const agentHost={async invoke<I,O>(definition:{capability_id:string},args:I):Promise<O>{
       const input=args as any[];
-      if(input[0]?.session_id!=='sdk'||input[1]?.run_id!=='parent')throw new Error('not original parent');
+      if(input[0]?.session_id!=='sdk'||input[1]?.run_id!=='parent')throw new ActionError('agent.run_unknown','当前会话找不到这一轮执行', { text_key: "" }); // as the Host refuses a round the session does not have
       if(definition.capability_id===agent.listSubagents.capability_id)return [{subagent_id:'child',parent_run:input[1],role_id:'coding-reader',task:'read',state,result:'candidate',workspace_path:home}] as O;
       // Who stops it is the caller the host knows, never a field of the input (R8 rule 4).
       if(definition.capability_id===agent.commandSubagent.capability_id){
@@ -90,7 +91,7 @@ test("QEA-48: exhausted subagents extend only their own budget without mutating 
     const aside = asideReply(raw), body = JSON.parse(raw) as Body;
     let result: Response;
     if (aside) result = cogniaModelResponse(aside);
-    else if (!body.tools?.some(tool => tool.name === "dispatch-subagent") && JSON.stringify(body.messages).includes("QEA_CHILD")) {
+    else if (!body.tools?.some(tool => tool.name === "delegate-work") && JSON.stringify(body.messages).includes("QEA_CHILD")) {
       childCalls.push(body);
       if (recover) { await release.promise; result = cogniaModelResponse("Recovered child output"); }
       else result = Response.json({ type: "error", error: { type: "invalid_request_error", message: "Fixture child provider refused this attempt" } }, { status: 400 });
@@ -98,10 +99,10 @@ test("QEA-48: exhausted subagents extend only their own budget without mutating 
       const character = JSON.stringify(body.system).match(/molis-child-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/)?.[0];
       assert.ok(character, "the coordinator lists a registered child character");
       dispatched++;
-      result = cogniaScriptedResponse({ name: "dispatch-subagent", input: {
+      result = cogniaScriptedResponse({ name: "delegate-work", input: { subagent: {
         instruction: `QEA_CHILD_${dispatched} inspect module boundaries`,
         tools: ["read", "search", "context-remaining"], character, idempotencyKey: `budget-child-${dispatched}`,
-      } });
+      } } });
     } else result = cogniaModelResponse("两个子任务已派出，请查看各自结果。");
     response.writeHead(result.status, Object.fromEntries(result.headers));
     response.end(await result.text());
@@ -140,8 +141,9 @@ test("QEA-48: exhausted subagents extend only their own budget without mutating 
     const rows = await port.list(ref);
     return rows.length === 2 && rows.every(row => row.state === "failed") ? rows : undefined;
   }, "both real children fail");
-  const readerTools = ["list", "search", "read", "ask-user"];
-  assert.deepEqual(childCalls[0]!.tools?.map(tool => tool.name), [...readerTools, "board-read", "board-report"]);
+  // A child keeps the tools for reading and reporting its own board step across attempts.
+  const readerTools = ["list", "search", "read", "ask-user", "board-read", "board-report"];
+  assert.deepEqual(childCalls[0]!.tools?.map(tool => tool.name), readerTools);
   await untilSetup(async () => (await adapter.read(ref)).phase === "completed" ? true : undefined, "parent ends before child retry");
 
   const ids = failed.map(row => row.subagent_id);

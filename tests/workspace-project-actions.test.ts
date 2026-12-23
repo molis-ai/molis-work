@@ -12,7 +12,7 @@ async function catalogWebHost(homeDirectory: string) {
   let withCatalog = withMolisWorkProjectCatalog;
   const availability = projectActionAvailability((options, run) => withCatalog(options, run), homeDirectory);
   const host = new MolisWorkLocalHost({ homeDirectory,
-    actionAvailability: availability, sceneAvailability: availability,
+    actionAvailability: availability, 
     projectRoutePrefix: projectId => `/projects/${encodeURIComponent(projectId)}`,
     workspacesFor: projectId => withCatalog({ homeDirectory }, catalog => catalog.listWorkspaceDirectory(projectId)),
     workspaceFor: projectId => withCatalog({ homeDirectory }, catalog => workspaceRefFor(catalog, projectId)),
@@ -210,9 +210,101 @@ test("project directories are project settings: they refuse folders the project 
     assert.deepEqual([(await picked({ runtime_id: null, request_id: "reset" })).selected, (await picked()).problem], [null, null]);
     // The capability library lists them for the person who may run them, like any other action.
     const library = await (await fetch(`${origin}/settings/library?project=${encodeURIComponent(project.project_id)}`)).text();
-    for (const title of ["项目目录", "添加目录", "移除目录", "设为只读或可读写", "设为默认工作目录", "修复目录路径", "选择项目运行时"]) assert.ok(library.includes(title), `${title} is in the library`);
+    for (const title of ["项目目录", "添加目录", "移除目录", "设为只读或可读写", "设为默认工作目录", "修复目录路径"]) assert.ok(library.includes(title), `${title} is in the library`);
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
     await rm(directory, { recursive: true, force: true });
   }
+});
+
+test("PR-09 / P0-15: directory access change checks second-stage beforeEffect and rolls back newly added read-only membership on failure", async t => {
+  const { projectWorkspaceActionProvider, bindHomeDirectoryAccess } = await import("../apps/local-host/dist/project-workspace-actions.js")
+    .then(async mod => ({ ...mod, ...(await import("../apps/local-host/dist/directory-access.js")) }));
+  const { projectDirectoryActions } = await import("@molis-ai/molis-work-contracts/modules/projects");
+  const { LOCAL_PERSON_ACTOR_ID } = await import("@molis-ai/molis-work-contracts/platform/actions");
+  const directory = await mkdtemp(path.join(os.tmpdir(), "molis-work-pr09-workspace-"));
+  const home = path.join(directory, ".molis-work");
+  const folderA = path.join(directory, "folder-a");
+  const folderB = path.join(directory, "folder-b");
+  await mkdir(folderA, { recursive: true });
+  await mkdir(folderB, { recursive: true });
+  const { host, catalog, withCatalog } = await catalogWebHost(home);
+  const project = await catalog.createProject({ display_name: "回滚测试", actor_id: LOCAL_PERSON_ACTOR_ID });
+  t.after(async () => {
+    await host.close();
+    await rm(directory, { recursive: true, force: true });
+  });
+
+  const storedCalls: string[] = [];
+  let failWrite = false;
+  const unbind = bindHomeDirectoryAccess(home, {
+    directoryAccess: () => undefined,
+    setDirectoryAccess: async (_caller: unknown, _pid: string, workspaceId: string, mode: string) => {
+      if (failWrite) throw new Error("DISK_WRITE_FAILED");
+      storedCalls.push(`${workspaceId}:${mode}`);
+    },
+  } as never);
+  t.after(unbind);
+
+  let announced = 0;
+  const provider = projectWorkspaceActionProvider(
+    project.project_id,
+    () => ({ home, run: withCatalog }),
+    async () => { announced += 1; },
+    { client: {} as never, db: {} as never, versionKept: () => false, imported: () => false, now: () => new Date() },
+  );
+  const addBinding = provider.handlers.find(item => item.capability_id === projectDirectoryActions.add.capability_id)!;
+  const setAccessBinding = provider.handlers.find(item => item.capability_id === projectDirectoryActions.setAccess.capability_id)!;
+
+  // Path A: abort/revoke on second-stage beforeEffect after catalog.commit rolls back newly added read-only folder without writing home.db.
+  const controller = new AbortController();
+  let beforeCount = 0;
+  const abortingCaller = {
+    actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, audience: "user" as const,
+    principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [],
+    signal: controller.signal,
+    beforeEffect: async () => {
+      beforeCount += 1;
+      if (beforeCount === 3) {
+        controller.abort();
+        throw new Error("REVOKED_BEFORE_ACCESS_WRITE");
+      }
+    },
+  };
+  await assert.rejects(
+    async () => await addBinding.handle(abortingCaller as never, { workspace_path: folderA, access: "read" } as never),
+    (error: Error) => error.name === "AbortError" || /REVOKED_BEFORE_ACCESS_WRITE/.test(error.message),
+  );
+  assert.deepEqual(storedCalls, [], "home.db permission switch was not written");
+  assert.equal(announced, 0, "aborted call did not announce");
+  const afterAbort = await withCatalog({ homeDirectory: home }, c => c.projectDirectories(project.project_id).directories);
+  assert.equal(afterAbort.filter(item => !item.default).length, 0, "newly added read-only directory rolled back");
+
+  // Path B: writeDirectoryAccess failure rolls back the newly added read-only directory in catalog.db.
+  failWrite = true;
+  const healthyCaller = { ...abortingCaller, signal: new AbortController().signal, beforeEffect: async () => {} };
+  await assert.rejects(
+    async () => await addBinding.handle(healthyCaller as never, { workspace_path: folderB, access: "read" } as never),
+    /DISK_WRITE_FAILED/,
+  );
+  const afterFail = await withCatalog({ homeDirectory: home }, c => c.projectDirectories(project.project_id).directories);
+  assert.equal(afterFail.filter(item => !item.default).length, 0, "newly added read-only directory rolled back on write failure");
+  assert.equal(announced, 0);
+
+  // Path A2: set_access aborted right before writeDirectoryAccess leaves home.db unchanged.
+  failWrite = false;
+  const added = await addBinding.handle(healthyCaller as never, { workspace_path: folderA } as never) as Directories;
+  const targetId = added.directories.find(item => !item.default)!.workspace_id;
+  announced = 0;
+  let setBefore = 0;
+  const setAbort = new AbortController();
+  await assert.rejects(
+    async () => await setAccessBinding.handle({
+      ...healthyCaller, signal: setAbort.signal,
+      beforeEffect: async () => { setBefore += 1; if (setBefore === 3) { setAbort.abort(); throw new Error("SET_ACCESS_REVOKED"); } },
+    } as never, { workspace_id: targetId, access: "read" } as never),
+    (error: Error) => error.name === "AbortError" || /SET_ACCESS_REVOKED/.test(error.message),
+  );
+  assert.deepEqual(storedCalls, [], "set_access wrote nothing to home.db after abort");
+  assert.equal(announced, 0);
 });

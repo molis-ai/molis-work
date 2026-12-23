@@ -1,31 +1,116 @@
-import { submittedOpening } from "./prologue-session-opening.js";
-import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { restoredSessionRecords } from "./prologue-restored-session.js";
-import type { PrologueMemoryUsage } from "./prologue-memory-usage.js";
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { submittedOpening } from "./prologue-session-index.js";
+import { isTerminalAgentPhase, type AgentRunView, freezeAgentRunView, type AgentCommandOutputRef, type AgentRunRef, type AgentSessionView, type AgentCommandOutput, type AgentWriteCheckNote } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "../errors.js";
-import type { AgentRunRef, AgentRunView, AgentSessionView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { type PrologueControlPort, type PrologueRestoredSession, type PrologueRuntimePort, type PrologueAdapterPorts, type PrologueModelConfiguration, type PrologueRunPort, type PrologueRunTiming, readResource, sameRef, type CommandEvent } from "./prologue-node-kit.js";
+import { sanitizeInternalIds, savedRunIds } from "./internal-ids.js";
+import { applyRunEvent, runStreamState, ACTIVITY_PREVIEW_CHARS, POST_TERMINAL_EVENTS, prologuePhaseOf, withRunFacts, type PrologueEvent, type PrologueStreamState } from "./prologue-stream.js";
+import type { PrologueMemoryUsage } from "./prologue-memory-values.js";
 import type { PrologueApprovalBridge } from "./prologue-approvals.js";
-import type { PrologueAdapterPorts, PrologueControlPort, PrologueModelConfiguration, PrologueRunPort, PrologueRunTiming, PrologueRuntimePort } from "./prologue-ports.js";
-import { observeRun, type RoundObserver, type RunObservationStart } from "./prologue-run-observation.js";
-import {
-  applyRunEvent,
-  classifyPrologueStopReason,
-  prologuePhaseOf,
-  withRunFacts,
-  type PrologueEvent,
-  type PrologueStreamState,
-} from "./prologue-stream.js";
+import { commandEndOf } from "./prologue-common.js";
+import { observeRun, type RoundObserver, type RunObservationStart } from "./prologue-effects.js";
+import { WORKSPACE_COMMAND_RECEIPT_KIND, type ExactRef, type Runtime } from "@prologue/sdk";
+import type { RunDeps } from "./prologue-node-port.js";
+import { readSdkRunEvents } from "./prologue-refusals.js";
+import { closeInterruptedPrologueStream, replaceActivity } from "./prologue-stream-helpers.js";
+
+/** Restore only immutable observations. SDK reads and active execution stay with their existing owners. */
+function restoredSessionRecords(restored: PrologueRestoredSession, readCall?: PrologueRuntimePort["unexecutedApprovalCall"]): { session: SessionRecord; records: RunRecord[] } {
+  const session: SessionRecord = { title: restored.title, owner: restored.owner, runs: [], ...(restored.continues ? { continues: restored.continues } : {}), ...(restored.forked_from ? { forked_from: restored.forked_from } : {}),
+    ...(restored.recovery ? { recovery: restored.recovery } : {}) };
+  const records: RunRecord[] = [];
+  for (const saved of restored.runs) {
+    const { state, phase, endedAt } = restorePrologueRun(saved, waiting => readCall?.(saved.ref, waiting), Boolean(saved.frozen.action_gateway || saved.frozen.action_tools?.length));
+    // Replayed records are immutable observations. A new Run continues the
+    // same SDK session; old control handles cannot be resurrected.
+    const unavailable = (): never => { throw agentErrors.capability_unavailable("Historical run has no active control handle", { key: "workbench.prologue.error.history-read-only" }); };
+    const control: PrologueControlPort = { state: phase === "reconcile-required" ? "reconcile-required" : "running",
+      stop: unavailable, pause: unavailable, resume: unavailable, steer: unavailable, subscribe: () => () => {} };
+    const view: AgentRunView = { ref: saved.ref, frozen: saved.frozen, started_at: saved.started_at, ended_at: endedAt,
+      phase, turns: [], activity: [], usage: state.usage, awaiting_input: [],
+      ...(saved.original_input ? { original_input: structuredClone(saved.original_input) } : {}),
+      ...(saved.memory_context?.class_restrictions ? { class_restrictions: structuredClone(saved.memory_context.class_restrictions), memory_scene: saved.memory_context.current_scene } : {}) };
+    records.push({ view, state, control, unsubscribe: () => {}, listeners: new Set(), timingReady: true,
+      ...(saved.memory_context ? { memory_context: saved.memory_context } : {}) });
+    session.runs.push(saved.ref);
+  }
+  return { session, records };
+}
+
+/** One interpretation of persisted progress for both the directory and full history. */
+export function restorePrologueRun(saved: PrologueRestoredSession["runs"][number], readCall?: Parameters<typeof closeInterruptedPrologueStream>[1], actions = false) {
+  const state = runStreamState(saved.frozen.model_context?.prompt_includes_cache ?? false, saved, saved.frozen);
+  state.turns.push({ turn_id: "user-1", kind: "user", text: saved.task, at: saved.started_at, sequence: 0 });
+  const isSubmitted = submittedOpening(saved.task_opening ?? saved.task);
+  let endedAt: string | null = null;
+  for (const event of saved.events ?? []) {
+    if (isSubmitted(event)) continue;
+    const atMs = (event as { atMs?: unknown }).atMs;
+    const at = typeof atMs === "number" && Number.isFinite(atMs) ? new Date(atMs).toISOString() : null;
+    applyRunEvent(state, event, at, readCall);
+    if (isTerminalAgentPhase(state.phase) && typeof atMs === "number") endedAt = at;
+  }
+  if (state.phase === "failed" && saved.stop_category === "model-idle") {
+    state.phase = "stopped";
+    state.stop_category = saved.stop_category;
+    state.stop_reason = tryUiText("workbench.assistant-stop.model-idle") ?? "MODEL_STREAM_IDLE";
+  }
+  if (saved.timing) {
+    const turns = new Map(saved.timing.turns.map(item => [item.turn_id, item.at]));
+    const activity = new Map(saved.timing.activity.map(item => [item.call_id, item.at]));
+    state.turns = state.turns.map(item => turns.has(item.turn_id) ? { ...item, at: turns.get(item.turn_id)! } : item);
+    state.activity = state.activity.map(item => activity.has(item.call_id) ? { ...item, at: activity.get(item.call_id)! } : item);
+    if (isTerminalAgentPhase(state.phase)) endedAt = saved.timing.ended_at;
+  }
+  for (const question of saved.original_questions ?? []) {
+    if (!state.awaiting_input.some(held => held.pending_id === question.pending_id)) state.awaiting_input.push({ ...question, sequence: state.next_sequence++ });
+  }
+  if (!saved.events || !isTerminalAgentPhase(state.phase)) {
+    closeInterruptedPrologueStream(state, readCall);
+    if (saved.terminal) {
+      // The run is sealed. Whether its effects still need checking comes from the original effect ledger.
+      state.phase = saved.stop_intent === "stopped" ? "stopped" : "failed";
+      state.stop_reason = saved.uncertain_effect
+        ? "The round ended with an incomplete record; its effects still need checking"
+        : saved.stop_intent === "stopped"
+        ? "Stopped; the service was interrupted as the round ended and the record is incomplete, nothing left to check"
+        : "The round ended when the service was interrupted; the record is incomplete, nothing left to check";
+      state.stop_category = saved.uncertain_effect ? "outcome-unknown" : saved.stop_intent === "stopped" ? "stopped" : "interrupted";
+    } else if (saved.parked && !saved.uncertain_effect) {
+      // Pure Q&A parked at a normal shutdown has no unverified external write, so it stays awaiting-input instead of reconcile-required (S2C-09).
+      state.phase = "awaiting-input";
+    } else {
+      state.phase = "reconcile-required";
+      state.stop_reason = "The round was interrupted before its event ledger was committed; its effects need checking";
+      state.stop_category = "outcome-unknown";
+    }
+  }
+  if (actions) {
+    const ids = savedRunIds(saved.events ?? [], saved.tool_refusals);
+    for (const turn of state.turns) {
+      if (turn.kind === "assistant" && turn.text) turn.text = sanitizeInternalIds(turn.text, ids, saved.task).text;
+    }
+  }
+  if (state.phase === "cancelled" && saved.stop_intent === "stopped") {
+    state.phase = "stopped";
+    state.stop_reason = saved.stop_reason ?? "Stopped";
+    // The Host's own stop saved its category with its reason (`watchRoundLifecycle`); a stop with neither is the person's.
+    state.stop_category = saved.stop_category ?? "stopped";
+  }
+  return { state, endedAt, phase: saved.uncertain_effect ? "reconcile-required" as const : state.phase };
+}
 
 export interface SessionRecord {
-  workspace: "required" | "none" | "business";
   title: string;
+  continues?: string;
+  forked_from?: { session: string; run?: string };
   runs: AgentRunRef[];
   owner: AgentSessionView["owner"];
   recovery?: AgentSessionView["recovery"];
 }
 
 export interface RunRecord {
-  memory_binding?: import("./prologue-run-memory.js").RunMemoryBinding;
+  memory_binding?: import("./prologue-memory.js").RunMemoryBinding;
   view: AgentRunView;
   state: PrologueStreamState;
   control: PrologueControlPort;
@@ -39,7 +124,9 @@ export interface RunRecord {
   observedEndAt?: string;
   /** Streamed text waiting to reach the listeners: deltas are handed on at most once per `STREAM_NOTIFY_MS`. */
   notifyTimer?: ReturnType<typeof setTimeout>;
-  /** Inline internal-ID sanitizer for live person-facing business replies (`D-61` / `D18`). */
+  /** Streamed text arrived while nobody listened: the view is built again when it is next read. */
+  stale?: boolean;
+  /** Inline internal-ID sanitizer for live person-facing replies of rounds that act through actions (`D-61` / `D18`). */
   sanitizeReply?: (text: string) => string;
   memory_context?: Pick<import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory, "consumer" | "usage"> & Partial<Pick<import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory, "class_restrictions" | "current_scene">>;
 }
@@ -48,10 +135,10 @@ export interface RunRecord {
  * How long a session nobody has read stays in memory once nothing in it is live. The runtime keeps the session's ledger, so
  * the next read restores it exactly as after a restart; a resident Host otherwise holds every round it ever followed.
  */
-export const IDLE_SESSION_MS = 5 * 60_000;
+const IDLE_SESSION_MS = 5 * 60_000;
 
-/** Streamed text reaches the listeners at most this often; any other change (a phase, a tool, a question) goes at once. */
-export const STREAM_NOTIFY_MS = 50;
+/** Streamed text reaches the listeners at most once a frame (60 FPS); any other change (a phase, a tool, a question) goes at once. */
+const STREAM_NOTIFY_MS = 16;
 
 /**
  * The adapter's sessions and runs as this process holds them: restored from the runtime, followed while live, published to
@@ -116,7 +203,7 @@ export class PrologueRunStore {
   async withQueuedInput<T>(sessionId: string, inputId: string, operation: "withdraw" | "resume", work: () => Promise<T>): Promise<T> {
     const key = JSON.stringify([sessionId, inputId]);
     const pending = this.#changingInputs.get(key) ?? { operation, count: 0 };
-    if (pending.operation !== operation) throw agentErrors.session_busy("正在处理这条回答，请核对后重试");
+    if (pending.operation !== operation) throw agentErrors.session_busy("Answer is already being processed", { key: "workbench.prologue.error.answer-busy" });
     pending.count++;
     this.#changingInputs.set(key, pending);
     try { return await work(); }
@@ -149,14 +236,20 @@ export class PrologueRunStore {
 
   requireSession(sessionId: string): SessionRecord {
     const record = this.#sessions.get(sessionId);
-    if (!record) throw agentErrors.session_unknown("找不到这条会话");
+    if (!record) throw agentErrors.session_unknown("Session not found", { key: "workbench.prologue.error.session-missing" });
     this.#touch(sessionId);
     return record;
   }
 
+  /** The run's published view as of now: one left stale by text streamed while nobody listened is built first. */
+  current(record: RunRecord): AgentRunView {
+    if (record.stale) this.publish(record.view.ref.run_id, false);
+    return record.view;
+  }
+
   requireRun(runId: string): RunRecord {
     const record = this.#runs.get(runId);
-    if (!record) throw agentErrors.run_unknown("找不到这次执行");
+    if (!record) throw agentErrors.run_unknown("Run not found", { key: "workbench.prologue.error.run-missing" });
     this.#touch(record.view.ref.session_id);
     return record;
   }
@@ -241,31 +334,24 @@ export class PrologueRunStore {
     const unsubscribeEvents = run.subscribe((event) => {
       if (isSubmitted(event)) return;
       const at = this.now().toISOString();
+      // Before the view: an event that changes nothing on screen (a supplement taken in, a settled question) is still something that happened.
+      if (!isTerminalAgentPhase(record.state.phase) || POST_TERMINAL_EVENTS.has(event.type)) {
+        try { observe?.event(event); } catch { /* A record that cannot be made never stops or slows the round it describes. */ }
+      }
       if (!applyRunEvent(record.state, event, at, waiting => this.#runtime.unexecutedApprovalCall?.(ref, waiting))) return;
       if (sanitize && record.state.turns.length > sanitizedTurns) {
         for (let i = sanitizedTurns; i < record.state.turns.length; i += 1) {
           const turn = record.state.turns[i]!;
-          if (turn.kind === "assistant" && turn.text) turn.text = sanitize(turn.text);
+          if (turn.kind === "assistant" && turn.text) record.state.turns[i] = { ...turn, text: sanitize(turn.text) };
         }
         sanitizedTurns = record.state.turns.length;
-      }
-      try { observe?.event(event); } catch { /* A record that cannot be made never stops or slows the round it describes. */ }
-      // A held ending reads as what was wrong with it; one that ended still only announcing says nothing was done.
-      if (event.type === "model-response-repair" && event.reason === "stop-held") {
-        const label = ports.stopHeld?.(ref.run_id), held = [...record.state.activity].reverse().find(item => item.call_id.startsWith("model-held-"));
-        if (label && held) Object.assign(held, label);
-      }
-      if (event.type === "completed" && ports.endedOnPromise?.(ref.run_id, ref.session_id)) {
-        record.state.ended_without_acting = true;
-        const sequence = record.state.next_sequence++;
-        record.state.activity.push({ call_id: `model-end-${sequence}`, name: "ended-on-promise", target: "续做后仍没有执行", state: "failed",
-          summary: "这一轮只说了接下来要做什么，续做一次后仍没有调用任何工具：什么都没有执行", at, sequence });
       }
       // An effect the Run is stopped on goes in front of the user before
       // anything else happens. Failing to mirror it must not look like the
       // effect was allowed, so the failure is recorded on the run instead.
       if (isAwaitingApproval(event)) void this.#mirror(ref, event);
       this.publish(ref.run_id, true, event.type === "text-delta" || event.type === "reasoning-delta");
+      if (event.type === "command-receipt" && typeof event.callId === "string") void this.#commandEnded(record, event.callId);
       if (event.type === "memory-context") void this.memoryUsage.record(record, this.requireSession(ref.session_id).owner).then(() => this.publish(ref.run_id));
       releaseIfSettled();
     });
@@ -290,6 +376,16 @@ export class PrologueRunStore {
     releaseIfSettled();
   }
 
+  /** How a command ended comes from its receipt, as a read of the round adds it: who follows the round hears it too. One that cannot be read stays unknown. */
+  async #commandEnded(record: RunRecord, call_id: string): Promise<void> {
+    const { session_id, run_id } = record.view.ref;
+    const receipt = await this.#runtime.readCommandOutput?.(session_id, { run_id, call_id }).catch(() => undefined);
+    const command = record.state.activity.find(item => item.call_id === call_id);
+    if (!receipt || !command) return;
+    replaceActivity(record.state.activity, command, { command_end: commandEndOf(receipt) });
+    this.publish(run_id);
+  }
+
   /**
    * Control owns pause/stop intent. A terminal event is published only after
    * Prologue has committed the session ledger. Never expose a terminal control
@@ -298,19 +394,25 @@ export class PrologueRunStore {
   publish(runId: string, stampTerminal = true, streamed = false): void {
     const record = this.#runs.get(runId);
     if (!record) return;
+    // Streamed text changes nothing but the answer being written: with nobody listening, the view waits for its next read.
+    if (streamed && record.listeners.size === 0) {
+      record.stale = true;
+      return;
+    }
+    record.stale = false;
     const controlPhase = prologuePhaseOf(record.control.state);
     const ledgerEnded = isTerminalAgentPhase(record.state.phase);
     if (isTerminalAgentPhase(controlPhase) || ledgerEnded) record.memory_binding?.close();
     const awaitingCommit = isTerminalAgentPhase(controlPhase) && !ledgerEnded;
     // The SDK marks a tripped guard as failed on its control before publishing its stopped ledger event.
     const phase = controlPhase === "running" || awaitingCommit || (record.state.phase === "stopped" && controlPhase === "failed") ? record.state.phase : controlPhase;
-    const stoppedReason = (record.state.phase === "stopped" && record.state.stop_reason) || record.control.stopReason;
+    const hostStop = record.control.hostStop;
+    const stoppedReason = (record.state.phase === "stopped" && record.state.stop_reason) || hostStop?.reason;
+    // For developers: the person reads the round's phase and `stop_category`, never these words.
     let stopReason = awaitingCommit
-      ? controlPhase === "stopped" || controlPhase === "cancelled"
-        ? "已请求停止，正在收尾并保存执行记录"
-        : "正在保存本轮执行记录"
+      ? controlPhase === "stopped" || controlPhase === "cancelled" ? "Stop requested; saving the execution record" : "Saving the execution record"
       // A round the runtime (a guardrail) or the Host stopped keeps the reason it gave; one the person stopped says so.
-      : phase === "stopped" ? stoppedReason || "已停止" : record.state.stop_reason;
+      : phase === "stopped" ? stoppedReason || "Stopped" : record.state.stop_reason;
     // "person" is the stop with no reason of its own; a runtime/Host stop keeps its reason. The page checks this code, never the words.
     // A run still being committed is not a stop yet: no code until the phase is actually stopped, so two reads of the same ended run
     // cannot differ only by a transient code.
@@ -324,20 +426,20 @@ export class PrologueRunStore {
         };
         record.timingCommit = Promise.resolve()
           .then(() => this.#runtime.saveRunTiming!(record.view.ref, timing, record.state.stop_category))
-          .catch(() => { record.timingError = "显示时间未能保存；执行结果已保存在运行时，重启后部分时间可能未知。"; })
+          .catch(() => { record.timingError = "Display timing was not saved; the result is in the runtime, some times may be unknown after a restart"; })
           .then(() => { record.timingReady = true; this.publish(runId); });
       }
     }
-    if (record.timingError) stopReason = [stopReason, record.timingError].filter(Boolean).join("；");
+    if (record.timingError) stopReason = [stopReason, record.timingError].filter(Boolean).join("; ");
     // The category comes with the stop: from the event that ended the round, from the runtime's own reason, or the person's stop.
     const stopCategory = awaitingCommit ? undefined
       : phase !== "stopped" ? record.state.stop_category
       : record.state.phase === "stopped" && record.state.stop_reason ? record.state.stop_category
-      : record.control.stopReason ? classifyPrologueStopReason(record.control.stopReason) ?? undefined
+      : hostStop ? hostStop.category
       : "stopped";
     // Display timing can finish later; execution facts and work authority follow the SDK ledger.
     const executionEnded = ledgerEnded;
-    record.view = withRunFacts(record.state, Boolean(executionEnded), {
+    record.view = freezeAgentRunView(withRunFacts(record.state, Boolean(executionEnded), {
       ...record.view,
       phase: phase === "starting" ? "running" : phase,
       turns: [...record.state.turns, ...(record.state.streaming === "" ? [] : [{
@@ -348,25 +450,16 @@ export class PrologueRunStore {
         sequence: record.state.streaming_sequence,
       }])],
       activity: [...record.state.activity],
-      command_outputs: record.state.command_calls.map(call_id => ({ call_id, run_id: runId })),
+      command_outputs: projectCommandOutputs(record.view.command_outputs, record.state.command_calls, runId),
       usage: record.state.usage,
       // read() resolves frozen questions through the original Pending owner.
-      awaiting_input: record.state.awaiting_input.map((question) => ({
-        pending_id: question.pending_id,
-        pending_revision: question.pending_revision,
-        sequence: question.sequence,
-        kind: question.kind,
-        prompt: question.why,
-        options: [],
-        allows_free_text: question.kind === "text",
-        ...(this.#runtime.readPendingQuestion ? { answerable: false, unavailable_code: "loading" as const } : {}),
-      })),
-      stop_reason: stopReason, stop_category: stopCategory, ...(record.state.ended_without_acting ? { ended_without_acting: true as const } : {}), stop_reason_code: phase === "stopped" ? (stoppedReason ? "host" : "person") : undefined,
+      awaiting_input: projectAwaitingInput(record.view.awaiting_input, record.state.awaiting_input, Boolean(this.#runtime.readPendingQuestion)),
+      stop_reason: stopReason, stop_category: stopCategory, stop_reason_code: phase === "stopped" ? (stoppedReason ? "host" : "person") : undefined,
       ...(stampTerminal && executionEnded && record.view.ended_at === null
         ? { ended_at: record.observedEndAt ?? this.now().toISOString() }
         : {}),
-    });
-    // Each listener gets its own copy; streamed text is gathered for `STREAM_NOTIFY_MS` so a long answer is not copied per delta.
+    }));
+    // Every listener gets the same frozen view; streamed text is gathered for `STREAM_NOTIFY_MS` so a long answer is built once a frame.
     if (record.listeners.size === 0) {
       clearNotifyTimer(record);
       return;
@@ -397,7 +490,7 @@ export class PrologueRunStore {
       if (record) {
         const rawDetail = `effect_id=${event.effectRef.id}: ${error instanceof Error ? error.message : String(error)}`;
         // R8 L5-16: keep only the same diagnostic excerpt as tool activity in prologue-stream.
-        const detail = rawDetail.slice(0, 16_384);
+        const detail = rawDetail.slice(0, ACTIVITY_PREVIEW_CHARS);
         record.state.activity.push({
           call_id: `approval-mirror-${event.pendingRef.id}`,
           sequence: record.state.next_sequence++,
@@ -416,6 +509,56 @@ export class PrologueRunStore {
   }
 }
 
+const EMPTY_COMMAND_OUTPUTS: AgentCommandOutputRef[] = [];
+
+Object.freeze(EMPTY_COMMAND_OUTPUTS);
+
+const EMPTY_AWAITING_INPUT: AgentRunView["awaiting_input"] = Object.freeze([]);
+
+function projectCommandOutputs(
+  previous: AgentCommandOutputRef[] | undefined,
+  calls: readonly string[],
+  runId: string,
+): AgentCommandOutputRef[] {
+  if (calls.length === 0) return EMPTY_COMMAND_OUTPUTS;
+  if (previous && previous.length === calls.length
+    && previous.every((entry, index) => entry.call_id === calls[index] && entry.run_id === runId)) {
+    return previous;
+  }
+  return calls.map(call_id => ({ call_id, run_id: runId }));
+}
+
+function projectAwaitingInput(
+  previous: AgentRunView["awaiting_input"],
+  questions: PrologueStreamState["awaiting_input"],
+  loading: boolean,
+): AgentRunView["awaiting_input"] {
+  if (questions.length === 0) return EMPTY_AWAITING_INPUT;
+  if (previous.length === questions.length && previous.every((entry, index) => {
+    const question = questions[index]!;
+    return entry.pending_id === question.pending_id
+      && entry.pending_revision === question.pending_revision
+      && entry.sequence === question.sequence
+      && entry.kind === question.kind
+      && entry.prompt === question.why
+      && entry.allows_free_text === (question.kind === "text")
+      && (loading ? entry.answerable === false && entry.unavailable_code === "loading"
+        : entry.answerable === undefined && entry.unavailable_code === undefined);
+  })) {
+    return previous;
+  }
+  return questions.map((question) => ({
+    pending_id: question.pending_id,
+    pending_revision: question.pending_revision,
+    sequence: question.sequence,
+    kind: question.kind,
+    prompt: question.why,
+    options: [],
+    allows_free_text: question.kind === "text",
+    ...(loading ? { answerable: false, unavailable_code: "loading" as const } : {}),
+  }));
+}
+
 /** Cancel any pending coalesced delta notification timer for `record`. */
 export function clearNotifyTimer(record: RunRecord): void {
   if (record.notifyTimer !== undefined) {
@@ -424,11 +567,9 @@ export function clearNotifyTimer(record: RunRecord): void {
   }
 }
 
-/** Every listener reads the same published view, each in a copy of its own. */
+/** Every listener reads the same published view: it is frozen, so none can change what another sees. */
 function notify(record: RunRecord): void {
-  if (record.listeners.size === 0) return;
-  const snapshot = structuredClone(record.view), only = record.listeners.size === 1;
-  for (const listener of [...record.listeners]) listener(only ? snapshot : structuredClone(snapshot));
+  for (const listener of [...record.listeners]) listener(record.view);
 }
 
 /** The open catch-all branch in `PrologueEvent` means narrowing needs a real guard. */
@@ -440,4 +581,45 @@ function isAwaitingApproval(event: PrologueEvent): event is AwaitingApproval {
   return typeof candidate.why === "string"
     && typeof candidate.pendingRef?.id === "string"
     && typeof candidate.effectRef?.id === "string";
+}
+
+interface CommandReceiptMatch { event: CommandEvent; root: ExactRef<"authorized-root">; check?: AgentWriteCheckNote }
+
+/** Resolve the requested receipt identities in one pass through the original round. */
+export async function matchCommandReceipts({ runtime, index, state }: Pick<RunDeps, "runtime" | "index" | "state">, sessionId: string, runId: string, ids: Set<string>) {
+  const saved = await index.read(sessionId);
+  if (!saved) throw new Error("Session execution index is unavailable");
+  const attempts = saved.attempts.filter(entry => entry.run_id === runId && entry.root_ref);
+  const attempt = attempts[0];
+  if (attempts.length !== 1 || !attempt?.root_ref) throw new Error("Run has no unique execution root");
+  const session = await runtime.sessions.open(saved.ref);
+  if (!session) throw new Error("The SDK session is unreadable");
+  const terminalRuns = await session.terminalRuns();
+  const isTerminal = terminalRuns.some(run => run.id === runId);
+  const cached = isTerminal ? undefined : state.commandEvents?.get(runId);
+  const events = cached?.length ? cached : await readSdkRunEvents(session, runId, terminalRuns);
+  const checks = new Map(Object.values(attempt.write_checks ?? {}).filter(note => note.write_call_id !== undefined).map(note => [`${note.write_call_id}:diagnostics`, note]));
+  const found = new Map<string, CommandReceiptMatch | null>();
+  for (const event of events) {
+    if (event.type !== "command-receipt" || !ids.has(event.callId)) continue;
+    found.set(event.callId, found.has(event.callId) ? null : { event, root: attempt.root_ref, check: checks.get(event.callId) });
+  }
+  return found;
+}
+
+/** A single read and a batch verify exactly the same resource, authorized root, command and effect. */
+export async function readCommandReceipt(runtime: Runtime, runId: string, { event, root, check }: CommandReceiptMatch): Promise<AgentCommandOutput> {
+  const record = await readResource(runtime, event.receiptRef);
+  const receipt = record.receipt;
+  if (record.kind !== WORKSPACE_COMMAND_RECEIPT_KIND || record.version !== 1 || !sameRef(record.rootRef, root)
+    || typeof record.executable !== "string" || !Array.isArray(record.argv) || !record.argv.every((arg: unknown) => typeof arg === "string")
+    || !receipt || receipt.commandId !== event.commandId || !sameRef(receipt.effectRef, event.effectRef)
+    || typeof receipt.stdout !== "string" || typeof receipt.stderr !== "string" || typeof receipt.truncated !== "boolean"
+    || typeof receipt.timedOut !== "boolean" || typeof receipt.cancelled !== "boolean"
+    || receipt.exitCode !== undefined && !Number.isInteger(receipt.exitCode)
+    || receipt.stopReason !== undefined && !["cancelled", "timed-out"].includes(receipt.stopReason)) throw new Error("Command receipt does not match the run");
+  return { ref: { run_id: runId, call_id: event.callId }, command: [record.executable, ...record.argv.map((arg: string) => JSON.stringify(arg))].join(" "),
+    exit_code: receipt.exitCode ?? null, stdout: receipt.stdout, stderr: receipt.stderr, truncated: receipt.truncated,
+    timed_out: receipt.timedOut, cancelled: receipt.cancelled, ...(receipt.stopReason ? { stop_reason: receipt.stopReason } : {}),
+    ...(check ? { after_write_check: { checker_id: check.checker_id, display_name: check.display_name, version: check.version } } : {}) };
 }

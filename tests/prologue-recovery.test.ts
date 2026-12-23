@@ -7,7 +7,8 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { createPrologueNodeAdapter, PrologueAgentAdapter, type PrologueRuntimePort, type PrologueEvent, type PrologueRunTiming } from "@molis-ai/molis-work-service-agent-host";
+import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
+import { PrologueAgentAdapter, type PrologueRuntimePort, type PrologueEvent, type PrologueRunTiming } from "@molis-ai/molis-work-service-agent-host/testing";
 import type { AgentRunRef, AgentSessionRef, AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { startModelStandIn } from "./fixtures/model-stand-in.ts";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
@@ -42,7 +43,7 @@ test("BL-100: packed SDK crash prefix closes the original pending call, not the 
     const adapter = await createPrologueNodeAdapter({ permissions, app: ${JSON.stringify(app)}, storageRoot: root + '/runtime', reviewQueue: new AgentReviewQueue({ permissions }),
       modelConfiguration: async () => ({ protocol: 'openai-compatible', endpoint: ${JSON.stringify(endpoint)}, model: 'stand-in', credential_ref: 'fixture' }), resolveCredential: () => 'stand-in-key' });
     const owner = ${JSON.stringify(owner)}, directory = { canonical_path: root, realpath_verified: true };
-    const session = await adapter.createSession({ ...owner, directory, title: 'Pending prefix' });
+    const session = await adapter.createSession({ ...owner, title: 'Pending prefix' });
     const handle = await adapter.start({ ...owner, session, directory, task: 'Read then change report.txt.', role_id: 'writer',
       role: { role_id: 'writer', execution: 'text-edit', host_tools: ['read-file', 'write'], prompts: [] } });
     await new Promise((resolve, reject) => { adapter.observe(handle.ref, view => {
@@ -85,14 +86,14 @@ test("BL-100: packed SDK crash prefix closes the original pending call, not the 
       .find((item: { kind: string; state: string }) => item.kind === "effect-approval" && item.state === "open");
     assert.ok(pending?.effectRef); assert.equal(pending.origin?.toolCall, "approval-edit");
     assert.notEqual(pending.effectRef.id, "approval-edit", "the effect id is not the tool call id");
-    await sdk.effects.pendings.answer(pending.ref, { kind: "effect-approval", answer: "allow" }, await sdk.readClock());
+    await sdk.effects.answer(pending.ref, { kind: "effect-approval", answer: "allow" });
     assert.equal(sdk.effects.get(pending.effectRef)?.state, "authorized");
   } finally { await sdk.shutdown(); }
   adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app, storageRoot: answeredRoot,
     modelConfiguration: async () => { throw new Error("answered history must not request a model"); } });
   const answered = (await adapter.readSession(saved.session)).latest_run!;
   assert.deepEqual(answered.activity.map(item => [item.call_id, item.state]), [["read-source", "completed"], ["approval-edit", "unknown"], ["later-read", "unknown"]]);
-  assert.ok(answered.activity.every(item => !item.summary.includes("没有执行")));
+  assert.ok(answered.activity.every(item => !item.summary.includes("ended-awaiting-approval")));
   await adapter.close(); adapter = undefined;
   const make = () => createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app, storageRoot: join(root, "runtime"),
     modelConfiguration: async () => { throw new Error("recovery must not request a model"); } });
@@ -102,8 +103,9 @@ test("BL-100: packed SDK crash prefix closes the original pending call, not the 
     const view = (await adapter.readSession(saved.session)).latest_run!;
     assert.deepEqual(view.ref, saved.ref);
     assert.deepEqual(view.activity.map(item => [item.call_id, item.state]), [["read-source", "completed"], ["approval-edit", "failed"], ["later-read", "unknown"]]);
-    assert.match(view.activity[1]!.summary, /等待批准时这一轮结束，没有执行/u);
-    assert.doesNotMatch(view.activity[2]!.summary, /没有执行/u);
+    assert.equal(view.activity[1]!.ended_by, "round-ended", "the round ended while it waited for approval: it never ran");
+    assert.match(view.activity[1]!.summary, / · ended-awaiting-approval$/u);
+    assert.doesNotMatch(view.activity[2]!.summary, /ended-awaiting-approval/u);
     assert.equal(await readFile(join(root, "report.txt"), "utf8"), "ORIGINAL\n");
     assert.equal(requests, 2, "cold history is observation; no new model or tool dispatch");
     await adapter.close(); adapter = undefined;
@@ -124,7 +126,7 @@ for (const result of ["saved", "failed"] as const) {
     };
     const adapter = new PrologueAgentAdapter({ runtime, modelConfiguration: async () => model });
     const directory = { canonical_path: "/tmp/steer", realpath_verified: true };
-    const session = await adapter.createSession({ ...owner, actor_id: "user", title: "steer", directory });
+    const session = await adapter.createSession({ ...owner, actor_id: "user", title: "steer" });
     const handle = await adapter.start({ ...owner, actor_id: "user", session, directory, task: "read", role_id: "reader",
       role: { role_id: "reader", execution: "read-only", host_tools: [], prompts: [] } });
     let accepted = false;
@@ -146,7 +148,7 @@ test("packed SDK: failed terminal ledger and frozen ownership survive restart wi
   let adapter = await make();
   try {
     const directory = { canonical_path: root, realpath_verified: true };
-    const session = await adapter.createSession({ ...owner, actor_id: "local-user", title: "保留失败与草稿", directory });
+    const session = await adapter.createSession({ ...owner, actor_id: "local-user", title: "保留失败与草稿" });
     const request: AgentStartRequest = { ...owner, actor_id: "local-user", session, directory, task: "记住需求，不要把失败当成完成", role_id: "reader",
       role: { role_id: "reader", execution: "read-only", host_tools: [], prompts: [resolvedPrompt("base", "Report evidence, never invent success.", { layer: "base" })] } };
     const handle = await adapter.start(request);
@@ -177,7 +179,7 @@ test("packed SDK: failed terminal ledger and frozen ownership survive restart wi
     assert.equal(restored.latest_run?.ended_at, before.ended_at);
     assert.deepEqual(restored.latest_run?.turns, before.turns);
     assert.deepEqual(restored.latest_run?.activity, before.activity);
-    await assert.rejects(adapter.control(handle.ref, { kind: "resume" }), /历史执行没有活动控制句柄/);
+    await assert.rejects(adapter.control(handle.ref, { kind: "resume" }), { code: "agent.capability_unavailable", text_key: "workbench.prologue.error.history-read-only" });
     const next = await adapter.start({ ...request, task: "这是明确的新一轮" });
     assert.notEqual(next.ref.run_id, handle.ref.run_id);
     assert.equal(next.ref.session_id, session.session_id);
@@ -185,7 +187,7 @@ test("packed SDK: failed terminal ledger and frozen ownership survive restart wi
     // A delayed stop aimed at an older run must not overwrite the newer run's
     // persisted start index with the old control closure's captured snapshot.
     // This older handle was restored and correctly refuses control.
-    await assert.rejects(adapter.control(handle.ref, { kind: "stop" }), /历史执行没有活动控制句柄/);
+    await assert.rejects(adapter.control(handle.ref, { kind: "stop" }), { code: "agent.capability_unavailable", text_key: "workbench.prologue.error.history-read-only" });
   } finally { await adapter.close(); await rm(root, { recursive: true, force: true }); }
 });
 
@@ -195,7 +197,7 @@ test("RC-08: the recovery report lists the supplements waiting in the session fo
     storageRoot: join(root, "runtime"), modelConfiguration: async () => model, resolveCredential: () => "fixture-not-a-real-provider-key" });
   try {
     const directory = { canonical_path: root, realpath_verified: true };
-    const session = await adapter.createSession({ ...owner, actor_id: "local-user", title: "排着的补充", directory });
+    const session = await adapter.createSession({ ...owner, actor_id: "local-user", title: "排着的补充" });
     assert.deepEqual((await adapter.recovery!.inspect(session)).inputs, [], "nothing waits yet: empty is empty");
     const handle = await adapter.start({ ...owner, actor_id: "local-user", session, directory, task: "看看测试", role_id: "reader",
       role: { role_id: "reader", execution: "read-only", host_tools: [], prompts: [] } });
@@ -218,7 +220,7 @@ test("RC-08: the recovery report lists the supplements waiting in the session fo
     assert.ok(Number.isSafeInteger(noteAt) && noteAt! >= noteBefore && noteAt! <= noteAfter);
     assert.deepEqual(inputs, [
       { input_id: person.input_id, text: "下一轮顺便看注册接口", source: "person", key: "send.r1", accepted_at_ms: personAt },
-      { input_id: note.input_id, text: "计划已调整", source: "host", accepted_at_ms: noteAt },
+      { input_id: note.input_id, text: "", source: "host", accepted_at_ms: noteAt },
     ]);
   } finally { await adapter.close(); await rm(root, { recursive: true, force: true }); }
 });
@@ -236,7 +238,7 @@ test("RC-09: the next round takes what waits in the session, shows it with its r
   });
   try {
     const directory = { canonical_path: root, realpath_verified: true };
-    const session = await adapter.createSession({ ...owner, actor_id: "local-user", title: "带上排着的补充", directory });
+    const session = await adapter.createSession({ ...owner, actor_id: "local-user", title: "带上排着的补充" });
     const round = (task: string) => adapter.start({ ...owner, actor_id: "local-user", session, directory, task, role_id: "reader", queued: "carry",
       role: { role_id: "reader", execution: "read-only", host_tools: [], prompts: [] } });
     const first = await round("看看测试");
@@ -270,7 +272,7 @@ test("incomplete SDK recovery remains readable but refuses a blind restart or st
   const runtime: PrologueRuntimePort = {
     sessions: { create: async () => { throw new Error("not used"); }, restore: async () => ({ title: "中断", owner,
       recovery: { required: true, reason: "结果未知，需要核对" }, runs: [{ ref, task: "原始要求", started_at: "2026-09-20T00:00:00Z",
-        frozen: { role_id: "builder", execution: "workspace-write", model_id: "m", prompts: [], skills: [], mcp_tools: [], host_tools: [], text_materials: [], budget: null,
+        frozen: { role_id: "builder", execution: "operate", model_id: "m", prompts: [], skills: [], mcp_tools: [], host_tools: [], text_materials: [], budget: null,
           directory: { canonical_path: "/tmp/original", realpath_verified: true } } }] }),
       queued: async () => [{ input_id: "input-1", text: "顺便看注册接口", source: "person" }] },
     startAgentRun: async () => { starts++; throw new Error("must not start"); }, shutdown: async () => {},
@@ -283,14 +285,14 @@ test("incomplete SDK recovery remains readable but refuses a blind restart or st
   assert.deepEqual(first.queued_inputs?.map(input => input.text), ["顺便看注册接口"], "RC-18: a round stopped for checking is not live; what waits shows beside 核对并继续");
   assert.equal(first.latest_run?.ended_at, null);
   assert.equal(first.latest_run?.turns[0]?.text, "原始要求");
-  await assert.rejects(adapter.start({ session } as AgentStartRequest), /结果未知/);
-  await assert.rejects(adapter.control(ref, { kind: "stop" }), /历史执行没有活动控制句柄/);
+  await assert.rejects(adapter.start({ session } as AgentStartRequest), { code: "agent.session_busy", text_key: "workbench.prologue.error.session-recovery" });
+  await assert.rejects(adapter.control(ref, { kind: "stop" }), { code: "agent.capability_unavailable", text_key: "workbench.prologue.error.history-read-only" });
   assert.equal(starts, 0);
 });
 
 test("durable interrupted prefix retains content, settled tools and one closed question without claiming a live stream", async () => {
   const ref = { run_id: "prefix-run", session_id: "prefix-session" };
-  const frozen = { role_id: "builder", execution: "workspace-write" as const, model_id: "m", prompts: [], skills: [], mcp_tools: [], host_tools: [], text_materials: [], budget: null, directory: { canonical_path: "/tmp/original", realpath_verified: true } };
+  const frozen = { role_id: "builder", execution: "operate" as const, model_id: "m", prompts: [], skills: [], mcp_tools: [], host_tools: [], text_materials: [], budget: null, directory: { canonical_path: "/tmp/original", realpath_verified: true } };
   const prefix: PrologueEvent[] = [
     { type: "prompt", role: "user", text: "原要求" },
     { type: "text-delta", text: "读取文件后再问你。" },
@@ -325,8 +327,9 @@ test("durable interrupted prefix retains content, settled tools and one closed q
       assert.equal(view?.awaiting_input.length, 1);
       assert.equal(view?.awaiting_input[0]?.answerable, false);
       assert.equal(view!.usage.unavailable_reason, "interrupted");
-      if (closed) assert.match(view!.turns.at(-1)!.text, /已保存的正文/);
-      await assert.rejects(adapter.control(ref, { kind: "resume" }), /历史执行没有活动控制句柄/);
+      // The recovered notice is a Host notice the page words from `common.agent.recovered.*` (decision 97): the view keeps its facts, not text.
+      if (closed) assert.deepEqual([view!.turns.at(-1)!.notice, view!.turns.at(-1)!.text, view!.turns.at(-1)!.recovered], ["recovered", "", { operations: [] }]);
+      await assert.rejects(adapter.control(ref, { kind: "resume" }), { code: "agent.capability_unavailable", text_key: "workbench.prologue.error.history-read-only" });
     } finally { await adapter.close(); }
   }
 });
@@ -346,26 +349,14 @@ test("replay maps user stop intent only after an actual SDK cancellation, never 
     const adapter = new PrologueAgentAdapter({ runtime, modelConfiguration: async () => model });
     const view = await adapter.readSession({ session_id: ref.session_id, runtime_id: "prologue" });
     assert.equal(view.latest_run?.phase, terminal === "cancelled" ? "stopped" : terminal === "unknown" ? "reconcile-required" : terminal);
-    if (terminal === "cancelled") assert.equal(view.latest_run?.stop_reason, "已停止");
+    if (terminal === "cancelled") {
+      // The person's own stop: the page reads the category, and the developer words only say so.
+      assert.equal(view.latest_run?.stop_category, "stopped");
+      assert.equal(view.latest_run?.stop_reason, "Stopped");
+    }
   }
 });
 
-
-test("a replayed round keeps the step list it last had", async () => {
-  const ref = { run_id: "todo-run", session_id: "todo-session" };
-  const runtime: PrologueRuntimePort = {
-    sessions: { create: async () => { throw new Error("unused"); }, restore: async () => ({ title: "步骤", owner, runs: [{
-      ref, task: "排序待办", started_at: "2026-09-30T00:00:00Z",
-      frozen: { role_id: "reader", execution: "read-only", model_id: "m", prompts: [], skills: [], mcp_tools: [], host_tools: [], text_materials: [], budget: null, directory: { canonical_path: "/tmp/original", realpath_verified: true } },
-      events: [{ type: "todo-changed", items: [{ id: "a", text: "读取", state: "pending" }] } as never,
-        { type: "todo-changed", items: [{ id: "a", text: "读取", state: "done" }, { id: "b", text: "排序", state: "pending" }] } as never, { type: "text-delta", text: "好" }, { type: "completed" }],
-    }] }) },
-    startAgentRun: async () => { throw new Error("no replay execution"); }, shutdown: async () => {},
-  };
-  const adapter = new PrologueAgentAdapter({ runtime, modelConfiguration: async () => model });
-  const view = await adapter.readSession({ session_id: ref.session_id, runtime_id: "prologue" });
-  assert.deepEqual(view.latest_run?.todo, [{ id: "a", text: "读取", state: "done" }, { id: "b", text: "排序", state: "pending" }]);
-});
 
 test("packed SDK: a late stop on an ended live handle preserves later attempts across restart", { timeout: 30_000 }, async () => {
   const root = await mkdtemp(join(tmpdir(), "molis-sdk-late-stop-"));
@@ -373,7 +364,7 @@ test("packed SDK: a late stop on an ended live handle preserves later attempts a
   let adapter = await make();
   try {
     const directory = { canonical_path: root, realpath_verified: true };
-    const session = await adapter.createSession({ ...owner, actor_id: "user", title: "迟到停止", directory });
+    const session = await adapter.createSession({ ...owner, actor_id: "user", title: "迟到停止" });
     const request: AgentStartRequest = { ...owner, actor_id: "user", session, directory, task: "保留每次失败", role_id: "reader", role: { role_id: "reader", execution: "read-only", host_tools: [], prompts: [] } };
     const settle = (ref: { run_id: string; session_id: string }) => new Promise<void>((resolve, reject) => {
       const timeout = setTimeout(() => reject(new Error("run did not end")), 10_000);
@@ -445,7 +436,7 @@ for (const persistence of ["delayed", "failed"] as const) {
     let clock = Date.parse("2026-09-20T00:00:00Z");
     const adapter = new PrologueAgentAdapter({ runtime, modelConfiguration: async () => model, now: () => new Date(clock += 1000) });
     const directory = { canonical_path: "/tmp/timing", realpath_verified: true };
-    const session = await adapter.createSession({ ...owner, actor_id: "user", title: "timing", directory });
+    const session = await adapter.createSession({ ...owner, actor_id: "user", title: "timing" });
     const handle = await adapter.start({ ...owner, actor_id: "user", session, directory, task: "read the actual result", role_id: "reader",
       role: { role_id: "reader", execution: "read-only", host_tools: [], prompts: [] } });
     frozenView = handle.frozen;
@@ -473,7 +464,7 @@ for (const persistence of ["delayed", "failed"] as const) {
     assert.equal(final.turns[1]?.at, holding.turns[1]?.at);
     assert.deepEqual(timing?.turns, final.turns.map(({ turn_id, at }) => ({ turn_id, at })));
     if (persistence === "failed") {
-      assert.match(final.stop_reason!, /显示时间未能保存/);
+      assert.match(final.stop_reason!, /Display timing was not saved/);
       assert.doesNotMatch(final.stop_reason!, /private storage/);
     }
     await adapter.close();
@@ -501,7 +492,7 @@ for (const checkpointSource of ["prototype getter", "replaced own property"] as 
       busy: received => { assert.deepEqual(received, session); return false; },
       list: async () => [], prepareRewind: async () => { throw new Error("unused"); },
     };
-    const frozen = { role_id: "builder", execution: "workspace-write" as const, model_id: "m", prompts: [], skills: [], mcp_tools: [], host_tools: [], text_materials: [], budget: null, directory: { canonical_path: "/tmp/original", realpath_verified: true } };
+    const frozen = { role_id: "builder", execution: "operate" as const, model_id: "m", prompts: [], skills: [], mcp_tools: [], host_tools: [], text_materials: [], budget: null, directory: { canonical_path: "/tmp/original", realpath_verified: true } };
     const report = { session_id: ref.session_id, blockers: [], runs: [{ run_id: ref.run_id, version: 1, live: false, waiting: 0, can_close: true, blockers: [], operations: [] }] };
     const runtime: PrologueRuntimePort = {
       recovery: { inspect: async () => closed ? { ...report, runs: [] } : report, close: async (received, id, version) => {
@@ -549,7 +540,7 @@ test("R38-RECOVERY-LIVE-03: closing an inspected interruption refreshes the same
   let release!: () => void, entered!: () => void;
   const held = new Promise<void>(resolve => { release = resolve; });
   const atClose = new Promise<void>(resolve => { entered = resolve; });
-  const frozen = { role_id: "builder", execution: "workspace-write" as const, model_id: "m", prompts: [], skills: [], mcp_tools: [], host_tools: [], text_materials: [], budget: null, directory: { canonical_path: "/tmp/original", realpath_verified: true } };
+  const frozen = { role_id: "builder", execution: "operate" as const, model_id: "m", prompts: [], skills: [], mcp_tools: [], host_tools: [], text_materials: [], budget: null, directory: { canonical_path: "/tmp/original", realpath_verified: true } };
   const report = { session_id: ref.session_id, blockers: [], runs: [{ run_id: ref.run_id, version: 1, live: false, waiting: 0, can_close: true, blockers: [], operations: [] }] };
   const runtime: PrologueRuntimePort = {
     readPendingQuestion: async () => ({ pending_id: "question", pending_revision: 1, kind: "text", prompt: "是否执行测试？", options: [], allows_free_text: true, answerable: false, unavailable_reason: "原执行者已离线" }),
@@ -571,17 +562,18 @@ test("R38-RECOVERY-LIVE-03: closing an inspected interruption refreshes the same
     assert.equal((await adapter.readSession(session)).latest_run?.phase, "reconcile-required");
     assert.equal((await adapter.read(ref)).awaiting_input[0]?.answerable, false);
     assert.equal((await adapter.read(ref)).awaiting_input[0]?.prompt, "是否执行测试？");
-    await assert.rejects(adapter.recovery!.close(session, "another-run", 1), /不属于/);
+    await assert.rejects(adapter.recovery!.close(session, "another-run", 1), { code: "agent.run_unknown", text_key: "workbench.agent-host.error.round-wrong-session" });
     const closing = adapter.recovery!.close(session, ref.run_id, 1);
     await atClose;
-    await assert.rejects(adapter.recovery!.close(session, ref.run_id, 1), /仍在执行/);
-    await assert.rejects(adapter.start({ session } as AgentStartRequest), /需要核对/);
+    await assert.rejects(adapter.recovery!.close(session, ref.run_id, 1), { code: "agent.session_busy", text_key: "workbench.agent-host.error.round-still-busy" });
+    await assert.rejects(adapter.start({ session } as AgentStartRequest), { code: "agent.session_busy", text_key: "workbench.prologue.error.session-recovery" });
     release(); await closing;
     const view = await adapter.readSession(session);
     assert.equal(view.recovery, undefined);
     assert.equal(view.latest_run?.phase, "failed");
     assert.equal(view.latest_run?.turns[0]?.text, "原要求");
-    assert.match(view.latest_run!.turns[1]!.text, /已执行：修改 cart.mjs/);
+    // The settled operation stays a fact on the notice, worded by the page (decision 97), not Chinese the Host wrote.
+    assert.deepEqual([view.latest_run!.turns[1]!.notice, view.latest_run!.turns[1]!.text, view.latest_run!.turns[1]!.recovered], ["recovered", "", { operations: [{ summary: "修改 cart.mjs", outcome: "completed" }] }]);
     assert.equal(view.latest_run!.turns[1]!.kind, "notice");
     assert.equal(view.latest_run!.usage.unavailable_reason, "interrupted");
     assert.equal(view.latest_run?.ended_at, null, "恢复时刻不能冒充原执行结束时刻");
@@ -617,8 +609,8 @@ for (const restorable of [true, false]) {
       }, shutdown: async () => { shutdown++; },
     };
     const adapter = new PrologueAgentAdapter({ runtime, modelConfiguration: async () => model });
-    const first = await adapter.createSession({ ...owner, actor_id: "user", title: "first", directory: storeDirectory });
-    const second = await adapter.createSession({ ...owner, actor_id: "user", title: "second", directory: storeDirectory });
+    const first = await adapter.createSession({ ...owner, actor_id: "user", title: "first" });
+    const second = await adapter.createSession({ ...owner, actor_id: "user", title: "second" });
     const starting = adapter.start(storeStartRequest(first));
     try {
       await entered.promise;
@@ -685,8 +677,8 @@ for (const operation of ["recovery", "checkpoint"] as const) {
       startAgentRun: async () => { starts++; throw new Error("held operation must exclude start"); }, shutdown: async () => {},
     };
     const adapter = new PrologueAgentAdapter({ runtime, modelConfiguration: async () => model });
-    const first = await adapter.createSession({ ...owner, actor_id: "user", title: "session-1", directory: storeDirectory });
-    const second = await adapter.createSession({ ...owner, actor_id: "user", title: "session-2", directory: storeDirectory });
+    const first = await adapter.createSession({ ...owner, actor_id: "user", title: "session-1" });
+    const second = await adapter.createSession({ ...owner, actor_id: "user", title: "session-2" });
     const invoke = (session: AgentStartRequest["session"]) => operation === "recovery"
       ? adapter.recovery!.close(session, `child-${session.session_id}`, 1) : adapter.checkpoints!.prepareRewind(session, "checkpoint");
     const pending = invoke(first);

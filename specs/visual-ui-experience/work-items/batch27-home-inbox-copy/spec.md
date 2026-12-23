@@ -47,4 +47,4 @@ Inbox 在列表最上面放「整理材料到 Pages」，全空时容易读成�
 
 隔离 Chrome 在改前复现首页的摘要、起步说明和口号，以及 Inbox 在标题旁或列表前的文稿入口。改后探针按 BHI-01～04 覆盖三档宽度、中英文和明暗主题。首页切换日期、回到今天不发读取，首次读取和显式重试各一条请求。Inbox 空态无文稿请求，显式开对话框一次 GET、零生成，Tab 越过折叠历史后可按 Enter 打开，浏览器无障碍树中的对话框名称与可见标题一致，Esc 回入口。按钮中文 153px、英文 226px，贴列表起边，桌面高 32px，390px 高 44px。实测从仅有历史的 Inbox 打开同一份已编辑文稿，不增加模型调用。保留原先的失败隐私、重试幂等、未提交草稿与已处理状态断言。
 
-最终头还需统一跑 `tests/home-events.e2e.test.ts`、`tests/project-home-start.e2e.test.ts` 全文件（第 15 批删去了其中旧首页的 BHI-01 用例与 `tests/home-flow.test.ts`）、`tests/inbox-current.e2e.test.ts` 与 [Workbench](../../../../apps/workbench/README.md#开发要求)、[Inbox](../../../../plugins/native/inbox/README.md#开发要求) 的适用必跑项，对照 origin/main 统一测页面资源，再随整批走 Full。单独断开旧文稿来源、真实账号、原生壳与读屏实听未实操。本人验收待进行。
+最终头还需统一跑 `tests/home-events.e2e.test.ts`、`tests/project-home-start.e2e.test.ts` 全文件（第 15 批删去了其中旧首页的 BHI-01 用例与 `tests/home-flow.test.ts`）、`tests/inbox-current.e2e.test.ts` 与 [Workbench](../../../../apps/workbench/README.md#development-requirements)、[Inbox](../../../../plugins/native/inbox/README.md#development-requirements) 的适用必跑项，对照 origin/main 统一测页面资源，再随整批走 Full。单独断开旧文稿来源、真实账号、原生壳与读屏实听未实操。本人验收待进行。

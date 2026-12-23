@@ -1,70 +1,68 @@
-# 私人工作上下文
+# Private work context
 
-保存 Runtime 项目绑定语义：一个 Runtime 工作入口或工作目录属于哪个项目，使外部 Runtime 能在正确项目中继续。
+Stores the Runtime project binding semantics: which project a Runtime work entry or working folder belongs to, so that an external Runtime can continue in the right project.
 
-包名：`@molis-ai/molis-work-module-private-work-context`。工作区内部包，通过仓库构建和 Host 装配使用。
+Package name: `@molis-ai/molis-work-module-private-work-context`. It is an internal workspace package, used through the repository build and Host assembly.
 
-Sessions 插件已下线（SC-4）：Session 身份、消息、内容引用、交接与会话目录的实现都已删除，本包只剩 Runtime 项目绑定。Sessions 重做见 `specs/BACKLOG.md` 的 BL-177。
+The Sessions plugin has been taken offline (SC-4): the implementations of Session identity, messages, content references, handoff and the session directory are all deleted, and this package keeps only the Runtime project binding. For the Sessions rebuild see BL-177 in `specs/BACKLOG.md`.
 
-## 一次典型调用
+## A typical call
 
-Host 在项目编目处调用 `createRuntimeContextModule`，在同一数据库连接里装配绑定、创建并绑定、拒绝建议与清理服务；跨模块关联交给 Context Ledger，本包不另建关系表。
+At the project catalog, the Host calls `createRuntimeContextModule`, which assembles the binding, create-and-bind, refused-suggestion and cleanup services on the same database connection. Cross-module relations are handed to the Context Ledger, and this package builds no relation table of its own.
 
-## 从哪里读代码
+## Where to read the code
 
-公开入口是 [src/index.ts](src/index.ts)。生产调用使用包名或 package.json 声明的子路径；下列链接用于定位实现，不是深层导入示例。
+The public entry is [src/index.ts](src/index.ts). Production callers use the package name or the subpaths declared in package.json; the links below are for locating the implementation and are not examples of deep imports.
 
-| 文件 | 用途 |
+| File | Purpose |
 | --- | --- |
-| [src/runtime-context-module.ts](src/runtime-context-module.ts) | 项目绑定、创建与清理服务的装配 |
-| [src/project-binding-commands.ts](src/project-binding-commands.ts) | 项目绑定命令 |
-| [src/runtime-binding-records.ts](src/runtime-binding-records.ts) | 绑定命令周围的读写：绑定与事件列表、目录成员关系、创建请求重放 |
-| [src/project-resolution.ts](src/project-resolution.ts) | 把 Runtime 工作入口解析到已绑定的项目 |
-| [src/context-binding-references.ts](src/context-binding-references.ts) | 绑定与项目之间的 Ledger 关系 |
-| [src/context-bindings.ts](src/context-bindings.ts) | 绑定、建议与拒绝记录的表 |
+| [src/index.ts](src/index.ts) | Public entry, project setup replay, and assembly of the binding, create and cleanup services |
+| [src/project-binding-commands.ts](src/project-binding-commands.ts) | The project binding commands and surrounding reads/writes (binding and event lists, catalog membership, create request replay) |
+| [src/project-binding-validation.ts](src/project-binding-validation.ts) | Binding error codes and input validation/normalization helpers |
+| [src/project-resolution.ts](src/project-resolution.ts) | Resolves a Runtime work entry to an already bound project and collects linked-folder suggestions |
+| [src/context-bindings.ts](src/context-bindings.ts) | The tables of binding, suggestion and refusal records and their Ledger project-relation helpers |
 
-## 接入与边界
+## Integration and boundaries
 
-由 Local Host 装配数据库与协作端口；跨 Module 协作使用公开 Contract，不从另一 Module 深层导入实现。完整依赖见 [package.json](package.json)。环境变量解析和 Runtime 进程启动由 Host 完成。
+The Local Host assembles the database and the collaboration ports. Cross-Module collaboration uses public Contracts and does not deep-import an implementation from another Module. For the full dependencies see [package.json](package.json). The Host resolves environment variables and starts Runtime processes.
 
-## 本地开发
+## Local development
 
-以下命令在**仓库根目录**执行，使用 Node.js 24+ 与仓库配置的 pnpm。首次准备运行 `pnpm install --frozen-lockfile` 和 `pnpm build`；之后可单独检查此包。
+Run the commands below in the **repository root**, with Node.js 24+ and the pnpm the repository configures. For first-time setup, run `pnpm install --frozen-lockfile` and `pnpm build`; after that you can check this package alone.
 
 ```bash
 pnpm --filter @molis-ai/molis-work-module-private-work-context typecheck
 pnpm --filter @molis-ai/molis-work-module-private-work-context build
 ```
 
-已有行为示例与回归：[runtime-binding-ledger.test.ts](../../tests/runtime-binding-ledger.test.ts)、[runtime-context-entry.test.ts](../../tests/runtime-context-entry.test.ts)、[runtime-binding-error-codes.test.ts](../../tests/runtime-binding-error-codes.test.ts)。完成上述构建后运行：
+Examples of existing behavior and regressions: [runtime-binding-ledger.test.ts](../../tests/runtime-binding-ledger.test.ts), [runtime-context-entry.test.ts](../../tests/runtime-context-entry.test.ts), [runtime-binding-error-codes.test.ts](../../tests/runtime-binding-error-codes.test.ts). After the build above, run:
 
 ```bash
 node scripts/run-tests.mjs tests/runtime-binding-ledger.test.ts tests/runtime-context-entry.test.ts tests/runtime-binding-error-codes.test.ts
 ```
 
-阅读测试中的输入与断言，可以看到接入方式、结果和错误分支。
+Read the inputs and assertions in the test to see how to attach, what results come back and the error branches.
 
-## 开发要求
+## Development requirements
 
-- 负责：Runtime 工作入口与项目的绑定关系、建议与拒绝记录、绑定语义的错误码。
-- 不负责：Session 与消息（已下线）、执行 Run、Goal、Artifact、Runtime 进程句柄。
-- 公开入口：`@molis-ai/molis-work-module-private-work-context`（`src/index.ts`，经 `dist` 导出，不深入 `src/` 导入）；合同 `@molis-ai/molis-work-contracts/modules/private-work-context`。
-- 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-storage`。项目库的连接类型来自 storage。模块使用调用方持有的连接，不自行加载驱动，也不导入其他 Module 的实现或 Store。参见[包边界规则](../../docs/system/PACKAGE-BOUNDARIES.md)。
-- 不变量：
-  - Runtime 项目绑定由 `createRuntimeContextModule` 在同一连接内装配；Repository 不对包外导出，Host 只提供项目创建与补偿端口，并调用绑定、创建并绑定及清理服务。
-  - 关系事实只存在 Context Ledger，不另建关系表；打开时必须提供 `ledger`（`createRuntimeContextModule` 的选项，类型 `ContextLedgerApi`）并复用事务连接。
-  - 项目关系缺失时拒绝（`work.context.project_relation_missing`），不猜测绑定。
-  - 本模块带进项目的目录都算工具带进来的，不拼 `bound_by`，标记由 Projects 写。`context_unbind` 的 `workspace` 范围解除不了本人建的目录关系：回 `changed: false`、`unbound_project: null` 和 `kept`（`work.context.person_relation_kept`），不说成已解除；判法在 Projects。
-  - 本包不打开 `<home>/sessions/`：那是已下线 Sessions 的旧存储，只由 Host 的存储登记（备份与卸载清理仍认得它）持有，删除要在备份副本上另做（SC-5）。
-- 改动后必跑：`node scripts/run-tests.mjs tests/runtime-binding-ledger.test.ts tests/runtime-context-entry.test.ts tests/runtime-binding-error-codes.test.ts tests/session-project-binding-router.test.ts tests/project-deletion-owners.test.ts`（构建后）。
-- 相关手册：[docs/modules/private-work-context.md](../../docs/modules/private-work-context.md)；通用要求见 [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../docs/system/DEVELOPMENT-REQUIREMENTS.md)。
+- Owns: the binding between a Runtime work entry and a project, suggestion and refusal records, and the error codes of the binding semantics.
+- Does not own: Sessions and messages (offline), executing a Run, Goals, Artifacts, Runtime process handles.
+- Public entry: `@molis-ai/molis-work-module-private-work-context` (`src/index.ts`, exported through `dist`; do not import into `src/`); contract `@molis-ai/molis-work-contracts/modules/private-work-context`.
+- Depends on: `@molis-ai/molis-work-contracts`, `@molis-ai/molis-work-storage`. The connection type of the project database comes from storage. The module uses the connection the caller holds, loads no driver itself, and imports no other Module's implementation or Store. See the [package boundary rules](../../docs/system/PACKAGE-BOUNDARIES.md).
+- Invariants:
+  - The Runtime project binding is assembled by `createRuntimeContextModule` on the same connection. The Repository is not exported outside the package. The Host provides only the project create and compensation ports, and calls the binding, create-and-bind and cleanup services.
+  - Relation facts exist only in the Context Ledger, and no relation table is built of its own. On open, `ledger` must be provided (an option of `createRuntimeContextModule`, of type `ContextLedgerApi`) and it reuses the transaction connection.
+  - When the project relation is missing, it refuses (`work.context.project_relation_missing`) and does not guess a binding.
+  - Every folder this module brings into a project counts as brought in by a tool, so it does not assemble `bound_by`; Projects writes the mark. A `workspace`-scope `context_unbind` cannot undo a folder relation that the person made: it returns `changed: false`, `unbound_project: null` and `kept` (`work.context.person_relation_kept`), and does not claim it was undone. The judgment is made in Projects.
+  - This package does not open `<home>/sessions/`: that is the old storage of the offline Sessions, held only by the Host's storage registration (backup and uninstall cleanup still recognize it), and deleting it must be done separately on a backup copy (SC-5).
+- Run after a change: `node scripts/run-tests.mjs tests/runtime-binding-ledger.test.ts tests/runtime-context-entry.test.ts tests/runtime-binding-error-codes.test.ts tests/session-project-binding-router.test.ts tests/project-deletion-owners.test.ts` (after the build).
+- Related handbooks: [docs/modules/private-work-context.md](../../docs/modules/private-work-context.md); for the general requirements see [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../docs/system/DEVELOPMENT-REQUIREMENTS.md).
 
-## 进一步阅读
+## Further reading
 
-- [职责与接入说明](../../docs/modules/private-work-context.md)
-- [架构与当前实现索引](../../docs/SSOT-MATRIX.md)
+- [Responsibilities and integration notes](../../docs/modules/private-work-context.md)
+- [Architecture and current implementation index](../../docs/SSOT-MATRIX.md)
 
+The notes above track the scope of the architecture implementation. Current behavior is defined by this package's public entry, its callers and the matching tests.
 
-上述状态用于追踪架构实现范围；当前行为以本包公开入口、调用方和对应测试为准。
-
-绑定的错误使用 `work.context.*`；业务关系、动作 ID 和数据库文件名沿用各自合同。
+Binding errors use `work.context.*`; business relations, action ids and database file names keep their own contracts.

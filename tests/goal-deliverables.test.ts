@@ -1,3 +1,4 @@
+import { readGoalDocument } from "./fixtures/goals-stage.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -8,6 +9,7 @@ import { withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work
 import { openTestHome } from "./fixtures/test-home.js";
 import { pinnedArtifact } from "./fixtures/artifacts.js";
 import { installProducers } from "./fixtures/installed-producers.js";
+import { keepLibraryVersion } from "./fixtures/library-versions.js";
 import { GOAL_PLUGIN_OBJECT_SOURCE, goalPluginObjectRef } from "@molis-ai/molis-work-plugin-goals/contract";
 import { GoalProjectApplication } from "./fixtures/goal-application.js";
 
@@ -28,18 +30,19 @@ test("a Goal records, lists and removes deliverables from the 成果库, and its
   const fetchProject = (path: string, init?: RequestInit) => globalThis.fetch(path.startsWith(origin) ? projectOrigin + path.slice(origin.length) : path, init);
   t.after(async () => { store.close(); });  await (await fetchProject(origin + "/health")).text();
   const goalId = "V1";
-  const register = (artifact_id: string, version: number, title: string) => {
+  // The 成果库 keeps each body in the Home the served Host reads (batch 111-3b).
+  const register = async (artifact_id: string, version: number, title: string) => {
     const release = installProducers(store.db, { plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", artifact_types: ["io.molis.work.pages.document"] });
     try {
-      return library.artifacts.commands.registerVersion({ project_id: DEMO_PROJECT_ID, actor_id: "web-user",
+      return await keepLibraryVersion(served.home, library.artifacts, { project_id: DEMO_PROJECT_ID, actor_id: "web-user",
         artifact_id, version, artifact_type_id: "io.molis.work.pages.document", schema_version: 1,
         producer: { plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", binding_signature: "94020ba8-1177-4976-a21a-f2ee58b702e2" },
-        content: { kind: "inline", payload: { title, body: { type: "doc", content: [] } } }, ...pinnedArtifact(title, { kind: "pages_document", id: artifact_id }, String(version)),
+        payload: { title, body: { type: "doc", content: [] } }, ...pinnedArtifact(title, { kind: "pages_document", id: artifact_id }, String(version)),
         ...(version > 1 ? { supersedes_version: version - 1 } : {}) });
     } finally { release(); }
   };
-  const firstId = register("pages-plan", 1, "计划初稿").artifact.version_uuid;
-  const secondId = register("pages-plan", 2, "计划终稿").artifact.version_uuid;
+  const firstId = (await register("pages-plan", 1, "计划初稿")).artifact.version_uuid;
+  const secondId = (await register("pages-plan", 2, "计划终稿")).artifact.version_uuid;
   const headers = { "content-type": "application/json", origin, "x-molis-work-control-token": controlToken };
   const post = (body: unknown) => fetchProject(`${origin}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/${encodeURIComponent(goalId)}/deliverables`, { method: "POST", headers: { ...headers, "x-molis-work-idempotency-key": randomUUID() }, body: JSON.stringify(body) });
 
@@ -54,9 +57,9 @@ test("a Goal records, lists and removes deliverables from the 成果库, and its
   assert.equal((await (await post({ reference: { version_uuid: secondId }, delivered: true })).json() as { replayed: boolean }).replayed, true, "recording it again returns the same deliverable");
   const listed = await (await fetchProject(`${origin}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/${encodeURIComponent(goalId)}/deliverables`)).json() as { items: Array<{ reference: { version_uuid: string }; title: string }> };
   assert.deepEqual(listed.items.map(item => [item.reference.version_uuid, item.title]), [[secondId, "计划终稿"]]);
-  const page = await (await fetchProject(`${origin}/api/goals/${encodeURIComponent(goalId)}/document`)).text();
+  const page = await readGoalDocument(projectOrigin, DEMO_PROJECT_ID, goalId);
   assert.match(page, /<h3>交付物<\/h3>/);
-  assert.match(page, /v2 · 交付物/);
+  assert.match(page, /第 2 版 · 交付物/);
 
   // An archived version cannot be handed in; removing keeps the 成果 and leaves no active deliverable.
   library.artifacts.commands.archiveVersion({ project_id: DEMO_PROJECT_ID, actor_id: "web-user", version_uuid: firstId });
@@ -111,8 +114,8 @@ test("a Goal pins a bound document on the spot through Pages and hands in the ne
   assert.deepEqual(version.origin, { kind: "pinned", subject, revision: String(document.version) }, "the version records the document and the revision it pins");
   const after = await (await fetchProject(deliverables)).json() as { items: Array<{ reference: { version_uuid: string } }> };
   assert.deepEqual(after.items.map(item => item.reference.version_uuid), [deliverable.reference.version_uuid]);
-  const page = await (await fetchProject(`${origin}/api/goals/V1/document`)).text();
-  assert.match(page, /v1 · 交付物</);
+  const page = await readGoalDocument(projectOrigin, DEMO_PROJECT_ID, "V1");
+  assert.match(page, /第 1 版 · 交付物</);
 
   // Only an owner that declares a pin action can pin; nothing else is written.
   const unknown = await fetchProject(deliverables, { method: "POST", headers: headers(), body: JSON.stringify({ subject: { kind: "note", id: "n-1" }, delivered: true }) });

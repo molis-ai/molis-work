@@ -4,7 +4,9 @@ import type { IntegrationProviderPort } from "@molis-ai/molis-work-contracts/pla
 import type { IntegrationSourceBinding } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { createGithubProvider } from "@molis-ai/molis-work-integration-catalog";
 import { createGmailProvider } from "@molis-ai/molis-work-integration-catalog";
-import { completeApiOAuth, connectorDirectory, connectorProtocolSecrets, homeIntegrationRegistry, IntegrationRegistry, sourceAccountClientFor, startApiOAuth, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { homeIntegrationRegistry, IntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
+import { completeApiOAuth, connectorDirectory, startApiOAuth, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
+import { connectorProtocolSecrets, sourceAccountClientFor } from "@molis-ai/molis-work-service-connectors/testing";
 import { catalogConnectorIds, createCatalogProvider } from "@molis-ai/molis-work-integration-catalog";
 import { createFileSecretStore } from "@molis-ai/molis-work-storage";
 import { openTestHome } from "./fixtures/test-home.js";
@@ -186,6 +188,46 @@ test("RAC-2663 plugins-06 each shipped account source dispatches through Extensi
         `${id}: Host control.account must inject the real connection credential`,
       );
     }
+  });
+});
+
+test("the HubSpot source reads its latest contacts with the read-only search its Manifest declares", async t => {
+  await withIntegrationHome(async home => {
+    const registry = await homeIntegrationRegistry(home.directory);
+    const { connection_id } = withConnectorConnections(home.directory, store =>
+      store.createToken({ serviceId: "hubspot", displayName: "Work", token: FIXTURE }));
+    const sent: unknown[] = [];
+    oauthNetwork(t, (url, init) => {
+      sent.push([init.method, url, ...(init.body ? [JSON.parse(init.body)] : [])]);
+      return Response.json(url.endsWith("/me") ? { hub_domain: "fixture" } : { results: [{ id: "1", properties: { email: "ada@example.test" } }] });
+    });
+    const source = (await registry.bind("hubspot", "source", binding({ connection_id }))).connector_driver;
+    const pulled = await source.poll({ cursor: null }, accountControl(home.directory, registry, "hubspot", connection_id));
+    assert.ok(pulled.ok, JSON.stringify(pulled));
+    assert.deepEqual(pulled.events.map(event => event.provider_dedupe_id), ["hubspot-1"]);
+    // The declared method is not limited to one path by the Host: the source's own requests are these two, with nothing from the account or a person in them.
+    assert.deepEqual(sent, [["GET", "https://api.hubapi.com/integrations/v1/me"], ["POST", "https://api.hubapi.com/crm/v3/objects/contacts/search",
+      { sorts: [{ propertyName: "lastmodifieddate", direction: "DESCENDING" }], properties: ["email", "firstname", "lastname", "lastmodifieddate"], limit: 20 }]]);
+  });
+});
+
+test("a Gmail source that stopped at its batch limit says so across the extension process", async t => {
+  await withIntegrationHome(async home => {
+    const registry = await homeIntegrationRegistry(home.directory);
+    const { connection_id } = withConnectorConnections(home.directory, store =>
+      store.createToken({ serviceId: "gmail", displayName: "Work", token: FIXTURE }));
+    const ids = Array.from({ length: 26 }, (_, index) => `m-${index + 1}`);
+    oauthNetwork(t, url => {
+      const { pathname } = new URL(url);
+      if (pathname.endsWith("/profile")) return Response.json({ historyId: "200", emailAddress: "me@example.test" });
+      if (pathname.endsWith("/history")) return Response.json({ historyId: "200", history: [{ id: "101", messagesAdded: ids.map(id => ({ message: { id } })) }] });
+      return Response.json({ id: pathname.split("/").at(-1), labelIds: ["INBOX", "UNREAD"], payload: { headers: [] } });
+    });
+    const source = (await registry.bind("gmail", "source", binding({ connection_id }))).connector_driver;
+    const pulled = await source.poll({ cursor: { v: 1, historyId: "100", mode: "live", at: "2026-09-02T08:00:00.000Z", provenance: "full_sync", scope: "in:inbox is:unread" } },
+      accountControl(home.directory, registry, "gmail", connection_id));
+    assert.ok(pulled.ok, JSON.stringify(pulled));
+    assert.deepEqual([pulled.events.length, pulled.more], [25, true]);
   });
 });
 
@@ -431,5 +473,48 @@ test("RAC-2862 Gmail's 401 without refresh material is not retried, and a refuse
     }
     oauth.onApi(null);
     assert.equal(oauth.sent.filter(call => call.grant === "refresh_token").length, 1);
+  });
+});
+
+test("P1-82 non-source catalog services report live capabilities without false unfulfilled rows", async () => {
+  await withIntegrationHome(async home => {
+    const registry = await homeIntegrationRegistry(home.directory);
+    const directory = connectorDirectory(registry);
+    for (const id of ["feishu", "lark", "figma", "loom", "adobe", "linkedin"]) {
+      const card = directory.find(entry => entry.connector_id === id);
+      assert.ok(card, id);
+      assert.equal(card.capabilities.some(cap => cap.fulfillment !== "live"), false, `${id} has non-live capability: ${JSON.stringify(card.capabilities)}`);
+      assert.ok(card.capabilities.length >= 1, id);
+      if (id === "feishu" || id === "lark") {
+        assert.doesNotMatch(card.capabilities[0]!.label, /Feed/u, id);
+      }
+      if (id === "adobe" || id === "linkedin") {
+        assert.equal(card.capabilities.length, 1, `${id} should not duplicate check-current-account`);
+      }
+    }
+  });
+});
+
+test("P1-83 in_app guide hints surface via oauth.note/cli.note and zero dead guide note keys remain", async () => {
+  await withIntegrationHome(async home => {
+    const registry = await homeIntegrationRegistry(home.directory);
+    const directory = connectorDirectory(registry);
+    for (const [id, expected] of [
+      ["github", /Device Flow/u],
+      ["gmail", /Google Cloud/u],
+      ["notion", /Public connection/u],
+    ] as const) {
+      const oauth = directory.find(entry => entry.connector_id === id)?.method_options?.find(m => m.kind === "oauth");
+      assert.ok(oauth?.oauth?.note && expected.test(oauth.oauth.note), `${id} oauth.note missing hint: ${oauth?.oauth?.note}`);
+    }
+    const feishuCli = directory.find(entry => entry.connector_id === "feishu")?.method_options?.find(m => m.kind === "cli");
+    assert.ok(feishuCli?.cli?.note && /lark-cli config init/u.test(feishuCli.cli.note) && /CLI/u.test(feishuCli.cli.note) && feishuCli.cli.note.length > 60, `feishu cli.note missing merged hint: ${feishuCli?.cli?.note}`);
+    for (const service of registry.connectionServices()) {
+      for (const guide of service.declaration.guides ?? []) {
+        if (guide.support === "in_app") {
+          assert.equal(guide.note, undefined, `${service.declaration.service_id} ${guide.kind} should not keep swallowed guide.note`);
+        }
+      }
+    }
   });
 });

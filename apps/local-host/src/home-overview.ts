@@ -1,3 +1,4 @@
+import type { HostAuthorizationAccess, HostPluginReach } from "./project-host-ports.js";
 import { pageCaller } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, requireSynchronous, BACKGROUND_TASK_DONE_STATES, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { STATE_RING_FAMILIES, type StateRingState } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -16,6 +17,7 @@ import { overviewReach, type OverviewGrant, type OverviewLibrary } from "@molis-
 import type { MolisWorkLocalHost } from "./project-host.js";
 import { readBackgroundTasks } from "@molis-ai/molis-work-service-mainline";
 import { localOwnerContext } from "./local-web-actions.js";
+import { pluginDisplayName } from "./ui-text-provider.js";
 
 /**
  * The Home's two lists across partitions, 「后台任务」 and 「定时运行」, read from the overview index alone (specs/unified-partition-plugins §6.1
@@ -39,7 +41,7 @@ export interface HomeOverviewSource {
 }
 
 /** The Home's source as this Host serves it, or undefined before its catalog is bound. */
-export function hostOverviewSource(host: Pick<MolisWorkLocalHost, "overviewHome" | "projectPluginReach"> & Partial<Pick<MolisWorkLocalHost, "overviewReadable" | "currentProjectPluginReach">>): HomeOverviewSource | undefined {
+export function hostOverviewSource(host: Pick<HostAuthorizationAccess & HostPluginReach, "overviewHome" | "projectPluginReach"> & Partial<Pick<HostAuthorizationAccess & HostPluginReach, "overviewReadable" | "currentProjectPluginReach">>): HomeOverviewSource | undefined {
   const home = host.overviewHome();
   return home ? { home, currentReach: host.currentProjectPluginReach?.bind(host), readable: host.overviewReadable?.bind(host), reach: partitionId => host.projectPluginReach(partitionId) } : undefined;
 }
@@ -225,14 +227,16 @@ export function homeBackgroundTaskOf(row: OverviewIndexRow, manifest: PluginMani
   if (reportsTo && (state === "failed" || state === "interrupted") && !(now - Date.parse(updatedAt) <= REPORTED_ENDED_SHOWN_MS)) return null;
   const subject = { kind: row.plugin_id, id: row.row_id }, open = openOf(row), startedField = stringField(row, "started_at");
   const surface = open?.surface ?? manifest.plugin_uuid;
+  const pluginLabel = pluginDisplayName(manifest, null);
+  const projectName = partition.project_id === PERSONAL_SPACE_PROJECT_ID ? uiText.text("workbench.project-arrival-http.personal-space") : partition.display_name;
   return {
     id: `${row.install_id}:${row.row_id}`, subject, title, state, ...(stateWord(state) ? { step: stateWord(state)! } : {}), details: [], waiting: !cutOff && row.fields.waiting === true,
     ...(startedField ? { started_at: startedField } : {}), updated_at: updatedAt,
-    executor: { kind: "plugin", label: manifest.name }, serves: [subject], scope: partition.project_id === PERSONAL_SPACE_PROJECT_ID ? "personal" : "project",
+    executor: { kind: "plugin", label: pluginLabel }, serves: [subject], scope: partition.project_id === PERSONAL_SPACE_PROJECT_ID ? "personal" : "project",
     commands: [], decisions: [], open: open ? { kind: "item", surface: open.surface, id: open.id, title, label: title } : null,
     ...(reportsTo ? { reports_to: "assistant" as const } : {}),
-    source: { capability_id: "", provider_id: row.install_id }, origin: { surface, title: manifest.name, icon: iconOf(manifest) },
-    project_id: partition.project_id, project_name: partition.display_name,
+    source: { capability_id: "", provider_id: row.install_id }, origin: { surface, title: pluginLabel, icon: iconOf(manifest) },
+    project_id: partition.project_id, project_name: projectName,
   };
 }
 
@@ -289,7 +293,7 @@ async function collectBackgroundTasks(host: MolisWorkLocalHost): Promise<Collect
 }
 
 /** Other attention sources can still be pending after the task providers answered. Apply live access at delivery. */
-function currentBackgroundTasks(host: MolisWorkLocalHost, result: CollectedBackgroundTasks): HomeBackgroundTasksReadResult {
+function currentBackgroundTasks(host: HostAuthorizationAccess, result: CollectedBackgroundTasks): HomeBackgroundTasksReadResult {
   const { issues, refreshing = [] } = result, tasks = result.currentTasks?.() ?? result.tasks;
   const ids = new Set([...refreshing, ...[...tasks, ...issues].map(row => row.project_id)]);
   if (!ids.size) return { tasks, issues };

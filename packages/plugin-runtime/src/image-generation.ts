@@ -1,3 +1,4 @@
+import { platformRefusal } from "./lifecycle.js";
 import { isImageModelApiFormat } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { defineErrorCodes, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginImageConnectionState, PluginImageGenerationClient, PluginImageGenerationDeclaration, PluginImageGenerationRequest, PluginImageTarget, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -36,19 +37,19 @@ export function createPluginImageGenerationClient(manifest: Pick<PluginManifest,
   const permissions = Object.freeze({ read: declaration.read_permission, write: declaration.write_permission, generate: declaration.generate_permission });
   const permit = (permission: string) => {
     gate.assertActive();
-    if (!declared.has(permission)) throw errors.image_permission_undeclared("清单未声明图片服务需要的权限");
+    if (!declared.has(permission)) throw errors.image_permission_undeclared("Plugin does not declare the required image permission", { key: "common.error.forbidden" });
     gate.requireGrant(permission);
   };
   const action = (required: readonly string[], command = false, checkAuthority = true) => {
     const scope = currentPluginAction();
-    if (!scope || !inPluginInstance(scope, gate)) throw errors.image_action_required("图片服务只接受本实例正在执行的动作");
+    if (!scope || !inPluginInstance(scope, gate)) throw errors.image_action_required("Image service requires an active action of this instance", { key: "common.error.forbidden" });
     for (const permission of required) {
       permit(permission);
-      if (!scope.definition.action.permissions.includes(permission)) throw errors.image_permission_undeclared("当前动作未声明图片服务需要的权限");
+      if (!scope.definition.action.permissions.includes(permission)) throw errors.image_permission_undeclared("Action does not declare the required image permission", { key: "common.error.forbidden" });
     }
-    if (command && scope.definition.operation !== "command") throw errors.image_action_required("连接变更只能由 command 动作执行");
+    if (command && scope.definition.operation !== "command") throw errors.image_action_required("Changing an image connection requires a command", { key: "common.error.forbidden" });
     scope.signal?.throwIfAborted();
-    if (checkAuthority) requireSynchronous(scope.caller.assert_authority_current?.(), "最终图片授权检查必须同步完成");
+    if (checkAuthority) requireSynchronous(scope.caller.assert_authority_current?.(), "Final image authority check must be synchronous");
     return scope;
   };
   const read = (generationAllowed = false) => {
@@ -64,7 +65,7 @@ export function createPluginImageGenerationClient(manifest: Pick<PluginManifest,
     scope.caller.signal?.throwIfAborted();
     for (const permission of required) permit(permission);
     scope.signal?.throwIfAborted();
-    requireSynchronous(scope.caller.assert_authority_current?.(), "最终图片授权检查必须同步完成");
+    requireSynchronous(scope.caller.assert_authority_current?.(), "Final image authority check must be synchronous");
   };
   return Object.freeze({
     templates() { read(); return port.templates(); },
@@ -85,7 +86,7 @@ export function createPluginImageGenerationClient(manifest: Pick<PluginManifest,
       const copied = copyRequest(request), required = [permissions.generate, "model:invoke"];
       const scope = action(required);
       const { caller, definition } = scope;
-      if (definition.action.scheduling !== "concurrent") throw errors.image_concurrent_required("图片生成需要并发动作");
+      if (definition.action.scheduling !== "concurrent") throw errors.image_concurrent_required("Image generation requires a concurrent action", { key: "common.error.forbidden" });
       const signal = AbortSignal.any([scope.signal, options.signal].filter(value => value !== undefined));
       const assertCurrent = () => { caller.signal?.throwIfAborted(); options.signal?.throwIfAborted(); current(scope, required); };
       const beforeEffect = async () => { assertCurrent(); await caller.beforeEffect(); assertCurrent(); };
@@ -100,22 +101,22 @@ export function createPluginImageGenerationClient(manifest: Pick<PluginManifest,
       }
       await beforeEffect();
       const state = port.inspect(copied);
-      if (!original.authorization_id || !state.available || state.authorization_id !== original.authorization_id) throw errors.image_connection_changed("本次生成使用的账号已断开或停用");
+      if (!original.authorization_id || !state.available || state.authorization_id !== original.authorization_id) throw platformRefusal(errors.image_connection_changed("Image generation authorization is no longer current", { key: "workbench.plugin-runtime.error.image-account-changed" }));
       return result;
     },
   });
 }
 function text(value: unknown): string {
-  if (typeof value !== "string" || !value.trim()) throw errors.image_input_invalid("图片服务参数无效");
+  if (typeof value !== "string" || !value.trim()) throw errors.image_input_invalid("Invalid image service parameter", { key: "common.error.invalid" });
   return value.trim();
 }
 function copyTarget(target: PluginImageTarget): PluginImageTarget {
-  if (!target || typeof target !== "object") throw errors.image_input_invalid("缺少图片服务目标");
+  if (!target || typeof target !== "object") throw errors.image_input_invalid("Missing image service target", { key: "common.error.invalid" });
   return { slot_id: text(target.slot_id), base_url: text(target.base_url) };
 }
 function copyRequest(request: PluginImageGenerationRequest): PluginImageGenerationRequest {
-  if (!isImageModelApiFormat(request?.protocol)) throw errors.image_input_invalid("不支持这个图片协议");
-  if (request.protocol === "gemini-images" && request.size || request.protocol === "openai-images" && request.aspect_ratio) throw errors.image_input_invalid("尺寸与图片协议不匹配");
+  if (!isImageModelApiFormat(request?.protocol)) throw errors.image_input_invalid("Unsupported image protocol", { key: "common.error.invalid" });
+  if (request.protocol === "gemini-images" && request.size || request.protocol === "openai-images" && request.aspect_ratio) throw errors.image_input_invalid("Image dimensions do not match the protocol", { key: "common.error.invalid" });
   return { ...copyTarget(request), expected_revision: text(request.expected_revision), protocol: request.protocol,
     model: text(request.model), prompt: text(request.prompt),
     ...(request.size ? { size: text(request.size) } : {}), ...(request.aspect_ratio ? { aspect_ratio: text(request.aspect_ratio) } : {}) };

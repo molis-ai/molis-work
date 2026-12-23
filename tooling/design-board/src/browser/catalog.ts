@@ -1,21 +1,15 @@
 /// <reference lib="dom" />
+import { mountRecurrenceEditor } from "@molis-ai/molis-work-plugin-sdk/recurrence-editor";
+import { localDate, renderCalendar } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { RING_STATE_KEY } from "../status-ring-catalog.js";
+import { wireCatalogKeepEdits, wireCatalogPresentation, wireCatalogSplit, wireCatalogCapabilityPacks, wireCatalogDisplay, wireCatalogStage, wireCatalogBudget, wireCatalogWorkspace } from "./catalog-workspace.js";
+import { wireCatalogAppearance, wireCatalogPatterns, wireCatalogLanguage, wireCatalogTransfer } from "./catalog-language.js";
+import { wireGallery, wireCatalogStudio } from "./catalog-studio.js";
+import { catalogBrowserSay as say } from "./catalog-say.js";
+import type {} from "@molis-ai/molis-work-plugin-sdk/page-globals";
+
 // The component board's own behaviour (`/__ui/catalog`): opening the overlay specimens, the motion and craft demos, the
 // composition menus, and the small toggles that make a specimen feel real. Presentation only; nothing here is a product control.
-import { renderCalendar } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { wireCatalogKeepEdits } from "./catalog-keep-edits.js";
-import { wireCatalogAppearance } from "./catalog-appearance.js";
-import { wireCatalogPatterns } from "./catalog-patterns.js";
-import { wireCatalogPresentation } from "./catalog-presentation.js";
-import { wireCatalogSplit } from "./catalog-skill-packs.js";
-import { wireCatalogCapabilityPacks } from "./catalog-capability-packs.js";
-import { wireGallery } from "./catalog-gallery.js";
-import { wireCatalogStudio } from "./catalog-studio.js";
-import { wireCatalogLanguage } from "./catalog-language.js";
-import { wireCatalogDisplay } from "./catalog-display.js";
-import { wireCatalogStage } from "./catalog-stage.js";
-import { wireCatalogBudget } from "./catalog-budget.js";
-import type {} from "@molis-ai/molis-work-plugin-sdk/page-globals";
-import { catalogBrowserSay as say } from "./catalog-say.js";
 type Craft = { land(element: Element): void; celebrate(element: Element): void };
 type OnDemandHelpApi = { register(topic: string, resolver: () => unknown): void; unregister(topic: string): void };
 const craft = () => (globalThis as typeof globalThis & { molisCraft?: Craft }).molisCraft;
@@ -253,6 +247,8 @@ wireCatalogLanguage();
 wireCatalogDisplay();
 wireCatalogStage();
 wireCatalogBudget();
+wireCatalogWorkspace();
+wireCatalogTransfer();
 wireCatalogOnDemandHelp();
 wireCatalogPlatformFeedback();
 
@@ -312,7 +308,7 @@ function wireCatalogPlatformFeedback(): void {
         const next = states[idx]!;
         ring.dataset.mwState = next;
         if (label) {
-          label.textContent = next;
+          label.textContent = say(RING_STATE_KEY[next]);
         }
       }
       return;
@@ -515,3 +511,8 @@ document.addEventListener("keydown", (event) => {
   trigger?.setAttribute("aria-expanded", "false");
   trigger?.focus();
 });
+
+// The one repeat editor, as pages mount it. It has no model here, so the line that reads a sentence is not drawn.
+for (const box of all<HTMLElement>("[data-catalog-recurrence]")) {
+  mountRecurrenceEditor(box, { value: { rule: { unit: "month", every: 1, day: { on: "date", date: 31 } }, start: localDate(), time: "09:00", time_zone: null }, signal: new AbortController().signal });
+}

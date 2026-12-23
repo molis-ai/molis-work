@@ -8,7 +8,7 @@ import { IMPORTED_DOCUMENT_SCHEMA_VERSION } from "@molis-ai/molis-work-contracts
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ARTIFACT_PRODUCER, DOCUMENT_ARTIFACT_TYPE } from "@molis-ai/molis-work-module-artifacts";
 import { partitionOfDatabasePath, partitionRoot } from "@molis-ai/molis-work-module-projects";
-import { ensureStorageSpace } from "@molis-ai/molis-work-storage";
+import { ensureStorageSpace, openAssetBlobStore } from "@molis-ai/molis-work-storage";
 import { FEED_PLUGIN_ID } from "@molis-ai/molis-work-plugin-feed";
 import { GOALS_PLUGIN_ID } from "@molis-ai/molis-work-plugin-goals";
 import {
@@ -27,23 +27,27 @@ import {
 } from "@molis-ai/molis-work-app-local-host";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
+import { keepLibraryVersion, type LibraryBodyStore } from "./library-versions.js";
 import { DEMO_ACTOR, finishGoalsDemoSeed, seedGoalsDemo, type GoalsDemoAct, type GoalsDemoAcceptanceRequest } from "./goals-sample-seed.js";
 
 export const DEMO_CORE_ARTIFACT_ID = "demo/core-lifecycle-record";
 export const FIXTURE_UNSEEDED_PLUGINS: readonly string[] = [FEED_PLUGIN_ID];
 
-function registerSampleDeliverable(databasePath: string, projectId: string): string {
+/**
+ * The sample deliverable, kept as the 成果库 keeps an imported file: its body in an asset store (`bodies`), the row a reference to it. Written
+ * again on a board seeded before, it is the same version (a replay) and its body is put again, for the Home that reads it this time.
+ */
+async function registerSampleDeliverable(databasePath: string, projectId: string, bodies: LibraryBodyStore): Promise<string> {
   const store = new LocalProjectDatabase(databasePath);
   try {
     const { artifacts } = openProjectVersionStores(store);
     const producer = ARTIFACT_PRODUCER;
-    const versions = artifacts.query.listArtifactVersions(projectId, DEMO_CORE_ARTIFACT_ID);
+    const versions: Array<{ readonly version: number; readonly version_uuid: string }> = [];
     for (const [version, title, content] of [
       [1, "生命周期记录已接通", "从约定、报告到收尾形成完整记录"],
       [2, "可用的生命周期记录", "约定要求已有支持事实，演示收尾"],
     ] as const) {
-      if (versions.some(row => row.version === version)) continue;
-      versions.push(artifacts.commands.registerVersion({
+      versions.push((await keepLibraryVersion(bodies, artifacts, {
         project_id: projectId,
         actor_id: DEMO_ACTOR,
         artifact_id: DEMO_CORE_ARTIFACT_ID,
@@ -52,12 +56,12 @@ function registerSampleDeliverable(databasePath: string, projectId: string): str
         schema_version: IMPORTED_DOCUMENT_SCHEMA_VERSION,
         producer,
         metadata: { origin: "demo-seed" },
-        content: { kind: "inline", payload: { source: "file", source_id: `生命周期记录.md:v${version}`, source_url: null, title, content: `# ${title}\n\n${content}\n`, format: "markdown", warnings: [] } },
+        payload: { source: "file", source_id: `生命周期记录.md:v${version}`, source_url: null, title, content: `# ${title}\n\n${content}\n`, format: "markdown", warnings: [] },
         origin: { kind: "imported", file_name: "生命周期记录.md" },
         title,
         media_type: "text/markdown",
         ...(version > 1 ? { supersedes_version: version - 1 } : {}),
-      }).artifact);
+      })).artifact);
     }
     store.checkpoint();
     return versions.find(row => row.version === 2)!.version_uuid;
@@ -72,7 +76,7 @@ async function acceptSampleRequirements(
   items: readonly GoalsDemoAcceptanceRequest[],
 ): Promise<void> {
   if (!items.length) return;
-  const assertCurrent = () => { if (host.lifecycle() !== "running") throw new ActionError("actions.host_closed", "示例项目的宿主已关闭"); };
+  const assertCurrent = () => { if (host.lifecycle() !== "running") throw new ActionError("actions.host_closed", "Demo project host closed", { text_key: "common.error.unavailable" }); };
   const person = await projectReviewPerson({ host, project }, undefined, assertCurrent);
   const caller = { ...person, actor_id: DEMO_ACTOR };
   const { capability_id } = acceptanceActions.decide;
@@ -98,12 +102,11 @@ async function acceptSampleRequirements(
  */
 export async function seedDemoGoals(databasePath: string, projectId = DEMO_PROJECT_ID): Promise<void> {
   seedDemoBoard(databasePath, projectId);
-  const deliverableUuid = registerSampleDeliverable(databasePath, projectId);
-  const home = await fs.promises.mkdtemp(path.join(os.tmpdir(), "molis-work-fixture-seed-"));
   const resolvedDb = path.resolve(databasePath);
   const targetPartition = partitionOfDatabasePath(resolvedDb);
   const targetHome = targetPartition?.homeDirectory
     ?? (path.basename(path.dirname(path.dirname(resolvedDb))) === "projects" ? path.dirname(path.dirname(path.dirname(resolvedDb))) : undefined);
+  const home = await fs.promises.mkdtemp(path.join(os.tmpdir(), "molis-work-fixture-seed-"));
   if (targetHome) {
     ensureStorageSpace(targetHome);
     fs.copyFileSync(path.join(targetHome, "storage-space.json"), path.join(home, "storage-space.json"));
@@ -111,9 +114,15 @@ export async function seedDemoGoals(databasePath: string, projectId = DEMO_PROJE
     const siblingSpace = path.join(path.dirname(resolvedDb), "storage-space.json");
     if (fs.existsSync(siblingSpace)) fs.copyFileSync(siblingSpace, path.join(home, "storage-space.json"));
   }
+  // The seed runs on its own disposable Home (every shipped plugin, none of the target's catalog, never beside a Host the test already runs
+  // there), so the deliverable's body is kept where that Host reads it, and moves to the target with the seeded libraries once the seed is done:
+  // the Home the project is in, or, for a database outside a Home's layout, the database's own directory, which is opened as its Home.
+  const seedBodies = openAssetBlobStore(home), bodies: Parameters<typeof seedBodies.put>[0][] = [];
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, membersWithoutCatalog: "every shipped plugin" });
   let succeeded = false;
   try {
+    // After the Host has made its Home, whose database the asset store shares.
+    const deliverableUuid = await registerSampleDeliverable(databasePath, projectId, { put: asset => { bodies.push(asset); return seedBodies.put(asset); } });
     const project = molisWorkHostProjectReference({ projectId, databasePath });
     const caller = { ...await host.localPersonContext(project), actor_id: DEMO_ACTOR };
     const client = host.actionClient(project);
@@ -135,6 +144,8 @@ export async function seedDemoGoals(databasePath: string, projectId = DEMO_PROJE
   } finally {
     await host.close();
     if (succeeded) {
+      const targetBodies = openAssetBlobStore(targetHome ?? path.dirname(resolvedDb));
+      for (const asset of bodies) await targetBodies.put(asset);
       const sourceRoot = partitionRoot(home, projectId);
       const targetRoot = path.dirname(path.resolve(databasePath));
       for (const subdir of ["libraries", "plugin-files"] as const) {

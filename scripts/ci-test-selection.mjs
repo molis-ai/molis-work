@@ -66,7 +66,8 @@ const ROOT_CONFIG = /^[^/]+$/;
 export const NATIVE_RUN_WHEN = {
   prefixes: ["apps/desktop/", "apps/local-host/native/", ".github/workflows/", ".github/actions/", ".cargo/"],
   files: ["scripts/gates/native-checks.mjs", "scripts/script-paths.mjs", "tests/native-checks.test.mjs", "scripts/ci-test-selection.mjs", "scripts/ci-check-selection.mjs",
-    "apps/workbench/resources/languages.json", "packages/design-system/resources/skins/soft-workbench.json", "packages/design-system/resources/fonts/system-sans.json"],
+    "apps/workbench/resources/languages.json", "packages/design-system/resources/skins/pure-studio.json", "packages/design-system/resources/skins/soft-workbench.json",
+    "packages/design-system/resources/fonts/system-sans.json"],
   extensions: [".rs", ".swift"],
   names: ["Cargo.toml", "Cargo.lock", "rust-toolchain", "rust-toolchain.toml", "clippy.toml", ".clippy.toml", "rustfmt.toml", ".rustfmt.toml"],
 };

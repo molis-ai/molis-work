@@ -2,7 +2,7 @@
 
 状态：0.1.0 开发前阶段（2026-11-26 更新）。产品载体统一为 0.1.0（插件没有版本号，预装插件以构建清单为准）；尚未对外发布，零存量外部用户、零旧 Home 保留、零数据迁移、零开发金样，全部持久化存储固定为干净 v1 基线（见 [检查清单第 3–4 节](CHECKLIST.md#3-各库版本表)）。原 [0.3.0 候选](v0.3.0.md)只作历史基线记录。
 
-Molis Work 只有一个产品版本，每次发布都带发布说明、CHANGELOG 和一份发布前检查清单。根包、桌面端、Tauri 跟同一版本，插件没有版本号（内置插件按内容跟宿主构建，第 7 节），工作区包保持私有 0.0.0；这一编号归属沿用用户 2026-10-08 的决定（`specs/archive/repository-anti-corruption/spec.md` §1「版本与发布策略」），2026-11-02 定产品为 0.1.0。
+Molis Work 只有一个产品版本，每次发布都带发布说明、CHANGELOG 和一份发布前检查清单。根包、桌面端、Tauri 跟同一版本，插件没有版本号（预装插件按包摘要随发行版的预装清单对账，第 7 节），工作区包保持私有 0.0.0；这一编号归属沿用用户 2026-10-08 的决定（`specs/archive/repository-anti-corruption/spec.md` §1「版本与发布策略」），2026-11-02 定产品为 0.1.0。
 
 - 每次发布做什么、按什么顺序：[CHECKLIST.md](CHECKLIST.md)。
 - 改了什么：[CHANGELOG.md](CHANGELOG.md)（按版本）和 `v<版本>.md`（每个版本一篇发布说明）。
@@ -26,7 +26,7 @@ Molis Work 只有一个产品版本，每次发布都带发布说明、CHANGELOG
 | --- | --- | --- | --- |
 | 根包 | `package.json` | 产品版本的来源；发布核对从这里读产品版本 | 脚本 |
 | 桌面端、Tauri | `apps/desktop/src-tauri/tauri.conf.json`、`Cargo.toml`、`Cargo.lock` 里的 `molis-work-desktop` | 等于产品版本 | 脚本 |
-| 写在代码里的一处 | `apps/local-host/src/product-version.ts` 的 `PRODUCT_VERSION`。宿主报出产品版本的每个地方都从它取，不另写一份：Feed 的 User-Agent 与它和搜索运行时交给搜索证据层的 `app.version`、MCP 客户端（`apps/local-host/src/connectors/mcp-transport.ts` 的 `Client`）的版本、Codex 会话传输（`apps/local-host/src/sessions-codex-rpc.ts`）的 `clientInfo.version` 与观测/能力包上报。新增要报出产品版本的地方，导入这个常量，不在脚本里再加一条载体 | 等于产品版本 | 脚本 |
+| 写在代码里的一处 | `apps/local-host/src/product-version.ts` 的 `PRODUCT_VERSION`。宿主报出产品版本的每个地方都从它取，不另写一份：Feed 的 User-Agent 与它和搜索运行时交给搜索证据层的 `app.version`、MCP 客户端（`horizontal/connectors/src/mcp-transport.ts` 的 `Client`）的版本、Codex 会话传输（`apps/local-host/src/sessions-codex-rpc.ts`）的 `clientInfo.version` 与观测/能力包上报。新增要报出产品版本的地方，导入这个常量，不在脚本里再加一条载体 | 等于产品版本 | 脚本 |
 | 发布说明与 CHANGELOG | `docs/releases/v<版本>.md`、`docs/releases/CHANGELOG.md` 里的 `[<版本>]` 一节 | 当前产品版本两者都有；CHANGELOG 第一节永远是 `[Unreleased]` | 脚本 |
 | 工作区包 | 每个 `pnpm-workspace.yaml` 列出的包 | 私有，版本固定 0.0.0；它们不单独发布，随产品一起构建 | 脚本 |
 | 各库的结构版本 | 参考 [CHECKLIST.md](CHECKLIST.md#3-各库版本表) | 开发前阶段一律固定为 `1`、原地修改 v1 基线、零升级段；1.0 对外发布起按阶段二启用逐版升级 | 开发规范（第 113 批 `113-2` G1 起不再由门禁强制） |
@@ -43,11 +43,11 @@ Molis Work 只有一个产品版本，每次发布都带发布说明、CHANGELOG
 
 ## 3. 什么时候改版本号
 
-常规只在发布 PR 里改，别的 PR 不碰；两次发布之间，main 上的版本是最近一次发布的版本。插件没有版本号，不随发布改；改了内置插件清单（或清单引进的定义）的合并只改它的内容摘要，Runtime 对宿主构建拥有的内置插件自动跟随当前构建（第 7 节）。
+常规只在发布 PR 里改，别的 PR 不碰；两次发布之间，main 上的版本是最近一次发布的版本。插件没有版本号，不随发布改；改了预装插件的合并只改它的包摘要，下一次打开 Home 时按新的预装清单对账（第 7 节）。
 
 发布 PR 一次做完：改全部载体 → 把 CHANGELOG 的 `[Unreleased]` 改成 `[<版本>] - <日期>` 并另起一个空的 `[Unreleased]` → 写 `docs/releases/v<版本>.md` → 过检查清单 → 合并后在合并提交上打 tag `v<版本>`，再在这个 tag 上手动运行发布工作流（`release-macos.yml` 只有 `workflow_dispatch`；选 tag 运行才会做 `--tag` 核对并发布 GitHub Release，选分支只构建并上传构建产物）。
 
-**同一个版本号会对应不同的构建。** main 上每个提交都叫最近一次发布的版本；安装器遇到版本相同、内容不同时会原子刷新（`docs/installation.md`「安装边界」），每次安装的 `release.json` 记下 `content_digest`（`apps/local-host/src/installer/home-release.ts`）。所以不是从 tag 构建的安装，只说「某提交的构建」，在记录里写提交与 `content_digest`，不说成某个版本。
+**同一个版本号会对应不同的构建。** main 上每个提交都叫最近一次发布的版本；安装器遇到版本相同、内容不同时会原子刷新（`docs/installation.md`「安装边界」），每次安装的 `release.json` 记下 `content_digest`（`horizontal/installer/src/home-release.ts`）。所以不是从 tag 构建的安装，只说「某提交的构建」，在记录里写提交与 `content_digest`，不说成某个版本。
 
 ## 4. 每次发布的材料
 
@@ -66,29 +66,28 @@ Molis Work 只有一个产品版本，每次发布都带发布说明、CHANGELOG
 
 ## 6. 交付状态与尚缺项
 
-- 插件没有版本号（决定 70，`113-5`）：Runtime 对宿主构建拥有的内置插件按内容自动跟随当前构建（第 7 节）；其余插件（装的、生成的）同一 UUID 内容不同由本人确认替换，升级插件就是装一个新插件（新 UUID）。
+- 插件没有版本号（决定 70，`113-5`）：预装插件按包摘要随发行版的预装清单对账（第 7 节）；其余插件（装的、生成的）同一 UUID 内容不同由本人确认替换，升级插件就是装一个新插件（新 UUID）。
 - 整个 Home 的备份与恢复命令 `molis-work home snapshot`（Host 运行时在线、否则离线）/ `home restore`（只离线）已实现（见 `docs/installation.md`「备份与恢复边界」）；没有备份保留期与自动清理，定时备份留给后续 C 端就绪方案。
 - 自动发布：`release-macos.yml` 只能手动触发；公开安装包需要 Developer ID 签名与 Apple 公证（`docs/installation.md`）。
 - 账号采用（2026-10-27 用户已定，BL-021）：使用已有个人 Apple Developer 账号，后续接入签名与公证；正式 OAuth 应用优先由公司管理，按[服务接入需求](../../specs/assistant-service-connections/spec.md)逐家核对资格与例外，两项分别管理。当前只确定采用安排，账号有效状态、Team、证书、公证凭据、流水线及最终发行物仍待实施时核验。
 
-## 7. 内置插件跟宿主构建：按内容，不按版本（W5-15；用户 2026-10-08 选做法 A；决定 70 删除插件版本号）
+## 7. 预装插件随发行版：按内容，不按版本（W5-15；用户 2026-10-08 选做法 A；决定 70 删除插件版本号；129-6 ② 改按预装清单）
 
 插件没有版本号（决定 70，第 113 批 `113-5`）：Manifest 里没有 `version`，也没有 `upgrade_compatibility`；一个插件就是它的插件 UUID 加内容摘要（有包看整包摘要，没有包看 Manifest 摘要 `pluginManifestDigest`）。内置插件因此不再有「清单版本等于产品版本」这回事，Runtime 也不再比版本高低。2026-10-08 那次调查（原第 7.1 至 7.7 节：版本更低、同版本摘要不同两种情形，做法 A 到 F 与门禁 G）讨论的都是插件版本号，插件版本号删除后不再适用，原文已删，需要时看 git 历史。
 
-### 7.8 跟随当前构建（做法 A，已落地，按内容）
+### 7.8 预装包随发行版对账（129-6 ②，按内容）
 
-- **主人（PG-016；第 113 批 X-1a 去掉信任等级）。** 跟不跟只问一件事：这段代码是不是宿主构建拥有的，不看插件是谁写的、谁签的、叫什么。宿主自己的代码登记的定义对象（`HOST_CODE_OWNERS.owns`，按对象身份认，`apps/local-host/src/host-code-owners.ts`）才跟（`PluginRuntime.install` 里 `assertInstallIdentity` 答「拥有」时交给 `recordToFollow`，改写是 `followHostBuild`，授权是 `hostBuildGrants`）；其余代码（装进来的包、创作台生成的、开发目录、测试与探针交来的）一律不跟，内容不同只能经本人确认的替换。插件的 Manifest、包和调用方的输入都写不出「我是宿主构建拥有的」；宿主构建拥有的定义不能是沙箱定义（`assertInstallIdentity`，`plugin.grant_denied`）。将来哪个随宿主发布的插件改成独立分发，宿主构建就不再拥有它，也就不再跟随。
-- **做什么。** 宿主构建拥有的插件启动时，只要它的安装记录（同一 `install_id`，也就是同一插件 UUID，状态不是已卸载）和当前构建的清单内容不同（摘要不同），就把记录改成当前构建的：`publisher_id`、`manifest_digest`、`selected_entrypoint`、`grants`、`updated_at`（`packages/plugin-runtime/src/install-rules.ts` 的 `recordToFollow` 与 `followHostBuild`）。记录的其余字段不动：`install_id`、`installation_generation`、`state`、`installed_at`、`retain_private_data`、`recovery_count`，所以私有数据、事件订阅、持久任务仍绑在这次安装上，不是卸载再重装。部署环境不能借启动改变（`plugin.state_invalid`），执行信任边界也不能变（`plugin.definition_conflict`）。
-- **授权。** 安装即授权（用户 2026-11-28 定）：安装时的一次同意给出 Manifest 声明的全部权限，Manifest 不写 `required`（SDK 的 `parsePluginManifest` 拒绝带它的声明）。全新安装持有清单声明的全部（`hostBuildGrants`），条目自己的 `grants` 不看；跟随新构建时授权改成新清单声明的全部，不再声明的去掉、新声明的给上；记录持有的与构建声明不同时，下次启动恢复成声明的全部。本人没有逐项开关，不想让插件做某件事就停用或卸载它。安装之后没有改写安装记录授权的方法：插件此刻持有什么一律问统一权限服务（平台服务、路由准入、动作目录、宿主事件同一个答案）。
-- **监督器。** 对宿主构建拥有的条目不恢复任何存档发行物（`SupervisorRuntime.owns` 答「拥有」，`packages/plugin-runtime/src/supervisor.ts`），直接按当前宿主构建的注册定义与摘要运行，也不进入外部插件替换确认列表。
-- **其余插件。** 宿主构建不拥有的插件（装的、生成的）：内容相同就是同一份安装，内容不同只能经本人确认的替换（`upgradeCandidates()` 只答 `{ plugin_id, install_id }`）。要升级为不兼容的新形态时作为新插件（新 UUID，可选 `supersedes` 关联前代）安装；卸载时保留的数据与已授予的长期权限属于插件 UUID，同 UUID 重装平滑续用。
-- **不做迁移。** 跟随与替换都不跑插件代码做数据迁移，也没有插件库升级步骤；插件库只有一份幂等基线。开发前阶段不兼容的旧开发 Home 按检查清单第 4 节直接清空并干净重建。
-- **用例。** `tests/bundled-plugin-grants.test.ts`（全新安装持有声明的全部、收窄的记录下次启动恢复、宿主构建拥有的沙箱定义被拒）与 `tests/plugin-declaration-rules.test.ts`（内置插件目录与声明核对）。
+- **谁算应用自带。** 只看应用目录里本发行版自己的预装清单（`dist/preinstalled-plugins/preinstalled.json`：每个包的 UUID、包摘要和 Manifest；`apps/local-host/src/preinstalled-packages.ts`）。插件的 Manifest、包、调用方的输入和存下的记录都写不出「我是应用自带的」；清单里的 UUID 只运行清单给它的那个包，在扩展进程里跑（S-34、S-75）。将来哪个预装插件改成独立分发，下一个发行版的清单不再列它，它就是一份已撤下的安装（见下）。
+- **做什么。** 宿主每次打开 Home 时按清单对一遍 Home 安装表（`apps/local-host/src/preinstall-reconcile.ts`，每次启动一次、在任何分区打开前）：没有记录的装上；记录跑的就是清单里的包，不动；记录内容不同（较早发行版的包），原地换成清单里的包（`PluginRuntime.installPreinstalled`）：`install_id`、`installation_generation`、`state`、`installed_at`、`retain_private_data` 不变，私有数据、事件订阅、持久任务仍绑在这次安装上，不是卸载再重装；本人卸载过的保持卸载（用户 2026-12-12 定），可以再装回；本人在「设置 › 插件」停用、启用、卸载预装插件，与装的包走同一个设置入口（129-6 ⑤a，用户 2026-12-18 同意）；Home 里存着这个 UUID 的另一个包（某人先装的）不碰，它启动时按身份冲突失败。清单不再列、Home 也没存过的记录是已撤下的：不再运行，数据保留到本人卸载，插件列表里那一行写明原因，并为这个发行版提醒本人一次。部署环境与执行边界不能借对账改变。
+- **授权。** 安装即授权（用户 2026-11-28 定）：新装和每次换包都持有新 Manifest 声明的全部，不再声明的去掉、新声明的给上；启动不再改写记录，记录收窄了也不会在下次启动被补回。默认连线与默认输入组的同意按安装应用代为同意（`host_build`），只限来源是平台产出或清单里的插件；本人撤销过的不再补。本人没有逐项开关，不想让插件做某件事就停用或卸载它。安装之后没有改写安装记录授权的方法：插件此刻持有什么一律问统一权限服务（平台服务、路由准入、动作目录、宿主事件同一个答案）。
+- **其余插件。** 不在清单里的插件（装的、生成的）：内容相同就是同一份安装，内容不同只能经本人确认的替换（`upgradeCandidates()` 只答 `{ plugin_id, install_id }`）。要升级为不兼容的新形态时作为新插件（新 UUID，可选 `supersedes` 关联前代）安装；卸载时保留的数据与已授予的长期权限属于插件 UUID，同 UUID 重装平滑续用。
+- **不做迁移。** 对账与替换都不跑插件代码做数据迁移，也没有插件库升级步骤；插件库只有一份幂等基线。开发前阶段不兼容的旧开发 Home 按检查清单第 4 节直接清空并干净重建；回退到 129-6 ② 之前的版本不受支持。
+- **用例。** `tests/preinstall-reconcile.test.ts`（对账规划与 Home 上的实际效果）、`tests/bundled-plugin-grants.test.ts`（新包持有声明的全部、记录收窄后启动不补、清单 UUID 上别的包被拒）与 `tests/plugin-install-owners.test.ts`（`installPreinstalled` 与身份规则）。
 
-### 7.9 跟随算安装信任（ac-trust，PG-016）
+### 7.9 对账算安装信任（ac-trust，PG-016）
 
-跟着宿主的构建换内容，是宿主构建拥有的代码的一部分，不是内置插件的特权，也不是某个条目手写的标记。
+按发行版换内容，是安装应用这一次同意的一部分，不是某个插件的特权，也不是某个条目手写的标记。
 
-- **判定与不跟的。** 见第 7.8 节「主人」一条：只有宿主构建拥有的安装跟随；其余安装不跟，内容不同只走本人确认的替换。
-- **为什么只问主人。** 宿主换了构建，宿主构建拥有的记录下次启动就跟上，是因为代码就在宿主构建里，宿主为它担保；同意账本里 `granted_by: "host_build"` 的那些行是同一份担保，两处同来源（`HOST_CODE_OWNERS`）。所以改「宿主构建拥有什么」，就是改这份担保，要走安全评审（对照表见 [第三方插件](../system/THIRD-PARTY-PLUGINS.md) 第 4.1 节），不能在某个条目上单独打开。
-- **发版时怎么读。** 检查清单第 4.5 节核对的记录，只有宿主构建拥有的会随发版被改；其余安装发版不动，也不该在核对里出现为「没跟上」。
+- **判定。** 见第 7.8 节：只有跑着清单里某个包的安装随发行版对账；其余安装不跟，内容不同只走本人确认的替换。
+- **为什么只问清单。** 安装应用就同意了它带的包，所以宿主按清单装上和换掉它们；同意账本里 `granted_by: "host_build"` 的那些行是同一份同意，两处同来源（应用目录里的预装清单）。所以改「应用带哪些包」，就是改这份同意，要走安全评审（对照表见 [第三方插件](../system/THIRD-PARTY-PLUGINS.md) 第 4.1 节），不能在某个条目上单独打开。
+- **发版时怎么读。** 检查清单第 4.5 节核对的记录，只有跑着预装包的会随发版被换；其余安装发版不动，也不该在核对里出现为「没跟上」。

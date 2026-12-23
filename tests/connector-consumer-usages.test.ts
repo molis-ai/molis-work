@@ -1,15 +1,19 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import test from "node:test";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { connectorAccountActionProvider, ensureSystemAgentService, connectorPluginSlotUsages, connectorUsagesAction, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
-import { pluginBindingScope } from "@molis-ai/molis-work-app-local-host";
+import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
+import { connectorAccountActionProvider, connectorPluginSlotUsages, connectorUsagesAction, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
+import { pluginBindingScope } from "@molis-ai/molis-work-service-connectors/testing";
 import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionClient, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { defineConnectorUsagesAction, type ConnectorUsage } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { AGENT_MCP_DESTINATION_ID } from "@molis-ai/molis-work-contracts/modules/functions";
 import { imagesActions } from "@molis-ai/molis-work-plugin-images";
 import { FEED_PLUGIN_ID } from "@molis-ai/molis-work-plugin-feed";
 import { functionAuthoringActions } from "@molis-ai/molis-work-module-judgment-rules";
+import { judgmentAvailable } from "../apps/local-host/dist/judgment-model.js";
+import { judgmentAnswer } from "./fixtures/judgment-provider.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { pinImageAccountByCard } from "./fixtures/images-runtime.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
@@ -30,7 +34,7 @@ test("BL-1050 the connections page counts saved Coding MCP settings in the visib
     store.assertTarget(row.connection_id, "mcp-bearer", endpoint);
     return row.connection_id;
   }));
-  const input = { expected_version: 0, transport: "http" as const, enabled: true, timeout_ms: 1000, endpoint,
+  const input = { expected_version: 0, transport: "http" as const, enabled: true, connect_timeout_ms: 1000, idle_timeout_ms: 1000, endpoint,
     label: "Notes", auth: { kind: "connection" as const, connection_id: accounts[0]! } };
   const first = await library.save(owner(a.project_id), input);
   const second = await library.save(owner(b.project_id), { ...input, enabled: false });
@@ -82,10 +86,10 @@ test("ASC-10 ASC-21: real model and image bindings are reported without keys, an
   assert.ok(!(await read(client, first!.connection_id)).usages.some(usage => usage.usage_id === connection.id), "the Home runs no Images, so it reports none");
   const noGenerate = await read(projectClient, first!.connection_id, { ...scoped, permissions: scoped.permissions.filter(permission => permission !== "images:generate") });
   assert.equal(noGenerate.usages[0]?.actions[0]?.available, false);
-  assert.match(noGenerate.usages[0]?.actions[0]?.reason ?? "", /作用域/);
+  assert.equal(noGenerate.usages[0]?.actions[0]?.reason, readWorkbenchText("workbench.connectors.error.action-missing"));
   const noModel = await read(projectClient, first!.connection_id, { ...scoped, permissions: scoped.permissions.filter(permission => permission !== "model:invoke") });
   assert.equal(noModel.usages[0]?.actions[0]?.available, false, "Images v2 also requires model invocation authority");
-  assert.match(noModel.usages[0]?.actions[0]?.reason ?? "", /作用域/);
+  assert.equal(noModel.usages[0]?.actions[0]?.reason, readWorkbenchText("workbench.connectors.error.action-missing"));
   const noRead = await read(projectClient, first!.connection_id, { ...scoped, permissions: ["connectors:management:read"] });
   assert.equal(noRead.usages.length, 0); assert.deepEqual(noRead.issues, [], "a reporter outside the caller's visible directory is not disclosed as an error");
   await assert.rejects(projectClient.invoke({ ...scoped, permissions: ["connectors:management:read"] }, imagesActions.connectionUsages, { connection_id: first!.connection_id }), { code: "actions.forbidden" });
@@ -100,29 +104,32 @@ test("ASC-10 ASC-21: real model and image bindings are reported without keys, an
   assert.doesNotMatch(JSON.stringify([modelUses, result, noRead]), /fixture-.*usage-key|credential_ref/);
 });
 
-test("ASC-10 ASC-13 ASC-21: Functions reports its actual selected account and invokes the same published action", async t => {
-  let calls = 0;
-  const home = await openTestHome(t, { host: { functions: { env: {}, provider: { async evaluate(apiKey, record) {
-    assert.equal(apiKey, "fixture-functions-usage-key"); calls++;
-    return { primitive: record.primitive, choice: "yes", noul: null, score: null, legend: null, probabilities: { yes: 1 }, confidence: 1, model: record.model };
+test("ASC-10 ASC-13 ASC-21: Functions reports the account of the model that judges and invokes the same published action", async t => {
+  let calls = 0, homeDirectory = "";
+  const home = await openTestHome(t, { host: { functions: { provider: { available: () => judgmentAvailable(homeDirectory), async evaluate(record) {
+    calls++; return judgmentAnswer(record, { choice: "yes" });
   } } } } });
+  homeDirectory = home.home;
   const client = typedActionClient(home.host.homeActionClient()), account = withConnectorConnections(home.home, store => {
-    const row = store.createToken({ serviceId: "model-api", displayName: "Judgment account", token: "fixture-functions-usage-key" });
-    store.bind({ scopeId: "home", pluginId: "functions", slotId: "typesafe", serviceId: "model-api", connectionId: row.connection_id }); return row;
+    const row = store.createToken({ serviceId: "model-api", displayName: "Judging model", token: "fixture-functions-usage-key" });
+    store.assertTarget(row.connection_id, "model-api", "https://model.example/v1"); return row;
   });
+  await home.host.configurePersonalPlanning(home.home, withMolisWorkProjectCatalog)({ homeDirectory: home.home }, catalog => catalog.models.upsert({ provider_id: "judging", display_name: "Judging provider",
+    base_url: "https://model.example/v1", api_format: "openai-chat-completions", credential_ref: account.credential_ref!, models: [{ model_id: "text-1", enabled: true }] }));
   // The person writes the rule (D-16 M0: only they, or a caller they allowed, change a saved rule); the assistant reads and invokes it.
   const person: ActionCallContext = { ...caller, actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" } };
   const { function: draft } = await client.invoke(person, functionAuthoringActions.create, { primitive: "choice", name: "Use this account", function_key: "usage_choice" });
-  await client.invoke(person, functionAuthoringActions.update, { id: draft.id, patch: { instructions: "Pick yes", criteria: [{ key: "yes", description: "Yes" }, { key: "no", description: "No" }], scene_id: AGENT_MCP_DESTINATION_ID } });
+  await client.invoke(person, functionAuthoringActions.update, { id: draft.id, patch: { instructions: "Pick yes", criteria: [{ key: "yes", description: "Yes" }, { key: "no", description: "No" }], use_id: AGENT_MCP_DESTINATION_ID } });
   await client.invoke(caller, functionAuthoringActions.preview, { id: draft.id, input: "Yes" });
-  const result = await read(client, account.connection_id), usage = result.usages.find(usage => usage.usage_id === "usage_choice")!;
+  const ruleUse = async () => (await read(client, account.connection_id)).usages.find(usage => usage.usage_id === "usage_choice");
+  const usage = (await ruleUse())!;
   assert.equal(usage.actions[0]?.available, true); assert.equal(calls, 1, "listing does not evaluate");
   const invocation = await client.invoke(caller, usage.actions[0]!.action, { ...usage.actions[0]!.input, content: "Yes" }) as { data: { choice: string } };
   assert.equal(invocation.data.choice, "yes"); assert.equal(calls, 2);
   withConnectorConnections(home.home, store => store.setEnabled(account.connection_id, false));
-  assert.equal((await read(client, account.connection_id)).usages.find(usage => usage.usage_id === "usage_choice")?.actions[0]?.available, false);
-  await assert.rejects(client.invoke(caller, usage.actions[0]!.action, { content: "Must not invoke" }), { code: "actions.connection_required" }); assert.equal(calls, 2);
-  assert.doesNotMatch(JSON.stringify(result), /fixture-functions-usage-key|credential_ref/);
+  assert.notEqual((await ruleUse())?.actions[0]?.available, true, "an account that is off judges nothing");
+  await assert.rejects(client.invoke(caller, usage.actions[0]!.action, { content: "Must not invoke" }), { code: "actions.model_required" }); assert.equal(calls, 2);
+  assert.doesNotMatch(JSON.stringify(usage), /fixture-functions-usage-key|credential_ref/);
 });
 
 // RAC-2669 (T-121): a plugin keeps no connection of its own, so the platform, which holds the slot bindings, reports them. Feed's own reporter
@@ -148,8 +155,8 @@ test("RAC-2669 ASC-10 ASC-13 BL-920: the plugin slots bound to a connection are 
   assert.deepEqual(rows(platform(atHome)), rows([
     // An installation this Home no longer has keeps its ids: there is no Manifest left to name it by.
     { title: "dec7366b-5606-4651-95c9-9dedbbc10990 · account", detail: "插件这个安装发出的请求都用这个账号", enabled: true },
-    { title: "Feed · 读取你为这个来源选好的账号", detail: "项目「A」里 2 条记录用这个账号", enabled: true },
-    { title: "Feed · 读取你为这个来源选好的账号", detail: "项目「B」里 1 条记录用这个账号", enabled: true },
+    { title: "Feed · Read the account you selected for this source", detail: "项目「A」里 2 条记录用这个账号", enabled: true },
+    { title: "Feed · Read the account you selected for this source", detail: "项目「B」里 1 条记录用这个账号", enabled: true },
   ] as Usage[]));
   assert.equal(atHome.usages.some(usage => usage.source.capability_id.startsWith("feed.")), false, "Feed reports nothing of its own");
   assert.doesNotMatch(JSON.stringify(atHome), /source-[123]|fixture-feed-usage-key|credential_ref/);
@@ -188,7 +195,7 @@ test("projectMcpUsagesHandler falls back to project_id when projectNames() rejec
     return row.connection_id;
   });
   await library.save({ project_id: project.project_id, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" }, {
-    expected_version: 0, transport: "http", enabled: true, timeout_ms: 1000, endpoint, label: "Notes",
+    expected_version: 0, transport: "http", enabled: true, connect_timeout_ms: 1000, idle_timeout_ms: 1000, endpoint, label: "Notes",
     auth: { kind: "connection", connection_id: account },
   });
   const provider = connectorAccountActionProvider(

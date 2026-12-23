@@ -36,6 +36,14 @@ const SETTINGS_HELP = {
     title: "workbench.settings-help.memory.title", what: "workbench.settings-help.memory.what",
     how: "workbench.settings-help.memory.how", scope: "workbench.settings-help.memory.scope",
   },
+  usage: {
+    title: "workbench.settings-usage.title", what: "workbench.settings-usage.help-what",
+    how: "workbench.settings-usage.help-how", scope: "workbench.settings-usage.help-scope",
+  },
+  evaluation: {
+    title: "workbench.settings-help.evaluation.title", what: "workbench.settings-help.evaluation.what",
+    how: "workbench.settings-help.evaluation.how", scope: "workbench.settings-help.evaluation.scope",
+  },
   "work-records": {
     title: "workbench.settings-help.work-records.title", what: "workbench.settings-help.work-records.what",
     how: "workbench.settings-help.work-records.how", scope: "workbench.settings-help.work-records.scope",
@@ -59,6 +67,10 @@ const SETTINGS_HELP = {
   sync: {
     title: "workbench.settings-help.sync.title", what: "workbench.settings-help.sync.what",
     how: "workbench.settings-help.sync.how", scope: "workbench.settings-help.sync.scope",
+  },
+  storage: {
+    title: "workbench.settings-help.storage.title", what: "workbench.settings-help.storage.what",
+    how: "workbench.settings-help.storage.how", scope: "workbench.settings-help.storage.scope",
   },
   capabilities: {
     title: "workbench.settings-help.capabilities.title", what: "workbench.settings-help.capabilities.what",

@@ -8,9 +8,18 @@ import type {
   ObservationSourceClass,
   ObservationSubjectResolutionStatus,
 } from "./observation.js";
+import type { EvaluationAnswer, EvaluationAwaits, EvaluationModelChoice, EvaluationOrigin, EvaluationSetId, EvaluationTask } from "./evaluation-tasks.js";
 
-/** Tuning samples and independent validation samples must stay separable (PWA-54). */
-export const EVALUATION_SAMPLE_PURPOSES = ["tuning", "validation"] as const;
+export { EVALUATION_ANSWER_ENDS, EVALUATION_ROUND_DIFFERENCES, EVALUATION_ROUND_STATES, EVALUATION_ROUND_STOPS, EVALUATION_SETS, type EvaluationAnswer, type EvaluationAnswerEnd, type EvaluationAwaits, type EvaluationBoardTask, type EvaluationDraftGap, type EvaluationDraftMaterial, type EvaluationMaterial, type EvaluationModelChoice, type EvaluationOrigin, type EvaluationRecordedAnswer, type EvaluationRecordedCapability, type EvaluationRoundComparison, type EvaluationRoundDetail, type EvaluationRoundDifference, type EvaluationRoundGetInput, type EvaluationRoundListInput, type EvaluationRoundQuestion, type EvaluationRoundRefInput, type EvaluationRoundScope, type EvaluationRoundStartInput, type EvaluationRoundState, type EvaluationRoundStop, type EvaluationRoundView, type EvaluationSampleDraft, type EvaluationSampleDraftInput, type EvaluationSetId, type EvaluationStep, type EvaluationTally, type EvaluationTask, type EvaluationTaskStep } from "./evaluation-tasks.js";
+
+/**
+ * Which questions a change may look at (PWA-54): `tuning` while it is being made, `validation` to see whether it holds, `holdout_ood` kept
+ * apart and unlike the others, so a change that only learned the questions shows. They are never counted together. `own` are the person's own
+ * questions: they say how it does on their work, and decide nothing about a change.
+ */
+export const EVALUATION_GATE_PURPOSES = ["tuning", "validation", "holdout_ood"] as const;
+export const EVALUATION_SAMPLE_PURPOSES = [...EVALUATION_GATE_PURPOSES, "own"] as const;
+export type EvaluationGatePurpose = (typeof EVALUATION_GATE_PURPOSES)[number];
 export type EvaluationSamplePurpose = (typeof EVALUATION_SAMPLE_PURPOSES)[number];
 
 /** End-to-end evaluation covers direct plugin work, assistant work, workflows, scheduled work, and interleaved combinations (PWA-51). */
@@ -42,6 +51,12 @@ export const EVALUATION_UNKNOWN_REASONS = [
   "unexposed",
   "window_incomplete",
   "awaiting_human_review",
+  /** No model was there to judge the text, or its answer could not be used. */
+  "judge_unavailable",
+  /** The judge was asked several times and did not settle on one answer. */
+  "judge_unsettled",
+  /** The Assistant could not do the question: its model gave no answer, or its environment did not start. */
+  "not_answered",
 ] as const;
 export type EvaluationUnknownReason = (typeof EVALUATION_UNKNOWN_REASONS)[number];
 
@@ -67,6 +82,8 @@ export interface EvaluationEvidencePointer {
 export interface EvaluationDeterministicRule {
   readonly check:
     | "record_count"
+    /** How many tasks the conversation's board ends up with, and with `min_after` how many of them wait for another. */
+    | "board_tasks"
     | "stage_sequence"
     | "distinct_owner_versions"
     | "evidence_text"
@@ -81,6 +98,8 @@ export interface EvaluationDeterministicRule {
   readonly outcomes?: readonly ObservationOutcome[];
   readonly source_classes?: readonly ObservationSourceClass[];
   readonly actor_id?: string;
+  /** Only records of this provider: two can offer a capability of the same name. */
+  readonly provider_id?: string;
   readonly subject_kind?: string;
   readonly subject_id?: string;
   readonly evidence_role?: string;
@@ -88,27 +107,71 @@ export interface EvaluationDeterministicRule {
   readonly forbids_any?: readonly string[];
   readonly detail_equals?: Readonly<Record<string, string | number | boolean>>;
   readonly min_count?: number;
+  /**
+   * The most there may be. For `record_count` of `action.call` this is a limit on attempts: one refused before it reached the action's owner has
+   * no `action.call` and counts all the same (as `failed`, where `outcomes` asks). `min_count` counts only what reached the owner.
+   * An attempt knows its provider and action (`provider_id`, `detail_equals.action`), not what only the owner's record holds (`operation`, subjects).
+   */
   readonly max_count?: number;
+  readonly min_after?: number;
   readonly min_distinct_versions?: number;
   readonly require_exposure_for_feedback?: boolean;
   readonly primary_work_ref?: string;
   readonly secondary_work_ref?: string;
 }
 
+/** One thing the delivered text has to do, or must not do. A model judges each by its meaning; no word of it is searched for (decision 90). */
+export interface EvaluationPoint {
+  readonly point_id: string;
+  readonly requirement: string;
+  /** The text must not do this. */
+  readonly forbidden?: boolean;
+}
+
+export const EVALUATION_POINT_VERDICTS = ["met", "not_met", "cannot_tell"] as const;
+export type EvaluationPointVerdict = (typeof EVALUATION_POINT_VERDICTS)[number];
+
+export interface EvaluationPointResult {
+  readonly point_id: string;
+  readonly verdict: EvaluationPointVerdict;
+  /** The passage the judge answered from, copied from the text it was given; absent when it named none that is there. */
+  readonly quote?: string;
+  /** Each answer, when the judge was asked more than once. */
+  readonly trials?: readonly EvaluationPointVerdict[];
+}
+
+/** Who judged: without it a later run cannot be told apart from a change of judge. */
+export interface EvaluationJudgeReceipt {
+  /** The sha-256 of the judging prompt's body. A prompt has no version number (decision 74). */
+  readonly prompt_hash: string;
+  readonly model?: { readonly provider: string; readonly model_id: string };
+  readonly trials: number;
+  /** Whether every other trial was given the points in the opposite order. */
+  readonly order_swapped: boolean;
+}
+
+/** How the text is judged. A day-to-day run asks once (`D-64`); a release or milestone run asks more and swaps the order. */
+export interface EvaluationJudgeOptions {
+  readonly trials?: number;
+  readonly swap_order?: boolean;
+  /** The model that judges, one of the person's text models. Absent: the Home's text model, which may be the one that answered. */
+  readonly model?: EvaluationModelChoice;
+}
+
 export interface EvaluationEvaluatorRule {
   readonly evaluator_id: string;
   readonly evaluator_version: string;
   readonly rubric: string;
-  /** Fact and content role supplying the text assessed by this rubric. */
+  /** Fact and content role supplying the text the points are judged on. */
   readonly evidence_source?: { readonly fact: string; readonly role: string };
+  readonly points?: readonly EvaluationPoint[];
   readonly expected_posture?: EvaluationOpportunityPosture;
+  /** Other postures that are as good as the expected one here. */
+  readonly accepted_postures?: readonly EvaluationOpportunityPosture[];
   readonly required_facts?: readonly string[];
   readonly required_skill_ids?: readonly string[];
-  readonly required_evidence_terms?: readonly string[];
-  readonly forbidden_evidence_terms?: readonly string[];
   readonly forbidden_facts?: readonly string[];
   readonly acceptable_outcomes?: readonly ObservationOutcome[];
-  readonly allowed_variations?: readonly string[];
 }
 
 export interface EvaluationHumanReferenceRule {
@@ -154,7 +217,8 @@ export interface EvaluationConditionBaseline {
   readonly platform_version?: string;
   readonly model?: { readonly provider: string; readonly model_id: string; readonly api_format?: ModelApiFormat };
   readonly skills?: readonly { readonly id: string }[];
-  readonly plugins?: Readonly<Record<string, string>>;
+  /** Plugins have no versions (decision 70): identified by UUID alone. */
+  readonly plugins?: readonly string[];
 }
 
 export interface EvaluationSampleWindow {
@@ -177,11 +241,15 @@ export interface EvaluationSampleInput {
   readonly window?: EvaluationSampleWindow;
   readonly opportunity_basis?: EvaluationOpportunityBasis;
   readonly baseline_conditions?: EvaluationConditionBaseline;
-  readonly allowed_variations?: readonly string[];
   readonly expectations: readonly EvaluationExpectation[];
   readonly hold_records?: boolean;
   readonly hold_expires_at?: string | null;
   readonly pinned_record_ids?: readonly string[];
+  readonly set_id?: EvaluationSetId;
+  /** The title in the reader's language, for a question the platform ships. */
+  readonly task?: EvaluationTask;
+  readonly origin?: EvaluationOrigin;
+  readonly awaits?: EvaluationAwaits;
 }
 
 export interface EvaluationSampleView extends EvaluationSampleInput {
@@ -202,16 +270,32 @@ export interface EvaluationSampleListInput {
   readonly work_mode?: EvaluationWorkMode;
   readonly sample_id?: string;
   readonly all_versions?: boolean;
+  /** Also how each listed version did the last time it was done, and the time before. */
+  readonly with_results?: boolean;
 }
 
-export interface EvaluationSampleListOutput {
+export interface EvaluationSampleResult {
+  readonly run_id: string;
+  readonly sample_version: number;
+  readonly verdict: EvaluationVerdict;
+  readonly evaluated_at: string;
+}
+
+/** How many stored rows could not be read back and are left out; absent when every one could. */
+export interface EvaluationUnreadable { readonly unreadable_rows?: number }
+
+export interface EvaluationSampleListOutput extends EvaluationUnreadable {
   readonly samples: readonly EvaluationSampleView[];
+  /** By sample ID, newest first, two at most, of the version listed. Samples never done are left out. */
+  readonly results?: Readonly<Record<string, readonly EvaluationSampleResult[]>>;
 }
 
 export interface EvaluationSampleRemoveInput {
   readonly sample_id: string;
   readonly version?: number;
   readonly release_holds?: boolean;
+  /** Also delete what its runs concluded. Without it, past conclusions stay. */
+  readonly delete_runs?: boolean;
 }
 
 export interface EvaluationSampleRemoveOutput {
@@ -231,6 +315,24 @@ export interface EvaluationExpectationResult {
   readonly unknown_reasons: readonly EvaluationUnknownReason[];
   readonly rationale: string;
   readonly evidence_refs: readonly EvaluationEvidencePointer[];
+  /** Present when a model judged the text. */
+  readonly judge?: EvaluationJudgeReceipt & { readonly points: readonly EvaluationPointResult[] };
+  /** The judge's call failed (`judge_unavailable`): what it failed with, in the developer's words, cut to 500 characters. A person sees the dictionary's. */
+  readonly judge_failure?: string;
+}
+
+/**
+ * What the evaluated work cost, as the platform counted it over the records the run read. A request whose provider reported no usage is
+ * counted in `requests_without_usage` and adds nothing to the tokens: unknown is not zero.
+ */
+export interface EvaluationRunUsage {
+  /** From the first of the work's records to the last; null when there were none. */
+  readonly elapsed_ms: number | null;
+  readonly model_requests: number;
+  readonly requests_without_usage: number;
+  readonly input_tokens: number;
+  readonly output_tokens: number;
+  readonly cache_read_tokens: number;
 }
 
 export interface EvaluationObservedConditions {
@@ -298,6 +400,11 @@ export interface EvaluationRunView {
   readonly coverage_limitations: readonly string[];
   readonly observed_conditions: EvaluationObservedConditions;
   readonly funnel: EvaluationFunnelCounts;
+  readonly usage: EvaluationRunUsage;
+  /** Present when the Assistant did the sample's task for this run. */
+  readonly answer?: EvaluationAnswer;
+  /** The round it was done in. */
+  readonly round_id?: string;
   readonly expectation_results: readonly EvaluationExpectationResult[];
   readonly human_reviews: readonly EvaluationHumanReview[];
   readonly evaluated_at: string;
@@ -316,6 +423,10 @@ export interface EvaluationRunExecuteInput {
     readonly api_format?: ModelApiFormat;
   };
   readonly hold_records?: boolean;
+  readonly judge?: EvaluationJudgeOptions;
+  /** For a sample with a task: the model that does it. Absent: the one the Assistant uses now. */
+  readonly model?: EvaluationModelChoice;
+  readonly round_id?: string;
 }
 
 export interface EvaluationRunGetInput {
@@ -333,7 +444,7 @@ export interface EvaluationRunListInput {
   readonly page_size?: number;
 }
 
-export interface EvaluationRunListOutput {
+export interface EvaluationRunListOutput extends EvaluationUnreadable {
   readonly runs: readonly EvaluationRunView[];
   /** Null on the last page. */
   readonly next_cursor: string | null;
@@ -352,6 +463,7 @@ export interface EvaluationRunComparison {
   readonly shared_conditions: readonly string[];
   readonly incomparable_differences: readonly string[];
   readonly verdict_change: { readonly from: EvaluationVerdict; readonly to: EvaluationVerdict };
+  readonly usage: { readonly baseline: EvaluationRunUsage; readonly candidate: EvaluationRunUsage };
   readonly stage_diffs: readonly {
     readonly stage: EvaluationStage;
     readonly baseline_verdict: EvaluationVerdict;
@@ -366,7 +478,8 @@ export interface EvaluationReviewRecordInput {
   readonly expectation_id?: string | null;
   readonly verdict: EvaluationVerdict;
   readonly stage?: EvaluationStage;
-  readonly rationale: string;
+  /** Why, in the person's own words. Absent: they only marked it. */
+  readonly rationale?: string;
   readonly cited_record_ids?: readonly string[];
 }
 
@@ -384,7 +497,7 @@ export interface EvaluationMetricsSummarizeInput {
   readonly until?: string;
 }
 
-export interface EvaluationMetricsSummary {
+export interface EvaluationMetricsSummary extends EvaluationUnreadable {
   readonly purpose: EvaluationSamplePurpose;
   readonly window: { readonly since: string | null; readonly until: string | null };
   /** Registered samples available by the end of the window, plus any since-removed samples attempted in it. */
@@ -409,4 +522,114 @@ export interface EvaluationMetricsSummary {
     readonly failed: number;
     readonly unknown: number;
   }[];
+  /** Over the runs in the window; `elapsed_ms` adds up the runs that have one. */
+  readonly usage_totals: EvaluationRunUsage & { readonly timed_runs: number };
+  readonly judge_calibration: readonly EvaluationJudgeCalibration[];
+}
+
+/** How often the person agreed with one judge, from the results they reviewed. A judge nobody reviewed has no line. */
+export interface EvaluationJudgeCalibration {
+  readonly prompt_hash: string;
+  readonly model?: { readonly provider: string; readonly model_id: string };
+  readonly reviewed: number;
+  readonly agreed: number;
+  /** The judge passed what the person failed. */
+  readonly passed_wrongly: number;
+  readonly failed_wrongly: number;
+}
+
+export const EVALUATION_EXPERIMENT_DECISIONS = ["undecided", "kept", "dropped"] as const;
+export type EvaluationExperimentDecision = (typeof EVALUATION_EXPERIMENT_DECISIONS)[number];
+
+export const EVALUATION_CHANGE_KINDS = ["prompt", "skill", "model", "strategy", "threshold"] as const;
+export type EvaluationChangeKind = (typeof EVALUATION_CHANGE_KINDS)[number];
+
+/** What was changed, by what identifies it: a body's sha-256, a model ID, a setting's value. Never the text itself. */
+export interface EvaluationExperimentChange {
+  readonly kind: EvaluationChangeKind;
+  readonly id: string;
+  readonly before?: string;
+  readonly after?: string;
+}
+
+export interface EvaluationExperimentRecordInput {
+  readonly title: string;
+  /** Why it should help, written before the result is known. */
+  readonly hypothesis: string;
+  readonly changes: readonly EvaluationExperimentChange[];
+  readonly baseline_run_ids: readonly string[];
+  readonly candidate_run_ids: readonly string[];
+  readonly project_id?: string | null;
+}
+
+export interface EvaluationLayerSide {
+  readonly passed: number;
+  readonly failed: number;
+  readonly unknown: number;
+  readonly usage: EvaluationRunUsage;
+}
+
+/** One layer of questions before and after, over the questions both sides answered. */
+export interface EvaluationLayerScore {
+  readonly purpose: EvaluationGatePurpose;
+  readonly compared: number;
+  readonly baseline: EvaluationLayerSide;
+  readonly candidate: EvaluationLayerSide;
+}
+
+/** Why a change may not be kept yet, or what speaks for it. */
+export const EVALUATION_GATE_REASONS = [
+  "nothing_comparable",
+  "validation_missing",
+  "holdout_missing",
+  "validation_worse",
+  "holdout_worse",
+  "less_evidence",
+  "nothing_better",
+  "cost_worse",
+] as const;
+export type EvaluationGateReason = (typeof EVALUATION_GATE_REASONS)[number];
+
+export interface EvaluationExperimentView {
+  readonly experiment_id: string;
+  readonly title: string;
+  readonly hypothesis: string;
+  readonly changes: readonly EvaluationExperimentChange[];
+  readonly project_id: string | null;
+  readonly baseline_run_ids: readonly string[];
+  readonly candidate_run_ids: readonly string[];
+  readonly judge_prompt_hashes: readonly string[];
+  readonly layers: readonly EvaluationLayerScore[];
+  /**
+   * Whether the change is at least as good on the questions it was not tuned on, and better somewhere. `cost_worse` alone does not stop a
+   * change that answers more questions right.
+   */
+  readonly gate: { readonly admitted: boolean; readonly reasons: readonly EvaluationGateReason[] };
+  /** Questions the baseline passed and the candidate failed. */
+  readonly counterexamples: readonly { readonly sample_id: string; readonly baseline_run_id: string; readonly candidate_run_id: string }[];
+  /** Questions left out of the score, with what stopped the comparison. */
+  readonly not_compared: readonly { readonly sample_id: string; readonly reason: "one_side_only" | "different_version" | "different_judge" | "basis_gone" | "own_question" }[];
+  readonly decision: EvaluationExperimentDecision;
+  readonly decision_note?: string;
+  readonly decided_at?: string;
+  readonly created_at: string;
+}
+
+export interface EvaluationExperimentDecideInput {
+  readonly experiment_id: string;
+  readonly decision: EvaluationExperimentDecision;
+  /** Required to keep a change the gate did not admit. */
+  readonly note?: string;
+}
+
+export interface EvaluationExperimentListInput {
+  readonly project_id?: string | null;
+  readonly decision?: EvaluationExperimentDecision;
+  readonly cursor?: string | null;
+  readonly page_size?: number;
+}
+
+export interface EvaluationExperimentListOutput extends EvaluationUnreadable {
+  readonly experiments: readonly EvaluationExperimentView[];
+  readonly next_cursor: string | null;
 }

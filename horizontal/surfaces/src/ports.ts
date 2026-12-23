@@ -1,15 +1,21 @@
 import type { AttentionSurfaceEntry } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import type { ContextRelationType } from "@molis-ai/molis-work-contracts/modules/context-ledger";
-import { requireSynchronous, type ActionCallContext, type ActionSubject, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, defineErrorCodes, requireSynchronous, type ActionCallContext, type ActionSubject, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginLifecycleState } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { FormKind, PresentationDeclaration, PresentationOverview, PresentationStartForm, PresentationValues, PresentationValuesInput } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { OwnedTextRef, UiSlotDescriptor } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { PlacedObject } from "@molis-ai/molis-work-contracts/services/placement";
 import type { HomeLayout, SurfaceGroup, SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/services/surface-composition";
+import { isIsoTimestamp } from "@molis-ai/molis-work-plugin-sdk";
 import type { TextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { SurfaceCorrections } from "./corrections.js";
-import type { SurfaceFallbackProof, SurfaceSubjectReader } from "./fallback.js";
-import type { startDeadline } from "./values.js";
+import type { HomeLayouts, SurfaceCorrections } from "./stores.js";
+import type { SurfaceFallbackProof, SurfaceSubjectReader, startDeadline } from "./values.js";
+
+export const surfaceErrors = defineErrorCodes("surfaces", {
+  compose_failed: "internal",
+  slot_unknown: "not_found",
+  mount_not_declared: "not_found",
+});
 
 export interface SurfacePlugin {
   plugin_id: string;
@@ -71,7 +77,7 @@ interface SurfaceCallPorts {
 
 export interface SurfaceComposePorts extends SurfaceCallPorts {
   readonly caller: Pick<ActionCallContext, "actor_id" | "project_id" | "audience" | "plugin_install_id" | "calling_plugin_uuid" | "allowed_actions">
-    & Partial<Pick<ActionCallContext, "principal" | "delegated_by" | "scene_binding" | "host_plugin">>;
+    & Partial<Pick<ActionCallContext, "principal" | "delegated_by" | "judgment_use" | "host_plugin" | "calling_install_id" | "delegated_action">>;
   readonly signal?: AbortSignal;
   /** The workbench shares the position's read deadline with its final display-field projection. */
   readonly deadline?: ReturnType<typeof startDeadline>;
@@ -98,7 +104,7 @@ export interface SurfaceComposePorts extends SurfaceCallPorts {
 }
 
 export interface SurfaceCorrectPorts extends SurfaceCallPorts {
-  homeLayouts?: Pick<import("./layout.js").HomeLayouts, "correct">;
+  homeLayouts?: Pick<HomeLayouts, "correct">;
   now(): string;
 }
 
@@ -107,6 +113,14 @@ export const viewRef = (view: ActionView) => `${view.capability_id}`;
 export const viewKey = (view: ActionView) => JSON.stringify([viewRef(view), view.provider.provider_id]);
 export const viewRevision = (view: ActionView) => [viewKey(view), view.provider.kind, view.provider.plugin_install_id, view.provider.project_id, view.action.scope,
   view.availability.available ? true : [view.availability.code, view.availability.kind]];
+
+export const invalidInput = (message: string) => new ActionError("actions.input_invalid", message, { text_key: "common.error.invalid" });
+export const isValidTimestamp = isIsoTimestamp;
+
+export function readFailureReason(error: unknown): string {
+  if (typeof (error as { code?: unknown })?.code === "string") return String((error as { code: string }).code);
+  return error instanceof Error ? error.name : "error";
+}
 
 export function checkCurrent(ports: Pick<SurfaceComposePorts, "signal" | "current">): void {
   ports.signal?.throwIfAborted();

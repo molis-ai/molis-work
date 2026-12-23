@@ -48,7 +48,8 @@ type Sent = { operation?: string; preview_id?: string } | null;
 const WAIT_MS = 30_000;
 
 async function open(t: TestContext) {
-  const browser = await openGoalBrowser(t, true, undefined, null); if (!browser) return null;
+  const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { requireChrome: true });
+  assert.ok(browser, "Chrome is required for security-invariants package-install-sheet E2E");
   await browser.setViewport(1440, 960);
   const atLeast = <T extends { waitFor(expression: string, timeoutMs?: number): Promise<void> }>(target: T): T => {
     const original = target.waitFor.bind(target);
@@ -61,7 +62,8 @@ async function open(t: TestContext) {
   const client = new LocalHostHttpClient({ origin: browser.origin, controlToken: browser.controlToken });
   // Any plugin page may ask for the sheet; Feed's stands in for one here.
   await client.post(`/api/settings/projects/${projectId}/plugins`, { plugin_id: builtinPluginUuid("feed"), expected_revision: await projectPluginRevision(client, projectId) });
-  await pluginFrameInitScript(t, browser, `window.molisWorkbenchPluginFactories=new Proxy({}, {set(target,key,value){target[key]=key==='${builtinPluginUuid("feed")}'?host=>{window.pageHost=host;return value(host)}:value;return true}});${OBSERVE}`);
+  browser.observePageClient(builtinPluginUuid("feed"), "window.pageHost = host;");
+  await pluginFrameInitScript(t, browser, OBSERVE);
   const child = atLeast(await pluginFrameBrowser(t, browser, builtinPluginUuid("feed")));
   await browser.navigate(() => browser.command("Page.navigate", { url: browser.origin + `/projects/${projectId}/?openPlugin=${builtinPluginUuid("feed")}` }, browser.sessionId));
   await child.waitFor("window.pageHost");
@@ -331,8 +333,8 @@ test("B47-F3 S-94 the project repair button reopens the repaired package surface
 });
 
 test("RAC-2606 S-94 only the project row can dispatch a lifecycle request", sandboxTimeout, async t => {
-  const browser = await openGoalBrowser(t, "user");
-  if (!browser) return;
+  const browser = await openGoalBrowser(t, "user", undefined, undefined, undefined, undefined, { requireChrome: true });
+  assert.ok(browser, "Chrome is required for security-invariants package-install-sheet E2E");
   const prefix = "/projects/" + browser.projectId;
   await browser.navigate(() => browser.command("Page.navigate", { url: browser.origin + prefix + "/settings/plugins" }, browser.sessionId));
   await browser.waitFor("Boolean(document.querySelector('[data-plugin-trust-settings]'))");
@@ -344,33 +346,44 @@ test("RAC-2606 S-94 only the project row can dispatch a lifecycle request", sand
     const name = 'R&D <em>sample</em>';
     const row = { name, plugin_id: ${JSON.stringify(PACKAGE_PLUGIN_ID)}, install_id: 'fixture', state: 'running', uninstall_target: {},
       manifest_available: true, permissions: [{ permission: 'storage:private', reason: name }], jobs: [], consents: [] };
-    const recoveryErrors = ['plugin.package_missing', 'plugin.integration_declaration_conflict', 'unknown'];
+    const recoveryErrors = ['plugin.package_missing', 'plugin.integration_declaration_conflict', 'unknown', 'plugin.integration_declaration_conflict'];
     const loaded = new Promise(resolve => new MutationObserver((_, observer) => {
       if (home.querySelector('details')) { observer.disconnect(); resolve(); }
     }).observe(home, { childList: true }));
-    let dispatched;
-    const request = new Promise(resolve => { dispatched = resolve; });
-    globalThis.molisWorkRequest = async (path, options) => {
-      if (path.endsWith('/bundled/list')) return { plugins: [], refused: [] };
-      if (path.endsWith('/overview')) return { plugins: [row] };
-      if (path.endsWith('/list')) return { plugins: recoveryErrors.map((recovery_error, index) => ({
-        ...row, plugin_id: crypto.randomUUID(), install_id: 'recover-' + index, state: 'installed', recovery_error,
+    const original = globalThis.molisWorkRequest;
+    const trust = ${JSON.stringify(prefix)} + '/api/plugin-trust';
+    const requests = [];
+    globalThis.molisWorkRequest = Object.assign(async (path, options) => {
+      if (path === trust + '/bundled/list') return { plugins: [], refused: [] };
+      if (path === trust + '/overview') return { plugins: [row] };
+      if (path === '/api/settings/plugin-permissions/list') return { plugins: recoveryErrors.map((recovery_error, index) => ({
+        ...row, plugin_id: crypto.randomUUID(), install_id: 'recover-' + index, state: 'installed', recovery_error, ...(index === 3 ? { recovery_holder: name } : {}),
       })) };
-      dispatched({ path, body: options.body }); return {};
-    };
+      // The assistant can independently request a recommendation while the settings page is open.
+      if (!path.includes('/api/plugin-trust/') && !path.includes('/api/plugins/') &&
+          !path.startsWith('/api/settings/plugin-') && !(path.startsWith('/api/settings/projects/') && path.endsWith('/plugins')))
+        return original(path, options);
+      requests.push({ path, body: options?.body });
+      return {};
+    }, original);
     globalThis.molisWorkBindPluginTrustSettings(root);
     await loaded;
     const projectButtons = project.querySelectorAll('.plugin-trust-actions button');
     const recovery = [...home.querySelectorAll('.plugin-trust-body .settings-form-error')].map(node => node.textContent);
     const expected = ['workbench.unavailable-plugin-stage.package-damaged', 'workbench.settings-plugins.integration-id-taken',
-      'workbench.settings-plugins.retry-start'].map(key => globalThis.t.text('workbench.settings-plugins.could-not-start-error', { error: globalThis.t.text(key) }));
+      'workbench.settings-plugins.retry-start', 'workbench.settings-plugins.integration-id-taken-by'].map(key => globalThis.t.text('workbench.settings-plugins.could-not-start-error', { error: globalThis.t.text(key, { plugin: name }) }));
     const view = { homeControls: home.querySelectorAll('button,input,select').length,
       recoveryMessages: recovery.length === expected.length && recovery.every((text, index) => text === expected[index]),
       homeName: home.querySelector('strong').textContent, markup: home.querySelectorAll('em').length,
       permissionSwitches: project.querySelectorAll('.plugin-trust-group input,.plugin-trust-group button').length };
+    const refreshed = new Promise(resolve => new MutationObserver((_, observer) => {
+      if (!project.contains(projectButtons[0])) { observer.disconnect(); resolve(); }
+    }).observe(project, { childList: true }));
     projectButtons[0].click();
-    return { ...view, request: await request };
+    await refreshed;
+    globalThis.molisWorkRequest = original;
+    return { ...view, requests };
   })()`);
   assert.deepEqual(result, { homeControls: 0, recoveryMessages: true, homeName: "R&D <em>sample</em>", markup: 0, permissionSwitches: 0,
-    request: { path: prefix + "/api/plugin-trust/installed/disable", body: { plugin_id: PACKAGE_PLUGIN_ID } } });
+    requests: [{ path: prefix + "/api/plugin-trust/installed/disable", body: { plugin_id: PACKAGE_PLUGIN_ID } }] });
 });

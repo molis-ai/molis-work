@@ -1,3 +1,5 @@
+import { inAssistantPage } from "./fixtures/assistant-saved-text.js";
+import { pageText } from "./fixtures/page-text.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ActionService } from "@molis-ai/molis-work-kernel";
@@ -31,6 +33,8 @@ test("MCP adapts scalar and array contracts without inventing a session or accep
   for (const args of [{ input: 42 }, { input: "", actor_id: "mallory" }, {}]) {
     assert.equal(((await call(args))!.result as { isError: boolean }).isError, true);
   }
+  await assert.rejects(ports.callTool(name, {}, { runtimeSessionId: null, runtimeSessionIdSource: null }),
+    { code: "actions.input_invalid", kind: "invalid", text_key: "common.error.invalid" });
   caller = { ...context, permissions: [] };
   assert.deepEqual(await ports.tools, []);
   assert.equal(((await call({ input: "no access" }))!.result as { isError: boolean }).isError, true);
@@ -73,30 +77,31 @@ test("W3-09-2-01: the public MCP adapter hides an unavailable granted action whi
   let ran = 0;
   const service = new ActionService();
   service.registerProvider({ provider: { provider_id: "words", title: "Words", kind: "system" }, definitions: [definition],
-    handlers: [{ ...definition, availability: () => ({ available: false, code: "actions.plugin_disabled", reason: "插件已停用" }), handle: () => { ran++; return []; } }] });
+    handlers: [{ ...definition, availability: () => ({ available: false, code: "actions.plugin_disabled", reason: "Disabled by owner", text_key: "common.error.plugin-disabled" }), handle: () => { ran++; return []; } }] });
   const ports = createActionMcpPorts({ service, context: () => ({ ...context, allowed_actions: [{ capability_id: definition.capability_id, provider_id: "words" }] }), serverInfo: { name: "actions", version: "1" } });
   assert.deepEqual(await ports.tools, []);
   await assert.rejects(ports.callTool(actionMcpToolName(definition), { input: "原文" }, { runtimeSessionId: null, runtimeSessionIdSource: null }),
-    error => error instanceof ActionError && error.code === "actions.plugin_disabled" && error.message === "插件已停用");
+    error => error instanceof ActionError && error.code === "actions.plugin_disabled" && error.text_key === "common.error.plugin-disabled");
   assert.equal(ran, 0);
 });
 
 for (const internal of [false, true]) test(`W3-02-H-01 actual action MCP keeps the shared error body (${internal ? "internal" : "owner"})`, async () => {
   const service = new ActionService();
   const failure = internal ? new Error("forced failure") : new ActionError("catalog.reader_too_old", "future catalog", {
-    details: { current_version: 9, fields: ["revision"], recovery: "refresh", code: "forged.code", call_id: "forged-id" },
+    text_key: "common.error.invalid", details: { current_version: 9, fields: ["revision"], recovery: "refresh", code: "forged.code", call_id: "forged-id" },
   });
   service.registerProvider({ provider: { provider_id: "words", title: "Words", kind: "system" }, definitions: [definition],
     handlers: [{ ...definition, handle: () => { throw failure; } }] });
   const ports = createActionMcpPorts({ service, context: () => context, serverInfo: { name: "actions", version: "1" } });
   const name = (await ports.tools)[0]!.name;
-  const reply = await handleMcpMessage({ id: 7, method: "tools/call", params: { name, arguments: { input: "read" },
-    _meta: { "molis-work/callId": "forged-id" } } }, ports);
+  const reply = await inAssistantPage("ja", () => handleMcpMessage({ id: 7, method: "tools/call", params: { name, arguments: { input: "read" },
+    _meta: { "molis-work/callId": "forged-id" } } }, ports));
   const result = reply!.result as { isError: boolean; content: Array<{ text: string }> };
   assert.equal(result.isError, true);
   const body = JSON.parse(result.content[0]!.text);
-  assert.deepEqual(body, internal ? { error: "能力执行失败", code: "actions.execution_failed", text_key: "common.error.internal" }
-    : { error: "future catalog", code: "catalog.reader_too_old", details: { current_version: 9, fields: ["revision"], recovery: "refresh" } });
+  const ja = pageText("ja");
+  assert.deepEqual(body, internal ? { error: ja("common.error.internal"), code: "actions.execution_failed", text_key: "common.error.internal" }
+    : { error: ja("common.error.invalid"), code: "catalog.reader_too_old", text_key: "common.error.invalid", details: { current_version: 9, fields: ["revision"], recovery: "refresh" } });
 });
 
 test("createActionMcpPorts with known uses O(1) discoverOne on standard names, reports provider ambiguity, and gives a custom alias two actions share to neither", async () => {
@@ -131,13 +136,14 @@ test("createActionMcpPorts with known uses O(1) discoverOne on standard names, r
   assert.equal(unrelatedAvailability, 0, "unrelated actions are never evaluated");
 
   caller = { ...context, permissions: [] };
-  await assert.rejects(ports.callTool(name, { input: "revoked" }, { runtimeSessionId: null, runtimeSessionIdSource: null }), { code: "actions.mcp_unavailable" });
+  await assert.rejects(ports.callTool(name, { input: "revoked" }, { runtimeSessionId: null, runtimeSessionIdSource: null }),
+    { code: "actions.mcp_unavailable", kind: "unavailable", text_key: "workbench.mcp-access.error.action-gone" });
   assert.equal(discoverCalls, 0, "revoked target fails closed without falling back to full discover");
   caller = context;
 
   const ambiguousService: ActionClient = {
     discover: () => assert.fail("ambiguous discoverOne must not fall back to discover"),
-    discoverOne: () => { throw new ActionError("actions.provider_ambiguous", "ambiguous provider"); },
+    discoverOne: () => { throw new ActionError("actions.provider_ambiguous", "ambiguous provider", { text_key: "" }); },
     invoke: () => assert.fail("ambiguous target must not invoke"),
   };
   const ambiguousPorts = createActionMcpPorts({
@@ -157,7 +163,8 @@ test("createActionMcpPorts with known uses O(1) discoverOne on standard names, r
     known: wanted => wanted === "collision" ? { capability_id: definition.capability_id, provider_id: "words" } : undefined,
   });
   // A naming function that names both actions (and their provider-qualified names) alike can tell them apart by no name: neither gets it.
-  await assert.rejects(customAliasPorts.callTool("collision", { input: "conflict" }, { runtimeSessionId: null, runtimeSessionIdSource: null }), { code: "actions.mcp_unavailable" });
+  await assert.rejects(customAliasPorts.callTool("collision", { input: "conflict" }, { runtimeSessionId: null, runtimeSessionIdSource: null }),
+    { code: "actions.mcp_unavailable", kind: "unavailable", text_key: "workbench.mcp-access.error.action-gone" });
   assert.equal(discoverCalls, 1, "custom non-injective toolName still checks the full catalog for collisions");
   assert.deepEqual(await customAliasPorts.tools, [], "listing still succeeds");
 });

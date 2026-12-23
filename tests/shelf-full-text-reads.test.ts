@@ -4,8 +4,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { buffer } from "node:stream/consumers";
 import type { MaterialExtractor } from "@molis-ai/molis-work-contracts/services/materials";
-import { installHostUiText, MolisWorkLocalHost, registeredBuiltinText, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, MolisWorkLocalHost, pluginPackageText } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-host-base";
 import { shelfActions, shelfManifest, SHELF_ACTION_PERMISSIONS } from "@molis-ai/molis-work-module-shelf/surface";
 import type { ShelfItemRecord, ShelfSnapshot } from "@molis-ai/molis-work-module-shelf/contract";
 import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
@@ -14,6 +16,7 @@ import ja from "../modules/shelf/locales/ja.json" with { type: "json" };
 import zh from "../modules/shelf/locales/zh.json" with { type: "json" };
 import { createShelfSearchHandlers } from "../modules/shelf/dist/surface/search.js";
 import { pdf as pdfPages } from "./fixtures/material-pdf.js";
+import { office97 } from "./fixtures/office-97.js";
 import { pptx, wordDocument, xlsx } from "./fixtures/office-files.js";
 
 // The catalog keeps a short display preview; an AI read of a text-shaped item gets the stored copy whole, in pages.
@@ -82,6 +85,8 @@ test("Shelf's Home action reads real Office and PDF copies through the material 
     const deck = await admit("plan.pptx", pptx("Quarterly Review"));
     assert.ok((await reader.invoke(shelfActions.readDocument, { subject_id: sheet.item_id })).content.includes("Alice"));
     assert.ok((await reader.invoke(shelfActions.readDocument, { subject_id: deck.item_id })).content.includes("Quarterly Review"));
+    const old = await admit("report.doc", office97("report.doc"));
+    assert.ok((await reader.invoke(shelfActions.readDocument, { subject_id: old.item_id })).content.includes("报价改为一万二元"));
 
     // Keep every glyph inside the page. A single long line extends beyond the PDF's visible area.
     const lines = Array.from({ length: 160 }, (_, i) => `Page ${i + 1} ${"ill".repeat(40)}`);
@@ -104,7 +109,7 @@ test("Shelf's Home action reads real Office and PDF copies through the material 
 
 const pdf: ShelfItemRecord = { ...item("pdf", "markdown"), kind: "pdf", name: "report.pdf", relative_path: "files/pdf/report.pdf", mime: "application/pdf", preview_text: null };
 function documentReader(record: ShelfItemRecord, extract?: MaterialExtractor, signal?: AbortSignal) {
-  const copies = createShelfSearchHandlers(() => ({ ...snapshot, materials: [record] }),
+  const copies = createShelfSearchHandlers(() => ({ ...snapshot, materials: [{ ...record, readable: { device: "yes", model: "yes" } }] }),
     () => ({ item: record, bytes: Buffer.from("stored bytes") }), extract);
   const id = shelfManifest.plugin_uuid;
   const documents = copies.find(binding => binding.capability_id === shelfActions.readDocument.capability_id)!;
@@ -118,7 +123,7 @@ test("a PDF without a preview follows the caller and reports extractor omissions
   const { signal } = new AbortController();
   for (const coverage of [{ truncated: true, total_pages: 1 }, { truncated: false, total_pages: 2 }]) {
     const reader = documentReader(pdf, async (source, options) => {
-      assert.equal(source.bytes.toString(), "stored bytes");
+      assert.equal((await buffer(source.blob.stream())).toString(), "stored bytes");
       assert.equal(options?.signal, signal);
       assert.equal(options?.timeoutMs, undefined);
       assert.equal(options?.limits?.maxCharacters, undefined);
@@ -135,7 +140,7 @@ test("a PDF without a preview follows the caller and reports extractor omissions
 
 test("an unreadable document explains why in the active language, without returning the preview or raw errors", async () => {
   installHostUiText();
-  const words = registeredBuiltinText(shelfManifest);
+  const words = pluginPackageText(shelfManifest);
   assert.ok(words);
   const broken = { ...pdf, preview_text: "stale preview" };
   const read = (record: ShelfItemRecord, extract?: MaterialExtractor) => documentReader(record, extract).invoke(shelfActions.readDocument, { subject_id: record.item_id });
@@ -146,8 +151,12 @@ test("an unreadable document explains why in the active language, without return
     assert.equal((await read(broken)).content, ja.messages["shelf.subject.unavailable"]);
     assert.equal((await read({ ...broken, relative_path: "" }, fail)).content, ja.messages["shelf.subject.document-missing"]);
     assert.equal((await read(broken, fail)).content, ja.messages["shelf.subject.extraction-failed"]);
-    const locked = await read(broken, async () => { throw new ActionError("material.locked_pdf", "private parser diagnostics"); });
+    const locked = await read(broken, async () => { throw new ActionError("material.locked_pdf", "private parser diagnostics", { text_key: "" }); });
     assert.equal(locked.content, ja.messages["shelf.subject.locked-pdf"]);
+    for (const [code, key] of [["material.locked_office", "shelf.subject.locked-office"], ["material.office_too_old", "shelf.subject.office-too-old"]] as const) {
+      const refused = await read({ ...broken, kind: "file", name: "report.doc", mime: "application/msword" }, async () => { throw new ActionError(code, "private parser diagnostics", { text_key: "" }); });
+      assert.equal(refused.content, ja.messages[key]);
+    }
     const empty = await read(broken, async () => ({ text: "", pages: [], extractor: "pdf-text",
       coverage: { status: "insufficient", processed_pages: 1, total_pages: 1, issues: [] } }));
     assert.equal(empty.content, ja.messages["shelf.subject.no-text"]);
@@ -169,6 +178,6 @@ test("cancellation and revoked access cannot turn into a successful Shelf read",
   const controller = new AbortController();
   const cancelled = documentReader(pdf, async () => { controller.abort(); throw new Error("stopped"); }, controller.signal);
   await assert.rejects(cancelled.invoke(shelfActions.readDocument, { subject_id: pdf.item_id }), { name: "AbortError" });
-  const revoked = documentReader(pdf, async () => { throw new ActionError("actions.forbidden", "revoked"); });
+  const revoked = documentReader(pdf, async () => { throw new ActionError("actions.forbidden", "revoked", { text_key: "" }); });
   await assert.rejects(revoked.invoke(shelfActions.readDocument, { subject_id: pdf.item_id }), { code: "actions.forbidden" });
 });

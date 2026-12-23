@@ -10,7 +10,7 @@
 | --- | --- | --- |
 | 1 首尾度量 | [主 spec](../spec.md) §12.5 的历史序列与方法；原 T370 证据线 | 候选F23eac单次实测、B/M/旧F对照与增长解释已核收，见主spec§12.5；B/M未重算，仍待最终main采用绑定 |
 | 2 兼容清理、保留理由、库与 Home | [合同保留机制／版本登记](../../../../docs/system/CONTRACT-CHANGES.md)、[Home 数据](../../../../docs/system/HOME-DATA.md)；主 spec §4 留历史 | 当前代码差集和真实干净 Home 最终结果；旧迁移已取消，不恢复维护八或存量转换 |
-| 3 包与审查深度 | [现行包清单](../../../../docs/system/PACKAGE-BOUNDARIES.md#7-现行包清单)、[SSOT](../../../../docs/SSOT-MATRIX.md)；原源码审查见主 spec §12.7／12.9 | 只接现行成员相对历史切点的增量；源码审完不等于整改或运行通过 |
+| 3 包与审查深度 | [现行包清单](../../../../docs/system/PACKAGE-BOUNDARIES.md#7-current-package-inventory)、[SSOT](../../../../docs/SSOT-MATRIX.md)；原源码审查见主 spec §12.7／12.9 | 只接现行成员相对历史切点的增量；源码审完不等于整改或运行通过 |
 | 4 问题、证据、根因与结果 | 主 spec §12.8／12.11 及原修复证据 | W5 后继实际采用与最终核收；旧“待整合”不自动重开同一实现 |
 | 5 主链及修后变化 | [CALL-CHAINS](../../../../docs/system/CALL-CHAINS.md) | 后续变动链的文档／实际返回差集，归 W6-05 AC 与真实场景 |
 | 6 分层与能力收敛 | [ARCHITECTURE](../../../../docs/system/ARCHITECTURE.md)、[PACKAGE-BOUNDARIES](../../../../docs/system/PACKAGE-BOUNDARIES.md)、[去特权表](../privileges.md) | 相关 W5 最终采用与原 PG 裁决；不把 I6 数字当现状 |

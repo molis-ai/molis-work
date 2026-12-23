@@ -35,7 +35,7 @@ const post = { path: "/conversations/search", fixed: {}, parameters: ["query", "
 const search = serviceAction("intercom.conversation.search", {
   title: "Search conversations", description: "Find Intercom conversations by subject, message word or state.",
   title_text: { key: "intercom.conversation.search" }, description_text: { key: "intercom.conversation.search.description" },
-  account: { ...account, post }, effect: "read",
+  account: { ...account, post }, effect: "read", finds: true,
   input: objectSchema({ query: { ...objectSchema({ field: { type: "string", enum: ["source.subject", "source.body", "state"] },
     operator: { type: "string", const: "=" }, value: str }), additionalProperties: false }, cursor: nullable }, ["query"]),
   output: objectSchema({ items: arraySchema(objectSchema({ id: str, state: str, subject: nullable })), next_cursor: nullable }),
@@ -69,7 +69,8 @@ const contacts = serviceAction("intercom.contact.list", {
     next_cursor: nextPage(data.pages, cursor, refuse) };
 });
 
-// Write conversations is configured on the app. A pasted token may not report its grants.
+// Intercom grants write access in Developer Hub rather than via OAuth scope parameters (aligns with notion/actions.ts).
+const writer = { ...account, methods: ["token"] } as const;
 const scopes = ["write_conversations"];
 const failures = { ...definite_failures, 422: "invalid" } as const;
 const replyPath = { method: "POST", path: "/conversations/{id}/reply", definite_failures: failures } as const;
@@ -89,7 +90,7 @@ async function deliver({ id, ...content }: { id: string; message_type: string },
 const reply = serviceAction("intercom.conversation.reply", {
   title: "Reply to a conversation", description: "Send an admin reply to an Intercom conversation.",
   title_text: { key: "intercom.conversation.reply" }, description_text: { key: "intercom.conversation.reply.description" },
-  account: { ...account, scopes, send: replyPath }, effect: "external_send",
+  account: { ...writer, scopes, send: replyPath }, effect: "external_send",
   input: objectSchema({ id, admin_id: id, type: admin, message_type: { type: "string", const: "comment" }, body: str }),
   output: receipt,
 }, deliver);
@@ -97,15 +98,15 @@ const reply = serviceAction("intercom.conversation.reply", {
 const close = serviceAction("intercom.conversation.close", {
   title: "Close a conversation", description: "Close the specified Intercom conversation as an admin.",
   title_text: { key: "intercom.conversation.close" }, description_text: { key: "intercom.conversation.close.description" },
-  account: { ...account, scopes, send: parts }, effect: "external_send",
+  account: { ...writer, scopes, send: parts }, effect: "external_send",
   input: objectSchema({ id, admin_id: id, type: admin, message_type: { type: "string", const: "close" } }), output: receipt,
 }, deliver);
 
 const reopen = serviceAction("intercom.conversation.reopen", {
   title: "Reopen a conversation", description: "Reopen the specified Intercom conversation as an admin.",
   title_text: { key: "intercom.conversation.reopen" }, description_text: { key: "intercom.conversation.reopen.description" },
-  account: { ...account, scopes, send: parts }, effect: "external_send",
-  input: objectSchema({ id, admin_id: id, message_type: { type: "string", const: "open" } }), output: receipt,
+  account: { ...writer, scopes, send: parts }, effect: "external_send",
+  input: objectSchema({ id, admin_id: id, type: admin, message_type: { type: "string", const: "open" } }), output: receipt,
 }, deliver);
 
 export default { actions: [search, read, contacts, reply, close, reopen], additional_scopes: scopes, scope_upgrade: "reconnect" } satisfies ServiceActions;

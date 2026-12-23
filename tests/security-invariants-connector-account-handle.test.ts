@@ -4,18 +4,17 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { EXTERNAL_TOOLS } from "@molis-ai/molis-work-contracts/platform/external-tools";
-import { PERSONAL_SPACE_PROJECT_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_PACKAGE_FILES, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { connectorManagementActions, connectorRecordActions, homeIntegrationRegistry, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
-import { connectorAccountActions } from "../apps/local-host/dist/connectors/actions.js";
-import { HomeServices } from "../apps/local-host/dist/connectors/service-records.js";
-import { lastConnectorCheck } from "../apps/local-host/dist/connectors/store.js";
+import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
+import {
+  checkCandidateKey, cliCall, cliLoginJob, connectCli, connectorManagementActions, connectorRecordActions, HomeServices, inspectApiConnection,
+  inspectCliConnection, installedAuthPins, lastConnectorCheck, readCliIdentity, startCliLogin, withConnectorConnections,
+} from "@molis-ai/molis-work-service-connectors";
+import { checkConnectorConnection, connectorAccountActions, readPluginIdentity } from "@molis-ai/molis-work-service-connectors/testing";
 import { githubIntegrationManifest, catalogIntegrationManifest } from "@molis-ai/molis-work-integration-catalog";
 import { createHostSessionsPorts } from "../apps/local-host/dist/sessions-ports.js";
-import { installedAuthPins } from "../apps/local-host/dist/connectors/install-auth.js";
 import { connectorControl } from "./fixtures/connector-control.js";
-import { readPluginIdentity, checkCandidateKey, checkConnectorConnection, inspectApiConnection } from "../apps/local-host/dist/connectors/access.js";
-import { cliCall, cliLoginJob, connectCli, inspectCliConnection, readCliIdentity, startCliLogin } from "../apps/local-host/dist/connectors/cli.js";
 import { payloadOf } from "./fixtures/code-package.js";
 import { useLocalCli } from "./fixtures/connector-local-cli.js";
 import { integrationPackage } from "./fixtures/home-upgrade-source.js";
@@ -100,7 +99,7 @@ test("S-connector-account-handle an installed service checks, previews and reads
     { ...await tokenCard(home.home, serviceId), display_name: "Probe", token: "private-key-A" });
   const { connection_id } = answer.connection, input = { connection_id }, client = home.host.homeActionClient();
   assert.deepEqual(keys, ["Bearer private-key-A"]);
-  const account = await client.invoke(caller, connectorAccountActions.read, input);
+  const account = await client.invoke(caller, connectorAccountActions.read, input) as { login: string };
   assert.equal(account.login, "Ada");
   await client.invoke(caller, connectorManagementActions.check, input);
   const preview = await home.web.post<{ items: unknown[] }>(`/api/settings/connectors/connections/${connection_id}/preview`, {});
@@ -150,7 +149,7 @@ else process.exit(1);`);
   assert.doesNotMatch(JSON.stringify([finished, cli, checked]), /private-key/);
   assert.equal((await identify())?.ok, true);
   writeFileSync(join(fake.state, "secret"), "");
-  await assert.rejects(inspectCliConnection(home.home, cli.connection.connection_id), /账号身份/);
+  await assert.rejects(inspectCliConnection(home.home, cli.connection.connection_id), { code: "connector.connection.invalid", text_key: "workbench.connectors.error.cli-identity" });
   assert.deepEqual(fake.calls().at(-1), [...pinned.identity]);
   const last = () => withConnectorConnections(home.home, store => lastConnectorCheck(store, connection_id));
   const previous = last();
@@ -189,7 +188,7 @@ test("S-connector-account-handle a cancelled check keeps no key and a reflected 
   await entered.promise;
   controller.abort(new Error("cancelled")); finish.resolve(); await stopped;
   delayed = false;
-  await assert.rejects(checkCandidateKey(home.home, { serviceId: "github", token: key }), error => error.code === "connector.read.unreachable" && !String(error).includes(key));
+  await assert.rejects(checkCandidateKey(home.home, { serviceId: "github", token: key }), error => error instanceof ActionError && error.code === "connector.read.unreachable" && !String(error).includes(key));
   assert.deepEqual(withConnectorConnections(home.home, store => store.list()), []);
 });
 
@@ -254,5 +253,5 @@ test("S-connector-account-handle changing the credential form requires confirmat
   assert.equal(pending(), false);
   register("Account", "|");
   assert.equal(pending(), true);
-  await assert.rejects(inspectApiConnection(home.home, connection_id), /确认服务地址/);
+  await assert.rejects(inspectApiConnection(home.home, connection_id), { code: "connector.connection.invalid", text_key: "workbench.connectors.error.confirm-address" });
 });

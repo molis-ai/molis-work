@@ -1,48 +1,41 @@
-import { createRefreshHandlers } from "@molis-ai/molis-work-plugin-sdk/refresh";
-import type { InvalidateTarget } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { pluginRouteBase } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { UI_HOST_CLIENT_CODES } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
-import { childFrameAssets, childFrameAssetsConsumer } from "./frame-assets.js";
-import { childProjectReview } from "./project-review.js";
-import { childPlacement } from "./placement.js";
-import { childReviews } from "./review-slots.js";
-import { childConnectionNeed } from "./connection-need.js";
-import { childPackageInstall } from "./package-install.js";
-import { childReturns } from "./returns.js";
-import { createUiFailureView, createUiRequest } from "@molis-ai/molis-work-ui-host";
+import { pluginRouteBase } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { InvalidateTarget } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { UI_HOST_CLIENT_CODES, type UiPluginClientHost, type UiViewSelection } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { SearchReferencesResponse } from "@molis-ai/molis-work-contracts/services/search";
-import type { UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
-import { childMessages } from "./messages.js";
-import { childConnectionSlot } from "./connection-slot.js";
-import { pageFiles } from "./files.js";
-import { childTerminal } from "./terminal.js";
-import { pageConfirmBox } from "./confirm-box.js";
-import { pageDialogs } from "./dialogs.js";
-import { childView, collapsePage, pageSelection } from "./view.js";
-import { frameRealtime } from './realtime.js';
-import { childDrafts } from "./drafts.js";
-import { childNavigation } from "./navigation.js";
-import { childIntake } from "./intake.js";
-import { childWorkspaces } from "./workspaces.js";
-import { childModal } from "./modal.js";
-import { childPresentation } from "./presentation.js";
-import { childCopy, childMaterialPaste } from "./clipboard.js";
-import { childNativeFiles } from "./native-files.js";
-import { pageEventSource } from "./events.js";
-import { createFrameFetch } from "./fetch.js";
-import { childContext } from "./context-child.js";
-import { childMaterialsPicker } from "./materials-picker.js";
-import { childSkillPicks } from "./skill-picks.js";
-import { frameAppearance } from "./appearance.js";
-import { frameLanguage } from "./language-child.js";
-import type { FrameStageWords } from "./language.js";
-import type { FrameConfig, FrameDown, FrameScope, FrameUp } from "./types.js";
+import { createFailureToast, isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { createRefreshHandlers } from "@molis-ai/molis-work-plugin-sdk/refresh";
+import { renderSettingsOverview, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { createUiFailureView, createUiRequest } from "@molis-ai/molis-work-ui-host";
+import { mountSettingsForm } from "../settings/editor.js";
+import { frameAppearance, frameLanguage, type FrameStageWords } from "./appearance.js";
 import { childComposer } from "./composer-child.js";
-import { childOpenRecords } from "./open-record.js";
-import { childToolbarActions } from "./toolbar-actions.js";
+import { childVoice } from "./voice.js";
+import { childNetwork } from "./agent-network.js";
+import { childConnectionNeed, childConnectionSlot } from "./connection-need.js";
+import { childLetter } from "./letter.js";
+import { childSendCard } from "./send-card.js";
+import { pageConfirmBox, pageDialogs } from "./dialogs.js";
+import { childFrameAssets, childFrameAssetsConsumer } from "./frame-assets.js";
+import { childDrafts, createFrameFetch } from "./frame-io.js";
 import { hardenFramePort, installChildInteractionWallet } from "./interaction-credential.js";
+import { pageFiles } from "./links.js";
+import { childMessages, childPresentation, childReturns } from "./messaging.js";
+import { childCopy, childMaterialPaste, childNativeFiles } from "./native-files.js";
+import { childContext, childNavigation } from "./navigation.js";
+import { childModal } from "./over-frame.js";
+import { childPackageInstall } from "./package-install.js";
+import { childToolbarActions } from "./parent-shell.js";
+import { childIntake, childNew, childMaterialsPicker, childSkillPicks, childWorkspaces } from "./pickers.js";
+import { createSvgIcon, safeBridgeKey } from "./port-rpc.js";
+import { childProjectReview } from "./review-permission.js";
+import { childReviews } from "./review-slots.js";
+import { frameBoardFollower, frameRealtime, frameRunFollower, pageEventSource } from "./streams.js";
+import { childPlacement } from "./surface-slot-parent.js";
+import { childTerminal } from "./terminal.js";
+import { childTransfer } from "./transfer.js";
+import type { FrameConfig, FrameDown, FrameScope, FrameUp } from "./types.js";
+import { childOpenRecords, childView, collapsePage, pageSelection } from "./view.js";
 
 function bindStorage(port: MessagePort, config: FrameConfig): (area: "localStorage" | "sessionStorage", key: string, newValue: string | null) => void {
   const stores = new Map<"localStorage" | "sessionStorage", Map<string, string>>();
@@ -68,368 +61,371 @@ function bindStorage(port: MessagePort, config: FrameConfig): (area: "localStora
   };
 }
 
-/** The opaque child receives public presentation data and one capability port, never owner credentials. */
-export async function startChild(port: MessagePort, config: FrameConfig): Promise<void> {
-  hardenFramePort(port);
-  const send = (message: FrameUp) => port.postMessage(message), fetchThroughPort = createFrameFetch(port, config.origin);
-  // The frame keeps no read-out region of its own: what it has to say is said by the host page's one announcer. Set before the shared
-  // page scripts run, so they find it and make no regions here.
-  window.molisAnnounce = (text, options) => { if (text) send({ type: "announce", text: String(text), ...(options?.urgent ? { urgent: true } : {}) }); };
-  const settingsSlot = config.mount?.target_slot_id === "workbench.settings";
-  if (config.static) {
-    const ownRoots = config.mount ? [...document.querySelectorAll<HTMLElement>("[data-ui-client-root]")] : [];
-    const root = ownRoots[0] ?? document.querySelector<HTMLElement>("[data-work-surface]") ?? document.body;
-    root.hidden = false;
-    const ui = globalThis.molisFrameUi(), scope = ui.mountPluginClient(document.body);
-    if (!scope) throw new Error("Cannot mount plugin document");
-    const credentials = installChildInteractionWallet(port, scope, { claimSecret: config.interactionClaimSecret });
-    const updateAppearance = frameAppearance(config.origin, config.appearance, scope);
-    port.addEventListener("message", (event: MessageEvent<FrameDown>) => {
-      const message = event.data;
-      if (message.type === "state") {
-        document.body.hidden = !message.visible;
-        Object.assign(document.documentElement.dataset, message.theme);
-        if (!message.visible) updateAppearance(undefined);
-      } else if (message.type === "environment") updateAppearance({ snapshot: message.snapshot, stylesheet: message.skin_href });
-      else if (message.type === "dispose") scope.dispose();
-    });
-    document.addEventListener("click", event => {
-      const target = event.target instanceof Element ? event.target : null;
-      const link = target?.closest<HTMLAnchorElement>("a[href]");
-      if (!link || event.defaultPrevented || event.button !== 0) return;
-      const href = link.getAttribute("href"); if (!href || href.startsWith("#")) return;
-      event.preventDefault();
-      let parsed: URL;
-      try { parsed = new URL(href, config.origin); } catch { return; }
-      const download = link.hasAttribute("download");
-      const credential = !download && parsed.origin !== config.origin ? credentials.take() : undefined;
-      send({ type: "link", url: parsed.href, download, ...(credential !== undefined ? { credential } : {}) });
-    });
-    send({ type: "ready" });
-    return;
-  }
-  if (config.text.owner !== config.pluginId) throw new Error("View text owner does not match");
-  const showStageWords = ({ title, description }: FrameStageWords) => {
-    root.style.setProperty("--stage-title", title); root.style.setProperty("--stage-desc", description);
-  };
-  frameLanguage(config.text);
-  globalThis.fetch = fetchThroughPort;
-  const syncStorage = bindStorage(port, config);
-  const call = createUiRequest({ fetch: fetchThroughPort, origin: config.origin, token: () => "", newKey: () => crypto.randomUUID(), readText: uiText.text }, UI_HOST_CLIENT_CODES);
-  const view = createUiFailureView({ createElement: tag => document.createElement(tag), readText: uiText.text,
-    copy: text => copyText(text), setTimeout, clearTimeout: id => clearTimeout(id as ReturnType<typeof setTimeout>) });
+export function installFrameFailures(copy: (text: string) => Promise<void>) {
+  const view = createUiFailureView({
+    createElement: tag => document.createElement(tag), readText: uiText.text, copy,
+    setTimeout: (callback, ms) => setTimeout(callback, ms), clearTimeout: id => clearTimeout(id as ReturnType<typeof setTimeout>),
+  });
   view.install(document);
-  globalThis.molisWorkRequest = Object.assign(call, { text: view.text, show: view.show, toast: view.toast });
-  globalThis.molisWorkControlHeaders = call.headers;
-  const ownRoots = config.mount ? [...document.querySelectorAll<HTMLElement>("[data-ui-client-root]")] : [];
-  if (config.mount && ownRoots.length !== 1) throw new Error("View unavailable");
-  const root = ownRoots[0] ?? document.querySelector<HTMLElement>("[data-work-surface]") ?? document.body;
-  showStageWords(config.stage);
-  root.hidden = false;
-  document.body.dataset.projectId = config.projectId;
-  document.body.dataset.pluginId = config.pluginId;
-  document.body.dataset.routePrefix = config.routePrefix;
-  document.body.dataset.sideHelpAvailable = config.sideHelp ? "1" : "0";
-  const route = (path: string) => config.routePrefix + path;
-  const ui = globalThis.molisFrameUi(), scope = ui.mountPluginClient(document.body);
-  if (!scope) throw new Error("Cannot mount plugin document");
-  const credentials = installChildInteractionWallet(port, scope, { claimSecret: config.interactionClaimSecret });
-  const shelfCalls = new Map<number, (value: unknown) => void>();
-  let shelfSeq = 0;
-  if (config.pluginId === "system.shelf" && settingsSlot) {
-    globalThis.molisShelfSettingsBridge = {
-      invoke: (name) => new Promise((resolve) => {
-        const id = ++shelfSeq;
-        shelfCalls.set(id, resolve);
-        send({ type: "shelf-settings-invoke", id, name });
-      }),
-      refreshPreferences: () => new Promise<void>((resolve) => {
-        const id = ++shelfSeq;
-        shelfCalls.set(id, () => resolve());
-        send({ type: "shelf-settings-refresh-prefs", id });
-      }),
-      notifyRefresh: () => send({ type: "shelf-settings-notify" }),
-    };
-    scope.own(() => {
-      for (const resolve of shelfCalls.values()) resolve(null);
-      shelfCalls.clear();
-      globalThis.molisShelfSettingsBridge = undefined;
-    });
-  }
-  const updateAppearance = frameAppearance(config.origin, config.appearance, scope);
-  childComposer(port, scope, config.bar, credentials.take);
-  childIntake(port, scope, credentials.take); childMaterialsPicker(port, scope, credentials.take); childSkillPicks(port, scope, credentials.take);
-  childContext(port, scope, root); ui.surfaceFocus({ surfaceOnly: true });
-  globalThis.EventSource = pageEventSource(scope, config.origin);
-  const copyText = childCopy(port, scope, credentials.take);
-  Object.defineProperty(navigator, "clipboard", { value: { writeText: copyText } });
-  Object.assign(globalThis, { molisWorkOpenExternalUrl: async (url: string) => {
-    let parsed: URL;
-    try { parsed = new URL(url, config.origin); } catch { return; }
-    const credential = parsed.origin !== config.origin ? credentials.take() : undefined;
-    send({ type: "link", url: parsed.href, download: false, ...(credential !== undefined ? { credential } : {}) });
-  } });
-  const terminal = globalThis.molisPageTerminal = childTerminal(port, scope, config.origin);
-  const select = pageSelection(root, scope, config.searchRow);
-  let itemTab = config.itemTab;
-  const intent = (name: Extract<FrameUp, { type: "ui" }>["name"], args: unknown[]) => {
-    const credential = name === "openPlugin" ? credentials.take() : undefined;
-    send({ type: "ui", name, args, ...(credential !== undefined ? { credential } : {}) });
-  };
-  // A function cannot cross the frame: the toast's 「撤销」 (`undo`) stays here under a token, and the parent sends the token back when pressed.
-  const undos = new Map<string, () => void>();
-  let undoSeq = 0;
-  const toastArgument = (arg: unknown): unknown => {
-    if (!arg || typeof arg !== "object") return arg;
-    const fields = Object.entries(arg).filter(([key, value]) => key !== "undo" && typeof value !== "function");
-    const undo = (arg as { undo?: unknown }).undo;
-    if (typeof undo !== "function") return Object.fromEntries(fields);
-    const token = String(++undoSeq);
-    undos.set(token, () => undo());
-    const oldest = undos.size > 20 ? undos.keys().next().value : undefined;
-    if (oldest !== undefined) undos.delete(oldest);
-    return Object.fromEntries([...fields, ["undo", token]]);
-  };
-  const refresh = createRefreshHandlers(scope.signal, active => send({ type: "refresh-subscribe", active }), error => intent("showToast", [globalThis.molisWorkRequest.text(error), true]));
-  refresh.setVisible(scope.visible);
-  const records = childOpenRecords(port, scope, select, root);
-  const toolbarActions = childToolbarActions(scope);
-  let fragmentSeq = 0;
-  const fragmentPending = new Map<number, { resolve(value: import("@molis-ai/molis-work-contracts/platform/ui").UiPageFragmentResponse): void; reject(error: Error): void; cleanup(): void }>();
-  scope.own(() => {
-    for (const entry of [...fragmentPending.values()]) { entry.cleanup(); entry.reject(new DOMException("View closed", "AbortError")); }
-    fragmentPending.clear();
-  });
-  const readPageFragment = (path: string, options?: { readonly signal?: AbortSignal }) => new Promise<import("@molis-ai/molis-work-contracts/platform/ui").UiPageFragmentResponse>((resolve, reject) => {
-    if (!scope.alive) { reject(new DOMException("View closed", "AbortError")); return; }
-    if (options?.signal?.aborted) { reject(options.signal.reason || new DOMException("Aborted", "AbortError")); return; }
-    const id = ++fragmentSeq;
-    const onAbort = () => {
-      if (!fragmentPending.delete(id)) return;
-      send({ type: "page-fragment-cancel", id });
-      reject(options?.signal?.reason || new DOMException("Aborted", "AbortError"));
-    };
-    const cleanup = () => options?.signal?.removeEventListener("abort", onAbort);
-    fragmentPending.set(id, { resolve, reject, cleanup });
-    options?.signal?.addEventListener("abort", onAbort, { once: true });
-    send({ type: "read-page-fragment", id, path });
-  });
-  const frameAssetsConsumer = childFrameAssetsConsumer(port, scope);
-  const projectReview = childProjectReview(port, scope, credentials.take);
-  let ownPathname = config.ownPathname ?? "";
-  let ownHash = config.ownHash ?? "";
-  const ownUrlListeners = new Set<(change: { readonly pathname: string; readonly hash: string }) => void>();
-  scope.own(() => { ownUrlListeners.clear(); });
-  const host = { root, scope, onRefresh: refresh.onRefresh, onOpenRecord: records.onOpenRecord, onToolbarAction: toolbarActions.onToolbarAction, invalidate: (target?: InvalidateTarget) => send({ type: "invalidate", target }), mountPluginClient: ui.mountPluginClient, side: config.side,
-    ...(config.realtime ? { realtime: frameRealtime(route('/api/host/plugin-realtime'), fetchThroughPort, scope.signal) } : {}),
-    mount: config.mount, search: config.search, connectionSlot: childConnectionSlot(port, scope), connectionNeed: childConnectionNeed(port, scope), packageInstall: childPackageInstall(port, scope),
-    openView: (selection: import("@molis-ai/molis-work-contracts/platform/ui").UiViewSelection) => send({ type: "view-open", selection }),
-    ...pageDialogs(scope, uiText.text), pickMaterialText: childMaterialPaste(port, scope), confirmBox: pageConfirmBox(scope, uiText.text), drafts: childDrafts(port, scope, config.teamDrafts, config.realtime),
-    reviews: childReviews(port, scope), view: childView(port, scope, config.task), workspaces: childWorkspaces(port, scope, credentials.take),
-    returns: childReturns(port, scope),
-    ...pageFiles(port, scope, globalThis.molisWorkRequest, copyText, credentials.take),
-    ...(config.nativeFiles ? { nativeFiles: childNativeFiles(port, scope, credentials.take) } : {}),
-    terminal,
-    messages: childMessages(port),
-    invokeAction: <Output = unknown>(reference: ActionReference, input: unknown) => call<Output>(route("/api/host/plugin-page-actions"), { body: { reference, input }, scope }),
-    actionAvailability: (reference: ActionReference) => call<import("@molis-ai/molis-work-contracts/platform/actions").ActionAvailability>(route("/api/host/plugin-page-actions"), { body: { mode: "availability", reference }, scope }),
-    surfaceFor: (kind: string) => config.subjectSurfaces[kind] ?? null,
-    subjectKinds: () => Object.keys(config.subjectSurfaces),
-    pluginTitle: (surface: string) => config.pluginTitles?.[surface],
-    pluginId: config.pluginId, pluginRoute: (path: string) => route(pluginRouteBase(config.pluginId) + path),
-    projectId: () => config.projectId, projectTitle: () => config.projectTitle, route, headers: call.headers,
-    // What a page says when the Host's router refused its read for who-may-read reasons (403 `actions.*`); empty for any other failure.
-    readRefusal: (status: number, code: unknown) => status === 403 && String(code).startsWith("actions.") ? uiText.text(code === "actions.plugin_disabled" ? "common.child.project-has-turned-plugin-off-so-can-t" : "common.child.don-t-have-permission-read-so-can-t") : "",
-    api: (path: string, method: "GET" | "POST", body: unknown, fallback = uiText.text("common.child.source-operation-failed")) => call(route(path), { method, body, fallback }),
-    openItem: (...args: unknown[]) => intent("openItem", args), openBeside: (...args: unknown[]) => intent("openBeside", args), openPlugin: (...args: unknown[]) => intent("openPlugin", args),
-    setItemView: (view: string | undefined) => intent("setItemView", [view ?? null]),
-    recordGone: (itemId: string) => intent("recordGone", [itemId]),
-    recordSelected: (itemId: string, title: string) => intent("recordSelected", [itemId, title]),
-    setTitle: (title: string) => intent("setTitle", [title]),
-    navigateOwn: (path: string, options?: { readonly replace?: boolean }) => send({ type: "navigate-own", path, ...(options?.replace ? { replace: true } : {}) }),
-    replaceOwnUrl: (path: string, options?: { readonly push?: boolean }) => {
-      try {
-        const parsed = new URL(path, config.origin);
-        const prefix = config.routePrefix;
-        ownPathname = prefix && parsed.pathname.startsWith(prefix) ? (parsed.pathname.slice(prefix.length) || "/") : parsed.pathname;
-        ownHash = parsed.hash;
-      } catch { /* keep last known own path */ }
-      send({ type: "replace-own-url", path, ...(options?.push ? { push: true } : {}) });
-    },
-    ownPathname: () => ownPathname,
-    ownHash: () => ownHash,
-    onOwnUrlChange: (handler: (change: { readonly pathname: string; readonly hash: string }) => void) => {
-      ownUrlListeners.add(handler);
-      return () => { ownUrlListeners.delete(handler); };
-    },
-    readPageFragment,
-    frameAssets: frameAssetsConsumer,
-    projectReview,
-    hideDirectory: () => intent("hideDirectory", []),
-    showToast: (...args: unknown[]) => intent("showToast", args.map(toastArgument)), page: () => config.page,
-    status: (status: unknown) => intent("status", [status]), interaction: (element: HTMLElement, options: { onSubmit?: () => void }) => ui.interaction(element, {
-      references: (source: string, query: string) => call<SearchReferencesResponse>(route("/api/host/plugin-page-actions"), {
-        body: { reference: { capability_id: "search.references" }, input: { kinds: source.split(","), query } }, scope,
-      }).then(found => ({ items: found.candidates.map(item => ({ value: item.kind + " " + item.id, label: item.label, meta: item.plugin_title })) })),
-      ...options,
-    }), receipts: ui.receipts,
-  };
-  scope.listen(document, "molis:side-open", event => {
-    event.preventDefault();
-    send({ type: "page-message", message: { ...(event as CustomEvent<Record<string, unknown>>).detail, type: "molis:side-open" } });
-  });
-  let blurs = 0;
-  scope.listen(window, "blur", () => { blurs++; });
-  port.addEventListener("message", (event: MessageEvent<FrameDown>) => {
-    const message = event.data;
-    if (message.type === "refresh") { const { trigger, target } = message; refresh.receive({ trigger, ...(target ? { target } : {}) }); }
-    else if (message.type === "refresh-revoke") refresh.revoke();
-    else if (message.type === "state") {
-      const prior = document.documentElement.dataset.resolvedTerminalTheme;
-      document.body.hidden = !message.visible; refresh.setVisible(message.visible); Object.assign(document.documentElement.dataset, message.theme);
-      if (prior !== document.documentElement.dataset.resolvedTerminalTheme) dispatchEvent(new CustomEvent("molis-work:terminal-theme-change"));
-      if (!message.visible) updateAppearance(undefined);
-    }
-    else if (message.type === "environment") updateAppearance({ snapshot: message.snapshot, stylesheet: message.skin_href });
-    else if (message.type === "focus") {
-      // The handoff lands a frame later; a focus the person moved elsewhere in between (this window blurred) is not taken back.
-      const asked = blurs;
-      scope.frame(() => { if (scope.visible && blurs === asked) dispatchEvent(new Event("focus")); });
-    }
-    else if (message.type === "select") { itemTab = message.itemTab; void select(message.detail); }
-    else if (message.type === "open-record") records.receive(message);
-    else if (message.type === "open-record-cancel") records.cancel(message);
-    else if (message.type === "locate-text") records.locate(message);
-    else if (message.type === "collapse") collapsePage(root);
-    else if (message.type === "model-ready") document.dispatchEvent(new CustomEvent("molis-work:model-ready"));
-    else if (message.type === "shelf-event") {
-      const init = message.detail !== null && message.detail !== undefined ? { detail: message.detail } : undefined;
-      if (message.name === "molis:shelf-refresh") window.dispatchEvent(new CustomEvent("molis:shelf-refresh", init));
-      else if (message.name === "molis:shelf-notice") window.dispatchEvent(new CustomEvent("molis:shelf-notice", init));
-    }
-    else if (message.type === "shelf-settings-result") {
-      const done = shelfCalls.get(message.id);
-      if (done) { shelfCalls.delete(message.id); done(message.value); }
-    }
-    else if (message.type === "page-fragment-result") {
-      const entry = fragmentPending.get(message.id);
-      if (entry) {
-        fragmentPending.delete(message.id);
-        entry.cleanup();
-        if (message.result) entry.resolve(message.result);
-        else entry.reject(new Error(message.error || "View unavailable"));
-      }
-    }
-    else if (message.type === "own-url-changed") {
-      ownPathname = message.pathname;
-      ownHash = message.hash;
-      for (const listener of [...ownUrlListeners]) listener({ pathname: ownPathname, hash: ownHash });
-    }
-    else if (message.type === "toast-undo") {
-      const undo = undos.get(message.token);
-      undos.delete(message.token);
-      undo?.();
-    }
-    else if (message.type === "storage-sync") syncStorage(message.area, message.key, message.newValue);
-    else if (message.type === "frame-refused") {
-      // The page's own copy follows what is actually kept, and the refusal is said where the page's author looks.
-      if (message.of === "storage") syncStorage(message.area, message.key, message.current);
-      console.error(`${message.code}: ${message.message}`);
-    }
-    else if (message.type === "toolbar-action") toolbarActions.receive(message);
-    else if (message.type === "dispose") scope.dispose();
-  });
-  const context = () => send({ type: "context", value: root.getAttribute("data-assistant-context"), expanded: root.getAttribute("data-expanded") });
-  scope.observe(new MutationObserver(context), root, { attributes: true, attributeFilter: ["data-assistant-context", "data-expanded"] });
+  return view;
+}
+
+function bindDocumentClicks(origin: string, scope: FrameScope, takeCredential: () => string | undefined, send: (message: FrameUp) => void): void {
   document.addEventListener("click", event => {
     const target = event.target instanceof Element ? event.target : null;
     if (event.isTrusted && scope.visible && target?.closest("[data-automation-open]")) {
-      send({ type: "automation-suggestions" });
-      return;
+      send({ type: "automation-suggestions" }); return;
     }
     const link = target?.closest<HTMLAnchorElement>("a[href]");
     if (!link || event.defaultPrevented || event.button !== 0) return;
     const href = link.getAttribute("href"); if (!href || href.startsWith("#")) return;
     event.preventDefault();
     let parsed: URL;
-    try { parsed = new URL(href, config.origin); } catch { return; }
+    try { parsed = new URL(href, origin); } catch { return; }
     const download = link.hasAttribute("download");
-    const credential = !download && parsed.origin !== config.origin ? credentials.take() : undefined;
+    if ((download || parsed.origin !== origin) && !event.isTrusted) return;
+    const credential = event.isTrusted ? takeCredential() : undefined;
     send({ type: "link", url: parsed.href, download, ...(credential !== undefined ? { credential } : {}) });
   });
-  const load = (url: string) => new Promise<void>((resolve, reject) => {
+}
+
+function startStaticChild(port: MessagePort, config: FrameConfig, settingsSlot: boolean, send: (message: FrameUp) => void): void {
+  const ownRoots = config.mount ? [...document.querySelectorAll<HTMLElement>("[data-ui-client-root]")] : [];
+  const root = ownRoots[0] ?? document.querySelector<HTMLElement>("[data-work-surface]") ?? document.body;
+  if (settingsSlot && config.initial?.settings) {
+    root.classList.add("settings-document");
+    root.innerHTML = renderSettingsOverview(config.initial.settings);
+  }
+  root.hidden = false;
+  const ui = globalThis.molisFrameUi(), scope = ui.mountPluginClient(document.body);
+  if (!scope) throw new Error("Cannot mount plugin document");
+  const credentials = installChildInteractionWallet(port, scope, { claimSecret: config.interactionClaimSecret });
+  childNavigation(port, scope, config, () => null);
+  if (settingsSlot && config.settingsForm) {
+    childDrafts(port, scope);
+    const view = installFrameFailures(childCopy(port, scope, credentials.take));
+    mountSettingsForm(root, config.settingsForm, port, scope, credentials.take, view.show);
+  }
+  const updateAppearance = frameAppearance(config.origin, config.appearance, scope);
+  port.addEventListener("message", (event: MessageEvent<FrameDown>) => {
+    const message = event.data;
+    if (message.type === "state") {
+      document.body.hidden = !message.visible;
+      Object.assign(document.documentElement.dataset, message.theme);
+      if (!message.visible) updateAppearance(undefined);
+    } else if (message.type === "environment") updateAppearance({ snapshot: message.snapshot, stylesheet: message.skin_href });
+    else if (message.type === "dispose") scope.dispose();
+  });
+  bindDocumentClicks(config.origin, scope, credentials.take, send);
+  send({ type: "ready" });
+}
+
+function installSurfaceBridge(bridge: FrameConfig["bridge"], scope: FrameScope, send: (message: FrameUp) => void) {
+  const calls = new Map<number, (value: unknown) => void>();
+  const globalName = bridge?.globalName, methods = bridge?.methods?.filter(safeBridgeKey);
+  if (!safeBridgeKey(globalName) || !methods?.length) return calls;
+  let seq = 0;
+  const api: Record<string, (...args: unknown[]) => Promise<unknown>> = {};
+  for (const method of methods) api[method] = (...args) => new Promise(resolve => { const id = ++seq; calls.set(id, resolve); send({ type: "bridge", id, method, args }); });
+  const globals = globalThis as Record<string, unknown>;
+  globals[globalName] = api;
+  scope.own(() => { for (const resolve of calls.values()) resolve(null); calls.clear(); if (globals[globalName] === api) globals[globalName] = undefined; });
+  return calls;
+}
+
+function bindChildReadingsAndFocus(scope: FrameScope, side: boolean, send: (message: FrameUp) => void) {
+  const readings = new Map<number, () => void>();
+  let readingSeq = 0, lastEditor: HTMLElement | null = null, blurs = 0, waiting: (() => void) | null = null;
+  scope.listen(document, "molis:side-open", event => {
+    event.preventDefault();
+    const detail = (event as CustomEvent<Record<string, unknown>>).detail;
+    const target = detail?.target as { preview?: { origin?: { signal?: unknown; back?: unknown } } & Record<string, unknown> } | undefined;
+    const origin = target?.preview?.origin;
+    if (!origin) { send({ type: "page-message", message: { ...detail, type: "molis:side-open" } }); return; }
+    const { signal, back } = origin, { origin: _kept, ...preview } = target.preview!;
+    if (!(signal instanceof AbortSignal) || typeof back !== "function" || signal.aborted) return;
+    const reading = ++readingSeq; readings.set(reading, () => back());
+    signal.addEventListener("abort", () => { if (readings.delete(reading)) send({ type: "side-reading-end", reading }); }, { once: true });
+    send({ type: "page-message", message: { ...detail, target: { ...target, preview: { ...preview, reading } }, type: "molis:side-open" } });
+  });
+  if (!side) scope.listen(document, "focusin", event => {
+    const node = event.target;
+    lastEditor = node instanceof HTMLElement && (node.isContentEditable || node.matches("textarea,input")) ? node : null;
+  });
+  scope.listen(window, "blur", () => { blurs++; });
+  const deliver = () => { const run = waiting; waiting = null; run?.(); };
+  scope.listen(window, "focus", () => { if (document.hasFocus()) deliver(); });
+  scope.own(() => { waiting = null; });
+  return {
+    readings, deliver,
+    getBlurs: () => blurs,
+    getLastEditor: () => lastEditor,
+    clearLastEditor: () => { lastEditor = null; },
+    deferSelection: (fn: () => void) => { waiting = fn; },
+    hasWaiting: () => Boolean(waiting),
+  };
+}
+
+function bindChildMessages(ctx: {
+  port: MessagePort; scope: FrameScope; root: HTMLElement; config: FrameConfig; canTakeCharacterRun: boolean;
+  refresh: ReturnType<typeof createRefreshHandlers>; updateAppearance: ReturnType<typeof frameAppearance>;
+  focus: ReturnType<typeof bindChildReadingsAndFocus>; select: ReturnType<typeof pageSelection>;
+  records: ReturnType<typeof childOpenRecords>; toolbarActions: ReturnType<typeof childToolbarActions>;
+  bridgeCalls: Map<number, (value: unknown) => void>; bridgeEvents: ReadonlySet<string>; undos: Map<string, () => void>;
+  syncStorage: ReturnType<typeof bindStorage>;
+  setItemTab: (tab: FrameConfig["itemTab"]) => void; getItemTab: () => FrameConfig["itemTab"];
+  setPlaceKey: (key: string) => void; getPlaceKey: () => string;
+  onOwnUrl: (pathname: string, hash: string) => void;
+}): void {
+  const { port, scope, root, config, focus, refresh, updateAppearance } = ctx;
+  port.addEventListener("message", (event: MessageEvent<FrameDown>) => {
+    const message = event.data;
+    if (message.type === "page-column") { document.documentElement.style.setProperty("--mw-page-insets", message.insets); return; }
+    if (focus.hasWaiting() && !(message.type === "focus" || message.type === "environment" || message.type.startsWith("interaction-credential") || (message.type === "state" && message.visible))) focus.deliver();
+    if (message.type === "refresh") refresh.receive({ trigger: message.trigger, ...(message.target ? { target: message.target } : {}) });
+    else if (message.type === "refresh-revoke") refresh.revoke();
+    else if (message.type === "state") {
+      const prior = document.documentElement.dataset.resolvedTerminalTheme;
+      document.body.hidden = !message.visible; refresh.setVisible(message.visible); Object.assign(document.documentElement.dataset, message.theme);
+      if (prior !== document.documentElement.dataset.resolvedTerminalTheme) dispatchEvent(new CustomEvent("molis-work:terminal-theme-change"));
+      if (!message.visible) updateAppearance(undefined);
+    } else if (message.type === "environment") updateAppearance({ snapshot: message.snapshot, stylesheet: message.skin_href });
+    else if (message.type === "focus") {
+      const asked = focus.getBlurs();
+      scope.frame(() => {
+        if (!scope.visible || focus.getBlurs() !== asked) return;
+        const lastEditor = focus.getLastEditor();
+        if (config.side) dispatchEvent(new Event("focus"));
+        else if (document.hasFocus() && document.activeElement === document.body && lastEditor?.isConnected) lastEditor.focus({ preventScroll: true });
+      });
+    } else if (message.type === "select") {
+      const give = () => {
+        if (ctx.getPlaceKey() !== message.placeKey) focus.clearLastEditor();
+        ctx.setItemTab(message.itemTab); ctx.setPlaceKey(message.placeKey);
+        void ctx.select(message.detail, undefined, message.itemTab ? config.recordRow : undefined);
+      };
+      if (message.focus && !document.hasFocus()) focus.deferSelection(give); else give();
+    } else if (message.type === "open-record") ctx.records.receive(message);
+    else if (message.type === "open-record-cancel") ctx.records.cancel(message);
+    else if (message.type === "locate-text") ctx.records.locate(message);
+    else if (message.type === "collapse") collapsePage(root);
+    else if (message.type === "model-ready") document.dispatchEvent(new CustomEvent("molis-work:model-ready"));
+    else if (message.type === "bridge-event") {
+      if (ctx.bridgeEvents.has(message.name)) {
+        const init = message.detail !== null && message.detail !== undefined ? { detail: message.detail } : undefined;
+        window.dispatchEvent(new CustomEvent(message.name, init));
+      }
+    } else if (message.type === "bridge-result") {
+      const done = ctx.bridgeCalls.get(message.id); if (done) { ctx.bridgeCalls.delete(message.id); done(message.value); }
+    } else if (message.type === "own-url-changed") ctx.onOwnUrl(message.pathname, message.hash);
+    else if (message.type === "side-reading-back") { const back = focus.readings.get(message.reading); focus.readings.delete(message.reading); back?.(); }
+    else if (message.type === "toast-undo") { const undo = ctx.undos.get(message.token); ctx.undos.delete(message.token); undo?.(); }
+    else if (message.type === "storage-sync") ctx.syncStorage(message.area, message.key, message.newValue);
+    else if (message.type === "frame-refused") {
+      if (message.of === "storage") ctx.syncStorage(message.area, message.key, message.current);
+      console.error(`${message.code}: ${message.message}`);
+    } else if (message.type === "toolbar-action") ctx.toolbarActions.receive(message);
+    else if (message.type === "character-run-open" && ctx.canTakeCharacterRun) window.dispatchEvent(new CustomEvent("molis-work:character-run-open", { detail: message.detail }));
+    else if (message.type === "dispose") scope.dispose();
+  });
+}
+
+function createChildHost(ctx: {
+  port: MessagePort; config: FrameConfig; root: HTMLElement; scope: FrameScope; ui: ReturnType<typeof globalThis.molisFrameUi>;
+  call: ReturnType<typeof createUiRequest>; fetchThroughPort: typeof fetch; route: (path: string) => string;
+  takeCredential: () => string | undefined; copyText: (text: string) => Promise<void>;
+  terminal: ReturnType<typeof childTerminal>; refresh: ReturnType<typeof createRefreshHandlers>;
+  records: ReturnType<typeof childOpenRecords>; toolbarActions: ReturnType<typeof childToolbarActions>;
+  frameAssetsConsumer: ReturnType<typeof childFrameAssetsConsumer>; projectReview: ReturnType<typeof childProjectReview>;
+  getPlaceKey: () => string; getOwnUrl: () => { pathname: string; hash: string };
+  setOwnUrl: (pathname: string, hash: string) => void;
+  ownUrlListeners: Set<(change: { readonly pathname: string; readonly hash: string }) => void>;
+  intent: (name: Extract<FrameUp, { type: "ui" }>["name"], args: unknown[]) => void;
+  toastArgument: (arg: unknown) => unknown; send: (message: FrameUp) => void;
+}) {
+  const { port, config, root, scope, ui, call, fetchThroughPort, route, takeCredential, copyText, terminal, refresh, records, toolbarActions, intent, send } = ctx;
+  return {
+    root, scope, onRefresh: refresh.onRefresh, onOpenRecord: records.onOpenRecord, onToolbarAction: toolbarActions.onToolbarAction,
+    invalidate: (target?: InvalidateTarget) => send({ type: "invalidate", target }), mountPluginClient: ui.mountPluginClient, side: config.side,
+    ...(config.realtime ? { realtime: frameRealtime(route("/api/host/plugin-realtime"), fetchThroughPort, scope.signal) } : {}),
+    runs: frameRunFollower(route("/api/host/plugin-run-stream"), fetchThroughPort, scope.signal),
+    boards: frameBoardFollower(route("/api/host/plugin-board-stream"), fetchThroughPort, scope.signal),
+    get placeKey() { return ctx.getPlaceKey(); },
+    mount: config.mount, search: config.search, connectionSlot: childConnectionSlot(port, scope), connectionNeed: childConnectionNeed(port, scope), letter: childLetter(port, scope), sendCard: childSendCard(port, scope), packageInstall: childPackageInstall(port, scope),
+    openView: (selection: UiViewSelection) => send({ type: "view-open", selection }),
+    ...pageDialogs(scope, uiText.text), pickMaterialText: childMaterialPaste(port, scope), confirmBox: pageConfirmBox(scope),
+    drafts: childDrafts(port, scope, config.teamDrafts, config.realtime),
+    reviews: childReviews(port, scope), network: childNetwork(port, scope), view: childView(port, scope, config.task, config.initial), workspaces: childWorkspaces(port, scope, takeCredential),
+    returns: childReturns(port, scope), ...pageFiles(port, scope, globalThis.molisWorkRequest, copyText, takeCredential),
+    ...(config.nativeFiles ? { nativeFiles: childNativeFiles(port, scope, takeCredential) } : {}),
+    terminal, messages: childMessages(port), transfer: childTransfer(port, scope),
+    invokeAction: <Output = unknown>(reference: ActionReference, input: unknown) => call<Output>(route("/api/host/plugin-page-actions"), { body: { reference, input }, scope }),
+    actionAvailability: (reference: ActionReference) => call<import("@molis-ai/molis-work-contracts/platform/actions").ActionAvailability>(route("/api/host/plugin-page-actions"), { body: { mode: "availability", reference }, scope }),
+    surfaceFor: (kind: string) => config.subjectSurfaces[kind] ?? null, subjectKinds: () => Object.keys(config.subjectSurfaces),
+    pluginTitle: (surface: string) => config.pluginTitles?.[surface], pluginId: config.pluginId, pluginRoute: (path: string) => route(pluginRouteBase(config.pluginId) + path),
+    projectId: () => config.projectId, projectTitle: () => config.projectTitle, route, headers: call.headers,
+    readRefusal: (status: number, code: unknown) => status === 403 && String(code).startsWith("actions.") ? uiText.text(code === "actions.plugin_disabled" ? "common.child.project-has-turned-plugin-off-so-can-t" : "common.child.don-t-have-permission-read-so-can-t") : "",
+    api: (path: string, method: "GET" | "POST", body: unknown, fallback = uiText.text("common.child.source-operation-failed")) => call(route(path), { method, body, fallback }),
+    openItem: (...args: unknown[]) => intent("openItem", args), openBeside: (...args: unknown[]) => intent("openBeside", args), openPlugin: (...args: unknown[]) => intent("openPlugin", args),
+    setItemView: (view: string | undefined) => intent("setItemView", [view ?? null]), recordGone: (itemId: string) => intent("recordGone", [itemId]),
+    recordSelected: (itemId: string, title: string) => intent("recordSelected", [itemId, title]), setTitle: (title: string) => intent("setTitle", [title]),
+    navigateOwn: (path: string, options?: { readonly replace?: boolean }) => send({ type: "navigate-own", path, ...(options?.replace ? { replace: true } : {}) }),
+    replaceOwnUrl: (path: string, options?: { readonly push?: boolean }) => {
+      try {
+        const parsed = new URL(path, config.origin), prefix = config.routePrefix;
+        ctx.setOwnUrl(prefix && parsed.pathname.startsWith(prefix) ? (parsed.pathname.slice(prefix.length) || "/") : parsed.pathname, parsed.hash);
+      } catch { /* keep last known own path */ }
+      send({ type: "replace-own-url", path, ...(options?.push ? { push: true } : {}) });
+    },
+    ownPathname: () => ctx.getOwnUrl().pathname, ownHash: () => ctx.getOwnUrl().hash,
+    onOwnUrlChange: (handler: (change: { readonly pathname: string; readonly hash: string }) => void) => { ctx.ownUrlListeners.add(handler); return () => { ctx.ownUrlListeners.delete(handler); }; },
+    frameAssets: ctx.frameAssetsConsumer, projectReview: ctx.projectReview,
+    hideDirectory: () => intent("hideDirectory", []), showToast: (...args: unknown[]) => intent("showToast", args.map(ctx.toastArgument)),
+    page: () => config.page, status: (status: unknown) => intent("status", [status]),
+    interaction: (element: HTMLElement, options: { onSubmit?: () => void }) => ui.interaction(element, {
+      references: (source, query) => call<SearchReferencesResponse>(route("/api/host/plugin-page-actions"), {
+        body: { reference: { capability_id: "search.references" }, input: { kinds: source.split(","), query } }, scope,
+      }).then(found => ({ items: found.candidates.map(item => ({ value: item.kind + " " + item.id, label: item.label, meta: item.plugin_title })) })),
+      ...options,
+    }), receipts: ui.receipts,
+  };
+}
+
+/** The opaque child receives public presentation data and one capability port, never owner credentials. */
+export async function startChild(port: MessagePort, config: FrameConfig): Promise<void> {
+  hardenFramePort(port);
+  const send = (message: FrameUp) => port.postMessage(message), fetchThroughPort = createFrameFetch(port, config.origin);
+  window.molisAnnounce = (text, options) => { if (text) send({ type: "announce", text: String(text), ...(options?.urgent ? { urgent: true } : {}) }); };
+  const settingsSlot = config.mount?.target_slot_id === "workbench.settings";
+  if (config.text.owner !== config.pluginId) throw new Error("View text owner does not match");
+  frameLanguage(config.text);
+  if (config.static) { startStaticChild(port, config, settingsSlot, send); return; }
+  globalThis.fetch = fetchThroughPort;
+  const syncStorage = bindStorage(port, config);
+  const call = createUiRequest({ fetch: fetchThroughPort, origin: config.origin, token: () => "", newKey: () => crypto.randomUUID(), readText: uiText.text }, UI_HOST_CLIENT_CODES);
+  const view = installFrameFailures(text => copyText(text));
+  globalThis.molisWorkRequest = Object.assign(call, {
+    text: view.text, show: view.show,
+    toast: ((target, error, fallback, options) => {
+      if (isAbort(error)) return;
+      view.toast(target, error, fallback, options);
+      if (target instanceof Element) target.setAttribute("data-mw-state", "failed");
+    }) as typeof view.toast,
+  });
+  globalThis.molisWorkControlHeaders = call.headers;
+  const ownRoots = config.mount ? [...document.querySelectorAll<HTMLElement>("[data-ui-client-root]")] : [];
+  if (config.mount && ownRoots.length !== 1) throw new Error("View unavailable");
+  const root = ownRoots[0] ?? document.querySelector<HTMLElement>("[data-work-surface]") ?? document.body;
+  const { title, description }: FrameStageWords = config.stage;
+  root.style.setProperty("--stage-title", title); root.style.setProperty("--stage-desc", description);
+  root.hidden = false;
+  Object.assign(document.body.dataset, { projectId: config.projectId, pluginId: config.pluginId, routePrefix: config.routePrefix, sideHelpAvailable: config.sideHelp ? "1" : "0" });
+  const route = (path: string) => config.routePrefix + path;
+  const ui = globalThis.molisFrameUi(), scope = ui.mountPluginClient(document.body);
+  if (!scope) throw new Error("Cannot mount plugin document");
+  const credentials = installChildInteractionWallet(port, scope, { claimSecret: config.interactionClaimSecret });
+  const bridgeCalls = installSurfaceBridge(config.bridge, scope, send);
+  const bridgeEvents = new Set(config.bridge?.events ?? []);
+  const updateAppearance = frameAppearance(config.origin, config.appearance, scope);
+  childComposer(port, scope, config.bar, credentials.take); childVoice(port, scope, credentials.take);
+  childIntake(port, scope, credentials.take); childNew(port, scope, credentials.take); childMaterialsPicker(port, scope, credentials.take); childSkillPicks(port, scope, credentials.take);
+  childContext(port, scope, root); ui.surfaceFocus({ surfaceOnly: true });
+  globalThis.EventSource = pageEventSource(scope, config.origin);
+  const copyText = childCopy(port, scope, credentials.take);
+  Object.defineProperty(navigator, "clipboard", { value: { writeText: copyText } });
+  Object.assign(globalThis, { molisWorkOpenExternalUrl: async (url: string) => {
+    let parsed: URL; try { parsed = new URL(url, config.origin); } catch { return; }
+    const credential = parsed.origin !== config.origin ? credentials.take() : undefined;
+    send({ type: "link", url: parsed.href, download: false, ...(credential !== undefined ? { credential } : {}) });
+  } });
+  const terminal = globalThis.molisPageTerminal = childTerminal(port, scope, config.origin);
+  const select = pageSelection(root, scope, config.searchRow);
+  let itemTab = config.itemTab, placeKey = config.placeKey, ownPathname = config.ownPathname ?? "", ownHash = config.ownHash ?? "";
+  const undos = new Map<string, () => void>(); let undoSeq = 0;
+  const toastArgument = (arg: unknown): unknown => {
+    if (!arg || typeof arg !== "object") return arg;
+    const fields = Object.entries(arg).filter(([key, value]) => key !== "undo" && typeof value !== "function");
+    const undo = (arg as { undo?: unknown }).undo;
+    if (typeof undo !== "function") return Object.fromEntries(fields);
+    const token = String(++undoSeq); undos.set(token, () => undo());
+    if (undos.size > 20) { const oldest = undos.keys().next().value; if (oldest !== undefined) undos.delete(oldest); }
+    return Object.fromEntries([...fields, ["undo", token]]);
+  };
+  const refreshFailure = createFailureToast(root, scope);
+  const refresh = createRefreshHandlers(scope.signal, active => send({ type: "refresh-subscribe", active }), error => refreshFailure(error, undefined, { retry: () => refresh.receive({ trigger: "manual" }) }));
+  refresh.setVisible(scope.visible);
+  const records = childOpenRecords(port, scope, select, root), toolbarActions = childToolbarActions(scope);
+  const frameAssetsConsumer = childFrameAssetsConsumer(port, scope), projectReview = childProjectReview(port, scope, credentials.take);
+  const ownUrlListeners = new Set<(change: { readonly pathname: string; readonly hash: string }) => void>();
+  scope.own(() => { ownUrlListeners.clear(); });
+  const host = createChildHost({
+    port, config, root, scope, ui, call, fetchThroughPort, route, takeCredential: credentials.take, copyText, terminal, refresh, records,
+    toolbarActions, frameAssetsConsumer, projectReview, getPlaceKey: () => placeKey,
+    getOwnUrl: () => ({ pathname: ownPathname, hash: ownHash }), setOwnUrl: (p, h) => { ownPathname = p; ownHash = h; }, ownUrlListeners,
+    intent: (name, args) => { const credential = name === "openPlugin" ? credentials.take() : undefined; send({ type: "ui", name, args, ...(credential !== undefined ? { credential } : {}) }); },
+    toastArgument, send,
+  });
+  const focus = bindChildReadingsAndFocus(scope, config.side, send);
+  const canTakeCharacterRun = !config.side && !settingsSlot;
+  bindChildMessages({
+    port, scope, root, config, canTakeCharacterRun, refresh, updateAppearance, focus, select, records, toolbarActions, bridgeCalls, bridgeEvents, undos, syncStorage,
+    setItemTab: tab => { itemTab = tab; }, getItemTab: () => itemTab, setPlaceKey: key => { placeKey = key; }, getPlaceKey: () => placeKey,
+    onOwnUrl: (p, h) => { ownPathname = p; ownHash = h; for (const listener of [...ownUrlListeners]) listener({ pathname: ownPathname, hash: ownHash }); },
+  });
+  let lastCharacterRunTarget: boolean | undefined;
+  const syncCharacterRunTarget = () => {
+    if (!canTakeCharacterRun) return;
+    const active = root.hasAttribute("data-character-run-target");
+    if (active === lastCharacterRunTarget) return;
+    lastCharacterRunTarget = active; send({ type: "character-run-target", active });
+  };
+  const context = () => send({ type: "context", value: root.getAttribute("data-assistant-context"), expanded: root.getAttribute("data-expanded") });
+  scope.observe(new MutationObserver(() => { context(); syncCharacterRunTarget(); }), root, { attributes: true, attributeFilter: ["data-assistant-context", "data-expanded", "data-character-run-target"] });
+  bindDocumentClicks(config.origin, scope, credentials.take, send);
+  if (!config.module) await new Promise<void>((resolve, reject) => {
     const script = document.createElement("script");
-    script.async = false;
-    script.src = new URL(url, config.origin).href;
-    script.onload = () => resolve();
-    script.onerror = () => reject(new Error(uiText.text("common.child.view-code-not-fetched")));
+    script.src = new URL("/assets/molis-work-plugins/" + encodeURIComponent(config.bundle) + ".js", config.origin).href;
+    script.onload = () => resolve(); script.onerror = () => reject(new Error(uiText.text("common.child.view-code-not-fetched")));
     document.head.append(script);
   });
-  // Inserted in order and run in order (`async = false`): the declared dependencies, then the registered bundle when the page has one.
-  await Promise.all([...config.assets, ...(config.module ? [] : ["/assets/molis-work-plugins/" + encodeURIComponent(config.bundle) + ".js"])].map(load));
   const factory = config.module ? await moduleFactory(config.module) : globalThis.molisWorkbenchPluginFactories?.[config.bundle];
   if (typeof factory !== "function") throw new Error(uiText.text("common.child.view-entry-missing"));
-  childPresentation(port, scope, credentials.take);
-  childModal(port, scope);
-  factory(host satisfies UiPluginClientHost<HTMLElement, HTMLDialogElement, HTMLImageElement | HTMLIFrameElement>);
+  childPresentation(port, scope, credentials.take); childModal(port, scope);
+  await factory(host satisfies UiPluginClientHost<HTMLElement, HTMLDialogElement, HTMLImageElement | HTMLIFrameElement>);
+  scope.assertCurrent();
   childPlacement(port, scope, path => config.routePrefix + path, credentials.take);
   childFrameAssets(port, scope, root);
   childNavigation(port, scope, config, () => itemTab);
   mountDeclaredHelp(config.side || settingsSlot, root, scope);
-  context();
-  send({ type: "ready" });
+  context(); syncCharacterRunTarget(); send({ type: "ready" });
 }
 
-/** A code package's page: its `client.mjs`, whose default export mounts the page with the same host a bundle's factory is given. */
 async function moduleFactory(url: string): Promise<unknown> {
   try { return ((await import(url)) as { default?: unknown }).default; }
   catch (error) { throw new Error(uiText.text("common.child.view-code-not-fetched"), { cause: error }); }
 }
 
-/**
- * Every framed plugin that declares `ui.help` gets a uniform Scheme A 「帮助」 trigger even if its own
- * view does not place a custom `[data-mw-help-trigger]` button. Plugins that draw their own button keep it.
- */
 function mountDeclaredHelp(side: boolean, root: HTMLElement, scope: FrameScope): void {
   if (side || !document.querySelector("script[data-mw-help-declaration]")) return;
-  let floatingBtn: HTMLButtonElement | null = null;
-  let mutating = false;
-  let scheduled = false;
+  let floatingBtn: HTMLButtonElement | null = null, mutating = false, scheduled = false;
   const avoidOverlap = () => {
     if (!floatingBtn || !floatingBtn.isConnected) return;
     floatingBtn.classList.remove("mw-help-auto-trigger--top");
     const rect = floatingBtn.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
-    const points: Array<[number, number]> = [
-      [rect.left + rect.width / 2, rect.top + rect.height / 2],
-      [rect.left + 4, rect.top + rect.height / 2],
-      [rect.right - 4, rect.top + rect.height / 2],
-    ];
-    const blocked = points.some(([x, y]) => document.elementsFromPoint(x, y).some((el) => {
-      if (el === floatingBtn || floatingBtn?.contains(el)) return false;
-      return Boolean(el.closest('button, a, input, select, summary, [role="button"]'));
-    }));
+    const points: Array<[number, number]> = [[rect.left + rect.width / 2, rect.top + rect.height / 2], [rect.left + 4, rect.top + rect.height / 2], [rect.right - 4, rect.top + rect.height / 2]];
+    const blocked = points.some(([x, y]) => document.elementsFromPoint(x, y).some(el => el !== floatingBtn && !floatingBtn?.contains(el) && Boolean(el.closest('button, a, input, select, summary, [role="button"]'))));
     if (blocked) floatingBtn.classList.add("mw-help-auto-trigger--top");
   };
   const makeButton = (): HTMLButtonElement => {
     const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "mw-btn mw-btn--ghost";
-    btn.dataset.slot = "button";
-    btn.dataset.mwHelpTrigger = "true";
-    btn.dataset.mwHelpAuto = "true";
-    btn.dataset.helpTopic = "page";
-    btn.setAttribute("aria-expanded", "false");
-    btn.setAttribute("aria-controls", "mw-help-region");
-    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-    svg.setAttribute("aria-hidden", "true");
-    const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
-    use.setAttribute("href", "#icon-question");
-    svg.append(use);
-    const label = document.createElement("span");
-    label.dataset.slot = "button-label";
-    label.textContent = uiText.text("common.help.title");
-    btn.append(svg, label);
+    btn.type = "button"; btn.className = "mw-btn mw-btn--ghost";
+    Object.assign(btn.dataset, { slot: "button", mwHelpTrigger: "true", mwHelpAuto: "true", helpTopic: "page" });
+    btn.setAttribute("aria-expanded", "false"); btn.setAttribute("aria-controls", "mw-help-region");
+    const label = document.createElement("span"); label.dataset.slot = "button-label"; label.textContent = uiText.text("common.help.title");
+    btn.title = label.textContent;
+    btn.setAttribute("aria-label", label.textContent);
+    btn.append(createSvgIcon("question"), label);
     return btn;
   };
   const ensure = () => {
@@ -438,41 +434,23 @@ function mountDeclaredHelp(side: boolean, root: HTMLElement, scope: FrameScope):
     try {
       if (document.querySelector('[data-mw-help-trigger]:not([data-mw-help-auto="true"])')) {
         document.querySelectorAll('.mw-help-auto-host, [data-mw-help-auto="true"]').forEach(node => node.remove());
-        floatingBtn = null;
-        return;
+        floatingBtn = null; return;
       }
       const slot = root.querySelector<HTMLElement>("[data-help-slot], .pc-app-actions, .mw-frame__actions, .plugin-stage-chrome");
       const existing = document.querySelector<HTMLButtonElement>('[data-mw-help-auto="true"]');
       if (slot) {
         if (existing && existing.parentElement === slot) return;
-        document.querySelectorAll(".mw-help-auto-host").forEach(node => node.remove());
-        floatingBtn = null;
-        const btn = existing ?? makeButton();
-        btn.classList.remove("mw-help-auto-trigger", "mw-help-auto-trigger--top");
-        slot.append(btn);
+        document.querySelectorAll(".mw-help-auto-host").forEach(node => node.remove()); floatingBtn = null;
+        const btn = existing ?? makeButton(); btn.classList.remove("mw-help-auto-trigger", "mw-help-auto-trigger--top"); slot.append(btn);
         return;
       }
       if (existing?.isConnected) return;
-      const btn = makeButton();
-      btn.classList.add("mw-help-auto-trigger");
-      const host = document.createElement("div");
-      host.className = "mw-help-auto-host";
-      host.append(btn);
-      document.body.append(host);
-      floatingBtn = btn;
-      requestAnimationFrame(avoidOverlap);
-    } finally {
-      mutating = false;
-    }
+      const btn = makeButton(); btn.classList.add("mw-help-auto-trigger");
+      const host = document.createElement("div"); host.className = "mw-help-auto-host"; host.append(btn); document.body.append(host);
+      floatingBtn = btn; requestAnimationFrame(avoidOverlap);
+    } finally { mutating = false; }
   };
-  const scheduleEnsure = () => {
-    if (mutating || scheduled) return;
-    scheduled = true;
-    queueMicrotask(() => {
-      scheduled = false;
-      ensure();
-    });
-  };
+  const scheduleEnsure = () => { if (mutating || scheduled) return; scheduled = true; queueMicrotask(() => { scheduled = false; ensure(); }); };
   ensure();
   scope.observe(new MutationObserver(scheduleEnsure), root, { childList: true, subtree: true });
   scope.listen(window, "resize", avoidOverlap);

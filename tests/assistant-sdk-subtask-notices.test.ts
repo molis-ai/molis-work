@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AssistantStore, AssistantService, installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
-import type { AgentSubagentView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentRunRef, AgentSubagentView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
@@ -24,7 +24,7 @@ test("SAI-07/10: original SDK results outside the page window survive notice rec
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "25cd9575-4b72-42d2-ad83-fa8a18034e1b", appVersion: "1.0.0" }, storageRoot: join(directory, "sdk"),
     reviewQueue: queue, modelConfiguration: async () => null, resolveCredential: () => { throw new Error("notice cannot invoke a model"); } });
   t.after(() => adapter.close()); host.register(adapter);
-  const session = await adapter.createSession({ ...owner, title: "Original parent", workspace: "business", role_id: "assistant" });
+  const session = await adapter.createSession({ ...owner, title: "Original parent", role_id: "assistant" });
   const parent = store.create({ actor_id: "web-user", title: "Original parent", scope: "p", origin: null,
     project_ref: { project_id: "p", storage_key: "memory:p" } });
   store.update("web-user", parent.work_id, null, { session_id: session.session_id });
@@ -51,6 +51,17 @@ test("SAI-07/10: original SDK results outside the page window survive notice rec
     authority: async () => { throw new Error("read-only notice does not acquire execution authority"); }, projectTitle: async () => "Project" }, "web-user");
   let service = open();
   const subtasks = () => service.sdkSubtasks;
+  // The fixture supplies the SDK's original dispatch receipt. The version comes from the
+  // real permissions service and remains fixed even when the work is reauthorized.
+  const subject = { kind: "work" as const, work: { owner_id: ASSISTANT_PLUGIN_ID, id: parent.work_id },
+    actor_id: owner.actor_id, project_id: owner.project_id, executor: { plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID,
+      installation_generation: ASSISTANT_INSTALL_ID, role_id: "assistant" } };
+  const control = { assertCurrent() {}, beforeEffect() {} };
+  await adapter.delegations.ensureWork(subject, control);
+  const proof = await service.delegations.childSlot(store.get("web-user", parent.work_id), child.child_run!.session_id, () => {});
+  const admissions = new Map<string, string>();
+  t.mock.method(adapter.subagents as Required<Pick<typeof adapter.subagents, "admission">>, "admission",
+    async (_parent: AgentRunRef, attempt: AgentRunRef) => admissions.get(attempt.run_id) ?? proof.reservation);
   await Promise.all([subtasks().noticeResults(), subtasks().noticeResults()]);
   assert.equal(reads, 1, "concurrent global notice reads share one original scan");
   const first = store.openNotices("web-user");
@@ -62,13 +73,22 @@ test("SAI-07/10: original SDK results outside the page window survive notice rec
   await subtasks().noticeResults();
   assert.equal(store.openNotices("web-user").length, 0, "a new service preserves durable read state for both attempts");
   assert.equal(reads, 1, "reopened store recognizes the original dedupe keys without replay");
+  const previous = await adapter.delegations.read(subject);
+  await adapter.delegations.grant(subject, { mode: "confirm", scopes: [], expires_at: null, expected_version: previous!.storage_version }, control);
+  child.child_run = { session_id: "child-session", run_id: "old-grant" };
+  await subtasks().noticeResults();
+  assert.equal(reads, 2);
+  assert.equal(store.openNotices("web-user").length, 0, "a late result cannot use a replacement grant");
   const entered = Promise.withResolvers<void>(), released = Promise.withResolvers<void>();
   gate = released.promise; reading = entered.resolve;
   child.child_run = { session_id: "child-session", run_id: "child-run-3" };
+  const current = await service.delegations.childSlot(store.get("web-user", parent.work_id), child.child_run.session_id, () => {});
+  admissions.set(child.child_run.run_id, current.reservation);
+  assert.notEqual(current.reservation, proof.reservation);
   const late = subtasks().noticeResults(); await entered.promise;
   store.update("web-user", parent.work_id, null, { archived: true });
   released.resolve(); await late;
-  assert.equal(reads, 2, "only the newly observed attempt needed an original parent projection");
+  assert.equal(reads, 3, "only newly observed attempts needed an original parent projection");
   assert.equal(store.openNotices("web-user").length, 0, "an archived parent cannot receive a late result notice");
   assert.equal(starts, 0);
 });

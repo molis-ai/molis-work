@@ -1,29 +1,19 @@
-import { SKILL_SETTINGS_CLIENT_SCRIPT } from "./settings-skills.js";
-import { KIT_SETTINGS_LOADER_SCRIPT } from "./settings-kit.js";
-import { CHARACTERS_SETTINGS_LOADER_SCRIPT } from "./characters/client-asset.js";
-import { SKILL_SETTINGS_STYLES } from "./styles/settings-skills.js";
-import {SYNC_INDICATOR_SCRIPT} from './sync-indicator.js';
-import { PLATFORM_AREA_STYLES } from "./styles/platform-area.js";
-import { CONNECTION_NEED_AREA_STYLES } from "./styles/connection-need-area.js";
-import { PACKAGE_INSTALL_AREA_STYLES } from "./styles/package-install-area.js";
-import {readFileSync} from 'node:fs';
-import { appearanceClientSource } from "./appearance-document.js";
+import { ASSISTANT_WORKSPACE_STYLES, ASSISTANT_BOARD_STYLES } from "./styles/assistant-workspace.js";
+import { KIT_SETTINGS_LOADER_SCRIPT, MEMORY_SETTINGS_CLIENT_SCRIPT, WORK_RECORDS_SETTINGS_LOADER_SCRIPT, EVALUATION_SETTINGS_LOADER_SCRIPT } from "./settings-capability-tabs.js";
+import { CHARACTERS_SETTINGS_LOADER_SCRIPT, renderMolisWorkCharactersClientScript } from "./characters/ui.js";
+import { PLATFORM_SURFACE_CLIENT_PATHS, type PlatformSurfaceClientPath } from "@molis-ai/molis-work-ui-host";
+import { SKILL_SETTINGS_STYLES, MEMORY_SETTINGS_STYLES, KNOWLEDGE_PICKER_STYLES, KNOWLEDGE_SETTINGS_STYLES, PLUGIN_TRUST_SETTINGS_STYLES, PROJECT_SETTINGS_PAGE_STYLES, PROJECT_DIRECTORIES_STYLES } from "./styles/project-settings-page.js";
+import { PLATFORM_AREA_STYLES, CONNECTION_NEED_AREA_STYLES, LETTER_AREA_STYLES, PACKAGE_INSTALL_AREA_STYLES, SEND_AREA_STYLES, PLACEMENT_SLOT_STYLES, PLACEMENT_STYLES, PROJECT_HOME_STYLES } from "./styles/platform-area.js";
+import { readFileSync } from "node:fs";
+import { appearanceClientSource } from "./settings-appearance.js";
 import { FUNCTIONS_STYLES } from "./judgment-rules/styles.js";
-import { CONTROL_CLIENT_SCRIPT as UI_REQUEST_CLIENT_SCRIPT } from "./scripts/control.js";
-import { SIDE_PANEL_STYLES, SIDE_LINKS_SCRIPT } from "./side-panel.js";
-import { SIDE_BROWSER_STYLES, SIDE_BROWSER_SCRIPT } from "./side-panel-browser.js";
-import { SIDE_COMPUTER_STYLES, SIDE_COMPUTER_SCRIPT } from "./side-panel-computer.js";
-import { SIDE_FILES_STYLES } from "./side-panel-files.js";
-import { SIDE_HELP_SCRIPT } from "./side-panel-help.js";
-import { MATERIALS_STAGE_STYLES } from "./materials-stage.js";
-import { MODEL_SETTINGS_CLIENT_SCRIPT } from "./scripts/settings-models.js";
+import { CONTROL_CLIENT_SCRIPT as UI_REQUEST_CLIENT_SCRIPT, AUTOMATION_RECOMMENDATIONS_LOADER, CAPABILITY_ASSET_LOADER } from "./scripts/control.js";
+import { MATERIALS_STAGE_STYLES, SIDE_BROWSER_SCRIPT, SIDE_BROWSER_STYLES, SIDE_COMPUTER_SCRIPT, SIDE_COMPUTER_STYLES, SIDE_FILES_STYLES, SIDE_HELP_SCRIPT, SIDE_PANEL_STYLES } from "./side-panel.js";
+import { MODEL_SETTINGS_CLIENT_SCRIPT, PROJECT_SETTINGS_CLIENT_SCRIPT, SETTINGS_VIEW_HEIGHT_CLIENT_SCRIPT, SETTINGS_REREAD_CLIENT_SCRIPT, WRITE_CHECKERS_CLIENT_SCRIPT, PROJECT_DIRECTORIES_CLIENT_SCRIPT, SETTINGS_UPDATE_CLIENT_SCRIPT } from "./scripts/settings-bundles.js";
+import { AGENT_NETWORK_STYLES } from "./agent-network-styles.js";
 import { AGENT_REVIEW_STYLES } from "./agent-review-surface.js";
-import { MODEL_SETTINGS_STYLES } from "./styles/settings-models.js";
-import { WEB_SEARCH_SETTINGS_CLIENT_SCRIPT, WEB_SEARCH_SETTINGS_STYLES } from "./settings-web-search.js";
-import { CONNECTOR_EXPERIENCE_STYLES } from "./styles/settings-connectors.js";
-import { MEMORY_SETTINGS_STYLES } from "./styles/settings-memory.js";
-import { KNOWLEDGE_PICKER_STYLES, KNOWLEDGE_SETTINGS_STYLES } from "./styles/settings-knowledge.js";
-import { PLUGIN_TRUST_SETTINGS_STYLES } from "./styles/settings-plugins.js";
+import { MODEL_SETTINGS_STYLES, CONNECTOR_EXPERIENCE_STYLES, CAPABILITIES_STYLES } from "./styles/settings-models.js";
+import { CONNECTION_PAGE_STYLES } from "./styles/connection-page.js";
 import {
   CONTEXT_TOOLBAR_STYLES,
   COSS_CONTROL_STYLES,
@@ -42,7 +32,7 @@ import {
   SHOW_MORE_STYLES,
   STREAM_TEXT_STYLES,
   INTERACTION_DATE_STYLES,
-  DROP_ZONE_CLIENT_SCRIPT, COMPOSER_LOADER_CLIENT_SCRIPT, COMPOSER_SWEEP_CLIENT_SCRIPT, COMPOSER_STYLES, SUBTASK_CONVERSATION_STYLES,
+  DROP_ZONE_CLIENT_SCRIPT, COMPOSER_LOADER_CLIENT_SCRIPT, COMPOSER_SWEEP_CLIENT_SCRIPT, COMPOSER_STYLES, SUBTASK_CONVERSATION_STYLES, TASK_BOARD_STYLES,
   INTERACTION_NUMBER_STYLES,
   INTERACTION_OPERATION_STYLES,
   INTERACTION_OPTION_STYLES,
@@ -59,6 +49,9 @@ import {
   PRIMITIVE_PLUGIN_STYLES,
   SESSION_SOURCE_STYLES,
   WHO_STYLES,
+  WORKSPACE_FRAME_STYLES,
+  CAPSULE_COMPOSER_STYLES,
+  RESTING_STATE_STYLES,
   APPEARANCE_PARTS_STYLES,
   MATERIALS_RECOVERY_PARTS_STYLES,
   RECOVERY_PARTS_STYLES,
@@ -69,63 +62,29 @@ import {
   VISUAL_FOUNDATION_CLIENT_SCRIPT,
   VISUAL_FOUNDATION_PAGE_STYLES,
 } from "@molis-ai/molis-work-design-system";
-import { ARTIFACT_EMBED_STYLES, ARTIFACT_WORKBENCH_STYLES } from "./artifact-ui.js";
+import { ARTIFACT_EMBED_STYLES, ARTIFACT_WORKBENCH_STYLES } from "./artifacts/index.js";
 import {
   CLIENT_SCRIPT,
   MORE_STYLES,
-  PROJECT_GUIDANCE_CLIENT_SCRIPT,
   PROJECT_GUIDANCE_SETTINGS_STYLES,
   RESPONSIVE_STYLES,
   RUNTIME_PLAN_CLIENT_SCRIPT,
   SETTINGS_IA_NAV_STYLES,
-  PLUGIN_SETTINGS_EDITOR,
-  SETTINGS_PLUGIN_ENABLE_CLIENT_SCRIPT,
   SETTINGS_PLUGIN_FRAME_CLIENT_SCRIPT,
   SETTINGS_STYLES,
   STYLES,
   WEB_SERVICE_SETTINGS_SCRIPT,
 } from "./browser-assets.js";
-import { PROJECT_SETTINGS_CLIENT_SCRIPT } from "./scripts/project-settings.js";
-import { SETTINGS_VIEW_HEIGHT_CLIENT_SCRIPT } from "./scripts/settings-view-height.js";
-import { SETTINGS_REREAD_CLIENT_SCRIPT } from "./scripts/settings-reread.js";
-import { WRITE_CHECKERS_CLIENT_SCRIPT } from "./scripts/write-checkers-client.js";
-import { PROJECT_DIRECTORIES_CLIENT_SCRIPT } from "./scripts/project-directories-client.js";
-import { DETAIL_READING_STYLES } from "./styles/detail-reading.js";
+import { DETAIL_READING_STYLES, FOCUS_SECTION_STYLES, PLUGIN_STAGE_FINISH_STYLES, PLUGIN_STAGE_LAYER_STYLES, PLUGIN_STAGE_STYLES, SURFACE_LANGUAGE_STYLES } from "./styles/plugin-stage.js";
 import { APPEARANCE_NOTICE_STYLES } from "./styles/settings.js";
-import { FOCUS_SECTION_STYLES } from "./styles/focus-sections.js";
-import { PLUGIN_STAGE_FINISH_STYLES, PLUGIN_STAGE_LAYER_STYLES, PLUGIN_STAGE_STYLES } from "./styles/plugin-stage.js";
-import { IMMERSIVE_DIRECTORY_STYLES } from "./styles/immersive-directory.js";
+import { IMMERSIVE_DIRECTORY_STYLES, IMMERSIVE_NAVIGATION_STYLES, LINEAR_DENSITY_STYLES } from "./styles/immersive-navigation.js";
 import { ARRIVAL_STYLES } from "./styles/arrival.js";
-import { IMMERSIVE_NAVIGATION_STYLES } from "./styles/immersive-navigation.js";
-import { GLOBAL_SEARCH_CONTENT_STYLES } from "./styles/global-search-content.js";
-import { PLACEMENT_SLOT_STYLES, PLACEMENT_STYLES } from "./styles/placement.js";
-import { LINEAR_DENSITY_STYLES } from "./styles/linear-density.js";
-import { PROJECT_HOME_STYLES } from "./styles/project-home.js";
-import { PROJECT_SETTINGS_PAGE_STYLES } from "./styles/project-settings-page.js";
-import { PROJECT_DIRECTORIES_STYLES } from "./styles/project-directories.js";
-import { SURFACE_LANGUAGE_STYLES } from "./styles/surface-language.js";
-import { TAB_WORKSPACE_STYLES } from "./styles/tab-workspace.js";
-import { CAPABILITIES_STYLES } from "./styles/capabilities.js";
-import { NAVIGATION_FLOW_STYLES } from "./styles/navigation-flow.js";
-import { TAB_GROUP_STYLES } from "./styles/tab-groups.js";
-import { GLYPH_TAB_STYLES } from "./styles/glyph-tabs.js";
-import { WORKBENCH_NAVIGATION_STYLES } from "./styles/workbench-navigation.js";
-import { TASK_FLOAT_STYLES } from "./styles/task-float.js";
-import { WORK_LINE_STYLES } from "./styles/work-line.js";
-import { TOP_STRIP_STYLES } from "./styles/top-strip.js";
-import { MAINLINE_WORKBENCH_STYLES } from "./styles/mainline-workbench.js";
-import { PROMPT_SETTINGS_CLIENT_SCRIPT } from "./settings-prompts.js";
-import { ASSISTANT_SETTINGS_CLIENT_SCRIPT } from "./settings-assistant.js";
-import { MEMORY_SETTINGS_CLIENT_SCRIPT } from "./settings-memory.js";
-import { WORK_RECORDS_SETTINGS_LOADER_SCRIPT } from "./settings-work-records.js";
-import { PLUGIN_TRUST_SETTINGS_CLIENT_SCRIPT } from "./settings-plugins.js";
-import { AGENT_DIAGNOSTICS_CLIENT_SCRIPT } from "./settings-agent-diagnostics.js";
-import { SETTINGS_UPDATE_CLIENT_SCRIPT } from "./scripts/settings-update.js";
-import { AUTHORIZATION_LAYOUT_STYLES } from "./assistant-permissions.js";
+import { GLOBAL_SEARCH_CONTENT_STYLES, NAVIGATION_FLOW_STYLES, WORKBENCH_NAVIGATION_STYLES, WORKBENCH_FRAME_PAGE_STYLES } from "./styles/workbench-frame.js";
+import { TAB_WORKSPACE_STYLES, TAB_GROUP_STYLES, GLYPH_TAB_STYLES } from "./styles/tab-workspace.js";
+import { TASK_FLOAT_STYLES, WORK_LINE_STYLES, MAINLINE_WORKBENCH_STYLES } from "./styles/work-line.js";
+import { AUTHORIZATION_LAYOUT_STYLES, AUTOMATION_STYLES } from "./assistant-dock.js";
 import { AUTHORIZATION_SETTINGS_STYLES } from "./settings-authorizations.js";
-import { AUTOMATION_STYLES } from "./automation-recommendations.js";
-import { AUTOMATION_RECOMMENDATIONS_LOADER, CAPABILITY_ASSET_LOADER } from "./scripts/client/automation-recommendations.js";
-import { SESSIONS_SURFACE_STYLES } from "./sessions/styles.js";
+import { renderMolisWorkSessionsClientScript, SESSIONS_SURFACE_STYLES } from "./sessions/ui.js";
 
 /** Coss/texture/primitive/typeface overlay. Appended after page CSS so mw-* wins; source comments stay in source. */
 const PAGE_CHROME_OVERLAY = `${COSS_CONTROL_STYLES}${SURFACE_LANGUAGE_STYLES}`;
@@ -138,7 +97,7 @@ const ASSISTANT_INTERACTION_STYLES = `${INPUT_RECEIPTS_STYLES}${INTERACTION_QUES
 /** Shared workbench presentation. Kept outside project HTML so the browser can reuse it. Settings opened inside a project draw
  *  here, so the settings pages' own sheets (the connectors' among them) are here as well as in the settings sheet. */
 export function renderMolisWorkWorkbenchStylesheet(): string {
-  return `${STYLES}${MORE_STYLES}${RESPONSIVE_STYLES}${VISUAL_FOUNDATION_PAGE_STYLES}${FOCUS_SECTION_STYLES}${ARTIFACT_EMBED_STYLES}${ARTIFACT_WORKBENCH_STYLES}${IMMERSIVE_NAVIGATION_STYLES}${IMMERSIVE_DIRECTORY_STYLES}${PROJECT_HOME_STYLES}${PLUGIN_STAGE_STYLES}${TAB_WORKSPACE_STYLES}${DETAIL_READING_STYLES}${PROJECT_GUIDANCE_SETTINGS_STYLES}${SETTINGS_STYLES}${SKILL_SETTINGS_STYLES}${WEB_SEARCH_SETTINGS_STYLES}${MODEL_SETTINGS_STYLES}${MEMORY_SETTINGS_STYLES}${KNOWLEDGE_SETTINGS_STYLES}${PLUGIN_TRUST_SETTINGS_STYLES}${KNOWLEDGE_PICKER_STYLES}${PROJECT_SETTINGS_PAGE_STYLES}${PROJECT_DIRECTORIES_STYLES}${CONNECTOR_EXPERIENCE_STYLES}${CAPABILITIES_STYLES}${FUNCTIONS_STYLES}${PAGE_CHROME_OVERLAY}${LINEAR_DENSITY_STYLES}${KEEP_EDITS_TAIL}${RECOVERY_PARTS_STYLES}${CODE_TOKEN_STYLES}${HOME_PAGE_ADOPTION_STYLES}${DIFF_VIEW_STYLES}${AGENT_REVIEW_STYLES}${TYPEFACE_STYLES}${CRAFT_FINISH_STYLES}${ASSISTANT_INTERACTION_STYLES}${NAVIGATION_FLOW_STYLES}${TAB_GROUP_STYLES}${WORKBENCH_NAVIGATION_STYLES}${WORK_LINE_STYLES}${TOP_STRIP_STYLES}${MAINLINE_WORKBENCH_STYLES}${GLYPH_TAB_STYLES}${SIDE_PANEL_STYLES}${SIDE_BROWSER_STYLES}${SIDE_COMPUTER_STYLES}${SIDE_FILES_STYLES}${MATERIALS_STAGE_STYLES}${WHO_STYLES}${SESSION_SOURCE_STYLES}${SESSIONS_SURFACE_STYLES}${GLOBAL_SEARCH_CONTENT_STYLES}${PLACEMENT_STYLES}${CONTEXT_TOOLBAR_STYLES}${PLATFORM_AREA_STYLES}${CONNECTION_NEED_AREA_STYLES}${PACKAGE_INSTALL_AREA_STYLES}${COMPOSER_STYLES}${SUBTASK_CONVERSATION_STYLES}`;
+  return `${STYLES}${MORE_STYLES}${RESPONSIVE_STYLES}${VISUAL_FOUNDATION_PAGE_STYLES}${FOCUS_SECTION_STYLES}${ARTIFACT_EMBED_STYLES}${ARTIFACT_WORKBENCH_STYLES}${IMMERSIVE_NAVIGATION_STYLES}${IMMERSIVE_DIRECTORY_STYLES}${PROJECT_HOME_STYLES}${PLUGIN_STAGE_STYLES}${TAB_WORKSPACE_STYLES}${DETAIL_READING_STYLES}${PROJECT_GUIDANCE_SETTINGS_STYLES}${SETTINGS_STYLES}${SKILL_SETTINGS_STYLES}${CONNECTION_PAGE_STYLES}${MODEL_SETTINGS_STYLES}${MEMORY_SETTINGS_STYLES}${KNOWLEDGE_SETTINGS_STYLES}${PLUGIN_TRUST_SETTINGS_STYLES}${KNOWLEDGE_PICKER_STYLES}${PROJECT_SETTINGS_PAGE_STYLES}${PROJECT_DIRECTORIES_STYLES}${CONNECTOR_EXPERIENCE_STYLES}${CAPABILITIES_STYLES}${FUNCTIONS_STYLES}${PAGE_CHROME_OVERLAY}${LINEAR_DENSITY_STYLES}${KEEP_EDITS_TAIL}${RECOVERY_PARTS_STYLES}${CODE_TOKEN_STYLES}${HOME_PAGE_ADOPTION_STYLES}${DIFF_VIEW_STYLES}${AGENT_REVIEW_STYLES}${AGENT_NETWORK_STYLES}${TYPEFACE_STYLES}${CRAFT_FINISH_STYLES}${ASSISTANT_INTERACTION_STYLES}${NAVIGATION_FLOW_STYLES}${TAB_GROUP_STYLES}${WORKBENCH_NAVIGATION_STYLES}${WORK_LINE_STYLES}${WORKSPACE_FRAME_STYLES}${WORKBENCH_FRAME_PAGE_STYLES}${MAINLINE_WORKBENCH_STYLES}${GLYPH_TAB_STYLES}${SIDE_PANEL_STYLES}${SIDE_BROWSER_STYLES}${SIDE_COMPUTER_STYLES}${SIDE_FILES_STYLES}${MATERIALS_STAGE_STYLES}${WHO_STYLES}${SESSION_SOURCE_STYLES}${SESSIONS_SURFACE_STYLES}${GLOBAL_SEARCH_CONTENT_STYLES}${PLACEMENT_STYLES}${CONTEXT_TOOLBAR_STYLES}${PLATFORM_AREA_STYLES}${CONNECTION_NEED_AREA_STYLES}${LETTER_AREA_STYLES}${SEND_AREA_STYLES}${PACKAGE_INSTALL_AREA_STYLES}${COMPOSER_STYLES}${CAPSULE_COMPOSER_STYLES}${SUBTASK_CONVERSATION_STYLES}${TASK_BOARD_STYLES}${ASSISTANT_BOARD_STYLES}${RESTING_STATE_STYLES}${ASSISTANT_WORKSPACE_STYLES}`;
 }
 
 /**
@@ -146,12 +105,12 @@ export function renderMolisWorkWorkbenchStylesheet(): string {
  * titlebar, a stage, the resident bar) and one sheet, so the browser keeps it across the pages of the way in.
  */
 export function renderMolisWorkArrivalStylesheet(): string {
-  return `${STYLES}${VISUAL_FOUNDATION_PAGE_STYLES}${IMMERSIVE_NAVIGATION_STYLES}${PAGE_CHROME_OVERLAY}${PAGE_PRIMITIVE_TAIL}${TYPEFACE_STYLES}${CRAFT_FINISH_STYLES}${ASSISTANT_INTERACTION_STYLES}${AUTHORIZATION_LAYOUT_STYLES}${NAVIGATION_FLOW_STYLES}${ARRIVAL_STYLES}${MATERIALS_RECOVERY_PARTS_STYLES}${AUTOMATION_STYLES}${COMPOSER_STYLES}${SUBTASK_CONVERSATION_STYLES}${TASK_FLOAT_STYLES}${GLYPH_TAB_STYLES}`;
+  return `${STYLES}${VISUAL_FOUNDATION_PAGE_STYLES}${IMMERSIVE_NAVIGATION_STYLES}${PAGE_CHROME_OVERLAY}${PAGE_PRIMITIVE_TAIL}${TYPEFACE_STYLES}${CRAFT_FINISH_STYLES}${ASSISTANT_INTERACTION_STYLES}${AUTHORIZATION_LAYOUT_STYLES}${NAVIGATION_FLOW_STYLES}${ARRIVAL_STYLES}${MATERIALS_RECOVERY_PARTS_STYLES}${AUTOMATION_STYLES}${COMPOSER_STYLES}${CAPSULE_COMPOSER_STYLES}${WORKSPACE_FRAME_STYLES}${SUBTASK_CONVERSATION_STYLES}${TASK_BOARD_STYLES}${ASSISTANT_BOARD_STYLES}${ASSISTANT_WORKSPACE_STYLES}${TASK_FLOAT_STYLES}${GLYPH_TAB_STYLES}`;
 }
 
 /** Shared settings presentation, reused across project and global settings routes. */
 export function renderMolisWorkSettingsStylesheet(): string {
-  return `${STYLES}${MORE_STYLES}${RESPONSIVE_STYLES}${SETTINGS_STYLES}${SKILL_SETTINGS_STYLES}${WEB_SEARCH_SETTINGS_STYLES}${MODEL_SETTINGS_STYLES}${MEMORY_SETTINGS_STYLES}${KNOWLEDGE_SETTINGS_STYLES}${KNOWLEDGE_PICKER_STYLES}${PLUGIN_TRUST_SETTINGS_STYLES}${ITEM_ROW_STYLES}${PROJECT_GUIDANCE_SETTINGS_STYLES}${VISUAL_FOUNDATION_PAGE_STYLES}${SETTINGS_IA_NAV_STYLES}${COSS_CONTROL_STYLES}${PROJECT_SETTINGS_PAGE_STYLES}${PROJECT_DIRECTORIES_STYLES}${INTERACTION_OPTION_STYLES}${SURFACE_LANGUAGE_STYLES}${LINEAR_DENSITY_STYLES}${KEEP_EDITS_TAIL}${TYPEFACE_STYLES}${PLUGIN_STAGE_STYLES}${FUNCTIONS_STYLES}${CAPABILITIES_STYLES}${CRAFT_FINISH_STYLES}${NAVIGATION_FLOW_STYLES}`;
+  return `${STYLES}${MORE_STYLES}${RESPONSIVE_STYLES}${SETTINGS_STYLES}${SKILL_SETTINGS_STYLES}${CONNECTION_PAGE_STYLES}${MODEL_SETTINGS_STYLES}${MEMORY_SETTINGS_STYLES}${KNOWLEDGE_SETTINGS_STYLES}${KNOWLEDGE_PICKER_STYLES}${PLUGIN_TRUST_SETTINGS_STYLES}${ITEM_ROW_STYLES}${PROJECT_GUIDANCE_SETTINGS_STYLES}${VISUAL_FOUNDATION_PAGE_STYLES}${SETTINGS_IA_NAV_STYLES}${COSS_CONTROL_STYLES}${PROJECT_SETTINGS_PAGE_STYLES}${PROJECT_DIRECTORIES_STYLES}${INTERACTION_OPTION_STYLES}${SURFACE_LANGUAGE_STYLES}${LINEAR_DENSITY_STYLES}${KEEP_EDITS_TAIL}${TYPEFACE_STYLES}${PLUGIN_STAGE_STYLES}${FUNCTIONS_STYLES}${CAPABILITIES_STYLES}${CRAFT_FINISH_STYLES}${NAVIGATION_FLOW_STYLES}`;
 }
 
 const PLUGIN_FRAME_MICRO_STYLES = `${SHOW_MORE_STYLES}${MEDIA_ZOOM_STYLES}${FOLLOW_STYLES}${OVERFLOW_FADE_STYLES}${FIELD_FIT_STYLES}${COPY_FEEDBACK_STYLES}${NUMBER_STYLES}${STREAM_TEXT_STYLES}${HIDDEN_SCROLLBAR_STYLES}`;
@@ -168,7 +127,7 @@ export function renderMolisWorkPluginBaseStylesheet(): string {
 @layer reset { *, *::before, *::after { box-sizing: border-box; } button, input, textarea, select { font: inherit; } button { color: inherit; } svg { width: 1em; height: 1em; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; } [hidden] { display: none !important; } .icon-sprite { position: absolute; width: 0; height: 0; overflow: hidden; } }
 @layer tokens { ${PLUGIN_TYPEFACE_STYLES}${PLUGIN_MOTION_STYLES} }
 @layer foundation { ${PLUGIN_FOUNDATION_STYLES} }
-${PLUGIN_STAGE_LAYER_STYLES}${PLACEMENT_SLOT_STYLES}${PRIMITIVE_PLUGIN_STYLES}${PLUGIN_COSS_CONTROL_STYLES}${PLUGIN_FRAME_MICRO_STYLES}${DIFF_VIEW_STYLES}${CODE_TOKEN_STYLES}${PLUGIN_STAGE_FINISH_STYLES}
+${PLUGIN_STAGE_LAYER_STYLES}${PLACEMENT_SLOT_STYLES}${PRIMITIVE_PLUGIN_STYLES}${PLUGIN_COSS_CONTROL_STYLES}${PLUGIN_FRAME_MICRO_STYLES}${DIFF_VIEW_STYLES}${CODE_TOKEN_STYLES}${PLUGIN_STAGE_FINISH_STYLES}${RESTING_STATE_STYLES}
 .appearance-notice.mw-toast { position: fixed; inset-inline: 0; margin-inline: auto; bottom: 22px; z-index: 31; max-width: min(38em, calc(100vw - 24px)); }
 html[data-craft-still] { *, *::before, *::after { transition-duration: 0s !important; transition-delay: 0s !important; } :is(dialog[open], .mw-check, .mw-radio, [data-craft-new], [data-just-opened], [data-just-opened] > *, .is-arriving, .is-arriving *) { animation: none !important; } }
 body .mw-toggle-group {
@@ -295,14 +254,45 @@ body.immersive-workbench .mw-select-picker__trigger:focus-visible { outline: non
 }
 
 /** Shared workbench behavior. Locale strings and project facts remain page-local. */
+const SIDE_LINKS_SCRIPT = readFileSync(new URL("./side-links.js", import.meta.url), "utf8").trim();
+export const SYNC_INDICATOR_SCRIPT = readFileSync(new URL("../dist/sync-indicator-client.js", import.meta.url), "utf8").trim();
+
 export function workbenchClientSource(): string {
-  return `${UI_REQUEST_CLIENT_SCRIPT}${CAPABILITY_ASSET_LOADER}${DROP_ZONE_CLIENT_SCRIPT}${COMPOSER_LOADER_CLIENT_SCRIPT}${COMPOSER_SWEEP_CLIENT_SCRIPT}${SETTINGS_REREAD_CLIENT_SCRIPT}${PLUGIN_SETTINGS_EDITOR}${SETTINGS_PLUGIN_FRAME_CLIENT_SCRIPT}${SETTINGS_PLUGIN_ENABLE_CLIENT_SCRIPT}${MODEL_SETTINGS_CLIENT_SCRIPT}${PROMPT_SETTINGS_CLIENT_SCRIPT}${ASSISTANT_SETTINGS_CLIENT_SCRIPT}${WEB_SEARCH_SETTINGS_CLIENT_SCRIPT}${MEMORY_SETTINGS_CLIENT_SCRIPT}${WORK_RECORDS_SETTINGS_LOADER_SCRIPT}${SKILL_SETTINGS_CLIENT_SCRIPT}${KIT_SETTINGS_LOADER_SCRIPT}${CHARACTERS_SETTINGS_LOADER_SCRIPT}${PLUGIN_TRUST_SETTINGS_CLIENT_SCRIPT}${AGENT_DIAGNOSTICS_CLIENT_SCRIPT}${SETTINGS_UPDATE_CLIENT_SCRIPT}${CLIENT_SCRIPT}${WRITE_CHECKERS_CLIENT_SCRIPT}${PROJECT_DIRECTORIES_CLIENT_SCRIPT}${PROJECT_SETTINGS_CLIENT_SCRIPT}${PROJECT_GUIDANCE_CLIENT_SCRIPT}${RUNTIME_PLAN_CLIENT_SCRIPT}${WEB_SERVICE_SETTINGS_SCRIPT}${SETTINGS_VIEW_HEIGHT_CLIENT_SCRIPT}${VISUAL_FOUNDATION_CLIENT_SCRIPT}${SIDE_BROWSER_SCRIPT}${SIDE_COMPUTER_SCRIPT}${SIDE_HELP_SCRIPT}${SIDE_LINKS_SCRIPT}${SYNC_INDICATOR_SCRIPT}${AUTOMATION_RECOMMENDATIONS_LOADER}${appearanceClientSource()}`;
+  return `${UI_REQUEST_CLIENT_SCRIPT}${CAPABILITY_ASSET_LOADER}${DROP_ZONE_CLIENT_SCRIPT}${COMPOSER_LOADER_CLIENT_SCRIPT}${COMPOSER_SWEEP_CLIENT_SCRIPT}${SETTINGS_REREAD_CLIENT_SCRIPT}${SETTINGS_PLUGIN_FRAME_CLIENT_SCRIPT}${MODEL_SETTINGS_CLIENT_SCRIPT}${MEMORY_SETTINGS_CLIENT_SCRIPT}${WORK_RECORDS_SETTINGS_LOADER_SCRIPT}${EVALUATION_SETTINGS_LOADER_SCRIPT}${KIT_SETTINGS_LOADER_SCRIPT}${CHARACTERS_SETTINGS_LOADER_SCRIPT}${SETTINGS_UPDATE_CLIENT_SCRIPT}${CLIENT_SCRIPT}${WRITE_CHECKERS_CLIENT_SCRIPT}${PROJECT_DIRECTORIES_CLIENT_SCRIPT}${PROJECT_SETTINGS_CLIENT_SCRIPT}${RUNTIME_PLAN_CLIENT_SCRIPT}${WEB_SERVICE_SETTINGS_SCRIPT}${SETTINGS_VIEW_HEIGHT_CLIENT_SCRIPT}${VISUAL_FOUNDATION_CLIENT_SCRIPT}${SIDE_BROWSER_SCRIPT}${SIDE_COMPUTER_SCRIPT}${SIDE_HELP_SCRIPT}${SIDE_LINKS_SCRIPT}${SYNC_INDICATOR_SCRIPT}${AUTOMATION_RECOMMENDATIONS_LOADER}${appearanceClientSource()}`;
 }
-let compiledClient:string|undefined;
-export function renderMolisWorkWorkbenchClientScript():string {
-  return compiledClient??=readFileSync(new URL('./workbench-client.js',import.meta.url),'utf8');
+let compiledClient: string | undefined;
+export function renderMolisWorkWorkbenchClientScript(): string {
+  return compiledClient ??= readFileSync(new URL("./workbench-client.js", import.meta.url), "utf8");
 }
-let compiledMainline:string|undefined;
-export function renderMolisWorkMainlineClientScript():string {
-  return compiledMainline??=readFileSync(new URL('./mainline-client.js',import.meta.url),'utf8');
+let compiledMainline: string | undefined;
+export function renderMolisWorkMainlineClientScript(): string {
+  return compiledMainline ??= readFileSync(new URL("./mainline-client.js", import.meta.url), "utf8");
+}
+let compiledRichText: string | undefined;
+export function renderMolisWorkRichTextClientScript(): string {
+  return compiledRichText ??= readFileSync(new URL("./rich-text-client.js", import.meta.url), "utf8");
+}
+let compiledAssistantSubtasks: string | undefined;
+export function renderMolisWorkAssistantSubtasksClientScript(): string {
+  return compiledAssistantSubtasks ??= readFileSync(new URL("./assistant-subtasks-bundle.js", import.meta.url), "utf8");
+}
+let compiledPublishing: string | undefined;
+export function renderMolisWorkPublishingClientScript(): string {
+  return compiledPublishing ??= readFileSync(new URL("../dist/publishing.js", import.meta.url), "utf8");
+}
+
+let compiledMake: string | undefined;
+/** 「建」, the panel that shows what will be made from the words in hand (119-2). */
+export function renderMolisWorkMakeClientScript(): string {
+  return compiledMake ??= readFileSync(new URL("../dist/make.js", import.meta.url), "utf8");
+}
+
+/** Bind only the programs here. Their URLs and when to load them belong to the surface. */
+const platformSurfacePrograms: Readonly<Record<PlatformSurfaceClientPath, () => string>> = {
+  [PLATFORM_SURFACE_CLIENT_PATHS.characters]: renderMolisWorkCharactersClientScript,
+  [PLATFORM_SURFACE_CLIENT_PATHS.sessions]: renderMolisWorkSessionsClientScript,
+};
+
+export function platformSurfaceClientScript(path: PlatformSurfaceClientPath): string {
+  return platformSurfacePrograms[path]();
 }

@@ -1,6 +1,4 @@
-/** Generated as the F2 contract-only workspace boundary. */
-
-import type { TenantRole } from "../services/account-dto.js";
+import type { TenantRole } from "./shared-helpers.js";
 
 /** A team has a separate local replica for each signed-in user. */
 export interface StorageSpace {

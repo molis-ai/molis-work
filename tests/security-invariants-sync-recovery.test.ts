@@ -81,11 +81,11 @@ test('retained bodies keep their original scope after the current row disappears
   let applies = 0;
   const owner = {
     authorize() {
-      if (!active) throw new ActionError('actions.forbidden', 'account stopped');
+      if (!active) throw new ActionError('actions.forbidden', 'account stopped', { text_key: "" });
     },
     authorizeKey(_key: string, value?: unknown) {
       if (value && typeof value === 'object' && 'project' in value && value.project === 'hidden') {
-        throw retainedScopeErrors.hidden('hidden project');
+        throw retainedScopeErrors.hidden('hidden project', { key: "" });
       }
     },
     read: () => null,
@@ -123,7 +123,7 @@ test('retained bodies keep their original scope after the current row disappears
   active = true;
   owner.authorizeKey = () => {
     active = false;
-    throw new ActionError('actions.forbidden', 'hidden project');
+    throw new ActionError('actions.forbidden', 'hidden project', { text_key: "" });
   };
   assert.throws(() => r.recoveries!(), /account stopped/, 'revocation during a failed key check must propagate instead of becoming an empty list');
   active = true;

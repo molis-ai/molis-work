@@ -1,6 +1,6 @@
 import { arraySchema, objectSchema, serviceAction } from "@molis-ai/molis-work-plugin-sdk";
 import type { ServiceActions } from "../../service-actions.js";
-import { cursor, requestFailures, segment, str } from "../action-helpers.js";
+import { cursor, idReceiptSchema as receipt, requestFailures, segment, str } from "../action-helpers.js";
 
 const account = { service_id: "airtable", methods: ["oauth", "token"] } as const;
 const field = objectSchema({ id: str, name: str, type: str });
@@ -51,7 +51,6 @@ const read = serviceAction("airtable.record.read", {
 const definite_failures = { ...requestFailures, 422: "invalid" } as const;
 const writer = { ...account, scopes: ["data.records:write"] };
 const fields = { ...objectSchema({}), minProperties: 1 };
-const receipt = objectSchema({ id: str });
 const post = { method: "POST", path: "/v0/{base}/{table}", definite_failures } as const;
 const create = serviceAction("airtable.record.create", {
   title: "Airtable · Create a record", description: "Create a record with the supplied fields in an Airtable table.",

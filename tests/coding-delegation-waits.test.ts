@@ -6,7 +6,7 @@ import type { AgentSessionMessage } from "@molis-ai/molis-work-contracts/service
 import type { AgentCollaborationWait } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { delegationStateOf, delegationViewOf, isDelegation, letterBody } from "../plugins/native/coding/src/delegation-view.js";
 import { holdReason, openWait, waitViewOf, wakeBodyOf, waitingFor, type CodingWaitView } from "../plugins/native/coding/src/waits.js";
-import { chinesePagePacks, pageTextForPacks, withPagePacks } from "./fixtures/page-text-packs.js";
+import { chinesePagePacks, withPagePacks } from "./fixtures/page-text-packs.js";
 
 const letter = (overrides: Partial<AgentSessionMessage>): AgentSessionMessage => ({
   message_id: "m1", audience: "people", kind: "request", from_session: "rt-a", to_session: "rt-b", body: JSON.stringify({ title: "写报告", task: "整理" }),
@@ -62,7 +62,7 @@ test("a wait that is over goes on to the next round with how things stand and th
   assert.equal(requestData(early, "resume_event").continued_by_person, true);
   // The wait's registering run is distinct from a continuation's later run.
   const packs = chinesePagePacks("coding");
-  const missing = { message: pageTextForPacks("zh", packs)("coding.server.start-unknown") };
+  const missing = { code: "coding.invalid", text_key: "coding.server.start-unknown" };
   withPagePacks("zh", packs, () => {
     assert.throws(() => wakeBodyOf(view({}, { run_id: "other" }), { origin_run_id: "other" }), missing);
     assert.throws(() => wakeBodyOf(view({ run_id: undefined }), {}), missing);

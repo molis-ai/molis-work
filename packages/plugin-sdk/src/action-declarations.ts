@@ -1,50 +1,120 @@
-import { canonicalJsonText, isRecord } from "./json-value.js";
-import {
-  DUE_REMINDERS_INPUT_TYPE, DUE_REMINDERS_OUTPUT_TYPE, DUE_REMINDER_COLLECTION_SCHEMA, DUE_REMINDER_WINDOW_SCHEMA,
-  WORK_EVENTS_INPUT_TYPE, WORK_EVENTS_OUTPUT_TYPE, WORK_EVENT_COLLECTION_SCHEMA, WORK_EVENT_WINDOW_SCHEMA,
-  RUNS_OVERVIEW_INPUT_TYPE, RUNS_OVERVIEW_OUTPUT_TYPE, RUNS_OVERVIEW_SCHEMA, RUNS_WINDOW_SCHEMA,
-  RUN_DECISION_INPUT_TYPE, RUN_DECISION_OUTPUT_TYPE, RUN_DECISION_SCHEMA, RUN_DECIDED_SCHEMA,
-  SUBJECT_CONTEXT_INPUT_SCHEMA, SUBJECT_CONTEXT_OUTPUT_SCHEMA, SUBJECT_CONTEXT_TYPE, SUBJECT_REFERENCE_TYPE, SUBJECT_STATE_TYPE, SUBJECT_STATE_INPUT_SCHEMA, SUBJECT_STATE_OUTPUT_SCHEMA,
-  SUBJECT_OFFERS_INPUT_SCHEMA, SUBJECT_OFFERS_INPUT_TYPE, SUBJECT_OFFERS_OUTPUT_SCHEMA, SUBJECT_OFFERS_OUTPUT_TYPE,
-  WORKFLOW_CONTENT_OUTPUT_VERSIONS, WORKFLOW_CONTENT_SCHEMAS, WORKFLOW_CONTENT_VERSIONS, EFFECT_CLASSES, isIrreversible, protocolSchemaFits, validActionExecutionPolicy, validActionResultView, type EffectClass,
-  type WorkflowContentStation,
-} from "@molis-ai/molis-work-contracts/platform/actions";
-import { contextDeclarationProblems } from "./context-declarations.js";
-import {
-  composerSourceDeclarationProblems, fileSourceDeclarationProblems, fragmentOfferDeclarationProblems, placementDeclarationProblems, placementRelationListProblems,
-  placementRelationProblems, searchSourceDeclarationProblems,
-} from "./source-declarations.js";
-import { workExecutorDeclarationProblems } from "./work-executor-declarations.js";
-import { actionDelegationDeclarationProblems } from "./action-delegation-declarations.js";
-import { textRefProblems } from "./ui/text-ref.js";
+import { isWorkflowQueryRole, type ActionDelegationDeclaration, type ActionDelegationOperation, type ActionDelegationTarget, DUE_REMINDERS_INPUT_TYPE, DUE_REMINDERS_OUTPUT_TYPE, DUE_REMINDER_COLLECTION_SCHEMA, DUE_REMINDER_WINDOW_SCHEMA, WORK_EVENTS_INPUT_TYPE, WORK_EVENTS_OUTPUT_TYPE, WORK_EVENT_COLLECTION_SCHEMA, WORK_EVENT_WINDOW_SCHEMA, RUNS_OVERVIEW_INPUT_TYPE, RUNS_OVERVIEW_OUTPUT_TYPE, RUNS_OVERVIEW_SCHEMA, RUNS_WINDOW_SCHEMA, RUN_DECISION_INPUT_TYPE, RUN_DECISION_OUTPUT_TYPE, RUN_DECISION_SCHEMA, RUN_DECIDED_SCHEMA, SUBJECT_CONTEXT_INPUT_SCHEMA, SUBJECT_CONTEXT_OUTPUT_SCHEMA, SUBJECT_CONTEXT_TYPE, SUBJECT_REFERENCE_TYPE, SUBJECT_STATE_TYPE, SUBJECT_STATE_INPUT_SCHEMA, SUBJECT_STATE_OUTPUT_SCHEMA, SUBJECT_OFFERS_INPUT_SCHEMA, SUBJECT_OFFERS_INPUT_TYPE, SUBJECT_OFFERS_OUTPUT_SCHEMA, SUBJECT_OFFERS_OUTPUT_TYPE, WORKFLOW_CONTENT_OUTPUT_VERSIONS, WORKFLOW_CONTENT_SCHEMAS, WORKFLOW_CONTENT_VERSIONS, EFFECT_CLASSES, isIrreversible, protocolSchemaFits, validActionExecutionPolicy, validActionResultView, type EffectClass, type WorkflowContentStation } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isRecord, canonicalJsonText } from "./json-value.js";
+import { textRefProblems } from "./ui/text-lookup.js";
+import { contextDeclarationProblems, composerSourceDeclarationProblems, directoryListDeclarationProblems, fileSourceDeclarationProblems, fragmentOfferDeclarationProblems, placementDeclarationProblems, placementRelationListProblems, placementRelationProblems, searchSourceDeclarationProblems } from "./source-declarations.js";
+import { workExecutorDeclarationProblems } from "./service-declarations.js";
 
-// The shape checks for a Manifest's `actions` and `action_scenes`, made when a Manifest is parsed, when a plugin registers its
+const text = (value: unknown): value is string => typeof value === "string" && value.trim().length > 0;
+
+const canonical = (value: unknown): value is string => typeof value === "string" && value === value.trim();
+
+const uniqueStrings = (value: unknown): value is string[] => Array.isArray(value) && value.every(text) && new Set(value).size === value.length;
+
+const exactKeys = (value: Record<string, unknown>, required: readonly string[], optional: readonly string[] = []): boolean =>
+  required.every(key => Object.hasOwn(value, key)) && Object.keys(value).every(key => required.includes(key) || optional.includes(key));
+
+const validWords = (value: Record<string, unknown>, keys: readonly string[]): boolean =>
+  keys.every(key => !Object.hasOwn(value, key) || textRefProblems(value[key], { literal: false }).length === 0);
+
+function targetShape(value: unknown): value is ActionDelegationTarget {
+  if (!isRecord(value) || !exactKeys(value, ["key", "title", "kind", "field"], ["default_value", "allowed_values", "title_text", "empty_title"])
+    || ![value.key, value.title, value.kind, value.field].every(text) || !validWords(value, ["title_text", "empty_title"])) return false;
+  if (Object.hasOwn(value, "default_value") && !canonical(value.default_value)) return false;
+  if (Object.hasOwn(value, "allowed_values") && (!Array.isArray(value.allowed_values) || value.allowed_values.length === 0
+    || !value.allowed_values.every(canonical) || new Set(value.allowed_values).size !== value.allowed_values.length)) return false;
+  return !Object.hasOwn(value, "default_value") || value.allowed_values === undefined
+    || Array.isArray(value.allowed_values) && value.allowed_values.includes(value.default_value);
+}
+
+function operationShape(value: unknown): value is ActionDelegationOperation {
+  if (!isRecord(value) || !exactKeys(value, ["key", "title", "fields", "targets", "when"], ["title_text"]) || !text(value.key) || !text(value.title) || !validWords(value, ["title_text"])
+    || !uniqueStrings(value.fields) || !uniqueStrings(value.targets) || !value.targets.length) return false;
+  // Every effect field activates its operation; an omitted trigger must not hide a supplied effect field.
+  return value.when === "always" || uniqueStrings(value.when) && value.when.length > 0
+    && value.when.length === value.fields.length && value.when.every(field => Array.isArray(value.fields) && value.fields.includes(field));
+}
+
+function declarationShape(value: unknown): value is ActionDelegationDeclaration {
+  return isRecord(value) && exactKeys(value, ["targets", "operations", "control_fields"])
+    && Array.isArray(value.targets) && value.targets.length > 0 && value.targets.every(targetShape)
+    && new Set(value.targets.map(target => target.key)).size === value.targets.length
+    && Array.isArray(value.operations) && value.operations.length > 0 && value.operations.every(operationShape)
+    && new Set(value.operations.map(operation => operation.key)).size === value.operations.length
+    && uniqueStrings(value.control_fields);
+}
+
+function inputProperties(schema: unknown): Record<string, unknown> | undefined {
+  if (!isRecord(schema) || schema.type !== "object" || schema.additionalProperties !== undefined || !isRecord(schema.properties)) return undefined;
+  if (["$ref", "allOf", "anyOf", "oneOf", "if", "then", "else", "not", "patternProperties", "dependentSchemas", "dependentRequired"]
+    .some(key => Object.hasOwn(schema, key))) return undefined;
+  return schema.properties;
+}
+
+function targetFieldValid(target: ActionDelegationTarget, properties: Record<string, unknown>): boolean {
+  if (!Object.hasOwn(properties, target.field)) return false;
+  const field = properties[target.field];
+  return isRecord(field) && field.type === "string" && !["$ref", "allOf", "anyOf", "oneOf", "if", "not"].some(key => Object.hasOwn(field, key));
+}
+
+function classifiedFields(declaration: ActionDelegationDeclaration, properties: Record<string, unknown>): boolean {
+  const targetKeys = new Set(declaration.targets.map(target => target.key));
+  const targetFields = new Set(declaration.targets.map(target => target.field));
+  const usedTargets = new Set<string>(), effectFields = new Set<string>();
+  for (const operation of declaration.operations) {
+    for (const target of operation.targets) {
+      if (!targetKeys.has(target)) return false;
+      usedTargets.add(target);
+    }
+    for (const field of operation.fields) {
+      if (!Object.hasOwn(properties, field) || effectFields.has(field)) return false;
+      effectFields.add(field);
+    }
+  }
+  if (usedTargets.size !== targetKeys.size) return false;
+  for (const field of declaration.control_fields) {
+    if (!Object.hasOwn(properties, field) || targetFields.has(field) || effectFields.has(field)) return false;
+  }
+  return Object.keys(properties).every(field => targetFields.has(field) || effectFields.has(field) || declaration.control_fields.includes(field));
+}
+
+/** Shared by authoring, Manifest installation, registration and actual-input extraction. */
+export function actionDelegationDeclarationProblems(key: string, action: Record<string, unknown>): string[] {
+  if (action.delegation === undefined || action.delegation === "confirmation-only") return [];
+  if (!declarationShape(action.delegation)) return [`能力 ${key} 的 delegation 需要不重复的有限目标、操作和控制字段`];
+  const properties = inputProperties(action.input_schema);
+  if (!properties) return [`能力 ${key} 的 delegation 只接受封闭的顶层对象输入，不接受动态键或组合 schema`];
+  if (!action.delegation.targets.every(target => targetFieldValid(target, properties))) return [`能力 ${key} 的 delegation 目标必须指向直接的 string 输入字段`];
+  if (!classifiedFields(action.delegation, properties)) return [`能力 ${key} 的 delegation 必须覆盖全部输入字段，每个业务字段只归一个操作，控制字段不能选择目标`];
+  return [];
+}
+
+// The shape checks for a Manifest's `actions` and `judgment_uses`, made when a Manifest is parsed, when a plugin registers its
 // actions with the Kernel, and when an author calls `defineAction`. Moved here from the contracts package (W3-03): they run code,
 // so they live with the other Manifest rules in the SDK. They return every problem, in the order the checks run, so an author sees
 // the whole contract at once; that order and the wording are part of what an author reads.
 
 /** Cheap manifest shape validation; the execution owner compiles JSON Schemas. */
-export function inspectActionDeclarations(definitions: unknown, scenes: unknown): string[] {
-  return [...definitionListProblems(definitions), ...sceneListProblems(scenes)];
+export function inspectActionDeclarations(definitions: unknown, uses: unknown): string[] {
+  return [...definitionListProblems(definitions), ...judgmentUseListProblems(uses)];
 }
 
 function definitionListProblems(definitions: unknown): string[] {
   if (definitions === undefined) return [];
-  if (!Array.isArray(definitions)) return ["actions 必须是数组"];
+  if (!Array.isArray(definitions)) return ["actions must be an array"];
   const seen = new Set<string>();
   return [...definitions.flatMap(raw => definitionProblems(raw, seen)), ...placementRelationListProblems(definitions)];
 }
 
 function definitionProblems(raw: unknown, seen: Set<string>): string[] {
-  if (!isRecord(raw) || !isId(raw.capability_id)) return ["能力需要有效身份"];
+  if (!isRecord(raw) || !isId(raw.capability_id)) return ["Action requires a valid capability_id"];
   const key = `${raw.capability_id}`;
-  const problems = seen.has(key) ? [`能力重复：${key}`] : [];
+  const problems = seen.has(key) ? [`Duplicate action: ${key}`] : [];
   seen.add(key);
   const action = raw.action;
   if (isRecord(action) && !EFFECT_CLASSES.some(effect => effect === action.effect)) {
-    return [...problems, `能力 ${key} 要写明 effect：${EFFECT_CLASSES.join(" | ")} 之一（读、改本机数据、起进程、发出 Home、删了找不回）`];
+    return [...problems, `Action ${key} must declare effect as one of: ${EFFECT_CLASSES.join(" | ")}`];
   }
-  if (!isCompleteBody(action)) return [...problems, `能力 ${key} 的输入输出、权限或展示定义不完整`];
+  if (!isCompleteBody(action)) return [...problems, `Action ${key} has incomplete input, output, permission, or display metadata`];
   return [
     ...problems,
     ...referenceProblems(key, action),
@@ -53,9 +123,11 @@ function definitionProblems(raw: unknown, seen: Set<string>): string[] {
     ...offerChoiceProblems(key, action),
     ...homeProtocolProblems(key, raw.operation, action),
     ...backgroundJobProblems(key, raw.operation, action),
+    ...jobReportProblems(key, raw.operation, action),
     ...trustedDecisionProblems(key, raw.operation, action),
     ...undoProblems(key, raw.operation, action),
     ...searchSourceDeclarationProblems(key, action, raw.operation, protocolSchemaFits),
+    ...directoryListDeclarationProblems(key, action, raw.operation, protocolSchemaFits),
     ...composerSourceDeclarationProblems(key, action, raw.operation, canonicalSchema),
     ...fragmentOfferDeclarationProblems(key, action, raw.operation, protocolSchemaFits),
     ...fileSourceDeclarationProblems(key, action, raw.operation, protocolSchemaFits),
@@ -72,18 +144,22 @@ function definitionProblems(raw: unknown, seen: Set<string>): string[] {
 function trustedDecisionProblems(key: string, operation: unknown, action: ActionBody): string[] {
   const reader = action.trusted_decision_request, row = action.trusted_decision_row;
   if (row !== undefined && (action.requires_trusted_decision !== true || !validTrustedReviewRow(row))) {
-    return [`能力 ${key} 的隔离审批必须声明原对象的表、身份列和版本列`];
+    return [`Action ${key} trusted_decision_row must declare table, id_column, and version_column`];
   }
   if (reader !== undefined && (action.requires_trusted_decision !== true || !isRecord(reader)
     || !isId(reader.capability_id) || Object.keys(reader).length !== 1)) {
-    return [`能力 ${key} 的可信决定查询需引用同一提供方的具体能力`];
+    return [`Action ${key} trusted_decision_request must reference a capability_id of the same provider`];
+  }
+  const sends = action.trusted_send;
+  if (sends !== undefined && (action.requires_trusted_decision !== true || !isRecord(sends) || !isOutputPath(sends.action) || !isOutputPath(sends.input))) {
+    return [`Action ${key} trusted_send must give the input paths of the approved action and its input, on an action that requires a trusted decision`];
   }
   if (action.requires_trusted_decision !== true) return [];
-  if (reader === undefined) return [`能力 ${key} 需要声明待审请求的原提供方查询`];
+  if (reader === undefined) return [`Action ${key} must declare trusted_decision_request for the pending request`];
   if (operation === "command" && action.scope === "project" && action.effect !== "read"
     && action.kind === "operation" && action.audiences.includes("user")
     && (action.delegation === undefined || action.delegation === "confirmation-only")) return [];
-  return [`能力 ${key} 只可为本人能使用的项目写入命令要求可信决定，不能同时声明自动委托`];
+  return [`Action ${key} may only require a trusted decision on a user-callable project write command without automatic delegation`];
 }
 
 export function validTrustedReviewRow(value: unknown): boolean {
@@ -98,7 +174,7 @@ function threadProtocolProblems(key: string, operation: unknown, action: ActionB
   if (!isRecord(source) || !["context", "reply"].includes(String(source.role)) || !isText(source.subject_kind)
     || !action.subject_kinds.includes(String(source.subject_kind)) || action.scope !== "project"
     || action.audiences.length !== 1 || action.audiences[0] !== "user"
-    || operation !== (source.role === "context" ? "query" : "command")) return [`能力 ${key} 的评论协议需要项目范围、user audience 和匹配的查询/命令`];
+    || operation !== (source.role === "context" ? "query" : "command")) return [`Action ${key} thread_source requires project scope, user audience, and matching query/command operation`];
   return [];
 }
 
@@ -108,8 +184,11 @@ function threadProtocolProblems(key: string, operation: unknown, action: ActionB
 type ActionBody = Record<string, unknown> & { subject_kinds: string[]; audiences: string[] };
 
 const ACTION_KINDS = ["query", "judgment", "operation", "navigation"];
+
 const ACTION_SCOPES = ["home", "project"];
+
 const ACTION_AUDIENCES = ["user", "agent", "workflow", "mcp", "plugin"];
+
 /** `ActionMetadata.effect`: every definition writes one (113 W1-d); nothing is inferred from the id. */
 
 function isCompleteBody(a: unknown): a is ActionBody {
@@ -128,7 +207,7 @@ function isCompleteBody(a: unknown): a is ActionBody {
   return isRecord(a.input_schema) && (a.output_schema === undefined || isRecord(a.output_schema));
 }
 
-// ---- references to other scenes, views and actions --------------------------------------------------------------------------
+// ---- references to other uses, views and actions --------------------------------------------------------------------------
 
 function validActionTextRef(value: unknown): boolean {
   if (textRefProblems(value).length > 0) return false;
@@ -142,37 +221,40 @@ function validActionTextRef(value: unknown): boolean {
 function referenceProblems(key: string, a: ActionBody): string[] {
   const problems: string[] = [];
   if (a.title_text !== undefined && !validActionTextRef(a.title_text)) {
-    problems.push(`能力 ${key} 的 title_text 必须是无参一行文字引用`);
+    problems.push(`Action ${key} title_text must be a single-line text reference without args`);
   }
   if (a.description_text !== undefined && !validActionTextRef(a.description_text)) {
-    problems.push(`能力 ${key} 的 description_text 必须是无参一行文字引用`);
+    problems.push(`Action ${key} description_text must be a single-line text reference without args`);
+  }
+  if (a.finds !== undefined && (a.finds !== true || a.effect !== "read")) problems.push(`Action ${key} finds may only be true, on an action whose effect is read`);
+  const fields = isRecord(a.input_schema) && isRecord(a.input_schema.properties) ? Object.entries(a.input_schema.properties) : [];
+  for (const [field, declared] of fields) {
+    if (isRecord(declared) && declared.title_text !== undefined && !validActionTextRef(declared.title_text)) problems.push(`Action ${key} input ${field} title_text must be a single-line text reference without args`);
   }
   if (Array.isArray(a.fragment_offer_choices)) for (const choice of a.fragment_offer_choices) {
     if (!isRecord(choice)) continue; // The fragment declaration check reports malformed choices.
     for (const field of ["title_text", "hint_text"]) {
-      if (choice[field] !== undefined && !validActionTextRef(choice[field])) problems.push(`能力 ${key} 的片段动作选项 ${field} 必须是无参一行文字引用`);
+      if (choice[field] !== undefined && !validActionTextRef(choice[field])) problems.push(`Action ${key} fragment offer ${field} must be a single-line text reference without args`);
     }
   }
-  if (a.result_scene !== undefined && (!isRecord(a.result_scene) || !isId(a.result_scene.scene_id) || !isVersion(a.result_scene.version) || !isText(a.result_scene.provider_id))) {
-    problems.push(`能力 ${key} 的结果场景引用无效`);
+  if (a.result_use !== undefined && (!isRecord(a.result_use) || !isId(a.result_use.use_id) || !isText(a.result_use.owner))) {
+    problems.push(`Action ${key} result_use reference is invalid`);
   }
   if (a.result_view !== undefined && !validActionResultView(a.result_view)) {
-    problems.push(`能力 ${key} 的结果展示定义无效`);
+    problems.push(`Action ${key} result_view definition is invalid`);
   }
   if (a.execution !== undefined && !validActionExecutionPolicy(a.execution)) {
-    problems.push(`能力 ${key} 的执行策略无效`);
+    problems.push(`Action ${key} execution policy is invalid`);
   }
-  if (a.required_scene !== undefined && (!isRecord(a.required_scene) || !isId(a.required_scene.scene_id) || !isVersion(a.required_scene.version))) {
-    problems.push(`能力 ${key} 的消费场景依赖无效`);
-  }
+  if (a.agent_session !== undefined && a.agent_session !== "arrangement") problems.push(`Action ${key} names no known agent_session`);
   if (a.required_actions !== undefined && (!Array.isArray(a.required_actions)
     || a.required_actions.some(ref => !isRecord(ref) || !isId(ref.capability_id)
       || (ref.provider_id !== undefined && !isId(ref.provider_id))))) {
-    problems.push(`能力 ${key} 的能力依赖无效`);
+    problems.push(`Action ${key} required_actions dependency is invalid`);
   }
   if (a.required_roles !== undefined && (!Array.isArray(a.required_roles)
     || a.required_roles.some(role => !isRecord(role) || !isId(role.input_type) || !isId(role.output_type)))) {
-    problems.push(`能力 ${key} 的角色依赖无效`);
+    problems.push(`Action ${key} required_roles dependency is invalid`);
   }
   return problems;
 }
@@ -185,14 +267,14 @@ function subjectProtocolProblems(key: string, operation: unknown, a: ActionBody)
     if (operation !== "query" || a.scope !== "project" || a.kind !== "query" || !a.subject_kinds.length
       || a.input_type !== SUBJECT_REFERENCE_TYPE || !protocolSchemaFits(a.input_schema, SUBJECT_STATE_INPUT_SCHEMA, true)
       || !protocolSchemaFits(a.output_schema, SUBJECT_STATE_OUTPUT_SCHEMA, false)) {
-      problems.push(`能力 ${key} 没有兑现对象状态协议 v1 的输入输出合同`);
+      problems.push(`Action ${key} does not satisfy the subject state v1 input/output contract`);
     }
   } else if (a.output_type === SUBJECT_CONTEXT_TYPE || a.input_type === SUBJECT_REFERENCE_TYPE) {
     if (operation !== "query" || (a.scope !== "project" && a.scope !== "home") || a.kind !== "query" || !a.subject_kinds.length
       || a.input_type !== SUBJECT_REFERENCE_TYPE || a.output_type !== SUBJECT_CONTEXT_TYPE
       || !protocolSchemaFits(a.input_schema, SUBJECT_CONTEXT_INPUT_SCHEMA, true)
       || !protocolSchemaFits(a.output_schema, SUBJECT_CONTEXT_OUTPUT_SCHEMA, false)) {
-      problems.push(`能力 ${key} 没有兑现对象上下文协议 v1 的输入输出合同`);
+      problems.push(`Action ${key} does not satisfy the subject context v1 input/output contract`);
     }
   }
   if (a.input_type === SUBJECT_OFFERS_INPUT_TYPE || a.output_type === SUBJECT_OFFERS_OUTPUT_TYPE) {
@@ -200,7 +282,7 @@ function subjectProtocolProblems(key: string, operation: unknown, a: ActionBody)
       || a.input_type !== SUBJECT_OFFERS_INPUT_TYPE || a.output_type !== SUBJECT_OFFERS_OUTPUT_TYPE
       || !protocolSchemaFits(a.input_schema, SUBJECT_OFFERS_INPUT_SCHEMA, true)
       || !protocolSchemaFits(a.output_schema, SUBJECT_OFFERS_OUTPUT_SCHEMA, false)) {
-      problems.push(`能力 ${key} 没有兑现事项动作协议 v1 的输入输出合同`);
+      problems.push(`Action ${key} does not satisfy the subject offers v1 input/output contract`);
     }
   }
   return problems;
@@ -216,7 +298,7 @@ function offerChoiceProblems(key: string, a: ActionBody): string[] {
       || (choice.subject_kinds !== undefined && (!Array.isArray(choice.subject_kinds) || !choice.subject_kinds.length
         || choice.subject_kinds.some(kind => !subjectKinds.includes(kind)) || new Set(choice.subject_kinds).size !== choice.subject_kinds.length)))
     || new Set(choices.map(choice => choice.offer_id)).size !== choices.length) {
-    return [`能力 ${key} 的事项推荐选项必须有唯一标识、名称及本提供方的目标动作版本`];
+    return [`Action ${key} subject_offer_choices must declare unique ids, titles, and same-provider target actions`];
   }
   return [];
 }
@@ -228,20 +310,20 @@ function homeProtocolProblems(key: string, operation: unknown, a: ActionBody): s
       || a.input_type !== WORK_EVENTS_INPUT_TYPE || a.output_type !== WORK_EVENTS_OUTPUT_TYPE
       || !protocolSchemaFits(a.input_schema, WORK_EVENT_WINDOW_SCHEMA, true)
       || !protocolSchemaFits(a.output_schema, WORK_EVENT_COLLECTION_SCHEMA, false)) {
-      problems.push(`${key} 首页事件查询必须使用完整规范合同`);
+      problems.push(`Action ${key} work events query must satisfy the full contract`);
     }
   }
   if (a.recent_event_kinds !== undefined && (a.input_type !== WORK_EVENTS_INPUT_TYPE || a.output_type !== WORK_EVENTS_OUTPUT_TYPE
     || !isStrings(a.recent_event_kinds) || a.recent_event_kinds.some(kind => !kind.trim())
     || new Set(a.recent_event_kinds).size !== a.recent_event_kinds.length)) {
-    problems.push(`${key} recent_event_kinds 只能在工作事件查询上声明不重复的非空事件类型`);
+    problems.push(`Action ${key} recent_event_kinds must declare unique non-empty event kinds on a work events query`);
   }
   if (a.input_type === DUE_REMINDERS_INPUT_TYPE || a.output_type === DUE_REMINDERS_OUTPUT_TYPE) {
     if (operation !== "query" || a.kind !== "query" || a.scope !== "home"
       || a.input_type !== DUE_REMINDERS_INPUT_TYPE || a.output_type !== DUE_REMINDERS_OUTPUT_TYPE
       || !protocolSchemaFits(a.input_schema, DUE_REMINDER_WINDOW_SCHEMA, true)
       || !protocolSchemaFits(a.output_schema, DUE_REMINDER_COLLECTION_SCHEMA, false)) {
-      problems.push(`${key} 到期提醒查询必须是 Home 范围、使用完整规范合同`);
+      problems.push(`Action ${key} due reminders query must use home scope and satisfy the full contract`);
     }
   }
   problems.push(...runsProtocolProblems(key, operation, a));
@@ -257,7 +339,7 @@ function runsProtocolProblems(key: string, operation: unknown, a: ActionBody): s
       || a.input_type !== RUNS_OVERVIEW_INPUT_TYPE || a.output_type !== RUNS_OVERVIEW_OUTPUT_TYPE
       || !protocolSchemaFits(a.input_schema, RUNS_WINDOW_SCHEMA, true)
       || !protocolSchemaFits(a.output_schema, RUNS_OVERVIEW_SCHEMA, false)) {
-      problems.push(`${key} 运行概况查询必须是 Home 范围，或项目范围的只读查询，并使用完整规范合同`);
+      problems.push(`Action ${key} runs overview query must use home scope or be a project read-only query satisfying the full contract`);
     }
   }
   if (a.input_type === RUN_DECISION_INPUT_TYPE || a.output_type === RUN_DECISION_OUTPUT_TYPE) {
@@ -265,7 +347,7 @@ function runsProtocolProblems(key: string, operation: unknown, a: ActionBody): s
       || a.input_type !== RUN_DECISION_INPUT_TYPE || a.output_type !== RUN_DECISION_OUTPUT_TYPE
       || !protocolSchemaFits(a.input_schema, RUN_DECISION_SCHEMA, true)
       || !protocolSchemaFits(a.output_schema, RUN_DECIDED_SCHEMA, false)) {
-      problems.push(`${key} 错过的事的处理必须是命令、使用完整规范合同`);
+      problems.push(`Action ${key} run decision must be a command satisfying the full contract`);
     }
   }
   return problems;
@@ -302,13 +384,27 @@ function backgroundJobProblems(key: string, operation: unknown, a: ActionBody): 
   const job = a.background_job;
   const states = (value: unknown) => Array.isArray(value) && value.length > 0 && value.every(item => typeof item === "string" && item.length > 0);
   if (operation !== "command" || !isRecord(job) || !isRecord(job.status) || !isId(job.status.capability_id)
-    || !isOutputPath(job.id) || !isOutputPath(job.input) || !isOutputPath(job.state) || !states(job.done) || !states(job.failed)) {
-    return [`能力 ${key} 的后台任务声明必须是命令，并写明状态查询、任务标识与状态的位置和结束状态`];
+    || !isOutputPath(job.id) || !isOutputPath(job.input) || !isOutputPath(job.state) || !states(job.done)
+    // A job whose failures wait for the person has no failed end of its own, and says so with an empty list.
+    || !(states(job.failed) || Array.isArray(job.failed) && !job.failed.length)) {
+    return [`Action ${key} background_job must be a command declaring status query, id/input/state paths, and done/failed states`];
   }
   if (job.deadline_ms !== undefined && (typeof job.deadline_ms !== "number" || !Number.isSafeInteger(job.deadline_ms) || job.deadline_ms <= 0)) {
-    return [`能力 ${key} 的后台任务跟进期限必须是正整数毫秒数`];
+    return [`Action ${key} background_job.deadline_ms must be a positive integer in milliseconds`];
   }
   return [];
+}
+
+/** How a status query's answer reads to a person (`job_report`): paths into the query's own output, checked against its schema with the cross references. */
+function jobReportProblems(key: string, operation: unknown, a: ActionBody): string[] {
+  const report = a.job_report;
+  if (report === undefined) return [];
+  const problem = [`Action ${key} job_report must be on a query and give dot paths into its own output`];
+  if (operation !== "query" || !isRecord(report) || !isOutputPath(report.state)) return problem;
+  if (report.waiting !== undefined && (!Array.isArray(report.waiting) || !report.waiting.length || !report.waiting.every(state => isText(state)))) return problem;
+  if (report.open !== undefined && (!isRecord(report.open) || !isId(report.open.surface))) return problem;
+  const paths = [report.state, report.title, report.steps, isRecord(report.open) ? report.open.id : undefined].filter(path => path !== undefined);
+  return paths.every(isOutputPath) ? [] : problem;
 }
 
 function undoProblems(key: string, operation: unknown, a: ActionBody): string[] {
@@ -317,7 +413,7 @@ function undoProblems(key: string, operation: unknown, a: ActionBody): string[] 
   const fields = isRecord(undo) && isRecord(undo.input) ? Object.entries(undo.input) : [];
   if (operation !== "command" || isIrreversible(a.effect as EffectClass) || !isRecord(undo) || !isId(undo.capability_id) || !fields.length
     || fields.some(([, value]) => !(isOutputPath(value) || (Array.isArray(value) && value.length === 1 && isOutputPath(value[0]))))) {
-    return [`能力 ${key} 的撤销声明必须是可撤回的命令，并写明同一提供方的撤销命令与其输入在本次输出里的位置`];
+    return [`Action ${key} undo must be a reversible command declaring a same-provider undo capability_id and output paths for its input`];
   }
   return [];
 }
@@ -328,92 +424,83 @@ function workflowContentProblems(key: string, operation: unknown, a: ActionBody)
   if (a.workflow_content === undefined) return [];
   const w = a.workflow_content;
   if (!isRecord(w) || !/^[a-z][a-z0-9-]{1,40}$/.test(String(w.id)) || !isText(w.title) || !isText(w.icon)
-    || w.protocol !== 1 || !["list", "read", "receive", "create"].includes(String(w.role)) || (w.receives !== undefined && (w.receives !== false || w.role === "receive"))) {
-    return [`能力 ${key} 的工作流内容合同无效`];
+    || w.protocol !== 1 || !Object.hasOwn(WORKFLOW_CONTENT_VERSIONS, String(w.role)) || (w.receives !== undefined && (w.receives !== false || w.role === "receive"))) {
+    return [`Action ${key} workflow_content declaration is invalid`];
   }
   const role = w.role as WorkflowContentStation["role"];
   const schemas = WORKFLOW_CONTENT_SCHEMAS[role];
   const current = WORKFLOW_CONTENT_VERSIONS[role];
   const inputOk = a.input_type === `molis.workflow.content.${role}.input.v${current}` && protocolSchemaFits(a.input_schema, schemas.input as Record<string, unknown>, true);
   const outputOk = a.output_type === `molis.workflow.content.${role}.output.v${WORKFLOW_CONTENT_OUTPUT_VERSIONS[role]}` && protocolSchemaFits(a.output_schema, schemas.output as Record<string, unknown>, false);
-  const shapeOk = a.scope === "project" && a.audiences.includes("workflow") && operation === (role === "list" || role === "read" ? "query" : "command");
+  const shapeOk = a.scope === "project" && a.audiences.includes("workflow") && operation === (isWorkflowQueryRole(role) ? "query" : "command");
   if (inputOk && outputOk && shapeOk) return [];
-  const gap = shapeOk && outputOk ? "输入" : shapeOk && inputOk ? "输出" : "输入输出";
-  return [`能力 ${key} 没有兑现工作流内容协议 ${role} v${current} 的${gap}合同`];
+  const gap = shapeOk && outputOk ? "input" : shapeOk && inputOk ? "output" : "input/output";
+  return [`Action ${key} does not satisfy workflow content protocol ${role} v${current} ${gap} contract`];
 }
 
 function operationKindProblems(key: string, operation: unknown, a: ActionBody): string[] {
-  if (operation !== (a.kind === "query" || a.kind === "navigation" ? "query" : "command")) return [`能力 ${key} 的 operation 与 kind 不一致`];
-  return [];
+  const problems: string[] = [];
+  if (operation !== (a.kind === "query" || a.kind === "navigation" ? "query" : "command")) problems.push(`Action ${key} operation does not match kind`);
+  // Decision 107 #26 (BL-command-with-read-effect): a command cannot claim effect: "read"; read-only actions must be declared as queries.
+  if (operation === "command" && a.effect === "read") problems.push(`Action ${key} cannot declare command with effect "read" (read-only actions must be declared as query)`);
+  return problems;
 }
 
-// ---- consumption scenes -----------------------------------------------------------------------------------------------------
+// ---- judgment uses ----------------------------------------------------------------------------------------------------------
 
-function sceneListProblems(scenes: unknown): string[] {
-  if (scenes === undefined) return [];
-  if (!Array.isArray(scenes)) return ["action_scenes 必须是数组"];
+function judgmentUseListProblems(uses: unknown): string[] {
+  if (uses === undefined) return [];
+  if (!Array.isArray(uses)) return ["judgment_uses must be an array"];
   const seen = new Set<string>();
   const ruleKeys = new Set<string>();
-  return scenes.flatMap(scene => sceneProblems(scene, seen, ruleKeys));
+  return uses.flatMap(use => judgmentUseProblems(use, seen, ruleKeys));
 }
 
-function sceneProblems(s: unknown, seen: Set<string>, ruleKeys: Set<string>): string[] {
-  if (!isRecord(s) || !isId(s.scene_id) || !isVersion(s.version)) return ["消费场景需要有效身份和版本"];
-  const problems = [...sceneContractProblems(s), ...defaultRuleProblems(s, ruleKeys)];
-  const key = `${s.scene_id}@${s.version}`;
-  if (seen.has(key)) problems.push(`消费场景重复：${key}`);
-  seen.add(key);
-  if (!isCompleteScene(s)) problems.push(`消费场景 ${key} 的触发、输入输出或权限定义不完整`);
-  return problems;
-}
-
-/** What a scene declares about its events and recommendations, in the order those are checked. */
-function sceneContractProblems(s: Record<string, unknown>): string[] {
+function judgmentUseProblems(u: unknown, seen: Set<string>, ruleKeys: Set<string>): string[] {
+  if (!isRecord(u) || !isId(u.use_id)) return ["Judgment use requires a valid use_id"];
   const problems: string[] = [];
-  if (s.title_text !== undefined && !validActionTextRef(s.title_text)) problems.push(`消费场景 ${s.scene_id} 的 title_text 必须是无参一行文字引用`);
-  if (s.event_schema !== undefined && !isRecord(s.event_schema)) problems.push(`消费场景 ${s.scene_id} 的事件合同无效`);
-  if (s.recommendation_source !== undefined && (s.recommendation_source !== "subject-offers" || s.result_type !== "molis.behavior-recommendation.v1")) {
-    problems.push(`消费场景 ${s.scene_id} 的推荐来源合同无效`);
+  if (seen.has(u.use_id)) problems.push(`Duplicate judgment use: ${u.use_id}`);
+  seen.add(u.use_id);
+  if (!isText(u.title) || !isText(u.description) || !isText(u.trigger) || !isStrings(u.subject_kinds)) {
+    problems.push(`Judgment use ${u.use_id} lacks a title, trigger, description or subject kinds`);
   }
-  if (s.recommendation_labels !== undefined) {
-    const schema = s.result_schema as { properties?: { suggested_behavior_ids?: { items?: { enum?: unknown } } } } | undefined;
-    const keys = schema?.properties?.suggested_behavior_ids?.items?.enum;
-    if (!isRecord(s.recommendation_labels) || s.result_type !== "molis.behavior-recommendation.v1" || s.recommendation_source !== undefined || !Array.isArray(keys)
-      || Object.entries(s.recommendation_labels).some(([label, value]) => !keys.includes(label) || !isText(value))) {
-      problems.push(`消费场景 ${s.scene_id} 的推荐名称必须对应结果合同中的选项`);
-    }
-  }
-  return problems;
+  if (u.title_text !== undefined && !validActionTextRef(u.title_text)) problems.push(`Judgment use ${u.use_id} title_text must be a single-line text reference without args`);
+  const optionKeys = judgmentOptionKeys(u);
+  if (!optionKeys) problems.push(`Judgment use ${u.use_id} requires two or more worded options, or the subject-offers source`);
+  return [...problems, ...defaultRuleProblems(u, optionKeys, ruleKeys)];
+}
+
+/** The answers a use takes: its own finite list, or `"any"` when they are the offers plugins declare. Undefined when it says neither, or both. */
+function judgmentOptionKeys(u: Record<string, unknown>): ReadonlySet<string> | "any" | undefined {
+  if (u.option_source !== undefined) return u.option_source === "subject-offers" && u.options === undefined ? "any" : undefined;
+  if (!Array.isArray(u.options) || u.options.length < 2) return undefined;
+  const keys = u.options.map(option => isRecord(option) && typeof option.key === "string" && RULE_OPTION_KEY.test(option.key) && isText(option.title)
+    && (option.title_text === undefined || validActionTextRef(option.title_text)) ? option.key : null);
+  return keys.includes(null) || new Set(keys).size !== keys.length ? undefined : new Set(keys as string[]);
 }
 
 const DEFAULT_RULE_KEY = /^[a-z][a-z0-9_]{1,63}$/;
-const DEFAULT_RULE_OPTION_KEY = /^[a-z][a-z0-9_.]{0,63}$/;
 
-/** The rule a scene ships for itself: a finite choice with its own words, whose options are recommendations the scene can name. */
-function defaultRuleProblems(s: Record<string, unknown>, ruleKeys: Set<string>): string[] {
-  const rule = s.default_rule;
+const RULE_OPTION_KEY = /^[a-z][a-z0-9_.]{0,63}$/;
+
+/** The rule a use ships for itself: a finite choice with its own words, whose options are answers the use takes. */
+function defaultRuleProblems(u: Record<string, unknown>, optionKeys: ReadonlySet<string> | "any" | undefined, ruleKeys: Set<string>): string[] {
+  const rule = u.default_rule;
   if (rule === undefined) return [];
-  const invalid = `消费场景 ${s.scene_id} 的默认规则无效`;
+  const invalid = `Judgment use ${u.use_id} default_rule is invalid`;
   if (!isRecord(rule) || typeof rule.function_key !== "string" || !DEFAULT_RULE_KEY.test(rule.function_key) || !isText(rule.name) || rule.name.length > 80
     || (rule.name_text !== undefined && !validActionTextRef(rule.name_text))
     || (rule.description_text !== undefined && !validActionTextRef(rule.description_text))
     || !isText(rule.instructions) || rule.instructions.length > 4000 || !isStrings(rule.subject_kinds)
     || (rule.joins !== undefined && !isStrings(rule.joins)) || !Array.isArray(rule.options)
     || rule.options.length < 2 || rule.options.length > 20) return [invalid];
-  const keys = rule.options.map(option => isRecord(option) && typeof option.key === "string" && DEFAULT_RULE_OPTION_KEY.test(option.key) && isText(option.description) && option.description.length <= 200 ? option.key : null);
+  const keys = rule.options.map(option => isRecord(option) && typeof option.key === "string" && RULE_OPTION_KEY.test(option.key) && isText(option.description) && option.description.length <= 200 ? option.key : null);
   if (keys.includes(null) || new Set(keys).size !== keys.length) return [invalid];
   const problems: string[] = [];
-  const labels = s.recommendation_labels;
-  if (isRecord(labels) && keys.some(key => !(key as string in labels))) problems.push(`消费场景 ${s.scene_id} 的默认规则选项必须是它的推荐名称`);
-  if (ruleKeys.has(rule.function_key)) problems.push(`默认规则重复：${rule.function_key}`);
+  if (optionKeys instanceof Set && keys.some(key => !optionKeys.has(key as string))) problems.push(`Judgment use ${u.use_id} default_rule options must be options of the use`);
+  if (ruleKeys.has(rule.function_key)) problems.push(`Duplicate default_rule: ${rule.function_key}`);
   ruleKeys.add(rule.function_key);
   return problems;
-}
-
-function isCompleteScene(s: Record<string, unknown>): boolean {
-  if (!isText(s.title) || !isText(s.description) || !isText(s.trigger) || !ACTION_SCOPES.includes(String(s.scope))) return false;
-  if (!isStrings(s.permissions) || (s.configuration_permissions !== undefined && !isStrings(s.configuration_permissions))) return false;
-  return isStrings(s.subject_kinds) && isRecord(s.input_schema) && isRecord(s.result_schema);
 }
 
 // ---- small guards -----------------------------------------------------------------------------------------------------------
@@ -424,6 +511,9 @@ function canonicalSchema(value: unknown): string {
 }
 
 export function isText(v: unknown): v is string { return typeof v === "string" && v.trim().length > 0; }
+
 export function isId(v: unknown): v is string { return isText(v) && /^[a-zA-Z0-9][a-zA-Z0-9_.:-]*$/u.test(v); }
+
 export function isVersion(v: unknown): v is number { return typeof v === "number" && Number.isSafeInteger(v) && v > 0; }
+
 function isStrings(v: unknown): v is string[] { return Array.isArray(v) && v.every(isText); }

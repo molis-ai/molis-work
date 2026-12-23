@@ -2,12 +2,13 @@ import { existsSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ModelProviderRecord, ModelRecord } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { PrologueInferenceError } from "@molis-ai/molis-work-service-agent-host";
 import type { ManagedModelRetryControl, ManagedResponseSnapshot, PrologueInferenceClient, PrologueTextInput } from "@molis-ai/molis-work-service-agent-host";
 import { LocalSqliteStorage, readStorageSpace } from "@molis-ai/molis-work-storage";
 import type { StorageSpace } from "@molis-ai/molis-work-contracts/platform/storage";
 import type { PersonalAccountLease } from "./personal-auth.js";
 import type { ModelProviderStore } from "./model-provider-store.js";
-import { cloudServiceEndpoint } from "./cloud-service-endpoint.js";
+import { cloudServiceEndpoint } from "./cloud-im-client.js";
 import { assertCurrentCatalog, assertOwnedCatalog, initializeCatalog } from "./catalog-schema.js";
 
 export const MANAGED_PROVIDER_ID = "molis-managed";
@@ -705,7 +706,7 @@ function isAbortFailure(error: unknown, signal?: AbortSignal): boolean {
  */
 export function isManagedRetryableFailure(error: unknown, facts: ManagedFailureFacts): boolean {
   if (facts.aborted || facts.contentReceived) return false;
-  if (error instanceof ActionError) return false;
+  if (error instanceof ActionError && !(error instanceof PrologueInferenceError && error.gateway)) return false;
   if (isAbortFailure(error)) return false;
   if (feeBlocksRetry(error)) return false;
   return explicitRetryable(error) === true;
@@ -763,11 +764,12 @@ function progressTracker(input: PrologueTextInput, state: { contentReceived: boo
   };
 }
 
-async function runManagedWithRetry<T extends { value?: unknown } | string>(
+export async function runManagedWithRetry<T>(
   input: PrologueTextInput,
   call: (input: PrologueTextInput) => Promise<T>,
-  options: ManagedRetryOptions,
+  options?: ManagedRetryOptions,
 ): Promise<T> {
+  if (!options || !isManagedInferenceInput(input)) return call(input);
   const signal = input.signal;
   const maxAttempts = 1 + MANAGED_MAX_EXTRA_RETRIES;
   const baseDelay = options.retryDelayMs ?? 200;
@@ -793,24 +795,6 @@ async function runManagedWithRetry<T extends { value?: unknown } | string>(
   }
 }
 
-/**
- * Managed-only retry control around a Prologue inference client. Each attempt is a fresh SDK call,
- * so the gateway mints a new requestId for every retry; BYOK inputs pass through untouched and the
- * wrapper is idempotent so binders and resolvers never stack retries.
- */
-export function managedRetryClient<T extends PrologueInferenceClient>(client: T, options: ManagedRetryOptions = {}): T {
-  if (isManagedRetryClient(client)) return client;
-  const wrapped: PrologueInferenceClient = {
-    completeText: input => isManagedInferenceInput(input)
-      ? runManagedWithRetry(input, attemptInput => client.completeText(attemptInput), options)
-      : client.completeText(input),
-    completeTextResult: input => isManagedInferenceInput(input)
-      ? runManagedWithRetry(input, attemptInput => client.completeTextResult(attemptInput), options)
-      : client.completeTextResult(input),
-    generateImages: input => client.generateImages(input),
-    evaluateTypeSafe: input => client.evaluateTypeSafe(input),
-    probeModel: input => client.probeModel(input),
-  };
-  Object.defineProperty(wrapped, MANAGED_RETRY_MARK, { value: true });
-  return wrapped as T;
+export function markManagedRetryClient(client: PrologueInferenceClient): PrologueInferenceClient {
+  return Object.defineProperty(client, MANAGED_RETRY_MARK, { value: true });
 }

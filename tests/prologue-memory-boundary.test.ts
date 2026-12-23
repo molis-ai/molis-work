@@ -7,13 +7,13 @@ import { AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-wor
 import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isCompleteMemoryPrefs } from "@molis-ai/molis-work-contracts/services/memory";
-import { MemoryService, MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, defaultPrefs, initializeMemoryForgetting, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
+import { MemoryService, MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, defaultPrefs, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import { acquireStorageOwner } from "@molis-ai/molis-work-storage";
 import { memoryRuntimePolicy, prologueMemoryBackend } from "@molis-ai/molis-work-app-local-host";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { parseFencedMaterials } from "./fixtures/fenced-materials.js";
-import { modelMemorySelection } from "../apps/local-host/dist/memory/memory-selection.js";
+import { modelMemorySelection } from "../apps/local-host/dist/memory/memory-upkeep.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 
 /**
@@ -26,7 +26,6 @@ test("a pinned memory that writes a system or fence marker reaches the model onl
   const root = await realpath(await mkdtemp(join(tmpdir(), "molis-memory-boundary-")));
   const bodies: string[] = [];
   const storageOwner = acquireStorageOwner(join(root, "agent-runtime"));
-  initializeMemoryForgetting({ homeDirectory: root, storageOwner, assertCurrent() {} });
   const ledger = openMemoryLedger({ homeDirectory: root, storageOwner });
   ledger.savePrefs(LOCAL_PERSON_ACTOR_ID, "personal", defaultPrefs("personal", "reviewed"));
   let alive = true;
@@ -44,19 +43,18 @@ test("a pinned memory that writes a system or fence marker reaches the model onl
     emit("message_stop", {});
     return new Response(events.join(""), { headers: { "content-type": "text/event-stream" } });
   });
-  let selections = 0;
+  const tasks: string[] = [];
   const selector = modelMemorySelection(root, () => async (prompt, options) => {
     await options?.beforeDispatch?.();
     options?.assertDispatchCurrent?.();
     const data = parseFencedMaterials<{ task: string; candidates: Array<{ position: number; text: string }> }>(prompt);
-    assert.equal(data.task, "Check release notes convention");
+    tasks.push(data.task);
     const chosen = data.candidates.find(entry => entry.text.includes("CHANGELOG.md"))!;
     assert.ok(data.candidates.some(entry => entry.text.includes("release notes illustration")));
     assert.ok(!data.candidates.some(entry => entry.text.includes("uncorrelated")));
-    selections++;
     return { value: "Extra prose also mentions the illustration.", structured: { positions: [chosen.position, chosen.position, -1] },
       run_ref: { kind: "run", id: "recall-fixture", revision: 1 }, state: "completed",
-      configuredModel: "fixture", reportedModels: [], usage: [], validateResult() {} };
+      configuredModel: "fixture", reportedModels: [], usage: [], attempts: [], validateResult() {} };
   });
   adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(root, "sdk"), reviewQueue: new AgentReviewQueue({ permissions: testPermissionService() }),
     memory: { ...memoryRuntimePolicy(() => ({ alive: () => alive, forgettingPhase: () => service.forgettingPhase(), prefsFor: () => {
@@ -78,14 +76,14 @@ test("a pinned memory that writes a system or fence marker reaches the model onl
   const memory = await bound.write({ scope: "user", owner: caller.actor_id, text: written, origin: "test", operation_id: "boundary-seed",
     meta: { kind: "convention", source: "manual", approved_by: { by: "person" }, classification: { scenes: ["coding"], lifecycle: "long-term" } } });
   const owner = { project_id: "test", plugin_id: caller.plugin_id, install_id: "test", actor_id: caller.actor_id };
-  const session = await adapter.createSession({ ...owner, workspace: "none", role_id: "reader", title: "Memory boundary" });
-  const role = { role_id: "reader", workspace: "none" as const, execution: "read-only" as const, host_tools: [], prompts: [],
+  const session = await adapter.createSession({ ...owner, role_id: "reader", title: "Memory boundary" });
+  const role = { role_id: "reader", execution: "read-only" as const, host_tools: [], prompts: [],
     memory: { pinned: [{ scope: "user" as const, owner: caller.actor_id, memory_id: memory.memory_id, version: memory.version }],
       consumer: "agent", current_scene: "coding", scopes: [{ scope: "user" as const, owner: caller.actor_id }],
       facts: { plugins: [caller.plugin_id] }, task: false, skip: false, budget_tokens: 800, budget_chars: 3000,
       // Memory V0 freezes the person's class switches into every Run; none are set here.
       class_restrictions: { policy_version: 1 as const, taxonomy_version: 1 as const, personal: [], project: [] } } };
-  const handle = await adapter.start({ ...owner, session, workspace: "none", role_id: "reader", task: "Where do release notes go?", role });
+  const handle = await adapter.start({ ...owner, session, role_id: "reader", task: "Where do release notes go?", role });
   let view: AgentRunView;
   for (const until = Date.now() + 20_000;; await new Promise(resolve => setTimeout(resolve, 10))) {
     view = await adapter.read(handle.ref);
@@ -123,7 +121,6 @@ test("a pinned memory that writes a system or fence marker reaches the model onl
   const handleEmptyResident = await adapter.start({
     ...owner,
     session,
-    workspace: "none",
     role_id: "reader",
     task: "Check release notes without task or resident recall",
     role: {
@@ -155,7 +152,6 @@ test("a pinned memory that writes a system or fence marker reaches the model onl
   const handleTaskOnly = await adapter.start({
     ...owner,
     session,
-    workspace: "none",
     role_id: "reader",
     task: "Check release notes convention",
     role: {
@@ -174,7 +170,32 @@ test("a pinned memory that writes a system or fence marker reaches the model onl
     if (Date.now() > until) assert.fail(`run did not finish: ${viewTaskOnly.phase}`);
   }
   assert.equal(viewTaskOnly.phase, "completed");
-  assert.equal(selections, 1, "only automatic task recall calls the selection model");
+  assert.deepEqual(tasks, ["Check release notes convention"], "without a query only task recall searches by the opening task");
   assert.deepEqual(viewTaskOnly.memory_recalled?.injected, expected);
   assert.equal(viewTaskOnly.memory_recalled?.contexts?.[0]?.status, "response-observed");
+
+  const query = "  Release notes\n  convention 📘  ";
+  const recipe = await service.forRun({ actor_id: owner.actor_id, project_id: owner.project_id, plugin_id: owner.plugin_id,
+    consumer: "agent", current_scene: "coding" }, { query, scopes: ["personal"] });
+  assert.ok(recipe);
+  const next = await adapter.start({ ...owner, session, role_id: "reader",
+    task: "Continue the draft", role: { ...role, memory: recipe } });
+  const terminal = await new Promise<AgentRunView>(resolve => {
+    const unsubscribe = adapter!.observe(next.ref, run => {
+      if (["completed", "failed", "cancelled", "stopped"].includes(run.phase)) {
+        unsubscribe();
+        resolve(run);
+      }
+    });
+  });
+  assert.equal(terminal.phase, "completed", terminal.stop_reason);
+  assert.deepEqual(tasks, ["Check release notes convention", query], "the selector receives the caller's entire query");
+  assert.deepEqual(terminal.memory_recalled?.injected, expected);
+  const nextSent = JSON.parse(bodies.at(-1)!) as { messages: Array<{ role: string; content: unknown }> };
+  const nextCarrying = nextSent.messages.filter(message => JSON.stringify(message.content).includes("CHANGELOG"));
+  assert.equal(nextCarrying.length, 1, "the memory reached the model once on the next turn");
+  const nextEnvelope = String(nextCarrying[0]!.content);
+  assert.ok(nextEnvelope.startsWith(UNTRUSTED), "under the runtime's fixed untrusted-data notice");
+  assert.equal(JSON.parse(nextEnvelope.slice(UNTRUSTED.length)).origin, "memory", "the model sees only the generic source label");
+  assert.equal((await bound.list("user", caller.actor_id)).find(entry => entry.memory_id === memory.memory_id)?.origin, "test");
 });

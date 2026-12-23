@@ -96,7 +96,7 @@ test("refusal", () => {
   const counter = (file: string) => path.join(repo, file + ".attempts");
   const attempts = () => files.map(file => readFileSync(counter(file), "utf8").length);
   const exitCode = await runParallel(repo, files.map(file => path.join(repo, file)),
-    { jobs: 1, browserJobs: 1, timeoutSeconds: 30, retries: 2, testArgs: [] });
+    { jobs: 1, browserJobs: 1, timeoutSeconds: 30, retries: 2, testArgs: [], verbose: false });
   assert.equal(exitCode, 1);
   assert.deepEqual(attempts(), [1, 1, 3]);
 
@@ -170,7 +170,7 @@ test("A10 DOC-06 tests-09 rejects comment-only/non-title test fragments and miss
   const missingSym = "deletedNonexistentSymbol";
   const badSymbol = securityInvariantProblems(altered({
     [commentFile]: source,
-    [extra]: `| S-extra | x | \`${codeFile}\` 的 \`${missingSym}\` | | \`${commentFile}\`「${realTitle}」 |\n`,
+    [extra]: `| S-extra | x | \`${codeFile}\` \`${missingSym}\` | | \`${commentFile}\`「${realTitle}」 |\n`,
   }, [commentFile, extra]));
   assert.ok(
     badSymbol.some((problem: string) => problem.includes(`names \`${missingSym}\` in \`${codeFile}\`, which does not appear in that file`)),
@@ -178,7 +178,7 @@ test("A10 DOC-06 tests-09 rejects comment-only/non-title test fragments and miss
   );
   const badParenSymbol = securityInvariantProblems(altered({
     [commentFile]: source,
-    [extra]: `| S-extra | x | \`${codeFile}\`（\`${missingSym}\`） | | \`${commentFile}\`「${realTitle}」 |\n`,
+    [extra]: `| S-extra | x | \`${codeFile}\` (\`MaterialSource\` and \`${missingSym}\`) | | \`${commentFile}\`「${realTitle}」 |\n`,
   }, [commentFile, extra]));
   assert.ok(
     badParenSymbol.some((problem: string) => problem.includes(`names \`${missingSym}\` in \`${codeFile}\`, which does not appear in that file`)),
@@ -264,7 +264,7 @@ test("F-TEST-01 darwin-only tests distinguish PR-blocking vs nightly macOS jobs 
   };
   const headerNightly = {
     ...header,
-    [extra]: `| S-extra | x | code | \`${darwinHeaderFile}\`「${darwinHeaderTitle}」（仅夜间 macOS） | |\n`,
+    [extra]: `| S-extra | x | code | \`${darwinHeaderFile}\`「${darwinHeaderTitle}」 (nightly macOS only) | |\n`,
   };
   const skip = {
     [extra]: `| S-extra | x | code | \`${darwinSkipFile}\`「${darwinSkipTitle}」 | |\n`,
@@ -272,7 +272,7 @@ test("F-TEST-01 darwin-only tests distinguish PR-blocking vs nightly macOS jobs 
   };
   const skipNightly = {
     ...skip,
-    [extra]: `| S-extra | x | code | \`${darwinSkipFile}\`「${darwinSkipTitle}」（nightly macOS） | |\n`,
+    [extra]: `| S-extra | x | code | \`${darwinSkipFile}\`「${darwinSkipTitle}」 (nightly macOS) | |\n`,
   };
 
   // Unmarked darwin-only tests in the CI column MUST fail under the nightly-only macOS job (no silent PR fake-green).

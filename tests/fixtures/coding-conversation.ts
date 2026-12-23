@@ -1,0 +1,70 @@
+import assert from "node:assert/strict";
+import type { TestContext } from "node:test";
+import type { AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { CODING_PLUGIN_ID } from "@molis-ai/molis-work-plugin-coding";
+import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
+import { requiredHeadlessTestBrowser } from "./dedicated-headless-browser.js";
+import { pluginFrameBrowser } from "./plugin-frame-browser.js";
+import { CODING_OPEN } from "./coding-composer.js";
+import { codingProductHost, type CodingProviderRequest } from "./coding-product-host.js";
+import { cogniaModelResponse } from "./cognia-model-response.js";
+import { asideReply } from "./background-calls.js";
+
+/** The workbench's right column when it holds Coding's task board, and whether it is on show. */
+export const TASK_COLUMN = `[data-side-body="plugin:${CODING_PLUGIN_ID}/tasks"]`;
+export const TASK_COLUMN_SHOWN = `document.querySelector(${JSON.stringify(TASK_COLUMN)})?.checkVisibility() === true`;
+
+/**
+ * A conversation on show in a real workbench, whose round is answered by `respond`; `work` starts the round, `side` is the column's own page.
+ * `before` is a script run first in the workbench, which Coding's requests go through.
+ */
+export async function openConversation(t: TestContext, respond: (request: CodingProviderRequest) => Response | Promise<Response>, before = "",
+  options: Pick<NonNullable<Parameters<typeof codingProductHost>[2]>, "sessions"> = {}) {
+  const home = await codingProductHost(t, async request => {
+    const aside = asideReply(JSON.stringify(request));
+    return aside ? cogniaModelResponse(aside) : respond(request);
+  }, { memoryExtractAside: true, ...options });
+  const project = home.project.project_id, api = "/api/plugins/" + CODING_PLUGIN_ID;
+  const { session: { session_id: id } } = await home.web.post<{ session: { session_id: string } }>("/projects/" + project + api + "/sessions", { title: "Release review" });
+  const browser = await ChromeHarness.start(home.home, { executable: requiredHeadlessTestBrowser() });
+  assert.ok(browser);
+  t.after(() => browser.close());
+  const page = await browser.page();
+  await page.viewport(1440, 900);
+  await page.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+  const host = { sessionId: page.sessionId, command: browser.command.bind(browser), on: browser.on.bind(browser),
+    evaluate: <T = unknown>(expression: string) => page.evaluate<T>(expression) };
+  if (before) { await page.command("Page.enable"); await page.command("Page.addScriptToEvaluateOnNewDocument", { source: before }); }
+  const frame = await pluginFrameBrowser(t, host, CODING_PLUGIN_ID, undefined, `[data-work-surface="${CODING_PLUGIN_ID}"] iframe[data-plugin-frame]`);
+  await page.command("Page.navigate", { url: home.origin + "/projects/" + project + "/?openPlugin=" + CODING_PLUGIN_ID });
+  await frame.waitFor(`document.querySelector('[data-coding-session="${id}"]')?.checkVisibility()`, 30_000);
+  await frame.click(`[data-coding-session="${id}"]`);
+  await page.wait(CODING_OPEN, { timeoutMs: 30_000 });
+  const start = async (task: string, intent = "collaborate", more: object = {}) => {
+    const started = await home.call<{ run: { ref: AgentRunRef } }>(project, api + "/sessions/" + id + "/runs", { task, intent, workspace_id: home.workspaceId, provider_id: "fixture", model_id: "fixture-model", ...more });
+    assert.equal(started.status, 200, JSON.stringify(started.body));
+    await page.evaluate("window.dispatchEvent(new Event('focus'))");
+    return started.body.run.ref;
+  };
+  /** The right column's own page, once the board is in it. */
+  const column = () => pluginFrameBrowser(t, host, CODING_PLUGIN_ID, TASK_COLUMN + " iframe");
+  return { home, page, frame, id, start, column,
+    /** Coding's page in another place of the workbench: the right column, a second pane. */
+    at: (place: string) => pluginFrameBrowser(t, host, CODING_PLUGIN_ID, undefined, place + " iframe[data-plugin-frame]"),
+    /** Posts to the conversation's own address, as the page does. */
+    async post<Result>(path: string, body: object): Promise<Result> {
+      const answer = await home.call<Result>(project, api + "/sessions/" + id + path, body);
+      assert.equal(answer.status, 200, JSON.stringify(answer.body));
+      return answer.body;
+    },
+    async another(title: string) { return (await home.web.post<{ session: { session_id: string } }>("/projects/" + project + api + "/sessions", { title })).session.session_id; },
+    draft: async (of = id) => (await home.call<{ draft: string }>(project, api + "/sessions/" + of)).body.draft,
+    read: () => home.call<{ runs: unknown[]; draft: string }>(project, api + "/sessions/" + id),
+    async work(task: string) {
+      assert.equal(await page.evaluate(TASK_COLUMN_SHOWN), false, "a conversation with no tasks opens nothing");
+      const ref = await start(task);
+      await page.wait(TASK_COLUMN_SHOWN, { timeoutMs: 30_000 });
+      return { ref, side: await column() };
+    },
+  };
+}

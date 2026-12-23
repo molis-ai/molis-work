@@ -3,7 +3,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { createLingguangActionHandlers, ownLingguangStores, type LingguangStore } from "@molis-ai/molis-work-plugin-lingguang";
+import { ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
+import { createLingguangActionHandlers, type LingguangStore } from "@molis-ai/molis-work-plugin-lingguang";
 import { openLingguangStore } from "./fixtures/plugin-home-stores.js";
 
 function fixture(t: test.TestContext): LingguangStore & { home: string; in(partition: string): LingguangStore } {
@@ -40,7 +41,7 @@ test("a request id names one save: the same input repeats, another input under i
 
 test("lingguang.create refuses a reused request id for different content, whoever asks", async t => {
   const store = fixture(t);
-  const handlers = createLingguangActionHandlers({ ...ownLingguangStores(run => run(store)), modelAvailability: () => ({ available: false, code: "actions.connection_required", reason: "未配置模型" }) });
+  const handlers = createLingguangActionHandlers({ ...ownPartitionStores(run => run(store)), modelAvailability: () => ({ available: false, code: "actions.model_required", reason: "No text model", text_key: "common.error.model-required" }) });
   const handler = handlers.find(handler => handler.capability_id === "lingguang.create")!;
   const caller = (actor: string) => ({ actor_id: actor, project_id: "P", audience: "mcp", principal: { kind: "mcp_client", client_id: actor }, permissions: ["lingguang:write"], beforeEffect: async () => {} }) as never;
   const create = async (actor: string, input: Record<string, string>) => (await handler.handle(caller(actor), input)) as { spark: { id: string } };
@@ -120,4 +121,22 @@ test("P1-23 Lingguang persists empty title instead of localized placeholder and 
   const blankCarried = store.exportRecord(blank.id);
   const blankMoved = other.putRecord(blankCarried.record, "carry-blank", blank.id);
   assert.equal(blankMoved.title, "", "empty title survives placement export/import");
+});
+
+test("P1-105 putRecord refuses a carried conversation message with removed role stub", t => {
+  const store = fixture(t), other = store.in("Q");
+  const spark = store.create({ title: "Idea", body: "Body" });
+  const talk = store.openConversation([spark.id]).conversation;
+  const carried = store.exportRecord(spark.id);
+  const withStub = {
+    ...carried.record,
+    conversations: [JSON.stringify({
+      id: talk.id,
+      created_at: talk.created_at,
+      updated_at: talk.updated_at,
+      messages: [{ id: "legacy", role: "stub", body: "Old local record", created_at: talk.created_at }],
+    })],
+  };
+  assert.throws(() => other.putRecord(withStub, "carry-stub", spark.id), { code: "lingguang.invalid" });
+  assert.deepEqual(other.list(), []);
 });

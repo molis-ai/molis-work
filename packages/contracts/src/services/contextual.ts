@@ -1,4 +1,4 @@
-import type { FragmentApply, FragmentGranularity, FragmentIntent, FragmentTarget } from "../platform/action-fragments.js";
+import type { FragmentApply, FragmentGranularity, FragmentIntent, FragmentTarget } from "../platform/action-presentation.js";
 
 /**
  * Context-driven interaction (specs/archive/contextual-interaction). A surface declares what the person has in hand; the Host
@@ -205,8 +205,7 @@ export interface ContextualCandidate {
   /** For `attach`: where in the landing object it would put the thing, as the landing reported it. */
   readonly position?: SurfaceLandingPosition;
   /**
-   * For a destination: choosing it never creates at once, it always comes back as a card to confirm (the declaration `effect: "proposes"`
-   * or `multiple`). Rules without a judgment do not recommend it for a passage: it is for the judgment to name, or for the person to ask.
+   * For a destination: choosing it never creates at once, it always comes back as a card to confirm (the declaration `effect: "proposes"`). Rules without a judgment do not recommend it for a passage: it is for the judgment to name, or for the person to ask.
    * Without a slot, for a passage, it is under 更多 by its intent, so the person can always ask for it.
    */
   readonly always_card?: true;
@@ -219,16 +218,15 @@ export const ASSISTANT_FORMS: readonly AssistantForm[] = ["none", "suggest", "op
 
 /** What the judgment said, kept apart from what the layout policy did with it. */
 export interface ContextualJudgment {
-  /** `jev`: the real model; `replay`: recorded answers (a labelled stand-in); `rules`: no model. */
-  readonly basis: "jev" | "replay" | "rules";
+  /** By candidate key; empty when the model said that nothing clearly stands out. */
   readonly next: Readonly<Record<string, number>>;
   /** Per declared intent. Derived from `next` by each candidate's intent unless the model answered it directly. */
   readonly intent: Readonly<Record<string, number>>;
+  /** The creation entry these words fit best, when several could take them and the model named one. It is offered, never emphasised. */
+  readonly place?: string;
   readonly surface: AssistantForm;
   /** Probability of the chosen `surface`; the Assistant takes part only when it is high enough. */
   readonly surface_probability: number | null;
-  /** Kept for recorded answers from the first question set; the current set does not ask it (spec §5.4). */
-  readonly speak_up: number | null;
   readonly confidence: number | null;
   readonly model?: string;
   readonly latency_ms: number;
@@ -275,10 +273,27 @@ export interface ContextualJudgeResponse {
     readonly state_digest: string | null;
     readonly candidate_count: number;
     /** Why no judgment was used, when none was. */
-    readonly fallback?: "unconfigured" | "failed" | "timeout" | "aborted" | "no_candidates";
+    readonly fallback?: "unconfigured" | "failed" | "aborted" | "no_candidates";
     /** Parts left out or marked before anything reached the model (bounded, redacted, instruction-shaped). */
     readonly screened: readonly string[];
   };
+}
+
+/** One field of a drafted entry as the person reads and changes it, in the order the page shows them (119-2). */
+export interface ContextualDraftField {
+  /** The top-level field of `ContextualDraft.input` it holds. */
+  readonly field: string;
+  /** What it is, in the owner's words. */
+  readonly label: string;
+  /** `object`: the id of another object of `item_kind`, picked rather than typed. */
+  readonly kind: "line" | "text" | "date" | "object";
+  readonly value: string;
+  /** `missing`: it has to be given or fixed before the Item is made. `blank`: it may stay empty, and `blank` says what that means. */
+  readonly state: "ready" | "missing" | "blank";
+  /** It cannot be left empty. */
+  readonly required?: true;
+  readonly blank?: string;
+  readonly item_kind?: string;
 }
 
 /**
@@ -304,6 +319,8 @@ export interface ContextualDraft {
   readonly missing: readonly string[];
   /** The fields the person may change before it is created. */
   readonly editable: readonly string[];
+  /** What the page shows before it is made: the words themselves first, then what the entry declares it needs, then anything else missing. */
+  readonly form: readonly ContextualDraftField[];
   readonly summary?: string;
   /** The passage or sentence the draft was made from, exactly as given: a failed draft never loses it. */
   readonly kept: string;

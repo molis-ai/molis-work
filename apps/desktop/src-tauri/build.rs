@@ -16,8 +16,7 @@ fn tray_words() {
         "loading-tip",
         "disconnected",
         "disconnected-tip",
-        "syncing",
-        "syncing-tip",
+        "running-tip",
         "open",
         "open-logs",
         "quit",
@@ -29,7 +28,14 @@ fn tray_words() {
         "stopped",
         "stopped-tip",
     ];
-    let wheel_fields = ["shelf", "summarize", "extract", "translate", "to-markdown"];
+    let wheel_fields = [
+        "shelf",
+        "shelf-hint",
+        "assistant",
+        "assistant-hint",
+        "more",
+        "more-hint",
+    ];
     let dialog_fields = [
         "choose-folder-prompt",
         "choose-folder-message",
@@ -64,7 +70,7 @@ fn tray_words() {
     word_keys.sort();
     // Every `workbench.native-*` key is read: a family member above becomes a constant the compiler checks, the fixed fields
     // below are read by name. A key that is neither is a word nothing shows, so the build stops on it (decision 97).
-    let boot_fields = ["boot-loading", "boot-failed"];
+    let boot_fields = ["boot-loading", "boot-failed", "boot-log-file"];
     let fixed: [(&str, &[&str]); 4] = [
         ("workbench.native-tray.", &fields),
         ("workbench.native-tray.", &boot_fields),
@@ -161,8 +167,15 @@ fn tray_words() {
             "wheel": wheel,
             "dialogs": dialogs,
         }));
-        views.push(serde_json::json!({ "tag": tag, "html_lang": descriptor["html_lang"], "direction": descriptor["direction"],
-            "intl": descriptor["intl"], "loading": read_key("workbench.native-tray", boot_fields[0]), "failed": read_key("workbench.native-tray", boot_fields[1]) }));
+        views.push(serde_json::json!({
+            "tag": tag,
+            "html_lang": descriptor["html_lang"],
+            "direction": descriptor["direction"],
+            "intl": descriptor["intl"],
+            "loading": read_key("workbench.native-tray", boot_fields[0]),
+            "failed": read_key("workbench.native-tray", boot_fields[1]),
+            "log_file": read_key("workbench.native-tray", boot_fields[2]),
+        }));
     }
     let boot_tray =
         serde_json::json!({ "default": catalog["default"], "locales": tray }).to_string();
@@ -190,7 +203,7 @@ fn tray_words() {
     }
     code.push_str("}\n");
     let resources = Path::new(&workspace).join("../../../packages/design-system/resources");
-    let soft = design_resource(&resources, "skins/soft-workbench.json");
+    let skin = design_resource(&resources, "skins/pure-studio.json");
     let font = design_resource(&resources, "fonts/system-sans.json");
     let families = font["roles"]["body"]["families"]
         .as_array()
@@ -213,11 +226,25 @@ fn tray_words() {
             .map(|role| {
                 format!(
                     "--{role}:{};",
-                    soft[mode][role].as_str().expect("native bootstrap role")
+                    skin[mode][role].as_str().expect("native bootstrap role")
                 )
             })
             .collect::<String>()
     };
+    // What the shell draws itself (the edge wheel) wears the default skin too.
+    for (name, mode) in [("LIGHT_TONES", "light"), ("DARK_TONES", "dark")] {
+        let tone = |role: &str| {
+            let hex = skin[mode][role].as_str().expect("native skin role");
+            let digits = hex.strip_prefix('#').filter(|digits| digits.len() == 6);
+            digits.expect("a native skin role is #rrggbb").to_owned()
+        };
+        code.push_str(&format!(
+            "#[cfg(target_os = \"macos\")]\nconst {name}: Tones = Tones {{ paper: 0x{}, ink: 0x{}, ink_soft: 0x{} }};\n",
+            tone("paper"),
+            tone("ink"),
+            tone("ink-soft")
+        ));
+    }
     let light_rule = format!(":root{{--font:{families};{}}}", colors("light"));
     let dark_rule = format!(
         "@media(prefers-color-scheme: dark){{:root{{{}}}}}",

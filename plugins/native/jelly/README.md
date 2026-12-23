@@ -1,95 +1,95 @@
 # Jelly
 
-发布随手记、单次或重复日程。另存保留重复规则与例外日期，归入未分类，不启用个人提醒。
+Publishing keeps notes and single or recurring events. Saving as a copy keeps the recurrence rule and the exception dates, files the copy under Uncategorized and does not enable personal reminders.
 
-Jelly 是日历和随手记，在个人空间或哪个项目里启用，就在那里有自己的一份（第 108 批起按分区）。只做两件事：
+Jelly is a calendar and notes. Wherever it is enabled, in the personal space or in a project, it has its own set of data there (per partition since batch 108). It does only two things:
 
-- **日历**：按月、周或清单看。日程分单次和每周重复两种，可以归到分类里。
-- **随手记**：纯文本或 Markdown，可以挂在某一天，也可以不挂。
+- **Calendar**: view by month, week or list. An event is either a single event or one that repeats by the platform's rule (every N days, weeks, months, quarters or years), and can be filed under a category. In the list, several can be chosen at once and marked done, moved or deleted, and undone together; when a repeating one is among them, the person first says whether only these dates or the whole series is meant.
+- **Notes**: plain text or Markdown, which may be attached to a day or not.
 
-第 112 批（2026-11-25 拍板）把 Jelly 缩成这两件事，下面这些都删掉了，不再回来：
+Batch 112 (decided 2026-11-25) cut Jelly down to these two things. The following were removed and do not come back:
 
-- 私有 AI 拆解：要让 AI 排日程，由个人助理调用下面的公开动作来做。
-- Jelly 自己的模型选择台和偏好文件。
-- 进展页。
-- 块级富文本、关联。
-- 整库 JSON 导入导出、预览令牌和全库历史快照。
+- Private AI breakdown: to have the AI plan events, the personal assistant does it by calling the public actions below.
+- Jelly's own model picker and preferences file.
+- The progress page.
+- Block-level rich text and links.
+- Whole-database JSON import and export, preview tokens and whole-database history snapshots.
 
-收想法、读文件与网页都在灵光（`specs/archive/post-merge-review/spec.md` PMR-22）。每个分区的数据存在 `<分区根>/libraries/<plugin_uuid>.db`（`databases.partition` 是 `JELLY_DATABASE`），不访问也不覆盖原 Jelly App 的数据。
+Collecting ideas and reading files and web pages all live in Lingguang (`specs/archive/post-merge-review/spec.md` PMR-22). The data of each partition is stored in `<partition root>/libraries/<plugin_uuid>.db` (`databases.partition` is `JELLY_DATABASE`). It neither reads nor overwrites the data of the original Jelly App.
 
-数据合同：`@molis-ai/molis-work-plugin-jelly/contract`（`src/contract.ts`）。插件协议：`@molis-ai/molis-work-contracts/platform/plugin`。
+Data contract: `@molis-ai/molis-work-plugin-jelly/contract` (`src/contract.ts`). Plugin protocol: `@molis-ai/molis-work-contracts/platform/plugin`.
 
-## 存储
+## Storage
 
-每个分区一个库（`database.jelly_database` 版本 1，Clean v1，没有旧结构的兼容分支），里面有四张业务表和平台的总览表。每一行都带自己的 `revision`：
+Each partition has one database (`database.jelly_database` version 1, Clean v1, with no compatibility branch for old structures). It holds four business tables and the platform's overview table. Every row carries its own `revision`:
 
-| 表 | 内容 |
+| Table | Content |
 | --- | --- |
-| `jelly_categories` | 分类：名字、颜色、排序。「未分类」只能改颜色。 |
-| `jelly_items` | 单次日程或事项：起止日期、可选的起止分钟数、时区、备注、完成时间。 |
-| `jelly_series` | 每周重复的系列：星期几、截止日，以及每一天的例外（改过或删掉）和完成记录。 |
-| `jelly_notes` | 随手记：标题、正文（纯文本或 Markdown）、可选的日期。 |
+| `jelly_categories` | Categories: name, color, order. "Uncategorized" can only change its color. |
+| `jelly_items` | Single events or items: start and end dates, optional start and end minutes, time zone, remark, completion time. |
+| `jelly_series` | Recurring series: the repeat rule (`RecurrenceRule` of the platform), the start date, and the exceptions of each day (changed or deleted) and completion records. The dates come from the SDK's calendar arithmetic (`packages/plugin-sdk/src/recurrence.ts`). |
+| `jelly_notes` | Notes: title, body (plain text or Markdown), optional date. |
 
-- 每次写入只在一个事务里改它要改的那几行，落在它们此刻的内容上；同一条语句仍按刚读到的 `revision` 条件写，防止同一时刻的两次写互相覆盖。
-- 改日程和写随手记互不锁表。
-- 同步按行进行（`src/replication.ts`），键是 `["jelly", 种类, id]`。
-- 总览（`src/overview.ts`）从未完成的单次日程和滚动窗口内的重复日程生成 `event` 行，带上已设置的提醒。日程写入及同步接收都在同一事务内更新这些行。Jelly 在 Manifest 声明向前展开 90 天的重复日程，按系列所在时区续展；单次日程不设条数上限。日历页从日程原表读取，可以翻到总览窗口以外。
+- Each write changes only the rows it needs to change, in one transaction, on their content at that moment. The same statement is still written conditionally on the `revision` just read, so that two writes at the same moment do not overwrite each other.
+- Changing an event and writing a note do not lock each other's tables.
+- Sync works row by row (`src/store.ts`), and the key is `["jelly", kind, id]`.
+- The overview (`src/store.ts`) generates `event` rows from the unfinished single events and from the recurring events inside the rolling window, with the reminders that are set. Event writes and sync receipt both update these rows in the same transaction. Jelly declares in the Manifest that recurring events expand 90 days ahead, and it keeps extending by the time zone of each series. Single events have no cap on count. The calendar page reads from the event source table, so it can page beyond the overview window.
 
-## 动作
+## Actions
 
-核心和搜索共 20 项动作，输入类型都由 schema 推导（`InferActionInput`），处理器不写 `input as`：
+Core and search together make 21 actions. All input types are derived from the schema (`InferActionInput`), and handlers do not write `input as`:
 
-- **核心 17 项**（`src/actions.ts`），名字都以 `jelly.` 开头：
-  - `calendar.list` 分页读区间内的日程，第一页附上分类。`item.get` 读一条日程。随手记读组的 `note.days` 分页列出有笔记的日期，`note.list` 分页列出笔记摘要，可按日期和文字筛选，`note.get` 读正文。
-  - 日程：`item.create`、`item.update`、`item.delete`、`series.create`、`series.update`、`series.delete`
-  - 分类：`category.save`、`category.delete`
-  - 随手记：`note.save`、`note.delete`
-  - 撤销：`restore`、`item.discard`（撤销新建）
-- **其余 3 项**：搜索提供的 `jelly.search.entries`，以及两项对象读取 `jelly.item.subject.read`、`jelly.note.subject.read`。
-- **内容站点**：`jelly.content.*`（`src/content-actions.ts`）接收别处交来的纯文本或 Markdown 笔记，例如灵光的「转成 Jelly 笔记」。
+- **18 core actions** (`src/actions.ts`), all with names starting with `jelly.`:
+  - `calendar.list` reads the events in a range by page and attaches the categories on the first page. `item.get` reads one event. In the notes read group, `note.days` lists the days that have notes by page, `note.list` lists note summaries by page and can filter by date and text, and `note.get` reads the body.
+  - Events: `item.create`, `item.update`, `item.delete`, `series.create`, `series.update`, `series.delete`, and `entries.change` (several at once: done, moved or deleted, in one transaction)
+  - Categories: `category.save`, `category.delete`
+  - Notes: `note.save`, `note.delete`
+  - Undo: `restore`, `item.discard` (undo a create)
+- **The other 3 actions**: `jelly.search.entries` provided by search, and the two object reads `jelly.item.subject.read` and `jelly.note.subject.read`.
+- **Content station**: `jelly.content.*` (`src/actions.ts`) receives plain-text or Markdown notes handed over from elsewhere, for example Lingguang's "Make a Jelly note".
 
-`calendar.list`、`note.days` 和 `note.list` 接受 `cursor` 和 `page_size`。首请求可省略两者，每页默认 100 条。调用方保留原筛选条件，把返回的 `next_cursor` 传给下一次请求，从 `items` 取本页内容，直到 `next_cursor` 为 `null`。日历和月历圆点会读完当前日期范围；随手记列表可点「显示更多随手记」，日历右栏只取所选日期最近编辑的一篇。搜索索引沿用公共搜索合同的 `limit`、`entries` 和 `collection_revision`，工作流内容站点按公共合同分页返回可选笔记。
+`calendar.list`, `note.days` and `note.list` accept `cursor` and `page_size`. The first request may omit both, and a page has 100 rows by default. The caller keeps the original filters, passes the returned `next_cursor` to the next request, takes the content of the page from `items`, and stops when `next_cursor` is `null`. The calendar and the month dots read through the whole current date range. The note list has a "Show more notes" button, and the calendar side panel takes only the most recently edited note of the selected date. The search index keeps the `limit`, `entries` and `collection_revision` of the public search contract, and the workflow content station returns the selectable notes by page under the public contract.
 
-## 刷新
+## Refresh
 
-Jelly 页面、搜索来源和日程总览在切回可见时重读本地数据。页面通过 `host.onRefresh` 接收通知。日程变化更新当前日历以及 Jelly 的搜索和总览；笔记变化更新当前可见的笔记列表、阅读中的正文或日历上的笔记，并通知搜索。编辑中的正文继续使用打开时读到的版本合并保存。
+Jelly's calendar, notes and edit panel are drawn by `client.mjs`, which the isolated frame loads on demand. The page, the search source and the event overview re-read the local data when switched back to visible. The page receives notifications through `host.onRefresh`. An event change updates the current calendar and Jelly's search and overview. A note change updates the visible note list, the body being read or the notes on the calendar, and notifies search. A body being edited keeps merging its save with the version it read when it was opened.
 
-删除分类、拆分系列和撤销会按本次实际改到的对象发通知。工作流重试交接同一篇笔记、撤销时所有行都被跳过时，页面保持原状。午夜推进重复日程窗口后，只在总览条目发生变化时通知总览。
+Deleting a category, splitting a series and undoing notify by the objects actually changed this time. When a workflow retry hands over the same note, or when all rows are skipped on undo, the page stays as it was. After midnight advances the recurring-event window, the overview is notified only when its entries changed.
 
-写入规则：
+Write rules:
 
-- 删除类动作返回删掉的行，撤销用 `jelly.restore` 把它们放回；分类删除会将日程移到「未分类」。这些日程与只删除部分日期的系列，撤销时须与删除操作留下的行逐项相符；之后另改或另删的行列在 `skipped` 里，其余照样放回。页面的撤销按钮在宿主的 `host.showToast` 里（页面在框里时，框替它把按下传回来）。
-- 重复系列的改动按范围分三种：只改这一次（`onlyThis`）、改这次和以后（`thisAndFuture`，旧系列在前一天截止，另起一个新系列）、改全部（`all`）。
-  - 挪日期按这一次现在的位置量（单独挪过的也算），整个系列挪同样的天数，星期跟着转；`weekdays` 只有和原来不同才算改了规则。
-  - 单独改过的日子和完成记录跟着挪，只去掉不再落在系列上的。
-- 随手记 `note.save` 与分类 `category.save` 保存时合并（路线书第 75 项）：改已有的带上读到的 `read_revision` 与当时的文字（`read_title`、`read_body`、`read_name`）。读过之后别处也改了，正文按行合并（SDK `mergeLines`）：只一边改的段落取那一边，两边都改的同一段留本人的、紧跟着放另一处的那几行并记在 `body_marks`（每次写只留仍在正文里的，`liveMarks`）；标题或分类名两边改得不同时留本人的，另一处的放在 `other_title` / `other_name`，本人下次改时清掉。不带 `read_body` 以两边共有的行为准，别处删掉的行可能回来。不带 `read_revision` 是有意整段替换，照写不合并；页面的保存总带 `read_revision`。带了 `read_revision` 而这一条已删掉报 `jelly.not_found`（不会把别处删掉的重新建出来），页面保留草稿并请人载入最新的。
-- 日程与重复日程的修改只写改到的字段（页面只发这次改过的），删除也不带版本，落在这一行此刻的内容上（多端同时改由同步冲突出口 C-12 处理）；删除与分类搬动可用 `jelly.restore` 撤销。
-- 新建日程的撤销是 `jelly.item.discard`（决定 88 / 口径二十八 D1，C-08）：`jelly.item.create` 在 `jelly_item_creations` 账本写入并返回一次性 `creation_token`，撤销必须携带该凭据且只在新建后没改过时一步删除并销毁凭据；改过、凭据无效或已使用就不删并说明。
+- Delete actions return the deleted rows, and undo puts them back with `jelly.restore`. Deleting a category moves its events to "Uncategorized". For these events, and for a series from which only some dates were deleted, undo must match, item by item, the rows the delete left behind. Rows changed or deleted elsewhere afterwards are listed in `skipped`, and the rest are put back as usual. The page's Undo button is in the Host's `host.showToast` (when the page is in a frame, the frame passes the press back for it).
+- A change to a recurring series has three scopes: only this one (`onlyThis`), this and later ones (`thisAndFuture`: the old series ends on the previous day and a new series starts), and all (`all`).
+  - Moving a date is measured from where this occurrence is now (a separately moved one counts too). The whole series moves by the same number of days, and a weekly rule's weekdays follow. The rule counts as changed only when it differs from the original.
+  - Days that were changed separately and completion records move along, and only those that no longer fall on the series are removed.
+- Note `note.save` and category `category.save` merge on save (roadmap item 75). Changing an existing one carries the `read_revision` that was read and the text at that time (`read_title`, `read_body`, `read_name`). If it was also changed elsewhere after the read, the body is merged by line (SDK `mergeLines`): a paragraph changed on one side only takes that side; for a paragraph changed on both sides, the person's own is kept and the other side's lines are placed right after it and recorded in `body_marks` (each write keeps only those still in the body, `liveMarks`). When the title or category name was changed differently on both sides, the person's own is kept and the other side's goes to `other_title` / `other_name`, which are cleared the next time the person changes it. Without `read_body`, the lines common to both sides are the base, so a line deleted elsewhere may come back. Without `read_revision` it is a deliberate whole replacement: it writes as given and does not merge. The page's save always carries `read_revision`. When `read_revision` is carried but the item was already deleted, it fails with `jelly.not_found` (it does not re-create what was deleted elsewhere), and the page keeps the draft and asks the person to load the latest.
+- Changes to events and recurring events write only the changed fields (the page sends only what was changed this time). Deletes carry no version either, and land on the content of the row at that moment (simultaneous changes from several devices go through the sync conflict exit, C-12). A delete and a category move can be undone with `jelly.restore`.
+- Undoing a new event is `jelly.item.discard` (decision 88 / ruling 28 D1, C-08): `jelly.item.create` writes into the `jelly_item_creations` ledger and returns a one-time `creation_token`. The undo must carry that credential, deletes in one step and destroys the credential only if the event has not been changed since it was created. When it was changed, or the credential is invalid or used, nothing is deleted and the reason is stated.
 
-## 开发要求
+## Development requirements
 
-重复日程的 `event_window_days` 和发生项展开共用本插件的一份声明。未完成的单次日程在业务事务里独立写入总览。
+The `event_window_days` of recurring events and the expansion of occurrences share one declaration in this plugin. Unfinished single events are written into the overview independently within the business transaction.
 
-- 负责：每个分区的日历和随手记，以及它们在总览表里的摘要行；作为内容站点接收交来的笔记。
-- 不负责：原 Jelly App 的数据、项目 Goal 事实、模型调用、第二个运行时。
-- 公开入口：`@molis-ai/molis-work-plugin-jelly`（`src/index.ts`，经 `dist` 导出，不深入 `src/` 导入）。
-- 依赖：只依赖 `@molis-ai/molis-work-contracts` 和 `@molis-ai/molis-work-plugin-sdk`，不导入另一个插件的实现（[包边界规则](../../../docs/system/PACKAGE-BOUNDARIES.md)第 1 节）。
-- 不变量：
-  - 启动不需要 `context.services.model`。Manifest 不申请 `model:*` 权限，也没有 HTTP 路由和设置入口。
-  - 随手记与分类的保存不按读到的版本拒绝，按上一条合并；日程的按字段修改与各类删除也不按读到的版本拒绝；只有条件写在同一事务里失手（另一进程刚写过，C-12）时报 `jelly.conflict`。撤销 `jelly.restore` 只动未被另改的行，`jelly.item.discard` 还必须携带当次新建的一次性 `creation_token`（`jelly_item_creations`）。
-  - 失败统一用 `jellyErrors` 的 `jelly.<原因>`，只有 `invalid`、`conflict`、`not_found`、`corrupt` 四种。
-  - 按分区运行（`src/registration.ts` 的 `registration` 工厂（`create`、`package_name`、`factory_export`），页面入口是同文件的 `workbench` 导出）：每个启用 Jelly 的分区一个实例、一个库，彼此不读；动作都是项目范围，分区由调用上下文给。
-  - 写入口是上面那 12 个命令动作，加上内容站点的 `jelly.content.receive` 和同步的按行写入，每一次都在一个事务里完成，日程的总览行随同一个事务。
-- 页面（`src/browser/`）分两个页签：
-  - 「日历」：月、周、清单三种看法；右侧是选中那天的日程、一行快速添加和当天的随手记。
-  - 「随手记」：列表加编辑器，有字的笔记打开时先显示阅读模式。
-  - 页面只经 `host.invokeAction` 调用上面的动作，不直接请求。
-  - 按 id 打开（`molis-work:select-item`）时：对象已经不在，就在页面上说出来（`[data-jelly-notice]`），并发 `molis-work:item-unreadable`；没有权限读的，用平台的话说，不说成「不在了」；`quiet` 的重开不出声。
-- 界面文字用 `jelly.*` 键，`locales/{zh,en,ja}.json` 三种语言齐全，并在 Manifest 的 `ui.locales` 声明。
-- 运行前构建：`pnpm --filter @molis-ai/molis-work-plugin-jelly run build`。改过共享依赖的，先在仓库根目录运行 `pnpm build`。
-- 改动后必跑：`node scripts/run-tests.mjs tests/jelly-calendar.test.ts tests/jelly-actions.test.ts tests/jelly-mcp.test.ts tests/jelly-replication.test.ts tests/plugin-client-bundles.test.ts tests/lingguang-material.test.ts tests/shelf-jelly-cognia-images-error-model.test.ts`
-- 相关手册：[skills/molis-plugin-dev/SKILL.md](../../../skills/molis-plugin-dev/SKILL.md)；通用要求见 [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../../docs/system/DEVELOPMENT-REQUIREMENTS.md)。
+- Owns: the calendar and notes of each partition and their summary rows in the overview table; receiving handed-over notes as a content station.
+- Does not own: the data of the original Jelly App, project Goal facts, model calls, a second runtime.
+- Public entry: `@molis-ai/molis-work-plugin-jelly` (`src/index.ts`, exported through `dist`; do not import deeply into `src/`).
+- Depends on: only `@molis-ai/molis-work-contracts` and `@molis-ai/molis-work-plugin-sdk`. It does not import another plugin's implementation (section 1 of the [package boundaries rule](../../../docs/system/PACKAGE-BOUNDARIES.md)).
+- Invariants:
+  - Startup does not need `context.services.model`. The Manifest requests no `model:*` permission, and has no HTTP route and no settings entry.
+  - Saving a note or a category is not refused by the version read; it merges as described in the previous item. Field-wise changes to events and every kind of delete are not refused by the version read either. Only when the conditional write fails inside the same transaction (another process just wrote, C-12) does it fail with `jelly.conflict`. The undo `jelly.restore` touches only rows that were not changed otherwise, and `jelly.item.discard` must also carry the one-time `creation_token` of that very create (`jelly_item_creations`).
+  - Failures all use `jelly.<reason>` from `jellyErrors`, and only four kinds exist: `invalid`, `conflict`, `not_found`, `corrupt`.
+  - It runs per partition (the `registration` factory in `src/registration.ts` with `create`, `package_name` and `factory_export`; the page entry is the `workbench` export of the same file): each partition that enables Jelly has one instance and one database, which never read each other. The actions are all project-scoped, and the partition comes from the call context.
+  - The write entries are the 12 command actions above, plus `jelly.content.receive` of the content station and the row-by-row writes of sync. Each one completes in one transaction, and the overview rows of an event go in the same transaction.
+- The page (`src/browser/`) has two tabs:
+  - "Calendar": three views, month, week and list. On the right are the selected day's events, a one-line quick add and that day's notes.
+  - "Notes": a list plus an editor. A note with text opens in reading mode first.
+  - The page calls the actions above only through `host.invokeAction` and does not request directly.
+  - When opened by id (`molis-work:select-item`): if the object is no longer there, the page says so (`[data-jelly-notice]`) and sends `molis-work:item-unreadable`. When the person has no permission to read it, it says so in the platform's words and does not say "gone". A `quiet` reopen makes no sound.
+- UI text uses `jelly.*` keys. `locales/{zh,en,ja}.json` are complete in all three languages and are declared in the Manifest's `ui.locales`.
+- Build before running: `pnpm --filter @molis-ai/molis-work-plugin-jelly run build`. After changing shared dependencies, run `pnpm build` at the repository root first.
+- Run after a change: `node scripts/run-tests.mjs tests/jelly-calendar.test.ts tests/jelly-actions.test.ts tests/jelly-mcp.test.ts tests/jelly-replication.test.ts tests/plugin-client-bundles.test.ts tests/lingguang-material.test.ts tests/shelf-jelly-cognia-images-error-model.test.ts tests/security-invariants-plugin-installations.test.ts`
+- Related handbooks: [skills/molis-plugin-dev/SKILL.md](../../../skills/molis-plugin-dev/SKILL.md); for the general requirements see [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../../docs/system/DEVELOPMENT-REQUIREMENTS.md).
 
-项目回收检查：项目里的日程和随手记在该项目的分区库里，随项目删除；个人空间里的不受影响。同步适配器对任何项目都回答「没有未结算的内容」。
+Project reclaim check: the events and notes in a project live in that project's partition database and are deleted with the project; those in the personal space are not affected. Each partition's sync adapter attributes its pending and conflicted rows to its own partition (`hasProjectChanges(projectId)` returns `true` for that partition and `false` for unrelated partitions).
 
 The workflow station reads notes in update order with the note ID as tie breaker. Its cursor remains usable after the previous page’s last note is deleted.

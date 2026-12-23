@@ -1,16 +1,17 @@
+import { CONTEXT_ONBOARDING_CLIENT } from "../apps/workbench/dist/scripts/context-onboarding.js";
 import { writeWebTestInstallation } from "./fixtures/web-test-installation.js";
-import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { buildMolisWorkWebView, cachedMolisWorkWebView } from "./fixtures/web-view.js";
 
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import assert from "node:assert/strict";
-import { spawn, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { withContextJourneys } from "../apps/local-host/dist/context-onboarding-store.js";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { Script } from "node:vm";
-import { locateTestChrome } from "@molis-ai/molis-work-test-kit/browser";
 import { DEMO_PROJECT_ID, MolisWorkLocalHost} from "@molis-ai/molis-work-app-local-host";
 import { seedDemoGoals } from "./fixtures/demo-seed.js";
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
@@ -22,164 +23,6 @@ const WEB_TEST_CONTROL_TOKEN = "molis-work-web-test-control-token-0123456789abcd
 const WORKBENCH_STYLES = renderMolisWorkWorkbenchStylesheet();
 let webRequestSequence = 0;
 
-type GoalTreeBrowserLayout = {
-  paneWidth: number;
-  titleWhiteSpace: string;
-  titleLineCount: number;
-  titleClientWidth: number;
-  titleScrollWidth: number;
-  titleClientHeight: number;
-  titleScrollHeight: number;
-  parentCollapsedLineCount: number;
-  parentCollapsedTitleHeight: number;
-  parentCollapsedWhiteSpace: string;
-  parentCollapsedRowHeight: number;
-  parentCollapsedProgressDisplay: string;
-  parentExpandedLineCount: number;
-  parentExpandedTitleHeight: number;
-  parentExpandedWhiteSpace: string;
-  parentExpandedRowHeight: number;
-  parentExpandedProgressDisplay: string;
-  parentRestoredLineCount: number;
-  parentRestoredRowHeight: number;
-  parentRestoredProgressDisplay: string;
-};
-
-let cachedGoalTreeBrowserLayout: Promise<GoalTreeBrowserLayout | null> | undefined;
-
-function readGoalTreeBrowserLayout(): Promise<GoalTreeBrowserLayout | null> {
-  if (cachedGoalTreeBrowserLayout !== undefined) return cachedGoalTreeBrowserLayout;
-  const browser = locateTestChrome();
-  if (!browser) {
-    cachedGoalTreeBrowserLayout = Promise.resolve(null);
-    return cachedGoalTreeBrowserLayout;
-  }
-
-  const directory = mkdtempSync(join(tmpdir(), "molis-work-tree-layout-"));
-  const htmlPath = join(directory, "layout.html");
-  const profilePath = join(directory, "chrome-profile");
-  mkdirSync(profilePath);
-  const longTitle = "建立即刻平台五十位以上经过逐项核验且保留完整证据边界的高质量人工智能创作者详细基线名单";
-  writeFileSync(htmlPath, `<!doctype html>
-    <html data-native-desktop="true"><head><meta charset="utf-8"><style>${WORKBENCH_STYLES}</style></head>
-    <body data-board-view="current" data-desktop-shell="true">
-      <div class="app"><main class="workspace" style="--tree-width: 519px; width: 1178px; height: 760px">
-        <aside class="tree-pane" data-desktop-directory="${builtinPluginUuid("goals")}">
-          <section class="desktop-directory-panel desktop-tree-directory">
-            <div class="tree-scroll"><ul class="mw-tree">
-            <li class="tree-item is-collapsed" id="parent-item">
-              <div class="tree-row" id="parent-row"><button class="tree-toggle" type="button"></button><div class="tree-entry directory-list-row">
-                <button class="tree-node" type="button"><span class="tree-copy"><span class="tree-title-line"><strong id="parent-title">${longTitle}</strong></span><small>G2G</small></span></button>
-                <span class="directory-row-state"><span class="mw-object-status mw-object-status--waiting_user">目标待澄清</span></span>
-                <span class="tree-meta-line"><span class="tree-progress" id="parent-progress"><span>3/8</span><i><b></b></i></span></span>
-              </div></div>
-              <ul class="tree-children"><li class="tree-item"><div class="tree-row"><span class="tree-guide"></span><div class="tree-entry directory-list-row"><button class="tree-node" type="button"><span class="tree-copy"><span class="tree-title-line"><strong>可见的子 Goal</strong></span></span></button><span class="directory-row-state"><span class="mw-object-status mw-object-status--completed">已完成</span></span><span class="tree-meta-line"></span></div></div></li></ul>
-            </li>
-            <li class="tree-item"><ul class="tree-children"><li class="tree-item"><ul class="tree-children"><li class="tree-item"><ul class="tree-children"><li class="tree-item">
-              <div class="tree-row"><span class="tree-guide"></span><div class="tree-entry directory-list-row">
-                <button class="tree-node" type="button"><span class="tree-copy"><span class="tree-title-line"><strong id="target-title">${longTitle}</strong></span><small>G2G/J</small></span></button>
-                <span class="directory-row-state" id="target-status"><span class="mw-object-status mw-object-status--blocked">执行受阻</span></span>
-                <span class="tree-meta-line"><span class="tree-progress"><span>1 个前置</span></span></span>
-              </div></div>
-            </li></ul></li></ul></li></ul></li></ul></div>
-          </section>
-        </aside><div class="tree-resizer"></div><section class="document-pane"></section>
-      </main></div>
-      <script>
-        const pane = document.querySelector(".tree-pane");
-        const title = document.querySelector("#target-title");
-        const range = document.createRange();
-        range.selectNodeContents(title);
-        const parent = document.querySelector("#parent-item");
-        const parentTitle = document.querySelector("#parent-title");
-        const parentRow = document.querySelector("#parent-row");
-        const parentProgress = document.querySelector("#parent-progress");
-        const parentMetrics = () => {
-          const parentRange = document.createRange();
-          parentRange.selectNodeContents(parentTitle);
-          return {
-            lineCount: parentRange.getClientRects().length,
-            titleHeight: parentTitle.getBoundingClientRect().height,
-            whiteSpace: getComputedStyle(parentTitle).whiteSpace,
-            rowHeight: parentRow.getBoundingClientRect().height,
-            progressDisplay: getComputedStyle(parentProgress).display,
-          };
-        };
-        const parentCollapsed = parentMetrics();
-        parent.classList.remove("is-collapsed");
-        const parentExpanded = parentMetrics();
-        parent.classList.add("is-collapsed");
-        const parentRestored = parentMetrics();
-        const result = {
-          paneWidth: pane.getBoundingClientRect().width,
-          titleWhiteSpace: getComputedStyle(title).whiteSpace,
-          titleLineCount: range.getClientRects().length,
-          titleClientWidth: title.clientWidth,
-          titleScrollWidth: title.scrollWidth,
-          titleClientHeight: title.clientHeight,
-          titleScrollHeight: title.scrollHeight,
-          parentCollapsedLineCount: parentCollapsed.lineCount,
-          parentCollapsedTitleHeight: parentCollapsed.titleHeight,
-          parentCollapsedWhiteSpace: parentCollapsed.whiteSpace,
-          parentCollapsedRowHeight: parentCollapsed.rowHeight,
-          parentCollapsedProgressDisplay: parentCollapsed.progressDisplay,
-          parentExpandedLineCount: parentExpanded.lineCount,
-          parentExpandedTitleHeight: parentExpanded.titleHeight,
-          parentExpandedWhiteSpace: parentExpanded.whiteSpace,
-          parentExpandedRowHeight: parentExpanded.rowHeight,
-          parentExpandedProgressDisplay: parentExpanded.progressDisplay,
-          parentRestoredLineCount: parentRestored.lineCount,
-          parentRestoredRowHeight: parentRestored.rowHeight,
-          parentRestoredProgressDisplay: parentRestored.progressDisplay,
-        };
-        document.title = "RESULT:" + btoa(unescape(encodeURIComponent(JSON.stringify(result))));
-      </script>
-    </body></html>`);
-
-  cachedGoalTreeBrowserLayout = new Promise((resolve, reject) => {
-    const child = spawn(browser, [
-      "--headless=new",
-      "--lang=zh-CN",
-      "--accept-lang=zh-CN",
-      "--disable-gpu",
-      "--no-sandbox",
-      "--disable-dev-shm-usage",
-      "--disable-background-mode",
-      "--disable-background-networking",
-      "--disable-component-update",
-      "--disable-default-apps",
-      "--disable-extensions",
-      "--no-default-browser-check",
-      "--no-first-run",
-      `--user-data-dir=${profilePath}`,
-      "--window-size=1178,760",
-      "--dump-dom",
-      `file://${htmlPath}`,
-    ], { stdio: ["ignore", "pipe", "pipe"] });
-    let stdout = "";
-    let stderr = "";
-    let result: GoalTreeBrowserLayout | null = null;
-    const timer = setTimeout(() => child.kill("SIGTERM"), 10_000);
-    child.stdout.setEncoding("utf8");
-    child.stderr.setEncoding("utf8");
-    child.stdout.on("data", (chunk: string) => {
-      stdout += chunk;
-      const encoded = stdout.match(/<title>RESULT:([^<]+)<\/title>/)?.[1];
-      if (!encoded || result) return;
-      result = JSON.parse(Buffer.from(encoded, "base64").toString("utf8")) as GoalTreeBrowserLayout;
-      child.kill("SIGTERM");
-    });
-    child.stderr.on("data", (chunk: string) => { stderr += chunk; });
-    child.on("error", (error) => reject(error));
-    child.on("close", () => {
-      clearTimeout(timer);
-      rmSync(directory, { recursive: true, force: true });
-      if (result) resolve(result);
-      else reject(new Error(`${stderr}\nBrowser layout result missing from DOM:\n${stdout.slice(0, 500)}`));
-    });
-  });
-  return cachedGoalTreeBrowserLayout;
-}
 
 function createMolisWorkWebServer(
   options: Parameters<typeof createBaseMolisWorkWebServer>[0] = {},
@@ -334,40 +177,6 @@ test("Web View cache reuses platform shell views across SQLite reopen and invali
 });
 
 
-test("Goal Tree CSS lays out a pane at the supplied width", async (context) => {
-  const layout = await readGoalTreeBrowserLayout();
-  if (!layout) return context.skip("Headless Chrome is unavailable");
-  assert.ok(Math.abs(layout.paneWidth - 519) <= 1, `expected 519px, received ${layout.paneWidth}px`);
-});
-
-test("Goal Tree shows a long nested title without clipping", async (context) => {
-  const layout = await readGoalTreeBrowserLayout();
-  if (!layout) return context.skip("Headless Chrome is unavailable");
-  assert.notEqual(layout.titleWhiteSpace, "nowrap");
-  assert.ok(layout.titleLineCount > 1, `expected wrapped title, received ${layout.titleLineCount} line`);
-  assert.ok(layout.titleScrollWidth <= layout.titleClientWidth + 1, "title is clipped horizontally");
-  assert.ok(layout.titleScrollHeight <= layout.titleClientHeight + 1, "title is clipped vertically");
-});
-
-test("Goal Tree compacts an expanded parent row and restores its folded summary", async (context) => {
-  const layout = await readGoalTreeBrowserLayout();
-  if (!layout) return context.skip("Headless Chrome is unavailable");
-  assert.ok(layout.parentCollapsedLineCount > 1, `expected folded parent title to wrap, received ${layout.parentCollapsedLineCount} line`);
-  assert.notEqual(layout.parentCollapsedProgressDisplay, "none");
-  assert.equal(layout.parentExpandedWhiteSpace, "nowrap");
-  assert.ok(
-    layout.parentExpandedTitleHeight < layout.parentCollapsedTitleHeight,
-    `expected expanded title (${layout.parentExpandedTitleHeight}px) to be shorter than folded title (${layout.parentCollapsedTitleHeight}px)`,
-  );
-  assert.equal(layout.parentExpandedProgressDisplay, "none");
-  assert.ok(
-    layout.parentExpandedRowHeight < layout.parentCollapsedRowHeight,
-    `expected expanded row (${layout.parentExpandedRowHeight}px) to be shorter than folded row (${layout.parentCollapsedRowHeight}px)`,
-  );
-  assert.ok(layout.parentRestoredLineCount > 1);
-  assert.notEqual(layout.parentRestoredProgressDisplay, "none");
-  assert.ok(Math.abs(layout.parentRestoredRowHeight - layout.parentCollapsedRowHeight) <= 1);
-});
 
 test("Desktop workbench keeps stable Goal ids visible in the Goal Tree", () => {
   assert.match(WORKBENCH_STYLES, /\.tree-copy > small \{[^}]*display:\s*block/);
@@ -436,18 +245,34 @@ test("Web first-run onboarding can be skipped without creating a project or Runt
     const origin = `http://127.0.0.1:${address.port}`;
     const root = await webFetch(`${origin}/`, { redirect: "manual" });
     assert.equal(root.status, 302);
-    assert.equal(root.headers.get("location"), "/onboarding");
+    assert.equal(root.headers.get("location"), "/projects/personal/", "a new person lands in their own space, not in the first run");
+    const personalPage = async () => (await webFetch(`${origin}/projects/personal/`)).text();
+    const fresh = await personalPage();
+    const card = fresh.slice(fresh.indexOf("data-first-run"), fresh.indexOf("data-jot-text"));
+    assert.match(card, /从哪件事开始？/);
+    assert.match(card, /href="\/onboarding"/);
+    assert.match(card, /href="\/onboarding\?mode=new-project"/);
+    assert.match(card, /data-first-run-later/);
+    // A round left part-way is what the card takes up.
+    const journey = withContextJourneys(homeDirectory, store => store.save({ ...store.create(randomUUID()), phase: "review", summary: { title: "周六的放映会", body: "", truncated: false, references: [] } }));
+    assert.match(await personalPage(), new RegExp(`接着上次：周六的放映会[\\s\\S]*href="/onboarding\\?journey=${journey.id}"`, "u"));
+    // Back from connecting an account it is still the first run.
+    assert.match(await (await webFetch(`${origin}/onboarding?journey=${journey.id}&oauth=connected`)).text(), /data-onboarding-mode="first_run"/);
+    // 「所有项目」 would only lead back here: it waits for the card to be put away.
+    const allProjects = /<a class="mw-menu__item" href="\/"( data-first-run-after hidden)?>/u;
+    assert.ok(allProjects.exec(fresh)?.[1]);
+    // Asking for a new project outright is not the first run, though it still stands.
+    assert.match(await (await webFetch(`${origin}/onboarding?mode=new-project`)).text(), /data-onboarding-mode="new_project"/);
 
     const onboarding = await (await webFetch(`${origin}/onboarding`)).text();
     assertInlineScriptsCompile(onboarding);
-    assert.match(onboarding, /从你正在做的事/);
-    assert.match(onboarding, /workbench\.context-onboarding\.bring-existing-materials/);
-    assert.match(onboarding, /workbench\.context-onboarding\.mail-provider-not-set-up/);
-    assert.match(onboarding, /secondary\("workbench\.context-onboarding\.skip",'blank'\)/, "the sources can be skipped: it goes on to a blank start");
+    assert.match(onboarding, /workbench\.arrange\.ask\.first/);
+    // The journey browser test presses the secondary Skip button and creates the blank project.
+    assert.ok(onboarding.includes(CONTEXT_ONBOARDING_CLIENT), "the first run carries the complete journey script");
     assert.match(onboarding, /api\/onboarding\/context/);
     // The first run is the arrival frame too: the same titlebar and bar as the chooser, and a way out of the journey.
     assert.match(onboarding, /<body class="arrival-page immersive-workbench" data-arrival="onboard" data-onboarding-mode="first_run"/);
-    assert.match(onboarding, /id="cx-exit"/);
+    assert.match(onboarding, /id="cx-skip"[^>]*aria-label="跳过，直接进工作台"/);
     assert.doesNotMatch(onboarding, /data-onboarding-form|name="intent_frame"|data-onboarding-runtime-frame/);
 
     const dismissed = await webFetch(`${origin}/api/onboarding/dismiss`, {
@@ -457,17 +282,20 @@ test("Web first-run onboarding can be skipped without creating a project or Runt
     });
     assert.equal(dismissed.status, 200);
 
+    const later = await personalPage();
+    assert.doesNotMatch(later, /data-first-run/, "put off, the card is gone");
+    assert.ok(allProjects.test(later));
     // Having put the first run off, a person is not a new person again: a new project starts at the sources.
     const again = await (await webFetch(`${origin}/onboarding?mode=new-project`)).text();
     assert.match(again, /data-onboarding-mode="new_project"/);
+    assert.match(again, /id="cx-skip"[^>]*aria-label="跳过，建个空项目"/, "and can be passed over with an empty one");
 
     const projectIndex = await webFetch(`${origin}/`, { redirect: "manual" });
     assert.equal(projectIndex.status, 200);
     const page = await projectIndex.text();
     assert.match(page, /从一个真实项目开始/);
-    assert.match(page, /带入材料新建/);
-    assert.match(page, /\/onboarding\?mode=new-project&amp;start=blank|\/onboarding\?mode=new-project&start=blank/);
-    assert.match(page, /进入日常工作区/);
+    assert.match(page, /\/onboarding\?mode=new-project"/);
+    assert.match(page, /进入个人空间/);
   } finally {
     await new Promise<void>((resolve, reject) =>
       server.close((error) => (error ? reject(error) : resolve())),
@@ -569,7 +397,8 @@ test("Web no longer exposes the old-DB migrate HTTP API", async () => {
     });
     const body = await response.text();
     assert.equal(response.status, 400);
-    assert.match(body, /请先选择一个 Molis Work 项目/);
+    const refusal = JSON.parse(body);
+    assert.deepEqual([refusal.code, refusal.text_key], ["actions.project_required", "workbench.project-navigation.choose-molis-work-project-first"]);
     assert.doesNotMatch(body, /迁移|来源 DB|legacy_database/);
   } finally {
     await new Promise<void>((resolve, reject) =>

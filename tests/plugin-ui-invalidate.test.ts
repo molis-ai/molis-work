@@ -3,7 +3,8 @@ import { randomUUID } from "node:crypto";
 import test, { type TestContext } from "node:test";
 import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { pluginPagesFor, captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
+import { pluginPagesFor } from "@molis-ai/molis-work-app-local-host";
+import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-host-base";
 import { bindPluginActionRoute } from "@molis-ai/molis-work-plugin-sdk";
 import { watchSelfRefresh, homeProbe, partitionInstallation, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { openTestHome } from "./fixtures/test-home.js";
@@ -31,7 +32,7 @@ function viewProbe(name: string, views = true, options: { readonly tells?: boole
     contexts.push(context);
     // Before the activation runs nothing moves, and nothing is refused either (PG061-01).
     try { context.services!.ui.invalidate(); atStart.push("quiet"); } catch (error) { atStart.push(error); }
-    return { views: views ? [{ descriptor: view, render: () => "<p>列表</p>" }] : [],
+    return { views: views ? [{ descriptor: view }] : [],
       actions: [{ ...touch, async handle(caller) {
         await caller.beforeEffect();
         if (options.tells !== false) context.services!.ui.invalidate();
@@ -119,7 +120,7 @@ test("PG061-05 PG061-03 BL411-04 a project instance moves its route's revision u
   const probe = homeProbe("homeviews", "1.0.0", "project"), view = { contribution_id: `${probe.id}.panel`, kind: "embedded" as const, label: "面板", slots: [] };
   probe.definition.manifest = { ...probe.definition.manifest, ui: { contributions: [view.contribution_id], views: [{ view_id: "panel", slot: "island", title: "面板" }] } };
   const start = probe.definition.start;
-  probe.definition.start = async context => ({ ...await start(context), views: [{ descriptor: view, render: () => "<p>面板</p>" }] });
+  probe.definition.start = async context => ({ ...await start(context), views: [{ descriptor: view }] });
   const entries: HostLogEntry[] = [];
   t.after(captureHostLog(entries));
   const { host, home, project } = await serveHomeRuntime(t, { pluginFixtures: { project: [probe.definition] } });

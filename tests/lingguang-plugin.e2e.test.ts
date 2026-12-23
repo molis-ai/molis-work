@@ -1,0 +1,148 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { LINGGUANG_PLUGIN_ID as id } from "@molis-ai/molis-work-plugin-lingguang";
+import { openGoalBrowser } from "./fixtures/goal-browser.js";
+import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
+import { pageText } from "./fixtures/page-text.js";
+
+test("PRR-12 RAC-135 Lingguang captures a spark in the stage and opens the saved text in the right panel", { timeout: 90_000 }, async t => {
+  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["lingguang", "todo"], requireChrome: true });
+  assert.ok(browser, "A dedicated Chrome is required");
+  const { navigate, command, sessionId, projectId, origin } = browser;
+  const stage = await pluginFrameBrowser(t, browser, id);
+  const side = await pluginFrameBrowser(t, browser, id, `[data-side-body="plugin:${id}/side"] iframe`);
+  const url = `/projects/${projectId}/?openPlugin=${id}`;
+  await browser.setViewport(1440, 900);
+  const open = (locale: string) => navigate(() => command("Page.navigate", { url: origin + "/locale?lang=" + locale + "&next=" + encodeURIComponent(url) }, sessionId));
+  await open("zh");
+  await stage.waitFor("document.querySelector('[data-lingguang-empty] strong')?.checkVisibility()");
+  assert.equal(await stage.evaluate("document.querySelector('[data-lingguang-empty] strong').textContent"), "还没有灵光");
+  assert.ok(await stage.evaluate("!!document.querySelector('.mw-empty__mark use[href*=idea]')"));
+  assert.equal(await stage.evaluate("document.querySelector('[data-lingguang-dispatch]').textContent"), "复制内容");
+  assert.ok(await stage.evaluate("!!document.querySelector('dialog[data-lingguang-confirm]') && !!document.querySelector('[data-lingguang-brainstorm]')"));
+  const create = ".mw-stage-tree .tree-create[data-lingguang-capture]";
+  await stage.click(create);
+  await stage.waitFor("document.querySelector('[data-lingguang-body]').checkVisibility()");
+  assert.equal(await stage.evaluate("document.querySelector('[data-lingguang-todo][data-context-intake=todo]').textContent"), pageText("zh", "lingguang")("lingguang.convert.todo"));
+  const text = "Light on the sill <b>today</b>";
+  await stage.click("[data-lingguang-body]");
+  await stage.frameCommand("Input.insertText", { text });
+  await stage.waitFor("document.querySelector('[data-lingguang-save-status]').dataset.mwState === 'saved'");
+  await open("en");
+  await browser.click(`[data-side-tool="plugin:${id}/side"]`);
+  await side.waitFor("document.querySelector('[data-lingguang-id]')?.checkVisibility()");
+  assert.equal(await side.evaluate(`document.querySelector('${create}').textContent.trim()`), pageText("en", "lingguang")("lingguang.action.capture"));
+  await side.click("[data-lingguang-id]");
+  await side.waitFor(`document.querySelector('[data-lingguang-body]').value === ${JSON.stringify(text)}`);
+  // Nothing in the bar runs past a side pane, and what is folded into its menu is reached with the keyboard.
+  assert.deepEqual(await side.evaluate("[...document.querySelectorAll('.plugin-stage-detail-bar > *')].filter(part => part.checkVisibility()).filter(part => { const r = part.getBoundingClientRect(); return r.left < 0 || r.right > innerWidth; }).map(part => part.className)"), []);
+  await side.evaluate("document.querySelector('[data-lingguang-keep-group] summary').focus()", undefined, "person");
+  const press = async (key: string, code: number, text?: string) => { for (const type of ["keyDown", "keyUp"]) await command("Input.dispatchKeyEvent", { type, key, code: key, windowsVirtualKeyCode: code, ...(type === "keyDown" && text ? { text } : {}) }, sessionId); };
+  await press("Enter", 13, "\r");
+  await side.waitFor("document.querySelector('[data-lingguang-keep-group]').open");
+  for (let count = 0; count < 10 && !await side.evaluate("document.activeElement.matches('[data-lingguang-todo]')"); count++) await press("Tab", 9);
+  assert.equal(await side.evaluate("(el => { const r = el.getBoundingClientRect(); return el.matches('[data-lingguang-todo]') && r.left >= 0 && r.right <= innerWidth; })(document.activeElement)"), true);
+  await side.click("[data-lingguang-back]");
+  await side.waitFor("document.querySelector('[data-lingguang-id]').checkVisibility()");
+});
+
+test("91B-3 Lingguang: several sparks are picked in the list, a failed save is retried in place, and text and brainstorm are two views of one spark with nothing over what is being written", { timeout: 100_000 }, async t => {
+  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["lingguang"] });
+  assert.ok(browser);
+  const { navigate, command, sessionId, projectId, origin } = browser;
+  const { click, evaluate, frameCommand, waitFor } = await pluginFrameBrowser(t, browser, id);
+  const text = pageText("en", "lingguang");
+  const open = () => navigate(() => command("Page.navigate", { url: `${origin}/locale?lang=en&next=${encodeURIComponent(`/projects/${projectId}/?openPlugin=${id}`)}` }, sessionId));
+  const api = async (path: string, body?: unknown) => evaluate<any>(`(async () => (await fetch(${JSON.stringify(`/projects/${projectId}/api/plugins/${id}${path}`)}, { method: ${JSON.stringify(body ? "POST" : "GET")}, headers: molisWorkControlHeaders()${body ? `, body: ${JSON.stringify(JSON.stringify(body))}` : ""} })).json())()`);
+  const seen = (selector: string) => `document.querySelector(${JSON.stringify(selector)}).checkVisibility()`;
+  const left = (selector: string) => evaluate<number>(`document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect().left`);
+  const row = (spark: { id: string }) => `[data-lingguang-id="${spark.id}"]`;
+  await browser.setViewport(1440, 900);
+  await open();
+  await waitFor(seen("[data-lingguang-empty]"));
+  const { spark: lamp } = await api("/sparks", { title: "The lamp", body: "It had just come on." });
+  const { spark: untitled } = await api("/sparks", { title: "", body: "Customers ask whether they can stop worrying" });
+  await open();
+  await waitFor(`document.querySelector('${row(lamp)}')?.checkVisibility()`);
+  assert.equal(await evaluate(`document.querySelector('${row(untitled)} [data-lingguang-snippet]').textContent`), "", "a spark named after its own line is not said to have no body");
+
+  // Picked together, they are talked about together, and nothing on the bar acts on a spark that is not open.
+  const pick = (spark: { id: string }) => evaluate(`document.querySelector('${row(spark)}').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, metaKey: true }))`);
+  await pick(lamp); await pick(untitled);
+  await waitFor(seen("[data-lingguang-selection]"));
+  assert.equal(await evaluate("document.querySelector('[data-selection-count]').textContent"), text("lingguang.list.selected", { count: 2 }));
+  // P2-4: Escape on the selection bar and clicking [data-selection-clear] both clear picks and return keyboard focus to the first picked row.
+  const press = async (key: string, code: number) => {
+    for (const type of ["keyDown", "keyUp"]) await command("Input.dispatchKeyEvent", { type, key, code: key, windowsVirtualKeyCode: code }, sessionId);
+  };
+  const firstRowId = await evaluate<string>("document.querySelector('[data-lingguang-rows] [role=option]').getAttribute('data-lingguang-id')");
+  await evaluate("document.querySelector('[data-lingguang-brainstorm]').focus()", undefined, "person");
+  await waitFor("document.activeElement?.matches('[data-lingguang-brainstorm]')");
+  await press("Escape", 27);
+  await waitFor("!document.querySelector('[data-lingguang-selection]').checkVisibility()");
+  assert.equal(await evaluate("document.activeElement?.getAttribute('data-lingguang-id')"), firstRowId);
+  await pick(lamp);
+  await waitFor(seen("[data-lingguang-selection]"));
+  await click("[data-lingguang-selection] [data-selection-clear]");
+  await waitFor("!document.querySelector('[data-lingguang-selection]').checkVisibility()");
+  assert.equal(await evaluate("document.activeElement?.getAttribute('data-lingguang-id')"), lamp.id);
+
+  await pick(lamp); await pick(untitled);
+  await waitFor(seen("[data-lingguang-selection]"));
+  await click("[data-lingguang-brainstorm]");
+  await waitFor(seen("[data-lingguang-chat-input]"));
+  assert.equal(await evaluate("document.querySelectorAll('[data-lingguang-context] article').length"), 2);
+  assert.deepEqual(await evaluate("[...document.querySelectorAll('[data-lingguang-one]')].map(part => part.checkVisibility())"), [false, false, false, false]);
+  await click("[data-lingguang-back]");
+
+  // A save that failed says so beside the title and goes again from there; the words stay in the field.
+  await waitFor(`document.querySelector('${row(lamp)}')?.checkVisibility()`);
+  await click(row(lamp));
+  await waitFor(seen("[data-lingguang-body]"));
+  await evaluate(`(() => { const original = window.molisWorkRequest; window.failSaves = true;
+    window.molisWorkRequest = Object.assign(async (url, init) => {
+      if (window.failSaves && init?.method === 'POST' && new URL(url, 'http://plugin.invalid').pathname.endsWith(${JSON.stringify("/sparks/" + lamp.id)})) throw Object.assign(new Error('fixture save failed'), { code: 'actions.unavailable', status: 503, recovery: 'retry' });
+      return original(url, init);
+    }, original, { stream: (url, init) => new Promise((resolve, reject) => { window.sent = init.body.body; init.signal.addEventListener('abort', () => reject(new DOMException('stopped', 'AbortError'))); }) }); })()`);
+  await click("[data-lingguang-body]");
+  await evaluate("(body => body.setSelectionRange(body.value.length, body.value.length))(document.querySelector('[data-lingguang-body]'))");
+  await frameCommand("Input.insertText", { text: " The street was still blue." });
+  await waitFor("document.querySelector('[data-lingguang-save-status]').dataset.mwState === 'failed'");
+  const written = "It had just come on. The street was still blue.";
+  assert.equal(await evaluate("document.querySelector('[data-lingguang-body]').value"), written);
+  await evaluate("window.failSaves = false");
+  await click("[data-lingguang-save-status] [data-save-retry]");
+  await waitFor("document.querySelector('[data-lingguang-save-status]').dataset.mwState !== 'failed'");
+  await waitFor(`(async () => (await (await fetch(${JSON.stringify(`/projects/${projectId}/api/plugins/${id}/sparks/${lamp.id}`)}, { headers: molisWorkControlHeaders() })).json()).spark.body === ${JSON.stringify(written)})()`);
+  await waitFor("!document.querySelector('[data-lingguang-note]').checkVisibility()");
+
+  // The text and the talk stand on one edge, and what is half written survives looking at the other.
+  const edge = await left("[data-lingguang-title]") + 12;
+  await click("[data-lingguang-brainstorm-current]");
+  await waitFor(seen("[data-lingguang-chat-input]"));
+  assert.ok(Math.abs(await left("[data-lingguang-chat-input]") - edge) <= 1.5);
+  await frameCommand("Input.insertText", { text: "Which moment to keep?" });
+  await click("[data-lingguang-text]");
+  await waitFor(seen("[data-lingguang-body]"));
+  await click("[data-lingguang-brainstorm-current]");
+  await waitFor(seen("[data-lingguang-chat-input]"));
+  const input = "document.querySelector('[data-lingguang-chat-input]').value";
+  assert.equal(await evaluate(input), "Which moment to keep?");
+
+  // Sent: the words stand in the talk as the person's own, and Stop takes Send's place. Stopped: they are back in the box.
+  const send = "[data-lingguang-chat] [type=submit]", stop = "[data-lingguang-chat-stop]", mine = "[data-lingguang-messages] [data-role=user]";
+  await click(send);
+  await waitFor("window.sent === 'Which moment to keep?'");
+  assert.deepEqual(await evaluate(`[document.querySelector('${mine} strong').textContent, document.querySelector('${mine} p').textContent, ${input}, ${seen(send)}, ${seen(stop)}]`),
+    [text("lingguang.handover.me"), "Which moment to keep?", "", false, true]);
+  await click(stop);
+  await waitFor(seen("[data-lingguang-note]"));
+  assert.deepEqual(await evaluate(`[document.querySelector('[data-lingguang-note]').textContent, ${input}, document.querySelector('[data-lingguang-messages]').children.length]`),
+    [text("lingguang.chat.stopped"), "Which moment to keep?", 0]);
+  // The word about it lies under the line, not over it.
+  const clear = `(() => { const send = document.querySelector('${send}'), r = send.getBoundingClientRect(), note = document.querySelector('[data-lingguang-note]').getBoundingClientRect();
+    return [send.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)), note.top >= r.bottom, note.bottom <= innerHeight, document.documentElement.scrollWidth <= innerWidth]; })()`;
+  assert.deepEqual(await evaluate(clear), [true, true, true, true]);
+  await browser.setViewport(390, 844);
+  assert.deepEqual(await evaluate(clear), [true, true, true, true]);
+});

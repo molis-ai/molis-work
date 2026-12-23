@@ -113,17 +113,17 @@ test("PA-11 (slice): a coordinator's yielded child reports the step it was hande
   };
   const literal = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   try {
-    const out = await adapter.createSession({ ...owner, project_id: "other", directory, title: "隔壁" });
+    const out = await adapter.createSession({ ...owner, project_id: "other", title: "隔壁" });
     const outsidePlan = planOf("c.ts");
     const outRound = await host.start("prologue", { ...owner, project_id: "other", session: out, directory, role_id: "builder", task: "OTHER_TASK 改 c.ts",
       execution_plan: outsidePlan, text_materials: [materialOf(outsidePlan)] } as never, authority);
     assert.equal((await ended(outRound.ref)).phase, "completed");
     const neighbourPlan = planOf("d.ts");
-    const neighbour = await adapter.createSession({ ...owner, directory, title: "同项目" });
+    const neighbour = await adapter.createSession({ ...owner, title: "同项目" });
     const peerRound = await host.start("prologue", { ...owner, session: neighbour, directory, role_id: "builder", task: "PEER_TASK 改 d.ts",
       execution_plan: neighbourPlan, text_materials: [materialOf(neighbourPlan)] } as never, authority);
     const peerBefore = (await ended(peerRound.ref)).step_board;
-    const session = await adapter.createSession({ ...owner, directory, title: "协作" });
+    const session = await adapter.createSession({ ...owner, title: "协作" });
     const first = await host.start("prologue", { ...owner, session, directory, role_id: "coordinator", task: "COORD_TASK 派一个子任务读 README，等它读完。" } as never, authority);
     assert.equal((await ended(first.ref)).phase, "completed");
     assert.match(outsideRead, new RegExp(`TASKBOARD_ACCESS_DENIED: This session may not read task board ${literal(other.board)}`), outsideRead);
@@ -175,7 +175,7 @@ test("PA-09: 协作 started with a confirmed plan is not refused; its session ho
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
   const host = new AgentHost({ prompts: declaredPrompts, reviews: queue }); host.register(adapter);
   try {
-    const session = await adapter.createSession({ ...owner, directory, title: "协作" });
+    const session = await adapter.createSession({ ...owner, title: "协作" });
     const started = await host.start("prologue", { ...owner, session, directory, role_id: "coordinator", task: "按计划执行。",
       execution_plan: plan, text_materials: [materialOf(plan)] } as never, { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root] });
     let done: AgentRunView;
@@ -190,8 +190,8 @@ test("PA-09: 协作 started with a confirmed plan is not refused; its session ho
     const nodes = done.step_board!.nodes;
     assert.deepEqual(nodes.map(node => [node.id, node.state, node.owner?.kind]), [["step-1", "succeeded", "session"], ["step-2", "succeeded", "session"]]);
     assert.deepEqual(nodes.map(node => node.reports.map(entry => [entry.by, entry.note])), [
-      [[{ kind: "session", label: "本会话" }, "开始改 a"], [{ kind: "session", label: "本会话" }, "a 的测试通过"]],
-      [[{ kind: "session", label: "本会话" }, "开始改 b"], [{ kind: "session", label: "本会话" }, "b 的测试通过"]],
+      [[{ kind: "session", label: "This session" }, "开始改 a"], [{ kind: "session", label: "This session" }, "a 的测试通过"]],
+      [[{ kind: "session", label: "This session" }, "开始改 b"], [{ kind: "session", label: "This session" }, "b 的测试通过"]],
     ]);
   } finally { await adapter.close(); await rm(root, { recursive: true, force: true }); }
 });

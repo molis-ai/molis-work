@@ -7,6 +7,7 @@ import { join } from "node:path";
 import * as contractsActions from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginRouteRequest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ActionError, bindOwnerPluginAction, bindPluginActionRoute, defineErrorCodes, projectRouteFields, type ActionDefinition } from "@molis-ai/molis-work-plugin-sdk";
+import { platformErrorRecovery } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { PluginRuntime, SqlitePluginPrivateStorage } from "@molis-ai/molis-work-plugin-runtime";
@@ -118,15 +119,21 @@ test("a route answers a failed action with the status of its kind and one body",
     ["actions.missing", 404], ["actions.subject_changed", 409], ["actions.conflict", 409],
     ["actions.connection_required", 503], ["actions.unredeemed", 503], ["actions.plugin_unavailable", 503],
     ["actions.input_invalid", 400], ["actions.input_too_large", 413],
-  ] as const) assert.deepEqual(await answer(new ActionError(code, "原因")), { status, body: { error: "原因", code } }, code);
+  ] as const) {
+    // A code whose meaning implies the person's next step carries it (`platformErrorRecovery`).
+    const recovery = platformErrorRecovery(code);
+    assert.deepEqual(await answer(new ActionError(code, "原因", { text_key: "" })), { status, body: { error: "原因", code, ...(recovery ? { recovery } : {}) } }, code);
+  }
   // An owner's own code answers by the kind its declaration gave it, and its details reach the body.
-  assert.deepEqual(await answer(exampleErrors.gone("找不到")), { status: 404, body: { error: "找不到", code: "example.gone" } });
-  assert.deepEqual(await answer(exampleErrors.too_big("太大")), { status: 413, body: { error: "太大", code: "example.too_big" } });
-  assert.deepEqual(await answer(exampleErrors.stale("已变化", { current_version: 3 })), { status: 409, body: { error: "已变化", code: "example.stale", details: { current_version: 3 } } });
+  assert.deepEqual(await answer(exampleErrors.gone("找不到", { key: "" })), { status: 404, body: { error: "找不到", code: "example.gone" } });
+  assert.deepEqual(await answer(exampleErrors.too_big("太大", { key: "" })), { status: 413, body: { error: "太大", code: "example.too_big" } });
+  assert.deepEqual(await answer(exampleErrors.stale("已变化", { key: "" }, { current_version: 3 })), { status: 409, body: { error: "已变化", code: "example.stale", details: { current_version: 3 } } });
   // Another realm's ActionError (a Runtime bundle holds its own copy of the class) is read by shape.
   assert.deepEqual(await answer(Object.assign(new Error("别处的"), { code: "actions.forbidden" })), { status: 403, body: { error: "别处的", code: "actions.forbidden" } });
   // Ruling A6 / C-02: any failure without a domain code hides raw Error.message behind common.error.internal.
-  const generic = { status: 500, body: { error: "能力执行失败", code: "actions.execution_failed", text_key: "common.error.internal" } };
+  const { error } = (await answer(null)).body as { error: string };
+  assert.match(error, /^Action .*fail[a-z]*$/i);
+  const generic = { status: 500, body: { error, code: "actions.execution_failed", text_key: "common.error.internal" } };
   assert.deepEqual(await answer(new Error("boom")), generic);
   assert.deepEqual(await answer("not an error"), generic);
   assert.deepEqual(await answer(new Error("能力执行失败")), generic);
@@ -134,31 +141,40 @@ test("a route answers a failed action with the status of its kind and one body",
 
 test("a route refuses a caller that is not the plugin's owner, and one without a Host action client, with coded bodies", async () => {
   const binding = (context: PluginStartContext) => bindPluginActionRoute(context, routeAction, request => request.body as { value: number });
-  assert.deepEqual(await binding(failingContext(new Error("never reached"))).handle(routeRequest({ value: 1 }, "intruder")),
-    { status: 403, body: { error: "调用者与当前插件入口不一致", code: "actions.forbidden" } });
-  assert.deepEqual(await binding(failingContext(new Error("never reached"), { actions: false })).handle(routeRequest({ value: 1 })),
-    { status: 503, body: { error: "宿主未提供系统动作调用入口", code: "actions.unredeemed" } });
+  const denied = await binding(failingContext(new Error("never reached"))).handle(routeRequest({ value: 1 }, "intruder"));
+  assertRouteRefusal(denied, 403, "actions.forbidden", "common.error.forbidden", /actor.*owner/i);
+  const missing = await binding(failingContext(new Error("never reached"), { actions: false })).handle(routeRequest({ value: 1 }));
+  assertRouteRefusal(missing, 503, "actions.unredeemed", "common.error.unavailable", /action service/i);
 });
 
-test("a route whose request mapper rejects the request answers 400 actions.input_invalid with the mapper's sentence", async () => {
+function assertRouteRefusal(answer: { status: number; body?: unknown }, status: number, code: string, text_key: string, diagnostic: RegExp) {
+  const { error } = answer.body as { error: string };
+  assert.match(error, diagnostic);
+  assert.doesNotMatch(error, /\p{Script=Han}/u);
+  assert.deepEqual(answer, { status, body: { error, code, text_key } });
+}
+
+test("a route whose request mapper rejects the request answers 400 actions.input_invalid without exposing the mapper's sentence", async () => {
   const route = bindPluginActionRoute(failingContext(new Error("never reached")), routeAction, request => {
     if (typeof request.body !== "object" || request.body === null) throw new SyntaxError("请求内容不是对象");
     return request.body as { value: number };
   });
-  assert.deepEqual(await route.handle(routeRequest("not an object")), { status: 400, body: { error: "请求内容不是对象", code: "actions.input_invalid" } });
+  assertRouteRefusal(await route.handle(routeRequest("not an object")), 400, "actions.input_invalid", "common.error.invalid", /input mapping/i);
   // A mapper that raises one of ours keeps its own code and kind.
-  const coded = bindPluginActionRoute(failingContext(new Error("never reached")), routeAction, () => { throw exampleErrors.gone("没有这一条"); });
+  const coded = bindPluginActionRoute(failingContext(new Error("never reached")), routeAction, () => { throw exampleErrors.gone("没有这一条", { key: "" }); });
   assert.deepEqual(await coded.handle(routeRequest({ value: 1 })), { status: 404, body: { error: "没有这一条", code: "example.gone" } });
 });
 
 test("a route's fields are an object or nothing: a list body is refused as the caller's mistake, never spread into numbered fields", async () => {
-  const route = bindPluginActionRoute(failingContext(new Error("never reached")), routeAction, request => projectRouteFields(request, "p", "项目不一致") as never);
+  const route = bindPluginActionRoute(failingContext(new Error("never reached")), routeAction, request => projectRouteFields(request, "p") as never);
   for (const body of [[{ value: 1 }], [], [["project_id", "p"]]]) {
     const answer = await route.handle(routeRequest(body));
     assert.equal(answer.status, 400, JSON.stringify(body));
-    assert.equal((answer.body as { code: string }).code, "actions.input_invalid", JSON.stringify(body));
+    assertRouteRefusal(answer, 400, "actions.input_invalid", "common.error.invalid", /list/i);
   }
   // An object of fields, or no body, still maps as before.
-  assert.deepEqual(projectRouteFields(routeRequest({ value: 1, project_id: "p" }), "p", "项目不一致"), { value: 1 });
-  assert.deepEqual(projectRouteFields(routeRequest(undefined), "p", "项目不一致"), {});
+  assert.deepEqual(projectRouteFields(routeRequest({ value: 1, project_id: "p" }), "p"), { value: 1 });
+  assert.deepEqual(projectRouteFields(routeRequest(undefined), "p"), {});
+  // Another project is refused in the SDK's shared words, whichever plugin's route it is.
+  assert.throws(() => projectRouteFields(routeRequest({ project_id: "q" }), "p"), { code: "actions.scope_mismatch", text_key: "common.error.project-mismatch" });
 });

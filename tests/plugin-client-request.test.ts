@@ -6,9 +6,9 @@ import ts from "typescript";
 
 // PG-056: a plugin's page code asks the Host only through the shared request helper (`molisWorkRequest`), which adds the
 // control token, the one-time key, no-store and the error shape.
-// RAC-556/557 statically scan .ts/.mts/.tsx (not .d.ts) under plugins/native/*/src, including template/string literals.
+// RAC-556/557 statically scan .[cm]?[jt]sx? (not .d.ts) under plugins/native/*/src, including template/string literals.
 // They recognize the named direct/property transport calls and literal text shapes below. This scan does not cover
-// .js/.mjs, plugins/official-integrations, fetch aliases (const f = fetch; f(url)), WebSocket or dynamic import().
+// plugins/official-integrations, fetch aliases (const f = fetch; f(url)), WebSocket or dynamic import().
 // It is a regression check for those shapes, not a security boundary for all network paths.
 // No plugin is bypassed: the old studio's own event stream went with it (113-5 K1).
 const TRANSPORT_IN_TEXT = /(?<![\w$.])fetch\(|\.fetch\(|XMLHttpRequest|EventSource|sendBeacon/u;
@@ -16,7 +16,7 @@ const TRANSPORT_IN_TEXT = /(?<![\w$.])fetch\(|\.fetch\(|XMLHttpRequest|EventSour
 const sources = (dir: string): string[] => readdirSync(dir).flatMap(name => {
   const path = join(dir, name);
   if (statSync(path).isDirectory()) return name === "node_modules" || name === "dist" ? [] : sources(path);
-  return /\.(m?ts|tsx)$/u.test(name) && !/\.d\.ts$/u.test(name) ? [path] : [];
+  return /\.[cm]?[jt]sx?$/u.test(name) && !/\.d\.ts$/u.test(name) ? [path] : [];
 });
 
 /** Direct transport calls in code, and in the text of programs the plugin serves to the page (template and string literals). */

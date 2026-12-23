@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { MolisWorkLocalHost, servicePermission } from "@molis-ai/molis-work-app-local-host";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
-import { ActionError, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionProvider, type ActionSceneBinding, type ActionSceneDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionProvider } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { PLUGIN_SCENES_PERMISSION, type PluginDefinition, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { type PluginDefinition, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { assertActionInput } from "@molis-ai/molis-work-kernel";
 import { ArtifactsModule, ProcessItemsModule, createPluginArtifactClient } from "@molis-ai/molis-work-module-artifacts";
 import { assertPluginActionCurrent, registerPluginOffHere } from "@molis-ai/molis-work-plugin-runtime";
@@ -384,7 +384,7 @@ test("PG110-11 S-15 S-18 a plugin's call to another provider's action answers to
     const abort = new AbortController(), reached = deferred(), release = deferred(), refusals = probe.state.refusals.length;
     let revoked = false;
     const caller: ActionCallContext = { ...person([READ], space.project_id), signal: abort.signal,
-      assert_authority_current: () => { if (revoked) throw new ActionError("actions.forbidden", "the person's call was revoked"); } };
+      assert_authority_current: () => { if (revoked) throw new ActionError("actions.forbidden", "the person's call was revoked", { text_key: "" }); } };
     probe.state.hold = { reached: reached.resolve, release: release.promise };
     const pending = client.invoke(caller, plugin.relay, { text: failure }).then(() => "stored", (error: unknown) => error);
     try {
@@ -463,7 +463,7 @@ test("PG110-16 S-15 S-18 a plugin's call to an action of its own answers to the 
     const abort = new AbortController(), reached = deferred(), release = deferred(), refusals = state.refusals.length;
     let revoked = false;
     const caller: ActionCallContext = { ...person([READ], space.project_id), signal: abort.signal,
-      assert_authority_current: () => { if (revoked) throw new ActionError("actions.forbidden", "the person's call was revoked"); } };
+      assert_authority_current: () => { if (revoked) throw new ActionError("actions.forbidden", "the person's call was revoked", { text_key: "" }); } };
     state.hold = { reached: reached.resolve, release: release.promise };
     const pending = client.invoke(caller, plugin.relay, { text: failure }).then(() => "stored", (error: unknown) => error);
     try {
@@ -495,18 +495,11 @@ test("PG110-17 S-15 plugin callbacks cannot acquire an upstream Host-issued call
   const accept: ActionDefinition<Record<string, never>, string | null> = { ...peek, capability_id: `${receiver.id}.accept`, operation: "command",
     action: { ...peek.action, title: "接受调用", kind: "operation", effect: "local_write", scheduling: "concurrent" } };
   const sender = callerPlugin("callersender", { [WRITE]: true });
-  const scene: ActionSceneDefinition = { scene_id: `${receiver.id}.scene`, version: 1, title: "身份场景", description: "检查各回调的身份视图", trigger: "manual",
-    scope: "project", subject_kinds: [], input_schema: { type: "object" }, result_schema: { type: "boolean" }, event_schema: { type: "object" },
-    permissions: [READ], configuration_permissions: [READ] };
-  const judge: ActionDefinition = { capability_id: "callers.identity.judge", operation: "command", action: { ...peek.action,
-    title: "身份判断", kind: "judgment", effect: "local_write", input_schema: scene.input_schema, output_schema: scene.result_schema } };
-  const binding: ActionSceneBinding = { binding_id: "identity", scene_id: scene.scene_id, scene_version: 1, project_id: null,
-    function: { capability_id: judge.capability_id, provider_id: "identity-judgment" }, enabled: true, title: "Identity", revision: "1" };
   const runtimeMemory: NonNullable<ActionCallContext["runtime_memory"]> = { plugin_id: sender.id, current_scene: "common",
     class_restrictions: { policy_version: 1, taxonomy_version: 1, personal: [],
       project: [{ selector: { consumer: "agent", current_scene: "common", kind: "convention" }, read: "off", form: "off" }] } };
   const originalPolicy = structuredClone(runtimeMemory), protectedCallbacks = new Set<string>();
-  let checkingPolicy = false, judgments = 0;
+  let checkingPolicy = false;
   const check = (name: string, caller: ActionCallContext) => {
     assert.equal(Object.hasOwn(caller, "host_plugin"), false, `${name}: no issued identity property reaches plugin code`);
     assert.equal(caller.host_plugin, undefined, `${name}: the upstream identity is unavailable`);
@@ -524,9 +517,8 @@ test("PG110-17 S-15 plugin callbacks cannot acquire an upstream Host-issued call
     if (checkingPolicy) protectedCallbacks.add(name);
     seen.add(name);
   };
-  let fail = false;
   const base = receiver.definition;
-  receiver.definition = { ...base, manifest: { ...base.manifest, actions: [accept], action_scenes: [scene] }, async start(context) {
+  receiver.definition = { ...base, manifest: { ...base.manifest, actions: [accept] }, async start(context) {
     await base.start(context);
     return { actions: [{ ...accept,
       availability: caller => { check("action availability", caller); return { available: true }; },
@@ -535,30 +527,10 @@ test("PG110-17 S-15 plugin callbacks cannot acquire an upstream Host-issued call
         context.services!.storage!.set("accepted", "yes");
         return context.services!.actions!.invoke(peek, {});
       },
-    }], action_scenes: [{ ...scene,
-      bindings: caller => { check("bindings", caller); return [binding]; },
-      targets: caller => { check("targets", caller); return [{ binding_id: binding.binding_id, title: binding.title, revision: "1" }]; },
-      prepare: (caller, event) => { check("prepare", caller); return { input: event }; },
-      availability: caller => { check("scene availability", caller); return { available: true }; },
-      configuration_availability: caller => { check("configuration availability", caller); return { available: true }; },
-      bind: async caller => { check("bind", caller); await caller.beforeEffect(); context.services!.storage!.set("bound", "yes"); },
-      consume: async caller => { check("consume", caller); await caller.beforeEffect(); return context.services!.actions!.invoke(peek, {}); },
-      failed: async (caller, _input, error) => { check("failed", caller); assert.match(String(error), /identity judgment failed/u); await caller.beforeEffect(); },
     }] };
   } };
-  const { host, probe, space, client } = await homeSetup(t, [sender, receiver]);
-  // The scene is the project's, so its binding is too.
-  Object.assign(binding, { project_id: space.project_id });
+  const { probe, space, client } = await homeSetup(t, [sender, receiver]);
   const original = await issuedCaller(probe, sender, space.project_id);
-  host.actionRegistry(space.reference).registerProvider({ provider: { provider_id: "identity-judgment", title: "Identity judgment", kind: "system" },
-    definitions: [judge], handlers: [{ ...judge, handle: caller => {
-      assert.equal(caller.host_plugin, original, "the Host retains the real upstream identity for authorization");
-      assert.equal(caller.runtime_memory, runtimeMemory, "the Host judgment retains the same original Run snapshot object");
-      assert.deepEqual(caller.runtime_memory, originalPolicy, "plugin callbacks cannot relax the Host judgment's policy");
-      judgments++;
-      if (fail) throw new Error("identity judgment failed");
-      return true;
-    } }] });
   assert.equal(await sender.actions(space.project_id).invoke(accept, {}), null, "A reaches B, and B reaches its declared Host query");
   assert.equal(receiver.context(space.project_id).services!.storage!.get("accepted"), "yes");
   assert.equal(probe.state.callers.at(-1)!.plugin_id, receiver.id, "B's SDK uses B's own issued identity");
@@ -566,22 +538,12 @@ test("PG110-17 S-15 plugin callbacks cannot acquire an upstream Host-issued call
   const selection = { assert_current: () => {} };
   const memorySession: NonNullable<ActionCallContext["memory_session"]> = { session: { runtime_id: "prologue", session_id: "host-only-session" },
     current_scene: "assistant", target: { kind: "assistant", id: "host-only-business", project_id: null }, beforeEffect: async () => {}, assertCurrent: () => {} };
-  const caller = callAs(original, [READ], { memory_session: memorySession, memory_context_selection: selection, runtime_memory: runtimeMemory, assert_memory_sources_current: sourceCheck }), scenes = host.sceneClient(space.reference);
+  const caller = callAs(original, [READ], { memory_session: memorySession, memory_context_selection: selection, runtime_memory: runtimeMemory, assert_memory_sources_current: sourceCheck });
   checkingPolicy = true;
   assert.equal(await client.invoke(caller, accept, {}), null, "the Host-bound caller traverses the actual plugin action boundary");
   assert.equal(caller.runtime_memory, runtimeMemory, "the plugin action cannot replace the original Host binding");
-  const offered = (await scenes.discoverScenes(caller)).find(value => value.definition.scene_id === scene.scene_id)!;
-  await scenes.targets(caller, undefined, { scene_id: scene.scene_id, scene_version: 1, provider_id: offered.provider.provider_id });
-  await scenes.bind(caller, binding, { provider_id: offered.provider.provider_id, expected_revision: "1" });
-  assert.equal(receiver.context(space.project_id).services!.storage!.get("bound"), "yes");
-  await scenes.runScene(caller, scene, binding.binding_id, {});
-  assert.equal(probe.state.callers.at(-1)!.plugin_id, receiver.id, "the scene's own SDK also uses B's identity");
-  fail = true;
-  assert.equal(await scenes.runScene(caller, scene, binding.binding_id, {}), undefined, "the failed consumer handles the judgment error");
-  assert.deepEqual([...seen].sort(), ["action", "action availability", "bindings", "targets", "prepare", "scene availability",
-    "configuration availability", "bind", "consume", "failed"].sort());
+  assert.deepEqual([...seen].sort(), ["action", "action availability"]);
   assert.deepEqual([...protectedCallbacks].sort(), [...seen].sort(), "every callback was exercised with the Host policy present upstream");
-  assert.equal(judgments, 2, "both successful and failed Host judgments retained their original policy");
   assert.deepEqual(caller.runtime_memory, originalPolicy);
   assert.equal(caller.memory_context_selection, selection, "callback edits cannot replace the original Run selection handle");
   assert.equal(caller.assert_memory_sources_current, sourceCheck);
@@ -650,7 +612,7 @@ test("113 P3 C-11 C-09 S-15 a plugin reaches another's action that sends out onl
   const holder = consumer("callerpulls", "required", ["feed:read", "feed:write", ...pulls]);
   const { host, space, client, probe } = await homeSetup(t, [bare, holder], ["feed"]);
   // The person holds what Feed's source and stage actions name (the pulls among them, and what a sync records), so each is in their directory.
-  const asPerson = person([...OWNER, ...pulls, "inbox:read", "evidence:read", "evidence:collect", "connections:use", "attention:write", "artifact:write"], space.project_id);
+  const asPerson = person([...OWNER, ...pulls, "inbox:read", "evidence:read", "evidence:collect", "connections:use", "attention:write", "artifact:write", "judgments:write"], space.project_id);
   const views = await client.discover(asPerson);
   const named = (id: string) => {
     const view = views.find(row => row.capability_id === id);
@@ -725,16 +687,28 @@ test("113 P3 C-09 S-15 a plugin the person turned model use off for reaches no o
   // 统筹 12-05 security review (not the user's words): every platform service an action names is asked of the calling plugin, an ordinary
   // local write too, so what the person turned off for it is not spent through another provider's action (was: only held services asked).
   const plugin = consumer("callermodeloff", "required");
-  const { host, space, client, probe } = await homeSetup(t, [plugin], ["images"]);
+  const { host, space, client, probe } = await homeSetup(t, [plugin], ["coding"]);
   const issued = await issuedCaller(probe, plugin, space.project_id);
-  const draft = (await client.discover(callAs(issued, []))).find(row => row.capability_id === "agent.draft-text");
-  assert.ok(draft, "agent.draft-text is in the plugin's directory");
+  const draft = (await client.discover(callAs(issued, []))).find(row => row.capability_id === "coding.drafts.write");
+  assert.ok(draft, "Coding's draft is in the plugin's directory");
   const reference = { capability_id: draft.capability_id, provider_id: draft.provider.provider_id };
   await host.permissions!.service.patchToggle({ principal: { kind: "human", entry: "workbench" }, project_id: space.project_id },
     { scope: { kind: "partition", partitionId: space.project_id }, subjectKey: pluginSubjectKey(plugin.id), capability: capability.service("model:invoke"), enabled: false });
-  // Refused at the action layer: the Host's handler, which would answer `prompts.not_found` before any model, never runs.
-  await assert.rejects(client.invoke(callAs(issued, []), reference, { purpose: "p", prompt: "summary", material: "m" }),
+  // Refused at the action layer: Coding's handler, which would answer `actions.model_required` in this Home, never runs.
+  await assert.rejects(client.invoke(callAs(issued, []), reference, { prompt: "coding.session-title", material: "m" }),
     (error: { code?: string }) => { assert.equal(error.code, "actions.plugin_permission", String(error.code)); return true; });
+});
+
+test("C-09 S-15 model use turned off for Coding stops its drafts and nothing else of it", async t => {
+  const { host, space, client } = await homeSetup(t, [consumer("codingmodeloff", "required")], ["coding"]);
+  const asPerson = person(["artifact:read", "storage:private", "model:invoke", "vcs:run"], space.project_id), directory = await client.discover(asPerson);
+  const named = (id: string) => { const row = directory.find(item => item.capability_id === id); assert.ok(row, id); return { capability_id: id, provider_id: row.provider.provider_id }; };
+  const draft = named("coding.drafts.write"), state = named("coding.state"), input = { prompt: "coding.session-title", material: "m" };
+  await assert.rejects(client.invoke(asPerson, draft, input), { code: "actions.model_required" }, "allowed, it reaches the model service, and this Home has no model");
+  await host.permissions!.service.patchToggle({ principal: { kind: "human", entry: "workbench" }, project_id: space.project_id },
+    { scope: { kind: "partition", partitionId: space.project_id }, subjectKey: pluginSubjectKey(builtinPluginUuid("coding")), capability: capability.service("model:invoke"), enabled: false });
+  await assert.rejects(client.invoke(asPerson, draft, input), { code: "actions.plugin_permission" });
+  assert.ok(await client.invoke(asPerson, state, {}), "the rest of Coding still answers");
 });
 
 /**
@@ -744,7 +718,7 @@ test("113 P3 C-09 S-15 a plugin the person turned model use off for reaches no o
 function relayPlugin(name: string, extra: readonly string[], act: (context: PluginStartContext, caller: ActionExecutionContext) => Promise<unknown>,
   manifest: Partial<PluginDefinition["manifest"]> = {}, metadata: Partial<ActionDefinition["action"]> = {}) {
   const base = consumer(name, "required", extra);
-  const relay: ActionDefinition<Record<string, never>, unknown> = { capability_id: `${base.id}.relay`, operation: "command",
+  const relay: ActionDefinition<Record<string, never>, unknown> = { capability_id: `${base.id}.relay`, operation: metadata.kind === "query" ? "query" : "command",
     action: { title: "转交", description: "在自己的动作里再调别的提供方", kind: "operation", effect: "local_write", scope: "project", scheduling: "concurrent", audiences: ["user", "plugin"],
       permissions: [READ], subject_kinds: [], input_schema: { type: "object" }, output_schema: {}, ...metadata } };
   const definition: PluginDefinition = { ...base.definition, manifest: { ...base.definition.manifest, ...manifest, actions: [relay] }, async start(context) {
@@ -798,10 +772,10 @@ test("113 P3 C-09 C-11 S-15 a call a plugin hands on through its action director
   // that uses the model. The person turned model use off for B, so the call B hands on is refused before C runs, though the person may use it.
   let thought = 0;
   const thinker = relayPlugin("callerthinker", ["model:invoke"], async () => { thought++; return null; }, {},
-    { effect: "read", audiences: ["user", "workflow", "plugin"], permissions: [READ, "model:invoke"] });
+    { kind: "query", effect: "read", audiences: ["user", "workflow", "plugin"], permissions: [READ, "model:invoke"] });
   const relayer = relayPlugin("callerdelegate", ["actions:delegate"], async context => {
     const view = (await context.services!.actions!.directory!.discover()).find(row => row.capability_id === thinker.relay.capability_id);
-    if (!view) throw new ActionError("actions.dependency_missing", "the thinker is not in the directory");
+    if (!view) throw new ActionError("actions.dependency_missing", "the thinker is not in the directory", { text_key: "" });
     return context.services!.actions!.directory!.invoke({ capability_id: view.capability_id, provider_id: view.provider.provider_id }, {});
   });
   const { host, space, client } = await homeSetup(t, [thinker, relayer]);
@@ -864,81 +838,16 @@ test("113 P3 C-11 C-06 S-15 a plugin's own action run inside another plugin's ca
     "a caller holding vcs:run itself reaches Git through B's own action");
 });
 
-/**
- * B, a plugin of the project whose action `relay` (offered to people, workflows and plugins) runs B's own scene; the scene's judgment always
- * says yes and its consumer reads Git as B, keeping each outcome in `outcomes`. `serve` registers the judgment once the project is open.
- */
-function sceneGitReader(name: string) {
-  const outcomes: (string | null)[] = [];
-  const base = consumer(name, "required", ["vcs:run", PLUGIN_SCENES_PERMISSION]);
-  const scene: ActionSceneDefinition = { scene_id: `${base.id}.scene`, version: 1, title: "读仓库场景", description: "判断以后读 Git", trigger: "manual",
-    scope: "project", subject_kinds: [], input_schema: { type: "object" }, result_schema: { type: "boolean" }, event_schema: { type: "object" },
-    permissions: [READ], configuration_permissions: [READ] };
-  const judge: ActionDefinition = { capability_id: `${base.id}.judge`, operation: "command", action: { title: "场景判断", description: "总是答是",
-    kind: "judgment", effect: "local_write", scope: "project", scheduling: "concurrent", audiences: ["user", "workflow", "plugin"], permissions: [READ], subject_kinds: [],
-    input_schema: scene.input_schema, output_schema: scene.result_schema } };
-  const binding: ActionSceneBinding = { binding_id: "git-read", scene_id: scene.scene_id, scene_version: 1, project_id: null,
-    function: { capability_id: judge.capability_id, provider_id: `${base.id}-judgment` }, enabled: true, title: "Git read", revision: "1" };
-  const relay: ActionDefinition<Record<string, never>, unknown> = { capability_id: `${base.id}.relay`, operation: "command",
-    action: { title: "经场景读仓库", description: "运行自己的场景", kind: "operation", effect: "local_write", scope: "project", scheduling: "concurrent", audiences: ["user", "workflow", "plugin"],
-      permissions: [READ], subject_kinds: [], input_schema: { type: "object" }, output_schema: {} } };
-  const definition = { ...base.definition, manifest: { ...base.definition.manifest, actions: [relay], action_scenes: [scene] }, async start(context: PluginStartContext) {
-    await base.definition.start(context);
-    return { views: [], actions: [{ ...relay, handle: async () => { await context.services!.scenes!.runScene(scene, binding.binding_id, {}); return null; } }],
-      action_scenes: [{ ...scene, bindings: () => [binding], targets: () => [{ binding_id: binding.binding_id, title: binding.title, revision: "1" }],
-        prepare: (_caller: ActionCallContext, event: unknown) => ({ input: event }), bind: async () => {},
-        consume: async (caller: ActionExecutionContext) => { await caller.beforeEffect(); outcomes.push(await reached(context.services!.actions!.invoke(gitActions.state, {}))); return null; } }] };
-  } } as PluginDefinition;
-  const serve = (host: MolisWorkLocalHost, space: { project_id: string; reference: Parameters<MolisWorkLocalHost["actionRegistry"]>[0] }) => {
-    Object.assign(binding, { project_id: space.project_id });
-    host.actionRegistry(space.reference).registerProvider({ provider: { provider_id: binding.function.provider_id!, title: "Scene judgment", kind: "system" },
-      definitions: [judge], handlers: [{ ...judge, handle: () => true }] });
-  };
-  return { ...base, definition, relay, outcomes, serve };
-}
-
 /** A plugin whose action `relay` hands the call on through its action directory to the action `target` names. */
 const handingOn = (name: string, extra: readonly string[], target: () => string) => relayPlugin(name, ["actions:delegate", ...extra], async context => {
   const view = (await context.services!.actions!.directory!.discover()).find(row => row.capability_id === target());
-  if (!view) throw new ActionError("actions.dependency_missing", "the target is not in the directory");
+  if (!view) throw new ActionError("actions.dependency_missing", "the target is not in the directory", { text_key: "" });
   return context.services!.actions!.directory!.invoke({ capability_id: view.capability_id, provider_id: view.provider.provider_id }, {});
 });
 
 const turnOff = (host: MolisWorkLocalHost, project_id: string, pluginId: string, service: string) => host.permissions!.service.patchToggle(
   { principal: { kind: "human", entry: "workbench" }, project_id },
   { scope: { kind: "partition", partitionId: project_id }, subjectKey: pluginSubjectKey(pluginId), capability: capability.service(service), enabled: false });
-
-test("113 P3 C-11 C-06 S-15 a call handed on into a plugin's own scene keeps the plugin that handed it: the person → A's directory → B's action → B's scene reads Git as B; the person turned vcs:run off for A, refused, Git runs nothing", async t => {
-  // 统筹 12-05 security review, fifth round (not the user's words): B's scene call is made for the call A handed on, so the plugins that call came
-  // through stay with it (was: the scene named only B and A was dropped), and B's read of Git in its scene is asked of A too.
-  const b = sceneGitReader("callerscenerelay"), a = handingOn("callerscenehand", ["vcs:run"], () => b.relay.capability_id);
-  const { host, space, client } = await homeSetup(t, [b, a], ["git"]);
-  b.serve(host, space);
-  const asPerson = person([READ], space.project_id);
-  const view = (await client.discover(asPerson)).find(row => row.capability_id === a.relay.capability_id);
-  assert.ok(view, "A's relay is in the person's directory");
-  const reference = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
-  await client.invoke(asPerson, reference, {});
-  assert.notEqual(b.outcomes[0], "actions.plugin_permission", "left on for A, B's read of Git in its scene reaches Git");
-  await turnOff(host, space.project_id, a.id, "vcs:run");
-  await client.invoke(asPerson, reference, {});
-  assert.deepEqual(b.outcomes.slice(1), ["actions.plugin_permission"], "turned off for A, B's read of Git in its scene is refused before Git runs");
-});
-
-test("113 P3 C-11 C-06 S-15 a plugin calling as itself into another plugin's scene answers for what that scene's own step uses: A calls B's action, B's scene reads Git as B; A without vcs:run is refused, Git runs nothing", async t => {
-  // 统筹 12-05 option 1 (not the user's words): a plugin's own call and its whole outer chain need a held service's stored allow, so A, calling
-  // as itself, does not reach Git through B's scene without holding vcs:run.
-  const b = sceneGitReader("callersceneown"), bare = consumer("callersceneownbare", "required"), holder = consumer("callersceneownholder", "required", ["vcs:run"]);
-  const { host, space, client, probe } = await homeSetup(t, [b, bare, holder], ["git"]);
-  b.serve(host, space);
-  const view = (await client.discover(callAs(await issuedCaller(probe, holder, space.project_id), [READ]))).find(row => row.capability_id === b.relay.capability_id);
-  assert.ok(view, "B's relay is in the directory");
-  const reference = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
-  await client.invoke(callAs(await issuedCaller(probe, bare, space.project_id), [READ]), reference, {});
-  assert.deepEqual(b.outcomes, ["actions.plugin_permission"], "A without vcs:run: B's read of Git in its scene is refused before Git runs");
-  await client.invoke(callAs(await issuedCaller(probe, holder, space.project_id), [READ]), reference, {});
-  assert.notEqual(b.outcomes[1], "actions.plugin_permission", "a plugin holding vcs:run reaches Git through B's scene");
-});
 
 test("113 P3 C-11 S-15 a person's call a plugin only hands on asks that plugin only what the person turned off for it: A without vcs:run hands the person's Git read on and it reaches Git; turned off for A, refused", async t => {
   // 统筹 12-05 option 1 (not the user's words): handed on through A's directory, the call is the person's own and A spends nothing of its own,
@@ -974,8 +883,8 @@ test("113 P3 C-11 C-06 S-15 a plugin holding vcs:run does not lend it one call d
   // 统筹 12-05 security review (not the user's words): B holds vcs:run and offers an action that does not name it, whose handler calls Git's
   // repository read as B. A plugin calling that action without vcs:run of its own is refused when B's call reaches Git; one holding it passes.
   const relayer = consumer("callervcsrelay", "required", ["vcs:run"]), bare = consumer("callervcsbare", "required"), holder = consumer("callervcsholder", "required", ["vcs:run"]);
-  const relay: ActionDefinition<Record<string, never>, unknown> = { capability_id: `${relayer.id}.git-relay`, operation: "command",
-    action: { title: "转读仓库", description: "以自己的身份读 Git 仓库状态", kind: "operation", effect: "read", scope: "project", scheduling: "concurrent", audiences: ["user", "plugin"], permissions: [READ], subject_kinds: [],
+  const relay: ActionDefinition<Record<string, never>, unknown> = { capability_id: `${relayer.id}.git-relay`, operation: "query",
+    action: { title: "转读仓库", description: "以自己的身份读 Git 仓库状态", kind: "query", effect: "read", scope: "project", scheduling: "concurrent", audiences: ["user", "plugin"], permissions: [READ], subject_kinds: [],
       input_schema: { type: "object" }, output_schema: {} } };
   let reached = 0;
   const relaying = { ...relayer, definition: { ...relayer.definition, manifest: { ...relayer.definition.manifest, actions: [relay] }, async start(context: PluginStartContext) {
@@ -996,7 +905,7 @@ test("113 P3 C-11 C-06 S-15 a plugin holding vcs:run does not lend it one call d
 
 test("113 P 0a P3 PW-6 a billed action is offered to a same-space plugin at the action layer, and the platform service in its handler asks nothing more of the caller", async t => {
   const plugin = consumer("callerbilled", "required");
-  const { space, client, probe } = await homeSetup(t, [plugin], ["images"]);
+  const { space, client, probe } = await homeSetup(t, [plugin], ["images", "coding"]);
   const issued = await issuedCaller(probe, plugin, space.project_id);
   const asPerson = person(OWNER, space.project_id);
   const views = await client.discover(callAs(issued, []));
@@ -1010,8 +919,7 @@ test("113 P 0a P3 PW-6 a billed action is offered to a same-space plugin at the 
   await assert.rejects(client.invoke(callAs(issued, []), named("images.jobs.start"), { request_id: "r1", connection_id: "c1", prompt: "a cat" }),
     (error: { code?: string }) => { assert.equal(error.code, "actions.connection_required", String(error.code)); return true; });
   assert.deepEqual(await client.invoke(asPerson, named("images.jobs.list"), {}), { items: [], next_cursor: null }, "no job was started");
-  // The gateway lets it through to the Host's handler, which asks no `model:invoke` of its caller: it runs, and stops at the purpose this test
-  // made up (no Agent definition serves it), before any model is called.
-  await assert.rejects(client.invoke(callAs(issued, []), named("agent.draft-text"), { purpose: "p", prompt: "summary", material: "m" }),
-    (error: { code?: string }) => { assert.equal(error.code, "prompts.not_found", String(error.code)); return true; });
+  // The gateway lets it through to Coding's handler, which asks no `model:invoke` of its caller: it runs, and stops for want of a model.
+  await assert.rejects(client.invoke(callAs(issued, []), named("coding.drafts.write"), { prompt: "coding.session-title", material: "m" }),
+    (error: { code?: string }) => { assert.equal(error.code, "actions.model_required", String(error.code)); return true; });
 });

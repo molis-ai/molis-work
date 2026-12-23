@@ -1,6 +1,7 @@
+import { readFileSync } from "node:fs";
 export { STYLES } from "./styles/base.js";
-export { MORE_STYLES } from "./styles/workbench.js";
-export { RESPONSIVE_STYLES } from "./styles/responsive.js";
+export { MORE_STYLES } from "./styles/base.js";
+export { RESPONSIVE_STYLES } from "./styles/base.js";
 export { ONBOARDING_DISMISS_CLIENT_SCRIPT } from "./scripts/control.js";
 export {
   PROJECT_GUIDANCE_SETTINGS_STYLES,
@@ -8,38 +9,29 @@ export {
   SETTINGS_IA_NAV_STYLES,
 } from "./styles/settings.js";
 export {
-  PROJECT_GUIDANCE_CLIENT_SCRIPT,
   SETTINGS_CLIENT_SCRIPT,
-  PLUGIN_SETTINGS_EDITOR,
-  SETTINGS_PLUGIN_ENABLE_CLIENT_SCRIPT,
   SETTINGS_PLUGIN_FRAME_CLIENT_SCRIPT,
   RUNTIME_PLAN_CLIENT_SCRIPT,
 } from "./scripts/settings.js";
-export { WEB_SERVICE_SETTINGS_SCRIPT } from "./scripts/settings-web-service.js";
+export { WEB_SERVICE_SETTINGS_SCRIPT } from "./scripts/settings-bundles.js";
 
-import { CLIENT_BOOTSTRAP_SCRIPT } from "./scripts/client/bootstrap.js";
-import { CLIENT_DOCUMENTS_STATE_SCRIPT } from "./scripts/client/documents-state.js";
-import { CLIENT_EDITING_GRAPH_SCRIPT } from "./scripts/client/editing-graph.js";
-import { CLIENT_EVENTS_ACCESSIBILITY_SCRIPT } from "./scripts/client/events-accessibility.js";
-import { CLIENT_EVENTS_PRIMARY_SCRIPT } from "./scripts/client/events-primary.js";
-import { CLIENT_EVENTS_SECONDARY_SCRIPT } from "./scripts/client/events-secondary.js";
-import { CLIENT_INITIALIZATION_SCRIPT } from "./scripts/client/initialization.js";
-import { CLIENT_NAVIGATION_SURFACES_SCRIPT } from "./scripts/client/navigation-surfaces.js";
-import { CLIENT_REFRESH_DECISIONS_SCRIPT } from "./scripts/client/refresh-decisions.js";
-import { SETTINGS_RETURN_CLIENT_SCRIPT } from "./scripts/client/settings-return.js";
+import { CONTEXT_TOOLBAR_CLIENT_SCRIPT, FILE_PREVIEW_CLIENT_SCRIPT, INPUT_RECEIPTS_CLIENT_SCRIPT, INTERACTION_CLIENT_SCRIPT_TYPED_DATES } from "@molis-ai/molis-work-design-system";
+import { FRAME_VISIBILITY_RELAY_SCRIPT, UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT } from "@molis-ai/molis-work-ui-host";
+import { deferredSurfaceClients } from "./plugin-workbench.js";
+import { CONNECTORS_SETTINGS_CLIENT_SCRIPT } from "./scripts/settings-bundles.js";
 
-/** Stable concatenation order preserves the existing browser program byte for byte. */
-export const CLIENT_SCRIPT = [
-  "\n",
-  SETTINGS_RETURN_CLIENT_SCRIPT,
-  "\n",
-  CLIENT_BOOTSTRAP_SCRIPT,
-  CLIENT_NAVIGATION_SURFACES_SCRIPT,
-  CLIENT_EDITING_GRAPH_SCRIPT,
-  CLIENT_DOCUMENTS_STATE_SCRIPT,
-  CLIENT_REFRESH_DECISIONS_SCRIPT,
-  CLIENT_EVENTS_PRIMARY_SCRIPT,
-  CLIENT_EVENTS_SECONDARY_SCRIPT,
-  CLIENT_EVENTS_ACCESSIBILITY_SCRIPT,
-  CLIENT_INITIALIZATION_SCRIPT,
-].join("");
+const shell = readFileSync(new URL("./shell-client.js", import.meta.url), "utf8").trim();
+const packs = deferredSurfaceClients().map(({ id, plugin_id, bundle }) => ({ id, plugin_id, bundle }));
+
+/** Only the host catalog and other packages' browser factories need to cross the build boundary. */
+export const CLIENT_SCRIPT = `
+;${shell}({
+  mountPluginClient: (${UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT})(),
+  relay() { ${FRAME_VISIBILITY_RELAY_SCRIPT} },
+  renderFilePreview: (() => { ${FILE_PREVIEW_CLIENT_SCRIPT} return renderFilePreview; })(),
+  interaction: (${INTERACTION_CLIENT_SCRIPT_TYPED_DATES}), receipts: (${INPUT_RECEIPTS_CLIENT_SCRIPT}),
+  toolbar: (${CONTEXT_TOOLBAR_CLIENT_SCRIPT}),
+  connectors() { ${CONNECTORS_SETTINGS_CLIENT_SCRIPT} },
+  packs: ${JSON.stringify(packs)}
+});
+`;

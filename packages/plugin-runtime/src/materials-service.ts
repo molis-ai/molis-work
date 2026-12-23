@@ -1,3 +1,4 @@
+import { platformRefusal } from "./lifecycle.js";
 import { ActionError, defineErrorCodes, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { MaterialSourceContent, PluginLocalPageRequest, PluginManifest, PluginMaterialDocumentsRequest, PluginMaterialRequest, PluginMaterialSourceRequest, PluginMaterialsClient, PluginOriginalContent, PluginOriginalRangeContent, PluginOriginalRangeRequest, PluginOriginalRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ConversationAttachment, ConversationAttachmentContent, ConversationAttachmentRequest, ConversationAttachmentUploadRequest, MaterialExtractorEntry, MaterialExtractorQuery, MaterialDocumentBatch, MaterialExtraction, MaterialSource, MaterialUpload } from "@molis-ai/molis-work-contracts/services/materials";
@@ -70,7 +71,7 @@ function allowedDomainList(value: unknown): readonly string[] | undefined {
   if (value === undefined) return undefined;
   if (!Array.isArray(value) || !value.length || new Set(value).size !== value.length
     || value.some(item => typeof item !== "string" || !/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]*$/.test(item))) {
-    throw errors.materials_domains_invalid("允许读取的域名必须是互不相同的有效小写域名列表");
+    throw errors.materials_domains_invalid("Allowed domains must be unique valid lowercase hostnames", { key: "common.error.invalid" });
   }
   return Object.freeze([...value as string[]]);
 }
@@ -78,7 +79,7 @@ function allowedDomainList(value: unknown): readonly string[] | undefined {
 /** A plugin's own record key: a short, printable name. The Host stores it as given, so its shape is settled here, once. */
 function originalRecordKey(value: unknown): string {
   if (typeof value !== "string" || !value || value.length > 200 || /[\u0000-\u001f\u007f]/u.test(value)) {
-    throw errors.materials_original_key_invalid("原始文件的记录键必须是 200 个字符以内的可见文字");
+    throw errors.materials_original_key_invalid("Invalid original file record key", { key: "common.error.invalid" });
   }
   return value;
 }
@@ -87,12 +88,12 @@ function originalRecordKey(value: unknown): string {
 export function createPluginMaterialsClient(manifest: Pick<PluginManifest, "plugin_uuid" | "permissions">, port: PluginMaterialsPort, gate: PluginMaterialsGate): PluginMaterialsClient {
   async function run<T>(permission: string, request: PluginMaterialRequest & Pick<PluginMaterialSourceRequest, "allowedDomains">, invoke: (options: PluginMaterialsDispatch, caller: ActionExecutionContext) => Promise<T>, writes = false): Promise<T> {
     const scope = currentPluginAction();
-    if (!scope || !inPluginInstance(scope, gate)) throw errors.materials_action_required("材料只能在本插件自己的动作里读取");
-    if (writes && pluginInvocationReadOnly(scope)) throw new ActionError("actions.forbidden", "只读查询不能写入或变更材料");
+    if (!scope || !inPluginInstance(scope, gate)) throw errors.materials_action_required("Materials require an action of this plugin", { key: "common.error.forbidden" });
+    if (writes && pluginInvocationReadOnly(scope)) throw new ActionError("actions.forbidden", "A read-only query cannot modify materials", { text_key: "common.error.forbidden" });
     const { definition, caller } = scope;
-    if (!definition.action.permissions.includes(permission)) throw errors.materials_permission_undeclared(`动作 ${definition.capability_id} 没有声明 ${permission}`);
-    if (definition.action.scheduling !== "concurrent") throw errors.materials_action_not_concurrent("读取材料的动作必须声明 scheduling: concurrent");
-    if (!caller.permissions.includes(permission)) throw new ActionError("actions.forbidden", "这次调用没有材料读取权限");
+    if (!definition.action.permissions.includes(permission)) throw errors.materials_permission_undeclared(`Action ${definition.capability_id} does not declare ${permission}`, { key: "common.error.forbidden" });
+    if (definition.action.scheduling !== "concurrent") throw errors.materials_action_not_concurrent("Reading materials requires a concurrent action", { key: "common.error.forbidden" });
+    if (!caller.permissions.includes(permission)) throw new ActionError("actions.forbidden", "Caller lacks access to materials", { text_key: "common.error.forbidden" });
     const allowedDomains = allowedDomainList(request.allowedDomains);
     // Use `scope.signal` (merged caller + activation/revocation signal, C-09), never raw `caller.signal`.
     const signal = AbortSignal.any([scope.signal, request.signal].filter(item => item !== undefined));
@@ -106,10 +107,10 @@ export function createPluginMaterialsClient(manifest: Pick<PluginManifest, "plug
     };
     const beforeEffect = async () => { current(); await caller.beforeEffect(); current(); };
     await beforeEffect();
-    const { limits, timeoutMs, textFormat, pdfMode, ocrLanguages } = request;
+    const { limits, startPage, timeoutMs, textFormat, pdfMode, ocrLanguages } = request;
     let result: T;
     try {
-      result = await invoke({ signal, beforeEffect, limits, timeoutMs, textFormat, pdfMode, ocrLanguages, ...(allowedDomains ? { allowedDomains } : {}) }, caller);
+      result = await invoke({ signal, beforeEffect, limits, startPage, timeoutMs, textFormat, pdfMode, ocrLanguages, ...(allowedDomains ? { allowedDomains } : {}) }, caller);
     } catch (error) {
       if (scope.signal?.aborted && !caller.signal?.aborted && !request.signal?.aborted) current();
       throw error;
@@ -139,9 +140,10 @@ export function createPluginMaterialsClient(manifest: Pick<PluginManifest, "plug
       gate.assertActive(); gate.requireGrant("materials:read");
       return languages;
     } } : {}),
-    // A conversation attachment is this installation's, in this project: the owner comes from the activation, never from an argument.
+    // A conversation attachment is this installation's, in this project: the owner comes from the activation, never from an argument. Only the
+    // file's name and bytes are taken from one: nothing else a plugin writes there, a place on disk least of all, reaches the Host.
     ...(port.attach ? { attach: (upload: MaterialUpload, request: ConversationAttachmentUploadRequest = {}) =>
-      run("materials:read", { signal: request.signal }, options => port.attach!(attachmentOwner(), upload, { ...options, expected_kind: request.expected_kind }), true) } : {}),
+      run("materials:read", { signal: request.signal }, options => port.attach!(attachmentOwner(), { file_name: upload?.file_name, data_base64: upload?.data_base64 }, { ...options, expected_kind: request.expected_kind }), true) } : {}),
     ...(port.readAttachment ? { readAttachment: (ref: MaterialRef, request: ConversationAttachmentRequest) =>
       run("materials:read", { signal: request?.signal }, options => port.readAttachment!(attachmentOwner(), ref, { as: request?.as === "image" ? "image" : "text" }, options)) } : {}),
     readSource: (url: string, request: PluginMaterialRequest & Pick<PluginMaterialSourceRequest, "allowedDomains"> = {}) =>
@@ -155,7 +157,7 @@ export function createPluginMaterialsClient(manifest: Pick<PluginManifest, "plug
         // itself (a dependency call, a timer, another installation's route) carries none, and no argument can supply one.
         const offered = caller.original_file;
         if (caller.audience !== "user" || !offered || offered.install_id !== gate.install_id) {
-          throw errors.materials_original_not_offered("这次操作没有经宿主入口交给本插件的原始文件");
+          throw platformRefusal(errors.materials_original_not_offered("No original file was offered to this plugin for the current operation", { key: "workbench.plugin-runtime.error.original-not-offered" }));
         }
         await port.claimOriginal!(key, offered.path, options);
       }, true);

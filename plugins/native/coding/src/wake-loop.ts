@@ -6,13 +6,14 @@
  * should not start on its own (specs/prologue-adoption §4.6.10).
  */
 import { setTimeout as rest } from "node:timers/promises";
-import { platformErrorKind } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, platformErrorKind, pluginMayNameTextKey } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginJobControl, PluginKeptJob, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { agentHostCapabilities as agent } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentHostCapabilities as agent, isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentCollaborationActions as collaboration } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { CodingSessionRecord } from "./store.js";
 import { codingActions, codingActionControl, codingJobWrite, type CodingBeforeWrite } from "./route-entry.js";
+import { readStart } from "./rounds.js";
 import { holdReason, isHeldWait, openWait, waitViewOf, wakeBodyOf, type CodingWaitView } from "./waits.js";
 
 type Capabilities = NonNullable<NonNullable<PluginStartContext["services"]>["actions"]>;
@@ -46,21 +47,20 @@ export function codingWakeLoop<Execution>(deps: CodingWakeDeps<Execution>) {
   const noteOf = (waitId: string) => {
     const raw = storage()?.get(noteKey(waitId));
     if (!raw) return undefined;
-    if (raw.startsWith("{")) {
-      try {
-        const parsed = JSON.parse(raw) as { key?: unknown; reason?: unknown };
-        if (parsed.key === "coding.wait.auto-start-failed" && typeof parsed.reason === "string") {
-          return tryUiText("coding.wait.auto-start-failed", { reason: parsed.reason }) ?? `自动开始没有成功：${parsed.reason}`;
-        }
-      } catch { /* plain text note */ }
-    }
-    return raw;
+    const failure = JSON.parse(raw) as Pick<ActionError, "code" | "text_key" | "text_args">;
+    // The Host's refusal of picks it could not read (its words are the Host's own) is said in Coding's words for it.
+    const unreadable = failure.code === "agent.material_unreadable" ? tryUiText("coding.material.recovery.title") : undefined;
+    const reason = unreadable ?? (failure.text_key && pluginMayNameTextKey(failure.text_key, "coding") ? tryUiText(failure.text_key, failure.text_args) : undefined)
+      ?? tryUiText("coding.server.answer-followup-unknown") ?? failure.code;
+    return tryUiText("coding.wait.auto-start-failed", { reason }) ?? reason;
   };
-  const hold = (waitId: string, note: string) => storage()!.set(noteKey(waitId), note);
-  const holdChecked = async (control: PluginJobControl, waitId: string, note: string): Promise<"held" | "refused"> => {
+  const holdChecked = async (control: PluginJobControl, waitId: string, failure: unknown): Promise<"held" | "refused"> => {
     try {
       await control.beforeEffect();
-      hold(waitId, note);
+      const note = failure instanceof ActionError
+        ? { code: failure.code, text_key: failure.text_key, text_args: failure.text_args }
+        : { code: "actions.execution_failed" };
+      storage()!.set(noteKey(waitId), JSON.stringify(note));
       return "held";
     } catch (error) {
       if (refused(error, control.signal)) return "refused";
@@ -70,7 +70,7 @@ export function codingWakeLoop<Execution>(deps: CodingWakeDeps<Execution>) {
   /** The round the person queued, kept here by the wait that starts it. */
   const queuedOf = (waitId: string) => { const saved = storage()?.get(`queued:${waitId}`); return saved ? JSON.parse(saved) as { body: Record<string, unknown> } : undefined; };
   const hostActions = () => {
-    if (!context.services?.actions) throw Object.assign(new Error("宿主未提供系统动作调用入口"), { code: "actions.unredeemed" });
+    if (!context.services?.actions) throw new ActionError("actions.unredeemed", "Action service is missing", { text_key: "common.error.unavailable" });
     return context.services.actions;
   };
   /** The project's open waits, by runtime session. */
@@ -88,45 +88,61 @@ export function codingWakeLoop<Execution>(deps: CodingWakeDeps<Execution>) {
    */
   const waitView = (view: CodingWaitView) => waitViewOf(view, noteOf(view.wait.wait_id) ?? holdReason(view));
   /** The round a wait goes on to, from the body of the round that waited, or the round the person queued. */
-  const wakeBody = (record: CodingSessionRecord, view: CodingWaitView, person = false) => {
+  const wakeBody = (view: CodingWaitView, person = false) => {
     if (view.wait.by === "app") return wakeBodyOf(view, {}, person, queuedOf(view.wait.wait_id));
-    const saved = storage()?.get(`last-start:${record.session_id}`);
-    return wakeBodyOf(view, saved ? JSON.parse(saved) as Record<string, unknown> : {}, person);
+    const { run_id } = view.wait;
+    return wakeBodyOf(view, run_id ? readStart(storage(), { session_id: view.session_id, run_id }) ?? {} : {}, person);
   };
   /**
    * A wait that is over: start the next round (it takes the continuation up), or leave it for the person with a note. The round
    * names no one: the Host starts it for the caller it bound (horizontal/agent-host), and the job's caller is the activation's.
    */
-  const takeUp = async (api: Capabilities, execution: Execution, runtimeId: string, view: CodingWaitView, control: PluginJobControl): Promise<"started" | "held" | "later" | "not-ours" | "refused"> => {
+  const takeUp = async (api: Capabilities, execution: Execution, runtimeId: string, view: CodingWaitView, control: PluginJobControl): Promise<"started" | "held" | "later" | "after-round" | "not-ours" | "refused"> => {
     const found = deps.records(execution).find(entry => entry.runtime_id === runtimeId && entry.runtime_session_id === view.session_id);
     if (!found) return "not-ours";
     if (isHeldWait(view)) return "held";
     if (deps.busy.has(found.session_id)) return "later";
+    // The person is talking to it meanwhile: what came back is taken up once that round is over (`roundOver`).
+    if (view.wait.background_subtasks) {
+      const [status] = await hostActions().invoke(agent.readSessionStatuses, [runtimeId, [view.session_id]]);
+      if (status && !("error" in status) && status.latest_phase && !isTerminalOrReconcilingAgentPhase(status.latest_phase)) return "after-round";
+      if (deps.busy.has(found.session_id)) return "later";
+    }
     deps.busy.add(found.session_id);
     try {
-      await deps.startRound(deps.record(execution, found.session_id), wakeBody(found, view), api, execution, codingJobWrite(control));
+      await deps.startRound(deps.record(execution, found.session_id), wakeBody(view), api, execution, codingJobWrite(control));
       storage()?.delete(`queued:${view.wait.wait_id}`);
       storage()?.delete(noteKey(view.wait.wait_id));
       return "started";
     } catch (error) {
       const code = (error as { code?: unknown } | undefined)?.code;
-      const message = error instanceof Error ? error.message : String(error);
       // The round it waited in may still be closing: try again shortly rather than give up.
       if (code === "agent.session_busy" || code === "coding.session_busy") return "later";
-      if (refused(error, control.signal)) return "refused";
-      return holdChecked(control, view.wait.wait_id, JSON.stringify({ key: "coding.wait.auto-start-failed", reason: message }));
+      // Given up while this start was on its way: the person's own decision, so no note is kept of it.
+      if (code === "agent.queue_given_up" || refused(error, control.signal)) return "refused";
+      return holdChecked(control, view.wait.wait_id, error);
     } finally { deps.busy.delete(found.session_id); }
   };
   /** The Host's word that one of this installation's sessions may go on (`host.agent.continuation.ready@1`), by runtime. */
   const heard = new Map<string, Set<() => void>>();
   const hearNext = (runtimeId: string, signal: AbortSignal) => new Promise<void>(resolve => {
+    if (signal.aborted) { resolve(); return; }
     const listeners = heard.get(runtimeId) ?? new Set(); heard.set(runtimeId, listeners);
-    const done = () => { listeners.delete(done); signal.removeEventListener("abort", done); resolve(); };
+    const done = () => {
+      listeners.delete(done);
+      if (listeners.size === 0 && heard.get(runtimeId) === listeners) heard.delete(runtimeId);
+      signal.removeEventListener("abort", done);
+      resolve();
+    };
     listeners.add(done); signal.addEventListener("abort", done, { once: true });
   });
   /** Continuations ready to go on or held for the person, but for `held` (request keys), and the ones the runtime still claims. */
-  const readyOf = async (runtimeId: string, held: ReadonlySet<string>) => {
-    const views = (await hostActions().invoke(collaboration.read, { runtime_id: runtimeId })).sessions;
+  const readyOf = async (runtimeId: string, held: ReadonlySet<string>, control: PluginJobControl) => {
+    const views = (await hostActions().invoke(
+      collaboration.read,
+      { runtime_id: runtimeId },
+      { signal: control.signal, beforeEffect: control.beforeEffect, assert_authority_current: control.assert_authority_current },
+    )).sessions;
     return { claimed: new Set(views.flatMap(view => view.continuation?.state === "claimed" ? [view.continuation.request_key] : [])),
       ready: views.flatMap(view => view.continuation && ["eligible", "blocked", "needs-reconciliation"].includes(view.continuation.state) && !held.has(view.continuation.request_key) ? openWait(view) ?? [] : []) };
   };
@@ -150,8 +166,9 @@ export function codingWakeLoop<Execution>(deps: CodingWakeDeps<Execution>) {
       // Armed before the read, so a word that comes during it is not lost; one not heard yet is kept, never armed twice.
       const next = armed ??= hearNext(runtimeId, control.signal).finally(() => { armed = undefined; });
       let ready: CodingWaitView[], claimed: ReadonlySet<string>;
-      try { ({ ready, claimed } = await readyOf(runtimeId, held)); failures = 0; served = true; }
+      try { ({ ready, claimed } = await readyOf(runtimeId, held, control)); failures = 0; served = true; }
       catch (error) {
+        if (control.signal.aborted) return;
         if (error && typeof error === "object" && "code" in error && error.code === "agent.capability_unavailable") return;
         if (recovery && !served) return;
         failures += 1; await pause(Math.min(30_000, failures * 5_000)); continue;
@@ -159,11 +176,13 @@ export function codingWakeLoop<Execution>(deps: CodingWakeDeps<Execution>) {
       control.signal.throwIfAborted();
       let later = false;
       for (const view of ready) {
+        if (control.signal.aborted) return;
         const outcome = await takeUp(api, execution, runtimeId, view, control).catch(() => "later" as const);
         // Held, not ours, or refused: this activation does not ask again.
         if ((outcome === "held" || outcome === "not-ours" || outcome === "refused") && view.continuation) held.add(view.continuation.request_key);
         if (outcome === "later") later = true;
       }
+      if (control.signal.aborted) return;
       // A continuation the Host just named that the runtime still claims (it is giving the claim back) is read again shortly.
       const named = expected.get(runtimeId);
       for (const key of [...named ?? []]) if (!claimed.has(key)) named!.delete(key);
@@ -177,38 +196,46 @@ export function codingWakeLoop<Execution>(deps: CodingWakeDeps<Execution>) {
   const jobs = wakeJob(context, loop);
   /** Ask for `runtimeId`'s loop; nothing when one runs. */
   const wakeLoop = (_api: Capabilities, execution: Execution, runtimeId: string, recovery = false) => jobs.wake(execution, runtimeId, recovery);
+  /** A round of the runtime's ended: a wait that was over while it ran is read again. */
+  const roundOver = (api: Capabilities, execution: Execution, runtimeId: string) => {
+    for (const listener of [...heard.get(runtimeId) ?? []]) listener();
+    wakeLoop(api, execution, runtimeId);
+  };
   /** The Host said a session of this installation may go on: the runtime's loop reads again (and is started when none runs). */
   const continuationReady = (execution: Execution, runtimeId: string, requestKey: string) => {
     const named = expected.get(runtimeId) ?? new Set(); named.add(requestKey); expected.set(runtimeId, named);
     for (const listener of [...heard.get(runtimeId) ?? []]) listener();
     jobs.wake(execution, runtimeId, false);
   };
-  /** The person gives the wait up: a request it waited on is withdrawn, a queued round's cell goes. */
+  /**
+   * The person gives the wait up: a request it waited on is withdrawn, a queued round's cell goes. A queued round the Host no longer
+   * holds has started meanwhile: the refusal goes to the caller, and nothing here is given up.
+   */
   const cancel = async (record: CodingSessionRecord, view: CodingWaitView, beforeWrite: CodingBeforeWrite) => {
     const actions = codingActions(context, beforeWrite);
     for (const one of view.wait.conditions) if (one.kind === "envelope") await actions.invoke(agent.cancelMessage, [record.runtime_id, one.ref]).catch(() => undefined);
     const queued = queuedOf(view.wait.wait_id);
-    if (view.wait.by === "app" && queued) await actions.invoke(agent.releaseProjectRound, [record.runtime_id, view.wait.wait_id, "用户取消了等待"]).catch(() => undefined);
+    if (view.wait.by === "app" && queued) await actions.invoke(agent.releaseProjectRound, [record.runtime_id, view.wait.wait_id, tryUiText("coding.server.wait-cancelled") ?? "User cancelled waiting"]);
     // Releasing a queued round cancels its cell, and the wait hanging on it ends with it: what is left open is read again.
     const left = view.wait.by === "app" && queued ? await openWaitOf(record) : view;
     // An open wait is cancelled; one over whose step is held or eligible for the person gives the step back.
     if (left?.wait.wait_id === view.wait.wait_id && (left.wait.state === "waiting" || ["eligible", "blocked", "needs-reconciliation"].includes(left.continuation?.state ?? "")))
-      await actions.invoke(collaboration.control, { runtime_id: record.runtime_id, kind: "cancel-wait", wait_id: view.wait.wait_id, note: "用户取消了等待" });
+      await actions.invoke(collaboration.control, { runtime_id: record.runtime_id, kind: "cancel-wait", wait_id: view.wait.wait_id, note: tryUiText("coding.server.wait-cancelled") ?? "User cancelled waiting" });
     storage()?.delete(`queued:${view.wait.wait_id}`);
     storage()?.delete(noteKey(view.wait.wait_id));
   };
   /** The person goes on before the wait is over: the continuation is ready at once, and the round started now takes it up. */
   const goOn = async (api: Capabilities, execution: Execution, record: CodingSessionRecord, view: CodingWaitView, beforeWrite: CodingBeforeWrite) => {
-    if (view.wait.state === "waiting") await hostActions().invoke(collaboration.control, { runtime_id: record.runtime_id, kind: "continue-now", wait_id: view.wait.wait_id, note: "用户选择现在开始" },
+    if (view.wait.state === "waiting") await hostActions().invoke(collaboration.control, { runtime_id: record.runtime_id, kind: "continue-now", wait_id: view.wait.wait_id, note: tryUiText("coding.server.wait-continue-now") ?? "User chose to start now" },
       codingActionControl(beforeWrite));
-    const started = await deps.startRound(record, wakeBody(record, view, true), api, execution, beforeWrite);
+    const started = await deps.startRound(record, wakeBody(view, true), api, execution, beforeWrite);
     storage()?.delete(`queued:${view.wait.wait_id}`);
     storage()?.delete(noteKey(view.wait.wait_id));
     return started;
   };
   /** Keep the round the person queued, by the wait that will start it. */
   const keepQueued = (waitId: string, body: Record<string, unknown>) => storage()!.set(`queued:${waitId}`, JSON.stringify({ body }));
-  return { openWaits, openWaitOf, waitView, wakeLoop, continuationReady, keep: jobs.keep, cancel, goOn, keepQueued };
+  return { openWaits, openWaitOf, waitView, wakeLoop, roundOver, continuationReady, keep: jobs.keep, cancel, goOn, keepQueued };
 }
 
 /**
@@ -220,19 +247,27 @@ function wakeJob<Execution>(context: PluginStartContext, loop: (control: PluginJ
   const wanted = new Map<string, { execution: Execution; recovery: boolean }>();
   let job: PluginKeptJob | undefined, nudge: (() => void) | undefined;
   const supervise = async (control: PluginJobControl) => {
-    const looping = new Set<string>();
-    while (!control.signal.aborted) {
-      for (const [runtimeId, { execution, recovery }] of wanted) {
-        wanted.delete(runtimeId);
-        if (looping.has(runtimeId)) continue;
-        looping.add(runtimeId);
-        void loop(control, execution, runtimeId, recovery).catch(() => undefined).finally(() => looping.delete(runtimeId));
+    const running = new Map<string, Promise<void>>();
+    try {
+      while (!control.signal.aborted) {
+        for (const [runtimeId, { execution, recovery }] of wanted) {
+          wanted.delete(runtimeId);
+          if (running.has(runtimeId)) continue;
+          const task: Promise<void> = loop(control, execution, runtimeId, recovery)
+            .catch(() => undefined)
+            .finally(() => { if (running.get(runtimeId) === task) running.delete(runtimeId); });
+          running.set(runtimeId, task);
+        }
+        if (control.signal.aborted) break;
+        // Idle until a request names a runtime, or the job stops: the listener goes with the wait it ends.
+        await new Promise<void>(resolve => {
+          if (control.signal.aborted) { resolve(); return; }
+          const done = () => { nudge = undefined; control.signal.removeEventListener("abort", done); resolve(); };
+          nudge = done; control.signal.addEventListener("abort", done, { once: true });
+        });
       }
-      // Idle until a request names a runtime, or the job stops: the listener goes with the wait it ends.
-      await new Promise<void>(resolve => {
-        const done = () => { nudge = undefined; control.signal.removeEventListener("abort", done); resolve(); };
-        nudge = done; control.signal.addEventListener("abort", done, { once: true });
-      });
+    } finally {
+      await Promise.allSettled([...running.values()]);
     }
   };
   /**

@@ -1,0 +1,49 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { isDirectoryListSource } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
+import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
+import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { shippedPagePack } from "./fixtures/page-text-packs.js";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import { createFeedContentHandlers, feedManifest, type FeedSourceRecord } from "@molis-ai/molis-work-plugin-feed";
+import { feedDirectoryListAction } from "../plugins/native/feed/dist/content-actions.js";
+import { createDemoFeedApplication } from "./fixtures/feed-assembly.js";
+
+test("Feed lists the five newest active articles per source, in source order, and counts only offered rows", async t => {
+  t.after(installTextForTest({ locale: "en", packs: [shippedPagePack("workbench", "en"), shippedPagePack("feed", "en")] }));
+  const home = mkdtempSync(join(tmpdir(), "feed-directory-")), file = join(home, "board.db");
+  seedDemoBoard(file);
+  const db = new LocalProjectDatabase(file);
+  t.after(() => { db.close(); rmSync(home, { recursive: true, force: true }); });
+  const feed = createDemoFeedApplication(db.db), project_id = DEMO_PROJECT_ID;
+  const at = (day: number) => "2026-12-0" + day + "T12:00:00Z";
+  const addSource = (name: string, day: number) => feed.sources.upsert({
+    project_id, source_id: "source-" + name, name, kind: "workflow", sync_kind: "manual", definition_id: null, origin: "molis_work",
+    description: "", config: {}, schedule: { mode: "manual" }, enabled: true, status: "active", account_label: null, credential_ref: null,
+    last_sync_at: null, last_error_code: null, last_outcome: null, imported_at: at(day), updated_at: at(day), item_count: 0, cursor: null,
+  });
+  const alpha = addSource("Alpha", 1), zulu = addSource("Zulu", 3);
+  addSource("Empty", 2);
+  const add = (source: FeedSourceRecord, day: number, title: string) => feed.ingestItem({ source, externalId: String(day), title,
+    summary: "", occurredAt: at(day), sourceUpdatedAt: at(day), attention: false }).item.item_id;
+  const ids = new Map([3, 6, 4, 1, 5, 2].map(day => [day, add(zulu, day, "News " + day)]));
+  feed.setDisposition(project_id, add(zulu, 7, "Archived"), "archived");
+  const untitled = add(alpha, 8, "");
+  const handlers = createFeedContentHandlers(feed, project_id, () => assert.fail("The directory needs no article body"));
+  const id = feedManifest.plugin_uuid, provider = { provider_id: id, plugin_id: id, kind: "plugin" as const, title: feedManifest.name };
+  const source = feedManifest.actions!.find(entry => isDirectoryListSource(entry.action))!;
+  const handler = handlers.find(entry => entry.capability_id === source.capability_id)!;
+  const { boundActions } = createIsolatedPluginHarness({
+    defaultCaller: { actor_id: LOCAL_PERSON_ACTOR_ID, project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: source.action.permissions },
+    plugins: [{ id, actions: [{ ...source, provider, availability: { available: true } }],
+    invoke: (_reference, input, caller) => handler.handle({ ...caller, beforeEffect: async () => {} }, input) }],
+  });
+  const list = (limit: number) => boundActions.invoke(feedDirectoryListAction, { limit });
+  const first = { title: "Zulu", rows: [6, 5, 4, 3, 2].map(day => ({ id: ids.get(day), title: "News " + day })) };
+  assert.deepEqual(await list(10), { sections: [first, { title: "Alpha", rows: [{ id: untitled, title: "Untitled message" }] }], more: 0 });
+  assert.deepEqual(await list(5), { sections: [first], more: 1 });
+});

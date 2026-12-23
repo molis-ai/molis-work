@@ -9,7 +9,9 @@ import test, { type TestContext } from "node:test";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createGithubIntegrationPlugin, createGmailIntegrationPlugin } from "@molis-ai/molis-work-integration-catalog";
 import { startFixture, tokenCard } from "./fixtures/integration-plugins.js";
-import { connectorPluginSlotActions, createConnectorSourcePort, createPluginPlatform, homeIntegrationRegistry, IntegrationRegistry, pluginInstallActions, withConnectorConnections, registerHostCode } from "@molis-ai/molis-work-app-local-host";
+import { createConnectorSourcePort, createPluginPlatform, homeIntegrationRegistry, IntegrationRegistry, pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
+import { connectorPluginSlotActions, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
+import { pluginBindingScope } from "@molis-ai/molis-work-service-connectors/testing";
 import { FEED_PLUGIN_ID, feedManifest, feedQueryActions, feedSourceActions } from "@molis-ai/molis-work-plugin-feed";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
@@ -19,7 +21,6 @@ import type { IntegrationBinding, IntegrationSourceBinding } from "@molis-ai/mol
 import type { ConnectorPullReceipt, ConnectorSignalDraft } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
 import type { ConnectorRawEvent } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { assertPluginActionCurrent, createPluginConnectorSourceClient, runInPluginAction, type PluginConnectorPort } from "@molis-ai/molis-work-plugin-runtime";
-import { pluginBindingScope } from "@molis-ai/molis-work-app-local-host";
 import { homeSqlitePath, resolveMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { openTestHome } from "./fixtures/test-home.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
@@ -27,6 +28,7 @@ import { integrationPackage } from "./fixtures/home-upgrade-source.js";
 import { payloadOf } from "./fixtures/code-package.js";
 import { person } from "./fixtures/home-sandbox.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
+import { preinstalledEntry } from "./fixtures/preinstalled-fixture.js";
 
 // FI-4 step 4c-4 (S-97 provisional, specs/archive/repository-anti-corruption/slices/feed-inbox-runtime-plugins.md §12): `services.sourcePull.connector` lets a
 // plugin pull an account source through the Home's integration registry. The account is the one the person bound to the plugin's `per_record`
@@ -74,14 +76,14 @@ interface Shape { declared?: string[]; held?: string[]; concurrent?: boolean; ki
 function rig(port: PluginConnectorPort, instance: { project_id?: string; plugin_id?: string; install_id?: string } = {}, connections = manifest.connections) {
   const install_id = instance.install_id ?? INSTALL;
   const state = { active: true, granted: true, allowed: true, abort: new AbortController(), beforeEffect: async (): Promise<void> => {
-    if (!state.allowed) throw new ActionError("actions.forbidden", "调用已撤销");
+    if (!state.allowed) throw new ActionError("actions.forbidden", "调用已撤销", { text_key: "" });
   } };
   const client = createPluginConnectorSourceClient({ ...manifest, connections, plugin_uuid: instance.plugin_id ?? PLUGIN }, port, { install_id, installation_generation: "g1",
     ...(instance.project_id ? { project_id: instance.project_id } : {}),
-    assertActive: () => { if (!state.active) throw new ActionError("actions.forbidden", "实例已停止"); },
-    requireGrant: () => { if (!state.granted) throw new ActionError("actions.forbidden", "授权已撤销"); },
+    assertActive: () => { if (!state.active) throw new ActionError("actions.forbidden", "实例已停止", { text_key: "" }); },
+    requireGrant: () => { if (!state.granted) throw new ActionError("actions.forbidden", "授权已撤销", { text_key: "" }); },
     // The Host asks a pure read as a read (总规范 §5.9 统筹口径二十四); here `granted` stands for the person's switch either way.
-    requireRead: () => { if (!state.granted) throw new ActionError("actions.forbidden", "授权已撤销"); } });
+    requireRead: () => { if (!state.granted) throw new ActionError("actions.forbidden", "授权已撤销", { text_key: "" }); } });
   const inAction = <T>(run: () => T, shape: Shape = {}): T => {
     const declared = shape.declared ?? [CONNECTIONS, CONNECTOR], held = shape.held ?? declared, kind = shape.kind ?? "command";
     const definition: ActionDefinition = { capability_id: "example.connector.pull", operation: kind, action: {
@@ -413,10 +415,10 @@ test("S-97 RAC-1022: an account changed in the middle of a pull is refused, and 
   swap = () => f.switchAccount(first.connection_id, first.connection_id);
   await f.port.pull(f.target, f.request, f.run);
   swap = () => f.switchAccount(first.connection_id, second.connection_id);
-  await assert.rejects(f.port.pull(f.target, f.request, f.run), /账号连接槽已改变/u);
+  await assert.rejects(f.port.pull(f.target, f.request, f.run), { code: "connector.request.changed", text_key: "workbench.connectors.error.request-binding-changed" });
   // A disconnect aborts the requests in flight on that account itself, before the platform's own recheck.
   swap = () => withConnectorConnections(f.home, store => store.disconnect(second.connection_id));
-  await assert.rejects(f.port.pull(f.target, f.request, f.run), /连接已改变/u);
+  await assert.rejects(f.port.pull(f.target, f.request, f.run), { code: "connector.request.changed", text_key: "workbench.connectors.error.request-changed" });
   assert.equal(f.syncs.length, 3);
 });
 
@@ -437,7 +439,7 @@ test("S-97 FI-C-01: binding changes during registry bind or the final authorizat
         f.registry.bind = async (...args) => { const bound = await bind(...args); await gate.hold(); return bound; };
       } else f.run.beforeEffect = gate.hold;
       const pending = f.port.pull(f.target, f.request, f.run);
-      const rejected = assert.rejects(pending, /账号连接槽已改变/u);
+      const rejected = assert.rejects(pending, { code: "connector.request.changed", text_key: "workbench.connectors.error.request-binding-changed" });
       try {
         await gate.reached;
         withConnectorConnections(f.home, store => {
@@ -487,7 +489,7 @@ test("S-97 J2A-01: a provider event without its ids, real times or an object pay
 
 test("S-97 C-02: what a provider's driver throws leaves as a fixed failure, never with the token or URL it carried", { timeout: 60_000 }, async t => {
   const leaks = [new Error(`GET https://work:${SECRET_VALUE}@api.example.com/notifications failed`),
-    new ActionError("actions.invalid", `token ${SECRET_VALUE} refused by https://api.example.com/?access_token=${SECRET_VALUE}`), `raw ${SECRET_VALUE}`];
+    new ActionError("actions.invalid", `token ${SECRET_VALUE} refused by https://api.example.com/?access_token=${SECRET_VALUE}`, { text_key: "" }), `raw ${SECRET_VALUE}`];
   for (const thrown of leaks) {
     const f = await hostRig(t), account = f.connect();
     f.bind(account.connection_id);
@@ -506,7 +508,7 @@ test("S-97 FI-C-01: ABA never revives an old pull and does not cancel another re
     const a = f.connect(), b = f.connect(), other = { ...f.target, record_key: "src-other" };
     f.bind(a.connection_id); f.bind(a.connection_id, other);
     const old = f.port.pull(f.target, f.request, f.run);
-    const rejected = assert.rejects(old, /账号连接槽已改变/u);
+    const rejected = assert.rejects(old, { code: "connector.request.changed", text_key: "workbench.connectors.error.request-binding-changed" });
     try {
       await gate.reached;
       if (via === "unbind") {
@@ -573,7 +575,7 @@ test("S-97 RAC-1023: through the platform, a plugin pulls with the person's bind
       capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [run],
       connections: { slots: [{ slot_id: "github", service_id: "github", reason: "按来源取", binding: "per_record" }] } },
     async start(value) { contexts.push({ services: value.services }); return { actions: [{ ...run, handle: (caller: ActionExecutionContext) => work(value.services!, caller) }] }; } };
-    const report = await platform.start([{ definition: registerHostCode(definition) }]); assert.deepEqual(report.failed, []);
+    const report = await platform.start([preinstalledEntry(platform, definition)]); assert.deepEqual(report.failed, []);
     await test_.withCatalog({ homeDirectory: test_.home }, catalog =>
       catalog.addProjectPlugin({ project_id: reference.project_id, plugin_id: id, actor_id: "owner" }));
     const install = platform.runtime.list().find(record => record.plugin_id === id)!;
@@ -622,7 +624,7 @@ test("RAC-2615-OUTCOME the Runtime retains both successful and ordinary failed p
     const calls = fresh(), upstream = new Error("Fixture upstream failure");
     const { client, inAction } = rig(stub(calls, { async pull(_target, _request, run) {
       calls.pull += 1;
-      run.retainProvider(() => { if (!live) throw new ActionError("actions.provider_replaced", "原提供实例已变化"); });
+      run.retainProvider(() => { if (!live) throw new ActionError("actions.provider_replaced", "原提供实例已变化", { text_key: "" }); });
       if (fails) throw upstream;
       return RECEIPT;
     } }));

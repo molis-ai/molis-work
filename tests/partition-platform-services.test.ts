@@ -1,3 +1,4 @@
+import { declarationRefusal } from "./fixtures/declaration-manifest.js";
 import { refreshedOverview } from "./fixtures/overview-read.js";
 // The platform services batch 106 adds for the unified partitions (specs/unified-partition-plugins §4.1, §5, §6.1): the due registry with
 // 95-3's seven-day expiry, the evidence ledger, and how both follow a partition's and an installation's lifecycle.
@@ -12,14 +13,14 @@ import { DatabaseSync } from "node:sqlite";
 import { LOCAL_PERSON_ACTOR_ID, RUN_MISSED_GRACE_MS, type ActionCallContext, type ActionDefinition, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { OVERVIEW_TABLE, OVERVIEW_TABLE_SQL, type PluginDatabaseDeclaration, type PluginDefinition, type PluginHostServices, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import {
-  createHostObservation, forgetInstallationPlatformRecords, forgetPartitionPlatformRecords, openPartitionPluginLibrary, overviewWriteJoiner, PartitionPlatformServices, partitionOverviewLibraries,
+  closePartitionLibraries, closePluginLibraries, createHostObservation, forgetInstallationPlatformRecords, forgetPartitionPlatformRecords, openPartitionPluginDatabase, overviewWriteJoiner, PartitionPlatformServices, partitionOverviewLibraries,
   partitionPluginScope, runningPartitionPlatformServices,
 } from "@molis-ai/molis-work-app-local-host";
 import { DueTimer, openDueRegistry } from "@molis-ai/molis-work-service-scheduler";
 import { openPersonSettings } from "@molis-ai/molis-work-app-local-host";
 import { readRecords } from "@molis-ai/molis-work-service-observation";
 import { overviewReaderKind, openOverviewIndex } from "@molis-ai/molis-work-service-search";
-import { createEvidenceContentStore, createLazyFileSecretStore, EVIDENCE_HOME_TABLES, homeSqlitePath, openEvidenceLedger, registerHomeTables, runLibraryTransaction, runWithMolisWorkHome, type SecretStore } from "@molis-ai/molis-work-storage";
+import { applySqliteBaseline, createEvidenceContentStore, createLazyFileSecretStore, EVIDENCE_HOME_TABLES, homeSqlitePath, openEvidenceLedger, openPartitionLibrary, registerHomeTables, releaseHeldHomeSqlite, runLibraryTransaction, runWithMolisWorkHome, type PartitionLibrary, type SecretStore } from "@molis-ai/molis-work-storage";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { openTestHome } from "./fixtures/test-home.js";
 import {
@@ -69,7 +70,7 @@ test("UPP-31 batch 108: a wake that fails keeps its entry and is tried again lat
   const due = openDueRegistry(home, { now: () => now });
   const woken: string[] = [], failures: string[] = [];
   let failing = true;
-  const timer = new DueTimer(due, { now: () => now, failed: entry => { failures.push(entry.entry_key); },
+  const timer = new DueTimer(due, { now: () => now, failed: entry => { failures.push(entry!.entry_key); },
     wake: async entry => { woken.push(entry.entry_key); if (failing) throw new Error("the instance did not start"); } });
   try {
     due.register(A, { entry_key: "remind:1", due_at: "2026-11-24T09:59:00.000Z" });
@@ -266,9 +267,19 @@ function ensurePartition(home: string, partitionId: string): void {
   mkdirSync(join(home, "projects", partitionId), { recursive: true });
 }
 
+function openTodoLibrary(home: string, partitionId: string) {
+  const scope = partitionPluginScope(home, partitionId, TODO_PLUGIN, A.install_id);
+  return openPartitionLibrary({
+    homeDirectory: home,
+    partitionRoot: scope.root,
+    pluginUuid: scope.plugin_id,
+    initialize: db => applySqliteBaseline(db, scope.libraryPath(), todoDb),
+  });
+}
+
 function writeOverviewTasks(home: string, partitionId: string, rows: readonly { id: string; title: string; due_at?: string | null; remind_at?: string | null }[]): void {
   ensurePartition(home, partitionId);
-  const library = openPartitionPluginLibrary(partitionPluginScope(home, partitionId, TODO_PLUGIN, A.install_id), home, todoDb);
+  const library = openTodoLibrary(home, partitionId);
   try {
     const db = library.writer;
     const tx = {
@@ -324,7 +335,7 @@ test("SLIM-20 overview indexes every owner row and continues from a stable posit
     const first = services.readOverview(localPerson, libraries, access, { page_size: 2_001 });
     assert.deepEqual(first.items.map(row => row.row_id), rows.slice(0, 2_001).map(row => row.id));
     assert.ok(first.next_cursor);
-    const library = openPartitionPluginLibrary(partitionPluginScope(home, "project-a", TODO_PLUGIN, A.install_id), home, todoDb);
+    const library = openTodoLibrary(home, "project-a");
     try { library.writer.prepare(`DELETE FROM ${OVERVIEW_TABLE} WHERE row_id = ?`).run(rows[2_000]!.id); }
     finally { library.close(); }
     await services.partitionChanged("project-a");
@@ -426,8 +437,8 @@ test("UPP-06 overview-readers enforces assistant audit_actor_id, calling_plugin_
     ["project agent runtime audit_actor_id", { ...localPerson, audience: "agent", principal: { kind: "system" }, audit_actor_id: "agent:rt:s1" }],
     ["person with calling_plugin_uuid", { ...localPerson, calling_plugin_uuid: TODO_PLUGIN }],
     ["assistant with calling_plugin_uuid", { ...personalAssistant, calling_plugin_uuid: TODO_PLUGIN }],
-    ["person with scene_binding", { ...localPerson, scene_binding: { scene_id: "scene-1", binding_id: "binding-1" } }],
-    ["assistant with scene_binding", { ...personalAssistant, scene_binding: { scene_id: "scene-1", binding_id: "binding-1" } }],
+    ["person with judgment_use", { ...localPerson, judgment_use: { use_id: "use-1" } }],
+    ["assistant with judgment_use", { ...personalAssistant, judgment_use: { use_id: "use-1" } }],
     ["person delegated_by plugin", { ...localPerson, delegated_by: TODO_PLUGIN }],
     ["user audience with plugin principal", { ...localPerson, principal: { kind: "plugin", plugin_uuid: TODO_PLUGIN } }],
   ] as const) {
@@ -545,7 +556,7 @@ test("UPP-34 113 item 20 S2 a plugin write the overview cannot join is still mar
   };
   // One plugin write on the library, as the Host's database clients run it: the joiner is told of the write inside the transaction.
   const write = (joiner: ReturnType<typeof overviewWriteJoiner>, fails = false) => {
-    const library = openPartitionPluginLibrary(partitionPluginScope(home, "project-a", TODO_PLUGIN, A.install_id), home, todoDb);
+    const library = openTodoLibrary(home, "project-a");
     const db = library.writer;
     try {
       runLibraryTransaction({ exec: sql => db.exec(sql), inTransaction: () => db.isTransaction }, hooks => {
@@ -617,7 +628,7 @@ test("UPP-34 overview index preserves rows on non-ENOENT read errors, clears onl
 
 test("UPP-34 overviewRows remove/removePrefix and real EvidenceContentStore disk collection", async () => withHome(home => {
   ensurePartition(home, "project-a");
-  const library = openPartitionPluginLibrary(partitionPluginScope(home, "project-a", TODO_PLUGIN, A.install_id), home, todoDb);
+  const library = openTodoLibrary(home, "project-a");
   try {
     const db = library.writer;
     const tx = {
@@ -690,11 +701,11 @@ test("UPP-34 parsePluginManifest validates databases.partition SQL safety, overv
   assert.equal(parsed.overview_projection?.rolling_window, true);
   assert.equal(parsed.overview_projection?.event_window_days, 120);
   for (const days of [-1, 0, 1.5, "30"]) {
-    assert.throws(() => parsePluginManifest(base({ overview_projection: { kinds: ["event"], event_window_days: days } })), /event_window_days/u);
+    assert.throws(() => parsePluginManifest(base({ overview_projection: { kinds: ["event"], event_window_days: days } })), declarationRefusal(/event_window_days/u));
   }
   assert.throws(() => assertContributionMatchesManifest(parsed, {}), { code: "plugin.contribution_unredeemed" });
   assert.doesNotThrow(() => assertContributionMatchesManifest(parsed, { onDue: async () => ({}) }));
-  assert.throws(() => parsePluginManifest(base({ overview_projection: { kinds: ["event"], rolling_window: "yes" } })), /rolling_window/u);
+  assert.throws(() => parsePluginManifest(base({ overview_projection: { kinds: ["event"], rolling_window: "yes" } })), declarationRefusal(/rolling_window/u));
   assert.deepEqual(parsed.overview_projection?.title_text, { key: "sample-todo.overview.title" });
   assert.doesNotThrow(() => parsePluginManifest(base({ overview_projection: { kinds: ["task"], title_text: { literal: "待办" } } })), "literal TextRef accepted consistently");
   assert.doesNotThrow(() => parsePluginManifest(base({ overview_projection: { kinds: ["task"], title_text: { key: "common.control.confirm" } } })), "common key accepted");
@@ -706,14 +717,14 @@ test("UPP-34 parsePluginManifest validates databases.partition SQL safety, overv
   assert.deepEqual(directoryPackProblems(parsed, { format_version: 1, owner: TODO_PLUGIN, locale: "zh", messages: { "sample-todo.overview.title": "待办" } }, "locales/zh.json"), []);
 
   // Invalid overview_projection.title_text rejected uniformly.
-  assert.throws(() => parsePluginManifest(base({ ui: { contributions: [] }, overview_projection: { kinds: ["task"], title_text: { key: "sample-todo.overview.title" } } })), /ui\.locales/u);
-  assert.throws(() => parsePluginManifest(base({ overview_projection: { kinds: ["task"], title_text: { key: "other.overview.title" } } })), /本插件的键/u);
-  assert.throws(() => parsePluginManifest(base({ overview_projection: { kinds: ["task"], title_text: { key: "sample-todo.overview.title", args: [{ name: "n", kind: "number", number: 1 }] } } })), /不接收参数/u);
-  assert.throws(() => parsePluginManifest(base({ overview_projection: { kinds: ["task"], title_text: { key: "sample-todo.overview.title", fallback: "备选" } } })), /不接收参数或另一份后备文字/u);
-  assert.throws(() => parsePluginManifest(base({ overview_projection: { kinds: ["task"], title_text: { literal: "多行\n标题" } } })), /必须为一行/u);
+  assert.throws(() => parsePluginManifest(base({ ui: { contributions: [] }, overview_projection: { kinds: ["task"], title_text: { key: "sample-todo.overview.title" } } })), declarationRefusal(/ui\.locales/u));
+  assert.throws(() => parsePluginManifest(base({ overview_projection: { kinds: ["task"], title_text: { key: "other.overview.title" } } })), declarationRefusal(/本插件的键/u));
+  assert.throws(() => parsePluginManifest(base({ overview_projection: { kinds: ["task"], title_text: { key: "sample-todo.overview.title", args: [{ name: "n", kind: "number", number: 1 }] } } })), declarationRefusal(/不接收参数/u));
+  assert.throws(() => parsePluginManifest(base({ overview_projection: { kinds: ["task"], title_text: { key: "sample-todo.overview.title", fallback: "备选" } } })), declarationRefusal(/不接收参数或另一份后备文字/u));
+  assert.throws(() => parsePluginManifest(base({ overview_projection: { kinds: ["task"], title_text: { literal: "多行\n标题" } } })), declarationRefusal(/必须为一行/u));
 
   // databases.home is retired under SLIM-05.2; only databases.partition is accepted.
-  assert.throws(() => parsePluginManifest(base({ databases: { partition: todoDb, home: todoDb } })), /只能声明 partition/u);
+  assert.throws(() => parsePluginManifest(base({ databases: { partition: todoDb, home: todoDb } })), declarationRefusal(/只能声明 partition/u, "plugin.manifest_invalid"));
   for (const [why, badSql] of [
     ["DROP TABLE", "CREATE TABLE todos (id TEXT PRIMARY KEY); DROP TABLE other;"],
     ["ATTACH DATABASE", "ATTACH DATABASE ':memory:' AS x; CREATE TABLE todos (id TEXT PRIMARY KEY);"],
@@ -723,15 +734,15 @@ test("UPP-34 parsePluginManifest validates databases.partition SQL safety, overv
     ["CREATE TABLE AS SELECT", "CREATE TABLE todos AS SELECT 1 AS id;"],
     ["unclosed comment", "/* unclosed CREATE TABLE todos (id TEXT PRIMARY KEY);"],
   ] as const) {
-    assert.throws(() => parsePluginManifest(base({ databases: { partition: { ...todoDb, schema: badSql } } })), /databases\.partition\.schema/u, why);
+    assert.throws(() => parsePluginManifest(base({ databases: { partition: { ...todoDb, schema: badSql } } })), declarationRefusal(/databases\.partition\.schema/u, "plugin.manifest_invalid"), why);
   }
 
   // market, dependencies, and push checks.
-  assert.throws(() => parsePluginManifest(base({ market: { category: "unknown" } })), /market/u);
-  assert.throws(() => parsePluginManifest(base({ dependencies: [{ plugin_uuid: TODO_PLUGIN, reason: "self" }] })), /不能写插件自己/u);
-  assert.throws(() => parsePluginManifest(base({ dependencies: [{ plugin_uuid: "fd13733d-67b3-4d9b-a111-ebe0b8febb87", reason: "   " }] })), /reason/u);
+  assert.throws(() => parsePluginManifest(base({ market: { category: "unknown" } })), declarationRefusal(/market/u));
+  assert.throws(() => parsePluginManifest(base({ dependencies: [{ plugin_uuid: TODO_PLUGIN, reason: "self" }] })), declarationRefusal(/不能写插件自己/u));
+  assert.throws(() => parsePluginManifest(base({ dependencies: [{ plugin_uuid: "fd13733d-67b3-4d9b-a111-ebe0b8febb87", reason: "   " }] })), declarationRefusal(/reason/u));
   for (const push of [null, {}, { kinds: [] }, { kinds: "todo" }]) {
-    assert.throws(() => parsePluginManifest(base({ push })), { code: "plugin.declaration_invalid", message: /push.*kinds/u });
+    assert.throws(() => parsePluginManifest(base({ push })), declarationRefusal(/push.*kinds/u));
   }
 });
 
@@ -747,7 +758,7 @@ test("UPP-31 AP-08 DueTimer.close stops remaining wakes, drain settles in-flight
     const wakeEntered = Promise.withResolvers<void>(), releaseWake = Promise.withResolvers<void>();
     const timer = new DueTimer(due, {
       now: () => now,
-      failed: entry => { failures.push(entry.entry_key); },
+      failed: entry => { failures.push(entry!.entry_key); },
       wake: async entry => {
         woken.push(entry.entry_key);
         if (entry.entry_key === "r1") { wakeEntered.resolve(); await releaseWake.promise; }
@@ -772,7 +783,7 @@ test("UPP-31 AP-08 DueTimer.close stops remaining wakes, drain settles in-flight
     const wakeEntered = Promise.withResolvers<void>(), releaseWake = Promise.withResolvers<void>();
     const timer = new DueTimer(due, {
       now: () => now,
-      failed: entry => { failures.push(entry.entry_key); },
+      failed: entry => { failures.push(entry!.entry_key); },
       wake: async () => { wakeEntered.resolve(); await releaseWake.promise; },
     });
     const firing = timer.fire();
@@ -893,7 +904,7 @@ test("S-98: a read-only call can neither hold nor give back, an action that does
       if (inside === "undeclared" && name === "hold") continue;
       const answer = await run(inside, use);
       assert.equal(answer.outcome, "actions.forbidden", `${inside} ${name}: ${JSON.stringify(answer)}`);
-      assert.match(answer.message!, inside === "query" ? /只读调用/ : /evidence:collect/, `${inside} ${name}`);
+      assert.match(answer.message!, inside === "query" ? /^Read-only call cannot/ : /evidence:collect/, `${inside} ${name}`);
     }
   }
   assert.deepEqual([bodies.has(body), bodies.has(loose)], [true, true], "the refused calls deleted nothing");
@@ -917,10 +928,127 @@ test("S-98: a hold or a release still running after its action ended waits for t
     return null;
   }), { outcome: "ok", value: null });
   release();
-  await assert.rejects(lateHold, (error: Error & { code?: string }) => typeof error.code === "string", "a hold after its call ended is refused");
-  await assert.rejects(lateRelease, (error: Error & { code?: string }) => typeof error.code === "string", "a release after its call ended is refused");
+  await assert.rejects(lateHold, { code: "actions.expired" }, "a hold after its call ended is refused");
+  await assert.rejects(lateRelease, { code: "actions.expired" }, "a release after its call ended is refused");
   assert.ok(bodies.has(held), "the refused release deleted nothing");
   // Nothing was recorded for the late hold: giving its holder's holds back finds none, and the body nobody holds goes.
   assert.deepEqual(await run("command", services => services.evidence!.release("source-late", [body])),
     { outcome: "ok", value: { holds_released: 0, bodies_deleted: 1, bodies_kept: 0 } });
 });
+
+test("BL-partition-library-old-open: openPartitionPluginDatabase pools under its Home, closes on releaseHeldHomeSqlite, and reopens after unlink", async () => withHome(async home => {
+  ensurePartition(home, "project-a");
+  const manifest: PluginManifest = {
+    plugin_uuid: TODO_PLUGIN, name: "Todo", publisher: { publisher_id: "molis" },
+    entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+    permissions: [{ permission: "storage:private", reason: "db" }, { permission: "todo:read", reason: "r" }, { permission: "todo:write", reason: "w" }],
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+    databases: { partition: todoDb },
+  };
+  const scope = partitionPluginScope(home, "project-a", TODO_PLUGIN, A.install_id);
+  const instance = { install_id: A.install_id, installation_generation: "1" };
+  const capture = () => {
+    let borrowed: PartitionLibrary | undefined;
+    const opened = openPartitionPluginDatabase(scope, home, manifest, () => {}, instance, (_path, open) => {
+      borrowed = open();
+      return { db: borrowed, release: () => borrowed!.close() };
+    });
+    return { opened, borrowed: borrowed! };
+  };
+  const first = capture();
+  await first.opened.client.transaction(tx => tx.run("INSERT INTO todos (id) VALUES (?)", ["t-1"]));
+  first.opened.close();
+  // Pooled connection stays open until idle or releaseHeldHomeSqlite, and is shared on immediate reopen.
+  const second = capture();
+  assert.equal(second.borrowed.writer, first.borrowed.writer, "reopen within idle window shares the Home's pooled connection");
+  assert.deepEqual(second.opened.client.all("SELECT id FROM todos").map(r => r.id), ["t-1"]);
+  releaseHeldHomeSqlite(home);
+  assert.equal(second.borrowed.writer.isOpen, false, "releaseHeldHomeSqlite closes the Home's pooled partition libraries together");
+  assert.equal(second.borrowed.reader.isOpen, false);
+  second.opened.close();
+  // Reopening after releaseHeldHomeSqlite opens fresh handles and preserves data.
+  const third = capture();
+  assert.notEqual(third.borrowed.writer, first.borrowed.writer);
+  assert.deepEqual(third.opened.client.all("SELECT id FROM todos").map(r => r.id), ["t-1"]);
+  third.opened.close();
+  // Removing the file on disk while idle forces a fresh open instead of reusing an unlinked descriptor.
+  for (const suffix of ["", "-wal", "-shm"]) rmSync(scope.libraryPath() + suffix, { force: true });
+  const fourth = capture();
+  try {
+    assert.deepEqual(fourth.opened.client.all("SELECT id FROM todos"), []);
+  } finally {
+    fourth.opened.close();
+    releaseHeldHomeSqlite(home);
+  }
+}));
+
+test("C-09 & seam: openPartitionPluginDatabase refuses missing partition without creating it, and closePartitionLibraries evicts only the target partition", async () => withHome(async home => {
+  const manifest: PluginManifest = {
+    plugin_uuid: TODO_PLUGIN, name: "Todo", publisher: { publisher_id: "molis" },
+    entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+    permissions: [{ permission: "storage:private", reason: "db" }, { permission: "todo:read", reason: "r" }, { permission: "todo:write", reason: "w" }],
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+    databases: { partition: todoDb },
+  };
+  const missingScope = partitionPluginScope(home, "deleted-project", TODO_PLUGIN, A.install_id);
+  assert.throws(
+    () => openPartitionPluginDatabase(missingScope, home, manifest, () => {}, { install_id: A.install_id, installation_generation: "1" }),
+    { code: "actions.forbidden" },
+    "missing or deleted partition must fail closed (C-09)",
+  );
+  assert.equal(existsSync(missingScope.root), false, "failed open must never recreate the deleted partition directory");
+
+  ensurePartition(home, "project-a");
+  ensurePartition(home, "project-b");
+  const scopeA = partitionPluginScope(home, "project-a", TODO_PLUGIN, A.install_id);
+  const scopeB = partitionPluginScope(home, "project-b", TODO_PLUGIN, A.install_id);
+  const openCapture = (scope: ReturnType<typeof partitionPluginScope>) => {
+    let borrowed: PartitionLibrary | undefined;
+    const opened = openPartitionPluginDatabase(scope, home, manifest, () => {}, { install_id: A.install_id, installation_generation: "1" }, (_path, open) => {
+      borrowed = open();
+      return { db: borrowed, release: () => borrowed!.close() };
+    });
+    opened.close();
+    return borrowed!;
+  };
+  const libA = openCapture(scopeA);
+  const libB = openCapture(scopeB);
+  assert.equal(libA.writer.isOpen, true);
+  assert.equal(libB.writer.isOpen, true);
+  closePartitionLibraries(home, partitionRoot(home, "project-a"));
+  assert.equal(libA.writer.isOpen, false, "target partition pooled writer is closed immediately");
+  assert.equal(libA.reader.isOpen, false, "target partition pooled reader is closed immediately");
+  assert.equal(libB.writer.isOpen, true, "sibling partition pooled writer stays open");
+  assert.equal(libB.reader.isOpen, true, "sibling partition pooled reader stays open");
+
+  // Non-forced eviction (`releasePartition`) preserves an active lease (e.g. concurrent passivePartitionSync) and closes on release.
+  let activeBorrowed: PartitionLibrary | undefined;
+  const activeOpened = openPartitionPluginDatabase(scopeA, home, manifest, () => {}, { install_id: A.install_id, installation_generation: "1" }, (_path, open) => {
+    activeBorrowed = open();
+    return { db: activeBorrowed, release: () => activeBorrowed!.close() };
+  });
+  closePartitionLibraries(home, partitionRoot(home, "project-a"), { force: false });
+  assert.equal(activeBorrowed!.writer.isOpen, true, "active lease is not torn down mid-operation on non-forced eviction");
+  assert.deepEqual(activeOpened.client.all("SELECT id FROM todos"), []);
+
+  // C-09 under an active lease: if the partition directory disappears while an active lease exists, a new open still fails closed.
+  rmSync(scopeA.root, { recursive: true, force: true });
+  assert.throws(
+    () => openPartitionPluginDatabase(scopeA, home, manifest, () => {}, { install_id: A.install_id, installation_generation: "1" }),
+    { code: "actions.forbidden" },
+    "active lease must never bypass C-09 missing-partition refusal",
+  );
+  activeOpened.close();
+  assert.equal(activeBorrowed!.writer.isOpen, false, "deferred close-on-zero shuts down the pooled handle immediately on release");
+
+  // closePluginLibraries closes idle pooled handles for one plugin across all partitions of a Home (used by discardPartitionLibraries before unlink).
+  ensurePartition(home, "project-a");
+  const beforeDiscardA = openCapture(scopeA);
+  const beforeDiscardB = openCapture(scopeB);
+  assert.equal(beforeDiscardA.writer.isOpen, true);
+  assert.equal(beforeDiscardB.writer.isOpen, true);
+  closePluginLibraries(home, TODO_PLUGIN);
+  assert.equal(beforeDiscardA.writer.isOpen, false, "closePluginLibraries closes pooled writer in partition A");
+  assert.equal(beforeDiscardB.writer.isOpen, false, "closePluginLibraries closes pooled writer in partition B");
+  releaseHeldHomeSqlite(home);
+}));

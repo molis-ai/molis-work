@@ -1,13 +1,12 @@
-import { objectSchema, redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
+import { modelAvailabilityOf, objectSchema, redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { actionAvailabilityForCaller, ActionError, bindActionHandler, type ActionDefinition, type InferActionInput, type ActionExecutionContext, type ActionHandlerBinding, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, actionErrorFromAvailability, bindActionHandler, type ActionDefinition, type InferActionInput, type ActionExecutionContext, type ActionHandlerBinding, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginModelClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { AttentionEntryRecord } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 import type { FeedApplication } from "./application.js";
-import { FEED_PAGE_SIZE } from "./contract/feed-page.js";
-import { FEED_PLUGIN_ID } from "./identity.js";
+import { FEED_PAGE_SIZE, FEED_PLUGIN_ID } from "./constants.js";
 import { FEED_STAGE_INBOX_READ } from "./query-actions.js";
 
 const ACTIVE = new Set(["open", "in_progress"]);
@@ -20,6 +19,8 @@ export type FeedInformationPlanAction =
 export interface FeedInformationPlan {
   message: string;
   action: FeedInformationPlanAction | null;
+  json_invalid?: true;
+  truncated?: true;
   context: { project_id: string; items: number; inbox: number };
 }
 type PlanReply = Pick<FeedInformationPlan, "message" | "action">;
@@ -42,7 +43,8 @@ export const feedInformationPlanAction: ActionDefinition<InferActionInput<typeof
     kind: "query", effect: "read", scope: "project", scheduling: "concurrent", execution: { cost: "metered" }, audiences: ["user"], permissions: ["feed:read", "inbox:read", "model:invoke"], subject_kinds: [],
     required_actions: [FEED_STAGE_INBOX_READ],
     input_schema: planInput,
-    output_schema: objectSchema({ ...replyFields, context: objectSchema({ project_id: text, items: { type: "integer", minimum: 0 }, inbox: { type: "integer", minimum: 0 } }) }),
+    output_schema: objectSchema({ ...replyFields, json_invalid: { const: true }, truncated: { const: true },
+      context: objectSchema({ project_id: text, items: { type: "integer", minimum: 0 }, inbox: { type: "integer", minimum: 0 } }) }, ["message", "action", "context"]),
   },
 };
 
@@ -84,6 +86,10 @@ export function feedInformationPlanPrompt(context: ReturnType<typeof feedInforma
   return { prompt_id: "feed.information-plan", data: redactSecrets(prompt), materials: { source: "feed.information-plan", ...context } };
 }
 
+function planSummary(context: ReturnType<typeof feedInformationPlanContext>): FeedInformationPlan["context"] {
+  return { project_id: context.project_id, items: context.items.length, inbox: context.inbox.length };
+}
+
 function noRunnableAction(message: string, context: FeedInformationPlan["context"]): FeedInformationPlan {
   const notice = uiText.text("feed.information-plan.no-runnable-action");
   return { message: message ? `${message}\n\n${notice}` : notice, action: null, context };
@@ -95,7 +101,7 @@ function noRunnableAction(message: string, context: FeedInformationPlan["context
  * to run; any other action is dropped, and the person is told there is nothing to run directly.
  */
 export function checkedFeedInformationPlan({ message, action }: PlanReply, context: ReturnType<typeof feedInformationPlanContext>): FeedInformationPlan {
-  const summary = { project_id: context.project_id, items: context.items.length, inbox: context.inbox.length };
+  const summary = planSummary(context);
   if (action === null && message.trim()) return { message, action, context: summary };
   if (action?.kind === "configure_filter") {
     const source_id = action.source_id.trim(), sample_item_id = action.sample_item_id.trim(), name = action.name.trim(), instructions = action.instructions.trim();
@@ -116,10 +122,11 @@ export function checkedFeedInformationPlan({ message, action }: PlanReply, conte
 
 export function createFeedInformationPlanHandler(feed: FeedApplication, projectId: string, ports: FeedInformationPlanPorts): ActionHandlerBinding {
   return bindActionHandler(feedInformationPlanAction, async (input, caller) => {
-    const model = ports.model, state = model?.availability();
-    if (!model || !state?.available) throw new ActionError("actions.connection_required", state && !state.available ? state.reason : uiText.text("feed.information-plan.connect-text-model"));
+    const availability = modelAvailabilityOf(ports.model, "Feed planning requires a text model");
+    if (!availability.available) throw actionErrorFromAvailability(availability);
+    const model = ports.model!;
     const prompt = input.prompt.trim();
-    if (!prompt) throw new ActionError("actions.input_invalid", uiText.text("feed.information-plan.prompt-required"));
+    if (!prompt) throw new ActionError("actions.input_invalid", "Feed plan prompt is empty", { text_key: "feed.information-plan.prompt-required" });
     const attention_entries = await ports.inboxEntries(caller);
     const items = [];
     let cursor: string | null = null;
@@ -134,6 +141,8 @@ export function createFeedInformationPlanHandler(feed: FeedApplication, projectI
     });
     await caller.beforeEffect();
     reply.validateResult();
+    // An answer that is not a plan is kept whole as the message, with no action to run; whether it was cut short stays a structured fact (104-1b).
+    if (reply.json_invalid && reply.text.trim()) return { message: reply.text, action: null, context: planSummary(context), json_invalid: true, ...(reply.truncated ? { truncated: true } : {}) };
     const answer = reply.json_invalid ? { message: reply.text, action: null } : reply.value as PlanReply;
     let plan = checkedFeedInformationPlan(answer, context);
     // A writing proposal is offered to run only if Inbox's generation would take it as it is (the directory refuses a target this caller
@@ -151,6 +160,10 @@ export function createFeedInformationPlanHandler(feed: FeedApplication, projectI
       await caller.beforeEffect();
       reply.validateResult();
     }
-    return plan;
-  }, { availability: caller => actionAvailabilityForCaller(caller, ports.model?.availability() ?? { available: false, code: "actions.connection_required", reason: uiText.text("feed.information-plan.connect-text-model") }) });
+    return {
+      ...plan,
+      ...(reply.json_invalid ? { json_invalid: true as const } : {}),
+      ...(reply.truncated ? { truncated: true as const } : {}),
+    };
+  }, { availability: () => modelAvailabilityOf(ports.model, "Feed planning requires a text model") });
 }

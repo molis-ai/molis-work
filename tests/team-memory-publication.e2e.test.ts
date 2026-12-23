@@ -7,6 +7,7 @@ import { dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
+import { UI_REQUEST_CLIENT_SCRIPT } from "@molis-ai/molis-work-ui-host";
 import { ChromeHarness, locateTestChrome } from "@molis-ai/molis-work-test-kit/browser";
 import "@molis-ai/molis-work-app-local-host";
 import { ensureStorageSpace, releaseHeldHomeSqlite, teamStorageSpace } from "@molis-ai/molis-work-storage";
@@ -21,7 +22,7 @@ test("Memory panel reload checks the original publication after a lost response 
     assertCurrent(){},async accessToken(){return this.userId;}};
   const authority={home,lease,teamId:"team",assertCurrent(){}};
   const receiver={...authority,home:guest,lease:{...lease,userId:"bob"}};
-  let current=authority, locale="zh", readOnly=false;
+  let current=authority, locale="zh", readOnly=false, canManage=false;
   const prev=process.env.MOLIS_WORK_SYNC_ORIGIN;
   t.after(async()=>{
     if(prev===undefined)delete process.env.MOLIS_WORK_SYNC_ORIGIN;else process.env.MOLIS_WORK_SYNC_ORIGIN=prev;
@@ -31,18 +32,23 @@ test("Memory panel reload checks the original publication after a lost response 
   });
   for(const replica of [home,guest])ensureStorageSpace(replica,teamStorageSpace(lease.authOrigin,lease.applicationId,"team"));
   process.env.MOLIS_WORK_SYNC_ORIGIN="https://sync.invalid";
-  const entries=new Map<string,string>(), sent:string[]=[], removed:string[]=[];
+  const entries=new Map<string,string>(), sent:string[]=[], removed:string[]=[], edits:string[]=[];
   const fetchReal=globalThis.fetch;
   t.mock.method(globalThis,"fetch",async(url:URL|string,init:RequestInit)=>{
     if(new URL(url).origin!=="https://sync.invalid")return fetchReal(url,init);
     const viewerUserId=new Headers(init.headers).get("authorization")?.slice(7);
     if(!init.body)return Response.json({teamId:"team",viewerUserId,entries:Array.from(entries,([id,text])=>
-      ({id,text,publisherUserId:"alice",reviewedBy:null})),removed,cursor:entries.size+removed.length*2,hasMore:false,canManage:false});
+      ({id,text,publisherUserId:"alice",reviewedBy:null})),removed,cursor:entries.size+removed.length*2,hasMore:false,canManage});
     const body=JSON.parse(String(init.body));
     if(new URL(url).pathname.endsWith("/retract")){
       assert.equal(viewerUserId,"alice");
       assert.ok(entries.delete(body.id));
       removed.push(body.id);
+      return Response.json({id:body.id});
+    }
+    if(new URL(url).pathname.endsWith("/edit")){
+      edits.push(body.text);
+      entries.set(body.id,body.text);
       return Response.json({id:body.id});
     }
     const {clientId,text,confirmed}=body;
@@ -53,9 +59,9 @@ test("Memory panel reload checks the original publication after a lost response 
     if(sent.length===1)throw new Error("receipt lost");
     return Response.json({id});
   });
-  const source=new URL("../apps/workbench/src/browser/team-memory.ts",import.meta.url);
+  const source=new URL("../apps/workbench/src/browser/team-space-switcher.ts",import.meta.url);
   const bundled=await build({stdin:{resolveDir:dirname(fileURLToPath(source)),contents:`
-    export {teamMemoryPanel} from "./team-memory.ts";
+    export {teamMemoryPanel} from "./team-space-switcher.ts";
     export {installTextForTest,t} from "@molis-ai/molis-work-plugin-sdk/ui";
   `},bundle:true,write:false,format:"iife",globalName:"Memory"});
   const packs=new Map<string,Record<string,string>>();
@@ -63,7 +69,7 @@ test("Memory panel reload checks the original publication after a lost response 
     const file=new URL("../../resources/locales/"+language+".json",source);
     const messages: Record<string,string>=JSON.parse(await readFile(file,"utf8")).messages;
     packs.set(language,Object.fromEntries(Object.entries(messages).filter(([key])=>
-      key.startsWith("workbench.team-memory.")||key==="common.control.cancel")));
+      key.startsWith("workbench.team-memory.")||key==="workbench.settings-memory.edit"||key==="common.control.confirm"||key==="common.control.cancel"||key==="workbench.spaces.unavailable")));
   }
   const server=createServer((req,res)=>{
     const url=new URL(req.url!,"http://localhost");
@@ -73,11 +79,11 @@ test("Memory panel reload checks the original publication after a lost response 
     res.writeHead(200,{"content-type":"text/html; charset=utf-8"});
     res.end(`<!doctype html><body><script>
       const words=${JSON.stringify(packs.get(locale))}, locale=${JSON.stringify(locale)};
-      globalThis.molisWorkRequest=async(url,opts)=>{
+      ${UI_REQUEST_CLIENT_SCRIPT}
+      globalThis.molisWorkRequest=Object.assign(async(url,opts)=>{
         const reply=await fetch(url,{...opts,body:JSON.stringify(opts.body)});
         const data=await reply.json();if(!reply.ok)throw data;return data;
-      };
-      molisWorkRequest.text=()=>"unavailable";
+      },globalThis.molisWorkRequest);
     </script><script src="/panel.js"></script><script>
       Memory.installTextForTest({locale,packs:[{format_version:1,owner:"workbench",locale,messages:words}]});
       globalThis.t=Memory.t;
@@ -142,5 +148,27 @@ test("Memory panel reload checks the original publication after a lost response 
     await open();
     assert.equal(await page.evaluate("document.querySelectorAll('li').length"),1);
     assert.equal(sent.length,3);
+
+    // Editing keeps the lines as they were written, and confirming without a change publishes nothing.
+    canManage=true; readOnly=false; locale="zh"; current=authority;
+    const written="发版前：\n- 先看日志\n- 再切流量", [id]=entries.keys();
+    entries.clear(); entries.set(id!,written);
+    releaseHeldHomeSqlite(home);
+    await open();
+    await page.wait("document.querySelectorAll('li').length===1");
+    const edit=async()=>{
+      await page.evaluate("[...document.querySelectorAll('li button')].find(button=>button.textContent==='"+packs.get("zh")!["workbench.settings-memory.edit"]+"').click()");
+      await page.wait("!!document.querySelector('dialog[open] textarea')");
+      assert.equal(await page.evaluate("document.querySelector('dialog[open] textarea').value"),written);
+    };
+    await edit();
+    await page.click("dialog button[type=submit]");
+    await page.wait("!document.querySelector('dialog[open]')");
+    assert.deepEqual(edits,[]);
+    await edit();
+    await page.evaluate("document.querySelector('dialog[open] textarea').value+='\\n- 最后通知'");
+    await page.click("dialog button[type=submit]");
+    await page.wait("document.querySelector('li p')?.textContent.includes('最后通知')");
+    assert.deepEqual(edits,[written+"\n- 最后通知"]);
   } finally { await browser.close(); }
 });

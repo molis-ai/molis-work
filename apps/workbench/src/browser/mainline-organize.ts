@@ -1,7 +1,6 @@
 import type { MainlineGroup } from "@molis-ai/molis-work-contracts/services/mainline";
-import { escapeHtml as e, icon, renderButton, t as uiText } from "./mainline-ui.js";
-import { runBusy } from "./busy.js";
-import { groupDisplayName, itemDisplayTitle, type MainlineViewResponse } from "./mainline-types.js";
+import { runBusy, toastFailure } from "./browser-utils.js";
+import { escapeHtml as e, groupDisplayName, icon, itemDisplayTitle, renderButton, showUndoOrToast, t as uiText, type MainlineViewResponse } from "./mainline-ui.js";
 
 export interface OrganizePorts {
   read(): MainlineViewResponse | null;
@@ -10,6 +9,10 @@ export interface OrganizePorts {
   toast(message: string, isError?: boolean): void;
   notifyChanged(): Promise<void>;
 }
+
+type RunEdit = (
+  path: string, body: Record<string, unknown>, toastMsg?: string, triggerBtn?: HTMLElement | null, beforePaint?: () => void,
+) => Promise<boolean>;
 
 function renderCard(view: MainlineViewResponse, groupId: string, itemId: string, pinned: boolean, index: number, total: number, selected: ReadonlySet<string>): string {
   const item = view.mainline.items.find((entry) => entry.item_id === itemId);
@@ -44,232 +47,171 @@ function renderColumn(view: MainlineViewResponse, group: MainlineGroup, selected
   return `<section class="ml-org-col" data-org-col="${e(group.group_id)}"><div class="ml-org-col-head">${head}</div><div class="ml-org-list">${cards}</div></section>`;
 }
 
+function renderOrganizeDialogHtml(view: MainlineViewResponse, selected: ReadonlySet<string>, renamingGroupId: string | null): string {
+  const batchTargets = view.mainline.groups.map((group) => renderButton({
+    variant: "secondary", size: "sm", label: groupDisplayName(group), attrs: { "data-org-batch-target": group.group_id },
+  })).join("");
+  const cols = view.mainline.groups.map((group) => renderColumn(view, group, selected, view.mainline.groups.length > 1, renamingGroupId)).join("");
+  return `<div class="ml-organize-shell">`
+    + `<header class="ml-organize-head"><div><h2>${e(uiText.text("workbench.mainline.organize-title"))}</h2><p>${e(uiText.text("workbench.mainline.organize-desc"))}</p></div>`
+    + renderButton({ variant: "ghost", size: "sm", label: uiText.text("common.control.close"), attrs: { "data-org-close": "" } })
+    + `</header>`
+    + `<div class="ml-organize-toolbar">`
+    + `<form class="ml-organize-add" data-org-add-group><input class="mw-input ml-create-input" type="text" data-org-add-input placeholder="${e(uiText.text("workbench.mainline.add-group-placeholder"))}" aria-label="${e(uiText.text("workbench.mainline.add-group"))}">`
+    + renderButton({ variant: "secondary", size: "sm", label: uiText.text("workbench.mainline.add-group"), attrs: { type: "submit", "data-org-add-submit": "" } })
+    + `</form>`
+    + `<div class="ml-organize-batch" data-org-batch${selected.size ? "" : " hidden"}><span data-org-batch-label>${e(uiText.text("workbench.mainline.move-selected-to", { n: selected.size }))}</span>${batchTargets}</div>`
+    + `</div><div class="ml-organize-cols" data-org-cols>${cols}</div></div>`;
+}
+
+async function handleOrganizeAction(
+  target: HTMLElement, view: MainlineViewResponse, dialog: HTMLDialogElement | null, selected: Set<string>,
+  ports: OrganizePorts, setRenaming: (id: string | null) => void, paint: () => void, runEdit: RunEdit, showFailure: (err: unknown) => void,
+): Promise<void> {
+  if (target.closest("[data-org-close]")) { dialog?.close(); return; }
+  const renameBtn = target.closest<HTMLElement>("[data-org-group-rename]");
+  if (renameBtn) { setRenaming(renameBtn.dataset.orgGroupRename ?? null); paint(); dialog?.querySelector<HTMLInputElement>("[data-org-rename-input]")?.focus(); return; }
+  const delBtn = target.closest<HTMLElement>("[data-org-group-delete]");
+  if (delBtn?.dataset.orgGroupDelete) { await runEdit("/api/mainline/groups/edit", { op: "delete", group_id: delBtn.dataset.orgGroupDelete }, uiText.text("workbench.mainline.delete-group-toast")); return; }
+  const batchTarget = target.closest<HTMLElement>("[data-org-batch-target]");
+  if (batchTarget?.dataset.orgBatchTarget && selected.size) {
+    const groupId = batchTarget.dataset.orgBatchTarget, ids = [...selected];
+    try {
+      for (const itemId of ids) {
+        const latest = ports.read();
+        if (!latest) break;
+        const dest = latest.mainline.groups.find((g) => g.group_id === groupId);
+        await ports.call("/api/mainline/items/move", { item_id: itemId, group_id: groupId, index: dest?.items.length ?? 0 });
+        await ports.refresh();
+      }
+      selected.clear(); await ports.notifyChanged(); paint();
+    } catch (error) {
+      // The batch may have moved some items. A second read failure must not hide the failed operation.
+      await ports.refresh().then(paint, () => {}); showFailure(error);
+    }
+    return;
+  }
+  const up = target.closest<HTMLElement>("[data-org-up]"), down = target.closest<HTMLElement>("[data-org-down]");
+  if (up || down) {
+    const btn = (up ?? down)!, itemId = (up ? btn.dataset.orgUp : btn.dataset.orgDown)!, groupId = btn.dataset.orgGroup!;
+    const idx = view.mainline.groups.find((g) => g.group_id === groupId)?.items.findIndex((entry) => entry.item_id === itemId) ?? -1;
+    if (idx >= 0) await runEdit("/api/mainline/items/move", { item_id: itemId, group_id: groupId, index: up ? Math.max(0, idx - 1) : idx + 1 });
+    return;
+  }
+  const pin = target.closest<HTMLElement>("[data-org-pin]");
+  if (pin?.dataset.orgPin) {
+    const groupId = pin.dataset.orgGroup!;
+    const idx = view.mainline.groups.find((g) => g.group_id === groupId)?.items.findIndex((entry) => entry.item_id === pin.dataset.orgPin) ?? 0;
+    await runEdit("/api/mainline/items/move", { item_id: pin.dataset.orgPin, group_id: groupId, index: Math.max(0, idx), pinned: pin.dataset.orgPinned !== "true" });
+    return;
+  }
+  const done = target.closest<HTMLElement>("[data-org-done]");
+  if (done?.dataset.orgDone) { await runEdit("/api/mainline/items/complete", { item_id: done.dataset.orgDone, completed: true }); return; }
+  const rem = target.closest<HTMLElement>("[data-org-remove]");
+  if (rem?.dataset.orgRemove) {
+    const itemId = rem.dataset.orgRemove;
+    selected.delete(itemId);
+    if (await runEdit("/api/mainline/items/remove", { item_id: itemId })) showUndoOrToast(uiText.text("workbench.mainline.removed-toast"),
+      () => { void runEdit("/api/mainline/items/restore", { item_id: itemId }); }, ports.toast);
+  }
+}
+
+function bindOrganizeDragAndDrop(dialog: HTMLDialogElement, ports: OrganizePorts, runEdit: RunEdit): void {
+  let draggingId: string | null = null;
+  dialog.addEventListener("dragstart", (event) => {
+    const card = (event.target as Element)?.closest<HTMLElement>("[data-org-card]");
+    if (!card?.dataset.orgCard) return;
+    draggingId = card.dataset.orgCard; card.classList.add("is-dragging");
+    event.dataTransfer?.setData("text/plain", draggingId);
+  });
+  dialog.addEventListener("dragend", () => {
+    draggingId = null;
+    dialog.querySelectorAll(".is-dragging, .is-drop-over").forEach((node) => node.classList.remove("is-dragging", "is-drop-over"));
+  });
+  dialog.addEventListener("dragover", (event) => {
+    if (!draggingId) return;
+    const col = (event.target as Element)?.closest<HTMLElement>("[data-org-col]");
+    if (!col) return;
+    event.preventDefault();
+    dialog.querySelectorAll(".ml-org-col.is-drop-over").forEach((node) => { if (node !== col) node.classList.remove("is-drop-over"); });
+    col.classList.add("is-drop-over");
+  });
+  dialog.addEventListener("drop", (event) => {
+    const col = (event.target as Element)?.closest<HTMLElement>("[data-org-col]"), view = ports.read();
+    if (!draggingId || !col?.dataset.orgCol || !view) return;
+    event.preventDefault();
+    const targetCard = (event.target as Element)?.closest<HTMLElement>("[data-org-card]"), groupId = col.dataset.orgCol;
+    const group = view.mainline.groups.find((g) => g.group_id === groupId);
+    const index = targetCard?.dataset.orgIndex ? Number(targetCard.dataset.orgIndex) : (group?.items.length ?? 0);
+    const itemId = draggingId; draggingId = null;
+    void runEdit("/api/mainline/items/move", { item_id: itemId, group_id: groupId, index });
+  });
+}
+
 export function createMainlineOrganizeDialog(ports: OrganizePorts) {
   let dialog: HTMLDialogElement | null = null;
-  let selected = new Set<string>();
+  const selected = new Set<string>();
   let renamingGroupId: string | null = null;
-  let draggingId: string | null = null;
 
   const paint = () => {
     const view = ports.read();
     if (!dialog || !view) return;
     dialog.setAttribute("aria-label", uiText.text("workbench.mainline.organize-title"));
-    const batchTargets = view.mainline.groups.map((group) => renderButton({
-      variant: "secondary",
-      size: "sm",
-      label: groupDisplayName(group),
-      attrs: { "data-org-batch-target": group.group_id },
-    })).join("");
-    const cols = view.mainline.groups.map((group) =>
-      renderColumn(view, group, selected, view.mainline.groups.length > 1, renamingGroupId),
-    ).join("");
-    dialog.innerHTML = `<div class="ml-organize-shell">`
-      + `<header class="ml-organize-head"><div><h2>${e(uiText.text("workbench.mainline.organize-title"))}</h2><p>${e(uiText.text("workbench.mainline.organize-desc"))}</p></div>`
-      + renderButton({ variant: "ghost", size: "sm", label: uiText.text("common.control.close"), attrs: { "data-org-close": "" } })
-      + `</header>`
-      + `<div class="ml-organize-toolbar">`
-      + `<form class="ml-organize-add" data-org-add-group><input class="mw-input ml-create-input" type="text" data-org-add-input placeholder="${e(uiText.text("workbench.mainline.add-group-placeholder"))}" aria-label="${e(uiText.text("workbench.mainline.add-group"))}">`
-      + renderButton({ variant: "secondary", size: "sm", label: uiText.text("workbench.mainline.add-group"), attrs: { type: "submit", "data-org-add-submit": "" } })
-      + `</form>`
-      + `<div class="ml-organize-batch" data-org-batch${selected.size ? "" : " hidden"}><span data-org-batch-label>${e(uiText.text("workbench.mainline.move-selected-to", { n: selected.size }))}</span>${batchTargets}</div>`
-      + `</div><div class="ml-organize-cols" data-org-cols>${cols}</div></div>`;
+    dialog.innerHTML = renderOrganizeDialogHtml(view, selected, renamingGroupId);
   };
-
-  const syncBatchBar = () => {
-    if (!dialog) return;
-    const bar = dialog.querySelector<HTMLElement>("[data-org-batch]");
-    const label = dialog.querySelector<HTMLElement>("[data-org-batch-label]");
-    if (bar) bar.hidden = selected.size === 0;
-    if (label) label.textContent = uiText.text("workbench.mainline.move-selected-to", { n: selected.size });
-  };
-
-  const runEdit = async (
-    path: string,
-    body: Record<string, unknown>,
-    toastMsg?: string,
-    triggerBtn?: HTMLElement | null,
-    beforePaint?: () => void,
-  ): Promise<boolean> => {
+  const showFailure = (error: unknown) => toastFailure(error, uiText.text("common.request-client.can-t-do-that-right-now-try-again"), {
+    check_result: () => { void ports.refresh().then(paint, reason => toastFailure(reason, uiText.text("workbench.mainline.error.items-unavailable"))); },
+  });
+  const runEdit: RunEdit = async (path, body, toastMsg, triggerBtn, beforePaint) => {
     try {
-      await runBusy(triggerBtn, async () => {
-        await ports.call(path, body);
-        await ports.notifyChanged();
-      });
-      beforePaint?.();
-      paint();
-      if (toastMsg) ports.toast(toastMsg);
+      await runBusy(triggerBtn, async () => { await ports.call(path, body); await ports.notifyChanged(); });
+      beforePaint?.(); paint(); if (toastMsg) ports.toast(toastMsg);
       return true;
-    } catch (error) {
-      ports.toast(error instanceof Error ? error.message : String(error), true);
-      return false;
-    }
-  };
-
-  const handleAction = async (target: HTMLElement, view: MainlineViewResponse) => {
-    if (target.closest("[data-org-close]")) {
-      dialog?.close();
-      return;
-    }
-    const renameBtn = target.closest<HTMLElement>("[data-org-group-rename]");
-    if (renameBtn) {
-      renamingGroupId = renameBtn.dataset.orgGroupRename ?? null;
-      paint();
-      dialog?.querySelector<HTMLInputElement>("[data-org-rename-input]")?.focus();
-      return;
-    }
-    const delBtn = target.closest<HTMLElement>("[data-org-group-delete]");
-    if (delBtn?.dataset.orgGroupDelete) {
-      await runEdit("/api/mainline/groups/edit", { op: "delete", group_id: delBtn.dataset.orgGroupDelete }, uiText.text("workbench.mainline.delete-group-toast"));
-      return;
-    }
-    const batchTarget = target.closest<HTMLElement>("[data-org-batch-target]");
-    if (batchTarget?.dataset.orgBatchTarget && selected.size) {
-      const groupId = batchTarget.dataset.orgBatchTarget;
-      const ids = [...selected];
-      try {
-        for (const itemId of ids) {
-          const latest = ports.read();
-          if (!latest) break;
-          const dest = latest.mainline.groups.find((g) => g.group_id === groupId);
-          await ports.call("/api/mainline/items/move", { item_id: itemId, group_id: groupId, index: dest?.items.length ?? 0 });
-          await ports.refresh();
-        }
-        selected.clear();
-        await ports.notifyChanged();
-        paint();
-      } catch (error) {
-        await ports.refresh();
-        paint();
-        ports.toast(error instanceof Error ? error.message : String(error), true);
-      }
-      return;
-    }
-    const up = target.closest<HTMLElement>("[data-org-up]");
-    const down = target.closest<HTMLElement>("[data-org-down]");
-    if (up || down) {
-      const btn = (up ?? down)!;
-      const itemId = (up ? btn.dataset.orgUp : btn.dataset.orgDown)!;
-      const groupId = btn.dataset.orgGroup!;
-      const group = view.mainline.groups.find((g) => g.group_id === groupId);
-      const idx = group?.items.findIndex((entry) => entry.item_id === itemId) ?? -1;
-      if (idx < 0) return;
-      await runEdit("/api/mainline/items/move", { item_id: itemId, group_id: groupId, index: up ? Math.max(0, idx - 1) : idx + 1 });
-      return;
-    }
-    const pin = target.closest<HTMLElement>("[data-org-pin]");
-    if (pin?.dataset.orgPin) {
-      const groupId = pin.dataset.orgGroup!;
-      const group = view.mainline.groups.find((g) => g.group_id === groupId);
-      const idx = group?.items.findIndex((entry) => entry.item_id === pin.dataset.orgPin) ?? 0;
-      await runEdit("/api/mainline/items/move", { item_id: pin.dataset.orgPin, group_id: groupId, index: Math.max(0, idx), pinned: pin.dataset.orgPinned !== "true" });
-      return;
-    }
-    const done = target.closest<HTMLElement>("[data-org-done]");
-    if (done?.dataset.orgDone) {
-      await runEdit("/api/mainline/items/complete", { item_id: done.dataset.orgDone, completed: true });
-      return;
-    }
-    const rem = target.closest<HTMLElement>("[data-org-remove]");
-    if (rem?.dataset.orgRemove) {
-      selected.delete(rem.dataset.orgRemove);
-      await runEdit("/api/mainline/items/remove", { item_id: rem.dataset.orgRemove }, uiText.text("workbench.mainline.removed-toast"));
-    }
+    } catch (error) { showFailure(error); return false; }
   };
 
   const ensureDialog = () => {
     if (dialog) return dialog;
     dialog = document.createElement("dialog");
-    dialog.className = "mw-dialog ml-organize-dialog";
-    dialog.dataset.mainlineOrganizeDialog = "";
+    dialog.className = "mw-dialog ml-organize-dialog"; dialog.dataset.mainlineOrganizeDialog = "";
     dialog.setAttribute("aria-label", uiText.text("workbench.mainline.organize-title"));
     document.body.append(dialog);
     dialog.addEventListener("change", (event) => {
       const box = (event.target as Element)?.closest<HTMLInputElement>("[data-org-select]");
       if (!box?.dataset.orgSelect) return;
-      if (box.checked) selected.add(box.dataset.orgSelect);
-      else selected.delete(box.dataset.orgSelect);
-      // Update batch toolbar in place so active inputs and checkbox focus are never clobbered.
-      syncBatchBar();
+      if (box.checked) selected.add(box.dataset.orgSelect); else selected.delete(box.dataset.orgSelect);
+      const bar = dialog?.querySelector<HTMLElement>("[data-org-batch]"), label = dialog?.querySelector<HTMLElement>("[data-org-batch-label]");
+      if (bar) bar.hidden = selected.size === 0;
+      if (label) label.textContent = uiText.text("workbench.mainline.move-selected-to", { n: selected.size });
     });
     dialog.addEventListener("click", (event) => {
-      const target = event.target as HTMLElement | null;
-      const view = ports.read();
-      if (target && view) void handleAction(target, view);
+      const target = event.target as HTMLElement | null, view = ports.read();
+      if (target && view) void handleOrganizeAction(target, view, dialog, selected, ports, id => { renamingGroupId = id; }, paint, runEdit, showFailure);
     });
     dialog.addEventListener("submit", (event) => {
       const form = event.target as HTMLFormElement;
-      const view = ports.read();
-      if (!view) return;
+      if (!ports.read()) return;
       event.preventDefault();
       if (form.matches("[data-org-add-group]")) {
-        const input = form.querySelector<HTMLInputElement>("[data-org-add-input]");
-        const submitBtn = form.querySelector<HTMLButtonElement>("[data-org-add-submit]");
-        const name = input?.value.trim() ?? "";
-        if (name) void runEdit("/api/mainline/groups/edit", { op: "add", name }, undefined, submitBtn);
+        const name = form.querySelector<HTMLInputElement>("[data-org-add-input]")?.value.trim() ?? "";
+        if (name) void runEdit("/api/mainline/groups/edit", { op: "add", name }, undefined, form.querySelector<HTMLButtonElement>("[data-org-add-submit]"));
       } else if (form.matches("[data-org-rename-form]")) {
-        const groupId = form.dataset.orgRenameForm!;
-        const input = form.querySelector<HTMLInputElement>("[data-org-rename-input]");
-        const submitBtn = form.querySelector<HTMLButtonElement>("[data-org-rename-submit]");
-        const name = input?.value.trim() ?? "";
-        if (!name) {
-          renamingGroupId = null;
-          paint();
-          return;
-        }
-        void runEdit(
-          "/api/mainline/groups/edit",
-          { op: "rename", group_id: groupId, name },
-          undefined,
-          submitBtn,
-          () => { renamingGroupId = null; },
-        ).then((ok) => {
-          if (!ok) dialog?.querySelector<HTMLInputElement>("[data-org-rename-input]")?.focus();
-        });
+        const groupId = form.dataset.orgRenameForm!, name = form.querySelector<HTMLInputElement>("[data-org-rename-input]")?.value.trim() ?? "";
+        if (!name) { renamingGroupId = null; paint(); return; }
+        void runEdit("/api/mainline/groups/edit", { op: "rename", group_id: groupId, name }, undefined,
+          form.querySelector<HTMLButtonElement>("[data-org-rename-submit]"), () => { renamingGroupId = null; },
+        ).then((ok) => { if (!ok) dialog?.querySelector<HTMLInputElement>("[data-org-rename-input]")?.focus(); });
       }
     });
-    dialog.addEventListener("dragstart", (event) => {
-      const card = (event.target as Element)?.closest<HTMLElement>("[data-org-card]");
-      if (!card?.dataset.orgCard) return;
-      draggingId = card.dataset.orgCard;
-      card.classList.add("is-dragging");
-      event.dataTransfer?.setData("text/plain", draggingId);
-    });
-    dialog.addEventListener("dragend", () => {
-      draggingId = null;
-      dialog?.querySelectorAll(".is-dragging, .is-drop-over").forEach((node) => node.classList.remove("is-dragging", "is-drop-over"));
-    });
-    dialog.addEventListener("dragover", (event) => {
-      if (!draggingId) return;
-      const col = (event.target as Element)?.closest<HTMLElement>("[data-org-col]");
-      if (!col) return;
-      event.preventDefault();
-      dialog?.querySelectorAll(".ml-org-col.is-drop-over").forEach((node) => { if (node !== col) node.classList.remove("is-drop-over"); });
-      col.classList.add("is-drop-over");
-    });
-    dialog.addEventListener("drop", (event) => {
-      const col = (event.target as Element)?.closest<HTMLElement>("[data-org-col]");
-      const view = ports.read();
-      if (!draggingId || !col?.dataset.orgCol || !view) return;
-      event.preventDefault();
-      const targetCard = (event.target as Element)?.closest<HTMLElement>("[data-org-card]");
-      const groupId = col.dataset.orgCol;
-      const group = view.mainline.groups.find((g) => g.group_id === groupId);
-      const index = targetCard?.dataset.orgIndex ? Number(targetCard.dataset.orgIndex) : (group?.items.length ?? 0);
-      const itemId = draggingId;
-      draggingId = null;
-      void runEdit("/api/mainline/items/move", { item_id: itemId, group_id: groupId, index });
-    });
+    bindOrganizeDragAndDrop(dialog, ports, runEdit);
     return dialog;
   };
 
   return {
     async open() {
       await ports.refresh();
-      selected.clear();
-      renamingGroupId = null;
-      const node = ensureDialog();
-      paint();
-      if (!node.open) node.showModal();
+      selected.clear(); renamingGroupId = null;
+      const node = ensureDialog(); paint(); if (!node.open) node.showModal();
     },
   };
 }

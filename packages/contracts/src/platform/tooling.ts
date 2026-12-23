@@ -1,4 +1,3 @@
-/** Generated as the F2 contract-only workspace boundary. */
 import type { PluginInstanceRecord } from "./plugin.js";
 import type { ArtifactVersionRecord } from "../modules/artifacts.js";
 import type { ConnectorHealth, ConnectorPollResult } from "../services/connector-host.js";
@@ -9,7 +8,7 @@ export interface PluginDevelopmentInput {
   project_id: string;
   /** Left out, every permission the Manifest declares (install means grant, user decision 2026-11-28). */
   grants?: string[];
-  /** The language this run renders in: left out, `ui.locales.default`; one outside `ui.locales.available` is refused. The run reads it from slice T8 (specs/font-and-skin-system/a-section-contract.md §8.3). */
+  /** The language this run checks: left out, `ui.locales.default`; one outside `ui.locales.available` is refused. The run reads it from slice T8 (specs/font-and-skin-system/a-section-contract.md §8.3). */
   locale?: string;
 }
 export interface PluginDevelopmentResult {
@@ -17,5 +16,6 @@ export interface PluginDevelopmentResult {
   health: ConnectorHealth;
   poll: ConnectorPollResult;
   artifacts: ArtifactVersionRecord[];
-  rendered_ui: Array<{ contribution_id: string; surface: string; html: string }>;
+  locale: string | null;
+  pages: Array<{ contribution_id: string; surface: string }>;
 }

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import {
   ActionError,
@@ -12,12 +13,14 @@ import {
 import {
   EVALUATION_PROVIDER_ID,
   evaluationActions,
+  type EvaluationRoundView,
   type EvaluationSampleInput,
+  type EvaluationSampleListOutput,
 } from "@molis-ai/molis-work-contracts/services/evaluation";
 import { observationActions } from "@molis-ai/molis-work-contracts/services/observation";
 import { ActionService } from "@molis-ai/molis-work-kernel";
-import { createHostObservation, installHostUiText } from "@molis-ai/molis-work-app-local-host";
-import { EvaluationService } from "@molis-ai/molis-work-service-evaluation";
+import { createHostObservation, installHostUiText, observationPluginDataCleared } from "@molis-ai/molis-work-app-local-host";
+import { EvaluationService, type EvaluationBench } from "@molis-ai/molis-work-service-evaluation";
 import { withObservationSource } from "@molis-ai/molis-work-service-observation";
 import { defineAction } from "@molis-ai/molis-work-plugin-sdk";
 import { observed } from "./fixtures/observation-block.js";
@@ -81,6 +84,17 @@ function sampleFixture(overrides: Partial<EvaluationSampleInput> = {}): Evaluati
   };
 }
 
+/** One of the person's own questions, answered from what `provider_id`'s action gave back when the work was done. */
+function ownQuestion(sample_id: string, provider_id: string, project_id: string | null = null): EvaluationSampleInput {
+  return {
+    sample_id, version: 1, title: "读笔记", purpose: "own", work_mode: "assistant", project_id, initial_intent: "读一下笔记", query: {}, origin: { kind: "written" },
+    task: { turns: ["读一下笔记"], capabilities: [{ capability_id: "notes.read", provider_id, provider_title: "笔记", title: "读笔记", description: "读笔记", effect: "read",
+      input_schema: { type: "object", properties: {} }, answers: [{ output: { text: "周五交稿" } }] }] },
+    expectations: [{ expectation_id: "answer", stage: "delivery", description: "说出交稿日", source: "evaluator",
+      rule: { evaluator_id: sample_id, evaluator_version: "1", rubric: "交稿日", points: [{ point_id: "p0", requirement: "周五" }] } }],
+  };
+}
+
 function setupHarness(t: test.TestContext) {
   const directory = mkdtempSync(join(tmpdir(), "sec-eval-"));
   const observation = createHostObservation(directory);
@@ -103,7 +117,7 @@ function setupHarness(t: test.TestContext) {
             beforeEffectAction();
             return;
           }
-          throw new ActionError("actions.cancelled", `并发操作在落库前已取消：${reference.capability_id}`);
+          throw new ActionError("actions.cancelled", `并发操作在落库前已取消：${reference.capability_id}`, { text_key: "" });
         }
       }
     },
@@ -144,7 +158,7 @@ test("S-evaluation-isolation 1: evaluation actions refuse non-person and delegat
     assert.deepEqual(visible, [], `${audience} must not discover evaluation actions`);
     await assert.rejects(
       service.invoke(caller, evaluationActions.samplesList, {}),
-      (err: unknown) => err instanceof ActionError,
+      { code: "actions.forbidden" },
       `${audience} must be refused`,
     );
   }
@@ -157,6 +171,55 @@ test("S-evaluation-isolation 1: evaluation actions refuse non-person and delegat
     service.invoke(delegated, evaluationActions.metricsSummarize, { purpose: "validation" }),
     refused("evaluation.forbidden"),
   );
+});
+
+test("S-evaluation-isolation 7: rounds of questions and drafts from work refuse non-person and delegated callers", async (t) => {
+  const { service } = setupHarness(t);
+  const calls = [
+    [evaluationActions.roundsStart, { scope: { kind: "all" } }], [evaluationActions.roundsList, {}], [evaluationActions.roundsGet, { round_id: "r" }],
+    [evaluationActions.roundsStop, { round_id: "r" }], [evaluationActions.roundsResume, { round_id: "r" }], [evaluationActions.samplesDraft, { project_id: "p1", run_id: "run" }],
+  ] as const;
+  for (const audience of ["agent", "mcp", "workflow", "plugin"] as const) {
+    const caller = person({ audience, principal: simulatedPrincipal(audience), actor_id: `rt:${audience}` });
+    const offered = new Set((await service.discover(caller)).map(view => view.capability_id));
+    for (const [action, input] of calls) {
+      assert.equal(offered.has(action.capability_id), false, `${audience} must not see ${action.capability_id}`);
+      // The kernel's own refusal: the action is never offered to this caller, so the handler is never reached.
+      await assert.rejects(service.invoke(caller, action as never, input as never), refused("actions.forbidden"), `${audience} ${action.capability_id}`);
+    }
+  }
+  const delegated = person({ delegated_by: "6079ae78-aa2e-4339-8c0a-da40e1ab87e0" });
+  for (const [action, input] of calls) await assert.rejects(service.invoke(delegated, action as never, input as never), refused("evaluation.forbidden"), action.capability_id);
+  const bypasses: ReadonlyArray<readonly [string, Partial<ActionCallContext>]> = [
+    ["judgment_use", { judgment_use: { use_id: "s1" } } as Partial<ActionCallContext>],
+    ["system principal", { principal: { kind: "system", subsystem: "scheduler" } } as unknown as Partial<ActionCallContext>],
+    ["plugin principal", { principal: { kind: "plugin", plugin_uuid: "6079ae78-aa2e-4339-8c0a-da40e1ab87e0" } } as Partial<ActionCallContext>],
+    ["host_plugin", { host_plugin: { plugin_id: "p", install_id: "i", actor_id: "local", project_id: null } as never }],
+    ["calling_plugin_uuid", { calling_plugin_uuid: "6079ae78-aa2e-4339-8c0a-da40e1ab87e0" }],
+  ];
+  for (const [label, fields] of bypasses) {
+    await assert.rejects(service.invoke(person(fields), evaluationActions.samplesList, {}), refused("evaluation.forbidden"), label);
+  }
+});
+
+test("S-observation-records 13: a question drafted from work records is read only through the evaluation use", async (t) => {
+  const { service } = setupHarness(t);
+  await service.invoke(person(), observationActions.settingsSet, { uses: { evaluation: false } });
+  await assert.rejects(service.invoke(person(), evaluationActions.samplesDraft, { project_id: "p1", run_id: "run" }), refused("observation.use_disabled"));
+});
+
+test("S-observation-records 13: clearing a plugin's data deletes the questions holding what its actions gave back, with their runs", async (t) => {
+  const { service, directory } = setupHarness(t);
+  await service.invoke(person(), evaluationActions.samplesPut, ownQuestion("own-notes", "notes-plugin"));
+  await service.invoke(person(), evaluationActions.samplesPut, ownQuestion("own-other", "other-plugin"));
+  await service.invoke(person(), evaluationActions.samplesPut, ownQuestion("own-elsewhere", "notes-plugin", "project-b"));
+  // A project-level installation in project A: its own questions and the ones kept outside any project go, project B's stay.
+  observationPluginDataCleared(directory, { plugin_id: "notes-plugin", install_id: "install-notes", execution: "host" } as never, "project-a");
+  const left = await service.invoke(person(), evaluationActions.samplesList, { purpose: "own" }) as EvaluationSampleListOutput;
+  assert.deepEqual(left.samples.map(sample => sample.sample_id).sort(), ["own-elsewhere", "own-other"]);
+  observationPluginDataCleared(directory, { plugin_id: "notes-plugin", install_id: "install-notes", execution: "host" } as never);
+  const after = await service.invoke(person(), evaluationActions.samplesList, { purpose: "own" }) as EvaluationSampleListOutput;
+  assert.deepEqual(after.samples.map(sample => sample.sample_id), ["own-other"]);
 });
 
 test("S-evaluation-isolation 2: frozen sample versions refuse any spec or pinned_record_ids mutation without corrupting existing holds", async (t) => {
@@ -381,12 +444,16 @@ test("S-evaluation-isolation 4: disabling observation evaluation use immediately
   observation.layer.flush();
 
   await service.invoke(person(), evaluationActions.samplesPut, sampleFixture());
+  await service.invoke(person(), evaluationActions.samplesPut, ownQuestion("own-sec", "notes-plugin"));
   await service.invoke(person(), observationActions.settingsSet, { uses: { evaluation: false } });
 
   await assert.rejects(
     service.invoke(person(), evaluationActions.runsExecute, { sample_id: "sample-sec-1" }),
     refused("observation.use_disabled"),
   );
+  // A question done in an environment of its own reads none of the person's records, and the switch still stops it.
+  await assert.rejects(service.invoke(person(), evaluationActions.runsExecute, { sample_id: "own-sec" }), refused("observation.use_disabled"));
+  await assert.rejects(service.invoke(person(), evaluationActions.roundsStart, { scope: { kind: "own" } }), refused("observation.use_disabled"));
   await assert.rejects(
     service.invoke(
       person(),
@@ -494,7 +561,7 @@ test("S-evaluation-isolation 6: cancelled or revoked beforeEffect calls write ze
 
   // 1. Pre-aborted signal writes nothing.
   const controller = new AbortController();
-  controller.abort(new ActionError("actions.cancelled", "调用已取消"));
+  controller.abort(new ActionError("actions.cancelled", "调用已取消", { text_key: "" }));
   const cancelledCaller = person({ signal: controller.signal });
 
   await assert.rejects(
@@ -600,7 +667,7 @@ test("S-evaluation-isolation 6: late cancellation after the nested hold write le
 
   // 3. Real AbortController.abort() after the nested hold write must still cleanly roll back the newly created hold.
   const abortController = new AbortController();
-  fx.setCancelBeforeEffect("evaluation.samples.put", 4, () => abortController.abort(new ActionError("actions.cancelled", "实时信号已取消")));
+  fx.setCancelBeforeEffect("evaluation.samples.put", 4, () => abortController.abort(new ActionError("actions.cancelled", "实时信号已取消", { text_key: "" })));
   await assert.rejects(
     fx.service.invoke(
       person({ signal: abortController.signal }),
@@ -615,4 +682,348 @@ test("S-evaluation-isolation 6: late cancellation after the nested hold write le
   assert.deepEqual(rolledBack.holds, [], "real AbortController cancellation must roll back the newly written hold");
   const samplesAfterAbort = await fx.service.invoke(person(), evaluationActions.samplesList, {}) as { samples: readonly { sample_id: string }[] };
   assert.ok(!samplesAfterAbort.samples.some((sample) => sample.sample_id === "real-abort-rollback"), "aborted sample was not committed");
+});
+
+test("S-evaluation-isolation C-02: evaluation.samples.put redacts secrets in materials and capability answers while preserving task.turns verbatim", async (t) => {
+  const { service, directory } = setupHarness(t);
+  // Assemble synthetic token shapes at runtime so git history never contains literal credential shapes (`secrets:check`).
+  const turnSecret = ["sk", "ant", "turnFixture1234567890abcdef"].join("-");
+  const materialToken = ["ghp", "materialFixture1234567890abcdef"].join("_");
+  const whenApiKey = ["sk", "proj", "whenFixture1234567890abcdef"].join("-");
+  const whenQueryToken = ["ghp", "whenQueryFixture1234567890abcdef"].join("_");
+  const outputBearer = ["fixture", "output", "bearer", "987654321"].join("-");
+  const outputInlineToken = ["sk", "outputInlineFixture1234567890abcdef"].join("-");
+
+  const rawInput: EvaluationSampleInput = {
+    sample_id: "own-secret-redaction",
+    version: 1,
+    title: "含密钥材料的自出题",
+    purpose: "own",
+    work_mode: "assistant",
+    initial_intent: "排查接口鉴权报错",
+    query: {},
+    origin: { kind: "written" },
+    task: {
+      turns: [`请帮我核对这条报错里的 ${turnSecret} 为什么失败`],
+      materials: [
+        { title: "日志片段", text: `Authorization: Bearer ${outputBearer}\nGITHUB_TOKEN=${materialToken}` },
+      ],
+      capabilities: [{
+        capability_id: "api.fetch",
+        provider_id: "4a5c1c2e-63a2-4b1d-9e10-1f2a3b4c5d11",
+        provider_title: "外部接口",
+        title: "拉取接口",
+        description: "Fetch remote payload.",
+        effect: "read",
+        input_schema: { type: "object", properties: { api_key: { type: "string" }, query: { type: "string" } } },
+        answers: [
+          {
+            when: { api_key: whenApiKey, query: `token=${whenQueryToken}` },
+            output: { authorization: `Bearer ${outputBearer}`, body: `leaked ${outputInlineToken}` },
+          },
+          { failure_class: "unavailable" },
+        ],
+      }],
+    },
+    expectations: [{
+      expectation_id: "answer",
+      stage: "delivery",
+      description: "指出鉴权问题",
+      source: "evaluator",
+      rule: { evaluator_id: "own-secret-redaction", evaluator_version: "1", rubric: "指出原因", points: [{ point_id: "p0", requirement: "鉴权失败" }] },
+    }],
+  };
+
+  const first = await service.invoke(person(), evaluationActions.samplesPut, rawInput);
+  assert.equal(first.created, true);
+  // Decision 91: user's own words in task.turns stay 100% verbatim.
+  assert.deepEqual(first.sample.task?.turns, rawInput.task!.turns);
+
+  // Materials and capability answers must be redacted in both the returned sample and SQLite spec_json.
+  const materialText = first.sample.task?.materials?.[0]?.text ?? "";
+  assert.equal(materialText.includes(outputBearer), false);
+  assert.equal(materialText.includes(materialToken), false);
+  assert.match(materialText, /\[REDACTED/u);
+
+  const firstAnswer = first.sample.task?.capabilities?.[0]?.answers?.[0];
+  assert.equal(JSON.stringify(firstAnswer?.when).includes(whenApiKey), false);
+  assert.equal(JSON.stringify(firstAnswer?.when).includes(whenQueryToken), false);
+  assert.equal(JSON.stringify(firstAnswer?.output).includes(outputBearer), false);
+  assert.equal(JSON.stringify(firstAnswer?.output).includes(outputInlineToken), false);
+  assert.deepEqual(first.sample.task?.capabilities?.[0]?.answers?.[1], { failure_class: "unavailable" });
+
+  const db = new DatabaseSync(join(directory, "observation", "observation.db"));
+  try {
+    const row = db.prepare("SELECT spec_json FROM evaluation_samples WHERE sample_id = ?").get("own-secret-redaction") as { spec_json: string };
+    for (const secret of [materialToken, whenApiKey, whenQueryToken, outputBearer, outputInlineToken]) {
+      assert.equal(row.spec_json.includes(secret), false, `spec_json must not persist plaintext secret: ${secret}`);
+    }
+    assert.equal(row.spec_json.includes(turnSecret), true, "task.turns must remain verbatim in storage (Decision 91)");
+  } finally {
+    db.close();
+  }
+
+  // Re-putting the original input or the already-redacted sample is idempotent with the same frozen_digest.
+  const repeatRaw = await service.invoke(person(), evaluationActions.samplesPut, rawInput);
+  assert.equal(repeatRaw.created, false);
+  assert.equal(repeatRaw.sample.frozen_digest, first.sample.frozen_digest);
+
+  const { frozen_digest: _d, hold_id: _h, held_record_count: _c, created_at: _t, ...redactedInput } = first.sample;
+  const repeatRedacted = await service.invoke(person(), evaluationActions.samplesPut, redactedInput);
+  assert.equal(repeatRedacted.created, false);
+  assert.equal(repeatRedacted.sample.frozen_digest, first.sample.frozen_digest);
+});
+
+test("S-evaluation-isolation C-02: evaluation.samples.put redacts secrets in task.setup[].input and material.title while preserving task.turns verbatim", async (t) => {
+  const { service, directory } = setupHarness(t);
+  // Assemble synthetic token shapes at runtime so git history never contains literal credential shapes (`secrets:check`).
+  const turnSecret = ["sk", "ant", "setupTurnFixture1234567890abcd"].join("-");
+  const setupApiKey = ["sk", "proj", "setupKeyFixture1234567890abcd"].join("-");
+  const setupNestedToken = ["ghp", "setupNestedFixture1234567890abcd"].join("_");
+  const setupBearer = ["fixture", "setup", "bearer", "123456789"].join("-");
+  const setupDoubleEncodedToken = ["sk", "setupDoubleFixture1234567890abcd"].join("-");
+  const setupPasswordVal = ["fixture", "pass", "987654321"].join("-");
+  const materialTitleToken = ["ghp", "materialTitleFixture1234567890abcd"].join("_");
+
+  // 1. Setup-only task (materials & capabilities both absent — ensures no early-return bypass).
+  const setupOnlyInput: EvaluationSampleInput = {
+    sample_id: "own-setup-secret-redaction",
+    version: 1,
+    title: "仅含前置步骤的密钥脱敏样本",
+    purpose: "own",
+    work_mode: "assistant",
+    initial_intent: "验证前置步骤输入脱敏",
+    query: {},
+    origin: { kind: "written" },
+    task: {
+      turns: [`请检查 ${turnSecret} 对应的初始化数据`],
+      setup: [{
+        capability_id: "notes.create",
+        provider_id: "4a5c1c2e-63a2-4b1d-9e10-1f2a3b4c5d11",
+        input: {
+          title: "初始记录",
+          api_key: setupApiKey,
+          headers: { authorization: `Bearer ${setupBearer}` },
+          items: [{ note: `leaked ${setupNestedToken}` }],
+          payload: JSON.stringify({ password: setupPasswordVal, token: setupDoubleEncodedToken }),
+        },
+      }],
+    },
+    expectations: [{
+      expectation_id: "answer",
+      stage: "delivery",
+      description: "确认结果",
+      source: "evaluator",
+      rule: { evaluator_id: "own-setup-secret-redaction", evaluator_version: "1", rubric: "核对结果", points: [{ point_id: "p0", requirement: "完成" }] },
+    }],
+  };
+
+  const first = await service.invoke(person(), evaluationActions.samplesPut, setupOnlyInput);
+  assert.equal(first.created, true);
+  // Decision 91: user's own words in task.turns stay verbatim.
+  assert.deepEqual(first.sample.task?.turns, setupOnlyInput.task!.turns);
+
+  const storedStepInput = first.sample.task?.setup?.[0]?.input;
+  assert.ok(storedStepInput && typeof storedStepInput === "object" && !Array.isArray(storedStepInput));
+  assert.equal(storedStepInput.title, "初始记录");
+  assert.equal(storedStepInput.api_key, "[REDACTED]");
+  assert.equal((storedStepInput.headers as { authorization?: string }).authorization, "[REDACTED]");
+  const storedSetupJson = JSON.stringify(storedStepInput);
+  for (const secret of [setupApiKey, setupNestedToken, setupBearer, setupDoubleEncodedToken, setupPasswordVal]) {
+    assert.equal(storedSetupJson.includes(secret), false, `returned setup input must redact: ${secret}`);
+  }
+  assert.match(storedSetupJson, /\[REDACTED/u);
+
+  // 2. Material title redaction (while preserving material body & task.turns).
+  const titleSecretInput: EvaluationSampleInput = {
+    sample_id: "own-material-title-redaction",
+    version: 1,
+    title: "含密钥标题的材料样本",
+    purpose: "own",
+    work_mode: "assistant",
+    initial_intent: "验证材料标题脱敏",
+    query: {},
+    origin: { kind: "written" },
+    task: {
+      turns: [`查看材料 ${turnSecret}`],
+      materials: [{ title: `凭据日志 ${materialTitleToken}`, text: "普通正文" }],
+    },
+    expectations: [{
+      expectation_id: "answer",
+      stage: "delivery",
+      description: "确认结果",
+      source: "evaluator",
+      rule: { evaluator_id: "own-material-title-redaction", evaluator_version: "1", rubric: "核对结果", points: [{ point_id: "p0", requirement: "完成" }] },
+    }],
+  };
+  const titleResult = await service.invoke(person(), evaluationActions.samplesPut, titleSecretInput);
+  assert.equal(titleResult.created, true);
+  assert.deepEqual(titleResult.sample.task?.turns, titleSecretInput.task!.turns);
+  assert.equal(titleResult.sample.task?.materials?.[0]?.title.includes(materialTitleToken), false);
+  assert.match(titleResult.sample.task?.materials?.[0]?.title ?? "", /\[REDACTED TOKEN\]/u);
+  assert.equal(titleResult.sample.task?.materials?.[0]?.text, "普通正文");
+
+  const db = new DatabaseSync(join(directory, "observation", "observation.db"));
+  try {
+    const setupRow = db.prepare("SELECT spec_json FROM evaluation_samples WHERE sample_id = ?").get("own-setup-secret-redaction") as { spec_json: string };
+    for (const secret of [setupApiKey, setupNestedToken, setupBearer, setupDoubleEncodedToken, setupPasswordVal]) {
+      assert.equal(setupRow.spec_json.includes(secret), false, `spec_json must not persist plaintext setup secret: ${secret}`);
+    }
+    assert.equal(setupRow.spec_json.includes(turnSecret), true, "task.turns must remain verbatim in storage (Decision 91)");
+
+    const titleRow = db.prepare("SELECT spec_json FROM evaluation_samples WHERE sample_id = ?").get("own-material-title-redaction") as { spec_json: string };
+    assert.equal(titleRow.spec_json.includes(materialTitleToken), false, "spec_json must not persist plaintext secret in material.title");
+    assert.equal(titleRow.spec_json.includes(turnSecret), true, "task.turns must remain verbatim in storage (Decision 91)");
+  } finally {
+    db.close();
+  }
+
+  // Re-putting the raw or already-redacted setup sample stays idempotent with the same frozen_digest.
+  const repeatRaw = await service.invoke(person(), evaluationActions.samplesPut, setupOnlyInput);
+  assert.equal(repeatRaw.created, false);
+  assert.equal(repeatRaw.sample.frozen_digest, first.sample.frozen_digest);
+
+  const { frozen_digest: _sd, hold_id: _sh, held_record_count: _sc, created_at: _st, ...redactedSetupInput } = first.sample;
+  const repeatRedacted = await service.invoke(person(), evaluationActions.samplesPut, redactedSetupInput);
+  assert.equal(repeatRedacted.created, false);
+  assert.equal(repeatRedacted.sample.frozen_digest, first.sample.frozen_digest);
+});
+
+test("S-evaluation-isolation C-09: rounds.start and rounds.resume re-check beforeEffect and AbortSignal after async model resolution before writing or launching work", async (t) => {
+  const directory = mkdtempSync(join(tmpdir(), "sec-eval-rounds-c09-"));
+  const observation = createHostObservation(directory);
+  let beforeEffectCalls = 0;
+  let cancelAfterResolve = false;
+  let resolveHook: (() => void) | null = null;
+  let benchDoCalls = 0;
+  let holdDo: PromiseWithResolvers<void> | undefined;
+  let enteredDo: PromiseWithResolvers<void> | undefined;
+
+  const service = typedActionClient(new ActionService(undefined, {
+    pluginPermits: permitsInOneSpace,
+    observed: (caller, action, value) => observation.observed(caller, action, value),
+    beforeEffect: (_caller, reference) => {
+      if (reference.capability_id === "evaluation.rounds.start" || reference.capability_id === "evaluation.rounds.resume") {
+        beforeEffectCalls += 1;
+        if (cancelAfterResolve && beforeEffectCalls >= 3) {
+          throw new ActionError("actions.cancelled", `Post-await revocation on ${reference.capability_id}`, { text_key: "" });
+        }
+      }
+    },
+  }));
+  service.registerProvider(observation.provider);
+  const bench: EvaluationBench = {
+    resolveModel: async choice => {
+      await Promise.resolve();
+      resolveHook?.();
+      return { provider_id: choice?.provider_id ?? "fixture", model_id: choice?.model_id ?? "m1", provider_name: "Fixture" };
+    },
+    do: async ({ signal }) => {
+      benchDoCalls += 1;
+      enteredDo?.resolve();
+      if (holdDo) {
+        signal?.throwIfAborted();
+        await new Promise<void>((resolve, reject) => {
+          holdDo!.promise.then(resolve);
+          signal?.addEventListener("abort", () => reject(signal.reason), { once: true });
+        });
+      }
+      return {
+        work: {
+          records: [],
+          evidence: new Map(),
+          coverage: {
+            recording: { state: "recording", complete_since: null, earliest_record_at: null },
+            entries: [],
+            gaps: [],
+            versions: [],
+            activity_summary: { has_records: false, total_records: 0, has_gaps: false },
+          },
+        },
+        model: { provider_id: "fixture", model_id: "m1" },
+        answer: { reply: "ok", ended: "finished", board: [] },
+      };
+    },
+  };
+  const evaluation = new EvaluationService({
+    home: directory,
+    clientFor: () => service,
+    bench: () => bench,
+    person: async signal => person({ signal }),
+  });
+  service.registerProvider(evaluation.provider());
+  t.after(async () => {
+    await evaluation.close();
+    observation.close();
+    rmSync(directory, { recursive: true, force: true });
+  });
+
+  // 1. rounds.start revoked via post-await beforeEffect after bench.resolveModel writes zero rounds, zero shipped samples, and launches zero work.
+  beforeEffectCalls = 0;
+  cancelAfterResolve = true;
+  await assert.rejects(
+    service.invoke(person(), evaluationActions.roundsStart, { scope: { kind: "set", set_id: "tool" } }),
+    refused("actions.cancelled"),
+  );
+  assert.equal(benchDoCalls, 0);
+  assert.deepEqual((await service.invoke(person(), evaluationActions.roundsList, {})).rounds, []);
+  assert.deepEqual((await service.invoke(person(), evaluationActions.samplesList, {})).samples, []);
+
+  // 2. rounds.start aborted via AbortSignal during bench.resolveModel writes zero rounds and launches zero work.
+  cancelAfterResolve = false;
+  beforeEffectCalls = 0;
+  const controller = new AbortController();
+  resolveHook = () => controller.abort(new ActionError("actions.cancelled", "Aborted during resolveModel", { text_key: "" }));
+  await assert.rejects(
+    service.invoke(person({ signal: controller.signal }), evaluationActions.roundsStart, { scope: { kind: "set", set_id: "tool" } }),
+    refused("actions.cancelled"),
+  );
+  resolveHook = null;
+  assert.equal(benchDoCalls, 0);
+  assert.deepEqual((await service.invoke(person(), evaluationActions.roundsList, {})).rounds, []);
+
+  // 3. rounds.resume revoked via post-await beforeEffect after bench.resolveModel keeps the stopped round stopped and launches zero new work.
+  await service.invoke(person(), evaluationActions.samplesPut, ownQuestion("own-c09", "notes-plugin"));
+  holdDo = Promise.withResolvers<void>();
+  enteredDo = Promise.withResolvers<void>();
+  const started = await service.invoke(person(), evaluationActions.roundsStart, { scope: { kind: "own" } }) as EvaluationRoundView;
+  await enteredDo.promise;
+  const stopped = await service.invoke(person(), evaluationActions.roundsStop, { round_id: started.round_id }) as EvaluationRoundView;
+  assert.equal(stopped.state, "stopped");
+  holdDo.resolve();
+  holdDo = undefined;
+  enteredDo = undefined;
+  const callsBeforeResume = benchDoCalls;
+
+  beforeEffectCalls = 0;
+  cancelAfterResolve = true;
+  await assert.rejects(
+    service.invoke(person(), evaluationActions.roundsResume, { round_id: started.round_id }),
+    refused("actions.cancelled"),
+  );
+  cancelAfterResolve = false;
+  const afterRefusedResume = await service.invoke(person(), evaluationActions.roundsGet, { round_id: started.round_id });
+  assert.equal(afterRefusedResume.round.state, "stopped", "refused resume must not flip stored round state back to running");
+  assert.equal(benchDoCalls, callsBeforeResume, "refused resume must not launch child work");
+});
+
+test("S-observation-records 13: forgetPluginQuestions skips corrupt spec_json rows and still deletes valid plugin questions", async (t) => {
+  const { service, directory } = setupHarness(t);
+  await service.invoke(person(), evaluationActions.samplesPut, ownQuestion("own-corrupt", "other-plugin"));
+  await service.invoke(person(), evaluationActions.samplesPut, ownQuestion("own-victim", "notes-plugin"));
+  await service.invoke(person(), evaluationActions.samplesPut, ownQuestion("own-keep", "other-plugin"));
+
+  const db = new DatabaseSync(join(directory, "observation", "observation.db"));
+  try {
+    db.prepare("UPDATE evaluation_samples SET spec_json = ? WHERE sample_id = ?").run("{not-valid-json", "own-corrupt");
+  } finally {
+    db.close();
+  }
+
+  assert.doesNotThrow(() => {
+    observationPluginDataCleared(directory, { plugin_id: "notes-plugin", install_id: "install-notes", execution: "host" } as never);
+  });
+  const remaining = await service.invoke(person(), evaluationActions.samplesList, { purpose: "own" }) as EvaluationSampleListOutput;
+  assert.deepEqual(remaining.samples.map(sample => sample.sample_id), ["own-keep"]);
+  assert.equal(remaining.unreadable_rows, 1);
 });

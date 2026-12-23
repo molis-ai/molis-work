@@ -11,7 +11,6 @@
     "slack.connection.token-label": "Slack トークン",
     "slack.guide.mcp-connected-note": "Slack アプリおよびワークスペースの条件を満たしている必要があります。",
     "slack.guide.mcp-link": "Slack 公式 MCP を見る",
-    "slack.guide.mcp-note": "Slack アプリおよびワークスペースの条件を満たしている必要があります。Molis Work ではまだ接続していません。",
     "slack.guide.oauth-link": "Slack アプリを作成してワークスペースにインストール",
     "slack.guide.token-note": "アプリをワークスペースにインストールし、対応する Bot トークンまたはユーザートークンを取得してください。",
     "slack.oauth.note": "インストール済みアプリの Bot 認証を使います。チャットの読み取りはワークスペースおよびチャンネル参加権限の範囲内に限られます。",
@@ -24,6 +23,9 @@
     "slack.channel.list": "Slack のチャンネルを一覧表示",
     "slack.channel.list.description": "閲覧できる Slack の公開チャンネルと非公開チャンネルを表示します。",
     "slack.channel.messages": "Slack のチャンネルのメッセージを読む",
-    "slack.channel.messages.description": "Slack チャンネルのメッセージ履歴を取得します。"
+    "slack.channel.messages.description": "Slack チャンネルのメッセージ履歴を取得します。",
+    "slack.does.things": "チャンネルとメッセージ",
+    "slack.does.writes": "メッセージの送信",
+    "slack.does.watches": "チャンネル一覧"
   }
 }

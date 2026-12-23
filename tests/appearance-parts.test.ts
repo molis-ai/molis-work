@@ -71,9 +71,9 @@ test("FSS-66: the state of a card is a word as well as a colour, and a look in u
   assert.match(section, /mw-badge--success[^>]*>在用</u, "in use");
   assert.match(section, /<span class="mw-look-card__current" hidden>/u, "and hidden on the ones not in use");
   assert.match(section, /mw-badge--warning[^>]*>没通过检查</u, "fails its checks");
-  const [soft, teal, warm, , open] = cardsOf(section);
-  assert.deepEqual([soft!.id, teal!.id, warm!.id, open!.id], ["soft", "teal", "warm", "teal"]);
-  assert.doesNotMatch(soft!.html, /导出…|移除/u, "a built-in look can be copied and nothing else");
+  const [base, teal, warm, , open] = cardsOf(section);
+  assert.deepEqual([base!.id, teal!.id, warm!.id, open!.id], ["base", "teal", "warm", "teal"]);
+  assert.doesNotMatch(base!.html, /导出…|移除/u, "a built-in look can be copied and nothing else");
   assert.match(teal!.html, /导出….*移除/su, "one of mine can be exported and removed");
   assert.doesNotMatch(teal!.html, /<button[^>]*menuitem[^>]*disabled/u, "when it is not in use");
   assert.match(open!.html, /<button[^>]*menuitem[^>]*disabled[^>]*>.*?移除.*?<small[^>]*>在用的外观不能移除</su, "Remove is unavailable on the look in use, with its reason beside it");

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http";
@@ -18,8 +18,25 @@ async function json<T>(response: Response, status = 200): Promise<T> {
   assert.equal(response.status, status, JSON.stringify(value));
   return value;
 }
+/**
+ * One Home composition (a read, or the one behind a click) shares three seconds (surface-composition §8.1): past that a read leaves out
+ * the owners still answering and a click fails, which a slow runner can cause on a healthy call. These cases check what is asked and
+ * answered, not how fast, so they get sixty seconds: for the case the monotonic clock runs twenty times slower and the three-second
+ * timer waits sixty. The returned function counts the timers widened so far, so a case can fail loudly if a read stops timing itself
+ * through these globals.
+ */
+function widenHomeReadBudget(t: TestContext) {
+  const realNow = performance.now.bind(performance), realSetTimeout = globalThis.setTimeout, from = realNow();
+  let widened = 0;
+  t.mock.method(performance, "now", () => from + (realNow() - from) / 20);
+  t.mock.method(globalThis, "setTimeout", ((callback: (...args: unknown[]) => void, ms?: number, ...args: unknown[]) => {
+    if (ms === 3_000) widened++;
+    return realSetTimeout(callback, ms === 3_000 ? 60_000 : ms, ...args);
+  }) as typeof setTimeout);
+  return () => widened;
+}
 
-test("SCS-07 SCS-08 SCS-11 WBR-24: real Goals, Inbox, Coding and Feed supply one project home and their original routes", { timeout: 90_000 }, async t => {
+test("SCS-07 SCS-08 SCS-11 WBR-24: real Goals, Inbox, Coding and Feed supply one project home and their original routes", { timeout: 180_000 }, async t => {
   let modelCalls = 0;
   const f = await serveHomeRuntime(t, { completeText: async () => { modelCalls++; throw new Error("Home must not call a model"); } });
   // A5 enables the owners by UUID through the same revision-checked settings call as the workbench.
@@ -34,6 +51,7 @@ test("SCS-07 SCS-08 SCS-11 WBR-24: real Goals, Inbox, Coding and Feed supply one
   };
   t.after(() => { log.record = record; });
   const count = (action: string) => invocations.get(action) ?? 0;
+  const widenedReads = widenHomeReadBudget(t);
 
   const empty = await read();
   for (const id of ["goals", "inbox", "coding", "feed"]) assert.equal(card(empty, id)?.state, "ok", id);
@@ -43,10 +61,11 @@ test("SCS-07 SCS-08 SCS-11 WBR-24: real Goals, Inbox, Coding and Feed supply one
   const startCoding = card(empty, "coding")?.plugin_card?.start?.[0];
   assert.ok(startGoal && startCoding);
   const goalBefore = count("goals.create");
-  const nav = await json<{ kind: string; selection: { panel: string }; producer: string }>(await click("goals", startGoal));
+  const nav = await json<{ kind: string; selection: { panel: string }; frame_path: string }>(await click("goals", startGoal));
   assert.equal(nav.kind, "stage");
   assert.equal(nav.selection.panel, "create-dialog");
-  assert.ok(nav.producer);
+  // Goals' stage is framed from the package its installation runs, as every plugin's is (129-6 ④a): its own page, pinned to that installation.
+  assert.ok(nav.frame_path.startsWith(prefix + "/plugins/" + owner("goals") + "?frame=workbench&installation="));
   assert.equal(count("goals.create"), goalBefore);
 
   const codingBefore = count("coding.sessions.create");
@@ -79,29 +98,18 @@ test("SCS-07 SCS-08 SCS-11 WBR-24: real Goals, Inbox, Coding and Feed supply one
   const snapshot = () => Object.fromEntries(["goals", "inbox", "coding", "feed"].flatMap(id =>
     ["overview", "values"].map(action => [id + ".presentation." + action, count(id + ".presentation." + action)])));
   const syncRuns = () => f.host.withProject(project.reference, runtime => createLocalFeedApplication(runtime.store.db).snapshot(project.project_id).runs);
-  // Pre-warm each owner's Home slice before measuring the full combined 4-owner read under the 3s production budget
-  // (surface-composition §8.1), so cold JIT/IPC overhead under CI `JOBS=3` contention does not cut off the last owner;
-  // every read still must not pull Feed.
+  // Each owner's slice is read on its own first, the way a page refreshes one plugin; none of these reads may pull Feed.
   const preWarmRuns = await syncRuns();
   for (const id of ["goals", "inbox", "coding", "feed"]) {
     await read({ slice: owner(id), slice_partition: project.project_id });
     assert.deepEqual(await syncRuns(), preWarmRuns, "a slice pre-warm read neither starts nor records a Feed pull");
   }
-  // The whole Home read shares three seconds (surface-composition §8.1); on a loaded runner a round can pass it, and the cut owners
-  // then read as unreadable. Such a round proves nothing about batching, so it is read again after a brief yield; every round still must not pull Feed.
-  let before = snapshot(), next: SurfaceHomeDisplay | undefined;
-  const verifyAll = ["goals", "inbox", "coding", "feed"].map(id => ({ plugin: owner(id), partition: project.project_id }));
-  for (let attempt = 0; attempt < 15; attempt++) {
-    if (attempt > 0) await new Promise(resolve => setTimeout(resolve, 250));
-    before = snapshot();
-    const previousRuns = await syncRuns();
-    next = await read(attempt === 0 ? {} : { verify: verifyAll });
-    assert.deepEqual(await syncRuns(), previousRuns, "a real Home read neither starts nor records a Feed pull");
-    if (next.groups.every(group => group.state !== "unreadable")
-      && next.display.rows.every(row => "values" in row.read)
-      && ["goals", "inbox", "coding", "feed"].every(id => count(id + ".presentation.values") - before[id + ".presentation.values"]! === 2)) break;
-  }
-  assert.ok(next);
+  const before = snapshot(), previousRuns = await syncRuns(), budgets = widenedReads();
+  const next = await read();
+  assert.ok(widenedReads() > budgets, "the measured read ran on the widened budget");
+  assert.deepEqual(await syncRuns(), previousRuns, "a real Home read neither starts nor records a Feed pull");
+  assert.deepEqual(next.groups.filter(group => group.state === "unreadable"), []);
+  assert.deepEqual(next.display.rows.filter(row => !("values" in row.read)), []);
   assert.equal(count("feed.sources.sync"), 0);
   for (const id of ["goals", "inbox", "coding", "feed"]) {
     assert.equal(count(id + ".presentation.overview") - before[id + ".presentation.overview"]!, 1, id);
@@ -153,6 +161,7 @@ test("WBR-24 SCS-08: Feed reads the personal partition and discards the whole re
     assert.ok(install.grants.includes("feed:read"));
     return { itemId, records, install };
   });
+  widenHomeReadBudget(t);
   const request = () => f.request(prefix + endpoint, { method: "POST", body: {} });
   const result = await json<SurfaceHomeDisplay>(await request());
   const item = result.display.rows.find(row => row.subject.id === itemId);
@@ -186,6 +195,7 @@ test("SCS-11: Coding completes the original create once when its original read r
       ? { available: false, code: "actions.forbidden", reason: "Reader withdrawn" } : { available: true } });
   const project = await f.project("Coding home receipt", [owner("coding")]), prefix = "/projects/" + project.project_id;
   await f.request(prefix + "/");
+  widenHomeReadBudget(t);
   const read = () => f.request(prefix + endpoint, { method: "POST", body: {} }).then(response => json<SurfaceHomeDisplay>(response));
   const click = (target: unknown) => f.request(prefix + endpoint + "/click", { method: "POST", body: { owner_plugin_id: owner("coding"), target } });
   const start = card(await read(), "coding")?.plugin_card?.start?.[0];

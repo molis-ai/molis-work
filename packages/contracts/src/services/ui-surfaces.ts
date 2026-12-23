@@ -37,7 +37,7 @@ export type HostSurfaceAction =
  * person is using the mouse and keyboard or has taken over; the screen is locked or the person is away; the point is
  * not on the target app.
  */
-export type HostSurfaceRefusal = "driver-unavailable" | "person-present" | "screen-locked" | "outside-target";
+export type HostSurfaceRefusal = "driver-unavailable" | "person-present" | "screen-locked" | "outside-target" | "capture-password";
 
 /**
  * What a desktop step leaves behind. The tree is the window after the step. A picture is attached only when that tree
@@ -58,7 +58,7 @@ export interface HostSurfaceRefusalError extends Error {
 
 export function isHostSurfaceRefusal(error: unknown): error is HostSurfaceRefusalError {
   const refusal = error instanceof Error ? (error as Partial<HostSurfaceRefusalError>).refusal : undefined;
-  return refusal === "driver-unavailable" || refusal === "person-present" || refusal === "screen-locked" || refusal === "outside-target";
+  return refusal === "driver-unavailable" || refusal === "person-present" || refusal === "screen-locked" || refusal === "outside-target" || refusal === "capture-password";
 }
 
 /** How the round that used a surface ended, as its run settled: a person or the Host stopping it is `stopped`. */
@@ -101,8 +101,9 @@ export interface HostSurfaceDriver {
   scope(context: HostSurfaceContext): Promise<string>;
   /** Looks at the page under the original round's control; that round is shown as the one using the page. */
   observe(kind: HostSurfaceObservationKind, context: HostSurfaceContext, expected: HostSurfaceExpectedTarget): Promise<Uint8Array>;
-  /** Browser: reads a range of text retained by an observation in this exact round. */
-  readObservationText?(id: string, offset: number, length: number, context: HostSurfaceContext): Promise<TextRange>;
+  /** Read a reference issued by this browser. Return undefined for unrelated round text IDs.
+   * A stale observation or revoked access still fails at the original reader. */
+  readObservationText?(id: string, offset: number, length: number | undefined, context: HostSurfaceContext): Promise<TextRange | undefined>;
   /**
    * Performs one action. Refuses while the person has taken the page over.
    * A desktop step returns the accessibility tree from after it; a browser step returns nothing.

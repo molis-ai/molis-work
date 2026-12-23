@@ -37,7 +37,11 @@ test("Git's actions keep fixed ownership and reject impersonation", { timeout: 3
   }
   for (const definition of GIT_ACTIONS.filter(definition => definition.action.audiences.includes("mcp"))) {
     const item = foreignDirectory.find(row => row.capability_id === definition.capability_id)!;
-    assert.deepEqual(item.availability, { available: false, code: "actions.owner_mismatch", reason: "此入口使用本地用户的个人状态与成果；当前调用者尚未接通独立归属，不能借用该用户身份" });
+    const wrongOwner = item.availability;
+    assert.ok(!wrongOwner.available);
+    const { reason: wrongOwnerReason, ...wrongOwnerRefusal } = wrongOwner;
+    assert.ok(typeof wrongOwnerReason === "string" && wrongOwnerReason.length > 0);
+    assert.deepEqual(wrongOwnerRefusal, { available: false, code: "actions.owner_mismatch", text_key: "common.error.owner-only" });
   }
   await assert.rejects(client.invoke(foreign, gitActions.state, {}), { code: "actions.owner_mismatch" });
   assert.equal(reads, 0);

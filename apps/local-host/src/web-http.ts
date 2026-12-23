@@ -1,16 +1,14 @@
-import { LOCAL_JSON_CONTROL_BYTES } from "./native-plugin-http.js";
-import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { boundWebRequestAuthenticated, webRequestAuthenticated, webBrowserReadAuthenticated, handleWebSessionHttp, renewWebSession } from "./web-sessions.js";
+import {
+  activeLocale, boundWebRequestAuthenticated, handleWebSessionHttp, hostErrors, hostLog,
+  localizeActionErrorResponse, localizeWebErrorBody, renewWebSession, webBrowserReadAuthenticated, webRequestAuthenticated,
+} from "@molis-ai/molis-work-host-base";
+import { LOCAL_JSON_CONTROL_BYTES, readRequestJson, withRecordedCallId } from "./native-plugin-http.js";
 import { currentCallId } from "@molis-ai/molis-work-kernel";
-import type { IncomingMessage, OutgoingHttpHeaders, ServerResponse } from "node:http";
+import type { IncomingMessage, OutgoingHttpHeaders, Server, ServerResponse } from "node:http";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isLoopbackHostname, isLoopbackHttpOrigin, loopbackHost } from "@molis-ai/molis-work-contracts/platform/loopback";
-import { type ActionErrorBody, actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
-import { withRecordedCallId } from "./call-id-response.js";
-import { hostLog } from "./host-log.js";
-import { hostErrors } from "./host-errors.js";
-import { localizeActionErrorResponse, localizeWebErrorBody, readErrorWord, readWorkbenchText, sanitizeGatewayErrorBody } from "./ui-error-words.js";
-import { activeLocale, resolveWebLocale } from "./web-locale.js";
+import type { ActionErrorBody } from "@molis-ai/molis-work-plugin-sdk";
+import { resolveWebLocale } from "./web-locale.js";
 
 /**
  * A person's own navigation to a top-level page (address bar, link, refresh, history), as the browser reports it. A page's
@@ -51,7 +49,7 @@ export function parseLocalRequestUrl(raw: string | undefined): URL | null {
 export function requestAbortSignal(
   request: IncomingMessage,
   response: ServerResponse,
-  reason: string | Error = "调用连接已关闭",
+  reason: string | Error = "Request connection closed",
 ): { readonly signal: AbortSignal; dispose(): void } {
   const controller = new AbortController();
   const abort = () => {
@@ -88,13 +86,19 @@ export function writeLocalJson(response: ServerResponse, status: number, value: 
 }
 
 export function sendLocalGatewayJson(response: ServerResponse, status: number, value: unknown): void {
-  const sanitized = status >= 400 ? sanitizeGatewayErrorBody(status, value) : value;
+  const sanitized = status >= 400 ? localizeWebErrorBody(status, value) : value;
   writeLocalJson(response, status, sanitized);
 }
 
 export function sendLocalWebJson(response: ServerResponse, status: number, value: unknown, localeOverride?: string | null): void {
   const sanitized = status >= 400 ? localizeWebErrorBody(status, value, localeOverride) : value;
   writeLocalJson(response, status, sanitized);
+}
+
+/** Shared RFC 9110 405 response localized via `common.error.method-not-allowed`. */
+export function sendMethodNotAllowed(response: ServerResponse, allow?: readonly string[], localeOverride?: string | null): void {
+  if (allow?.length && !response.headersSent) response.setHeader("allow", allow.join(", "));
+  sendLocalWebJson(response, 405, { error: "Method not allowed" }, localeOverride);
 }
 
 /**
@@ -121,8 +125,18 @@ export function decodeLocalWebPathPart(part: string): string {
   try {
     return decodeURIComponent(part);
   } catch {
-    throw hostErrors.request_path_invalid(readErrorWord("common.error.invalid"));
+    throw hostErrors.request_path_invalid("Invalid request path encoding", { key: "common.error.invalid" });
   }
+}
+
+/**
+ * An address the server has no page or API for. A person's own navigation to it goes back to the projects, which say there was no page
+ * there (the fragment never reaches the server, so the projects' address stays its own); any other caller gets the refusal as JSON.
+ */
+export function sendLocalWebNotFound(request: IncomingMessage, response: ServerResponse): void {
+  if (!isTopLevelNavigation(request)) return sendLocalWebRefusal(response, new ActionError("actions.missing", "Page not found", { text_key: "workbench.project-navigation.page-not-found" }));
+  response.writeHead(303, { location: "/#page-not-found", "cache-control": "no-store" });
+  response.end();
 }
 
 /** Unexpected route failures are logged. Only structured responses carry the diagnostic call id. */
@@ -135,12 +149,12 @@ export function sendUnhandledWebError(response: ServerResponse, error: unknown, 
     response.destroy();
     return;
   }
-  const fallback = activeLocale() ? uiText.text("workbench.http.request-could-not-be-completed-please-try-again") : readErrorWord("common.error.internal");
-  const failed = error instanceof ActionError ? error : new ActionError("actions.execution_failed", fallback);
+  const failed = error instanceof ActionError ? error : new ActionError("actions.execution_failed", "Unhandled web request failure",
+    { text_key: activeLocale() ? "workbench.http.request-could-not-be-completed-please-try-again" : "common.error.internal" });
   const answer = localizeActionErrorResponse(failed);
   if (answer.status === 503 && unavailablePage) {
     const html = unavailablePage.render();
-    response.writeHead(answer.status, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": unavailablePage.csp });
+    response.writeHead(answer.status, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": unavailablePage.csp, "x-content-type-options": "nosniff", "referrer-policy": "same-origin" });
     response.end(html);
     return;
   }
@@ -167,10 +181,9 @@ export function finalizeLocalMutation(response: ServerResponse, mutationKeys: Ma
 
 /** Every refusal of the Host, Origin and control-token checks is this one answer, so a refused caller cannot tell which check it failed. Returns false: the request is not allowed. */
 function refuse(response: ServerResponse, locale?: string | null): false {
-  const resolved = locale ?? activeLocale();
-  const message = readWorkbenchText("workbench.http.local-control-request-was-rejected", resolved);
-  const refusal = actionErrorResponse(hostErrors.request_refused(message));
-  writeLocalJson(response, refusal.status, refusal.body);
+  const refusal = hostErrors.request_refused("Local control request rejected", { key: "workbench.http.local-control-request-was-rejected" });
+  const { status, body } = localizeActionErrorResponse(refusal, locale ?? activeLocale());
+  writeLocalJson(response, status, { error: body.error, code: body.code });
   return false;
 }
 
@@ -200,7 +213,11 @@ function headerMap(value: unknown): OutgoingHttpHeaders | undefined {
   return value as OutgoingHttpHeaders;
 }
 
+const opaqueFrameResponses = new WeakSet<ServerResponse>();
+
 function allowOpaquePluginFrame(response: ServerResponse, origin: string): void {
+  if (opaqueFrameResponses.has(response)) return;
+  opaqueFrameResponses.add(response);
   const writeHead = response.writeHead;
   const patched = function (this: ServerResponse, ...args: unknown[]) {
     const headers = headerMap(args.length >= 3 ? args[2] : args[1]);
@@ -221,7 +238,7 @@ function requestRefusalLocale(request: IncomingMessage): string {
 
 /**
  * What every request of the web host meets before any route (S-02, S-21). The answer is marked as one that no other origin's frame may show
- * (clickjacking: the pages hold the control token, and the plugin Studio's pages set no CSP of their own, so the rule is made once, here);
+ * (clickjacking: the pages carry the browser page session, while the control token never enters any page, see S-web-sessions, and the plugin Studio's pages set no CSP of their own, so the rule is made once, here);
  * and a request not addressed to this machine by a loopback name is refused with 403 (DNS rebinding). Returns true when it has answered.
  */
 export function refuseForeignRequest(request: IncomingMessage, response: ServerResponse): boolean {
@@ -306,16 +323,16 @@ export function authorizeLocalWebRequest(
     || idempotencyKey.length < 8
     || idempotencyKey.length > 200
   ) {
-    sendLocalWebJson(response, 400, { error: uiText.text("workbench.http.request-missing-valid-one-time-operation-key") });
+    sendLocalWebRefusal(response, new ActionError("actions.input_invalid", "Missing or invalid mutation key", { text_key: "workbench.http.request-missing-valid-one-time-operation-key" }));
     return false;
   }
   const prior = mutationKeys.get(idempotencyKey);
   if (prior === "in_flight") {
-    sendLocalWebJson(response, 409, { error: uiText.text("workbench.http.action-already-being-submitted"), code: "request.in_flight" });
+    sendLocalWebRefusal(response, new ActionError("request.in_flight", "Mutation already in flight", { kind: "conflict", text_key: "workbench.http.action-already-being-submitted" }));
     return false;
   }
   if (prior === "complete") {
-    sendLocalWebJson(response, 409, { error: uiText.text("workbench.http.action-was-already-submitted-will-not-run-again") });
+    sendLocalWebRefusal(response, new ActionError("actions.conflict", "Mutation already submitted", { text_key: "workbench.http.action-was-already-submitted-will-not-run-again" }));
     return false;
   }
   mutationKeys.set(idempotencyKey, "in_flight");
@@ -373,36 +390,21 @@ export function redirectProjectShellEvents(request: IncomingMessage, response: S
  */
 export async function readLocalWebBody(request: IncomingMessage, maximumBytes = LOCAL_JSON_CONTROL_BYTES): Promise<Record<string, unknown>> {
   const body = await readLocalWebJson(request, maximumBytes);
-  if (!body || typeof body !== "object" || Array.isArray(body)) throw new ActionError("actions.input_invalid", "请求内容必须是 JSON 对象", { kind: "invalid" });
+  if (!body || typeof body !== "object" || Array.isArray(body)) throw new ActionError("actions.input_invalid", "Expected a JSON object", { kind: "invalid", text_key: "common.error.invalid" });
   return body as Record<string, unknown>;
 }
 
 /** Any JSON value as it was sent (`{}` when empty), bounded in UTF-8 bytes. A plugin route's input is the plugin's to check, whatever its shape. */
 export function readLocalWebJson(request: IncomingMessage, maximumBytes = LOCAL_JSON_CONTROL_BYTES): Promise<unknown> {
-  return new Promise((resolve, reject) => {
-    let body = "", bytes = 0, rejected = false;
-    request.setEncoding("utf8");
-    request.on("data", (chunk) => {
-      if (rejected) return;
-      bytes += Buffer.byteLength(chunk, "utf8");
-      if (bytes > maximumBytes) {
-        rejected = true;
-        body = "";
-        reject(new ActionError("actions.input_too_large", `JSON 请求超过本机 ${maximumBytes} 字节的请求缓冲容量`, { details: { max_bytes: maximumBytes } }));
-        return;
-      }
-      body += chunk;
-    });
-    request.on("end", () => {
-      if (rejected) return;
-      try {
-        resolve(body ? JSON.parse(body) as unknown : {});
-      } catch {
-        reject(new ActionError("actions.input_invalid", "请求不是有效 JSON", { kind: "invalid" }));
-      }
-    });
-    request.on("error", reject);
-  });
+  return readRequestJson(
+    request,
+    maximumBytes,
+    () => new ActionError("actions.input_too_large", "JSON request exceeds the byte limit", {
+      details: { max_bytes: maximumBytes },
+      text_key: "common.error.request-too-large",
+      text_args: { limit: maximumBytes },
+    }),
+  );
 }
 
 // A successful POST can commit local bookkeeping without changing any portable content.
@@ -411,4 +413,28 @@ const unchangedSyncResponses = new WeakSet<ServerResponse>();
 export function markSyncUnchanged(response: ServerResponse): void { unchangedSyncResponses.add(response); }
 export function shouldNotifySync(response: ServerResponse): boolean {
   return response.statusCode >= 200 && response.statusCode < 300 && !unchangedSyncResponses.has(response);
+}
+
+/** Closing the listener is not enough: the caller may exit or remove its Home as soon as the callback runs. */
+export function awaitWebServerShutdown(server: Server, stopStreams: () => void, disposeTransport: () => Promise<void>,
+  disposeOwner: () => Promise<void> = async () => undefined): () => Promise<void> {
+  const close = server.close.bind(server);
+  let listenerClosed = false, disposal: Promise<void> | undefined;
+  const shutdown = () => disposal ??= (async () => {
+    stopStreams();
+    if (!listenerClosed) await new Promise<void>((resolve, reject) => close(error => {
+      if (error && (error as NodeJS.ErrnoException).code !== "ERR_SERVER_NOT_RUNNING") { reject(error); return; }
+      listenerClosed = true; resolve();
+    }));
+    await disposeTransport();
+  })().catch(error => { disposal = undefined; throw error; });
+  server.close = callback => {
+    void shutdown().then(disposeOwner).then(() => callback?.(), reason => {
+      const failure = reason instanceof Error ? reason : new Error(String(reason));
+      if (callback) callback(failure);
+      else server.emit("error", failure);
+    });
+    return server;
+  };
+  return shutdown;
 }

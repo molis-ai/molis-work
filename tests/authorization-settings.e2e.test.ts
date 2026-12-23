@@ -20,6 +20,101 @@ import { shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
 
 const chrome = sharedGoalChrome();
 
+test("105-1: a space's command tier saves and undoes at the Host, then follows the sandbox report", { timeout: 60_000 }, async t => {
+  const f = await openTestHome(t), { project_id } = await f.createProject("Command permissions");
+  const agents = ensureSystemAgentService(f.host, f.home);
+  await agents.ready;
+  let sandbox = true;
+  const prologue = agents.agentHost.adapter("prologue");
+  const originalSandbox = prologue.commandSandbox;
+  prologue.commandSandbox = () => sandbox;
+  t.after(() => { if (originalSandbox) prologue.commandSandbox = originalSandbox; else delete prologue.commandSandbox; });
+  const allowed = () => f.host.permissions!.service.listGrantsSync({
+    scopeKey: `partition:${project_id}`, subjectKey: "space:" + project_id, capabilityPrefix: permissionCapability.workspaceAuto,
+  }).some(grant => grant.effect === "allow");
+  const harness = await chrome.harness();
+  assert.ok(harness);
+  const context = await harness.context();
+  t.after(() => context.close());
+  const page = await context.page();
+  await page.command("Page.navigate", { url: f.origin + "/settings/authorizations" });
+  await page.wait("!!document.querySelector('[data-authorization-settings][data-bound]')");
+  const choose = (id: string) => page.evaluate(`(() => {
+    const select = document.querySelector('[data-authorization-project]');
+    select.value = ${JSON.stringify(id)};
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`);
+  const auto = '[data-authorization-tier-choice="workspace-auto"]';
+  const cautious = '[data-authorization-tier-choice="cautious"]';
+  await choose(project_id);
+  // Never chosen: efficient by default while the sandbox works (115-2), and nothing is stored for it.
+  await page.wait(`!!document.querySelector('${auto}[aria-pressed=true]')`);
+  assert.equal(allowed(), false);
+  await page.click(cautious);
+  await page.wait(`!!document.querySelector('${cautious}[aria-pressed=true]') && !document.querySelector('[data-authorization-tier-status]').hidden`);
+  assert.equal(allowed(), false);
+  await page.click(auto);
+  await page.wait(`!!document.querySelector('${auto}[aria-pressed=true]') && !document.querySelector('[data-authorization-tier-status]').hidden`);
+  assert.equal(allowed(), true);
+  await page.click("[data-authorization-tier-undo]");
+  await page.wait(`document.activeElement.matches('${cautious}[aria-pressed=true]')`);
+  assert.equal(allowed(), false);
+  await choose("");
+  assert.equal(await page.evaluate("document.querySelector('[data-authorization-tier]').hidden"), true);
+  sandbox = false;
+  await choose(project_id);
+  await page.wait(`!!document.querySelector('[data-authorization-tier-sandbox="missing"]:not([hidden])')`);
+  assert.equal(await page.evaluate(`document.querySelector('${auto}').disabled`), true);
+  assert.equal(await page.evaluate(`document.querySelector('${cautious}').disabled`), false);
+
+  // 65-0 (D-28): without a sandbox the consent shows under it. The tick gives it, 「撤销」 puts it back, unticking withdraws it; with
+  // the sandbox back it is gone from the page.
+  const consented = () => f.host.permissions!.service.listGrantsSync({ scopeKey: "home", subjectKey: "human",
+    capabilityPrefix: permissionCapability.commandsWithoutSandbox }).some(grant => grant.effect === "allow");
+  const consent = "[data-authorization-tier-consent]", tick = "[data-authorization-tier-consent-check]";
+  const outcome = "!document.querySelector('[data-authorization-tier-consent-status]').hidden && !document.querySelector('[data-authorization-tier-consent-mark]').hidden";
+  await page.wait(`!document.querySelector('${consent}').hidden && !document.querySelector('${tick}').checked`);
+  assert.equal(consented(), false);
+  const words = () => page.evaluate<[string, string]>("[document.querySelector('[data-authorization-tier-consent-title]').textContent, document.querySelector('[data-authorization-tier-sandbox-hint]').textContent]");
+  const asking = await words();
+  await page.click(tick);
+  await page.wait(`document.querySelector('${tick}').checked && ${outcome}`);
+  assert.equal(consented(), true);
+  const given = await words();
+  assert.ok(given[0] !== asking[0] && given[1] !== asking[1], "once given, the title and the sandbox line say commands run outside a sandbox");
+  // At the agreed widths in both themes the block fits without sideways scrolling (screenshots only on request).
+  const shots = join(process.cwd(), ".impeccable", "qa", "review", "command-sandbox-consent");
+  const saveShots = shouldSaveReviewScreenshots();
+  if (saveShots) await mkdir(shots, { recursive: true });
+  for (const width of [1440, 1024, 390]) for (const theme of ["light", "dark"]) {
+    await page.command("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: false });
+    await page.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: theme }] });
+    await page.wait(`getComputedStyle(document.body).colorScheme.includes(${JSON.stringify(theme)})`);
+    await page.evaluate(`document.querySelector('${consent}').scrollIntoView({ block: "center" })`);
+    assert.equal(await page.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1"), true, `${width} ${theme}`);
+    if (saveShots) {
+      const shot = await page.command<{ data: string }>("Page.captureScreenshot", { format: "png" });
+      await writeFile(join(shots, `allowed-${width}-${theme}.png`), Buffer.from(shot.data, "base64"));
+    }
+  }
+  await page.command("Emulation.clearDeviceMetricsOverride", {});
+  await page.command("Emulation.setEmulatedMedia", { features: [] });
+  await page.click("[data-authorization-tier-consent-undo]");
+  await page.wait(`!document.querySelector('${tick}').checked && document.activeElement.matches('${tick}')`);
+  assert.equal(consented(), false);
+  assert.deepEqual(await words(), asking);
+  await page.click(tick);
+  await page.wait(`document.querySelector('${tick}').checked && ${outcome}`);
+  await page.click(tick);
+  await page.wait(`!document.querySelector('${tick}').checked && ${outcome}`);
+  assert.equal(consented(), false);
+  sandbox = true;
+  await choose("");
+  await choose(project_id);
+  await page.wait(`!!document.querySelector('[data-authorization-tier-sandbox="present"]:not([hidden])')`);
+  assert.equal(await page.evaluate(`document.querySelector('${consent}').hidden`), true);
+});
+
 test("H1/APR-12: the authorization manager shows the original source, revokes the original grant, and fits at all agreed sizes", { timeout: 110_000 }, async t => {
   const f = await openTestHome(t), project = await f.createProject("Permission browser project", [builtinPluginUuid("todo")]);
   const capability = await f.web.get<{ capabilities: Array<{ capability_id: string; provider_id: string; expected: string }> }>(
@@ -35,9 +130,9 @@ test("H1/APR-12: the authorization manager shows the original source, revokes th
   const review = queue.request({ reference: { owner: { kind: "agent-review", project_id: project.project_id, plugin_id: "c2496e96-71f5-4d5b-b44f-60deaf0a7557",
     install_id: "original-install" }, id: reviewId, version: "one" }, review_id: reviewId, project_id: project.project_id,
     plugin_id: "c2496e96-71f5-4d5b-b44f-60deaf0a7557", run: { session_id: "original-session", run_id: "original-run" },
-    kind: "tool-operation", document: { kind: "tool-operation", tool: "fixture.note", summary: "Review a note title", fields: [] },
+    kind: "tool-operation", document: { kind: "tool-operation", tool: "fixture.note", summary_text: ["Review a note title"], fields: [] },
     requested_at: new Date().toISOString() });
-  queue.registerDecisionHandler(reviewId, async (_input, commit) => commit(), async () => () => true);
+  queue.registerDecisionHandler(reviewId, async (_input, commit) => commit(), { available: async () => () => true });
   await queue.respond({ review_id: reviewId, version: review.reference.version, decision: "approve", actor_id: LOCAL_PERSON_ACTOR_ID });
 
   const harness = await chrome.harness();
@@ -96,8 +191,9 @@ test("H1/APR-12: the authorization manager shows the original source, revokes th
     }
   }
 
+  const revoked = await page.evaluate<string>(`document.querySelector('${rows} [data-authorization-revoke]').closest('.authorization-row').querySelector('strong').textContent`);
   await page.click(rows + " [data-authorization-revoke]");
-  await page.wait(`!!document.querySelector('[data-authorization-toast]:not([hidden])')`);
+  await page.wait(`document.querySelector('.mw-toast.is-visible')?.textContent === t.text('workbench.authorization.revoked-toast', { title: ${JSON.stringify(revoked)} })`);
   const stored = (await clientGrants(f.host, "runtime:browser-authorization")).filter(row => row.capability === permissionCapability.mcpAction(provider_id, capability_id));
   assert.deepEqual(stored.map(row => row.effect), ["deny"], "the original grant is replaced by an off decision");
 });

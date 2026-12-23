@@ -15,6 +15,7 @@ import { HOST_CODE_OWNERS, HOST_PLUGIN_IDS, artifactActionProvider, liveHostJudg
 import { MemoryPluginRuntimeRepository, PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
 import { SearchService, openTextSearchIndex } from "@molis-ai/molis-work-service-search";
 import { eventCursorOf, pinnedArtifact } from "./fixtures/artifacts.js";
+import { keepLibraryVersion } from "./fixtures/library-versions.js";
 
 // PG-077 step 1 (specs/archive/repository-anti-corruption/slices/pg077-artifacts-provider.md): the 成果库 is the platform's own provider, under the
 // id it was called by as a plugin. Grants, workflow references and the search index name a provider by id, so none of them changes.
@@ -23,13 +24,16 @@ const projectId = "artifacts-platform-project";
 const person: ActionCallContext = { actor_id: "web-user", project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["artifacts:read", "search:read"] };
 const OTHER_AUTHOR = `ed25519:sha256:${"c".repeat(64)}`;
 
-/** The registration the Host makes (`artifactActionProvider`), read off the real function with a runtime that has no database behind it. */
-function hostRegistration(artifacts: ArtifactsModule, db: SqliteDatabase): ActionProviderRegistration {
+/**
+ * The registration the Host makes (`artifactActionProvider`), read off the real function with a runtime that has no database behind it, over the
+ * Home that keeps the 成果库's bodies.
+ */
+function hostRegistration(artifacts: ArtifactsModule, db: SqliteDatabase, home: string): ActionProviderRegistration {
   const runtime = { project_id: projectId, artifacts, store: { db }, coordinator: { goalQueries: { getGoal: () => null } } };
-  return artifactActionProvider(runtime as never, {});
+  return artifactActionProvider(runtime as never, { homeDirectory: home });
 }
 
-function openProject() {
+async function openProject(home: string) {
   const db = openTestSqlite(":memory:");
   db.pragma("foreign_keys = ON");
   db.exec("CREATE TABLE project_root (project_id TEXT PRIMARY KEY); INSERT INTO project_root VALUES ('artifacts-platform-project'); CREATE TABLE events (seq INTEGER PRIMARY KEY AUTOINCREMENT, project_id TEXT NOT NULL)");
@@ -37,9 +41,9 @@ function openProject() {
   createContextLedgerSchema(db);
   const artifacts = new ArtifactsModule({ db, now: () => "2026-10-26T00:00:00.000Z",
     appendEvent: event => Number(db.prepare("INSERT INTO events (project_id) VALUES (?)").run(event.projectId).lastInsertRowid), eventCursor: eventCursorOf(db) });
-  artifacts.commands.registerVersion({ project_id: projectId, actor_id: person.actor_id, artifact_id: "plan", version: 1, artifact_type_id: "d91a8c21-a846-4afb-8463-25cf375569c2", schema_version: 1,
+  await keepLibraryVersion(home, artifacts, { project_id: projectId, actor_id: person.actor_id, artifact_id: "plan", version: 1, artifact_type_id: "d91a8c21-a846-4afb-8463-25cf375569c2", schema_version: 1,
     producer: { plugin_id: "6585578e-2fe1-4d62-923e-0d5a179a6f5a", binding_signature: "binding" }, ...pinnedArtifact("季度计划"),
-    content: { kind: "inline", payload: { title: "季度计划", content: "平台提供方" } } });
+    payload: { title: "季度计划", content: "平台提供方" } });
   return { db, artifacts };
 }
 
@@ -49,22 +53,22 @@ function asPlugin(host: ActionProviderRegistration): ActionProviderRegistration 
 }
 
 async function hitsOf(t: test.TestContext, registration: (host: ActionProviderRegistration) => ActionProviderRegistration) {
-  const { db, artifacts } = openProject();
   const home = await mkdtemp(join(tmpdir(), "artifacts-platform-provider-"));
+  const { db, artifacts } = await openProject(home);
   const actions = new ActionService();
-  actions.registerProvider(registration(hostRegistration(artifacts, db)));
+  actions.registerProvider(registration(hostRegistration(artifacts, db, home)));
   const index = openTextSearchIndex({ homeDirectory: home });
   const search = new SearchService({ index, clock: () => 1_000_000, budgetMs: 5_000, refreshDelayMs: 5, indexer: async () => ({ client: actions, caller: person }) });
   t.after(async () => { await search.close(); index.close(); db.close(); await rm(home, { recursive: true, force: true }); });
   return { actions, hits: (await search.query({ client: actions, caller: person }, { query: "季度计划" })).hits };
 }
 
-test("RAC-1040 the Host registers the 成果库 as a platform provider under its historical id, with the same 17 actions", async t => {
+test("RAC-1040 the Host registers the 成果库 as a platform provider under its historical id, with the same 18 actions", async t => {
   const { actions } = await hitsOf(t, host => host);
   const rows = await actions.discover({ ...person, permissions: ARTIFACT_ACTION_PERMISSIONS });
   const own = rows.filter(row => row.provider.provider_id === ARTIFACTS_PROVIDER_ID);
   assert.deepEqual(own.map(row => `${row.capability_id}`).sort(), ARTIFACT_ACTIONS.map(row => `${row.capability_id}`).sort());
-  assert.equal(own.length, 17);
+  assert.equal(own.length, 18);
   for (const row of own) {
     assert.equal(row.provider.kind, "system"); assert.equal(row.provider.plugin_id, undefined); assert.equal(row.provider.plugin_install_id, undefined);
     assert.equal(row.provider.project_id, projectId); assert.equal("words_of" in row.provider, false, "platform text uses the Workbench dictionary");

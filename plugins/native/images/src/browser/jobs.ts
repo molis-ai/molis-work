@@ -1,11 +1,9 @@
-import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { IMAGES_PAGE_SIZE } from "../limits.js";
+import { statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { IMAGES_PAGE_SIZE } from "../constants.js";
 import { syncParameters } from "./connections.js";
-import { statusOf } from "./dom.js";
-import { paintList, showCompose } from "./list.js";
-import { paintResult } from "./result.js";
-import type { ImageJob, ImagesPage } from "./types.js";
+import { listFailure, paintList, paintResult, showCompose } from "./history.js";
+import type { ImageJob, ImagesPage } from "./page.js";
 
 const uiText = globalThis.t;
 
@@ -20,6 +18,7 @@ export function ensureContext(page: ImagesPage): void {
   s.olderPage = undefined;
   s.selectedJob = null;
   s.jobId = "";
+  s.openerJobId = undefined;
   s.pending = null;
   s.submitting = false;
   s.cancelling = false;
@@ -125,12 +124,13 @@ export function loadJobs(page: ImagesPage, signal = page.life.signal, options: {
         else await readHistory(page, signal, current, options.older === true);
       } catch (error) {
         if (!current()) continue;
-        page.say(`${messageOf(error) || uiText.text("images.error.history")} ${uiText.text("images.history.retry")}`, true, "[data-images-list-note]");
-        if (s.jobId) page.say(`${uiText.text("images.error.progress")} ${uiText.text("images.history.retry")}`, true);
+        const retry = () => { if (current()) void loadJobs(page, signal, options).catch(() => undefined); };
+        listFailure(page, { error, fallback: uiText.text("images.error.history"), retry });
+        if (s.jobId) page.showFailure(error, uiText.text("images.error.progress"), undefined, { retry });
         throw error;
       }
       if (current()) {
-        page.say("", false, "[data-images-list-note]");
+        listFailure(page);
         return;
       }
     }

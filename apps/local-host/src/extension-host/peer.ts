@@ -12,8 +12,7 @@
  *
  * Bundled into the worker: nothing but this directory.
  */
-import { decode, encode, FunctionTable, sendError } from "./marshal.js";
-import type { Answer, CallMessage } from "./protocol.js";
+import { decode, encode, FunctionTable, sendError, type Answer, type CallMessage } from "./marshal.js";
 
 type Call = CallMessage & { readonly t: "call" };
 type Fn = (...args: unknown[]) => unknown;
@@ -56,6 +55,10 @@ export interface PeerSide<Binding> {
   adapt(tag: string, bridged: Record<string, unknown>): unknown;
   /** Resolve an opaque transaction handle token sent by the worker back to the live Host handle, if any. */
   resolveHandle?(token: string): unknown;
+  /** Fallback error scope when a message is received outside an accepted call (e.g. load failure). */
+  defaultScope?(): Binding;
+  /** Optional hook run on a decoded call return value before the call's scope ends (e.g. consuming a route `platform_ref`). */
+  receiveResult?(value: unknown, binding: Binding | undefined): unknown;
 }
 
 const thenable = (value: unknown): value is PromiseLike<unknown> => !!value && (typeof value === "object" || typeof value === "function")
@@ -76,13 +79,13 @@ export class Peer<Binding> {
    */
   readonly #early = new Map<number, Answer>();
   /** Calls answered `pending`, or (`answering`) made without waiting and not answered yet. */
-  readonly #pending = new Map<number, { resolve: (value: unknown) => void; reject: (error: unknown) => void; end?: () => void; answering?: boolean; requireSynchronous?: boolean }>();
+  readonly #pending = new Map<number, { resolve: (value: unknown) => void; reject: (error: unknown) => void; binding: Binding; end?: () => void; answering?: boolean; requireSynchronous?: boolean }>();
   #promises = 0;
   /** The other side's promises this side received and that have not settled, by the other side's number. */
-  readonly #awaited = new Map<number, { resolve: (value: unknown) => void; reject: (error: unknown) => void }>();
+  readonly #awaited = new Map<number, { resolve: (value: unknown) => void; reject: (error: unknown) => void; binding?: Binding }>();
   #signalIds = 0;
   /** The other side's AbortSignals this side received and that have not aborted, by the other side's number. */
-  readonly #signals = new Map<number, AbortController>();
+  readonly #signals = new Map<number, { controller: AbortController; binding?: Binding }>();
   /** How many live stubs name each function of the other side: it is released when the last one is collected. */
   readonly #holders = new Map<number, number>();
   readonly #released = new FinalizationRegistry<number>(ref => {
@@ -100,8 +103,8 @@ export class Peer<Binding> {
       const id = ++this.#promises;
       // After the message that carries the number: this runs on a later turn, and that message is sent as soon as the value is encoded.
       Promise.resolve(promise).then(
-        value => this.#resolve(id, () => ({ value: encode(value, this.table, binding) })),
-        error => this.#resolve(id, () => ({ error: sendError(error) })));
+        value => this.#resolve(id, () => ({ value: encode(value, this.table, binding) }), binding),
+        error => this.#resolve(id, () => ({ error: sendError(error, binding) }), binding));
       return id;
     };
     this.table.sendSignal = (signal, binding) => {
@@ -129,17 +132,22 @@ export class Peer<Binding> {
   }
 
   /** Read a value the other side sent: references become stubs, sent promises promises of this side, tagged services their form on this side. */
-  receive(value: unknown): unknown {
+  receive(value: unknown, binding: Binding | undefined = this.side.defaultScope?.()): unknown {
     return decode(value, (ref, async) => this.stub(ref, undefined, async), (tag, bridged) => this.side.adapt(tag, bridged), id => {
-      const promise = new Promise((resolve, reject) => this.#awaited.set(id, { resolve, reject }));
+      const promise = new Promise((resolve, reject) => this.#awaited.set(id, { resolve, reject, binding }));
       // Held before anyone takes it: a promise the other side rejects is never an unhandled rejection of this side's.
       void promise.catch(() => undefined);
       return promise;
     }, id => {
       const controller = new AbortController();
-      this.#signals.set(id, controller);
+      this.#signals.set(id, { controller, binding });
       return controller.signal;
-    }, token => this.side.resolveHandle?.(token) ?? {});
+    }, token => this.side.resolveHandle?.(token) ?? {}, binding);
+  }
+
+  #receiveResult(value: unknown, binding: Binding | undefined): unknown {
+    const received = this.receive(value, binding);
+    return this.side.receiveResult ? this.side.receiveResult(received, binding) : received;
   }
 
   /** A callable for the other side's function `ref` (`async`: an `async` function there). */
@@ -153,14 +161,14 @@ export class Peer<Binding> {
         const within = this.#running.at(-1);
         this.side.send({ t: "call", id, token, ref, args: encode(args, this.table, binding), ...(within === undefined ? {} : { within }) });
         answer = this.#wait(id);
-        if ("pending" in answer) return new Promise((resolve, reject) => this.#pending.set(id, { resolve, reject, ...(end ? { end } : {}) }));
+        if ("pending" in answer) return new Promise((resolve, reject) => this.#pending.set(id, { resolve, reject, binding, ...(end ? { end } : {}) }));
       } catch (error) {
         end?.();
         throw error;
       }
       try {
-        if ("error" in answer) throw this.receive(answer.error);
-        return this.receive(answer.value);
+        if ("error" in answer) throw this.receive(answer.error, binding);
+        return this.#receiveResult(answer.value, binding);
       } finally {
         end?.();
       }
@@ -180,7 +188,7 @@ export class Peer<Binding> {
     const finish = stopWatch ? () => { stopWatch(); end?.(); } : end;
     return new Promise((resolve, reject) => {
       this.#pending.set(id, {
-        resolve, reject, ...(finish ? { end: finish } : {}), answering: true,
+        resolve, reject, binding, ...(finish ? { end: finish } : {}), answering: true,
         ...(options?.requireSynchronous ? { requireSynchronous: true } : {}),
       });
       try {
@@ -204,8 +212,8 @@ export class Peer<Binding> {
         if (!waiting) return;
         this.#pending.delete(message.id);
         try {
-          if ("error" in message.outcome) waiting.reject(this.receive(message.outcome.error));
-          else waiting.resolve(this.receive(message.outcome.value));
+          if ("error" in message.outcome) waiting.reject(this.receive(message.outcome.error, waiting.binding));
+          else waiting.resolve(this.#receiveResult(message.outcome.value, waiting.binding));
         } finally { waiting.end?.(); }
         return;
       }
@@ -216,15 +224,15 @@ export class Peer<Binding> {
         const awaited = this.#awaited.get(message.promise);
         if (!awaited) return;
         this.#awaited.delete(message.promise);
-        if ("error" in message.outcome) awaited.reject(this.receive(message.outcome.error));
-        else awaited.resolve(this.receive(message.outcome.value));
+        if ("error" in message.outcome) awaited.reject(this.receive(message.outcome.error, awaited.binding));
+        else awaited.resolve(this.#receiveResult(message.outcome.value, awaited.binding));
         return;
       }
       case "abort": {
-        const controller = this.#signals.get(message.signal);
-        if (!controller) return;
+        const entry = this.#signals.get(message.signal);
+        if (!entry) return;
         this.#signals.delete(message.signal);
-        controller.abort(this.receive(message.reason));
+        entry.controller.abort(this.receive(message.reason, entry.binding));
         return;
       }
       case "answer": {
@@ -247,8 +255,8 @@ export class Peer<Binding> {
         }
         this.#pending.delete(message.id);
         try {
-          if ("error" in message.answer) waiting.reject(this.receive(message.answer.error));
-          else waiting.resolve(this.receive(message.answer.value));
+          if ("error" in message.answer) waiting.reject(this.receive(message.answer.error, waiting.binding));
+          else waiting.resolve(this.#receiveResult(message.answer.value, waiting.binding));
         } finally { waiting.end?.(); }
         return;
       }
@@ -266,9 +274,9 @@ export class Peer<Binding> {
       this.#awaited.delete(id);
       awaited.reject(error);
     }
-    for (const [id, controller] of this.#signals) {
+    for (const [id, entry] of this.#signals) {
       this.#signals.delete(id);
-      controller.abort(error);
+      entry.controller.abort(error);
     }
     this.table.dropAll();
     this.#deferred.length = 0;
@@ -303,42 +311,44 @@ export class Peer<Binding> {
   #flush(): void { while (this.#waiting.length === 0 && this.#deferred.length > 0) this.dispatch(this.#deferred.shift()!); }
 
   #serve(call: Call): void {
-    let accepted: Accepted<Binding>;
+    let accepted: Accepted<Binding> | undefined;
     let result: unknown;
     try {
-      accepted = this.side.accept(call, this.table.get(call.ref));
-      const args = this.receive(call.args) as unknown[];
+      const current = this.side.accept(call, this.table.get(call.ref));
+      accepted = current;
+      const args = this.receive(call.args, current.binding) as unknown[];
       this.#running.push(call.id);
-      try { result = accepted.run(() => accepted.fn.apply(accepted.self, args)); } finally { this.#running.pop(); }
+      try { result = current.run(() => current.fn.apply(current.self, args)); } finally { this.#running.pop(); }
     } catch (error) {
-      this.side.send({ t: "answer", id: call.id, answer: { error: sendError(error) } });
+      // A refused incoming call (`!accepted`) has no live call scope and must never mint a lingering `platform_ref` on `defaultScope`.
+      this.side.send({ t: "answer", id: call.id, answer: { error: sendError(error, accepted ? accepted.binding : null) } });
       return;
     }
     if (!thenable(result)) {
-      this.#answer(call.id, () => ({ value: encode(result, this.table, accepted.binding) }));
+      this.#answer(call.id, () => ({ value: encode(result, this.table, accepted!.binding) }), accepted.binding);
       return;
     }
     this.side.send({ t: "answer", id: call.id, answer: { pending: true } });
     void Promise.resolve(result).then(
-      value => this.#settle(call.id, () => ({ value: encode(value, this.table, accepted.binding) })),
-      error => this.#settle(call.id, () => ({ error: sendError(error) })));
+      value => this.#settle(call.id, () => ({ value: encode(value, this.table, accepted!.binding) }), accepted!.binding),
+      error => this.#settle(call.id, () => ({ error: sendError(error, accepted!.binding) }), accepted!.binding));
   }
 
-  #answer(id: number, outcome: () => Answer): void {
+  #answer(id: number, outcome: () => Answer, binding?: Binding): void {
     let answer: Answer;
-    try { answer = outcome(); } catch (error) { answer = { error: sendError(error) }; }
+    try { answer = outcome(); } catch (error) { answer = { error: sendError(error, binding) }; }
     this.side.send({ t: "answer", id, answer });
   }
 
-  #resolve(id: number, outcome: () => { value: unknown } | { error: unknown }): void {
+  #resolve(id: number, outcome: () => { value: unknown } | { error: unknown }, binding?: Binding): void {
     let settled: { value: unknown } | { error: unknown };
-    try { settled = outcome(); } catch (error) { settled = { error: sendError(error) }; }
+    try { settled = outcome(); } catch (error) { settled = { error: sendError(error, binding) }; }
     try { this.side.send({ t: "resolve", promise: id, outcome: settled }); } catch { /* the other side is gone */ }
   }
 
-  #settle(id: number, outcome: () => { value: unknown } | { error: unknown }): void {
+  #settle(id: number, outcome: () => { value: unknown } | { error: unknown }, binding?: Binding): void {
     let settled: { value: unknown } | { error: unknown };
-    try { settled = outcome(); } catch (error) { settled = { error: sendError(error) }; }
+    try { settled = outcome(); } catch (error) { settled = { error: sendError(error, binding) }; }
     try { this.side.send({ t: "settle", id, outcome: settled }); } catch { /* the other side is gone */ }
   }
 }

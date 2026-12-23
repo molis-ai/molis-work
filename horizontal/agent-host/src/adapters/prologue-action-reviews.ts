@@ -1,13 +1,15 @@
-import { reusableInput } from "./prologue-exact-permission.js";
+import { actionRefOf } from "./prologue-common.js";
+import { reusableInput } from "./prologue-refusals.js";
 import type { Effect, EffectOrigin, PolicySnapshot } from "@prologue/sdk";
-import type { GatewayRefusalRecorder } from "./prologue-action-gateway.js";
-import { actionReads } from "./prologue-gateway-declared.js";
+import { refusalOf, type GatewayRefusalRecorder } from "./prologue-action-gateway.js";
+import { actionReads } from "./prologue-action-invocation.js";
 import { ActionError, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { AgentActionClient, AgentActionReviewControl, AgentDelegationActionChoice, ReviewDecisionSource } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { CONNECTOR_MCP_PROVIDER_PREFIX } from "@molis-ai/molis-work-contracts/services/connector-host";
+import type { AgentMcpToolFacts, AgentActionClient, AgentActionReviewControl, AgentDelegationActionChoice, ReviewDecisionSource } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { extractActionDelegation, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { agentErrors } from "../errors.js";
 import { reviewProposalVersion } from "../review-decisions.js";
-import type { WorkDelegationPermission } from "../delegation-permissions.js";
+import type { WorkDelegationPermission } from "../delegations.js";
 import type { WorkDelegationStore } from "../delegations.js";
 
 type AutomaticSource = Extract<ReviewDecisionSource, { kind: "delegation" | "policy" }>;
@@ -16,13 +18,14 @@ type OriginalActionOutcome = "completed" | "not-dispatched";
 const unsentActions = new WeakMap<ActionError, AgentActionReviewControl>();
 
 /** The original Host client can prove that it never called the ActionService. */
-export function actionCancelledBeforeDispatch(message: string, review?: AgentActionReviewControl): ActionError {
-  const error = new ActionError("actions.cancelled", message);
+export function actionCancelledBeforeDispatch(_message: string, review?: AgentActionReviewControl): ActionError {
+  const error = new ActionError("actions.cancelled", "Action cancelled before dispatch", { text_key: "common.error.cancelled" });
   if (review) unsentActions.set(error, review);
   return error;
 }
 
 interface HeldActionReview {
+  readonly mcp_tool?: AgentMcpToolFacts & { confirmationRequired(): boolean };
   readonly tool: string;
   readonly args: string;
   readonly view: ActionView;
@@ -34,7 +37,7 @@ interface HeldActionReview {
 }
 
 function choiceFor(view: ActionView, input: unknown): AgentDelegationActionChoice | undefined {
-  const action = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
+  const action = actionRefOf(view);
   const result = extractActionDelegation(view.action, input);
   if (result.state === "resolved") return { kind: "objects", action, operations: result.operations.map(row => ({ key: row.key,
     targets: Object.entries(row.targets).map(([key, id]) => ({ key, ids: [id] })) })) };
@@ -55,42 +58,53 @@ export class PrologueActionReviews {
   #run?: string;
   #assertRunCurrent?: () => void;
   constructor(readonly session: string, assertRunCurrent: () => void,
-    private readonly refused: GatewayRefusalRecorder, private readonly delegation?: { store: WorkDelegationStore; permission: WorkDelegationPermission }) { this.#assertRunCurrent = assertRunCurrent; }
+    private readonly refused: GatewayRefusalRecorder, private readonly delegation?: { store: WorkDelegationStore; permission: WorkDelegationPermission },
+    private readonly resume?: () => Promise<void>) { this.#assertRunCurrent = assertRunCurrent; }
+
+  /** An approval releases its waiter before the next model dispatch. Re-enter at the executor, outside the decision lock. */
+  beforeExecution(id?: string): Promise<void> | undefined {
+    if (!this.resume || !id || !this.#calls.has(id)) return;
+    this.#assertRun();
+    return this.resume().then(() => this.#assertRun());
+  }
 
   #assertRun(): void {
-    if (!this.#assertRunCurrent) throw agentErrors.pending_not_open("原轮次已结束");
+    if (!this.#assertRunCurrent) throw agentErrors.pending_not_open("The originating round has ended", { key: "workbench.agent-host.error.round-ended" });
     this.#assertRunCurrent();
   }
 
   async noteRefusedQuery(callId: string | undefined, reference: ExactActionReference, input: unknown, error: ActionError): Promise<void> {
     const account = error.details?.account;
     if (typeof account === "string") this.#refusedQueries.add(reviewProposalVersion([reference, input, account]));
-    await this.refused(callId, error.code).catch(() => undefined);
+    await this.refused(callId, refusalOf(error)).catch(() => undefined);
   }
 
   async prepare(origin: EffectOrigin | undefined, tool: string, args: unknown, view: ActionView, input: unknown, client: AgentActionClient, reversible = false): Promise<void> {
-    if (!origin?.run || !origin.toolCall || origin.session !== this.session || this.#run && origin.run !== this.#run) throw agentErrors.review_unreadable("这项能力审查缺少原轮次的工具调用身份");
+    if (!origin?.run || !origin.toolCall || origin.session !== this.session || this.#run && origin.run !== this.#run) throw agentErrors.review_unreadable("Review origin lacks a matching run or tool call", { key: "common.error.unavailable" });
     this.#run = origin.run;
-    if (this.#calls.has(origin.toolCall)) throw agentErrors.review_version_changed("原工具调用已有固定提案，不能重新绑定");
+    if (this.#calls.has(origin.toolCall)) throw agentErrors.review_version_changed("A proposal is already bound to this tool call", { key: "common.error.conflict" });
     this.#assertRun();
-    if ((view.action.account || view.action.agent_scenario?.review) && !client.prepareReview) throw agentErrors.review_not_permitted("原安装的审查授权不可用");
+    if ((view.action.account || view.action.agent_scenario?.review) && !client.prepareReview) throw agentErrors.review_not_permitted("The original installation cannot prepare a review", { key: "workbench.agent-review.authority-ended" });
     const original = client.prepareReview
       ? await client.prepareReview(view, input, reversible ? "reversible" : undefined)
       : { assertCurrent() {}, async beforeEffect() {} };
     // A refusal only lets the same query reach the card. The Host resolves the account and holds its request anew.
     if (actionReads(view)) {
-      const reference = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
+      const reference = actionRefOf(view);
       if (!original.accountSelection?.delivery || !original.reviewedAccount ||
         !this.#refusedQueries.delete(reviewProposalVersion([reference, input, original.accountSelection.account]))) {
-        throw new ActionError("actions.gateway_mismatch", "actions.gateway_mismatch");
+        throw new ActionError("actions.gateway_mismatch", "Review does not match the gateway", { text_key: "common.error.invalid" });
       }
     }
     const assertCurrent = () => { this.#assertRun(); original.assertCurrent(); this.delegation?.permission.assertCurrent(); };
     const control = { assertCurrent, beforeEffect: async () => { assertCurrent(); await original.beforeEffect(); assertCurrent(); } };
-    const automaticReview = view.action.account || view.action.agent_scenario?.review ? undefined : reversible ? this.#reversible(view, client, control) : await this.#automatic(original, view, input, control);
+    // Only the registered provider identifies the resolver. The original Host supplies the facts, never the model.
+    const mcpProvider = view.provider.kind === "mcp" || view.provider.kind === "system" && view.provider.provider_id.startsWith(CONNECTOR_MCP_PROVIDER_PREFIX);
+    const resolved = mcpProvider ? await original.resolveDelegation?.() : undefined;
+    const automaticReview = mcpProvider || view.action.account || view.action.agent_scenario?.review ? undefined : reversible ? this.#reversible(view, client, control) : await this.#automatic(original, view, input, control);
     let usedAutomatic = false;
     const assertAutomatic = () => {
-      if (!automaticReview) throw agentErrors.review_not_permitted("原操作需要本人确认");
+      if (!automaticReview) throw agentErrors.review_not_permitted("The action requires personal confirmation", { key: "workbench.authorization.candidate.confirmation-required" });
       automaticReview.assertCurrent();
     };
     const heldControl = {
@@ -99,9 +113,10 @@ export class PrologueActionReviews {
       beforeEffect: async () => { await (usedAutomatic ? automaticReview!.beforeEffect() : control.beforeEffect()); if (usedAutomatic) assertAutomatic(); },
     };
     control.assertCurrent();
-    if (this.#calls.has(origin.toolCall)) throw agentErrors.review_version_changed("原工具调用已有固定提案，不能重新绑定");
-    const choice = view.action.account ? undefined : choiceFor(view, input);
+    if (this.#calls.has(origin.toolCall)) throw agentErrors.review_version_changed("A proposal is already bound to this tool call", { key: "common.error.conflict" });
+    const choice = view.action.account || mcpProvider ? undefined : choiceFor(view, input);
     this.#calls.set(origin.toolCall, { tool, args: reviewProposalVersion(args), view: structuredClone(view), control: heldControl,
+      ...(resolved && "mcp_tool" in resolved ? resolved : {}),
       ...(choice ? { choice } : {}), assertChoiceCurrent: original.assertCurrent,
       automatic: policy => automaticReview ? {
         source: automaticReview.source(policy), assertCurrent: assertAutomatic,
@@ -112,7 +127,7 @@ export class PrologueActionReviews {
   #reversible(view: ActionView, client: AgentActionClient, control: AgentActionReviewControl) {
     const assertCurrent = () => {
       control.assertCurrent();
-      if (!client.direct?.(view)) throw agentErrors.review_not_permitted("原可撤销策略不再适用，需要本人确认");
+      if (!client.direct?.(view)) throw agentErrors.review_not_permitted("The reversible action no longer qualifies for direct execution", { key: "workbench.authorization.candidate.confirmation-required" });
     };
     assertCurrent();
     return { source: (policy: PolicySnapshot): AutomaticSource => ({ kind: "policy", owner: "agent.assistant-reversible", id: policy.ref.id,
@@ -124,29 +139,29 @@ export class PrologueActionReviews {
     const work = this.delegation;
     if (work?.permission.mode !== "automatic" || !work.permission.automatic || !original.resolveDelegation) return undefined;
     const facts = await original.resolveDelegation();
-    if ((view.provider.kind === "mcp" && !facts.mcp_scope) || facts.confirmationRequired()) return undefined;
+    if ("mcp_tool" in facts || facts.confirmationRequired()) return undefined;
     const decided = await work.store.actionDecision(work.permission.subject, {
       work_epoch: work.permission.work_epoch, view, input,
-      mcp_scope: facts.mcp_scope, confirmation_required: false, target_owners: facts.target_owners,
+      confirmation_required: false, target_owners: facts.target_owners,
     }, control, work.permission);
     if (decided.decision.state !== "delegation") return undefined;
     const source = decided.decision.source;
     return { source: () => source, beforeEffect: decided.beforeEffect, assertCurrent: () => {
       decided.assertCurrent(); facts.assertProviderCurrent();
-      if (facts.confirmationRequired()) throw agentErrors.review_not_permitted("原操作现在需要本人确认");
+      if (facts.confirmationRequired()) throw agentErrors.review_not_permitted("The action now requires personal confirmation", { key: "workbench.authorization.candidate.confirmation-required" });
     } };
   }
 
   // The SDK gives broker executors a callId, without origin. This instance belongs to that Run's executor closure.
   forCall(id: string | undefined, tool: string, args: unknown): HeldActionReview {
     const held = id && this.#calls.get(id);
-    if (!held || held.tool !== tool || held.args !== reviewProposalVersion(args)) throw agentErrors.review_version_changed("工具参数或原调用已变化，旧审查不能继续执行");
+    if (!held || held.tool !== tool || held.args !== reviewProposalVersion(args)) throw agentErrors.review_version_changed("The tool call or its arguments changed after review", { key: "workbench.agent-host.error.review-changed" });
     return held;
   }
 
   forEffect(effect: Effect): HeldActionReview {
     const origin = effect.proposal.origin, subject = effect.proposal.subject;
-    if (origin?.run !== this.#run || origin?.session !== this.session || subject.what !== "tool" || typeof subject.input !== "string") throw agentErrors.review_unreadable("原能力审查与执行归属不一致");
+    if (origin?.run !== this.#run || origin?.session !== this.session || subject.what !== "tool" || typeof subject.input !== "string") throw agentErrors.review_unreadable("Review origin does not match the tool execution", { key: "common.error.unavailable" });
     return this.forCall(origin.toolCall, subject.name, JSON.parse(subject.input));
   }
 
@@ -181,7 +196,7 @@ export class PrologueActionReviews {
     if (!origin?.toolCall || origin.run !== this.#run || origin.session !== this.session) return;
     const view = this.#calls.get(origin.toolCall)?.view;
     this.release(origin.toolCall);
-    if (view) return { capability_id: view.capability_id, provider_id: view.provider.provider_id };
+    if (view) return actionRefOf(view);
   }
   releaseRun(id: string): boolean {
     if (this.#run !== undefined && this.#run !== id) return false;

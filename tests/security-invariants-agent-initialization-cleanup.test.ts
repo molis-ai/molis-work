@@ -5,7 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
-import { AgentReviewQueue, createPrologueNodeAdapter, PrologueAgentAdapter } from "@molis-ai/molis-work-service-agent-host";
+import { AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
+import { PrologueAgentAdapter } from "@molis-ai/molis-work-service-agent-host/testing";
 import { composeAgentHost, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { acquireStorageOwner } from "@molis-ai/molis-work-storage";
 import { storageOwnerProcesses, storageOwnerResources } from "./fixtures/home-storage-owner.js";
@@ -97,9 +98,13 @@ test("RAC-105-A-11: failed initialization keeps a retryable handle, returns only
   const f = home(t, async () => { fault.state.cleanupFailures = 0; await initialization?.close(); await normal?.close(); });
   const owner = f.resources.acquire(f.root), peer = await f.peers.start(f.root);
   const inode = statSync(join(f.root, ".molis-runtime-owner.db")).ino;
+  const unwatch = t.mock.fn(() => {}), watchPolicy = t.mock.fn(() => unwatch);
   initialization = createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app, storageRoot: f.root, storageOwner: owner, modelConfiguration: noModel,
+    memory: { ...currentMemoryOptions({ appId: app.appId, scopesFor: () => [] }), watchPolicy },
     subscribeMcpConnections: fault.subscribeMcpConnections, reviewQueue: fault.install(new AgentReviewQueue({ permissions: testPermissionService() })) });
   await assert.rejects(initialization, fault.initialError);
+  assert.equal(watchPolicy.mock.callCount(), 1);
+  assert.equal(unwatch.mock.callCount(), 1, "a failed initialization must detach the live policy before the runtime closes");
   assert.equal(fault.state.subscriptions, 1);
   assert.equal(fault.state.unsubscribes, 1);
   assert.equal(fault.state.detached, 1, "the successfully cleaned review subscription is observable");
@@ -110,6 +115,7 @@ test("RAC-105-A-11: failed initialization keeps a retryable handle, returns only
   await close;
   assert.equal(fault.state.unsubscribes, 2, "the failed real MCP unsubscribe was retried");
   assert.equal(fault.state.detached, 1, "completed cleanup was not repeated");
+  assert.equal(unwatch.mock.callCount(), 1, "retrying cleanup does not detach the same policy twice");
   assert.deepEqual(await peer.request("acquire"), { code: "storage.owner.busy" }, "returning the borrow leaves its parent live");
   normal = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app, storageRoot: f.root, storageOwner: owner, modelConfiguration: noModel });
   await normal.close(); owner.release();
@@ -172,7 +178,7 @@ test("RAC-105-A-12: Host close retries rejected initialization before releasing 
   assert.equal(fault.state.unsubscribes, 2); assert.equal(fault.state.subscriptions, 1); assert.equal(fault.state.detached, 1);
   assert.throws(() => acquireStorageOwner(f.root), { code: "storage.owner.busy" });
   assert.deepEqual(await peer.request("acquire"), { code: "storage.owner.busy" });
-  await assert.rejects(service.ready, /Agent 服务已关闭/);
+  await assert.rejects(service.ready, { code: "actions.host_closed", text_key: "common.error.unavailable" });
   const close = host.close(); assert.equal(host.close(), close); await close;
   assert.equal(fault.state.unsubscribes, 3); assert.equal(fault.state.detached, 1);
   const acquired = await peer.request("acquire");
@@ -223,7 +229,7 @@ test("RAC-105-A-12: close during initialization waits for that instance and neve
   assert.equal(service.agentHost.descriptors().some(item => item.runtime_id === "prologue"), false);
   assert.throws(() => owner.release(), { code: "storage.owner.borrowed" });
   assert.deepEqual(await peer.request("acquire"), { code: "storage.owner.busy" });
-  await assert.rejects(service.ready, /Agent 服务已关闭/);
+  await assert.rejects(service.ready, { code: "actions.host_closed", text_key: "common.error.unavailable" });
   allowed.resolve(); await disposal;
   assert.equal(unsubscribes, 1); owner.release();
   assert.equal((await peer.request("acquire")).state, "held"); await peer.stop();

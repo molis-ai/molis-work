@@ -1,12 +1,13 @@
 import { MATERIAL_NOTICE_OFFSETS_SCHEMA, type MaterialNotices } from "../platform/model-prompts.js";
-import { inputSchemaFor } from "../platform/action-input.js";
+import { inputSchemaFor } from "../platform/action-types-meta.js";
 import type { ActionDefinition } from "../platform/actions.js";
 import type { AgentRunRef, AgentMemoryExecutionControl } from "./agent-host.js";
 import { MATERIAL_REF_SCHEMA, type MaterialRef } from "../platform/project-materials.js";
 
 /**
  * Who wrote a supplement. Only `person` is the person's own words. `host` is the Host relaying something on their behalf
- * (a review note, a board update): the model receives it as data, and the run shows it as a note, never as their words.
+ * (a review note, a board update): the model receives it as data. The run shows the person's own words that went with it, else
+ * which note it was; what the model reads is never shown, so a plugin's own instruction to its round is not shown either.
  */
 export type AgentInputSource = "person" | "host";
 export const AGENT_INPUT_SOURCES: readonly AgentInputSource[] = ["person", "host"];
@@ -90,6 +91,7 @@ export interface AgentQueuedInput {
   /** Original Host acceptance time, if the runtime can prove it; carry/restart never replace it. */
   accepted_at_ms?: number;
   original?: AgentInputOriginalText;
+  /** The person's words, or those a page wrote for them. Empty for a note of the Host's or another session's update: neither's wording is for people. */
   text: string;
   /** `peer`: another session's Agent said it. */
   source: AgentInputSource | "peer";
@@ -175,6 +177,11 @@ export interface AgentTurnSteer {
   about?: string;
   /** Questions asked about it, in the order asked. */
   questions?: AgentInputQuestion[];
+}
+
+/** Only the runtime's personal text or its preserved raw personal original qualifies. */
+export function personalInputText(text: string, receipt: Pick<AgentTurnSteer, "source" | "original">): string | undefined {
+  return receipt.source === "person" ? text : receipt.source === "host" && receipt.original?.source === "person" ? receipt.original.text : undefined;
 }
 
 /** A supplement selects exact material references; their text is read separately on demand. */

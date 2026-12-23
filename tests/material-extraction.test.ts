@@ -1,3 +1,4 @@
+import "./fixtures/host-provisions-source.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
@@ -6,19 +7,21 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
-import { computeBuildSourceDigest } from "../apps/local-host/src/installer/fingerprint.js";
-import { declaredReleaseFileEntries, copyReleaseEntries } from "../apps/local-host/src/installer/package-release-files.js";
+import { computeBuildSourceDigest } from "@molis-ai/molis-work-service-installer/testing";
+import { declaredReleaseFileEntries, copyReleaseEntries } from "@molis-ai/molis-work-service-installer/testing";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
-import { createMaterialExtractor, extractMaterial, readMaterialHtml } from "../apps/local-host/src/material-extraction.js";
-import { extractUploadedMaterial } from "../apps/local-host/src/material-upload.js";
+import { actionHttpStatus, blobFromBytes } from "@molis-ai/molis-work-plugin-sdk";
+import { extractMaterial, readMaterialHtml } from "@molis-ai/molis-work-service-materials";
+import { createMaterialExtractor } from "@molis-ai/molis-work-service-materials/testing";
 import { prepareContextDocument } from "../apps/local-host/src/context-onboarding-documents.js";
+import { resolveActionErrorText } from "@molis-ai/molis-work-host-base";
 import { pdf } from "./fixtures/material-pdf.js";
+import { extractUpload } from "./fixtures/material-upload.js";
 import { wordDocument } from "./fixtures/office-files.js";
 
 test("Office extraction respects the requested output budget and reports the omission", async () => {
   const bytes = wordDocument("计划📝收尾");
-  const read = await extractMaterial({ file_name: "plan.docx", bytes }, { limits: { maxCharacters: 3 } });
+  const read = await extractMaterial({ file_name: "plan.docx", blob: blobFromBytes(bytes) }, { limits: { maxCharacters: 3 } });
   assert.equal(read.text, "计划");
   assert.equal(read.pages[0]?.text, read.text);
   assert.equal(read.coverage.truncated, true);
@@ -27,22 +30,22 @@ test("Office extraction respects the requested output budget and reports the omi
 
 test("the shared extractor preserves page positions and declares missing text or exhausted budgets", async () => {
   const bytes = pdf(["First page", "Second page", ""]);
-  const result = await extractMaterial({ file_name: "test.pdf", bytes });
+  const result = await extractMaterial({ file_name: "test.pdf", blob: blobFromBytes(bytes) });
   assert.equal(result.coverage.status, "partial"); assert.equal(result.coverage.truncated, false);
   assert.deepEqual(result.pages.map(page => [page.number, page.text]), [[1, "First page"], [2, "Second page"], [3, ""]]);
   assert.match(result.coverage.issues.join(" "), /第 3 页.*文本层/);
-  const limited = await extractMaterial({ file_name: "test.pdf", bytes }, { limits: { maxPages: 1 } });
+  const limited = await extractMaterial({ file_name: "test.pdf", blob: blobFromBytes(bytes) }, { limits: { maxPages: 1 } });
   assert.equal(limited.coverage.total_pages, 3); assert.equal(limited.coverage.processed_pages, 1);
   assert.equal(limited.coverage.truncated, true); assert.equal(limited.text, "First page");
-  const short = await extractMaterial({ file_name: "test.pdf", bytes }, { limits: { maxCharacters: 5 } });
+  const short = await extractMaterial({ file_name: "test.pdf", blob: blobFromBytes(bytes) }, { limits: { maxCharacters: 5 } });
   assert.equal(short.text, "First"); assert.equal(short.pages[0]!.text, "First"); assert.equal(short.coverage.status, "partial");
-  const full = await extractMaterial({ file_name: "test.pdf", bytes: pdf(["First", "Second"]) });
+  const full = await extractMaterial({ file_name: "test.pdf", blob: blobFromBytes(pdf(["First", "Second"])) });
   assert.equal(full.coverage.status, "sufficient"); assert.equal(full.text, "First\n\nSecond");
 });
 
 test("M23: PDFs over 200 pages truncate cleanly on default window and resume remaining segments via startPage", async () => {
   const pageTexts = Array.from({ length: 245 }, (_, index) => `Page ${index + 1} content`);
-  const source = { file_name: "book-245.pdf", bytes: pdf(pageTexts) };
+  const source = { file_name: "book-245.pdf", blob: blobFromBytes(pdf(pageTexts)) };
 
   // Default call reads pages 1..200 and flags truncation with accurate processed/total counts.
   const first = await extractMaterial(source);
@@ -98,21 +101,46 @@ test("M23: PDFs over 200 pages truncate cleanly on default window and resume rem
 });
 
 test("text limits preserve UTF-8/code points and HTML parsing excludes active content without network access", async () => {
-  const source = { file_name: "notes.md", bytes: Buffer.from("中文😀尾") };
+  const source = { file_name: "notes.md", blob: blobFromBytes(Buffer.from("中文😀尾")) };
   const bytes = await extractMaterial(source, { limits: { maxTextBytes: 9 } });
   assert.equal(bytes.text, "中文"); assert.equal(bytes.coverage.truncated, true);
   const characters = await extractMaterial(source, { limits: { maxCharacters: 3 } });
   assert.equal(characters.text, "中文");
-  assert.equal((await extractMaterial({ file_name: "plain.txt", bytes: Buffer.from("# Plain text heading") })).title, undefined);
-  const html = await extractMaterial({ file_name: "article.html", bytes: Buffer.from('<title>标题 &amp; 名称</title><nav>导航</nav><article><h2>正文</h2><p>A &#x4E2D; &#99999999;</p><script>SECRET') }, { textFormat: "markdown" });
+  assert.equal((await extractMaterial({ file_name: "plain.txt", blob: blobFromBytes(Buffer.from("# Plain text heading")) })).title, undefined);
+  const html = await extractMaterial({ file_name: "article.html", blob: blobFromBytes(Buffer.from('<title>标题 &amp; 名称</title><nav>导航</nav><article><h2>正文</h2><p>A &#x4E2D; &#99999999;</p><script>SECRET')) }, { textFormat: "markdown" });
   assert.equal(html.title, "标题 & 名称"); assert.match(html.text, /## 正文/); assert.match(html.text, /A 中 &#99999999;/);
   assert.doesNotMatch(html.text, /SECRET|导航/); assert.equal(html.coverage.status, "partial"); assert.equal(html.coverage.truncated, false);
-  await assert.rejects(extractMaterial({ file_name: "binary.txt", bytes: Buffer.from([0xff]) }), (error: unknown) => error instanceof ActionError && error.code === "material.encoding" && actionHttpStatus(error) === 400);
-  await assert.rejects(extractMaterial(source, { limits: { maxBytes: 1 } }), /容量/);
+  await assert.rejects(extractMaterial({ file_name: "binary.txt", blob: blobFromBytes(Buffer.from([0xff])) }), (error: unknown) => error instanceof ActionError && error.code === "material.encoding" && actionHttpStatus(error) === 400);
+  await assert.rejects(extractMaterial(source, { limits: { maxBytes: 1 } }), { code: "material.invalid_data", text_key: "workbench.material.error.file-size" });
 });
+test("a handle is read in parts, bounded by what it answers rather than the size it states, and its own refusal or a cancellation ends the read", async () => {
+  const handle = (size: number, stream: () => AsyncGenerator<Uint8Array>) => ({ file_name: "note.txt", blob: { info: { size }, stream } });
+  const refused = { code: "material.invalid_data", text_key: "workbench.material.error.file-size" }, text = Buffer.from("第一段\n第二段");
+  assert.equal((await extractMaterial(handle(text.length, async function* () { for (const byte of text) yield Uint8Array.of(byte); }))).text, "第一段\n第二段", "a character split between parts is whole again");
+  let started = 0, closed = 0;
+  const endless = (size: number) => handle(size, async function* () { started++; try { for (;;) yield Buffer.alloc(64, "a"); } finally { closed++; } });
+  await assert.rejects(extractMaterial(endless(65), { limits: { maxBytes: 64 } }), refused);
+  assert.equal(started, 0, "a stated size over the limit is refused before anything is read");
+  await assert.rejects(extractMaterial(endless(1), { limits: { maxBytes: 1_000 } }), refused);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual([started, closed], [1, 1], "a handle that answers more than it stated is stopped at the limit and closed");
+  await assert.rejects(extractMaterial(handle(4, async function* () {})), refused, "nothing came");
+  await assert.rejects(extractMaterial(handle(4, async function* () { yield "text" as never; })), { code: "material.invalid_data", text_key: "common.error.invalid" });
+  let empty = 0;
+  assert.equal((await extractMaterial(handle(text.length, async function* () { while (empty++ < 3) yield new Uint8Array(); yield text; }))).text, "第一段\n第二段", "empty parts are passed over");
+  await assert.rejects(extractMaterial({ file_name: "note.txt", blob: { stream: async function* () { yield text; } } } as never), { code: "material.invalid_data", text_key: "common.error.invalid" }, "a handle states its size");
+  await assert.rejects(extractMaterial({ file_name: "note.txt", bytes: text } as never), { code: "material.invalid_data", text_key: "common.error.invalid" }, "bytes are not a handle");
+  const revoked = new Error("permission revoked");
+  await assert.rejects(extractMaterial(handle(8, async function* () { yield text; throw revoked; })), error => error === revoked);
+  const controller = new AbortController(), stopped = new Error("cancel a silent handle");
+  const pending = extractMaterial(handle(8, async function* () { await new Promise<never>(() => {}); }), { signal: controller.signal });
+  controller.abort(stopped);
+  await assert.rejects(pending, error => error === stopped);
+});
+
 test("PDF cancellation and timeout terminate the worker before returning; later extraction still works", async () => {
   const ports = () => process.getActiveResourcesInfo().filter(name => name === "MessagePort").length;
-  const initialPorts = ports(), source = { file_name: "test.pdf", bytes: pdf(["Live worker"]) };
+  const initialPorts = ports(), source = { file_name: "test.pdf", blob: blobFromBytes(pdf(["Live worker"])) };
   const controller = new AbortController(), stopped = new Error("cancel material");
   const pending = extractMaterial(source, { signal: controller.signal }); controller.abort(stopped);
   await assert.rejects(pending, error => error === stopped); assert.equal(ports(), initialPorts);
@@ -127,7 +155,7 @@ test("malformed HTML cannot block the Host deadline; cancellation releases its w
   await assert.rejects(readMaterialHtml(html, { timeoutMs: 200 }), error => error instanceof ActionError && error.code === "material.timeout" && actionHttpStatus(error) === 502);
   assert.ok(performance.now() - started < 2_000); assert.equal(ports(), initial);
   const controller = new AbortController(), stopped = new Error("cancel HTML");
-  const pending = extractMaterial({ file_name: "bad.html", bytes: Buffer.from(html) }, { signal: controller.signal });
+  const pending = extractMaterial({ file_name: "bad.html", blob: blobFromBytes(Buffer.from(html)) }, { signal: controller.signal });
   setTimeout(() => controller.abort(stopped), 100);
   await assert.rejects(pending, error => error === stopped); assert.equal(ports(), initial);
   assert.deepEqual(await readMaterialHtml("<head><title>OK</title></head><p>Recovered</p>"), { title: "OK", text: "Recovered" });
@@ -136,16 +164,16 @@ test("malformed HTML cannot block the Host deadline; cancellation releases its w
 test("read, revoked and aborted uploads return the text or stop, and simultaneous reads do not mix", async () => {
   {
     const upload = { file_name: "old.md", data_base64: Buffer.from("# 原始材料\n保持原件").toString("base64") };
-    assert.equal((await extractUploadedMaterial(upload)).text, "# 原始材料\n保持原件");
+    assert.equal((await extractUpload(upload)).text, "# 原始材料\n保持原件");
     const cancelled = new AbortController();
-    await assert.rejects(extractUploadedMaterial({ file_name: "cancel.md", data_base64: Buffer.from("NEW COPY").toString("base64") }, {
+    await assert.rejects(extractUpload({ file_name: "cancel.md", data_base64: Buffer.from("NEW COPY").toString("base64") }, {
       signal: cancelled.signal, beforeEffect() { cancelled.abort(); },
-    }), /已取消/);
+    }), { name: "AbortError" });
     const revoked = new Error("permission revoked");
-    await assert.rejects(extractUploadedMaterial(upload, { beforeEffect() { throw revoked; } }), error => error === revoked);
+    await assert.rejects(extractUpload(upload, { beforeEffect() { throw revoked; } }), error => error === revoked);
     const stores = Array.from({ length: 8 }, (_, index) => `门店 ${index}：独立账本 ${index * 101}`);
     const gates = stores.map(() => Promise.withResolvers<void>());
-    const reads = stores.map((text, index) => extractUploadedMaterial({
+    const reads = stores.map((text, index) => extractUpload({
       file_name: "simultaneous.txt", data_base64: Buffer.from(text).toString("base64"),
     }, { beforeEffect: () => gates[index]!.promise }));
     for (const index of [7, 1, 5, 2, 0, 6, 3, 4]) {
@@ -163,7 +191,7 @@ test("native cancellation kills the child and cleans its actual temporary input 
     writeFileSync(helper, `#!${process.execPath}\nprocess.on('SIGTERM',()=>{});require('node:fs').writeFileSync(${JSON.stringify(started)},JSON.stringify({file:process.argv[3],pid:process.pid}));setInterval(()=>{},1000);\n`, { mode: 0o700 });
     const controller = new AbortController();
     const extract = createMaterialExtractor({ platform: "darwin", helperPath: helper });
-    const pending = extract({ file_name: "scan.png", bytes: Buffer.from("authorized input") }, { signal: controller.signal });
+    const pending = extract({ file_name: "scan.png", blob: blobFromBytes(Buffer.from("authorized input")) }, { signal: controller.signal });
     const watcher = setInterval(() => {
       if (!existsSync(started)) return;
       clearInterval(watcher); const info = JSON.parse(readFileSync(started, "utf8"));
@@ -182,10 +210,28 @@ test("native cancellation kills the child and cleans its actual temporary input 
   } finally { rmSync(home, { recursive: true, force: true }); }
 });
 
+test("a native extraction writes its working copy from the handle, and a handle that refuses part way leaves no copy and starts no helper", async () => {
+  const home = mkdtempSync(path.join(tmpdir(), "material-native-handle-"));
+  const helper = path.join(home, "helper"), seen = path.join(home, "seen");
+  const answer = { text: "line", extractor: "fixture", pages: [{ number: 1, text: "line", method: "vision-ocr", confidence: 0.9 }],
+    coverage: { status: "sufficient", processed_pages: 1, total_pages: 1, issues: [] } };
+  writeFileSync(helper, `#!${process.execPath}\nrequire('node:fs').copyFileSync(process.argv[3],${JSON.stringify(seen)});process.stdout.write(${JSON.stringify(JSON.stringify(answer))});\n`, { mode: 0o700 });
+  const extract = createMaterialExtractor({ platform: "darwin", helperPath: helper }), parts = [Buffer.from("first "), Buffer.from("second")];
+  const copies = () => readdirSync(tmpdir()).filter(name => name.startsWith("molis-material-")).length, before = copies();
+  try {
+    assert.equal((await extract({ file_name: "scan.png", blob: { info: { size: 12 }, async *stream() { yield* parts; } } })).text, "line");
+    assert.equal(readFileSync(seen, "utf8"), "first second");
+    rmSync(seen);
+    const refusal = new Error("file changed");
+    await assert.rejects(extract({ file_name: "scan.png", blob: { info: { size: 12 }, async *stream() { yield parts[0]!; throw refusal; } } }), error => error === refusal);
+    assert.equal(existsSync(seen), false); assert.equal(copies(), before);
+  } finally { rmSync(home, { recursive: true, force: true }); }
+});
+
 test("Host sends the selected OCR languages to its helper and rejects invalid line confidence or text", async () => {
   const home = mkdtempSync(path.join(tmpdir(), "material-ocr-contract-"));
   const helper = path.join(home, "helper"), args = path.join(home, "arguments.json");
-  const source = { file_name: "fixture.png", bytes: Buffer.from("authorized image bytes") };
+  const source = { file_name: "fixture.png", blob: blobFromBytes(Buffer.from("authorized image bytes")) };
   const base = { text: "Known line", extractor: "fixture", pages: [{ number: 1, text: "Known line", method: "vision-ocr", confidence: 0.9,
     lines: [{ text: "Known line", confidence: 0.9 }] }], coverage: { status: "sufficient", processed_pages: 1, total_pages: 1, issues: [] } };
   const fixture = (value: unknown) => writeFileSync(helper,
@@ -219,7 +265,7 @@ test("onboarding rejects partially readable PDFs, reads long text whole, preserv
     const read = [];
     for (const file of files) read.push(await prepareContextDocument(home, id, "files", file));
     const issues = read.flatMap(r => "issue" in r ? [r.issue] : []), references = read.flatMap(r => "reference" in r ? [r.reference] : []);
-    assert.deepEqual(issues.map(issue => issue.path), ["partial.pdf"]); assert.match(issues[0]!.reason, /第 2 页/);
+    assert.deepEqual(issues.map(issue => issue.path), ["partial.pdf"]); assert.deepEqual(issues[0]!.failure, { code: "onboarding.context.invalid", text_key: "workbench.material-native.issue.pdf-page-empty", text_args: { page: 2 } });
     const staged = (kind: "files" | "texts", sha256: string) => readFileSync(path.join(home, "context-onboarding", "journeys", id, kind, sha256));
     const [large, page] = references;
     assert.equal(references.length, 2); assert.equal(page!.title, "Project");
@@ -277,8 +323,8 @@ const TITLES = [
 
 test("SLIM-20-L1n RAC-1861 material titles retain the whole heading in Markdown and HTML", async t => {
   for (const kind of ["markdown", "html"] as const) for (const c of TITLES) await t.test(`${kind}: ${c.name}`, async () => {
-    const source = kind === "markdown" ? { file_name: "title.md", bytes: Buffer.from(`# ${c.heading}\n\nbody`) }
-      : { file_name: "title.html", bytes: Buffer.from(`<title>${c.heading}</title><p>body</p>`) };
+    const source = kind === "markdown" ? { file_name: "title.md", blob: blobFromBytes(Buffer.from(`# ${c.heading}\n\nbody`)) }
+      : { file_name: "title.html", blob: blobFromBytes(Buffer.from(`<title>${c.heading}</title><p>body</p>`)) };
     assert.equal((await extractMaterial(source)).title, c.title);
   });
 });
@@ -288,7 +334,7 @@ test("RAC-1862 an onboarding document's title is whole characters, so the source
   try {
     for (const c of TITLES.slice(0, 3)) await t.test(c.name, async () => {
       const read = await prepareContextDocument(home, id, "files", { path: "notes/long.md", bytes: Buffer.from(`# ${c.heading}\n\nbody`) });
-      const title = "reference" in read ? read.reference.title : "issue" in read ? read.issue.reason : JSON.stringify(read);
+      const title = "reference" in read ? read.reference.title : "issue" in read ? read.issue.failure.code : JSON.stringify(read);
       // The onboarding page's sources line encodes the title this way (context-onboarding-service.ts); half a character throws here.
       assert.doesNotThrow(() => encodeURIComponent(title));
       assert.equal(title, c.title);
@@ -302,7 +348,7 @@ test("RAC-1863 a title that fits is kept as it is: the document's own, else the 
     const titles = [];
     for (const file of [{ path: "notes/plan.md", bytes: Buffer.from("# 十月计划\n\nbody") }, { path: "notes/周报 😀.txt", bytes: Buffer.from("body") }]) {
       const read = await prepareContextDocument(home, id, "files", file);
-      titles.push("reference" in read ? read.reference.title : "issue" in read ? read.issue.reason : JSON.stringify(read));
+      titles.push("reference" in read ? read.reference.title : "issue" in read ? read.issue.failure.code : JSON.stringify(read));
     }
     assert.deepEqual(titles, ["十月计划", "周报 😀"]);
   } finally { rmSync(home, { recursive: true, force: true }); }
@@ -342,32 +388,34 @@ test("PLAT-35: native OCR structured issue_codes, PDF page markers, and error co
         ],
       },
     });
-    const zh = await extractIn("zh")({ file_name: "scan.pdf", bytes: Buffer.from("%PDF-1.4") }, { pdfMode: "ocr" });
+    const zh = await extractIn("zh")({ file_name: "scan.pdf", blob: blobFromBytes(Buffer.from("%PDF-1.4")) }, { pdfMode: "ocr" });
     assert.match(zh.text, /\[第 1 页\]\nHello/);
     assert.match(zh.text, /\[第 2 页\]\nSecond/);
     assert.equal(zh.coverage.issues.length, 8);
     assert.match(zh.coverage.issues[2]!, /100/);
     assert.match(zh.coverage.issues[3]!, /3/);
 
-    const en = await extractIn("en")({ file_name: "scan.pdf", bytes: Buffer.from("%PDF-1.4") }, { pdfMode: "ocr" });
+    const en = await extractIn("en")({ file_name: "scan.pdf", blob: blobFromBytes(Buffer.from("%PDF-1.4")) }, { pdfMode: "ocr" });
     assert.match(en.text, /\[Page 1\]\nHello/);
     assert.match(en.text, /\[Page 2\]\nSecond/);
     assert.equal(en.coverage.issues.length, 8);
     for (const issue of en.coverage.issues) assert.doesNotMatch(issue, /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u, issue);
 
-    const ja = await extractIn("ja")({ file_name: "scan.pdf", bytes: Buffer.from("%PDF-1.4") }, { pdfMode: "ocr" });
+    const ja = await extractIn("ja")({ file_name: "scan.pdf", blob: blobFromBytes(Buffer.from("%PDF-1.4")) }, { pdfMode: "ocr" });
     assert.match(ja.text, /\[1 ページ\]\nHello/);
     assert.equal(ja.coverage.issues.length, 8);
     for (const issue of ja.coverage.issues) assert.match(issue, /[\p{Script=Hiragana}\p{Script=Katakana}]/u, issue);
 
     writeHelper({ error: "locked_pdf", message: "PDF is password-protected; unlock it before uploading" }, 1);
     await assert.rejects(
-      extractIn("en")({ file_name: "locked.pdf", bytes: Buffer.from("%PDF-1.4") }, { pdfMode: "ocr" }),
-      (error: unknown) => error instanceof ActionError && error.code === "material.locked_pdf" && /unlock|password|encrypted/iu.test(error.message),
+      extractIn("en")({ file_name: "locked.pdf", blob: blobFromBytes(Buffer.from("%PDF-1.4")) }, { pdfMode: "ocr" }),
+      (error: unknown) => error instanceof ActionError && error.code === "material.locked_pdf" && error.text_key === "workbench.material-native.error.locked-pdf"
+        && /unlock|password|encrypted/iu.test(resolveActionErrorText(error, "en") ?? ""),
     );
     await assert.rejects(
-      extractIn("ja")({ file_name: "locked.pdf", bytes: Buffer.from("%PDF-1.4") }, { pdfMode: "ocr" }),
-      (error: unknown) => error instanceof ActionError && error.code === "material.locked_pdf" && /[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(error.message),
+      extractIn("ja")({ file_name: "locked.pdf", blob: blobFromBytes(Buffer.from("%PDF-1.4")) }, { pdfMode: "ocr" }),
+      (error: unknown) => error instanceof ActionError && error.code === "material.locked_pdf" && error.text_key === "workbench.material-native.error.locked-pdf"
+        && /[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(resolveActionErrorText(error, "ja") ?? ""),
     );
   } finally {
     rmSync(home, { recursive: true, force: true });

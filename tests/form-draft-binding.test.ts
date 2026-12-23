@@ -1,14 +1,109 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
+import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
+import { bindActionClient, pinProvider } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { createFormActionHandlers, createFormPlugin, formActions, ownFormStores } from "@molis-ai/molis-work-plugin-form";
+import { callStores } from "./fixtures/call-stores.js";
+import { createFormActionHandlers, createFormPlugin, formActions, type FormStore } from "@molis-ai/molis-work-plugin-form";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
 import { openFormStore } from "./fixtures/plugin-home-stores.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 import { openTestHome } from "./fixtures/test-home.js";
+
+async function firstDraft(t: test.TestContext) {
+  const plugin = createFormPlugin();
+  let beforeSave: (() => Promise<void>) | undefined;
+  // Interleave once, after Form's own write check and before the Host starts its SQLite transaction.
+  const fixture: PluginDefinition = { ...plugin, manifest: { ...plugin.manifest, plugin_uuid: testPluginUuid("form-first-draft") },
+    async start(context) {
+      const services = context.services!, database = services.database!;
+      return plugin.start({ ...context, services: { ...services, database: { ...database,
+        transaction: (write, options) => database.transaction(write, { before: async () => {
+          await options?.before?.();
+          const run = beforeSave;
+          beforeSave = undefined;
+          await run?.();
+        } }),
+      } } });
+    },
+  };
+  const f = await openTestHome(t, { host: { completeText: undefined, pluginFixtures: { project: [fixture] } }, catalogPolicy: false });
+  const requests: string[] = [];
+  const configure = async (title: string) => {
+    const endpoint = await loopbackModel(t, () => {
+      requests.push(title);
+      return cogniaScriptedResponse({ name: "submit_answer", input: { status: "done", questions: [{ type: "text", title }] } });
+    });
+    await seedConfiguredModels(f.home, [{ provider_id: "draft-fixture", model_id: "fixture-model" }], new URL(endpoint).origin, f.withCatalog);
+  };
+  await configure("Original");
+  const { reference, project_id } = await f.createProject("Initial draft");
+  const client = bindActionClient(f.host.actionClient(reference), () => ({ actor_id: "web-user", project_id, audience: "user",
+    principal: { kind: "human", entry: "workbench" }, permissions: formActions.draft.action.permissions }));
+  const { provider } = (await client.discover()).find(view => view.provider.plugin_id === fixture.manifest.plugin_uuid)!;
+  const actions = pinProvider(formActions, provider.provider_id);
+  const { form } = await client.invoke(actions.create, { title: "Survey" });
+  const draft = (interleave?: () => Promise<void>) => {
+    beforeSave = interleave;
+    return client.invoke(actions.draft, { id: form.id, prompt: "Draft a survey." });
+  };
+  const read = async () => (await client.invoke(actions.get, { id: form.id })).form;
+  return { actions, client, form, draft, read, requests, configure, home: f.home };
+}
+
+for (const [change, description] of [
+  ["replace", "Form's first draft cannot commit a stale answer after its last beforeEffect"],
+  ["reconnect", "104-1b T3 Form refuses the first draft even when the same connection is re-enabled before commit"],
+] as const) test(description, async t => {
+  const { form, draft, read, requests, configure, home } = await firstDraft(t);
+  let changed = false;
+  await assert.rejects(draft(async () => {
+    if (change === "replace") await configure("New connection");
+    else withConnectorConnections(home, store => {
+      const connection = store.list("model-api")[0]!;
+      store.setEnabled(connection.connection_id, false);
+      store.setEnabled(connection.connection_id, true);
+    });
+    changed = true;
+  }), { code: "actions.configuration_changed" });
+  assert.ok(changed);
+  assert.deepEqual(await read(), form);
+  assert.deepEqual(requests, ["Original"]);
+  await draft();
+  const fresh = change === "replace" ? "New connection" : "Original";
+  assert.deepEqual((await read()).questions.map(question => question.title), [fresh]);
+  assert.deepEqual(requests, ["Original", fresh]);
+});
+
+test("104-1b T1 Form appends the answered draft to questions edited and added before commit", async t => {
+  const { actions, client, form: { id }, draft, read, requests } = await firstDraft(t);
+  await client.invoke(actions.update, { id, questions: [{ id: "visit", title: "Visit?" }] });
+  const initial = await read();
+  const answered = Promise.withResolvers<void>(), resume = Promise.withResolvers<void>();
+  const pending = draft(() => { answered.resolve(); return resume.promise; });
+  const editedTitle = "When  did you visit?", addedTitle = "Who came with you?";
+  try {
+    await Promise.race([answered.promise, pending.then(() => assert.fail("Draft skipped the write check"))]);
+    assert.deepEqual(requests, ["Original"]);
+    assert.deepEqual(await read(), initial);
+    await client.invoke(actions.update, { id, read_version: initial.version, title: "Visitor feedback", questions: [
+      { id: "visit", title: editedTitle, required: true },
+      { id: "party", title: addedTitle },
+    ] });
+  } finally { resume.resolve(); }
+  const result = await pending;
+  assert.equal(result.status, "done");
+  const saved = await read();
+  assert.deepEqual(saved, JSON.parse(JSON.stringify(result.form)), "the response and the stored questions agree");
+  assert.equal(saved.version, initial.version + 2);
+  assert.equal(saved.title, "Visitor feedback");
+  assert.deepEqual(saved.questions.map(q => q.title), [editedTitle, addedTitle, "Original"]);
+  assert.deepEqual(saved.questions.slice(0, 2).map(q => q.id), ["visit", "party"]);
+  assert.equal(saved.questions[0]!.required, true);
+  assert.deepEqual(requests, ["Original"]);
+});
 
 for (const [scenario, description] of [
   ["before-write", "Form never applies a rejected model answer or pays again on resending its original card"],
@@ -45,25 +140,24 @@ for (const [scenario, description] of [
     prompt_bodies: { [prompt.prompt_id]: plugin.prompt_bodies![prompt.prompt_id]! },
     async start(context) {
       const model = context.services!.model!;
-      const stores = ownFormStores(run => run(store));
+      const { stores, within } = callStores<FormStore>(run => run(store));
       const handlers = createFormActionHandlers({
         ...stores,
         modelAvailability: () => model.availability(),
         complete: model.complete.bind(model),
-        async write(caller, run) {
+        async write(run) {
           if (afterWriteError && !failedAtSave) {
-            await caller.beforeEffect();
             failedAtSave = true;
             throw new Error("Temporary storage failure");
           }
           const change = switchBeforeWrite;
           switchBeforeWrite = undefined;
           await change?.();
-          return stores.write(caller, run);
+          return stores.write(run);
         },
       });
       const handler = handlers.find(item => item.capability_id === draft.capability_id)!;
-      return { views: [], actions: [{ ...handler, capability_id: action.capability_id }] };
+      return { views: [], actions: [{ ...within(handler), capability_id: action.capability_id }] };
     },
   };
   const f = await openTestHome(t, { host: { completeText: undefined, pluginFixtures: { project: [fixture] } }, catalogPolicy: false });

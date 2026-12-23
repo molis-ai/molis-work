@@ -1,12 +1,19 @@
 import type { AgentSteerMode } from "@molis-ai/molis-work-contracts/services/agent-inputs";
+import type { ComposerControl } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { escapeHtml, icon, renderButton, type MwComposerAiLabels, type MwComposerLabels, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ComposerChoice } from "./composer-rules.js";
-import { renderMenu, renderMenuGroup, renderMenuItem } from "./primitives/overlay.js";
+import { renderMenu, renderMenuGroup, renderMenuItem } from "./primitives/index.js";
 
 /**
  * The parts the unified input's client puts in as it goes (specs/unified-input-voice/implementation-plan.md §3.6, K2), drawn with
  * the board's menu and upload rows; the board's specimens draw the same functions, so a specimen is what a page shows.
  */
+
+/** 62-1A. The folder and the project's access for this turn, never an editable path. */
+export function renderComposerFolderChip(name: string, scope: string, removeLabel: string): string {
+  const remove = renderButton({ label: removeLabel, icon: "x", iconOnly: true, variant: "ghost", size: "icon", attrs: { title: removeLabel, "data-command-remove": "" } });
+  return `<div class="mw-cmdchip mw-composer__folder" data-composer-chip><span class="mw-cmdchip__name" title="${escapeHtml(name)}">${icon("folder")}<span>${escapeHtml(name)}</span></span><span class="mw-cmdchip__source">${escapeHtml(scope)}</span>${remove}</div>`;
+}
 
 const MODES: readonly [AgentSteerMode, Parameters<typeof icon>[0]][] = [["next-boundary", "message"], ["interrupt", "zap"], ["after-run", "clock"]];
 
@@ -53,7 +60,22 @@ function commandItem(command: ComposerMenuCommand, at: number): string {
 /** A source by its plugin and its own name; one named as the plugin itself (待办 · 待办) is named once. */
 const sourceName = (source: ComposerMenuSource) => source.provider === source.title ? source.title : `${source.provider} · ${source.title}`;
 
-export function renderComposerAddMenu(labels: MwComposerLabels, parts: { files: boolean; sources?: readonly ComposerMenuSource[] | "unavailable" | "parent"; commands: readonly ComposerMenuCommand[] }): string {
+// Keep the host's actions together above sources, whose number can change while the menu is open.
+function addControls(controls: readonly ComposerControl[]): string {
+  const actions = controls.filter(one => one.kind !== "select").map(one => renderMenuItem({
+    label: one.label, disabled: Boolean(one.disabled), attrs: { "data-composer-control": one.id, title: one.kind === "button" ? one.title : undefined },
+    ...(one.kind === "toggle" ? { checked: one.on } : one.icon ? { iconName: one.icon } : {}),
+  })).join("");
+  const choices = controls.filter(one => one.kind === "select").map(one => renderMenuGroup({
+    label: one.label, items: one.options.map(option => renderMenuItem({
+      label: option.label, checked: one.value === option.value, disabled: Boolean(one.disabled || option.disabled),
+      attrs: { "data-composer-control": one.id, "data-composer-option": option.value },
+    })).join(""),
+  })).join("");
+  return (actions ? renderMenuGroup({ items: actions }) : "") + choices;
+}
+
+export function renderComposerAddMenu(labels: MwComposerLabels, parts: { files: boolean; sources?: readonly ComposerMenuSource[] | "unavailable" | "parent"; commands: readonly ComposerMenuCommand[]; controls?: readonly ComposerControl[] }): string {
   const files = parts.files ? renderMenuGroup({ items: renderMenuItem({ label: labels.files, iconName: "paperclip", description: labels.filesHint, attrs: { "data-composer-files": "" } }) }) : "";
   const sources = parts.sources === undefined ? line(labels.searching)
     : parts.sources === "parent" ? renderMenuGroup({ items: renderMenuItem({ label: labels.add, iconName: "package", attrs: { "data-composer-parent-sources": "" } }) })
@@ -61,7 +83,7 @@ export function renderComposerAddMenu(labels: MwComposerLabels, parts: { files: 
       renderMenuItem({ label: sourceName(source), iconName: "package", attrs: { "data-composer-source": String(index) } })).join("") });
   const adding = parts.commands.map((command, at) => ({ command, at: command.at ?? at })).filter(({ command }) => command.add !== false);
   const commands = adding.length ? renderMenuGroup({ label: labels.adding ?? labels.commands, items: adding.map(({ command, at }) => commandItem(command, at)).join("") }) : "";
-  return renderMenu({ items: files + sources + commands });
+  return renderMenu({ items: files + addControls(parts.controls ?? []) + sources + commands });
 }
 
 /**
@@ -101,10 +123,16 @@ export function renderComposerPick(labels: MwComposerLabels, source: ComposerMen
  * page's own `mentions` (Coding's files), each with where it is. `found` undefined while it looks, a string when it failed. The
  * words are typed in the text itself, so no query field.
  */
-export function renderComposerMention(labels: MwComposerLabels, found: readonly { title: string; hint?: string }[] | string | undefined, iconName: Parameters<typeof icon>[0] = "package"): string {
-  const rows = found === undefined ? line(labels.searching) : typeof found === "string" ? line(found) : found.length === 0 ? line(labels.nothing)
-    : found.map((item, index) => renderMenuItem({ label: item.title, iconName, ...(item.hint ? { description: item.hint } : {}), id: `mw-composer-mention-${index}`, attrs: { "data-composer-mention": String(index) } })).join("");
-  return renderMenu({ items: renderMenuGroup({ items: rows }) });
+export function renderComposerMention(labels: MwComposerLabels, found: readonly { title: string; hint?: string; group?: string; icon?: PluginIconName; disabled?: boolean }[] | string | undefined, iconName: Parameters<typeof icon>[0] = "package"): string {
+  if (!found || typeof found === "string" || !found.length)
+    return renderMenu({ items: renderMenuGroup({ items: line(found === undefined ? labels.searching : typeof found === "string" ? found : labels.nothing) }) });
+  const groups = new Map<string | undefined, string>();
+  found.forEach((item, index) => {
+    const row = renderMenuItem({ label: item.title, iconName: item.icon ?? iconName, disabled: item.disabled, description: item.hint,
+      id: `mw-composer-mention-${index}`, attrs: { "data-composer-mention": String(index) } });
+    groups.set(item.group, (groups.get(item.group) ?? "") + row);
+  });
+  return renderMenu({ items: Array.from(groups, ([label, items]) => renderMenuGroup({ label, items })).join("") });
 }
 
 const line = (text: string, live = true) => `<p class="mw-composer__line"${live ? ` role="status"` : ""}>${escapeHtml(text)}</p>`;

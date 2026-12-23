@@ -7,9 +7,9 @@ import { createPluginBackgroundClient, runInPluginAction } from "@molis-ai/molis
 import { actionErrorFromResponse, actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { formatMcpToolError } from "@molis-ai/molis-work-app-mcp";
 import { LocalHost, createHostPermissions, hostEnabledPlugins } from "@molis-ai/molis-work-app-local-host";
-import { resolveMcpActionContext, assertMcpActionAuthority, openByDefault, clientSubjectKey, settingsPerson } from "../apps/local-host/dist/mcp-client-calls.js";
-import { mcpBackgroundAuthority } from "../apps/local-host/dist/mcp-background-authority.js";
-import { mcpSessionsRevokedBy } from "../apps/local-host/dist/connectors/mcp-transport.js";
+import { resolveMcpActionContext, assertMcpActionAuthority, openByDefault, clientSubjectKey, settingsPerson } from "../apps/local-host/dist/mcp-action-client.js";
+import { mcpBackgroundAuthority } from "../apps/local-host/dist/mcp-action-client.js";
+import { mcpSessionsRevokedBy } from "@molis-ai/molis-work-service-connectors/testing";
 
 import { hostOwnCall } from "./fixtures/principals.js";
 const caller: ActionCallContext = { actor_id: "runtime:client-a", project_id: "a", audience: "mcp", principal: { kind: "mcp_client", client_id: "runtime:client-a" }, permissions: [] };
@@ -60,30 +60,29 @@ test("B-03 C-09 the permission service is asked at every check: a switch or an a
 });
 
 // RAC-2490 RAC-2492: an MCP client calling an action it holds no grant for is refused as a refusal (kind `forbidden`), at the source, so a
-// reader that tells refusals from failures does not need to know this code; what the client reads in its tool result is unchanged.
+// reader that tells refusals from failures does not need to know this code; the tool result carries its words but no transport status.
 test("RAC-2490 an MCP client's call to an action it was not granted is refused with mcp.action_revoked of kind forbidden, also across the gateway hop", async t => {
   const { service } = permissions(t);
   const project = view();
   const reference = { capability_id: project.capability_id, provider_id: project.provider.provider_id };
   const refusal = refusalOf(() => assertMcpActionAuthority(caller, [project], service, reference));
   assert.ok(refusal instanceof ActionError);
-  assert.deepEqual([refusal.code, refusal.kind], ["mcp.action_revoked", "forbidden"]);
+  assert.deepEqual([refusal.code, refusal.kind, refusal.text_key], ["mcp.action_revoked", "forbidden", "workbench.mcp-access.error.allow"]);
   const { status, body } = actionErrorResponse(refusal);
   assert.equal(status, 403, "the status comes from the kind, by the one table in the plugin SDK");
   const received = actionErrorFromResponse(status, body);
-  assert.deepEqual([received.code, received.kind, received.message], ["mcp.action_revoked", "forbidden", refusal.message], "the MCP process reads the same refusal back");
+  assert.deepEqual([received.code, received.kind, received.message, received.text_key], ["mcp.action_revoked", "forbidden", refusal.message, "workbench.mcp-access.error.allow"], "the MCP process reads the same refusal back");
 });
 
-test("RAC-2492 the tool result an MCP client reads for that refusal is unchanged: the same code and message, no kind and no status", async t => {
+test("RAC-2492 the MCP tool result keeps code, diagnostic and words, without kind or HTTP status", async t => {
   const { service } = permissions(t);
   const project = view();
   const reference = { capability_id: project.capability_id, provider_id: project.provider.provider_id };
   const refusal = refusalOf(() => assertMcpActionAuthority(caller, [project], service, reference));
   assert.ok(refusal instanceof ActionError);
-  const before = new ActionError("mcp.action_revoked", refusal.message);
-  assert.equal(formatMcpToolError(refusal), formatMcpToolError(before));
-  assert.equal(formatMcpToolError(refusal, "call-1"), formatMcpToolError(before, "call-1"));
-  assert.deepEqual(JSON.parse(formatMcpToolError(refusal)), { error: refusal.message, code: "mcp.action_revoked" });
+  const expected = { error: refusal.message, code: "mcp.action_revoked", text_key: "workbench.mcp-access.error.allow" };
+  assert.deepEqual(JSON.parse(formatMcpToolError(refusal)), expected);
+  assert.deepEqual(JSON.parse(formatMcpToolError(refusal, "call-1")), { ...expected, call_id: "call-1" });
 });
 
 test("MCP access is exact for client and space: a switch in one space opens nothing in another, for another client or without a space; audiences stay apart", async t => {

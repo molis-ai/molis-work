@@ -1,17 +1,19 @@
-import { ISOLATED_OWNERS, ownersOf } from "./fixtures/isolated-host.js";
+import { ISOLATED_OWNERS, listedDigest, listedPackage, ownersOf } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { MemoryPluginRuntimeRepository, PluginRuntime, assertConsentsDeclared, resolveActionProviderId, consentGranter, consentSubject, declarationsNeedingConsent, ownerBuildConsents } from "@molis-ai/molis-work-plugin-runtime";
+import { MemoryPluginConsentLedger, MemoryPluginRuntimeRepository, PluginRuntime, assertConsentsDeclared, resolveActionProviderId, consentSubject, declarationsNeedingConsent, preinstallConsents } from "@molis-ai/molis-work-plugin-runtime";
 
-// RAC-380 (batch 113 X-1a): whether the Host's build owns an install is answered only by the definition objects the Host registered
-// (`PluginOwners.owns`). Nothing a plugin writes, and nothing a stored record says, makes it owned.
+// RAC-380 (batch 113 X-1a, 129-6 ②): whether an install is the release's own package of its UUID is answered only by the release's list
+// (`PluginOwners.preinstalled`): its (UUID, package digest), run in the extension process. Nothing a plugin writes, and nothing a stored
+// record says, makes it so.
 const code = (expected: string) => (error: unknown) => error instanceof ActionError && error.code === expected;
+const ID = "926d014c-f0b6-4b0a-94dd-69424f8ff463", SOURCE = "94020ba8-1177-4976-a21a-f2ee58b702e2";
 
 function manifest(extra: Partial<PluginManifest> = {}): PluginManifest {
   return {
-    plugin_uuid: "926d014c-f0b6-4b0a-94dd-69424f8ff463", name: "Owner fixture",
+    plugin_uuid: ID, name: "Owner fixture",
     publisher: { publisher_id: "someone" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
     ...extra,
@@ -20,53 +22,118 @@ function manifest(extra: Partial<PluginManifest> = {}): PluginManifest {
 const definition = (value: PluginManifest, execution?: "sandbox"): PluginDefinition =>
   ({ manifest: value, ...(execution ? { execution } : {}), async start() { return { views: [] }; }, async stop() {} }) as PluginDefinition;
 
-test("RAC-380 nothing a plugin writes makes it owned", () => {
+test("RAC-380 nothing a plugin writes makes it the release's package", () => {
   const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { owners: ISOLATED_OWNERS });
   const claimed = definition(Object.assign(manifest(), { bundled: true }));
-  assert.equal(runtime.owns(claimed), false);
   // A field outside the Manifest contract is refused by name (decision 92 ③), so the claim cannot even install.
   assert.throws(() => runtime.install({ definition: claimed, deployment: "local", grants: [] }), { code: "plugin.manifest_invalid" });
-  assert.equal(runtime.list().length, 0, "the refusal leaves no record");
-  // A copy of an owned definition is not the object the Host registered.
-  const owned = definition(manifest()), owners = ownersOf([owned]);
-  assert.equal(new PluginRuntime(undefined, undefined, { owners }).owns(definition(manifest())), false);
-  assert.equal(new PluginRuntime(undefined, undefined, { owners }).install({ definition: owned, deployment: "local" }).install.state, "installed");
+  assert.throws(() => runtime.installPreinstalled(listedPackage(definition(manifest()))), code("plugin.id_namespace_conflict"), "a list that does not name it");
+  assert.equal(runtime.list().length, 0, "the refusals leave no record");
 });
 
-test("RAC-380 code the Host does not own cannot take an owned id", () => {
-  const owned = definition(manifest()), runtime = new PluginRuntime(undefined, undefined, { owners: ownersOf([owned]) });
-  assert.throws(() => runtime.install({ definition: definition(manifest()), deployment: "local", grants: [] }), code("plugin.id_namespace_conflict"));
-  assert.equal(runtime.list().length, 0, "the refusal leaves no record");
+test("RAC-380 a UUID the release preinstalls runs only the package its list names, in the extension process", () => {
+  const listed = listedPackage(definition(manifest())), owners = ownersOf([listed]);
+  // Each refused with its one code: not the listed package of the UUID, or a package claimed in the Host's process.
+  const refused: readonly [unknown, string][] = [
+    [definition(manifest()), "plugin.id_namespace_conflict"], // the same Manifest, in the Host's process
+    [definition(manifest(), "sandbox"), "plugin.id_namespace_conflict"], // in the extension process with no package
+    [{ ...definition(manifest(), "sandbox"), package_digest: "a".repeat(64) }, "plugin.id_namespace_conflict"], // another package of the UUID
+    [{ ...listed, execution: undefined }, "plugin.in_process_denied"], // the listed digest, in the Host's process
+  ];
+  for (const [candidate, refusal] of refused) {
+    const runtime = new PluginRuntime(undefined, undefined, { owners });
+    assert.throws(() => runtime.install({ definition: candidate as PluginDefinition, deployment: "local", grants: [] }), code(refusal));
+    assert.throws(() => runtime.installPreinstalled(candidate as PluginDefinition), code("plugin.id_namespace_conflict"));
+    assert.equal(runtime.list().length, 0, "the refusal leaves no record");
+  }
+  // The listed (UUID, digest) installs, by the person or by the release, whichever object carries it: the list decides, not who made it.
+  assert.equal(new PluginRuntime(undefined, undefined, { owners }).install({ definition: { ...listed }, deployment: "local" }).install.package_digest, listedDigest(ID));
+  assert.equal(new PluginRuntime(undefined, undefined, { owners }).installPreinstalled({ ...listed }).install.execution, "sandbox");
 });
 
-test("RAC-380 a stored record's publisher_trust decides nothing: forged to \"host\", an install gains no grant, ownership or owner's provider id", () => {
-  // Batch 113 X-1a: the field stays in the contract until W1-f deletes it, and no authorization decision reads it.
+test("RAC-380 a stored record decides nothing: an install over it gains no grant and keeps the bare plugin UUID as its provider", () => {
   const value = manifest({ permissions: [{ permission: "fixture:read", reason: "Pinned by the test" }] });
   for (const execution of [undefined, "sandbox"] as const) {
     const repository = new MemoryPluginRuntimeRepository(), runtime = new PluginRuntime(repository, undefined, { owners: ISOLATED_OWNERS });
-    const code = definition(value, execution);
-    const installed = runtime.install({ definition: code, deployment: "local", grants: [] }).install;
-    repository.save({ ...installed });
-    const again = runtime.install({ definition: code, deployment: "local", grants: [] }).install;
-    assert.deepEqual(again.grants, [], "installing again does not follow it as the Host's build, which would hold every declared permission");
-    assert.equal(runtime.owns(code), false);
-    assert.equal(resolveActionProviderId(again), value.plugin_uuid, "the provider is the bare plugin UUID wherever the code runs");
+    const plugin = definition(value, execution);
+    const installed = runtime.install({ definition: plugin, deployment: "local", grants: [] }).install;
+    repository.save({ ...installed, package_digest: listedDigest(ID) } as never);
+    assert.throws(() => runtime.install({ definition: plugin, deployment: "local", grants: [] }), code("plugin.upgrade_required"),
+      "a digest written into the row is other content, never the release's package");
+    assert.equal(resolveActionProviderId(installed), value.plugin_uuid, "the provider is the bare plugin UUID wherever the code runs");
   }
 });
 
-test("RAC-383 an owned definition never runs as an installed code package", () => {
-  const packaged = { ...definition(manifest(), "sandbox"), package_digest: "a".repeat(64) }, runtime = new PluginRuntime(undefined, undefined, { owners: ownersOf([packaged]) });
-  assert.throws(() => runtime.install({ definition: packaged, deployment: "local" }), code("plugin.grant_denied"));
-  assert.equal(runtime.list().length, 0);
-  // Shipped built-ins run in the same confined ExtensionHost (`execution: "sandbox"`, without `package_digest`, 113-5 ② / C-10).
-  const shipped = definition(manifest(), "sandbox");
-  assert.equal(new PluginRuntime(undefined, undefined, { owners: ownersOf([shipped]) }).install({ definition: shipped, deployment: "local" }).install.execution, "sandbox");
-  assert.equal(new PluginRuntime(undefined, undefined, { owners: ISOLATED_OWNERS }).install({ definition: definition(manifest(), "sandbox"), deployment: "local", grants: [] }).install.execution, "sandbox");
+const wiredManifest = () => manifest({ permissions: [{ permission: "artifact:read", reason: "Pinned by the test" }], artifacts: { produces: [], consumes: [{ artifact_type_id: "doc", schema_version: 1 }] },
+    ports: { inputs: [{ port: "docs", artifact_type_id: "doc", schema_version: 1, default_source: { plugin_id: SOURCE, port: "doc" } }],
+      input_groups: [{ group_id: "ask", title: "问一问", ports: ["docs"], default: true }], outputs: [] } } as Partial<PluginManifest>);
+
+test("RAC-385 a preinstalled package's install holds what it declares and the consents installing the app gives; any other install the person's", () => {
+  const wired = wiredManifest();
+  const listed = listedPackage(definition(wired)), source = listedPackage(definition({ ...manifest(), plugin_uuid: SOURCE }));
+  const consents = new MemoryPluginConsentLedger(), repository = new MemoryPluginRuntimeRepository();
+  const runtime = new PluginRuntime(repository, undefined, { owners: ownersOf([listed, source]), consents });
+  const installed = runtime.installPreinstalled(listed).install;
+  assert.deepEqual(installed.grants, ["artifact:read"]);
+  assert.deepEqual(consents.consents(ID).map(row => [row.kind, row.granted_by]).sort(), [["default_group", "host_build"], ["default_wiring", "host_build"]]);
+  assert.equal(runtime.installPreinstalled(listed).replayed, true, "the same package again changes nothing");
+  // Another release's package of the same UUID: the same installation, holding what the new Manifest declares.
+  const next = listedPackage(definition({ ...wired, permissions: [...wired.permissions, { permission: "fixture:write", reason: "Pinned by the test" }] }), "b".repeat(64));
+  const replaced = new PluginRuntime(repository, undefined, { owners: ownersOf([next, source]), consents }).installPreinstalled(next).install;
+  assert.deepEqual([replaced.install_id, replaced.installation_generation, replaced.installed_at, replaced.state], [installed.install_id, installed.installation_generation, installed.installed_at, installed.state]);
+  assert.deepEqual([replaced.package_digest, replaced.grants], ["b".repeat(64), ["artifact:read", "fixture:write"]]);
+  // A person's install records the person's consents, whatever it installs.
+  const person = new MemoryPluginConsentLedger();
+  new PluginRuntime(undefined, undefined, { owners: ownersOf([listed]), consents: person }).install({ definition: listed, deployment: "local", consents: [{ kind: "default_group", subject: "ask" }] });
+  assert.deepEqual(person.consents(ID).map(row => row.granted_by), ["user"]);
 });
 
-test("RAC-385 the Host agrees for its own build and a person for every other install", () => {
-  assert.equal(consentGranter(true), "host_build");
-  assert.equal(consentGranter(false), "user");
+test("129-6 a replacement interrupted after the ledger committed cannot undo a later revocation", () => {
+  const previous = listedPackage(definition(manifest()));
+  const listed = listedPackage(definition(wiredManifest()), "c".repeat(64)), source = listedPackage(definition({ ...manifest(), plugin_uuid: SOURCE }));
+  const consents = new MemoryPluginConsentLedger(), repository = new MemoryPluginRuntimeRepository();
+  const original = new PluginRuntime(repository, undefined, { owners: ownersOf([previous]), consents }).installPreinstalled(previous).install;
+  const options = { owners: ownersOf([listed, source]), consents };
+  const write = consents.record.bind(consents);
+  const interrupted = new Error("Interrupted after commit");
+  consents.record = entry => { write(entry); throw interrupted; };
+  assert.throws(() => new PluginRuntime(repository, undefined, options).installPreinstalled(listed), interrupted);
+  consents.record = write;
+  const records = consents.consents(ID);
+  assert.equal(records.length, 2);
+  const revoked = consents.revoke(records[0]!.consent_id, new Date().toISOString());
+  assert.ok(revoked?.revoked_at);
+  const replay = new PluginRuntime(repository, undefined, options).installPreinstalled(listed);
+  assert.equal(replay.install.installation_generation, original.installation_generation);
+  assert.equal(replay.install.package_digest, listed.package_digest);
+  assert.deepEqual(consents.consents(ID), [revoked, records[1]]);
+});
+
+test("129-6 a manual reinstall does not inherit an interrupted release's default consents", async () => {
+  const listed = listedPackage(definition(wiredManifest())), source = listedPackage(definition({ ...manifest(), plugin_uuid: SOURCE }));
+  const consents = new MemoryPluginConsentLedger(), repository = new MemoryPluginRuntimeRepository();
+  const options = { owners: ownersOf([listed, source]), consents };
+  const runtime = new PluginRuntime(repository, undefined, options);
+  const write = consents.record.bind(consents);
+  const unavailable = new Error("Ledger unavailable");
+  consents.record = () => { throw unavailable; };
+  assert.throws(() => runtime.installPreinstalled(listed), unavailable);
+  const first = runtime.get(ID);
+  consents.record = write;
+  await runtime.uninstall(ID, { retain_private_data: true });
+  const restored = runtime.install({ definition: listed, deployment: "local" }).install;
+  assert.notEqual(restored.installation_generation, first.installation_generation);
+  assert.equal(new PluginRuntime(repository, undefined, options).installPreinstalled(listed).replayed, true);
+  assert.deepEqual(consents.consents(ID), [], "only the person can agree to this installation's default");
+});
+
+test("RAC-385 an uninstalled preinstalled plugin stays uninstalled: only the person installs it again", async () => {
+  const listed = listedPackage(definition(manifest())), runtime = new PluginRuntime(undefined, undefined, { owners: ownersOf([listed]) });
+  const { install } = runtime.installPreinstalled(listed);
+  await runtime.uninstall(install.install_id, { retain_private_data: true });
+  assert.throws(() => runtime.installPreinstalled(listed), code("plugin.state_invalid"));
+  assert.equal(runtime.get(install.install_id).state, "uninstalled");
+  assert.equal(runtime.install({ definition: listed, deployment: "local" }).install.state, "installed", "the person's install brings it back");
 });
 
 test("RAC-384 the declarations that ask for consent are written one way, and a changed declaration is another subject", () => {
@@ -74,15 +141,15 @@ test("RAC-384 the declarations that ask for consent are written one way, and a c
     ports: { inputs: [{ port: "docs", artifact_type_id: "doc", schema_version: 1, default_source: { plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", port: "doc" } }],
       input_groups: [{ group_id: "ask", title: "问一问", ports: ["docs"], default: true }, { group_id: "other", title: "别的", ports: ["docs"] }], outputs: [] },
   } as Partial<PluginManifest>);
-  const ownsSource = (pluginId: string) => pluginId === "94020ba8-1177-4976-a21a-f2ee58b702e2" ;
+  const listed = (pluginId: string) => pluginId === "94020ba8-1177-4976-a21a-f2ee58b702e2";
   assert.deepEqual(declarationsNeedingConsent(value).map(({ kind, subject }) => [kind, subject]), [
     ["default_wiring", "docs<-94020ba8-1177-4976-a21a-f2ee58b702e2:doc"],
     ["default_group", "ask"],
   ]);
   assert.equal(consentSubject.defaultWiring("docs", { plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", port: "doc" }), "docs<-94020ba8-1177-4976-a21a-f2ee58b702e2:doc");
-  assert.deepEqual(ownerBuildConsents(value, () => false).map(item => item.kind), ["default_group"], "a wiring whose source cannot be named cannot be agreed to");
+  assert.deepEqual(preinstallConsents(value, () => false).map(item => item.kind), ["default_group"], "a wiring to a source the release does not preinstall waits for the person");
   assert.deepEqual(declarationsNeedingConsent(manifest()), []);
-  assert.deepEqual(ownerBuildConsents(value, ownsSource).map(item => item.subject), ["docs<-94020ba8-1177-4976-a21a-f2ee58b702e2:doc", "ask"]);
+  assert.deepEqual(preinstallConsents(value, listed).map(item => item.subject), ["docs<-94020ba8-1177-4976-a21a-f2ee58b702e2:doc", "ask"]);
 });
 
 test("RAC-384 a consent is accepted only for a declaration of this Manifest, exactly as written", () => {

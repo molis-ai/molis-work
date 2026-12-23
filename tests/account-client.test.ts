@@ -5,7 +5,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import test from "node:test";
 import type { AccountCallControl, AccountCredentialReference, AccountEnvironmentConfig } from "@molis-ai/molis-work-contracts/services/account";
-import { createAccountService, parseAccountEnvironment, validateAccountContract, centralAccountOperationForProduct, type AccountServicePorts } from "@molis-ai/molis-work-service-account";
+import { accountManagementActions, createAccountService, matchAccountManagementRoute, parseAccountEnvironment, validateAccountContract, centralAccountOperationForProduct, type AccountServicePorts } from "@molis-ai/molis-work-service-account";
 
 const config = (): AccountEnvironmentConfig => parseAccountEnvironment({
   environmentId: "unified-local", environmentKind: "LOCAL", authOrigin: "http://127.0.0.1:8787", productOrigin: "http://127.0.0.1:4207",
@@ -54,7 +54,7 @@ test("WORK-01/UAS-11/28: trusted config rejects mismatched origins, unsafe redir
 test("WORK-01/UAS-25/31: anonymous Host is local-only and reads do not create credentials or call Auth", async () => {
   const service = client(async () => { assert.fail("anonymous request must not call upstream"); }, { currentCredential: () => null });
   assert.deepEqual(await service.readSession(control()), { state: "ANONYMOUS" });
-  await assert.rejects(service.invoke("getMe", {}, control()), { code: "account.login_required" });
+  await assert.rejects(service.invoke("getMe", {}, control()), { code: "account.login_required", text_key: "workbench.account.error.sign-in-required" });
 });
 
 test("WORK-01/UAS-01/11: current session and user are validated and only the safe AccountView leaves the owner", async () => {
@@ -126,27 +126,88 @@ test("WORK-01/UAS-11/26: upstream wrong user, client, application, session or is
   ]) await assert.rejects(client(async () => json(value)).invoke("getMe", {}, control()), { code: "account.forbidden" });
 });
 
-test("WORK-01/UAS-26: transport rejects redirects, malformed JSON, unknown response fields and unbounded bodies", async () => {
+test("WORK-01/UAS-26: transport tolerates ordinary unknown response fields while rejecting redirects, malformed JSON, sensitive unknown keys and unbounded bodies", async () => {
+  const expected = me();
+  const forwardCompatible = client(async () => json({
+    ...expected,
+    futureFlag: true,
+    user: { ...expected.user, futureBadge: "plus" },
+    session: { ...expected.session, futureRegion: "apac" },
+    extraMetadata: { note: "forward-compatible" },
+  }));
+  const got = await forwardCompatible.invoke("getMe", {}, control());
+  assert.deepEqual(got.data, expected);
+  const view = await forwardCompatible.readSession(control());
+  assert.equal(validateAccountContract("AccountView", view), true);
+  assert.ok(!("futureFlag" in (got.data as Record<string, unknown>)));
+
+  const secret = randomBytes(32).toString("hex");
   const replies = [
     new Response(null, { status: 302, headers: { location: "https://evil.example.test" } }),
     new Response("secret detail", { status: 200, headers: { "content-type": "text/html" } }),
     new Response("{", { status: 200, headers: { "content-type": "application/json" } }),
-    json({ ...me(), accessToken: randomBytes(32).toString("hex") }),
+    json({ ...expected, accessToken: secret }),
+    json({ ...expected, refreshToken: secret }),
+    json({ ...expected, idToken: secret }),
+    json({ ...expected, apiKey: secret }),
+    json({ ...expected, client_secret: secret }),
+    json({ ...expected, PASSWORD: secret }),
+    json({ ...expected, token: secret }),
+    json({ ...expected, secret }),
+    json({ ...expected, authorization: `Bearer ${secret}` }),
+    json({ ...expected, privateKey: secret }),
+    json({ ...expected, user: { ...expected.user, future_api_key: secret } }),
+    json({ ...expected, debug: { nested: { access_token: secret } } }),
+    // P1-5: plural & additional credential keys must never ride in unknown fields.
+    json({ ...expected, secrets: [secret] }),
+    json({ ...expected, tokens: [secret] }),
+    json({ ...expected, cookies: [secret] }),
+    json({ ...expected, authTokens: [secret] }),
+    json({ ...expected, userSecrets: [secret] }),
+    json({ ...expected, passcodes: [secret] }),
+    json({ ...expected, bearers: [secret] }),
+    json({ ...expected, proofs: [secret] }),
+    json({ ...expected, userProofs: [secret] }),
+    json({ ...expected, jwt: secret }),
+    json({ ...expected, jwts: [secret] }),
+    json({ ...expected, sshKey: secret }),
+    json({ ...expected, signingKey: secret }),
+    json({ ...expected, sessionId: secret }),
+    json({ ...expected, csrfToken: secret }),
+    // P1-5 DoS: 12,000-level nested JSON (~72 KB) fails closed as account.upstream_invalid instead of RangeError.
+    new Response(
+      `{"requestId":"request-aaaaaaaa","data":${JSON.stringify(expected).slice(0, -1)},"deepUnknown":${'{"a":'.repeat(12_000)}1${"}".repeat(12_000)}}}`,
+      { status: 200, headers: { "content-type": "application/json" } },
+    ),
+    Response.json({ requestId: "request-aaaaaaaa", error: { code: "INVALID_CREDENTIALS", password: secret } }, { status: 401 }),
     new Response(" ".repeat(4 * 1024 * 1024 + 1), { headers: { "content-type": "application/json" } }),
   ];
-  for (const reply of replies) await assert.rejects(client(async () => reply).invoke("getMe", {}, control()), { code: "account.upstream_invalid" });
+  for (const reply of replies) await assert.rejects(client(async () => reply).invoke("getMe", {}, control()), { code: "account.upstream_invalid", text_key: "common.error.upstream" });
+
+  // Ordinary unknown fields on error envelopes are also tolerated and stripped.
+  const tolerantError = client(async () => Response.json({
+    requestId: "request-aaaaaaaa",
+    futureEnvelopeTag: "v2",
+    error: { code: "RATE_LIMITED", retryAfterSeconds: 60, futureHint: "wait" },
+  }, { status: 429 }));
+  await assert.rejects(tolerantError.invoke("getMe", {}, control()), { code: "account.rate_limited", text_key: "common.error.rate-limited" });
 });
 
 test("WORK-01/UAS-26: authoritative errors preserve safe reason and retry information without leaking transport details", async () => {
   const service = client(async () => Response.json({ requestId: "request-aaaaaaaa", error: { code: "RATE_LIMITED", retryAfterSeconds: 60 } }, { status: 429 }));
   await assert.rejects(service.invoke("getMe", {}, control()), (error: unknown) => {
-    assert.ok(error && typeof error === "object" && "code" in error && "details" in error);
+    assert.ok(error && typeof error === "object" && "code" in error && "details" in error && "text_key" in error);
     assert.equal(error.code, "account.rate_limited");
+    assert.equal(error.text_key, "common.error.rate-limited");
     assert.deepEqual(error.details, { authCode: "RATE_LIMITED", requestId: "request-aaaaaaaa", retryAfterSeconds: 60 });
     return true;
   });
-  await assert.rejects(client(async () => { throw new Error("private token details"); }).invoke("getMe", {}, control()), { code: "account.unavailable", message: "Account service is unavailable" });
-  await assert.rejects(client(async () => json(me()), { currentCredential: async () => { throw new Error("private token details"); } }).invoke("getMe", {}, control()), { code: "account.unavailable", details: { reason: "credential_store" } });
+  await assert.rejects(client(async () => { throw new Error("private token details"); }).invoke("getMe", {}, control()), {
+    code: "account.unavailable", text_key: "common.error.account-service-unavailable", message: "Account service is unavailable",
+  });
+  await assert.rejects(client(async () => json(me()), { currentCredential: async () => { throw new Error("private token details"); } }).invoke("getMe", {}, control()), {
+    code: "account.unavailable", text_key: "common.error.account-credential-store", details: { reason: "credential_store" },
+  });
 });
 
 test("WORK-01/UAS-26/31: changed account or cancellation during asynchronous secret/fetch work rejects late results", async () => {
@@ -194,4 +255,40 @@ test("WORK-01: login methods project the Auth me snapshot without local masking"
   assert.deepEqual((await service.invoke("listLoginMethods", {}, control())).data, { loginMethods: methods, version: 7 });
   await assert.rejects(service.invoke("listLoginMethods", { body: {} }, control()), { code: "account.invalid_request" });
   await assert.rejects(client(async () => json({ ...me(), user: { ...user(), userId: "user-different" } })).invoke("listLoginMethods", {}, control()), { code: "account.forbidden" });
+});
+
+test("HR-P1-08: non-ASCII idempotency keys fail cleanly as account.invalid_request and management schemas constrain ASCII", async () => {
+  const service = client(async () => { assert.fail("non-ASCII idempotency key must not hit transport"); });
+  await assert.rejects(service.invoke("updateProfile", { body: { displayName: "Name", expectedVersion: 0 }, idempotencyKey: "密".repeat(16) }, control()), { code: "account.invalid_request" });
+  for (const item of accountManagementActions) {
+    const prop = (item.definition.action.input_schema.properties as Record<string, Record<string, unknown>>).idempotencyKey;
+    if (prop) assert.equal(prop.pattern, "^[ -~]+$");
+  }
+});
+
+test("HR-P1-13: inline parameter schemas are compiled once and validate platform audit queries without recompiling", async () => {
+  const service = client(async url => {
+    assert.equal(new URL(String(url)).pathname, "/api/v1/platform/audit-events");
+    return json({ items: [], nextCursor: null });
+  });
+  for (let i = 0; i < 20; i++) {
+    const result = await service.invoke("listPlatformAudit", { query: { category: "account", result: "SUCCEEDED", from: "2026-01-01T00:00:00.000Z" } }, control());
+    assert.equal(result.requestId, "request-aaaaaaaa");
+  }
+  await assert.rejects(service.invoke("listPlatformAudit", { query: { category: "invalid" } }, control()), { code: "account.invalid_request" });
+  await assert.rejects(service.invoke("listPlatformAudit", { query: { from: "not-a-date" } }, control()), { code: "account.invalid_request" });
+});
+
+test("P2-12/P2-15: client uses injected clock, accepts mixed-case Content-Type, and matches precompiled management routes", async () => {
+  const snapshot = me();
+  const futureNow = Date.parse(snapshot.session.idleExpiresAt) + 1;
+  const expired = client(async () => new Response(JSON.stringify({ requestId: "request-aaaaaaaa", data: snapshot }), { headers: { "content-type": "Application/JSON; charset=utf-8" } }), { now: () => futureNow });
+  await assert.rejects(expired.invoke("getMe", {}, control()), { code: "account.login_required" });
+
+  const healthy = client(async () => new Response(JSON.stringify({ requestId: "request-aaaaaaaa", data: snapshot }), { headers: { "content-type": "Application/JSON; charset=utf-8" } }), { now: () => Date.parse(snapshot.session.authenticatedAt) });
+  assert.equal((await healthy.invoke("getMe", {}, control())).requestId, "request-aaaaaaaa");
+
+  const matched = matchAccountManagementRoute("GET", new URL("http://127.0.0.1:4207/api/account/tenants/tenant-123/members?limit=5"));
+  assert.ok(matched);
+  assert.deepEqual(matched.input, { params: { tenantId: "tenant-123" }, query: { limit: 5 } });
 });

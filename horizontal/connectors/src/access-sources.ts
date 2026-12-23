@@ -1,0 +1,598 @@
+import { randomUUID } from "node:crypto";
+import { ActionError, type ExactActionReference, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { IntegrationSourceBinding } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
+import type { WebSearchReaderResult } from "@molis-ai/molis-work-contracts/platform/plugin-readers";
+import type { ConnectorPullReceipt } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
+import type {
+  ConnectorCallControl,
+  ConnectorCheckObservation,
+  ConnectorConnectionRecord,
+  SourceAccountClient,
+} from "@molis-ai/molis-work-contracts/services/connector-host";
+import { isMaterialProxyConfigurationError } from "@molis-ai/molis-work-contracts/services/materials";
+import type { ObservationOwnerSourceClass } from "@molis-ai/molis-work-contracts/services/observation";
+import type {
+  WebSearchQueryResponse,
+  WebSearchSettingsView,
+  WebSearchSourceView,
+} from "@molis-ai/molis-work-contracts/services/web-search";
+import { currentCallId } from "@molis-ai/molis-work-kernel";
+import {
+  type PluginConnectionTarget,
+  type PluginConnectorPort,
+  createSourceAccountClient,
+} from "@molis-ai/molis-work-plugin-runtime";
+import { createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk";
+import { formatDate } from "@molis-ai/molis-work-plugin-sdk/ui";
+import type { PrologueNodeAdapterOptions } from "@molis-ai/molis-work-service-agent-host";
+import { withObservationSource } from "@molis-ai/molis-work-service-observation";
+import { runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
+import { hostLog, readWorkbenchText, requestDateTimeLocale, untilAborted } from "@molis-ai/molis-work-host-base";
+import {
+  createDeclaredSourceAccountClient, type PluginConnectionsPortOptions, privateAddressRefusals, requireAccountGrant, sourceAccountRequests,
+  targetScope,
+} from "./access-transport.js";
+import type { ManagedConnectorView } from "./actions.js";
+import { agentMcpEndpoint } from "./agent-connector-ports.js";
+import { connectorHost, type ConnectorIntegrations, type RegisteredWebSearch } from "./connector-host.js";
+import { CUSTOM_MCP_SERVICE } from "./connector-permissions.js";
+import type { ConnectorSetupCheckScope } from "./directory.js";
+import { acceptsAccounts, catalogLabel } from "./integration-declarations.js";
+import type { StoredMcpConfiguration } from "./mcp-pool.js";
+import type { ConnectorConnectionStore } from "./store-connections.js";
+import {
+  hasConnectorsStore, lastConnectorCheck, replacedOAuthShape, withConnectorConnections, withConnectorObservations, withConnectorRequest,
+} from "./store-lifecycle.js";
+import { rememberConnectorCheck, SEARCH_AUTH_REFUSED, shownState } from "./store.js";
+import { readWebSearchDefault, readWebSearchLastUse, type WebSearchDefault, writeWebSearchDefault, writeWebSearchLastUse } from "./web-search-store.js";
+
+
+// ---------------------------------------------------------------------------
+// Source pulls & account-bound source clients
+// ---------------------------------------------------------------------------
+
+// The Host's side of `services.sourcePull.connector` (FI-4 step 4c-4, S-97 provisional): the account of a source is the one the person bound
+// to the plugin's `per_record` slot for that source, read here and nowhere else; the integration is the Home registry's. The integration
+// sends through that account only with the call's own `control.account` (S-95, C7), the same object for a driver of the Host's build and
+// an installed package: the Host adds the credential, the integration never holds it. The plugin gets the events the provider returned
+// and never a connection or a reference.
+
+export const connectorSourcePullErrors = defineErrorCodes("connector.source_pull", { integration_unavailable: "invalid", connection_changed: "conflict",
+  provider_failed: "unavailable", provider_invalid: "invalid" });
+
+export interface ConnectorSourcePortOptions {
+  readonly partitionId?: string;
+  readonly home: string;
+  readonly registry: () => Promise<ConnectorIntegrations>;
+  /** Only for tests: how the source account's requests resolve names and which local server they may reach. */
+  readonly requests?: PluginConnectionsPortOptions;
+}
+
+/** The account-bound source adapters read a service through its API. A tool endpoint or CLI session uses another reader. */
+export const supportsAccountSource = (account: Pick<ConnectorConnectionRecord, "auth_method">) =>
+  account.auth_method === "token" || account.auth_method === "oauth";
+
+/** What the registry is asked with when no account is involved: the adapter and the integration's identity do not depend on one. */
+const noAccount = (source_id: string): IntegrationSourceBinding => ({ source_id, connection_id: null, credential_ref: null, config: {} });
+/** Names the platform reads from the account; the Runtime client refuses them, and a Host asked anyway drops them. */
+const RESERVED = new Set(["token_refs", "connection_id", "credential_ref", "config"]);
+
+function requireAccountSource(registry: ConnectorIntegrations, integration_id: string, service_id: string): void {
+  const entry = registry.integration(integration_id);
+  if (!entry || entry.declaration.kind !== "source" || entry.declaration.setup || entry.declaration.service_id !== service_id
+    || !acceptsAccounts(registry.connectionService(service_id))) {
+    throw connectorSourcePullErrors.integration_unavailable("Integration is not a source for this slot", { key: "common.error.invalid" });
+  }
+}
+
+async function pullAccountSource(
+  options: ConnectorSourcePortOptions,
+  target: Parameters<PluginConnectorPort["pull"]>[0],
+  request: Parameters<PluginConnectorPort["pull"]>[1],
+  run: Parameters<PluginConnectorPort["pull"]>[2],
+): Promise<ConnectorPullReceipt> {
+  const { home } = options;
+  const registry = await options.registry(), source_id = target.record_key!;
+  requireAccountSource(registry, request.integration_id, target.service_id);
+  run.current();
+  const source = pullClass(request.cursor, request.intent);
+  const account = accountOf(home, target);
+  if (!account) {
+    const receipt = refusal(request.integration_id);
+    recordPull(home, target, null, request.integration_id, source, receipt);
+    return receipt;
+  }
+  const marker = markerOf(account);
+  // Register synchronously after reading the binding, before the first wait. A slot's ABA cannot revive this controller.
+  return withConnectorRequest(home, account.connection_id, run.signal, async signal => {
+    // Pin the account rights to the same installation we are about to bind, across every subsequent await.
+    const scope = registry.sourceAccount(request.integration_id, target.project_id ?? undefined);
+    if (!scope) throw connectorSourcePullErrors.integration_unavailable("Source integration is unavailable", { key: "workbench.connectors.error.source-unavailable" });
+    const current = () => {
+      signal.throwIfAborted(); run.current();
+      requireAccountSource(registry, request.integration_id, target.service_id);
+      const now = accountOf(home, target);
+      if (!now || markerOf(now) !== marker) throw connectorSourcePullErrors.connection_changed("Account changed during source pull", { key: "workbench.connectors.error.source-changed" });
+    };
+    const integration = await registry.bind(request.integration_id, "source", bindingOf(account, source_id, request.settings), run.retainProvider, target.project_id ?? undefined);
+    // The provider's driver is called directly: the call's own signal ends it, and the Host adds no clock of its own. A cancelled pull
+    // answers at once even when a driver is slow to notice its signal; whatever it returns later goes nowhere.
+    const driver = integration.connector_driver, started_at = new Date().toISOString();
+    await run.beforeEffect(); current();
+    // What the call's own checks refuse passes through as it is; anything else a driver throws is the provider's and may carry what it
+    // was sent (a token, a URL with credentials), so it leaves only as a fixed failure (C-02).
+    const ours = new WeakSet<object>();
+    const owned = <T>(step: () => T): T => {
+      try {
+        return step();
+      } catch (error) {
+        if (error && typeof error === "object") ours.add(error);
+        throw error;
+      }
+    };
+    const call = { signal, current: () => owned(current),
+      beforeEffect: async () => {
+        owned(current);
+        try {
+          await run.beforeEffect();
+        } catch (error) {
+          owned(() => { throw error; });
+        }
+        owned(current);
+      } };
+    const accountClient = sourceAccountClientForScope(home, scope, account.connection_id, call, options.requests);
+    // The Host refusing the declared origin because it resolves to this computer or a private network is the source's setup, not a
+    // passing fault: noted here, on the Host's own side of the account, however the driver then fails (BL-1008).
+    let addressRefusal: Extract<ConnectorPullReceipt["result"], { ok: false }> | undefined;
+    const control = { ...call, account: Object.freeze({ ...accountClient,
+      async request(input: Parameters<SourceAccountClient["request"]>[0]) {
+        try {
+          return await accountClient.request(input);
+        } catch (error) {
+          if (error instanceof Error && privateAddressRefusals.has(error)) {
+            addressRefusal = { ok: false, mode: "live", failure: "configuration", message: readWorkbenchText("workbench.connectors.error.private-source"), action: readWorkbenchText("workbench.connectors.error.public-source") };
+          }
+          throw error;
+        }
+      } }) };
+    const poll = () => runWithMolisWorkHome(home, () => untilAborted(driver.poll({ cursor: structuredClone(request.cursor), intent: { ...request.intent } }, control), signal));
+    // The integration stopping while the pull is out (switched off, uninstalled, its instance let go) ends the pull as the integration
+    // being gone, whichever way its driver then fails or answers: nothing of the answer is kept (RAC-2463).
+    const stopped = () => connectorSourcePullErrors.integration_unavailable("Source integration stopped during pull", { key: "workbench.connectors.error.source-stopped" });
+    let result: ConnectorPullReceipt["result"];
+    try { result = source ? await withObservationSource(source, poll) : await poll(); }
+    catch (error) {
+      if (signal.aborted) throw signal.reason;
+      if (error && typeof error === "object" && ours.has(error)) throw error;
+      if (!scope.live()) throw stopped();
+      if (!addressRefusal) {
+        hostLog.warn("connections", "source_pull_provider_failed", undefined, { driver_id: driver.driver_id });
+        throw connectorSourcePullErrors.provider_failed("Untrusted source pull result", { key: "workbench.connectors.error.source-failed" });
+      }
+      result = addressRefusal;
+    }
+    await run.beforeEffect(); current();
+    if (!scope.live()) throw stopped();
+    assertProviderEvents(result);
+    // Providers may return a failed result instead of throwing the account error. Keep the Host's reason in either case.
+    if (!result.ok && addressRefusal) result = addressRefusal;
+    const receipt: ConnectorPullReceipt = { receipt_id: `connector-receipt-${randomUUID()}`, driver_id: driver.driver_id, started_at, completed_at: new Date().toISOString(),
+      result: structuredClone(result) };
+    recordPull(home, target, account.connection_id, request.integration_id, source, receipt);
+    return receipt;
+  }, { scope_id: targetScope(target), plugin_id: target.plugin_id, slot_id: target.slot_id });
+}
+
+export function accountSources(options: ConnectorSourcePortOptions): Omit<PluginConnectorPort, "configure" | "pullConfigured"> {
+  const { home } = options;
+  return {
+    async catalog() {
+      const registry = await options.registry();
+      return registry.listIntegrations("source", options.partitionId).flatMap(({ declaration: { integration_id, service_id, setup, title, presentation } }) => {
+        const service = registry.connectionService(service_id);
+        if (!service || (!setup && !acceptsAccounts(service))) return [];
+        const { word } = service;
+        return [{ ...catalogLabel(service), service_id, integration_id, category: service.declaration.category, presentation,
+          title: word(title ?? service.declaration.title),
+          ...(setup ? { setup: { target: setup.target, fields: setup.fields.map(field => ({ ...field, label: word(field.label) })),
+            presets: setup.presets?.map(item => ({ id: item.id, values: item.values, label: word(item.label),
+              group: item.group && word(item.group), limitations: item.limitations?.map(word) })) } } : {}) }];
+      });
+    },
+    async open(service_id, integration_id) {
+      const registry = await options.registry();
+      requireAccountSource(registry, integration_id, service_id);
+      return (await registry.bind(integration_id, "source", noAccount("-"), undefined, options.partitionId)).signal_adapter.adapter;
+    },
+    pull(target, request, run) {
+      return pullAccountSource(options, target, request, run);
+    },
+    async adapt(target, integration_id, event) {
+      const registry = await options.registry();
+      requireAccountSource(registry, integration_id, target.service_id);
+      const adapter = (await registry.bind(integration_id, "source", noAccount(target.record_key!), undefined, target.project_id ?? undefined)).signal_adapter;
+      return adapter.toSignalDraft(event, { project_id: target.project_id!, source_id: target.record_key! });
+    },
+    async accounts(service_ids) {
+      const registry = await options.registry();
+      const pullable = new Set(registry.listIntegrations("source", options.partitionId)
+        .filter(({ declaration }) => !declaration.setup && acceptsAccounts(registry.connectionService(declaration.service_id)))
+        .map(entry => entry.declaration.service_id));
+      const bound = hasConnectorsStore(home)
+        ? withConnectorConnections(home, store => new Set(service_ids.filter(id => pullable.has(id) && store.list(id).some(row => row.enabled
+          && supportsAccountSource(row)
+          && shownState(home, row, store.state(row), lastConnectorCheck(store, row.connection_id)) === "connected"))), true) ?? new Set<string>()
+        : new Set<string>();
+      return Object.fromEntries(service_ids.map(id => {
+        const service = registry.connectionService(id);
+        return [id, { bound: bound.has(id), pullable: pullable.has(id), title: service ? service.word(service.declaration.title) : id }];
+      }));
+    },
+  };
+}
+
+/** A provider's events are plugin code's output: each must name itself and its times and carry an object, or the whole pull is not taken. */
+export function assertProviderEvents(result: ConnectorPullReceipt["result"]): void {
+  if (!result || typeof result !== "object") throw connectorSourcePullErrors.provider_invalid("Missing source pull result", { key: "workbench.connectors.error.source-failed" });
+  if (!result.ok) return;
+  const text = (value: unknown) => typeof value === "string" && value.trim().length > 0;
+  const when = (value: unknown) => typeof value === "string" && Number.isFinite(Date.parse(value));
+  if (!Array.isArray(result.events) || !result.events.every(event => event && typeof event === "object" && text(event.raw_event_id) && text(event.provider_dedupe_id)
+    && (event.occurred_at === null || when(event.occurred_at)) && when(event.observed_at) && event.payload !== null && typeof event.payload === "object" && !Array.isArray(event.payload))) {
+    throw connectorSourcePullErrors.provider_invalid("Invalid events in source pull result", { key: "workbench.connectors.error.source-failed" });
+  }
+}
+
+/**
+ * What a pull reads (design §3): with no cursor, what the account already held when the source was first connected; with a rebuilt cursor,
+ * the changes a break missed, at their own times. Neither is new work done now, so neither may count as it. Any other pull is real.
+ */
+function pullClass(cursor: unknown, intent: Readonly<Record<string, unknown>> | undefined): ObservationOwnerSourceClass | undefined {
+  if (cursor === null || cursor === undefined) return "first_read";
+  return intent?.sync_mode === "rebuild_cursor" ? "catch_up" : undefined;
+}
+
+/** One pull from a bound account as a work record, in the call that asked for it; what the plugin made of the events is the plugin's. */
+function recordPull(home: string, target: PluginConnectionTarget, connectionId: string | null, integrationId: string, source: ObservationOwnerSourceClass | undefined,
+  receipt: Pick<ConnectorPullReceipt, "driver_id" | "started_at" | "completed_at" | "result">): void {
+  const live = connectorHost().observation(home), call_id = currentCallId(), { result } = receipt;
+  if (!live) return;
+  try {
+    live.sink("connections").bind({ kind: "background", entry: "background", actor_id: `plugin:${target.plugin_id}`, project_id: target.project_id ?? null,
+      install_id: target.install_id, ...(call_id ? { call_id } : {}) }).record({ fact: "connections.pull", outcome: result.ok ? "succeeded" : "failed",
+      occurred_at: receipt.started_at, ...(source ? { source_class: source } : {}),
+      subjects: [{ kind: "source", id: target.record_key ?? "" }, ...(connectionId ? [{ kind: "connection", id: connectionId }] : [])],
+      detail: { integration_id: integrationId, driver_id: receipt.driver_id, mode: result.mode, completed_at: receipt.completed_at,
+        ...(result.ok ? { events: result.events.length } : { failure: result.failure }) } });
+  } catch (error) { hostLog.warn("observation", "connector_pull_record_failed", error); }
+}
+
+/** The connection bound to this record's slot, when it can be used as it is: of the slot's service, enabled, connected. */
+function accountOf(home: string, target: PluginConnectionTarget): ConnectorConnectionRecord | null {
+  // A Home that has never saved an account has bound nothing; reading must not create its registry.
+  if (!hasConnectorsStore(home)) return null;
+  return withConnectorConnections(home, store => {
+    const connection = store.binding(targetScope(target), target.plugin_id, target.slot_id);
+    return connection && connection.service_id === target.service_id && connection.enabled && !connection.disconnected_at
+      && supportsAccountSource(connection)
+      && shownState(home, connection, store.state(connection), lastConnectorCheck(store, connection.connection_id)) === "connected" ? connection : null;
+  }, true) ?? null;
+}
+
+/** What makes an account the same account: any of these changing is the person changing it. */
+const markerOf = (account: ConnectorConnectionRecord): string => [account.connection_id, account.updated_at, account.credential_ref, account.refresh_ref, account.expires_ref].join("\u0000");
+
+export function bindingOf(account: ConnectorConnectionRecord, source_id: string, settings: Readonly<Record<string, string>> | undefined): IntegrationSourceBinding {
+  const config: Record<string, unknown> = Object.fromEntries(Object.entries(settings ?? {}).filter(([key]) => !RESERVED.has(key)));
+  return { source_id, connection_id: account.connection_id, credential_ref: account.credential_ref, config };
+}
+
+/** No usable account for this record: the source needs the person, as a provider answering 401 would say. Nothing was sent. */
+function refusal(integration_id: string): ConnectorPullReceipt {
+  const at = new Date().toISOString();
+  return { receipt_id: `connector-receipt-${randomUUID()}`, driver_id: integration_id, started_at: at, completed_at: at,
+    result: { ok: false, mode: "live", failure: "needs_auth", message: readWorkbenchText("workbench.connectors.error.source-unbound"), action: readWorkbenchText("workbench.connectors.error.select-source-account") } };
+}
+
+/**
+ * Builds the Host-confined `SourceAccountClient` (`control.account`) for one call of `integrationId` against `connectionId`,
+ * enforcing the integration's Manifest origins, credential scheme, refresh policy, and `read_methods` (C-02, C-04, S-69, S-95).
+ */
+export function sourceAccountClientFor(
+  home: string,
+  registry: ConnectorIntegrations,
+  integrationId: string,
+  connectionId: string,
+  call: ConnectorCallControl,
+  options?: { readonly partitionId?: string; readonly requests?: PluginConnectionsPortOptions },
+): SourceAccountClient {
+  const scope = registry.sourceAccount(integrationId, options?.partitionId);
+  if (!scope) throw connectorSourcePullErrors.integration_unavailable("Source integration is unavailable", { key: "workbench.connectors.error.source-unavailable" });
+  return sourceAccountClientForScope(home, scope, connectionId, call, options?.requests);
+}
+
+function sourceAccountClientForScope(
+  home: string,
+  scope: NonNullable<ReturnType<ConnectorIntegrations["sourceAccount"]>>,
+  connectionId: string,
+  call: ConnectorCallControl,
+  requests?: PluginConnectionsPortOptions,
+): SourceAccountClient {
+  const sending = sourceAccountRequests(home, {
+    connection_id: connectionId,
+    service_id: scope.service_id,
+    ...(scope.origins ? { origins: scope.origins } : {}),
+    ...(scope.requestService ? { requestService: scope.requestService } : {}),
+    ...(scope.readMethods ? { readMethods: scope.readMethods } : {}),
+    install_id: scope.install_id,
+    granted: permission => scope.granted(permission),
+  }, requests);
+  // A detached installation's account handle loses its grant even if the catalog now names a replacement for the same source.
+  const accountCall = { ...call, current() { requireAccountGrant(scope); call.current(); } };
+  const allowPost = scope.readMethods?.includes("POST") === true;
+  const includeOrigin = Boolean(scope.requestService?.tenant);
+  return allowPost || includeOrigin
+    ? createDeclaredSourceAccountClient(sending, accountCall, scope.readMethods ?? ["GET", "HEAD"], includeOrigin)
+    : createSourceAccountClient(sending, accountCall);
+}
+
+// ---------------------------------------------------------------------------
+// Connection views
+// ---------------------------------------------------------------------------
+
+function connectionViews(homeDirectory: string, rows: (store: ConnectorConnectionStore) => readonly ConnectorConnectionRecord[]) {
+  // One read of the last checks for the whole list, not one per connection.
+  return withConnectorConnections(homeDirectory, (store, readProtocol) => withConnectorObservations(homeDirectory, (observations) => rows(store).map((row) => {
+    const protocol = row.auth_method === "mcp" ? readProtocol<StoredMcpConfiguration>(row.connection_id) : null;
+    const endpoint = agentMcpEndpoint(protocol);
+    const custom = protocol?.protocol === "mcp" && protocol.transport !== "stdio" && protocol.serviceId === CUSTOM_MCP_SERVICE && row.service_id === CUSTOM_MCP_SERVICE ? protocol : undefined;
+    const granted = readProtocol(row.connection_id)?.grantedScopes;
+    const service = row.auth_method === "oauth" ? connectorHost().integrations.known(homeDirectory)?.connectionService(row.service_id)?.declaration : undefined;
+    const missing = row.auth_method === "token" && !granted ? undefined : service?.additional_scopes?.filter(scope => !granted?.includes(scope));
+    const view = { ...store.view(row), ...(missing?.length ? { missing_scopes: missing, scope_upgrade: service?.scope_upgrade } : {}), state: shownState(homeDirectory, row, store.state(row), observations.read(row.connection_id).check ?? null), ...(protocol?.protocol === "mcp" && protocol.transport === "stdio" ? { local_program: { isolated: protocol.launch.isolation !== "off" } } : {}),
+      ...(row.auth_method === "mcp" ? { agent_available: Boolean(endpoint), ...(endpoint ? { mcp_endpoint: endpoint } : {}) } : {}),
+      ...(custom ? { mcp_authentication: custom.mode, mcp_endpoint: custom.endpoint,
+        ...(custom.signInHeader ? { mcp_sign_in_header: custom.signInHeader } : {}), ...(custom.waits ? { mcp_waits: custom.waits } : {}) } : {}),
+      ...(replacedOAuthShape(row) ? { reauth_note: readWorkbenchText("workbench.connectors.error.replaced-auth") } : {}) };
+    if (row.source !== "external" || !row.enabled || row.disconnected_at) return view;
+    // A CLI account stays usable while the CLI configuration that verified it is still there.
+    const configuration = readProtocol(row.connection_id);
+    return configuration?.protocol === "cli" && configuration.serviceId === row.service_id ? view : { ...view, state: "reauth_required" as const };
+  })), true) ?? [];
+}
+
+export function listConnectorConnectionViews(homeDirectory: string, serviceId?: string) {
+  return connectionViews(homeDirectory, store => store.list(serviceId));
+}
+
+export function readConnectorConnectionView(homeDirectory: string, connectionId: string) {
+  return connectionViews(homeDirectory, store => { const row = store.get(connectionId); return row ? [row] : []; })[0];
+}
+
+// ---------------------------------------------------------------------------
+// Web search
+// ---------------------------------------------------------------------------
+
+/**
+ * The platform's web search (specs/assistant-service-connections §8.2, §13.7; ASC-54～55): the sources a person can pick, the one
+ * default, and a search through it. The sources come only from declarations (integrations of kind `web_search`) plus the built-in
+ * AnySearch; nothing names a service here. A default that cannot be used stops the search with its reason and is never swapped.
+ */
+export const webSearchErrors = defineErrorCodes("connector.web_search", {
+  source_unknown: "invalid",
+  source_unusable: "unavailable",
+  needs_auth: "unavailable",
+  rate_limited: "rate_limited",
+  provider: "upstream",
+  network: "upstream",
+  changed: "conflict",
+  query_invalid: "invalid",
+}, { needs_auth: "reconnect" });
+
+interface SearchSource {
+  readonly view: WebSearchSourceView;
+  readonly provider: RegisteredWebSearch;
+}
+
+function searchSources(home: string, registry: ConnectorIntegrations, chosen: WebSearchDefault | null, partitionId?: string): SearchSource[] {
+  const sources: SearchSource[] = [];
+  const accounts = listConnectorConnectionViews(home).filter(row => row.auth_method === "token" || row.auth_method === "oauth");
+  for (const provider of registry.webSearchProviders(partitionId)) {
+    const { id, title } = provider;
+    if (!provider.account) {
+      sources.push({ provider, view: { source_id: id, kind: "builtin", title, state: "ready", is_default: chosen?.source_id === id } });
+      continue;
+    }
+    const rows = accounts.filter(row => row.service_id === id);
+    for (const row of rows) {
+      const label = row.display_name !== id && row.display_name !== title ? row.display_name : row.account_label;
+      sources.push({ provider, view: { source_id: row.connection_id, kind: "connection", service_id: id, title, account_label: label ?? null,
+        state: row.enabled && row.state === "connected" ? "ready" : "needs_attention", is_default: chosen?.source_id === row.connection_id && chosen.install_id === provider.account.install_id } });
+    }
+    if (!rows.length) sources.push({ provider, view: { source_id: `service:${id}`, kind: "service", service_id: id, title, state: "not_connected", is_default: false } });
+  }
+  return sources;
+}
+
+export async function webSearchSettings(home: string, partitionId?: string): Promise<WebSearchSettingsView> {
+  const registry = await connectorHost().integrations.running(home);
+  const chosen = readWebSearchDefault(home);
+  const sources = searchSources(home, registry, chosen, partitionId).map(entry => entry.view);
+  return { default_source: chosen.source_id, default_unusable: !sources.some(view => view.is_default && view.state === "ready"), sources, last_use: readWebSearchLastUse(home) };
+}
+
+export async function setWebSearchDefault(home: string, sourceId: string, beforeEffect: () => Promise<void>, partitionId?: string): Promise<WebSearchSettingsView> {
+  const registry = await connectorHost().integrations.running(home);
+  await beforeEffect();
+  const source = searchSources(home, registry, null, partitionId).find(({ view }) => view.kind !== "service" && view.source_id === sourceId);
+  if (!source) throw webSearchErrors.source_unknown("Search source has no connected account", { key: "workbench.connectors.error.search-connect" });
+  if (source.view.state !== "ready") throw webSearchErrors.source_unusable("Search account is not ready", { key: "workbench.connectors.error.search-account" });
+  writeWebSearchDefault(home, { source_id: sourceId, install_id: source.provider.account?.install_id ?? null });
+  return webSearchSettings(home, partitionId);
+}
+
+interface SearchCall {
+  readonly signal: AbortSignal; readonly audience: string; readonly partitionId?: string; beforeEffect(): Promise<void>;
+}
+
+/** Resolve the advertised provider once. Its account, instance and caller must still be current when the result is recorded. */
+export async function runWebSearch(home: string, input: { query: string; count?: number }, call: SearchCall): Promise<WebSearchQueryResponse> {
+  const query = input.query;
+  if (!query.trim()) throw webSearchErrors.query_invalid("Empty search query", { key: "workbench.connectors.error.search-empty" });
+  const chosen = readWebSearchDefault(home);
+  const registry = await connectorHost().integrations.running(home);
+  const selected = searchSources(home, registry, chosen, call.partitionId).find(({ view }) => view.is_default);
+  if (!selected || selected.view.state !== "ready") throw webSearchErrors.source_unusable("Default web search source is unavailable", { key: "workbench.connectors.error.search-default" });
+  const { view: source, provider } = selected;
+  const revision = provider.account ? withConnectorConnections(home, store => store.require(source.source_id, provider.id).updated_at, "required") : undefined;
+  await call.beforeEffect();
+  call.signal.throwIfAborted();
+  const limit = provider.max_query_characters;
+  if (limit !== undefined && [...query].length > limit) {
+    throw webSearchErrors.query_invalid("Query exceeds the search provider limit", { key: "workbench.connectors.error.search-limit", args: { source: source.title, limit } });
+  }
+  const driver = await provider.resolve();
+
+  async function search(signal: AbortSignal): Promise<WebSearchQueryResponse> {
+    const scope = provider.account;
+    // The account is read before the stop signal: a change to it aborts the request too (connector.request.changed), and the search
+    // says that change as its own (connector.web_search.changed), not as the request's generic stop.
+    const current = () => {
+      if (scope) {
+        if (!scope.live()) throw webSearchErrors.source_unusable("Web search provider stopped or changed", { key: "workbench.connectors.error.search-changed" });
+        requireAccountGrant(scope);
+        const row = withConnectorConnections(home, store => store.get(source.source_id), true);
+        if (!row || !row.enabled || row.disconnected_at || row.updated_at !== revision) throw webSearchErrors.changed("Search account changed during query", { key: "workbench.connectors.error.search-again" });
+      }
+      signal.throwIfAborted();
+    };
+    const lifetime = createExecutionLifetime({ signal, ...(scope ? { watch: { check: current, subscribe: changed => connectorHost().onPermissionRevoked(home, changed) } } : {}) });
+    const check = () => { current(); lifetime.assertActive(); };
+    const control = { signal: lifetime.signal, current: check, beforeEffect: async () => { check(); await call.beforeEffect(); check(); } };
+    try {
+      await control.beforeEffect();
+      const client = scope ? sourceAccountClientForScope(home, scope, source.source_id, control) : undefined;
+      let accountUnauthorized = false, accountUnavailable = false;
+      const account: SourceAccountClient | undefined = client && { ...client, async request(request) {
+        try {
+          const response = await client.request(request);
+          if (response.status === 401) accountUnauthorized = true;
+          return response;
+        } catch (error) {
+          if (error instanceof ActionError && error.code === "connector.plugin_requests.connection_unavailable") accountUnavailable = true;
+          throw error;
+        }
+      } };
+      let outcome: WebSearchReaderResult;
+      try {
+        outcome = await lifetime.wait(driver.search({ query, count: input.count ?? 5 }, { ...control, ...(account ? { account } : {}) }));
+      } catch (error) {
+        await control.beforeEffect();
+        if (!scope && isMaterialProxyConfigurationError(error)) throw error;
+        throw webSearchErrors.network("Web search provider unreachable", { key: "workbench.connectors.error.search-network", args: { source: source.title } });
+      }
+      await control.beforeEffect();
+      if (accountUnavailable) throw webSearchErrors.needs_auth("Search account unavailable", { key: "workbench.connectors.error.search-reconnect", args: { source: source.title } });
+      if (outcome?.ok === false) {
+        // Only the Host's own HTTP exchange can change the account's authorization state (C-02).
+        if (accountUnauthorized && outcome.kind === "needs_auth" && revision !== undefined) {
+          rememberConnectorCheck(home, source.source_id, { at: new Date().toISOString(), revision, outcome: "failed", authorization: "required", code: SEARCH_AUTH_REFUSED });
+        }
+        throw searchFailure(source, outcome);
+      }
+      if (outcome?.ok !== true || !Array.isArray(outcome.results)) throw webSearchErrors.provider("Invalid web search results", { key: "workbench.connectors.error.search-invalid", args: { source: source.title } });
+      const results = outcome.results.map(row => {
+        if (typeof row?.title !== "string" || typeof row.url !== "string" || !/^https?:\/\//iu.test(row.url) || typeof row.snippet !== "string") {
+          throw webSearchErrors.provider("Invalid web search results", { key: "workbench.connectors.error.search-invalid", args: { source: source.title } });
+        }
+        return { title: row.title, url: row.url, snippet: row.snippet, ...(typeof row.site === "string" ? { site: row.site } : {}),
+          ...(typeof row.published === "string" ? { published: row.published } : {}) };
+      });
+      const used = { source_id: source.source_id, title: source.title, ...(scope ? { service_id: provider.id, account_label: source.account_label ?? null } : {}) };
+      const searched_at = new Date().toISOString();
+      writeWebSearchLastUse(home, { ...used, account_label: used.account_label ?? null, used_at: searched_at, audience: call.audience });
+      return { source: used, results, searched_at };
+    } finally { lifetime.dispose(); }
+  }
+  return provider.account ? withConnectorRequest(home, source.source_id, call.signal, search) : search(call.signal);
+}
+
+function searchFailure(source: WebSearchSourceView, failure: Extract<WebSearchReaderResult, { ok: false }>) {
+  if (failure.kind === "needs_auth") {
+    return webSearchErrors.needs_auth("Search provider refused the key", { key: "workbench.connectors.error.search-key", args: { source: source.title } });
+  }
+  if (failure.kind === "rate_limited") {
+    const retry = Date.parse(failure.retryAfterAt ?? "");
+    return webSearchErrors.rate_limited("Search provider rate limit reached", Number.isFinite(retry)
+      ? { key: "workbench.connectors.error.search-retry-at", args: { source: source.title, time: formatDate(new Date(retry).toISOString(), "datetime-with-seconds", requestDateTimeLocale()) } }
+      : { key: "workbench.connectors.error.search-rate", args: { source: source.title } });
+  }
+  if (failure.status === 402) return webSearchErrors.provider("Insufficient search provider balance", { key: "workbench.connectors.error.search-balance", args: { source: source.title } });
+  if (failure.kind === "network") return webSearchErrors.network("Web search provider unreachable", { key: "workbench.connectors.error.search-network", args: { source: source.title } });
+  return webSearchErrors.provider("Web search failed", { key: "workbench.connectors.error.search-failed", args: { source: source.title } });
+}
+
+// ---------------------------------------------------------------------------
+// Connection ready checker
+// ---------------------------------------------------------------------------
+
+type Checker = NonNullable<NonNullable<PrologueNodeAdapterOptions["checks"]>["owned"]>[number];
+type ReadyParams = { connection_id: string; expected_account: ConnectorCheckObservation["account"] | null; required_actions: ExactActionReference[] };
+type ReadConnections = (scope: ConnectorSetupCheckScope, signal?: AbortSignal) => Promise<{ connections: ManagedConnectorView[]; paused: boolean }>;
+const string = { type: "string", minLength: 1, maxLength: 300 };
+const params = { type: "object", properties: {
+  connection_id: { type: "string", minLength: 1, maxLength: 100 },
+  expected_account: { anyOf: [{ type: "null" }, { type: "object", properties: { login: string, account_id: string }, required: ["login"] }] },
+  required_actions: { type: "array", minItems: 1, maxItems: 32, items: { type: "object", properties: {
+    capability_id: string, provider_id: string,
+  }, required: ["capability_id", "provider_id"] } },
+}, required: ["connection_id", "expected_account", "required_actions"] };
+
+/** Watches existing owner facts; it never repairs, enables, checks a remote account or calls a business action. */
+export function connectorReadyChecker(read: ReadConnections): Checker {
+  const connection = (scope: ConnectorSetupCheckScope, rows: ManagedConnectorView[], input: ReadyParams) => {
+    const row = rows.find(entry => entry.connection_id === input.connection_id);
+    if (row && "project_id" in row && row.project_id !== scope.project_id) throw new ActionError("actions.forbidden", "Connection belongs to another project", { text_key: "workbench.connectors.error.project-mismatch" });
+    return row;
+  };
+  return { id: "molis.connection-ready", params,
+    checkParams: input => validParams(input) ? undefined : params.required.map(field => `$.${field}`).join(", "),
+    authorize: async (scope, input) => {
+      if (!connection(scope, (await read(scope)).connections, input as ReadyParams)) throw new ActionError("actions.forbidden", "Selected connection cannot be verified in this work", { text_key: "workbench.connectors.error.not-visible" });
+    },
+    read: async (scope, input, signal) => {
+      const expected = input as ReadyParams, result = await read(scope, signal);
+      signal.throwIfAborted();
+      const row = connection(scope, result.connections, expected), source = { ref: `connector:${expected.connection_id}` };
+      const pending = (note: string) => ({ status: "pending" as const, source, note });
+      if (!row) return { status: "failed", source, note: readWorkbenchText("workbench.connectors.error.wait-removed") };
+      if (result.paused) return pending(readWorkbenchText("workbench.connectors.ready.paused"));
+      const status = row.status;
+      if (!row.enabled || status.configuration.state !== "complete" || status.connectivity.state !== "connected") return pending(readWorkbenchText("workbench.connectors.ready.needs-check"));
+      const check = status.connectivity.last_check;
+      if (!status.connectivity.current || check?.outcome !== "connected") return pending(readWorkbenchText("workbench.connectors.ready.check-pending"));
+      if (expected.expected_account) {
+        const account = check.account, wanted = expected.expected_account;
+        if (!account || (wanted.account_id ? account.account_id !== wanted.account_id : account.login !== wanted.login)) return pending(readWorkbenchText("workbench.connectors.ready.account-mismatch"));
+      }
+      if (!expected.required_actions.every(ref => status.capabilities.entries.some(entry => entry.capability_id === ref.capability_id && entry.provider_id === ref.provider_id && entry.available))) return pending(readWorkbenchText("workbench.connectors.ready.capabilities-missing"));
+      return { status: "satisfied", source, note: readWorkbenchText("workbench.connectors.ready.satisfied") };
+    } };
+}
+
+function validParams(input: unknown): input is ReadyParams {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return false;
+  const value = input as Record<string, unknown>, text = (entry: unknown): entry is string => typeof entry === "string" && entry.length > 0 && entry.length <= 300;
+  if (Object.keys(value).length !== 3 || typeof value.connection_id !== "string" || !/^[a-z0-9-]{1,100}$/.test(value.connection_id)) return false;
+  const account = value.expected_account;
+  if (account !== null) {
+    if (!account || typeof account !== "object" || Array.isArray(account)) return false;
+    const fields = account as Record<string, unknown>;
+    if (!text(fields.login) || Object.keys(fields).some(key => !["login", "account_id"].includes(key)) || fields.account_id !== undefined && !text(fields.account_id)) return false;
+  }
+  return Array.isArray(value.required_actions) && value.required_actions.length > 0 && value.required_actions.length <= 32 && value.required_actions.every(entry => {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) return false;
+    const ref = entry as Record<string, unknown>;
+    return Object.keys(ref).length === 2 && text(ref.capability_id) && text(ref.provider_id);
+  });
+}

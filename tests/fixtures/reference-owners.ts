@@ -33,8 +33,8 @@ function owner(rows: Map<string, Doc>, kind: string, reader: typeof goalReader, 
         summary: "", updated_at: null, content: "context", open: { surface: `${kind}s`, id: row.id } }))),
       bindActionHandler(reader, (input, caller) => {
         const row = rows.get(input.subject_id);
-        if (!row) throw new ActionError("actions.subject_unavailable", "已删除");
-        if (row.refuse) throw new ActionError(`${kind}s.locked`, "已锁定");
+        if (!row) throw new ActionError("actions.subject_unavailable", "已删除", { text_key: "" });
+        if (row.refuse) throw new ActionError(`${kind}s.locked`, "已锁定", { text_key: "" });
         return subjectContextPage({ subject: { kind, id: row.id }, revision: String(row.version), title: row.title, content: row.body, truncated: row.truncated },
           paged ? { page_size: 32_000, ...input } : {}, caller);
       }),
@@ -49,7 +49,8 @@ export async function referenceOwners(t: import("node:test").TestContext) {
   const home = await mkdtemp(join(tmpdir(), "search-references-"));
   const actions = new ActionService();
   const index = openTextSearchIndex({ homeDirectory: home });
-  const search = new SearchService({ index, budgetMs: 5_000, refreshDelayMs: 5,
+  // Read at call time, so a test can move the clock past the retry backoff.
+  const search = new SearchService({ index, budgetMs: 5_000, refreshDelayMs: 5, clock: () => Date.now(),
     indexer: async project_id => ({ client: actions, caller: person(project_id ?? "") }) });
   t.after(async () => { await search.close(); index.close(); await rm(home, { recursive: true, force: true }); });
   const goals = new Map<string, Doc>([

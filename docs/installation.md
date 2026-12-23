@@ -4,7 +4,7 @@
 
 ## macOS Desktop 安装包
 
-安装实现已迁至 Local Host；从源码安装前需运行整体 `pnpm build`：workspace 包按构建记录增量重建，根入口与安装指纹重新生成；需要强制整体重建时用 `pnpm build:clean`。旧构建会被拒绝，已有安装不受这次拒绝影响。当前分发验收、实际 App 升级/恢复和独立 npm 消费证据集中在 [DV4 验收报告](../specs/molis-work-architecture-reorganization/dv4-validation.md)。本机内部包验证不代表 Apple 公证、Intel 实机或公开发布资格。
+安装实现已迁至 Local Host；从源码安装前需运行整体 `pnpm build`：workspace 包按构建记录增量重建，根入口与安装指纹重新生成；需要强制整体重建时用 `pnpm build:clean`。旧构建会被拒绝，已有安装不受这次拒绝影响。当前分发验收、实际 App 升级/恢复和独立 npm 消费证据集中在 [DV4 验收报告](../specs/archive/molis-work-architecture-reorganization/dv4-validation.md)。本机内部包验证不代表 Apple 公证、Intel 实机或公开发布资格。
 
 产品目前处于**开发前阶段（2026-11-26 定）**：产品与内置插件版本为 0.1.0，所有持久化库与带版本文件固定为干净 v1 基线，无旧 Home 迁移或历史兼容；本机旧开发 Home 可随时删除并干净重建。原 v0.3.0 候选只作历史记录，已发布的 GoalBoard v0.2.0 只有源码。当前试用走下面的仓库构建路径；发布范围与缺口见 [0.1.0 候选记录](releases/v0.1.0.md)。公开安装包发布后，再从 [GitHub Releases](https://github.com/molis-ai/molis-work/releases) 按实际附件下载 `macos-arm64`（Apple Silicon）或 `macos-x64`（Intel）DMG，把 Molis Work 拖入 Applications 后启动。App 内含匹配架构的 Node、Molis Work Core 和生产依赖；首次打开才调用同一套 `molis-work install` 服务写入 `~/.molis-work`，随后启动本地 Web。它不会在首次启动时创建项目、接入 Runtime、创建 demo 或修改用户项目。
 
@@ -41,15 +41,15 @@ pnpm desktop:start:macos    # 启动已安装 App
 用户 2026-10-10 的决定：接受这两件事，写进安装说明和发布前检查，npm 路径照旧。归档的 `package.json` 不写 `overrides`，也不把 `@larksuiteoapi/lark-mcp` 的依赖树放进 `bundledDependencies`（决定记录见 [spec.md](../specs/archive/repository-anti-corruption/spec.md) §1，连接器在本机怎样启动见 [apps/local-host/README.md](../apps/local-host/README.md)，发布前怎么核对见 [发布前检查](releases/CHECKLIST.md)）。这两件事只在这条 npm 归档路径上存在。
 
 - **`basic-ftp` 的高危公告没有修，但只在一种配置下才会走到。** 连接器的包经 `proxy-agent`、`pac-proxy-agent`、`get-uri` 带进 `basic-ftp`，`npm install` 装出来的是 5.x（现在是 5.3.1），带公告 GHSA-c475-qrg2-pj4r（`Client.list()` 的解析器耗时随输入呈二次方增长，6.2.1 起修复）。仓库的 `pnpm-workspace.yaml` 把它覆盖到 6.2.6（同时带上 6.2.3、6.2.4 修掉的两条中危公告 GHSA-r4jh-29pc-gfqr、GHSA-5pm8-86m8-9m6r），但 npm 不读这个文件，也不认被装进来的依赖里写的 `overrides`，所以 6.2.6 只在仓库检出、从它复制出去的 Home release 与桌面安装包里，npm 归档里没有。这个 FTP 客户端只有在代理被配置成指向 FTP 上的 PAC 文件（代理环境变量 `HTTPS_PROXY` 一类写成 `pac+ftp://…`）时才会用到；连接器自己不设置这种代理，它只把你已经设置的代理变量传给子进程。没有这种配置，就走不到这个缺陷。
-- **`keytar` 在 Home 之外留下一项钥匙串和一个数据目录。** `keytar` 是 `lark-mcp` 的普通（不是可选）依赖，也是原生模块：`npm install` 时它运行自己的安装脚本（先下载预编译文件，默认来自 GitHub 发布页；下载不到再用 node-gyp 编译，需要编译工具链），两步都失败则整个 `npm install` 失败，即使你不用飞书/Lark 连接器。按该包 0.5.1 的代码（没有在构建出 `keytar` 的机器上实测），装好之后连接器每启动一次这个 MCP 子进程，该包都会读系统凭据库里服务名 `lark-mcp`、账户名 `encryption-key` 的一项（macOS 是登录钥匙串），没有就生成一个加密密钥写进去，并建出它的数据目录（macOS 是 `~/Library/Application Support/lark-mcp-nodejs`，其他系统在各自的用户数据目录下）。这是该包自己的行为，与是否保存登录无关；Molis Work 用环境变量传令牌，不会往那个目录写令牌文件。这些读写都在 Molis Work 的 Home 之外，不受 `MOLIS_WORK_HOME` 约束，也不联网，所以删除 Home 不会带走它们。仓库检出里 `keytar` 不构建（`pnpm-workspace.yaml` 的 `allowBuilds`），该包加载它失败后自己接住，不碰钥匙串；从仓库复制出去的 Home release 与桌面安装包带的是同一份未构建的依赖。
+- **`npm install` 会构建 `keytar`。** `keytar` 是 `lark-mcp` 的普通（不是可选）依赖，也是原生模块：`npm install` 时它运行自己的安装脚本（先下载预编译文件，默认来自 GitHub 发布页；下载不到再用 node-gyp 编译，需要编译工具链），两步都失败则整个 `npm install` 失败，即使你不用飞书/Lark 连接器。仓库检出里 `keytar` 不构建（`pnpm-workspace.yaml` 的 `allowBuilds`），该包加载它失败后自己接住；从仓库复制出去的 Home release 与桌面安装包带的是同一份未构建的依赖。
 
-另有一处不是这条路径独有、也不属于用户这次决定的那两件事：`lark-mcp` 包一加载就会建自己的日志目录（macOS 是 `~/Library/Logs/lark-mcp-nodejs/`，其他系统在各自的用户日志目录下），把告警和错误追加进 `lark-mcp-<日期>.log`，包自己只留最近 7 天的文件（按该包 0.5.1 的代码）。仓库检出、Home release、桌面安装包和 npm 归档都一样，与 `keytar` 有没有构建无关，连接器起的子进程环境里有 `HOME`，写的就是你真实的用户目录。这个目录同样在 Home 之外，不受 `MOLIS_WORK_HOME` 约束，删除 Home 或卸载都不会带走它。Home 之外的状态清单见 [HOME-DATA.md](system/HOME-DATA.md) 第 8 节。
+这个包的日志和数据不再写进你的用户目录：连接器启动它时，把 Home 里的 `mcp-programs/own/<连接>` 当作它的用户目录，这个文件夹随 `MOLIS_WORK_HOME` 走，删除这个连接或彻底卸载时一起删。macOS 上换了用户目录就找不到登录钥匙串，按该包 0.5.1 的代码它会自己接住、不保存令牌（没有在构建出 `keytar` 的机器上实测）；Molis Work 用环境变量传令牌，不受影响。Home 之外的状态清单见 [HOME-DATA.md](system/HOME-DATA.md) 第 8 节。
 
 ## 更新已有安装
 
 ### 备份与恢复边界
 
-运行 `molis-work home snapshot --to <新目录>` 复制整个 Home（Host 运行时经 Host 在线完成，否则在 Home 写锁下离线完成），或用 `molis-work home restore --from <备份目录>` 恢复；两者均可指定 `--home <原Home> [--json]`。恢复只离线、要求写锁，Host 在运行时拒绝。备份不复制 Home 的密钥与安全目录、拥有者/锁库和设备绑定状态，这些在恢复时留在原处；被换下的原内容留在 `<Home>/restore-originals-<op>`，可用 `molis-work home originals [--remove <名字>]` 查看或清理。用法与失败处理见[CLI 与开发](cli-and-development.md#home-备份与恢复)。
+运行 `molis-work home snapshot --to <新目录>` 复制整个 Home（Host 运行时经 Host 在线完成，否则在 Home 写锁下离线完成），或用 `molis-work home restore --from <备份目录>` 恢复；两者均可指定 `--home <原Home> [--json]`。恢复只离线、要求写锁，Host 在运行时拒绝。备份不复制 Home 的密钥与安全目录、拥有者/锁库和设备绑定状态，这些在恢复时留在原处；被换下的原内容留在 `<Home>/restore-originals-<op>`，可用 `molis-work home originals [--remove <名字>]` 查看或清理。用法与失败处理见[CLI 与开发](cli-and-development.md#home-backup-and-restore)。
 
 恢复前退出 App，并停止 Molis Work 服务及其他写入进程；仅退出窗口不保证后台停止。外部工作区文件需单独备份。Keychain 或环境变量提供的原 key 不随 Home 文件复制，不能用新 key 替换丢失的旧 key。
 
@@ -144,8 +144,8 @@ Molis Work 不往 Runtime 里装推进 Goal 的 Skill（第 44 批删除了 `goa
 
 安装后的 Runtime 接入由同一领域服务完成。当前 adapter 会只读探测 Codex、Claude Code、OpenCode、Pi Agent 和 Grok Build，并先生成包含配置路径、Molis Work MCP entry、备份位置和重启说明的预览；只有用户对当前 Runtime 和当前 plan 明确确认后才会写入。写入作为一个事务验证，失败会恢复原配置字节。移除时只撤销 Molis Work ownership receipt 记录且仍未被用户改写的内容。未知同名配置会显示冲突，不会被覆盖。
 
-确认接入后，**新开 Codex 或 Claude Code 会话**以读取更新后的 MCP 清单。可在新会话发送「继续用 Molis Work」。首次解析优先使用已有会话绑定或有效的目录默认项目。没有这两项且未主动解绑时，当前目录及其祖先目录只关联一个项目会自动接续，关联多个则请你选择。若没有关联，可能只给历史建议或项目列表。详见 [MCP 工作入口绑定](mcp.md#runtime-工作入口绑定推荐)。
+确认接入后，**新开 Codex 或 Claude Code 会话**以读取更新后的 MCP 清单。可在新会话发送「继续用 Molis Work」。首次解析优先使用已有会话绑定或有效的目录默认项目。没有这两项且未主动解绑时，当前目录及其祖先目录只关联一个项目会自动接续，关联多个则请你选择。若没有关联，可能只给历史建议或项目列表。要让它读取和操作内容，还要在「能力 › 对外接入」打开允许它使用的空间。详见 [MCP 工作入口绑定](mcp.md#runtime-工作入口绑定推荐)。
 
-项目创建和当前 Session 关联是独立操作：Runtime 经 MCP 的 `molis_work_v1_context_list_projects`、`molis_work_v1_context_bind` 或 `molis_work_v1_context_create_and_bind` 操作，并且只在用户明确选择后写入 Molis Work 自己的数据目录。Web 可创建、改名和打开项目，也可管理已经确认过的 Session 与 workspace 关联；网页中的项目选择本身不会改变 Runtime 连接，新 Session 仍要先确认项目。
+项目创建和当前 Session 关联是独立操作：Runtime 经 MCP 的 `molis_work_v1_context_list_projects`、`molis_work_v1_context_bind` 或 `molis_work_v1_context_create_and_bind` 操作，并且只在用户明确选择后写入 Molis Work 自己的数据目录。Web 可创建、改名和打开项目，也可管理已经确认过的 Session 与 workspace 关联；网页中的项目选择本身不会改变 Runtime 连接。
 
-Web 只监听 loopback 地址。控制令牌保存在 Molis Work home 的 `config/web-control-token`，并写入本机页面；所有 Web API 写请求还必须通过同源 Origin、控制令牌和一次性操作键校验。非本机 Host、第三方页面盲发、缺少凭据或重复请求都会在进入项目 catalog、Runtime 配置服务或各插件动作前被拒绝。这个浏览器门禁不替代各领域流程原有的用户确认和幂等规则。
+Web 只监听 loopback 地址。控制令牌保存在 Molis Work home 的 `config/web-control-token`，仅供本机 CLI／服务调用，**永不写入页面**；浏览器页面改用 HttpOnly 会话 Cookie 与 `x-molis-work-page-session` 请求头（见 [S-web-sessions](system/security-invariants/S-web-sessions.md)）。所有 Web API 写请求还必须通过同源 Origin、会话校验（或本机调用的控制令牌）和一次性操作键校验。非本机 Host、第三方页面盲发、缺少凭据或重复请求都会在进入项目 catalog、Runtime 配置服务或各插件动作前被拒绝。这个浏览器门禁不替代各领域流程原有的用户确认和幂等规则。

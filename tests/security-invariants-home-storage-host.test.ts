@@ -3,12 +3,15 @@ import { mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
+import { EventEmitter } from "node:events";
 import { Server } from "node:http";
-import { MolisWorkLocalHost, LocalHost, ShelfPart, ensureSystemAgentService, captureHostLog, hostLog, molisWorkHostProjectReference, runningPluginPlatform, type HomeInitializationFailure } from "@molis-ai/molis-work-app-local-host";
+import { WebSocketServer } from "ws";
+import { MolisWorkLocalHost, LocalHost, ShelfPart, ensureSystemAgentService, molisWorkHostProjectReference, runningPluginPlatform, type HomeInitializationFailure } from "@molis-ai/molis-work-app-local-host";
+import { captureHostLog, hostLog } from "@molis-ai/molis-work-host-base";
 import { createDesktopWebCore, openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ACCOUNT_PROVIDER_ID } from "@molis-ai/molis-work-service-account";
-import { PrologueAgentAdapter } from "@molis-ai/molis-work-service-agent-host";
+import { PrologueAgentAdapter } from "@molis-ai/molis-work-service-agent-host/testing";
 import { deferred } from "./fixtures/home-runtime.js";
 import { partitionProbe } from "./fixtures/partition-plugin-fixture-b.js";
 import { storageOwnerProcesses } from "./fixtures/home-storage-owner.js";
@@ -96,10 +99,32 @@ test("RAC-105-A-08: a Host retains ownership after its SDK fails to close and re
   await assert.rejects(host.close(), error => error === failure);
   assert.equal(closes, 1);
   assert.deepEqual(await peer.request("acquire"), { code: "storage.owner.busy" });
-  await assert.rejects(service.ready, /已关闭/);
+  await assert.rejects(service.ready, { code: "actions.host_closed", text_key: "common.error.unavailable" });
   assert.equal(closes, 1, "a refused ready query cannot retry cleanup");
   await host.close();
   assert.equal(closes, 2);
+  assert.equal((await peer.request("acquire")).state, "held"); await peer.stop();
+});
+
+test("RAC-105-A-08: closing a Host waits for a catalog read already under way and refuses new ones before giving the Home back", { timeout: 60_000 }, async t => {
+  const entered = deferred(), finish = deferred();
+  let host: MolisWorkLocalHost | undefined;
+  t.after(async () => { finish.resolve(); await host?.close(); });
+  const peers = storageOwnerProcesses(t), home = mkdtempSync(join(tmpdir(), "home-owner-catalog-call-"));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  const catalog = host.configurePersonalPlanning(home, withMolisWorkProjectCatalog);
+  // Background work holds a catalog the Host's own lease opened, the way an Agent tool or a plugin read does while the Host is told to close.
+  const reading = catalog({ homeDirectory: home }, async opened => { entered.resolve(); await finish.promise; return opened.listPartitions().length; });
+  await entered.promise;
+  const peer = await peers.start(join(home, "agent-runtime"));
+  let closed = false; const closing = host.close().then(() => { closed = true; });
+  assert.deepEqual(await peer.request("acquire"), { code: "storage.owner.busy" }, "the Home stays owned while the read is under way");
+  assert.equal(closed, false);
+  finish.resolve();
+  assert.ok(await reading >= 1, "the read under way completes on its own catalog");
+  await closing;
+  await assert.rejects(catalog({ homeDirectory: home }, () => undefined), { code: "host.closed" });
   assert.equal((await peer.request("acquire")).state, "held"); await peer.stop();
 });
 
@@ -143,13 +168,14 @@ function failedConstruction(t: TestContext, options: { mode: "host" | "web"; pen
   const originalHostClose = MolisWorkLocalHost.prototype.close, originalPluginsClose = ShelfPart.prototype.close;
   const originalConfigure = MolisWorkLocalHost.prototype.configurePersonalPlanning;
   const originalRegistry = LocalHost.prototype.actionRegistry;
-  const originalKernelClose = LocalHost.prototype.close, originalOn = Server.prototype.on, originalServerClose = Server.prototype.close;
+  const originalKernelClose = LocalHost.prototype.close, originalServerClose = Server.prototype.close;
+  const restoreSocketAttach = () => { Reflect.deleteProperty(WebSocketServer.prototype, "on"); };
   const teardownOnly = new Set<MolisWorkLocalHost>();
   let failure: HomeInitializationFailure | undefined, borrowedHost: MolisWorkLocalHost | undefined;
   const state = { pluginCloses: 0, kernelCloses: 0, serverCloses: 0, hostCloses: 0, registrationFaults: 0, upgradeRefused: false, rejectRemaining: pending ? 0 : 2 };
   const cleanupFailure = new Error("temporary actual Home plugin cleanup refusal");
   t.after(async () => {
-    state.rejectRemaining = 0; gate.resolve(); Server.prototype.on = originalOn;
+    state.rejectRemaining = 0; gate.resolve(); restoreSocketAttach();
     try {
       if (typeof failure?.close === "function") await failure.close();
       // This is test teardown after assertion failure, never the API used to prove product recovery.
@@ -184,10 +210,11 @@ function failedConstruction(t: TestContext, options: { mode: "host" | "web"; pen
     return originalPluginsClose.call(this);
   };
   if (borrowed) borrowedHost = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
-  Server.prototype.on = function (event: string, listener: (...args: never[]) => void) {
-    if (event === "upgrade" && !state.upgradeRefused) { state.upgradeRefused = true; throw reason; }
-    Reflect.apply(originalOn, this, [event, listener]); return this;
-  };
+  // The Web core's late fault: the first of its sockets (the side panel's browser) refuses to attach, after the transport holds the Home.
+  WebSocketServer.prototype.on = function (this: WebSocketServer, event: string, listener: (...args: unknown[]) => void) {
+    if (event === "connection" && !state.upgradeRefused) { state.upgradeRefused = true; throw reason; }
+    return EventEmitter.prototype.on.call(this, event, listener);
+  } as WebSocketServer["on"];
   Server.prototype.close = function (...args: Parameters<typeof Server.prototype.close>) { state.serverCloses++; originalServerClose.apply(this, args); return this; };
   try {
     if (mode === "host") new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
@@ -200,7 +227,7 @@ function failedConstruction(t: TestContext, options: { mode: "host" | "web"; pen
   assert.equal(state.registrationFaults, mode === "host" ? 1 : 0, "the late Host registration fault must be reached exactly once");
   assert.ok(failure);
   return { home, root: join(home, "agent-runtime"), peers, failure, state, cleanupFailure, gate, entered,
-    borrowedHost, restoreUpgrade: () => { Server.prototype.on = originalOn; } };
+    borrowedHost, restoreUpgrade: restoreSocketAttach };
 }
 
 for (const scenario of [{ mode: "host", pending: false }, { mode: "host", pending: true }, { mode: "web", pending: false }, { mode: "web", pending: true }, { mode: "web", pending: false, configureFailure: true }] as const) {
@@ -208,7 +235,7 @@ for (const scenario of [{ mode: "host", pending: false }, { mode: "host", pendin
   const beforeTransport = "configureFailure" in scenario;
   test(`RAC-105-A-13: ${mode}${beforeTransport ? " before transport registration" : ""} initialization exposes ${pending ? "pending" : "failed"} cleanup and only then permits same-Home reopening`, { timeout: 30_000 }, async t => {
     const cause = new Error("initial construction cause");
-    const reason = new ActionError("actions.input_invalid", "late initializer refusal", { cause });
+    const reason = new ActionError("actions.input_invalid", "late initializer refusal", { text_key: "", cause });
     const f = failedConstruction(t, { ...scenario, reason });
     assert.equal(f.failure, reason); assert.ok(f.failure instanceof ActionError);
     assert.equal(f.failure.code, "actions.input_invalid"); assert.equal(f.failure.message, reason.message); assert.equal(f.failure.cause, cause);
@@ -230,7 +257,7 @@ for (const scenario of [{ mode: "host", pending: false }, { mode: "host", pendin
     }
     assert.equal(f.state.pluginCloses, pending ? 1 : 3);
     assert.equal(f.state.kernelCloses, 1, "successfully closed real Kernel resources are not closed again on retry");
-    if (mode === "web") assert.equal(f.state.serverCloses, beforeTransport ? 0 : 1, "only the HTTP listener that actually existed was closed, exactly once");
+    if (mode === "web") assert.equal(f.state.serverCloses, beforeTransport ? 0 : 1, "the listener closes only when the core it serves stops, exactly once");
     f.restoreUpgrade();
     const next = new MolisWorkLocalHost({ homeDirectory: f.home, completeText: null });
     assert.deepEqual(await peer.request("acquire"), { code: "storage.owner.busy" }, "the same process can reopen immediately after cleanup, and excludes the peer again");
@@ -258,7 +285,7 @@ test("RAC-105-A-14: a failed borrowed Web transport never closes or releases its
 });
 
 test("RAC-105-A-14: non-extensible errors, existing close properties and primitive reasons preserve their original cause", { timeout: 30_000 }, async t => {
-  const cause = new Error("original wrapped cause"), frozen = Object.freeze(new ActionError("actions.input_invalid", "frozen initial failure", { cause, kind: "invalid" }));
+  const cause = new Error("original wrapped cause"), frozen = Object.freeze(new ActionError("actions.input_invalid", "frozen initial failure", { text_key: "", cause, kind: "invalid" }));
   let foreignCloseCalls = 0;
   const foreign = Object.assign(new Error("initial failure with an unrelated close"), { close: () => { foreignCloseCalls++; } });
   for (const [name, reason] of [["frozen ActionError", frozen], ["foreign close", foreign], ["falsy reason", 0]] as const) await t.test(name, async t => {
@@ -266,7 +293,9 @@ test("RAC-105-A-14: non-extensible errors, existing close properties and primiti
     assert.notEqual(f.failure, reason); assert.equal(f.failure.cause, reason);
     if (reason === frozen) {
       assert.ok(f.failure instanceof ActionError); assert.equal(f.failure.code, frozen.code); assert.equal(f.failure.kind, frozen.kind);
-      assert.equal(f.failure.message, frozen.message); assert.ok(f.failure.cause instanceof ActionError); assert.equal(f.failure.cause.cause, cause);
+      // The wrapper carries its own developer diagnostic and forwards the original's words; the original message stays reachable by `cause`.
+      assert.equal(f.failure.message, "Home initialization failed"); assert.equal(f.failure.text_key, frozen.text_key ?? "common.error.internal");
+      assert.ok(f.failure.cause instanceof ActionError); assert.equal(f.failure.cause.message, "frozen initial failure"); assert.equal(f.failure.cause.cause, cause);
       const records: Parameters<typeof captureHostLog>[0] = [], restore = captureHostLog(records);
       try { hostLog.error("host", "initialization_caller", f.failure); } finally { restore(); }
       assert.deepEqual(records[0]?.error, { name: "ActionError", code: "actions.input_invalid" });
@@ -342,7 +371,7 @@ for (const resource of ["search", "placement"] as const) for (const lateFailure 
 
 for (const mode of ["host", "web"] as const) {
   test(`RAC-105-A-15: the failed ${mode} initializer's public cleanup has the same bounded wait and retains its pending work`, { timeout: 30_000 }, async t => {
-    const reason = new ActionError("actions.input_invalid", "original initializer failure"), records: Parameters<typeof captureHostLog>[0] = [];
+    const reason = new ActionError("actions.input_invalid", "original initializer failure", { text_key: "" }), records: Parameters<typeof captureHostLog>[0] = [];
     const restoreLog = captureHostLog(records); t.after(restoreLog);
     t.mock.timers.enable({ apis: ["setTimeout"] });
     const f = failedConstruction(t, { mode, pending: true, reason });

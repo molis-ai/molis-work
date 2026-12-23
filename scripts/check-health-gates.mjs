@@ -8,11 +8,11 @@
 //   1. security invariants: every docs/system/security-invariants/ record names tests that exist and that CI runs
 //      (scripts/gates/security-invariants.mjs; C-01..C-12; PR-blocking vs nightly macOS-only parsed from ci.yml `if:`)
 //   2. table owners: a table is read and written only by the package that creates it (scripts/gates/table-owners.mjs; C-10/C-12)
-//   3. plugin names in the platform: platform code names no plugin; every place still on main is listed, one line per file, with
+//   3. plugin names in the platform: platform code and platform dictionaries name no plugin; every place still on main is listed, one line per file, with
 //      the lane that removes it, and anything else fails (scripts/gates/platform-plugin-names.mjs, tooling/gates/platform-plugin-names.json)
 //   4. test import splits: no test process loads a package from both its source and its build (scripts/gates/test-import-splits.mjs)
-//   5. refusal assertions: no assert.throws/rejects without a matcher or with a bare string one, either accepts any error (scripts/gates/test-assert-matchers.mjs)
-//   6. plugin registry: the built-in plugin registry matches its generator (scripts/generate-plugin-registry.mjs --check)
+//   5. refusal assertions: no assert.throws/rejects without a matcher, with a bare string/undefined one, or with a tautological one (() => true, Boolean, Object, {}, /.*/) across workspace test files excluding specs/archive/ (scripts/gates/test-assert-matchers.mjs)
+//   6. plugin packages: check the inputs to the standard package build, and keep plugin imports out of the apps
 //   7. vendored packages: vendored package archives match their sha256 & provenance records (scripts/gates/vendored-provenance.mjs)
 //   8. interface words: every t(…) call reads a declared key written in full, consistent across locales, and every word is read (scripts/gates/translations.mjs)
 // Plus a non-blocking advisory warning when AGENTS.md exceeds 16,384 bytes (Decision 87 A5-2).
@@ -36,8 +36,8 @@ import { testImportSplitProblems } from "./gates/test-import-splits.mjs";
 import { testAssertMatcherProblems } from "./gates/test-assert-matchers.mjs";
 import { vendoredProvenanceProblems } from "./gates/vendored-provenance.mjs";
 import { repositoryProblems, scanTree } from "./gates/translations.mjs";
-import { CATALOG_FILE, PLATFORM_FILE, pluginRegistryProblems } from "./generate-plugin-registry.mjs";
-import { nativePluginEntries, WORKSPACE_PACKAGES } from "./workspace-packages.mjs";
+import { pluginPackageProblems } from "./gates/home-runtime-entries.mjs";
+import { pluginPackageEntries, WORKSPACE_PACKAGES } from "./workspace-packages.mjs";
 
 const USAGE = "usage: check-health-gates.mjs [--root <dir>]";
 const fail = (message) => { console.error(message); process.exit(2); };
@@ -73,19 +73,21 @@ const snapshot = {
   },
 };
 
-// The plugin registry is generated from the workspace package list of the repository being checked; a scratch root has none.
-const packages = root === ownRoot ? WORKSPACE_PACKAGES : nativePluginEntries(root);
-const hasRegistry = root === ownRoot || packages.some(item => item.registration !== undefined)
-  || files.some(file => file === CATALOG_FILE || file === PLATFORM_FILE || /^plugins\/native\/[^/]+\/src\/registration\.ts$/u.test(file));
+// For --root, inspect only the target's own package declarations.
+const packages = root === ownRoot ? WORKSPACE_PACKAGES : pluginPackageEntries(root);
+const hasPackages = packages.some(item => item.kind === "plugin");
+const isCodeSource = (file) => /^(?:apps|horizontal|modules|packages|plugins|server|tooling)\//.test(file)
+  && /\.(ts|mts|tsx|js|mjs|cjs)$/.test(file) && !file.endsWith(".d.ts")
+  && !/(^|\/)(tests?|dist|node_modules|fixtures)\//.test(file) && !/(^|\/|\.)test\.(ts|mts|tsx|js|mjs|cjs)$/.test(file);
 const guardrails = [
   ["security invariants", () => securityInvariantProblems(snapshot)],
   ["table owners", () => tableOwnerProblems(snapshot, { isSource })],
-  ["plugin names in the platform", () => platformPluginNameProblems(snapshot, isSource)],
+  ["plugin names in the platform", () => platformPluginNameProblems(snapshot, isCodeSource)],
   ["test import splits", () => testImportSplitProblems(snapshot)],
   ["refusal assertions", () => testAssertMatcherProblems(snapshot)],
-  [hasRegistry ? "plugin registry" : "plugin registry (not applicable, no registrations)", () => pluginRegistryProblems(snapshot, packages)],
+  [hasPackages ? "plugin packages" : "plugin packages (not applicable, no registrations)", () => pluginPackageProblems(snapshot, packages)],
   ["vendored packages", () => vendoredProvenanceProblems(root)],
-  ["interface words", () => repositoryProblems(scanTree(snapshot, isSource))],
+  ["interface words", () => repositoryProblems(scanTree(snapshot, isCodeSource))],
 ];
 
 const AGENTS_MD_ADVISORY_BYTES = 16_384;

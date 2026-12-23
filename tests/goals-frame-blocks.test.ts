@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { UiFrameBlockTarget } from "@molis-ai/molis-work-contracts/platform/ui";
 import { fillBody, type FrameBlock } from "../plugins/native/goals/src/browser/frame-blocks.js";
+import { frameContainerClient } from "../plugins/native/goals/src/browser/frame-container.js";
+import { GOALS_PLUGIN_ID } from "../plugins/native/goals/src/identity.js";
 
 // A minimal DOM: enough of an element for a frame block's article, its body and a read reply's template.
 class FakeElement {
@@ -26,7 +28,84 @@ const withFakeDocument = (t: test.TestContext) => {
 };
 
 const block: FrameBlock = { id: "block-1", kind: "notes", itemId: "note-1", readingSurface: "notes", readingObject: "note-1", title: "Note", x: 0, y: 0 };
-const route = (path: string) => path;
+
+test("91B-0b board choices stay in their place while the same Goal keeps its camera across places in one project", t => {
+  const scope = globalThis as unknown as Record<string, unknown>;
+  const saved = { document: scope.document, window: scope.window, localStorage: scope.localStorage, sessionStorage: scope.sessionStorage, CSS: scope.CSS, t: scope.t, Element: scope.Element };
+  t.after(() => { Object.assign(scope, saved); });
+  const local = new Map<string, string>(), session = new Map<string, string>();
+  const storage = (values: Map<string, string>) => ({
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => values.set(key, value),
+  });
+  Object.assign(scope, {
+    localStorage: storage(local), sessionStorage: storage(session),
+    CSS: { escape: String }, t: { text: (key: string) => key }, Element: EventTarget,
+  });
+  const mount = (project: string, place: string) => {
+    const nodes = new Map<string, ReturnType<typeof node>>();
+    function node() {
+      return Object.assign(new EventTarget(), {
+        hidden: false, dataset: {} as Record<string, string>, style: {} as Record<string, string>,
+        querySelector: (selector: string): EventTarget | null => nodes.get(selector) ?? null,
+        querySelectorAll: () => [], closest: () => null, replaceChildren() {},
+      });
+    }
+    for (const name of ["goal-canvas-shell", "goal-frame-surface", "frame-canvas", "frame-world", "frame-picker", "frame-picker-search", "frame-picker-kind", "frame-picker-list"]) {
+      nodes.set("[data-" + name + "]", node());
+    }
+    const shell = nodes.get("[data-goal-canvas-shell]")!;
+    scope.document = Object.assign(node(), { body: { dataset: { boardView: "current" } } });
+    scope.window = new EventTarget();
+    const container = frameContainerClient({
+      get placeKey() { return place; }, getProjectId: () => project, getSurface: () => GOALS_PLUGIN_ID,
+      visibleGoals: () => ["A", "B"].map(goal_id => ({ goal: { goal_id, title: goal_id } })),
+      showToast() {}, frameAssets: async () => ({ list: async () => [], resolve: async asset => asset, drag: async () => undefined }),
+      setWorkSurface() {},
+      setWorkspaceMode() {}, setMobileView() {}, applySelection() {}, locateGraphNode() {}, readBlock: async () => assert.fail("no block is open"),
+    });
+    return {
+      container, shell, move(to: string) { place = to; container.restore(); },
+      pan() { nodes.get("[data-frame-canvas]")!.dispatchEvent(Object.assign(new Event("wheel"), { deltaX: 40, deltaY: 10 })); },
+      camera() { return nodes.get("[data-frame-world]")!.style.transform; },
+    };
+  };
+  const first = mount("project", "right");
+  first.container.showList();
+  first.move("left");
+  first.container.showCanvas();
+  first.container.showGoalFrame("A");
+  const initial = first.camera();
+  first.pan();
+  const moved = first.camera();
+  assert.notEqual(moved, initial);
+  first.move("right");
+  assert.equal(first.container.isFrameTabActive(), false);
+  assert.equal(first.shell.dataset.boardView, "list");
+  first.container.showKanban();
+  first.move("left");
+  assert.equal(first.shell.dataset.boardView, "canvas");
+  const copy = mount("project", "right");
+  assert.equal(copy.shell.dataset.boardView, "kanban");
+  copy.container.showGoalFrame("A");
+  assert.equal(copy.camera(), moved);
+  copy.container.showGoalFrame("B");
+  assert.equal(copy.camera(), initial);
+  const persistentKeys = local.size;
+  const fresh = mount("project", "new");
+  assert.equal(fresh.shell.dataset.boardView, "kanban");
+  fresh.container.showCanvas();
+  assert.equal(local.size, persistentKeys, "a new place adds no persistent layout key");
+  session.clear();
+  const restarted = mount("project", "right");
+  assert.equal(restarted.shell.dataset.boardView, "canvas");
+  restarted.container.showGoalFrame("A");
+  assert.equal(restarted.camera(), moved);
+  const other = mount("other", "left");
+  assert.equal(other.shell.dataset.boardView, "list");
+  other.container.showGoalFrame("A");
+  assert.equal(other.camera(), initial);
+});
 
 // BL-frame-container-double-read: a frame redraw rebuilds every block's article while an opened block's body is still being
 // read. The new body joins the read under way; once that read settles, opening the block again asks the owner afresh.
@@ -38,16 +117,66 @@ test("BL-frame-container-double-read a redraw during a block read does not read 
   const readBlock = (target: UiFrameBlockTarget) => { reads.push(target); return new Promise<string>(resolve => { pending.push(resolve); }); };
   const before = new FakeElement(new FakeElement());
   const after = new FakeElement(new FakeElement());
-  const first = fillBody(before as unknown as HTMLElement, block, route, false, undefined, readBlock);
-  const redrawn = fillBody(after as unknown as HTMLElement, block, route, false, undefined, readBlock);
+  const first = fillBody(before as unknown as HTMLElement, block, readBlock);
+  const redrawn = fillBody(after as unknown as HTMLElement, block, readBlock);
   answer("<article data-frame-reading></article>");
   await Promise.all([first, redrawn]);
-  assert.equal(reads.length, 1, "both bodies share one read");
+  assert.deepEqual(reads, [{ kind: "stage", surface: "notes", objectId: "note-1" }], "both bodies share one read");
   const body = (article: FakeElement) => article.querySelector() as FakeElement;
   assert.equal(body(after).dataset.loaded, "notes:note-1", "the redrawn body shows the shared reply");
 
-  const again = fillBody(new FakeElement(new FakeElement()) as unknown as HTMLElement, block, route, true, undefined, readBlock);
+  const again = fillBody(new FakeElement(new FakeElement()) as unknown as HTMLElement, block, readBlock, true);
   answer("<article data-frame-reading></article>");
   await again;
   assert.equal(reads.length, 2, "a settled read is not reused");
+});
+
+test("switching a frame block to an artifact ignores a late stage reply and reopens only on retry", async t => {
+  withFakeDocument(t);
+  const body = new FakeElement();
+  const article = new FakeElement(body) as unknown as HTMLElement;
+  const artifact: FrameBlock = { id: "block-1", kind: "artifact", itemId: "version-1", title: "Brief", x: 0, y: 0 };
+  const pending = Promise.withResolvers<string>();
+  const requests: UiFrameBlockTarget[] = [];
+  const read = (target: UiFrameBlockTarget) => {
+    requests.push(target);
+    return target.kind === "stage" ? pending.promise : Promise.resolve('<article data-frame-reading>Brief</article>');
+  };
+  const old = fillBody(article, block, read);
+  await fillBody(article, artifact, read);
+  const current = body.children[0];
+  assert.ok(current);
+  assert.equal(body.dataset.loaded, "artifact:version-1");
+  pending.resolve("<article data-frame-reading>Older record</article>");
+  await old;
+  assert.equal(body.children[0], current, "an older reply cannot overwrite the selected version");
+  await fillBody(article, artifact, read);
+  assert.deepEqual(requests, [{ kind: "stage", surface: "notes", objectId: "note-1" }, { kind: "artifact", version_uuid: "version-1" }]);
+  await fillBody(article, artifact, read, true);
+  assert.notEqual(body.children[0], current);
+  assert.equal(requests.length, 3);
+});
+
+test("a refused frame block shows a retry without bypassing the frame service", async t => {
+  withFakeDocument(t);
+  const scope = globalThis as unknown as Record<string, unknown>;
+  const previous = scope.molisWorkRequest;
+  let requests = 0;
+  const error = new Error("unavailable");
+  scope.molisWorkRequest = Object.assign(() => assert.fail("a frame read must use the scoped service"), {
+    show: (_node: unknown, reason: unknown) => assert.equal(reason, error),
+  });
+  t.after(() => { scope.molisWorkRequest = previous; });
+  const body = new FakeElement();
+  const article = new FakeElement(body) as unknown as HTMLElement;
+  const read = async () => {
+    if (++requests === 1) throw error;
+    return "<article data-frame-reading></article>";
+  };
+  await fillBody(article, block, read);
+  assert.equal(body.dataset.loaded, undefined);
+  assert.equal((body.children[1] as FakeElement).dataset.frameBlockRetry, "");
+  await fillBody(article, block, read, true);
+  assert.equal(requests, 2);
+  assert.equal(body.dataset.loaded, "notes:note-1");
 });

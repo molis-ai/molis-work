@@ -1,16 +1,146 @@
+import { ActionError, actionAvailabilityForCaller, actionAvailabilityReason, bindActionHandler, defineFileEntriesAction, defineSearchEntriesAction, defineSubjectContextAction, modelReadsAction, searchText, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionSchema, type BoundActionClient, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { PluginModelAvailability } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
-import { cogniaPublications, publicationHandlers } from "./publication.js";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { arraySchema, createActionDefinition, nullableSchema, objectSchema, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
-import { actionAvailabilityForCaller, actionAvailabilityReason, bindActionHandler, ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { ActionAvailability, ActionCallContext, ActionExecutionContext, ActionDefinition, ActionHandlerBinding, ActionSchema, BoundActionClient, InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
-import { generateCogniaDraft, type CogniaAiPorts, type CogniaDraftResult } from "./ai.js";
+import { defineDirectoryListAction, type DirectoryListSection } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
+import { arraySchema as array, bindDirectoryListHandler, bindFileEntriesHandler, bindSearchEntriesHandler, createActionDefinition, definePublishedKind, nullableSchema as nullable, objectSchema as object, subjectContextPage, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { COGNIA_MODEL_REQUIRED, generateCogniaDraft, type CogniaAiPorts, type CogniaDraftResult } from "./ai.js";
+import { excerptOf } from "./content.js";
 import type { CogniaStore, CogniaStores } from "./store.js";
-import { COGNIA_LIMITS, COGNIA_PLUGIN_ID, cogniaErrors, requireCognia, type Domain, type Draft, type ImportFile, type Material, type Preview, type Receipt, type Source } from "./types.js";
-import * as s from "./action-schema.js";
-import { cogniaSearchActions, createCogniaSearchHandlers } from "./search.js";
+import { COGNIA_LIMITS, COGNIA_PLUGIN_ID, SKIP_REASON, cogniaErrors, requireCognia, type Domain, type Draft, type DraftSummary, type ImportFile, type Material, type Preview, type Receipt, type Source, type SourceKind } from "./types.js";
+
+const text = { type: "string" } as const;
+const id = { type: "string", minLength: 1, maxLength: 500 } as const;
+const integer = { type: "integer", minimum: 0 };
+const revision = { type: "integer", minimum: 1 } as const;
+const domainSchema = object({ id, name: text });
+const kindSchema = { enum: ["obsidian", "llm-wiki", "markdown"] } as const;
+const role = { enum: ["material", "wiki", "index", "log", "attachment"] };
+const sourceSchema = object({ id, name: text, kind: kindSchema, locator: text, domain_id: nullable(id) });
+const materialFields = { id, source_id: id, path: text, title: text, tags: array(text), aliases: array(text), domain_id: nullable(id), role, revision, hash: text, bytes: integer, updated_at: text, mime: text };
+const edited = { type: "boolean" };
+const materialSchema = object({ ...materialFields, body: text, frontmatter: text, edited }, [...Object.keys(materialFields), "body", "frontmatter"]);
+const summarySchema = object({ ...materialFields, excerpt: text, edited }, [...Object.keys(materialFields), "excerpt"]);
+const reference = object({ label: id, material_id: id, revision, title: text, path: text, body: text, changed: { const: true } }, ["label", "material_id", "revision", "title", "path", "body"]);
+const draftRequired = { id, title: text, domain_id: nullable(id), mode: { enum: ["synthesize", "query"] }, saved_id: nullable(id), created_at: text };
+const uncited = { type: "boolean" };
+const answerFlagSchema = { json_invalid: { const: true }, truncated: { const: true } } as const;
+const draftSummarySchema = object({ ...draftRequired, cited: integer, uncited, ...answerFlagSchema }, [...Object.keys(draftRequired), "cited"]);
+const draftSchema = object({ ...draftRequired, body: text, references: array(reference), uncited, ...answerFlagSchema }, [...Object.keys(draftRequired), "body", "references"]);
+const link = object({ target: text, label: text, status: { enum: ["resolved", "missing", "ambiguous", "external", "unsafe"] }, material_id: id }, ["target", "label", "status"]);
+const detailFields = { material: materialSchema, current_revision: nullable(revision), outgoing: array(link), incoming: array(materialSchema), references: array(reference) };
+const detailSchema = object({ ...detailFields, ...answerFlagSchema }, Object.keys(detailFields));
+const skipReason = { enum: Object.values(SKIP_REASON) } as const;
+const fileSchema = object({ path: { ...id, maxLength: 1000 }, data: text, reason: skipReason }, ["path"]);
+const filesSchema = { ...array(fileSchema), maxItems: 1000 } as const;
+const entrySchema = object({ path: text, status: { enum: ["new", "update", "unchanged", "kept", "skipped"] }, reason: skipReason, role, bytes: integer }, ["path", "status"]);
+const previewSchema = object({ id, source: sourceSchema, entries: array(entrySchema), expires_at: integer });
+const receiptSchema = object({ id, source_id: id, added: integer, updated: integer, unchanged: integer, kept: integer, skipped: integer, material_ids: array(id), entries: array(entrySchema) });
+const materialInput = { title: { ...text, minLength: 1, pattern: "\\S" }, body: { ...text, description: `Full material text, up to ${COGNIA_LIMITS.text_bytes} bytes in UTF-8.` }, domain_id: nullable(text) } as const;
+const importFields = { kind: kindSchema, name: { ...text, minLength: 1 }, source_id: id, domain_id: nullable(text) } as const;
+const readInput = object({ id, revision }, ["id"]);
+const deleted = object({ deleted: { const: true } });
+const pageFields = { page_size: { type: "integer", minimum: 1 }, cursor: { type: ["string", "null"] } } as const;
+const filterFields = { domain_id: text, source_id: text } as const;
+const workspaceInput = object({ ...pageFields, query: text, ...filterFields }, []);
+export type Filters = InferActionInput<typeof workspaceInput>;
+const searchInput = object({ ...pageFields, query: { ...id, pattern: "\\S" }, ...filterFields }, ["query"]);
+const createMaterialInput = object(materialInput, ["title", "body"]);
+export type CreateMaterialInput = InferActionInput<typeof createMaterialInput>;
+const updateMaterialInput = object({ id, ...materialInput,
+  read: { ...object({ title: text, body: text, domain_id: nullable(text) }), description: "The title, body and domain as you read them before editing." } }, ["id", "title", "body"]);
+export type UpdateMaterialInput = InferActionInput<typeof updateMaterialInput>;
+const previewInput = object({ ...importFields, files: filesSchema, locator: text }, ["kind", "name", "files"]);
+export type ImportInput = InferActionInput<typeof previewInput>;
+const aiFields = { question: { ...text, minLength: 1 }, domain_id: text } as const;
+const synthesizeInput = { ...object({
+  material_ids: { ...array(id), minItems: 1, uniqueItems: true },
+  material_refs: { ...array(object({ id, revision })), minItems: 1, uniqueItems: true },
+  question: aiFields.question,
+}, []), oneOf: [{ required: ["material_ids"] }, { required: ["material_refs"] }] } as const;
+const queryInput = object(aiFields, ["question"]);
+export type DraftInput = (InferActionInput<typeof synthesizeInput> & { mode: "synthesize" }) | (InferActionInput<typeof queryInput> & { mode: "query" });
 
 const read = ["cognia:read"], write = [...read, "cognia:write"];
+const pubPermissions = { read, write };
+const domainPub = definePublishedKind<{ title: string }>({ ...pubPermissions, kind: "cognia_domain", artifact_type_id: "cognia.domain", title: "知识域", title_text: { key: "cognia.domain.artifact" } });
+const sourcePub = definePublishedKind<{ title: string; kind: SourceKind }>({ ...pubPermissions, kind: "cognia_source", artifact_type_id: "cognia.source", title: "来源", title_text: { key: "cognia.source.artifact" } });
+const materialPub = definePublishedKind<{ title: string; body: string; attachment?: { data: string; extension: string; mime: string } }>({ ...pubPermissions, kind: "cognia_material", artifact_type_id: "cognia.material", title: "资料", title_text: { key: "cognia.material.artifact" } });
+export const cogniaPublications = [domainPub, sourcePub, materialPub];
+
+const savedRef = (id: string, title: string) => ({ surface: COGNIA_PLUGIN_ID, id, title });
+
+function publicationHandlers(fixed: PluginFixedVersionsClient, stores: CogniaStores) {
+  return [
+    ...domainPub.bind(fixed, {
+      snapshot: id => stores.read(store => {
+        const record = store.domains().find(item => item.id === id);
+        requireCognia(record, "Domain not found", { key: "cognia.error.domain-not-found" }, cogniaErrors.not_found);
+        return { title: record.name };
+      }),
+      preview: value => ({ media_type: "text/plain", text: value.title }),
+      save: (value, _caller, id) => stores.write(store => savedRef(id, store.createDomain(value.title, id).name)),
+    }),
+    ...sourcePub.bind(fixed, {
+      snapshot: id => stores.read(store => { const record = store.userSource(id); return { title: record.name, kind: record.kind }; }),
+      preview: value => ({ media_type: "text/plain", text: value.title + "\n" + value.kind }),
+      save: (value, _caller, id) => stores.write(store => savedRef(id, store.copySource(id, value.title, value.kind).name)),
+    }),
+    ...materialPub.bind(fixed, {
+      snapshot: id => stores.read(store => {
+        const { title, body, role, mime, path } = store.read(id);
+        if (role !== "attachment") return { title, body };
+        const data = store.download(id).bytes.toString("base64");
+        return { title, body, attachment: { data, extension: path.slice(path.lastIndexOf(".")), mime } };
+      }),
+      preview: ({ body, attachment }) => attachment
+        ? { media_type: attachment.mime, bytes: Buffer.from(attachment.data, "base64") }
+        : { media_type: "text/markdown", text: body },
+      save: ({ title, body, attachment }, _caller, id) => stores.write(store => savedRef(id, store.createMaterial({ title, body }, id, attachment).title)),
+    }),
+  ];
+}
+
+const searchKinds = [{ kind: "cognia_material", title: "Material", surface: COGNIA_PLUGIN_ID }];
+const searchEntriesBase = defineSearchEntriesAction("cognia.search.entries", searchKinds, "Cognia materials", read, "project");
+const subjectReaderBase = defineSubjectContextAction("cognia.subject.read", "cognia_material", "Cognia material", read, "project");
+const cogniaSearchActions = {
+  // Its own refresh policy marks a source that announces its changes: the index trusts a listed revision until told otherwise.
+  entries: { ...searchEntriesBase, action: { ...searchEntriesBase.action, search_source: { kinds: searchKinds, refresh: {} } } },
+  subject: { ...subjectReaderBase, action: { ...subjectReaderBase.action, execution: { cost: "none" as const } } },
+  /** The side panel's file tab (specs/archive/side-panel): the person's knowledge by folder; previews read `subject`. */
+  files: defineFileEntriesAction("cognia.files.entries", searchKinds, "Cognia materials", read, "project"),
+};
+const revisionOf = (material: Material) => `${material.revision}:${material.hash}`;
+const titleOf = (material: Material) => material.title || material.path.split("/").at(-1) || material.id;
+const searchEntryOf = (material: Material) => ({
+  subject: { kind: "cognia_material", id: material.id }, revision: revisionOf(material), title: titleOf(material),
+  updated_at: material.updated_at, open: { surface: COGNIA_PLUGIN_ID, id: material.id },
+});
+const textMaterials = (store: CogniaStore) => store.materials().filter(material => material.role !== "attachment");
+
+function createCogniaSearchHandlers(withStore: <T>(run: (store: CogniaStore) => T) => T): ActionHandlerBinding[] {
+  return [
+    bindSearchEntriesHandler(cogniaSearchActions.entries, () => withStore(store => textMaterials(store).map(material => ({
+      ...searchEntryOf(material), summary: searchText([...material.tags, ...material.aliases, material.path].join(" "), 600), content: "context" as const,
+    })))),
+    bindFileEntriesHandler(cogniaSearchActions.files, () => withStore(store => textMaterials(store).map(material => ({
+      ...searchEntryOf(material), folder: material.path.split("/").slice(0, -1).filter(Boolean).slice(0, 32), media_type: "text/markdown", size: null,
+    })))),
+    bindActionHandler(cogniaSearchActions.subject, (input, caller) => withStore(store => {
+      let material: Material;
+      try { material = store.read(input.subject_id); }
+      catch (error) {
+        if ((error as { code?: string })?.code === "cognia.not_found") throw cogniaErrors.not_found("Material not found", { key: "cognia.error.material-not-found" });
+        throw error;
+      }
+      return subjectContextPage({ subject: { kind: "cognia_material", id: material.id }, revision: revisionOf(material), title: titleOf(material),
+        content: material.role === "attachment" ? "" : material.body, open: { surface: COGNIA_PLUGIN_ID, id: material.id } }, input, caller);
+    })),
+  ];
+}
+
 const libraryTopics = ["view:cognia", "search"] as const;
 const libraryOnly = ["view:cognia"] as const;
 function writeTopics(name: string) {
@@ -23,40 +153,44 @@ const define = <O>() => <const S extends ActionSchema>(name: string, title: stri
     ...(operation === "query" ? {} : { invalidates: writeTopics(name) }),
     ...(name === "material.create" || name === "material.update" || name === "draft.save" ? { result_subject: { id: "material.id", revision: "material.revision" } } : {}),
     ...(execution ? { execution } : {}), scope: "project", audiences, permissions, subject_kinds: ["cognia_material"], input_schema: input, output_schema: output, ...(concurrent ? { scheduling: "concurrent" } : {}), ...(required_actions ? { required_actions } : {}) });
-type Summary = Omit<Material, "body" | "frontmatter"> & { excerpt: string };
 
+type Summary = Omit<Material, "body" | "frontmatter"> & { excerpt: string };
 type Scan = { locator: string; name: string; files: ImportFile[] };
-const draftOutcome = objectSchema({ draft: s.draft, kept: { const: "structure_invalid" }, raw_text: s.text }, ["draft"]);
-type Workspace = Page<Summary> & { context_complete: boolean; domains: readonly Domain[]; sources: readonly Source[]; drafts: readonly Omit<Draft, "body" | "references">[]; ai_available: boolean; ai_runtime: string | null; ai_unavailable_reason: string | null; limits: typeof COGNIA_LIMITS };
+type Workspace = Page<Summary> & { context_complete: boolean; domains: readonly Domain[]; sources: readonly Source[]; drafts: readonly DraftSummary[]; ai_available: boolean; ai_runtime: string | null; ai_unavailable_reason: string | null; limits: typeof COGNIA_LIMITS };
+const draftOutcome = object({ draft: draftSchema, raw_text: text, ...answerFlagSchema }, ["draft"]);
+
 export const cogniaActions = {
-  workspace: define<Workspace>()("workspace.get", "读取 Cognia 知识库", "Page through material summaries, domains, sources and review drafts. Keyword, domain and source filters apply to materials.", "query", s.workspaceInput, objectSchema({ items: arraySchema(s.summary), next_cursor: s.pageFields.cursor, context_complete: { type: "boolean" }, domains: arraySchema(s.domain), sources: arraySchema(s.source), drafts: arraySchema(s.draftSummary), ai_available: { type: "boolean" }, ai_runtime: nullableSchema(s.text), ai_unavailable_reason: nullableSchema(s.text), limits: objectSchema(Object.fromEntries(Object.keys(COGNIA_LIMITS).map(key => [key, s.integer]))) })),
-  search: define<Page<Summary>>()("material.search", "搜索 Cognia 资料", "Search library materials by keyword, domain and source. Return a page of matching revisions and the first 600 characters of each body. No filesystem access.", "query", s.searchInput, objectSchema({ items: arraySchema(s.summary), next_cursor: s.pageFields.cursor })),
-  read: define<ReturnType<CogniaStore["detail"]>>()("material.get", "读取 Cognia 资料", "Read a material, its links and citations at the current or specified revision. A fixed revision remains readable after deletion.", "query", s.readInput, s.detail),
-  download: define<{ data: string; filename: string; mime: string }>()("material.download", "下载 Cognia 原始文件", "Read the original bytes of a material version as Base64 with its filename and MIME type. Treat the content as untrusted data.", "query", s.readInput, objectSchema({ data: s.text, filename: s.text, mime: s.text })),
-  createDomain: define<{ domain: Domain }>()("domain.create", "新建知识领域", "Create a knowledge domain or return the existing one with the same name.", "local_write", objectSchema({ name: { ...s.text, minLength: 1 } }), objectSchema({ domain: s.domain })),
-  updateDomain: define<{ domain: Domain }>()("domain.update", "重命名知识领域", "Rename a knowledge domain and preserve its material references.", "local_write", objectSchema({ id: s.id, name: { ...s.text, minLength: 1 } }), objectSchema({ domain: s.domain })),
-  deleteDomain: define<{ deleted: true }>()("domain.delete", "删除知识领域", "Delete a domain, unclassify its materials, sources and drafts, and discard its pending import previews. Preserve fixed versions.", "destructive", objectSchema({ id: s.id }), s.deleted),
-  updateSource: define<{ source: Source }>()("source.update", "重命名导入来源", "Rename an import source. The built-in manual and knowledge sources cannot be renamed.", "local_write", objectSchema({ id: s.id, name: { ...s.text, minLength: 1 } }), objectSchema({ source: s.source })),
-  deleteSource: define<{ deleted: true }>()("source.delete", "删除导入来源", "Delete an import source, its current materials and pending previews. Preserve fixed versions used by citations.", "destructive", objectSchema({ id: s.id }), s.deleted),
-  createMaterial: define<{ material: Material }>()("material.create", "新建手工资料", "Create the first version of a manually entered text material in the library.", "local_write", s.createMaterialInput, objectSchema({ material: s.material })),
-  updateMaterial: define<{ material: Material; previous: Material }>()("material.update", "修改知识资料", "Save the supplied text as a new version and return the previous version for undo. The last write wins. Reimport preserves local edits.", "local_write", s.updateMaterialInput, objectSchema({ material: s.material, previous: s.material })),
-  deleteMaterial: define<{ deleted: true }>()("material.delete", "删除当前资料", "Delete a current material. Existing references to fixed versions remain valid.", "destructive", objectSchema({ id: s.id }), s.deleted),
-  preview: define<{ preview: Preview }>()("import.preview", "预览文件导入", "Validate uploaded Base64 files and save an import preview. The locator identifies the source and cannot grant access to a local path.", "local_write", s.previewInput, objectSchema({ preview: s.preview })),
-  scan: define<Scan>()("directory.scan", "读取已授权的本机资料目录", "Read files under a folder grant using a relative path. Skip symlinks, hidden entries and unsupported files, observing file and batch size limits.", "query", objectSchema({ grant_id: { ...s.id, maxLength: 200 }, path: { ...s.id, maxLength: 2000 } }, ["grant_id", "path"]), objectSchema({ locator: s.text, name: s.text, files: s.files }), ["directory:read"], true, undefined, undefined, ["user"]),
-  previewDirectory: define<{ preview: Preview }>()("import.directory_preview", "预览已授权目录导入", "Read a relative path within an authorized folder and save an import preview. The locator only identifies the source. Import requires confirmation.", "local_write", objectSchema({ grant_id: { ...s.id, maxLength: 200 }, path: { ...s.id, maxLength: 2000 }, kind: s.kind, locator: s.text, source_id: s.id, domain_id: nullableSchema(s.text) }, ["grant_id", "path", "kind"]), objectSchema({ preview: s.preview }), [...write, "directory:read"], true, [{ capability_id: "cognia.directory.scan", provider_id: COGNIA_PLUGIN_ID }, { capability_id: "cognia.import.preview", provider_id: COGNIA_PLUGIN_ID }], undefined, ["user"]),
-  commit: define<{ receipt: Receipt }>()("import.commit", "确认资料导入", "Commit an import preview atomically. A retry returns the original receipt. A conflict prevents the entire import.", "local_write", objectSchema({ preview_id: s.id }), objectSchema({ receipt: s.receipt })),
-  cancel: define<{ cancelled: true }>()("import.cancel", "取消导入预览", "Discard an uncommitted preview. Already committed imports remain intact.", "local_write", objectSchema({ preview_id: s.id }), objectSchema({ cancelled: { const: true } })),
-  synthesize: define<CogniaDraftResult>()("knowledge.synthesize", "整理知识资料", "Use a text model to organize 1 to 5 materials into a review draft. Pass either material_refs for fixed revisions or material_ids for current ones. Keep uncited drafts for review. Saving to the library requires explicit adoption.", "local_write", s.synthesizeInput, draftOutcome, [...write, "model:invoke"], true, undefined, { cost: "metered" }),
-  query: define<CogniaDraftResult>()("knowledge.query", "根据知识库回答问题", "Use a text model to select materials from the chosen domain and draft an answer from their fixed revisions. Stop after selection if none qualify. Keep answers without valid citations as uncited review drafts.", "local_write", s.queryInput, draftOutcome, [...write, "model:invoke"], true, undefined, { cost: "metered" }),
-  draft: define<{ draft: Draft }>()("draft.get", "读取审阅草稿", "Read an unarchived review draft with its cited fixed versions, if any.", "query", objectSchema({ id: s.id }), objectSchema({ draft: s.draft })),
-  saveDraft: define<{ material: Material }>()("draft.save", "采纳知识草稿", "Adopt a reviewed draft as a library material. Repeating the save returns the existing material.", "local_write", objectSchema({ id: s.id }), objectSchema({ material: s.material })),
-  archiveDraft: define<{ deleted: true }>()("draft.archive", "归档审阅草稿", "Remove a draft from the review list. Preserve adopted materials and their citations.", "local_write", objectSchema({ id: s.id }), s.deleted),
+  workspace: define<Workspace>()("workspace.get", "读取 Cognia 知识库", "Page through material summaries, domains, sources and review drafts. Keyword, domain and source filters apply to materials.", "query", workspaceInput, object({ items: array(summarySchema), next_cursor: pageFields.cursor, context_complete: { type: "boolean" }, domains: array(domainSchema), sources: array(sourceSchema), drafts: array(draftSummarySchema), ai_available: { type: "boolean" }, ai_runtime: nullable(text), ai_unavailable_reason: nullable(text), limits: object(Object.fromEntries(Object.keys(COGNIA_LIMITS).map(key => [key, integer]))) })),
+  search: define<Page<Summary>>()("material.search", "搜索 Cognia 资料", "Search library materials by keyword, domain and source. Return a page of matching revisions and the first 600 characters of each body. No filesystem access.", "query", searchInput, object({ items: array(summarySchema), next_cursor: pageFields.cursor })),
+  read: define<ReturnType<CogniaStore["detail"]>>()("material.get", "读取 Cognia 资料", "Read a material, its links and citations at the current or specified revision. A fixed revision remains readable after deletion.", "query", readInput, detailSchema),
+  download: define<{ data: string; filename: string; mime: string }>()("material.download", "下载 Cognia 原始文件", "Read the original bytes of a material version as Base64 with its filename and MIME type. Treat the content as untrusted data.", "query", readInput, object({ data: text, filename: text, mime: text })),
+  createDomain: define<{ domain: Domain }>()("domain.create", "新建知识领域", "Create a knowledge domain or return the existing one with the same name.", "local_write", object({ name: { ...text, minLength: 1 } }), object({ domain: domainSchema })),
+  updateDomain: define<{ domain: Domain }>()("domain.update", "重命名知识领域", "Rename a knowledge domain and preserve its material references.", "local_write", object({ id, name: { ...text, minLength: 1 } }), object({ domain: domainSchema })),
+  deleteDomain: define<{ deleted: true }>()("domain.delete", "删除知识领域", "Delete a domain, unclassify its materials, sources and drafts, and discard its pending import previews. Preserve fixed versions.", "destructive", object({ id }), deleted),
+  updateSource: define<{ source: Source }>()("source.update", "重命名导入来源", "Rename an import source. The built-in manual and knowledge sources cannot be renamed.", "local_write", object({ id, name: { ...text, minLength: 1 } }), object({ source: sourceSchema })),
+  deleteSource: define<{ deleted: true }>()("source.delete", "删除导入来源", "Delete an import source, its current materials and pending previews. Preserve fixed versions used by citations.", "destructive", object({ id }), deleted),
+  createMaterial: define<{ material: Material }>()("material.create", "新建手工资料", "Create the first version of a manually entered text material in the library.", "local_write", createMaterialInput, object({ material: materialSchema })),
+  updateMaterial: define<{ material: Material; previous: Material }>()("material.update", "修改知识资料", "Save the supplied text as a new version and return the previous version. Pass read with what you started from, and changes saved since then are merged: where both sides changed the same lines of the body, both are kept, and a title or domain you did not change stays as stored. Without read, the last write wins. Reimport preserves local edits.", "local_write", updateMaterialInput, object({ material: materialSchema, previous: materialSchema })),
+  deleteMaterial: define<{ deleted: true }>()("material.delete", "删除当前资料", "Delete a current material. Existing references to fixed versions remain valid.", "destructive", object({ id }), deleted),
+  preview: define<{ preview: Preview }>()("import.preview", "预览文件导入", "Validate uploaded Base64 files and save an import preview. The locator identifies the source and cannot grant access to a local path.", "local_write", previewInput, object({ preview: previewSchema })),
+  scan: define<Scan>()("directory.scan", "读取已授权的本机资料目录", "Read files under a folder grant using a relative path. Skip symlinks, hidden entries and unsupported files, observing file and batch size limits.", "query", object({ grant_id: { ...id, maxLength: 200 }, path: { ...id, maxLength: 2000 } }, ["grant_id", "path"]), object({ locator: text, name: text, files: filesSchema }), ["directory:read"], true, undefined, undefined, ["user"]),
+  previewDirectory: define<{ preview: Preview }>()("import.directory_preview", "预览已授权目录导入", "Read a relative path within an authorized folder and save an import preview. The locator only identifies the source. Import requires confirmation.", "local_write", object({ grant_id: { ...id, maxLength: 200 }, path: { ...id, maxLength: 2000 }, kind: kindSchema, locator: text, source_id: id, domain_id: nullable(text) }, ["grant_id", "path", "kind"]), object({ preview: previewSchema }), [...write, "directory:read"], true, [{ capability_id: "cognia.directory.scan", provider_id: COGNIA_PLUGIN_ID }, { capability_id: "cognia.import.preview", provider_id: COGNIA_PLUGIN_ID }], undefined, ["user"]),
+  commit: define<{ receipt: Receipt }>()("import.commit", "确认资料导入", "Commit an import preview atomically. A retry returns the original receipt. A conflict prevents the entire import.", "local_write", object({ preview_id: id }), object({ receipt: receiptSchema })),
+  cancel: define<{ cancelled: true }>()("import.cancel", "取消导入预览", "Discard an uncommitted preview. Already committed imports remain intact.", "local_write", object({ preview_id: id }), object({ cancelled: { const: true } })),
+  synthesize: define<CogniaDraftResult>()("knowledge.synthesize", "整理知识资料", "Use a text model to organize the selected materials into a review draft. Pass either material_refs for fixed revisions or material_ids for current ones. Keep uncited drafts for review. Saving to the library requires explicit adoption.", "local_write", synthesizeInput, draftOutcome, [...write, "model:invoke"], true, undefined, { cost: "metered" }),
+  query: define<CogniaDraftResult>()("knowledge.query", "根据知识库回答问题", "Use a text model to select materials from the chosen domain and draft an answer from their fixed revisions. Stop after selection if none qualify. Keep answers without valid citations as uncited review drafts.", "local_write", queryInput, draftOutcome, [...write, "model:invoke"], true, undefined, { cost: "metered" }),
+  draft: define<{ draft: Draft }>()("draft.get", "读取审阅草稿", "Read an unarchived review draft with its cited fixed versions, if any.", "query", object({ id }), object({ draft: draftSchema })),
+  saveDraft: define<{ material: Material }>()("draft.save", "采纳知识草稿", "Adopt a reviewed draft as a library material. Repeating the save returns the existing material.", "local_write", object({ id }), object({ material: materialSchema })),
+  archiveDraft: define<{ deleted: true }>()("draft.archive", "归档审阅草稿", "Remove a draft from the review list. Preserve adopted materials and their citations.", "local_write", object({ id }), deleted),
   searchEntries: cogniaSearchActions.entries,
+  directoryList: defineDirectoryListAction("cognia.directory.list", read),
   subject: cogniaSearchActions.subject,
   files: cogniaSearchActions.files,
 };
+
 export const COGNIA_ACTIONS: readonly ActionDefinition[] = [...Object.values(cogniaActions), ...cogniaPublications.flatMap(p => p.actions)];
 export const COGNIA_ACTION_PERMISSIONS = [...new Set(COGNIA_ACTIONS.flatMap(definition => definition.action.permissions))];
+
 export interface CogniaActionPorts extends CogniaStores {
   fixedVersions: PluginFixedVersionsClient;
   model(): CogniaAiPorts;
@@ -64,18 +198,25 @@ export interface CogniaActionPorts extends CogniaStores {
   actions: BoundActionClient;
   scan(grantId: string, path: string, signal?: AbortSignal): Promise<Scan>;
 }
+
 export function createCogniaActionHandlers(ports: CogniaActionPorts): ActionHandlerBinding[] {
-  const model = () => { try { return ports.model(); } catch { return {}; } };
-  const availability = (ai: ReturnType<typeof model>): ActionAvailability => ai.complete ? { available: true }
-    : { available: false, code: "actions.connection_required", reason: ai.unavailableReason ?? "尚未配置可用的文字模型，请检查模型设置和服务连接" };
-  const available = (caller: ActionCallContext) => actionAvailabilityForCaller(caller, availability(model()));
-  const summarize = (material: Material, query?: string): Summary => { const { body, frontmatter: _, ...rest } = material; const term = query?.trim().split(/\s+/u)[0], index = term ? body.toLocaleLowerCase().indexOf(term.toLocaleLowerCase()) : -1; return { ...rest, excerpt: query === undefined ? body.slice(0, 600) : index < 0 ? "" : body.slice(Math.max(0, index - 60), index + 120) }; };
+  const model = (): PluginModelAvailability => {
+    try {
+      const ai = ports.model();
+      return ai.availability ?? (ai.complete ? { available: true } : COGNIA_MODEL_REQUIRED);
+    } catch { return COGNIA_MODEL_REQUIRED; }
+  };
+  const available = (caller: ActionCallContext) => actionAvailabilityForCaller(caller, model());
+  const summarize = (material: Material, query?: string): Summary => { const { body, frontmatter: _, ...rest } = material; return { ...rest, excerpt: query === undefined ? body.slice(0, 600) : excerptOf(material, query) }; };
   return [
     ...publicationHandlers(ports.fixedVersions, ports),
     bindActionHandler(cogniaActions.workspace, (input, caller) => ports.read(store => {
       const ai = model(), page = store.workspacePage(input, input);
-      return { ...page, items: page.items.map(m => summarize(m, input.query ?? "")), ai_available: !!ai.complete,
-        ai_runtime: ai.runtimeLabel ?? null, ai_unavailable_reason: actionAvailabilityReason(caller, availability(ai)), limits: COGNIA_LIMITS };
+      // The page shows this field directly. A query without a page language must not display the diagnostic.
+      const reason = !ai.available && ai.text_key && !modelReadsAction(caller)
+        ? tryUiText(ai.text_key, ai.text_args) ?? null : actionAvailabilityReason(caller, ai);
+      return { ...page, items: page.items.map(m => summarize(m, input.query ?? "")), ai_available: ai.available,
+        ai_runtime: ai.runtime_label ?? null, ai_unavailable_reason: reason, limits: COGNIA_LIMITS };
     })),
     bindActionHandler(cogniaActions.search, input => ports.read(store => {
       const page = store.materialPage(input, input);
@@ -83,28 +224,42 @@ export function createCogniaActionHandlers(ports: CogniaActionPorts): ActionHand
     })),
     bindActionHandler(cogniaActions.read, input => ports.read(store => store.detail(input.id, input.revision))),
     bindActionHandler(cogniaActions.download, input => ports.read(store => { const { material, bytes } = store.download(input.id, input.revision); return { data: bytes.toString("base64"), filename: material.path.split("/").at(-1) ?? "material", mime: material.mime }; })),
-    bindActionHandler(cogniaActions.createDomain, (input, caller) => ports.write(caller, store => ({ domain: store.createDomain(input.name) }))),
-    bindActionHandler(cogniaActions.updateDomain, (input, caller) => ports.write(caller, store => ({ domain: store.renameDomain(input.id, input.name) }))),
-    bindActionHandler(cogniaActions.deleteDomain, (input, caller) => ports.write(caller, store => { store.deleteDomain(input.id); return { deleted: true }; })),
-    bindActionHandler(cogniaActions.updateSource, (input, caller) => ports.write(caller, store => ({ source: store.renameSource(input.id, input.name) }))),
-    bindActionHandler(cogniaActions.deleteSource, (input, caller) => ports.write(caller, store => { store.deleteSource(input.id); return { deleted: true }; })),
-    bindActionHandler(cogniaActions.createMaterial, (input, caller) => ports.write(caller, store => ({ material: store.createMaterial(input) }))),
-    bindActionHandler(cogniaActions.updateMaterial, (input, caller) => ports.write(caller, store => {
+    bindActionHandler(cogniaActions.createDomain, (input) => ports.write(store => ({ domain: store.createDomain(input.name) }))),
+    bindActionHandler(cogniaActions.updateDomain, (input) => ports.write(store => ({ domain: store.renameDomain(input.id, input.name) }))),
+    bindActionHandler(cogniaActions.deleteDomain, (input) => ports.write(store => { store.deleteDomain(input.id); return { deleted: true }; })),
+    bindActionHandler(cogniaActions.updateSource, (input) => ports.write(store => ({ source: store.renameSource(input.id, input.name) }))),
+    bindActionHandler(cogniaActions.deleteSource, (input) => ports.write(store => { store.deleteSource(input.id); return { deleted: true }; })),
+    bindActionHandler(cogniaActions.createMaterial, (input) => ports.write(store => ({ material: store.createMaterial(input) }))),
+    bindActionHandler(cogniaActions.updateMaterial, (input) => ports.write(store => {
       const previous = store.read(input.id);
-      const material = store.updateMaterial(input.id, input);
-      return { material, previous };
+      return { material: store.updateMaterial(input.id, input), previous };
     })),
-    bindActionHandler(cogniaActions.deleteMaterial, (input, caller) => ports.write(caller, store => { store.deleteMaterial(input.id); return { deleted: true }; })),
-    bindActionHandler(cogniaActions.preview, (input, caller) => ports.write(caller, store => ({ preview: store.preview({ ...input, locator: input.locator ?? "upload" }) }))),
+    bindActionHandler(cogniaActions.deleteMaterial, (input) => ports.write(store => { store.deleteMaterial(input.id); return { deleted: true }; })),
+    bindActionHandler(cogniaActions.preview, (input) => ports.write(store => ({ preview: store.preview({ ...input, locator: input.locator ?? "upload" }) }))),
     bindActionHandler(cogniaActions.scan, (input, caller) => ports.scan(input.grant_id, input.path, caller.signal)),
-    bindActionHandler(cogniaActions.previewDirectory, async (input, caller) => { const scanned = await invokeNested(ports.actions, cogniaActions.scan, { grant_id: input.grant_id, path: input.path }, caller); await caller.beforeEffect(); caller.assert_authority_current?.(); caller.signal?.throwIfAborted(); const name = directoryLocatorName(input.locator, scanned.name); return invokeNested(ports.actions, cogniaActions.preview, { ...scanned, name, ...(input.locator === undefined ? {} : { locator: input.locator }), kind: input.kind, source_id: input.source_id, domain_id: input.domain_id }, caller); }),
-    bindActionHandler(cogniaActions.commit, (input, caller) => ports.write(caller, store => ({ receipt: store.commit(input.preview_id) }))),
-    bindActionHandler(cogniaActions.cancel, (input, caller) => ports.write(caller, store => { store.cancelPreview(input.preview_id); return { cancelled: true }; })),
-    bindActionHandler(cogniaActions.synthesize, (input, caller) => generateCogniaDraft(ports, { ...input, mode: "synthesize" }, { ...ports.ai(caller), beforeEffect: caller.beforeEffect }), { availability: available }),
-    bindActionHandler(cogniaActions.query, (input, caller) => generateCogniaDraft(ports, { ...input, mode: "query" }, { ...ports.ai(caller), beforeEffect: caller.beforeEffect }), { availability: available }),
-    bindActionHandler(cogniaActions.draft, input => ports.read(store => { const draft = store.drafts().find(d => d.id === input.id); requireCognia(draft, "草稿不存在", cogniaErrors.not_found); return { draft }; })),
-    bindActionHandler(cogniaActions.saveDraft, (input, caller) => ports.write(caller, store => ({ material: store.saveDraft(input.id) }))),
-    bindActionHandler(cogniaActions.archiveDraft, (input, caller) => ports.write(caller, store => { store.archiveDraft(input.id); return { deleted: true }; })),
+    bindActionHandler(cogniaActions.previewDirectory, async (input, caller) => {
+      const scanned = await invokeNested(ports.actions, cogniaActions.scan, { grant_id: input.grant_id, path: input.path }, caller);
+      const name = directoryLocatorName(input.locator, scanned.name);
+      return invokeNested(ports.actions, cogniaActions.preview, { ...scanned, name, ...(input.locator === undefined ? {} : { locator: input.locator }), kind: input.kind, source_id: input.source_id, domain_id: input.domain_id }, caller);
+    }),
+    bindActionHandler(cogniaActions.commit, (input) => ports.write(store => ({ receipt: store.commit(input.preview_id) }))),
+    bindActionHandler(cogniaActions.cancel, (input) => ports.write(store => { store.cancelPreview(input.preview_id); return { cancelled: true }; })),
+    bindActionHandler(cogniaActions.synthesize, (input, caller) => generateCogniaDraft(ports, { ...input, mode: "synthesize" }, ports.ai(caller)), { availability: available }),
+    bindActionHandler(cogniaActions.query, (input, caller) => generateCogniaDraft(ports, { ...input, mode: "query" }, ports.ai(caller)), { availability: available }),
+    bindActionHandler(cogniaActions.draft, input => ports.read(store => {
+      const draft = store.drafts().find(d => d.id === input.id);
+      requireCognia(draft, "Active draft not found", { key: "cognia.error.draft-not-found" }, cogniaErrors.not_found);
+      return { draft: { ...draft, references: store.citedNow(draft.references) } };
+    })),
+    bindActionHandler(cogniaActions.saveDraft, (input) => ports.write(store => ({ material: store.saveDraft(input.id) }))),
+    bindActionHandler(cogniaActions.archiveDraft, (input) => ports.write(store => { store.archiveDraft(input.id); return { deleted: true }; })),
+    bindDirectoryListHandler(cogniaActions.directoryList, () => ports.read(store => {
+      const sections = new Map<string | null, DirectoryListSection>();
+      for (const domain of store.domains()) sections.set(domain.id, { title: domain.name, rows: [] });
+      sections.set(null, { title_text: { key: "cognia.domain.unfiled" }, rows: [] });
+      for (const { id, title, domain_id } of store.materials()) sections.get(domain_id)!.rows.push({ id, title, kind: "cognia_material" });
+      return [...sections.values()];
+    })),
     ...createCogniaSearchHandlers(ports.read),
   ];
 }
@@ -118,7 +273,7 @@ function directoryLocatorName(locator: string | undefined, fallback: string): st
 
 async function invokeNested<I, O>(actions: BoundActionClient, definition: ActionDefinition<I, O>, input: I, caller: ActionExecutionContext): Promise<O> {
   const authority = caller.retainAuthority?.([definition]);
-  if (!authority) throw new ActionError("actions.unredeemed", "宿主未提供目录导入授权检查");
+  if (!authority) throw new ActionError("actions.unredeemed", "Directory import needs an authority check", { text_key: "common.error.unavailable" });
   await authority();
   return actions.invoke(definition, input, { ...caller,
     beforeEffect: async () => { await caller.beforeEffect(); await authority(); },

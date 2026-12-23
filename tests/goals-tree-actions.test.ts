@@ -1,3 +1,4 @@
+import { pageText } from "./fixtures/page-text.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -38,7 +39,7 @@ test("tree actions preserve proposals, protected authority, atomic materializati
   // A plugin that holds every Goals permission, started by the Host (S-15).
   const decider = callerPlugin("treedecider", { "goals:read": true, "goals:write": true, "goals:decide": true });
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, pluginFixtures: { project: [decider.definition] }, actionAvailability: (_caller, view) =>
-    denied.has(view.capability_id) ? { available: false, code: "actions.plugin_disabled", reason: "Tree disabled" } : { available: true } });
+    denied.has(view.capability_id) ? { available: false, code: "actions.plugin_disabled", reason: "Tree disabled", text_key: "common.error.plugin-disabled" } : { available: true } });
   const caller: ActionCallContext = { actor_id: "runtime:tree", audit_actor_id: "runtime:tree:session", runtime_session_id: "session",
     project_id: project.project_id, audience: "agent", principal: { kind: "assistant" }, permissions: ["goals:read", "goals:write", "attention:write"] };
   const client = typedActionClient(host.actionClient(ref)), bound = bindActionClient(client, () => caller);
@@ -62,13 +63,14 @@ test("tree actions preserve proposals, protected authority, atomic materializati
       assert.equal(error.code, "goals.goal_tree_proposal.user_confirmation_required");
       assert.equal(error.kind, "invalid");
       assert.equal(actionHttpStatus(error), 400);
-      assert.equal(error.message, "items[0].requires_user_confirmation: Goal Tree 提案的每个条目都必须等待用户确认，不能提前物化为正式事实");
+      assert.equal(error.text_key, "goals.error.proposal-confirmation-required");
+      assert.deepEqual(error.text_args, { number: 1 });
       assert.equal(error.details?.path, "items[0].requires_user_confirmation");
       assert.deepEqual(error.details?.issues, [
         { code: "goals.goal_tree_proposal.user_confirmation_required", path: "items[0].requires_user_confirmation",
-          message: "Goal Tree 提案的每个条目都必须等待用户确认，不能提前物化为正式事实", expected: "省略或 true" },
+          message: "Every Goal Tree proposal item must wait for user confirmation and cannot be materialized early", expected: "omit or true" },
       ]);
-      assert.equal(error.details?.recovery, "修正列出的字段后重试 goals.tree.submit；失败调用不会创建提案，无需切换接口。");
+      assert.equal(error.details?.recovery, "Fix the listed fields and retry goals.tree.submit; a failed call does not create a proposal.");
       return true;
     });
     assert.deepEqual(invalidInput, originalInvalid);
@@ -125,8 +127,9 @@ test("tree actions preserve proposals, protected authority, atomic materializati
     // request is refused as unknown and nothing is saved (the client's audience rule is pinned in mcp-action-grants.test.ts).
     await assert.rejects(served.grant("runtime:tree", project.project_id, [view]), { status: 404, code: "actions.missing" });
     assert.deepEqual((await clientGrants(host, "runtime:tree")).filter(row => row.capability === capability.mcpAction(GOALS_PLUGIN_ID, goalsActions.treeDecide.capability_id)), [], "a refused grant leaves no record");
-    await assert.rejects(client.invoke({ ...trusted, user_action: undefined }, goalsActions.treeDecide, decision), { code: "goals.goal_tree_proposal.untrusted_actor" });
-    await assert.rejects(client.invoke({ ...trusted, user_action: { ...trusted.user_action!, source: "runtime_dialogue" } }, goalsActions.treeDecide, decision), { code: "goals.goal_tree_proposal.untrusted_actor" });
+    const untrusted = { code: "goals.goal_tree_proposal.untrusted_actor", text_key: "goals.error.decision-person-only" };
+    await assert.rejects(client.invoke({ ...trusted, user_action: undefined }, goalsActions.treeDecide, decision), untrusted);
+    await assert.rejects(client.invoke({ ...trusted, user_action: { ...trusted.user_action!, source: "runtime_dialogue" } }, goalsActions.treeDecide, decision), untrusted);
     // W3-07-5-01 / W1-b: the reviewed business draft cannot carry a source or an identity. An authority beside it is dropped before the
     // handler: a direct call is answered as the plain one (only the protected entry decides), and a prepared request carries the plain draft.
     const plainDecide = await outcome(client.invoke(trusted, goalsActions.treeDecide, decision));
@@ -197,7 +200,7 @@ test("Web tree approval reaches action policy, preserves trusted provenance and 
   const ref = molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });
   let denied = false;
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, actionAvailability: (_caller, view) =>
-    denied && view.capability_id === goalsActions.treeDecide.capability_id ? { available: false, code: "actions.plugin_disabled", reason: "Tree disabled" } : { available: true } });
+    denied && view.capability_id === goalsActions.treeDecide.capability_id ? { available: false, code: "actions.plugin_disabled", reason: "Tree disabled", text_key: "common.error.plugin-disabled" } : { available: true } });
   const token = "tree-control-token-012345678901234";
   const server = createMolisWorkWebServer({ homeDirectory: home, localHost: host, controlToken: token });
   const actions = bindActionClient(host.actionClient(ref), () => ({ actor_id: "planner", audience: "agent", principal: { kind: "assistant" }, project_id: project.project_id, permissions: ["goals:read", "goals:write", "attention:write"] }));
@@ -227,7 +230,11 @@ test("Web tree approval reaches action policy, preserves trusted provenance and 
     const command = await prepare(decision);
     assert.equal((await request("decide", command, false)).status, 403);
     denied = true;
-    const blocked = await request("decide", command); assert.equal(blocked.status, 403); assert.match(await blocked.text(), /Tree disabled/);
+    const blocked = await request("decide", command); assert.equal(blocked.status, 403);
+    // The refusal's own reason never reaches the person: the body carries the shared words for the code.
+    const refusal = await blocked.json() as { error: string; code: string };
+    assert.equal(refusal.code, "actions.plugin_disabled");
+    assert.equal(refusal.error, pageText("zh")("common.error.plugin-disabled"));
     assert.deepEqual(await snapshot(), before);
     denied = false;
     // W1-b: an authority or Runtime actor beside the approved command is dropped, so the decision is the person's own from the Web entry

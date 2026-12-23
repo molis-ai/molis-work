@@ -5,15 +5,17 @@ import test from "node:test";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { PLUGIN_RETAINED_KINDS } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
-import { PERMISSION_WORDS, permissionTarget, permissionWords, workbenchClientSource } from "@molis-ai/molis-work-app-workbench";
+import { PERMISSION_WORDS, permissionTarget, permissionWords, settingsClientAsset } from "@molis-ai/molis-work-app-workbench";
 import { packageInstallHtml, type PackageInstallSheet } from "../apps/workbench/dist/package-install-card.js";
 import { PLUGIN_RETAINED_ICONS, PLUGIN_RETAINED_WORDS } from "../apps/workbench/dist/settings-plugins.js";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { MemoryPluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
 import { escapeHtml, format, t as uiText, pluginLocaleReader } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pluginTextOwnerOfPrefix } from "@molis-ai/molis-work-ui-host";
-import { PLUGIN_INSTALL_PERMISSIONS, PluginInstallService, PluginPackageStore, installHostUiText, runWithLocale, installedPluginViews, pluginInstallActions, pluginInstallProvider } from "@molis-ai/molis-work-app-local-host";
+import { PLUGIN_INSTALL_PERMISSIONS, PluginInstallService, PluginPackageStore, installHostUiText, installedPluginViews, pluginInstallActions, pluginInstallProvider } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { PACKAGE_PLUGIN_ID, packageAuthor, packageManifest, codeBundle } from "./fixtures/code-package.js";
+import { browserModule } from "./fixtures/workbench-browser-module.js";
 
 import { renderMolisWorkPrimitiveCatalog } from "@molis-ai/molis-work-app-workbench/board";
 
@@ -142,7 +144,7 @@ test("RAC-406 plugins.installed.list is the person's read of one project: other 
   const target = { capability_id: pluginInstallActions.installed.capability_id };
   for (const audience of ["agent", "mcp", "workflow", "plugin"] as const) {
     assert.deepEqual((await actions.discover(caller({ audience }))).filter(view => view.capability_id === target.capability_id), [], `${audience} does not see it`);
-    await assert.rejects(actions.invoke(caller({ audience }), target, {}), error => error instanceof ActionError, `${audience} cannot call it`);
+    await assert.rejects(actions.invoke(caller({ audience }), target, {}), { code: "actions.forbidden" }, `${audience} cannot call it`);
   }
   await assert.rejects(actions.invoke(caller({ project_id: undefined }), target, {}), (error: unknown) => error instanceof ActionError && error.code === "actions.project_required");
   const listed = await actions.invoke(caller(), target, {}) as { plugins: Array<{ plugin_id: string; manifest_available: boolean }> };
@@ -317,12 +319,26 @@ test("permissionWords maps common platform permissions to dedicated plain-langua
 // D-16 (12 assets): disabling, uninstalling while keeping data, revoking consent and the pending default source ask nothing first;
 // uninstalling with its data deleted keeps its confirmation (C-08).
 test("D-16 plugin settings: no confirm on disable, keep-data uninstall or consent revoke; the delete-data uninstall keeps its C-08 confirm", () => {
-  const pluginScript = workbenchClientSource();
+  const pluginScript = settingsClientAsset("/assets/molis-work-settings-plugins.js");
+  assert.ok(pluginScript);
   assert.doesNotMatch(pluginScript, /switch-plugin-off/);
   assert.doesNotMatch(pluginScript, /plugin-uninstalled-its-data-kept-installing-same-plugin/);
   assert.doesNotMatch(pluginScript, /kind-agreement-plugin-subject-revoking-takes-effect-once/);
   assert.match(pluginScript, /plugin-uninstalled-its-data-deleted-cannot-be-undone/, "C-08 delete-data confirm retained");
-  assert.match(pluginScript, /pluginTrustUndo/, "disable/enable toast offers one-click undo");
+});
+
+test("D-16 plugin settings hand the undo action to the host toast", context => {
+  const undo = context.mock.fn();
+  const molisToast = context.mock.fn<(text: string, options: { undo: () => void }) => void>();
+  const { pluginPage } = browserModule("settings/plugins/page", { window: { molisToast }, t: uiText });
+  const page = pluginPage({ dataset: {}, querySelector: () => null });
+  page.toast("Disabled", undo);
+  assert.equal(molisToast.mock.callCount(), 1);
+  const [message, options] = molisToast.mock.calls[0]!.arguments;
+  assert.equal(message, "Disabled");
+  assert.equal(undo.mock.callCount(), 0);
+  options.undo();
+  assert.equal(undo.mock.callCount(), 1);
 });
 
 test("BL-566 installation explanation comes from consumed artifact/process types and escapes their text", () => {

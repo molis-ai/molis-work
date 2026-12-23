@@ -1,3 +1,4 @@
+import type { HostPersonEntry } from "./project-host-ports.js";
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { ActionError, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -8,15 +9,12 @@ import {
 } from "@molis-ai/molis-work-contracts/modules/acceptance";
 import { assertActionInput } from "@molis-ai/molis-work-kernel";
 import { ACCEPTANCE_DECIDE_ACTION } from "./acceptance-review.js";
-import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
+import { LOCAL_OWNER_PERMISSIONS } from "./local-web-actions.js";
 import { bindLocalWebActions } from "./local-web-actions.js";
 import { LOCAL_JSON_CONTROL_BYTES, dispatchNativePluginJsonHttp } from "./native-plugin-http.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import { decideProjectReview, readProjectReview, type ProtectedReviewEntry } from "./project-review-commands.js";
 import { projectReviewPerson } from "./project-review-entry.js";
-import type { MolisWorkLocalHost } from "./project-host.js";
-
-const REFUSAL = "插件页面不能代本人认可、退回或修改要求";
 
 /** The decide body as the action declares it: an undeclared field is dropped here, as on the action chain (batch 113 W1-b). */
 function acceptanceDecideInput(value: unknown): AcceptanceDecideRequest {
@@ -39,7 +37,7 @@ export function resolveHostProjectReference(
   });
 }
 
-async function attachReviewReference(host: MolisWorkLocalHost, project: LocalHostProjectReference, view: AcceptanceView, entry: ProtectedReviewEntry): Promise<AcceptanceView> {
+async function attachReviewReference(host: HostPersonEntry, project: LocalHostProjectReference, view: AcceptanceView, entry: ProtectedReviewEntry): Promise<AcceptanceView> {
   if (!view.requirements.length || view.version === null) return view;
   try {
     const review = await readProjectReview(host, project, { action: ACCEPTANCE_DECIDE_ACTION, request_id: acceptanceRequestId(view.subject) }, entry);
@@ -49,7 +47,7 @@ async function attachReviewReference(host: MolisWorkLocalHost, project: LocalHos
   }
 }
 
-async function submitAcceptanceDecision(host: MolisWorkLocalHost, project: LocalHostProjectReference, input: AcceptanceDecideRequest, entry: ProtectedReviewEntry, requestKey: string): Promise<AcceptanceView> {
+async function submitAcceptanceDecision(host: HostPersonEntry, project: LocalHostProjectReference, input: AcceptanceDecideRequest, entry: ProtectedReviewEntry, requestKey: string): Promise<AcceptanceView> {
   const requestId = acceptanceRequestId(input.subject);
   if (input.returns.length === 0 && input.accepts.length > 0) {
     const current = (await host.actionClient(project).invoke(entry.caller, { capability_id: acceptanceActions.read.capability_id, provider_id: ACCEPTANCE_DECIDE_ACTION.provider_id }, { subjects: [input.subject as AcceptanceSubject] }) as AcceptanceReadResult).views[0];
@@ -78,10 +76,10 @@ async function submitAcceptanceDecision(host: MolisWorkLocalHost, project: Local
 }
 
 /** The workbench's own doors to requirements and acceptance in one project, as the person (S-acceptance-person-decides, S-work-line-person-doors). */
-export async function handleAcceptanceHttp(request: IncomingMessage, response: ServerResponse, url: URL, host: MolisWorkLocalHost,
+export async function handleAcceptanceHttp(request: IncomingMessage, response: ServerResponse, url: URL, host: HostPersonEntry,
   project: LocalHostProjectReference): Promise<boolean> {
   if (!url.pathname.startsWith("/api/acceptance/")) return false;
-  const controller = new AbortController(), cancel = () => controller.abort(new ActionError("actions.cancelled", "请求已经结束"));
+  const controller = new AbortController(), cancel = () => controller.abort(new ActionError("actions.cancelled", "Request cancelled", { text_key: "common.error.cancelled" }));
   const disconnected = () => { if (!response.writableEnded) cancel(); };
   request.once("aborted", cancel); response.once("close", disconnected);
   try {
@@ -91,10 +89,10 @@ export async function handleAcceptanceHttp(request: IncomingMessage, response: S
       async handle({ method, pathname, body }) {
         const door = pathname.slice("/api/acceptance/".length);
         if (method !== "POST" || (door !== "read" && door !== "decide" && door !== "requirements")) return null;
-        if (pluginPageRequest(request)) throw new ActionError("actions.forbidden", REFUSAL);
+        if (pluginPageRequest(request)) throw new ActionError("actions.forbidden", "Only the person may manage acceptance decisions", { text_key: "workbench.acceptance.error.personal" });
         const message = `web:${randomUUID()}`;
         const action = Object.freeze({ source: "web" as const, conversation_ref: `web:${project.project_id}`, message_ref: message });
-        const assertCurrent = () => { controller.signal.throwIfAborted(); if (host.lifecycle() !== "running") throw new ActionError("actions.host_closed", "宿主正在关闭"); };
+        const assertCurrent = () => { controller.signal.throwIfAborted(); if (host.lifecycle() !== "running") throw new ActionError("actions.host_closed", "Host is closing", { text_key: "common.error.unavailable" }); };
         if (door === "requirements") {
           const client = bindLocalWebActions(host, project, LOCAL_OWNER_PERMISSIONS, { signal: controller.signal, user_action: () => action });
           const view = await client.invoke({ ...acceptanceActions.set, provider_id: ACCEPTANCE_PROVIDER_ID } as ActionDefinition, body) as AcceptanceView;

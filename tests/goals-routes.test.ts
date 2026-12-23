@@ -89,7 +89,10 @@ test("PG094-09: each plugin-prefix path reaches the route the Manifest declares 
   }
   assert.equal(at("GET", "/goals"), null);
   assert.equal(at("DELETE", "/goals/goal-1/trash"), null);
-  assert.throws(() => at("GET", "/goals/%E0%A4%A/event-state"), URIError);
+  // P2-13: bad percent-encoding on a declared shape is the caller's structured invalid path (400), never a bare URIError; any other
+  // shape with bad encoding is simply no route.
+  assert.throws(() => at("GET", "/goals/%E0%A4%A/event-state"), { name: "ActionError", code: "actions.input_invalid", text_key: "common.error.invalid" });
+  assert.equal(at("GET", "/not-declared/%E0%A4%A"), null);
 });
 
 test("PG094-09: a Goals binding answers refusals with the shared error body and ignores undeclared extra fields (plugins-14)", async () => {
@@ -102,12 +105,15 @@ test("PG094-09: a Goals binding answers refusals with the shared error body and 
   const blankTitle = await binding("goals.create", ports).handle(request("POST", {}, { title: "   " }));
   assert.equal(blankTitle.status, 400);
   assert.equal((blankTitle.body as { code?: string }).code, "actions.input_invalid");
+  assert.equal((blankTitle.body as { text_key?: string }).text_key, "goals.error.goal.title-required");
   // Extra unknown fields on goals.create and goals.event-note are ignored (stripped before invoking action).
   const createdWithExtra = await binding("goals.create", ports).handle(request("POST", {}, { title: "目标", owner: "someone" }));
   assert.equal(createdWithExtra.status, 201);
 
   const missing = await binding("goals.history-read", ports).handle(request("GET", { goalId: "goal-1", itemId: "h-1" }));
-  assert.deepEqual(missing, { status: 404, body: { error: "历史记录不存在", code: "goals.event.not_found" } });
+  const { error } = missing.body as { error: string };
+  assert.match(error, /\S/u);
+  assert.deepEqual(missing, { status: 404, body: { error, code: "goals.event.not_found", text_key: "goals.error.event.not-found" } });
 
   const noteWithExtra = await binding("goals.event-note", ports).handle(request("POST", { goalId: "goal-1" }, { body: "便笺", extra: 1 }));
   assert.equal(noteWithExtra.status, 200);

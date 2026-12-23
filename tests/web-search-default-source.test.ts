@@ -5,7 +5,10 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { DEMO_PROJECT_ID, ExtensionHost, pluginInstallActions, IntegrationRegistry, MolisWorkLocalHost, homeConnectorDirectory, homeIntegrationRegistry, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import {
+  createSourcePullPort, DEMO_PROJECT_ID, ExtensionHost, homeIntegrationRegistry, IntegrationRegistry, MolisWorkLocalHost, pluginInstallActions,
+} from "@molis-ai/molis-work-app-local-host";
+import { homeConnectorDirectory, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionAudience } from "@molis-ai/molis-work-contracts/platform/actions";
 import { WEB_SEARCH_BUILTIN_SOURCE, type WebSearchSettingsView, type WebSearchQueryResponse } from "@molis-ai/molis-work-contracts/services/web-search";
 import { connectorControl } from "./fixtures/connector-control.js";
@@ -110,7 +113,7 @@ test("ASC-54 D5-05: the built-in source answers with one AnySearch search and th
     assert.deepEqual(answer.results, [{ title: "Interview research", url: "https://research.example/interviews", snippet: "Original evidence" }]);
     assert.equal((await search.settings()).last_use?.source_id, WEB_SEARCH_BUILTIN_SOURCE);
     // A call whose authority is gone is refused as it is, before anything is sent, not reported as AnySearch failing.
-    await assert.rejects(search.query({ query: "interview evidence" }, "agent", () => { throw new ActionError("actions.forbidden", "withdrawn"); }), { code: "actions.forbidden" });
+    await assert.rejects(search.query({ query: "interview evidence" }, "agent", () => { throw new ActionError("actions.forbidden", "withdrawn", { text_key: "" }); }), { code: "actions.forbidden" });
     assert.deepEqual(seen.calls, ["search"], "nothing more was sent");
   } finally {
     await host.close();
@@ -222,7 +225,7 @@ test("an installed search provider resolves in its partition and loads only for 
   assert.ok(provider);
   await provider.resolve();
   assert.equal(workerLoads(), 0);
-  await assert.rejects(search.query({ query: "文字" }), { code: "connector.web_search.query_invalid" });
+  await assert.rejects(search.query({ query: "文字" }), { code: "connector.web_search.query_invalid", text_key: "workbench.connectors.error.search-limit" });
   assert.equal(workerLoads(), 0);
   assert.equal(sent.length, 0);
   assert.deepEqual((await search.query({ query: "文", count: 2 })).results, expected);
@@ -377,11 +380,23 @@ test("ASC-54 SCAF-07: a chosen Tavily account answers the search and the result 
     assert.equal((await search.settings()).default_source, id);
     // A search cancelled or no longer allowed by the time the answer comes writes nothing: the last use stays the earlier one.
     const asked = seen.length;
-    const stopped = () => { if (seen.length > asked) throw new ActionError("actions.cancelled", "cancelled"); };
+    const stopped = () => { if (seen.length > asked) throw new ActionError("actions.cancelled", "cancelled", { text_key: "" }); };
     await assert.rejects(search.query({ query: "molis again" }, "user", stopped), { code: "actions.cancelled" }, "said as stopped, not as a network failure");
     const kept = (await search.settings()).last_use;
     assert.equal(seen.length, asked + 1, "the service answered before the call was stopped");
     assert.deepEqual([kept?.used_at, kept?.audience], [after.last_use?.used_at, "agent"], "a cancelled search leaves no record");
+  });
+});
+
+test("a plugin's web query through a chosen account learns the service's name and never the account's", async t => {
+  await withHome(t, async (home, _seen, answer, search) => {
+    const id = withConnectorConnections(home, store => store.createToken({ serviceId: "tavily", displayName: "Research", token: "tvly-test-key" }).connection_id);
+    answer(() => Response.json({ results: [] }));
+    await search.choose(id);
+    const pulled = await createSourcePullPort({ home }).pull({ kind: "web_query", operation_id: "account-named", source_name: "Tides", query: "tides", read_pages: 1 },
+      { signal: new AbortController().signal, current() {}, async beforeEffect() {}, async hold() {} });
+    assert.deepEqual(pulled.search, { source_id: id, title: "Tavily" });
+    assert.ok(!JSON.stringify(pulled).includes("Research"));
   });
 });
 
@@ -437,7 +452,7 @@ test("ASC-55 SCAF-07: 401 marks a source as needing repair, and a search keeps t
     const id = connect(home, "tavily", "tvly-test-key");
     await search.choose(id);
     answer(() => new Response("{}", { status: 401 }));
-    await assert.rejects(search.query({ query: "molis" }), { code: "connector.web_search.needs_auth" });
+    await assert.rejects(search.query({ query: "molis" }), { code: "connector.web_search.needs_auth", text_key: "workbench.connectors.error.search-key", recovery: "reconnect" });
     const broken = await search.settings();
     assert.equal(broken.default_unusable, true);
     assert.equal(broken.default_source, id);
@@ -447,9 +462,9 @@ test("ASC-55 SCAF-07: 401 marks a source as needing repair, and a search keeps t
     withConnectorConnections(home, store => store.replaceToken(id, "tvly-replacement-key"));
     assert.equal((await search.settings()).default_unusable, false);
     answer(() => new Response("{}", { status: 429, headers: { "retry-after": "30" } }));
-    await assert.rejects(search.query({ query: "molis" }), { code: "connector.web_search.rate_limited" });
+    await assert.rejects(search.query({ query: "molis" }), { code: "connector.web_search.rate_limited", text_key: "workbench.connectors.error.search-retry-at" });
     answer(() => new Response("{}", { status: 402 }));
-    await assert.rejects(search.query({ query: "molis" }), /余额不足/u);
+    await assert.rejects(search.query({ query: "molis" }), { code: "connector.web_search.provider", text_key: "workbench.connectors.error.search-balance" });
     const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
     answer(async () => { entered.resolve(); await release.promise; return Response.json({ results: [{ title: "T", url: "https://t.example/", content: "t" }] }); });
     const running = search.query({ query: "molis" });
@@ -468,7 +483,7 @@ test("SCAF-07: DeepSeek's query limit is checked in Unicode characters before di
     const id = connect(home, "deepseek-search", "deepseek-fixture");
     await search.choose(id);
     await search.query({ query: "🧭".repeat(128) });
-    await assert.rejects(search.query({ query: "🧭".repeat(129) }), { code: "connector.web_search.query_invalid" });
+    await assert.rejects(search.query({ query: "🧭".repeat(129) }), { code: "connector.web_search.query_invalid", text_key: "workbench.connectors.error.search-limit" });
     assert.equal(seen.length, 1);
   });
 });
@@ -494,7 +509,7 @@ test("P2: resolveApiConnection failure propagates actions.forbidden instead of m
       search.query({ query: "molis" }, "agent", () => {
         checks += 1;
         if (checks >= 2) {
-          throw new ActionError("actions.forbidden", "revoked during credential resolution");
+          throw new ActionError("actions.forbidden", "revoked during credential resolution", { text_key: "" });
         }
       }),
       (error: unknown) => error instanceof ActionError && error.code === "actions.forbidden",
@@ -567,7 +582,7 @@ test("SLIM-09: a built-in search whose authority is withdrawn while AnySearch is
   for (const [name, status] of [["AnySearch then fails", 503], ["AnySearch then answers", 200]] as const) {
     await t.test(name, async t => withBuiltin(t, { hold: true }, async (seen, search) => {
       let withdrawn = false;
-      const outcome = search.query({ query: "interview evidence" }, "agent", () => { if (withdrawn) throw new ActionError("actions.forbidden", "withdrawn"); })
+      const outcome = search.query({ query: "interview evidence" }, "agent", () => { if (withdrawn) throw new ActionError("actions.forbidden", "withdrawn", { text_key: "" }); })
         .then(() => "answered", (error: unknown) => error);
       await seen.sent;
       withdrawn = true;

@@ -195,20 +195,80 @@ describe("the records of this repository", () => {
     assert.deepEqual(vendoredProvenanceProblems(repoRoot), []);
   });
 
-  test("the current Prologue package is official main 0838792be1 (Prologue PR #248)", () => {
+  test("the current Prologue package is official main 893c5f120f (Prologue PR #276)", () => {
     const provenance = json(`${folder}/${current}.provenance.json`);
     assert.equal(provenance.artifact.file, current);
     assert.equal(json("horizontal/agent-host/package.json").dependencies["@prologue/sdk"], `file:../../${folder}/${current}`);
-    assert.equal(provenance.source.commit, "0838792be19686ce2a2eeb7b737ba05fd385cda9");
-    assert.match(provenance.source.note, /Official main commit 0838792be1/);
-    assert.equal(provenance.artifact.bytes, 1_833_662);
-    assert.equal(provenance.artifact.sha256, "1a46767ba572206cf5452863206bc7f1696dc5f686ce5408b6601a87bfd4d58a");
+    assert.equal(provenance.source.commit, "893c5f120f303ac4ef37ae24688e8e31c9e9fab6");
+    assert.match(provenance.source.note, /Official main commit 893c5f120f/);
+    assert.equal(provenance.artifact.bytes, 2_021_288);
+    assert.equal(provenance.artifact.sha256, "83a441d50552718f41bc4acfb4f95d228ca60a75b136838e08301913ea00eeca");
+    const replacedMain274 = json(`${folder}/patch-history.json`).packagesWithoutPatch.find((one: { commit: string }) => one.commit === "31344d61c8c0232d1dbd13a5f13200b059c4f86c");
+    assert.ok(replacedMain274, "the #274 package remains recoverable under its commit");
+    assert.equal(replacedMain274.bytes, 2_012_120);
+    assert.equal(replacedMain274.sha256, "67fffa9e502e27628a4c53cbf7cafbb9ac887c7be329f5d26c296102f6a9505f");
+    assert.equal(replacedMain274.gitBlob, "3a29e76bf72e31e667dae240a8b9f6e5b518f763");
+    const replacedMain272 = json(`${folder}/patch-history.json`).packagesWithoutPatch.find((one: { commit: string }) => one.commit === "2578a0a4bd83d54295f8bafaa6c174ddc1939a76");
+    assert.ok(replacedMain272, "the #272 package remains recoverable under its commit");
+    assert.equal(replacedMain272.bytes, 2_011_091);
+    assert.equal(replacedMain272.sha256, "49cc78a05452c54aea59fda5eafac6d190398cf683cfbd651d9104312bcb2e2c");
+    assert.equal(replacedMain272.gitBlob, "28027946f7fa1010a5c27c92606b026a342fbd71");
+    const replacedMain269 = json(`${folder}/patch-history.json`).packagesWithoutPatch.find((one: { commit: string }) => one.commit === "f4d29264231674f9016d507fa5e504f0fa4253a4");
+    assert.ok(replacedMain269, "the #269 package remains recoverable under its commit");
+    assert.equal(replacedMain269.bytes, 2_005_624);
+    assert.equal(replacedMain269.sha256, "b65468a57b5779c5b3b4c0a4828c79c8d3e6acb943c683cd848c9157dfee6804");
+    assert.equal(replacedMain269.gitBlob, "fc732f2e9655f745eccdf189908fb62366754c96");
+    const replacedMain268 = json(`${folder}/patch-history.json`).packagesWithoutPatch.find((one: { commit: string }) => one.commit === "f7d36512441283cc32fcb84278d260c9ae8f9974");
+    assert.ok(replacedMain268, "the #268 package remains recoverable under its commit");
+    assert.equal(replacedMain268.bytes, 2_005_120);
+    assert.equal(replacedMain268.sha256, "93732b3b78be7206622193faed21f1e62de3223d247d319bc513b96cd6fc51fd");
+    assert.equal(replacedMain268.gitBlob, "8af343e1568565239538d62e8fe2657f997b2e3b");
+    const replacedMain264 = json(`${folder}/patch-history.json`).packagesWithoutPatch.find((one: { commit: string }) => one.commit === "400809db58c8e7ebf5a210e8262ad117d3575415");
+    assert.ok(replacedMain264, "the #264 package remains recoverable under its commit");
+    assert.equal(replacedMain264.bytes, 2_008_107);
+    assert.equal(replacedMain264.sha256, "9fce79bf77cd80814ccee47194f5d8163a4f257cc8793b562cca5fbcd274c7ca");
+    assert.equal(replacedMain264.gitBlob, "d2502cc4e7dec0a15e5a2d08008d580c773f44f0");
+    const replacedMain263 = json(`${folder}/patch-history.json`).packagesWithoutPatch.find((one: { commit: string }) => one.commit === "f6428c388a75fd18b8fc7e24b1537bf79bacf850");
+    assert.ok(replacedMain263, "the #263 package remains recoverable under its commit");
+    assert.equal(replacedMain263.bytes, 1_995_924);
+    assert.equal(replacedMain263.sha256, "e9545a5d5097a96f92d57368952687729302fa34188193448930d1b70690a6e9");
+    assert.equal(replacedMain263.gitBlob, "0d4447f67238e21226590ccf647f8b7b3934cd58");
+    const replacedMain262 = json(`${folder}/patch-history.json`).packagesWithoutPatch.find((one: { commit: string }) => one.commit === "531ca84b7f181a6f12edd0eb692d845e1dfa92dd");
+    assert.ok(replacedMain262, "the #262 package remains recoverable under its commit");
+    assert.equal(replacedMain262.bytes, 1_995_028);
+    assert.equal(replacedMain262.sha256, "ba02d8045e731f46cbc877b59b6653fd8de8b7ca089173c04b259883d6dfc0dd");
+    assert.equal(replacedMain262.gitBlob, "237d00f5493072d87696c3e2dd51c7f15f0228d9");
+    const replacedMain260 = json(`${folder}/patch-history.json`).packagesWithoutPatch.find((one: { commit: string }) => one.commit === "5e258a0b0dc3bd9f03cfb0989bf3982b10e29457");
+    assert.ok(replacedMain260, "the #260 package remains recoverable under its commit");
+    assert.equal(replacedMain260.bytes, 1_990_213);
+    assert.equal(replacedMain260.sha256, "62c691b1cbcea4ebe7481e3a6c0ae7ff3b960b8dea1565ccf4d3e67102b183e7");
+    assert.equal(replacedMain260.gitBlob, "508b9834effe44ae9ba0d4a11d6b1725529f97de");
+    const replacedMain259 = json(`${folder}/patch-history.json`).packagesWithoutPatch.find((one: { commit: string }) => one.commit === "de052c46ae8bff0d553120b00446616057857516");
+    assert.ok(replacedMain259, "the #259 package remains recoverable under its commit");
+    assert.equal(replacedMain259.bytes, 1_989_975);
+    assert.equal(replacedMain259.sha256, "a43d0d7f31d9a4044a93f34cedcc43b66cfae04c7bdd59172d9343a96a63e5e0");
+    assert.equal(replacedMain259.gitBlob, "421c1bc60ca43b90dbffe6a9b73f32554aa906e0");
+    const replacedMain257 = json(`${folder}/patch-history.json`).packagesWithoutPatch.find((one: { commit: string }) => one.commit === "ba95126191cd903f1fa446171de7eeabf43a436c");
+    assert.ok(replacedMain257, "the #257 package remains recoverable under its commit");
+    assert.equal(replacedMain257.bytes, 1_984_794);
+    assert.equal(replacedMain257.sha256, "66363c108695be80a27554a12685d2b3453ec847414492fc150a6ed1a0400ad3");
+    assert.equal(replacedMain257.gitBlob, "a328390fab83c0a0b53fde45074a8cf73bdc9cbd");
+    const replacedMain255 = json(`${folder}/patch-history.json`).packagesWithoutPatch.find((one: { commit: string }) => one.commit === "409884d5848a390fd00802213e3889e887726902");
+    assert.ok(replacedMain255, "the #255 package remains recoverable under its commit");
+    assert.equal(replacedMain255.bytes, 1_986_108);
+    assert.equal(replacedMain255.sha256, "87cc07386e2218fd854a37899a7abecc6df83a78d86756201d2eb1f0e2086894");
+    assert.equal(replacedMain255.gitBlob, "9745f6d349c035b1620c2c3c51fbf4c9648d2636");
     assert.equal(provenance.source.candidateUpstream, undefined);
     assert.deepEqual(provenance.source.patches, []);
     assert.equal(provenance.source.dirty, false);
     // The audit must list the commit the current artifact was packed from (not just its length).
     assert.ok(json(`${folder}/patch-history.json`).upstream.commitsChecked.includes(provenance.source.commit),
       "the upstream audit lists the current package's source commit");
+    const replacedMain248 = json(`${folder}/patch-history.json`).packagesWithoutPatch.find((one: { commit: string }) => one.commit === "0838792be19686ce2a2eeb7b737ba05fd385cda9");
+    assert.ok(replacedMain248, "the #248 package remains recoverable under its commit");
+    assert.equal(replacedMain248.bytes, 1_833_662);
+    assert.equal(replacedMain248.sha256, "1a46767ba572206cf5452863206bc7f1696dc5f686ce5408b6601a87bfd4d58a");
+    assert.equal(replacedMain248.gitBlob, "275908d9f6edea85db23023cfa4f55ec738e90f7");
     const replacedMain246 = json(`${folder}/patch-history.json`).packagesWithoutPatch.find((one: { commit: string }) => one.commit === "8c2d29367760b31708682413b6dcdaffba5e6541");
     assert.ok(replacedMain246, "the previous official main package remains recoverable under its commit");
     assert.equal(replacedMain246.bytes, 1_832_836);
@@ -321,16 +381,40 @@ describe("the records of this repository", () => {
     // The upstream audit keeps every commit it checked; batch 31 added 7e2de40b, 018947ae, 4493a5eb, 4a4d1d3c, 188d9f6c and 3825662d,
     // batch 32 e0625b62, 0a0dfdfa and 02a11ac5, and moved mainHead to 02a11ac5.
     const upstream = record.upstream;
-    assert.equal(upstream.mainHead, "0838792be19686ce2a2eeb7b737ba05fd385cda9");
-    assert.equal(upstream.commitsChecked.length, 180);
-    assert.deepEqual(upstream.commitsChecked.slice(-7), [
-      "9b065389604f1c14430f415b7cf0c48c3fc16339",
-      "8993ecd15df2b786f4a464616f38949c7c20795d",
-      "8f9ce6495785f32ce271c0bea2abaf8881489911",
-      "c522a755e7adb5a8cebccf0d8b444eb334797327",
+    assert.equal(upstream.mainHead, "893c5f120f303ac4ef37ae24688e8e31c9e9fab6");
+    assert.equal(upstream.commitsChecked.length, 208);
+    assert.deepEqual(upstream.commitsChecked.slice(-31), [
       "8c2d29367760b31708682413b6dcdaffba5e6541",
       "4d5cd8c7685612664c1275f0f0c28b40b00e8403",
       "0838792be19686ce2a2eeb7b737ba05fd385cda9",
+      "15f901deb75b3f8f29e312a1bf3b6be9bb361448",
+      "8197b0ff68a65bc59e703dcee7ad50b27eb22d76",
+      "0fa3f798baead75e9459b18de24248c63d6c6f30",
+      "1753f6d9f6882f11a589b78610a268504d3f406c",
+      "f742c6ad02ad55cf6170416c9478e58e6d3edfe4",
+      "807d2637a6a9fb28a8df752772e7d2d9e3ab6a71",
+      "898b6199f5e72f1633f3044a9fcf97c09286fb2c",
+      "409884d5848a390fd00802213e3889e887726902",
+      "7772113e8f82d8287df69d9933cc4a8a6f008378",
+      "ba95126191cd903f1fa446171de7eeabf43a436c",
+      "2506a45b742ee842076ab763feaedf81e96b62df",
+      "de052c46ae8bff0d553120b00446616057857516",
+      "5e258a0b0dc3bd9f03cfb0989bf3982b10e29457",
+      "531ca84b7f181a6f12edd0eb692d845e1dfa92dd",
+      "f6428c388a75fd18b8fc7e24b1537bf79bacf850",
+      "400809db58c8e7ebf5a210e8262ad117d3575415",
+      "50ebde19c9e9d8555954e920cfa4f99e6f10c0c0",
+      "65abeb66482a52bd9c485332b0ec9bb9cda00efa",
+      "af7f3168a4a03ecab0ab585b2d159566da6bc1fe",
+      "f7d36512441283cc32fcb84278d260c9ae8f9974",
+      "f4d29264231674f9016d507fa5e504f0fa4253a4",
+      "abd9d7c30d826e0a84d55e5a0850edd12ed29047",
+      "b7d53fbfdc09716abb213a105295490bc2cc2b3c",
+      "2578a0a4bd83d54295f8bafaa6c174ddc1939a76",
+      "14ab7cc818b153ad07eae83d4375471da61e5690",
+      "31344d61c8c0232d1dbd13a5f13200b059c4f86c",
+      "ac6da11727ca1205f74f6c9235bbf9e737daec20",
+      "893c5f120f303ac4ef37ae24688e8e31c9e9fab6",
     ]);
     assert.ok(upstream.commitsChecked.includes("cd6db35d22e23e2c3635c0e83c260aa2128d5e9d"));
     assert.ok(upstream.commitsChecked.includes("2b6a3b69b69ca3815b66b2d9870d0eb792577b69"));
@@ -378,12 +462,12 @@ describe("the records of this repository", () => {
     assert.equal(match[1], provenance.package.version);
   });
 
-  test("patch-history.json holds the 26 deleted patches and the 61 packages that never had one", () => {
+  test("patch-history.json holds the 26 deleted patches and the 74 packages that never had one", () => {
     const record = json(`${folder}/patch-history.json`);
     assert.equal(record.patches.length, 26);
-    assert.equal(record.packagesWithoutPatch.length, 61);
-    const historical = record.packagesWithoutPatch.slice(0, -20);
-    assert.deepEqual(record.packagesWithoutPatch.slice(-20).map((one: { file: string }) => one.file), ["prologue-sdk-0.0.0-rc.1-main-f279024a.tgz","prologue-sdk-0.0.0-rc.1-main-ce40e40a.tgz","prologue-sdk-0.0.0-rc.1-main-e7582079.tgz","prologue-sdk-0.0.0-rc.1-main-71662135.tgz","prologue-sdk-0.0.0-rc.1-main-0afbe2c3.tgz","prologue-sdk-0.0.0-rc.1-main-46d8920b.tgz","prologue-sdk-0.0.0-rc.1-main-97ee6617.tgz","prologue-sdk-0.0.0-rc.1-main-e4f1c01e.tgz","prologue-sdk-0.0.0-rc.1-main-64e5aaf4.tgz","prologue-sdk-0.0.0-rc.1-main-66c404c7.tgz","prologue-sdk-0.1.0-rc.1-main-cfb842e4.tgz","prologue-sdk-0.1.0-rc.2-main-ae163997.tgz","prologue-sdk-0.1.0-rc.3-main-65c1722b.tgz","prologue-sdk-0.1.0-rc.4-main-8c80bab3.tgz","prologue-sdk-0.1.0-rc.4-main-73e69c1e.tgz","prologue-sdk-0.1.0-rc.4-main-16d157178c.tgz","prologue-sdk-0.1.0-rc.4-main-cd6db35d22.tgz","prologue-sdk-0.1.0-rc.4-main-8f9ce64957.tgz","prologue-sdk-0.1.0-rc.4-main-8c2d293677.tgz","prologue-sdk-0.1.0-rc.4-main-4d5cd8c768.tgz"]);
+    assert.equal(record.packagesWithoutPatch.length, 74);
+    const historical = record.packagesWithoutPatch.slice(0, -33);
+    assert.deepEqual(record.packagesWithoutPatch.slice(-33).map((one: { file: string }) => one.file), ["prologue-sdk-0.0.0-rc.1-main-f279024a.tgz","prologue-sdk-0.0.0-rc.1-main-ce40e40a.tgz","prologue-sdk-0.0.0-rc.1-main-e7582079.tgz","prologue-sdk-0.0.0-rc.1-main-71662135.tgz","prologue-sdk-0.0.0-rc.1-main-0afbe2c3.tgz","prologue-sdk-0.0.0-rc.1-main-46d8920b.tgz","prologue-sdk-0.0.0-rc.1-main-97ee6617.tgz","prologue-sdk-0.0.0-rc.1-main-e4f1c01e.tgz","prologue-sdk-0.0.0-rc.1-main-64e5aaf4.tgz","prologue-sdk-0.0.0-rc.1-main-66c404c7.tgz","prologue-sdk-0.1.0-rc.1-main-cfb842e4.tgz","prologue-sdk-0.1.0-rc.2-main-ae163997.tgz","prologue-sdk-0.1.0-rc.3-main-65c1722b.tgz","prologue-sdk-0.1.0-rc.4-main-8c80bab3.tgz","prologue-sdk-0.1.0-rc.4-main-73e69c1e.tgz","prologue-sdk-0.1.0-rc.4-main-16d157178c.tgz","prologue-sdk-0.1.0-rc.4-main-cd6db35d22.tgz","prologue-sdk-0.1.0-rc.4-main-8f9ce64957.tgz","prologue-sdk-0.1.0-rc.4-main-8c2d293677.tgz","prologue-sdk-0.1.0-rc.4-main-4d5cd8c768.tgz","prologue-sdk-0.1.0-rc.4-main-0838792be1.tgz","prologue-sdk-0.1.0-rc.4-main-898b6199f5.tgz","prologue-sdk-0.1.0-rc.4-main-409884d584.tgz","prologue-sdk-0.1.0-rc.4-main-ba95126191.tgz","prologue-sdk-0.1.0-rc.4-main-de052c46ae.tgz","prologue-sdk-0.1.0-rc.4-main-5e258a0b0d.tgz","prologue-sdk-0.1.0-rc.4-main-531ca84b7f.tgz","prologue-sdk-0.1.0-rc.4-main-f6428c388a.tgz","prologue-sdk-0.1.0-rc.4-main-400809db58.tgz","prologue-sdk-0.1.0-rc.4-main-f7d3651244.tgz","prologue-sdk-0.1.0-rc.4-main-f4d2926423.tgz","prologue-sdk-0.1.0-rc.4-main-2578a0a4bd.tgz","prologue-sdk-0.1.0-rc.4-main-31344d61c8.tgz"]);
     assert.equal(historical.at(-1).file, "prologue-sdk-0.0.0-rc.1-main-02a11ac5.tgz");
     assert.equal(historical.at(-1).sha256, "7f2ba8e9495bfca7412827c330197efc3cf53604232401a04099a67463d33bcb");
     assert.equal(historical.at(-2).file, "prologue-sdk-0.0.0-rc.1-main-3825662d.tgz");
@@ -410,7 +494,7 @@ describe("the records of this repository", () => {
     const networkDispatch = record.patches.find((patch: { file: string }) => patch.file === "network-dispatch.patch");
     assert.equal(networkDispatch.package.sha256, "7ee09e00ef074b761c0d44a86a7d357e11485ea26868f3e77fb99ed757ae384e");
     assert.equal(networkDispatch.package.file, "prologue-sdk-0.0.0-rc.1-network-dispatch.tgz");
-    assert.equal(record.upstream.commitsChecked.length, 180);
+    assert.equal(record.upstream.commitsChecked.length, 208);
     // The commit named for retrieval is one that is known to hold every patch; it is not "the last one" (every later commit
     // on main up to the deletion holds them too), so the key must not say so.
     assert.deepEqual(Object.keys(record.retrieval).filter((key) => /^last/i.test(key)), []);

@@ -47,7 +47,7 @@ test('Form transfers captured questions, idempotent submissions and tombstones; 
   const merged=b.update(form.id,{title:'过期写入',questions:saved.questions,read_version:saved.version,edited:[]});
   assert.deepEqual([merged.title,merged.questions.map(q=>q.id)],['过期写入',['q',extra]]);
   f.send(rb,ra);assert.deepEqual(a.get(form.id).questions,merged.questions);
-  a.delete(form.id);f.send(ra,rb);assert.throws(()=>b.get(form.id),/找不到/);
+  a.delete(form.id);f.send(ra,rb);assert.throws(()=>b.get(form.id),{code:"form.not_found",text_key:"form.error.not-found"});
   assert.ok(edited.questions.length===1);
 });
 
@@ -96,7 +96,7 @@ test('Lingguang restores completed conversation turns, ordering and workflow ide
   a.addReply(opened.conversation.id,'怎么做','完成的回复');f.send(ra,rb);
   assert.deepEqual(b.conversation(opened.conversation.id).messages,a.conversation(opened.conversation.id).messages);
   assert.equal(b.create({title:'点子',body:'原文',request_id:'delivery-1'}).id,spark.id);
-  const stale=b.get(spark.id);a.update(spark.id,{body:'新原文'});f.send(ra,rb);assert.equal(b.update(spark.id,{body:'旧输入',expected_updated_at:stale.updated_at}).body,'旧输入');f.send(rb,ra);
+  a.update(spark.id,{body:'新原文'});f.send(ra,rb);assert.equal(b.update(spark.id,{body:'旧输入'}).body,'旧输入');f.send(rb,ra);
   a.discard([spark.id]);f.send(ra,rb);assert.equal(b.get(spark.id).status,'discarded');assert.equal(rb.next(),null);
 });
 
@@ -180,7 +180,7 @@ test('Decision 105: a copy lacking declared fields keeps this device\'s values; 
   // `description` is NOT NULL without a default: such a record is held, nothing of it written, and the full copy settles it.
   const r=a.create({title:'第三稿'});a.update(r.id,{description:'说明'});const o=ra.next()!,lacking=wire(o.value);delete lacking.record.description;
   const third=f.nextRevision();ra.receive({...o,revision:third});rb.receive({...o,revision:third,value:lacking});
-  assert.equal(rb.counts().conflicts,1);assert.throws(()=>b.get(r.id),/找不到/);
+  assert.equal(rb.counts().conflicts,1);assert.throws(()=>b.get(r.id),{code:"ppt.not_found",text_key:"ppt.error.not-found"});
   // A later full copy takes the held one's place; choosing it writes the record.
   rb.receive({...o,operationId:crypto.randomUUID(),revision:f.nextRevision()});assert.equal(rb.counts().conflicts,1);
   rb.resolve(rb.conflicts()[0]!.key,'remote');assert.equal(rb.counts().conflicts,0);
@@ -224,7 +224,7 @@ test('Lingguang waits for missing sparks before restoring a conversation',t=>{
   const f=fixture(t),a=f.open(openLingguangStore,0),b=f.open(openLingguangStore,1),ra=a.replica(f.context),rb=b.replica(f.context);
   const spark=a.create({title:'关联想法'}),conversation=a.openConversation([spark.id]);
   const first=ra.next()!;ra.receive({...first,revision:1});const second=ra.next()!;assert.match(second.key,/conversation/);
-  rb.receive({...second,revision:1});assert.equal(rb.conflicts()[0]?.waiting,true);assert.throws(()=>b.conversation(conversation.conversation.id),/找不到/);
+  rb.receive({...second,revision:1});assert.equal(rb.conflicts()[0]?.waiting,true);assert.throws(()=>b.conversation(conversation.conversation.id),{code:"lingguang.not_found",text_key:"lingguang.error.conversation-not-found"});
   rb.receive({...first,revision:2});rb.retryWaiting!();assert.equal(rb.counts().conflicts,0);assert.equal(b.conversation(conversation.conversation.id).sparks[0]!.id,spark.id);assert.equal(rb.next(),null);
 });
 
@@ -318,4 +318,56 @@ test('Form, Lingguang, Dataset and PPT sync validate limits by Unicode code poin
   assert.equal(pb.get(deck.id).title,wide(50));
   assert.equal(pb.get(deck.id).slides[0]!.bullets[0],wide(120));
   assert.equal(pb.get(deck.id).slides[0]!.notes,wide(1500));
+});
+
+test('Decision 105: PPT slides_json and Lingguang envelope, record, children and source_json keep unknown extra fields across round-trip and held conflicts',t=>{
+  const f=fixture(t);
+  // PPT: unknown field inside slides_json survives replication and local title edit without rejection.
+  const pa=f.open(openPptStore,0),pb=f.open(openPptStore,1),pra=pa.replica(f.context),prb=pb.replica(f.context);
+  const deck=pa.create({title:'PPT v1'});
+  const pm=pra.next()!,pptWire=wire(pm.value);
+  const slides=JSON.parse(String(pptWire.record.slides_json)) as Record<string,unknown>[];
+  slides[0]!.future_layout='split';
+  pptWire.record.slides_json=JSON.stringify(slides);
+  const rev1=f.nextRevision();pra.receive({...pm,revision:rev1});prb.receive({...pm,revision:rev1,value:pptWire});
+  assert.deepEqual(prb.conflicts(),[]);
+  pb.update(deck.id,{title:'PPT B'});
+  const pptUp=wire(prb.next()!.value);
+  assert.equal((JSON.parse(String(pptUp.record.slides_json)) as Record<string,unknown>[])[0]!.future_layout,'split');
+
+  // Lingguang: unknown fields on envelope, project, record, child row, child table and source_json survive round-trip and held conflict.
+  const la=f.open(openLingguangStore,0),lb=f.open(openLingguangStore,1),lra=la.replica(f.context),lrb=lb.replica(f.context);
+  const spark=la.create({title:'Spark',body:'Body',request_id:'req-1',source:{kind:'page',id:'p-1',title:'Page'}});
+  const lm=lra.next()!,lgWire=wire(lm.value);
+  lgWire.envelope_tag='lg-v2';
+  (lgWire as unknown as {project:Record<string,unknown>}).project.project_tag='lg-proj';
+  lgWire.record.future_mood='bright';
+  const sourceJson=JSON.parse(String(lgWire.record.source_json)) as Record<string,unknown>;
+  sourceJson.future_origin='clipper';
+  lgWire.record.source_json=JSON.stringify(sourceJson);
+  lgWire.children.spark_requests![0]!.request_meta='kept';
+  lgWire.children.spark_annotations=[{id:'a1',spark_id:spark.id,note:'future'}];
+  const rev2=f.nextRevision();lra.receive({...lm,revision:rev2});lrb.receive({...lm,revision:rev2,value:lgWire});
+  assert.deepEqual(lrb.conflicts(),[]);
+  lb.update(spark.id,{body:'Body B'});
+  const lgUp=wire(lrb.next()!.value);
+  assert.equal(lgUp.envelope_tag,'lg-v2');
+  assert.equal((lgUp as unknown as {project:Record<string,unknown>}).project.project_tag,'lg-proj');
+  assert.equal(lgUp.record.future_mood,'bright');
+  assert.equal((JSON.parse(String(lgUp.record.source_json)) as Record<string,unknown>).future_origin,'clipper');
+  assert.equal(lgUp.children.spark_requests![0]!.request_meta,'kept');
+  assert.deepEqual(lgUp.children.spark_annotations,[{id:'a1',spark_id:spark.id,note:'future'}]);
+
+  la.update(spark.id,{body:'Body A conflict'});
+  const lgConflict=wire(lgUp);
+  lgConflict.record.body='Remote wins';
+  lgConflict.record.future_mood='resolved';
+  lra.receive({...lm,operationId:crypto.randomUUID(),revision:f.nextRevision(),value:lgConflict});
+  assert.equal(lra.counts().conflicts,1);
+  lra.resolve(lra.conflicts()[0]!.key,'remote');
+  la.update(spark.id,{body:'Body A again'});
+  const lgAfter=wire(lra.next()!.value);
+  assert.equal(lgAfter.record.future_mood,'resolved');
+  assert.equal(lgAfter.envelope_tag,'lg-v2');
+  assert.deepEqual(lgAfter.children.spark_annotations,[{id:'a1',spark_id:spark.id,note:'future'}]);
 });

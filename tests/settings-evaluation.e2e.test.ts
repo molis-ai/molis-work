@@ -1,0 +1,225 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import type { EvaluationSampleListOutput } from "@molis-ai/molis-work-contracts/services/evaluation";
+import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
+import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
+import { serveHomeRuntime } from "./fixtures/home-runtime.js";
+
+// 63-2b: 设置 › 评测. Its program is fetched only by a page that shows it; a question of the person's own is kept word for word as they wrote it
+// (decision 91), and a round starts with what the sentence above its button says.
+
+const PROGRAM = "performance.getEntriesByType('resource').filter(entry => entry.name.endsWith('/assets/molis-work-evaluation.js')).length";
+const own = async (web: Awaited<ReturnType<typeof serveHomeRuntime>>["web"]) =>
+  (await web.post<EvaluationSampleListOutput>("/api/evaluation/samples/list", { purpose: "own" })).samples;
+
+test("设置 › 评测 loads only when shown and writes, changes and deletes a question of the person's own as they typed it", { timeout: 120_000 }, async t => {
+  const home = await serveHomeRuntime(t);
+  const browser = await ChromeHarness.start(home.home, { executable: requiredHeadlessTestBrowser() });
+  t.after(() => browser.close());
+  const page = await browser.page();
+  await page.viewport(1280, 860);
+  await page.command("Page.navigate", { url: home.origin + "/settings/appearance" });
+  await page.wait("document.readyState === 'complete'");
+  assert.equal(await page.evaluate(PROGRAM), 0);
+
+  await page.command("Page.navigate", { url: home.origin + "/settings/evaluation" });
+  await page.wait("document.querySelector('[data-ev-write]')");
+  assert.equal(await page.evaluate(PROGRAM), 1);
+  assert.equal(await page.evaluate("document.querySelectorAll('style[data-evaluation-styles]').length"), 1);
+
+  const typed = "把本周的报名数  发给我\n按渠道分开";
+  await page.click("[data-ev-write]");
+  await page.fill("[data-ev-request]", "  " + typed + "  ");
+  await page.fill('[data-ev-point="0"]', "206");
+  await page.click("[data-ev-add-point]");
+  await page.fill('[data-ev-point="1"]', "发邮件");
+  await page.click('[data-ev-flip="1"]');
+  await page.click('[data-ev-save=""]');
+  await page.wait("!document.querySelector('[data-ev-side]') && document.querySelector('[data-ev-question]')");
+
+  const [written] = await own(home.web);
+  assert.ok(written);
+  assert.deepEqual(written.task?.turns, [typed]);
+  assert.equal(written.title, typed);
+  assert.deepEqual(written.origin, { kind: "written" });
+  const rule = written.expectations[0]!.rule;
+  assert.ok("points" in rule);
+  assert.deepEqual(rule.points, [{ point_id: "p1", requirement: "206" }, { point_id: "p2", requirement: "发邮件", forbidden: true }]);
+
+  // A change is a new version; what was typed before comes back as it was.
+  await page.click(`[data-ev-question="${written.sample_id}"]`);
+  await page.wait("document.querySelector('[data-ev-side-body]')?.textContent.trim() && !document.querySelector('[data-ev-side-body] .mw-loading')");
+  assert.match(await page.evaluate<string>("document.querySelector('[data-ev-side-body]').textContent"), /还没做过/u);
+  await page.click("[data-ev-edit]");
+  await page.wait(`document.querySelector('[data-ev-request]')?.value === ${JSON.stringify(typed)}`);
+  await page.fill('[data-ev-point="0"]', "一共 206 人");
+  await page.click('[data-ev-save=""]');
+  await page.wait("!document.querySelector('[data-ev-side]')");
+  const [changed] = await own(home.web);
+  assert.equal(changed?.version, 2);
+  assert.ok(changed && "points" in changed.expectations[0]!.rule);
+  assert.equal(changed.expectations[0]!.rule.points?.[0]?.requirement, "一共 206 人");
+
+  await page.click(`[data-ev-question="${written.sample_id}"]`);
+  await page.click("[data-ev-edit]");
+  // Deleting asks first, and keeping it writes nothing.
+  await page.click("[data-ev-delete]");
+  await page.click("[data-ev-delete-keep]");
+  assert.equal((await own(home.web)).length, 1);
+  await page.click("[data-ev-delete]");
+  await page.click("[data-ev-delete-sure]");
+  await page.wait("!document.querySelector('[data-ev-question]') && document.querySelector('[data-ev-write]')");
+  assert.deepEqual(await own(home.web), []);
+});
+
+test("a round starts with what its sentence says, and with work records kept from evaluation the page offers to allow them first", { timeout: 120_000 }, async t => {
+  const home = await serveHomeRuntime(t);
+  const browser = await ChromeHarness.start(home.home, { executable: requiredHeadlessTestBrowser() });
+  t.after(() => browser.close());
+  const page = await browser.page();
+  await page.viewport(1280, 860);
+  await home.web.post("/api/observation/settings/set", { uses: { evaluation: false } });
+  await page.command("Page.navigate", { url: home.origin + "/settings/evaluation" });
+  await page.click("[data-ev-allow]");
+  await page.wait("document.querySelector('[data-ev-start]')");
+  assert.equal((await home.web.post<{ uses: { evaluation: boolean } }>("/api/observation/settings", {})).uses.evaluation, true);
+
+  await page.evaluate(`(() => {
+    const request = globalThis.molisWorkRequest;
+    globalThis.started = [];
+    globalThis.molisWorkRequest = Object.assign(async (path, options) => {
+      if (path !== "/api/evaluation/rounds/start") return request(path, options);
+      started.push(options.body);
+      return {};
+    }, request);
+  })()`);
+  await page.click('[data-ev-pick="times"]');
+  await page.click('[data-ev-menu] [data-at="1"]');
+  await page.wait("!document.querySelector('[data-ev-menu]')");
+  assert.notEqual(await page.evaluate("document.querySelector('[data-ev-pick=\"times\"]').getAttribute('aria-expanded')"), "true");
+  await page.click("[data-ev-start]");
+  await page.wait("globalThis.started.length === 1");
+  // No model is set up in this Home: the round asks for the Assistant's own, as the sentence says.
+  assert.deepEqual(await page.evaluate("globalThis.started[0]"), { scope: { kind: "all" }, times: 3 });
+});
+
+test("a reply kept as a question opens with what the person sent, word for word, and what the round was given", { timeout: 120_000 }, async t => {
+  const home = await serveHomeRuntime(t);
+  const browser = await ChromeHarness.start(home.home, { executable: requiredHeadlessTestBrowser() });
+  t.after(() => browser.close());
+  const page = await browser.page();
+  await page.viewport(1280, 860);
+  const sent = "整理一下  上周的报名表，\n按学校分开";
+  const capability = { capability_id: "sheet.read", provider_id: "sheets", provider_title: "表格", title: "读表格", description: "读一张表", effect: "read",
+    input_schema: { type: "object", properties: {} }, answers: [{ output: { rows: 12 } }] };
+  // Only the two reads that need a finished round are answered here; the rest is the Home's own.
+  await page.command("Page.enable");
+  await page.command("Page.addScriptToEvaluateOnNewDocument", { source: `{
+    const original = window.fetch.bind(window);
+    window.fetch = (input, init) => {
+      const path = new URL(String(input), location.href).pathname;
+      if (path === "/api/evaluation/samples/draft") return Promise.resolve(Response.json({ materials: [{ material_id: "m1", title: "m1", text: "学校,人数" }],
+        capabilities: [${JSON.stringify(capability)}], missing: [{ what: "result", name: "读表格", reason: "evidence_missing" }] }));
+      // The round is on the page before the latest one, and the records know its material only by ID.
+      if (path === "/api/assistant/works/work-1") return Promise.resolve(Response.json({ rounds: [{ run_id: "run-2", text: "后来的话", materials: [], started_at: "2026-12-11T08:00:00.000Z" }], earlier_rounds: "c1" }));
+      if (path === "/api/assistant/works/work-1/rounds") return Promise.resolve(Response.json({ rounds: [{ run_id: "run-1", text: ${JSON.stringify(sent)},
+        materials: [{ material_id: "m1", kind: "text", title: "报名表", explicit: true }], started_at: "2026-12-10T08:00:00.000Z" }] }));
+      return original(input, init);
+    };
+  }` });
+  await page.command("Page.navigate", { url: home.origin + "/settings/evaluation?draft=" + encodeURIComponent("personal:work-1:run-1") });
+  await page.wait(`document.querySelector('[data-ev-request]')?.value === ${JSON.stringify(sent)}`);
+  assert.match(await page.evaluate<string>("document.querySelector('[data-ev-side]').textContent"), /报名表/u);
+  await page.fill('[data-ev-point="0"]', "12 所学校");
+  await page.click('[data-ev-save=""]');
+  await page.wait("!document.querySelector('[data-ev-side]')");
+  const [kept] = await own(home.web);
+  assert.ok(kept);
+  assert.deepEqual(kept.task, { turns: [sent], materials: [{ title: "报名表", text: "学校,人数" }], capabilities: [capability] });
+  assert.equal(kept.project_id, null);
+  assert.deepEqual(kept.origin, { kind: "work", work_id: "work-1", run_id: "run-1", at: "2026-12-10T08:00:00.000Z" });
+});
+
+test("My questions imports a past conversation turn with error recovery, empty state, Escape focus return, and project-scoped pagination", { timeout: 120_000 }, async t => {
+  const home = await serveHomeRuntime(t);
+  const browser = await ChromeHarness.start(home.home, { executable: requiredHeadlessTestBrowser() });
+  t.after(() => browser.close());
+  const page = await browser.page();
+  await page.viewport(1280, 860);
+  const sent = "把上周  客户反馈汇总，\n按模块列出";
+  const capability = { capability_id: "notes.read", provider_id: "notes", provider_title: "笔记", title: "读笔记", description: "读一条笔记", effect: "read",
+    input_schema: { type: "object", properties: {} }, answers: [{ output: { items: 4 } }] };
+  await page.command("Page.enable");
+  await page.command("Page.addScriptToEvaluateOnNewDocument", { source: `{
+    const original = window.fetch.bind(window);
+    window.__evMode = "fail";
+    window.fetch = (input, init) => {
+      const url = new URL(String(input), location.href);
+      if (url.pathname === "/api/assistant/works") {
+        if (window.__evMode === "fail") return Promise.resolve(new Response(JSON.stringify({ code: "internal", message: "boom" }), { status: 500, headers: { "content-type": "application/json" } }));
+        if (window.__evMode === "empty") return Promise.resolve(Response.json({ items: [], next_cursor: null }));
+        return Promise.resolve(Response.json({
+          items: [
+            { work_id: "w-proj", title: "项目复盘", scope: { kind: "project", project_id: "proj-a" }, scope_title: "项目 A", session_id: "s-proj", updated_at: "2026-12-12T08:00:00.000Z" },
+            { work_id: "w-draft", title: "未发送草稿", scope: { kind: "project", project_id: "personal" }, session_id: null, updated_at: "2026-12-12T07:00:00.000Z" },
+          ],
+          next_cursor: null,
+        }));
+      }
+      if (url.pathname === "/projects/proj-a/api/assistant/works/w-proj" && !url.searchParams.has("before")) {
+        return Promise.resolve(Response.json({
+          rounds: [
+            { run_id: "run-host", written_by: "host", text: "系统提醒", materials: [], started_at: "2026-12-12T07:30:00.000Z" },
+            { run_id: "run-new", text: "再补充一条", materials: [], started_at: "2026-12-12T08:00:00.000Z" },
+          ],
+          earlier_rounds: "c1",
+        }));
+      }
+      if (url.pathname === "/projects/proj-a/api/assistant/works/w-proj/rounds" && url.searchParams.get("before") === "c1") {
+        return Promise.resolve(Response.json({
+          rounds: [{ run_id: "run-old", text: ${JSON.stringify(sent)}, materials: [{ material_id: "m1", kind: "text", title: "反馈表", explicit: true }], started_at: "2026-12-11T08:00:00.000Z" }],
+        }));
+      }
+      if (url.pathname === "/api/evaluation/samples/draft") {
+        return Promise.resolve(Response.json({ materials: [{ material_id: "m1", title: "m1", text: "模块,内容" }], capabilities: [${JSON.stringify(capability)}], missing: [] }));
+      }
+      return original(input, init);
+    };
+  }` });
+  await page.command("Page.navigate", { url: home.origin + "/settings/evaluation" });
+  await page.wait("document.querySelector('[data-ev-import]')");
+
+  // Error state with retry -> empty state -> Escape returns focus to trigger button.
+  await page.click("[data-ev-import]");
+  await page.wait("document.querySelector('[data-ev-import-retry-works]')");
+  await page.evaluate("window.__evMode = 'empty'");
+  await page.click("[data-ev-import-retry-works]");
+  await page.wait("document.querySelector('[data-ev-side-body]')?.textContent.includes('还没有可导入的历史对话')");
+  for (const type of ["rawKeyDown", "keyUp"]) {
+    await page.command("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+  }
+  await page.wait("!document.querySelector('[data-ev-side]') && document.activeElement?.hasAttribute('data-ev-import')");
+
+  // Loaded conversation -> pick earlier project-scoped turn -> draft opens with exact text and saves cleanly.
+  await page.evaluate("window.__evMode = 'list'");
+  await page.click("[data-ev-import]");
+  await page.wait("document.querySelector('[data-ev-import-work=\"w-proj\"]')");
+  assert.equal(await page.evaluate("Boolean(document.querySelector('[data-ev-import-work=\"w-draft\"]'))"), false);
+  await page.click('[data-ev-import-work="w-proj"]');
+  await page.wait("document.querySelector('[data-ev-import-round=\"run-new\"]') && document.querySelector('[data-ev-import-more-rounds]')");
+  assert.equal(await page.evaluate("Boolean(document.querySelector('[data-ev-import-round=\"run-host\"]'))"), false);
+  await page.click("[data-ev-import-more-rounds]");
+  await page.wait("document.querySelector('[data-ev-import-round=\"run-old\"]')");
+  await page.click('[data-ev-import-round="run-old"]');
+  await page.wait(`document.querySelector('[data-ev-request]')?.value === ${JSON.stringify(sent)}`);
+  assert.match(await page.evaluate<string>("document.querySelector('[data-ev-side]').textContent"), /反馈表/u);
+  await page.fill('[data-ev-point="0"]', "按模块列出反馈");
+  await page.click('[data-ev-save=""]');
+  await page.wait("!document.querySelector('[data-ev-side]') && document.querySelector('[data-ev-question]')");
+
+  const [imported] = await own(home.web);
+  assert.ok(imported);
+  assert.deepEqual(imported.task, { turns: [sent], materials: [{ title: "反馈表", text: "模块,内容" }], capabilities: [capability] });
+  assert.equal(imported.project_id, "proj-a");
+  assert.deepEqual(imported.origin, { kind: "work", work_id: "w-proj", run_id: "run-old", at: "2026-12-11T08:00:00.000Z" });
+});

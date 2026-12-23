@@ -1,7 +1,13 @@
+import { settingsModule } from "./fixtures/workbench-browser-module.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { runtimeDiagnostics } from "../horizontal/agent-host/src/adapters/prologue-node.js";
-import { AGENT_DIAGNOSTICS_CLIENT_SCRIPT, renderAgentDiagnostics } from "../apps/workbench/src/settings-agent-diagnostics.js";
+import { runInNewContext } from "node:vm";
+import { setImmediate as settle } from "node:timers/promises";
+import { settingsClientAsset } from "@molis-ai/molis-work-app-workbench";
+import type { AssistantDiagnostics } from "@molis-ai/molis-work-contracts/services/assistant";
+import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { renderAgentDiagnostics } from "../apps/workbench/dist/settings-call-diagnostics.js";
 import { chinesePagePacks, pageTextForPacks, withPagePacks } from "./fixtures/page-text-packs.js";
 
 test("the runtime's own receipts become the diagnostics page's account: slots, missing machine capabilities, unkept records", () => {
@@ -24,13 +30,53 @@ test("the runtime's own receipts become the diagnostics page's account: slots, m
   assert.doesNotMatch(JSON.stringify(view), /person-secret/);
 });
 
-test("the diagnostics section is a closed disclosure that reads only when opened, and its script parses", () => {
+test("diagnostics loads on expansion and shows the selected skill and role IDs and failure details", async () => {
   const packs = chinesePagePacks();
   const html = withPagePacks("zh", packs, () => renderAgentDiagnostics({ readText: pageTextForPacks("zh", packs) }));
   assert.match(html, /data-agent-diagnostics[^>]*><details class="mw-object-row__fold">/);
   assert.doesNotMatch(html, /<details[^>]*\bopen\b/);
-  assert.doesNotThrow(() => new Function(AGENT_DIAGNOSTICS_CLIENT_SCRIPT.replace("globalThis.molisWorkBindAgentDiagnostics(document);", "")));
-  assert.match(AGENT_DIAGNOSTICS_CLIENT_SCRIPT, /\/api\/assistant\/diagnostics/);
-  // A failure's summary can be a generic code; the developer page also shows the runtime's own words (BL-090).
-  assert.match(AGENT_DIAGNOSTICS_CLIENT_SCRIPT, /failure\.detail/);
+  const program = settingsClientAsset("/assets/molis-work-settings-diagnostics.js");
+  assert.ok(program);
+  const requests: string[] = [];
+  const fold = new EventTarget() as EventTarget & {open: boolean};
+  const node = () => ({
+    style: {}, dataset: {}, textContent: "", children: [] as unknown[],
+    append(...children: unknown[]) { this.children.push(...children); },
+    replaceChildren(...children: unknown[]) { this.children = children; },
+  });
+  const body = node();
+  const root = {dataset: {}, querySelector: (selector: string) => selector === "details" ? fold : body};
+  const page = {
+    t: {text: pageTextForPacks("zh", packs)}, listArg, location: {hash: ""},
+    document: {
+      querySelector: (selector: string) => selector === "[data-agent-diagnostics]" ? root : null,
+      createElement: node, createTextNode: (text: string) => text,
+    },
+    async molisWorkRequest(path: string): Promise<AssistantDiagnostics> {
+      requests.push(path);
+      return { runtime: null, rounds: [{
+        work_id: "work", work_title: "核对笔记", project_id: "project", session_id: null, run_id: "run",
+        started_at: "2026-12-01T10:00:00Z", ended_at: null, phase: "failed", stop_reason: null, frozen: null, usage: null,
+        materials: [
+          { kind: "method", title: "归纳", explicit: true, method: { kind: "skill",
+            ref: { source: { kind: "plugin", plugin_id: "notes" }, install_id: "local", skill_id: "summarize" } } },
+          { kind: "method", title: "校对", explicit: true, method: { kind: "role", plugin_id: "notes", role_id: "proofreader" } },
+        ],
+        failures: [{ tool: "notes", target: "notes", state: "failed", summary: "read failed", detail: "missing notebook" }],
+      }] };
+    },
+  };
+  const { mount } = runInNewContext(settingsModule(program), page);
+  mount(page.document);
+  mount(page.document);
+  assert.deepEqual(requests, []);
+  fold.open = true;
+  fold.dispatchEvent(new Event("toggle"));
+  await settle();
+  assert.deepEqual(requests, ["/api/assistant/diagnostics"]);
+  const report = JSON.stringify(body);
+  assert.ok(report.includes("归纳（技能，你加的，summarize）"));
+  assert.ok(report.includes("校对（角色，你加的，proofreader）"));
+  // A generic summary must still be followed by the runtime's own words (BL-090).
+  assert.match(report, /read failed · missing notebook/);
 });

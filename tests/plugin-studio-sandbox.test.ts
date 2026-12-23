@@ -6,15 +6,17 @@
  */
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { after, before, test, type TestContext } from "node:test";
 import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ActionService } from "@molis-ai/molis-work-kernel";
+import { workbenchPlatformText } from "@molis-ai/molis-work-app-workbench";
 import { registerHomeTables } from "@molis-ai/molis-work-storage";
 import {
   assertCodeRoots, closePluginStudioSandbox, confinedNodeArgs, EXTENSION_HOST_DIRECTORY, ExtensionHost, extensionHostCodeRoots, extensionHostLaunch,
-  PluginPackageStore, pluginStudioSandboxFor, STUDIO_SANDBOX_DIRECTORY,
+  handlePluginStudioSandboxPreviewHttp, PluginPackageStore, pluginStudioSandboxFor, STUDIO_SANDBOX_DIRECTORY,
 } from "@molis-ai/molis-work-app-local-host";
 import { PLUGIN_STUDIO_HOME_TABLES, PLUGIN_STUDIO_PROVIDER_ID, pluginStudioActionProvider, StudioDrafts, type StudioSandboxCall, type StudioSandboxReport } from "@molis-ai/molis-work-plugin-studio";
 import { simulatedPrincipal } from "./fixtures/principals.js";
@@ -36,7 +38,7 @@ export default {
     const db = context.services.database;
     return { views: [], actions: [
       { capability_id: "notes.add", version: 1, async handle(caller: any, input: any) {
-        await db.transaction(caller.beforeEffect, (tx: any) => tx.run("INSERT INTO notes (text) VALUES (?)", [input.text]));
+        await db.transaction((tx: any) => tx.run("INSERT INTO notes (text) VALUES (?)", [input.text]));
         context.services.ui.invalidate({ topics: ["home"], reason: "note added" });
         return { added: input.text };
       } },
@@ -54,7 +56,9 @@ before(async () => {
   data = realpathSync(mkdtempSync(join(tmpdir(), "molis-work-studio-sandbox-data-")));
   mkdirSync(join(home, "plugin-packages"));
   const roots = assertCodeRoots(extensionHostCodeRoots(home), { home, allowedInHome: [join(home, "plugin-packages")] });
-  const launch = process.platform === "darwin" ? await extensionHostLaunch(roots) : { command: process.execPath, args: confinedNodeArgs(roots), cwd: EXTENSION_HOST_DIRECTORY };
+  const launch = process.platform === "darwin" || process.platform === "linux"
+    ? await extensionHostLaunch(roots)
+    : { command: process.execPath, args: confinedNodeArgs(roots), cwd: EXTENSION_HOST_DIRECTORY };
   host = new ExtensionHost({ launch, silenceMs: 5_000 });
 });
 after(async () => {
@@ -90,7 +94,7 @@ test("SLIM-17 a draft's build runs in the sandbox with its own empty library; it
   // Nothing built yet: the sandbox says so, it does not throw.
   const unbuilt = await call<StudioSandboxReport>("plugin_builder.sandbox.test", { build_uuid: draft.build_uuid });
   assert.equal(unbuilt.ok, false);
-  assert.equal(unbuilt.problems[0]?.code, "build-missing");
+  assert.partialDeepStrictEqual(unbuilt.problems[0], { code: "build-missing", text_key: "workbench.plugin-studio.error.build-required" });
 
   const built = await call<{ ok: boolean; errors: unknown[] }>("plugin_builder.build", { build_uuid: draft.build_uuid });
   assert.deepEqual(built.errors, []);
@@ -112,6 +116,7 @@ test("SLIM-17 a draft's build runs in the sandbox with its own empty library; it
   const network = await call<StudioSandboxCall>("plugin_builder.sandbox.invoke", { build_uuid: draft.build_uuid, capability_id: "notes.network" });
   assert.equal(network.ok, false);
   assert.ok(network.error?.text);
+  assert.partialDeepStrictEqual(network.error, { code: "plugin.grant_denied", text_key: "workbench.plugin-studio.error.permission-missing" });
 
   // Its library is in its own temporary partition; the Home gained only the staged code, which no reader of kept packages sees.
   // In a fresh folder of its own under the temporary root (`mkdtemp`), not at a name anyone can predict.
@@ -272,8 +277,8 @@ test("SLIM-17 cancelling the wait leaves an unfinished sandbox start for reset t
   await entered.promise;
   caller.abort();
   try {
-    await assert.rejects(start, { code: "actions.cancelled" });
-    await assert.rejects(queued, { code: "actions.cancelled" });
+    await assert.rejects(start, { code: "actions.cancelled", text_key: "common.error.cancelled" });
+    await assert.rejects(queued, { code: "actions.cancelled", text_key: "common.error.cancelled" });
     assert.equal(live.size, 1);
     assert.ok(files(data).some(path => path.includes(draft.build_uuid)));
     await sandbox.reset(draft.build_uuid);
@@ -317,6 +322,40 @@ test("SLIM-17 a caller who cancels stops waiting on a start that hangs, and on t
   assert.deepEqual(files(join(home, "plugin-packages", STUDIO_SANDBOX_DIRECTORY, draft.build_uuid)), []);
 });
 
+test("SLIM-17 a sandbox refusal uses the draft's own words in the caller's language and cannot borrow platform words", async () => {
+  const drafts = new StudioDrafts(home, () => join(home, "projects", "personal"));
+  const draft = await drafts.create("Translated notes");
+  const folders = drafts.folders(draft.build_uuid);
+  const locales = { default: "en", available: ["en", "ja"], text_prefix: "notes" };
+  writeFileSync(join(folders.draft, "manifest.json"), JSON.stringify({ ...manifest(draft.plugin_uuid), ui: { contributions: [], locales } }));
+  mkdirSync(join(folders.draft, "locales"), { recursive: true });
+  for (const [locale, sentence] of Object.entries({ en: "Check {name}", ja: "「{name}」を確認してください" })) {
+    writeFileSync(join(folders.draft, "locales", locale + ".json"), JSON.stringify({
+      format_version: 1, owner: draft.plugin_uuid, locale, messages: { "notes.error.check": sentence },
+    }));
+  }
+  writeFileSync(join(folders.draft, "src/index.ts"), `
+    export default { start() { return { actions: [{ capability_id: "notes.check", version: 1, handle(_caller: any, input: any) {
+      throw Object.assign(new Error("Draft diagnostic"), { code: "notes.invalid", kind: "invalid",
+        text_key: input.foreign ? "workbench.plugin-studio.error.draft-missing" : "notes.error.check", text_args: { name: input.name } });
+    } }] }; } };`);
+  assert.deepEqual((await drafts.build(draft.build_uuid)).errors, []);
+  const sandbox = pluginStudioSandboxFor(home, { extensionHost: async () => host, dataRoot: data });
+  const name = "  One & 二  ";
+  const check = (locale: string, foreign = false) => sandbox.invoke({ ...draft, build: folders.build, locale },
+    { capability_id: "notes.check", input: { name, foreign } });
+  try {
+    for (const [locale, text] of [["en", `Check ${name}`], ["ja", `「${name}」を確認してください`]] as const) {
+      const result = await check(locale);
+      assert.equal(result.ok, false);
+      assert.partialDeepStrictEqual(result.error, { code: "notes.invalid", text_key: "notes.error.check", text_args: { name }, text });
+    }
+    const foreign = await check("ja", true);
+    assert.partialDeepStrictEqual(foreign.error, { code: "notes.invalid", text_key: "common.error.invalid", text: workbenchPlatformText.pack("ja")!.messages["common.error.invalid"] });
+    assert.ok(foreign.error && !("text_args" in foreign.error));
+  } finally { await sandbox.reset(draft.build_uuid); }
+});
+
 test("SLIM-17 a build whose start throws is reported with its stack; closing the Host removes every sandbox", async () => {
   const sandbox = pluginStudioSandboxFor(home, { extensionHost: async () => host, dataRoot: data });
   const drafts = new StudioDrafts(home, () => join(home, "projects", "personal"));
@@ -327,8 +366,10 @@ test("SLIM-17 a build whose start throws is reported with its stack; closing the
   await drafts.build(draft.build_uuid);
   const report = await sandbox.start({ build_uuid: draft.build_uuid, plugin_uuid: draft.plugin_uuid, build: folders.build, locale: null });
   assert.equal(report.ok, false);
-  assert.match(report.problems[0]!.text, /not ready yet/);
+  assert.partialDeepStrictEqual(report.problems[0], { code: "start-failed", text_key: "workbench.plugin-studio.error.start-failed" });
+  assert.doesNotMatch(report.problems[0]!.text, /not ready yet/);
   assert.ok(report.problems[0]!.stack);
+  assert.match(report.problems[0]!.stack, /not ready yet/);
 
   writeFileSync(join(folders.draft, "src/index.ts"), "export default { start() { return { actions: [], views: [] }; } };\n");
   await drafts.build(draft.build_uuid);
@@ -348,4 +389,127 @@ test("SLIM-17 closing the Host after its Home folder was deleted closes cleanly"
   // A Home that never had a sandbox, and whose folder is gone too.
   await closePluginStudioSandbox(join(gone, "never-made"));
   assert.equal(existsSync(gone), false);
+});
+
+test("PR-10 / P0-19: drafts.delete and drafts.create enforce C-09 cancel/revocation across awaits", async () => {
+  const partition = () => join(home, "projects", "personal");
+  const drafts = new StudioDrafts(home, partition);
+  const existing = await drafts.create("Keep me");
+  const existingRoot = drafts.folders(existing.build_uuid).draft;
+  const resetEntered = Promise.withResolvers<void>();
+  const resetRelease = Promise.withResolvers<void>();
+  const service = new ActionService();
+  service.registerProvider(pluginStudioActionProvider(home, partition, {
+    sandbox: () => ({
+      start: async () => { throw new Error("unused"); },
+      invoke: async () => { throw new Error("unused"); },
+      preview: async () => { throw new Error("unused"); },
+      reset: async () => { resetEntered.resolve(); await resetRelease.promise; },
+    }),
+  }));
+
+  // 1. Abort + revoke while sandbox.reset is pending during drafts.delete -> DB row & folder survive.
+  const deleteAbort = new AbortController();
+  let deleteAllowed = true;
+  const deleting = service.invoke({
+    actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user",
+    principal: simulatedPrincipal("user"), permissions: [],
+    signal: deleteAbort.signal,
+    assert_authority_current: () => { if (!deleteAllowed) throw new Error("DELETE_REVOKED"); },
+  }, { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: "plugin_builder.drafts.delete" }, { build_uuid: existing.build_uuid });
+  await resetEntered.promise;
+  deleteAllowed = false;
+  deleteAbort.abort();
+  resetRelease.resolve();
+  await assert.rejects(deleting, (error: unknown) =>
+    error instanceof Error && (error.name === "AbortError" || /DELETE_REVOKED|cancelled/i.test(error.message)));
+  assert.equal(drafts.get(existing.build_uuid).build_uuid, existing.build_uuid, "draft row must remain in home.db");
+  assert.equal(existsSync(existingRoot), true, "draft folder must remain on disk");
+
+  // 2. Abort + revoke in beforeEffect during drafts.create -> zero DB rows added, zero leftover folder.
+  const beforeCount = drafts.list().length;
+  const createAbort = new AbortController();
+  let createAllowed = true;
+  await assert.rejects(
+    drafts.create("Should not exist", {
+      signal: createAbort.signal,
+      assertCurrent: () => { if (!createAllowed) throw new Error("CREATE_REVOKED"); },
+      beforeEffect: async () => { createAllowed = false; createAbort.abort(); },
+    }),
+    (error: unknown) => error instanceof Error && (error.name === "AbortError" || /CREATE_REVOKED/.test(error.message)),
+  );
+  assert.equal(drafts.list().length, beforeCount, "aborted create must insert zero draft rows");
+});
+
+const STAGED_NOTES = `
+export default { start(context: any) {
+  const notes: string[] = [];
+  const surfaces = [{ surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" }];
+  return { views: [{ descriptor: { contribution_id: "CONTRIBUTION", kind: "primary-page", label: "Notes", slots: [], surfaces } }], actions: [
+    { capability_id: "staged.add", version: 1, handle(_caller: any, input: any) { notes.push(input.text); return notes.length; } },
+    { capability_id: "staged.list", version: 1, handle(_caller: any, input: any) { return { rows: notes, input }; } },
+  ] };
+} };
+`;
+
+test("the preview reads its stage and hears of changes only from its own live sandbox, by the installed page's rules", async () => {
+  const sandbox = pluginStudioSandboxFor(home, { extensionHost: async () => host, dataRoot: data });
+  const drafts = new StudioDrafts(home, () => join(home, "projects", "personal")), draft = await drafts.create("Staged notes");
+  const folders = drafts.folders(draft.build_uuid), contribution = draft.plugin_uuid + ".main";
+  const action = (capability_id: string, operation: string, effect: string) => ({ capability_id, operation, action: {
+    local_id: capability_id, title: capability_id, description: capability_id, scope: "project", audiences: ["user", "agent"], subject_kinds: [], permissions: [],
+    kind: operation === "query" ? "query" : "operation", effect, input_schema: { type: "object" }, output_schema: {},
+  } });
+  writeFileSync(join(folders.draft, "manifest.json"), JSON.stringify({ ...manifest(draft.plugin_uuid), databases: undefined, permissions: [{ permission: "ui:register", reason: "views" }],
+    actions: [action("staged.add", "command", "local_write"), action("staged.list", "query", "read")],
+    ui: { contributions: [contribution], views: [{ view_id: "main", slot: "stage", title: "Notes", contribution_id: contribution, stage_data: { action: "staged.list", read_input: ["cursor"] } }] } }));
+  writeFileSync(join(folders.draft, "src/index.ts"), STAGED_NOTES.replace("CONTRIBUTION", contribution));
+  const built = await drafts.build(draft.build_uuid);
+  assert.equal(built.ok, true, JSON.stringify(built.errors));
+  const where = { build_uuid: draft.build_uuid, plugin_uuid: draft.plugin_uuid, build: folders.build, locale: null };
+  const preview = await sandbox.preview(where);
+  assert.ok(preview.ok && preview.preview_url, JSON.stringify(preview.problems));
+
+  const server = createServer(async (request, response) => {
+    const origin = `http://${request.headers.host}`;
+    if (!await handlePluginStudioSandboxPreviewHttp(request, response, new URL(request.url!, origin), home, origin)) { response.writeHead(404); response.end(); }
+  });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  try {
+    const address = server.address();
+    assert.ok(address && typeof address !== "string");
+    const origin = `http://127.0.0.1:${address.port}`, signed = preview.preview_url.split("?")[1]!;
+    const post = async (route: string, body: unknown, query = signed) => {
+      const response = await fetch(`${origin}/api/plugin-studio/sandbox-preview/${draft.build_uuid}/${route}?${query}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+      return { status: response.status, body: await response.json() as StudioSandboxCall };
+    };
+    const stage = (path = "", plugin = draft.plugin_uuid) => post("stage", { path: `/api/stage/${plugin}${path}` });
+    const forged = signed.replace(/k=[0-9a-f]+/u, "k=" + "0".repeat(64));
+
+    assert.deepEqual((await stage("?cursor=2")).body.output, { producer: preview.instance_id, page: { data: { rows: [], input: { cursor: "2" } }, request: { cursor: "2" } } });
+    for (const refused of [await stage("?page=2"), await stage("?cursor=1&cursor=2"), await stage("", "00000000-0000-4000-8000-000000000001"), await post("stage", {})]) {
+      assert.equal(refused.body.ok, false);
+      assert.ok(refused.status >= 400, String(refused.status));
+    }
+    assert.equal((await post("stage", { path: `/api/stage/${draft.plugin_uuid}` }, forged)).status, 404);
+    assert.equal((await fetch(`${origin}/studio-sandbox/${draft.build_uuid}/events?${forged}`)).status, 404);
+
+    const events = await fetch(`${origin}/studio-sandbox/${draft.build_uuid}/events?${signed}`);
+    assert.equal(events.status, 200);
+    const reader = events.body!.pipeThrough(new TextDecoderStream()).getReader();
+    const frame = async () => JSON.parse((await reader.read()).value!.slice("data: ".length)) as Record<string, unknown>;
+    assert.equal((await post("invoke", { capability_id: "staged.add", input: { text: "a" } }, signed + "&p=this-page")).body.output, 1);
+    assert.partialDeepStrictEqual(await frame(), { kind: "invalidate", plugin_uuid: draft.plugin_uuid, topics: ["self"], origin_page: "this-page" });
+    await sandbox.invoke(where, { capability_id: "staged.add", input: { text: "b" } });
+    assert.equal("origin_page" in await frame(), false, "a change from elsewhere names no page, so every open preview hears of it");
+    assert.equal((await post("invoke", { capability_id: "staged.list", provider_id: "another-plugin", input: {} })).body.error?.code, "actions.forbidden");
+
+    await sandbox.reset(draft.build_uuid);
+    assert.equal((await reader.read()).done, true, "the stream ends with the sandbox it followed");
+    assert.equal((await stage()).status, 404);
+    assert.equal((await fetch(`${origin}/studio-sandbox/${draft.build_uuid}/events?${signed}`)).status, 404);
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>(resolve => server.close(() => resolve()));
+  }
 });

@@ -18,16 +18,17 @@ import { allowedEditor } from "./fixtures/agent-prompts.js";
 import { homeAgentDefinitions, hostCompleteText, rememberUiLocale, pluginPagesFor, type HostCompleteText, type MolisWorkProjectRuntime } from "@molis-ai/molis-work-app-local-host";
 import { callerPlugin, projectPluginCaller, type CallerPlugin } from "./fixtures/plugin-callers.js";
 import { openTestHome } from "./fixtures/test-home.js";
+import { pageText } from "./fixtures/page-text.js";
 import { createPrologueNodeAdapter, READ_MATERIALS, TASK_POINTER } from "@molis-ai/molis-work-service-agent-host";
 import { MATERIALS_NOTICE, UNTRUSTED_MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
-import { replyLanguage } from "../apps/local-host/dist/reply-language.js";
+import { replyLanguage } from "../apps/local-host/dist/product-home.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { createIsolatedPluginHarness, loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { createFormContentHandlers } from "../plugins/native/form/dist/content-actions.js";
-import { ownFormStores } from "../plugins/native/form/dist/store.js";
+import { ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
 async function fixture(t: test.TestContext, completeText: HostCompleteText | null = null, plugin?: CallerPlugin) {
   const { home, host, createProject } = await openTestHome(t, { host: { completeText, ...(plugin ? { pluginFixtures: { project: [plugin.definition] } } : {}) }, catalogPolicy: !plugin });
   const { reference: ref } = await createProject("Form actions", [builtinPluginUuid("form")]);
@@ -68,8 +69,15 @@ test("Form actions share original data, six question types and snapshot-backed s
   assert.equal((await invoke("get", { id: claimed.id })).form.id, claimed.id);
   await invoke("delete", { id: claimed.id });
   form = (await invoke("update", { id, questions })).form;
-  for (const invalid of [{ ...answers, text: "" }, { ...answers, singleChoice: "不在选项中" }, { ...answers, multiChoice: "是\n是" }, { ...answers, rating: "6" }, { ...answers, date: "2026-02-30" }, { ...answers, unknown: "不得静默丢弃" }]) {
-    await assert.rejects(f.bound.invoke(actions.submit, { id, answers: invalid }), { code: "form.invalid" });
+  for (const [invalid, words] of [
+    [{ ...answers, text: "" }, { text_key: "form.fill.missing-required-title", text_args: { title: "原问题" } }],
+    [{ ...answers, singleChoice: "不在选项中" }, { text_key: "form.error.choice-invalid", text_args: { title: "singleChoice" } }],
+    [{ ...answers, multiChoice: "是\n是" }, { text_key: "form.error.choice-invalid", text_args: { title: "multiChoice" } }],
+    [{ ...answers, rating: "6" }, { text_key: "form.error.rating-invalid" }],
+    [{ ...answers, date: "2026-02-30" }, { text_key: "form.error.date-invalid" }],
+    [{ ...answers, unknown: "不得静默丢弃" }, { text_key: "form.error.questions-changed" }],
+  ] as const) {
+    await assert.rejects(f.bound.invoke(actions.submit, { id, answers: invalid }), { code: "form.invalid", ...words });
   }
   assert.equal((await invoke("results", { id })).analysis.submission_count, 0);
   const input = { id, answers, request_id: "first-submission" };
@@ -77,10 +85,10 @@ test("Form actions share original data, six question types and snapshot-backed s
   assert.deepEqual(first.answers, answers); assert.equal(first.form_version, form.version);
   assert.equal(first.questions[0].title, "原问题");
   assert.deepEqual((await invoke("submit", input)).submission, first);
-  await assert.rejects(f.bound.invoke(actions.submit, { ...input, answers: { ...answers, text: "不能换内容" } }), { code: "form.request_conflict" });
+  await assert.rejects(f.bound.invoke(actions.submit, { ...input, answers: { ...answers, text: "不能换内容" } }), { code: "form.request_conflict", text_key: "form.error.submission-conflict" });
   form = (await invoke("update", { id, questions: [{ id: "replacement", title: "新问题" }] })).form;
   // Answers to questions the form no longer has are not stored against the new questions (the answers are checked, not the version).
-  await assert.rejects(f.bound.invoke(actions.submit, { ...input, request_id: "stale-preview" }), { code: "form.invalid" });
+  await assert.rejects(f.bound.invoke(actions.submit, { ...input, request_id: "stale-preview" }), { code: "form.invalid", text_key: "form.error.questions-changed" });
   assert.deepEqual((await invoke("submit", input)).submission, first, "a completed request can recover even after the form changes");
   assert.equal((await invoke("results", { id })).items[0].questions[0].title, "原问题");
   const published = (await invoke("publish", { id })).form;
@@ -88,23 +96,23 @@ test("Form actions share original data, six question types and snapshot-backed s
   assert.equal((await invoke("publish", { id })).form.share_id, published.share_id);
   assert.equal((await invoke("generate", { id, prompt: "本地追加" })).form.questions.at(-1).title, "本地追加");
   const before = (await invoke("get", { id })).form;
-  const promoted = await invoke("promote", { id });
+  const kept = await invoke("artifactPin", { subject_id: id });
   assert.deepEqual(await invoke("get", { id }), { form: before, fixed_ordinal: 1 });
   assert.equal((await invoke("list")).items[0].fixed_ordinal, 1);
-  const content = JSON.parse(new TextDecoder().decode(openAssetBlobStore(f.home).bytesSync(promoted.artifact.version_uuid)));
+  const content = JSON.parse(new TextDecoder().decode(openAssetBlobStore(f.home).bytesSync(kept.artifact.version_uuid)));
   assert.deepEqual(content, { title: "原问卷", description: "", questions: [
     { type: "text", title: "新问题", required: false }, { type: "text", title: "本地追加", required: false },
   ] });
   await f.host.withProject(f.ref, runtime => {
-    const artifact = runtime.artifacts.query.getArtifactVersion(f.ref.project_id, { version_uuid: promoted.artifact.version_uuid })!;
+    const artifact = runtime.artifacts.query.getArtifactVersion(f.ref.project_id, { version_uuid: kept.artifact.version_uuid })!;
     // A pinned form belongs to the Home's person; the actor who pinned it is its producer.
     assert.equal(artifact.owner_actor_id, LOCAL_PERSON_ACTOR_ID); assert.equal(artifact.created_by, "owner");
-    assert.deepEqual([artifact.content_kind, artifact.content_ref, artifact.payload], ["reference", promoted.artifact.version_uuid, null]);
+    assert.deepEqual([artifact.content_kind, artifact.content_ref, artifact.payload], ["reference", kept.artifact.version_uuid, null]);
   });
   const store = openFormStore(f.home, f.ref.project_id!), elsewhere = openFormStore(f.home, "b");
   let foreign: string;
   try { foreign = elsewhere.create({}).id; assert.equal(store.listSubmissions(id).length, 1); } finally { store.close(); elsewhere.close(); }
-  for (const definition of [actions.get, actions.results, actions.delete] as const) await assert.rejects(f.bound.invoke(definition as never, { id: foreign }), { code: "form.not_found" });
+  for (const definition of [actions.get, actions.results, actions.delete] as const) await assert.rejects(f.bound.invoke(definition as never, { id: foreign }), { code: "form.not_found", text_key: "form.error.not-found" });
   await f.host.closeProject(f.ref);
   assert.deepEqual((await invoke("results", { id })).items[0], first);
   assert.equal((await invoke("get", { id })).form.share_id, published.share_id);
@@ -130,7 +138,7 @@ test("a question list saved with the version it read keeps what another writer a
   // A save without the read version is taken as written.
   assert.deepEqual((await invoke("update", { id, questions: [{ id: "a", title: "只留这一题" }] })).form.questions.map((q: { title: string }) => q.title), ["只留这一题"]);
   // A pinned version holds the questions without the store's stamps, and compares the same as the form it came from.
-  const pinned = await invoke("promote", { id });
+  const pinned = await invoke("artifactPin", { subject_id: id });
   const artifact = await f.host.withProject(f.ref, (runtime: MolisWorkProjectRuntime) => runtime.artifacts.query.getArtifactVersion(f.ref.project_id, { version_uuid: pinned.artifact.version_uuid })!);
   const content = JSON.parse(new TextDecoder().decode(openAssetBlobStore(f.home).bytesSync(pinned.artifact.version_uuid)));
   assert.deepEqual(content.questions, [{ title: "只留这一题", required: false, type: "text" }]);
@@ -160,28 +168,28 @@ test("BSH-03 Form refuses a failed fixed version and the next pin uses the edite
   const { bound, home, host, ref } = await fixture(t);
   const { form } = await bound.invoke(actions.create, { title: "Initial draft" });
   const id = form.id, sentinel = (await bound.invoke(actions.create, { title: "Constraint fixture" })).form;
-  await bound.invoke(actions.promote, { id: sentinel.id });
+  await bound.invoke(actions.artifactPin, { subject_id: sentinel.id });
   const db = openPartitionLibraryDatabase(home, ref.project_id, FORM_PLUGIN_ID);
   try {
     db.exec("CREATE UNIQUE INDEX fail_publication ON molis_fixed_versions ((1))");
-    await assert.rejects(bound.invoke(actions.promote, { id }), /UNIQUE constraint failed/u);
+    await assert.rejects(bound.invoke(actions.artifactPin, { subject_id: id }), /UNIQUE constraint failed/u);
     assert.deepEqual((await bound.invoke(actions.get, { id })).form, form);
     assert.equal(await host.withProject(ref, ({ artifacts }) => artifacts.query.latestArtifactVersion(ref.project_id, ownerLineId(FORM_PLUGIN_ID, "form", id))), null);
     db.exec("DROP INDEX fail_publication");
   } finally { db.close(); }
   await bound.invoke(actions.update, { id, title: "Later edit" });
   await host.closeProject(ref);
-  const pinned = await bound.invoke(actions.promote, { id });
+  const pinned = await bound.invoke(actions.artifactPin, { subject_id: id });
   assert.equal(pinned.recovered, false);
   assert.equal(pinned.ordinal, 1);
-  assert.equal(pinned.form.title, "Later edit");
+  const kept = (await bound.invoke(actions.get, { id })).form;
   const first = await host.withProject(ref, ({ artifacts }) => artifacts.query.getArtifactVersion(ref.project_id, { version_uuid: pinned.artifact.version_uuid }));
   assert.equal(first?.title, "Later edit");
-  assert.deepEqual(await bound.invoke(actions.promote, { id }), { ...pinned, recovered: true });
+  assert.deepEqual(await bound.invoke(actions.artifactPin, { subject_id: id }), { ...pinned, recovered: true });
   await bound.invoke(actions.update, { id, title: "Temporary title" });
-  const { form: restored } = await bound.invoke(actions.update, { id, title: pinned.form.title });
-  assert.ok(restored.version > pinned.form.version);
-  assert.deepEqual(await bound.invoke(actions.promote, { id }), { ...pinned, form: restored, recovered: true });
+  const { form: restored } = await bound.invoke(actions.update, { id, title: kept.title });
+  assert.ok(restored.version > kept.version);
+  assert.deepEqual(await bound.invoke(actions.artifactPin, { subject_id: id }), { ...pinned, recovered: true });
 });
 
 for (const mode of ["missing", "failure", "empty", "cancel", "edit", "delete", "success"] as const) test(`Form explicit AI ${mode} preserves data and checks grants`, async t => {
@@ -200,7 +208,7 @@ for (const mode of ["missing", "failure", "empty", "cancel", "edit", "delete", "
   const promise = f.client.invoke({ ...f.caller, signal: controller.signal }, actions.draft, { id: form.id, prompt: "最常用的工具" });
   if (mode === "success") { assert.equal((await promise as { form: { questions: unknown[] } }).form.questions.length, 2); return; }
   // B-F1: the drafted questions are paid for, so an edit made while the model answered keeps both: the edit, and the questions added on top.
-  const refusal = { missing: { code: "actions.connection_required" }, failure: { code: "plugin.model_failed" }, empty: { code: "form.invalid" }, cancel: { name: "AbortError" }, delete: { code: "form.not_found" } } as const;
+  const refusal = { missing: { code: "actions.model_required", recovery: "open_model_settings" }, failure: { code: "plugin.model_failed" }, empty: { code: "form.invalid" }, cancel: { name: "AbortError" }, delete: { code: "form.not_found" } } as const;
   const rejected = mode === "edit" ? promise : assert.rejects(promise, refusal[mode]);
   if (["cancel", "edit", "delete"].includes(mode)) {
     await entered.promise;
@@ -229,26 +237,24 @@ test("a form that is not collecting takes no answer from an agent, MCP, a workfl
   form = (await f.bound.invoke(actions.update, { id, questions: [{ id: "q", type: "text", title: "Q?" }] })).form;
   const stored = async () => (await f.bound.invoke(actions.results, { id })).items.map(submission => `${submission.source}:${submission.answers.q}`).sort();
   // Refused whatever source the input claims: the call's audience decides, the refusal says why and what to do, and nothing is written.
-  const refuse = async (reason: RegExp, remedy: RegExp) => {
+  const refuse = async (textKey: string) => {
     for (const audience of outside) for (const claimed of [undefined, "preview", "fill"] as const) {
       const label = `${audience} claiming ${claimed ?? "nothing"}`;
       await assert.rejects(as(audience).invoke(actions.submit, { id, answers: { q: label }, ...(claimed ? { source: claimed } : {}) }), error => {
         assert.ok(error instanceof ActionError, `${label}: an MCP client is told the code and reason of an ActionError only`);
-        assert.equal((error as { code?: string }).code, "form.closed", label);
-        assert.match((error as Error).message, reason, label);
-        assert.match((error as Error).message, remedy, label);
+        assert.deepEqual([error.code, error.text_key], ["form.closed", textKey], label);
         return true;
       }, label);
     }
   };
 
   // A draft is not collecting yet.
-  await refuse(/还没有开始收集答卷/u, /请本人先在问卷里开始收集/u);
+  await refuse("form.error.submit-not-started");
   // The person's own trial fill, at the workbench, still goes in: it is how an author tries the form out.
   assert.equal((await f.bound.invoke(actions.submit, { id, answers: { q: "试填" } })).submission.source, "preview");
   assert.equal((await f.bound.invoke(actions.submit, { id, answers: { q: "再试填" }, source: "preview" })).submission.source, "preview");
   // The fill page is for collecting; the person's own page cannot use it on a form that is not.
-  await assert.rejects(f.bound.invoke(actions.submit, { id, answers: { q: "填写页" }, source: "fill" }), { code: "form.closed", message: /还没有开始收集答卷/u });
+  await assert.rejects(f.bound.invoke(actions.submit, { id, answers: { q: "填写页" }, source: "fill" }), { code: "form.closed", text_key: "form.error.fill-not-started" });
   assert.deepEqual(await stored(), ["preview:再试填", "preview:试填"]);
 
   // Collecting: every source is taken, and recorded as the call's own.
@@ -258,9 +264,9 @@ test("a form that is not collecting takes no answer from an agent, MCP, a workfl
 
   // Collection stopped: the same refusal, with the way back; the answers already in stay.
   form = (await f.bound.invoke(actions.close, { id })).form;
-  await refuse(/已停止收集答卷/u, /请本人在问卷里重新开始收集/u);
+  await refuse("form.error.submit-stopped");
   assert.equal((await f.bound.invoke(actions.submit, { id, answers: { q: "停止后试填" }, source: "preview" })).submission.source, "preview");
-  await assert.rejects(f.bound.invoke(actions.submit, { id, answers: { q: "填写页" }, source: "fill" }), { code: "form.closed", message: /已停止收集答卷/u });
+  await assert.rejects(f.bound.invoke(actions.submit, { id, answers: { q: "填写页" }, source: "fill" }), { code: "form.closed", text_key: "form.error.fill-stopped" });
 
   // Starting again opens the form to every source again.
   form = (await f.bound.invoke(actions.publish, { id })).form;
@@ -303,13 +309,12 @@ test("answer files go into a form that is not collecting only when the person im
   const imports = (audience: ActionAudience, phase: string, label: string) => as(audience).invoke(actions.importAnswers, { id, files: [answerFile(form, `${phase}-${audience}-0001`, label)] });
   // Refused before any file is read, whatever the file holds: the call's audience decides, the refusal says why and what to do,
   // and nothing is written.
-  const refuse = async (phase: string, reason: RegExp, remedy: RegExp) => {
+  const refuse = async (phase: string, textKey: string) => {
     for (const audience of outside) {
       const label = `${audience} importing in ${phase}`;
       await assert.rejects(imports(audience, phase, label), error => {
         assert.ok(error instanceof ActionError, `${label}: an MCP client is told the code and reason of an ActionError only`);
-        assert.equal((error as { code?: string }).code, "form.closed", label);
-        for (const pattern of [reason, /导入答卷文件/u, remedy]) assert.match((error as Error).message, pattern, label);
+        assert.deepEqual([error.code, error.text_key], ["form.closed", textKey], label);
         return true;
       }, label);
     }
@@ -317,7 +322,7 @@ test("answer files go into a form that is not collecting only when the person im
   };
 
   // A draft is not collecting yet: only the person's own import goes in.
-  await refuse("draft", /还没有开始收集答卷/u, /请本人先在问卷里开始收集/u);
+  await refuse("draft", "form.error.import-not-started");
   assert.deepEqual(await stored(), []);
   assert.deepEqual(await f.bound.invoke(actions.importAnswers, { id, files: [answerFile(form, "person-draft-0001", "草稿时本人导入")] }), { imported: 1, skipped: 0, rejected: [] });
 
@@ -327,7 +332,7 @@ test("answer files go into a form that is not collecting only when the person im
 
   // Collection stopped: the same refusal, with the way back, also for a file that came in before; the answers already in stay.
   form = (await f.bound.invoke(actions.close, { id })).form;
-  await refuse("stopped", /已停止收集答卷/u, /请本人在问卷里重新开始收集/u);
+  await refuse("stopped", "form.error.import-stopped");
   await assert.rejects(imports("agent", "open", "收集中 agent"), { code: "form.closed" }, "a file that was imported before is refused, not counted as skipped");
   // The person still imports: the page promises it after stopping, and the same answer counts once.
   assert.deepEqual(await f.bound.invoke(actions.importAnswers, { id, files: [answerFile(form, "person-stopped-0001", "停止后本人导入")] }), { imported: 1, skipped: 0, rejected: [] });
@@ -549,7 +554,7 @@ test("a cancelled Form handoff lets a live waiter retry and save the original wi
   const reached = new Map([waiter, retry].map(controller => [controller.signal, deferred()]));
   let calls = 0;
   const action = formContentActions.receive;
-  const handler = createFormContentHandlers(ownFormStores(run => run(store)), { async complete(_prompt, { signal } = {}) {
+  const handler = createFormContentHandlers(ownPartitionStores(run => run(store)), { async complete(_prompt, { signal } = {}) {
     if (++calls === 1) {
       assert.equal(signal, first.signal);
       started.resolve();
@@ -639,8 +644,10 @@ test("B-F2: a form takes any number of questions, long titles and long answers, 
   const elsewhere = JSON.stringify({ ...JSON.parse(content), answer_id: "answer-0003", form_id: "another-form" });
   const imported = await f.bound.invoke(actions.importAnswers, { id: form.id, files: [{ name, content }, { name, content: "x" }, { name: "foreign.json", content: foreign }, { name: "elsewhere.json", content: elsewhere }] });
   assert.equal(imported.imported, 1, "the large answer file imports");
+  const words = pageText("zh", "form");
   assert.deepEqual(imported.rejected, [
-    { name, reason: "文件内容无法读取" }, { name: "foreign.json", reason: "不是 Molis 问卷答卷文件" }, { name: "elsewhere.json", reason: "这份答卷属于另一份问卷" },
+    { name, reason: words("form.error.file-unreadable") }, { name: "foreign.json", reason: words("form.error.file-format") },
+    { name: "elsewhere.json", reason: words("form.error.file-wrong-form") },
   ], "an unreadable, foreign or misplaced file is listed under its whole name with why, and the others still import");
 });
 
@@ -704,7 +711,7 @@ test("113-6 Form lists and responses continue past a deleted anchor and count an
   const rest = await f.bound.invoke(actions.list, { cursor: first.next_cursor, page_size: 57 });
   assert.deepEqual(rest.items.map(row => row.id), ids.slice(first.items.length));
   assert.equal(rest.next_cursor, null);
-  await assert.rejects(f.bound.invoke(actions.list, { cursor: "broken" }), { code: "form.invalid" });
+  await assert.rejects(f.bound.invoke(actions.list, { cursor: "broken" }), { code: "form.invalid", text_key: "common.error.invalid" });
 
   const id = ids[0]!;
   store.update(id, { questions: [{ id: "q", type: "rating", title: "Score" }] });
@@ -743,7 +750,7 @@ test("P1-07 draft choice questions with 0 or 1 option save cleanly; publish enfo
   ]);
 
   // Completeness validation lives strictly on publish.
-  await assert.rejects(f.bound.invoke(actions.publish, { id: created.id }), { code: "form.invalid" });
+  await assert.rejects(f.bound.invoke(actions.publish, { id: created.id }), { code: "form.invalid", text_key: "form.error.options-required" });
   assert.equal((await invoke("get", { id: created.id })).form.status, "draft");
 
   // Completing the options allows publish to succeed.
@@ -765,7 +772,7 @@ test("a malformed paid reply is editable, stays incomplete, and is not charged a
   t.after(async () => { store.close(); await rm(home, { recursive: true, force: true }); });
   let calls = 0;
   const action = formContentActions.receive;
-  const handler = createFormContentHandlers(ownFormStores(run => run(store)), { async complete() {
+  const handler = createFormContentHandlers(ownPartitionStores(run => run(store)), { async complete() {
     calls++;
     return { text: "First line\n\n  Second line", json_invalid: true, validateResult() {} };
   } }).find(binding => binding.capability_id === action.capability_id)!;
@@ -791,6 +798,67 @@ test("a malformed paid reply is editable, stays incomplete, and is not charged a
   assert.equal(calls, 1);
 });
 
+test("P1-91 a truncated handoff reply with valid closed JSON keeps its questions and reports truncated on first call and replay", async t => {
+  const home = await mkdtemp(join(tmpdir(), "form-handoff-trunc-"));
+  const store = openFormStore(home, "p");
+  t.after(async () => { store.close(); await rm(home, { recursive: true, force: true }); });
+  let calls = 0;
+  const action = formContentActions.receive;
+  const handler = createFormContentHandlers(ownPartitionStores(run => run(store)), { async complete() {
+    calls++;
+    return { text: JSON.stringify({ description: "Survey desc", questions: ["Q1"] }), value: { description: "Survey desc", questions: ["Q1"] }, truncated: true, validateResult() {} };
+  } }).find(binding => binding.capability_id === action.capability_id)!;
+  const harness = createIsolatedPluginHarness({ plugins: [{ id: FORM_PLUGIN_ID,
+    actions: [{ ...action, provider: { kind: "plugin", plugin_id: FORM_PLUGIN_ID, provider_id: FORM_PLUGIN_ID, project_id: "p" }, availability: { available: true } } as ActionView],
+    invoke: (_reference, input, caller) => handler.handle({ ...caller, async beforeEffect() {} }, input),
+  }] });
+  const input = { title: "Truncated handoff", body: "Original source text.", request_id: "workflow:truncated:1" };
+  const receive = () => typedActionClient(harness.actions).invoke({ actor_id: "owner", project_id: "p", audience: "workflow",
+    principal: { kind: "human", entry: "workbench" }, permissions: FORM_ACTION_PERMISSIONS }, action, input);
+  let draftId = "";
+  await assert.rejects(receive(), (error: { code?: string; text_key?: string; details?: { draft_id?: string; truncated?: boolean; json_invalid?: boolean } }) => {
+    draftId = error.details?.draft_id ?? "";
+    assert.equal(error.code, "form.invalid");
+    assert.equal(error.text_key, "common.error.model-output-truncated");
+    assert.deepEqual(error.details, { draft_id: draftId, truncated: true });
+    return true;
+  });
+  const saved = store.get(draftId);
+  assert.equal(saved.description, "Survey desc");
+  assert.equal(saved.source_text, input.body);
+  assert.deepEqual(saved.questions.map(q => q.title), ["Q1"]);
+  await assert.rejects(receive(), {
+    code: "form.invalid",
+    text_key: "common.error.model-output-truncated",
+    details: { draft_id: draftId, truncated: true },
+  });
+  assert.equal(store.list().length, 1);
+  assert.equal(calls, 1);
+});
+
+test("P1-91 a truncated empty handoff reply reports model-output-truncated with flags", async t => {
+  const home = await mkdtemp(join(tmpdir(), "form-handoff-empty-trunc-"));
+  const store = openFormStore(home, "p");
+  t.after(async () => { store.close(); await rm(home, { recursive: true, force: true }); });
+  const action = formContentActions.receive;
+  const handler = createFormContentHandlers(ownPartitionStores(run => run(store)), { async complete() {
+    return { text: "   ", json_invalid: true, truncated: true, validateResult() {} };
+  } }).find(binding => binding.capability_id === action.capability_id)!;
+  const harness = createIsolatedPluginHarness({ plugins: [{ id: FORM_PLUGIN_ID,
+    actions: [{ ...action, provider: { kind: "plugin", plugin_id: FORM_PLUGIN_ID, provider_id: FORM_PLUGIN_ID, project_id: "p" }, availability: { available: true } } as ActionView],
+    invoke: (_reference, input, caller) => handler.handle({ ...caller, async beforeEffect() {} }, input),
+  }] });
+  const receive = () => typedActionClient(harness.actions).invoke({ actor_id: "owner", project_id: "p", audience: "workflow",
+    principal: { kind: "human", entry: "workbench" }, permissions: FORM_ACTION_PERMISSIONS }, action,
+  { title: "Empty handoff", body: "Source body.", request_id: "workflow:empty-trunc:1" });
+  await assert.rejects(receive(), {
+    code: "form.invalid",
+    text_key: "common.error.model-output-truncated",
+    details: { json_invalid: true, truncated: true },
+  });
+  assert.equal(store.list().length, 0);
+});
+
 test("statistics and CSV keep the text originally asked when an id is reused for a rating", async t => {
   const { bound } = await fixture(t);
   const { form: { id } } = await bound.invoke(actions.create, { title: "Survey" });
@@ -805,6 +873,15 @@ test("statistics and CSV keep the text originally asked when an id is reused for
   assert.ok(content.split("\r\n")[0]!.endsWith(",Score,Notes"));
   assert.ok(content.includes(',,\"A\nB\"\r\n'));
   assert.ok(content.includes(',5,\r\n'));
+});
+
+test("the downloaded answers keep a number as it is and guard what a spreadsheet would run", async t => {
+  const { bound } = await fixture(t);
+  const { form: { id } } = await bound.invoke(actions.create, { title: "Survey" });
+  await bound.invoke(actions.update, { id, questions: [{ id: "q", type: "text", title: "Degrees" }] });
+  for (const [index, q] of ["-5", "=1+1", "-1+cmd"].entries()) await bound.invoke(actions.submit, { id, answers: { q }, request_id: "answer-" + index });
+  const { content } = await bound.invoke(actions.csv, { id });
+  assert.deepEqual(content.trimEnd().split("\r\n").slice(1).map(line => line.slice(line.lastIndexOf(",") + 1)).sort(), ["-5", `"'=1+1"`, `"'-1+cmd"`].sort());
 });
 
 test("P1-23 Form stores empty title instead of localized placeholder and replicates empty titles cleanly", async t => {

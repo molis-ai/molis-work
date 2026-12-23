@@ -1,13 +1,31 @@
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { workBriefActions } from "./actions.js";
-import { WORK_BRIEF_DATABASE } from "./database.js";
-import { briefPublication } from "./fix.js";
-import { BRIEF_KIND, WORK_BRIEF_PLUGIN_ID, WORK_BRIEF_VIEW_ID } from "./identity.js";
 import { localizeManifestActions } from "@molis-ai/molis-work-plugin-sdk";
-import { ACTION_TEXT } from "./manifest-action-text.js";
-import { workBriefSync } from "./replication.js";
+import { briefPublication } from "./briefs.js";
+import { BRIEF_KIND, WORK_BRIEF_PLUGIN_ID, WORK_BRIEF_VIEW_ID } from "./model.js";
 import { WORK_BRIEF_SEARCH_ENTRIES, workBriefPresentation, workBriefPresentationActions } from "./presentation.js";
+import { WORK_BRIEF_DATABASE, workBriefActions, workBriefSync } from "./store.js";
 import { WORK_BRIEF_UI_CONTRIBUTION_ID } from "./ui.js";
+
+const ACTION_TEXT = {
+  "io.molis.work.work-brief.brief.pin": ["work-brief.artifacts.pin.title", "work-brief.artifacts.pin.description"],
+  "io.molis.work.work-brief.brief.compare": ["work-brief.artifacts.compare.title", "work-brief.artifacts.compare.description"],
+  "io.molis.work.work-brief.brief.continue": ["work-brief.artifacts.continue.title", "work-brief.artifacts.continue.description"],
+  "work-brief.briefs.list": ["work-brief.actions.briefs-list.title", "work-brief.actions.briefs-list.description"],
+  "work-brief.versions.list": ["work-brief.actions.versions-list.title", "work-brief.actions.versions-list.description"],
+  "work-brief.briefs.get": ["work-brief.actions.briefs-get.title", "work-brief.actions.briefs-get.description"],
+  "work-brief.briefs.save": ["work-brief.actions.briefs-save.title", "work-brief.actions.briefs-save.description"],
+  "work-brief.briefs.refresh": ["work-brief.actions.briefs-refresh.title", "work-brief.actions.briefs-refresh.description"],
+  "work-brief.briefs.edit": ["work-brief.actions.briefs-edit.title", "work-brief.actions.briefs-edit.description"],
+  "work-brief.proposals.resolve": ["work-brief.actions.proposals-resolve.title", "work-brief.actions.proposals-resolve.description"],
+  "work-brief.versions.fix": ["work-brief.actions.versions-fix.title", "work-brief.actions.versions-fix.description"],
+  "work-brief.next.run": ["work-brief.actions.next-run.title", "work-brief.actions.next-run.description"],
+  "work-brief.next.set": ["work-brief.actions.next-set.title", "work-brief.actions.next-set.description"],
+  "work-brief.presentation.values": ["work-brief.actions.presentation-values.title", "work-brief.actions.presentation-values.description"],
+  "work-brief.presentation.overview": ["work-brief.actions.presentation-overview.title", "work-brief.actions.presentation-overview.description"],
+  "work-brief.search.entries": ["work-brief.actions.search-entries.title", "work-brief.actions.search-entries.description"],
+  "work-brief.subject.read": ["work-brief.actions.subject-read.title", "work-brief.actions.subject-read.description"],
+  "io.molis.work.work-brief.brief.preview": ["work-brief.actions.artifacts-preview.title", "work-brief.actions.artifacts-preview.description"],
+} as const;
 
 const PROJECT_ACTIONS = [...Object.values(workBriefActions), ...workBriefPresentationActions, ...briefPublication.actions];
 
@@ -22,8 +40,9 @@ export const workBriefManifest: PluginManifest = {
   plugin_uuid: WORK_BRIEF_PLUGIN_ID,
   name: "Work Brief", name_text: { key: "work-brief.directory.name" },
   summary: "Review project status, the evidence or gaps behind each claim, items needing attention and possible next steps.", summary_text: { key: "work-brief.directory.summary" },
+  market: { category: "inform" },
   publisher: { publisher_id: "molis" },
-  entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+  entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
   permissions: [
     { permission: "work-brief:read", reason: "读取简报、历史版本与引用依据", reason_text: { key: "work-brief.permission.work-brief-read.reason" } },
     { permission: "work-brief:write", reason: "保存、刷新、修改和固定简报", reason_text: { key: "work-brief.permission.work-brief-write.reason" } },
@@ -65,7 +84,7 @@ export const workBriefManifest: PluginManifest = {
     views: [
       // The project's brief: its versions and its editing. The home draws the brief's opening sentences itself (the overview's `lede`).
       { view_id: WORK_BRIEF_VIEW_ID, slot: "navigator", title: "简报", title_text: { key: "work-brief.view.brief" }, contribution_id: WORK_BRIEF_UI_CONTRIBUTION_ID,
-        icon: "activity", hue: "indigo", order: 3, accepts_objects: true, record_kinds: [BRIEF_KIND], refresh: { revalidate_on_visible: true } },
+        icon: "activity", order: 3, accepts_objects: true, record_kinds: [BRIEF_KIND], refresh: { revalidate_on_visible: true } },
     ],
   },
 };

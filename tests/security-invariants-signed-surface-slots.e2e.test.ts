@@ -2,7 +2,7 @@ import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
-import { molisWorkHostProjectReference, pluginControlActions, pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
+import { AttentionDispositions, molisWorkHostProjectReference, pluginControlActions, pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
 import type { ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pluginPackageDigest } from "@molis-ai/molis-work-plugin-runtime";
@@ -15,14 +15,13 @@ import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { projectInstallation } from "./fixtures/installed-package-host.js";
 import { SLOT_ACTIONS, SLOT_ELEMENT, signedObjectSlot } from "./fixtures/signed-surface-slot.js";
 import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
-import { AttentionDispositions } from "@molis-ai/molis-work-module-attention-resumption";
 
 test("IUI-07 IUI-08 IUI-13: an externally packed project stage mounts a stored Inbox reference in the trusted parent", { timeout: 150_000 }, async t => {
   // A project with the two plugins the slot's object comes from, as the person added them. With every shipped plugin, the page's first
   // slot read composed and read through some 990 actions while the rest of the page loaded; on a loaded CI runner that ran past the
   // read's own 3 s budget, the row came back unreadable and nothing read it again. The board is made without a Host of its own.
-  const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { projectPlugins: ["feed", "inbox"] });
-  if (!b) return;
+  const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { projectPlugins: ["feed", "inbox"], requireChrome: true });
+  assert.ok(b, "Chrome is required for security-invariants signed-surface-slots E2E");
   const { projectId, localHost, store } = b;
   assert.ok(projectId && localHost);
   const prefix = "/projects/" + projectId, client = localHost.actionClient(molisWorkHostProjectReference({ projectId, databasePath: b.databasePath }));
@@ -133,11 +132,12 @@ test("IUI-07 IUI-08 IUI-13: an externally packed project stage mounts a stored I
     assert.equal(activations(), sent + 1, "two presses while the first waits send one request");
     assert.equal(await b.evaluate(`(${pick("更多操作")})?.getAttribute('aria-busy')`), "true", "the control is still busy");
   } finally { await b.command("Fetch.disable", {}, b.sessionId); }
-  await choose("做完了");
+  await choose("标记已处理");
   assert.equal(feed.getInboxEntry(projectId, entry.entry_id).revision, entry.revision);
   await press(one(area + ' [data-framed-control="confirm"]'));
   try {
-    // The file's slow-runner wait: on a loaded CI Mac the page had already shown 已完成 when a 5 s wait ran out.
+    // The file's slow-runner wait: on a loaded CI Mac the page had already shown 已完成 when a 5 s wait ran out. 已完成 is the platform's
+    // presentation word for a handled entry (common.presentation.done), not Inbox's own 「已处理」.
     await b.waitFor(`${one(area)}?.textContent.includes('已完成') && !${one(content)} && !${one(area + ' [data-framed-control="confirm"]')}`, 15_000);
   } catch (cause) {
     const confirmation = [...requests].findLast(([, event]) => event.mode === "confirm");
@@ -166,8 +166,8 @@ test("IUI-07 IUI-08 IUI-13: an externally packed project stage mounts a stored I
   assert.ok(retired.status === 403 || retired.status === 409, "an old page or activation cannot read after the original install restarts");
   assert.doesNotMatch(await retired.text(), new RegExp(title, "u"));
   await b.navigate(() => b.command("Page.navigate", { url: b.origin + prefix + "/" }, b.sessionId));
-  await b.click("[data-plugin-picker-toggle]");
-  await b.click('[data-plugin-picker-popover] [data-work-surface-open="' + surfaceId + '"]');
+  await b.click("[data-bar-menu=plugins]");
+  await b.click('[data-bar-panel=plugins] [data-work-surface-open="' + surfaceId + '"]');
   await b.waitFor(`${one(area)}?.textContent.includes('暂时读不到') && !${one(content)}`, 15_000);
   assert.deepEqual(await b.evaluate(`[document.querySelectorAll(${JSON.stringify(stage)}).length, document.querySelectorAll(${JSON.stringify(frames)}).length]`), [1, 1],
     "the switcher reopens the same single original stage");
@@ -177,21 +177,23 @@ test("IUI-07 IUI-08 IUI-13: an externally packed project stage mounts a stored I
   await b.click(`[data-plugin-strip] [data-work-surface-open="${builtinPluginUuid("inbox")}"]`);
   const inboxEntry = '[data-inbox-row][data-inbox-entry-key=\"' + attentionEntryKey(entry) + '\"]';
   await inbox.waitFor(`document.querySelector(${JSON.stringify(inboxEntry)})?.dataset.inboxStatus === ${JSON.stringify(status)}`);
+  // A handled or ignored entry is listed under its own view.
+  await inbox.click(`[data-inbox-view=${JSON.stringify(status)}]`);
   await inbox.click(inboxEntry);
   await inbox.click('[data-inbox-detail="' + attentionEntryKey(entry) + '"] [data-inbox-action="open"]');
   await inbox.waitFor(`document.querySelector(${JSON.stringify(inboxEntry)})?.dataset.inboxStatus === "open"`);
   assert.deepEqual(ownerRow(), [entry.status, entry.revision], "reopening from the Inbox does not write the owner's row either");
   assert.deepEqual(handling(), ["open", entry.revision], "the platform records the reopening");
   await b.reloadPage();
-  await b.click("[data-plugin-picker-toggle]");
-  await b.click('[data-plugin-picker-popover] [data-work-surface-open="' + surfaceId + '"]');
+  await b.click("[data-bar-menu=plugins]");
+  await b.click('[data-bar-panel=plugins] [data-work-surface-open="' + surfaceId + '"]');
   await b.waitFor(`${one(content)}?.innerText.includes(${JSON.stringify(title)})`, 15_000);
 });
 
 test("IUI-02 IUI-13: an installed free reader displays its fallback only in the original trusted slot", { timeout: 90_000 }, async t => {
   // The signed package is the slot's only owner here: a project with no shipped plugin keeps its slot read to that package (see IUI-07).
-  const b = await openGoalBrowser(t, "user", seedBoard, null);
-  if (!b) return;
+  const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { requireChrome: true });
+  assert.ok(b, "Chrome is required for security-invariants signed-surface-slots E2E");
   const { projectId, localHost } = b;
   assert.ok(projectId && localHost);
   const prefix = "/projects/" + projectId, caller = person(projectId);

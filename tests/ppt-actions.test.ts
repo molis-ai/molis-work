@@ -4,10 +4,11 @@ import test from "node:test";
 import vm from "node:vm";
 import { createRequire } from "node:module";
 import type { InvalidateTarget, RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { ActionError, bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionClient, type ActionAvailability, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
-import { buildPptx, pptActions as actions, pptContentActions, PPT_ACTION_PERMISSIONS, PPT_CLIENT_FACTORY_SCRIPT, pptUiContribution, pptxFilename, slidesFromMarkdown, PPT_PLUGIN_ID } from "@molis-ai/molis-work-plugin-ppt";
-import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { buildPptx, pptActions as actions, pptContentActions, PPT_ACTION_PERMISSIONS, pptxFilename, slidesFromMarkdown, PPT_PLUGIN_ID } from "@molis-ai/molis-work-plugin-ppt";
+import { pageClientScript } from "./fixtures/page-client-script.js";
+import { addProjectPlugin, LocalHostHttpClient, projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { openAssetBlobStore } from "@molis-ai/molis-work-storage";
 import { ownerLineId } from "@molis-ai/molis-work-module-artifacts";
 import { PPT_SUBJECT_KIND, slideContent, type PptRecord } from "@molis-ai/molis-work-plugin-ppt/contract";
@@ -16,8 +17,15 @@ import { pagesActions, PAGES_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plu
 import { extractFencedMaterials } from "./fixtures/fenced-materials.js";
 import { organizedCard } from "./fixtures/knowledge-organize.js";
 import { openTestHome } from "./fixtures/test-home.js";
+import { recordingTextModel, wireText } from "./fixtures/recording-text-model.js";
+import { setServiceSwitch } from "./fixtures/runtime-grants.js";
 import { pageText, pageTextScript } from "./fixtures/page-text.js";
-import { installHostUiText, runWithLocale, pluginPagesFor, type HostCompleteText, type MolisWorkProjectRuntime } from "@molis-ai/molis-work-app-local-host";
+import { pageTextForPacks, pageTextScriptForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
+import { installHostUiText, pluginPagesFor, type HostCompleteText, type MolisWorkProjectRuntime } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
+
+/** The page's shared failure view, as the tests need it: it writes the failure's own words, as `show` does without an ID. */
+const FAILURE_VIEW = { show(target: { textContent: string | null }, error: unknown, fallback?: string) { target.textContent = (error as Error)?.message || fallback || ""; } };
 async function fixture(t: test.TestContext, completeText: HostCompleteText | null = null) {
   const { home, host, createProject } = await openTestHome(t, { host: {
     completeText: completeText && (async (data, options) => options?.structured?.name === "knowledge_card" ? organizedCard : completeText(data, options)),
@@ -37,7 +45,9 @@ test("PowerPoint marks slide and speaker-note text with the selected UI language
   const { presentation } = await f.bound.invoke(actions.update, { id: created.presentation.id, slides });
   const { unzipSync } = createRequire(new URL("../plugins/native/ppt/package.json", import.meta.url))("fflate");
   installHostUiText();
-  const files = unzipSync(runWithLocale("ja", () => buildPptx(presentation)));
+  // These slides have no picture; one that has carries its bytes in the file's input.
+  const deck = { ...presentation, slides: presentation.slides.map(({ image: _image, ...slide }) => slide) };
+  const files = unzipSync(runWithLocale("ja", () => buildPptx(deck)));
   for (const path of ["ppt/slides/slide1.xml", "ppt/notesSlides/notesSlide1.xml"]) {
     const xml = new TextDecoder().decode(files[path]);
     const languages = [...xml.matchAll(/\b(?:lang|altLang)="([^"]+)"/gu)].map(match => new Intl.Locale(match[1]!).language);
@@ -70,17 +80,18 @@ test("PPT actions share records, typed slides, colors and export", async t => {
   // The export holds the slides without the store's stamps.
   const exported=await f.bound.invoke(actions.export,{id});
   assert.equal(exported.filename,'季度演示.json');assert.equal(exported.mime_type,'application/json');assert.deepEqual(JSON.parse(exported.content),{...presentation,slides});
-  const published=await invoke("promote",{id});
+  const published=await invoke("artifactPin",{subject_id:id});
   const stored = JSON.parse(new TextDecoder().decode(openAssetBlobStore(f.home).bytesSync(published.artifact.version_uuid)));
   assert.deepEqual(stored, { title: "季度演示", description: "", color_primary: "#b34d32", color_background: "#fcfcfb", color_text: "#292a2e",
     slides: slides.map(({ title, bullets, notes }) => ({ title, bullets, notes })) });
-  assert.deepEqual(published.presentation, presentation);
+  assert.deepEqual((await invoke("get", { id })).presentation, presentation);
   assert.equal((await invoke("get", { id })).fixed_ordinal, 1);
   assert.equal((await invoke("list")).items.find((item: PptRecord) => item.id === id).fixed_ordinal, 1);
   const store=openPptStore(f.home, 'b');let foreign:string;
   try{foreign=store.create({}).id;}finally{store.close();}
-  for(const action of [actions.get,actions.export,actions.delete] as const)await assert.rejects(f.bound.invoke(action as never,{id:foreign}),{code:'ppt.not_found'});
-  await f.host.closeProject(f.ref); assert.deepEqual((await invoke('get',{id})).presentation,published.presentation);
+  for (const action of [actions.get, actions.export, actions.delete] as const)
+    await assert.rejects(f.bound.invoke(action as never, { id: foreign }), { code: "ppt.not_found", text_key: "ppt.error.not-found" });
+  await f.host.closeProject(f.ref); assert.deepEqual((await invoke('get',{id})).presentation,presentation);
   await invoke('delete',{id}); assert.deepEqual((await invoke('list')).items,[]);
   const another=await fixture(t);assert.deepEqual((await another.bound.invoke(actions.list,{})).items,[]);
 });
@@ -103,7 +114,7 @@ test("a slide list saved with the version it read keeps what another writer adde
   assert.deepEqual(saved.slides.map(s => [s.title, s.copy_of ?? null, s.order]),
     [["甲（别处）", null, 1], ["乙（本人）", null, 2], ["丁", null, 3], ["丙（本人）", null, 4], ["丙（别处）", "c", 5]]);
   // The kept copy is a separate slide, without its local identity or the id of the slide it once referred to.
-  const pinned = await invoke("promote", { id });
+  const pinned = await invoke("artifactPin", { subject_id: id });
   const artifact = await f.host.withProject(f.ref, (runtime: MolisWorkProjectRuntime) => runtime.artifacts.query.getArtifactVersion(f.ref.project_id, pinned.artifact)!);
   assert.deepEqual([artifact.content_kind, artifact.content_ref, artifact.payload], ["reference", pinned.artifact.version_uuid, null]);
   const snapshot = JSON.parse(new TextDecoder().decode(openAssetBlobStore(f.home).bytesSync(pinned.artifact.version_uuid)));
@@ -134,25 +145,24 @@ test("PPT rolls back a failed fixed version and the next pin uses the edited dra
   const { bound, home, host, ref } = await fixture(t);
   const { presentation } = await bound.invoke(actions.create, { title: "Initial draft" });
   const id = presentation.id, sentinel = (await bound.invoke(actions.create, { title: "Constraint fixture" })).presentation;
-  await bound.invoke(actions.promote, { id: sentinel.id });
+  await bound.invoke(actions.artifactPin, { subject_id: sentinel.id });
   const db = openPartitionLibraryDatabase(home, ref.project_id, PPT_PLUGIN_ID);
   try {
     db.exec("CREATE UNIQUE INDEX fail_publication ON molis_fixed_versions ((1))");
-    await assert.rejects(bound.invoke(actions.promote, { id }), /UNIQUE constraint failed/u);
+    await assert.rejects(bound.invoke(actions.artifactPin, { subject_id: id }), /UNIQUE constraint failed/u);
     assert.deepEqual((await bound.invoke(actions.get, { id })).presentation, presentation);
     assert.equal(await host.withProject(ref, ({ artifacts }) => artifacts.query.latestArtifactVersion(ref.project_id, ownerLineId(PPT_PLUGIN_ID, PPT_SUBJECT_KIND, id))), null);
     db.exec("DROP INDEX fail_publication");
   } finally { db.close(); }
   await bound.invoke(actions.update, { id, title: "Later edit", slides });
   await host.closeProject(ref);
-  const pinned = await bound.invoke(actions.promote, { id });
+  const pinned = await bound.invoke(actions.artifactPin, { subject_id: id });
   assert.equal(pinned.recovered, false);
   assert.equal(pinned.ordinal, 1);
-  assert.equal(pinned.presentation.title, "Later edit");
-  assert.deepEqual(pinned.presentation.slides.map(slideContent), slides);
+  assert.deepEqual((await bound.invoke(actions.get, { id })).presentation.slides.map(slideContent), slides);
   const first = await host.withProject(ref, ({ artifacts }) => artifacts.query.getArtifactVersion(ref.project_id, pinned.artifact));
   assert.equal(first?.title, "Later edit");
-  const replay = await bound.invoke(actions.promote, { id });
+  const replay = await bound.invoke(actions.artifactPin, { subject_id: id });
   assert.deepEqual([replay.artifact, replay.ordinal, replay.recovered], [pinned.artifact, 1, true]);
 });
 
@@ -178,15 +188,98 @@ test("PPT outline: pasted Markdown becomes slides locally; the model path needs 
   const more = await f.bound.invoke(actions.outline, { id: created.id, text: "## 第 46 页\n- 收尾" });
   assert.equal(more.presentation.slides.length, 46);
   assert.equal(more.presentation.slides.at(-1)!.title, "第 46 页");
-  await assert.rejects(f.bound.invoke(actions.outline, { id: created.id, text: "   " }), { code: "ppt.invalid" });
+  await assert.rejects(f.bound.invoke(actions.outline, { id: created.id, text: "   " }), { code: "ppt.invalid", text_key: "ppt.outline.empty-text" });
   // A replace asked on an older reading does not wipe pages it never saw: it is added after them, both sides kept.
   const late = await f.bound.invoke(actions.outline, { id: created.id, text: "## 晚了", replace: true, read_version: replaced.presentation.version });
   assert.deepEqual([late.presentation.slides.length, late.presentation.slides.at(-1)!.title], [47, "晚了"], "a stale replace falls back to adding");
   const current = await f.bound.invoke(actions.outline, { id: created.id, text: "## 新的一页", replace: true, read_version: late.presentation.version });
   assert.deepEqual(current.presentation.slides.map(slide => slide.title), ["新的一页"], "a replace on the reading that is current replaces");
-  await assert.rejects(f.bound.invoke(actions.outlineAi, { id: created.id, text: "整理一下" }), { code: "actions.connection_required" });
+  await assert.rejects(f.bound.invoke(actions.outlineAi, { id: created.id, text: "整理一下" }), { code: "actions.model_required", recovery: "open_model_settings" });
   assert.equal((await f.bound.invoke(actions.list, {})).ai_available, false);
 });
+
+function cut(text: string): Response {
+  const events = [
+    { type: "message_start", message: { id: "cut", type: "message", role: "assistant", model: "fixture-model", content: [], usage: { input_tokens: 20, output_tokens: 0 } } },
+    { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
+    { type: "content_block_delta", index: 0, delta: { type: "text_delta", text } },
+    { type: "content_block_stop", index: 0 },
+    { type: "message_delta", delta: { stop_reason: "max_tokens" }, usage: { output_tokens: 10 } },
+    { type: "message_stop" },
+  ];
+  return new Response(events.map(event => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(""),
+    { headers: { "content-type": "text/event-stream" } });
+}
+
+async function outlineModel(t: test.TestContext, answer: () => Response | Promise<string>) {
+  const env = await openTestHome(t, { host: { completeText: undefined } });
+  const model = await recordingTextModel(t, env.home, answer, env.withCatalog);
+  const { reference } = await env.createProject("Outline", [PPT_PLUGIN_ID]);
+  const client = bindActionClient(env.host.actionClient(reference), () => ({ actor_id: "owner", project_id: reference.project_id, audience: "user",
+    principal: { kind: "human", entry: "workbench" }, permissions: PPT_ACTION_PERMISSIONS }));
+  const { presentation } = await client.invoke(actions.create, { title: "Original" });
+  const { id } = presentation;
+  const before = await client.invoke(actions.update, { id, slides });
+  return { env, client, id, before: before.presentation, requests: model.requests, projectId: reference.project_id };
+}
+
+test("PPT returns a cut outline verbatim with the output-limit notice and leaves the deck untouched after one request", async t => {
+  const raw = '  {"title":"Quarterly  review","slides":[{"title":"進捗 🟢\n  ';
+  const { client, id, before, requests } = await outlineModel(t, () => cut(raw));
+  const source = "  Keep  both points\n以及换行  ";
+  await assert.rejects(runWithLocale("ja", () => client.invoke(actions.outlineAi, { id, text: source, replace: true })), (error: unknown) => {
+    assert.ok(error instanceof ActionError);
+    assert.equal(error.code, "ppt.invalid");
+    assert.deepEqual(error.details, { text: raw, json_invalid: true, truncated: true });
+    // A refusal names the shared error words for a cut answer, never PPT's "invalid outline"; the dialog shows the platform's one sentence.
+    assert.equal(error.text_key, "common.error.model-output-truncated");
+    return true;
+  });
+  assert.equal(requests.length, 1);
+  assert.deepEqual(extractFencedMaterials(wireText(requests[0]!))?.data, { source: "text", text: source });
+  assert.deepEqual((await client.invoke(actions.get, { id })).presentation, before);
+});
+
+test("PPT sends the cut reply and both flags to the outline dialog via the project's HTTP route", async t => {
+  const raw = '  {"title":"Quarterly  review","slides":[\n  ';
+  const { env, client, id, projectId, requests, before } = await outlineModel(t, () => cut(raw));
+  // The test client normally keeps only an error's code and message. Read the body the dialog receives too.
+  let details: unknown;
+  const web = new LocalHostHttpClient({ origin: env.origin, controlToken: env.controlToken, fetch: async (url, init) => {
+    const response = await fetch(url, init);
+    details = (await response.clone().json() as { details?: unknown }).details;
+    return response;
+  } });
+  const path = `/projects/${encodeURIComponent(projectId)}/api/plugins/${PPT_PLUGIN_ID}/ppt/${encodeURIComponent(id)}/outline-ai`;
+  await assert.rejects(web.post(path, { text: "Quarterly review", read_version: before.version, replace: true }), { code: "ppt.invalid" });
+  assert.deepEqual(details, { text: raw, json_invalid: true, truncated: true });
+  assert.equal(requests.length, 1);
+  assert.deepEqual((await client.invoke(actions.get, { id })).presentation, before);
+});
+
+for (const change of ["revoke", "disable"] as const) {
+  test(`PPT discards an outline arriving after a permission change (${change})`, { timeout: 60_000 }, async t => {
+    const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+    const { env, client, id, before, requests, projectId } = await outlineModel(t, async () => {
+      entered.resolve();
+      await release.promise;
+      return JSON.stringify({ title: "Replacement", slides: [{ title: "New slide", bullets: ["Key point"], notes: "" }] });
+    });
+    const refused = assert.rejects(client.invoke(actions.outlineAi, { id, text: "New plan", replace: true }),
+      { code: change === "revoke" ? "plugin.grant_denied" : "extension_host.plugin_stopped" });
+    try {
+      await Promise.race([entered.promise, refused.then(() => assert.fail("the outline request must reach the model"))]);
+      if (change === "revoke") await setServiceSwitch(env.host.permissions!.service, PPT_PLUGIN_ID, projectId, "model:invoke", false);
+      else await env.web.delete(`/api/settings/projects/${encodeURIComponent(projectId)}/plugins`, {
+        plugin_id: PPT_PLUGIN_ID, expected_revision: await projectPluginRevision(env.web, projectId),
+      });
+    } finally { release.resolve(); }
+    await refused;
+    if (change === "disable") await addProjectPlugin(env.web, projectId, PPT_PLUGIN_ID);
+    assert.equal(requests.length, 1);
+    assert.deepEqual((await client.invoke(actions.get, { id })).presentation, before);
+  });
+}
 
 test("B10: the host checks the slide outline and PPT surfaces the whole reply when it does not fit", async t => {
   const outline = { title: "季度回顾", slides: [
@@ -300,9 +393,9 @@ test("PPT outline from a Pages document reads it through Pages' own actions with
   await assert.rejects(both.invoke(actions.outline, { id: presentation.id, text: "## a", page_source: source }), { code: "actions.input_invalid" });
   // Without Pages permission the caller sees no Pages documents and cannot read the document through PPT either.
   const pptOnly = bindActionClient(f.client, () => ({ ...f.caller, permissions: PPT_ACTION_PERMISSIONS.filter(permission => permission !== "pages:read") }));
-  const unreadable = await pptOnly.invoke(actions.outlinePages, {});
+  const unreadable = await runWithLocale("ja", () => pptOnly.invoke(actions.outlinePages, {}));
   assert.deepEqual(unreadable.items, []);
-  assert.ok(unreadable.unavailable_reason);
+  assert.equal(unreadable.unavailable_reason, pageText("ja", "ppt")("ppt.actions.pages-unavailable"));
   await assert.rejects(pptOnly.invoke(actions.outline, { id: presentation.id, page_id: page.id }), { code: "actions.forbidden" });
   await assert.rejects(pptOnly.invoke(actions.outlineAi, { id: presentation.id, page_id: page.id }), { code: "actions.forbidden" });
   await assert.rejects(pptOnly.invoke(actions.outlineAi, { id: presentation.id, page_id: page.id, page_source: source }), { code: "actions.forbidden" });
@@ -476,7 +569,7 @@ test("113-6 PPT pages include tied timestamps beyond the first page after its la
   const rest = await f.bound.invoke(actions.list, { cursor: first.next_cursor, page_size: 57 });
   assert.deepEqual(rest.items.map(row => row.id), expected.slice(first.items.length));
   assert.equal(rest.next_cursor, null);
-  await assert.rejects(f.bound.invoke(actions.list, { cursor: "broken" }), { code: "ppt.invalid" });
+  await assert.rejects(f.bound.invoke(actions.list, { cursor: "broken" }), { code: "ppt.invalid", text_key: "common.error.invalid" });
 });
 
 test("F-plugins-rest-w2-13: a delayed PPT autosave after placement move does not resurrect the moved presentation", async t => {
@@ -484,7 +577,7 @@ test("F-plugins-rest-w2-13: a delayed PPT autosave after placement move does not
   const deckA = (await f.bound.invoke(actions.create, { title: "演示 A" })).presentation;
   const deckB = (await f.bound.invoke(actions.create, { title: "演示 B" })).presentation;
 
-  // Lightweight DOM tree parsed from the real PPT workbench markup so PPT_CLIENT_FACTORY_SCRIPT runs directly in node:vm.
+  // The shipped module builds its workbench in this test document.
   const VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"]);
   const toCamel = (name: string) => name.replace(/-([a-z])/gu, (_, c: string) => c.toUpperCase());
   const toKebab = (name: string) => name.replace(/[A-Z]/gu, c => "-" + c.toLowerCase());
@@ -616,13 +709,9 @@ test("F-plugins-rest-w2-13: a delayed PPT autosave after placement move does not
   }
   void toCamel;
 
-  const html = pptUiContribution.render({
-    contribution_id: pptUiContribution.descriptor.contribution_id,
-    surface: "workbench",
-    model: { primitives: { escape: escapeHtml, text: pageText("zh", "ppt") } },
-  });
   const docRoot = new FakeEl("div");
-  docRoot.innerHTML = html;
+  const root = new FakeEl("section");
+  docRoot.appendChild(root);
   const doc = Object.assign(new EventTarget(), {
     documentElement: { lang: "zh" },
     querySelector: (s: string) => docRoot.querySelector(s),
@@ -655,8 +744,8 @@ test("F-plugins-rest-w2-13: a delayed PPT autosave after placement move does not
     if (method === "GET" && parts.length === 1) {
       return f.bound.invoke(actions.get, { id: decodeURIComponent(parts[0]!) });
     }
-    if (method === "POST" && parts.length === 2 && parts[1] === "promote") {
-      return f.bound.invoke(actions.promote, { id: decodeURIComponent(parts[0]!) });
+    if (method === "POST" && parts.length === 2 && parts[1] === "pin") {
+      return f.bound.invoke(actions.artifactPin, { subject_id: decodeURIComponent(parts[0]!) });
     }
     if (method === "POST" && parts.length === 1) {
       const id = decodeURIComponent(parts[0]!);
@@ -685,11 +774,12 @@ test("F-plugins-rest-w2-13: a delayed PPT autosave after placement move does not
     CSS: { escape: (v: string) => v.replace(/["\\]/gu, "\\$&") },
     setTimeout: (fn: () => void) => { const id = nextTimer++; timers.set(id, fn); return id; },
     clearTimeout: (id: number) => { timers.delete(id); },
-    molisWorkRequest,
+    molisWorkRequest: Object.assign(molisWorkRequest, FAILURE_VIEW), crypto: globalThis.crypto,
     console,
   });
   vm.runInContext(pageTextScript("zh", "ppt"), ctx);
   const host = {
+    root,
     pluginId: PPT_PLUGIN_ID,
     projectId: () => f.ref.project_id,
     pluginRoute: (path: string) => path,
@@ -699,7 +789,7 @@ test("F-plugins-rest-w2-13: a delayed PPT autosave after placement move does not
     download: async () => {},
     confirmBox: async () => true,
   };
-  (vm.runInContext(`(${PPT_CLIENT_FACTORY_SCRIPT})`, ctx) as (h: typeof host) => void)(host);
+  (vm.runInContext(pageClientScript("ppt"), ctx) as (h: typeof host) => void)(host);
   const waitUntil = async (predicate: () => boolean, label: string) => {
     for (let i = 0; i < 100; i++) {
       if (predicate()) return;
@@ -784,20 +874,8 @@ test("P1-34 plugins-05: denying only model:invoke on PPT in UPS still lets PPT s
   );
 });
 
-test("Wave 2C PPT: outline is concurrent; browser preserves raw_text on structure_invalid, persists empty slide title, and recovers from saveError", async t => {
-  assert.equal(actions.outline.action.scheduling, "concurrent", "P2: ppt.outline declares concurrent scheduling");
-  const deckA: PptRecord = {
-    id: "ppt-w2c", project_id: "p", title: "测试演示", description: "",
-    color_primary: "#4f46e5", color_background: "#ffffff", color_text: "#111827",
-    slides: [{ id: "s1", title: "首页", bullets: ["第一条"], notes: "", order: 1 }],
-    version: 1, created_at: "2026-10-16T00:00:00.000Z", updated_at: "2026-10-16T00:00:00.000Z",
-  };
-  let stored: PptRecord = structuredClone(deckA);
-  let failSave = false;
-  const calls: Array<{ method: string; url: string; body?: Record<string, unknown> }> = [];
-  const confirmCalls: string[] = [];
-
-  // Reuse a minimal DOM parsed from real PPT workbench HTML so PPT_CLIENT_FACTORY_SCRIPT runs directly.
+function createPptDom() {
+  // The isolated module creates the stage and its controls.
   const VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"]);
   const toKebab = (name: string) => name.replace(/[A-Z]/gu, c => "-" + c.toLowerCase());
   const decode = (raw: string) => raw.replaceAll("&quot;", "\"").replaceAll("&#39;", "'").replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&");
@@ -834,10 +912,14 @@ test("Wave 2C PPT: outline is concurrent; browser preserves raw_text on structur
     get children() { return this.childNodes; }
     get lastElementChild(): FakeEl | null { return this.childNodes.at(-1) ?? null; }
     get parentElement() { return this.parentNode; }
-    get textContent(): string { return this.childNodes.length ? this.childNodes.map(c => c.textContent).join("") : this._text; }
+    get textContent(): string { return this._text + this.childNodes.map(c => c.textContent).join(""); }
     set textContent(v: string) { this.childNodes.length = 0; this._text = String(v ?? ""); }
     get innerHTML() { return this._text; }
-    set innerHTML(v: string) { this.childNodes.length = 0; this._text = String(v ?? ""); }
+    set innerHTML(v: string) {
+      this.childNodes.length = 0;
+      this._text = "";
+      parseInto(v, this);
+    }
     getAttribute(name: string) { return this.attrs.get(name) ?? null; }
     setAttribute(name: string, val: string) { this.attrs.set(name, String(val)); }
     removeAttribute(name: string) { this.attrs.delete(name); }
@@ -928,23 +1010,39 @@ test("Wave 2C PPT: outline is concurrent; browser preserves raw_text on structur
       if (!selfClose) stack.push(el);
     }
   };
-  parseInto(pptUiContribution.render({
-    contribution_id: pptUiContribution.descriptor.contribution_id,
-    surface: "workbench",
-    model: { primitives: { escape: escapeHtml, text: pageText("zh", "ppt") } },
-  }), docRoot);
-  const timers = new Map<number, () => void>();
-  let nextTimer = 1;
-  const flushTimers = () => { for (const [id, fn] of [...timers]) { timers.delete(id); fn(); } };
-  const settle = async () => { for (let i = 0; i < 15; i += 1) await new Promise(resolve => setImmediate(resolve)); };
-  const stop = new AbortController();
-  t.after(() => stop.abort());
+  const root = new FakeEl("section");
+  docRoot.append(root);
   const doc = Object.assign(new EventTarget(), {
     documentElement: { lang: "zh" },
     querySelector: (sel: string) => docRoot.querySelector(sel),
     createElement: (tag: string) => new FakeEl(tag),
     createDocumentFragment: () => new FakeEl("#fragment"),
   });
+  return { FakeEl, doc, docRoot, root };
+}
+
+test("Wave 2C PPT: outline is concurrent; the dialog keeps invalid and cut replies, persists empty slide title, and recovers from saveError", async t => {
+  installHostUiText();
+  assert.equal(actions.outline.action.scheduling, "concurrent", "P2: ppt.outline declares concurrent scheduling");
+  const deckA: PptRecord = {
+    id: "ppt-w2c", project_id: "p", title: "测试演示", description: "",
+    color_primary: "#4f46e5", color_background: "#ffffff", color_text: "#111827",
+    slides: [{ id: "s1", title: "首页", bullets: ["第一条"], notes: "", order: 1 }],
+    version: 1, created_at: "2026-10-16T00:00:00.000Z", updated_at: "2026-10-16T00:00:00.000Z",
+  };
+  let stored: PptRecord = structuredClone(deckA);
+  let failSave = false;
+  let truncated = false;
+  const calls: Array<{ method: string; url: string; body?: Record<string, unknown> }> = [];
+  const confirmCalls: string[] = [];
+
+  const { FakeEl, doc, docRoot, root } = createPptDom();
+  const timers = new Map<number, () => void>();
+  let nextTimer = 1;
+  const flushTimers = () => { for (const [id, fn] of [...timers]) { timers.delete(id); fn(); } };
+  const settle = async () => { for (let i = 0; i < 15; i += 1) await new Promise(resolve => setImmediate(resolve)); };
+  const stop = new AbortController();
+  t.after(() => stop.abort());
   const win = new EventTarget();
   const molisWorkRequest = async (url: string, init?: { method?: string; body?: Record<string, unknown> }) => {
     const method = init?.method ?? "GET";
@@ -952,7 +1050,9 @@ test("Wave 2C PPT: outline is concurrent; browser preserves raw_text on structur
     calls.push({ method, url: pathname, body: init?.body });
     if (pathname.endsWith("/delete")) return { deleted: true };
     if (pathname.endsWith("/outline-ai")) {
-      return { presentation: stored, slide_count: 0, kept: "structure_invalid", raw_text: "PAID_RAW_OUTLINE_REPLY" };
+      // As the action answers: the output limit's shared words before the format error's (`ppt/src/actions.ts`).
+      throw Object.assign(new Error(pageText("zh", "ppt")(truncated ? "common.error.model-output-truncated" : "ppt.actions.invalid-outline")), { code: "ppt.invalid",
+        body: { details: { json_invalid: true, truncated, text: "PAID_RAW_OUTLINE_REPLY" } } });
     }
     if (pathname === `/ppt/${deckA.id}`) {
       if (method === "POST") {
@@ -978,26 +1078,27 @@ test("Wave 2C PPT: outline is concurrent; browser preserves raw_text on structur
   const ctx = vm.createContext({
     document: doc, window: win, Element: FakeEl, HTMLElement: FakeEl, HTMLButtonElement: FakeEl, HTMLInputElement: FakeEl,
     HTMLTextAreaElement: FakeEl, HTMLDialogElement: FakeEl, HTMLSelectElement: FakeEl, CustomEvent, Event,
-    AbortController, AbortSignal, URL, crypto,
+    AbortController, AbortSignal, URL, crypto, Error,
     CSS: { escape: (v: string) => v.replace(/["\\]/gu, "\\$&") },
     setTimeout: (fn: () => void) => { const id = nextTimer++; timers.set(id, fn); return id; },
     clearTimeout: (id: number) => { timers.delete(id); },
-    molisWorkRequest, console,
+    molisWorkRequest: Object.assign(molisWorkRequest, FAILURE_VIEW), console,
   });
   vm.runInContext(pageTextScript("zh", "ppt"), ctx);
   const host = {
+    root,
     pluginId: PPT_PLUGIN_ID, projectId: () => "p", pluginRoute: (path: string) => path,
     scope: { signal: stop.signal, own: (fn: () => void) => stop.signal.addEventListener("abort", fn) },
     onRefresh: () => () => {},
     actionAvailability: async () => ({ available: true }),
     download: async () => {},
-    confirmBox: async (dialog: FakeEl, _ok: FakeEl, run?: () => Promise<unknown>) => {
+    confirmBox: async (dialog: { querySelector(selector: string): { textContent: string | null } | null }, _ok: unknown, run?: () => Promise<unknown>) => {
       confirmCalls.push(dialog.querySelector("[data-confirm-text]")?.textContent ?? "");
       if (run) await run();
       return true;
     },
   };
-  (vm.runInContext(`(${PPT_CLIENT_FACTORY_SCRIPT})`, ctx) as (h: typeof host) => void)(host);
+  (vm.runInContext(pageClientScript("ppt"), ctx) as (h: typeof host) => void)(host);
   await settle();
 
   // Open deckA.
@@ -1011,18 +1112,22 @@ test("Wave 2C PPT: outline is concurrent; browser preserves raw_text on structur
   assert.equal(stored.slides.length, 2);
   assert.equal(stored.slides[1]!.title, "", "newly added slide persists empty title rather than localized placeholder");
 
-  // 2. P1-20: outline-ai returning structure_invalid displays raw_text in [data-ppt-outline-error], keeps dialog open, and preserves deck.
+  // 2. P1-20: keep the model's reply in the open dialog. The output limit takes precedence over a format error.
   docRoot.querySelector("[data-ppt-outline-open]")!.dispatchEvent(new Event("click", { bubbles: true }));
   docRoot.querySelector('[data-ppt-outline-mode="ai"]')!.dispatchEvent(new Event("click", { bubbles: true }));
   const outlineTextarea = docRoot.querySelector("[data-ppt-outline-text]")!;
   outlineTextarea.value = "生成一份季度复盘大纲";
-  docRoot.querySelector("[data-ppt-outline-form]")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
-  await settle();
   const outlineDialog = docRoot.querySelector("[data-ppt-outline-dialog]")!;
   const outlineError = docRoot.querySelector("[data-ppt-outline-error]")!;
-  assert.equal(outlineDialog.open, true, "structure_invalid keeps outline dialog open so the person can inspect/copy raw_text");
-  assert.match(outlineError.textContent, /PAID_RAW_OUTLINE_REPLY/);
-  assert.equal(stored.slides.length, 2, "structure_invalid does not overwrite existing slides");
+  for (truncated of [false, true]) {
+    docRoot.querySelector("[data-ppt-outline-form]")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    await settle();
+    assert.equal(outlineDialog.open, true);
+    assert.equal(outlineTextarea.value, "生成一份季度复盘大纲");
+    const notice = pageText("zh", "ppt")(truncated ? "common.error.model-output-truncated" : "ppt.actions.invalid-outline");
+    assert.equal(outlineError.textContent, notice + "PAID_RAW_OUTLINE_REPLY");
+    assert.equal(stored.slides.length, 2);
+  }
   docRoot.querySelector("[data-ppt-outline-close]")!.dispatchEvent(new Event("click", { bubbles: true }));
 
   // 3. P1-21: saveError clears on fresh edit; Back asks confirmation instead of trapping; Delete bypasses failed save.
@@ -1065,4 +1170,241 @@ test("Wave 2C PPT: outline is concurrent; browser preserves raw_text on structur
   await settle();
   assert.ok(calls.some(c => c.url.endsWith("/delete")), "Delete succeeds despite saveError");
   assert.equal(calls.some(c => c.method === "POST" && c.url === `/ppt/${deckA.id}`), false, "Delete does not call save before deleting");
+});
+
+test("P1-72: molis-work:model-ready localizes availability via text_key and falls back to ppt.outline.no-model without leaking ai.reason", async t => {
+  const mount = async (sub: test.TestContext, textScript: string) => {
+    const { FakeEl, doc, docRoot, root } = createPptDom();
+    const win = new EventTarget();
+    const stop = new AbortController();
+    sub.after(() => stop.abort());
+    const settle = async () => { for (let i = 0; i < 15; i += 1) await new Promise(resolve => setImmediate(resolve)); };
+    let availability: ActionAvailability = { available: true };
+    const molisWorkRequest = async () => ({ items: [], next_cursor: null, ai_available: true, ai_unavailable_reason: null });
+    const ctx = vm.createContext({
+      document: doc, window: win, Element: FakeEl, HTMLElement: FakeEl, HTMLButtonElement: FakeEl, HTMLInputElement: FakeEl,
+      HTMLTextAreaElement: FakeEl, HTMLDialogElement: FakeEl, HTMLSelectElement: FakeEl, CustomEvent, Event,
+      AbortController, AbortSignal, URL, crypto, Error,
+      CSS: { escape: (v: string) => v.replace(/["\\]/gu, "\\$&") },
+      setTimeout: () => 0, clearTimeout: () => {},
+      molisWorkRequest: Object.assign(molisWorkRequest, FAILURE_VIEW), console,
+    });
+    vm.runInContext(textScript, ctx);
+    const host = {
+      root,
+      pluginId: PPT_PLUGIN_ID, projectId: () => "p", pluginRoute: (path: string) => path,
+      scope: { signal: stop.signal, own: (fn: () => void) => stop.signal.addEventListener("abort", fn) },
+      onRefresh: () => () => {},
+      actionAvailability: async () => availability,
+      download: async () => {},
+      confirmBox: async () => true,
+    };
+    (vm.runInContext(pageClientScript("ppt"), ctx) as (h: typeof host) => void)(host);
+    await settle();
+    const aiBtn = docRoot.querySelector('[data-ppt-outline-mode="ai"]')!;
+    const reasonEl = docRoot.querySelector("[data-ppt-outline-ai-reason]")!;
+    return async (next: ActionAvailability, expected: string | null, forbidden?: string) => {
+      availability = next;
+      doc.dispatchEvent(new Event("molis-work:model-ready"));
+      await settle();
+      if (expected === null) {
+        assert.equal(aiBtn.disabled, false);
+        assert.equal(aiBtn.title, "");
+        assert.equal(reasonEl.hidden, true);
+        assert.equal(reasonEl.textContent, "");
+      } else {
+        assert.equal(aiBtn.disabled, true);
+        assert.equal(aiBtn.title, expected);
+        assert.equal(reasonEl.hidden, false);
+        assert.equal(reasonEl.textContent, expected);
+        if (forbidden) {
+          assert.equal(reasonEl.textContent.includes(forbidden), false);
+          assert.equal(aiBtn.title.includes(forbidden), false);
+        }
+      }
+    };
+  };
+
+  for (const locale of ["zh", "ja", "en"] as const) {
+    await t.test(`${locale} with workbench and ppt packs`, async sub => {
+      const words = pageText(locale, "ppt");
+      const check = await mount(sub, pageTextScript(locale, "ppt"));
+      const purpose = words("ppt.cap.outline-ai.title");
+      const modelArgs = { page: "Models", purpose };
+      await check(
+        { available: false, code: "actions.plugin_permission", reason: "Plugin lacks model access", text_key: "common.error.forbidden" },
+        words("common.error.forbidden"), "Plugin lacks model access",
+      );
+      await check(
+        { available: false, code: "actions.forbidden", reason: "Caller lacks permission to generate an AI outline", text_key: "ppt.actions.model-unavailable-permission" },
+        words("ppt.actions.model-unavailable-permission"), "Caller lacks permission",
+      );
+      await check(
+        { available: false, code: "actions.model_required", reason: "No usable text model", text_key: "common.error.model-required" },
+        words("common.error.model-required"), "No usable text model",
+      );
+      await check(
+        { available: false, code: "actions.model_required", reason: "No usable text model",
+          text_key: "workbench.host-complete-text.connect-text-model-settings-models-first-then-purpose", text_args: modelArgs },
+        words("workbench.host-complete-text.connect-text-model-settings-models-first-then-purpose", modelArgs), "No usable text model",
+      );
+      await check(
+        { available: false, code: "actions.model_required", reason: "No usable text model", text_key: "missing.owner.key" },
+        words("ppt.outline.no-model"), "No usable text model",
+      );
+      await check(
+        { available: false, code: "actions.model_required", reason: "No usable text model" },
+        words("ppt.outline.no-model"), "No usable text model",
+      );
+      await check({ available: true }, null);
+    });
+  }
+
+  for (const locale of ["zh", "ja"] as const) {
+    await t.test(`${locale} with ppt pack only falls back cleanly`, async sub => {
+      const pack = shippedPagePack("ppt", locale);
+      const pptWords = pageTextForPacks(locale, [pack]);
+      const check = await mount(sub, pageTextScriptForPacks(locale, [pack]));
+      await check(
+        { available: false, code: "actions.model_required", reason: "No usable text model",
+          text_key: "workbench.host-complete-text.connect-text-model-settings-models-first-then-purpose", text_args: { page: "Models", purpose: "Outline" } },
+        pptWords("ppt.outline.no-model"), "No usable text model",
+      );
+      await check(
+        { available: false, code: "actions.plugin_permission", reason: "Plugin lacks model access", text_key: "common.error.forbidden" },
+        pptWords("ppt.outline.no-model"), "Plugin lacks model access",
+      );
+      await check(
+        { available: false, code: "actions.forbidden", reason: "Caller lacks permission to generate an AI outline", text_key: "ppt.actions.model-unavailable-permission" },
+        pptWords("ppt.actions.model-unavailable-permission"), "Caller lacks permission",
+      );
+    });
+  }
+});
+
+test("P2-10 PPT: leaveDeck surfaces save failure note when user cancels discard and ignores AbortError", async t => {
+  const { FakeEl, doc, docRoot, root } = createPptDom();
+  const win = new EventTarget();
+  const stop = new AbortController();
+  t.after(() => stop.abort());
+  const settle = async () => { for (let i = 0; i < 15; i += 1) await new Promise(resolve => setImmediate(resolve)); };
+  const deckA = {
+    id: "deck-leave", project_id: "p", title: "季度汇报", description: "",
+    color_primary: "#2a6f97", color_background: "#fcfcfb", color_text: "#292a2e",
+    slides: [{ id: "s1", title: "封面", bullets: ["要点"], notes: "", order: 1 }],
+    version: 1, updated_at: "2026-10-16T00:00:00.000Z", created_at: "2026-10-16T00:00:00.000Z",
+  };
+  let saveFailure: Error | null = null;
+  let confirmCalls = 0;
+  const timers = new Map<number, () => void>();
+  let nextTimer = 1;
+  const molisWorkRequest = async (url: string, init?: { method?: string }) => {
+    const pathname = new URL(url, "http://local").pathname;
+    if (pathname === `/ppt/${deckA.id}` && init?.method === "POST") {
+      if (saveFailure) throw saveFailure;
+      return { presentation: deckA };
+    }
+    if (pathname === `/ppt/${deckA.id}`) return { presentation: deckA };
+    return { items: [deckA], next_cursor: null, ai_available: true };
+  };
+  const ctx = vm.createContext({
+    document: doc, window: win, Element: FakeEl, HTMLElement: FakeEl, HTMLButtonElement: FakeEl, HTMLInputElement: FakeEl,
+    HTMLTextAreaElement: FakeEl, HTMLDialogElement: FakeEl, HTMLSelectElement: FakeEl, CustomEvent, Event, DOMException,
+    AbortController, AbortSignal, URL, crypto, Error,
+    CSS: { escape: (v: string) => v.replace(/["\\]/gu, "\\$&") },
+    setTimeout: (fn: () => void) => { const id = nextTimer++; timers.set(id, fn); return id; },
+    clearTimeout: (id: number) => { timers.delete(id); },
+    molisWorkRequest: Object.assign(molisWorkRequest, FAILURE_VIEW), console,
+  });
+  vm.runInContext(pageTextScript("zh", "ppt"), ctx);
+  const host = {
+    root,
+    pluginId: PPT_PLUGIN_ID, projectId: () => "p", pluginRoute: (path: string) => path,
+    scope: { signal: stop.signal, own: (fn: () => void) => stop.signal.addEventListener("abort", fn) },
+    onRefresh: () => () => {},
+    actionAvailability: async () => ({ available: true }),
+    download: async () => {},
+    confirmBox: async () => { confirmCalls += 1; return false; },
+  };
+  (vm.runInContext(pageClientScript("ppt"), ctx) as (h: typeof host) => void)(host);
+  await settle();
+
+  docRoot.querySelector(`[data-ppt-id="${deckA.id}"]`)!.dispatchEvent(new Event("click", { bubbles: true }));
+  await settle();
+
+  // 1. Save fails when clicking Back without prior autosave failure -> cancelling discard leaves error note visible.
+  const titleInput = docRoot.querySelector("[data-ppt-title]")!;
+  const note = docRoot.querySelector("[data-ppt-note]")!;
+  note.hidden = true;
+  note.textContent = "";
+  saveFailure = Object.assign(new Error("演示文稿保存受限"), { status: 413, code: "http.too_large" });
+  titleInput.value = "未保存的标题";
+  titleInput.dispatchEvent(new Event("input", { bubbles: true }));
+  docRoot.querySelector("[data-ppt-back]")!.dispatchEvent(new Event("click", { bubbles: true }));
+  await settle();
+  assert.equal(confirmCalls, 1, "asked before discarding failed save");
+  assert.equal(docRoot.querySelector("[data-ppt-stage-workspace]")!.hidden, false, "cancelling discard keeps deck open");
+  assert.equal(note.hidden, false, "save failure note stays visible after user stays on deck");
+  assert.equal(note.textContent, "演示文稿保存受限");
+
+  // 2. AbortError during leaveDeck does not show a save failure note or open discard confirmation.
+  note.hidden = true;
+  note.textContent = "";
+  saveFailure = Object.assign(new Error("Aborted"), { name: "AbortError" });
+  titleInput.value = "再次编辑触发中止";
+  titleInput.dispatchEvent(new Event("input", { bubbles: true }));
+  docRoot.querySelector("[data-ppt-back]")!.dispatchEvent(new Event("click", { bubbles: true }));
+  await settle();
+  assert.equal(confirmCalls, 1, "AbortError does not prompt discard confirmation");
+  assert.equal(note.hidden, true, "AbortError does not surface a save failure note");
+  assert.equal(note.textContent, "");
+});
+
+test("PPT sends the space kept at the end of a deck or slide title once, not again with the next save", async t => {
+  const { FakeEl, doc, docRoot, root } = createPptDom();
+  const stop = new AbortController(), timers = new Map<number, () => void>(), posts: Array<Record<string, unknown>> = [];
+  t.after(() => stop.abort());
+  let nextTimer = 1, stored = {
+    id: "deck-space", project_id: "p", title: "季度", description: "", color_primary: "#2a6f97", color_background: "#fcfcfb", color_text: "#292a2e",
+    slides: [{ id: "s1", title: "封面", bullets: ["要点"], notes: "", order: 1 }], version: 1, updated_at: "2026-10-16T00:00:00.000Z", created_at: "2026-10-16T00:00:00.000Z",
+  };
+  const settle = async () => { for (let i = 0; i < 15; i += 1) await new Promise(resolve => setImmediate(resolve)); };
+  const molisWorkRequest = async (url: string, init?: { method?: string; body?: { title?: string; slides?: typeof stored.slides } }) => {
+    if (!new URL(url, "http://local").pathname.endsWith("/deck-space")) return { items: [stored], next_cursor: null, ai_available: true };
+    if (init?.method === "POST") {
+      posts.push(JSON.parse(JSON.stringify(init.body)));
+      stored = { ...stored, title: (init.body?.title ?? stored.title).trim(), slides: (init.body?.slides ?? stored.slides).map(slide => ({ ...stored.slides[0]!, ...slide, title: (slide.title ?? stored.slides[0]!.title).trim() })), version: stored.version + 1 };
+    }
+    return { presentation: stored };
+  };
+  const ctx = vm.createContext({
+    document: doc, window: new EventTarget(), Element: FakeEl, HTMLElement: FakeEl, HTMLButtonElement: FakeEl, HTMLInputElement: FakeEl,
+    HTMLTextAreaElement: FakeEl, HTMLDialogElement: FakeEl, HTMLSelectElement: FakeEl, CustomEvent, Event, DOMException,
+    AbortController, AbortSignal, URL, crypto, Error, CSS: { escape: (v: string) => v },
+    setTimeout: (fn: () => void) => { const id = nextTimer++; timers.set(id, fn); return id; }, clearTimeout: (id: number) => { timers.delete(id); },
+    molisWorkRequest: Object.assign(molisWorkRequest, FAILURE_VIEW), console,
+  });
+  vm.runInContext(pageTextScript("zh", "ppt"), ctx);
+  (vm.runInContext(pageClientScript("ppt"), ctx) as (host: unknown) => void)({
+    root, pluginId: PPT_PLUGIN_ID, projectId: () => "p", pluginRoute: (path: string) => path, onRefresh: () => () => {},
+    scope: { signal: stop.signal, own: (fn: () => void) => stop.signal.addEventListener("abort", fn) }, actionAvailability: async () => ({ available: true }),
+  });
+  await settle();
+  docRoot.querySelector('[data-ppt-id="deck-space"]')!.dispatchEvent(new Event("click", { bubbles: true }));
+  await settle();
+  const type = async (selector: string, value: string) => {
+    const field = docRoot.querySelector(selector)!;
+    field.value = value;
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    const due = [...timers.values()];
+    timers.clear();
+    for (const fn of due) fn();
+    await settle();
+  };
+  await type("[data-ppt-title]", "季度汇报 ");
+  await type("[data-ppt-slide-title]", "封面页 ");
+  assert.deepEqual([posts[0]!.title, posts[1]!.edited, docRoot.querySelector("[data-ppt-title]")!.value], ["季度汇报 ", ["s1"], "季度汇报 "]);
+  await type("[data-ppt-description]", "说明");
+  const { title, edited, slides, description } = posts.at(-1)!;
+  assert.deepEqual({ title, edited, slides, description }, { title: undefined, edited: [], slides: undefined, description: "说明" }, "a rename made elsewhere is not put back");
 });

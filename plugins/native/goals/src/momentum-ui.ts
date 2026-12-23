@@ -1,31 +1,14 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { UiContribution } from "@molis-ai/molis-work-contracts/platform/ui";
-import type { GoalsMomentumItem, GoalsMomentumBoardView, GoalsMomentumUiPrimitives } from "./momentum-ui-model.js";
-import { createKanbanRenderer } from "./kanban-ui.js";
-import { sortGoalTreeItems } from "./tree-order.js";
-import { buildGoalMomentumGraph } from "./momentum-view.js";
-import type { GoalMomentumGoalInput } from "./momentum-model.js";
+import { sortGoalTreeItems } from "./view-models.js";
+import { createKanbanRenderer } from "./panel-ui.js";
+import {
+  buildGoalMomentumGraph, goalMomentumInput,
+  type GoalsMomentumBoardView, type GoalsMomentumItem, type GoalsMomentumUiPrimitives,
+} from "./momentum-model.js";
 
-export const GOALS_MOMENTUM_UI_CONTRIBUTION_ID = "io.molis.work.native.goals.momentum.v1";
+export * from "./momentum-model.js";
 
-/** The facts momentum reads from one Goal of the document collection. */
-export function goalMomentumInput(item: GoalsMomentumItem): GoalMomentumGoalInput {
-  return {
-    goal_id: item.goal.goal_id,
-    title: item.goal.title,
-    status: item.status,
-    work_state: item.work_state ?? item.status,
-    display_status: item.display_status,
-    priority: item.goal.priority,
-    created_at: item.goal.created_at,
-    updated_at: item.goal.updated_at,
-    completed: item.goal.fulfillment_state === "satisfied" || item.status === "archived" || item.work_state === "archived",
-    reasons: (item.reasons ?? []).map((reason) => ({ code: reason.code })),
-    events: item.events.map((event) => ({ type: event.type, at: event.at, payload: event.payload })),
-  };
-}
-
-function createMomentumRenderer(primitives: GoalsMomentumUiPrimitives) {
+export function createMomentumRenderer(primitives: GoalsMomentumUiPrimitives) {
   const { escapeHtml, icon, renderVisibleGoalStatus } = primitives;
   function renderGoalMomentum(view: GoalsMomentumBoardView, selectedGoalId: string, items: readonly GoalsMomentumItem[]): string {
     const byId = new Map(items.map((item) => [item.goal.goal_id, item]));
@@ -37,7 +20,7 @@ function createMomentumRenderer(primitives: GoalsMomentumUiPrimitives) {
       const item = byId.get(node.goal_id)!;
       const parent = view.snapshot.relations.find((relation) => relation.state === "active" && relation.type === "part_of" && relation.from_goal_id === node.goal_id);
       const parentTitle = parent ? byId.get(parent.to_goal_id)?.goal.title : "";
-      return `<article tabindex="0" role="group" class="goal-canvas-node${node.completed ? " is-complete" : ""}" data-graph-node data-momentum-node data-goal-id="${escapeHtml(node.goal_id)}" data-node-x="${node.level * 340 + 40}" data-node-y="${node.row * 232 + 70}" data-craft-land="goal:${escapeHtml(node.goal_id)}" aria-label="${escapeHtml(uiText.text("goals.momentum-ui.select-goal-title", { title: node.title }))}">
+      return `<article tabindex="0" role="group" class="goal-canvas-node${node.completed ? " is-complete" : ""}"${node.completed || item.display_status === "cancelled" ? " data-dimmed" : ""} data-graph-node data-momentum-node data-goal-id="${escapeHtml(node.goal_id)}" data-node-x="${node.level * 340 + 40}" data-node-y="${node.row * 232 + 70}" data-craft-land="goal:${escapeHtml(node.goal_id)}" aria-label="${escapeHtml(uiText.text("goals.momentum-ui.select-goal-title", { title: node.title }))}">
         ${renderVisibleGoalStatus(item)}<button class="goal-canvas-frame" type="button" data-graph-frame aria-label="${escapeHtml(uiText.text("goals.momentum-ui.open-frame-title", { title: node.title }))}" title="${uiText("goals.momentum-ui.open-frame")}">${icon("frame")}</button><button class="goal-canvas-open" type="button" data-graph-open aria-label="${escapeHtml(uiText.text("goals.momentum-ui.open-goal-title", { title: node.title }))}" title="${uiText("goals.momentum-ui.open-goal")}">${icon("maximize")}</button><strong>${escapeHtml(node.title)}</strong>
         <span class="goal-canvas-node-outcome">${escapeHtml(item.goal.outcome || uiText.text("goals.momentum-ui.expected-result-has-not-been-defined"))}</span>
         ${parentTitle ? `<small>${escapeHtml(uiText.text("goals.momentum-ui.part-title", { title: parentTitle }))}</small>` : ""}
@@ -60,24 +43,3 @@ function createMomentumRenderer(primitives: GoalsMomentumUiPrimitives) {
   const { renderGoalKanban } = createKanbanRenderer(primitives);
   return { renderGoalMomentum, renderMomentumPlaceholder, renderGoalKanban };
 }
-export type GoalsMomentumRenderer = ReturnType<typeof createMomentumRenderer>;
-export type GoalsMomentumUiModel = { primitives: GoalsMomentumUiPrimitives } & (
-  | { kind: "momentum"; args: Parameters<GoalsMomentumRenderer["renderGoalMomentum"]> }
-  | { kind: "placeholder"; args: [] }
-  | { kind: "kanban"; args: Parameters<GoalsMomentumRenderer["renderGoalKanban"]> }
-);
-/** Which surface each renderer method mounts (W5-06): the shell builds its renderer from this, and the descriptor lists these. */
-export const GOALS_MOMENTUM_UI_SURFACES = { renderGoalMomentum: "momentum", renderMomentumPlaceholder: "placeholder", renderGoalKanban: "kanban" } as const satisfies Record<keyof GoalsMomentumRenderer, GoalsMomentumUiModel["kind"]>;
-export const goalsMomentumUiContribution: UiContribution<GoalsMomentumUiModel> = {
-  descriptor: {
-    contribution_id: GOALS_MOMENTUM_UI_CONTRIBUTION_ID, kind: "embedded", label: "Goal momentum",
-    surfaces: Object.values(GOALS_MOMENTUM_UI_SURFACES).map(surface_id => ({ surface_id, target_slot_id: "workbench.main", format: "declarative-html" })), slots: [],
-  },
-  render({ surface, model }) {
-    if (surface !== model.kind) throw new Error("Goals momentum surface does not match its model");
-    const renderer = createMomentumRenderer(model.primitives);
-    if (model.kind === "momentum") return renderer.renderGoalMomentum(...model.args);
-    if (model.kind === "kanban") return renderer.renderGoalKanban(...model.args);
-    return renderer.renderMomentumPlaceholder();
-  },
-};

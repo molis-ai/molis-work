@@ -1,4 +1,5 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { KNOWLEDGE_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/knowledge";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, realpath, rm } from "node:fs/promises";
@@ -22,7 +23,7 @@ test("Coding's business surface is redeemed by the project Runtime, owner-bound,
   // Coding reads the project's folders through `projects.directories.get`, which the Home catalog answers.
   host.configurePersonalPlanning(home, withMolisWorkProjectCatalog);
   const ref = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
-  const owner: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["artifact:read", "artifact:write", "storage:private", "materials:read", "workspace:read", "vcs:run"] };
+  const owner: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["artifact:read", "artifact:write", "storage:private", "materials:read", "model:invoke", KNOWLEDGE_READ_PERMISSION, "workspace:read", "vcs:run"] };
   const client = host.actionClient(ref);
   const find = (id: string) => codingRouteActions[id]!.definition;
   try {
@@ -35,6 +36,8 @@ test("Coding's business surface is redeemed by the project Runtime, owner-bound,
     assert.deepEqual(forPerson.map(row => row.capability_id).sort(), codingManifest.actions!.map(row => row.capability_id).filter(id => !nonPerson.has(id)).sort());
     assert.deepEqual(directory.map(row => row.capability_id).sort(), forPerson.map(row => row.capability_id).sort());
 
+    const noKnowledge = await client.discover({ ...owner, permissions: owner.permissions.filter(id => id !== KNOWLEDGE_READ_PERMISSION) });
+    assert.ok(!noKnowledge.some(row => row.capability_id === "coding.sources.read"), "no cited original without knowledge access");
     const remove = find("coding.remove-writer-directory");
     assert.deepEqual(remove.action.audiences, ["user"]);
     for (const missing of ["workspace:read", "vcs:run"]) {
@@ -44,6 +47,15 @@ test("Coding's business surface is redeemed by the project Runtime, owner-bound,
 
     const created = await client.invoke(owner, find("coding.create-session"), { title: "修复登录" }) as { session: { session_id: string; title: string } };
     assert.equal(created.session.title, "修复登录");
+    const action = codingManifest.ui.views!.find(view => view.slot === "stage")!.stage_data!.action;
+    const stage = codingManifest.actions!.find(row => row.capability_id === action)!;
+    const readOnly = { ...owner, permissions: ["artifact:read"] };
+    const initial = await client.invoke(readOnly, stage, {}) as { sessions: Array<{ session_id: string; title: string }> };
+    assert.deepEqual(Object.keys(initial), ["sessions"]);
+    assert.deepEqual(initial.sessions.map(({ session_id, title }) => [session_id, title]), [[created.session.session_id, "修复登录"]]);
+    await assert.rejects(client.invoke({ ...owner, actor_id: "somebody-else" }, stage, {}), { code: "actions.owner_mismatch" });
+    await assert.rejects(client.invoke({ ...owner, permissions: [] }, stage, {}), { code: "actions.forbidden" });
+    await assert.rejects(client.invoke(owner, stage, { project_id: "somewhere-else" }), { code: "actions.input_invalid" });
     const state = await client.invoke(owner, find("coding.state"), {}) as { sessions: Array<{ session_id: string }> };
     assert.ok(state.sessions.some(row => row.session_id === created.session.session_id));
     const read = await client.invoke(owner, find("coding.read-session"), { session_id: created.session.session_id }) as { session: { session_id: string }; runs: unknown[]; input_revision:number };
@@ -56,7 +68,10 @@ test("Coding's business surface is redeemed by the project Runtime, owner-bound,
     assert.equal(firstDraft.input_revision,1);assert.equal(firstDraft.previous_inputs?.revision,0);
     const saved=await client.invoke(owner,update,{session_id:created.session.session_id,draft:'留存当前输入',expected_input_revision:read.input_revision}) as {input_revision:number;previous_inputs?:{draft:string;revision:number}};
     assert.equal(saved.input_revision,2);assert.equal(saved.previous_inputs?.draft,'首次草稿');assert.equal(saved.previous_inputs?.revision,1);
-    await assert.rejects(client.invoke(owner, find("coding.read-session"), { session_id: "missing" }), (error: { code?: string }) => error.code === "coding.session_unknown");
+    const revised = await client.invoke(readOnly, stage, {}) as typeof initial;
+    assert.equal(revised.sessions[0]!.title, "修复登录超时");
+    assert.deepEqual(Object.keys(revised.sessions[0]!).sort(), ["session_id", "state", "title", "updated_at"], "the first paint receives no draft or runtime binding");
+    await assert.rejects(client.invoke(owner, find("coding.read-session"), { session_id: "missing" }), { code: "coding.session_unknown", text_key: "coding.error.session-missing" });
 
     // W2-18-CODING-CONTROL-VERSION-01, RC-01, AC-27-4, AC-28-5, RCPT-321: the expanded control schema has one current versionless capability.
     const control = find("coding.control-run"); assert.equal(control.capability_id, "coding.runs.control");

@@ -1,47 +1,37 @@
-//! Native AppKit drop wheel. Geometry lives in `drop_wheel`; this file is the
-//! NSPanel, hit-tested petals, global drag monitors, menu-bar drop, and Shelf admit.
-//! Petal chrome, frost, fade and bounce follow DropAgent `EdgeDropView` /
-//! `EdgeDropController`.
+//! The edge wheel on screen: the panel and its drawing, the drag monitors that open it, drops on the menu bar icon and on the
+//! open Shelf, and what each place does with a drop. Where it opens and what is under the pointer is in `drop_wheel`.
 
 use crate::drop_wheel::{
-    self, arc_angles, mid_radius, slice_index, tile_thickness, window_frame, window_size,
-    DropWheelSession, MouseUpOutcome, PanelBox, Point, WheelAction, WheelFrame, WheelSlice,
-    BOUNCE_DURATION, BOUNCE_SCALE, CONCEAL_DURATION, ICON_LIFT, LABEL_DROP, LABEL_MAX_WIDTH,
-    PETAL_PAD, REVEAL_DELAY, REVEAL_FADE, SHADOW_OFFSET_Y, SHADOW_OPACITY, SHADOW_OPACITY_DISABLED,
-    SHADOW_OPACITY_HOT, SHADOW_RADIUS, SHADOW_RADIUS_HOT, SLICE_COUNT,
+    self, sector_at, window_origin, window_size, Area, Destination, DropWheelSession,
+    MouseUpOutcome, PanelBox, Place, Point, WheelFrame, CONCEAL_DURATION, REVEAL_DELAY,
+    REVEAL_FADE,
 };
+use crate::drop_wheel_drawing_macos;
+use crate::hand_over::{self, Carried, Handed, Made};
+use crate::native_card_macos::{self, Button, Card};
+use crate::native_language::{text, text_with, wheel_words, words};
 use crate::shelf_http;
 use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Bool, ProtocolObject};
-use objc2::{define_class, msg_send, AnyThread, ClassType, DefinedClass, MainThreadOnly, Message};
+use objc2::{define_class, msg_send, AnyThread, DefinedClass, MainThreadOnly, Message};
 use objc2_app_kit::{
-    NSAnimatablePropertyContainer, NSAnimationContext, NSAppearance, NSAppearanceCustomization,
-    NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSAppearanceNameVibrantDark,
-    NSAppearanceNameVibrantLight, NSAttributedStringAppKitDocumentFormats,
-    NSAttributedStringNSExtendedStringDrawing, NSAttributedStringNSStringDrawing, NSBezierPath,
-    NSColor, NSCompositingOperation, NSDragOperation, NSDraggingInfo, NSEvent, NSEventMask,
-    NSEventType, NSFont, NSFontAttributeName, NSFontWeightMedium, NSFontWeightRegular,
-    NSForegroundColorAttributeName, NSImage, NSImageSymbolConfiguration, NSLineBreakMode,
-    NSMutableParagraphStyle, NSPanel, NSParagraphStyleAttributeName, NSPasteboard, NSScreen,
-    NSStringDrawingOptions, NSTextAlignment, NSView, NSViewLayerContentsRedrawPolicy,
-    NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectState, NSVisualEffectView,
-    NSWindow, NSWindowAnimationBehavior, NSWindowCollectionBehavior, NSWindowSharingType,
-    NSWindowStyleMask, NSWorkspace,
+    NSAnimatablePropertyContainer, NSAnimationContext, NSAttributedStringAppKitDocumentFormats,
+    NSColor, NSDragOperation, NSDraggingInfo, NSEvent, NSEventMask, NSEventType, NSPanel,
+    NSPasteboard, NSScreen, NSShadow, NSView, NSViewLayerContentsRedrawPolicy, NSWindow,
+    NSWindowAnimationBehavior, NSWindowCollectionBehavior, NSWindowSharingType, NSWindowStyleMask,
+    NSWorkspace,
 };
-use objc2_core_graphics::{CGLineCap, CGLineJoin, CGPath};
 use objc2_foundation::{
-    ns_string, MainThreadMarker, NSArray, NSAttributedString, NSNumber, NSObjectNSKeyValueCoding,
-    NSObjectProtocol, NSPoint, NSRect, NSSize, NSString, NSURL,
+    ns_string, MainThreadMarker, NSArray, NSAttributedString, NSObjectProtocol, NSPoint, NSRect,
+    NSSize, NSString, NSURL,
 };
-use objc2_quartz_core::{
-    CALayer, CAMediaTiming, CAMediaTimingFunction, CAShapeLayer, CASpringAnimation, CATransaction,
-};
+use objc2_quartz_core::CAMediaTimingFunction;
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::ptr::{self, NonNull};
 use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU64, Ordering};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager, Position, Rect, Size};
@@ -58,13 +48,17 @@ static CATCHER: AtomicBool = AtomicBool::new(false);
 static FADE_GEN: AtomicU64 = AtomicU64::new(0);
 // Zero follows macOS until the web surface supplies its resolved theme.
 static THEME: AtomicU64 = AtomicU64::new(0);
+// The page counts in CSS pixels, the screen in points; this is how many points one pixel is (the bits of an `f64`).
+static PAGE_ZOOM: AtomicU64 = AtomicU64::new(1.0_f64.to_bits());
 
 struct Host {
     session: Mutex<DropWheelSession>,
     snapshot: Mutex<Cargo>,
-    panel: Retained<NSPanel>,
+    panel: Retained<DropWheelPanel>,
     view: Retained<DropWheelView>,
     app: AppHandle,
+    /// The space the main window showed when the drag began.
+    space: Mutex<Option<String>>,
     consumed_change: Mutex<isize>,
     _monitors: Vec<Retained<AnyObject>>,
 }
@@ -80,8 +74,7 @@ struct Cargo {
 
 impl Cargo {
     fn has_content(&self) -> bool {
-        !self.files.is_empty()
-            || self.image.is_some()
+        self.has_file()
             || self
                 .text
                 .as_ref()
@@ -90,6 +83,30 @@ impl Cargo {
                 .url
                 .as_ref()
                 .is_some_and(|value| !value.trim().is_empty())
+    }
+
+    /// What a flight onto the Shelf is labelled with; the page cuts it to length.
+    fn name(&self) -> String {
+        let file = self.files.first().and_then(|path| path.file_name());
+        file.map(|name| name.to_string_lossy().into_owned())
+            .or_else(|| self.words().map(str::to_owned))
+            .unwrap_or_default()
+    }
+
+    fn has_file(&self) -> bool {
+        !self.files.is_empty() || self.image.is_some()
+    }
+
+    /// A row dragged off the Shelf is its file, whatever its words are.
+    fn carried(&self) -> Carried {
+        if self.has_file()
+            || self.words().is_none()
+            || !crate::shelf_drag_macos::dragging_item_ids().is_empty()
+        {
+            Carried::Files
+        } else {
+            Carried::Words
+        }
     }
 
     fn is_http_url(&self) -> bool {
@@ -102,10 +119,21 @@ impl Cargo {
             })
     }
 
+    /// What a drop without a file says: the address of a page or link, or the words themselves. Browser drags can include a
+    /// page title as text beside the actual URL.
+    fn words(&self) -> Option<&str> {
+        self.url
+            .as_deref()
+            .filter(|url| url.starts_with("https://") || url.starts_with("http://"))
+            .or(self.text.as_deref())
+            .map(str::trim)
+            .filter(|words| !words.is_empty())
+    }
+
     fn has_cargo(&self) -> bool {
         drop_wheel::has_drag_cargo(
             &self.types.iter().map(String::as_str).collect::<Vec<_>>(),
-            !self.files.is_empty() || self.image.is_some(),
+            self.has_file(),
             self.text
                 .as_ref()
                 .is_some_and(|value| !value.trim().is_empty()),
@@ -114,263 +142,16 @@ impl Cargo {
     }
 }
 
-struct ChromeIvars {
-    index: Cell<usize>,
-    hot: Cell<bool>,
-    enabled: Cell<bool>,
-    local_x: Cell<f64>,
-    local_y: Cell<f64>,
-}
-
-define_class!(
-    #[unsafe(super(NSView))]
-    #[thread_kind = MainThreadOnly]
-    #[name = "MolisWorkDropWheelChromeView"]
-    #[ivars = ChromeIvars]
-    struct DropWheelChromeView;
-
-    unsafe impl NSObjectProtocol for DropWheelChromeView {}
-
-    impl DropWheelChromeView {
-        #[unsafe(method(isOpaque))]
-        fn is_opaque(&self) -> bool {
-            false
-        }
-
-        #[unsafe(method_id(hitTest:))]
-        fn hit_test(&self, _point: NSPoint) -> Option<Retained<NSView>> {
-            None
-        }
-
-        #[unsafe(method(drawRect:))]
-        fn draw_rect(&self, _dirty: NSRect) {
-            draw_chrome(self);
-        }
-    }
-);
-
-impl DropWheelChromeView {
-    fn new(mtm: MainThreadMarker) -> Retained<Self> {
-        let this = Self::alloc(mtm).set_ivars(ChromeIvars {
-            index: Cell::new(0),
-            hot: Cell::new(false),
-            enabled: Cell::new(true),
-            local_x: Cell::new(0.0),
-            local_y: Cell::new(0.0),
-        });
-        let view: Retained<Self> = unsafe { msg_send![super(this), initWithFrame: NSRect::ZERO] };
-        view.setWantsLayer(true);
-        view.setLayerContentsRedrawPolicy(NSViewLayerContentsRedrawPolicy::OnSetNeedsDisplay);
-        if let Some(layer) = view.layer() {
-            layer.setOpaque(false);
-            layer.setBackgroundColor(Some(&NSColor::clearColor().CGColor()));
-        }
-        view
-    }
-}
-
-struct SliceIvars {
-    index: Cell<usize>,
-    hot: Cell<bool>,
-    enabled: Cell<bool>,
-    local_x: Cell<f64>,
-    local_y: Cell<f64>,
-    frost: Retained<NSVisualEffectView>,
-    chrome: Retained<DropWheelChromeView>,
-    mask: Retained<CAShapeLayer>,
-}
-
-define_class!(
-    #[unsafe(super(NSView))]
-    #[thread_kind = MainThreadOnly]
-    #[name = "MolisWorkDropWheelSliceView"]
-    #[ivars = SliceIvars]
-    struct DropWheelSliceView;
-
-    unsafe impl NSObjectProtocol for DropWheelSliceView {}
-
-    impl DropWheelSliceView {
-        #[unsafe(method(isOpaque))]
-        fn is_opaque(&self) -> bool {
-            false
-        }
-
-        #[unsafe(method_id(hitTest:))]
-        fn hit_test(&self, _point: NSPoint) -> Option<Retained<NSView>> {
-            None
-        }
-    }
-);
-
-impl DropWheelSliceView {
-    fn new(mtm: MainThreadMarker, index: usize) -> Retained<Self> {
-        let frost = NSVisualEffectView::initWithFrame(NSVisualEffectView::alloc(mtm), NSRect::ZERO);
-        frost.setMaterial(NSVisualEffectMaterial::Popover);
-        frost.setBlendingMode(NSVisualEffectBlendingMode::BehindWindow);
-        frost.setState(NSVisualEffectState::Active);
-        frost.setWantsLayer(true);
-        let mask: Retained<CAShapeLayer> = unsafe { msg_send![CAShapeLayer::class(), layer] };
-        mask.setFillColor(Some(&NSColor::blackColor().CGColor()));
-        if let Some(layer) = frost.layer() {
-            unsafe {
-                layer.setMask(Some(&mask));
-            }
-        }
-        let chrome = DropWheelChromeView::new(mtm);
-        chrome.ivars().index.set(index);
-        let this = Self::alloc(mtm).set_ivars(SliceIvars {
-            index: Cell::new(index),
-            hot: Cell::new(false),
-            enabled: Cell::new(true),
-            local_x: Cell::new(0.0),
-            local_y: Cell::new(0.0),
-            frost,
-            chrome,
-            mask,
-        });
-        let view: Retained<Self> = unsafe { msg_send![super(this), initWithFrame: NSRect::ZERO] };
-        view.setWantsLayer(true);
-        if let Some(layer) = view.layer() {
-            layer.setOpaque(false);
-            unsafe {
-                let _: () = msg_send![&layer, setAnchorPoint: NSPoint::new(0.5, 0.5)];
-            }
-            layer.setBackgroundColor(Some(&NSColor::clearColor().CGColor()));
-        }
-        let frost = Retained::clone(&view.ivars().frost);
-        let chrome = Retained::clone(&view.ivars().chrome);
-        view.addSubview(&frost);
-        view.addSubview(&chrome);
-        view
-    }
-
-    fn place(&self, wheel_center: NSPoint) {
-        let index = self.ivars().index.get();
-        let path = tile_path(index, wheel_center);
-        let bounds = path.bounds();
-        if bounds.size.width < 1.0 || bounds.size.height < 1.0 {
-            self.setHidden(true);
-            return;
-        }
-        self.setHidden(false);
-        let frame_box = NSRect::new(
-            NSPoint::new(bounds.origin.x - PETAL_PAD, bounds.origin.y - PETAL_PAD),
-            NSSize::new(
-                bounds.size.width + PETAL_PAD * 2.0,
-                bounds.size.height + PETAL_PAD * 2.0,
-            ),
-        );
-        self.setFrame(frame_box);
-        let local_center = NSPoint::new(
-            wheel_center.x - frame_box.origin.x,
-            wheel_center.y - frame_box.origin.y,
-        );
-        self.ivars().local_x.set(local_center.x);
-        self.ivars().local_y.set(local_center.y);
-        self.ivars().chrome.ivars().local_x.set(local_center.x);
-        self.ivars().chrome.ivars().local_y.set(local_center.y);
-        let local = tile_path(index, local_center);
-        self.ivars().frost.setFrame(self.bounds());
-        self.ivars().chrome.setFrame(self.bounds());
-        self.ivars().mask.setFrame(self.bounds());
-        self.ivars().mask.setPath(Some(&local.CGPath()));
-        if let Some(layer) = self.layer() {
-            layer.setShadowPath(Some(&local.CGPath()));
-            layer.setShadowColor(Some(&NSColor::blackColor().CGColor()));
-            unsafe {
-                let _: () = msg_send![&layer, setShadowOffset: NSSize::new(0.0, SHADOW_OFFSET_Y)];
-            }
-        }
-        self.paint_shadow();
-    }
-
-    fn apply(&self, slice: &WheelSlice, hot: bool, animated: bool, dark: bool) {
-        self.ivars().enabled.set(slice.enabled);
-        let frost_name = if dark {
-            unsafe { NSAppearanceNameVibrantDark }
-        } else {
-            unsafe { NSAppearanceNameVibrantLight }
-        };
-        let chrome_name = if dark {
-            unsafe { NSAppearanceNameDarkAqua }
-        } else {
-            unsafe { NSAppearanceNameAqua }
-        };
-        self.ivars()
-            .frost
-            .setAppearance(NSAppearance::appearanceNamed(frost_name).as_deref());
-        let chrome = &self.ivars().chrome;
-        chrome.setAppearance(NSAppearance::appearanceNamed(chrome_name).as_deref());
-        chrome.ivars().index.set(self.ivars().index.get());
-        chrome.ivars().enabled.set(slice.enabled);
-        chrome.ivars().hot.set(hot && slice.enabled);
-        chrome.ivars().local_x.set(self.ivars().local_x.get());
-        chrome.ivars().local_y.set(self.ivars().local_y.get());
-        chrome.setNeedsDisplay(true);
-        self.set_hot(hot && slice.enabled, animated);
-    }
-
-    fn set_hot(&self, hot: bool, animated: bool) {
-        let changed = self.ivars().hot.get() != hot;
-        self.ivars().hot.set(hot);
-        self.ivars().chrome.ivars().hot.set(hot);
-        self.ivars().chrome.setNeedsDisplay(true);
-        self.paint_shadow();
-        if !changed {
-            return;
-        }
-        let enabled = self.ivars().enabled.get();
-        let scale = if hot && enabled { BOUNCE_SCALE } else { 1.0 };
-        let Some(layer) = self.layer() else {
-            return;
-        };
-        if animated {
-            bounce_layer(&layer, scale);
-        } else {
-            CATransaction::begin();
-            CATransaction::setDisableActions(true);
-            unsafe {
-                layer.setValue_forKeyPath(
-                    Some(&*NSNumber::new_f64(scale)),
-                    ns_string!("transform.scale"),
-                );
-            }
-            CATransaction::commit();
-        }
-    }
-
-    fn paint_shadow(&self) {
-        let Some(layer) = self.layer() else {
-            return;
-        };
-        let enabled = self.ivars().enabled.get();
-        let hot = self.ivars().hot.get() && enabled;
-        layer.setShadowRadius(if hot {
-            SHADOW_RADIUS_HOT
-        } else {
-            SHADOW_RADIUS
-        } as _);
-        layer.setShadowOpacity(if !enabled {
-            SHADOW_OPACITY_DISABLED
-        } else if hot {
-            SHADOW_OPACITY_HOT
-        } else {
-            SHADOW_OPACITY
-        });
-    }
-}
-
-struct Ivars {
+struct WheelIvars {
+    destinations: RefCell<Vec<Destination>>,
     hot: Cell<Option<usize>>,
-    enabled: Cell<u8>,
-    tiles: RefCell<Vec<Retained<DropWheelSliceView>>>,
 }
 
 define_class!(
     #[unsafe(super(NSView))]
     #[thread_kind = MainThreadOnly]
     #[name = "MolisWorkDropWheelView"]
-    #[ivars = Ivars]
+    #[ivars = WheelIvars]
     struct DropWheelView;
 
     unsafe impl NSObjectProtocol for DropWheelView {}
@@ -383,16 +164,19 @@ define_class!(
 
         #[unsafe(method_id(hitTest:))]
         fn hit_test(&self, point: NSPoint) -> Option<Retained<NSView>> {
-            let bounds = self.bounds();
-            let center = Point::new(bounds.size.width / 2.0, bounds.size.height / 2.0);
-            let mouse = Point::new(point.x, point.y);
-            let enabled = self.ivars().enabled.get();
-            match slice_index(mouse, center) {
-                Some(index) if enabled & (1 << index) != 0 => {
-                    Some(Retained::into_super(self.retain()))
-                }
-                _ => None,
-            }
+            self.sector(Point::new(point.x, point.y))
+                .map(|_| Retained::into_super(self.retain()))
+        }
+
+        #[unsafe(method(drawRect:))]
+        fn draw_rect(&self, _dirty: NSRect) {
+            let WheelIvars { destinations, hot } = self.ivars();
+            drop_wheel_drawing_macos::draw(
+                &destinations.borrow(),
+                self.center(),
+                hot.get(),
+                is_dark(),
+            );
         }
 
         #[unsafe(method(draggingEntered:))]
@@ -407,7 +191,7 @@ define_class!(
 
         #[unsafe(method(draggingExited:))]
         fn dragging_exited(&self, _sender: Option<&ProtocolObject<dyn NSDraggingInfo>>) {
-            self.clear_hot();
+            self.set_hot(None);
         }
 
         #[unsafe(method(prepareForDragOperation:))]
@@ -417,21 +201,10 @@ define_class!(
 
         #[unsafe(method(performDragOperation:))]
         fn perform_drag(&self, sender: &ProtocolObject<dyn NSDraggingInfo>) -> Bool {
-            let point = drop_point(self, sender);
-            let bounds = self.bounds();
-            let center = Point::new(bounds.size.width / 2.0, bounds.size.height / 2.0);
-            let enabled = self.ivars().enabled.get();
-            let Some(index) = slice_index(point, center) else {
-                return Bool::from(false);
-            };
-            if enabled & (1 << index) == 0 {
-                return Bool::from(false);
-            }
-            let action = drop_wheel::slices(false)
-                .get(index)
-                .map(|slice| slice.action)
-                .unwrap_or(WheelAction::Shelf);
-            Bool::from(admit_now(action))
+            let sector = self.sector(drop_point(self, sender));
+            let destination =
+                sector.and_then(|index| self.ivars().destinations.borrow().get(index).cloned());
+            Bool::from(destination.is_some_and(admit_now))
         }
 
         #[unsafe(method(draggingEnded:))]
@@ -441,57 +214,87 @@ define_class!(
     }
 );
 
+define_class!(
+    #[unsafe(super(NSPanel))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "MolisWorkDropWheelPanel"]
+    struct DropWheelPanel;
+
+    unsafe impl NSObjectProtocol for DropWheelPanel {}
+
+    impl DropWheelPanel {
+        // macOS brings forward the window a drag rests on. One that can take the keyboard comes forward alone; any other brings
+        // its app, and Molis would come up over the app the drag is from.
+        #[unsafe(method(canBecomeKeyWindow))]
+        fn can_become_key(&self) -> bool {
+            true
+        }
+    }
+);
+
+impl DropWheelPanel {
+    fn new(mtm: MainThreadMarker, frame: NSRect) -> Retained<Self> {
+        let this = Self::alloc(mtm).set_ivars(());
+        unsafe {
+            msg_send![
+                super(this),
+                initWithContentRect: frame,
+                styleMask: NSWindowStyleMask::Borderless | NSWindowStyleMask::NonactivatingPanel,
+                backing: objc2_app_kit::NSBackingStoreType::Buffered,
+                defer: false,
+            ]
+        }
+    }
+}
+
 impl DropWheelView {
     fn new(mtm: MainThreadMarker, frame: NSRect) -> Retained<Self> {
-        let this = Self::alloc(mtm).set_ivars(Ivars {
+        let this = Self::alloc(mtm).set_ivars(WheelIvars {
+            destinations: RefCell::new(Vec::new()),
             hot: Cell::new(None),
-            enabled: Cell::new(1),
-            tiles: RefCell::new(Vec::new()),
         });
         let view: Retained<Self> = unsafe { msg_send![super(this), initWithFrame: frame] };
         view.setWantsLayer(true);
+        view.setLayerContentsRedrawPolicy(NSViewLayerContentsRedrawPolicy::OnSetNeedsDisplay);
         if let Some(layer) = view.layer() {
             layer.setOpaque(false);
             layer.setBackgroundColor(Some(&NSColor::clearColor().CGColor()));
         }
-        for index in 0..SLICE_COUNT {
-            let tile = DropWheelSliceView::new(mtm, index);
-            view.addSubview(&tile);
-            view.ivars().tiles.borrow_mut().push(tile);
-        }
-        view.place_tiles();
+        // One shadow for the ring and its caption, cast by what is drawn: over a white window it is their only edge. It is the
+        // view's own, since AppKit writes that over whatever the layer was given.
+        let shadow = NSShadow::new();
+        shadow.setShadowColor(Some(&NSColor::blackColor().colorWithAlphaComponent(0.18)));
+        shadow.setShadowBlurRadius(22.0);
+        shadow.setShadowOffset(NSSize::new(0.0, -6.0));
+        view.setShadow(Some(&shadow));
         view
     }
 
-    fn place_tiles(&self) {
-        let bounds = self.bounds();
-        let center = NSPoint::new(bounds.size.width / 2.0, bounds.size.height / 2.0);
-        for tile in self.ivars().tiles.borrow().iter() {
-            tile.place(center);
+    /// The middle of the edge the ring stands on, in the view's own coordinates.
+    fn center(&self) -> Point {
+        let size = self.bounds().size;
+        Point::new(size.width, size.height / 2.0)
+    }
+
+    fn sector(&self, point: Point) -> Option<usize> {
+        sector_at(
+            point,
+            self.center(),
+            self.ivars().destinations.borrow().len(),
+        )
+    }
+
+    fn show_destinations(&self, destinations: &[Destination]) {
+        let mut shown = self.ivars().destinations.borrow_mut();
+        if *shown != destinations {
+            *shown = destinations.to_vec();
+            self.setNeedsDisplay(true);
         }
     }
 
-    fn apply(&self, slices: &[WheelSlice; SLICE_COUNT], hot: Option<usize>) {
-        let mut mask = 0_u8;
-        for (index, slice) in slices.iter().enumerate() {
-            if slice.enabled {
-                mask |= 1 << index;
-            }
-        }
-        let next = hot.filter(|&index| mask & (1 << index) != 0);
-        self.ivars().enabled.set(mask);
-        self.ivars().hot.set(next);
-        let reduce = skip_wheel_motion();
-        let dark = is_dark();
-        for (index, tile) in self.ivars().tiles.borrow().iter().enumerate() {
-            tile.apply(&slices[index], next == Some(index), !reduce, dark);
-        }
-    }
-
-    fn clear_hot(&self) {
-        self.ivars().hot.set(None);
-        for tile in self.ivars().tiles.borrow().iter() {
-            tile.set_hot(false, false);
+    fn set_hot(&self, hot: Option<usize>) {
+        if self.ivars().hot.replace(hot) != hot {
+            self.setNeedsDisplay(true);
         }
     }
 }
@@ -504,9 +307,21 @@ pub fn set_shelf_surface(panel: Option<PanelBox>, language: Option<&str>, theme:
         crate::native_language::note_surface_language(language);
         refresh_labels();
     }
+    // Have the places of the space it shows at hand before the next drag.
+    if let Some(space) = host().and_then(|host| main_space(&host.app)) {
+        hand_over::prepare(space);
+    }
     if let Some(theme) = theme {
         THEME.store(if theme == "dark" { 2 } else { 1 }, Ordering::SeqCst);
     }
+}
+
+pub fn note_page_zoom(zoom: f64) {
+    PAGE_ZOOM.store(zoom.to_bits(), Ordering::SeqCst);
+}
+
+fn page_zoom() -> f64 {
+    f64::from_bits(PAGE_ZOOM.load(Ordering::SeqCst))
 }
 
 pub fn refresh_labels() {
@@ -516,9 +331,7 @@ pub fn refresh_labels() {
     let app = current.app.clone();
     let _ = app.run_on_main_thread(|| {
         if let Some(live) = host() {
-            for tile in live.view.ivars().tiles.borrow().iter() {
-                tile.ivars().chrome.setNeedsDisplay(true);
-            }
+            live.view.setNeedsDisplay(true);
         }
     });
 }
@@ -532,14 +345,10 @@ pub(crate) fn shelf_panel() -> Option<PanelBox> {
 }
 
 pub fn install(app: &AppHandle) -> Result<(), String> {
-    let mtm = MainThreadMarker::new().ok_or_else(|| {
-        crate::native_language::text(
-            crate::native_language::words::SHELF_DROP_WHEEL_MUST_INITIALIZED_ON,
-        )
-        .to_string()
-    })?;
-    let size = window_size();
-    let frame = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(size, size));
+    let mtm = MainThreadMarker::new()
+        .ok_or_else(|| text(words::SHELF_DROP_WHEEL_MUST_INITIALIZED_ON).to_string())?;
+    let (width, height) = window_size();
+    let frame = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(width, height));
     let view = DropWheelView::new(mtm, frame);
     view.registerForDraggedTypes(&NSArray::from_slice(&[
         ns_string!("public.file-url"),
@@ -551,13 +360,7 @@ pub fn install(app: &AppHandle) -> Result<(), String> {
         ns_string!("com.apple.pasteboard.promised-file-url"),
     ]));
 
-    let panel = NSPanel::initWithContentRect_styleMask_backing_defer(
-        NSPanel::alloc(mtm),
-        frame,
-        NSWindowStyleMask::Borderless | NSWindowStyleMask::NonactivatingPanel,
-        objc2_app_kit::NSBackingStoreType::Buffered,
-        false,
-    );
+    let panel = DropWheelPanel::new(mtm, frame);
     panel.setOpaque(false);
     panel.setBackgroundColor(Some(&NSColor::clearColor()));
     panel.setFloatingPanel(true);
@@ -609,12 +412,12 @@ pub fn install(app: &AppHandle) -> Result<(), String> {
         panel,
         view,
         app: app.clone(),
+        space: Mutex::new(None),
         consumed_change: Mutex::new(-1),
         _monitors: monitors,
     }));
     HOST.store(host as *mut Host, Ordering::SeqCst);
     let _ = EdgePlacementConsume::clear_drag_board(false);
-    shelf_http::refresh_wheel_gates();
     Ok(())
 }
 
@@ -671,14 +474,14 @@ fn on_drag() {
         .map(|value| *value)
         .unwrap_or(-1);
     let change = drag_board().map(|board| board.changeCount()).unwrap_or(-1);
-    let live_cargo = live.has_cargo();
+    let has_payload = drop_wheel::new_drag_has_payload(change, consumed, live.has_cargo());
     let mut session = match host.session.lock() {
         Ok(session) => session,
         Err(_) => return,
     };
-    let starting = !session.has_origin();
     session.show_wheel = show_wheel;
-    if starting && !drop_wheel::new_drag_has_payload(change, consumed, live_cargo) {
+    let starting = !session.is_dragging();
+    if starting && !has_payload {
         drop(session);
         if CATCHER.load(Ordering::SeqCst) {
             disarm(host);
@@ -690,16 +493,28 @@ fn on_drag() {
             *snapshot = live.clone();
         }
     }
-    if starting {
-        session.has_recipe = shelf_http::wheel_gates();
+    let Some(area) = area_under(mouse) else {
+        return;
+    };
+    if let Ok(mut space) = host.space.lock() {
+        if starting {
+            *space = main_space(&host.app);
+            if let Some(space) = space.clone() {
+                hand_over::refresh(space);
+            }
+        }
+        let places = space
+            .as_deref()
+            .map(|space| hand_over::places(space, live.carried()));
+        session.offer(&places.unwrap_or_default());
     }
     let over_panel = over_shelf_panel(&host.app, mouse);
-    let screen_max = screen_max_y(mouse);
-    let frame = session.on_drag(
-        mouse, now, live_cargo, change, consumed, over_panel, screen_max,
-    );
+    let frame = session.on_drag(mouse, now, has_payload, over_panel, area);
+    if matches!(frame, WheelFrame::Visible { .. }) {
+        host.view.show_destinations(session.destinations());
+    }
     drop(session);
-    if starting {
+    if frame == WheelFrame::Arming {
         schedule_reveal(host.app.clone());
     }
     poke_watchdog(host.app.clone());
@@ -726,7 +541,7 @@ fn finish_from_mouse_up() {
         snapshot.clone()
     };
     let over_panel = over_shelf_panel(&host.app, mouse);
-    let over_tray = tray_contains(&host.app, mouse, screen_max_y(mouse));
+    let over_tray = tray_contains(&host.app, mouse);
     let mut session = match host.session.lock() {
         Ok(session) => session,
         Err(_) => return,
@@ -744,12 +559,12 @@ fn finish_from_mouse_up() {
     drop(session);
     disarm(host);
     let did_admit = match outcome {
-        MouseUpOutcome::Admit(action) => {
-            spawn_admit(action, cargo.clone());
+        MouseUpOutcome::Admit(destination) => {
+            spawn_admit(host, destination, cargo.clone());
             true
         }
         _ if tray_admit => {
-            spawn_admit(WheelAction::Shelf, cargo);
+            spawn_admit(host, Destination::Shelf, cargo);
             true
         }
         _ => false,
@@ -760,7 +575,7 @@ fn finish_from_mouse_up() {
     }
 }
 
-fn admit_now(action: WheelAction) -> bool {
+fn admit_now(destination: Destination) -> bool {
     let Some(host) = host() else {
         return false;
     };
@@ -785,119 +600,324 @@ fn admit_now(action: WheelAction) -> bool {
     if !cargo.has_content() {
         return false;
     }
-    spawn_admit(action, cargo);
+    spawn_admit(host, destination, cargo);
     true
 }
 
-fn spawn_admit(action: WheelAction, cargo: Cargo) {
-    // A row dragged off the shelf is already staged: act on it, never copy it twice.
+fn spawn_admit(host: &Host, destination: Destination, cargo: Cargo) {
+    // A row dragged off the shelf is already there: hand it on, never copy it twice.
     let staged = crate::shelf_drag_macos::dragging_item_ids();
-    if !staged.is_empty() {
-        thread::spawn(move || match action {
-            WheelAction::Shelf => {}
-            _ => {
-                let Some(recipe) = action.recipe_id() else {
-                    return;
-                };
-                if let Err(error) = shelf_http::run_recipe(recipe, &staged) {
-                    quiet_notice(&error);
-                }
-                refresh_shelf(&[]);
-            }
+    let app = host.app.clone();
+    let from = content_point(&app, mouse_point());
+    thread::spawn(move || deliver(&app, destination, &cargo, staged, from));
+}
+
+/// Puts a drop where it was let go. Runs on a worker; only `on_main` touches AppKit and the window.
+fn deliver(
+    app: &AppHandle,
+    destination: Destination,
+    cargo: &Cargo,
+    staged: Vec<String>,
+    from: Option<Point>,
+) {
+    let dropped = staged.is_empty();
+    let mut named = Vec::new();
+    // Without the workbench on screen (it is still starting, or could not) there is no message box: keep the drop.
+    let destination = match destination {
+        Destination::Assistant if main_space(app).is_none() => Destination::Shelf,
+        destination => destination,
+    };
+    if let (Destination::Plugin(place), true, Some(words)) =
+        (&destination, dropped && !cargo.has_file(), cargo.words())
+    {
+        let made = vec![hand_over::hand_over(place, &Handed::Words(words))];
+        let place = place.clone();
+        return on_main(app, move |app| {
+            show_made(app, place, made, &[], (false, 0), None)
         });
-        return;
     }
-    thread::spawn(move || {
-        let admitted = admit_cargo(&cargo);
-        if admitted.is_empty() {
-            return;
+    if destination == Destination::Assistant && dropped && !cargo.has_file() {
+        if let Some(words) = cargo.words() {
+            // Words need no copy: they go straight into the message box.
+            let words = serde_json::json!({ "text": words });
+            return on_main(app, move |app| tell_assistant(app, &words));
         }
-        refresh_shelf(&admitted);
-        match action {
-            WheelAction::Shelf => {}
-            _ => {
-                let Some(recipe) = action.recipe_id() else {
-                    return;
-                };
-                if let Err(error) = shelf_http::run_recipe(recipe, &admitted) {
-                    // The materials stay on the shelf; the panel says why next time it opens.
-                    quiet_notice(&error);
-                }
-                refresh_shelf(&[]);
+    }
+    let (ids, problem) = if dropped {
+        let (ids, feedback) = match &destination {
+            Destination::Plugin(place) if place.name_only => admit_named(cargo, &mut named),
+            _ => admit_cargo(cargo),
+        };
+        let mut problem = None;
+        feedback.notify(|message, _, _, _| problem = Some(message.to_string()));
+        (ids, problem)
+    } else {
+        (staged, None)
+    };
+    if ids.is_empty() {
+        let problem = problem.unwrap_or_default();
+        return on_main(app, move |_| show_failure(problem));
+    }
+    let to_shelf = matches!(destination, Destination::Shelf | Destination::More);
+    let flight = from.filter(|_| dropped && to_shelf);
+    refresh_shelf(app, &ids, flight.map(|from| (from, cargo.name())));
+    match destination {
+        Destination::Shelf if !dropped => {}
+        Destination::Shelf => on_main(app, move |app| show_kept(app, ids, problem)),
+        Destination::Plugin(place) => {
+            // The file stays on the Shelf, where what was made of it finds it again.
+            let made = hand_over::hand_over_files(&place, &ids);
+            // A row that is only a name was made for this place. Where the place did not take it, left there it would pass for a copy.
+            let unwanted: Vec<_> = made
+                .iter()
+                .zip(&ids)
+                .filter(|(answer, id)| answer.is_err() && named.contains(id))
+                .map(|(_, id)| id.clone())
+                .collect();
+            if !unwanted.is_empty() {
+                take_back(app, &unwanted);
             }
+            let gone = unwanted.len();
+            on_main(app, move |app| {
+                show_made(app, place, made, &ids, (dropped, gone), problem)
+            });
         }
+        Destination::Assistant => {
+            // The Shelf is how the shell hands a file's bytes to the page. A copy made only for that leaves it again, except a
+            // picture dragged as bytes: the Shelf then has the only one there is.
+            let transit = dropped && cargo.image.is_none();
+            let items = serde_json::json!({ "item_ids": ids, "transit": transit });
+            on_main(app, move |app| {
+                tell_assistant(app, &items);
+                if let Some(problem) = problem {
+                    show_failure(problem);
+                }
+            });
+        }
+        Destination::More => on_main(app, move |app| {
+            if let Some(window) = app.get_webview_window("main") {
+                crate::shelf_hotkeys_macos::show_shelf(&window);
+            }
+            refresh_shelf(app, &ids, None);
+            if let Some(problem) = problem {
+                show_failure(problem);
+            }
+        }),
+    }
+}
+
+fn on_main(app: &AppHandle, work: impl FnOnce(&AppHandle) + Send + 'static) {
+    let owned = app.clone();
+    if let Err(error) = app.run_on_main_thread(move || work(&owned)) {
+        eprintln!("drop_wheel_macos::on_main: {error}");
+    }
+}
+
+/// 「放进了「置物架」」, where the person still is: the main window stays as it was.
+fn show_kept(app: &AppHandle, ids: Vec<String>, problem: Option<String>) {
+    let app = app.clone();
+    let undo: Work = Box::new(move || take_back(&app, &ids));
+    show_done(&wheel_words(&Destination::Shelf).0, problem, Some(undo));
+}
+
+type Work = Box<dyn FnOnce() + Send>;
+
+/// 「放进了「…」」 with what did not make it, and 撤销, which runs on a worker.
+fn show_done(place: &str, problem: Option<String>, undo: Option<Work>) {
+    let undo = undo.map(|undo| Button {
+        title: text(words::SHELF_DROP_UNDO).to_string(),
+        press: Box::new(move || {
+            thread::spawn(undo);
+        }),
+    });
+    native_card_macos::show(Card {
+        title: text_with(words::SHELF_DROPPED_INTO, &[("place", place)]),
+        body: problem.unwrap_or_default(),
+        buttons: undo.into_iter().collect(),
+        passing: true,
     });
 }
 
-fn refresh_shelf(ids: &[String]) {
-    let Some(host) = host() else { return };
-    let Some(window) = host.app.get_webview_window("main") else {
+/// What became of a drop on a plugin's place. `ids` are the files on the Shelf, `dropped` when this drop put them there and `gone` how many
+/// of them left again; `problem` is what never got that far.
+fn show_made(
+    app: &AppHandle,
+    place: Arc<Place>,
+    answers: Vec<Result<Made, String>>,
+    ids: &[String],
+    (dropped, gone): (bool, usize),
+    problem: Option<String>,
+) {
+    let outcome = hand_over::outcome(answers, ids, dropped);
+    let mut said: Vec<String> = problem.into_iter().chain(outcome.said).collect();
+    // What is gone from the Shelf again is not counted as left there; its reason is said above.
+    let left = outcome.refused.saturating_sub(gone);
+    if outcome.count_refused && left > 0 {
+        let count = left.to_string();
+        said.push(text_with(
+            words::SHELF_DROP_LEFT_COUNT,
+            &[("count", &count)],
+        ));
+    }
+    let said = said.join("\n");
+    if outcome.made == 0 {
+        let title = if ids.len() > gone {
+            text_with(words::SHELF_DROP_LEFT_ON_SHELF, &[("place", &place.title)])
+        } else {
+            text(words::SHELF_DROP_FAILED).to_string()
+        };
+        return show_problem(title, said);
+    }
+    let title = place.title.clone();
+    let undoable = Undoable {
+        place,
+        made: outcome.undoable,
+    };
+    let app = app.clone();
+    let undo = (!undoable.made.is_empty()).then(|| Box::new(move || undoable.undo(&app)) as Work);
+    show_done(&title, (!said.is_empty()).then_some(said), undo);
+}
+
+/// What a card can still take back. When the card goes without it, the Host is told it need not keep it.
+struct Undoable {
+    place: Arc<Place>,
+    made: Vec<(String, Option<String>)>,
+}
+
+impl Undoable {
+    /// Takes back what was made, and then the copy of its file this drop put on the Shelf. What cannot be taken back keeps its file.
+    fn undo(mut self, app: &AppHandle) {
+        let mut failed = None;
+        for (token, copy) in std::mem::take(&mut self.made) {
+            let undone = hand_over::take_back(&self.place, &token)
+                .and_then(|()| copy.map_or(Ok(()), |id| shelf_http::delete_item(&id)));
+            if let Err(problem) = undone {
+                failed = Some(problem);
+            }
+        }
+        refresh_shelf(app, &[], None);
+        if let Some(problem) = failed {
+            on_main(app, move |_| show_failure(problem));
+        }
+    }
+}
+
+impl Drop for Undoable {
+    fn drop(&mut self) {
+        let left = std::mem::take(&mut self.made);
+        if left.is_empty() {
+            return;
+        }
+        let place = self.place.clone();
+        thread::spawn(move || {
+            for (token, _) in left {
+                hand_over::let_go(&place, &token);
+            }
+        });
+    }
+}
+
+fn show_failure(problem: String) {
+    show_problem(text(words::SHELF_DROP_FAILED).to_string(), problem);
+}
+
+fn show_problem(title: String, problem: String) {
+    native_card_macos::show(Card {
+        title,
+        body: problem,
+        buttons: Vec::new(),
+        passing: true,
+    });
+}
+
+/// Undo deletes only the copies this drop made; the files they came from were never touched.
+fn take_back(app: &AppHandle, ids: &[String]) {
+    let mut failed = None;
+    for id in ids {
+        if let Err(problem) = shelf_http::delete_item(id) {
+            failed = Some(problem);
+        }
+    }
+    refresh_shelf(app, &[], None);
+    if let Some(problem) = failed {
+        on_main(app, move |_| show_failure(problem));
+    }
+}
+
+/// The space the main window shows; none while it is not the workbench.
+fn main_space(app: &AppHandle) -> Option<String> {
+    let url = app.get_webview_window("main")?.url().ok()?;
+    crate::host_port::is_host_url(&url).then(|| hand_over::space_of(&url))
+}
+
+/// Opens Molis with the drop in the message box. Nothing is sent: the person says what to do with it.
+fn tell_assistant(app: &AppHandle, drop: &serde_json::Value) {
+    let Some(window) = app.get_webview_window("main") else {
         return;
     };
-    let origin =
-        serde_json::to_string(&crate::host_port::origin()).unwrap_or_else(|_| "\"\"".into());
-    let ids = serde_json::to_string(ids).unwrap_or_else(|_| "[]".into());
+    crate::shelf_hotkeys_macos::bring_forward(&window);
+    let origin = page_literal(&crate::host_port::origin());
     let _ = window.eval(format!(
-        r#"if(location.origin==={origin}){{if(typeof globalThis.molisWorkShelfRefresh==="function")globalThis.molisWorkShelfRefresh({{item_ids:{ids}}});else window.dispatchEvent(new CustomEvent("molis:shelf-refresh",{{detail:{{item_ids:{ids}}}}}));}}"#
+        "if(location.origin==={origin})void globalThis.molisWorkTellAssistant?.({drop});"
     ));
 }
 
-/// A wheel notice never opens or closes the panel; it only leaves the reason.
-fn quiet_notice(message: &str) {
-    let code = shelf_http::notice_code_for_error(message);
-    admission_notice(message, false, None, code.as_ref());
+fn page_literal(value: &str) -> String {
+    serde_json::Value::from(value).to_string()
 }
 
-fn admission_notice(
-    message: &str,
-    partial: bool,
-    warning: Option<&str>,
-    notice: Option<&crate::native_language::ShelfNoticeCode>,
-) {
-    let Some(host) = host() else { return };
-    crate::shelf_notice(&host.app, message, partial, warning, notice, 0);
+/// Tells the page what has landed on the Shelf. `flight` is where it was let go and what it is called, for the page to show it
+/// arriving from there.
+fn refresh_shelf(app: &AppHandle, ids: &[String], flight: Option<(Point, String)>) {
+    let Some(window) = app.get_webview_window("main") else {
+        return;
+    };
+    let mut landed = serde_json::json!({ "item_ids": ids });
+    if let Some((from, title)) = flight {
+        landed["from"] = serde_json::json!({ "x": from.x, "y": from.y, "title": title });
+    }
+    let origin = page_literal(&crate::host_port::origin());
+    let _ = window.eval(format!(
+        "if(location.origin==={origin})globalThis.molisWorkShelfRefresh?.({landed});"
+    ));
 }
 
-/// Returns the shelf item ids the drop produced, in drop order.
-fn admit_cargo(cargo: &Cargo) -> Vec<String> {
-    let mut admitted = Vec::new();
+/// Returns the shelf item ids the drop produced, in drop order, and what to say about the rest.
+fn admit_cargo(cargo: &Cargo) -> (Vec<String>, shelf_http::AdmissionFeedback) {
     if !cargo.files.is_empty() {
-        return shelf_http::notify_admissions(
+        return shelf_http::collect_admissions(
             cargo.files.iter().map(|path| shelf_http::admit_file(path)),
-            admission_notice,
         );
     }
     if let Some((bytes, extension)) = &cargo.image {
-        return shelf_http::notify_admissions(
-            [shelf_http::admit_bytes(
-                &format!("image.{extension}"),
-                bytes,
-                None,
-            )],
-            admission_notice,
-        );
+        let name = format!("image.{extension}");
+        return shelf_http::collect_admissions([shelf_http::admit_bytes(&name, bytes, None)]);
     }
-    // Browser drags can include a page title as text beside the actual URL.
-    let content = cargo
-        .url
-        .as_deref()
-        .filter(|url| url.starts_with("https://") || url.starts_with("http://"))
-        .or(cargo.text.as_deref())
-        .map(str::trim)
-        .filter(|value| !value.is_empty());
-    if let Some(content) = content {
-        match shelf_http::admit_text(content) {
-            Ok(id) => admitted.push(id),
-            Err(error) => quiet_notice(&error),
-        }
+    shelf_http::collect_admissions(cargo.words().map(shelf_http::admit_text))
+}
+
+/// The same for a place that needs only the name. `named` gets the rows that hold nothing else.
+fn admit_named(
+    cargo: &Cargo,
+    named: &mut Vec<String>,
+) -> (Vec<String>, shelf_http::AdmissionFeedback) {
+    if cargo.files.is_empty() {
+        return admit_cargo(cargo);
     }
-    admitted
+    shelf_http::collect_admissions(
+        cargo
+            .files
+            .iter()
+            .map(|path| shelf_http::admit_by_name(path, named)),
+    )
 }
 
 fn apply_frame(host: &Host, frame: WheelFrame) {
     match frame {
-        WheelFrame::Hidden => {
+        WheelFrame::Hidden | WheelFrame::Arming => {
             if CATCHER.swap(false, Ordering::SeqCst) {
+                // The drag goes on over what is below: were the fading window still under it, macOS would bring it back up.
+                host.panel.setIgnoresMouseEvents(true);
                 conceal(host);
             }
         }
@@ -907,18 +927,15 @@ fn apply_frame(host: &Host, frame: WheelFrame) {
 
 fn reveal(host: &Host, center: Point, hot: Option<usize>) {
     let was_armed = CATCHER.swap(true, Ordering::SeqCst);
+    host.panel.setIgnoresMouseEvents(false);
     if !was_armed && host.panel.isVisible() {
         fade_panel(&host.panel, 1.0, REVEAL_FADE.as_secs_f64(), None);
     }
-    let slices = host
-        .session
-        .lock()
-        .map(|session| session.slices())
-        .unwrap_or_else(|_| drop_wheel::slices(false));
-    host.view.apply(&slices, hot);
-    let (origin, size) = window_frame(center);
+    host.view.set_hot(hot);
+    let origin = window_origin(center);
+    let (width, height) = window_size();
     host.panel.setFrame_display(
-        NSRect::new(NSPoint::new(origin.x, origin.y), NSSize::new(size, size)),
+        NSRect::new(NSPoint::new(origin.x, origin.y), NSSize::new(width, height)),
         true,
     );
     unsafe {
@@ -945,7 +962,7 @@ fn disarm(host: &Host) {
 
 fn conceal(host: &Host) {
     FADE_GEN.fetch_add(1, Ordering::SeqCst);
-    host.view.clear_hot();
+    host.view.set_hot(None);
     if !host.panel.isVisible() {
         return;
     }
@@ -995,40 +1012,7 @@ fn fade_panel(panel: &NSPanel, alpha: f64, duration: f64, on_done: Option<fn()>)
     }
 }
 
-fn bounce_layer(layer: &CALayer, scale: f64) {
-    let current = unsafe { layer.presentationLayer() }
-        .and_then(|presentation| presentation.valueForKeyPath(ns_string!("transform.scale")))
-        .and_then(|value| {
-            value
-                .downcast_ref::<NSNumber>()
-                .map(|number| number.doubleValue())
-        })
-        .unwrap_or(1.0);
-    let spring = CASpringAnimation::animationWithKeyPath(Some(ns_string!("transform.scale")));
-    spring.setMass(0.45);
-    spring.setStiffness(420.0);
-    spring.setDamping(22.0);
-    unsafe {
-        spring.setFromValue(Some(&*NSNumber::new_f64(current)));
-        spring.setToValue(Some(&*NSNumber::new_f64(scale)));
-    }
-    CAMediaTiming::setDuration(
-        &*spring,
-        spring.settlingDuration().min(BOUNCE_DURATION.as_secs_f64()),
-    );
-    layer.addAnimation_forKey(&spring, Some(ns_string!("bounce")));
-    CATransaction::begin();
-    CATransaction::setDisableActions(true);
-    unsafe {
-        layer.setValue_forKeyPath(
-            Some(&*NSNumber::new_f64(scale)),
-            ns_string!("transform.scale"),
-        );
-    }
-    CATransaction::commit();
-}
-
-fn skip_wheel_motion() -> bool {
+pub(crate) fn skip_wheel_motion() -> bool {
     NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion()
 }
 
@@ -1070,79 +1054,80 @@ fn mouse_point() -> Point {
     Point::new(location.x, location.y)
 }
 
-fn screen_max_y(mouse: Point) -> f64 {
-    let Some(mtm) = MainThreadMarker::new() else {
-        return 1120.0;
-    };
+fn screen_under(mouse: Point, mtm: MainThreadMarker) -> Option<Retained<NSScreen>> {
     NSScreen::screens(mtm)
         .iter()
-        .map(|screen| screen.frame())
-        .find(|frame| {
-            mouse.x >= frame.origin.x
-                && mouse.x < frame.origin.x + frame.size.width
-                && mouse.y >= frame.origin.y
-                && mouse.y <= frame.origin.y + frame.size.height
-        })
-        .map(|frame| frame.origin.y + frame.size.height)
-        .unwrap_or(1120.0)
+        .find(|screen| native_card_macos::contains(screen.frame(), NSPoint::new(mouse.x, mouse.y)))
 }
 
-fn over_shelf_panel(app: &AppHandle, mouse: Point) -> bool {
-    let Some(panel) = shelf_panel() else {
-        return false;
-    };
-    let Some(window) = app.get_webview_window("main") else {
-        return false;
-    };
+/// Where on the display under the pointer the wheel may stand: beside a Dock on the right, and with the top as it is, because
+/// the safe zone there is counted from the menu bar.
+fn area_under(mouse: Point) -> Option<Area> {
+    let screen = screen_under(mouse, MainThreadMarker::new()?)?;
+    let (whole, usable) = (screen.frame(), screen.visibleFrame());
+    Some(Area {
+        right: usable.origin.x + usable.size.width,
+        bottom: usable.origin.y,
+        top: whole.origin.y + whole.size.height,
+    })
+}
+
+/// The main window, when it is on screen at all; another app's window may still cover it.
+fn main_window(app: &AppHandle) -> Option<Retained<NSWindow>> {
+    let window = app.get_webview_window("main")?;
     if !window.is_visible().unwrap_or(false) {
-        return false;
+        return None;
     }
-    let Ok(ptr) = window.ns_window() else {
-        return false;
-    };
-    if ptr.is_null() {
-        return false;
-    }
-    let ns = unsafe { &*(ptr as *const NSWindow) };
-    if !ns.isVisible() || ns.isMiniaturized() {
-        return false;
-    }
-    let content = ns.contentRectForFrameRect(ns.frame());
-    drop_wheel::over_reported_panel(
-        mouse,
-        panel,
-        (
-            Point::new(content.origin.x, content.origin.y),
-            content.size.width,
-            content.size.height,
-        ),
+    let ptr = window.ns_window().ok()?;
+    let ns = unsafe { Retained::retain(ptr.cast::<NSWindow>()) }?;
+    (ns.isVisible() && !ns.isMiniaturized()).then_some(ns)
+}
+
+/// The window's content on screen: its bottom-left corner, width and height.
+fn content_box(window: &NSWindow) -> (Point, f64, f64) {
+    let content = window.contentRectForFrameRect(window.frame());
+    (
+        Point::new(content.origin.x, content.origin.y),
+        content.size.width,
+        content.size.height,
     )
 }
 
-fn screen_scale_and_primary_height(mouse: Point, fallback_height: f64) -> (f64, f64) {
-    let Some(mtm) = MainThreadMarker::new() else {
-        return (1.0, fallback_height);
+/// Whether a drop here lands on the open Shelf: inside its box, with nothing of another app in front of it.
+fn over_shelf_panel(app: &AppHandle, mouse: Point) -> bool {
+    let (Some(panel), Some(mtm)) = (shelf_panel(), MainThreadMarker::new()) else {
+        return false;
     };
-    let screens = NSScreen::screens(mtm);
-    let primary = screens.iter().next();
-    let primary_height = primary
-        .as_ref()
-        .map(|screen| screen.frame().size.height)
-        .unwrap_or(fallback_height);
-    let scale = screens
-        .iter()
-        .find(|screen| {
-            let frame = screen.frame();
-            mouse.x >= frame.origin.x
-                && mouse.x < frame.origin.x + frame.size.width
-                && mouse.y >= frame.origin.y
-                && mouse.y <= frame.origin.y + frame.size.height
-        })
-        .or(primary)
-        .map(|screen| screen.backingScaleFactor())
-        .filter(|value| value.is_finite() && *value > 0.0)
-        .unwrap_or(1.0);
-    (scale, primary_height)
+    let Some(window) = main_window(app) else {
+        return false;
+    };
+    drop_wheel::over_reported_panel(mouse, panel.on_screen(page_zoom()), content_box(&window))
+        && NSWindow::windowNumberAtPoint_belowWindowWithWindowNumber(
+            NSPoint::new(mouse.x, mouse.y),
+            0,
+            mtm,
+        ) == window.windowNumber()
+}
+
+/// A point on screen as the page counts it, from the top-left of the window's content; the page holds it to its own edges.
+fn content_point(app: &AppHandle, mouse: Point) -> Option<Point> {
+    let (corner, _, height) = content_box(&*main_window(app)?);
+    let zoom = page_zoom();
+    Some(Point::new(
+        (mouse.x - corner.x) / zoom,
+        (corner.y + height - mouse.y) / zoom,
+    ))
+}
+
+/// The scale of the display under the pointer and the height of the primary one, which the tray's rectangle is measured from.
+fn screen_scale_and_primary_height(mouse: Point) -> Option<(f64, f64)> {
+    let mtm = MainThreadMarker::new()?;
+    let primary = NSScreen::screens(mtm).iter().next()?;
+    let height = primary.frame().size.height;
+    let scale = screen_under(mouse, mtm)
+        .unwrap_or(primary)
+        .backingScaleFactor();
+    Some((scale, height))
 }
 
 fn tray_rect_contains(
@@ -1181,15 +1166,15 @@ fn tray_rect_contains(
     mouse.x >= x && mouse.x < x + width && mouse.y >= bottom && mouse.y < bottom + height
 }
 
-fn tray_contains(app: &AppHandle, mouse: Point, screen_max_y: f64) -> bool {
+fn tray_contains(app: &AppHandle, mouse: Point) -> bool {
     let Some(tray) = app.tray_by_id(TRAY_ID) else {
         return false;
     };
     let Ok(Some(rect)) = tray.rect() else {
         return false;
     };
-    let (scale_factor, primary_height) = screen_scale_and_primary_height(mouse, screen_max_y);
-    tray_rect_contains(mouse, rect, scale_factor, primary_height)
+    screen_scale_and_primary_height(mouse)
+        .is_some_and(|(scale, height)| tray_rect_contains(mouse, rect, scale, height))
 }
 
 fn drag_board() -> Option<Retained<NSPasteboard>> {
@@ -1213,7 +1198,9 @@ fn read_cargo() -> Cargo {
             }
         }
         let cargo = read_board_cargo(&board);
-        *cache = Some((change, cargo.clone()));
+        // The count moves on before what is dragged is written, sooner than many files are: an early look finds nothing, and
+        // kept for the whole drag it would mean no wheel.
+        *cache = cargo.has_content().then(|| (change, cargo.clone()));
         cargo
     })
 }
@@ -1300,15 +1287,7 @@ fn read_board_cargo(board: &NSPasteboard) -> Cargo {
 fn drop_point(view: &DropWheelView, sender: &ProtocolObject<dyn NSDraggingInfo>) -> Point {
     let location: NSPoint = unsafe { msg_send![sender, draggingLocation] };
     let local = view.convertPoint_fromView(location, None);
-    if slice_index(
-        Point::new(local.x, local.y),
-        Point::new(
-            view.bounds().size.width / 2.0,
-            view.bounds().size.height / 2.0,
-        ),
-    )
-    .is_some()
-    {
+    if view.sector(Point::new(local.x, local.y)).is_some() {
         return Point::new(local.x, local.y);
     }
     let mouse = NSEvent::mouseLocation();
@@ -1324,26 +1303,16 @@ fn drag_operation(
     view: &DropWheelView,
     sender: &ProtocolObject<dyn NSDraggingInfo>,
 ) -> NSDragOperation {
-    let point = drop_point(view, sender);
-    let bounds = view.bounds();
-    let center = Point::new(bounds.size.width / 2.0, bounds.size.height / 2.0);
-    let enabled = view.ivars().enabled.get();
-    match slice_index(point, center) {
-        Some(index) if enabled & (1 << index) != 0 => {
-            let slices = host()
-                .and_then(|host| host.session.lock().ok().map(|session| session.slices()))
-                .unwrap_or_else(|| drop_wheel::slices(false));
-            view.apply(&slices, Some(index));
-            NSDragOperation::Copy
-        }
-        _ => {
-            view.clear_hot();
-            NSDragOperation::empty()
-        }
+    let hot = view.sector(drop_point(view, sender));
+    view.set_hot(hot);
+    if hot.is_some() {
+        NSDragOperation::Copy
+    } else {
+        NSDragOperation::empty()
     }
 }
 
-fn is_dark() -> bool {
+pub(crate) fn is_dark() -> bool {
     match THEME.load(Ordering::SeqCst) {
         1 => return false,
         2 => return true,
@@ -1357,189 +1326,6 @@ fn is_dark() -> bool {
         .name()
         .to_string()
         .contains("Dark")
-}
-
-fn srgb(hex: u32, alpha: f64) -> Retained<NSColor> {
-    let r = ((hex >> 16) & 0xff) as f64 / 255.0;
-    let g = ((hex >> 8) & 0xff) as f64 / 255.0;
-    let b = (hex & 0xff) as f64 / 255.0;
-    NSColor::colorWithSRGBRed_green_blue_alpha(r, g, b, alpha)
-}
-
-fn tone_hex(action: WheelAction, dark: bool) -> u32 {
-    match (action, dark) {
-        (WheelAction::Shelf, false) => 0xA7803E,
-        (WheelAction::Shelf, true) => 0xC9A566,
-        (WheelAction::ToMarkdown, false) => 0x9270B1,
-        (WheelAction::ToMarkdown, true) => 0xBC9ADA,
-        (WheelAction::Summarize, false) => 0x647DB5,
-        (WheelAction::Summarize, true) => 0x91A8DC,
-        (WheelAction::Extract | WheelAction::Translate, false) => 0x5684AA,
-        (WheelAction::Extract | WheelAction::Translate, true) => 0x8AB2D5,
-    }
-}
-
-fn symbol_name(action: WheelAction) -> &'static str {
-    match action {
-        WheelAction::Shelf => "tray.and.arrow.down",
-        WheelAction::Summarize => "text.alignleft",
-        WheelAction::Extract => "curlybraces",
-        WheelAction::Translate => "globe",
-        WheelAction::ToMarkdown => "doc.richtext",
-    }
-}
-
-fn tile_path(index: usize, center: NSPoint) -> Retained<NSBezierPath> {
-    let (start, end) = arc_angles(index);
-    let arc = NSBezierPath::bezierPath();
-    arc.appendBezierPathWithArcWithCenter_radius_startAngle_endAngle_clockwise(
-        center,
-        mid_radius(),
-        start,
-        end,
-        true,
-    );
-    let stroked = unsafe {
-        CGPath::new_copy_by_stroking_path(
-            Some(&arc.CGPath()),
-            ptr::null(),
-            tile_thickness(),
-            CGLineCap::Round,
-            CGLineJoin::Round,
-            0.0,
-        )
-    };
-    match stroked {
-        Some(path) => NSBezierPath::bezierPathWithCGPath(&path),
-        None => arc,
-    }
-}
-
-fn draw_chrome(view: &DropWheelChromeView) {
-    let index = view.ivars().index.get();
-    let enabled = view.ivars().enabled.get();
-    let hot = view.ivars().hot.get() && enabled;
-    let dark = is_dark();
-    let paper = if dark { 0x19191B } else { 0xFCFCFB };
-    let hair = if dark { 0x2B2B2F } else { 0xE8E8E6 };
-    let text = if dark { 0xE9E9ED } else { 0x292A2E };
-    let muted = if dark { 0x96969F } else { 0x74757D };
-    let slices = drop_wheel::slices(true);
-    let action = slices[index].action;
-    let local_center = NSPoint::new(view.ivars().local_x.get(), view.ivars().local_y.get());
-    let bounds = view.bounds();
-    if bounds.size.width < 1.0 || bounds.size.height < 1.0 {
-        return;
-    }
-    if local_center.x == 0.0 && local_center.y == 0.0 {
-        return;
-    }
-    let path = tile_path(index, local_center);
-    srgb(paper, 0.96).setFill();
-    path.fill();
-    if hot {
-        srgb(tone_hex(action, dark), if dark { 0.18 } else { 0.10 }).setFill();
-        path.fill();
-    }
-    let stroke_hex = if hot { tone_hex(action, dark) } else { hair };
-    srgb(stroke_hex, if hot { 0.7 } else { 1.0 }).setStroke();
-    path.setLineWidth(if hot { 1.4 } else { 0.8 });
-    path.stroke();
-    let ink = if enabled {
-        srgb(text, 1.0)
-    } else {
-        srgb(muted, 0.5)
-    };
-    let glyph = if enabled {
-        srgb(tone_hex(action, dark), 1.0)
-    } else {
-        srgb(muted, 0.5)
-    };
-    let box_bounds = path.bounds();
-    let center = NSPoint::new(
-        box_bounds.origin.x + box_bounds.size.width / 2.0,
-        box_bounds.origin.y + box_bounds.size.height / 2.0,
-    );
-    draw_symbol(action, NSPoint::new(center.x, center.y + ICON_LIFT), &glyph);
-    let label = crate::native_language::wheel_label(action);
-    draw_label(
-        &label,
-        NSPoint::new(center.x, center.y - LABEL_DROP),
-        &ink,
-        LABEL_MAX_WIDTH,
-    );
-}
-
-fn draw_symbol(action: WheelAction, point: NSPoint, color: &NSColor) {
-    let name = NSString::from_str(symbol_name(action));
-    let Some(raw) = NSImage::imageWithSystemSymbolName_accessibilityDescription(&name, None) else {
-        return;
-    };
-    let sized = NSImageSymbolConfiguration::configurationWithPointSize_weight(16.0, unsafe {
-        NSFontWeightRegular
-    });
-    let tinted =
-        NSImageSymbolConfiguration::configurationWithPaletteColors(&NSArray::from_slice(&[color]));
-    let config = sized.configurationByApplyingConfiguration(&tinted);
-    let Some(image) = raw.imageWithSymbolConfiguration(&config) else {
-        return;
-    };
-    image.setTemplate(false);
-    let size = image.size();
-    let rect = NSRect::new(
-        NSPoint::new(point.x - size.width / 2.0, point.y - size.height / 2.0),
-        size,
-    );
-    unsafe {
-        image.drawInRect_fromRect_operation_fraction_respectFlipped_hints(
-            rect,
-            NSRect::ZERO,
-            NSCompositingOperation::SourceOver,
-            1.0,
-            true,
-            None,
-        );
-    }
-}
-
-fn draw_label(title: &str, point: NSPoint, color: &NSColor, width: f64) {
-    let paragraph = NSMutableParagraphStyle::new();
-    paragraph.setAlignment(NSTextAlignment::Center);
-    // A long petal label wraps onto a second line; DropAgent never truncates it.
-    paragraph.setLineBreakMode(NSLineBreakMode::ByWordWrapping);
-    let font = NSFont::systemFontOfSize_weight(10.5, unsafe { NSFontWeightMedium });
-    let font_ref: &AnyObject = font.as_ref();
-    let color_ref: &AnyObject = color.as_ref();
-    let paragraph_ref: &AnyObject = paragraph.as_ref();
-    let attributes = objc2_foundation::NSDictionary::<NSString, AnyObject>::from_slices(
-        &[
-            unsafe { NSFontAttributeName },
-            unsafe { NSForegroundColorAttributeName },
-            unsafe { NSParagraphStyleAttributeName },
-        ],
-        &[font_ref, color_ref, paragraph_ref],
-    );
-    let text = unsafe {
-        NSAttributedString::initWithString_attributes(
-            NSAttributedString::alloc(),
-            &NSString::from_str(title),
-            Some(&attributes),
-        )
-    };
-    let size = NSSize::new(width, 28.0);
-    let height = text
-        .boundingRectWithSize_options_context(
-            size,
-            NSStringDrawingOptions::UsesLineFragmentOrigin,
-            None,
-        )
-        .size
-        .height;
-    let rect = NSRect::new(
-        NSPoint::new(point.x - width / 2.0, point.y - height / 2.0),
-        NSSize::new(width, height.max(14.0)),
-    );
-    text.drawInRect(rect);
 }
 
 #[cfg(test)]

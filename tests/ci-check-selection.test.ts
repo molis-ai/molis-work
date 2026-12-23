@@ -109,6 +109,8 @@ test("CIP-05 shell and account-login checks follow their own inputs", () => {
   assert.equal(decide({ affected: change("plugins/native/todo/src/store.ts") }).shell.mode, "none");
   for (const file of [
     "horizontal/account/src/a.ts",
+    "horizontal/installer/src/a.ts",
+    "horizontal/connectors/src/a.ts",
     ".github/actions/setup-work/action.yml",
     "apps/local-host/src/a.ts",
     "apps/workbench/src/a.ts",
@@ -285,6 +287,8 @@ test("CIP-06 Full builds once and requests 14 shards together with worker caps a
   assert.ok(block.includes(`fail-fast: \${{ !${runsEveryFile} }}`));
   assert.ok(block.includes(`BAIL: \${{ !${runsEveryFile} && '--bail' || '' }}`));
   assert.ok(block.includes("STRATA_FLAGS: ${{ github.event_name == 'pull_request' && '--exclude-gate-meta --exclude-visual-audit' || '' }}"));
+  // Every full run, nightly included, leaves out the live-model evaluations (the person's decision of 2026-12-21).
+  assert.ok(block.includes("node scripts/run-tests.mjs --skip-macos-only --fail-on-all-skipped --exclude-live-model $STRATA_FLAGS --shard"));
 });
 
 test("TSA-06 complete Full requires the real Worker job and only a targeted rerun can omit it", () => {

@@ -3,12 +3,11 @@ import assert from "node:assert/strict";
 import { randomBytes, createHash } from "node:crypto";
 import { mkdtemp, readFile, rm, stat, mkdir, writeFile } from "node:fs/promises";
 import http, { type IncomingHttpHeaders, type Server } from "node:http";
-import net from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { createDesktopWebCore } from "@molis-ai/molis-work-app-desktop";
-import { accountSessionForHost, createMolisWorkLocalHost, type WebServerOptions } from "@molis-ai/molis-work-app-local-host";
+import { hostInstaller, accountSessionForHost, createMolisWorkLocalHost, type WebServerOptions } from "@molis-ai/molis-work-app-local-host";
 import type { AccountView, SessionView, UserView } from "@molis-ai/molis-work-contracts/services/account";
 import { createLazyFileSecretStore } from "@molis-ai/molis-work-storage";
 import m_account_billing_assert from 'node:assert/strict';
@@ -16,14 +15,14 @@ import { test as m_account_billing_test } from 'node:test';
 import { accountManagementActions, matchAccountManagementRoute } from '@molis-ai/molis-work-service-account';
 import m_installation_confirmation_assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { createServer } from "node:http";
 import { existsSync } from "node:fs";
 import { mkdtemp as m_installation_confirmation_mkdtemp, rm as m_installation_confirmation_rm } from "node:fs/promises";
 import { tmpdir as m_installation_confirmation_tmpdir } from "node:os";
 import { join as m_installation_confirmation_join } from "node:path";
 import m_installation_confirmation_test from "node:test";
-import { handleLocalRuntimeSettingsHttp, MolisWorkWebServiceManager, RuntimeIntegrationService, type SpaceWebSurface } from "@molis-ai/molis-work-app-local-host";
-import { accountRefreshFixture } from "./fixtures/account-refresh.js";
+import { handleLocalRuntimeSettingsHttp } from "@molis-ai/molis-work-app-local-host";
+import { accountRefreshFixture, fakeCore } from "./fixtures/account-refresh.js";
+import { reserveLoopbackPort } from "../scripts/account-test-port.mjs";
 
 interface Reply { status: number; headers: IncomingHttpHeaders; body: Record<string, unknown>; text: string }
 function request(origin: string, path: string, headers: Record<string, string> = {}, body?: string, method = "GET"): Promise<Reply> {
@@ -41,13 +40,6 @@ function request(origin: string, path: string, headers: Record<string, string> =
     outgoing.on("error", reject);
     outgoing.end(body);
   });
-}
-async function freePort(): Promise<number> {
-  const socket = net.createServer();
-  await new Promise<void>((resolve, reject) => { socket.once("error", reject); socket.listen(0, "127.0.0.1", resolve); });
-  const address = socket.address(); assert.ok(address && typeof address === "object");
-  await new Promise<void>((resolve, reject) => socket.close(error => error ? reject(error) : resolve()));
-  return address.port;
 }
 const closeWeb = (server: Server) => new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
 function deferred<T>() {
@@ -103,7 +95,8 @@ function assertAuthenticated(reply: Reply, account: Identity) {
 
 async function fixture(t: TestContext, configure: (origin: string) => WebServerOptions["account"] = () => ({ environment: undefined }),
   assertAccountCurrent?: WebServerOptions["assertAccountCurrent"], isNativeAccountRequest?: WebServerOptions["isNativeAccountRequest"]) {
-  const home = await mkdtemp(join(tmpdir(), "account-host-")), port = await freePort(), origin = `http://127.0.0.1:${port}`;
+  const home = await mkdtemp(join(tmpdir(), "account-host-")), reserved = await reserveLoopbackPort(), { origin } = reserved;
+  t.after(reserved.release);
   let host = createMolisWorkLocalHost({ homeDirectory: home, completeText: null });
   const control = randomBytes(32).toString("hex"), account = configure(origin);
   // Exercise the production HTTP core for an already selected synthetic Home.
@@ -118,7 +111,7 @@ async function fixture(t: TestContext, configure: (origin: string) => WebServerO
   const open = async () => {
     const server = factory({ homeDirectory: home, localHost: host, controlToken: control, account, assertAccountCurrent, isNativeAccountRequest });
     servers.push(server);
-    await new Promise<void>((resolve, reject) => { server.once("error", reject); server.listen(port, "127.0.0.1", resolve); });
+    await reserved.listen(server);
     return server;
   };
   const server = await open();
@@ -289,6 +282,56 @@ test("S-unified-account-session WUA-06: default encrypted Home storage restores 
   assert.ok(!cached.text.includes(account.tokens.accessToken)); assert.ok(!cached.text.includes(account.tokens.refreshToken));
   offline = false;
   assertAuthenticated(await f.account(), account);
+});
+
+for (const page of ["/api/account/session", "/api/account/login-methods"]) test(`S-unified-account-session a page closed while it waits for the sign-in to renew (${page}) leaves this computer signed in, and the old refresh token is spent once`, { timeout: 60_000 }, async t => {
+  const account = identity("closed-page"), entered = deferred<void>(), finish = deferred<void>(), spent: unknown[] = [];
+  account.tokens.accessExpiresAt = new Date(Date.now() + 20_000).toISOString(); // already due for renewal
+  const renewed = { ...account.tokens, accessToken: randomBytes(32).toString("base64url"), refreshToken: randomBytes(32).toString("base64url"), accessExpiresAt: new Date(Date.now() + 3_600_000).toISOString() };
+  t.after(() => finish.resolve());
+  const f = await fixture(t, origin => ({ environment: environment(origin), fetch: async (url, init) => {
+    const { pathname } = new URL(String(url));
+    if (pathname === "/api/v1/auth/token") {
+      spent.push(JSON.parse(String(init?.body)).refreshToken);
+      entered.resolve(); await finish.promise;
+      assert.equal(init?.signal?.aborted, false, "the exchange goes on without the page");
+      return Response.json({ requestId: "central-request", data: renewed });
+    }
+    return upstream(account, url);
+  } }));
+  await adopt(f.host, account);
+  const closing = http.request(new URL(page, f.origin), { agent: false, headers: f.headers });
+  closing.on("error", () => { /* The page is gone. */ });
+  const gone = new Promise<void>(resolve => closing.once("close", () => resolve()));
+  closing.end(); await entered.promise;
+  closing.destroy(); await gone;
+  await new Promise(resolve => setTimeout(resolve, 100)); // the Host hears that the page left
+  finish.resolve();
+  assertAuthenticated(await f.account(), account);
+  await f.restart();
+  assertAuthenticated(await f.account(), account);
+  assert.deepEqual(spent, [account.tokens.refreshToken]);
+});
+
+test("S-unified-account-session a page closed after its Home lost the account stops the renewal, and nothing is stored", { timeout: 60_000 }, async t => {
+  const account = identity("lost-home"), lease = new AbortController(), entered = deferred<AbortSignal>(), finish = deferred<void>();
+  account.tokens.accessExpiresAt = new Date(Date.now() + 20_000).toISOString();
+  t.after(() => finish.resolve());
+  const f = await fixture(t, origin => ({ environment: environment(origin), fetch: async (url, init) => {
+    if (new URL(String(url)).pathname !== "/api/v1/auth/token") return upstream(account, url);
+    assert.ok(init?.signal); entered.resolve(init.signal); await finish.promise;
+    return Response.json({ requestId: "central-request", data: account.tokens });
+  } }), () => lease.signal.throwIfAborted());
+  await adopt(f.host, account);
+  const closing = http.request(new URL("/api/account/session", f.origin), { agent: false, headers: f.headers });
+  closing.on("error", () => { /* The page is gone. */ });
+  closing.end();
+  const exchange = await entered.promise, vault = join(f.home, "security", "secrets.json"), before = await readFile(vault, "utf8");
+  const stopped = new Promise<void>(resolve => exchange.addEventListener("abort", () => resolve(), { once: true }));
+  lease.abort(); closing.destroy();
+  await stopped; finish.resolve();
+  await new Promise(resolve => setTimeout(resolve, 50));
+  assert.equal(await readFile(vault, "utf8"), before);
 });
 
 test("S-unified-account-session WUA-06: account writes require Host source, local token and one-time key; browser Tokens are refused", { timeout: 60_000 }, async t => {
@@ -477,6 +520,76 @@ test("S-unified-account-provider-callback T01-CALLBACK-02: only live native prov
   assert.equal(contacted, 6, "only the three create/start pairs reached Auth");
 });
 
+test("HR-P1-07: account-callback-http renders completion, failure, and cancellation for frozen ProductCallbackResult", { timeout: 60_000 }, async t => {
+  const transactions = "/api/account/auth/transactions";
+  let transactionId = "", state = "", txStatus = "PENDING", txNextStep = "START_PROVIDER";
+  const account = identity("callback");
+  const f = await fixture(t, origin => ({ environment: environment(origin), fetch: async (url, init) => {
+    const path = new URL(String(url)).pathname;
+    const requestId = randomBytes(16).toString("hex");
+    if (path === "/api/v1/auth/transactions") {
+      transactionId = randomBytes(16).toString("hex");
+      state = JSON.parse(String(init?.body)).state;
+      return Response.json({ requestId, data: { transactionId, status: "PENDING", nextStep: "START_PROVIDER", expiresAt: new Date(Date.now() + 600_000).toISOString() } });
+    }
+    if (path === `/api/v1/auth/transactions/${transactionId}/providers/google/start`) {
+      const browserStartUrl = `${environment(origin).authOrigin}/api/v1/auth/external/google/browser-start?ticket=${randomBytes(32).toString("hex")}`;
+      return Response.json({ requestId, data: { browserStartUrl } });
+    }
+    if (path === `/api/v1/auth/transactions/${transactionId}`) {
+      return Response.json({ requestId, data: { transactionId, status: txStatus, nextStep: txNextStep, expiresAt: new Date(Date.now() + 600_000).toISOString() } });
+    }
+    if (path === `/api/v1/auth/transactions/${transactionId}/complete`) {
+      return Response.json({ requestId, data: { kind: "LOGIN_CODE", code: randomBytes(16).toString("hex"), state, expiresAt: new Date(Date.now() + 600_000).toISOString() } });
+    }
+    if (path === "/api/v1/auth/token") {
+      return Response.json({ requestId, data: account.tokens });
+    }
+    return upstream(account, url);
+  } }));
+
+  async function startGoogle() {
+    txStatus = "PENDING"; txNextStep = "START_PROVIDER";
+    const created = await post(f.origin, transactions, writeHeaders(f.headers), { purpose: "LOGIN", method: "GOOGLE" });
+    assert.equal(created.status, 200);
+    const route = `${transactions}/${(created.body.data as { handle: string }).handle}`;
+    assert.equal((await post(f.origin, route + "/submit", writeHeaders(f.headers), { step: "START_PROVIDER" })).status, 200);
+  }
+  async function hitCallback(result: "VERIFIED" | "FAILED" | "CANCELLED") {
+    const query = new URLSearchParams({ transactionId, state, result });
+    return new Promise<{ status: number; text: string }>((resolve, reject) => {
+      const req = http.request(new URL(`/account/callback?${query}`, f.origin), {
+        method: "GET", agent: false, headers: { "sec-fetch-mode": "navigate", "sec-fetch-dest": "document" },
+      }, incoming => {
+        const chunks: Buffer[] = [];
+        incoming.on("data", chunk => chunks.push(Buffer.from(chunk)));
+        incoming.on("error", reject);
+        incoming.on("end", () => resolve({ status: incoming.statusCode ?? 0, text: Buffer.concat(chunks).toString("utf8") }));
+      });
+      req.on("error", reject);
+      req.end();
+    });
+  }
+
+  await startGoogle();
+  txStatus = "CANCELLED"; txNextStep = "NONE";
+  const failed = await hitCallback("FAILED");
+  assert.equal(failed.status, 200);
+  assert.match(failed.text, /验证失败/u);
+
+  await startGoogle();
+  txStatus = "CANCELLED"; txNextStep = "NONE";
+  const cancelled = await hitCallback("CANCELLED");
+  assert.equal(cancelled.status, 200);
+  assert.match(cancelled.text, /验证已取消/u);
+
+  await startGoogle();
+  txStatus = "VERIFIED"; txNextStep = "COMPLETE";
+  const verified = await hitCallback("VERIFIED");
+  assert.equal(verified.status, 200);
+  assert.match(verified.text, /验证完成/u);
+});
+
 // WORK-05 / WUA-17: a sensitive handle is bound to the original login epoch, not just to this Home.
 test("S-unified-account-sensitive-operations: sensitive account routes reject injected proofs, foreign entry and handles from an ended login", { timeout: 60_000 }, async t => {
   const account = identity("sensitive"); let created = 0;
@@ -629,8 +742,8 @@ for (const kind of ["runtime", "service"] as const) {
   m_installation_confirmation_test(`ASR ${kind} confirmation delayed before routing cannot borrow a later A login`, async t => {
     const area = await m_installation_confirmation_mkdtemp(m_installation_confirmation_join(m_installation_confirmation_tmpdir(), "installation-call-authority-"));
     const installation = m_installation_confirmation_join(area, "installation"), userHome = m_installation_confirmation_join(area, "user");
-    const runtime = new RuntimeIntegrationService({ homeDirectory: installation, userHomeDirectory: userHome, pathEnvironment: "" });
-    const service = new MolisWorkWebServiceManager({ homeDirectory: installation, userHomeDirectory: userHome, platform: "linux" });
+    const runtime = hostInstaller.runtimeIntegrations({ homeDirectory: installation, userHomeDirectory: userHome, pathEnvironment: "" });
+    const service = hostInstaller.webService({ homeDirectory: installation, userHomeDirectory: userHome, platform: "linux" });
     const plan = kind === "runtime" ? await runtime.prepare("codex", "connect") : await service.prepare("stop");
     const path = kind === "runtime" ? "/api/settings/runtimes/codex/confirm" : "/api/settings/web-service/confirm";
     const input = { plan_id: plan.plan_id, decision: "declined" as const };
@@ -641,7 +754,7 @@ for (const kind of ["runtime", "service"] as const) {
       m_installation_confirmation_assert.equal(typeof options.assertAccountCurrent, "function", "the real installation factory must supply this personal core's original lease");
       const current = options.assertAccountCurrent!;
       cores.push({ home, current });
-      return createServer((request, response) => {
+      return fakeCore((request, response) => {
         const held = request.url === path && holdNext;
         if (held) holdNext = false;
         let capturedRefusal: unknown;
@@ -657,7 +770,7 @@ for (const kind of ["runtime", "service"] as const) {
             response.end(JSON.stringify({ error: error instanceof Error ? error.message : "unexpected" }));
           }
         }).finally(() => { if (held) oldHandler.resolve({ error: capturedRefusal, status: response.statusCode }); });
-      }) as SpaceWebSurface;
+      });
     });
     t.after(async () => { release.resolve(); try { await f.close(); } finally { await m_installation_confirmation_rm(area, { recursive: true, force: true }); } });
     const first = await f.login("alice"); m_installation_confirmation_assert.equal(first.identity.userId, "alice"); m_installation_confirmation_assert.equal(first.ready, true);

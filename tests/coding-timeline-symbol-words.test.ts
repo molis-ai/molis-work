@@ -2,8 +2,11 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buildRoundMaterialsHtml, codingTimelineWords, createCodingPlugin } from "@molis-ai/molis-work-plugin-coding";
+import { createCodingPlugin } from "@molis-ai/molis-work-plugin-coding";
+import { buildRoundMaterialsHtml } from "../plugins/native/coding/dist/page/recovery-parts.js";
+import { codingTimelineWords } from "../plugins/native/coding/dist/page/timeline-words.js";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { createCodingExecutionReport } from "../plugins/native/coding/dist/report.js";
 import { pagePack, pageText, withPageText } from "./fixtures/page-text.js";
 
 test("A4-1: the scoped symbol tool reads as its own kind, never as the internal name", () => {
@@ -16,22 +19,86 @@ test("A4-1: the scoped symbol tool reads as its own kind, never as the internal 
   assert.ok(seen.includes("coding.call.find-symbol"), "the words come from the language files");
 });
 
-test("a full pool reads as the Home handling too much at once; the runtime's other size limits read as too much for one step, not as the turn's budget", () => {
+test("91-2: the timeline names the child and the execution report distinguishes canceled, failed and completed steps", () => {
+  for (const locale of ["zh", "en", "ja"] as const) withPageText(locale, ["coding"], () => {
+    const read = pageText(locale, "coding");
+    const child = codingTimelineWords(read).KIND.subagent!;
+    assert.equal(child.verb, read("coding.field.subtask"));
+    assert.equal(child.doing, read("coding.call.subagent.doing"));
+    assert.notEqual(child.verb, child.doing);
+    const activity = (["completed", "failed", "failed", "started", "unknown"] as const).map((state, i) => ({
+      call_id: String(i), name: "subagent", state, target: "role-" + i, summary: "", at: null, ...(i === 2 ? { error_code: "CANCELLED" } : {}),
+    }));
+    const report = createCodingExecutionReport({ session_id: "s1", runtime_id: "prologue", title: "Review", commands: [],
+      run: { ref: { session_id: "s1", run_id: "r1" }, phase: "completed", turns: [], activity, awaiting_input: [], command_outputs: [],
+        frozen: { role_id: "builder", execution: "operate", model_id: "fixture-model", prompts: [], skills: [],
+          mcp_tools: [], host_tools: [], text_materials: [], budget: null, directory: { canonical_path: "/work", realpath_verified: true } },
+        usage: { tokens: { input: 0, output: 0 }, unavailable_reason: "unreported" },
+        started_at: "2026-09-21T00:00:00Z", ended_at: "2026-09-21T00:01:00Z" } });
+    const labels = [read("coding.delegation-state.completed"), read("coding.timeline.failed"), read("coding.state.cancelled"),
+      read("coding.timeline.no-result"), read("coding.timeline.no-result")];
+    assert.equal(new Set(labels).size, 4);
+    for (const [index, word] of labels.entries()) assert.ok(report.body_markdown.includes(child.verb + " · role-" + index + " · " + word));
+  });
+});
+
+test("CUI-25: the execution report says the person declined a step, not that it failed", () => {
+  for (const locale of ["zh", "en", "ja"] as const) withPageText(locale, ["coding"], () => {
+    const read = pageText(locale, "coding"), activity = [{ ended_by: "person-declined" as const, error_code: "EFFECT_NOT_AUTHORIZED" }, { error_code: "FILE_NOT_FOUND" }]
+      .map((more, i) => ({ call_id: String(i), name: "write", state: "failed" as const, target: `f${i}.ts`, summary: "", at: null, ...more }));
+    const report = createCodingExecutionReport({ session_id: "s1", runtime_id: "prologue", title: "Review", commands: [],
+      run: { ref: { session_id: "s1", run_id: "r1" }, phase: "completed", turns: [], activity, awaiting_input: [], command_outputs: [],
+        frozen: { role_id: "builder", execution: "operate", model_id: "fixture-model", prompts: [], skills: [],
+          mcp_tools: [], host_tools: [], text_materials: [], budget: null, directory: { canonical_path: "/work", realpath_verified: true } },
+        usage: { tokens: { input: 0, output: 0 }, unavailable_reason: "unreported" },
+        started_at: "2026-09-21T00:00:00Z", ended_at: "2026-09-21T00:01:00Z" } });
+    assert.ok(report.body_markdown.includes("write · f0.ts · " + read("coding.timeline.declined")), locale);
+    assert.ok(report.body_markdown.includes("write · f1.ts · " + read("coding.report.doc.activity-failed")), locale);
+  });
+});
+
+test("L7: failure explanations read structured error_code and stop_category fields, never prose regexes", () => {
   const words = codingTimelineWords(key => key);
-  const failureOf = (message: string) => words.FAILURES.find(([pattern]) => pattern.test(message))?.[1];
+  assert.equal(words.explainFailure({ error_code: "RESOURCE_CAPACITY_FULL" })?.titleKey, "coding.failure.room");
+  assert.equal(words.explainFailure({ stop_category: "room-full" })?.titleKey, "coding.failure.room");
+  assert.equal(words.explainFailure({ error_code: "RESOURCE_LIMIT_EXCEEDED", stop_category: "model-error" })?.titleKey, "coding.failure.too-large");
+  assert.equal(words.explainFailure({ error_code: "AGENT_BUDGET_EXCEEDED", stop_category: "budget" })?.titleKey, "coding.failure.budget");
+  assert.equal(words.explainFailure({ error_code: "AGENT_BUDGET_EXCEEDED", stop_category: "turn-limit" })?.titleKey, "coding.failure.turns");
+  assert.equal(words.explainFailure({ error_code: "MODEL_NETWORK_FAILED", stop_category: "model-idle" })?.titleKey, "coding.failure.quiet");
+  // A model call the provider failed reads from the platform's reason (the same as a single call), whatever the runtime's code.
+  const reasons = [["unreachable", "network"], ["rate_limited", "rate-limit"], ["quota_exhausted", "quota"], ["provider_failed", "server"],
+    ["key_rejected", "denied"], ["permission_denied", "permission"], ["request_refused", "provider"], ["timed_out", "timeout"],
+    ["context_overflow", "context"], ["response_invalid", "response"], ["content_refused", "refused"], ["output_truncated", "truncated"]] as const;
+  for (const [model_failure, kind] of reasons) {
+    assert.equal(words.explainFailure({ error_code: "MODEL_HTTP_ERROR", stop_category: "model-failed", model_failure })?.titleKey, `coding.failure.${kind}`, model_failure);
+  }
+  assert.equal(words.explainFailure({ error_code: "MODEL_HTTP_ERROR", stop_category: "model-error" })?.titleKey, "coding.failure.provider");
+  assert.equal(words.explainFailure({ error_code: "CREDENTIAL_EXPIRED", stop_category: "model-error" })?.titleKey, "coding.failure.credential");
+  assert.equal(words.explainFailure({ error_code: "EFFECT_NOT_AUTHORIZED" })?.titleKey, "coding.failure.not-authorized");
+  assert.equal(words.explainFailure({ stop_category: "time-limit" })?.titleKey, "coding.failure.timeout");
+  assert.equal(words.explainFailure({ stop_category: "compaction-failed" })?.titleKey, "coding.failure.compaction");
+  // A runtime code alone never stands in for the provider's reason: without `model_failure` a model code explains nothing.
+  assert.equal(words.explainFailure({ error_code: "MODEL_RESPONSE_INVALID" }), null);
+  assert.equal(words.explainFailure({}), null, "absent structured fields produce no guessed explanation");
+  for (const locale of ["zh", "en", "ja"] as const) {
+    const read = pageText(locale, "coding");
+    assert.deepEqual(codingTimelineWords(read).explainFailure({ stop_category: "model-failed", model_failure: "request_refused" }), {
+      titleKey: "coding.failure.provider",
+      hintKey: "coding.failure.provider.hint",
+      title: read("coding.failure.provider"),
+      hint: read("coding.failure.provider.hint"),
+    });
+  }
+
   const full = "RESOURCE_CAPACITY_FULL: Publishing this resource would pass the total capacity limit.";
-  assert.equal(failureOf(full), "coding.failure.room");
   const restore = installTextForTest({ locale: "en", packs: [pagePack("coding", "en")] });
   try {
     assert.match(words.toolHint("RESOURCE_CAPACITY_FULL"), /handling too much at once/, "the tool call says why in words");
     assert.equal(words.toolHint(full), "", "ordinary output beginning with the same code is left as written");
   } finally { restore(); }
-  // The pool's earlier words under the earlier code no longer read as the pool being full.
   for (const other of ["RESOURCE_LIMIT_EXCEEDED: Publishing this resource would pass the total capacity limit.", "RESOURCE_LIMIT_EXCEEDED: A single resource may not exceed 1048576 bytes.", "RESOURCE_LIMIT_EXCEEDED: Only 64 staged resources may be open at once."]) {
-    assert.equal(failureOf(other), "coding.failure.too-large", other);
     assert.equal(words.toolHint(other), "", other);
   }
-  assert.equal(failureOf("AGENT_BUDGET_EXCEEDED: this turn used its allowance"), "coding.failure.budget", "the turn's own budget keeps its words");
 });
 
 

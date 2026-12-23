@@ -19,89 +19,125 @@ function fixture() {
   return { ...owner, db: storage.db, close() { storage.close(); owner.close(); } };
 }
 
-function task(db: SqliteDatabase, enabled = 1, jobId: string | null = "local-job") {
-  db.prepare(`INSERT INTO schedule_conversation_tasks
-    (task_id,title,instructions,hour,minute,notify_important,enabled,unread,job_id,last_run_at,last_error,created_at,updated_at)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
-    "task-1", "每日回顾", "检查今天的进展", 9, 30, 1, enabled, 1, jobId,
-    null, null, "2026-10-14T00:00:00.000Z", "2026-10-14T00:00:00.000Z",
-  );
-  db.prepare("INSERT INTO schedule_conversation_turns (turn_id,task_id,kind,text,important,created_at) VALUES (?,?,?,?,?,?)").run(
-    "turn-1", "task-1", "user", "检查今天的进展", 0, "2026-10-14T00:00:00.000Z",
-  );
+const REPEAT = JSON.stringify({ rule: { unit: "week", every: 1, weekdays: [1] }, start: "2026-10-12", time: "09:30", time_zone: null });
+function task(db: SqliteDatabase, enabled = 1, words = { title: "每周回顾", instructions: "检查这周的进展" }) {
+  db.prepare("INSERT INTO schedule_tasks (task_id,title,instructions,run_at,repeat,enabled,created_at,updated_at) VALUES (?,?,?,NULL,?,?,?,?)")
+    .run("task-1", words.title, words.instructions, REPEAT, enabled, "2026-10-14T00:00:00.000Z", "2026-10-14T00:00:00.000Z");
 }
+const count = (db: SqliteDatabase, table: string) => db.prepare<[], { n: number }>(`SELECT COUNT(*) AS n FROM ${table}`).get()?.n;
 
-test("Schedule task transfers without its run transcript, and no destination job is started", () => {
+test("a scheduled task travels with its rule, arrives turned off, and what its runs came to stays on each device", () => {
   const a = fixture(), b = fixture();
   try {
     task(a.db);
-    const why = "项目有新的截止时间";
-    a.db.prepare("INSERT INTO schedule_conversation_turns (turn_id,task_id,kind,text,important,why,created_at) VALUES (?,?,?,?,?,?,?)")
-      .run("reported-turn", "task-1", "assistant", "请检查新排期。", 1, why, "2026-10-15T00:00:00.000Z");
+    a.db.prepare("INSERT INTO schedule_runs (timer_id,due_at,state,work_id,started_at) VALUES ('task-1','2026-10-12T01:30:00.000Z','opened','work-1','2026-10-12T01:30:00.000Z')").run();
     const mutation = a.replica.next();
     assert.ok(mutation);
     assert.equal(mutation.key, key);
     b.replica.receive({ ...mutation, revision: 1 });
-    const row = b.db.prepare("SELECT enabled,job_id,title FROM schedule_conversation_tasks WHERE task_id=?").get("task-1") as {
-      enabled: number; job_id: string | null; title: string;
-    };
-    assert.deepEqual({ ...row }, { enabled: 0, job_id: null, title: "每日回顾" });
-    assert.deepEqual(Object.keys(mutation.value as object).sort(), ["format", "project", "spaceId", "task"], "schedule_conversation_turns never leaves the device");
-    assert.equal(b.db.prepare<[], { n: number }>("SELECT COUNT(*) AS n FROM schedule_conversation_turns").get()?.n, 0);
+    assert.deepEqual({ ...b.db.prepare("SELECT enabled,title,run_at,repeat FROM schedule_tasks WHERE task_id=?").get("task-1") as object }, { enabled: 0, title: "每周回顾", run_at: null, repeat: REPEAT },
+      "two computers would do it twice: which one does is the person's to say");
+    assert.deepEqual([Object.keys(mutation.value as object).sort(), count(b.db, "schedule_runs")], [["format", "project", "spaceId", "task"], 0]);
     assert.equal(b.replica.next(), null, "remote restore does not echo");
     a.replica.receive({ ...mutation, revision: 1 });
-    assert.equal(a.replica.next(), null);
-    assert.equal(a.db.prepare<[], { enabled: number; job_id: string | null }>("SELECT enabled,job_id FROM schedule_conversation_tasks").get()?.job_id, "local-job");
-    assert.equal(a.db.prepare<[], { n: number }>("SELECT COUNT(*) AS n FROM schedule_conversation_turns").get()?.n, 2, "receiving never drops the local transcript");
-    a.db.prepare("INSERT INTO schedule_conversation_turns (turn_id,task_id,kind,text,important,created_at) VALUES (?,?,?,?,?,?)").run("turn-2", "task-1", "assistant", "完成", 0, "2026-10-14T00:01:00.000Z");
-    assert.equal(a.replica.next(), null, "a new transcript turn is not an outbound change");
+    assert.deepEqual([a.replica.next(), count(a.db, "schedule_runs")], [null, 1]);
+    a.db.prepare("UPDATE schedule_runs SET state='failed'").run();
+    assert.equal(a.replica.next(), null, "a run is not an outbound change");
   } finally { a.close(); b.close(); }
 });
 
-test("malformed payload cannot replace a task, and an active local task cannot be overwritten", () => {
+test("a rule this device cannot wait for is refused, and a task that is on here is never changed under it", () => {
   const a = fixture(), b = fixture();
   try {
     task(a.db);
     const mutation = a.replica.next();
     assert.ok(mutation);
-    const bad = structuredClone(mutation.value) as { task: { hour: number } };
-    bad.task.hour = 99;
-    b.replica.receive({ ...mutation, value: bad, revision: 1 });
-    assert.equal(b.replica.conflicts().length, 1);
-    assert.equal(b.db.prepare<[], { n: number }>("SELECT COUNT(*) AS n FROM schedule_conversation_tasks").get()?.n, 0);
-    assert.throws(() => b.replica.resolve(key, "remote"), { code: "schedule.sync_invalid" });
-
-    const c = fixture();
-    try {
-      task(c.db);
-      c.replica.receive({ ...mutation, revision: 1 });
-      assert.equal(c.replica.conflicts().length, 1);
-      assert.equal(c.db.prepare<[], { enabled: number }>("SELECT enabled FROM schedule_conversation_tasks").get()?.enabled, 1);
-    } finally { c.close(); }
+    const words = mutation.value as { task: { repeat: string; run_at: string | null } };
+    for (const [name, bad] of Object.entries({
+      "not a rule": { repeat: "weekly" }, "no weekday": { repeat: REPEAT.replace("[1]", "[]") }, "no such hour": { repeat: REPEAT.replace("09:30", "25:30") },
+      "no such zone": { repeat: REPEAT.replace('"time_zone":null', '"time_zone":"Mars/Base"') }, "both a time and a rule": { run_at: "2026-10-14T00:00:00.000Z" }, "neither": { repeat: null },
+    })) {
+      const c = fixture();
+      try {
+        c.replica.receive({ ...mutation, value: { ...words, task: { ...words.task, ...bad } }, revision: 1 });
+        assert.deepEqual([c.replica.conflicts().length, count(c.db, "schedule_tasks")], [1, 0], name);
+        assert.throws(() => c.replica.resolve(key, "remote"), { code: "schedule.sync_invalid" });
+      } finally { c.close(); }
+    }
+    task(b.db);
+    b.replica.receive({ ...mutation, revision: 1 });
+    assert.deepEqual([b.replica.conflicts().length, b.db.prepare<[], { enabled: number }>("SELECT enabled FROM schedule_tasks").get()?.enabled], [1, 1]);
   } finally { a.close(); b.close(); }
 });
 
-test("F-plugins-rest-01: Schedule sync counts Unicode code points and a long local transcript neither travels nor limits the task", () => {
+test("F-plugins-rest-01: a long title and long words travel whole", () => {
   const a = fixture(), b = fixture();
   try {
-    const title = "😀".repeat(80), instructions = "😀".repeat(4_500);
-    a.db.prepare(`INSERT INTO schedule_conversation_tasks
-      (task_id,title,instructions,hour,minute,notify_important,enabled,unread,job_id,last_run_at,last_error,created_at,updated_at)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
-      "task-1", title, instructions, 9, 30, 1, 0, 0, null,
-      null, null, "2026-10-14T00:00:00.000Z", "2026-10-14T00:00:00.000Z",
-    );
-    const insertTurn = a.db.prepare("INSERT INTO schedule_conversation_turns (turn_id,task_id,kind,text,important,created_at) VALUES (?,?,?,?,?,?)");
-    for (let i = 0; i < 1_005; i++) {
-      insertTurn.run(`turn-${i}`, "task-1", i % 2 === 0 ? "user" : "assistant", i === 0 ? "长".repeat(100_050) : `轮次 ${i}`, 0, "2026-10-14T00:00:00.000Z");
-    }
+    const words = { title: "😀".repeat(80), instructions: "😀".repeat(4_500) };
+    task(a.db, 0, words);
     const mutation = a.replica.next();
     assert.ok(mutation);
     b.replica.receive({ ...mutation, revision: 1 });
-    assert.equal(b.replica.conflicts().length, 0);
-    const row = b.db.prepare("SELECT title,instructions FROM schedule_conversation_tasks WHERE task_id=?").get("task-1") as { title: string; instructions: string };
-    assert.equal(row.title, title);
-    assert.equal(row.instructions, instructions);
-    assert.equal(b.db.prepare<[], { n: number }>("SELECT COUNT(*) AS n FROM schedule_conversation_turns WHERE task_id='task-1'").get()?.n, 0);
+    assert.deepEqual([b.replica.conflicts(), { ...b.db.prepare("SELECT title,instructions FROM schedule_tasks").get() as object }], [[], words]);
+  } finally { a.close(); b.close(); }
+});
+
+test("Decision 105: Schedule keeps unknown extra fields across round-trip, local edits, held conflicts and deletion", () => {
+  const a = fixture(), b = fixture();
+  try {
+    task(a.db, 0);
+    const first = a.replica.next();
+    assert.ok(first);
+    const wire = (value: unknown) => JSON.parse(JSON.stringify(value)) as {
+      format: number; spaceId: string; project: Record<string, unknown>; task: Record<string, unknown>;
+    } & Record<string, unknown>;
+    const injected = wire(first.value);
+    const raw = JSON.stringify(injected.task).slice(1);
+    const withUnknown = JSON.parse(
+      JSON.stringify({ envelope_note: "newer", ...injected, project: { ...injected.project, project_badge: "v2" }, task: "@" })
+        .replace('"task":"@"', `"task":{"future_flag":true,"__proto__":{"polluted":true},${raw}`),
+    ) as typeof injected;
+
+    a.replica.receive({ ...first, revision: 1 });
+    b.replica.receive({ ...first, value: withUnknown, revision: 1 });
+    assert.deepEqual(b.replica.conflicts(), []);
+    assert.equal(({} as Record<string, unknown>).polluted, undefined, "__proto__ stays data, never a prototype");
+    const columns = (b.db.prepare("PRAGMA table_info(schedule_tasks)").all() as { name: string }[]).map(c => c.name);
+    assert.ok(!columns.includes("future_flag") && !columns.includes("__proto__"));
+
+    b.db.prepare("UPDATE schedule_tasks SET title=? WHERE task_id=?").run("本机修改", "task-1");
+    const up = b.replica.next();
+    assert.ok(up);
+    const sent = wire(up.value);
+    assert.equal(sent.task.title, "本机修改");
+    assert.equal(sent.envelope_note, "newer");
+    assert.equal(sent.project.project_badge, "v2");
+    assert.equal(sent.task.future_flag, true);
+    assert.deepEqual(Object.getOwnPropertyDescriptor(sent.task, "__proto__")?.value, { polluted: true });
+
+    // Acknowledge B's outbound edit before testing remote deletion on B.
+    b.replica.acknowledge(up.key, up.operationId, 2);
+
+    // Held conflict keeps unknown fields via readReceived and applies them when remote wins.
+    const conflictRemote = wire(up.value);
+    conflictRemote.task.title = "远端修订";
+    conflictRemote.task.future_flag = "from-conflict";
+    a.db.prepare("UPDATE schedule_tasks SET title=? WHERE task_id=?").run("A 本地", "task-1");
+    a.replica.receive({ ...up, operationId: "conflict-op", revision: 2, value: conflictRemote });
+    assert.equal(a.replica.counts().conflicts, 1);
+    a.replica.resolve(key, "remote");
+    a.db.prepare("UPDATE schedule_tasks SET title=? WHERE task_id=?").run("A 再改", "task-1");
+    const afterResolve = a.replica.next();
+    assert.ok(afterResolve);
+    const afterWire = wire(afterResolve.value);
+    assert.equal(afterWire.task.title, "A 再改");
+    assert.equal(afterWire.task.future_flag, "from-conflict");
+    assert.equal(afterWire.envelope_note, "newer");
+
+    // Remote deletion clears kept extras.
+    const extrasTable = (b.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name LIKE '%_replica_extras'").get() as { name: string }).name;
+    assert.equal((b.db.prepare(`SELECT COUNT(*) AS n FROM ${extrasTable}`).get() as { n: number }).n, 1);
+    b.replica.receive({ ...afterResolve, operationId: "delete-op", revision: 3, value: null });
+    assert.equal((b.db.prepare(`SELECT COUNT(*) AS n FROM ${extrasTable}`).get() as { n: number }).n, 0);
   } finally { a.close(); b.close(); }
 });

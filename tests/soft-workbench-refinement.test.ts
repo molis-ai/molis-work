@@ -9,8 +9,8 @@ import {
   renderMolisWorkPluginBaseStylesheet,
   renderMolisWorkSettingsStylesheet,
   renderMolisWorkWorkbenchStylesheet,
-} from "../apps/workbench/src/page-assets.js";
-import { pluginFrameServedStylesheet } from "../apps/workbench/src/plugin-workbench.js";
+} from "../apps/workbench/dist/page-assets.js";
+import { releasePage } from "./fixtures/release-pages.js";
 
 // Soft Workbench visual refinement (specs/archive/soft-workbench-rollout/spec.md → 精修): guards for the fixed scales.
 
@@ -62,7 +62,10 @@ test("motion uses four durations and two curves", () => {
 // here. The browser probe (board-appearance) measures what is on the page; this reads every rule, shown or not, so a hidden menu,
 // a moment that has to be triggered (a bump, a celebration) and a plugin frame's sheet are held to the same list.
 const SPRUNG_SMALL = [/ svg$/, />svg$/, /\.mw-check$/, /\.mw-radio$/, /\.mw-radio:checked::after$/, /\.mw-switch__track::after$/, /\.mw-choice__check$/,
-  /\.mw-ix-option__check$/, /\.mw-alert__mark$/, /\.assistant-head \.dock-window-action$/, /:is\(\.goal-canvas-tools, ?\.goal-frame-tools\) button$/];
+  /\.mw-ix-option__check$/, /\.mw-alert__mark$/, /\.assistant-head \.dock-window-action$/, /:is\(\.goal-canvas-tools, ?\.goal-frame-tools\) button$/,
+  // A spatial transfer's place catching it (128-1): craft-finish's catchAt puts the attribute only on a place no larger than 32px
+  // or on the glyph of a control a little larger, never on anything bigger (tests/spatial-transfer-board.e2e.test.ts).
+  /^\[data-craft-catch\]$/];
 test("POLISH-35 the spring curve is only on the named small parts", () => {
   let seen = 0;
   for (const [name, css] of [...sheets(), ["plugin-base", renderMolisWorkPluginBaseStylesheet()] as const]) {
@@ -88,7 +91,7 @@ const NATURAL_HEIGHT_ROWS = [/\.mw-collapsible::details-content$/,
 test("motion never animates layout properties", () => {
   const layout = /^(?:width|height|min-width|max-width|min-height|max-height|margin(?:-[a-z]+)?|padding(?:-[a-z]+)?|top|left|right|bottom|inset|gap|grid-template-(?:columns|rows)|flex-basis|font-size|letter-spacing|border-width)$/;
   const folds = new Set<RegExp>();
-  const codingCss = pluginFrameServedStylesheet(builtinPluginUuid("coding"));
+  const codingCss = releasePage(builtinPluginUuid("coding")).style;
   assert.ok(codingCss, "Coding plugin stylesheet is served");
   for (const [name, css] of [...sheets(), ["coding", codingCss] as const]) {
     for (const match of css.matchAll(/([^{};]*)\{[^{}]*?(?<![\w-])transition(?:-property)?\s*:\s*([^;}]+)/g)) {
@@ -104,31 +107,52 @@ test("motion never animates layout properties", () => {
   assert.deepEqual(NATURAL_HEIGHT_ROWS.filter(row => !folds.has(row)), [], "every named fold is found, so no exception is dead");
 });
 
-// The other expected change (VUX-14): `filter` moves only in the fresh-text reveal, a 2 px blur on a piece of newly written
-// text; no other keyframes, transition or element blurs, and the reveal is the only user of its duration and curve.
-test("filter animates only in the fresh-text reveal", () => {
+// VUX-14: the glass fades as a layer. Its blur stays fixed, including when opening is reversed.
+// Only newly written text and the staggered directory rows can animate a blur.
+test("the floating directory fades one glass layer and only fresh text and directory rows animate blur", () => {
+  let lines = 0;
   for (const [name, css] of sheets()) {
+    const glass = [...css.matchAll(/([^{};]*)\{[^{}]*?(?<![\w-])backdrop-filter\s*:\s*([^;}]+)/g)]
+      .filter(([, selector]) => selector!.includes("[data-directory-dismiss]") && selector!.includes(".assistant-directory-dismiss"));
+    assert.equal(glass.length, name === "settings" ? 0 : 1, name + ": one shared glass layer on frames with a directory");
+    for (const rule of glass) assert.match(rule[2]!, /\bblur\([1-9]\d*px\)/, name);
     const frames = [...css.matchAll(/@keyframes\s+([\w-]+)\s*\{((?:[^{}]*\{[^{}]*\})*)[^{}]*\}/g)];
-    for (const [, frame, body] of frames) if (/(?<![\w-])filter\s*:/.test(body!)) assert.equal(frame, "mw-fresh", `${name}: @keyframes ${frame} blurs`);
+    for (const [, frame, body] of frames) {
+      if (!/(?<![\w-])(?:-webkit-)?(?:backdrop-)?filter\s*:/.test(body!)) continue;
+      if (name === "workbench" && frame === "directory-line") { lines += 1; continue; }
+      assert.equal(frame, "mw-fresh", `${name}: @keyframes ${frame} blurs`);
+    }
     assert.match(css, /@keyframes mw-fresh\{from\{opacity:0;filter:blur\(2px\)\}\}/, `${name}: the reveal starts from 2 px and ends on the text as it is`);
     for (const match of css.matchAll(/([^{};]*)\{[^{}]*?(?<![\w-])transition(?:-property)?\s*:\s*([^;}]+)/g)) {
-      assert.doesNotMatch(match[2]!, /(?<![\w-])(?:filter|backdrop-filter|all)(?![\w-])/, `${name}: ${match[1]!.trim().slice(-100)} → ${match[2]}`);
+      assert.doesNotMatch(match[2]!, /(?<![\w-])(?:(?:-webkit-)?(?:backdrop-)?filter|all)(?![\w-])/, `${name}: ${match[1]!.trim().slice(-100)} → ${match[2]}`);
     }
     for (const match of css.matchAll(/([^{};]*)\{[^{}]*?(?<![\w-])animation(?:-name)?\s*:\s*[^;}]*(?<![\w-])mw-fresh(?![\w-])/g)) assert.equal(match[1]!.trim(), ".mw-fresh", `${name}: only .mw-fresh plays the reveal`);
     for (const match of css.matchAll(/([^{};]*)\{[^{}]*var\(--(?:dur|ease)-reveal\)/g)) assert.equal(match[1]!.trim(), ".mw-fresh", `${name}: the reveal tokens belong to the reveal`);
     assert.match(css, /@media \(prefers-reduced-motion:reduce\)\{\.mw-fresh\{animation:none\}\}/, `${name}: reduced motion shows fresh text at once`);
   }
+  assert.equal(lines, 1, "only the workbench directory rows animate their blur alongside fresh text");
 });
 
 // VUX-27: an edge that fades is the one shared overflow fade, shown only where there is more; no surface keeps a fixed
 // gradient mask of its own (Workflows' chain had one, faded even when the chain fit). An icon drawn as a mask is not a fade.
+// The guard's expected change (decisions 104 ② and 110 ⑤): what stands on the window's one ground goes out just above the bar, and
+// what scrolls in a card of the right column over the padding at its foot. Three rules of the frame, and no other.
+const FRAME = String.raw`^html body\.immersive-workbench:not\(\.arrival-page\) `;
+const FOOT_FADE = [
+  String.raw`\.immersive-workspace\[data-workspace\]>\.immersive-plugin-stage :is\(\.tab-pane-body,\.tab-workspace-exclusive\)>\*$`,
+  String.raw`\.workbench-directory>\*$`,
+  String.raw`\.mw-side-column>\.mw-side-block>\.mw-side-block__body:not\(:has\(textarea,\[contenteditable\],iframe\)\)$`,
+].map(rule => new RegExp(FRAME + rule));
 test("a gradient mask is only the shared overflow fade", () => {
+  let feet = 0;
   for (const [name, css] of sheets()) {
     for (const match of css.matchAll(/([^{};]*)\{[^{}]*?(?<![\w-])(?:-webkit-)?mask(?:-image)?\s*:\s*([^;}]+)/g)) {
       if (!/gradient\(/.test(match[2]!)) continue;
+      if (name === "workbench" && FOOT_FADE.some(rule => rule.test(match[1]!.trim()))) { feet += 1; continue; }
       assert.match(match[1]!.trim(), /^\[data-overflow-fade\]\[data-more\]$/, `${name}: ${match[1]!.trim().slice(-100)} masks with a gradient of its own`);
     }
   }
+  assert.equal(feet, 3, "the page, the directory and a card's own scroller, and nothing else");
 });
 
 // specs/visual-ui-experience §composer-mentions (VUX-16): one intrinsic sizing. A field that grows with what is written
@@ -138,7 +162,7 @@ test("a field grows only through the shared intrinsic sizing", () => {
     for (const match of css.matchAll(/([^{};]*)\{[^{}]*?field-sizing\s*:\s*content/g)) assert.equal(match[1]!.trim(), ":where(textarea[data-fit])", `${name}: ${match[1]!.trim().slice(-100)} sizes a field of its own`);
   }
   const roots = ["apps", "packages", "plugins/native"].flatMap(top => readdirSync(top, { withFileTypes: true }).filter(entry => entry.isDirectory()).map(entry => join(top, entry.name, "src"))).concat(join("horizontal", "plugin-studio", "src"));
-  const own = new Set([join("packages", "design-system", "src", "field-fit.ts"), join("packages", "design-system", "src", "browser", "field-fit.ts")]);
+  const own = new Set([join("packages", "design-system", "src", "micro-rules.ts"), join("packages", "design-system", "src", "browser", "field-fit.ts")]);
   for (const root of roots) {
     let files: string[];
     try { files = readdirSync(root, { recursive: true, encoding: "utf8" }); } catch { continue; }

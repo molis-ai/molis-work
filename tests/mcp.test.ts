@@ -155,7 +155,7 @@ it("a management call that names no database fails instead of using a path under
       for (const named of [{}, { database_path: "" }, { database_path: "  " }, { database_path: 5 }]) {
         await assert.rejects(
           () => management.callTool("molis_work_v1_review_request", { project_id: "no-default", request_id: "r", ...named }),
-          (error: unknown) => error instanceof ActionError && error.code === "mcp.path_required",
+          (error: unknown) => error instanceof ActionError && error.code === "mcp.path_required" && error.text_key === "common.error.invalid",
           JSON.stringify(named),
         );
       }
@@ -165,8 +165,9 @@ it("a management call that names no database fails instead of using a path under
       process.env.MOLIS_WORK_DATABASE = named;
       await assert.rejects(
         () => management.callTool("molis_work_v1_review_decide", { project_id: "no-default" }),
-        (error: unknown) => error instanceof ActionError && error.code === "mcp.not_found" && error.message.includes(named),
+        (error: unknown) => error instanceof ActionError && error.code === "mcp.not_found" && error.text_key === "workbench.mcp-access.project-gone",
       );
+      assert.equal(fs.existsSync(named), false, "the named path was not created");
       assert.deepEqual(fs.readdirSync(directory), []);
     } finally {
       process.chdir(previousCwd);
@@ -179,19 +180,19 @@ it("a management call that names no database fails instead of using a path under
 it("a management call takes its database from database_path before MOLIS_WORK_DATABASE", async () => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), "molis-work-mcp-argument-over-environment-"));
     const previousDatabase = process.env.MOLIS_WORK_DATABASE;
-    const fromEnvironment = path.join(directory, "from-environment.db");
     const fromArgument = path.join(directory, "from-argument.db");
-    process.env.MOLIS_WORK_DATABASE = fromEnvironment;
     const host = new MolisWorkLocalHost({ homeDirectory: directory, completeText: null });
     const management = new MolisWorkServer("management", null, null, host);
     try {
-      // Neither exists and no management tool creates one (44B): the refusal names the argument's path, not the environment's.
+      // The environment variable names a database that exists; the argument names one that does not and no management tool creates one (44B).
+      // The refusal is the missing argument path's: had the environment's database been used, the call would have found it.
+      const project = await host.configurePersonalPlanning(directory, withMolisWorkProjectCatalog)({ homeDirectory: directory }, catalog => catalog.createProject({ display_name: "环境里的库", actor_id: "user" }));
+      process.env.MOLIS_WORK_DATABASE = project.database_path;
       await assert.rejects(
         () => management.callTool("molis_work_v1_review_request", { database_path: fromArgument, project_id: "project/argument-first", request_id: "r" }),
-        (error: unknown) => error instanceof ActionError && error.code === "mcp.not_found" && error.message.includes(fromArgument) && !error.message.includes(fromEnvironment),
+        (error: unknown) => error instanceof ActionError && error.code === "mcp.not_found" && error.text_key === "workbench.mcp-access.project-gone",
       );
       assert.equal(fs.existsSync(fromArgument), false, "nothing was created at the named path");
-      assert.equal(fs.existsSync(fromEnvironment), false, "the environment variable's path was left alone");
     } finally {
       if (previousDatabase === undefined) delete process.env.MOLIS_WORK_DATABASE; else process.env.MOLIS_WORK_DATABASE = previousDatabase;
       await management.close();
@@ -218,8 +219,9 @@ it("a management call that names no project_id runs as database:<path>, and a la
       await assert.rejects(() => management.callTool("molis_work_v1_review_decide", { database_path: project.database_path }),
         { code: "actions.scope_mismatch" });
       await assert.rejects(() => management.callTool("molis_work_v1_review_decide", { database_path: project.database_path, project_id: project.project_id }),
-        (error: unknown) => (error as { code?: string }).code === "host.project_identity_conflict"
-          && (error as Error).message.includes(`database:${path.resolve(project.database_path)}`));
+        (error: unknown) => error instanceof ActionError && error.code === "host.project_identity_conflict" && error.text_key === "common.error.invalid"
+          // The other raise site of this code is "Project already bound to another storage location": this one is the same storage key under another project.
+          && error.message.includes("Storage key maps to different projects"));
       assert.deepEqual(facts(), before, "both refusals preserve the original project facts");
       assert.deepEqual(host.callLog!.recent(), [], "project pre-open and scope/identity refusal invoke no action or typed business capability");
     } finally {
@@ -288,7 +290,7 @@ it("serves empty resource and resource-template lists for clients that enumerate
 async function runtimeCatalogFixture(homeDirectory: string) {
   let withCatalog = withMolisWorkProjectCatalog;
   const availability = projectActionAvailability((options, run) => withCatalog(options, run), homeDirectory);
-  const localHost = new MolisWorkLocalHost({ homeDirectory, actionAvailability: availability, sceneAvailability: availability,
+  const localHost = new MolisWorkLocalHost({ homeDirectory, actionAvailability: availability, 
     workspacesFor: projectId => withCatalog({ homeDirectory }, catalog => catalog.listWorkspaceDirectory(projectId)) });
   const access = localHost.ensureWebCatalog(homeDirectory, openMolisWorkProjectCatalog);
   withCatalog = localHost.configurePersonalPlanning(homeDirectory, access.withCatalog);
@@ -347,6 +349,9 @@ it("lets the current Runtime list, unbind, and separately confirm project deleti
       ].sort());
       assert.ok(listedPayload.projects.every((project) => project.database_path === undefined));
 
+      await assert.rejects(runtime.callTool("molis_work_v1_context_bind", { project_id: ` ${removable.project_id}` }),
+        { code: "actions.input_invalid", text_key: "common.error.invalid" });
+      assert.equal(readConnection(), null);
       const bound = await call(runtime, "molis_work_v1_context_bind", {
         project_id: removable.project_id,
       });
@@ -377,7 +382,9 @@ it("lets the current Runtime list, unbind, and separately confirm project deleti
         idempotency_key: "mcp-delete-current-project",
       });
       assert.equal(deniedDelete.result.isError, true);
-      assert.match(deniedDelete.result.content[0]?.text ?? "", /单独明确确认/);
+      const refusal = JSON.parse(deniedDelete.result.content[0]?.text ?? "{}");
+      assert.equal(refusal.code, "catalog.delete_confirmation_required");
+      assert.equal(refusal.text_key, "workbench.project-settings.error.confirm-deletion");
       assert.equal(fs.existsSync(removable.database_path), true);
 
       // SSC-23: MCP has no dialog to ask, so the files in the project's default output directory stay, even when the request asks to delete them.
@@ -452,7 +459,7 @@ it("SRB-16 context_unbind reports a directory relation the person made as kept a
       const project = await catalog.createProject({ display_name: "目录来源", actor_id: "user" });
       catalog.addWorkspaceProject({ canonical_path: own, project_id: project.project_id, actor_id: LOCAL_PERSON_ACTOR_ID });
       const inOwn = runtimeIn(own, "own-entry"), inBrought = runtimeIn(brought, "brought-entry");
-      const arguments_ = { binding_scope: "workspace", project_id: project.project_id };
+      const arguments_ = { binding_scope: "workspace_default", project_id: project.project_id };
       assert.equal((await call(inOwn, "molis_work_v1_context_bind", { project_id: project.project_id })).result.isError, false);
       assert.equal((await call(inBrought, "molis_work_v1_context_bind", { project_id: project.project_id })).result.isError, false);
       assert.deepEqual(person(project.project_id).sort(), [["person-workspace", [project.project_id]], ["tool-workspace", []]]);

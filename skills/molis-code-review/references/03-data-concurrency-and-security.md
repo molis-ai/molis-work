@@ -9,9 +9,9 @@
 | 主链 | 全仓唯一合法路径 | 重点排查的违规旁路 |
 | --- | --- | --- |
 | **1. 权限链** | `UnifiedPermissionService`（`horizontal/permissions`：`check` / `holdsService` / `recordGrant` / `onRevoked` / `revocationSignal`） | 见下节「全量权限 100% 过 UPS 专项深审」七大破窗点 |
-| **2. 插件链** | `PartitionPluginHost` + 按 `local_access` 分档 `ExtensionHost`（至多 4 进程，`A9`）+ 分区独立 WAL 库 + 懒加载 `srcdoc` iframe | 内置插件同进程特权、共用 `molis-work.db` 遗留表、非懒加载隐藏 iframe 或 `KEPT_PANE_FRAMES` 回收上限（`D17` 已废除）、`srcdoc` 访问 `window.top.document` |
+| **2. 插件链** | `PartitionPluginHost` + 按 `local_access` 分档 `ExtensionHost`（至多 4 进程，`A9`）+ 分区独立 WAL 库 + 懒加载 `srcdoc` iframe | 内置插件同进程特权、共用 `molis-work.db` 遗留表、未打开就预挂全部页面、按固定数量强制回收隐藏框（`D17`）、插件越界访问外层文档 |
 | **3. 模型链** | Local Host -> `horizontal/agent-host`（全仓唯一 `@prologue/sdk` 依赖方）-> `@prologue/sdk` | 业务模块或插件直连厂商 HTTP API、绕过 `agent-host` 私调 SDK、多进程争抢同一 Home 模型运行时 |
-| **4. 动作链** | `ActionService`（`[provider_id, capability_id, project_id]`）+ 唯一回环网关 `/api/internal/action-service` | 调用方从 JSON 请求体自报 `actor`/`user` 身份（必须由宿主注入 `ActionCallContext` + `isDirectHuman()`，且网关入口拒绝自称 `agent:` 的外部客户端）、漏标 `EffectClass`、绕过动作服务直接调处理器（输入检查与权限核对随之一起跳过，处理器里“schema 已保证”的前提也不再成立） |
+| **4. 动作链** | `ActionService`（`[provider_id, capability_id, project_id]`）+ 唯一回环网关 `/api/internal/action-service` | 调用方从 JSON 请求体自报 `actor`/`user` 身份（必须由宿主注入 `ActionCallContext` 并经 `isDirectLocalPerson(caller)` / `isDirectPerson(caller)` 校验，且网关入口拒绝自称 `agent:` 的外部客户端）、漏标 `EffectClass`、绕过动作服务直接调处理器（输入检查与权限核对随之一起跳过，处理器里“schema 已保证”的前提也不再成立） |
 | **5. 刷新链** | 插件写后发精准作用域 `invalidate(target)` -> 外壳唯一 leader-elected 复用 `/api/events` SSE -> `host.onRefresh` + `(plugin_uuid, partition_id, revision)` 切片缓存 | 外壳散落 `setInterval` 轮询、盲目全局广播刷新、非语言切换调 `location.reload()` / `refreshShell`（`D10` 已删）、臆测 TTL 缓存过期 |
 
 ## 2. 全量权限 100% 过 UPS 专项深审（零旁路、零空回退、零平行账本）
@@ -20,13 +20,17 @@
 
 ### 2.1 十类权限域全覆盖核对表（缺一域即算脱管）
 
-逐一核查以下 10 类授权与开关是否 **100% 存储在 `home/home.db` 的 `permission_grants` 表（无 Home 隔离单测用 `memoryPermissionDatabase()`）并经 `UPS.check` / `UPS.holdsService` 同步裁决**：
+逐一核查以下 10 类授权与开关是否 **只经 `UPS.check` / `UPS.holdsService` 同步裁决**，长期授权以 `home/home.db` 的 `permission_grants` 为唯一存储（无 Home 隔离单测用 `memoryPermissionDatabase()`）。不是每种许可都落这张表：一次许可（`lifespan: "once"`）只供绑定的那次调用消费一次，外部客户端的会话许可只在内存、重启即清，档位默认（`tier_default`、`scope_default`）是求值结果，审批决定与执行回执各在决定库和原执行记录里。按合同逐种核对存在哪、谁能消费，不要把它们都当成长期授权表的行：
 
 1. **工作目录两层读写与插件单目录授权**：
    - 项目文件夹仅按稳定 `dir_id` 存 `dir:read:<dir_id>` / `dir:write:<dir_id>`（绝不用 inode）；文件写入**只看 `dir:write:<dir_id>`**（不看项目信任档位），只读目录对本人也拒写；任何 `local_write` 若带未解析到已登记目录的 `resourcePath`，即使持单次授权也绝不得放行。
    - 插件经 OS 选择器获授的单目录读取统一记 `plugin:dir:<canonical_path>`（`action_as_grant`）。
 2. **项目命令信任档位与精确命令放行**：
-   - 项目信任档位（`trust:workspace-auto` vs `cautious`）经 `UPS.setProjectTrustTier` 读写；长期命令放行统一记 `exec:<commandPrefix>`（精确 argv、目录与覆盖范围经 `AgentReviewQueue` 落 UPS，绝不在 Coding 或助理私存命令白名单）。
+   - 项目信任档位（`trust:workspace-auto` vs `cautious`）经 `UPS.setProjectTrustTier` 读写；没选过就是高效，「谨慎」存成拒绝；高效档只在宿主报告系统沙箱可用、命令不出沙箱也不点名额外访问时作答，唯一例外是包管理器自己的依赖下载（`command-rules.ts` 的 `downloadsDependencies` 按程序和分项参数认，不认 shell 字符串，不留长期放行），本人选过时求值带档位授权 id，自动答复记为 `agent.workspace-tier` 来源；没有可用沙箱时长期命令放行也不作答、也不提供「长期允许」（D-28），命令只在本人对这台电脑知情放行（`trust:commands-without-sandbox`，只经 `settings.command_tier.unsandboxed` 由本人改）后才能跑，撤回走撤权并停下还在跑的命令。核查任何新的命令自动答复都先看沙箱，任何给宿主同意的入口都只认本人。长期命令放行的键是 `exec:cmd:<摘要>`，摘要覆盖程序、全部参数、目录、环境变量名、时限、后台方式、是否出沙箱与点名的额外访问（`review-decisions.ts` 的 `commandPermission`）；同类命令的键是 `exec:cmd:files:<摘要>`，只让一个参数换成同目录下同后缀的真实文件，其余照样进摘要，不是可见前缀：核对实际键和参与匹配的输入，不能凭命令开头相同断定覆盖。权限目标由执行方从原提案得出，审批卡上的字段与说明不参与；绝不在 Coding 或助理私存命令白名单。
+   - 会让 AI 一轮连到外面的新入口，要在请本人批准之前和真正发出的地方都问 `RoundNetwork`（`prologue-network.ts`）；断网时没法保证不联网的（没有沙箱的命令、外部 MCP）直接拒绝，不能放过去再说明。用到网络服务的动作要在声明里写明（`external`、`external_send`、`account` 或该服务的权限），否则断网拦不住它。
+   - 反过来也要看多拦：新增一次询问，要说得出守的是哪条边界（写到工作区外、密钥、对外发送、撤权）。沙箱已经守住的，或本人已经允许过、范围没变的，不再问第二次；子任务和主对话用同一套规则。
+   - 新增一条自动作答，要有一条真实回合的测试（从模型发起到不出卡、执行完），只测匹配函数会漏掉没接上的调用点。认命令时先问「前面的选项会不会把它吃掉」：只认排在最前或列明选项之后的子命令，其余照问。
+   - 开关类的限制要分两处查：请求批准之前，和批准之后真正发出的那一刻；两者之间本人可能改了主意。
 3. **插件本机访问与宿主平台服务**：
    - `local:files`、`local:network` 存于 `home` 域，仅凭已存 allow 放行（绝不走 `scope_default`），撤销或关开关必须写同键显式 `deny` 防重装自开；`supersedes` 读旧库统一走 `plugin:read-predecessor:<uuid>`。
    - 插件使用一切宿主平台服务（`services.*` -> `service:<permission>`）**必须 100% 调 `UPS.holdsService`**（效应由宿主服务表唯一决定，绝不信插件自报效应；分区显式 `deny` 优先于 `home` allow；触及本机的服务绝不借 `use: "read"` 走默认放行）。
@@ -60,18 +64,18 @@
 2. **严查私建平行权限表、JSON 名单、内存缓存快照或人工 TTL**：
    - 全仓排查 SQLite DDL、本地 JSON 文件与类字段中的 `grants` / `permits` / `allowlist` / `denylist` / `trusted` / `expires_at` / `ttl` / `*-authority.ts` / `*-policy.ts`。
    - 严禁把 `UPS.check` 的结果缓存在长生命周期变量里跨 `await` 复用（`UPS.check` 本身基于内存索引纯同步零磁盘 I/O，每次派发与写盘前必须现查最新状态）；严禁保留 `plugin-manifest` 对保留前缀（`RESERVED_CAPABILITY_PREFIXES`）的自授权漏检。
-3. **严查手写 `principal.kind === "human"` 绕过 `isDirectHuman(caller)`**：
-   - 全仓搜索 `.principal.kind === "human"` 或自定义 `isPerson` / `isHuman` 辅助函数。
-   - **唯一合法的直接本人判定只有 `isDirectHuman(caller)`**（必须同时满足 `principal.kind === "human" && delegated_by === undefined && scene_binding === undefined`）。若漏判 `delegated_by` 或 `scene_binding`，插件委托调用或场景自动执行就能冒充本人直接操作，甚至非法调用 UPS 的写接口（`recordGrant` / `patchToggle` / `revoke` / `setDirectoryAccess` / `setProjectTrustTier` 均须在入口首行强制 `isDirectHuman` 守 `C-05`）。
+3. **严查手写 `principal.kind === "human"` 或自定义 `isPerson` / `assertPerson` 绕过权威本人谓词**：
+   - 全仓搜索 `.principal.kind === "human"` 或自定义 `isPerson` / `assertPerson` / `isHuman` 辅助函数。
+   - **UPS `PermissionCaller` 校验统一用 `isDirectHuman(caller)`；动作与入口的 `ActionCallContext` 校验统一用 `isDirectLocalPerson(caller)`（不限定 `LOCAL_PERSON_ACTOR_ID` 时用 `isDirectPerson(caller)`）**，严禁手写 `principal.kind === "human"` 或自定义 `isPerson` / `assertPerson` 绕过插件与场景绑定字段检查（UPS 写接口 `recordGrant` / `patchToggle` / `revoke` / `setDirectoryAccess` / `setProjectTrustTier` 均须在入口首行强制 `isDirectHuman` 守 `C-05`）。
 4. **严查打乱或短路 UPS 唯一裁决顺序（Step 0 -> Step 5）**：
    - 对照 `permission-evaluate.ts`：任何外围代码不得在调 `UPS.check` 之前凭「同项目插件」「已有 token」或「只读动作」提前短路放行，确保 **Step 0 硬安全底线（`C-02..C-07`、`C-11` 跨账号/未勾选跨空间、`resourcePath` 凭据禁读 `D5`）** 与 **Step 1 本人显式 `deny` / 插件已停用 / 只读目录拒写** 永远不可被绕过。
 5. **严查非动作入口与旁路数据流漏过 UPS**：
    - 权限绝不只在 `ActionService` 入口核一次！逐一追踪以下 7 条旁路是否同样过 UPS：
-     - `/api/events` SSE 建连、实时推送与断线重连 `Last-Event-ID` 回放；
+     - `/api/events` SSE 及其他页面长连接推流：建连、每帧发出与断线重连 `Last-Event-ID` 回放前都当场复核授权与归属，撤权或切账号即断；慢读者不在服务端无界排队（合并进下一帧，或丢弃后补一帧 `reset` 让页面重读）；正常结束与被切断对页面可区分；
      - `system.search` 全文检索与 `horizontal/knowledge` 召回过滤；
      - 分页列表拿着不透明 `cursor` 请求下一页时的调用方绑定与实时撤权复核；
      - 在途请求去重（in-flight dedupe）第二个调用方复用 Promise 前的同步 `UPS.check`；
-     - `apps/local-host/src/connectors/` 外部连接读写与 `outbound-mcp` / `external-mcp` 工具发现及调用；
+     - `horizontal/connectors/src/` 外部连接读写与 `outbound-mcp` / `external-mcp` 工具发现及调用；
      - 宿主 HTTP 路由直读本地文件、材料快照、成果 `BlobHandle`、插件静态资产与自定义路由；
      - 后台唤醒（Schedule `onDue`、助理跟进、Workflow 恢复、宿主重启续跑）真正执行前的当场复核。
 6. **严查写授权与撤权语义变形**：
@@ -82,6 +86,12 @@
 7. **严查子代理、跨插件委托与 `system` 主体错位**：
    - 子代理必须严格继承并沿用启动它的父级 `PermissionSubject`（`plugin:<uuid>` 或 `assistant`），严禁升级为 `human` 或退化为无约束匿名身份；`system:unbound` 主体绝不允许写入持久 `permanent` 授权（必须以 `C-11` 拒绝，仅允 `once`）；
    - 跨插件委托链必须对链上全部发起与途经插件的实时授权严格求交（`explicit_plugin_permissions`），且携带 `requiredPermissions`（如 `U-01` 私密账号 `feed:read`）防止任何一跳借 `scope_default` 洗白越权。
+
+8. **沿一次真实操作核对授权范围与执行链**：
+   - 分别指出谁定义请求范围（执行方从原提案得出权限目标，审批卡只展示同一份事实）、谁授权（UPS）、谁在提交前复核（派发与最终写入处）、谁证明结果（原执行记录与业务回执）。权限、审批决定、执行回执是三份记录，一份不能推出另一份。
+   - 只改变一个影响范围的事实（目标、账号、目录、参数、是否联网或出沙箱），验证原授权不再覆盖；只改展示名或语言，验证结论不变。同一请求只有一条自动答复路径，长期规则、工作区档位、工作委托不能各答一次。
+   - 跨等待、撤权、重启或批量提交时，核对原请求、决定来源、实际执行次数和最终状态；重启后只读决定库与原执行记录，没有保存过决定的操作只显示为未批准。缺任一关键证据，写明仍不能证明的行为。
+   - 不该拦：已在系统沙箱里、未点名额外访问的命令在高效档自动执行；可读写文件夹里 AI 改文件直接写入（§5.9 第 38 条，项目说明文件除外，仍出卡）；用户已明确记住的精确命令；同一批里与退回项无关的其他选择。
 
 ## 3. 数据归属、保存语义与预 1.0 零迁移（D6 / C-08 / 决定 69）
 
@@ -94,6 +104,9 @@
   - 对照公开 TypeScript 类型、运行时 Schema、处理器、序列化与消费端解释，重点核查空值、`0`、`false`、缺省值、**缺报（必须记未知，严禁写成 `0`）**、未知枚举状态，以及带并列排序值（tied sort values）的真实第二页游标分页。
 - **真删除、一次性撤销令牌与卸载留数据**：
   - `*.discard` 撤销新建动作必须只认一次性创建凭据（`C-08` `D1`），防误删既有正式对象。
+- **替本人往外发、代本人办事的命令（`C-08` / `C-11`）**：
+  - 自己往下走的过程（后台接续、定时、场景）里不得直接对外发送：必须停在那一步，把将要发出的内容原样给本人看；命令声明 `trusted_send` 时，只能在平台自己的发送卡（`host.sendCard`）上点头：插件页面不得自己画确认再代提交，核对卡上读的是冻结的动作与输入、发出的就是那一份，且只放行一次。断在半路、结果不明的发送须标「待核对」，不得自动重发。
+  - 把活儿交给本人的角色去做（`assistant.handed.*`）时，核对外部工具、定时与场景发起的调用进不来，插件只能看和停自己交出去的那些。
   - 真删除对象或项目必须连带清理全部版本、后台作业输入、关联授权记录与孤立 Blob GC；而**普通卸载/停用插件（或普通卸载应用）必须完整保留用户原分区库文件、账号绑定与 UPS `permanent` 长期授权**，重新启用/重装后即刻恢复（不写 `:memory:` schema diff 或整块重建）。
 - **预 1.0 零迁移铁律（决定 69）与 Postel 宽容度**：
   - 对照 `docs/system/CONTRACT-CHANGES.md`，严查是否残留 `1.0.0` 前的历史格式兼容读取、`legacy`/`compat`/`backfill` 命名（`pnpm lint:ci` `no-compat-name`）、非空 `upgrades` 数组、`ALTER TABLE` / `ensureSqliteColumn(`，或退役的 Manifest 字段（`version` / `capabilities.consumes` / `signature`，`A1` 要求直接硬拒；`artifacts.consumes` 与 `process_items.consumes` 仍为现行类型消费声明）。
@@ -104,7 +117,7 @@
 在每一个 `await`、流式回调、队列、事务和跨进程边界列出真实可能发生的交错序列：
 
 - **`C-09` 取消/撤权/停用零写铁律**：
-  - 凡等待模型、网络或跨插件调用的动作必须声明 `scheduling: "concurrent"`，挂接 `UPS.revocationSignal` / `UPS.onRevoked`，并在真正落盘或产生副作用前紧贴执行 `await caller.beforeEffect()` 复核当前有效性。
+  - 凡等待模型、网络或跨插件调用的动作必须声明 `scheduling: "concurrent"`，挂接 `UPS.revocationSignal` / `UPS.onRevoked`，并在真正落盘或产生副作用前复核当前有效性：异步写入的平台服务（`services.database`、`fixedVersions`、`ownerFiles`、`attention`、`notifications`）会自己等待当前调用的 `beforeEffect()`，插件紧挨着再写一遍就是多余；同步写入（`storage`、`events`、`outputs`、`judgments`）、调用别的插件的写动作、改内存里的草稿之前，仍要自己 `await caller.beforeEffect()`；只有平台看不到的授权（场景回调、投递、几个调用共用一次写入）才传 `{ before }`。
   - **关键竞态必查**：**撤权后立刻重新授权（revoke -> immediate re-grant）**时，撤权前已在途的旧后台运行必须依然被判定失效、绝不得借新授权落盘！
   - **全仓仅允许四条封闭例外**（任何第 5 条取消/撤权后写盘均属 P0 安全违规）：
     1. `S-35`：跨分区移动被拒时的回退恢复；
@@ -114,14 +127,24 @@
     （注：原 `S-52` 与 `S-account-refresh` 已按 `A2` 收紧为严格零写。）
 - **在途请求去重（In-Flight Dedupe / Coalescing）铁律**：
   - 多调用方复用同一在途 Promise 前，**必须先同步调 `UPS.check` 核验当前调用方各自的权限、分区范围、撤权状态与 `AbortSignal`**；底层取消必须采用引用计数，严禁单方取消连坐杀死合法调用方，或向无权限调用方泄漏在途结果（守 `C-09` / `C-11`）。
-- **去墙钟看接管、提交通知严先后、撤权卸驻留与异步后果核对**：
+- **去墙钟看接管、提交通知严先后、撤权卸驻留与事务内状态复核**：
   - 按 `D8` 移除硬超时后，核查同连接/同槽位的新请求能否主动 `abort` 顶掉卡住的旧在途请求或有序排队（防去墙钟后变永久死锁）；跨模块通知与唤醒必须在 SQLite 事务 `COMMIT` 之后派发（防事务内读库自锁）；撤销本机文件/网络等高权限时，不只拦后续调用，还须当场卸载正持有该沙箱权限的驻留扩展进程（联网档等转发口确认吊销后返回）。
-  - 受外部撤权或成员资格影响的写入，须在提交事务内复核状态（守 `C-09`）；有异步交错的提交与清退按真实后果核对——不串写到已切换或失效的旧对象、不把已确认提交当失败重发、不吞掉提交后继续输入的内容，搬迁或清退先留住用户内容再删旧副本。
+  - 受外部撤权或成员资格影响的写入须在提交事务内复核状态（守 `C-09`）；异步提交、切换与迁移须保证幂等且不损用户内容（不串写旧对象、不重发已确认提交、先留新副本再清旧副本）。
+- **页面跟随的实时视图要接得上、分得清**：首读与监听之间不能有漏掉变更的空档（先挂监听再读，或首读结果带版本与监听衔接）；按版本丢弃重复和更旧的帧，迟到的旧响应不覆盖当前对象；一次读失败后同一版本要能再送达，不让页面停在「读不出」。加载中、读不出、断线与确实为空分开呈现，断线保留上次快照并标出时间，恢复前不让旧快照上的操作生效；离开或换对象时释放监听。不拦：只读一次的页面不必订阅；每次整份重发而非增量补丁是合理做法；服务端不必为每个读者保留历史帧。
+- **共享快照与写时复制**：把「每个读者一份拷贝」改成共享的冻结对象后，逐一查从发布物可达的对象还有没有原地写，包括经引用放进快照的字段和终态后才到的晚事件；严格模式下写冻结对象直接抛错，一处静默串改会变成运行期崩溃。对象离开主人（经动作返回、跨进程）时才复制。按引用相等算增量的，未变字段每次发布要保持同一对象，否则增量退化成整份重发。不报：读者共享同一冻结对象、不再各自深拷贝。
+- **按 Home 存的内存表**：进程里按 Home 记的状态放进 `packages/host-base/src/home-tables.ts` 的容器，用容器给的同一个路径名（磁盘上的大小写），不另写以 `resolve`、`realpath` 或原样字符串作键的模块级表。新表写明寿命：默认随宿主，宿主放开 Home 时释放；随进程的要说明为何比宿主活得久。订阅与在途操作随订阅者、随操作离开，不随宿主整批丢。核查：关闭再打开同一 Home 拿到的是新服务，另一个 Home 不受波及。不报：有上限的缓存，以宿主、库等对象作键的 WeakMap。
+- **派生索引替代真相源查询**：把扫描真相源换成键值、计数器或缓存（O(N)→O(1)）时，核对副作用与写索引之间的崩溃、撤权和抛错窗口。原扫描能防住的重复执行或漏读，新索引要么与副作用同一提交，要么未命中时仍能对照真相源。不报：索引只加速展示，未命中只是慢一点。
 - **休眠、到期唤醒与资源释放**：
   - 核查后台 `search`、`knowledge` 或单插件 `onDue` 定时唤醒（`S-partition-wake-scope`）在项目关闭或休眠时，是否误唤醒同分区内处于休眠态的兄弟插件；定时任务到期执行时须经 UPS 复核执行者当前权限，已入队通知按 `A6` 照常投递。
-  - 区分正常宿主关闭挂起等待轮与撤权销毁；逐一核对监听器、定时器、子进程、SQLite 连接、文件句柄与临时目录在正常完成、抛错、取消三条路径上的精确释放点。
-  - **谁启动谁收回，关闭等得到在途的启动**：异步启动一旦已经产生资源，同一次启动后面任一步失败或被打断，由启动方在自己的失败分支里收回；关闭方要能看到并等待正在进行的启动、恢复和升级，迟到的结果落地前发现已关闭要自己收回；先收回资源，再写可能失败的状态。
-  - **插件的启动与作业不设期限（2026-12-14 用户裁定，口径见[插件手册](../../../docs/platform/PLUGIN-DEVELOPMENT.md#启动作业和停止都要会结束)）**：平台代码与仓库内置插件的 `start()`、随激活作业必须会返回并响应中止，否则按缺陷报；不要求为插件启动或作业补超时、轮询或兜底，外装插件的行为不算平台缺陷。首次懒加载途中撤权立即结束进程（[05 分册](05-plugin-platform.md)）不在此列。
+  - **谁启动谁收回与完整释放**：区分正常宿主关闭挂起等待轮与撤权销毁；逐一核对监听器、定时器、子进程、SQLite 连接、文件句柄与临时目录在正常、抛错、取消路径上的释放点——异步启动任一步失败或迟到落地时由启动方自收，关闭方等待在途启动/恢复/升级，先收资源再写可能失败的状态。
+  - **插件的启动与作业不设期限（2026-12-14 用户裁定，口径见[插件手册](../../../docs/platform/PLUGIN-DEVELOPMENT.md#startup-jobs-and-stopping-must-all-finish)）**：平台代码与仓库内置插件的 `start()`、随激活作业必须会返回并响应中止，否则按缺陷报；不要求为插件启动或作业补超时、轮询或兜底，外装插件的行为不算平台缺陷。首次懒加载途中撤权立即结束进程（[05 分册](05-plugin-platform.md)）不在此列。
+
+- **换了模型就按换后的目标核对**：一次调用可能由备用模型回答。写入前的核对、密钥与材料去向都要按实际回答的目标判断；备用目标的密钥只送给它自己的服务，材料只发往本人确认过的服务。只按发起时的默认模型核对，算作结果可能被错误提交。
+
+### 跨框消息与原处确认
+
+- 消息由哪个窗口或端口发出，结果还能交给谁？同源转发核对实际来源窗口与允许的消息，隔离框核对当前挂载的端口和目标授权。让请求跨越换位、换目标再切回、关闭或撤权，查旧结果能否改动另一份视图或重复执行。允许同一活动标签移位后继续处理仍属于它的请求。
+- 对照[原处卡片的保护范围](../../../docs/platform/UI-PLATFORM.md#in-place-cards-and-positioning)，确认可信决定区由宿主绘制。对需要稳定点按的控件，核对按下到提交之间的位置、完整可见性、裁切与遮挡，键盘焦点也要稳定。核实脚本点击、过早操作、取消、过期或撤权未产生业务写入，真实确认只执行一次。已提交但回执丢失时先核对结果。只读预览无需加确认，正常随动也不应重发动作。
 
 ## 5. `C-01..C-12` 硬安全底线专项核对
 
@@ -133,6 +156,6 @@
 - **`C-03`（路径解析、安装根目录护栏与关联仓库凭据禁读 `D5`）**：全部文件访问经 `realpath` + `O_NOFOLLOW` 校验边界，归档解压与草稿构建跳过软链并防压缩炸弹（`L5-01..L5-03`）；插件沙箱默认拒绝**整个安装数据根目录**（含同级他账号空间与根凭据），仅精确只读放行当前空间的 `plugin-packages/` 与随包代码根目录（代码根在同进程内只读共享，严禁存放数据或密钥）；关联项目目录内的真实 `.env`、私钥（含 `.pem`/`.key`/`id_*`）、`~/.ssh`、`.netrc`、`.git-credentials` 对 AI、工作流、插件与外部 MCP 一律由 UPS `check` 与沙箱以 `C-03` 拒绝，**本人亲手在界面打开照常放行（`D5`）**；剪贴板拖入敏感文件照收但标为敏感，对 AI 与插件不可读（`D12`）。
 - **`C-04`（SSRF、逐跳重查与联网插件宿主转发口，决定 94）**：区分本人直接粘贴 URL 与插件/AI 发起抓取的授权范围；HTTP 重定向（上限 5 跳 `L5-16`）**每一跳**均须重新解析 DNS 并阻断回环、局域网与云元数据地址，确保违规主机零请求发出；获授 `local:network` 的插件进程在 macOS（Seatbelt 仅放行转发口端口）与 Linux（`bwrap --unshare-net` + Unix 套接字只读挂载，且对 `local:files` 档遮蔽套接字总目录）均不得直连网络，必须经每 worker 独立凭证的宿主转发口按核验后的确切 IP 连接（防 DNS 重绑定），撤权即断隧道并等转发口确认吊销。
 - **`C-05`（CSP / `srcdoc` / SVG 清洗与全语种防注入）**：插件 UI 严格隔离在无同源特权的 `srcdoc` iframe；自定义 `ui.icon` 包内 SVG、`Spatial Transfer` 跨框快照（仅收纯文本、白名单图标名与受限尺寸光栅 `ImageBitmap`）严禁夹带脚本、外链或原始 HTML/SVG 注入；记忆防注入与 `C-07` 禁区词表等保留安全规则必须覆盖全部产品支持语种（含繁简中文、英文、日文）。
-- **`C-06`（受限子进程执行）**：桌面壳、MCP、VCS 与本地工具调用一律 `shell: false` 并净化敏感环境变量；Coding 本地工具经受控命令审查链执行。
+- **`C-06`（受限子进程执行）**：桌面壳、MCP、VCS 与本地工具调用一律 `shell: false` 并净化敏感环境变量；Coding 本地工具经受控命令审查链执行。沙箱命令全盘可读可执行但硬拦凭据禁区（含云 CLI / GPG / Vault / Terraform / Git / Cargo 凭据），写入严格限定于工作区、自身临时目录与声明的包缓存，且凡与 `PATH` 重叠、包含或位于其下的目录一律禁止可写（决定 99 ⑧，详见 [SECURITY-INVARIANTS.md](../../../docs/system/SECURITY-INVARIANTS.md#process-environment-sanitizing-tiers-and-the-credential-file-boundary-c-03--c-06)）。
 - **`C-07`（桌面操控禁区与急停）**：详见第六分册 GUI 专项。
 - **`C-10`（扩展进程分档隔离）**：核查按 `local_access` 分档的 `ExtensionHost`（至多 4 进程）及 Linux 下 `bwrap` 沙箱不可用（`sandbox=null`）时是否严格 **fail-closed** 并在挂载层遮蔽敏感路径（`1b A1/A2`）。

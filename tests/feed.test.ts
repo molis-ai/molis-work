@@ -16,9 +16,9 @@ function insertRssFeedItem(store: LocalProjectDatabase, itemId: string): void {
   const now = "2026-08-29T08:00:00.000Z";
   feedDb.prepare(`
     INSERT OR IGNORE INTO feed_sources (
-      source_id, kind, name, description, status, enabled, item_count,
+      source_id, kind, name, description, status, enabled,
       origin, last_sync_at, last_outcome, last_error_code, imported_at, updated_at
-    ) VALUES ('source-rss', 'rss', '少数派', '公开 RSS', 'active', 1, 1,
+    ) VALUES ('source-rss', 'rss', '少数派', '公开 RSS', 'active', 1,
       'molis_work', ?, 'completed', NULL, ?, ?)
   `).run(now, now, now);
   feedDb.prepare(`
@@ -130,11 +130,11 @@ test("Attention overlay no longer changes Feed Item type or blocks markRead", as
       assert.ok(archived.read_at);
       assert.throws(
         () => feed.setDisposition(DEMO_PROJECT_ID, "inbox-message-1", "saved"),
-        /已忽略的 Feed Item/,
+        { code: "feed.invalid_transition", text_key: "feed.error.item-ignored" },
       );
       assert.throws(
         () => feed.linkGoal(DEMO_PROJECT_ID, "inbox-message-1", "CORE", "promoted"),
-        /已忽略的 Feed Item/,
+        { code: "feed.invalid_transition", text_key: "feed.error.item-ignored" },
       );
     } finally {
       store.close();
@@ -157,11 +157,11 @@ test("Feed disposition updates reject archived shortcuts", async () => {
       feed.setDisposition(DEMO_PROJECT_ID, item.item_id, "archived");
       assert.throws(
         () => feed.setDisposition(DEMO_PROJECT_ID, item.item_id, "saved"),
-        /已忽略的 Feed Item/,
+        { code: "feed.invalid_transition", text_key: "feed.error.item-ignored" },
       );
       assert.throws(
         () => feed.linkGoal(DEMO_PROJECT_ID, item.item_id, "CORE", "promoted"),
-        /已忽略的 Feed Item/,
+        { code: "feed.invalid_transition", text_key: "feed.error.item-ignored" },
       );
       const restored = feed.restoreToFeed(DEMO_PROJECT_ID, item.item_id);
       assert.equal(restored.disposition, "inbox");
@@ -187,14 +187,12 @@ test("Feed disposition updates reject archived shortcuts", async () => {
         DEMO_PROJECT_ID,
         inboxEntries[0]!.entry_id,
         "done",
-        inboxEntries[0]!.revision,
       );
       assert.equal(completed.status, "done");
       const completedAgain = feed.setInboxEntryStatus(
         DEMO_PROJECT_ID,
         completed.entry_id,
         "done",
-        completed.revision,
       );
       // The owner's write is always a new revision, the same status included, so a repeat is shown over the person's earlier handling
       // (whether an entry was handled is judged by revision).

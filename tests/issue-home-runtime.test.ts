@@ -9,7 +9,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { crc32 } from "node:zlib";
-import { MolisWorkLocalHost, molisWorkHostProjectReference, openHomePluginStore, readHomePluginInstallations, resolveWebControlToken, captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, molisWorkHostProjectReference, openHomePluginStore, PREINSTALLED_PACKAGES, readHomePluginInstallations, resolveWebControlToken } from "@molis-ai/molis-work-app-local-host";
+import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-host-base";
 import { createDesktopWebCore } from "@molis-ai/molis-work-app-desktop";
 import { issuesActions, ISSUES_PLUGIN_ID, type CreatedIssue, type Issue } from "@molis-ai/molis-work-plugin-issues";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -19,7 +20,6 @@ import { PENDING, within } from "./fixtures/stopped-calls.js";
 import { partitionInstallation } from "./fixtures/home-runtime.js";
 import { setServiceSwitch } from "./fixtures/runtime-grants.js";
 import { serveTestHost } from "./fixtures/test-home.js";
-import { pluginDocuments } from "./fixtures/plugin-documents.js";
 
 // Since batch 108 Issues runs in each partition it is added to (specs/unified-partition-plugins §4.2): its records are that partition's.
 // Since 109-3 the Home's own plugin runtime runs only the platform's parts (Shelf), and a Host takes no Home fixture: its lifecycle is checked
@@ -75,7 +75,9 @@ test("ISSUE-01 foreign-space home.db is refused intact and recovers once replace
     releaseHeldHomeSqlite(home);
     const recovered = await ordinary();
     assert.equal(recovered.status, 200, await recovered.clone().text()); await recovered.text();
-    assert.deepEqual(readHomePluginInstallations(home).map(record => record.manifest.plugin_uuid), [], "no Home plugin is installed in the clean table");
+    // 129-6 ②: the Home's first open installed the release's preinstalled packages; nothing else is in the clean table.
+    assert.deepEqual(readHomePluginInstallations(home).map(record => record.manifest.plugin_uuid).filter(id => !PREINSTALLED_PACKAGES.has(id)), [],
+      "no Home plugin but the release's preinstalled ones is installed in the clean table");
     await host.homeActionClient().discover(homeUser);
     assert.deepEqual(await readFile(join(directory, "rejected.db")), original);
     await host.close();
@@ -121,7 +123,7 @@ test("ISSUE-01 ISSUE-02 Issues starts once per project, keeps its records there 
     const catalogs = await Promise.all(Array.from({ length: 4 }, () => host.actionClient(a.reference).discover(user("a"))));
     for (const catalog of catalogs) {
       const own = catalog.filter(view => view.capability_id.startsWith("issues."));
-      assert.equal(own.length, 10); assert.ok(own.every(view => view.availability.available && view.provider.plugin_id === ISSUES_PLUGIN_ID));
+      assert.equal(own.length, 11, "its actions and the directory list it declares"); assert.ok(own.every(view => view.availability.available && view.provider.plugin_id === ISSUES_PLUGIN_ID));
     }
     const { install } = await partitionInstallation(host, a, ISSUES_PLUGIN_ID);
     assert.equal(install.install_id, ISSUES_PLUGIN_ID, "decision 70: the installation is the plugin UUID");
@@ -215,7 +217,8 @@ test("ISSUE-03 ISSUE-06 ISSUE-07 ISSUE-09 real HTTP and an authorized MCP client
     ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
   const page = await request(`/projects/${project.project_id}`); assert.equal(page.status, 200);
   const html = await page.text();
-  assert.match(pluginDocuments(html).join(""), /data-issues="workbench"/u, "the Issue content is mounted in the isolated Host frame");
+  assert.ok(html.includes(`data-work-surface="${ISSUES_PLUGIN_ID}"`));
+  assert.ok(!html.includes("data-issue-composer"), "the server never draws the editor");
   assert.equal((await request(`${base}/create`, input, false)).status, 403);
   const image = attachedPng();
   assert.ok(image.data_url.length > 256_000);

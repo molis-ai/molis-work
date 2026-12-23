@@ -77,9 +77,9 @@ A hub is an aggregate file touched by multiple lines of work. **Decision 85 Hub 
 
 | Kind | Files |
 | --- | --- |
-| Workbench aggregation (`apps/workbench/src/`) | `renderer.ts`, `immersive-shell.ts`, `page-assets.ts`, `ui-composition.ts`, `shell-page-renderer.ts`, `document-shell.ts`, `scripts/client/initialization.ts`, `scripts/client/plugin-workbench.ts` |
+| Workbench aggregation (`apps/workbench/src/`) | `renderer.ts`, `immersive-shell.ts`, `page-assets.ts`, `ui-composition.ts`, `shell-page-renderer.ts`, `document-shell.ts`, `browser/shell/initialization.ts`, `browser/shell/plugin-workbench.ts` |
 | Host aggregation (`apps/local-host/src/`) | `web-request.ts` (route dispatch), `web-catalog.ts`, `project-host.ts`, `project-plugins.ts` (project plugin supervisor; not edited for new plugins, but a change affects every project plugin) |
-| Generated registries | `apps/workbench/src/builtin-plugins.ts`, `apps/local-host/src/plugin-registry.generated.ts` and the built-in plugin dependencies in the three `package.json` files: regenerate with `node scripts/generate-plugin-registry.mjs`, never hand-merge |
+| Preinstalled packages | Each workspace plugin owns its build inputs. `scripts/build-builtin-plugins.mjs` packs them and writes the release list. Keep the apps independent of plugin source packages. |
 | Public contracts (`packages/contracts/src/`) | `platform/plugin.ts` and its neighbours, `platform/actions.ts`, `platform/dom-events.ts`, `services/agent-host.ts`, `services/assistant.ts` |
 | Registration and CI | `scripts/workspace-packages.mjs`, `scripts/package-owners.mjs`, the root `package.json` and `pnpm-lock.yaml`, `.github/workflows/`, `tests/ci-product-subset.txt`, `tests/quarantine.json` |
 | Docs and Skills | `AGENTS.md`, `DESIGN.md`, `docs/SSOT-MATRIX.md`, `skills/*/SKILL.md`, `specs/README.md`, `specs/BACKLOG.md` |
@@ -101,7 +101,7 @@ Rules when a Contract / Foundation PR must edit a hub:
 ### 2.1 Conflicts in generated files and JSON dictionaries
 
 - `locales/**/*.json`: keep both sides' keys; verify with `pnpm health:check` (8 guardrails in `scripts/check-health-gates.mjs`).
-- Built-in plugin registries (`apps/workbench/src/builtin-plugins.ts`, `apps/local-host/src/plugin-registry.generated.ts`, and built-in plugin dependencies in the three `package.json` files): run `node scripts/generate-plugin-registry.mjs`, never hand-merge.
+- Resolve changes in the plugin’s own build declaration. The build recreates its standard package and the preinstall list.
 - `package.json` and `pnpm-lock.yaml`: let `pnpm` manage them.
 
 ## 3. Merging
@@ -137,7 +137,7 @@ Follow the strict **three-tier testing discipline (`T0` / `T1` / `T2`)** to elim
 - **The machine slot (`scripts/machine-slot.mjs`).** Heavy local commands (full builds, multi-file suites, browser tests, health checks) share a machine-wide FIFO across worktrees. Under Decision 85:
   - **Default capacity is sized from the machine**: one slot per 2 cores and per 4 GB of memory, whichever is fewer, kept within 2–6 (a 10-core, 16 GB Mac gets 4). While the operating system reports memory pressure (macOS warn/critical, Linux under 15% available) it drops back to 2, and nobody new starts until the holders fit; running jobs are never stopped. `MOLIS_WORK_SLOTS` or `node scripts/machine-slot.mjs capacity <n>` set an exact number instead, without the pressure check.
   - **`node scripts/machine-slot.mjs status`** lists every holder with how long it has held its slot, everyone waiting, and where the capacity came from; a waiting run prints the same.
-  - **`pnpm t1` takes one slot for all its steps** (build, affected tests, health, boundary, lint, secrets) instead of queuing again before each. `node scripts/affected-tests.mjs --run` of unit tests waits for its slot rather than refusing while another checkout builds or tests; browser runs (and runs with `MOLIS_WORK_SLOT=off`) still refuse a busy machine.
+  - **`pnpm t1` takes one slot for all its steps** (build, affected tests, health, boundary, lint, secrets, `typecheck:tests`) instead of queuing again before each. `node scripts/affected-tests.mjs --run` of unit tests waits for its slot rather than refusing while another checkout builds or tests; browser runs (and runs with `MOLIS_WORK_SLOT=off`) still refuse a busy machine.
   - **T0 lightweight runs skip the queue, a few at a time**: `node scripts/run-tests.mjs <1..3 unit files>` never queues behind builds in other worktrees while its checkout has fewer than 2 such runs going (and the machine fewer than one per core). A further one at the same moment, such as a loop starting single files in parallel, waits for a heavy slot instead, so many light runs cannot add up to an unqueued heavy batch. `status` lists the light runs too.
   - **Local runs longer than 30 minutes are refused before they queue**: `run-tests.mjs` estimates the run from this checkout's recorded durations (else the CI shard weights) and, outside CI, refuses one expected to hold a slot more than 30 minutes, since every other checkout waits that long. Run what the change needs (`affected-tests.mjs --run`), leave the full suite to CI (section 7), or pass `--allow-long` when a long local run is really meant.
   - One checkout still never holds two heavy slots at once, so a build and a heavy test in the same worktree never race on `dist/`.

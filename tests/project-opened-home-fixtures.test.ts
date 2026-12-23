@@ -1,3 +1,4 @@
+import { pageText } from "./fixtures/page-text.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -5,7 +6,8 @@ import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { captureHostLog, MolisWorkProjectCatalog, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkProjectCatalog } from "@molis-ai/molis-work-app-local-host";
+import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-host-base";
 import { projectDirectoryActions, type ProjectDirectories, type ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules/projects";
 import { workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -126,7 +128,7 @@ for (const fixture of ["serveHomeRuntime", "openTestHome"] as const) {
     const supplied = await folder(t, "single-port"), catalog = await folder(t, "catalog-port");
     let current: ProjectWorkspaceRef | null = supplied, failed = false;
     const f = await open(t, fixture, { workspaceFor: () => {
-      if (failed) return Promise.reject(new ActionError("actions.connection_required", "single folder unavailable"));
+      if (failed) return Promise.reject(new ActionError("actions.connection_required", "single folder unavailable", { text_key: "" }));
       return Promise.resolve(current);
     } });
     const project = await f.project("single folder", [builtinPluginUuid("pages")]);
@@ -153,7 +155,7 @@ for (const fixture of ["serveHomeRuntime", "openTestHome"] as const) {
       { workspace_id: supplied.workspace_id, path: ["note.txt"], kind: "text" }) as { outcome: string; text: string };
     assert.deepEqual([read.outcome, read.text], ["text", "multi-port"], "the explicit list answers the read; the single-folder port is never asked");
     const response = await post(f, pagesPath(project.project_id), "{not json");
-    assert.deepEqual([response.status, await response.json()], [400, { error: "请求不是有效 JSON", code: "actions.input_invalid" }]);
+    assert.deepEqual([response.status, await response.json()], [400, { error: pageText("zh")("common.error.invalid"), code: "actions.input_invalid", text_key: "common.error.invalid" }]);
   });
 
   // The opening reads the project's folders from the Home catalog (`projects.directories.get@1`): there is no folder port it can go
@@ -165,7 +167,7 @@ for (const fixture of ["serveHomeRuntime", "openTestHome"] as const) {
       const project = await f.project("opening diagnostic", [builtinPluginUuid("pages")]), base = pagesPath(project.project_id);
       const code = "actions.connection_required", original = MolisWorkProjectCatalog.prototype.projectDirectories;
       t.mock.method(MolisWorkProjectCatalog.prototype, "projectDirectories", function (this: MolisWorkProjectCatalog, projectId: string) {
-        if (projectId === project.project_id) throw new ActionError(code, "directory unavailable");
+        if (projectId === project.project_id) throw new ActionError(code, "directory unavailable", { text_key: "" });
         return original.call(this, projectId);
       });
       const response = await post(f, base, " ".repeat(createLimit + 1));

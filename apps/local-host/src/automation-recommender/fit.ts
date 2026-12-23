@@ -1,13 +1,34 @@
-import { randomUUID } from "node:crypto";
-import type { AutomationEvidence } from "@molis-ai/molis-work-contracts/services/automation-recommender";
-import type { AgentOnDemandTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { createHash, randomUUID } from "node:crypto";
 import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import type { AgentOnDemandTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
+import {
+  AUTOMATION_CATEGORIES, type AutomationCategory, type AutomationEvidence, type AutomationGap,
+  type AutomationNext, type AutomationReport, type AutomationSuggestion,
+} from "@molis-ai/molis-work-contracts/services/automation-recommender";
 import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
-import { AUTOMATION_FIT } from "../agent-definitions/system-prompts.js";
 import { preparePrompt, promptFingerprint, promptRequest } from "../agent-definitions/instructions.js";
+import { AUTOMATION_FIT } from "../agent-definitions/system-prompts.js";
 import { hostTextGeneration, type HostTextGeneration } from "../host-complete-text.js";
-import { modelRoundLocale } from "../reply-language.js";
-import type { AutomationCandidate } from "./match.js";
+import { hostTextOrigin, observeHostTextUsage } from "../host-complete-text.js";
+import { modelRoundLocale } from "../product-home.js";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
+
+export interface AutomationCandidate {
+  readonly category: AutomationCategory;
+  readonly key: string;
+  readonly title: string;
+  /** A connection's service: matched by the files that hit its declared `project_hints`. */
+  readonly service?: string;
+  /** What a skill or role is for, as its owner wrote it: the text model judges from this whether it fits the project. */
+  readonly purpose?: { readonly description: string; readonly when_to_use?: string };
+  readonly existing?: boolean;
+  readonly names?: readonly string[];
+  readonly reason: string;
+  readonly effect: string;
+  readonly requirements: readonly string[];
+  readonly risk: string;
+  readonly next: AutomationNext;
+}
 
 /** The text model's verdict on the fit and existing setup of one skill or role for one project. */
 export interface AutomationFit {
@@ -23,7 +44,7 @@ export interface AutomationFitQuestion {
   readonly evidence: readonly AutomationEvidence[];
   /** The dependency names each manifest among the evidence declares, by `evidenceKey`. */
   readonly dependencies: ReadonlyMap<string, readonly string[]>;
-  /** Screened AGENTS.md and CLAUDE.md text, by `evidenceKey`. */
+  /** Screened project instruction/rule files derived from EXTERNAL_TOOLS, by `evidenceKey`. */
   readonly projectDocuments: ReadonlyMap<string, string>;
 }
 export interface AutomationFitPort {
@@ -86,8 +107,10 @@ export function modelAutomationFit(home: string, generation: () => HostTextGener
     async judge(question, request) {
       const fence = `MATERIALS_${randomUUID().replaceAll("-", "")}`;
       const prompt = preparePrompt(home, { material_notice_offsets: [0], ...AUTOMATION_FIT, data: fencedMaterials(fitMaterials(question), fence) });
+      const onReceipt = observeHostTextUsage(home, hostTextOrigin(), AUTOMATION_FIT.prompt_id);
       const result = await generate(prompt.user, promptRequest(prompt, {
         structured: { name: "automation_fit", schema: FIT_SCHEMA }, maxOutputTokens: "model-window",
+        ...(onReceipt ? { onReceipt } : {}),
         ...(question.projectDocuments.size ? { onContextOverflow: () => {
           const text_materials: AgentOnDemandTextMaterial[] = [];
           const refs = fitMaterials(question, (entry, ref, text) => {
@@ -103,4 +126,96 @@ export function modelAutomationFit(home: string, generation: () => HostTextGener
       return readFitVerdicts(result.structured, question);
     },
   };
+}
+
+/** Candidates still worth suggesting after checking active state, structured project declarations and directory availability. */
+export function openCandidates(candidates: readonly AutomationCandidate[], gaps: readonly AutomationGap[], existing: ReadonlySet<string>) {
+  return candidates.filter(candidate => !candidate.existing && !(candidate.names ?? [candidate.key]).some(name => existing.has(name.toLowerCase()))
+    && !gaps.some(gap => gap.category === candidate.category && gap.code === "directory-unavailable"));
+}
+
+/**
+ * A connection is matched by the project files that hit its service's declared hints; a skill or role by the text model's verdict on
+ * this project (`fits`, keyed by `fitKey`), with the evidence the model cited and its one-line reason. A candidate without a verdict
+ * (no model, or the model did not answer for it) is not suggested.
+ */
+export function matchProjectAutomation(evidence: readonly AutomationEvidence[], candidates: readonly AutomationCandidate[],
+  fits: ReadonlyMap<string, AutomationFit>) {
+  const byCategory = new Map<AutomationCategory, AutomationSuggestion[]>();
+  const byKey = new Map(evidence.map(entry => [evidenceKey(entry), entry]));
+  for (const candidate of candidates) {
+    const verdict = candidate.service === undefined ? fits.get(fitKey(candidate)) : undefined;
+    let matches: readonly AutomationEvidence[];
+    if (candidate.service !== undefined) matches = evidence.filter(entry => entry.hints?.some(hint => hint.service_id === candidate.service));
+    else if (verdict?.fits && !verdict.already_configured) matches = verdict.evidence.flatMap(key => byKey.get(key) ?? []);
+    else continue;
+    if (!matches.length) continue;
+    const id = createHash("sha256").update(JSON.stringify([candidate.category, candidate.key, ...candidate.service ? [["service", candidate.service]] : []])).digest("hex");
+    const group = byCategory.get(candidate.category) ?? [];
+    if (group.some(item => item.id === id)) continue;
+    const { category, title, effect, requirements, risk, next } = candidate;
+    // A connection's evidence names only its own service's hints, not the other services the same file matched.
+    const shown = matches.slice(0, 4).map(entry => {
+      if (!entry.hints) return entry;
+      const own = candidate.service === undefined ? [] : entry.hints.filter(hint => hint.service_id === candidate.service);
+      const { hints: _all, ...rest } = entry;
+      return own.length ? { ...rest, hints: own } : rest;
+    });
+    group.push({ id, category, title, reason: verdict?.reason || candidate.reason, effect, requirements, risk, next, evidence: shown,
+      confidence: verdict ? verdict.confidence : matches.length >= 2 ? "high" : "medium" });
+    byCategory.set(category, group);
+  }
+  return AUTOMATION_CATEGORIES.map(category => ({ category, suggestions: (byCategory.get(category) ?? [])
+    .sort((a, b) => Number(b.confidence === "high") - Number(a.confidence === "high") || b.evidence.length - a.evidence.length
+      || a.title.localeCompare(b.title)).slice(0, 2) }));
+}
+
+const plain = (value: string) => value.replace(/[\r\n]/g, " ").replace(/[\\*_<>\x60\[\]#!]/g, "\\$&");
+
+const CATEGORY_KEYS = {
+  hooks: "workbench.automation-report.category.hooks",
+  skills: "workbench.automation-report.category.skills",
+  connections: "workbench.automation-report.category.connections",
+  roles: "workbench.automation-report.category.roles",
+  commands: "workbench.automation-report.category.commands",
+} as const;
+
+const CONFIDENCE_KEYS = {
+  high: "workbench.automation-report.confidence.high",
+  medium: "workbench.automation-report.confidence.medium",
+} as const;
+
+const NEXT_KEYS = {
+  skill: "workbench.automation-report.next.skill",
+  connection: "workbench.automation-report.next.connection",
+  role: "workbench.automation-report.next.role",
+} as const;
+
+const GAP_KEYS = {
+  "no-workspace": "workbench.automation-report.gap.no-workspace",
+  budget: "workbench.automation-report.gap.budget",
+  "document-buffer": "workbench.automation-report.gap.document-buffer",
+  unreadable: "workbench.automation-report.gap.unreadable",
+  "directory-unavailable": "workbench.automation-report.gap.directory-unavailable",
+  "preferences-unavailable": "workbench.automation-report.gap.preferences-unavailable",
+  "judgment-unavailable": "workbench.automation-report.gap.judgment-unavailable",
+} as const;
+
+export function reportDocument(groups: AutomationReport["groups"], gaps: AutomationReport["gaps"], locale?: string) {
+  const text = (key: string) => readWorkbenchText(key, locale);
+  const sections = groups.filter(group => group.suggestions.length).map(group => [
+    "## " + text(CATEGORY_KEYS[group.category]),
+    ...group.suggestions.map(row => [
+      "### " + plain(row.title), text(CONFIDENCE_KEYS[row.confidence]), plain(row.reason), plain(row.effect),
+      "**" + text("workbench.automation-report.requirements") + "**\n" + row.requirements.map(item => "- " + plain(item)).join("\n"),
+      "**" + text("workbench.automation-report.risk") + "**  " + plain(row.risk),
+      "**" + text("workbench.automation-report.evidence") + "**\n" + row.evidence.map(item => "- " + plain(item.workspace + " / " + item.path)).join("\n"),
+      text(NEXT_KEYS[row.next.kind]),
+    ].join("\n\n")),
+  ].join("\n\n"));
+  if (!sections.length) sections.push(text("workbench.automation-report.empty"));
+  if (gaps.length) sections.push(text("workbench.automation-report.partial") + "\n\n" + gaps.map(gap => "- " + [
+    text(GAP_KEYS[gap.code]), gap.category ? text(CATEGORY_KEYS[gap.category]) : "", gap.workspace ?? "", gap.path ?? "",
+  ].filter(Boolean).map(plain).join(" · ")).join("\n"));
+  return { title: text("workbench.automation-report.title"), markdown: sections.join("\n\n") };
 }

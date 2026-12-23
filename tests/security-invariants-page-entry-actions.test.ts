@@ -48,15 +48,14 @@ test("S-page-entry-actions 2: without the page's own credential every write is r
     for (const [label, extra] of cases) {
       // The handler's first step is the door: an input of any shape is never read when the call did not come through it. So the consent an
       // onboarding adoption records for the plugins it turns on (113 P3, 「两条路都算」) is only ever the person's: its port comes with the page's entry.
-      await assert.rejects(service.invoke(person(extra), definition, {}), error => error instanceof ActionError, `${definition.capability_id}: ${label}`);
+      await assert.rejects(service.invoke(person(extra), definition, minimalInput(definition.action.input_schema)), refused, `${definition.capability_id}: ${label}`);
     }
-    await assert.rejects(service.invoke(person({ user_action: text }), definition, minimalInput(definition.action.input_schema)), refused, `${definition.capability_id} with a valid input`);
   }
 });
 
 test("S-page-entry-actions 3: a door's credential is good for its own actions, during its own request", async () => {
   const service = new ActionService(), ran: Array<{ door: string; entry: string; user_action: ActionUserAction | undefined }> = [];
-  const doorA = webEntryDoor<string>("test:a", () => "A only"), doorB = webEntryDoor<string>("test:b", () => "B only");
+  const doorA = webEntryDoor<string>("test:a"), doorB = webEntryDoor<string>("test:b");
   const schema = { type: "object", properties: {} } as const;
   const a = doorA.define({ capability_id: "test.door.a", title: "A", description: "A", scope: "home", effect: "local_write", input_schema: schema },
     (entry, _input, caller) => { ran.push({ door: "a", entry, user_action: caller.user_action }); return {}; });
@@ -80,7 +79,7 @@ test("S-page-entry-actions 3: a door's credential is good for its own actions, d
 
 test("S-page-entry-actions 4: a request that closed before its action runs reaches no handler", async () => {
   const service = new ActionService(), ran: string[] = [];
-  const door = webEntryDoor<string>("test:closed", () => "closed only");
+  const door = webEntryDoor<string>("test:closed");
   const schema = { type: "object", properties: {} } as const;
   const action = door.define({ capability_id: "test.door.closed", title: "Closed", description: "Closed", scope: "home", effect: "local_write", input_schema: schema },
     entry => { ran.push(entry); return {}; });
@@ -94,7 +93,7 @@ test("S-page-entry-actions 4: a request that closed before its action runs reach
 
 test("S-page-entry-actions 5: a settings page's door enters with the caller its route built, for that request and project only", async () => {
   const service = new ActionService(), ran: Array<{ entry: string; user_action: ActionUserAction | undefined }> = [];
-  const doorA = webEntryDoor<string>("test:settings-a", () => "A only"), doorB = webEntryDoor<string>("test:settings-b", () => "B only");
+  const doorA = webEntryDoor<string>("test:settings-a"), doorB = webEntryDoor<string>("test:settings-b");
   const schema = { type: "object", properties: {} } as const;
   const a = doorA.define({ capability_id: "test.settings.a", title: "A", description: "A", scope: "project", effect: "local_write", input_schema: schema },
     (entry, _input, caller) => { ran.push({ entry, user_action: caller.user_action }); return {}; });

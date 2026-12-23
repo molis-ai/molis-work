@@ -2,12 +2,14 @@ import { chmodSync, constants, copyFileSync, existsSync, mkdirSync, readFileSync
 import { randomUUID } from "node:crypto";
 import { dirname, join, resolve } from "node:path";
 import { pluginRouteMatcher } from "@molis-ai/molis-work-plugin-runtime";
-import { ActionError, type ActionDefinition, type ActionProviderRegistration, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
+import { blobFromBytes } from "@molis-ai/molis-work-plugin-sdk";
+import { ActionError, type ActionDefinition, type ActionHandlerBinding, type ActionProviderRegistration, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginOwnerFilesClient, PluginOwnerFilesWriter } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { SHELF_PREFERENCE_FIELDS, type ShelfAiPorts, type ShelfDeviceSettings, type ShelfMaterialPorts, type ShelfSettingsPatch } from "@molis-ai/molis-work-module-shelf/contract";
-import { mergeShelfSettings, normalizeShelfSettings, openShelfStore, type ShelfStore } from "@molis-ai/molis-work-module-shelf";
+import { mergeShelfSettings, normalizeShelfSettings, openShelfService, type ShelfService } from "@molis-ai/molis-work-module-shelf";
 import { createShelfActionHandlers, shelfManifest, shelfStorePorts, SHELF_ACTIONS, SHELF_OWNER_FILES, SHELF_PLUGIN_ID, type ShelfActionPorts, type ShelfPluginRouteHandler, type ShelfPluginRouteRequest } from "@molis-ai/molis-work-module-shelf/surface";
 import type { JsonValue } from "@molis-ai/molis-work-contracts/platform/json";
+import { materialExtractors } from "@molis-ai/molis-work-contracts/services/materials";
 import { shelfTestAi } from "./shelf-test-ai.js";
 
 /**
@@ -16,14 +18,14 @@ import { shelfTestAi } from "./shelf-test-ai.js";
  * SHF-IO-S03 to S07 (tests/security-invariants-plugin-owner-files*.test.ts), not this. It keeps two of their rules, so a store change
  * that breaks them fails here too: a path stays inside the entries Shelf declares, and a writer answers only while its callback runs.
  */
-/** Shelf's own folder in a Home, `<Home>/plugin-files/<Shelf's id>/` (S-64): where its catalog, copies and jobs are. */
+/** Shelf's own folder in a Home, `<Home>/plugin-files/<Shelf's id>/` (S-64): where its catalog and copies are. */
 export const testShelfRoot = (home: string): string => join(resolve(home), "plugin-files", SHELF_PLUGIN_ID);
 
 export function openTestShelfFiles(home: string): PluginOwnerFilesClient {
   const root = testShelfRoot(home), entries = new Map(SHELF_OWNER_FILES.entries.map(entry => [entry.name, entry.kind]));
   const files = (open: () => boolean) => {
     const at = (relative: string, kind?: "file" | "directory") => {
-      if (!open()) throw new ActionError("actions.expired", "文件写入作用域已结束");
+      if (!open()) throw new ActionError("actions.expired", "文件写入作用域已结束", { text_key: "" });
       const parts = relative.split("/"), top = entries.get(parts[0]!);
       if (/[\\\u0000]/u.test(relative) || parts.some(part => !part || part === "." || part === "..") || !top
         || (top === "file" && parts.length > 1) || (parts.length === 1 && kind && top !== kind)) throw new Error(`不在 Shelf 的文件声明内：${relative}`);
@@ -38,6 +40,7 @@ export function openTestShelfFiles(home: string): PluginOwnerFilesClient {
         return stat.isFile() ? { kind: "file", byte_length: stat.size } : { kind: "directory" };
       },
       read(relative) { const file = at(relative, "file"); return existsSync(file) ? readFileSync(file) : null; },
+      open(relative) { const file = at(relative, "file"); return existsSync(file) ? blobFromBytes(readFileSync(file)) : null; },
       list(relative) {
         const directory = at(relative, "directory");
         return existsSync(directory) ? readdirSync(directory).sort()
@@ -70,7 +73,7 @@ export function openTestShelfFiles(home: string): PluginOwnerFilesClient {
   };
   const reader = files(() => true);
   return Object.freeze<PluginOwnerFilesClient>({
-    rootPath: () => root, stat: reader.stat, read: reader.read, list: reader.list,
+    rootPath: () => root, stat: reader.stat, read: reader.read, open: reader.open, list: reader.list,
     // As the Runtime client's: the callback may be async, and its writer ends when it settles.
     async write<Result>(run: (files: PluginOwnerFilesWriter) => Result | PromiseLike<Result>): Promise<Result> {
       let open = true;
@@ -80,15 +83,19 @@ export function openTestShelfFiles(home: string): PluginOwnerFilesClient {
   });
 }
 
+/** The names the platform's own extractor reads, as `part.ts` asks the Host for them. */
+export const platformReads = (file_name: string): boolean =>
+  materialExtractors([], { path: file_name }).some(reader => reader.plugin_uuid === null && reader.extractor !== "documents");
+
 /** The Shelf of this Home over `openTestShelfFiles`, with the test's own material and AI ports. */
-export function openTestShelfStore(home: string, materials: ShelfMaterialPorts = {}, ai?: ShelfAiPorts): ShelfStore {
+export function openTestShelfStore(home: string, materials: ShelfMaterialPorts = {}, ai?: ShelfAiPorts): ShelfService {
   const files = openTestShelfFiles(home);
-  return openShelfStore(files.rootPath(), files, materials, ai);
+  return openShelfService(files.rootPath(), files, { reads: platformReads, ...materials }, ai);
 }
 
 /** Browser boundary tests drive the plugin's own handlers over a fixture store; Host registration is covered by shelf-actions.test.ts. */
-export function directShelfActions(ports: ShelfActionPorts): BoundActionClient {
-  const handlers = createShelfActionHandlers(ports);
+export function directShelfActions(ports: ShelfActionPorts, more: readonly ActionHandlerBinding[] = []): BoundActionClient {
+  const handlers = [...createShelfActionHandlers(ports), ...more];
   return {
     discoverOne: async () => undefined, discover: async () => [],
     invoke: async <Input, Output>(definition: ActionDefinition<Input, Output>, input: Input) => {
@@ -116,11 +123,8 @@ export class ShelfPluginRouteTable {
  * can withdraw the provider or revoke the call; the Home instance itself is covered by shelf-actions.test.ts. The terminal action
  * needs the Home instance's terminal service, so it is left out here.
  */
-export function shelfStoreProvider(store: () => ShelfStore, ai: ShelfAiPorts = shelfTestAi()): ActionProviderRegistration {
-  const handlers = createShelfActionHandlers(shelfStorePorts(store, selection => {
-    const state = ai.status(selection);
-    return state.available ? { available: true } : { available: false, code: "actions.connection_required", reason: state.reason ?? "请先配置 AI 模型" };
-  }));
+export function shelfStoreProvider(store: () => ShelfService, ai: ShelfAiPorts = shelfTestAi()): ActionProviderRegistration {
+  const handlers = createShelfActionHandlers(shelfStorePorts(store, selection => ai.status(selection)));
   return { provider: { provider_id: SHELF_PLUGIN_ID, plugin_id: SHELF_PLUGIN_ID, title: "Shelf", kind: "plugin" },
     definitions: SHELF_ACTIONS.filter(definition => handlers.some(row => row.capability_id === definition.capability_id)),
     handlers };
@@ -133,7 +137,7 @@ export function shelfStoreProvider(store: () => ShelfStore, ai: ShelfAiPorts = s
  * It skips the request checks of the settings handlers (`bindSettingsHandlers`: layer, expected revision, receipt replay); Shelf's own
  * value checks in `writeChange` still run. A test about what a save request refuses goes through `shelf.preferences.write`.
  */
-export async function saveShelfSettings(store: ShelfStore, patch: ShelfSettingsPatch): Promise<ShelfDeviceSettings> {
+export async function saveShelfSettings(store: ShelfService, patch: ShelfSettingsPatch): Promise<ShelfDeviceSettings> {
   const next = normalizeShelfSettings(mergeShelfSettings(store.settings(), patch));
   const touched = Object.entries(SHELF_PREFERENCE_FIELDS).filter(([, fields]) => fields.some(field => Object.hasOwn(patch, field)));
   await store.preferences.withWriteTransaction({ owner_id: SHELF_PLUGIN_ID, actor_id: "test", project_id: null }, transaction => {

@@ -4,7 +4,7 @@ import { promises as fs } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { createMolisWorkRuntimePayload, releaseProfile } from "@molis-ai/molis-work-app-local-host";
+import { hostInstaller, releaseProfile } from "@molis-ai/molis-work-app-local-host";
 
 const packBundled = fileURLToPath(new URL("../../../tooling/release/pack-bundled.mjs", import.meta.url));
 const accountEnvironments = fileURLToPath(new URL("../../../scripts/account-environments.mjs", import.meta.url));
@@ -26,7 +26,7 @@ try {
   const bundledPackages = execFileSync(process.execPath, [packBundled, sourceDirectory, path.join(temporary, "bundled-plugins")], { encoding: "utf8" }).trim() || undefined;
   const name = releaseProfile(profile).accountEnvironment;
   const settings = JSON.parse(execFileSync(process.execPath, [accountEnvironments, name, sourceDirectory], { encoding: "utf8" }));
-  await createMolisWorkRuntimePayload({ sourceDirectory, destinationDirectory: staged, nodeExecutablePath,
+  await hostInstaller.runtimePayload({ sourceDirectory, destinationDirectory: staged, nodeExecutablePath,
     desktopDistribution: { profile, bundledPackages, ...settings } });
   await bundleDesktopWeb(staged);
   const node = path.join(staged, "runtime", "node");

@@ -20,3 +20,14 @@ export function requestData(task: string, source: string) {
   assert.ok("data" in row);
   return row.data as ReturnType<typeof JSON.parse>;
 }
+
+/**
+ * One pick as a round reads it, alone or after the SDK's own header line: the notice and one fenced JSON line holding the pick's
+ * header and its text as `lines`, one string per line feed. Returns the header's fields, less `source`, with the text the lines join to.
+ */
+export function pickEnvelope(material: string, source: string) {
+  const { lines, ...header } = requestEnvelope(material, source) as Record<string, unknown>;
+  assert.ok(Array.isArray(lines) && lines.length > 0 && lines.every(line => typeof line === "string" && !line.includes("\n")), "a pick's text is one string per line");
+  const { source: _source, ...fields } = header;
+  return { ...fields, text: (lines as string[]).join("\n") } as ReturnType<typeof JSON.parse>;
+}

@@ -4,11 +4,34 @@ import { copyFile, type FileHandle, lstat, mkdir, mkdtemp, open, readdir, readFi
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { OwnedTextRef, TextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
 import { manifestAdvisories, manifestSvgIconPaths, parseJson, type ManifestAdvisory } from "@molis-ai/molis-work-plugin-sdk";
+import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { build, type Message, type Plugin } from "esbuild";
-import { studioErrors } from "./errors.js";
+
+export const studioErrors = defineErrorCodes("plugin_builder", {
+  /** C-03: a file, link or import leaves the draft's real directory. */
+  build_path_escape: "invalid",
+  /** The draft changed while it was being copied (a file or folder went away); building again reads it afresh. */
+  build_draft_changed: "conflict",
+  /** A file in the draft could not be read (permissions and the like); named inside the draft, never by an absolute path. */
+  build_draft_unreadable: "invalid",
+  draft_missing: "not_found",
+  /** There is no build to package yet, or it has no Manifest or no plugin entry: build the draft first. */
+  package_unbuilt: "not_found",
+  /** A build replaced the one being packaged; packaging again reads the new one. */
+  package_changed: "conflict",
+  /** The Home's Agent service is not running in this Host (a forwarding CLI, a Host without a Home). */
+  agent_unavailable: "unavailable",
+  /** The Home's ExtensionHost, and with it the sandbox, is not available in this Host. */
+  sandbox_unavailable: "unavailable",
+  /** Only the person answers a question the builder stopped on. */
+  answer_person_only: "forbidden",
+  /** A control the builder's round cannot take as written. */
+  control_invalid: "invalid",
+});
 
 // Building a draft (specs/slimming-and-unified-permissions/spec.md §5.5, pillar one). Input and output are plain data, so the
 // Studio's action and the Agent's build tool call the same function. One refusal only, the C-03 floor (row S-studio-build-contained):
@@ -38,13 +61,16 @@ export type StudioBuildCode =
   | "package_scripts_not_run" | "package_json_invalid" | "tsconfig_ignored" | "path_escape" | "draft_changed" | "draft_unreadable";
 
 /** `file` is relative to the draft (or `<platform package>/…` for a platform package's file); no message carries an absolute path. */
-export interface StudioBuildMessage { code: StudioBuildCode; file?: string; line?: number; text: string }
+export interface StudioBuildMessage { code: StudioBuildCode; file?: string; line?: number; text: string; message?: OwnedTextRef }
 
-export interface StudioBuildResult {
+/** Refusals in the saved report have no rendered text. The build action resolves them in the caller's language. */
+type StudioBuildFailure = Omit<StudioBuildMessage, "text"> & { text_key: string; text_args?: TextArgs };
+
+export interface StudioBuildResult<Failure = StudioBuildFailure> {
   ok: boolean;
   /** Paths relative to `out`. */
   outputs: string[];
-  errors: StudioBuildMessage[];
+  errors: Failure[];
   /** Shown as they are (K-23); never a reason to refuse. */
   warnings: (StudioBuildMessage | (ManifestAdvisory & { text?: string }))[];
 }
@@ -105,8 +131,8 @@ interface ListedDirectory { through: string; ino: number; dev: number }
  */
 async function snapshot(scope: SnapshotScope, rel: string, target: string, listed?: ListedDirectory): Promise<void> {
   scope.signal?.throwIfAborted();
-  const escape = (path: string, text: string) => studioErrors.build_path_escape(text, { path: path || "." });
-  const swapped = () => escape(rel, "草稿目录在构建时被换掉了");
+  const escape = (path: string, message: string, key: string) => studioErrors.build_path_escape(message, { key }, { path: path || "." });
+  const swapped = () => escape(rel, "Draft directory replaced during build", "workbench.plugin-studio.error.draft-changed");
   const logical = join(scope.draft, rel);
   const sameAsListed = (stat: { ino: number; dev: number; isDirectory(): boolean }) =>
     stat.isDirectory() && (!listed || (stat.ino === listed.ino && stat.dev === listed.dev));
@@ -127,25 +153,25 @@ async function snapshot(scope: SnapshotScope, rel: string, target: string, liste
       if (stat.isSymbolicLink()) {
         // EINVAL: it stopped being a link between the listing and this read.
         const link = await readlink(path).catch((error: NodeJS.ErrnoException) => {
-          throw error.code === "EINVAL" ? escape(inDraft, "草稿里的文件在构建时被换掉了") : error;
+          throw error.code === "EINVAL" ? escape(inDraft, "Draft file replaced during build", "workbench.plugin-studio.error.draft-changed") : error;
         });
         const base = isAbsolute(link) ? scope.aliases.find(alias => inside(alias, link)) : undefined;
         const pointed = isAbsolute(link) ? (base === undefined ? undefined : join(scope.draft, relative(base, link))) : resolve(logical, link);
-        if (pointed === undefined || !inside(scope.draft, pointed)) throw escape(inDraft, "草稿里的链接指向草稿目录之外");
+        if (pointed === undefined || !inside(scope.draft, pointed)) throw escape(inDraft, "Symlink outside draft", "workbench.plugin-studio.error.external-link");
         await symlink(relative(logical, pointed) || ".", copy);
       } else if (stat.isDirectory()) {
         await snapshot(scope, inDraft, copy, { through, ino: stat.ino, dev: stat.dev });
       } else if (stat.isFile()) {
         const handle = await open(path, READ_FLAGS).catch((error: NodeJS.ErrnoException) => {
-          throw error.code === "ELOOP" ? escape(inDraft, "草稿里的文件在构建时被换成了链接") : error;
+          throw error.code === "ELOOP" ? escape(inDraft, "Draft file replaced by symlink", "workbench.plugin-studio.error.draft-changed") : error;
         });
         try {
           const opened = await handle.stat();
-          if (!opened.isFile() || opened.ino !== stat.ino || opened.dev !== stat.dev) throw escape(inDraft, "草稿里的文件在构建时被换掉了");
-          if (opened.nlink > 1) throw escape(inDraft, "草稿里的文件是硬链接（例如 pnpm 装的依赖）；硬链接可能指向草稿之外的内容");
+          if (!opened.isFile() || opened.ino !== stat.ino || opened.dev !== stat.dev) throw escape(inDraft, "Draft file replaced during build", "workbench.plugin-studio.error.draft-changed");
+          if (opened.nlink > 1) throw escape(inDraft, "Hard-linked draft file", "workbench.plugin-studio.error.hard-link");
           await writeFile(copy, await handle.readFile(), { mode: 0o600 });
         } finally { await handle.close(); }
-      } else throw escape(inDraft, "草稿里不能有管道、套接字或设备文件");
+      } else throw escape(inDraft, "Special file in draft", "workbench.plugin-studio.error.special-file");
     }
     // Read by its path (darwin), the directory must still be the one listed. A pinned one cannot change under its descriptor.
     if (!pinned && !sameAsListed(await lstat(logical))) throw swapped();
@@ -167,8 +193,8 @@ function withoutPath(error: unknown, rel: string): unknown {
   if (error instanceof ActionError) return error;
   const code = (error as NodeJS.ErrnoException | null)?.code;
   return code === "ENOENT" || code === "ENOTDIR" || code === "ELOOP"
-    ? studioErrors.build_draft_changed("草稿在构建时被改动了，请再构建一次", { path: rel || "." })
-    : studioErrors.build_draft_unreadable("草稿里有读不了的文件", { path: rel || ".", ...(code ? { errno: code } : {}) });
+    ? studioErrors.build_draft_changed("Draft changed during build", { key: "workbench.plugin-studio.error.draft-changed" }, { path: rel || "." })
+    : studioErrors.build_draft_unreadable("Draft file unreadable", { key: "workbench.plugin-studio.error.unreadable" }, { path: rel || ".", ...(code ? { errno: code } : {}) });
 }
 
 /**
@@ -180,13 +206,21 @@ async function packageNotes(root: string): Promise<StudioBuildMessage[]> {
   const text = await readFile(join(root, "package.json"), "utf8").catch(() => null);
   if (text === null) return [];
   let parsed: unknown;
-  try { parsed = JSON.parse(text); } catch { return [{ code: "package_json_invalid", file: "package.json", text: "package.json 不是合法的 JSON，构建没有用到它" }]; }
+  try { parsed = JSON.parse(text); } catch {
+    return [{ code: "package_json_invalid", file: "package.json",
+      text: "package.json is not valid JSON and was ignored during build",
+      message: { owner: "workbench", key: "workbench.plugin-studio.warning.package-json-invalid" } }];
+  }
   const scripts = (parsed as { scripts?: unknown } | null)?.scripts;
   if (scripts === undefined) return [];
   const keys = scripts && typeof scripts === "object" ? Object.keys(scripts) : [];
   // One note per script, so no list is joined into a sentence.
-  return (keys.length ? keys : [undefined]).map(key => ({ code: "package_scripts_not_run" as const, file: "package.json",
-    text: (key === undefined ? "scripts" : `scripts.${key}`) + " 不会被执行，安装包里也不带 package.json" }));
+  return (keys.length ? keys : [undefined]).map(key => {
+    const script = key === undefined ? "scripts" : `scripts.${key}`;
+    return { code: "package_scripts_not_run" as const, file: "package.json",
+      text: `${script} will not be executed, and package.json is not included in the built package`,
+      message: { owner: "workbench", key: "workbench.plugin-studio.warning.package-scripts-not-run", args: textArgs({ script }) } };
+  });
 }
 
 /** The real directories of the platform packages, found from the Studio's own installation: their files may import each other. */
@@ -198,7 +232,7 @@ function platformPackageRoots(): Promise<{ name: string; root: string }[]> {
       const found = await readFile(join(directory, "package.json"), "utf8").then(text => (JSON.parse(text) as { name?: string }).name === name, () => false);
       if (found) return { name, root: await realpath(directory) };
       const parent = dirname(directory);
-      if (parent === directory) throw new Error(`找不到平台包 ${name} 的目录`);
+      if (parent === directory) throw new Error(`Platform package directory not found: ${name}`);
       directory = parent;
     }
   }));
@@ -209,7 +243,7 @@ function platformPackageRoots(): Promise<{ name: string; root: string }[]> {
   });
 }
 
-const refused = (code: StudioBuildCode, text: string) => ({ errors: [{ text, detail: { code } }] });
+const refused = (code: StudioBuildCode) => ({ errors: [{ text: "Studio import refused", detail: { code } }] });
 
 /** Second C-03 line: whatever esbuild resolves must pass `importRefusal`. Nothing else is read. */
 function containment(root: string): Plugin {
@@ -219,12 +253,12 @@ function containment(root: string): Plugin {
       const platform = PLATFORM_PACKAGES.find(name => args.path === name || args.path.startsWith(name + "/"));
       if (platform) {
         try { return { path: fileURLToPath(import.meta.resolve(args.path, `file://${studioDirectory}/`)) }; }
-        catch { return refused("platform_import_unresolved", `平台包里没有这个入口：${args.path}`); }
+        catch { return refused("platform_import_unresolved"); }
       }
       if (args.path.startsWith("node:")) return { path: args.path, external: true };
       // A relative or absolute path out of the copy names a file the copy does not have; say why rather than "could not resolve".
       if ((args.path.startsWith(".") || isAbsolute(args.path)) && inside(root, args.importer) && !inside(root, resolve(args.resolveDir, args.path))) {
-        return refused("import_outside_draft", `import 指向草稿目录之外：${args.path}`);
+        return refused("import_outside_draft");
       }
       const resolved = await builder.resolve(args.path, { kind: args.kind, resolveDir: args.resolveDir, pluginData: "contained" });
       if (resolved.errors.length) return undefined;
@@ -232,7 +266,7 @@ function containment(root: string): Plugin {
       if (resolved.external) return resolved;
       const real = await realpath(resolved.path).catch(() => resolved.path);
       const code = importRefusal({ draft: root, platforms: (await platformPackageRoots()).map(item => item.root), importer: args.importer, target: real });
-      if (code) return refused(code, code === "import_outside_platform" ? `平台包里的 import 指向平台包之外：${args.path}` : `import 指向草稿目录之外：${args.path}`);
+      if (code) return refused(code);
       return resolved;
     });
   } };
@@ -247,7 +281,7 @@ const TSCONFIG = "{}";
 /** Where `out` really is, checked before anything is created: neither it nor the draft may hold the other, links included. */
 async function outputPath(draft: string, requested: string): Promise<string> {
   const target = resolve(requested);
-  const clash = () => studioErrors.build_path_escape("构建输出目录不能和草稿目录互相包含");
+  const clash = () => studioErrors.build_path_escape("Draft and build directories overlap", { key: "workbench.plugin-studio.error.overlap" });
   let existing = dirname(target);
   while (!(await lstat(existing).catch(() => null))) existing = dirname(existing);
   const planned = join(await realpath(existing), relative(existing, target));
@@ -290,9 +324,9 @@ export async function buildDraft(input: StudioBuildInput): Promise<StudioBuildRe
       const path = (error.details as { path?: unknown } | undefined)?.path;
       const code: StudioBuildCode = error.code === "plugin_builder.build_draft_changed" ? "draft_changed"
         : error.code === "plugin_builder.build_draft_unreadable" ? "draft_unreadable" : "path_escape";
-      result = { ok: false, outputs: [], errors: [{ code, ...(typeof path === "string" ? { file: path } : {}), text: error.message }], warnings: [] };
+      result = { ok: false, outputs: [], errors: [{ code, ...(typeof path === "string" ? { file: path } : {}), text_key: error.text_key ?? "common.error.invalid", text_args: error.text_args }], warnings: [] };
     }
-    for (const list of [result.errors, result.warnings]) for (const item of list) {
+    for (const item of result.warnings) {
       if (!("message" in item)) item.text = local(item.text);
     }
     await writeFile(join(stage, "build-result.json"), JSON.stringify(result, null, 2));
@@ -318,7 +352,9 @@ function localPaths(pairs: readonly [string, string][]): (text: string) => strin
 async function bundle(root: string, out: string, platforms: readonly { name: string; root: string }[], signal?: AbortSignal): Promise<StudioBuildResult> {
   const notes = await packageNotes(root);
   const ignored: StudioBuildMessage[] = (await lstat(join(root, "tsconfig.json")).catch(() => null))
-    ? [{ code: "tsconfig_ignored", file: "tsconfig.json", text: "构建不读 tsconfig.json，按平台的固定设置编译" }] : [];
+    ? [{ code: "tsconfig_ignored", file: "tsconfig.json",
+      text: "Build ignores tsconfig.json and compiles with the platform settings",
+      message: { owner: "workbench", key: "workbench.plugin-studio.warning.tsconfig-ignored" } }] : [];
   const result: StudioBuildResult = { ok: true, outputs: [], errors: [], warnings: [...notes, ...ignored] };
   // esbuild names files relative to the copy; a platform package's file comes out as `../…`, named here by its package instead.
   const fileOf = (file: string): string | undefined => {
@@ -335,13 +371,19 @@ async function bundle(root: string, out: string, platforms: readonly { name: str
   for (const [entry, output] of ENTRIES) {
     signal?.throwIfAborted();
     if (!(await lstat(join(root, entry)).catch(() => null))) {
-      if (entry === "src/index.ts") result.errors.push({ code: "entry_missing", file: entry, text: "缺少插件入口" });
+      if (entry === "src/index.ts") result.errors.push({ code: "entry_missing", file: entry, text_key: "workbench.plugin-studio.error.entry-missing" });
       continue;
     }
     const built = await build({ entryPoints: [join(root, entry)], absWorkingDir: root, outfile: join(out, output), bundle: true, format: "esm",
       platform: entry === "src/index.ts" ? "node" : "browser", target: entry === "src/index.ts" ? "node24" : "es2022", write: true,
       logLevel: "silent", tsconfigRaw: TSCONFIG, plugins: [containment(root)] }).catch((error: { errors?: Message[]; warnings?: Message[] }) => {
-      result.errors.push(...(error.errors ?? [{ text: "构建没能完成", location: null, detail: undefined }]).map(message));
+      for (const failure of error.errors ?? [{ text: "Compilation failed", location: null, detail: undefined }]) {
+        const { code, file, line } = message(failure);
+        const text_key = code === "platform_import_unresolved" ? "workbench.plugin-studio.error.import-missing"
+          : code === "import_outside_draft" ? "workbench.plugin-studio.error.import-outside"
+          : code === "import_outside_platform" ? "common.error.invalid" : "workbench.plugin-studio.error.compile";
+        result.errors.push({ code, text_key, ...(file === undefined ? {} : { file, line }) });
+      }
       result.warnings.push(...(error.warnings ?? []).map(message));
       return null;
     });
@@ -352,51 +394,9 @@ async function bundle(root: string, out: string, platforms: readonly { name: str
   }
   // The Manifest, its words and its Agent prompt bodies (`prompts/<id>.md`) go into the package as written; a link is not a file and is not
   // copied. Nor is a linked `locales/` or `prompts/` folder read (C-03): the folder itself must be a real folder whose real path stays in the draft.
-  const realRoot = await realpath(root);
-  const listed = async (folder: string, suffix: string) => {
-    if (!(await lstat(join(root, folder)).catch(() => null))?.isDirectory()) return [];
-    const real = await realpath(join(root, folder)).catch(() => null);
-    if (real === null || real === realRoot || !inside(realRoot, real)) return [];
-    return (await readdir(join(root, folder)).catch(() => [] as string[])).filter(name => name.endsWith(suffix)).map(name => folder + "/" + name);
-  };
-  const listedTree = async (folder: string): Promise<string[]> => {
-    const start = join(root, folder);
-    if (!(await lstat(start).catch(() => null))?.isDirectory()) return [];
-    const realStart = await realpath(start).catch(() => null);
-    if (realStart === null || realStart === realRoot || !inside(realRoot, realStart)) return [];
-    const collected: string[] = [];
-    const walk = async (relDir: string): Promise<void> => {
-      const entries = (await readdir(join(root, relDir)).catch(() => [] as string[])).sort();
-      for (const name of entries) {
-        const relPath = `${relDir}/${name}`;
-        const fullPath = join(root, relPath);
-        const info = await lstat(fullPath).catch(() => null);
-        if (!info || info.isSymbolicLink()) continue;
-        const realPath = await realpath(fullPath).catch(() => null);
-        if (realPath === null || !inside(realStart, realPath)) continue;
-        if (info.isDirectory()) await walk(relPath);
-        else if (info.isFile()) collected.push(relPath);
-      }
-    };
-    await walk(folder);
-    return collected;
-  };
-  const manifestRaw = await readFile(join(root, "manifest.json"), "utf8").catch(() => null);
-  const parsedManifest = manifestRaw ? parseJson<{ ui?: Parameters<typeof manifestSvgIconPaths>[0]["ui"] } | null>(manifestRaw, null) : null;
-  const declaredSvgIcons: string[] = [];
-  if (parsedManifest && typeof parsedManifest === "object" && parsedManifest.ui && typeof parsedManifest.ui === "object") {
-    for (const svgPath of manifestSvgIconPaths(parsedManifest as Parameters<typeof manifestSvgIconPaths>[0])) {
-      const fullPath = join(root, svgPath);
-      const info = await lstat(fullPath).catch(() => null);
-      if (!info || info.isSymbolicLink() || !info.isFile()) continue;
-      const realPath = await realpath(fullPath).catch(() => null);
-      if (realPath === null || !inside(realRoot, realPath)) continue;
-      declaredSvgIcons.push(svgPath);
-    }
-  }
-  for (const file of new Set(["manifest.json", ...await listed("locales", ".json"), ...await listed("prompts", ".md"), ...await listedTree("skills"), ...declaredSvgIcons])) {
+  for (const file of await collectPackageFiles(root)) {
     if (!(await lstat(join(root, file)).catch(() => null))?.isFile()) {
-      if (file === "manifest.json") result.errors.push({ code: "manifest_missing", file, text: "缺少 manifest.json" });
+      if (file === "manifest.json") result.errors.push({ code: "manifest_missing", file, text_key: "workbench.plugin-studio.error.description-missing" });
       continue;
     }
     await mkdir(dirname(join(out, file)), { recursive: true });
@@ -416,4 +416,49 @@ async function bundle(root: string, out: string, platforms: readonly { name: str
   }
   result.ok = result.errors.length === 0;
   return result;
+}
+
+async function collectPackageFiles(root: string): Promise<Set<string>> {
+  const realRoot = await realpath(root);
+  const realDirectory = async (folder: string): Promise<string | null> => {
+    const start = join(root, folder);
+    if (!(await lstat(start).catch(() => null))?.isDirectory()) return null;
+    const real = await realpath(start).catch(() => null);
+    return real !== null && real !== realRoot && inside(realRoot, real) ? real : null;
+  };
+  const safeEntry = async (base: string, rel: string) => {
+    const info = await lstat(join(root, rel)).catch(() => null);
+    if (!info || info.isSymbolicLink()) return null;
+    const real = await realpath(join(root, rel)).catch(() => null);
+    return real !== null && inside(base, real) ? info : null;
+  };
+  const listed = async (folder: string, suffix: string) =>
+    await realDirectory(folder)
+      ? (await readdir(join(root, folder)).catch(() => [] as string[])).filter(name => name.endsWith(suffix)).map(name => `${folder}/${name}`)
+      : [];
+  const listedTree = async (folder: string): Promise<string[]> => {
+    const realStart = await realDirectory(folder);
+    if (!realStart) return [];
+    const collected: string[] = [];
+    const walk = async (relDir: string): Promise<void> => {
+      for (const name of (await readdir(join(root, relDir)).catch(() => [] as string[])).sort()) {
+        const relPath = `${relDir}/${name}`;
+        const info = await safeEntry(realStart, relPath);
+        if (!info) continue;
+        if (info.isDirectory()) await walk(relPath);
+        else if (info.isFile()) collected.push(relPath);
+      }
+    };
+    await walk(folder);
+    return collected;
+  };
+  const manifestRaw = await readFile(join(root, "manifest.json"), "utf8").catch(() => null);
+  const parsedManifest = manifestRaw ? parseJson<{ ui?: Parameters<typeof manifestSvgIconPaths>[0]["ui"] } | null>(manifestRaw, null) : null;
+  const declaredSvgIcons: string[] = [];
+  if (parsedManifest?.ui && typeof parsedManifest.ui === "object") {
+    for (const svgPath of manifestSvgIconPaths(parsedManifest as Parameters<typeof manifestSvgIconPaths>[0])) {
+      if ((await safeEntry(realRoot, svgPath))?.isFile()) declaredSvgIcons.push(svgPath);
+    }
+  }
+  return new Set(["manifest.json", ...await listed("locales", ".json"), ...await listed("prompts", ".md"), ...await listedTree("skills"), ...declaredSvgIcons]);
 }

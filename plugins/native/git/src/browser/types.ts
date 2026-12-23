@@ -1,22 +1,20 @@
+import type { GitSelected, WorkspaceGitResult } from "../action-definitions.js";
+import type { GitListKind } from "../changes.js";
+import { conflictBlocks } from "../conflict-blocks.js";
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
-import type { OwnedTextRef, UiPluginClientHost, UiClientScope, UiClientTranslate, UiPageDrafts, UiPageReviews, UiPageWorkspaces } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { ReviewNotice } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
-import type { WorkspaceGitResult } from "../types.js";
-
-export type Translate = UiClientTranslate;
+import type { OwnedTextRef, UiClientScope, UiPageDrafts, UiPageReviews, UiPageWorkspaces, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 
 /** The mounted root's lifetime (packages/ui-host client-lifecycle): what Git uses of it. */
 export interface GitLifetime extends Pick<UiClientScope, "alive" | "visible" | "whenVisible" | "assertCurrent" | "signal"> {
   listen(target: EventTarget, name: string, callback: (event: Event) => void): void;
 }
 
-/** How a Host review ended, as the review list tells the page. */
-export interface DecisionOutcome { readonly workspaceId?: string | null; readonly sessionId?: string | null; readonly state: string }
-
 /** What the Git bundle's factory gets on its own isolated `srcdoc` page. */
-export interface GitFactoryHost extends Pick<UiPluginClientHost, "onRefresh"> {
+export interface GitFactoryHost extends Pick<UiPluginClientHost, "onRefresh" | "pluginId" | "recordSelected"> {
   readonly drafts: UiPageDrafts;
-  readonly root?: ParentNode;
+  readonly root: HTMLElement;
   mountPluginClient(root: Element): GitLifetime | null;
   /** A platform path in the current project. */
   route(path: string): string;
@@ -24,29 +22,17 @@ export interface GitFactoryHost extends Pick<UiPluginClientHost, "onRefresh"> {
   pluginRoute(path: string): string;
   /** The Host's review lists: a rendering hook that calls back with the outcome, never a decision. */
   readonly reviews: UiPageReviews<Element>;
-  /** Opens another plugin's page (a link on Git's own page). */
-  openPlugin?(plugin: string): void;
-  /** Reads the folder the page shows again for every client on the page; Git alone refreshes when it is absent. */
-  refreshWorkspace?(): void;
   /** The Host's folder service: making a folder read-write, which the person confirms in the Host's own dialog. */
   readonly workspaces?: Pick<UiPageWorkspaces, "setReadWrite">;
 }
 
-/** What Git's client uses: the factory's host with the requests Git makes and the ports of the page it is mounted in. */
-export interface GitHost extends Pick<UiPluginClientHost, "onRefresh"> {
-  readonly drafts: UiPageDrafts;
-  readonly root?: ParentNode;
-  mountPluginClient(root: Element): GitLifetime | null;
+/** Own-page requests and the review list bound to this view. */
+export interface GitHost extends Pick<GitFactoryHost, "root" | "pluginId" | "drafts" | "onRefresh" | "workspaces" | "recordSelected"> {
   /** One request to Git's routes (a failure is an Error). */
   request(path: string, method?: "GET" | "POST", body?: unknown, signal?: AbortSignal): Promise<unknown>;
-  /** The comparison Diff drew for a diff that was read and kept, by Diff's page action. */
+  /** Diff reads the exact version Git published. The browser draws the structured comparison. */
   diffState(reference: ArtifactReference, signal?: AbortSignal): Promise<unknown>;
-  openResult(): void;
-  closeResult(): void;
-  /** Shows the Host's reviews of this workspace in `element`; resolves when they are drawn. */
-  showReviews?(element: Element, refs: readonly { run_id: string }[], sessionId: string | null, workspaceId: string, query: undefined, control: { lifetime: GitLifetime; signal: AbortSignal | undefined }): Promise<unknown> | undefined;
-  refreshWorkspace?(): void;
-  readonly workspaces?: Pick<UiPageWorkspaces, "setReadWrite">;
+  showReviews(element: Element, workspaceId: string, signal?: AbortSignal): Promise<void>;
 }
 
 declare global {
@@ -55,7 +41,7 @@ declare global {
 }
 
 export interface Upstream { readonly name: string; readonly ahead: number; readonly behind: number }
-export interface ListItem { readonly kind: "conflicts" | "staged" | "changes"; readonly path: string[]; readonly label: string }
+export interface ListItem { readonly kind: GitListKind; readonly path: readonly string[]; readonly label: string; readonly code?: string }
 export interface View {
   readonly phase: string;
   readonly counts: Readonly<Record<ListItem["kind"], number>>;
@@ -66,36 +52,16 @@ export interface View {
 }
 
 /** A diff that was read and kept (a fixed version in the diff plugin). */
-export interface Selected {
-  readonly workspace_id: string;
-  readonly path: string[];
-  readonly previous_path?: string[];
-  readonly side: "index" | "worktree";
-  readonly revision: string;
-  readonly version: number;
-  readonly reference: ArtifactReference;
-}
-export interface StateAnswer extends Page<ListItem> { readonly workspace: { readonly workspace_id: string }; readonly selected?: Selected | null; readonly view: View }
+export type Selected = GitSelected;
+export interface StateAnswer extends Page<ListItem> { readonly workspace: { readonly workspace_id: string; readonly name?: string }; readonly view: View }
 export interface DiffAnswer { readonly result: { readonly outcome: string; readonly message?: string }; readonly selected: Selected }
-export interface HtmlAnswer { readonly html?: string }
-
-export interface Reconciliation { readonly actor_id: string; readonly at: string; readonly reason: string }
-export interface ReviewRecord {
-  readonly review_id: string;
-  readonly action: string;
-  readonly paths: readonly string[];
-  readonly requested_at: string;
-  readonly decided_by?: string | null;
-  readonly decided_at?: string | null;
-  readonly reconciliation?: Reconciliation | null;
-  readonly failure_reason?: string | null;
-}
-export interface ReviewResult { readonly review: ReviewRecord; readonly outcome: string }
-/** One result of a decided review, whether it is kept in the project yet, and why it cannot be. */
-export interface ResultRow { readonly result: ReviewResult; saved?: { readonly result: ReviewResult; readonly reference: ArtifactReference; readonly version: number } | null; readonly unavailable?: string }
 export type HistoryPage<T> = Page<T> & { readonly workspace: { readonly workspace_id: string } };
 
-export interface OperationRecord { readonly operation_id: string; readonly review_id: string; readonly tool: string; readonly outcome: string; readonly detail_text?: OwnedTextRef; readonly failure_reason?: string; readonly summary_text?: OwnedTextRef }
+export interface OperationRecord {
+  readonly operation_id: string; readonly review_id: string; readonly tool: string; readonly outcome: string; readonly requested_at: string;
+  readonly detail_text?: OwnedTextRef; readonly failure?: ReviewNotice; readonly summary_text?: OwnedTextRef;
+  readonly paths?: readonly string[]; readonly saved_version?: number;
+}
 export interface Remote { readonly name: string }
 export interface SourceSummary {
   readonly branch: string | null;
@@ -107,6 +73,7 @@ export interface SourceSummary {
   readonly staged: readonly unknown[];
   readonly conflicted: readonly string[];
   readonly merging: boolean;
+  readonly merging_from?: string;
   readonly branches: readonly string[];
   readonly revision: string;
 }
@@ -114,11 +81,64 @@ export interface SummaryAnswer { readonly summary: SourceSummary | null; readonl
 export interface ConflictAnswer { readonly revision: string; readonly outcome: string; readonly message?: string; readonly ours: string; readonly theirs: string; readonly conflicts: number; readonly text: string }
 export type PrSupportAnswer = Extract<WorkspaceGitResult, { message: string }>;
 
-/** What Git hands back to the bundle that mounts it. */
-export interface GitBrowser {
-  refresh(): Promise<void>;
-  /** Shows another of the project's folders: the page that mounts Git keeps where it looks. */
-  browse(workspaceId: string): void;
-  afterDecision(outcome: DecisionOutcome): Promise<void>;
-  show(face: string): void;
+// --- Conflict & form draft data helpers ---
+
+/** What the person chose for one place: a side, both, or their own lines. */
+export type Choice = "ours" | "theirs" | "both" | { readonly own: string };
+/**
+ * A conflicted file being settled. `base` is the file on disk this began from. The choices are made on `from` (the file as read, or the whole
+ * text the person last edited), one for each of its conflicts; `text` is what they add up to, and what is sent.
+ */
+export interface ConflictDraft { readonly base: string; readonly text: string; readonly from?: string; readonly picks?: readonly (Choice | null)[] }
+interface SentFields { message: string; prTitle: string; prBody: string }
+export interface PreparedEdit {
+  readonly operation_id: string;
+  readonly action: string;
+  readonly fields: Readonly<Partial<SentFields>>;
+  readonly conflict?: { readonly path: string; readonly key: string; readonly snapshot: { readonly base: string; readonly text: string } };
+}
+export interface WorkspaceForm extends SentFields {
+  prBase: string;
+  prDraft: boolean;
+  prepared: PreparedEdit[];
+}
+export const emptyForm = (): WorkspaceForm => ({ message: "", prTitle: "", prBody: "", prBase: "", prDraft: false, prepared: [] });
+/** A conflict's draft, or the file as read from disk while the person has not changed it. */
+export const conflictValue = (draft: { readonly entry: { readonly value: ConflictDraft | null }; readonly disk: string }): ConflictDraft =>
+  draft.entry.value ?? { base: draft.disk, text: draft.disk };
+
+/** A run of lines as they are, or one place to settle. */
+type Part = { readonly lines: readonly string[] } | { readonly ours: readonly string[]; readonly theirs: readonly string[]; readonly marked: readonly string[] };
+export const isPlace = (part: Part): part is Extract<Part, { ours: readonly string[] }> => "ours" in part;
+/** The text cut at its conflicts, in order. */
+export function partsOf(text: string): Part[] {
+  const lines = text.split("\n"), parts: Part[] = [];
+  let at = 0;
+  for (const block of conflictBlocks(text)) {
+    if (block.start > at) parts.push({ lines: lines.slice(at, block.start) });
+    parts.push({ ours: block.ours, theirs: block.theirs, marked: lines.slice(block.start, block.end + 1) });
+    at = block.end + 1;
+  }
+  if (at < lines.length) parts.push({ lines: lines.slice(at) });
+  return parts;
+}
+/** The lines a choice leaves in the file. */
+export const chosenLines = (place: Extract<Part, { ours: readonly string[] }>, pick: Choice): readonly string[] =>
+  pick === "ours" ? place.ours : pick === "theirs" ? place.theirs : pick === "both" ? [...place.ours, ...place.theirs] : pick.own === "" ? [] : pick.own.split("\n");
+/** A text box hands back every line with a plain ending. Text typed into a file whose lines all end in CRLF keeps the file's ending. */
+export const endingsLike = (typed: string, file: string): string => /\r\n/.test(file) && !/(?:^|[^\r])\n/.test(file) ? typed.replace(/\r?\n/g, "\r\n") : typed;
+/** The file the choices add up to; a place without one keeps its markers. */
+export function compose(from: string, picks: readonly (Choice | null)[]): string {
+  let index = 0;
+  return partsOf(from).flatMap(part => {
+    if (!isPlace(part)) return part.lines;
+    const pick = picks[index++];
+    return pick ? chosenLines(part, pick) : part.marked;
+  }).join("\n");
+}
+
+export const formKey = (workspace: string): string => `git.edit.v1:${workspace}`;
+export async function conflictKey(workspace: string, path: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify([workspace, path])));
+  return "git.conflict.v1:" + [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, "0")).join("");
 }

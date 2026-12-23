@@ -1,20 +1,24 @@
 # @molis-ai/molis-work-plugin-probe
 
-这个笔记插件供 [生命周期对照测试](../../tests/probe-plugin.test.ts) 使用。它不随应用发布，也不加入日常开发的工作区。
+This notes plugin is a test fixture for comparing a plugin's lifecycle under two distribution methods. It is not shipped with the app and is not part of the daily development workspace.
 
-测试在仓库副本里把本目录放到 `plugins/native/probe`。应用通过 `src/registration.ts` 登记插件。打包时，`prepare-package.mjs` 把同一份声明、方法和 Agent 提示词写成打包器读取的文件，`molis-work-plugin pack` 编译 `src/index.ts` 和 `src/client.ts`。原应用通过 `molis-work plugin install` 安装这个包。两边分别使用独立的临时 Home。
+## In this repository
 
-## 探针覆盖什么
+The [lifecycle comparison test](../../tests/probe-plugin.test.ts) uses this plugin.
 
-- 打开笔记页，检查导航和舞台、页面文档、样式和脚本。默认笔记本可在个人和项目两层设置，项目取消覆盖后继承个人值。
-- 新建、撤销、搜索和分享笔记，检查动作、路由、文件、事件、端口、成果预览、通知和到期登记。插件声明后台作业、方法、Agent 提示词、市场分类和中英日三种语言。项目关闭后仍能发现笔记同步集合。
-- 无需账号的笔记来源在同一个表单提供手填地址和预设，按 ETag 续取。
-- 通过插件自己的服务绑定笔记来源，拉取一次并做网页搜索。探针用固定数据回答，检查来源只知道有没有账号，拿不到连接 ID 或凭据引用。
-- 仅在测试副本里用 `src/personal.ts` 构建没有页面的个人范围插件。打开项目前就能绑定来源。项目和个人空间都能调用同一个动作，在项目里停用后，个人空间仍能调用并同步。
-- 更换版本并重启宿主，停用、启用、撤销权限、恢复、保留数据卸载、重装和尝试导出。两种来源各走一遍 [同一个脚本](../../tests/fixtures/probe-lifecycle.mjs)。
+The test copies this directory into a repository copy as `plugins/native/probe`. The workspace packer reads `src/registration.ts` directly. When packing, `prepare-package.mjs` writes the same declaration, methods and Agent prompts into the files the packer reads, and `molis-work-plugin pack` compiles `src/index.ts` and `src/client.ts`. The original app installs the package with `molis-work plugin install`. Each side uses its own temporary Home.
 
-## 修改后验证
+### What the probe covers
 
-`node scripts/machine-slot.mjs run browser --label "probe" -- node scripts/run-tests.mjs --jobs 1 tests/probe-plugin.test.ts`
+- Under both distribution methods, the isolated frame runs the same `src/client.ts`. The [browser test](../../tests/probe-plugin.e2e.test.ts) covers the first read, opening the side panel, refreshing the two frames separately, and withdrawal after disable. The client keeps the note's original runs of spaces and line breaks, and after a refresh the focus stays on the action button. Both installs load the shared stylesheet and their own packaged `client.css`. The packer writes the stylesheet from `src/styles.ts` through `prepare-package.mjs`. The default notebook can be set at two levels, personal and project, and a project that clears its override inherits the personal value.
+- Create, undo, search and share a note, and check the action, route, file, event, port, artifact preview, notification and due registrations. The plugin declares a background job, methods, Agent prompts, a marketplace category and three languages (en, zh, ja). After a project is closed, the note sync collection can still be discovered.
+- The note source that needs no account offers a typed-in address and presets in the same form, and continues with ETag.
+- The plugin's own service binds the note source, pulls once and does a web search. The probe answers with fixed data and checks that the source knows only whether an account exists and cannot get a connection id or credential reference.
+- Only in the test copy, `src/personal.ts` builds a personal-scope plugin with no page. A source can be bound before any project is opened. Both a project and the personal space can call the same action, and after it is disabled in the project, the personal space can still call it and sync.
+- Change the version and restart the Host; disable, enable, revoke permission, recover, uninstall with data kept, reinstall and try export. Both sources run through [the same script](../../tests/fixtures/probe-lifecycle.mjs).
 
-测试逐步比较两边的结果。`KNOWN_DIFFERENCES` 记录当前差异和负责消除它的阶段。新增差异、已有差异的值变化、差异消失都会让测试失败。两边行为统一后，在同一改动里删掉对应条目。
+### Verify after a change
+
+`node scripts/machine-slot.mjs run browser --label "probe" -- node scripts/run-tests.mjs --jobs 1 tests/probe-plugin.test.ts tests/probe-plugin.e2e.test.ts`
+
+The test compares the results of the two sides step by step. `KNOWN_DIFFERENCES` records the current differences and the stage that is to remove each one. A new difference, a changed value in an existing difference, or a disappeared difference fails the test. When the two sides behave the same, delete the matching entry in the same change.

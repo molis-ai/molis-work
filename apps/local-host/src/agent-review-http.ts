@@ -1,26 +1,38 @@
-import { pluginPageRequest } from "./plugin-page-authority.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
-
-import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
-import type { AgentReviewStatus, AgentReviewObservation, AgentReviewRequest, AgentReviewDecisionAvailability, AgentReviewRow } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { BackgroundTaskHeldReview } from "@molis-ai/molis-work-contracts/services/mainline";
-import { isDecidable, isReviewDocumentReadable, renderAgentReviewDocument, renderAgentReviewSurface, renderAgentReviewRecovery, reviewSourceSummary } from "@molis-ai/molis-work-app-workbench";
+import { isDecidable, isReviewDocumentReadable, renderAgentReviewDocument, renderAgentReviewRecovery, renderAgentReviewSurface, reviewSourceSummary } from "@molis-ai/molis-work-app-workbench";
 export { isReviewDocumentReadable, reviewSourceSummary };
-import { escapeHtml, format, icon, say, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { ActionError, PERSONAL_SPACE_PROJECT_ID, requireSynchronous, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
+import {
+  agentAuthorizationActions,
+  type AgentReviewDecisionAvailability,
+  type AgentReviewObservation,
+  type AgentReviewRequest,
+  type AgentReviewRow,
+  type AgentReviewStatus,
+  AGENT_REVIEW_REMEMBER,
+} from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { BackgroundTaskHeldReview } from "@molis-ai/molis-work-contracts/services/mainline";
+import type { ProjectTrustedDecision } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import { actionErrorKind, reviewTextChange } from "@molis-ai/molis-work-plugin-sdk";
-
-import { ActionError, requireSynchronous, type ActionDefinition, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { reviewProjectFor, type ComputerRoundHolder } from "./computer/computer-policy.js";
-import { readLocalWebBody, sendLocalWebJson, writeLocalJson } from "./web-http.js";
-import { localizeActionErrorResponse, localizeWebErrorMessage, readErrorWord } from "./ui-error-words.js";
-import { responseAbortSignal, webEntryDoor, webEntryProvider } from "./web-entry-actions.js";
-import type { MolisWorkLocalHost } from "./project-host.js";
-import { webEffectControl } from "./authorization-settings-control.js";
-import { webManagementAuthenticated } from "./web-sessions.js";
-import { reviewProposalVersion } from "@molis-ai/molis-work-service-agent-host";
+import { escapeHtml, format, icon, say, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { reviewProposalVersion, type AgentHost } from "@molis-ai/molis-work-service-agent-host";
+import { projectReviewDecisions } from "@molis-ai/molis-work-service-permissions";
 import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
+import { localizeActionErrorResponse, runWithRegisteredText, webManagementAuthenticated } from "@molis-ai/molis-work-host-base";
+import { authorizationOwnerTitles, invokeAuthorizationManagement, type AuthorizationManagementPorts } from "./authorization-management.js";
+import { authorizationSettingsControl, webEffectControl } from "./authorization-settings-control.js";
+import { commandSandbox, commandSandboxConsent, commandTierCall, storedCommandTier, type CommandTier } from "./board-permission.js";
+import { reviewProjectFor, type ComputerRoundHolder } from "@molis-ai/molis-work-service-computer";
+import { entryUserAction } from "./entry-user-action.js";
+import { molisWorkHostProjectReference } from "./host-project-reference.js";
+import { pluginPageRequest } from "./plugin-page-authority.js";
+import type { HostActionClients, HostAuthorizationAccess, HostHomeParts, HostProjects } from "./project-host-ports.js";
+import { projectRulesFromSettings } from "./project-review-entry.js";
 import { runningHomePluginText, type RunningPluginText, type RunningRelease } from "./running-plugin-text.js";
-import { runWithRegisteredText } from "./web-locale.js";
+import { responseAbortSignal, webEntryDoor, webEntryProvider } from "./web-entry-actions.js";
+import { readLocalWebBody, sendLocalWebJson, sendLocalWebRefusal, sendMethodNotAllowed, writeLocalJson } from "./web-http.js";
+import type { WebRequestContext } from "./web-routing.js";
 
 /**
  * The Host's review queue over HTTP.
@@ -32,7 +44,7 @@ import { runWithRegisteredText } from "./web-locale.js";
 
 export interface AgentReviewHttpPorts {
   /** The Host whose action service carries the person's decision. */
-  host: MolisWorkLocalHost;
+  host: HostActionClients & HostAuthorizationAccess & HostHomeParts & HostProjects;
   projectId: string;
   agentHost: AgentHost;
   /** Who the decision is recorded against. */
@@ -67,20 +79,30 @@ async function reviewRowWords(rows: readonly AgentReviewRow[], words: AgentRevie
 
 /** What the route knows about one request: its ports, and the plugin page's fence when a plugin page asked. */
 interface ReviewEntry { readonly ports: AgentReviewHttpPorts; readonly page: ReturnType<typeof pluginPageRequest> }
-const door = webEntryDoor<ReviewEntry>("agent:reviews", () => uiText.text("workbench.agent-review.entry-refused"));
+const door = webEntryDoor<ReviewEntry>("agent:reviews");
 const reviewId = { type: "string", minLength: 1, maxLength: 200 } as const;
-const missing = (message: string) => new ActionError("actions.missing", message);
+const choice = { type: "object", properties: { review_id: reviewId, version: reviewId, decision: { enum: ["approve", "reject"] },
+  note: { type: "string" }, remember: { enum: [...AGENT_REVIEW_REMEMBER] }, lifespan: { enum: ["permanent", "once"] } }, required: ["review_id", "version", "decision"] } as const;
+const missingReview = () => new ActionError("actions.missing", "Pending review not found", { text_key: "workbench.agent-review.review-missing" });
+const missingOperation = () => new ActionError("actions.missing", "Original operation not found", { text_key: "workbench.agent-review.operation-missing" });
 const REVIEW_CONFLICT = "agent.review_conflict";
+const unavailable = () => new ActionError(REVIEW_CONFLICT, "Reconciliation unavailable", { kind: "conflict", text_key: "workbench.agent-review.reconcile-unavailable" });
+const reviewFailure = { decide: "workbench.agent-review.cannot-decide", check: "workbench.agent-review.check-failed" } as const;
 /** A decision or a check that cannot be recorded (decided, cancelled, too soon, nothing to check against) is a conflict, not a fault. */
-const conflict = (error: unknown, fallback: string) => {
+const conflict = (error: unknown, operation: keyof typeof reviewFailure) => {
   if (
     ["forbidden", "not_found", "cancelled"].includes(actionErrorKind(error))
     || (error instanceof ActionError && (error.code === "actions.unavailable" || error.code === "actions.host_closed"))
   ) return error;
   const code = (error as { code?: unknown } | null)?.code;
   const decision = (error as { details?: { review_decision?: AgentReviewDecisionAvailability } } | null)?.details?.review_decision;
-  const message = decision?.available === false ? say.text(decision.reason) : error instanceof Error && error.message ? error.message : fallback;
-  return new ActionError(typeof code === "string" ? code : REVIEW_CONFLICT, message, { kind: "conflict", cause: error });
+  const reason: OwnedTextRef | undefined = decision?.available === false ? decision.reason : undefined;
+  const text_key = reason && "owner" in reason && reason.owner === "workbench" ? reason.key
+    : (error instanceof ActionError ? error.text_key : undefined) ?? reviewFailure[operation];
+  return new ActionError(typeof code === "string" ? code : REVIEW_CONFLICT, "Review decision or reconciliation failed", {
+    kind: "conflict", cause: error, text_key,
+    ...(error instanceof ActionError && error.text_key === text_key && error.text_args ? { text_args: error.text_args } : {}),
+  });
 };
 
 export const agentReviewActions = {
@@ -92,7 +114,7 @@ export const agentReviewActions = {
       required: ["review_id", "version", "mode", "lifetime", "expected_version", "scope_version"] } },
   async (entry, input, caller) => {
     const held = await exactReviewPermission(entry.ports, input.review_id, input.version, input.lifetime);
-    if (input.scope_version !== held.scopeVersion) throw new ActionError("actions.conflict", "原操作范围已变化");
+    if (input.scope_version !== held.scopeVersion) throw new ActionError("actions.conflict", "Original operation scope changed", { text_key: "workbench.agent-review.error.scope-changed" });
     const assertCurrent = () => {
       caller.signal?.throwIfAborted();
       requireSynchronous(caller.assert_authority_current?.()); entry.page?.assertCurrent(); held.assertPending();
@@ -108,28 +130,45 @@ export const agentReviewActions = {
       mode: input.mode, scopes: input.mode === "automatic" ? [held.scope] : [], expires_at: null }, { beforeEffect, assertCurrent }) };
   }),
   decide: door.define({ capability_id: "agent.reviews.decide", scope: "home", effect: "local_write",
-    title: "决定一条待审操作", description: "本人批准或拒绝 Agent 请求的一项操作；批准不等于已经发生，回执另说。",
-    input_schema: { type: "object", properties: { review_id: reviewId, version: { type: "string", minLength: 1, maxLength: 200 }, decision: { enum: ["approve", "reject"] }, note: { type: "string" },
-      remember: { enum: ["permanent"] }, lifespan: { enum: ["permanent", "once"] } }, required: ["review_id", "version", "decision"] } },
+    title: "决定待审操作", description: "本人逐项批准或拒绝 Agent 请求的操作，实际执行结果见各项回执。",
+    input_schema: { type: "object", oneOf: [
+      choice,
+      { type: "object", properties: { items: { type: "array", items: choice, minItems: 1 } }, required: ["items"] },
+    ] } },
   async ({ ports, page }, input, caller) => {
-    const review = ports.agentHost.reviews.get(input.review_id);
+    const queue = ports.agentHost.reviews;
+    const sessions = new Set<string | null>();
+    let projectId: string | undefined;
+    // Only one project can own this selection. Retain the session ids for the live computer-holder check, not the documents.
+    for (const item of "items" in input ? input.items : [input]) {
+      const review = queue.get(item.review_id);
+      if (!review || projectId !== undefined && review.project_id !== projectId) throw missingReview();
+      projectId = review.project_id;
+      sessions.add(review.run?.session_id ?? null);
+    }
+    if (!projectId) throw missingReview();
     const assertCurrent = () => {
       caller.signal?.throwIfAborted();
       requireSynchronous(caller.assert_authority_current?.());
       page?.assertCurrent();
-      const holder = ports.computerHolder?.() ?? null;
-      const projectId = page ? ports.projectId : reviewProjectFor(ports.projectId, review?.run?.session_id ?? null, holder);
-      if (!review || review.project_id !== projectId) throw missing(uiText.text("workbench.agent-review.review-missing"));
+      const holder = page ? null : ports.computerHolder?.() ?? null;
+      const held = holder && sessions.has(holder.sessionId) ? holder.sessionId : null;
+      if (projectId !== reviewProjectFor(ports.projectId, held, holder) || sessions.size > 1 && projectId !== ports.projectId) throw missingReview();
     };
     assertCurrent();
-    await ports.agentHost.reviews.refresh(review!.project_id);
+    await queue.refresh(projectId);
     assertCurrent();
+    const boundary = { submissionId: caller.user_action!.message_ref, beforeEffect: async () => { await caller.beforeEffect(); await page?.beforeEffect(); }, assertCurrent };
     try {
-      return { receipt: await ports.agentHost.reviews.respond({ review_id: input.review_id, version: input.version, decision: input.decision, actor_id: ports.actorId,
-        ...(input.note ? { note: input.note } : {}), ...(input.remember ? { remember: input.remember } : {}), ...(input.lifespan ? { lifespan: input.lifespan } : {}) }, {
-        beforeEffect: async () => { await caller.beforeEffect(); await page?.beforeEffect(); }, assertCurrent,
-      }) };
-    } catch (error) { throw conflict(error, uiText.text("workbench.agent-review.cannot-decide")); }
+      if ("items" in input) {
+        // The door binds the transport's one-time key to the person's action, independently of the body.
+        const results = await queue.respondMany({ items: input.items, actor_id: ports.actorId, submission_id: boundary.submissionId }, boundary);
+        assertCurrent();
+        return { results };
+      }
+      return { receipt: await queue.respond({ review_id: input.review_id, version: input.version, decision: input.decision, actor_id: ports.actorId,
+        ...(input.note ? { note: input.note } : {}), ...(input.remember ? { remember: input.remember } : {}), ...(input.lifespan ? { lifespan: input.lifespan } : {}) }, boundary) };
+    } catch (error) { throw conflict(error, "decide"); }
   }),
   recover: door.define({ capability_id: "agent.reviews.recover", scope: "home", effect: "local_write",
     title: "核对一项结果未知的原操作", description: "本人按原执行记录重新核对，一步按未发生收口，或撤销未发生收口（SUP-04）。",
@@ -144,15 +183,15 @@ export const agentReviewActions = {
     assertCurrent();
     await ports.agentHost.reviews.refresh(ports.projectId);
     assertCurrent();
-    if (ports.agentHost.reviews.get(input.review_id)?.project_id !== ports.projectId) throw missing(uiText.text("workbench.agent-review.operation-missing"));
+    if (ports.agentHost.reviews.get(input.review_id)?.project_id !== ports.projectId) throw missingOperation();
     const observe = ports.observe;
     try {
-      if (!observe) throw new Error(uiText.text("workbench.agent-review.reconcile-unavailable"));
+      if (!observe) throw unavailable();
       return { view: await ports.agentHost.reviews.recover({ review_id: input.review_id, action: input.action, actor_id: ports.actorId,
         ...(input.revision !== undefined ? { revision: input.revision } : {}), ...(input.reason !== undefined ? { reason: input.reason } : {}) }, observe, {
         beforeEffect: async () => { await caller.beforeEffect(); await page?.beforeEffect(); }, assertCurrent,
       }) };
-    } catch (error) { throw conflict(error, uiText.text("workbench.agent-review.check-failed")); }
+    } catch (error) { throw conflict(error, "check"); }
   }),
 };
 export const agentReviewProvider = () => webEntryProvider("system.agent-reviews", "审批", Object.values(agentReviewActions), { owner: "workbench", key: "workbench.provider.agent-reviews" });
@@ -177,21 +216,21 @@ const refuse = (response: ServerResponse, error: unknown) => { const refusal = l
 async function exactReviewPermission(ports: AgentReviewHttpPorts, id: string, version: string, lifetime: "work" | "ongoing") {
   const queue = ports.agentHost.reviews;
   const request = queue.get(id);
-  if (!request?.run || request.project_id !== ports.projectId) throw missing(uiText.text("workbench.agent-review.review-missing"));
+  if (!request?.run || request.project_id !== ports.projectId) throw missingReview();
   try {
-    if (!(await queue.decisions(id)).approve.available) throw new ActionError("actions.conflict", uiText.text("workbench.agent-review.cannot-decide"));
+    if (!(await queue.decisions(id)).approve.available) throw new ActionError("actions.conflict", "Review no longer decidable", { text_key: "workbench.agent-review.cannot-decide" });
     const held = queue.exactPermission(id, version), store = ports.agentHost.workDelegations("prologue");
     if (!held || !store || held.subject.kind !== "work" || held.subject.actor_id !== ports.actorId
       || held.subject.project_id !== request.project_id || held.subject.executor.plugin_id !== request.plugin_id
       || held.subject.executor.install_id !== request.reference.owner.install_id || held.subject.work.id !== request.run.session_id) {
-      throw missing(uiText.text("workbench.agent-review.review-missing"));
+      throw missingReview();
     }
     const subject = lifetime === "work" ? held.subject : { kind: "ongoing" as const, actor_id: held.subject.actor_id,
       project_id: held.subject.project_id, executor: held.subject.executor };
     const current = await store.read(subject);
     held.assertPending();
     return { ...held, subject, current, store, session: request.run.session_id, scopeVersion: reviewProposalVersion(held.scope) };
-  } catch (error) { throw conflict(error, uiText.text("workbench.agent-review.cannot-decide")); }
+  } catch (error) { throw conflict(error, "decide"); }
 }
 
 const STATUSES: readonly AgentReviewStatus[] = [
@@ -205,132 +244,182 @@ export async function handleAgentReviewHttp(
   ports: AgentReviewHttpPorts,
 ): Promise<boolean> {
   if ((request.method === "GET" || request.method === "POST") && url.pathname === "/api/agent/reviews/permission") {
-    const control = webEffectControl(request, response, ports.host, ports.assertAccountCurrent);
-    try {
-      control.assertCurrent();
-      const page = pluginPageRequest(request);
-      if (!webManagementAuthenticated(request) || request.headers["x-molis-plugin-page"] !== undefined) throw new ActionError("actions.forbidden", readErrorWord("common.error.forbidden"));
-      if (request.method === "GET") {
-        const { review_id, version, lifetime } = Object.fromEntries(url.searchParams);
-        if (!review_id || !version || lifetime !== "work" && lifetime !== "ongoing") throw new ActionError("actions.input_invalid", readErrorWord("common.error.invalid"));
-        const held = await exactReviewPermission(ports, review_id, version, lifetime);
-        let automatic = true;
-        try { await held.beforeEffect(); held.assertCurrent(); } catch { automatic = false; }
-        control.assertCurrent(); page?.assertCurrent(); held.assertPending();
-        const selected = held.current?.selections.find(row => row.id === held.current?.selection_id);
-        sendLocalWebJson(response, 200, { title: held.title, scope: held.scope, automatic, scope_version: held.scopeVersion,
-          storage_version: held.current?.storage_version ?? 0, selection: selected ? { mode: selected.mode, revoked_at: selected.revoked_at } : null });
-      } else {
-        const input = await readLocalWebBody(request);
-        type Input = typeof agentReviewActions.permission.definition extends ActionDefinition<infer Value, unknown> ? Value : never;
-        sendLocalWebJson(response, 200, await door.invoke({ ...asPerson(request, ports, responseAbortSignal(response)), assertCurrent: control.assertCurrent },
-          agentReviewActions.permission.definition, input as Input));
-      }
-    } catch (error) { refuse(response, error); }
-    return true;
+    return handleReviewPermissionHttp(request, response, url, ports);
   }
   if ((request.method === "GET" || request.method === "POST") && url.pathname === "/api/agent/reviews/recovery") {
-    if (request.method === "POST") {
-      const control = webEffectControl(request, response, ports.host, ports.assertAccountCurrent);
-      const body = await readLocalWebBody(request);
-      if (typeof body.review_id !== "string" || body.review_id === "") { sendLocalWebJson(response, 404, { error: uiText.text("workbench.agent-review.operation-missing") }); return true; }
-      if (body.action !== "refresh" && body.action !== "not-happened" && body.action !== "undo") { sendLocalWebJson(response, 409, { error: uiText.text("workbench.agent-review.bad-recovery-action") }); return true; }
-      try {
-        const { view } = await door.invoke({ ...asPerson(request, ports, responseAbortSignal(response)), assertCurrent: control.assertCurrent },
-          agentReviewActions.recover.definition, { review_id: body.review_id, action: body.action,
-          ...(typeof body.revision === "string" ? { revision: body.revision } : {}), ...(typeof body.reason === "string" ? { reason: body.reason } : {}) });
-        sendLocalWebJson(response, 200, { view, html: renderAgentReviewRecovery(view, escapeHtml) });
-      } catch (error) { refuse(response, error); }
-      return true;
-    }
-    await ports.agentHost.reviews.refresh(ports.projectId);
-    pluginPageRequest(request)?.assertCurrent();
-    const reviewId = url.searchParams.get("review_id");
-    if (typeof reviewId !== "string" || ports.agentHost.reviews.get(reviewId)?.project_id !== ports.projectId) {
-      sendLocalWebJson(response, 404, { error: uiText.text("workbench.agent-review.operation-missing") }); return true;
-    }
-    if (!ports.observe) { sendLocalWebJson(response, 409, { error: uiText.text("workbench.agent-review.reconcile-unavailable") }); return true; }
-    try {
-      const view = await ports.agentHost.reviews.inspectRecovery(reviewId, ports.observe);
-      sendLocalWebJson(response, 200, { view, html: renderAgentReviewRecovery(view, escapeHtml) });
-    } catch (error) {
-      const message = error instanceof Error ? localizeWebErrorMessage(error, "common.error.conflict") : uiText.text("workbench.agent-review.check-failed");
-      sendLocalWebJson(response, 409, { error: message });
-    }
-    return true;
+    return handleReviewRecoveryHttp(request, response, url, ports);
   }
   if (request.method === "GET" && url.pathname === "/api/agent/reviews") {
-    // Every run of one runtime session, without naming each: a long session's history is not a list of ids.
-    const runSessionId = url.searchParams.get("run_session_id");
-    const projectId = pluginPageRequest(request) ? ports.projectId : reviewProjectFor(ports.projectId, runSessionId, ports.computerHolder?.() ?? null);
-    await ports.agentHost.reviews.refresh(projectId);
-    const requested = url.searchParams.get("status");
-    const status = STATUSES.find((entry) => entry === requested);
-    const runIds = url.searchParams.getAll("run_id");
-    const sessionId = url.searchParams.get("session_id");
-    const workspaceId = url.searchParams.get("workspace_id");
-    const limitParam = url.searchParams.get("limit"), limit = limitParam === null ? undefined : Number(limitParam);
-    if (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 1 || limit > 1000)) {
-      sendLocalWebJson(response, 400, { error: uiText.text("workbench.agent-review.bad-limit") });
-      return true;
-    }
-    const candidates = ports.agentHost.reviews.list(projectId, status)
-      .filter(review => runIds.length === 0 && !sessionId && !workspaceId && !runSessionId || review.run && runIds.includes(review.run.run_id)
-        || runSessionId && review.run?.session_id === runSessionId
-        || sessionId && review.operation?.session_id === sessionId || workspaceId && review.operation?.workspace_id === workspaceId);
-    const projected = await ports.agentHost.reviews.readMany(candidates.map(review => review.review_id));
-    pluginPageRequest(request)?.assertCurrent();
-    const currentProject = pluginPageRequest(request) ? ports.projectId : reviewProjectFor(ports.projectId, runSessionId, ports.computerHolder?.() ?? null);
-    const matched = currentProject === projectId ? projected.filter(row => !status || row.receipt?.status === status) : [];
-    // With a limit, whatever still needs a person or a result is always kept; settled history keeps its latest entries.
-    const open = (row: typeof matched[number]) => !row.receipt || row.receipt.status === "pending" || row.receipt.status === "approved" && !row.receipt.effect_settled && !row.receipt.effect_error;
-    const settled = matched.filter(row => !open(row));
-    const kept = limit === undefined ? null : new Set(settled.sort((a, b) => b.request.requested_at.localeCompare(a.request.requested_at)).slice(0, limit));
-    const rows = (kept ? matched.filter(row => open(row) || kept.has(row)) : matched).map(row => {
-      return row.decisions.approve.available && ports.agentHost.reviews.hasExactPermission(row.request.review_id)
-        ? { ...row, work_permission_available: true as const }
-        : row;
-    });
-    const rowWords = await reviewRowWords(rows, ports.pluginWords);
-    const html = renderAgentReviewSurface({ rows, primitives: {
-      escape: escapeHtml, icon, formatDate: value => format.date(value, "datetime-with-seconds"), ...(rowWords ? { rowWords } : {}),
-    } });
-    sendLocalWebJson(response, 200, { reviews: rows, html, total: matched.length, omitted: matched.length - rows.length });
-    return true;
+    return handleReviewListHttp(request, response, url, ports);
   }
-
+  if (request.method === "POST" && url.pathname === "/api/agent/reviews/workspace-tier") {
+    return handleReviewWorkspaceTierHttp(request, response, ports);
+  }
   if (request.method === "POST" && url.pathname === "/api/agent/reviews/decide") {
+    return handleReviewDecideHttp(request, response, ports);
+  }
+  return false;
+}
+
+async function handleReviewPermissionHttp(request: IncomingMessage, response: ServerResponse, url: URL, ports: AgentReviewHttpPorts): Promise<true> {
+  const control = webEffectControl(request, response, ports.host, ports.assertAccountCurrent);
+  try {
+    control.assertCurrent();
+    const page = pluginPageRequest(request);
+    if (!webManagementAuthenticated(request) || request.headers["x-molis-plugin-page"] !== undefined) throw new ActionError("actions.forbidden", "Review management access denied", { text_key: "common.error.forbidden" });
+    if (request.method === "GET") {
+      const { review_id, version, lifetime } = Object.fromEntries(url.searchParams);
+      if (!review_id || !version || lifetime !== "work" && lifetime !== "ongoing") throw new ActionError("actions.input_invalid", "Invalid review permission request", { text_key: "common.error.invalid" });
+      const held = await exactReviewPermission(ports, review_id, version, lifetime);
+      let automatic = true;
+      try { await held.beforeEffect(); held.assertCurrent(); } catch { automatic = false; }
+      control.assertCurrent(); page?.assertCurrent(); held.assertPending();
+      const selected = held.current?.selections.find(row => row.id === held.current?.selection_id);
+      sendLocalWebJson(response, 200, { title: held.title, scope: held.scope, automatic, scope_version: held.scopeVersion,
+        storage_version: held.current?.storage_version ?? 0, selection: selected ? { mode: selected.mode, revoked_at: selected.revoked_at } : null });
+    } else {
+      const input = await readLocalWebBody(request);
+      type Input = typeof agentReviewActions.permission.definition extends ActionDefinition<infer Value, unknown> ? Value : never;
+      sendLocalWebJson(response, 200, await door.invoke({ ...asPerson(request, ports, responseAbortSignal(response)), assertCurrent: control.assertCurrent },
+        agentReviewActions.permission.definition, input as Input));
+    }
+  } catch (error) { refuse(response, error); }
+  return true;
+}
+
+async function handleReviewRecoveryHttp(request: IncomingMessage, response: ServerResponse, url: URL, ports: AgentReviewHttpPorts): Promise<true> {
+  if (request.method === "POST") {
     const control = webEffectControl(request, response, ports.host, ports.assertAccountCurrent);
     const body = await readLocalWebBody(request);
-    const reviewId = typeof body.review_id === "string" ? body.review_id : "";
-    const decision = body.decision === "approve" || body.decision === "reject"
-      ? body.decision
-      : null;
-    if (reviewId === "" || decision === null) {
-      sendLocalWebJson(response, 400, { error: uiText.text("workbench.agent-review.decision-required") });
-      return true;
-    }
-    if (body.note !== undefined && typeof body.note !== "string") {
-      sendLocalWebJson(response, 400, { error: uiText.text("workbench.agent-review.feedback-invalid") }); return true;
-    }
-    if (body.remember !== undefined && body.remember !== "permanent") {
-      sendLocalWebJson(response, 400, { error: uiText.text("workbench.agent-review.bad-remember") }); return true;
-    }
-    if (body.lifespan !== undefined && body.lifespan !== "permanent" && body.lifespan !== "once") {
-      sendLocalWebJson(response, 400, { error: uiText.text("workbench.agent-review.bad-remember") }); return true;
-    }
+    if (typeof body.review_id !== "string" || body.review_id === "") { refuse(response, missingOperation()); return true; }
+    if (body.action !== "refresh" && body.action !== "not-happened" && body.action !== "undo") { refuse(response, new ActionError("actions.conflict", "Invalid recovery action", { text_key: "workbench.agent-review.bad-recovery-action" })); return true; }
     try {
-      control.assertCurrent();
-      // 200 carries the receipt, not a claim that the effect happened: that is `effect_settled`, and it stays false until a real result comes back.
-      sendLocalWebJson(response, 200, await door.invoke({ ...asPerson(request, ports, responseAbortSignal(response)), assertCurrent: control.assertCurrent }, agentReviewActions.decide.definition, { review_id: reviewId, version: typeof body.version === "string" ? body.version : "", decision,
-        ...(typeof body.note === "string" && body.note !== "" ? { note: body.note } : {}),
-        ...(body.remember === "permanent" ? { remember: body.remember } : {}),
-        ...(body.lifespan === "permanent" || body.lifespan === "once" ? { lifespan: body.lifespan } : {}) }));
+      const { view } = await door.invoke({ ...asPerson(request, ports, responseAbortSignal(response)), assertCurrent: control.assertCurrent },
+        agentReviewActions.recover.definition, { review_id: body.review_id, action: body.action,
+        ...(typeof body.revision === "string" ? { revision: body.revision } : {}), ...(typeof body.reason === "string" ? { reason: body.reason } : {}) });
+      sendLocalWebJson(response, 200, { view, html: renderAgentReviewRecovery(view, escapeHtml) });
     } catch (error) { refuse(response, error); }
     return true;
   }
+  await ports.agentHost.reviews.refresh(ports.projectId);
+  pluginPageRequest(request)?.assertCurrent();
+  const id = url.searchParams.get("review_id");
+  if (typeof id !== "string" || ports.agentHost.reviews.get(id)?.project_id !== ports.projectId) {
+    refuse(response, missingOperation()); return true;
+  }
+  if (!ports.observe) { refuse(response, unavailable()); return true; }
+  try {
+    const view = await ports.agentHost.reviews.inspectRecovery(id, ports.observe);
+    sendLocalWebJson(response, 200, { view, html: renderAgentReviewRecovery(view, escapeHtml) });
+  } catch (error) {
+    refuse(response, conflict(error, "check"));
+  }
+  return true;
+}
 
-  return false;
+async function handleReviewListHttp(request: IncomingMessage, response: ServerResponse, url: URL, ports: AgentReviewHttpPorts): Promise<true> {
+  // Every run of one runtime session, without naming each: a long session's history is not a list of ids.
+  const runSessionId = url.searchParams.get("run_session_id");
+  const projectId = pluginPageRequest(request) ? ports.projectId : reviewProjectFor(ports.projectId, runSessionId, ports.computerHolder?.() ?? null);
+  await ports.agentHost.reviews.refresh(projectId);
+  const requested = url.searchParams.get("status");
+  const status = STATUSES.find(entry => entry === requested);
+  const runIds = url.searchParams.getAll("run_id");
+  const sessionId = url.searchParams.get("session_id");
+  const workspaceId = url.searchParams.get("workspace_id");
+  const limitParam = url.searchParams.get("limit"), limit = limitParam === null ? undefined : Number(limitParam);
+  if (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 1 || limit > 1000)) {
+    refuse(response, new ActionError("actions.input_invalid", "Invalid review limit", { text_key: "workbench.agent-review.bad-limit" }));
+    return true;
+  }
+  const candidates = ports.agentHost.reviews.list(projectId, status)
+    .filter(review => runIds.length === 0 && !sessionId && !workspaceId && !runSessionId || review.run && runIds.includes(review.run.run_id)
+      || runSessionId && review.run?.session_id === runSessionId
+      || sessionId && review.operation?.session_id === sessionId || workspaceId && review.operation?.workspace_id === workspaceId);
+  const key = url.searchParams.get("submission_key");
+  if (key) {
+    const page = pluginPageRequest(request), frame = page && request.headers["x-molis-plugin-page"];
+    const id = typeof frame === "string" ? frame + ":" + key : key;
+    const submission = entryUserAction("web", projectId, { id }).message_ref;
+    const selected = new Set(url.searchParams.getAll("review_id"));
+    const checked = await Promise.all(candidates.filter(item => selected.has(item.review_id)).map(async item => ({
+      item: { review_id: item.review_id, version: item.reference.version },
+      result: await ports.agentHost.reviews.submitted(item, submission, ports.actorId),
+    })));
+    page?.assertCurrent();
+    ports.assertAccountCurrent?.();
+    const current = page ? ports.projectId : reviewProjectFor(ports.projectId, runSessionId, ports.computerHolder?.() ?? null);
+    const visible = current === projectId ? checked : [];
+    sendLocalWebJson(response, 200, {
+      results: visible.flatMap(({ item, result }) => result && result !== "not_saved" ? [{ ...item, receipt: result }] : []),
+      not_saved: visible.flatMap(({ item, result }) => result === "not_saved" ? [item] : []),
+    });
+    return true;
+  }
+  const projected = await ports.agentHost.reviews.readMany(candidates.map(review => review.review_id));
+  pluginPageRequest(request)?.assertCurrent();
+  const currentProject = pluginPageRequest(request) ? ports.projectId : reviewProjectFor(ports.projectId, runSessionId, ports.computerHolder?.() ?? null);
+  const matched = currentProject === projectId ? projected.filter(row => !status || row.receipt?.status === status) : [];
+  const open = (row: typeof matched[number]) => !row.receipt || row.receipt.status === "pending" || row.receipt.status === "approved" && !row.receipt.effect_settled && !row.receipt.effect_error;
+  const settled = matched.filter(row => !open(row));
+  const kept = limit === undefined ? null : new Set(settled.sort((a, b) => b.request.requested_at.localeCompare(a.request.requested_at)).slice(0, limit));
+  const rows = (kept ? matched.filter(row => open(row) || kept.has(row)) : matched).map(row =>
+    row.decisions.approve.available && ports.agentHost.reviews.hasExactPermission(row.request.review_id)
+      ? { ...row, work_permission_available: true as const }
+      : row);
+  const rowWords = await reviewRowWords(rows, ports.pluginWords);
+  const permissions = ports.host.permissions?.service;
+  const tierOn = permissions !== undefined && storedCommandTier(permissions, projectId).tier === "workspace-auto";
+  const html = renderAgentReviewSurface({ rows, primitives: {
+    escape: escapeHtml, icon, formatDate: value => format.date(value, "datetime-with-seconds"), ...(rowWords ? { rowWords } : {}),
+    ...(tierOn ? { commandTierOn: true } : {}),
+  } });
+  sendLocalWebJson(response, 200, { reviews: rows, html, total: matched.length, omitted: matched.length - rows.length });
+  return true;
+}
+
+async function handleReviewWorkspaceTierHttp(request: IncomingMessage, response: ServerResponse, ports: AgentReviewHttpPorts): Promise<true> {
+  const control = webEffectControl(request, response, ports.host, ports.assertAccountCurrent);
+  try {
+    control.assertCurrent();
+    if (!webManagementAuthenticated(request) || request.headers["x-molis-plugin-page"] !== undefined) throw new ActionError("actions.forbidden", "Review management access denied", { text_key: "common.error.forbidden" });
+    const body = await readLocalWebBody(request);
+    await ports.agentHost.reviews.refresh(ports.projectId);
+    const review = typeof body.review_id === "string" ? ports.agentHost.reviews.get(body.review_id) : undefined;
+    if (review?.project_id !== ports.projectId) throw missingReview();
+    const permissions = ports.host.permissions?.service;
+    if (!permissions) throw new ActionError("actions.service_unavailable", "Permission service not configured", { text_key: "common.error.unavailable" });
+    const page = pluginPageRequest(request);
+    const entry = { partitionId: ports.projectId, exists: true, permissions, sandbox: () => commandSandbox(ports.agentHost, async () => {}), ...(page ? { page } : {}) };
+    sendLocalWebJson(response, 200, await commandTierCall({ host: ports.host, request, entry, signal: responseAbortSignal(response), assertCurrent: control.assertCurrent },
+      { tier: "cautious" }));
+  } catch (error) { refuse(response, error); }
+  return true;
+}
+
+async function handleReviewDecideHttp(request: IncomingMessage, response: ServerResponse, ports: AgentReviewHttpPorts): Promise<true> {
+  const control = webEffectControl(request, response, ports.host, ports.assertAccountCurrent);
+  const body = await readLocalWebBody(request);
+  if (!("items" in body) && (!body.review_id || body.decision !== "approve" && body.decision !== "reject")) {
+    refuse(response, new ActionError("actions.input_invalid", "Missing review decision", { text_key: "workbench.agent-review.decision-required" }));
+    return true;
+  }
+  if (body.note !== undefined && typeof body.note !== "string") {
+    refuse(response, new ActionError("actions.input_invalid", "Invalid review feedback", { text_key: "workbench.agent-review.feedback-invalid" })); return true;
+  }
+  if (body.remember !== undefined && !AGENT_REVIEW_REMEMBER.some(kind => kind === body.remember)) {
+    refuse(response, new ActionError("actions.input_invalid", "Invalid review permission lifetime", { text_key: "workbench.agent-review.bad-remember" })); return true;
+  }
+  if (body.lifespan !== undefined && body.lifespan !== "permanent" && body.lifespan !== "once") {
+    refuse(response, new ActionError("actions.input_invalid", "Invalid review permission lifetime", { text_key: "workbench.agent-review.bad-remember" })); return true;
+  }
+  try {
+    control.assertCurrent();
+    type Input = typeof agentReviewActions.decide.definition extends ActionDefinition<infer Value, unknown> ? Value : never;
+    sendLocalWebJson(response, 200, await door.invoke({ ...asPerson(request, ports, responseAbortSignal(response)), assertCurrent: control.assertCurrent },
+      agentReviewActions.decide.definition, body as Input));
+  } catch (error) { refuse(response, error); }
+  return true;
 }
 
 /**
@@ -344,7 +433,7 @@ export async function handleUnscopedAgentReviews(
   url: URL,
   ports: Pick<AgentReviewHttpPorts, "host" | "agentHost" | "actorId" | "computerHolder" | "assertAccountCurrent" | "now"> & { ready?: () => Promise<void> },
 ): Promise<boolean> {
-  if (url.pathname !== "/api/agent/reviews" && url.pathname !== "/api/agent/reviews/decide") return false;
+  if (url.pathname !== "/api/agent/reviews" && url.pathname !== "/api/agent/reviews/decide" && url.pathname !== "/api/agent/reviews/workspace-tier") return false;
   await ports.ready?.();
   return handleAgentReviewHttp(request, response, url, {
     host: ports.host,
@@ -356,4 +445,123 @@ export async function handleUnscopedAgentReviews(
     now: ports.now,
     pluginWords: runningHomePluginText(ports.host),
   });
+}
+
+// ── Authorization management settings HTTP routes (S-authorization-settings) ─────────────────────────────────────────
+
+const historyPageSize = 100;
+
+function projectDecisionSource(project: string, record: ProjectTrustedDecision): ReturnType<typeof reviewSourceSummary> {
+  const chosen = record.presentation?.choices.find(row => row.id === record.decision);
+  return { id: record.decision_id, project_id: project, title: record.presentation?.summary ?? record.review.target.subject.id,
+    phase: uiText.text("workbench.authorization.project-review-recorded"), decision: chosen ? say.text(chosen.label) : record.decision,
+    source: uiText.text("workbench.agent-review.source-person"), person: record.actor_id, at: record.decided_at,
+    detail: record.note };
+}
+
+export async function handleAuthorizationManagementHttp(context: WebRequestContext): Promise<boolean> {
+  const { request, response, url, serverOptions, localHost: host } = context;
+  const history = url.pathname === "/api/settings/authorizations/reviews";
+  const rules = url.pathname === "/api/settings/authorizations/project-rules";
+  const tier = url.pathname === "/api/settings/authorizations/command-tier";
+  if (!rules && !history && !tier && url.pathname !== "/api/settings/authorizations") return false;
+  const home = serverOptions.homeDirectory, assistant = host.assistantStore;
+  const control = authorizationSettingsControl(request, response, host, serverOptions.assertAccountCurrent);
+  try {
+    control.assertCurrent();
+    if (!webManagementAuthenticated(request)) {
+      throw new ActionError("actions.forbidden", "Management entry required for permissions", { text_key: "workbench.authorization.error.personal" });
+    }
+    if (!home) throw new ActionError("actions.service_unavailable", "Permission service unavailable", { text_key: "workbench.authorization.failed" });
+    const list = await context.composition.withCatalog({ homeDirectory: home }, catalog => catalog.listPartitions());
+    const projects = new Map(list.map(project => [project.project_id, molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path })]));
+    const projectId = url.searchParams.get("project") || null;
+    if (tier) {
+      if (request.method !== "GET" && request.method !== "POST") { sendMethodNotAllowed(response, ["GET", "POST"]); return true; }
+      if (!projectId) throw new ActionError("actions.project_required", "Missing permission space", { text_key: "workbench.authorization.error.space-required" });
+      const permissions = host.permissions?.service;
+      if (!permissions) throw new ActionError("actions.service_unavailable", "Permission service unavailable", { text_key: "workbench.authorization.failed" });
+      // A space that is gone reads as gone rather than failing the page; only a space the catalog has can be changed.
+      const entry = { partitionId: projectId, exists: projects.has(projectId), permissions, sandbox: () => commandSandbox(context.agentHost, context.agentReady),
+        consent: () => commandSandboxConsent(context.agentHost, permissions) };
+      const body = request.method === "POST" ? await readLocalWebBody(request) : undefined;
+      const change = body === undefined ? undefined : typeof body.unsandboxed === "boolean" ? { unsandboxed: body.unsandboxed } : { tier: body.tier as CommandTier };
+      const answer = await commandTierCall({ host, request, entry, assertCurrent: control.assertCurrent }, change);
+      control.assertCurrent();
+      sendLocalWebJson(response, 200, answer);
+      return true;
+    }
+    if (projectId && !projects.has(projectId)) throw new ActionError("actions.missing", "Grant project not found", { text_key: "workbench.mcp-access.project-gone" });
+    if (rules) {
+      if (request.method !== "GET" && request.method !== "POST") { sendMethodNotAllowed(response, ["GET", "POST"]); return true; }
+      const project = projectId ? projects.get(projectId) : undefined;
+      if (!project) throw new ActionError("actions.project_required", "Project selection required", { text_key: "workbench.authorization.error.project-required" });
+      const id = url.searchParams.get("before_id"), order = url.searchParams.get("before_order");
+      const cursor = id === null && order === null ? undefined : { id, order: Number(order) };
+      if (cursor && (!cursor.id?.trim() || !order || !/^[1-9]\d*$/u.test(order) || !Number.isSafeInteger(cursor.order))) {
+        throw new ActionError("actions.input_invalid", "Invalid approval rule cursor", { text_key: "common.error.invalid" });
+      }
+      const answer = await projectRulesFromSettings({ host, project, request, assertCurrent: control.assertCurrent },
+        request.method === "POST" ? await readLocalWebBody(request) : undefined, cursor?.id ? { id: cursor.id, order: cursor.order } : undefined);
+      const names = await authorizationOwnerTitles(host, project);
+      const rulesWithTitles = answer.rules.map(rule => {
+        const owner = rule.scope.owner, id = owner ? ("plugin_id" in owner ? owner.plugin_id : owner.provider_id) : undefined;
+        const owner_title = id ? (names.get(id) ?? id) : undefined;
+        return owner_title ? { ...rule, owner_title } : rule;
+      });
+      control.assertCurrent();
+      sendLocalWebJson(response, 200, { ...answer, rules: rulesWithTitles });
+      return true;
+    }
+    if (history) {
+      if (request.method !== "GET") { sendMethodNotAllowed(response, ["GET"]); return true; }
+      await context.agentReady();
+      const historyLimit = Number(url.searchParams.get("take") ?? historyPageSize);
+      if (!Number.isSafeInteger(historyLimit) || historyLimit <= 0) throw new ActionError("actions.input_invalid", "Invalid approval record limit", { text_key: "common.error.invalid" });
+      const queue = context.agentHost.reviews;
+      const targetProjects = projectId ? [projects.get(projectId)!] : url.searchParams.has("project") ? [] : [...projects.values()];
+      const scopes = targetProjects.map(project => project.project_id);
+      await Promise.all(scopes.map(scope => queue.refresh(scope).catch(() => undefined)));
+      const seenReviews = new Set<string>();
+      const candidates = scopes.flatMap(scope => queue.list(scope)).filter(review => !seenReviews.has(review.review_id) && Boolean(seenReviews.add(review.review_id)));
+      let platformTotal = 0;
+      const platformRows: ReturnType<typeof reviewSourceSummary>[] = [];
+      for (const project of targetProjects) {
+        const part = await host.withProject(project, runtime => {
+          const decisions = projectReviewDecisions(runtime.store.db, project.project_id);
+          const total = decisions.count();
+          return { rows: decisions.recent(Math.min(total, historyLimit)).map(record => projectDecisionSource(project.project_id, record)), total };
+        });
+        platformTotal += part.total;
+        platformRows.push(...part.rows);
+      }
+      const rows = [...candidates.map(review => reviewSourceSummary({
+        request: review, receipt: queue.receipt(review.review_id) ?? undefined,
+      })), ...platformRows]
+        .sort((a, b) => b.at.localeCompare(a.at)).slice(0, historyLimit);
+      control.assertCurrent();
+      sendLocalWebJson(response, 200, { rows, omitted: Math.max(candidates.length + platformTotal - rows.length, 0) });
+      return true;
+    }
+    if (!assistant) throw new ActionError("actions.service_unavailable", "Permission service unavailable", { text_key: "workbench.authorization.failed" });
+    const ports: AuthorizationManagementPorts = { host, home, assistant, projects, contextProject: projectId,
+      clientNames: context.runtimeIntegrations.clientDescriptors(), agents: async () => { await context.agentReady(); return context.agentHost; } };
+    const run = async <Input, Output>(definition: ActionDefinition<Input, Output>, input: unknown) => {
+      const answer = await invokeAuthorizationManagement({ host, request, entry: ports, assertCurrent: control.assertCurrent }, definition, input as Input);
+      control.assertCurrent();
+      sendLocalWebJson(response, 200, answer);
+    };
+    if (request.method === "POST") await run(agentAuthorizationActions.change, await readLocalWebBody(request));
+    else if (request.method === "GET" && url.searchParams.has("id")) await run(agentAuthorizationActions.read, {
+      owner: url.searchParams.get("owner"), id: url.searchParams.get("id"),
+    });
+    else if (request.method === "GET") {
+      const owners = url.searchParams.getAll("owner"), client = url.searchParams.get("client");
+      await run(agentAuthorizationActions.list, { ...(owners.length ? { owners } : {}), ...(client ? { client_id: client } : {}),
+        ...(url.searchParams.has("project") ? { project_id: projectId } : {}) });
+    } else { sendMethodNotAllowed(response, ["GET", "POST"]); }
+  } catch (error) {
+    if (!response.destroyed) sendLocalWebRefusal(response, error);
+  }
+  return true;
 }

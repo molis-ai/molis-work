@@ -56,6 +56,7 @@ function refused(run: () => unknown): PluginDeclarationProblem[] {
   try { run(); } catch (error) {
     assert.ok(error instanceof ActionError, String(error));
     assert.equal(error.code, "plugin.declaration_invalid", error.message);
+    assert.equal(error.text_key, "common.error.invalid");
     const problems = error.details?.problems as PluginDeclarationProblem[] | undefined;
     assert.ok(Array.isArray(problems) && problems.length > 0, "the refusal lists its problems");
     assert.equal(error.message.length > 0, true);
@@ -116,7 +117,12 @@ test("SKC-01: a key the author wrote is quoted and cut short in the reason, and 
   const problems = refused(() => parsePluginManifest(contentManifest({ ui: { contributions: [], ...many } })));
   assert.equal(problems.length, 31);
   assert.deepEqual(problems[0], { reason: "没有代码入口的插件不能写 ui 下的 \"extra_0\"" });
-  assert.deepEqual(problems[30], { reason: "另有 10 项" });
+  assert.deepEqual(problems[30], {
+    code: "plugin.declaration.more_problems",
+    reason: "10 more problems",
+    text_key: "common.plugin-declaration.more-problems",
+    text_args: { count: 10 },
+  });
 });
 
 test("SKC-01: what a plugin without entrypoints must leave empty is refused when it is not", () => {
@@ -137,7 +143,7 @@ test("SKC-01: requires need no second list, with or without a code entrypoint (b
   assert.deepEqual(manifest.requires, requires);
   // The other checks of requires still hold for it.
   assert.deepEqual(reasons(refused(() => parsePluginManifest(contentManifest({ requires: [{ capability_id: "todo.items.list", reason: "" }] })))),
-    ["依赖 todo.items.list 必须说明用途"]);
+    ["Requirement todo.items.list must include a reason"]);
   // A plugin with code follows the same rule: what the plugin calls is the permission service's to answer, not a Manifest list.
   assert.deepEqual(parsePluginManifest(declarationManifest({ requires })).requires, requires);
 });
@@ -225,7 +231,8 @@ test("SKC-03: a package path is quoted in the message and cut short in details.p
     assert.ok(error instanceof ActionError && error.code === "plugin.declaration_invalid", String(error));
     const cut = `${"d".repeat(200)}…`;
     assert.deepEqual(error.details?.problems, [{ path: cut, reason: "路径不能含 ..、. 或空段，不能逃出包根" }]);
-    assert.equal(error.message, `${JSON.stringify(cut)}：路径不能含 ..、. 或空段，不能逃出包根`);
+    assert.equal(error.text_key, "common.error.invalid");
+    assert.ok(error.message.endsWith(JSON.stringify(cut)) && !error.message.includes(long));
   }
 });
 
@@ -320,7 +327,7 @@ test("SKC-03: a sandbox or other package is not read as a content package", () =
 // ---- methods and agent.skills differ only in what they may write ---------------------------------------------------------------
 
 test("a plugin's own Agent may not write applies_to, user_invocable or argument_hint", () => {
-  const agent = { roles: [{ role_id: "writer", name: "Writer", workspace: "none" }],
+  const agent = { roles: [{ role_id: "writer", name: "Writer" }],
     skills: [{ skill_id: "draft", name: "Draft", summary: "Draft it", tools: ["read"], applies_to: "coding", user_invocable: false, argument_hint: "x" }] };
   const problems = refused(() => parsePluginManifest(declarationManifest({ prompts: declarationsOf([agentPrompt("writer", "")]), agent })));
   // Each problem points at the Skill, as a method's does (contract-design §4.2), not only its words.
@@ -339,7 +346,7 @@ test("a plugin's own Agent may not write applies_to, user_invocable or argument_
 test("SKC-03 SKC-06: a plugin's own Agent Skill and a method it offers other Agents may not share one id (capability-pack contract-design §2.2)", () => {
   // A plugin's own round reads its own Skills without the catalog's three states: under a shared id it would read, as its own, a method
   // the person keeps off or manual in the catalog. So the Manifest is refused, pointing at that id.
-  const agent = { roles: [{ role_id: "writer", name: "Writer", workspace: "none" }],
+  const agent = { roles: [{ role_id: "writer", name: "Writer" }],
     skills: [{ skill_id: "draft", name: "Draft", summary: "Draft it", tools: ["read"] }] };
   const method = { skill_id: "draft", name: "Draft", summary: "Draft it", tools: [], description: "要起草时用。", applies_to: "both" };
   const problems = refused(() => parsePluginManifest(declarationManifest({ prompts: declarationsOf([agentPrompt("writer", "")]), agent, methods: [method] })));

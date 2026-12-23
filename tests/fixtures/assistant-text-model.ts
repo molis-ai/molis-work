@@ -4,9 +4,10 @@ import { randomUUID } from "node:crypto";
 import type { TestContext } from "node:test";
 import type { ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { withConnectorConnections, type MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import type { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { runWithMolisWorkHome, resetSecretStoreCache } from "@molis-ai/molis-work-storage";
-import { asideReply } from "./ending-review.js";
+import { asideReply } from "./background-calls.js";
 import { requestAsWorkTitle } from "./work-title.js";
 
 /**

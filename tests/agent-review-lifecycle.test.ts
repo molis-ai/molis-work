@@ -25,7 +25,7 @@ test("BL-359 APR-07: terminal reviews cannot dispatch their old handler, be regi
   try {
     for (const kind of ["reject", "cancel", "approve"] as const) {
       const calls = ask(queue, kind);
-      if (kind === "cancel") queue.cancel(kind, "Stopped");
+      if (kind === "cancel") queue.cancel(kind, { code: "actions.cancelled", text_key: "common.workspaces.cancelled" });
       else await queue.respond({ review_id: kind, version: "proposal-1", decision: kind, actor_id: "person" });
       await assert.rejects(queue.respond({ review_id: kind, version: "proposal-1", decision: "approve", actor_id: "other" }), { code: "agent.review_already_decided" });
       assert.throws(() => queue.registerDecisionHandler(kind, async (_input, commit) => await commit()), { code: "agent.review_already_decided" });
@@ -50,7 +50,7 @@ test("BL-359 APR-13: untouched reviews wait for a decision or cancellation acros
     assert.equal(receipt.status, "rejected");
     assert.equal(receipt.decided_by, "person");
     assert.equal(calls(), 1);
-    queue.cancel("cancel", "Stopped");
+    queue.cancel("cancel", { code: "actions.cancelled", text_key: "common.workspaces.cancelled" });
     assert.equal(queue.receipt("cancel")?.status, "cancelled");
     assert.equal(cancelledCalls(), 0);
   } finally { queue.close(); }
@@ -68,13 +68,13 @@ test("BL-359 S-50: unknown and delivery failure retain original settlement prove
       ask(queue, id, () => active);
       await queue.respond({ review_id: id, version: "proposal-1", decision: "approve", actor_id: "person" });
       queue.consumeApproval(id);
-      queue.deliveryFailed(id, "Answer receipt is uncertain");
-      queue.uncertain(id, "Read the actual operation");
+      queue.deliveryFailed(id, { code: "actions.delivery_unknown", text_key: "workbench.agent-review.error.delivery-unknown" });
+      queue.uncertain(id, { code: "actions.outcome_unknown", text_key: "workbench.assistant-card-view.status-unknown" });
       assert.equal(events.at(-1)?.recipient, "install");
       active = ok; // A stopped activation is not replaced by a new activation with the same installation id.
-      queue.settle(id, { ok, error: ok ? undefined : "Failed" });
+      queue.settle(id, { ok, error: ok ? undefined : { code: "actions.execution_failed", text_key: "workbench.agent-review.error.effect-failed" } });
       const count = events.length;
-      queue.settle(id, { ok, error: ok ? undefined : "Failed" });
+      queue.settle(id, { ok, error: ok ? undefined : { code: "actions.execution_failed", text_key: "workbench.agent-review.error.effect-failed" } });
       assert.equal(events.length, count, "a repeated settlement does not notify twice");
       assert.deepEqual(events.at(-1), { id, outcome: ok ? "succeeded" : "failed", recipient: ok ? "install" : null });
     }
@@ -99,7 +99,7 @@ test("BL-359 S-50: observers see the original authority and cannot leave one att
   try {
     let responding: Promise<unknown> | undefined;
     queue.observe(review => {
-      if (review.review_id === "cancelled-in-observer") queue.cancel(review.review_id, "Withdrawn during publication");
+      if (review.review_id === "cancelled-in-observer") queue.cancel(review.review_id, { code: "actions.cancelled", text_key: "common.workspaces.cancelled" });
       else {
         queue.registerDecisionHandler(review.review_id, async (_input, commit) => commit());
         responding = queue.respond({ review_id: review.review_id, version: review.reference.version, decision: "approve", actor_id: "person" });

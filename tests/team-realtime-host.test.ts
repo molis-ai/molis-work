@@ -13,7 +13,7 @@ import { LocalHost } from '@molis-ai/molis-work-app-local-host';
 import { PersonalSync } from '@molis-ai/molis-work-module-sync-replication';
 import { ensureStorageSpace, teamStorageSpace } from '@molis-ai/molis-work-storage';
 import { watchTeamHints } from '../apps/local-host/dist/team-realtime-socket.js';
-import { roomNamespace } from '../apps/local-host/dist/plugin-realtime.js';
+import { roomNamespace } from '../apps/local-host/dist/plugin-stage-data-http.js';
 import { syncRoundResponse } from './fixtures/sync-round.js';
 
 import { roomSocket } from './fixtures/room-socket.js';
@@ -81,7 +81,7 @@ test('TCO-RT-02: a change hint schedules a coalesced incremental round on an opt
 });
 
 test('a room stream owns its page grant, fences writes on downgrade, and ends on page withdrawal', async t => {
-  const { PluginRealtimeRooms } = await import('../apps/local-host/dist/plugin-realtime.js');
+  const { PluginRealtimeRooms } = await import('../apps/local-host/dist/plugin-stage-data-http.js');
   const pageLife = new AbortController();
   const lease = { signal: new AbortController().signal, assertCurrent() {}, accessToken: async () => 'fixture' };
   const page = {
@@ -121,7 +121,7 @@ test('a room stream owns its page grant, fences writes on downgrade, and ends on
 });
 
 test('the iframe receives a typed denial before disconnect if its room admission was revoked', async t => {
-  const { PluginRealtimeRooms } = await import('../apps/local-host/dist/plugin-realtime.js');
+  const { PluginRealtimeRooms } = await import('../apps/local-host/dist/plugin-stage-data-http.js');
   const { TeamRealtimeRefusal } = await import('../apps/local-host/dist/team-realtime-socket.js');
   const signal = new AbortController().signal;
   const lease = { signal, assertCurrent() {}, accessToken: async () => 'fixture' };
@@ -139,7 +139,7 @@ test('the iframe receives a typed denial before disconnect if its room admission
 });
 
 test('T7 an open room reports a definitive revocation and fences its writes without waiting for the socket to close', async t => {
-  const { PluginRealtimeRooms } = await import('../apps/local-host/dist/plugin-realtime.js');
+  const { PluginRealtimeRooms } = await import('../apps/local-host/dist/plugin-stage-data-http.js');
   const signal = new AbortController().signal;
   const lease = { signal, assertCurrent() {}, accessToken: async () => 'fixture' };
   const notices: string[] = [], sent: unknown[] = [];
@@ -168,7 +168,7 @@ test('T7 an open room reports a definitive revocation and fences its writes with
 });
 
 for (const exit of ['project close', 'page revocation']) test(`TCO-RT-01: an idle room survives renewal until ${exit}`, async t => {
-  const { PluginRealtimeRooms } = await import('../apps/local-host/dist/plugin-realtime.js');
+  const { PluginRealtimeRooms } = await import('../apps/local-host/dist/plugin-stage-data-http.js');
   t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-12T00:00:00Z') });
   const idle = 10 * 60_000;
   const host = new LocalHost({ instanceId: 'room-activity', runtimeFactory: { open: reference => reference, close() {} } });
@@ -233,7 +233,7 @@ for (const exit of ['project close', 'page revocation']) test(`TCO-RT-01: an idl
 });
 
 test('TCO-RT-01: an open room refreshes the rejected bearer and projects only an ended login as terminal', async t => {
-  const { PluginRealtimeRooms } = await import('../apps/local-host/dist/plugin-realtime.js');
+  const { PluginRealtimeRooms } = await import('../apps/local-host/dist/plugin-stage-data-http.js');
   const signal = new AbortController().signal;
   const attempts: string[] = [];
   const rotations: Array<string | undefined> = [];
@@ -254,7 +254,7 @@ test('TCO-RT-01: an open room refreshes the rejected bearer and projects only an
     signal, assertCurrent() {},
     async accessToken(rejected?: string) {
       rotations.push(rejected);
-      if (logout && rejected === 'new') throw new ActionError('account.login_required', 'test session ended');
+      if (logout && rejected === 'new') throw new ActionError('account.login_required', 'test session ended', { text_key: "" });
       if (rejected === 'old') token = 'new';
       return token;
     },

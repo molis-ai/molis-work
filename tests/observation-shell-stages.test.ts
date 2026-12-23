@@ -1,12 +1,14 @@
+import { browserExport } from "./fixtures/workbench-browser-module.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
 import vm from "node:vm";
-import { WORK_RECORDS_FACTORY_SCRIPT } from "@molis-ai/molis-work-app-workbench";
 import { readRecords } from "@molis-ai/molis-work-service-observation";
 import { openTestHome } from "./fixtures/test-home.js";
 import { observed } from "./fixtures/observation-block.js";
+
+const WORK_RECORDS_FACTORY_SCRIPT = browserExport("shell/plugin-event-recovery", "workRecordsFactory");
 
 // OCL-07, OCL-10 (specs/observation-collection/spec.md; design §4「工作台界面行为」, §9 D3; contract-design §4, §9): the shell records which
 // object the focused pane shows, the time spent on it per object per minute, and the stages of a list it presents and of finding what was
@@ -26,7 +28,7 @@ function page(failFirst = false) {
       observe() { assert.fail("the shell tried to observe a candidate on a page with no card"); }
     },
     addEventListener: window.addEventListener.bind(window),
-    setInterval: (run: () => void) => { interval = run; return 1; },
+    setInterval: (run: () => void) => { interval = run; return 1; }, clearInterval: () => undefined,
     setTimeout: (run: () => void) => { timers.push(run); return timers.length; }, clearTimeout: () => undefined,
     molisWorkRequest: (url: string, init: { body: Sent["body"]; keepalive?: boolean }) => { sent.push({ url, body: init.body, keepalive: init.keepalive === true }); return failFirst && sent.length === 1 ? Promise.reject(new Error("offline")) : Promise.resolve({}); } });
   vm.runInContext(`globalThis.shown = null;`, context);
@@ -65,6 +67,11 @@ test("OCL-07 OCL-10: what is shown, time on it per minute, and one search's stag
   const left = p.records.interaction("search");
   left.presented([a], { scope: "project", more: false });
   left.dismissed();
+  const fullPage = p.records.interaction("search");
+  const ids = Array.from({ length: 20 }, (_, index) => "hit-" + (index + 1));
+  const candidates = ids.map(id => p.records.subject("pages_document", id, "3"));
+  fullPage.presented(candidates, { scope: "project", more: false });
+  fullPage.chosen(candidates[19], 19);
   p.show({ surface: builtinPluginUuid("todo"), id: "task-9" });
   p.second();
   p.hide();
@@ -88,6 +95,7 @@ test("OCL-07 OCL-10: what is shown, time on it per minute, and one search's stag
     "ui.candidates:presented:succeeded:doc-2,task-9", "ui.candidates:chosen:succeeded:task-9",
     "ui.locate:requested:succeeded:task-9", "ui.locate:visible:succeeded:task-9", "ui.locate:highlighted:succeeded:task-9",
     "ui.candidates:presented:succeeded:doc-2", "ui.candidates:dismissed:no_action:",
+    "ui.candidates:presented:succeeded:" + ids.join(","), "ui.candidates:chosen:succeeded:hit-20",
     "ui.dwell:minute:succeeded:doc-1", "ui.open:shown:succeeded:task-9", "ui.dwell:minute:succeeded:task-9",
   ]);
   const dwell = records.filter(record => record.fact === "ui.dwell");
@@ -98,6 +106,11 @@ test("OCL-07 OCL-10: what is shown, time on it per minute, and one search's stag
   assert.notEqual(first[0]!.work.work_ref, second[0]!.work.work_ref, "another opening of the palette is another interaction");
   assert.deepEqual(first[0]!.subjects[0], { kind: "pages_document", id: "doc-2", version: "7" }, "candidates in the order shown, at the version shown");
   assert.equal(first[1]!.detail.index, 1);
+  const [listed, chosen] = records.slice(8, 10);
+  assert.equal(listed!.work.work_ref, chosen!.work.work_ref);
+  assert.equal(chosen!.detail.index, 19);
+  assert.deepEqual(listed!.subjects[19], { kind: "pages_document", id: "hit-20", version: "3" });
+  assert.deepEqual(chosen!.subjects, [listed!.subjects[19]]);
   assert.ok(!records.some(record => /adopt|read/u.test(record.stage ?? "")), "choosing is not adopting or reading");
 });
 

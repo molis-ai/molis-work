@@ -1,24 +1,26 @@
+import { withModelPriceCatalog } from "./model-provider-setup.js";
 import { randomUUID } from "node:crypto";
 import { platformPrompt, promptRequest } from "./agent-definitions/instructions.js";
 import { composePrompt, fillPrompt, instructionBudgetText } from "@molis-ai/molis-work-service-prompts";
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import type { AgentOnDemandTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { readWorkbenchText } from "./ui-error-words.js";
+import type { ObservationBackgroundOrigin } from "@molis-ai/molis-work-contracts/services/observation";
 import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { resolveConfiguredHome } from "./product-home.js";
-import { DEFAULT_PROMPT_CACHE_MODE, TEXT_MODEL_API_FORMATS, modelRequestShape, type ModelApiFormat, type ModelPromptCacheMode } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { DEFAULT_PROMPT_CACHE_MODE, MODEL_FAILURE_TEXT_KEYS, TEXT_MODEL_API_FORMATS, modelEndpointUrl, modelProviderCheckErrors, type ModelApiFormat, type ModelPromptCacheMode } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { resolvePrologueInference } from "./prologue-inference-host.js";
-import { checkPrologueLocalStructure, prologueProtocolFor, promptIncludesCache, fitsModelInput, inferenceServiceUnavailableReason, isDispatchRefusal, PrologueInferenceError, UNMARKED_IMAGES, READ_MATERIALS, type PrologueExecutionReceipt, type PrologueTextResult, type PrologueInputImage, type PrologueTextProgress, type PrologueStructuredRequest } from "@molis-ai/molis-work-service-agent-host";
-import { ActionError, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
+import { checkPrologueLocalStructure, prologueProtocolFor, promptIncludesCache, fitsModelInput, isDispatchRefusal, modelFailureReason, PrologueInferenceError, runtimeFailureClass, usageFactDetail, UNMARKED_IMAGES, READ_MATERIALS, type PrologueExecutionReceipt, type PrologueTextResult, type PrologueInputImage, type PrologueTextProgress, type PrologueStructuredRequest } from "@molis-ai/molis-work-service-agent-host";
+import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionAvailability, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { allowsEnvironmentModelCredentials } from "./active-release-profile.js";
-import { modelProviderTemplate } from "./model-provider-templates.js";
+import { modelProviderTemplate, type ModelProviderStore } from "./model-provider-store.js";
 import { configuredTextModelSnapshot, openConfiguredModels, selectConfiguredTextModel, validateTextModelUrl, type TextModelSelection } from "./configured-models.js";
-import { MANAGED_CREDENTIAL_REF, MANAGED_PROVIDER_ID, managedAccountLease, managedPreferences, managedRetryClient } from "./managed-models.js";
-import type { ModelProviderStore } from "./model-provider-store.js";
-import { rememberInDirectoryPass } from "@molis-ai/molis-work-kernel";
-import { hostLog } from "./host-log.js";
-import { connectorChangeMark } from "./connectors/store.js";
+import { MANAGED_CREDENTIAL_REF, MANAGED_PROVIDER_ID, managedAccountLease, managedPreferences, isManagedRetryClient, runManagedWithRetry } from "./managed-models.js";
+import { savedModelFallback } from "./assistant/assistant-setting-records.js";
+import type { ModelFallbackSelection } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { currentCallId, rememberInDirectoryPass } from "@molis-ai/molis-work-kernel";
+import { hostLog } from "@molis-ai/molis-work-host-base";
+import { connectorChangeMark } from "@molis-ai/molis-work-service-connectors";
+import { liveObservation } from "./observation-live.js";
 import { dispatchParts, modelDispatch, ROLE_POINTER, TASK_POINTER, TEXT_MATERIAL_READER, rolePromptDelivery, type PrologueTextInput } from "@molis-ai/molis-work-service-agent-host";
 
 type TextInput = { readonly prompt: string; readonly task_material_id?: string; readonly text_materials?: readonly AgentOnDemandTextMaterial[] };
@@ -57,41 +59,51 @@ export type HostTextReceipt = Readonly<PrologueExecutionReceipt & { protocol: st
 /** `prompt_includes_cache` says how this call's protocol reports input (see `promptIncludesCache`); absent where no Host call stands behind it. */
 export type HostTextGenerationResult = PrologueTextResult & { validateResult(): void; prompt_includes_cache?: boolean };
 export type HostTextGenerationFailure = Error & { execution?: PrologueInferenceError["execution"]; validateResult?: () => void };
+/** The codes a model call that failed is raised with here: a caller that answers every failed call with its own code answers these too. */
+export const isModelCallFailureCode = (code: string): boolean => code.startsWith("agent.model_credential_") || code.startsWith("model_provider.");
 export type HostTextGeneration = (prompt: string, options?: HostTextRequestOptions) => Promise<HostTextGenerationResult>;
 export type HostTextCommitResult = Pick<HostTextGenerationResult, "value" | "structured" | "kept" | "validateResult">;
 export type HostTextForCommit = (prompt: string, options?: HostTextRequestOptions) => Promise<HostTextCommitResult>;
 export interface HostTextOptions { homeDirectory?: string; selection?: TextModelSelection; resolveInference?: typeof resolvePrologueInference; env?: NodeJS.ProcessEnv }
-interface TextConfiguration { base_url: string; api_format: ModelApiFormat; model_id: string; prompt_cache?: ModelPromptCacheMode; context_tokens?: number; max_output_tokens?: number }
-const unavailable = () => new ActionError("actions.connection_required", "所选文字模型或连接已不可用，请检查模型设置和服务连接");
+interface TextConfiguration { base_url: string; api_format: ModelApiFormat; model_id: string; prompt_cache?: ModelPromptCacheMode; context_tokens?: number; max_output_tokens?: number;
+  /** Thinking is off and the model takes an explicit "off". */ thinking_off?: true }
+const unavailable = () => new ActionError("actions.model_required", "The chosen text model or its connection is no longer available", { text_key: "common.error.model-required" });
 
-// No text model yet: what is missing and where the person adds one, by the name the settings navigation shows. The page name is the
-// navigation row's own word (platform-settings-registry.ts), passed in, so the two cannot drift apart.
+// No text model yet: what is missing and where the person adds one, by the name the settings navigation shows. The page name is
+// filled at exit time in the viewer's locale (`@molis-ai/molis-work-host-base`'s error wording), never baked at raise time (Decision 97).
 // The only place that names it; the person, the panel and the model all read this reason (handbook 13.4).
-const TEXT_MODEL_MISSING = "workbench.host-complete-text.connect-text-model-settings-models-first";
 const TEXT_MODEL_MISSING_FOR = "workbench.host-complete-text.connect-text-model-settings-models-first-then-purpose";
-const MODEL_SETTINGS_PAGE = "workbench.settings-sections.models";
 
-/** Why the work cannot start without a text model, in the person's language; `purpose` is what it was for, already translated. */
-export function textModelMissing(purpose?: string): string {
-  const page = readWorkbenchText(MODEL_SETTINGS_PAGE);
-  return purpose
-    ? readWorkbenchText(TEXT_MODEL_MISSING_FOR, undefined, textArgs({ page, purpose }))
-    : readWorkbenchText(TEXT_MODEL_MISSING, undefined, textArgs({ page }));
+/**
+ * The words for a call with no usable text model, read at the exit in the person's language. Without a purpose they are the shared
+ * sentence, which a plugin passing the refusal on may name too; a platform caller adds what it was for as data.
+ */
+function textModelMissingWords(purpose?: string): { text_key: string; text_args?: Record<string, string> } {
+  if (!purpose) return { text_key: "common.error.model-required" };
+  return { text_key: TEXT_MODEL_MISSING_FOR, text_args: { purpose } };
 }
 
-/** The same, thrown when the work starts anyway (the model went away after the action was offered). */
+/** No usable text model now (none set up, or it went away after the action was offered): the platform's `actions.model_required`. */
+export function textModelUnavailable(purpose?: string): Extract<ActionAvailability, { available: false }> {
+  return { available: false, code: "actions.model_required", reason: "No usable text model", ...textModelMissingWords(purpose) };
+}
+
+/** The same, thrown when the work starts anyway. */
 export function textModelRequired(purpose?: string): ActionError {
-  return new ActionError("actions.connection_required", textModelMissing(purpose));
+  return new ActionError("actions.model_required", "No usable text model", textModelMissingWords(purpose));
 }
 
 /**
- * Whether an action that needs the text model can run now. No model is `actions.connection_required` with the reason above,
- * so the person knows where to set one up. Model settings that cannot be read are another fact, with the failure's own code
- * (`actions.configuration_unavailable` when it has none), so nobody is sent to set up a model they already have.
+ * Whether an action that needs the text model can run now. No model is `actions.model_required`, which offers the model settings.
+ * Model settings that cannot be read are another fact, with the failure's own code (`actions.configuration_unavailable` when it has
+ * none), so nobody is sent to set up a model they already have.
  */
 export function textModelAvailability(model: () => unknown, purpose?: string): ActionAvailability {
-  try { return model() ? { available: true } : { available: false, code: "actions.connection_required", reason: textModelMissing(purpose) }; }
-  catch (error) { return { available: false, code: error instanceof ActionError ? error.code : "actions.configuration_unavailable", reason: "文字模型的设置读不了，请检查模型设置" }; }
+  try { return model() ? { available: true } : textModelUnavailable(purpose); }
+  catch (error) {
+    return { available: false, code: error instanceof ActionError ? error.code : "actions.configuration_unavailable", reason: "Text model settings are unreadable",
+      text_key: "common.error.unavailable" };
+  }
 }
 
 /** Discovery uses metadata; a returned completion rechecks its fixed selection before every request. */
@@ -143,48 +155,40 @@ function readHostTextGeneration(options: HostTextOptions): HostTextGeneration | 
           if (!before) throw unavailable();
           assertVisionInput(request, before.model.vision);
           const sent = withUnmarkedImagesNote(home, request, before.model.vision);
-          const config = { ...before.provider, model_id: before.model.model_id,
-            ...(before.model.context_tokens === undefined ? {} : { context_tokens: before.model.context_tokens }),
-            ...(before.model.max_output_tokens === undefined ? {} : { max_output_tokens: before.model.max_output_tokens }) };
-          // A model reached without a key (D-30) is sent none: an empty reference names no key to the runtime.
           const managed = before.provider.auth_mode === "molis_account";
-          const keyless = before.provider.auth_mode === "none";
           const lease = managed ? managedAccountLease(home) : undefined;
           if (managed && !lease) throw unavailable();
-          const apiKey = managed || keyless ? "" : runWithMolisWorkHome(home, () => createFileSecretStore().get(before.provider.credential_ref))?.trim() ?? "";
-          if (!managed && !keyless && !apiKey) throw unavailable();
-          const credentialRef = managed ? MANAGED_CREDENTIAL_REF : keyless ? "" : before.provider.credential_ref;
-          const leaseKey = lease ? `${lease.userId}:${lease.authOrigin}:${lease.applicationId}` : "";
-          const snapshot = () => {
-            const next = current();
-            if (!next) return "";
-            if (lease) {
-              try { lease.assertCurrent(); } catch { return ""; }
-              if (!managedAccountLease(home)) return "";
-            }
-            return textModelBinding(home, next) + leaseKey;
-          };
-          const bound = snapshot();
-          const changed = () => snapshot() !== bound;
-          let managedToken = "";
-          if (managed && lease) {
-            try {
-              lease.assertCurrent();
-              managedToken = await lease.accessToken();
-            } catch (error) {
-              if (error instanceof ActionError) throw error;
-              throw unavailable();
-            }
+          let token = "";
+          if (lease) {
+            lease.assertCurrent();
+            token = await lease.accessToken();
             request?.signal?.throwIfAborted();
-            if (changed()) throw unavailable();
+            lease.assertCurrent();
           }
-          const resolver = managed && lease
-            ? managedResolver(options.resolveInference ?? resolvePrologueInference, lease)
-            : options.resolveInference;
-          return await guardedGeneration(() => completeTextRequest(config, credentialRef, () => {
-            if (changed()) throw unavailable();
-            return managed ? managedToken : apiKey;
-          }, prompt, home, sent, resolver, changed, managed), changed);
+          const primary = boundTarget(home, before, current, lease, token);
+          if (!primary) throw unavailable();
+          // A call that names its model keeps it; one that does not may go on to the person's confirmed backup (104-1), read as it is now.
+          const backup = options.selection || managed ? undefined : personBackup(home, selection);
+          const fallback = backup && backupTarget(home, catalog.read, backup, request);
+          // A tool call and its follow-up may have different recipients. Keep the final dispatch's
+          // snapshot with the answer, including through a later retry of a failed save.
+          let changed = primary.changed;
+          const validateTarget = () => changed();
+          // Default single-call AI observation when the caller did not supply its own `onReceipt` observer (63-1).
+          const autoObserve = sent?.onReceipt === undefined && sent?.prepared
+            ? observeHostTextUsage(home, hostTextOrigin(), promptIdFromKey(sent.prepared.use.key))
+            : undefined;
+          const onReceipt = (receipt: HostTextReceipt) => {
+            const last = receipt.attempts.at(-1);
+            if (fallback && last) {
+              if (last.target === "primary") changed = primary.changed;
+              else if (last.target === "fallback") changed = fallback.changed;
+              else changed = () => primary.changed() || fallback.changed();
+            }
+            (sent?.onReceipt ?? autoObserve)?.(receipt);
+          };
+          return await withModelPriceCatalog(home, () => catalog.read(store => store?.list() ?? []), () => guardedGeneration(() => completeTextRequest(primary.config, primary.credentialRef, primary.credential,
+            prompt, home, { ...sent, onReceipt }, options.resolveInference, validateTarget, fallback, lease), validateTarget));
         } finally { catalog.close(); }
       };
     }
@@ -209,10 +213,14 @@ function readHostTextGeneration(options: HostTextOptions): HostTextGeneration | 
       const before = now();
       if (!before || JSON.stringify(before.config) !== JSON.stringify(config)) throw unavailable();
       const changed = () => JSON.stringify(now()) !== JSON.stringify(before);
-      return await guardedGeneration(() => completeTextRequest(config, ENVIRONMENT_CREDENTIAL, () => {
+      const autoObserve = request?.onReceipt === undefined && request?.prepared
+        ? observeHostTextUsage(home, hostTextOrigin(), promptIdFromKey(request.prepared.use.key))
+        : undefined;
+      const observed = autoObserve ? { ...request, onReceipt: autoObserve } : request;
+      return await withModelPriceCatalog(home, () => catalog.read(store => store?.list() ?? []), () => guardedGeneration(() => completeTextRequest(config, ENVIRONMENT_CREDENTIAL, () => {
         if (changed()) throw unavailable();
         return before.key;
-      }, prompt, home, request, options.resolveInference, changed), changed);
+      }, prompt, home, observed, options.resolveInference, changed), changed));
     } finally { catalog.close(); }
   };
 }
@@ -256,18 +264,81 @@ function textModelBinding(home: string, snapshot: ReturnType<typeof configuredTe
     connection_id, connection_id === null ? 0 : connectorChangeMark(home, connection_id)]);
 }
 
+type ModelSnapshot = NonNullable<ReturnType<typeof configuredTextModelSnapshot>>;
+type BoundTarget = { config: TextConfiguration; credentialRef: string; credential(): string; changed(): boolean };
+
+/**
+ * One configured model as a call sends to it: its settings, its key read once, and whether it is still the model and connection
+ * the call started with. None when its key is missing. A model reached without a key (D-30) is sent none.
+ */
+function boundTarget(home: string, before: ModelSnapshot, current: () => ReturnType<typeof configuredTextModelSnapshot>, lease?: ReturnType<typeof managedAccountLease>, token = ""): BoundTarget | undefined {
+  const keyless = before.provider.auth_mode === "none";
+  const managed = before.provider.auth_mode === "molis_account";
+  if (managed && !lease) return undefined;
+  const apiKey = managed ? token : keyless ? "" : runWithMolisWorkHome(home, () => createFileSecretStore().get(before.provider.credential_ref))?.trim() ?? "";
+  if (!keyless && !apiKey) return undefined;
+  const bound = textModelBinding(home, before);
+  const changed = () => {
+    if (lease) {
+      try { lease.assertCurrent(); } catch { return true; }
+      if (managedAccountLease(home)?.signal !== lease.signal) return true;
+    }
+    return textModelBinding(home, current()) !== bound;
+  };
+  return {
+    config: { ...before.provider, model_id: before.model.model_id,
+      ...(before.model.context_tokens === undefined ? {} : { context_tokens: before.model.context_tokens }),
+      ...(before.model.max_output_tokens === undefined ? {} : { max_output_tokens: before.model.max_output_tokens }),
+      ...((before.provider.thinking ?? "off") === "off" && before.model.thinking_off === true ? { thinking_off: true as const } : {}) },
+    credentialRef: managed ? MANAGED_CREDENTIAL_REF : keyless ? "" : before.provider.credential_ref,
+    credential: () => { if (changed()) throw unavailable(); return apiKey; },
+    changed,
+  };
+}
+
+/** The person's backup (104-1), unless it is off, is the default itself, or the preference cannot be read (which confirms nothing). */
+function personBackup(home: string, primary: TextModelSelection): ModelFallbackSelection | undefined {
+  let chosen: ModelFallbackSelection | null;
+  try { chosen = savedModelFallback(home, LOCAL_PERSON_ACTOR_ID); }
+  catch { return undefined; }
+  return chosen && !(chosen.provider_id === primary.provider_id && chosen.model_id === primary.model_id) ? chosen : undefined;
+}
+
+type BackupTarget = BoundTarget & { offered(): boolean };
+
+/**
+ * The backup as this call can use it: none when it is gone, switched off, without its key, moved from the address the person
+ * confirmed, or marked as not seeing images while the call carries some (the same rule as the default's). `offered` is checked right
+ * before each send to it (104-1): the person still has it as their backup, and its connection is as it was when the call began.
+ */
+function backupTarget(home: string, read: CatalogRead, backup: ModelFallbackSelection, request: HostTextRequestOptions | undefined): BackupTarget | undefined {
+  const selection = { provider_id: backup.provider_id, model_id: backup.model_id };
+  const current = () => read(store => configuredTextModelSnapshot(home, store, selection));
+  const before = current();
+  if (!before || new URL(before.provider.base_url).origin !== backup.confirmed_origin) return undefined;
+  if (request?.images?.length && before.model.vision === false) return undefined;
+  const bound = boundTarget(home, before, current);
+  if (!bound) return undefined;
+  const chosen = () => {
+    let now: ModelFallbackSelection | null;
+    try { now = savedModelFallback(home, LOCAL_PERSON_ACTOR_ID); } catch { return false; }
+    return now?.provider_id === backup.provider_id && now.model_id === backup.model_id && now.confirmed_origin === backup.confirmed_origin;
+  };
+  return { ...bound, offered: () => !bound.changed() && chosen() };
+}
+
 /** This closure retains the dispatched snapshot, including for failures with execution facts. */
 async function guardedGeneration(run: () => Promise<PrologueTextResult>, changed: () => boolean): Promise<HostTextGenerationResult> {
   const validateResult = () => {
-    if (changed()) throw new ActionError("actions.configuration_changed", "生成期间模型或连接已变化，结果未提交，请重试");
+    if (changed()) throw new ActionError("actions.configuration_changed", "Text model or connection changed before commit", { text_key: "workbench.host-complete-text.error.configuration-changed" });
   };
   try {
     const result = await run();
     validateResult();
     return Object.defineProperty({ ...result }, "validateResult", { value: validateResult }) as HostTextGenerationResult;
   } catch (error) {
-    // Dispatch already classified terminal refusals; they carry no recordable result.
-    if (error instanceof ActionError) throw error;
+    // Dispatch already classified terminal refusals; they carry no recordable result. A model call's failure does.
+    if (error instanceof ActionError && !(error instanceof PrologueInferenceError)) throw error;
     validateResult();
     if (error instanceof Error) Object.defineProperty(error, "validateResult", { value: validateResult, configurable: true });
     throw error;
@@ -276,7 +347,7 @@ async function guardedGeneration(run: () => Promise<PrologueTextResult>, changed
 
 /** Maps a managed gateway refusal (402/403/400/401) to the person's structured model_provider error with locale text_key. */
 function mapManagedGatewayError(error: unknown, context: { requestedMaxOutputTokens?: number } = {}): ActionError | null {
-  if (error instanceof ActionError) return null;
+  if (error instanceof ActionError && !(error instanceof PrologueInferenceError)) return null;
   const record = typeof error === "object" && error !== null ? error as Record<string, unknown> : {};
   const details = typeof record.details === "object" && record.details !== null ? record.details as Record<string, unknown> : {};
   const status = typeof record.status === "number" ? record.status : undefined;
@@ -335,42 +406,6 @@ function interruptedAfterSpendError(error: unknown): ActionError {
   });
 }
 
-function managedResolver(base: typeof resolvePrologueInference, lease: ReturnType<typeof managedAccountLease>): typeof resolvePrologueInference {
-  return async (directory?: string) => {
-    const client = await base(directory);
-    const retrying = managedRetryClient(client, { lease: () => lease });
-    return new Proxy(retrying, {
-      get(target, property) {
-        if (property === "completeTextResult") {
-          return async (input: Parameters<typeof client.completeTextResult>[0]) => {
-            let contentReceived = false;
-            const originalProgress = input.onProgress;
-            const tracked = { ...input, onProgress: (event: PrologueTextProgress) => {
-              if (event.type === "text-delta") contentReceived = true;
-              originalProgress?.(event);
-            } };
-            try {
-              return await target.completeTextResult(tracked);
-            } catch (error) {
-              if (lease) {
-                try { lease.assertCurrent(); } catch { throw error; }
-              }
-              const mapped = mapManagedGatewayError(error, {
-                ...(input.max_output_tokens === undefined ? {} : { requestedMaxOutputTokens: input.max_output_tokens }),
-              });
-              if (mapped) throw mapped;
-              if (!(error instanceof ActionError) && contentReceived && !input.signal?.aborted) throw interruptedAfterSpendError(error);
-              throw error;
-            }
-          };
-        }
-        const value = Reflect.get(target, property, target);
-        return typeof value === "function" ? value.bind(target) : value;
-      },
-    });
-  };
-}
-
 /** Names the environment key to the model runtime; it is not a stored credential. */
 const ENVIRONMENT_CREDENTIAL = "environment:text-model";
 
@@ -392,17 +427,18 @@ function environmentModel(env: NodeJS.ProcessEnv): { config: TextConfiguration; 
   if (!base_url || !model_id) return undefined;
   // R8 (development preset): generic text connections default to the Anthropic messages protocol.
   const api_format = (env.MOLIS_WORK_TEXT_API_FORMAT?.trim() || preset?.api_format || "anthropic-messages") as ModelApiFormat;
-  if (!TEXT_MODEL_API_FORMATS.includes(api_format)) throw new Error("模型接口格式无效");
+  if (!TEXT_MODEL_API_FORMATS.includes(api_format)) throw new ActionError("actions.configuration_unavailable", "Invalid text model API format in the environment", { text_key: "common.error.unavailable" });
   return { config: { base_url: validateTextModelUrl(base_url), api_format, model_id }, key };
 }
+
+/** The model an environment key names, for a page that says which model answers; none in a packaged product. */
+export const environmentTextModelId = (env: NodeJS.ProcessEnv = process.env): string | undefined => environmentModel(env)?.config.model_id;
 
 /** One rule with an Agent round's (decision 51 ③): only a model marked as not seeing images is refused; an unmarked one is sent the pictures. */
 function assertVisionInput(request: HostTextRequestOptions | undefined, vision: boolean | undefined): void {
   if (request?.images?.length && vision === false) {
-    throw new ActionError("actions.connection_required", "当前模型在模型设置里标为不能看图，原图未发送；请换一个能看图的模型", {
-      kind: "invalid",
-      text_key: "workbench.model-provider.vision-unsupported",
-    });
+    throw new ActionError("actions.model_required", "The chosen model is marked as unable to read images; the images were not sent",
+      { text_key: "workbench.host-complete-text.model-cannot-read-images" });
   }
 }
 
@@ -438,16 +474,19 @@ function referencedInput(prompt: string, others: TextInput["text_materials"]) {
 }
 
 function validatePrompt(prompt: string): void {
-  if (!prompt.trim()) throw new Error("写作输入为空");
+  if (!prompt.trim()) throw new ActionError("actions.input_invalid", "Empty text prompt", { text_key: "workbench.host-complete-text.error.prompt-required" });
 }
 
 /** The longest a JavaScript timer waits (signed 32-bit milliseconds). */
 
 async function completeTextRequest(config: TextConfiguration, credentialRef: string, credential: () => string, prompt: string,
   home: string, request: HostTextRequestOptions = {}, resolveInference: typeof resolvePrologueInference = resolvePrologueInference,
-  changed?: () => boolean, managed = false): Promise<PrologueTextResult & { prompt_includes_cache: boolean }> {
+  changed?: () => boolean, backup?: BackupTarget, managedLease?: ReturnType<typeof managedAccountLease>): Promise<PrologueTextResult & { prompt_includes_cache: boolean }> {
   const { signal } = request, { check: beforeDispatch, sent, select } = dispatchParts(request.beforeDispatch);
-  const protocol = prologueProtocolFor(config.api_format), prompt_includes_cache = promptIncludesCache(protocol);
+  const protocol = prologueProtocolFor(config.api_format);
+  // Isolate credential resolution by role so primary and fallback sharing a credential_ref (same provider) or empty ref never collide.
+  const primaryRef = managedLease ? credentialRef : credentialRef ? `primary:${credentialRef}` : "";
+  const backupRef = backup?.credentialRef ? `fallback:${backup.credentialRef}` : "";
   // Decision 88 / Ruling 28 D8: default to `"until-cancelled"` (no Host wall-clock timer). Prologue's text inference takes a positive
   // `timeout_ms`, so `"until-cancelled"` / omitted passes the 32-bit clamp (~24.8 days): only cancellation, revocation, or completion ends the wait.
   const timeoutMs = request.timeoutMs === undefined || request.timeoutMs === "until-cancelled" ? MAX_TIMER_MS : request.timeoutMs;
@@ -455,7 +494,7 @@ async function completeTextRequest(config: TextConfiguration, credentialRef: str
   const { maxOutputTokens: budget = "model-window" } = request;
   const maxOutputTokens = budget === "model-window" ? config.max_output_tokens : budget;
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs <= 0 || timeoutMs > MAX_TIMER_MS
-    || (maxOutputTokens !== undefined && (!Number.isSafeInteger(maxOutputTokens) || maxOutputTokens <= 0))) throw new Error("模型调用限制无效");
+    || (maxOutputTokens !== undefined && (!Number.isSafeInteger(maxOutputTokens) || maxOutputTokens <= 0))) throw new ActionError("actions.input_invalid", "Invalid text generation limits", { text_key: "common.error.invalid" });
   signal?.throwIfAborted();
   // Before dispatch a revoked source keeps its own reason; once sent, a failure after a change is that change.
   let dispatched = false, answered = false, readStarted = false;
@@ -465,6 +504,15 @@ async function completeTextRequest(config: TextConfiguration, credentialRef: str
   const waiting = signal && deadline ? AbortSignal.any([signal, deadline]) : (signal ?? deadline);
   const live = () => answered ? signal : waiting;
   let authorityFailure: { cause: unknown } | undefined;
+  // Prologue moves to the backup only after a send that was not made or that the service said may be made again (104-1).
+  const recovery = backup ? { fallback: [{ protocol: prologueProtocolFor(backup.config.api_format), endpoint: modelEndpointUrl(backup.config),
+    model: backup.config.model_id, credential_ref: backupRef,
+    assertCurrent: () => { if (!backup.offered()) throw new ActionError("actions.configuration_changed", "Backup model or connection changed before dispatch", { text_key: "workbench.host-complete-text.error.backup-changed" }); } }] } : {};
+  // The backup is sent this same request, sized for the default: it is offered only when its model settings take it, the output
+  // asked for and the assembled request inside its window. A limit it does not state is not held against it, as with pictures.
+  const backupTakes = (parts: string[]) => backup !== undefined
+    && (maxOutputTokens === undefined || backup.config.max_output_tokens === undefined || maxOutputTokens <= backup.config.max_output_tokens)
+    && (backup.config.context_tokens === undefined || fitsModelInput(backup.config.context_tokens, maxOutputTokens, parts));
   const checkAuthority = async (ignoreCancel = false) => {
     if (!ignoreCancel) live()?.throwIfAborted();
     try { await beforeDispatch?.(); }
@@ -480,20 +528,27 @@ async function completeTextRequest(config: TextConfiguration, credentialRef: str
       credential();
       dispatched = true;
       const recheck = () => checkAuthority(Boolean(request.keepPartialOnCancel && answered && signal?.aborted));
-      const infer = (input: TextInput, defer = false) => {
+      const infer = async (input: TextInput, defer = false) => {
         const delivery = deliverInstructions(request, input, config.context_tokens, maxOutputTokens, defer);
         const pageSelection = delivery.instruction_pages || input.text_materials?.length
           ? request.prepared?.deferPages(delivery.instruction_pages?.keys() ?? [], input.task_material_id, input.text_materials) : undefined;
-        return inference.completeTextResult({
+        const prepared: PrologueTextInput = {
           beforeDispatch: sent ? modelDispatch(recheck, sent, select) : recheck,
           ...(request.assertDispatchCurrent ? { assertDispatchCurrent: request.assertDispatchCurrent } : {}),
           ...(request.readText ? { readText: request.readText } : {}),
-          protocol, endpoint: modelRequestShape(config, "").url,
-          model: config.model_id, credential_ref: credentialRef,
-          resolveCredential: (ref: string) => { live()?.throwIfAborted(); return ref === credentialRef ? credential() : null; },
+          protocol, endpoint: modelEndpointUrl(config),
+          model: config.model_id, credential_ref: primaryRef,
+          resolveCredential: (ref: string) => {
+            live()?.throwIfAborted();
+            if (primaryRef && ref === primaryRef) return credential();
+            if (backupRef && ref === backupRef) return backup!.credential();
+            return null;
+          },
+          ...(backupTakes([delivery.system ?? "", input.prompt]) ? recovery : {}),
           prompt: input.prompt, ...(signal ? { signal } : {}), ...(maxOutputTokens !== undefined ? { max_output_tokens: maxOutputTokens } : {}), timeout_ms: timeoutMs,
+          ...(config.thinking_off ? { thinking_off: true as const } : {}),
           ...(request.keepPartialOnCancel ? { keep_partial_on_cancel: true } : {}),
-          ...(managed ? { managed_response_metadata: true } : {}),
+          ...(managedLease ? { managed_response_metadata: true } : {}),
           ...delivery, ...(pageSelection ? { pageSelection } : {}),
           ...(config.context_tokens ? { window_tokens: config.context_tokens } : {}),
           ...(input.text_materials?.length ? { text_materials: input.text_materials } : {}),
@@ -504,9 +559,20 @@ async function completeTextRequest(config: TextConfiguration, credentialRef: str
             if (event.type === "material-read") readStarted = true;
             request.onProgress?.(event);
           },
-          ...(request.onReceipt === undefined ? {} : { onReceipt: execution => reportTextReceipt(request.onReceipt, execution, protocol, prompt_includes_cache) }),
+          ...(request.onReceipt === undefined ? {} : { onReceipt: execution => reportTextReceipt(request.onReceipt, execution, protocol) }),
           ...((config.prompt_cache ?? DEFAULT_PROMPT_CACHE_MODE) === "off" ? {} : { prompt_cache: config.prompt_cache ?? DEFAULT_PROMPT_CACHE_MODE }),
-        });
+        };
+        const dispatch = (attempt: PrologueTextInput) => inference.completeTextResult(attempt);
+        if (!managedLease) return dispatch(prepared);
+        try {
+          return await runManagedWithRetry(prepared, dispatch, isManagedRetryClient(inference) ? undefined : { lease: () => managedLease });
+        } catch (error) {
+          try { managedLease.assertCurrent(); } catch { throw error; }
+          const mapped = mapManagedGatewayError(error, { requestedMaxOutputTokens: maxOutputTokens });
+          if (mapped) throw mapped;
+          if ((!(error instanceof ActionError) || error instanceof PrologueInferenceError) && answered && !signal?.aborted) throw interruptedAfterSpendError(error);
+          throw error;
+        }
       };
       const overflow = request.onContextOverflow;
       const fits = (parts: string[]) => fitsModelInput(config.context_tokens, maxOutputTokens, parts);
@@ -547,43 +613,72 @@ async function completeTextRequest(config: TextConfiguration, credentialRef: str
       return completed;
     })(), signal, deadline, () => answered, request.keepPartialOnCancel === true);
   } catch (error) {
-    if (!request.keepPartialOnCancel || !answered) signal?.throwIfAborted();
-    if (dispatched && changed?.()) throw new ActionError("actions.configuration_changed", "生成期间模型或连接已变化，结果未提交，请重试");
-    if (error instanceof ActionError) throw error;
-    if (authorityFailure && error === authorityFailure.cause) throw error;
-    if (isDispatchRefusal(error)) throw new Error(`${error.message}；没有发给模型，材料已保留`);
-    // The clock ran out before the model answered: said as that, not as a failure of the model.
-    if (!answered && deadline?.aborted) throw new ActionError("actions.timeout", "模型在时限内没有答完，材料已保留，可重试");
-    const unavailable = inferenceServiceUnavailableReason(error);
-    if (unavailable) throw new ActionError("actions.service_unavailable", `${unavailable}；材料已保留`);
-    const status = typeof error === "object" && error !== null && "status" in error ? error.status : undefined;
-    const message = typeof status === "number" && Number.isInteger(status) && status >= 400 && status <= 599
-      ? `模型返回 ${status}，请检查模型配置后重试` : "模型请求失败，材料已保留，可重试";
-    if (error instanceof PrologueInferenceError && error.code.startsWith("agent.inference.image_")) throw error;
-    if (error instanceof PrologueInferenceError && error.code === "MODEL_OUTPUT_TRUNCATED") {
-      throw new PrologueInferenceError(error.code, "模型输出达到上限，材料已保留，可重试", error.status, error.execution, error.stop_category, error.gateway);
-    }
-    if (error instanceof PrologueInferenceError) {
-      throw new PrologueInferenceError(error.code, error.stop_category === "model-idle" ? error.message : message, error.status, error.execution, error.stop_category, error.gateway);
-    }
-    throw Object.assign(new Error(message), typeof status === "number" ? { status } : {});
+    throw classifyCompleteTextFailure(error, { request, signal, deadline, dispatched, answered, changed, authorityFailure });
   }
   if (!(request.keepPartialOnCancel && result.kept === "cancelled")) signal?.throwIfAborted();
-  if (typeof result.value !== "string" || !result.value.trim()) throw new PrologueInferenceError("agent.inference.empty", "模型没有返回正文，材料已保留，可重试", undefined, { run_ref: result.run_ref, state: result.state, configuredModel: result.configuredModel, reportedModels: result.reportedModels, usage: result.usage });
+  if (typeof result.value !== "string" || !result.value.trim()) throw Object.assign(new PrologueInferenceError("agent.inference.empty", "Text model returned an empty answer", undefined,
+    { run_ref: result.run_ref, state: result.state, configuredModel: result.configuredModel, reportedModels: result.reportedModels, usage: result.usage, attempts: result.attempts }),
+    { text_key: "workbench.host-complete-text.error.empty-answer" });
   // A structured request that could only keep the model's text returns it verbatim (decision 70).
   const value = request.structured && result.structured === undefined ? result.value : result.value.trim();
+  const { prompt_includes_cache } = executionProtocol(result, protocol);
   return { ...result, value, prompt_includes_cache };
+}
+
+function classifyCompleteTextFailure(error: unknown, state: {
+  request: HostTextRequestOptions;
+  signal: AbortSignal | undefined;
+  deadline: AbortSignal | undefined;
+  dispatched: boolean;
+  answered: boolean;
+  changed?: () => boolean;
+  authorityFailure?: { cause: unknown };
+}): never {
+  if (!state.request.keepPartialOnCancel || !state.answered) state.signal?.throwIfAborted();
+  if (state.dispatched && state.changed?.()) throw new ActionError("actions.configuration_changed", "Text model or connection changed before commit", { text_key: "workbench.host-complete-text.error.configuration-changed" });
+  // A credential refused by the dispatch guard keeps its code and says the material never left.
+  if (error instanceof ActionError && isDispatchRefusal(error) && error.code.startsWith("agent.model_credential_")) {
+    throw new ActionError(error.code, "Model credential refused before dispatch", { kind: error.kind, cause: error,
+      text_key: error.code === "agent.model_credential_changed" ? "workbench.host-complete-text.error.credential-changed" : "workbench.host-complete-text.error.credential-unavailable" });
+  }
+  if (error instanceof ActionError && !(error instanceof PrologueInferenceError)) throw error;
+  if (state.authorityFailure && error === state.authorityFailure.cause) throw error;
+  if (isDispatchRefusal(error)) throw new ActionError("actions.execution_failed", "Text dispatch refused", { text_key: "workbench.host-complete-text.error.not-sent", cause: error });
+  if (!state.answered && state.deadline?.aborted) throw new ActionError("actions.timeout", "Text generation timed out before the first response", { text_key: "common.error.model-timed-out" });
+  const code = typeof error === "object" && error !== null && "code" in error ? error.code : undefined;
+  if (code === "agent.storage_busy" || code === "agent.inference.unbound" || code === "agent.inference.closed" || code === "agent.inference.home_in_use") {
+    throw new ActionError("actions.service_unavailable", `Inference service unavailable: ${code}`,
+      { text_key: code === "agent.storage_busy" ? "workbench.host-complete-text.error.service-busy" : "common.error.unavailable" });
+  }
+  const status = typeof error === "object" && error !== null && "status" in error ? error.status : undefined;
+  const message = typeof status === "number" && Number.isInteger(status) && status >= 400 && status <= 599
+    ? `Text model returned HTTP ${status}` : "Text model request failed";
+  if (error instanceof PrologueInferenceError) {
+    if (error.sdk_code.startsWith("agent.inference.image_")) throw error;
+    // Keep the adapter's SDK code and execution receipt. Only provider failures carry a provider reason.
+    if (error.reason) throw error.saying(message);
+    throw Object.assign(error.saying(message), { text_key: error.code === "agent.inference.empty" ? "workbench.host-complete-text.error.empty-answer" : "common.error.model-failed" });
+  }
+  // A client outside the runtime's adapter that gives only a status is read as the runtime's own HTTP refusals are.
+  const reason = modelFailureReason("MODEL_HTTP_ERROR", typeof status === "number" ? { status } : {}) ?? "provider_failed";
+  throw Object.assign(modelProviderCheckErrors[reason](message, { key: MODEL_FAILURE_TEXT_KEYS[reason] }), typeof status === "number" ? { status } : {});
 }
 
 function modelContextOverflow(error: unknown): boolean {
   return error instanceof PrologueInferenceError
-    && (error.code === "MODEL_CONTEXT_OVERFLOW" || error.code === "CONTEXT_BUDGET_EXCEEDED");
+    && (error.sdk_code === "MODEL_CONTEXT_OVERFLOW" || error.sdk_code === "CONTEXT_BUDGET_EXCEEDED");
 }
 
-function reportTextReceipt(notify: HostTextRequestOptions["onReceipt"], execution: PrologueExecutionReceipt, protocol: string, prompt_includes_cache: boolean): void {
+function executionProtocol(execution: PrologueExecutionReceipt, fallbackProtocol: string): { protocol: string; prompt_includes_cache: boolean } {
+  const protocol = execution.attempts?.at(-1)?.protocol ?? fallbackProtocol;
+  return { protocol, prompt_includes_cache: promptIncludesCache(protocol) };
+}
+
+function reportTextReceipt(notify: HostTextRequestOptions["onReceipt"], execution: PrologueExecutionReceipt, fallbackProtocol: string): void {
   if (!notify) return;
-  const { run_ref, state, configuredModel, reportedModels, usage } = execution;
-  try { notify({ run_ref, state, configuredModel, reportedModels, usage, protocol, prompt_includes_cache }); }
+  const { run_ref, state, configuredModel, reportedModels, usage, attempts } = execution;
+  const { protocol, prompt_includes_cache } = executionProtocol(execution, fallbackProtocol);
+  try { notify({ run_ref, state, configuredModel, reportedModels, usage, attempts, protocol, prompt_includes_cache }); }
   catch { hostLog.warn("observation", "host_text_receipt_unrecorded"); }
 }
 
@@ -600,4 +695,67 @@ function waitForText<T>(pending: Promise<T>, signal: AbortSignal | undefined, de
     pending.then(resolve, reject).finally(() => { signal?.removeEventListener("abort", abort); deadline?.removeEventListener("abort", expire); });
     if (signal?.aborted) abort(); else if (deadline?.aborted) expire();
   });
+}
+
+// ── Single-call AI text observation ──────────────────────────────────────────────────────────────────────────────────
+
+export type HostTextObservationOrigin = ActionCallContext | ObservationBackgroundOrigin;
+
+/** Background/host origin for single-call AI sites that run outside a direct `ActionCallContext`. */
+export function hostTextOrigin(fields: {
+  readonly actor_id?: string;
+  readonly project_id?: string | null;
+  readonly entry?: ObservationBackgroundOrigin["entry"];
+  readonly call_id?: string;
+  readonly install_id?: string;
+} = {}): ObservationBackgroundOrigin {
+  const call_id = fields.call_id ?? currentCallId();
+  return {
+    kind: "background",
+    entry: fields.entry ?? "agent",
+    actor_id: fields.actor_id ?? LOCAL_PERSON_ACTOR_ID,
+    project_id: fields.project_id ?? null,
+    ...(call_id ? { call_id } : {}),
+    ...(fields.install_id ? { install_id: fields.install_id } : {}),
+  };
+}
+
+/** Extract the prompt id from a register key (`<owner_id>/<prompt_id>`). */
+export function promptIdFromKey(key: string): string {
+  const slash = key.indexOf("/");
+  return slash >= 0 ? key.slice(slash + 1) : key;
+}
+
+/** Compose multiple receipt listeners without dropping any. */
+export function mergeHostTextReceipts(
+  ...handlers: ReadonlyArray<HostTextRequestOptions["onReceipt"] | undefined>
+): HostTextRequestOptions["onReceipt"] {
+  const active = handlers.filter((fn): fn is NonNullable<HostTextRequestOptions["onReceipt"]> => fn !== undefined);
+  if (!active.length) return undefined;
+  if (active.length === 1) return active[0];
+  return receipt => { for (const fn of active) fn(receipt); };
+}
+
+/** Bounded text calls use the same work records as Agent runs. The calling action or origin gives each receipt its project and entry. */
+export function observeHostTextUsage(home: string, caller: HostTextObservationOrigin, promptId: string): HostTextRequestOptions["onReceipt"] {
+  const recorder = liveObservation(home)?.sink("agent").bind(caller);
+  if (!recorder) return undefined;
+  return ({ run_ref, attempts }: HostTextReceipt) => {
+    // One record per request actually sent (104-1): the model it went to, whether it was the first, a retry or the backup, the
+    // model that answered and its usage. A send refused before it left has no record.
+    for (const attempt of attempts) {
+      recorder.record({
+        fact: "agent.usage", stage: "inference", outcome: attempt.outcome === "completed" ? "succeeded" : attempt.outcome === "cancelled" ? "cancelled" : "failed",
+        work: { run_id: run_ref.id },
+        conditions: { model: { provider: attempt.protocol, model_id: attempt.model } },
+        detail: {
+          prompt_id: promptId, prompt_includes_cache: attempt.usage.promptIncludesCache ?? promptIncludesCache(attempt.protocol),
+          call_id: attempt.callId, attempt: attempt.sequence, attempt_kind: attempt.kind,
+          ...(attempt.reportedModel ? { reported_model: attempt.reportedModel } : {}),
+          ...(attempt.outcome === "failed" ? { failure_code: attempt.failure.code, failure_class: runtimeFailureClass(attempt.failure.code, { status: attempt.failure.status }) } : {}),
+          ...usageFactDetail(attempt.usage),
+        },
+      });
+    }
+  };
 }

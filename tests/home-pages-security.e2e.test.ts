@@ -156,9 +156,14 @@ test("C-05 C-10 HOME-CUT2: declarative home custom web block runs in strict hash
   await page.viewport(1280, 900);
   await Promise.all([browser.event("Page.loadEventFired"), page.command("Page.navigate", { url: origin + "/" })]);
   await page.evaluate(`window.__mountProbe(${JSON.stringify(built.html)}, ${JSON.stringify(challenge)})`);
-  await page.wait("Boolean(window.__probeReport)", { timeoutMs: 15_000 });
+  // The report and ResizeObserver's natural height arrive independently.
+  const height = "parseInt(document.querySelector('iframe')?.style.height || '0', 10)";
+  await page.wait(`Boolean(window.__probeReport) && ${height} >= 5200`, {
+    timeoutMs: 15_000,
+    describe: `JSON.stringify({ reported: Boolean(window.__probeReport), height: ${height} })`,
+  });
   const report = await page.evaluate<Record<string, unknown>>("window.__probeReport");
-  const frameHeight = await page.evaluate<number>("parseInt(document.querySelector('iframe')?.style.height || '0', 10)");
+  const frameHeight = await page.evaluate<number>(height);
 
   assert.equal(report.origin, "null", "C-10: srcdoc sandbox runs on opaque origin");
   assert.equal(report.parentDocumentBlocked, true, "C-10: cannot touch parent document");
@@ -182,7 +187,7 @@ test("SCS-11: an installed plugin opens its exact original record from the real 
   const reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
   const host = b.localHost!, caller = person(project.project_id), client = host.actionClient(reference);
   const go = () => b.navigate(() => b.command("Page.navigate", { url: b.origin + path }, b.sessionId));
-  const preview = await client.invoke(caller, ref(pluginInstallActions.preview), { bundle: presentingPackage("project", { editorDialog: true }) }) as { preview_id: string };
+  const preview = await client.invoke(caller, ref(pluginInstallActions.preview), { bundle: presentingPackage("project", { editorDialog: true, startPanel: true }) }) as { preview_id: string };
   await client.invoke(caller, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true });
   const call = async (id: string, input: Record<string, unknown>) => {
     const reader = { ...caller, permissions: ["storage:private"] };
@@ -209,4 +214,43 @@ test("SCS-11: an installed plugin opens its exact original record from the real 
   assert.equal(await child.evaluate<boolean>(`document.activeElement.matches('[data-record-id="2"][aria-current=true]')`), true,
     "an opaque child cannot act as the carrier's owning workbench and select another record");
   assert.deepEqual(await call(PACKAGE_ACTIONS.list, {}), kept, "opening the exact signed record does not write");
+
+  await b.setViewport(1440, 900);
+  const projection = "[data-work-task-float] iframe[data-plugin-frame]";
+  const task = await pluginFrameBrowser(t, b, undefined, undefined, projection);
+  for (const [id, expected] of [["2", "2"], ["1", "21"], ["1", "211"]] as const) {
+    await child.click("#open-" + id);
+    await b.waitFor(`document.querySelector('${projection}')?.checkVisibility()`);
+    await task.waitFor(`document.querySelector('output')?.textContent.length >= ${expected.length}`);
+    await task.waitFor("document.querySelector('button')?.checkVisibility() && !document.body.hidden");
+    assert.equal(await task.evaluate("document.querySelector('output').textContent"), expected, "initial input once and one update on reuse, even for the same record");
+    await task.click("button", 1, "center", 30_000);
+    await b.waitFor("!document.querySelector('[data-work-task-float]')");
+    await child.waitFor(`document.activeElement.id === 'open-${id}'`);
+  }
+
+  const openEditor = async () => {
+    await b.click("[data-bar-menu=plugins]");
+    const tile = `[data-plugin-tile="${PACKAGE_PLUGIN_ID}"]`;
+    const text = await b.evaluate<string>(`document.querySelector('${tile} .plugin-rail-item').title`);
+    await b.click("[data-plugin-find]");
+    await b.command("Input.insertText", { text }, b.sessionId);
+    const start = tile + " [data-rail-start]";
+    await b.waitFor(`document.querySelector('${start}')?.checkVisibility()`);
+    await b.click(start);
+    await child.waitFor("document.querySelector('dialog[open] input') === document.activeElement");
+    assert.equal(await b.evaluate("!!document.querySelector('dialog input[name=note]')"), false);
+  };
+  await openEditor();
+  for (const type of ["keyDown", "keyUp"]) {
+    await child.frameCommand("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+  }
+  await child.waitFor("!document.querySelector('dialog')");
+  assert.deepEqual(await call(PACKAGE_ACTIONS.list, {}), kept, "cancelling the editor writes nothing");
+  await openEditor();
+  const text = "Another <em>literal</em> note";
+  await child.frameCommand("Input.insertText", { text });
+  await child.click("dialog button");
+  await child.waitFor("!document.querySelector('dialog')");
+  assert.deepEqual(await call(PACKAGE_ACTIONS.list, {}), [...kept as unknown[], { id: "3", text }]);
 });

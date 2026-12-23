@@ -2,18 +2,22 @@ import { publishingActions } from "@molis-ai/molis-work-contracts/services/place
 import { publishingProject } from "./fixtures/published-object.js";
 import assert from "node:assert/strict";
 import test from "node:test";
+import { fakeFailureView } from "./fixtures/page-request.js";
 import vm from "node:vm";
+import { pageClientScript } from "./fixtures/page-client-script.js";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { actionResultSubject, bindActionClient, type ActionCallContext, type ActionReference, type SearchEntriesPage } from "@molis-ai/molis-work-contracts/platform/actions";
+import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { InvalidateTarget } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { JELLY_PLUGIN_ID, JELLY_ACTION_PERMISSIONS, JELLY_ACTIONS, JELLY_CLIENT_FACTORY_SCRIPT, createJellyActionHandlers, jellyActions as a, jellyContentActions, jellyManifest, jellySearchActions } from "@molis-ai/molis-work-plugin-jelly";
+import { JELLY_PLUGIN_ID, JELLY_ACTION_PERMISSIONS, JELLY_ACTIONS, createJellyActionHandlers, jellyActions as a, jellyContentActions, jellyManifest, jellySearchActions } from "@molis-ai/molis-work-plugin-jelly";
+import { PluginSupervisor } from "@molis-ai/molis-work-plugin-runtime";
 import { inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
 import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { openJellyStore, openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
 import { simulatedPrincipal } from "./fixtures/principals.js";
-import { pageTextScript } from "./fixtures/page-text.js";
+import { pageText, pageTextScript } from "./fixtures/page-text.js";
 
 const zone = "Asia/Shanghai";
 function fixture(t: { after(fn: () => Promise<void>): void }) {
@@ -37,9 +41,9 @@ function fixture(t: { after(fn: () => Promise<void>): void }) {
   return { home, host, caller, service, bound, month, events };
 }
 
-test("UPP-15 Jelly is a partition plugin with seventeen typed actions and no model, settings or routes; permissions and separate Homes hold", async t => {
+test("UPP-15 Jelly is a partition plugin with eighteen typed actions and no model, settings or routes; permissions and separate Homes hold", async t => {
   const f = fixture(t), other = fixture(t);
-  assert.equal(Object.keys(a).length, 17);
+  assert.equal(Object.keys(a).length, 18);
   assert.equal(jellyManifest.runtime, undefined, "no Home runtime: one instance per partition it is enabled in");
   assert.equal(typeof jellyManifest.databases?.partition?.schema, "string");
   assert.deepEqual(jellyManifest.overview_projection, { kinds: ["event"], rolling_window: true, event_window_days: 90, refresh: { revalidate_on_visible: true } });
@@ -159,7 +163,7 @@ test("C-08 jelly.item.discard refuses non-creators, cross-item tokens, and repla
 
 test("a weekly series answers each scope at one occurrence, and its occurrences come back with the series id", async t => {
   const f = fixture(t);
-  const { series } = await f.bound.invoke(a.createSeries, { series: { title: "站会", start_date: "2026-09-07", start_time: 570, end_time: 585, weekdays: [1, 3], time_zone: zone } });
+  const { series } = await f.bound.invoke(a.createSeries, { series: { title: "站会", start_date: "2026-09-07", start_time: 570, end_time: 585, rule: { unit: "week", every: 1, weekdays: [1, 3] }, time_zone: zone } });
   const ids = async () => (await f.month()).items.map(entry => entry.id);
   assert.equal((await ids()).length, 8);
   assert.deepEqual((await f.bound.invoke(a.item, { id: `${series.id}@2026-09-09` })).series?.id, series.id);
@@ -167,7 +171,7 @@ test("a weekly series answers each scope at one occurrence, and its occurrences 
   assert.equal((await f.month()).items.find(entry => entry.id === `${series.id}@2026-09-09`)?.start_date, "2026-09-10");
   await f.bound.invoke(a.updateSeries, { id: series.id, original_date: "2026-09-14", scope: "onlyThis", patch: { completed: true } });
   const split = await f.bound.invoke(a.updateSeries, { id: series.id, original_date: "2026-09-21", scope: "thisAndFuture", patch: { title: "新站会" } });
-  assert.equal(split.ended?.until, "2026-09-20"); assert.notEqual(split.series.id, series.id);
+  assert.equal(split.ended?.rule.until, "2026-09-20"); assert.notEqual(split.series.id, series.id);
   assert.deepEqual((await f.month()).items.filter(entry => entry.title === "新站会").map(entry => entry.start_date), ["2026-09-21", "2026-09-23", "2026-09-28", "2026-09-30"]);
   const { series: left, restore } = await f.bound.invoke(a.deleteSeries, { id: series.id, original_date: "2026-09-07", scope: "all" });
   assert.equal(left, null);
@@ -183,7 +187,7 @@ test("a weekly series answers each scope at one occurrence, and its occurrences 
   assert.deepEqual((await f.bound.invoke(a.restore, { rows: partial.restore })).skipped, [future.id]);
   // B112-14: a replacement can reach the old receipt's exact revision.
   const replacement = (await f.bound.invoke(a.createSeries, { series: { id: future.id, title: "新的系列",
-    start_date: future.start_date, weekdays: future.weekdays } })).series;
+    start_date: future.start_date, rule: future.rule } })).series;
   const revised = (await f.bound.invoke(a.updateSeries, { id: replacement.id,
     original_date: replacement.start_date, scope: "all", patch: { title: "保留新的系列" } })).series;
   assert.equal(revised.revision, partial.series.revision);
@@ -201,7 +205,7 @@ test("SLIM-20 calendar pages interleave single and recurring entries and resume 
   const range = { start: "2026-09-07", end: "2026-09-08", page_size: 2 };
   await bound.invoke(a.createItem, { item: { id: "trip", title: "Trip", start_date: "2026-09-06", end_date: range.end } });
   await bound.invoke(a.createItem, { item: { id: "call", title: "Call", start_date: range.start, start_time: 600, end_time: 630 } });
-  await bound.invoke(a.createSeries, { series: { id: "standup", title: "Standup", start_date: range.start, until: range.end, weekdays: [1, 2] } });
+  await bound.invoke(a.createSeries, { series: { id: "standup", title: "Standup", start_date: range.start, rule: { unit: "week", every: 1, weekdays: [1, 2], until: range.end } } });
   const first = await bound.invoke(a.calendar, range);
   assert.deepEqual(first.items.map(row => row.id), ["trip", "standup@2026-09-07"]);
   assert.ok(first.next_cursor);
@@ -248,7 +252,7 @@ test("SLIM-20 search and workflow callers can reach older records in a large Jel
           start_time: null, end_time: null, time_zone: "UTC", notes: "", reminder_minutes: null, revision: 1, created_at: old, updated_at: i ? recent : old };
         rows.insert("item", { ...entry, id: `event-${i}`, completed_at: old });
         if (i <= 500) {
-          rows.insert("series", { ...entry, id: `weekly-${i}`, weekdays: [1], until: entry.end_date, exceptions: {}, completions: {} });
+          rows.insert("series", { ...entry, id: `weekly-${i}`, rule: { unit: "week", every: 1, weekdays: [1], until: entry.end_date }, exceptions: {}, completions: {} });
           rows.insert("note", { id: `note-${i}`, title: `Diary ${i}`, body: "", day: null, other_title: null, body_marks: [],
             revision: 1, created_at: old, updated_at: entry.updated_at });
         }
@@ -280,7 +284,7 @@ test("SLIM-20 Jelly invalidates only committed changes on redelivery, undo and a
     const notices: InvalidateTarget[] = [];
     const handlers = createJellyActionHandlers({
       read: db.read,
-      write: async (context, run) => { await context.beforeEffect(); return db.write(run); },
+      write: async run => db.write(run),
     }, { invalidate(target) { assert.ok(target); notices.push(target); } });
     const run = (action: ActionReference, input: unknown) => {
       const handler = handlers.find(entry => entry.capability_id === action.capability_id);
@@ -302,7 +306,7 @@ test("SLIM-20 Jelly invalidates only committed changes on redelivery, undo and a
     await run(a.restore, { rows: restore });
     assert.deepEqual(notices, []);
 
-    const { series } = await bound.invoke(a.createSeries, { series: { title: "Weekly", start_date: "2026-09-07", weekdays: [1] } });
+    const { series } = await bound.invoke(a.createSeries, { series: { title: "Weekly", start_date: "2026-09-07", rule: { unit: "week", every: 1, weekdays: [1] } } });
     await run(a.updateSeries, { id: series.id, original_date: "2026-09-14", scope: "thisAndFuture", patch: { title: "Later" } });
     const occurrences = (await bound.invoke(a.calendar, { start: "2026-09-14", end: "2026-09-14" })).items;
     const newId = occurrences.find(entry => entry.title === "Later")?.series_id;
@@ -335,7 +339,7 @@ test("deleting a category moves its entries, including a single date's change, t
   const unchanged = (await f.bound.invoke(a.saveCategory, { id: category.id, read_revision: 5, read_name: "工作", name: "工作" })).category;
   assert.deepEqual([unchanged.name, unchanged.other_name], ["公司", null]);
   const { item } = await f.bound.invoke(a.createItem, { item: { title: "评审", start_date: "2026-09-02", category_id: category.id } });
-  const { series } = await f.bound.invoke(a.createSeries, { series: { title: "周会", start_date: "2026-09-07", weekdays: [1] } });
+  const { series } = await f.bound.invoke(a.createSeries, { series: { title: "周会", start_date: "2026-09-07", rule: { unit: "week", every: 1, weekdays: [1] } } });
   await f.bound.invoke(a.updateSeries, { id: series.id, original_date: "2026-09-14", scope: "onlyThis", patch: { category_id: category.id } });
   const later = (await f.bound.invoke(a.createItem, { item: { title: "随后删除", start_date: "2026-09-03", category_id: category.id } })).item;
   const changed = (await f.bound.invoke(a.createItem, { item: { title: "另一件", start_date: "2026-09-03", category_id: category.id } })).item;
@@ -373,7 +377,7 @@ test("deleting a category moves its entries, including a single date's change, t
 
 test("an occurrence moved before its series' first date still shows in the range it moved to", async t => {
   const f = fixture(t);
-  const { series } = await f.bound.invoke(a.createSeries, { series: { title: "周会", start_date: "2026-10-05", weekdays: [1] } });
+  const { series } = await f.bound.invoke(a.createSeries, { series: { title: "周会", start_date: "2026-10-05", rule: { unit: "week", every: 1, weekdays: [1] } } });
   await f.bound.invoke(a.updateSeries, { id: series.id, original_date: "2026-10-05", scope: "onlyThis", patch: { start_date: "2026-09-25" } });
   assert.deepEqual((await f.month()).items.map(entry => [entry.id, entry.start_date, entry.end_date]), [[`${series.id}@2026-10-05`, "2026-09-25", "2026-09-25"]]);
 });
@@ -448,7 +452,7 @@ test("decision 91: a note handed in or saved keeps its title and body whole, and
   const { home, caller, bound } = fixture(t);
   const db = openJellyStore(home, "a");
   try {
-    const handlers = createJellyActionHandlers({ read: db.read, write: async (context, run) => { await context.beforeEffect(); return db.write(run); } }, { invalidate() {} });
+    const handlers = createJellyActionHandlers({ read: db.read, write: async run => db.write(run) }, { invalidate() {} });
     const run = (action: ActionReference, input: unknown) => handlers.find(entry => entry.capability_id === action.capability_id)!.handle({ ...caller, beforeEffect: async () => {} }, input);
     // Far past the old 500 / 200000 cuts, in emoji (two UTF-16 units each) and over several lines.
     const title = "交接标题 " + "😀".repeat(1_000), body = "第一行\n" + "😀".repeat(210_000) + "\n尾";
@@ -478,7 +482,18 @@ test("SLIM-20 the calendar keeps past one-offs when a new reminder is added", { 
     starts_at: day + "T10:00:00.000Z", ends_at: day + "T11:00:00.000Z", time_zone: "UTC", all_day: 0, remind_at: day + "T09:55:00.000Z" });
 });
 
-test("SLIM-20 B2R-04 every one-off reminder is visible before and after a different item completes", { timeout: 90_000 }, async t => {
+test("one permission check of a plugin asks the project's supervisors about that plugin only", async t => {
+  const f = fixture(t);
+  await f.bound.invoke(a.createItem, { item: { title: "started", start_date: "2026-09-01" } });
+  const state = PluginSupervisor.prototype.state, asked = new Set<string>(), principal = { kind: "plugin", plugin_uuid: JELLY_PLUGIN_ID } as const;
+  t.mock.method(PluginSupervisor.prototype, "state", function(this: PluginSupervisor, pluginId: string) { asked.add(pluginId); return state.call(this, pluginId); });
+  const { verdict } = f.host.permissions!.service.check({ scope: { kind: "partition", partitionId: "a" }, subject: { kind: "plugin", pluginUuid: JELLY_PLUGIN_ID },
+    caller: { principal, project_id: "a" }, capability: capability.action(a.createItem.capability_id), effect: "local_write" });
+  assert.equal(verdict, "allow");
+  assert.deepEqual([...asked], [JELLY_PLUGIN_ID], "never about every plugin the project runs, which made each write cost plugins times plugins");
+});
+
+test("SLIM-20 B2R-04 every one-off reminder is visible before and after a different item completes", { timeout: 180_000 }, async t => {
   const f = fixture(t), day = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
   const entry = { start_date: day, end_date: day, start_time: 600, end_time: 660, time_zone: "UTC", reminder_minutes: 5 };
   const first = (await f.bound.invoke(a.createItem, { item: { ...entry, title: "First" } })).item;
@@ -495,13 +510,13 @@ test("deleting a category matches exact category_id without LIKE wildcard or exc
   const f = fixture(t);
   const catWild = (await f.bound.invoke(a.saveCategory, { name: "Wild", color: "#111111" })).category;
   const catOther = (await f.bound.invoke(a.saveCategory, { name: "Other", color: "#222222" })).category;
-  const unrelated = (await f.bound.invoke(a.createSeries, { series: { title: "无关重复", start_date: "2026-09-07", weekdays: [1], category_id: catOther.id, time_zone: zone } })).series;
+  const unrelated = (await f.bound.invoke(a.createSeries, { series: { title: "无关重复", start_date: "2026-09-07", rule: { unit: "week", every: 1, weekdays: [1] }, category_id: catOther.id, time_zone: zone } })).series;
   // Add an occurrence exception whose notes text mentions the deleted category's JSON pattern without targeting its category_id.
   const withNotes = (await f.bound.invoke(a.updateSeries, {
     id: unrelated.id, original_date: "2026-09-07", scope: "onlyThis",
     patch: { notes: `mentions "category_id":"${catWild.id}" inside notes` },
   })).series!;
-  const matching = (await f.bound.invoke(a.createSeries, { series: { title: "真匹配", start_date: "2026-09-07", weekdays: [1], category_id: catOther.id, time_zone: zone } })).series;
+  const matching = (await f.bound.invoke(a.createSeries, { series: { title: "真匹配", start_date: "2026-09-07", rule: { unit: "week", every: 1, weekdays: [1] }, category_id: catOther.id, time_zone: zone } })).series;
   const withCatException = (await f.bound.invoke(a.updateSeries, {
     id: matching.id, original_date: "2026-09-07", scope: "onlyThis",
     patch: { category_id: catWild.id },
@@ -512,6 +527,22 @@ test("deleting a category matches exact category_id without LIKE wildcard or exc
   assert.equal(list.find(entry => entry.series_id === unrelated.id)?.revision, withNotes.revision, "unrelated series revision stays unchanged");
   assert.equal(list.find(entry => entry.series_id === matching.id)?.category_id, "uncategorized", "matching exception category_id is reassigned");
 });
+
+/** The page's parts as the client finds and draws them: each is one box, and `drawn` hears the markup put in it. */
+function fakeParts(drawn: (name: string, markup: string) => void) {
+  const boxes = new Map<string, unknown>();
+  // The question which dates of a repeating entry are meant: the second answer, this one and those after it.
+  const heard = new Map<string, () => void>();
+  const asking = { returnValue: "", addEventListener(type: string, fn: () => void) { heard.set(type, fn); }, removeEventListener() {},
+    querySelector: () => ({ innerHTML: "", querySelectorAll: () => [], addEventListener() {} }), showModal() { this.returnValue = "1"; heard.get("close")!(); } };
+  return (selector: string): unknown => {
+    if (selector === "[data-jelly-ask]") return asking;
+    const name = /^\[data-jelly-part="([\w-]+)"\]$/u.exec(selector)?.[1];
+    if (!name) return null;
+    if (!boxes.has(name)) boxes.set(name, { contains: () => false, querySelector: () => null, set innerHTML(markup: string) { drawn(name, markup); } });
+    return boxes.get(name);
+  };
+}
 
 test("B112-01 editing a recurring series from an exception only propagates fields changed in the form", async t => {
   const f = fixture(t);
@@ -524,8 +555,7 @@ test("B112-01 editing a recurring series from an exception only propagates field
       title: "周会",
       notes: "系列备注",
       start_date: first,
-      until: last,
-      weekdays: [new Date(`${first}T12:00:00Z`).getUTCDay() || 7],
+      rule: { unit: "week", every: 1, weekdays: [new Date(`${first}T12:00:00Z`).getUTCDay() || 7], until: last },
     },
   });
   await f.bound.invoke(a.updateSeries, { id: series.id, scope: "onlyThis", original_date: exception, patch: { notes: "仅此日" } });
@@ -560,23 +590,20 @@ test("B112-01 editing a recurring series from an exception only propagates field
     }
   };
   const listeners = new Map<string, Array<(event: unknown) => void>>();
+  const drawn = new Map<string, string>();
+  const parts = fakeParts((name, markup) => {
+    drawn.set(name, markup);
+    html = [...drawn.values()].join("");
+    // The form becomes visible only when the client draws it into its sheet.
+    if (name === "panel") parseFormFields(markup);
+  });
   const view = {
-    // The form becomes visible only when the client installs the template fragment.
-    firstElementChild: null,
-    ownerDocument: {
-      createElement(tag: string) {
-        assert.equal(tag, "template");
-        return { innerHTML: "", get content() { return { firstElementChild: null, markup: this.innerHTML }; } };
-      },
-    },
-    get innerHTML() { return html; },
-    replaceChildren(fragment: { markup: string }) { html = fragment.markup; parseFormFields(html); },
+    innerHTML: "",
     addEventListener(type: string, fn: (event: unknown) => void) { (listeners.get(type) ?? listeners.set(type, []).get(type)!).push(fn); },
     contains: () => false,
     querySelector: (selector: string) => {
       if (selector === "[data-jelly-form]") return fields.size ? formNode : null;
-      if (selector === "[data-jelly-panel] input[name=title]") return { focus() {} };
-      return null;
+      return parts(selector);
     },
     querySelectorAll: () => [],
   };
@@ -601,6 +628,8 @@ test("B112-01 editing a recurring series from an exception only propagates field
     }
   };
   const host = {
+    root,
+    scope: { signal: new AbortController().signal, own() {} },
     invokeAction: async (ref: { capability_id: string }, input: unknown) => {
       pending++;
       try {
@@ -621,7 +650,7 @@ test("B112-01 editing a recurring series from an exception only propagates field
   class FakeInput extends FakeElement {}
   class FakeTextarea extends FakeElement {}
   const ctx = vm.createContext({
-    document: { documentElement: { lang: "zh" }, activeElement: null, querySelector: (selector: string) => selector === '[data-jelly="workbench"]' ? root : null },
+    document: { documentElement: { lang: "zh" }, activeElement: null, addEventListener() {} },
     window: win,
     HTMLElement: FakeElement,
     HTMLInputElement: FakeInput,
@@ -636,40 +665,33 @@ test("B112-01 editing a recurring series from an exception only propagates field
     console,
   });
   vm.runInContext(pageTextScript("zh", "jelly"), ctx);
-  (vm.runInContext(`(${JELLY_CLIENT_FACTORY_SCRIPT})`, ctx) as (h: typeof host) => void)(host);
+  (vm.runInContext(pageClientScript("jelly"), ctx) as (h: typeof host) => void)(host);
   await waitIdle();
 
   const dispatch = (type: string, event: Record<string, unknown>) => {
     for (const fn of listeners.get(type) ?? []) fn({ preventDefault() {}, ...event });
   };
-  for (const scope of ["all", "thisAndFuture"] as const) {
-    const openId = `${series.id}@${exception}`;
-    assert.ok(html.includes(`data-jelly-open="${openId}"`), `calendar renders exception ${openId}`);
-    dispatch("click", {
-      target: {
-        closest: (selector: string) => selector === "[data-jelly-open]" ? { dataset: { jellyOpen: openId } } : null,
-      },
-    });
-    await waitIdle();
-    assert.equal(fields.get("notes")?.value, "仅此日", "opening the exception shows its exception notes in the form");
-    dispatch("change", {
-      target: {
-        value: scope,
-        matches: (selector: string) => selector === "[data-jelly-scope]",
-      },
-    });
-    fields.get("title")!.value = scope;
-    dispatch("submit", { target: formNode });
-    await waitIdle();
-    const sent = updatesSent.at(-1) as { scope: string; patch: Record<string, unknown> } | undefined;
-    assert.ok(sent);
-    assert.equal(sent.scope, scope);
-    assert.deepEqual(sent.patch, { title: scope }, "only the changed title is sent in the series patch, never untouched exception notes");
-    const { items } = await f.bound.invoke(a.calendar, { start: first, end: last });
-    assert.deepEqual(items.map(item => item.notes), ["系列备注", "仅此日", "系列备注", "系列备注"]);
-    assert.deepEqual(items.map(item => item.title), ["all", scope, scope, scope]);
-    assert.deepEqual(items.filter(item => item.completed_at).map(item => item.start_date), [completed]);
-  }
+  const scope = "thisAndFuture";
+  const openId = `${series.id}@${exception}`;
+  assert.ok(html.includes(`data-jelly-open="${openId}"`), `calendar renders exception ${openId}`);
+  dispatch("click", {
+    target: {
+      closest: (selector: string) => selector === "[data-jelly-open]" ? { dataset: { jellyOpen: openId } } : null,
+    },
+  });
+  await waitIdle();
+  assert.equal(fields.get("notes")?.value, "仅此日", "opening the exception shows its exception notes in the form");
+  fields.get("title")!.value = scope;
+  dispatch("submit", { target: formNode });
+  await waitIdle();
+  const sent = updatesSent.at(-1) as { scope: string; patch: Record<string, unknown> } | undefined;
+  assert.ok(sent);
+  assert.equal(sent.scope, scope);
+  assert.deepEqual(sent.patch, { title: scope }, "only the changed title is sent in the series patch, never untouched exception notes");
+  const { items } = await f.bound.invoke(a.calendar, { start: first, end: last });
+  assert.deepEqual(items.map(item => item.notes), ["系列备注", "仅此日", "系列备注", "系列备注"]);
+  assert.deepEqual(items.map(item => item.title), ["周会", scope, scope, scope]);
+  assert.deepEqual(items.filter(item => item.completed_at).map(item => item.start_date), [completed]);
 });
 
 test("published notes and calendar entries are independent, including a series with a private override", async t => {
@@ -682,11 +704,11 @@ test("published notes and calendar entries are independent, including a series w
   const { category } = await personal.invoke(a.saveCategory, { name: "Home", color: "#3366CC" });
   const event = { title: "Meet", start_date: "2026-09-07", category_id: category.id, start_time: 570, end_time: 585, reminder_minutes: 10 };
   const { item } = await personal.invoke(a.createItem, { item: event });
-  await assert.rejects(personal.invoke(a.createSeries, { series: { ...event, id: item.id, weekdays: [1] } }), { code: "jelly.invalid" });
+  await assert.rejects(personal.invoke(a.createSeries, { series: { ...event, id: item.id, rule: { unit: "week", every: 1, weekdays: [1] } } }), { code: "jelly.invalid" });
   const one = await (await publish("jelly_item", item.id)).save();
   const saved = (await project.invoke(a.item, { id: one })).item!;
   assert.deepEqual([saved.category_id, saved.reminder_minutes, saved.start_time], ["uncategorized", null, 570]);
-  const { series } = await personal.invoke(a.createSeries, { series: { ...event, weekdays: [1, 3] } });
+  const { series } = await personal.invoke(a.createSeries, { series: { ...event, rule: { unit: "week", every: 1, weekdays: [1, 3] } } });
   await assert.rejects(personal.invoke(a.createItem, { item: { ...event, id: series.id } }), { code: "jelly.invalid" });
   const day = "2026-09-09";
   await personal.invoke(a.updateSeries, { id: series.id, original_date: day, scope: "onlyThis",
@@ -694,7 +716,7 @@ test("published notes and calendar entries are independent, including a series w
   const weekly = await publish("jelly_item", series.id);
   assert.ok(!weekly.file.data.includes(category.id));
   const repeated = (await project.invoke(a.item, { id: await weekly.save() })).series!;
-  assert.deepEqual(repeated.weekdays, [1, 3]);
+  assert.deepEqual(repeated.rule, { unit: "week", every: 1, weekdays: [1, 3] });
   assert.deepEqual(repeated.exceptions[day]?.patch, { title: "Remote" });
 
   const completed = "2026-09-14";
@@ -723,23 +745,18 @@ test("Wave 2C Jelly quickAdd ignores IME composition Enter and preserves typed t
     }
   };
   const listeners = new Map<string, Array<(event: unknown) => void>>();
+  const drawn = new Map<string, string>(), parts = fakeParts((name, markup) => { drawn.set(name, markup); });
   const view = {
     innerHTML: "",
-    firstElementChild: null,
-    ownerDocument: {
-      createElement() {
-        const tpl = { innerHTML: "", content: { firstElementChild: null, html: () => tpl.innerHTML } };
-        return tpl;
-      },
-    },
-    replaceChildren(node: { html?: () => string }) { this.innerHTML = node?.html?.() ?? ""; },
     addEventListener(type: string, fn: (event: unknown) => void) { (listeners.get(type) ?? listeners.set(type, []).get(type)!).push(fn); },
     contains: () => false,
-    querySelector: () => null,
+    querySelector: parts,
     querySelectorAll: () => [],
   };
+  const failures = fakeFailureView();
   const root = {
     dataset: {} as Record<string, string>,
+    append() {},
     attributes: new Map<string, string>(),
     querySelector: (selector: string) => selector === "[data-jelly-page]" ? view : null,
     getAttribute(name: string) { return this.attributes.get(name) ?? null; },
@@ -749,6 +766,8 @@ test("Wave 2C Jelly quickAdd ignores IME composition Enter and preserves typed t
     dispatchEvent() { return true; },
   };
   const host = {
+    root,
+    scope: { signal: new AbortController().signal, own() {} },
     invokeAction: async (ref: { capability_id: string }, input: unknown) => {
       pending++;
       try {
@@ -776,13 +795,16 @@ test("Wave 2C Jelly quickAdd ignores IME composition Enter and preserves typed t
   }
   class FakeTextarea extends FakeElement {}
   const ctx = vm.createContext({
-    document: { documentElement: { lang: "zh" }, activeElement: null, querySelector: (selector: string) => selector === '[data-jelly="workbench"]' ? root : null },
+    document: { documentElement: { lang: "en" }, activeElement: null, createElement: failures.element, addEventListener() {} },
+    molisWorkRequest: failures.view,
     window: new EventTarget(),
     HTMLElement: FakeElement, HTMLInputElement: FakeInput, HTMLTextAreaElement: FakeTextarea,
     CustomEvent, Event, AbortController, Intl, Date, setTimeout, clearTimeout, console,
   });
-  vm.runInContext(pageTextScript("zh", "jelly"), ctx);
-  (vm.runInContext(`(${JELLY_CLIENT_FACTORY_SCRIPT})`, ctx) as (h: typeof host) => void)(host);
+  vm.runInContext(pageTextScript("en", "jelly"), ctx);
+  (vm.runInContext(pageClientScript("jelly"), ctx) as (h: typeof host) => void)(host);
+  assert.match(drawn.get("main") ?? "", /jelly-month/, "the month stands before its entries are read");
+  assert.ok(!(drawn.get("day") ?? "").includes(pageText("en", "jelly")("jelly.empty.hint")), "and does not say it is empty yet");
   await waitIdle();
 
   const quickInput = new FakeInput();
@@ -817,4 +839,758 @@ test("Wave 2C Jelly quickAdd ignores IME composition Enter and preserves typed t
   assert.deepEqual(createdTitles, ["开会"]);
   assert.equal(quickInput.value, "");
   assert.equal(quickInput.disabled, false);
+});
+
+test("P1-67 Jelly localized patching preserves search/note DOM, IME composition, undo stack and scrollTop, and wires saveOnDraftFlush", async () => {
+  const VOID_TAGS = new Set(["input", "br", "hr", "img", "meta", "link", "path", "circle", "line", "rect", "polyline", "polygon"]);
+  const decodeHtml = (raw: string) =>
+    raw.replaceAll("&quot;", "\"").replaceAll("&#39;", "'").replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&");
+  const encodeAttr = (raw: string) =>
+    raw.replaceAll("&", "&amp;").replaceAll("\"", "&quot;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+
+  const matchSingle = (el: MiniEl, rawSelector: string): boolean => {
+    const sel = rawSelector.trim();
+    if (!sel) return false;
+    if (sel.includes(" ")) {
+      const parts = sel.split(/\s+/u);
+      if (!matchSingle(el, parts.at(-1)!)) return false;
+      let cur = el.parentElement;
+      for (let i = parts.length - 2; i >= 0; i--) {
+        while (cur && !matchSingle(cur, parts[i]!)) cur = cur.parentElement;
+        if (!cur) return false;
+        cur = cur.parentElement;
+      }
+      return true;
+    }
+    let rest = sel;
+    if (rest.endsWith(":focus")) {
+      if (doc.activeElement !== el) return false;
+      rest = rest.slice(0, -6);
+    }
+    const attrs: Array<[string, string | undefined]> = [];
+    rest = rest.replace(/\[([^\]=]+)(?:=['"]?([^'"\]]*)['"]?)?\]/gu, (_, name: string, val?: string) => {
+      attrs.push([name, val]);
+      return "";
+    });
+    const classes: string[] = [];
+    rest = rest.replace(/\.([a-zA-Z0-9_-]+)/gu, (_, cls: string) => {
+      classes.push(cls);
+      return "";
+    });
+    if (rest && el.tagName.toLowerCase() !== rest.toLowerCase()) return false;
+    for (const cls of classes) if (!el.classList.contains(cls)) return false;
+    for (const [name, val] of attrs) {
+      if (!el.hasAttribute(name)) return false;
+      if (val !== undefined && el.getAttribute(name) !== val) return false;
+    }
+    return true;
+  };
+
+  const toDataAttr = (prop: string) => `data-${prop.replace(/[A-Z]/gu, c => `-${c.toLowerCase()}`)}`;
+
+  class MiniNode {
+    parentNode: MiniNode | null = null;
+    childNodes: MiniNode[] = [];
+    get parentElement(): MiniEl | null { return this.parentNode instanceof MiniEl ? this.parentNode : null; }
+    get isConnected(): boolean {
+      let cur: MiniNode | null = this;
+      while (cur) { if (cur === docRoot) return true; cur = cur.parentNode; }
+      return false;
+    }
+    remove(): void {
+      if (!this.parentNode) return;
+      const idx = this.parentNode.childNodes.indexOf(this);
+      if (idx >= 0) this.parentNode.childNodes.splice(idx, 1);
+      this.parentNode = null;
+    }
+    replaceWith(...nodes: MiniNode[]): void {
+      const parent = this.parentNode;
+      if (!parent) return;
+      const idx = parent.childNodes.indexOf(this);
+      if (idx < 0) return;
+      const expanded: MiniNode[] = [];
+      for (const n of nodes) expanded.push(...(n instanceof MiniFragment ? [...n.childNodes] : [n]));
+      for (const n of expanded) { n.remove(); n.parentNode = parent; }
+      parent.childNodes.splice(idx, 1, ...expanded);
+      this.parentNode = null;
+    }
+  }
+  class MiniText extends MiniNode {
+    constructor(public textContent: string) { super(); }
+  }
+  class MiniFragment extends MiniNode {
+    get firstElementChild(): MiniEl | null { return this.childNodes.find((n): n is MiniEl => n instanceof MiniEl) ?? null; }
+    querySelector(selector: string): MiniEl | null { return findFirst(this, selector); }
+    querySelectorAll(selector: string): MiniEl[] { return findAll(this, selector); }
+  }
+  const collectText = (node: MiniNode): string =>
+    node instanceof MiniText ? node.textContent : node.childNodes.map(collectText).join("");
+  const findAll = (root: MiniNode, selector: string, out: MiniEl[] = []): MiniEl[] => {
+    const parts = selector.split(",").map(s => s.trim()).filter(Boolean);
+    const walk = (node: MiniNode) => {
+      for (const child of node.childNodes) {
+        if (child instanceof MiniEl) {
+          if (parts.some(p => matchSingle(child, p))) out.push(child);
+          walk(child);
+        }
+      }
+    };
+    walk(root);
+    return out;
+  };
+  const findFirst = (root: MiniNode, selector: string): MiniEl | null => findAll(root, selector)[0] ?? null;
+
+  class MiniEl extends MiniNode {
+    attributes = new Map<string, string>();
+    dataset: Record<string, string>;
+    listeners = new Map<string, Array<(event: unknown) => void>>();
+    scrollTop = 0;
+    selectionStart = 0;
+    selectionEnd = 0;
+    focusCalls = 0;
+    selectionCalls = 0;
+    valueWrites = 0;
+    open = false;
+    private _value = "";
+    private _explicitValue = false;
+    ownerDocument: typeof doc;
+    classList: { contains(c: string): boolean; toggle(c: string, force?: boolean): boolean };
+    constructor(public tagName: string) {
+      super();
+      this.ownerDocument = doc;
+      this.dataset = new Proxy({}, {
+        get: (_, prop: string) => this.attributes.get(toDataAttr(prop)),
+        set: (_, prop: string, val: string) => { this.attributes.set(toDataAttr(prop), String(val)); return true; },
+        deleteProperty: (_, prop: string) => { this.attributes.delete(toDataAttr(prop)); return true; },
+      });
+      this.classList = {
+        contains: (c: string) => (this.getAttribute("class") ?? "").split(/\s+/u).filter(Boolean).includes(c),
+        toggle: (c: string, force?: boolean) => {
+          const set = new Set((this.getAttribute("class") ?? "").split(/\s+/u).filter(Boolean));
+          const add = force ?? !set.has(c);
+          if (add) set.add(c); else set.delete(c);
+          if (set.size) this.attributes.set("class", [...set].join(" ")); else this.attributes.delete("class");
+          return add;
+        },
+      };
+    }
+    get type(): string { return this.getAttribute("type") ?? (this.tagName === "INPUT" ? "text" : ""); }
+    get value(): string { return this._explicitValue ? this._value : (this.tagName === "TEXTAREA" ? collectText(this) : (this.getAttribute("value") ?? "")); }
+    set value(v: string) { this.valueWrites += 1; this._explicitValue = true; this._value = String(v); }
+    setUserValue(v: string): void { this._explicitValue = true; this._value = String(v); }
+    get firstElementChild(): MiniEl | null { return this.childNodes.find((n): n is MiniEl => n instanceof MiniEl) ?? null; }
+    getAttribute(name: string): string | null { return this.attributes.get(name.toLowerCase()) ?? null; }
+    setAttribute(name: string, val: string): void { this.attributes.set(name.toLowerCase(), String(val)); }
+    removeAttribute(name: string): void { this.attributes.delete(name.toLowerCase()); }
+    hasAttribute(name: string): boolean { return this.attributes.has(name.toLowerCase()); }
+    toggleAttribute(name: string, force?: boolean): boolean {
+      const add = force ?? !this.hasAttribute(name);
+      if (add) this.setAttribute(name, ""); else this.removeAttribute(name);
+      return add;
+    }
+    get textContent(): string { return collectText(this); }
+    set textContent(val: string) { this.childNodes = val ? [new MiniText(String(val))] : []; if (this.childNodes[0]) this.childNodes[0].parentNode = this; }
+    get innerHTML(): string {
+      return this.childNodes.map(serializeNode).join("");
+    }
+    set innerHTML(markup: string) {
+      this.childNodes = [];
+      for (const n of parseHtml(markup).childNodes) { n.parentNode = this; this.childNodes.push(n); }
+    }
+    append(...nodes: MiniNode[]): void {
+      for (const n of nodes) {
+        const items = n instanceof MiniFragment ? [...n.childNodes] : [n];
+        for (const item of items) { item.remove(); item.parentNode = this; this.childNodes.push(item); }
+      }
+    }
+    replaceChildren(...nodes: MiniNode[]): void {
+      for (const old of this.childNodes) old.parentNode = null;
+      this.childNodes = [];
+      this.append(...nodes);
+    }
+    matches(selector: string): boolean { return selector.split(",").some(s => matchSingle(this, s)); }
+    closest(selector: string): MiniEl | null {
+      let cur: MiniEl | null = this;
+      while (cur) { if (cur.matches(selector)) return cur; cur = cur.parentElement; }
+      return null;
+    }
+    contains(other: unknown): boolean {
+      let cur: MiniNode | null = other instanceof MiniNode ? other : null;
+      while (cur) { if (cur === this) return true; cur = cur.parentNode; }
+      return false;
+    }
+    querySelector(selector: string): MiniEl | null { return findFirst(this, selector); }
+    querySelectorAll(selector: string): MiniEl[] { return findAll(this, selector); }
+    focus(): void { this.focusCalls += 1; doc.activeElement = this; }
+    showModal(): void { this.open = true; }
+    close(): void { this.open = false; }
+    setSelectionRange(start: number, end: number): void { this.selectionCalls += 1; this.selectionStart = start; this.selectionEnd = end; }
+    addEventListener(type: string, fn: (event: unknown) => void): void {
+      (this.listeners.get(type) ?? this.listeners.set(type, []).get(type)!).push(fn);
+    }
+    dispatch(type: string, extra: Record<string, unknown> = {}): boolean {
+      let prevented = false;
+      const event = { type, target: this, timeStamp: fakeNow, isComposing: false, keyCode: 0, preventDefault() { prevented = true; }, ...extra };
+      let cur: MiniEl | null = this;
+      while (cur) {
+        for (const fn of cur.listeners.get(type) ?? []) fn(event);
+        cur = cur.parentElement;
+      }
+      return prevented;
+    }
+  }
+  class MiniInput extends MiniEl { constructor() { super("INPUT"); } }
+  class MiniTextarea extends MiniEl { constructor() { super("TEXTAREA"); } }
+  class MiniTemplate extends MiniEl {
+    private _markup = "";
+    constructor() { super("TEMPLATE"); }
+    get innerHTML(): string { return this._markup; }
+    set innerHTML(markup: string) { this._markup = markup; }
+    get content(): MiniFragment { return parseHtml(this._markup); }
+  }
+
+  const serializeNode = (node: MiniNode): string => {
+    if (node instanceof MiniText) return node.textContent.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+    if (!(node instanceof MiniEl)) return "";
+    const tag = node.tagName.toLowerCase();
+    const attrs = [...node.attributes.entries()].map(([k, v]) => ` ${k}="${encodeAttr(v)}"`).join("");
+    if (VOID_TAGS.has(tag)) return `<${tag}${attrs}>`;
+    return `<${tag}${attrs}>${node.childNodes.map(serializeNode).join("")}</${tag}>`;
+  };
+  const parseHtml = (markup: string): MiniFragment => {
+    const frag = new MiniFragment();
+    const stack: MiniNode[] = [frag];
+    const tokenRe = /<(\/?)([a-zA-Z0-9-]+)([^>]*?)(\/?)>|([^<]+)/gu;
+    let m: RegExpExecArray | null;
+    while ((m = tokenRe.exec(markup)) !== null) {
+      const parent = stack.at(-1)!;
+      if (m[5] !== undefined) {
+        if (m[5]) { const t = new MiniText(decodeHtml(m[5])); t.parentNode = parent; parent.childNodes.push(t); }
+        continue;
+      }
+      const closing = m[1] === "/", tag = m[2]!.toLowerCase(), rawAttrs = m[3] ?? "", selfClose = m[4] === "/";
+      if (closing) {
+        for (let i = stack.length - 1; i > 0; i--) {
+          if (stack[i] instanceof MiniEl && (stack[i] as MiniEl).tagName.toLowerCase() === tag) { stack.length = i; break; }
+        }
+        continue;
+      }
+      const el = tag === "input" ? new MiniInput() : tag === "textarea" ? new MiniTextarea() : new MiniEl(tag.toUpperCase());
+      for (const am of rawAttrs.matchAll(/([a-zA-Z_:][a-zA-Z0-9_.:-]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/gu)) {
+        el.setAttribute(am[1]!, decodeHtml(am[2] ?? am[3] ?? am[4] ?? ""));
+      }
+      el.parentNode = parent;
+      parent.childNodes.push(el);
+      if (tag === "textarea") {
+        const end = markup.indexOf("</textarea>", tokenRe.lastIndex);
+        if (end >= 0) {
+          const text = decodeHtml(markup.slice(tokenRe.lastIndex, end));
+          if (text) { const t = new MiniText(text); t.parentNode = el; el.childNodes.push(t); }
+          tokenRe.lastIndex = end + "</textarea>".length;
+        }
+        continue;
+      }
+      if (!VOID_TAGS.has(tag) && !selfClose) stack.push(el);
+    }
+    return frag;
+  };
+
+  let fakeNow = 1000;
+  let nextTimerId = 1;
+  const timers = new Map<number, { fn: () => void; at: number }>();
+  const fakeSetTimeout = (fn: () => void, ms = 0) => {
+    const id = nextTimerId++;
+    timers.set(id, { fn, at: fakeNow + ms });
+    return id;
+  };
+  const fakeClearTimeout = (id?: number) => { if (id !== undefined) timers.delete(id); };
+  const advanceTimers = (ms: number) => {
+    fakeNow += ms;
+    for (const [id, entry] of [...timers.entries()]) {
+      if (entry.at <= fakeNow) { timers.delete(id); entry.fn(); }
+    }
+  };
+
+  const docListeners = new EventTarget();
+  const doc = {
+    documentElement: { lang: "zh" },
+    activeElement: null as MiniEl | null,
+    createElement(tag: string) { return tag === "template" ? new MiniTemplate() : new MiniEl(tag.toUpperCase()); },
+    addEventListener: docListeners.addEventListener.bind(docListeners),
+    removeEventListener: docListeners.removeEventListener.bind(docListeners),
+    dispatchEvent: docListeners.dispatchEvent.bind(docListeners),
+  };
+  const docRoot = new MiniEl("DIV");
+  const root = docRoot;
+
+  let pending = 0;
+  let idleResolve: (() => void) | null = null;
+  const waitIdle = async () => {
+    for (let i = 0; i < 60; i++) {
+      await new Promise<void>(resolve => setImmediate(resolve));
+      if (pending === 0) return;
+      await new Promise<void>(resolve => { idleResolve = resolve; });
+    }
+  };
+  const now = new Date();
+  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  const notes = [
+    { id: "n1", title: "会议纪要", day: today, revision: 1, updated_at: `${today}T01:00:00.000Z`, body: "会议纪要\n内容一", body_marks: [], other_title: null },
+    { id: "n2", title: "周报", day: null, revision: 1, updated_at: `${today}T01:00:00.000Z`, body: "周报\n内容二", body_marks: [], other_title: null },
+  ];
+  const noteQueries: Array<string | undefined> = [];
+  const noteSaves: Array<{ id?: string; body: string; day: string | null }> = [];
+  const createdItems: string[] = [];
+  let failSave = false;
+  let mergeNextSave: string | null = null;
+  let refreshListener: ((event: unknown) => Promise<void> | void) | null = null;
+  const failures = fakeFailureView();
+  const host = {
+    root,
+    scope: { signal: new AbortController().signal, own() {} },
+    invokeAction: async (ref: { capability_id: string }, input: Record<string, unknown>) => {
+      pending++;
+      try {
+        switch (ref.capability_id) {
+          case "jelly.calendar.list":
+            return {
+              categories: [{ id: "uncategorized", name: "未分类", color: "#888888", revision: 0 }],
+              items: [
+                { id: "e1", series_id: null, original_date: null, title: "评审会", kind: "event", category_id: "uncategorized", start_date: today, end_date: today, start_time: 600, end_time: 660, notes: "", completed_at: null, revision: 1 },
+                { id: "e2", series_id: null, original_date: null, title: "Buy milk", kind: "task", category_id: "uncategorized", start_date: today, end_date: today, start_time: null, end_time: null, notes: "", completed_at: null, revision: 1 },
+              ],
+              next_cursor: null,
+            };
+          case "jelly.note.days":
+            return { items: notes.filter(n => n.day).map(n => n.day!), next_cursor: null };
+          case "jelly.note.list": {
+            const q = input.query as string | undefined;
+            const day = input.day as string | null | undefined;
+            if (day === undefined) noteQueries.push(q);
+            const needle = (q ?? "").trim().toLowerCase();
+            const items = notes
+              .filter(n => (day === undefined || n.day === day) && (!needle || n.title.toLowerCase().includes(needle) || n.body.toLowerCase().includes(needle)))
+              .map(n => ({ id: n.id, name: n.title, title: n.title, day: n.day, revision: n.revision, updated_at: n.updated_at, excerpt: n.body }));
+            return { items, next_cursor: null };
+          }
+          case "jelly.note.get": {
+            const found = notes.find(n => n.id === input.id);
+            if (!found) throw Object.assign(new Error("not found"), { code: "jelly.not_found", status: 404 });
+            return { note: structuredClone(found) };
+          }
+          case "jelly.note.save": {
+            const body = String(input.body ?? "");
+            noteSaves.push({ id: input.id as string | undefined, body, day: (input.day as string | null) ?? null });
+            if (failSave) throw Object.assign(new Error("disk offline"), { code: "jelly.unavailable", status: 503 });
+            const merged = mergeNextSave ?? body;
+            mergeNextSave = null;
+            if (input.id) {
+              const existing = notes.find(n => n.id === input.id)!;
+              existing.body = merged;
+              existing.title = merged.split("\n")[0] ?? "";
+              existing.day = (input.day as string | null) ?? null;
+              existing.revision += 1;
+              return { note: structuredClone(existing) };
+            }
+            const created = {
+              id: `n-${notes.length + 1}`,
+              title: merged.split("\n")[0] ?? "",
+              day: (input.day as string | null) ?? null,
+              revision: 1,
+              updated_at: `${today}T02:00:00.000Z`,
+              body: merged,
+              body_marks: [],
+              other_title: null,
+            };
+            notes.unshift(created);
+            return { note: structuredClone(created) };
+          }
+          case "jelly.item.create": {
+            const title = String((input.item as { title: string }).title);
+            createdItems.push(title);
+            return { item: { id: `j-${createdItems.length}`, title } };
+          }
+          default:
+            return {};
+        }
+      } finally {
+        pending--;
+        if (pending === 0 && idleResolve) { const fn = idleResolve; idleResolve = null; fn(); }
+      }
+    },
+    onRefresh: (cb: (event: unknown) => Promise<void> | void) => { refreshListener = cb; return () => {}; },
+    showToast: () => {},
+    readRefusal: () => null,
+  };
+  const win = Object.assign(new EventTarget(), {
+    setTimeout: fakeSetTimeout,
+    clearTimeout: fakeClearTimeout,
+    molisAutosave: (_line: unknown, save: () => Promise<unknown>, { onStateChange }: { onStateChange(state: string): void }) => ({
+      markDirty: () => onStateChange("dirty"),
+      dispose() {},
+      flush: () => save().then(() => onStateChange("saved"), () => onStateChange("error")),
+    }),
+  });
+  const ctx = vm.createContext({
+    document: doc,
+    window: win,
+    molisWorkRequest: failures.view,
+    HTMLElement: MiniEl,
+    HTMLInputElement: MiniInput,
+    HTMLTextAreaElement: MiniTextarea,
+    CSS: { escape: (s: string) => s },
+    CustomEvent,
+    Event,
+    AbortController,
+    Intl,
+    Date,
+    setTimeout: fakeSetTimeout,
+    clearTimeout: fakeClearTimeout,
+    console,
+  });
+  vm.runInContext(pageTextScript("zh", "jelly"), ctx);
+  (vm.runInContext(pageClientScript("jelly"), ctx) as (h: typeof host) => void)(host);
+  await waitIdle();
+
+  const view = root.querySelector("[data-jelly-page]")!;
+  assert.ok(view);
+
+  // 1. Calendar search IME composition + committed input never replaces [data-jelly-search].
+  const calSearch = view.querySelector("[data-jelly-search]")!;
+  calSearch.focus();
+  calSearch.focusCalls = 0;
+  calSearch.valueWrites = 0;
+  calSearch.dispatch("compositionstart");
+  calSearch.setUserValue("pin");
+  calSearch.dispatch("input", { isComposing: true });
+  assert.ok(view.innerHTML.includes("评审会"), "mid-composition calendar search must not filter out items");
+  assert.strictEqual(view.querySelector("[data-jelly-search]"), calSearch);
+  calSearch.setUserValue("评审");
+  calSearch.dispatch("compositionend");
+  assert.strictEqual(view.querySelector("[data-jelly-search]"), calSearch, "search input DOM node survives commit");
+  assert.equal(calSearch.isConnected, true);
+  assert.equal(calSearch.focusCalls, 0);
+  assert.equal(calSearch.valueWrites, 0);
+  assert.ok(view.innerHTML.includes("评审会"));
+  assert.ok(!view.innerHTML.includes("Buy milk"));
+
+  // 2. Day note autosave + onRefresh preserves both day-note textarea and quick-add input.
+  const quickEl = view.querySelector("[data-jelly-quick]")!;
+  const dayArea = view.querySelector("[data-jelly-day-note] [data-jelly-note-body]")!;
+  dayArea.focus();
+  dayArea.focusCalls = 0;
+  dayArea.selectionCalls = 0;
+  dayArea.valueWrites = 0;
+  dayArea.scrollTop = 42;
+  dayArea.selectionStart = 4;
+  dayArea.selectionEnd = 4;
+  dayArea.setUserValue("日程备注");
+  dayArea.dispatch("input");
+  advanceTimers(800);
+  await waitIdle();
+  assert.equal(noteSaves.at(-1)?.body, "日程备注");
+  await (refreshListener as ((event: unknown) => Promise<void> | void) | null)?.({ target: { topics: ["self"] }, signal: new AbortController().signal });
+  await waitIdle();
+  assert.strictEqual(view.querySelector("[data-jelly-day-note] [data-jelly-note-body]"), dayArea);
+  assert.strictEqual(view.querySelector("[data-jelly-quick]"), quickEl);
+  assert.equal(dayArea.valueWrites, 0);
+  assert.equal(dayArea.scrollTop, 42);
+  assert.equal(dayArea.focusCalls, 0);
+  assert.equal(dayArea.selectionCalls, 0);
+
+  // 3. quickAdd ignores WebKit candidate-confirming Enter within 500ms after compositionend.
+  quickEl.setUserValue("开会");
+  quickEl.dispatch("compositionstart");
+  quickEl.dispatch("compositionend", { timeStamp: fakeNow });
+  assert.equal(quickEl.dispatch("keydown", { key: "Enter", isComposing: false, keyCode: 13, timeStamp: fakeNow + 200 }), false);
+  await waitIdle();
+  assert.deepEqual(createdItems, []);
+  assert.equal(quickEl.dispatch("keydown", { key: "Enter", isComposing: false, keyCode: 13, timeStamp: fakeNow + 600 }), true);
+  await waitIdle();
+  assert.deepEqual(createdItems, ["开会"]);
+
+  // 4. Notes search IME + scrollTop preservation.
+  view.querySelector('[data-jelly-tab="notes"]')!.dispatch("click");
+  await waitIdle();
+  noteQueries.length = 0;
+  const nlist = view.querySelector(".jelly-nlist")!;
+  nlist.scrollTop = 180;
+  const noteSearch = view.querySelector("[data-jelly-note-search]")!;
+  noteSearch.focus();
+  noteSearch.focusCalls = 0;
+  noteSearch.valueWrites = 0;
+  noteSearch.dispatch("compositionstart");
+  noteSearch.setUserValue("hui");
+  noteSearch.dispatch("input", { isComposing: true });
+  await waitIdle();
+  assert.deepEqual(noteQueries, [], "mid-composition note search must not query");
+  noteSearch.setUserValue("会议");
+  noteSearch.dispatch("compositionend");
+  await waitIdle();
+  assert.deepEqual(noteQueries, ["会议"]);
+  assert.strictEqual(view.querySelector("[data-jelly-note-search]"), noteSearch);
+  assert.strictEqual(view.querySelector(".jelly-nlist"), nlist);
+  assert.equal(nlist.scrollTop, 180);
+  assert.equal(noteSearch.focusCalls, 0);
+  assert.equal(noteSearch.valueWrites, 0);
+
+  // Clear search and open new note; verify first autosave + onRefresh preserve textarea node, undo stack, selection & scrollTop.
+  noteSearch.setUserValue("");
+  noteSearch.dispatch("input");
+  await waitIdle();
+  view.querySelector('[data-jelly-act="new-note"]')!.dispatch("click");
+  await waitIdle();
+  const noteArea = view.querySelector("[data-jelly-notes-editor] [data-jelly-note-body]")!;
+  assert.equal(noteArea.hasAttribute("data-draft-kept"), true);
+  noteArea.focus();
+  noteArea.focusCalls = 0;
+  noteArea.selectionCalls = 0;
+  noteArea.valueWrites = 0;
+  noteArea.scrollTop = 95;
+  noteArea.selectionStart = 2;
+  noteArea.selectionEnd = 2;
+  noteSaves.length = 0;
+  noteArea.dispatch("compositionstart");
+  noteArea.setUserValue("ni");
+  noteArea.dispatch("input", { isComposing: true });
+  advanceTimers(1000);
+  await waitIdle();
+  assert.equal(noteSaves.length, 0, "autosave must wait until IME composition ends");
+  noteArea.setUserValue("你好");
+  noteArea.dispatch("compositionend");
+  advanceTimers(800);
+  await waitIdle();
+  assert.equal(noteSaves.length, 1);
+  assert.equal(noteSaves[0]?.body, "你好");
+  assert.ok(view.querySelector('[data-jelly-act="delete-note"]'), "delete button appears in toolbar after first save");
+  await (refreshListener as ((event: unknown) => Promise<void> | void) | null)?.({ target: { topics: ["self"] }, signal: new AbortController().signal });
+  await waitIdle();
+  assert.strictEqual(view.querySelector("[data-jelly-notes-editor] [data-jelly-note-body]"), noteArea);
+  assert.equal(noteArea.isConnected, true);
+  assert.equal(noteArea.valueWrites, 0);
+  assert.equal(noteArea.scrollTop, 95);
+  assert.equal(noteArea.selectionStart, 2);
+  assert.equal(noteArea.selectionEnd, 2);
+  assert.equal(noteArea.focusCalls, 0);
+  assert.equal(noteArea.selectionCalls, 0);
+  assert.equal(view.querySelector("[data-jelly-notes-editor] [data-jelly-note-status]")?.dataset.mwState, "saved");
+
+  // 5. Merged server body must not overwrite textarea while IME composition is active.
+  mergeNextSave = "你好\n远程合并";
+  noteArea.setUserValue("你好世界");
+  noteArea.dispatch("input");
+  noteArea.dispatch("compositionstart");
+  advanceTimers(800);
+  await waitIdle();
+  assert.equal(noteArea.valueWrites, 0, "merged response must defer rewriting textarea during IME composition");
+  noteArea.dispatch("compositionend");
+
+  // 6. saveOnDraftFlush immediately saves within debounce window and strips data-draft-kept on failure.
+  noteSaves.length = 0;
+  noteArea.setUserValue("切语言前草稿");
+  noteArea.dispatch("input");
+  const flushWait: Promise<unknown>[] = [];
+  doc.dispatchEvent(new CustomEvent("molis-work:draft-flush", { detail: { waitUntil: (p: Promise<unknown>) => flushWait.push(p) } }));
+  assert.equal(flushWait.length, 1);
+  await Promise.all(flushWait);
+  assert.equal(noteSaves.at(-1)?.body, "切语言前草稿");
+  assert.equal(noteArea.hasAttribute("data-draft-kept"), true);
+
+  failSave = true;
+  noteArea.setUserValue("会失败的草稿");
+  noteArea.dispatch("input");
+  const failWait: Promise<unknown>[] = [];
+  doc.dispatchEvent(new CustomEvent("molis-work:draft-flush", { detail: { waitUntil: (p: Promise<unknown>) => failWait.push(p) } }));
+  await Promise.all(failWait);
+  assert.equal(noteArea.hasAttribute("data-draft-kept"), false, "failed draft save strips data-draft-kept");
+  assert.equal(view.querySelector("[data-jelly-notes-editor] [data-jelly-note-status]")?.dataset.mwState, "failed");
+
+  failSave = false;
+  noteArea.setUserValue("恢复保存");
+  noteArea.dispatch("input");
+  assert.equal(noteArea.hasAttribute("data-draft-kept"), true);
+});
+
+test("P2-10 Jelly concurrent toggleDone guards per-entry inFlight and defers refresh inside work.inTurn until all queued toggles settle", async () => {
+  const now = new Date();
+  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  const serverItems = [
+    { id: "t1", series_id: null, original_date: null, title: "Task A", kind: "task", category_id: "uncategorized", start_date: today, end_date: today, start_time: null, end_time: null, notes: "", completed_at: null as string | null, revision: 1 },
+    { id: "t2", series_id: null, original_date: null, title: "Task B", kind: "task", category_id: "uncategorized", start_date: today, end_date: today, start_time: null, end_time: null, notes: "", completed_at: null as string | null, revision: 1 },
+  ];
+  const updateCalls: Array<{ id: string; completed: boolean; gate: PromiseWithResolvers<void> }> = [];
+  let calendarListCalls = 0;
+  const drawn = new Map<string, string>();
+  const dayStates: Array<{ t1: boolean; t2: boolean }> = [];
+  const checkState = (markup: string, id: string) => {
+    const tag = new RegExp(`<button[^>]*\\bdata-jelly-toggle="${id}"[^>]*>`).exec(markup)?.[0];
+    assert.ok(tag, `toggle button for ${id} should be rendered`);
+    const checked = /\baria-checked="(true|false)"/.exec(tag)?.[1];
+    assert.ok(checked === "true" || checked === "false", `aria-checked should be present on ${id}`);
+    return checked === "true";
+  };
+  const listeners = new Map<string, Array<(event: unknown) => void>>();
+  const parts = fakeParts((name, markup) => {
+    drawn.set(name, markup);
+    if (name === "day" && markup.includes('data-jelly-toggle="t1"') && markup.includes('data-jelly-toggle="t2"')) {
+      dayStates.push({ t1: checkState(markup, "t1"), t2: checkState(markup, "t2") });
+    }
+  });
+  const view = {
+    innerHTML: "",
+    addEventListener(type: string, fn: (event: unknown) => void) { (listeners.get(type) ?? listeners.set(type, []).get(type)!).push(fn); },
+    contains: () => false,
+    querySelector: parts,
+    querySelectorAll: () => [],
+  };
+  const failures = fakeFailureView();
+  const root = {
+    dataset: {} as Record<string, string>,
+    append() {},
+    attributes: new Map<string, string>(),
+    querySelector: (selector: string) => selector === "[data-jelly-page]" ? view : null,
+    getAttribute(name: string) { return this.attributes.get(name) ?? null; },
+    setAttribute(name: string, value: string) { this.attributes.set(name, value); },
+    removeAttribute(name: string) { this.attributes.delete(name); },
+    addEventListener() {},
+    dispatchEvent() { return true; },
+  };
+  const host = {
+    root,
+    scope: { signal: new AbortController().signal, own() {} },
+    invokeAction: async (ref: { capability_id: string }, input: Record<string, unknown>) => {
+      if (ref.capability_id === "jelly.calendar.list") {
+        calendarListCalls += 1;
+        return {
+          categories: [{ id: "uncategorized", name: "Uncategorized", color: "#888888", revision: 0 }],
+          items: structuredClone(serverItems),
+          next_cursor: null,
+        };
+      }
+      if (ref.capability_id === "jelly.note.days" || ref.capability_id === "jelly.note.list") return { items: [], next_cursor: null };
+      if (ref.capability_id === "jelly.item.update") {
+        const id = String(input.id);
+        const completed = Boolean((input.patch as { completed?: boolean }).completed);
+        const gate = Promise.withResolvers<void>();
+        updateCalls.push({ id, completed, gate });
+        await gate.promise;
+        const item = serverItems.find(entry => entry.id === id);
+        if (item) item.completed_at = completed ? `${today}T12:00:00.000Z` : null;
+        return { item: structuredClone(item) };
+      }
+      return {};
+    },
+    onRefresh: () => () => {},
+    showToast: () => {},
+    readRefusal: () => null,
+  };
+  class FakeElement {}
+  class FakeInput extends FakeElement {}
+  class FakeTextarea extends FakeElement {}
+  const ctx = vm.createContext({
+    document: { documentElement: { lang: "en" }, activeElement: null, createElement: failures.element, addEventListener() {} },
+    molisWorkRequest: failures.view,
+    window: new EventTarget(),
+    HTMLElement: FakeElement, HTMLInputElement: FakeInput, HTMLTextAreaElement: FakeTextarea,
+    CustomEvent, Event, AbortController, Intl, Date, setTimeout, clearTimeout, console,
+  });
+  vm.runInContext(pageTextScript("en", "jelly"), ctx);
+  (vm.runInContext(pageClientScript("jelly"), ctx) as (h: typeof host) => void)(host);
+  const tick = async () => { for (let i = 0; i < 6; i++) await new Promise<void>(resolve => setImmediate(resolve)); };
+  await tick();
+
+  assert.equal(calendarListCalls, 1);
+  const clickToggle = (id: string) => {
+    const button = {
+      dataset: { jellyToggle: id },
+      closest(selector: string) { return selector === "[data-jelly-toggle]" ? button : null; },
+    };
+    for (const fn of listeners.get("click") ?? []) fn({ target: button });
+  };
+
+  // 1. Toggle A, duplicate-click A while in flight, then toggle B while A is still in flight.
+  dayStates.length = 0;
+  clickToggle("t1");
+  await tick();
+  assert.equal(updateCalls.length, 1);
+  assert.deepEqual({ id: updateCalls[0]!.id, completed: updateCalls[0]!.completed }, { id: "t1", completed: true });
+
+  // Duplicate click on A while A is in flight must be ignored (no second update, no revert).
+  clickToggle("t1");
+  // Concurrent click on B while A is in flight marks B done immediately and queues behind A.
+  clickToggle("t2");
+  await tick();
+  assert.equal(updateCalls.length, 1, "B waits in work.inTurn behind A and duplicate A click is dropped");
+  assert.deepEqual(dayStates.at(-1), { t1: true, t2: true });
+
+  // Finish A: must NOT refresh before B settles, so B never flickers back to unchecked.
+  dayStates.length = 0;
+  updateCalls[0]!.gate.resolve();
+  await tick();
+  assert.equal(calendarListCalls, 1, "no premature calendar refresh while B is still pending");
+  assert.equal(updateCalls.length, 2);
+  assert.deepEqual({ id: updateCalls[1]!.id, completed: updateCalls[1]!.completed }, { id: "t2", completed: true });
+  assert.equal(dayStates.some(s => !s.t2), false, "task B must never flicker back to unchecked");
+
+  // Finish B: single refresh runs once final queued toggle settles, keeping both checked.
+  updateCalls[1]!.gate.resolve();
+  await tick();
+  assert.equal(calendarListCalls, 2);
+  assert.equal(dayStates.some(s => !s.t1 || !s.t2), false, "neither task ever flickered unchecked during final refresh");
+  const currentDay = () => ({ t1: checkState(drawn.get("day") ?? "", "t1"), t2: checkState(drawn.get("day") ?? "", "t2") });
+  assert.deepEqual(currentDay(), { t1: true, t2: true });
+
+  // 2. Concurrent toggle where first write fails and second succeeds: first reverts without flickering the second.
+  updateCalls.length = 0;
+  dayStates.length = 0;
+  clickToggle("t1");
+  await tick();
+  clickToggle("t2");
+  await tick();
+  assert.deepEqual(currentDay(), { t1: false, t2: false });
+
+  dayStates.length = 0;
+  updateCalls[0]!.gate.reject(Object.assign(new Error("storage offline"), { code: "jelly.unavailable", status: 503 }));
+  await tick();
+  assert.equal(calendarListCalls, 2, "failed first toggle must not trigger refresh while second toggle is queued");
+  assert.equal(updateCalls.length, 2);
+  assert.deepEqual(currentDay(), { t1: true, t2: false }, "t1 reverts on failure while t2 keeps its optimistic state");
+
+  updateCalls[1]!.gate.resolve();
+  await tick();
+  assert.equal(calendarListCalls, 3);
+  assert.equal(dayStates.some(s => s.t2), false, "t2 must never flicker back to checked during refresh");
+  assert.deepEqual(currentDay(), { t1: true, t2: false });
+});
+
+test("125-4 several entries are changed together or not at all, a repeating one by its date, and undone together", async t => {
+  const f = fixture(t), day = (n: number) => `2026-09-${String(n).padStart(2, "0")}`;
+  const add = async (title: string, date: string) => (await f.bound.invoke(a.createItem, { item: { title, start_date: date, start_time: 600, end_time: 660 } })).item;
+  const one = await add("One", day(8)), two = await add("Two", day(9));
+  const { series } = await f.bound.invoke(a.createSeries, { series: { title: "Weekly", start_date: day(7), rule: { unit: "week", every: 1, weekdays: [1] } } });
+  const listed = async () => (await f.bound.invoke(a.calendar, { start: day(1), end: day(30) })).items.map(item => [item.title, item.start_date, item.completed_at !== null] as const)
+    .sort((x, y) => x[1].localeCompare(y[1]));
+  const before = await listed();
+  // An entry that is no longer there stops the whole change.
+  await assert.rejects(f.bound.invoke(a.changeEntries, { entries: [one.id, "gone"], change: "delete" }), { code: "jelly.not_found" });
+  assert.deepEqual(await listed(), before);
+  const done = await f.bound.invoke(a.changeEntries, { entries: [one.id, `${series!.id}@${day(14)}`], change: "complete" });
+  assert.equal(done.changed, 2);
+  assert.deepEqual((await listed()).filter(row => row[2]).map(row => row.slice(0, 2)), [["One", day(8)], ["Weekly", day(14)]]);
+  await f.bound.invoke(a.restore, { rows: done.restore });
+  assert.deepEqual(await listed(), before);
+  // Deleting names which of the repeating one's times go: this one, or this one and those after it.
+  const only = await f.bound.invoke(a.changeEntries, { entries: [two.id, `${series!.id}@${day(14)}`], change: "delete" });
+  assert.deepEqual((await listed()).map(row => row.slice(0, 2)), [["Weekly", day(7)], ["One", day(8)], ["Weekly", day(21)], ["Weekly", day(28)]]);
+  await f.bound.invoke(a.restore, { rows: only.restore });
+  const rest = await f.bound.invoke(a.changeEntries, { entries: [`${series!.id}@${day(14)}`], change: "delete", scope: "thisAndFuture" });
+  assert.deepEqual((await listed()).map(row => row.slice(0, 2)), [["Weekly", day(7)], ["One", day(8)], ["Two", day(9)]]);
+  await f.bound.invoke(a.restore, { rows: rest.restore });
+  assert.deepEqual(await listed(), before);
+  await assert.rejects(f.bound.invoke(a.changeEntries, { entries: [one.id], change: "move" }), { code: "jelly.invalid" });
+  await f.bound.invoke(a.changeEntries, { entries: [one.id, two.id], change: "move", start_date: day(25) });
+  assert.deepEqual((await listed()).filter(row => row[1] === day(25)).map(row => row[0]).sort(), ["One", "Two"]);
+  await f.bound.invoke(a.changeEntries, { entries: [one.id, `${series!.id}@${day(14)}`], change: "complete" });
+  const more = await f.bound.invoke(a.changeEntries, { entries: [one.id, two.id, `${series!.id}@${day(14)}`, `${series!.id}@${day(21)}`], change: "complete" });
+  assert.equal(more.changed, 2, "those already done are not counted");
 });

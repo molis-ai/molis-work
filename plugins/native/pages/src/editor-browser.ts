@@ -1,61 +1,184 @@
+import { composing } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { EditorView } from "prosemirror-view";
+import type { NodeView } from "prosemirror-view";
+import { DOMSerializer, Node } from "prosemirror-model";
+import { EditorState, NodeSelection, Plugin, TextSelection } from "prosemirror-state";
+import { hoverKey, hoveredGroup } from "./editor-block-menu.js";
+import { blockSpanToRow, docStart, focusBelowContent, headingIndexAt, popEscape, replaceSelectedBlock, replaceSpan, revealHeading, selectEnclosingBlock, splitTaskItem, toggleTaskChecked, toggleTaskGroup, tripleClickSelection } from "./commands.js";
+import { outwardDocument } from "./outward.js";
+import { datedCards, linkClickOpens, safePagesHref } from "./schema-attrs.js";
+import { chromePlugin, findPlugin, handleDragOver, handleDrop, handlePaste, writeSpanClipboard } from "./editor-plugins.js";
+import { emptyDoc, nodeFromUnknown, pagesNodeJSON, pagesSchema, safePagesHeadingLevel } from "./schema.js";
+import { endPagesTransients, keepFocus, overlayRoot, t } from "./editor-ui.js";
+import type { PagesEditorHandle, PagesEditorMountOptions, Translate } from "./editor-ui.js";
+import { bookmarkNodeView, calendarNodeView, calloutNodeView, cardNodeView, cellNodeView, codeHighlightPlugin, codeNodeView, columnNodeView, imageNodeView, mentionNodeView, taskNodeView, tocNodeView, toggleNodeView } from "./editor-nodes.js";
 import type { TitleInput } from "./realtime-words.js";
-import { createEditorPreviews } from "./editor-previews.js";
-import { editorToolDefinitions, editorToolGroups, editorSelectionScreen } from "./editor-tools.js";
-import { pagesKeymap } from "./editor-keyboard.js";
+import { createEditorPreviews, editorSelectionScreen, editorToolDefinitions, editorToolGroups, pagesKeymap } from "./editor-input.js";
 import { baseKeymap } from "prosemirror-commands";
 import { dropCursor } from "prosemirror-dropcursor";
 import { gapCursor } from "prosemirror-gapcursor";
 import { history } from "prosemirror-history";
 import { pagesInputRules } from "./input-rules.js";
 import { keymap } from "prosemirror-keymap";
-import { DOMSerializer, Node } from "prosemirror-model";
-import { EditorState, Plugin, TextSelection } from "prosemirror-state";
-import { EditorView } from "prosemirror-view";
-import { endPagesTransients } from "./editor-transient.js";
-import { fillStaticIndexes } from "./card-content.js";
-import { revealHeading, headingIndexAt, selectEnclosingBlock, docStart, popEscape, splitTaskItem } from "./commands.js";
-import { findPlugin } from "./editor-find.js";
-import { slashPlugin, mentionPlugin } from "./editor-insert-menu.js";
-import { chromePlugin } from "./editor-gap.js";
-import { handlePaste, handleDrop } from "./editor-paste.js";
-import { nodesToMarkdown } from "./to-markdown.js";
-import { emptyDoc, nodeFromUnknown, pagesNodeJSON, pagesSchema, safePagesHeadingLevel } from "./schema.js";
+import { mentionPlugin, slashPlugin } from "./editor-insert-menu.js";
+import { nodesToMarkdown } from "./markdown.js";
 import { pagesFocusPlugin } from "./focus.js";
-import type { Translate, PagesEditorMountOptions, PagesEditorHandle } from "./editor-types.js";
-import { format } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { t, overlayRoot, keepFocus } from "./editor-view-ui.js";
-import { codeHighlightPlugin } from "./editor-node-media.js";
-import { hoverHandlePlugin } from "./editor-block-plugin.js";
+import { activeUiIntlLocale, firstDayOfWeek, format } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { hoverHandlePlugin } from "./editor-block-handle.js";
 import { absorbBlocks, blockIdsPlugin, withBlockIds } from "./editor-block-ids.js";
-import { createEditorPopup } from "./editor-popup.js";
-import { createBlockForms, createTextForms } from "./editor-popup-forms.js";
-import { createEditorAi } from "./editor-ai.js";
-import { handlePagesClick, handlePagesTextInput, handlePagesTripleClick, pagesDomEvents, pagesNodeViews } from "./editor-view-props.js";
-
+import { createBlockForms, createEditorAi, createEditorPopup, createTextForms } from "./editor-popup.js";
+import { carriedPicturesPlugin, heldPicturesPlugin, usePictures } from "./editor-pictures.js";
 import { editorRoom } from "./realtime-room.js";
 import { peerCursorPlugin } from "./realtime-presence.js";
-export { readSharedPage } from "./realtime-join.js";
+
+type Make = (node: Node, view: EditorView, getPos: () => number | undefined) => NodeView;
+
+/** How each block type of the document is drawn; a callout asks `openCalloutStyle` for its icon and tone form. */
+export function pagesNodeViews(options: PagesEditorMountOptions, openCalloutStyle: (view: EditorView, pos: number, anchor: HTMLElement) => void) {
+  const { translate } = options;
+  const withTranslate = (make: (...args: [...Parameters<Make>, Translate | undefined]) => NodeView): Make => (node, current, getPos) => make(node, current, getPos, translate);
+  const card = (kind: "ref" | "task" | "event"): Make => (node, current, getPos) => cardNodeView(kind, node, current, getPos, options);
+  const cell = withTranslate(cellNodeView);
+  return {
+    column: withTranslate(columnNodeView),
+    image: (node: Node, current: EditorView, getPos: () => number | undefined) => imageNodeView(node, current, getPos, translate, options.pictures),
+    bookmark: withTranslate(bookmarkNodeView),
+    table_cell: cell,
+    table_header: cell,
+    task_item: taskNodeView,
+    toggle: toggleNodeView,
+    callout: (node: Node, current: EditorView, getPos: () => number | undefined) => calloutNodeView(node, getPos, translate,
+      (pos, anchor) => openCalloutStyle(current, pos, anchor)),
+    page_mention: (node: Node) => mentionNodeView(node, options),
+    page_ref: card("ref"),
+    task_card: card("task"),
+    event_card: card("event"),
+    calendar: calendarNodeView,
+    toc: tocNodeView,
+    code_block: withTranslate(codeNodeView),
+  };
+}
+
+export function handlePagesTextInput(current: EditorView, _from: number, _to: number, text: string): boolean {
+  if (text === " ") {
+    const group = hoveredGroup(current);
+    const flipped = group ? toggleTaskGroup(current.state, group.anchor, group.head) : null;
+    if (flipped) {
+      current.dispatch(flipped);
+      return true;
+    }
+    if (current.state.selection instanceof NodeSelection
+      && current.state.selection.node.type === pagesSchema.nodes.task_item
+      && toggleTaskChecked(current.state, current.dispatch.bind(current))) return true;
+  }
+  const hover = hoverKey.getState(current.state);
+  if (hover && hover.anchor >= 0 && hover.head >= 0 && hover.anchor !== hover.head) {
+    const tr = replaceSpan(current.state, hover.anchor, hover.head, text);
+    if (tr) current.dispatch(tr.setMeta(hoverKey, { span: null, pos: -1 }).scrollIntoView());
+    return true;
+  }
+  if (!(current.state.selection instanceof NodeSelection)) return false;
+  const tr = replaceSelectedBlock(current.state, text);
+  if (tr) current.dispatch(tr.scrollIntoView());
+  return true;
+}
+
+export function handlePagesTripleClick(current: EditorView, pos: number): boolean {
+  const target = tripleClickSelection(current.state.doc, pos);
+  if (!target) return false;
+  const tr = current.state.tr;
+  if (target.atom) {
+    try { tr.setSelection(NodeSelection.create(tr.doc, target.from)); }
+    catch { return false; }
+  } else {
+    tr.setSelection(TextSelection.create(tr.doc, target.from, target.to));
+  }
+  current.dispatch(tr);
+  return true;
+}
+
+export function handlePagesClick(_current: EditorView, _pos: number, event: MouseEvent): boolean {
+  const anchor = (event.target as HTMLElement | null)?.closest?.("a[href]");
+  if (!(anchor instanceof HTMLAnchorElement)) return false;
+  const href = safePagesHref(anchor.getAttribute("href"));
+  const bookmark = anchor.closest("[data-pages-bookmark], .pages-bookmark");
+  if (bookmark && !linkClickOpens(event)) {
+    event.preventDefault();
+    return false;
+  }
+  if (!href || !linkClickOpens(event)) return false;
+  event.preventDefault();
+  window.open(href, "_blank", "noopener,noreferrer");
+  return true;
+}
+
+/** The DOM events the editor takes over; its own `blur` is added by the caller, which owns the previews. */
+export const pagesDomEvents = {
+  mousedown(current: EditorView, event: MouseEvent): boolean {
+    if (event.shiftKey && event.button === 0 && !event.altKey && !event.metaKey && !event.ctrlKey) {
+      const target = event.target instanceof Element ? event.target : null;
+      const inChrome = target?.closest("[data-pages-grip], [data-pages-plus], [data-pages-gap], .pages-block-menu, .pages-provisional");
+      const hover = hoverKey.getState(current.state);
+      const anchor = hover && hover.anchor >= 0 ? hover.anchor : -1;
+      if (!inChrome && anchor >= 0 && target && current.dom.contains(target)) {
+        const point = current.posAtCoords({ left: event.clientX, top: event.clientY });
+        const span = point ? blockSpanToRow(current.state.doc, anchor, point.pos) : null;
+        if (span) {
+          event.preventDefault();
+          const tr = current.state.tr.setMeta(hoverKey, { span, pos: span.head });
+          try { tr.setSelection(NodeSelection.create(tr.doc, span.head)); } catch { /* the caret stays */ }
+          current.dispatch(tr);
+        } else if (point) {
+          event.preventDefault();
+        }
+        if (span || point) return true;
+      }
+    }
+    if (event.button !== 0 || event.target !== current.dom) return false;
+    const end = current.coordsAtPos(current.state.doc.content.size);
+    if (event.clientY <= end.bottom + 8) return false;
+    const tr = focusBelowContent(current.state);
+    if (tr) current.dispatch(tr);
+    current.focus();
+    event.preventDefault();
+    return true;
+  },
+  copy(current: EditorView, event: ClipboardEvent): boolean {
+    return writeSpanClipboard(current, event, false);
+  },
+  cut(current: EditorView, event: ClipboardEvent): boolean {
+    return writeSpanClipboard(current, event, true);
+  },
+  dragover: handleDragOver,
+};
+
 export function confirmedForSave(handle: PagesEditorHandle) { return editorRoom(handle.view)?.confirm() ?? true; }
 export function publishTitle(handle: PagesEditorHandle, title: string, input?: TitleInput) { editorRoom(handle.view)?.setTitle(title,input); }
-export { connectPageEditor } from "./realtime-room.js";
-export { mountComments } from "./comment-side-client.js";
-export { bindComments } from "./comment-editor-client.js";
 export { emptyDoc, pagesSchema };
-export { editedBlocks } from "./editor-block-ids.js";
-export { endPagesTransients } from "./editor-transient.js";
-export { applyToPagesFrozen, freezePagesFocus, readPagesFocus, releasePagesFrozen, resolvePagesFrozen, type PagesFocus, type FrozenPagesFocus } from "./focus.js";
-export { mountPagesLanding } from "./landing-editor.js";
-export type { PagesEditorHandle, PagesToolItem, PagesToolGroup, PagesCommandPreset, PagesListItem, PagesEditorMountOptions } from "./editor-types.js";
 
-/** The document as Markdown, the same conversion the server uses when it hands a page to another plugin. */
+/** The document as the Markdown file a person downloads, with the pictures kept inside it. */
 export function toMarkdown(value: unknown): string {
   const nodes: Node[] = [];
   nodeFromUnknown(value).forEach((child) => { nodes.push(child); });
-  return nodesToMarkdown(nodes).trim() + "\n";
+  return nodesToMarkdown(nodes, { localImages: true }).trim() + "\n";
 }
 
+/** Index widgets are derived from this fixed document, rather than from the live editor's NodeViews. */
+function fillStaticIndexes(root: HTMLElement, doc: Node): void {
+  const headings: string[] = [];
+  doc.descendants(node => { if (node.type.name === "heading") headings.push(node.textContent); });
+  const fill = (selector: string, rows: readonly string[]) => root.querySelectorAll(selector).forEach(element => {
+    const list = root.ownerDocument.createElement("ul");
+    rows.forEach(text => { const item = root.ownerDocument.createElement("li"); item.textContent = text; list.append(item); });
+    element.replaceChildren(list);
+  });
+  fill("[data-pages-toc]", headings);
+  fill("[data-pages-calendar]", datedCards(doc));
+}
+
+/** The document as a page that leaves Molis Work: what a file, a print or the Word preview shows, without comments, notes or in-app marks. */
 export function toHTML(value: unknown): string {
-  const node = nodeFromUnknown(value);
+  const node = outwardDocument(value);
   const serializer = DOMSerializer.fromSchema(pagesSchema);
   const wrap = document.createElement("div");
   wrap.append(serializer.serializeFragment(node.content));
@@ -92,7 +215,9 @@ function renderCalendar(host: HTMLElement, doc: Node): void {
     if (date.getFullYear() !== year || date.getMonth() !== month) return;
     events.push({ title: String(node.attrs.title || ""), at, day: date.getDate() });
   });
-  const first = new Date(year, month, 1).getDay();
+  const weekStart = firstDayOfWeek(activeUiIntlLocale()); // 1 = Monday .. 7 = Sunday
+  const jsWeekStart = weekStart % 7; // 0 = Sunday .. 6 = Saturday
+  const first = (new Date(year, month, 1).getDay() - jsWeekStart + 7) % 7;
   const days = new Date(year, month + 1, 0).getDate();
   const today = now.getFullYear() === year && now.getMonth() === month ? now.getDate() : 0;
   const marks = new Set(events.map((item) => item.day));
@@ -102,7 +227,7 @@ function renderCalendar(host: HTMLElement, doc: Node): void {
   for (let i = 0; i < 7; i += 1) {
     const day = document.createElement("span");
     day.className = "is-weekday";
-    day.innerHTML = format.date(`2024-01-${String(7 + i).padStart(2, "0")}`, "weekday-narrow");
+    day.innerHTML = format.date(`2024-01-${String(7 + ((jsWeekStart + i) % 7)).padStart(2, "0")}`, "weekday-narrow");
     grid.append(day);
   }
   for (let i = 0; i < first; i += 1) grid.append(document.createElement("span"));
@@ -205,6 +330,7 @@ export function mount(host: HTMLElement, options: PagesEditorMountOptions = {}):
     pagesFocusPlugin({ onFocus: options.onFocus }),
     blockIdsPlugin(options.translate),
     peerCursorPlugin(options.translate),
+    ...(options.pictures ? [carriedPicturesPlugin(options.pictures), heldPicturesPlugin(options.pictures)] : []),
     ...(options.plugins ?? []),
   ];
 
@@ -260,13 +386,14 @@ export function mount(host: HTMLElement, options: PagesEditorMountOptions = {}):
       blur(current) { input = undefined; return previews.blur(current,pop); },
     },
   });
+  if (options.pictures) usePictures(view, options.pictures);
   popup.mounted(view);
 
 
   previews.update(view);
   previews.bind(view, openLink, openComment);
   const onPopEscape = (event: KeyboardEvent) => {
-    if (event.isComposing || !popEscape(!pop.hidden, event.key)) return;
+    if (composing(event) || !popEscape(!pop.hidden, event.key)) return;
     event.preventDefault();
     event.stopPropagation();
     hidePop();
@@ -323,3 +450,14 @@ export function destroy(handle: PagesEditorHandle): void {
   handle.release();
   handle.view.destroy();
 }
+
+export { readSharedPage } from "./realtime-join.js";
+export { connectPageEditor } from "./realtime-room.js";
+export { mountComments } from "./comment-side-client.js";
+export { bindComments } from "./comment-editor-client.js";
+export { editedBlocks } from "./editor-block-ids.js";
+export { endPagesTransients } from "./editor-ui.js";
+export type { PagesCommandPreset, PagesEditorHandle, PagesEditorMountOptions, PagesListItem, PagesToolGroup, PagesToolItem } from "./editor-ui.js";
+export { applyToPagesFrozen, freezePagesFocus, readPagesFocus, releasePagesFrozen, resolvePagesFrozen } from "./focus.js";
+export type { FrozenPagesFocus, PagesFocus } from "./focus.js";
+export { mountPagesLanding } from "./landing-editor.js";

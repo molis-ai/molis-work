@@ -6,7 +6,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MolisWorkServer, withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work-app-desktop";
 import { LocalMcpServer, MolisWorkLocalHost, createMolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
-import { goalsActions, renderWorkEventBody } from "@molis-ai/molis-work-plugin-goals";
+import { renderGoalHistory, renderWorkEventBody } from "@molis-ai/molis-work-plugin-goals/page";
+import { goalsActions } from "@molis-ai/molis-work-plugin-goals";
 import { withGoalLocale } from "./goals-page-mount.js";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionAvailability, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -275,7 +276,7 @@ test("RCPT-379: who is speaking comes from the call alone; a Runtime with no sta
     const goal_id = "ACK-NOSESSION", note = await sessionless.person.invoke(goalsActions.create, { goal_id, title: "无会话", outcome: "x", idempotency_key: "create" })
       .then(() => sessionless.person.invoke(goalsActions.note, { goal_id, body: NOTE, idempotency_key: "note" }));
     await assert.rejects(sessionless.call("goals.events.acknowledge", { goal_id, event_id: note.event_id, treatment: "noted", note: SAID, read_cursor: note.observed_event_cursor, idempotency_key: "k" }),
-      (error: unknown) => error instanceof ActionError && error.code === "kernel.runtime_identity_missing" && /稳定 Session/.test(error.message));
+      (error: unknown) => error instanceof ActionError && error.code === "kernel.runtime_identity_missing" && error.text_key === "workbench.kernel.error.session-required");
     assert.equal((await sessionless.person.invoke(goalsActions.events, { goal_id })).events.filter(event => operationOf(event as GoalWorkEventRecord) === "input_acknowledged").length, 0);
   });
 });
@@ -312,7 +313,7 @@ test("RCPT-381: a call cancelled, revoked or disabled before its handler writes 
     const count = async () => (await r.events(goal_id)).length;
     const before = await count();
     await assert.rejects(r.actions.invoke({ ...mcp, signal: AbortSignal.abort(stopped) }, goalsActions.acknowledge, input), error => error === stopped);
-    await assert.rejects(r.actions.invoke({ ...mcp, validate_authority: () => { throw new ActionError("actions.revoked", "授权已撤销"); } }, goalsActions.acknowledge, input), { code: "actions.revoked" });
+    await assert.rejects(r.actions.invoke({ ...mcp, validate_authority: () => { throw new ActionError("actions.revoked", "授权已撤销", { text_key: "" }); } }, goalsActions.acknowledge, input), { code: "actions.revoked" });
     r.gate.availability = { available: false, code: "actions.plugin_disabled", reason: "Goals 已停用" };
     await assert.rejects(r.actions.invoke(mcp, goalsActions.acknowledge, input), { code: "actions.plugin_disabled" });
     r.gate.availability = { available: true };
@@ -343,9 +344,12 @@ test("RCPT-382: the timeline says which session read what, how it will be handle
 
     const page = await r.person.invoke(goalsActions.historyItem, { goal_id, item_id: said.event_id });
     assert.ok(page, "the timeline opens the record");
-    assert.ok(page.html.includes(`Claude Code 会话 ack-sess 在记录进度 ${note.observed_event_cursor} 读到了你的笔记「${reference.title}」`), page.html);
+    assert.equal(page.acknowledged_actor_kind, "user");
+    assert.equal(page.acknowledgement_runtime_name, "Claude Code");
+    const userResponse = withGoalLocale("zh", () => renderGoalHistory(page));
+    assert.ok(userResponse.includes(`Claude Code 会话 ack-sess 在记录进度 ${note.observed_event_cursor} 读到了你的笔记「${reference.title}」`), userResponse);
     for (const part of ["处理方式：留到后面某一步", SAID, "AI 自己说的，Molis 没有核对", `data-locate-event="${note.event_id}"`, "定位到被说明的记录"]) {
-      assert.ok(page.html.includes(part), `the card shows ${part}`);
+      assert.ok(userResponse.includes(part), `the card shows ${part}`);
     }
 
     // A note the person did not write is "this note", never "your note".
@@ -353,14 +357,16 @@ test("RCPT-382: the timeline says which session read what, how it will be handle
     const theirs = await r.actions.invoke(writer, goalsActions.note, { goal_id, body: "Codex 记下的一条", idempotency_key: "their-note" }) as { event_id: string; observed_event_cursor: number };
     const answered = await r.call("goals.events.acknowledge", { goal_id, event_id: theirs.event_id, treatment: "noted", note: SAID, read_cursor: theirs.observed_event_cursor, idempotency_key: "ack-theirs" });
     const second = await r.person.invoke(goalsActions.historyItem, { goal_id, item_id: answered.event_id });
-    assert.ok(second!.html.includes("读到了这条笔记「"), second!.html);
-    assert.ok(!second!.html.includes("你的"), "the person did not write it");
+    assert.ok(second);
+    assert.equal(second.acknowledged_actor_kind, "runtime");
+    const runtimeResponse = withGoalLocale("zh", () => renderGoalHistory(second));
+    assert.ok(runtimeResponse.includes("读到了这条笔记「"), runtimeResponse);
+    assert.ok(!runtimeResponse.includes("你的"), "the person did not write it");
 
     // English: every phrase the card adds has an English form; only the person's and the session's own words stay as written.
     // The card reads from the exact registered Goals package.
     const english = (key: string) => withGoalLocale("en", () => t.text(key));
-    const escape = (value: unknown) => String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
-    const html = withGoalLocale("en", () => renderWorkEventBody(record, t.text, escape, {}, "user"));
+    const html = withGoalLocale("en", () => renderGoalHistory(page));
     assert.ok(html.includes(`read your note “${reference.title}” at record position ${note.observed_event_cursor}`), html);
     assert.ok(/Claude Code session ack-sess read/.test(html), html);
     assert.ok(html.includes("How it will be handled:") && html.includes("Locate the record it answers") && html.includes(english("goals.event-acknowledgement-body.what-ai-says-itself-molis-has-not-checked")), html);
@@ -463,7 +469,7 @@ test("F-goals-09: agent-channel acknowledgement renders localized actor without 
     },
   };
   for (const locale of ["zh", "en", "ja"] as const) {
-    const html = withGoalLocale(locale, () => renderWorkEventBody(record, t.text, escape, {}, "user"));
+    const html = withGoalLocale(locale, () => renderWorkEventBody(record, t.text, escape, {}, { acknowledgedActorKind: "user", runtimeName: null }));
     assert.ok(!html.includes("goals.event-acknowledgement-body."), `${locale} must not leak raw locale key: ${html}`);
     assert.ok(html.includes("agent:codex"), `${locale} must include actor identity: ${html}`);
     if (locale === "en") {

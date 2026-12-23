@@ -8,7 +8,7 @@
 
 ### 怎样接续旧批次
 
-- 先查[交付状态](delivery-status.json)、开放 PR、最新版主线和原需求。已合入的保留验收缺口，不重做。移交的从承接项进入，原批只补充业务要求、验收和禁区。部分合入的只接续剩余范围。历史例外限于获准的对象、版本与窗口。
+- 先跑 `pnpm roadmap:status [交付号]`（实时合并基线[交付状态](delivery-status.json)、已合 PR 回执与开放 PR），核对最新版 `origin/main` 与原需求。已合入的保留验收缺口，不重做。移交的从承接项进入，原批只补充业务要求、验收和禁区。部分合入的只接续剩余范围。历史例外限于获准的对象、版本与窗口。
 - 沿用本次明确选型和实际配置，子代理默认继承。恢复旧会话或跨工具派单先核对实际选择，无法核实时说明。旧批次中的型号、档位、人数、PR 数和旧授权不决定新任务。
 - 主会话负责边界、集成和验收。按下节评估分工，独立插件可分工作树并行。共享合同由指定负责人顺序处理，Mode C 保持独占单写手，定稿交独立只读评审。批次特有的先后顺序、单写手要求和额外验收仍有效。
 - 界面按[开发流程 §5](development-workflow.md#ui-approval)核对定样与本人确认。已定方案按原决定复用。未定部分先由本人确认，组件板新增部件先补标本并过 D 轨合审。合入前按第六节复核本次提交的差异与证据，依要求收尾、清理并同步有变化的需求映射和依赖。
@@ -49,8 +49,8 @@
    - **枢纽文件写锁（零合并队列互踢铁律）**：以下枢纽文件**只允许在专门的合同 PR 或底座 PR 改动，并行插件/业务泳道严禁顺手修改**：
      - `packages/contracts/*`、`packages/plugin-sdk/*`
      - `apps/local-host/src/{local-host,project-host,web-server,web-request,project-plugins}.ts`
-     - `apps/workbench/src/{document-shell,renderer,immersive-shell,ui-composition,builtin-plugins}.ts`
-     - `scripts/generate-plugin-registry.mjs` 产物、`.github/workflows/*`
+     - `apps/workbench/src/{document-shell,renderer,immersive-shell,ui-composition}.ts`
+     - `.github/workflows/*`
    - 物理目录零交集 → 多条泳道同时开发、同时入合并队列，**0 冲突、0 rebase 战争、0 互相踢出**。
 3. **栈式分支（Stacked Branches）取代「干等上一个 PR 合入」**
    - 若泳道 B 确需消费泳道 A 尚未合入的新接口/底座，**直接从 A 的分支切预热工作树继续开发**：
@@ -123,7 +123,7 @@
 
 1. **并行写手子代理与单插件/单功能独立小 PR（决定 85/86 盖过决定 34）**：面对**互不重叠的独立插件或独立功能子目录**，鼓励派出并发写手子代理在各自隔离工作树中同时开发，并**各自产出清晰独立的小 PR** 经 Merge Queue 批合并（仅对同模块内部紧耦合文件汇总到同一聚焦小 PR）。不再搞多会话互相发几千条 `SendMessage` 协商排班，也不再把全批揉成一个巨型大 PR。
 2. **泳道任务单限 ≤50 行**：拒绝动辄百 KB 的巨型统筹日志与「统筹口径（二十四）」式反复重写。每条泳道只写清 4 项：输入合同、独占写目录、交付点、验收点（≤3 条）。
-3. **进度只登记一次**。在途查开放 PR。交付时只更新[本项的状态行](#delivery-status)。
+3. **进度只登记一次**。开工建 Draft PR 占位，交付时只在 PR 正文写一次[回执](#delivery-status)。
 4. **严禁 `sleep` + `gh pr checks` 循环轮询**：提交 PR 或入合并队列后，**禁止在终端里写循环 `sleep` 刷 CI 状态**；立刻切去推进下一条泳道或栈式分支，待事件通知或阶段收口时一次检查。
 5. **代码与文档同 PR 随改随清（Zero Dead Code 六项清单）**：本泳道拆除或替换旧机制时，必须在同 PR 连根清零以下 6 项，不留「合后审计 PR」：① 死实现代码 ② 受迫适配胶水 ③ 废弃配置开关（禁 `if (false)` 或默认关旧分支）④ 废弃错误码 ⑤ 三语死词条 ⑥ 退役不变量文档与仅锁旧限制的脆测。
 6. **周期性 Token 与时效自检（`pnpm dev:efficiency`）**：三节点主动止血，把非开发空转长期压在 `< 30%`（详见 `docs/system/PARALLEL-DEVELOPMENT.md` §5.2）：
@@ -140,18 +140,31 @@
 
 <a id="delivery-status"></a>
 
-**只在本次交付 PR 登记一次。** 在途看指向 main 的开放 PR。分支名或标题开头标明交付号。只读核查、暂停、缺少前置或无写入授权时只报告现状，未开 PR 不预填编号。
+**开工即开 Draft PR 占位，交付结果只在 PR 正文写一次回执，平时不再手改 `delivery-status.json`。** 分支名或标题开头标明交付号。只读核查、暂停、缺少前置或无写入授权时只报告现状，不建占位 PR、不写回执。
 
-- 拿到 PR 号后、合入前，在同一 PR 更新[交付状态表](delivery-status.json)。以本项主锚点为键，分片沿用父行。保留他人记录，向 `prs` 追加本次编号并去重。合入前核对这行已包含本次交付。
-- 仅完成部分时 `s` 填「部分合入」，`note` 写已做与剩余。下游只依赖指定分片时，才在同一行 `parts` 列出已完成的[分片号](../../../tooling/roadmap-panorama/delivery-titles.json)，例如 `"parts": ["127-2a", "127-2c"]`。整项满足交付要求才填「已合入」。工程、实操和本人验收分开留证，仅待本人验收的列入 [BACKLOG](../../BACKLOG.md)。
-- [全景图](https://molis-ai.github.io/molis-work/#order)用 GitHub 核实合入后自动更新交付顺序、依赖图和轨道表。无需在批次正文、执行目录或认领板重登进度，无需单开状态 PR 或手改网页。只在需求、前置或验收证据有变化时改相应文档。
+- **开工占位（遵循 `AGENTS.md` 外部动作红线：仅在用户已明确下达对应批次开工与推送/建 PR 授权时执行 `--claim`；未获推送授权或只读任务严禁推送与建 PR）**：过完 Step 0 切出工作树后，第 1 步立刻推一个空提交并建指向 `main` 的 Draft PR（推荐 `pnpm worktree:new <lane> --claim <交付号> --title "<简述>"`；使用 Codex 等自有工作树时执行 `git commit --allow-empty` + `git push -u origin HEAD` + `gh pr create --draft --base main --title "<交付号> · <简述>"`）。事件驱动工作流约 1 分钟内把看板切为「实施中」，避免多会话撞车；转评审执行 `gh pr ready`，中途放弃关掉 PR 即自动释放。
+- **PR 正文结构化回执（合入前由 PR 门禁自动校验）**：转 Ready 合入前，在指向 `main` 的 PR 正文末尾添加以下块（**无需填 PR 号，无需编辑 [delivery-status.json](delivery-status.json)**，彻底避免并行合并冲突与栈式子 PR 号误填）：
+  ```markdown
+  <!-- delivery
+  # status 可选：done（已合入）| partial（部分合入）| followup（已合入后的小修/文档）
+  item: 91-3
+  status: done
+  # 仅 status: partial 且下游明确只等指定分片时取消下一行注释：
+  # parts: 127-2a
+  note: 本次完成内容（partial 时写清剩余项）
+  -->
+  ```
+  - 单个 PR 覆盖多项时用 `---` 分隔多条记录；标题/分支带交付号但不应改动路线图状态的 PR 显式写 `<!-- delivery\nnone\n-->`。
+  - 只交一部分时 `status` 填 `partial` 且 `note` 写清已做与剩余；下游只依赖指定分片时才填 `parts`（对应 [delivery-titles.json](../../../tooling/roadmap-panorama/delivery-titles.json) 的 `aliases`）；整项达到交付要求才填 `done`；已合入后的验收整改或文档补充填 `followup`（不降级原状态）。工程、实操和本人验收分开留证，仅待本人验收的列入 [BACKLOG](../../BACKLOG.md)。
+- **自动结算与零 PR 纠偏**：PR 合入 `main` 后，工作流自动读取 `base=main` 的已合 PR 编号与回执，约 1 分钟内同步[全景图](https://molis-ai.github.io/molis-work/#order)和机器可读 `status.json`（本地用 `pnpm roadmap:status` 实时查询）。合入后若发现漏填、需把 `partial` 改为 `done` 或修正说明，直接 `gh pr edit <PR号>` 改该 PR 正文回执块即可自动重刷，无需单开状态 PR。历史基线与手工状态（`暂停`、`无需处理`）保留在 [delivery-status.json](delivery-status.json)，阶段关口（`57`/`76`/`90`）按需折叠。
+- **改路线书前置须当场核对指纹**：改动 `specs/post-anticorruption-roadmap/**` 若触发新的「核对前置」，PR 门禁会在合入前直接阻断并打印 `review_inputs.py` 命令，当场核对更新 `reviewed-inputs.json` 后再合入。
 
 1. **只审定稿**：PR 完成 T1 验证、CI 绿灯后再触发 **1 轮聚焦评审**（派 1 个只读评审子代理逐 commit 看完整 diff）。
 2. **只卡七类硬阻断线（全仓唯一规范源，其余文档只链接此处）**（其余风格偏好、文案措辞或可选重构仅作非阻断备注，绝不打回、不重跑 CI）：
    - ① **`C-01..C-12` 硬安全底线与裁决边界**：核查密钥、路径、SSRF、XSS、命令注入、写副作用单链、撤权零写入、跨分区隔离与并发去重权限校验；凡引用「用户已拍板」须核到 `decisions.md`/`spec.md` 明确出处（**统筹 ≠ 用户**），凡改动 `S-*` 安全用例或将拒绝变为放行必须在 PR 单列「由拒变放对照表」并附精准 diff 获用户批准；
    - ② **运行期限制三问准入门槛**：任何新增运行期拦截、超时强杀、确认弹窗、只读锁、拒存/拒装或前置条件未同时答过三问（① 守 `C-01..C-12` 或防不可逆外部损毁 ② 无法前移至规范/Skill/Studio Advanced Settings ③ 无法改为默认放行+即时生效+撤销/温和提醒；用户逐条裁决的交互视同已过三问）一律打回；
    - ③ **权限单链防嵌套**：所有权限、审批与跨时间授权必须直走 `UnifiedPermissionService`，严禁私建平行 `*-authority.ts`/`*-policy.ts`/`*-grants.ts`、人工 TTL、环境/inode 失效锁、卸载清权或非底线二次白名单；
-   - ④ **不干涉原则与平台零特例**：严禁平台审查/截断/强杀健康插件或替用户做主（禁单人 CAS 阻断本机保存、禁硬编码插件名/编译期私有钩子/固定业务轮询/业务大小与条数上限；只有一种插件，禁 Manifest `kind`、按出身分叉或把账号生命周期绑死在单一插件［决定 95］；禁用关键词表或自然语言正则做业务与使用流程判断、禁把自家写出的文字读回当状态，保留的词表须逐处注明守哪条底线或兜哪个来源，见[防腐规范 §6](../../../docs/system/CODE-QUALITY-AND-ANTICORRUPTION.md#6-词表类逻辑只守安全底线与必要兜底决定-90)，决定 90；不截、不改写用户输入，见防腐规范 §7，决定 91；禁按插件出身分支、静默截断、让模型按格式写文字再解析、复制他人清单与地址、写死语言与时区，保留的写死值须逐处注明例外，见[防腐规范 §8](../../../docs/system/CODE-QUALITY-AND-ANTICORRUPTION.md#8-写死与不灵活逻辑谁说了算就由谁定)；禁平台词典句子写死插件名、禁拿插件显示名做判断，插件名只经 `{plugin}` 空位由插件自己提供，见[防腐规范 §9](../../../docs/system/CODE-QUALITY-AND-ANTICORRUPTION.md#9-界面文字归属决定-97)，决定 97）；
+   - ④ **不干涉原则与平台零特例**：严禁平台审查/截断/强杀健康插件或替用户做主（禁单人 CAS 阻断本机保存、禁硬编码插件名/编译期私有钩子/固定业务轮询/业务大小与条数上限；只有一种插件，禁 Manifest `kind`、按出身分叉或把账号生命周期绑死在单一插件［决定 95］；禁用关键词表或自然语言正则做业务与使用流程判断、禁把自家写出的文字读回当状态，保留的词表须逐处注明守哪条底线或兜哪个来源，见[防腐规范 §6](../../../docs/system/CODE-QUALITY-AND-ANTICORRUPTION.md#6-word-list-logic-only-for-safety-floors-and-necessary-fallbacks-decision-90)，决定 90；不截、不改写用户输入，见防腐规范 §7，决定 91；禁按插件出身分支、静默截断、让模型按格式写文字再解析、复制他人清单与地址、写死语言与时区，保留的写死值须逐处注明例外，见[防腐规范 §8](../../../docs/system/CODE-QUALITY-AND-ANTICORRUPTION.md#8-hardcoded-and-inflexible-logic-whoever-has-the-say-decides)；禁平台词典句子写死插件名、禁拿插件显示名做判断，插件名只经 `{plugin}` 空位由插件自己提供，见[防腐规范 §9](../../../docs/system/CODE-QUALITY-AND-ANTICORRUPTION.md#9-ui-text-ownership-decision-97)，决定 97）；
    - ⑤ **枢纽文件写锁、冻结合同边界与零过渡脚手架**：并行小 PR 严禁越界修改枢纽文件、破坏 Wave 0 冻结合同（波中仅可追加可选字段）、跨包 deep import，或向 `contracts` 塞临时布尔/标志、建全局 `Map`/`WeakMap` 过渡胶水；
    - ⑥ **功能闭环与 Zero Dead Code 清单**：声明的功能与 T0/T1 核心断言真实落地；退场项已按清单（死实现 / 适配胶水 / 废开关［零 `if (false)`］/ 废错误码 / 三语死词条［删了最后一处引用的词条同 PR 各语言一起删，决定 97］ / 退役不变量文档、指引文档与旧测）同 PR 清零（协议删改须全文搜旧符号同步清理）；早批对即将删改模块只做最小止血、不精修（决定 84 ⑧）；
    - ⑦ **测试卫生与 CI 防假绿**：新插件/模块单测默认 `createIsolatedPluginHarness` 物理隔离，禁按批次建碎测试文件（回归并入主人测试文件）；禁 `F-TEST-03` 单参、双参裸字符串/`undefined` 或恒真匹配器（`() => true` 等）`assert.throws`/`assert.rejects`；跳过不等于通过（`--fail-on-all-skipped`），`S-*.md` 全文引用、`test:security` 与 `*-security.test.*` 失败均不自动重试（D15），`tests/quarantine.json` 条目须有主人与到期日；PR 列出的脆测删改理由成立（仅限白盒脆测，绝不削弱 `C-01..C-12` 或公开合同断言）。

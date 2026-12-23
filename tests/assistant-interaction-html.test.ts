@@ -1,14 +1,13 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { runInNewContext } from "node:vm";
 import type { AgentPendingQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import type { AssistantCard, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import {
   agentQuestionHtml, assistantCardHtml, assistantOutcomeSteps, assistantStepRow, drawAssistantReply, questionErrors,
 } from "@molis-ai/molis-work-app-local-host";
 import { assistantReviewHtml } from "@molis-ai/molis-work-app-workbench";
-import { ASSISTANT_STRIP_PART } from "../apps/workbench/dist/scripts/client/assistant-strip.js";
+import { assistantModule } from "./fixtures/assistant-browser-module.js";
 import { cardInputValues, instantIn, questionAnswer } from "@molis-ai/molis-work-plugin-sdk";
 import { pageText, withPageText } from "./fixtures/page-text.js";
 
@@ -109,6 +108,13 @@ test("ASC-08 ASC-36: a completed operation exposes its protected result as navig
   }
 });
 
+test("104-1b: a done card whose answer was cut short adds the platform's one sentence under the result", () => {
+  const presentation = { summary: "拆分结果", text: "{\"steps\":[" };
+  const note = /<p class="mw-ix-result__note" data-ix-result-note>([^<]*)<\/p>/;
+  assert.equal(assistantCardHtml({ ...card("done"), presentation: { ...presentation, truncated: true } }, say).match(note)?.[1], say("common.model.answer-truncated"));
+  assert.doesNotMatch(assistantCardHtml({ ...card("done"), presentation }, say), note);
+});
+
 test("RING-07: Host action headings distinguish execution states from irreversible effects", () => {
   const expected = { ready: "ready", running: "running", done: "done", failed: "failed", unknown: "verify", stale: "stale", dismissed: "cancelled", "needs-input": "answer" } as const;
   for (const status of Object.keys(expected) as Array<keyof typeof expected>) {
@@ -198,15 +204,21 @@ test("the closed Assistant side pane leaves the single-choice waiting question v
   const steps = assistantStepRow(shown, say);
   assert.ok(steps.next_html);
   assert.equal(steps.has_waiting_step, false, "single choices are answer buttons without an individual waiting flag");
-  const stage = { dataset: {} }, now = { textContent: "" };
+  const stage = { dataset: {}, textContent: "" }, now = { textContent: "" };
   const strip = { hidden: true, dataset: {}, querySelector: (selector: string) => selector === "[data-assistant-strip-state]" ? stage : now };
-  runInNewContext(`${ASSISTANT_STRIP_PART}\npaintStrip();`, {
-    island: { querySelector: () => strip }, panel: { hidden: false }, sideOpen: () => false, curId: work.work_id,
-    view: { ...shown, ...steps, work }, WAITING: new Set([work.state]), stepRow: undefined, browserHeld: new Set(),
-    clip: (text: string) => text, stateLabel: (state: string) => state, ringState: (state: string) => state,
+  const { paintStrip } = assistantModule("strip").createStrip({
+    island: { querySelector: () => strip }, panel: { hidden: false }, layout: { sideOpen: () => false },
+    session: { curId: work.work_id, view: { ...shown, ...steps, work } }, WAITING: new Set([work.state]),
+    display: {}, handback: { browserHeld: new Set() },
+    workLabel: (item: AssistantWorkView["work"]) => item.pending_control ?? item.state, ringState: (state: string) => state,
   });
+  paintStrip();
   assert.equal(strip.hidden, false);
   assert.equal(now.textContent, prompt);
+  work.pending_control = "stopping";
+  paintStrip();
+  assert.equal(stage.textContent, "stopping");
+  assert.equal(now.textContent, "", "the old question is not a next step while stopping");
 });
 
 test("FSS-36: Assistant next steps carry fixed words separately from original titles and options", () => {
@@ -243,7 +255,7 @@ test("SLOT-01: the outcome slot follows whatever waits on the person; the row st
   const done = view("completed", { cards: [card("ready")], objects: [made("a"), made("b"), made("c")] });
   assert.deepEqual(ids(assistantStepRow(done, say).next_all_html), ["card:card-1:run", "open:page:a", "open:page:b"], "the card that waits first, then two outcomes");
   const crowded = view("completed", { cards: done.cards, objects: done.objects,
-    reviews: [{ review_id: "r1", version: "v1", decisions: { approve: { available: true }, reject: { available: true } }, run_id: "run-1", kind: "change", summary: "删除「报销」", fields: [], requested_at: "" }] });
+    reviews: [{ review_id: "r1", version: "v1", decisions: { approve: { available: true }, reject: { available: true } }, run_id: "run-1", kind: "operation", summary: "删除「报销」", fields: [], requested_at: "" }] });
   const row = assistantStepRow(crowded, say);
   assert.equal(row.has_waiting_step, true);
   assert.deepEqual(ids(row.next_html), ["review:r1", "card:card-1:run", "open:page:a"]);
@@ -307,9 +319,9 @@ test("AC-06-3, SLOT-01: the card's result takes the outcome slot alone, after wh
   assert.deepEqual(ids(assistantStepRow(afterCards([card("ready")]), say).next_all_html), ["card:card-1:run", "open:page:a"]);
 });
 
-test("FLOW-04, FLOW-05: the row above the input puts what waits first, shows three and folds the rest; nothing in it re-runs an unknown result", () => {
+test("FLOW-04, context-program flow 05: the row above the input puts what waits first, shows three and folds the rest; nothing in it re-runs an unknown result", () => {
   const busy = view("needs-check", { work: { work_id: "w1", state: "needs-check", executor: { kind: "assistant" } } as AssistantWorkView["work"],
-    reviews: [{ review_id: "r1", version: "v1", decisions: { approve: { available: true }, reject: { available: true } }, run_id: "run-1", kind: "change", summary: "删除「报销」", fields: [], requested_at: "" }],
+    reviews: [{ review_id: "r1", version: "v1", decisions: { approve: { available: true }, reject: { available: true } }, run_id: "run-1", kind: "operation", summary: "删除「报销」", fields: [], requested_at: "" }],
     cards: [card("ready"), { ...card("unknown"), card_id: "card-2" }, { ...card("done"), card_id: "card-3" }],
     delegated: [{ work_id: "child-1", title: "查价格", state: "waiting-input", follow_ups: 0, created_at: "2026-10-02T09:00:00.000Z" }, { work_id: "child-2", title: "已收回", state: "waiting-input", follow_ups: 0, taken_back: true, created_at: "2026-10-02T09:00:00.000Z" }] });
   const { next_html, next_all_html } = assistantStepRow(busy, say);
@@ -341,39 +353,28 @@ test("AC-21, AC-23: a reply's views and cards are drawn wherever it carries them
   assert.equal((single.card as AssistantCard & { html?: string }).html, "<drawn>", "a reply that carries one card gets it drawn");
 });
 
-// specs/ai-interaction-experience D34: the Host says once which waiting question words from the composer answer; the page only reads the mark.
-test("AC-27-5, D34: a question in words, or a questionnaire's one text question, is marked from_composer; anything else is not", () => {
-  const text = (index: number) => ({ index, prompt: "标题", type: "text" as const, required: true, options: [], multiple: false, allow_other: false });
-  const marked = (awaiting: AgentPendingQuestion[]) => {
-    const waiting = view("awaiting-input"); waiting.rounds[0]!.awaiting_input = structuredClone(awaiting);
-    drawAssistantReply(waiting, { say, drafts: () => ({}), card: () => "" });
-    return waiting.rounds[0]!.awaiting_input.map(item => (item as { from_composer?: boolean }).from_composer === true);
-  };
+test("AC-03: standalone and mixed text questions restore only their own card drafts", () => {
+  const text = (index: number) => ({ index, prompt: "补充要求", type: "text" as const, required: true, options: [], multiple: false, allow_other: false });
   const words: AgentPendingQuestion = { pending_id: "w", kind: "question", prompt: "哪里坏了？", options: [], allows_free_text: true };
-  const oneText: AgentPendingQuestion = { ...questionnaire, pending_id: "t", questions: [text(0)] };
-  assert.deepEqual(marked([words]), [true], "a question in words");
-  assert.deepEqual(marked([oneText]), [true], "a questionnaire whose one question asks for words");
-  assert.deepEqual(marked([questionnaire]), [false], "choice questions stay on the card");
-  assert.deepEqual(marked([{ ...oneText, questions: [text(0), { ...text(1), type: "number" }] }]), [false], "two questions stay on the card");
-  assert.deepEqual(marked([words, oneText]), [false, false], "with two waiting, the composer cannot tell which one it answers");
+  const single = { ...questionnaire, pending_id: "t", questions: [text(0)] };
+  const mixed = { ...questionnaire, pending_id: "m", questions: [...questionnaire.questions!, text(2)] };
+  const drafts = { w: { text: "标签栏" }, t: { t0: "写个标题" }, m: { t2: "只读周报" } };
+  for (const pending of [[words], [single], [mixed], [words, single, mixed]]) {
+    const waiting = view("awaiting-input");
+    waiting.work.draft = "尚未发送的消息";
+    waiting.rounds[0]!.awaiting_input = structuredClone(pending);
+    drawAssistantReply(waiting, { say, drafts: () => drafts, card: () => "" });
+    for (const question of waiting.rounds[0]!.awaiting_input) {
+      assert.ok("html" in question && typeof question.html === "string");
+      const html = question.html;
+      for (const [id, draft] of Object.entries(drafts)) {
+        assert.equal(html.includes(Object.values(draft)[0]!), question.pending_id === id);
+      }
+      assert.equal(html.includes(waiting.work.draft), false);
+      assert.equal("from_composer" in question || "draft_from_composer" in question, false);
+    }
+  }
 });
-
-// R4 (D14): a questionnaire whose one text question sits among others takes the composer's words into that field's draft, never as the answer.
-test("AC-03, R4: among other questions, a questionnaire's one text question is marked draft_from_composer with its field; never both marks", () => {
-  const text = (index: number) => ({ index, prompt: "补充要求", type: "text" as const, required: false, options: [], multiple: false, allow_other: false });
-  const marks = (awaiting: AgentPendingQuestion[]) => {
-    const waiting = view("awaiting-input"); waiting.rounds[0]!.awaiting_input = structuredClone(awaiting);
-    drawAssistantReply(waiting, { say, drafts: () => ({}), card: () => "" });
-    return waiting.rounds[0]!.awaiting_input.map(item => { const { from_composer, draft_from_composer } = item as { from_composer?: true; draft_from_composer?: string }; return { from_composer, draft_from_composer }; });
-  };
-  const mixed: AgentPendingQuestion = { ...questionnaire, pending_id: "m", questions: [...questionnaire.questions!, text(questionnaire.questions!.length)] };
-  const field = `t${questionnaire.questions!.length}`;
-  assert.deepEqual(marks([mixed]), [{ from_composer: undefined, draft_from_composer: field }], "the words go into that field's draft");
-  assert.deepEqual(marks([{ ...mixed, questions: [...mixed.questions!, text(9)] }]), [{ from_composer: undefined, draft_from_composer: undefined }], "two text questions: the composer cannot tell which field");
-  assert.deepEqual(marks([mixed, mixed]), [{ from_composer: undefined, draft_from_composer: undefined }, { from_composer: undefined, draft_from_composer: undefined }], "two waiting: neither");
-  assert.deepEqual(marks([{ ...mixed, questions: [text(0)] }]), [{ from_composer: true, draft_from_composer: undefined }], "one text question alone is answered from the composer (D34)");
-});
-
 
 // PAS-15: direct reads and long-poll/send envelopes project the latest raw words; stored facts do not acquire HTML.
 test("PAS-15: reply projection redraws text and reviews in direct and wrapped views without trusting supplied HTML", () => {

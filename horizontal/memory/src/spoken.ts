@@ -17,16 +17,35 @@
  * Text not found in their messages at all is the Assistant's suggestion, which the person confirms.
  */
 import { fold, normalized } from "./text.js";
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 /** Why a text not found in exactly one of the person's messages is only suggested. */
-export const UNSAID = "要记的内容在你这次发的消息里找不到原话（或者在两条意思不同的消息里都出现，分不清是哪一条），所以不记作你说的，先作为建议请你看一下";
+export const UNSAID = "The content to remember was not found verbatim in this message (or appeared in two different messages), so it was saved as a suggestion for your review";
+export const unsaidReason = (): string => tryUiText("workbench.memory.unsaid") ?? UNSAID;
 
 /** Why what an Agent writes through the `memory.write` action is only suggested: the Host holds none of the person's messages to Agent work, so its own quote is no message. */
-export const UNCHECKED = "宿主没有保存你对这个 Agent 说过的话，没法核对这是不是你的原话，所以不记作你说的，先作为建议请你看一下";
+export const UNCHECKED = "Your original message to this task is not saved here, so it cannot be verified as your exact words and was saved as a suggestion for your review";
+export const uncheckedReason = (): string => tryUiText("workbench.memory.unchecked") ?? UNCHECKED;
 
-// 词表：单向否决（决定 90）；命中只让系统少做（这一轮不学、这条不记），从不触发记忆；提示词同时要求模型对任何语言的「不要记」一条不提。
-// 只收说「记忆本身」的词（记/记住/记下、remember、覚え/記憶），不收「记录、保存、store、残す」这类也用来说日志和文件的词，免得挡住「不要记录日志」这样的长期约定。
-export const DO_NOT_REMEMBER = /(?:不要|别|不用|无需|不必)(?:帮我)?(?:记住|记下|记)(?![得录])|(?:don['’]?t|do not|never)\s+(?:remember|keep\s+(?:this|that|it)?\s*in\s+(?:your\s+)?memory)|覚え(?:ないで|なくていい|なくてよい|るな)|記憶(?:しないで|しなくていい|しなくてよい|するな|不要)/iu;
+// R8 词表（决定 90）：单向安全否决，命中只让系统少做（这一轮不学、这条不记），从不触发记忆；只能更严、不能放宽。
+// 提示词同时要求模型对任何语言的「不要记」一条不提。
+// 只收说「记忆本身」的词（记/记住/记下/記/記住/記下、remember/memory、覚え/おぼえ/記憶/メモリ），
+// 不收「记录/記錄/記録、保存、store、残す」这类也用来说日志和文件的词，免得挡住「不要记录日志」「不要記錄日誌」「ログを記録しないで」这类长期约定。
+export const DO_NOT_REMEMBER = new RegExp(
+  [
+    // Simplified & Traditional Chinese (exclude 记得/記得 and 记录/記錄)
+    String.raw`(?:不要|[别別]|不用|[无無][需須]|不必)(?:[帮幫]我)?(?:[记記]住|[记記]下|[记記])(?![得录錄])`,
+    // English
+    String.raw`(?:don['’]?t|do not|never)\s+(?:remember|keep\s+(?:this|that|it)?\s*in\s+(?:your\s+)?memory)`,
+    // Japanese: 覚える / おぼえる (plain, polite, colloquial, 覚えておく / 覚えとく)
+    String.raw`(?:覚え|おぼえ)(?:(?:て(?:おか|い)|とか)?(?:ないで|なくて(?:いい|よい|結構|大丈夫|構わない|かまわない|構いません|かまいません|よろしい))|(?:ておく|とく|る)な|て(?:ほしく|欲しく)ない|ないように|る必要(?:は|が)?(?:ない|ありません))`,
+    // Japanese: 記憶 (plain, polite, colloquial, 記憶に残す / 入れる / 留める)
+    String.raw`記憶(?:し(?:ないで|なくて(?:いい|よい|結構|大丈夫|構わない|かまわない|構いません|かまいません|よろしい)|て(?:ほしく|欲しく)ない|ないように)|する(?:な|必要(?:は|が)?(?:ない|ありません))|不要|は(?:不要|いらない|要らない)|(?:に|へ)(?:残さ|入れ|留め|とどめ)(?:ないで|なくて(?:いい|よい|結構|大丈夫)))`,
+    // Japanese: メモリ / メモリー (explicit assistant memory target, never logs/files)
+    String.raw`メモリー?(?:に|へ)(?:残さ|入れ|保存し|追加し|記憶し)(?:ないで|なくて(?:いい|よい|結構|大丈夫))`,
+  ].join("|"),
+  "iu",
+);
 
 /** A message with the white space at its two ends taken off (Unicode White_Space only: an invisible character is part of what they wrote). */
 const trimmed = (message: string) => message.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, "");
@@ -60,6 +79,6 @@ export function theirWords(text: string, messages: readonly string[]): string | 
 export function quotedFrom(quote: string, spoken: readonly string[]): boolean {
   const needle = normalized(quote), length = [...needle].length;
   if (length < 2) return false;
-  const substantial = length >= 6 && (quote.normalize("NFKC").toLowerCase().match(/[一-鿿]|[a-z0-9]+/g) ?? []).length >= 3;
+  const substantial = length >= 6 && (quote.normalize("NFKC").toLowerCase().match(/[\u3041-\u3096\u30a1-\u30fa\u30fc\u4e00-\u9fff]|[a-z0-9]+/gu) ?? []).length >= 3;
   return spoken.some(text => { const body = normalized(text); return body === needle || (substantial && body.includes(needle)); });
 }

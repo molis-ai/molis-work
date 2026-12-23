@@ -5,7 +5,8 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { AgentReviewQueue, createCommandDispatchGuard, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
+import { AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
+import { createCommandDispatchGuard } from "@molis-ai/molis-work-service-agent-host/testing";
 import { createPermissionService, memoryPermissionDatabase } from "@molis-ai/molis-work-service-permissions";
 import { capability, subjectKeyOf } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -63,7 +64,7 @@ async function until<T>(read: () => Promise<T | undefined>, message: string): Pr
 }
 
 async function fixture(t: TestContext, tool: "run-command" | "start-command", execution: AgentStartExecution) {
-  const root = await mkdtemp(join(tmpdir(), "molis-run-dispatch-")), queue = new AgentReviewQueue({ permissions: testPermissionService() });
+  const root = await mkdtemp(join(tmpdir(), "molis-run-dispatch-")), queue = new AgentReviewQueue({ permissions: testPermissionService({ cautious: ["project", "project-assistant-c09", "project-c09", "project-tools"] }) });
   let requests = 0;
   const modelEndpoint = await loopbackModel(t, async () => ++requests === 1
     ? cogniaScriptedResponse({ name: tool, input: { executable: "node", argv: ["-e", "require('node:fs').writeFileSync('effect.txt','executed')"] } })
@@ -73,9 +74,9 @@ async function fixture(t: TestContext, tool: "run-command" | "start-command", ex
     resolveCredential: () => "test-only" });
   t.after(async () => { await adapter.close(); await rm(root, { recursive: true, force: true }); });
   const owner = { project_id: "project", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "fixture", actor_id: "person" }, directory = { canonical_path: root, realpath_verified: true };
-  const session = await adapter.createSession({ ...owner, directory, title: "Original dispatch" });
+  const session = await adapter.createSession({ ...owner, title: "Original dispatch" });
   const started = await adapter.start({ ...owner, session, directory, role_id: "worker", task: "Run the specified command once.", budget: { max_turns: 2 },
-    role: { role_id: "worker", execution: "workspace-write", prompts: [], host_tools: [tool] } }, execution);
+    role: { role_id: "worker", execution: "operate", prompts: [], host_tools: [tool] } }, execution);
   const review = await until(async () => queue.list(owner.project_id, "pending")[0], "command did not reach original SDK approval");
   assert.equal(review.kind, "command");
   return { root, queue, adapter, started, review,
@@ -134,8 +135,9 @@ test("APR-07/08/11: the original command is reused across rounds and restart; ch
   const check = () => { if (!directoryAvailable) throw new Error("original directory revoked"); };
   const permissionDb = memoryPermissionDatabase();
   const permissions = createPermissionService({ database: permissionDb.database, host: { enabled: () => true, holdsPermission: () => false, pathFloor: () => undefined } });
+  await permissions.setProjectTrustTier({ principal: { kind: "human", entry: "workbench" }, project_id: owner.project_id }, owner.project_id, "cautious");
   const make = async () => {
-    const queue = new AgentReviewQueue({ permissions: testPermissionService() });
+    const queue = new AgentReviewQueue({ permissions: testPermissionService({ cautious: ["project", "project-assistant-c09", "project-c09", "project-tools"] }) });
     const adapter = await createPrologueNodeAdapter({ permissions, boardPermission: sameProjectBoards, app: { appId: "c00c6e3a-7b6e-497c-bf8e-97a11a85bd26", appVersion: "1.0.0" },
       storageRoot: join(root, "runtime"), reviewQueue: queue,
       checks: { holdCommandWorkspace: async (project, id, path) => {
@@ -149,14 +151,14 @@ test("APR-07/08/11: the original command is reused across rounds and restart; ch
   };
   let { adapter, queue } = await make();
   t.after(async () => { barrier.resolve(); await adapter.close(); permissionDb.close(); await rm(root, { recursive: true, force: true }); });
-  const session = await adapter.createSession({ ...owner, directory, title: "Original Coding session" });
+  const session = await adapter.createSession({ ...owner, title: "Original Coding session" });
   const subject = { kind: "work" as const, actor_id: owner.actor_id, project_id: owner.project_id,
     work: { owner_id: owner.plugin_id, id: session.session_id },
     executor: { plugin_id: owner.plugin_id, install_id: owner.install_id, role_id: "worker", installation_generation: "original" } };
   const start = async (beforeDispatch?: () => Promise<void>) => {
     send = true;
     return adapter.start({ ...owner, session, directory, role_id: "worker", task: "Run the specified local fixture.", budget: { max_turns: 2 },
-      role: { role_id: "worker", execution: "workspace-write", prompts: [], host_tools: ["run-command"],
+      role: { role_id: "worker", execution: "operate", prompts: [], host_tools: ["run-command"],
         directories: { default: output, read_write: [output], read: [], directories_revision: "original", execution: { kind: "folder", workspace_id: output } } } }, {
       delegation: { subject, session_owner_id: owner.project_id }, beforeDispatch,
     });
@@ -220,7 +222,7 @@ type GuardControl = NonNullable<ReturnType<GuardStore["getStore"]>>;
 async function commandBoundary(t: TestContext) {
   const root = await realpath(await mkdtemp(join(tmpdir(), "molis-node-dispatch-")));
   const guards: GuardStore = new AsyncLocalStorage<GuardControl>();
-  const host = createNodeHost({ storageRoot: join(root, "runtime"), beforeCommandDispatch: createCommandDispatchGuard(guards) });
+  const host = createNodeHost({ storageRoot: join(root, "runtime"), beforeCommandDispatch: createCommandDispatchGuard(guards, () => {}) });
   await host.declareSandbox({ posture: "workspace-write" });
   const { ref: rootRef } = await host.authorizeRoot({ path: root });
   t.after(async () => {
@@ -280,7 +282,8 @@ test("APR-11: cancellation belongs to the original command; duplicate and missin
   };
   const original = f.guards.run(control, () => f.host.runCommand(f.request));
   await entered.promise;
-  await assert.rejects(f.guards.run(control, () => f.host.runCommand(f.request)), { code: "COMMAND_DENIED" });
+  await assert.rejects(f.guards.run(control, () => f.host.runCommand(f.request)), { code: "COMMAND_FAILED" });
+  await assert.rejects(readFile(f.marker, "utf8"), { code: "ENOENT" });
   await assert.rejects(f.guards.run(control, () => f.host.runCommand({ ...f.request, commandId: undefined })), { code: "agent.review_not_permitted" });
   await f.host.cancelCommand("another-command");
   release.resolve();
@@ -386,13 +389,13 @@ test("APR-11: interactive spawns are fail-closed without control, with revoked n
 test("APR-11: an async final Run fence is refused before a model request", { timeout: 20_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), "molis-run-sync-fence-")); let requests = 0;
   const modelEndpoint = await loopbackModel(t, async () => { requests++; return cogniaScriptedResponse(); });
-  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "856a8af6-3d90-409b-ab28-ce0a93f7131b", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"),
+  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService({ cautious: ["project", "project-assistant-c09", "project-c09", "project-tools"] }), boardPermission: sameProjectBoards, app: { appId: "856a8af6-3d90-409b-ab28-ce0a93f7131b", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
   t.after(async () => { await adapter.close(); await rm(root, { recursive: true, force: true }); });
   const owner = { project_id: "project", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "fixture", actor_id: "person" };
-  const session = await adapter.createSession({ ...owner, workspace: "none", role_id: "reader", title: "Bad final fence" });
-  const handle = await adapter.start({ ...owner, session, workspace: "none", role_id: "reader", task: "Say done", role: {
-    role_id: "reader", workspace: "none", execution: "read-only", prompts: [], host_tools: [] } }, { assertBeforeDispatch: async () => {} });
+  const session = await adapter.createSession({ ...owner, role_id: "reader", title: "Bad final fence" });
+  const handle = await adapter.start({ ...owner, session, role_id: "reader", task: "Say done", role: {
+    role_id: "reader", execution: "read-only", prompts: [], host_tools: [] } }, { assertBeforeDispatch: async () => {} });
   const failed = await until(async () => { const view = await adapter.read(handle.ref); return view.phase === "failed" ? view : undefined; }, "asynchronous authority was not refused");
   assert.match(failed.stop_reason ?? "", /EFFECT_NOT_AUTHORIZED/);
   assert.equal(requests, 0);
@@ -458,14 +461,14 @@ test("P1-15 ai-05 C-09: plugin disable and caller revocation stop the live SDK r
 
   const directory = { canonical_path: root, realpath_verified: true };
   const role = { role_id: "worker", execution: "read-only" as const, prompts: [], host_tools: ["board-read", "board-report"] };
-  const parentSession = await adapter.createSession({ ...owner, directory, title: "Parent work" });
+  const parentSession = await adapter.createSession({ ...owner, title: "Parent work" });
   const { taskboard_id } = await adapter.collaboration!.boards!.open({ session_id: parentSession.session_id, title: "Parent work" });
   // Start a parent round so the root step is "running" and can hand out child steps with an armed wait.
   const parentHandle = await adapter.start({ ...owner, session: parentSession, directory, role_id: "worker", task: "PARENT_HOLD", role });
   await parentEntered.promise;
 
   // (a) Plugin disable via revocationSignal stops the live child run immediately; step is NOT succeeded and parent does NOT continue.
-  const childA = await adapter.createSession({ ...owner, directory, title: "Child A" });
+  const childA = await adapter.createSession({ ...owner, title: "Child A" });
   await adapter.collaboration!.boards!.add({ taskboard_id, node_id: "step-a", session_id: childA.session_id, title: "Step A", wait_reason: "Wait for A" });
   mode = "hold-disable"; childEntered = deferred(); childActive = true;
   const disableController = new AbortController();
@@ -483,10 +486,10 @@ test("P1-15 ai-05 C-09: plugin disable and caller revocation stop the live SDK r
   assert.equal(parentContinuations, 0, "parent work must not continue after disabled child");
 
   // (b) Plugin permission revocation via UnifiedPermissionService stops the live child run immediately (and never reports succeeded).
-  const childB = await adapter.createSession({ ...owner, directory, title: "Child B" });
+  const childB = await adapter.createSession({ ...owner, title: "Child B" });
   await adapter.collaboration!.boards!.add({ taskboard_id, node_id: "step-b", session_id: childB.session_id, title: "Step B", wait_reason: "Wait for B" });
   // (c) Hand out step-c before revoking the plugin's permission, so we can also test the race where a child emits completed right after caller authority flips false.
-  const childC = await adapter.createSession({ ...owner, directory, title: "Child C" });
+  const childC = await adapter.createSession({ ...owner, title: "Child C" });
   await adapter.collaboration!.boards!.add({ taskboard_id, node_id: "step-c", session_id: childC.session_id, title: "Step C", wait_reason: "Wait for C" });
   mode = "hold-perm-revoke"; childEntered = deferred(); childActive = true;
   const handleB = await adapter.start({ ...owner, session: childB, directory, role_id: "worker", task: "Run step B", role }, {
@@ -553,7 +556,7 @@ test("P1-15 ai-05 C-09: unified tool-before hook blocks local SDK tools session-
     }
     return cogniaScriptedResponse();
   });
-  const permissions = testPermissionService();
+  const permissions = testPermissionService({ cautious: ["project", "project-assistant-c09", "project-c09", "project-tools"] });
   const adapter = await createPrologueNodeAdapter({
     permissions,
     boardPermission: sameProjectBoards,
@@ -569,8 +572,8 @@ test("P1-15 ai-05 C-09: unified tool-before hook blocks local SDK tools session-
   });
 
   const directory = { canonical_path: root, realpath_verified: true };
-  const senderSession = await adapter.createSession({ ...owner, directory, title: "Sender" });
-  const peerSession = await adapter.createSession({ ...owner, directory, title: "Peer" });
+  const senderSession = await adapter.createSession({ ...owner, title: "Sender" });
+  const peerSession = await adapter.createSession({ ...owner, title: "Peer" });
   peerSessionId = peerSession.session_id;
   const opened = await adapter.collaboration!.boards!.open({ session_id: senderSession.session_id, title: "Work" });
   targetBoard = opened.taskboard_id;
@@ -637,16 +640,14 @@ test("P1-17 C-09: assistant run subscribes to UPS subjectKey 'assistant' and abo
     await rm(root, { recursive: true, force: true });
   });
 
-  const session = await adapter.createSession({ ...owner, workspace: "business", role_id: "assistant", title: "Assistant C-09" });
+  const session = await adapter.createSession({ ...owner, role_id: "assistant", title: "Assistant C-09" });
   const handle = await adapter.start({
     ...owner,
     session,
-    workspace: "business",
     role_id: "assistant",
     task: "Wait for revocation",
     role: {
       role_id: "assistant",
-      workspace: "business",
       execution: "read-only",
       prompts: [],
       host_tools: [],
@@ -676,4 +677,57 @@ test("P1-17 C-09: assistant run subscribes to UPS subjectKey 'assistant' and abo
   const view = await until(async () => { const v = await adapter.read(handle.ref); return isTerminalAgentPhase(v.phase) ? v : undefined; }, "assistant run stopped on assistant UPS revocation");
   assert.notEqual(view.phase, "completed", "revoked assistant run must not complete");
   assert.equal(aborted, true, "in-flight model call must be aborted immediately on assistant revocation");
+});
+
+test("P0-12 C-09: roundGateway never writes tool_refusals to SessionIndex after revocation or stop", async () => {
+  const { roundGateway } = await import("../horizontal/agent-host/dist/adapters/prologue-round-gateway.js");
+  let hookHandler!: (context: { toolName: string; input: unknown; origin: { session: string; run: string; toolCall: string } }) => Promise<{ kind: string }>;
+  let indexWrites = 0;
+  let revoked = false;
+  const saved = { attempts: [{ run_id: "run-1", tool_refusals: {} as Record<string, unknown> }] };
+  const state = {
+    activeRuns: new Map([["run-1", { assertAuthority() { if (revoked) throw new Error("revoked"); } }]]),
+    actionReviews: new Map(),
+    gatewayRuns: new Map(),
+    gatewayKnown: new Map(),
+    gatewayOffered: new Map(),
+    gatewayHooks: new Set(),
+    sessionRuns: new Set(),
+  };
+  const runtime = {
+    tools: { limits: { maxTimeoutMs: 5000 } },
+    hooks: {
+      unregister() {},
+      register(hook: { handler: typeof hookHandler }) { hookHandler = hook.handler; },
+    },
+  };
+  const index = {
+    read: async () => saved,
+    update: async (_sessionId: string, fn: (doc: typeof saved) => void) => {
+      fn(saved);
+      indexWrites += 1;
+    },
+  };
+  roundGateway(
+    { state, runtime, options: {}, index, network: { open: () => true } } as never,
+    {
+      session_id: "sess-1",
+      character: { tools: [] },
+      action_gateway: { operate: true, client: { discover: async () => [], invoke: async () => ({}) } },
+      assertBeforeDispatch: () => { if (revoked) throw new Error("revoked"); },
+    } as never,
+    false,
+    () => false,
+    undefined,
+    undefined,
+  );
+  revoked = true;
+  const verdict = await hookHandler({
+    toolName: "fixture.tool",
+    input: {},
+    origin: { session: "sess-1", run: "run-1", toolCall: "call-post-revoke-1" },
+  });
+  assert.equal(verdict.kind, "deny");
+  assert.equal(indexWrites, 0, "revoked tool refusal must commit zero SessionIndex writes");
+  assert.deepEqual(saved.attempts[0]!.tool_refusals, {});
 });

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { isDeepStrictEqual } from "node:util";
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { existsSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -28,6 +29,25 @@ import { testPermissionService } from "./fixtures/test-permissions.js";
  */
 const deletion = (id: string, key = `delete-${id}`) => ({ project_id: id, actor_id: "test-user", delete_confirmed: true, idempotency_key: key });
 const pendingOwners = (receipt: { owner_steps: ReadonlyArray<{ owner_id: string; state: string }> }) => receipt.owner_steps.filter(step => step.state === "pending").map(step => step.owner_id);
+
+async function assertDeferred(home: string, ownerId: string, recorded?: string | null) {
+  const owner = projectDeletedHooksFor(home).owners().find(entry => entry.id === ownerId);
+  assert.ok(owner?.check);
+  await assert.rejects(async () => owner.check!(), (error: unknown) => {
+    assert.ok(error instanceof Error);
+    assert.equal((error as { code?: string }).code, "host.project_deleted_deferred");
+    assert.equal((error as { elsewhere?: boolean }).elsewhere, true);
+    if (recorded !== undefined) assert.equal(recorded, error.message, "the receipt records this owner's deferral");
+    return true;
+  });
+}
+/** Compare the full snapshots, including bytes, without writing database contents to the CI log on failure. */
+function assertUnchanged(home: string, before: ReturnType<typeof homeBusinessTree>, message: string) {
+  const after = homeBusinessTree(home);
+  const paths = new Set([...Object.keys(before), ...Object.keys(after)]);
+  const changed = [...paths].filter(file => !isDeepStrictEqual(before[file], after[file]));
+  assert.deepEqual(changed, [], message);
+}
 function recorder(id: string) {
   const calls: string[] = [];
   const owner: ProjectDeletedOwner = { id, label: null, clear(projectId) { calls.push(projectId); } };
@@ -81,8 +101,9 @@ test("RAC-105-A-07: a Home Host without an adopted Agent defers existing SDK cle
 
   assert.equal(deferred.deletion.cleanup_state, "pending");
   assert.deepEqual(pendingOwners(deferred.deletion), ["memory", "agent-sessions"], "every other owner cleared; memory and the conversations wait for the executor");
-  assert.match(deferred.deletion.owner_steps.find(step => step.owner_id === "agent-sessions")?.error ?? "", /运行中的 Molis Work/);
-  assert.match(deferred.deletion.owner_steps.find(step => step.owner_id === "memory")?.error ?? "", /运行中的 Molis Work/);
+  assert.deepEqual(JSON.parse(deferred.deletion.owner_steps.find(step => step.owner_id === "agent-sessions")?.error!), { code: "host.project_deleted_deferred", text_key: "workbench.project-settings.error.cleanup-elsewhere" });
+  assert.deepEqual(JSON.parse(deferred.deletion.owner_steps.find(step => step.owner_id === "memory")?.error!), { code: "host.project_deleted_deferred", text_key: "workbench.project-settings.error.cleanup-elsewhere" });
+  for (const owner of ["agent-sessions", "memory"]) await assertDeferred(home, owner);
   await assert.rejects(holdAgentRuntime(home), /agent.storage_busy/, "an idle Home Host already excludes a second execution process");
 
   // This Home Host ends; the Web server becomes the executor after the original owner actually closes:
@@ -122,7 +143,7 @@ test("RAC-105-A-09: a forwarding stdio with no resident refuses binding and dele
   const deleted = await call("molis_work_v1_project_delete", { project_id: project.project_id, delete_confirmed: true, idempotency_key: "mcp-forwarding-delete" });
   assert.equal(deleted.isError, true, deleted.content[0]?.text);
   assert.match(deleted.content[0]?.text ?? "", /actions.service_unavailable/);
-  assert.deepEqual(homeBusinessTree(home), before, "the forwarding entry has no local Catalog or business fallback");
+  assertUnchanged(home, before, "the forwarding entry has no local Catalog or business fallback");
   assert.equal(existsSync(project.database_path), true);
   assert.deepEqual((await withCatalog({ homeDirectory: home }, catalog => catalog.listRuntimeContextBindings())), []);
   assert.deepEqual((await withCatalog({ homeDirectory: home }, catalog => catalog.listProjectDeletions())), []);
@@ -140,16 +161,17 @@ test("RAC-105-A-07: a real SDK owner refuses Host and Catalog startup; after rel
   t.after(async () => { await held.release(); await host?.close(); });
   const before = homeBusinessTree(home);
   assert.throws(() => { host = new MolisWorkLocalHost({ homeDirectory: home }); }, { code: "storage.owner.busy" });
-  assert.deepEqual(homeBusinessTree(home), before, "a refused Host initializes no business owner");
+  assertUnchanged(home, before, "a refused Host initializes no business owner");
   await assert.rejects(openMolisWorkProjectCatalog({ homeDirectory: home }), { code: "storage.owner.busy" });
-  assert.deepEqual(homeBusinessTree(home), before, "the refused standalone Catalog changes no Home business bytes");
+  assertUnchanged(home, before, "the refused standalone Catalog changes no Home business bytes");
   await held.release();
 
   const deferred = (await withCatalog({ homeDirectory: home }, catalog => catalog.deleteProject(deletion(gone))));
   assert.equal(deferred.deletion.cleanup_state, "pending");
   assert.deepEqual(pendingOwners(deferred.deletion), ["memory", "agent-sessions"], "the other owners finished; memory and the conversations wait for the process that has the runtime");
   const step = deferred.deletion.owner_steps.find(item => item.owner_id === "memory");
-  assert.match(step?.error ?? "", /运行中的 Molis Work/);
+  assert.deepEqual(JSON.parse(step?.error!), { code: "host.project_deleted_deferred", text_key: "workbench.project-settings.error.cleanup-elsewhere" });
+  await assertDeferred(home, "memory");
   assert.equal((await withCatalog({ homeDirectory: home }, catalog => catalog.listProjects())).some(project => project.project_id === gone), false);
 
   host = new MolisWorkLocalHost({ homeDirectory: home });
@@ -193,6 +215,9 @@ test("a Host whose runtime has already started clears the memory step itself, wh
   } finally { await host.close(); }
 });
 
+/** What the last upkeep saw in a project's own space. */
+const tidyId = (project: string) => JSON.stringify(["project", project]);
+
 for (const adopted of [false, true]) test(`RAC-105-A-07: a Host clears ledger-only project notes without starting an SDK (${adopted ? "adopted Agent" : "no Agent service"})`, { timeout: 60_000 }, async t => {
   const { home } = await scratchHome(t);
   let withCatalog = withMolisWorkProjectCatalog;
@@ -203,13 +228,13 @@ for (const adopted of [false, true]) test(`RAC-105-A-07: a Host clears ledger-on
   const gone = ((await withCatalog({ homeDirectory: home }, catalog => catalog.createProject({ display_name: "要删除的项目", actor_id: "test-user" })))).project_id;
   const ledger = openMemoryLedger({ homeDirectory: home });
   t.after(() => ledger.close());
-  ledger.setMarker("web-user", `tidy:project:${gone}`, { seen: true }, new Date().toISOString());
-  assert.ok(ledger.marker("web-user", `tidy:project:${gone}`));
+  ledger.saveTask("tidy", "web-user", tidyId(gone), { fingerprint: "seen" }, new Date().toISOString());
+  assert.ok(ledger.task("tidy", "web-user", tidyId(gone)));
 
   const result = (await withCatalog({ homeDirectory: home }, catalog => catalog.deleteProject(deletion(gone))));
 
   assert.equal(result.deletion.cleanup_state, "complete");
-  assert.equal(ledger.marker("web-user", `tidy:project:${gone}`), null, "the ledger forgot the project");
+  assert.equal(ledger.task("tidy", "web-user", tidyId(gone)), null, "the ledger forgot the project");
   assert.deepEqual(readdirSync(join(home, "agent-runtime")).filter(name => ![
     ".molis-runtime-owner.db", ".molis-runtime-owner.db-journal", ".molis-runtime-owner.db-wal", ".molis-runtime-owner.db-shm",
   ].includes(name)), [], "the early owner exists, but no SDK data was initialized to clear the ledger");
@@ -221,17 +246,20 @@ for (const entry of ["unknown", "technical-link"] as const) test(`RAC-105-A-07: 
   const host = new MolisWorkLocalHost({ homeDirectory: home });
   withCatalog = host.configurePersonalPlanning(home, host.ensureWebCatalog(home, openMolisWorkProjectCatalog).withCatalog);
   const project = (await withCatalog({ homeDirectory: home }, catalog => catalog.createProject({ display_name: "保留的记忆", actor_id: "test-user" })));
-  const ledger = openMemoryLedger({ homeDirectory: home }), marker = `tidy:project:${project.project_id}`;
+  const ledger = openMemoryLedger({ homeDirectory: home }), marker = tidyId(project.project_id);
   const file = join(home, "agent-runtime", entry === "unknown" ? "unknown-sdk-entry" : ".molis-runtime-owner.db-wal");
   try {
-    ledger.setMarker("web-user", marker, { original: true }, new Date().toISOString());
+    ledger.saveTask("tidy", "web-user", marker, { fingerprint: "original" }, new Date().toISOString());
     if (entry === "unknown") writeFileSync(file, "original unknown runtime bytes");
     else symlinkSync(join(home, "missing-target"), file);
     const before = homeBusinessTree(home);
-    if (entry === "unknown") await assert.rejects(projectDeletedHooksFor(home).ready(), /记忆放在 Agent/);
+    if (entry === "unknown") {
+      await assert.rejects(projectDeletedHooksFor(home).ready(), { code: "host.project_deleted_deferred", elsewhere: true });
+      await assertDeferred(home, "memory");
+    }
     else await assert.rejects(projectDeletedHooksFor(home).ready(), { code: "storage.owner.invalid" });
-    assert.deepEqual(homeBusinessTree(home), before);
-    assert.ok(ledger.marker("web-user", marker), "an unresolved runtime never clears ledger history");
+    assertUnchanged(home, before, "checking runtime ownership leaves every business file unchanged");
+    assert.ok(ledger.task("tidy", "web-user", marker), "an unresolved runtime never clears ledger history");
     assert.equal((await withCatalog({ homeDirectory: home }, catalog => catalog.getProject(project.project_id))).project_id, project.project_id);
   } finally { rmSync(file, { force: true }); ledger.close(); await host.close(); }
 });

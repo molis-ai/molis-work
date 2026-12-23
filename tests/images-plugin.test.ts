@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { imagesManifest, IMAGES_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-plugin-images";
+import { imagesManifest } from "@molis-ai/molis-work-plugin-images";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { pluginMarketCards, railEntries } from "@molis-ai/molis-work-app-workbench";
 import { SHELF_ADMIT_ACTION } from "@molis-ai/molis-work-module-shelf/contract";
@@ -14,20 +14,21 @@ import { httpsImageProvider } from "./fixtures/https-image-provider.js";
 import type { ImageModelTemplate } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import type { ImageJob } from "@molis-ai/molis-work-plugin-images/contract";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { builtinMarketDirectory, installHostUiText, runWithLocale, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, pagePluginDirectory } from "@molis-ai/molis-work-app-local-host";
+import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 
 // Since batch 108 Images is a partition plugin like any other: added to the personal space or a project, not marked personal.
-test("图片插件通过Manifest进入导航和市场（分区插件），客户端可解析", () => {
+test("图片插件通过Manifest进入导航和市场（分区插件）", () => {
   assert.equal(parsePluginManifest(imagesManifest).plugin_uuid, "9be7b865-e8f0-45b5-9a69-56d79237ad94");
   assert.equal(typeof imagesManifest.databases?.partition?.schema, "string");
   assert.deepEqual(imagesManifest.ui?.views?.find(view => view.view_id === "directory")?.refresh, { revalidate_on_visible: true }, "SLIM-20: job changes arrive by push");
   installHostUiText();
   runWithLocale("zh", () => {
-    assert.equal(pluginMarketCards(builtinMarketDirectory()).find(card => card.surface === builtinPluginUuid("images"))?.id, imagesManifest.plugin_uuid);
-    assert.equal(railEntries([builtinPluginUuid("images")]).find(entry => entry.surface === builtinPluginUuid("images"))?.label, "图片");
+    assert.equal(pluginMarketCards(pagePluginDirectory()).find(card => card.surface === builtinPluginUuid("images"))?.id, imagesManifest.plugin_uuid);
+    assert.equal(railEntries([builtinPluginUuid("images")], pagePluginDirectory()).find(entry => entry.surface === builtinPluginUuid("images"))?.label, "图片");
   });
-  assert.doesNotThrow(() => new Function(`return (${IMAGES_CLIENT_FACTORY_SCRIPT});`));
 });
 
 
@@ -57,7 +58,9 @@ test("W5-01-IMGPORT-02 HTTP Runtime binds project identity, reads bytes and save
   assert.equal(forged.status, 202, await forged.clone().text());
   const forgedJob: ImageJob = (await forged.json()).job;
   assert.equal(forgedJob.project_id, one.project_id);
-  assert.equal((await f.request(second + `/jobs/${forgedJob.id}`)).status, 404);
+  const hidden = await f.request(second + `/jobs/${forgedJob.id}`);
+  assert.equal(hidden.status, 404);
+  assert.partialDeepStrictEqual(await hidden.json(), { code: "images.not_found", text_key: "images.error.job-not-found" });
   assert.equal((await post(first + "/jobs", { prompt: "x".repeat(170_000) })).status, 413);
   const accepted = await post(first + "/jobs", { request_id: "real", connection_id: connection.id, prompt: "HTTP image" });
   assert.equal(accepted.status, 202, await accepted.clone().text());
@@ -78,6 +81,9 @@ test("W5-01-IMGPORT-02 HTTP Runtime binds project identity, reads bytes and save
   assert.equal(job.status, "succeeded"); assert.equal(job.project_id, one.project_id);
   const imagePath = `/jobs/${job.id}/images/${job.images[0]!.id}`;
   assert.equal((await f.request(second + imagePath)).status, 404);
+  const missing = await f.request(first + `/jobs/${job.id}/images/missing`);
+  assert.equal(missing.status, 404);
+  assert.partialDeepStrictEqual(await missing.json(), { code: "images.not_found", text_key: "images.error.image-not-found" });
   const image = await f.request(first + imagePath);
   assert.equal(image.status, 200); assert.match(image.headers.get("content-type") ?? "", /image\/png/);
   assert.match(image.headers.get("content-disposition") ?? "", /^inline;/);

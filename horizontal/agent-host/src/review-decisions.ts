@@ -1,8 +1,15 @@
 import { createHash, randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import { canonicalJsonText } from "@molis-ai/molis-work-plugin-sdk";
-import type { AgentReviewRequest, ReviewDecisionRecord, ReviewReference } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { canonicalJsonText, isIsoTimestamp, isRecord, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
+import { AGENT_REVIEW_KINDS, type AgentReviewRequest, type ReviewDecisionRecord, type ReviewReference, mcpToolEffect, type AgentMcpToolFacts, type AgentReviewWords, type AgentToolReviewField } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "./errors.js";
+import { resolve } from "node:path";
+import { capability, type EffectClass, type PermissionScope, type PermissionSubject } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { OwnedTextRef, TextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
+import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import type { ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { commandFileRules, downloadsDependencies, type CommandFile, type CommandFileSlot, type CommandPlanFacts } from "./command-rules.js";
 
 export interface ReviewDecisionControl {
   beforeEffect(): void | Promise<void>;
@@ -13,11 +20,15 @@ export interface ReviewDecisionControl {
 export interface ReviewDecisionStorage {
   read(id: string): Promise<unknown | undefined>;
   create(id: string, value: unknown, control: ReviewDecisionControl): Promise<void>;
+  /** Multi-key writes require one guarded transaction. A single-key store cannot emulate it by looping. */
+  createMany?(entries: readonly { id: string; value: unknown }[], control: ReviewDecisionControl): Promise<void>;
   withControl<T>(control: ReviewDecisionControl, work: () => Promise<T>): Promise<T>;
 }
 
 /** Frozen presentation permits history without a live gateway or workspace. It never restores an executor. */
 export interface StoredReviewDecision { readonly record: ReviewDecisionRecord; readonly request: AgentReviewRequest }
+
+export interface ReviewDecisionEntry extends StoredReviewDecision { readonly control: ReviewDecisionControl }
 
 export type ReviewDecisionSave =
   | ({ readonly state: "committed" } & StoredReviewDecision)
@@ -28,7 +39,7 @@ export type ReviewDecisionSave =
 /** Only frozen execution facts belong here. Callers project out labels, clocks and mutable SDK state. */
 export function reviewProposalVersion(proposal: unknown): string {
   const canonical = canonicalJsonText(proposal);
-  if (canonical === undefined) throw agentErrors.review_unreadable("原执行提案不可读取，不能生成审查版本");
+  if (canonical === undefined) throw agentErrors.review_unreadable("Cannot read the proposal to compute its version", { key: "common.error.unavailable" });
   return createHash("sha256").update(canonical).digest("hex");
 }
 
@@ -38,9 +49,13 @@ export function reviewDecisionKey(reference: Pick<ReviewReference, "owner" | "id
 }
 
 const object = (value: unknown): value is Record<string, unknown> => Boolean(value && typeof value === "object" && !Array.isArray(value));
+
 const text = (value: unknown): value is string => typeof value === "string" && value.length > 0;
+
 const revision = (value: unknown): boolean => typeof value === "number" && Number.isSafeInteger(value) && value > 0;
-const date = (value: unknown): boolean => text(value) && Number.isFinite(Date.parse(value));
+
+const date = (value: unknown): boolean => text(value) && isIsoTimestamp(value);
+
 const delegation = (value: unknown): boolean => object(value) && text(value.id) && revision(value.revision) && text(value.work_epoch) && text(value.grantor_id);
 
 function source(value: unknown): boolean {
@@ -48,8 +63,7 @@ function source(value: unknown): boolean {
   if (value.kind === "person") return text(value.actor_id);
   if (value.kind === "delegation") return delegation(value.delegation);
   if (value.kind === "policy") return text(value.owner) && text(value.id) && revision(value.revision) && text(value.set_by) && date(value.set_at);
-  if (value.kind !== "ai" || !delegation(value.delegation) || !text(value.reason) || !object(value.assessment)) return false;
-  return [value.assessment.id, value.assessment.version, value.assessment.provider_id, value.assessment.model_id].every(text);
+  return false;
 }
 
 function reference(value: unknown): value is ReviewReference {
@@ -70,13 +84,14 @@ function presentation(value: unknown, record: ReviewDecisionRecord): value is Ag
     && date(value.requested_at)
     && object(value.document) && value.document.kind === value.kind
     // A plugin's declared operation is drawn as one of the two platform shapes, whatever kind it declared (batch 109-2).
-    && ["text-edit", "command", "tool-operation", "mcp", "rewind", "file-changes", "operation"].includes(String(value.kind))
+    && (AGENT_REVIEW_KINDS as readonly string[]).includes(String(value.kind))
     && (value.run === null ? object(value.operation) && text(value.operation.operation_id)
       : object(value.run) && text(value.run.session_id) && text(value.run.run_id));
 }
 
 export const REVIEW_DECISION_SCHEMA_VERSION = 1;
-interface SavedDecision extends StoredReviewDecision { schema: typeof REVIEW_DECISION_SCHEMA_VERSION; submission_id: string }
+
+interface SavedDecision extends StoredReviewDecision { schema: typeof REVIEW_DECISION_SCHEMA_VERSION; submission_id: string; write_id: string }
 
 /** One immutable encrypted fact per original operation, including its provenance. Never replays delivery. */
 export class ReviewDecisionStore {
@@ -85,35 +100,265 @@ export class ReviewDecisionStore {
   async #read(key: string, owner: Pick<ReviewReference, "owner" | "id">): Promise<SavedDecision | undefined> {
     const value = await this.storage.read(key);
     if (value === undefined) return undefined;
-    if (!object(value) || value.schema !== REVIEW_DECISION_SCHEMA_VERSION || !text(value.submission_id) || !decision(value.record)
+    if (!object(value) || value.schema !== REVIEW_DECISION_SCHEMA_VERSION || !text(value.submission_id) || !text(value.write_id) || !decision(value.record)
       || reviewDecisionKey(value.record.reference) !== key || !isDeepStrictEqual(value.record.reference.owner, owner.owner)
-      || value.record.reference.id !== owner.id || !presentation(value.request, value.record)) throw agentErrors.review_unreadable("批准决定记录不可读，不能当作尚未决定");
-    return { schema: REVIEW_DECISION_SCHEMA_VERSION, submission_id: value.submission_id, record: structuredClone(value.record), request: structuredClone(value.request) };
+      || value.record.reference.id !== owner.id || !presentation(value.request, value.record)) throw agentErrors.review_unreadable("Stored review decision is unreadable", { key: "workbench.agent-review.error.decision-unreadable" });
+    return { schema: REVIEW_DECISION_SCHEMA_VERSION, submission_id: value.submission_id, write_id: value.write_id, record: structuredClone(value.record), request: structuredClone(value.request) };
   }
 
-  async read(owner: Pick<ReviewReference, "owner" | "id"> & Partial<Pick<ReviewReference, "version">>): Promise<StoredReviewDecision | undefined> {
+  async read(owner: Pick<ReviewReference, "owner" | "id"> & Partial<Pick<ReviewReference, "version">>, submissionId?: string): Promise<StoredReviewDecision | undefined> {
     const saved = await this.#read(reviewDecisionKey(owner), owner);
-    if (saved && owner.version !== undefined && saved.record.reference.version !== owner.version) throw agentErrors.review_version_changed("已保存的决定与原执行提案版本不符，需核对原记录");
+    if (submissionId !== undefined && saved?.submission_id !== submissionId) return undefined;
+    if (saved && owner.version !== undefined && saved.record.reference.version !== owner.version) throw agentErrors.review_version_changed("Stored decision does not match the proposal version", { key: "workbench.agent-review.error.decision-mismatch" });
     return saved && { record: saved.record, request: saved.request };
   }
 
   withControl<T>(control: ReviewDecisionControl, work: () => Promise<T>): Promise<T> { return this.storage.withControl(control, work); }
 
   async save(record: ReviewDecisionRecord, request: AgentReviewRequest, control: ReviewDecisionControl): Promise<ReviewDecisionSave> {
-    if (!decision(record) || !presentation(request, record)) throw agentErrors.review_unreadable("批准决定缺少可信归属或来源");
-    const saved: SavedDecision = { schema: REVIEW_DECISION_SCHEMA_VERSION, submission_id: randomUUID(), record: structuredClone(record), request: structuredClone(request) };
-    const key = reviewDecisionKey(saved.record.reference);
-    try {
-      await this.storage.create(key, saved, control);
-      return { state: "committed", record: saved.record, request: saved.request };
-    } catch (error) {
-      // A failed return does not prove the write failed. Read the same stable key;
-      // only this invocation's token can establish that this invocation won.
-      try {
-        const current = await this.#read(key, saved.record.reference);
-        if (!current) return { state: "not-saved", error };
-        return { state: current.submission_id === saved.submission_id && isDeepStrictEqual(current, saved) ? "committed" : "conflict", record: current.record, request: current.request };
-      } catch (readError) { return { state: "unknown", error: readError }; }
-    }
+    return (await this.saveMany([{ record, request, control }]))[0]!;
   }
+
+  async saveMany(entries: readonly ReviewDecisionEntry[], submissionId?: string): Promise<ReviewDecisionSave[]> {
+    // A replay carries the same submission id. Only this writer's token can resolve a lost return as its own commit.
+    const writeId = randomUUID(), results: ReviewDecisionSave[] = [];
+    let pending = entries.flatMap(({ record, request, control }, index) => {
+      if (!decision(record) || !presentation(request, record)) {
+        results[index] = { state: "not-saved", error: agentErrors.review_unreadable("Review decision lacks a trusted owner or source", { key: "common.error.unavailable" }) };
+        return [];
+      }
+      const value: SavedDecision = { schema: REVIEW_DECISION_SCHEMA_VERSION, submission_id: submissionId ?? writeId, write_id: writeId,
+        record: structuredClone(record), request: structuredClone(request) };
+      return [{ id: reviewDecisionKey(value.record.reference), value, control, index }];
+    });
+    let retriedConflict = false;
+    while (pending.length) {
+      // A guard can fail after another owner's asynchronous preparation. Abort that transaction and remove only its refusals.
+      const refused = new Map<number, unknown>();
+      const assertAccepted = () => { if (refused.size) throw refused.values().next().value; };
+      const control: ReviewDecisionControl = {
+        beforeEffect: async () => {
+          await Promise.all(pending.map(async item => {
+            try { await item.control.beforeEffect(); } catch (error) { refused.set(item.index, error); }
+          }));
+          assertAccepted();
+        },
+        assertCurrent: () => {
+          for (const item of pending) {
+            try { item.control.assertCurrent(); } catch (error) { refused.set(item.index, error); }
+          }
+          assertAccepted();
+        },
+      };
+      try {
+        if (pending.length === 1) await this.storage.create(pending[0]!.id, pending[0]!.value, control);
+        else if (this.storage.createMany) await this.storage.createMany(pending.map(({ id, value }) => ({ id, value })), control);
+        else throw agentErrors.capability_unavailable("Decision storage cannot commit multiple records atomically", { key: "common.error.invalid" });
+        for (const { index, value } of pending) results[index] = { state: "committed", record: value.record, request: value.request };
+        break;
+      } catch (error) {
+        await Promise.all(pending.map(async ({ index, id, value }) => {
+          results[index] = await this.#readBack(id, value, refused.get(index) ?? error);
+        }));
+        const conflict = pending.some(({ index }) => results[index]!.state === "conflict");
+        if (!refused.size && (!conflict || retriedConflict)) break;
+        retriedConflict ||= conflict;
+        pending = pending.filter(({ index }) => !refused.has(index) && results[index]!.state === "not-saved");
+      }
+    }
+    return results;
+  }
+
+  async #readBack(key: string, saved: SavedDecision, error: unknown): Promise<ReviewDecisionSave> {
+    try {
+      const current = await this.#read(key, saved.record.reference);
+      if (!current) return { state: "not-saved", error };
+      return { state: isDeepStrictEqual(current, saved) ? "committed" : "conflict", record: current.record, request: current.request };
+    } catch (readError) { return { state: "unknown", error: readError }; }
+  }
+}
+
+/**
+ * What a decision on one review allows, as its execution owner derived it from the original proposal when the review was asked
+ * (105-1a): the UPS target a one-time grant, a lasting allow, a standing rule or the workspace tier is checked against. It is never
+ * read back from the card, whose words and flags only present the same facts.
+ */
+export interface ReviewPermission {
+  readonly scope: PermissionScope;
+  readonly subject: PermissionSubject;
+  readonly capability: string;
+  readonly effect: EffectClass;
+  readonly mcp?: { project: string; trust?: { serverId: string; identity: string } };
+  /**
+   * Present when the person may keep this as a lasting allow, and the only case a standing rule or the workspace tier can answer it:
+   * an eligible MCP tool or a command inside the Host boundary that names no extra access (S-22), in a round without an explicit work selection.
+   */
+  readonly lasting?: LastingAllow;
+  /**
+   * The same command with another file in place of the one it names (115-2): the rules that would cover it, the narrowest first, which is the
+   * one a card offers. Each is a lasting allow of its own under its own capability; none is read from the card.
+   */
+  readonly files?: readonly (LastingAllow & { readonly capability: string; readonly slot: CommandFileSlot })[];
+  /** Only downloads dependencies from the Host's package sources: the efficient workspace answers it, and it is never kept as an allow (S-22). */
+  readonly download?: true;
+  /** A write into the round's own read-write folder, answered by the folder (spec §5.9 item 38); never kept as an allow of its own. */
+  readonly byFolder?: true;
+}
+
+interface LastingAllow { readonly label: string; readonly coverage: Readonly<Record<string, unknown>> }
+
+export const projectScope = (projectId: string): PermissionScope => ({ kind: "partition", partitionId: projectId });
+
+const reviewSubject = (pluginId: string): PermissionSubject =>
+  pluginId === ASSISTANT_PLUGIN_ID ? { kind: "assistant" } : { kind: "plugin", pluginUuid: pluginId };
+
+/**
+ * A file the round writes into its own project folder (`dir:write:<folder>`). `byFolder` when the folder was read-write as the Host read it
+ * for the round and the round has no explicit work selection: the folder answers the write, so it is not asked (spec §5.9 item 38, user
+ * 2026-12-02 and 2026-12-15).
+ */
+export function folderWritePermission(owner: { project_id: string; plugin_id: string }, folderId: string, byFolder: boolean): ReviewPermission {
+  return { scope: projectScope(owner.project_id), subject: reviewSubject(owner.plugin_id), capability: capability.dirWrite(folderId), effect: "local_write",
+    ...(byFolder ? { byFolder: true as const } : {}) };
+}
+
+/** D-22. Keep only required names and their types, including nested required members. Optional fields never enter the key. */
+function requiredShape(root: Record<string, unknown>) {
+  // JSON Schema local references can be recursive. Include each required definition once, never the whole $defs catalog.
+  const references = new Map<string, unknown>();
+  let resolved = true;
+  function visit(schema: unknown): unknown {
+    if (Array.isArray(schema)) return schema.map(visit);
+    if (!isRecord(schema)) return schema;
+    const properties = isRecord(schema.properties) ? schema.properties : {};
+    const names = Array.isArray(schema.required) ? schema.required.filter((name): name is string => typeof name === "string").sort() : [];
+    const ref = schema.$ref;
+    if (typeof ref === "string" && ref !== "#" && !references.has(ref)) {
+      references.set(ref, null);
+      let target: unknown = ref.startsWith("#/") ? root : undefined;
+      for (const part of ref.slice(2).split("/")) {
+        let key: string;
+        try { key = decodeURIComponent(part).replaceAll("~1", "/").replaceAll("~0", "~"); }
+        catch { target = undefined; break; }
+        target = isRecord(target) && Object.hasOwn(target, key) ? target[key] : undefined;
+      }
+      if (target === undefined) resolved = false;
+      else references.set(ref, visit(target));
+    }
+    return {
+      type: Array.isArray(schema.type) ? [...schema.type].sort() : schema.type,
+      required: names.map(name => [name, visit(properties[name])]),
+      items: visit(schema.items), prefixItems: visit(schema.prefixItems),
+      anyOf: visit(schema.anyOf), oneOf: visit(schema.oneOf), allOf: visit(schema.allOf), ref,
+    };
+  }
+  const shape = visit(root);
+  return { shape, references: [...references], resolved };
+}
+
+/** Settings and the review card must agree on which grants still apply after a server refresh. */
+export function mcpToolTarget(facts: AgentMcpToolFacts) {
+  const { server, tool, connection_identity: identity } = facts;
+  const required = requiredShape(facts.input_schema);
+  const digest = createHash("sha256").update(canonicalJsonText([identity, required], "null")).digest("hex");
+  return { key: capability.mcpTool(server, `${tool}#${digest}`), resolved: required.resolved };
+}
+
+export function mcpToolPermission(owner: { project_id: string; plugin_id: string }, facts: AgentMcpToolFacts,
+  rulesAllowed: boolean, trustedRead: boolean): ReviewPermission {
+  const { server, tool, scope, connection_identity: identity, annotations } = facts;
+  const target = mcpToolTarget(facts);
+  const effect = mcpToolEffect(annotations, trustedRead);
+  // C-08. An explicit destructive operation or outbound send still needs the person's confirmation.
+  const remember = rulesAllowed && target.resolved && effect !== "read" && effect !== "external_send"
+    && annotations?.destructiveHint !== true && annotations?.openWorldHint !== true;
+  return { scope, subject: reviewSubject(owner.plugin_id), capability: target.key, effect,
+    mcp: { project: owner.project_id, ...(effect === "read" ? { trust: { serverId: server, identity } } : {}) },
+    ...(remember ? { lasting: { label: tool, coverage: { kind: "mcp-tool", server, tool } } } : {}) };
+}
+
+/** A command as the runtime published it for review (the SDK's `CommandReview`), with the round's original execution root. */
+interface CommandFacts extends CommandPlanFacts {
+  readonly timeoutMs: number;
+  readonly escalate: boolean;
+  readonly grants?: unknown;
+}
+
+/**
+ * One exact command plan. Running outside the sandbox and the extra access it names are part of the key, so an allow of the plain
+ * command never covers them (S-22); such a command has no `lasting`, and is approved for this once only, except that a dependency download is
+ * answered by the efficient workspace. `file` is the one workspace file the command names (`commandFile`), which a rule may let change.
+ */
+export function commandPermission(owner: { project_id: string; plugin_id: string }, command: CommandFacts, rulesAllowed: boolean, file?: CommandFile): ReviewPermission {
+  const digest = sha256Json([
+    command.executable, command.argv, command.cwd, command.workspacePath ?? null, command.envAllowlist, command.timeoutMs,
+    command.background === true, command.outlivesRun === true, command.escalate, command.grants ?? null,
+  ]).slice(0, 32);
+  const inBoundary = !command.escalate && command.grants === undefined;
+  const coverage = { kind: "command", command: command.executable, args: [...command.argv], cwd: command.workspacePath ? resolve(command.workspacePath, command.cwd) : command.cwd || "." };
+  const label = (argv: readonly string[]) => [command.executable, ...argv].join(" ").slice(0, 120);
+  const files = inBoundary && rulesAllowed ? commandFileRules(command, file).map(rule => ({ ...rule, coverage: { ...coverage, file: rule.slot },
+    label: label(command.argv.map((value, index) => index === rule.slot.argument ? `${rule.slot.directory}/*${rule.slot.suffix}` : value)) })) : [];
+  return {
+    scope: projectScope(owner.project_id), subject: reviewSubject(owner.plugin_id), capability: capability.exec(`cmd:${digest}`), effect: "exec",
+    ...(inBoundary && rulesAllowed ? { lasting: { label: label(command.argv), coverage } } : {}),
+    ...(files.length ? { files } : {}),
+    ...(rulesAllowed && !command.escalate && downloadsDependencies(command, command.grants) ? { download: true as const } : {}),
+  };
+}
+
+/**
+ * Operating a site or an application (the original surface subject): the site's origin or the application's id is the subject, so
+ * the grant covers that site or app for any AI in the Home. An upload sends a file out and is its own capability.
+ */
+export function surfacePermission(subject: { surface: string; action: string; scope: string }, appRulesAllowed: boolean): ReviewPermission | undefined {
+  if (subject.surface === "browser") {
+    let url: URL;
+    try { url = new URL(subject.scope); } catch { return undefined; }
+    if (url.protocol !== "http:" && url.protocol !== "https:" || url.origin !== subject.scope) return undefined;
+    return { scope: { kind: "home" }, subject: { kind: "browser", origin: url.origin }, effect: "external_send",
+      capability: subject.action === "upload" ? "operate:surface:upload" : capability.operateSurface };
+  }
+  if (subject.surface !== "desktop") return undefined;
+  return { scope: { kind: "home" }, subject: { kind: "desktop_app", bundleId: subject.scope }, effect: "external_send",
+    capability: appRulesAllowed ? capability.operateSurface : "operate:surface:once" };
+}
+
+/** Anything else a person approves once: the review kind itself, in the project the review belongs to. */
+export function reviewKindPermission(request: { project_id: string; plugin_id: string; kind: string }): ReviewPermission {
+  return { scope: projectScope(request.project_id), subject: reviewSubject(request.plugin_id), capability: capability.action(`review:${request.kind}`), effect: "external_send" };
+}
+
+export function reviewText(key: `workbench.assistant-review.${string}`, args?: TextArgs): OwnedTextRef {
+  return { owner: "workbench", key, ...(args ? { args: textArgs(args) } : {}) };
+}
+
+const FIELD_KEYS = {
+  site: "workbench.assistant-review.field.site",
+  app: "workbench.assistant-review.field.app",
+  action: "workbench.assistant-review.field.action",
+  detail: "workbench.assistant-review.field.detail",
+  warning: "workbench.assistant-review.field.warning",
+  content: "workbench.assistant-review.field.content",
+  effect: "workbench.assistant-review.field.effect",
+  "exact-arguments": "workbench.assistant-review.field.exact-arguments",
+  capability: "workbench.assistant-review.field.capability",
+  provider: "workbench.assistant-review.field.provider",
+  arguments: "workbench.assistant-review.field.arguments",
+} as const;
+
+type FieldBody = Pick<AgentToolReviewField, "format" | "subject">
+  & ({ value: string; value_text?: AgentReviewWords } | { value?: never; value_text: AgentReviewWords });
+
+/** A field labelled with the platform's word for what it is. */
+export function reviewField(key: keyof typeof FIELD_KEYS, body: FieldBody): AgentToolReviewField {
+  return { key, label_text: [reviewText(FIELD_KEYS[key])], ...body };
+}
+
+/**
+ * An action's contract as a round froze it, in one string: its declaration and operation, keys in a fixed order. A suggestion
+ * records it, and running the suggestion later compares it with the action as the directory offers it then.
+ */
+export function actionDigest(view: Pick<ActionView, "action" | "operation">): string {
+  return createHash("sha256").update(canonicalJsonText({ operation: view.operation, action: view.action })!).digest("hex");
 }

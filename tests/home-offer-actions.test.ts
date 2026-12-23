@@ -1,3 +1,4 @@
+import "./fixtures/host-provisions-source.js";
 import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -5,7 +6,7 @@ import { ActionService } from "@molis-ai/molis-work-kernel";
 import { MemoryPluginRuntimeRepository, PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
 import { definePlugin, defineSubjectOffersAction } from "@molis-ai/molis-work-plugin-sdk";
 import { type ActionCallContext, type ActionDefinition, type SubjectActionOffer } from "@molis-ai/molis-work-contracts/platform/actions";
-import { createHomeOfferHandlers, homeOfferActions, type HomeActionOffers } from "../apps/local-host/src/home-offer-actions.js";
+import { createHomeOfferHandlers, homeOfferActions, type HomeActionOffers } from "../apps/local-host/src/home-actions.js";
 import { createActionMcpPorts, actionMcpToolName, handleMcpMessage } from "@molis-ai/molis-work-app-mcp";
 const caller: ActionCallContext = { actor_id: "owner", project_id: "offer-project", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["home:read", "note:read", "note:write"] };
 
@@ -92,7 +93,7 @@ test("unknown SDK plugin prepares real actions, Home revalidates exact input and
   const malformed = { ...offers, action: { ...offers.action, input_schema: { type: "object" } } };
   assert.throws(() => service.registerProvider({ provider: { provider_id: "malformed", title: "Malformed", kind: "plugin" }, definitions: [malformed], handlers: [{ ...malformed, handle: () => ({ offers: [] }) }] }), { code: "actions.definition_invalid" });
   // Each refused option is registered together with its target, so what is refused is the option itself.
-  const shape = "能力 unknown.note.offers 的事项推荐选项必须有唯一标识、名称及本提供方的目标动作版本";
+  const shape = "Action unknown.note.offers subject_offer_choices must declare unique ids, titles, and same-provider target actions";
   for (const subject_offer_choices of [
     [...offers.action.subject_offer_choices!, ...offers.action.subject_offer_choices!],
     [{ ...offers.action.subject_offer_choices![0]!, subject_kinds: ["undeclared-kind"] }],
@@ -100,14 +101,14 @@ test("unknown SDK plugin prepares real actions, Home revalidates exact input and
   ]) {
     const invalid = { ...offers, action: { ...offers.action, subject_offer_choices } };
     assert.throws(() => service.registerProvider({ provider: { provider_id: "invalid-choices", title: "Bad choices", kind: "plugin" }, definitions: [invalid, write],
-      handlers: [{ ...invalid, handle: () => ({ offers: [] }) }, { ...write, handle: () => ({ revision: 1, text: "" }) }] }), { code: "actions.definition_invalid", message: shape });
+      handlers: [{ ...invalid, handle: () => ({ offers: [] }) }, { ...write, handle: () => ({ revision: 1, text: "" }) }] }), { code: "actions.definition_invalid", text_key: "common.error.invalid", cause: [shape] });
   }
   // An option whose target is not registered with it is refused for that, whatever else is right about it.
   assert.throws(() => service.registerProvider({ provider: { provider_id: "missing-target", title: "No target", kind: "plugin" }, definitions: [offers],
     handlers: [{ ...offers, handle: () => ({ offers: [] }) }] }), { code: "actions.definition_invalid",
-    message: "能力 unknown.note.offers 的事项选项 notes.replace 的目标动作 unknown.note.replace 不在同一提供方的声明里，或范围不同" });
+    text_key: "common.error.invalid", cause: ["能力 unknown.note.offers 的事项选项 notes.replace 的目标动作 unknown.note.replace 不在同一提供方的声明里，或范围不同"] });
   const elsewhere = { ...write, action: { ...write.action, subject_kinds: ["page"] } };
   assert.throws(() => service.registerProvider({ provider: { provider_id: "other-kind", title: "Other kind", kind: "plugin" }, definitions: [offers, elsewhere],
     handlers: [{ ...offers, handle: () => ({ offers: [] }) }, { ...elsewhere, handle: () => ({ revision: 1, text: "" }) }] }), { code: "actions.definition_invalid",
-    message: "能力 unknown.note.offers 的事项选项 notes.replace 的目标动作 unknown.note.replace 不支持声明的事项类型" });
+    text_key: "common.error.invalid", cause: ["能力 unknown.note.offers 的事项选项 notes.replace 的目标动作 unknown.note.replace 不支持声明的事项类型"] });
 });

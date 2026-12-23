@@ -1,63 +1,58 @@
-import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { type ActionDefinition, type BoundActionClient, type HostOfferedOriginalFile } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { SecretDecision } from "./context-onboarding-action-schema.js";
-import { ONBOARDING_DRAFT_PART_CHARS } from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
+import type { ArrangementState } from "@molis-ai/molis-work-contracts/services/arrangement";
+import { randomUUID } from "node:crypto";
+import { realpath } from "node:fs/promises";
 import type { Readable } from "node:stream";
-import { fencedMaterials, type OwnedPrompt, type PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { ONBOARDING_NOTES, ONBOARDING_PROPOSAL } from "./agent-definitions/system-prompts.js";
-import { createHash, randomUUID } from "node:crypto";
-import {
-  withContextJourneys,
-  type CallTiming,
-  type ContextJourney,
-  type ContextReference,
-} from "./context-onboarding-store.js";
-import { expiredMailOAuthMessage } from "./connectors/oauth.js";
-import { codeRoot, contextFilePath, contextSources, type readContextSource } from "./context-onboarding-sources.js";
-import {
-  classifyContextModelFailure,
-  commitHeldSecretDecision,
-  computeScopeDelta,
-  deduplicateSelectedReferences,
-  mergeSourceIncrementally,
-  prepareHeldSecretDecision,
-  readScopePathTags,
-  stageHeldSecretDecision,
-} from "./context-onboarding-delta.js";
-import { draftPartition, handToTaker, importAdoptedMaterialsAndSummary, keepDrafts } from "./context-onboarding-adopt.js";
-import { existingPartitionPluginHost } from "./partition-plugin-host.js";
-import {
-  diskFull,
-  isStagedDigest,
-  readStagedNote,
-  readStagedText,
-  removeJourneyStaging,
-  stageContextUpload,
-  stageNote,
-  stagedJourneyIds,
-} from "./context-onboarding-staging.js";
-import type { PeriodicTasks } from "./periodic-tasks.js";
-import { ONBOARDING_TEXT_MODEL_MISSING, onboardingTextModel, type OnboardingModelAnswer, type TextModelPort } from "./configured-text-port.js";
-import { sessionReadRefusal } from "./context-onboarding-sessions.js";
-import { readContextMaterials, type SessionReadGuard } from "./context-onboarding-read.js";
-import { partTitle, textParts } from "./context-onboarding-parts.js";
+import { ActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, requireSynchronous, type ActionDefinition, type ActionExecutionContext, type BoundActionClient, type HostOfferedOriginalFile } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
+import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
+import { hostLog } from "@molis-ai/molis-work-host-base";
 import { ARTIFACTS_PLUGIN_ID } from "@molis-ai/molis-work-module-artifacts";
-import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
-import { assertOnboardingWritable, completeMolisWorkOnboarding } from "./onboarding.js";
-import { descriptionFromSummary, setProjectDescription } from "./project-arrival.js";
-import type { LocalWebCatalogRunner } from "./web-project-settings.js";
-import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { hostLog } from "./host-log.js";
-import { contextOnboardingErrors } from "./context-onboarding-errors.js";
-import type { PrologueStructuredRequest } from "@molis-ai/molis-work-service-agent-host";
-import type { OnboardingMaterialKind, OnboardingTaker } from "./onboarding-takers.js";
 import { withObservationSource } from "@molis-ai/molis-work-service-observation";
+import { SESSIONS_ORGANIZE } from "./agent-definitions/system-prompts.js";
+import { sessionReviewModel, type TextModelPort } from "./configured-text-port.js";
+import { draftMaterials } from "./model-draft.js";
+import {
+  contextFailure, contextOnboardingErrors, diskFull, isStagedDigest, presentContextJourney, readStagedText,
+  removeJourneyStaging, secretDecision, stageContextUpload, stagedJourneyIds, withContextJourneys,
+  type ContextJourney, type ContextReference, type ScenePick, type SecretDecision,
+} from "./context-onboarding-store.js";
+import { codeRoot, contextFilePath, contextSources, sessionReadRefusal, type readContextSource } from "./context-onboarding-sources.js";
+import {
+  classifyContextModelFailure, commitHeldSecretDecision, deduplicateSelectedReferences,
+  mergeSourceIncrementally, prepareHeldSecretDecision, stageHeldSecretDecision,
+} from "./context-onboarding-documents.js";
+import {
+  adoptedReferences, bindSessionSelection, verifyAdoptedSessions, draftFromMaterials, draftPartition, handToTaker, importAdoptedMaterialsAndSummary, keepDrafts, readContextMaterials, verifySessionReview,
+  type SessionReadGuard,
+} from "./context-onboarding-adopt.js";
+import { editSessionReview, hasSessionSelection, selectSessionKeys, SESSION_PROPOSAL_SCHEMA, sessionReview } from "./context-onboarding-session-review.js";
+import { assertOnboardingWritable, completeMolisWorkOnboarding, type OnboardingMaterialKind, type OnboardingTaker } from "./onboarding.js";
+import { descriptionFromSummary, setProjectDescription } from "./project-arrival.js";
+import { webEntryDoor, webEntryProvider } from "./web-entry-actions.js";
+import type { PeriodicTasks } from "./periodic-tasks.js";
+import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 
 export interface ContextOnboardingPorts {
   withCatalog: LocalWebCatalogRunner;
   /** The person's actions in the new project; with `original_file`, for one import that comes with a file the Host staged. */
   actions?: (home: string, projectId: string, original_file?: HostOfferedOriginalFile) => Promise<BoundActionClient>;
   model?: (home: string) => Promise<TextModelPort>;
+  /**
+   * What the person says in a round's own conversation (118-2), sent to the Assistant as their own message. The conversation is made with the
+   * first one, in the space `project_id` names, and belongs to this arrangement from then on.
+   */
+  converse?: (home: string, said: { readonly arrangement: string; readonly project_id: string; readonly work_id?: string; readonly text: string; readonly request_id: string;
+    readonly beforeStart: () => Promise<void>; readonly assertBeforeStart: () => void }) => Promise<{ work_id: string; run_id?: string }>;
+  /**
+   * Where the person's own adoption of a scene landed (`blueprints.library.read`), as `projectId`'s space knows it, or as no project's when
+   * the scene made its own; null when it made or changed none.
+   */
+  adopted?: (home: string, adoptionId: string, projectId: string | null) => Promise<{ project_id: string; title: string } | null>;
+  /** The person's own folder actions in one space (`projects.directories.*`), whose access the permission service keeps. */
+  folders?: (home: string, projectId: string) => Promise<BoundActionClient>;
+  /** What a space the person has looks like now: what is open in it, its roles and what it is told. */
+  space?: (home: string, projectId: string) => Promise<NonNullable<ArrangementState["space"]>>;
   readSource?: typeof readContextSource;
   /**
    * The actions of an existing project's AI (not the person): the round reads the external sessions filed to that project through them,
@@ -78,33 +73,50 @@ export interface ContextOnboardingPorts {
   consent?: (home: string, projectId: string, enabled: readonly string[]) => Promise<void>;
 }
 
-// The local Host is the single writer. Persistent checkpoints survive restarts;
-// these maps prevent duplicate runs in the current process and cancel superseded organize passes (ONB-45, C8, C11).
-const running = new Map<string, Promise<void>>();
-const controllers = new Map<string, AbortController>();
+/**
+ * What this Host is doing for a round: reading its materials, or adopting it. The local Host is the single writer, and a round's record
+ * survives a restart; what was running does not, so a round left `reading` is read again from where it stopped. Only reading can be
+ * stopped (`stop`), and a stopped reading writes nothing more: every write of it asks its own signal first.
+ */
+interface RoundJob { readonly done: Promise<void>; readonly stop?: AbortController }
+const jobs = new Map<string, RoundJob>();
 const key = (home: string, id: string) => home + ":" + id;
-const STALE_EPOCH = Symbol("stale_epoch");
+function stopReading(home: string, id: string): boolean {
+  const k = key(home, id), job = jobs.get(k);
+  if (!job) return false;
+  job.stop?.abort();
+  jobs.delete(k);
+  return true;
+}
+/** Two reads of one session review are the same review: nobody chose again, reopened it or finished it in between. */
+export const sameSessionReview = (left: ContextJourney, right: ContextJourney) =>
+  left.phase === right.phase && left.session_revision === right.session_revision && JSON.stringify(left.session_keys) === JSON.stringify(right.session_keys);
 
 export function readContextJourney(home: string, id: string, expectedProject?: string | null): ContextJourney {
+  return presentContextJourney(loadContextJourney(home, id, expectedProject));
+}
+
+function loadContextJourney(home: string, id: string, expectedProject?: string | null): ContextJourney {
   const journey = withContextJourneys(home, store => store.get(id));
   if (expectedProject !== undefined && (journey.existing ? journey.project_id : null) !== expectedProject) {
-    throw new Error(uiText.text("workbench.context-onboarding.request-failed-try-again"));
+    throw contextOnboardingErrors.invalid("Journey project mismatch", { key: "common.error.invalid" });
   }
   if (journey.staging_removed && journey.phase !== "complete") {
     journey.requires_reselection = true;
-    journey.error = "这轮整理超过 30 天没有继续，暂存的文件已清理以腾出空间。原记录已保留，请重新选择资料开始一轮整理。";
+    journey.failure = { code: "actions.expired", text_key: "common.error.conflict" };
     return journey;
   }
   if (journey.oauth_status === "pending" && Date.now() > (journey.oauth_expires_at ?? Date.parse(journey.updated_at) + 10 * 60_000)) {
     journey.oauth_status = "failed";
     journey.auto_start = false;
-    journey.error = expiredMailOAuthMessage(home, journey);
+    journey.failure = { code: "actions.reauthorize", text_key: "common.error.connection-required" };
     withContextJourneys(home, store => store.save(journey));
   }
-  if (["reading", "adopting"].includes(journey.phase) && !running.has(key(home, id))) {
-    journey.phase = "failed";
-    journey.error = journey.adoption ? "项目保存已中断，确认的内容仍在。可以继续保存。" : "上次整理已中断，已读取的材料仍在。可以继续。";
-    withContextJourneys(home, store => store.save(journey));
+  if (!jobs.has(key(home, id))) {
+    const stopped = { code: "actions.stopped", text_key: "common.error.unavailable" }, reading = ["reading", "adopting"].includes(journey.phase), drafting = journey.drafts?.status === "pending";
+    if (reading) { journey.phase = "failed"; journey.failure = stopped; }
+    if (drafting) { journey.drafts!.status = "failed"; journey.drafts!.failure = stopped; }
+    if (reading || drafting) withContextJourneys(home, store => store.save(journey));
   }
   return journey;
 }
@@ -118,7 +130,7 @@ const IDLE_STAGING_MS = 30 * 24 * 60 * 60_000;
 export async function removeIdleJourneyStaging(home: string, now = Date.now()): Promise<number> {
   let removed = 0;
   for (const { id, modified_ms } of await stagedJourneyIds(home)) {
-    if (running.has(key(home, id))) continue;
+    if (jobs.has(key(home, id))) continue;
     const journey = withContextJourneys(home, store => { try { return store.find(id); } catch { return undefined; } });
     if (journey === undefined) continue; // not a round's id: not this store's directory to remove
     const idle = now - (journey ? Date.parse(journey.updated_at) : modified_ms) >= IDLE_STAGING_MS;
@@ -131,47 +143,115 @@ export async function removeIdleJourneyStaging(home: string, now = Date.now()): 
 /** The cleanup above, when the Host starts and every six hours. */
 export function registerOnboardingStagingCleanup(home: string, periodic: PeriodicTasks): void {
   const run = () => removeIdleJourneyStaging(home);
-  periodic.every({ id: "onboarding-staging-cleanup", title: "清理超过 30 天未继续的开始使用暂存", owner: "onboarding", intervalMs: 6 * 60 * 60_000, run,
+  periodic.every({ id: "onboarding-staging-cleanup", title: { key: "workbench.periodic-tasks.onboarding-staging-cleanup" }, owner: "onboarding", intervalMs: 6 * 60 * 60_000, run,
     onError: error => hostLog.warn("onboarding", "staging_cleanup_failed", error) });
   void run().catch(error => hostLog.warn("onboarding", "staging_cleanup_failed", error));
 }
 
-function keepPreviousSummary(journey: ContextJourney): void {
-  if (!journey.summary) return;
-  const { title, body, truncated } = journey.summary;
-  journey.stale_summary = { title, body, truncated, at: journey.updated_at, model: journey.model };
-  journey.summary = null;
+function selectingJourney(home: string, id: string): ContextJourney {
+  const journey = loadContextJourney(home, id);
+  if (journey.requires_reselection) throw contextOnboardingErrors.invalid("Staged files expired", { key: "common.error.invalid" });
+  if (journey.phase !== "selecting" || journey.adoption) throw contextOnboardingErrors.invalid("Cannot change the selection after processing started", { key: "common.error.invalid" });
+  return journey;
+}
+
+/** A selection made in the workbench is accepted only with a grant for the exact rows the person saw. */
+export async function selectAuthorizedContextSources(home: string, id: string, input: Record<string, unknown>, ports: Pick<ContextOnboardingPorts, "sessions" | "folders">,
+  signal: AbortSignal = new AbortController().signal, assertCurrent?: () => void): Promise<ContextJourney> {
+  if (!hasSessionSelection(input)) {
+    selectContextSources(home, id, input);
+    await linkChosenFolders(home, id, ports);
+    return readContextJourney(home, id);
+  }
+  const journey = selectingJourney(home, id), before = structuredClone(journey);
+  const selected = selectSessionKeys(journey, input);
+  const current = () => { signal.throwIfAborted(); assertCurrent?.(); };
+  journey.session_revision = await bindSessionSelection(home, journey, ports, selected, signal, current);
+  current();
+  const latest = selectingJourney(home, id);
+  if (!sameSessionReview(latest, before) || (!latest.session_keys && latest.sources.length)) {
+    throw new ActionError("actions.conflict", "Session selection superseded", { text_key: "workbench.sessions.organize-changed" });
+  }
+  return presentContextJourney(withContextJourneys(home, store => store.save(journey)));
+}
+
+/**
+ * A folder brought to a round whose project is not made yet counts as the person letting their personal space read it (user 2026-12-21):
+ * it stays until they take it back, and goes with the round into the project it makes (`passFolders`). `folders` are the ones this round
+ * linked, so a folder that was already there is neither taken away nor passed on. A folder that cannot be linked still says why as a source.
+ */
+async function linkChosenFolders(home: string, id: string, ports: Pick<ContextOnboardingPorts, "folders">): Promise<void> {
+  const journey = loadContextJourney(home, id);
+  const wanted = new Set(await Promise.all(journey.sources.flatMap(source => source.selected && source.path ? [realpath(source.path).catch(() => source.path!)] : [])));
+  if (journey.existing || !ports.folders || (!wanted.size && !journey.folders?.length)) return;
+  const client = await ports.folders(home, PERSONAL_SPACE_PROJECT_ID), mine = new Set(journey.folders);
+  const present = new Map((await client.invoke(projectDirectoryActions.get, {})).directories.map(folder => [folder.canonical_path, folder.workspace_id]));
+  for (const path of mine) if (!wanted.has(path)) {
+    const workspace_id = present.get(path);
+    if (workspace_id) await client.invoke(projectDirectoryActions.remove, { workspace_id });
+    mine.delete(path);
+  }
+  for (const path of wanted) if (!present.has(path)) {
+    try { await client.invoke(projectDirectoryActions.add, { workspace_path: path, access: "read" }); mine.add(path); }
+    catch (error) { hostLog.warn("onboarding", "folder_not_linked", error); }
+  }
+  withContextJourneys(home, store => { const now = store.get(id); now.folders = mine.size ? [...mine] : undefined; store.save(now); });
+}
+
+/** The folders this round linked to the personal space go to the project it made, still read-only unless the project already has them. */
+async function passFolders(home: string, journey: ContextJourney, ports: ContextOnboardingPorts): Promise<void> {
+  if (!journey.folders?.length || !ports.folders || journey.project_id === PERSONAL_SPACE_PROJECT_ID) return;
+  const from = await ports.folders(home, PERSONAL_SPACE_PROJECT_ID), to = await ports.folders(home, journey.project_id);
+  const listed = async (client: BoundActionClient) => new Map((await client.invoke(projectDirectoryActions.get, {})).directories.map(folder => [folder.canonical_path, folder.workspace_id]));
+  const [here, there] = [await listed(from), await listed(to)];
+  for (const path of journey.folders) {
+    if (!there.has(path)) await to.invoke(projectDirectoryActions.add, { workspace_path: path, access: "read" });
+    const workspace_id = here.get(path);
+    if (workspace_id) await from.invoke(projectDirectoryActions.remove, { workspace_id });
+  }
+  journey.folders = undefined;
+  withContextJourneys(home, store => store.save(journey));
+}
+
+/** The scene the page says was picked, with the answer as the person gave it: which option, or their own words. */
+function scenePick(value: unknown): ScenePick | undefined {
+  if (!isRecord(value) || typeof value.plugin_id !== "string") return undefined;
+  const { plugin_id, answer } = value;
+  if (answer === null) return { plugin_id, answer };
+  if (!isRecord(answer) || typeof answer.question !== "number") return { plugin_id };
+  const { question, indexes, other, value: words } = answer;
+  return { plugin_id, answer: { question, ...(Array.isArray(indexes) ? { indexes: indexes.filter(index => typeof index === "number") } : {}),
+    ...(typeof other === "string" ? { other } : {}), ...(typeof words === "string" ? { value: words } : {}) } };
 }
 
 export function selectContextSources(home: string, id: string, input: Record<string, unknown>): ContextJourney {
-  const journey = readContextJourney(home, id);
-  if (journey.requires_reselection) throw new Error(journey.error!);
-  if (journey.phase !== "selecting" || journey.adoption) throw new Error("整理已经开始；请返回清单调整范围");
+  const journey = selectingJourney(home, id);
+  if (journey.session_keys || hasSessionSelection(input)) {
+    throw contextOnboardingErrors.invalid("Session selections require authorization", { key: "workbench.sessions.organize-changed" });
+  }
   journey.sources = contextSources(input.sources).map(next => {
     const previous = journey.sources.find(s => s.kind === next.kind);
     return mergeSourceIncrementally(previous, next);
   });
-  journey.scope_delta = computeScopeDelta(home, journey);
-  if (journey.summary && journey.scope_delta && (journey.scope_delta.added_count > 0 || journey.scope_delta.removed_count > 0)) {
-    keepPreviousSummary(journey);
-  }
   journey.auto_start = input.auto_start === true;
   journey.previewed = input.previewed === true;
   // Which plugin drafts, when several declare it (contract-design §2.5); kept by its id and checked against the takers when the round runs.
   if (typeof input.drafts_taker === "string" && input.drafts_taker.length <= 200) journey.drafts_taker = input.drafts_taker;
+  journey.wish = typeof input.wish === "string" && input.wish.trim() ? input.wish : undefined;
+  journey.pick = scenePick(input.pick);
   if (journey.oauth_status === "pending" && !journey.sources.some(s => s.kind === "mail" && s.selected)) {
     journey.oauth_status = "cancelled";
     journey.auto_start = false;
   }
-  return withContextJourneys(home, store => store.save(journey));
+  return presentContextJourney(withContextJourneys(home, store => store.save(journey)));
 }
 
 /**
- * Records the person's explicit choice (`strip` | `raw` | `exclude`) for a held secret-like file (`C2`, `S-onboarding-secret-hold`).
- * Unapproved secret-like files never enter `references` or model synthesis; `"strip"` stages variable names without values; `"raw"`
- * approves only that exact `(kind, path, sha256)` digest. `guard` is the original call: it is asked again once every wait is over, right
- * before the first thing that changes (the pass that is running, then the journey), so a call cancelled or withdrawn meanwhile changes
- * neither (C-09).
+ * Records the person's explicit choice (`strip` | `exclude`) for a held secret-like file (`C2`, `S-onboarding-secret-hold`).
+ * Unapproved secret-like files never enter `references` or model synthesis; `"strip"` stages variable names without values and
+ * applies only to that exact `(kind, path, sha256)` digest; `"raw"` is always refused (3C #23). `guard` is the original call: it is asked
+ * again once every wait is over, right before the first thing that changes (the pass that is running, then the journey), so a call
+ * cancelled or withdrawn meanwhile changes neither (C-09).
  */
 export async function decideContextSecret(
   home: string,
@@ -182,45 +262,57 @@ export async function decideContextSecret(
 ): Promise<ContextJourney> {
   guard.assertCurrent();
   const { key: sKey, decision } = input;
-  if (!isStagedDigest(sKey)) throw new Error("密钥处理选项无效");
-  const snapshot = readContextJourney(home, id);
-  if (snapshot.requires_reselection) throw new Error(snapshot.error!);
-  if (snapshot.adoption || snapshot.phase === "complete") throw new Error("当前正在保存或已经采用，不能更改来源");
+  if (!isStagedDigest(sKey) || (decision !== "strip" && decision !== "exclude")) throw contextOnboardingErrors.invalid("Invalid secret handling choice", { key: "common.error.invalid" });
+  const snapshot = loadContextJourney(home, id);
+  if (snapshot.session_keys) throw contextOnboardingErrors.invalid("Select sessions without held credentials", { key: "workbench.sessions.organize-secret" });
+  if (snapshot.requires_reselection) throw contextOnboardingErrors.invalid("Staged files expired", { key: "common.error.invalid" });
+  if (snapshot.adoption || snapshot.phase === "complete") throw contextOnboardingErrors.invalid("Cannot change sources during or after adoption", { key: "common.error.invalid" });
   const { prepared } = await prepareHeldSecretDecision(home, snapshot, sKey, decision, guard.signal);
   await guard.beforeEffect();
   const staged = prepared ? await stageHeldSecretDecision(home, id, prepared, guard.assertCurrent) : undefined;
   guard.assertCurrent();
-  const k = key(home, id);
-  const wasRunning = running.has(k);
-  if (wasRunning) {
-    controllers.get(k)?.abort();
-    controllers.delete(k);
-    running.delete(k);
-  }
-  const journey = wasRunning ? withContextJourneys(home, store => store.get(id)) : readContextJourney(home, id);
+  const wasReading = stopReading(home, id);
+  const journey = wasReading ? withContextJourneys(home, store => store.get(id)) : loadContextJourney(home, id);
   if (journey.staging_removed && journey.phase !== "complete") {
     journey.requires_reselection = true;
-    journey.error = "这轮整理超过 30 天没有继续，暂存的文件已清理以腾出空间。原记录已保留，请重新选择资料开始一轮整理。";
+    journey.failure = { code: "actions.expired", text_key: "common.error.conflict" };
   }
-  if (journey.requires_reselection) throw new Error(journey.error!);
-  if (journey.adoption || journey.phase === "complete") throw new Error("当前正在保存或已经采用，不能更改来源");
-  journey.epoch = (journey.epoch ?? 0) + 1;
+  if (journey.requires_reselection) throw contextOnboardingErrors.invalid("Staged files expired", { key: "common.error.invalid" });
+  if (journey.adoption || journey.phase === "complete") throw contextOnboardingErrors.invalid("Cannot change sources during or after adoption", { key: "common.error.invalid" });
   commitHeldSecretDecision(journey, sKey, decision, staged);
-  const selected = journey.sources.filter(s => s.selected);
-  const remainingHeld = selected.some(s => (s.held_secrets?.length ?? 0) > 0 || (s.reading?.held_secrets?.length ?? 0) > 0);
-  const hasReadable = selected.some(s => (s.references?.length ?? 0) > 0 || !s.references);
-  const reorganize = wasRunning || (input.reorganize !== false && journey.phase !== "selecting" && (
-    decision === "strip" || decision === "raw" || (decision === "exclude" && journey.phase === "failed" && !remainingHeld && hasReadable)
-  ));
-  if (reorganize && journey.summary) {
-    keepPreviousSummary(journey);
-    journey.phase = "failed";
-  } else if (!reorganize && decision === "exclude" && journey.phase === "failed" && !remainingHeld && !hasReadable) {
-    journey.error = "已排除疑似密钥文件；当前没有其余可读材料，请返回调整来源或直接创建空白项目。";
-    journey.failure_kind = null;
-  }
+  if (!wasReading) deduplicateSelectedReferences(journey.sources.filter(source => source.selected));
   withContextJourneys(home, store => store.save(journey));
-  return reorganize ? startContextJourney(home, id, ports) : readContextJourney(home, id);
+  // A material read before the decision joins the round as it is; one decided while the round was being read is read with the rest.
+  return wasReading ? startContextJourney(home, id, ports) : readContextJourney(home, id);
+}
+
+/**
+ * The person's words in the round's conversation (118-2). Nothing is started for them before they speak: the first message makes the
+ * conversation, in the project the round is for, or in the personal space while its project is not made yet.
+ */
+export async function sayToArrangement(home: string, id: string, said: { text: string; request_id: string }, ports: ContextOnboardingPorts,
+  guard: { readonly beforeEffect: () => Promise<void>; readonly assertCurrent: () => void }): Promise<ContextJourney> {
+  const text = said.text.trim(), journey = loadContextJourney(home, id);
+  if (!text) throw contextOnboardingErrors.invalid("Empty message", { key: "common.error.invalid" });
+  if (!ports.converse) throw new ActionError("actions.service_unavailable", "No Assistant to talk to", { text_key: "common.error.unavailable" });
+  // Chosen materials are read first, so the conversation never starts without what the person brought.
+  if (journey.session_keys || journey.adoption || !["selecting", "arranging"].includes(journey.phase)
+    || (journey.phase === "selecting" && journey.sources.some(source => source.selected))) {
+    throw contextOnboardingErrors.invalid("This round is not open for a conversation", { key: "common.error.invalid" });
+  }
+  await guard.beforeEffect(); guard.assertCurrent();
+  const open = withContextJourneys(home, store => {
+    const now = store.get(id);
+    now.arrangement ??= { target: now.existing ? "project" : "new_project", proposal: null };
+    now.phase = "arranging"; now.failure = undefined; now.failure_kind = null;
+    // The person says it in their own words now, so the scene they had picked is no longer what the round is about.
+    delete now.pick;
+    return store.save(now);
+  });
+  const { work_id } = await ports.converse(home, { arrangement: id, project_id: draftPartition(open), ...(open.arrangement!.work_id ? { work_id: open.arrangement!.work_id } : {}),
+    text, request_id: said.request_id, beforeStart: guard.beforeEffect, assertBeforeStart: guard.assertCurrent });
+  withContextJourneys(home, store => { const now = store.get(id); if (now.arrangement) { now.arrangement.work_id = work_id; store.save(now); } });
+  return readContextJourney(home, id);
 }
 
 /**
@@ -229,316 +321,155 @@ export async function decideContextSecret(
  * `assertCurrent` is the original call, asked again once the whole file is here (C-09).
  */
 export async function stageContextFile(home: string, id: string, path: unknown, body: Readable | Buffer, assertCurrent?: () => void): Promise<{ path: string; staged: string; size_bytes: number }> {
-  const journey = readContextJourney(home, id);
-  if (journey.requires_reselection) throw new Error(journey.error!);
-  if (journey.phase !== "selecting" || journey.adoption) throw new Error("整理已经开始；请返回清单调整范围");
+  const journey = loadContextJourney(home, id);
+  if (journey.requires_reselection) throw contextOnboardingErrors.invalid("Staged files expired", { key: "common.error.invalid" });
+  if (journey.phase !== "selecting" || journey.adoption) throw contextOnboardingErrors.invalid("Cannot change the selection after processing started", { key: "common.error.invalid" });
   const name = contextFilePath(path);
   const staged = await stageContextUpload(home, id, body, assertCurrent).catch(error => {
-    throw diskFull(error) ? new Error("磁盘空间不足，这份文件没有存下。腾出空间后再上传。") : error;
+    throw diskFull(error) ? contextOnboardingErrors.invalid("Disk full while staging upload", { key: "common.error.invalid" }) : error;
   });
   return { path: name, staged: staged.sha256, size_bytes: staged.size_bytes };
 }
 /** The whole text read out of one of this round's materials (the cite dialog shows it); only a material of this journey. */
 export async function contextReferenceText(home: string, id: string, sha256: string): Promise<string> {
-  const journey = readContextJourney(home, id);
+  const journey = loadContextJourney(home, id);
+  // Workbench citations open the actual session through its owner, under today's scope. Never serve a staged copy as live history.
+  if (journey.session_keys) throw new ActionError("actions.forbidden", "Open the selected session through Sessions", { text_key: "common.error.forbidden" });
   const refs = [...journey.summary?.references ?? [], ...journey.sources.flatMap(s => [...(s.references ?? []), ...(s.reused_references ?? [])])];
   const ref = isStagedDigest(sha256) ? refs.find(r => r.text?.sha256 === sha256) : undefined;
-  if (!ref) throw new Error("找不到这份材料的正文");
+  if (!ref) throw contextOnboardingErrors.invalid("Material reference missing", { key: "common.error.invalid" });
   return readStagedText(home, id, ref.text);
 }
 
 /**
- * Returns a round to source selection (`ONB-40`, `ONB-45`, `C8`, `C11`):
- * - Refuses only when adoption is already accepted/saving or the project is complete.
- * - When `organize()` is actively running in `reading`, cancels the active pass and bumps `epoch` so any late response from the
- *   cancelled pass is discarded and never overwrites the new scope.
+ * Returns a round to source selection (`ONB-40`, `ONB-45`, `C8`, `C11`): refused once adoption was accepted. A reading under way stops
+ * there and what it had read stays for the next one.
  */
 export function reopenContextJourney(home: string, id: string): ContextJourney {
-  const existing = withContextJourneys(home, store => store.get(id));
-  if (existing.adoption || existing.phase === "complete") throw new Error("当前正在保存或已经采用，不能更改来源");
-  const k = key(home, id);
-  if (running.has(k)) {
-    controllers.get(k)?.abort();
-    controllers.delete(k);
-    running.delete(k);
-  }
-  const journey = readContextJourney(home, id);
-  if (journey.adoption || journey.phase === "complete") throw new Error("当前正在保存或已经采用，不能更改来源");
-  journey.epoch = (journey.epoch ?? 0) + 1;
+  const adopted = (journey: ContextJourney) => {
+    if (journey.adoption || journey.phase === "complete") throw contextOnboardingErrors.invalid("Cannot change sources during or after adoption", { key: "common.error.invalid" });
+  };
+  adopted(withContextJourneys(home, store => store.get(id)));
+  stopReading(home, id);
+  const journey = loadContextJourney(home, id);
+  adopted(journey);
   journey.phase = "selecting";
-  journey.error = null;
+  if (journey.session_keys) {
+    // Keep the selection for the picker. Only a fresh, explicit selection can start another read.
+    journey.sources = [];
+    journey.session_revision = undefined;
+    journey.summary = null;
+  }
+  journey.failure = undefined;
   journey.failure_kind = null;
   journey.auto_start = false;
-  return withContextJourneys(home, store => store.save(journey));
+  return presentContextJourney(withContextJourneys(home, store => store.save(journey)));
 }
 
+/** Reads what the person chose, in the background. An external-session round then prepares its review; any other goes on in its conversation. */
 export function startContextJourney(home: string, id: string, ports: ContextOnboardingPorts): ContextJourney {
   const k = key(home, id);
-  if (running.has(k)) return readContextJourney(home, id);
-  const journey = readContextJourney(home, id);
-  if (journey.requires_reselection) throw new Error(journey.error!);
-  if (journey.phase === "complete" || (journey.phase === "review" && journey.summary)) return journey;
-  if (journey.adoption) throw new Error("已确认项目内容，请继续保存项目");
-  if (!journey.sources.some(s => s.selected)) throw new Error("请选择至少一个来源，或创建空白项目");
-  const runEpoch = (journey.epoch ?? 0) + 1;
-  journey.epoch = runEpoch;
-  keepPreviousSummary(journey);
+  if (jobs.has(k)) return readContextJourney(home, id);
+  const journey = loadContextJourney(home, id);
+  if (journey.requires_reselection) throw contextOnboardingErrors.invalid("Staged files expired", { key: "common.error.invalid" });
+  if (journey.phase === "complete" || (journey.phase === "review" && journey.summary)) return presentContextJourney(journey);
+  if (journey.adoption) throw contextOnboardingErrors.invalid("Project adoption already confirmed", { key: "common.error.invalid" });
+  if (!journey.sources.some(s => s.selected)) throw contextOnboardingErrors.invalid("No source selected", { key: "common.error.invalid" });
   journey.phase = "reading";
-  journey.error = null;
+  journey.summary = null;
+  journey.failure = undefined;
   journey.failure_kind = null;
-  journey.late_ignored = null;
   journey.auto_start = false;
   journey.needs_model = false;
   withContextJourneys(home, store => store.save(journey));
-  const working = structuredClone(journey);
-  const controller = new AbortController();
-  controllers.set(k, controller);
-  const job = Promise.resolve()
-    .then(() => organize(home, working, runEpoch, controller.signal, ports))
-    .finally(() => {
-      if (running.get(k) === job) running.delete(k);
-      if (controllers.get(k) === controller) controllers.delete(k);
-    });
-  running.set(k, job);
-  return journey;
+  const working = structuredClone(journey), stop = new AbortController();
+  const job: RoundJob = { stop, done: Promise.resolve().then(() => readRound(home, working, stop.signal, ports)).finally(() => { if (jobs.get(k) === job) jobs.delete(k); }) };
+  jobs.set(k, job);
+  return presentContextJourney(journey);
 }
 
 export async function waitContextJourney(home: string, id: string): Promise<ContextJourney> {
-  await running.get(key(home, id)); return readContextJourney(home, id);
+  await jobs.get(key(home, id))?.done; return readContextJourney(home, id);
 }
 
-async function organize(home: string, journey: ContextJourney, runEpoch: number, signal: AbortSignal, ports: ContextOnboardingPorts): Promise<void> {
-  const isCurrent = () => {
-    const latest = withContextJourneys(home, store => store.find(journey.id));
-    return Boolean(latest && (latest.epoch ?? 0) === runEpoch);
-  };
-  const assertCurrent = () => { if (!isCurrent()) throw STALE_EPOCH; };
-  const save = () => {
-    assertCurrent();
-    return withContextJourneys(home, store => store.save(journey));
-  };
-  let reachedModel = false;
+async function readRound(home: string, journey: ContextJourney, signal: AbortSignal, ports: ContextOnboardingPorts): Promise<void> {
+  const assertCurrent = () => signal.throwIfAborted();
+  // The round's conversation may go on while more is read, and `arrangement` is its own: what it kept there is never written over.
+  const keep = () => withContextJourneys(home, store => {
+    const { arrangement } = store.get(journey.id);
+    if (arrangement) journey.arrangement = arrangement;
+    return store.save(journey);
+  });
+  const save = () => { assertCurrent(); return keep(); };
   const sessionSource = journey.existing ? journey.sources.find(source => source.selected && source.kind === "sessions") : undefined;
   try {
     const sessionGuard = await readContextMaterials(home, journey, sessionSource, signal, ports, save, assertCurrent);
-    const selectedSources = journey.sources.filter(s => s.selected);
-    journey.last_read_paths = readScopePathTags(home, selectedSources);
     if (sessionSource && !sessionGuard) {
       for (const ref of sessionSource.references ?? []) ref.used_in_summary = false;
-      if (sessionSource.error) journey.drafts = undefined;
+      if (sessionSource.failure) journey.drafts = undefined;
     }
+    const selectedSources = journey.sources.filter(s => s.selected);
     const unique = deduplicateSelectedReferences(selectedSources.filter(source => source !== sessionSource || sessionGuard));
     save();
-    if (!unique.length) {
-      // The sessions were the round's material and could not be read (the permit is off, say): the organizing does not run, and says why.
-      const refused = selectedSources.find(s => s.kind === "sessions" && s.error);
-      if (refused && journey.existing) throw new Error(refused.error);
-      if (selectedSources.some(s => s.held_secrets?.length)) {
-        throw new Error("检测到疑似密钥文件，默认未发送给模型；请先选择只发变量名、不发或原样发送。");
+    if (journey.session_keys) {
+      if (!unique.length) {
+        // The sessions were the round's material and could not be read (the permit is off, say): there is nothing to review, and it says why.
+        const refused = sessionSource?.failure;
+        if (refused) throw new ActionError(refused.code, "Session source refused", refused);
+        throw contextOnboardingErrors.invalid("No readable source text", { key: "common.error.invalid" });
       }
-      throw new Error("还没有读到正文，请检查来源范围后重试");
-    }
-    const ai = await onboardingTextModel(home, ports.model);
-    signal.throwIfAborted();
-    journey.model = ai.runtimeLabel ?? null; save();
-    if (!ai.completeText) { journey.needs_model = true; throw new Error(ai.unavailableReason ?? ONBOARDING_TEXT_MODEL_MISSING); }
-    reachedModel = true;
-    // Drafts come from the same materials, beside the overview; a failure there never stops the overview.
-    const drafts = draftFromMaterials(home, journey, unique, signal, ports, save, sessionGuard);
-    const { answer, truncated } = await summarizeContext(home, unique, ai, journey, signal, save, sessionGuard).finally(() => drafts);
-    await sessionGuard?.check();
-    signal.throwIfAborted();
-    if (!isCurrent()) throw STALE_EPOCH;
-    answer.validateResult();
-    // The Host checks the proposal schema. A paid reply outside it stays whole for the person to review (decision 70).
-    const proposal = answer.structured as OnboardingProposal | undefined;
-    const citedLabels = new Set(proposal?.cited);
-    for (const source of selectedSources) {
-      for (const ref of source.references ?? []) {
-        ref.used_in_summary = (source !== sessionSource || Boolean(sessionGuard)) && !ref.duplicate_of && citedLabels.has(ref.label);
+      await reviewSessions(home, journey, unique, signal, ports, save, sessionGuard);
+    } else {
+      // The materials are ready for the round's conversation, which reads them as it needs them. Nothing readable is no failure: the
+      // person can still say what they want, and each source keeps what it could not read.
+      journey.arrangement ??= { target: journey.existing ? "project" : "new_project", proposal: null };
+      journey.phase = "arranging";
+      save();
+      // The conversation is open from here on and writes the round too: drafting keeps its own field and nothing else.
+      const saveDrafts = () => { assertCurrent(); withContextJourneys(home, store => { const now = store.get(journey.id); now.drafts = journey.drafts; store.save(now); }); };
+      try { await draftFromMaterials(home, journey, unique, signal, ports, chosenTaker(ports, "drafts", journey.drafts_taker), saveDrafts, sessionGuard); }
+      catch (error) {
+        // To-dos that could not be drafted are said in the plan. The round itself is read, and its conversation may already be under way.
+        if (signal.aborted) return;
+        journey.drafts = { plugin_id: null, surface: null, key: "", batches: [], total: 0, error: null, timing: { ms: 0, calls: 0 }, ...journey.drafts, status: "failed", failure: contextFailure(error) };
+        saveDrafts();
       }
     }
-    journey.summary = { title: proposal?.title ?? "", body: proposal?.body ?? answer.value, truncated,
-      references: unique.map(ref => ({ ...ref, used_in_summary: citedLabels.has(ref.label) })) };
-    journey.stale_summary = null;
-    journey.scope_delta = null;
-    journey.failure_kind = null;
-    journey.phase = "review";
-    journey.error = null;
-    save();
   } catch (error) {
-    if (error === STALE_EPOCH || !isCurrent()) {
-      // Late response from a superseded scope/model pass is discarded and noted without touching the current round (ONB-45, C11).
-      if (reachedModel) {
-        withContextJourneys(home, store => {
-          const cur = store.find(journey.id);
-          if (cur && (cur.epoch ?? 0) !== runEpoch && cur.phase !== "complete") {
-            cur.late_ignored = { at: new Date().toISOString(), model: journey.model ?? null };
-            store.save(cur);
-          }
-        });
-      }
-      return;
-    }
     if (signal.aborted) return;
-    const sessionError = sessionSource && sessionReadRefusal(error);
+    const sessionError = sessionSource && sessionReadRefusal(error, !!journey.session_keys);
     if (sessionError) {
-      sessionSource.error = sessionError;
+      sessionSource.failure = sessionError;
       journey.drafts = undefined;
     }
-    // Whole characters, not UTF-16 units: unit 600 can fall inside a two-unit character. The first slice bounds what is spread.
     journey.phase = "failed";
     journey.failure_kind = classifyContextModelFailure(error, journey.needs_model === true);
-    journey.error = sessionError || (error instanceof Error ? [...error.message.slice(0, 1_200)].slice(0, 600).join("") : "整理失败，材料已保留");
-    withContextJourneys(home, store => {
-      const cur = store.find(journey.id);
-      if (cur && (cur.epoch ?? 0) === runEpoch) store.save(journey);
-    });
+    journey.failure = sessionError ?? contextFailure(error);
+    keep();
   }
 }
 
-interface OnboardingProposal { title: string; body: string; cited: string[] }
-const PROPOSAL_SCHEMA = {
-  type: "object",
-  properties: {
-    title: { type: "string" },
-    body: { type: "string", minLength: 1 },
-    cited: { type: "array", items: { type: "string" } },
-  },
-  required: ["title", "body", "cited"],
-  additionalProperties: false,
-} as const;
-
-type Evidence = { body: string; labels: string[]; title?: string; part?: number };
-const BATCH_LIMIT = 80_000;
-/** A round's notes are about a tenth of its input until measured. */
-const NOTE_SHRINK = 0.1;
-
-/** A model call, its time added to the phase's: the page divides the rest by the calls done to say how long it may take. */
-async function timedCall<T>(timing: CallTiming, call: () => Promise<T>): Promise<T> {
-  const started = Date.now();
-  const result = await call();
-  timing.ms += Date.now() - started; timing.calls++;
-  return result;
-}
-/** Calls still to come: the rest of this round, the rounds its notes will make (each about `shrink` of the one before), the final one. */
-function summaryCallsLeft(total: number, completed: number, shrink: number): number {
-  let left = total - completed + 1;
-  for (let next = Math.ceil(total * shrink); next > 1; next = Math.ceil(next * shrink)) left += next;
-  return left;
-}
-
-/** Every material's text, in parts of at most 12,000 characters, read from the journey's staging one material at a time. */
-async function* materialEvidence(home: string, id: string, references: ContextReference[]): AsyncGenerator<Evidence> {
-  for (const ref of references) {
-    const body = await readStagedText(home, id, ref.text);
-    let offset = 0, part = 1;
-    while (offset < body.length) {
-      const end = cutHead(body, Math.min(offset + 12_000, body.length)).length;
-      yield { labels: [ref.label], title: ref.title, part: part++, body: body.slice(offset, end) };
-      offset = end;
-    }
-  }
-}
-async function* noteEvidence(home: string, id: string, notes: { labels: string[]; key: string }[]): AsyncGenerator<Evidence> {
-  for (const note of notes) yield { labels: note.labels, body: (await readStagedNote(home, id, note.key))?.body ?? "" };
-}
-/**
- * Consecutive evidence in batches whose serialized size stays within one model call. A part that is larger on its own (a long title
- * or many labels around its text) is a batch by itself (SUP-11): the person never shortens a title for it.
- */
-async function* batchesOf(items: AsyncIterable<Evidence>): AsyncGenerator<Evidence[]> {
-  let batch: Evidence[] = [], size = 2;
-  for await (const item of items) {
-    const length = JSON.stringify(item).length + 1;
-    if (batch.length && size + length > BATCH_LIMIT) { yield batch; batch = []; size = 2; }
-    batch.push(item); size += length;
-  }
-  if (batch.length) yield batch;
-}
-
-/**
- * The summary, built in rounds of batches however much there is (no limits, 2026-10-22): the texts are read from staging as the
- * batches need them, each batch's note is staged under the batch's digest, and the checkpoint keeps only the round and counts.
- * A round that is one batch is the final proposal. Batches stay within one call's budget, except a single part larger on its own,
- * which goes alone (SUP-11).
- */
-async function summarizeContext(
-  home: string,
-  references: ContextReference[],
-  ai: TextModelPort,
-  journey: ContextJourney,
-  signal: AbortSignal,
-  save: () => unknown,
-  sessionGuard?: SessionReadGuard,
-): Promise<{ answer: OnboardingModelAnswer; truncated: boolean }> {
-  const cacheKey = JSON.stringify([journey.model, references.map(r => [r.source_id, r.version, r.label]), ...(sessionGuard ? [sessionGuard.revision] : [])]);
-  if (journey.synthesis?.key !== cacheKey || !Array.isArray(journey.synthesis.notes)) journey.synthesis = { key: cacheKey, stage: 1, completed: 0, total: 0, notes: [], batches: { done: 0, all: 0 }, timing: { ms: 0, calls: 0 } };
-  const checkpoint = journey.synthesis;
-  // Every call of the summary, done and to come: the rounds before this one, this one, and the estimated rest. Counted again on
-  // every pass (notes staged by an earlier pass count as done without a call), so a restart never counts a batch twice.
-  let before = 0, shrink = NOTE_SHRINK, notesTruncated = false;
-  const count = () => { checkpoint.batches = { done: before + checkpoint.completed, all: before + checkpoint.completed + summaryCallsLeft(checkpoint.total, checkpoint.completed, shrink) }; };
-  // Registered instructions (editable in “Prompt 与 Character”), then this batch's materials, fenced under the fixed notice (S-13).
-  const wrap = ({ prompt_id }: OwnedPrompt, data: unknown): PromptCall => ({ prompt_id, data: fencedMaterials(data, "MATERIALS_" + randomUUID()) });
-  // Only the round's own cancellation travels as the signal. The text model's clock (`onboardingTextModel`) ends only the wait for an
-  // answer; an answer that came back is kept however late (decision 70).
-  const complete = async (instruction: OwnedPrompt, data: unknown, structured?: PrologueStructuredRequest) => {
-    await sessionGuard?.check();
-    return ai.completeText!(wrap(instruction, data), { signal, ...(structured ? { structured } : {}), ...(sessionGuard ? { beforeDispatch: sessionGuard.check } : {}) });
-  };
-  let evidence = () => materialEvidence(home, journey.id, references), stage = 1;
-  for (;;) {
-    signal.throwIfAborted();
-    let total = 0;
-    for await (const _ of batchesOf(evidence())) total++;
-    if (total <= 1) break;
-    checkpoint.stage = stage++; checkpoint.completed = 0; checkpoint.total = total; count(); save();
-    const notes: { labels: string[]; key: string; shrank: boolean }[] = [];
-    let inSize = 0, outSize = 0;
-    for await (const batch of batchesOf(evidence())) {
-      signal.throwIfAborted();
-      const bKey = createHash("sha256").update(cacheKey + JSON.stringify(batch)).digest("hex");
-      const labels = [...new Set(batch.flatMap(item => item.labels))];
-      // A note asked for again (`redo`) is used only once it is written anew; until then the earlier one stays staged.
-      let note = checkpoint.redo?.includes(bKey) ? null : await readStagedNote(home, journey.id, bKey);
-      if (note === null) {
-        const answer = await timedCall(checkpoint.timing, () => complete(ONBOARDING_NOTES, batch));
-        signal.throwIfAborted();
-        // The note is kept as the model wrote it, whatever its shape (decision 70): the final proposal reads it as material.
-        note = { body: answer.value, truncated: answer.kept === "truncated" };
-        await stageNote(home, journey.id, bKey, note, async () => {
-          await sessionGuard?.check();
-          signal.throwIfAborted();
-          answer.validateResult();
-        });
-        signal.throwIfAborted();
-        if (!checkpoint.notes.includes(bKey)) checkpoint.notes.push(bKey);
-        if (checkpoint.redo) checkpoint.redo = checkpoint.redo.filter(k => k !== bKey);
-      }
-      notesTruncated ||= note.truncated;
-      const batchIn = JSON.stringify(batch).length, noteOut = JSON.stringify({ labels, body: note.body }).length;
-      notes.push({ labels, key: bKey, shrank: noteOut < batchIn }); inSize += batchIn; outSize += noteOut;
-      checkpoint.completed++; shrink = Math.min(0.5, Math.max(0.02, outSize / inSize)); count(); save();
-    }
-    before += total;
-    if (outSize >= inSize) {
-      // The round did not get shorter, so another one would not end. Every note stays staged as the model wrote it (decision 70: paid
-      // for); a retry, the person's choice, asks again only for the batches whose notes were no shorter than what they read.
-      checkpoint.redo = notes.filter(note => !note.shrank).map(note => note.key); checkpoint.completed = 0; save();
-      throw contextOnboardingErrors.notes_not_shorter("模型未能归纳长材料：这一轮的笔记没有比原文短。写好的笔记都已保留；重试只重新整理没变短的几批，也可以更换模型。");
-    }
-    evidence = () => noteEvidence(home, journey.id, notes);
-  }
-  const final: Evidence[] = [];
-  for await (const item of evidence()) final.push(item);
+/** The decisions and next steps of the chosen conversations, in one call that has every one of them whole: a long one is read as it is needed. */
+async function reviewSessions(home: string, journey: ContextJourney, references: ContextReference[], signal: AbortSignal, ports: ContextOnboardingPorts,
+  save: () => unknown, sessionGuard: SessionReadGuard | undefined): Promise<void> {
+  const ai = await sessionReviewModel(home, ports.model);
   signal.throwIfAborted();
-  checkpoint.stage = stage; checkpoint.completed = 0; checkpoint.total = 1; checkpoint.batches = { done: before, all: before + 1 }; save();
-  const result = await timedCall(checkpoint.timing, () => complete(ONBOARDING_PROPOSAL, final, { name: "onboarding_proposal", schema: PROPOSAL_SCHEMA }));
-  signal.throwIfAborted();
+  journey.model = ai.runtimeLabel ?? null; save();
+  if (!ai.completeText) { journey.needs_model = true; throw new ActionError("actions.model_required", "No text model for the session review", { text_key: "common.error.model-required" }); }
+  const { materials, deliver } = draftMaterials(), sessions: { label: string; title: string; text: ReturnType<typeof deliver> }[] = [];
+  for (const ref of references) sessions.push({ label: ref.label, title: ref.title, text: deliver(await readStagedText(home, journey.id, ref.text), `[${ref.label}] ${ref.title}`) });
   await sessionGuard?.check();
-  checkpoint.completed = 1; checkpoint.batches = { done: before + 1, all: before + 1 }; save();
-  return { answer: result, truncated: notesTruncated || result.kept === "truncated" };
+  const answer = await ai.completeText({ prompt_id: SESSIONS_ORGANIZE.prompt_id, data: fencedMaterials(sessions, "MATERIALS_" + randomUUID()) }, {
+    signal, structured: { name: "sessions_organize", schema: SESSION_PROPOSAL_SCHEMA }, ...(materials.length ? { text_materials: materials } : {}),
+    ...(sessionGuard ? { beforeDispatch: sessionGuard.check } : {}) });
+  const review = await sessionReview(home, journey.id, references, answer, answer.kept === "truncated");
+  await sessionGuard?.check();
+  signal.throwIfAborted();
+  answer.validateResult();
+  const cited = new Set(review.items!.map(item => item.label));
+  journey.summary = { ...review, references: references.map(ref => ({ ...ref, used_in_summary: cited.has(ref.label) })) };
+  journey.phase = "review";
+  save();
 }
 
 /**
@@ -550,101 +481,29 @@ export function chosenTaker<K extends OnboardingMaterialKind>(ports: Pick<Contex
   return takers.length === 1 ? takers[0] : takers.find(one => one.plugin_id === chosen);
 }
 
-/**
- * Every material for the drafts taker, which takes 50 materials a call and reads ONBOARDING_DRAFT_PART_CHARS characters of each:
- * long ones in parts of that size, so all of the text is read, 50 a batch.
- */
-async function* draftBatches(home: string, id: string, references: ContextReference[]): AsyncGenerator<{ title: string; text: string }[]> {
-  const batchSize = 50;
-  let batch: { title: string; text: string }[] = [];
-  for (const ref of references) {
-    const parts = textParts(await readStagedText(home, id, ref.text), ONBOARDING_DRAFT_PART_CHARS, "characters");
-    for (const [index, text] of parts.entries()) {
-      if (!text.trim()) continue;
-      batch.push({ title: partTitle(ref.title, index + 1, parts.length, 200), text });
-      if (batch.length === batchSize) { yield batch; batch = []; }
-    }
-  }
-  if (batch.length) yield batch;
-}
-/**
- * Drafts from every material, beside the overview (user 2026-10-22: no 50-material cap), by the `drafts` taker: one call per batch,
- * each kept as it lands (the platform-shaped batch, as the page shows it), so a retry goes on after the last one; the batches' drafts are
- * one list to confirm. A failure never stops the overview; with no plugin that drafts, the round goes on without drafts.
- */
-async function draftFromMaterials(
-  home: string,
-  journey: ContextJourney,
-  references: ContextReference[],
-  signal: AbortSignal,
-  ports: ContextOnboardingPorts,
-  save: () => unknown,
-  sessionGuard?: SessionReadGuard,
-): Promise<void> {
-  if (!ports.take) return;
-  // Batches belong to the materials they came from; after the person chose again, the drafts start over.
-  const bKey = createHash("sha256").update(JSON.stringify(references.map(r => [r.source_id, r.version]))).digest("hex").slice(0, 16);
-  // Drafts are made by a taker the drafting partition has (batch 108): the platform adds no plugin there on its own (V6), so a personal
-  // space without Todo drafts nothing.
-  const chosen = chosenTaker(ports, "drafts", journey.drafts_taker);
-  const present = chosen && await ports.withCatalog({ homeDirectory: home }, catalog => catalog.listProjectPlugins(draftPartition(journey)).some(id => id === chosen.plugin_id));
-  const taker = present ? chosen : undefined;
-  if (journey.drafts?.key === bKey && journey.drafts.status === "ready" && journey.drafts.plugin_id === (taker?.plugin_id ?? null)) return;
-  let total = 0;
-  for await (const _ of draftBatches(home, journey.id, references)) total++;
-  const same = journey.drafts?.key === bKey && journey.drafts.plugin_id === taker?.plugin_id;
-  if (!taker) { journey.drafts = { plugin_id: null, surface: null, status: "none", key: bKey, batches: [], total, error: null, timing: { ms: 0, calls: 0 } }; save(); return; }
-  const drafts: NonNullable<ContextJourney["drafts"]> = journey.drafts = { plugin_id: taker.plugin_id, surface: taker.surface, status: "pending", key: bKey,
-    batches: same ? journey.drafts!.batches : [], total, error: null, timing: same ? journey.drafts!.timing : { ms: 0, calls: 0 } }; save();
-  try {
-    const completed = drafts.batches.length;
-    if (total > completed) {
-      let index = 0;
-      for await (const materials of draftBatches(home, journey.id, references)) {
-        signal.throwIfAborted();
-        if (++index <= completed) continue;
-        // Caller cancellation ends drafting; no arbitrary wall-clock cap kills a healthy batch (Decision 70, D-30).
-        const client = await ports.take(home, draftPartition(journey), taker.take, signal);
-        // The journey id and the batch number make a retried pass return the same drafts instead of drafting twice.
-        const { batch } = await timedCall(drafts.timing, () => client.invoke(
-          taker.take,
-          { origin: "onboarding",
-            title: total > 1 ? uiText.text("workbench.context-onboarding-service.todos-found-while-getting-started-batch-k-n", { k: index, n: total }) : uiText.text("workbench.context-onboarding-service.todos-found-while-getting-started"),
-            request_id: `onboarding:${journey.id}:${bKey}:${index}`, materials },
-          sessionGuard ? { beforeEffect: sessionGuard.check } : undefined,
-        ));
-        await sessionGuard?.check();
-        const live = existingPartitionPluginHost(home)?.platform(taker.plugin_id, draftPartition(journey))?.installRecords.list()
-          .find(item => item.plugin_id === taker.plugin_id && item.state !== "uninstalled");
-        if (live) {
-          drafts.install_id = live.install_id;
-          drafts.installation_generation = live.installation_generation;
-          drafts.manifest_digest = live.manifest_digest;
-        }
-        drafts.batches.push({ batch_id: batch.batch_id, snapshot: batch }); save();
-      }
-    }
-    drafts.status = "ready";
-  } catch (error) {
-    if (error === STALE_EPOCH || signal.aborted) return;
-    // Whole characters, not UTF-16 units: unit 300 can fall inside a two-unit character. The first slice bounds what is spread.
-    drafts.status = "failed"; drafts.error = error instanceof Error ? [...error.message.slice(0, 600)].slice(0, 300).join("") : "待办草稿没整理成";
-  }
-  save();
-}
-
 export async function adoptContextJourney(home: string, id: string, input: Record<string, unknown>, ports: ContextOnboardingPorts): Promise<ContextJourney> {
-  if (running.has(key(home, id))) { await running.get(key(home, id)); return readContextJourney(home, id); }
-  const journey = readContextJourney(home, id);
-  if (journey.requires_reselection) throw new Error(journey.error!);
-  if (journey.phase === "complete") return journey;
-  if (!journey.adoption && input.blank !== true && !(journey.phase === "review" && journey.summary)
-    && !(input.materials_only === true && journey.phase === "failed" && journey.sources.some(s => s.selected && s.references?.length))) throw new Error("请先完成整理");
-  const title = journey.adoption?.title ?? (typeof input.title === "string" ? input.title.trim() : "");
-  const body = journey.adoption?.body ?? (input.blank === true ? "" : typeof input.body === "string" ? input.body.trim() : journey.summary?.body ?? "");
-  if (!title) throw new Error("请输入项目名称");
+  const under = jobs.get(key(home, id));
+  if (under && !under.stop) { await under.done; return readContextJourney(home, id); }
+  const journey = loadContextJourney(home, id);
+  if (journey.requires_reselection) throw contextOnboardingErrors.invalid("Staged files expired", { key: "common.error.invalid" });
+  if (journey.phase === "complete") return presentContextJourney(journey);
+  // Adopting ends the drafting that may still go on beside the conversation; what it drafted so far stays.
+  // A ready-made scene needs no conversation: with nothing to read, it is adopted from the first step.
+  const open = journey.phase === "arranging" || (journey.phase === "selecting" && !journey.sources.some(source => source.selected));
+  const arranged = typeof input.adoption_id === "string" && open && !journey.adoption ? input.adoption_id : undefined;
+  if (!journey.adoption && input.blank !== true && !arranged && !(journey.phase === "review" && journey.summary)) throw contextOnboardingErrors.invalid("Onboarding round is not ready for adoption", { key: "common.error.invalid" });
+  if (journey.session_keys && !journey.adoption) {
+    editSessionReview(journey, input, true);
+    input = { title: journey.summary!.title, body: journey.summary!.body, documents_taker: journey.documents_taker };
+  }
+  // The scene the person adopted already made or changed the space (`blueprints.adoption.apply`); the round brings its materials there.
+  const landed = arranged ? await ports.adopted?.(home, arranged, typeof input.space === "string" ? input.space : journey.existing ? journey.project_id : null) : undefined;
+  if (arranged && (!landed || (journey.existing && landed.project_id !== journey.project_id))) throw contextOnboardingErrors.invalid("The adopted scene is not this round's", { key: "common.error.invalid" });
+  const title = journey.adoption?.title ?? landed?.title ?? (typeof input.title === "string" ? input.title.trim() : "");
+  const body = journey.adoption?.body ?? (input.blank === true || landed ? journey.arrangement?.proposal?.understanding ?? "" : typeof input.body === "string" ? input.body.trim() : journey.summary?.body ?? "");
+  if (!title) throw contextOnboardingErrors.invalid("Project name is required", { key: "common.error.invalid" });
   // A round for an existing project only adds what it read: no blank start, and no folder handed on as a new project's.
-  if (journey.existing && !journey.adoption && (input.blank === true || typeof input.take === "string")) throw new Error("给已有项目补的材料只能采用整理结果");
+  if (journey.existing && !journey.adoption && (input.blank === true || typeof input.take === "string")) throw contextOnboardingErrors.invalid("Existing project requires the organized result", { key: "common.error.invalid" });
   // The round ends by writing down that onboarding is done. A record this build may not replace refuses here, before the accepted text is
   // kept or anything is made: the person stays where they were, with no project left behind (upgrade-chain-design §2.6).
   assertOnboardingWritable(home);
@@ -654,7 +513,14 @@ export async function adoptContextJourney(home: string, id: string, input: Recor
   // no choice, nothing is made and the person is told before the project exists.
   const chosen = journey.adoption?.documents ? undefined : chosenTaker(ports, "documents", typeof input.documents_taker === "string" ? input.documents_taker : undefined);
   const documents = journey.adoption?.documents ?? (chosen && { plugin_id: chosen.plugin_id });
-  if (!documents) throw new Error((ports.takers?.("documents").length ?? 0) > 1 ? "请先选择用哪个插件保存文档" : "没有能保存文档的插件，项目没有建；装上一个能保存文档的插件后再继续");
+  if (journey.session_keys && !journey.adoption && journey.documents_taker && chosen?.plugin_id !== journey.documents_taker) {
+    throw contextOnboardingErrors.invalid("Document plugin selection changed", { key: "common.error.invalid" });
+  }
+  // Whether the sessions may still be used decides what there is to bring; the person's review of chosen sessions is checked as it is written.
+  if (!journey.session_keys && input.blank !== true) await verifyAdoptedSessions(home, journey, ports);
+  // A round that read nothing keeps no documents, so it needs no plugin for them.
+  const keepsDocuments = !!journey.summary || (input.blank !== true && adoptedReferences(journey).length > 0);
+  if (!documents && keepsDocuments) throw contextOnboardingErrors.invalid((ports.takers?.("documents").length ?? 0) > 1 ? "Document plugin selection required" : "No document plugin available", { key: "common.error.invalid" });
   // Only drafts this round made can be kept, however many batches there were.
   const kept = Array.isArray(input.keep) ? input.keep.filter((value): value is string => typeof value === "string") : [];
   const drafted = new Set(journey.drafts?.batches.flatMap(batch => batch.snapshot?.candidates.map(candidate => candidate.candidate_id) ?? []) ?? []);
@@ -663,29 +529,30 @@ export async function adoptContextJourney(home: string, id: string, input: Recor
   // round read it, never a path from the request (ONB-44, batch12-design §7.3).
   const wanted = typeof input.take === "string" && input.blank !== true ? input.take : null;
   const taker = wanted ? ports.takers?.("code_root").find(one => one.plugin_id === wanted) : undefined, root = wanted ? codeRoot(journey) : null;
-  if (wanted && !journey.adoption && !(taker && root)) throw new Error("这个文件夹不能这样交出去：只有你自己选的、顶层有项目文件的文件夹，交给声明了能接手的插件");
-  journey.adoption ??= { title, body, blank: input.blank === true, keep, ...(taker && root ? { take: { plugin_id: taker.plugin_id, surface: taker.surface, code_root: root } } : {}) };
-  journey.adoption.documents ??= documents;
-  journey.phase = "adopting"; journey.error = null;
+  if (wanted && !journey.adoption && !(taker && root)) throw contextOnboardingErrors.invalid("Folder does not qualify for handoff", { key: "common.error.invalid" });
+  stopReading(home, id);
+  if (landed) journey.project_id = landed.project_id;
+  journey.adoption ??= { title, body, blank: input.blank === true, keep, ...(arranged ? { scene: arranged } : {}), ...(taker && root ? { take: { plugin_id: taker.plugin_id, surface: taker.surface, code_root: root } } : {}) };
+  if (documents && keepsDocuments) journey.adoption.documents ??= documents;
+  journey.phase = "adopting"; journey.failure = undefined;
   withContextJourneys(home, store => store.save(journey));
   // The person brings their own materials in (design §3「用户导入」): everything this adoption records, the actions it calls included, is an
   // import, kept apart from work done in the project later. The scope ends with the adoption.
   const job = withObservationSource("imported", () => Promise.resolve().then(async () => {
     try {
+      const guard = await verifyAdoptedSessions(home, journey, ports);
       // A round for an existing project makes no project and leaves its folders and description as they are; the summary still goes to
       // the documents taker this round uses, as a new project's does, so it is added when the project does not have it (adding it twice
       // changes nothing).
-      if (journey.existing) await ports.withCatalog({ homeDirectory: home }, catalog => {
-        catalog.addProjectPlugin({ project_id: journey.project_id, plugin_id: journey.adoption!.documents!.plugin_id, actor_id: LOCAL_PERSON_ACTOR_ID });
-      });
-      else await ports.withCatalog({ homeDirectory: home }, async catalog => {
-        await catalog.createProject({ display_name: journey.adoption!.title, actor_id: LOCAL_PERSON_ACTOR_ID, project_id: journey.project_id });
-        catalog.addProjectPlugin({ project_id: journey.project_id, plugin_id: journey.adoption!.documents!.plugin_id, actor_id: LOCAL_PERSON_ACTOR_ID });
-        // The drafts the person kept go to the plugin that drafted them, in the new project.
-        const drafter = journey.drafts?.plugin_id;
-        if (journey.adoption!.keep?.length && drafter) catalog.addProjectPlugin({ project_id: journey.project_id, plugin_id: drafter, actor_id: LOCAL_PERSON_ACTOR_ID });
+      const adoption = journey.adoption!, made = !journey.existing;
+      const plugins = [...new Set([adoption.documents?.plugin_id, ...(made && adoption.keep?.length ? [journey.drafts?.plugin_id] : [])])].filter((id): id is string => !!id);
+      await ports.withCatalog({ homeDirectory: home }, async catalog => {
+        // A scene made its own project; only an empty start makes one here.
+        if (made && !adoption.scene) await catalog.createProject({ display_name: adoption.title, actor_id: LOCAL_PERSON_ACTOR_ID, project_id: journey.project_id });
+        for (const plugin_id of plugins) catalog.addProjectPlugin({ project_id: journey.project_id, plugin_id, actor_id: LOCAL_PERSON_ACTOR_ID });
+        if (!made) return;
         // Artifact imports use the platform service in every project.
-        const take = journey.adoption!.take;
+        const take = adoption.take;
         if (take) {
           catalog.addProjectPlugin({ project_id: journey.project_id, plugin_id: take.plugin_id, actor_id: LOCAL_PERSON_ACTOR_ID });
           // The person's code folder becomes the project's default directory: their choice, kept by Projects and written here, not by the
@@ -697,40 +564,137 @@ export async function adoptContextJourney(home: string, id: string, input: Recor
           }
         }
       });
+      // An empty start takes nothing the person brought: a folder they had opened to the personal space stays there.
+      if (!adoption.blank) await passFolders(home, journey, ports);
       // The chooser introduces the new project in the words the person accepted (a blank start has none). Safe to repeat.
-      if (!journey.adoption!.blank && !journey.existing) setProjectDescription(home, journey.project_id, descriptionFromSummary(journey.adoption!.body));
-      if (!ports.actions) throw new Error("当前环境没有提供动作服务，已确认内容仍保留");
+      if (adoption.body && made && journey.project_id !== PERSONAL_SPACE_PROJECT_ID) setProjectDescription(home, journey.project_id, descriptionFromSummary(adoption.body));
+      if (!ports.actions) throw new ActionError("actions.service_unavailable", "Adoption requires the action service", { text_key: "common.error.unavailable" });
       const client = await ports.actions(home, journey.project_id);
-      const adoption = journey.adoption!, drafter = adoption.keep?.length && !journey.existing ? journey.drafts?.plugin_id : undefined;
       const actions = Object.assign(client, { forOriginal: (path: string) => ports.actions!(home, journey.project_id, { path, install_id: ARTIFACTS_PLUGIN_ID }) });
-      const documentsTaker = ports.takers?.("documents").find(one => one.plugin_id === journey.adoption!.documents!.plugin_id);
-      if (!documentsTaker || !ports.take) throw new Error("保存文档的插件现在不可用，已确认内容仍保留；稍后可以继续保存");
+      const documentsTaker = adoption.documents && ports.takers?.("documents").find(one => one.plugin_id === adoption.documents!.plugin_id);
+      if (adoption.documents && (!documentsTaker || !ports.take)) throw new ActionError("actions.plugin_unavailable", "Document plugin unavailable during adoption", { text_key: "common.error.unavailable", recovery: "retry_save" });
       // The person's press is recorded as their agreement only once every check above passed, so a round that stops here leaves no allow.
-      await ports.consent?.(home, journey.project_id, [adoption.documents!.plugin_id, ...(drafter ? [drafter] : []),
-        ...(adoption.take && !journey.existing ? [adoption.take.plugin_id] : [])]);
-      const keeper = await ports.take(home, journey.project_id, documentsTaker.take);
-      const handed = await importAdoptedMaterialsAndSummary({ home, id, journey, actions, documents: { client: keeper, action: documentsTaker.take } });
-      await keepDrafts(home, journey, ports);
-      await handToTaker(home, journey, handed, ports);
+      await guard?.check();
+      const agreed = [...plugins, ...(adoption.take && made ? [adoption.take.plugin_id] : [])];
+      if (agreed.length) await ports.consent?.(home, journey.project_id, agreed);
+      const handed = documentsTaker ? await importAdoptedMaterialsAndSummary({ home, id, journey, actions,
+        documents: { client: await ports.take!(home, journey.project_id, documentsTaker.take), action: documentsTaker.take }, beforeEffect: guard?.check }) : [];
+      if (journey.session_keys) {
+        const refs = journey.summary!.references;
+        journey.session_keys = refs.map(ref => ref.session_key!);
+        journey.sources = [{ kind: "sessions", selected: true, references: refs }];
+        journey.session_revision = undefined;
+      } else {
+        await keepDrafts(home, journey, ports);
+        await handToTaker(home, journey, handed, ports);
+      }
       if (!journey.existing) completeMolisWorkOnboarding(home, journey.project_id);
-      journey.phase = "complete"; journey.error = null;
+      journey.phase = "complete"; journey.failure = undefined;
+      withContextJourneys(home, store => store.save(journey));
       // The project now holds the materials; what the round staged goes. The project is made either way: a staging that cannot be
       // removed now is only space, and must not turn a finished project back into a failure.
       await removeJourneyStaging(home, id).catch(error => hostLog.warn("onboarding", "staging_not_removed", error));
     } catch (error) {
       journey.phase = "failed";
-      journey.error = diskFull(error) ? "磁盘空间不足，项目没有保存完；确认的内容仍在。腾出空间后可以继续保存。" : error instanceof Error ? error.message : "项目保存未完成，请重试";
+      journey.failure = diskFull(error) ? { code: "onboarding.context.disk_full", text_key: "common.error.unavailable" }
+        : (journey.session_keys ? sessionReadRefusal(error, true) : undefined) ?? contextFailure(error);
+      withContextJourneys(home, store => store.save(journey));
     }
-    withContextJourneys(home, store => store.save(journey));
-  })).finally(() => running.delete(key(home, id)));
-  running.set(key(home, id), job); await job;
+  })).finally(() => jobs.delete(key(home, id)));
+  jobs.set(key(home, id), { done: job }); await job;
   return readContextJourney(home, id);
 }
 
 export function updateContextDraft(home: string, id: string, input: Record<string, unknown>): ContextJourney {
-  const journey = readContextJourney(home, id);
-  if (journey.phase !== "review" || !journey.summary || journey.adoption) throw new Error("这份摘要暂时不能修改");
-  if (typeof input.title !== "string" || typeof input.body !== "string") throw new Error("摘要内容无效");
-  journey.summary.title = input.title; journey.summary.body = input.body;
-  return withContextJourneys(home, store => store.save(journey));
+  const journey = loadContextJourney(home, id);
+  if (journey.phase !== "review" || !journey.summary || journey.adoption) throw contextOnboardingErrors.invalid("Summary is not editable", { key: "common.error.invalid" });
+  if (typeof input.title !== "string" || typeof input.body !== "string") throw contextOnboardingErrors.invalid("Invalid summary fields", { key: "common.error.invalid" });
+  editSessionReview(journey, input, false);
+  return presentContextJourney(withContextJourneys(home, store => store.save(journey)));
 }
+
+/** What the onboarding page's route hands its actions for one request: the Home, the journey's ports and, for a file, the request body itself. */
+export interface ContextOnboardingEntry {
+  readonly home: string;
+  readonly ports: ContextOnboardingPorts;
+  /** One chosen file streams from the request into staging as before (no size limit, user 2026-10-22); never an action input. */
+  readonly body?: Readable;
+}
+
+export const contextOnboardingDoor = webEntryDoor<ContextOnboardingEntry>("onboarding:context");
+
+const journeySchema = { type: "string", minLength: 1, maxLength: 200, pattern: "^[a-z0-9-]+$" } as const;
+// A body's fields and the messages about them stay the journey's own checks (selectContextSources, updateContextDraft, adoptContextJourney).
+const bodySchema = { type: "object", additionalProperties: true } as const;
+const actionScope = "home";
+
+/** The call a handler runs for is still the one it began with; asked after a wait, right before a write. */
+const assertCallerCurrent = (caller: ActionExecutionContext) => {
+  if (caller.signal?.aborted) throw new ActionError("actions.cancelled", "Onboarding request cancelled", { text_key: "common.error.cancelled" });
+  requireSynchronous(caller.assert_authority_current?.());
+};
+
+export const contextOnboardingActions = {
+  create: contextOnboardingDoor.define({ capability_id: "onboarding.context.create", scope: actionScope, effect: "local_write",
+    title: "开始一轮整理", description: "首次引导：建一轮整理旅程，之后选来源；带上已有项目时，这一轮给那个项目补材料（如外部会话）。",
+    input_schema: { type: "object", properties: { id: { type: "string", maxLength: 200 }, project_id: { type: "string", minLength: 1, maxLength: 200 } } } },
+  async (entry, input, caller) => {
+    // The project is one the person has: read from the catalog, never made here (batch 35 item 1).
+    if (input.project_id) await entry.ports.withCatalog({ homeDirectory: entry.home }, catalog => catalog.getProject(input.project_id!));
+    assertCallerCurrent(caller);
+    return presentContextJourney(withContextJourneys(entry.home, store => store.create(input.id ?? "", input.project_id)));
+  }),
+  stageFile: contextOnboardingDoor.define({ capability_id: "onboarding.context.stage_file", scope: actionScope, effect: "local_write",
+    title: "暂存一份原文件", description: "首次引导：把本人选的一份文件按内容摘要存进这一轮的暂存，供选择引用。",
+    input_schema: { type: "object", properties: { journey: journeySchema, path: { type: ["string", "null"], maxLength: 4096 } }, required: ["journey", "path"] } },
+  async (entry, input, caller) => {
+    if (!entry.body) throw new ActionError("actions.input_invalid", "Upload request contains no file", { text_key: "workbench.context-onboarding.error.choose-files" });
+    return stageContextFile(entry.home, input.journey, input.path, entry.body, () => assertCallerCurrent(caller));
+  }),
+  select: contextOnboardingDoor.define({ capability_id: "onboarding.context.select", scope: actionScope, effect: "local_write",
+    title: "保存整理来源", description: "首次引导：保存这一轮的来源范围与预览。",
+    input_schema: { type: "object", properties: { journey: journeySchema, body: bodySchema }, required: ["journey", "body"] } },
+  (entry, input, caller) => selectAuthorizedContextSources(entry.home, input.journey, { ...input.body }, entry.ports, caller.signal, () => assertCallerCurrent(caller))),
+  start: contextOnboardingDoor.define({ capability_id: "onboarding.context.start", scope: actionScope, effect: "local_write", metered: true,
+    title: "开始整理", description: "首次引导：进入读取阶段并在后台整理这一轮的来源。",
+    input_schema: { type: "object", properties: { journey: journeySchema }, required: ["journey"] } },
+  // The round the start wrote, as it was then: the background job goes on with the same object (and may fail it at once), while the
+  // answer is read only after the action returns.
+  (entry, input) => structuredClone(startContextJourney(entry.home, input.journey, entry.ports))),
+  say: contextOnboardingDoor.define({ capability_id: "onboarding.context.say", scope: actionScope, effect: "local_write", metered: true,
+    title: "跟助理说想怎么摆", description: "整理会话：把本人说的话原样发给这一轮的助理；第一句话开出这一轮的对话。",
+    input_schema: { type: "object", properties: { journey: journeySchema, body: { type: "object", properties: { text: { type: "string", minLength: 1 }, request_id: { type: "string", minLength: 1 } }, required: ["text", "request_id"] } }, required: ["journey", "body"] } },
+  async (entry, input, caller) => sayToArrangement(entry.home, input.journey, input.body, entry.ports, { beforeEffect: () => caller.beforeEffect(), assertCurrent: () => assertCallerCurrent(caller) })),
+  reopen: contextOnboardingDoor.define({ capability_id: "onboarding.context.reopen", scope: actionScope, effect: "local_write",
+    title: "回到选择来源", description: "首次引导：这一轮回到选择阶段。",
+    input_schema: { type: "object", properties: { journey: journeySchema }, required: ["journey"] } },
+  (entry, input) => reopenContextJourney(entry.home, input.journey)),
+  draft: contextOnboardingDoor.define({ capability_id: "onboarding.context.draft", scope: actionScope, effect: "local_write",
+    title: "保存整理草稿", description: "首次引导：保存本人改过的摘要标题与正文。", draft: true,
+    input_schema: { type: "object", properties: { journey: journeySchema, body: bodySchema }, required: ["journey", "body"] } },
+  async (entry, input, caller) => {
+    const round = withContextJourneys(entry.home, store => store.get(input.journey));
+    if (round.session_keys) {
+      await verifySessionReview(entry.home, round, entry.ports, caller.signal, () => assertCallerCurrent(caller));
+      assertCallerCurrent(caller);
+      if (!sameSessionReview(withContextJourneys(entry.home, store => store.get(input.journey)), round)) {
+        throw new ActionError("actions.conflict", "Session review superseded", { text_key: "workbench.sessions.organize-changed" });
+      }
+    }
+    return updateContextDraft(entry.home, input.journey, { ...input.body });
+  }),
+  adopt: contextOnboardingDoor.define({ capability_id: "onboarding.context.adopt", scope: actionScope, effect: "local_write",
+    title: "采用整理结果", description: "首次引导：固定确认的内容，建项目，把材料和摘要交给保存文档的插件、选中的草稿交给起草它们的插件，并存进成果库。",
+    input_schema: { type: "object", properties: { journey: journeySchema, body: bodySchema }, required: ["journey", "body"] } },
+  (entry, input) => adoptContextJourney(entry.home, input.journey, { ...input.body }, entry.ports)),
+  secret: contextOnboardingDoor.define({ capability_id: "onboarding.context.secret", scope: actionScope, effect: "local_write",
+    title: "决定疑似密钥材料的发送方式", description: "首次引导：对默认拦截的疑似密钥材料选择只发变量名、原样发送或不发。",
+    input_schema: { type: "object", properties: { journey: journeySchema, body: secretDecision }, required: ["journey", "body"] } },
+  async (entry, input, caller) => structuredClone(await decideContextSecret(entry.home, input.journey, input.body, entry.ports, {
+    signal: caller.signal,
+    beforeEffect: () => caller.beforeEffect(),
+    assertCurrent: () => assertCallerCurrent(caller),
+  }))),
+};
+
+export const contextOnboardingProvider = () => webEntryProvider("system.onboarding", "首次引导", Object.values(contextOnboardingActions), { owner: "workbench", key: "workbench.provider.onboarding" });

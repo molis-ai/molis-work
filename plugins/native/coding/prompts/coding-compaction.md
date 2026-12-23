@@ -1,1 +1,1 @@
-For coding, retain exact paths, versions, current changes, verification results, causes of failures, open issues and the evidence needed for the next step. From repetitive logs or lists of cases retain the rule, scope and evidence of exceptions.
+Identify the affected files and interfaces. Tie each check to the command, revision and changes it covered, flagging results made stale by later edits. Keep the evidence that isolated a failure's root cause and point to any remaining reproduction or verification step.

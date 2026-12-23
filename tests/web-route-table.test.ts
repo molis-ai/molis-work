@@ -1,3 +1,4 @@
+import { pageText } from "./fixtures/page-text.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -14,12 +15,12 @@ import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fix
 // specs/archive/repository-anti-corruption W5-07: handleMolisWorkWebRequest became an ordered route table. What the table must keep is which
 // handler answers each address, in the same order, and what falls through to the 404s. This asks the public web server (the same
 // local control guard in front) a fixed list of requests and pins what comes back: status, content type, redirect, and the JSON
-// error code and message or the top-level keys, or an HTML page's title. The snapshot was written on main before the refactor
+// error code and words (or their dictionary key), the top-level keys, or an HTML page's title. The snapshot was written on main before the refactor
 // (MOLIS_WORK_UPDATE_ROUTE_SNAPSHOT=1) and the refactor passes it unchanged.
 
 const SNAPSHOT = fileURLToPath(new URL("./fixtures/web-route-table.snapshot.json", import.meta.url));
 
-type Probe = { method: "GET" | "POST"; path: string; body?: unknown; html?: boolean; bare?: boolean };
+type Probe = { method: "GET" | "POST"; path: string; body?: unknown; html?: boolean; bare?: boolean; refusalOwner?: string };
 
 /** Addresses outside any project: before the request is resolved, then the Home's own pages and APIs. */
 const HOME_PROBES: Probe[] = [
@@ -103,9 +104,10 @@ const PROJECT_PROBES: Probe[] = [
   { method: "GET", path: "/api/search/status" },
   { method: "POST", path: "/api/search/query", body: {} },
   { method: "POST", path: "/api/placement/describe", body: {} },
+  { method: "POST", path: "/api/publishing/preview", body: { subjects: [] } },
   { method: "GET", path: "/api/contextual/surfaces" },
   { method: "GET", path: "/api/functions" },
-  { method: "GET", path: "/api/functions/settings" },
+  { method: "GET", path: "/api/functions/namesakes" },
   // The same unified-input and capability-pack routes inside a project, and the project's plugin management overview.
   { method: "POST", path: "/api/composer/sources", body: { layer: "ai" } },
   { method: "POST", path: "/api/composer/pick", body: {} },
@@ -118,7 +120,7 @@ const PROJECT_PROBES: Probe[] = [
   // Pages' positive path is its Runtime route (W5-01-PAGES-02); the short routes above are only the removed aliases.
   { method: "GET", path: "/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages" },
   { method: "POST", path: "/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/import/preview", body: {} },
-  { method: "GET", path: "/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/no-such" },
+  { method: "GET", path: "/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/no-such", refusalOwner: "pages" },
   { method: "GET", path: "/api/dataset" },
   { method: "GET", path: "/api/dataset/no-such" },
   // Dataset's positive path is its Runtime route; the short route above is only the removed alias.
@@ -129,7 +131,7 @@ const PROJECT_PROBES: Probe[] = [
   { method: "GET", path: "/api/plugins/9be7b865-e8f0-45b5-9a69-56d79237ad94/connections" },
   { method: "GET", path: "/api/ppt" },
   { method: "GET", path: "/api/plugins/a1be8c16-c50b-45ea-9235-3bc9a4df9e89/ppt" },
-  { method: "GET", path: "/api/plugins/a1be8c16-c50b-45ea-9235-3bc9a4df9e89/ppt/no-such" },
+  { method: "GET", path: "/api/plugins/a1be8c16-c50b-45ea-9235-3bc9a4df9e89/ppt/no-such", refusalOwner: "ppt" },
   { method: "GET", path: "/api/jelly" },
   { method: "GET", path: "/api/plugins/180d8725-84a4-4575-b313-1b2bc156db5b/" },
   { method: "GET", path: "/api/plugins/e09bb1cc-e709-492a-a1f8-b27ed89514c8/items" },
@@ -147,12 +149,11 @@ const PROJECT_PROBES: Probe[] = [
   { method: "GET", path: "/api/attention" },
   { method: "GET", path: "/api/workflows" },
   { method: "GET", path: "/api/plugins/738c293f-f4f6-4752-9526-2580d65c2ae4/workflows" },
-  { method: "GET", path: "/api/plugins/738c293f-f4f6-4752-9526-2580d65c2ae4/workflows/no-such" },
+  { method: "GET", path: "/api/plugins/738c293f-f4f6-4752-9526-2580d65c2ae4/workflows/no-such", refusalOwner: "workflows" },
   { method: "GET", path: "/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/entries" },
   { method: "GET", path: `/api/stage/${builtinPluginUuid("inbox")}` },
   { method: "GET", path: "/api/home/dock-judgment" },
   { method: "GET", path: "/api/home/actions/choices" },
-  { method: "GET", path: "/api/plugins/4bf2ba62-9fbf-4992-afb8-a439d8224336/list" },
   { method: "GET", path: "/api/feed" },
   // Feed's positive paths are its Runtime route and the shell's stage (FI-7); the short route above is only the removed edge.
   { method: "GET", path: "/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/snapshot" },
@@ -182,7 +183,7 @@ const PROJECT_PROBES: Probe[] = [
 ];
 
 /** What decides which handler answered, with the parts that change per run (ids, the temporary Home) replaced. */
-async function fingerprint(response: Response, scrub: (text: string) => string): Promise<Record<string, unknown>> {
+async function fingerprint(response: Response, scrub: (text: string) => string, refusalOwner?: string): Promise<Record<string, unknown>> {
   const type = response.headers.get("content-type") ?? "";
   const location = response.headers.get("location");
   const out: Record<string, unknown> = { status: response.status, type: type.split(";")[0] ?? "" };
@@ -194,7 +195,17 @@ async function fingerprint(response: Response, scrub: (text: string) => string):
     if (body && typeof body === "object" && !Array.isArray(body)) {
       const record = body as Record<string, unknown>;
       if (typeof record.code === "string") out.code = record.code;
-      if (typeof record.error === "string") out.error = scrub(record.error);
+      if (typeof record.error === "string") {
+        if (refusalOwner && typeof record.text_key === "string") {
+          assert.equal(record.error, pageText("zh", refusalOwner)(record.text_key));
+          out.text_key = record.text_key;
+        } else if (typeof record.text_key === "string" && !record.text_args) {
+          // A plugin's own key (its prefix is not the platform's) reads with that plugin's words.
+          const owner = /^(workbench|common)\./u.test(record.text_key) ? undefined : record.text_key.split(".")[0];
+          assert.equal(record.error, owner ? pageText("zh", owner)(record.text_key) : pageText("zh")(record.text_key));
+          out.text_key = record.text_key;
+        } else out.error = scrub(record.error);
+      }
       else out.keys = Object.keys(record).sort();
     } else out.json = Array.isArray(body) ? "array" : typeof body;
   } else if (type.includes("html")) {
@@ -249,7 +260,7 @@ test("W5-07: every address reaches the same handler, in the same order, and the 
     const response = await fetch(`${origin}${prefix}${probe.path}`, { method: probe.method, headers, redirect: "manual",
       ...(probe.body !== undefined ? { body: JSON.stringify(probe.body) } : {}) });
     const key = `${probe.method} ${prefix ? "<project>" : ""}${probe.path}${probe.html ? " (page)" : ""}${probe.bare ? " (no token)" : ""}`;
-    return [key, await fingerprint(response, scrub)] as const;
+    return [key, await fingerprint(response, scrub, probe.refusalOwner)] as const;
   };
   const seen: Array<readonly [string, Record<string, unknown>]> = [];
   for (const probe of HOME_PROBES) seen.push(await ask(probe, ""));
@@ -275,10 +286,10 @@ test("W5-07: every address reaches the same handler, in the same order, and the 
 });
 
 test("RAC-2561 decision 77 retired panel, Goals terminal and object work-terminal routes are gone", () => {
-  const routes = JSON.parse(readFileSync(SNAPSHOT, "utf8")) as Record<string, { status: number; error?: string }>;
+  const routes = JSON.parse(readFileSync(SNAPSHOT, "utf8")) as Record<string, { status: number; code?: string; text_key?: string }>;
   const gone = ["GET <project>/api/panels", "GET <project>/api/panels/no-such-panel", "GET <project>/api/goals/no-such-goal/panels",
     "POST <project>/api/goals/no-such-goal/panels", "POST <project>/api/panels/no-such-panel/reopen",
     "GET <project>/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/no-such-goal/terminals",
     "GET <project>/api/work-terminals/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goal/no-such-goal"];
-  for (const key of gone) assert.deepEqual([key, routes[key]?.status, routes[key]?.error], [key, 404, "页面或接口不存在"]);
+  for (const key of gone) assert.deepEqual([key, routes[key]?.status, routes[key]?.code, routes[key]?.text_key], [key, 404, "actions.missing", "workbench.project-platform-routes.page-api-not-found"]);
 });

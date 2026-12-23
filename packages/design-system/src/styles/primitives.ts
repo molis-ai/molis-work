@@ -1,14 +1,13 @@
 /** Shared mw-* control language. Loaded with the visual foundation. */
-import { CONTAINED_FOCUS } from "./buttons.js";
-import { ON_DEMAND_HELP_SHELL_STYLES } from "./on-demand-help.js";
+import { CONTAINED_FOCUS, PRIMITIVE_PLUGIN_DIR } from "./controls.js";
 import {
   PRIMITIVE_PLUGIN_CALENDAR,
   PRIMITIVE_PLUGIN_CONTROLS,
   PRIMITIVE_PLUGIN_CORE_HEAD,
   PRIMITIVE_PLUGIN_CORE_MID,
   PRIMITIVE_PLUGIN_DIALOG,
+  ON_DEMAND_HELP_SHELL_STYLES,
   PRIMITIVE_PLUGIN_DIALOG_FORM,
-  PRIMITIVE_PLUGIN_DIR,
   PRIMITIVE_PLUGIN_FIELDS_EXTRA,
   PRIMITIVE_PLUGIN_KBD,
   PRIMITIVE_PLUGIN_LAYOUT,
@@ -27,12 +26,27 @@ const PRIMITIVE_SHELL_EXTRAS = `
   ${ON_DEMAND_HELP_SHELL_STYLES}
   .mw-menu--context { min-width: 220px; }
   .mw-card--tile { border: 0; background: transparent; box-shadow: none; overflow: visible; width: auto; display: block; }
-  /* The settings' return bar and a page's resume prompt (specs/draft-and-return §9): an alert with its answers under it, at any width. */
-  .mw-return-bar > strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .mw-return-bar__actions, .mw-resume-prompt__actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  /* The settings return and the choice to stay are separate targets in one capsule. */
+  .mw-return-bar { position: relative; display: inline-flex; width: fit-content; min-width: 0; border-radius: 99px; }
+  .mw-return-bar__paper { position: absolute; inset: 0; border-radius: inherit; background: var(--paper); box-shadow: inset 0 0 0 1px var(--control-border), var(--lift-1); transform-origin: left center; pointer-events: none; }
+  .mw-return-bar__actions { position: relative; display: flex; flex: none; width: max-content; }
+  .mw-return-bar__actions > .mw-btn {
+    flex: none; gap: 7px; min-width: 0; max-width: 160px; min-height: 40px; padding: 0 11px 0 14px;
+    border: 0; border-radius: 22px 0 0 22px; background: none; box-shadow: none; color: var(--ink); font-size: 13px; font-weight: var(--weight-control);
+    > svg { width: 16px; height: 16px; }
+    > [data-slot=button-label] { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+    &:hover { background: var(--nav-hover); color: var(--ink); }
+    &:focus-visible { outline: var(--focus-stroke); outline-offset: -3px; }
+    &[data-return-bar-stay] { width: 36px; padding: 0 2px 0 0; border-radius: 0 22px 22px 0; color: var(--muted); }
+    &[data-return-bar-stay]::before { content: ""; position: absolute; left: 0; width: 1px; height: 14px; background: var(--control-border); }
+    &[hidden] { display: none; }
+  }
+  .mw-return-bar[data-return-bar-state=gone] [data-return-bar-back] { border-radius: 22px; padding-inline: 14px; }
+  @media (max-width: 600px), (pointer: coarse) {
+    .mw-return-bar__actions > .mw-btn { min-width: 44px; min-height: 44px; }
+  }
+  .mw-resume-prompt__actions { display: flex; flex-wrap: wrap; gap: 8px; }
   .mw-resume-prompt { display: grid; gap: 8px; animation: craft-rise var(--dur-arrive) var(--ease-quint) both; @media (prefers-reduced-motion: reduce) { animation: none; } }
-  .mw-return-bar__actions { padding-top: 4px; }
-  .mw-return-bar[data-return-bar-state=gone] svg { display: none; }
   /* The Skills one round used (specs/prologue-strategies/skill.md §10): a line above the reply, each Skill a bounded button; it wraps, never cuts a name. */
   .mw-skill-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); > span { white-space: nowrap; } .mw-btn { max-width: 100%; } }
   /* Its 「依据」 panel, the shell's: why the Skill was used, then what to do about it — this round, and from now on. */
@@ -68,6 +82,7 @@ const PRIMITIVE_SHELL_EXTRAS = `
     width: 22px; height: 22px; margin: 0; padding: 0; border: 0; border-radius: 999px;
     background: transparent; color: var(--muted); cursor: help;
   }
+  @media (pointer: coarse) { .mw-hint__trigger { width: 44px; height: 44px; } }
   .mw-hint__trigger:hover { color: var(--ink); background: var(--nav-hover); }
   .mw-hint__trigger:focus-visible { ${CONTAINED_FOCUS}; color: var(--ink); }
   .mw-hint__trigger svg { width: 14px; height: 14px; }

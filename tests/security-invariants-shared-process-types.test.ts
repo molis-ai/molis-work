@@ -9,6 +9,7 @@ import type { PluginDefinition, PluginHostServices } from "@molis-ai/molis-work-
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { DEMO_PROJECT_ID, LocalProjectDatabase, createPluginPlatform, openProjectVersionStores, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { pluginActions } from "./fixtures/plugin-actions.js";
+import { keepLibraryVersion } from "./fixtures/library-versions.js";
 
 // BL-375 (98-1) & S-82 (User 2026-12-08 ruling, Decision 70): several plugins may declare and record the same process item type or 成果 type
 // under their own plugin_uuid. Each version carries the producer the platform recorded, and S-81 still refuses any plugin writing a type its own Manifest does not declare.
@@ -51,7 +52,7 @@ function project(t: TestContext) {
     try { await platform.closeCoordination(); for (const instance of platform.runtime.list()) if (instance.state === "running") await platform.runtime.stop(instance.install_id); }
     finally { store.close(); rmSync(home, { recursive: true, force: true }); }
   });
-  return { platform, versions, supervisor: platform.supervisor,
+  return { home, platform, versions, supervisor: platform.supervisor,
     install: (definition: PluginDefinition) => platform.runtime.install({ definition, deployment: "local", grants: ["artifact:read", "artifact:write"] }) };
 }
 
@@ -138,13 +139,14 @@ test("BL375-06 S-82 two distinct plugins declaring the same 成果 type both ins
     const both = (id: string) => plugin(id, { records: [EXCERPT], pins: [NOTE] }, started);
     await p.supervisor.start([entry(both(first)), entry(both(second)), entry(plugin(READER, { reads: [EXCERPT] }, started))]);
     assert.deepEqual([first, second, READER].map(id => p.supervisor.state(id)?.status), ["running", "running", "running"]);
-    const pin = (id: string, artifact_id: string) => p.versions.artifacts.commands.registerVersion({
+    // A 成果 is a reference to the body the 成果库 keeps in the project's Home (batch 111-3b).
+    const pin = (id: string, artifact_id: string) => keepLibraryVersion(p.home, p.versions.artifacts, {
       project_id: DEMO_PROJECT_ID, actor_id: ACTOR, artifact_id, version: 1, artifact_type_id: NOTE, schema_version: 1,
-      producer: { plugin_id: id, binding_signature: id }, content: { kind: "inline", payload: { title: artifact_id } },
+      producer: { plugin_id: id, binding_signature: id }, payload: { title: artifact_id },
       origin: { kind: "pinned", subject: { kind: "note", id: artifact_id }, revision: "1" }, title: artifact_id, media_type: "application/json",
     });
-    assert.equal(pin(first, "note-first").artifact.producer_plugin_id, first);
-    assert.equal(pin(second, "note-second").artifact.producer_plugin_id, second);
-    assert.throws(() => pin(READER, "note-undeclared"), { code: "artifacts.artifact.type_undeclared" }, "a plugin that did not declare the 成果 type is still refused (S-81)");
+    assert.equal((await pin(first, "note-first")).artifact.producer_plugin_id, first);
+    assert.equal((await pin(second, "note-second")).artifact.producer_plugin_id, second);
+    await assert.rejects(pin(READER, "note-undeclared"), { code: "artifacts.artifact.type_undeclared" }, "a plugin that did not declare the 成果 type is still refused (S-81)");
   }
 });

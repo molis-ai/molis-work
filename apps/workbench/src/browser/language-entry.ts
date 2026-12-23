@@ -1,26 +1,149 @@
-import type { UiLanguageCatalog, UiLanguageTag, UiLocalePack, UiRequest } from "@molis-ai/molis-work-contracts/platform/ui";
-import { preferredUiLanguage, t } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { InlinePageText } from "../language-resource.js";
-import { installLanguageText } from "./language-text.js";
-import { surfaceTextState } from "./surface-text.js";
-import { installLanguageAssets } from "./language-asset.js";
-import { nativeLanguagePublisher } from "./native-language.js";
-import { pageConfirm, pagePrompt } from "./page-dialog.js";
+import { LOOPBACK_BIND_HOST } from "@molis-ai/molis-work-contracts/platform/loopback";
+import type { UiFrameLanguage, UiLanguageCatalog, UiLanguageTag, UiLocalePack, UiRequest } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { SurfaceHomeText } from "@molis-ai/molis-work-design-system";
 import { watchTypedInputs } from "@molis-ai/molis-work-design-system/unsaved-inputs";
-import { confirmUnsavedLeave } from "./unsaved-leave.js";
-import { RELOAD_IN_PLACE_KEY } from "../reload-in-place.js";
+import { parseLocalePack, parseUiLanguageCatalog, preferredUiLanguage, t, WORKBENCH_TEXT_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { RELOAD_IN_PLACE_KEY, workbenchLanguageAssetTag } from "../language-asset.js";
+import type { InlinePageText } from "../language-resource.js";
+import type {} from "./account-transition.js";
+import { installLanguageText } from "./appearance-view.js";
+import { confirmUnsavedLeave, pageConfirm, pagePrompt } from "./page-dialog.js";
 import type {} from "./plugin-frame/types.js";
 
 type Preference = UiLanguageTag | "system";
 interface EntryLanguage { preference: Preference; tag: UiLanguageTag; source: string }
 interface Request { preference: Preference; tag: UiLanguageTag; save: boolean }
 type LanguageAsset = { readonly catalog: UiLanguageCatalog; readonly pack: UiLocalePack };
+/** Native trays only use the language's tag and display attributes; no locale-dependent formatting goes over IPC. */
+export type NativeDocumentLanguage = Omit<UiFrameLanguage, "intl">;
 
 declare global {
   var molisWorkRequest: UiRequest;
   var molisWorkPageConfirm: typeof pageConfirm;
   var molisWorkPagePrompt: typeof pagePrompt;
   var molisWorkInstallSettingsText: ((root: HTMLElement, page: Document) => void) | undefined;
+  var molisWorkLanguageAsset: ((asset: LanguageAsset) => void) | undefined;
+  var molisWorkLanguageCatalog: (() => UiLanguageCatalog) | undefined;
+  var molisWorkPublishNativeLanguage: ((document: number) => void) | undefined;
+  /** The protected home's word grants (surface-composition §14.6); the language entry keeps their packs with the realm's own. */
+  var molisWorkSurfaceText: {
+    install(route: string, text: readonly SurfaceHomeText[], signal: AbortSignal): Promise<void>;
+    /** The home released these grants (left, replaced or refused): their words are no longer read. */
+    release(refs: readonly string[]): void;
+  } | undefined;
+}
+
+const assetOf = (page: ParentNode) => page.querySelector<HTMLScriptElement>("script[data-ui-language-resource]")?.getAttribute("src") ?? undefined;
+const scriptSource = () => document.currentScript?.getAttribute("src") ?? "";
+
+/** Installs the language this document was rendered in, from the one resource script the Host selected for it. */
+export function installLanguageAssets(install: (asset: LanguageAsset) => void): void {
+  if (globalThis.molisWorkLanguageAsset) return;
+  let installed = false;
+  globalThis.molisWorkLanguageAsset = data => {
+    const source = scriptSource(), tag = workbenchLanguageAssetTag(source);
+    if (installed || assetOf(document) !== source || !tag || !data?.pack || !data.catalog) return;
+    const checked = parseUiLanguageCatalog(JSON.stringify(data.catalog), source);
+    const pack = parseLocalePack(JSON.stringify(data.pack), { owner: WORKBENCH_TEXT_OWNER, file: source });
+    if (!checked.ok || !pack.ok || pack.value.locale !== tag || !checked.value.languages.some(row => row.tag === tag)) return;
+    installed = true;
+    install({ catalog: checked.value, pack: pack.value });
+  };
+}
+
+interface SurfaceTextAnswer { readonly texts?: readonly { ref: string; owner: string; packs: readonly UiLocalePack[] }[] }
+
+/** One language's words for these grants, each from its own source; one owner's sources that disagree on a key are refused, never mixed. */
+export async function readSurfaceText(request: UiRequest, route: string, locale: string, text: readonly SurfaceHomeText[], signal: AbortSignal) {
+  const parameters = new URLSearchParams({ locale });
+  for (const item of text) parameters.append("surface_text", item.ref);
+  const answer = await request<SurfaceTextAnswer>(route + "?" + parameters, { control: true, signal });
+  const packs = new Map<string, UiLocalePack>();
+  for (const item of text) {
+    const found = answer.texts?.filter(row => row.ref === item.ref) ?? [];
+    if (found.length !== 1 || found[0]!.owner !== item.owner || found[0]!.packs.some(pack => pack.owner !== item.owner)) throw new Error(t.text("workbench.language.window-failed"));
+    for (const pack of found[0]!.packs) {
+      const id = pack.owner + "/" + pack.locale, prior = packs.get(id);
+      if (prior && Object.entries(pack.messages).some(([key, value]) => Object.hasOwn(prior.messages, key) && prior.messages[key] !== value)) {
+        throw new Error(t.text("workbench.language.window-failed"));
+      }
+      packs.set(id, prior ? { ...prior, messages: { ...prior.messages, ...pack.messages } } : pack);
+    }
+  }
+  return [...packs.values()];
+}
+
+/** What the language entry holds of the home's words: the grants and the packs read for them in the page's language. The request client is
+ * read at each use, not here: the language asset runs before the page installs it. */
+export function surfaceTextState(request: () => UiRequest, displayed: () => string, reselect: () => void) {
+  let current: readonly UiLocalePack[] = [];
+  let held: readonly string[] = [];
+  globalThis.molisWorkSurfaceText = {
+    async install(route, text, signal) {
+      const packs = text.length ? await readSurfaceText(request(), route, displayed(), text, signal) : [];
+      signal.throwIfAborted();
+      current = packs; held = text.map(item => item.ref); reselect();
+    },
+    release(refs) {
+      if (!held.some(ref => refs.includes(ref))) return;
+      current = []; held = []; reselect();
+    },
+  };
+  return { packs: () => current };
+}
+
+/** The native main document publishes this finite projection of its words when the shell asks, once per page load. */
+export function nativeLanguagePublisher(language: () => NativeDocumentLanguage): void {
+  const invoke = (globalThis as typeof globalThis & {
+    __TAURI__?: { core?: { invoke(name: string, input: Record<string, unknown>): Promise<void> } };
+  }).__TAURI__?.core?.invoke;
+  let generation = -1, sequence = 0, pending = Promise.resolve();
+  const alive = () => !globalThis.molisWorkAccountTransition?.preparing;
+  const publish = () => {
+    if (generation < 0 || !alive() || !invoke) return;
+    const document = generation, turn = ++sequence;
+    const projection = {
+      language: language(),
+      words: {
+        loading: t.text("workbench.native-tray.loading"), loading_tip: t.text("workbench.native-tray.loading-tip"),
+        disconnected: t.text("workbench.native-tray.disconnected"), disconnected_tip: t.text("workbench.native-tray.disconnected-tip"),
+        running_tip: t.text("workbench.native-tray.running-tip"),
+        open: t.text("workbench.native-tray.open"), quit: t.text("workbench.native-tray.quit"),
+        open_logs: t.text("workbench.native-tray.open-logs"),
+        quit_keep_service: t.text("workbench.native-tray.quit-keep-service"), restore_appearance: t.text("workbench.native-tray.restore-appearance"),
+        stopped: t.text("workbench.native-tray.stopped"), stopped_tip: t.text("workbench.native-tray.stopped-tip"),
+        quit_confirm_title: t.text("workbench.native-tray.quit-confirm-title"),
+        quit_confirm_active_body: t.text("workbench.native-tray.quit-confirm-active-body"),
+        quit_confirm_cancel: t.text("workbench.native-tray.quit-confirm-cancel"),
+      },
+      wheel: {
+        shelf: t.text("workbench.native-wheel.shelf"),
+        shelf_hint: t.text("workbench.native-wheel.shelf-hint"),
+        assistant: t.text("workbench.native-wheel.assistant"),
+        assistant_hint: t.text("workbench.native-wheel.assistant-hint"),
+        more: t.text("workbench.native-wheel.more"),
+        more_hint: t.text("workbench.native-wheel.more-hint"),
+      },
+      dialogs: {
+        choose_folder_prompt: t.text("workbench.native-dialog.choose-folder-prompt"),
+        choose_folder_message: t.text("workbench.native-dialog.choose-folder-message", { folder: "{folder}" }),
+        folder_downloads: t.text("workbench.native-dialog.folder-downloads"),
+        folder_documents: t.text("workbench.native-dialog.folder-documents"),
+        folder_desktop: t.text("workbench.native-dialog.folder-desktop"),
+        folder_custom: t.text("workbench.native-dialog.folder-custom"),
+      },
+    };
+    pending = pending.then(() => {
+      if (generation === document && turn === sequence && alive()) return invoke("native_set_locale", { document, sequence: turn, projection });
+    }).catch(() => undefined);
+  };
+  if (invoke && window.top === window && location.protocol === "http:" && location.hostname === LOOPBACK_BIND_HOST) {
+    globalThis.molisWorkPublishNativeLanguage = document => {
+      if (!Number.isSafeInteger(document) || document <= generation) return;
+      generation = document; sequence = 0; publish();
+    };
+    addEventListener("pagehide", () => { sequence += 1; });
+  }
 }
 
 const localLanguageQuery = () => /^\/__ui\/catalog(?:\/(?:conditions|assistant|navigation|bar))?$/u.test(location.pathname) ? "lang" : null;

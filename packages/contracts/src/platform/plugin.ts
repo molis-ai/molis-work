@@ -1,51 +1,58 @@
-export {
-  STATE_MACHINES_PROVIDER_ID, stateMachineActions,
-  type StateMachineDeclaration, type StateMachineGetResult, type StateMachineListResult, type StateMachineRegistryEntry,
-} from "./plugin-state-machines.js";
-import type { StateMachineDeclaration } from "./plugin-state-machines.js";
+import type { StateMachineDeclaration } from "./plugin-role-state-specs.js";
 import type { STATE_VOCABULARIES } from "./state-vocabulary.js";
-export type { PluginBackgroundClient, PluginBackgroundExecution, PluginJobControl, PluginJobDeclaration, PluginKeptJob } from "./plugin-background.js";
-export type { PluginInteractionClient, PluginInteractionNextSteps, PluginInteractionStep } from "./plugin-interaction.js";
 import type { IntegrationBinding } from "./plugin-integrations.js";
 import type { ConnectorDriver } from "../services/connector-host.js";
 import type { RawEventAdapter } from "./plugin-source-pull.js";
-import type { UiContribution } from "./ui.js";
+import type { UiPageContribution } from "./ui.js";
 import type { PluginEventRecord, PluginEventDeliveryContext, PluginEventType } from "./plugin-events.js";
 import type { PluginInputDeliveryContext, PluginUpstreamReadyInputs, PluginUpstreamUnavailableReason } from "./plugin-wiring.js";
 import type { AgentSkillDefinition, PluginMethodDefinition } from "./plugin-agent.js";
-export type { PluginMaterialsClient, PluginMaterialRequest, PluginMaterialSourceRequest, PluginMaterialDocumentsRequest, PluginLocalPageRequest, PluginOriginalRequest, PluginOriginalContent, PluginOriginalRangeRequest, PluginOriginalRangeContent, MaterialSourceContent } from "./plugin-materials.js";
-export type { ArtifactLineReference, PluginArtifactClient, PluginArtifactPublishInput, PluginArtifactWriter, PluginProcessItemClient, PluginProcessItemInput, PluginProcessItemHead, PluginConsumableVersion, PluginConsumableFilter } from "./plugin-artifacts.js";
-export type { PluginPackageFile, PluginAgentBody, PluginPackagePayload, PluginPackageBundle, ContentPackageDraft } from "./plugin-package.js";
-export { CONTENT_PACKAGE_FILES, PLUGIN_PACKAGE_FILES } from "./plugin-package.js";
+import type { PluginHostServices } from "./plugin-host-specs.js";
+import type { PluginDeployment, PluginManifest } from "./plugin-core-specs.js";
+import type { PluginRouteBinding } from "./plugin-capability-specs.js";
+import type { PluginConsentGrant } from "./plugin-trust.js";
+
+export {
+  STATE_MACHINES_PROVIDER_ID, stateMachineActions,
+  type StateMachineDeclaration, type StateMachineGetResult, type StateMachineListResult, type StateMachineRegistryEntry,
+} from "./plugin-role-state-specs.js";
+export type { PluginBackgroundClient, PluginBackgroundExecution, PluginJobControl, PluginJobDeclaration, PluginKeptJob } from "./plugin-capability-specs.js";
+export type { PluginInteractionClient, PluginInteractionNextSteps, PluginInteractionStep } from "./plugin-host-specs.js";
+export type { PluginMaterialsClient, PluginMaterialRequest, PluginMaterialSourceRequest, PluginMaterialDocumentsRequest, PluginLocalPageRequest, PluginOriginalRequest, PluginOriginalContent, PluginOriginalRangeRequest, PluginOriginalRangeContent, MaterialSourceContent } from "./plugin-host-specs.js";
+export type { ArtifactLineReference, PluginArtifactClient, PluginProcessItemClient, PluginProcessItemInput, PluginProcessItemHead, PluginConsumableVersion, PluginConsumableFilter } from "./plugin-capability-specs.js";
+export type { PluginPackageFile, PluginAgentBody, PluginPackagePayload, PluginPackageBundle, ContentPackageDraft } from "./plugin-core-specs.js";
+export { CONTENT_PACKAGE_FILES, PLUGIN_PACKAGE_FILES } from "./plugin-core-specs.js";
 export * from "./plugin-events.js";
 export * from "./plugin-wiring.js";
 export * from "./plugin-agent.js";
 export * from "./actions.js";
 export * from "./plugin-sync.js";
-export * from "./plugin-data-sections.js";
-export * from "./plugin-database.js";
-export * from "./plugin-overview.js";
-export * from "./plugin-partition.js";
-export * from "./plugin-due.js";
+export { PLUGIN_DATA_EXPORT_FORMAT, PLUGIN_DATA_EXPORT_PERMISSION, PLUGIN_DATA_EXPORT_VERSION, PLUGIN_DATA_PROVIDER_ID, pluginDataActions, type PluginDataExportResult, type PluginDataFileSnapshot, type PluginDataSectionDeclaration, pluginDataSectionsFromManifest, type PluginDataSectionSnapshot } from "./plugin-data-specs.js";
+export { type HomeStoreBaseline, type HomeStoreDeclaration, type PartitionPluginDatabaseDeclaration, type PluginDatabase, type PluginDatabaseDeclaration, type PluginDatabaseReader, type PluginDatabaseTransaction, type PluginIdempotencyPut, type PluginIdempotencyRecord, type PluginJournalAppend, type PluginJournalEvent, type PluginJournalReader, type PluginJournalWriter, type PluginManifestDatabases, type PluginPartitionDeletionDeclaration, type PluginSqlRow, type PluginSqlValue, type PluginWriteOptions, PROJECT_JOURNAL_PERMISSION } from "./plugin-data-specs.js";
+export { OVERVIEW_KINDS, OVERVIEW_NOTIFICATION_LEVELS, OVERVIEW_PROVIDER_ID, OVERVIEW_RUN_NEEDS, OVERVIEW_SUMMARY_FIELDS, OVERVIEW_TABLE, OVERVIEW_TABLE_SQL, OVERVIEW_TASK_STATUSES, type OverviewBackgroundTaskRow, type OverviewBriefRow, type OverviewEventRow, type OverviewIndexRow, type OverviewKind, type OverviewNotificationLevel, type OverviewNotificationRow, type OverviewOpen, overviewReadAction, type OverviewReadRequest, type OverviewReadResult, type OverviewRowByKind, type OverviewRunNeed, type OverviewScheduledRunRow, type OverviewSummaryField, type OverviewTaskRow, type OverviewTaskStatus, type PluginOverviewProjectionDeclaration, type PluginOverviewRows } from "./plugin-data-specs.js";
+export { PERSON_SETTING_KEY_PATTERN, PERSON_SETTING_KINDS, type PersonSettingDeclaration, type PersonSettingKind, PLUGIN_MARKET_CATEGORIES, type PluginDependencyDeclaration, type PluginMarketCategory, type PluginMarketDeclaration, type PluginPersonSettingsDeclaration, type PluginPushDeclaration, type PluginPushKindDeclaration, PUSH_POINTER_PATTERN } from "./plugin-core-specs.js";
+export { OVERVIEW_REFRESH_ENTRY_KEY, type PluginDueClient, type PluginDueContext, type PluginDueDelivery, type PluginDueEntry, type PluginDueOutcome, type PluginDueReminder, type PluginPersonSettingsClient } from "./plugin-capability-specs.js";
 export * from "./plugin-attention.js";
-export * from "./plugin-scenes.js";
 export * from "./plugin-judgments.js";
-export type { PluginOwnerFileInfo, PluginOwnerFileEntry, PluginOwnerFilesReader, PluginOwnerFilesWriter, PluginOwnerFilesClient, PluginOwnerFilesDeclaration } from "./plugin-owner-files.js";
-export * from "./plugin-model.js";
-export type { PluginImageTarget, PluginImageConnectionState, PluginImageGenerationRequest, PluginImageGenerationClient, PluginImageGenerationDeclaration } from "./plugin-image-generation.js";
-export { PLUGIN_LOCAL_TOOLS_PERMISSION } from "./plugin-local-tools.js";
-export type { PluginLocalToolsClient, PluginLocalToolsDeclaration } from "./plugin-local-tools.js";
-export { PLUGIN_PROJECTS_EXIST_PERMISSION, PLUGIN_PROJECTS_EXIST_LIMITS } from "./plugin-projects.js";
-export type { PluginProjectsClient } from "./plugin-projects.js";
+export type { PluginOwnerFileInfo, PluginOwnerFileEntry, PluginOwnerFilesReader, PluginOwnerFilesWriter, PluginOwnerFilesClient, PluginOwnerFilesDeclaration } from "./plugin-capability-specs.js";
+export type { PluginModelAvailability, PluginModelChoice, PluginModelClient, PluginModelFailure, PluginModelFailureReason, PluginModelImage, PluginModelRequest, PluginModelResult, PluginModelRetry, PluginModelSchemaOutput, PluginModelSelection } from "./plugin-host-specs.js";
+export type { PluginImageTarget, PluginImageConnectionState, PluginImageGenerationRequest, PluginImageGenerationClient, PluginImageGenerationDeclaration } from "./plugin-host-specs.js";
+export { PLUGIN_LOCAL_TOOLS_PERMISSION } from "./plugin-capability-specs.js";
+export type { PluginLocalToolsClient, PluginLocalToolsDeclaration } from "./plugin-capability-specs.js";
+export { PLUGIN_PROJECTS_EXIST_PERMISSION, PLUGIN_PROJECTS_EXIST_LIMITS } from "./plugin-core-specs.js";
+export type { PluginProjectsClient } from "./plugin-core-specs.js";
 // The services, the Manifest and the route types are declared beside this file (W5-09); this subpath exports all of them.
-export type { PluginPrivateStorage, PluginUiClient, PluginActionDirectory, PluginActionClient, PluginHostServices, PluginPredecessorClient, PluginTerminalClient, PluginTerminalDirectory, PluginTerminalPanel, PluginTerminalProgram } from "./plugin-host-services.js";
-import type { PluginHostServices } from "./plugin-host-services.js";
-export { declaresOnly } from "./plugin-manifest.js";
-export type { ArtifactFileDeclaration, ArtifactLinkDeclaration, PluginDeployment, PluginFileHandlerDeclaration, PluginLimitsDeclaration, PluginLocalAccessDeclaration, PluginPermissionDeclaration, PluginEntrypointManifest, PluginRequirementDeclaration, PluginRouteMethod, PluginRouteDeclaration, PluginRuntimeDeclaration, PluginManifest, PluginLocalesDeclaration, SubjectContextAnswer, UiSubjectContextDeclaration, UiSubjectContextKind } from "./plugin-manifest.js";
-export { PLATFORM_ID_PREFIX, pluginRouteBase, stageOpeningView, contributionPolicies, type PluginContributionPolicy, SUBJECT_CONTEXT_PATH, SURFACE_BROWSER_PERMISSION, UI_SUBJECT_CONTEXT_KIND_PATTERN, isUiSubjectContextKind, browserSiteDeclarations } from "./plugin-manifest.js";
-import type { PluginDeployment, PluginManifest } from "./plugin-manifest.js";
-export type { PluginRouteRequest, PluginRouteStreamLine, PluginExecutionControl, PluginRouteResponse, PluginRouteBinding } from "./plugin-routes.js";
-import type { PluginRouteBinding } from "./plugin-routes.js";
+export type { PluginPrivateStorage, PluginUiClient, PluginActionDirectory, PluginActionClient, PluginHostServices, PluginPredecessorClient, PluginTerminalClient, PluginTerminalDirectory, PluginTerminalPanel, PluginTerminalProgram } from "./plugin-host-specs.js";
+export { declaresOnly } from "./plugin-core-specs.js";
+export type { ArtifactFileDeclaration, ArtifactLinkDeclaration, PluginDeployment, PluginFileHandlerDeclaration, PluginLimitsDeclaration, PluginLocalAccessDeclaration, PluginPermissionDeclaration, PluginEntrypointManifest, PluginRequirementDeclaration, PluginRouteMethod, PluginRouteDeclaration, PluginRuntimeDeclaration, PluginManifest, PluginLocalesDeclaration, SubjectContextAnswer, UiSubjectContextDeclaration, UiSubjectContextKind } from "./plugin-core-specs.js";
+export { PLATFORM_ID_PREFIX, pluginRouteBase, stageOpeningView, contributionPolicies, type PluginContributionPolicy, SUBJECT_CONTEXT_PATH, SURFACE_BROWSER_PERMISSION, UI_SUBJECT_CONTEXT_KIND_PATTERN, isUiSubjectContextKind, browserSiteDeclarations } from "./plugin-core-specs.js";
+export type { PluginRouteRequest, PluginRouteStreamLine, PluginExecutionControl, PluginRouteResponse, PluginRouteBinding } from "./plugin-capability-specs.js";
+export { pluginErrors, type PluginDeclarationProblem } from "./plugin-core-specs.js";
+export type { PluginAgentClient, PluginAgentRunInput, PluginAgentRunResult } from "./plugin-capability-specs.js";
+export type { PluginReadGroupDeclaration } from "./plugin-capability-specs.js";
+export type { PluginInstallationClient, PluginInstallationView } from "./plugin-core-specs.js";
+export type { PluginNotificationClient, PluginNotificationDelivery, PluginNotificationDeliveryReceipt, PluginNotificationInput, PluginNotificationReceipt } from "./plugin-capability-specs.js";
+export { PLUGIN_NOTIFICATION_DELIVERY_ACTOR, PLUGIN_NOTIFICATION_DELIVERY_INPUT_SCHEMA, PLUGIN_NOTIFICATION_DELIVERY_RECEIPT_SCHEMA } from "./plugin-capability-specs.js";
 
 /** The provider id the Host registers its plugin install service under (installing, and importing Skills as a package): one name, shared by the Host and the AI kit's reporter table (`services/kit`). */
 export const PLUGIN_INSTALL_PROVIDER_ID = "plugin-install";
@@ -78,6 +85,15 @@ export interface PluginInstanceRecord {
    * Runtime clears this flag after an explicit data discard removes the directory from the Home and its partitions (S-64).
    */
   holds_owner_files?: boolean;
+  /**
+   * Where the installation's package is read (129-6 ②): `release` when it was a package the application's preinstalled list named as it
+   * was installed, read from the application's folder and never kept in the Home; absent for a package the Home keeps. Written by the
+   * Runtime from the list, never from a Manifest or a caller. A `release` row whose package the running release no longer lists is
+   * withdrawn (`plugin.package_withdrawn`); a Home package that went missing stays `plugin.package_missing`.
+   */
+  package_source?: "release";
+  /** Defaults this release installation still needs to record in the consent ledger. Only the ledger can authorize them. */
+  pending_preinstall_consents?: readonly PluginConsentGrant[];
 }
 
 /** Bind a source to the current connection and settings without restarting the plugin. */
@@ -119,11 +135,10 @@ export interface PluginContribution {
   /** Owner projections captured by this activation, including its current derived-data hooks. */
   syncProjections?: Readonly<Record<string, import('./plugin-sync.js').PluginSyncProjection>>;
   actions?: readonly import("./actions.js").ActionHandlerBinding[];
-  action_scenes?: readonly import("./actions.js").ActionSceneHandlerBinding[];
   /** The machines the code runs (`machine.describe()`); checked both ways against the Manifest's `state_machines`. */
   state_machines?: readonly StateMachineDeclaration[];
-  /** Renderers for the views the Manifest declares. */
-  views?: readonly UiContribution[];
+  /** Contributions for the views the Manifest declares. */
+  views?: readonly UiPageContribution[];
   /** Handlers for the routes the Manifest declares. */
   routes?: readonly PluginRouteBinding[];
   /** Complete, fixed input set. The Host never delivers a partial change. */
@@ -140,8 +155,8 @@ export interface PluginContribution {
    * An entry of this per-partition instance fell due (`services.due`, or a reminder time of its overview table): the platform woke only this
    * plugin in this partition to hand it over (S-partition-wake-scope). Only a plugin with `databases.partition` is handed any.
    */
-  onDue?(entry: import("./plugin-due.js").PluginDueDelivery, context: import("./plugin-due.js").PluginDueContext):
-    void | import("./plugin-due.js").PluginDueOutcome | Promise<void | import("./plugin-due.js").PluginDueOutcome>;
+  onDue?(entry: import("./plugin-capability-specs.js").PluginDueDelivery, context: import("./plugin-capability-specs.js").PluginDueContext):
+    void | import("./plugin-capability-specs.js").PluginDueOutcome | Promise<void | import("./plugin-capability-specs.js").PluginDueOutcome>;
 }
 
 export interface PluginStartContext {
@@ -201,7 +216,6 @@ export interface PluginDefinition {
   methods?: readonly PluginMethodDefinition[];
   start(context: PluginStartContext): Promise<PluginContribution>;
   stop?(context: PluginStartContext): Promise<void>;
-  health?(context: PluginStartContext): Promise<{ ok: boolean; message: string }>;
 }
 
 export interface PluginExecutorHandle {
@@ -332,6 +346,8 @@ export type IntegrationProviderSyncResult = { details?: import("../services/conn
       mode: "live" | "fixture";
       items: IntegrationProviderItem[];
       cursor: unknown;
+      /** The provider stopped at its batch limit and has more from the returned cursor: the listener reads on in the same run. */
+      more?: boolean;
     }
   | {
       ok: false;
@@ -361,13 +377,3 @@ export interface IntegrationProviderPort {
     mode?: "normal" | "rebuild_cursor";
   }, control: import("../services/connector-host.js").ConnectorCallControl): Promise<IntegrationProviderSyncResult>;
 }
-
-export { pluginErrors, type PluginDeclarationProblem } from "./plugin-errors.js";
-
-export type { PluginAgentClient, PluginAgentRunInput, PluginAgentRunResult } from "./plugin-agents.js";
-export type { PluginReadGroupDeclaration } from "./plugin-read-groups.js";
-
-export type { PluginInstallationClient, PluginInstallationProjects, PluginInstallationView } from "./plugin-installations.js";
-
-export type { PluginNotificationClient, PluginNotificationDelivery, PluginNotificationDeliveryReceipt, PluginNotificationInput, PluginNotificationReceipt } from "./plugin-notifications.js";
-export { PLUGIN_NOTIFICATION_DELIVERY_ACTOR, PLUGIN_NOTIFICATION_DELIVERY_INPUT_SCHEMA, PLUGIN_NOTIFICATION_DELIVERY_RECEIPT_SCHEMA } from "./plugin-notifications.js";

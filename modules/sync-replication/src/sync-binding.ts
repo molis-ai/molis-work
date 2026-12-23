@@ -76,6 +76,7 @@ function frozenCollection(collection: PluginSyncCollection): PluginSyncCollectio
 
 function guardBinding(binding: PluginSyncBinding, check: () => void, grants: () => string): Pick<RuntimeSyncCollection, 'replica' | 'content' | 'copy' | 'prepareUploads' | 'hasReference'> {
   const source = binding.replica;
+  const locate = source.locate ?? binding.locate;
   const invoke = <T>(run: () => T): T => { check(); const result = run(); check(); return result; };
   const replica: SyncReplicaAdapter = {
     ...(source.conflictWindow ? { conflictWindow: query => invoke(() => {
@@ -94,7 +95,7 @@ function guardBinding(binding: PluginSyncBinding, check: () => void, grants: () 
     counts: () => invoke(() => source.counts()), conflicts: () => invoke(() => source.conflicts()),
     resolve: (key, choice, revision, state) => invoke(() => source.resolve(key, choice, revision, state)),
     ...(source.maintain?{maintain:()=>invoke(()=>source.maintain!())}:{}),
-    ...(source.locate ? { locate: key => invoke(() => source.locate!(key)) } : {}),
+    ...(locate ? { locate: key => invoke(() => locate(key)) } : {}),
     ...(source.hasProjectChanges ? { hasProjectChanges: id => invoke(() => source.hasProjectChanges!(id)) } : {}),
     ...(source.retryWaiting ? { retryWaiting: () => invoke(() => source.retryWaiting!()) } : {}),
     ...(source.inspectConflict ? { inspectConflict: key => invoke(() => source.inspectConflict!(key)) } : {}),

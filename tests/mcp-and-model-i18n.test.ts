@@ -1,3 +1,4 @@
+import "./fixtures/host-provisions.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -5,8 +6,8 @@ import { PrologueInferenceError, type ResolvedModelSelection } from "@molis-ai/m
 import { assertMcpToolAllowed, requireMcpRuntimeContextHost } from "../apps/local-host/dist/mcp-authority.js";
 import { REDACTED_CREDENTIAL_MARKER, testConfiguredModel } from "../apps/local-host/dist/model-provider-test.js";
 import { bindPrologueInference } from "../apps/local-host/dist/prologue-inference-host.js";
-import { runWithLocale } from "../apps/local-host/dist/web-locale.js";
-import type { RuntimeProjectConnection } from "../apps/local-host/dist/runtime-project-connection.js";
+import { resolveActionErrorText, runWithLocale } from "@molis-ai/molis-work-host-base";
+import type { RuntimeProjectConnection } from "../apps/local-host/dist/runtime-context.js";
 
 const HAN = /\p{Script=Han}/u;
 
@@ -111,7 +112,12 @@ test("MCP authority errors follow the active locale while preserving codes and f
   assert.equal(zh.code, en.code);
   assert.deepEqual(zh.details, en.details);
   assert.ok(en.message.length > 0 && zh.message.length > 0);
-  assert.notEqual(zh.message, en.message, "refusal wording must follow the active locale");
+  assert.equal(zh.message, en.message);
+  assert.equal(zh.text_key, "common.error.unavailable");
+  assert.equal(en.text_key, zh.text_key);
+  const messages = ["zh", "en", "ja"].map(locale => resolveActionErrorText(zh, locale));
+  assert.ok(messages.every(words => words && words !== zh.message));
+  assert.equal(new Set(messages).size, 3, "refusal wording must follow the active locale");
 });
 
 test("BLIND-18 model-provider-test redacts secrets with locale-neutral [REDACTED] and words its result in the active locale", async t => {
@@ -141,7 +147,7 @@ test("BLIND-18 model-provider-test redacts secrets with locale-neutral [REDACTED
         throw new PrologueInferenceError("MODEL_AUTH", "Invalid header sk-secret-token-999 rejected");
       }
       if (behavior === "keyless-error") {
-        throw new Error("connection refused");
+        throw new Error("connection refused: private provider response");
       }
     },
   } as never);
@@ -161,7 +167,8 @@ test("BLIND-18 model-provider-test redacts secrets with locale-neutral [REDACTED
   await assert.rejects(
     testConfiguredModel(selection("sk-secret-token-999"), { home: fakeHome }),
     (error: unknown) => {
-      assert.ok(error instanceof Error);
+      assert.ok(error instanceof PrologueInferenceError);
+      assert.equal(error.sdk_code, "MODEL_AUTH");
       assert.equal(error.message.includes("sk-secret-token-999"), false, "secret key must never leak");
       assert.equal(error.message.includes("[凭据已隐藏]"), false, "hardcoded Chinese redaction marker must be gone");
       assert.ok(error.message.includes("[REDACTED]"), `expected [REDACTED] in: ${error.message}`);
@@ -169,10 +176,17 @@ test("BLIND-18 model-provider-test redacts secrets with locale-neutral [REDACTED
     },
   );
 
-  // 3. Empty key (keyless local provider) leaves error text untouched without inserting markers
+  // 3. A keyless probe has no credential marker and exposes none of the provider’s reply.
   behavior = "keyless-error";
   await assert.rejects(
     testConfiguredModel(selection("", "none"), { home: fakeHome }),
-    (error: unknown) => error instanceof Error && error.message === "connection refused",
+    (error: unknown) => {
+      assert.ok(error instanceof PrologueInferenceError);
+      assert.equal(error.code, "agent.inference.failed");
+      assert.equal(error.sdk_code, "agent.inference.failed");
+      assert.ok(error.message.length > 0);
+      assert.doesNotMatch(error.message, /connection refused|private provider response|\[REDACTED\]|\p{Script=Han}/u);
+      return true;
+    },
   );
 });

@@ -6,14 +6,14 @@ import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { LocalProjectDatabase, MolisWorkLocalHost, characterNativeExecution, composeAgentHost, molisWorkHostProjectReference, runWithLocale, workspaceRefFor } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase, MolisWorkLocalHost, characterRuns, composeAgentHost, molisWorkHostProjectReference, workspaceRefFor } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { ARTIFACTS_PROVIDER_ID, artifactsActions } from "@molis-ai/molis-work-module-artifacts";
 import { gitActions } from "@molis-ai/molis-work-plugin-git";
 import type { CharacterContent } from "@molis-ai/molis-work-contracts/modules/characters";
-import type { PtySpawnRequest } from "@molis-ai/molis-work-contracts/services/runtime-host";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { agentHostCapabilities, type AgentRuntimeAdapter, type AgentSessionOwner } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host";
+import { emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host/testing";
 import { callerPlugin, startPlugin, withReaderRole } from "./fixtures/plugin-callers.js";
 import { gitHomeHost } from "./fixtures/git-home-host.js";
 import { projectDirectoryActions, type ProjectDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
@@ -68,7 +68,7 @@ async function openAgentHost(t: TestContext) {
   const runtime: AgentRuntimeAdapter = {
     descriptor: { runtime_id: "fixture", display_name: "Fixture", provider_version: "1", capabilities: { ...emptyCapabilityMatrix(), "session.create": "supported", "run.start": "supported" } },
     async health() { return { ok: true, status: "ready", message: "ready" }; },
-    async createSession(input) { sessions.push({ there: existsSync(input.directory!.canonical_path) }); return { runtime_id: "fixture", session_id: `session-${sessions.length}` }; },
+    async createSession() { sessions.push({ there: f.made() }); return { runtime_id: "fixture", session_id: `session-${sessions.length}` }; },
     async readSession(session) { return { session, owner: owner!, title: "Fixture", runs: [], latest_run: null }; },
     async start(request) { starts.push({ there: existsSync(request.directory!.canonical_path) }); throw new Error("the fixture records the round and runs nothing"); },
     read: unused, control: unused, readCommandOutput: unused, observe() { throw new Error("Not used by this fixture"); },
@@ -82,20 +82,17 @@ async function openAgentHost(t: TestContext) {
   return { ...f, actions: plugin.actions(f.projectId), sessions, starts, at };
 }
 
-test("SSC-24 an Agent session in a new project's default output directory makes it after its checks, before the Runtime is asked; a refused one makes nothing", { timeout: 60_000 }, async t => {
+test("SSC-24 opening an Agent session prepares no folder and leaves the new project’s default output absent", { timeout: 60_000 }, async t => {
   const h = await openAgentHost(t);
-  await assert.rejects(h.actions.invoke(agentHostCapabilities.createSession, ["fixture", { title: "在输入目录里", directory: h.at(h.input) }]), READ_ONLY);
-  assert.deepEqual([h.prepared, h.made(), h.sessions], [[], false, []], "a refused session makes nothing and asks nothing");
-  await h.actions.invoke(agentHostCapabilities.createSession, ["fixture", { title: "第一次", directory: h.at(h.output) }]);
-  assert.deepEqual(h.prepared, [`write ${h.output.workspace_id}`]);
-  assert.deepEqual(h.sessions, [{ there: true }], "the folder was there when the Runtime was asked");
+  await h.actions.invoke(agentHostCapabilities.createSession, ["fixture", { title: "第一次", role_id: "reader" }]);
+  assert.deepEqual(h.sessions, [{ there: false }]);
+  assert.deepEqual([h.prepared, h.made(), h.starts], [[], false, []]);
 });
 
 test("SSC-24 an Agent round in the default output directory makes it if it is not there, after every check, before the Runtime is asked", { timeout: 60_000 }, async t => {
   const h = await openAgentHost(t);
-  const session = await h.actions.invoke(agentHostCapabilities.createSession, ["fixture", { title: "第一次", directory: h.at(h.output) }]);
-  await rm(h.output.canonical_path, { recursive: true });
-  h.prepared.length = 0;
+  const session = await h.actions.invoke(agentHostCapabilities.createSession, ["fixture", { title: "第一次" }]);
+  assert.equal(h.made(), false);
   await assert.rejects(h.actions.invoke(agentHostCapabilities.startRun, ["fixture", { session, task: "改代码", role_id: "reader", directory: h.at(h.input) }]), READ_ONLY);
   assert.deepEqual([h.prepared, h.made(), h.starts], [[], false, []], "a refused round makes nothing and asks nothing");
   await assert.rejects(h.actions.invoke(agentHostCapabilities.startRun, ["fixture", { session, task: "改代码", role_id: "reader", directory: h.at(h.output) }]), /runs nothing/u);
@@ -125,21 +122,20 @@ test("SSC-24 Git in a default output directory not made yet: staging and committ
   const plugin = callerPlugin("first-use-git", Object.fromEntries(grants.map(grant => [grant, false])));
   await startPlugin(host, f.reference, store, plugin, { grants, dependencies: host.client(f.reference) });
   const actions = plugin.actions(f.projectId), output = f.workspaceId;
-  const NOT_A_REPOSITORY = { code: "git.not_a_repository", message: /不是 Git 仓库/u };
+  const NOT_A_REPOSITORY = { code: "git.not_a_repository", text_key: "git.error.not-made" };
   const raw = { outcome: "not-a-repository", message: "这个文件夹还没有建立，不是 Git 仓库" };
   // Git answers in the asking page's language (batch 109-2); these reads ask in Chinese.
   await runWithLocale("zh", async () => {
     assert.deepEqual(await actions.invoke(gitActions.inspect, { workspace_id: output, kind: "status" }), { ...raw, reason: "directory_not_created" });
     assert.deepEqual(await actions.invoke(gitActions.inspect, { workspace_id: output, kind: "summary" }), raw);
-    await assert.rejects(actions.invoke(gitActions.prepareIndex, { workspace_id: output, path: ["README.md"], action: "stage", revision: "fixture", operation_id: "stage-before-made" }), NOT_A_REPOSITORY);
+    await assert.rejects(actions.invoke(gitActions.prepareIndex, { workspace_id: output, files: [{ path: ["README.md"], revision: "fixture" }], action: "stage", operation_id: "stage-before-made" }), NOT_A_REPOSITORY);
     await assert.rejects(actions.invoke(gitActions.prepareOperation, { workspace_id: output, operation_id: "commit-before-made", revision: "fixture",
       operation: { action: "commit", message: "第一次提交" } }), NOT_A_REPOSITORY);
     // The two reads list review records only: a folder not made yet has none, rather than reading as one whose permission was taken back.
     assert.deepEqual((await actions.invoke(gitActions.operations, { workspace_id: output })).items, [], "no operation was asked for in a folder not made yet");
     assert.deepEqual((await actions.invoke(gitActions.results, { workspace_id: output })).items, [], "no staging was asked for in a folder not made yet");
     assert.deepEqual(await actions.invoke(gitActions.writersList, { workspace_id: output }), [], "a folder not made yet has no worktree");
-    await assert.rejects(actions.invoke(gitActions.writersPrepare, { workspace_id: output, operation_id: "writer-before-made" }),
-      { code: "git.not_a_repository", message: /还没有建立/u });
+    await assert.rejects(actions.invoke(gitActions.writersPrepare, { workspace_id: output, operation_id: "writer-before-made" }), NOT_A_REPOSITORY);
     assert.deepEqual(composition.agentHost.reviews.list(f.projectId), [], "no review was prepared");
     assert.equal(made(), false, "nothing made the folder");
     assert.deepEqual(f.prepared, [], "Git reads the folder's state from the directory library (not_created) and asks no one to make it");
@@ -151,11 +147,11 @@ test("SSC-24 Git in a default output directory not made yet: staging and committ
 
 test("SSC-24 a native Character starts in a new project's default output directory, which is made for it once the folder is checked", async t => {
   const f = await newProject(t);
-  const spawned: PtySpawnRequest[] = [];
-  const ports = characterNativeExecution({ home: f.home, actorId: "user", projectId: f.projectId, workspaces: () => f.ports.workspacesFor(),
+  const spawned: Array<{ readonly cwd: string }> = [];
+  const ports = characterRuns({ home: f.home, actorId: "user", projectId: f.projectId, workspaces: () => f.ports.workspacesFor(),
     writable: async workspaceId => f.ports.directoriesFor().directories.some(item => item.workspace_id === workspaceId && item.access === "read_write"),
     prepare: async workspaceId => { f.ports.prepareDirectory(f.projectId, workspaceId, "write"); },
-    spawn: request => { spawned.push(request); return { attached: false, started: true, replay: "" }; }, executable: () => "/known/codex" });
+    terminal: { panelId: id => `character-${id}`, open: async input => { spawned.push(input); } }, executable: () => "/known/codex" });
   const content: CharacterContent = { character_id: "c", title: "Fixer", instructions: "", host_tools: null,
     import_snapshot: { runtime_id: "codex", config_root: "/config", captured_at: "2026-11-08T00:00:00Z", rules: [], skills: [] } };
   await assert.rejects(ports.launch(content, { task: "改一下", workspace_id: f.input.workspace_id, request_id: "c1a2b3d4-4333-4222-b555-987654321012" }), READ_ONLY);

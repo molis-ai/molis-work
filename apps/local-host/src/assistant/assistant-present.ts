@@ -1,15 +1,21 @@
-import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { personalInputText, type AgentQueuedInput } from "@molis-ai/molis-work-contracts/services/agent-inputs";
+import { tryUiText, format, textArgs, listArg, say, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { assistantTokenUsage } from "./assistant-usage-ledger.js";
-import { workPartition } from "./assistant-service-shared.js";
+import { workPartition, type AssistantServicePorts } from "./assistant-service-shared.js";
+import { actionKey, actionReference } from "./assistant-round-actions.js";
+import { hostLog, activeLocale, readWorkbenchText } from "@molis-ai/molis-work-host-base";
+import { type ActionView, platformErrorKind } from "@molis-ai/molis-work-contracts/platform/actions";
+import { directoryKey, roundMaterialId } from "./assistant-external-sessions.js";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
-import { AGENT_TOOLS, classifyPrologueStopReason } from "@molis-ai/molis-work-service-agent-host";
-import type { AgentRecoveryReport, AgentRunView, AgentStopCategory, AgentToolActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { failedStep } from "./activity-failure.js";
-import type { AssistantActivity, AssistantRecovery, AssistantWorkState, AssistantWorkObject, AssistantRoundDiagnostics } from "@molis-ai/molis-work-contracts/services/assistant";
+import { AGENT_TOOLS, ROUND_TEXT_READER, reviewText } from "@molis-ai/molis-work-service-agent-host";
+import { isAgentHostNotice, isAgentPeerNotice, type AgentActivityKind, type AgentRecoveryReport, type AgentRunView, type AgentStopCategory, type AgentToolActivity, type AgentTurnView, readReviewWords, type AgentReviewRequest, type AgentReviewDecisions, type AgentReviewWords } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { MODEL_FAILURE_TEXT_KEYS } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { PROJECT_FOLDER_QUESTION, assistantMaterialVersion, type AssistantActivity, type AssistantRecovery, type AssistantWorkState, type AssistantWorkObject, type AssistantRoundDiagnostics, type AssistantActivityFailure, type AssistantPendingReview } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { StoredRound, StoredWork } from "./assistant-store.js";
-import { desktopVerb } from "./desktop-activity.js";
-import { localizeWebErrorMessage, readWorkbenchText } from "../ui-error-words.js";
-import { format } from "@molis-ai/molis-work-plugin-sdk/ui";
+import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { AssistantReviewDisplay, AssistantReviewField } from "@molis-ai/molis-work-ui-host";
+import { isReviewDocumentReadable, reviewDiffFields } from "@molis-ai/molis-work-app-workbench";
+import { reviewTextChange } from "@molis-ai/molis-work-plugin-sdk";
 
 /** How a work's state, rounds and activity read to the person and on the diagnostics page: pure functions, no Host. */
 export function stateOf(phase: AgentRunView["phase"] | null | undefined, recovery: boolean): AssistantWorkState {
@@ -28,25 +34,84 @@ export function stateOf(phase: AgentRunView["phase"] | null | undefined, recover
 }
 
 /** Titles of the capabilities a scope offered at its latest round start, to name them in the activity. */
-export type CapabilityTitles = Map<string, { title: string; provider: string }>;
+export type CapabilityTitles = Map<string, { title: string; provider: string; plugin_id?: string }>;
 
-/**
- * After the runtime compacts a long work, earlier replies reach the model labelled “[retained assistant …]” or
- * “[historical … run:…]”, and it sometimes opens its answer with them. They are the runtime's bookkeeping, not
- * something said to the person: labels at the very start of a reply are dropped, and a reply that was only labels goes.
- * 兜底（决定 90）：SDK 的历史整理标签只有文本；这里只清理显示副本，不从标签推断状态或权限。
- */
-const RUNTIME_LABELS = /^(?:[^\S\n]*\[(?:retained|historical) [^\]\n]*\][^\S\n]*\n?)+/;
-export function spokenTurns<T extends { kind: string; text: string }>(turns: readonly T[]): T[] {
-  return turns.flatMap(turn => {
-    if (turn.kind !== "assistant" || !RUNTIME_LABELS.test(turn.text)) return [turn];
-    const text = turn.text.replace(RUNTIME_LABELS, "");
-    return text.trim() ? [{ ...turn, text }] : [];
+export const activityLocale = (work: StoredWork) => JSON.stringify([workPartition(work), activeLocale()]);
+
+/** Scope display names to this language and exact installation. A plain id is sufficient only if unambiguous. */
+export async function activityTitles(ports: AssistantServicePorts, work: StoredWork, views: readonly ActionView[]): Promise<CapabilityTitles> {
+  // A broken locale pack must not prevent the work from starting. The
+  // owner's declared names remain available when its translation cannot load.
+  let labels;
+  try { labels = await ports.activityWords?.(work, views); }
+  catch (error) { hostLog.warn("assistant", "activity_words_unavailable", error); }
+  const titles: CapabilityTitles = new Map(), seen = new Set<string>();
+  for (const view of views) {
+    const words = { title: labels?.titles.get(view) ?? view.action.title, provider: labels?.providers.get(view) ?? view.provider.title,
+      ...(view.provider.plugin_id ? { plugin_id: view.provider.plugin_id } : {}) };
+    titles.set(actionKey(actionReference(view)), words);
+    if (seen.has(view.capability_id)) titles.delete(view.capability_id);
+    else titles.set(view.capability_id, words);
+    seen.add(view.capability_id);
+  }
+  return titles;
+}
+
+/** The opening comes from the round's original, never the model task (which
+ * can include attachments and private context). Only its place comes from the transcript. */
+export function spokenTurns(turns: readonly AgentTurnView[], round: Pick<StoredRound, "opening">, opening: string): AgentTurnView[] {
+  const first = turns.findIndex(turn => turn.kind === "user" && !turn.steer);
+  return turns.flatMap((turn, index) => {
+    if (index === first) return opening ? [{ ...turn, text: opening }] : [];
+    if (round.opening?.kind === "subtask-update" && turn.kind === "notice" && turn.self_update && !turn.text) return [];
+    // The platform's repeat and reminder notices (62-4B-1f) carry facts this page does not word yet: they are left out. Host notices are worded when drawn.
+    if (turn.notice !== undefined && !isAgentPeerNotice(turn.notice) && !isAgentHostNotice(turn.notice)) return [];
+    if (turn.steer && (turn.kind === "user" || turn.kind === "notice")) {
+      const text = personalInputText(turn.text, turn.steer);
+      if (text !== undefined) return [{ ...turn, kind: "user" as const, text }];
+    }
+    // The HTTP renderer adds localized HTML without mutating the frozen events.
+    return [{ ...turn }];
   });
 }
 
+/** What waits and has something to show: a note of the Host's has no words for people, another session's update is named by whose it is. */
+export const shownInQueue = (input: Pick<AgentQueuedInput, "text" | "source">): boolean => Boolean(input.text) || input.source === "peer";
+
+/**
+ * A compaction step in the viewer's language (decision 97), read from `common.agent.compaction.*` at presentation time
+ * so background runs never freeze `"…"` or an earlier locale into the run view.
+ */
+export function compactionActivityWords(
+  item: Pick<AgentToolActivity, "name" | "state" | "compaction">,
+  read: (key: string, args?: Record<string, string | number>) => string = (key, args) =>
+    readWorkbenchText(key, undefined, args ? textArgs(args) : undefined),
+): { target: string; summary: string; output: string } | undefined {
+  if (item.name !== "compaction") return undefined;
+  const outcome = item.compaction?.outcome
+    ?? (item.state === "started" || item.state === "unknown" ? "started" : item.state === "failed" ? "failed" : "updated");
+  const replaced = outcome === "updated" ? item.compaction?.replaced : undefined;
+  const output = outcome === "started"
+    ? read("common.agent.compaction.working")
+    : outcome === "updated"
+      ? (typeof replaced === "number" && Number.isSafeInteger(replaced)
+        ? read("common.agent.compaction.replaced", { count: replaced })
+        : read("common.agent.compaction.updated"))
+      : outcome === "skipped"
+        ? read("common.agent.compaction.skipped")
+        : outcome === "cancelled"
+          ? read("common.agent.compaction.cancelled")
+          : read("common.agent.compaction.failed");
+  const summary = outcome === "started" ? read("common.agent.compaction.started") : output;
+  return { target: read("common.agent.compaction.target"), summary, output };
+}
+
 /** One round for the developer diagnostics page: its run's frozen start, what it was given, and where it stopped. */
-export function roundDiagnostics(work: StoredWork, round: StoredRound, view: AgentRunView | null): AssistantRoundDiagnostics {
+export function roundDiagnostics(
+  work: Pick<StoredWork, "work_id" | "title" | "session_id" | "scope">,
+  round: Pick<StoredRound, "run_id" | "started_at" | "opening" | "materials">,
+  view: AgentRunView | null,
+): AssistantRoundDiagnostics {
   const frozen = view?.frozen;
   return {
     work_id: work.work_id, work_title: work.title, project_id: workPartition(work), session_id: work.session_id,
@@ -62,7 +127,16 @@ export function roundDiagnostics(work: StoredWork, round: StoredRound, view: Age
       ...(material.method ? { method: { ...material.method } } : {}) })),
     usage: view?.usage ? assistantTokenUsage(view.usage) : null,
     failures: (view?.activity ?? []).filter(item => item.state === "failed" || item.state === "unknown")
-      .map(item => ({ tool: item.name, target: cutHead(item.target, 200), state: item.state as "failed" | "unknown", summary: cutHead(item.summary, 400), ...(item.output ? { detail: cutHead(item.output, 600) } : {}) })),
+      .map(item => {
+        const compaction = compactionActivityWords(item);
+        const detail = compaction ? compaction.output : item.output;
+        return { tool: item.name, target: cutHead(compaction ? compaction.target : item.target, 200), state: item.state as "failed" | "unknown",
+          summary: compaction ? cutHead(compaction.summary, 400)
+            : item.name !== "subagent" ? cutHead(item.summary, 400)
+            : readWorkbenchText(item.state === "unknown" ? "workbench.assistant-process.child.unknown"
+              : item.error_code === "CANCELLED" ? "workbench.assistant-process.child.cancelled" : "workbench.assistant-process.child.failed"),
+          ...(detail ? { detail: cutHead(detail, 600) } : {}) };
+      }),
   };
 }
 
@@ -83,16 +157,9 @@ export function describeObjects(objects: readonly AssistantWorkObject[]): string
 
 const SIMPLE_STOP_KEYS = {
   "memory-permission": "workbench.assistant-stop.memory-permission",
-  "context-overflow": "workbench.assistant-stop.context-overflow",
   "model-idle": "workbench.assistant-stop.model-idle",
   "time-limit": "workbench.assistant-stop.time-limit",
   budget: "workbench.assistant-stop.turn-budget",
-  auth: "workbench.assistant-stop.auth",
-  "rate-limit": "workbench.assistant-stop.rate-limit",
-  "service-unavailable": "workbench.assistant-stop.service-unavailable",
-  network: "workbench.assistant-stop.network",
-  refused: "workbench.assistant-stop.refused",
-  "output-truncated": "workbench.assistant-stop.output-truncated",
   interrupted: "workbench.assistant-stop.interrupted",
   "compaction-failed": "workbench.assistant-stop.compaction-failed",
   "compaction-cancelled": "workbench.assistant-stop.compaction-cancelled",
@@ -105,21 +172,24 @@ const SIMPLE_STOP_KEYS = {
   "storage-unavailable": "workbench.assistant-stop.storage-unavailable",
   "room-full": "workbench.assistant-stop.room-full",
   "model-error": "workbench.assistant-stop.model-error",
-} as const satisfies Readonly<Record<Exclude<AgentStopCategory, "turn-limit">, string>>;
+  "question-unreadable": "workbench.assistant-stop.question-unreadable",
+  "suggestion-unreadable": "workbench.assistant-stop.suggestion-unreadable",
+  "supplement-unavailable": "workbench.assistant-stop.supplement-unavailable",
+} as const satisfies Readonly<Record<Exclude<AgentStopCategory, "turn-limit" | "model-failed">, string>>;
 
 /**
- * Why a round stopped, in the person's words. A limit is a boundary the round kept, not a crash: what it did stays,
- * and the person can let it go on. Technical codes stay in diagnostics logs and never leak into user-facing text.
+ * Why a round stopped, in the person's words, from what the run says about its end: its category and, for a model call the provider
+ * failed, the provider's reason, in the same words a single call gets. A limit is a boundary the round kept, not a crash: what it did
+ * stays, and the person can let it go on. The run's `stop_reason` is for developers and is never read here.
  */
-export function stopInWords(reason: string, known?: AgentStopCategory, maxTurns?: number): string {
-  // The run says what kind of stop it was when it knows; only a reason the runtime gave as bare text is read for it.
-  const category = known ?? classifyPrologueStopReason(reason);
+export function stopInWords(stop: Pick<AgentRunView, "stop_category" | "model_failure">, maxTurns?: number): string {
+  const category = stop.stop_category;
   if (category === "turn-limit") {
     if (maxTurns === undefined) return readWorkbenchText("workbench.assistant-stop.turn-budget");
     return readWorkbenchText("workbench.assistant-stop.turn-limit", undefined, [{ name: "count", kind: "number", number: maxTurns, style: "decimal" }]);
   }
-  if (category !== null) return readWorkbenchText(SIMPLE_STOP_KEYS[category]);
-  return localizeWebErrorMessage(reason.trim(), "common.error.internal");
+  if (category === "model-failed") return readWorkbenchText(stop.model_failure ? MODEL_FAILURE_TEXT_KEYS[stop.model_failure] : "workbench.assistant-stop.model-error");
+  return readWorkbenchText(category ? SIMPLE_STOP_KEYS[category] : "common.error.internal");
 }
 
 /** A returned Memory tool can mean a pending candidate or no change; only its whole receipt says which, so a cut one is not read. */
@@ -131,12 +201,12 @@ function memoryActivityResult(item: AgentToolActivity): Partial<Pick<AssistantAc
   if (!result || typeof result !== "object" || Array.isArray(result)) return { state: "unknown" };
   if (item.name === "forget-memory") {
     if ("forgotten" in result && result.forgotten === true) return {};
-    if ("forgotten" in result && result.forgotten === false) return { state: "failed", detail: "这条记忆当前不可用或已不存在，没有停用。" };
+    if ("forgotten" in result && result.forgotten === false) return { state: "failed", detail: readWorkbenchText("workbench.assistant.error.memory-not-disabled") };
     return { state: "unknown" };
   }
   if (item.name === "erase-from-memory") {
     if ("erased" in result && result.erased === true) return {};
-    if ("erased" in result && result.erased === false) return { state: "failed", detail: "这条记忆当前不可用或已不存在，没有抹掉。" };
+    if ("erased" in result && result.erased === false) return { state: "failed", detail: readWorkbenchText("workbench.assistant.error.memory-not-erased") };
     return { state: "unknown" };
   }
   const candidate = "candidate_id" in result && typeof result.candidate_id === "string" && result.candidate_id.length > 0;
@@ -146,11 +216,12 @@ function memoryActivityResult(item: AgentToolActivity): Partial<Pick<AssistantAc
   if (result.memory_id === "" && candidate) return { verb: "memory-suggest", target: "" };
   return typeof result.memory_id === "string" && result.memory_id.length > 0 && !candidate ? {} : { state: "unknown" };
 }
+
 /**
  * The Agent tools' activity as the person reads it, keyed by a tool's name in the Agent Host's tool set or the runtime's own name for it
  * (`AGENT_TOOLS`; the side panel's browser tools are the runtime's, offered by the surface). Presenting stays here; the names are the set's.
  */
-const ACTIVITY_WORDS: Readonly<Record<string, string>> = { "find-capabilities": "lookup", "read-capability": "read", "change-capability": "change", "change-reversible": "change", "ask-user": "ask", "update-todo": "todo",
+const ACTIVITY_WORDS: Readonly<Record<string, string>> = { "find-capabilities": "lookup", "read-capability": "read", "change-capability": "change", "change-reversible": "change", "ask-user": "ask",
   "suggest-action": "suggest",
   // A professional Agent's own tools, as the person reads them: on files and commands, never a business capability.
   "read": "file-read", "read-file": "file-read", "list": "file-list", "search": "file-search", "edit": "file-change", "edit-file": "file-change",
@@ -160,11 +231,13 @@ const ACTIVITY_WORDS: Readonly<Record<string, string>> = { "find-capabilities": 
   // The person's memory.
   "remember": "memory-keep", "list-memories": "memory-list", "forget-memory": "memory-forget", "erase-from-memory": "memory-erase", "suggest-memory": "memory-suggest",
 };
+
 /**
  * The side panel's browser tools: runtime tools the surface offers, not in a role's `host_tools`, so not in the Agent tool set.
  * They are presentation-only here (the runtime names its own calls with them).
  */
 const SURFACE_ACTIVITY_WORDS: Readonly<Record<string, string>> = { "surface-list": "browser-list", "surface-observe": "browser-look", "surface-act": "browser-act" };
+
 /**
  * Activity verbs by tool name: the names come from the Agent Host's one tool set (`AGENT_TOOLS`), so a name the Host no longer has
  * never gets a word here, and the runtime's own name for a tool starts from the set's name for it. A tool the set has but nobody wrote
@@ -178,40 +251,75 @@ export const TOOL_ACTIVITY_VERBS: Readonly<Record<string, string>> = {
   })),
   ...SURFACE_ACTIVITY_WORDS,
 };
+
 /** What the Host itself did to a round, shown as activity. */
 const HOST_ACTIVITY_VERBS: Readonly<Record<string, string>> = {
   // The Host's own activities, by the ids it gives them: it let a round that only announced its next step continue, the
   // runtime condensed a long work's context, and a round ended still only saying what it would do after its one continuation.
-  "auto-continue": "auto-continue", compaction: "compact", "ended-on-promise": "ended-on-promise", approval: "approval",
+  subagent: "child", compaction: "compact", approval: "approval",
 };
+
 const ACTIVITY_VERBS: Readonly<Record<string, string>> = { ...TOOL_ACTIVITY_VERBS, ...HOST_ACTIVITY_VERBS };
-/** Plan-step tools (reading, reporting and progressing the step a round holds), by the tool set's origin, not by name. */
-const PLAN_STEP_TOOLS: ReadonlySet<string> = new Set(AGENT_TOOLS.filter(entry => entry.origin === "plan-step").flatMap(entry => [entry.name, entry.runtime_name ?? entry.name]));
+
+/**
+ * Sub-task traffic, messages to other sessions, the board and the plan step a round holds: not the assistant's own steps. The panel
+ * gets their words with the subagent / board surface (43-1), not as raw tool names.
+ */
+const NOT_OWN_STEPS: ReadonlySet<AgentActivityKind> = new Set(["subagent", "message", "board", "plan-step"]);
+
+/** A business capability read, changed or offered as a button: named by its provider and title, not by a tool. */
+const CAPABILITY_STEPS: ReadonlySet<AgentActivityKind> = new Set(["capability-read", "capability-change", "suggest"]);
+
+function readTarget(id: string | undefined, materials?: StoredRound["materials"]) {
+  if (!id) return "";
+  const key = directoryKey(id);
+  if (key) return readWorkbenchText(key);
+  const index = materials?.findIndex(entry => roundMaterialId("material", entry.material_id) === id);
+  if (!materials || index === undefined || index < 0) return "";
+  const item = materials[index]!;
+  if (!materials.some(other => other !== item && other.title === item.title)) return item.title;
+  const edition = assistantMaterialVersion(materials, index);
+  const label = edition !== undefined
+    ? readWorkbenchText("workbench.assistant-source.version", undefined, [{ name:"version", kind:"text", text:edition }])
+    : readWorkbenchText("workbench.assistant-source.attachment", undefined, [{ name:"n", kind:"number", number:index + 1, style:"decimal" }]);
+  return `${item.title} · ${label}`;
+}
 
 /** Activity in the person's terms: what was looked up, read or changed — not the tool log. */
-export function presentActivity(activity: readonly AgentToolActivity[], titles: CapabilityTitles | undefined, ended = false): AssistantActivity[] {
+export function presentActivity(activity: readonly AgentToolActivity[], titles: CapabilityTitles | undefined, ended = false, materials?: StoredRound["materials"]): AssistantActivity[] {
   return activity.flatMap(item => {
     if (item.name === "reasoning" || item.name === "context-remaining") return [];
-    // Sub-task traffic, messages to other sessions and task-board steps are not the assistant's own steps: the panel gets
-    // their words with the subagent / board surface (43-1), not as raw tool names.
-    if (item.name === "dispatch-subagent" || item.name === "await-subagents" || item.name === "steer-subagent"
-      || item.name === "session-send" || item.name.startsWith("board-") || PLAN_STEP_TOOLS.has(item.name)) return [];
-    const verb = desktopVerb(item, ACTIVITY_VERBS[item.name] ?? item.name);
-    const isCapability = verb === "read" || verb === "change" || verb === "suggest";
-    const named = isCapability ? titles?.get(item.target) : undefined;
-    const target = isCapability ? (named ? `${named.provider} · ${named.title}` : "") : item.target;
+    if (item.activity_kind && NOT_OWN_STEPS.has(item.activity_kind)) return [];
+    const source = item.name === ROUND_TEXT_READER;
+    const verb = item.skill ? "skill" : source ? "read" : desktopVerb(item, ACTIVITY_VERBS[item.name] ?? item.name);
+    const isCapability = !source && !item.skill && item.activity_kind !== undefined && CAPABILITY_STEPS.has(item.activity_kind);
+    const named = isCapability ? titles?.get(item.provider_id ? actionKey({ capability_id: item.target, provider_id: item.provider_id }) : item.target) : undefined;
+    const compaction = compactionActivityWords(item);
+    const target = item.skill ? item.skill.name ?? "" : source ? readTarget(item.read_material_id, materials) : isCapability ? (named ? `${named.provider} · ${named.title}` : "") : compaction ? compaction.target : item.target;
     // Sent and not finished: it may have happened, so it is neither done nor a failure to retry.
     const uncertain = item.state === "failed" && (item.error_code === "EFFECT_RECONCILE_REQUIRED" || item.error_code === "actions.outcome_unknown");
     const reason = item.state === "failed" && !uncertain ? (item.failure_reason ?? failureReason(item)) : undefined;
-    // A round that is over has nothing still going on: a step it never closed is one whose outcome nobody recorded.
+    // A step without a receipt is unknown when its round ends. Background child
+    // receipts arrive independently, joined by attempt in assistantChildActivity.
     const state = uncertain || (ended && item.state === "started") ? "unknown" as const : item.state;
-    const { detail, failure } = failedStep(item);
+    // invoke-skill can return the inline method body even when the invocation
+    // itself failed. Only an actual tool error is a diagnostic in that case.
+    const { detail, failure } = item.skill && !item.error_code ? {} : compaction
+      ? { detail: item.state === "failed" ? compaction.output : "" }
+      : failedStep(item);
     const capability = isCapability && item.target ? { capability_id: item.target } : {};
-    const answer = verb === "ask" && item.state === "completed" ? answerOf(item.output) : "";
+    // Where it went, for the page showing this conversation: read out of the plugin into it, or out of it into the plugin.
+    const plugin = named?.plugin_id && state === "completed" ? { kind: "plugin" as const, plugin_id: named.plugin_id } : undefined, here = { kind: "assistant-composer" as const };
+    const hint = plugin && verb === "read" ? { transfer_hint: { from: plugin, to: here } } : plugin && verb === "change" ? { transfer_hint: { from: here, to: plugin } } : {};
+    // The folder has a one-turn receipt. It cannot be carried to a successor as a lasting decision.
+    const answer = verb === "ask" && item.state === "completed" && !(item.answers?.length === 1 && item.answers[0]?.question_id === PROJECT_FOLDER_QUESTION)
+      ? item.answers?.map(({ values }) => values.length === 1 ? values[0] : format.list.text([...values])).filter(Boolean).join("\n")
+      : undefined;
     const code = state === "failed" && item.error_code ? { error_code: item.error_code } : {};
-    return [{ call_id: item.call_id, verb, target, state, ...capability, ...(reason ? { reason } : {}), ...(detail ? { detail } : {}), ...(failure ? { failure } : {}), ...code, ...(answer ? { answer } : {}),
+    return [{ call_id: item.call_id, verb, ...(item.child_run ? { child_run: item.child_run, target: "" } : { target }), state, ...capability, ...hint, ...(named ? { provider: named.provider } : {}),
+      ...(item.skill ? { skill: item.skill } : {}), ...(item.read_material_id ? { read_material_id: item.read_material_id } : {}), ...(reason ? { reason } : {}), ...(detail ? { detail } : {}), ...(failure ? { failure } : {}), ...code, ...(answer ? { answer } : {}), ...(item.answered_by_parent ? { answered_by_parent: true as const } : {}),
       ...memoryActivityResult(item),
-      ...(item.sequence !== undefined ? { sequence: item.sequence } : {}) }];
+      ...(item.at ? { at: item.at } : {}), ...(item.sequence !== undefined ? { sequence: item.sequence } : {}) }];
   });
 }
 
@@ -230,19 +338,137 @@ function failureReason(item: AgentToolActivity): AssistantActivity["reason"] {
   return undefined;
 }
 
-/** What the person answered a question with, from the runtime's receipt: what they wrote, or the options they picked. */
-function answerOf(output: string | undefined): string {
-  let parsed: { kind?: unknown; value?: unknown; picked?: unknown };
-  try { parsed = JSON.parse(output ?? ""); } catch { return ""; }
-  if (parsed.kind === "text" && (typeof parsed.value === "string" || typeof parsed.value === "boolean")) return String(parsed.value);
-  if (parsed.kind !== "questionnaire" || !Array.isArray(parsed.picked)) return "";
-  return parsed.picked.map(pick => {
-    const one = pick as { labels?: unknown; other?: unknown };
-    return format.list.text([...(Array.isArray(one.labels) ? one.labels.filter((label): label is string => typeof label === "string") : []), ...(typeof one.other === "string" && one.other ? [one.other] : [])]);
-  }).filter(Boolean).join("\n");
-}
-
 export function recoveryView(report: AgentRecoveryReport): AssistantRecovery {
   return { blockers: [...report.blockers], rounds: report.runs.filter(run => !run.subagent).map(run => ({ run_id: run.run_id, version: run.version, can_close: run.can_close,
     blockers: [...run.blockers], operations: run.operations.map(operation => ({ summary: operation.summary, outcome: operation.outcome })) })) };
+}
+
+/**
+ * What sort of failure a step's refusal was (specs/visual-ui-experience ⑤, user 2026-10-23), from the code recorded with the step
+ * (`error_code`), and for an input the capability's contract refused, which fields broke which rule, as the platform's validator recorded
+ * them with the refusal (`error_fields`, paths and keywords, never the values). The page says it in the person's words and folds the text
+ * itself away. An owner can declare its own kind. Without a declared kind or platform code the step stays unclassified.
+ */
+export function activityFailure(item: AgentToolActivity): AssistantActivityFailure | undefined {
+  const code = item.error_code;
+  const kind = item.error_kind ?? (code === "TOOL_ARGUMENTS_INVALID" ? "invalid" : code ? platformErrorKind(code) : undefined);
+  if (!kind) return undefined;
+  const fields = kind === "invalid" ? item.error_fields?.map(({ path, rule }) => ({ path, rule })) : undefined;
+  return { kind, ...(fields?.length ? { fields } : {}) };
+}
+
+/** A failed step's own text (bounded, the runtime's code prefix dropped) and how it is classified; empty for any other step. */
+export function failedStep(item: AgentToolActivity): { detail: string; failure?: AssistantActivityFailure } {
+  const detail = item.state === "failed" && item.output ? cutHead(item.output.replace(/\s+/g, " ").trim().replace(/^[A-Z][A-Z_]+:\s*/, ""), 300) : "";
+  return { detail, failure: item.state === "failed" ? activityFailure(item) : undefined };
+}
+
+/** A browser verb that was really a desktop step, as the person should read it. */
+export function desktopVerb(item: Pick<AgentToolActivity, "surface">, verb: string): string {
+  if (item.surface !== "desktop" || (verb !== "browser-look" && verb !== "browser-act" && verb !== "browser-list")) return verb;
+  return verb === "browser-look" ? "computer-look" : verb === "browser-list" ? "computer-list" : "computer-act";
+}
+
+type Document = AgentReviewRequest["document"];
+
+type RawReview = { summary: string; fields: AssistantPendingReview["fields"] };
+
+/** The shared quoting punctuation, in the page's language: it is part of the sentence, never a spliced code character. */
+const quoted = (value: string): OwnedTextRef => ({ owner: "workbench", key: "common.punctuation.quoted", args: [{ name: "value", kind: "text", text: value }] });
+
+/** The Host's words on a review, read in the current language: data pieces as they are. */
+export const reviewWordsText = (words: AgentReviewWords) => readReviewWords(words, text => say.text(text));
+
+/** A tool card of a shape this version no longer reads (stored before its fields changed) is named unreadable, never read as it is. */
+const UNREADABLE: OwnedTextRef = { owner: "workbench", key: "workbench.agent-review.unreadable" };
+
+const unreadableTool = (document: Document) => document.kind === "tool-operation" && !isReviewDocumentReadable(document);
+
+/** The original review words and data, also carried by the work line's task decision. */
+export function describeReview(document: Document): RawReview {
+  if (unreadableTool(document)) return { summary: say.text(UNREADABLE), fields: [] };
+  switch (document.kind) {
+    case "tool-operation": return { summary: reviewWordsText(document.summary_text),
+      fields: document.fields.map(field => ({ label: reviewWordsText(field.label_text), value: field.value ?? reviewWordsText(field.value_text) })) };
+    case "text-edit": {
+      const change = reviewTextChange(document);
+      return { summary: `${say.text(reviewText(document.exists ? "workbench.assistant-review.edit-file" : "workbench.assistant-review.create-file"))} ${document.target_path}`,
+        fields: [...(change ? reviewDiffFields(change.proposed) : []), ...(document.concurrent_text?.length ? [{ label: say.text(reviewText("workbench.assistant-review.field.warning")), value: say.text({ owner: "workbench", key: "workbench.assistant-review.overlap-warning", args: textArgs({ sessions: listArg(document.concurrent_text.map(reviewWordsText)) }) }) }] : [])] };
+    }
+    case "command": return { summary: say.text(reviewText(document.background ? "workbench.assistant-review.run-background" : "workbench.assistant-review.run-command")),
+      fields: [{ label: say.text(reviewText("workbench.assistant-review.field.command")), value: [document.command, ...document.args].join(" ") }, { label: say.text(reviewText("workbench.assistant-review.field.directory")), value: document.cwd || "." }, ...(document.escalate ? [{ label: say.text(reviewText("workbench.assistant-review.field.warning")), value: say.text(reviewText("workbench.assistant-review.requires-elevation")) }] : []),
+        ...(document.grants ? [{ label: say.text(reviewText("workbench.assistant-review.field.extra-access")), value: readReviewWords(grantWords(document.grants), text => say.text(text)) }] : [])] };
+    case "mcp": return { summary: `MCP · ${document.server} · ${document.tool}`, fields: [{ label: say.text(reviewText("workbench.assistant-review.field.arguments")), value: document.arguments_json }] };
+    case "rewind": return { summary: say.text(reviewText("workbench.assistant-review.rewind-checkpoint")), fields: document.files.map(file => ({ label: say.text(reviewText(REWIND_KEYS[file.change])), value: file.path })) };
+    // The board's own titles: the next step is what the person lets start, the finished one is where it stands.
+    case "step-continuation": return { summary: document.next.title, fields: document.finished ? [{ label: say.text(reviewText("workbench.assistant-review.field.finished-step")), value: document.finished.title }] : [] };
+    default: return { summary: say.text(reviewText("workbench.assistant-review.operation-needs-approval")), fields: [{ label: say.text(reviewText("workbench.assistant-review.field.content")), value: JSON.stringify(document, null, 2) }] };
+  }
+}
+
+const REWIND_KEYS = {
+  create: "workbench.assistant-review.field.rewind-create",
+  delete: "workbench.assistant-review.field.rewind-delete",
+  restore: "workbench.assistant-review.field.rewind-restore",
+} as const;
+
+type ReviewKey = Parameters<typeof reviewText>[0];
+
+const plain = (key: ReviewKey, value: AgentReviewWords): AssistantReviewField => ({ label: [reviewText(key)], value });
+
+const code = (key: ReviewKey, value: string, format: "sh" | "json"): AssistantReviewField => ({ label: [reviewText(key)], value, format });
+
+function grantWords(grants: NonNullable<Extract<Document, { kind: "command" }>["grants"]>): AgentReviewWords {
+  const requests = grants.paths.map(grant => uiText.text(grant.access === "write" ? "workbench.assistant-review.grant-write" : "workbench.assistant-review.grant-read", { path: grant.path }));
+  if (grants.network) requests.push(uiText.text("workbench.assistant-review.grant-network"));
+  return [{ owner: "workbench", key: "common.generated.formatted", args: textArgs({ value: listArg(requests) }) }];
+}
+
+function displayReview(document: Document, raw: RawReview, titleOf: (value: string) => string | null): AssistantReviewDisplay {
+  if (unreadableTool(document)) return { summary: [UNREADABLE], fields: [] };
+  switch (document.kind) {
+    case "tool-operation": {
+      const registered = document.plugin_review;
+      const fields = document.fields.map((field): AssistantReviewField => {
+        if (field.format) return { label: field.label_text, value: field.value ?? reviewWordsText(field.value_text), format: field.format };
+        if (field.value_text || field.value === undefined) return { label: field.label_text, value: field.value_text ?? [] };
+        const title = field.subject ? titleOf(field.value.trim()) : null;
+        return { label: field.label_text, value: [title ? quoted(title) : field.value] };
+      });
+      return registered ? { summary: [registered.title], fields: [
+        ...registered.fields.map(field => ({ label: [field.label], value: [field.value] })), ...fields,
+      ] } : { summary: document.summary_text, fields };
+    }
+    case "command": return { summary: [reviewText(document.background ? "workbench.assistant-review.run-background" : "workbench.assistant-review.run-command")],
+      fields: [code("workbench.assistant-review.field.command", raw.fields[0]!.value, "sh"), plain("workbench.assistant-review.field.directory", [document.cwd || "."]),
+        ...(document.escalate ? [plain("workbench.assistant-review.field.warning", [reviewText("workbench.assistant-review.requires-elevation")])] : []),
+        ...(document.grants ? [plain("workbench.assistant-review.field.extra-access", grantWords(document.grants))] : [])] };
+    case "text-edit": {
+      const fields: AssistantReviewField[] = raw.fields.flatMap(field => field.format === "diff"
+        ? [{ label: [field.label], value: field.value, format: field.format }] : []);
+      if (document.concurrent_text?.length) {
+        const sessions = document.concurrent_text.map(reviewWordsText);
+        fields.push(plain("workbench.assistant-review.field.warning", [{ owner: "workbench", key: "workbench.assistant-review.overlap-warning", args: textArgs({ sessions: listArg(sessions) }) }]));
+      }
+      return { summary: [reviewText(document.exists ? "workbench.assistant-review.edit-file" : "workbench.assistant-review.create-file"), " ", document.target_path], fields };
+    }
+    case "mcp": return { summary: [raw.summary], fields: [code("workbench.assistant-review.field.arguments", document.arguments_json, "json")] };
+    case "rewind": return { summary: [reviewText("workbench.assistant-review.rewind-checkpoint")], fields: document.files.map(file => plain(REWIND_KEYS[file.change], [file.path])) };
+    case "step-continuation": return { summary: [document.next.title], fields: document.finished ? [plain("workbench.assistant-review.field.finished-step", [document.finished.title])] : [] };
+    default: return { summary: [reviewText("workbench.assistant-review.operation-needs-approval")], fields: [plain("workbench.assistant-review.field.content", [raw.fields[0]!.value])] };
+  }
+}
+
+const displays = new WeakMap<AssistantPendingReview, AssistantReviewDisplay>();
+
+export const assistantReviewDisplay = (review: AssistantPendingReview) => displays.get(review);
+
+/** Language changes use this view's trusted copy. The review record, its fields and the decision keep their established shapes. */
+export function projectAssistantReview(request: AgentReviewRequest, titleOf: (value: string) => string | null, decisions: AgentReviewDecisions): AssistantPendingReview {
+  const { document } = request;
+  const raw = describeReview(document), display = displayReview(document, raw, titleOf);
+  const pending: AssistantPendingReview = { review_id: request.review_id, version: request.reference.version, reference: request.reference, decisions, kind: document.kind, run_id: request.run?.run_id ?? null, ...raw,
+    requested_at: request.requested_at };
+  displays.set(pending, display);
+  return pending;
 }

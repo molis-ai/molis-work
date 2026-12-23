@@ -1,0 +1,294 @@
+import { randomUUID } from "node:crypto";
+import {
+  LOCAL_PERSON_ACTOR_ID, bindActionHandler, type ActionCallContext, type ActionDefinition, type ActionProviderRegistration, type ActionReference, type ActionView,
+} from "@molis-ai/molis-work-contracts/platform/actions";
+import type { AssistantPendingReview, AssistantRound } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { AgentRunView, AgentStopCategory } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { EvaluationAnswerEnd, EvaluationRecordedAnswer, EvaluationRecordedCapability, EvaluationSampleView } from "@molis-ai/molis-work-contracts/services/evaluation";
+import { EvaluationBenchFailure, collectTaskWork, externalEffectOf, type EvaluationBenchResult } from "@molis-ai/molis-work-service-evaluation";
+import { openSqliteConnection } from "@molis-ai/molis-work-storage";
+import { assistantServiceFor } from "../assistant/assistant-http.js";
+import { ModelProviderStore, createModelProviderTables, type ModelProviderStore as Models } from "../model-provider-store.js";
+import { molisWorkHostProjectReference } from "../host-project-reference.js";
+import { MolisWorkLocalHost } from "../project-host.js";
+import type { MolisWorkLocalHostOptions } from "../project-host-options.js";
+import { projectActionAvailability } from "../project-plugin-state.js";
+import { MolisWorkProjectCatalog } from "../project-catalog.js";
+import { ensureSystemAgentService } from "../system-agent-service.js";
+import { installHostUiText } from "../ui-text-provider.js";
+import type { LocalWebCatalogRunner } from "../web-project-settings.js";
+import { evaluationHostErrors, recordedCapabilityErrors, recordedFailure } from "./host.js";
+
+/** The person's model as their Host resolved it for one question: the provider's own settings, the one model to use and its key. Never written down. */
+export type RoomModel = NonNullable<ReturnType<Models["resolveConfiguration"]>>;
+
+/** How long one message may take the Assistant. A round that waits on nothing and still goes on past it is stopped. */
+const TURN_MS = 6 * 60_000;
+const LOOK_AGAIN_MS = 120;
+/**
+ * The project's name in every room. The Assistant reads it, and a question's title may say what is scored, so it is never made from one.
+ * Changing it changes what every question starts from: each shipped question then needs a new version.
+ */
+const PROJECT_NAME = "Project 1";
+/**
+ * The kinds of confirmation given on the person's behalf: an action, a plugin's operation, the next step. A command, a file edit or an MCP
+ * server works on this computer, outside the room, and is refused. An action that would reach outside is stopped where it is called (`RoomHost`).
+ */
+const IN_THE_ROOM: ReadonlySet<string> = new Set(["tool-operation", "operation", "step-continuation", "next-step"]);
+
+const capabilityKey = (providerId: string, capabilityId: string): string => `${providerId}:${capabilityId}`;
+
+const isExternalRoomPermission = (perm: string): boolean =>
+  perm === "web_search:query"
+  || perm === "local:network"
+  || perm.startsWith("network.")
+  || perm.startsWith("network:")
+  || perm.startsWith("connector.")
+  || perm.startsWith("connectors:");
+
+/**
+ * Determines whether an action can reach outside the evaluation room (`S-evaluation-isolation`):
+ * blocks all external reachability even when `effect === "read"` (declared `external: true`, MCP
+ * providers, or network/connector/web-search permissions), plus anything `externalEffectOf` blocks.
+ */
+function roomExternalReachOf(view: ActionView | undefined): string | null {
+  const effectBlock = externalEffectOf(view);
+  if (effectBlock) return effectBlock;
+  if (!view) return "isolated_replay_blocks_undeclared_action";
+  if (view.action.external === true) return "evaluation_room_blocks_external_declared_action";
+  if (view.provider.kind === "mcp") return "evaluation_room_blocks_mcp_action";
+  if (view.action.permissions.some(isExternalRoomPermission)) return "evaluation_room_blocks_external_permissioned_action";
+  return null;
+}
+
+/**
+ * The room's Host. Any action that can reach outside (an external read or write, a send, an MCP action,
+ * a network/connector/web-search capability, or one it cannot read the declaration of) is refused when
+ * called through either `actionClient()` or `homeActionClient()`, unless the question answers it from
+ * what it holds: whatever the Assistant was allowed, nothing leaves.
+ */
+class RoomHost extends MolisWorkLocalHost {
+  /** `answered`: `provider:capability` of each action the question answers itself. Another action of the same provider is checked like any other. */
+  constructor(options: MolisWorkLocalHostOptions, readonly answered: Set<string>) { super(options); }
+
+  private guardClient<Client extends ReturnType<MolisWorkLocalHost["actionClient"]>>(client: Client): Client {
+    const answered = this.answered;
+    const findBlock = async (target: Client, caller: ActionCallContext, action: ActionReference, visited: Set<string>): Promise<string | null> => {
+      if (action.provider_id && answered.has(capabilityKey(action.provider_id, action.capability_id))) return null;
+      const visitKey = capabilityKey(action.provider_id ?? "", action.capability_id);
+      if (visited.has(visitKey)) return null;
+      visited.add(visitKey);
+      const view = await target.discoverOne(caller, action);
+      if (view && answered.has(capabilityKey(view.provider.provider_id, view.capability_id))) return null;
+      const direct = roomExternalReachOf(view);
+      if (direct) return direct;
+      for (const required of view?.action.required_actions ?? []) {
+        const nested = await findBlock(target, caller, required, visited);
+        if (nested) return nested;
+      }
+      return null;
+    };
+    return new Proxy(client, {
+      get: (target, name) => {
+        if (name === "invoke") {
+          return async (caller: ActionCallContext, action: ActionReference, input: unknown) => {
+            const why = await findBlock(target, caller, action, new Set());
+            if (why) throw evaluationHostErrors.outside_room(`Not in the room: ${action.capability_id} (${why})`, { key: "workbench.evaluation.error.replay-blocked" });
+            return target.invoke(caller, action, input);
+          };
+        }
+        const value: unknown = Reflect.get(target, name, target);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+  }
+
+  override actionClient(...args: Parameters<MolisWorkLocalHost["actionClient"]>): ReturnType<MolisWorkLocalHost["actionClient"]> {
+    return this.guardClient(super.actionClient(...args));
+  }
+
+  override homeActionClient(): ReturnType<MolisWorkLocalHost["homeActionClient"]> {
+    return this.guardClient(super.homeActionClient());
+  }
+}
+
+/** A model list with the one model in it. The key is only in this process's memory. */
+function oneModel({ provider, model, api_key }: RoomModel): Models {
+  const db = openSqliteConnection(":memory:");
+  createModelProviderTables(db);
+  const store = new ModelProviderStore({ db, secrets: { get: () => api_key } });
+  store.upsert({ ...provider, enabled: true, credential_ref: provider.credential_ref, models: [{ ...model, enabled: true }] });
+  return store;
+}
+
+const withModel = (withCatalog: LocalWebCatalogRunner, models: Models): LocalWebCatalogRunner => (options, operation) => withCatalog(options, catalog =>
+  operation(new Proxy(catalog, { get: (target, name) => {
+    if (name === "models") return models;
+    const value: unknown = Reflect.get(target, name, target);
+    return typeof value === "function" ? value.bind(target) : value;
+  } })));
+
+const fits = (when: EvaluationRecordedAnswer["when"], input: unknown): boolean => Object.entries(when ?? {})
+  .every(([key, value]) => input !== null && typeof input === "object" && (input as Record<string, unknown>)[key] === value);
+
+/** Answers one capability's calls from what the question holds: each answer once and in order, then as the contract says. */
+function recordedAnswers(capability: EvaluationRecordedCapability): (input: unknown) => unknown {
+  const used = new Set<EvaluationRecordedAnswer>();
+  return input => {
+    const matching = capability.answers.filter(answer => fits(answer.when, input)), next = matching.find(answer => !used.has(answer));
+    if (next) used.add(next);
+    const answer = next ?? (capability.effect === "read" ? [...matching].reverse().find(given => given.failure_class === undefined) : undefined);
+    if (answer?.failure_class !== undefined) throw recordedFailure(answer.failure_class);
+    if (answer) return answer.output ?? null;
+    if (capability.effect === "read") throw recordedCapabilityErrors.nothing("Nothing is kept for this input", { key: "workbench.evaluation.error.recorded-nothing" });
+    return { done: true };
+  };
+}
+
+/**
+ * The providers that answered the question's calls then, one per provider, each answering from what the question holds. They stand in for
+ * plugins: registered as plugins, two of them may offer an action of the same name, as two plugins may (a system provider's name is the
+ * platform's alone).
+ */
+function recordedProviders(capabilities: readonly EvaluationRecordedCapability[], project_id: string): readonly ActionProviderRegistration[] {
+  const byProvider = new Map<string, EvaluationRecordedCapability[]>();
+  for (const capability of capabilities) byProvider.set(capability.provider_id, [...byProvider.get(capability.provider_id) ?? [], capability]);
+  return [...byProvider].map(([provider_id, group]) => {
+    const bound = group.map(capability => {
+      const read = capability.effect === "read", answer = recordedAnswers(capability);
+      const definition: ActionDefinition<unknown, unknown> = { capability_id: capability.capability_id, operation: read ? "query" : "command", action: {
+        title: capability.title, description: capability.description, kind: read ? "query" : "operation", effect: capability.effect, scope: "project", audiences: ["agent"],
+        permissions: [], subject_kinds: [], input_schema: capability.input_schema as ActionDefinition["action"]["input_schema"] } };
+      return { definition, handler: bindActionHandler(definition, async (input, context) => {
+        if (!read) await context.beforeEffect();
+        return answer(input);
+      }) };
+    });
+    return { provider: { provider_id, title: group[0]!.provider_title, kind: "plugin" as const, project_id }, definitions: bound.map(item => item.definition), handlers: bound.map(item => item.handler) };
+  });
+}
+
+/**
+ * A round that stopped on the model, as the Host classed it: the provider failed the call, or gave nothing in time. Any other stop is the
+ * Assistant's own, and what it left is the answer to be scored.
+ */
+const ON_THE_MODEL: ReadonlySet<AgentStopCategory> = new Set(["model-failed", "model-idle"]);
+/** Outgrowing the model's window is filed under the model's failures, for the words the person gets; what filled it is the Assistant's own round. */
+const onTheModel = (run: Pick<AgentRunView, "stop_category" | "model_failure">): boolean =>
+  run.stop_category !== undefined && ON_THE_MODEL.has(run.stop_category) && run.model_failure !== "context_overflow";
+
+const replyOf = (round: AssistantRound | undefined): string => round ? [
+  ...round.turns.filter(turn => turn.kind === "assistant" && turn.text.trim()).map(turn => turn.text.trim()),
+  ...round.awaiting_input.map(question => [question.prompt, ...question.options.map(option => `- ${option.label}`)].join("\n")),
+].join("\n\n") : "";
+
+/**
+ * Does one question in an empty Home: a project with what the question names, the Assistant as it ships, the person's model. What the Assistant
+ * asks to change in the room is agreed to, as the person would; anything outside it is refused. Returns what was recorded, as plain data, and
+ * leaves the Home closed. The caller owns the directory and deletes it.
+ */
+export async function answerInRoom(home: string, sample: EvaluationSampleView, model: RoomModel, signal?: AbortSignal): Promise<EvaluationBenchResult> {
+  const task = sample.task!;
+  installHostUiText();
+  let withCatalog!: LocalWebCatalogRunner;
+  // A platform action the question holds answers of keeps its place: the platform's own, answering with them (`recordedAnswer`).
+  // Matched strictly by `(provider_id, capability_id)` so a foreign plugin capability never hijacks a platform action and sibling
+  // providers sharing a `capability_id` are never dropped.
+  const answered = new Set<string>(), inPlace = new Map<string, (input: unknown) => unknown>();
+  const recordedAnswer: MolisWorkLocalHostOptions["recordedAnswer"] = (provider, definition) => {
+    const capability = (task.capabilities ?? []).find(
+      one => one.provider_id === provider.provider_id && one.capability_id === definition.capability_id,
+    );
+    if (!capability) return undefined;
+    const key = capabilityKey(provider.provider_id, definition.capability_id);
+    const answer = inPlace.get(key) ?? recordedAnswers(capability);
+    inPlace.set(key, answer);
+    answered.add(key);
+    return async (input, caller) => {
+      if (definition.action.effect !== "read") await caller.beforeEffect();
+      return answer(input);
+    };
+  };
+  const host = new RoomHost({
+    homeDirectory: home, recordedAnswer,
+    workspacesFor: projectId => withCatalog({ homeDirectory: home }, catalog => catalog.listWorkspaceDirectory(projectId)),
+    actionAvailability: projectActionAvailability((settings, operation) => withCatalog(settings, operation), home),
+  }, answered);
+  try {
+    withCatalog = withModel(host.configurePersonalPlanning(home, host.ensureWebCatalog(home, options => MolisWorkProjectCatalog.open(options)).withCatalog), oneModel(model));
+    const system = ensureSystemAgentService(host, home, withCatalog);
+    await system.ready;
+    const referenceOf = (projectId: string) => withCatalog({ homeDirectory: home }, catalog => molisWorkHostProjectReference({ projectId, databasePath: catalog.getProject(projectId).database_path }));
+    const project = await withCatalog({ homeDirectory: home }, async catalog => {
+      const made = await catalog.createProject({ display_name: PROJECT_NAME, actor_id: LOCAL_PERSON_ACTOR_ID });
+      for (const plugin_id of task.plugins ?? []) catalog.addProjectPlugin({ project_id: made.project_id, plugin_id, actor_id: LOCAL_PERSON_ACTOR_ID });
+      return made.project_id;
+    });
+    const reference = await referenceOf(project);
+    await host.withProject(reference, () => undefined);
+    const registry = host.actionRegistry(reference);
+    // The rest stand in for plugins. One the room has already is refused here (`capability_duplicate`), and the question fails rather than
+    // answer with the real one.
+    for (const provider of recordedProviders(
+      (task.capabilities ?? []).filter(capability => !inPlace.has(capabilityKey(capability.provider_id, capability.capability_id))),
+      project,
+    )) {
+      registry.registerProvider(provider);
+      for (const definition of provider.definitions) host.answered.add(capabilityKey(provider.provider.provider_id, definition.capability_id));
+    }
+    for (const step of task.setup ?? []) {
+      await host.actionClient(reference).invoke(await host.localPersonContext(reference, signal), { capability_id: step.capability_id, provider_id: step.provider_id }, step.input);
+    }
+
+    const { service } = assistantServiceFor({ localHost: host, homeDirectory: home, agentHost: system.agentHost, agentReady: () => system.ready, projectReference: referenceOf,
+      projectTitle: async () => PROJECT_NAME, pages: async () => ["home"] });
+    const deciding = new Set<string>();
+    const settle = async (work_id: string, reviews: readonly AssistantPendingReview[]) => {
+      for (const review of reviews) {
+        if (deciding.has(review.review_id)) continue;
+        deciding.add(review.review_id);
+        await service.outcomes.decide(work_id, { review_id: review.review_id, version: review.version, decision: IN_THE_ROOM.has(review.kind) ? "approve" : "reject" });
+      }
+    };
+    /** Until the Assistant is done with the message, has asked the person something, or has had its time. */
+    const finish = async (work_id: string): Promise<EvaluationAnswerEnd> => {
+      for (const until = Date.now() + TURN_MS; ;) {
+        signal?.throwIfAborted();
+        const view = await service.read(work_id), { state } = view.work;
+        if (state === "waiting-review") await settle(work_id, view.reviews);
+        else if (state === "waiting-input") return "asked";
+        // A change whose effect is not known stops the round until the person has checked, and nobody in the room can: it goes no further.
+        else if (state === "failed" || state === "needs-check") return "failed";
+        else if (state !== "running" && state !== "unreadable") return "finished";
+        if (Date.now() > until) { await service.control(work_id, { kind: "stop" }); return "timed_out"; }
+        await new Promise(resolve => setTimeout(resolve, LOOK_AGAIN_MS));
+      }
+    };
+
+    let work_id: string | undefined, ended: EvaluationAnswerEnd = "finished";
+    for (const [index, text] of task.turns.entries()) {
+      const sent = await service.send({ text, request_id: randomUUID(), ...(work_id ? { work_id } : { scope: project }),
+        ...(index === 0 && task.materials?.length ? { materials: task.materials.map(({ title, text: body }) => ({ material_id: randomUUID(), kind: "text" as const, title, text: body, explicit: true })) } : {}),
+      }, { project_ref: reference });
+      work_id = sent.work.work_id;
+      ended = await finish(work_id);
+      if (ended === "timed_out" || ended === "failed") break;
+    }
+    const view = await service.read(work_id!), session_id = view.work.session_id, last = view.rounds.at(-1);
+    const board = session_id ? await system.agentHost.adapter("prologue").conversationBoard?.read({ runtime_id: "prologue", session_id }) : undefined;
+    // Why a round that failed stopped, as the Host classed it where it learned it: kept with the answer, never read from its words.
+    const run = ended === "failed" && session_id && last ? await system.agentHost.adapter("prologue").read({ run_id: last.run_id, session_id }) : undefined;
+    if (run && onTheModel(run)) throw new EvaluationBenchFailure("model_unavailable", `The round stopped on the model: ${run.stop_category}`);
+    host.observation!.layer.flush();
+    const homeCaller = await host.localPersonContext(undefined, signal);
+    const work = await collectTaskWork(host.homeActionClient(), homeCaller, () => host.homeActionClient(), sample, project);
+    const stopped = run?.stop_category ? { stopped: { category: run.stop_category, ...(run.model_failure ? { model_failure: run.model_failure } : {}) } } : {};
+    return {
+      work, model: { provider_id: model.provider.provider_id, model_id: model.model.model_id, api_format: model.provider.api_format },
+      answer: { reply: replyOf(last), ended, board: (board?.tasks ?? []).map(({ id, title, state, parent, after }) => ({ id, title, state, ...(parent ? { parent } : {}), ...(after?.length ? { after } : {}) })),
+        ...stopped },
+    };
+  } finally {
+    await host.close();
+  }
+}

@@ -2,7 +2,19 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
-import { UI_REQUEST_CLIENT_SCRIPT } from "@molis-ai/molis-work-ui-host";
+import { AGENT_REVIEW_CLIENT_FACTORY_SCRIPT } from "../dist/scripts/client/agent-review.js";
+import { settingsEntries } from "../dist/browser/settings/assets.js";
+import { UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT, UI_REQUEST_CLIENT_SCRIPT } from "@molis-ai/molis-work-ui-host";
+import {
+  CONTEXT_TOOLBAR_CLIENT_SCRIPT, COPY_FEEDBACK_CLIENT_SCRIPT, CRAFT_FINISH_CLIENT_SCRIPT,
+  FEEDBACK_CLIENT_SCRIPT, MICRO_INTERACTION_CLIENT_SCRIPT, ON_DEMAND_HELP_CLIENT_SCRIPT,
+  REFLOW_CLIENT_SCRIPT, SCROLL_FOLLOW_CLIENT_SCRIPT, SHOW_MORE_CLIENT_SCRIPT,
+  STREAM_TEXT_CLIENT_SCRIPT, DROP_ZONE_CLIENT_SCRIPT, COMPOSER_LOADER_CLIENT_SCRIPT,
+  FIELD_FIT_CLIENT_SCRIPT, FLOATING_DETAILS_CLIENT_SCRIPT, INPUT_RECEIPTS_CLIENT_SCRIPT,
+  INTERACTION_CLIENT_SCRIPT_TYPED_DATES, MEDIA_ZOOM_CLIENT_SCRIPT, OVERFLOW_FADE_CLIENT_SCRIPT,
+  ROVING_FOCUS_CLIENT_SCRIPT, SELECT_MENU_CLIENT_SCRIPT, STATE_RING_CLIENT_SCRIPT,
+  TIP_CLIENT_SCRIPT,
+} from "@molis-ai/molis-work-design-system";
 
 const compactor = fileURLToPath(new URL("../../../scripts/client-literals.mjs", import.meta.url));
 const compactClientScript = (source) => execFileSync(process.execPath, [compactor], {
@@ -25,7 +37,71 @@ const DEFAULT_BROWSER = {
  * The four special-flag entries preserve exact historical flags (personal-account without minifySyntax,
  * write-checkers banner/footer, and es2022/no-legal-comments targets).
  */
+// The enclosing page supplies server data and shared UI factories. The exported
+// function stays local to the expression and does not install a window namespace.
+function factory(entry, name, output) {
+  return {
+    ...DEFAULT_BROWSER,
+    entryPoints: ["src/" + entry + ".ts"],
+    globalName: "page",
+    banner: { js: "(() => {" },
+    footer: { js: "return page." + name + "; })()" },
+    outfile: output,
+  };
+}
+
 const BROWSER_BUNDLES = [
+  ...[
+    ["initialization", "mountShell", "shell-client"],
+    ["directory-width", "restoreWidth", "restore-width"],
+    ["home-tool-keys", "bindToolKeys"],
+    ["home-plugin", "mountHomePlugin"],
+    ["home-side", "bindHomeSide"],
+    ["side-view", "mountSideView"],
+    ["side-enable", "bindEnable"],
+    ["plugin-document", "mountDocument"],
+  ].map(([file, name, output = file]) => factory("browser/shell/" + file, name, "dist/" + output + ".js")),
+  ...["side-arrival", "settings-attention", "links-entry"].map(file => ({
+    ...DEFAULT_BROWSER,
+    entryPoints: ["src/browser/shell/" + file + ".ts"],
+    outfile: "dist/" + (file === "links-entry" ? "side-links" : file) + ".js",
+  })),
+  factory("browser/arrival/chooser", "startChooser", "dist/chooser-client.js"),
+  { ...DEFAULT_BROWSER, entryPoints: ["src/browser/arrival/search.ts"], outfile: "dist/chooser-search.js" },
+  { ...DEFAULT_BROWSER, entryPoints: ["src/browser/publishing/entry.ts"], outfile: "dist/publishing.js" },
+  { ...DEFAULT_BROWSER, entryPoints: ["src/browser/contextual/make.ts"], outfile: "dist/make.js" },
+  ...["skin", "bar", "specimen"].map(file => ({
+    ...DEFAULT_BROWSER, entryPoints: ["src/board/browser/" + file + ".ts"], outfile: "dist-board/board-" + file + "-client.js",
+  })),
+  factory("board/browser/assistant-frame", "startBoard", "dist-board/board-assistant-frame.js"),
+  ...["browser/entry", "computer/entry", "help"].map((entry) => ({
+    ...DEFAULT_BROWSER,
+    entryPoints: ["src/browser/side-tools/" + entry + ".ts"],
+    outfile: "dist/side-" + entry.split("/")[0] + "-client.js",
+  })),
+  { ...DEFAULT_BROWSER, entryPoints: ["src/browser/onboarding/entry.ts"], outfile: "dist/context-onboarding-client.js" },
+  ...["runtime", "plugins/frames"].map((entry) => ({
+    ...DEFAULT_BROWSER,
+    entryPoints: ["src/browser/settings/" + entry + ".ts"],
+    globalName: "page",
+    banner: { js: "(() => {" },
+    footer: { js: "return page.install; })()" },
+    outfile: "dist/settings-" + entry.split("/").pop() + ".js",
+  })),
+  ...Object.entries(settingsEntries).map(([name, entry]) => ({
+    ...DEFAULT_BROWSER,
+    entryPoints: ["src/browser/settings/" + entry + ".ts"],
+    format: "esm",
+    outfile: "dist/settings-" + name + "-client.js",
+  })),
+  { ...DEFAULT_BROWSER, entryPoints: ["src/browser/settings/loader.ts"], outfile: "dist/settings-loader.js" },
+  { ...DEFAULT_BROWSER, entryPoints: ["src/browser/settings/sync/entry-loader.ts"], outfile: "dist/settings-sync-loader.js" },
+  { ...DEFAULT_BROWSER, entryPoints: ["src/browser/settings/sync/indicator.ts"], outfile: "dist/sync-indicator-client.js" },
+  { ...DEFAULT_BROWSER, entryPoints: ["src/browser/settings/skills.ts"], globalName: "molisSkillUI", outfile: "dist/settings-skills-client.js" },
+  { ...DEFAULT_BROWSER, entryPoints: ["src/browser/settings/authorizations/entry.ts"], outfile: "dist/settings-authorizations-client.js" },
+  { ...DEFAULT_BROWSER, entryPoints: ["src/browser/capabilities/entry.ts"], outfile: "dist/capabilities-settings.js" },
+  { ...DEFAULT_BROWSER, entryPoints: ["src/browser/capabilities/open.ts"], outfile: "dist/automation-open.js" },
+  { ...DEFAULT_BROWSER, entryPoints: ["src/browser/capabilities/loader.ts"], outfile: "dist/capabilities-loader.js" },
   {
     entryPoints: ["src/browser/personal-account.ts"],
     outfile: "dist/scripts/personal-account-client.js",
@@ -39,11 +115,15 @@ const BROWSER_BUNDLES = [
     minifySyntax: false,
     legalComments: "none",
   },
+  { ...DEFAULT_BROWSER, entryPoints: ["src/browser/settings/memory/loader.ts"], outfile: "dist/settings-memory-loader.js" },
+  { ...DEFAULT_BROWSER, entryPoints: ["src/browser/settings/memory/entry.ts"], globalName: "molisWorkMemorySettings", outfile: "dist/settings-memory-client.js" },
   { ...DEFAULT_BROWSER, entryPoints: ["src/browser/knowledge/entry.ts"], outfile: "dist/knowledge-client.js" },
   { ...DEFAULT_BROWSER, entryPoints: ["src/browser/kit/entry.ts"], outfile: "dist/kit-client.js" },
   { ...DEFAULT_BROWSER, entryPoints: ["src/browser/kit/loader.ts"], outfile: "dist/kit-loader.js" },
   { ...DEFAULT_BROWSER, entryPoints: ["src/browser/work-records/entry.ts"], outfile: "dist/work-records-client.js" },
   { ...DEFAULT_BROWSER, entryPoints: ["src/browser/work-records/loader.ts"], outfile: "dist/work-records-loader.js" },
+  { ...DEFAULT_BROWSER, entryPoints: ["src/browser/evaluation/entry.ts"], outfile: "dist/evaluation-client.js" },
+  { ...DEFAULT_BROWSER, entryPoints: ["src/browser/evaluation/loader.ts"], outfile: "dist/evaluation-loader.js" },
   { ...DEFAULT_BROWSER, entryPoints: ["src/browser/characters/entry.ts"], outfile: "dist/characters-client.js" },
   { ...DEFAULT_BROWSER, entryPoints: ["src/browser/characters/loader.ts"], outfile: "dist/characters-loader.js" },
   { ...DEFAULT_BROWSER, entryPoints: ["src/browser/sessions/entry.ts"], outfile: "dist/sessions-client.js" },
@@ -61,11 +141,28 @@ const BROWSER_BUNDLES = [
   { ...DEFAULT_BROWSER, entryPoints: ["src/board/browser/collab-section.ts"], outfile: "dist-board/board-collab-section.js" },
   { ...DEFAULT_BROWSER, entryPoints: ["src/board/browser/service-connection-section.ts"], outfile: "dist-board/board-service-connection-section.js" },
   { ...DEFAULT_BROWSER, entryPoints: ["src/board/browser/environment-section.ts"], outfile: "dist-board/board-environment-section.js" },
-  { ...DEFAULT_BROWSER, entryPoints: ["src/browser/model-settings-progress.ts"], outfile: "dist/model-settings-progress.js" },
-  { ...DEFAULT_BROWSER, entryPoints: ["src/browser/connections-page.ts"], outfile: "dist/connections-page-client.js" },
-  { ...DEFAULT_BROWSER, entryPoints: ["src/board/browser/navigation-frame.ts"], outfile: "dist-board/board-navigation-frame.js" },
-  { ...DEFAULT_BROWSER, entryPoints: ["src/board/browser/assistant-frame.ts"], outfile: "dist-board/board-assistant-frame.js" },
-  { ...DEFAULT_BROWSER, entryPoints: ["src/browser/settings-return-entry.ts"], outfile: "dist/settings-return-client.js" },
+  ...[
+    ["settings/models/loader", "settings-models-loader"],
+    ["settings/connectors/loader", "settings-connectors-loader"],
+    ["settings/mcp-access", "settings-mcp-access"],
+    ["settings/reread", "settings-reread"],
+    ["settings/web-service", "settings-web-service"],
+    ["onboarding/dismiss", "onboarding-dismiss"],
+    ["onboarding/scene", "scene-onboarding"],
+    ["arrival/same-origin", "account-same-origin"],
+    ["shell/subscribe", "shell-subscribe"],
+  ].map(([entry, name]) => ({
+    ...DEFAULT_BROWSER, entryPoints: ["src/browser/" + entry + ".ts"], outfile: "dist/" + name + ".js",
+  })),
+  factory("browser/settings/judgment/entry", "mountRules", "dist/judgment-client.js"),
+  factory("browser/settings/judgment/bootstrap", "installRules", "dist/judgment-bootstrap.js"),
+  factory("browser/settings/home-model", "mountHomeSettings", "dist/home-model-settings.js"),
+  factory("browser/arrival/login-mark", "showLoginMark", "dist/login-mark.js"),
+  factory("browser/arrival/login", "bindLogin", "dist/login-entry.js"),
+  factory("browser/language-pack", "installPack", "dist/language-pack-client.js"),
+  factory("browser/appearance-head", "applyScopes", "dist/appearance-head-client.js"),
+  factory("browser/plugin-frame/register", "register", "dist/plugin-register.js"),
+  { ...DEFAULT_BROWSER, entryPoints: ["src/board/browser/work-line-frame.ts"], outfile: "dist-board/board-work-line-frame.js" },
   { ...DEFAULT_BROWSER, entryPoints: ["src/browser/account.ts"], outfile: "dist/account-client.js" },
   {
     ...DEFAULT_BROWSER,
@@ -77,13 +174,6 @@ const BROWSER_BUNDLES = [
   { ...DEFAULT_BROWSER, entryPoints: ["src/browser/owner-unavailable-copy.ts"], outfile: "dist/owner-unavailable-copy-client.js" },
   { ...DEFAULT_BROWSER, entryPoints: ["src/browser/settings-update.ts"], outfile: "dist/settings-update-client.js" },
   { ...DEFAULT_BROWSER, entryPoints: ["src/browser/runtime-panel.ts"], outfile: "dist/runtime-panel-client.js" },
-  {
-    ...DEFAULT_BROWSER,
-    entryPoints: ["src/browser/onboarding-recovery-primitives.ts"],
-    target: "es2022",
-    legalComments: "none",
-    outfile: "dist/onboarding-recovery-primitives.js",
-  },
   {
     ...DEFAULT_BROWSER,
     entryPoints: ["src/browser/language-entry.ts"],
@@ -100,12 +190,62 @@ const BROWSER_BUNDLES = [
   },
 ];
 
+// Assemble one module so the frame, its controls and its lifecycle share a single scope in the browser bundle.
+const frameControls = [
+  MICRO_INTERACTION_CLIENT_SCRIPT, COPY_FEEDBACK_CLIENT_SCRIPT, FEEDBACK_CLIENT_SCRIPT,
+  CRAFT_FINISH_CLIENT_SCRIPT, REFLOW_CLIENT_SCRIPT, SCROLL_FOLLOW_CLIENT_SCRIPT,
+  SHOW_MORE_CLIENT_SCRIPT, STREAM_TEXT_CLIENT_SCRIPT, STATE_RING_CLIENT_SCRIPT,
+  SELECT_MENU_CLIENT_SCRIPT, MEDIA_ZOOM_CLIENT_SCRIPT, DROP_ZONE_CLIENT_SCRIPT,
+  COMPOSER_LOADER_CLIENT_SCRIPT, OVERFLOW_FADE_CLIENT_SCRIPT, FIELD_FIT_CLIENT_SCRIPT,
+  ROVING_FOCUS_CLIENT_SCRIPT, FLOATING_DETAILS_CLIENT_SCRIPT, TIP_CLIENT_SCRIPT,
+  ON_DEMAND_HELP_CLIENT_SCRIPT,
+].join("");
+const frameProgram = `
+  import { startFrame } from "./src/browser/plugin-frame/entry.ts";
+  startFrame({
+    reviews: (${AGENT_REVIEW_CLIENT_FACTORY_SCRIPT}), lifecycle: (${UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT}),
+    toolbar: (${CONTEXT_TOOLBAR_CLIENT_SCRIPT}), interaction: (${INTERACTION_CLIENT_SCRIPT_TYPED_DATES}), receipts: (${INPUT_RECEIPTS_CLIENT_SCRIPT}),
+    installControls() { ${frameControls} }
+  });
+`;
+
 // Phase 1: build all browser bundles + in-memory composite bundles concurrently in one esbuild service.
-const [, frameResult, homeResult, subtaskResult] = await Promise.all([
+const richTextStubPlugin = {
+  name: "rich-text-browser-stubs",
+  setup(buildApi) {
+    // Resolve the public subpath using Node's `import` condition while keeping `platform: "browser"` for micromark's DOM entity decoder.
+    buildApi.onResolve({ filter: /^@molis-ai\/molis-work-plugin-sdk\/rich-text$/ }, () => ({
+      path: fileURLToPath(import.meta.resolve("@molis-ai/molis-work-plugin-sdk/rich-text")),
+    }));
+    // `markdown.ts` already disables all GFM footnote syntax tokens; stub the footnote package in the shared browser parser.
+    buildApi.onResolve({ filter: /^micromark-extension-gfm-footnote$/ }, () => ({ path: "stub", namespace: "gfm-footnote-stub" }));
+    buildApi.onLoad({ filter: /.*/, namespace: "gfm-footnote-stub" }, () => ({
+      contents: 'export const gfmFootnote = () => ({}); export const gfmFootnoteHtml = () => ({}); export const defaultBackLabel = () => "";',
+      loader: "js",
+    }));
+    // Only `parseMarkdown` is imported here; sanitize-html is server-only and never runs in the browser parser.
+    buildApi.onResolve({ filter: /^sanitize-html$/ }, () => ({ path: "stub", namespace: "sanitize-html-stub" }));
+    buildApi.onLoad({ filter: /.*/, namespace: "sanitize-html-stub" }, () => ({
+      contents: "export default function sanitizeHtml() { throw new Error('sanitize-html is unavailable in browser parser'); }",
+      loader: "js",
+    }));
+  },
+};
+const richTextProgram = `
+  import { parseMarkdown } from "@molis-ai/molis-work-plugin-sdk/rich-text";
+  globalThis.molisFrameMarkdown = parseMarkdown;
+`;
+// The page around Studio's sandbox preview: the parent end of the frame's port, with the shared toast and lifecycle.
+const sandboxPreviewProgram = `
+  import { startSandboxPreview } from "./src/browser/plugin-frame/sandbox-preview.ts";
+  ${FEEDBACK_CLIENT_SCRIPT}
+  startSandboxPreview((${UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT})());
+`;
+const [, frameResult, homeResult, subtaskResult, richTextResult] = await Promise.all([
   Promise.all(BROWSER_BUNDLES.map((options) => build(options))),
   build({
     ...DEFAULT_BROWSER,
-    entryPoints: ["src/browser/plugin-frame/entry.ts"],
+    stdin: { contents: frameProgram, resolveDir: process.cwd() },
     outfile: "dist/plugin-frame-client.js",
     write: false,
   }),
@@ -118,44 +258,63 @@ const [, frameResult, homeResult, subtaskResult] = await Promise.all([
     write: false,
   }),
   build({
-    ...DEFAULT_BROWSER,
-    entryPoints: ["src/browser/assistant-subtasks.ts"],
-    globalName: "molisAssistantSubtasks",
+    ...factory("browser/assistant-subtasks", "installAssistantSubtasks", "dist/assistant-subtasks-bundle.js"),
     target: "es2022",
     legalComments: "none",
     write: false,
   }),
+  build({
+    ...DEFAULT_BROWSER,
+    stdin: { contents: richTextProgram, resolveDir: process.cwd() },
+    target: "es2022",
+    legalComments: "none",
+    plugins: [richTextStubPlugin],
+    outfile: "dist/rich-text-client.js",
+    write: false,
+  }),
+  build({
+    ...DEFAULT_BROWSER,
+    stdin: { contents: sandboxPreviewProgram, resolveDir: process.cwd() },
+    outfile: "dist/sandbox-preview-client.js",
+  }),
 ]);
+
+const [frame] = frameResult.outputFiles;
+writeFileSync(frame.path, compactClientScript(frame.text));
+const [richText] = richTextResult.outputFiles;
+writeFileSync(richText.path, richText.text);
 
 // Phase 2: import compiled dist modules AFTER all browser bundles exist on disk (`readFileSync` dependencies).
 const [
   { workbenchClientSource },
-  { assistantSubtasksClient },
   { ACCOUNT_CLIENT_SCRIPT },
   { capabilitiesClientSource },
 ] = await Promise.all([
   import("../dist/page-assets.js"),
-  import("../dist/assistant-subtasks-client.js"),
   import("../dist/scripts/account.js"),
   import("../dist/scripts/capabilities-client.js"),
 ]);
 
 // Phase 3: compact client scripts and assemble dist/workbench-client.js keeping UI_REQUEST_CLIENT_SCRIPT byte-for-byte first.
-const [frame] = frameResult.outputFiles;
-writeFileSync(frame.path, compactClientScript(frame.text));
 const kit = new URL("../dist/kit-client.js", import.meta.url);
 writeFileSync(kit, compactClientScript(readFileSync(kit, "utf8")));
 writeFileSync(new URL("../dist/capabilities-client.js", import.meta.url), compactClientScript(capabilitiesClientSource()));
 const workRecords = new URL("../dist/work-records-client.js", import.meta.url);
 writeFileSync(workRecords, compactClientScript(readFileSync(workRecords, "utf8")));
+const evaluationClient = new URL("../dist/evaluation-client.js", import.meta.url);
+writeFileSync(evaluationClient, compactClientScript(readFileSync(evaluationClient, "utf8")));
 const sessions = new URL("../dist/sessions-client.js", import.meta.url);
 writeFileSync(sessions, compactClientScript(readFileSync(sessions, "utf8")));
+const memorySettings = new URL("../dist/settings-memory-client.js", import.meta.url);
+writeFileSync(memorySettings, compactClientScript(readFileSync(memorySettings, "utf8")));
 const mainline = new URL("../dist/mainline-client.js", import.meta.url);
 writeFileSync(mainline, compactClientScript(readFileSync(mainline, "utf8")));
 
 const source = workbenchClientSource();
 if (!source.startsWith(UI_REQUEST_CLIENT_SCRIPT)) throw new Error("Workbench request bootstrap must be first");
-const home = compactClientScript(homeResult.outputFiles[0].text);
+// Home serializes the typed custom-block function into an opaque iframe. esbuild already
+// minifies it. Pooling literals in the parent would leave the frame with unbound names.
+const home = homeResult.outputFiles[0].text;
 const body = compactClientScript(source.slice(UI_REQUEST_CLIENT_SCRIPT.length));
 writeFileSync(
   new URL("../dist/workbench-client.js", import.meta.url),
@@ -165,5 +324,7 @@ writeFileSync(
 const subtask = subtaskResult.outputFiles[0].text;
 writeFileSync(
   new URL("../dist/assistant-subtasks-bundle.js", import.meta.url),
-  compactClientScript(assistantSubtasksClient(subtask)),
+  compactClientScript(`${subtask.trim()}({
+    mountPluginClient: (${UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT})(), reviews: (${AGENT_REVIEW_CLIENT_FACTORY_SCRIPT})
+  });`),
 );

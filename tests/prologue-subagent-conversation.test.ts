@@ -1,13 +1,14 @@
+import { inAssistantPage } from "./fixtures/assistant-saved-text.js";
+import { pageText } from "./fixtures/page-text.js";
 import { WORKBENCH_LANGUAGES } from "@molis-ai/molis-work-app-workbench";
-import { childPromptDelivery, childTail } from "../horizontal/agent-host/dist/adapters/prologue-child-setup.js";
-import { TASKBOARD_PROMPT } from "../horizontal/agent-host/dist/taskboard-prompt.js";
+import { childPromptDelivery, childTail } from "../horizontal/agent-host/dist/adapters/prologue-round-children.js";
+import { TASKBOARD_PROMPT } from "../horizontal/agent-host/dist/run-prompts.js";
 import { extractFencedMaterials } from "./fixtures/fenced-materials.js";
 import { builtinRegistrations } from "../apps/local-host/dist/agent-definitions/builtin-agents.js";
 import { codingPrompts } from "./fixtures/shipped-prompts.js";
-import { PROJECT_GUIDANCE } from "@molis-ai/molis-work-module-projects";
-import { declaredPrompts, agentPrompt, allowedEditor, resolvedPrompt } from "./fixtures/agent-prompts.js";
+import { declaredPrompts, agentPrompt, allowedEditor, guidanceEntry, resolvedPrompt } from "./fixtures/agent-prompts.js";
 import { DatabaseSync } from "node:sqlite";
-import { PROMPT_TABLES_SQL, PromptRegister, fillPrompt, promptHash, replyLanguageLine, REPLY_LANGUAGE } from "@molis-ai/molis-work-service-prompts";
+import { PROJECT_GUIDANCE, PROMPT_TABLES_SQL, PromptRegister, fillPrompt, promptHash, replyLanguageLine, REPLY_LANGUAGE, type ProjectGuidancePromptEntry } from "@molis-ai/molis-work-service-prompts";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createServer } from "node:http";
@@ -15,11 +16,13 @@ import { mkdir, mkdtemp, realpath, rename, rm, symlink, unlink, writeFile } from
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
+import { appStore } from "./fixtures/sdk-app-store.js";
 import { createRequire } from "node:module";
-import { AgentHost, AgentReviewQueue, PARKED_ANSWER, createPrologueNodeAdapter, waitForSubagentChange } from "@molis-ai/molis-work-service-agent-host";
+import { AgentHost, AgentReviewQueue, PARKED_ANSWER, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
+import { waitForSubagentChange } from "@molis-ai/molis-work-service-agent-host/testing";
 import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
-import { BUSINESS_HOST_TOOLS, BUSINESS_SUBAGENT_HOST_TOOLS, type AgentManifest } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
-import type { AgentSubagentCommand, AgentSubagentControl, AgentActionClient } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { CONVERSATION_CHILD_HOST_TOOLS, CONVERSATION_HOST_TOOLS, SUBAGENT_HOST_TOOLS, type AgentManifest } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import type { AgentConversationBoardView, AgentSubagentCommand, AgentSubagentControl, AgentActionClient } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { skillAutoChars } from "@molis-ai/molis-work-contracts/services/skills";
 import { cogniaScriptedResponse as reply } from "./fixtures/cognia-model-response.js";
@@ -36,7 +39,9 @@ const { createRuntime, createConservativeCounter } = await import(requireSdk.res
 /** The fixture model's window: each round's text budget for the Skills it picks comes from it (D-15). */
 const WINDOW = 64_000;
 
-async function fixture(script: (body: Wire) => Response | Promise<Response>, checks?: Parameters<typeof createPrologueNodeAdapter>[0]["checks"], prompts?: PromptRegister) {
+async function fixture(script: (body: Wire) => Response | Promise<Response>, checks?: Parameters<typeof createPrologueNodeAdapter>[0]["checks"], prompts?: PromptRegister,
+  guidance: readonly ProjectGuidancePromptEntry[] = []) {
+  const projectGuidance = async () => guidance;
   const root = await realpath(await mkdtemp(join(tmpdir(), "molis-sai-")));
   const requests: Wire[] = [], errors: unknown[] = [];
   const server = createServer(async (request, response) => {
@@ -52,11 +57,11 @@ async function fixture(script: (body: Wire) => Response | Promise<Response>, che
   });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address(); assert.ok(address && typeof address !== "string");
-  let queue = new AgentReviewQueue({ permissions: testPermissionService() });
+  let queue = new AgentReviewQueue({ permissions: testPermissionService({ cautious: ["p"] }) });
   const make = () => createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "447ce6ba-36b1-4820-9f7b-4935d04de356", appVersion: "1.0.0" }, storageRoot: join(root, "sdk"), reviewQueue: queue, questionTypes: ["choice", "number", "reference"],
     ...(checks === undefined ? {} : { checks }),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: `http://127.0.0.1:${address.port}/v1/messages`, model: "fixture", credential_ref: "fixture", prompt_cache: "best-effort", context_tokens: WINDOW }), resolveCredential: () => "test-only" });
-  let adapter = await make(), host = new AgentHost({ reviews: queue, prompts: prompts ?? declaredPrompts }); host.register(adapter);
+  let adapter = await make(), host = new AgentHost({ reviews: queue, prompts: prompts ?? declaredPrompts, projectGuidance }); host.register(adapter);
   const until = async (done: () => boolean | Promise<boolean>) => {
     for (const deadline = Date.now() + 25_000; !await done();) {
       if (errors.length) throw errors[0];
@@ -66,9 +71,30 @@ async function fixture(script: (body: Wire) => Response | Promise<Response>, che
     }
   };
   return { root, requests, errors, until, get adapter() { return adapter; }, get host() { return host; },
-    async reopen() { await adapter.close(); queue = new AgentReviewQueue({ permissions: testPermissionService() }); adapter = await make(); host = new AgentHost({ reviews: queue, prompts: prompts ?? declaredPrompts }); host.register(adapter); },
+    async reopen() { await adapter.close(); queue = new AgentReviewQueue({ permissions: testPermissionService({ cautious: ["p"] }) }); adapter = await make(); host = new AgentHost({ reviews: queue, prompts: prompts ?? declaredPrompts, projectGuidance }); host.register(adapter); },
     async close() { await adapter.close(); server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); await rm(root, { recursive: true, force: true }); } };
 }
+
+test("a child without its own folder cannot exceed its parent even when all its tools are shared", async t => {
+  const f = await fixture(() => reply());
+  t.after(() => f.close());
+  const session = await f.adapter.createSession({ ...owner, title: "Child limits" });
+  const tools = ["ask-user"];
+  for (const execution of ["read-only", "text-edit"] as const) {
+    const manifest: AgentManifest = {
+      roles: [{ role_id: "parent", name: "Parent", prompts: [], execution, host_tools: [...tools, "read-file", "dispatch-subagent"] }],
+      subagents: { parent_role_ids: ["parent"], roles: [{ role_id: "child", name: "Child", execution: "operate", host_tools: tools }] },
+    };
+    for (const folder of [false, true]) {
+      await assert.rejects(f.host.start("prologue", { ...owner, session, role_id: "parent", task: "Delegate.",
+        ...(folder ? { directory: { canonical_path: f.root, realpath_verified: true } } : {}) },
+      { manifest, prompts: [agentPrompt("child", "Check the facts.")], authorizedDirectories: [f.root] }),
+      { code: "agent.role_execution_exceeded", kind: "invalid", text_key: "workbench.agent-host.error.child-tools", message: /Child role exceeds/ });
+    }
+  }
+  assert.deepEqual(f.requests, []);
+  assert.deepEqual((await f.adapter.readSession(session)).runs, []);
+});
 
 for (const cancel of [false, true]) test(`a foreground child cannot spend the parent's pending page, cancel=${cancel}`, { timeout: 35_000 }, async t => {
   const db = new DatabaseSync(":memory:");
@@ -110,7 +136,7 @@ for (const cancel of [false, true]) test(`a foreground child cannot spend the pa
   try {
     directory = await realpath(f.root);
     const place = { directory: { canonical_path: directory, realpath_verified: true as const } };
-    const session = await f.adapter.createSession({ ...owner, ...place, title: "Read and dispatch" });
+    const session = await f.adapter.createSession({ ...owner, title: "Read and dispatch" });
     const parent = await f.host.start("prologue", { ...owner, ...place, session, role_id: "parent", task: "Read your rules and delegate." },
       { manifest, prompts, authorizedDirectories: [directory] });
     await f.until(async () => child || (await f.adapter.read(parent.ref)).phase === "failed" || parents > 1);
@@ -130,7 +156,7 @@ for (const cancel of [false, true]) test(`a foreground child cannot spend the pa
   } finally { release.resolve(); await f.close(); }
 });
 
-for (const business of [false, true]) test(`${business ? "business" : "workspace"} child prompts count per sending run, including failure, continuation and retry`, { timeout: 45_000 }, async t => {
+for (const gateway of [false, true]) test(`${gateway ? "gateway" : "folder"} child prompts count per sending run, including failure, continuation and retry`, { timeout: 45_000 }, async t => {
   const db = new DatabaseSync(":memory:");
   t.after(() => db.close());
   db.exec(PROMPT_TABLES_SQL);
@@ -147,10 +173,10 @@ for (const business of [false, true]) test(`${business ? "business" : "workspace
   const client: AgentActionClient = { discover: async () => [], invoke: async () => assert.fail("unexpected action") };
   const manifest: AgentManifest = {
     roles: [{ role_id: "parent", name: "Parent", prompts: ["base", "parent", "appendix"],
-      ...(business ? { workspace: "business", execution: "operate", host_tools: [...BUSINESS_HOST_TOOLS, ...BUSINESS_SUBAGENT_HOST_TOOLS] } :
+      ...(gateway ? { execution: "operate", host_tools: [...CONVERSATION_HOST_TOOLS, ...SUBAGENT_HOST_TOOLS] } :
         { host_tools: ["read-file", "dispatch-subagent", "await-subagents", "steer-subagent"] }) }],
     subagents: { parent_role_ids: ["parent"], roles: ["worker", "idle"].map(role_id =>
-      ({ role_id, name: role_id, host_tools: business ? [...BUSINESS_HOST_TOOLS] : ["read-file"] })) },
+      ({ role_id, name: role_id, host_tools: gateway ? [...CONVERSATION_CHILD_HOST_TOOLS] : ["read-file"] })) },
   };
   let parents = 0, children = 0, failingCalls = 0;
   let directory: string;
@@ -184,14 +210,14 @@ for (const business of [false, true]) test(`${business ? "business" : "workspace
     }
     return reply(undefined, "Parent done.");
   }, { holdWorkspaceDirectory: async (project, path) => project === owner.project_id && path === directory
-    ? { identity: "fixture", beforeEffect: async () => {}, assertCurrent() {} } : undefined }, register);
+    ? { identity: "fixture", beforeEffect: async () => {}, assertCurrent() {} } : undefined }, register, [guidanceEntry("Project rule.")]);
   try {
     directory = await realpath(f.root);
-    const place = business ? { workspace: "business" as const, role_id: "parent" } : { directory: { canonical_path: directory, realpath_verified: true as const } };
-    const session = await f.adapter.createSession({ ...owner, ...place, title: "Count prompts" });
-    const parent = await f.host.start("prologue", { ...owner, ...place, session, role_id: "parent", task: "Delegate twice.", ...(business ? { action_gateway: true } : {}) },
-      { manifest, prompts: [...prompts, appendix], project_prompts: [resolvedPrompt(PROJECT_GUIDANCE.prompt_id, "Project rule.", { owner_id: PROJECT_GUIDANCE.owner_id })], reply_language: { locale: "en", name: "English" },
-        authorizedDirectories: business ? [] : [directory], actions: async () => client });
+    const place = gateway ? { action_gateway: true as const } : { directory: { canonical_path: directory, realpath_verified: true as const } };
+    const session = await f.adapter.createSession({ ...owner, role_id: "parent", title: "Count prompts" });
+    const parent = await f.host.start("prologue", { ...owner, ...place, session, role_id: "parent", task: "Delegate twice." },
+      { manifest, prompts: [...prompts, appendix], reply_language: { locale: "en", name: "English" },
+        authorizedDirectories: gateway ? [] : [directory], actions: async () => client });
     const list = () => f.adapter.subagents!.list(parent.ref);
     await f.until(async () => (await f.adapter.read(parent.ref)).phase === "completed");
     await f.until(async () => (await list()).every(child => ["completed", "failed"].includes(child.state)));
@@ -324,7 +350,7 @@ test("subtask original requests deliver once, continue the same child and surviv
     const manifest = structuredClone(codingAgentManifest);
     manifest.subagents!.roles = manifest.subagents!.roles.filter(one => one.role_id === "coding-reader");
     const directory = { canonical_path: f.root, realpath_verified: true };
-    const session = await f.adapter.createSession({ ...owner, title: "SAI parent", directory });
+    const session = await f.adapter.createSession({ ...owner, title: "SAI parent" });
     const parent = await f.host.start("prologue", { ...owner, session, directory, role_id: "coordinator", task: "Dispatch one child." }, { manifest, prompts: codingPrompts, authorizedDirectories: [f.root] });
     await f.until(() => childCalls === 1);
     const [child] = await f.adapter.subagents!.list(parent.ref); assert.ok(child?.child_run);
@@ -333,7 +359,7 @@ test("subtask original requests deliver once, continue the same child and surviv
     assert.throws(() => port().assertCurrent!({ ...parent.ref, run_id: "another-parent" }, child.subagent_id, child.child_run!), { code: "agent.collaboration_unknown" });
     const control: AgentSubagentControl = { actor_id: owner.actor_id, original_text: text, execution: {} };
     const send: AgentSubagentCommand = { kind: "send", text, child_run: child.child_run, request_id: "original-send" };
-    await assert.rejects(port().command!(parent.ref, child.subagent_id, send, { ...control, original_text: undefined }), /原件/);
+    await assert.rejects(port().command!(parent.ref, child.subagent_id, send, { ...control, original_text: undefined }), { code: "agent.capability_unavailable", text_key: "common.error.invalid" });
     const snapshot = await waitForSubagentChange(port(), parent.ref, child.subagent_id, null, 0);
     const changed = waitForSubagentChange(port(), parent.ref, child.subagent_id, snapshot.version, 10_000);
     const accepted = await port().command!(parent.ref, child.subagent_id, send, control);
@@ -356,9 +382,13 @@ test("subtask original requests deliver once, continue the same child and surviv
     const [after] = await port().list(parent.ref); assert.ok(after?.child_run);
     assert.equal(after.subagent_id, child.subagent_id); assert.equal(after.child_run.session_id, child.child_run.session_id);
     assert.notEqual(after.child_run.run_id, child.child_run.run_id); assert.equal(childCalls, 3);
-    assert.throws(() => port().assertCurrent!(parent.ref, child.subagent_id, child.child_run!), /原子任务执行已改变/);
+    assert.throws(() => port().assertCurrent!(parent.ref, child.subagent_id, child.child_run!), { code: "agent.collaboration_unknown", text_key: "workbench.prologue.error.subtask-changed" });
     assert.doesNotThrow(() => port().assertCurrent!(parent.ref, child.subagent_id, after.child_run!));
     assert.equal((await port().command!(parent.ref, child.subagent_id, { kind: "stop", child_run: child.child_run, request_id: "stale-stop" }, control)).state, "not-applied");
+    for (const locale of ["en", "ja"] as const) {
+      const receipt = await inAssistantPage(locale, () => port().checkRequest!(parent.ref, child.subagent_id, "stale-stop", control.actor_id));
+      assert.deepEqual(receipt, { state: "not-applied", reason: pageText(locale)("workbench.prologue.error.subtask-changed") });
+    }
     assert.equal((await port().command!(parent.ref, child.subagent_id, { kind: "extend-budget", child_run: after.child_run, attempts: 1, request_id: "allow-one-retry" }, control)).state, "applied");
     assert.equal((await port().command!(parent.ref, child.subagent_id, { kind: "retry", child_run: after.child_run, source: "user-requested", request_id: "retry-without-person-text" }, control)).state, "applied");
     await f.until(async () => (await port().list(parent.ref))[0]?.state === "completed");
@@ -401,7 +431,20 @@ test("subtask original requests deliver once, continue the same child and surviv
       await f.adapter.close();
     }
     await saveIndex(index);
-    // Public Session adoption supplies a historical fixture with two caller prompts, as a prompt hook can write.
+    // A fresh import would have a different session identity. Plant the historical events in the original
+    // terminal row through the Host, preserving the SDK's envelope and the links to the child and its receipts.
+    const rows = appStore(inspector, "447ce6ba-36b1-4820-9f7b-4935d04de356");
+    const history = async (session: { id: string }, run: { id: string }, events: readonly unknown[]) => {
+      const key = { kind: "runs", id: `${session.id}.${run.id}` };
+      const row = await rows.get(key); assert.ok(row);
+      const bytes = await rows.readSecure(key);
+      try {
+        const record = JSON.parse(new TextDecoder().decode(bytes));
+        assert.equal(row.metadata.through, record.events.length);
+        await rows.commit({ ...key, expectedVersion: row.version, metadata: { ...row.metadata, through: events.length },
+          secureBody: new TextEncoder().encode(JSON.stringify({ ...record, events })) });
+      } finally { bytes.fill(0); }
+    };
     const runtime = await createRuntime({ app: { appId: "447ce6ba-36b1-4820-9f7b-4935d04de356", appVersion: "1.0.0" }, host: inspector, preset: "local-agent" });
     const parentSession = await runtime.sessions.open({ kind: "session", id: parent.ref.session_id, revision: 1 }); assert.ok(parentSession);
     const originalParentRun = { kind: "run", id: parent.ref.run_id, revision: 1 } as const;
@@ -410,11 +453,12 @@ test("subtask original requests deliver once, continue the same child and surviv
     const results = envelopes.filter((envelope: { attachments: Array<{ kind: string }> }) => envelope.attachments.some(one => one.kind === "subagent-result"));
     assert.equal(results.length, 3);
     const ordinary = await runtime.sessions.create({ title: "Ordinary sender" });
-    const noticeEnvelope = (key: string, change: Record<string, unknown> = {}) => runtime.delivery.receiveInjection({
+    // Planted through the SDK's own injection (received and accepted in one step), as any peer would send them.
+    const noticeEnvelope = async (key: string, change: Record<string, unknown> = {}) => runtime.delivery.get((await runtime.delivery.inject({
       to: parentSession.ref, from: ordinary.ref, body: "Ordinary peer text", idempotencyKey: key, ...change,
-    }, Date.now());
+    })).envelope);
     const valid = results[0]!;
-    const malformed = [
+    const malformed = await Promise.all([
       noticeEnvelope("ordinary"),
       noticeEnvelope("self-wait", { from: parentSession.ref, body: "SELF_WAIT_PROTOCOL: wait original-board original-step" }),
       noticeEnvelope("missing", { from: valid.from, body: "Old protocol has no display metadata" }),
@@ -422,15 +466,15 @@ test("subtask original requests deliver once, continue the same child and surviv
       noticeEnvelope("wrong-from", { body: valid.body, attachments: valid.attachments }),
       noticeEnvelope("wrong-to", { to: ordinary.ref, from: valid.from, body: valid.body, attachments: valid.attachments }),
       noticeEnvelope("duplicate-result", { from: valid.from, body: valid.body, attachments: [...valid.attachments, ...valid.attachments.filter((one: { kind: string }) => one.kind === "subagent-result")] }),
-    ];
+    ]);
     const originalNotice = envelopes.find((envelope: { attachments: Array<{ kind: string }> }) => envelope.attachments.some(one => one.kind === "subagent-input")); assert.ok(originalNotice);
     const displayEnvelopes = [...results, originalNotice, ...malformed];
     await runtime.delivery.flush();
-    await parentSession.adoptRun(originalParentRun, [...displayEnvelopes.map(envelope => ({ type: "prompt", role: "user", source: "peer", text: envelope.body, injection: envelope.ref, atMs: 1 })), ...parentEvents]);
+    await history(parentSession.ref, originalParentRun, [...displayEnvelopes.map(envelope => ({ type: "prompt", role: "user", source: "peer", text: envelope.body, injection: envelope.ref, atMs: 1 })), ...parentEvents]);
     const childSession = await runtime.sessions.open({ kind: "session", id: after.child_run.session_id, revision: 1 }); assert.ok(childSession);
     const run = { kind: "run", id: after.child_run.run_id, revision: 1 } as const;
     const events = await childSession.replay(run);
-    await childSession.adoptRun(run, [{ type: "prompt", role: "user", source: "person", text: "NON_CALLER_PROMPT", atMs: 1 }, ...events]);
+    await history(childSession.ref, run, [{ type: "prompt", role: "user", source: "person", text: "NON_CALLER_PROMPT", atMs: 1 }, ...events]);
     await runtime.shutdown(); await f.reopen();
     const preceded = await port().conversation!(parent.ref, child.subagent_id);
     assert.ok(preceded.messages.some(one => one.run.run_id === run.id && one.notice === "task-unavailable" && !one.text));
@@ -443,10 +487,12 @@ test("subtask original requests deliver once, continue the same child and surviv
       ["notice", "", "subagent-input"], ["notice", "Ordinary peer text", undefined],
       ...Array.from({ length: 6 }, () => ["notice", "", "peer-update"]),
     ], "each historical attempt keeps its own summary; incomplete and foreign facts cannot expose model protocol");
+    assert.deepEqual(parentView.turns.slice(1, 1 + displayEnvelopes.length).flatMap((turn, index) => turn.self_update ? [displayEnvelopes[index]!.ref] : []),
+      [malformed[1]!.ref], "only an authenticated update from the same session is eligible for grouping with its automatic opening");
     await f.adapter.close();
     const changedRuntime = await createRuntime({ app: { appId: "447ce6ba-36b1-4820-9f7b-4935d04de356", appVersion: "1.0.0" }, host: inspector, preset: "local-agent" });
     const changedSession = await changedRuntime.sessions.open(childSession.ref); assert.ok(changedSession);
-    await changedSession.adoptRun(run, [{ type: "prompt", role: "user", text: "HOOK_EXTRA_CALLER", atMs: 1 }, ...events]);
+    await history(changedSession.ref, run, [{ type: "prompt", role: "user", text: "HOOK_EXTRA_CALLER", atMs: 1 }, ...events]);
     await changedRuntime.shutdown(); await f.reopen();
     const ambiguous = await port().conversation!(parent.ref, child.subagent_id);
     assert.equal(ambiguous.messages.filter(one => one.run.run_id === run.id && one.notice === "task-unavailable").length, 2);
@@ -473,10 +519,15 @@ test("subtask original requests deliver once, continue the same child and surviv
     for (const [id, text] of [[child.child_run!.run_id, legacyTask], [retried.child_run!.run_id, legacyRetry]]) {
       const ref = { kind: "run", id, revision: 1 } as const;
       const raw = await legacySession.replay(ref);
-      await legacySession.adoptRun(ref, raw.map((event: { type: string; role?: string; source?: unknown; steerId?: unknown; carried?: unknown; text?: string }) => event.type === "prompt" && event.role === "user" && event.source === undefined && event.steerId === undefined && event.carried === undefined ? { ...event, text } : event));
-      assert.ok((await legacySession.replay(ref)).some((event: { type: string; text?: string }) => event.type === "prompt" && event.text === text), "raw history stays readable through the original SDK");
+      await history(legacySession.ref, ref, raw.map((event: { type: string; role?: string; source?: unknown; steerId?: unknown; carried?: unknown; text?: string }) => event.type === "prompt" && event.role === "user" && event.source === undefined && event.steerId === undefined && event.carried === undefined ? { ...event, text } : event));
     }
     await legacyRuntime.shutdown();
+    const verify = await createRuntime({ app: { appId: "447ce6ba-36b1-4820-9f7b-4935d04de356", appVersion: "1.0.0" }, host: inspector, preset: "local-agent" });
+    const stored = await verify.sessions.open(childSession.ref); assert.ok(stored);
+    for (const [id, text] of [[child.child_run!.run_id, legacyTask], [retried.child_run!.run_id, legacyRetry]]) {
+      assert.ok((await stored.replay({ kind: "run", id, revision: 1 })).some((event: { type: string; text?: string }) => event.type === "prompt" && event.text === text), "the SDK can replay raw history");
+    }
+    await verify.shutdown();
     const legacyBytes = await inspector.storage.readSecure({ kind, id: parent.ref.session_id });
     let legacyIndex; try { legacyIndex = JSON.parse(new TextDecoder().decode(legacyBytes)); } finally { legacyBytes.fill(0); }
     const legacyParent = legacyIndex.attempts.find((one: { run_id: string }) => one.run_id === parent.ref.run_id);
@@ -497,7 +548,7 @@ test("subtask original requests deliver once, continue the same child and surviv
 });
 
 // SAI-01/03/06/08: a root-free business child uses the real action pack and original Host approval bridge.
-test("business subagent's first run binds its own action session and keeps writes under review; S-skill-catalog: each child round is held to a Skill budget", { timeout: 60_000 }, async () => {
+test("a gateway subagent's first run binds its own action session and keeps writes under review; S-skill-catalog: each child round is held to a Skill budget", { timeout: 60_000 }, async () => {
   let childCalls = 0, parentCalls = 0, writes = 0;
   const actionSessions: string[] = [];
   const budgets: Array<[string, number]> = [];
@@ -523,11 +574,11 @@ test("business subagent's first run binds its own action session and keeps write
     return reply(undefined, "The child is handling the note.");
   });
   try {
-    const manifest: AgentManifest = { roles: [{ role_id: "parent", name: "Parent", workspace: "business", execution: "operate", host_tools: [...BUSINESS_HOST_TOOLS, ...BUSINESS_SUBAGENT_HOST_TOOLS], prompts: [] }], subagents: { parent_role_ids: ["parent"], roles: [{ role_id: "child", name: "Child", execution: "operate", host_tools: [...BUSINESS_HOST_TOOLS] }] } };
+    const manifest: AgentManifest = { roles: [{ role_id: "parent", name: "Parent", execution: "operate", host_tools: [...CONVERSATION_HOST_TOOLS, ...SUBAGENT_HOST_TOOLS], prompts: [] }], subagents: { parent_role_ids: ["parent"], roles: [{ role_id: "child", name: "Child", execution: "operate", host_tools: [...CONVERSATION_CHILD_HOST_TOOLS] }] } };
     const prompts = [agentPrompt("child", "Use the available business actions to finish the assigned task.")];
-    const session = await f.adapter.createSession({ ...owner, title: "Business", workspace: "business", role_id: "parent" });
-    const parent = await f.host.start("prologue", { ...owner, session, workspace: "business", role_id: "parent", task: "Delegate one business operation.", action_gateway: true },
-      { manifest, prompts, authorizedDirectories: [], actions: async (_runtime, _validate, target) => { assert.ok(target); return client(target.session_id); } });
+    const session = await f.adapter.createSession({ ...owner, title: "Business", role_id: "parent" });
+    const parent = await f.host.start("prologue", { ...owner, session, role_id: "parent", task: "Delegate one business operation.", action_gateway: true },
+      { manifest, prompts, authorizedDirectories: [], actions: async (_runtime, { session: target } = {}) => { assert.ok(target); return client(target.session_id); } });
     await f.until(async () => (await f.adapter.subagents!.list(parent.ref))[0]?.state === "completed");
     const [child] = await f.adapter.subagents!.list(parent.ref); assert.ok(child?.child_run);
     assert.equal(writes, 1); assert.deepEqual(actionSessions, [child.child_run.session_id]); assert.notEqual(actionSessions[0], session.session_id);
@@ -560,19 +611,22 @@ test("business subagent's first run binds its own action session and keeps write
 });
 
 // SAI-06/08/09/10: original pending owner, normal-shutdown recovery with inherited and explicitly assigned workspaces.
-for (const scenario of ["live", "shared", "worktree"] as const) test(`child original question answers once${scenario === "live" ? " while live" : ` after normal shutdown and resumes only its queued answer (${scenario})`}`, { timeout: 60_000 }, async () => {
+for (const scenario of ["live", "shared", "worktree"] as const) test(`child original question answers once${scenario === "live" ? " while live" : ` after normal shutdown and resumes only its queued answer (${scenario})`}`, { timeout: 60_000 }, async t => {
   const parked = scenario !== "live", separate = scenario === "worktree";
   let childCalls = 0, parentCalls = 0;
   let allowed = new Set<string>();
   let withdrawAtAcceptance = false, acceptanceChecks = 0;
-  const awaitingStorageCheck = Promise.withResolvers<void>(), releaseStorageCheck = Promise.withResolvers<void>();
-  const f = await fixture(body => {
+  const ask = Promise.withResolvers<void>();
+  const f = await fixture(async body => {
     if (userTexts(body).includes("Dispatch the question child.")) {
       if (++parentCalls > 1) return reply(undefined, "Parent finished.");
       const character = JSON.stringify(body.system).match(/molis-child-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/u)?.[0]; assert.ok(character);
       return reply({ name: "dispatch-subagent", input: { instruction: "SAI_QUESTION_CHILD: ask the original duration question.", tools: [], character, idempotencyKey: "question-child", background: true, ...(separate ? { workspace: "original-tree" } : {}) } });
     }
-    if (++childCalls === 1) return reply({ name: "ask-user", input: { why: "约复盘会", questions: [{ id: "minutes", type: "number", prompt: "时长", min: 15, max: 120, integer: true }] } });
+    if (++childCalls === 1) {
+      await ask.promise;
+      return reply({ name: "ask-user", input: { why: "约复盘会", questions: [{ id: "minutes", type: "number", prompt: "时长", min: 15, max: 120, integer: true }] } });
+    }
     assert.match(JSON.stringify(body.messages), /45/u, "the actual child model consumes the original answer");
     if (parked && childCalls === 2) return reply({ name: "read", input: { path: "placement.txt" } });
     if (parked) assert.match(JSON.stringify(body.messages), separate ? /MOLIS_ORIGINAL_CHILD_TREE/ : /MOLIS_ORIGINAL_OUTPUT/);
@@ -604,30 +658,50 @@ for (const scenario of ["live", "shared", "worktree"] as const) test(`child orig
     }
     const directory = { canonical_path: output, realpath_verified: true };
     const tree = { worktree_id: "original-tree", directory: { canonical_path: worktree, realpath_verified: true } };
-    const session = await f.adapter.createSession({ ...owner, title: "Original question parent", directory });
+    const session = await f.adapter.createSession({ ...owner, title: "Original question parent" });
     const parent = await f.host.start("prologue", { ...owner, session, directory, role_id: "coordinator", task: "Dispatch the question child.", ...(separate ? { subagent_workspaces: [tree] } : {}) },
       { manifest, prompts: codingPrompts, authorizedDirectories: [output], ...(separate ? { worktrees: async () => [{ worktree_id: tree.worktree_id, canonical_path: worktree }] } : {}) });
     const port = () => f.adapter.subagents!;
-    await f.until(async () => { const [one] = await port().list(parent.ref); return !!one && (await port().conversation!(parent.ref, one.subagent_id)).questions.length === 1; });
+    await f.until(() => childCalls === 1);
     const [child] = await port().list(parent.ref); assert.ok(child?.child_run); assert.equal(child.workspace_path, childPath);
+    const ownerSession = { runtime_id: "prologue", session_id: parent.ref.session_id };
+    const task = (snapshot: AgentConversationBoardView) => snapshot.tasks.find(one => one.id === child.node_id);
+    const seen: string[] = [], errors: unknown[] = [];
+    const observe = () => f.adapter.conversationBoard!.observe(ownerSession, snapshot => { seen.push(task(snapshot)?.state ?? "gone"); }, error => errors.push(error));
+    let stop = observe();
+    t.after(() => stop());
+    await f.until(() => seen.at(-1) === "running");
+    ask.resolve();
+    await f.until(async () => (await port().conversation!(parent.ref, child.subagent_id)).questions.length === 1);
     await f.until(async () => (await f.adapter.read(parent.ref)).phase === "completed");
     const beforeParent = parentCalls;
-    if (parked) await f.reopen();
+    await f.until(() => seen.at(-1) === "waiting");
+    if (parked) {
+      stop();
+      await f.reopen();
+      seen.length = 0;
+      stop = observe();
+      await f.until(() => seen.length > 0);
+      assert.equal(seen[0], "waiting");
+    }
     const view = await port().conversation!(parent.ref, child.subagent_id), question = view.questions[0]!;
     assert.equal(question.questions?.[0]?.prompt, "时长"); assert.equal(question.questions?.[0]?.type, "number");
     assert.equal(question.answerable, true); assert.equal(question.parked, parked ? true : undefined);
-    const control: AgentSubagentControl = { actor_id: owner.actor_id, execution: { async beforeStart() {
-      if (withdrawAtAcceptance && acceptanceChecks === 1) {
-        awaitingStorageCheck.resolve();
-        await releaseStorageCheck.promise;
-      }
-    } } };
+    const control: AgentSubagentControl = { actor_id: owner.actor_id, execution: {} };
+    const board = f.adapter.conversationBoard!;
+    const initial = task(await board.read(ownerSession));
+    assert.equal(initial?.state, "waiting", `the original question is open on the child's own attempt: ${JSON.stringify(initial)}`);
+    const beforeAnswer = seen.length - 1;
     const answer: AgentSubagentCommand = { kind: "answer", request_id: "duration-answer", child_run: child.child_run, pending_id: question.pending_id, pending_revision: question.pending_revision!, answers: [{ question: 0, value: 45 }] };
     const invalid = await port().command!(parent.ref, child.subagent_id, { ...answer, request_id: "invalid-duration", answers: [{ question: 0, value: 1 }] }, control);
     assert.equal(invalid.state, "not-applied"); assert.equal((await port().conversation!(parent.ref, child.subagent_id)).questions.length, 1);
     const wrong = await port().command!(parent.ref, child.subagent_id, { ...answer, request_id: "wrong-pending", pending_id: "foreign" }, control);
     assert.equal(wrong.state, "not-applied");
+    assert.ok(seen.slice(beforeAnswer).every(state => state === "waiting"), "invalid and foreign answers leave the original question open");
     const accepted = await port().command!(parent.ref, child.subagent_id, answer, control);
+    await f.until(() => seen.at(-1) !== "waiting");
+    assert.deepEqual(errors, []);
+    assert.notEqual(task(await board.read(ownerSession))?.state, "waiting");
     assert.equal(accepted.state, "applied"); assert.ok(accepted.state === "applied"); assert.equal(accepted.answer_delivery, parked ? "queued" : "delivered");
     assert.deepEqual(await port().command!(parent.ref, child.subagent_id, answer, control), accepted);
     await assert.rejects(port().command!(parent.ref, child.subagent_id, { ...answer, answers: [{ question: 0, value: 60 }] }, control), { code: "RUNTIME_IDEMPOTENCY_CONFLICT" });
@@ -638,10 +712,11 @@ for (const scenario of ["live", "shared", "worktree"] as const) test(`child orig
       assert.deepEqual(waiting.queued_answer, { pending_id: question.pending_id, pending_revision: question.pending_revision });
       const resume: AgentSubagentCommand = { kind: "resume-answer", request_id: "resume-duration", child_run: child.child_run, pending_id: question.pending_id, pending_revision: question.pending_revision! };
       const refuse = async (request_id: string, caller = control) => {
-        const result = await port().command!(parent.ref, child.subagent_id, { ...resume, request_id }, caller);
-        assert.equal(result.state, "not-applied");
-        assert.match(result.reason, /目录|用户/u);
-        assert.deepEqual(await port().checkRequest!(parent.ref, child.subagent_id, request_id, caller.actor_id), result);
+        const result = await inAssistantPage("en", () => port().command!(parent.ref, child.subagent_id, { ...resume, request_id }, caller));
+        assert.equal(result.state, "not-applied", request_id);
+        const key = request_id === "resume-other-actor" ? "workbench.prologue.error.folder-renewal" : "workbench.prologue.error.subtask-folder";
+        assert.equal(result.reason, pageText("en")(key));
+        assert.deepEqual(await inAssistantPage("en", () => port().checkRequest!(parent.ref, child.subagent_id, request_id, caller.actor_id)), result);
         const original = await port().conversation!(parent.ref, child.subagent_id);
         assert.deepEqual(original.child.child_run, child.child_run);
         assert.deepEqual(original.queued_answer, waiting.queued_answer, "refusing a new directory preserves the accepted answer");
@@ -651,14 +726,19 @@ for (const scenario of ["live", "shared", "worktree"] as const) test(`child orig
       allowed.delete(childPath); allowed.add(other);
       await refuse("resume-only-other-directory-authorized");
       allowed.add(childPath);
-      withdrawAtAcceptance = true;
-      const refusing = refuse("resume-directory-revoked-at-acceptance");
-      try {
-        await Promise.race([awaitingStorageCheck.promise, refusing.then(() => { throw new Error("resume settled before storage authorization was checked"); })]);
-        allowed.delete(childPath);
-      } finally { releaseStorageCheck.resolve(); }
-      try { await refusing; } finally { withdrawAtAcceptance = false; }
-      assert.equal(acceptanceChecks, 2, "revocation happened after preparing the new Run and before consuming its queued answer");
+      // Host 5 checks the directory once at the guarded commit that also takes the queued answer.
+      const storage = Object.getPrototypeOf(createNodeHost({ storageRoot: join(f.root, "sdk") }).storage);
+      const commit = storage.commitGuarded;
+      const gate = t.mock.method(storage, "commitGuarded", function (this: unknown, records: Array<{ kind: string; metadata: { sessionId?: string; state?: string } }>, check: () => void) {
+        if (records.some(row => row.kind.endsWith("~runs") && row.metadata.sessionId === child.child_run!.session_id && row.metadata.state === "prepared")) {
+          withdrawAtAcceptance = true;
+          allowed.delete(childPath);
+        }
+        return commit.call(this, records, check);
+      });
+      try { await refuse("resume-directory-revoked-at-acceptance"); }
+      finally { gate.mock.restore(); withdrawAtAcceptance = false; }
+      assert.equal(acceptanceChecks, 1, "the original directory was checked at acceptance before consuming the answer");
       allowed.add(childPath);
       const held = childPath + "-held";
       await rename(childPath, held);
@@ -696,7 +776,7 @@ for (const scenario of ["live", "shared", "worktree"] as const) test(`child orig
     assert.deepEqual(candidateRuns, resumed?.state === "applied" ? [child.child_run.run_id, resumed.run.run_id] : [child.child_run.run_id]);
     assert.deepEqual(port().resultCandidates!(new Set(["outside-parent-session"])), []);
     assert.equal(childCalls, expectedChildCalls); assert.equal(parentCalls, beforeParent);
-  } finally { await f.close(); }
+  } finally { ask.resolve(); await f.close(); }
 });
 
 // SAI-09 and B59-FIX-03: stop, read and continue one sibling through the public Agent Host adapter.
@@ -728,7 +808,7 @@ test("stopping or failing to read one SDK child leaves its sibling able to recei
   try{
     const manifest=structuredClone(codingAgentManifest);manifest.subagents!.roles=manifest.subagents!.roles.filter(one=>one.role_id==="coding-reader");
     const directory={canonical_path:f.root,realpath_verified:true};
-    const session=await f.adapter.createSession({...owner,title:"Independent siblings",directory});
+    const session=await f.adapter.createSession({...owner,title:"Independent siblings"});
     const parent=await f.host.start("prologue",{...owner,session,directory,role_id:"coordinator",task:"Dispatch A and B."},{manifest,prompts:codingPrompts,authorizedDirectories:[f.root]});
     await f.until(()=>aCalls===1&&bCalls===1);
     const children=await f.adapter.subagents!.list(parent.ref);assert.equal(children.length,2);

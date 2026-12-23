@@ -1,18 +1,14 @@
+import { actionAvailabilityForCaller, actionErrorFromAvailability, bindActionHandler, type ActionAvailability, type ActionHandlerBinding, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import type { PluginModelRequest, PluginModelResult, PluginModelSchemaOutput } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { arraySchema as array, createActionDefinition, nullableSchema as nullable, objectSchema as object } from "@molis-ai/molis-work-plugin-sdk";
 import { activeUiIntlLocale, firstDayOfWeek } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { isTodoDate, isTodoTime, localDate } from "./dates.js";
+import { date, isTodoDate, isTodoTime, localDate, text, time, todoModelRequired } from "./action-schema.js";
+import type { TodoQuickPart, TodoQuickRead } from "./shared.js";
 
 /**
  * Which day some words name, as the model understood them (any language). The model only says what the words mean; the day
- * itself is counted here from an anchor (when the words were written, in the writer's wall clock), because a model's calendar
- * arithmetic is not trusted. Weeks run Monday (1) to Sunday (7).
- *
- * - `date`: a calendar date; `year` null means the coming such date (a date up to 31 days ago is taken as still this year's).
- * - `days`: `offset` days from the anchor day (today 0, tomorrow 1).
- * - `week`: `weekday` of the week `offset` weeks from the anchor's week (this week 0, next week 1).
- * - `weekday`: the next `weekday` after the anchor day (a bare "Friday" said on a Friday is the one a week later).
- * - `month`: `day` (or the last day) of the month `offset` months from the anchor's month.
- * - `month_day`: use this month's day (today included), or next month's if it has passed. A missing day in either required month gives no date.
- * - `time`: no day, only a time: the next time the clock shows it after the anchor.
+ * itself is counted here from an anchor (when the words were written, in the writer's wall clock). Weeks run Monday (1) to Sunday (7).
  */
 export type TodoDateWhen =
   | { readonly kind: "date"; readonly year: number | null; readonly month: number; readonly day: number }
@@ -38,8 +34,7 @@ const note = (value: unknown): string | null => typeof value === "string" && val
 export function todoDateExpression(value: unknown): TodoDateExpression | null {
   if (!value || typeof value !== "object") return null;
   const raw = value as Record<string, unknown>;
-  const time = isTodoTime(raw.time) ? raw.time : null;
-  const extra = { time, ambiguity: note(raw.ambiguity) };
+  const extra = { time: isTodoTime(raw.time) ? raw.time : null, ambiguity: note(raw.ambiguity) };
   const offset = typeof raw.offset === "number" && Number.isSafeInteger(raw.offset) ? raw.offset : null;
   const weekday = int(raw.weekday, 1, 7), day = int(raw.day, 1, 31), month = int(raw.month, 1, 12);
   switch (raw.kind) {
@@ -56,17 +51,16 @@ export function todoDateExpression(value: unknown): TodoDateExpression | null {
       return offset === null || which === null ? null : { kind: "month", offset, day: which, ...extra };
     }
     case "month_day": return day === null ? null : { kind: "month_day", day, ...extra };
-    case "time": return time ? { kind: "time", ...extra } : null;
+    case "time": return extra.time ? { kind: "time", ...extra } : null;
     default: return null;
   }
 }
 
 /** The day (and time) an expression names, counted from `anchor`'s wall-clock fields; null when no such day exists (2月30日). */
 export function resolveTodoDate(expression: TodoDateExpression, anchor: Date): { date: string; time: string | null } | null {
-  const year = anchor.getFullYear(), month = anchor.getMonth(), date = anchor.getDate();
+  const year = anchor.getFullYear(), month = anchor.getMonth(), dateNum = anchor.getDate();
   const isoWeekday = anchor.getDay() === 0 ? 7 : anchor.getDay();
   const at = (y: number, m: number, d: number) => new Date(y, m, d);
-  // A day that does not exist in that month is no day (Date would roll 2月30日 into March). The month may run past December.
   const exact = (y: number, m: number, d: number) => {
     const first = at(y, m, 1), value = at(first.getFullYear(), first.getMonth(), d);
     return value.getMonth() === first.getMonth() ? value : null;
@@ -77,25 +71,25 @@ export function resolveTodoDate(expression: TodoDateExpression, anchor: Date): {
       if (expression.year !== null) day = exact(expression.year, expression.month - 1, expression.day);
       else {
         day = exact(year, expression.month - 1, expression.day);
-        if (day && localDate(day) < localDate(at(year, month, date - 31))) day = exact(year + 1, expression.month - 1, expression.day);
+        if (day && localDate(day) < localDate(at(year, month, dateNum - 31))) day = exact(year + 1, expression.month - 1, expression.day);
       }
       break;
-    case "days": day = at(year, month, date + expression.offset); break;
+    case "days": day = at(year, month, dateNum + expression.offset); break;
     case "week": {
       const start = firstDayOfWeek(activeUiIntlLocale());
-      day = at(year, month, date - (isoWeekday + 7 - start) % 7 + expression.offset * 7 + (expression.weekday + 7 - start) % 7);
+      day = at(year, month, dateNum - (isoWeekday + 7 - start) % 7 + expression.offset * 7 + (expression.weekday + 7 - start) % 7);
       break;
-    };
-    case "weekday": day = at(year, month, date + ((expression.weekday - isoWeekday + 7) % 7 || 7)); break;
+    }
+    case "weekday": day = at(year, month, dateNum + ((expression.weekday - isoWeekday + 7) % 7 || 7)); break;
     case "month": day = expression.day === "last" ? at(year, month + expression.offset + 1, 0) : exact(year, month + expression.offset, expression.day); break;
     case "month_day": {
       const thisMonth = exact(year, month, expression.day);
-      day = thisMonth && thisMonth.getDate() < date ? exact(year, month + 1, expression.day) : thisMonth;
+      day = thisMonth && thisMonth.getDate() < dateNum ? exact(year, month + 1, expression.day) : thisMonth;
       break;
     }
     case "time": {
       const clock = `${String(anchor.getHours()).padStart(2, "0")}:${String(anchor.getMinutes()).padStart(2, "0")}`;
-      day = at(year, month, date + (expression.time! <= clock ? 1 : 0));
+      day = at(year, month, dateNum + (expression.time! <= clock ? 1 : 0));
       break;
     }
   }
@@ -104,7 +98,7 @@ export function resolveTodoDate(expression: TodoDateExpression, anchor: Date): {
   return isTodoDate(resolved) ? { date: resolved, time: expression.time } : null;
 }
 
-/** The wall-clock fields of a written time (the written day and hour are independent of the reader’s zone); null when there is none. */
+/** The wall-clock fields of a written time; null when there is none. */
 export function wallClock(value: string | null | undefined): Date | null {
   if (!value || !Number.isFinite(Date.parse(value))) return null;
   const written = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/u.exec(value.trim());
@@ -113,27 +107,20 @@ export function wallClock(value: string | null | undefined): Date | null {
 
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"] as const;
 
-/** The anchor as the model is told it: wall-clock date and time with its weekday, so it can tell "this" from "next". */
+/** The anchor as the model is told it: wall-clock date and time with its weekday. */
 export function anchorText(anchor: Date): { now: string; weekday: string } {
-  const time = `${String(anchor.getHours()).padStart(2, "0")}:${String(anchor.getMinutes()).padStart(2, "0")}`;
-  return { now: `${localDate(anchor)} ${time}`, weekday: WEEKDAYS[anchor.getDay()]! };
+  const clock = `${String(anchor.getHours()).padStart(2, "0")}:${String(anchor.getMinutes()).padStart(2, "0")}`;
+  return { now: `${localDate(anchor)} ${clock}`, weekday: WEEKDAYS[anchor.getDay()]! };
 }
 
-/** A date (and time) written in a material: where it starts in the text, and its wall-clock fields as `YYYY-MM-DDTHH:MM` (noon when no time is written). */
-export interface WrittenStamp { readonly index: number; readonly at: string }
-
-/** A time written right after a date: "09:40", " 9:40", "T22:10", "日 09:40", ", 10:05". */
-const CLOCK = String.raw`(?:[^\d\s]?[T\s,]*(\d{1,2})[:：](\d{2}))?`;
-/** Year, month and day as numbers with one mark between each, in any script: 2026-09-28, 2026/9/28, 2026.9.28, 2026年9月28日. */
+interface WrittenStamp { readonly index: number; readonly at: string }
 type StampShape = { readonly pattern: string; readonly order: readonly ("year" | "month" | "day")[]; readonly months: ReadonlyMap<string, number> | null };
+const CLOCK = String.raw`(?:[^\d\s]?[T\s,]*(\d{1,2})[:：](\d{2}))?`;
 const NUMERIC_STAMP: StampShape = { pattern: String.raw`(\d{4})[^\d\s](\d{1,2})[^\d\s](\d{1,2})` + CLOCK, order: ["year", "month", "day"], months: null };
-const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
 const shapesByLocale = new Map<string, StampShape[]>();
 
-/**
- * How a language writes a whole date, learned from `Intl` rather than from a word list (November 23, 2026; 23. November 2026; 23/11/2026):
- * every language a reader may use reads the same way, with no table of languages here.
- */
+/** Learn how a language writes a whole date from `Intl`, without keeping a table of languages. */
 function localeShapes(locale: string): StampShape[] {
   const known = shapesByLocale.get(locale);
   if (known) return known;
@@ -150,7 +137,7 @@ function localeShapes(locale: string): StampShape[] {
       order.push(part.type as "year" | "month" | "day");
       if (part.type === "year") return String.raw`(\d{4})`;
       if (part.type === "day" || /^\d+$/u.test(part.value)) return String.raw`(\d{1,2})`;
-      months = new Map(Array.from({ length: 12 }, (_, month) => [format.formatToParts(new Date(2026, month, 23)).find(each => each.type === "month")!.value.toLocaleLowerCase(locale), month + 1]));
+      months = new Map(Array.from({ length: 12 }, (_, m) => [format.formatToParts(new Date(2026, m, 23)).find(each => each.type === "month")!.value.toLocaleLowerCase(locale), m + 1]));
       return "(" + [...months.keys()].sort((a, b) => b.length - a.length).map(escapeRegExp).join("|") + ")";
     }).join("") + CLOCK;
     if (!shapes.some(shape => shape.pattern === pattern)) shapes.push({ pattern, order, months });
@@ -159,20 +146,98 @@ function localeShapes(locale: string): StampShape[] {
   return shapes;
 }
 
-/**
- * Every date written in `text`, in order: year-month-day with marks between in any script, and the whole dates of the reader's language
- * as `Intl` writes them. What the person wrote is only read, never changed.
- */
-export function writtenStamps(text: string, locale: string | undefined = activeUiIntlLocale()): WrittenStamp[] {
+/** Every date written in `text`, in order, as wall-clock fields (`YYYY-MM-DDTHH:MM`). */
+export function writtenStamps(value: string, locale: string | undefined = activeUiIntlLocale()): WrittenStamp[] {
   const found: WrittenStamp[] = [];
   for (const shape of [NUMERIC_STAMP, ...(locale ? localeShapes(locale) : [])]) {
-    for (const match of text.matchAll(new RegExp(shape.pattern, "giu"))) {
+    for (const match of value.matchAll(new RegExp(shape.pattern, "giu"))) {
       const field = (name: "year" | "month" | "day") => match[shape.order.indexOf(name) + 1]!;
       const month = shape.months && !/^\d+$/u.test(field("month")) ? shape.months.get(field("month").toLocaleLowerCase(locale)) : Number(field("month"));
       if (!month) continue;
-      const [hour, minute] = [match[4], match[5]];
-      found.push({ index: match.index, at: `${field("year")}-${String(month).padStart(2, "0")}-${field("day").padStart(2, "0")}T${(hour ?? "12").padStart(2, "0")}:${minute ?? "00"}` });
+      found.push({ index: match.index, at: `${field("year")}-${String(month).padStart(2, "0")}-${field("day").padStart(2, "0")}T${(match[4] ?? "12").padStart(2, "0")}:${match[5] ?? "00"}` });
     }
   }
   return found.sort((a, b) => a.index - b.index);
+}
+
+export type TodoModelCall = (prompt: PromptCall, options: Pick<PluginModelRequest, "signal" | "system" | "text_materials"> & { output: PluginModelSchemaOutput }) =>
+  Promise<Pick<PluginModelResult, "value" | "text" | "json_invalid" | "truncated"> & Partial<Pick<PluginModelResult, "validateResult">>>;
+
+export const replyFlags = ({ json_invalid, truncated }: Pick<PluginModelResult, "json_invalid" | "truncated">) =>
+  ({ ...(json_invalid ? { json_invalid } : {}), ...(truncated ? { truncated } : {}) });
+
+const bool = { type: "boolean" } as const;
+const clock = { type: "string", pattern: "^(?:[01]\\d|2[0-3]):[0-5]\\d$" } as const;
+const optTime = nullable(clock), optDate = nullable({ type: "string", format: "date" });
+const offsetSchema = { type: "integer" } as const;
+const weekdaySchema = { type: "integer", minimum: 1, maximum: 7 } as const;
+const daySchema = { type: "integer", minimum: 1, maximum: 31 } as const;
+const materialIdx = { type: "integer", minimum: 1 } as const;
+
+const whenSchema = { anyOf: [
+  object({ kind: { enum: ["date"] }, year: nullable({ type: "integer", minimum: 1900, maximum: 2999 }), month: { type: "integer", minimum: 1, maximum: 12 }, day: daySchema, time: optTime }, ["kind", "month", "day"]),
+  object({ kind: { enum: ["days"] }, offset: offsetSchema, time: optTime }, ["kind", "offset"]),
+  object({ kind: { enum: ["week"] }, offset: offsetSchema, weekday: weekdaySchema, time: optTime }, ["kind", "offset", "weekday"]),
+  object({ kind: { enum: ["weekday"] }, weekday: weekdaySchema, time: optTime }, ["kind", "weekday"]),
+  object({ kind: { enum: ["month"] }, offset: offsetSchema, day: { anyOf: [daySchema, { enum: ["last"] }] }, time: optTime }, ["kind", "offset", "day"]),
+  object({ kind: { enum: ["month_day"] }, day: daySchema, time: optTime }, ["kind", "day"]),
+  object({ kind: { enum: ["time"] }, time: clock }),
+] } as const;
+
+export const TODO_DATES_REPLY_SCHEMA = object({ dates: array(object({
+  phrase: text, when: whenSchema, by: bool, remind: bool, ambiguity: nullable(text),
+}, ["phrase", "when"])) });
+export type TodoDatesReply = InferActionInput<typeof TODO_DATES_REPLY_SCHEMA>;
+
+const changes = object({ title: nullable(text), due_date: optDate, due_time: optTime, planned_date: optDate, notes: nullable(text) }, []);
+const candidate = object({
+  ref: text, kind: { enum: ["request", "commitment", "waiting", "suggestion"] }, title: { ...text, pattern: "\\S" }, why: text,
+  owner: object({ who: text, stated: bool }), due: nullable(object({ phrase: nullable(text), date: optDate, time: optTime, when: nullable(whenSchema), ambiguity: nullable(text) }, [])),
+  suggested_date: optDate, topic: nullable(text), waiting: nullable(object({ who: text, what: text, address: nullable(text) }, ["who", "what"])),
+  evidence: array(object({ material: materialIdx, excerpt: text })), uncertain: array(text), depends_on: array(text),
+  existing: nullable(object({ id: text, relation: { enum: ["same", "update", "conflict", "maybe_done"] }, changes, reason: text }, ["id", "relation"])),
+}, ["kind", "title"]);
+
+export const TODO_ORGANIZE_REPLY_SCHEMA = object({ candidates: array(candidate), reference_only: array(object({ material: materialIdx, summary: text })) });
+export type TodoOrganizeReply = InferActionInput<typeof TODO_ORGANIZE_REPLY_SCHEMA>;
+
+const partSchema = object({ field: { enum: ["due_date", "planned_date", "remind_at"] }, phrase: text, date, time: nullable(time), note: nullable(text) });
+const MORNING = "09:00";
+const readInput = object({ text: { ...text, minLength: 1, title: "这一句待办" },
+  now: { ...text, pattern: "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}$", title: "此刻（本人所在地的日期和时间）" } }, ["text"]);
+
+export const todoDateActions = {
+  read: createActionDefinition<InferActionInput<typeof readInput>, TodoQuickRead>("todo.dates.read", "query", {
+    title: "读出一句待办里的日期", description: "Read planned dates, deadlines and reminders from a one-line to-do and resolve their dates without saving anything.",
+    scope: "project", audiences: ["user"], permissions: ["todo:read", "model:invoke"], subject_kinds: [], scheduling: "concurrent", execution: { cost: "metered" },
+    input_schema: readInput,
+    output_schema: object({ parts: array(partSchema), raw_reply: text, json_invalid: { const: true }, truncated: { const: true } }, ["parts"]),
+  }),
+};
+
+export function readQuickDates(reply: TodoDatesReply, line: string, now: Date): TodoQuickRead {
+  const parts: TodoQuickPart[] = [];
+  for (const value of reply.dates) {
+    const phrase = value.phrase.trim();
+    if (!phrase || !line.includes(phrase)) continue;
+    const expression = todoDateExpression({ ...value.when, ambiguity: value.ambiguity });
+    const field: TodoQuickPart["field"] = value.remind === true ? "remind_at" : value.by === true ? "due_date" : "planned_date";
+    if (!expression || (expression.kind === "time" && field !== "remind_at") || parts.some(other => other.field === field)) continue;
+    const reading = resolveTodoDate(expression, now);
+    if (!reading) continue;
+    parts.push({ field, phrase, date: reading.date, time: field === "remind_at" ? reading.time ?? MORNING : reading.time, note: expression.ambiguity });
+  }
+  return { parts };
+}
+
+export function createTodoDateHandlers(ports: { complete?: TodoModelCall; modelAvailability(): ActionAvailability; now?(): Date }): ActionHandlerBinding[] {
+  return [bindActionHandler(todoDateActions.read, async (input, caller) => {
+    if (!ports.complete) throw actionErrorFromAvailability(todoModelRequired());
+    const now = (input.now ? wallClock(input.now) : null) ?? ports.now?.() ?? new Date();
+    const prompt: PromptCall = { prompt_id: "todo.dates.read", data: "", materials: { source: "todo.quick-entry", ...anchorText(now), text: input.text } };
+    const reply = await ports.complete(prompt, { signal: caller.signal, output: { schema: TODO_DATES_REPLY_SCHEMA, name: "todo_dates" } });
+    await caller.beforeEffect();
+    if (reply.json_invalid || reply.truncated) return { parts: [], raw_reply: reply.text, ...replyFlags(reply) };
+    return readQuickDates(reply.value as TodoDatesReply, input.text, now);
+  }, { availability: caller => actionAvailabilityForCaller(caller, ports.modelAvailability()) })];
 }

@@ -1,42 +1,43 @@
-# 风险
+# Risk
 
-发布保留风险内容与进展。关联项也发布给该项目时才能打开。另存为独立的开放风险，不复制原来的关联、复查任务或操作历史。
+Publishing keeps the risk content and its progress. The linked items open only when they are also published to that project. Saving as a copy creates an independent open risk; it does not copy the original links, review tasks or action history.
 
-风险总览与详情响应手动刷新、当前项目的风险写入和视图重新可见。重新可见时会读取 Schedule 中的复查状态。风险列表和关联选择框按 `next_cursor` 续读，筛选条件贯穿各页。
+The risk overview, the detail view and the side-panel record share one on-demand `client.mjs`. The entry picks the compact layout from `host.side`, and the link cards still go to `host.view.surfaceSlot`. The overview rows are declared by `ui.record_row`; Cmd/Ctrl-click or middle-click opens one in a background tab. The page lays out by pane width (`@container plugin-stage`), a risk that is being handled or has a scheduled review does not use a spinning state ring, and the review time is chosen on the page's own calendar. The overview and the detail respond to a manual refresh, to risk writes in the current project and to the view becoming visible again. When the view becomes visible again it reads the review status from Schedule. The risk list and the link picker continue by `next_cursor`, and the filters carry through every page.
 
-把项目的风险记成自己的对象：总览按状态分组，详情里看描述、影响 × 可能性、应对、关联对象与进展，到点由 Schedule 开一轮复查。别的插件引用风险（Goal 的顾虑写 `cited_subjects`，Work Brief 读 `risk.list` 与读取器），不复制它的内容。
+It records a project's risks as its own object: the overview groups them by status, and the detail shows the description, impact × likelihood, the response, the linked objects and the progress. When a review is due, Schedule has the Assistant open an ordinary conversation about the risk; the risk page shows how it stands, its reply and the way to it. Other plugins cite a risk (a Goal's concern writes `cited_subjects`; Work Brief reads `risk.list` and the reader) and do not copy its content.
 
-包名：`@molis-ai/molis-work-plugin-risk`。工作区内部包，是每个项目 Plugin Runtime 的一个插件（`createRiskPlugin()`，`src/registration.ts` 里 `registration` 声明的工厂；页面入口是同文件的 `workbench` 导出），不在宿主里手写装配。需求见 [specs/risk-plugin/spec.md](../../../specs/risk-plugin/spec.md)，设计见 [implementation.md](../../../specs/risk-plugin/implementation.md)。
+Package name: `@molis-ai/molis-work-plugin-risk`. It is an internal workspace package and one plugin in each project's Plugin Runtime (`createRiskPlugin()`, the factory declared by `registration` in `src/registration.ts`; the page entry is the `workbench` export of the same file). The Host does not wire it by hand. For requirements see [specs/risk-plugin/spec.md](../../../specs/risk-plugin/spec.md); for the design see [implementation.md](../../../specs/risk-plugin/implementation.md).
 
-## 从哪里读代码
+## Where to read the code
 
-公开入口是 [src/index.ts](src/index.ts)。
+The public entry point is [src/index.ts](src/index.ts).
 
-| 文件 | 用途 |
+| File | Purpose |
 | --- | --- |
-| [src/plugin.ts](src/plugin.ts) | `createRiskPlugin()`：分区库 `<partition>/libraries/<plugin_uuid>.db`（`services.database`）、动作目录接到动作处理器上；同步由分区声明和 `syncProjection` 提供 |
-| [src/actions.ts](src/actions.ts) | 动作合同（输入类型由 schema 推出）与处理器 |
-| [src/store.ts](src/store.ts) | 三张表的读写；每次写与它的进展行在同一个事务里提交 |
-| [src/search.ts](src/search.ts) | 系统搜索来源与对象读取器 `risk.subject.read` |
-| [src/presentation.ts](src/presentation.ts) | 呈现声明：状态环、行与卡片的字段、首页概况 |
-| [src/methods.ts](src/methods.ts) | 助理方法 `risk-review`，正文在 [methods/](methods/) |
+| [src/plugin.ts](src/plugin.ts) | `createRiskPlugin()`: the partition database `<partition>/libraries/<plugin_uuid>.db` (`services.database`) and the connection of the action catalog to the action handlers; sync comes from the partition declaration and `syncProjection` |
+| [src/actions.ts](src/actions.ts) | Action contracts (input types inferred from schemas), handlers, scheduled reviews, search source, object reader (`risk.subject.read`), and presentation declaration |
+| [src/store.ts](src/store.ts) | Partition database schema, error codes (`riskErrors`), and reads/writes across the four tables; each write commits in one transaction with its progress row |
+| [src/manifest.ts](src/manifest.ts) | Plugin manifest, publication declaration, localized action text map, and the assistant method `risk-review` (text in [methods/](methods/)) |
+| [src/model.ts](src/model.ts) | Plugin identity, shared constants, domain types, and `riskSeverity` (zero runtime imports, shared with the browser client) |
+| [src/browser/views.ts](src/browser/views.ts) | Browser page types, shared UI helpers, and pure renderers for the overview, draft form, record, and review calendar |
+| [src/browser/client.ts](src/browser/client.ts) | Browser page lifecycle, data loading, writes, link search, event binding, and `mountRisk` |
 
-## 开发要求
+## Development requirements
 
-- 负责：项目里的风险记录、它们的关联对象与进展时间线，以及读取它们的公开来源（列表、读取器、搜索、呈现）。
-- 不负责：复查的时间与结果（Schedule 的任务，本插件不存第二份）；被关联对象的内容（各自主人的读取器）；调用模型（本插件不调 AI）。
-- 公开入口：`@molis-ai/molis-work-plugin-risk`（`src/index.ts`，经 `dist` 导出）；合同 `@molis-ai/molis-work-contracts/platform/plugin`。
-- 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-plugin-sdk`。不导入另一个插件的实现（[包边界规则](../../../docs/system/PACKAGE-BOUNDARIES.md)第 1 节）。
-- 不变量：
-  - 只读写自己分区库里的四张表（`risk_items`、`risk_links`、`risk_events`，以及同步用的 `risk_editor_versions`）；别的对象经它主人的读取器、以调用者身份读（`actions:delegate`）。
-  - 本机写以最后一次保存为准，不比对 `revision`（多端冲突由同步层的冲突出口处理）；已关闭的风险改字段或关联报 `risk.closed`。
-  - `risk.status.set` 与 `risk.review.cancel` 均声明 `effect: "destructive"`（C-08）：取消复查成功后，`schedule.tasks.delete` 永久删除对应的任务和对话记录。风险转为关闭后，再按调用者的权限尝试删除复查任务。无权列出任务时，即使没有返回 `review_left`，复查也可能保留。用 `risk.review.get` 核查，若 Schedule 不可用，就说明无法确认清理结果。
-  - 进展只存取值、字段名和人写的原话，不存译好的句子。
-  - 失败都是 `ActionError`，码是 `risk.<原因>`（`riskErrors`）。
-- 改动后必跑：`node scripts/run-tests.mjs tests/risk-plugin.test.ts tests/schedule-one-off-tasks.test.ts`（复查委托 Schedule 的一次性对象任务）
-- 相关手册：[skills/molis-plugin-dev/SKILL.md](../../../skills/molis-plugin-dev/SKILL.md)；通用要求见 [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../../docs/system/DEVELOPMENT-REQUIREMENTS.md)。
+- Owns: the risk records in a project, their linked objects and progress timeline, and the public sources that read them (list, reader, search, presentation).
+- Does not own: the time and result of a review (a Schedule task; this plugin keeps no second copy); the content of linked objects (each owner's reader); model calls (this plugin does not call the AI).
+- Public entry: `@molis-ai/molis-work-plugin-risk` (`src/index.ts`, exported through `dist`); contract `@molis-ai/molis-work-contracts/platform/plugin`.
+- Depends on: `@molis-ai/molis-work-contracts`, `@molis-ai/molis-work-plugin-sdk`. It does not import another plugin's implementation (section 1 of the [package boundaries rule](../../../docs/system/PACKAGE-BOUNDARIES.md)).
+- Invariants:
+  - It reads and writes only the four tables in its own partition database (`risk_items`, `risk_links`, `risk_events`, and `risk_editor_versions` for sync); other objects are read through their owner's reader, as the caller (`actions:delegate`).
+  - A local write follows the last save and does not compare `revision` (multi-device conflicts go to the sync layer's conflict exit); changing a field or a link of a closed risk fails with `risk.closed`.
+  - `risk.review.cancel` declares `effect: "destructive"` (C-08): `schedule.tasks.delete` permanently deletes the matching task; conversations it already opened stay with the Assistant. `risk.status.set` is a `local_write` with an undo: closing a risk only pauses its review, with the caller's permission, and reopening leaves it paused unless `resume_review` is true. When the caller may not list tasks, the review may stay on even though `review_left` is not returned. Check with `risk.review.get`; if Schedule is unavailable, say that it cannot be confirmed.
+  - Progress stores only values, field names and the person's own words, not translated sentences.
+  - Every failure is an `ActionError` whose code is `risk.<reason>` (`riskErrors`).
+- Run after a change: `node scripts/run-tests.mjs tests/risk-plugin.test.ts tests/schedule.test.ts tests/schedule-host.test.ts tests/security-invariants-plugin-installations.test.ts` (the review is delegated to Schedule's one-off object task)
+- Related handbooks: [skills/molis-plugin-dev/SKILL.md](../../../skills/molis-plugin-dev/SKILL.md); for the general requirements see [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../../docs/system/DEVELOPMENT-REQUIREMENTS.md).
 
-## 本地开发
+## Local development
 
 ```bash
 pnpm --filter @molis-ai/molis-work-plugin-risk typecheck

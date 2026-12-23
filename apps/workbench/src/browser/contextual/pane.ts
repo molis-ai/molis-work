@@ -1,0 +1,78 @@
+import type { ContextualCandidate, SurfaceFocus } from "@molis-ai/molis-work-contracts/services/contextual";
+import { createContextApi, deliver, type PaneHost, type SelectionOnly } from "./api.js";
+import { anchorFor, coarse, listenToSelection, observeObjects, type MakeToolbar, type ToolbarView } from "./view.js";
+
+export type ToPane =
+  | { type: "workbench-context-view"; op: "idle" }
+  | { type: "workbench-context-view"; op: "render"; view: ToolbarView; summon?: boolean }
+  | { type: "workbench-context-action-chosen"; context_id: string; candidate: ContextualCandidate }
+  | { type: "workbench-context-made"; id: number };
+
+/** A side tool draws its own toolbar. Its parent owns the plan and checks the frame before taking a choice. */
+export function mount(host: PaneHost | SelectionOnly, makeToolbar: MakeToolbar) {
+  listenToSelection();
+  if ("surfaceOnly" in host) return;
+  observeObjects(host.route);
+  if (window.parent === window || !document.body.matches("[data-side-view]")) return;
+  const api = createContextApi(host.route);
+  let shown: SurfaceFocus | null = null;
+  const say = (message: { type: string; key?: string; pointed?: string[] }) => {
+    if (shown) parent.postMessage({ ...message, context_id: shown.context_id }, location.origin);
+  };
+  const toolbar = makeToolbar({
+    translate: host.translate, inset: { top: 0, bottom: 0 }, width: () => innerWidth,
+    choose: key => say({ type: "workbench-context-action-choose", key }),
+    assistant: () => say({ type: "workbench-context-assistant" }),
+    dismiss: () => say({ type: "workbench-context-dismiss" }),
+    hold: state => say({ type: "workbench-context-hold", ...state, pointed: toolbar.pointed() }),
+    settled: () => say({ type: "workbench-context-hold" }),
+  });
+
+  document.addEventListener("molis:surface-focus", event => {
+    const detail = (event as CustomEvent<SurfaceFocus | null>).detail;
+    shown = detail && typeof detail === "object" ? detail : null;
+    const { screen, ...plain } = shown ?? {};
+    parent.postMessage({ type: "workbench-surface-focus", focus: shown ? plain : null }, location.origin);
+    if (shown) toolbar.place();
+    else toolbar.hide();
+  });
+  document.addEventListener("keydown", event => {
+    if ((event.metaKey || event.ctrlKey) && event.key === "." && toolbar.hidden() && shown?.activity === "editing") {
+      event.preventDefault();
+      say({ type: "workbench-context-summon" });
+    }
+  });
+  // 「说一句就建」 in a side tool: its panel opens in the page around, which has the room and the result card.
+  const asked = new Map<number, () => void>();
+  let last = 0;
+  document.addEventListener("molis:context-new", event => {
+    const { made, plugin_id, intake_id, text, rect } = (event as CustomEvent<{ made?: () => void; plugin_id?: string; intake_id: string; text?: string; rect?: object }>).detail;
+    if (made) asked.set(++last, made);
+    parent.postMessage({ type: "workbench-context-new", id: last, plugin_id, intake_id, text, rect }, location.origin);
+  });
+  window.addEventListener("message", (event: MessageEvent<ToPane>) => {
+    if (!host.paneMessages.fromParent(event)) return;
+    const data = event.data;
+    if (data.type === "workbench-context-made") {
+      asked.get(data.id)?.();
+      asked.delete(data.id);
+      return;
+    }
+    if (data.type === "workbench-context-view") {
+      if (data.op === "idle") toolbar.hide();
+      else if (shown && data.view && data.view.context_id === shown.context_id) {
+        toolbar.show({ ...data.view, touch: coarse(), anchor: anchorFor(() => shown) });
+        if (data.summon) toolbar.focus();
+      }
+      return;
+    }
+    if (data.type !== "workbench-context-action-chosen" || !shown || !data.candidate || data.context_id !== shown.context_id) return;
+    const focus = shown;
+    void deliver(api, "pane", focus, data.candidate).then(fallback => {
+      if (fallback) parent.postMessage({ type: "workbench-context-action-unhandled", context_id: focus.context_id,
+        key: data.candidate.key, detail: fallback }, location.origin);
+    });
+  });
+  window.addEventListener("pagehide", () => parent.postMessage({ type: "workbench-surface-focus", focus: null }, location.origin));
+  return null;
+}

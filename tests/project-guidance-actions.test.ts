@@ -1,3 +1,4 @@
+import { pageText } from "./fixtures/page-text.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -13,6 +14,7 @@ import { bindActionClient, presentActionResult, validActionResultView, type Acti
 import { randomUUID } from "node:crypto";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
+import { projectGuidancePrompt } from "@molis-ai/molis-work-service-prompts";
 
 /*
  * A project's guidance is the platform's (specs/plugin-equal-standing/contract-design.md §9, PEQ-01): receipts, revisions, prompt text,
@@ -65,16 +67,16 @@ test("guidance action consumers preserve original receipts, revisions, prompt te
     const afterEdit = await bound.invoke(g.read, {});
     assert.equal(afterEdit.entries[0]?.content, update.content);
     assert.deepEqual(new Set(afterEdit.revisions.map(revision => revision.content)), new Set([input.content, update.content]));
-    assert.match(afterEdit.runtime_prompt_prefix, /导出前由用户明确确认/);
-    assert.doesNotMatch(afterEdit.runtime_prompt_prefix, /用户数据只保存在本机/);
+    assert.match(projectGuidancePrompt(afterEdit.entries), /导出前由用户明确确认/);
+    assert.doesNotMatch(projectGuidancePrompt(afterEdit.entries), /用户数据只保存在本机/);
     // PLIB-15 (S8): the prefix no longer carries a "Project: <name>" line; the board has no name any more and the Host adds no layer to bring it back.
-    assert.doesNotMatch(afterEdit.runtime_prompt_prefix, /^Project:/m);
-    assert.doesNotMatch(afterEdit.runtime_prompt_prefix, /Guidance/);
+    assert.doesNotMatch(projectGuidancePrompt(afterEdit.entries), /^Project:/m);
+    assert.doesNotMatch(projectGuidancePrompt(afterEdit.entries), /Guidance/);
     const change = { guidance_id: legacy.entry.guidance_id, reason: "用户改变项目设置", confirmation_summary: "已确认" };
     const deactivated = await bound.invoke(g.update, { ...change, action: "deactivate", idempotency_key: "off" });
     const disabled = await bound.invoke(g.read, {});
     assert.equal(disabled.entries.length, 0); assert.equal(disabled.inactive_entries.length, 1);
-    assert.doesNotMatch(disabled.runtime_prompt_prefix, /导出前由用户明确确认/);
+    assert.doesNotMatch(projectGuidancePrompt(disabled.entries), /导出前由用户明确确认/);
     const reactivated = await bound.invoke(g.update, { ...change, action: "restore", idempotency_key: "on" });
     const updateView = g.update.action.result_view;
     assert.ok(validActionResultView(updateView));
@@ -109,7 +111,7 @@ test("S-project-guidance: the Assistant, an Agent or a workflow only proposes, M
   // What a refused write leaves: the same entries, revisions and prompt prefix.
   const unchanged = async (before: Awaited<ReturnType<typeof read>>) => {
     const now = await read();
-    assert.deepEqual([now.entries, now.inactive_entries, now.revisions, now.runtime_prompt_prefix], [before.entries, before.inactive_entries, before.revisions, before.runtime_prompt_prefix]);
+    assert.deepEqual([now.entries, now.inactive_entries, now.revisions], [before.entries, before.inactive_entries, before.revisions]);
   };
   const read = () => actions.invoke(person, g.read, {});
   try {
@@ -132,13 +134,13 @@ test("S-project-guidance: the Assistant, an Agent or a workflow only proposes, M
     const waiting = await read();
     assert.deepEqual(waiting.proposals.map(item => item.proposal_id), [proposed.proposal.proposal_id]);
     assert.equal(waiting.entries.length, 0, "a proposal is not in force");
-    assert.doesNotMatch(waiting.runtime_prompt_prefix, /所有导出都由用户发起/, "nor in any Run's prefix");
+    assert.doesNotMatch(projectGuidancePrompt(waiting.entries), /所有导出都由用户发起/, "nor in any Run's prefix");
 
     const accepted = await actions.invoke(person, g.decide, { proposal_id: proposed.proposal.proposal_id, decision: "accept" });
     assert.equal(accepted.applied, "add"); assert.equal(accepted.entry?.created_by, "user");
     const written = await read();
     assert.equal(written.proposals.length, 0);
-    assert.match(written.runtime_prompt_prefix, /所有导出都由用户发起/);
+    assert.match(projectGuidancePrompt(written.entries), /所有导出都由用户发起/);
     await assert.rejects(actions.invoke(person, g.decide, { proposal_id: proposed.proposal.proposal_id, decision: "accept" }), { code: "projects.guidance.proposal_not_found" });
 
     const off = await actions.invoke(workflow, g.propose, { action: "deactivate", guidance_id: accepted.entry!.guidance_id, idempotency_key: "p2" });
@@ -147,6 +149,11 @@ test("S-project-guidance: the Assistant, an Agent or a workflow only proposes, M
     assert.equal((await read()).proposals.length, 0);
     await assert.rejects(actions.invoke(agent, g.propose, { action: "restore", guidance_id: accepted.entry!.guidance_id, idempotency_key: "p3" }),
       { code: "projects.guidance.already_active" }, "a proposal that could not apply is refused when proposed");
+    const late = await actions.invoke(agent, g.propose, { action: "deactivate", guidance_id: accepted.entry!.guidance_id, idempotency_key: "p4" });
+    await actions.invoke(person, g.update, { action: "deactivate", guidance_id: accepted.entry!.guidance_id, idempotency_key: "off-first" });
+    const settled = await actions.invoke(person, g.decide, { proposal_id: late.proposal.proposal_id, decision: "accept" });
+    assert.deepEqual([settled.applied, settled.entry?.active], [null, false], "accepting what the person already did settles the proposal and offers no undo");
+    assert.equal((await read()).proposals.length, 0);
   } finally { await host.close(); await rm(home, { recursive: true, force: true }); }
 });
 
@@ -160,7 +167,7 @@ test("Web settings guidance obeys live read/write policy", async () => {
   const ref = molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });
   const denied = new Set<string>();
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, actionAvailability: (_caller, action) =>
-    denied.has(action.capability_id) ? { available: false, code: "actions.plugin_disabled", reason: "说明停用" } : { available: true } });
+    denied.has(action.capability_id) ? { available: false, code: "actions.plugin_disabled", reason: "说明停用", text_key: "common.error.plugin-disabled" } : { available: true } });
   const token = "guidance-control-token-0123456789";
   const server = createMolisWorkWebServer({ homeDirectory: home, localHost: host, controlToken: token });
   try {
@@ -192,7 +199,7 @@ test("Web settings guidance obeys live read/write policy", async () => {
     const savedWithoutRefresh = await request("/api/project-guidance", { ...input, content: "保留恢复记录。", idempotency_key: "saved-without-refresh" });
     assert.equal(savedWithoutRefresh.status, 200);
     const receipt = await savedWithoutRefresh.json() as { created: boolean; project_guidance: unknown; project_guidance_error: string };
-    assert.equal(receipt.created, true); assert.equal(receipt.project_guidance, null); assert.match(receipt.project_guidance_error, /说明停用/);
+    assert.equal(receipt.created, true); assert.equal(receipt.project_guidance, null); assert.equal(receipt.project_guidance_error, pageText("zh")("common.error.plugin-disabled"), "the person sees the shared words for the refusal's code, not the refusal's reason");
     assert.equal(await host.withProject(ref, runtime => createProjectGuidance({ db: runtime.store.db, journal: new LocalSqliteJournal(runtime.store.db),
       requestHash: () => "" }).read(project.project_id).entries[0]?.content), "保留恢复记录。");
     // The person accepts the Assistant's proposal from the page; the write is theirs.
@@ -220,7 +227,7 @@ test("F-hc2-27: /api/project-guidance localizes project_guidance_error for non-z
     completeText: null,
     actionAvailability: (_caller, action) =>
       action.capability_id === g.read.capability_id
-        ? { available: false, code: "actions.plugin_disabled", reason: "说明停用" }
+        ? { available: false, code: "actions.plugin_disabled", reason: "说明停用", text_key: "common.error.plugin-disabled" }
         : { available: true },
   });
   const token = "guidance-i18n-control-token-0123456789";

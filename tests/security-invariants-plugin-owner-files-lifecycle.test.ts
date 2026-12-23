@@ -97,7 +97,7 @@ for (const ending of ["cancel", "caller-revoke", "stop", "revoke", "uninstall"] 
       try { writer.writeFile("catalog.json", Buffer.from("after the ending"), "replace"); } catch (error) { late = error; throw error; }
     });
     const refused = assert.rejects(f.host.actionClient(space.reference).invoke({ ...probe.caller(space.project_id), signal: abort.signal,
-      assert_authority_current: () => { if (!allowed) throw new ActionError("actions.forbidden", "caller revoked"); } }, probe.writeAction, {}), ending === "cancel" ? { name: "AbortError" } : { code: "actions.forbidden" });
+      assert_authority_current: () => { if (!allowed) throw new ActionError("actions.forbidden", "caller revoked", { text_key: "" }); } }, probe.writeAction, {}), ending === "cancel" ? { name: "AbortError" } : { code: "actions.forbidden" });
     try {
       await paused.promise;
       if (ending === "cancel") abort.abort();
@@ -187,7 +187,7 @@ for (const invalidation of ["cancel", "caller-revoke", "stop", "revoke", "reinst
     };
     const pending = actions.invoke({ ...probe.caller(space.project_id), signal: abort.signal,
       validate_authority: async () => { if (started && !paused) { paused = true; entered.resolve(); await release.promise; } },
-      assert_authority_current: () => { if (!allowed) throw new ActionError("actions.forbidden", "caller revoked"); },
+      assert_authority_current: () => { if (!allowed) throw new ActionError("actions.forbidden", "caller revoked", { text_key: "" }); },
     }, probe.writeAction, {});
     const refused = assert.rejects(pending, invalidation === "cancel" ? { name: "AbortError" } : { code: invalidation === "caller-revoke" ? "actions.forbidden" : "actions.provider_changed" });
     try {

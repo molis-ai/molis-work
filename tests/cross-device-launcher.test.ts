@@ -9,7 +9,8 @@ import { tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { PAGES_SUBJECT_KIND, pagesManifest } from '@molis-ai/molis-work-plugin-pages';
 import { PAGES_ARTIFACT_TYPE_ID } from '@molis-ai/molis-work-plugin-pages/contract';
-import { openServerDatabase, Identity, ServerEvents, ContinuityService, memberClientId } from '@molis-ai/molis-work-module-local-collab';
+import { createLocalCollabService, memberClientId } from '@molis-ai/molis-work-module-local-collab';
+import { artifactContentDigest, canonicalArtifactJson, libraryBodyUuid } from '@molis-ai/molis-work-module-artifacts';
 
 const launcher=new URL('../dist/cli/main.js',import.meta.url).pathname;
 function launch(args:string[],entry=launcher,nodeArgs:string[]=[]){
@@ -63,10 +64,10 @@ test('compiled standalone launcher starts headless, restores a real Catalog proj
     const body = await view.json();
     assert.equal(view.status,200,body.code);
     assert.deepEqual(body.artifacts, []);
-    const storage=openServerDatabase(join(directory,'server')),identity=new Identity(storage.db);
+    const collab=createLocalCollabService({directory:join(directory,'server')});
     let joinCode:string,unusedCode:string;
-    try {joinCode=identity.code('invite',ownerId,{projectId:scope.id,role:'editor'}).code;unusedCode=identity.code('invite',ownerId,{projectId:scope.id,role:'editor'}).code;}
-    finally {storage.close();}
+    try {joinCode=collab.identity.code('invite',ownerId,{projectId:scope.id,role:'editor'}).code;unusedCode=collab.identity.code('invite',ownerId,{projectId:scope.id,role:'editor'}).code;}
+    finally {collab.close();}
     const joined=await post('/connect',{code:joinCode,display_name:'Member',device_label:'Member device'});
     assert.equal(joined.status,200);const memberCookie=joined.headers.get('set-cookie')!.split(';')[0]!;
     server.child.kill('SIGTERM');assert.equal(await server.exited,0,server.errors());server=undefined;
@@ -84,10 +85,12 @@ test('compiled standalone launcher starts headless, restores a real Catalog proj
     assert.equal((await (await fetch(origin+'/continuity/api/session',{headers:{cookie:ownerCookie}})).json()).projects.length,1);
     assert.deepEqual((await (await fetch(origin+'/continuity/api/session',{headers:{cookie:memberCookie}})).json()).projects,[]);
     server.child.kill('SIGTERM');assert.equal(await server.exited,0,server.errors());server=undefined;
-    const bundle={format:'molis-work-assets',version:1,source_project_id:'headless-source',title:'Headless import',sections:[],notes:[],dependencies:[],artifacts:[{
+    const payload={content:'CLI restored body'},canonical=canonicalArtifactJson(payload);
+    const bundle={format:'molis-work-assets',version:2,source_project_id:'headless-source',title:'Headless import',sections:[],dependencies:[],artifacts:[{
       version_uuid:randomUUID(),artifact_id:'headless-artifact',version:1,artifact_type_id:'io.test.document',schema_version:1,owner_actor_id:'source-owner',
-      producer:{plugin_id:'3fcbfd13-5353-4ea8-8119-111e4bff3529',binding_signature:'original'},content:{kind:'inline',payload:{content:'CLI restored body'}},metadata:{title:'CLI artifact'},scope:'team_project',availability:'available',lifecycle_state:'active',
-      origin:{kind:'pinned',subject:{kind:'document',id:'headless-artifact'},revision:'1'},title:'CLI artifact',media_type:'application/json',supersedes_version:null,
+      producer:{plugin_id:'3fcbfd13-5353-4ea8-8119-111e4bff3529',binding_signature:'original'},content:{kind:'json',payload},content_digest:artifactContentDigest(canonical),size_bytes:Buffer.byteLength(canonical),
+      metadata:{title:'CLI artifact'},scope:'team_project',availability:'available',lifecycle_state:'active',
+      origin:{kind:'pinned',subject:{kind:'document',id:'headless-artifact'},revision:'1'},title:'CLI artifact',media_type:'application/json',trace:[],supersedes_version:null,
     }]};
     const bundleFile=join(directory,'bundle.json');await writeFile(bundleFile,JSON.stringify(bundle));
     // D0002-05: the compiled CLI must not turn a bundle's team scope into sharing authority either.
@@ -99,9 +102,15 @@ test('compiled standalone launcher starts headless, restores a real Catalog proj
     const personalBundle={...bundle,artifacts:bundle.artifacts.map(asset=>({...asset,scope:'personal'}))};
     await writeFile(bundleFile,JSON.stringify(personalBundle));
     const destination=join(directory,'new-home');
-    const restored=await command(['restore','--bundle',bundleFile,'--destination',destination]);assert.equal(restored.restored,1);assert.match(restored.project_id,/^project-onboarding-/);assert.ok(restored.warnings.some((warning:string)=>warning.includes('3fcbfd13-5353-4ea8-8119-111e4bff3529')));
+    const restored=await command(['restore','--bundle',bundleFile,'--destination',destination]);assert.equal(restored.restored,1);assert.match(restored.project_id,/^project-onboarding-/);
+    // The command line says the warnings in words, the version named by its title; the plugin that is not here is not named.
+    assert.ok(restored.warnings.some((warning:string)=>warning.includes('CLI artifact')));
+    assert.ok(restored.warnings.every((warning:string)=>!warning.includes('workbench.work-assets')&&!warning.includes('3fcbfd13-5353-4ea8-8119-111e4bff3529')));
     const read=await command(['read-assets','--destination',destination,'--project','headless-source']);
-    assert.equal(read.artifacts[0].version_uuid,bundle.artifacts[0]!.version_uuid);assert.equal(read.artifacts[0].project_id,restored.project_id);assert.equal(read.artifacts[0].payload.content,'CLI restored body');
+    assert.equal(read.artifacts[0].version_uuid,bundle.artifacts[0]!.version_uuid);assert.equal(read.artifacts[0].project_id,restored.project_id);
+    // The body is the 成果库's own in the new project; the listing carries the row, and the Host reads the body.
+    assert.deepEqual([read.artifacts[0].content_kind,read.artifacts[0].content_ref,read.artifacts[0].content_digest],['reference',libraryBodyUuid(restored.project_id,bundle.artifacts[0]!.version_uuid),bundle.artifacts[0]!.content_digest]);
+    assert.deepEqual(read.warnings,restored.warnings);
   } finally {
     if(server){server.child.kill('SIGKILL');await server.exited;}
     await rm(directory,{recursive:true,force:true});
@@ -119,7 +128,12 @@ test('W2-18-CONTINUITY-QA-01 BL-1032: the documented QA command starts, restores
     const connected=await fetch(origin+'/continuity/api/connect',{method:'POST',headers:{origin,'content-type':'application/json'},body:JSON.stringify({code,display_name:'QA owner',device_label:'isolated fixture'})});
     assert.equal(connected.status,200);
     const cookie=connected.headers.get('set-cookie')!.split(';')[0]!;
-    const get=async(suffix="")=>{const response=await fetch(origin+'/continuity/api/projects/continuity-qa'+suffix,{headers:{cookie}});assert.equal(response.status,200);return response.json();};
+    const get=async(suffix="")=>{
+      const response=await fetch(origin+'/continuity/api/projects/continuity-qa'+suffix,{headers:{cookie}});
+      const result=await response.json();
+      assert.equal(response.status,200,JSON.stringify({code:result.code,text_key:result.text_key}));
+      return result;
+    };
     const before=await get();
     assert.deepEqual(before.items,[]);
     assert.equal(before.artifacts.length,1);assert.equal(before.artifacts[0].version,2);
@@ -137,6 +151,16 @@ test('W2-18-CONTINUITY-QA-01 BL-1032: the documented QA command starts, restores
       binding_signature: pagesManifest.plugin_uuid,
     });
     assert.equal(document.origin.subject.kind, PAGES_SUBJECT_KIND);
+    const invite=await fetch(origin+'/continuity/api/projects/continuity-qa/invite',{
+      method:'POST',headers:{origin,cookie,'content-type':'application/json'},body:JSON.stringify({role:'viewer'}),
+    });
+    assert.equal(invite.status,200);
+    const joined=await fetch(origin+'/continuity/api/connect',{method:'POST',headers:{origin,'content-type':'application/json'},
+      body:JSON.stringify({code:(await invite.json()).code,display_name:'QA viewer',device_label:'Viewer phone'})});
+    assert.equal(joined.status,200);
+    const viewer=joined.headers.get('set-cookie')!.split(';')[0]!;
+    const view=await fetch(origin+'/continuity/api/projects/continuity-qa',{headers:{cookie:viewer}});
+    assert.equal(view.status,403,"pairing does not grant another device the owner's project client permission");
     server.child.kill('SIGTERM');assert.equal(await server.exited,0,server.errors());server=undefined;
     server=launch([directory,'--port','0'],entry,['--import','tsx']);origin=await listening(server);
     const restarted=await get();
@@ -153,10 +177,9 @@ test('W2-18-CONTINUITY-QA-01 BL-1032: the documented QA command starts, restores
 // used to run SQL on mw_* themselves; scripts/gates/table-owners.mjs now refuses that).
 test('the server package answers owner, role, member and closing questions itself, and the launcher lists members through it',{timeout:120000},async()=>{
   const directory=await mkdtemp(join(tmpdir(),'continuity-owner-api-'));
-  const storage=openServerDatabase(join(directory,'server'));
+  const collab=createLocalCollabService({directory:join(directory,'server'),actions:()=>{throw new Error('no host actions in this test');}});
   try {
-    const identity=new Identity(storage.db),events=new ServerEvents(storage.db);
-    const continuity=new ContinuityService(storage.db,identity,events,()=>{throw new Error('no host actions in this test');});
+    const {identity,continuity}=collab;
     const owner=identity.createMember('Owner'),member=identity.createMember('Member'),stranger=identity.createMember('Stranger');
     const scope=(id:string)=>({id,title:'Project '+id,item_ids:[],artifacts:[]});
     assert.equal(continuity.projectOwner('kept'),null,'a project that is not registered has no owner');
@@ -176,10 +199,10 @@ test('the server package answers owner, role, member and closing questions itsel
     assert.equal(identity.roleOf('closed',owner.id),null,'the owner loses access to a closed project too');
     assert.equal(identity.roleOf('closed',joined.member_id!),null);
     assert.equal(identity.roleOf('kept',owner.id),'owner','a project that stays keeps its access');
-    assert.throws(()=>identity.connect({code:open,display_name:'Late',device_label:'phone'},request,response,false),/代码已使用或过期/);
+    assert.throws(()=>identity.connect({code:open,display_name:'Late',device_label:'phone'},request,response,false),{ code: "im.identity.code_invalid", status: 401, text_key: "workbench.local-collab.error.code-expired" });
     assert.deepEqual(continuity.closeProjectsExcept(new Set(['kept'])),['closed'],'closing is repeatable: the record stays, only the access is gone');
     assert.equal(continuity.projectOwner('closed')?.id,owner.id,'history stays');
     const listed=await command(['members','--state',join(directory,'server')]);
     assert.deepEqual(listed,JSON.parse(JSON.stringify(identity.memberAccess())));
-  } finally {storage.close();await rm(directory,{recursive:true,force:true});}
+  } finally {collab.close();await rm(directory,{recursive:true,force:true});}
 });

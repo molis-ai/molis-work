@@ -9,11 +9,10 @@ import { createPluginSourcePullClient, requirePluginReadGrant, type PluginConnec
 import { createEvidenceContentStore, createLazyFileSecretStore, runWithMolisWorkHome, type EvidenceContentStore, type SecretStore, type SqliteDatabase } from "@molis-ai/molis-work-storage";
 import { resolveConfiguredHome } from "./product-home.js";
 import type { PluginDatabaseConnection } from "./plugin-database-client.js";
-import type { SnapshotGit } from "./source-git-snapshot.js";
-import { accountSources, type ConnectorSourcePortOptions } from "./connectors/access.js";
-import { pullWebQuery, webQueryFingerprint } from "./web-query-pull.js";
-import { homeIntegrationRegistry } from "./integration-registry.js";
-import type { IntegrationRegistry } from "./integration-registry.js";
+import type { SnapshotGit } from "./configured-sources.js";
+import { accountSources, type ConnectorSourcePortOptions } from "@molis-ai/molis-work-service-connectors";
+import { pullWebQuery, webQueryFingerprint } from "./web-search-actions.js";
+import { homeIntegrationRegistry, type IntegrationRegistry } from "./integration-registry.js";
 
 type FetchPort = (input: string | URL, init?: RequestInit) => Promise<Response>;
 
@@ -38,7 +37,7 @@ export interface SourcePullPortOptions {
 }
 
 const EVIDENCE_KEY_UNAVAILABLE_CODE = "storage.evidence_content.key_unavailable";
-const EVIDENCE_KEY_MISSING_MESSAGE = "保存正文的钥匙找不到了。已有的内容原样保留；找回原钥匙之前，同步先暂停，不会取新内容。";
+const evidenceKeyMissing = () => sourcePullErrors.evidence_key_missing("Source pull paused because the evidence key is unavailable", { key: "workbench.source-pull.error.evidence-key-missing" });
 
 function isEvidenceKeyUnavailable(error: unknown): boolean {
   if (error instanceof ActionError && error.code === EVIDENCE_KEY_UNAVAILABLE_CODE) return true;
@@ -52,7 +51,7 @@ function sourceContent(home: string, secretStore = createLazyFileSecretStore(hom
 }
 
 function requireKey(content: EvidenceContentStore) {
-  if (content.sealingStatus() === "missing") throw sourcePullErrors.evidence_key_missing(EVIDENCE_KEY_MISSING_MESSAGE);
+  if (content.sealingStatus() === "missing") throw evidenceKeyMissing();
 }
 
 export function createConnectorSourcePort(options: ConnectorSourcePortOptions & Pick<SourcePullPortOptions, "content" | "git" | "fetch">): PluginConnectorPort {
@@ -60,7 +59,7 @@ export function createConnectorSourcePort(options: ConnectorSourcePortOptions & 
   function write(text: string) {
     try { content.write(text); }
     catch (error) {
-      if (isEvidenceKeyUnavailable(error)) throw sourcePullErrors.evidence_key_missing(EVIDENCE_KEY_MISSING_MESSAGE);
+      if (isEvidenceKeyUnavailable(error)) throw evidenceKeyMissing();
       throw error;
     }
   }
@@ -86,7 +85,7 @@ export function createSourcePullPort(options: SourcePullPortOptions): PluginSour
         return await pullWebQuery(home, request, run, { content, partitionId: options.partitionId });
       } catch (error) {
         run.current();
-        if (isEvidenceKeyUnavailable(error)) throw sourcePullErrors.evidence_key_missing(EVIDENCE_KEY_MISSING_MESSAGE);
+        if (isEvidenceKeyUnavailable(error)) throw evidenceKeyMissing();
         throw error;
       }
     },

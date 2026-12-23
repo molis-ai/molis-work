@@ -7,7 +7,7 @@ import test from "node:test";
 import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules/projects";
 import { agentWriteCheckerActions, type AgentWriteChecker, type AgentWriteCheckerList, type AgentWriteCheckerStore } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { AgentHost, registerAgentHostCapabilities } from "@molis-ai/molis-work-service-agent-host";
@@ -93,7 +93,7 @@ test("PA-25 a plugin's own route reaching the Host as the plugin is refused, and
   };
   const workspace = { workspace_id: "app", canonical_path: "/tmp/app", realpath_verified: true, display_name: "app" };
   registerAgentHostCapabilities({ register(definition, handler) { handlers.set(definition.capability_id, handler as never); return () => {}; } },
-    { agentHost: () => new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() }), projectId: () => "project", authority: () => ({ manifest: { roles: [], prompts: [] }, authorizedDirectories: [] }),
+    { agentHost: () => new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService({ cautious: ["project"] }) }), projectId: () => "project", authority: () => ({ manifest: { roles: [], prompts: [] }, authorizedDirectories: [] }),
       writeCheckers: async () => ({ workspaces: [workspace], store }) });
   const call = (invocation: Record<string, unknown>) => handlers.get(save.capability_id)!({}, { workspace_id: "app", expected_version: 0, checkers: [NODE] },
     { beforeEffect: async () => {}, assertAuthorityCurrent() {}, ...invocation });
@@ -129,8 +129,9 @@ test("PA-28 saving drops grants and an environment, and refuses {file} inside ot
   const f = await fixture();
   try {
     // Each refusal names the rule it breaks; where a message is given, the refusal says what to write instead (§6.0p.11).
-    const refused: Array<[Record<string, unknown>, string, RegExp?]> = [
-      [{ args: ["--file={file}"] }, "agent.write_checker_invalid"],
+    const refused: Array<[Record<string, unknown>, string, string?]> = [
+      [{ args: ["--file={file}"] }, "agent.write_checker_invalid", "workbench.write-checkers-refusal.one-file"],
+      [{ args: ["{file}", "--file={file}"] }, "agent.write_checker_invalid", "workbench.write-checkers-refusal.file-alone"],
       [{ args: ["{file}", "{file}"] }, "agent.write_checker_invalid"],
       // A command without the file would check the whole project and call that a diagnosis (§6.0p.9).
       [{ args: ["--noEmit"] }, "agent.write_checker_invalid"],
@@ -145,9 +146,9 @@ test("PA-28 saving drops grants and an environment, and refuses {file} inside ot
       [{ executable: "npx eslint" }, "agent.write_checker_invalid"],
       [{ executable: "npx\u3000eslint" }, "agent.write_checker_invalid"],
       [{ executable: "eslint " }, "agent.write_checker_invalid"],
-      [{ executable: "eslint;rm" }, "agent.write_checker_invalid", /要写成程序名（在 PATH 上找），不能带路径、空格或 shell 符号/],
+      [{ executable: "eslint;rm" }, "agent.write_checker_invalid", "workbench.write-checkers-refusal.program-name"],
       [{ executable: "$HOME" }, "agent.write_checker_invalid"],
-      [{ executable: "rm" }, "agent.write_checker_invalid", /「rm」在任何情况下都不会被运行/],
+      [{ executable: "rm" }, "agent.write_checker_invalid", "workbench.write-checkers-refusal.never-run"],
       [{ executable: "chmod" }, "agent.write_checker_invalid"],
       [{ timeout_ms: 0 }, "actions.input_invalid"],
       [{ timeout_ms: 1.5 }, "actions.input_invalid"],
@@ -155,30 +156,35 @@ test("PA-28 saving drops grants and an environment, and refuses {file} inside ot
       [{ cwd: "../outside" }, "agent.write_checker_invalid"],
       [{ cwd: "tools/../../outside" }, "agent.write_checker_invalid"],
       [{ cwd: "/tmp" }, "agent.write_checker_invalid"],
-      [{ cwd: ".git" }, "agent.write_checker_invalid", /不能在 \.git、node_modules 或 \.prologue 里/],
+      [{ cwd: ".git" }, "agent.write_checker_invalid", "workbench.write-checkers-refusal.protected-folder"],
       [{ cwd: "packages/web/node_modules/eslint" }, "agent.write_checker_invalid"],
       [{ cwd: "./.prologue/" }, "agent.write_checker_invalid"],
       // The SDK trims the directory first and refuses a drive: kept as written, these would run elsewhere or not at all.
-      [{ cwd: " /etc" }, "agent.write_checker_invalid", /工作目录要写成工作区根下的相对路径/],
+      [{ cwd: " /etc" }, "agent.write_checker_invalid", "workbench.write-checkers-refusal.relative-folder"],
       [{ cwd: ".git " }, "agent.write_checker_invalid"],
       [{ cwd: "tools " }, "agent.write_checker_invalid"],
       [{ cwd: "C:/x" }, "agent.write_checker_invalid"],
       // What is kept is the normalized directory, so the same holds after normalizing brings the spaces or the drive to an end.
-      [{ cwd: "./ /etc" }, "agent.write_checker_invalid", /工作目录要写成工作区根下的相对路径/],
+      [{ cwd: "./ /etc" }, "agent.write_checker_invalid", "workbench.write-checkers-refusal.relative-folder"],
       [{ cwd: "./C:/x" }, "agent.write_checker_invalid"],
       // A trailing separator is dropped, as the SDK's is, after these are looked at: it cannot turn a path outside the root,
       // a drive or one with spaces at an end into one that is kept.
-      [{ cwd: "/" }, "agent.write_checker_invalid", /工作目录要写成工作区根下的相对路径/],
+      [{ cwd: "/" }, "agent.write_checker_invalid", "workbench.write-checkers-refusal.relative-folder"],
       [{ cwd: "/tmp/" }, "agent.write_checker_invalid"],
       [{ cwd: "../" }, "agent.write_checker_invalid"],
-      [{ cwd: "C:/" }, "agent.write_checker_invalid", /工作目录要写成工作区根下的相对路径/],
-      [{ cwd: "src /" }, "agent.write_checker_invalid", /工作目录要写成工作区根下的相对路径/],
-      [{ cwd: ".git/" }, "agent.write_checker_invalid", /不能在 \.git、node_modules 或 \.prologue 里/],
+      [{ cwd: "C:/" }, "agent.write_checker_invalid", "workbench.write-checkers-refusal.relative-folder"],
+      [{ cwd: "src /" }, "agent.write_checker_invalid", "workbench.write-checkers-refusal.relative-folder"],
+      [{ cwd: ".git/" }, "agent.write_checker_invalid", "workbench.write-checkers-refusal.protected-folder"],
     ];
     for (const [change, expected, says] of refused) {
       await assert.rejects(f.save({ workspace_id: "app", expected_version: 0, checkers: [{ ...NODE, ...change }] }), (error: unknown) => {
         code(expected)(error);
-        if (says) assert.match(String(error), says);
+        if (says) {
+          assert.ok(error instanceof ActionError);
+          assert.equal(error.text_key, says);
+          assert.deepEqual(error.text_args, { name: NODE.display_name,
+            ...(change.executable === "rm" && { program: "rm" }), ...("args" in change && { file: "{file}" }) });
+        }
         return true;
       }, JSON.stringify(change));
     }

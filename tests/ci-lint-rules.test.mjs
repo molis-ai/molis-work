@@ -30,45 +30,74 @@ function runCiLintOn(code, filename = "sample.ts") {
   }
 }
 
-test("lint:ci catches window/globalThis/self confirm, alert, prompt", () => {
-  for (const snippet of [
-    'window.confirm("ok?");',
-    'globalThis.alert("hi");',
-    'self.prompt("name?");',
+test("lint:ci catches window/globalThis/self confirm, alert, prompt (including optional chaining, bracket access, bare globals, and .js/.cjs)", () => {
+  for (const [snippet, file] of [
+    ['window.confirm("ok?");', "sample.ts"],
+    ['globalThis.alert("hi");', "sample.ts"],
+    ['self.prompt("name?");', "sample.ts"],
+    ['window?.confirm("ok?");', "sample.ts"],
+    ['globalThis?.alert("hi");', "sample.ts"],
+    ['self?.prompt("name?");', "sample.ts"],
+    ['window["confirm"]("ok?");', "sample.ts"],
+    ['globalThis?.["alert"]("hi");', "sample.ts"],
+    ['window.confirm("ok?");', "client.js"],
+    ['globalThis.prompt("name?");', "helper.cjs"],
   ]) {
+    const res = runCiLintOn(snippet, file);
+    assert.equal(res.ok, false, `${file}: ${snippet}`);
+    assert.match(res.output, /molis\/no-window-dialog/, `${file}: ${snippet}`);
+  }
+  for (const snippet of ['alert("hi");', 'confirm("ok?");', 'prompt("name?");']) {
     const res = runCiLintOn(snippet);
     assert.equal(res.ok, false, snippet);
-    assert.match(res.output, /molis\/no-window-dialog/);
+    assert.match(res.output, /lint\/suspicious\/noAlert/, snippet);
   }
   assert.equal(runCiLintOn('host.confirm({ title: "ok" });').ok, true);
+  assert.equal(runCiLintOn('function f(confirm: (msg: string) => void) { confirm("local"); }').ok, true);
 });
 
-test("lint:ci catches declared legacy/compat/backfill names without false-positiving document.compatMode", () => {
-  for (const snippet of [
-    "const legacyReader = () => 1;",
-    "function compatParse(x: string) { return x; }",
-    "interface BackfillRow { id: string }",
-    "export const legacy_id = 1;",
+test("lint:ci catches declared legacy/compat/backfill names (including UPPER_CASE, bare, class/type/enum) without false-positiving document.compatMode", () => {
+  for (const [snippet, file] of [
+    ["const legacyReader = () => 1;", "sample.ts"],
+    ["function compatParse(x: string) { return x; }", "sample.ts"],
+    ["interface BackfillRow { id: string }", "sample.ts"],
+    ["export const legacy_id = 1;", "sample.ts"],
+    ["export const LEGACY_FOO = 1;", "sample.ts"],
+    ["export const COMPAT_BAR = 2;", "sample.ts"],
+    ["export const BACKFILL_BAZ = 3;", "sample.ts"],
+    ["const legacy = 1;", "sample.ts"],
+    ["const compat = 2;", "sample.ts"],
+    ["const backfill = 3;", "sample.ts"],
+    ["class LegacyStore {}", "sample.ts"],
+    ["type CompatShape = { id: string };", "sample.ts"],
+    ["enum LegacyKind { A }", "sample.ts"],
+    ["const legacy = 1;", "legacy.js"],
+    ["const COMPAT_MODE = 1;", "legacy.cjs"],
   ]) {
-    const res = runCiLintOn(snippet);
-    assert.equal(res.ok, false, snippet);
-    assert.match(res.output, /molis\/no-compat-name/);
+    const res = runCiLintOn(snippet, file);
+    assert.equal(res.ok, false, `${file}: ${snippet}`);
+    assert.match(res.output, /molis\/no-compat-name/, `${file}: ${snippet}`);
   }
   assert.equal(runCiLintOn("export const mode = document.compatMode;").ok, true);
 });
 
-test("lint:ci catches an interface list joined with a translated word, and leaves data joins alone (decision 97)", () => {
+test("lint:ci catches an interface list joined with a translated word (including let/var, outer const, host.t, tryUiText), and leaves data joins alone (decision 97)", () => {
   for (const snippet of [
     'const a = names.join(t.text("common.list.separator"));',
     'const b = names.join(uiText("coding.list.joiner"));',
     'const c = names.join(globalThis.t.text("common.list.separator"));',
     'const d = names.join(readWorkbenchText("common.list.separator", locale));',
+    'const e = names.join(host.t("coding.list.joiner"));',
+    'const f = names.join(tryUiText("coding.list.joiner"));',
     'const sep = t.text("common.list.separator"); names.join(sep);',
+    'let sep = t.text("common.list.separator"); names.join(sep);',
+    'var sep = uiText("coding.list.joiner"); names.join(sep);',
     'function list(names) { const separator = uiText("coding.list.joiner"); return names.join(separator); }',
+    'function list(names, ok) { const separator = t("coding.list.joiner"); if (ok) { return names.join(separator); } return ""; }',
   ]) {
     const res = runCiLintOn(snippet);
     assert.equal(res.ok, false, snippet);
-    assert.match(res.output, /molis\/no-hand-joined-ui-list/);
+    assert.match(res.output, /molis\/no-hand-joined-ui-list/, snippet);
   }
   for (const snippet of [
     'const sep = t.text("common.list.separator"); const data = sep => names.join(sep);',
@@ -77,20 +106,30 @@ test("lint:ci catches an interface list joined with a translated word, and leave
     'const e = keywords.join(", ");', 'const f = lines.join("\\n");', 'const g = t.text("x.list", { items: listArg(names) });']) assert.equal(runCiLintOn(snippet).ok, true, snippet);
 });
 
-test("lint:ci catches hardcoded locale literals in Intl.*Format and toLocale*String", () => {
+test("lint:ci catches hardcoded locale literals (including multi-subtag CJK, arrays, no-new Intl, ListFormat, and en-US while allowing en-CA)", () => {
   for (const snippet of [
     'new Intl.DateTimeFormat("zh-CN").format(new Date());',
+    'new Intl.DateTimeFormat("zh-Hans-CN").format(new Date());',
+    'new Intl.DateTimeFormat("zh-Hant-TW", { dateStyle: "short" }).format(new Date());',
+    'new Intl.DateTimeFormat(["zh-CN"]).format(new Date());',
+    'Intl.DateTimeFormat("en-US").format(new Date());',
+    'Intl.ListFormat("zh-Hans-CN", { type: "conjunction" }).format(items);',
+    'new Intl.ListFormat(["en-US", "en"]).format(items);',
     'new Intl.NumberFormat("ja-JP").format(42);',
+    'Intl.NumberFormat("en-US").format(42);',
     'new Date().toLocaleTimeString("zh-CN");',
+    'new Date().toLocaleDateString(["zh-Hans-CN"]);',
     '(1234).toLocaleString("en-US");',
   ]) {
     const res = runCiLintOn(snippet);
     assert.equal(res.ok, false, snippet);
-    assert.match(res.output, /molis\/no-hardcoded-locale-format/);
+    assert.match(res.output, /molis\/no-hardcoded-locale-format/, snippet);
   }
   for (const clean of [
     'new Intl.DateTimeFormat(activeLocale).format(new Date());',
     'new Intl.DateTimeFormat("en-CA", { timeZone: "UTC" }).format(new Date());',
+    'new Intl.DateTimeFormat("en", { timeZone: "UTC" });',
+    'new Intl.DateTimeFormat("en-u-ca-gregory-nu-latn", { timeZone: "UTC" });',
     'new Date().toLocaleTimeString(locale);',
   ]) {
     assert.equal(runCiLintOn(clean).ok, true, clean);
@@ -123,6 +162,19 @@ test("lint:ci catches a handler that asserts its input and a hand-written input 
     "const a = sdk.createActionDefinition<Read, Item>(name, \"query\", metadata);",
     "const a = bindActionHandler(definition, (input: InferActionInput<typeof schema> & { oldKey?: string }) => input.oldKey ?? \"\");",
     "const a = { capability_id: id } as ActionDefinition<InferActionInput<typeof schema> & { oldKey?: string }, Item>;",
+    "const a = bindOwnerPluginAction(context, definition, (input: Read) => run(input), [dependency]);",
+    "const a = sdk.bindOwnerPluginAction(context, definition, function (input: Read, beforeWrite) { return run(input, beforeWrite); });",
+    "const a = defineAction(definition, (context, input: Read) => run(input, context));",
+    "const a = sdk.defineAction(definition, async function (context, input: Read) { return run(input, context); });",
+    "const a = defineAction(definition, (_ctx, input: InferActionInput<typeof schema> & { old?: string }) => input);",
+    "const a = { capability_id: id, handle: (caller, input: Read) => run(input, caller) };",
+    "const a = { capability_id: id, handle: function (caller, input: Read) { return run(input, caller); } };",
+    "const a = { capability_id: id, handle(caller, input: Read) { return run(input, caller); } };",
+    "class Binding { async handle(caller, input: Read) { return run(input, caller); } }",
+    "const a = bindActionHandler(definition, input => { const raw = input; return run(raw as Read); });",
+    "const make = (): ActionDefinition<Read, Item> => ({ capability_id: id });",
+    "const list: ActionDefinition<Read, Item>[] = [];",
+    "const roList: readonly ActionDefinition<Read, Item>[] = [];",
   ]) {
     const res = runCiLintOn(snippet);
     assert.equal(res.ok, false, snippet);
@@ -140,6 +192,17 @@ test("lint:ci catches a handler that asserts its input and a hand-written input 
     "const invoke = <I, O>(definition: ActionDefinition<I, O>, input: I) => actions.invoke(definition, input);",
     "const a = bindActionHandler(definition, (input: sdk.InferActionInput<typeof schema>) => run(input));",
     "const a = action satisfies sdk.ActionDefinition<sdk.InferActionInput<typeof schema>, string>;",
+    "const a = bindOwnerPluginAction(context, definition, (input: unknown) => run(input));",
+    "const a = bindOwnerPluginAction(context, definition, (input: InferActionInput<typeof schema>) => run(input));",
+    "const a = bindOwnerPluginAction(context, definition, (input, beforeWrite) => run(input, beforeWrite));",
+    "const a = defineAction(definition, (_ctx, input: unknown) => run(input));",
+    "const a = defineAction(definition, (_ctx, input: sdk.InferActionInput<typeof schema>) => run(input));",
+    "const a = defineAction(definition, (ctx: ActionExecutionContext, input) => run(input, ctx));",
+    "const a = { capability_id: id, handle: (_caller: Caller, input: unknown) => run(input) };",
+    "const a = { capability_id: id, handle(_caller: Caller, input: InferActionInput<typeof schema>) { return run(input); } };",
+    "const a = { capability_id: id, handle(caller, input) { return run(input, caller); } };",
+    "const server = { async handle(request: IncomingMessage, response: ServerResponse, url: URL) { return Boolean(request && response && url); } };",
+    "const withAction = <I, O>(definition: ActionDefinition<I, O>): ActionDefinition<I, O> => definition;",
   ]) assert.equal(runCiLintOn(clean).ok, true, clean);
   const contract = "export const a = { capability_id: id } as ActionDefinition<Read, Item>;";
   assert.equal(runCiLintOn(contract, "packages/contracts/src/sample.ts").ok, true, "a public contract keeps its interface by hand");

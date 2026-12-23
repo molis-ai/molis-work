@@ -26,12 +26,14 @@
     "gitlab.guide.cli-link": "View GitLab CLI sign-in",
     "gitlab.guide.mcp-connected-note": "The official GitLab MCP service is in beta.",
     "gitlab.guide.mcp-link": "View the official GitLab MCP",
-    "gitlab.guide.mcp-note": "The official GitLab MCP service is in beta. Molis Work hasn’t integrated it yet.",
     "gitlab.guide.oauth-link": "View GitLab OAuth app",
     "gitlab.guide.token-note": "Create a PAT with read_api or read_user access.",
     "gitlab.setup.create-gitlab-personal-access-token": "Create GitLab personal access token",
     "gitlab.permission.network.reason": "Read GitLab account data and perform the external actions you approve",
     "gitlab.permission.connections.reason": "Use the account you choose to read source updates and run actions you request",
-    "gitlab.permission.secret.reason": "Use your securely stored GitLab connection credentials"
+    "gitlab.permission.secret.reason": "Use your securely stored GitLab connection credentials",
+    "gitlab.does.things": "issues, MRs and repository files",
+    "gitlab.does.writes": "opening, commenting or changing status",
+    "gitlab.does.watches": "issues and MRs"
   }
 }

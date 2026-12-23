@@ -1,6 +1,7 @@
+import { refreshSurface } from "./stage.js";
 import type { UiConnectionSlotChoice } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { FeedSourceRunRecord } from "../projection.js";
-import { feedRunFailure, feedRunHttpStatus, type FeedRunFailure } from "../run-failure.js";
+import { feedRunFailure, feedRunHttpStatus, type FeedRunFailure } from "../constants.js";
 import type { FeedPage } from "./factory.js";
 
 const uiText = globalThis.t;
@@ -31,8 +32,36 @@ function showSyncResult(host: FeedPage["host"], { created, deduped, run }: SyncA
   else host.showToast(uiText.text("feed.sources.pull-complete-created-new-deduped-deduplicated", { created: created || 0, deduped: deduped || 0 }));
 }
 
-const OPEN_CONFIG = "[data-feed-task-config]:not([hidden])", ADD_FORM = "[data-feed-add-form]", REGISTER = "[data-feed-source-register]", SOURCE_ROW = "[data-source-entry-id]";
-const SOURCE_OPERATION_BUTTONS = "[data-feed-sources-close],[data-feed-setup-back],[data-feed-config-submit],[data-feed-source-register],[data-source-schedule-save],[data-source-schedule-reset]";
+const OPEN_CONFIG = "[data-feed-task-config]:not([hidden])", ADD_FORM = "[data-feed-add-form]", REGISTER = "[data-feed-source-register]";
+const SOURCE_OPERATION_BUTTONS = "[data-feed-sources-close],[data-feed-setup-back],[data-feed-source-register],[data-source-config-save],[data-source-settings-reset]";
+/** What 「保存来源设置」 saves: the source's details (one call) and its pull schedule (another). */
+const DETAIL_FIELDS = "[data-source-config-field]", SCHEDULE_FIELDS = "[data-source-schedule-frequency]";
+
+/** Whether a field differs from what the page was drawn with. */
+function edited(control: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement): boolean {
+  if (control instanceof HTMLSelectElement) return [...control.options].some(option => option.selected !== option.defaultSelected);
+  return control instanceof HTMLInputElement && control.type === "checkbox" ? control.checked !== control.defaultChecked : control.value !== control.defaultValue;
+}
+
+/** What the person changed in a source's settings, part by part. */
+function settingsEdits(area: ParentNode): { details: boolean; schedule: boolean } {
+  const changed = (selector: string) => [...area.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>(selector)].some(edited);
+  return { details: changed(DETAIL_FIELDS), schedule: changed(SCHEDULE_FIELDS) };
+}
+
+/** The save and discard buttons are there to press only while something is changed. */
+function reflectSettingsEdits(area: ParentNode): void {
+  const { details, schedule } = settingsEdits(area);
+  area.querySelectorAll<HTMLButtonElement>("[data-source-config-save],[data-source-settings-reset]").forEach(button => button.disabled = !details && !schedule);
+}
+
+/** A saved part's fields become what the page now holds, so the next save sends only what is still changed. */
+function markSaved(area: ParentNode, selector: string): void {
+  for (const control of area.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>(selector)) {
+    if (control instanceof HTMLSelectElement) for (const option of control.options) option.defaultSelected = option.selected;
+    else control.defaultValue = control.value;
+  }
+}
 
 /** Reset a draft to the latest owner-rendered defaults, including the native select's visible adapter. */
 function resetSourceControls(area: ParentNode, selector = "input,select,textarea"): void {
@@ -48,17 +77,19 @@ function reflectSourceBusy(page: FeedPage, dialog: HTMLElement): void {
   const busy = dialog.hasAttribute("aria-busy");
   page.all<HTMLButtonElement>(SOURCE_OPERATION_BUTTONS, dialog).forEach(control => control.disabled = busy);
   page.all("[data-feed-task-config],[data-feed-add-form],[data-feed-add-account]", dialog).forEach(area => area.inert = busy);
+  // Saving and discarding stay off while a source's settings hold nothing changed.
+  if (!busy) page.all<HTMLElement>("[data-source-settings]", dialog).forEach(reflectSettingsEdits);
 }
 
 /** The source form owns one in-flight operation; its lifetime also clears busy UI on a view change. */
 function beginSourceOperation(page: FeedPage, button: HTMLButtonElement) {
   const dialog = button.closest<HTMLElement>("[data-feed-sources-dialog]");
   if (button.disabled || dialog?.hasAttribute("aria-busy")) return null;
-  const area = button.closest<HTMLElement>("[data-plugin-record-slot],[data-source-detail-panel],[data-feed-task-config],[data-feed-add-form],[data-feed-add-account]") || (dialog && page.q(button.matches(REGISTER) ? ADD_FORM : OPEN_CONFIG, dialog)), inert = area?.inert || false;
+  const area = button.closest<HTMLElement>("[data-plugin-record-slot],[data-source-settings],[data-feed-task-config],[data-feed-add-form],[data-feed-add-account]") || (dialog && page.q(button.matches(REGISTER) ? ADD_FORM : OPEN_CONFIG, dialog)), inert = area?.inert || false;
   button.disabled = true; if (area) area.inert = true; dialog?.setAttribute("aria-busy", "true");
   const controls = dialog ? page.all<HTMLButtonElement>(SOURCE_OPERATION_BUTTONS, dialog) : [];
   const disabled = new Map(controls.map(control => [control, control === button ? false : control.disabled])); if (dialog) reflectSourceBusy(page, dialog);
-  const release = page.pending(() => { if (button.isConnected) button.disabled = false; if (dialog?.isConnected) { dialog.removeAttribute("aria-busy"); reflectSourceBusy(page, dialog); page.all<HTMLButtonElement>(SOURCE_OPERATION_BUTTONS, dialog).forEach(control => control.disabled = disabled.get(control) ?? false); } if (area?.isConnected) area.inert = inert; });
+  const release = page.pending(() => { if (button.isConnected) button.disabled = false; if (dialog?.isConnected) { dialog.removeAttribute("aria-busy"); reflectSourceBusy(page, dialog); page.all<HTMLButtonElement>(SOURCE_OPERATION_BUTTONS, dialog).forEach(control => control.disabled = disabled.get(control) ?? false); } if (area?.isConnected) area.inert = inert; page.all<HTMLElement>("[data-source-settings]").forEach(reflectSettingsEdits); });
   return { area: area || dialog, release };
 }
 
@@ -75,7 +106,7 @@ function sourceAccounts(page: FeedPage, status: (area: ParentNode | null, messag
     let button = q<HTMLButtonElement>("[data-feed-account-picker]", region);
     if (!button) { button = document.createElement("button"); button.type = "button"; button.className = "mw-btn mw-btn--secondary"; button.dataset.feedAccountPicker = "true"; select?.after(button); }
     button.textContent = choice?.label || uiText.text("feed.sources.choose-account-connection"); button.disabled = Boolean(choice);
-    // The native select is a server-rendered label only. Its directory is never sent to the plugin frame.
+    // The frame sees only the selected label. The account directory stays with the host.
     if (select) select.hidden = true;
     region.dataset.feedChoiceLoaded = "true";
     status(region, uiText.text(choice ? "feed.sources.source-has-account-use-another-disconnect-source-first" : "feed.sources.choose-account-source-saves-once"));
@@ -100,15 +131,15 @@ function sourceAccounts(page: FeedPage, status: (area: ParentNode | null, messag
     const picker = q<HTMLElement>("[data-feed-account-picker]", region); if (picker) picker.hidden = true;
     status(region, "");
     try {
-      const outcome = await host.connectionNeed(place, { kind: "slot", slot_id: slot.slot_id, record_key: slot.record_key }, { signal: page.signal() }); check();
-      if (outcome.status !== "connected") { if (picker) picker.hidden = false; status(region, uiText.text("feed.sources.choose-account-source-saves-once")); return; }
-      const result = await page.api<SyncAnswer>("/sources/" + encodeURIComponent(slot.record_key) + "/sync", "POST", {}); check();
-      await changed();
+      const outcome = await host.connectionNeed(place, { kind: "slot", slot_id: slot.slot_id, record_key: slot.record_key }, { signal: page.signal() });
+      if (outcome.status !== "connected") { check(); if (picker) picker.hidden = false; status(region, uiText.text("feed.sources.choose-account-source-saves-once")); return; }
+      // The account is connected: the source's first pull is owed wherever the person is by now.
+      const result = await page.api<SyncAnswer>("/sources/" + encodeURIComponent(slot.record_key) + "/sync", "POST", {});
+      await page.reread(check, changed());
       showSyncResult(host, result);
     } catch (error) {
-      try { check(); } catch { return; }
       if ((error as Error).name === "AbortError") return;
-      if (picker) picker.hidden = false; place.remove(); status(region, error);
+      page.failed(check, error, () => { if (picker) picker.hidden = false; place.remove(); status(region, error); });
     }
   };
   return { loadChoice, added: (id: string) => void added.add(id) };
@@ -137,14 +168,15 @@ function showSourcePanel(page: FeedPage, view: string, kind: string): HTMLElemen
   const draft = q<HTMLFormElement>(ADD_FORM, dialog);
   const back = q("[data-feed-setup-back]", dialog); if (back) back.hidden = Boolean(draft?.dataset.createdSourceId);
   all("[data-feed-setup-kind]", dialog).forEach(panel => { panel.hidden = !setup || panel.dataset.feedSetupKind !== kind; all<HTMLInputElement | HTMLSelectElement>("input,select", panel).forEach(input => input.disabled = panel.hidden || Boolean(draft?.dataset.createdSourceId)); });
-  if (draft) draft.hidden = !setup || kind === "github" || kind === "gmail";
+  if (draft) draft.hidden = !setup || kind === "github" || kind === "gmail" || kind === "account";
   const create = q<HTMLButtonElement>(REGISTER, dialog);
   if (create) {
     create.hidden = Boolean(draft?.hidden);
     create.dataset.feedSourceRegister = kind;
     create.textContent = uiText.text(draft?.dataset.createdSourceId ? "feed.ui.save-pull-schedule" : "feed.sources.add-source");
   }
-  const save = q<HTMLButtonElement>("[data-feed-config-submit]", dialog); if (save) { save.hidden = !config || view === "rules"; save.dataset.sourceId = page.selection; }
+  // A source's settings save in place (one 「保存来源设置」 under the parts it saves), so the footer is only the add flow's.
+  const footer = q("[data-feed-sources-footer]", dialog); if (footer) footer.hidden = config;
   reflectSourceBusy(page, dialog);
   all("[data-feed-footer-kind]", dialog).forEach(node => node.hidden = !setup || node.dataset.feedFooterKind !== kind);
   all("button[data-feed-view]").forEach(button => { if (button.dataset.feedView === view) button.setAttribute("aria-current", "page"); else button.removeAttribute("aria-current"); });
@@ -154,7 +186,7 @@ function showSourcePanel(page: FeedPage, view: string, kind: string): HTMLElemen
 /** Source selection/configuration belongs to this mount; account choice belongs to the trusted Host. */
 export function feedSources(page: FeedPage) {
   const { host, q, all } = page;
-  let filter = "all", previous = "all";
+  let previous = "all";
   const field = (area: ParentNode, selector: string) => q<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>(selector, area)?.value || "";
   const status = (area: ParentNode | null, message: unknown) => {
     if (!area?.isConnected) return null;
@@ -178,8 +210,10 @@ export function feedSources(page: FeedPage) {
   };
   const select = (id: string, intent: string) => {
     const changed = previous !== id; previous = id;
-    all("[data-feed-task],[data-feed-task-toggle],[data-source-entry-id]").forEach(node => { const active = (node.dataset.feedTask || node.dataset.feedTaskToggle || node.dataset.sourceEntryId) === id; node.classList.toggle("is-selected", active); node.setAttribute("aria-selected", String(active)); if (active) node.setAttribute("aria-current", "page"); else node.removeAttribute("aria-current"); });
+    all("[data-feed-task],[data-feed-task-toggle]").forEach(node => { const active = (node.dataset.feedTask || node.dataset.feedTaskToggle) === id; node.classList.toggle("is-selected", active); node.setAttribute("aria-selected", String(active)); if (active) node.setAttribute("aria-current", "page"); else node.removeAttribute("aria-current"); });
     all("[data-source-detail]").forEach(node => node.hidden = node.dataset.sourceDetail !== id);
+    // A redraw keeps what the person was still changing (factory.ts), so whether there is something to save is read again.
+    all("[data-source-settings]").forEach(reflectSettingsEdits);
     if (host.mount?.surface === "source-workbench") { const region = q('[data-source-detail="' + CSS.escape(id) + '"] [data-plugin-record-slot]'); if (region) void loadChoice(region).catch(error => page.error(error, q("[data-feed-connection-status]", region))); }
     const chosen = all("[data-feed-task]").find(node => node.dataset.feedTask === id);
     const title = q("[data-feed-task-title]"), summary = q("[data-feed-task-summary]");
@@ -193,23 +227,17 @@ export function feedSources(page: FeedPage) {
       workbench.dataset.railOpen = "false";
       const menu = q<HTMLDetailsElement>("[data-feed-source-menu]"); if (menu) menu.open = false;
       q("[data-feed-rail-toggle]")?.setAttribute("aria-expanded", "false");
-      if (changed) all<HTMLDetailsElement>("[data-source-detail] .source-runtime-actions details[open]").forEach(node => node.open = false);
     }
     if (changed && page.panel === "messages") show("messages");
   };
   page.listen("toggle", event => { const menu = event.target instanceof HTMLDetailsElement && event.target.matches("[data-feed-source-menu]") ? event.target : null; if (!menu) return; (q("[data-feed-workbench]") || host.root).dataset.railOpen = String(menu.open); q("[data-feed-rail-toggle]", menu)?.setAttribute("aria-expanded", String(menu.open)); });
-  const filterSources = () => {
-    const rows = all(SOURCE_ROW); let count = 0;
-    rows.forEach(row => { const kind = row.dataset.sourceKind; row.hidden = !(filter === "all" || filter === "account" && ["github", "gmail", "connector"].includes(kind || "") || filter === "public" && kind === "subscription" || filter === "attention" && row.dataset.sourceStatus === "attention"); if (!row.hidden) count++; });
-    const countNode = q("[data-source-result-count]"); if (countNode) countNode.textContent = uiText.text("feed.sources.count-count", { count });
-    const empty = q("[data-source-empty]"); if (empty) empty.hidden = count > 0;
-  };
   const run = async (button: HTMLButtonElement, work: () => Promise<void>) => {
     const operation = beginSourceOperation(page, button); if (!operation) return;
     const check = page.guard(), { area, release } = operation;
-    try { await work(); check(); }
-    catch (error) { try { check(); if (!status(area, error)) page.error(error); } catch { /* The source or mount changed. */ } }
-    finally { try { check(); release(); } catch { /* No old-finally DOM writes. */ } }
+    try { await work(); }
+    catch (error) { page.failed(check, error, () => { if (!status(area, error)) page.error(error); }); }
+    // A view that was left has already let the form go (beginSourceOperation).
+    finally { if (page.holds(check)) release(); }
   };
   const changed = (id?: string) => id ? page.refreshSubject("source", id) : page.refresh();
   /**
@@ -218,46 +246,17 @@ export function feedSources(page: FeedPage) {
    */
   const moreRuns = async (button: HTMLButtonElement) => {
     const id = button.dataset.feedRunSource!, ledger = button.previousElementSibling;
-    const html = await host.view.readDocument({ input: { ...page.input(), runs: JSON.stringify({ source_id: id, cursor: button.dataset.feedRunPage! }) }, signal: page.signal() });
-    const earlier = new DOMParser().parseFromString(html, "text/html").querySelector(`[data-feed-run-ledger="${CSS.escape(id)}"]`);
+    const surface = await refreshSurface(host, { ...page.input(), runs: JSON.stringify({ source_id: id, cursor: button.dataset.feedRunPage! }) }, page.signal());
+    const earlier = surface.querySelector(`[data-feed-run-ledger="${CSS.escape(id)}"]`);
     if (!ledger?.isConnected) return;
     ledger.append(...earlier?.children ?? []);
     const next = earlier?.nextElementSibling;
     if (next instanceof HTMLElement && next.dataset.feedRunPage) button.dataset.feedRunPage = next.dataset.feedRunPage;
     else button.remove();
   };
-  let activeSourceRow: HTMLElement | null = null;
-  const restoreDirectoryFocus = () => {
-    if (host.mount?.surface === "source-directory" && document.hasFocus() && document.activeElement === document.body && activeSourceRow?.isConnected) {
-      activeSourceRow.focus({ preventScroll: true });
-    }
-  };
-  if (host.mount?.surface === "source-directory") {
-    window.addEventListener("focus", restoreDirectoryFocus);
-    host.scope.own(() => window.removeEventListener("focus", restoreDirectoryFocus));
-  }
-  const openSource = (source: HTMLElement) => {
-    const id = source.dataset.sourceEntryId!;
-    activeSourceRow = source;
-    page.select(id, "open"); host.openView({ surface: "source-workbench", id, intent: "select" });
-    if (host.mount?.surface === "source-directory") host.scope.frame(restoreDirectoryFocus);
-  };
-  page.listen("keydown", event => {
-    if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
-    const source = event.target instanceof HTMLElement ? event.target.closest<HTMLElement>(SOURCE_ROW) : null;
-    const rows = all(SOURCE_ROW).filter(row => row.checkVisibility());
-    const index = source ? rows.indexOf(source) : -1;
-    if (index < 0) return;
-    const next = event.key === "Home" ? rows[0] : event.key === "End" ? rows.at(-1) : rows[(index + (event.key === "ArrowDown" ? 1 : -1) + rows.length) % rows.length];
-    if (!next) return;
-    event.preventDefault(); next.focus(); openSource(next);
-  });
-  page.listen("change", event => {
-    const mode = event.target instanceof HTMLSelectElement && event.target.matches("[data-source-schedule-mode]") ? event.target : null;
-    if (!mode) return; const region = mode.closest("[data-feed-task-config],[data-source-detail]"); if (!region) return;
-    all<HTMLInputElement>("[data-source-schedule-interval],[data-source-schedule-enabled]", region).forEach(input => { input.disabled = mode.value !== "interval"; const label = input.closest("label"); if (label) label.hidden = input.disabled; });
-    const enabled = q<HTMLInputElement>("[data-source-schedule-enabled]", region); if (mode.value === "interval" && enabled) enabled.checked = true;
+  for (const type of ["input", "change"] as const) page.listen(type, event => {
+    const settings = event.target instanceof Element && event.target.matches(DETAIL_FIELDS + "," + SCHEDULE_FIELDS) ? event.target.closest<HTMLElement>("[data-source-settings]") : null;
+    if (settings) reflectSettingsEdits(settings);
   });
   // Another service's account (BL-917): the name follows the picked service until the person edits it, and the link goes to that service.
   page.listen("input", event => { const input = event.target instanceof HTMLInputElement && event.target.matches("[data-feed-account-name]") ? event.target : null; if (input) input.dataset.edited = "true"; });
@@ -270,9 +269,10 @@ export function feedSources(page: FeedPage) {
   page.listen("submit", event => {
     const form = event.target instanceof HTMLFormElement ? event.target : null; if (!form?.matches("[data-feed-add-account],[data-feed-add-form]")) return;
     event.preventDefault(); const button = form.querySelector<HTMLButtonElement>('button[type="submit"],[data-feed-source-register]') || q<HTMLButtonElement>(REGISTER);
-    if (!button) return;
+    if (!button || button.disabled || form.closest("[data-feed-sources-dialog]")?.hasAttribute("aria-busy")) return;
+    // Validate synchronously before beginSourceOperation marks the form inert, or Chromium suppresses the native bubble and focus.
+    if (!form.reportValidity()) return;
     void run(button, async () => {
-      if (!form.reportValidity()) return;
       const check = page.guard();
       const option = form.querySelector<HTMLSelectElement>("[data-feed-account-service]")?.selectedOptions[0];
       const account = form.dataset.feedAddAccount || option?.dataset.serviceId, kind = button.dataset.feedSourceRegister || "";
@@ -282,23 +282,69 @@ export function feedSources(page: FeedPage) {
       const body = account ? { service: account, ...(option ? { integration_id: option.value } : {}), name: field(form, "[data-feed-account-name]") }
         : kind === "web_query" ? { kind, name, query: field(form, '[data-feed-source-value="web_query"]') }
         : { kind: "configured", name, integration_id: kind.split(":")[1], values, preset_id: panel && field(panel, "[data-feed-preset-id]") || undefined };
-      let id = form.dataset.createdSourceId;
-      if (!id) { const result = await page.api<SourceAnswer>(account ? "/sources/accounts" : "/sources", "POST", body); id = result.source.source_id; form.dataset.createdSourceId = id; if (account) added(id); else show("setup", kind); }
+      // Read as pressed: the person may have moved on before the second write is sent.
       const minutes = Number(field(form, "[data-feed-create-frequency]"));
+      let id = form.dataset.createdSourceId;
+      if (!id) { const result = await page.api<SourceAnswer>(account ? "/sources/accounts" : "/sources", "POST", body); id = result.source.source_id; form.dataset.createdSourceId = id; if (account) added(id); else if (page.holds(check)) show("setup", kind); }
       if (minutes) try { await page.api("/sources/" + encodeURIComponent(id) + "/schedule", "PUT", { mode: "interval", enabled: true, interval_minutes: minutes }); }
       catch (error) {
-        check();
         const code = String(error && typeof error === "object" && "code" in error ? error.code : "");
         const uncertain = SCHEDULE_MAY_HAVE_LANDED.has(code);
-        await changed(id); check();
-        status(form, error)?.prepend(uiText.text(uncertain ? "feed.sources.source-added" : "feed.sources.source-added-pull-schedule-wasn-t-saved"), " ");
+        const lead = uiText.text(uncertain ? "feed.sources.source-added" : "feed.sources.source-added-pull-schedule-wasn-t-saved");
+        await page.reread(check, changed(id));
+        page.failed(check, error, () => status(form, error)?.prepend(lead, " "), lead);
         return;
       }
-      await changed(id); page.select(id, "open", account ? "settings" : "messages");
-      host.openView({ surface: "workbench", id, panel: account ? "settings" : "messages", intent: "open" });
       form.reset(); delete form.dataset.createdSourceId;
+      await page.reread(check, changed(id));
+      // A person who moved on stays where they are and is told; one still here is taken to the source.
+      if (!page.holds(check)) { host.showToast(uiText.text("feed.sources.source-added")); return; }
+      page.select(id, "open", account ? "settings" : "messages");
+      host.openView({ surface: "workbench", id, panel: account ? "settings" : "messages", intent: "open" });
     });
   });
+  /**
+   * 「保存来源设置」: the details and the pull schedule are two calls, so only a part that changed is sent, the details first. A part
+   * that did not save says which one it is, and what is still changed stays on the page to try again (DESIGN「Copy」).
+   */
+  const validateSettings = (button: HTMLButtonElement): boolean => {
+    const area = button.closest<HTMLElement>("[data-source-settings]");
+    if (!area || !settingsEdits(area).details) return true;
+    return !all<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>(DETAIL_FIELDS, area).some(control => !control.reportValidity());
+  };
+  const saveSettings = async (button: HTMLButtonElement) => {
+    const area = button.closest<HTMLElement>("[data-source-settings]"), id = button.dataset.sourceId!;
+    if (!area) return;
+    const edits = settingsEdits(area), check = page.guard();
+    // Both parts are read as pressed: the person may have moved on before the second is sent.
+    const frequency = field(area, SCHEDULE_FIELDS);
+    if (edits.details) {
+      const read = (name: string) => field(area, '[data-source-config-field="' + name + '"]');
+      const name = q<HTMLInputElement>('[data-source-config-field="name"]', area);
+      try {
+        await page.api("/sources/" + encodeURIComponent(id), "PATCH", { name: name && edited(name) ? name.value : undefined, description: read("description"), scope: read("scope") || undefined,
+          values: q("[data-source-value]", area) ? Object.fromEntries(all<HTMLInputElement>("[data-source-value]", area).map(input => [input.dataset.sourceConfigField!, input.value])) : undefined });
+      } catch (error) {
+        const lead = uiText.text(edits.schedule ? "feed.sources.settings-not-saved" : "feed.sources.details-not-saved");
+        page.failed(check, error, () => status(area, error)?.prepend(lead, " "), lead);
+        return;
+      }
+      // Only the fields still on show are marked: what was typed after moving on and back is not saved yet.
+      if (page.holds(check)) markSaved(area, DETAIL_FIELDS);
+    }
+    if (edits.schedule) {
+      try { await page.api("/sources/" + encodeURIComponent(id) + "/schedule", "PUT", frequency === "manual" ? { mode: "manual" } : { mode: "interval", enabled: true, interval_minutes: Number(frequency) }); }
+      catch (error) {
+        const lead = uiText.text(edits.details ? "feed.sources.details-saved-schedule-not-saved" : "feed.sources.schedule-not-saved");
+        page.failed(check, error, () => { reflectSettingsEdits(area); status(area, error)?.prepend(lead, " "); }, lead);
+        return;
+      }
+      if (page.holds(check)) markSaved(area, SCHEDULE_FIELDS);
+    }
+    if (page.holds(check)) status(area, "");
+    await page.reread(check, changed(id));
+    host.showToast(uiText.text("feed.sources.source-settings-saved"));
+  };
   const click = async (target: Element, event: MouseEvent): Promise<boolean> => {
     const pick = target.closest<HTMLButtonElement>("[data-feed-account-picker]");
     // The account lives with the trusted Host, not in the page document: after a choice its slot is read again, also when the
@@ -306,31 +352,33 @@ export function feedSources(page: FeedPage) {
     if (pick) { const region = pick.closest<HTMLElement>("[data-plugin-record-slot]"); if (!region) return true; await run(pick, async () => { const check = page.guard(), id = page.selection; const slot = JSON.parse(region.dataset.pluginRecordSlot!) as { slot_id: string; record_key: string }; region.dataset.feedConnectionActive = "true"; let choice: UiConnectionSlotChoice | null; try { choice = await host.connectionSlot({ ...slot, mode: "choose", anchor: pick, signal: page.signal() }); } finally { delete region.dataset.feedConnectionActive; } check(); if (id !== page.selection || !choice) return; delete region.dataset.feedChoiceLoaded; await changed(id); page.select(id, "restore", "settings"); host.showToast(uiText.text(region.hasAttribute("data-feed-source-disconnected") ? "feed.sources.account-saved-source-disconnected-choose-resume-source-before" : "feed.sources.account-saved")); }); return true; }
     const task = target.closest<HTMLElement>("[data-feed-task],[data-feed-task-toggle],[data-open-source-record]");
     if (task) { const id = task.dataset.feedTask || task.dataset.feedTaskToggle || task.dataset.openSourceRecord || "all"; page.select(id, "open"); host.openView({ surface: "workbench", id, intent: "open" }); return true; }
-    const source = target.closest<HTMLElement>(SOURCE_ROW); if (source) { openSource(source); return true; }
-    const sourceFilter = target.closest<HTMLElement>("[data-source-filter],[data-source-filter-reset]"); if (sourceFilter) { filter = sourceFilter.dataset.sourceFilter || "all"; filterSources(); return true; }
-    const tab = target.closest<HTMLElement>("[data-source-detail-tab]"); if (tab) { const area = tab.closest("[data-source-detail]"); if (area) { all("[data-source-detail-tab]", area).forEach(node => { const active = node === tab; node.classList.toggle("is-active", active); node.setAttribute("aria-selected", String(active)); }); all("[data-source-detail-panel]", area).forEach(node => node.hidden = node.dataset.sourceDetailPanel !== tab.dataset.sourceDetailTab); } return true; }
     const view = target.closest<HTMLElement>("button[data-feed-view]"); if (view) { show(view.dataset.feedView!); return true; }
     if (target.closest("[data-feed-add-toggle]")) { const panel = q<HTMLFormElement>(ADD_FORM)?.dataset.createdSourceId ? "setup" : "choose"; if (host.mount?.surface !== "workbench") host.openView({ surface: "workbench", id: page.selection, panel, intent: "open" }); else show(panel); return true; }
     const choice = target.closest<HTMLElement>("[data-feed-choose-kind]"); if (choice) { show("setup", choice.dataset.feedChooseKind); return true; }
     if (target.closest("[data-feed-sources-open],[data-feed-setup-back]")) { if (host.mount?.surface !== "workbench") host.openView({ surface: "workbench", id: page.selection, panel: "choose", intent: "open" }); else show("choose"); return true; }
-    if (target.closest("[data-feed-sources-close]")) { const dialog = q("[data-feed-sources-dialog]"); if (dialog?.hasAttribute("aria-busy")) return true; const area = q(OPEN_CONFIG); if (area) { resetSourceControls(area, "[data-source-config-field],[data-feed-plan-region] input,[data-feed-plan-region] select"); status(area, ""); } show("messages"); return true; }
+    if (target.closest("[data-feed-sources-close]")) { const dialog = q("[data-feed-sources-dialog]"); if (dialog?.hasAttribute("aria-busy")) return true; const area = q(OPEN_CONFIG); if (area) { resetSourceControls(area, DETAIL_FIELDS + "," + SCHEDULE_FIELDS); status(area, ""); } show("messages"); return true; }
     const config = target.closest<HTMLElement>("[data-feed-task-config-open]"); if (config) { page.select(config.dataset.feedTaskConfigOpen!, "open", "settings"); show("settings"); return true; }
     const register = target.closest<HTMLButtonElement>(REGISTER); if (register) { event.preventDefault(); const form = q<HTMLFormElement>(ADD_FORM); form?.requestSubmit(); return true; }
-    const reset = target.closest("[data-source-schedule-reset]");
-    if (reset) { const area = reset.closest("[data-feed-plan-region]"); if (area) resetSourceControls(area); return true; }
+    const reset = target.closest("[data-source-settings-reset]");
+    if (reset) { const area = reset.closest<HTMLElement>("[data-source-settings]"); if (area) { resetSourceControls(area, DETAIL_FIELDS + "," + SCHEDULE_FIELDS); status(area, ""); reflectSettingsEdits(area); } return true; }
     const runPager = target.closest<HTMLButtonElement>("[data-feed-run-page]");
     if (runPager) { await run(runPager, () => moreRuns(runPager)); return true; }
     const configSave = target.closest<HTMLButtonElement>("[data-source-config-save]");
-    if (configSave) { await run(configSave, async () => { const area = configSave.closest("[data-source-detail]") || q(OPEN_CONFIG); if (!area) return; const read = (name: string) => field(area, '[data-source-config-field="' + name + '"]'); if (all<HTMLInputElement>("[data-source-config-field]", area).some(input => !input.reportValidity())) return; await page.api("/sources/" + encodeURIComponent(configSave.dataset.sourceId!), "PATCH", { name: read("name") === q<HTMLInputElement>('[data-source-config-field="name"]', area)?.defaultValue ? undefined : read("name"), description: read("description"), scope: read("scope") || undefined, values: q("[data-source-value]", area) ? Object.fromEntries(all<HTMLInputElement>("[data-source-value]", area).map(input => [input.dataset.sourceConfigField!, input.value])) : undefined }); await changed(configSave.dataset.sourceId); host.showToast(uiText.text("feed.sources.source-details-saved")); }); return true; }
-    const schedule = target.closest<HTMLButtonElement>("[data-source-schedule-save]");
-    if (schedule) { await run(schedule, async () => { const area = schedule.closest("[data-source-detail]") || q(OPEN_CONFIG); if (!area) return; const mode = field(area, "[data-source-schedule-mode]") || "manual"; await page.api("/sources/" + encodeURIComponent(schedule.dataset.sourceId!) + "/schedule", "PUT", mode === "manual" ? { mode } : { mode, enabled: Boolean(q<HTMLInputElement>("[data-source-schedule-enabled]", area)?.checked), interval_minutes: Number(field(area, "[data-source-schedule-interval]")) || 60 }); await changed(schedule.dataset.sourceId); }); return true; }
-    const runtime = target.closest<HTMLButtonElement>("[data-source-runtime-action],[data-feed-source-toggle],[data-feed-source-sync]");
+    if (configSave) {
+      if (configSave.disabled || configSave.closest("[data-feed-sources-dialog]")?.hasAttribute("aria-busy")) return true;
+      // Validate synchronously before beginSourceOperation locks the settings panel inert.
+      if (!validateSettings(configSave)) return true;
+      await run(configSave, () => saveSettings(configSave));
+      return true;
+    }
+    const runtime = target.closest<HTMLButtonElement>("[data-source-runtime-action],[data-feed-source-sync]");
     if (runtime) {
       await run(runtime, async () => {
-        const action = runtime.dataset.sourceRuntimeAction || (runtime.dataset.feedSourceSync ? "sync" : runtime.dataset.feedSourceEnabled === "true" ? "pause" : "resume");
-        const id = runtime.dataset.sourceId || runtime.dataset.feedSourceSync || runtime.dataset.feedSourceToggle!;
-        const result = await page.api<SyncAnswer>("/sources/" + encodeURIComponent(id) + "/" + action, "POST", {});
-        await changed(action === "sync" ? undefined : id);
+        const check = page.guard();
+        const action = runtime.dataset.sourceRuntimeAction || "sync";
+        const id = runtime.dataset.sourceId || runtime.dataset.feedSourceSync!;
+        const result = await page.api<SyncAnswer>("/sources/" + encodeURIComponent(id) + "/" + action, "POST", runtime.hasAttribute("data-source-retry-set-aside") ? { retry_set_aside: true } : {});
+        await page.reread(check, changed(action === "sync" ? undefined : id));
         if (action === "sync") showSyncResult(host, result);
         else host.showToast(uiText.text(action === "pause" ? "feed.sources.source-paused-messages-history-retained" : action === "resume" ? "feed.sources.source-resumed" : "feed.sources.account-disconnected-no-further-pulls-will-run"));
       });
@@ -342,8 +390,10 @@ export function feedSources(page: FeedPage) {
       const local = remove.dataset.sourceDelete === "delete_local_history";
       if (local) { const check = page.guard(); const yes = await host.confirm({ title: uiText.text("feed.sources.delete-source-together-its-local-messages-materials-inbox"),
         confirmLabel: uiText.text("feed.ui.delete-local-history-too"), tone: "danger" }); check(); if (!yes) return; }
+      const check = page.guard();
       await page.api("/sources/" + encodeURIComponent(remove.dataset.sourceId!), "DELETE", { history_decision: remove.dataset.sourceDelete });
-      await changed(remove.dataset.sourceId); show("messages");
+      await page.reread(check, changed(remove.dataset.sourceId));
+      if (page.holds(check)) show("messages");
       if (!local) host.showToast(uiText.text("feed.sources.source-deleted-history-kept"));
     }); return true; }
     return false;

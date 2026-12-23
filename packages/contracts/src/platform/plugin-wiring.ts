@@ -1,30 +1,25 @@
-import type {
-  ArtifactContentInput,
-  ArtifactMetadata,
-  ArtifactReference,
-  ArtifactVersionRecord,
-  ProcessItemRecord,
-  ProcessItemResult,
-} from "../modules/artifacts.js";
+import type { ArtifactContentInput, ArtifactMetadata, ArtifactReference, ArtifactVersionRecord, ProcessItemRecord, ProcessItemResult } from "../modules/artifacts.js";
+import { ActionError, defineErrorCodes } from "./action-errors-and-client.js";
 
-export type PluginWiringErrorCode =
-  | "plugin.port_declaration_invalid"
-  | "plugin.port_type_mismatch"
-  | "plugin.port_unknown"
-  | "plugin.port_binding_invalid"
-  | "plugin.port_artifact_invalid"
-  | "plugin.input_group_invalid"
-  | "plugin.input_group_unknown";
+/**
+ * The wiring's refusals, one `ActionError` each (the platform's one error model). Each is the caller's mistake (400): a port or input group
+ * the Manifest does not declare, a binding or version that does not fit the port, or an execution identity that is no longer current.
+ */
+export const pluginWiringErrors = /* @__PURE__ */ defineErrorCodes("plugin", {
+  port_declaration_invalid: "invalid",
+  port_type_mismatch: "invalid",
+  port_unknown: "invalid",
+  port_binding_invalid: "invalid",
+  port_artifact_invalid: "invalid",
+  input_group_invalid: "invalid",
+  input_group_unknown: "invalid",
+});
 
-export class PluginWiringError extends Error {
-  constructor(
-    readonly code: PluginWiringErrorCode,
-    message: string,
-    readonly detail?: Readonly<Record<string, string | number>>,
-  ) {
-    super(message);
-    this.name = "PluginWiringError";
-  }
+export type PluginWiringErrorCode = `plugin.${keyof typeof pluginWiringErrors & string}`;
+
+/** Whether a failure is one of the wiring's own refusals, read by its code. */
+export function isPluginWiringError(error: unknown): error is ActionError & { readonly code: PluginWiringErrorCode } {
+  return error instanceof ActionError && error.code.startsWith("plugin.") && Object.hasOwn(pluginWiringErrors, error.code.slice("plugin.".length));
 }
 
 /** A named, typed connection point. Type identity is the contract, not the producer. */
@@ -46,9 +41,8 @@ export interface PluginInputPortDeclaration extends PluginPortDeclaration {
   /**
    * The output this port reads in a project where nobody chose one for it (BL-087, W4-03): the Host binds it when both plugins
    * run there and the port reads nothing yet, never over another plugin's output or a fixed 成果 version the person gave it.
-   * The types must match, as for any binding. For now it takes effect only between plugins that ship with the Host (both this
-   * plugin and the source): an installed or generated plugin's declaration is read as absent, and so is its default group.
-   * Installed plugins may not declare defaults (用户 2026-10-16 定：暂只在随宿主发的插件之间；装插件时的同意流程有了再议).
+   * The types must match, as for any binding. Installed plugins declaring a default from a platform producer
+   * require the person's explicit agreement via `plugins.consents.grant_default_source`; the Host never grants it silently.
    */
   default_source?: PluginPortSourceDeclaration;
 }
@@ -252,13 +246,11 @@ export interface PluginOutputsClient {
   /** Records a process item on the port (artifact-positioning A2); a 成果 reaches a port by `select`. */
   publish(input: PluginOutputPublishInput): ProcessItemResult;
   /** Expose an existing, owned fixed version without copying its content. */
-  select(input: { port: string; reference: ArtifactReference; expected_reference: ArtifactReference | null }): ArtifactReference;
+  select(input: { port: string; reference: ArtifactReference }): ArtifactReference;
   /** Current output selection; null when absent or withdrawn. */
   reference(port: string): ArtifactReference | null;
   /** Withdraw the current version of one output with a user-safe reason. */
   invalidate(port: string, safe_reason: string): void;
-  /** Keep a published reference readable after the producing session ends. */
-  retain(reference: ArtifactReference): void;
   read(reference: ArtifactReference): ArtifactVersionRecord | ProcessItemRecord | null;
 }
 

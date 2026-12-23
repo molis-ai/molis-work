@@ -3,6 +3,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 import { buildSync } from "esbuild";
+import { pageRequest } from "./fixtures/page-request.js";
 import { pageText, pageTextScript } from "./fixtures/page-text.js";
 
 // specs/ai-interaction-experience S1 (AC-26), QA-002: Forms' 「AI 生成题目」 as the page runs it, bundled from its browser source
@@ -26,27 +27,35 @@ class Template { content = { firstElementChild: null as Element | null }; set in
 /** The editor's one note line, as `showNote` paints it. */
 class NoteLine {
   hidden = true; textContent = ""; marks = new Set<string>();
-  classList = { toggle: (name: string, on: boolean) => { if (on) this.marks.add(name); else this.marks.delete(name); } };
+  classList = { toggle: (name: string, on: boolean) => { if (on) this.marks.add(name); else this.marks.delete(name); },
+    add: (name: string) => { this.marks.add(name); }, remove: (name: string) => { this.marks.delete(name); } };
   scrollIntoView() {}
 }
 
 const PROMPT = "另做一份培训反馈问卷，请先问我面向哪种学员和题量。";
-const REFUSED = "模型想先问几个问题，但问题写得不完整，请把要求写得更具体后重试";
-const CARD = "<section data-ix-card><fieldset data-ix-question=\"0\">面向哪种学员？</fieldset><fieldset data-ix-question=\"1\">要几题？</fieldset></section>";
+const REFUSED = pageText("zh", "form")("form.error.follow-up-incomplete");
+const CARD = {
+  id: "q-draft-2", kicker: "请确认", title: "培训反馈", footer: { note: "回答后继续", actions: [] },
+  fields: ["面向哪种学员？", "要几题？"].map((label, index) => ({ id: "q" + index, label, control: { kind: "text", value: "" } })),
+};
 const FORM = { id: "form-1", version: 3, title: "培训反馈", questions: ["你的部门", "总体满意度", "讲师表现", "其他建议"].map((title, index) => ({ id: `q${index}`, title, type: "text" })) };
-const NEEDS_INPUT = async () => ({ status: "needs_input", interaction: { interaction_id: "draft-2", html: CARD } });
+const NEEDS_INPUT = async () => ({ status: "needs_input", interaction: { interaction_id: "draft-2", view: CARD } });
 // Everything here is promise work, so one turn of the event loop lets a whole send run its course.
 const settle = () => new Promise(resolve => setImmediate(resolve));
 
-type Status = { showNote(page: object, text: string, isError: boolean, scope?: string): void; draftNote(page: object, text: string, isError: boolean): unknown };
+type Status = { showNote(page: object, text: string, isError: boolean, scope?: string): void; draftNote(page: object, text: string, isError: boolean): unknown;
+  showFailure(page: object, error: unknown, options: { steps?: unknown; scope: string }): void };
 
 function page(replies: Array<() => Promise<unknown>>, locale: "zh" | "en" | "ja" = "zh") {
   const frames: Array<() => void> = [], sent: Array<Record<string, unknown>> = [], done: Array<typeof FORM> = [];
   const cards: Array<{ card: Element; submit: () => void; focused: string[]; shown: Array<{ errors: unknown; focus: unknown }>; destroyed: boolean }> = [];
   const ask = new Element(), button = new Element(), prompt = { value: PROMPT };
   const noteLine = new NoteLine(), editor = { note: noteLine, noteScope: "" };
-  const context = vm.createContext({ HTMLElement: Element, document: { createElement: () => new Template(), documentElement: {} }, requestAnimationFrame: (run: () => void) => frames.push(run) });
-  const { showNote, draftNote } = vm.runInContext(`${pageTextScript(locale, "form")}\n${STATUS};FormStatus`, context) as Status;
+  const failureView = pageRequest({ origin: "http://localhost", token: () => "", newKey: () => "test",
+    fetch: async () => { throw new Error("Unexpected request"); }, readText: pageText(locale, "form") });
+  const context = vm.createContext({ HTMLElement: Element, document: { createElement: () => new Template(), documentElement: {} }, requestAnimationFrame: (run: () => void) => frames.push(run),
+    crypto: globalThis.crypto, molisWorkRequest: failureView });
+  const { showNote, draftNote, showFailure } = vm.runInContext(`${pageTextScript(locale, "form")}\n${STATUS};FormStatus`, context) as Status;
   const { formDraft } = vm.runInContext(`${DRAFT};FormDraft`, context);
   const draft = formDraft({
     host: { interaction: (card: Element, { onSubmit }: { onSubmit: () => void }) => {
@@ -60,6 +69,7 @@ function page(replies: Array<() => Promise<unknown>>, locale: "zh" | "en" | "ja"
     readText: pageText(locale, "form"), ask, prompt, button, form: () => FORM, done: async (record: typeof FORM) => { done.push(record); },
     // The same one-line port the page gives the draft (client.ts), over the note line's real code.
     note: (text: string, isError: boolean) => draftNote(editor, text, isError),
+    failure: (error: unknown, steps?: unknown) => showFailure(editor, error, { steps, scope: "draft" }), reread: async () => true,
   }) as { start(): Promise<void> };
   return { draft, ask, button, prompt, frames, sent, done, cards, editor,
     get line() { return { text: noteLine.textContent, error: noteLine.marks.has("is-error") }; },
@@ -79,6 +89,16 @@ test("AC-26 the editor explains an unreadable follow-up in the page's language w
   }
 });
 
+test("a server object's message is not the editor's failure text", async () => {
+  for (const locale of ["zh", "en", "ja"] as const) {
+    const p = page([() => Promise.reject({ message: "internal detail" })], locale);
+    await p.draft.start();
+    assert.deepEqual(p.line, { text: pageText(locale, "form")("form.error.request"), error: true });
+    assert.equal(p.editor.noteScope, "draft");
+    assert.equal(p.prompt.value, PROMPT);
+  }
+});
+
 test("AC-26, QA-002: after a refused follow-up, the retry's card takes focus and can be answered, the old error is gone, and nothing is added before the answer", async () => {
   const refused = Object.assign(new Error(REFUSED), { code: "form.invalid" });
   const p = page([() => Promise.reject(refused), NEEDS_INPUT,
@@ -92,7 +112,10 @@ test("AC-26, QA-002: after a refused follow-up, the retry's card takes focus and
   for (const run of p.frames.splice(0)) run();
   assert.deepEqual(p.line, { text: "", error: false }, "QA-002 the old generation error is taken back once the new card stands");
   assert.equal(p.ask.hidden, false);
-  assert.deepEqual(p.ask.children.map(card => card.html), [CARD], "the new card is the one on the page");
+  assert.equal(p.ask.children.length, 1);
+  const { html } = p.ask.children[0]!;
+  assert.match(html, /data-ix-question="q-draft-2"/u);
+  for (const field of CARD.fields) assert.ok(html.includes(field.label));
   assert.equal(p.cards.length, 1);
   assert.equal(p.cards[0]!.card, p.ask.children[0], "and the shared client is bound to it");
   assert.deepEqual(p.cards[0]!.focused, ["q0"], "its first question takes focus");
@@ -113,7 +136,8 @@ test("AC-26, QA-002: after a refused follow-up, the retry's card takes focus and
 });
 
 test("AC-26, QA-002: an answer sent back field by field takes back the reason an earlier answer failed with, and marks the fields on the card", async () => {
-  const conflict = Object.assign(new Error("这份问卷刚被改过，请刷新后再试"), { code: "form.version_conflict" });
+  const conflictText = pageText("zh", "form")("form.error.conflict");
+  const conflict = Object.assign(new Error(conflictText), { code: "form.conflict" });
   const errors = { q0: "请选一项", q1: "题数要在 1 到 20 之间" };
   const fields = Object.assign(new Error("有两个问题没答好"), { code: "form.invalid", details: { errors } });
   const p = page([NEEDS_INPUT, () => Promise.reject(conflict), () => Promise.reject(fields)]);
@@ -124,7 +148,7 @@ test("AC-26, QA-002: an answer sent back field by field takes back the reason an
 
   card.submit();
   await settle();
-  assert.deepEqual(p.line, { text: conflict.message, error: true }, "an answer refused for no field's sake says why on the note line");
+  assert.deepEqual(p.line, { text: conflictText, error: true }, "an answer refused for no field's sake says why on the note line");
   assert.deepEqual(card.shown, [], "and marks no field");
 
   card.submit();
@@ -172,4 +196,17 @@ test("a refused binding leaves the answers visible and waits for an explicit new
     assert.equal(original.destroyed, true);
     assert.deepEqual(p.done, [FORM]);
   }
+});
+
+test("P1-91 a truncated needs_input reply shows the truncation note without hiding unreadable-card errors", async () => {
+  const truncatedNote = pageText("en", "form")("common.model.answer-truncated");
+  const p = page([async () => ({ status: "needs_input", truncated: true, interaction: { interaction_id: "draft-2", view: CARD } })], "en");
+  await p.draft.start();
+  assert.equal(p.ask.hidden, false);
+  assert.deepEqual(p.line, { text: truncatedNote, error: false });
+
+  const broken = page([async () => ({ status: "needs_input", truncated: true, interaction: { interaction_id: "draft-2" } })], "en");
+  await broken.draft.start();
+  assert.equal(broken.ask.hidden, true);
+  assert.deepEqual(broken.line, { text: pageText("en", "form")("form.ai.cannot-draw"), error: true });
 });

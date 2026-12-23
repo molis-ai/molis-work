@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { LocalSqliteStorage, personalStorageSpace } from "@molis-ai/molis-work-storage";
+import { applySqliteBaseline, LocalSqliteStorage, openPartitionLibrary, personalStorageSpace } from "@molis-ai/molis-work-storage";
 import { FEED_DATABASE, FEED_PLUGIN_ID, FeedOutRuleStore, feedManifest, createFeedPlugin } from "@molis-ai/molis-work-plugin-feed";
 import { fromProjectConnection } from "@molis-ai/molis-work-plugin-feed/store";
-import { openPartitionPluginLibrary, partitionPluginScope, pluginSyncDatabaseDeclaration, pluginSyncNamespace } from "@molis-ai/molis-work-app-local-host";
+import { partitionPluginScope, pluginSyncDatabaseDeclaration, pluginSyncNamespace } from "@molis-ai/molis-work-app-local-host";
 import { partitionPluginSyncFixture } from "./fixtures/project-plugin-sync.js";
 
 const space = personalStorageSpace("http://127.0.0.1:8787", "work", "alice");
@@ -92,8 +92,14 @@ test("SLIM-05.5: Feed partition library reopens idempotently when a sync table i
     const rule = owner.rules.create(projectId, { name: "旧设备上的规则", match: { contains: "消息" } });
     const namespace = pluginSyncNamespace(feedManifest, "capture_rules");
     const compiled = pluginSyncDatabaseDeclaration(feedManifest, FEED_DATABASE);
+    const openFeedLibrary = () => openPartitionLibrary({
+      homeDirectory: owner.home,
+      partitionRoot: owner.scope.root,
+      pluginUuid: owner.scope.plugin_id,
+      initialize: db => applySqliteBaseline(db, owner.scope.libraryPath(), compiled),
+    });
     owner.db.exec(`DROP TABLE "${namespace}_replica_changes"`);
-    const reopened = openPartitionPluginLibrary(owner.scope, owner.home, compiled);
+    const reopened = openFeedLibrary();
     try {
       const recreated = reopened.reader.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(`${namespace}_replica_changes`);
       assert.ok(recreated, "idempotent open recreates the missing sync table");
@@ -102,6 +108,6 @@ test("SLIM-05.5: Feed partition library reopens idempotently when a sync table i
     // C-11: a foreign storage space is still refused intact.
     const foreign = personalStorageSpace("http://127.0.0.1:8787", "work", "other-person");
     owner.db.prepare("UPDATE molis_storage_space SET space_id = ?, descriptor = ? WHERE singleton = 1").run(foreign.spaceId, JSON.stringify(foreign));
-    assert.throws(() => openPartitionPluginLibrary(owner.scope, owner.home, compiled), /SPACE_OWNERSHIP_MISMATCH|space_ownership_mismatch/);
+    assert.throws(() => openFeedLibrary(), /SPACE_OWNERSHIP_MISMATCH|space_ownership_mismatch/);
   } finally { owner.close(); }
 });

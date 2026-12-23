@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";
 import { basename, dirname, join } from "node:path";
 import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import type { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { describeSqliteSchema, ensureStorageSpace, isPathInsideRoot, homeSqlitePath, openHomeSqliteDatabase, openBaselineHomeSqlite, heldHomeSqlite, onHeldHomeSqliteReleased, readHomeSqliteSnapshot, releaseHeldHomeSqlite, TEXT_SEARCH_STORE, withHeldHomeSqlite, type SqliteBaseline } from "@molis-ai/molis-work-storage";
+import { canonicalHomePath, createEvidenceContentStore, createFileSecretStore, derivedIndex, describeSqliteSchema, ensureStorageSpace, evidenceContentRef, homeSqlitePath, isPathInsideRoot, LocalSqliteStorage, LOCAL_JOURNAL_SCHEMA_SQL, onEventAppended, openBaselineHomeSqlite, openExistingBaselineHomeSqlite, openExistingHomeBlockDatabase, openHomeBlockDatabase, openHomeSqliteDatabase, openReadOnlyHomeSqlite, openSearchStoreDatabase, readHomeSqliteSnapshot, releaseHeldHomeSqlite, runLibraryTransaction, runWithMolisWorkHome, heldHomeSqlite, onHeldHomeSqliteReleased, TEXT_SEARCH_STORE, withHeldHomeSqlite, type SqliteBaseline } from "@molis-ai/molis-work-storage";
 import { openOverviewIndex, openTextSearchIndex } from "@molis-ai/molis-work-service-search";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 
@@ -457,4 +457,229 @@ test("withHeldHomeSqlite nested SAVEPOINT transaction avoids SQLITE_BUSY and iso
   const rows = withHeldHomeSqlite(home, "nested-test", baseline, db =>
     (db.prepare("SELECT id, val FROM items ORDER BY id").all() as Array<{ id: string; val: string }>).map(row => ({ id: row.id, val: row.val })), {});
   assert.deepEqual(rows, [{ id: "inner-ok", val: "yes" }, { id: "outer", val: "kept" }]);
+});
+
+test("PR-06 / P0-06: Home SQLite, block stores, search store, evidence blobs, and secret store refuse symlinks (C-03)", t => {
+  const root = mkdtempSync(join(tmpdir(), "molis-storage-c03-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const home = join(root, "home");
+  const outside = join(root, "outside");
+  mkdirSync(home, { recursive: true });
+  mkdirSync(outside, { recursive: true });
+  ensureStorageSpace(home);
+
+  const outsideDb = join(outside, "victim.db");
+  writeFileSync(outsideDb, "ORIGINAL_BYTES");
+  chmodSync(outsideDb, 0o644);
+  const originalMode = statSync(outsideDb).mode & 0o777;
+
+  // Store dir symlink
+  const linkedDirStore = join(home, "dirlink");
+  symlinkSync(outside, linkedDirStore);
+  assert.throws(() => openHomeSqliteDatabase(home, "dirlink"), /actions\.forbidden|escapes|link/iu);
+
+  // .db file symlink (and dangling symlink)
+  const dbDir = join(home, "dblink");
+  mkdirSync(dbDir, { recursive: true });
+  symlinkSync(outsideDb, join(dbDir, "dblink.db"));
+  assert.throws(() => openHomeSqliteDatabase(home, "dblink"), /link|escapes/iu);
+  assert.throws(() => openReadOnlyHomeSqlite(home, "dblink"), /link|escapes/iu);
+  assert.equal(readFileSync(outsideDb, "utf8"), "ORIGINAL_BYTES");
+  assert.equal(statSync(outsideDb).mode & 0o777, originalMode);
+
+  // -wal sidecar symlink
+  const walDir = join(home, "wallink");
+  mkdirSync(walDir, { recursive: true });
+  symlinkSync(join(outside, "missing-wal"), join(walDir, "wallink.db-wal"));
+  assert.throws(() => openHomeSqliteDatabase(home, "wallink"), /link/iu);
+  assert.throws(() => openBaselineHomeSqlite(home, "wallink", { version: 1, schema: "CREATE TABLE t(id TEXT);" }), /link/iu);
+  assert.throws(() => openExistingBaselineHomeSqlite(home, "wallink", { version: 1, schema: "CREATE TABLE t(id TEXT);" }), /link/iu);
+
+  // Home block store symlink (openHomeBlockDatabase / openExistingHomeBlockDatabase)
+  const blockTables = { block: "home" as const, owner: "test-owner", schema: "CREATE TABLE IF NOT EXISTS t_c03 (id TEXT PRIMARY KEY);" };
+  const homeBlockDir = join(home, "home");
+  mkdirSync(homeBlockDir, { recursive: true });
+  symlinkSync(outsideDb, join(homeBlockDir, "home.db"));
+  assert.throws(() => openHomeBlockDatabase(home, blockTables), /link|escapes/iu);
+  assert.throws(() => openExistingHomeBlockDatabase(home, blockTables), /link|escapes/iu);
+  assert.equal(readFileSync(outsideDb, "utf8"), "ORIGINAL_BYTES");
+  assert.equal(statSync(outsideDb).mode & 0o777, originalMode);
+
+  // Search store symlink refused without deleting target
+  const searchDir = join(home, TEXT_SEARCH_STORE);
+  mkdirSync(searchDir, { recursive: true });
+  symlinkSync(outsideDb, join(searchDir, `${TEXT_SEARCH_STORE}.db`));
+  assert.throws(() => openSearchStoreDatabase(home, "test-search"), /link|escapes/iu);
+  assert.equal(readFileSync(outsideDb, "utf8"), "ORIGINAL_BYTES");
+
+  // Evidence content store refuses symlinked blobs/shard/blob file
+  const evidenceRoot = join(root, "evidence");
+  mkdirSync(evidenceRoot, { recursive: true });
+  const sampleMd = "hello evidence";
+  const ref = evidenceContentRef(sampleMd);
+  const digest = ref.split("/").pop()!;
+  const outsideBlob = join(outside, "secret.blob");
+  writeFileSync(outsideBlob, "SECRET");
+  const shardDir = join(evidenceRoot, "blobs", digest.slice(0, 2));
+  mkdirSync(shardDir, { recursive: true });
+  symlinkSync(outsideBlob, join(shardDir, `${digest}.blob`));
+  const evidenceStore = createEvidenceContentStore({
+    rootDirectory: evidenceRoot,
+    secretStore: {
+      get: () => Buffer.alloc(32, 7).toString("base64"),
+      put: () => {},
+      delete: () => {},
+      createIfAbsent: () => true,
+      deleteIfPresent: () => false,
+      backend: () => ({ kind: "aes-gcm-file", label: "test", masterKeyExternal: false, formatVersion: 1 }),
+    },
+  });
+  assert.throws(() => evidenceStore.read(ref), /link|escapes/iu);
+  assert.throws(() => evidenceStore.write(sampleMd), /link|escapes/iu);
+  assert.throws(() => evidenceStore.delete(ref), /link|escapes/iu);
+  assert.equal(readFileSync(outsideBlob, "utf8"), "SECRET");
+
+  // Secret store refuses symlinked secrets.key and secrets.json
+  const secHome = join(root, "sec-home");
+  const secDir = join(secHome, "security");
+  mkdirSync(secDir, { recursive: true });
+  const outsideKey = join(outside, "key.txt");
+  writeFileSync(outsideKey, Buffer.alloc(32, 3).toString("base64"));
+  symlinkSync(outsideKey, join(secDir, "secrets.key"));
+  runWithMolisWorkHome(secHome, () => {
+    assert.throws(() => createFileSecretStore(), /link|escapes/iu);
+  });
+  const secHome2 = join(root, "sec-home-2");
+  const secDir2 = join(secHome2, "security");
+  mkdirSync(secDir2, { recursive: true });
+  const outsideSecrets = join(outside, "secrets.json");
+  writeFileSync(outsideSecrets, JSON.stringify({ version: 1, backend: "aes-gcm-file", entries: {} }));
+  symlinkSync(outsideSecrets, join(secDir2, "secrets.json"));
+  runWithMolisWorkHome(secHome2, () => {
+    assert.throws(() => {
+      const store = createFileSecretStore();
+      store.get("k");
+    }, /link|escapes/iu);
+  });
+});
+
+test("PR-06 / P2-11: canonicalHomePath rethrows ELOOP instead of falling back lexically", t => {
+  const root = mkdtempSync(join(tmpdir(), "molis-eloop-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const a = join(root, "a");
+  const b = join(root, "b");
+  symlinkSync(b, a);
+  symlinkSync(a, b);
+  assert.throws(() => canonicalHomePath(a), (error: NodeJS.ErrnoException) => error.code === "ELOOP");
+  assert.throws(() => canonicalHomePath(`${root}/a\0b`), /Invalid path|forbidden/iu);
+});
+
+test("PR-06 / P1-11: derivedIndex isolates cancel generator errors and compensates failed mark() asynchronously", async () => {
+  const events: string[] = [];
+  let markAttempts = 0;
+  let shouldMarkFail = true;
+  let shouldDeriveFail = true;
+  const index = derivedIndex<string>({
+    key: owner => owner,
+    stale: () => true,
+    mark: () => {
+      markAttempts += 1;
+      if (shouldMarkFail) throw new Error("transient mark lock");
+      events.push("marked");
+    },
+    *derive() {
+      try {
+        yield;
+        return !shouldDeriveFail;
+      } finally {
+        events.push("finally");
+        if (shouldDeriveFail) throw new Error("cleanup boom");
+      }
+    },
+  });
+  // Start a suspended generator job.
+  assert.equal(index.derive("p1"), "pending");
+  // Cancelling inside beforeCommit must not throw or roll back the owner's transaction.
+  const conn = {
+    tx: false,
+    exec(sql: string) {
+      if (sql === "BEGIN IMMEDIATE") this.tx = true;
+      if (sql === "COMMIT" || sql === "ROLLBACK") this.tx = false;
+    },
+    inTransaction() {
+      return this.tx;
+    },
+  };
+  const committed = runLibraryTransaction(conn, hooks => {
+    index.join(hooks, "p1");
+    return "saved";
+  });
+  assert.equal(committed, "saved");
+  assert.equal(markAttempts, 1);
+
+  // Second write while suspect must NOT block on mark() synchronously.
+  runLibraryTransaction(conn, hooks => {
+    index.join(hooks, "p1");
+    return "saved-while-suspect";
+  });
+  assert.equal(markAttempts, 1);
+
+  // Once the transient lock clears while derive still fails, the next turn persists the dirty mark asynchronously.
+  shouldMarkFail = false;
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.equal(markAttempts, 2);
+  assert.ok(events.includes("marked"));
+  index.close();
+});
+
+test("PR-06 / P1-11: LocalSqliteJournal.appendEvent suppresses ghost events on rollback and emits after commit", t => {
+  const dir = mkdtempSync(join(tmpdir(), "molis-journal-evt-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const storage = new LocalSqliteStorage(join(dir, "project.db"));
+  t.after(() => storage.close());
+  storage.db.exec("CREATE TABLE project_root (project_id TEXT PRIMARY KEY); INSERT INTO project_root VALUES ('p1');");
+  storage.db.exec(LOCAL_JOURNAL_SCHEMA_SQL);
+
+  const seen: string[] = [];
+  const off = onEventAppended(projectId => seen.push(projectId));
+  t.after(off);
+
+  const event = (id: string) => ({
+    eventId: id,
+    projectId: "p1",
+    actorId: "u1",
+    type: "test.evt",
+    objectType: "test",
+    objectId: id,
+    reason: "test",
+    payload: {},
+    at: new Date().toISOString(),
+  });
+
+  // Rolled-back outer transaction fires 0 events.
+  assert.throws(() => storage.db.transaction(() => {
+    storage.appendEvent(event("e-rollback"));
+    assert.equal(seen.length, 0);
+    throw new Error("abort");
+  })(), /abort/);
+  assert.equal(seen.length, 0);
+  assert.equal(storage.readEventsDescending("p1").length, 0);
+
+  // Rolled-back nested savepoint inside committed outer transaction fires only the outer event after commit.
+  storage.db.transaction(() => {
+    storage.appendEvent(event("e-outer"));
+    assert.throws(() => storage.db.transaction(() => {
+      storage.appendEvent(event("e-inner-fail"));
+      throw new Error("inner abort");
+    })(), /inner abort/);
+    assert.equal(seen.length, 0);
+  })();
+  assert.deepEqual(seen, ["p1"]);
+  assert.deepEqual(storage.readEventsDescending("p1").map(row => row.event_id), ["e-outer"]);
+
+  // Manual BEGIN + ROLLBACK fires 0 events.
+  storage.db.exec("BEGIN");
+  storage.appendEvent(event("e-manual-rollback"));
+  storage.db.exec("ROLLBACK");
+  assert.deepEqual(seen, ["p1"]);
 });

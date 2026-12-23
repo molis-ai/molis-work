@@ -3,7 +3,8 @@ import { join } from "node:path";
 import test from "node:test";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { effectivePluginManifests, memoryRuntimePolicy, memorySceneChoices, pluginMemoryScene, prologueMemoryBackend, runWithLocale, runtimeObservationCoverage, withFunctionsService } from "@molis-ai/molis-work-app-local-host";
+import { effectivePluginManifests, memoryRuntimePolicy, memorySceneChoices, pluginMemoryScene, prologueMemoryBackend, runtimeObservationCoverage, withFunctionsService } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { subjectOfferChoiceKey } from "@molis-ai/molis-work-kernel";
 import { defineSubjectOffersAction } from "@molis-ai/molis-work-plugin-sdk";
 import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
@@ -12,7 +13,7 @@ import { acquireStorageOwner } from "@molis-ai/molis-work-storage";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { codeBundle, PACKAGE_PLUGIN_ID } from "./fixtures/code-package.js";
 import { servicesCode } from "./fixtures/code-package-services.js";
-import { DECLARED_RULE_OPTIONS, declaredRegistration, declaredRule, declaredScene } from "./fixtures/declared-rules.js";
+import { DECLARED_RULE_OPTIONS, declaredRegistration, declaredRule, declaredUse } from "./fixtures/declared-rules.js";
 import { installedPackageHost, sandboxTimeout } from "./fixtures/installed-package-host.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 
@@ -28,7 +29,8 @@ test("an external package supplies a rule target, observation coverage and a mem
   const root = join(h.home, "scene-test-runtime"), storageOwner = acquireStorageOwner(root);
   try {
     const adapter = await createPrologueNodeAdapter({ app: { appId: "io.molis.work", appVersion: "1.0.0" },
-      permissions: testPermissionService(), boardPermission: sameProjectBoards, storageRoot: root, storageOwner, memory: policy });
+      permissions: testPermissionService(), boardPermission: sameProjectBoards, storageRoot: root, storageOwner, memory: policy,
+      modelConfiguration: async () => null });
     try {
       const backend = prologueMemoryBackend(async () => adapter.memory!);
       const asPerson = (current_scene: string) => backend.withCaller({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project,
@@ -38,10 +40,10 @@ test("an external package supplies a rule target, observation coverage and a mem
       assert.ok(!memorySceneChoices(h.home).some(row => row.scene === scene));
       const fact = PACKAGE_PLUGIN_ID + ".checked";
       const rule = declaredRule("field_review", { options: [{ key: "field.check", description: "Check the field" }, { key: "field.defer", description: "Return later" }] });
-      const ruleScene = { ...declaredScene("field.review", rule), recommendation_source: "subject-offers" as const, result_type: "molis.behavior-recommendation.v1" };
+      const ruleScene = { ...declaredUse("field.review", rule), options: undefined, option_source: "subject-offers" as const };
       const leaveRule = h.host.actionRegistry().registerProvider(declaredRegistration("32c89bcd-13ab-4285-a009-84bf69044a74", [ruleScene]));
       t.after(leaveRule);
-      const targets = () => withFunctionsService(h.home, service => service.getByKey(rule.function_key), DECLARED_RULE_OPTIONS)!.scene_map;
+      const targets = () => withFunctionsService(h.home, service => service.getByKey(rule.function_key), DECLARED_RULE_OPTIONS)!.option_map;
       assert.deepEqual({ ...targets() }, {});
       const choice = { offer_id: "field.check", title: "Check", action: { capability_id: "field.inspect" } };
       const offers = defineSubjectOffersAction("field.offers", [...ruleScene.subject_kinds], "Field actions", [], [choice]);

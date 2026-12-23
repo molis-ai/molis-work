@@ -25,7 +25,7 @@ function read(files: Record<string, string>) {
   return scanTree({ files: Object.keys(files), read: (file: string) => files[file] ?? null });
 }
 
-test("the repository retains its TypeScript source scope and readText convention", () => {
+test("the repository scans .ts/.mts/.tsx/.js/.mjs/.cjs source scope and retains the readText convention", () => {
   const files = core();
   const result = read({ ...files,
     [DIR + "/src/view.spec.ts"]: 'readText("alpha.page.missing");',
@@ -33,8 +33,13 @@ test("the repository retains its TypeScript source scope and readText convention
     [DIR + "/src/view.test.mts"]: 'readText("alpha.page.test");',
     [DIR + "/src/view.tsx"]: 'readText("alpha.page.tsx");',
     [DIR + "/src/view.js"]: 'readText("alpha.page.js");',
+    [DIR + "/src/view.mjs"]: 'readText("alpha.page.mjs");',
+    [DIR + "/src/view.cjs"]: 'readText("alpha.page.cjs");',
   });
-  assert.deepEqual(result.calls.filter(call => call.callee === "readText").map(call => call.key).sort(), ["alpha.page.missing", "原文"]);
+  assert.deepEqual(
+    result.calls.filter(call => call.callee === "readText").map(call => call.key).sort(),
+    ["alpha.page.cjs", "alpha.page.js", "alpha.page.missing", "alpha.page.mjs", "alpha.page.tsx", "原文"],
+  );
 });
 
 test("PRM-10 4c: an unused word, a key built at runtime, a missing translation and a different argument each block the repository, and pass once undone", () => {
@@ -50,6 +55,45 @@ test("PRM-10 4c: an unused word, a key built at runtime, a missing translation a
     .some(issue => issue.includes("ui.locale_missing_key alpha.page.close")));
   assert.ok(blocks({ ...clean, ...words(zh, { ...en, "alpha.page.open": "Open {title}" }) })
     .some(issue => issue.includes("ui.locale_args alpha.page.open")));
+});
+
+test("104-2 a raise site's message written in a person's words blocks the repository; an English one naming its words by key passes", () => {
+  const zh = { "alpha.page.open": "打开{name}", "alpha.page.close": "关闭" }, en = { "alpha.page.open": "Open {name}", "alpha.page.close": "Close" };
+  const clean = { ...core(), [ZH]: messages("zh", zh), [EN]: messages("en", en),
+    [DIR + "/src/errors.ts"]: 'import { defineErrorCodes } from "@molis-ai/molis-work-plugin-sdk"; export const alphaErrors = defineErrorCodes("alpha", { gone: "not_found" });' };
+  const raised = (code: string) => repositoryProblems(read({ ...clean, [DIR + "/src/use.ts"]: 'import { alphaErrors } from "./errors.js";\n' + code }))
+    .filter(issue => issue.includes("raise site"));
+  assert.deepEqual(raised('export const a = () => alphaErrors.gone("Note not found", { key: "alpha.page.close" });'), []);
+  assert.deepEqual(raised('export const a = (why: string) => alphaErrors.gone(why, { key: "alpha.page.close" });'), [], "a message passed on is not written here");
+  for (const code of [
+    'export const a = () => alphaErrors.gone("没有找到这条", { key: "alpha.page.close" });',
+    'export const a = (reason: "gone") => alphaErrors[reason]("没有找到");',
+    'export const a = () => new ActionError("actions.not_found", "找不到");',
+    'export const a = (name: string) => new Error(`读取 ${name} 失败`);',
+    'export const a = (name: string) => new Error("Reading " + name + "失败");',
+    'export const a = () => new Error("エラー");',
+    'export const a = () => Error("タイムアウト");',
+    'export const a = () => new SyntaxError("解析エラー");',
+    'export const a = () => URIError("不正なURL");',
+    'const msg = "読み取り失敗"; export const a = () => new Error(msg);',
+    'const msg = "タイムアウト"; export const a = () => alphaErrors.gone(msg);',
+    // P2-6: same const name in a later function must not overwrite an earlier function's lexical const.
+    'export function a() { const msg = "读取失败"; return new Error(msg); }\nexport function b() { const msg = "ok"; return new Error(msg); }',
+    'const msg = "ok";\nexport function a() { const msg = "读取失败"; return new Error(msg); }\nexport function b() { return new Error(msg); }',
+    'const msg = "读取失败";\nexport function a() { const msg = "ok"; return new Error(msg); }\nexport function b() { return new Error(msg); }',
+    'const part = "失败";\nexport const a = () => new Error(part + ": " + part);',
+  ]) assert.equal(raised(code).length, 1, code);
+  // Shadowing by a parameter or cyclic const references do not produce false positives or crash.
+  assert.deepEqual(raised('const msg = "读取失败";\nexport const a = (msg: string) => new Error(msg);'), []);
+  assert.deepEqual(raised('const a: string = b; const b: string = a;\nexport const f = () => new Error(a);'), []);
+  // Renamed import and typed defineErrorCodes declaration are detected via AST.
+  const typedAndRenamed = read({
+    ...clean,
+    [DIR + "/src/errors.ts"]: 'import { defineErrorCodes as makeErrors } from "@molis-ai/molis-work-plugin-sdk"; type Raiser = { gone: (m: string, t?: { key: string }) => Error }; export const typedErr: Raiser = makeErrors("alpha", { gone: "not_found" });',
+    [DIR + "/src/use.ts"]: 'import { typedErr } from "./errors.js"; export const a = () => typedErr.gone("エラー", { key: "alpha.error.missing" });',
+  });
+  assert.ok(typedAndRenamed.problems.some(issue => issue.includes("raise site")), typedAndRenamed.problems.join("\n"));
+  assert.ok(typedAndRenamed.problems.some(issue => issue.includes("alpha.error.missing")), typedAndRenamed.problems.join("\n"));
 });
 
 test("FSS-53 the locale gate reads the declared owner, t aliases, constants and both languages", () => {
@@ -176,6 +220,29 @@ test("same-owner named imports carry only exported translation parameters across
   assert.deepEqual(result.dynamicCalls.map(call => [call.file, call.line]), [[UI, 4]]);
 });
 
+test("62-4B-2e a word read through a platform package's entry is checked like one read through a relative import", () => {
+  const kit = "packages/alpha-kit", file = "apps/demo/src/use.ts";
+  const files: Record<string, string> = {
+    [file]: [
+      'import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";',
+      'import { label, type AlphaKey } from "@molis-ai/molis-work-alpha-kit";',
+      'label("workbench.alpha.typo");',
+      'export function refuse({ key }: { key: AlphaKey | "" }) { return new ActionError("x", "y", { text_key: key }); }',
+    ].join("\n"),
+    [kit + "/package.json"]: JSON.stringify({ name: "@molis-ai/molis-work-alpha-kit" }),
+    // `cycle.ts` re-exports the entry back: the search stops there instead of going round.
+    [kit + "/src/index.ts"]: 'export * from "./cycle.js";\nexport * from "./words.js";\nexport { ALPHA_KEYS as KEYS, type AlphaKey } from "./keys.js";',
+    [kit + "/src/cycle.ts"]: 'export * from "./index.js";',
+    [kit + "/src/words.ts"]: 'import { t } from "@molis-ai/molis-work-plugin-sdk/ui"; export const label = key => t.text(key);',
+    [kit + "/src/keys.ts"]: 'export const ALPHA_KEYS = ["workbench.alpha.open", "workbench.alpha.close"] as const; export type AlphaKey = (typeof ALPHA_KEYS)[number];',
+  };
+  const result = read(files);
+  // The wrapper is found through `export *`, the key type through a renamed re-export; neither reads as a key built at runtime.
+  assert.deepEqual(result.calls.filter(call => call.file === file).map(call => call.key).sort(),
+    ["workbench.alpha.close", "workbench.alpha.open", "workbench.alpha.typo"]);
+  assert.deepEqual(result.dynamicCalls, []);
+});
+
 test("Manifest TextRefs and declared methods and roles count only their display fields", () => {
   const files = core();
   const words = {
@@ -209,6 +276,11 @@ test("content words follow pack TextRefs and SDK-parsed SKILL.md declarations, i
   const result = read(files);
   assert.deepEqual(result.problems, []);
   assert.deepEqual(result.dead.sort(), ["alpha.skill.else.name", "alpha.skill.guide.when-not-to-use"]);
+  // 118-2: a pack's scene names its words by key too; what neither file names is still dead, and a broken scene is reported.
+  const scene = read({ ...files, [root + "blueprint.json"]: JSON.stringify({ title: { key: "alpha.skill.else.name" }, parts: [{ proposal: { name: { key: "alpha.skill.guide.when-not-to-use" } } }] }) });
+  assert.deepEqual([scene.problems, scene.dead], [[], []]);
+  assert.deepEqual(read({ ...files, [root + "blueprint.json"]: JSON.stringify({ title: { literal: "alpha.skill.else.name" } }) }).dead.sort(), result.dead, "only a key reference counts");
+  assert.ok(read({ ...files, [root + "blueprint.json"]: "{" }).problems.some(problem => problem.includes("blueprint.json")));
   const wrongId = read({ ...files, [body]: files[body].replace("name: guide", "name: different") });
   assert.ok(wrongId.problems.some(problem => problem.includes(body)));
   assert.ok(wrongId.dead.includes("alpha.skill.guide.description"));
@@ -394,12 +466,21 @@ test("P1-28 literal text_key and TextRef.key are validated in both repository mo
   const pluginFiles: Record<string, string> = {
     "locales/zh.json": messages("zh", { "alpha.error.known": "已知", "alpha.page.open": "打开" }),
     "locales/en.json": messages("en", { "alpha.error.known": "Known", "alpha.page.open": "Open" }),
-    // No t() import at all — only error text_key and defineErrorCodes 3rd-arg { key }
+    // No t() import at all — only error text_key and a defineErrorCodes raiser's words { key } after its message
     "src/errors.js": [
       'export const a = () => ({ text_key: "alpha.error.missing" });',
-      'export const b = () => errs.bad("msg", undefined, { key: "alpha.error.typo" });',
+      'const errs = defineErrorCodes("alpha", { bad: "invalid" });',
+      'export const b = () => errs.bad("msg", { key: "alpha.error.typo" });',
       'export const c = (k) => ({ text_key: "alpha.error." + k });',
       'export const d = () => ({ text_key: "alpha.error.known" });',
+      // The message can be anything that names it: words read for it, a variable, a concatenation.
+      'export const e = (why) => errs.bad(ui.text("alpha.page.open"), { key: "alpha.error.read-message" });',
+      'export const f = (why) => errs.bad(why, { key: "alpha.error.variable-message" });',
+      'export const g = (why) => errs.bad("failed: " + why, { key: "alpha.error.joined-message" });',
+      // A call that is not a raiser passes its `{ key }` as data: no words are read from it.
+      'export const i = (client, action, name) => client.invoke(action, { key: name });',
+      // A message in a person's words is noted for a third-party plugin, not blocked (104-2).
+      'export const h = () => new ActionError("alpha.broken", "坏了");',
     ].join("\n"),
     // CJS require tryUiText
     "src/cjs.js": [
@@ -410,9 +491,256 @@ test("P1-28 literal text_key and TextRef.key are validated in both repository mo
   const issues = checkPluginTranslations({ files: Object.keys(pluginFiles), read: f => pluginFiles[f] ?? null }, pluginManifest);
   assert.ok(issues.some(i => i.code === "ui.locale_missing_key" && i.key === "alpha.error.missing" && i.blocking), JSON.stringify(issues));
   assert.ok(issues.some(i => i.code === "ui.locale_missing_key" && i.key === "alpha.error.typo" && i.blocking), JSON.stringify(issues));
+  for (const key of ["alpha.error.read-message", "alpha.error.variable-message", "alpha.error.joined-message"])
+    assert.ok(issues.some(i => i.code === "ui.locale_missing_key" && i.key === key && i.blocking), key + " " + JSON.stringify(issues));
   assert.ok(issues.some(i => i.code === "ui.locale_missing_key" && i.key === "alpha.page.absent" && i.blocking), JSON.stringify(issues));
-  assert.ok(issues.some(i => i.code === "ui.locale_dynamic_key" && i.prefix === "alpha.error."), JSON.stringify(issues));
+  assert.deepEqual(issues.filter(i => i.code === "ui.locale_dynamic_key").map(i => i.prefix), ["alpha.error."], JSON.stringify(issues));
+  assert.deepEqual(issues.filter(i => i.code === "ui.raise_message_language").map(i => [i.file, i.blocking]), [["src/errors.js", false]]);
   assert.ok(!issues.some(i => i.key === "alpha.error.known"), JSON.stringify(issues));
+});
+
+test("P1-08 plugin mode ignores heuristic { key } data literals while blocking explicit text keys and keeping repository mode strict", () => {
+  // 1. Third-party plugin without ui.locales: plain data objects with `{ key }` must not block or warn.
+  const noLocalesManifest = { plugin_uuid: ID, ui: {} };
+  const plainDataFiles: Record<string, string> = {
+    "src/data.ts": [
+      'export const tabs = [{ key: "cache.v1" }];',
+      'export const row = { owner: "alice", key: "cache.record" };',
+      'export const typed: { owner: string; key: string } = { owner: "alice", key: "cache.typed" };',
+      'export const makeTab = (k: string) => ({ key: k });',
+      'export const sample = makeTab("cache.v2");',
+      'export const unlink = () => api("unlink", { key: "cache.link" });',
+    ].join("\n"),
+  };
+  assert.deepEqual(
+    checkPluginTranslations({ files: Object.keys(plainDataFiles), read: f => plainDataFiles[f] ?? null }, noLocalesManifest),
+    [],
+  );
+
+  // Without ui.locales, explicit text reads still block with DECLARE_LOCALES guidance.
+  const explicitNoLocales: Record<string, string> = {
+    "src/explicit.ts": [
+      'import { t } from "@molis-ai/molis-work-plugin-sdk/ui";',
+      'export const a = () => t("notes.missing.t");',
+      'export const b = () => ({ text_key: "notes.missing.err" });',
+      'export const c = () => say({ key: "notes.missing.say" });',
+    ].join("\n"),
+  };
+  const noLocaleIssues = checkPluginTranslations(
+    { files: Object.keys(explicitNoLocales), read: f => explicitNoLocales[f] ?? null },
+    noLocalesManifest,
+  );
+  assert.deepEqual(
+    noLocaleIssues.filter(i => i.code === "ui.locale_missing_key" && i.blocking).map(i => i.key).sort(),
+    ["notes.missing.err", "notes.missing.say", "notes.missing.t"],
+  );
+
+  // 2. Third-party plugin with ui.locales: heuristic `{ key }` / `{ owner, key }` data literals do not block,
+  // while explicit t / say / say({ key }) / host.text({ key }) / TextRef-typed / text_key still block.
+  const notesManifest = {
+    plugin_uuid: ID,
+    ui: { contributions: [], locales: { default: "zh", available: ["zh", "en"], text_prefix: "notes" } },
+  };
+  const baseLocales: Record<string, string> = {
+    "locales/zh.json": messages("zh", { "notes.known": "已知" }),
+    "locales/en.json": messages("en", { "notes.known": "Known" }),
+  };
+  const benignFiles: Record<string, string> = {
+    ...baseLocales,
+    "src/benign.ts": [
+      'import { t, say } from "@molis-ai/molis-work-plugin-sdk/ui";',
+      'export const ok = () => t("notes.known");',
+      'export const passthrough = (ref: OwnedTextRef) => say(ref);',
+      'export const row = { owner: "alice", key: "notes.record" };',
+      'export const tabs = [{ key: "notes.cache" }];',
+      'export const typedRow: { owner: string; key: string } = { owner: "alice", key: "notes.typed" };',
+      'export const makeTab = () => ({ key: "notes.tab" });',
+      'export const lookupTab = (id: string) => lookup({ key: id });',
+    ].join("\n"),
+  };
+  assert.deepEqual(
+    checkPluginTranslations({ files: Object.keys(benignFiles), read: f => benignFiles[f] ?? null }, notesManifest),
+    [],
+  );
+
+  const explicitErrors: Record<string, string> = {
+    ...baseLocales,
+    "src/explicit.ts": [
+      'import { t, say, say as speak } from "@molis-ai/molis-work-plugin-sdk/ui";',
+      'export const known = () => t("notes.known");',
+      'export const a = () => t("notes.missing.t");',
+      'export const b = () => say("notes.missing.say-str");',
+      'export const c = () => say({ key: "notes.missing.say-ref" });',
+      'export const d = () => say({ owner: "notes", key: "notes.missing.say-owned" }, { locale: "en" });',
+      'export const e = () => speak({ key: "notes.missing.say-alias" });',
+      'export const f = () => host.text({ key: "notes.missing.host-text" });',
+      'export const g = () => ({ text_key: "notes.missing.text-key" });',
+      'export const h: TextRef = { key: "notes.missing.typed-ref" };',
+      'export const i: OwnedTextRef = { owner: "notes", key: "notes.missing.owned-ref" } as const;',
+      'export const j = { key: "notes.missing.satisfies-ref" } satisfies TextRef;',
+      'export const k = (): TextRef => ({ key: "notes.missing.fn-ref" });',
+    ].join("\n"),
+    "src/t-alias.cjs": [
+      'const { t: say } = require("@molis-ai/molis-work-plugin-sdk/ui");',
+      'exports.run = () => say("notes.missing.t-alias");',
+    ].join("\n"),
+  };
+  const explicitIssues = checkPluginTranslations(
+    { files: Object.keys(explicitErrors), read: f => explicitErrors[f] ?? null },
+    notesManifest,
+  );
+  assert.deepEqual(
+    explicitIssues.filter(i => i.code === "ui.locale_missing_key" && i.blocking).map(i => i.key).sort(),
+    [
+      "notes.missing.fn-ref",
+      "notes.missing.host-text",
+      "notes.missing.owned-ref",
+      "notes.missing.satisfies-ref",
+      "notes.missing.say-alias",
+      "notes.missing.say-owned",
+      "notes.missing.say-ref",
+      "notes.missing.say-str",
+      "notes.missing.t",
+      "notes.missing.t-alias",
+      "notes.missing.text-key",
+      "notes.missing.typed-ref",
+    ],
+  );
+  assert.deepEqual(explicitIssues.filter(i => i.code === "ui.locale_dynamic_key"), []);
+
+  // 3. Repository mode retains full heuristic detection (not weakened).
+  const repoResult = read({
+    ...core(),
+    [DIR + "/src/heuristic.ts"]: [
+      'export const tabs = [{ key: "alpha.page.missing-tab" }];',
+      'export const row = { owner: "alpha", key: "alpha.page.missing-row" };',
+    ].join("\n"),
+  });
+  assert.ok(repoResult.problems.some(p => p.includes("alpha.page.missing-tab")), repoResult.problems.join("\n"));
+  assert.ok(repoResult.problems.some(p => p.includes("alpha.page.missing-row")), repoResult.problems.join("\n"));
+});
+
+test("P1-08 discoverWrappers aligns with scanFile in plugin mode for text_key, shorthand, say, and TextRef wrappers", () => {
+  const notesManifest = {
+    plugin_uuid: ID,
+    ui: { contributions: [], locales: { default: "zh", available: ["zh", "en"], text_prefix: "notes" } },
+  };
+  const pluginFiles: Record<string, string> = {
+    "locales/zh.json": messages("zh", { "notes.known": "已知" }),
+    "locales/en.json": messages("en", { "notes.known": "Known" }),
+    "src/wrappers.ts": [
+      'const err = (k: string) => ({ text_key: k });',
+      'const shortErr = (text_key: string) => ({ text_key });',
+      'const speak = (k: string) => say({ key: k });',
+      'const makeRef = (k: string): TextRef => ({ key: k });',
+      'const fail = (msg: string, k: string) => ({ msg, ...err(k) });',
+      'export const run = () => [',
+      '  err("notes.missing.wrap"),',
+      '  err("notes.known"),',
+      '  shortErr("notes.missing.short"),',
+      '  speak("notes.missing.speak"),',
+      '  makeRef("notes.missing.ref"),',
+      '  fail("raw-msg", "notes.missing.chain"),',
+      '];',
+      'export const dyn = (s: string) => fail("raw-msg", "notes.dyn." + s);',
+    ].join("\n"),
+  };
+  const issues = checkPluginTranslations(
+    { files: Object.keys(pluginFiles), read: f => pluginFiles[f] ?? null },
+    notesManifest,
+  );
+  // Forwarding parameters inside wrappers must not trigger false ui.locale_dynamic_key; only the dynamic caller does.
+  assert.deepEqual(
+    issues.filter(i => i.code === "ui.locale_dynamic_key").map(i => [i.line, i.prefix]),
+    [[14, "notes.dyn."]],
+  );
+  // All caller arguments forwarded into explicit text keys are tracked without blocking on ordinary wrapper params.
+  assert.deepEqual(
+    issues.filter(i => i.code === "ui.locale_missing_key").map(i => [i.key, i.blocking]).sort(([a], [b]) => String(a).localeCompare(String(b))),
+    [
+      ["notes.missing.chain", false],
+      ["notes.missing.ref", false],
+      ["notes.missing.short", false],
+      ["notes.missing.speak", false],
+      ["notes.missing.wrap", false],
+    ],
+  );
+  assert.ok(!issues.some(i => i.key === "notes.known"), JSON.stringify(issues));
+  assert.ok(!issues.some(i => i.key === "raw-msg"), JSON.stringify(issues));
+});
+
+test("P1-87 cross-owner enforcement spans apps, packages, modules, horizontal, and catalog services with a strict bidirectional tracker", () => {
+  const TRACKER = "tooling/gates/translation-cross-owner.json";
+  const CATALOG = "plugins/official-integrations/catalog/";
+  const OWN = "bbf17499-9103-410e-a91d-7f34b49bffb7";
+  const MAIL = "141b6974-4801-4c93-a485-4b4349aa2342";
+  const pack = (directory: string, owner: string, key: string) => Object.fromEntries(["zh", "en"].map(tag => [`${directory}/${tag}.json`, messages(tag, { [key]: tag }, owner)]));
+  const base: Record<string, string> = {
+    ...core(),
+    "packages/design-system/resources/registry.json": JSON.stringify({ resources: [{ kind: "locale", owner: "workbench", package: "@molis/workbench", path: "resources/locales" }] }),
+    "apps/workbench/package.json": JSON.stringify({ name: "@molis/workbench" }),
+    "apps/workbench/resources/languages.json": JSON.stringify({ format_version: 1, default: "zh", languages: [
+      { tag: "zh", html_lang: "zh-CN", intl: "zh-CN", direction: "ltr", name: "简体中文" },
+      { tag: "en", html_lang: "en", intl: "en-US", direction: "ltr", name: "English" },
+    ] }),
+    ...pack("apps/workbench/resources/locales", "workbench", "workbench.title"),
+    [CATALOG + "src/fallback-text.ts"]: `const CATALOG_LOCALES = { default: "zh", available: ["zh", "en"], text_prefix: "catalog" } as const;\nexport const CATALOG_TEXT = { owner: "${OWN}", locales: CATALOG_LOCALES } as const;`,
+    [CATALOG + "src/services/mail/index.ts"]: `export const mailManifest = { plugin_uuid: "${MAIL}", name: "Mail", ui: { contributions: [], locales: { default: "zh", available: ["zh", "en"], text_prefix: "mail" } } };`,
+    [CATALOG + "src/index.ts"]: 'export function catalogIntegrationManifest(id) { return { plugin_uuid: id, ui: { contributions: [], locales: { default: "zh", available: ["zh", "en"], text_prefix: id } } }; }',
+    [CATALOG + "src/catalog.ts"]: 'const CATALOG = [spec("notes", "Notes")];',
+    ...pack(CATALOG + "locales", OWN, "catalog.title"),
+    ...pack(CATALOG + "providers/mail/locales", MAIL, "mail.title"),
+    ...pack(CATALOG + "providers/notes/locales", "notes-owner", "notes.title"),
+    "horizontal/studio/src/manifest.ts": 'export const manifest = { plugin_uuid: "studio-id", ui: { contributions: [], locales: { default: "zh", available: ["zh", "en"], text_prefix: "studio" } } };',
+    ...pack("horizontal/studio/locales", "studio-id", "studio.title"),
+    "modules/shelf/src/manifest.ts": "export const m = {};",
+    ...pack("modules/shelf/locales", "system.shelf", "shelf.title"),
+  };
+
+  // Unlisted cross-owner calls fail across apps, packages, modules, horizontal surface, and catalog services (service-to-service & service-to-workbench).
+  const crossFiles: Record<string, string> = {
+    ...base,
+    "apps/workbench/src/a.ts": 'import { t } from "@molis-ai/molis-work-plugin-sdk/ui"; t("alpha.page.open", { name: "x" });',
+    "packages/demo/src/a.ts": 'import { t } from "@molis-ai/molis-work-plugin-sdk/ui"; t("alpha.page.open", { name: "x" });',
+    "modules/other/src/a.ts": 'import { t } from "@molis-ai/molis-work-plugin-sdk/ui"; t("alpha.page.open", { name: "x" });',
+    "horizontal/studio/src/browser/a.ts": 'import { t } from "@molis-ai/molis-work-plugin-sdk/ui"; t("workbench.title");',
+    [CATALOG + "src/services/mail/a.ts"]: 'import { t } from "@molis-ai/molis-work-plugin-sdk/ui"; t("notes.title"); t("workbench.title");',
+    [CATALOG + "src/shared.ts"]: 'import { t } from "@molis-ai/molis-work-plugin-sdk/ui"; t("workbench.title");',
+    "modules/shelf/src/ok.ts": 'import { t } from "@molis-ai/molis-work-plugin-sdk/ui"; t("shelf.title"); t("workbench.title");',
+  };
+  const problems = read(crossFiles).problems.filter(p => p.includes("belongs to another producer"));
+  assert.deepEqual(problems.map(p => p.split(":")[0]).sort(), [
+    "apps/workbench/src/a.ts",
+    "horizontal/studio/src/browser/a.ts",
+    "modules/other/src/a.ts",
+    "packages/demo/src/a.ts",
+    CATALOG + "src/services/mail/a.ts",
+    CATALOG + "src/services/mail/a.ts",
+    CATALOG + "src/shared.ts",
+  ].sort(), problems.join("\n"));
+
+  // Bidirectional exact-count tracker: exact count passes, increase fails, stale higher count fails.
+  const shared = CATALOG + "src/shared.ts";
+  const trackedExact = read({
+    ...base,
+    [shared]: 'import { t } from "@molis-ai/molis-work-plugin-sdk/ui"; t("workbench.title");',
+    [TRACKER]: JSON.stringify({ places: { [shared]: { count: 1, remove_by: "PR-57" } } }),
+  });
+  assert.equal(trackedExact.problems.filter(p => p.includes("belongs to another producer") || p.includes(TRACKER)).length, 0, trackedExact.problems.join("\n"));
+
+  const trackedIncrease = read({
+    ...base,
+    [shared]: 'import { t } from "@molis-ai/molis-work-plugin-sdk/ui"; t("workbench.title"); t("workbench.title");',
+    [TRACKER]: JSON.stringify({ places: { [shared]: { count: 1, remove_by: "PR-57" } } }),
+  });
+  assert.ok(trackedIncrease.problems.some(p => p.startsWith(shared) && p.includes("belongs to another producer")), trackedIncrease.problems.join("\n"));
+
+  const trackedStale = read({
+    ...base,
+    [shared]: 'import { t } from "@molis-ai/molis-work-plugin-sdk/ui"; t("workbench.title");',
+    [TRACKER]: JSON.stringify({ places: { [shared]: { count: 2, remove_by: "PR-57" } } }),
+  });
+  assert.ok(trackedStale.problems.some(p => p.includes(TRACKER) && p.includes("lower its line")), trackedStale.problems.join("\n"));
 });
 
 test("FSS-53 the real working tree has registered packs and no translation violations", () => {

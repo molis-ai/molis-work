@@ -1,204 +1,202 @@
-# CLI 与开发
+# CLI and development
 
-## Home 备份与恢复
+## Home backup and restore
 
-`molis-work home snapshot --to /绝对路径/新目录 [--home /原Home] [--json]` 复制整个 Home；`--home` 省略时沿用产品的 Home 解析。`--to` 必填，目标尚不存在、父目录已存在，且目标与 Home 不能互相包含。参数重复、未知或缺值直接拒绝。成功时 stdout 是 JSON（不加 `--json` 时是路径和数量），失败只向 stderr 写错误并返回 1。
+`molis-work home snapshot --to /absolute/path/new-directory [--home /original/Home] [--json]` copies the whole Home. If `--home` is omitted, the product's normal Home resolution applies. `--to` is required. The target must not exist yet, its parent must already exist, and the target and the Home must not contain each other. Repeated, unknown or valueless arguments are refused outright. On success, stdout is JSON (without `--json`, a path and counts). On failure, the command writes the error only to stderr and exits 1.
 
-Host 在运行时备份经 Host 在线完成（常驻宿主内部网关 `POST /api/internal/action-service` 的 `home.snapshot`），不必先停服务；Host 未运行时命令取得 Home 写锁离线复制。SQLite 文件用 SQLite 在线备份复制（含已提交 WAL），其余文件用 APFS 克隆（写时复制）并算 SHA-256；复制途中变化的文件先重试，仍变化则拒绝（`host.home_snapshot.changed`）。不复制、恢复时留在原处的只有：不许进快照的凭据（密钥、MCP 客户端凭据、控制令牌、浏览器登录态等）、可再生或可重装的（日志、程序文件与安装记录）、设备同步状态与项目默认位置 `outputs/`、恢复自己用的锁与日志；逐项见 [HOME-DATA 第 7 节](system/HOME-DATA.md#7-备份整个-home-的热备份与恢复)。锁、SQLite 侧车、缓存和 `node_modules` 直接跳过。Host 运行时若助理的运行记录正在写，快照会重拍，几次都拍不到停下的时刻就拒绝。因为密钥不在备份里，备份不是密钥备份，要自己另外保管。
+While the Host is running, the backup goes through the Host online (the `home.snapshot` action of the resident Host's internal gateway `POST /api/internal/action-service`), so the service need not be stopped first. When the Host is not running, the command takes the Home write lock and copies offline. SQLite files are copied with the SQLite online backup (including the committed WAL). Other files are APFS-cloned (copy-on-write) and SHA-256 hashed. A file that changes during the copy is retried first, and refused if it still changes (`host.home_snapshot.changed`). Only these are not copied, and stay in place on restore: credentials that must not enter a snapshot (keys, MCP client credentials, control tokens, browser sign-in state and the like); what can be regenerated or reinstalled (logs, program files and install records); the device's sync state and the project default location `outputs/`; and the restore's own locks and logs. For the item-by-item list see [HOME-DATA section 7](system/HOME-DATA.md#7-backup-hot-backup-and-restore-of-the-whole-home). Locks, SQLite sidecars, caches and `node_modules` are skipped outright. If the assistant's run records are being written while the Host runs, the snapshot is taken again, and refused if it cannot catch a quiet moment after several tries. Because keys are not in the backup, the backup is not a key backup; keep the keys separately.
 
-输出目录里有 `manifest.json`（`home_directory`、`space_id`、`created_at`，每项 `{path, kind, mode, size, sha256, sqlite}`）和 `data/`。先在目标旁的 `.molis-home-snapshot-<uuid>` 暂存，全部完成后改名发布；目标已存在则拒绝，不覆盖。没有备份的保留期与自动清理，也没有 `snapshots.json`。
+The output directory holds `manifest.json` (`home_directory`, `space_id`, `created_at`, and for each entry `{path, kind, mode, size, sha256, sqlite}`) and `data/`. It is staged first in `.molis-home-snapshot-<uuid>` beside the target, and renamed into place when everything is done. If the target already exists, the command refuses and never overwrites. There is no retention period or automatic cleanup for backups, and no `snapshots.json`.
 
-`molis-work home restore --from /备份目录 [--home /原Home] [--json]` 只离线运行：必须取得 Home 写锁，Host 在运行时拒绝（先退出 App 并停止服务及其他写入进程）。恢复先核对清单的 `home_directory` 等于该 Home 的真实路径、`space_id` 一致（换机器或换路径属于导入，不是恢复），还核对每个路径都是严格相对且不含链接、哈希与大小都对得上，并用本 Home 当前密钥验证密文；任何一项不过都在改动 Home 之前拒绝。通过后在 Home 内临时暂存（`.molis-home-restore-stage-<id>`），再逐单元交换（含保留项的目录逐个子项交换），被换下的原内容放进 `<Home>/restore-originals-<op>`，不自动删；`molis-work home originals` 列出每一份及大小，`molis-work home originals --remove <名字>` 清掉其中一份。没有回滚命令；若恢复未完成可先检查 Home 状态后重新执行 `home restore`。
+`molis-work home restore --from /backup-directory [--home /original/Home] [--json]` runs offline only. It must take the Home write lock, and it refuses while the Host is running (quit the App and stop the service and other writing processes first). A restore first checks that the manifest's `home_directory` equals the Home's real path and that `space_id` matches (moving to another machine or path is an import, not a restore). It also checks that every path is strictly relative and contains no links, that hashes and sizes match, and that the sealed credentials authenticate with this Home's current keys. If any check fails, it refuses before the Home is changed. After the checks pass, it stages the copy inside the Home (`.molis-home-restore-stage-<id>`), then swaps unit by unit (a directory that holds preserved items is swapped child by child). The original contents that were swapped out go into `<Home>/restore-originals-<op>`, and are not deleted automatically. `molis-work home originals` lists each one with its size, and `molis-work home originals --remove <name>` removes one of them. There is no rollback command. If a restore did not finish, check the Home's state first and then run `home restore` again.
 
-恢复就是换回快照（用户 2026-12-01 裁定）：快照之后新增、修改、删除、撤销的一切（记忆的删除与停用、候选的清除、授权的撤销与新给、归档）都回到快照时的样子，删掉的记忆会回来，撤销的授权会回来，之后新给的授权与新加的内容会消失；跨设备与合并两边变化归以后的服务端同步。登录账号的 Home（`spaces/<id>/`）同样备份、同样换回。服务连接和其中保存的登录凭据（密文）也随快照回来，恢复前先用本 Home 现在的密钥认证。例外只有：项目默认位置（`outputs/`）里的文件和同步进度不受恢复影响；不许进快照的密钥与凭据、浏览器现在的登录状态、可再生的程序文件留在原处。命令开始前会把这些打出来。快照之后才接入的 Runtime，其凭据移进这次的原内容，要重新接入。浏览器登录态不在备份里，恢复后重新登录；系统不接受原书签时须重新选择目录。恢复不联网重装，也不创建替代安装或替代密钥。开发前阶段不保留旧开发 Home，不兼容时直接清空并干净重建。
+A restore swaps the snapshot back in (user ruling, 2026-12-01). Everything added, changed, deleted or revoked after the snapshot (memory deletions and disablings, cleared candidates, revoked and newly given grants, archiving) returns to how it was at the snapshot: deleted memories come back, revoked grants come back, and grants given and content added later disappear. Syncing across devices and merging the changes of both sides belong to a later server sync. The Home of a signed-in account (`spaces/<id>/`) is backed up and swapped back the same way. Service connections and the sign-in credentials saved in them (sealed) also come back with the snapshot, and before the restore they are authenticated with this Home's current keys. The only exceptions: files in the project default location (`outputs/`) and sync progress are not affected by a restore; keys and credentials that must not enter a snapshot, the browser's current sign-in state, and regenerable program files stay in place. The command prints these before it starts. A Runtime connected only after the snapshot has its credentials moved into this restore's original contents, and must be connected again. Browser sign-in state is not in the backup; sign in again after a restore. If the system does not accept the original bookmark, the person must pick the folder again. A restore does not go online to reinstall, and creates no replacement install or replacement key. Before 1.0 no old development Home is kept: when it is not compatible, wipe it and rebuild it cleanly.
 
-## 安装代码的开发边界
+## Installer ownership during development
 
-`pnpm build` 先经 `build:migrated-packages` 调用 `workspace:build`，按依赖顺序清理并重建输入或产物已变化的 workspace 包，跳过构建记录仍有效的包；随后重新生成根入口、PTY bundle 和安装构建指纹。删除或移动源码会使所属包及依赖它的包重新构建，避免旧 JS 留在 npm/DMG；无构建记录时会构建全部包，需要强制整体重建时用 `pnpm build:clean`。只清生成目录，不清 node_modules 或用户数据。增量判定与机器槽规则见 [并行开发 §5](system/PARALLEL-DEVELOPMENT.md#5-builds-tests-and-the-machine-slot)。Plugin CLI 的稳定 bin 启动文件随源码存在，干净 `pnpm install --frozen-lockfile` 后构建即可使用 `pnpm exec molis-work-plugin --help`。包边界扫描覆盖 src、tooling 和 bin 中的 JavaScript/TypeScript 调用。
+`pnpm build` first calls `workspace:build` through `build:migrated-packages`. It cleans and rebuilds, in dependency order, the workspace packages whose inputs or outputs changed, and skips packages whose build records are still valid. After that it regenerates the root entry points, the PTY bundle and the install build fingerprint. Deleting or moving source files rebuilds the owning package and the packages that depend on it, so stale JS does not stay in the npm/DMG artifacts. With no build records, every package is built. To force a complete rebuild, use `pnpm build:clean`. It cleans only generated directories, not node_modules or user data. For the incremental rules and the machine slot see [Parallel development §5](system/PARALLEL-DEVELOPMENT.md#5-builds-tests-and-the-machine-slot). The stable bin launcher of the Plugin CLI exists with the source, so after a clean `pnpm install --frozen-lockfile` and a build, `pnpm exec molis-work-plugin --help` works. The package boundary scan covers JavaScript/TypeScript calls in src, tooling and bin.
 
-Desktop 发布脚本归 `apps/desktop/tooling/`，根 `pnpm desktop:*` 命令不变。它调用 Local Host 的 `createMolisWorkRuntimePayload` 生成自包含目录，不在孤立资源目录对 workspace:* manifest 再执行 npm install。失败不覆盖已有资源，vendor 来源、SBOM、许可证随 payload 和 Home 安装保留。
+Desktop release scripts belong to `apps/desktop/tooling/`, and the root `pnpm desktop:*` commands are unchanged. They call `hostInstaller.runtimePayload` (exported by Local Host) to produce a self-contained directory, and do not run npm install again on a workspace:* manifest in an isolated resource directory. A failure does not overwrite existing resources. Vendor provenance, the SBOM and licenses are kept with the payload and with the Home install.
 
-Home 安装、Runtime 接入、常驻 Web 服务和卸载的实现统一在 `apps/local-host/src/installer/`，调用者通过 `@molis-ai/molis-work-app-local-host` 公开入口使用；旧 `src/install/` 已删除。不要在 CLI/Web 中复制预览、确认、所有权、回滚和清理规则。
+The implementation of Home install, Runtime integration, the resident Web service and uninstall is unified in [`horizontal/installer`](../horizontal/installer/README.md), and callers use it through `hostInstaller`, which the public entry `@molis-ai/molis-work-app-local-host` exports. The old `src/install/` is removed. Do not copy the preview, confirmation, ownership, rollback and cleanup rules into the CLI or Web.
 
-`installMolisWorkHome` 必须接收明确的 `sourceDirectory`；只有产品根 CLI 根据自己的入口位置补默认值，因此从其他工作目录执行、不传 `--source` 仍安装同一个产品。卸载器必须注入 `UninstallProjectAccess`，`apps/local-host/src/local-uninstall.ts` 负责只读连接与现有 Demo 删除装配；Projects 的公开检查负责 catalog facts，预览不迁移数据库。
+`hostInstaller.installHome` must receive an explicit `sourceDirectory`. Only the product-root CLI fills in a default from its own entry location, so running it from another working directory without `--source` still installs the same product. The uninstaller must be injected with `UninstallProjectAccess`; `apps/local-host/src/web-runtime-settings.ts` assembles the read-only connection and the existing Demo deletion. The public check of Projects supplies the catalog facts, and the preview does not migrate databases.
 
-修改 workspace 源码后必须重新构建。`pnpm build` 最后通过 `apps/local-host/tooling/write-build-manifest.mjs` 调用 Local Host 的构建记录生成函数，覆盖根源码、workspace 包源码/配置和构建脚本；不要单独生成记录掩盖旧构建。新建 workspace 层级时同步 installer fingerprint 的包发现范围与构建列表。定向回归包括 `tests/install.test.ts`、`tests/service.test.ts`、`tests/uninstall.test.ts`、`tests/uninstall-catalog.test.ts`，真实 Web/Desktop 调用由对应集成测试覆盖。DV4 完整发布验收尚未完成，不能把这些回归当成可发布证明。
+After changing workspace sources you must rebuild. At the end, `pnpm build` calls Local Host's build-record function through `apps/local-host/tooling/write-build-manifest.mjs`, covering root sources, workspace package sources and configuration, and build scripts. Do not generate the record on its own to hide an old build. When you add a workspace level, update the package discovery range and the build list of the installer fingerprint at the same time. The targeted regressions are `tests/install.test.ts`, `tests/service.test.ts`, `tests/uninstall.test.ts` and `tests/uninstall-catalog.test.ts`; real Web/Desktop calls are covered by the matching integration tests. The full DV4 release acceptance is not finished, so these regressions cannot be taken as proof that it can be released.
 
-## macOS 构建运行时
+## macOS build runtime
 
-2026-11-04 排查到本机 CLT 内的 `swift-package` 与 BuildServerProtocol framework 版本不一致，且默认 macOS 27 SDK 与 Swift 6.3.3 不匹配。使用 Swift 官方 6.3.3 发布包中完整的工具链，配合已安装 macOS 26.5 SDK，Foundation/AppKit 编译、SwiftPM 与整个 Work 构建已通过；没有绕过原生助手编译或更改系统 xcode-select。
+On macOS, the Command Line Tools on the machine can carry a `swift-package` and BuildServerProtocol framework of mismatched versions, and the default macOS 27 SDK does not match Swift 6.3.3. Use the complete toolchain from the official Swift 6.3.3 release package together with the installed macOS 26.5 SDK. With that, Foundation/AppKit compilation, SwiftPM and the whole Work build pass, without bypassing the native helper build and without changing the system xcode-select.
 
-本机隔离工具链存放在主检出的已忽略 `node_modules/.cache/toolchains/`，包含激活脚本和来源记录。每个新的构建 shell 先执行：
+The machine's isolated toolchain is stored in the ignored `node_modules/.cache/toolchains/` of the main checkout, with an activation script and a provenance record. In every new build shell, run first:
 
 ```sh
 source /path/to/molis-work/node_modules/.cache/toolchains/activate-work-build-env.sh
 pnpm build
 ```
 
-2026-11-05 排查发现 Homebrew 构建的 Node 依赖外部 `libnode.*.dylib`，会被插件既有的 Seatbelt 沙箱规则拒绝。仓库现已强锁定官方独立发行版 **Node `24.15.x`**（与 `.nvmrc` 的 `24.15.0`、根 `package.json` 的 `engines.node: ">=24.15.0 <24.16.0"` 以及内置 SQLite `3.51.3` 一致；使用其他 Node 版本会导致项目库插件 SQL 语句全部被拒，见下方「发布产物验证」）。请使用官方独立 Node `24.15.x` 安装包搭配完整 Swift 工具链，不要启用旧的 Node 26.x 或 Homebrew 动态链接版 Node；组合激活脚本同步选择该份 Node `24.15.x` 与 Swift 工具链，来源记录保存在同一工具链缓存。
+A Node built by Homebrew depends on an external `libnode.*.dylib`, which the plugins' existing Seatbelt sandbox rules reject. The repository now strictly pins the official standalone **Node `24.15.x`** release (consistent with `.nvmrc` `24.15.0`, the root `package.json` `engines.node: ">=24.15.0 <24.16.0"` and the built-in SQLite `3.51.3`; on any other Node version every plugin SQL statement on project databases is refused, see "Release artifact verification" below). Use the official standalone Node `24.15.x` package together with the complete Swift toolchain. Do not enable the old Node 26.x or the dynamically linked Homebrew Node. The combined activation script selects this Node `24.15.x` and the Swift toolchain together, and the provenance record is kept in the same toolchain cache.
 
-脚本只设置该 shell 的 PATH、SDKROOT 和工具链路径。其他机器不依赖此绝对路径，使用一致的完整 Swift 工具链与匹配 SDK 即可。当前来源为 Swift 官方 `swift-6.3.3-RELEASE-osx.pkg`，SHA-256 为 `ee82e57774d6650f94aa06302435d6f44a055b9411698db8ecb85d9a3bcc91d0`，签名 Swift Open Source（V9AUD2URP3）与 Apple notarization 验证通过。
+The script only sets PATH, SDKROOT and the toolchain paths for that shell. Other machines do not depend on this absolute path; they need a consistent complete Swift toolchain and a matching SDK. The current source is the official Swift `swift-6.3.3-RELEASE-osx.pkg`, SHA-256 `ee82e57774d6650f94aa06302435d6f44a055b9411698db8ecb85d9a3bcc91d0`, and its Swift Open Source signature (V9AUD2URP3) and Apple notarization both verify.
 
-## 当前Goal、父目标与依赖
+## Current Goals, parent Goals and dependencies
 
-当前工作由事件状态表示，公开读取使用 `goals.state.read`。父目标按自己的当前约定、报告、要求和适用阻塞判断完成，子目标数量不构成完成证明。未完成依赖影响正式完成，但不禁止记录普通笔记或部分结果。
+Current work is represented by event state, and the public read is `goals.state.read`. A parent Goal is judged complete against its own current agreement, reports, requirements and applicable blockers; the number of child Goals is not proof of completion. An unfinished dependency affects formal completion, but does not forbid recording ordinary notes or partial results.
 
-结构影响与图合法性由 Goals Module 的规划图计算，当前候选读取事件work_status，不读取旧叶子分类。关系变化通过当前有限Goal Tree提案及受保护用户决定处理；不再生成clarifier Claim、Draft Dialogue或旧动作token。回归见 `tests/goal-tree-event-flow.test.ts`、`tests/goal-events-state.test.ts` 和 `tests/planning-engine.test.ts`。
+Structural impact and graph validity are computed by the Goals Module's planning graph. Current candidates read the event `work_status` and do not read the old leaf classification. A relation change is handled through the current finite Goal Tree proposal and a protected user decision. It no longer produces a clarifier Claim, a Draft Dialogue or an old action token. For regressions see `tests/goal-tree-event-flow.test.ts`, `tests/goal-events-state.test.ts` and `tests/planning-engine.test.ts`.
 
 ## CLI
 
-公开 CLI 顶层提供本体安装（`install`）、常驻服务（`service`）、安全卸载（`uninstall`）、插件管理（`plugin`）、Home 快照与恢复（`molis-work home snapshot`、`restore`、`originals`）以及 `molis-work v1 <operation>` 管理接口；下面列出 v1 操作：
+The public CLI top level provides program install (`install`), the resident service (`service`), safe uninstall (`uninstall`), plugin management (`plugin`), Home snapshot and restore (`molis-work home snapshot`, `restore`, `originals`), and the `molis-work v1 <operation>` management interface. The v1 operations are listed below:
 
 ```text
 review-request | review-decide
 ```
 
-（原写死的 Goals 命令 `init`、`snapshot`、`active-goal`、`goal-tree-*` 已随第 44 批删除，PEQ-15，不留旧名；CLI 仅保留平台通用受保护审阅命令。）
+(The Goals commands that were hardcoded, `init`, `snapshot`, `active-goal` and `goal-tree-*`, were removed in batch 44, PEQ-15, and no old name is kept. The CLI keeps only the platform's general protected review commands.)
 
-每条 v1 命令用 `--project <项目 ID 或名称>` 指明这个 Home 里的项目（从目录库找到它的库；先按 ID 找，同名的多个项目一律拒绝并列出各自的 ID），或用 `--db PATH` 指明项目数据库并在 JSON 中带当前项目的 `project_id`；没有默认路径。复杂输入可以通过 `--json` 或 `--file payload.json` 传入。 `review-request` 以原动作 `action` 和 `request_id` 读取待审请求，也可传精确 `reference` 回看。本人确认当前选项后用 `review-decide` 提交同一引用、`choice_id`、稳定的 `request_key` 和可选备注。常驻 Host 给出本机本人身份和管理出处。日常笔记、报告、约定、收尾与继续用 MCP 或 Web。
+Each v1 command names a project of this Home with `--project <project ID or name>` (the project's database is found in the catalog database; an ID is tried first, and a name shared by several projects is always refused with each project's ID listed), or names the project database with `--db PATH` and carries the current project's `project_id` in the JSON. There is no default path. Complex input can be passed through `--json` or `--file payload.json`. `review-request` reads the pending request by the original action `action` and `request_id`, or looks back with an exact `reference`. After the person confirms the current option, `review-decide` submits the same reference, `choice_id`, a stable `request_key` and an optional note. The resident Host supplies the person's local identity and the management source. For everyday notes, reports, agreements, closing and continuing, use MCP or the Web.
 
-插件作者的四条命令（`molis-work plugin create`、`dev`、`pack`、`install`）见[插件开发手册](platform/PLUGIN-DEVELOPMENT.md#创建和运行)；`dev` 和 `pack` 遇到声明语言缺译或参数名不一致会失败，内容包打包也一样。未引用词条和动态取词等提示放进 `locale_notes`，读法见手册的[界面文字与语言文件](platform/PLUGIN-DEVELOPMENT.md#界面文字与语言文件)。
+The plugin author's four commands (`molis-work plugin create`, `dev`, `pack`, `install`) are in the [plugin development handbook](platform/PLUGIN-DEVELOPMENT.md#create-and-run). `dev` and `pack` fail on a missing translation or a mismatched argument name in a declared language, and so does packing a content package. Hints such as unused keys and keys looked up at runtime go into `locale_notes`; see the handbook's [UI text and language files](platform/PLUGIN-DEVELOPMENT.md#ui-text-and-language-files) for how to read them.
 
-`molis-work plugin pack` 打包时检查 Manifest、文件和声明，声明了 `state_machines` 时输出相应机器清单；只读源码目录，不启动插件。写法见 [Manifest 声明 Skill](../skills/molis-plugin-dev/elements.md)。
+`molis-work plugin pack` checks the Manifest, files and declarations as it packs, and when `state_machines` are declared it prints the matching machine list. It only reads the source directory and does not start the plugin. For how to write them see [Manifest-declared Skill](../skills/molis-plugin-dev/elements.md).
 
-隔离 Home 最小真实评测命令用 `pnpm eval:run`（`tsx scripts/run-evaluation.mts`）：默认 `--mode stand-in` 在临时隔离 Home 启动真实宿主、插件、Prologue 运行时与 `system.observation`／`system.evaluation` 并自动清理临时目录；`--verify-reproducible` 在两个独立临时 Home 校验判定摘要一致；`--mode live` 默认按 Gemini 系列（`gemini-2.5-flash`、`https://generativelanguage.googleapis.com/v1beta/openai`）内联读取 `GEMINI_API_KEY`（或 `MOLIS_EVAL_API_KEY`），严拒读写 `~/.molis-work`。说明见 [Evaluation 服务文档](horizontal/evaluation.md)。
+The minimal real evaluation command for an isolated Home is `pnpm eval:run` (`tsx scripts/run-evaluation.mts`). The default `--mode stand-in` starts the real Host, plugins, the Prologue runtime and `system.observation` / `system.evaluation` in a temporary isolated Home, and cleans up the temporary directory automatically. `--verify-reproducible` checks in two independent temporary Homes that the verdict digests are the same. `--mode live` by default uses the Gemini family (`gemini-2.5-flash`, `https://generativelanguage.googleapis.com/v1beta/openai`) and reads `GEMINI_API_KEY` (or `MOLIS_EVAL_API_KEY`) inline; reading or writing `~/.molis-work` is strictly refused. See the [Evaluation service document](horizontal/evaluation.md).
 
-## 项目结构
+## Project structure
 
-> 仓库是插件基座加多插件的 Monorepo：包清单以 `scripts/workspace-packages.mjs` 为准，当前数量由 `pnpm workspace:check` 输出；成熟度按 [SSOT-MATRIX](SSOT-MATRIX.md) §2 的四个词（`production`、`experimental`、`slice`、`absent`）标注，其中 `absent` 只用于尚未建包的目标路径。根包只装配产品启动器，不导出代码。真实状态和 owner 见 [架构 SSOT 索引](SSOT-MATRIX.md)。
+> The repository is a plugin base plus many plugins in one monorepo. The package list follows `scripts/workspace-packages.mjs`, and the current count is printed by `pnpm workspace:check`. Maturity is marked with the four words of [SSOT-MATRIX](SSOT-MATRIX.md) §2 (`production`, `experimental`, `slice`, `absent`), where `absent` is used only for target paths that have no package yet. The root package only assembles the product launchers and exports no code. For the real status and owners see the [architecture SSOT index](SSOT-MATRIX.md).
 
 ```text
-apps/                        产品入口与 composition root 边界
-packages/                    Foundation package；公开合同由 contracts 的 package.json exports 声明
-server/                      聊天与接续的事实模块，按 Module 计
-modules/                     业务事实 owner；当前包与未来目标路径见 SSOT-MATRIX §5
-horizontal/                  横向运行服务与平台产品服务（记忆、放置、搜索、项目资料）
-plugins/                     预装插件，清单由登记表提供
-packages/plugin-runtime/     本地插件生命周期
-packages/plugin-sdk/         Manifest、插件动作与服务声明 API
+apps/                        Product entries and composition-root boundaries
+packages/                    Foundation packages; public contracts are declared by the exports of contracts' package.json
+server/                      Fact modules for chat and continuation, counted as Modules
+modules/                     Owners of business facts; for current packages and future target paths see SSOT-MATRIX §5
+horizontal/                  Horizontal runtime services and platform product services (memory, placement, search, project knowledge)
+plugins/                     Preinstalled plugins; the list comes from the registry
+packages/plugin-runtime/     Local plugin lifecycle
+packages/plugin-sdk/         Manifest, plugin action and service declaration APIs
 plugins/official-integrations/
-                             服务声明、动作与来源实现
-apps/workbench/              工作台外壳：底栏、插件选择、按 Manifest 派生的导航与插件页面接线
-apps/desktop/                AP4 Desktop Shell、Panel、菜单栏与 Tauri native adapter
-apps/cli/                    当前管理命令的解析、Host调用与输出
-apps/mcp/                    平台 MCP schema、协议、项目工具分发；插件贡献由 Host 从 Manifest 合成
-packages/ui-host/            UI Contribution registry、surface render 与 Slot mount 校验
-packages/design-system/      AP3 主题偏好、浏览器视觉基础与分层样式
-plugins/native/feed/         FD4 Feed/Attention/Source UI 和 HTTP route table
-plugins/native/goals/        Goals 插件，拥有 Goal 事实与事件协议
-                             当前用户决定、有限结构提案、来源与历史事实
-tooling/plugin-cli/          Plugin CLI 边界；真实开发工具由 DV3 实现
+                             Service declarations, actions and source implementations
+apps/workbench/              Workbench shell: bottom bar, plugin picker, navigation derived from the Manifest, and plugin page wiring
+apps/desktop/                AP4 Desktop Shell, Panel, menu bar, Tauri native adapter, and headless server command (`src/server.ts`)
+apps/mcp/                    Platform MCP schema, protocol and project tool dispatch; plugin contributions are composed by the Host from the Manifest
+packages/ui-host/            UI Contribution registry, surface render and Slot mount validation
+packages/design-system/      AP3 theme preferences, browser visual foundation and layered styles
+plugins/native/feed/         FD4 Feed/Attention/Source UI and HTTP route table
+plugins/native/goals/        Goals plugin; owns the Goal facts and the event protocol
+                             Current user decisions, finite structure proposals, sources and history facts
+tooling/plugin-cli/          Plugin CLI boundary; the real development tooling is implemented by DV3
 scripts/workspace-packages.mjs
-                             包清单、manifest、入口、README 与 Contract 接线检查
-apps/desktop/launchers/mcp/server.ts            MCP 启动入口；协议归 apps/mcp，装配归 Local Host
-apps/desktop/launchers/web/server.ts            Web 启动入口；HTTP/资源装配归 Local Host，页面归工作台和插件
-apps/desktop/               Desktop 平台与 Native adapter；旧 src/desktop 已删除
-apps/local-host/src/installer/
-                             安装、Runtime 接入、常驻服务与安全卸载的唯一实现
-apps/local-host/tooling/     构建记录与 npm 发布包生成；调用 Local Host 公开 API
-apps/desktop/tooling/        macOS 构建、Runtime payload、安装与启动脚本
-apps/desktop/launchers/cli/main.ts              CLI 启动入口；命令归 apps/cli，装配归 Local Host
-apps/desktop/src-tauri/      macOS App 的 Cargo/Tauri 配置；Rust 入口在 apps/desktop/adapters/tauri
-docs/screenshots/            README 产品截图
-skills/molis-plugin-dev/     插件开发 Skill（随安装发布，不自动挂 Runtime）
+                             Checks of the package list, manifests, entry points, READMEs and Contract wiring
+apps/desktop/launchers/mcp/server.ts            MCP launcher entry; protocol belongs to apps/mcp, assembly to Local Host
+apps/desktop/launchers/web/server.ts            Web launcher entry; HTTP/resource assembly belongs to Local Host, pages to the workbench and plugins
+apps/desktop/               Desktop platform and native adapter; the old src/desktop is removed
+horizontal/installer/src/
+                             The only implementation of install, Runtime integration, the resident service and safe uninstall
+apps/local-host/tooling/     Build records and npm package generation; calls the public Local Host API
+apps/desktop/tooling/        macOS build, Runtime payload, install and launch scripts
+apps/desktop/launchers/cli/main.ts              CLI launcher entry; CLI protocol (`src/cli-protocol.ts`) and assembly belong to Local Host, headless `server` command to `apps/desktop/src/server.ts`
+apps/desktop/src-tauri/      Cargo/Tauri configuration of the macOS App; the Rust entry is in apps/desktop/adapters/tauri
+docs/screenshots/            README product screenshots
+skills/molis-plugin-dev/     Plugin development Skill (ships with the install; not mounted on a Runtime automatically)
 tests/goal-events-state.test.ts
-                             当前要求、决定、完成与继续的状态转换
+                             State transitions of current requirements, decisions, completion and continuing
 tests/goal-event-imported-requirements.test.ts
-                             导入的要求、原历史和批准的保留
+                             Retention of imported requirements, original history and approvals
 tests/goal-tree-event-flow.test.ts
-                             有限树提案、用户决定、图与事务边界
+                             Finite tree proposals, user decisions, graph and transaction boundaries
 tests/command-entry-chain.test.ts
-                             当前MCP/Host/CLI入口组合与持久化
+                             Current MCP/Host/CLI entry composition and persistence
 tests/host-entry-consistency.test.ts
-                             组合调用、并发排队与Host资源生命周期
-tests/mcp.test.ts            MCP audience、权限与连接回归
+                             Composed calls, concurrent queueing and the Host resource lifecycle
+tests/mcp.test.ts            MCP audience, permission and connection regressions
 tests/mcp-action-catalog.test.ts
-                             对外 MCP 目录：平台工具加已授权的动作
-tests/web.test.ts            Web 数据与交互回归
-tests/desktop-tui.test.ts    第三栏启动、面板与本机 PTY 回归
-tests/i18n.test.ts           界面语言回归
-tests/uninstall.test.ts      用户数据保留、强确认与恢复收据回归
-PRODUCT.md                   产品定义
-docs/design/DESIGN.md        统一界面设计指南
-docs/SSOT-MATRIX.md          架构、包状态和迁移 owner 的权威索引
-docs/system/                 分层、依赖、迁移与巨大单元清单
-docs/modules/                事实 owner 与 API 边界；含未来目标及已迁入插件的概念文档，不与现存 Module 包一一对应，以 SSOT-MATRIX 为准
-docs/horizontal/             `horizontal/` 下各服务的技术边界（Memory、Placement 见各自包 README）
-docs/platform/               Plugin、Storage、Exchange 与 UI 平台机制
-specs/molis-work-architecture-reorganization/spec.md
-                             本次重组的完整已确认 Contract
+                             The external MCP catalog: platform tools plus authorized actions
+tests/web.test.ts            Web data and interaction regressions
+tests/desktop-tui.test.ts    Third-pane launch, panel and local PTY regressions
+tests/i18n.test.ts           UI language regressions
+tests/uninstall.test.ts      Regressions for keeping user data, strong confirmation and the restore receipt
+PRODUCT.md                   Product definition
+docs/design/DESIGN.md        Unified UI design guide
+docs/SSOT-MATRIX.md          The authoritative index of architecture, package status and migration owners
+docs/system/                 Layers, dependencies, migration and the list of oversized units
+docs/modules/                Fact owners and API boundaries; includes future targets and concept documents for what has moved into plugins. It does not map one to one to the existing Module packages; SSOT-MATRIX rules
+docs/horizontal/             Technical boundaries of each service under `horizontal/` (for Memory and Placement see each package's README)
+docs/platform/               Plugin, Storage, Exchange and UI platform mechanisms
+specs/archive/molis-work-architecture-reorganization/spec.md
+                             The full confirmed Contract of this reorganization
 ```
 
-### 重组期间的开发规则
+### Development rules during the reorganization
 
-- 根 `pnpm build` 先增量构建 workspace 包，再重新编译启动器并刷新安装构建指纹；`pnpm build:clean` 强制整体重建。`workspace:*` 只跑 workspace 包，`*:all` 同时跑两者。
-- 新代码只能通过 public entrypoint 调用其他 owner；禁止 deep import、跨 Module Store 和 App 直写业务数据库。
-- 已建的 package 要有真实实现：不得注册假 Provider、假 Store、UI 入口或伪成功 API；还没建的目标只留在 SSOT 的 `absent` 行。
-- 每个迁移切片同时更新目标 package README 和对应 Module/Service 文档。
-- 文件、类与函数的长度只是评审建议，不设门禁，见 [代码质量与防腐开发规范 §1](system/CODE-QUALITY-AND-ANTICORRUPTION.md#1-单一职责与反过度抽象)「体量参考线」。
+- The root `pnpm build` first builds the workspace packages incrementally, then recompiles the launchers and refreshes the install build fingerprint. `pnpm build:clean` forces a complete rebuild. `workspace:*` runs only the workspace packages, and `*:all` runs both.
+- New code may call another owner only through its public entry point. Deep imports, cross-Module Stores and an App writing a business database directly are forbidden.
+- A package that is already built must have a real implementation: no fake Provider, fake Store, UI entry or pretend-success API. Targets that are not built yet stay only in the `absent` rows of the SSOT.
+- Each migration slice updates the target package README and the matching Module/Service document at the same time.
+- The length of files, classes and functions is only a review suggestion and is not a gate; see the "size reference lines" in [Code quality and anti-corruption development standard §1](system/CODE-QUALITY-AND-ANTICORRUPTION.md#1-single-responsibility-and-no-over-abstraction).
 
-## 对外 MCP
+## External MCP
 
-对外只有 `molis-work-mcp`：连接工具，加上每个已授权的动作。写插件的顺序和要素取舍见 [molis-plugin-dev Skill](../skills/molis-plugin-dev/SKILL.md)。作者步骤见 [Plugin 开发 · 对外 MCP](platform/PLUGIN-DEVELOPMENT.md#对外-mcp)。Runtime Skill 协议见 [MCP 接入](mcp.md)。
+The only external entry is `molis-work-mcp`: the connection tools, plus every authorized action. For the order of writing a plugin and the choice of elements see the [molis-plugin-dev Skill](../skills/molis-plugin-dev/SKILL.md). For the author's steps see [Plugin development · External MCP](platform/PLUGIN-DEVELOPMENT.md#the-molis-work-mcp-server). For the Runtime Skill protocol see [MCP access](mcp.md).
 
-### 调用链
+### Call chain
 
 ```text
 molis-work-mcp
-  apps/desktop/launchers/mcp/server.ts     进程入口
-  apps/local-host/src/mcp-server.ts        装配、实时发现、按 catalog entry 分发
-  apps/local-host/src/mcp-catalog.ts       平台工具 + 已授权且可用的动作
-  apps/local-host/src/mcp-client-calls.ts  每次问统一权限服务：客户端在这个空间的开关、单个动作的允许
-  apps/local-host/src/mcp-authority.ts     list/call 同闸
-  apps/local-host/src/action-gateway.ts    动作 → 常驻 Web Host
-  apps/mcp                                 平台 schema、协议、连接工具、管理工具分发
+  apps/desktop/launchers/mcp/server.ts     Process entry
+  apps/local-host/src/mcp-server.ts        Assembly, live discovery, dispatch by catalog entry
+  apps/local-host/src/mcp-action-client.ts Asks the Unified Permission Service every time: the client's switch in this space, the allow for a single action
+  apps/local-host/src/mcp-authority.ts     Platform tools + actions that are authorized and available; the same gate for list/call
+  apps/local-host/src/action-gateway.ts    Actions → the resident Web Host
+  apps/mcp                                 Platform schema, protocol, connection tools, management tool dispatch
 ```
 
-每次 `tools/list` 和 `tools/call` 读取当前目录及授权；已连接的客户端也会看到变化，调用时再次校验。当前不主动发送 `tools/list_changed`。正式 launcher 有明确 Runtime Home 时，从同一 Home 的常驻服务取得动作；服务离线时只保留连接工具。
+Every `tools/list` and `tools/call` reads the current catalog and grants. A client that is already connected also sees changes, and the call checks again. For now `tools/list_changed` is not sent proactively. When the official launcher has an explicit Runtime Home, it gets actions from the resident service of the same Home. When the service is offline, only the connection tools remain.
 
-`tools/call` 按目录条目的 `source` 分发：
+`tools/call` dispatches by the catalog entry's `source`:
 
-| source | 走到 |
+| source | Goes to |
 | --- | --- |
-| `action` | 同一 ActionClient；正式 stdio 通过本机通道进入常驻 Host 的注册表和执行队列。Runtime 的写入以会话身份为审计作者 |
-| `platform` 且是连接工具 | `apps/mcp` 的 runtime-context handlers |
-| 其余 `platform`（管理入口） | Host 注入身份后 `dispatchMcpProjectTool` |
+| `action` | The same ActionClient. The official stdio enters the resident Host's registry and execution queue through the local channel. A Runtime's writes use the session identity as the audit author |
+| `platform` and a connection tool | The runtime-context handlers of `apps/mcp` |
+| The other `platform` entries (management entries) | `dispatchMcpProjectTool` after the Host injects the identity |
 
-### 改哪里
+### Where to change
 
-- **新增业务能力**：由插件声明动作合同和处理器，经过 SDK/Runtime 注册到同一目录；动作的 `audiences` 含 `mcp` 就会出现在授权列表里。无需 MCP 总表、按名称的分支或单独的 MCP 登记。账号和个人成果仍须遵守实际 owner 合同。
-- **授权与设置页**：每个外部客户端在每个空间一个开关，存在统一权限服务里；开关开着时读与普通写按空间默认放行，对外发送与删除要本人对这一个动作的允许。判断在 `mcp-client-calls.ts`，设置路由在 `web-mcp-action-settings.ts`；管理入口在系统「能力 → 对外接入」。没有按工具名称的开关。
+- **Adding a business capability**: the plugin declares the action contract and handler and registers them in the same catalog through the SDK/Runtime. If the action's `audiences` include `mcp`, it appears in the authorization list. No MCP master table, no branch by name and no separate MCP registration is needed. Accounts and personal artifacts must still obey the contract of their actual owner.
+- **Authorization and the settings page**: each external client has one switch per space, stored in the Unified Permission Service. While the switch is on, reads and ordinary writes pass on the space default, and an outbound send or a deletion needs the person's allow for that one action. The decision is in `mcp-action-client.ts`, and the settings route is in `web-mcp-action-settings.ts`. The management entry is the system “Capabilities › External access”. There is no switch by tool name.
 
-`agent.mcp` 是插件内 Agent 调外部 MCP，方向相反，不要复用。
+`agent.mcp` is an in-plugin Agent calling an external MCP, which is the opposite direction. Do not reuse it.
 
-## 前端与控件板
+## Front end and the component board
 
-界面、交互和组件选择统一查[设计指南](design/DESIGN.md)。[设计 Skill](../skills/molis-design-ui/SKILL.md)按任务定位章节。[插件视图](../skills/molis-plugin-dev/ui.md)说明 SDK 与宿主接法。
+For UI, interaction and component choice, always check the [design guide](design/DESIGN.md). The [design Skill](../skills/molis-design-ui/SKILL.md) locates the chapter by task. [Plugin views](../skills/molis-plugin-dev/ui.md) explains the SDK and how the Host connects.
 
-在隔离的开发环境打开 `/__ui/catalog` 对照共享控件与变体。入口、示例和测试命令见[组件板](../tooling/design-board/README.md)。共用渲染与样式的归属见[设计系统](../packages/design-system/README.md)和 [UI Platform](platform/UI-PLATFORM.md)。修改用户可见行为后按[验证指引](design/DESIGN.md#verification)走真实页面。
+Open `/__ui/catalog` in an isolated development environment to compare the shared components and variants. For the entry, the samples and the test commands see the [component board](../tooling/design-board/README.md). For who owns the shared rendering and styles see the [design system](../packages/design-system/README.md) and [UI Platform](platform/UI-PLATFORM.md). After changing behavior the person can see, go through the real page by the [verification guide](design/DESIGN.md#verification).
 
-## 开发验证
+## Development verification
 
-遵循[决定 85](../specs/post-anticorruption-roadmap/reference/decisions.md#decision-85)与[决定 86](../specs/post-anticorruption-roadmap/reference/decisions.md#decision-86)的 **Step-0 批前拆解与 Mode S/L/P/C 模式评估（单插件/单独立功能小 PR 并行，禁跨插件/跨功能大 PR）**与 **T0 / T1 / T2 三档精准验证纪律**（按改动影响面选命令，不要每改几行就全仓构建重测；完整规则见[并行开发第 1、5–8 节](system/PARALLEL-DEVELOPMENT.md#5-builds-tests-and-the-machine-slot)）：
+Follow [decision 85](../specs/post-anticorruption-roadmap/reference/decisions.md#decision-85) and [decision 86](../specs/post-anticorruption-roadmap/reference/decisions.md#decision-86): the **Step-0 pre-batch breakdown and Mode S/L/P/C assessment (small PRs per plugin or per independent feature, in parallel; no large cross-plugin or cross-feature PRs)** and the **T0 / T1 / T2 three-tier precise verification discipline** (pick commands by the area the change affects; do not build and retest the whole repository every few lines. For the full rules see [Parallel development sections 1 and 5–8](system/PARALLEL-DEVELOPMENT.md#5-builds-tests-and-the-machine-slot)):
 
-- **预热工作树**：`pnpm worktree:new <lane>`（支持 `--from <ref>` 栈式分支、`--filter <pkg>` 首轮预构建与离线依赖/安全构建缓存复用）。
-- **T0 · 编码循环（2–10 s，免全局 `machine-slot`）**：单包构建 `pnpm --filter <包> run build`（或 `tsc --noEmit`）+ 单文件单测 `node --test <文件>`（或 `node scripts/run-tests.mjs` 跑 1–3 个显式非浏览器单测文件）。新插件/模块单测默认使用 `@molis-ai/molis-work-test-kit` 的 `createIsolatedPluginHarness`（零无关内置插件）。
-- **T1 · 定稿提 PR 前（仅跑 1 次，2–3 min）**：`pnpm t1`，依次跑 `pnpm build`、`node scripts/affected-tests.mjs --run`、`pnpm health:check`、`pnpm boundary:check`、`pnpm lint:ci`、`pnpm secrets:check`。
-- **效率自检（`pnpm dev:efficiency`）**：会话中段（每 ~30 分钟 / 25 次工具调用或连续 2 次失败后）跑 `--hours 4` 查 6 项红灯并即时纠偏；T1 交接跑 `--hours 24`；每周或阶段关口跑 `--hours 168` 保持非开发空转 `< 30%`。
-- **T2 · 全量 `full-suite`（仅 CI，日常 PR 不跑）**：仅在夜间 `main`、阶段关口（`57`/`76`/`90`）与核心引擎换包（`packages/storage`/`packages/kernel`/`@prologue/sdk`）于 CI 运行，**本机不跑全量**。
+- **Warm worktree**: `pnpm worktree:new <lane>` (supports `--from <ref>` for stacked branches, `--filter <pkg>` for a first-round prebuild, and reuse of the offline dependency / safe build cache).
+- **T0 · Coding loop (2–10 s, no global `machine-slot`)**: a single-package build `pnpm --filter <package> run build` (or `tsc --noEmit`) + a single-file unit test `node --test <file>` (or `node scripts/run-tests.mjs` to run 1–3 explicit non-browser unit test files). Unit tests of a new plugin or module use `createIsolatedPluginHarness` from `@molis-ai/molis-work-test-kit` by default (zero unrelated built-in plugins).
+- **T1 · Before opening a PR with the final change (run once, 2–3 min)**: `pnpm t1`, which runs in order `pnpm build`, `node scripts/affected-tests.mjs --run`, `pnpm health:check`, `pnpm boundary:check`, `pnpm lint:ci`, `pnpm secrets:check` and `pnpm typecheck:tests`.
+- **Efficiency self-check (`pnpm dev:efficiency`)**: in the middle of a session (about every 30 minutes / 25 tool calls, or after 2 failures in a row) run `--hours 4` to check the 6 red lights and correct course at once. At the T1 handoff run `--hours 24`. Weekly or at a phase gate run `--hours 168` to keep non-development idle time at `< 30%`.
+- **T2 · Full `full-suite` (CI only; not run for everyday PRs)**: run in CI only for the nightly `main`, phase gates (`57`/`76`/`90`) and core engine package swaps (`packages/storage`/`packages/kernel`/`@prologue/sdk`). **Do not run the full suite locally.**
 
-### 命令速查
+### Command reference
 
 ```bash
-# T0 · 单包构建与单文件单测（编码循环，免全局槽）
+# T0 · Single-package build and single-file unit test (coding loop, no global slot)
 pnpm --filter @molis-ai/molis-work-plugin-goals run build
 node --test tests/goal-events-state.test.ts
 
-# T1 · 定稿交接（PR 前仅跑 1 次）：build、affected-tests、health:check、boundary:check、lint:ci、secrets:check
+# T1 · Final handoff (run only once before the PR): build, affected-tests, health:check, boundary:check, lint:ci, secrets:check, typecheck:tests
 pnpm t1
 pnpm dev:efficiency --hours 24
 
-# 按需全量 workspace / 发布检查（非编码循环命令）
+# On-demand full workspace / release checks (not coding-loop commands)
 pnpm workspace:check
 pnpm boundary:test
 pnpm workspace:verify
@@ -206,7 +204,7 @@ pnpm typecheck:all
 pnpm package:npm
 ```
 
-单独检查某个 package 时使用其正式名称，例如：
+To check one package on its own, use its official name, for example:
 
 ```bash
 pnpm --filter @molis-ai/molis-work-plugin-goals typecheck
@@ -215,74 +213,74 @@ pnpm --filter @molis-ai/molis-work-plugin-runtime typecheck
 pnpm --filter @molis-ai/molis-work-integration-catalog typecheck
 ```
 
-`workspace:check` 只核对 F2 包清单；`boundary:check` 扫描真实 import、依赖方向、Contract 入口、依赖环；`workspace:verify` 是本地与 CI 共用的完整 package 门禁。
+`workspace:check` checks only the F2 package list. `boundary:check` scans real imports, dependency direction, Contract entry points and dependency cycles. `workspace:verify` is the complete package guardrail shared by local runs and CI.
 
-### 页面资源体积
+### Page asset sizes
 
-按需工具，不卡 CI（`113-2`）。改过样式、客户端脚本、插件客户端包、`/desktop/pty-client.js` 或字体，想看体积时在 `pnpm build` 之后跑 `node scripts/gates/page-assets.mjs --base origin/main`（`pnpm page-assets:check` 默认同样对照 `origin/main`），结果写进 PR。第 100 批 `100-2`（决定 58）已将逐字节任务许可替换为统一的路由与总载荷预算表 [`tooling/gates/page-asset-budgets.json`](../tooling/gates/page-asset-budgets.json)（原 `tooling/gates/page-asset-allowances/*.json` 已退役）：
+An on-demand tool that does not block CI (`113-2`). After you change styles, client scripts, plugin client bundles, `/desktop/pty-client.js` or fonts, and want to see the sizes, run `node scripts/gates/page-assets.mjs --base origin/main` after `pnpm build` (`pnpm page-assets:check` also compares against `origin/main` by default), and write the result into the PR. Batch 100 `100-2` (decision 58) replaced the byte-by-byte task allowances with a unified table of route and total-payload budgets, [`tooling/gates/page-asset-budgets.json`](../tooling/gates/page-asset-budgets.json) (the old `tooling/gates/page-asset-allowances/*.json` are retired):
 
-- 按路由/平面总字节校验：`workbench`、`arrival`、`settings`、`pluginFrame`（含 `/assets/molis-work-plugin-frame.js`、`/assets/molis-work-composer.js`、`/desktop/pty-client.js`）、`pluginPacks`（全部 `/assets/molis-work-plugins/*`）与 `fonts`。
-- 每个非字体资源受 `maxSingleAssetBytes` 约束，每个插件包受 `maxPluginAssetBytes` 约束；未在预算表中归类的资源路径会直接失败，确保无遗漏。
-- 路由预算内的正常开发改动无需提交任何逐字节许可文件；相对 `merge-base`，工具会报出比 `page-asset-budgets.json` 预算上限大的路由；调高上限在 PR 里写明原因、评审时看，不用先问用户。`--report [--json]` 只测量当前构建并显示逐文件字节和 gzip。
+- It checks total bytes per route or plane: `workbench`, `arrival`, `settings`, `pluginFrame` (including `/assets/molis-work-plugin-frame.js`, `/assets/molis-work-composer.js` and `/desktop/pty-client.js`), `pluginPacks` (all of `/assets/molis-work-plugins/*`) and `fonts`.
+- Every non-font asset is bound by `maxSingleAssetBytes`, and every plugin bundle by `maxPluginAssetBytes`. An asset path that is not classified in the budget table fails at once, so nothing is missed.
+- Normal development changes within the route budgets need no byte-by-byte allowance file. Against the `merge-base`, the tool reports routes that exceed the caps in `page-asset-budgets.json`. To raise a cap, write the reason in the PR and have review look at it; you need not ask the person first. `--report [--json]` only measures the current build and shows bytes and gzip for each file. The budget groups a plugin’s `client.mjs` and `client.css` from `apps/local-host/dist/preinstalled-plugins/<uuid>/<digest>/` under the plugin pack. The frame loads these files from the keyed installation paths under `/plugins/<uuid>/`.
 
-路由从 Host 的 `web-assets.ts`、插件登记与 `dist/web/pty-client.js` 中发现，具体读取范围和局限见 [`scripts/gates/page-assets-measure.mjs`](../scripts/gates/page-assets-measure.mjs)。
+Routes are discovered from the Host's `web-assets.ts`, the plugin registry and `dist/web/pty-client.js`. For the exact reading range and its limits see [`scripts/gates/page-assets-measure.mjs`](../scripts/gates/page-assets-measure.mjs).
 
-### 首屏字节
+### First-screen bytes
 
-按需工具，不卡 CI（`113-2`）。`pnpm build` 后运行 `node scripts/gates/first-screen.mjs --base origin/main`：它用首屏 HTTP 采样器启动真实临时 Home 与固定项目种子，按[首屏清单](../tooling/gates/first-screen.json)实测到达页（`arrival-empty`）、项目选择（`chooser`）、默认工作台（`workbench-default`）与全部插件工作台（`workbench-all-plugins`）的中英文冷、热真实字节，并与 [`tooling/gates/page-asset-budgets.json`](../tooling/gates/page-asset-budgets.json) 的 `firstScreen` 冷/热上限比对（示例项目 `workbench-demo` 只报告）。任何登记路径返回错误、响应截断或 SSE 首事件超时均报失败；调高上限在 PR 里写明原因、评审时看。
+An on-demand tool that does not block CI (`113-2`). After `pnpm build`, run `node scripts/gates/first-screen.mjs --base origin/main`. It starts a real temporary Home and a fixed project seed with the first-screen HTTP sampler, and, following the [first-screen list](../tooling/gates/first-screen.json), measures the real cold and warm bytes, in Chinese and English, of the arrival page (`arrival-empty`), the project chooser (`chooser`), the default workbench (`workbench-default`) and the workbench with all plugins (`workbench-all-plugins`). It compares them with the `firstScreen` cold and warm caps in [`tooling/gates/page-asset-budgets.json`](../tooling/gates/page-asset-budgets.json) (the sample project `workbench-demo` is only reported). It fails if any registered path returns an error, a response is truncated, or the first SSE event times out. To raise a cap, write the reason in the PR and have review look at it.
 
-当改动触及首屏路由、静态资源清单或壳层加载顺序时，按需通过独立浏览器做一次防漏核对（不再要求每批开工前无条件必跑）。构建后运行：
+When a change touches the first-screen routes, the static asset list or the shell loading order, do a leak check through an independent browser as needed (it is no longer required unconditionally before every batch starts). After the build, run:
 
 ```sh
 node scripts/machine-slot.mjs run browser --label 'first-screen audit' -- node scripts/first-screen-report.mjs --runs 1 --pages arrival-empty,chooser,workbench-default,workbench-all-plugins,workbench-demo
 ```
 
-`audit.json` 列出浏览器实际发出的未登记 GET、测量未重放的非 GET 或其他来源的请求，以及未观察到的登记路径。清单差异供评审检查。Host 中断、页面或登记资源响应失败、采样未完成时，报告以非零退出，保留上一次的完整结果。
+`audit.json` lists the unregistered GETs the browser actually sent, the non-GET or other-origin requests that were measured but not replayed, and the registered paths that were not observed. Review checks the list differences. If the Host is interrupted, a page or registered resource response fails, or sampling does not finish, the report exits non-zero and keeps the last complete result.
 
-### 推送前扫描密钥
+### Scan for secrets before pushing
 
-推送前扫描密钥：先 `git fetch origin main`，再跑 `pnpm secrets:check`。它逐个提交扫描本分支相对 `origin/main` 合并基点新增的行（`scripts/check-secrets.mjs`），找 OpenAI/Anthropic key（`sk-…`、`sk-ant-…`）、GitHub 令牌（`ghp_…`、`github_pat_…`）、Slack 令牌、AWS access key（`AKIA…`）、Google API key（`AIza…`）、私钥块、JWT，以及 `api_key`、`secret`、`password`、`token` 这类名字后面带引号、至少 12 位且字母数字混合的字面量（引用、`${…}`、占位符和网址不算）。名字也包括 `secretKey`、`private_key`、`aws_secret_access_key`、`clientKey` 这类以 secret、private、access、client、auth、signing、encryption 开头的 key（单独的 `key` 不算），名字和 `=` 之间可以带类型标注（`const apiKey: string = "…"`）。文件名里带引号、反斜杠、控制字符的文件（git 在 diff 头里会加引号转义）同样会被扫描，日志里的文件名也会把控制字符转义；读 diff 时关掉外部 diff 驱动、textconv 和 diff.noprefix，不受本机 git 配置影响。命中只打印文件、行号、规则和值的前 4 位，不打印整条。CI 的 `checks` 作业第一步跑同一条命令（拉取完整历史；PR 取其基线分支，合并队列取队列基点，推送 main 取推送前的提交），经 `Verify` 挡合并；规则本身的测试 `tests/secret-scan.test.ts` 在同一作业的「Build product contracts hold」一步里跑。
+Scan for secrets before pushing: run `git fetch origin main` first, then `pnpm secrets:check`. It scans commit by commit the lines this branch adds since its merge base with `origin/main` (`scripts/check-secrets.mjs`). It looks for OpenAI/Anthropic keys (`sk-…`, `sk-ant-…`), GitHub tokens (`ghp_…`, `github_pat_…`), Slack tokens, AWS access keys (`AKIA…`), Google API keys (`AIza…`), private key blocks, JWTs, and quoted literals of at least 12 mixed letters and digits that follow a name such as `api_key`, `secret`, `password` or `token` (references, `${…}`, placeholders and URLs do not count). Names also include keys such as `secretKey`, `private_key`, `aws_secret_access_key` and `clientKey`, that is, a key that begins with secret, private, access, client, auth, signing or encryption (a bare `key` does not count), and a type annotation may sit between the name and the `=` (`const apiKey: string = "…"`). Files whose names contain quotes, backslashes or control characters (git quotes and escapes them in the diff header) are scanned too, and control characters in a file name are escaped in the log. When reading the diff, external diff drivers, textconv and diff.noprefix are turned off, so the local git configuration has no effect. A hit prints only the file, line number, rule and the first 4 characters of the value, never the whole value. The first step of the CI `checks` job runs the same command (it fetches the full history; a PR uses its base branch, a merge queue uses the queue base, and a push to main uses the commit before the push), and it blocks the merge through `Verify`. The test of the rules themselves, `tests/secret-scan.test.ts`, runs in the same job's step "Build product contracts hold".
 
-- 真凭据：不要只在后一个提交里删掉，它已经在历史里；用 rebase 或 squash 从所有提交里去掉，再轮换这把密钥。密钥进 Home 的密钥库或环境变量，代码里只放引用。
-- 已在 main 上的测试数据：把确切值（或一条用 `^…$` 锚定的 `/正则/`）连同理由写进 `tooling/gates/secret-allowlist.txt`，每行一条：`<值>  # 理由`。没有理由的行会让扫描报错退出。不要为让扫描通过去放宽规则。
-- `node scripts/check-secrets.mjs --all` 审计整棵树；`--base <ref>` 换基线。它不读 YAML 里不带引号的值，不看二进制文件，也不认识没有固定形状的口令。
+- A real credential: do not just delete it in a later commit, because it is already in the history. Remove it from every commit with rebase or squash, then rotate the key. Keep keys in the Home's key store or in environment variables, and keep only a reference in the code.
+- Test data that is already on main: write the exact value (or a `/regex/` anchored with `^…$`) together with the reason into `tooling/gates/secret-allowlist.txt`, one entry per line: `<value>  # reason`. A line without a reason makes the scan exit with an error. Do not loosen the rules just to make the scan pass.
+- `node scripts/check-secrets.mjs --all` audits the whole tree, and `--base <ref>` changes the base. It does not read unquoted values in YAML, does not look at binary files, and does not recognize passwords that have no fixed shape.
 
-### 发布产物验证
+### Release artifact verification
 
-当前 Desktop payload 包含根 dist、正式 workspace 运行依赖、Runtime Skill、Node 和 vendor 来源/许可资产，不包含第二套业务实现。npm 使用 `pnpm package:npm`：先完整构建，再由 Local Host tooling 在临时目录生成 `release/npm/*.tgz`。需要其他输出目录时用 `pnpm package:npm /absolute/output`。不要直接在源码根执行 npm/pnpm pack；它会提示正确命令，避免生成含 workspace:* 的不可安装包。
+The current Desktop payload contains the root dist, the official workspace runtime dependencies, the Runtime Skill, Node, and the vendor provenance and license assets. It contains no second business implementation. npm uses `pnpm package:npm`: it builds in full first, then Local Host tooling generates `release/npm/*.tgz` in a temporary directory. For another output directory use `pnpm package:npm /absolute/output`. Do not run npm/pnpm pack directly in the source root. It prints the right command, which avoids producing an uninstallable package that contains workspace:*.
 
-npm 产物随包交付实际依赖的 workspace 与 vendor JavaScript 包，按各包 files 声明保留发布资产；注册表依赖由消费者正常安装，PTY 不带入构建机二进制，也不附 Node。消费环境需要 Node 24.15.x：项目库用的就是它自带的 SQLite，别的 Node 上插件语句全部被拒，启动时会说。本地验收先在新目录执行 `npm install /absolute/archive.tgz`（不能跳过安装脚本），再执行 `node tests/npm-distribution-smoke.mjs /absolute/consumer`。该检查通过实际产品入口验证 CLI、随包依赖声明、SQLite 重开后的数据、PTY 输出、Home 安装与升级回滚、源包不可用时的 MCP 握手，以及卸载预览和确认；只支持当前 Unix 测试宿主，不声称验证其他平台。
+The npm artifact ships the workspace and vendor JavaScript packages that are actually depended on, and keeps the release assets by each package's files declaration. Registry dependencies are installed normally by the consumer. The PTY does not bring in the build machine's binaries, and Node is not attached. The consuming environment needs Node 24.15.x: the project databases use the SQLite that comes with it, and on another Node every plugin statement is refused, which is said at start. For local acceptance, first run `npm install /absolute/archive.tgz` in a new directory (install scripts must not be skipped), then run `node tests/npm-distribution-smoke.mjs /absolute/consumer`. This check goes through the real product entry points to verify the CLI, the declarations of the bundled dependencies, data after a SQLite reopen, PTY output, Home install and upgrade rollback, the MCP handshake when the source package is unavailable, and the uninstall preview and confirmation. It supports only the current Unix test host and does not claim to verify other platforms.
 
-上句描述当前发布物；DV4 的干净环境完整发布验收仍未完成。
+The sentence above describes the current release artifact. The full DV4 release acceptance in a clean environment is still not finished.
 
-## 账号环境启动
+## Account environment startup
 
-首次使用 Node 24.15.x 和 pnpm 11.9.0，运行 `pnpm install --frozen-lockfile` 与 `pnpm build`。根据所选环境填写普通配置，并从 `secrets.example/` 复制同名文件到忽略的 `secrets/`。当前账号客户端无需供应商秘密，Work 的模板只有注释。
+On first use, with Node 24.15.x and pnpm 11.9.0, run `pnpm install --frozen-lockfile` and `pnpm build`. Fill in the ordinary configuration for the chosen environment, and copy the same-named files from `secrets.example/` into the ignored `secrets/`. The current account client needs no provider secret, and Work's template contains only comments.
 
-| 命令 | Auth | Work | Home |
+| Command | Auth | Work | Home |
 | --- | --- | --- | --- |
 | `pnpm start --env dev` | `http://127.0.0.1:8787` | `http://127.0.0.1:4207` | `~/.molis-work-environments/dev` |
 | `pnpm start --env test` | `https://auth.test.molis.ai` | `http://127.0.0.1:4207` | `~/.molis-work-environments/test` |
 
-启动前会检查 Node 版本和终端编译工具。缺少终端工具时仍可使用其他功能，加 `--strict-native` 可在检查失败时停止启动。
+Before starting, it checks the Node version and the terminal build tools. If the terminal tools are missing, other features still work; add `--strict-native` to stop the start when the check fails.
 
-`--desktop` 会从当前检出启动桌面界面并附着经过本机身份校验的相同 Host。启动前需停掉自己上一次启动的 Work。账号会话按切换后的本机会话代次失效，两套 Home 和项目文件保留。
+`--desktop` starts the desktop UI from the current checkout and attaches to the same Host, which passed the local identity check. Stop the Work you started last time before starting. The account session expires with the local session generation after the switch, and the two Homes and the project files are kept.
 
-macOS 安装版首次打开或更新时，如果没有正在运行的本地服务或受托管的常驻服务，桌面会先运行应用包里的 Host，通过身份校验后显示页面，同时在后台安装独立的命令行和 MCP 程序。首次打开后短时间内，命令行可能尚未就绪。安装中断后可重新打开应用重试。版本、构建时间和发布档位都相同的桌面重启时会继续使用包内 Host。遇到启动错误，可从菜单栏打开日志文件夹查看 `desktop-host.log`。
+When the installed macOS app is opened for the first time or updated, and there is no running local service or managed resident service, the desktop first runs the Host inside the app package, shows the page after it passes the identity check, and installs the separate command line and MCP programs in the background. For a short time after the first open, the command line may not be ready yet. If the install was interrupted, open the app again to retry. When the desktop restarts with the same version, build time and release tier, it keeps using the Host inside the package. If you hit a start error, open the log folder from the menu bar and look at `desktop-host.log`.
 
 <a id="local-login-test"></a>
-### 本机登录测试（dev）
+### Local login test (dev)
 
-按 Auth 仓库的部署说明准备 dev 环境和 Auth v1 客户端，再执行 `npm start -- --env dev`。在 Work 执行 `pnpm start --env dev` 并打开 127.0.0.1:4207，用已配置供应商的账号完成认证。启动失败时检查 Auth 的客户端登记和固定端口。
+Prepare the dev environment and the Auth v1 client following the Auth repository's deployment notes, then run `npm start -- --env dev`. In Work run `pnpm start --env dev` and open 127.0.0.1:4207, and complete authentication with an account of a configured provider. If the start fails, check Auth's client registration and the fixed port.
 
-macOS 安装包从对应环境的 properties 生成公开账号与同步配置。默认本地构建（dev）使用本机 Auth（`127.0.0.1:8787`），需要先启动该服务并登记安装版回调；不会自动连接测试或正式账号服务。安装版以 `http://127.0.0.1:4173/account/callback` 登记，源码开发以 `http://127.0.0.1:4207/account/callback` 登记。测试环境的 `desktopClientId` 与源码的 `clientId` 分别绑定两个回调。安装版若使用备用 Host 端口，精确回调需要 4173 恢复可用后才能完成登录。安装包内只包含客户端所需的公开配置。
+The macOS installer generates the public account and sync configuration from the matching environment's properties. The default local build (dev) uses the local Auth (`127.0.0.1:8787`). That service must be started first and the installed app's callback registered; it does not connect to the test or production account service automatically. The installed app is registered with `http://127.0.0.1:4173/account/callback`, and source development with `http://127.0.0.1:4207/account/callback`. In the test environment, `desktopClientId` and the source's `clientId` are bound to the two callbacks respectively. If the installed app uses a fallback Host port, the exact callback needs port 4173 to be available again before login can finish. The installer package contains only the public configuration that the client needs.
 
-测试安装版显示为 Molis Work Test（`com.molis.work.test`），使用 `~/.molis-work-environments/installed-test`。测试安装版由自身启动 Host，升级时跳过正式产品的常驻服务注册。源码 test 仍使用 `~/.molis-work-environments/test`，正式安装版继续使用现有 Home。
+The test installed app is shown as Molis Work Test (`com.molis.work.test`) and uses `~/.molis-work-environments/installed-test`. The test installed app starts its own Host, and skips the production product's resident service registration when it upgrades. Source test still uses `~/.molis-work-environments/test`, and the production installed app keeps using the existing Home.
 
-`pnpm start --env test` 在同一个源码端口 4207 启动 Work，登录连接 `https://auth.test.molis.ai`，同步连接 `https://work.test.molis.ai`。固定端口一次只运行一个 Work 进程。登录后进入个人空间，在同步设置里选择要同步的内容。
+`pnpm start --env test` starts Work on the same source port 4207; login connects to `https://auth.test.molis.ai` and sync connects to `https://work.test.molis.ai`. With a fixed port, only one Work process runs at a time. After login you enter the personal space, and choose in the sync settings what to sync.
 
-`syncOrigin` 为空时同步不可用。dev 可选 `http://127.0.0.1:8788` 的本地同步服务，prod 使用平台核准的正式 HTTPS 入口。修改地址后重启生效。
+When `syncOrigin` is empty, sync is not available. In dev you may choose the local sync service at `http://127.0.0.1:8788`, and prod uses the official HTTPS entry approved by the platform. A changed address takes effect after a restart.
 
-### 测试文件的类型盘点
+### Inventory of test file types
 
-`pnpm typecheck:tests` 使用严格noEmit配置检查全部测试及类型依赖，目前因存量问题返回非零；暂不属于必过CI。口径、起点对照和后续分批方案见[D0069阶段记录](reviews/daily-quality/2026-11-08-test-types.md)。
+`pnpm typecheck:tests` checks all tests and their type dependencies with a strict noEmit configuration. It passes cleanly and runs as part of `pnpm t1` and the CI `checks` job (Decision 107 `#52`). For historical background, see the [D0069 stage record](reviews/daily-quality/2026-11-08-test-types.md).

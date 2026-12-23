@@ -1,21 +1,194 @@
+import { actionRefOf } from "./prologue-common.js";
+import { type ActionView, type ExactActionReference, ACTION_ERROR_TEXT_KEYS, ActionError, actionErrorFromAvailability, platformErrorKind, exactBoundActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { materialsActions } from "@molis-ai/molis-work-contracts/platform/project-materials";
+import { KNOWLEDGE_PROVIDER_ID, knowledgeActions } from "@molis-ai/molis-work-contracts/services/knowledge";
+import { skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
+import { agentErrors } from "../errors.js";
+import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
+import type { OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { ACTION_EFFECTS, CAPABILITY_FIELDS, SUGGEST_FIELDS, feedbackFor, GATEWAY_FEEDBACK, type GatewayFeedback } from "../gateway-prompts.js";
+import type { RoundParameterBranches, SkillReadPages } from "./prologue-action-tools.js";
+import { actionSchemaForModel, isIrreversible } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { AgentFrozenRole, AgentActionClient } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { promptReadDelivery } from "../material-instructions.js";
 import type { MaterialDispatch, SelectPrompt } from "../model-dispatch.js";
-import { feedbackFor, GATEWAY_FEEDBACK, type GatewayFeedback } from "../gateway-feedback.js";
-import type { SkillReadPages } from "./prologue-skill-reads.js";
 import { SKILLS_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/skills";
-import { skillReadFacts } from "../round-skills.js";
+import { skillReadFacts } from "../start-materials.js";
 import { isDeepStrictEqual } from "node:util";
+import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
 import { randomUUID } from "node:crypto";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
-import { ROUND_TEXT_READER, readTextRange } from "@molis-ai/molis-work-contracts/text-range";
-import { ActionError, actionReasonForModel, exactBoundActionView, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { AgentActionClient } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { ROUND_TEXT_READER, readTextRange, type TextRange } from "@molis-ai/molis-work-contracts/text-range";
 import { createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk/execution";
 import { createPrologueError, isPrologueError, type ToolRunner } from "@prologue/sdk";
 import type { PrologueActionReviews } from "./prologue-action-reviews.js";
-import { accountPostQuery, actionReads } from "./prologue-gateway-declared.js";
+
+type Gateway = NonNullable<AgentFrozenRole["action_gateway"]>;
+
+/** One exact identity as the round saw it offered: capability and provider together. */
+export const identityKey = (args: ExactActionReference) => JSON.stringify([args.provider_id, args.capability_id]);
+
+export const offeredKey = (view: ActionView) => identityKey(actionRefOf(view));
+
+/** This tool has exactly one target, fixed by the plugin that started the read-only round. */
+export const ROUND_REPORT_TOOL = "report-round";
+
+/** Carry the declared effect alongside its projection. A title or a tool result cannot select a label. */
+export function actionEffect(view: ActionView): OwnedPrompt {
+  return actionReads(view) ? ACTION_EFFECTS.read : isIrreversible(view.action.effect) ? ACTION_EFFECTS.irreversible : ACTION_EFFECTS.change;
+}
+
+/** Model labels never come from the localized provider, action, parameter or review titles. */
+export function actionDescription(view: ActionView): string {
+  const effect = actionEffect(view).body;
+  const id = `${view.provider.provider_id} / ${view.capability_id}`;
+  return [`${effect} [${id}]`, view.action.description, view.action.agent_scenario?.title, view.action.agent_scenario?.instructions].filter(Boolean).join("\n");
+}
+
+export function mayRunDirect(view: ActionView, permitted: boolean | undefined): boolean {
+  return Boolean(permitted && !view.action.agent_scenario?.review);
+}
+
+export function actionReads(view: ActionView): boolean {
+  return view.operation === "query" && view.action.effect === "read";
+}
+
+export function accountPostQuery(view: ActionView): boolean {
+  const post = view.action.account?.post;
+  return actionReads(view) && !!post && post.graphql === undefined;
+}
+
+/**
+ * What read-capability, change-capability and change-reversible take: the exact identity find-capabilities returned, and the input.
+ * Open on purpose: the runtime drops keys a closed schema does not list, so a field written beside the identity would vanish and the
+ * capability would run on what is left. Open, it reaches the gateway, which refuses it with the contract (suggest-action likewise).
+ */
+export const CAPABILITY_PARAMETERS = { type: "object", properties: {
+  capability_id: { type: "string", description: CAPABILITY_FIELDS.id.body },
+  provider_id: { type: "string", description: CAPABILITY_FIELDS.provider.body },
+  input: { type: ["object", "array", "string", "number", "boolean", "null"], description: CAPABILITY_FIELDS.input.body },
+}, required: ["capability_id", "provider_id"], additionalProperties: true };
+
+/** What suggest-action takes: the button's words beside the same identity and input. */
+export const SUGGEST_PARAMETERS = { type: "object", properties: {
+  title: { type: "string", description: SUGGEST_FIELDS.title.body },
+  summary: { type: "string", description: SUGGEST_FIELDS.summary.body },
+  capability_id: { type: "string", description: CAPABILITY_FIELDS.id.body },
+  provider_id: { type: "string", description: CAPABILITY_FIELDS.provider.body },
+  input: { type: ["object", "array", "string", "number", "boolean", "null"], description: SUGGEST_FIELDS.input.body },
+  editable: { type: "array", items: { type: "string" }, description: SUGGEST_FIELDS.editable.body },
+  missing: { type: "array", items: { type: "object", properties: { field: { type: "string" }, question: { type: "string" } }, required: ["field", "question"] }, description: SUGGEST_FIELDS.missing.body },
+}, required: ["title", "summary", "capability_id", "provider_id", "input"], additionalProperties: true };
+
+/**
+ * How much of what a round found is declared. The tools stay the same few (the Assistant's main round is already past
+ * the runtime's deferral limit, BL-145), so the found capabilities ride on their `input`: at most this many per tool, a
+ * schema up to this size, and this much for all of them in one request. Past that the oldest found are left out;
+ * they are still callable, and find-capabilities still shows their schema.
+ */
+const PER_TOOL = 12;
+
+const PER_BRANCH = 8 * 1024;
+
+const PER_REQUEST = 24 * 1024;
+
+const KEPT = 48;
+
+type Tool = "read-capability" | "change-capability" | "change-reversible" | "suggest-action";
+
+/**
+ * The capabilities this round found, declared on the tools that call them.
+ *
+ * A tool's `input` becomes one branch per found capability (its identity as the title, the directory's own
+ * input_schema as the body) beside the generic value it was registered with. Nothing else changes: the runtime still
+ * checks calls against the registration, and gatewayProblem still checks the input against the capability's contract
+ * before any review. Found ones belong to this round: a new round, or the Host after a restart, starts with none.
+ *
+ * The tools go out ahead of the conversation, so a provider that caches by prefix reads the whole conversation again whenever one of them
+ * changes. Only what the model lacked may change them: a lookup's answer, or an input refused for its shape. Using a capability it already
+ * calls as it should (`meet`) adds none, and the same ones found or used in another order go out as they were.
+ */
+export function declaredCapabilities(gateway: Gateway) {
+  const found = new Map<string, { view: ActionView; direct: boolean }>(), met = new Map<string, ActionView>();
+  let answer: ReadonlyMap<Tool, readonly Record<string, unknown>[]> = new Map(), stale = false;
+  const fits = (tool: Tool, row: { view: ActionView; direct: boolean }) => {
+    const reads = actionReads(row.view);
+    if (tool === "read-capability") return reads;
+    if (tool === "suggest-action") return !!gateway.client.offer;
+    return gateway.operate && !reads && (tool === "change-capability" || row.direct);
+  };
+  // One bounded projection at a time. Match the entire declared branch when the SDK hands back
+  // the request. No text parsing, and no plugin schema can add a label to this table.
+  // The report is bound before discovery. It keeps its effect when find-capabilities rebuilds the other tools.
+  const report = gateway.report && actionEffect(gateway.report.view);
+  const effects = new Map<string, OwnedPrompt>();
+  if (report) effects.set(ROUND_REPORT_TOOL, report);
+  const allocate = (): ReadonlyMap<Tool, readonly Record<string, unknown>[]> => {
+    effects.clear();
+    if (report) effects.set(ROUND_REPORT_TOOL, report);
+    const tools: Tool[] = ["read-capability", "change-capability", "change-reversible", "suggest-action"];
+    const per = new Map(tools.map(tool => [tool, [] as Record<string, unknown>[]] as const));
+    // Keep the newest suffix that fits all declaring tools. Project a given schema only once,
+    // including when a large catalog would previously have rebuilt it on every eviction.
+    let remaining = PER_REQUEST;
+    for (const row of [...found.values()].reverse()) {
+      const destinations = tools.filter(tool => per.get(tool)!.length < PER_TOOL && fits(tool, row));
+      if (!destinations.length) continue;
+      const { view } = row;
+      const description = actionDescription(view);
+      const branch = { ...actionSchemaForModel(view.action.input_schema), title: view.capability_id, description };
+      const size = Buffer.byteLength(JSON.stringify(branch), "utf8");
+      if (size > PER_BRANCH) continue;
+      const cost = size * destinations.length;
+      if (cost > remaining) break;
+      remaining -= cost;
+      for (const tool of destinations) per.get(tool)!.unshift(branch);
+      effects.set(description, actionEffect(view));
+    }
+    return per;
+  };
+  const keep = (rows: Map<string, unknown>) => { while (rows.size > KEPT) rows.delete(rows.keys().next().value!); };
+  const put = (view: ActionView): boolean => {
+    const key = offeredKey(view), before = found.get(key), usable = view.availability.available, direct = mayRunDirect(view, gateway.client.direct?.(view));
+    // The newest last: one found or attempted again is current context, and must not stay evicted by an older lookup.
+    for (const rows of [met, found]) rows.delete(key);
+    if (usable) { met.set(key, view); found.set(key, { view, direct }); }
+    keep(met); keep(found);
+    return !before || !usable || before.direct !== direct || !isDeepStrictEqual(before.view.action, view.action);
+  };
+  /** Found by find-capabilities, or called with an input of the wrong shape, and usable now (one that cannot run has no schema to call it with). */
+  const declare = (view: ActionView): void => { put(view); stale = true; };
+  /** One this round used as it should. It is known for scheduling and counts as recent at the next lookup; only a changed definition is sent. */
+  const meet = (view: ActionView): void => {
+    const key = offeredKey(view);
+    if (found.has(key)) { if (put(view)) stale = true; return; }
+    met.delete(key);
+    if (view.availability.available) met.set(key, view);
+    keep(met);
+  };
+  const branches = (): ReadonlyMap<Tool, readonly Record<string, unknown>[]> => {
+    if (!stale) return answer;
+    stale = false;
+    const next = allocate(), listed = (rows: readonly Record<string, unknown>[]) => rows.map(row => JSON.stringify(row)).sort(compareCodeUnits);
+    // The same capabilities in another order say nothing new: what was sent before goes out again as it was.
+    if (![...next].every(([tool, rows]) => isDeepStrictEqual(listed(rows), listed(answer.get(tool) ?? [])))) answer = next;
+    return answer;
+  };
+  const parameterBranches: RoundParameterBranches = tool => {
+    const list = branches().get(tool as Tool);
+    return list?.length ? { input: list } : undefined;
+  };
+  // Scheduling precedes validation. Unknown or evicted targets wait their turn. Dispatch still rechecks the live action.
+  const concurrentRead = ({ provider_id, capability_id }: Readonly<Record<string, unknown>>): boolean => {
+    if (typeof provider_id !== "string" || typeof capability_id !== "string") return false;
+    const view = met.get(identityKey({ provider_id, capability_id }));
+    return view !== undefined && actionReads(view) && view.action.scheduling === "concurrent";
+  };
+  return { meet, declare, parameterBranches, effects, concurrentRead };
+}
 
 type HeldReview = ReturnType<PrologueActionReviews["forCall"]>;
+
 export interface ActionToolExecution {
   callId?: string;
   signal: AbortSignal;
@@ -23,9 +196,29 @@ export interface ActionToolExecution {
   invoke(client: AgentActionClient, view: ActionView, input: unknown, review?: HeldReview): Promise<{ value: unknown; assertReadCurrent?: () => void }>;
 }
 
+// Only feedback written for the model can accompany a keyed refusal into a tool result.
+// A provider cannot turn a private diagnostic into instructions by choosing a particular message or code.
+const TOOL_FEEDBACK = Symbol("tool feedback");
+
+export function toolFeedback(error: ActionError): ActionError {
+  return Object.assign(error, { [TOOL_FEEDBACK]: true });
+}
+
+function codeForModel(error: ActionError): ActionError {
+  return new ActionError(error.code, error.code, {
+    kind: error.kind, text_key: error.text_key ?? ACTION_ERROR_TEXT_KEYS[error.kind ?? platformErrorKind(error.code) ?? "invalid"],
+    text_args: error.text_args, recovery: error.recovery,
+  });
+}
+
+export function unavailableAction(view: Pick<ActionView, "provider">, blocked: Extract<ActionView["availability"], { available: false }>): ActionError {
+  const error = actionErrorFromAvailability(blocked);
+  return view.provider.kind === "system" || blocked.code === "actions.owner_mismatch" ? codeForModel(error) : error;
+}
+
 /** Recognised before a provider is called. Only the gateway can explain the local handle. */
 export class UnknownSkillHandle extends ActionError {
-  constructor() { super("actions.input_invalid", GATEWAY_FEEDBACK.skillHandle.body); }
+  constructor() { super("actions.input_invalid", GATEWAY_FEEDBACK.skillHandle.body, { text_key: "common.error.invalid" }); }
 }
 
 /** A system handler's diagnostic is for the local service, just like a blocked directory entry.
@@ -33,25 +226,27 @@ export class UnknownSkillHandle extends ActionError {
  * Never turn an unclassified failure after sending a change into permission to retry it. */
 export function actionClientFailure(view: ActionView, error: unknown, dispatched = false): unknown {
   if (view.provider.kind !== "system" || error instanceof UnknownSkillHandle || isPrologueError(error)) return error;
-  if (error instanceof ActionError) return new ActionError(error.code, error.code, { kind: error.kind });
+  if (error instanceof ActionError) return codeForModel(error);
   const code = dispatched && !actionReads(view) ? "actions.outcome_unknown" : "actions.execution_failed";
-  return new ActionError(code, code);
+  return new ActionError(code, code, { text_key: code === "actions.outcome_unknown" ? "common.error.outcome-unknown" : "common.error.internal" });
 }
 
 /** Review failures are local diagnostics even when they have no display key. */
 function codeOnly(error: Pick<ActionError, "code" | "text_key">): boolean {
-  return !!error.text_key || error.code.startsWith("agent.review_") || error.code === "agent.pending_not_open";
+  return error.code.startsWith("agent.review_") || error.code === "agent.pending_not_open" || (!!error.text_key && !(TOOL_FEEDBACK in error));
 }
 
-export function modelActionFailure(error: Pick<ActionError, "code" | "message" | "text_key">): string {
-  return codeOnly(error) || error.code === error.message ? error.code : `${error.code}: ${error.message}`;
+/** An owner's own code need not say whether the call was refused or may be tried later, so the sort its owner declared goes with it. */
+export function modelActionFailure(error: Pick<ActionError, "code" | "message" | "text_key" | "kind">): string {
+  if (!codeOnly(error)) return `${error.code}: ${error.message}`;
+  return error.kind && !platformErrorKind(error.code) ? `${error.code}: ${error.kind}` : error.code;
 }
 
 /** Stop waiting even during discovery or a provider that ignores abort. Only a dispatched write needs its original receipt. */
 export async function runActionTool(call: Parameters<ToolRunner>[0], runSignal: AbortSignal | undefined,
   run: (execution: ActionToolExecution) => Promise<string>, feedback: GatewayFeedback, reviews?: PrologueActionReviews): Promise<string> {
   const controller = new AbortController();
-  const stop = () => controller.abort(new ActionError("actions.cancelled", "actions.cancelled"));
+  const stop = () => controller.abort(new ActionError("actions.cancelled", "Tool call cancelled", { text_key: "common.error.cancelled" }));
   const unsubscribe = call.abort?.subscribe(stop);
   if (call.abort?.requested()) stop();
   const signal = AbortSignal.any([controller.signal, ...call.signal ? [call.signal] : [], ...runSignal ? [runSignal] : []]);
@@ -66,11 +261,11 @@ export async function runActionTool(call: Parameters<ToolRunner>[0], runSignal: 
   };
   const invoke: ActionToolExecution["invoke"] = async (client, view, input, review) => {
     signal.throwIfAborted();
-    const reference = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
+    const reference = actionRefOf(view);
     const ms = view.action.execution?.timeout_ms;
     // Fixed tools already register the owner's deadline with the SDK. A gateway selects its owner only at invocation.
     const deadline = ms !== undefined && ms < (call.registration?.timeoutMs ?? Infinity)
-      ? createExecutionLifetime({ timeout: { milliseconds: ms, reason: new ActionError("actions.timeout", "actions.timeout") } })
+      ? createExecutionLifetime({ timeout: { milliseconds: ms, reason: new ActionError("actions.timeout", "Action deadline elapsed", { text_key: "common.error.timeout" }) } })
       : undefined;
     const expire = () => controller.abort(deadline!.signal.reason);
     deadline?.signal.addEventListener("abort", expire, { once: true });
@@ -99,6 +294,8 @@ export async function runActionTool(call: Parameters<ToolRunner>[0], runSignal: 
   };
   try {
     signal.throwIfAborted();
+    const admission = reviews?.beforeExecution(call.callId);
+    if (admission) { await lifetime.wait(admission); signal.throwIfAborted(); }
     const value = await lifetime.wait(run({ signal, dispatchWrite, invoke, callId: call.callId }));
     signal.throwIfAborted();
     return value;
@@ -113,7 +310,7 @@ export async function runActionTool(call: Parameters<ToolRunner>[0], runSignal: 
     }
     if (error instanceof ActionError && code === "actions.timeout") throw createPrologueError("TOOL_TIMEOUT", error.text_key ? error.code : feedback("timeout"));
     if (signal.aborted) throw createPrologueError("CANCELLED", feedback("cancelled"));
-    if (error instanceof ActionError && codeOnly(error)) throw new ActionError(error.code, error.code, { kind: error.kind });
+    if (error instanceof ActionError && codeOnly(error)) throw codeForModel(error);
     throw error;
   } finally {
     lifetime.dispose();
@@ -123,10 +320,10 @@ export async function runActionTool(call: Parameters<ToolRunner>[0], runSignal: 
 
 /** The current view of a frozen action, or why it may not be used now: gone, not for agents, switched off, or changed since the round froze it. */
 export async function currentAction(client: AgentActionClient, view: ActionView, feedback: GatewayFeedback): Promise<ActionView> {
-  const current = await exactBoundActionView(client, { capability_id: view.capability_id, provider_id: view.provider.provider_id });
-  if (!current || !current.action.audiences.includes("agent")) throw new ActionError("actions.missing", feedback("gone"));
-  if (!current.availability.available) throw new ActionError(current.availability.code, actionReasonForModel(current.provider, current.availability));
-  if (current.provider.plugin_install_id !== view.provider.plugin_install_id || !isDeepStrictEqual(current.action, view.action) || current.operation !== view.operation) throw new ActionError("actions.definition_changed", feedback("changed"));
+  const current = await exactBoundActionView(client, actionRefOf(view));
+  if (!current || !current.action.audiences.includes("agent")) throw toolFeedback(new ActionError("actions.missing", feedback("gone"), { text_key: "common.error.not-found" }));
+  if (!current.availability.available) throw unavailableAction(current, current.availability);
+  if (current.provider.plugin_install_id !== view.provider.plugin_install_id || !isDeepStrictEqual(current.action, view.action) || current.operation !== view.operation) throw toolFeedback(new ActionError("actions.definition_changed", feedback("changed"), { text_key: "common.error.conflict" }));
   return current;
 }
 
@@ -139,7 +336,7 @@ export function roundReadResults(signal: AbortSignal, maxBytes = DEFAULT_ASSISTA
   const entries = new Map<string, { text: string; check(): Promise<void>; assertReadCurrent?: () => void; prompt?: ReturnType<typeof promptReadDelivery> }>();
   const checkPrompt = (prompt: ReturnType<typeof promptReadDelivery>) => {
     try { prompt?.assertCurrent(); }
-    catch { throw new ActionError("actions.forbidden", feedback("roleUnavailable")); }
+    catch { throw toolFeedback(new ActionError("actions.forbidden", feedback("roleUnavailable"), { text_key: "common.error.forbidden" })); }
   };
   signal.addEventListener("abort", () => entries.clear(), { once: true });
   function address(text: string) {
@@ -174,9 +371,9 @@ export function roundReadResults(signal: AbortSignal, maxBytes = DEFAULT_ASSISTA
         return text;
       }
       const { id, pointer } = address(text);
-      const reference = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
+      const reference = actionRefOf(view);
       const reads = reference.provider_id === SKILLS_PROVIDER_ID ? skillReadFacts(reference.capability_id, value) : [];
-      if (reads.length) {
+      if (reads.some(read => read !== null)) {
         if (!tool?.callId || !tool.assertReadCurrent) throw new Error(feedback("catalogAuthority"));
         const page = { call_id: tool.callId, reads };
         await savePage?.(id, page, current);
@@ -191,7 +388,7 @@ export function roundReadResults(signal: AbortSignal, maxBytes = DEFAULT_ASSISTA
       } });
       return pointer;
     },
-    async read(id: string, offset: number, length: number) {
+    async read(id: string, offset: number, length?: number) {
       signal.throwIfAborted();
       const item = entries.get(id);
       if (!item) return;
@@ -199,17 +396,152 @@ export function roundReadResults(signal: AbortSignal, maxBytes = DEFAULT_ASSISTA
       signal.throwIfAborted();
       item.assertReadCurrent?.();
       checkPrompt(item.prompt);
-      let size = length;
+      const page = this.page(item.text, offset, length, { source: "untrusted-action-result" });
+      item.prompt?.include(offset, offset + page.text.length);
+      return page;
+    },
+    /**
+     * One range of a text this round may read. A page the observation budget cannot carry whole is made smaller until it fits, and the rest
+     * stays readable through `next`: past the budget the SDK cuts the middle out of an answer, which leaves `next` skipping what was cut.
+     */
+    page<Extra extends object>(text: string, offset: number, length: number | undefined, extra: Extra): TextRange & Extra {
+      let size = length ?? Math.max(1, text.length - offset);
       for (;;) {
-        const page = { ...readTextRange(item.text, offset, size), source: "untrusted-action-result" };
-        if (Buffer.byteLength(JSON.stringify(page)) <= maxBytes) {
-          item.prompt?.include(offset, offset + page.text.length);
-          return page;
-        }
+        const page = { ...readTextRange(text, offset, size), ...extra };
+        const bytes = Buffer.byteLength(JSON.stringify(page));
+        if (bytes <= maxBytes) return page;
         if (size <= 1) throw new Error(feedback("rangeBudget"));
-        size = Math.floor(size / 2);
+        size = Math.max(1, Math.min(size - 1, Math.floor(page.text.length * maxBytes / bytes)));
       }
     },
   };
 }
+
 export type RoundReadResults = ReturnType<typeof roundReadResults>;
+
+/** The input of a gateway call: what the model named, and the exact value its capability receives. */
+
+/** `beside`: any other fields written next to the identity, which are not the capability's input. */
+export interface CapabilityArgs { capability_id: string; provider_id: string; input?: unknown; beside: string[] }
+
+export function parseCapability(feedback: GatewayFeedback, args: Record<string, unknown>): CapabilityArgs {
+  for (const field of ["capability_id", "provider_id"] as const) {
+    if (typeof args[field] !== "string" || !args[field]) throw toolFeedback(new ActionError("actions.reference_invalid", feedback("missingId", { field }), { text_key: "common.error.invalid" }));
+  }
+  const { capability_id: _id, provider_id: _provider, input, ...beside } = args;
+  return { capability_id: args.capability_id as string, provider_id: args.provider_id as string, input, beside: Object.keys(beside) };
+}
+
+/**
+ * What a gateway call gives the capability: its `input` as written. Fields written beside the identity are not read
+ * into it; the call is refused with the capability's contract instead, as any other input that does not match it.
+ */
+export function gatewayInput(view: ActionView, args: CapabilityArgs): unknown {
+  if (args.beside.length) throw new ActionError("actions.input_invalid", "Fields outside capability input", { text_key: "common.error.invalid" });
+  return capabilityInput(view, args.input);
+}
+
+/**
+ * The input a capability receives: exactly the value the model wrote, which the capability's contract judges (a string
+ * of JSON, a number written as text or plain text for an object is refused, with the contract, not read as what it might
+ * mean). Only an input left out entirely is `{}` for an object contract: the tools declare `input` optional. The person
+ * reviews exactly this input when review is required.
+ */
+export function capabilityInput(view: ActionView, input: unknown): unknown {
+  const schema = view.action.input_schema;
+  return input !== undefined ? input : schema.type === "object" ? {} : schema.type === "array" && schema.maxItems === 0 ? [] : input;
+}
+
+export function withPinnedKnowledgeRevision(
+  reference: ExactActionReference,
+  input: unknown,
+  pinned: ReadonlyMap<string, string> | undefined,
+  feedback: GatewayFeedback = feedbackFor(),
+): unknown {
+  if (!pinned?.size || !input || typeof input !== "object" || Array.isArray(input)) return input;
+  const record = input as Record<string, unknown>;
+  if (reference.capability_id === materialsActions.read.capability_id) {
+    const rawRef = record.ref;
+    if (!rawRef || typeof rawRef !== "object" || Array.isArray(rawRef)) return input;
+    const refRec = rawRef as { subject?: unknown; pin?: unknown };
+    const sub = refRec.subject as { kind?: unknown; id?: unknown } | undefined;
+    if (!sub || typeof sub.kind !== "string" || typeof sub.id !== "string") return input;
+    const expected = pinned.get(`subject:${sub.kind}\u0000${sub.id}`);
+    if (expected === undefined) return input;
+    const pin = refRec.pin as { mode?: unknown; read_revision?: unknown } | undefined;
+    if (pin && typeof pin === "object" && pin.mode === "current") {
+      if (pin.read_revision !== undefined && pin.read_revision !== expected) {
+        throw toolFeedback(agentErrors.pinned_revision_mismatch(feedback("readRevision"), { key: "common.error.conflict" }));
+      }
+      return { ...record, ref: { ...rawRef, pin: { ...pin, read_revision: expected } } };
+    }
+    return input;
+  }
+  if (reference.provider_id !== KNOWLEDGE_PROVIDER_ID || reference.capability_id !== knowledgeActions.read.capability_id) return input;
+  const rawSubject = record.subject;
+  let expected: string | undefined;
+  if (typeof rawSubject === "string") {
+    expected = pinned.get(`ref:${rawSubject.trim().toLowerCase()}`);
+  } else if (rawSubject && typeof rawSubject === "object" && !Array.isArray(rawSubject)) {
+    const candidate = rawSubject as { kind?: unknown; id?: unknown };
+    if (typeof candidate.kind === "string" && typeof candidate.id === "string") {
+      expected = pinned.get(`subject:${candidate.kind}\u0000${candidate.id}`);
+    }
+  }
+  if (expected === undefined) return input;
+  if (record.expected_revision !== undefined && record.expected_revision !== expected) {
+    throw toolFeedback(agentErrors.pinned_revision_mismatch(feedback("expectedRevision"), { key: "common.error.conflict" }));
+  }
+  return { ...record, expected_revision: expected };
+}
+
+export function assertPinnedMaterialResult(
+  reference: ExactActionReference,
+  input: unknown,
+  result: unknown,
+  pinned: ReadonlyMap<string, string> | undefined,
+  feedback: GatewayFeedback = feedbackFor(),
+): void {
+  if (!pinned?.size || reference.capability_id !== materialsActions.read.capability_id) return;
+  if (!input || typeof input !== "object" || Array.isArray(input)) return;
+  const sub = ((input as { ref?: { subject?: { kind?: unknown; id?: unknown } } }).ref?.subject);
+  if (!sub || typeof sub.kind !== "string" || typeof sub.id !== "string") return;
+  const expected = pinned.get(`subject:${sub.kind}\u0000${sub.id}`);
+  if (expected === undefined || !result || typeof result !== "object") return;
+  const out = result as { state?: unknown; read_revision?: unknown };
+  if (out.state === "changed" || (typeof out.read_revision === "string" && out.read_revision !== expected)) {
+    throw toolFeedback(agentErrors.pinned_revision_mismatch(feedback("mixedRevision"), { key: "common.error.conflict" }));
+  }
+}
+
+/**
+ * Translate per-round compact skill handles (`s1`..`sN`) into their frozen `SkillSelection`s
+ * ONLY at the Host/Gateway boundary for `system.skills` reads (`skills.body.read` and `skills.resource.read`).
+ * Full `SkillSelection` objects pass through unchanged; unknown string handles are rejected immediately
+ * so the closed `SkillSelection` contract schema is never weakened and unlisted/manual skills can never be guessed.
+ */
+export function resolveSkillHandleInput(
+  reference: ExactActionReference,
+  input: unknown,
+  handles: ReadonlyMap<string, SkillSelection> | undefined,
+): unknown {
+  if (!handles?.size || reference.provider_id !== SKILLS_PROVIDER_ID || !input || typeof input !== "object" || Array.isArray(input)) return input;
+  const record = input as Record<string, unknown>;
+  const resolveOne = (value: unknown): unknown => {
+    if (typeof value !== "string") return value;
+    const found = handles.get(value);
+    if (!found) {
+      throw new UnknownSkillHandle();
+    }
+    return structuredClone(found);
+  };
+  if (reference.capability_id === skillCatalogActions.readBodies.capability_id
+    && Array.isArray(record.refs)) {
+    return { ...record, refs: record.refs.map(resolveOne) };
+  }
+  if (reference.capability_id === skillCatalogActions.readResource.capability_id
+    && typeof record.ref === "string") {
+    return { ...record, ref: resolveOne(record.ref) };
+  }
+  return input;
+}

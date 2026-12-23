@@ -6,6 +6,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import { openAssetBlobStore } from "@molis-ai/molis-work-storage";
 import { openTestHome } from "./fixtures/test-home.js";
 
 async function until(condition: () => boolean, message: string): Promise<void> {
@@ -53,7 +54,9 @@ setTimeout(()=>process.exit(2),15000).unref();
         const pid = Number(readFileSync(started, "utf8"));
         controller.abort(); await cancelled;
         await until(() => { try { process.kill(pid, 0); return false; } catch (error) { return (error as NodeJS.ErrnoException).code === "ESRCH"; } }, "cancellation reaches and stops the extraction process");
-        assert.deepEqual((await home.web.get<{ versions: unknown[] }>(prefix + "/versions")).versions, [], "cancelled extraction registers no artifact version; retained content-addressed originals are not claimed absent");
+        assert.deepEqual((await home.web.get<{ versions: unknown[] }>(prefix + "/versions")).versions, [], "cancelled extraction registers no artifact version");
+        // Batch 111-3b: neither the body nor an original over 6 MB is kept as an asset for a version that was never registered.
+        assert.deepEqual(openAssetBlobStore(home.home).bytesByOwner(), [], "a cancelled import leaves no assets");
       } finally { controller.abort(); await writeFile(release, "finish"); }
       const parse = (text: string) => streamed ? JSON.parse(text.trim().split("\n").at(-1)!).result : JSON.parse(text);
       const first = await post();
@@ -65,5 +68,7 @@ setTimeout(()=>process.exit(2),15000).unref();
       const reused = parse(again.text);
       assert.equal(reused.artifact_id, saved.artifact_id); assert.equal(reused.version, 1); assert.equal(reused.reused, true);
       assert.equal((await home.web.get<{ versions: unknown[] }>(prefix + "/versions")).versions.length, 1);
+      // The saved version's body, and for the raw upload its original, are the only assets; importing it again kept nothing more.
+      assert.deepEqual(openAssetBlobStore(home.home).bytesByOwner().map(row => row.owner), ["system.artifacts"]);
     });
 }

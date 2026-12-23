@@ -8,7 +8,10 @@ import { join } from "node:path";
 import type { TestContext } from "node:test";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { createSingleHomeTestWebServer } from "./local-web-core.js";
-import { LOCALE_COOKIE, MolisWorkLocalHost, ModelProviderStore, recordProjectEnabledConsentAtHome, withConnectorConnections, ensureSystemAgentService, workspaceRefFor } from "@molis-ai/molis-work-app-local-host";
+import {
+  ensureSystemAgentService, LOCALE_COOKIE, ModelProviderStore, MolisWorkLocalHost, recordProjectEnabledConsentAtHome, workspaceRefFor,
+} from "@molis-ai/molis-work-app-local-host";
+import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { LocalSqliteStorage, createFileSecretStore, runWithMolisWorkHome, resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import type { AgentRunRef, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { cogniaModelResponse } from "./cognia-model-response.js";
@@ -30,6 +33,8 @@ export async function codingProductHost(t: TestContext, respond: (request: Codin
    * so `respond` and `requests` see only the rounds' own calls. Off for tests that script the extraction themselves.
    */
   memoryExtractAside?: boolean;
+  /** Where the sessions of other tools are, and the tools themselves. */
+  sessions?: NonNullable<ConstructorParameters<typeof MolisWorkLocalHost>[0]>["sessions"];
 } = {}) {
   const home = await realpath(await mkdtemp(join(tmpdir(), "coding-product-"))), directory = join(home, "work");
   const previousBackend = process.env.MOLIS_WORK_SECRET_BACKEND; process.env.MOLIS_WORK_SECRET_BACKEND = "file";
@@ -80,11 +85,13 @@ export async function codingProductHost(t: TestContext, respond: (request: Codin
   }); } finally { database.close(); }
   const open = async () => {
   const host: MolisWorkLocalHost = new MolisWorkLocalHost({ homeDirectory: home,
-    ...(options.pluginFixtures ? { pluginFixtures: options.pluginFixtures } : {}),
+    ...(options.pluginFixtures ? { pluginFixtures: options.pluginFixtures } : {}), ...(options.sessions ? { sessions: options.sessions } : {}),
     workspacesFor: projectId => withCatalog({ homeDirectory: home }, catalog => catalog.listWorkspaceDirectory(projectId)),
     workspaceFor: projectId => withCatalog({ homeDirectory: home }, catalog => workspaceRefFor(catalog, projectId)),
     directoriesFor: projectId => withCatalog({ homeDirectory: home }, catalog => catalog.projectDirectories(projectId)),
   }), controlToken = randomUUID();
+  // Asked about every command, as the cases here count: a project is an efficient workspace until its person says otherwise (115-2).
+  for (const row of [project, other]) await host.permissions!.service.setProjectTrustTier({ principal: { kind: "human", entry: "workbench" }, project_id: row.project_id }, row.project_id, "cautious");
   const withCatalog: ReturnType<MolisWorkLocalHost["configurePersonalPlanning"]> = host.configurePersonalPlanning(home, withMolisWorkProjectCatalog);
   const server = createSingleHomeTestWebServer({ homeDirectory: home, localHost: host, controlToken });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
@@ -117,7 +124,7 @@ export async function codingProductHost(t: TestContext, respond: (request: Codin
     off = adapter.observe(ref, view => { if (!["completed", "failed", "cancelled"].includes(view.phase)) return;
       clearTimeout(timer); queueMicrotask(() => off()); resolve(view); });
   });
-  return { home, get origin() { return current.origin; }, get host() { return current.host; }, directory, project, other, workspaceId, call, ended, requests, providerRequests, providerEndpoint: endpoint, close,
+  return { home, get origin() { return current.origin; }, get host() { return current.host; }, get controlToken() { return current.controlToken; }, directory, project, other, workspaceId, call, ended, requests, providerRequests, providerEndpoint: endpoint, close,
     get web() { return new LocalHostHttpClient(current); },
     async restart() { await close(); current = await open(); release = current.release; closing = undefined; },
   };

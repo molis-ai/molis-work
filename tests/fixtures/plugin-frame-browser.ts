@@ -38,16 +38,35 @@ export async function inputDeliveryValues(browser: InputDeliverySource): Promise
 }
 
 /** Serve observation before the unmodified production bridge. Opaque srcdoc targets can attach after their scripts ran. */
-export function observePluginFrames(server: Server): (source: string) => void {
+export function observePluginFrames(server: Server) {
   let source = "";
+  const observers = new Map<string, string>();
   const handlers = server.listeners("request"); server.removeAllListeners("request");
   server.on("request", (request, response) => {
-    if (source && request.method === "GET" && request.url === "/assets/molis-work-plugin-frame.js") {
+    // Wrap only the requested module in this test server. The frame imports the real client at the same address (with `original`),
+    // and the observation sees the exact host passed to that client before it subscribes or reads a draft. A plugin's page code is
+    // its package's `client.mjs` at the keyed address its page names (129-6 ④a); a platform surface's is its bundle.
+    const url = new URL(request.url ?? "/", "http://observed");
+    const plugin = /^(?:\/projects\/[^/]+)?\/plugins\/([^/]+)\/client\.mjs$/u.exec(url.pathname)?.[1]
+      ?? /^\/assets\/molis-work-plugins\/([^/]+)\.js$/u.exec(url.pathname)?.[1];
+    const observer = plugin !== undefined && !url.searchParams.has("original") ? observers.get(decodeURIComponent(plugin)) : undefined;
+    if (observer && request.method === "GET") {
+      url.searchParams.set("original", "");
+      response.writeHead(200, { "content-type": "text/javascript; charset=utf-8", "cache-control": "no-store", "access-control-allow-origin": "null" });
+      response.end(`import mount from ${JSON.stringify(url.pathname + url.search)};
+        export default function (host) { ${observer} }`);
+    } else if (source && request.method === "GET" && request.url === "/assets/molis-work-plugin-frame.js") {
       response.writeHead(200, { "content-type": "text/javascript; charset=utf-8", "cache-control": "no-store" });
       response.end("(()=>{\n" + source + "\n})();\n" + renderPluginFrameClientScript());
     } else for (const handler of handlers) handler.call(server, request, response);
   });
-  return value => { source = value; };
+  return {
+    setFrameInitScript(value: string) { source = value; },
+    observePageClient(plugin: string, body: string, when: "before" | "mounted" = "before") {
+      const script = when === "mounted" ? `const page = mount(host);\n${body}\nreturn page;` : body + "\nreturn mount(host);";
+      observers.set(plugin, script);
+    },
+  };
 }
 
 /** Publish from the peer's live owner. The shell and the mounted plugin perform the actual delivery. */
@@ -254,7 +273,7 @@ export async function pluginFrameBrowser(t: TestContext, browser: Browser, surfa
   }
   /**
    * Wait until the frame's client is connected. While the owner surface is "loading" (on CI up to a second after a reload),
-   * the child holds only its server-rendered document, which can still be hidden, and no plugin listeners; the owner is
+   * the child may still be drawing its page or attaching listeners. The owner is
    * inert, so real input cannot reach it. A DOM read then measures 0, and a click dispatched with `evaluate` is silently
    * dropped, which puts every later toggle out of step. As the owner's own click waits (#150), the selection the frame was
    * opened with is delivered only when the mount settles.

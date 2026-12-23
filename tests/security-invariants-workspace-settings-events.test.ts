@@ -1,7 +1,7 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { captureHostLog, DEMO_PROJECT_ID, ensureProjectPlugins, handleProjectPluginHttp, LocalProjectDatabase, MolisWorkLocalHost, openProjectVersionStores, projectPluginPlatform, recordProjectEnabledConsentAtHome, releaseProjectPlugins, seedDemoBoard,
-  type HostLogEntry, type ProjectPluginHttpPorts } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, ensureProjectPlugins, handleProjectPluginHttp, LocalProjectDatabase, MolisWorkLocalHost, openProjectVersionStores, projectPluginPlatform, recordProjectEnabledConsentAtHome, releaseProjectPlugins, seedDemoBoard, type ProjectPluginHttpPorts } from "@molis-ai/molis-work-app-local-host";
+import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-host-base";
 import { PluginHostEvents } from "@molis-ai/molis-work-plugin-runtime";
 import type { ProjectDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
 import assert from "node:assert/strict";
@@ -156,11 +156,11 @@ test("RAC-462 BL-521 S-54 a refused or unchanged settings change sends no worksp
 
   const before = f.heard.length;
   const MEMBER = "catalog.context.workspace_membership_not_found";
-  const refusals: Array<[string, Response, number, string | undefined]> = [
-    ["another project's folder is not made the default directory", await f.change(f.first, "set_default", { workspace_id: "workspace-of-another-project" }), 400, MEMBER],
-    ["a folder the project never linked is not removed", await f.change(f.first, "remove", { workspace_id: "workspace-unknown" }), 400, MEMBER],
+  const refusals: Array<[string, Response, number, string]> = [
+    ["another project's folder is not made the default directory", await f.change(f.first, "set_default", { workspace_id: "workspace-of-another-project" }), 404, MEMBER],
+    ["a folder the project never linked is not removed", await f.change(f.first, "remove", { workspace_id: "workspace-unknown" }), 404, MEMBER],
     ["a folder that is still where it was is not repaired", await f.change(f.first, "repair", { workspace_id: workspace.workspace_id, workspace_path: f.folders[2] }), 400, "actions.input_invalid"],
-    ["a change the settings page does not know is refused", await f.call(f.first, "/api/project-settings/directories", "POST", { change: "link", input: {} }), 400, undefined],
+    ["a change the settings page does not know is refused", await f.call(f.first, "/api/project-settings/directories", "POST", { change: "link", input: {} }), 400, "actions.input_invalid"],
   ];
   for (const [why, response, status, code] of refusals) {
     const body = await response.json() as { code?: string };
@@ -172,12 +172,12 @@ test("RAC-462 BL-521 S-54 a refused or unchanged settings change sends no worksp
   assert.equal((await f.change(f.first, "remove", { workspace_id: workspace.workspace_id })).status, 200);
   assert.equal(f.settings().length, 2);
   const again = await f.change(f.first, "remove", { workspace_id: workspace.workspace_id });
-  assert.deepEqual([again.status, (await again.json() as { code?: string }).code], [400, MEMBER], "removed once, it is not removed again");
+  assert.deepEqual([again.status, (await again.json() as { code?: string }).code], [404, MEMBER], "removed once, it is not removed again");
   const other = await f.change(f.second, "add", { workspace_path: f.folders[1] });
   const foreign = (await other.json() as ProjectDirectories).directories.find(item => !item.default)!;
   const settled = f.settings().length;
   const never = await f.change(f.first, "remove", { workspace_id: foreign.workspace_id });
-  assert.deepEqual([never.status, (await never.json() as { code?: string }).code], [400, MEMBER], "another project's folder is not unlinked by this project");
+  assert.deepEqual([never.status, (await never.json() as { code?: string }).code], [404, MEMBER], "another project's folder is not unlinked by this project");
   assert.equal((await f.directories(f.second)).directories.some(item => item.workspace_id === foreign.workspace_id), true, "and stays the other project's");
   assert.equal(f.settings().length, settled, "a folder this project never linked is not announced");
 });
@@ -287,14 +287,14 @@ async function openingRouteFixture(t: TestContext, output: () => unknown,
     } finally { store.close(); await rm(directory, { recursive: true, force: true }); }
   });
   const state = await ensureProjectPlugins(ports);
-  const SCHEDULE = "4bf2ba62-9fbf-4992-afb8-a439d8224336";
-  const platform = projectPluginPlatform(state, SCHEDULE);
+  const DATASET = builtinPluginUuid("dataset");
+  const platform = projectPluginPlatform(state, DATASET);
   assert.ok(platform);
   assert.equal(projectPluginPlatform(state, GIT)?.supervisor.state(GIT)?.status, "running");
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address(); assert.ok(address && typeof address === "object");
-  // Schedule's own per-partition platform handles its ordinary list read, which needs none of the folder ports under test.
-  const request = () => fetch(`http://127.0.0.1:${address.port}/api/plugins/${SCHEDULE}/list`);
+  // Dataset's own per-partition platform handles its ordinary list read, which needs none of the folder ports under test.
+  const request = () => fetch(`http://127.0.0.1:${address.port}/api/plugins/${DATASET}/datasets`);
   const opened = () => heard.filter(item => item.host === platform.hostEvents && item.cause === "project-opened")
     .map(({ workspace_id, cause, queued }) => ({ workspace_id, cause, queued }));
   return { platform, ports, request, opened, heard, finished: () => finished };

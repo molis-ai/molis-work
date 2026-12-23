@@ -1,5 +1,6 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import vm from "node:vm";
 import { ActionError, bindActionClient, type ActionCallContext, type SearchEntriesPage } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -19,7 +20,8 @@ import { UI_REQUEST_CLIENT_SCRIPT } from "@molis-ai/molis-work-ui-host";
 import { person, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { setServiceSwitch } from "./fixtures/runtime-grants.js";
 import { pageTextScript } from "./fixtures/page-text.js";
-import { molisWorkHostProjectReference, pluginPagesFor } from "@molis-ai/molis-work-app-local-host";
+import { settingsModule } from "./fixtures/workbench-browser-module.js";
+import { molisWorkHostProjectReference, pluginPagesFor, pluginSyncNamespace } from "@molis-ai/molis-work-app-local-host";
 import { openSqliteConnection, pluginLibraryFile } from "@molis-ai/molis-work-storage";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { OVERVIEW_PROVIDER_ID, OVERVIEW_TABLE, overviewReadAction, type OverviewReadResult } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -30,7 +32,16 @@ import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 
 const ref = (definition: { capability_id: string }) => ({ capability_id: definition.capability_id });
 const code = async (operation: Promise<unknown>) => { try { await operation; return "accepted"; } catch (error) { return error instanceof ActionError ? error.code : String(error); } };
+/** Check the refusal and the sentence it names without depending on the reader's language. */
+const refusal = async (operation: Promise<unknown>) => { try { await operation; return ["accepted"]; } catch (error) { return error instanceof ActionError ? [error.code, error.text_key] : [String(error)]; } };
 const RISK_ID = "a2be2d9f-0fd8-4326-bf3a-fe0b50d0c1fe";
+
+function mountBriefModule(context: vm.Context, host: unknown) {
+  const url = workBriefWorkbench.clientFactory;
+  assert.ok(url instanceof URL);
+  const page = vm.runInContext(settingsModule(readFileSync(url, "utf8")), context);
+  page.default(host);
+}
 
 async function fixture(t: Parameters<typeof serveHomeRuntime>[0]) {
   const f = await serveHomeRuntime(t), { host } = f;
@@ -259,6 +270,109 @@ test("AC-M1-02 a partition's brief restores its content and retains concurrent e
   assert.equal(overview(), undefined, "a synced removal takes the overview row with it");
 });
 
+test("Decision 105: Work Brief keeps unknown extra fields on envelope, brief, children, rows and body_json across round-trip, conflicts and deletion", { timeout: 90_000 }, async t => {
+  const { owner, source, target } = await syncOwnerPair(t, ["risk", "work-brief"].map(builtinPluginUuid));
+  const projectId = source.project().project_id;
+  const caller = { ...person([...RISK_WRITE, ...WORK_BRIEF_WRITE], projectId), actor_id: owner };
+  const call = <T>(device: typeof source, definition: Parameters<typeof ref>[0], input: unknown) => device.actions().invoke(caller, ref(definition), input) as Promise<T>;
+  const a = await source.bind(WORK_BRIEF_PLUGIN_ID, "briefs"), b = await target.bind(WORK_BRIEF_PLUGIN_ID, "briefs");
+  const saved = await call<BriefSaved>(source, workBriefActions.save, { request_id: once(), draft: {
+    claims: [{ text: "Forward brief claim", supplied_by: "owner" }],
+    next: [{ text: "Follow up", why: "Check", act: { kind: "assistant" } }],
+  } });
+  const briefId = saved.brief.brief_id;
+  await call(source, workBriefActions.setNext, { brief_id: briefId, option_id: saved.version!.next[0]!.option_id, state: "later" });
+
+  const initial = a.withReplica(replica => replica.next());
+  assert.ok(initial);
+  type RuntimeEnvelope<T> = { sync_runtime: 1; spaceId: string; projectId: string; value: T };
+  type BriefWire = {
+    spaceId: string;
+    brief: Record<string, unknown>;
+    children: {
+      brief_versions: Record<string, unknown>[];
+      brief_edits: Record<string, unknown>[];
+      brief_proposals: Record<string, unknown>[];
+      brief_next_marks: Record<string, unknown>[];
+    } & Record<string, unknown>;
+  } & Record<string, unknown>;
+  const unwrap = (value: unknown) => JSON.parse(JSON.stringify(value)) as RuntimeEnvelope<BriefWire>;
+  const outer = unwrap(initial.value);
+  const base = outer.value;
+  const rawBrief = JSON.stringify(base.brief).slice(1);
+  const enriched = JSON.parse(JSON.stringify({
+    ...base,
+    envelope_tag: "wb-v2",
+    brief: "@",
+    children: {
+      ...base.children,
+      future_table: [{ id: "ft-1", note: "future" }],
+      brief_versions: base.children.brief_versions.map(row => {
+        const body = JSON.parse(String(row.body_json)) as Record<string, unknown>;
+        body.future_body_tag = "kept-body";
+        (body.claims as Record<string, unknown>[])[0]!.future_claim_tag = "kept-claim";
+        return { ...row, body_json: JSON.stringify(body), version_meta: "kept-version" };
+      }),
+      brief_next_marks: base.children.brief_next_marks.map(row => ({ ...row, mark_meta: "kept-mark" })),
+    },
+  }).replace('"brief":"@"', `"brief":{"future_brief_flag":true,"__proto__":{"polluted":true},${rawBrief}`)) as BriefWire;
+
+  const firstEvent = { ...initial, value: { ...outer, value: enriched }, revision: 1 };
+  a.withReplica(replica => replica.acknowledge(initial.key, initial.operationId, 1));
+  await b.prepare(firstEvent);
+  b.withReplica(replica => replica.receive(firstEvent));
+  assert.deepEqual(b.withReplica(replica => replica.conflicts()), []);
+  assert.equal(({} as Record<string, unknown>).polluted, undefined, "__proto__ stays data, never a prototype");
+
+  await call(target, workBriefActions.edit, { brief_id: briefId, claim_id: saved.version!.claims[0]!.claim_id, text: "Target edit" });
+  const up = b.withReplica(replica => replica.next());
+  assert.ok(up);
+  const upOuter = unwrap(up.value);
+  const sent = upOuter.value;
+  assert.equal(sent.envelope_tag, "wb-v2");
+  assert.equal(sent.brief.future_brief_flag, true);
+  assert.equal(Object.getOwnPropertyDescriptor(sent.brief, "__proto__"), undefined, "ExtensionHost marshal decode does not retain __proto__ as an own property");
+  assert.deepEqual(sent.children.future_table, [{ id: "ft-1", note: "future" }]);
+  const originalEditionId = base.children.brief_versions[0]!.edition_id;
+  const sentVersion = sent.children.brief_versions.find(row => row.edition_id === originalEditionId);
+  assert.ok(sentVersion);
+  assert.equal(sentVersion.version_meta, "kept-version");
+  const sentBody = JSON.parse(String(sentVersion.body_json)) as { future_body_tag: string; claims: Array<{ future_claim_tag: string; text: string }> };
+  assert.equal(sentBody.future_body_tag, "kept-body");
+  assert.equal(sentBody.claims[0]!.future_claim_tag, "kept-claim");
+  assert.equal(sent.children.brief_next_marks[0]!.mark_meta, "kept-mark");
+
+  // Acknowledge target's outbound edit before testing remote deletion on target.
+  b.withReplica(replica => replica.acknowledge(up.key, up.operationId, 2));
+
+  // Held conflict keeps unknown fields via readReceived and restores them when remote wins.
+  await call(source, workBriefActions.edit, { brief_id: briefId, claim_id: saved.version!.claims[0]!.claim_id, text: "Source conflict" });
+  const conflictVal = structuredClone(sent);
+  conflictVal.brief.future_brief_flag = "resolved-v2";
+  const conflictEvent = { ...up, operationId: "wb-conflict-extra", revision: 3, value: { ...upOuter, value: conflictVal } };
+  await a.prepare(conflictEvent);
+  a.withReplica(replica => replica.receive(conflictEvent));
+  const conflict = a.withReplica(replica => replica.inspectConflict!(initial.key));
+  assert.ok(conflict);
+  a.withReplica(replica => replica.resolve(initial.key, "remote", conflict.revision, conflict.state));
+  await call(source, workBriefActions.setNext, { brief_id: briefId, option_id: saved.version!.next[0]!.option_id, state: "handed" });
+  const after = unwrap(a.withReplica(replica => replica.next())!.value).value;
+  assert.equal(after.brief.future_brief_flag, "resolved-v2");
+  assert.equal(after.envelope_tag, "wb-v2");
+  assert.deepEqual(after.children.future_table, [{ id: "ft-1", note: "future" }]);
+
+  // Remote deletion clears kept extras cleanly.
+  const extrasTable = `${pluginSyncNamespace(createWorkBriefPlugin().manifest, "briefs")}_replica_extras`;
+  const db = openSqliteConnection(pluginLibraryFile(partitionRoot(target.home, projectId), WORK_BRIEF_PLUGIN_ID));
+  try {
+    assert.equal((db.prepare(`SELECT COUNT(*) AS n FROM ${extrasTable}`).get() as { n: number }).n, 1);
+    const delEvent = { ...initial, operationId: "wb-delete-extra", revision: 4, value: null };
+    await b.prepare(delEvent);
+    b.withReplica(replica => replica.receive(delEvent));
+    assert.equal((db.prepare(`SELECT COUNT(*) AS n FROM ${extrasTable}`).get() as { n: number }).n, 0);
+  } finally { db.close(); }
+});
+
 test("WBR-10 WBR-12 a refresh reads the sources without a model, saves a version only when something changed and reports only the change", { timeout: 90_000 }, async t => {
   const { call, risk, client, caller } = await fixture(t);
   const offered = await client.discover(caller);
@@ -297,8 +411,10 @@ test("WBR-03 WBR-07 a saved brief freezes what each sentence stood on; BP work-b
   assert.equal(version.sources.find(row => row.plugin_id === RISK_ID)!.turn, "waiting", "something of this source waits for the person");
   assert.deepEqual(await call<BriefSaved>(workBriefActions.save, { request_id: "r-1", draft }), saved, "the same request returns the same result");
   assert.deepEqual((await allVersions(page => call(workBriefActions.versions, page))).map(head => head.version), [1]);
-  assert.equal(await code(call(workBriefActions.save, { request_id: "r-1", draft: { claims: [{ text: "另一份", supplied_by: "owner" }] } })), "work_brief.conflict");
-  assert.equal(await code(call(workBriefActions.save, { request_id: once(), draft: { claims: [{ text: "口述却带依据。", supplied_by: "owner", cites: [cite] }] } })), "work_brief.invalid");
+  assert.deepEqual(await refusal(call(workBriefActions.save, { request_id: "r-1", draft: { claims: [{ text: "另一份", supplied_by: "owner" }] } })),
+    ["work_brief.conflict", "common.error.conflict"]);
+  assert.deepEqual(await refusal(call(workBriefActions.save, { request_id: once(), draft: { claims: [{ text: "口述却带依据。", supplied_by: "owner", cites: [cite] }] } })),
+    ["work_brief.invalid", "work-brief.error.owner-citations"]);
   assert.deepEqual((await allVersions(page => call(workBriefActions.versions, page))).map(head => head.version), [1], "a told sentence that carries cites saves nothing");
   // BP work-brief saves and marks (decision 70, no refusing a draft): the draft is saved; each sentence carries its own mark, stored with the version.
   const gone = { kind: "risk", id: "risk-gone" }, nobody = { kind: "nobody", id: "x" };
@@ -335,9 +451,10 @@ test("WBR-05 a draft that disagrees with the person's own change waits as a prop
   assert.equal(replaced.brief.current_version, 2);
   assert.notEqual(replaced.proposal!.proposal_id, waiting.proposal!.proposal_id);
   assert.deepEqual(replaced.proposal!.conflicts, waiting.proposal!.conflicts);
-  assert.equal(await code(call(workBriefActions.resolve, { brief_id: first.brief.brief_id, proposal_id: waiting.proposal!.proposal_id, discard: true })), "work_brief.not_found", "the replaced proposal is gone");
+  assert.deepEqual(await refusal(call(workBriefActions.resolve, { brief_id: first.brief.brief_id, proposal_id: waiting.proposal!.proposal_id, discard: true })),
+    ["work_brief.not_found", "work-brief.error.proposal-not-found"], "the replaced proposal is gone");
   const resolve = (input: Record<string, unknown>) => call<BriefSaved>(workBriefActions.resolve, { brief_id: first.brief.brief_id, proposal_id: replaced.proposal!.proposal_id, ...input });
-  assert.equal(await code(resolve({ choices: [] })), "work_brief.invalid", "every conflict needs a choice");
+  assert.deepEqual(await refusal(resolve({ choices: [] })), ["work_brief.invalid", "work-brief.proposal.pick-all"], "every conflict needs a choice");
   const merged = await resolve({ choices: [{ claim_id: a, take: "mine" }] });
   assert.equal(merged.proposal, null);
   assert.deepEqual(merged.version!.claims.map(claim => claim.text), ["交付会晚两周。", "预算还有余量。"], "the person's sentence stays, the rest of the draft is taken");
@@ -489,7 +606,8 @@ test("WBR-06 WBR-07 a next step runs the prepared action once as the person; a c
     { text: "坏输入", why: "x", act: { kind: "action", reference: reference(riskActions.addNote), input: { risk_id: made.risk_id } } },
     { text: "没人提供", why: "y", act: { kind: "action", reference: { capability_id: "nobody.step.run", provider_id: "nobody" }, input: {} } }] } });
   assert.deepEqual(unfit.version!.next.map(option => [option.text, option.act]), [["坏输入", { kind: "unavailable" }], ["没人提供", { kind: "unavailable" }]]);
-  for (const option of unfit.version!.next) assert.equal(await code(call(workBriefActions.runNext, { brief_id: unfit.brief.brief_id, option_id: option.option_id })), "work_brief.option_stale");
+  for (const option of unfit.version!.next) assert.deepEqual(await refusal(call(workBriefActions.runNext, { brief_id: unfit.brief.brief_id, option_id: option.option_id })),
+    ["work_brief.option_stale", "work-brief.next.unavailable-note"]);
   const saved = await call<BriefSaved>(workBriefActions.save, { request_id: once(), draft: { claims: [{ text: "交付有延期风险。", cites: [cite] }], next: [
     { text: "记一笔进展", why: "已联系备选", subject: cite, act: { kind: "action", reference: reference(riskActions.addNote), input: { risk_id: made.risk_id, text: "已联系备选供应商" } } },
     { text: "关闭汇率风险", why: "已对冲", act: { kind: "action", reference: reference(riskActions.setStatus), input: { risk_id: other.risk_id, expected_revision: 1, status: "closed", note: "已对冲" } } },
@@ -501,11 +619,11 @@ test("WBR-06 WBR-07 a next step runs the prepared action once as the person; a c
   assert.equal(ran.mark.state, "done");
   const events = await call<{ events: Array<{ text?: string | null }> }>(riskActions.get, { risk_id: made.risk_id });
   assert.equal(JSON.stringify(events).split("已联系备选供应商").length - 1, 1, "the action ran once, in the owner's own record");
-  assert.equal(await code(call(workBriefActions.runNext, { brief_id: id, option_id: note })), "work_brief.option_stale");
+  assert.deepEqual(await refusal(call(workBriefActions.runNext, { brief_id: id, option_id: note })), ["work_brief.option_stale", "work-brief.error.step-handled"]);
   assert.equal(JSON.stringify(await call(riskActions.get, { risk_id: made.risk_id })).split("已联系备选供应商").length - 1, 1);
   // The object the second option would change has moved since the brief was saved: nothing runs.
   await call(riskActions.update, { risk_id: other.risk_id, expected_revision: 1, title: "汇率波动加大" });
-  assert.equal(await code(call(workBriefActions.runNext, { brief_id: id, option_id: close })), "work_brief.option_stale");
+  assert.deepEqual(await refusal(call(workBriefActions.runNext, { brief_id: id, option_id: close })), ["work_brief.option_stale", "work-brief.next.stale-note"]);
   assert.equal((await riskNow(other.risk_id)).status, "open");
   assert.equal(await code(call(workBriefActions.runNext, { brief_id: id, option_id: hand })), "work_brief.invalid");
   const marks = async (state: string | null, option = hand) => (await call<{ marks: Array<{ option_id: string; state: string }> }>(workBriefActions.setNext, { brief_id: id, option_id: option, state })).marks.find(mark => mark.option_id === option)?.state;
@@ -514,8 +632,27 @@ test("WBR-06 WBR-07 a next step runs the prepared action once as the person; a c
   assert.equal(await marks(null), undefined);
   assert.equal(await code(call(workBriefActions.setNext, { brief_id: id, option_id: note, state: "later" })), "work_brief.conflict", "an option that ran is not re-marked");
   assert.equal(await code(call(workBriefActions.setNext, { brief_id: id, option_id: "gone", state: "later" })), "work_brief.option_stale");
-  // Only the person runs a next step: the assistant cannot click for them.
-  assert.notEqual(await code(call(workBriefActions.runNext, { brief_id: id, option_id: close }, { ...caller, audience: "agent" })), "accepted");
+  // Only the person runs a next step: the assistant cannot click a live, non-stale option for them.
+  const freshForAgent = await call<BriefSaved>(workBriefActions.save, { request_id: once(), draft: { claims: [], next: [
+    { text: "记进展（仅限本人）", why: "验证非人类拦截", act: { kind: "action", reference: reference(riskActions.addNote), input: { risk_id: made.risk_id, text: "助理不应执行" } } },
+  ] } });
+  const freshOptionId = freshForAgent.version!.next[0]!.option_id;
+  assert.equal(await code(call(workBriefActions.runNext, { brief_id: freshForAgent.brief.brief_id, option_id: freshOptionId }, { ...caller, audience: "agent" })), "actions.forbidden");
+  assert.equal(JSON.stringify(await call(riskActions.get, { risk_id: made.risk_id })).includes("助理不应执行"), false);
+
+  // A blank note passes the input schema but the owner refuses it when called. The page can read only its own and shared words.
+  const blank = await call<BriefSaved>(workBriefActions.save, { request_id: once(), draft: { claims: [], next: [
+    { text: "记进展", why: "跟进", act: { kind: "action", reference: reference(riskActions.addNote), input: { risk_id: made.risk_id, text: "  " } } },
+  ] } });
+  const step = { brief_id: blank.brief.brief_id, option_id: blank.version!.next[0]!.option_id };
+  const failed = await call<{ mark: BriefView["marks"][number] }>(workBriefActions.runNext, step);
+  assert.equal(failed.mark.state, "failed");
+  assert.ok(failed.mark.card);
+  assert.deepEqual(failed.mark.card.failure, { code: "risk.invalid", text_key: "risk.error.note-empty" });
+  assert.deepEqual(failed.mark.card.outcome, { owner: "workbench", key: "common.error.invalid" });
+  const reread = (await call<BriefView>(workBriefActions.get, { brief_id: step.brief_id })).marks.find(mark => mark.option_id === step.option_id);
+  assert.deepEqual(reread?.card?.failure, failed.mark.card.failure);
+  assert.deepEqual(reread?.card?.outcome, failed.mark.card.outcome);
 });
 
 test("WBR-22 POLISH-82 with Work Brief in the project its card carries the opening sentences for the one home, beside every plugin's own card; taken out, the same home is what is left", { timeout: 90_000 }, async t => {
@@ -624,7 +761,7 @@ test("WBR-03 a basis that is gone keeps the gone gap and withholds its title, th
   let gone = false;
   const remove = host.actionRegistry(here.reference).registerProvider({ provider: { provider_id: "probe", title: "Probe", kind: "system", project_id: here.project_id },
     definitions: [reader], handlers: [{ ...reader, handle: () => {
-      if (gone) throw new ActionError("probe.not_found", "探针已不在", { kind: "not_found" });
+      if (gone) throw new ActionError("probe.not_found", "Probe not found", { kind: "not_found", text_key: "common.error.not-found" });
       return subjectContext({ subject: { kind: "probe", id: "p1" }, revision: "1", title: "探针", content: "探针的正文" });
     } }] });
   t.after(remove);
@@ -668,7 +805,7 @@ test("WBR-07 clear an interrupted step after replacement and reopen, then retry 
   const run = code(call(workBriefActions.runNext, step, { ...caller, signal: abort.signal }));
   await entered.promise;
   try {
-    assert.equal(await code(call(workBriefActions.runNext, step)), "work_brief.option_stale");
+    assert.deepEqual(await refusal(call(workBriefActions.runNext, step)), ["work_brief.option_stale", "work-brief.next.state.running"]);
     assert.equal(await code(call(workBriefActions.setNext, { ...step, state: null })), "work_brief.conflict");
   } finally { abort.abort(); release.resolve(); }
   await run;
@@ -881,6 +1018,7 @@ test("WBR-11 what other plugins and drafts wrote is shown as text: markup in a t
     addEventListener(type: string, fn: (event: unknown) => void) { (bodyListeners.get(type) ?? bodyListeners.set(type, []).get(type)!).push(fn); },
   };
   const rootNode = {
+    dataset: {},
     querySelector: (selector: string) => selector === "[data-work-brief-body]" ? bodyNode : null,
     appendChild() {},
   };
@@ -895,7 +1033,6 @@ test("WBR-11 what other plugins and drafts wrote is shown as text: markup in a t
   const wbDoc = Object.assign(new EventTarget(), {
     documentElement: { lang: "zh" },
     activeElement: null,
-    querySelector: (selector: string) => selector === '[data-work-brief="workbench"]' ? rootNode : null,
     createElement: () => makeStub(),
   });
   class FakeHtmlElement {}
@@ -932,12 +1069,11 @@ test("WBR-11 what other plugins and drafts wrote is shown as text: markup in a t
     view: {
       surfaceSlot: (_el: unknown, spec: { slot_id: string; subjects: unknown[] }) => {
         slotCalls.push(spec);
-        return { dispose() {} };
+        return { ready: Promise.resolve(), dispose() {} };
       },
     },
   };
-  const clientFactory = workBriefWorkbench.clientFactory!;
-  (vm.runInContext(`(${clientFactory})`, wbCtx) as (host: typeof wbHost) => void)(wbHost);
+  mountBriefModule(wbCtx, wbHost);
   const waitUntil = async (ready: () => boolean, label: string, inspect: () => string) => {
     for (let i = 0; i < 200; i++) {
       if (ready()) return;
@@ -990,7 +1126,6 @@ test("WBR-11 what other plugins and drafts wrote is shown as text: markup in a t
   };
   const homeWin = Object.assign(new EventTarget(), {
     __wb_ran: undefined as unknown,
-    frameElement: null,
     location: homeLocation,
     history: { replaceState() {}, pushState() {} },
     scrollTo() {},
@@ -1057,7 +1192,6 @@ test("WBR-11 what other plugins and drafts wrote is shown as text: markup in a t
   class FakeObserver { observe() {} disconnect() {} unobserve() {} takeRecords() { return []; } }
   const homeCtx = vm.createContext({
     window: homeWin,
-    crypto,
     document: homeDoc,
     location: homeLocation,
     history: homeWin.history,
@@ -1098,6 +1232,7 @@ test("WBR-11 what other plugins and drafts wrote is shown as text: markup in a t
   vm.runInContext(homeBundle, homeCtx);
   const homeView = vm.runInContext("molisWorkHomeView", homeCtx) as { mountHome(h: Record<string, unknown>): { sync(invalidate?: boolean): Promise<void>; dispose?(): void } };
   const mountedHome = homeView.mountHome({
+    shown: () => !homeDoc.hidden,
     root: homeRoot,
     read: async () => homeDisplay,
     navigationFrom: () => () => false,
@@ -1293,7 +1428,7 @@ test("P0-03: Work Brief refuses delegated and scene-bound human callers on perso
 
   const nonDirectCallers: ActionCallContext[] = [
     { ...caller, audience: "user", delegated_by: RISK_ID, delegated_audience: "user" },
-    { ...caller, audience: "user", scene_binding: { scene_id: "scene-1", binding_id: "bind-1" } },
+    { ...caller, audience: "user", judgment_use: { use_id: "scene-1" } },
   ];
   for (const imposter of nonDirectCallers) {
     assert.equal(await code(call(workBriefActions.edit, { brief_id: briefId, claim_id: claimId, text: "Spoofed" }, imposter)), "actions.forbidden");
@@ -1326,7 +1461,7 @@ test("C-09: work-brief.next.run keeps the running claim as unknown without clear
     definitions: [probe],
     handlers: [{ ...probe, handle: async () => {
       invocations += 1;
-      throw new ActionError("actions.forbidden", "revoked after external effect dispatched");
+      throw new ActionError("actions.forbidden", "Revoked after external effect dispatch", { text_key: "common.error.forbidden" });
     } }],
   }));
   const saved = await call<BriefSaved>(workBriefActions.save, {
@@ -1349,7 +1484,7 @@ test("C-09: work-brief.next.run keeps the running claim as unknown without clear
 
   const view = await call<BriefView>(workBriefActions.get, { brief_id: briefId });
   assert.deepEqual(view.marks.map(mark => [mark.option_id, mark.state]), [[optionId, "unknown"]]);
-  assert.equal(await code(call(workBriefActions.runNext, { brief_id: briefId, option_id: optionId }, caller)), "work_brief.option_stale");
+  assert.deepEqual(await refusal(call(workBriefActions.runNext, { brief_id: briefId, option_id: optionId }, caller)), ["work_brief.option_stale", "work-brief.next.unknown-note"]);
   await call(workBriefActions.setNext, { brief_id: briefId, option_id: optionId, state: null });
   assert.deepEqual((await call<BriefView>(workBriefActions.get, { brief_id: briefId })).marks, []);
 });
@@ -1377,6 +1512,7 @@ test("P1-21: Work Brief client opens topic briefs and 111-2 saved copies via onO
     configurable: true,
   });
   const rootNode = Object.assign(new EventTarget(), {
+    dataset: {},
     querySelector: (selector: string) => selector === "[data-work-brief-body]" ? bodyNode : null,
     appendChild() {},
   });
@@ -1398,7 +1534,6 @@ test("P1-21: Work Brief client opens topic briefs and 111-2 saved copies via onO
     document: Object.assign(new EventTarget(), {
       documentElement: { lang: "zh" },
       activeElement: null,
-      querySelector: (selector: string) => selector === '[data-work-brief="workbench"]' ? rootNode : null,
       createElement: () => ({ textContent: "", innerHTML: "", className: "", setAttribute() {}, remove() {} }),
     }),
     HTMLElement: class FakeHtmlElement {},
@@ -1432,9 +1567,9 @@ test("P1-21: Work Brief client opens topic briefs and 111-2 saved copies via onO
       return call(def, input);
     },
     readRefusal: () => null,
-    view: { surfaceSlot: () => ({ dispose() {} }) },
+    view: { surfaceSlot: () => ({ ready: Promise.resolve(), dispose() {} }) },
   };
-  (vm.runInContext(`(${workBriefWorkbench.clientFactory!})`, wbCtx) as (host: typeof wbHost) => void)(wbHost);
+  mountBriefModule(wbCtx, wbHost);
   const waitUntil = async (ready: () => boolean, label: string) => {
     for (let i = 0; i < 200; i++) {
       if (ready()) return;

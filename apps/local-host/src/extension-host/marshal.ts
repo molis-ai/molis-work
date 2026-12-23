@@ -1,12 +1,192 @@
 /**
- * How values cross between the Host and a plugin's worker in the ExtensionHost. The channel clones data (Node's `advanced`
- * serialization: plain objects, arrays, Map, Set, Date, typed arrays, bigint, errors); a function cannot cross, so each side keeps the
- * functions it hands out in a table (`FunctionTable`) and sends a reference instead. The other side turns the reference into a stub
- * that calls back over the channel. A reference only ever names a function of the side that made it, in the table of that one plugin,
- * so a forged reference reaches nothing but that plugin's own functions or the Host functions already handed to that plugin.
+ * How values, wire messages, mailslots, handle lifetimes and stderr framing cross between the Host and a plugin's worker in the
+ * ExtensionHost. The channel clones data (Node's `advanced` serialization: plain objects, arrays, Map, Set, Date, typed arrays, bigint,
+ * errors); a function cannot cross, so each side keeps the functions it hands out in a table (`FunctionTable`) and sends a reference
+ * instead. The other side turns the reference into a stub that calls back over the channel. A reference only ever names a function of
+ * the side that made it, in the table of that one plugin, so a forged reference reaches nothing but that plugin's own functions or the
+ * Host functions already handed to that plugin.
  *
  * This file is bundled into the ExtensionHost entry and the worker: it imports nothing but Node's built-ins.
  */
+import { receiveMessageOnPort, type MessagePort } from "node:worker_threads";
+
+// ---------------------------------------------------------------------------
+// Wire protocol and database bridge shapes
+// ---------------------------------------------------------------------------
+
+export type Outcome = { readonly value: unknown } | { readonly error: unknown };
+export type Answer = Outcome | { readonly pending: true };
+
+/** What a plugin's worker and the Host say to each other: the same six messages each way. */
+export type CallMessage =
+  /**
+   * Call a function of the other side by reference. `token` names the Host call the plugin is running in: the Host issues it on its
+   * calls, the worker sends it back on its own, and the Host refuses one that is not a live call of this plugin. `within` is the call
+   * of the other side the caller is running synchronously inside, if any: the other side is blocked on it, and serves this call while
+   * it waits (a callback such as `join(tx, write)` or a view rendering through a service).
+   */
+  | { readonly t: "call"; readonly id: number; readonly token: string; readonly ref: number; readonly args: unknown; readonly within?: number }
+  /** What the callee's function returned (or threw), or that it returned a promise. */
+  | { readonly t: "answer"; readonly id: number; readonly answer: Answer }
+  /** The outcome of a call answered `pending`. */
+  | { readonly t: "settle"; readonly id: number; readonly outcome: Outcome }
+  /** A function of the other side this side no longer holds. */
+  | { readonly t: "release"; readonly ref: number }
+  /** The outcome of a promise this side sent inside a value, by the number it sent it as. */
+  | { readonly t: "resolve"; readonly promise: number; readonly outcome: Outcome }
+  /** An AbortSignal this side sent inside a value aborted with `reason`. */
+  | { readonly t: "abort"; readonly signal: number; readonly reason: unknown };
+
+/** Worker → Host (the ExtensionHost's main thread adds `plugin`). */
+export type FromWorker =
+  | CallMessage
+  /** The worker loaded the plugin's code: its definition, functions by reference. */
+  | { readonly t: "loaded"; readonly definition: unknown }
+  | { readonly t: "load_failed"; readonly error: unknown };
+
+/** Host → worker. */
+export type ToWorker = CallMessage;
+
+/** Host → ExtensionHost process. */
+export type ToExtensionHost =
+  /** Start the plugin's worker and load its code; `entry` is an absolute path under a code root. */
+  | { readonly t: "load"; readonly plugin: string; readonly entry: string; readonly textProvider?: unknown; readonly proxy?: string }
+  | { readonly t: "unload"; readonly plugin: string }
+  | { readonly t: "to_worker"; readonly plugin: string; readonly message: ToWorker };
+
+/** ExtensionHost process → Host. */
+export type FromExtensionHost =
+  | { readonly t: "ready"; readonly platform: string }
+  | { readonly t: "from_worker"; readonly plugin: string; readonly message: FromWorker }
+  /** The plugin's worker ended: stopped by the Host, or crashed. */
+  | { readonly t: "exited"; readonly plugin: string; readonly code: number; readonly error?: unknown };
+
+/** What a plugin's worker is given at start. */
+export interface WorkerStart {
+  readonly entry: string;
+  /** The Host's UI text provider encoded as Host function refs, installed before importing the plugin's entry. */
+  readonly textProvider?: unknown;
+  /** The worker's mailslot: every Host message reaches the worker here, so it can take one while it is blocked. */
+  readonly signal: SharedArrayBuffer;
+  readonly mailslot: MessagePort;
+}
+
+type Row = Record<string, unknown>;
+
+/** The shape the plugin's database crosses in (`host-adapters.ts` makes it, `worker-main.ts` reads it). */
+export interface ExtensionHostDatabaseBridge {
+  /** Reads outside a transaction, and the database's other plain members (journal reads, approval rules and history). */
+  readonly get: (sql: string, parameters?: readonly unknown[]) => Row | null;
+  readonly all: (sql: string, parameters?: readonly unknown[]) => Row[];
+  readonly [member: string]: unknown;
+  /** The checks before it, with the running call's own `beforeEffect`; a wait of the plugin's own (`before`) comes after. */
+  readonly prepare: () => Promise<void>;
+  /** The checks after it and the whole transaction, in one Host turn: the Host calls `body` back and commits when it returns. */
+  readonly write: (body: (transaction: ExtensionHostTransaction) => void) => void;
+}
+
+/** One open transaction, as the plugin's body is handed it. Every member is refused once it committed or rolled back. */
+export interface ExtensionHostTransaction {
+  /** Opaque Host-issued token identifying this live transaction handle for `joinPluginTransaction` (`contextLedger.join`, `sync.retain`). */
+  readonly token: string;
+  readonly get: (sql: string, parameters?: readonly unknown[]) => Row | null;
+  readonly all: (sql: string, parameters?: readonly unknown[]) => Row[];
+  readonly run: (sql: string, parameters?: readonly unknown[]) => { changes: number | bigint };
+  readonly journal?: unknown;
+  readonly decision: () => unknown;
+  /** A savepoint around `body`, which the Host calls back: it says whether to keep its writes. */
+  readonly savepoint: (body: () => boolean) => void;
+}
+
+// ---------------------------------------------------------------------------
+// Blocking mailslot (used by both the worker and the Host's relay thread)
+// ---------------------------------------------------------------------------
+
+/**
+ * A message port the receiving thread can also take from while it is blocked. The sender posts, then sets one shared `Int32` and wakes
+ * the receiver; the receiver, when it must wait, sleeps on that `Int32` and takes messages off the port synchronously.
+ */
+export class Mailslot<Message> {
+  readonly #flag: Int32Array;
+  constructor(signal: SharedArrayBuffer, readonly port: MessagePort) { this.#flag = new Int32Array(signal); }
+
+  /** The next message, sleeping until one is in; `undefined` once `deadline` (a `Date.now()` time) has passed. */
+  take(deadline = Number.POSITIVE_INFINITY): Message | undefined {
+    for (;;) {
+      Atomics.store(this.#flag, 0, 0);
+      const received = receiveMessageOnPort(this.port);
+      if (received) return received.message as Message;
+      const left = deadline - Date.now();
+      if (left <= 0) return undefined;
+      Atomics.wait(this.#flag, 0, 0, Number.isFinite(left) ? left : undefined);
+    }
+  }
+}
+
+/** The sending side: post, then wake the receiver if it is waiting. */
+export function deliver(signal: SharedArrayBuffer, port: MessagePort, message: unknown): void {
+  const flag = new Int32Array(signal);
+  port.postMessage(message);
+  Atomics.store(flag, 0, 1);
+  Atomics.notify(flag, 0);
+}
+
+// ---------------------------------------------------------------------------
+// Handle lifetimes (Host services whose handles outlive the call that made them)
+// ---------------------------------------------------------------------------
+
+const lifetimes = new WeakMap<object, PromiseLike<unknown>>();
+
+/** Mark `handle`: its functions stay callable until `until` settles. */
+export function outlivesCall<T extends object>(handle: T, until: PromiseLike<unknown>): T {
+  lifetimes.set(handle, until);
+  return handle;
+}
+
+/** The promise a marked handle's life ends with; none for any other value. */
+export const handleLifetime = (value: object): PromiseLike<unknown> | undefined => lifetimes.get(value);
+
+// ---------------------------------------------------------------------------
+// Stderr line framing (`host-relay.ts`)
+// ---------------------------------------------------------------------------
+
+export const EXTENSION_HOST_LOG_LINE_CHARS = 4096;
+
+const STDERR_PREFIX = "[extension-host] ";
+const STDERR_CONTROL = /[\x00-\x08\x0b-\x1f\x7f-\x9f]/g;
+const shownStderr = (text: string) => text.replace(STDERR_CONTROL, c => `\\x${c.charCodeAt(0).toString(16).padStart(2, "0")}`);
+
+/**
+ * How the ExtensionHost's stderr reaches the Host's log (`host-relay.ts`). Every line starts with `[extension-host] `, C0/DEL/C1
+ * control characters are shown as `\xNN`, and each line keeps at most `EXTENSION_HOST_LOG_LINE_CHARS` characters.
+ */
+export function extensionHostStderrLines(cap = EXTENSION_HOST_LOG_LINE_CHARS): (chunk: string) => string {
+  let lineStart = true, kept = 0, cut = 0;
+  return chunk => {
+    let out = "";
+    for (const part of chunk.split(/(?<=\n)/)) {
+      if (part === "") continue;
+      if (lineStart) out += STDERR_PREFIX;
+      const ends = part.endsWith("\n");
+      const body = ends ? part.slice(0, -1) : part;
+      const room = body.slice(0, Math.max(0, cap - kept));
+      out += shownStderr(room);
+      kept += room.length;
+      cut += body.length - room.length;
+      if (ends) {
+        out += `${cut > 0 ? ` [${cut} more characters not shown]` : ""}\n`;
+        kept = 0;
+        cut = 0;
+      }
+      lineStart = ends;
+    }
+    return out;
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Value marshaling, function table, and error serialization
+// ---------------------------------------------------------------------------
 
 /** The key a reference object carries; never a key of the values a plugin or a service sends. */
 const REF = "molis.extension_host.function";
@@ -26,12 +206,12 @@ const ERROR = "molis.extension_host.error";
 const PROMISE = "molis.extension_host.promise";
 /**
  * A Host service that is not a plain set of functions crosses in a form of its own (`host-adapters.ts`), tagged with this key and the
- * service's name; the worker rebuilds the plugin-facing object from it (`worker-adapters.ts`).
+ * service's name; the worker rebuilds the plugin-facing object from it (`worker-main.ts`).
  */
 export const BRIDGE = "molis.extension_host.bridge";
 /** An AbortSignal, sent as either a live signal id or an already-aborted marker (`peer.ts`). */
 const SIGNAL = "molis.extension_host.signal";
-/** An opaque Host-issued token naming a live synchronous transaction handle (`host-adapters.ts` / `worker-adapters.ts`). */
+/** An opaque Host-issued token naming a live synchronous transaction handle (`host-adapters.ts` / `worker-main.ts`). */
 const HANDLE = "molis.extension_host.handle";
 /** A factory for a remote async iterator, or the next method of an iterator that is itself iterable. */
 const ITERATE = "molis.extension_host.iterate";
@@ -43,19 +223,32 @@ const ITERATE = "molis.extension_host.iterate";
 let bridgeOf: (value: object, binding: unknown, onDrop?: (cleanup: () => void) => void) => { readonly tag: string; readonly form: object } | undefined = () => undefined;
 export function sendBridgesAs(find: typeof bridgeOf): void { bridgeOf = find; }
 
-/** How this side maps a bridged transaction handle object back to its opaque Host-issued token (`worker-adapters.ts`). */
+/** How this side maps a bridged transaction handle object back to its opaque Host-issued token (`worker-main.ts`). */
 let handleOf: (value: object) => string | undefined = () => undefined;
 export function sendHandlesAs(find: typeof handleOf): void { handleOf = find; }
 
 /**
  * How this side tells a handle whose functions outlive the call it is sent in: the promise its life ends with, or nothing. Only the
- * Host sets it (`handle-lifetimes.ts`); the table then binds the handle's functions to what `FunctionTable.outlive` gives.
+ * Host sets it (`host-adapters.ts`); the table then binds the handle's functions to what `FunctionTable.outlive` gives.
  */
 let lifetimeOf: (value: object) => PromiseLike<unknown> | undefined = () => undefined;
 export function sendLifetimesAs(find: typeof lifetimeOf): void { lifetimeOf = find; }
 
 export interface FunctionRef { readonly [REF]: number; readonly [ASYNC]?: true; readonly [PROPS]?: Record<string, unknown> }
+/** A callback error may make a round trip through the Host while a transaction rolls back. */
+const callbackIds = new WeakMap<Error, number>();
+let nextCallbackId = 0;
+export function markCallbackError(error: Error): number {
+  const id = ++nextCallbackId;
+  callbackIds.set(error, id);
+  return id;
+}
+export function callbackErrorId(error: unknown): number | undefined {
+  return error instanceof Error ? callbackIds.get(error) : undefined;
+}
+
 export interface SentError {
+  readonly callback_id?: number;
   readonly [ERROR]: true;
   readonly name: string;
   readonly message: string;
@@ -64,6 +257,27 @@ export interface SentError {
   readonly details?: unknown;
   readonly text_key?: string;
   readonly text_args?: unknown;
+  readonly recovery?: string;
+  /** A Host error the plugin's side was given and hands back unchanged (`platformErrorsAs`); never one the plugin made. */
+  readonly platform_ref?: string;
+  readonly execution?: unknown;
+}
+
+/**
+ * A Host error that reaches a plugin (a platform service or another owner's action refused) and that the plugin throws on as it is comes
+ * back as that same Host error, with its owner's words: the Host issues a ref with what it sends and gives back its own object for the ref.
+ * The plugin's side only carries the ref; a ref it made up, or one sent back with other fields, finds nothing.
+ */
+const platformRefs = new WeakMap<Error, string>();
+/** Shared with contracts' `PLATFORM_REFUSAL_REF` by the symbol registry: this module imports nothing. */
+const PLATFORM_REFUSAL_REF = Symbol.for("molis.work.platformRefusalRef");
+let issueRef: ((error: Error, scope?: unknown) => string | undefined) | undefined;
+let resolveRef: ((ref: string, sent: SentError, scope?: unknown) => Error | undefined) | undefined;
+export function platformErrorsAs(
+  issue: (error: Error, scope?: unknown) => string | undefined,
+  resolve: (ref: string, sent: SentError, scope?: unknown) => Error | undefined,
+): void {
+  issueRef = issue; resolveRef = resolve;
 }
 
 const isRef = (value: unknown): value is FunctionRef => {
@@ -201,7 +415,7 @@ export function encode<Binding>(value: unknown, table: FunctionTable<Binding>, b
     return out;
   }
   if (typeof value !== "object" || value === null) return value;
-  if (value instanceof Error) return sendError(value);
+  if (value instanceof Error) return sendError(value, binding);
   if (cloneable(value)) return value;
   if (seen.has(value)) return seen.get(value);
   const handle = handleOf(value);
@@ -286,6 +500,7 @@ export function decode(value: unknown, stub: (ref: number, async: boolean) => (.
   awaiting: (promise: number) => Promise<unknown> = () => { throw new TypeError("A promise cannot be received here"); },
   aborting: (signal: number) => AbortSignal = () => { throw new TypeError("An AbortSignal cannot be received here"); },
   resolveHandle: (token: string) => unknown = () => ({}),
+  errorScope?: unknown,
   seen = new Map<object, unknown>()): unknown {
   if (typeof value !== "object" || value === null) return value;
   if (isRef(value)) {
@@ -295,7 +510,7 @@ export function decode(value: unknown, stub: (ref: number, async: boolean) => (.
       seen.set(value, fn);
       for (const [key, prop] of Object.entries(value[PROPS])) {
         if (key === "__proto__" || key === "prototype" || key === "constructor") continue;
-        Object.defineProperty(fn, key, { value: decode(prop, stub, adapt, awaiting, aborting, resolveHandle, seen), enumerable: true, writable: true, configurable: true });
+        Object.defineProperty(fn, key, { value: decode(prop, stub, adapt, awaiting, aborting, resolveHandle, errorScope, seen), enumerable: true, writable: true, configurable: true });
       }
     }
     return fn;
@@ -305,27 +520,27 @@ export function decode(value: unknown, stub: (ref: number, async: boolean) => (.
   if (isSignal(value)) {
     const marker = value[SIGNAL];
     if (typeof marker === "number") return aborting(marker);
-    return AbortSignal.abort(decode(marker.reason, stub, adapt, awaiting, aborting, resolveHandle, seen));
+    return AbortSignal.abort(decode(marker.reason, stub, adapt, awaiting, aborting, resolveHandle, errorScope, seen));
   }
-  if (isSentError(value)) return receiveError(value);
+  if (isSentError(value)) return receiveError(value, errorScope);
   if (cloneable(value)) return value;
   if (seen.has(value)) return seen.get(value);
   if (Array.isArray(value)) {
     const out: unknown[] = [];
     seen.set(value, out);
-    for (const item of value) out.push(decode(item, stub, adapt, awaiting, aborting, resolveHandle, seen));
+    for (const item of value) out.push(decode(item, stub, adapt, awaiting, aborting, resolveHandle, errorScope, seen));
     return out;
   }
   if (value instanceof Map) {
     const out = new Map<unknown, unknown>();
     seen.set(value, out);
-    for (const [key, item] of value) out.set(decode(key, stub, adapt, awaiting, aborting, resolveHandle, seen), decode(item, stub, adapt, awaiting, aborting, resolveHandle, seen));
+    for (const [key, item] of value) out.set(decode(key, stub, adapt, awaiting, aborting, resolveHandle, errorScope, seen), decode(item, stub, adapt, awaiting, aborting, resolveHandle, errorScope, seen));
     return out;
   }
   if (value instanceof Set) {
     const out = new Set<unknown>();
     seen.set(value, out);
-    for (const item of value) out.add(decode(item, stub, adapt, awaiting, aborting, resolveHandle, seen));
+    for (const item of value) out.add(decode(item, stub, adapt, awaiting, aborting, resolveHandle, errorScope, seen));
     return out;
   }
   const iterate = (value as Record<string, unknown>)[ITERATE];
@@ -340,7 +555,7 @@ export function decode(value: unknown, stub: (ref: number, async: boolean) => (.
   }
   const out: Record<string, unknown> = {};
   seen.set(value, out);
-  for (const key of Object.keys(value)) out[key] = decode((value as Record<string, unknown>)[key], stub, adapt, awaiting, aborting, resolveHandle, seen);
+  for (const key of Object.keys(value)) out[key] = decode((value as Record<string, unknown>)[key], stub, adapt, awaiting, aborting, resolveHandle, errorScope, seen);
   const tag = out[BRIDGE];
   if (typeof tag !== "string") return out;
   delete out[BRIDGE];
@@ -350,16 +565,21 @@ export function decode(value: unknown, stub: (ref: number, async: boolean) => (.
 const isSentError = (value: unknown): value is SentError => typeof value === "object" && value !== null && (value as Record<string, unknown>)[ERROR] === true;
 
 /** An error as data: its name, message and the structured fields an `ActionError` carries. No stack: it names files of the other side. */
-export function sendError(error: unknown): SentError {
+export function sendError(error: unknown, scope?: unknown): SentError {
   const source = error instanceof Error ? error : new Error(String(error));
-  const fields = source as Error & { code?: unknown; kind?: unknown; details?: unknown; text_key?: unknown; text_args?: unknown };
+  const fields = source as Error & { code?: unknown; kind?: unknown; details?: unknown; text_key?: unknown; text_args?: unknown; recovery?: unknown; execution?: unknown };
+  const ref = platformRefs.get(source) ?? issueRef?.(source, scope);
   return {
     [ERROR]: true, name: source.name, message: source.message,
+    ...(callbackIds.has(source) ? { callback_id: callbackIds.get(source) } : {}),
     ...(typeof fields.code === "string" ? { code: fields.code } : {}),
     ...(typeof fields.kind === "string" ? { kind: fields.kind } : {}),
     ...(fields.details !== undefined ? { details: safeData(fields.details) } : {}),
     ...(typeof fields.text_key === "string" ? { text_key: fields.text_key } : {}),
     ...(fields.text_args !== undefined ? { text_args: safeData(fields.text_args) } : {}),
+    ...(typeof fields.recovery === "string" ? { recovery: fields.recovery } : {}),
+    ...(fields.code === "plugin.model_failed" && fields.execution !== undefined ? { execution: safeData(fields.execution) } : {}),
+    ...(ref ? { platform_ref: ref } : {}),
   };
 }
 
@@ -368,15 +588,24 @@ const ACTION_ERROR_BRAND = Symbol.for("molis.work.ActionError");
 /** Rebuild a sent error. Each side passes its own constructor for errors that carry a code (the Host: `ActionError`). */
 let coded: (sent: SentError) => Error = sent => {
   const error = Object.assign(new Error(sent.message), { name: sent.name, code: sent.code, ...(sent.kind ? { kind: sent.kind } : {}),
-    ...(sent.details !== undefined ? { details: sent.details } : {}), ...(sent.text_key ? { text_key: sent.text_key } : {}), ...(sent.text_args !== undefined ? { text_args: sent.text_args } : {}) });
+    ...(sent.details !== undefined ? { details: sent.details } : {}), ...(sent.text_key ? { text_key: sent.text_key } : {}), ...(sent.text_args !== undefined ? { text_args: sent.text_args } : {}),
+    ...(sent.recovery ? { recovery: sent.recovery } : {}) });
   if (sent.name === "ActionError") Object.defineProperty(error, ACTION_ERROR_BRAND, { value: true });
+  // Worker side only. The Host rebuilds incoming errors separately and never accepts a plugin's execution as its own.
+  if (sent.code === "plugin.model_failed" && sent.execution !== undefined) Object.defineProperty(error, "execution", { value: sent.execution });
   return error;
 };
 export function receiveErrorsAs(build: (sent: SentError) => Error): void { coded = build; }
-export function receiveError(sent: SentError): Error {
-  if (sent.code !== undefined) return coded(sent);
-  const error = new Error(sent.message);
-  error.name = sent.name;
+export function receiveError(sent: SentError, scope?: unknown): Error {
+  const original = typeof sent.platform_ref === "string" ? resolveRef?.(sent.platform_ref, sent, scope) : undefined;
+  if (original) return original;
+  const error = sent.code !== undefined ? coded(sent) : Object.assign(new Error(sent.message), { name: sent.name });
+  if (sent.callback_id !== undefined) callbackIds.set(error, sent.callback_id);
+  // Only the side that carries refs keeps one; the Host resolves its own or finds nothing.
+  if (typeof sent.platform_ref === "string" && !resolveRef) {
+    platformRefs.set(error, sent.platform_ref);
+    Object.defineProperty(error, PLATFORM_REFUSAL_REF, { value: sent.platform_ref });
+  }
   return error;
 }
 

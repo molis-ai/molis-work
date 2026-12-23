@@ -42,7 +42,7 @@ async function heldRound(t: TestContext) {
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "test" }), resolveCredential: () => "test-only" });
   const owner = { project_id: "board", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "installed", actor_id: "user" }, directory = { canonical_path: root, realpath_verified: true };
   const plan = { source: { version_uuid: randomUUID() }, title: "改登录", steps: [{ id: "step-1", title: "改登录接口", acceptance: "测试通过" }] };
-  const session = await adapter.createSession({ ...owner, directory, title: "origins" });
+  const session = await adapter.createSession({ ...owner, title: "origins" });
   const handle = await adapter.start({ ...owner, directory, session, task: "改登录", role_id: "builder", execution_plan: plan,
     text_materials: [{ material_id: "plan", source_version_uuid: plan.source.version_uuid, title: plan.title, text: JSON.stringify(plan) }],
     role: { role_id: "builder", execution: "text-edit", prompts: [], host_tools: ["board-read", "board-open", "board-report"] } } as never);
@@ -80,7 +80,7 @@ test("RCPT-357 a supplement taken back while the person's step waits for the act
   const invocation = { consumer: "plugin", plugin: { ...owner, assertActive() {}, declaration: { manifest: {} } }, assertAuthorityCurrent() {},
     async beforeEffect() { if (++checks === 3) { await adapter.inputs!.withdraw!(handle.ref, input); withdrew = true; } } };
   const revise = handlers.get(agentCollaborationActions.revise.capability_id)!;
-  await assert.rejects(revise({}, { runtime_id: adapter.descriptor.runtime_id, ...handle.ref, amendment: insert(input), expected_version: before.step_board!.version }, invocation), notOrigin);
+  await assert.rejects(revise({}, { runtime_id: adapter.descriptor.runtime_id, ...handle.ref, amendment: insert(input) }, invocation), notOrigin);
   // The runtime's own write for the withdrawal is checked too, inside the third wait; the handler refuses right after it.
   assert.equal(withdrew, true, "taken back during the handler's own wait");
   unchanged(await adapter.read(handle.ref), before, input);
@@ -90,6 +90,6 @@ test("RCPT-357 the runtime checks the round's own ledger again right before the 
   const { adapter, handle, input, before } = await heldRound(t);
   await adapter.inputs!.withdraw!(handle.ref, input);
   // Straight to the runtime, past the Host's check: the adapter refuses on its own record.
-  await assert.rejects(adapter.collaboration!.revise(handle.ref, insert(input), before.step_board!.version, "user"), notOrigin);
+  await assert.rejects(adapter.collaboration!.revise(handle.ref, insert(input), "user"), notOrigin);
   unchanged(await adapter.read(handle.ref), before, input);
 });

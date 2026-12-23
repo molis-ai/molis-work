@@ -1,18 +1,20 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { installHostUiText, registeredBuiltinText, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, pluginPackageText } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-host-base";
 import { goalsManifest } from "@molis-ai/molis-work-plugin-goals";
-import { createWorkbenchUiHost } from "@molis-ai/molis-work-app-workbench";
-import { createGoalsRendererFactories } from "@molis-ai/molis-work-plugin-goals/page";
+import * as view from "@molis-ai/molis-work-plugin-goals/page";
 
 installHostUiText();
-const text = registeredBuiltinText(goalsManifest);
+const text = pluginPackageText(goalsManifest);
 assert.ok(text);
-const host = createWorkbenchUiHost();
 
 export const withGoalLocale = <T>(tag: string, draw: () => T): T => runWithLocale(tag, () => runWithRegisteredText(text, draw));
 export const testGoalUi = (name: string, run: () => void | Promise<void>) => test(name, () => withGoalLocale("zh", run));
 
-
-/** Goals' contributions as renderers, mounted on the workbench's host the way the page mounts them. */
-export const goalsRenderers = createGoalsRendererFactories((contribution_id, surface, model) => host.mountDeclared({ contribution_id, surface, model }).html);
+/** Exercise the same renderers that the browser frame composes with its registered dictionary. */
+export const goalsRenderers = {
+  tree: view.createTreeRenderer, status: view.createStatusRenderer, factors: view.createFactorsRenderer,
+  momentum: view.createMomentumRenderer, dialogs: view.createDialogsRenderer, relation: view.createRelationRenderer,
+  document: view.createDocumentRenderer, context: view.createContextRenderer, policy: view.createPolicyRenderer,
+};

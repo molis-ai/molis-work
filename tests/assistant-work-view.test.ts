@@ -1,9 +1,13 @@
 import { personalPartition, personalSpace } from "./fixtures/assistant-partition.js";
+import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { openTestHome } from "./fixtures/test-home.js";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { AssistantService, AssistantStore } from "@molis-ai/molis-work-app-local-host";
-import { AssistantQuestionDrafts } from "../apps/local-host/dist/assistant/assistant-questions.js";
+import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { AgentSessionRef, AgentSessionView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { AssistantQuestionDrafts } from "../apps/local-host/dist/assistant/assistant-store.js";
 
 const REQUIRED = ["archived", "created_at", "draft", "draft_revision", "executor", "origin", "revision", "scope", "session_id", "state", "title", "updated_at", "work_id"];
 
@@ -18,6 +22,20 @@ function fixture(t: test.TestContext) {
   };
   return { store, service, storeBody };
 }
+
+test("held messages are kept whole beside the draft by id, and leave its own text and revision alone", t => {
+  const { store, service } = fixture(t);
+  const work = store.create({ actor_id: "web-user", title: "整理周报", scope: "p1", origin: null, project_ref: { project_id: "p1", storage_key: "p1" } });
+  const saved = service.saveDraft(work.work_id, "接着写的");
+  const text = "  原话\n\n一字不改 ";
+  for (const keep of [{ id: "one", text }, { id: "two", text }, { id: "one", text }]) service.changeHeldDrafts(work.work_id, { keep });
+  const view = service.changeHeldDrafts(work.work_id, { drop: "gone" });
+  assert.deepEqual(view.held_drafts, [{ id: "two", text }, { id: "one", text }], "asking twice keeps one");
+  assert.deepEqual([view.draft, view.draft_revision], [saved.draft, saved.draft_revision]);
+  service.changeHeldDrafts(work.work_id, { drop: "two" });
+  assert.ok(!("held_drafts" in service.changeHeldDrafts(work.work_id, { drop: "one" })));
+  for (const change of [{}, { keep: { id: "one" } }, { keep: { text } }]) assert.throws(() => service.changeHeldDrafts(work.work_id, change), { code: "assistant.invalid" });
+});
 
 // W2-18-A4-VIEW-01: the view is the contract's fields taken by name; nothing else a stored body holds reaches it.
 test("W2-18-A4-VIEW-01 a work's view holds exactly the AssistantWork fields, whatever its stored body carries", t => {
@@ -58,7 +76,13 @@ test("W2-18-A4-VIEW-01 a work's view holds exactly the AssistantWork fields, wha
 test("decision 91 a work's own rounds are paged, never dropped, and every half-written answer is kept", async t => {
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
   t.after(() => db.close());
-  const host = { adapter: () => ({ readSession: async () => null, read: async () => null }), reviews: { list: () => [] } };
+  const host = { adapter: () => ({
+    async readSession(session: AgentSessionRef): Promise<AgentSessionView> {
+      return { session, owner: { project_id: personalPartition.project_id, plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID, actor_id: "web-user" },
+        title: "很长的一项工作", runs: [], latest_run: null };
+    },
+    async read() { throw new Error("Expired run details"); },
+  }), reviews: { list: () => [] } };
   const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host as never, authority: async () => { throw new Error("no authority in this test"); } }, "web-user");
   const work = store.create({ actor_id: "web-user", title: "很长的一项工作", scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
   store.update("web-user", work.work_id, null, { session_id: "session-1" }, false);
@@ -77,10 +101,51 @@ test("decision 91 a work's own rounds are paged, never dropped, and every half-w
   assert.ok(pages.length > 1, "a long work is paged");
   await assert.rejects(service.rounds(work.work_id, "run-elsewhere"), (error: unknown) => (error as { code?: string }).code === "assistant.not_found");
 
-  const drafts = new AssistantQuestionDrafts({ store, actorId: "web-user", fail: (code, message) => Object.assign(new Error(message), { code }) });
+  const drafts = new AssistantQuestionDrafts({ store, actorId: "web-user" });
+  const chat = store.update("web-user", work.work_id, null, { draft: "先保留这条消息 🟢" }, false);
+  const checkChat = () => {
+    const current = store.get("web-user", work.work_id);
+    assert.equal(current.draft, chat.draft);
+    assert.equal(current.draft_revision, chat.draft_revision);
+  };
   const asked = Array.from({ length: 7 }, (_, index) => [`pending-${index}`, { answer: `第 ${index} 个回答 🟢\n${"细节".repeat(100)}` }] as const);
   for (const [pendingId, values] of asked) drafts.save(work.work_id, pendingId, values);
+  assert.throws(() => drafts.save(work.work_id, "pending-0", []), { code: "assistant.invalid" });
+  assert.throws(() => drafts.save(work.work_id, "", { answer: "changed" }), { code: "assistant.invalid" });
   assert.deepEqual(drafts.read(work.work_id), Object.fromEntries(asked), "all of them, as written");
+  checkChat();
+  drafts.drop(work.work_id, "pending-0");
+  assert.deepEqual(drafts.read(work.work_id), Object.fromEntries(asked.slice(1)));
+  checkChat();
+});
+
+test("conversation search returns only this person's readable work IDs, rechecking access on each page", async t => {
+  let denied: string | undefined;
+  const home = await openTestHome(t, { host: { overviewProjectAccess: (_, id) => id !== denied } });
+  const here = await home.createProject("Visible"), there = await home.createProject("Revocable");
+  const store = home.host.assistantStore!();
+  const create = (project: typeof here, actor_id: string = LOCAL_PERSON_ACTOR_ID, title = "June Notes") =>
+    store.create({ title, actor_id, scope: project.project_id, project_ref: project.reference, origin: null }).work_id;
+  const mine = Array.from({ length: 15 }, () => create(here));
+  create(here, "other");
+  const archived = create(here), privateDraft = create(here, LOCAL_PERSON_ACTOR_ID, "Draft");
+  store.update(LOCAL_PERSON_ACTOR_ID, archived, null, { archived: true });
+  store.update(LOCAL_PERSON_ACTOR_ID, privateDraft, null, { draft: "June Notes" });
+  const revocable = create(there);
+  const search = async (archived = false) => {
+    const ids: string[] = [];
+    let cursor: string | null = null;
+    do {
+      const page: { items: string[]; next_cursor: string | null } = await home.web.post("/api/assistant/works/search",
+        { query: "june", archived, cursor });
+      ids.push(...page.items); cursor = page.next_cursor;
+    } while (cursor);
+    return ids.sort();
+  };
+  assert.deepEqual(await search(), [...mine, revocable].sort());
+  denied = there.project_id;
+  assert.deepEqual(await search(), mine.sort());
+  assert.deepEqual(await search(true), [archived]);
 });
 
 test("works and their related objects can be followed past the first page, within the requesting person's scope", async t => {
@@ -93,6 +158,10 @@ test("works and their related objects can be followed past the first page, withi
   assert.throws(() => store.workPage("other", { cursor: read.next_cursor }), { code: "actions.input_invalid" });
   const found = read.items.map(row => row.work_id);
   store.update("web-user", found.at(-1)!, null, { archived: true });
+  assert.throws(() => store.workPage("web-user", { archived: true, cursor: read.next_cursor }), { code: "actions.input_invalid" });
+  assert.deepEqual(store.workPage("web-user", { archived: true }).items.map(work => work.work_id), [found.at(-1)]);
+  assert.equal(store.workPage("other", { archived: true }).items.length, 0);
+  assert.ok(!store.workPage("web-user", {}).items.some(work => work.work_id === found.at(-1)));
   let after: string | null = read.next_cursor;
   while (after) {
     const page = store.workPage("web-user", { cursor: after, page_size: 2 });

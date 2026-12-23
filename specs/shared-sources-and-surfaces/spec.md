@@ -155,7 +155,7 @@ interface RecentMaterial {
 | --- | --- |
 | 位置 | `<Home>/outputs/<project_id>/`，账号 Home 各有一份。不放 `projects/<id>/` 下：快照会走进去，碰到符号链接或 SQLite 文件就拒绝整份（`home-snapshot-inventory.ts:89,108`），Coding 默认在输出目录工作，这两样都常见；永久删除时那个目录也是整个搬走的，留不下文件 |
 | 存什么 | `workspace_id` 是 `workspace-output-<哈希前 24 位十六进制>`，哈希是 `sha256(project_id + "\0" + 这个项目最早一条 project_events 的 event_id)`，「最早」按 `created_at` 再按写入先后（`rowid`）排；这一行写下以后 id 以写下的为准，不再重算；`canonical_path` 是 `project-output:<project_id>`，`realpath_verified` 存 0，`display_name` 是占位的 `project-output`。用户自己选的目录照旧存绝对路径，新发 id。**两台设备上 id 必须不同，所以带上事件 id：** 事件 id 是每台设备建项目时各自随机发的，不同步（`portable-project.ts` 只投影 id、标题、时间和插件清单），`register` 在同一个事务里写第一条，所以每个项目都有；Home 整体拷到别处时跟着走，id 不变。id 相同的话，另一台设备上同路径的同名文件会被静默读到（下面「另一台设备上的引用」）。不直接随机，因为升级段不许随机（U1 §8.1）。id 也不能直接带 `project_id`：它可以含 `:`（`platform/placement.ts:22`），而 `parseWorkspaceFileSubjectId` 按第一个冒号切（`workspace-artifacts.ts:299`）；编码也不行，同步收的 id 最长 200 字符（`portable-project.ts:17`），编码后超过目录 id 200 字符的上限（C-1 的 `folderId`） |
-| 读 | 读这一列的只有 `workspace-repository.ts`，在那里把这种写法换成 `realpathSync.native(Home)/outputs/<project_id>`，`realpath_verified` 给 true（存 0：这个文件有几条查询，漏换一条时 `project-output:<id>` 也进不了 `agent-host-composition.ts:260` 的授权目录），`display_name` 给「默认输出目录」（中文原文，界面用 `L()` 翻译，文案随定样）。下游和合同拿到的还是绝对路径，公开合同不变。`<project_id>` 过 `projectDirectoryPath`，这一行的关联只许是这个项目，否则 `catalog.project_storage_invalid` |
+| 读 | 读这一列的只有 `workspace-repository.ts`，在那里把这种写法换成 `realpathSync.native(Home)/outputs/<project_id>`，`realpath_verified` 给 true（存 0：这个文件有几条查询，漏换一条时 `project-output:<id>` 也进不了 `agent-host-composition.ts:260` 的授权目录），`display_name` 改走平台字典键渲染（禁止后端硬编码中文 `"默认输出目录"` 再让前端用 `L()` 反译，见 D-90 / D-97）。下游和合同拿到的还是绝对路径，公开合同不变。`<project_id>` 过 `projectDirectoryPath`，这一行的关联只许是这个项目，否则 `catalog.project_storage_invalid` |
 | 按路径写或查 | 绝对路径到行的换算也只在 `workspace-repository.ts` 一处，见下面「路径到行」 |
 | 碰磁盘之前 | `project-paths.ts` 放两个函数，规则相同：id 过 `projectDirectoryPath`，逐级 `lstat` `outputs` 和 `<id>`，碰到符号链接或不是目录就拒绝（`catalog.project_storage_invalid`），最后核 realpath。一个只核，文件夹不在时回答「还没建」；一个核后建。`ProjectsModule` 把它们包成 `prepareWorkspaceDirectory(workspace_id, "read" \| "write")`，用户自己选的目录什么也不做。**拿这一行碰磁盘的地方都先过它：要写或要起进程的用 `write`，只读的用 `read`**，名单在下面「碰磁盘的调用方」。建项目、升级段、查询都不用 `write` |
 | 文件夹还没建 | 默认位置返回 `not_created`，读取不会创建文件夹。已关联的普通目录失效则返回 `missing`。 |
@@ -369,8 +369,12 @@ interface PresentationObject {
   /** 必须是本插件已经声明过的搜索 kind 或动作的 subject kind，不另起类型。 */
   kind: string;
   fields: Array<{ key: string; role: FieldRole; label?: TextRef }>;   // label 用插件自己的文字键，不收 literal
-  /** 插件自己的状态映射到状态环（status-ring-system）和显示用的提醒标记。ring 写族名或别名，和 renderStateRing 一致。 */
-  status?: { field: string; map: Record<string, { ring: StateRingState; attention?: AttentionState }> };
+  /**
+   * 插件自己的状态映射到状态环（status-ring-system）和显示用的提醒标记。ring 写族名或别名，和 renderStateRing 一致。
+   * label 是插件自己对这个状态的叫法（自己的文字键，不收 literal）：四种形态和文本形态都显示它，环和提醒色调不变；
+   * 不写时显示平台给环族或提醒标记的词（决定 97，2026-12-18 本人定）。
+   */
+  status?: { field: string; map: Record<string, { ring: StateRingState; attention?: AttentionState; label?: TextRef }> };
   /** 每种形态显示哪些字段；没写的形态平台不用，按梯度降一级（IUI-03）。 */
   forms: Partial<Record<FormKind, { fields: string[] }>>;
   actions?: Array<{
@@ -625,7 +629,7 @@ SDK 以唯一校验／派生入口生成完整贡献声明：id 沿 `sandboxUiCo
 
 签包客户端在合并 `{...host, ...embedded}` **之前**捕获真实 `UiPageView.surfaceSlot`，以独立窄函数参数交给组件；embedded.view 是组件数据，会覆盖 host.view，不能从它取得页面方法，更不能把函数放进持久化 interface。组件 query 只取得该插件本来有权读的引用；surface-slot 分支不把它渲染为通用表格或正文，调用公共方法后仍只接 ready／固定 size。切选择、重读、重绘、关闭先 dispose 原挂载；父端值、数量、按钮及结果不回流 query、selection 或 onRead。无声明的现有包仍没有挂载权。
 
-版本边界已核实：interface 没有独立版本，但新增的 design／part／node 结构进入 `format.builder.saved-state` 与 `format.builder.portable`，当前均为 1。一骏明确批准仅这两种格式本次保持 1：允许可选 `ui.slots`、组件 `surfaceSlot` 引用及 `surface-slot` kind；旧的无挂载位数据继续是现行格式的合法子集，不改写原数据、历史发行物或签名包，不新增升级或读时转换。未知字段、非法引用／组件、签名不符和错误版本仍严格拒绝，拒绝不改变原内容，不触碰真实 Home。本次例外独立登记在[合同变更规则](../../docs/system/CONTRACT-CHANGES.md#当前保留机制)，不借用 IM 例外、不扩到其他格式或后续变化。最终验收包含真实外部 pack→签名→安装→原舞台父组件正向，项目／Home 双路径、发布／保存／同步／停启重开往返，以及未知字段、跨贡献、篡改、旧代次和子端回流拒绝；不以测试注入 descriptor 代替实际生产路径。项目与 Home 签包分别使用不同插件 ID 验证真实安装与挂载。同一 canonical ID 的签包改换范围，仍由现行 BL-628 的 `assertScopeKept`／`SandboxPackageStore.scopeOf` 拒绝（包括不同版本或签名），验证拒装且零变更，不为此验收放宽安装合同。同 ID 双 scope 的准确页面绑定与隔离正向使用现有原生路径证明，签包另验原页面 scope 错绑拒绝；两类证据分别记录。
+版本边界已核实：interface 没有独立版本，但新增的 design／part／node 结构进入 `format.builder.saved-state` 与 `format.builder.portable`，当前均为 1。一骏明确批准仅这两种格式本次保持 1：允许可选 `ui.slots`、组件 `surfaceSlot` 引用及 `surface-slot` kind；旧的无挂载位数据继续是现行格式的合法子集，不改写原数据、历史发行物或签名包，不新增升级或读时转换。未知字段、非法引用／组件、签名不符和错误版本仍严格拒绝，拒绝不改变原内容，不触碰真实 Home。本次例外独立登记在[合同变更规则](../../docs/system/CONTRACT-CHANGES.md#mechanisms-kept-today)，不借用 IM 例外、不扩到其他格式或后续变化。最终验收包含真实外部 pack→签名→安装→原舞台父组件正向，项目／Home 双路径、发布／保存／同步／停启重开往返，以及未知字段、跨贡献、篡改、旧代次和子端回流拒绝；不以测试注入 descriptor 代替实际生产路径。项目与 Home 签包分别使用不同插件 ID 验证真实安装与挂载。同一 canonical ID 的签包改换范围，仍由现行 BL-628 的 `assertScopeKept`／`SandboxPackageStore.scopeOf` 拒绝（包括不同版本或签名），验证拒装且零变更，不为此验收放宽安装合同。同 ID 双 scope 的准确页面绑定与隔离正向使用现有原生路径证明，签包另验原页面 scope 错绑拒绝；两类证据分别记录。
 
 签包候选 `07799208cbc7fc9aa18ccacbda39d45f0843a353` 已完成上述生产接线，独立限定复核无 Blocker/P1，尚未合回本批。实际整体构建及两份定向文件 3/3 通过：外部 CLI 打包、签名、project／Home 两范围真实安装和原直接地址，浏览器各显示唯一原载体，原 query 经可信 reserve/read 在父组件呈现，子页面没有原件标题或按钮；Inbox 做完／忽略各使原记录 revision 仅增加一次并出现真实回执。普通子传输、跨贡献、签名篡改和同 ID 换范围被拒。Studio 发布采用同一 `builderReleaseInterface`，v1 草稿重开与 portable 恢复保留 ui／组件引用及原签名字节，非法写入和错误版本在副作用前拒绝。已修复原页面启动误认 UUID 长度和 Studio 发布漏传 ui；首轮回执断言也未通过，不把首轮失败计为通过。
 
@@ -641,7 +645,7 @@ SDK 以唯一校验／派生入口生成完整贡献声明：id 沿 `sandboxUiCo
 
 ## 8. 存量数据
 
-以下是 C-1 当时的存量方案，现行目录合同见第 3 节，预 1.0 按零迁移规则执行。
+以下是 C-1 当时的存量历史方案（**已由 Pre-1.0 零迁移与 `SLIM-05` 取代**）：不再走 U1 升级段或版本号迁移，现行表均幂等建表，目录合同见第 3 节。
 
 `is_default` 改成 `roles`，属于改库结构。第 02 批已经定下真实 Home 清空重建，各库从统一起点的第 1 版开始。所以这一步：
 

@@ -144,7 +144,7 @@ export function registerProtectedConflictPages(adapter: SyncReplicaAdapter, db: 
     const token = JSON.stringify([snapshot, protection.accessRevision!()]);
     if (authenticatedJournals.get(protection) !== token) {
       if (adapter.conflicts().length !== total) return false;
-      if (JSON.stringify([snapshot, protection.accessRevision!()]) !== token) throw new ActionError('sync.protection_changed', 'SYNC_PROTECTION_CHANGED', {kind: 'internal'});
+      if (JSON.stringify([snapshot, protection.accessRevision!()]) !== token) throw new ActionError('sync.protection_changed', 'Local protection changed during conflict lookup', { kind: 'internal', text_key: 'workbench.sync-error.protection-changed' });
       authenticatedJournals.set(protection, token);
     }
     return true;
@@ -217,7 +217,7 @@ export function registerReplicaConflictPage(adapter: SyncReplicaAdapter, db: Rep
     db.exec('SAVEPOINT replica_conflict_page_read');
     try {
       const state = db.prepare('SELECT snapshot,decisions,waiting FROM replica_conflict_page_state WHERE id=1').get();
-      if (!state) throw new ActionError('sync.conflict_page_state_missing', 'SYNC_CONFLICT_PAGE_STATE_MISSING', {kind: 'internal'});
+      if (!state) throw new ActionError('sync.conflict_page_state_missing', 'Conflict page state missing', { kind: 'internal', text_key: 'workbench.sync-error.conflict-page-state-missing' });
       const snapshot = String(state.snapshot);
       const total = Number(state.waiting) + Number(state.decisions);
       if (wholeScope && !wholeScope(snapshot, total)) {
@@ -229,7 +229,7 @@ export function registerReplicaConflictPage(adapter: SyncReplicaAdapter, db: Rep
       const rows = readWindowRows(db, after, wireOrder);
       const conflicts = rows.map(row => ({ key: String(row.key), reason: String(row.reason), waiting: !!row.waiting }));
       authorize();
-      if (wholeScope && !wholeScope(snapshot, total)) throw new ActionError('sync.conflict_scope_changed', 'SYNC_CONFLICT_SCOPE_CHANGED', {kind: 'internal'});
+      if (wholeScope && !wholeScope(snapshot, total)) throw new ActionError('sync.conflict_scope_changed', 'Conflict lookup scope changed', { kind: 'internal', text_key: 'workbench.sync-error.conflict-scope-changed' });
       db.exec('RELEASE replica_conflict_page_read');
       return {
         conflicts, waitingCount: Number(state.waiting), decisionCount: Number(state.decisions), snapshot,

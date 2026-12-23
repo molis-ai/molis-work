@@ -1,12 +1,22 @@
-import { defineErrorCodes, type ActionError } from "../platform/action-errors.js";
-import type { PluginManifest } from "../platform/plugin-manifest.js";
+import { defineErrorCodes, type ActionError } from "../platform/action-errors-and-client.js";
+import type { BlobSource } from "../platform/asset-ref.js";
+import type { PluginManifest } from "../platform/plugin-core-specs.js";
 import catalog from "./material-catalog.json" with { type: "json" };
+import { materialFormats, type MaterialDocumentFormat, type MaterialFormat, type MaterialType } from "./material-formats.js";
 import { CONVERSATION_ATTACHMENT_IMAGE_TYPES, type ConversationAttachment, type ConversationAttachmentContent, type ConversationAttachmentImageType, type MaterialCoverageStatus } from "./conversation-attachments.js";
+
+export { documentExtensions, materialFormats, type MaterialAttachmentClass, type MaterialFormat, type MaterialType } from "./material-formats.js";
+export { CONVERSATION_ATTACHMENT_LIMITS, MATERIAL_FILE_MAX_BYTES } from "./conversation-attachments.js";
 
 export { CONVERSATION_ATTACHMENT_IMAGE_TYPES, type ConversationAttachment, type ConversationAttachmentContent, type ConversationAttachmentImageType, type MaterialCoverageStatus };
 
-/** Host extraction consumes already-authorized bytes, never an arbitrary filesystem path. */
-export interface MaterialSource { file_name: string; bytes: Uint8Array }
+/**
+ * One file for the Host's extraction: its name, whose suffix decides the reader, and a handle to bytes the caller may already read, never a
+ * filesystem path. The Host streams the handle and stops at the size limit, whatever size the handle states.
+ */
+export interface MaterialSource { readonly file_name: string; readonly blob: BlobSource }
+/** A file whose bytes are already in memory, as a decoded upload is. */
+export interface MaterialBytes { file_name: string; bytes: Uint8Array }
 export interface MaterialLine { text: string; confidence: number | null }
 export interface MaterialPage { number: number; text: string; method: string; confidence: number | null; lines?: MaterialLine[] }
 export interface MaterialExtraction {
@@ -47,12 +57,12 @@ export type MaterialExtractor = (source: MaterialSource, options?: MaterialExtra
 
 /**
  * The source reader's error codes, every one `material.source.<reason>`. The kind is the sort of failure; the Host's edges turn it into the
- * status (plugin SDK `actionHttpStatus`). A source that cannot be read answered 422 before, which has no kind, so it is a request that
- * cannot be done (400) unless the code says too large (413) or cancelled (499).
+ * status (plugin SDK `actionHttpStatus`). A source that cannot be reached or read now is unavailable (503), a domain
+ * the caller may not read is forbidden (403), too large is 413 and cancelled 499; the rest are requests that cannot be done (400).
  */
-export const materialSourceErrors = defineErrorCodes("material.source", {
+export const materialSourceErrors = /* @__PURE__ */ defineErrorCodes("material.source", {
   cancelled: "cancelled",
-  dns_unavailable: "invalid",
+  dns_unavailable: "unavailable",
   domain_not_allowed: "forbidden",
   interrupted: "invalid",
   invalid_encoding: "invalid",
@@ -63,7 +73,7 @@ export const materialSourceErrors = defineErrorCodes("material.source", {
   redirect_limit: "invalid",
   restricted: "invalid",
   too_large: "too_large",
-  unavailable: "invalid",
+  unavailable: "unavailable",
   unsupported: "invalid",
   unsupported_encoding: "invalid",
 });
@@ -86,14 +96,14 @@ export type MaterialWebsiteReader = (url: string, options?: { signal?: AbortSign
 export interface MaterialUpload { file_name: string; data_base64: string }
 export interface MaterialDocument {
   name: string;
-  format: "markdown" | "html" | "text" | "csv";
+  format: MaterialDocumentFormat;
   content: string;
   /** Semantic content has no stable page number; do not invent one for DOCX or archive entries. */
   coverage: Pick<MaterialExtraction["coverage"], "status" | "issues" | "truncated">;
 }
 export interface MaterialDocumentBatch { documents: MaterialDocument[]; warnings: string[] }
 export interface MaterialDocumentOptions { signal?: AbortSignal; timeoutMs?: number }
-export type MaterialDocumentReader = (sources: readonly MaterialSource[], options?: MaterialDocumentOptions) => Promise<MaterialDocumentBatch>;
+export type MaterialDocumentReader = (sources: readonly MaterialBytes[], options?: MaterialDocumentOptions) => Promise<MaterialDocumentBatch>;
 
 /** The readable content and provenance of a fetched source; business conversions remain with the plugin. */
 export interface MaterialSourceContent {
@@ -109,23 +119,6 @@ export interface MaterialSourceContent {
   segments?: MaterialExtraction["segments"];
 }
 
-export type MaterialType = "text" | "data" | "html" | "pdf" | "image";
-export type MaterialAttachmentClass = "document" | "unparsed_sheet" | "unparsed_office";
-export interface MaterialFormat {
-  readonly extensions: readonly string[];
-  readonly extractor?: MaterialType;
-  readonly mime?: string;
-  readonly office?: string;
-  readonly document?: MaterialDocument["format"] | "word" | "archive";
-  readonly attachment?: MaterialAttachmentClass;
-  readonly linked_media?: boolean;
-  readonly editable_source?: boolean;
-  readonly skip_onboarding?: boolean;
-}
-
-// R8 catalog data: suffixes, MIME types and reader capabilities describe supported file formats.
-// Desktop embeds the same catalog to filter entries before reading bytes from a granted folder.
-export const materialFormats = catalog.formats as readonly MaterialFormat[];
 const byExtension = new Map(materialFormats.flatMap(format => format.extensions.map(ext => [ext, format] as const)));
 export function materialFormatOf(fileName: string): MaterialFormat | undefined {
   const suffix = /(?<=[^/\\])\.[^./\\]+$/u.exec(fileName)?.[0]?.toLowerCase();
@@ -136,8 +129,6 @@ export function materialTypeOf(fileName: string): MaterialType | null {
   return materialFormatOf(fileName)?.extractor ?? null;
 }
 
-export const documentExtensions = materialFormats.filter(format => format.document).flatMap(format => format.extensions);
-
 export type MaterialWalk = "material" | "workspace" | "mentions" | "linked";
 
 // R8 catalog data: preserve the directory exclusions and the recognized hidden files of each reader.
@@ -147,7 +138,10 @@ export const materialFileRules = {
   unreadable: materialFormats.filter(format => format.skip_onboarding).flatMap(format => format.extensions),
 };
 
-/** A capability listing, with the provider identity needed to disambiguate equal action IDs. */
+/**
+ * A capability listing, with the provider identity needed to disambiguate equal action IDs. The platform's own readers have no `plugin_uuid`:
+ * `documents` is what `readDocuments` takes (a ZIP of documents among them), every other one is what `extract` reads.
+ */
 export interface MaterialExtractorEntry {
   readonly plugin_uuid: string | null;
   readonly extractor: string;
@@ -259,14 +253,6 @@ export function codeRootFile(path: string): boolean {
  * for that caller when a round shows it to the model. Nothing here is a 成果: an attachment never enters the 成果库.
  */
 export const CONVERSATION_ATTACHMENT_SUBJECT_KIND = "conversation_attachment";
-export const CONVERSATION_ATTACHMENT_LIMITS = {
-  /** A picture: what the model providers take in one image. */
-  image_bytes: 5 * 1024 * 1024,
-  /** A document read for its text (PDF, Office, text, a picture's words). */
-  document_bytes: 25 * 1024 * 1024,
-  /** A name as the person sees it. */
-  title_chars: 200,
-} as const;
 
 /** Pure JSON-serializable format tables derived from `material-catalog.json` for browser composer attachment preflight. */
 export interface ConversationAttachmentFormats {

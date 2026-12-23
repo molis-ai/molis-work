@@ -5,6 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { readErrorWord, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 
 // W3-01 F: 设置 › 诊断 looks a call up by its 诊断编号, and the call history shows the id of each row. The pages are served by the real Host
@@ -26,7 +27,7 @@ async function withPages(run: (context: { read: (path: string, locale?: "zh" | "
   const catalog = await openMolisWorkProjectCatalog({ homeDirectory: home });
   const created = await catalog.createProject({ display_name: "诊断范围", actor_id: "test" });
   catalog.close();
-  const host = new MolisWorkLocalHost({ homeDirectory: home, functions: { env: {} } });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, functions: {} });
   const server = createMolisWorkWebServer({ homeDirectory: home, localHost: host, controlToken: "call-diagnostics-test-control-token" });
   try {
     await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
@@ -87,7 +88,9 @@ test("the diagnostics page lists the rows of the operation whose 诊断编号 is
     // A call of no project is found too, and says so; it links to the call history of Home.
     const home = rowsOf(await read("/settings/diagnostics?call=d4e5f607"))[0]!;
     assert.match(home, /写入磁盘/);
-    assert.match(home, /失败原因：磁盘已满/, "a command that ran and failed keeps the line of what went wrong");
+    assert.match(home, /test\.disk_full/);
+    assert.ok(home.includes(`失败原因：${readErrorWord("common.error.internal", "zh")}`));
+    assert.doesNotMatch(home, /磁盘已满/, "the developer diagnostic stays in the log");
     assert.match(home, /不属于任何项目/);
     assert.match(home, /href="\/settings\/history"/);
   });
@@ -213,6 +216,26 @@ test("the call history shows the id of every row with a copy button, 未执行 f
   });
 });
 
+test("104-2 a call row names its action and provider in the page's language, from the words it kept, on both call views", { timeout: 60_000 }, async () => {
+  await withPages(async ({ read, projectId, record }) => {
+    // An action and provider that name their words (`title_text`), and a Host action whose words the platform's library holds.
+    record(A, "test.fixture.write", "保存设置", refused, {}, { provider_title: "要求、证据与认可",
+      words: { title_text: { key: "workbench.periodic-tasks.project-schedules" }, provider: { kind: "system", title_text: { owner: "workbench", key: "workbench.provider.acceptance" } } } });
+    record(B, "agent.evidence.check", "Check command receipts", refused, {}, { provider_id: "platform", provider_title: "", words: { provider: { kind: "system" } } });
+    for (const path of ["/settings/diagnostics", `/settings/history?project=${projectId}`]) {
+      for (const locale of ["zh", "en"] as const) {
+        const rows = rowsOf(await read(path, locale));
+        const row = (id: string) => rows.find(item => item.includes(`data-molis-call-id="${id}"`))!;
+        assert.match(row(A), new RegExp(`<strong>${readWorkbenchText("workbench.periodic-tasks.project-schedules", locale)}</strong>`), `${path} ${locale}`);
+        assert.ok(row(A).includes(readWorkbenchText("workbench.provider.acceptance", locale)), `${path} ${locale}: the provider in the page's language`);
+        assert.ok(row(B).includes(`<strong>${readWorkbenchText("workbench.capability-library.platform--agent-evidence-check.title", locale)}</strong>`), `${path} ${locale}`);
+      }
+      // The words it was recorded in stay only where no key says otherwise.
+      assert.doesNotMatch(rowsOf(await read(path, "en")).join(""), /保存设置|要求、证据与认可/u, path);
+    }
+  });
+});
+
 test("B27-UI-05/06 · F-01/F-02: both call views show local time and keep technical identifiers in details", { timeout: 60_000 }, async t => {
   const previousZone = process.env.TZ;
   process.env.TZ = "America/Los_Angeles";
@@ -229,7 +252,8 @@ test("B27-UI-05/06 · F-01/F-02: both call views show local time and keep techni
     const failed = { ok: false, code: "test.sync_failed", message: "无法读取 <目录>" };
     record(E1, "test.fixture.sync", "保存配置", failed);
     t.mock.timers.tick(2000);
-    record(E2, "test.fixture.sync", "保存配置", failed);
+    record(E2, "test.fixture.sync", "保存配置", { ...failed, message: "Another diagnostic for the same failure" });
+    record(C, "test.fixture.run", "运行", { ok: false, code: "actions.model_required", message: "No configured model" });
 
     // VUX-52 / VUX-56 / VUX-58: the actual HTTP entry points share the same view and expose the diagnostic copy hook.
     for (const path of ["/settings/diagnostics", `/settings/history?project=${projectId}`]) {
@@ -258,12 +282,16 @@ test("B27-UI-05/06 · F-01/F-02: both call views show local time and keep techni
           assert.match(time?.[2] ?? "", /^11\/3\/2026, 10:19:43 PM$/);
           assert.match(folded!, /Same result 2 times in a row, first at 11\/3\/2026, 10:19:41 PM/);
           // English takes its label separator from common.punctuation.label-separator (": ") since #2035.
-          assert.match(folded!, /Reason for failure: 无法读取 &lt;目录&gt;/);
+          assert.match(folded!, /Reason for failure: /);
         } else {
           assert.match(time?.[2] ?? "", /^2026\/11\/3 22:19:43$/);
           assert.match(folded!, /连续 2 次相同结果，最早 2026\/11\/3 22:19:41/);
-          assert.match(folded!, /失败原因：无法读取 &lt;目录&gt;/);
+          assert.match(folded!, /失败原因：/);
         }
+        assert.ok(folded!.includes(readErrorWord("common.error.internal", locale)));
+        assert.doesNotMatch(byId(E2), /无法读取|&lt;目录&gt;|<目录>|Another diagnostic/);
+        assert.ok(byId(C).includes(readErrorWord("common.error.model-required", locale)));
+        assert.doesNotMatch(byId(C), /No configured model/);
         assert.doesNotMatch(folded!, /test\.sync_failed/);
         assert.match(foldedDetails!, /test\.sync_failed/);
       }

@@ -1,6 +1,6 @@
 # Guardrails and their data (tooling/gates)
 
-Status: current. Since `113-2` (decision 70) only checks that hold a `C-01..C-12` security floor or prevent real, irreversible
+Status: current. Since `113-2` (decision 70) only checks that hold a `C-01..C-12` safety floor or prevent real, irreversible
 damage may block a merge, plus the absolute syntax-tree lint rules of decision 89 ("Static checks"). Every one of them passes or fails on the working tree alone: there is no number that "may only go
 down", no comparison with the merge-base, no baseline to update and no `--base`, `--update` or `--report` option. Quality rules
 (length, counts, lint style, document shape, public API shape, page weight) live in the development requirements
@@ -10,18 +10,18 @@ history of the retired gates is in [specs/archive/repository-anti-corruption](..
 
 ## The CI guardrails (2 standalone commands + 8 health guardrails)
 
-Under [Decision 88](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-88) D13, the planned batch gates (`110`/`111` G1–G5, `56` `N22-G`, and `91B-4` static CSS/`confirm()` bans) remain merge-blocking gates as those batches land, so the count of active health guardrails grows with each corresponding PR. Under D15, `F-TEST-03` also forbids 1-argument `assert.throws`/`assert.rejects`, CI runs `cargo test --lib` on `server/`, and a scheduled test gets one attempt if either test column of an `S-*.md` record cites it or its filename starts with `security-invariants-`. The first failure counts in the product subset and the test pool. Under 2026-12-08 `A10`, `security-invariants.mjs` extracts test titles via AST and verifies code-column symbols exist (dead-export cleanup is one-off with no blocking dead-export gate).
+Under [Decision 88](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-88) D13, the already-landed `110`/`111` G1–G5 gates (see [G1–G5](#g1-g5)) and the `confirm()`/`alert()`/`prompt()` static ban (`no-window-dialog` in `pnpm lint:ci`) are active merge-blocking gates, alongside the [91B-4 UI checks](#pane-and-document-checks). `56` `N22-G` becomes blocking when that batch lands. Under D15, `F-TEST-03` also forbids 1-argument and tautological-matcher `assert.throws`/`assert.rejects`, CI runs `cargo test --lib` on `server/`, and a scheduled test gets one attempt if root `package.json`'s `test:security` script targets it, either test column or backticked prose path of an `S-*.md` record cites it, or its filename matches `security-invariants-*.test.*` or `*-security*.test.*` (also `_security` / `.security`). The first failure counts in the product subset and the test pool. Under 2026-12-08 `A10`, `security-invariants.mjs` extracts test titles via AST and verifies code-column symbols exist (dead-export cleanup is one-off with no blocking dead-export gate).
 
 | # | Guardrail | What it guards | Where it runs |
 | --- | --- | --- | --- |
 | 1 | Secret scan: no API key, token, private key, JWT or `secret = "…"` literal in the lines a change adds | C-02 (secrets stay isolated; only references travel) | `pnpm secrets:check` (`scripts/check-secrets.mjs`); CI step "No credentials in the commits this change adds" |
-| 2 | Package boundaries: dependency direction and cycles, no deep imports into another package, `node:sqlite` only (no `better-sqlite3`), plugin code kept off the Node built-ins it must reach through platform services, platform code that imports no plugin package, the install-package self-check | C-10 (tiered extension processes by `local_access`, partitioned libraries, no npm lifecycle scripts), C-03/C-06 (plugins reach files and processes only through the platform's path checks and restricted execution), and the one-way package graph `AGENTS.md` requires | `pnpm boundary:check` (`scripts/check-package-boundaries.mjs`); CI step "Package boundaries" |
+| 2 | Package boundaries: dependency direction and cycles (including `source-import-cycle` forbidding circular file imports inside `apps/local-host/src` and each package split out of it), no deep imports into another package, `node:sqlite` only (no `better-sqlite3`), plugin code kept off the Node built-ins it must reach through platform services, platform code that imports no plugin package, the install-package self-check | C-10 (tiered extension processes by `local_access`, partitioned libraries, no npm lifecycle scripts), C-03/C-06 (plugins reach files and processes only through the platform's path checks and restricted execution), and the one-way package graph `AGENTS.md` requires | `pnpm boundary:check` (`scripts/check-package-boundaries.mjs`); CI step "Package boundaries" |
 | 3 | Health 1 — Security invariants: every record under `docs/system/security-invariants/` names tests that exist, AST-extracted title fragments match, code-column symbols exist (A10), and the CI column names tests CI actually runs; every `tests/security-invariants-*.test.ts` is named by a record | C-01..C-12 (a floor with no test behind it is no floor) | `pnpm health:check` |
 | 4 | Health 2 — Table owners: a table is read and written only by the package that creates it, except what `table-owners.json` lists | C-10 / C-12 (independent partition libraries; no second writer corrupting another owner's rows) | `pnpm health:check` |
-| 5 | Health 3 — Plugin names in the platform: platform sources (`apps`, `packages`, `horizontal`, `modules`, `server`) name no plugin (per User 2026-12-06 approval #18, TS comments and generic HTML/VCS/PDF/UI/English bare words are ignored). Every remaining entry is listed in `platform-plugin-names.json`, one line per file with its count and rationale/owner; lines are only ever deleted, never added (user 2026-12-05) | Decision 70's platform–plugin decoupling: the platform branches on no plugin, so every plugin is treated alike | `pnpm health:check` |
+| 5 | Health 3 — Plugin names in the platform: platform sources (`apps`, `packages`, `horizontal`, `modules`, `server`) name no plugin (per User 2026-12-06 approval #18, TS comments and generic HTML/VCS/PDF/UI/English bare words are ignored), and platform dictionaries (`apps/workbench/resources/locales/`, `horizontal/plugin-studio/locales/`, `modules/shelf/locales/`; excluding dev component-board samples under `catalog/`) name no plugin or official-integration provider by its `<prefix>.directory.name` display name in that language (decision 97). Every remaining entry is listed in `platform-plugin-names.json`, one line per file with its count and rationale/owner; lines are only ever deleted, never added (user 2026-12-05) | Decision 70's platform–plugin decoupling and decision 97's word ownership: the platform neither branches on a plugin nor names one in its own copy | `pnpm health:check` |
 | 6 | Health 4 — Test import splits: no test process loads one package from both its source (`../P/src`) and its build (package name, `../P/dist`), absolute zero | Test evidence integrity: a split process tests a different module instance from the one the product runs | `pnpm health:check`; fix splits with `node scripts/test-imports.mjs --write` |
-| 7 | Health 5 — Refusal assertions (`F-TEST-03`): no test under `tests/` writes a 1-argument `assert.throws`/`assert.rejects` (D15 ①) or a 2-argument call whose second argument is a string or `undefined` | Refusal evidence integrity: an unchecked or bare-string matcher accepts any error, so a refusal test passes for the wrong reason | `pnpm health:check`; fix matchers with a `RegExp`, an error object or a validation function |
-| 8 | Health 6 — Plugin registry: the built-in plugin registry matches `node scripts/generate-plugin-registry.mjs` | Real damage: a stale registry assembles the wrong plugins | `pnpm health:check` |
+| 7 | Health 5 — Refusal assertions (`F-TEST-03`): no tracked test file across the workspace (excluding `specs/archive/`) writes a 1-argument `assert.throws`/`assert.rejects` (D15 ①), a 2-argument call whose second argument is a string or `undefined`, or a tautological matcher (`() => true`, `(_) => { return true; }`, `Boolean`, `Object`, `{}`, `/.*/`) | Refusal evidence integrity: an unchecked, bare-string, or tautological matcher accepts any error, so a refusal test passes for the wrong reason | `pnpm health:check`; fix matchers with `{ code: "…" }`, a non-trivial `RegExp`, an error class, or a predicate checking the error |
+| 8 | Health 6 — Check plugin package declarations and prevent application dependencies on plugin source packages | A missing or foreign factory could ship the wrong implementation | `pnpm health:check` |
 | 9 | Health 7 — Vendored packages: every `vendor/**/*.tgz` has a `.sha256` and `.provenance.json` that match the archive | Supply-chain integrity: an unrecorded vendored archive is code nobody can verify or rebuild | `pnpm health:check` |
 | 10 | Health 8 — Interface words: every `t(…)` key exists for every declared language with the same arguments | Real damage: a missing word shows a raw key to the user | `pnpm health:check` |
 
@@ -38,7 +38,26 @@ git fetch origin main && pnpm secrets:check        # guardrail 1, every commit o
 
 Exit codes of `check-health-gates.mjs`: 0 passed, 1 a guardrail failed, 2 the command or the environment is unusable. A
 failure names the guardrail, the file and line, and what to do; there is never a number to raise. Changing a guardrail or
-CI is a red line: ask the user first (`AGENTS.md`, "协作").
+CI is a red line: ask the user first (`AGENTS.md`, "Red Lines (Ask User First)").
+
+<a id="g1-g5"></a>
+
+## G1–G5: what keeps the unified partitions from coming apart
+
+[Decision 66](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-66) approved five gates against the retired plugin kinds, and
+decision 88 D13 keeps them merge-blocking. Each is held by a guardrail above or by a test on what the product really does, so there is no
+script of its own, no count and no baseline. A pull request runs the tests its change selects (`scripts/affected-tests.mjs`,
+decision 85), so each gate test is in the "Run after a change" list of every package that can break it: G2 in each built-in plugin's README,
+G4 and G5 for publishing in `horizontal/placement`; a change to the Manifest contract, to storage or to the sync core selects the
+full suite. Anything else meets them in the nightly full run. Weakening one of these tests is weakening the gate: ask the user first.
+
+| Gate | What may not come back | Held by | CI job |
+| --- | --- | --- | --- |
+| G1 | Platform code or dictionaries that name a plugin | Health 3 (row 5) and the platform-to-plugin import rule of `pnpm boundary:check` (row 2) | `checks` |
+| G2 | A second kind of plugin: always on, personal, hidden, dual, cross-project, or a built-in that asks to run in the Home | `tests/security-invariants-plugin-installations.test.ts` (`UPP-19`, `RAC-386`, S-34): the Manifest parser refuses each retired field, and every built-in plugin's Manifest is checked (the official connector drivers sit in the Home software layer by decision D3, `specs/plugin-specials-demotion` P6). `tests/builtin-plugin-assembly-gate.test.ts` (`RAC-2650`) keeps the approved build-time exceptions empty and `packages/test-kit/tests/boundaries.test.mjs` the plugin module import allowlist; `project_plugin_exclusions` is judged in review | `security-invariants`, `checks` |
+| G3 | A plugin table that tells projects apart by `project_id` | `tests/security-invariants-partition-isolation.test.ts` (`UPP-05`): makes the tables every shipped plugin declares and reads their columns. Platform loops over partitions walk `listPartitions()`, never `listProjects()` or the `projects` directory, and no `project_rows` comes back; that half is judged in review | `security-invariants` |
+| G4 | An overview or a publication that wakes or opens projects it does not concern | `tests/call-budget.test.ts` (S-partition-wake-scope): 20 projects, 19 asleep, the same number of databases opened, no project opened, no instance or process started | `product-subset` |
+| G5 | A sync round that carries the access token or a path of this machine; a package under the platform's own identity | `tests/security-invariants-sync-outbound-scan.test.ts` (S-sync-outbound-no-secrets), `tests/security-invariants-person-settings.test.ts` (`UPP-15`) and the tests of [S-reserved-host-prefix](../../docs/system/security-invariants/S-reserved-host-prefix.md) | `security-invariants` |
 
 ## CI
 
@@ -48,7 +67,7 @@ successful change selection (`scripts/ci-test-selection.mjs`).
 | Job | What it runs |
 | --- | --- |
 | `build` | `pnpm build` once on Linux; every Linux job unpacks the same outputs |
-| `checks` | Secret scan; shell and Python checks (`native-checks.mjs shell` / `python`, when such files changed); the guardrails (`node scripts/check-health-gates.mjs`); the blocking lint rules (`pnpm lint:ci`); package boundaries; the product launchers' `tsc`; the product contract tests (step "Build product contracts hold": `storage-baseline`, `home-store-baselines`, `release-assets`, `installer-symlink-dependencies`, `shell-page-gate`, `artifact-type-gate`, `artifact-declaration-gate`, `secret-scan`); `pnpm test:contracts`; the guardrail and CI scripts' own tests when their inputs changed (`node scripts/run-tests.mjs --gate-rules`). It replaced the old `gates`, `gates-built`, two `gate-rules` shards, `secret-scan` and `shell-checks` jobs |
+| `checks` | Secret scan; shell and Python checks (`native-checks.mjs shell` / `python`, when such files changed); the guardrails (`node scripts/check-health-gates.mjs`); tiered spec-reference check (`node scripts/check-spec-coverage.mjs --strict-refs`, blocking `stale-reference` and `duplicate-id` while keeping `uncovered` report-only, Decision 107 `#57`); the blocking lint rules (`pnpm lint:ci`); package boundaries; the product launchers' `tsc` and test typecheck (`pnpm typecheck:tests`, Decision 107 `#52`); the product contract tests (step "Build product contracts hold": `storage-baseline`, `home-store-baselines`, `release-assets`, `installer-symlink-dependencies`, `shell-page-gate`, `artifact-type-gate`, `artifact-declaration-gate`, `secret-scan`); `pnpm test:contracts`; the guardrail and CI scripts' own tests when their inputs changed (`node scripts/run-tests.mjs --gate-rules`). It replaced the old `gates`, `gates-built`, two `gate-rules` shards, `secret-scan` and `shell-checks` jobs |
 | `native-checks` | rustfmt, clippy and `cargo test`, the Swift type check (macOS; only when native inputs changed) |
 | `security-invariants` | `pnpm test:security` (with Linux Chrome hard preflight + `--no-sandbox` and `--fail-on-all-skipped`), 5 shards (was 8) |
 | `security-invariants-macos` | `pnpm test:security:macos --with-macos-cases`, 2 shards (skipped on pull requests and `merge_group`; runs nightly on `main`, on unverified pushes and on manual runs) |
@@ -56,11 +75,11 @@ successful change selection (`scripts/ci-test-selection.mjs`).
 | `account-login` | the P1 login contract and regression against the pinned Auth revision |
 
 No CI step runs a test that scans source text with a pattern or counts occurrences per file against a recorded number. The rules such
-tests once held (the Host registers no 成果 version for a plugin, platform code holds no plugin's internal objects, a new whole-page
+tests once held (the Host registers no artifact version for a plugin, platform code holds no plugin's internal objects, a new whole-page
 producer needs a shell-page exception, interface words are not glued to Chinese punctuation) are norms in
 [`docs/system/CODE-QUALITY-AND-ANTICORRUPTION.md`](../../docs/system/CODE-QUALITY-AND-ANTICORRUPTION.md) §5, checked in review
 (user 2026-12-09, sweep-11). The behaviour behind them stays tested where it can be observed: `artifact-declaration-gate` refuses an
-undeclared 成果 write, and `shell-page-gate` crawls a seeded workbench.
+undeclared artifact write, and `shell-page-gate` crawls a seeded workbench.
 
 The full suite (`.github/workflows/full-suite.yml`, the `full-suite` label, nightly and manual) runs every test file on 14
 shards (ratified by Decision 87 A4-1; was 30/60). The full-screen visual crawl tests run there too and are informative only; the separate visual-audit workflow
@@ -83,18 +102,19 @@ None of these block CI. Run them when the change calls for it and say what they 
 
 | Tool | What it shows |
 | --- | --- |
-| `pnpm page-assets:check` (`scripts/gates/page-assets.mjs`) | Static asset sizes per route against `page-asset-budgets.json` (see `docs/cli-and-development.md`, "页面资源体积") |
-| `node scripts/gates/first-screen.mjs` | First-screen bytes sampled over HTTP from an isolated Home (see `docs/cli-and-development.md`, "首屏字节") |
+| `pnpm page-assets:check` (`scripts/gates/page-assets.mjs`) | Static asset sizes per route against `page-asset-budgets.json` (see `docs/cli-and-development.md`, "Page asset sizes") |
+| `node scripts/gates/first-screen.mjs` | First-screen bytes sampled over HTTP from an isolated Home (see `docs/cli-and-development.md`, "First-screen bytes") |
 | `pnpm visual:compare` | Pixel comparison of shared styles and the shell |
-| `node scripts/check-spec-coverage.mjs` | Whether the acceptance criteria of specs in progress have IDs and tests that cite them (`--strict` exits 1 on a problem; `specs/README.md`, "验收编号") |
+| `node scripts/check-spec-coverage.mjs` | Whether the acceptance criteria of specs in progress have IDs and tests that cite them (`--strict-refs` is the tiered blocking gate for `stale-reference` and `duplicate-id` wired into CI `checks` and `pnpm t1` per Decision 107 `#57`; `--strict` additionally fails on `uncovered` and stays on-demand; `specs/README.md`, "Acceptance IDs") |
 | `node scripts/gates/translations.mjs --missing` | Print every repository failure, including dynamic calls and unreferenced words |
 | `node scripts/test-imports.mjs --check --chains` / `--report` / `--write` | Which test processes load a package twice, and the rewrite plan that fixes them |
 | `node scripts/gates/package-inventory.mjs --table` / `--check` | Prints (`--table`) or verifies (`--check`) the machine columns of the package inventory in `docs/system/PACKAGE-BOUNDARIES.md` §7 |
-| `pnpm typecheck:tests` | TypeScript diagnostics of `tests/` (no baseline; fix what you touch) |
+| `pnpm typecheck:tests` | TypeScript diagnostics of `tests/` (passes cleanly; now runs in `pnpm t1` and CI `checks` per Decision 107 `#52`, and can also be run standalone) |
 | `pnpm lint` | Biome over the code folders, see below |
-| `node scripts/audit-ui-copy.mjs --strict` | The interface copy and language hygiene audit (`apps/workbench/README.md`, "界面文字") |
+| `node scripts/audit-ui-copy.mjs --strict` | The interface copy and language hygiene audit (`apps/workbench/README.md`, "UI text") |
 
-## Test import splits (guardrail 5)
+<a id="test-import-splits-guardrail-5"></a>
+## Test import splits (Health 4, guardrail 6)
 
 One test process that loads a package twice, once from source (`../P/src/…`, run by tsx) and once from its build (the package
 name, `../P/dist/…`, or the package name inside another package's build), holds two module instances: `instanceof` fails
@@ -113,7 +133,8 @@ test uses the other.
 
 Tests: `node scripts/run-tests.mjs tests/health-gates-test-imports-tool.test.ts`.
 
-## Interface words (part of guardrail 6)
+<a id="interface-words-part-of-guardrail-6"></a>
+## Interface words (Health 8, guardrail 10)
 
 [The shared checker](../translation-check/README.md) reads a snapshot of relative paths and file contents. It follows
 SDK UI imports (`t`, `t.text`, named `tryUiText`), constant aliases and locally forwarded parameters in the syntax tree.
@@ -131,23 +152,28 @@ The SDK compares keys and named arguments across declared languages.
     translation ports. It follows forwarded parameters through same-owner relative named imports, including aliases
     and chains of exported functions. Embedded browser scripts share wrappers by name across linked files.
   - It checks `text_key` and TextRef-shaped object initialisers (`key`, optionally `owner`, `args`, `fallback`) for
-    dynamic expressions. It skips ambiguous lone keys in partial updates and request data. It checks single-key
-    arguments to direct functions and `.text`, and explicit `key:` fields in the third argument used for error words.
-    It recognises literals, literal alternatives, table lookups, declared skill words and forwarded text references.
-    Reading `.text_key` or a known text reference's `.key` passes the reference on. An arbitrary `.key` has no such meaning.
+    dynamic expressions. It skips ambiguous lone keys in partial updates, request data, and plain single-argument calls
+    such as `lookup({ key })`: a lone `{ key }` call argument only counts when passed to a word reader (`say`, an
+    imported SDK `say` alias, or `*.text`), or as an explicit `key:` field in a third error-words argument (`{ key, args? }`).
+    It also recognises explicit `*TextRef` / `ActionErrorText` type annotations, literals, literal alternatives, table
+    lookups, declared skill words and forwarded text references. Reading `.text_key` or a known text reference's `.key`
+    passes the reference on. An arbitrary `.key` has no such meaning.
   - Any matching stable string literal in scanned source or an inspected script counts as a reference, as do Manifest
     and content declarations and the display fields of declared skills and roles. This does not prove a word is shown.
 - **Plugin CLI.** `dev` checks before starting the Host and `pack` before writing a code or content package. Only the plugin's
   `ui.locales.available` languages are required. The plugin need not supply the platform's `common.*` dictionary.
   A missing translation in a declared language, an argument mismatch or a missing local key written directly in an SDK
   call stops the command. A possible missing key inferred from a table or forwarded argument goes to `locale_notes`,
-  alongside invalid or foreign source keys, dynamic calls and unreferenced words. The CLI follows SDK bindings in each
-  source file, including CommonJS `require` of the SDK UI module, without applying repository naming conventions.
+  alongside invalid or foreign source keys, dynamic calls and unreferenced words. The CLI follows SDK bindings (`t`,
+  `tryUiText`, `say`) in each source file, including CommonJS `require` of the SDK UI module, without applying repository
+  naming conventions; unlike repository mode, heuristic `{ key }` data literals are ignored so ordinary records do not
+  block packaging — only explicit `text_key`, explicit `*TextRef` / `ActionErrorText` annotations, `say` / `*.text`
+  first-argument refs, and 3rd-argument `{ key, args? }` error-word objects qualify.
 - The unreferenced-key check leaves `workbench.native-*` to `apps/desktop/src-tauri/build.rs` and the macOS
   `cargo clippy -D warnings` run (`node scripts/gates/native-checks.mjs rust`). See the
-  [desktop coverage limits](../../docs/system/CODE-QUALITY-AND-ANTICORRUPTION.md#9-界面文字归属决定-97).
+  [desktop coverage limits](../../docs/system/CODE-QUALITY-AND-ANTICORRUPTION.md#9-ui-text-ownership-decision-97).
 
-See [Workbench interface words](../../apps/workbench/README.md#界面文字稳定键和翻译检查).
+See [Workbench interface words](../../apps/workbench/README.md#integration-and-boundaries).
 Tests cover both policies in `tests/translation-check.test.ts` and `tests/ui-text-locale-files.test.ts`.
 
 The copy audit `node scripts/audit-ui-copy.mjs --strict` is separate and on demand: it checks the Chinese wording rules,
@@ -173,9 +199,9 @@ text. A Biome version cannot select one plugin with `--only`, which is why the s
 | --- | --- |
 | `no-window-dialog` (`lint/no-window-dialog.grit`) | `window` / `globalThis` / `self` `.confirm` / `.alert` / `.prompt` calls; use `pageConfirm()` in workbench pages, `host.confirm` / `host.prompt` in plugin pages |
 | `no-compat-name` (`lint/no-compat-name.grit`) | A declared name (binding, property, private member) starting `legacy`, `compat` or `backfill` in either case; pre-1.0 changes a contract or store in place and keeps no compatibility path (`AGENTS.md`) |
-| `no-hardcoded-locale-format` (`lint/no-hardcoded-locale-format.grit`) | An `Intl.*Format` / `Intl.Collator` given a hardcoded `zh` / `ja` / `ko` locale literal, or `.toLocale*String()` given a hardcoded BCP-47 literal; format with the active locale or the SDK locale helpers instead |
-| `no-handwritten-action-input` (`lint/no-handwritten-action-input.grit`) | An action handler that asserts its input parameter (`as X` or `<X>`), a `bindActionHandler` callback whose input parameter is annotated with anything but `InferActionInput<…>` or `unknown`, an input type written by hand at `createActionDefinition`, and a definition asserted, annotated or checked (`satisfies`) as `ActionDefinition<X, …>`. `InferActionInput<…>` joined with a hand-written type counts as hand-written. Read the type from the schema with `InferActionInput`. Public contracts (`packages/contracts`) and tests are out of scope. |
-| `no-hand-joined-ui-list` (`lint/no-hand-joined-ui-list.grit`) | A list joined with a word read from the dictionary (`.join(t.text("…"))`, `uiText`, `say`, `readText`, `readLocaleText`, `readWorkbenchText`); a list a person reads goes through `listArg` / `format.list` (decision 97). Joins with a literal (data, model text) are not matched. |
+| `no-hardcoded-locale-format` (`lint/no-hardcoded-locale-format.grit`) | An `Intl.*Format` / `Intl.Collator` given a hardcoded `zh` / `ja` / `ko` / `en-US` locale literal, or `.toLocale*String()` given a hardcoded BCP-47 literal; format with the active locale or the SDK locale helpers instead |
+| `no-handwritten-action-input` (`lint/no-handwritten-action-input.grit`) | An action handler (`handle` property/method, `bindActionHandler`, `bindOwnerPluginAction`, `defineAction`) that asserts its input parameter (`as X` or `<X>`) or annotates its input parameter with anything but `InferActionInput<…>` or `unknown` (for `handle`, 2-parameter `(caller, input)` forms), an input type written by hand at `createActionDefinition`, and a definition asserted, annotated or checked (`satisfies`) as `ActionDefinition<X, …>`. `InferActionInput<…>` joined with a hand-written type counts as hand-written. Read the type from the schema with `InferActionInput`. Public contracts (`packages/contracts`) and tests are out of scope. |
+| `no-hand-joined-ui-list` (`lint/no-hand-joined-ui-list.grit`) | A list joined with a word read from the dictionary — either directly (`.join(reader("…"))`) or via a same-scope `const sep = reader("…"); list.join(sep)` binding — where `reader` is `t`, `uiText`, `say`, `readText`, `readLocaleText`, `readWorkbenchText`, or `text` (optionally prefixed with `globalThis.` or suffixed with `.text`); a list a person reads goes through `listArg` / `format.list` (decision 97). Joins with a literal (data, model text) are not matched. |
 
 The reminder rule set of the root `biome.jsonc` (it also lists the five blocking rules, so the editor shows them):
 
@@ -185,7 +211,7 @@ The reminder rule set of the root `biome.jsonc` (it also lists the five blocking
 | plugin `no-double-cast` (`lint/no-double-cast.grit`) | `x as unknown as T` and its bracket and angle-bracket variants |
 | `nursery/noFloatingPromises` | A promise neither awaited, returned, handled nor marked `void`. Cross-package calls imported by package name require built `.d.ts` / `node_modules` type resolution (in-place `pnpm lint` after `pnpm build`; closing this cross-package blind spot is tracked in the post-113 backlog) |
 | `suspicious/noExplicitAny` | A written `any`; use `unknown` and narrow |
-| `suspicious/noConsole` | Leftover `console.*`; switched off for `scripts/**`, `apps/cli/**`, `apps/desktop/launchers/**`, `tooling/plugin-cli/**` |
+| `suspicious/noConsole` | Leftover `console.*`; switched off for `scripts/**`, `apps/local-host/src/cli-protocol.ts`, `apps/desktop/launchers/**`, `tooling/plugin-cli/**` |
 | `suspicious/noDebugger` | `debugger` statements |
 
 `files.includes` covers the TypeScript and ES modules under `apps`, `horizontal`, `modules`, `packages`, `plugins`, `server`,
@@ -218,7 +244,7 @@ counts only when its `workbench.native-*` words differ from the base: the deskto
 authors and reviewers:
 
 - Register every page-level DOM `CustomEvent` in `packages/contracts/src/platform/dom-events.ts`, in the same change as the code
-  that dispatches it ([UI Platform](../../docs/platform/UI-PLATFORM.md#页面里的事件与状态归属)).
+  that dispatches it ([UI Platform](../../docs/platform/UI-PLATFORM.md#events-and-state-ownership-in-the-page)).
 - No compatibility markers or historical-format readers (`legacy`, `compat`, `backfill`): the pre-release stage keeps no
   migrations (`AGENTS.md`). Declared names starting with these words are blocked again by the `no-compat-name` lint rule
   (see "Static checks"); comments, `@deprecated` and `ALTER TABLE` stay with review.
@@ -237,3 +263,12 @@ Retired outright, with nothing to follow: per-file counts and the local baseline
 public API snapshots and `pnpm api:update`, the test typecheck baseline and `pnpm typecheck:tests:check`, `limits.json`,
 host line reports, the doc link and document shape checks, the package inventory table check, the Biome lint policy gate,
 the spec coverage step and the release-version step in PR CI, and the visual-audit workflow.
+
+## Pane and document checks
+
+After a build, run the existing tests with `node scripts/run-tests.mjs` and the relevant paths below. These checks use the current test jobs and page budgets.
+
+- `tests/plugin-css-tokens.test.mjs` in `boundary:test:built` parses shipped CSS for private selectors and catalog styles in shared sheets. Pane layouts respond to their containers. Viewport overlays and input, height and motion queries remain available.
+- `tests/plugin-css-tokens.test.mjs` checks custom properties in plugin sources, platform frames and shared sheets. `tests/plugin-declarative-mounting.test.ts` checks that the catalog has no production route.
+- `tests/plugin-declarative-mounting.test.ts` checks object location through a declared record row, search row or direct record view. `tests/ui-request-client.test.ts` checks appearance and interaction programs in standalone documents. Both run in `test:contracts`. `tests/security-invariants-appearance.test.ts` also opens an installed page with a non-default skin.
+- `tests/workbench-frame.e2e.test.ts` and `tests/pages-actions.e2e.test.ts` exercise split panes, side panels and recovery. Use the [design guide](../../docs/design/DESIGN.md#verification) to check visual quality, keyboard and touch in real callers.

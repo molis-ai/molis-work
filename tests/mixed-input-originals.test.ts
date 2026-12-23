@@ -3,7 +3,8 @@ import { randomUUID } from "node:crypto";
 import test from "node:test";
 import { ensureSystemAgentService, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import type { AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { AssistantMemoryCandidate, AssistantSendResult } from "@molis-ai/molis-work-contracts/services/assistant";
+import { deliveryNote } from "../apps/local-host/dist/assistant/assistant-view-html.js";
+import type { AssistantMemoryCandidate, AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { untilSetup } from "./fixtures/connector-assistant-model.js";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { writeFile } from "node:fs/promises";
@@ -48,7 +49,7 @@ test("MIX-IN-01/02: protected Coding supplement keeps raw original through queue
   assert.equal(command.status, 200, JSON.stringify(command.body));
   const commandRef = { session_id: ref.session_id, input_id: command.body.receipt.input_id };
   const next = await one.start(), read = await one.adapter.inputs!.read!(ref); assert.equal(read?.state, "run");
-  assert.ok(read && read.state === "run"); assert.equal(read.text, text.trim());
+  assert.ok(read && read.state === "run"); assert.equal(read.text, raw, "the record holds the person's words; the selection is the model's (134-2)");
   const readCommand = await one.adapter.inputs!.read!(commandRef);
   assert.ok(readCommand && readCommand.state === "run");
   assert.equal(readCommand.text, commandText, "B35-R7 an exact command expansion keeps both edges of the argument");
@@ -99,7 +100,7 @@ test("MIX-IN-03: Coding business source or original cannot manufacture personal 
   assert.equal(f.requests.length, requests, "wrong-purpose input never starts a model call");
 });
 
-for (const executor of ["assistant", "coding"] as const) test(`MIX-IN-01: protected Assistant HTTP preserves its raw supplement in ${executor} execution`, { timeout: 60_000 }, async t => {
+for (const executor of ["assistant", "coding"] as const) test(`MIX-IN-01: protected Assistant HTTP preserves its raw supplement in ${executor} execution`, { timeout: 120_000 }, async t => {
   const gate = Promise.withResolvers<void>(); t.after(() => gate.resolve());
   const f = await codingProductHost(t, async (_body, turn) => {
     if (turn === 1) { await gate.promise; return cogniaScriptedResponse(executor === "coding" ? { name: "read", input: { path: "note" } } : { name: "list-memories", input: {} }); }
@@ -138,12 +139,37 @@ for (const executor of ["assistant", "coding"] as const) test(`MIX-IN-01: protec
   assert.equal(hostText?.steer?.source, "host"); assert.equal(hostText?.steer?.original, undefined, "page/business claims cannot supply personal originals");
   assert.equal(supplement.steer.source, "host");
   assert.deepEqual(supplement.steer.original, { text: raw, source: "person" });
-  assert.ok(supplement.text.includes(external)); assert.ok(supplement.text.includes("第三方选区"));
+  assert.equal(supplement.text, raw, "the record holds the person's words; what went along is in the model's request (below)");
   const accepted = supplement.steer.accepted_at_ms; assert.ok(accepted !== undefined);
+  const workPath = "/api/assistant/works/" + sent.work.work_id;
+  const readWork = async () => {
+    const view = await f.call<AssistantWorkView>(f.project.project_id, workPath);
+    assert.equal(view.status, 200);
+    return view.body;
+  };
+  const displayed = (await readWork()).rounds.flatMap(round => round.turns);
+  const shown = displayed.filter(turn => turn.steer?.id === supplement.steer!.id);
+  assert.deepEqual(shown.map(turn => [turn.kind, turn.text, turn.steer?.state]), [["user", raw, "received"]]);
+  assert.equal(displayed.find(turn => turn.text === "页面代写句子")?.kind, "notice");
+  const queued = await f.call<AssistantSendResult>(f.project.project_id, "/api/assistant/send", { ...command,
+    request_id: randomUUID(), text: "下轮再看。", delivery: "after-run" });
+  assert.equal(queued.status, 200, JSON.stringify(queued.body));
+  assert.equal(queued.body.outcome, "queued");
+  assert.equal((await readWork()).queued_inputs, undefined, "D31: the live session has no queue snapshot");
   gate.resolve(); const ended = await f.ended(ref); assert.equal(ended.phase, "completed", ended.stop_reason);
+  assert.ok(f.requests.some(request => JSON.stringify(request.messages).includes(external) && JSON.stringify(request.messages).includes("第三方选区")), "the model gets the article and the selection");
   const final = await adapter.inputs!.read!({ session_id: ref.session_id, input_id: supplement.steer.id });
   assert.ok(final?.state === "run"); assert.equal(final.receipt.accepted_at_ms, accepted);
   assert.deepEqual(final.receipt.original, { text: raw, source: "person" });
+  const delivered = await untilSetup(async () => deliveryNote(await readWork()) ?? undefined, "the completed round has its delivery note");
+  assert.deepEqual(delivered.supplements.map(entry => [entry.id, entry.text, entry.state]), [[supplement.steer.id, raw, "read"]]);
+  const waiting = (await readWork()).queued_inputs!;
+  assert.deepEqual(waiting.map(item => [item.source, item.text]), [["person", "下轮再看。"]]);
+  const withdrawn = await f.call(f.project.project_id, workPath + "/control", {
+    kind: "withdraw", run_id: sent.run_id, input_id: waiting[0]!.input_id,
+  });
+  assert.equal(withdrawn.status, 200, JSON.stringify(withdrawn.body));
+  assert.deepEqual((await readWork()).queued_inputs, []);
   if (executor === "assistant") {
     const calls = ended.activity.filter(activity => activity.name === "remember");
     assert.equal(calls.length, 2, JSON.stringify(ended.activity));

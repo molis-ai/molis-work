@@ -1,17 +1,20 @@
-import { ActionError, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createInFlightCoalescer, type InFlightCoalescer } from "@molis-ai/molis-work-plugin-sdk";
-import { codingSubtaskFollow } from "./subtask-follow.js";
+import { isCancelledOrDenied } from "./errors.js";
+import { codingSubtaskFollow } from "./delegation.js";
 import type { PluginKeptJob, PluginRouteRequest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { AgentSessionMessage } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { delegationViewOf } from "./delegation-view.js";
 import { codingRouteEntry, type CodingBeforeWrite } from "./route-entry.js";
 import type { CodingExecution } from "./routes.js";
 import { summaryCache } from "./session-window.js";
-import { writeCheckCache } from "./write-checks.js";
-import type { CodingEnvironmentReadiness } from "./environment-prep.js";
+import { writeCheckCache } from "./writers.js";
+import type { CodingEnvironmentReadiness } from "./executor.js";
+import type { WorkspaceEntry } from "./materials.js";
 import { startRound } from "./start-round.js";
 import { codingWakeLoop } from "./wake-loop.js";
 import { codingText } from "./words.js";
+import type { CodingSavedReport } from "./report.js";
 
 export type Capabilities = NonNullable<NonNullable<PluginStartContext["services"]>["actions"]>;
 
@@ -30,8 +33,10 @@ export interface CodingActivation {
   readonly summaries: ReturnType<typeof summaryCache>;
   /** The after-write checks of the rounds the timeline shows, each receipt read once. */
   readonly writeChecks: ReturnType<typeof writeCheckCache>;
-  readonly fileIndexes: InFlightCoalescer<{ files: string[]; truncated: boolean }>;
+  readonly fileIndexes: InFlightCoalescer<{ entries: WorkspaceEntry[]; truncated: boolean }>;
   readonly environmentChecks: InFlightCoalescer<CodingEnvironmentReadiness | null>;
+  /** The save of a round's report under way, by session and round. */
+  readonly reports: InFlightCoalescer<CodingSavedReport>;
   /** The follower of each session's latest round, by session (start-round.ts). */
   readonly following: Map<string, PluginKeptJob>;
   /** The directory read under way and at most one queued behind it (coding.state), coalesced per caller without TTL caching. */
@@ -58,7 +63,7 @@ export function startCodingActivation(context: PluginStartContext, execution: Co
     record: (from, id) => from.sessions.get(projectId, id),
     startRound: (record, body, api, from, beforeWrite) => startRound(activation, record, body, api, from, beforeWrite) });
   const activation: CodingActivation = { context, execution, projectId, busy, summaries: summaryCache(), writeChecks: writeCheckCache(),
-    fileIndexes: createInFlightCoalescer(), environmentChecks: createInFlightCoalescer(), following: new Map(),
+    fileIndexes: createInFlightCoalescer(), environmentChecks: createInFlightCoalescer(), reports: createInFlightCoalescer(), following: new Map(),
     state: { coalescer: createInFlightCoalescer(), gates: { current: null, next: null }, running: null }, route: codingRouteEntry(context, execution, actions, failure), waits, subtasks: codingSubtaskFollow(context) };
   // The loops' job and the subagents' followers are kept while the activation starts, the one place outside a command they may be
   // kept from: a later `coding.state` read or subagent route only wakes them. Idle, they ask the Agent runtime nothing.
@@ -101,17 +106,6 @@ const sharedReadFence = (signal: AbortSignal): CodingBeforeWrite => {
   return Object.assign(async () => { assert_current(); }, { assert_current, signal });
 };
 
-function isPeerScopedEnd(error: unknown): boolean {
-  if (error instanceof Error && error.name === "AbortError") return true;
-  return error instanceof ActionError && (
-    error.code === "actions.cancelled"
-    || error.code === "actions.forbidden"
-    || error.code === "actions.plugin_permission"
-    || error.code === "actions.provider_stopped"
-    || error.code === "actions.authority_revoked"
-  );
-}
-
 /**
  * Joins an in-flight read through `createInFlightCoalescer` with per-caller abort & authority isolation (`C-09` / `C-11`).
  * Because plugin action invokes inherit the starting call's Host action scope, if a peer leader is cancelled or revoked while
@@ -146,7 +140,7 @@ export async function runCoalescedRead<Result, Key extends string = string>(
       if (led || beforeWrite.signal?.aborted) throw error;
       beforeWrite.assert_current();
       await beforeWrite();
-      if (!isPeerScopedEnd(error)) throw error;
+      if (!isCancelledOrDenied(error)) throw error;
     }
   }
 }

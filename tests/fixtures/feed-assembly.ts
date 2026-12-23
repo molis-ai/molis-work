@@ -1,19 +1,17 @@
 import { createHash, randomUUID } from "node:crypto";
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import path from "node:path";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { attentionErrors, type AttentionEntryRecord } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import type { ContextAccess, ContextEdge, ContextLedgerApi } from "@molis-ai/molis-work-contracts/modules/context-ledger";
 import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
 import { listProjectRoots, partitionOfDatabasePath } from "@molis-ai/molis-work-module-projects";
-import { assertActionInput } from "@molis-ai/molis-work-kernel";
-import { createPluginArtifactOperations, projectVersionStores } from "@molis-ai/molis-work-module-artifacts";
-import { bindPluginSyncProject, openPartitionPluginLibrary, partitionPluginScope, pluginSyncDatabaseDeclaration } from "@molis-ai/molis-work-app-local-host";
+import { bindPluginSyncProject, partitionPluginScope, pluginSyncDatabaseDeclaration } from "@molis-ai/molis-work-app-local-host";
 import { attentionEntries } from "@molis-ai/molis-work-plugin-sdk";
-import { LocalSqliteJournal, LocalSqliteStorage, type SqliteDatabase } from "@molis-ai/molis-work-storage";
+import { applySqliteBaseline, LocalSqliteJournal, LocalSqliteStorage, openPartitionLibrary, type SqliteDatabase } from "@molis-ai/molis-work-storage";
 import {
   FEED_DATABASE, FEED_PLUGIN_ID, FeedOutRuleStore, FeedSourceService, assembleFeedApplication, feedManifest,
-  type FeedApplication, type FeedApplicationPorts, type FeedArtifactProducer, type FeedSourceSyncLease,
+  type FeedApplication, type FeedApplicationPorts, type FeedSourceSyncLease,
 } from "@molis-ai/molis-work-plugin-feed";
 import { fromProjectConnection, type FeedAttentionPort, type FeedLedgerPort } from "@molis-ai/molis-work-plugin-feed/store";
 import { createTestSourcePull, type TestSourcePullClient } from "./source-pull.js";
@@ -21,7 +19,8 @@ import { createTestSourcePull, type TestSourcePullClient } from "./source-pull.j
 // Isolated Feed test assembly. Product demo initialization runs Feed’s declared Runtime action; product code never imports this fixture.
 
 export interface DemoFeedApplicationOptions {
-  artifacts?: FeedArtifactProducer;
+  /** What the rules matched; the Runtime's writer keeps it after the commit (`createFeedWriter`), which this assembly has none of. */
+  deferCapture?: FeedApplicationPorts["deferCapture"];
   captureJudgment?: FeedApplicationPorts["captureJudgment"];
   homeJudgment?: FeedApplicationPorts["homeJudgment"];
   inboxJudgment?: FeedApplicationPorts["inboxJudgment"];
@@ -47,6 +46,11 @@ function feedLedger(ledger: ContextLedgerApi): FeedLedgerPort {
     put: (projectId, input) => bare(ledger.commands.put(access(projectId), { ...input, key: names.named(input.key) })),
     remove: (projectId, key, cause, recordedAt) => bareOrNull(ledger.commands.remove(access(projectId), names.named(key), cause, recordedAt)),
   };
+}
+
+/** A test that names no project has one: the one its database is rooted in, or the plain fixture's. */
+function onlyProjectOf(db: SqliteDatabase): string {
+  try { return listProjectRoots(db)[0]?.project_id ?? "project"; } catch { return "project"; }
 }
 
 const partitionFeedStores = new WeakMap<SqliteDatabase, LocalSqliteStorage>();
@@ -86,7 +90,13 @@ export function feedDatabaseOf(db: SqliteDatabase, projectId?: string): SqliteDa
     const partition = partitionOfDatabasePath(resolved);
     if (partition && existsSync(path.join(partition.homeDirectory, "storage-space.json"))) {
       const scope = partitionPluginScope(partition.homeDirectory, partition.partitionId, FEED_PLUGIN_ID, `${FEED_PLUGIN_ID}-test`);
-      const lib = openPartitionPluginLibrary(scope, partition.homeDirectory, pluginSyncDatabaseDeclaration(feedManifest, FEED_DATABASE));
+      const compiled = pluginSyncDatabaseDeclaration(feedManifest, FEED_DATABASE);
+      const lib = openPartitionLibrary({
+        homeDirectory: partition.homeDirectory,
+        partitionRoot: scope.root,
+        pluginUuid: scope.plugin_id,
+        initialize: sqlite => applySqliteBaseline(sqlite, scope.libraryPath(), compiled),
+      });
       try { bindPluginSyncProject(lib.writer, feedManifest, partition.partitionId); } finally { lib.close(); }
       candidate = scope.libraryPath();
     } else if (existsSync(path.join(dir, "storage-space.json"))) {
@@ -96,7 +106,14 @@ export function feedDatabaseOf(db: SqliteDatabase, projectId?: string): SqliteDa
       }
       if (pid) {
         const scope = partitionPluginScope(dir, pid, FEED_PLUGIN_ID, `${FEED_PLUGIN_ID}-test`);
-        const lib = openPartitionPluginLibrary(scope, dir, pluginSyncDatabaseDeclaration(feedManifest, FEED_DATABASE));
+        mkdirSync(scope.root, { recursive: true });
+        const compiled = pluginSyncDatabaseDeclaration(feedManifest, FEED_DATABASE);
+        const lib = openPartitionLibrary({
+          homeDirectory: dir,
+          partitionRoot: scope.root,
+          pluginUuid: scope.plugin_id,
+          initialize: sqlite => applySqliteBaseline(sqlite, scope.libraryPath(), compiled),
+        });
         try { bindPluginSyncProject(lib.writer, feedManifest, pid); } finally { lib.close(); }
         candidate = scope.libraryPath();
       }
@@ -151,10 +168,13 @@ export function ownedFeedPartitionAttention(
         (feedDb.prepare("SELECT * FROM molis_attention_entries ORDER BY updated_at DESC, entry_id").all() as Array<Record<string, unknown>>).map(row => mapRow(projectId, row)),
       get: (projectId, entryId) => {
         const row = feedDb.prepare("SELECT * FROM molis_attention_entries WHERE entry_id = ?").get(entryId) as Record<string, unknown> | undefined;
-        if (!row) throw attentionErrors.entry_not_found("找不到这个 Inbox Entry");
+        if (!row) throw attentionErrors.entry_not_found("Inbox entry not found", { key: "feed.error.entry-not-found" });
         return mapRow(projectId, row);
       },
       findForSubject: (projectId, subjectType, subjectId) =>
+        (feedDb.prepare("SELECT * FROM molis_attention_entries WHERE subject_type = ? AND subject_id = ? ORDER BY updated_at DESC, entry_id").all(subjectType, subjectId) as Array<Record<string, unknown>>).map(row => mapRow(projectId, row)),
+      // No Inbox runs here, so nobody's handling lies over Feed's rows.
+      seenForSubject: (projectId, subjectType, subjectId) =>
         (feedDb.prepare("SELECT * FROM molis_attention_entries WHERE subject_type = ? AND subject_id = ? ORDER BY updated_at DESC, entry_id").all(subjectType, subjectId) as Array<Record<string, unknown>>).map(row => mapRow(projectId, row)),
     },
     commands: {
@@ -178,34 +198,18 @@ export function createDemoFeedApplication(db: SqliteDatabase, options: DemoFeedA
   const feedDb = feedDatabaseOf(db, projectId);
   const sql = fromProjectConnection(feedDb);
   const journal = new LocalSqliteJournal(feedDb);
-  const projectJournal = feedDb === db ? journal : new LocalSqliteJournal(db);
   let inboxCreated: (entry: { project_id: string; owner_plugin_uuid: string; entry_id: string }) => void = () => {};
   function appendEvent(...args: Parameters<FeedApplicationPorts["appendEvent"]>): void {
     const [eventProjectId, objectType, objectId, type, reason, payload, at] = args;
     journal.appendEvent({ eventId: `event-${randomUUID()}`, projectId: eventProjectId, actorId: LOCAL_PERSON_ACTOR_ID, objectType, objectId, type, reason, payload, at });
   }
-  // The library's pair of version stores, opened only when no producer was handed in (the first call that writes).
-  const versionStores = () => projectVersionStores({
-    db,
-    homeOwner: LOCAL_PERSON_ACTOR_ID,
-    appendEvent: input => projectJournal.appendEvent({ eventId: input.eventId, projectId: input.projectId, actorId: input.actorId, type: input.type, objectType: input.objectType,
-      objectId: input.objectId, reason: input.reason, payload: input.payload, at: input.at }),
-    eventCursor: id => projectJournal.eventCursor(id),
-  });
-  // What the Runtime plugin's `services.artifacts` gives it, without a call to check: the same declared types and the same producer
-  // (Feed's Manifest), so a capture this seeds is one the Runtime Feed owns.
-  const capture: FeedArtifactProducer["capture"] = (eventProjectId, write) => {
-    const stores = versionStores();
-    return write(createPluginArtifactOperations({ api: stores.artifacts, process: stores.processItems, manifest: feedManifest, project_id: eventProjectId,
-      actor_id: LOCAL_PERSON_ACTOR_ID, authorize: () => {}, assertCallerCurrent: () => {}, assertInput: assertActionInput }).writer(() => {}, () => LOCAL_PERSON_ACTOR_ID));
-  };
   return assembleFeedApplication({
-    sql, appendEvent,
+    sql, appendEvent, projectId: projectId ?? onlyProjectOf(db),
     attention: () => ownedFeedPartitionAttention(feedDb, entry => inboxCreated(entry)),
     ledger: feedLedger(createContextLedger(feedDb, { authorize: access => access.scope.kind === "personal" && access.actor_id === FEED_PLUGIN_ID })),
     subscribeInboxCreated: listener => { inboxCreated = listener; },
     outRules: new FeedOutRuleStore(sql),
-    artifacts: options.artifacts ?? { capture },
+    deferCapture: options.deferCapture ?? (() => {}),
     captureJudgment: options.captureJudgment,
     inboxJudgment: options.inboxJudgment,
     homeJudgment: options.homeJudgment,

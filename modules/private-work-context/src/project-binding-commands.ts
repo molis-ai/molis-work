@@ -1,12 +1,107 @@
 import { randomUUID } from "node:crypto";
+import type {
+  BindRuntimeWorkContextInput,
+  MolisWorkRuntimeContextResolution,
+  MolisWorkRuntimeContextSuggestionRejectionResult,
+  MolisWorkRuntimeContextUnbindResult,
+  NormalizedRuntimeWorkContext,
+  NormalizedRuntimeWorkspaceContext,
+  RejectRuntimeContextSuggestionInput,
+  RuntimeContextBindingEventRecord as MolisWorkRuntimeContextBindingEvent,
+  RuntimeContextBindingPage,
+  RuntimeContextBindingRecord as MolisWorkRuntimeContextBinding,
+  RuntimeWorkContext,
+  UnbindRuntimeWorkContextInput,
+} from "@molis-ai/molis-work-contracts/modules/private-work-context";
+import { projectCatalogErrors, type ProjectsQueryApi, type ProjectWorkspaceMembership as MolisWorkWorkspaceMembership } from "@molis-ai/molis-work-contracts/modules/projects";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { projectCatalogErrors, type ProjectsQueryApi } from "@molis-ai/molis-work-contracts/modules/projects";
-import type { RuntimeWorkContext, NormalizedRuntimeWorkContext, NormalizedRuntimeWorkspaceContext, MolisWorkRuntimeContextResolution, RejectRuntimeContextSuggestionInput, MolisWorkRuntimeContextSuggestionRejectionResult, BindRuntimeWorkContextInput, UnbindRuntimeWorkContextInput, MolisWorkRuntimeContextUnbindResult, RuntimeContextBindingRecord as MolisWorkRuntimeContextBinding } from "@molis-ai/molis-work-contracts/modules/private-work-context";
 import type { RuntimeContextBindingRepository } from "./context-bindings.js";
-import type { RuntimeBindingRecords } from "./runtime-binding-records.js";
+import { bindingErrors, personRelationKept, type RuntimeProjectBindingValidation } from "./project-binding-validation.js";
 import { boundResolution, type RuntimeProjectResolution } from "./project-resolution.js";
-import type { RuntimeProjectBindingValidation } from "./project-binding-validation.js";
-import { bindingErrors, personRelationKept } from "./binding-errors.js";
+
+// ── runtime-binding-records.ts ──
+
+/** What the binding commands read and write around a binding: its ledger rows, the workspace membership beside it, the setup replay record. */
+export class RuntimeBindingRecords {
+  constructor(
+    private readonly workContexts: RuntimeContextBindingRepository,
+    private readonly projects: RuntimeProjectBindingPorts,
+    private readonly validation: RuntimeProjectBindingValidation,
+  ) {}
+
+  listRuntimeContextBindingEvents(context?: RuntimeWorkContext, page?: RuntimeContextBindingPage): MolisWorkRuntimeContextBindingEvent[] {
+    const normalized = context ? this.validation.normalizeRuntimeWorkContext(context) : null;
+    if (normalized && !normalized.stable_work_context_id) return [];
+    const filter = normalized ? { runtime_id: normalized.runtime_id, stable_work_context_id: normalized.stable_work_context_id! } : undefined;
+    return page ? this.workContexts.listEvents(filter, page) : allPages(p => this.workContexts.listEvents(filter, p));
+  }
+
+  listRuntimeContextBindings(page?: RuntimeContextBindingPage): MolisWorkRuntimeContextBinding[] {
+    return page ? this.workContexts.list(page) : allPages(p => this.workContexts.list(p));
+  }
+
+  /** The project's link to the folder at this path: its row is found by the path (§3 「路径到行」), and a path with no row has none. */
+  findWorkspaceMembershipAt(canonicalPath: string, projectId: string): MolisWorkWorkspaceMembership | null {
+    const workspaceId = this.projects.query.workspaceIdAt(canonicalPath);
+    if (!workspaceId) return null;
+    return this.projects.query.listWorkspaceMemberships().find(
+      (membership) => membership.workspace_id === workspaceId && membership.project_id === projectId,
+    ) ?? null;
+  }
+
+  removeSessionBinding(binding: MolisWorkRuntimeContextBinding, actorId: string): void {
+    const now = new Date().toISOString();
+    this.workContexts.remove(binding.binding_id, actorId, now);
+    this.appendRuntimeContextBindingEvent({
+      binding,
+      type: "context.unbound",
+      previousProjectId: binding.project_id,
+      actorId,
+      createdAt: now,
+    });
+    this.projects.lifecycle.appendEvent(binding.project_id, "project.runtime_context_unbound", actorId, {
+      binding_id: binding.binding_id,
+      runtime_id: binding.runtime_id,
+      stable_work_context_id: binding.stable_work_context_id,
+    });
+  }
+
+  findRuntimeContextSetupRequest(
+    context: NormalizedRuntimeWorkContext,
+    idempotencyKey: string,
+  ): { request_fingerprint: string; project_id: string } | null {
+    const persistenceId = this.validation.runtimeContextPersistenceId(context);
+    return this.workContexts.findSetupRequest(context.runtime_id, persistenceId, idempotencyKey);
+  }
+
+  appendRuntimeContextBindingEvent(input: {
+    binding: MolisWorkRuntimeContextBinding;
+    type: MolisWorkRuntimeContextBindingEvent["type"];
+    previousProjectId: string | null;
+    actorId: string;
+    createdAt: string;
+  }): void {
+    this.workContexts.appendEvent({
+      binding: input.binding,
+      type: input.type,
+      previous_project_id: input.previousProjectId,
+      actor_id: input.actorId,
+      created_at: input.createdAt,
+    });
+  }
+}
+
+/** D0253: complete maintenance callers explicitly traverse bounded owner queries. */
+function allPages<T>(read: (page: RuntimeContextBindingPage) => T[]): T[] {
+  const result: T[] = [];
+  for (let offset = 0; ; offset += 200) {
+    const page = read({ limit: 200, offset });
+    result.push(...page);
+    if (page.length < 200) return result;
+  }
+}
+
+// ── project-binding-commands.ts ──
 
 export interface RuntimeProjectBindingPorts {
   query: Pick<ProjectsQueryApi, "getProject" | "listWorkspaceMemberships" | "workspaceIdAt">;
@@ -17,6 +112,7 @@ export interface RuntimeProjectBindingPorts {
     appendEvent(projectId: string, type: string, actorId: string, payload: Record<string, string | null>): void;
   };
 }
+
 /** Session binding commands keep mutation and journal updates in the existing transaction. */
 export class RuntimeProjectBindingCommands {
   constructor(
@@ -27,9 +123,11 @@ export class RuntimeProjectBindingCommands {
     private readonly transaction: <T>(operation: () => T) => T,
     private readonly records: RuntimeBindingRecords,
   ) {}
+
   resolveRuntimeContext(context: RuntimeWorkContext): MolisWorkRuntimeContextResolution {
     return this.contextResolution.resolveRuntimeContext(this.validation.normalizeRuntimeWorkContext(context));
   }
+
   rejectRuntimeContextSuggestion(
     input: RejectRuntimeContextSuggestionInput,
   ): MolisWorkRuntimeContextSuggestionRejectionResult {
@@ -41,8 +139,7 @@ export class RuntimeProjectBindingCommands {
       const current = this.contextResolution.resolveRuntimeContext(normalized, true);
       const suggestion = current.status === "suggested" && current.suggested_projects.find(candidate => candidate.project_id === projectId);
       if (!suggestion) {
-        throw bindingErrors.suggestion_not_available("这个项目不是当前 Runtime Session 的候选项目，不能把它标记为已拒绝",
-        );
+        throw bindingErrors.suggestion_not_available("Project is not a suggestion for this session", { key: "workbench.private-work-context.error.suggestion-unavailable" });
       }
       const changed = this.workContexts.rejectSuggestion({
         runtime_id: normalized.runtime_id,
@@ -74,10 +171,10 @@ export class RuntimeProjectBindingCommands {
       : this.validation.requireRoutableRuntimeWorkContext(input.context);
     const actorId = this.validation.requiredActorId(input.actor_id);
     if (!projectId) {
-      throw projectCatalogErrors.project_not_found("绑定时必须选择一个 Molis Work 项目");
+      throw projectCatalogErrors.project_not_found("No project selected for binding", { key: "workbench.project-navigation.choose-molis-work-project-first" });
     }
     if (projectId !== PERSONAL_SPACE_PROJECT_ID && input.binding_scope === "workspace_default" && !normalized.workspace) {
-      throw bindingErrors.workspace_required("设置工作目录默认项目时，Runtime 必须提供当前项目目录");
+      throw bindingErrors.workspace_required("A folder default requires a workspace", { key: "workbench.private-work-context.error.workspace-required" });
     }
 
     return this.transaction(() => {
@@ -95,10 +192,9 @@ export class RuntimeProjectBindingCommands {
     const actorId = this.validation.requiredActorId(input.actor_id);
 
     return this.transaction(() => {
-      if (input.binding_scope === "workspace") {
+      if (input.binding_scope === "workspace_default") {
         if (!normalized.workspace) {
-          throw bindingErrors.workspace_required("解除目录关联时，Runtime 必须提供当前项目目录",
-          );
+          throw bindingErrors.workspace_required("Unbinding a folder requires a workspace", { key: "workbench.private-work-context.error.workspace-required" });
         }
         const projectId = this.validation.requiredProjectId(input.project_id ?? "");
         const removedDefault = this.workContexts.removeWorkspaceDefault(normalized.workspace.canonical_path, projectId);
@@ -152,13 +248,13 @@ export class RuntimeProjectBindingCommands {
   }, authorizeProject?: (projectId: string) => void): MolisWorkRuntimeContextResolution {
     const project = this.projects.query.getProject(input.projectId);
     if (project.project_id === PERSONAL_SPACE_PROJECT_ID && (input.bindingScope === "workspace_default" || !input.normalized.stable_work_context_id)) {
-      throw bindingErrors.personal_session_only("Bind the personal space to a stable Runtime session. It cannot be a working folder’s default.");
+      throw bindingErrors.personal_session_only("Personal space cannot be the default for a folder", { key: "workbench.private-work-context.error.personal-session-only" });
     }
     // MCP checks its client against the resolved partition after validation and before the first binding or membership write.
     authorizeProject?.(project.project_id);
     if (input.bindingScope === "workspace_default") {
       if (!input.normalized.workspace) {
-        throw bindingErrors.workspace_required("设置工作目录默认项目时，Runtime 必须提供当前项目目录");
+        throw bindingErrors.workspace_required("A folder default requires a workspace", { key: "workbench.private-work-context.error.workspace-required" });
       }
       // Directory membership uses the existing tool-bound path (stays read-only per SUP-03 until the person toggles it in project settings).
       this.projects.lifecycle.upsertWorkspaceMembership(input.normalized.workspace, project.project_id, input.actorId);
@@ -185,8 +281,7 @@ export class RuntimeProjectBindingCommands {
     }
 
     if (!input.normalized.stable_work_context_id) {
-      throw bindingErrors.stable_identity_required("只切换当前 Session 时需要 Runtime 提供稳定 Session 标识",
-      );
+      throw bindingErrors.stable_identity_required("Session binding requires a stable session ID", { key: "workbench.private-work-context.error.session-required" });
     }
     // Only an omitted scope also links the folder. Personal space never does (S-mcp-personal-binding).
     if (!input.bindingScope && input.normalized.workspace && project.project_id !== PERSONAL_SPACE_PROJECT_ID) {

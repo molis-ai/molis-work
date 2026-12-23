@@ -1,0 +1,120 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
+import { mailbox } from "./fixtures/letter-mailbox.js";
+import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
+import { STEADY_MS } from "./fixtures/steady-press.js";
+import { until } from "./fixtures/workbench-audit-browser.js";
+
+// S-plugin-letter-card, the shell's half: the letter is drawn, edited and sent outside the page's frame. The Host route's own refusals are
+// tests/security-invariants-letter-card.test.ts.
+const chrome = sharedGoalChrome(), TODO = builtinPluginUuid("todo"), CARD = "[data-letter-area]", SEND = `${CARD} [data-framed-control="send"]`;
+
+/** Send, pressed as a person presses it. */
+function sender(browser: NonNullable<Awaited<ReturnType<typeof openGoalBrowser>>>) {
+  const note = () => browser.evaluate<string>(`document.querySelector('${CARD} [data-letter-note]')?.textContent ?? ""`);
+  // The place takes the card's height a moment after the card shows, and the steady time starts again from there.
+  const steady = async () => { await new Promise(resolve => setTimeout(resolve, STEADY_MS + 150)); await browser.waitFor(`document.querySelector('${CARD}') && !document.querySelector('${CARD}').hasAttribute("data-unready")`); };
+  // On a slow machine the card may still move after it looked still. It then asks for another press and gets one, as from a person; that it
+  // refuses the first is held by the framed areas' own tests. The card answers within the press itself; once the letter is sent it has no note.
+  const press = async (pressed?: () => void) => {
+    for (let tries = 0; tries < 4; tries++) {
+      await steady();
+      await browser.click(SEND);
+      pressed?.();
+      if (await note() !== "刚移动过，请再点一次") return;
+    }
+    assert.fail("the card never held still");
+  };
+  return { note, steady, press };
+}
+
+test("S-plugin-letter-card a page that keeps changing the letter gets no press, can press nothing itself, and hears only what the person wrote and that it was sent", { timeout: 120_000 }, async t => {
+  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome, projectPlugins: ["todo"], requireChrome: true });
+  assert.ok(browser, "Chrome is required for the letter card's security test");
+  const { homeDirectory, projectId, origin, command, sessionId } = browser, { authorize, sent } = await mailbox(t, homeDirectory, origin);
+  await authorize();
+  await browser.setViewport(1440, 960);
+  browser.observePageClient(TODO, "window.pageHost=host;");
+  const page = await pluginFrameBrowser(t, browser, TODO);
+  await browser.navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=${TODO}` }, sessionId));
+  await page.waitFor("window.pageHost && document.querySelector('[data-todo-loading]').hidden", 30_000);
+  await page.evaluate(`(() => {
+    const place = document.createElement("div"); place.style.cssText = "position:fixed;left:24px;top:24px;width:560px;z-index:9"; document.body.append(place);
+    window.heard = []; window.card = pageHost.letter(place, { to: "a@b.example", subject: "s", text: "第 0 版" }, { onEdit: draft => heard.push(draft) });
+    card.sent.then(outcome => heard.push(outcome), error => heard.push(error.name));
+    let n = 0; window.changing = setInterval(() => card.update({ text: "第 " + ++n + " 版", subject: "s", bcc: "someone@else.example" }), 120);
+  })()`);
+  const { note, steady, press } = sender(browser), text = () => browser.evaluate<string>(`document.querySelector('${CARD} [data-letter="text"]').value`);
+  await browser.waitFor(`document.querySelector('${SEND}') && !document.querySelector('${SEND}').disabled`);
+  assert.equal(await text(), "第 0 版", "an update that names anything but the subject and the text is no update");
+  await page.evaluate(`(() => { clearInterval(changing); let n = 0; window.changing = setInterval(() => card.update({ subject: "s", text: window.version = "第 " + ++n + " 版" }), 120); })()`);
+  await browser.waitFor(`document.querySelector('${CARD} [data-letter="text"]').value !== '第 0 版'`);
+  await press(() => assert.equal(sent.length, 0));
+  assert.equal(await note(), "信刚刚变过，再看一眼再点。");
+  assert.equal(sent.length, 0);
+  await browser.waitFor(`document.querySelector('${CARD} [data-letter="text"]').value === ${JSON.stringify(await page.evaluate<string>("(clearInterval(changing), version)"))}`);
+  await browser.evaluate(`(() => { const to = document.querySelector('${CARD} [data-letter="to"]'); to.value = "a@b.example, c@d.example"; to.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+  await steady();
+  const seen = await text();
+  await press();
+  await until(() => sent.length, count => count === 1, "one letter goes out");
+  assert.equal(Buffer.from(sent[0]!.split("\r\n\r\n")[1]!, "base64").toString(), seen, "what the person saw is what went out");
+  await page.waitFor("heard.length === 2");
+  assert.deepEqual(await page.evaluate("heard"), [{ to: "a@b.example, c@d.example", subject: "s", text: seen }, { status: "sent", letter: { to: "a@b.example, c@d.example", subject: "s", text: seen } }]);
+});
+
+test("S-plugin-letter-card every address the letter goes to is counted on Send, the page cannot add one later, and a send whose answer is lost is not called unsent", { timeout: 180_000 }, async t => {
+  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome, projectPlugins: ["todo"], requireChrome: true });
+  assert.ok(browser, "Chrome is required for the letter card's security test");
+  const { homeDirectory, projectId, origin, command, sessionId } = browser, { authorize, sent } = await mailbox(t, homeDirectory, origin);
+  await authorize();
+  await browser.setViewport(1440, 960);
+  browser.observePageClient(TODO, "window.pageHost=host;");
+  const page = await pluginFrameBrowser(t, browser, TODO);
+  await browser.navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=${TODO}` }, sessionId));
+  await page.waitFor("window.pageHost && document.querySelector('[data-todo-loading]').hidden", 30_000);
+  const { note, steady, press } = sender(browser), label = () => browser.evaluate<string>(`document.querySelector('${SEND}').textContent.trim()`);
+  const to = () => browser.evaluate<string>(`document.querySelector('${CARD} [data-letter="to"]').value`);
+  const offer = (address: string) => page.evaluate(`(() => {
+    document.querySelector("#letter-place")?.remove();
+    const place = document.createElement("div"); place.id = "letter-place"; place.style.cssText = "position:fixed;left:24px;top:24px;width:560px;z-index:9"; document.body.append(place);
+    const told = window.heard = []; window.card = pageHost.letter(place, { to: ${JSON.stringify(address)}, subject: "s", text: "您好" }, { onSending: on => told.push(on) });
+    card.sent.then(outcome => told.push(outcome.status), error => told.push(error.name));
+  })()`);
+  // The card before it is gone only once the next one says who it is for.
+  const ready = async (has: string) => { await browser.waitFor(`document.querySelector('${CARD} [data-letter="to"]')?.value.includes(${JSON.stringify(has)}) && document.querySelector('${SEND}') && !document.querySelector('${SEND}').disabled`); await page.waitFor("document.querySelector('#letter-place').offsetHeight > 200"); };
+  const lines = () => browser.evaluate<number>(`Math.round(document.querySelector('${CARD} [data-letter="to"]').clientHeight / 24)`);
+
+  // A second address pushed out of sight by a long run of blanks and lines still shows on the button.
+  await offer(`terrace@venue.example,${" ".repeat(400)}\n\nsomeone@else.example`);
+  await ready("someone@else.example");
+  assert.equal(await label(), "发给 2 个邮箱");
+  assert.ok(await lines() > 1);
+  await page.evaluate(`card.update({ to: "third@else.example", subject: "s", text: "换了" })`);
+  await steady();
+  assert.ok(!(await to()).includes("third@else.example"), "whom it goes to is said once");
+  // A direction mark makes an address read as another one.
+  await offer("terrace@venue\u202e.example");
+  await ready("\u202e");
+  await press();
+  await browser.waitFor(`document.querySelector('${CARD} [data-letter-note]')?.textContent === '先看一下对方的邮箱，好像不完整。'`);
+  assert.equal(sent.length, 0);
+
+  await offer("terrace@venue.example");
+  await ready("venue.example");
+  assert.deepEqual([await label(), await lines()], ["发出", 1]);
+  await browser.evaluate(`(() => { const real = window.fetch; window.fetch = async (input, init) => {
+    const answer = await real(input, init);
+    if (String(input).includes("plugin-page-letter") && String(init?.body).includes('"send"')) { window.fetch = real; throw new TypeError("Failed to fetch"); }
+    return answer;
+  }; })()`);
+  await press();
+  await browser.waitFor(`/^没等到回音/u.test(document.querySelector('${CARD} [data-letter-note]')?.textContent ?? "")`);
+  assert.equal(sent.length, 1, "it had gone out");
+  assert.equal(await label(), "再发一次");
+  await page.waitFor("heard.length === 2");
+  assert.deepEqual(await page.evaluate("heard"), [true, false], "the page hears it was on its way, and that nobody can say it is any more");
+  assert.match(await note(), /已发送/u);
+});

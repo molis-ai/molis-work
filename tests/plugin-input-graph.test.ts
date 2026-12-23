@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { libraryBodyUuid } from "@molis-ai/molis-work-module-artifacts";
 import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -14,8 +15,8 @@ import type {
   PluginUpstreamUnavailableReason,
   PluginInputDeliveryContext,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { PluginWiringError } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { UiContribution } from "@molis-ai/molis-work-contracts/platform/ui";
+import { isPluginWiringError } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { UiPageContribution } from "@molis-ai/molis-work-contracts/platform/ui";
 import {
   MemoryPluginWiringRepository,
   PluginInputGraph,
@@ -30,7 +31,7 @@ const CODING = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
 const PROJECT_TYPE = "projects.project";
 const FILES_TYPE = "files.selection";
 
-function view(pluginId: string): UiContribution {
+function view(pluginId: string): UiPageContribution {
   return {
     descriptor: {
       contribution_id: `${pluginId}.main`,
@@ -38,7 +39,6 @@ function view(pluginId: string): UiContribution {
       label: "main",
       slots: [],
     },
-    render: () => "<section></section>",
   };
 }
 
@@ -121,6 +121,7 @@ function portPlugin(input: {
   return { definition, starts: () => starts };
 }
 
+/** The 成果库's rows as the store answers them: each a reference to the body the 成果库 keeps, with no body of its own (batch 111-3b). */
 function artifactStore() {
   const records = new Map<string, ArtifactVersionRecord>();
   return {
@@ -136,9 +137,9 @@ function artifactStore() {
         producer_plugin_id: PROJECTS,
         producer_binding_signature: "sig",
         owner_actor_id: "actor",
-        content_kind: "inline",
-        payload: { artifactId, version },
-        content_ref: null,
+        content_kind: "reference",
+        payload: null,
+        content_ref: libraryBodyUuid(BOARD, version_uuid),
         content_digest: "digest",
         size_bytes: 1,
         metadata: {},
@@ -221,6 +222,35 @@ test("a consumer receives the complete fixed input set once every port resolves"
   assert.equal(deliveries[0]?.project?.version, 1);
   assert.equal(deliveries[0]?.project?.version_uuid, reference.version_uuid);
   assert.deepEqual(rig.graph.status(CODING), { status: "ready", ports: ["project"] });
+});
+
+test("STF-10 T-25 a consumer that took its inputs is told of with the plugins they came from, and one that failed or reads a chosen version is not", async () => {
+  let fail = false;
+  const projects = portPlugin({ id: PROJECTS, outputs: [{ port: "project", type: PROJECT_TYPE }] });
+  const coding = portPlugin({ id: CODING, inputs: [{ port: "project", type: PROJECT_TYPE }], onReady: () => { if (fail) throw new Error("not taken"); } });
+  const rig = harness([projects.definition, coding.definition]);
+  await rig.start();
+  const told: { plugin_id: string; sources: readonly { plugin_id: string; published_at: string }[] }[] = [];
+  const stop = rig.graph.observeDeliveries(delivery => { told.push(delivery); });
+  rig.graph.bind({ project_id: BOARD, target_plugin_id: CODING, target_port: "project", source_plugin_id: PROJECTS, source_port: "project", origin: "user", actor_id: "actor" });
+  const publish = async (version: number) => {
+    rig.graph.publish({ plugin_id: PROJECTS, port: "project", reference: rig.artifacts.put("artifact-project", version) });
+    rig.graph.evaluate(CODING);
+    await rig.graph.drain();
+  };
+  const before = new Date().toISOString();
+  await publish(1);
+  assert.deepEqual(told.map(one => [one.plugin_id, one.sources.map(source => source.plugin_id)]), [[CODING, [PROJECTS]]]);
+  assert.ok(told[0]!.sources[0]!.published_at >= before, "with when the source gave the value");
+  rig.graph.evaluate(CODING);
+  await rig.graph.drain();
+  assert.equal(told.length, 1, "inputs read again without a change moved nothing");
+  fail = true;
+  await publish(2);
+  assert.equal(told.length, 1, "a consumer that failed did not take it");
+  fail = false; stop();
+  await publish(3);
+  assert.equal(told.length, 1, "nobody is told after leaving");
 });
 
 test("an incomplete input set is never delivered", async () => {
@@ -404,7 +434,7 @@ test("a binding whose types do not match is refused before it is persisted", asy
       origin: "user",
       actor_id: "actor",
     }),
-    (error: unknown) => error instanceof PluginWiringError && error.code === "plugin.port_type_mismatch",
+    (error: unknown) => isPluginWiringError(error) && error.code === "plugin.port_type_mismatch",
   );
   assert.deepEqual(rig.graph.view().plugins.find((entry) => entry.plugin_id === CODING)?.ports[0]?.state, "missing");
 });
@@ -661,15 +691,16 @@ test("an input port can be given a fixed 成果 version instead of another plugi
       library: (reference) => library.has(reference.version_uuid) ? store.read(reference) : null } });
   await supervisor.start([projects.definition, coding.definition].map((definition) => ({ definition })));
   const give = (reference: ArtifactReference, port = "project") => graph.bindArtifact({ target_plugin_id: CODING, target_port: port, ...reference, actor_id: "actor" });
-  const refused = (code: string) => (error: unknown) => error instanceof PluginWiringError && error.code === code;
+  const refused = (code: string, key: string) => (error: unknown) => isPluginWiringError(error)
+    && error.code === code && "text_key" in error && error.text_key === key;
   const port = () => graph.view().plugins.find((plugin) => plugin.plugin_id === CODING)!.ports[0]!;
 
   const pinned = store.put("report", 2); library.add(pinned.version_uuid);
   const exchanged = store.put("report", 2);
   const otherType = store.put("selection", 1); library.add(otherType.version_uuid); store.read(otherType)!.artifact_type_id = FILES_TYPE;
-  assert.throws(() => give(exchanged), refused("plugin.port_artifact_invalid"), "a process item is not a 成果 version");
-  assert.throws(() => give(otherType), refused("plugin.port_type_mismatch"));
-  assert.throws(() => give(pinned, "missing"), refused("plugin.port_unknown"));
+  assert.throws(() => give(exchanged), refused("plugin.port_artifact_invalid", "workbench.plugin-runtime.error.version-missing"), "a process item is not a 成果 version");
+  assert.throws(() => give(otherType), refused("plugin.port_type_mismatch", "workbench.plugin-runtime.error.input-type"));
+  assert.throws(() => give(pinned, "missing"), refused("plugin.port_unknown", "common.error.invalid"));
   assert.equal(port().state, "missing");
 
   give(pinned);
@@ -688,7 +719,7 @@ test("an input port can be given a fixed 成果 version instead of another plugi
   assert.equal(status.status === "missing" && status.reason?.code, "content_unavailable");
   assert.equal(port().state, "unavailable");
   store.read(pinned)!.lifecycle_state = "active";
-  assert.throws(() => { store.read(pinned)!.availability = "unavailable"; give(pinned); }, refused("plugin.port_artifact_invalid"));
+  assert.throws(() => { store.read(pinned)!.availability = "unavailable"; give(pinned); }, refused("plugin.port_artifact_invalid", "workbench.plugin-runtime.error.version-unavailable"));
   store.read(pinned)!.availability = "available";
 
   // Another plugin's output on the same port replaces the fixed version; unbinding clears whichever is there.

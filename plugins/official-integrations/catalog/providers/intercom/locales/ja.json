@@ -19,7 +19,6 @@
     "intercom.connection.token-label": "Intercom Access Token",
     "intercom.guide.mcp-connected-note": "公式 MCP は現在、米国リージョンでホストされたワークスペースのみ対応しています。",
     "intercom.guide.mcp-link": "Intercom 公式 MCP を見る",
-    "intercom.guide.mcp-note": "公式 MCP は現在、米国リージョンでホストされたワークスペースのみ対応しています。Molis Work ではまだ接続していません。",
     "intercom.guide.oauth-link": "Intercom OAuth を見る",
     "intercom.guide.token-note": "ご自身の Private App のみ接続してください。公開アプリの場合は公式の OAuth 手順に従ってください。",
     "intercom.oauth.note": "Intercom アプリには登録済みの HTTPS コールバックが必要です。下にコールバックを入力し、認証後のリダイレクト先 URL を貼り付けてください。",
@@ -28,6 +27,9 @@
     "intercom.permission.connections.reason": "選択したアカウントでソースの更新を読み取り、リクエストした操作を実行します",
     "intercom.permission.secret.reason": "安全に保存された Intercom の接続資格情報を使用します",
     "intercom.conversation.search": "会話を検索",
-    "intercom.conversation.search.description": "件名、本文中の単語、または状態で Intercom の会話を検索します。"
+    "intercom.conversation.search.description": "件名、本文中の単語、または状態で Intercom の会話を検索します。",
+    "intercom.does.things": "顧客との会話と連絡先",
+    "intercom.does.writes": "返信・終了・再開",
+    "intercom.does.watches": "顧客との会話"
   }
 }

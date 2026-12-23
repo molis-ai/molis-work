@@ -4,7 +4,7 @@ import { mkdtempSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { BUILTIN_PLUGIN_REGISTRY, defaultProjectPluginUuids, PLATFORM_PLUGIN_REGISTRATIONS, releaseProfile } from "@molis-ai/molis-work-app-local-host";
+import { BUILTIN_PLUGIN_REGISTRY, defaultProjectPluginUuids, PREINSTALLED_LIST, releaseProfile } from "@molis-ai/molis-work-app-local-host";
 import { createProjectsSchema, defaultInitialProjectPluginIds, ProjectsModule } from "@molis-ai/molis-work-module-projects";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 
@@ -18,9 +18,9 @@ function startingPlugins(uuids: readonly string[]): string[] {
     const projects = new ProjectsModule({
       db, projects_directory: directory, outputs_directory: join(directory, "outputs"),
       plugins: {
-        has: id => PLATFORM_PLUGIN_REGISTRATIONS.some(entry => entry.manifest.plugin_uuid === id),
+        has: id => PREINSTALLED_LIST.some(entry => entry.manifest.plugin_uuid === id),
         companions: () => [],
-        initial: () => defaultInitialProjectPluginIds(PLATFORM_PLUGIN_REGISTRATIONS, uuids),
+        initial: () => defaultInitialProjectPluginIds(PREINSTALLED_LIST, uuids),
       },
     });
     const record = projects.lifecycle.prepareRecord({ display_name: "新项目", data_class: "user" });

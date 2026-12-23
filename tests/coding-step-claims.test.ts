@@ -45,13 +45,13 @@ async function bench(t: { mock: { method: Function }; after(fn: () => unknown): 
     const side = child ? "child" : "parent";
     return script(side, body, ++turns[side]);
   });
-  const queue = new AgentReviewQueue({ permissions: testPermissionService() });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService({ cautious: ["b"] }) });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "67e2b822-c330-453f-a03e-2d9b83a1a342", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
   const prompts = await registeredCodingPrompts(root, owner.plugin_id);
   const host = new AgentHost({ prompts, reviews: queue }); host.register(adapter);
   const directory = { canonical_path: main, realpath_verified: true };
-  const session = await adapter.createSession({ ...owner, directory, title: "Claims" });
+  const session = await adapter.createSession({ ...owner, title: "Claims" });
   const start = () => host.start("prologue", { ...owner, session, directory, role_id: "writers", task: "按计划执行。", execution_plan: plan, text_materials: [material],
     subagent_workspaces: [{ worktree_id: "writer-0", directory: { canonical_path: writer, realpath_verified: true } }] } as never,
     { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [main], worktrees: async () => [{ worktree_id: "writer-0", canonical_path: writer }] });
@@ -138,11 +138,11 @@ test("a coordinator hands a step to a subtask: only the subtask reports on it, t
     assert.match(childSaw, new RegExp(`board at version \\d+; ${esc(prefix)}\\.step-2 is running`), childSaw);
     // RAC-658 (BL-541): who wrote each report is a kind, with a subtask's own title; a page reads these, not the Host's sentence.
     assert.deepEqual(two.reports.map(entry => [entry.by, entry.note]), [
-      [{ kind: "handover", label: "改派" }, "本会话 → 子任务「two」（派出子任务时交给它）"],
-      [{ kind: "subtask", label: "子任务「two」", title: "two" }, "开始改 b"],
-      [{ kind: "handover", label: "改派" }, "子任务「two」 → 本会话（子任务结束时没做完，交回）"],
-      [{ kind: "session", label: "本会话" }, "子任务交回，接着改 b"],
-      [{ kind: "session", label: "本会话" }, "b 的测试通过"],
+      [{ kind: "handover", label: "Reassigned" }, "This session → Task \"two\" (handed off to delegated task)"],
+      [{ kind: "subtask", label: "Task \"two\"", title: "two" }, "开始改 b"],
+      [{ kind: "handover", label: "Reassigned" }, "Task \"two\" → This session (returned unfinished when delegated task ended)"],
+      [{ kind: "session", label: "This session" }, "子任务交回，接着改 b"],
+      [{ kind: "session", label: "This session" }, "b 的测试通过"],
     ]);
     assert.ok(two.reports.filter(entry => entry.handover).length === 2);
   } finally { updated.resolve(); release(); await b.close(); }
@@ -163,15 +163,15 @@ test("a person takes a step on, records its result, adds a step for themselves a
     const done = await b.settle(started.ref);
     assert.equal(done.phase, "completed");
     let view = done.step_board!;
-    const amend = async (amendment: object) => { view = await b.adapter.collaboration!.revise(started.ref, amendment as never, view.version, "user"); return view; };
-    await assert.rejects(amend({ kind: "resolve", node: "step-1", state: "succeeded", note: "做完了" }), /只有你认领的步骤/);
+    const amend = async (amendment: object) => { view = await b.adapter.collaboration!.revise(started.ref, amendment as never, "user"); return view; };
+    await assert.rejects(amend({ kind: "resolve", node: "step-1", state: "succeeded", note: "做完了" }), { code: "agent.plan_step_refused", text_key: "workbench.agent-host.error.step-claim" });
     await amend({ kind: "assign", node: "step-1", to: "me" });
-    assert.deepEqual(view.nodes.find(node => node.id === "step-1")!.owner, { kind: "person", label: "用户", actor_id: "user" });
-    await assert.rejects(amend({ kind: "assign", node: "step-1", to: "me" }), /已经由你处理/);
+    assert.deepEqual(view.nodes.find(node => node.id === "step-1")!.owner, { kind: "person", label: "User", actor_id: "user" });
+    await assert.rejects(amend({ kind: "assign", node: "step-1", to: "me" }), { code: "agent.plan_step_refused", text_key: "workbench.agent-host.error.step-mine" });
     await amend({ kind: "resolve", node: "step-1", state: "succeeded", note: "手动改了 a 并跑过测试" });
     const one = view.nodes.find(node => node.id === "step-1")!;
     assert.equal(one.state, "succeeded");
-    assert.deepEqual(one.reports.slice(-2).map(entry => [entry.by, entry.note]), [[{ kind: "person", label: "用户" }, "用户开始处理"], [{ kind: "person", label: "用户" }, "用户完成：手动改了 a 并跑过测试"]]);
+    assert.deepEqual(one.reports.slice(-2).map(entry => [entry.by, entry.note]), [[{ kind: "person", label: "User" }, "User started handling"], [{ kind: "person", label: "User" }, "User completed: 手动改了 a 并跑过测试"]]);
     // A step the person adds for themselves is theirs from the start.
     const acceptance = "检查完成条件：x < 10；由用户处理\n以及完成条件：x > 10";
     await amend({ kind: "insert", after: "step-2", title: "手工核对页面", acceptance, mine: true });
@@ -188,7 +188,7 @@ test("a person takes a step on, records its result, adds a step for themselves a
     await amend({ kind: "assign", node: "step-2", to: "session" });
     const two = view.nodes.find(node => node.id === "step-2")!;
     assert.equal(two.owner?.kind, "session");
-    assert.deepEqual(two.reports.map(entry => entry.note), ["本会话 → 用户（用户改派给自己处理）", "用户 → 本会话（用户交回本会话）"]);
+    assert.deepEqual(two.reports.map(entry => entry.note), ["This session → User (User reassigned this step to themselves)", "User → This session (User returned this step to this session)"]);
     // A directory reads who holds the open steps without opening the round: the added step is yours.
     assert.deepEqual((await b.adapter.readSessionStatus!(started.ref as never)).status.steps, { mine: 1, subtasks: 0, unowned: 0 });
     // A later round without a plan of its own starts knowing who holds what on the unfinished graph.

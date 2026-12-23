@@ -1,3 +1,4 @@
+import { declarationRefusal } from "./fixtures/declaration-manifest.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { testPluginPlatformHome } from "./fixtures/plugin-home.js";
 import assert from "node:assert/strict";
@@ -5,11 +6,10 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { attentionReader, createPluginPlatform, forgetAttentionHandlingEverywhere, LocalProjectDatabase, partitionPluginScope, registerHostCode } from "@molis-ai/molis-work-app-local-host";
+import { assertAttentionEntryShape, attentionReader, createPluginPlatform, forgetAttentionHandlingEverywhere, LocalProjectDatabase, partitionPluginScope } from "@molis-ai/molis-work-app-local-host";
 import { PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AttentionSubjectType } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import { ATTENTION_TABLE_SQL, PLUGIN_ATTENTION_WRITE_PERMISSION, type PluginLifecycleState, type PluginManifest, type PluginSqlValue } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { assertAttentionEntryShape } from "@molis-ai/molis-work-module-attention-resumption";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { partitionDatabasePath, writeProjectRoot } from "@molis-ai/molis-work-module-projects";
 import { feedManifest, providerItemOf } from "@molis-ai/molis-work-plugin-feed";
@@ -26,6 +26,7 @@ import { grantPartitionFixture, person, serveHomeRuntime } from "./fixtures/home
 import { attentionEntryKey, attentionEntryOfKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
+import { preinstalledEntry } from "./fixtures/preinstalled-fixture.js";
 
 // Batch 113 item 20: the partition's Attention is read from each owner — every installation that declares `attention.subjects` and holds
 // `attention:write` — and every row is checked again against what its owner declared; the person's Inbox is the kinds an owner declared
@@ -229,7 +230,7 @@ async function runtimeInbox(t: TestContext) {
       for (const instance of running.runtime.list()) if (instance.state === "running") await running.runtime.stop(instance.install_id);
     } finally { owned.close(); store.close(); rmSync(directory, { recursive: true, force: true }); }
   });
-  const started = await running.start([{ definition: registerHostCode(createInboxPlugin()) }]);
+  const started = await running.start([preinstalledEntry(running, createInboxPlugin())]);
   assert.deepEqual([...started.running], [inboxManifest.plugin_uuid], JSON.stringify(started));
   /** A person's call; `atCheck` runs at each time the platform asks whether the call still stands, with how many times it has asked. */
   const caller = (atCheck: (asked: number) => void = () => {}): ActionCallContext => {
@@ -353,7 +354,7 @@ test("S-attention-handling the person's handling holds by revision: a time, a co
   assert.equal((await shown())?.status, "done");
 
   // The owner's own next revision is its new state, shown over the earlier handling, which stays on record as what was seen.
-  goalsWriter.setStatus(row.entry_id, "in_progress", 1);
+  goalsWriter.setStatus(row.entry_id, "in_progress");
   const next = await shown();
   assert.equal(next?.status, "in_progress");
   assert.equal(next?.revision, 2);
@@ -361,9 +362,9 @@ test("S-attention-handling the person's handling holds by revision: a time, a co
 
   // The owner reporting the same state again is a new revision too: an item the person reopened shows as the owner's again.
   // What the person does after that, on the new revision, holds over the owner's repeat.
-  goalsWriter.setStatus(row.entry_id, "done", 2);
+  goalsWriter.setStatus(row.entry_id, "done");
   assert.equal((await inbox.setStatus(inbox.caller(), row, "open")).status, "open");
-  goalsWriter.setStatus(row.entry_id, "done", 3);
+  goalsWriter.setStatus(row.entry_id, "done");
   const repeated = await shown();
   assert.equal(repeated?.revision, 4, "the owner's repeat of the same state is a new revision");
   assert.equal(repeated?.status, "done", "the owner's repeat is shown over the person's earlier reopening");
@@ -378,9 +379,9 @@ test("RAC-809 a Manifest's attention.waiting lists some of its attention.subject
   parsePluginManifest(manifest({ subjects, waiting: ["source_fault"] }));
   parsePluginManifest(manifest({ subjects }));
   for (const inbox of [[], ["feed_item"], ["goal_decision", "goal_decision"], "goal_decision", [1]]) {
-    assert.throws(() => parsePluginManifest(manifest({ subjects, waiting: inbox })), /attention\.waiting/u, JSON.stringify(inbox));
+    assert.throws(() => parsePluginManifest(manifest({ subjects, waiting: inbox })), declarationRefusal(/attention\.waiting/u), JSON.stringify(inbox));
   }
-  assert.throws(() => parsePluginManifest(manifest({ subjects, inbox_all: true })), /attention 不认这些字段/u);
+  assert.throws(() => parsePluginManifest(manifest({ subjects, inbox_all: true })), declarationRefusal(/attention 不认这些字段/u));
 });
 
 test("P0-08 local Attention writes and personal sync replication share one validator for all Feed/Gmail structured details", () => {

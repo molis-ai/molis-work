@@ -1,10 +1,12 @@
+import "./fixtures/host-provisions.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  actionFieldInput, actionFieldLabel, actionFieldLabelKey, actionFieldLabelSource, actionFieldOptions, actionFieldValue, COMMON_ACTION_FIELD_KEYS,
+  actionFieldChoiceKey, actionFieldChoiceTextRef, actionFieldInput, actionFieldItemsSchema, actionFieldLabel, actionFieldLabelKey, actionFieldLabelSource, actionFieldOptions, actionFieldValue, actionSchemaForModel, COMMON_ACTION_FIELD_KEYS,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionCardView, type ActionCard } from "@molis-ai/molis-work-plugin-sdk";
-import { formatMessage, installTextForTest, listArg, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { recurrenceTimingSchema } from "@molis-ai/molis-work-plugin-sdk";
+import { formatMessage, installTextForTest, listArg, pluginTextOwner, recurrenceValueText, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 test("a field's declared choices read by their labels: oneOf titles keep punctuation, descriptions never define labels", () => {
   const titled = { oneOf: [{ const: "personal", title: "个人空间" }, { const: "project", title: "当前项目" }] };
@@ -38,8 +40,8 @@ test("a day or a moment is picked: the standard formats, through a nullable wrap
 });
 
 test("action field labels, booleans and lists localize via readText while preserving defaultKey and fallback", () => {
-  assert.equal(Object.keys(COMMON_ACTION_FIELD_KEYS).length, 34);
-  assert.equal(new Set(Object.values(COMMON_ACTION_FIELD_KEYS)).size, 28);
+  assert.equal(Object.keys(COMMON_ACTION_FIELD_KEYS).length, 68);
+  assert.equal(new Set(Object.values(COMMON_ACTION_FIELD_KEYS)).size, 56);
   assert.equal(actionFieldLabelKey("goal_id"), undefined);
   assert.equal(actionFieldLabelKey("due_date"), "common.action-field.due-date");
   assert.equal(actionFieldLabelKey("expected_revision"), "common.action-field.expected-version");
@@ -71,8 +73,8 @@ test("action field labels, booleans and lists localize via readText while preser
   assert.deepEqual(actionFieldLabelSource("due_date", undefined, readEn), { label: "Due date", defaultKey: "due_date" });
   assert.deepEqual(actionFieldLabelSource("due_date", { title: "Custom title" }, readEn), { label: "Custom title" });
   assert.equal(actionFieldLabel("title", undefined, readJa), "タイトル");
-  assert.equal(actionFieldLabel("status", undefined, readJa), "状态");
-  assert.equal(actionFieldLabel("title"), "标题");
+  assert.equal(actionFieldLabel("status", undefined, readJa), "Status");
+  assert.equal(actionFieldLabel("title"), "Title");
 
   assert.equal(actionFieldValue("starred", true, undefined, readEn), "Yes");
   assert.equal(actionFieldValue("starred", false, undefined, readEn), "No");
@@ -106,7 +108,7 @@ test("action field labels, booleans and lists localize via readText while preser
   assert.deepEqual(explicit.fields.map(field => [field.key, field.label, field.value]), [
     ["title", "Title", "Ship release"],
     ["tags", "Tags", "a, b"],
-    ["starred", "加星标", "Yes"],
+    ["starred", "Starred", "Yes"],
   ]);
   const primitive = actionCardView({ ...baseCard, input: "Raw payload" }, readEn);
   assert.deepEqual(primitive.fields.map(field => [field.label, field.value]), [["Content", "Raw payload"]]);
@@ -120,17 +122,17 @@ test("action field labels, booleans and lists localize via readText while preser
     assert.deepEqual(fromContext.fields.map(field => [field.key, field.label, field.value]), [
       ["title", "Title", "Ship release"],
       ["tags", "Tags", "a, b"],
-      ["starred", "加星标", "Yes"],
+      ["starred", "Starred", "Yes"],
     ]);
   } finally {
     restore();
   }
-  // Outside any UI text context, actionCardView falls back cleanly to Chinese defaults.
-  assert.equal(actionCardView(baseCard).fields[0]?.label, "标题");
+  // Outside any UI text context, actionCardView falls back cleanly to English defaults.
+  assert.equal(actionCardView(baseCard).fields[0]?.label, "Title");
 });
 
 test("Assistant rule and repeat choices compile under strict validation and show localized labels without changing values", async () => {
-  const { ASSISTANT_RULE_ACTIONS, ASSISTANT_FOLLOW_UP_ACTIONS } = await import("../apps/local-host/dist/assistant/assistant-rule-actions.js");
+  const { ASSISTANT_RULE_ACTIONS, ASSISTANT_FOLLOW_UP_ACTIONS } = await import("../apps/local-host/dist/assistant/assistant-line-actions.js");
   const { compileActionSchema } = await import("@molis-ai/molis-work-kernel");
   const { pageTextForPacks, shippedPagePack } = await import("./fixtures/page-text-packs.js");
   const rule = ASSISTANT_RULE_ACTIONS.add.action.input_schema;
@@ -138,26 +140,97 @@ test("Assistant rule and repeat choices compile under strict validation and show
   const checkRule = compileActionSchema(rule);
   const checkFollow = compileActionSchema(follow);
   const quiet = { kind: "quiet", surfaces: ["system.shelf"], except: ["failed"], label: "later" };
-  const reminder = { text: "review", at: "2026-10-01T09:05:00Z", repeat: "weekly", label: "review" };
+  const reminder = { text: "review", at: "2026-10-01T09:05:00Z", repeat: { unit: "week", every: 1, weekdays: [4] }, label: "review" };
   assert.ok(checkRule(quiet));
   assert.equal(checkRule({ ...quiet, except: ["unknown"] }), false);
   assert.ok(checkFollow(reminder));
-  assert.equal(checkFollow({ ...reminder, repeat: "sometimes" }), false);
+  assert.equal(checkFollow({ ...reminder, repeat: { unit: "sometimes", every: 1 } }), false);
   const { kind, except } = rule.properties as Record<string, unknown>;
   const { repeat } = follow.properties as Record<string, unknown>;
-  for (const [locale, weekly, pause, failed, once] of [
-    ["zh", "每周", "暂停提醒", "一轮失败", "一次"],
-    ["en", "Weekly", "Pause notifications", "A turn failed", "Once"],
-    ["ja", "毎週", "通知を一時停止", "実行が失敗したとき", "1 回のみ"],
+  for (const [locale, weekly, pause, failed] of [
+    ["zh", "每周四", "暂停提醒", "一轮失败"],
+    ["en", "Every Thursday", "Pause notifications", "A turn failed"],
+    ["ja", "毎週木曜日", "通知を一時停止", "実行が失敗したとき"],
   ] as const) {
     const read = pageTextForPacks(locale, [shippedPagePack("workbench", locale)]);
-    assert.equal(actionFieldValue("repeat", "weekly", repeat, read), weekly);
-    assert.equal(actionFieldValue("repeat", "none", repeat, read), once);
+    const restore = installTextForTest({ locale, packs: [shippedPagePack("workbench", locale)] });
+    try {
+      assert.equal(recurrenceValueText(repeat, reminder.repeat), weekly, "a repeat rule is said in words, not field by field");
+      const timing = { rule: { unit: "day", every: 1 }, start: "2026-01-01", time: "09:00", time_zone: null }, plain = recurrenceValueText(recurrenceTimingSchema, timing)!;
+      const elsewhere = recurrenceValueText(recurrenceTimingSchema, { ...timing, time_zone: "America/Los_Angeles" })!, later = recurrenceValueText(recurrenceTimingSchema, { ...timing, start: "2999-06-01" })!;
+      assert.ok(elsewhere.startsWith(plain) && elsewhere.length > plain.length, `a fixed zone is confirmed as one: ${elsewhere}`);
+      assert.ok(later.startsWith(plain) && later.includes("2999") && !plain.includes("2026"), `a start still ahead is confirmed: ${later}`);
+      const shown = actionCardView({ card_id: "c", revision: 1, title: "t", summary: "s", provider: "Assistant", capability_title: "Schedule", effect: "local_write", reference: { capability_id: "assistant.followups.add", provider_id: "system.assistant" },
+        input: reminder, input_schema: follow, editable: ["repeat"], missing: [], status: "ready", created_at: "", updated_at: "" } as never).fields.filter(field => field.key.startsWith("repeat"));
+      assert.deepEqual(shown.map(field => [field.key, field.value, field.editable]), [["repeat", weekly, false]]);
+    } finally { restore(); }
+    assert.equal(recurrenceValueText(repeat, { unit: "week", every: 1, weekdays: [9] }), null, "one that cannot be used is shown as it came");
     assert.equal(actionFieldValue("kind", "pause", kind, read), pause);
     assert.equal(actionFieldValue("except", ["failed"], except, read), failed);
-    assert.deepEqual(actionFieldOptions(repeat, read)?.at(-1), { value: "weekly", label: weekly });
   }
-  assert.equal(actionFieldValue("repeat", "weekly", repeat), "每周");
   const other = { oneOf: [{ const: "one", title: "First", $comment: "implementation note" }] };
   assert.deepEqual(actionFieldOptions(other, () => assert.fail("ordinary comments are not translation keys")), [{ value: "one", label: "First" }]);
+});
+
+test("P2-2d: actionFieldChoiceKey and actionFieldChoiceTextRef resolve allowlisted oneOf/anyOf/nullable i18n choices only", () => {
+  const oneOf = {
+    type: "string",
+    oneOf: [
+      { const: "weekly", title: "每周", $comment: "i18n:workbench.assistant-choice.weekly" },
+      { const: "daily", title: "每天", $comment: "i18n:workbench.assistant-choice.daily" },
+    ],
+  };
+  const anyOf = {
+    type: "string",
+    anyOf: [
+      { const: "quiet", title: "静音", $comment: "i18n:workbench.assistant-choice.quiet" },
+      { const: "pause", title: "暂停", $comment: "i18n:workbench.assistant-choice.pause" },
+    ],
+  };
+  const nullableNested = { anyOf: [oneOf, { type: "null" }] };
+  const nullableDirect = { anyOf: [{ const: "none", title: "一次", $comment: "i18n:workbench.assistant-choice.once" }, { type: "null" }] };
+  const nullableArray = { anyOf: [{ type: "array", items: { type: "string", oneOf: [{ const: "failed", title: "一轮失败", $comment: "i18n:workbench.assistant-choice.failed" }] } }, { type: "null" }] };
+
+  assert.equal(actionFieldChoiceKey("weekly", oneOf), "workbench.assistant-choice.weekly");
+  assert.deepEqual(actionFieldChoiceTextRef("weekly", oneOf), { owner: "workbench", key: "workbench.assistant-choice.weekly" });
+  assert.equal(actionFieldChoiceKey("pause", anyOf), "workbench.assistant-choice.pause");
+  assert.deepEqual(actionFieldChoiceTextRef("daily", nullableNested), { owner: "workbench", key: "workbench.assistant-choice.daily" });
+  assert.deepEqual(actionFieldChoiceTextRef("none", nullableDirect), { owner: "workbench", key: "workbench.assistant-choice.once" });
+  assert.equal(actionFieldChoiceKey("failed", actionFieldItemsSchema(nullableArray)), "workbench.assistant-choice.failed");
+  assert.equal(actionFieldValue("except", ["failed"], nullableArray, key => key === "workbench.assistant-choice.failed" ? "A turn failed" : undefined), "A turn failed");
+
+  // Unknown values, unannotated choices, plain enums, prototype names, and non-allowlisted $comment keys are refused.
+  assert.equal(actionFieldChoiceKey("monthly", oneOf), undefined);
+  assert.equal(actionFieldChoiceKey("__proto__", oneOf), undefined);
+  assert.equal(actionFieldChoiceKey("project", { oneOf: [{ const: "project", title: "当前项目" }] }), undefined);
+  assert.equal(actionFieldChoiceKey("weekly", { enum: ["weekly", "daily"] }), undefined);
+  const arbitrary = {
+    oneOf: [
+      { const: "bad", title: "Bad", $comment: "i18n:workbench.agent-review.unreadable" },
+      { const: "plugin", title: "Plugin", $comment: "i18n:todo.item.title" },
+      { const: "note", title: "Note", $comment: "implementation note" },
+    ],
+  };
+  assert.equal(actionFieldChoiceKey("bad", arbitrary), undefined);
+  assert.equal(actionFieldChoiceTextRef("plugin", arbitrary), undefined);
+  assert.equal(actionFieldChoiceKey("note", arbitrary), undefined);
+});
+
+test("G-11: a field reads by its plugin's own word in the person's language; the English title stands in, and a model sees neither", () => {
+  const SHOP = "e09bb1cc-e709-492a-a1f8-b27ed89514c8", SHOP_WORDS = pluginTextOwner({ plugin_uuid: SHOP, ui: { locales: { text_prefix: "shop" } } });
+  const input_schema = { type: "object", properties: { coupon: { type: "string", title: "Coupon", title_text: { key: "shop.field.coupon" } }, to: { type: "string" } } };
+  const card: ActionCard = { card_id: "c1", revision: 1, status: "ready", title: "Send", summary: "", reference: { capability_id: "shop.coupon.send", provider_id: SHOP }, provider: "Shop", capability_title: "Send",
+    effect: "external_send", input: { coupon: "SAVE10", to: "ada@example.com" }, editable: [], missing: [], input_schema, created_at: "2026-12-22T00:00:00.000Z", updated_at: "2026-12-22T00:00:00.000Z" };
+  const labels = (given: ActionCard) => actionCardView(given).fields.map(field => field.label);
+  assert.deepEqual(labels({ ...card, text_owner: SHOP_WORDS }), ["Coupon", "To"], "no words in hand: the English title");
+  const restore = installTextForTest({ locale: "zh", packs: [
+    { format_version: 1, owner: "workbench", locale: "zh", messages: { "common.action-field.to": "收件人", "workbench.secret": "平台的话" } },
+    { format_version: 1, owner: SHOP, prefix: "shop", locale: "zh", messages: { "shop.field.coupon": "优惠码" } }] });
+  try {
+    assert.deepEqual(labels({ ...card, text_owner: SHOP_WORDS }), ["优惠码", "收件人"]);
+    assert.deepEqual(labels(card), ["Coupon", "收件人"], "with no known owner a card reads no plugin's words");
+    const borrowed = { type: "object", properties: { coupon: { type: "string", title: "Coupon", title_text: { key: "workbench.secret" } } } };
+    assert.deepEqual(labels({ ...card, input: { coupon: "x" }, input_schema: borrowed, text_owner: SHOP_WORDS }), ["Coupon"], "nor another owner's");
+  } finally { restore(); }
+  assert.deepEqual(actionSchemaForModel(input_schema), { type: "object", properties: { coupon: { type: "string" }, to: { type: "string" } } });
 });

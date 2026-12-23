@@ -117,7 +117,7 @@ test("a slow first token and a heartbeat-only stream can outlive both the old de
   disconnected.response.destroy();
   const failure = await disconnected.ended;
   assert.equal(failure.phase, "failed");
-  assert.equal(failure.stop_category, "network");
+  assert.deepEqual([failure.stop_category, failure.model_failure], ["model-failed", "unreachable"]);
 });
 
 test("the next round takes the changed idle interval, and a person's stop cancels immediately", { timeout: 60_000 }, async t => {
@@ -281,7 +281,7 @@ test("P1-19: subagent initial run, subagent continuation, and on-demand material
   const directory = { canonical_path: home, realpath_verified: true };
   const manifest = structuredClone(codingAgentManifest);
   manifest.subagents!.roles = manifest.subagents!.roles.filter(role => role.role_id === "coding-reader");
-  const session = await adapter.createSession({ ...owner, directory, title: "Subagent longevity" });
+  const session = await adapter.createSession({ ...owner, title: "Subagent longevity" });
   const parent = await agentHost.start("prologue", { ...owner, session, directory, role_id: "coordinator", task: "Dispatch long child" },
     { manifest, prompts: codingPrompts, authorizedDirectories: [home] });
   const child1Stream = await openStream("child-1");

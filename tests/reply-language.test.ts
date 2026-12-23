@@ -1,3 +1,4 @@
+import { dueClock } from "./fixtures/due-clock.js";
 import { promptHash, replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
 import { personalSpace } from "./fixtures/assistant-partition.js";
 import assert from "node:assert/strict";
@@ -9,12 +10,13 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
-import { activeLocale, homePrompts, installHostUiText, AssistantService, AssistantStore, assistantRoundActions, captureHostLog, lastUsedLocale, LOCALE_COOKIE, LocalHost, MolisWorkLocalHost, pageLocale, readUiLocale, rememberUiLocale, replyLanguage, runBackgroundWork, runWithLocale, UI_LOCALE_RELATIVE_PATH, type HostLogEntry, type WebLocale } from "@molis-ai/molis-work-app-local-host";
+import { homePrompts, installHostUiText, AssistantService, AssistantStore, assistantRoundActions, lastUsedLocale, LOCALE_COOKIE, LocalHost, MolisWorkLocalHost, readUiLocale, rememberUiLocale, replyLanguage, UI_LOCALE_RELATIVE_PATH, type WebLocale } from "@molis-ai/molis-work-app-local-host";
+import { activeLocale, captureHostLog, pageLocale, runBackgroundWork, runWithLocale, type HostLogEntry } from "@molis-ai/molis-work-host-base";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, type AssistantSendResult, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AgentContinuationStarter } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
-import { answeringEndingReviews } from "./fixtures/ending-review.js";
+import { answeringTitles } from "./fixtures/background-calls.js";
 import { startModelStandIn } from "./fixtures/model-stand-in.js";
 import { serveTestHost } from "./fixtures/test-home.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
@@ -59,7 +61,7 @@ function modelReply(text = "好的。", tool?: string): Response {
 async function assistantOn(t: TestContext, answer: (request: { system: unknown; messages: unknown }, count: number) => Response | Promise<Response> = () => modelReply()) {
   const defer = closing(t), home = await tempHome(defer);
   const requests: Array<{ system: unknown; messages: unknown }> = [];
-  const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => modelReply(text), async (_url: unknown, init: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, answeringTitles(text => modelReply(text), async (_url: unknown, init: RequestInit) => {
     const request = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array)) as { system: unknown; messages: unknown };
     requests.push(request);
     return answer(request, requests.length);
@@ -70,9 +72,10 @@ async function assistantOn(t: TestContext, answer: (request: { system: unknown; 
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
+  const clock = dueClock({ live: true });
   const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host, lastLocale: () => lastUsedLocale(home),
-    authority: async work => assistantRoundActions(local, work, () => new Set()), projectTitle: async () => "项目", timeZone: "Asia/Shanghai" }, "web-user");
-  defer(async () => { service.continuations.close(); await adapter.close(); await local.close(); });
+    authority: async work => assistantRoundActions(local, work, () => new Set()), projectTitle: async () => "项目", timeZone: "Asia/Shanghai", due: clock.port }, "web-user");
+  defer(async () => { service.continuations.close(); await clock.close(); await adapter.close(); await local.close(); });
   const completed = async (workId: string, rounds: number): Promise<AssistantWorkView> =>
     until(async () => { const view = await service.read(workId); return view.rounds.length === rounds && view.work.state === "completed" ? view : undefined; }, `${rounds} finished rounds`);
   const frozen = async (workId: string) => (await adapter.readSession({ runtime_id: "prologue", session_id: store.get("web-user", workId).session_id! })).latest_run!.frozen;

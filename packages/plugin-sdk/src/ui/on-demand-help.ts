@@ -1,11 +1,11 @@
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { type UiHelpDeclaration } from "@molis-ai/molis-work-contracts/platform/ui";
 import { isRecord } from "../json-value.js";
-import { renderButton, type MwButtonOptions } from "./button.js";
+import { renderButton, type MwButtonOptions } from "./state-ring.js";
 import { cx, escapeHtml, renderAttrs, type AttrValue } from "./html.js";
-import { icon, type PluginIconName } from "./icon.js";
-import { tryOwnedTextRef } from "./text-ref.js";
-import { pluginTextOwner, type TextOwner } from "./text-owner.js";
+import { icon, type PluginIconName } from "./state-ring.js";
+import { tryOwnedTextRef } from "./text-lookup.js";
+import { pluginTextOwner, type TextOwner } from "./text-lookup.js";
 
 const HELP_ID = /^[a-z][a-z0-9_-]*$/u;
 
@@ -77,6 +77,8 @@ export interface MwHelpFirstVisitTipOptions {
   readonly actionLabel: string;
   readonly skipLabel: string;
   readonly topic?: string;
+  /** Which of several on one page comes first: higher first, then the first on the page. Only one shows at a time. */
+  readonly priority?: number;
   readonly className?: string;
   readonly attrs?: Record<string, AttrValue>;
 }
@@ -109,9 +111,6 @@ function helpTextProblem(value: unknown, owner: TextOwner, field: string, hasLoc
 function inspectHelpObject(help: unknown, owner: TextOwner, path: string, hasLocales: boolean): string[] {
   if (!isRecord(help)) return [`${path} 必须是对象`];
   const problems: string[] = [];
-  for (const key of Object.keys(help)) {
-    if (key !== "default_topic" && key !== "topics") problems.push(`${path} 不支持属性 ${key.slice(0, 40)}`);
-  }
   if (!Array.isArray(help.topics) || help.topics.length === 0) {
     return [...problems, `${path}.topics 必须是 非空帮助主题数组`];
   }
@@ -125,9 +124,6 @@ function inspectHelpObject(help: unknown, owner: TextOwner, path: string, hasLoc
     if (!isRecord(rawTopic)) {
       problems.push(`${tPath} 必须是对象`);
       continue;
-    }
-    for (const key of Object.keys(rawTopic)) {
-      if (!["id", "title", "first_visit_tip", "sections"].includes(key)) problems.push(`${tPath} 不支持属性 ${key.slice(0, 40)}`);
     }
     if (typeof rawTopic.id !== "string" || !HELP_ID.test(rawTopic.id)) {
       problems.push(`${tPath}.id 必须是小写字母开头的标识`);
@@ -148,9 +144,6 @@ function inspectHelpObject(help: unknown, owner: TextOwner, path: string, hasLoc
       if (!isRecord(rawSection)) {
         problems.push(`${sPath} 必须是对象`);
         continue;
-      }
-      for (const key of Object.keys(rawSection)) {
-        if (!["id", "heading", "body", "items", "collapsible", "summary"].includes(key)) problems.push(`${sPath} 不支持属性 ${key.slice(0, 40)}`);
       }
       if (typeof rawSection.id !== "string" || !HELP_ID.test(rawSection.id)) {
         problems.push(`${sPath}.id 必须是小写字母开头的标识`);
@@ -253,7 +246,7 @@ export function renderHelpContent(options: MwHelpContentOptions): string {
   return `<div class="${cx("mw-help-content", options.className)}" data-slot="help-content">${sections}${next}</div>`;
 }
 
-/** One-line skippable tip for first-time visits (VUX-55). Skipped state is remembered; Help button remains available. */
+/** One-line skippable tip for first-time visits (VUX-55). Skipped state is remembered; Help button remains available. A page shows one such tip at a time (decision 63 ③). */
 export function renderHelpFirstVisitTip(options: MwHelpFirstVisitTipOptions): string {
   const see = renderButton({
     variant: "secondary",
@@ -267,7 +260,7 @@ export function renderHelpFirstVisitTip(options: MwHelpFirstVisitTipOptions): st
     label: options.skipLabel,
     attrs: { "data-mw-help-tip-skip": true },
   });
-  return `<div class="${cx("mw-help-tip", options.className)}" role="status" data-mw-help-tip="${escapeHtml(options.storageKey)}"${renderAttrs(options.attrs)}><span aria-hidden="true">${icon("sparkles")}</span><span class="mw-help-tip__text">${escapeHtml(options.text)}</span><span class="mw-help-tip__actions">${see}${skip}</span></div>`;
+  return `<div class="${cx("mw-help-tip", options.className)}" role="status" data-mw-help-tip="${escapeHtml(options.storageKey)}"${options.priority ? ` data-mw-help-tip-priority="${options.priority}"` : ""}${renderAttrs(options.attrs)}><span aria-hidden="true">${icon("sparkles")}</span><span class="mw-help-tip__text">${escapeHtml(options.text)}</span><span class="mw-help-tip__actions">${see}${skip}</span></div>`;
 }
 
 /** Embeds structured resolved help topics safely inside a page for the Scheme A client controller. */

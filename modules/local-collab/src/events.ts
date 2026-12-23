@@ -26,7 +26,7 @@ export class ServerEvents {
   open(response: ServerResponse, scopeKind: string, scopeId: string, cursor: number, authorize: () => void, memberId: string): void {
     authorize();
     const held = this.members.get(memberId) ?? 0;
-    if (held >= 8) throw streamErrors.stream_limit("实时连接已达上限，请关闭其他标签页后重试");
+    if (held >= 8) throw streamErrors.stream_limit("Concurrent event stream limit reached", { key: "workbench.local-collab.error.stream-limit" });
     this.members.set(memberId, held + 1);
     let closed = false, timer: ReturnType<typeof setInterval> | undefined;
     const close = () => {

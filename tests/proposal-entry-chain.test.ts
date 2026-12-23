@@ -112,7 +112,8 @@ test("management, CLI review and MCP share current Goal/Relation proposal decisi
         confirm_all_pending: true,
         idempotency_key: "forged-decision",
       }),
-      (error: unknown) => error instanceof ActionError || /确认|user_impersonation|Web|权限|拒绝|unsupported/i.test(String(error)),
+      (error: unknown) => error instanceof ActionError && error.code === "mcp.authority_denied"
+        && error.kind === "forbidden" && error.text_key === "common.error.forbidden",
     );
     assert.deepEqual(await snapshot(), beforeDenied);
     const draft = prepareGoalReview(goalsActions.treeDecide, { proposal_id: proposed.proposal.proposal_id,

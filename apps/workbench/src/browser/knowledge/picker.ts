@@ -1,9 +1,60 @@
-import type { KnowledgeCard, KnowledgeCardsResponse, KnowledgeGlobResponse, KnowledgeSearchResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
+import { ARTIFACT_ORIGINAL_INLINE_MAX_BYTES } from "@molis-ai/molis-work-contracts/modules/artifacts";
+import type { FileContent } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
+import type { UiRequest } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { UiTransferVisualSnapshot } from "@molis-ai/molis-work-contracts/platform/ui-transfer";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
-import { button, el, request } from "./common.js";
+import type { KnowledgeCard, KnowledgeCardsResponse, KnowledgeGlobResponse, KnowledgeSearchResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
+import { isSkippedFolder, materialTypeOf } from "@molis-ai/molis-work-contracts/services/materials";
+import type { ArtifactDocumentSourceOffer, ArtifactImportResult as Imported } from "@molis-ai/molis-work-module-artifacts";
+import type {} from "@molis-ai/molis-work-plugin-sdk";
+import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import type { DropMark } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 
-const uiText = globalThis.t;
+/** The page's one request helper (packages/ui-host request-client): control headers, one origin, plain Errors with `code`. */
+export const request = (): UiRequest => molisWorkRequest;
+
+export const el = <K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, text?: string | null): HTMLElementTagNameMap[K] => {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined && text !== null) node.textContent = text;
+  return node;
+};
+
+export const button = (text: string, variant = "mw-btn--ghost", label?: string): HTMLButtonElement => {
+  const node = el("button", "mw-btn " + variant + " mw-btn--sm", text);
+  node.type = "button";
+  if (label) node.setAttribute("aria-label", label);
+  return node;
+};
+
+/** One editable string per keyword. Empty rows remove an item. The last row accepts another keyword.
+ * Self-contained so the sidebar and the settings module use the same editor. */
+export function keywordFields(create: () => {
+  name: string; className: string; rows: number; value: string; dataset: Record<string, string | undefined>;
+  setAttribute(name: string, value: string): void; addEventListener(type: "input", handler: () => void): void;
+}, label: string, words: readonly string[], changed?: () => void) {
+  const fields: ReturnType<typeof create>[] = [];
+  const add = (word: string) => {
+    const input = create();
+    input.name = "keywords";
+    input.className = "mw-textarea";
+    input.rows = 1;
+    input.value = word;
+    input.dataset.knowledgeField = "keywords";
+    input.setAttribute("aria-label", label);
+    input.addEventListener("input", () => {
+      if (input === fields.at(-1) && input.value.length) add("");
+      changed?.();
+    });
+    fields.push(input);
+  };
+  for (const word of words) add(word);
+  add("");
+  return () => fields.map(input => input.value.trim()).filter(Boolean);
+}
+
+/* ───────── Project materials picker ───────── */
 
 /** One piece the person confirmed, by its exact reference; `hint` says which part of it (a quote, a snapshot) when not the whole. */
 interface Picked { ref: MaterialRef; title: string; hint?: string }
@@ -13,10 +64,10 @@ interface PickRequest { request_id: string; selected?: Array<{ ref: MaterialRef;
 interface Row { title: string; plugin_title: string; note: string; ref?: MaterialRef; file?: string }
 type Outcome = "confirmed" | "cancelled" | "unavailable";
 
-interface MaterialsReader { open(input: { item: { subject: { kind: string; id: string }; title: string }; file: unknown; isCurrent: () => boolean }): Promise<boolean>; close(): void; say(error: unknown): void }
+type MaterialsReader = ReturnType<import("../materials/reader.js").MaterialsKit["materialsReader"]>;
 declare global {
   /** The page's reader of the project's folders (workbench initialization), shared with the side panel and the main area. */
-  var molisWorkMaterials: { materialsReader(options: Record<string, unknown>): MaterialsReader } | undefined;
+  var molisWorkMaterials: import("../materials/reader.js").MaterialsKit | undefined;
 }
 
 const GLOB_CHARS = /[*?{}[\]]/u;
@@ -34,6 +85,7 @@ interface DialogHandlers { confirm(): void; closed(): void; typed(): void; kind(
 
 /** The picker's frame: search, scope and source above, the list beside the reader, what is chosen, and 取消/添加. */
 function buildDialog(on: DialogHandlers): HTMLDialogElement {
+  const uiText = globalThis.t;
   const box = el("dialog", "mw-dialog mw-dialog--form knowledge-picker");
   box.setAttribute("aria-labelledby", "knowledge-picker-title");
   const head = el("header"), close = button(uiText.text("common.control.close")), heading = el("h2", "", uiText.text("workbench.picker.choose-project-knowledge"));
@@ -72,6 +124,7 @@ function buildDialog(on: DialogHandlers): HTMLDialogElement {
 
 /** The reader beside the list: the same controls as the side panel's, its 「加入」 adding to this choice. */
 function buildPreview(back: () => void): HTMLElement {
+  const uiText = globalThis.t;
   const pane = el("section", "knowledge-picker-preview");
   pane.dataset.knowledgePickerPreview = ""; pane.hidden = true;
   const head = el("header", "knowledge-picker-preview-head"), toList = button(uiText.text("common.generated.back")), title = el("strong");
@@ -92,6 +145,7 @@ function buildPreview(back: () => void): HTMLElement {
 
 /** One listed piece: its tick, its title and where it is from, and 预览 for a folder file when the page has a reader. */
 function rowItem(row: Row, checked: boolean, change: (box: HTMLInputElement) => void, open: (() => void) | null): HTMLLIElement {
+  const uiText = globalThis.t;
   const item = el("li", "knowledge-picker-row"), label = el("label"), box = el("input", "mw-check"), copy = el("span", "knowledge-picker-copy");
   box.type = "checkbox"; box.checked = checked;
   box.addEventListener("change", () => change(box));
@@ -109,10 +163,40 @@ function rowItem(row: Row, checked: boolean, change: (box: HTMLInputElement) => 
 
 /** One chosen piece, quotes and snapshots included, with a way to take it out. */
 function chosenItem(item: Picked, drop: () => void): HTMLLIElement {
-  const row = el("li"), control = button("×", "mw-btn--ghost", uiText.text("workbench.picker.remove-title", { title: item.title }));
+  const row = el("li"), control = button("×", "mw-btn--ghost", globalThis.t.text("workbench.picker.remove-title", { title: item.title }));
   control.addEventListener("click", drop);
   row.append(el("span", "", item.title + (item.hint ? " · " + item.hint : "")), control);
   return row;
+}
+
+async function fetchPickerRows(base: string, files: boolean, text: string): Promise<{ rows: Row[]; partial: boolean }> {
+  if (files) {
+    const pattern = !text ? "**/*" : GLOB_CHARS.test(text) ? text : `**/*${text}*`;
+    const found = await request()<KnowledgeGlobResponse>(base + "/glob?pattern=" + encodeURIComponent(pattern));
+    return {
+      rows: found.files.map(file => ({ title: file.path, plugin_title: file.workspace_name, note: "", file: file.subject.id })),
+      partial: found.more,
+    };
+  }
+  if (text) {
+    const found = await request()<KnowledgeSearchResponse>(base + "/search?q=" + encodeURIComponent(text));
+    // Where the words were found says why a piece came up; its brief when there is no such passage.
+    return { rows: found.cards.map(card => rowOf(card, card.hint || card.brief || "")), partial: false };
+  }
+  const listed = await request()<KnowledgeCardsResponse>(base + "/overview");
+  return {
+    rows: listed.cards.filter(card => !card.excluded && card.state !== "missing")
+      .sort((a, b) => (b.updated_at ?? "").localeCompare(a.updated_at ?? "")).map(card => rowOf(card, card.brief)),
+    partial: false,
+  };
+}
+
+let lastPicked: UiTransferVisualSnapshot | null = null;
+/** Where the pieces of the last confirmed pick were in the picker, once; null when nothing was chosen or it was already taken. */
+export function takePicked(): UiTransferVisualSnapshot | null {
+  const picked = lastPicked;
+  lastPicked = null;
+  return picked;
 }
 
 /**
@@ -127,105 +211,97 @@ function chosenItem(item: Picked, drop: () => void): HTMLLIElement {
 export function bindKnowledgePicker(): void {
   if (document.documentElement.dataset.knowledgePicker === "1") return;
   document.documentElement.dataset.knowledgePicker = "1";
+  const uiText = globalThis.t;
   let dialog: HTMLDialogElement | null = null, asked: PickRequest | null = null, seq = 0, timer = 0, reader: MaterialsReader | null = null, viewing = "";
+  let rows: Row[] = [], phase: "loading" | "error" | "ready" = "loading", lastQueryKey = "";
   const chosen = new Map<string, Picked>();
   /** The live reference a listed folder file was taken as, by its id. */
   const fileRefs = new Map<string, string>();
+  /** Ticked files still being read for this request: the choice is whole only once each is in it or refused. */
+  let reading = 0;
   const prefix = () => document.body.dataset.routePrefix || "";
-  const base = () => prefix() + "/api/knowledge";
+  const $ = <T extends HTMLElement>(name: string) => dialog!.querySelector<T>(`[data-knowledge-picker-${name}]`)!;
   const answer = (outcome: Outcome, items: Picked[] = []) => {
     if (!asked) return;
     const id = asked.request_id;
     asked = null;
     document.dispatchEvent(new CustomEvent("molis-work:knowledge-picked", { detail: { request_id: id, outcome, items } }));
   };
-
-  const build = () => buildDialog({
-    confirm: () => answer("confirmed", [...chosen.values()]),
-    // Closed without 「添加」: the asking input keeps what it had.
-    closed: () => { answer("cancelled"); seq++; hidePreview(); },
-    typed: () => { clearTimeout(timer); timer = window.setTimeout(() => void load(), 250); },
-    kind: () => void load(), source: () => draw(rows),
-    back: () => { const was = viewing; hidePreview(); dialog?.querySelector<HTMLElement>(`[data-knowledge-picker-open="${CSS.escape(was)}"]`)?.focus(); },
-  });
-
   const hidePreview = () => { viewing = ""; reader?.close(); dialog?.classList.remove("has-preview"); const pane = dialog?.querySelector<HTMLElement>("[data-knowledge-picker-preview]"); if (pane) pane.hidden = true; };
+  const choose = (item: Picked): boolean => {
+    const max = asked?.max, key = keyOf(item.ref);
+    if (!chosen.has(key) && max !== undefined && chosen.size >= max) { $("status").setAttribute("role", "status"); $("status").textContent = uiText.text("workbench.picker.up-count-count-time", { count: max }); return false; }
+    chosen.set(key, item); paintChosen(); return true;
+  };
+  const isChosen = (row: Row) => row.ref ? chosen.has(keyOf(row.ref)) : chosen.has(fileRefs.get(row.file!) ?? "");
 
   async function show(row: Row): Promise<void> {
     const kit = globalThis.molisWorkMaterials;
     if (!kit || !row.file || !dialog) return;
     const pane = $("preview"), body = $("preview-body"), id = row.file, ticket = viewing = id;
     reader ??= kit.materialsReader({ name: "picker-materials", esc: (value: unknown) => String(value ?? "").replace(/[&<>"]/gu, ch => `&#${ch.charCodeAt(0)};`), body,
-      tools: pane.querySelector("[data-picker-materials-tools]"), held: pane.querySelector("[data-picker-materials-held]"), problem: pane.querySelector("[data-picker-materials-problem]"),
+      tools: pane.querySelector<HTMLElement>("[data-picker-materials-tools]")!, held: pane.querySelector<HTMLElement>("[data-picker-materials-held]")!, problem: pane.querySelector<HTMLElement>("[data-picker-materials-problem]")!,
       post: (path: string, value: unknown) => request()(prefix() + path, { body: value, fallback: uiText.text("workbench.settings-page.that-did-not-finish") }),
-      renderFile: (file: { text?: string }) => { body.replaceChildren(el("pre", "side-materials-text", file.text ?? "")); },
-      take: (item: Picked) => { if (choose(item)) $("status").textContent = uiText.text("workbench.picker.added-title", { title: item.title }); } });
+      renderFile: (file) => { body.replaceChildren(el("pre", "side-materials-text", file.data)); },
+      take: (item: Picked) => { if (choose(item)) { $("status").setAttribute("role", "status"); $("status").textContent = uiText.text("workbench.picker.added-title", { title: item.title }); } } });
     reader.close();
     $("preview-title").textContent = row.title;
     body.replaceChildren(el("p", "side-files-note", uiText.text("workbench.assistant-tabs.loading")));
     pane.hidden = false; dialog.classList.add("has-preview");
     try {
-      const file = await request()<unknown>(prefix() + "/api/materials/content?id=" + encodeURIComponent(id), { fallback: uiText.text("workbench.side-panel-files.file-could-not-be-read") });
+      const file = await request()<FileContent>(prefix() + "/api/materials/content?id=" + encodeURIComponent(id), { fallback: uiText.text("workbench.side-panel-files.file-could-not-be-read") });
       if (viewing !== ticket) return;
       if (!await reader.open({ item: { subject: { kind: FILE, id }, title: row.title }, file, isCurrent: () => viewing === ticket })) body.replaceChildren(el("p", "side-files-note", uiText.text("workbench.picker.file-cant-previewed")));
       body.focus();
     } catch (error) { if (viewing === ticket) { body.replaceChildren(); request().show(body, error); } }
   }
 
-  let rows: Row[] = [];
-  const $ = <T extends HTMLElement>(name: string) => dialog!.querySelector<T>(`[data-knowledge-picker-${name}]`)!;
-  const choose = (item: Picked): boolean => {
-    const max = asked?.max, key = keyOf(item.ref);
-    if (!chosen.has(key) && max !== undefined && chosen.size >= max) { $("status").textContent = uiText.text("workbench.picker.up-count-count-time", { count: max }); return false; }
-    chosen.set(key, item); paintChosen(); return true;
-  };
-  const isChosen = (row: Row) => row.ref ? chosen.has(keyOf(row.ref)) : chosen.has(fileRefs.get(row.file!) ?? "");
-
   async function load(): Promise<void> {
     const ticket = ++seq, text = $<HTMLInputElement>("query").value.trim(), files = $<HTMLSelectElement>("kind").value === "files";
+    const queryKey = `${files ? "files" : "pieces"}:${text}`, sameQuery = queryKey === lastQueryKey;
+    phase = "loading";
+    if (!sameQuery) rows = [];
+    $("status").setAttribute("role", "status");
     $("status").textContent = uiText.text("workbench.picker.searching");
-    let partial = false;
-    let nextRows: Row[] = [];
-    try {
-      if (files) {
-        const pattern = !text ? "**/*" : GLOB_CHARS.test(text) ? text : `**/*${text}*`;
-        const found = await request()<KnowledgeGlobResponse>(base() + "/glob?pattern=" + encodeURIComponent(pattern));
-        nextRows = found.files.map(file => ({ title: file.path, plugin_title: file.workspace_name, note: "", file: file.subject.id }));
-        partial = found.more;
-      } else if (text) {
-        const found = await request()<KnowledgeSearchResponse>(base() + "/search?q=" + encodeURIComponent(text));
-        // Where the words were found says why a piece came up; its brief when there is no such passage.
-        nextRows = found.cards.map(card => rowOf(card, card.hint || card.brief || ""));
-      } else {
-        const listed = await request()<KnowledgeCardsResponse>(base() + "/overview");
-        nextRows = listed.cards.filter(card => !card.excluded && card.state !== "missing")
-          .sort((a, b) => (b.updated_at ?? "").localeCompare(a.updated_at ?? "")).map(card => rowOf(card, card.brief));
-      }
-    } catch (error) {
-      if (ticket === seq) { request().show($("status"), error); rows = []; draw(rows); }
-      return;
-    }
-    if (ticket !== seq) return;
-    rows = nextRows;
-    $("status").textContent = partial ? uiText.text("workbench.picker.only-part-listed-type-file-name-narrow") : "";
-    const source = $<HTMLSelectElement>("source"), was = source.value;
-    source.replaceChildren(new Option(uiText.text("workbench.picker.all-sources"), ""), ...[...new Set(rows.map(row => row.plugin_title))].sort().map(title => new Option(title, title)));
-    source.value = [...source.options].some(option => option.value === was) ? was : "";
     draw(rows);
+    try {
+      const { rows: nextRows, partial } = await fetchPickerRows(prefix() + "/api/knowledge", files, text);
+      if (ticket !== seq) return;
+      phase = "ready"; lastQueryKey = queryKey; rows = nextRows;
+      $("status").setAttribute("role", "status");
+      $("status").textContent = partial ? uiText.text("workbench.picker.only-part-listed-type-file-name-narrow") : "";
+      const source = $<HTMLSelectElement>("source"), was = source.value;
+      source.replaceChildren(new Option(uiText.text("workbench.picker.all-sources"), ""), ...[...new Set(rows.map(row => row.plugin_title))].sort().map(title => new Option(title, title)));
+      source.value = [...source.options].some(option => option.value === was) ? was : "";
+      draw(rows);
+    } catch (error) {
+      if (ticket !== seq) return;
+      phase = "error";
+      const statusEl = $("status");
+      statusEl.setAttribute("role", "alert");
+      const retry = () => void load();
+      request().show(statusEl, error, uiText.text("common.request-client.can-t-do-that-right-now-try-again"), { retry });
+      if (!stepOf(error)) {
+        const btn = button(uiText.text("common.control.retry"), "mw-btn--secondary");
+        btn.addEventListener("click", retry);
+        statusEl.append(" ", btn);
+      }
+      if (!sameQuery) rows = [];
+      draw(rows);
+    }
   }
 
-  /** A folder file is taken as it is now: its revision is read when the person ticks it, so the reference names that exact content. */
   async function takeFile(row: Row, box: HTMLInputElement): Promise<void> {
     const owner = asked;
-    box.disabled = true;
+    box.disabled = true; reading += 1; paintChosen();
     try {
       const read = await request()<{ read_revision: string; title: string }>(prefix() + "/api/materials/read",
         { body: { ref: { subject: { kind: FILE, id: row.file }, pin: { mode: "current", read_revision: "size:0" } }, mode: "head" }, fallback: uiText.text("workbench.side-panel-files.file-could-not-be-read") });
       if (!owner || asked !== owner) return;
       const ref: MaterialRef = { subject: { kind: FILE, id: row.file! }, pin: { mode: "current", read_revision: read.read_revision } };
       if (choose({ ref, title: row.title })) fileRefs.set(row.file!, keyOf(ref)); else box.checked = false;
-    } catch (error) { if (owner && asked === owner) { box.checked = false; request().show($("status"), error); } }
-    finally { box.disabled = false; }
+    } catch (error) { if (owner && asked === owner) { box.checked = false; $("status").setAttribute("role", "alert"); request().show($("status"), error); } }
+    finally { box.disabled = false; if (asked === owner) { reading -= 1; paintChosen(); } }
   }
 
   const tick = (row: Row, box: HTMLInputElement) => {
@@ -237,27 +313,34 @@ export function bindKnowledgePicker(): void {
     const source = $<HTMLSelectElement>("source").value, kit = globalThis.molisWorkMaterials;
     const shown = all.filter(row => !source || row.plugin_title === source);
     $("list").replaceChildren(...shown.map(row => rowItem(row, isChosen(row), box => tick(row, box), row.file && kit ? () => void show(row) : null)));
-    if (!shown.length) $("list").append(el("li", "knowledge-picker-empty", uiText.text("workbench.picker.nothing-found")));
+    if (phase === "ready" && !shown.length) $("list").append(el("li", "knowledge-picker-empty", uiText.text("workbench.picker.nothing-found")));
     paintChosen();
   }
-  // What is chosen, quotes and snapshots included, each with a way to take it out. Adding nothing is allowed only to clear what
-  // the asking input had (it handed its picks in `selected`).
   function paintChosen(): void {
     $("chosen").replaceChildren(...[...chosen].map(([key, item]) => chosenItem(item, () => {
       chosen.delete(key); for (const [file, ref] of fileRefs) if (ref === key) fileRefs.delete(file); draw(rows);
     })));
     $("count").textContent = chosen.size ? uiText.text("workbench.picker.count-selected", { count: chosen.size }) : "";
-    $<HTMLButtonElement>("confirm").disabled = (!chosen.size && !asked?.selected?.length) || (asked?.max !== undefined && chosen.size > asked.max);
+    $<HTMLButtonElement>("confirm").disabled = reading > 0 || (!chosen.size && !asked?.selected?.length) || (asked?.max !== undefined && chosen.size > asked.max);
   }
 
   document.addEventListener("molis-work:knowledge-pick", event => {
     const detail = (event as CustomEvent<PickRequest>).detail;
     if (!detail?.request_id || detail.signal?.aborted) return;
-    // A new request takes the place of one still open; that one is told it was cancelled.
     answer("cancelled");
     if (!prefix()) { asked = detail; answer("unavailable"); return; }
-    dialog ??= build();
-    asked = detail;
+    dialog ??= buildDialog({
+      confirm: () => {
+        const first = dialog?.querySelector<HTMLElement>("[data-knowledge-picker-chosen] li"), box = first?.getBoundingClientRect(), picked = [...chosen.values()];
+        lastPicked = box && picked.length ? { rect: { x: box.left, y: box.top, width: box.width, height: box.height }, layout: "chip", title: picked[0]!.title, icon: "file" } : null;
+        answer("confirmed", picked);
+      },
+      closed: () => { answer("cancelled"); seq++; hidePreview(); },
+      typed: () => { clearTimeout(timer); timer = window.setTimeout(() => void load(), 250); },
+      kind: () => void load(), source: () => draw(rows),
+      back: () => { const was = viewing; hidePreview(); dialog?.querySelector<HTMLElement>(`[data-knowledge-picker-open="${CSS.escape(was)}"]`)?.focus(); },
+    });
+    asked = detail; rows = []; phase = "loading"; lastQueryKey = ""; reading = 0;
     chosen.clear(); fileRefs.clear(); hidePreview();
     for (const item of detail.selected ?? []) {
       chosen.set(keyOf(item.ref), { ref: item.ref, title: item.title });
@@ -271,4 +354,246 @@ export function bindKnowledgePicker(): void {
     $<HTMLInputElement>("query").focus();
     void load();
   });
+}
+
+/* ───────── Side-panel knowledge import ───────── */
+
+const MAX_BYTES = ARTIFACT_ORIGINAL_INLINE_MAX_BYTES;
+const textFile = (name: string) => { const type = materialTypeOf(name); return type === "text" || type === "html"; };
+const slowFile = (name: string) => { const type = materialTypeOf(name); return type === "pdf" || type === "image"; };
+interface PickedFile { file: File; path: string }
+interface ImportSources { sources?: Record<string, boolean>; offered: ArtifactDocumentSourceOffer[]; connections: Array<{ connection_id: string; service_id: string; display_name: string; state: string }> }
+type ImportBatch = { kind: "files" | "online"; phase: "running" | "stopping" };
+
+const wanted = (path: string) => !path.split("/").some((segment, index, all) => index < all.length - 1 ? isSkippedFolder(segment) : segment.startsWith("."));
+
+async function dropped(items: DataTransferItemList): Promise<PickedFile[]> {
+  const out: PickedFile[] = [];
+  const walk = async (entry: FileSystemEntry, prefix: string): Promise<void> => {
+    if (!wanted(prefix + entry.name + (entry.isDirectory ? "/" : ""))) return;
+    if (entry.isFile) {
+      const file = await new Promise<File>((resolve, reject) => (entry as FileSystemFileEntry).file(resolve, reject));
+      out.push({ file, path: prefix + file.name });
+      return;
+    }
+    const reader = (entry as FileSystemDirectoryEntry).createReader();
+    for (;;) {
+      const batch = await new Promise<FileSystemEntry[]>((resolve, reject) => reader.readEntries(resolve, reject));
+      if (!batch.length) break;
+      for (const child of batch) await walk(child, prefix + entry.name + "/");
+    }
+  };
+  const roots = [...items].map(item => item.webkitGetAsEntry()).filter((entry): entry is FileSystemEntry => entry !== null);
+  for (const entry of roots) await walk(entry, "");
+  return out;
+}
+
+async function bodyOf(file: File): Promise<Record<string, unknown>> {
+  const bytes = await file.arrayBuffer();
+  if (textFile(file.name)) {
+    try { return { source: "file", filename: file.name, content: new TextDecoder("utf-8", { fatal: true }).decode(bytes) }; }
+    catch { throw new Error(globalThis.t.text("workbench.import.file-cannot-be-read-save-text-files-utf")); }
+  }
+  const view = new Uint8Array(bytes);
+  let binary = "";
+  for (let index = 0; index < view.length; index += 0x8000) binary += String.fromCharCode(...view.subarray(index, index + 0x8000));
+  return { source: "file", filename: file.name, original_file: { filename: file.name, mime: file.type || "application/octet-stream", data_base64: btoa(binary) } };
+}
+
+const note = (mark: HTMLElement | null | undefined, text: string) => { if (mark) { mark.textContent = text; mark.title = text; } };
+const importWarning = (saved: Imported) => saved.warnings[0] === undefined ? undefined : globalThis.say.text(saved.warnings[0]);
+function offerProblemText(problem: NonNullable<ArtifactDocumentSourceOffer["problem"]>): string {
+  if (problem.text_key) return globalThis.t.text(problem.text_key);
+  return globalThis.t.text("common.error.unavailable");
+}
+
+function bindFileSelection(root: HTMLElement, dialog: HTMLDialogElement, take: (items: PickedFile[]) => void, open: () => void): void {
+  const $ = <T extends Element = HTMLElement>(selector: string) => dialog.querySelector<T>(selector)!;
+  for (const selector of ["[data-knowledge-import-pick]", "[data-knowledge-import-folder]"]) {
+    const input = $<HTMLInputElement>(selector);
+    input.addEventListener("change", () => {
+      take([...input.files ?? []].map(file => ({ file, path: file.webkitRelativePath || file.name })));
+      input.value = "";
+    });
+  }
+  const accept = (target: HTMLElement, opens: boolean) => {
+    target.addEventListener("dragover", event => { if (event.dataTransfer?.types.includes("Files")) event.preventDefault(); });
+    const mark: DropMark = on => target.classList.toggle("is-over", on);
+    window.molisDropZone?.(target, mark, undefined, globalThis.t.text("workbench.import.kind-content-can-t-be-dropped-here"));
+    target.addEventListener("drop", event => {
+      if (!event.dataTransfer?.items.length || !event.dataTransfer.types.includes("Files")) return;
+      event.preventDefault();
+      if (opens && !dialog.open) open();
+      void dropped(event.dataTransfer.items).then(take).catch(() => undefined);
+    });
+  };
+  accept($("[data-knowledge-import-drop]"), false);
+  const browse = root.querySelector<HTMLElement>("[data-side-files-browse]");
+  if (browse) accept(browse, true);
+}
+
+function paintImportConnections(dialog: HTMLDialogElement, sources: ImportSources, refresh: boolean): boolean {
+  const uiText = globalThis.t;
+  const $ = <T extends Element = HTMLElement>(selector: string) => dialog.querySelector<T>(selector)!;
+  const noteEl = $("[data-knowledge-import-connection-note]");
+  const picker = $<HTMLSelectElement>("[data-knowledge-import-source]");
+  if (refresh) {
+    const selected = picker.value;
+    picker.replaceChildren(...sources.offered.map(offer => new Option(globalThis.say.text(offer.label_ref), offer.source)));
+    if (sources.offered.some(offer => offer.source === selected)) picker.value = selected;
+  }
+  const offer = sources.offered.find(item => item.source === picker.value);
+  const problem = offer?.problem;
+  const rows = problem ? [] : sources.connections.filter(row => row.service_id === offer?.service_id && row.state === "connected");
+  const select = $<HTMLSelectElement>("[data-knowledge-import-connection]");
+  select.replaceChildren(...rows.map(row => new Option(row.display_name, row.connection_id)));
+  select.disabled = Boolean(problem) || rows.length === 0;
+  const ready = offer !== undefined && !problem && rows.length > 0 && sources.sources?.[offer.source] !== false;
+  noteEl.textContent = problem ? offerProblemText(problem)
+    : !offer ? uiText.text("common.error.unavailable")
+    : ready ? uiText.text("workbench.import.document-read-account-needs-read-access")
+    : rows.length > 0 ? uiText.text("common.error.unavailable")
+    : uiText.text("workbench.import.document-tool-not-connected-yet-connect-capabilities-connections");
+  return ready;
+}
+
+async function runFileImportBatch(
+  base: string,
+  batch: ImportBatch,
+  queue: PickedFile[],
+  getPicked: () => PickedFile[],
+  setPicked: (next: PickedFile[]) => void,
+  pickedList: HTMLElement,
+  status: HTMLElement,
+  drawPicked: () => void,
+): Promise<void> {
+  const uiText = globalThis.t;
+  const failedText = () => uiText.text("workbench.import.import-failed-check-file-link-document-permissions-connector");
+  if (!queue.length) return;
+  drawPicked();
+  let done = 0, failed = 0, attempted = 0;
+  const imported = new Set<PickedFile>();
+  const rows = [...pickedList.children] as HTMLElement[];
+  const isStopping = () => batch.phase === "stopping";
+  for (const [index, item] of queue.entries()) {
+    if (isStopping()) break;
+    attempted++;
+    const mark = rows[index]?.querySelector("small");
+    status.textContent = slowFile(item.path)
+      ? uiText.text("workbench.import.importing-count-name-recognizing-text-takes-moment", { at: index + 1, count: queue.length, name: item.path })
+      : uiText.text("workbench.import.importing-count-name", { at: index + 1, count: queue.length, name: item.path });
+    try {
+      const raw = item.file.size > MAX_BYTES;
+      const body = raw ? undefined : await bodyOf(item.file);
+      if (isStopping()) { attempted--; break; }
+      const saved = raw
+        ? await request()<Imported>(base + "/import/original", { file: item.file, headers: { "x-molis-work-filename": encodeURIComponent(item.file.name) }, fallback: failedText() })
+        : await request()<Imported>(base + "/import", { body: body!, fallback: failedText() });
+      done += 1;
+      imported.add(item);
+      rows[index]?.classList.add("is-done");
+      note(mark, saved.reused ? uiText.text("workbench.import.unchanged") : importWarning(saved) ?? uiText.text("workbench.import.imported"));
+    } catch (error) {
+      failed += 1;
+      rows[index]?.classList.add("is-failed");
+      note(mark, request().text(error));
+    }
+  }
+  const latest = getPicked();
+  // Keep the unattempted tail ahead of failures, so a rejected batch cannot block later files forever.
+  const remainingAll = [...queue.slice(attempted), ...latest.slice(queue.length), ...queue.slice(0, attempted).filter(item => !imported.has(item))];
+  setPicked(remainingAll);
+  const result = failed ? uiText.text("workbench.import.done-imported-failed-not-imported-reasons-above", { done, failed }) : uiText.text("workbench.import.done-imported-organizing-now", { done });
+  const remaining = remainingAll.length - failed;
+  status.textContent = isStopping()
+    ? uiText.text("workbench.import.stopped", { done, failed, remaining })
+    : result + (remaining ? " " + uiText.text("workbench.import.remaining-files", { count: remaining }) : "");
+}
+
+/**
+ * The side panel's import (specs/project-knowledge PMAT-14): several files, a folder or files dropped on the list, and online
+ * documents through a connected account. Each is saved by the 成果库's import, one at a time, and organized after.
+ */
+export function bindKnowledgeImport(root: HTMLElement): void {
+  const found = root.querySelector<HTMLDialogElement>("[data-knowledge-import-dialog]");
+  if (!found || found.dataset.bound === "1") return;
+  const dialog: HTMLDialogElement = found;
+  dialog.dataset.bound = "1";
+  const uiText = globalThis.t;
+  const $ = <T extends Element = HTMLElement>(selector: string) => dialog.querySelector<T>(selector)!;
+  const base = (document.body.dataset.routePrefix || "") + "/api/artifacts";
+  const status = $("[data-knowledge-import-status]"), pickedList = $("[data-knowledge-import-picked]");
+  const submit = $<HTMLButtonElement>("[data-knowledge-import-submit]"), cancel = $<HTMLButtonElement>("footer [data-knowledge-import-close]");
+  let picked: PickedFile[] = [], active: ImportBatch | null = null, pendingSources: Promise<ImportSources> | undefined, connected = false;
+  const kind = () => (dialog.querySelector<HTMLInputElement>("input[name=kind]:checked")?.value ?? "files");
+  const controls = () => {
+    submit.disabled = !!active || (kind() === "online" ? !connected : !picked.length);
+    cancel.disabled = active?.phase === "stopping";
+    cancel.textContent = uiText.text(active ? active.kind === "online" ? "workbench.import.hide" : "workbench.import.stop-remaining" : "common.control.cancel");
+    if (active) dialog.setAttribute("aria-busy", "true"); else dialog.removeAttribute("aria-busy");
+  };
+  async function exclusive(batchKind: ImportBatch["kind"], run: (batch: ImportBatch) => Promise<void>) {
+    if (active) return;
+    const batch: ImportBatch = { kind: batchKind, phase: "running" };
+    active = batch; controls();
+    try { await run(batch); }
+    finally { active = null; controls(); root.querySelector<HTMLButtonElement>("[data-side-files-action=refresh]")?.click(); }
+  }
+  const drawPicked = () => {
+    const selection = document.createDocumentFragment();
+    for (const item of picked) { const row = el("li"); row.append(el("span", "", item.path), el("small")); selection.append(row); }
+    pickedList.replaceChildren(selection);
+    if (kind() !== "online") submit.disabled = !!active || !picked.length;
+    status.textContent = picked.length ? uiText.text("workbench.import.count-count-chosen", { count: picked.length }) : "";
+  };
+  const take = (items: PickedFile[]) => { picked = [...picked, ...items.filter(item => wanted(item.path))]; if (!active) drawPicked(); };
+  const switchKind = async () => {
+    const online = kind() === "online";
+    $("[data-knowledge-import-local]").hidden = online;
+    $("[data-knowledge-import-online]").hidden = !online;
+    if (online) { if (!active) status.textContent = ""; await connections(true); } else if (!active) drawPicked();
+  };
+  async function connections(refresh = false) {
+    const pending = refresh || !pendingSources ? request()<ImportSources>(base + "/import/sources") : pendingSources;
+    pendingSources = pending; connected = false; controls();
+    try {
+      const sources = await pending;
+      if (pending !== pendingSources) return;
+      connected = paintImportConnections(dialog, sources, refresh);
+      if (kind() === "online") submit.disabled = !!active || !connected;
+    } catch (error) {
+      if (pending === pendingSources) {
+        pendingSources = undefined;
+        $("[data-knowledge-import-connection-note]").textContent = request().text(error, uiText.text("workbench.import.connection-state-cannot-be-loaded"));
+      }
+    }
+  }
+  async function importOnline() {
+    const url = $<HTMLInputElement>("[data-knowledge-import-url]").value.trim();
+    if (!/^https:\/\//u.test(url)) { status.textContent = uiText.text("workbench.import.enter-document-s-https-url"); return; }
+    status.textContent = uiText.text("workbench.import.reading-saving");
+    try {
+      const saved = await request()<Imported>(base + "/import", {
+        body: { source: $<HTMLSelectElement>("[data-knowledge-import-source]").value, url, connection_id: $<HTMLSelectElement>("[data-knowledge-import-connection]").value },
+        fallback: uiText.text("workbench.import.import-failed-check-file-link-document-permissions-connector"),
+      });
+      status.textContent = uiText.text("workbench.import.imported-title-organizing-now", { title: saved.title });
+    } catch (error) { status.textContent = request().text(error); await connections(true); }
+  }
+
+  submit.addEventListener("click", () => void (kind() === "online"
+    ? exclusive("online", importOnline)
+    : exclusive("files", batch => runFileImportBatch(base, batch, picked, () => picked, next => { picked = next; }, pickedList, status, drawPicked))));
+  cancel.addEventListener("click", () => {
+    if (!active) { picked = []; drawPicked(); dialog.close(); return; }
+    if (active.kind === "online") { dialog.close(); return; }
+    active.phase = "stopping"; controls();
+    status.textContent = uiText.text("workbench.import.stopping");
+  });
+  dialog.querySelectorAll<HTMLInputElement>("input[name=kind]").forEach(input => input.addEventListener("change", () => void switchKind()));
+  $("[data-knowledge-import-source]").addEventListener("change", () => void connections());
+  dialog.querySelectorAll("header [data-knowledge-import-close]").forEach(control => control.addEventListener("click", () => dialog.close()));
+  const open = () => { if (!active) status.textContent = ""; dialog.showModal(); void switchKind(); };
+  bindFileSelection(root, dialog, take, open);
+  root.querySelector("[data-knowledge-import-open]")?.addEventListener("click", open);
 }

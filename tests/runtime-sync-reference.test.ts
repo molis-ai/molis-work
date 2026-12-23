@@ -25,7 +25,7 @@ test('passive owner reference checks see current facts and lose access with the 
  const replica:SyncReplicaAdapter={next:unused,receive:unused,acknowledge:unused,cursor:unused,counts:unused,conflicts:unused,resolve:unused};
  const definition:PluginDefinition={manifest:{plugin_uuid:'c4971744-ce8f-4ef0-bfd8-2219f143b020',name:'References',publisher:{publisher_id:'example'},entrypoints:[{deployment:'local',entrypoint:'./index.js'}],permissions:[{permission:'storage:private',reason:'Own data'}],capabilities:{provides:[]},artifacts:{produces:[],consumes:[]},ui:{contributions:[]},sync:{protocol_version:1,collections:[{id:'items',title:'Items',schema_version:1,requires:[]}]}},
   async start(){return {sync:[{collection_id:'items',replica,hasReference(projectId,id,version){return projectId===project&&version===undefined&&ids.has(id);}}]};}};
- const runtime=new PluginRuntime(undefined,undefined,{owners:ownersOf([definition]),actions:{registry:new ActionService()}}),supervisor=new PluginSupervisor(runtime);
+ const runtime=new PluginRuntime(undefined,undefined,{owners:ownersOf(),actions:{registry:new ActionService()}}),supervisor=new PluginSupervisor(runtime);
  await supervisor.start([{definition,grants:['storage:private']}]);
  t.after(async()=>{for(const record of runtime.list())if(record.state==='running')await runtime.stop(record.install_id);});
  const initialDigest='a'.repeat(64);let approvedDigest=initialDigest;
@@ -104,7 +104,7 @@ test('B2R-07 a sleeping member partition can read and retry its declared collect
   await host.assembly.stopPlugin(todoManifest.plugin_uuid, project.project_id);
   const owner = host.syncOwner(todoManifest.plugin_uuid)!;
   let passiveReads = 0;
-  host.declare([{ preparePartitionSync: owner.preparePartitionSync, definition: {
+  host.declareFixtures([{ preparePartitionSync: owner.preparePartitionSync, definition: {
     ...owner.definition, syncProjection(id, context) {
       if (context.projectId === project.project_id) passiveReads++;
       return owner.definition.syncProjection!(id, context);

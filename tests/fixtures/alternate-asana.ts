@@ -16,6 +16,7 @@ export function alternateAsanaIntegration(): PluginDefinition {
       ...service,
       summary: "Asana fixture account",
       auth_help: "Connect an Asana fixture account",
+      ...(service.card ? { card: { ...service.card, ...(service.card.does ? { does: { things: "Asana tasks", writes: "Creating tasks", watches: "Task updates" } } : {}) } } : {}),
       auth: { methods: service.auth.methods.map(method => {
         if (method.kind === "token") return { ...method, label: "Asana access token", placeholder: "Paste the access token" };
         if (method.kind === "oauth") return { ...method, note: "Authorize the Asana account" };

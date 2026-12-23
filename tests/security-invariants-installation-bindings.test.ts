@@ -6,18 +6,10 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import {
-  captureHostLog,
-  collectRetained,
-  forgetHomeChoicesOf,
-  homeAgentDefinitions,
-  mayUseInstallationSlot,
-  pluginBindingScope,
-  pluginImageNamespace,
-  ProjectDeletionService,
-  withConnectorConnections,
-  type HostLogEntry,
-} from "@molis-ai/molis-work-app-local-host";
+import { collectRetained, forgetHomeChoicesOf, homeAgentDefinitions, pluginImageNamespace, ProjectDeletionService } from "@molis-ai/molis-work-app-local-host";
+import { mayUseInstallationSlot, pluginBindingScope } from "@molis-ai/molis-work-service-connectors/testing";
+import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
+import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-host-base";
 import { runInPluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { LOCAL_PERSON_ACTOR_ID, type ActionDefinition, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -289,7 +281,7 @@ test("S-60 S-91 B27-UN-02 the image slots an uninstall kept because the Home cou
   const triggerSql = "CREATE TRIGGER test_refuse_binding_delete BEFORE DELETE ON connector_bindings BEGIN SELECT RAISE(ABORT, 'cleanup_refused'); END;";
   const withTrigger = (sql: string) => { const db = new DatabaseSync(table); try { db.exec(sql); } finally { db.close(); } };
   withTrigger(triggerSql);
-  try { assert.throws(() => w.sandboxed(1), { code: "plugin.executor_failed", message: /清理失败/u }, "the cleanup could not finish: the reinstall is refused"); }
+  try { assert.throws(() => w.sandboxed(1), { code: "plugin.executor_failed", text_key: "workbench.plugin-runtime.error.cleanup-failed" }, "the cleanup could not finish: the reinstall is refused"); }
   finally { withTrigger("DROP TRIGGER IF EXISTS test_refuse_binding_delete;"); }
   assert.deepEqual(kept(), [true], "the refused reinstall did not take it and left it for the retry");
   assert.deepEqual(w.records(1).map(row => row.state), ["uninstalled"], "the refused reinstall left the uninstalled row as it was");

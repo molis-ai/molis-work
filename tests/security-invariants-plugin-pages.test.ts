@@ -1,3 +1,4 @@
+import { browserModule } from "./fixtures/workbench-browser-module.js";
 import { projectPluginRevisionAt } from "./fixtures/project-plugin-settings.js";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -9,7 +10,9 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { buildSync } from "esbuild";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { createHostPermissions, hostEnabledPlugins, pluginPageRequest, pluginPagesFor, projectDeletedHooksFor, WebSessions, withWebSessionRequest } from "@molis-ai/molis-work-app-local-host";
+import { codeClientKey, codeStyleKey, createHostPermissions, hostEnabledPlugins, pluginPageRequest, pluginPagesFor, projectDeletedHooksFor } from "@molis-ai/molis-work-app-local-host";
+import { WebSessions, withWebSessionRequest } from "@molis-ai/molis-work-host-base";
+import { createHash } from "node:crypto";
 import { deferred, homeProbe, pageIssuer, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { releaseHeldHomeSqlite } from "@molis-ai/molis-work-storage";
 import { partitionProbe, servePartition } from "./fixtures/partition-plugin-fixture-b.js";
@@ -315,7 +318,7 @@ test("RAC-2516 S-47 own object presentation checks exactly the selected declarat
   const start = probe.definition.start;
   probe.definition.start = async context => {
     const value = await start(context);
-    return { ...value, actions: [...value.actions ?? [], { ...reader, handle: () => { reads++; return {}; } }], views: [{ descriptor: { contribution_id, kind: "embedded", label: "Object presentation", surfaces: [{ surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" }, { surface_id: "detail", target_slot_id: "workbench.main", format: "declarative-html" }], slots: [] }, render: () => "<section>Object presentation</section>" }] };
+    return { ...value, actions: [...value.actions ?? [], { ...reader, handle: () => { reads++; return {}; } }], views: [{ descriptor: { contribution_id, kind: "embedded", label: "Object presentation", surfaces: [{ surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" }, { surface_id: "detail", target_slot_id: "workbench.main", format: "declarative-html" }], slots: [] } }] };
   };
   const f = await servePartition(t, [probe.definition], {}, "Object presentation", [builtinPluginUuid("pages")]);
   const prefix = "", mount = { contribution_id, surface: "workbench", target_slot_id: "workbench.main" };
@@ -373,7 +376,11 @@ test("SYS-15-U5 S-47 113 P 0b PW-6 Coding and Git previews use public reads; raw
     for (const capability_id of capabilities) {
       const response = await f.request(prefix + "/api/host/plugin-page-actions", {method: "POST", headers, body: {reference: {capability_id}, input: {}}});
       assert.equal(response.status, 200, await response.clone().text());
-      const result = await response.json(); assert.equal(result.view.phase, "waiting"); assert.match(result.html, /data-phase="waiting"/);
+      // The pinned comparison stays structured for both callers. The Diff frame test exercises the waiting view.
+      const result = await response.json();
+      assert.equal(result.view.phase, "waiting");
+      assert.deepEqual(result.view.rows, []);
+      assert.equal(Object.hasOwn(result, "html"), false);
     }
     assert.equal((await f.request(prefix + "/api/plugins/b146d5da-fb05-4e3a-9e7a-1b1038f79ceb/state", {headers})).status, 403);
     // SYS-15-U7 / C-10: each plugin runs in its own isolated frame without `embedded_plugins`;
@@ -494,7 +501,7 @@ async function serveItemPage(t: Parameters<typeof serveHomeRuntime>[0], name: st
 
 test("SYS-15 S-47 RAC-1809 a page's request to a declared route's shape with bad percent-encoding is the caller's invalid path, never an unhandled failure", { timeout: 30_000 }, async t => {
   // The page guard asked the Runtime matcher for the route, which decodes every segment and throws a URIError on a bad one; nothing took it and the
-  // Host answered 500 (plugin-page-authority.ts:134). `matchPluginRoute` now answers the plugin's own declared shape with 400 before any handler runs.
+  // Host answered 500 (plugin-page-authority.ts:134). The matcher now answers the plugin's own declared shape with a structured 400 before any handler runs.
   const { f, id, page, answered } = await serveItemPage(t, "pagebad");
   const headers = { "x-molis-plugin-page": page }, route = `/api/plugins/${id}/items/`;
   const plain = await f.request(route + "abc", { headers });
@@ -504,7 +511,7 @@ test("SYS-15 S-47 RAC-1809 a page's request to a declared route's shape with bad
   for (const bad of ["%E0%A4%A", "%zz", "50%"]) {
     const refused = await f.request(route + bad, { headers });
     assert.equal(refused.status, 400, `${bad}: ${await refused.clone().text()}`);
-    assert.equal((await refused.json()).code, "host.request_path_invalid", bad);
+    assert.equal((await refused.json()).code, "actions.input_invalid", bad);
   }
   assert.deepEqual(answered, ["abc", "✓"], "the route's handler did not run for a malformed path");
 });
@@ -527,16 +534,16 @@ test("SYS-15 S-47 RAC-1810 a page's request with bad percent-encoding outside it
 
 test("SYS-15 S-47 RAC-1811 a plain request with bad percent-encoding is 400 for a declared route's shape and the project's 404 for any other path", { timeout: 30_000 }, async t => {
   // No page header: the guard lets the request by and `dispatchRuntimePluginRoute` decides (T-043, #1391). This already holds on main; it pins the project
-  // prefix (a plugin's routes are a partition's, batch 109-3) and the function the dispatch now shares with the page guard. A path the plugin did not
+  // prefix (a plugin's routes are a partition's, batch 109-3) and the Runtime matcher the dispatch shares with the page guard. A path the plugin did not
   // declare is not its route: the dispatch falls through, and the project's last route answers 404 (the Home plugin host that answered its own 404
   // runs no ordinary plugin since 109-3).
   const { f, id, answered } = await serveItemPage(t, "plainbad");
   const declared = await f.request(`/api/plugins/${id}/items/%E0%A4%A`);
   assert.equal(declared.status, 400, await declared.clone().text());
-  assert.equal((await declared.json()).code, "host.request_path_invalid");
+  assert.equal((await declared.json()).code, "actions.input_invalid");
   const other = await f.request(`/api/plugins/${id}/not-declared/%E0%A4%A`);
   assert.equal(other.status, 404, await other.clone().text());
-  assert.equal((await other.json()).error, "页面或接口不存在");
+  assert.deepEqual(await other.json(), { error: pageText("zh")("workbench.project-platform-routes.page-api-not-found"), code: "actions.missing", text_key: "workbench.project-platform-routes.page-api-not-found" });
   assert.deepEqual(answered, [], "the route's handler did not run for a malformed path");
   assert.equal((await f.request(`/api/plugins/${id}/items/abc`)).status, 200, "a well-formed path still reaches the route");
   assert.deepEqual(answered, ["abc"]);
@@ -584,7 +591,7 @@ test("P1FX3-01 plugin pages and word grants share slots only within the issuing 
 
   const open = () => pages.open(manifest.plugin_uuid, null, source.actor_id);
   const grant = () => pages.grantText(null, source, new Set(["title"]), () => {});
-  const full = { code: "actions.unavailable", message: /打开的插件页面过多/u };
+  const full = { code: "actions.unavailable", text_key: "workbench.plugin-page.error.too-many" };
   for (const kind of ["native", "browser"] as const) {
     const issuer = pageIssuer(sessions, kind);
     withWebSessionRequest(issuer, () => {
@@ -776,7 +783,6 @@ import {
   PLATFORM_SETTINGS_HASHES,
   PLATFORM_SETTINGS_QUERY,
   SETTINGS_ADDRESS_DEFAULTS,
-  SETTINGS_DIRECTORY_FACTORY_SCRIPT,
 } from "@molis-ai/molis-work-app-workbench";
 import vm from "node:vm";
 
@@ -894,7 +900,7 @@ test("RAC-2412 S-47 the access declaration lists exactly what the access page re
   // Tie the declaration to the real reader instead of a second copy: every parameter mcpAccessPageModel reads (after the defaults every
   // page gets) must be declared, so a new read there without a new declaration turns this red. The reader runs on an address that records
   // each parameter it asks for; once with no client, once with a blank custom one, so it asks for every parameter without opening a grant.
-  const { mcpAccessPageModel } = await import("../apps/local-host/dist/mcp-action-access.js");
+  const { mcpAccessPageModel } = await import("../apps/local-host/dist/web-mcp-action-settings.js");
   const read = new Set<string>();
   for (const values of [{}, { client: "custom", client_custom: " " }] as Array<Record<string, string>>) {
     const url = { searchParams: { get: (key: string) => { read.add(key); return values[key] ?? null; } } } as unknown as URL;
@@ -908,12 +914,13 @@ test("RAC-2412 S-47 the access declaration lists exactly what the access page re
 });
 
 test("RAC-2412 S-47 both scripts carry the one declaration table", () => {
-  assert.deepEqual(injectedTable(SETTINGS_DIRECTORY_FACTORY_SCRIPT, "GLOBAL_QUERY_EXTRAS"), JSON.parse(JSON.stringify(PLATFORM_SETTINGS_QUERY)));
-  assert.deepEqual(injectedTable(SETTINGS_DIRECTORY_FACTORY_SCRIPT, "PROJECT_QUERY_EXTRAS"), JSON.parse(JSON.stringify(PROJECT_SETTINGS_QUERY_EXTRAS)));
-  assert.deepEqual(injectedTable(SETTINGS_DIRECTORY_FACTORY_SCRIPT, "ADDRESS_HASHES"), JSON.parse(JSON.stringify(PLATFORM_SETTINGS_HASHES)));
-  assert.equal(injectedString(SETTINGS_DIRECTORY_FACTORY_SCRIPT, "GLOBAL_DEFAULTS"), SETTINGS_ADDRESS_DEFAULTS.global);
-  assert.equal(injectedString(SETTINGS_DIRECTORY_FACTORY_SCRIPT, "PROJECT_DEFAULTS"), SETTINGS_ADDRESS_DEFAULTS.project);
-  assert.equal(injectedString(SETTINGS_DIRECTORY_FACTORY_SCRIPT, "PROJECT_ID_HASH_SECTION"), PROJECT_ID_HASH_SECTION);
+  const directory = browserModule("shell/settings-directory");
+  assert.deepEqual(JSON.parse(JSON.stringify(directory.GLOBAL_QUERY_EXTRAS)), JSON.parse(JSON.stringify(PLATFORM_SETTINGS_QUERY)));
+  assert.deepEqual(JSON.parse(JSON.stringify(directory.PROJECT_QUERY_EXTRAS)), JSON.parse(JSON.stringify(PROJECT_SETTINGS_QUERY_EXTRAS)));
+  assert.deepEqual(JSON.parse(JSON.stringify(directory.ADDRESS_HASHES)), JSON.parse(JSON.stringify(PLATFORM_SETTINGS_HASHES)));
+  assert.equal(directory.GLOBAL_DEFAULTS, SETTINGS_ADDRESS_DEFAULTS.global);
+  assert.equal(directory.PROJECT_DEFAULTS, SETTINGS_ADDRESS_DEFAULTS.project);
+  assert.equal(directory.PROJECT_ID_HASH_SECTION, PROJECT_ID_HASH_SECTION);
   assert.deepEqual(injectedTable(HOME_MODEL_SETTINGS_CLIENT_SCRIPT, "HOME_QUERY_EXTRAS"), JSON.parse(JSON.stringify(HOME_SETTINGS_QUERY_EXTRAS)));
   assert.equal(injectedString(HOME_MODEL_SETTINGS_CLIENT_SCRIPT, "DEFAULTS"), SETTINGS_ADDRESS_DEFAULTS.global);
 });
@@ -1034,11 +1041,11 @@ test("F-hc2-08 S-47 closing an ordinary plugin page during async scope validatio
 // S-extension-host-isolation, C-10: a plugin frame's policy lets in its own page code at its exact path and nothing of another plugin's; it has
 // no network of its own, and the one nested frame it may hold is a `blob:` document it made itself, which keeps the frame's sandbox and policy.
 test("SEC: C-10 a plugin frame loads only its own page code: another plugin's client.mjs, an inline script and the network are refused by its policy", () => {
-  const source = buildSync({ entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/document.ts", import.meta.url))], bundle: true, write: false,
+  const source = buildSync({ entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/frame-io.ts", import.meta.url))], bundle: true, write: false,
     format: "iife", globalName: "FrameDocument", platform: "browser", target: "es2022" }).outputFiles[0]!.text;
   const context = vm.createContext({ URL, encodeURIComponent });
   vm.runInContext(source, context);
-  const framePolicy = (context as { FrameDocument: { framePolicy(origin: string, pack: { bundle: string; assets: string[] }, module?: string): string } }).FrameDocument.framePolicy;
+  const framePolicy = (context as { FrameDocument: { framePolicy(origin: string, pack: { bundle: string; assets: string[]; static?: boolean }, module?: string, style?: string): string } }).FrameDocument.framePolicy;
   const origin = "http://127.0.0.1:4207", A = "7a1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b", B = "1f2e3d4c-5b6a-4978-8a9b-0c1d2e3f4a5b";
   const directives = (policy: string) => new Map(policy.split(";").map(part => part.trim().split(/\s+/u)).map(([name, ...values]) => [name!, values]));
   const page = directives(framePolicy(origin, { bundle: "installed-plugin", assets: [] }, `${origin}/projects/p1/plugins/${A}/client.mjs?v=abc&k=def`));
@@ -1054,6 +1061,61 @@ test("SEC: C-10 a plugin frame loads only its own page code: another plugin's cl
   assert.deepEqual(page.get("form-action"), ["'none'"]);
   const bundle = directives(framePolicy(origin, { bundle: builtinPluginUuid("cognia"), assets: [] }));
   assert.deepEqual(bundle.get("script-src")!.filter(value => value.includes("/molis-work-plugins/")), [`${origin}/assets/molis-work-plugins/${builtinPluginUuid("cognia")}.js`], "a registered bundle names only its own file");
+  // C-04 (129-6 ④a): a package's own stylesheet is let in at its exact path beside the Host's assets, and what a sheet loads (`url()`,
+  // `@import`, `@font-face`) is held to the same lists: images and fonts only from the Host's assets, sheets only those two; no other origin.
+  const sheet = `${origin}/projects/p1/plugins/${A}/client.css`;
+  const styled = directives(framePolicy(origin, { bundle: "installed-plugin", assets: [] }, `${origin}/projects/p1/plugins/${A}/client.mjs?v=abc&k=def`, sheet + "?v=ghi&k=jkl"));
+  assert.deepEqual(styled.get("style-src"), ["'unsafe-inline'", `${origin}/assets/`, sheet], "its own sheet, at its exact path");
+  assert.deepEqual(styled.get("img-src"), ["data:", "blob:", `${origin}/assets/`], "a sheet's url() loads images only from the Host's assets");
+  assert.deepEqual(styled.get("font-src"), [`${origin}/assets/`], "and fonts only from the Host's assets");
+  assert.deepEqual(styled.get("connect-src"), ["'none'"]);
+  assert.deepEqual(styled.get("default-src"), ["'none'"]);
+  assert.deepEqual(page.get("style-src"), ["'unsafe-inline'", `${origin}/assets/`], "a page with no sheet of its own lets in none");
+  assert.deepEqual(directives(framePolicy(origin, { bundle: "installed-plugin", assets: [], static: true }, undefined, sheet)).get("style-src"),
+    ["'unsafe-inline'", `${origin}/assets/`], "a static frame links no package file");
+});
+
+// C-01 (129-6 ④a): a package's stylesheet is served as its page code is, preinstalled or installed by the person alike: only at the address its
+// page names (this Host's key for the file and its hash), only to its own frame's CORS style load (`Origin: null`), as a sheet nothing may sniff.
+test("SEC: C-01 a package's client.css answers only its frame's keyed style load; a wrong key, version or Origin, or the script's key, is 404", { timeout: 60_000 }, async t => {
+  const { project, origin } = await serveHomeRuntime(t);
+  const cognia = builtinPluginUuid("cognia"), other = builtinPluginUuid("pages");
+  const one = await project("Package stylesheet", [cognia]);
+  const shell = await fetch(`${origin}/projects/${one.project_id}/`);
+  const html = await shell.text();
+  const stage = html.split(`data-work-surface="${cognia}"`)[1]?.split("</section>")[0] ?? "";
+  const source = /data-plugin-page-source="([^"]+)"/u.exec(stage)?.[1]?.replaceAll("&amp;", "&");
+  assert.ok(source, "a preinstalled plugin's stage is framed from its package");
+  const session = /name="molis-work-page-session" content="([^"]+)"/u.exec(html)?.[1];
+  const cookie = shell.headers.getSetCookie().find(row => row.startsWith("molis-work-web-"))?.split(";")[0];
+  const projection = await fetch(origin + source, { headers: { accept: "application/json", ...(cookie ? { cookie } : {}), ...(session ? { "x-molis-work-page-session": session } : {}) } });
+  assert.equal(projection.status, 200);
+  const { page } = await projection.json() as { page: { client: string; style: string } };
+  const address = new URL(page.style, origin), client = new URL(page.client, origin);
+  assert.equal(address.pathname, `/projects/${one.project_id}/plugins/${cognia}/client.css`);
+  const sha = address.searchParams.get("v")!;
+  assert.equal(address.searchParams.get("k"), codeStyleKey(cognia, sha), "the key is this Host's for the sheet's hash");
+  const frame = { origin: "null", "sec-fetch-dest": "style" };
+  const load = (url: URL | string, headers: Record<string, string> = frame) => fetch(new URL(url, origin), { headers });
+  const served = await load(address);
+  assert.equal(served.status, 200);
+  assert.match(served.headers.get("content-type") ?? "", /^text\/css; charset=utf-8$/u);
+  assert.equal(served.headers.get("x-content-type-options"), "nosniff");
+  assert.equal(served.headers.get("access-control-allow-origin"), "null");
+  assert.equal(createHash("sha256").update(Buffer.from(await served.arrayBuffer())).digest("hex"), sha, "the bytes its installation recorded");
+  const keyed = (key: string, version = sha) => { const url = new URL(address); url.searchParams.set("v", version); url.searchParams.set("k", key); return url; };
+  for (const [refused, url, headers] of [
+    ["no key", (() => { const url = new URL(address); url.searchParams.delete("k"); return url; })(), frame],
+    ["a guessed key", keyed("0".repeat(64)), frame],
+    ["the script's key for the same hash", keyed(codeClientKey(cognia, sha)), frame],
+    ["another plugin's key", keyed(codeStyleKey(other, sha)), frame],
+    ["another version", keyed(codeStyleKey(cognia, "0".repeat(64)), "0".repeat(64)), frame],
+    ["the workbench's own origin", address, { origin, "sec-fetch-dest": "style" }],
+    ["another site", address, { origin: "https://example.invalid", "sec-fetch-dest": "style" }],
+    ["no Origin", address, { "sec-fetch-dest": "style" }],
+    ["a script load", address, { origin: "null", "sec-fetch-dest": "script" }],
+    ["the sheet's key at the script's address", new URL(client.pathname + address.search, origin), { origin: "null", "sec-fetch-dest": "script" }],
+  ] as const) assert.equal((await load(url, headers as Record<string, string>)).status, 404, refused);
 });
 
 test("X1-01 C-01/C-10 shell events require same-origin Home authority and reject plugin pages", async t => {
@@ -1259,4 +1321,36 @@ m_plugin_page_files_test("S-47 a partition owner hands off its own file only whi
   m_plugin_page_files_assert.equal((await batch([...many, "documents/not-found.txt"])).ok, false);
   await platform.runtime.stop(install.install_id);
   m_plugin_page_files_assert.equal((await resolve("catalog.json")).status, 403);
+});
+
+m_plugin_page_files_test("S-47 files a page registered for the desktop shell are given once and only while that page, its grant and the account are current", async t => {
+  const probe = partitionOwnerFilesProbe("pagehandoff");
+  const f = await m_plugin_page_files_serveHomeRuntime(t, { pluginFixtures: { project: [probe.definition] } });
+  const { space, run, root, platform, install } = await partitionOwnerFiles(f, probe);
+  await run.write(writer => { writer.writeFile("catalog.json", Buffer.from("{}"), "create"); });
+  const prefix = `/projects/${space.project_id}/api/host/`, authority = pluginPagesFor(f.home);
+  const register = async () => {
+    const opened = await f.request(prefix + "plugin-pages", { method: "POST", body: { plugin_id: probe.id } });
+    const page_id = (await opened.json()).page_id as string;
+    const registered = await f.request(prefix + "plugin-page-files", { method: "POST", headers: { "x-molis-plugin-page": page_id }, body: { operation: "open", paths: ["catalog.json"] } });
+    m_plugin_page_files_assert.deepEqual([registered.status, await registered.json()], [200, {}], "the page is told nothing about where its files are");
+    return page_id;
+  };
+  const given: Array<readonly string[]> = [], current = () => {};
+  const take = (page_id: string, account = current) => authority.takeFiles({ page_id, project_id: space.project_id, operation: "open", paths: ["catalog.json"] }, account, paths => { given.push(paths); });
+  const refused = { code: "actions.forbidden" };
+  const first = await register();
+  const twice = await Promise.allSettled([take(first), take(first)]);
+  m_plugin_page_files_assert.deepEqual(twice.map(result => result.status), ["fulfilled", "rejected"], "two requests at once are given them once");
+  m_plugin_page_files_assert.deepEqual(given.splice(0), [[m_plugin_page_files_join(await realpath(root), "catalog.json")]]);
+  // Each change below lands after the request was let in and before its answer.
+  const closing = await register(), closed = take(closing); authority.close(closing);
+  await m_plugin_page_files_assert.rejects(closed, refused);
+  let checks = 0;
+  await m_plugin_page_files_assert.rejects(take(await register(), () => { if (++checks === 3) throw new Error("account changed"); }), /account changed/u);
+  m_plugin_page_files_assert.equal(checks, 3, "the account is checked again after the files are read, right before the answer");
+  const revoked = await register();
+  await platform.runtime.stop(install.install_id);
+  await m_plugin_page_files_assert.rejects(take(revoked), refused);
+  m_plugin_page_files_assert.deepEqual(given, []);
 });

@@ -254,7 +254,7 @@ test("missing stable Session identity rejects event writes with no Goal or event
       }),
       (error: unknown) => error instanceof ActionError
         && error.code === "kernel.runtime_identity_missing" && error.kind === "invalid"
-        && /稳定 Session/.test(error.message),
+        && error.text_key === "workbench.kernel.error.session-required",
     );
     const after = await managementGoals(host.actionClient(reference), project.project_id).invoke(goalsActions.snapshot, {});
     assert.equal(after.goals.length, before.goals.length);
@@ -353,7 +353,7 @@ test("Runtime MCP create persists runtime source, complete cursor and rejects ca
           title: "伪造入口来源", goal_id: `FORGED-${source_kind}`, source_kind, idempotency_key: `forged-${source_kind}`,
         }),
         // Only the person names how a Goal came in; a Runtime's Goals are always `runtime`.
-        { code: "actions.input_invalid", message: "只有本人可以指定 Goal 的创建渠道" },
+        { code: "actions.input_invalid", text_key: "goals.error.creation-channel-person-only" },
       );
     }
     assert.deepEqual(boardSnapshot(store, project_id), before);
@@ -455,7 +455,8 @@ test("no-config note and combined report progress persist; implicit focus, illeg
     assert.ok(reported.goal_event_cursor > reported.events[0]!.journal_seq);
     await assert.rejects(
       () => mcp!.callTool("molis_work_v1_action_goals.events.report", { ...batch, progress: { summary: "不同进展" } }),
-      (error: unknown) => error instanceof ActionError && /幂等|重复|idempot|conflict|冲突/i.test(error.message),
+      (error: unknown) => error instanceof ActionError && error.code === "goals.request.idempotency_key_reused"
+        && error.text_key === "goals.error.request.idempotency-key-reused",
     );
     const prior = JSON.parse(await mcp.callTool("molis_work_v1_action_goals.events.list", { goal_id, limit: 100 }));
     // A field the progress does not declare is dropped before Goals sees the call (W1-b): the report and its progress are written as declared.

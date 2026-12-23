@@ -1,26 +1,243 @@
+import { randomUUID } from "node:crypto";
+import type { HostPersonEntry } from "./project-host-ports.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import type { ActionDefinition, ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
+import {
+  ActionError,
+  type ActionDefinition, type ActionSubject, type BoundActionClient, type OpenTarget,
+} from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { PLATFORM_RECEIVE_STATION } from "@molis-ai/molis-work-contracts/platform/ui";
-import { mainlineActions, mainlineItemActions, type WorkLineReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
-import { randomUUID } from "node:crypto";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { placementActions } from "@molis-ai/molis-work-contracts/services/placement";
+import {
+  mainlineActions, mainlineItemActions,
+  type MainlineContentsResult, type MainlineItemSource, type WorkItem, type WorkLineReadResult,
+} from "@molis-ai/molis-work-contracts/services/mainline";
+import { placementActions, type PlacementDescription } from "@molis-ai/molis-work-contracts/services/placement";
+import type { SurfaceRequest } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { SHELF_ADMIT_ACTION } from "@molis-ai/molis-work-module-shelf/contract";
-import { LOCAL_JSON_CONTROL_BYTES, dispatchNativePluginJsonHttp } from "./native-plugin-http.js";
-import { shippedOwnerManifest } from "./host-surfaces.js";
-import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
-import { bindLocalWebActions } from "./local-web-actions.js";
-import { pluginPageRequest } from "./plugin-page-authority.js";
-import { handlePersonActionRoutes, invokePersonPageAction } from "./person-action-http.js";
-import { handleMainlineViewHttp } from "./mainline-view-http.js";
-import type { MolisWorkLocalHost } from "./project-host.js";
-import { readWorkbenchText } from "./ui-error-words.js";
-import { manifestWordResolver, registeredBuiltinText } from "./ui-text-provider.js";
-import { projectActionLocaleReaders } from "./web-capabilities.js";
-import { resolveActionLibraryWords } from "./action-words.js";
-import { webManagementAuthenticated } from "./web-sessions.js";
+import { readPages } from "@molis-ai/molis-work-plugin-sdk";
 import { pluginTextOwner, resolveManifestText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { resolveActionLibraryWords } from "./action-words.js";
+import { shippedOwnerManifest } from "./host-surfaces.js";
+import { LOCAL_OWNER_PERMISSIONS, bindLocalWebActions } from "./local-web-actions.js";
+import { LOCAL_JSON_CONTROL_BYTES, dispatchNativePluginJsonHttp } from "./native-plugin-http.js";
+import { pluginPageRequest } from "./plugin-page-authority.js";
+import { readWorkbenchText, webManagementAuthenticated } from "@molis-ai/molis-work-host-base";
+import { handlePersonActionRoutes, invokePersonPageAction } from "./side-files-http.js";
+import { confirmPositionOffer, positionOfferScope, surfaceClick, withSurfaceResponse } from "./surface-home-http.js";
+import { needsPositionWindow, positionCorrection, positionOfferIntent, positionRecovery, takePositionOffer, withPositionOfferWindow } from "./surface-position-offers.js";
+import { manifestWordResolver, platformSurfaceText } from "./ui-text-provider.js";
+import { readLocalWebBody, sendLocalWebJson, sendLocalWebRefusal, sendMethodNotAllowed } from "./web-http.js";
+import { projectActionLocaleReaders } from "./web-mcp-action-settings.js";
+
+// ---- Display view projections ----
+
+export interface MainlineItemDisplay {
+  readonly item_id: string;
+  readonly state: "ok" | "missing" | "denied";
+  readonly title: string;
+  readonly light: boolean;
+  readonly source: ActionSubject | null;
+  readonly plugin_title: string | null;
+  readonly open: OpenTarget | null;
+}
+
+export interface MainlineSourceDisplay extends MainlineItemSource {
+  readonly label: string;
+}
+
+export interface MainlineContentEntry {
+  readonly subject: ActionSubject;
+  readonly origin: "held" | "related" | "association";
+  readonly removable: boolean;
+  readonly state: "ok" | "missing" | "denied";
+  readonly title: string;
+  readonly kind_label: string;
+  readonly plugin_title: string | null;
+  readonly open: { surface: string; id: string; title: string } | null;
+}
+
+const subjectKey = (subject: ActionSubject): string => `${subject.kind}:${subject.id}`;
+
+function errorState(error: unknown): "missing" | "denied" {
+  const code = error instanceof ActionError ? error.code : "";
+  return code === "actions.forbidden" || code === "placement.forbidden" ? "denied" : "missing";
+}
+
+function descriptionState(description: PlacementDescription): "ok" | "missing" | "denied" {
+  if (description.state === "ok") return "ok";
+  if (description.state === "unavailable") return "denied";
+  return "missing";
+}
+
+async function resolveSourceItem(client: BoundActionClient, projectId: string, item: WorkItem): Promise<MainlineItemDisplay> {
+  if (!item.source) {
+    return { item_id: item.item_id, state: "ok", title: item.name ?? item.item_id, light: true, source: null, plugin_title: null, open: null };
+  }
+  try {
+    const opened = await client.invoke(mainlineActions.open, { subject: item.source });
+    let pluginTitle: string | null = null;
+    try {
+      const desc = await client.invoke(placementActions.describe, { object: { kind: item.source.kind, id: item.source.id, project_id: projectId } });
+      if (desc.state !== "ok") {
+        return { item_id: item.item_id, state: descriptionState(desc), title: "", light: false, source: item.source, plugin_title: null, open: null };
+      }
+      pluginTitle = desc.plugin?.title ?? null;
+    } catch { /* Placement metadata is optional; objects.open already proved caller readability. */ }
+    return { item_id: item.item_id, state: "ok", title: opened.title, light: false, source: item.source, plugin_title: pluginTitle, open: opened.target };
+  } catch (error) {
+    return { item_id: item.item_id, state: errorState(error), title: "", light: false, source: item.source, plugin_title: null, open: null };
+  }
+}
+
+async function sourceDisplayLabels(host: HostPersonEntry, project: LocalHostProjectReference, client: BoundActionClient, sources: readonly MainlineItemSource[]): Promise<MainlineSourceDisplay[]> {
+  if (!sources.length) return [];
+  const [discovered, projectReaders] = await Promise.all([
+    client.discover().catch(() => []),
+    projectActionLocaleReaders(host, project),
+  ]);
+  const words = resolveActionLibraryWords(discovered, { host, projectReaders });
+  const titlesByOwner = new Map<string, string>();
+  for (const view of discovered) {
+    const providerTitle = words.providers.get(view) ?? view.provider.title;
+    if (providerTitle && !titlesByOwner.has(view.provider.provider_id)) {
+      titlesByOwner.set(view.provider.provider_id, providerTitle);
+    }
+  }
+  return sources.map((source) => ({ ...source, label: titlesByOwner.get(source.owner) ?? source.kind }));
+}
+
+async function describeEntry(client: BoundActionClient, projectId: string, subject: ActionSubject, origin: MainlineContentEntry["origin"]): Promise<MainlineContentEntry> {
+  const removable = origin === "held";
+  try {
+    const desc = await client.invoke(placementActions.describe, { object: { kind: subject.kind, id: subject.id, project_id: projectId } });
+    const state = descriptionState(desc);
+    if (state !== "ok") {
+      return { subject, origin, removable, state, title: "", kind_label: subject.kind, plugin_title: null, open: null };
+    }
+    const open = desc.open ? { surface: desc.open.surface, id: desc.open.id, title: desc.title } : null;
+    return { subject, origin, removable, state: "ok", title: desc.title, kind_label: subject.kind, plugin_title: desc.plugin?.title ?? null, open };
+  } catch (error) {
+    try {
+      const opened = await client.invoke(mainlineActions.open, { subject });
+      return {
+        subject, origin, removable, state: "ok", title: opened.title, kind_label: subject.kind, plugin_title: null,
+        open: opened.target && opened.target.id ? { surface: opened.target.surface, id: opened.target.id, title: opened.title } : null,
+      };
+    } catch (openError) {
+      return { subject, origin, removable, state: errorState(openError ?? error), title: "", kind_label: subject.kind, plugin_title: null, open: null };
+    }
+  }
+}
+
+type ItemForm = { markup: string; done: boolean };
+type ReadForms = (subjects: ActionSubject[]) => Promise<Map<string, ItemForm>>;
+
+async function handleItemsView(response: ServerResponse, host: HostPersonEntry, project: LocalHostProjectReference, client: BoundActionClient, forms: ReadForms): Promise<void> {
+  const result = await client.invoke(mainlineItemActions.read, { counts: true });
+  const [resolved, sources] = await Promise.all([
+    Promise.all(result.mainline.items.map((item) => resolveSourceItem(client, project.project_id, item))),
+    sourceDisplayLabels(host, project, client, result.sources),
+  ]);
+  const presentations = await forms(resolved.flatMap(item => item.source && item.state === "ok" ? [item.source] : []));
+  const byId = new Map(resolved.map(item => [item.item_id, item]));
+  const taskItems = Object.fromEntries((result.counts?.task_items ?? []).flatMap(({ subject, item_id }) => {
+    const item = byId.get(item_id);
+    return item?.state === "ok" ? [[subjectKey(subject), { item_id, name: item.title }]] : [];
+  }));
+  sendLocalWebJson(response, 200, {
+    mainline: result.mainline,
+    sources,
+    counts: result.counts ?? { items: {}, groups: {} },
+    resolved: Object.fromEntries(resolved.map(entry => [entry.item_id, entry.source && entry.state === "ok" ? { ...entry, presentation: presentations.get(subjectKey(entry.source)) } : entry])),
+    task_items: taskItems,
+  });
+}
+
+async function handleContentsView(request: IncomingMessage, response: ServerResponse, client: BoundActionClient, projectId: string, forms: ReadForms, signal: AbortSignal): Promise<void> {
+  const body = await readLocalWebBody(request, 16_000);
+  const itemId = typeof body.item_id === "string" ? body.item_id.trim() : "";
+  if (!itemId) {
+    sendLocalWebRefusal(response, new ActionError("actions.input_invalid", "Invalid mainline contents request", { text_key: "common.error.invalid" }));
+    return;
+  }
+  const [mainlineResult, contents]: [Awaited<ReturnType<typeof client.invoke>>, MainlineContentsResult] = await Promise.all([
+    client.invoke(mainlineItemActions.read, {}),
+    client.invoke(mainlineItemActions.contents, { item_id: itemId }),
+  ]);
+  const item = (mainlineResult as { mainline: { items: WorkItem[] } }).mainline.items.find((entry) => entry.item_id === itemId);
+  const seen = new Set<string>();
+  const queued: Array<{ subject: ActionSubject; origin: MainlineContentEntry["origin"] }> = [];
+  const pushUnique = (subject: ActionSubject, origin: MainlineContentEntry["origin"]) => {
+    const key = subjectKey(subject);
+    if (seen.has(key)) return;
+    seen.add(key);
+    queued.push({ subject, origin });
+  };
+  const entries: MainlineContentEntry[] = [];
+  const describeQueued = async () => {
+    signal.throwIfAborted();
+    const batch = await Promise.all(queued.map(({ subject, origin }) => describeEntry(client, projectId, subject, origin)));
+    for (const entry of batch) entries.push(entry);
+    queued.length = 0;
+  };
+  for await (const page of readPages<ActionSubject>(async pageRequest => {
+    const batch = pageRequest.cursor == null ? contents : await client.invoke(mainlineItemActions.contents, { item_id: itemId, ...pageRequest });
+    return { items: batch.held, next_cursor: batch.next_cursor };
+  }, signal)) {
+    for (const subject of page.items) pushUnique(subject, "held");
+    await describeQueued();
+  }
+  for (const group of contents.related) {
+    for (const subject of group.subjects) pushUnique(subject, "related");
+  }
+  if (item?.source) {
+    try {
+      const desc = await client.invoke(placementActions.describe, { object: { kind: item.source.kind, id: item.source.id, project_id: projectId } });
+      if (desc.state === "ok") {
+        for (const link of desc.associations) {
+          if (link.target.kind === "object" || link.target.kind === "attached") {
+            pushUnique({ kind: link.target.object.kind, id: link.target.object.id }, "association");
+          }
+        }
+      }
+    } catch { /* Source placement associations are optional when unavailable. */ }
+  }
+  await describeQueued();
+  const rows = await forms(entries.filter(entry => entry.state === "ok").map(entry => entry.subject));
+  sendLocalWebJson(response, 200, { item_id: itemId, entries: entries.map(entry =>
+    ({ ...entry, presentation: rows.get(subjectKey(entry.subject)) })), issues: contents.issues });
+}
+
+export async function handleMainlineViewHttp(request: IncomingMessage, response: ServerResponse, url: URL, host: HostPersonEntry, project: LocalHostProjectReference): Promise<boolean> {
+  const isItems = url.pathname === "/api/mainline/items/view";
+  const isContents = url.pathname === "/api/mainline/items/contents/view";
+  if (!isItems && !isContents) return false;
+  if (request.method !== "POST") { sendMethodNotAllowed(response, ["POST"]); return true; }
+  if (pluginPageRequest(request)) {
+    sendLocalWebRefusal(response, new ActionError("actions.forbidden", "Plugin pages cannot read this mainline view", { text_key: "common.error.forbidden" }));
+    return true;
+  }
+  const controller = new AbortController();
+  const cancel = () => controller.abort();
+  request.once("aborted", cancel);
+  response.once("close", cancel);
+  try {
+    const bound = bindLocalWebActions(host, project, LOCAL_OWNER_PERMISSIONS, { signal: controller.signal });
+    let directory: ReturnType<BoundActionClient["discover"]> | undefined;
+    const client: BoundActionClient = { invoke: bound.invoke, discoverOne: bound.discoverOne, discover: () => directory ??= bound.discover() };
+    const forms: ReadForms = subjects => host.mainlinePresentations(project.project_id, client, subjects, controller.signal);
+    if (isItems) await handleItemsView(response, host, project, client, forms);
+    else await handleContentsView(request, response, client, project.project_id, forms, controller.signal);
+  } catch (error) {
+    sendLocalWebRefusal(response, error);
+  } finally {
+    request.off("aborted", cancel);
+    response.off("close", cancel);
+  }
+  return true;
+}
+
+// ---- Mainline HTTP routes & attention reader ----
 
 const ROUTES = new Map<string, ActionDefinition>([
   ["line", mainlineActions.line as ActionDefinition],
@@ -30,7 +247,6 @@ const ROUTES = new Map<string, ActionDefinition>([
   ["tasks/command", mainlineActions.command as ActionDefinition],
   ["tasks/decide", mainlineActions.decide as ActionDefinition],
   ["open", mainlineActions.open as ActionDefinition],
-  // Work items & 「放进事项」 (Batch 37-2, specs/work-mainline): person-only doors refusing plugin & generated home pages.
   ["items/read", mainlineItemActions.read as ActionDefinition],
   ["items/subject", mainlineItemActions.subject as ActionDefinition],
   ["items/create", mainlineItemActions.create as ActionDefinition],
@@ -39,6 +255,7 @@ const ROUTES = new Map<string, ActionDefinition>([
   ["items/move", mainlineItemActions.move as ActionDefinition],
   ["items/complete", mainlineItemActions.complete as ActionDefinition],
   ["items/remove", mainlineItemActions.remove as ActionDefinition],
+  ["items/restore", mainlineItemActions.restore as ActionDefinition],
   ["groups/edit", mainlineItemActions.groups as ActionDefinition],
   ["switch", mainlineItemActions.switch as ActionDefinition],
   ["items/contents", mainlineItemActions.contents as ActionDefinition],
@@ -50,19 +267,13 @@ const ROUTES = new Map<string, ActionDefinition>([
 ]);
 
 const DAY = 86_400_000;
+const workbenchLineWindow = (now = Date.now()) => ({
+  from: new Date(now - 30 * DAY).toISOString(), to: new Date(now + 2 * DAY).toISOString(), now: new Date(now).toISOString(),
+});
 
-function workbenchLineWindow(now = Date.now()) {
-  return { from: new Date(now - 30 * DAY).toISOString(), to: new Date(now + 2 * DAY).toISOString(), now: new Date(now).toISOString() };
-}
-
-/**
- * The line, with the task table it was placed with, for the page's one attention read: one `mainline.line.read@1` as the person, in the window the bottom line shows (thirty days back, two ahead), optionally
- * scoped to one work item (`?item=`), so the table is read once for both (N42). The attention response may present original
- * reviews. A plugin's or generated home's page gets neither, as on the routes below.
- */
 export function mainlineAttention(
   request: IncomingMessage,
-  host: MolisWorkLocalHost,
+  host: HostPersonEntry,
   project: LocalHostProjectReference,
   presentReviews = false,
 ): {
@@ -84,11 +295,7 @@ export function mainlineAttention(
       .invoke(mainlineActions.contains, { subject, window: workbenchLineWindow() }),
     summary: async () => {
       const state = await bindLocalWebActions(host, project, LOCAL_OWNER_PERMISSIONS).invoke(mainlineItemActions.read, {});
-      return {
-        has_items: state.mainline.items.length > 0,
-        current: state.mainline.current,
-        source_kinds: state.sources.map(source => source.kind),
-      };
+      return { has_items: state.mainline.items.length > 0, current: state.mainline.current, source_kinds: state.sources.map(source => source.kind) };
     },
   };
 }
@@ -100,18 +307,17 @@ const SUBJECT_PART = /^[A-Za-z0-9._:-]{1,200}$/u;
  * project declares, as the person's directory shows them) and putting it there as the person. A plugin's station receives through the
  * placement service's convert, so the new object records the card's object it came from; the Shelf receives through its own action.
  */
-async function handleReceiveRoutes(request: IncomingMessage, response: ServerResponse, url: URL, host: MolisWorkLocalHost, project: LocalHostProjectReference): Promise<boolean> {
+async function handleReceiveRoutes(request: IncomingMessage, response: ServerResponse, url: URL, host: HostPersonEntry, project: LocalHostProjectReference): Promise<boolean> {
   if (url.pathname !== "/api/mainline/receive" && url.pathname !== "/api/mainline/receive/targets") return false;
-  // As the person's other doors (`person-action-http.ts`): a page that goes away cancels the placement it asked for.
   const controller = new AbortController();
-  const cancel = () => controller.abort(new ActionError("actions.cancelled", "请求已经结束"));
+  const cancel = () => controller.abort(new ActionError("actions.cancelled", "Request closed", { text_key: "common.error.cancelled" }));
   const disconnected = () => { if (!response.writableEnded) cancel(); };
   request.once("aborted", cancel);
   response.once("close", disconnected);
   try { return await dispatchNativePluginJsonHttp(request, response, url, { prefix: "/api/mainline", maxBodyBytes: LOCAL_JSON_CONTROL_BYTES,
     async handle({ method, pathname, body }) {
       if (method !== "POST") return null;
-      if (pluginPageRequest(request)) throw new ActionError("actions.forbidden", "插件页面不能代本人放东西");
+      if (pluginPageRequest(request)) throw new ActionError("actions.forbidden", "Plugin pages cannot place items for the person", { text_key: "common.error.forbidden" });
       if (pathname.endsWith("/targets")) {
         const [views, projectReaders] = await Promise.all([
           bindLocalWebActions(host, project, LOCAL_OWNER_PERMISSIONS).discover().catch(() => []),
@@ -129,18 +335,18 @@ async function handleReceiveRoutes(request: IncomingMessage, response: ServerRes
         }
         const shelfManifest = shippedOwnerManifest(PLATFORM_RECEIVE_STATION);
         const shelfTitle = shelfManifest?.name_text !== undefined
-          ? resolveManifestText(pluginTextOwner(shelfManifest), shelfManifest.name, shelfManifest.name_text, manifestWordResolver(registeredBuiltinText(shelfManifest)))
+          ? resolveManifestText(pluginTextOwner(shelfManifest), shelfManifest.name, shelfManifest.name_text, manifestWordResolver(platformSurfaceText(shelfManifest)))
           : readWorkbenchText("workbench.work-line.shelf");
         return { status: 200, body: { targets: [{ station: PLATFORM_RECEIVE_STATION, title: shelfTitle,
           ...(shelfManifest?.name_text && { title_text: { owner: shelfManifest.plugin_uuid, ...shelfManifest.name_text } }), icon: "bookmark" }, ...stations.values()] } };
       }
       const input = body as Record<string, unknown>;
       const title = typeof input.title === "string" ? input.title : "", text = typeof input.text === "string" ? input.text : "";
-      if (!title || !text) throw new ActionError("actions.input_invalid", "请写好标题与正文");
+      if (!title || !text) throw new ActionError("actions.input_invalid", "Missing mainline title or body", { text_key: "workbench.mainline.error.title-body" });
       const station = typeof input.station === "string" && input.station ? input.station : PLATFORM_RECEIVE_STATION;
       if (station === PLATFORM_RECEIVE_STATION) return { status: 200, body: await invokePersonPageAction(host, project, { ...SHELF_ADMIT_ACTION, provider_id: PLATFORM_RECEIVE_STATION } as ActionDefinition, { title, text }, controller.signal) as object };
       const source = input.source as { kind?: unknown; id?: unknown } | undefined;
-      if (typeof source?.kind !== "string" || typeof source.id !== "string" || !SUBJECT_PART.test(source.kind) || !SUBJECT_PART.test(source.id)) throw new ActionError("actions.input_invalid", "要说明放的是哪一件");
+      if (typeof source?.kind !== "string" || typeof source.id !== "string" || !SUBJECT_PART.test(source.kind) || !SUBJECT_PART.test(source.id)) throw new ActionError("actions.input_invalid", "Missing or invalid placement subject", { text_key: "common.error.invalid" });
       const converted = await invokePersonPageAction(host, project, placementActions.convert, { source: { kind: source.kind, id: source.id, project_id: project.project_id },
         to: { station }, to_project_id: project.project_id, request_id: `receive:${randomUUID()}`, payload: { title, body: text } }, controller.signal);
       return { status: 200, body: converted as object };
@@ -152,8 +358,45 @@ async function handleReceiveRoutes(request: IncomingMessage, response: ServerRes
 }
 
 /** The workbench's own doors to the mainline service in one project (`person-action-http.ts`): a plugin reads its own tasks, and stops them, through its own actions. */
-export async function handleMainlineHttp(request: IncomingMessage, response: ServerResponse, url: URL, host: MolisWorkLocalHost, project: LocalHostProjectReference): Promise<boolean> {
+export async function handleMainlineHttp(request: IncomingMessage, response: ServerResponse, url: URL, host: HostPersonEntry, project: LocalHostProjectReference): Promise<boolean> {
   if (await handleMainlineViewHttp(request, response, url, host, project)) return true;
   if (await handleReceiveRoutes(request, response, url, host, project)) return true;
-  return handlePersonActionRoutes(request, response, url, host, project, { prefix: "/api/mainline", routes: ROUTES, refusal: "插件页面不能代本人读取或操作后台任务" });
+  return handlePersonActionRoutes(request, response, url, host, project, { prefix: "/api/mainline", routes: ROUTES, refusal: "Plugin pages cannot manage background tasks for the person" });
+}
+
+// ---- Mainline event surface route ----
+
+const EVENT_SURFACES_PATH = "/api/mainline/event/surfaces";
+const eventSubjectKey = (subject: ActionSubject) => JSON.stringify([subject.kind, subject.id]);
+const named = (value: unknown): value is string => typeof value === "string" && value.length > 0 && value.length <= 200;
+
+export function handleMainlineEventSurfacesHttp(request: IncomingMessage, response: ServerResponse, url: URL, host: HostPersonEntry, reference: LocalHostProjectReference) {
+  if (url.pathname !== EVENT_SURFACES_PATH) return false;
+  return withSurfaceResponse(request, response, async signal => {
+    const body = await readLocalWebBody(request, 16_000), wanted = body.subject as Partial<ActionSubject> | undefined;
+    if (Object.keys(body).some(name => !["subject", "expanded", "click", "offer", "correct", "recovery"].includes(name)) || body.expanded !== undefined && body.expanded !== true
+      || [body.click, body.offer, body.correct, body.recovery].filter(value => value !== undefined).length > 1 || body.offer !== undefined && body.expanded !== undefined
+      || !wanted || typeof wanted !== "object" || Object.keys(wanted).some(name => name !== "kind" && name !== "id") || !named(wanted.kind) || !named(wanted.id))
+      throw new ActionError("actions.input_invalid", "Invalid event card request", { text_key: "common.error.invalid" });
+    const subject: ActionSubject = { kind: wanted.kind, id: wanted.id }, reads = mainlineAttention(request, host, reference);
+    const membership = await reads?.contains(subject, signal);
+    signal.throwIfAborted();
+    if (!membership?.on_line) throw new ActionError("actions.subject_unavailable", "Event missing or unreadable on this work item", { text_key: "workbench.mainline.error.event-missing" });
+    const click = surfaceClick(body.click), intent = positionOfferIntent(body.offer), correction = positionCorrection(body.correct), recovery = positionRecovery(body.recovery);
+    const scope = positionOfferScope(reference.project_id, "line-event", eventSubjectKey(subject));
+    if (intent) {
+      const claimed = takePositionOffer(scope, intent);
+      if (!claimed) { sendLocalWebJson(response, 200, { closed: true }); return true; }
+      try { return await confirmPositionOffer(host, reference, signal, undefined, claimed, response); }
+      finally { claimed.window.close(); }
+    }
+    const selection = { slot: { kind: "conversation" }, subjects: [subject], delivery_subjects: [subject], expanded: true } satisfies SurfaceRequest;
+    return withPositionOfferWindow(scope, needsPositionWindow(click?.target.kind), window =>
+      host.surfacePosition(reference, selection, "/projects/" + encodeURIComponent(reference.project_id), signal, undefined, async access => {
+        const value = correction ? await access.correct(correction) : click ? await access.open(click.owner, click.target, 0, window && { window }) : await access.display(recovery);
+        access.current();
+        sendLocalWebJson(response, 200, value);
+        return true;
+      }, undefined, window));
+  });
 }

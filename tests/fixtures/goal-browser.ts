@@ -122,10 +122,21 @@ export async function openGoalBrowser(t: TestContext, catalogMode: boolean | "em
   functions?: NonNullable<ConstructorParameters<typeof MolisWorkLocalHost>[0]>["functions"], workspaceFor?: NonNullable<ConstructorParameters<typeof MolisWorkLocalHost>[0]>["workspaceFor"],
   webOptions: Pick<WebServerOptions, "chooseDirectory" | "cloudImLease"> & { prepareHome?: (homeDirectory: string) => void | Promise<void>; projectPlugins?: readonly string[];
     /** The file's shared Chrome: this call then opens its page in a browser context of its own instead of starting Chrome. */
-    chrome?: SharedGoalChrome } = {},
+    chrome?: SharedGoalChrome;
+    /** Fail closed instead of skipping when Chrome is unavailable. Defaults to `true` when `process.env.CI` is set. */
+    requireChrome?: boolean } = {},
   pluginFixtures?: NonNullable<ConstructorParameters<typeof MolisWorkLocalHost>[0]>["pluginFixtures"], chromeArgs?: readonly string[], profileTimeouts = false) {
+  const requested = process.env.MOLIS_WORK_TEST_CHROME;
   const chrome = locateTestChrome();
-  if (!chrome) { t.skip("Chrome is required for Goals UI E2E"); return null; }
+  const requireChrome = webOptions.requireChrome ?? Boolean(process.env.CI);
+  if (requireChrome && requested && chrome !== requested) {
+    assert.fail(`The configured MOLIS_WORK_TEST_CHROME (${requested}) must exist; no system-browser fallback`);
+  }
+  if (!chrome) {
+    if (requireChrome) assert.fail("Chrome is required for Goals UI E2E (set MOLIS_WORK_TEST_CHROME to a dedicated test browser)");
+    t.skip("Chrome is required for Goals UI E2E");
+    return null;
+  }
   // The Host keys its in-process registries by the real Home path. On macOS tmpdir() can contain a symlink.
   const directory = await realpath(await mkdtemp(join(tmpdir(), "molis-work-goals-browser-")));
   let store: LocalProjectDatabase | undefined;
@@ -218,7 +229,7 @@ export async function openGoalBrowser(t: TestContext, catalogMode: boolean | "em
   }
   server = createSingleHomeTestWebServer({ ...(catalogMode ? {} : { databasePath, projectId: DEMO_PROJECT_ID }), homeDirectory: directory, ...(localHost ? { localHost } : {}),
     controlToken: CONTROL_TOKEN, ...serverOptions });
-  const setFrameInitScript = observePluginFrames(server);
+  const { setFrameInitScript, observePageClient } = observePluginFrames(server);
   server.on("connection", connection => {
     connections.add(connection);
     connection.once("close", () => connections.delete(connection));
@@ -296,14 +307,6 @@ export async function openGoalBrowser(t: TestContext, catalogMode: boolean | "em
     })`, awaitPromise: true, returnByValue: true }, sessionId, timeoutMs + 2_000);
     assert.equal(result.exceptionDetails, undefined, JSON.stringify(result.exceptionDetails));
   }
-  /** Where the project menu's entries are from 960px: 项目设置 and 全部项目 in the first place's list, the rest in the account bar. */
-  const MOVED = [
-    [".navigator-project-settings, [data-directory-open=project-settings]", "[data-top-corner-list] [data-directory-open=project-settings]"],
-    [".navigator-project-manage", "[data-top-corner-list] .top-corner-manage:not([data-corner-new])"],
-    ["[data-account-link]", ".bar-account [data-account-link]"],
-    ["[data-directory-open=settings]", ".bar-account [data-directory-open=settings]"],
-    ["[data-capabilities-open]", ".bar-account [data-capabilities-open]"],
-  ] as const;
   /** No shown plugin surface is still loading its client; one whose client failed to load shows its own retry. */
   const SURFACES_SETTLED = `!document.querySelector('[data-ui-client-state="loading"]')
     && ![...document.querySelectorAll('[data-deferred-surface]')].some(surface => !surface.closest('[hidden]') && surface.dataset.uiClientState !== 'failed')`;
@@ -311,16 +314,16 @@ export async function openGoalBrowser(t: TestContext, catalogMode: boolean | "em
     // Negative interaction tests may deliberately press a disabled control; visibility and hit checks still apply.
     // A person waits while a plugin surface they opened is still loading its client (#150): it is inert until then.
     await waitFor(SURFACES_SETTLED, 10_000);
-    // From 960px the strip's right end has no project (POLISH-05 as rewritten, POLISH-71): an entry of its hidden menu is pressed
-    // where a person finds the same entry now, in the foot's account bar or the first place's list.
-    selector = await evaluate<string>(`(() => { const node = document.querySelector(${JSON.stringify(selector)}), end = node?.closest('.titlebar-end');
-      if (!node || !end || end.checkVisibility() || window.innerWidth < 960) return ${JSON.stringify(selector)};
-      const to = ${JSON.stringify(MOVED)}.find(([from, there]) => {
-        if (!node.matches(from)) return false;
-        const target = document.querySelector(there);
-        return Boolean(target && (target.closest('[data-top-corner-list]') || target.getClientRects().length));
-      });
-      return to ? to[1] : ${JSON.stringify(selector)}; })()`);
+    // Open the owning panel with the same hit-tested press as its entries.
+    const opener = await evaluate<string | null>(`(() => {
+      const node = document.querySelector(${JSON.stringify(selector)});
+      const panel = node?.closest('[data-bar-panel]');
+      if (panel?.hidden) return '[data-bar-menu="' + panel.dataset.barPanel + '"]';
+      if (node?.closest('#mw-account-menu[hidden]')) return '[data-bar-you]';
+      if (node?.closest('[data-work-pop][hidden]')) return '[data-work-state]';
+      return null;
+    })()`);
+    if (opener) await click(opener);
     // The page may still move between measuring and pressing (a line that shows and hides above the target, a row sliding in): right
     // before pressing, the target must still be where it was measured and what is under the point (`armPress`); otherwise measure again.
     let box: PressBox & { covered: boolean };
@@ -330,29 +333,9 @@ export async function openGoalBrowser(t: TestContext, catalogMode: boolean | "em
         // Reach an entry the way a person would: the side panel, the full plugin list, a collapsed source drawer, or the menu it sits in.
         // Each step looks at the current state, so it is safe to repeat (a list closing from the previous choice, say).
         const reveal = (element) => {
-          const picker = element.closest('[data-plugin-picker-popover]');
-          if (picker && picker.hidden) document.querySelector('[data-plugin-picker-toggle]')?.click();
-          // The project home and the other projects are in the list under the top strip's first place (§4「底栏第十三版」第 1 条).
-          const corner = element.closest('[data-top-corner-list]');
-          if (corner && corner.hidden) document.querySelector('[data-top-corner-toggle]')?.click();
-          // An event is a row of 办完, 在办 or 接下来, opened from its count inside the input (§4「底栏第十三版」第 4 条).
-          const rows = element.closest('[data-work-list-rows]');
-          if (rows && rows.hidden) document.querySelector('[data-work-list="' + rows.dataset.workListRows + '"]')?.click();
           // An entry of the conversation's 「…」 is reached by opening that menu (36A-3: 另起一件、全部工作、详情 moved into it).
           const moreMenu = element.closest('[data-assistant-more-menu]');
           if (moreMenu && moreMenu.hidden) document.querySelector('[data-assistant-more]')?.click();
-          const sidePanel = element.closest('[data-side-panel]');
-          // The side opens from its switch at the right end of the top strip (specs/screen-polish §3 方案 C, POLISH-05).
-          const sideSwitch = document.querySelector('[data-side-toggle]');
-          if (sidePanel && sidePanel.hidden) (sideSwitch ?? document.querySelector('[data-side-tabs] [data-side-tab][aria-selected=true]'))?.click();
-          // A side view is chosen in the list that opens from the view's name on the side sheet: open the side, then the list.
-          const sideViews = element.closest('[data-side-tabs][data-side-menu]');
-          if (sideViews && sideViews.hidden) {
-            if (document.body.dataset.sideOpen !== 'true') sideSwitch?.click();
-            document.querySelector('[data-side-ear]')?.click();
-          }
-          const rail = element.closest('.plugin-rail-items');
-          if (rail && !element.getClientRects().length && !rail.classList.contains('is-tools-open')) rail.querySelector('[data-rail-tools-toggle]')?.click();
           const sourceRail = element.closest('[data-feed-source-rail]');
           if (sourceRail && !sourceRail.getClientRects().length) sourceRail.parentElement?.querySelector('[data-feed-rail-toggle]')?.click();
           const menu = element.closest('details:not([open])');
@@ -361,7 +344,7 @@ export async function openGoalBrowser(t: TestContext, catalogMode: boolean | "em
         reveal(element);
         await new Promise(resolve => requestAnimationFrame(resolve));
         // A background refresh can disable and replace a button after the caller's ready check. Wait at most 5 s,
-        // reacquiring the current node after layout, before sending any pointer event (ASC-38, ASC-39).
+        // reacquiring the current node after layout, before sending any pointer event (ASC-83, ASC-84; renumbered from duplicate ASC-38, ASC-39).
         const deadline = performance.now() + 5_000;
         while (true) {
           element = document.querySelector(${JSON.stringify(selector)});
@@ -405,10 +388,11 @@ export async function openGoalBrowser(t: TestContext, catalogMode: boolean | "em
       if (elsewhere === null) {
         await command("Input.dispatchMouseEvent", { type: "mousePressed", ...point, button: "left", clickCount: 1 }, sessionId);
         await command("Input.dispatchMouseEvent", { type: "mouseReleased", ...point, button: "left", clickCount: 1 }, sessionId);
-        // A press that reached another element has already acted on it: fail now, naming it, not at a later wait.
+        // A press that reached another element was held back there (`armPress`): measure again; the last try names what it reached.
         const landed = await evaluate<string | null>(pressLanding).catch((error: unknown) => { if (pressReadLost(error)) return null; throw error; });
-        if (landed !== null) throw new Error(`Click on ${selector} at (${Math.round(point.x)}, ${Math.round(point.y)}) landed on ${landed}`);
-        return;
+        if (landed === null) return;
+        if (attempt === PRESS_ATTEMPTS) throw new Error(`Click on ${selector} at (${Math.round(point.x)}, ${Math.round(point.y)}) landed on ${landed}`);
+        continue;
       }
       if (attempt === PRESS_ATTEMPTS) throw new Error(`Click target ${selector} kept moving away from where it was measured: ${elsewhere}`);
     }
@@ -489,7 +473,7 @@ export async function openGoalBrowser(t: TestContext, catalogMode: boolean | "em
     await goals.waitFor("Boolean(document.querySelector('[data-goal-node-workspace]')?.getClientRects().length) && Boolean(document.querySelector('[data-goal-node-workspace]').dataset.expandedGoal)");
   }
   async function showGoalStageList() {
-    await evaluate(`document.querySelector('[data-plugin-strip] [data-work-surface-open="${builtinPluginUuid("goals")}"]')?.click()`);
+    await click(`[data-plugin-strip] [data-work-surface-open="${builtinPluginUuid("goals")}"]`);
     await goals.clientReady();
     await goals.evaluate(`document.querySelector("[data-board-view-tab=list]")?.click()`);
     await goals.waitFor("document.querySelector('[data-goal-canvas-shell]') && !document.querySelector('[data-goal-canvas-shell]').hidden && document.querySelector('[data-goal-stage-chrome] [data-open-create]')?.getBoundingClientRect().width > 0");
@@ -501,6 +485,6 @@ export async function openGoalBrowser(t: TestContext, catalogMode: boolean | "em
   }
   /** The person's side of the Host's local HTTP interface, for settings the page does not need to show (grants, projects). */
   const web = new LocalHostHttpClient({ origin, controlToken: CONTROL_TOKEN });
-  return { store, localHost, server, databasePath, origin, controlToken: CONTROL_TOKEN, web, before, sessionId, command, setViewport, setFrameInitScript, on: onEvent,
+  return { store, localHost, server, databasePath, origin, controlToken: CONTROL_TOKEN, web, before, sessionId, command, setViewport, setFrameInitScript, observePageClient, on: onEvent,
     openPage: context ? context.page.bind(context) : browser.page.bind(browser), evaluate, waitFor, click, surfaceReady, goals, openGoalFrame, openGoalWork, reloadPage, navigate, showGoalStageList, projectId, homeDirectory: directory };
 }

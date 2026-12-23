@@ -13,21 +13,19 @@ import type { AgentMemoryCapability } from "@molis-ai/molis-work-contracts/servi
 import { ASSISTANT_STORE_NAME, AssistantStore, MolisWorkLocalHost, memoryRuntimePolicy, memorySources, prologueMemoryBackend } from "@molis-ai/molis-work-app-local-host";
 import { ASSISTANT_PLUGIN_ID, ASSISTANT_INSTALL_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { acquireStorageOwner, openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
-import { MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, inspectMemoryForgetting, initializeMemoryForgetting, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
+import { MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
 import { memoryHostFor, registerMemoryHost } from "../apps/local-host/dist/memory/memory-host.js";
-import { LOCAL_OWNER_PERMISSIONS } from "../apps/local-host/dist/local-owner-permissions.js";
+import { LOCAL_OWNER_PERMISSIONS } from "../apps/local-host/dist/local-web-actions.js";
 import { assistantRoundActions, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService } from "./fixtures/test-permissions.js";
+import { inspectMemoryForgetting } from "./fixtures/memory-forgetting.js";
 
 function freshMemoryOwner(home: string) {
-  const storageOwner = acquireStorageOwner(join(home, "agent-runtime"));
-  try { initializeMemoryForgetting({ homeDirectory: home, storageOwner, assertCurrent() {} }); }
-  catch (error) { storageOwner.release(); throw error; }
-  return storageOwner;
+  return acquireStorageOwner(join(home, "agent-runtime"));
 }
 
 const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...MEMORY_PERMISSIONS] };
@@ -38,7 +36,7 @@ async function agentFor(host: MolisWorkLocalHost, home: string): Promise<ActionC
   const plugin_id = "memory-action-fixture", system = ensureSystemAgentService(host, home); await system.ready;
   const adapter = system.agentHost.adapter("prologue");
   const session = await adapter.createSession({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "assistant-personal", plugin_id, install_id: plugin_id,
-    workspace: "none", role_id: "memory-action-fixture", title: "Memory action fixture" });
+    role_id: "memory-action-fixture", title: "Memory action fixture" });
   const recipe = await memoryHostFor(host)!.service.forRun({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, consumer: "agent", plugin_id }, { query: "总结一下" });
   assert.ok(recipe);
   return { ...agent, runtime_session_id: session.session_id, runtime_memory: { plugin_id, current_scene: recipe.current_scene, class_restrictions: recipe.class_restrictions } };
@@ -70,15 +68,15 @@ test("the production learning Host queues original identities only, and respects
   const db = openHomeSqliteDatabase(home, ASSISTANT_STORE_NAME), store = new AssistantStore(db);
   t.after(async () => { memory.close(); await adapter.close(); db.close(); await localHost.close(); storageOwner.release(); await rm(home, { recursive: true, force: true }); });
   const owner = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-q4", plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID };
-  const session = await adapter.createSession({ ...owner, workspace: "none", role_id: "assistant", title: "周报" });
+  const session = await adapter.createSession({ ...owner, role_id: "assistant", title: "周报" });
   const work = store.create({ actor_id: owner.actor_id, title: "周报", scope: owner.project_id, origin: null,
     project_ref: { project_id: owner.project_id, storage_key: "memory:project-q4" } });
   store.update(owner.actor_id, work.work_id, null, { session_id: session.session_id });
   const text = "以后周报都把风险放最前面";
   // This is the trusted Host fixture; the SDK attempt, not the display round, owns the original.
   const original_input = { input_id: crypto.randomUUID(), text, written_by: "person" as const, occurred_at: new Date().toISOString() };
-  const run = await adapter.start({ ...owner, session, task: text, workspace: "none", role_id: "assistant", original_input,
-    role: { role_id: "assistant", workspace: "none", execution: "read-only", prompts: [], host_tools: [],
+  const run = await adapter.start({ ...owner, session, task: text, role_id: "assistant", original_input,
+    role: { role_id: "assistant", execution: "read-only", prompts: [], host_tools: [],
       memory: (await memory.service.forRun({ actor_id: owner.actor_id, project_id: owner.project_id, consumer: "assistant" }, { query: text })) ?? undefined } });
   store.addRound(work.work_id, { run_id: run.ref.run_id, text, materials: [], context: null, started_at: new Date().toISOString() });
   const until = async (read: () => boolean | Promise<boolean>) => { for (let i = 0; i < 400; i++) { if (await read()) return; await new Promise(resolve => setTimeout(resolve, 20)); } assert.fail("production learning did not settle"); };
@@ -109,7 +107,7 @@ test("the production learning Host queues original identities only, and respects
 });
 
 test("an agent sees the real pending memory decision while the person's page keeps the words and explanation", async t => {
-  const { RunMemoryBinding } = await import("../horizontal/agent-host/dist/adapters/prologue-run-memory.js");
+  const { createRunMemoryBinding } = await import("../horizontal/agent-host/dist/adapters/prologue-memory.js");
   const { prologueActionTools } = await import("../horizontal/agent-host/dist/adapters/prologue-action-tools.js");
   const home = await mkdtemp(join(tmpdir(), "molis-memory-receipt-"));
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
@@ -119,7 +117,7 @@ test("an agent sees the real pending memory decision while the person's page kee
   const ref = { provider_id: MEMORY_PROVIDER_ID, capability_id: memoryActions.write.capability_id };
   const view = (await client.discover(caller)).find(row => row.provider.provider_id === ref.provider_id && row.capability_id === ref.capability_id);
   assert.ok(view?.availability.available);
-  const binding = new RunMemoryBinding(undefined);
+  const binding = createRunMemoryBinding(undefined);
   t.after(() => binding.close());
   const tools = prologueActionTools({ tools: [view], client: binding.client({
     discover: async () => client.discover(caller),
@@ -129,9 +127,10 @@ test("an agent sees the real pending memory decision while the person's page kee
     },
   }) });
   const text = "Please remember that I prefer short paragraphs.";
-  const run = tools.executors[tools.pack.tools![0]!.registration.name]!;
+  const { registration, executor } = tools.tools[0]!;
+  const run = tools.executors[executor]!;
   const args = { scope: "personal", text, said: text };
-  const receipt = JSON.parse(String(await run({ callId: "memory-proposal", args, registration: tools.pack.tools![0]!.registration } as Parameters<typeof run>[0])));
+  const receipt = JSON.parse(String(await run({ callId: "memory-proposal", args, registration } as Parameters<typeof run>[0])));
   const { candidates } = await asPerson.invoke(memoryActions.candidates, { scope: "personal" });
   assert.equal(candidates.length, 1);
   const candidate = candidates[0]!;
@@ -161,10 +160,10 @@ test("memory is one system.memory provider in the shared directory: the person m
 
   const asPerson = bindActionClient(client, () => person), asAgent = bindActionClient(client, () => currentAgent);
   // An agent must bring a quote of the person's words, but the Host holds none of the person's messages for it to be checked against: what an agent writes is a suggestion, never "you said".
-  await assert.rejects(asAgent.invoke(memoryActions.write, { scope: "personal", text: "喜欢简短" }), /原话/);
+  await assert.rejects(asAgent.invoke(memoryActions.write, { scope: "personal", text: "喜欢简短" }), { code: "memory.invalid", text_key: "workbench.memory.error.original-required" });
   const suggested = await asAgent.invoke(memoryActions.write, { scope: "personal", text: "回答用要点列表", said: "回答用要点列表" });
   assert.deepEqual([suggested.outcome, suggested.memory, suggested.candidate?.text, suggested.candidate?.basis], ["candidate", null, "回答用要点列表", "inferred"]);
-  assert.match(suggested.reason, /没有保存/);
+  assert.match(suggested.reason, /original message to this task is not saved here/);
   assert.deepEqual((await asPerson.invoke(memoryActions.list, {})).items, [], "nothing was recorded as the person's words");
   // It becomes a memory when the person accepts it: the local person's personal memory, as accepted.
   const kept = await asPerson.invoke(memoryActions.accept, { candidate_id: suggested.candidate!.candidate_id, expected_version: suggested.candidate!.version });
@@ -177,7 +176,7 @@ test("memory is one system.memory provider in the shared directory: the person m
   await asPerson.invoke(memoryActions.savePrefs, { scope: "personal", prefs: { consumers: { ...personalPrefs.prefs.consumers, agent: false } } });
   const off = await asAgent.invoke(memoryActions.recall, { query: "用要点列表总结一下" });
   assert.equal(off.state, "off");
-  assert.match(off.reason ?? "", /AI 任务执行/);
+  assert.match(off.reason ?? "", /AI task execution/);
   // Permanent forgetting requires the person's own decision.
   await assert.rejects(client.invoke(currentAgent, memoryActions.remove, { memory_id: kept.memory!.memory_id, expected_version: kept.memory!.version }), { code: "actions.forbidden" });
   const fixed = { memory_id: kept.memory!.memory_id, expected_version: kept.memory!.version };
@@ -248,7 +247,7 @@ test("memory is one system.memory provider in the shared directory: the person m
   }
   const cancelled = new AbortController();
   const stopped = client.invoke({ ...person, signal: cancelled.signal }, memoryActions.erase, erasing);
-  cancelled.abort(new ActionError("actions.cancelled", "the person stopped it"));
+  cancelled.abort(new ActionError("actions.cancelled", "the person stopped it", { text_key: "" }));
   await assert.rejects(stopped, (error: { code?: string }) => { assert.equal(error.code, "actions.cancelled"); return true; });
   await unchanged("a cancelled erase");
   const erased = await asPerson.invoke(memoryActions.erase, erasing);
@@ -397,7 +396,7 @@ for (const phase of ["startup", "screen", "list", "sdk-commit"] as const) for (c
       ready: async () => { if (phase === "startup") await barrier(); } });
     t.after(async () => { release.resolve(); memory.close(); await adapter.close(); await localHost.close(); storageOwner.release(); await rm(root, { recursive: true, force: true }); });
     const controller = new AbortController(), caller: ActionCallContext = { ...person, signal: controller.signal,
-      validate_authority: reference => { if (revoked && reference.capability_id === memoryActions.write.capability_id) throw new ActionError("actions.permission_revoked", "fixture authority revoked"); } };
+      validate_authority: reference => { if (revoked && reference.capability_id === memoryActions.write.capability_id) throw new ActionError("actions.permission_revoked", "fixture authority revoked", { text_key: "" }); } };
     const pending = localHost.homeActionClient().invoke(caller, memoryActions.write, { scope: "personal", text: "记住：回答先列结论" });
     // A cancel during startup or screening is refused by the SDK as MEMORY_SCOPE_DENIED; in a later phase the abort itself surfaces.
     const rejection = assert.rejects(pending, stop === "revoke" ? { code: "actions.permission_revoked" } : phase === "startup" || phase === "screen" ? { code: "MEMORY_SCOPE_DENIED" } : { name: "AbortError" });
@@ -457,7 +456,7 @@ for (const stop of ["cancel", "revoke"] as const)
     finished = Promise.withResolvers<void>();
     const controller = new AbortController();
     const retry: ActionCallContext = { ...original, signal: controller.signal, validate_authority: reference => {
-      if (revoked && reference.capability_id === memoryActions.remove.capability_id) throw new ActionError("actions.permission_revoked", "fixture authority revoked");
+      if (revoked && reference.capability_id === memoryActions.remove.capability_id) throw new ActionError("actions.permission_revoked", "fixture authority revoked", { text_key: "" });
     } };
     const pending = client.invoke(retry, memoryActions.remove, request), rejected = assert.rejects(pending, { code: "memory.unavailable" });
     await entered.promise;
@@ -466,7 +465,7 @@ for (const stop of ["cancel", "revoke"] as const)
     assert.deepEqual({ revisions: ledger.revisions(id), uses: ledger.uses({ memory_id: id }), changes: ledger.changesOf(id) }, before);
     await client.invoke(original, memoryActions.remove, request);
     assert.deepEqual(ledger.revisions(id), []); assert.deepEqual(ledger.uses({ memory_id: id }), []);
-    assert.ok(ledger.changesOf(id).every(change => change.text === ""));
+    assert.ok(ledger.changesOf(id).every(change => change.content === undefined));
   });
 
 for (const stop of ["cancel", "revoke"] as const)
@@ -504,19 +503,19 @@ for (const stop of ["cancel", "revoke"] as const)
     t.mock.method(sdk, "withCaller", (who: Parameters<AgentMemoryCapability["withCaller"]>[0]) => observedMemory(withCaller(who), {
       afterUpdate: async () => { responses++; if (holding) { entered.resolve(); await release.promise; } },
     }));
-    const controller = new AbortController(), key = `memory-operation:${operation}:duplicate`;
+    const controller = new AbortController(), key = `${operation}:duplicate`;
     const originalCall: ActionCallContext = { ...person, memory_operation_id: operation };
     const controlled: ActionCallContext = { ...originalCall, signal: controller.signal, validate_authority: reference => {
-      if (revoked && reference.capability_id === memoryActions.write.capability_id) throw new ActionError("actions.permission_revoked", "fixture authority revoked");
+      if (revoked && reference.capability_id === memoryActions.write.capability_id) throw new ActionError("actions.permission_revoked", "fixture authority revoked", { text_key: "" });
     } };
     const request: MemoryWriteRequest = { scope: "personal", text, said: text };
     const pending = client.invoke(controlled, memoryActions.write, request), rejected = assert.rejects(pending, stop === "cancel" ? { name: "AbortError" } : { code: "actions.permission_revoked" });
     await entered.promise;
-    const snapshot = { marker: ledger.marker(LOCAL_PERSON_ACTOR_ID, key), revisions: ledger.revisions(original.memory_id), changes: ledger.changesOf(original.memory_id) };
+    const snapshot = { marker: ledger.task("operation", LOCAL_PERSON_ACTOR_ID, key), revisions: ledger.revisions(original.memory_id), changes: ledger.changesOf(original.memory_id) };
     assert.equal((snapshot.marker!.body as { phase: string }).phase, "pending");
     if (stop === "cancel") controller.abort(); else revoked = true;
     holding = false; release.resolve(); await Promise.all([rejected, finished.promise]);
-    assert.deepEqual({ marker: ledger.marker(LOCAL_PERSON_ACTOR_ID, key), revisions: ledger.revisions(original.memory_id), changes: ledger.changesOf(original.memory_id) }, snapshot);
+    assert.deepEqual({ marker: ledger.task("operation", LOCAL_PERSON_ACTOR_ID, key), revisions: ledger.revisions(original.memory_id), changes: ledger.changesOf(original.memory_id) }, snapshot);
     const applied = (await bound.list("personal", LOCAL_PERSON_ACTOR_ID)).find(item => item.memory_id === original.memory_id)!;
     assert.equal(applied.version, automatic.version + 1); assert.equal(applied.meta.source, "manual");
     assert.equal((await client.invoke(originalCall, memoryActions.write, request)).outcome, "duplicate");
@@ -524,3 +523,42 @@ for (const stop of ["cancel", "revoke"] as const)
     assert.deepEqual((await bound.list("personal", LOCAL_PERSON_ACTOR_ID)).map(item => item.memory_id), [original.memory_id]);
     assert.deepEqual(ledger.revisions(original.memory_id), snapshot.revisions);
   });
+
+test("P1-04: MemoryService.commit propagates screen() errors across text, said, and stored fields instead of failing open", async t => {
+  const root = await mkdtemp(join(tmpdir(), "molis-memory-screen-fail-")), home = join(root, "home");
+  const storageOwner = freshMemoryOwner(home);
+  const localHost = new MolisWorkLocalHost({ completeText: null });
+  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner,
+    memory: currentMemory(localHost),
+    modelConfiguration: async () => { throw new Error("no model in memory regression"); }, resolveCredential: () => { throw new Error("no credentials in memory regression"); } });
+  const agentHost = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() }); agentHost.register(adapter);
+  const memory = registerMemoryHost({ localHost, homeDirectory: home, storageOwner, agentHost, executes: () => true, ready: async () => {} });
+  t.after(async () => { memory.close(); await adapter.close(); await localHost.close(); storageOwner.release(); await rm(root, { recursive: true, force: true }); });
+
+  const sdk = adapter.memory!;
+  const original = sdk.screen!;
+  const boom = new Error("screen unavailable");
+  for (const field of ["text", "said", "stored"] as const) {
+    let calls = 0;
+    sdk.screen = async value => {
+      calls++;
+      if (field === "text" && value.includes("boom-text")) throw boom;
+      if (field === "said" && value.includes("boom-said")) throw boom;
+      if (field === "stored" && value.includes("boom-origin")) throw boom;
+      return original(value);
+    };
+    const input = field === "text"
+      ? { scope: "personal" as const, text: "boom-text" }
+      : field === "said"
+      ? { scope: "personal" as const, text: "safe text", said: "boom-said" }
+      : { scope: "personal" as const, text: "safe text", applies: { task: "boom-origin" } };
+    await assert.rejects(
+      memory.service.write(memory.caller(person), input),
+      (error: unknown) => error === boom,
+      `screen failure on ${field} must propagate`,
+    );
+    assert.ok(calls >= 1, `${field} called screen()`);
+  }
+  sdk.screen = original;
+  assert.deepEqual((await memory.service.list(memory.caller(person))).items, [], "no memory was saved after screen() failed");
+});

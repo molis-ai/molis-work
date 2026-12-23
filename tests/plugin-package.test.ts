@@ -1,7 +1,7 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync, symlinkSync, rmSync, existsSync, realpathSync } from "node:fs";
+import { mkdtempSync, readFileSync, renameSync, symlinkSync, rmSync, existsSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -51,9 +51,12 @@ test("UUID-01 the CLI packs a plugin and refuses inconsistent manifests, travers
     traversing.payload.files[0].path = "../outside";
     assert.throws(() => parsePluginPackage(traversing), (error: unknown) => (error instanceof ActionError && error.code === "plugin.package_invalid" && error.kind === "invalid"));
 
-    const outside = join(directory, "outside.txt");
-    writeFileSync(outside, "outside the package");
-    symlinkSync(outside, join(project, "client.mjs"));
+    assert.ok(verified.payload.files.some(file => file.path === "client.mjs"));
+    // Keep the generated module's bytes identical. Only its location and the link change.
+    const client = join(project, "client.mjs");
+    const outside = join(directory, "outside.mjs");
+    renameSync(client, outside);
+    symlinkSync(outside, client);
     const leaked = join(directory, "leaked.json");
     assert.equal(invoke("pack", project, leaked).status, 1);
     assert.equal(existsSync(leaked), false);

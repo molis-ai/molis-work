@@ -1,56 +1,50 @@
-import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { artifactSubjectId, type ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
-import { WORKSPACE_FILE_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
-import { materialsActions, type MaterialRef, type MaterialsReadResult } from "@molis-ai/molis-work-contracts/platform/project-materials";
-import { assertMaterialRef } from "@molis-ai/molis-work-plugin-sdk/presentation";
-import { ActionError, defineErrorCodes, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { AGENT_TEXT_MATERIAL_ID_CHARS, planTextMaterial, type AgentMaterialChecklistItem, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { knowledgeActions, type KnowledgeReadResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
-import { codingData } from "./model-data.js";
+import { materialsActions, type MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
+import { parseWorkspaceFileSubjectId, WORKSPACE_FILE_SUBJECT_KIND, WORKSPACE_FOLDER_SUBJECT_KIND, parseFilePath, workspaceFileSubjectId, workspaceFolderRevision, workspaceReadActions, type WorkspaceFileQuery, type WorkspaceFileResult } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import type { MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { createHash } from "node:crypto";
-import { codingText } from "./words.js";
-
-const codingMaterialErrors = defineErrorCodes("coding", { material_unreadable: "invalid" });
+import { assertMaterialRef } from "@molis-ai/molis-work-plugin-sdk/presentation";
+import { ActionError, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { AGENT_INLINE_PICKS_MAX, AGENT_PICK_CHANGED_POLICIES, AGENT_PICK_TEXT_CHARS, agentHostCapabilities as agent, agentPickedMaterialKey, agentPickReadsMaterials, type AgentPickedMaterial, type AgentUnreadableMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { codingData, codingRefusalText, codingText } from "./words.js";
+import type { AgentInputMaterial } from "@molis-ai/molis-work-contracts/services/agent-inputs";
+import { knowledgeActions } from "@molis-ai/molis-work-contracts/services/knowledge";
+import { isSkippedFolder } from "@molis-ai/molis-work-contracts/services/materials";
 
 /**
  * What the person brought into the next round (specs/project-knowledge PMAT-18, materials-ui-contract §2): pieces chosen in the
- * shared picker, each by its exact reference. A file of the project's folders, a quote or a snapshot is read through the platform's
- * materials service (`materials.read`); any other piece through `knowledge.read`, so its owner answers with the text as it is. A live
- * reference is read again when the round starts and the round keeps the revision it actually got; a fixed version or a quote is read
- * as that exact version.
+ * shared picker, and files, folders and definitions named with @, each by its exact reference. A round sends them as they are
+ * (`AgentStartInput.materials`) and the Host reads each one as the round starts: a `+` pick as the revision picked (C13), an `@` pick
+ * as its file is when the round starts (`changed: "read-latest"`). Before a write of its own that carries them (a queued round, a
+ * delegation, an accepted delivery) or a live supplement, Coding has the platform check them (`agent.materials.check`); it reads none itself.
  */
-export interface CodingPickedMaterial { ref: MaterialRef; title: string }
+export type CodingPickedMaterial = AgentPickedMaterial;
 export type CodingMaterial = CodingPickedMaterial;
 
-export const CODING_MATERIALS_MAX = 200;
-export const CODING_INLINE_MATERIALS_MAX = 30;
-/** One material's text: the envelope around it stays under the runtime's 20,000 for a text resource. */
-const MATERIAL_TEXT_CHARS = 12_000;
-export const codingMaterialKey = (material: CodingMaterial) =>
-  JSON.stringify([material.ref.subject.kind, material.ref.subject.id, material.ref.pin, material.ref.range ?? null]);
+/** The key the Host names a pick by in its refusal too (`AgentUnreadableMaterial.key`). */
+export const codingMaterialKey = (material: CodingMaterial) => agentPickedMaterialKey(material.ref);
 const materialKey = codingMaterialKey;
-const subjectOf = (material: CodingMaterial) => material.ref.subject;
 
-/** Only exact material references (`{ ref, title }`) are accepted. */
+/** Only exact material references (`{ ref, title }`, and what a changed file does, `changed`, when the pick says) are accepted. */
 export function materialSelection(value: unknown): CodingMaterial[] {
-  if (!Array.isArray(value) || value.length > CODING_MATERIALS_MAX) throw new ActionError("actions.input_invalid", `材料选择无效，每轮最多 ${CODING_MATERIALS_MAX} 份`);
+  if (!Array.isArray(value)) throw new ActionError("actions.input_invalid", "Invalid material selection", { text_key: "coding.error.material-invalid" });
   const picks = value.map((item): CodingMaterial => {
-    if (!item || typeof item !== "object" || typeof item.title !== "string") throw new ActionError("actions.input_invalid", "材料无效，请重新选择");
-    try { assertMaterialRef(item.ref); } catch { throw new ActionError("actions.input_invalid", "材料无效，请重新选择"); }
+    if (!item || typeof item !== "object" || typeof item.title !== "string" || (item.changed !== undefined && !AGENT_PICK_CHANGED_POLICIES.includes(item.changed))) {
+      throw new ActionError("actions.input_invalid", "Invalid material reference", { text_key: "coding.error.material-invalid" });
+    }
+    try { assertMaterialRef(item.ref); } catch { throw new ActionError("actions.input_invalid", "Invalid material reference", { text_key: "coding.error.material-invalid" }); }
     const ref: MaterialRef = item.ref;
-    return { ref, title: item.title.trim() || (ref.subject.kind === "artifact" ? codingText("coding.turn.material") : ref.subject.id) };
+    return { ref, title: item.title.trim() || (ref.subject.kind === "artifact" ? codingText("coding.turn.material") : ref.subject.id), ...(item.changed ? { changed: item.changed } : {}) };
   });
-  if (new Set(picks.map(materialKey)).size !== picks.length) throw new ActionError("actions.input_invalid", "材料选择重复");
+  if (new Set(picks.map(materialKey)).size !== picks.length) throw new ActionError("actions.input_invalid", "Duplicate material selection", { text_key: "coding.error.material-duplicate" });
   return picks;
 }
 
 /** An exact fixed version a request names (a change set's expected version). */
 export function artifactReferenceOf(value: unknown): ArtifactReference {
   const item = value as Partial<ArtifactReference> | null;
-  if (!isUuid(item?.version_uuid)) throw new ActionError("actions.input_invalid", "材料版本无效");
+  if (!isUuid(item?.version_uuid)) throw new ActionError("actions.input_invalid", "Invalid material version UUID", { text_key: "common.error.invalid" });
   return { version_uuid: item.version_uuid };
 }
 
@@ -68,235 +62,161 @@ export const artifactMaterial = (version: ArtifactReference, title: string): Cod
 
 type Control = Pick<ActionExecutionContext, "signal" | "beforeEffect" | "assert_authority_current">;
 
-export interface CodingFailedMaterial {
-  index: number;
-  key: string;
-  title: string;
-  reason: string;
-  failure_kind?: "not_found" | "forbidden" | "unavailable";
-  error_code?: string;
-  version_uuid?: string;
+/**
+ * Picks Coding carries past this request, checked by the platform as Coding reads them (`agent.materials.check`): before a write of its
+ * own that carries them for a later round (a queued round, a delegation, an accepted delivery), the first `inline` with their text as that
+ * round will read them; for a live supplement, by their head (`inline` 0), which carries the references returned. An unreadable pick, a file
+ * changed since it was picked among them (C13), is refused there with `agent.material_unreadable`. Nothing is asked for no picks.
+ */
+export async function checkPicks(context: PluginStartContext, materials: readonly CodingMaterial[], control: Control, inline = AGENT_INLINE_PICKS_MAX): Promise<AgentInputMaterial[]> {
+  if (!materials.length) return [];
+  return (await context.services!.actions!.invoke(agent.checkMaterials, { materials: [...materials], changed: "refuse", inline }, control)).materials;
 }
 
-function classifyMaterialReadError(error: unknown): { failure_kind: "not_found" | "forbidden" | "unavailable"; error_code?: string; reason: string } {
-  const rec = error && typeof error === "object" ? error as { code?: unknown; kind?: unknown; category?: unknown; message?: unknown } : null;
-  const code = typeof rec?.code === "string" ? rec.code : undefined;
-  const kind = typeof rec?.kind === "string" ? rec.kind : typeof rec?.category === "string" ? rec.category : "";
-  const reason = error instanceof Error ? error.message : String(error);
-  if (kind === "forbidden" || code === "actions.forbidden" || code === "actions.plugin_permission" || code === "knowledge.scope" || code === "knowledge.excluded") {
-    return { failure_kind: "forbidden", ...(code ? { error_code: code } : {}), reason };
+/** An `@` pick of the workspace: a file, folder or definition named as it is when the round starts, which a round in a worktree reads there itself. */
+export const workspaceMention = (material: CodingMaterial) => material.changed === "read-latest"
+  && (material.ref.subject.kind === WORKSPACE_FILE_SUBJECT_KIND || material.ref.subject.kind === WORKSPACE_FOLDER_SUBJECT_KIND);
+
+/**
+ * A round in a worktree reads what was named with @ there itself: the linked folder's copy would be stale, and a worktree is outside the
+ * materials service's folders. Those picks (`workspaceMention`) are left to the round (`own`); the rest the Host reads as ever (`read`).
+ */
+export function worktreeSplit(materials: readonly CodingMaterial[], inWorktree: boolean): { read: CodingMaterial[]; own: CodingMaterial[] } {
+  return inWorktree ? { read: materials.filter(pick => !workspaceMention(pick)), own: materials.filter(workspaceMention) } : { read: [...materials], own: [] };
+}
+
+/** What a round in a worktree is told of the picks it reads there itself: each one's path in the folder (a folder with a trailing "/"), a definition's line and name. */
+export function worktreeReads(own: readonly CodingMaterial[]): MaterialText {
+  return codingData("mentions_read_in_worktree", { items: own.map(({ ref }) => {
+    const path = parseWorkspaceFileSubjectId(ref.subject.id)?.path.join("/") ?? ref.subject.id;
+    return { path: ref.subject.kind === WORKSPACE_FOLDER_SUBJECT_KIND ? `${path}/` : path, ...(ref.range?.line ? { line: ref.range.line } : {}),
+      ...(ref.range?.anchor ? { name: ref.range.anchor } : {}) };
+  }) });
+}
+
+/** A carried pick left out of a round, and why, as the platform named it (`AgentUnreadableMaterial.failure_kind`). */
+export interface LeftOutPick { pick: CodingMaterial; failure_kind: AgentUnreadableMaterial["failure_kind"] }
+
+/**
+ * Picks an earlier round carries into this one (its @ picks, `replay.mentions`), checked as the round will read them but never required:
+ * the platform's refusal (`agent.material_unreadable`) names the ones that cannot be read now, and those are left out, so going on or
+ * redoing a round is never stopped by a file the round itself renamed, moved or deleted. Any other refusal stands.
+ */
+export async function checkCarried(context: PluginStartContext, materials: readonly CodingMaterial[], control: Control): Promise<{ kept: CodingMaterial[]; left: LeftOutPick[] }> {
+  try {
+    await checkPicks(context, materials, control, 0);
+    return { kept: [...materials], left: [] };
+  } catch (error) {
+    const record = error && typeof error === "object" ? error as { code?: unknown; details?: { failed_materials?: unknown } } : undefined;
+    const failed = record?.code === "agent.material_unreadable" && Array.isArray(record.details?.failed_materials) ? record.details.failed_materials as AgentUnreadableMaterial[] : null;
+    if (!failed?.length) throw error;
+    const why = new Map(failed.map(item => [item.index, item.failure_kind]));
+    return { kept: materials.filter((_, index) => !why.has(index)), left: materials.flatMap((pick, index) => why.has(index) ? [{ pick, failure_kind: why.get(index)! }] : []) };
   }
-  if (kind === "not_found" || code === "actions.missing" || code === "knowledge.unknown" || code?.endsWith(".not_found")) {
-    return { failure_kind: "not_found", ...(code ? { error_code: code } : {}), reason };
+}
+
+/** What a round is told of the carried picks left out of it (`checkCarried`): each one's title, its key, and why it cannot be read now. */
+export const leftOutMentions = (left: readonly LeftOutPick[]): MaterialText =>
+  codingData("mentions_left_out", { items: left.map(({ pick, failure_kind }) => ({ title: pick.title, key: codingMaterialKey(pick), failure_kind })) });
+
+/**
+ * A cited material read again when the person opens it (CUI-11): the revision the round read, with the permission Coding holds now, and
+ * as much of it as the round was given (`AGENT_PICK_TEXT_CHARS`): an answer cites no further, and the rest is said to be there. A changed
+ * original or a read refused today says why instead of showing text, so no excerpt outlives the access or the lines the answer named.
+ */
+export async function readCitedSource(context: PluginStartContext, ref: MaterialRef, revision: string, control?: Control): Promise<{ text: string; truncated: boolean } | { problem: string }> {
+  const actions = context.services?.actions;
+  if (!actions) return { problem: codingText("coding.error.material-service") };
+  try {
+    // Read again the way the Host read the pick: a file, folder, quote or snapshot through the materials service, the rest by knowledge.
+    if (agentPickReadsMaterials(ref)) {
+      const read = await actions.invoke(materialsActions.read, { ref, mode: "text" }, control);
+      if (read.state === "changed") return { problem: codingText("coding.citation.changed") };
+      if (read.text === undefined) return { problem: codingText("coding.material.status.unreadable") };
+      return { text: read.text.slice(0, AGENT_PICK_TEXT_CHARS), truncated: read.text.length > AGENT_PICK_TEXT_CHARS || Boolean(read.window?.next_cursor || read.truncated) };
+    }
+    const read = await actions.invoke(knowledgeActions.read, { subject: ref.subject, max_chars: AGENT_PICK_TEXT_CHARS, expected_revision: revision }, control);
+    return { text: read.text, truncated: read.remaining > 0 || Boolean(read.owner_truncated) };
+  } catch (error) {
+    control?.signal?.throwIfAborted();
+    return { problem: unreadableWhy(error) };
   }
-  return { failure_kind: "unavailable", ...(code ? { error_code: code } : {}), reason };
+}
+
+// A reader's refusal, sorted by its structured code and kind into what the person can do (decision 90: the readers' own codes, never words).
+const FORBIDDEN_CODES: ReadonlySet<string> = new Set(["actions.forbidden", "actions.plugin_permission", "knowledge.scope", "knowledge.excluded"]);
+const NOT_FOUND_CODES: ReadonlySet<string> = new Set(["actions.missing", "knowledge.unknown"]);
+function unreadableWhy(error: unknown): string {
+  const record = error && typeof error === "object" ? error as { code?: unknown; kind?: unknown; category?: unknown } : undefined;
+  const code = typeof record?.code === "string" ? record.code : "", kind = typeof record?.kind === "string" ? record.kind : typeof record?.category === "string" ? record.category : "";
+  if (code === "knowledge.revision_changed" || code === "actions.subject_changed") return codingText("coding.citation.changed");
+  if (kind === "forbidden" || FORBIDDEN_CODES.has(code)) return codingText("coding.material.reason.forbidden");
+  if (kind === "not_found" || NOT_FOUND_CODES.has(code) || code.endsWith(".not_found")) return codingText("coding.material.reason.deleted");
+  return codingRefusalText(error, "coding.material.status.unreadable");
+}
+
+// Merged from mentions.ts
+/**
+ * Naming files, folders and definitions with @, as in Claude Code or Cursor. The picker lists the workspace's files and folders, read
+ * through the Host's read-only workspace file action; choosing one takes its exact reference (`workspacePick`), which goes with the
+ * round as one of the person's picks, read by the platform when the round starts. Nothing is written, and nothing is read back from
+ * the words the person typed.
+ */
+
+type ReadFile = (query: WorkspaceFileQuery) => Promise<WorkspaceFileResult>;
+/** A file or folder of the linked workspace, through the Host's one read action, holding `workspace:read`. */
+export const workspaceFileReader = (
+  context: PluginStartContext,
+  control?: Pick<ActionExecutionContext, "signal" | "beforeEffect" | "assert_authority_current">,
+): ReadFile => async query => {
+  if (!context.services?.actions) throw new ActionError("actions.unredeemed", "Action service is missing", { text_key: "common.error.unavailable" });
+  control?.signal?.throwIfAborted();
+  return context.services.actions.invoke(workspaceReadActions.file, query, control);
+};
+// R8 autocomplete scan guard: stops breadth-first traversal at physical picker limits and returns `truncated: true` instead of rejecting.
+const FILE_LIMIT = 4_000, DIRECTORY_LIMIT = 400, DEPTH_LIMIT = 10;
+
+/** One entry of the workspace a picker offers: a file or a folder, by its path in the workspace (segments joined with "/"). */
+export interface WorkspaceEntry { path: string; kind: "file" | "folder" }
+
+/**
+ * Every file and folder under the workspace a picker should offer, breadth first, without dependency or build folders, shallow
+ * paths first. A folder can be named as a whole, as in Claude Code; it is an entry of its own kind, never a path with a "/" after it.
+ */
+export async function workspaceFileIndex(read: ReadFile, workspaceId: string): Promise<{ entries: WorkspaceEntry[]; truncated: boolean }> {
+  const entries: WorkspaceEntry[] = [], queue: string[][] = [[]];
+  let reads = 0, files = 0, truncated = false;
+  while (queue.length) {
+    const path = queue.shift()!;
+    if (++reads > DIRECTORY_LIMIT) { truncated = true; break; }
+    const result = await read({ workspace_id: workspaceId, path, kind: "directory" });
+    if (result.outcome !== "directory") continue;
+    if (result.truncated) truncated = true;
+    for (const entry of result.entries) {
+      if (entry.kind === "directory") { if (!isSkippedFolder(entry.name, "mentions") && entry.path.length < DEPTH_LIMIT) { queue.push([...entry.path]); entries.push({ path: entry.path.join("/"), kind: "folder" }); } }
+      else if (entry.kind === "file") { entries.push({ path: entry.path.join("/"), kind: "file" }); if (++files >= FILE_LIMIT) { truncated = true; queue.length = 0; break; } }
+    }
+  }
+  const depth = (entry: WorkspaceEntry) => entry.path.split("/").length;
+  return { entries: entries.sort((a, b) => depth(a) - depth(b) || a.path.localeCompare(b.path)), truncated };
 }
 
 /**
- * Each material's text for this round (`C12..C14`, `spec.md:342`):
- * - Every chosen material is verified before the round starts. Unreadable pieces stop the round with `coding.material_unreadable`
- *   and structured `details.failed_materials` so the person can remove the unreadable piece(s) without losing their draft or healthy picks.
- * - Up to `CODING_INLINE_MATERIALS_MAX` (30) pieces travel inline (clipped at `MATERIAL_TEXT_CHARS` with a continuation pointer);
- *   pieces `31..N` travel as one structured on-demand directory resource with pinned `read_revision`s so mid-round `knowledge.read`
- *   still enforces single-revision consistency (`C13`, `C14`).
+ * A file or folder the person chose with @, as its exact reference: a file pinned to the sha256 of its text as read now (`size:<bytes>`
+ * when the Host cannot read it as one text), a folder to the sha256 of its one-level listing (`workspaceFolderRevision`). The round
+ * reads its latest revision when it starts (`read-latest`), so the pin only says what was seen. One that is gone, not readable as text
+ * or not a folder is refused here, so the composer says so and puts nothing in.
  */
-async function resolveMaterialEntries(context: PluginStartContext, materials: readonly CodingMaterial[], inlineCount: number, control?: Control) {
-  const actions = context.services?.actions;
-  if (materials.length && !actions) {
-    throw Object.assign(codingMaterialErrors.material_unreadable("现在读不到项目资料，请稍后再试或移除材料"), {
-      details: {
-        failed_materials: materials.map((material, index): CodingFailedMaterial => ({
-          index,
-          key: materialKey(material),
-          title: material.title,
-          reason: "项目资料服务暂不可用",
-          failure_kind: "unavailable",
-        })),
-      },
-    });
+export async function workspacePick(read: ReadFile, workspaceId: string, path: readonly string[], kind: "file" | "folder"): Promise<{ ref: MaterialRef }> {
+  const segments = parseFilePath(path), id = workspaceFileSubjectId(workspaceId, segments);
+  if (kind === "folder") {
+    const listing = await read({ workspace_id: workspaceId, path: segments, kind: "directory" });
+    if (listing.outcome !== "directory") throw new ActionError("actions.subject_unavailable", "Folder is not readable", { text_key: "coding.palette.folder-unreadable" });
+    return { ref: { subject: { kind: WORKSPACE_FOLDER_SUBJECT_KIND, id }, pin: { mode: "current", read_revision: await workspaceFolderRevision(listing.entries) } } };
   }
-  const resolved: Array<{
-    material: CodingMaterial;
-    inline?: AgentTextMaterial;
-    overflow?: DirectoryEntry;
-  }> = [];
-  const failed: CodingFailedMaterial[] = [];
-  for (let index = 0; index < materials.length; index += 1) {
-    const material = materials[index]!;
-    try {
-      // Only the first 30 travel with their text (`C14`). A material after them is checked without reading its body:
-      // `materials.read` head returns the current revision, and `knowledge.read` asks only for the first 200 characters. A body is
-      // read when the model actually continues reading it through the pointer in the directory.
-      if (index < inlineCount) {
-        if (material.ref.subject.kind === WORKSPACE_FILE_SUBJECT_KIND || material.ref.pin.mode === "snapshot") {
-          const read = await actions!.invoke(materialsActions.read, { ref: material.ref, mode: "text" }, control);
-          assertMaterialUnchanged(read);
-          resolved.push({ material, inline: fromMaterials(material, read) });
-        } else {
-          const read = await actions!.invoke(knowledgeActions.read, { subject: subjectOf(material), max_chars: MATERIAL_TEXT_CHARS }, control);
-          resolved.push({ material, inline: fromKnowledge(material, read) });
-        }
-      } else if (material.ref.subject.kind === WORKSPACE_FILE_SUBJECT_KIND || material.ref.pin.mode === "snapshot") {
-        const read = await actions!.invoke(materialsActions.read, { ref: material.ref, mode: "head" }, control);
-        assertMaterialUnchanged(read);
-        resolved.push({ material, overflow: overflowFromMaterials(material, read) });
-      } else {
-        const read = await actions!.invoke(knowledgeActions.read, { subject: subjectOf(material), max_chars: 200 }, control);
-        resolved.push({ material, overflow: overflowFromKnowledge(material, read) });
-      }
-    } catch (error) {
-      control?.signal?.throwIfAborted();
-      const classified = classifyMaterialReadError(error);
-      const fixed = materialArtifact(material);
-      failed.push({
-        index,
-        key: materialKey(material),
-        title: material.title,
-        reason: classified.reason,
-        failure_kind: classified.failure_kind,
-        ...(classified.error_code ? { error_code: classified.error_code } : {}),
-        ...(fixed ? { version_uuid: fixed.version_uuid } : {}),
-      });
-    }
-  }
-  if (failed.length) {
-    const first = failed[0]!;
-    const summary = failed.length === 1
-      ? `材料「${first.title}」读不到（${first.reason}），请移除或重新选择`
-      : `材料「${first.title}」等 ${failed.length} 份读不到（${first.reason}），请移除不可读项或重新选择`;
-    throw Object.assign(codingMaterialErrors.material_unreadable(summary), { details: { failed_materials: failed } });
-  }
-  return resolved;
-}
-
-/** A live supplement carries the checked references only. It does not expand the selection in the user's message. */
-export async function resolveSupplementMaterials(context: PluginStartContext, materials: readonly CodingMaterial[], control: Control): Promise<import("@molis-ai/molis-work-contracts/services/agent-inputs").AgentInputMaterial[]> {
-  const checked = await resolveMaterialEntries(context, materials, 0, control);
-  return checked.map(({ material, overflow }) => ({
-    via: material.ref.subject.kind === WORKSPACE_FILE_SUBJECT_KIND || material.ref.pin.mode === "snapshot" ? "materials.read" : "knowledge.read",
-    ref: overflow!.material_ref!,
-    read_revision: overflow!.read_revision!,
-  }));
-}
-
-export async function resolveMaterials(context: PluginStartContext, materials: readonly CodingMaterial[], control?: Control): Promise<AgentTextMaterial[]> {
-  const resolved = await resolveMaterialEntries(context, materials, CODING_INLINE_MATERIALS_MAX, control);
-  if (materials.length <= CODING_INLINE_MATERIALS_MAX) {
-    return resolved.map(entry => entry.inline!).filter(Boolean);
-  }
-  const inlined = resolved.slice(0, CODING_INLINE_MATERIALS_MAX).map(entry => entry.inline!);
-  const rest = resolved.slice(CODING_INLINE_MATERIALS_MAX).map(entry => entry.overflow!);
-  const items = rest.map(({ title, pointer }) => ({ title, ...pointer }));
-  const overflowResource = planTextMaterial({
-    material_id: `coding-materials-overflow@${rest.length}`,
-    title: "Selected materials on demand",
-    ...codingData("selected_materials", { total: materials.length, inline: inlined.length, items }),
-    delivery: "on-demand",
-    overflow_materials: rest.map(({ pointer: _pointer, ...item }) => item),
-  });
-  return [...inlined, overflowResource];
-}
-
-type DirectoryEntry = AgentMaterialChecklistItem & { pointer: {
-  capability_id: string;
-  input: { ref: MaterialRef; mode: "text" } | { subject: KnowledgeReadResponse["subject"] | string; expected_revision: string };
-} };
-
-/** A live reference read before the round must still be the revision the person chose; a changed file stops here (`C13`). */
-function assertMaterialUnchanged(read: MaterialsReadResult): void {
-  if (read.ref.pin.mode === "current" && read.state === "changed") {
-    throw new ActionError("actions.conflict", "这份材料在本轮开始前被修改了；请在新一轮使用新版本，或移除后重新选择");
-  }
-}
-
-function overflowFromMaterials(material: CodingPickedMaterial, read: MaterialsReadResult): DirectoryEntry {
-  const fixed = materialArtifact(material);
-  return {
-    material_id: frozenMaterialId(material, read.read_revision),
-    title: read.title || material.title,
-    material_ref: readRef(material.ref, read.read_revision),
-    ...(fixed ? { source_version_uuid: fixed.version_uuid } : {}),
-    read_revision: read.read_revision,
-    delivery: "on-demand",
-    pointer: { capability_id: materialsActions.read.capability_id, input: { ref: readRef(material.ref, read.read_revision), mode: "text" } },
-  };
-}
-
-function overflowFromKnowledge(material: CodingMaterial, read: KnowledgeReadResponse): DirectoryEntry {
-  const fixed = materialArtifact(material), totalChars = read.text.length + Math.max(0, read.remaining);
-  return {
-    material_id: frozenMaterialId(material, read.revision),
-    title: read.title || material.title,
-    material_ref: readRef(material.ref, read.revision),
-    ...(fixed ? { source_version_uuid: fixed.version_uuid } : {}),
-    read_revision: read.revision,
-    delivery: "on-demand",
-    total_chars: totalChars,
-    pointer: { capability_id: knowledgeActions.read.capability_id, input: { subject: read.ref ?? read.subject, expected_revision: read.revision } },
-  };
-}
-
-/** What this round read: a live reference names the revision it got; a fixed one stays as it was. */
-const readRef = (ref: MaterialRef, revision: string): MaterialRef => ref.pin.mode === "current" ? { ...ref, pin: { mode: "current", read_revision: revision } } : ref;
-
-function fromMaterials(material: CodingPickedMaterial, read: MaterialsReadResult): AgentTextMaterial {
-  const text = read.text ?? "";
-  const clipped = Boolean(read.window?.next_cursor || read.window?.start || text.length > MATERIAL_TEXT_CHARS);
-  const slice = cutHead(text, MATERIAL_TEXT_CHARS);
-  const title = read.title || material.title;
-  const pinnedRef = readRef(material.ref, read.read_revision);
-  const body = codingData(materialsActions.read.capability_id, { ref: pinnedRef, revision: read.read_revision, text: slice,
-    ...(read.selection ? { selection: read.selection } : {}), ...(read.window ? { window: read.window } : {}), clipped,
-    ...(clipped ? { next: { ref: pinnedRef, mode: "text",
-      ...(slice.length === text.length && read.window?.next_cursor ? { cursor: read.window.next_cursor } : {}) } } : {}) });
-  return envelope(material, title, read.read_revision, body, {
-    delivery: clipped ? "clipped" : "full",
-    total_chars: text.length,
-    delivered_chars: slice.length,
-  });
-}
-
-function fromKnowledge(material: CodingMaterial, read: KnowledgeReadResponse): AgentTextMaterial {
-  const clipped = read.remaining > 0 || Boolean(read.owner_truncated);
-  const totalChars = read.text.length + Math.max(0, read.remaining);
-  const title = read.title || material.title;
-  const body = codingData(knowledgeActions.read.capability_id, { subject: read.ref ?? read.subject, revision: read.revision, text: read.text,
-    ...(clipped ? { remaining: read.remaining, owner_truncated: read.owner_truncated,
-      next: { subject: read.ref ?? read.subject, expected_revision: read.revision, offset: read.end } } : {}) });
-  return envelope(material, title, read.revision, body, {
-    delivery: clipped ? "clipped" : "full",
-    total_chars: totalChars,
-    delivered_chars: read.text.length,
-  });
-}
-
-function frozenMaterialId(material: CodingPickedMaterial | CodingMaterial, revision: string): string {
-  const subject = subjectOf(material);
-  const id = `${subject.kind}:${subject.id}@${revision}`;
-  // A range or snapshot has its own identity. Hash the complete reference when the readable ID
-  // is ambiguous or exceeds the round reader's ID limit, so distinct revisions stay distinct.
-  if (material.ref.range || material.ref.pin.mode === "snapshot" || revision.includes("@") || id.length > AGENT_TEXT_MATERIAL_ID_CHARS) {
-    return createHash("sha256").update(JSON.stringify([codingMaterialKey(material), revision])).digest("hex");
-  }
-  return id;
-}
-
-function envelope(
-  material: CodingMaterial,
-  title: string,
-  revision: string,
-  body: MaterialText,
-  meta: { delivery: "full" | "clipped"; total_chars: number; delivered_chars: number },
-): AgentTextMaterial {
-  const fixed = materialArtifact(material), subject = subjectOf(material);
-  const plain: AgentTextMaterial = {
-    material_id: frozenMaterialId(material, revision),
-    subject: { kind: subject.kind, id: subject.id },
-    title, ...body, read_revision: revision,
-    ...meta,
-    material_ref: readRef(material.ref, revision),
-  };
-  const result: AgentTextMaterial = fixed ? { ...plain, source_version_uuid: fixed.version_uuid } : plain;
-  // Same envelope and bound as the model-facing adapter.
-  return planTextMaterial(result);
+  const file = await read({ workspace_id: workspaceId, path: segments, kind: "text" });
+  const revision = file.outcome === "text" ? file.fingerprint : file.outcome === "too-large" ? `size:${file.bytes}` : null;
+  if (!revision) throw new ActionError(file.outcome === "missing" ? "actions.subject_unavailable" : "actions.subject_incompatible", "File is not readable as text",
+    { text_key: "coding.palette.unreadable" });
+  return { ref: { subject: { kind: WORKSPACE_FILE_SUBJECT_KIND, id }, pin: { mode: "current", read_revision: revision } } };
 }

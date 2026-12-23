@@ -8,7 +8,6 @@
     "discord.connection.summary": "サーバーとチャンネル。",
     "discord.connection.token-label": "Discord Bot Token",
     "discord.guide.oauth-link": "Discord OAuth2 を見る",
-    "discord.guide.oauth-note": "Discord OAuth2 はユーザー認証用です。現在の Molis Work のサーバーデータ接続は Bot Token を使っており、OAuth にはまだ対応していません。",
     "discord.guide.token-note": "Developer Portal で Bot を作成し、対象サーバーに追加してから Bot Token を貼り付けてください。",
     "discord.oauth.note": "ユーザー OAuth ではアカウント情報と参加サーバーを読み取れます。メッセージ取得には別途 Bot 権限が必要です。",
     "discord.setup.open-discord-developer-portal": "Discord Developer Portal を開く",
@@ -20,6 +19,9 @@
     "discord.channel.messages": "Discord のチャンネルのメッセージを読む",
     "discord.channel.messages.description": "Discord の履歴を読むにはボットにメッセージ履歴の閲覧権限が必要です。本文の取得には Message Content インテントも必要です。",
     "discord.message.send": "Discord にメッセージを送信",
-    "discord.message.send.help": "チャンネルにテキストを送信します。履歴の閲覧権限がある場合は message_reference.message_id で返信先を指定できます。"
+    "discord.message.send.help": "チャンネルにテキストを送信します。履歴の閲覧権限がある場合は message_reference.message_id で返信先を指定できます。",
+    "discord.does.things": "チャンネルとメッセージ",
+    "discord.does.writes": "メッセージの送信",
+    "discord.does.watches": "サーバー一覧"
   }
 }

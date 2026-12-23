@@ -63,10 +63,10 @@ for (const outcome of ["invalid-output", "unknown", "before-effect"] as const) {
     local.actionRegistry(project).registerProvider({ provider: { provider_id: "7b43c1cd-f99d-497e-880a-2bf35f5f7895", kind: "plugin", title: "Receipts" },
       definitions: [definition], handlers: [{ ...definition, async handle(context) {
         calls++;
-        if (outcome === "before-effect") throw new ActionError("actions.service_unavailable", "Not dispatched");
+        if (outcome === "before-effect") throw new ActionError("actions.service_unavailable", "Not dispatched", { text_key: "" });
         await context.beforeEffect();
         receipts.prepare("INSERT INTO receipts VALUES (?)").run("committed");
-        if (outcome === "unknown") throw new ActionError("actions.outcome_unknown", "The owner has no confirmed receipt");
+        if (outcome === "unknown") throw new ActionError("actions.outcome_unknown", "The owner has no confirmed receipt", { text_key: "common.error.outcome-unknown" });
         // A return that does not fit the declared shape after the write is still the write's result (decision 70, D-34).
         return { saved: "invalid" };
       } }] });
@@ -84,7 +84,7 @@ for (const outcome of ["invalid-output", "unknown", "before-effect"] as const) {
     const expected = { "invalid-output": "done", unknown: "unknown", "before-effect": "failed" }[outcome];
     assert.equal(first.status, expected);
     assert.equal(receipts.prepare("SELECT COUNT(*) AS count FROM receipts").get()!.count, outcome === "before-effect" ? 0 : 1);
-    if (outcome === "unknown") assert.match(chinese(first.outcome!), /结果未确认.*不会自动重试/, "kept as the platform's key, read here in Chinese");
+    if (outcome === "unknown") assert.equal(chinese(first.outcome!), pagePack("workbench", "zh").messages["common.action-card.unknown"], "kept as the platform's own words for an unconfirmed result (a plugin cannot supply a platform-only sentence), read here in Chinese");
     db.close(); db = new DatabaseSync(file); assistant = service();
     const second = await assistant.offers.runCard(placed.work_id, placed.card.card_id, { revision: first.revision });
     assert.equal(second.status, first.status);
@@ -106,7 +106,7 @@ for (const outcome of ["success", "invalid-output", "unknown"] as const) test(`A
   local.actionRegistry(project).registerProvider({ provider: { provider_id: "7b43c1cd-f99d-497e-880a-2bf35f5f7895", kind: "plugin", title: "Receipts" }, definitions: [action],
     handlers: [{ ...action, async handle(context) {
       await context.beforeEffect(); calls++;
-      if (outcome === "unknown") throw new ActionError("actions.outcome_unknown", "Outcome is not confirmed");
+      if (outcome === "unknown") throw new ActionError("actions.outcome_unknown", "Outcome is not confirmed", { text_key: "common.error.outcome-unknown" });
       return { saved: outcome === "invalid-output" ? "invalid" : true, id: "request/1", unselected: "PRIVATE-RESULT-FIXTURE" };
     } }] });
   const make = (): AssistantService => new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host,

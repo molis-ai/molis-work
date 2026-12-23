@@ -1,9 +1,9 @@
+import { releasePage } from "./fixtures/release-pages.js";
 import { promptCallData } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { parseFencedMaterials } from "./fixtures/fenced-materials.js";
 import { pluginPromptBody } from "./fixtures/prompt-body.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { pageText } from "./fixtures/page-text.js";
-import { pluginDocuments } from "./fixtures/plugin-documents.js";
 import { pagesTestPorts } from "./fixtures/pages-actions.js";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -20,7 +20,7 @@ import {
   deferredSurfaceClients, pluginMarketCards, pluginWorkbenchClientAsset, railEntries,
 } from "@molis-ai/molis-work-app-workbench";
 import {
-  PAGES_CLIENT_FACTORY_SCRIPT, pagesManifest,
+  pagesManifest,
   PAGES_STYLES,
   PAGES_TEMPLATES,
   convertedBlocks,
@@ -202,7 +202,8 @@ import {
   renderMolisWorkWorkbenchClientScript,
   type MolisWorkWebView,
 } from "./workbench-renderer-fixture.js";
-import { BUILTIN_PLUGIN_IDS, builtinMarketDirectory, runWithLocale } from "@molis-ai/molis-work-app-local-host";
+import { BUILTIN_PLUGIN_IDS, pagePluginDirectory } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { withHostPluginFacts } from "./fixtures/host-plugin-facts.js";
 
 const PROJECT = "project-pages";
@@ -505,161 +506,46 @@ test("点到正文下面的空白会落到一个空段落", () => {
 
 test("Pages 是分区插件（第 107 批起），按分区启用，不再是个人插件", () => {
   assert.equal(BUILTIN_PLUGIN_IDS.includes(builtinPluginUuid("pages")), true);
-  const rail = railEntries([builtinPluginUuid("goals"), builtinPluginUuid("pages"), "artifacts"]);
+  const rail = railEntries([builtinPluginUuid("goals"), builtinPluginUuid("pages"), "artifacts"], pagePluginDirectory());
   const entry = rail.find((item) => item.id === pagesManifest.plugin_uuid);
   assert.equal(entry?.label, "Pages");
   assert.equal(entry?.glyph, "note");
-  const market = runWithLocale("zh", () => pluginMarketCards(builtinMarketDirectory()).find((card) => card.surface === builtinPluginUuid("pages")));
+  const market = runWithLocale("zh", () => pluginMarketCards(pagePluginDirectory()).find((card) => card.surface === builtinPluginUuid("pages")));
   assert.equal(market?.id, pagesManifest.plugin_uuid);
-  assert.equal(market?.copy, "写文档，可导出 Markdown / PDF。");
+  assert.equal(market?.copy, "写文档，可导出 Word / Markdown / PDF。");
 });
 
-test("工作台 HTML 挂上 Pages 舞台和编辑器内核脚本", () => {
+test("Pages 只在打开后加载编辑器，主文档只声明入口", () => {
   // The project shows Pages because it turned it on (batch 107: a partition plugin, no longer personal).
   const owner = runWithLocale("zh", () => renderMolisWorkWeb(withHostPluginFacts({ ...emptyView(), enabled_plugins: ["goals", "pages"].map(builtinPluginUuid), plugin_directory: undefined })));
-  const html = owner + pluginDocuments(owner).join("\n");
-  assert.match(html, new RegExp(String.raw`data-work-surface-open="${builtinPluginUuid("pages")}"`));
-  assert.match(html, /data-pages="workbench"/);
-  assert.match(html, /data-pages-editor/);
-  assert.match(html, /data-pages-confirm/);
-  // The editor kernel loads with Pages' own client when its surface opens, not with every page (#150).
-  assert.doesNotMatch(html, /molis-work-pages-editor\.js/);
+  assert.ok(owner.includes(`data-work-surface-open="${builtinPluginUuid("pages")}"`));
+  assert.doesNotMatch(owner, /data-pages-editor|data-pages-confirm|molis-work-pages-editor\.js/);
   const client = deferredSurfaceClients().find(row => row.id === builtinPluginUuid("pages"));
-  assert.equal(client?.plugin_id, pagesManifest.plugin_uuid);
-  assert.equal(client.bundle, pagesManifest.plugin_uuid);
-  assert.deepEqual(client.assets, []);
-  const served = pluginWorkbenchClientAsset(builtinPluginUuid("pages"));
-  assert.ok(served?.includes("MolisWorkPagesEditor"), "Pages' client bundles its editor kernel on its own");
-  const contents = pluginDocuments(owner).join("\n");
-  const pages = contents.slice(contents.indexOf('data-pages="workbench"'), contents.indexOf("data-pages-confirm"));
-  assert.match(pages, /还没有文档/);
-  assert.match(pages, /mw-empty__mark[\s\S]*#icon-note/);
-  assert.match(html, /data-pages-title data-plain-field/);
-  assert.match(html, /class="pages-search mw-input-group"/);
-  assert.match(html, /class="mw-input"[^>]*data-pages-search/);
-  assert.doesNotMatch(html, /tree-search pages-search/);
-  assert.match(html, /data-pages-new-folder/);
-  assert.match(html, /data-pages-move-menu/);
-  assert.match(html, /data-pages-templates/);
-  assert.match(html, /data-pages-template="meeting-notes"/);
-  assert.match(html, /会议纪要/);
-  assert.match(html, /data-pages-goal/);
-  assert.match(html, /data-pages-promote/);
-  assert.match(html, /data-pages-extract/);
-  assert.match(html, /data-pages-more/);
-  assert.match(html, /data-pages-create-more/);
-  assert.match(html, /pages-template-mark/);
-  assert.doesNotMatch(html, /select[^>]*data-pages-folder/);
-  assert.match(html, /plugin-stage-list mw-stage-list mw-stage-tree" data-pages="directory"/);
-  assert.match(html, /class="mw-btn mw-btn--ghost tree-create"[^>]*data-pages-new/);
-  assert.doesNotMatch(html, /mw-btn--secondary"[^>]*data-pages-new/);
+  assert.equal(client, undefined);
+  assert.equal(pluginWorkbenchClientAsset(pagesManifest.plugin_uuid), null);
+  assert.ok(owner.includes('data-plugin-page-source=') && owner.includes("/plugins/" + pagesManifest.plugin_uuid));
+  assert.ok(releasePage(pagesManifest.plugin_uuid).client);
 });
 
-test("编辑器内核是 IIFE，不是 tsc 的 ESM", () => {
-  const source = PAGES_CLIENT_FACTORY_SCRIPT;
-  assert.match(source, /\bMolisWorkPagesEditor\b/);
-  assert.match(source, /\bmount\b/);
-  assert.match(source, /hoverHandlePlugin/);
-  assert.match(source, /Decoration\.node/);
-  assert.match(source, /is-block-hover/);
-  assert.match(source, /pages-block-ghost/);
-  assert.match(source, /nudgeSpan/);
-  assert.match(source, /Mod-Shift-ArrowUp/);
-  assert.match(source, /leaveCodeDown/);
-  assert.match(source, /insertCodeIndent/);
-  assert.match(source, /slashSession/);
-  assert.match(source, /insertSlashBelow/);
-  assert.match(source, /setRowsTone/);
-  assert.match(source, /turnSpanInto/);
-  assert.match(source, /enterHeading/);
-  assert.match(source, /splitTaskItem/);
-  assert.match(source, /revealHeading/);
-  assert.match(source, /placeFloating/);
-  assert.match(source, /leaveEmptyCodeLine/);
-  assert.match(source, /toggleTaskChecked/);
-  assert.match(source, /Mod-Alt-1/);
-  assert.match(source, /Mod-Shift-8/);
-  assert.match(source, /Mod-c/);
-  assert.match(source, /Mod-x/);
-  assert.match(source, /commitGap/);
-  assert.match(source, /findHits/);
-  assert.match(source, /replaceFindHit/);
-  assert.match(source, /replaceAllFindHits/);
-  assert.match(source, /setImageWidth/);
-  assert.match(source, /setImageCaption/);
+test("Pages 编辑器的图片、批注、分栏、查找和目录样式与双语词条", () => {
   assert.match(PAGES_STYLES, /pages-image-caption/);
-  assert.match(source, /pages-image-resize/);
   assert.match(PAGES_STYLES, /pages-image-resize/);
-  assert.match(source, /setColumnWidth/);
-  assert.match(source, /moveTableEdge/);
-  assert.match(source, /moveTableEdge\("left"\),\s*collapseEmptyColumn/, "the build minifies whitespace, so only the space between the two expressions may differ");
-  assert.match(source, /toggleHeaderRow/);
-  assert.match(source, /moveTableRow/);
-  assert.match(source, /moveTableColumn/);
-  assert.match(source, /clearInlineMarks/);
-  assert.match(source, /replaceSelectedBlock/);
-  assert.match(source, /replaceSpan/);
-  assert.match(source, /moveSelectedBlock/);
-  assert.match(source, /pasteHtml/);
-  assert.match(source, /nodesInSpan/);
-  assert.match(source, /hasAttribute\("data-pages-task"\)/);
-  assert.match(source, /nodesToMarkdown/);
-  assert.match(source, /toneFromCssColor/);
-  assert.match(source, /toneCovers/);
-  assert.match(source, /toggleInlineMark/);
-  assert.match(source, /markCovers/);
-  assert.match(source, /indentItemGroup/);
-  assert.match(source, /applyHeading/);
-  assert.match(source, /headingLevelAt/);
-  assert.match(source, /listKindAt/);
-  assert.match(source, /pages\.editor\.code["']/u);
   assert.equal(pageText("zh", "pages")("pages.editor.code"), "写代码");
   assert.equal(pageText("en", "pages")("pages.editor.code"), "Code");
   assert.match(PAGES_STYLES, /:is\(p, h1, h2, h3, code, pre\.pages-code\)\.is-empty::before/);
-  assert.match(source, /data-pages-bookmark/);
-  assert.match(source, /Mod-Alt-ArrowLeft/);
-  assert.match(source, /linkClickOpens/);
-  assert.match(source, /pages-link-preview/);
   assert.match(PAGES_STYLES, /pages-link-preview/);
-  assert.match(source, /setComment/);
-  assert.match(source, /pages-comment-preview/);
   assert.match(PAGES_STYLES, /pages-comment-preview/);
-  assert.match(source, /nudgeColumnShare/);
-  assert.match(source, /pages-column-resize/);
   assert.match(PAGES_STYLES, /pages-column-resize/);
-  assert.match(source, /pages-col-resize/);
   assert.match(PAGES_STYLES, /pages-col-resize/);
   assert.match(PAGES_STYLES, /pages-find button/);
-  assert.match(source, /Mod-f/);
-  assert.match(source, /insertHardBreak/);
   assert.match(PAGES_STYLES, /pages-find-hit/);
   assert.match(PAGES_STYLES, /pages-image/);
-  assert.match(source, /data-pages-image/);
-  assert.match(source, /insertImage/);
-  assert.match(source, /acceptedImageFile/);
-  assert.match(source, /readPagesImage/); // the pasted or dropped image reader (readClipboardImage before 4f8eff62c)
-  assert.match(source, /data-pages-columns/);
-  assert.match(source, /addColumn/);
-  assert.match(source, /moveColumnEdge/);
   assert.match(PAGES_STYLES, /pages-columns/);
   assert.match(PAGES_STYLES, /pages-column \{ position: relative; min-width: 0; padding-left: 48px/);
-  assert.match(source, /closest\("\.pages-column"\)/);
-  assert.match(source, /splitColumn/);
-  assert.match(source, /collapseEmptyColumn/);
-  assert.match(source, /pages-provisional/);
   assert.match(PAGES_STYLES, /pages-provisional/);
-  assert.match(source, /pasteUrl/);
-  assert.match(source, /setBookmarkTitle/);
   assert.match(PAGES_STYLES, /pages-bookmark-title/);
   assert.match(PAGES_STYLES, /pages-toc-jump/);
   assert.match(PAGES_STYLES, /pages-toc-jump.is-on/);
-  assert.match(source, /headingIndexAt/);
-  assert.match(source, /setToggleOpen/);
-  assert.doesNotMatch(source, /pages-block-glow/);
-  assert.doesNotMatch(source, /classList\.add\("is-block-hover"\)/);
-  assert.match(source, /NodeSelection/);
-  assert.match(source, /href="#icon-/);
-  assert.doesNotMatch(source.slice(0, 80), /^import /);
 });
 
 test("阅读面没有粗左边线和后台表单顶栏", () => {
@@ -684,13 +570,15 @@ test("工作台客户端保存不重挂内核", () => {
   assert.doesNotThrow(() => new Function(script));
   // Which market card is personal is the Host's mark on the card (W5-02 B1); the client keeps no list of its own.
   assert.doesNotMatch(script, /PERSONAL_PLUGIN_IDS/);
-  assert.match(PAGES_CLIENT_FACTORY_SCRIPT, /mw-stage-entry directory-list-row/);
-  assert.doesNotMatch(PAGES_CLIENT_FACTORY_SCRIPT, /plugin-stage-kind/);
-  assert.doesNotMatch(PAGES_CLIENT_FACTORY_SCRIPT, /dataset\.kind = "page"/);
+  const client = releasePage(pagesManifest.plugin_uuid).client!;
+  assert.match(client, /mw-stage-entry directory-list-row/);
+  assert.doesNotMatch(client, /plugin-stage-kind/);
+  assert.doesNotMatch(client, /dataset\.kind = "page"/);
   // The page asks the shared host for the routes (RAC-158): no project prefix or route list of its own.
-  assert.match(PAGES_CLIENT_FACTORY_SCRIPT, /\.pluginRoute\(/);
-  assert.doesNotMatch(PAGES_CLIENT_FACTORY_SCRIPT, /dataset\.routePrefix|withProject/);
-  assert.doesNotMatch(PAGES_CLIENT_FACTORY_SCRIPT, /window\.prompt|window\.confirm/);
+  // Built client modules may hoist repeated property names into string constants (#3548).
+  assert.match(client, /(?:\.pluginRoute\(|"pluginRoute")/);
+  assert.doesNotMatch(client, /dataset\.routePrefix|withProject/);
+  assert.doesNotMatch(client, /window\.prompt|window\.confirm/);
 });
 
 test("Pages：新建、改标题和正文、重开还在", async () => {
@@ -728,11 +616,11 @@ test("文档按项目隔离，缺项目拒绝，跨项目找不到", async () =>
     const pageB = other.create({ title: "项目乙" });
     assert.deepEqual(store.list().map((item) => item.title), ["项目甲"]);
     assert.deepEqual(other.list().map((item) => item.title), ["项目乙"]);
-    assert.throws(() => other.get(pageA.id), { code: "pages.not_found" });
+    assert.throws(() => other.get(pageA.id), { code: "pages.not_found", text_key: "pages.error.not-found" });
     // The project a caller works in is the bound one: it reads its own page and gets the other project's page as missing.
     const { actions } = pagesTestPorts(store, PROJECT);
     assert.deepEqual((await actions.invoke(pagesActions.list, {})).items.map((item) => item.title), ["项目甲"]);
-    await assert.rejects(() => actions.invoke(pagesActions.get, { id: pageB.id }), { code: "pages.not_found" });
+    await assert.rejects(() => actions.invoke(pagesActions.get, { id: pageB.id }), { code: "pages.not_found", text_key: "pages.error.not-found" });
     store.close();
     other.close();
   });
@@ -752,13 +640,13 @@ test("文件夹删了之后文档回到未分类，收藏和模板会落库", as
     });
     assert.equal(created.folder_id, folder.id);
     assert.equal(created.starred, true);
-    assert.equal(created.title, "会议纪要");
+    assert.equal(created.title, "Meeting notes");
     assert.equal((created.body.content?.[0] as { type?: string } | undefined)?.type, "toc");
     store.deleteFolder(folder.id);
     const after = store.get(created.id);
     assert.equal(after.folder_id, "");
     assert.equal(after.starred, true);
-    assert.throws(() => store.create({ template_id: "no-such" }), { code: "pages.invalid" });
+    assert.throws(() => store.create({ template_id: "no-such" }), { code: "pages.invalid", text_key: "pages.error.template-not-found" });
     const templateIds = [
       "meeting-notes", "weekly-report", "project-plan", "prd", "sprint-retro",
       "user-interview", "okr", "postmortem", "tech-design", "competitor",
@@ -3144,9 +3032,7 @@ test("本机图片只收 png jpeg gif webp，过大的文件不读", () => {
   assert.equal(acceptedImageFile({ type: "image/svg+xml", size: 32 }), false);
   assert.equal(acceptedImageFile({ type: "image/png", size: 0 }), false);
   assert.equal(acceptedImageFile({ type: "", size: 32 }), false);
-  const prefix = "data:image/png;base64,".length;
-  const groups = Math.floor((1_500_000 - prefix) / 4);
-  const maxBytes = groups * 3;
+  const maxBytes = 32 * 1024 * 1024;
   assert.equal(acceptedImageFile({ type: "image/png", size: maxBytes }), true);
   assert.equal(acceptedImageFile({ type: "image/png", size: maxBytes + 1 }), false);
 });
@@ -3155,7 +3041,7 @@ test("剪贴板图片能嵌进文档，脚本和超大图不会", () => {
   const png = "data:image/png;base64,iVBORw0KGgo=";
   assert.equal(safePagesImageSrc(png), png);
   assert.equal(safePagesImageSrc("data:image/svg+xml;base64,PHN2Zw=="), "");
-  assert.equal(safePagesImageSrc(`data:image/png;base64,${"a".repeat(1_500_000)}`), "");
+  assert.equal(safePagesImageSrc(`data:image/png;base64,${"a".repeat(45_000_000)}`), "");
   assert.equal(safePagesImageSrc("javascript:alert(1)"), "");
 
   const empty = EditorState.create({
@@ -3165,7 +3051,7 @@ test("剪贴板图片能嵌进文档，脚本和超大图不会", () => {
   const placed = empty.apply(insertImage(empty, png)!);
   assert.equal(placed.doc.child(0).type.name, "image");
   assert.equal(placed.doc.child(0).attrs.src, png);
-  assert.equal(placed.doc.child(0).attrs.alt, "图片");
+  assert.equal(placed.doc.child(0).attrs.alt, "Image");
   assert.ok(placed.selection instanceof NodeSelection);
 
   const prose = pagesSchema.node("doc", null, [
@@ -3201,7 +3087,7 @@ test("剪贴板图片能嵌进文档，脚本和超大图不会", () => {
   const gapped = EditorState.create({ schema: pagesSchema, doc: pair });
   const fromGap = gapped.apply(commitGap(gapped, 0, png)!);
   assert.equal(fromGap.doc.child(1).type.name, "image");
-  assert.equal(fromGap.doc.child(1).attrs.alt, "图片");
+  assert.equal(fromGap.doc.child(1).attrs.alt, "Image");
   assert.equal(fromGap.doc.child(2).textContent, "丙");
 
   assert.equal(insertImage(empty, "javascript:alert(1)"), null);
@@ -3209,6 +3095,23 @@ test("剪贴板图片能嵌进文档，脚本和超大图不会", () => {
   const dom = pagesSchema.nodes.image.spec.toDOM?.(dirty) as [string, Record<string, string>];
   assert.equal(dom[0], "div");
   assert.equal(dom[1].src, undefined);
+});
+
+test("粘贴一段图文，图片和文字都留下，次序不变", () => {
+  const empty = EditorState.create({ schema: pagesSchema, doc: pagesSchema.node("doc", null, [pagesSchema.node("paragraph")]) });
+  const src = "https://cdn.example/plan.png", img = { tag: "img", src, children: [] };
+  const kinds = (nodes: Parameters<typeof pasteHtml>[1]) => {
+    const doc = empty.apply(pasteHtml(empty, nodes)!).doc, found: string[] = [];
+    doc.check();
+    doc.descendants(node => { if (node.type.name === "image") found.push(String(node.attrs.src)); else if (node.isText) found.push(node.text!); });
+    return found;
+  };
+  assert.deepEqual(kinds([{ tag: "p", children: ["前"] }, img, { tag: "p", children: ["后"] }]), ["前", src, "后"]);
+  assert.deepEqual(kinds([{ tag: "p", children: ["前", { tag: "a", href: "https://molis.ai", children: [img] }, "后"] }]), ["前", src, "后"]);
+  assert.deepEqual(kinds([{ tag: "ul", children: [{ tag: "li", children: ["条目", img] }] }]), ["条目", src]);
+  assert.deepEqual(kinds([{ tag: "table", children: [{ tag: "tr", children: [{ tag: "td", children: [{ tag: "p", children: ["格一"] }, { tag: "p", children: ["格二"] }, img] }] }] }]), ["格一", "格二"], "a table cell holds text only");
+  assert.deepEqual(kinds([{ tag: "p", children: ["\n ", { tag: "b", children: ["a"] }, " ", { tag: "i", children: ["b"] }, " ", img, "\n"] }]), ["a", " ", "b", src], "the words of one line keep the space between them");
+  assert.deepEqual(kinds([{ tag: "p", children: ["前", { tag: "img", children: [] }, "后"] }]), kinds([{ tag: "p", children: ["前", "后"] }]), "an emoji or a picture nothing can show does not break its line");
 });
 
 test("图片宽度只收像素，拉到整行就恢复满宽", () => {
@@ -4368,7 +4271,7 @@ test("F-pm3-15: heading level is clamped safely in toDOM/to-markdown and malform
     assert.match(markdown, /^#{1,3} Heading$/u);
     assert.throws(
       () => parsePagesBody({ type: "doc", content: [{ type: "heading", attrs: { level }, content: [{ type: "text", text: "Heading" }] }] }),
-      { code: "pages.invalid" },
+      { code: "pages.invalid", text_key: "pages.error.heading-level" },
     );
   }
   assert.doesNotThrow(() => parsePagesBody({ type: "doc", content: [{ type: "heading", attrs: { level: 3 }, content: [{ type: "text", text: "Ok" }] }] }));
@@ -5144,10 +5047,10 @@ test("动作能从模板新建、改收藏，搜和文件夹入口挂在工作�
     const first = await actions.invoke(pagesActions.templates, { page_size: 4 });
     assert.ok(first.next_cursor);
     const remaining = await actions.invoke(pagesActions.templates, { cursor: first.next_cursor });
-    assert.deepEqual([...first.items, ...remaining.items].map(template => template.id), PAGES_TEMPLATES.map(template => template.id).sort());
+    assert.deepEqual([...first.items, ...remaining.items].map(template => template.id), PAGES_TEMPLATES.map(template => template.id));
     assert.equal(remaining.next_cursor, null);
     const { document } = await actions.invoke(pagesActions.create, { template_id: "weekly-report" });
-    assert.equal(document.title, "周报");
+    assert.equal(document.title, "Weekly report");
     const { document: starred } = await actions.invoke(pagesActions.update, { id: document.id, starred: true });
     assert.equal(starred.starred, true);
     const { folder } = await actions.invoke(pagesActions.createFolder, { title: "产品" });
@@ -5205,7 +5108,7 @@ test("写作助手只依据原文：提示词约束事实与长度；BP pages �
   const original = "材料仅为一段会议纪要，记录了几项分工与时限，涉及方案修订、预算、评审会和市场部文案方向。";
   let prompt = "";
   const longerText = original + "另外，预算须在本周五前提交。";
-  const longer = await runPagesAi({ command: "rewrite", style: "concise", text: original }, async given => { prompt = JSON.stringify(given); return longerText; });
+  const longer = await runPagesAi({ command: "rewrite", style: "concise", text: original }, async given => { prompt = JSON.stringify(given); return { text: longerText }; });
   assert.deepEqual(longer, { text: longerText, command: "rewrite", style: "concise", not_shorter: true }, "the paid result comes back, marked, for the person to decide");
   const call = JSON.parse(prompt);
   assert.equal(call.prompt_id, "pages.writing-assistant");
@@ -5217,16 +5120,16 @@ test("写作助手只依据原文：提示词约束事实与长度；BP pages �
   assert.match(told, /Do not add facts, people, dates, times, numbers, requirements or conclusions not present/);
   // How each command works is the writing method the instruction follows (127-3).
   assert.match(readFileSync(new URL("../plugins/native/pages/methods/pages-writing.md", import.meta.url), "utf8"), /concise, the result must actually be shorter/);
-  const shorter = await runPagesAi({ command: "rewrite", style: "concise", text: original }, async () => "会议纪要记录了方案修订、预算、评审会和文案方向的分工与时限。");
+  const shorter = await runPagesAi({ command: "rewrite", style: "concise", text: original }, async () => ({ text: "会议纪要记录了方案修订、预算、评审会和文案方向的分工与时限。" }));
   assert.equal(shorter.text, "会议纪要记录了方案修订、预算、评审会和文案方向的分工与时限。");
   assert.equal(shorter.not_shorter, undefined, "a shorter one carries no mark");
   // Other commands are not held to the length: an expansion may be longer.
-  const expanded = await runPagesAi({ command: "expand", text: "评审会定在下周三。" }, async () => "评审会定在下周三下午，届时（待补充）需要到场。");
+  const expanded = await runPagesAi({ command: "expand", text: "评审会定在下周三。" }, async () => ({ text: "评审会定在下周三下午，届时（待补充）需要到场。" }));
   assert.match(expanded.text, /（待补充）/);
 });
 
 test("BSH-01 AI 缺模型拒绝，配置模型返回候选，Promote 经统一动作发出 Artifact", async t => {
-  await assert.rejects(runPagesAi({ command: "summarize", text: "第一句。第二句。" }), { code: "actions.connection_required" });
+  await assert.rejects(runPagesAi({ command: "summarize", text: "第一句。第二句。" }), { code: "actions.model_required", text_key: "common.error.model-required", recovery: "open_model_settings" });
   const runtime = await openTestHome(t, { host: { completeText: async () => "先写目标，再写范围。" } });
   const project = await runtime.createProject("Pages fixed revisions", [builtinPluginUuid("pages")]), caller = await runtime.host.localPersonContext(project.reference);
   const actions = bindActionClient(runtime.host.actionClient(project.reference), () => caller);
@@ -5240,15 +5143,15 @@ test("BSH-01 AI 缺模型拒绝，配置模型返回候选，Promote 经统一�
   });
   const { document: linked } = await actions.invoke(pagesActions.update, { id: created.id, goal_id: "GOAL-SHIP" });
   assert.equal(linked.goal_id, "GOAL-SHIP");
-  const { document, artifact } = await actions.invoke(pagesActions.promote, { id: created.id, goal_id: "GOAL-SHIP" });
-  assert.deepEqual(document, { ...linked, fixed_ordinal: 1 });
+  const { artifact } = await actions.invoke(pagesActions.artifactPin, { subject_id: created.id });
+  assert.deepEqual((await actions.invoke(pagesActions.get, { id: created.id })).document, { ...linked, fixed_ordinal: 1 });
   const saved = await runtime.host.withProject(project.reference, ({ artifacts }) =>
     artifacts.query.getArtifactVersion(project.project_id, artifact));
   assert.deepEqual(saved?.origin, { kind: "pinned", subject: { kind: PAGES_SUBJECT_KIND, id: created.id }, revision: String(linked.version) });
   assert.deepEqual([saved?.version, saved?.content_ref, saved?.payload], [1, artifact.version_uuid, null]);
   assert.equal((await actions.invoke(pagesActions.get, { id: created.id })).document.goal_id, "GOAL-SHIP");
-  const again = await actions.invoke(pagesActions.promote, { id: created.id });
-  assert.deepEqual([again.artifact, again.document.fixed_ordinal, again.recovered], [artifact, 1, true]);
+  const again = await actions.invoke(pagesActions.artifactPin, { subject_id: created.id });
+  assert.deepEqual([again.artifact, again.ordinal, again.recovered], [artifact, 1, true]);
   const extractBody = await actions.invoke(pagesActions.extract, { id: created.id });
   assert.equal(extractBody.cards, 1);
   assert.equal(extractBody.created.length, 1);
@@ -5263,9 +5166,7 @@ test("BSH-01 AI 缺模型拒绝，配置模型返回候选，Promote 经统一�
     const store = openPagesStore(home, PROJECT);
     const page = store.create({ title: "只挂" });
     const { actions } = pagesTestPorts(store, PROJECT);
-    await assert.rejects(actions.invoke(pagesActions.promote, { id: page.id, goal_id: "GOAL-ONLY" }), { code: "pages.unavailable" });
-
-    assert.notEqual(store.get(page.id).goal_id, "GOAL-ONLY");
+    await assert.rejects(actions.invoke(pagesActions.artifactPin, { subject_id: page.id }), { code: "pages.unavailable", text_key: "pages.error.publish-unavailable" });
     store.close();
   });
 });

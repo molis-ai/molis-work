@@ -1,7 +1,6 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderDiff } from "@molis-ai/molis-work-plugin-sdk/diff-view";
-import { compareRunChangeSet } from "./comparison.js";
-import { DIFF_LABELS } from "./ui.js";
+import { compareRunChangeSet, DIFF_LABELS } from "./comparison.js";
 
 export interface DiffBoardSpecimen {
   readonly id: string;

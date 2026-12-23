@@ -6,6 +6,7 @@ import dns from "node:dns/promises";
 import { EventEmitter } from "node:events";
 import { Readable } from "node:stream";
 import { syncBuiltinESMExports } from "node:module";
+import { SYSTEM_PROXY_ENV_NAMES } from "@molis-ai/molis-work-host-base/pinned-http";
 
 type FakeRequest = EventEmitter & { end(body: Uint8Array): void; destroy(): void };
 /** The scripted request has the two members the transport uses; this narrows it to the type `https.request` returns. */
@@ -13,8 +14,13 @@ function isClientRequest(value: FakeRequest): value is FakeRequest & http.Client
   return typeof value.end === "function" && typeof value.destroy === "function";
 }
 
-/** The proxy variables `resolveModelHostname` consults (`hasProxy` in node-model-dns.ts). */
-const PROXY_VARIABLES = ["https_proxy", "HTTPS_PROXY", "all_proxy", "ALL_PROXY", "no_proxy", "NO_PROXY"] as const;
+/** Keep the real machine's proxy settings, its bypass list included, out of this test; `proxy` is the only one it sees. Restored afterwards. */
+export function isolateProxyEnvironment(t: test.TestContext, proxy?: string): void {
+  const previous = SYSTEM_PROXY_ENV_NAMES.filter(name => /_proxy$/iu.test(name)).map(name => [name, process.env[name]] as const);
+  for (const [name] of previous) delete process.env[name];
+  if (proxy) process.env.HTTPS_PROXY = proxy;
+  t.after(() => { for (const [name, value] of previous) { if (value === undefined) delete process.env[name]; else process.env[name] = value; } });
+}
 
 /** Script only DNS and the TLS socket; the real Host transport, AnySearch protocol and public link reader run. AnySearch finds one result,
  *  `https://research.example/interviews`, whose page the reader fetches (`seen.calls` records it as `page`).
@@ -27,10 +33,7 @@ export function scriptAnysearchNetwork(t: test.TestContext, input: { system: str
   let markSent!: () => void;
   const seen = { connections: 0, calls: [] as string[], arguments: [] as unknown[], recordQueries: 0, systemLookups: 0, destroyed: 0, sent: new Promise<void>(resolve => { markSent = resolve; }),
     answer: (_status?: number): void => { throw new Error("no held request to answer"); } };
-  // Keep the real machine’s proxy settings out of the scripted transport, including its bypass list.
-  const previous = Object.fromEntries(PROXY_VARIABLES.map(name => [name, process.env[name]]));
-  for (const name of PROXY_VARIABLES) delete process.env[name];
-  if (input.proxy) process.env.HTTPS_PROXY = "http://explicit-test-proxy.invalid";
+  isolateProxyEnvironment(t, input.proxy ? "http://explicit-test-proxy.invalid" : undefined);
   t.mock.method(dns, "lookup", async (host: string) => {
     if (host === RESEARCH_HOST) return [{ address: RESEARCH_ADDRESS, family: 4 }];
     if (host === INTRANET_HOST) return [{ address: INTRANET_ADDRESS, family: 4 }];
@@ -78,10 +81,7 @@ export function scriptAnysearchNetwork(t: test.TestContext, input: { system: str
     return request;
   });
   syncBuiltinESMExports();
-  t.after(() => {
-    t.mock.restoreAll(); syncBuiltinESMExports();
-    for (const [name, value] of Object.entries(previous)) { if (value === undefined) delete process.env[name]; else process.env[name] = value; }
-  });
+  t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
   return seen;
 }
 

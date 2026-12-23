@@ -3,17 +3,18 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { pluginSurfaceClients } from "@molis-ai/molis-work-app-workbench";
+import { releasePage } from "./fixtures/release-pages.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
-import { walkLayers } from "./fixtures/layer-walk.js";
+import { EDITOR_POPOVER, walkLayers } from "./fixtures/layer-walk.js";
 import { OVERLAY_BEFORE, OVERLAY_OPEN } from "./fixtures/overlay-audit.js";
 import { TITLES, seedLongChinese, writeLongChinese } from "./fixtures/chinese-walk.js";
 
 // specs/visual-ui-experience §adaptive-focus (VUX-29), the part that is about dialogs. Every dialog the project page and the
 // plugins open is reached the way a person reaches it (tests/fixtures/layer-walk: a create, rename or delete button, a menu's
 // item, a row's context menu) and read while it is open:
-//  - it is modal, so Tab and Shift+Tab go round inside it (the page behind it takes no focus);
+//  - a modal keeps Tab and Shift+Tab inside it (the page behind it takes no focus);
+//  - a non-modal editor popover takes focus and gives it back on Escape, checked separately from the modal count;
 //  - what is typed in it and sent twice at once goes out once;
 //  - when the Host refuses, it stays open with what was typed and says why next to its buttons.
 // Chrome holds every request that changes something and answers it with an error (Fetch.fulfillRequest), so the walk changes
@@ -96,14 +97,18 @@ async function setUp(t: TestContext) {
     void command("Page.handleJavaScriptDialog", { accept: event.type === "beforeunload" }, session).catch(() => undefined);
   }));
   // Each plugin runs in its own isolated frame: its dialogs are read and pressed there (the walk reads the shell and the frame).
-  const views: Record<string, View> = Object.fromEntries(await Promise.all(DETAILS.map(builtinPluginUuid).filter((id) => pluginSurfaceClients().some((client) => client.id === id))
-    .map(async (id) => [id, await pluginFrameBrowser(t, browser, id)])));
+  const views = new Map(await Promise.all(DETAILS.map(async name => {
+    const id = builtinPluginUuid(name);
+    assert.ok(releasePage(id).client, name + " ships the page whose dialogs the walk audits");
+    return [id, await pluginFrameBrowser(t, browser, id)] as const;
+  })));
   const viewFor = (path: string) => {
     const id = new URL(path, origin).searchParams.get("openPlugin");
-    return id ? views[id] : undefined;
+    return id ? views.get(id) : undefined;
   };
   const content = async (path: string) => {
     const child = viewFor(path); if (!child) return null;
+    await child.clientReady();
     await child.waitFor("document.querySelector('[data-work-surface]')"); return child;
   };
   await browser.setViewport(1280, 900);
@@ -111,14 +116,18 @@ async function setUp(t: TestContext) {
   await navigate(() => command("Page.navigate", { url: `${origin}/locale?lang=zh&next=%2F` }, sessionId));
   await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/` }, sessionId));
   await waitFor("document.readyState === 'complete' && typeof globalThis.molisWorkControlHeaders === 'function'", 20_000);
-  const opened = await writeLongChinese(evaluate, projectId!);
+  // A title alone is an empty workflow. Give one two steps, so the page draws what a person builds.
+  const opened = await writeLongChinese(evaluate, projectId!, { runnableWorkflow: true });
+  const pages = builtinPluginUuid("pages");
+  const { folder } = await browser.web.post<{ folder: { id: string } }>(`/projects/${projectId}/api/plugins/${pages}/pages/folders`, { title: "目录交互验证" });
   const screens: [string, string][] = [["project", `/projects/${projectId}/`],
     ...DETAILS.map((name): [string, string] => [name, `/projects/${projectId}/?openPlugin=${builtinPluginUuid(name)}`]),
     ["project-settings", `/projects/${projectId}/?openPlugin=project-settings`],
     ...DETAILS.filter((id) => opened[id]).map((id): [string, string] => [`${id} detail`, `/projects/${projectId}/?openPlugin=${builtinPluginUuid(id)}&openItem=${encodeURIComponent(opened[id]!)}`]),
     ["project settings", `/projects/${projectId}/settings`]];
-  // What the walk cannot press: a deck or a form is opened by its row before the dialogs it has can be asked for.
+  // Folder actions appear on the row. A deck or a form opens its own dialogs after its row is pressed.
   const direct: Array<[where: string, path: string, steps: string[]]> = [
+    ["pages 「重命名文件夹」", `/projects/${projectId}/?openPlugin=${pages}`, [`[data-pages-folder-rename="${folder.id}"]`]],
     ["ppt deck 「从文字生成大纲」", `/projects/${projectId}/?openPlugin=${builtinPluginUuid("ppt")}`, ["[data-ppt-id]", "[data-ppt-outline-open]"]],
     ["ppt deck 「删除」", `/projects/${projectId}/?openPlugin=${builtinPluginUuid("ppt")}`, ["[data-ppt-id]", "details:has([data-ppt-delete]) > summary", "[data-ppt-delete]"]],
     ["form 「删除」", `/projects/${projectId}/?openPlugin=${builtinPluginUuid("form")}`, ["[data-form-id]", "details:has([data-form-delete]) > summary", "[data-form-delete]"]],
@@ -127,21 +136,32 @@ async function setUp(t: TestContext) {
 }
 
 /** Opens a dialog by pressing the selectors in turn (each once it is shown), as a person would, and reads it while it is open. */
-async function readDirect({ command, sessionId, navigate, origin }: Browser, view: View, [where, path, steps]: [string, string, string[]], read: Read) {
+async function readDirect({ command, sessionId, navigate, origin, waitFor: shellWaitFor }: Browser, view: View | undefined, [where, path, steps]: [string, string, string[]], read: Read) {
+  assert.ok(view, where + ": the plugin frame is part of the walk");
   const { evaluate, waitFor } = view;
   await navigate(() => command("Page.navigate", { url: origin + path }, sessionId));
   await command("Page.bringToFront", {}, sessionId);
+  await view.clientReady();
   await waitFor("document.readyState === 'complete' && !!document.querySelector('[data-work-surface]')", 20_000);
-  await pause(1500);
   for (const [index, selector] of steps.entries()) {
     if (index === steps.length - 1) await evaluate(OVERLAY_BEFORE);
-    // An open record takes the whole plugin page (36A-3): a row of its list is reached by going back first.
-    await evaluate(`(() => { const element = document.querySelector(${JSON.stringify(selector)}), stage = element?.closest('[data-expanded="true"]'); if (stage && !element.getClientRects().length && !element.closest('.plugin-stage-workspace')) [...stage.querySelectorAll('.plugin-stage-back')].find(key => key.getClientRects().length)?.click(); })()`);
-    await waitFor(`document.querySelector(${JSON.stringify(selector)})?.checkVisibility() === true`, 15_000);
+    // The frame can restore a full-page record before it has populated the list. Wait for either route to the first row.
+    const visible = `document.querySelector(${JSON.stringify(selector)})?.checkVisibility() === true`;
+    if (index === 0) {
+      const back = '[data-expanded="true"] .plugin-stage-back';
+      await waitFor(`${visible} || document.querySelector(${JSON.stringify(back)})?.checkVisibility() === true`, 15_000);
+      if (!await evaluate(visible)) await view.click(back);
+    }
+    await waitFor(visible, 15_000);
     const point = await view.point(selector).catch(() => null);
     assert.ok(point, `${where}: ${selector} can be pressed`);
+    await command("Input.dispatchMouseEvent", { type: "mouseMoved", ...point }, sessionId);
     for (const type of ["mousePressed", "mouseReleased"] as const) await command("Input.dispatchMouseEvent", { type, ...point, button: "left", clickCount: 1 }, sessionId);
-    await pause(index === steps.length - 1 ? 700 : 1200);
+    if (index === steps.length - 1) {
+      await waitFor("!!document.querySelector('dialog[open]:modal')", 15_000);
+      // childModal relays modal open after two microtasks over MessagePort; wait for the shell cover (applied after inert).
+      await shellWaitFor("!!document.querySelector('.mw-modal-cover')", 5_000);
+    }
   }
   assert.ok(await evaluate(OVERLAY_OPEN), `${where}: the dialog opened`);
   await read(where, evaluate, view.point);
@@ -199,7 +219,7 @@ interface Submitted { lines: string[]; twice: string[]; lost: string[]; submitte
  * Chrome answers every request that changes something with an error, so nothing the walk presses (a delete button in a dialog it
  * opens again, say) changes anything. Between `hold()` and `refuse()` the requests are kept instead, to be counted first.
  */
-async function refusingChanges({ command, sessionId, on, origin }: Browser) {
+async function refusingChanges({ command, sessionId, on, origin, projectId }: Browser) {
   type Held = { requestId: string; line: string };
   const held: Held[] = [];
   let holding = false;
@@ -209,9 +229,11 @@ async function refusingChanges({ command, sessionId, on, origin }: Browser) {
     if (session !== sessionId) return;
     const request = event.request as { method: string; url: string };
     // Reads, and the page's own lifecycle (an isolated plugin page registers and leaves; the page subscribes to Home events),
-    // go through: they change nothing a dialog asks for.
-    if (/^(GET|HEAD|OPTIONS)$/.test(request.method) || /\/api\/(host\/plugin-pages|home\/events)(\/|$)/.test(new URL(request.url).pathname)) { void command("Fetch.continueRequest", { requestId: event.requestId }, sessionId).catch(() => undefined); return; }
-    if (holding) held.push({ requestId: String(event.requestId), line: `${request.method} ${new URL(request.url).pathname}` });
+    // go through. Stage reads also verify page authority before and after the read, even though the check uses POST.
+    const path = new URL(request.url).pathname;
+    const check = request.method === "POST" && path === `/projects/${projectId}/api/host/plugin-page-check`;
+    if (check || /^(GET|HEAD|OPTIONS)$/.test(request.method) || /\/api\/(host\/plugin-pages|home\/events)(\/|$)/.test(path)) { void command("Fetch.continueRequest", { requestId: event.requestId }, sessionId).catch(() => undefined); return; }
+    if (holding) held.push({ requestId: String(event.requestId), line: `${request.method} ${path}` });
     else void answer(String(event.requestId));
   });
   await command("Fetch.enable", { patterns: [{ urlPattern: `${origin}/*`, requestStage: "Request" }] }, sessionId);
@@ -272,7 +294,10 @@ async function submitAudit(browser: Browser) {
         for (const line of sent) counts.set(line, (counts.get(line) ?? 0) + 1);
         for (const [line, count] of counts) if (count > 1) result.twice.push(`${where} (${how}): 「${form.primary}」 sent ${line} ${count} times`);
         await requests.refuse();
-        await pause(700);
+        await browser.waitFor(
+          "(() => { const el = document.querySelector('[data-ov-layer]'); return !el || !el.open || !el.querySelector('[data-loading], [aria-busy=true]'); })()",
+          5_000,
+        ).catch(() => undefined);
         const after = await inspect<{ open: boolean; values: string[]; said: string[]; busy: boolean; samePage: boolean }>(AFTER);
         result.lines.push(`${where} (${how}): 「${form.primary}」 → ${sent.length ? sent.join(", ") : "nothing sent"}; open ${after.open}; said ${JSON.stringify(after.said)}`);
         // Enter in a field sends what is in it: it does not take the dialog away (a Cancel button that comes first would).
@@ -325,9 +350,13 @@ const SYNTHETIC = (how: "good" | "twice" | "closes" | "silent" | "cancelFirst", 
     } catch (caught) { ${how === "closes" || how === "silent" ? "" : "error.textContent = String(caught.message); error.hidden = false;"} }
     finally { pending = false; save.removeAttribute('data-loading'); }
   });
+  // Give each sample its own opener. In the deliberately broken close-on-click
+  // sample the second click can focus a Home row. If the next dialog restores
+  // that focus, its second Enter opens the row and is counted as a submission.
+  document.getElementById('vux-behind').focus({ preventScroll: true });
   ${modal ? "dialog.showModal();" : "dialog.show();"} dialog.dataset.ovLayer = ''; return true; })()`;
 
-test("VUX-29: Tab and Shift+Tab go round inside every modal dialog of the project page and the plugins", { timeout: 3_600_000 }, async (t) => {
+test("VUX-29: Tab and Shift+Tab go round inside every modal dialog of the project page and the plugins", { timeout: 600_000 }, async (t) => {
   const set = await setUp(t); if (!set) return;
   const { browser, viewFor, screens, direct, names } = set;
   const seen = { dialogs: [] as string[], presses: 0 };
@@ -335,8 +364,18 @@ test("VUX-29: Tab and Shift+Tab go round inside every modal dialog of the projec
   const requests = await refusingChanges(browser);
   const read = focusLoop(browser, seen, leaks);
   try {
-    await walkLayers(browser, screens, names, new Set(), read, (line) => t.diagnostic(line), MORE_VERBS);
-    for (const one of direct) await readDirect(browser, viewFor(one[1])!, one, read);
+    await walkLayers(browser, screens, names, new Set(), async (where, inspect, point) => {
+      if (await inspect(`document.querySelector('${EDITOR_POPOVER}') !== null`)) {
+        assert.ok(await inspect(`document.querySelector('${EDITOR_POPOVER}').contains(document.activeElement)`), where + ": focus entered the editor");
+        return;
+      }
+      await read(where, inspect, point);
+    }, (line) => t.diagnostic(line), MORE_VERBS);
+    for (const one of direct) await readDirect(browser, viewFor(one[1]), one, read);
+    // Audit keyboard traversal through the import picker without choosing a file or starting an import.
+    const pages = `/projects/${browser.projectId}/?openPlugin=${builtinPluginUuid("pages")}`;
+    await readDirect(browser, viewFor(pages), ["pages 「导入」", pages, ["[data-pages-import].pages-import-trigger"]], read);
+    assert.ok(seen.dialogs.some(line => line.startsWith("pages 「导入」")), "the import dialog received keyboard focus");
   } finally { await requests.stop(); }
   t.diagnostic(`dialogs: ${seen.dialogs.length}; Tab presses: ${seen.presses}`);
   for (const line of seen.dialogs) t.diagnostic(line);
@@ -373,7 +412,7 @@ test("VUX-29: a dialog's submit sent twice goes out once, and a refused submit k
   const audit = await submitAudit(browser);
   try {
     await walkLayers(browser, screens, names, new Set(), audit.read, (line) => t.diagnostic(line), MORE_VERBS);
-    for (const one of direct) await readDirect(browser, viewFor(one[1])!, one, audit.read);
+    for (const one of direct) await readDirect(browser, viewFor(one[1]), one, audit.read);
   } finally { await audit.stop(); }
   const { result } = audit;
   t.diagnostic(`dialogs submitted: ${result.submitted}; refused with something typed: ${result.refusedWithInput}`);
@@ -399,6 +438,7 @@ test("VUX-29: the submit check notices a dialog that sends twice, closes, says n
     audit.result.twice.length = audit.result.lost.length = 0;
     await evaluate(SYNTHETIC(how, true));
     await audit.read(how);
+    if (how === "cancelFirst") assert.equal(await evaluate("document.activeElement.id"), "vux-behind", "cancelling returned focus to this dialog's opener");
     const { twice, lost } = audit.result;
     t.diagnostic(`${how}: ${JSON.stringify({ twice, lost })}`);
     await evaluate("document.getElementById('vux-dialog')?.close()");
@@ -452,7 +492,7 @@ test("VUX-29: while a plugin's modal dialog is open the workbench outside its fr
   const seen = () => evaluate<Seen>(OUTSIDE);
   const covered = (now: Seen) => now.outside.length >= 5 && now.outside.every((point) => point.color === scrim && point.opacity === 1);
   const settle = async (want: boolean) => { for (let wait = 0; wait < 40; wait++) { if (covered(await seen()) === want) return; await pause(100); } };
-  const open = () => view.evaluate("(() => { const dialog = document.createElement('dialog'); dialog.id = 'vux29-cover'; dialog.className = 'mw-dialog'; dialog.innerHTML = '<p>VUX-29</p><button>ok</button>'; document.body.append(dialog); dialog.showModal(); return true; })()");
+  const open = () => view.evaluate("(() => { const dialog = document.createElement('dialog'); dialog.id = 'vux29-cover'; dialog.className = 'mw-dialog'; dialog.innerHTML = '<div id=\"vux29-body\" style=\"height:120px;overflow:auto\"><p style=\"height:900px\">VUX-29</p></div><button>ok</button>'; document.body.append(dialog); dialog.showModal(); return true; })()");
   const close = () => view.evaluate("document.getElementById('vux29-cover')?.remove()");
 
   const before = await seen();
@@ -465,6 +505,20 @@ test("VUX-29: while a plugin's modal dialog is open the workbench outside its fr
   t.diagnostic(`modal open: ${JSON.stringify(during)}`);
   assert.ok(covered(during), `VUX-29: outside the frame shows the backdrop colour ${scrim} at full strength (${JSON.stringify(during.outside)})`);
   assert.equal(during.inside, "iframe", "the frame itself is not covered a second time (its dialog has its own backdrop)");
+  // The cover must stop the press over the bar without taking the wheel inside the frame.
+  const circle = await evaluate<{ x: number; y: number }>(`(() => {
+    const box = document.querySelector('[data-bar-menu="plugins"]').getBoundingClientRect();
+    return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+  })()`);
+  for (const type of ["mousePressed", "mouseReleased"]) {
+    await command("Input.dispatchMouseEvent", { type, ...circle, button: "left", clickCount: 1 }, sessionId);
+  }
+  assert.equal(await evaluate(`document.querySelector('[data-bar-panel="plugins"]').hidden`), true);
+  const point = await view.point("#vux29-body");
+  await command("Input.dispatchMouseEvent", { type: "mouseMoved", ...point }, sessionId);
+  await command("Input.dispatchMouseEvent", { type: "mouseWheel", ...point, deltaX: 0, deltaY: 120 }, sessionId);
+  await view.waitFor("document.getElementById('vux29-body').scrollTop > 0");
+  assert.equal(await view.evaluate("document.getElementById('vux29-cover').matches(':modal')"), true);
   // Reduced motion: shown at once, no fade.
   assert.match(during.animated, /^0 none (none|all)?/, `no animation under reduced motion (${during.animated})`);
 
@@ -474,11 +528,22 @@ test("VUX-29: while a plugin's modal dialog is open the workbench outside its fr
 
   // Hidden frame: the cover goes with it (the workbench is not left dimmed behind a page nobody sees).
   await open(); await settle(true);
-  await evaluate(`document.querySelector('section[data-work-surface="${builtinPluginUuid("todo")}"]').hidden = true`);
+  const surface = `section[data-work-surface="${builtinPluginUuid("todo")}"]`;
   const covers = () => evaluate<number>("document.querySelectorAll('.mw-modal-cover').length");
-  for (let wait = 0; wait < 40 && await covers(); wait++) await pause(100);
-  assert.equal(await covers(), 0, "a hidden frame leaves nothing covered");
-  await evaluate(`document.querySelector('section[data-work-surface="${builtinPluginUuid("todo")}"]').hidden = false`);
+  const blocked = () => evaluate<boolean>("document.querySelector('button[data-bar-menu=plugins]').closest('[inert]') !== null");
+  // Switching tabs hides the surface. Opening an owned preview hides only its underlying iframe.
+  for (const selector of [surface, surface + " iframe[data-plugin-frame]"]) {
+    await evaluate(`document.querySelector('${selector}').hidden = true`);
+    for (let wait = 0; wait < 40 && await covers(); wait++) await pause(100);
+    assert.equal(await covers(), 0, `hiding ${selector} leaves nothing covered`);
+    assert.equal(await blocked(), false);
+    await evaluate(`document.querySelector('${selector}').hidden = false`);
+    // Showing the same frame again does not call showModal a second time.
+    await settle(true);
+    assert.equal(await view.evaluate("document.getElementById('vux29-cover').matches(':modal')"), true);
+    assert.ok(covered(await seen()), "returning to the open dialog covers the workbench again");
+    assert.equal(await blocked(), true);
+  }
 
   // Motion allowed: the cover fades in (an animation is running or has just run), as the backdrop of a dialog does.
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] }, sessionId);

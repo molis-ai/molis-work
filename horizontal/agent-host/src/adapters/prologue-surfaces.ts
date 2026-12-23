@@ -1,16 +1,166 @@
-import type { EffectKind, ExactRef, PolicyRule, UiExpectedTarget } from "@prologue/sdk";
-import { SURFACE_TOOLS } from "../tool-catalog.js";
-import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { HostSurfaceDriver, HostSurfaceRoundEnd } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
-import type { OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { type ExactRef, type Runtime, type UiAction, type UiExpectedTarget, type UiSurface, createPrologueError, createSurfaceRefusal, isPrologueError, surfaceRefusalOf, type EffectKind, type PolicyRule } from "@prologue/sdk";
 import type { SelectPrompt } from "../model-dispatch.js";
-import { SURFACE_BUSY, SURFACE_READONLY } from "../surface-prompts.js";
-import type { TextRange } from "@molis-ai/molis-work-contracts/text-range";
+import { SURFACE_DENIED, SURFACE_FAILURE, SURFACE_BUSY, SURFACE_READONLY } from "../run-prompts.js";
+import { GATEWAY_FEEDBACK, toolReply } from "../gateway-prompts.js";
+import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type HostSurfaceAction, type HostSurfaceContext, type HostSurfaceDriver, type HostSurfaceExpectedTarget, type HostSurfacePointerTarget, type HostSurfaceRoundEnd, isHostSurfaceRefusal } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
 import { agentErrors } from "../errors.js";
-import type { ReviewDecisionControl } from "../review-decisions.js";
-import { createSurfaceBinding, detachSurfaceBindings, type SurfaceBinding, type SurfaceRuntime } from "./prologue-surface-binding.js";
-import { presentToolReview, reviewField, reviewText } from "../review-presentation.js";
-import { describeBrowserAction, describeDesktopAction, surfaceActionWords, type SurfaceReviewDetail } from "./prologue-surface-review-words.js";
+import { type ReviewDecisionControl, reviewField, reviewText } from "../review-decisions.js";
+import { deliverDesktopAct, describeBrowserAction, describeDesktopAction, surfaceActionWords, type SurfaceReviewDetail } from "./prologue-surface-review-words.js";
+import { SURFACE_TOOLS } from "../tool-catalog.js";
+import type { AgentToolOperationReviewDocument } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import type { TextRange } from "@molis-ai/molis-work-contracts/text-range";
+
+type SurfaceRuntime = {
+  readonly surfaces: Pick<Runtime["surfaces"], "attach" | "detach" | "reviewTarget">;
+  readonly effects: Pick<Runtime["effects"], "remember" | "forget">;
+};
+
+/** The original resource is read under the original round, never a later session's focus. */
+async function hostAction(action: UiAction, readResourceText: (ref: ExactRef<"resource">) => Promise<string>): Promise<HostSurfaceAction> {
+  switch (action.what) {
+    case "text": return { what: "text", text: await readResourceText(action.body) };
+    case "pointer": return { what: "pointer", x: action.x, y: action.y, button: action.button, clicks: action.clicks, ...(action.node ? { node: action.node } : {}) };
+    case "key": return { what: "key", keys: [...action.keys] };
+    case "navigate": return { what: "navigate", url: action.url };
+    case "wait": return { what: "wait", ms: action.ms };
+    case "upload": return { what: "upload", from: [...action.from] };
+    case "download": return { what: "download", to: [...action.to] };
+    case "scroll": return { what: "scroll", x: action.x, y: action.y, dx: action.dx, dy: action.dy };
+    case "drag": return { what: "drag", x: action.x, y: action.y, to_x: action.toX, to_y: action.toY };
+    case "hover": return { what: "hover", x: action.x, y: action.y };
+    case "app": return { what: "app", app: action.app };
+    case "menu": return { what: "menu", path: [...action.path] };
+  }
+}
+
+const refusal = (error: unknown): Error => isHostSurfaceRefusal(error)
+  ? createSurfaceRefusal(error.refusal, { partial: error.partial === true })
+  : error instanceof Error ? error : new Error(String(error));
+
+interface SurfaceBinding {
+  readonly driver: HostSurfaceDriver;
+  readonly context: HostSurfaceContext;
+  readonly target: ExactRef<"ui-target">;
+  invalidate(): void;
+  held(): boolean;
+  current(): boolean;
+  detach(ended?: HostSurfaceRoundEnd): Promise<void>;
+  checked<T>(operation: () => Promise<T>, expected?: UiExpectedTarget): Promise<T>;
+  retainTextApproval(target: UiExpectedTarget, body: ExactRef<"resource">, focus: string): void;
+}
+
+/** One SDK target holds one exact context. Cleanup may outlive it, but cannot act on the next binding. */
+function createSurfaceBinding(surfaces: SurfaceRuntime["surfaces"], driver: HostSurfaceDriver,
+  session: ExactRef<"session">, sessionId: string, control: ReviewDecisionControl,
+  readResourceText: (ref: ExactRef<"resource">) => Promise<string>, retired: () => void, selectPrompt?: SelectPrompt): SurfaceBinding {
+  let live = true, ended: HostSurfaceRoundEnd | undefined, released = false;
+  let releasing: Promise<void> | undefined;
+  let target: ExactRef<"ui-target"> | undefined;
+  const textApprovals = new Map<string, { target: UiExpectedTarget; focus: string }>();
+  // SDK assessment and dispatch receive the very same action held by the original plan.
+  const pointerAssessments = new WeakMap<UiAction, HostSurfacePointerTarget>();
+  const resourceKey = (ref: ExactRef<"resource">) => JSON.stringify([ref.kind, ref.id, ref.revision]);
+  const invalidate = () => { if (live) { live = false; textApprovals.clear(); retired(); } };
+  const context: HostSurfaceContext = {
+    session_id: sessionId,
+    assertCurrent() {
+      if (!live) throw agentErrors.review_not_permitted("Round surface released", { key: "workbench.prologue.error.surface-released" });
+      requireSynchronous(control.assertCurrent());
+    },
+    async beforeEffect() {
+      context.assertCurrent();
+      await control.beforeEffect();
+      context.assertCurrent();
+    },
+  };
+  const checked = async <T>(operation: () => Promise<T>, expected?: UiExpectedTarget): Promise<T> => {
+    const check = () => { context.assertCurrent(); requireSynchronous(expected?.assertCurrent()); };
+    try { check(); await context.beforeEffect(); check(); const value = await operation(); check(); return value; }
+    catch (error) { throw refusal(error); }
+  };
+  const close = () => {
+    invalidate();
+    if (released) return Promise.resolve();
+    return releasing ??= Promise.resolve().then(() => driver.release?.(context, ended)).then(() => { released = true; })
+      .finally(() => { releasing = undefined; });
+  };
+  // Translate only failures from the driver. The round's own authority and resource checks
+  // keep their original errors, and a partial action must still require reconciliation.
+  const driverTool = async <T>(operation: () => Promise<T>): Promise<T> => {
+    try { return await operation(); }
+    catch (error) {
+      const failure = refusal(error);
+      if (surfaceRefusalOf(failure) || isPrologueError(failure)) throw failure;
+      if (failure instanceof ActionError && failure.code === "actions.forbidden") {
+        throw createPrologueError("EFFECT_NOT_AUTHORIZED", toolReply(SURFACE_DENIED, selectPrompt));
+      }
+      throw createPrologueError("HOST_RESPONSE_INVALID", toolReply(SURFACE_FAILURE, selectPrompt));
+    }
+  };
+  const surface: UiSurface = {
+    kind: driver.kind,
+    assertCurrent: context.assertCurrent,
+    identity: () => checked(() => driverTool(() => driver.identity(context))),
+    scope: () => checked(() => driverTool(() => driver.scope(context))),
+    observe: (kind, expected) => checked(() => driverTool(() => driver.observe(kind, context, expected)), expected),
+    async perform(action, expected) {
+      try {
+        let dispatch: HostSurfaceExpectedTarget = expected;
+        const pointer = pointerAssessments.get(action);
+        if (pointer) dispatch = Object.freeze({ ...expected, assessed_pointer: pointer });
+        if (action.what === "text" && driver.kind === "browser") {
+          const key = resourceKey(action.body), approved = textApprovals.get(key);
+          textApprovals.delete(key);
+          if (approved) {
+            if (approved.target.identity !== expected.identity || approved.target.scope !== expected.scope) {
+              throw createSurfaceRefusal("outside-target");
+            }
+            dispatch = Object.freeze({ ...expected, approved_focus: approved.focus, assertCurrent() {
+              requireSynchronous(expected.assertCurrent());
+              requireSynchronous(approved.target.assertCurrent());
+            } });
+          }
+        }
+        const converted = await checked(() => hostAction(action, readResourceText), dispatch);
+        // Once the driver was entered its own dispatch fence and receipt decide the outcome, including partial input.
+        const receipt = await driverTool(() => driver.perform(converted, context, dispatch));
+        return driver.kind === "desktop" ? deliverDesktopAct(receipt) : undefined;
+      } catch (error) { throw refusal(error); }
+    },
+    ...(driver.kind === "desktop" ? {
+      readiness: () => checked(async () => (await driver.readiness?.(context))?.refusal ?? "ready"),
+    } : {}),
+    ...(driver.assess ? { assess: (action: UiAction, expected: UiExpectedTarget) => checked(async () => {
+      const converted = await hostAction(action, readResourceText); context.assertCurrent(); requireSynchronous(expected.assertCurrent());
+      const assessed = await driver.assess!(converted, context, expected);
+      if (assessed.pointer) pointerAssessments.set(action, Object.freeze({ ...assessed.pointer }));
+      return assessed;
+    }, expected) } : {}),
+    close,
+  };
+  context.assertCurrent();
+  target = surfaces.attach(surface, { owner: session }).ref;
+  return { driver, context, target, checked, invalidate,
+    retainTextApproval(original, body, focus) {
+      context.assertCurrent();
+      requireSynchronous(original.assertCurrent());
+      textApprovals.set(resourceKey(body), { target: original, focus });
+    },
+    held: () => live,
+    current() { try { context.assertCurrent(); return true; } catch { return false; } },
+    detach(reason) { ended ??= reason; invalidate(); return surfaces.detach(target!); },
+  };
+}
+
+/** Retire every binding before awaiting any cleanup; report failures only after all original cleanups settled. */
+async function detachSurfaceBindings(bindings: readonly SurfaceBinding[], ended?: HostSurfaceRoundEnd): Promise<void> {
+  for (const binding of bindings) binding.invalidate();
+  const outcomes = await Promise.allSettled(bindings.map(binding => binding.detach(ended)));
+  const failures = outcomes.flatMap(outcome => outcome.status === "rejected" ? [outcome.reason] : []);
+  if (failures.length) throw new AggregateError(failures, "Round surface release incomplete");
+}
 
 /**
  * The side panel's browser, as Prologue's interface control (specs/archive/side-panel D05–D10). The local Host implements
@@ -34,6 +184,7 @@ interface SurfaceSiteDecision { readonly scope: string; readonly decision: "allo
 
 /** Actions a site the person allowed runs without asking. Sending or saving a file always asks. */
 const SITE_ALLOWED_ACTIONS = ["pointer", "key", "text", "navigate", "scroll", "drag", "hover"] as const;
+
 // Desktop-only actions are asked too. An unnamed surface action is denied, so switching apps never reached a confirm card.
 const ASKED_ACTIONS = [...SITE_ALLOWED_ACTIONS, "upload", "download", "app", "menu"] as const;
 
@@ -68,7 +219,7 @@ export interface SurfaceAttachment {
   /** Which surfaces are attached this round, so the guidance can name the browser, the desktop, or both. */
   readonly surfaces: readonly ("browser" | "desktop")[];
   /** Range reads use only this round's browser binding. */
-  readonly readObservationText?: (id: string, offset: number, length: number) => Promise<TextRange>;
+  readonly readObservationText?: (id: string, offset: number, length?: number) => Promise<TextRange | undefined>;
   /** The desk's target id when the desktop is attached, so the round's record knows its calls are desktop steps. */
   readonly desktop_target?: string;
   /** Bound to this exact attachment, not the session's later current round. */
@@ -96,13 +247,11 @@ export interface PrologueSurfaces {
    */
   /** Whether this run still holds its original binding. Review decisions additionally require the exact effect. */
   current(runId: string, sessionRefId: string, kind: "browser" | "desktop"): boolean;
-  /** A run reached a terminal state: its run-bound approvals are dropped. */
-  releaseRun(run: ExactRef<"run">): void;
   close(): Promise<void>;
 }
 
 export interface SurfaceReviewTarget extends ReviewDecisionControl {
-  describe(action: string, summary: string, typed?: string): Promise<SurfaceReviewDetail>;
+  describe(action: string, summary: string, typed?: string, uiProposal?: { readonly action: Readonly<Record<string, unknown>>; readonly irreversible?: string }): Promise<SurfaceReviewDetail>;
   appName(bundleId: string): Promise<string>;
   retainTextApproval(body: ExactRef<"resource">, focus: string): void;
 }
@@ -125,14 +274,14 @@ function surfaceRound(session: string, control: ReviewDecisionControl,
   const round: SurfaceRound = {
     session, bindings, get run() { return run; },
     assertCurrent() {
-      if (!live || !authority) throw agentErrors.review_not_permitted("原轮次的界面已释放");
+      if (!live || !authority) throw agentErrors.review_not_permitted("Round surface released", { key: "workbench.prologue.error.surface-released" });
       requireSynchronous(authority.assertCurrent());
     },
     async beforeEffect() { round.assertCurrent(); await authority!.beforeEffect(); round.assertCurrent(); },
     current() { try { round.assertCurrent(); return true; } catch { return false; } },
     noteRun(runId) {
       round.assertCurrent();
-      if (run && run !== runId) throw agentErrors.review_not_permitted("不能把原界面改绑到另一轮");
+      if (run && run !== runId) throw agentErrors.review_not_permitted("Cannot rebind an existing surface to another run", { key: "common.error.forbidden" });
       run = runId; named(round);
       for (const binding of bindings) { binding.context.assertCurrent(); binding.driver.noteRun?.(binding.context, runId); }
     },
@@ -167,13 +316,13 @@ function surfaceReviewTarget(binding: SurfaceBinding, expected: UiExpectedTarget
       assertCurrent();
       const identity = await driver.identity(context);
       assertCurrent();
-      if (identity !== expected.identity || scope !== expected.scope) throw agentErrors.review_not_permitted("原观察的页面或窗口已变化，请重新观察");
+      if (identity !== expected.identity || scope !== expected.scope) throw agentErrors.review_not_permitted("Observed page or window changed", { key: "workbench.prologue.error.surface-changed" });
     }, expected),
-    async describe(action, summary, typed) {
+    async describe(action, summary, typed, uiProposal) {
       const describe = driver.kind === "desktop" ? describeDesktopAction : describeBrowserAction;
       const field = action === "text" && driver.focusedField
         ? await checked(() => driver.focusedField!(context, expected), expected) : undefined;
-      const detail = await describe(field ? { ...details, focusedField: async () => field } : details, action, summary, typed);
+      const detail = await describe(field ? { ...details, focusedField: async () => field } : details, action, summary, typed, uiProposal);
       assertCurrent();
       return field?.focus ? { ...detail, focus: field.focus } : detail;
     },
@@ -186,15 +335,23 @@ function surfaceReviewTarget(binding: SurfaceBinding, expected: UiExpectedTarget
 }
 
 export function createPrologueSurfaces(runtime: () => SurfaceRuntime, ports: PrologueSurfacePorts,
-  readText: (ref: ExactRef<"resource">) => Promise<string>): PrologueSurfaces {
+  readText: (ref: ExactRef<"resource">) => Promise<string>, networkOpen: (sessionId: string) => boolean): PrologueSurfaces {
   const sessions = new Map<string, SurfaceRound>(), runs = new Map<string, SurfaceRound>();
   const rounds = new Set<SurfaceRound>(), browserOwners = new Map<HostSurfaceDriver, SurfaceBinding>();
   let closed = false;
-  const requireOpen = () => { if (closed) throw agentErrors.review_not_permitted("界面控制正在关闭"); };
+  const requireOpen = () => { if (closed) throw agentErrors.review_not_permitted("Surface control is closing", { key: "workbench.prologue.error.surface-closing" }); };
   const attachDriver = (round: SurfaceRound, driver: HostSurfaceDriver, session: ExactRef<"session">, sessionId: string, selectPrompt?: SelectPrompt) => {
     round.assertCurrent();
     let binding: SurfaceBinding | undefined;
-    binding = createSurfaceBinding(runtime().surfaces, driver, session, sessionId, round, readText, () => {
+    // The browser is the network: each look and act asks the person's switch again (115-2). The desktop's applications follow their own grants.
+    const control: ReviewDecisionControl = driver.kind !== "browser" ? round : {
+      beforeEffect: () => round.beforeEffect(),
+      assertCurrent() {
+        round.assertCurrent();
+        if (!networkOpen(session.id)) throw createPrologueError("EFFECT_NOT_AUTHORIZED", toolReply(GATEWAY_FEEDBACK.networkOff, selectPrompt));
+      },
+    };
+    binding = createSurfaceBinding(runtime().surfaces, driver, session, sessionId, control, readText, () => {
       if (binding && browserOwners.get(driver) === binding) browserOwners.delete(driver);
     }, selectPrompt);
     round.bindings.push(binding);
@@ -204,7 +361,7 @@ export function createPrologueSurfaces(runtime: () => SurfaceRuntime, ports: Pro
   return {
     async attach(session, owner, sessionId, options) {
       requireOpen(); requireSynchronous(options.control.assertCurrent());
-      if (sessions.has(session.ref.id)) throw agentErrors.session_busy("上一轮的界面尚未释放");
+      if (sessions.has(session.ref.id)) throw agentErrors.session_busy("Previous round has not released its surface", { key: "workbench.prologue.error.surface-busy" });
       const round = surfaceRound(session.ref.id, {
         assertCurrent() { requireOpen(); requireSynchronous(options.control.assertCurrent()); },
         beforeEffect: () => options.control.beforeEffect(),
@@ -234,7 +391,7 @@ export function createPrologueSurfaces(runtime: () => SurfaceRuntime, ports: Pro
           ...(readObservationText ? { readObservationText } : {}),
           noteRun: round.noteRun, release: round.release };
       } catch (error) {
-        try { await round.release("failed"); } catch (cleanup) { throw new AggregateError([error, cleanup], "界面绑定失败，原绑定尚未释放"); }
+        try { await round.release("failed"); } catch (cleanup) { throw new AggregateError([error, cleanup], "Surface binding and cleanup failed"); }
         throw error;
       }
     },
@@ -248,7 +405,7 @@ export function createPrologueSurfaces(runtime: () => SurfaceRuntime, ports: Pro
       if (round?.session !== sessionRefId || !binding || !original
         || original.targetRef.kind !== binding.target.kind || original.targetRef.id !== binding.target.id
         || original.targetRef.revision !== binding.target.revision || !leaving && original.expected.scope !== subject.scope) {
-        throw agentErrors.review_not_permitted("原观察与这项审查的页面或窗口不一致");
+        throw agentErrors.review_not_permitted("Observation does not match the reviewed surface", { key: "workbench.prologue.error.surface-mismatch" });
       }
       return surfaceReviewTarget(binding, original.expected);
     },
@@ -259,42 +416,40 @@ export function createPrologueSurfaces(runtime: () => SurfaceRuntime, ports: Pro
     },
     async redact(bytes) {
       for (const round of rounds) for (const binding of round.bindings) if (binding.current() && binding.driver.masked(bytes)) return bytes;
-      throw new Error("截图没有经过遮蔽，不交给模型");
+      throw new Error("Screenshot failed the redaction check");
     },
     decide(decision) {
       const effects = runtime().effects;
       for (const action of SITE_ALLOWED_ACTIONS) effects.forget({ what: "surface", scope: decision.scope, action });
       if (decision.decision === "allow") for (const rule of siteApprovals(decision.scope)) effects.remember(rule);
     },
-    releaseRun(run) { runtime().effects.releaseRun(run); },
     async close() {
       closed = true;
       const outcomes = await Promise.allSettled([...rounds].map(round => round.release("stopped")));
       const failures = outcomes.flatMap(outcome => outcome.status === "rejected" ? [outcome.reason] : []);
-      if (failures.length) throw new AggregateError(failures, "界面控制尚未完成释放");
+      if (failures.length) throw new AggregateError(failures, "Surface control cleanup incomplete");
     },
   };
 }
 
-const DESKTOP_VERBS: Record<string, string> = {
-  pointer: "点击", key: "按键", text: "输入文字", scroll: "滚动", drag: "拖动", hover: "悬停", menu: "选择菜单", wait: "等待",
-  app: "打开或切换应用", upload: "把本机文件交给应用", download: "从应用取出文件到本机",
-};
+/** Acting inside an app, not opening one or moving a file across: what a person may allow in that app for good (Decision 70). */
+export const reversibleAppAction = (action: string, proposalKind: EffectKind): boolean =>
+  proposalKind === "external_send" && !["app", "upload", "download"].includes(action);
 
 /** The approval card for one desktop action. Acting inside an app (the SDK's `external_send`) may be allowed for the rest of the round; what the driver calls irreversible (`destructive`) is asked every time. */
 export async function desktopActionCard(
   target: SurfaceReviewTarget | undefined,
   action: string, scope: string, label: string, typed: string | undefined, proposalKind: EffectKind,
+  uiProposal?: { readonly action: Readonly<Record<string, unknown>>; readonly irreversible?: string },
 ) {
-  const detail = target ? await target.describe(action, label, typed) : { raw: label, words: [label], reviewable: false };
+  const detail = target ? await target.describe(action, label, typed, uiProposal) : { words: [label], reviewable: false };
   const appName = target ? await target.appName(scope) : scope;
-  const reversible = detail.reviewable && proposalKind === "external_send"
-    && !["app", "upload", "download"].includes(action), actionWords = surfaceActionWords(DESKTOP_VERBS, action, "desktop");
-  return { reviewable: detail.reviewable, focus: detail.focus, document: presentToolReview({ kind: "tool-operation", tool: "surface-act", summary: `在「${appName}」${DESKTOP_VERBS[action] ?? action}`,
-    ...(reversible ? { round_allow: { app: scope, label: appName } } : {}) }, [
-    reviewField("应用", appName, "app"), reviewField("动作", DESKTOP_VERBS[action] ?? action, "action", { value: actionWords }),
-    reviewField("详情", detail.raw, "detail", { value: detail.words }),
-    ...(action === "upload" || action === "download" ? [reviewField("注意", "这会在这台电脑和应用之间传文件，确认前请核对是哪个文件", "warning",
-      { value: [reviewText("workbench.assistant-review.surface.app-transfer-warning")] })] : []),
-  ], [reviewText("workbench.assistant-review.surface.in-app"), " ", appName, " · ", ...actionWords]) };
+  const reversible = detail.reviewable && reversibleAppAction(action, proposalKind), actionWords = surfaceActionWords(action, "desktop");
+  const document: AgentToolOperationReviewDocument = { kind: "tool-operation", tool: "surface-act",
+    summary_text: [reviewText("workbench.assistant-review.surface.in-app"), " ", appName, " · ", ...actionWords],
+    ...(reversible ? { round_allow: { app: scope, label: appName } } : {}), fields: [
+      reviewField("app", { value: appName }), reviewField("action", { value_text: actionWords }), reviewField("detail", { value_text: detail.words }),
+      ...(action === "upload" || action === "download" ? [reviewField("warning", { value_text: [reviewText("workbench.assistant-review.surface.app-transfer-warning")] })] : []),
+    ] };
+  return { reviewable: detail.reviewable, focus: detail.focus, document };
 }

@@ -8,9 +8,9 @@ import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import {
-  MolisWorkLocalHost, composeAgentHost, connectorSetupAction, connectorSetupExecuteAction, withConnectorConnections,
-} from "@molis-ai/molis-work-app-local-host";
+import { composeAgentHost, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { connectorSetupAction, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
+import { connectorSetupExecuteAction } from "@molis-ai/molis-work-service-connectors/testing";
 import { LOCAL_PERSON_ACTOR_ID, type ActionDefinition, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { promptLayerOf } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
@@ -20,7 +20,7 @@ import {
 } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { goalsActions } from "@molis-ai/molis-work-plugin-goals";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { actionDigest, emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host";
+import { actionDigest, emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host/testing";
 import { revokeMcpAction } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { grantGoalsMcp } from "./fixtures/goals-mcp-grants.js";
 import { serveTestHost, type TestHostServer } from "./fixtures/test-home.js";
@@ -51,7 +51,7 @@ function sessionKeeper() {
     name: "Round sessions", publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [], capabilities: { provides: [] },
     artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
-    agent: { roles: [{ role_id: "builder", name: "Builder", execution: "workspace-write", prompts: ["builder"], host_tools: [] }] } },
+    agent: { roles: [{ role_id: "builder", name: "Builder", execution: "operate", prompts: ["builder"], host_tools: ["read-file"] }] } },
     prompt_bodies: bodiesOf([agentPrompt("builder", "Work in the project's workspace.", { layer: "role" })]),
     async start(context) { contexts.push(context); return {}; } };
   return { definition, contexts };

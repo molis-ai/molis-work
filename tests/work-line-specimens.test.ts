@@ -1,34 +1,35 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createWorkbenchRenderer } from "@molis-ai/molis-work-app-workbench";
-import { renderMolisWorkNavigationSpecimen, renderMolisWorkPrimitiveCatalog } from "@molis-ai/molis-work-app-workbench/board";
-import { installHostUiText, runWithLocale } from "@molis-ai/molis-work-app-local-host";
-import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { renderMolisWorkLineSpecimen, renderMolisWorkPrimitiveCatalog } from "@molis-ai/molis-work-app-workbench/board";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
+import { renderCardResult } from "../apps/workbench/dist/work-line-parts.js";
 
-// 事项线的部件在组件板上的标本：/__ui/catalog/navigation?sheet=work-line。第 32 批定样（docs/design/work-line-32，方案 E）起的头，
+// 事项线的部件在组件板上的标本：/__ui/catalog/work-line。第 32 批定样（docs/design/work-line-32，方案 E）起的头，
 // 第 36A 批按底栏第十三版（specs/screen-polish 第九节、docs/design/screen-polish/helm.html 第 34 屏）换成两栏的对话：对话栏
 // 一行小标题、信息栏的四个标签、三张清单、任务的卡、卡叠。标本经产品要调的同一组函数（apps/workbench/src/work-line-parts.ts）画，
 // 所以这里验的是部件自己的合同：读屏名字、状态区分、一行不折、两种语言。界面在浏览器里的样子由走查和 e2e 看，不在这里断言。
 
 installHostUiText();
 
-const frame = (locale: "zh" | "en") => runWithLocale(locale, () => renderMolisWorkNavigationSpecimen(t, locale === "zh" ? "zh-CN" : "en", "work-line"));
+const frame = (locale: "zh" | "en") => runWithLocale(locale, () => renderMolisWorkLineSpecimen(locale === "zh" ? "zh-CN" : "en"));
 const main = (html: string) => html.slice(html.indexOf("<main"), html.indexOf("</main>"));
 const tags = (html: string, pattern: RegExp) => [...html.matchAll(pattern)].map(match => match[0]);
 const attr = (tag: string, name: string) => new RegExp(` ${name}="([^"]*)"`, "u").exec(tag)?.[1];
 const IDS = ["wl-event", "wl-stack", "wl-lists", "wl-task-panel", "wl-reply", "wl-event-card", "wl-event-page", "wl-hand", "wl-line", "wl-dialog"] as const;
 /** One specimen's markup: from its marker to the next specimen's. */
-const part = (html: string, id: (typeof IDS)[number]) => { const next = IDS[IDS.indexOf(id) + 1]; return html.slice(html.indexOf(`data-nav-specimen="${id}"`), next ? html.indexOf(`data-nav-specimen="${next}"`) : undefined); };
+const part = (html: string, id: (typeof IDS)[number]) => { const next = IDS[IDS.indexOf(id) + 1]; return html.slice(html.indexOf(`data-wl-specimen="${id}"`), next ? html.indexOf(`data-wl-specimen="${next}"`) : undefined); };
 const bare = (html: string) => html.replace(/<svg[\s\S]*?<\/svg>/gu, "");
 
-test("the board has a 事项线 section whose frame is the navigation frame with the work-line sheet", () => {
+test("the board has a 事项线 section whose frame is a workbench page with the product's sheet", () => {
   const board = runWithLocale("zh", () => renderMolisWorkPrimitiveCatalog());
   assert.match(board, /<section class="mw-catalog__section" id="work-line"/u);
   assert.match(board, /<a href="#work-line"/u, "the index links to the section");
-  assert.match(board, /data-nav-frame src="\/__ui\/catalog\/navigation\?lang=zh&amp;sheet=work-line"/u);
+  assert.match(board, /src="\/__ui\/catalog\/work-line\?lang=zh"/u);
   const html = frame("zh");
   assert.match(html, /<link rel="stylesheet" href="\/assets\/molis-work-workbench\.css">/u, "drawn by the sheet the product loads");
-  assert.deepEqual([...html.matchAll(/data-nav-specimen="(wl-[a-z-]+)"/gu)].map(match => match[1]), [...IDS]);
+  assert.deepEqual([...html.matchAll(/data-wl-specimen="(wl-[a-z-]+)"/gu)].map(match => match[1]), [...IDS]);
 });
 
 test("WLN-17: an event's accessible name says who registered it, what kind it is, its name and where it stands", () => {
@@ -54,7 +55,7 @@ test("WLN-17: an event's accessible name says who registered it, what kind it is
   assert.doesNotMatch(html, /data-state="running" data-attn/u);
 });
 
-test("POLISH-43 (the parts): the card stack's card answers one question in place, says how many are behind it, and has a card for what wants a look, and one quiet line when nothing waits", () => {
+test("POLISH-43 (the parts): the card stack's card answers one question in place, says how many are behind it, and has a card for what wants a look", () => {
   for (const locale of ["zh", "en"] as const) {
     const stack = part(main(frame(locale)), "wl-stack");
     assert.deepEqual([...stack.matchAll(/data-work-stack-card="([a-z]+)"/gu)].map(match => match[1]), ["quote", "talk", "look"], locale);
@@ -67,25 +68,30 @@ test("POLISH-43 (the parts): the card stack's card answers one question in place
     // …and the objects that want a look (the bell's objects, user 2026-11-17 第 19 条) are one card whose 打开 lists them.
     assert.match(look, /^[^>]* data-look [^>]*>[\s\S]*data-work-stack-look aria-haspopup="true"/u);
     assert.match(bare(look), locale === "zh" ? /有 3 样东西要你看/u : /3 things for you to look at/u);
-    assert.match(stack, /<p class="work-stack-empty">/u);
   }
 });
 
-test("WLN-37 (as specs/work-line §16 rewrote it), POLISH-16: the three lists are keys inside the input's slot; in the open list a source that cannot be read stands above what scrolls, the rest reads, and 办完 ends in 更早 N", () => {
+test("WLN-37 (as specs/work-line §16 rewrote it), POLISH-16: the work state opens an overview; in the open list a source that cannot be read stands above what scrolls, the rest reads, and 办完 ends in 更早 N", () => {
   const html = main(frame("zh"));
   const lines = part(html, "wl-line").split('<div class="work-line" data-work-line').slice(1);
-  assert.equal(lines.length, 3);
+  assert.equal(lines.length, 4);
+  // The page specimen gets the same history/expand keys. Its mounted state is exercised in the gallery browser test.
+  assert.match(lines[3]!, /data-receiver="page"[^]*data-composer-control="way"/u);
+  const popovers = new Set<string>();
   for (const line of lines) {
     assert.match(line, /^ role="region" aria-label="底栏"/u);
-    // 办完, 在办 and 接下来 are inside the input's top right, after the input itself; the expand key carries the dot.
-    const slot = line.indexOf("data-work-line-slot"), counts = line.indexOf("data-work-counts"), composer = line.indexOf("data-slot=\"composer\"");
-    assert.ok(slot >= 0 && composer > slot && counts > composer, "the counts are in the input's slot, after the composer");
-    assert.deepEqual([...line.matchAll(/data-work-list="([a-z]+)"/g)].map(match => match[1]), ["done", "now", "next"]);
+    const state = tags(line, /<button[^>]*data-work-state[^>]*>/gu);
+    assert.equal(state.length, 1);
+    assert.ok(attr(state[0]!, "aria-label"), "the work state has an accessible name");
+    assert.equal(attr(state[0]!, "aria-expanded"), "false");
+    const target = attr(state[0]!, "aria-controls");
+    assert.ok(target && line.includes(`id="${target}"`));
+    assert.ok(!popovers.has(target), "each example's history button identifies its own panel");
+    popovers.add(target);
     assert.doesNotMatch(line, /class="work-lists"|data-work-lists\b/u, "POLISH-69: the foot holds no list of its own; the lists are the information column's");
   }
-  assert.deepEqual(tags(lines[0]!, /<button type="button" class="work-count"[^>]*>/gu).map(tag => attr(tag, "aria-label")), ["办完 · 3 件", "在办 · 2 件", "接下来 · 4 件"], "each key says its list and how many");
   // POLISH-20 / 第九节: the expand key shows one dot for a reply that came while closed; a conversation that waits on you is on the line, so no words stay above the input.
-  assert.deepEqual(lines.map(line => /data-work-expand-dot hidden/u.test(line)), [true, true, true]);
+  assert.deepEqual(lines.map(line => /data-work-expand-dot hidden/u.test(line)), [true, true, true, true]);
   for (const line of lines) assert.doesNotMatch(line, /work-reply-mini|work-reply-peek|data-task-mark/u);
   // The disconnected conversation shows 在办 with a source that cannot be read.
   const offline = part(html, "wl-dialog").split('<section class="assistant-panel"').at(-1)!;
@@ -217,7 +223,7 @@ test("every button in the specimens has a name, in both languages, and no key is
     assert.doesNotMatch(html, /class="(?:task|reply|event-card)[-"]/u, "every class of these parts starts with work-");
   }
   const en = main(frame("en"));
-  assert.match(en, /aria-label="In progress · 2"/u);
+  assert.match(en, /data-work-state data-state="run"[^>]*aria-label="2 under way"/u);
   assert.match(en, /New event “Fix/u);
   assert.match(en, /A new conversation/u);
   assert.doesNotMatch(en.replace(/林夏|Lin Xia/gu, ""), /[一-鿿]/u, "the English frame has no Chinese left");
@@ -254,3 +260,16 @@ test("CSS Anchor Positioning in the workbench stylesheet only ever applies where
   }
   assert.doesNotMatch(withoutAnchorSupports, /\b(?:anchor-name|position-anchor)\s*:|\banchor\(/u, "no CSS Anchor property or function leaks outside @supports (anchor-name: ...)");
 });
+
+test("a finished event's result goes to its one other place in one press, and to one of several through the menu", () => runWithLocale("zh", () => {
+  const shelf = { station: "platform.shelf", title: "置物架", icon: "bookmark" }, cards = { station: "cards", title: "卡片夹", icon: "file" }, notes = { station: "notes", title: "笔记", icon: "file" };
+  const card = (targets: (typeof shelf)[], placed?: string) => renderCardResult({ id: "event", preview: "", open: true, shelf: placed ? "done" : "", placed, targets, choosing: true });
+  const stations = (html: string) => [...html.matchAll(/ data-event-receive="([^"]*)"/gu)].map(match => match[1]);
+  const two = card([shelf, cards]);
+  assert.deepEqual(stations(two), ["platform.shelf", "cards"]);
+  assert.doesNotMatch(two, /data-event-receive-more|data-event-receive-menu/u, "one choice needs no menu");
+  assert.match(bare(card([shelf, cards], "cards")), /data-event-receive="cards"[^>]*disabled|disabled[^>]*data-event-receive="cards"/u, "once placed it cannot be placed twice");
+  const three = card([shelf, cards, notes]);
+  assert.match(three, /data-event-receive-more="event"/u);
+  assert.match(three, /data-event-receive-menu="event"[\s\S]*data-event-receive="cards"[\s\S]*data-event-receive="notes"/u);
+}));

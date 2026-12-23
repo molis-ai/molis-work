@@ -1,23 +1,28 @@
 import { DEFAULT_ASSISTANT_BUDGETS, type AssistantBudgets } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import type { AsyncLocalStorage } from "node:async_hooks";
-import { OFFICIAL_CODING_PACK, SYSTEM_TOOL_NAMES, type ExactRef, type ModelEvent, type ModelRequestObserved, type PolicySnapshot, type Runtime, type Skill } from "@prologue/sdk";
+import { CODING_TOOLS, SYSTEM_TOOL_NAMES, type ExactRef, type ModelDispatchAttempt, type ModelEvent, type ModelRequestObserved, type PolicySnapshot, type Runtime, type Skill } from "@prologue/sdk";
 import type { createNodeHost } from "@prologue/sdk/node";
-import type { McpDispatch } from "./prologue-mcp-dispatch.js";
-import type { RoundMcp } from "./prologue-round-mcp.js";
-import type { AgentStartExecution } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { AgentActionClient, AgentWriteChecks } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { ActionView, ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PrologueAdapterPorts, PrologueStartInput } from "./prologue.js";
+import type { McpDispatch, RoundMcp } from "./prologue-mcp-dispatch.js";
+import type { AgentStartExecution, AgentWriteChecks, AgentImageMaterial, AgentRoundSkill, AgentSessionOwner, AgentTextMaterial, AgentRuntimeAdapter, AgentRecalledMemory, AgentMemoryUseReceipt, AgentMcpLibrary, AgentMcpToolRef, AgentMcpSourceRef, AgentCommandOutput, AgentWriteCheckResult, AgentCommandOutputRef, AgentCreateSessionRequest, AgentRunControl, AgentRunRef, AgentSubagentView, AgentRunView, AgentRuntimeCapabilityMatrix, AgentSessionView, AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { agentErrors } from "../errors.js";
-import type { HostMcpConnection, SaveMcpConnection } from "./prologue-mcp.js";
+import type { HostMcpConnection, SaveMcpConnection } from "./prologue-mcp-dispatch.js";
 import type { PrologueSurfacePorts } from "./prologue-surfaces.js";
 import type { AgentReviewQueue } from "../reviews.js";
-import type { RoundFacts } from "./announce-guard.js";
-import type { StopGuard } from "./prologue-stop-guard.js";
+import type { ReplyScope } from "./prologue-reply-ids.js";
 import { agentTool } from "../tool-catalog.js";
 import type { PrologueActionReviews } from "./prologue-action-reviews.js";
 import type { ReviewDecisionControl } from "../review-decisions.js";
 import type { PrologueWorkDelegation } from "./prologue-delegations.js";
+import type { InstructionPart } from "@molis-ai/molis-work-service-prompts";
+import type { ObservationRecorder } from "@molis-ai/molis-work-contracts/services/observation";
+import type { ModelThinking } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import type { AgentPendingQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
+import type { McpProgramFolders } from "./mcp-client.js";
+import type { SupplementaryLocation } from "./prologue-model-switch.js";
+import type { RoundInputs, SessionQueue } from "./prologue-inputs.js";
+import type { PrologueApprovalBridge } from "./prologue-approvals.js";
+import type { RoundDesk, PrologueControlState, PrologueEvent } from "./prologue-stream.js";
 
 /**
  * What the parts of the Node composition share (W4-06 split `initializePrologueNodeAdapter` into them): the adapter's
@@ -39,21 +44,33 @@ export interface PrologueNodeAdapterOptions extends PrologueAdapterPorts {
   boardPermission: import("./prologue-conversation-board.js").BoardPermission;
   /** SDK configuration is fixed when the Home starts its runtime. */
   budgets?: AssistantBudgets;
+  /**
+   * The Host's one price lookup (75-A, decision 99 ⑥, M-05), read for each request whose provider sent no cost, by the request's protocol,
+   * model and origin. Absent, or no price for that model: only a provider's own cost is kept, never a guess.
+   */
+  modelPrice?(target: { readonly protocol: string; readonly model: string; readonly origin: string }): import("@molis-ai/molis-work-contracts/modules/model-providers").ModelPrice | undefined;
   /** Reads the personal model-stream idle setting when a round starts. */
   modelIdleMinutes?(): number | undefined;
+  /**
+   * Reads the person's execution reminder switches (`agent.execution_reminders`, 62-4B-1f): once when the runtime is created, for the
+   * runtime's own repeat notices, and once when each round starts, for the platform's reminders. Absent: every switch at its default.
+   */
+  executionReminders?(): import("@molis-ai/molis-work-contracts/services/agent-execution-reminders").AgentExecutionReminders | undefined;
   /** App taxonomy and live memory authority; absent means memory is unavailable. */
   memory?: import("./prologue-memory-authority.js").PrologueMemoryOptions;
+  /** Optional cross-task source selection before a full snapshot, subject to the SDK's session and memory policy. */
+  beforeCompaction?: import("@prologue/sdk").BeforeCompaction;
   /** Host-owned surface; absence keeps all writes unavailable. */
   reviewQueue?: AgentReviewQueue;
   questionTypes?: readonly import("@molis-ai/molis-work-contracts/services/agent-interaction").AgentQuestionType[]; // typed types every interface showing questions renders; absent or empty: the plain question
   /** The kinds a reference question may ask for, each with its owner's name (T2); offered only with the "reference" type. */
   referenceKinds?: ReadonlyArray<{ kind: string; title: string }>;
   /** Each round's own kinds, from its project's installed plugins (BL-152); absent or empty: the Runtime's `referenceKinds`. */
-  referenceKindsFor?: import("./prologue-reference-kinds.js").ReferenceKindsFor;
+  referenceKindsFor?: import("./prologue-model-switch.js").ReferenceKindsFor;
   /** Reads each object a person picked for a reference question again from its owner before the answer goes on, for its label (S-26); absent: refused. */
   readReferences?: import("./prologue-questions.js").ReferenceReader;
   /**
-   * The side panel's browser pages (specs/archive/side-panel): attached to a business round in their project, looked at and
+   * The side panel's browser pages (specs/archive/side-panel): attached to a round its Host caller gave the panel (`side_panel`) in their project, looked at and
    * driven only through Prologue's interface control. Absent: no round gets the surface tools.
    */
   surfaces?: PrologueSurfacePorts;
@@ -64,9 +81,9 @@ export interface PrologueNodeAdapterOptions extends PrologueAdapterPorts {
    * round that asks for the tool is told no server is configured for that file type; nothing is downloaded.
    */
   codeIntelligence?: {
-    readonly servers: readonly import("../code-intelligence/index.js").LanguageServerSpec[];
+    readonly servers: readonly import("@molis-ai/molis-work-service-code-intelligence").LanguageServerSpec[];
     /** Finds a server's program, and npm for a download, on this machine (the Host's `resolveLocalExecutable`, C-06). */
-    readonly findProgram: import("../code-intelligence/readiness.js").FindProgram;
+    readonly findProgram: import("@molis-ai/molis-work-service-code-intelligence").FindProgram;
     /** Q5: the person's download switch, the registry, and this Home's isolated tools root. */
     readonly downloadsAllowed?: boolean;
     readonly registry?: string;
@@ -78,6 +95,12 @@ export interface PrologueNodeAdapterOptions extends PrologueAdapterPorts {
   app: { readonly appId: string; readonly appVersion: string };
   /** Where the Node host keeps its own storage. A Host fact, never surfaced to Plugins. */
   storageRoot: string;
+  /** Where the App keeps its own credentials, asked for every command and file operation: neither gets in there, though a command reads most of the disk (C-02). */
+  privatePaths?: () => readonly string[];
+  /** The folders kept for the programs of the projects' MCP servers. */
+  mcpProgramFolders?: McpProgramFolders;
+  /** The person's stored consent to run commands without a working system sandbox when the Runtime starts (D-28); changed later through `setCommandSandboxConsent`. */
+  commandSandboxConsent?: boolean;
   /** A genuine live parent for this exact storage root; only the Host composition can pass it. */
   storageOwner?: import("@molis-ai/molis-work-storage").StorageOwner;
   /**
@@ -97,12 +120,16 @@ export interface PrologueNodeAdapterOptions extends PrologueAdapterPorts {
 }
 
 export type NodeHost = ReturnType<typeof createNodeHost>;
+
 export type DispatchGuard = NonNullable<AgentStartExecution["beforeDispatch"]>;
-export type DispatchControl = ReviewDecisionControl & { readonly mcp?: McpDispatch; readonly modelIdleMs?: number; prepareDispatch?: DispatchGuard; bindModelDispatch?(callId: string): (() => void) | undefined };
+
+export type DispatchControl = ReviewDecisionControl & { readonly mcp?: McpDispatch; readonly modelIdleMs?: number; prepareDispatch?: DispatchGuard; bindModelDispatch?(callId: string, idle: () => boolean): (() => void) | undefined;
+  /** A single call's check of the exact target before each model send (104-1): a backup's binding is rechecked as the primary's is. */
+  approveModelAttempt?(attempt: ModelDispatchAttempt): Promise<void> };
+
 export type DispatchGuards = AsyncLocalStorage<DispatchControl>;
+
 export type CommandEvent = Extract<ModelEvent, { type: "command-receipt" }>;
-/** The kinds of ending a round's stop check holds once each. */
-export type HeldKind = "memory" | "button" | "saved" | "announce";
 
 /** What the rounds of this runtime keep beside the SDK, in memory, by session or by run. */
 export interface RoundState {
@@ -110,8 +137,8 @@ export interface RoundState {
   readonly registeredMethods: Map<string, Skill>;
   readonly sessions: Map<string, ExactRef<"session">>;
   readonly actionToolSessions: Set<string>;
-  /** The gateway a business session's latest round runs with, for describing a held change to the person. */
-  readonly gatewayRuns: Map<string, NonNullable<PrologueStartInput["action_gateway"]> & { declare?(view: ActionView): void }>;
+  /** The gateway a session's latest round runs with, for describing a held change to the person. */
+  readonly gatewayRuns: Map<string, NonNullable<PrologueStartInput["action_gateway"]> & { meet?(view: ActionView): void; declare?(view: ActionView): void }>;
   /** Per session, the capability ids the round now running has seen offered (its replies do not show them to the person). */
   readonly gatewayKnown: Map<string, Set<string>>;
   /** Per session, the exact identities the round now running has seen offered (so one gone later reads as taken away). */
@@ -120,22 +147,21 @@ export interface RoundState {
   readonly actionReviews: Map<string, PrologueActionReviews>;
   /** What the check before review found for a proposed write, by session, path and the exact text (prologue-write-checks.ts). */
   readonly writeChecks: Map<string, AgentWriteChecks>;
-  /** Why each held ending was held, in order (the runtime's event does not say). */
-  readonly heldLabels: Map<string, Array<{ target: string; summary: string }>>;
-  /** Per business session, what the round now running really kept and forgot, and whether it could: switched off, or given without the tool that keeps (or forgets), as a work handed down by another work is. */
-  readonly memoryRounds: Map<string, { keep: number; forget: number; off: boolean; without: { keep: boolean; forget: boolean } }>;
-  /** Capability calls this round finished without error: a reply may not say something was saved when no change was. */
-  readonly changeRounds: Map<string, { client: AgentActionClient; invoked: ExactActionReference[] }>;
-  /** Per session, the stop check's view of the round now running (prologue-stop-guard.ts); the sessions whose check is registered. */
-  readonly stopGuards: Map<string, StopGuard>;
-  readonly stopHooks: Set<string>;
-  /** Per run, what the round called and how each call ended, from its events (ending-review.ts). */
-  readonly roundFacts: Map<string, RoundFacts>;
+  /** Per session, whose words its round replies in; per run, the identifiers the Host issued to the model in it (prologue-reply-ids.ts). */
+  readonly replyScopes: Map<string, ReplyScope>;
+  readonly replyIds: Map<string, Set<string>>;
+  /** Rounds whose next step the person did not let start: they take up no other, and their conversation's goal waits. */
+  readonly heldSteps: Set<string>;
   readonly actionControllers: Map<string, AbortController>;
   readonly runRoots: Map<string, ExactRef<"authorized-root">>;
-  readonly activeRuns: Map<string, { readonly selectPrompt?: import("../model-dispatch.js").SelectPrompt; live(): boolean; assertAuthority(): void; steer(text: string, prompt: import("@molis-ai/molis-work-contracts/platform/model-prompts").OwnedPrompt): Promise<void>;
+  readonly activeRuns: Map<string, { readonly selectPrompt?: import("../model-dispatch.js").SelectPrompt; live(): boolean; assertAuthority(): void;
+    /** The Host's own note at the conversation's tail, as an app input, with what people see of it instead. Answers the id the round took it under. */
+    steer(text: string, prompt: import("@molis-ai/molis-work-contracts/platform/model-prompts").OwnedPrompt, facts: import("../material-instructions.js").NoteFacts): Promise<string>;
     usePolicy?(id: string, assertCurrent: () => void): void; useExact?(id: string, control: ReviewDecisionControl): void;
-    stop?(): Promise<void>; readonly policy?: PolicySnapshot; readonly work?: PrologueWorkDelegation; readonly workSelection?: boolean; readonly mcp?: RoundMcp }>;
+    stop?(): Promise<void>; readonly policy?: PolicySnapshot; readonly work?: PrologueWorkDelegation; readonly workSelection?: boolean; readonly mcp?: RoundMcp;
+    readonly checkGoal?: import("./prologue-board-view.js").GoalCheck;
+    /** A conversation's own round only: aborted once it is stopped, revoked or over. */
+    readonly signal?: AbortSignal }>;
   /** Run ids started during this adapter process lifetime; historical restore only reads earlier processes. */
   readonly sessionRuns: Set<string>;
   /** Which session each run belongs to, and the run ref, so "allow in this app this round" binds to that run. */
@@ -143,14 +169,18 @@ export interface RoundState {
   readonly runRefs: Map<string, ExactRef<"run">>;
   readonly reviewEffects: Map<string, ExactRef<"effect">>;
   readonly commandEvents: Map<string, CommandEvent[]>;
+  /** SDK handles are immutable. A retry or cancellation replaces the handle and cannot inherit this read failure. */
+  readonly unconfirmedQueues: WeakSet<import("@prologue/sdk").SubagentHandle>;
+  readonly queueChanges: Set<(session: string) => void>;
   readonly subagentBridgeErrors: Map<string, Record<string, string>>;
   /** Each session's main round running now, for messages that should reach it at once. */
   readonly liveSessions: Map<string, string>;
   /** Each running round's own pre-dispatch check, asked again before every child it dispatches. */
   readonly dispatchChecks: Map<string, DispatchGuard>;
   /** Runs' first-dispatch bindings; invoked before the SDK freezes the child's first run. */
+  readonly childSlots: Map<string, Awaited<ReturnType<NonNullable<AgentStartExecution["childSlot"]>>>>;
   readonly childAdmissions: Map<string, NonNullable<import("./prologue-collaboration.js").DispatchChecks["onAdmitted"]>>;
-  readonly subagentListeners: Set<(parentRunId: string) => void>;
+  readonly subagentListeners: Set<(parentRunId: string, kind?: "delta") => void>;
   readonly childActionControllers: Map<string, AbortController>;
   /** Who hears each model request the runtime's rounds send (the run store, which records it against its round). */
   readonly modelRequests: Set<(request: ModelRequestObserved) => void>;
@@ -159,10 +189,10 @@ export interface RoundState {
 export function createRoundState(): RoundState {
   return {
     registeredMethods: new Map(), sessions: new Map(), actionToolSessions: new Set(), gatewayRuns: new Map(), gatewayKnown: new Map(), gatewayOffered: new Map(),
-    gatewayHooks: new Set(), actionReviews: new Map(), writeChecks: new Map(), heldLabels: new Map(), memoryRounds: new Map(), changeRounds: new Map(),
-    stopGuards: new Map(), stopHooks: new Set(), roundFacts: new Map(), actionControllers: new Map(), runRoots: new Map(), activeRuns: new Map(), sessionRuns: new Set(), runSessions: new Map(),
-    runRefs: new Map(), reviewEffects: new Map(), commandEvents: new Map(), subagentBridgeErrors: new Map(),
-    liveSessions: new Map(), dispatchChecks: new Map(), childAdmissions: new Map(), subagentListeners: new Set(), childActionControllers: new Map(), modelRequests: new Set(),
+    gatewayHooks: new Set(), actionReviews: new Map(), writeChecks: new Map(),
+    replyScopes: new Map(), replyIds: new Map(), heldSteps: new Set(), actionControllers: new Map(), runRoots: new Map(), activeRuns: new Map(), sessionRuns: new Set(), runSessions: new Map(),
+    runRefs: new Map(), reviewEffects: new Map(), commandEvents: new Map(), subagentBridgeErrors: new Map(), unconfirmedQueues: new WeakSet(), queueChanges: new Set(),
+    liveSessions: new Map(), dispatchChecks: new Map(), childSlots: new Map(), childAdmissions: new Map(), subagentListeners: new Set(), childActionControllers: new Map(), modelRequests: new Set(),
   };
 }
 
@@ -191,15 +221,15 @@ export function unexecutedApprovalCallOf(
 export async function readResourceText(runtime: Runtime, ref: ExactRef<"resource">): Promise<string> {
   const handle = runtime.resources.inspect(ref);
   if (!handle || handle.mediaKind !== "text" || !Number.isSafeInteger(handle.byteLength) || handle.byteLength < 0
-    || handle.byteLength > 1024 * 1024) throw new Error("要输入的文字不可读取");
+    || handle.byteLength > 1024 * 1024) throw agentErrors.capability_unavailable("Text input resource is unreadable", { key: "workbench.prologue.error.text-unreadable" });
   const bytes = new Uint8Array(handle.byteLength);
   let offset = 0;
   while (offset < bytes.byteLength) {
     const requested = Math.min(64 * 1024, bytes.byteLength - offset);
     const chunk = await runtime.resources.readChunk(ref, offset, requested);
-    if (chunk.offset !== offset || !chunk.bytes.byteLength || chunk.bytes.byteLength > requested) throw new Error("要输入的文字不完整");
+    if (chunk.offset !== offset || !chunk.bytes.byteLength || chunk.bytes.byteLength > requested) throw agentErrors.capability_unavailable("Invalid text input chunk", { key: "workbench.prologue.error.text-unreadable" });
     bytes.set(chunk.bytes, offset); offset += chunk.bytes.byteLength;
-    if (chunk.done !== (offset === bytes.byteLength)) throw new Error("要输入的文字提前结束或长度不符");
+    if (chunk.done !== (offset === bytes.byteLength)) throw agentErrors.capability_unavailable("Text input length mismatch", { key: "workbench.prologue.error.text-unreadable" });
   }
   return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
 }
@@ -207,27 +237,27 @@ export async function readResourceText(runtime: Runtime, ref: ExactRef<"resource
 /** An execution resource (a review, a receipt), read whole and exactly, as JSON; anything short or out of order is refused. */
 export async function readResource(runtime: Runtime, ref: ExactRef<"resource">) {
   const handle = runtime.resources.inspect(ref);
-  if (!handle || handle.byteLength > 8 * 1024 * 1024) throw new Error("完整执行资源不可读取，不能使用截断内容");
+  if (!handle || handle.byteLength > 8 * 1024 * 1024) throw new Error("Complete execution resource unavailable");
   const bytes = new Uint8Array(handle.byteLength);
   let offset = 0;
   while (offset < bytes.byteLength) {
     const chunk = await runtime.resources.readChunk(ref, offset, Math.min(64 * 1024, bytes.byteLength - offset));
-    if (chunk.offset !== offset || !chunk.bytes.byteLength || offset + chunk.bytes.byteLength > bytes.byteLength) throw new Error("执行资源不完整");
+    if (chunk.offset !== offset || !chunk.bytes.byteLength || offset + chunk.bytes.byteLength > bytes.byteLength) throw new Error("Invalid execution resource chunk");
     bytes.set(chunk.bytes, offset); offset += chunk.bytes.byteLength;
-    if (chunk.done && offset !== bytes.byteLength) throw new Error("执行资源提前结束");
+    if (chunk.done && offset !== bytes.byteLength) throw new Error("Execution resource ended early");
   }
   return JSON.parse(new TextDecoder().decode(bytes));
 }
 
 /** Translate the Host vocabulary at the SDK boundary; unknown tools fail before a Run. */
-/** The tools a scenario pack contributes: the round's pack provides them, so they are not in the SDK's system closed set. */
-const PACK_TOOL_NAMES: ReadonlySet<string> = new Set((OFFICIAL_CODING_PACK.tools ?? []).map(tool => tool.registration.name));
+/** The SDK's coding tools: a round binds them with Work's own runners, so they are not in the SDK's system closed set. */
+const CODING_TOOL_NAMES: ReadonlySet<string> = new Set(Object.values(CODING_TOOLS).map(tool => tool.name));
 
 export function prologueToolName(name: string): string {
   const translated = agentTool(name)?.runtime_name;
-  const known = translated !== undefined && ((SYSTEM_TOOL_NAMES as readonly string[]).includes(translated) || PACK_TOOL_NAMES.has(translated));
+  const known = translated !== undefined && ((SYSTEM_TOOL_NAMES as readonly string[]).includes(translated) || CODING_TOOL_NAMES.has(translated));
   if (!translated || !known) {
-    throw new Error(`agent.capability_unavailable: Prologue 不认识工具 ${name}`);
+    throw agentErrors.capability_unavailable("Unknown Prologue tool", { key: "common.error.invalid" });
   }
   return translated;
 }
@@ -238,7 +268,7 @@ export async function stageInstructions(
   instructions: string, maxChars = DEFAULT_ASSISTANT_BUDGETS.instructionChars,
 ): Promise<ExactRef<"resource"> | undefined> {
   if (instructions.length > maxChars) {
-    throw agentErrors.capability_unavailable(`本轮指令超过设置的 ${maxChars} 字符预算，未启动执行。`);
+    throw agentErrors.capability_unavailable("Round instructions exceed the character limit", { key: "workbench.prologue.error.instruction-limit", args: { limit: maxChars } });
   }
   if (instructions.trim() === "") return undefined;
   return stageTextResource(sdk, instructions, "role-instructions");
@@ -258,4 +288,301 @@ export async function stageTextResource(sdk: Pick<Runtime, "resources">, text: s
     stage.discard();
     throw error;
   }
+}
+
+/**
+ * The ports the Prologue adapter (prologue.ts) needs, not a mirror of the SDK: the SDK's own shapes stay in the
+ * composition file, so the adapter is testable without a model, a network or a disk.
+ */
+
+/** What the Host must supply before a Run can start. The adapter reads, never stores. */
+export interface PrologueModelConfiguration {
+  protocol: string;
+  endpoint: string;
+  model: string;
+  /** Opaque credential reference. The adapter never sees the secret itself. */
+  credential_ref: string;
+  /** The model's configured context window. Absent means unknown; the runtime default then applies. */
+  context_tokens?: number;
+  /** Optional per-model output token ceiling configured by the person. Absent leaves output sizing to the provider/protocol default. */
+  max_output_tokens?: number;
+  /** The person's compaction rate for this model, a percentage of its window. Absent: the Agent's own line applies. */
+  compact_at_percent?: number;
+  /**
+   * Prompt cache mode for this Run. Absent is `off`, and `off` must behave
+   * exactly as if caching did not exist — no field is sent at all.
+   */
+  prompt_cache?: "off" | "best-effort" | "required";
+  /** The model thinks before answering: adaptive, or within a budget. Absent means off. */
+  thinking?: ModelThinking;
+  /** Thinking is off and the person marked this model as taking an explicit "off". Absent: no thinking field is sent for off. */
+  thinking_off?: true;
+  /** The person marked this model as taking a reasoning effort; only then may a round choose one. */
+  reasoning_effort?: true;
+  /** What the model settings say about seeing images. Absent means unknown — never guessed. */
+  vision?: boolean;
+  /** Managed gateway response metadata is enabled only for the selected managed model. */
+  managed_response_metadata?: true;
+}
+
+/** Runs a tool attempt inside the Host's record of it; it adds nothing to what the attempt does, waits for or returns. */
+export type RunToolAttempt = <T>(attempt: { readonly run_id: string; readonly tool_call_id: string }, run: () => Promise<T>) => Promise<T>;
+
+export interface PrologueAdapterPorts {
+  /** The current model configuration, or null when the user has not set one. */
+  modelConfiguration(selection?: AgentStartRequest["model_selection"]): Promise<PrologueModelConfiguration | null>;
+  /** Sanitizes leaked internal identifiers inline on a person-facing reply of a round that acts through actions (`D-61` / `D18`, never denies/rewrites). */
+  sanitizeReply?(runId: string, sessionId: string, text: string): string;
+  /** Project actual SDK Context receipts into the App's existing memory ledger. Never a model tool. */
+  memoryUsage?(receipt: AgentMemoryUseReceipt): void | Promise<void>;
+  /**
+   * The work records' recorder for one round, bound when it starts to the session's owner and the call that started it
+   * (observation-collection contract-design §4). Absent, or undefined for a round: that round is not recorded.
+   */
+  observeRun?(start: { owner: AgentSessionOwner; call_id?: string }): ObservationRecorder | undefined;
+  /**
+   * Run one tool attempt so that the actions it calls, and what their owners report meanwhile, are recorded under it (63-1). The run and the
+   * call number are the runtime's own stamp on the call, never an argument. Absent: the attempt runs the same and its actions are not joined.
+   */
+  toolAttempt?: RunToolAttempt;
+}
+
+export interface PrologueRunPort {
+  ref: { id: string };
+  subscribe(listener: (event: PrologueEvent) => void): () => void;
+  cancel(): Promise<void>;
+}
+
+/** The Host stopped a round itself (`watchRoundLifecycle`): which kind of stop, for the person's words, and a diagnostic for developers. */
+export interface PrologueHostStop {
+  readonly category: Extract<import("@molis-ai/molis-work-contracts/services/agent-host").AgentStopCategory,
+    "question-unreadable" | "suggestion-unreadable" | "supplement-unavailable">;
+  readonly reason: string;
+}
+
+export interface PrologueControlPort extends RoundInputs {
+  state: PrologueControlState;
+  stop(reason: "stopped" | "cancelled", replyOnly?: true): void | Promise<void>;
+  /** Why the Host itself stopped this round: its category and a diagnostic; absent when the person or the runtime stopped it. */ readonly hostStop?: PrologueHostStop;
+  pause(): void;
+  resume(): void;
+  /** Revalidate the original invocation after model-selection waits. */ beforeModelSwitch?(): Promise<void>;
+  /** Later model calls of this Run go to this target, from its next model boundary. Absent where the runtime cannot. */
+  switchModel?(target: Pick<PrologueModelConfiguration, "protocol" | "endpoint" | "model" | "credential_ref" | "managed_response_metadata">, beforeAccept: () => void): Promise<void>;
+  subscribe(listener: () => void): () => void;
+}
+
+export interface PrologueStartInput {
+  /** Recheck original activation immediately before dispatch; never persisted. */
+  beforeStart?: AgentStartExecution["beforeStart"];
+  assertBeforeStart?: AgentStartExecution["assertBeforeStart"];
+  beforeDispatch?: AgentStartExecution["beforeDispatch"];
+  childSlot?: AgentStartExecution["childSlot"];
+  informChild?: AgentStartExecution["informChild"];
+  selectPrompt?: import("../model-dispatch.js").SelectPrompt;
+  materialDispatch?: import("../model-dispatch.js").MaterialDispatch;
+  onModelDispatch?: import("../model-dispatch.js").Sent;
+  assertBeforeDispatch?: AgentStartExecution["assertBeforeDispatch"];
+  revocationSignal?: AgentStartExecution["revocationSignal"];
+  readHeldText?: AgentStartExecution["readHeldText"];
+  delegation?: AgentStartExecution["delegation"];
+  disposeDispatch?: AgentStartExecution["disposeDispatch"];
+  subagentGateway?: AgentStartExecution["subagentGateway"];
+  actions?: NonNullable<AgentStartRequest["role"]>["actions"];
+  action_gateway?: NonNullable<AgentStartRequest["role"]>["action_gateway"];
+  subagent_workspaces?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentSubagentWorkspace[];
+  subagents?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentFrozenSubagentRole[];
+  /** Host provenance, persisted before execution; never credentials or event history. */
+  original_input?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentOriginalInput;
+  provenance: { frozen: AgentRunView["frozen"]; started_at: string;
+    /** Exact SDK caller slot for a task delivered by range. Its original stays in the same encrypted attempt. */
+    paged_task?: { id: string; opening: string; use?: import("@molis-ai/molis-work-contracts/platform/model-prompts").PromptUse };
+    task_spans?: readonly import("../model-dispatch.js").MaterialSpan[] };
+  session_id: string;
+  root_path?: string;
+  model: PrologueModelConfiguration;
+  model_selection?: AgentStartRequest["model_selection"];
+  /** The Host trusted the project: the runtime may give the round the repository's instruction files. Never from the request. */
+  project_trusted?: true;
+  /** Character frozen from the Plugin's own role declaration. */
+  character: {
+    id: string;
+    name: string;
+    role: string;
+    /** Composed prompt bodies. The composition stages them as a resource. */
+    instructions: readonly InstructionPart[];
+    tools: string[];
+    result_schema?: NonNullable<AgentStartRequest["role"]>["result_schema"];
+  };
+  /**
+   * The round's own words to the model, in order: they go to the tail of the round's dynamic system part, never into the
+   * character's instructions, so those stay byte for byte the same from round to round (KV-cache prefix, decision 92 ⑤).
+   */
+  round_tail?: readonly InstructionPart[];
+  /** The plugin's own check of the conversation's goal, for this round (prologue-goals.ts). */
+  goal_check?: import("./prologue-board-view.js").GoalCheck;
+  compaction?: { prompt: string; above_tokens: number };
+  task: string;
+  /** Memories the Host chose for this run; the runtime re-reads each and injects it as data. */
+  memory?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory;
+  text_materials?: readonly AgentTextMaterial[];
+  /** Images shown to the model in this Run: the caller's attachments, taken in by the runtime for this Run. */
+  image_materials?: ReadonlyArray<AgentImageMaterial & { resource: { id: string; revision: number } }>;
+  skills?: readonly AgentRoundSkill[];
+  mcp_tools?: readonly AgentMcpToolRef[];
+  mcp_sources?: readonly AgentMcpSourceRef[];
+  /** Read-only work never asks to write; the Host decides this, not the model. */
+  mode: "plan" | "build";
+  /** `digest`: the task carries earlier rounds; do not replay the session's verbatim history. */
+  history?: "digest";
+  /** The wait this round was queued behind; it takes that wait's cell over. */
+  queued_wait_id?: string;
+  background_wait_id?: string;
+  /** The supplements waiting in the session that this round takes (agent-inputs). */ queued?: import("@molis-ai/molis-work-contracts/services/agent-inputs").AgentQueuedInputs;
+  /** The session's name as the person sees it. */
+  session_title?: string;
+  /** The Host's trusted caller gave the round the project's side panel (`AgentFrozenRole.side_panel`). */
+  side_panel?: true;
+}
+
+/** Host observation times only; the SDK ledger owns content and execution state. */
+export interface PrologueRunTiming {
+  turns: Array<{ turn_id: string; at: string | null }>;
+  activity: Array<{ call_id: string; at: string | null }>;
+  ended_at: string | null;
+}
+
+export interface PrologueRuntimePort {
+  budgets?: import("@molis-ai/molis-work-contracts/services/assistant-budgets").AssistantBudgets;
+  actionTools?: boolean;
+  /** The window the runtime packs against when a model states none; a configured window is capped by it. */
+  defaultContextWindowTokens?: number;
+  readStepBoard?(run: AgentRunRef): Promise<AgentRunView["step_board"]>;
+  subagents?: Omit<import("@molis-ai/molis-work-contracts/services/agent-host").AgentSubagentsCapability, "listForRuns"> & {
+    listForRuns?(parents: readonly AgentRunRef[], readParent: (run: AgentRunRef) => Promise<unknown>): Promise<AgentSubagentView[]>;
+    sessionOf(run: AgentRunRef, subagentId: string): string;
+  };
+  projectBoard?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentProjectBoardCapability;
+  messages?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentSessionMessagesCapability;
+  collaboration?: import("./prologue-confirmed-plan.js").PlanCollaborationPort;
+  /** The session's queue for the next round; absent where the runtime keeps none. */ queue?: SessionQueue;
+  background?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentBackgroundCapability;
+  /** Each conversation's task board as a person reads it (91-2T), by session; the adapter adds what the rounds on it are asking. */
+  conversationBoard?: import("./prologue-board-view.js").ConversationBoardPort;
+  conversation?: import("@molis-ai/molis-work-contracts/services/agent-conversations").AgentConversationCapability;
+  recovery?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecoveryCapability;
+  /** The runtime's durable local queue for timed work. */
+  schedule?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentScheduleCapability;
+  /** Prologue Memory, scope by scope. */
+  memory?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentMemoryCapability;
+  /**
+   * Takes a picture in for one Run (PNG, JPEG, GIF or WebP, recognised by its bytes), and lets it go when the Run is over. The
+   * picture's own copy is the caller's conversation attachment; the runtime only holds it while a Run shows it to the model.
+   */
+  images?: {
+    intake(input: { bytes: Uint8Array; name: string }): Promise<{ resource: { id: string; revision: number }; media_type: string }>;
+    release(resource: { id: string; revision: number }): Promise<void>;
+  };
+  checkpoints?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentCheckpointsCapability;
+  mcpLibrary?: AgentMcpLibrary;
+  saveRunTiming?(run: AgentRunRef, timing: PrologueRunTiming, stopCategory?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentStopCategory): Promise<void>;
+  /** This runtime prepares selected bounded text methods through SDK public APIs. */
+  inlineMethods?: boolean;
+  /** Node composition actually supplies a cancellable SDK ContextCompactor. */
+  compaction?: boolean;
+  /** null only when the original owner confirms the question was answered. */
+  readPendingQuestion?(run: AgentRunRef, pendingId: string, revision: number): Promise<AgentPendingQuestion | null>;
+  /** Current original SDK approval facts, observed without answering or dispatching anything. */
+  unexecutedApprovalCall?(run: AgentRunRef, waiting: import("./prologue-stream.js").PrologueApprovalWaiting): string | undefined;
+  /** Hear each model request a round sends, as the runtime handed it to the Host; returns how to stop hearing. */
+  /** Each model request the runtime settles, with the runs above it when a subagent sent it (nearest first; empty for a round of ours). */
+  listenModelRequests?(listen: (request: import("@prologue/sdk").ModelRequestObserved, lineage: () => readonly string[]) => void): () => void;
+  readWriteChecks?(sessionId: string, runId: string, writeIds: string[]): Promise<AgentWriteCheckResult[]>;
+  readCommandOutput?(sessionId: string, ref: AgentCommandOutputRef): Promise<AgentCommandOutput>;
+  /** The Host's original gateway refusals (label and code) and SDK approval decisions, addressed by this run and its call ids. */
+  readToolFailures?(run: AgentRunRef): Promise<import("./prologue-stream-helpers.js").ToolFailureRecords>;
+  sessions: {
+    lifecycle?: AgentRuntimeAdapter["sessionLifecycle"];
+    create(input: AgentCreateSessionRequest, execution?: AgentStartExecution): Promise<{ ref: { id: string } }>;
+    stageSupplement?(sessionId: string, identity: string, facts: import("../material-instructions.js").SupplementContext, check?: () => void): Promise<void>;
+    originalInput?(sessionId: string, input: Pick<AgentStartRequest, "original_input" | "continued_from">): Promise<import("@molis-ai/molis-work-contracts/services/agent-host").AgentOriginalInput | undefined>;
+    readOriginalInput?: AgentRuntimeAdapter["readOriginalInput"];
+    inputIdByKey?(sessionId: string, key: string): Promise<string | undefined>;
+    notify?: import("@molis-ai/molis-work-contracts/services/agent-inputs").AgentInputsPort["notify"];
+    locateInput?(sessionId: string, inputId: string): Promise<SupplementaryLocation | undefined>;
+    restore?(sessionId: string): Promise<PrologueRestoredSession | undefined>;
+    /** Same owner/recovery checks as restore, without restoring historical controls or retaining transcripts. */
+    readStatus?(sessionId: string): Promise<{
+      owner: AgentSessionView["owner"];
+      recovery?: AgentSessionView["recovery"];
+      latest?: PrologueRestoredSession["runs"][number];
+      planned?: AgentRunRef;
+    } | undefined>;
+    /** Supplements waiting for the next round; undefined when unreadable. */ queued?(sessionId: string): Promise<import("@molis-ai/molis-work-contracts/services/agent-inputs").AgentQueuedInput[] | undefined>;
+  };
+  startAgentRun(input: PrologueStartInput): Promise<{
+    run: PrologueRunPort;
+    control: PrologueControlPort;
+    /** The instruction files this round was given, as recorded in its index (`frozen.instructions`); absent when not recorded. */
+    instructions?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRunInstructions;
+    /** Which languages the round can understand, as recorded in its index (`frozen.code_intelligence`); absent when it has none. */
+    code_intelligence?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRunCodeIntelligence;
+    memory?: import("@prologue/sdk").AgentMemoryControl;
+  } & RoundDesk>;
+  shutdown(): Promise<unknown>;
+}
+
+export interface PrologueRestoredSession {
+  title: string;
+  /** The session this one took its conversation over from, by id. */
+  continues?: string;
+  forked_from?: { session: string; run?: string };
+  owner: AgentSessionView["owner"];
+  recovery?: AgentSessionView["recovery"];
+  runs: Array<{
+    ref: AgentRunRef;
+    frozen: AgentRunView["frozen"];
+    started_at: string;
+    task: string;
+    task_opening?: string;
+    original_input?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentOriginalInput;
+    memory_context?: Pick<AgentRecalledMemory, "consumer" | "usage"> & Partial<Pick<AgentRecalledMemory, "class_restrictions" | "current_scene">>;
+    stop_intent?: "stopped" | "cancelled";
+    /** Why the Host stopped this run itself, when it did. */ stop_reason?: string;
+    stop_category?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentStopCategory;
+    /** The runtime holds this run as finished (sealed), whatever its saved progress shows. */
+    terminal?: boolean;
+    /** The original SDK effect still has no verified result. */
+    uncertain_effect?: true;
+    /** Parked at a normal shutdown on an answerable pure Q&A question with no uncertain effects. */
+    parked?: true;
+    timing?: PrologueRunTiming;
+    original_questions?: Array<{ pending_id: string; pending_revision: number; kind: string; why: string }>;
+    /** The Host's own refusals of this run's calls, by call id. */
+    tool_refusals?: import("./prologue-stream-helpers.js").ToolFailureRecords;
+    /** May be a durable incomplete prefix. Only an actual terminal event proves an ended Run. */
+    events?: readonly PrologueEvent[];
+  } & RoundDesk>;
+}
+
+export interface PrologueAdapterOptions extends PrologueAdapterPorts {
+  runtime: PrologueRuntimePort;
+  providerVersion?: string;
+  /**
+   * The bridge that puts this Runtime's pending effects in front of the user.
+   *
+   * Attaching it is what makes writes and commands honestly supported: with it,
+   * every effect stops at the Host's review queue and waits for a decision.
+   * Without it those capabilities stay `unsupported`, because a Run could
+   * otherwise write with no recorded approval.
+   */
+  approvals?: PrologueApprovalBridge;
+  /** Delivers an answer to one pending question the Run is stopped on; `queued` when the Run was parked and the answer waits for the session's next round. */
+  answerPending?(run: AgentRunRef, answer: Extract<AgentRunControl, { kind: "answer" }>, fromParent?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentParentAnswer): Promise<"delivered" | "queued">;
+  /**
+   * Narrows the matrix further. Writes and commands stay off until the
+   * approval bridge is attached for this Runtime.
+   */
+  capabilities?: Partial<AgentRuntimeCapabilityMatrix>;
+  now?: () => Date;
 }

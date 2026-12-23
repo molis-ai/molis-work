@@ -1,3 +1,4 @@
+import { pressSideTool } from "./fixtures/workbench-bar.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -12,11 +13,12 @@ import { deferred } from "./fixtures/home-runtime.js";
 
 const candidate = '[data-look-card="folio"] .mw-look-card__pick';
 const proof = "document.querySelector('.mw-look-proof')";
+const canvas = `${proof}.querySelector('.mw-look-proof__canvas')`;
 const pageSkin = "document.documentElement.dataset.uiSkin";
 const shown = "JSON.parse(document.getElementById('ui-environment')?.dataset.selection ?? 'null')?.skin.id";
-const toast = "document.querySelector('[data-toast], [data-settings-toast], [data-molis-host-toast]')";
+const toast = "document.querySelector('[data-toast], [data-molis-host-toast]')";
 const folio = "folio@1";
-const soft = "soft-workbench@1";
+const standard = "pure-studio@1";
 
 /** The Home's stored appearance row, read beside the running Host (113 ⑩: one row in home.db, last write wins). */
 function storedAppearance(home: string): { selection_json: string; updated_at: string } | undefined {
@@ -48,13 +50,13 @@ test("FSS-01 FSS-02 FSS-08 FSS-20 FSS-27 FSS-32 a click in real settings puts a 
   await b.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }, { name: "prefers-color-scheme", value: "light" }] }, b.sessionId);
   await issue.go(`/projects/${b.projectId}/?settings=appearance`);
   await b.waitFor(`document.querySelector(${JSON.stringify(candidate)})?.getClientRects().length && typeof molisWorkRestoreAppearance === 'function'`);
-  await b.click(`[data-side-tab="plugin:${builtinPluginUuid("issues")}/capture"]`);
+  await pressSideTool(b, `plugin:${builtinPluginUuid("issues")}/capture`);
   await issue.composerFocused();
   const originalFrame = await issue.frame.frameId();
   await issue.type("保留这段 Issue 草稿");
   assert.equal(await issue.ask("$('[data-issue-composer] [name=description]').value"), "保留这段 Issue 草稿");
-  assert.equal(await b.evaluate(pageSkin), soft);
-  assert.equal(await issue.ask("d.documentElement.dataset.uiSkin"), soft);
+  assert.equal(await b.evaluate(pageSkin), standard);
+  assert.equal(await issue.ask("d.documentElement.dataset.uiSkin"), standard);
   assert.equal(requests.filter(path => path.includes("/folio-") && path.endsWith(".woff2")).length, 0, "Soft requests no Folio face");
   assert.equal(storedAppearance(b.homeDirectory), undefined, "an untouched Home stores no choice");
 
@@ -67,8 +69,8 @@ test("FSS-01 FSS-02 FSS-08 FSS-20 FSS-27 FSS-32 a click in real settings puts a 
   await issue.until(`d.documentElement.dataset.uiSkin === '${folio}'`);
   assert.equal(await issue.frame.frameId(), originalFrame);
   assert.equal(await issue.ask("$('[data-issue-composer] [name=description]').value"), "保留这段 Issue 草稿");
-  assert.equal(await b.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--page').trim()"), "#f4ede2");
-  assert.equal(await b.evaluate(`getComputedStyle(${proof}.querySelector('.mw-look-proof__canvas')).getPropertyValue('--page').trim()`), "#f4ede2", "the specimen draws the look in use");
+  assert.equal(await b.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--page').trim()"), "#fffdf8");
+  assert.equal(await b.evaluate(`getComputedStyle(${proof}.querySelector('.mw-look-proof__canvas')).getPropertyValue('--page').trim()`), "#fffdf8", "the specimen draws the look in use");
   assert.match(await issue.ask<string>("getComputedStyle(d.documentElement).getPropertyValue('--font')"), /Nunito Variable/u);
   assert.ok(requests.some(path => path === "/assets/folio-nunito-latin.woff2"));
   assert.equal(await b.evaluate(`document.querySelector(${JSON.stringify(candidate)}).getAttribute('aria-pressed')`), "true");
@@ -89,8 +91,8 @@ test("FSS-01 FSS-02 FSS-08 FSS-20 FSS-27 FSS-32 a click in real settings puts a 
 
   // The toast's undo is the same direct write of what was in use before.
   await b.click("[data-toast-action]");
-  await b.waitFor(`${pageSkin} === '${soft}' && ${shown} === 'soft-workbench'`);
-  await issue.until(`d.documentElement.dataset.uiSkin === '${soft}'`);
+  await b.waitFor(`${pageSkin} === '${standard}' && ${shown} === 'pure-studio'`);
+  await issue.until(`d.documentElement.dataset.uiSkin === '${standard}'`);
   await b.waitFor(`${toast}.textContent.includes('已撤销')`);
   assert.equal(await issue.frame.frameId(), originalFrame);
 
@@ -98,8 +100,8 @@ test("FSS-01 FSS-02 FSS-08 FSS-20 FSS-27 FSS-32 a click in real settings puts a 
   await b.click(candidate);
   await b.waitFor(`${pageSkin} === '${folio}'`);
   await b.evaluate("molisWorkRestoreAppearance()");
-  await b.waitFor(`${pageSkin} === '${soft}' && ${shown} === 'soft-workbench'`);
-  await issue.until(`d.documentElement.dataset.uiSkin === '${soft}'`);
+  await b.waitFor(`${pageSkin} === '${standard}' && ${shown} === 'pure-studio'`);
+  await issue.until(`d.documentElement.dataset.uiSkin === '${standard}'`);
 
   // A second, independently authorized document writes; the settings page hears the Home and follows.
   await b.click('[data-appearance-font="system-sans"]');
@@ -138,7 +140,7 @@ test("FSS-14 FSS-27 a reply lost after the Home wrote is settled by reading the 
   assert.equal(JSON.parse(storedAppearance(b.homeDirectory)!.selection_json).skin.id, "folio");
 
   await b.evaluate("molisWorkRestoreAppearance()");
-  await b.waitFor(`${pageSkin} === '${soft}' && document.querySelector('[data-appearance-notice]').hidden`);
+  await b.waitFor(`${pageSkin} === '${standard}' && document.querySelector('[data-appearance-notice]').hidden`);
   assert.equal(await b.evaluate("appearanceWrites"), 2, "restore is also acknowledged by the reread");
 
   // A write that really failed says so and offers nothing it cannot do.
@@ -153,8 +155,8 @@ test("FSS-14 FSS-27 a reply lost after the Home wrote is settled by reading the 
   await b.click(candidate);
   await b.waitFor("document.querySelector('[data-appearance-notice]').hidden === false");
   assert.equal(await b.evaluate("document.querySelector('[data-appearance-message]').textContent"), "外观未保存，可以再试一次。");
-  assert.equal(await b.evaluate(pageSkin), soft, "the page keeps what the Home holds");
-  assert.equal(JSON.parse(storedAppearance(b.homeDirectory)!.selection_json).skin.id, "soft-workbench");
+  assert.equal(await b.evaluate(pageSkin), standard, "the page keeps what the Home holds");
+  assert.equal(JSON.parse(storedAppearance(b.homeDirectory)!.selection_json).skin.id, "pure-studio");
 });
 
 test("FSS-03 FSS-27 FSS-32 a fresh Workbench retries its saved Folio font in place", { timeout: 90_000 }, async t => {
@@ -248,7 +250,7 @@ test("FSS-03 FSS-27 FSS-32 a fresh Workbench retries its saved Folio font in pla
   retrying = false;
 
   await b.evaluate("molisWorkRestoreAppearance()");
-  await b.waitFor(`${pageSkin} === '${soft}' && ${shown} === 'soft-workbench'`);
+  await b.waitFor(`${pageSkin} === '${standard}' && ${shown} === 'pure-studio'`);
   assert.equal(await b.evaluate("document.documentElement.lang"), "en");
 });
 
@@ -297,36 +299,54 @@ test("FSS-28 an old document preparation cannot repaint a newer Home selection",
   const request = { skin: { id: "folio", revision: 1 }, font: { policy: "follow-skin" }, mono: null };
   await apply({ kind: "selection", selection: request });
   await requested.promise;
-  assert.equal(await b.evaluate(pageSkin), soft, "the earlier font is still loading");
+  assert.equal(await b.evaluate(pageSkin), standard, "the earlier font is still loading");
   const readsBefore = await b.evaluate<number>("appearanceReads.length");
   await apply({ kind: "restore" });
   // The page has read the restored baseline while the Folio face is still held.
-  await b.waitFor(`appearanceReads.length > ${readsBefore} && appearanceReads.at(-1) === 'soft-workbench'`);
+  await b.waitFor(`appearanceReads.length > ${readsBefore} && appearanceReads.at(-1) === 'pure-studio'`);
   await b.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
   release.resolve();
   await b.evaluate("document.fonts.load('400 1em \"Nunito Variable\"', 'Aa').then(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))");
-  assert.equal(await b.evaluate(pageSkin), soft);
-  assert.equal(await b.evaluate(shown), "soft-workbench");
+  assert.equal(await b.evaluate(pageSkin), standard);
+  assert.equal(await b.evaluate(shown), "pure-studio");
 });
 
-test("FSS-02 FSS-17 FSS-20 the same appearance specimen works at three widths in both languages and themes", { timeout: 150_000 }, async t => {
+test("FSS-02 FSS-17 FSS-20 skin choices and the expandable specimen fit at three widths in three languages and both themes", { timeout: 150_000 }, async t => {
   const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome });
   if (!b) return;
   const capture = await issueView(t, b, "batch-16-appearance");
-  for (const width of [1440, 1024, 390]) for (const language of ["zh", "en"]) for (const theme of ["light", "dark"]) {
+  for (const width of [1440, 1024, 390]) for (const language of ["zh", "en", "ja"]) for (const theme of ["light", "dark"]) {
     await b.setViewport(width, width === 390 ? 844 : 900);
     await b.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }, { name: "prefers-color-scheme", value: theme }] }, b.sessionId);
     await capture.go(`/locale?lang=${language}&next=%2Fsettings%2Fappearance`);
     await b.waitFor(`document.querySelector(${JSON.stringify(candidate)})?.getClientRects().length`);
-    assert.equal(await b.evaluate("document.documentElement.lang"), language === "en" ? "en" : "zh-CN");
+    assert.equal(await b.evaluate("document.documentElement.lang"), language === "zh" ? "zh-CN" : language);
     assert.equal(await b.evaluate("document.documentElement.dataset.resolvedTheme"), theme);
-    assert.equal(await b.evaluate(pageSkin), soft);
+    assert.equal(await b.evaluate(pageSkin), standard);
     assert.equal(await b.evaluate(`${proof}.getClientRects().length > 0`), true, "the specimen is in the page at every width");
-    assert.equal(await b.evaluate(`getComputedStyle(${proof}.querySelector('.mw-look-proof__canvas')).getPropertyValue('--page').trim()
-      === getComputedStyle(document.documentElement).getPropertyValue('--page').trim()`), true, "the specimen draws the look in use");
+    assert.equal(await b.evaluate(`${canvas}.checkVisibility()`), false, "the sample form starts out of sight");
+    const tops: number[] = await b.evaluate<number[]>(`[...document.querySelectorAll('[data-look-card] button')].map(button => Math.round(button.getBoundingClientRect().top))`);
+    assert.equal(tops.length, 4);
+    assert.equal(new Set(tops).size, width === 390 ? 2 : 1, `skin rows at ${width}px in ${language}`);
     assert.equal(await b.evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
     await capture.shot(`settings-${width}-${language}-${theme}`);
+
+    await b.evaluate(`${proof}.querySelector('summary').focus()`);
+    // Native <summary> activation needs the full Enter press, including the carriage return.
+    const enter = { key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 };
+    await b.command("Input.dispatchKeyEvent", { type: "keyDown", ...enter, text: "\r", unmodifiedText: "\r" }, b.sessionId);
+    await b.command("Input.dispatchKeyEvent", { type: "keyUp", ...enter }, b.sessionId);
+    await b.waitFor(`${canvas}.checkVisibility()`);
+    assert.equal(await b.evaluate(`${canvas}.inert`), true);
+    assert.equal(await b.evaluate(`getComputedStyle(${canvas}).getPropertyValue('--page').trim()
+      === getComputedStyle(document.documentElement).getPropertyValue('--page').trim()`), true, "the specimen draws the look in use");
+    const clipped: string[] = await b.evaluate<string[]>(`[...document.querySelectorAll('.appearance-document :is(.mw-settings-section__rows, .mw-toggle, .mw-look-proof__sheet, .mw-look-card__pick)')]
+      .filter(el => el.scrollWidth > el.clientWidth + 1).map(el => el.className)`);
+    assert.deepEqual(clipped, [], `no controls or sample cut off at ${width}px in ${language} / ${theme}`);
+    await b.click(".mw-look-proof > summary");
+    await b.waitFor(`!${canvas}.checkVisibility()`);
   }
+  assert.equal(storedAppearance(b.homeDirectory), undefined, "viewing samples never saves a choice");
 });
 
 test("FSS-20 FSS-35 after switching language the look in use is named in that language", { timeout: 75_000 }, async t => {
@@ -345,6 +365,28 @@ test("FSS-20 FSS-35 after switching language the look in use is named in that la
   assert.equal(await b.evaluate(pageSkin), folio);
   assert.equal(await b.evaluate(title), "In use: Folio · Folio Rounded");
   assert.match(await b.evaluate<string>(label), /Folio Rounded/u);
+  const recommendation = "document.querySelector('[data-appearance-recommendation]').textContent";
+  assert.match(await b.evaluate<string>(recommendation), /Folio Rounded/u);
+
+  await b.click(".mw-look-proof > summary");
+  await b.click('[data-appearance-font="system-sans"]');
+  await b.waitFor("document.documentElement.dataset.uiFont === 'system-sans@1'");
+  await b.click('[data-appearance-mono="system-menlo"]');
+  await b.waitFor("document.documentElement.dataset.uiMono === 'system-menlo@1'");
+  assert.equal(await b.evaluate(title), "In use: Folio · System Sans · Menlo");
+  assert.match(await b.evaluate<string>(recommendation), /Folio Rounded/u, "the recommendation stays independent of a pinned font");
+  await b.click('[data-look-card="warm-atelier"] .mw-look-card__pick');
+  await b.waitFor(`${pageSkin} === 'warm-atelier@1'`);
+  assert.match(await b.evaluate<string>(recommendation), /System Sans/u);
+  assert.deepEqual(await b.evaluate(`[${canvas}.checkVisibility(), ${canvas}.dataset.uiSkin, ${canvas}.dataset.uiFont, ${canvas}.dataset.uiMono]`),
+    [true, "warm-atelier@1", "system-sans@1", "system-menlo@1"]);
+  const saved = JSON.parse(storedAppearance(b.homeDirectory)!.selection_json);
+  assert.deepEqual([saved.font.policy, saved.font.scheme.id, saved.mono.id], ["pinned", "system-sans", "system-menlo"]);
+  await b.click(".appearance-document [data-appearance-restore]");
+  await b.waitFor(`${pageSkin} === '${standard}' && document.documentElement.dataset.uiMono === 'system-sans@1'`);
+  const restored = JSON.parse(storedAppearance(b.homeDirectory)!.selection_json);
+  assert.deepEqual([restored.skin.id, restored.font.policy, restored.mono], ["pure-studio", "follow-skin", null]);
+  assert.equal(await b.evaluate(title), "In use: Pure Studio · System Sans");
 });
 
 test("FSS-17 FSS-68 a trusted language click works during the live Folio fade", { timeout: 50_000 }, async t => {
@@ -358,7 +400,7 @@ test("FSS-17 FSS-68 a trusted language click works during the live Folio fade", 
   await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/locale?lang=zh&next=%2Fsettings%2Fappearance" }, b.sessionId));
   await b.waitFor(`typeof molisWorkLookFade === 'function' && typeof molisWorkRequest === 'function'
     && document.querySelector('[data-appearance-settings]') && document.querySelector(${JSON.stringify(english)})`);
-  assert.deepEqual(await b.evaluate(`[document.documentElement.lang, ${pageSkin}]`), ["zh-CN", soft]);
+  assert.deepEqual(await b.evaluate(`[document.documentElement.lang, ${pageSkin}]`), ["zh-CN", standard]);
   await b.evaluate(`(() => {
     const link = document.querySelector(${JSON.stringify(english)});
     link.addEventListener('click', event => {

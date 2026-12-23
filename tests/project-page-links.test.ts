@@ -1,6 +1,7 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
-import { pluginDocuments } from "./fixtures/plugin-documents.js";
+import { platformDocuments } from "./fixtures/frame-documents.js";
 import assert from "node:assert/strict";
+import { projectFrameContent } from "./fixtures/project-frame-content.js";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -28,13 +29,17 @@ test("every same-origin link on a project page opens, including Plugins' links t
   const prefix = `/projects/${project.project_id}`;
 
   const owner = await (await fetch(origin + prefix + "/")).text();
-  const page = owner + pluginDocuments(owner).join("\n");
+  const frames = await projectFrameContent(origin, prefix, owner);
+  const page = owner + platformDocuments(owner).join("\n") + frames;
   const links = [...new Set([...page.matchAll(/href="(\/(?!\/)[^"#]*)/g)].map(match => match[1]!.replaceAll("&amp;", "&")))];
   assert.ok(links.length > 10, "the page carries its links");
-  for (const global of ["/settings/models", "/settings/connectors"]) {
-    assert.ok(links.some(link => link.startsWith(global)), `a Plugin links to ${global}`);
+  // Plugins go to the model settings through `host.returns`, not by an address of their own.
+  assert.ok(links.some(link => link.startsWith("/settings/connectors")), "a Plugin links to /settings/connectors");
+  for (const global of ["/settings/models", "/settings/connectors"])
     assert.ok(!links.some(link => link.startsWith(prefix + global)), `${global} is not rewritten under the project`);
-  }
+  const connector = links.find(link => link.startsWith("/settings/connectors?"));
+  assert.ok(connector);
+  assert.equal(new URL(connector, origin).searchParams.get("project"), project.project_id);
   const broken: string[] = [];
   for (const link of links) {
     const response = await fetch(origin + link, { redirect: "manual" });

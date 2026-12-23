@@ -1,10 +1,11 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { undoInput } from "./fixtures/declared-undo.js";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { pagesActions as actions, pagesContentActions as content, PAGES_ACTION_PERMISSIONS, PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
 import { pagesBodyContent } from "@molis-ai/molis-work-plugin-pages/contract";
 import { body, fixture, selection } from "./fixtures/pages-action-host.js";
-import { bindActionClient, type ActionCallContext, type PersonIntake } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionClient, type ActionCallContext, type PersonIntake } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostCompleteText } from "@molis-ai/molis-work-app-local-host";
 import { inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
 import { openPagesStore, openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
@@ -60,20 +61,31 @@ test("Pages auto-registers all business contracts; HTTP and workflow use the sam
     try { foreign = store.create({ title: "Private" }).id; } finally { store.close(); }
     await assert.rejects(bound.invoke(actions.get, { id: foreign }), { code: "pages.not_found" });
     await assert.rejects(bound.invoke(actions.update, { id: foreign, title: "Leak" }), { code: "pages.not_found" });
-    const promoted = await bound.invoke(actions.promote, { id: document.id });
-    assert.equal(promoted.document.fixed_ordinal, 1);
-    const indexed = await host.withProject(ref, runtime => runtime.artifacts.query.getArtifactVersion(ref.project_id, promoted.artifact));
+    const pinned = await bound.invoke(actions.artifactPin, { subject_id: document.id });
+    assert.equal(pinned.ordinal, 1);
+    const indexed = await host.withProject(ref, runtime => runtime.artifacts.query.getArtifactVersion(ref.project_id, pinned.artifact));
     assert.ok(indexed);
-    assert.deepEqual([indexed.content_ref, indexed.payload], [promoted.artifact.version_uuid, null]);
+    assert.deepEqual([indexed.content_ref, indexed.payload], [pinned.artifact.version_uuid, null]);
     assert.match((await bound.invoke(actions.artifactPreview, { artifact: indexed })).data, /Edited/);
     await bound.invoke(actions.updateFolder, { id: folder.id, title: "Moved" });
+    const { document: elsewhere } = await bound.invoke(actions.create, { title: "Filed elsewhere later", folder_id: folder.id });
+    const gone = await bound.invoke(actions.deleteFolder, { id: folder.id });
+    assert.equal((await bound.invoke(actions.get, { id: document.id })).document.folder_id, "");
+    // Its undo puts back the folder and the documents nobody filed elsewhere meanwhile.
+    const { folder: other } = await bound.invoke(actions.createFolder, { title: "Other" });
+    await bound.invoke(actions.update, { id: elsewhere.id, folder_id: other.id });
+    const restored = await bound.invoke(actions.restoreFolder, undoInput(actions.deleteFolder, actions.restoreFolder, gone));
+    assert.deepEqual([restored.folder.id, restored.folder.title], [folder.id, "Moved"]);
+    assert.deepEqual([(await bound.invoke(actions.get, { id: document.id })).document.folder_id, (await bound.invoke(actions.get, { id: elsewhere.id })).document.folder_id], [folder.id, other.id]);
+    await assert.rejects(bound.invoke(actions.restoreFolder, { folder: gone.removed }), { code: "pages.conflict" });
+    await bound.invoke(actions.delete, { id: elsewhere.id });
     await bound.invoke(actions.deleteFolder, { id: folder.id });
     assert.equal((await bound.invoke(actions.get, { id: document.id })).document.folder_id, "");
     assert.equal((await bound.invoke(actions.get, { id: document.id })).document.body.content?.length, merged.body.content?.length);
     await host.closeProject(ref);
     await reopen();
-    assert.equal((await bound.invoke(actions.get, { id: document.id })).document.fixed_ordinal, promoted.ordinal);
-    assert.deepEqual((await bound.invoke(actions.promote, { id: document.id })).artifact, promoted.artifact);
+    assert.equal((await bound.invoke(actions.get, { id: document.id })).document.fixed_ordinal, pinned.ordinal);
+    assert.deepEqual((await bound.invoke(actions.artifactPin, { subject_id: document.id })).artifact, pinned.artifact);
     await bound.invoke(actions.delete, { id: received.subject.id });
     assert.deepEqual((await bound.invoke(actions.list, {})).items.map(row => row.id), [document.id]);
   });
@@ -103,9 +115,10 @@ test("extract rolls back both source and new knowledge pages when any insert fai
 });
 
 // BP pages shorter: a "shorter" rewrite that is not shorter still comes back, with `not_shorter` saying so.
-test("pages.ai declares the candidate text, the command, the style and whether a shorter rewrite came out shorter, and no placeholder flag", () => {
+// 104-1b: action items as the model's list, and the model's own flags for an answer that is not a list or was cut short.
+test("pages.ai declares the candidate text, the command, the style, whether a shorter rewrite came out shorter and the model's flags, and no placeholder flag", () => {
   const output = actions.ai.action.output_schema as { properties: Record<string, unknown>; required?: string[] };
-  assert.deepEqual(Object.keys(output.properties).sort(), ["command", "not_shorter", "style", "text"]);
+  assert.deepEqual(Object.keys(output.properties).sort(), ["command", "items", "json_invalid", "not_shorter", "style", "text", "truncated"]);
   assert.deepEqual([...(output.required ?? [])].sort(), ["command", "text"]);
 });
 
@@ -124,10 +137,12 @@ test("a new document can be taken back only while unchanged: create names its un
     assert.equal((await bound.invoke(actions.list, {})).items.some(doc => doc.id === created.document.id), false, "taken back while unchanged");
     // Reusing a consumed token is refused with zero rows deleted.
     await assert.rejects(bound.invoke(actions.discard, { id: created.document.id, creation_token: created.creation_token! }), { code: "pages.not_found" });
-    const edited = await bound.invoke(actions.create, { title: "Plan", body: body("v1") });
+    const title = "Plan  {version} 📄";
+    const edited = await bound.invoke(actions.create, { title, body: body("v1") });
     assert.ok(edited.creation_token && edited.creation_token !== created.creation_token, "each creation issues a distinct token");
     await bound.invoke(actions.update, { id: edited.document.id, body: body("v2 by the person"), read_version: edited.document.version });
-    await assert.rejects(bound.invoke(actions.discard, { id: edited.document.id, creation_token: edited.creation_token! }), { code: "pages.conflict" });
+    await assert.rejects(bound.invoke(actions.discard, { id: edited.document.id, creation_token: edited.creation_token! }),
+      { code: "pages.conflict", text_key: "pages.error.discard-changed", text_args: { title, version: edited.document.version + 1 } });
     assert.equal((await bound.invoke(actions.get, { id: edited.document.id })).document.version, edited.document.version + 1, "the edited document stays");
   });
 });
@@ -197,7 +212,8 @@ test("an edit an agent made can be taken back while nothing changed since; the p
     // Edited again after the agent's change: the revert refuses and the newer text stays.
     const again = await client.invoke(agent, actions.update, { id: document.id, body: body("v5 by the assistant"), read_version: back.document.version }) as { document: { version: number }; change_id: string };
     await bound.invoke(actions.update, { id: document.id, body: body("v6 by the person"), read_version: again.document.version });
-    await assert.rejects(bound.invoke(actions.revert, { change_id: again.change_id }), { code: "pages.conflict" });
+    await assert.rejects(bound.invoke(actions.revert, { change_id: again.change_id }),
+      { code: "pages.conflict", text_key: "pages.error.revert-changed", text_args: { title: document.title, version: again.document.version + 1 } });
     assert.match(JSON.stringify((await bound.invoke(actions.get, { id: document.id })).document.body), /v6 by the person/);
   });
 });
@@ -209,10 +225,20 @@ test("what an agent writes is what the editor can show: Markdown is converted by
     // Seen with MiniMax-M3: list and table nodes named the way another editor names them. Saved, it opened as an empty page.
     const foreign = { type: "doc" as const, content: [{ type: "bulletList", content: [{ type: "listItem", content: [{ type: "paragraph", content: [{ type: "text", text: "项目创建于 9 月 28 日" }] }] }] }] };
     await assert.rejects(client.invoke(agent, actions.create, { title: "现状报告", body: foreign }),
-      (error: { code?: string; message?: string }) => error.code === "pages.invalid" && /bullet_list/.test(error.message ?? "") && /markdown/.test(error.message ?? ""));
+      (error: unknown) => {
+        assert.ok(error instanceof ActionError);
+        assert.equal(error.code, "pages.invalid");
+        assert.equal(error.text_key, "pages.error.body-format");
+        assert.match(error.message, /bullet_list/);
+        assert.match(error.message, /markdown/);
+        return true;
+      });
     assert.equal((await typed.invoke(caller, actions.list, {})).items.length, 0, "nothing was saved");
     const { document } = await typed.invoke(agent, actions.create, { markdown: "# Q4 plan 项目现状报告\n\n## 目标清单\n\n| 目标 | 状态 |\n| --- | --- |\n| 卡片测试 | 待开始 |\n\n- 进展一\n- 进展二" });
     assert.equal(document.title, "Q4 plan 项目现状报告", "the Markdown's own heading names the page");
+    assert.equal((document.body.content?.[0] as { type?: string; attrs?: { level?: number }; content?: Array<{ text?: string }> })?.type, "heading");
+    assert.equal((document.body.content?.[0] as { attrs?: { level?: number } })?.attrs?.level, 1);
+    assert.equal((document.body.content?.[0] as { content?: Array<{ text?: string }> })?.content?.[0]?.text, "Q4 plan 项目现状报告");
     const types = JSON.stringify(document.body);
     for (const name of ["heading", "table", "bullet_list", "list_item"]) assert.match(types, new RegExp(`"type":"${name}"`));
     assert.match(types, /卡片测试/);
@@ -236,6 +262,90 @@ test("rewriting a body from Markdown keeps the title the person gave; only a new
     }
     const { document: fresh } = await bound.invoke(actions.create, { markdown: "# 来自 Markdown 的标题\n\n正文" });
     assert.equal(fresh.title, "来自 Markdown 的标题");
+    assert.equal((fresh.body.content?.[0] as { type?: string; attrs?: { level?: number }; content?: Array<{ text?: string }> })?.type, "heading");
+    assert.equal((fresh.body.content?.[0] as { content?: Array<{ text?: string }> })?.content?.[0]?.text, "来自 Markdown 的标题");
+
+    // P0-34 (Dec 91): explicit title on create, update({ markdown }), and heading-only markdown never strip leading # H1.
+    const { document: explicit } = await bound.invoke(actions.create, { title: "Q4 Plan", markdown: "# Executive Summary\n\nBody text" });
+    assert.equal(explicit.title, "Q4 Plan");
+    assert.equal((explicit.body.content?.[0] as { type?: string; attrs?: { level?: number }; content?: Array<{ text?: string }> })?.type, "heading");
+    assert.equal((explicit.body.content?.[0] as { attrs?: { level?: number } })?.attrs?.level, 1);
+    assert.equal((explicit.body.content?.[0] as { content?: Array<{ text?: string }> })?.content?.[0]?.text, "Executive Summary");
+    assert.equal((explicit.body.content?.[1] as { type?: string; content?: Array<{ text?: string }> })?.content?.[0]?.text, "Body text");
+
+    const { document: rewritten } = await bound.invoke(actions.update, { id: explicit.id, read_version: explicit.version, markdown: "# Chapter 1\n\nUpdated body" });
+    assert.equal(rewritten.title, "Q4 Plan");
+    assert.equal((rewritten.body.content?.[0] as { type?: string; attrs?: { level?: number }; content?: Array<{ text?: string }> })?.type, "heading");
+    assert.equal((rewritten.body.content?.[0] as { attrs?: { level?: number } })?.attrs?.level, 1);
+    assert.equal((rewritten.body.content?.[0] as { content?: Array<{ text?: string }> })?.content?.[0]?.text, "Chapter 1");
+    assert.equal((rewritten.body.content?.[1] as { content?: Array<{ text?: string }> })?.content?.[0]?.text, "Updated body");
+
+    const { document: onlyCreate } = await bound.invoke(actions.create, { title: "Only", markdown: "# Only Heading" });
+    assert.equal(onlyCreate.body.content?.length, 1);
+    assert.equal((onlyCreate.body.content?.[0] as { type?: string; attrs?: { level?: number }; content?: Array<{ text?: string }> })?.type, "heading");
+    assert.equal((onlyCreate.body.content?.[0] as { attrs?: { level?: number } })?.attrs?.level, 1);
+    assert.equal((onlyCreate.body.content?.[0] as { content?: Array<{ text?: string }> })?.content?.[0]?.text, "Only Heading");
+
+    const { document: onlyUpdate } = await bound.invoke(actions.update, { id: onlyCreate.id, read_version: onlyCreate.version, markdown: "# Only Heading" });
+    assert.equal(onlyUpdate.body.content?.length, 1);
+    assert.equal((onlyUpdate.body.content?.[0] as { type?: string; attrs?: { level?: number }; content?: Array<{ text?: string }> })?.type, "heading");
+    assert.equal((onlyUpdate.body.content?.[0] as { attrs?: { level?: number } })?.attrs?.level, 1);
+    assert.equal((onlyUpdate.body.content?.[0] as { content?: Array<{ text?: string }> })?.content?.[0]?.text, "Only Heading");
+  });
+});
+
+test("P1-57: create/update({ markdown }) preserves HTTPS images, #anchor and /path links, and aligns the 1M-char limit with body_from_markdown", async () => {
+  await fixture(async ({ client, caller }) => {
+    const typed = typedActionClient(client);
+    const agent: ActionCallContext = { ...caller, audience: "agent" };
+    const markdown = [
+      "![arch](https://example.com/arch.png)",
+      "",
+      "See [jump](#sec) and [proj](/projects/p1) and [bad](javascript:alert(1)).",
+      "",
+      "| Col | Img |",
+      "| --- | --- |",
+      "| cell | ![thumb](https://example.com/thumb.png) |",
+    ].join("\n");
+    const { document } = await typed.invoke(agent, actions.create, { title: "Rich MD", markdown });
+    const blocks = document.body.content as Array<{ type: string; attrs?: Record<string, unknown> }>;
+    const image = blocks.find(block => block.type === "image");
+    assert.ok(image, "HTTPS image becomes a native image block");
+    assert.equal(image.attrs?.src, "https://example.com/arch.png");
+    assert.equal(image.attrs?.alt, "arch");
+    const serialized = JSON.stringify(document.body);
+    assert.match(serialized, /"href":"#sec"/u);
+    assert.match(serialized, /"href":"\/projects\/p1"/u);
+    assert.doesNotMatch(serialized, /（#sec）|（\/projects\/p1）|javascript:/u);
+    assert.match(serialized, /thumb\.png/u, "image inside a table cell is preserved as a safe link");
+
+    const updated = await typed.invoke(agent, actions.update, {
+      id: document.id,
+      read_version: document.version,
+      markdown: "![updated](https://example.com/v2.webp)\n\nRead [more](#top).",
+    });
+    const updatedBlocks = updated.document.body.content as Array<{ type: string; attrs?: Record<string, unknown> }>;
+    assert.equal(updatedBlocks[0]?.type, "image");
+    assert.equal(updatedBlocks[0]?.attrs?.src, "https://example.com/v2.webp");
+    assert.match(JSON.stringify(updated.document.body), /"href":"#top"/u);
+
+    // 350,000 CJK chars is 1,050,000 UTF-8 bytes (> 1 MB) but only 350,000 Unicode chars (<= 1,000,000).
+    const cjk = "汉".repeat(350_000);
+    const converted = await typed.invoke(caller, actions.bodyFromMarkdown, { markdown: cjk });
+    assert.equal(converted.body.type, "doc");
+    const largeDoc = await typed.invoke(agent, actions.create, { title: "Large CJK", markdown: cjk });
+    assert.equal(largeDoc.document.body.type, "doc");
+    const largeUpdated = await typed.invoke(agent, actions.update, {
+      id: largeDoc.document.id,
+      read_version: largeDoc.document.version,
+      markdown: cjk,
+    });
+    assert.equal(largeUpdated.document.body.type, "doc");
+
+    await assert.rejects(
+      typed.invoke(agent, actions.create, { title: "Too long", markdown: "a".repeat(1_000_001) }),
+      { code: "pages.body_too_large", text_key: "pages.error.markdown-too-large", text_args: { limit: 1_000_000 } },
+    );
   });
 });
 
@@ -334,7 +444,7 @@ test("W4-2-06: pages.create with a request id makes the document once; other con
     const [other] = (await bound.invoke(actions.intakeOffers, selection({}, "x".repeat(160) + "other"))).offers;
     assert.notEqual((await bound.invoke(actions.create, other!.input as never)).document.id, first.document.id);
     assert.equal((await bound.invoke(actions.list, {})).items.length, 2);
-    await assert.rejects(bound.invoke(actions.create, { ...(offer!.input as object), body: body("别的内容") } as never), { code: "pages.unavailable", message: /同一个请求的内容已改变，请重新发起/u });
+    await assert.rejects(bound.invoke(actions.create, { ...(offer!.input as object), body: body("别的内容") } as never), { code: "pages.unavailable", text_key: "pages.error.creation-changed" });
     // Without a request id, create behaves as it always did and issues a one-time creation token.
     const withoutId = await bound.invoke(actions.create, { title: "无请求号" });
     assert.equal(typeof withoutId.creation_token, "string");
@@ -342,7 +452,7 @@ test("W4-2-06: pages.create with a request id makes the document once; other con
     assert.equal((await bound.invoke(actions.list, {})).items.length, 3);
     // A request whose document has been deleted since is not made again, and says so in create's own words.
     await bound.invoke(actions.delete, { id: first.document.id });
-    await assert.rejects(bound.invoke(actions.create, offer!.input as never), { code: "pages.unavailable", message: /这个请求已完成，但其中的文档已被删除；不会重新创建/u });
+    await assert.rejects(bound.invoke(actions.create, offer!.input as never), { code: "pages.unavailable", text_key: "pages.error.creation-removed" });
     await assert.rejects(client.invoke({ ...caller, permissions: ["pages:write"] }, actions.intakeOffers, selection({})), { code: "actions.forbidden" });
   });
 });
@@ -404,8 +514,16 @@ for (const mode of ["missing", "failure", "empty", "cancel", "edit", "delete", "
         // A document edited or deleted while the model writes still returns the paid candidate (decision 70); nothing is written.
         const outcome = mode === "edit" || mode === "delete"
           ? pending.then(result => assert.deepEqual(result, { text: "Actual candidate", command: "rewrite", style: undefined }))
-          : assert.rejects(pending, mode === "missing" ? { code: "actions.connection_required" }
-            : mode === "failure" ? { code: "plugin.model_failed", message: "模型请求失败，请重试" } : mode === "empty" ? /模型没有返回文字/
+          : mode === "failure" ? assert.rejects(pending, (error: unknown) => {
+            assert.ok(error instanceof ActionError);
+            assert.equal(error.code, "plugin.model_failed");
+            assert.equal(error.kind, "upstream");
+            assert.ok(error.message.trim());
+            assert.doesNotMatch(error.message, /Fixture model failure/);
+            return true;
+          })
+          : assert.rejects(pending, mode === "missing" ? { code: "actions.model_required", recovery: "open_model_settings" }
+            : mode === "empty" ? { code: "pages.invalid", text_key: "pages.error.no-text" }
             : { name: "AbortError" });
         if (!["missing", "failure", "empty"].includes(mode)) {
           await entered;

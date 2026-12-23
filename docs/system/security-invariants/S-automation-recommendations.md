@@ -1,5 +1,5 @@
 # S-automation-recommendations
 
-| ID | 不变量（拒绝什么） | 代码位置 | 测试（CI 里跑） | 测试（只在本机跑） |
+| ID | Invariant (what is refused) | Code | Tests (run in CI) | Tests (local only) |
 | --- | --- | --- | --- | --- |
-| S-automation-recommendations | 扫描只读本人当前项目获准的目录和固定配置路径，读取范围之外的内容、符号链接、撤销中的目录与其他项目均拒绝。建议文本不能安装、运行或写工作区；跨项目保存引用和旧偏好 revision 不写报告或设置。 | `apps/local-host/src/automation-recommender/scan.ts`、`apps/local-host/src/automation-recommendations.ts`、`apps/local-host/src/automation-project.ts`、`apps/local-host/src/automation-recommendations-http.ts` | `tests/security-invariants-automation-recommender.test.ts`「AUT-01–05」「AUT-01/05」「AUT-02–07」 | — |
+| S-automation-recommendations | The scan reads only the approved folders of the person's current project and fixed configuration paths; content outside the read scope, symbolic links, folders being revoked and other projects are all refused. Suggestion text cannot install, run or write to the workspace; a cross-project saved reference or an old preference revision writes no report or setting. | `apps/local-host/src/automation-recommender/scan.ts`, `apps/local-host/src/automation-recommendations.ts`, `apps/local-host/src/automation-adoption.ts`, `apps/local-host/src/attention-http.ts` | `tests/security-invariants-automation-recommender.test.ts`「AUT-01–05」「AUT-01/05」「AUT-02–07」 | — |

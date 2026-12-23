@@ -25,8 +25,19 @@ export const LIVE_OPT_IN_TESTS = Object.freeze([
   "tests/live-product-integration.e2e.test.ts",
 ]);
 
+/**
+ * Live-model evaluations: every case needs a real model key (`MINIMAX_API_KEY`). CI holds none, so every case would skip and
+ * `--fail-on-all-skipped` would count the file as failed; the full suite leaves them out (`--exclude-live-model`, the person's
+ * decision of 2026-12-21). Run one by hand with the key, e.g. `appkey exec minimax -- node scripts/run-tests.mjs <file>`.
+ */
+export const LIVE_MODEL_TESTS = Object.freeze([
+  "tests/coding-external-wait-live.test.ts",
+  "tests/prologue-node-live.test.ts",
+]);
+
 const VISUAL_AUDIT_SET = new Set(VISUAL_AUDIT_TESTS);
 const LIVE_OPT_IN_SET = new Set(LIVE_OPT_IN_TESTS);
+const LIVE_MODEL_SET = new Set(LIVE_MODEL_TESTS);
 
 // These files used to be named explicitly by the blocking workflow. A missing file must still fail the job.
 const REQUIRED_GATE_RULE_FILES = [
@@ -58,6 +69,7 @@ const normalize = (file) => String(file).replaceAll("\\", "/").replace(/^\.\//u,
 
 export const isVisualAuditTest = (file) => VISUAL_AUDIT_SET.has(normalize(file));
 export const isLiveOptInTest = (file) => LIVE_OPT_IN_SET.has(normalize(file));
+export const isLiveModelTest = (file) => LIVE_MODEL_SET.has(normalize(file));
 export const isGateRuleTest = (file) => !separateGateTests.has(file) && (namedGateRules.has(file) || gateRuleFamily.test(file));
 
 export function isGateMetaTest(file) {

@@ -2,47 +2,37 @@ import { feedSyncProjection, liveFeedProjections } from "./sync-projection.js";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { overviewRows, resolveActionSubject } from "@molis-ai/molis-work-plugin-sdk";
 import { createFeedInformationPlanHandler } from "./information-plan.js";
+import { createFeedRunsHandlers, writeFeedRunRows, createFeedPresentationHandlers, feedPublicationHandlers, createFeedNotificationHandlers } from "./platform-actions.js";
 import { promptBodies } from "./native-markdown.js";
-import { createFeedRunsHandlers, feedRunsActions, writeFeedRunRows } from "./missed-pulls.js";
-import { releaseHistoryPages } from "./history-pages.js";
-import { ActionError, bindActionHandler, type ActionClient, type ActionExecutionContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
+import { releaseHeldHistory, releaseHistoryPages } from "./source-history.js";
+import { ActionError, bindActionHandler, type ActionCallContext, type ActionClient, type ActionExecutionContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginRouteRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { createFeedPresentationHandlers } from "./presentation.js";
 import { feedPresentationRecords } from "./store/presentation.js";
 import { SourcesModule } from "./store/sources.js";
-import { assembleFeedApplication } from "./application-assembly.js";
-import { feedItemRecord } from "./application-projection.js";
-import { createFeedContentHandlers } from "./content-actions.js";
-import { actionClientOf, createRuntimeItemStaging, createRuntimeJudgmentTriggers, createRuntimeSceneRuntime } from "./runtime-judgments.js";
+import { assembleFeedApplication, type FeedApplication } from "./application.js";
+import { feedItemRecord } from "./application-support.js";
+import { feedArtifactPreviewHandler, createFeedContentHandlers } from "./content-actions.js";
+import { FEED_CAPTURE_ARTIFACT_TYPE_ID, FEED_CONTENT_LEDGER_BATCH, isFeedBodyRef, type FeedContentRelease } from "./constants.js";
+import { createFeedJudgments, feedHomeJudgmentTrigger, feedInboxJudgmentTrigger } from "./judgments.js";
 import { createFeedInboxHandlers } from "./inbox-actions.js";
-import type { LinkedContextInput } from "./action-schema.js";
-import type { FeedApplication } from "./application.js";
-import type { FeedHydrate } from "./item-hydration.js";
+import type { LinkedContextInput } from "./page-schema.js";
+import { connectorSlotOf, feedSourcePresentationId, type FeedHydrate } from "./helpers.js";
 import { createFeedItemHandlers, promoteOffered } from "./item-actions.js";
 import { feedGoalsThroughDirectory, promoteFeedItemToGoal } from "./goal-promotion.js";
 import { feedManifest } from "./manifest.js";
-import { feedPublicationHandlers } from "./publication.js";
 import { FeedOutRuleStore } from "./out-rules.js";
-import { createFeedQueryHandlers, FEED_STAGE_INBOX_READ } from "./query-actions.js";
+import { createFeedQueryHandlers, FEED_STAGE_INBOX_READ, readLinkedFeedContext } from "./query-actions.js";
 import { createFeedRuleHandlers } from "./rule-actions.js";
 import { createFeedRouteHandlers } from "./route-handlers.js";
 import { createFeedRuntimePorts } from "./runtime-ports.js";
 import { createFeedWriter } from "./runtime-writes.js";
 import { createFeedSourceHandlers, feedSourceActions } from "./source-actions.js";
-import { FeedSourceService } from "./source-service.js";
-import { createFeedSourceSyncLease } from "./source-sync-lease.js";
-import { FEED_CONTENT_LEDGER_BATCH, isFeedBodyRef, type FeedContentRelease } from "./content-ledger.js";
-import { FEED_PROJECT_ACTIONS, GOAL_CONTRACT, SELF_COMMITTING, WAKE } from "./runtime-actions.js";
-import { FEED_WAKE_OBJECT, syncFeedDue, wakeTimeForInput } from "./runtime-wake.js";
-import { releaseHeldHistory } from "./source-history.js";
-import { createFeedNotificationHandlers } from "./notification-actions.js";
-import { readLinkedFeedContext } from "./linked-context.js";
-import { feedSourceCatalog } from "./source-catalog.js";
-import { feedSourcePresentationId } from "./source-presentation.js";
+import { feedSourceCatalog, FeedSourceService } from "./source-service.js";
+import { createFeedSourceSyncLease } from "./source-sync-support.js";
+import { dueSourceId, FEED_PROJECT_ACTIONS, GOAL_CONTRACT, SELF_COMMITTING, syncFeedDue } from "./runtime-actions.js";
 import type { AttentionEntryRecord } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import { feedUiContribution } from "./ui.js";
 import { authorizeRuntimeSource, createRuntimeConnectorSync, releaseRuntimeAccount, runtimeConnectorStatus } from "./runtime-connector.js";
-import { connectorSlotOf } from "./integration-key.js";
 import { SignalsModule } from "./store/index.js";
 import { createConnectionWatch, FEED_RECONCILE_ACTOR, keepFeedReconcile } from "./runtime-reconcile.js";
 
@@ -56,15 +46,13 @@ const WAKE_SENSITIVE = new Set([
   feedSourceActions.schedule.capability_id,
   feedSourceActions.enabled.capability_id,
   feedSourceActions.disconnect.capability_id,
-  feedRunsActions.decide.capability_id,
 ]);
 
 /**
  * Feed as a Plugin Runtime plugin, one instance per project (specs/archive/repository-anti-corruption/slices/feed-inbox-runtime-plugins.md §11).
  * The application owns its runtime and demo facts. Its tables are the plugin's own library, its Inbox
- * entries are Attention's (`services.attention`), its links to Goals the Context Ledger's, what its out rules capture the 成果库's
- * (`services.artifacts.join`, in the same commit), its journal the project's, and its retained
- * bodies are read through the platform (`services.sourcePull.evidence`). Writes happen only inside `createFeedWriter`'s commit.
+ * entries are Attention's (`services.attention`), its links to Goals the Context Ledger's, what its out rules capture is kept
+ * as fixed versions after the commit (`services.fixedVersions`), its journal is the project's, and its retained bodies are read through the platform (`services.sourcePull.evidence`). Writes happen only inside `createFeedWriter`'s commit.
  */
 export function createFeedPlugin(): PluginDefinition {
   return { manifest: feedManifest,
@@ -73,14 +61,13 @@ export function createFeedPlugin(): PluginDefinition {
     // No start-time check of every declared permission: each platform service asks the permission service when it is used (batch 113 P3),
     // so a pull the person has not allowed (or turned off) is refused on its own and the rest of Feed runs.
     const projectId = context.project_id, services = context.services;
-    const database = services?.database, attention = services?.attention, contextLedger = services?.contextLedger, artifacts = services?.artifacts;
-    if (!projectId) throw new ActionError("actions.scope_mismatch", "Feed 只属于一个项目");
-    if (!database || !attention || !contextLedger || !artifacts) throw new ActionError("actions.unredeemed", "Feed 需要分区库、注意力、Context Ledger 与成果库服务");
-    // The capture scene's judgments, Home's and the Inbox's: the platform's scene client, judgment ledger and action directory.
-    const scenes = services?.scenes, judgments = services?.judgments, directory = services?.actions?.directory;
-    if (!scenes || !judgments || !directory) throw new ActionError("actions.unredeemed", "Feed 需要场景、判断账与动作目录服务");
-    const judgmentServices = { scenes, judgments, directory };
-    const ports = createFeedRuntimePorts({ projectId, database, attention, contextLedger, artifacts });
+    const database = services?.database, attention = services?.attention, contextLedger = services?.contextLedger, fixedVersions = services?.fixedVersions;
+    if (!projectId) throw new ActionError("actions.scope_mismatch", "Feed runs only inside a project", { text_key: "common.error.forbidden" });
+    if (!database || !attention || !contextLedger || !fixedVersions) throw new ActionError("actions.unredeemed", "Feed requires the partition database, attention, context ledger and fixed versions", { text_key: "common.error.unavailable" });
+    // The capture rules' judgments, Home's and the Inbox's: the platform's judgments and action directory.
+    const judgments = services?.judgments, directory = services?.actions?.directory;
+    if (!judgments || !directory) throw new ActionError("actions.unredeemed", "Feed requires judgments and the action directory", { text_key: "common.error.unavailable" });
+    const ports = createFeedRuntimePorts({ projectId, database, attention, contextLedger });
     const evidenceBodies = services?.sourcePull?.evidence;
     // A body that is gone, or that cannot be read, is unavailable and never makes the item unreadable; a call that is cancelled or no longer allowed fails.
     const hydrate: FeedHydrate = async item => {
@@ -93,33 +80,42 @@ export function createFeedPlugin(): PluginDefinition {
     };
     // The triggers read the application they are part of, once it exists: they run only when a call judges, long after this assembly.
     let assembled: FeedApplication | undefined;
-    const application = (): FeedApplication => assembled ?? ((): never => { throw new ActionError("actions.execution_failed", "Feed 还没有装配完"); })();
-    const staging = createRuntimeItemStaging(application, projectId);
+    const application = (): FeedApplication => assembled ?? ((): never => { throw new ActionError("actions.execution_failed", "Feed assembly is incomplete", { text_key: "common.error.internal" }); })();
+    const executing = (caller: ActionCallContext | undefined): ActionExecutionContext => {
+      if (caller && typeof (caller as Partial<ActionExecutionContext>).beforeEffect === "function") return caller as ActionExecutionContext;
+      throw new ActionError("actions.execution_failed", "Feed judges only inside a running action", { text_key: "common.error.internal" });
+    };
+    const judging = createFeedJudgments({ projectId, feed: application, judgments, hydrate, commit: (caller, body) => writer.commit(caller, body) });
     const feed = assembleFeedApplication({ sql: ports.sql, ledger: ports.ledger, attention: ports.attention, deferCapture: ports.deferCapture, appendEvent: ports.appendEvent,
       subscribeInboxCreated: ports.subscribeInboxCreated, outRules: new FeedOutRuleStore(ports.sql),
-      ...createRuntimeJudgmentTriggers({ projectId, services: judgmentServices, feed: application, hydrate, staging }) });
+      projectId,
+      captureJudgment: async ({ item_id, rule_id }, caller) => {
+        if (!judging.ready(rule_id)) return "waiting";
+        await judging.judge(item_id, rule_id, executing(caller));
+      },
+      homeJudgment: feedHomeJudgmentTrigger({ projectId, directory: () => directory }), inboxJudgment: feedInboxJudgmentTrigger({ projectId, directory: () => directory }),
+      commitJudged: (body, caller) => writer.commit(executing(caller), body) });
     assembled = feed;
     // Rebuild Feed's own `overview_rows` inside the same WAL commit that changes its scheduled pulls.
     ports.summarizeWith(transaction => writeFeedRunRows(overviewRows(transaction), feed, projectId, Date.now()));
-    const writer = createFeedWriter(database, ports, services.ui, application);
+    const writer = createFeedWriter(database, ports, services.ui, { feed: application, versions: fixedVersions });
     const syncDue = () => syncFeedDue(services?.due, feed, projectId);
     const commitSource = <T>(caller: ActionExecutionContext, operation: () => T) => writer.commit(caller, operation, syncDue);
-    const sceneRuntime = createRuntimeSceneRuntime({ projectId, services: judgmentServices, feed, hydrate, staging, commit: (caller, body) => writer.commit(caller, body) });
-    const later = (what: string) => (): never => { throw new ActionError("actions.dependency_missing", `${what}还没有接到平台服务`); };
+    const later = (what: string) => (): never => { throw new ActionError("actions.dependency_missing", `Feed lacks the ${what} service`, { text_key: "common.error.unavailable" }); };
     const sourcePull = services?.sourcePull;
-    const vocabulary = sourcePull?.vocabulary, noVocabulary = later("来源展示");
+    const vocabulary = sourcePull?.vocabulary, noVocabulary = later("source presentation");
     // An account source is read with the account the person bound to it: both services come with the two optional permissions (`connections:use`, `sources:pull_connector`).
     const connections = services?.connections, connector = sourcePull?.connector, signals = new SignalsModule(ports.sql);
     const sourceCategories = async () => new Map((await connector?.catalog() ?? []).map(entry => [entry.service_id, entry.category] as const));
     // The platform's evidence ledger, with this partition and installation stamped by the Host: no body is written before it has been told.
     const evidence = services?.evidence;
     const holdBodies = async (sourceId: string, contentRefs: readonly string[]): Promise<void> => {
-      if (!evidence) throw new ActionError("actions.dependency_missing", "Feed 需要 evidence:collect 才能登记正文");
+      if (!evidence) throw new ActionError("actions.dependency_missing", "Feed needs evidence:collect to hold bodies", { text_key: "common.error.unavailable" });
       const bodies = contentRefs.filter(isFeedBodyRef);
       if (bodies.length > 0) await evidence.hold(sourceId, bodies);
     };
     const evidenceOrRefuse = () => {
-      if (!evidence) throw new ActionError("actions.dependency_missing", "Feed 需要 evidence:collect 才能释放正文");
+      if (!evidence) throw new ActionError("actions.dependency_missing", "Feed needs evidence:collect to release bodies", { text_key: "common.error.unavailable" });
       return evidence;
     };
     const giveBack = (outcome: { bodies_deleted: number; bodies_kept: number }): FeedContentRelease => ({ bodies_deleted: outcome.bodies_deleted, bodies_kept: outcome.bodies_kept, complete: true });
@@ -128,7 +124,7 @@ export function createFeedPlugin(): PluginDefinition {
       ports.appendEvent(project, "feed_source", sourceId, type, reason, payload, new Date().toISOString());
     // Writes of a sync or a deletion happen after they have waited, so each is a commit of this call's own (`commit`); the plain
     // source actions run inside the action's own transaction and need no transaction of their own.
-    const sourcesFor = (caller: ActionExecutionContext) => new FeedSourceService({ feed, acquireSync: lease, appendEvent, transaction: operation => operation(),
+    const sourcesFor = (caller: ActionExecutionContext) => new FeedSourceService({ feed, caller, acquireSync: lease, appendEvent, transaction: operation => operation(),
       commit: operation => commitSource(caller, operation),
       sourcePull,
       reclaimContent: async (source, refs) => {
@@ -149,22 +145,21 @@ export function createFeedPlugin(): PluginDefinition {
           : releaseHistoryPages(feed, input.source_id, releasePorts);
       } }, projectId);
     const connectorSync = (caller: ActionExecutionContext) => {
-      if (!connections || !connector) throw new ActionError("actions.dependency_missing", "Feed 没有使用账号来源的权限");
-      return createRuntimeConnectorSync({ feed, projectId, sql: ports.sql, signals: signals.commands, services: { connections, connector }, commit: operation => commitSource(caller, operation),
+      if (!connections || !connector) throw new ActionError("actions.dependency_missing", "Account source services are unavailable to Feed", { text_key: "feed.error.account-source-permission" });
+      return createRuntimeConnectorSync({ feed, caller, projectId, sql: ports.sql, signals: signals.commands, services: { connections, connector }, commit: operation => commitSource(caller, operation),
         acquireSync: lease, appendEvent });
     };
-    const sourceHandlers = createFeedSourceHandlers(projectId, { feed: () => feed, sources: sourcesFor, connectorSync, accountSources: connector, wake: WAKE,
-      wakeAt: input => wakeTimeForInput(input), afterWake: async () => { syncDue(); } });
+    const sourceHandlers = createFeedSourceHandlers(projectId, { feed: () => feed, sources: sourcesFor, connectorSync, accountSources: connector, afterWake: syncDue });
     // The Goal is read as the caller before its linked material is, so the material of a Goal the caller cannot read is not given.
     const linkedContext = async (input: LinkedContextInput, caller: ActionExecutionContext) => {
       const actions = services?.actions;
-      if (!actions) throw new ActionError("actions.connection_required", "尚未接通 Goal 服务");
+      if (!actions) throw new ActionError("actions.unavailable", "Goal context requires the action service", { text_key: "feed.error.goals-unavailable" });
       await actions.invokeQuery(GOAL_CONTRACT, { goal_id: input.goal_id });
       await caller.beforeEffect();
       return readLinkedFeedContext(feed, projectId, input, hydrate);
     };
     const delegation = services?.actions?.directory;
-    const subjects: ActionClient | undefined = delegation && actionClientOf(delegation);
+    const subjects: ActionClient | undefined = delegation && { discover: () => delegation.discover(), discoverOne: (_caller, reference) => delegation.discoverOne(reference), invoke: (_caller, reference, input) => delegation.invoke(reference, input) };
     // Inbox's open entries, through its public read; without Inbox (removed or turned off) there are none to show or plan for.
     const stageInboxEntries = async (): Promise<readonly AttentionEntryRecord[]> => {
       const actions = services.actions!;
@@ -183,9 +178,10 @@ export function createFeedPlugin(): PluginDefinition {
     const presentationRecords = feedPresentationRecords(ports.sql);
     const bindings: ActionHandlerBinding[] = [
       ...createFeedPresentationHandlers(projectId, presentationRecords, new SourcesModule(ports.sql).query),
+      feedArtifactPreviewHandler(versionUuid => fixedVersions.readJson(versionUuid, FEED_CAPTURE_ARTIFACT_TYPE_ID)),
       ...createFeedContentHandlers(feed, projectId, hydrate, subjects ? async (subject, caller) => (await resolveActionSubject(subjects, caller, subject)).context : undefined, sourceCategories),
-      ...createFeedRunsHandlers(projectId, { feed: () => feed }), ...createFeedQueryHandlers(feed, projectId, { hydrate, authStatus: connector ? () => runtimeConnectorStatus(connector) : later("连接状态"), linkedContext,
-        stage: { sourceCatalog: connector ? () => feedSourceCatalog(connector) : noVocabulary, recommendations: sceneRuntime.selection.recommendations,
+      ...createFeedRunsHandlers(projectId, { feed: () => feed }), ...createFeedQueryHandlers(feed, projectId, { hydrate, authStatus: connector ? () => runtimeConnectorStatus(connector) : later("connection status"), linkedContext, pulling: sourceId => lease.held(projectId, sourceId),
+        stage: { sourceCatalog: connector ? () => feedSourceCatalog(connector) : noVocabulary, recommendations: judging.selection.recommendations,
           sourcePresentations: async (sources, catalog) => Object.fromEntries(await Promise.all(sources.flatMap(source => {
             const id = feedSourcePresentationId(source, catalog);
             return id ? [(async () => [source.source_id, await (vocabulary ?? noVocabulary()).presentation(id, { cursor: source.cursor })] as const)()] : [];
@@ -196,7 +192,7 @@ export function createFeedPlugin(): PluginDefinition {
         } }),
       createFeedInformationPlanHandler(feed, projectId, { model: services.model, inboxEntries: stageInboxEntries,
         ...(delegation ? { checkTarget: (reference, input) => delegation.check(reference, input) } : {}) }),
-      ...createFeedRuleHandlers(feed, projectId, hydrate, sceneRuntime.selection, (caller, body) => writer.commit(caller, body)),
+      ...createFeedRuleHandlers(feed, projectId, hydrate, judging.selection, (caller, body) => writer.commit(caller, body)),
       // The platform's notifications are written in one commit, as the platform's notification service; a judgment that fails afterwards keeps the item and comes back as the receipt's code.
       ...createFeedNotificationHandlers(projectId, { feed: () => feed }),
       ...createFeedInboxHandlers(feed, projectId, {
@@ -232,7 +228,7 @@ export function createFeedPlugin(): PluginDefinition {
           by_person: caller.direct_person_entry === true }, input) : undefined,
         promoteAvailable: delegation ? async () => promoteOffered(await delegation.discover()) : undefined }),
     ];
-    const declared = new Set(FEED_PROJECT_ACTIONS.map(idOf)), own = new Set([...SELF_COMMITTING, WAKE].map(idOf));
+    const declared = new Set(FEED_PROJECT_ACTIONS.map(idOf)), own = new Set([...SELF_COMMITTING].map(idOf));
     const mine = bindings.filter(binding => declared.has(idOf(binding)));
     syncDue();
     // What no call sets right: the evidence ledger names every body the library keeps, and an account source follows its account. An event
@@ -244,7 +240,7 @@ export function createFeedPlugin(): PluginDefinition {
     // The page's requests only adapt HTTP to Feed's own actions, called as the person who made the request (their authority, not Feed's).
     const person = services?.actions;
     const routes = (feedManifest.routes ?? []).map(({ route_id }) => ({ route_id, async handle(request: PluginRouteRequest) {
-      if (!person) throw new ActionError("actions.unredeemed", "Feed 需要动作服务才能答页面的请求");
+      if (!person) throw new ActionError("actions.unredeemed", "Feed page requests require the action service", { text_key: "common.error.unavailable" });
       // The source catalog is not answered here: the vocabulary is read only inside Feed's own action or job (S-97); the page has the shell's.
       const handlers = createFeedRouteHandlers({ actions: { invoke: (definition, input) => person.invoke(definition, input, request.execution) } });
       return handlers[route_id]!({ params: request.params, request: { method: request.method, pathname: request.pathname,
@@ -259,19 +255,16 @@ export function createFeedPlugin(): PluginDefinition {
         onSourcesApplied: syncDue,
       }),
       views: [feedUiContribution],
-      action_scenes: [sceneRuntime.handler],
       routes,
       onDue: async (entry, delivery) => {
-        if (entry.source === "plugin" && entry.entry_key === FEED_WAKE_OBJECT && person) {
-          await person.invoke(WAKE, {
-            job_id: `due:${FEED_WAKE_OBJECT}`, plugin_id: feedManifest.plugin_uuid, capability_id: WAKE.capability_id,
-            object_ref: FEED_WAKE_OBJECT, due_at: entry.due_at,
-          }, { signal: delivery.signal, beforeEffect: async () => delivery.beforeEffect(), assert_authority_current: () => delivery.beforeEffect() });
+        const source_id = entry.source === "plugin" ? dueSourceId(entry.entry_key) : null;
+        if (source_id !== null && person) {
+          await person.invoke(feedSourceActions.wake, { source_id, due_at: entry.due_at }, { signal: delivery.signal, beforeEffect: async () => delivery.beforeEffect(), assert_authority_current: () => delivery.beforeEffect() });
         }
         return {};
       },
       onEvent: (_event, delivery) => { delivery.beforeEffect(); watch.changed(); }, actions: [
-      ...feedPublicationHandlers(projectId, feed, writer, services.fixedVersions!),
+      ...feedPublicationHandlers(projectId, feed, writer, fixedVersions),
       ...writer.writing(FEED_PROJECT_ACTIONS.filter(definition => !own.has(idOf(definition))), mine.filter(binding => !own.has(idOf(binding))),
         capabilityId => { if (WAKE_SENSITIVE.has(capabilityId)) syncDue(); }),
       // These handlers use the same writer at each of their own commit points.

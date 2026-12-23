@@ -1,3 +1,5 @@
+import { FOLLOW_NEAR_PX, followDistance } from "../micro-rules.js";
+
 /**
  * Shared Scheme A on-demand help browser controller (Batch 03 / Batch 40 VUX-55).
  * Runs identically in workbench pages, settings pages, catalog specimens, and framed plugin pages.
@@ -74,6 +76,7 @@ declare global {
     open: (trigger: HTMLElement, topicId: string, focusId: string | null) => void;
     close: (restore?: boolean) => void;
     syncTips: () => void;
+    dismissTip: (tip: HTMLElement, options?: { persist?: boolean; notify?: boolean }) => void;
     register: (id: string, topicOrLoader: HelpTopicProvider) => void;
     unregister: (id: string) => void;
   } | undefined;
@@ -318,12 +321,8 @@ if (!globalThis.__molisOnDemandHelpInstalled) {
 
   const canMoveToSide = (): boolean => {
     if (document.body?.hasAttribute("data-standalone-help")) return false;
-    if (window.parent !== window) {
-      if (document.body?.dataset.sideHelpAvailable !== undefined) return document.body.dataset.sideHelpAvailable === "1";
-      if (document.body?.hasAttribute("data-pane-embedded")) return true;
-      return Boolean(document.querySelector('[data-side-tab="help"], [data-help-specimen-side]'));
-    }
-    return Boolean(document.querySelector('[data-side-tab="help"], [data-help-specimen-side]'));
+    if (window.parent !== window && document.body?.dataset.sideHelpAvailable !== undefined) return document.body.dataset.sideHelpAvailable === "1";
+    return Boolean(document.querySelector('[data-side-tool="help"], [data-help-specimen-side]'));
   };
 
   const syncSideButtonPlacement = (card: HTMLDivElement): void => {
@@ -437,11 +436,7 @@ if (!globalThis.__molisOnDemandHelpInstalled) {
           })),
         };
         close(false);
-        const sideEvent = new CustomEvent("molis:side-open", { detail: { tab: "help", target: payload, focus: true }, cancelable: true });
-        document.dispatchEvent(sideEvent);
-        if (!sideEvent.defaultPrevented && window.parent !== window && document.body?.hasAttribute("data-pane-embedded")) {
-          window.parent.postMessage({ type: "molis:side-open", tab: "help", target: payload, focus: true }, location.origin);
-        }
+        document.dispatchEvent(new CustomEvent("molis:side-open", { detail: { tab: "help", target: payload, focus: true }, cancelable: true }));
       });
       foot.append(sideBtn);
     }
@@ -467,30 +462,106 @@ if (!globalThis.__molisOnDemandHelpInstalled) {
     }
   };
 
-  const syncTips = (): void => {
-    for (const tip of document.querySelectorAll<HTMLElement>("[data-mw-help-tip]")) {
-      const key = tip.getAttribute("data-mw-help-tip");
-      if (!key) continue;
-      try {
-        if (localStorage.getItem(TIP_PREFIX + key) === "1") tip.hidden = true;
-      } catch {
-        // Ignore restricted storage.
+  /**
+   * Single-slot NUX queue (decision 63 ③ / UXP-09):
+   * - Only visible tips (no hidden/inert ancestor) compete, so hidden tabs never shadow visible pages.
+   * - Conversation surfaces gate non-urgent tips to the bottom viewport (not detached / within FOLLOW_NEAR_PX of end).
+   * - Highest priority wins, then document order; skipping/dismissing suppresses same-session chaining.
+   */
+  const CHAT_SCOPE = '[data-assistant-panel], [data-conversation-surface], [data-mw-help-tip-viewport="bottom"], [role="log"], [data-follow]';
+  let dismissedThisSession = false;
+  const dismissedTips = new WeakSet<HTMLElement>();
+  const watchedScrollers = new WeakSet<HTMLElement>();
+  const watchedAncestors = new WeakSet<HTMLElement>();
+  const tipObserver = typeof MutationObserver === "function" ? new MutationObserver(() => syncTips()) : null;
+
+  const hiddenAncestor = (el: HTMLElement): boolean => {
+    for (let cur = el.parentElement; cur; cur = cur.parentElement) {
+      if (cur.hidden || cur.hasAttribute("hidden") || cur.getAttribute("aria-hidden") === "true" || cur.hasAttribute("inert") || cur.style?.display === "none") {
+        return true;
       }
+    }
+    return false;
+  };
+
+  const chatScroller = (tip: HTMLElement): HTMLElement | null => {
+    const scope = tip.closest<HTMLElement>(CHAT_SCOPE);
+    if (!scope) return null;
+    if (scope.matches('[role="log"], [data-follow]')) return scope;
+    const log = [...scope.querySelectorAll<HTMLElement>('[role="log"], [data-follow]')].find((node) => !node.hidden && !hiddenAncestor(node));
+    return log ?? (tip.dataset.mwHelpTipViewport === "bottom" ? scrollTarget(tip) : null);
+  };
+
+  const atBottomViewport = (scroller: HTMLElement): boolean => {
+    if (scroller.dataset.follow === "detached") return false;
+    return scroller.scrollHeight <= scroller.clientHeight + 2 || followDistance(scroller) <= FOLLOW_NEAR_PX;
+  };
+
+  const watchTip = (tip: HTMLElement, scroller: HTMLElement | null): void => {
+    if (tipObserver) {
+      for (let cur = tip.parentElement; cur && cur !== document.documentElement; cur = cur.parentElement) {
+        if (!watchedAncestors.has(cur)) {
+          watchedAncestors.add(cur);
+          tipObserver.observe(cur, { attributes: true, attributeFilter: ["hidden", "aria-hidden", "inert", "style"] });
+        }
+      }
+    }
+    if (scroller && !watchedScrollers.has(scroller)) {
+      watchedScrollers.add(scroller);
+      tipObserver?.observe(scroller, { attributes: true, attributeFilter: ["data-follow"] });
+      let scrollFrame = 0;
+      scroller.addEventListener("scroll", () => {
+        if (scrollFrame) return;
+        scrollFrame = requestAnimationFrame(() => {
+          scrollFrame = 0;
+          syncTips();
+        });
+      }, { passive: true });
     }
   };
 
-  const skipTip = (tip: HTMLElement, notify: boolean): void => {
+  const isSkipped = (tip: HTMLElement): boolean => {
+    if (dismissedTips.has(tip)) return true;
+    if (tip.dataset.mwHelpTipManaged === "server") return false;
     const key = tip.getAttribute("data-mw-help-tip");
-    if (key) {
+    try {
+      return Boolean(key) && localStorage.getItem(TIP_PREFIX + key) === "1";
+    } catch {
+      return false; // Restricted storage: nothing is remembered as skipped.
+    }
+  };
+
+  const syncTips = (): void => {
+    const tips = [...document.querySelectorAll<HTMLElement>("[data-mw-help-tip]")];
+    const waiting: HTMLElement[] = [];
+    for (const tip of tips) {
+      const scroller = chatScroller(tip);
+      watchTip(tip, scroller);
+      if (hiddenAncestor(tip) || isSkipped(tip)) continue;
+      if (dismissedThisSession && tip.dataset.mwHelpTipAfterDismiss !== "true") continue;
+      if (scroller && !atBottomViewport(scroller)) continue;
+      waiting.push(tip);
+    }
+    const first = waiting.sort((a, b) => Number(b.dataset.mwHelpTipPriority ?? 0) - Number(a.dataset.mwHelpTipPriority ?? 0))[0];
+    for (const tip of tips) tip.hidden = tip !== first;
+  };
+
+  const dismissTip = (tip: HTMLElement, options: { persist?: boolean; notify?: boolean } = {}): void => {
+    const persist = options.persist ?? tip.dataset.mwHelpTipManaged !== "server";
+    const key = tip.getAttribute("data-mw-help-tip");
+    if (persist && key) {
       try {
         localStorage.setItem(TIP_PREFIX + key, "1");
       } catch {
         // Ignore restricted storage.
       }
     }
-    tip.hidden = true;
+    dismissedTips.add(tip);
+    dismissedThisSession = true;
+    // Never chain-pop normal queued tips in the same session; only tips opting into `mwHelpTipAfterDismiss` remain eligible.
+    syncTips();
     const trigger = document.querySelector<HTMLElement>("[data-mw-help-trigger]");
-    if (notify) {
+    if (options.notify) {
       trigger?.focus({ preventScroll: true });
       globalThis.molisWorkRequest?.toast?.(word("common.help.tip-skipped-toast", "Won't show again; Help is always there"));
     }
@@ -502,13 +573,13 @@ if (!globalThis.__molisOnDemandHelpInstalled) {
     const skipBtn = target.closest("[data-mw-help-tip-skip]");
     if (skipBtn) {
       const tip = skipBtn.closest<HTMLElement>("[data-mw-help-tip]");
-      if (tip) skipTip(tip, true);
+      if (tip) dismissTip(tip, { notify: true });
       return;
     }
     const tipAction = target.closest("[data-mw-help-tip-action]");
     if (tipAction) {
       const tip = tipAction.closest<HTMLElement>("[data-mw-help-tip]");
-      if (tip) skipTip(tip, false);
+      if (tip) dismissTip(tip, { notify: false });
       const topicAttr = tipAction.getAttribute("data-help-topic") || "page";
       const trigger = document.querySelector<HTMLElement>(`[data-mw-help-trigger][data-help-topic="${CSS.escape(topicAttr)}"]`)
         || document.querySelector<HTMLElement>("[data-mw-help-trigger]");
@@ -553,10 +624,12 @@ if (!globalThis.__molisOnDemandHelpInstalled) {
   });
 
   syncTips();
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", syncTips, { once: true });
   globalThis.molisOnDemandHelp = {
     open,
     close,
     syncTips,
+    dismissTip,
     register(id, topicOrLoader) {
       providers.set(id, topicOrLoader);
     },

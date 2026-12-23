@@ -61,7 +61,7 @@
 ## 2. 设计稿
 
 定稿快照：[`ui/`](ui/README.md)，四张 1440×900 的静态 HTML。
-可编辑的原始画布在 Artifact：`https://claude.ai/artifact/W1wXuuLuGc9CuWfVCYYKpW`
+可编辑的原始画布在 Artifact：`<redacted-private-artifact>`
 （私有，未分享的人打不开；仓库里的快照才是定稿依据）。
 
 ## 3. 边界
@@ -87,7 +87,7 @@
 
 ### B. 看一轮执行
 - B1 事件流投影出轮次、工具活动、用量；用量没报就显示未知，**不填 0**。
-- B2 停止、暂停、恢复、转向四个控制真实作用于 Runtime；Runtime 不支持的控制显示为真实不可用。
+- B2 停止、暂停、恢复、转向四个控制真实作用于 Runtime；Runtime 不支持的控制显示为真实不可用。停止只停这次回复，已派到后台的子任务继续（一骏 2026-12-22），另有「停止子任务」一次停下。
 - B3 Runtime 返回的冻结权限若比 Manifest 宽，该 Run **立刻取消**并留下回执。
 - B4 会话可关闭、可重开，重开后轮次与成果完整——事件流和端口绑定都落库。
 
@@ -148,13 +148,13 @@
 
 Coding 原来由宿主递进四样东西（`CodingExecutionPorts` 的 `ready`、`models`、`goalTitle`、`characters`）。现在一样不递，`CodingExecutionPorts` 与宿主的 `execution` 端口整个删掉，Coding 自己从平台取：
 
-- **模型**：`services.model`。Manifest 把 `model:read` 列为必需；列表用 `choices()`，每次选模型用 `availability(selection)`；`complete()` 对 Coding 不可用（它没有声明 `model:invoke` 的动作）。`model:invoke` 写成可选，只给两处显式起草（提交说明、历史摘要）用：它们经平台的动作 `agent.draft-text` 起草，这一轮的模型调用仍归 Agent 运行时；人关掉它以后只有这两处不可用（PG-035，① 2026-10-22）。列表只有平台这一份（宿主里为 Coding 另算的那份与创作台里的第二份已删），所以过滤口径一致：停用的提供方与模型都不在其中。
+- **模型**：`services.model`。Manifest 把 `model:read` 列为必需；列表用 `choices()`，每次选模型用 `availability(selection)`；`model:invoke` 写成可选，只给三处显式起草（提交说明、历史摘要、会话标题）用：它们都经 Coding 自己的动作 `coding.drafts.write` 调 `services.model.complete()`，平台原来的动作 `agent.draft-text` 已删（用户 2026-12-21，平台能力收敛「戊」）；这一轮的模型调用仍归 Agent 运行时；人关掉它以后只有这三处不可用（PG-035）。列表只有平台这一份（宿主里为 Coding 另算的那份与创作台里的第二份已删），所以过滤口径一致：停用的提供方与模型都不在其中。
 - **`ready`**：删掉。Agent 的能力处理器在被调用时自己初始化，Coding 不必再等。重启后找到挂着 Agent 运行的会话，Coding 直接起等待循环；它的第一次 `agent.collaboration.read` 失败（运行时没接上、起不来）就和 `agent.capability_unavailable` 一样结束循环，不再每 5 到 30 秒重试；下一次 `coding.state` 读或开一轮会再起一个。
 - **Goal 标题**：经 Goals 的公开读动作 `goals.list@1`（目录，一次带回大多数标题）和 `goals.contract.read@1`（目录不列的归档或丢弃的目标，按 id 读一次），二者都在 `capabilities.consumes` 里，由平台核授权。目录面板当场渲染、等不了一次动作，所以 Coding 记下最近一次读到的标题（进程内加写入插件私有存储，重启后还在）；页面一打开就读的 `coding.state`、会话读取、搜索条目和所选 Goal 都会刷新它。从没读到过的 Goal，目录首屏显示 Goal 的 id，页面里显示「关联 Goal 暂不可用」，和 Goal 读不到时一向的样子一样；读到过、现在读不到的，保持最近一次读到的标题。
-- **Character**（第 36 批改，[role-service-design](../onboarding-coverage/role-service-design.md) §5）：经 Characters 的两个公开动作 `characters.roles.list@1`（本项目的角色、能不能选与原因、两层默认和新任务的有效角色）与 `characters.roles.resolve@1`（会话没有自己的选择时，开第一轮前取有效角色），Coding 在 `capabilities.consumes` 里列出这两个；两者 `permissions: []`。Coding 只存稳定引用和标题，不存版本、不存正文，版本由 Agent 宿主起跑时钉住。`characters.execution@1` 仍然只给本人。
+- **Character**（第 36 批改，[role-service-design](../archive/onboarding-coverage/role-service-design.md) §5）：经 Characters 的两个公开动作 `characters.roles.list@1`（本项目的角色、能不能选与原因、两层默认和新任务的有效角色）与 `characters.roles.resolve@1`（会话没有自己的选择时，开第一轮前取有效角色），Coding 在 `capabilities.consumes` 里列出这两个；两者 `permissions: []`。Coding 只存稳定引用和标题，不存版本、不存正文，版本由 Agent 宿主起跑时钉住。`characters.execution@1` 仍然只给本人。
   - 决定（2026-10-21，评审与合并按防腐后果定）：PR 原稿给 `characters.execution` 加 `plugin` 受众，等于让任何声明了它、持 `artifact:read` 的插件读到本机程序路径和工作目录，信任边界比 Coding 实际要的宽；所以另开只答「能不能跑」的窄动作，`execution` 留在本人。
 
-1. **W5-01-CODING-23** Manifest：`model:read` 必需、`model:invoke` 可选（只给两处起草，PG-035），Coding 的动作没有任何一个声明 `model:invoke`；`capabilities.consumes` 里有 `agent.draft-text`；`capabilities.consumes` 里有 Goals 的 `goals.list`、`goals.contract.read` 与 Characters 的 `characters.roles.list`、`characters.roles.resolve`，没有 `characters.execution`。测试：`tests/coding-input-ports.test.ts`。
+1. **W5-01-CODING-23** Manifest：`model:read` 必需、`model:invoke` 可选（只给三处起草，PG-035），Coding 的动作里只有 `coding.drafts.write` 声明 `model:invoke`；`capabilities.consumes` 里有 Goals 的 `goals.list`、`goals.contract.read` 与 Characters 的 `characters.roles.list`、`characters.roles.resolve`，没有 `characters.execution`。测试：`tests/coding-input-ports.test.ts`。
 2. **W5-01-CODING-24** Coding 从 `services.model` 读模型列表和每个模型的可用性，安装只持有 `model:read` 时也是这样；页面的列表就是它；`complete()` 在发出之前被拒（`plugin.model_action_required`）。测试：`tests/coding-input-ports.test.ts`。
 3. **W5-01-CODING-25** V-13 只有一份模型列表：Coding 列出的与同一个 Home 里另一个持 `model:read` 的插件拿到的相同、同序，停用的模型两边都没有。测试：`tests/coding-input-ports.test.ts`。
 4. **W5-01-CODING-26** 会话关联的 Goal 标题，经 Goals 的公开列表动作、以插件受众（`host_plugin` 是 Coding）读到；读之前目录首屏给 id，读之后目录显示标题；Goals 读不到了标题保持，插件重启后目录里仍是这个标题。测试：`tests/coding-input-ports.test.ts`、`tests/coding-surface.test.ts`（20）。
@@ -242,7 +242,7 @@ Coding 跟住已经开始的一轮、接起等待结束的下一轮，原来靠�
 - **Manifest**：`background.jobs` 声明两项。`follow`（跟住已经开始的这一轮，不要权限：它只读 Agent 的 Run、写自己的库）和 `wake`（等待结束后接着开始下一轮，要 `artifact:read`、`storage:private`，与开始一轮的动作相同）。
 - **跟随者**（`start-round.ts` 的 `follow`）：开始一轮之前，在开始这一轮的命令里登记 `follow`，作业等到 Run 被受理才开始跟。每次写会话状态之前过作业自己的 `beforeEffect`，`waitRun` 带作业的 `signal`。发起调用在 Run 受理之后被拒、被取消、被撤权（R-CODING-RECEIPT-01/02），跟随者照旧把这一轮的结果与回执收敛到底（§12.10 的窄例外），但这一轮停在等待上时只把会话记成「排队」，不再替被拒的调用叫醒下一轮。
 - **唤醒循环**（`wake-loop.ts`）：激活的 `start()` 里登记 `wake`，它空闲着，直到某次读 `coding.state`、一轮停在等待上、或恢复时要看某个运行时；一个运行时同一时间只有一个循环。暂停是 `node:timers/promises` 的 `setTimeout`，带作业的 `signal`、不挂住进程，作业一停计时器就清掉（BL-411）；循环读一遍可以接着做的接续，之后等宿主事件 `host.agent.continuation.ready@1`（第 32 批结果回流，不再用 25 秒的 `awaitContinuations`），等待也带这个 `signal`。接起的下一轮以激活的 `context.actor_id` 开始（原来按排队便条或上一轮 `last-start` 里记下的 actor 取人的 `actorOf` 删掉，这两处也不再记 actor；宿主的 `assertInputOwner` 本来就以会话记下的主人为准），每次写入之前过作业的检查；被拒、撤权、取消就把这个继续记成「不再接」，不写便条。
-- **人从页面接起排队的一轮**（`/sessions/:sessionId/queued`）：现在是 Coding 的动作 `coding.runs.queued@1`（只给本人、`command`、`concurrent`、计费，权限与开始一轮相同，输入 `{ session_id, action: "start" | "cancel" }`），因为开始的这一轮要登记跟随者，而 `keep` 只在通过了最后一次授权检查的命令里登记。页面仍走原来的路径。
+- **人从页面接起排队的一轮**（`/sessions/:sessionId/queued`）：现在是 Coding 的动作 `coding.runs.queued@1`（只给本人、`command`、`concurrent`、计费，权限与开始一轮相同，输入 `{ session_id, action: "start" | "cancel" | "stop-subtasks" }`），因为开始的这一轮要登记跟随者，而 `keep` 只在通过了最后一次授权检查的命令里登记。页面仍走原来的路径。
 - 删掉的：`activations` 表、`stopCodingSurface`、`pause`、`detach`、`coding.server.instance-stopped`。
 
 1. **W5-01-CODING-82** 发起调用在 Run 受理之后被拒：这一轮的结果照旧记下，会话停在「排队」；等待结束时唤醒作业不以被拒的调用开始任何一轮，也不去问 Agent 有没有可接的继续（Run 与会话各只有一个）。没被拒的同一条路径，唤醒作业接起下一轮。测试：`tests/coding-session-follow.test.ts`。

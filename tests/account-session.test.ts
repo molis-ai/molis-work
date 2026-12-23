@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import test from "node:test";
 import type { AccountCallControl, AccountEnvironmentConfig, SessionView, UserView } from "@molis-ai/molis-work-contracts/services/account";
-import { createAccountAuthentication, createAccountSessionManager, parseAccountEnvironment, type AccountLoginAttempt, type AccountSessionManager, type AccountSessionStorage } from "@molis-ai/molis-work-service-account";
+import { createAccountAuthentication, createAccountSessionManager, parseAccountEnvironment, validateAccountContract, type AccountLoginAttempt, type AccountSessionManager, type AccountSessionStorage } from "@molis-ai/molis-work-service-account";
 
 const config = (): AccountEnvironmentConfig => parseAccountEnvironment({
   environmentId: "unified-local", environmentKind: "LOCAL", authOrigin: "http://127.0.0.1:8787", productOrigin: "http://127.0.0.1:4207",
@@ -80,7 +80,7 @@ test("WORK-02/UAS-25/26: anonymous defaults, trusted bootstrap, safe view and re
   assert.deepEqual(await h.manager.readSession(control()), { state: "ANONYMOUS" }); assert.equal(h.calls.length, 0); assert.equal(h.store.record, null);
   const view = await h.login(); assert.equal(view.state, "AUTHENTICATED");
   assert.ok(!JSON.stringify(view).includes(h.tokens.accessToken)); assert.ok(!JSON.stringify(view).includes(h.tokens.refreshToken));
-  assert.throws(() => h.manager.beginLogin(control()), { code: "account.conflict" });
+  assert.throws(() => h.manager.beginLogin(control()), { code: "account.conflict", text_key: "workbench.account.error.sign-out-first" });
   const persisted = structuredClone(h.store.record); await h.manager.close(); assert.deepEqual(h.store.record, persisted);
   const resumed = h.create(); assert.equal((await resumed.readSession(control())).state, "AUTHENTICATED");
   assert.equal(refreshes(h.calls).length, 0); assert.equal(logouts(h.calls).length, 0);
@@ -91,7 +91,7 @@ test("WORK-02/UAS-25/26: anonymous defaults, trusted bootstrap, safe view and re
 test("WORK-02/UAS-11/26: attempts are exclusive, single-use and tied to the original bootstrap identity", async () => {
   const h = harness(), first = h.manager.beginLogin(control()), second = h.manager.beginLogin(control());
   assert.equal(first.signal.aborted, true);
-  await assert.rejects(h.manager.completeLogin(first, h.tokens, control()), { code: "account.invalid_request" });
+  await assert.rejects(h.manager.completeLogin(first, h.tokens, control()), { code: "account.invalid_request", text_key: "workbench.account.error.login-ended" });
   const forged = { ...second, assertCurrent() { assert.fail("foreign attempt must never run"); } };
   await assert.rejects(h.manager.completeLogin(forged, h.tokens, control()), { code: "account.invalid_request" });
   await assert.rejects(h.manager.completeLogin(second, { ...h.tokens, session: { ...h.tokens.session, clientId: "another-client" } }, control()), { code: "account.upstream_invalid" });
@@ -163,12 +163,17 @@ test("WORK-02/UAS-09/26: one cancelled refresh waiter does not cancel another ca
   await rejected; assert.equal((await second).state, "AUTHENTICATED"); assert.equal(refreshes(h.calls).length, 1); await h.manager.close();
 });
 
-test("WORK-02/UAS-09/26: when all refresh callers cancel the late tokens cannot be adopted", async () => {
+// User decision, 2026-12-21 (D-04): closing or reloading a page does not affect the renewal of the sign-in.
+test("WORK-02/UAS-09/26: when all refresh callers leave the rotation finishes and the next caller is still signed in", async () => {
   const h = harness(); await h.login(); h.advance(901_000); const entered = deferred<void>(), release = deferred<void>(), cancelled = new AbortController();
   h.setHook(async call => { if (call.path.endsWith("/token")) { entered.resolve(); await release.promise; } return undefined; });
   const first = h.manager.readSession(control(cancelled.signal)); const rejected = assert.rejects(first, { code: "account.cancelled" });
-  await entered.promise; cancelled.abort(); await rejected; release.resolve(); await h.manager.close();
-  assert.equal(stateOf(h.store.record), "REFRESHING"); const restored = h.create(); assert.equal((await restored.readSession(control())).state, "OFFLINE_CACHED"); await restored.close();
+  await entered.promise; cancelled.abort(); await rejected; release.resolve();
+  await new Promise(resolve => setTimeout(resolve, 20)); // nobody waits for it any more
+  assert.equal(stateOf(h.store.record), "ACTIVE");
+  assert.equal((await h.manager.readSession(control())).state, "AUTHENTICATED"); await h.manager.close();
+  const restored = h.create(); assert.equal((await restored.readSession(control())).state, "AUTHENTICATED");
+  assert.equal(refreshes(h.calls).length, 1, "the single-use refresh token is spent once"); await restored.close();
 });
 
 test("WORK-02/UAS-09/38: only explicit activity extends idle expiry and the original absolute bound remains fixed", async () => {
@@ -189,8 +194,9 @@ test("WORK-02/UAS-10/26: logout clears durable credentials before contacting Aut
   } return undefined; });
   const first = h.manager.logout("CURRENT_LOGIN", idempotencyKey, control()); await entered.promise;
   const second = h.manager.logout("CURRENT_LOGIN", idempotencyKey, control());
-  assert.deepEqual(await h.manager.readSession(control()), { state: "ANONYMOUS" }); assert.throws(() => h.manager.beginLogin(control()), { code: "account.conflict" });
-  await assert.rejects(h.manager.logout("ALL_MOLIS_PRODUCTS", key(), control()), { code: "account.conflict", details: { reason: "busy" } }); release.resolve();
+  assert.deepEqual(await h.manager.readSession(control()), { state: "ANONYMOUS" });
+  assert.throws(() => h.manager.beginLogin(control()), { code: "account.conflict", text_key: "workbench.account.error.signing-out" });
+  await assert.rejects(h.manager.logout("ALL_MOLIS_PRODUCTS", key(), control()), { code: "account.conflict", text_key: "workbench.account.error.signing-out", details: { reason: "busy" } }); release.resolve();
   assert.deepEqual(await first, { localCleared: true, remoteRevocation: "CONFIRMED" }); assert.deepEqual(await second, await first);
   assert.equal(logouts(h.calls).length, 1); assert.ok(!JSON.stringify(h.store.record).includes(idempotencyKey));
   await h.manager.close(); const restored = h.create(); assert.deepEqual(await restored.logout("CURRENT_LOGIN", idempotencyKey, control()), await first);
@@ -215,8 +221,12 @@ test("WORK-02/UAS-10/26: server-expired Bearer can fall back to refresh proof in
 
 test("WORK-02/UAS-10/26: failed durable clear never reports success and a same-key retry can finish without allowing another login", async () => {
   const h = harness(); await h.login(); const idempotencyKey = key(); h.store.reject = record => stateOf(record) === "EMPTY";
-  await assert.rejects(h.manager.logout("CURRENT_LOGIN", idempotencyKey, control()), { code: "account.unavailable" });
-  assert.equal(logouts(h.calls).length, 0); assert.throws(() => h.manager.beginLogin(control()), { code: "account.conflict" });
+  await assert.rejects(h.manager.logout("CURRENT_LOGIN", idempotencyKey, control()), { code: "account.unavailable", text_key: "common.error.account-credential-store" });
+  assert.equal(logouts(h.calls).length, 0);
+  assert.throws(() => h.manager.beginLogin(control()), { code: "account.conflict", text_key: "workbench.account.error.sign-out-incomplete" });
+  await assert.rejects(h.manager.logout("ALL_MOLIS_PRODUCTS", key(), control()), {
+    code: "account.conflict", text_key: "workbench.account.error.sign-out-incomplete", details: { reason: "busy" },
+  });
   assert.deepEqual(await h.manager.readSession(control()), { state: "ANONYMOUS" });
   h.store.reject = () => false; assert.equal((await h.manager.logout("CURRENT_LOGIN", idempotencyKey, control())).remoteRevocation, "CONFIRMED");
   assert.equal(stateOf(h.store.record), "EMPTY"); await h.manager.close();
@@ -268,10 +278,24 @@ test("WORK-02/UAS-25/26: cached identity never authorizes management and a write
   await assert.rejects(h.manager.invoke("updateProfile", { body: { displayName: "Changed", expectedVersion: 0 }, idempotencyKey: key() }, control()), { code: "account.unavailable" });
   assert.equal(h.calls.filter(call => call.path.endsWith("/profile")).length, 0);
   h.setHook(async call => call.path.endsWith("/profile") ? unauthorized() : undefined);
-  await assert.rejects(h.manager.invoke("updateProfile", { body: { displayName: "Changed", expectedVersion: 0 }, idempotencyKey: key() }, control()), { code: "account.login_required" });
+  await assert.rejects(h.manager.invoke("updateProfile", { body: { displayName: "Changed", expectedVersion: 0 }, idempotencyKey: key() }, control()), {
+    code: "account.login_required", text_key: "common.error.account-session-expired",
+  });
   assert.equal(h.calls.filter(call => call.path.endsWith("/profile")).length, 1); assert.equal(refreshes(h.calls).length, 0); await h.manager.close();
 });
 
+test("A password sign-in refused with 401 names the incorrect credentials, even though it shares the expired session code", async () => {
+  const h = harness(), auth = createAccountAuthentication(config(), h.manager, h.fetcher);
+  h.setHook(async call => call.path === "/api/v1/auth/login/password"
+    ? Response.json({ requestId: "request-aaaaaaaa", error: { code: "INVALID_CREDENTIALS" } }, { status: 401 }) : undefined);
+  await assert.rejects(auth.loginPassword({ identifier: "person@example.test", password: key() }, control()), {
+    code: "account.login_required", kind: "forbidden", text_key: "workbench.account.email-password-code-incorrect-please-try-again",
+    details: { authCode: "INVALID_CREDENTIALS", requestId: "request-aaaaaaaa" },
+  });
+  assert.equal((await h.manager.readSession(control())).state, "ANONYMOUS");
+  auth.close();
+  await h.manager.close();
+});
 
 test("WUA-06 WUA-09: beginLogin keeps its original cancellation and authority even if completion provides another control", async () => {
   for (const kind of ["cancel", "withdraw"] as const) {
@@ -396,7 +420,7 @@ test("F-horiz-runtime-28: finished management transactions evict cleanly for new
     leaked = origBegin(callControl);
     return leaked;
   });
-  await assert.rejects(auth2.create({ purpose: "LOGIN", method: "EMAIL_CODE" }, control()), { code: "account.conflict" });
+  await assert.rejects(auth2.create({ purpose: "LOGIN", method: "EMAIL_CODE" }, control()), { code: "account.conflict", text_key: "workbench.account.error.too-many-verifications" });
   assert.ok(leaked);
   assert.equal(leaked.signal.aborted, true, "capacity conflict must cancel the freshly begun login attempt");
   assert.equal(h2.calls.filter(call => call.path === "/api/v1/auth/transactions").length, 0);
@@ -640,4 +664,322 @@ test("P1-22 transient network error during refresh recovers cleanly to EXPIRED o
   h2.replaceTokens(fresh2);
   assert.equal((await restarted.completeLogin(restarted.beginLogin(control()), fresh2, control())).state, "AUTHENTICATED");
   await restarted.close();
+});
+
+test("PR-10 / P0-18: late 401 after all refresh participants cancel/revoke aborts exchangeToken and never writes EXPIRED", async () => {
+  const h = harness();
+  await h.login();
+  h.advance(901_000);
+  const entered = deferred<void>();
+  const release = deferred<void>();
+  let exchangeSignal: AbortSignal | null | undefined;
+  h.setHook(async call => {
+    if (call.path.endsWith("/token")) {
+      exchangeSignal = call.signal;
+      entered.resolve();
+      await release.promise;
+      return unauthorized();
+    }
+    return undefined;
+  });
+  const abort = new AbortController();
+  let authorized = true;
+  const caller: AccountCallControl = {
+    signal: abort.signal,
+    assertCurrent() { if (!authorized) throw new Error("REVOKED"); },
+  };
+  const pending = h.manager.readSession(caller);
+  const rejected = assert.rejects(pending, { code: "account.cancelled" });
+  await entered.promise;
+  const writesBeforeCancel = h.store.writes.length;
+  const stateBeforeCancel = stateOf(h.store.record);
+  const epochBeforeCancel = (h.store.record as { epoch: number }).epoch;
+  const ownerBeforeCancel = h.manager.localOwner();
+  authorized = false;
+  abort.abort();
+  await rejected;
+  assert.equal(exchangeSignal?.aborted, true, "in-flight exchangeToken signal must abort when participants drop to zero");
+  release.resolve();
+  await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal(h.store.writes.length, writesBeforeCancel, "late 401 with zero active participants must perform zero storage writes");
+  assert.equal(stateOf(h.store.record), stateBeforeCancel);
+  assert.equal((h.store.record as { epoch: number }).epoch, epochBeforeCancel);
+  assert.deepEqual(h.manager.localOwner(), ownerBeforeCancel, "localOwner must remain intact");
+  await h.manager.close();
+});
+
+test("HR-P1-06: concurrent logout caller exits immediately on abort and rejects if revoked while waiting", async () => {
+  const h = harness();
+  await h.login();
+  const idempotencyKey = key(), entered = deferred<void>(), release = deferred<void>();
+  h.setHook(async call => {
+    if (call.path.endsWith("/logout")) { entered.resolve(); await release.promise; }
+    return undefined;
+  });
+  const first = h.manager.logout("CURRENT_LOGIN", idempotencyKey, control());
+  await entered.promise;
+  const abortB = new AbortController();
+  const second = h.manager.logout("CURRENT_LOGIN", idempotencyKey, control(abortB.signal));
+  abortB.abort();
+  await assert.rejects(second, { code: "account.cancelled" });
+  let allowedC = true;
+  const third = h.manager.logout("CURRENT_LOGIN", idempotencyKey, {
+    assertCurrent() { if (!allowedC) throw new Error("caller C revoked"); },
+  });
+  allowedC = false;
+  release.resolve();
+  await assert.rejects(third, { message: "caller C revoked" });
+  assert.deepEqual(await first, { localCleared: true, remoteRevocation: "CONFIRMED" });
+  await h.manager.close();
+});
+
+test("HR-P1-09: caller abort during privateAccountRequest reports account.cancelled instead of account.unavailable", async () => {
+  const h = harness();
+  const abort = new AbortController(), entered = deferred<void>();
+  h.setHook(call => call.path === "/api/v1/users/me" ? new Promise<Response>((_, reject) => {
+    entered.resolve();
+    call.signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")), { once: true });
+  }) : Promise.resolve(undefined));
+  const pending = h.manager.completeLogin(h.manager.beginLogin(control()), h.tokens, control(abort.signal));
+  await entered.promise;
+  abort.abort();
+  await assert.rejects(pending, { code: "account.cancelled" });
+  const preAborted = new AbortController();
+  preAborted.abort();
+  await assert.rejects(h.manager.completeLogin(h.manager.beginLogin(control()), h.tokens, control(preAborted.signal)), { code: "account.cancelled" });
+  await h.manager.close();
+});
+
+test("HR-P1-10: internal read-only preflights strip beforeEffect so writes trigger it exactly once", async () => {
+  const h = harness();
+  await h.login();
+  let writeChecks = 0;
+  await h.manager.invoke("updateProfile", { body: { displayName: "Updated", expectedVersion: 0 }, idempotencyKey: key() }, {
+    assertCurrent() {},
+    async beforeEffect() { writeChecks += 1; },
+  });
+  assert.equal(writeChecks, 1);
+
+  let readChecks = 0;
+  assert.equal((await h.manager.readSession({ assertCurrent() {}, async beforeEffect() { readChecks += 1; } })).state, "AUTHENTICATED");
+  assert.equal(readChecks, 0);
+
+  let authInitChecks = 0;
+  const authSession = await h.manager.authentication({ assertCurrent() {}, async beforeEffect() { authInitChecks += 1; } });
+  assert.equal(authInitChecks, 0);
+
+  let authInvokeChecks = 0;
+  h.setHook(async call => call.path === "/api/v1/users/me/reauthentications"
+    ? json({ transactionId: "reauth-00000001", status: "PENDING", nextStep: "REQUEST_CHALLENGE", expiresAt: stamp(h.now + 600_000) })
+    : undefined);
+  await authSession.invoke("createReauthentication", { body: {
+    clientId: config().clientId, redirectUri: config().redirectAllowlist[0], state: "state-".padEnd(32, "a"),
+    method: "EMAIL_PASSWORD", codeChallenge: "challenge-".padEnd(43, "a"), codeChallengeMethod: "S256",
+    initiatorChallenge: "initiator-".padEnd(43, "a"), operation: "CHANGE_PASSWORD", target: { kind: "PASSWORD" },
+  } }, { assertCurrent() {}, async beforeEffect() { authInvokeChecks += 1; } });
+  assert.equal(authInvokeChecks, 1);
+
+  // Offline recovery probe must also strip beforeEffect.
+  h.advance(901_000);
+  h.setHook(async call => {
+    if (call.path === "/api/v1/auth/token") throw new Error("network lost");
+    if (call.path === "/api/v1/auth/capabilities") return json({ methods: ["ACCOUNT_PASSWORD"] });
+    return undefined;
+  });
+  assert.deepEqual(await h.manager.readSession({ assertCurrent() {}, async beforeEffect() { readChecks += 1; } }), { state: "OFFLINE_CACHED", user: h.user });
+  assert.deepEqual(await h.manager.readSession({ assertCurrent() {}, async beforeEffect() { readChecks += 1; } }), { state: "EXPIRED" });
+  assert.equal(readChecks, 0);
+  await h.manager.close();
+});
+
+test("HR-P1-11: read-only localOwner performs zero writes and preserves REFRESHING.session for offline expiry", async () => {
+  const h = harness();
+  await h.login();
+  h.advance(901_000);
+  h.store.reject = record => stateOf(record) === "ACTIVE";
+  assert.equal((await h.manager.readSession(control())).state, "OFFLINE_CACHED");
+  assert.equal(stateOf(h.store.record), "REFRESHING");
+  await h.manager.close();
+  h.store.reject = () => false;
+
+  const writesBefore = h.store.writes.length;
+  const callsBefore = h.calls.length;
+  const restarted = h.create();
+  assert.deepEqual(restarted.localOwner(), h.user);
+  assert.equal(h.store.writes.length, writesBefore, "localOwner must not write to storage");
+  assert.equal(stateOf(h.store.record), "REFRESHING");
+  assert.ok("session" in (h.store.record as Record<string, unknown>));
+
+  h.advance(31 * 86400000);
+  assert.deepEqual(await restarted.readSession(control()), { state: "EXPIRED" });
+  assert.equal(h.calls.length, callsBefore, "expired REFRESHING session transitions locally without network probes");
+  assert.deepEqual(restarted.localOwner(), h.user);
+  await restarted.close();
+});
+
+test("HR-P1-12: readSession catch reloads latest state after concurrent activity extends idleExpiresAt", async () => {
+  const store = new MemoryStore();
+  const race = harness(store);
+  const initialTokens = { ...tokensAt(race.now, {
+    loginSessionId: "login-aaaaaaaa", applicationId: config().applicationId, clientId: config().clientId,
+    authenticatedAt: stamp(race.now), lastActiveAt: stamp(race.now),
+    idleExpiresAt: stamp(race.now + 60_000), absoluteExpiresAt: stamp(race.now + 90 * 86400000), sessionRevision: 0,
+  }), accessExpiresAt: stamp(race.now + 60_000) };
+  race.replaceTokens(initialTokens);
+  await race.login();
+  const meEntered = deferred<void>(), meRelease = deferred<void>();
+  let activityDone = false, firstRead = true;
+  race.setHook(async call => {
+    if (call.path === "/api/v1/users/me") {
+      if (firstRead) { firstRead = false; meEntered.resolve(); await meRelease.promise; return unauthorized(); }
+      return activityDone ? unauthorized() : json({ user: race.user, session: race.tokens.session, loginMethods: [], passwordEnabled: false, platformCapabilities: [] });
+    }
+    return undefined;
+  });
+  const pendingRead = race.manager.readSession(control());
+  await meEntered.promise;
+  race.advance(5_000);
+  await race.manager.activity({ eventId: "event-extend", kind: "INTERACT" }, control());
+  activityDone = true;
+  race.advance(60_000); // Past original idleExpiresAt (+60s), but before extended (+30d).
+  meRelease.resolve();
+  assert.deepEqual(await pendingRead, { state: "EXPIRED" });
+  assert.equal(race.manager.localOwner(), null, "revoked session after concurrent activity must clear localOwner");
+  await race.manager.close();
+});
+
+test("HR-P1-07: authentication preserves identifier, dispatches PHONE_LOGIN, returns schema-valid callback results, and forwards useSession", async () => {
+  const h = harness();
+  const auth = createAccountAuthentication(config(), h.manager, h.fetcher);
+  const seen: Array<{ path: string; body: Record<string, unknown> }> = [];
+  let txStatus = "PENDING", txNextStep = "PASSWORD_LOGIN", txId = "tx-00000001";
+  let completeKind = "LOGIN_CODE";
+  let capturedState = "";
+  h.setHook(async call => {
+    seen.push({ path: call.path, body: call.body });
+    if (call.path === "/api/v1/auth/transactions" || call.path === "/api/v1/users/me/reauthentications") {
+      capturedState = String(call.body.state);
+      return json({ transactionId: txId, status: txStatus, nextStep: txNextStep, expiresAt: stamp(h.now + 600_000) });
+    }
+    if (call.path === `/api/v1/auth/transactions/${txId}`) {
+      return json({ transactionId: txId, status: txStatus, nextStep: txNextStep, expiresAt: stamp(h.now + 600_000) });
+    }
+    if (call.path === `/api/v1/auth/transactions/${txId}/password`) {
+      txStatus = "VERIFIED"; txNextStep = "COMPLETE";
+      return json({ status: "VERIFIED", nextStep: "COMPLETE" });
+    }
+    if (call.path.endsWith("/challenges")) {
+      return json({ challengeId: "chal-00000001", expiresAt: stamp(h.now + 600_000), retryAfterSeconds: 60 });
+    }
+    if (call.path.endsWith("/verify")) {
+      txNextStep = "PHONE_LOGIN";
+      return json({ verificationProof: "p".repeat(32), expiresAt: stamp(h.now + 600_000) });
+    }
+    if (call.path.endsWith("/phone")) {
+      txStatus = "VERIFIED"; txNextStep = "COMPLETE";
+      return json({ status: "VERIFIED", nextStep: "COMPLETE" });
+    }
+    if (call.path.endsWith("/complete")) {
+      if (completeKind === "OPERATION_PROOF") return json({ kind: "OPERATION_PROOF", operationProof: "o".repeat(32), expiresAt: stamp(h.now + 600_000) });
+      return json({ kind: "LOGIN_CODE", code: "c".repeat(32), state: capturedState, expiresAt: stamp(h.now + 600_000) });
+    }
+    if (call.path.endsWith("/providers/google/start")) {
+      return json({ browserStartUrl: `${config().authOrigin}/api/v1/auth/external/google/browser-start?ticket=abc` });
+    }
+    return undefined;
+  });
+
+  // 1. PASSWORD_LOGIN preserves identifier.
+  const pw = await auth.create({ purpose: "LOGIN", method: "EMAIL_PASSWORD" }, control());
+  await auth.submit(pw.handle, { step: "PASSWORD_LOGIN", identifier: "person@example.test", password: "synthetic-fixture-password" }, control());
+  const pwCall = seen.find(call => call.path.endsWith("/password"));
+  assert.deepEqual(pwCall?.body, { identifier: "person@example.test", password: "synthetic-fixture-password" });
+  await auth.cancel(pw.handle, control());
+
+  // 2. PHONE_LOGIN dispatches to /phone.
+  txId = "tx-00000002"; txStatus = "PENDING"; txNextStep = "REQUEST_CHALLENGE";
+  const phone = await auth.create({ purpose: "LOGIN", method: "PHONE_OTP" }, control());
+  const ch = await auth.submit(phone.handle, { step: "REQUEST_CHALLENGE", address: "+8613800138000" }, control()) as { challengeHandle: string };
+  await auth.submit(phone.handle, { step: "VERIFY_CHALLENGE", challengeHandle: ch.challengeHandle, credential: "123456" }, control());
+  await auth.submit(phone.handle, { step: "PHONE_LOGIN" }, control());
+  const phoneCall = seen.find(call => call.path.endsWith("/phone"));
+  assert.deepEqual(phoneCall?.body, { verificationProof: "p".repeat(32) });
+  await auth.cancel(phone.handle, control());
+
+  // 3a. callback() with result=FAILED preserves FAILED.
+  txId = "tx-00000003"; txStatus = "PENDING"; txNextStep = "START_PROVIDER";
+  const failedTx = await auth.create({ purpose: "LOGIN", method: "GOOGLE" }, control());
+  await auth.submit(failedTx.handle, { step: "START_PROVIDER" }, control());
+  txStatus = "CANCELLED"; txNextStep = "NONE";
+  const failedCallback = await auth.callback(new URL(`${config().redirectAllowlist[0]}?transactionId=${txId}&state=${capturedState}&result=FAILED`), config().authOrigin, control());
+  assert.deepEqual(failedCallback, { status: "FAILED" });
+  assert.equal(validateAccountContract("ProductCallbackResult", failedCallback), true);
+
+  // 3b. callback() with result=VERIFIED returns { account } (not { status: "COMPLETE" }).
+  txId = "tx-00000004"; txStatus = "PENDING"; txNextStep = "START_PROVIDER";
+  const loginTx = await auth.create({ purpose: "LOGIN", method: "GOOGLE" }, control());
+  await auth.submit(loginTx.handle, { step: "START_PROVIDER" }, control());
+  txStatus = "VERIFIED"; txNextStep = "COMPLETE";
+  const loginCallback = await auth.callback(new URL(`${config().redirectAllowlist[0]}?transactionId=${txId}&state=${capturedState}&result=VERIFIED`), config().authOrigin, control());
+  assert.ok("account" in loginCallback);
+  assert.equal(validateAccountContract("ProductCallbackResult", loginCallback), true);
+
+  // 4. reauthenticate() forwards useSession and callback returns { operationReady: true }.
+  txId = "tx-00000005"; txStatus = "PENDING"; txNextStep = "START_PROVIDER"; completeKind = "OPERATION_PROOF";
+  const reauthTx = await auth.reauthenticate({ method: "GOOGLE", operation: "CHANGE_PASSWORD", target: { kind: "PASSWORD" }, useSession: true }, control());
+  const reauthCall = seen.find(call => call.path === "/api/v1/users/me/reauthentications");
+  assert.equal(reauthCall?.body.useSession, true);
+  await auth.submit(reauthTx.handle, { step: "START_PROVIDER" }, control());
+  txStatus = "VERIFIED"; txNextStep = "COMPLETE";
+  const reauthCallback = await auth.callback(new URL(`${config().redirectAllowlist[0]}?transactionId=${txId}&state=${capturedState}&result=VERIFIED`), config().authOrigin, control());
+  assert.deepEqual(reauthCallback, { operationReady: true });
+  assert.equal(validateAccountContract("ProductCallbackResult", reauthCallback), true);
+
+  auth.close();
+  await h.manager.close();
+});
+
+test("P2-09/P2-12: failed reauthenticate removes pending entry, tokenTimeoutMs bounds exchangeToken, and authentication uses injected clock", async () => {
+  const h = harness();
+  await h.login();
+  let clock = h.now;
+  const auth = createAccountAuthentication(config(), h.manager, h.fetcher, { now: () => clock });
+  h.setHook(async call => call.path === "/api/v1/users/me/reauthentications"
+    ? Response.json({ requestId: "request-aaaaaaaa", error: { code: "RATE_LIMITED", retryAfterSeconds: 1 } }, { status: 429 })
+    : call.path === "/api/v1/auth/transactions"
+      ? json({ transactionId: "clock-tx-0001", status: "PENDING", nextStep: "REQUEST_CHALLENGE", expiresAt: stamp(clock + 600_000) })
+      : undefined);
+  for (let i = 0; i < 33; i++) {
+    await assert.rejects(auth.reauthenticate({ method: "EMAIL_PASSWORD", operation: "CHANGE_PASSWORD", target: { kind: "PASSWORD" } }, control()), { code: "account.rate_limited" });
+  }
+  await h.manager.logout("CURRENT_LOGIN", key(), control());
+  const tx = await auth.create({ purpose: "LOGIN", method: "EMAIL_CODE" }, control());
+  assert.equal(tx.expiresAt, stamp(clock + 600_000));
+  clock += 600_001;
+  assert.equal((await auth.get(tx.handle, control())).status, "EXPIRED");
+  auth.close();
+  await h.manager.close();
+
+  const store = new MemoryStore();
+  let fastNow = Date.now();
+  const slowTokens = tokensAt(fastNow);
+  const fastManager = createAccountSessionManager(config(), {
+    storage: store,
+    now: () => fastNow,
+    tokenTimeoutMs: 50,
+    fetch: async (url, init) => {
+      const path = new URL(String(url)).pathname;
+      if (path === "/api/v1/users/me") return json({ user: h.user, session: slowTokens.session, loginMethods: [], passwordEnabled: false, platformCapabilities: [] });
+      if (path === "/api/v1/auth/token") {
+        return new Promise<Response>((_, reject) => {
+          init?.signal?.addEventListener("abort", () => reject(init.signal?.reason), { once: true });
+        });
+      }
+      throw new Error("unexpected path " + path);
+    },
+  });
+  await fastManager.completeLogin(fastManager.beginLogin(control()), slowTokens, control());
+  fastNow += 901_000;
+  assert.deepEqual(await fastManager.readSession(control()), { state: "OFFLINE_CACHED", user: h.user });
+  await fastManager.close();
 });

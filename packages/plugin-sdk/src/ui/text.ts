@@ -1,11 +1,11 @@
 import type { OwnedTextRef, TextArgs, TextDateOptions, TextDateStyle, TextNumberStyle, UiFormatTool, UiLocalePack, UiProjectedLocalePack, UiSayOptions, UiSayTool, UiTextProvider, UiTextTool } from "@molis-ai/molis-work-contracts/platform/ui";
-import { keyBelongsTo, PLATFORM_TEXT_OWNER, SHARED_OWNER } from "./text-keys.js";
+import { keyBelongsTo, PLATFORM_TEXT_OWNER, SHARED_OWNER } from "./text-lookup.js";
 import { escapeHtml } from "./html.js";
 import { formatDate, formatList, formatMessage, formatNumber } from "./message-format.js";
-import { uiTextErrors } from "./text-errors.js";
+import { uiTextErrors } from "./text-lookup.js";
 import { findMessage, guarded, languageFor, localeChain, packsProvider, report, sayText, UI_TEXT_UNAVAILABLE, wordText } from "./text-lookup.js";
-import { platformTextOwner, projectedTextOwner, textOwnerIndex, type TextOwner } from "./text-owner.js";
-import { textArgs, textRefProblems } from "./text-ref.js";
+import { platformTextOwner, projectedTextOwner, textOwnerIndex, type TextOwner } from "./text-lookup.js";
+import { textArgs, textRefProblems } from "./text-lookup.js";
 
 export { UI_TEXT_UNAVAILABLE };
 
@@ -21,7 +21,7 @@ function installedProvider(): UiTextProvider | null {
   return (provider as UiTextProvider | undefined) ?? null;
 }
 
-const noProvider = (what: string) => uiTextErrors.text_no_context(`调了 ${what}，但这个进程还没装文字上下文。写测试用 installTextForTest；要存下来以后才显示的句子，存 TextRef`);
+const noProvider = (what: string) => uiTextErrors.text_no_context(`${what} requires a text context. Use installTextForTest in tests or store a TextRef for later display`, { key: "common.error.internal" });
 
 /**
  * No provider at all is a wiring mistake, treated like a development path with no language. A Host installs its provider as it starts, so the mistake
@@ -135,7 +135,7 @@ export function ownerFormatLocale(owner: string, locale: string | null): string 
 export const format: UiFormatTool = {
   date: (at: string, style: TextDateStyle, options?: TextDateOptions) => formatted(`format.date("${at.slice(0, 40)}")`, at, (locale, problem) => formatDate(at, style, locale, { ...options, problem })),
   number: (value: number, style?: TextNumberStyle) => formatted("format.number", String(value), (locale) => formatNumber(value, locale, style)),
-  list: Object.assign((items: readonly string[]) => formatted("format.list", items.join(" "), (locale) => formatList(items, locale)),
+  list: /* @__PURE__ */ Object.assign((items: readonly string[]) => formatted("format.list", items.join(" "), (locale) => formatList(items, locale)),
     { text: (items: readonly string[]) => formattedText("format.list", items.join(" "), (locale) => formatList(items, locale)) }),
 };
 
@@ -147,7 +147,7 @@ export function installUiText(provider: UiTextProvider): () => void {
   const slot = Symbol.for(CONTEXT_KEY);
   const current = installedProvider();
   if (current === provider) return () => undefined;
-  if (current !== null) throw uiTextErrors.text_provider_conflict("这个进程已经装了另一个文字上下文：先调它的撤回函数");
+  if (current !== null) throw uiTextErrors.text_provider_conflict("Uninstall the current text provider before installing another", { key: "common.error.conflict" });
   Reflect.set(globalThis, slot, provider);
   return () => {
     if (installedProvider() === provider) Reflect.deleteProperty(globalThis, slot);
@@ -189,4 +189,14 @@ export function installTextForTest(input: TextForTest): () => void {
     named.set(pack.owner, owner);
   }
   return installUiText(packsProvider({ ...input, noContext: "throw", prefixes: textOwnerIndex([...(input.owners ?? []), ...named.values()]).prefixes }));
+}
+
+/** Run a `t.text(...)` lookup with a static fallback only when rendered outside any UI text context. */
+export function uiTextOrFallback(fallback: string, read: () => string): string {
+  try {
+    return read();
+  } catch (error) {
+    if (typeof error === "object" && error && "code" in error && error.code === "ui.text_no_context") return fallback;
+    throw error;
+  }
 }

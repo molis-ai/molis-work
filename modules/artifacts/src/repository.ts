@@ -1,3 +1,4 @@
+import path from "node:path";
 import type {
   ArtifactIdentityRecord,
   ArtifactJsonValue,
@@ -10,9 +11,43 @@ import type {
   FixedVersionRecord,
 } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { parseJson } from "@molis-ai/molis-work-plugin-sdk";
-import { announceVersionStoreWrite, type CommitWatchedDatabase } from "./committed.js";
 
 type Row = Record<string, unknown>;
+
+/** What the commit announcement needs of a connection: which file it writes, and whether a transaction is still open on it. */
+export interface CommitWatchedDatabase {
+  readonly name?: string;
+  readonly inTransaction?: boolean;
+}
+
+const listeners = new Map<string, Set<() => void>>();
+const fileOf = (db: CommitWatchedDatabase) => !db.name || db.name === ":memory:" ? null : path.resolve(db.name);
+
+/**
+ * Runs `then` once `db` has no open transaction: on the next turn, or as soon as the transaction around it ends.
+ * The first check uses plain `setImmediate` because an unref'd one would wait for the next timer.
+ */
+export function afterTransaction(db: CommitWatchedDatabase, then: () => void): void {
+  const check = () => { if (db.inTransaction) setTimeout(check, 25).unref(); else then(); };
+  setImmediate(check);
+}
+
+/** Tells watchers of this database file in this process that a 成果 or 过程项 version was written (W4-09). */
+export function announceVersionStoreWrite(db: CommitWatchedDatabase): void {
+  const file = fileOf(db);
+  if (!file || !listeners.has(file)) return;
+  afterTransaction(db, () => { for (const listener of [...listeners.get(file) ?? []]) listener(); });
+}
+
+/** Calls `listener` after each write to the 成果库 or 过程项 of this database file, on any connection in this process. */
+export function onVersionStoreWrite(db: CommitWatchedDatabase, listener: () => void): () => void {
+  const file = fileOf(db);
+  if (!file) return () => undefined;
+  const set = listeners.get(file) ?? new Set();
+  listeners.set(file, set);
+  set.add(listener);
+  return () => { set.delete(listener); if (!set.size) listeners.delete(file); };
+}
 
 export interface ArtifactsSqliteStatement {
   all(...params: unknown[]): unknown[];
@@ -97,6 +132,8 @@ export const ARTIFACTS_SCHEMA_SQL = `
       (content_kind = 'inline' AND payload_json IS NOT NULL AND content_ref IS NULL)
       OR (content_kind = 'reference' AND payload_json IS NULL AND content_ref IS NOT NULL)
     ),
+    -- A 成果 is a reference to its body (batch 111-3b): its owner's version, or the body the 成果库 keeps itself. Only a process item keeps its content in the row.
+    CHECK (visibility = 'internal' OR content_kind = 'reference'),
     CHECK (
       visibility = 'internal'
       OR (origin_json IS NOT NULL AND title IS NOT NULL AND length(title) > 0 AND media_type IS NOT NULL)
@@ -113,13 +150,26 @@ export function createArtifactsSchema(db: ArtifactsSqliteDatabase): void {
 
 export class ArtifactsRepository<R extends FixedVersionRecord = ArtifactVersionRecord> {
   /**
-   * `homeOwner`: the person this Home belongs to. Every personal 成果 of the Home belongs to them, whoever produced it, so the
-   * owner of a personal version is read as them. This is the rule itself, not a reading of old rows: an identity first
-   * registered for a `team_project` version names its producer and may later take personal versions, and the sync replica
-   * opens a repository whose `homeOwner` is the archiver it replays (`fixed-version-replication.ts`). Nothing stored is
-   * rewritten. Only the 成果库 reads this way: process items belong to the plugin that produced them.
+   * `homeOwner`: the person this Home belongs to. Every personal 成果 of the Home belongs to them, whoever produced it;
+   * process items belong to the plugin that produced them. Nothing stored is rewritten.
    */
   constructor(readonly db: ArtifactsSqliteDatabase, readonly tables: VersionStoreTables = ARTIFACT_TABLES, private readonly homeOwner?: string) {}
+
+  private get versionSelectSql(): string {
+    return `SELECT version.*, identity.project_id, identity.owner_actor_id, identity.producer_plugin_id, identity.producer_binding_signature
+      FROM ${this.tables.versions} version
+      JOIN ${this.tables.identities} identity
+        ON identity.artifact_id = version.artifact_id AND identity.visibility = version.visibility`;
+  }
+
+  private queryVersion(where: string, params: unknown[]): R | null {
+    const row = this.db.prepare(`${this.versionSelectSql} WHERE ${where}`).get(...params) as Row | undefined;
+    return row ? this.map(row) : null;
+  }
+
+  private queryVersions(where: string, params: unknown[], suffix: string): R[] {
+    return (this.db.prepare(`${this.versionSelectSql} WHERE ${where} ${suffix}`).all(...params) as Row[]).map(row => this.map(row));
+  }
 
   /** The owner a stored owner is read as for a version of this scope. */
   readOwner(stored: string, scope: ArtifactScope): string {
@@ -140,15 +190,13 @@ export class ArtifactsRepository<R extends FixedVersionRecord = ArtifactVersionR
   }
 
   getIdentityById(artifactId: string): ArtifactIdentityRecord | null {
-    const row = this.db
-      .prepare(`SELECT * FROM ${this.tables.identities} WHERE artifact_id = ? AND visibility = ?`)
+    const row = this.db.prepare(`SELECT * FROM ${this.tables.identities} WHERE artifact_id = ? AND visibility = ?`)
       .get(artifactId, this.tables.visibility) as Row | undefined;
     return row ? mapArtifactIdentity(row) : null;
   }
 
   getIdentity(projectId: string, artifactId: string): ArtifactIdentityRecord | null {
-    const row = this.db
-      .prepare(`SELECT * FROM ${this.tables.identities} WHERE project_id = ? AND artifact_id = ? AND visibility = ?`)
+    const row = this.db.prepare(`SELECT * FROM ${this.tables.identities} WHERE project_id = ? AND artifact_id = ? AND visibility = ?`)
       .get(projectId, artifactId, this.tables.visibility) as Row | undefined;
     return row ? mapArtifactIdentity(row) : null;
   }
@@ -159,53 +207,24 @@ export class ArtifactsRepository<R extends FixedVersionRecord = ArtifactVersionR
         artifact_id, visibility, project_id, owner_actor_id, producer_plugin_id,
         producer_binding_signature, created_at, kept_by_owner
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(
-      record.artifact_id,
-      this.tables.visibility,
-      record.project_id,
-      record.owner_actor_id,
-      record.producer_plugin_id,
-      record.producer_binding_signature,
-      record.created_at,
-      keptByOwner ? 1 : 0,
-    );
+    `).run(record.artifact_id, this.tables.visibility, record.project_id, record.owner_actor_id,
+      record.producer_plugin_id, record.producer_binding_signature, record.created_at, keptByOwner ? 1 : 0);
   }
 
   getVersion(projectId: string, artifactId: string, version: number): R | null {
-    const row = this.db.prepare(`
-      SELECT version.*, identity.project_id, identity.owner_actor_id,
-             identity.producer_plugin_id, identity.producer_binding_signature
-      FROM ${this.tables.versions} version
-      JOIN ${this.tables.identities} identity
-        ON identity.artifact_id = version.artifact_id AND identity.visibility = version.visibility
-      WHERE identity.project_id = ? AND version.artifact_id = ? AND version.visibility = ? AND version.version = ?
-    `).get(projectId, artifactId, this.tables.visibility, version) as Row | undefined;
-    return row ? this.map(row) : null;
+    return this.queryVersion("identity.project_id = ? AND version.artifact_id = ? AND version.visibility = ? AND version.version = ?",
+      [projectId, artifactId, this.tables.visibility, version]);
   }
 
   /** One version of this project by its UUID, whichever line it is on. */
   getVersionByUuid(projectId: string, versionUuid: string): R | null {
-    const row = this.db.prepare(`
-      SELECT version.*, identity.project_id, identity.owner_actor_id,
-             identity.producer_plugin_id, identity.producer_binding_signature
-      FROM ${this.tables.versions} version
-      JOIN ${this.tables.identities} identity
-        ON identity.artifact_id = version.artifact_id AND identity.visibility = version.visibility
-      WHERE identity.project_id = ? AND version.version_uuid = ? AND version.visibility = ?
-    `).get(projectId, versionUuid, this.tables.visibility) as Row | undefined;
-    return row ? this.map(row) : null;
+    return this.queryVersion("identity.project_id = ? AND version.version_uuid = ? AND version.visibility = ?",
+      [projectId, versionUuid, this.tables.visibility]);
   }
 
   listVersions(projectId: string, artifactId: string, selection: "all" | "latest" = "all"): R[] {
-    return (this.db.prepare(`
-      SELECT version.*, identity.project_id, identity.owner_actor_id,
-             identity.producer_plugin_id, identity.producer_binding_signature
-      FROM ${this.tables.versions} version
-      JOIN ${this.tables.identities} identity
-        ON identity.artifact_id = version.artifact_id AND identity.visibility = version.visibility
-      WHERE identity.project_id = ? AND version.artifact_id = ? AND version.visibility = ?
-      ORDER BY version.version ${selection === "latest" ? "DESC LIMIT 1" : "ASC"}
-    `).all(projectId, artifactId, this.tables.visibility) as Row[]).map(row => this.map(row));
+    return this.queryVersions("identity.project_id = ? AND version.artifact_id = ? AND version.visibility = ?",
+      [projectId, artifactId, this.tables.visibility], `ORDER BY version.version ${selection === "latest" ? "DESC LIMIT 1" : "ASC"}`);
   }
 
   latestVersion(projectId: string, artifactId: string): R | null {
@@ -221,16 +240,12 @@ export class ArtifactsRepository<R extends FixedVersionRecord = ArtifactVersionR
     if (query.personal_owner_actor_id !== undefined) { where.push("(version.scope <> 'personal' OR identity.owner_actor_id = ?)"); values.push(query.personal_owner_actor_id); }
     if (query.producer_plugin_id !== undefined) { where.push("identity.producer_plugin_id = ?"); values.push(query.producer_plugin_id); }
     if (query.availability !== undefined) { where.push("version.availability = ?"); values.push(query.availability); }
-    if (query.supported_types !== undefined) { where.push("(version.artifact_type_id, version.schema_version) IN (SELECT json_extract(value, '$.artifact_type_id'), json_extract(value, '$.schema_version') FROM json_each(?))"); values.push(JSON.stringify(query.supported_types)); }
-    return (this.db.prepare(`
-      SELECT version.*, identity.project_id, identity.owner_actor_id,
-             identity.producer_plugin_id, identity.producer_binding_signature
-      FROM ${this.tables.versions} version
-      JOIN ${this.tables.identities} identity
-        ON identity.artifact_id = version.artifact_id AND identity.visibility = version.visibility
-      WHERE ${where.join(" AND ")}
-      ORDER BY version.created_at DESC, version.artifact_id, version.version DESC LIMIT ? OFFSET ?
-    `).all(...values, Math.min(200, Math.max(1, query.limit ?? 200)), Math.max(0, query.offset ?? 0)) as Row[]).map(row => this.map(row));
+    if (query.supported_types !== undefined) {
+      where.push("(version.artifact_type_id, version.schema_version) IN (SELECT json_extract(value, '$.artifact_type_id'), json_extract(value, '$.schema_version') FROM json_each(?))");
+      values.push(JSON.stringify(query.supported_types));
+    }
+    return this.queryVersions(where.join(" AND "), [...values, Math.min(200, Math.max(1, query.limit ?? 200)), Math.max(0, query.offset ?? 0)],
+      "ORDER BY version.created_at DESC, version.artifact_id, version.version DESC LIMIT ? OFFSET ?");
   }
 
   existingReferences(projectId: string, references: readonly ArtifactReference[]): ArtifactReference[] {
@@ -253,46 +268,23 @@ export class ArtifactsRepository<R extends FixedVersionRecord = ArtifactVersionR
         origin_json, title, media_type, trace_json
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
-      record.version_uuid,
-      record.artifact_id,
-      this.tables.visibility,
-      record.version,
-      record.artifact_type_id,
-      record.schema_version,
-      record.content_kind,
-      record.content_kind === "inline" ? JSON.stringify(record.payload) : null,
-      record.content_ref,
-      record.content_digest,
-      record.size_bytes,
-      JSON.stringify(record.metadata),
-      record.scope,
-      record.availability,
-      record.unavailable_reason,
-      record.lifecycle_state,
-      record.supersedes_version,
-      record.created_by,
-      record.created_at,
-      record.archived_at,
-      record.archived_by,
-      library ? JSON.stringify(library.origin) : null,
-      library ? library.title : null,
-      library ? library.media_type : null,
-      library ? JSON.stringify(library.trace) : "[]",
+      record.version_uuid, record.artifact_id, this.tables.visibility, record.version, record.artifact_type_id,
+      record.schema_version, record.content_kind, record.content_kind === "inline" ? JSON.stringify(record.payload) : null,
+      record.content_ref, record.content_digest, record.size_bytes, JSON.stringify(record.metadata), record.scope,
+      record.availability, record.unavailable_reason, record.lifecycle_state, record.supersedes_version,
+      record.created_by, record.created_at, record.archived_at, record.archived_by,
+      library ? JSON.stringify(library.origin) : null, library ? library.title : null,
+      library ? library.media_type : null, library ? JSON.stringify(library.trace) : "[]",
     );
   }
 
   /** The owner-kept versions this project indexes for one owner (batch 111): rows that only point at the owner's own UUID. */
   listOwnerKept(projectId: string, ownerPluginId: string): R[] {
-    return (this.db.prepare(`
-      SELECT version.*, identity.project_id, identity.owner_actor_id,
-             identity.producer_plugin_id, identity.producer_binding_signature
-      FROM ${this.tables.versions} version
-      JOIN ${this.tables.identities} identity
-        ON identity.artifact_id = version.artifact_id AND identity.visibility = version.visibility
-      WHERE identity.project_id = ? AND version.visibility = ? AND identity.producer_plugin_id = ?
-        AND version.content_kind = 'reference' AND version.content_ref = version.version_uuid
-      ORDER BY version.artifact_id, version.version
-    `).all(projectId, this.tables.visibility, ownerPluginId) as Row[]).map(row => this.map(row));
+    return this.queryVersions(
+      "identity.project_id = ? AND version.visibility = ? AND identity.producer_plugin_id = ? AND version.content_kind = 'reference' AND version.content_ref = version.version_uuid",
+      [projectId, this.tables.visibility, ownerPluginId],
+      "ORDER BY version.artifact_id, version.version",
+    );
   }
 
   keptVersionOwners(projectId: string): string[] {
@@ -316,71 +308,45 @@ export class ArtifactsRepository<R extends FixedVersionRecord = ArtifactVersionR
       .run(available ? "available" : "unavailable", available ? null : reason, artifactId, this.tables.visibility, version);
   }
 
-  markUnavailable(artifactId: string, version: number, reason: string): void {
-    this.db.prepare(`
-      UPDATE ${this.tables.versions}
-      SET availability = 'unavailable', unavailable_reason = ?
-      WHERE artifact_id = ? AND visibility = ? AND version = ?
-    `).run(reason, artifactId, this.tables.visibility, version);
-  }
-
   archiveVersion(artifactId: string, version: number, actorId: string, at: string): void {
-    this.db.prepare(`
-      UPDATE ${this.tables.versions}
-      SET lifecycle_state = 'archived', archived_at = ?, archived_by = ?
-      WHERE artifact_id = ? AND visibility = ? AND version = ?
-    `).run(at, actorId, artifactId, this.tables.visibility, version);
+    this.db.prepare(`UPDATE ${this.tables.versions} SET lifecycle_state = 'archived', archived_at = ?, archived_by = ? WHERE artifact_id = ? AND visibility = ? AND version = ?`)
+      .run(at, actorId, artifactId, this.tables.visibility, version);
   }
 }
 
 export function mapArtifactIdentity(row: Row): ArtifactIdentityRecord {
   return {
-    project_id: String(row.project_id),
-    artifact_id: String(row.artifact_id),
-    owner_actor_id: String(row.owner_actor_id),
-    producer_plugin_id: String(row.producer_plugin_id),
-    producer_binding_signature: String(row.producer_binding_signature),
+    project_id: String(row.project_id), artifact_id: String(row.artifact_id), owner_actor_id: String(row.owner_actor_id),
+    producer_plugin_id: String(row.producer_plugin_id), producer_binding_signature: String(row.producer_binding_signature),
     created_at: String(row.created_at),
   };
 }
 
+/** A 成果's row: the table holds it only as a reference to its body (its CHECK), so it maps as one. */
 export function mapArtifactVersion(row: Row): ArtifactVersionRecord {
   return {
-    ...mapFixedVersion(row),
+    ...mapFixedVersion(row), content_kind: "reference",
     origin: parseJson<ArtifactOrigin>(row.origin_json, { kind: "imported", file_name: "" }),
-    title: String(row.title),
-    media_type: String(row.media_type),
-    trace: parseJson<ArtifactReference[]>(row.trace_json, []),
+    title: String(row.title), media_type: String(row.media_type), trace: parseJson<ArtifactReference[]>(row.trace_json, []),
   };
 }
 
 export function mapFixedVersion(row: Row): FixedVersionRecord {
   const contentKind = String(row.content_kind) as FixedVersionRecord["content_kind"];
   return {
-    version_uuid: String(row.version_uuid),
-    project_id: String(row.project_id),
-    artifact_id: String(row.artifact_id),
-    version: Number(row.version),
-    artifact_type_id: String(row.artifact_type_id),
-    schema_version: Number(row.schema_version),
-    producer_plugin_id: String(row.producer_plugin_id),
-    producer_binding_signature: String(row.producer_binding_signature),
-    owner_actor_id: String(row.owner_actor_id),
-    content_kind: contentKind,
-    payload: contentKind === "inline"
-      ? parseJson<ArtifactJsonValue>(row.payload_json, null)
-      : null,
-    content_ref: row.content_ref == null ? null : String(row.content_ref),
-    content_digest: String(row.content_digest),
-    size_bytes: Number(row.size_bytes),
-    metadata: parseJson<ArtifactMetadata>(row.metadata_json, {}),
+    version_uuid: String(row.version_uuid), project_id: String(row.project_id), artifact_id: String(row.artifact_id),
+    version: Number(row.version), artifact_type_id: String(row.artifact_type_id), schema_version: Number(row.schema_version),
+    producer_plugin_id: String(row.producer_plugin_id), producer_binding_signature: String(row.producer_binding_signature),
+    owner_actor_id: String(row.owner_actor_id), content_kind: contentKind,
+    payload: contentKind === "inline" ? parseJson<ArtifactJsonValue>(row.payload_json, null) : null,
+    content_ref: row.content_ref == null ? null : String(row.content_ref), content_digest: String(row.content_digest),
+    size_bytes: Number(row.size_bytes), metadata: parseJson<ArtifactMetadata>(row.metadata_json, {}),
     scope: String(row.scope) as FixedVersionRecord["scope"],
     availability: String(row.availability) as FixedVersionRecord["availability"],
     unavailable_reason: row.unavailable_reason == null ? null : String(row.unavailable_reason),
     lifecycle_state: String(row.lifecycle_state) as FixedVersionRecord["lifecycle_state"],
     supersedes_version: row.supersedes_version == null ? null : Number(row.supersedes_version),
-    created_by: String(row.created_by),
-    created_at: String(row.created_at),
+    created_by: String(row.created_by), created_at: String(row.created_at),
     archived_at: row.archived_at == null ? null : String(row.archived_at),
     archived_by: row.archived_by == null ? null : String(row.archived_by),
   };

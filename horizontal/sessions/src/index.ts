@@ -6,9 +6,11 @@ import {
   type SubjectContextRequest,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
+import type { DirectoryList, DirectoryListInput } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import type { ConnectorUsage, ConnectorUsagesInput } from "@molis-ai/molis-work-contracts/services/connector-host";
 import {
-  sessionsErrors,
+  EXTERNAL_SESSION_LIST_MAX,
+  sessionsErrors as errors,
   type ExternalSessionAttributionInput,
   ExternalSessionAttributionSuggestInput,
   ExternalSessionAttributionSuggestOutput,
@@ -29,9 +31,13 @@ import {
   ExternalSessionToolSearchInput,
   ExternalSessionToolSearchOutput,
 } from "@molis-ai/molis-work-contracts/services/sessions";
+import { SessionControl } from "./control.js";
+import { SessionFollows } from "./follow.js";
+import { SessionHandoffs } from "./handoff.js";
+import { SessionTexts } from "./session-texts.js";
 import { DiscoveryCoordinator } from "./discovery.js";
 import type { SessionsPorts } from "./ports.js";
-import { assertPersonalCaller, type SessionsCaller } from "./runtime-view.js";
+import { assertPersonalCaller, coveredSessions, type SessionsCaller } from "./runtime-view.js";
 import {
   runAttributionSet,
   runConnectorUsages,
@@ -46,7 +52,6 @@ import {
   runHistoryRead,
   runSearchEntries,
   runSessionList,
-  runSubjectRead,
   runToolSearch,
 } from "./session-queries.js";
 import { parseSessionScopeCapability, SessionsStore } from "./store.js";
@@ -59,8 +64,8 @@ export {
   clearExternalSessionsProjectFile,
   clearExternalSessionsProjectRows,
   sessionsProjectData,
-} from "./schema.js";
-export { identifySessionDirectory, identifySessionDirectoryAsync, type IdentifySessionDirectoryOptions, type SessionDirectoryIdentity } from "./git-files.js";
+} from "./store.js";
+export { identifySessionDirectory, identifySessionDirectoryAsync, type IdentifySessionDirectoryOptions, type SessionDirectoryIdentity } from "./attribution.js";
 export {
   readSessionSourceFailure,
   sessionSourceFailure,
@@ -69,8 +74,14 @@ export {
   type CodexThreadReadResponse,
   type ExternalSessionSourceAdapter,
   type SessionAttributionSuggester,
+  type SessionBoardPort,
   type SessionCommandResult,
+  type SessionControlEvent,
+  type SessionControlPort,
+  type SessionControlRun,
   type SessionDirectoryEntry,
+  type SessionHandoffDraft,
+  type SessionHandoffPort,
   type SessionPermissionsPort,
   type SessionPermissionWriteOp,
   type SessionPortFailureKind,
@@ -115,24 +126,42 @@ export class SessionsService {
   private readonly store: SessionsStore;
   private readonly discovery: DiscoveryCoordinator;
   private readonly activeOps = new ActiveSessionOperations();
+  /** The person's control of a session, apart from reading it (SRB-11). */
+  readonly control: SessionControl;
+  readonly handoffs: SessionHandoffs;
+  readonly texts: SessionTexts;
+  readonly follows: SessionFollows;
   private readonly stopRevocations: () => void;
   private inOwnScopeWrite = false;
   private closed = false;
+  private ending: Promise<void> = Promise.resolve();
 
   constructor(
     homeDirectory: string,
     private readonly ports: SessionsPorts,
   ) {
-    if (!ports?.permissions) throw new ActionError("actions.unavailable", "权限服务尚未装配，无法启动外部会话服务", { kind: "unavailable" });
+    if (!ports?.permissions) throw new ActionError("actions.unavailable", "Sessions service requires the permissions service", { kind: "unavailable", text_key: "common.error.unavailable" });
     this.store = new SessionsStore(homeDirectory, ports.permissions);
     this.discovery = new DiscoveryCoordinator(this.store, ports);
+    this.control = new SessionControl(this.store, ports, this.discovery);
+    this.handoffs = new SessionHandoffs(this.store, ports, this.control, (input, caller) => this.historyRead(input, caller));
+    this.texts = new SessionTexts(this.store, ports, (input, caller) => this.list(input, caller), this.activeOps);
+    this.follows = new SessionFollows(this.store, ports, this.control);
+    this.discovery.onRead((entryId, locationKey) => {
+      this.control.sourceRead(entryId, locationKey);
+      void this.follows.recheck();
+    });
     this.stopRevocations = ports.permissions.onRevoked(event => {
       if (this.closed) return;
       if (event.capability === capability.sessionsRead) {
         this.store.decisions.noteRevocation(event.scopeKey, event.capability);
-        this.activeOps.abortProjectAiRead(event.scopeKey, sessionsErrors.scope_changed("当前项目的外部会话 AI 读取许可在读取期间已变化"));
+        this.activeOps.abortProjectAiRead(event.scopeKey, errors.scope_changed("Project AI read permission changed during the session read", { key: "workbench.sessions.error.ai-permission-changed" }));
         if (!this.inOwnScopeWrite) {
-          this.store.inTransaction(() => { this.store.bumpScopeRevision(); });
+          // A project toggle advances that project's permit revision. A direct grant removal
+          // can erase the revision, so still invalidate shared snapshots in that case.
+          if (!this.store.decisions.isPermitWrite(event)) {
+            this.store.inTransaction(() => { this.store.bumpScopeRevision(); });
+          }
           this.ports.searchChanged();
         }
         return;
@@ -140,23 +169,31 @@ export class SessionsService {
       const parsed = parseSessionScopeCapability(event.capability);
       if (!parsed) return;
       this.store.decisions.noteRevocation(event.scopeKey, event.capability);
-      this.activeOps.abortSource(parsed.entry_id, parsed.location_key, sessionsErrors.scope_changed("读取范围在读取期间已变化"));
+      this.control.endSource(parsed.entry_id, parsed.location_key);
+      this.texts.forget(parsed.entry_id, parsed.location_key);
+      this.activeOps.abortSource(parsed.entry_id, parsed.location_key, errors.scope_changed("Read scope changed during the session read", { key: "workbench.sessions.error.scope-changed" }));
       if (!this.inOwnScopeWrite) {
         this.discovery.cancelSource(parsed.entry_id, parsed.location_key);
         this.store.inTransaction(() => { this.store.bumpScopeRevision(); });
         this.ports.searchChanged();
       }
+      this.enforceSoon();
     });
     this.discovery.resumeInterrupted();
   }
 
-  close(): void {
-    if (this.closed) return;
+  /** Everything is let go of at once; what this returns settles when the tools that were still running are gone too. */
+  close(): Promise<void> {
+    if (this.closed) return this.ending;
     this.closed = true;
     this.stopRevocations();
-    this.activeOps.abortAll(new ActionError("actions.cancelled", "外部会话服务已关闭"));
+    this.ending = this.control.close();
+    this.follows.close();
+    this.activeOps.abortAll(new ActionError("actions.cancelled", "Sessions service closed", { text_key: "common.error.cancelled" }));
     this.discovery.cancelAll();
+    this.texts.close();
     this.store.close();
+    return this.ending;
   }
 
   waitForDiscoveryIdle(): Promise<void> {
@@ -169,17 +206,27 @@ export class SessionsService {
   directoriesChanged(): void {
     if (this.closed) return;
     this.discovery.cancelLinkedProjectsJobs();
+    this.enforceSoon();
     this.ports.searchChanged();
   }
 
   purgeProject(projectId: string): void {
     if (this.closed) return;
+    this.handoffs.discardProject(projectId);
     this.store.purgeProject(projectId);
     this.ports.searchChanged();
   }
 
   list(input: ExternalSessionListInput, caller: SessionsCaller): Promise<ExternalSessionListOutput> {
     return runSessionList(input, caller, this.store, this.discovery, this.ports);
+  }
+
+  /** The workbench directory: the newest sessions of the current project, or of the Home, as many as it has room for and the rest counted. */
+  async directory(input: DirectoryListInput, caller: SessionsCaller): Promise<DirectoryList> {
+    const list = await this.list({ view: caller.project_id ? "project" : "all", limit: Math.min(input.limit, EXTERNAL_SESSION_LIST_MAX) }, caller);
+    const rows = list.sessions.map(row => ({ id: row.session_key, title: row.title?.trim() || row.tool.display_name,
+      ...(row.activity === "running" ? { state: "running" as const } : {}) }));
+    return { sections: rows.length ? [{ rows }] : [], more: list.total - rows.length };
   }
 
   historyRead(input: ExternalSessionHistoryInput, caller: SessionsCaller): Promise<ExternalSessionHistoryOutput> {
@@ -195,10 +242,10 @@ export class SessionsService {
   }
 
   scopeSet(input: ExternalSessionScopeSetInput, caller: SessionsCaller): Promise<ExternalSessionScopeView> {
-    return runScopeSet(input, caller, this.store, this.discovery, this.ports, work => {
+    return this.afterScope(runScopeSet(input, caller, this.store, this.discovery, this.ports, work => {
       this.inOwnScopeWrite = true;
       try { work(); } finally { this.inOwnScopeWrite = false; }
-    });
+    }));
   }
 
   projectAiReadSet(input: ExternalSessionProjectAiReadSetInput, caller: SessionsCaller): Promise<ExternalSessionProjectAiRead> {
@@ -209,8 +256,11 @@ export class SessionsService {
     return runDiscovery(input, caller, this.store, this.discovery, this.ports);
   }
 
-  attributionSet(input: ExternalSessionAttributionInput, caller: SessionsCaller): Promise<ExternalSessionRow> {
-    return runAttributionSet(input, caller, this.store, this.ports);
+  async attributionSet(input: ExternalSessionAttributionInput, caller: SessionsCaller): Promise<ExternalSessionRow> {
+    const row = await runAttributionSet(input, caller, this.store, this.ports);
+    // What is followed has to fit the new filing before the person is told it holds.
+    await this.follows.recheck();
+    return row;
   }
 
   async attributionSuggest(
@@ -219,6 +269,29 @@ export class SessionsService {
   ): Promise<ExternalSessionAttributionSuggestOutput> {
     assertPersonalCaller(caller);
     return runAttributionSuggest(input, caller, this.store, this.ports, this.activeOps);
+  }
+
+  /** The person is told their new scope holds once what ran, was kept or was followed on account of the old one is let go of. */
+  private async afterScope<T>(change: Promise<T>): Promise<T> {
+    const changed = await change;
+    await this.enforceScope();
+    return changed;
+  }
+
+  /** Narrowing a scope or unlinking a folder withdraws no grant, so what it no longer covers is looked for here (C-09). */
+  private async enforceScope(): Promise<void> {
+    if (this.control.anyLive || this.texts.any || this.handoffs.anyFile) {
+      const covers = await coveredSessions(this.store, this.ports);
+      if (this.closed) return;
+      this.control.endUncovered(covers);
+      this.texts.forgetUncovered(covers);
+      this.handoffs.discardUncovered(covers);
+    }
+    await this.follows.recheck();
+  }
+
+  private enforceSoon(): void {
+    this.enforceScope().catch(() => { /* The projects could not be read; every read still asks for itself, and the next change looks again. */ });
   }
 
   toolSearch(input: ExternalSessionToolSearchInput, caller: SessionsCaller): Promise<ExternalSessionToolSearchOutput> {
@@ -230,7 +303,7 @@ export class SessionsService {
   }
 
   subjectRead(request: SubjectContextRequest, caller: SessionsCaller): Promise<ActionSubjectContext> {
-    return runSubjectRead(request, caller, this.store, this.ports);
+    return this.texts.subject(request, caller);
   }
 
   connectorUsages(input: ConnectorUsagesInput, caller: SessionsCaller): Promise<{ usages: ConnectorUsage[] }> {
@@ -238,4 +311,4 @@ export class SessionsService {
   }
 }
 
-export { SUGGEST_INPUT_BUDGET_CHARS } from "./suggest-input.js";
+export { SUGGEST_INPUT_BUDGET_CHARS } from "./suggest.js";

@@ -1,16 +1,18 @@
+import "./fixtures/host-provisions.js";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { createContext, runInContext } from "node:vm";
-import { createBrowserSurfaceDriver } from "@molis-ai/molis-work-app-local-host";
+import { createBrowserSurfaceDriver } from "@molis-ai/molis-work-service-browser";
+import { TOOL_PROMPTS } from "../horizontal/agent-host/dist/gateway-prompts.js";
 import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
-import { ROUND_TEXT_READER, TEXT_READ_UNITS, type TextRange } from "@molis-ai/molis-work-contracts/text-range";
+import { ROUND_TEXT_READER, type TextRange } from "@molis-ai/molis-work-contracts/text-range";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
-import { answeringEndingReviews } from "./fixtures/ending-review.js";
+import { answeringTitles } from "./fixtures/background-calls.js";
 import { observeSurface, surfaceContext } from "./fixtures/surface-target.js";
 import { browserTransport } from "./fixtures/surface-transport.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
@@ -47,6 +49,8 @@ async function fixture(t: TestContext) {
   });
   // Execute the production DOM programs across the real Host's CDP boundary, with fixture DOM geometry.
   transport.respondWith(({ method, params }) => {
+    if (method === "Page.getFrameTree") return { frameTree: { frame: { id: "article-frame" } } };
+    if (method === "Page.createIsolatedWorld") return { executionContextId: 1 };
     if (method === "Runtime.evaluate") {
       const value: unknown = runInContext(String(params.expression), world);
       if (params.returnByValue) return { result: { value } };
@@ -75,46 +79,42 @@ function continuation(observation: string) {
   return JSON.parse(ref) as { id: string; offset: number };
 }
 
-async function readAll(read: (offset: number) => Promise<TextRange>, start: number) {
-  let text = "", offset: number | null = start;
-  while (offset !== null) {
-    const page = await read(offset);
-    assert.ok(page.next === null || page.next > offset, "each range advances through the original");
-    text += page.text;
-    offset = page.next;
-  }
-  return text;
-}
-
-test("viewport and page previews mark omissions and page their frozen text in the original round", async t => {
+test("viewport and page previews mark omissions and read the remaining frozen text in the original round", async t => {
   const f = await fixture(t), decoder = new TextDecoder(), control = surfaceContext("reader");
-  const read = (id: string, offset: number) => f.surface.readObservationText!(id, offset, TEXT_READ_UNITS, control);
+  const read = async (id: string, offset: number) => {
+    const range = await f.surface.readObservationText!(id, offset, undefined, control);
+    assert.ok(range, "the driver recognizes its own observation reference");
+    return range;
+  };
   const outline = decoder.decode(await observeSurface(f.surface, "accessibility-tree", control));
   const tree = continuation(outline);
   assert.ok(!outline.includes(label) && !outline.includes(tail));
   assert.doesNotMatch(outline, /\p{Script=Han}/u, "the host uses English headings and control states");
   assert.match(outline, /\bchecked\b/u);
   assert.ok(!outline.includes("\ufffd"), "the viewport preview ends at a whole character");
-  const fullOutline = await readAll(offset => read(tree.id, offset), tree.offset);
+  const { text: fullOutline, next } = await read(tree.id, tree.offset);
+  assert.equal(next, null);
   assert.ok(fullOutline.includes(label) && fullOutline.endsWith(article));
   assert.ok(![outline, fullOutline].some(text => text.includes(secret)));
-  await assert.rejects(f.surface.readObservationText!(tree.id, 0, 10, surfaceContext("reader")), { code: "browser.load_failed" });
+  await assert.rejects(f.surface.readObservationText!(tree.id, 0, 10, surfaceContext("reader")), { code: "browser.load_failed", text_key: "workbench.computer.error.observation-expired" });
 
   const dom = decoder.decode(await observeSurface(f.surface, "dom", control)), wholePage = continuation(dom);
   const sample = dom.slice(dom.indexOf("\n\n") + 2);
   assert.equal(wholePage.offset, sample.length);
   assert.ok(!sample.includes(tail));
-  await assert.rejects(read(tree.id, 0), { code: "browser.load_failed" });
+  await assert.rejects(read(tree.id, 0), { code: "browser.load_failed", text_key: "workbench.computer.error.observation-expired" });
   const before = f.frames.length;
-  assert.ok((sample + await readAll(offset => read(wholePage.id, offset), wholePage.offset)).endsWith(article));
+  const rest = await read(wholePage.id, wholePage.offset);
+  assert.equal(rest.next, null);
+  assert.ok((sample + rest.text).endsWith(article));
   assert.equal(f.frames.length, before, "continuation reads the capture without refreshing the live page");
   f.block(true);
-  await assert.rejects(read(wholePage.id, 0), { code: "actions.forbidden" });
+  await assert.rejects(read(wholePage.id, 0), { code: "actions.forbidden", text_key: "workbench.browser.error.site-blocked" });
   assert.equal(f.frames.length, before, "the blocked site was not queried again");
   f.block(false);
   f.page.setControl({ mode: "taken-over", work_id: "reader", activity: null });
   f.page.setControl({ mode: "person", work_id: null, activity: null });
-  await assert.rejects(read(wholePage.id, 0), { code: "browser.load_failed" });
+  await assert.rejects(read(wholePage.id, 0), { code: "browser.load_failed", text_key: "workbench.prologue.error.surface-changed" });
 
   assert.equal((await f.page.capture()).text, article, "a person hands over the whole readable page");
   const selected = `Original  selection\r\n\r\n${article}`;
@@ -127,32 +127,37 @@ test("viewport and page previews mark omissions and page their frozen text in th
 test("a read-only Agent round can follow a browser observation reference through the real model tool", { timeout: 30_000 }, async t => {
   const f = await fixture(t), root = await mkdtemp(join(tmpdir(), "browser-observation-agent-"));
   t.after(() => rm(root, { recursive: true, force: true }));
-  let turn = 0, reference: ReturnType<typeof continuation>, restored = "";
-  const endpoint = await loopbackModel(t, answeringEndingReviews(text => cogniaScriptedResponse(undefined, text), async (_url, init: RequestInit) => {
+  let turn = 0, restored = "", absent = "";
+  const endpoint = await loopbackModel(t, answeringTitles(text => cogniaScriptedResponse(undefined, text), async (_url, init: RequestInit) => {
     type Block = { type: string; content: string };
     const raw = typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array);
     const body = JSON.parse(raw) as { tools: { name: string }[]; messages: { content: Block[] | string }[] };
     if (++turn === 1) {
       assert.ok(body.tools.some(tool => tool.name === ROUND_TEXT_READER));
       assert.ok(!body.tools.some(tool => tool.name === "surface-act"));
-      return cogniaScriptedResponse({ name: "surface-list", input: {} });
+      return cogniaScriptedResponse({ name: ROUND_TEXT_READER, input: { id: "unissued-material", offset: 0 } });
     }
     const output = body.messages.flatMap(message => Array.isArray(message.content) ? message.content : [])
       .filter(block => block.type === "tool_result").at(-1)?.content;
     assert.ok(output);
     if (turn === 2) {
+      absent = output;
+      return cogniaScriptedResponse({ name: "surface-list", input: {} });
+    }
+    if (turn === 3) {
       const target = output.split(" — ")[0];
       return cogniaScriptedResponse({ name: "surface-observe", input: { target, kind: "dom" } });
     }
-    if (turn === 3) {
-      reference = continuation(output);
+    if (turn === 4) {
+      const reference = continuation(output);
       assert.ok(!output.includes(tail));
       return cogniaScriptedResponse({ name: ROUND_TEXT_READER, input: reference });
     }
     const page = JSON.parse(output) as TextRange & { source: string };
     assert.equal(page.source, "untrusted-browser-observation");
-    restored += page.text;
-    return page.next === null ? cogniaScriptedResponse() : cogniaScriptedResponse({ name: ROUND_TEXT_READER, input: { id: reference.id, offset: page.next } });
+    assert.equal(page.next, null);
+    restored = page.text;
+    return cogniaScriptedResponse();
   }));
   const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards,
     app: { appId: "io.molis.browser-observation-test", appVersion: "1.0.0" }, storageRoot: root,
@@ -161,15 +166,17 @@ test("a read-only Agent round can follow a browser observation reference through
   });
   try {
     const owner = { project_id: "project", plugin_id: "fixture", install_id: "test", actor_id: "reader" };
-    const role = { role_id: "reader", workspace: "business" as const, execution: "read-only" as const, prompts: [], host_tools: [] };
-    const session = await adapter.createSession({ ...owner, workspace: "business", role_id: role.role_id, title });
-    const run = await adapter.start({ ...owner, session, workspace: "business", role_id: role.role_id, role, task: "Read the attached page.", budget: { max_turns: 8 } });
+    // The side panel is a grant its caller gives the round; a read-only round may only look at it.
+    const role = { role_id: "reader", execution: "read-only" as const, prompts: [], host_tools: ["context-remaining"], side_panel: true as const };
+    const session = await adapter.createSession({ ...owner, role_id: role.role_id, title });
+    const run = await adapter.start({ ...owner, session, role_id: role.role_id, role, task: "Read the attached page.", budget: { max_turns: 8 } });
     const view = await new Promise<Awaited<ReturnType<typeof adapter.read>>>(resolve => {
       const off = adapter.observe(run.ref, value => {
         if (["completed", "failed", "cancelled", "stopped"].includes(value.phase)) { queueMicrotask(off); resolve(value); }
       });
     });
     assert.equal(view.phase, "completed", view.stop_reason);
+    assert.ok(absent.includes(TOOL_PROMPTS.textMissing.body), `an unknown material must receive the round reader's own response, got ${absent}`);
     assert.ok(restored.length > tail.length && restored.endsWith(tail), "the model reads beyond the initial preview");
   } finally { await adapter.close(); }
 });

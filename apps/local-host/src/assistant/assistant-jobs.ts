@@ -1,20 +1,24 @@
-import { assistantWords } from "./assistant-saved-text.js";
+import { assistantWords, assistantErrors, whenThere } from "./assistant-errors.js";
 import { createHash } from "node:crypto";
-import { ActionError, actionDotPathValue, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, actionDotPathValue, type ActionView, type BackgroundJobStep } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentConversationBoardPort, AgentBoardCell } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
-import type { AgentActionClient, AgentActionReviewControl } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { AssistantBackgroundJob } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { AgentActionClient, AgentActionReviewControl, AgentBoardTask, AgentConversationBoardView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, type AssistantBackgroundJob } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
+import { ASSISTANT_AGENT, assistantRoleOf } from "./assistant-agent.js";
+import { ensureRootWorkGraph } from "./assistant-delegation.js";
+import { ownerOf, RUNTIME } from "./assistant-service-shared.js";
 import { assistantEndControl, inAssistantWorkEffect } from "./assistant-work-permissions.js";
-import { assistantErrors, whenThere } from "./assistant-errors.js";
 import type { AssistantStore, StoredCard, StoredWork } from "./assistant-store.js";
-import { hostLog } from "../host-log.js";
+import { hostLog } from "@molis-ai/molis-work-host-base";
 
-const RUNTIME = "prologue";
 /** How often its owner is asked: after 15 s, then twice as long each time, at most every 5 minutes. */
 const JOB_LOOKS = { first_ms: 15_000, max_ms: 300_000 };
+
 type JobStep = AgentBoardCell & { job: NonNullable<AgentBoardCell["job"]> };
+
 type Ended = NonNullable<JobStep["job"]["ended"]>;
+
 const JOB_KEYS = {
   done: "workbench.assistant-job.done",
   expired: "workbench.assistant-job.expired",
@@ -55,7 +59,9 @@ interface JobPorts {
 export class AssistantJobs {
   #listening?: (() => void) | null;
   /** Follows under way, by key: the round's report of a change and the card that ran it name the same job at once. */
-  readonly #following = new Map<string, Promise<{ node_id: string }>>();
+  readonly #following = new Map<string, Promise<{ taskboard_id: string; node_id: string } | null>>();
+  /** Work graph openings under way, by work id: concurrent background jobs on a new card work open one graph together. */
+  readonly #opening = new Map<string, Promise<string | null>>();
   constructor(private readonly ports: JobPorts) {}
 
   /** Where a work's jobs hang: its own graph, or for a part, its delegating work's (a part has no graph of its own). */
@@ -63,49 +69,51 @@ export class AssistantJobs {
 
   /**
    * Follow the job `output` names, when the action declares one: the same job is followed once, whoever reports it.
-   * Before the graph opens, keep the job's identity on the work so an early completion is not reported twice.
+   * A live assistant work with no graph yet (e.g. created by an action card before its first round) opens its session
+   * and graph on demand through the same canonical entry (`graphs.open`) so the job hangs on the graph and settles the
+   * card; any failure, archive, revocation or shutdown leaves nothing claimed so general task reports still deliver it.
    */
-  async follow(given: StoredWork, view: ActionView, output: unknown): Promise<{ taskboard_id: string; node_id: string } | null> {
+  async follow(given: StoredWork, view: ActionView, output: unknown, control?: AgentActionReviewControl): Promise<{ taskboard_id: string; node_id: string } | null> {
     const declared = view.action.background_job, jobId = declared ? actionDotPathValue(output, declared.id) : undefined;
     if (!declared || typeof jobId !== "string" && typeof jobId !== "number") return null;
+    if (this.#listening === null) return null;
+    control?.assertCurrent();
     // The work as stored now: a new work's graph is opened after its first round's authority captured it.
     const work = whenThere(() => this.ports.store.get(this.ports.actorId, given.work_id));
-    if (!work) return null;
+    if (!work || work.archived || work.delegated_by?.taken_back_at) return null;
+    if (!AssistantJobs.graphOf(work) && work.executor.kind !== "assistant") return null;
     const action = { capability_id: declared.status.capability_id, provider_id: view.provider.provider_id };
     const tag = followedJobKey(action.provider_id, String(jobId));
-    const taskboard_id = AssistantJobs.graphOf(work);
-    if (!taskboard_id) {
-      this.#recordFollowedKey(work.work_id, tag);
-      return null;
-    }
     const key = `${work.work_id}.${tag}`;
     let following = this.#following.get(key);
     if (!following) {
-      following = this.#graphs().then(graphs => graphs.follow({ taskboard_id, key, job_id: String(jobId), title: `${view.provider.title} · ${view.action.title}`, every: JOB_LOOKS,
-        ...(declared.deadline_ms === undefined ? {} : { deadline_ms: declared.deadline_ms }),
-        query: { action, input: setPath({}, declared.input, jobId), path: declared.state.split("."), done: [...declared.done], failed: [...declared.failed] } }));
+      following = registerJobFollow(this.ports, () => this.#listening === null,
+        (w, ctrl) => this.#ensureGraph(w, ctrl), graphs => this.#listen(graphs),
+        work, view, declared, action, jobId, key, control);
       this.#following.set(key, following);
-      void following.finally(() => this.#following.delete(key)).catch(() => undefined);
+      void following.finally(() => {
+        if (this.#following.get(key) === following) this.#following.delete(key);
+      }).catch(() => undefined);
     }
-    return { taskboard_id, node_id: (await following).node_id };
+    return await following;
   }
 
-  #recordFollowedKey(workId: string, tag: string): void {
-    const settingKey = `followed-jobs:${workId}`;
-    const existing = this.#storedFollowedKeys(workId);
-    if (existing.includes(tag)) return;
-    this.ports.store.setSetting(this.ports.actorId, settingKey, JSON.stringify([...existing, tag]));
-  }
-
-  #storedFollowedKeys(workId: string): string[] {
-    const raw = this.ports.store.setting(this.ports.actorId, `followed-jobs:${workId}`);
-    if (!raw) return [];
-    try {
-      const parsed: unknown = JSON.parse(raw);
-      return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === "string") : [];
-    } catch {
-      return [];
+  async #ensureGraph(work: StoredWork, control?: AgentActionReviewControl): Promise<string | null> {
+    if (this.#listening === null) return null;
+    const current = whenThere(() => this.ports.store.get(this.ports.actorId, work.work_id));
+    if (!current || current.archived || current.delegated_by?.taken_back_at) return null;
+    const existing = AssistantJobs.graphOf(current);
+    if (existing) return existing;
+    if (current.executor.kind !== "assistant") return null;
+    let opening = this.#opening.get(work.work_id);
+    if (!opening) {
+      opening = openJobWorkGraph(this.ports, () => this.#listening === null, current, control);
+      this.#opening.set(work.work_id, opening);
+      void opening.finally(() => {
+        if (this.#opening.get(work.work_id) === opening) this.#opening.delete(work.work_id);
+      }).catch(() => undefined);
     }
+    return await opening;
   }
 
   /**
@@ -130,9 +138,9 @@ export class AssistantJobs {
     const graph = AssistantJobs.graphOf(work);
     const adapter = (await this.ports.host()).adapter(RUNTIME);
     const boards = adapter.collaboration?.boards;
-    if (!graph || !boards || typeof nodeId !== "string" || !nodeId.startsWith(`job.${work.work_id}.`)) throw assistantErrors.invalid("这项工作没有跟进这个任务");
+    if (!graph || !boards || typeof nodeId !== "string" || !nodeId.startsWith(`job.${work.work_id}.`)) throw assistantErrors.invalid("Job not followed by this work", { key: "workbench.assistant.error.job-not-followed" });
     const step = (await boards.read(graph)).find(one => one.node_id === nodeId);
-    if (!step?.job) throw assistantErrors.invalid("这项工作没有跟进这个任务");
+    if (!step?.job) throw assistantErrors.invalid("Job not followed by this work", { key: "workbench.assistant.error.job-not-followed" });
     if (!step.job.ended) await inAssistantWorkEffect(adapter, assistantEndControl(this.ports.store, work, caller),
       () => boards.end({ taskboard_id: graph, node_id: nodeId, actor_id: this.ports.actorId, note: "用户停止跟进这个后台任务" }));
   }
@@ -150,23 +158,37 @@ export class AssistantJobs {
   }
 
   /**
-   * Exact `(provider_id, job_id)` keys this work follows (before the graph opened or recorded on it),
-   * for report deduplication: skips cards storage and propagates graph read failures so unreadable graphs are retried.
+   * Exact `(provider_id, job_id)` keys this work follows on its graph, for report deduplication: waits for any
+   * in-flight graph open or registration on this work, skips cards storage, and propagates graph read failures so
+   * unreadable graphs are retried.
    */
   async followedJobKeys(work: StoredWork): Promise<string[]> {
-    const keys = new Set<string>(this.#storedFollowedKeys(work.work_id));
-    const graph = AssistantJobs.graphOf(work);
-    if (!graph) return [...keys];
-    // After registration settles, the graph says which jobs this work actually follows.
+    // Wait for any in-flight follow (including on-demand graph creation) before reading the graph's authoritative steps.
     if (this.#following.size) {
       const pending = [...this.#following].filter(([key]) => key.startsWith(`${work.work_id}.`));
-      await Promise.allSettled(pending.map(([, registration]) => registration));
+      if (pending.length) await Promise.allSettled(pending.map(([, registration]) => registration));
     }
+    const graph = AssistantJobs.graphOf(work) ?? AssistantJobs.graphOf(whenThere(() => this.ports.store.get(this.ports.actorId, work.work_id)) ?? work);
+    if (!graph) return [];
+    const keys = new Set<string>();
     const prefix = `job.${work.work_id}.`;
     for (const step of await this.#steps(graph)) {
       if (step.node_id.startsWith(prefix)) keys.add(step.node_id.slice(prefix.length));
     }
     return [...keys];
+  }
+
+  /**
+   * The conversation's board with each followed job as its owner reads it to a person now (`job_report`): under its own name, waiting when it waits
+   * on the person, and with its parts below it. Asked with this work's own authority each time the board is shown; an owner that says nothing
+   * more, or cannot be asked, leaves the job as the board has it.
+   */
+  async board(work: StoredWork, view: AgentConversationBoardView): Promise<AgentConversationBoardView> {
+    if (!view.tasks.some(task => task.job)) return view;
+    const client = await this.ports.actions(work).catch(() => undefined);
+    if (!client) return view;
+    const tasks = await Promise.all(view.tasks.map(async task => task.job ? reportedJob(client, task, task.job).catch(() => [task]) : [task]));
+    return { ...view, tasks: tasks.flat() };
   }
 
   /** Delivery is part of the started round. A failed graph read leaves every unseen ending eligible. */
@@ -193,6 +215,11 @@ export class AssistantJobs {
     if (this.#listening) return;
     const graphs = await this.#graphs();
     if (signal?.aborted || this.#listening === null) return;
+    this.#listen(graphs);
+  }
+
+  #listen(graphs: AgentConversationBoardPort): void {
+    if (this.#listening === null || typeof graphs.onJobEnded !== "function") return;
     this.#listening ??= graphs.onJobEnded(ended => void this.#ended(ended).catch((error: unknown) => hostLog.warn("assistant", "job_end_unsettled", error)));
   }
 
@@ -247,8 +274,147 @@ export class AssistantJobs {
   }
 
   async #graphs(): Promise<AgentConversationBoardPort> {
-    const graphs = (await this.ports.host()).adapter(RUNTIME).collaboration?.boards;
-    if (!graphs) throw assistantErrors.unsupported("当前运行时没有工作的任务图，不能跟进后台任务");
-    return graphs;
+    return requireJobBoards(await this.ports.host());
+  }
+}
+
+const JOB_STEP_STATES: readonly unknown[] = ["queued", "running", "waiting", "checking", "held", "failed", "skipped", "done"] satisfies BackgroundJobStep["state"][];
+
+/** A job's task and its parts, from what its owner answers. */
+async function reportedJob(client: AgentActionClient, task: AgentBoardTask, job: NonNullable<AgentBoardTask["job"]>): Promise<AgentBoardTask[]> {
+  const query = client.discoverOne ? await client.discoverOne(job.action)
+    : (await client.discover()).find(view => view.capability_id === job.action.capability_id && view.provider.provider_id === job.action.provider_id);
+  const report = query?.action.job_report;
+  if (!report) return [task];
+  const answer = await client.invoke(job.action, job.input), at = (path?: string) => path === undefined ? undefined : actionDotPathValue(answer, path);
+  const title = at(report.title), opens = at(report.open?.id), parts = at(report.steps);
+  const holder = { kind: "job" as const, plugin_id: job.action.provider_id, ...(report.open && typeof opens === "string" && opens ? { open: { surface: report.open.surface, id: opens } } : {}) };
+  const waiting = task.state === "running" && report.waiting?.includes(String(at(report.state)));
+  const steps = Array.isArray(parts) ? parts.filter((part): part is BackgroundJobStep => !!part && typeof part === "object"
+    && typeof (part as BackgroundJobStep).id === "string" && typeof (part as BackgroundJobStep).title === "string" && JOB_STEP_STATES.includes((part as BackgroundJobStep).state)) : [];
+  return [{ ...task, holder, ...(typeof title === "string" && title.trim() ? { title } : {}), ...(waiting ? { state: "waiting" as const } : {}) },
+    ...steps.map((step): AgentBoardTask => ({ id: `${task.id}/${step.id}`, generation: task.generation, title: step.title, title_from: "host", state: step.state, parent: task.id, holder }))];
+}
+
+function requireJobBoards(host: AgentHost): AgentConversationBoardPort {
+  const graphs = host.adapter(RUNTIME).collaboration?.boards;
+  if (!graphs) throw assistantErrors.unsupported("No task graph for background jobs", { key: "common.error.invalid" });
+  return graphs;
+}
+
+function readLiveJobWork(
+  ports: JobPorts,
+  workId: string,
+  isClosed: () => boolean,
+  inputHold: ReturnType<AssistantStore["permissionTransitions"]["holdWorkInput"]>,
+  control: AgentActionReviewControl | undefined,
+  stillOwned: (current: StoredWork) => boolean,
+): StoredWork {
+  if (isClosed()) throw assistantErrors.cancelled("Assistant job service closed", { key: "common.error.cancelled" });
+  inputHold.assertCurrent();
+  control?.assertCurrent();
+  const current = ports.store.get(ports.actorId, workId);
+  if (current.archived || current.delegated_by?.taken_back_at || !stillOwned(current)) {
+    throw assistantErrors.state("Work archived, reassigned or detached", { key: "workbench.assistant.error.work-detached" });
+  }
+  return current;
+}
+
+async function registerJobFollow(
+  ports: JobPorts,
+  isClosed: () => boolean,
+  ensureGraph: (work: StoredWork, control?: AgentActionReviewControl) => Promise<string | null>,
+  listen: (graphs: AgentConversationBoardPort) => void,
+  work: StoredWork,
+  view: ActionView,
+  declared: NonNullable<ActionView["action"]["background_job"]>,
+  action: { capability_id: string; provider_id: string },
+  jobId: string | number,
+  key: string,
+  control?: AgentActionReviewControl,
+): Promise<{ taskboard_id: string; node_id: string } | null> {
+  const taskboard_id = await ensureGraph(work, control);
+  if (!taskboard_id || isClosed()) return null;
+  const host = await ports.host();
+  if (isClosed()) return null;
+  const graphs = requireJobBoards(host);
+  const inputHold = ports.store.permissionTransitions.holdWorkInput(work.work_id);
+  try {
+    const assertCurrent = () => { readLiveJobWork(ports, work.work_id, isClosed, inputHold, control, current => AssistantJobs.graphOf(current) === taskboard_id); };
+    const effectControl: AgentActionReviewControl = { beforeEffect: async () => { await control?.beforeEffect(); assertCurrent(); }, assertCurrent };
+    await effectControl.beforeEffect();
+    effectControl.assertCurrent();
+    listen(graphs);
+    const { node_id } = await graphs.follow({
+      taskboard_id,
+      key,
+      job_id: String(jobId),
+      title: `${view.provider.title} · ${view.action.title}`,
+      every: JOB_LOOKS,
+      ...(declared.deadline_ms === undefined ? {} : { deadline_ms: declared.deadline_ms }),
+      query: { action, input: setPath({}, declared.input, jobId), path: declared.state.split("."), done: [...declared.done], failed: [...declared.failed] },
+    });
+    return { taskboard_id, node_id };
+  } finally {
+    inputHold.release();
+  }
+}
+
+function persistJobSessionOnce(ports: JobPorts, workId: string, readCurrent: () => StoredWork, sessionId: string): StoredWork {
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const latest = readCurrent();
+    if (latest.session_id) return latest;
+    try {
+      return ports.store.update(ports.actorId, workId, latest.revision, { session_id: sessionId }, false);
+    } catch (error) {
+      if (!(error instanceof ActionError && error.code === "assistant.conflict")) throw error;
+    }
+  }
+  throw assistantErrors.conflict("Concurrent changes prevented saving the session", { key: "workbench.assistant.error.save-conflict" });
+}
+
+async function openJobWorkGraph(ports: JobPorts, isClosed: () => boolean, initial: StoredWork, control?: AgentActionReviewControl): Promise<string | null> {
+  if (isClosed()) return null;
+  const host = await ports.host();
+  if (isClosed()) return null;
+  const adapter = host.adapter(RUNTIME);
+  const graphs = requireJobBoards(host);
+  const inputHold = ports.store.permissionTransitions.holdWorkInput(initial.work_id);
+  try {
+    const readCurrent = () => readLiveJobWork(ports, initial.work_id, isClosed, inputHold, control,
+      current => current.executor.kind === "assistant" && ownerOf(current) === ownerOf(initial));
+    const effectControl: AgentActionReviewControl = { beforeEffect: async () => { await control?.beforeEffect(); readCurrent(); }, assertCurrent: () => { readCurrent(); } };
+    let current = readCurrent();
+    const already = AssistantJobs.graphOf(current);
+    if (already) return already;
+    if (typeof graphs.open !== "function") {
+      throw assistantErrors.unsupported("Cannot open task graph for background jobs", { key: "common.error.invalid" });
+    }
+    if (!current.session_id) {
+      const role = assistantRoleOf(current);
+      const sessionInput = {
+        project_id: ownerOf(current), plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID,
+        actor_id: ports.actorId, title: current.title, role_id: role,
+      };
+      const created = typeof host.createSession === "function"
+        ? await host.createSession(RUNTIME, sessionInput, {
+            manifest: ASSISTANT_AGENT, authorizedDirectories: [],
+            beforeStart: effectControl.beforeEffect, assertBeforeStart: effectControl.assertCurrent,
+          })
+        : typeof adapter.createSession === "function"
+          ? await adapter.createSession(sessionInput, {
+              beforeStart: effectControl.beforeEffect, assertBeforeStart: effectControl.assertCurrent,
+            })
+          : (() => { throw assistantErrors.unsupported("Cannot create a session for background jobs", { key: "common.error.invalid" }); })();
+      current = persistJobSessionOnce(ports, initial.work_id, readCurrent, created.session_id);
+      const openedAlready = AssistantJobs.graphOf(current);
+      if (openedAlready) return openedAlready;
+    }
+    await effectControl.beforeEffect();
+    effectControl.assertCurrent();
+    const opened = await ensureRootWorkGraph(async () => graphs, ports.store, ports.actorId, current, effectControl.assertCurrent);
+    return AssistantJobs.graphOf(opened) ?? null;
+  } finally {
+    inputHold.release();
   }
 }

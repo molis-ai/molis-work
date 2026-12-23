@@ -146,9 +146,7 @@ fn unconnected(id: &str) -> DirectoryStatus {
 
 fn trusted_location(label: &str, url: &Url) -> bool {
     label == "main"
-        && url.scheme() == "http"
-        && matches!(url.host_str(), Some("127.0.0.1" | "localhost" | "[::1]"))
-        && url.port_or_known_default() == Some(crate::host_port::port())
+        && crate::host_port::is_host_url(url)
         && url.username().is_empty()
         && url.password().is_none()
 }
@@ -308,23 +306,25 @@ pub async fn context_directory_status(
     .await
 }
 
+/// Asks the person for the folder. Nothing comes back when they close the chooser: what they allowed before stands, and is not an answer now.
 #[tauri::command]
 pub async fn context_directory_authorize(
     app: AppHandle,
     window: WebviewWindow,
     id: String,
-) -> Result<DirectoryStatus, String> {
+) -> Result<Option<DirectoryStatus>, String> {
     valid_id(&id)?;
     operation(app, window, move |app, window, path| {
         let mut records = load_records(path)?;
         #[cfg(target_os = "macos")]
         {
-            if let Some(record) = crate::context_directories_macos::choose(app, window, &id)? {
-                validate_caller(window)?;
-                records.insert(id.clone(), record);
-                save_records(path, &records)?;
-            }
-            Ok(status_for(&id, records.get(&id)))
+            let Some(record) = crate::context_directories_macos::choose(app, window, &id)? else {
+                return Ok(None);
+            };
+            validate_caller(window)?;
+            records.insert(id.clone(), record);
+            save_records(path, &records)?;
+            Ok(Some(status_for(&id, records.get(&id))))
         }
         #[cfg(not(target_os = "macos"))]
         {
@@ -450,54 +450,48 @@ fn stage_on_host(
     journey: &str,
     expected: &FilePreview,
 ) -> Result<StagedFile, String> {
-    use crate::context_directory_files::{stream_one, StreamFailure};
+    use crate::context_directory_files::{stream_one, ChunkedSink, StreamFailure};
     use std::io::Write;
     let unreachable = || text(words::FOLDERS_CANT_REACH_MOLIS_WORK_SERVICE).to_string();
-    let token = crate::web_identity::control_token()?;
     let mut target = Url::parse(&format!(
         "{}/api/onboarding/context/{journey}/files",
         crate::host_port::origin()
     ))
     .map_err(|_| text(words::FOLDERS_SETUP_SESSION_ISNT_VALID_REFRESH))?;
     target.query_pairs_mut().append_pair("path", &expected.path);
-    let mut stream = loopback_http::open(
-        crate::host_port::address(),
-        &token,
-        std::time::Duration::from_millis(800),
-    )
-    .map_err(|failure| match failure {
-        loopback_http::Failure::Refused(message) => message,
-        _ => unreachable(),
-    })?;
-    let _ = stream.set_write_timeout(Some(std::time::Duration::from_secs(120)));
-    let key = format!(
-        "context-directory-{}",
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|value| value.as_nanos())
-            .unwrap_or(0)
-    );
     let request_target = format!("{}?{}", target.path(), target.query().unwrap_or(""));
-    let (host, origin) = (crate::host_port::host(), crate::host_port::origin());
-    let head = loopback_http::Head {
+    // Use chunked transfer so the terminating zero-length chunk is sent only after `after.metadata()`
+    // confirms the file did not change mid-read; dropping early makes the Host discard the staging file.
+    let call = loopback_http::ShellCall {
         method: "POST",
         target: &request_target,
-        host: &host,
-        origin: &origin,
         content_type: Some("application/octet-stream"),
-        content_length: Some(expected.size),
-        headers: &[
-            ("x-molis-work-control-token", token.as_str()),
-            ("x-molis-work-idempotency-key", key.as_str()),
-        ],
+        content_length: None,
+        headers: &[("transfer-encoding", "chunked")],
     };
-    let wire = head.wire().map_err(|_| unreachable())?;
-    stream
-        .write_all(wire.as_bytes())
-        .map_err(|_| unreachable())?;
-    match stream_one(directory, expected, &mut stream) {
-        Ok(()) => {}
-        // Dropping the connection part-way makes the Host discard what it had received of this file.
+    let mut stream = loopback_http::shell_call(&call, |control, head| {
+        let mut stream = loopback_http::open(
+            crate::host_port::address(),
+            control,
+            std::time::Duration::from_millis(800),
+        )
+        .map_err(|failure| match failure {
+            loopback_http::Failure::Refused(message) => message,
+            _ => unreachable(),
+        })?;
+        let _ = stream.set_write_timeout(Some(std::time::Duration::from_secs(120)));
+        let wire = head.wire().map_err(|_| unreachable())?;
+        stream
+            .write_all(wire.as_bytes())
+            .map_err(|_| unreachable())?;
+        Ok(stream)
+    })?;
+    let mut chunked = ChunkedSink::new(&mut stream);
+    match stream_one(directory, expected, &mut chunked) {
+        Ok(()) => {
+            chunked.finish().map_err(|_| unreachable())?;
+        }
+        // Dropping the connection without the terminal chunk makes the Host discard what it received.
         Err(StreamFailure::File(reason)) => {
             return Ok(StagedFile {
                 path: expected.path.clone(),
@@ -572,10 +566,6 @@ mod tests {
             "http://127.0.0.1:4173/projects/a",
             "http://127.0.0.1:4173/settings/directories",
             "http://127.0.0.1:4173/",
-            "http://localhost:4173/onboarding",
-            "http://localhost:4173/projects/a",
-            "http://[::1]:4173/onboarding",
-            "http://[::1]:4173/settings/directories",
         ] {
             assert!(
                 trusted_location("main", &Url::parse(address).unwrap()),
@@ -591,6 +581,10 @@ mod tests {
             );
         }
         for address in [
+            "http://localhost:4173/onboarding",
+            "http://localhost:4173/projects/a",
+            "http://[::1]:4173/onboarding",
+            "http://[::1]:4173/settings/directories",
             "https://127.0.0.1:4173/onboarding",
             "https://[::1]:4173/projects/a",
             "http://127.0.0.1:4339/onboarding",

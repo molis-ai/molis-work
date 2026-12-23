@@ -1,17 +1,26 @@
+import { readFileSync } from "node:fs";
 import type { HostSurfaceRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
-import { shelfManifest } from "./manifest.js";
-import { shelfSyncDocument } from "./sync.js";
-import { shelfUiContribution } from "./ui.js";
+import { createShelfSyncContent, openShelfReplica } from "../index.js";
+import { SHELF_PLUGIN_ID, shelfManifest } from "./manifest.js";
 import { shelfSettingsUiContribution } from "./settings-ui.js";
 import { SHELF_STYLES } from "./styles.js";
-import { SHELF_CLIENT_FACTORY_SCRIPT } from "./client.js";
+import { shelfUiContribution } from "./ui.js";
+
+export { SHELF_PLUGIN_ID, shelfManifest };
 
 /**
- * Shelf as the platform hosts it (44B, decision 66; 113-4): a platform part the Host mounts itself (`ShelfPart` in apps/local-host, from
- * `createShelfPart`), listed with the platform's own surfaces (apps/local-host/src/host-surfaces.ts and apps/workbench/src/host-surfaces.ts),
- * never in the plugin catalog. No install a person makes, no switch to turn it off, nothing to add to or remove from a project: the side
- * panel always has it. The sample goes on a new shelf once, in its own `start`: reading the shelf writes nothing.
+ * Shelf's page client, as the workbench mounts it: a factory `(host) => …`, bundled from `src/surface/browser/factory.ts`
+ * into `dist/surface/shelf-client.js` when the package builds.
  */
+export const SHELF_CLIENT_FACTORY_SCRIPT = readFileSync(new URL("./shelf-client.js", import.meta.url), "utf8").trim();
+
+/** The same owner document as normal Shelf actions. Discovery neither seeds a sample nor probes a runtime. */
+export const shelfSyncDocument = {
+  content: createShelfSyncContent,
+  open: openShelfReplica,
+};
+
+/** Shelf as the platform hosts it (44B, decision 66; 113-4): always present in the side panel, never installed or switched off. */
 export const shelfSurface: HostSurfaceRegistration = {
   syncDocuments: { copies: shelfSyncDocument },
   manifest: shelfManifest,
@@ -19,6 +28,6 @@ export const shelfSurface: HostSurfaceRegistration = {
     order: 8,
     contributions: [shelfUiContribution, shelfSettingsUiContribution],
     stylesheet: SHELF_STYLES,
-    clientFactory: SHELF_CLIENT_FACTORY_SCRIPT,
+    platformClient: SHELF_CLIENT_FACTORY_SCRIPT,
   },
 };

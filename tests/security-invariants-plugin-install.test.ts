@@ -1,5 +1,5 @@
 import { agentPrompt, declarationsOf } from "./fixtures/agent-prompts.js";
-import { localizeActionErrorResponse } from "../apps/local-host/dist/ui-error-words.js";
+import { localizeActionErrorResponse } from "@molis-ai/molis-work-host-base";
 import { caller, installedPackageHost } from "./fixtures/installed-package-host.js";
 import { packageMethod } from "./fixtures/code-package.js";
 import { extensionHostCodeRoots, extensionHostLaunch, homeAgentDefinitions, readCodePackage } from "@molis-ai/molis-work-app-local-host";
@@ -24,11 +24,12 @@ import { pluginTextOwnerOfPrefix } from "@molis-ai/molis-work-ui-host";
 import { todoManifest } from "@molis-ai/molis-work-plugin-todo";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { MemoryPluginConsentLedger, parsePluginPackage, PluginRuntime, pluginManifestDigest, pluginPackageDigest, SqlitePluginRuntimeRepository, type PluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
-import { createHostPermissions, recordInstallConsent, recordProjectEnabledConsentAtHome, DEMO_PROJECT_ID, HOST_PLUGIN_IDS, MolisWorkLocalHost, openHomePluginStore, PLUGIN_INSTALL_PERMISSIONS, PluginInstallService, PluginPackageStore, molisWorkHostProjectReference,
+import { createHostPermissions, ensurePreinstalled, recordInstallConsent, recordProjectEnabledConsentAtHome, DEMO_PROJECT_ID, HOST_PLUGIN_IDS, PREINSTALLED_PACKAGES, MolisWorkLocalHost, openHomePluginStore, PLUGIN_INSTALL_PERMISSIONS, PluginInstallService, PluginPackageStore, molisWorkHostProjectReference,
   pluginConsentProvider, pluginInstallActions, pluginInstallProvider, runLocalPluginDevelopment, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { PACKAGE_PLUGIN_ID, packageAuthor, codeBundle, withOwnerFiles, type PackageFiles } from "./fixtures/code-package.js";
+import { declarationRefusal } from "./fixtures/declaration-manifest.js";
 import { SECOND_PLUGIN_ID } from "./fixtures/home-sandbox.js";
 import { integrationPackage } from "./fixtures/home-upgrade-source.js";
 import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
@@ -125,10 +126,10 @@ for (const denial of ["cancelled", "forbidden"] as const) {
     let revoked = false;
     const pending = h.service.preview({ bundle }, who, { signal: controller.signal,
       beforeEffect: async () => { entered.resolve(); await resume.promise; },
-      assert_authority_current: () => { if (revoked) throw new ActionError("actions.forbidden", "revoked"); } });
+      assert_authority_current: () => { if (revoked) throw new ActionError("actions.forbidden", "Authority revoked", { text_key: "common.error.forbidden" }); } });
     const rejected = assert.rejects(pending, refused(`actions.${denial}`));
     await entered.promise;
-    if (denial === "cancelled") controller.abort(new ActionError("actions.cancelled", "cancelled")); else revoked = true;
+    if (denial === "cancelled") controller.abort(new ActionError("actions.cancelled", "Call cancelled", { text_key: "common.error.cancelled" })); else revoked = true;
     resume.resolve();
     await rejected;
     assert.deepEqual(h.service.readPreview(oldest.preview_id, who), oldest);
@@ -302,21 +303,31 @@ test("A3 S-84 a replacement installation receives only its own confirmed subset 
   assert.deepEqual(await enable("second-project"), [[capability.service("vcs:run"), "allow"]]);
 });
 
-test("A3 S-84 enabling before followHostBuild uses the current build's permissions and leaves the old installation untouched", async t => {
+test("A3 S-84 enabling before the Home is reconciled grants nothing, then only the current installation's permissions", async t => {
   const home = await mkdtemp(join(tmpdir(), "a3-previous-build-"));
   const { db } = openHomePluginStore(home), records = new SqlitePluginRuntimeRepository(db);
   const permissions = createHostPermissions(home, { partition: () => [], home: () => undefined });
   t.after(async () => { permissions.close(); db.close(); await rm(home, { recursive: true, force: true }); });
   const retired = "terminal:run", current = PROMPT_COMMANDS_READ_PERMISSION;
   const previous = { ...codingManifest, permissions: [{ permission: retired, reason: "Run a program" }] };
-  const old = { ...installRecord(previous), manifest_digest: pluginManifestDigest(previous), grants: [retired] };
+  const old = { ...installRecord(previous), package_source: "release" as const, package_digest: "a".repeat(64),
+    manifest_digest: pluginManifestDigest(previous), grants: [retired] };
   records.save(old, previous);
-  await recordProjectEnabledConsentAtHome(home, who.project_id, [codingManifest.plugin_uuid]);
-  const rows = permissions.service.listGrantsSync({ scopeKey: permissionScopeKey({ kind: "partition", partitionId: who.project_id }),
+  const allowed = () => permissions.service.listGrantsSync({ scopeKey: permissionScopeKey({ kind: "partition", partitionId: who.project_id }),
     subjectKey: pluginSubjectKey(codingManifest.plugin_uuid), effect: "allow" });
-  assert.ok(rows.some(row => row.capability === capability.service(current)));
-  assert.equal(rows.some(row => row.capability === capability.service(retired)), codingManifest.permissions.some(item => item.permission === retired));
+  await recordProjectEnabledConsentAtHome(home, who.project_id, [codingManifest.plugin_uuid]);
+  assert.deepEqual(allowed(), [], "neither an obsolete record nor the release list can authorize an action");
   assert.deepEqual(records.get(old.install_id), old);
+  ensurePreinstalled({ key: db, db, home });
+  const installed = records.get(old.install_id)!;
+  assert.ok(PREINSTALLED_PACKAGES.matches(installed.plugin_id, installed.package_digest!, installed.manifest_digest));
+  assert.deepEqual(allowed(), [], "reconciling the package grants nothing to this project");
+  await recordProjectEnabledConsentAtHome(home, who.project_id, [codingManifest.plugin_uuid]);
+  const rows = allowed();
+  assert.ok(rows.some(row => row.capability === capability.service(current)));
+  assert.equal(rows.some(row => row.capability === capability.service(retired)), false);
+  assert.ok(rows.every(row => installed.grants.some(permission => row.capability === capability.service(permission))));
+  assert.deepEqual(records.get(old.install_id), installed);
 });
 
 test("G9 S-84 an unknown top-level Manifest field refuses install before any writes", async t => {
@@ -388,7 +399,7 @@ test("RAC-393 S-84 only the person's own action installs: no other audience reac
     for (const audience of ["agent", "mcp", "workflow", "plugin"] as const) {
       const seen = (await actions.discover(caller({ audience }))).filter(view => view.capability_id.startsWith("plugins.install."));
       assert.deepEqual(seen, [], `${audience} does not see them`);
-      await assert.rejects(preview(caller({ audience })), error => error instanceof ActionError, `${audience} cannot call them`);
+      await assert.rejects(preview(caller({ audience })), refused("actions.forbidden"), `${audience} cannot call them`);
     }
     await assert.rejects(preview(caller()), refused("actions.forbidden"), "the entry gave no user action");
     h.nothingWritten();
@@ -416,7 +427,7 @@ test("RAC-961 RAC-962 S-80 S-84 a package that asks for the Home is refused at t
     actions.registerProvider(pluginConsentProvider(h.ledger)); actions.registerProvider(pluginInstallProvider(h.service));
     const call = (context: ActionCallContext) => actions.invoke(context, { capability_id: pluginInstallActions.preview.capability_id }, { bundle: home() });
     const caller = (extra: Partial<ActionCallContext> = {}): ActionCallContext => ({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: who.project_id, permissions: PLUGIN_INSTALL_PERMISSIONS, ...extra });
-    for (const audience of ["agent", "mcp", "workflow", "plugin"] as const) await assert.rejects(call(caller({ audience })), error => error instanceof ActionError, `${audience} cannot preview a Home package`);
+    for (const audience of ["agent", "mcp", "workflow", "plugin"] as const) await assert.rejects(call(caller({ audience })), refused("actions.forbidden"), `${audience} cannot preview a Home package`);
     await assert.rejects(call(caller()), refused("actions.forbidden"), "a user call without the entry's user action");
     h.nothingWritten();
   } finally { await h.done(); }
@@ -583,7 +594,9 @@ test("RAC-1680 S-84 S-reserved-host-prefix a package with a UUID the Host's buil
     const todo = "e09bb1cc-e709-492a-a1f8-b27ed89514c8", git = "920e5488-c8d1-41dc-a336-5bcfd3581a69", studio = "0ccdd6ec-f0b0-4a1b-b7b6-f0755d8a81ca";
     // A built-in integration (its drivers declare it) and a Skill pack that comes with the system are the Host's build too.
     const github = "07f1ab23-3499-4e60-b804-8c6150d9c277", planning = "475194e3-663f-4855-87af-a64ff4b4b3d0";
-    for (const id of [todo, git, studio, github, planning]) assert.ok(HOST_PLUGIN_IDS.has(id), `${id} is one of the Host's`);
+    // 129-6 ②: Todo, Git and GitHub are packages the release preinstalls; the studio and the Skill pack are the platform's own parts.
+    for (const id of [todo, git, github]) assert.ok(PREINSTALLED_PACKAGES.has(id), `${id} is preinstalled`);
+    for (const id of [studio, planning]) assert.ok(HOST_PLUGIN_IDS.has(id), `${id} is one of the platform's`);
     const publisher = packageAuthor();
     const cases: Array<[string, PluginPackageBundle]> = [
       ["RAC-1680 a package with the Todo plugin's UUID", codeBundle(publisher, undefined, { pluginId: todo })],
@@ -631,7 +644,7 @@ test("S-reserved-host-prefix a package whose text_prefix is one of the platform'
     assert.deepEqual(results, { workbench: "plugin.id_namespace_conflict",
       shelf: "plugin.id_namespace_conflict", "plugin-builder": "plugin.id_namespace_conflict" }, "a platform prefix is the platform's");
     // `common` is no prefix at all: the SDK refuses the Manifest before a package can even be signed.
-    await assert.rejects(h.service.preview({ bundle: keyed("common", PACKAGE_PLUGIN_ID) }, who), { message: /ui\.locales\.text_prefix 不能是 common/u });
+    await assert.rejects(h.service.preview({ bundle: keyed("common", PACKAGE_PLUGIN_ID) }, who), declarationRefusal(/ui\.locales\.text_prefix 不能是 common/u));
     h.nothingWritten();
     assert.equal(await confirmIn(h.service)(keyed("notes", PACKAGE_PLUGIN_ID)), "installed", "a prefix of its own installs");
   } finally { await h.done(); }
@@ -884,7 +897,7 @@ test("W1-c2 S-reserved-host-prefix a development plugin whose text_prefix is the
   try {
     const sample = join(directory, "sample");
     mkdirSync(join(sample, "locales"), { recursive: true });
-    for (const file of ["index.mjs", "package.json"]) cpSync(join(REPO_ROOT, "examples/plugin-sample", file), join(sample, file));
+    for (const file of ["index.mjs", "package.json", "prompts"]) cpSync(join(REPO_ROOT, "examples/plugin-sample", file), join(sample, file), { recursive: true });
     const rekey = (text: string) => text.replaceAll('"notes.', '"workbench.');
     for (const locale of ["en", "ja", "zh"]) {
       writeFileSync(join(sample, `locales/${locale}.json`), rekey(readFileSync(join(REPO_ROOT, `examples/plugin-sample/locales/${locale}.json`), "utf8")));
@@ -901,7 +914,8 @@ test("W1-c2 S-reserved-host-prefix a development plugin whose text_prefix is the
     const database = homeSqlitePath(join(state, "home"), "home");
     if (existsSync(database)) {
       const db = openTestSqlite(database);
-      try { assert.deepEqual(new SqlitePluginRuntimeRepository(db).list(), [], "no installation is kept"); } finally { db.close(); }
+      // The Home's own preinstalled plugins are installed as it opens (129-6 ②); the refused development plugin left nothing.
+      try { assert.deepEqual(new SqlitePluginRuntimeRepository(db).list().filter(row => !PREINSTALLED_PACKAGES.has(row.plugin_id)), [], "no installation is kept"); } finally { db.close(); }
     }
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });
@@ -936,4 +950,308 @@ test("SEC: on unsupported platforms a code package is refused with extension_hos
   } finally { Object.defineProperty(process, "platform", platform); }
   assert.deepEqual(await h.plugins(), [], "no installation is kept");
   assert.equal(await h.operation("notes.list"), undefined, "no action of the package is offered");
+});
+
+test("P1-13 confirm requires consent when installed only in another project and aborts consent recording if predecessor inheritance fails", async t => {
+  const h = await harness();
+  t.after(h.done);
+  const bundle = codeBundle(packageAuthor());
+  const pkg = parsePluginPackage(bundle);
+  const kept = readCodePackage(pkg.payload);
+  const digest = pluginPackageDigest(pkg.payload);
+  const projectARecord = { ...installRecord(kept.manifest), package_digest: digest };
+
+  // 1. Installed in another project (`already_installed: true`), absent from this project (`already_installed_here: false`).
+  let installInProjectCalled = 0;
+  let consentRecorded = 0;
+  const crossStore = new PluginPackageStore(h.home);
+  const savedRelease = crossStore.save(bundle, kept);
+  crossStore.record = () => ({ ...projectARecord, package_digest: savedRelease.digest });
+  const previewService = new PluginInstallService({
+    ledger: h.ledger,
+    packages: crossStore,
+    now: () => AT,
+    recordInstallConsent: async () => { consentRecorded += 1; },
+    installInProject: async () => { installInProjectCalled += 1; },
+    installed: async projectId => projectId === "project-a" ? [{ record: projectARecord, manifest: undefined }] : [],
+    control: async () => ({ state: "disabled" }),
+  });
+  const preview = await previewService.preview({ bundle }, { project_id: "project-b", actor_id: LOCAL_PERSON_ACTOR_ID });
+  assert.equal(preview.already_installed, true);
+  assert.equal(preview.already_installed_here, false);
+  await assert.rejects(
+    previewService.confirm({ preview_id: preview.preview_id, consent: false }, { project_id: "project-b", actor_id: LOCAL_PERSON_ACTOR_ID }),
+    { code: "plugin.consent_required" },
+  );
+  assert.equal(installInProjectCalled, 0, "consent: false must not install into another project");
+  assert.equal(consentRecorded, 0);
+
+  // 2. Failing inheritPredecessorGrants must reject and never proceed to recordInstallConsent.
+  const inheritHome = await mkdtemp(join(tmpdir(), "molis-work-inherit-"));
+  t.after(() => rm(inheritHome, { recursive: true, force: true }));
+  const predId = "11111111-2222-4333-8444-555555555555";
+  const succBundle = codeBundle(packageAuthor(), (_files, manifest) => ({
+    ...manifest,
+    plugin_uuid: "22222222-3333-4444-8555-666666666666",
+    supersedes: predId,
+  }));
+  const succStore = new PluginPackageStore(inheritHome);
+  let inheritConsents = 0;
+  const inheritService = new PluginInstallService({
+    ledger: h.ledger,
+    packages: succStore,
+    now: () => AT,
+    recordInstallConsent: async () => { inheritConsents += 1; },
+    inheritPredecessorGrants: async () => { throw new ActionError("actions.execution_failed", "inherit failed", { text_key: "common.error.internal" }); },
+    installInProject: async () => {},
+    installed: async () => [],
+    control: async () => ({ state: "disabled" }),
+  });
+  const succPreview = await inheritService.preview({ bundle: succBundle }, who);
+  const fakeCaller = {
+    actor_id: LOCAL_PERSON_ACTOR_ID,
+    project_id: who.project_id,
+    audience: "user",
+    permissions: [],
+    beforeEffect: async () => {},
+    assert_authority_current: () => {},
+  } as unknown as ActionExecutionContext;
+  await assert.rejects(
+    inheritService.confirm({ preview_id: succPreview.preview_id, consent: true, inherit_predecessor_grants: true }, who, fakeCaller),
+    { code: "actions.execution_failed", message: "inherit failed" },
+  );
+  assert.equal(inheritConsents, 0, "recordInstallConsent must not run when predecessor inheritance fails");
+});
+
+test("P2-8b control and repair serialize under withInstallation per plugin_id without blocking unrelated plugins", async t => {
+  const home = await mkdtemp(join(tmpdir(), "molis-work-lock-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const packages = new PluginPackageStore(home);
+  const events: string[] = [];
+  const enteredInstall = Promise.withResolvers<void>();
+  const releaseInstall = Promise.withResolvers<void>();
+  const fakeCaller = {
+    actor_id: LOCAL_PERSON_ACTOR_ID,
+    project_id: who.project_id,
+    audience: "user",
+    permissions: [],
+    beforeEffect: async () => {},
+    assert_authority_current: () => {},
+  } as unknown as ActionExecutionContext;
+
+  const service = new PluginInstallService({
+    ledger: new MemoryPluginConsentLedger(),
+    packages,
+    now: () => AT,
+    installInProject: async (_project, release) => {
+      events.push(`confirm:install:${release.pluginId}`);
+      enteredInstall.resolve();
+      await releaseInstall.promise;
+    },
+    recordInstallConsent: async (manifest) => {
+      events.push(`confirm:consent:${manifest.plugin_uuid}`);
+    },
+    installed: async () => [],
+    control: async (_projectId, input) => {
+      events.push(`control:${input.action}:${input.plugin_id}`);
+      return { state: "disabled" };
+    },
+    repair: async (input) => {
+      events.push(`repair:${input.plugin_id}`);
+      return { plugin_id: input.plugin_id };
+    },
+  });
+
+  const bundle = codeBundle(packageAuthor());
+  const preview = await service.preview({ bundle }, who);
+  const confirming = service.confirm({ preview_id: preview.preview_id, consent: true }, who, fakeCaller);
+  await enteredInstall.promise;
+
+  // Queue control and repair for the same plugin_id while confirm holds the per-plugin lock.
+  const sameControl = service.control({ action: "disable", plugin_id: PACKAGE_PLUGIN_ID, keep_data: false }, who, fakeCaller);
+  const sameRepair = service.repair({
+    plugin_id: PACKAGE_PLUGIN_ID,
+    expected_installation: { scope: "project", install_id: PACKAGE_PLUGIN_ID, installation_generation: "1", manifest_digest: "digest" },
+  }, fakeCaller);
+
+  // An unrelated plugin_id must NOT be blocked by PACKAGE_PLUGIN_ID's lock.
+  await service.control({ action: "disable", plugin_id: SECOND_PLUGIN_ID, keep_data: false }, who, fakeCaller);
+  assert.deepEqual(events, [
+    `confirm:install:${PACKAGE_PLUGIN_ID}`,
+    `control:disable:${SECOND_PLUGIN_ID}`,
+  ], "control and repair for the locked plugin_id wait until confirm releases withInstallation");
+
+  releaseInstall.resolve();
+  await Promise.all([confirming, sameControl, sameRepair]);
+  assert.deepEqual(events, [
+    `confirm:install:${PACKAGE_PLUGIN_ID}`,
+    `control:disable:${SECOND_PLUGIN_ID}`,
+    `confirm:consent:${PACKAGE_PLUGIN_ID}`,
+    `control:disable:${PACKAGE_PLUGIN_ID}`,
+    `repair:${PACKAGE_PLUGIN_ID}`,
+  ]);
+
+  // Partition-local switches (enable/disable) in independent projects do not deadlock each other (S-84),
+  // while same-project control and Home-wide uninstall still serialize cleanly.
+  const partitionEvents: string[] = [];
+  const enteredEnableA = Promise.withResolvers<void>();
+  const releaseEnableA = Promise.withResolvers<void>();
+  const partitionService = new PluginInstallService({
+    ledger: new MemoryPluginConsentLedger(),
+    packages,
+    now: () => AT,
+    installInProject: async () => {},
+    recordInstallConsent: async () => {},
+    installed: async () => [],
+    control: async (projectId, input) => {
+      partitionEvents.push(`start:${projectId}:${input.action}`);
+      if (projectId === "project-a" && input.action === "enable") {
+        enteredEnableA.resolve();
+        await releaseEnableA.promise;
+      }
+      partitionEvents.push(`end:${projectId}:${input.action}`);
+      return { state: input.action === "enable" ? "running" : input.action === "disable" ? "disabled" : "uninstalled" };
+    },
+  });
+  const enableA = partitionService.control({
+    action: "enable",
+    plugin_id: PACKAGE_PLUGIN_ID,
+    expected_installation: { scope: "project", install_id: PACKAGE_PLUGIN_ID, installation_generation: "1", manifest_digest: "digest" },
+    caller: fakeCaller,
+  }, { project_id: "project-a" }, fakeCaller);
+  await enteredEnableA.promise;
+
+  // Cross-project disable in project-b completes without blocking on project-a's in-flight enable.
+  await partitionService.control({ action: "disable", plugin_id: PACKAGE_PLUGIN_ID, keep_data: false }, { project_id: "project-b" }, fakeCaller);
+  // Same-project disable in project-a and Home-wide uninstall must wait until project-a's enable finishes.
+  const disableA = partitionService.control({ action: "disable", plugin_id: PACKAGE_PLUGIN_ID, keep_data: false }, { project_id: "project-a" }, fakeCaller);
+  const uninstallB = partitionService.control({ action: "uninstall", plugin_id: PACKAGE_PLUGIN_ID, keep_data: false }, { project_id: "project-b" }, fakeCaller);
+  await Promise.resolve();
+  assert.deepEqual(partitionEvents, [
+    "start:project-a:enable",
+    "start:project-b:disable",
+    "end:project-b:disable",
+  ]);
+  releaseEnableA.resolve();
+  await Promise.all([enableA, disableA, uninstallB]);
+  assert.deepEqual(partitionEvents, [
+    "start:project-a:enable",
+    "start:project-b:disable",
+    "end:project-b:disable",
+    "end:project-a:enable",
+    "start:project-a:disable",
+    "end:project-a:disable",
+    "start:project-b:uninstall",
+    "end:project-b:uninstall",
+  ]);
+});
+
+test("P2-8c throwing inheritPredecessorGrants preserves obsolete package, rolls back committed install, and skips consent and reload", async t => {
+  const home = await mkdtemp(join(tmpdir(), "molis-work-inherit-rollback-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const { db } = openHomePluginStore(home);
+  t.after(() => db.close());
+  const rows = new SqlitePluginRuntimeRepository(db);
+  const packages = new PluginPackageStore(home);
+  const predId = "11111111-2222-4333-8444-555555555555";
+  const fakeCaller = {
+    actor_id: LOCAL_PERSON_ACTOR_ID,
+    project_id: who.project_id,
+    audience: "user",
+    permissions: [],
+    beforeEffect: async () => {},
+    assert_authority_current: () => {},
+  } as unknown as ActionExecutionContext;
+
+  // Case 1: Upgrade where inheritPredecessorGrants throws must NOT discard v1 (obsolete), rolls back to v1, and discards v2.
+  const upgId = "33333333-4444-4555-8666-777777777777";
+  const v1Bundle = codeBundle(packageAuthor(), (_files, manifest) => ({ ...manifest, plugin_uuid: upgId, supersedes: predId }), { version: "1.0.0" });
+  const v2Bundle = codeBundle(packageAuthor(), (_files, manifest) => ({ ...manifest, plugin_uuid: upgId, supersedes: predId }), { version: "2.0.0" });
+  const v1Release = packages.save(v1Bundle, readCodePackage(parsePluginPackage(v1Bundle).payload));
+  const v1Record: PluginInstanceRecord = {
+    ...installRecord(v1Release.packaged.manifest),
+    manifest_digest: pluginManifestDigest(v1Release.packaged.manifest),
+    package_digest: v1Release.digest,
+  };
+  rows.save(v1Record);
+
+  let consentCalls = 0;
+  let reloadCalls = 0;
+  const installedDigests: string[] = [];
+  const upgradeService = new PluginInstallService({
+    ledger: new MemoryPluginConsentLedger(),
+    packages,
+    now: () => AT,
+    installInProject: async (_projectId, release) => {
+      installedDigests.push(release.digest);
+      rows.save({
+        ...installRecord(release.packaged.manifest),
+        manifest_digest: pluginManifestDigest(release.packaged.manifest),
+        package_digest: release.digest,
+      });
+    },
+    inheritPredecessorGrants: async () => {
+      throw new ActionError("actions.execution_failed", "inherit failed on upgrade", { text_key: "common.error.internal" });
+    },
+    recordInstallConsent: async () => { consentCalls += 1; },
+    reloadInstalled: async () => { reloadCalls += 1; },
+    installed: async () => rows.list().map(record => ({ record, manifest: undefined })),
+    control: async () => ({ state: "disabled" }),
+  });
+
+  const v2Digest = pluginPackageDigest(parsePluginPackage(v2Bundle).payload);
+  const upgPreview = await upgradeService.preview({ bundle: v2Bundle }, who);
+  await assert.rejects(
+    upgradeService.confirm({ preview_id: upgPreview.preview_id, consent: true, inherit_predecessor_grants: true }, who, fakeCaller),
+    { code: "actions.execution_failed", message: "inherit failed on upgrade" },
+  );
+  assert.deepEqual(installedDigests, [v2Digest, v1Release.digest], "upgrade rolls back to prior v1 release");
+  assert.equal(rows.get(upgId)?.package_digest, v1Release.digest, "Home install record restored to prior v1");
+  assert.equal(packages.load(upgId, v1Release.digest).digest, v1Release.digest, "obsolete v1 package bytes remain intact on disk");
+  assert.throws(() => packages.load(upgId, v2Digest), { code: "plugin.package_missing" }, "failed v2 candidate discarded from disk");
+  assert.equal(consentCalls, 0);
+  assert.equal(reloadCalls, 0);
+
+  // Case 2: Fresh install where inheritPredecessorGrants throws uninstalls the uncommitted plugin and discards its package.
+  const freshId = "44444444-5555-4666-8777-888888888888";
+  const freshBundle = codeBundle(packageAuthor(), (_files, manifest) => ({ ...manifest, plugin_uuid: freshId, supersedes: predId }));
+  const freshDigest = pluginPackageDigest(parsePluginPackage(freshBundle).payload);
+  const controlCalls: Array<{ action: string; plugin_id: string }> = [];
+  const freshService = new PluginInstallService({
+    ledger: new MemoryPluginConsentLedger(),
+    packages,
+    now: () => AT,
+    installInProject: async (_projectId, release) => {
+      rows.save({
+        ...installRecord(release.packaged.manifest),
+        manifest_digest: pluginManifestDigest(release.packaged.manifest),
+        package_digest: release.digest,
+      });
+    },
+    inheritPredecessorGrants: async () => {
+      throw new ActionError("actions.execution_failed", "inherit failed on fresh install", { text_key: "common.error.internal" });
+    },
+    recordInstallConsent: async () => { consentCalls += 1; },
+    reloadInstalled: async () => { reloadCalls += 1; },
+    installed: async () => rows.list().map(record => ({ record, manifest: undefined })),
+    control: async (_projectId, input) => {
+      controlCalls.push({ action: input.action, plugin_id: input.plugin_id });
+      const current = rows.get(input.plugin_id);
+      if (current && input.action === "uninstall") {
+        rows.save({ ...current, state: "uninstalled", uninstalled_at: AT });
+      }
+      return { state: "uninstalled" };
+    },
+  });
+
+  const freshPreview = await freshService.preview({ bundle: freshBundle }, who);
+  await assert.rejects(
+    freshService.confirm({ preview_id: freshPreview.preview_id, consent: true, inherit_predecessor_grants: true }, who, fakeCaller),
+    { code: "actions.execution_failed", message: "inherit failed on fresh install" },
+  );
+  assert.deepEqual(controlCalls, [{ action: "uninstall", plugin_id: freshId }], "half-committed fresh install is uninstalled on inherit failure");
+  assert.equal(rows.get(freshId)?.state, "uninstalled");
+  assert.throws(() => packages.load(freshId, freshDigest), { code: "plugin.package_missing" }, "failed fresh package discarded from disk");
+  assert.equal(consentCalls, 0);
+  assert.equal(reloadCalls, 0);
 });

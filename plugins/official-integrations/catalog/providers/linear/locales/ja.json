@@ -22,6 +22,9 @@
     "linear.permission.connections.reason": "選択したアカウントでソースの更新を読み取り、リクエストした操作を実行します",
     "linear.permission.secret.reason": "安全に保存された Linear の接続資格情報を使用します",
     "linear.task.search": "Linear · タスクを検索",
-    "linear.task.search.help": "検索語に一致する Linear の課題を探します。"
+    "linear.task.search.help": "検索語に一致する Linear の課題を探します。",
+    "linear.does.things": "タスク",
+    "linear.does.writes": "作成・変更・コメント",
+    "linear.does.watches": "Issue の更新"
   }
 }

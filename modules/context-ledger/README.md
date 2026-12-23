@@ -1,72 +1,70 @@
-# 跨对象关联与上下文读取
+# Cross-object links and context reads
 
-保存 Goal、Feed、Artifact、Session 等对象之间的引用边，让上下文关系有统一历史而不复制对象正文。
+Stores the reference edges between objects such as Goals, Feed items, Artifacts and Sessions, so that context relations have one shared history without copying object bodies.
 
-包名：`@molis-ai/molis-work-module-context-ledger`。工作区内部包，通过仓库构建和 Host 装配使用。
+Package name: `@molis-ai/molis-work-module-context-ledger`. It is an internal workspace package, used through the repository build and Host assembly.
 
-## 一次典型调用
+## A typical call
 
-createContextLedger(db, { authorize }) 提供边的查询、写入和删除；createContextMaterializer 从选定关系出发，通过注入的 owner Query 读取临时上下文，返回节点和来源边。
+createContextLedger(db, { authorize }) provides querying, writing and deleting of edges. createContextMaterializer starts from selected relations, reads temporary context through the injected owner Query, and returns nodes and source edges.
 
-## 从哪里读代码
+## Where to read the code
 
-公开入口是 [src/index.ts](src/index.ts)。生产调用使用包名或 package.json 声明的子路径；下列链接用于定位实现，不是深层导入示例。
+The public entry is [src/index.ts](src/index.ts). Production callers use the package name or the subpaths declared in package.json; the links below are for locating the implementation and are not examples of deep imports.
 
-| 文件 | 用途 |
+| File | Purpose |
 | --- | --- |
-| [src/index.ts](src/index.ts) | Ledger 与 materializer 工厂 |
-| [src/service.ts](src/service.ts) | 授权与关联操作 |
-| [src/materialization.ts](src/materialization.ts) | 上下文解析 |
-| [src/repository.ts](src/repository.ts) | 关联持久化 |
+| [src/index.ts](src/index.ts) | Public entry, Ledger service, grants, link operations, and context materialization |
+| [src/repository.ts](src/repository.ts) | Schema, link persistence, error codes, and reference equality helpers |
+| [src/replication.ts](src/replication.ts) | Plugin relation-edge sync definitions and passive history replication |
 
-可对照现有调用方 [plugins/native/feed/src/runtime-ports.ts](../../plugins/native/feed/src/runtime-ports.ts) 阅读装配方式（它经平台的情境账服务读写，不直接开库）。
+To see how it is assembled, read the existing caller [plugins/native/feed/src/runtime-ports.ts](../../plugins/native/feed/src/runtime-ports.ts) (it reads and writes through the platform's context ledger service and does not open the database directly).
 
-## 接入与边界
+## Integration and boundaries
 
-精确 Artifact 引用包含版本；历史未知版本保持 null。物化会显式报告 missing/denied/unavailable/stale 或预算截断；循环只访问一次。没有第二份正文缓存，也没有实现未来异步物化或 Publication Receipt 生命周期。
+An exact Artifact reference includes the version; a historical unknown version stays null. Materialization reports missing/denied/unavailable/stale or budget truncation explicitly; a cycle is visited only once. There is no second body cache, and the future async materialization or the Publication Receipt lifecycle is not implemented.
 
-由 Local Host 装配数据库与协作端口；跨 Module 协作使用公开 Contract，不从另一 Module 深层导入实现。完整依赖见 [package.json](package.json)。
+The Local Host assembles the database and the collaboration ports. Cross-Module collaboration uses public Contracts and does not deep-import an implementation from another Module. For the full dependencies see [package.json](package.json).
 
-## 本地开发
+## Local development
 
-以下命令在**仓库根目录**执行，使用 Node.js 24+ 与仓库配置的 pnpm。首次准备运行 `pnpm install --frozen-lockfile` 和 `pnpm build`；之后可单独检查此包。
+Run the commands below in the **repository root**, with Node.js 24+ and the pnpm the repository configures. For first-time setup, run `pnpm install --frozen-lockfile` and `pnpm build`; after that you can check this package alone.
 
 ```bash
 pnpm --filter @molis-ai/molis-work-module-context-ledger typecheck
 pnpm --filter @molis-ai/molis-work-module-context-ledger build
 ```
 
-已有行为示例与回归：[context-ledger.test.ts](../../tests/context-ledger.test.ts)。完成上述构建后运行：
+Examples of existing behavior and regressions: [context-ledger.test.ts](../../tests/context-ledger.test.ts). After the build above, run:
 
 ```bash
 node scripts/run-tests.mjs tests/context-ledger.test.ts
 ```
 
-阅读测试中的输入与断言，可以看到接入方式、结果和错误分支。
+Read the inputs and assertions in the test to see how to attach, what results come back and the error branches.
 
-## 开发要求
+## Development requirements
 
-`createContextLedger` 不建表，只核对 `context_edges` 已存在；建表归库的 owner，在打开或建库时显式调用 `createContextLedgerSchema(db)`（`CREATE TABLE IF NOT EXISTS`），普通查询不触发 DDL。
+`createContextLedger` does not create tables; it only checks that `context_edges` already exists. Creating the table belongs to the database's owner, who calls `createContextLedgerSchema(db)` explicitly when opening or creating the database (`CREATE TABLE IF NOT EXISTS`). An ordinary query triggers no DDL.
 
-`createContextHistoryReplication` 是同连接的被动同步端口，可信语义 owner 明确来源模块、分区和可携带关系/目标类型。它完整校验稳定键、来源、字段、逐键连续历史及归属，再在原事务内替换该来源的这些关系；不跨 owner 写 SQL，不借正常绑定命令重放历史，不授予被引用内容权限。外国来源/关系已占用的键和中途撤权均拒绝并回滚。普通 `commands` 仍只追加；显式选择同步分支后的保留与恢复由调用方的 replica 负责，不能用该端口绕过冲突确认或恢复执行。
+`createContextHistoryReplication` is a passive sync port on the same connection. The trusted semantic owner states the source Module, the partition and the relation/target types that may be carried. It fully validates the stable keys, the source, the fields, the per-key continuous history and the ownership, then replaces those relations of that source inside the original transaction. It writes no SQL across owners, does not replay history through the normal binding commands, and grants no permission on the referenced content. Keys already taken by a foreign source or relation, and a revoke in the middle, are both refused and rolled back. The ordinary `commands` stay append-only. What is kept and restored after an explicit choice of the sync branch is the caller's replica's job; this port cannot be used to bypass conflict confirmation or to run a restore.
 
-- 负责：对象引用、跨 owner 关系、发布与物化记录。
-- 不负责：被引用对象（Goal、Artifact、Feed、Session）的内容。
-- 公开入口：`@molis-ai/molis-work-module-context-ledger`（`src/index.ts`，经 `dist` 导出，不深入 `src/` 导入）；合同 `@molis-ai/molis-work-contracts/modules/context-ledger`。
-- 依赖：`@molis-ai/molis-work-contracts`。方向：只依赖 contracts/modules、contracts/services 与 kernel；不导入另一个 Module 的实现或 Store（[包边界规则](../../docs/system/PACKAGE-BOUNDARIES.md)第 1 节）。
-- 不变量：
-  - 只存引用边，不复制正文、不跨 Store Join。
-  - 存在一条边不等于授予内容权限；物化经目标 owner 的查询，owner 可以拒绝。
-  - 新 Artifact 引用必须带精确版本；旧引用指向缺失的 Goal 时保留引用，不制造、不猜测。
-- 改动后必跑：`node scripts/run-tests.mjs tests/context-ledger.test.ts tests/context-materialization.test.ts tests/context-owner-isolation.test.ts`
-- 相关手册：[docs/modules/context-ledger.md](../../docs/modules/context-ledger.md)；通用要求见 [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../docs/system/DEVELOPMENT-REQUIREMENTS.md)。
+- Owns: object references, cross-owner relations, publication and materialization records.
+- Does not own: the content of the referenced objects (Goals, Artifacts, Feed items, Sessions).
+- Public entry: `@molis-ai/molis-work-module-context-ledger` (`src/index.ts`, exported through `dist`; do not import into `src/`); contract `@molis-ai/molis-work-contracts/modules/context-ledger`.
+- Depends on: `@molis-ai/molis-work-contracts`. Direction: it depends only on contracts/modules, contracts/services and the kernel, and imports no other Module's implementation or Store ([package boundary rules](../../docs/system/PACKAGE-BOUNDARIES.md) section 1).
+- Invariants:
+  - It stores only reference edges: no body copy, no cross-Store Join.
+  - An edge existing does not grant content permission. Materialization goes through the target owner's query, and the owner may refuse.
+  - A new Artifact reference must carry the exact version. When an old reference points at a missing Goal, the reference is kept; nothing is made up or guessed.
+- Run after a change: `node scripts/run-tests.mjs tests/context-ledger.test.ts tests/context-materialization.test.ts tests/context-owner-isolation.test.ts`
+- Related handbooks: [docs/modules/context-ledger.md](../../docs/modules/context-ledger.md); for the general requirements see [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../docs/system/DEVELOPMENT-REQUIREMENTS.md).
 
-## 进一步阅读
+## Further reading
 
-- [职责与接入说明](../../docs/modules/context-ledger.md)
-- [架构与当前实现索引](../../docs/SSOT-MATRIX.md)
+- [Responsibilities and integration notes](../../docs/modules/context-ledger.md)
+- [Architecture and current implementation index](../../docs/SSOT-MATRIX.md)
 
+The notes above track the scope of the architecture implementation. Current behavior is defined by this package's public entry, its callers and the matching tests.
 
-上述状态用于追踪架构实现范围；当前行为以本包公开入口、调用方和对应测试为准。
-
-查询可传 `keys` 精确选择至多 200 条引用键；空数组返回空集合，超限或空键拒绝。SQL 在 owner 内过滤，插件服务为每个键补本插件命名空间；当前页消费者可一次读取关联，避免全表装入或逐条授权查询。
+A query can pass `keys` to select at most 200 reference keys exactly. An empty array returns an empty set, and an over-limit or empty key is refused. The SQL filters inside the owner, and the plugin service adds this plugin's namespace to every key. The consumer of the current page can read the relations in one call, which avoids loading the whole table or checking grants entry by entry.

@@ -331,7 +331,7 @@ test("SLOT-04 slotWanted: not in CI, not inside a test, not when a parent holds 
   }
 });
 
-test("SLOT-05: a machine set to two slots runs two checkouts at once and starts the next when one ends", async () => {
+test("machine slot rule 05: a machine set to two slots runs two checkouts at once and starts the next when one ends", async () => {
   const slots = directory(), runs: ReturnType<typeof hold>[] = [];
   try {
     const set = spawnSync(process.execPath, [tool, "capacity", "2"], { env: environment(slots, ""), encoding: "utf8", timeout: 5000 });
@@ -360,7 +360,7 @@ test("SLOT-05: a machine set to two slots runs two checkouts at once and starts 
   }
 });
 
-test("SLOT-05: one checkout never holds two slots; its next job waits without holding up another checkout", async () => {
+test("machine slot rule 05: one checkout never holds two slots; its next job waits without holding up another checkout", async () => {
   const slots = directory(), runs: ReturnType<typeof hold>[] = [];
   const checkout = directory();
   writeFileSync(path.join(checkout, "pnpm-workspace.yaml"), "packages: []\n");
@@ -417,7 +417,7 @@ test("slotLimit: the sized default drops to 2 under memory pressure; MOLIS_WORK_
   }
 });
 
-test("SLOT-05: a ticket from the one-slot script takes only slot 0, and only from the head of the queue", () => {
+test("machine slot rule 05: a ticket from the one-slot script takes only slot 0, and only from the head of the queue", () => {
   const slot = (index: number, holder: object | null = null) => ({ index, holder });
   const waiter = (pid: number, cwd: string, slots?: boolean) => ({ pid, cwd, checkout: cwd, ...(slots ? { slots } : {}) });
   const picked = (given: Map<number, { index: number }>) => Object.fromEntries([...given].map(([pid, chosen]) => [pid, chosen.index]));

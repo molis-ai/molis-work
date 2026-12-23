@@ -1,49 +1,56 @@
+import { type SavedFailure, assistantErrors } from "./assistant-errors.js";
 import { finishCursorPage, pageSize, type PageRequest, type Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { pageCursor } from "@molis-ai/molis-work-plugin-sdk";
 import { workReference } from "./assistant-service-shared.js";
 import path from "node:path";
-import { canonicalizePathWithExistingAncestor } from "../directory-access.js";
 import { createPermissionService, memoryPermissionDatabase, type LocalPermissionService } from "@molis-ai/molis-work-service-permissions";
 import { activePermissionService, homePermissionServiceFor } from "../permission-host.js";
+import { DelegationCapacity } from "./assistant-delegation-capacity.js";
 import { AssistantSettingRecords } from "./assistant-setting-records.js";
-import { AssistantActionPolicies } from "./assistant-action-policies.js";
-import { AssistantPermissionTransitions } from "./assistant-permission-transitions.js";
-import { AssistantRequests } from "./assistant-requests.js";
+import { AssistantActionPolicies, AssistantPermissionTransitions, AssistantRequests, AssistantObservedStates } from "./assistant-requests.js";
 import type { ActionResultPresentation, ActionView, EffectClass, ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { AssistantThreadRound } from "./assistant-thread-types.js";
+import type { AssistantThreadRound } from "./assistant-threads.js";
 import { randomUUID } from "node:crypto";
-import { assistantErrors } from "./assistant-errors.js";
 import { AssistantFollowUpRecords } from "./assistant-followups.js";
 import { applySqliteBaseline, openHomeBlockDatabase, registerHomeTables } from "@molis-ai/molis-work-storage";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { CONTEXT_LEDGER_HOME_TABLES } from "@molis-ai/molis-work-module-context-ledger";
 import { AssistantRelations } from "./assistant-relations.js";
 import { AssistantUsageLedger } from "./assistant-usage-ledger.js";
-import { AssistantObservedStates } from "./assistant-observed-states.js";
-import type { AssistantCardChoice, AssistantCharacter, AssistantContextSnapshot, AssistantUnsettledChange, AssistantNotice, AssistantRule, AssistantExecutor, AssistantMaterial, AssistantSurfaceRef, AssistantWork, AssistantUndoable } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { AssistantCardChoice, AssistantCharacter, AssistantContextSnapshot, AssistantHandoffFact, AssistantHandoffPreview, AssistantUnsettledChange, AssistantNotice, AssistantRule, AssistantExecutor, AssistantMaterial, AssistantSurfaceRef, AssistantWork, AssistantUndoable } from "@molis-ai/molis-work-contracts/services/assistant";
 import { CONVERSATION_ATTACHMENT_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/services/materials";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PartitionId } from "@molis-ai/molis-work-contracts/platform/partition-scope";
-import { eachListener } from "../host-log.js";
-import { attentionChanged } from "../attention-changes.js";
+import { eachListener } from "@molis-ai/molis-work-host-base";
+import { attentionChanged } from "../attention-reader.js";
+import { ASSISTANT_HOME_TABLES, ASSISTANT_STORE_BASELINE } from "../home-plugin-store.js";
+import type { InteractionValues } from "@molis-ai/molis-work-plugin-sdk/page-globals";
+import { isDeepStrictEqual } from "node:util";
 
 /** The Home SQLite handle, as the storage package opens it (the App boundary does not import `node:sqlite`). */
 type DatabaseSync = ReturnType<typeof openHomeBlockDatabase>;
 
 export const ASSISTANT_STORE_NAME = "home";
 
-import { ASSISTANT_HOME_TABLES, ASSISTANT_STORE_BASELINE } from "../home-table-schemas.js";
-
 export { ASSISTANT_HOME_TABLES, ASSISTANT_STORE_BASELINE };
 
+type HandoffCheck = { effect_id: string; title: string };
+
 /** A work as stored: the public record plus the project reference its actions and sessions are bound to. */
-export interface StoredWork extends Omit<AssistantWork, "state" | "delegated_by" | "character_selection_required"> {
+export interface StoredWork extends Omit<AssistantWork, "state" | "pending_control" | "delegated_by" | "character_selection_required"> {
+  handoff?: { source: string; session_id: string; key: string; facts: AssistantHandoffFact[]; checks: HandoffCheck[] };
+  /** Preserve the original positions of optional facts and the titles of operations until Work records the SDK handoff. */
+  handoff_preview?: { preview: AssistantHandoffPreview; checks: HandoffCheck[] };
   actor_id: string;
   thread_round?: AssistantThreadRound;
   /** Set only at Host creation. While waiting for the first round's receipts, keep its captions and dedupe keys, never its materials. */
   report?: { pending?: import("./assistant-task-reports.js").ReportNotice[] };
   /** The next plugin round needs the handover. Read it with that send's current access, never cache document contents here. */
   pending_handover?: true;
+  /** The plugin whose time opened this conversation (`assistant.scheduled.run`): only that plugin may ask how it went. */
+  scheduled_by?: string;
+  /** The plugin that handed this conversation its work (`assistant.handed.run`): only that plugin may ask how it went, or stop it. */
+  handed_by?: string;
   /** The Host binds executable works to the destination partition when it creates them. */
   project_ref: LocalHostProjectReference;
   /** The person named this work themselves: an automatic title never replaces theirs. */
@@ -55,15 +62,18 @@ export interface StoredWork extends Omit<AssistantWork, "state" | "delegated_by"
   title_kept?: "structure_invalid" | "truncated" | "cancelled";
   /** The work's own task graph (its rounds and the parts it hands out stand on it), from its first round on. */
   taskboard_id?: string;
+  /** Accepted payload for the board step's first attempt. Never part of the public work view. */
+  pending_delegation?: import("./assistant-delegation-capacity.js").PendingDelegation;
   /**
    * On a delegated work: the step it was handed out as on its delegating work's graph, that work's title when it asked,
    * what it was asked to deliver, and when the person took it back. Which work asked and its follow-ups are on the graph.
    */
   /** `requirements`: how many item-by-item requirements were hung on it when it was handed over (`modules/acceptance` keeps them). */
-  delegated_by?: { taskboard_id: string; node_id: string; title: string; acceptance: string; taken_back_at?: string; requirements?: number };
+  delegated_by?: { taskboard_id: string; node_id: string; instruction_run?: string; parent_version?: string; child_version?: string; title: string; acceptance: string; taken_back_at?: string; requirements?: number; origin_character?: { character_id: string; title: string } };
   /** Half-written answers to the questions its rounds wait on, by pending id, as the question card's fields hold them. Never shown as the work. */
   question_drafts?: Record<string, Record<string, unknown>>;
   /** The person's explicit choice to hold automatic continuation; the SDK still owns the actual wait. */
+  stopped_reply?: string;
   continuation_hold?: "input" | "paused" | "stopped";
   /**
    * 「每步先问我」 (PWA-156): the step the work would go on to by itself, held for the person's yes — the hand-back of its parts or
@@ -71,7 +81,7 @@ export interface StoredWork extends Omit<AssistantWork, "state" | "delegated_by"
    */
   step_gate?: { id: string; path: "hand-back" | "continuation"; request_key: string; run_id: string | null; asked_at: string };
   /** The person's answer to the latest ask, for the continuation it was about: a yes lets that one start, a no keeps it from asking again. */
-  step_answer?: { request_key: string; decision: "approve" | "reject" };
+  step_answer?: { request_key: string; decision: "approve" | "reject"; handoff?: StoredWork["step_gate"] };
 }
 
 /** Preserve the original action separately from both its display label and the command that undoes it. */
@@ -82,10 +92,12 @@ export function changeIdentity(view: Omit<ActionView, "availability">) {
   };
 }
 
-type StoredUnsettled = AssistantUnsettledChange & { action: ExactActionReference };
+/** `failure` is the words the person reads; `failure_code` what the next round is told. */
+type StoredUnsettled = AssistantUnsettledChange & { action: ExactActionReference; failure?: SavedFailure; failure_code?: string };
 
 /** A change that can be taken back: the public view plus the exact undo to run. */
 interface StoredUndo extends AssistantUndoable {
+  failure?: SavedFailure;
   work_id: string;
   action: ExactActionReference;
   reference: ExactActionReference;
@@ -95,7 +107,10 @@ interface StoredUndo extends AssistantUndoable {
 }
 
 /** A notice as stored: the public facts plus whether the person still has to see it. */
-interface StoredNotice extends Omit<AssistantNotice, "held"> { state: "new" | "seen" | "dismissed" | "resolved" }
+export interface StoredNotice extends Omit<AssistantNotice, "held"> {
+  text: AssistantNotice["text"] & { failure?: SavedFailure };
+  state: "new" | "seen" | "dismissed" | "resolved";
+}
 
 /** Reads original notice receipts regardless of whether the person has already handled them. */
 function assistantNoticeReceipts(db: DatabaseSync) {
@@ -110,8 +125,15 @@ function assistantNoticeReceipts(db: DatabaseSync) {
 }
 
 export interface StoredRound {
+  submission_id?: string;
+  folder?: import("@molis-ai/molis-work-contracts/services/assistant").AssistantFolder;
   /** Graph node IDs of the endings included when this round started. Providers may reuse the same job ID. */
   delivered_jobs?: string[];
+  /** What sub-tasks handed this round: endings whose results reached it (in its opening materials, or read by the round before) and the
+   * questions in those materials (`questionReceipt`). */
+  delivered_delegations?: string[];
+  /** Endings this round was told to check because their result could not be read yet: still to hand over, and tried once more by itself. */
+  unread_delegations?: string[];
   run_id: string;
   /** This run received a separate handover material; its first user turn displays `text`. */
   handover?: true;
@@ -122,7 +144,7 @@ export interface StoredRound {
   /** Who wrote `text` when it was not the person: the Host (a standing request sent automatically), the Assistant (a sub-task's brief, a follow-up to it) or a page (what the bottom bar composes itself, or a plugin's page sends for them). Absent: the person typed it. Only what they typed is their words (memory's “you said”, what learning draws on). */
   written_by?: "host" | "assistant" | "page";
   /** Host-generated openings are rendered in the viewer's language. A standing request keeps its original `text`. */
-  opening?: { kind: "scheduled"; label: string } | { kind: "parked-answer" | "reask" }
+  opening?: { kind: "scheduled"; label: string } | { kind: "folder-answer" | "parked-answer" | "reask" | "subtask-update" }
     | { kind: "handback"; title: string; results: string[]; pending: number }
     | { kind: "report"; tasks: Pick<import("./assistant-task-reports.js").ReportFact, "title" | "outcome" | "origin" | "detail">[] };
   text: string;
@@ -134,7 +156,6 @@ export interface StoredRound {
   /** The Host started it only to report a task no conversation started (`reportOnlyAuthority`): the work did not go on in it. Rounds stored before the mark (2026-11-19) have none and count as they did. */
   report_only?: true;
 }
-
 
 /** A card as stored: the public view's facts plus the exact reference and input it runs. */
 export interface StoredCard {
@@ -209,56 +230,39 @@ export function readStoredWork(body: unknown): StoredWork {
   return work;
 }
 
-const canonicalHomePath = canonicalizePathWithExistingAncestor;
-
 // The exact actor, partition and id scope a lookup. An encoded prefix cannot introduce a separator or
 // wildcard into an id-only GLOB, even when an author chose punctuation or case-sensitive identifiers.
 function objectTitlePrefix(partition: PartitionId, id: string) {
   return "object-title:" + Buffer.from(JSON.stringify([partition, id])).toString("base64url") + ":";
 }
 
-export class AssistantStore {
-  /** What each work started from, used, produced and handed to: Context Ledger edges in this same database. */
-  readonly relations: AssistantRelations;
-  readonly requests: AssistantRequests;
-  /** Each finished round's reported usage. */
-  readonly usage: AssistantUsageLedger;
-  /** The person's timed rounds on their works (the follow-ups collaborator's table). */
-  readonly followUps: AssistantFollowUpRecords;
-  /** The state the Host last saw each work in. */
-  readonly observed: AssistantObservedStates;
-  readonly noticeReceipts: ReturnType<typeof assistantNoticeReceipts>;
+type WorkChange = "objects" | "draft" | "subtasks" | "round" | "removed" | "changed";
 
+type WorkListener = (workId: string, reason: WorkChange) => void;
+
+class AssistantStoreEntries {
   /** Who hears that a work's stored facts changed (record, rounds, cards, follow-ups, jobs, undos, usage): the page's wait. */
-  readonly #changes = new Set<(workId: string) => void>();
-  #closed = false;
-  #ownedPermissions: { service: LocalPermissionService; close(): void } | undefined;
+  protected readonly changes = new Set<WorkListener>();
+  protected closed = false;
+  protected ownedPermissions: { service: LocalPermissionService; close(): void } | undefined;
   readonly preferences: AssistantSettingRecords;
   readonly policies: AssistantActionPolicies;
-  readonly permissionTransitions = new AssistantPermissionTransitions();
 
-  constructor(private readonly db: DatabaseSync, private readonly now = () => new Date(), permissions?: () => LocalPermissionService | undefined) {
+  constructor(protected readonly db: DatabaseSync, protected readonly now = () => new Date(), permissions?: () => LocalPermissionService | undefined) {
     applySqliteBaseline(db, ASSISTANT_STORE_NAME, ASSISTANT_STORE_BASELINE);
-    this.relations = new AssistantRelations(db, now, workId => this.#changed(workId));
-    this.requests = new AssistantRequests(db, now);
-    this.usage = new AssistantUsageLedger(db);
-    this.followUps = new AssistantFollowUpRecords(db, workId => this.#changed(workId));
-    this.observed = new AssistantObservedStates(db);
-    this.noticeReceipts = assistantNoticeReceipts(db);
     this.preferences = new AssistantSettingRecords(db);
     const dbLocation = typeof (db as { location?: () => string | null }).location === "function" ? (db as { location: () => string | null }).location() : null;
-    const rawDbHome = dbLocation && dbLocation !== "" && dbLocation !== ":memory:"
+    const dbHome = dbLocation && dbLocation !== "" && dbLocation !== ":memory:"
       ? (path.basename(path.dirname(dbLocation)) === ASSISTANT_STORE_NAME ? path.dirname(path.dirname(dbLocation)) : path.dirname(dbLocation))
       : undefined;
-    const dbHome = rawDbHome ? canonicalHomePath(rawDbHome) : undefined;
     const fallbackPermissions = (): LocalPermissionService => {
-      if (this.#ownedPermissions) return this.#ownedPermissions.service;
+      if (this.ownedPermissions) return this.ownedPermissions.service;
       const memory = memoryPermissionDatabase();
       const service = createPermissionService({
         database: memory.database,
         host: { enabled: () => true, pathFloor: () => undefined, holdsPermission: () => false },
       });
-      this.#ownedPermissions = { service, close: () => memory.close() };
+      this.ownedPermissions = { service, close: () => memory.close() };
       return service;
     };
     this.policies = new AssistantActionPolicies(() =>
@@ -268,103 +272,15 @@ export class AssistantStore {
     );
   }
 
-  onChange(listener: (workId: string) => void): () => void {
-    this.#changes.add(listener);
-    return () => { this.#changes.delete(listener); };
-  }
-
-  #changed(workId: string): void {
-    eachListener("assistant", "work_changes", this.#changes, listener => listener(workId)); // A listener never fails a write.
+  protected emitChange(workId: string, reason: WorkChange = "changed"): void {
+    eachListener("assistant", "work_changes", this.changes, listener => listener(workId, reason)); // A listener never fails a write.
     attentionChanged(null);
-  }
-
-  create(input: { actor_id: string; title: string; scope: PartitionId; scope_title?: string; origin: AssistantSurfaceRef | null; project_ref: LocalHostProjectReference; executor?: AssistantExecutor;
-    report?: StoredWork["report"]; delegated_by?: StoredWork["delegated_by"]; work_item_id?: string; serves?: StoredWork["serves"]; line_event?: true }): StoredWork {
-    const at = this.now().toISOString();
-    if (input.project_ref.project_id !== input.scope) throw assistantErrors.scope("工作分区与项目引用不一致");
-    const work: StoredWork = { work_id: `work-${randomUUID()}`, revision: 1, title: input.title, scope: { kind: "project", project_id: input.scope }, origin: input.origin ? structuredClone(input.origin) : null,
-      ...(input.scope_title ? { scope_title: input.scope_title } : {}),
-      ...(input.report ? { report: structuredClone(input.report) } : {}),
-      executor: input.executor ?? { kind: "assistant" },
-      session_id: null, draft: "", draft_revision: 1, created_at: at, updated_at: at, archived: false, actor_id: input.actor_id,
-      project_ref: structuredClone(input.project_ref),
-      ...(input.delegated_by ? { delegated_by: { ...input.delegated_by } } : {}), ...(input.work_item_id ? { work_item_id: input.work_item_id } : {}), ...(input.serves?.length ? { serves: input.serves.map(one => ({ ...one })) } : {}), ...(input.line_event ? { line_event: true as const } : {}) };
-    this.db.prepare("INSERT INTO assistant_works(work_id,actor_id,revision,updated_at,archived,body) VALUES (?,?,?,?,0,?)")
-      .run(work.work_id, work.actor_id, work.revision, work.updated_at, JSON.stringify(work));
-    this.#changed(work.work_id);
-    return work;
-  }
-
-  /** A pending receipt belongs to the accepted run, even after archiving, executor changes or a later user turn. */
-  pendingReports(actorId: string, projectId: string): Array<{ work: StoredWork; first?: "report" | "ordinary" }> {
-    return this.db.prepare(`SELECT w.body,
-      (SELECT CASE WHEN json_extract(r.body,'$.report_only')=1 THEN 'report' ELSE 'ordinary' END
-        FROM assistant_rounds r WHERE r.work_id=w.work_id ORDER BY position LIMIT 1) AS first
-      FROM assistant_works w WHERE w.actor_id=? AND json_extract(w.body,'$.scope.project_id')=?
-        AND json_type(w.body,'$.report.pending')='array' ORDER BY w.updated_at DESC`).all(actorId, projectId)
-      .map(({ body, first }) => ({ work: readStoredWork(body), ...(first === "report" || first === "ordinary" ? { first } : {}) }));
-  }
-
-  get(actorId: string, workId: string): StoredWork {
-    const row = this.db.prepare("SELECT body FROM assistant_works WHERE work_id=? AND actor_id=?").get(workId, actorId);
-    if (!row) throw assistantErrors.not_found("找不到这项工作，可能已被删除");
-    const work = readStoredWork(row.body);
-    return work.executor ? work : { ...work, executor: { kind: "assistant" } };
-  }
-
-  list(actorId: string, options: { archived?: boolean | "any"; limit?: number; root_taskboard_id?: string } = {}): StoredWork[] {
-    const [low, high] = options.archived === "any" ? [0, 1] : options.archived ? [1, 1] : [0, 0];
-    return this.db.prepare("SELECT body FROM assistant_works WHERE actor_id=? AND archived BETWEEN ? AND ? AND (? IS NULL OR (json_extract(body,'$.taskboard_id')=? AND json_extract(body,'$.delegated_by') IS NULL)) ORDER BY updated_at DESC LIMIT ?")
-      .all(actorId, low, high, options.root_taskboard_id ?? null, options.root_taskboard_id ?? null, options.limit ?? -1).map(row => readStoredWork(row.body))
-      .map(work => work.executor ? work : { ...work, executor: { kind: "assistant" as const } });
-  }
-
-  /** Newest active works first. Tied timestamps have a stable order even if the anchor is archived. */
-  workPage(actorId: string, request: PageRequest): Page<StoredWork> {
-    // §7 C2: the former first-screen size is a page default. Every remaining work has a cursor.
-    const size = pageSize(request.page_size, 50);
-    const cursor = pageCursor(["text", "text"], actorId, ["assistant.works"]);
-    const after = cursor.decode(request.cursor);
-    const seek = after ? " AND (updated_at,work_id) < (?,?)" : "";
-    const rows = this.db.prepare(`SELECT body FROM assistant_works WHERE actor_id=? AND archived=0${seek}
-      ORDER BY updated_at DESC, work_id DESC LIMIT ?`).all(actorId, ...(after ?? []), BigInt(size) + 1n);
-    return finishCursorPage(rows.map(row => readStoredWork(row.body)), size, last => cursor.encode(last.updated_at, last.work_id));
-  }
-
-  /** Optimistic: a caller holding an older revision gets a conflict instead of overwriting a newer change. */
-  update(actorId: string, workId: string, expected: number | null, patch: Partial<Pick<StoredWork, "title" | "renamed" | "title_kept" | "report" | "session_id" | "draft" | "archived" | "executor" | "pending_handover" | "character" | "taskboard_id" | "delegated_by" | "question_drafts" | "reply_target" | "thread_round" | "continuation_hold" | "serves" | "line_event" | "ask_each_step" | "step_gate" | "step_answer">>, touch = true): StoredWork {
-    const current = this.get(actorId, workId);
-    if (expected !== null && current.revision !== expected) throw assistantErrors.conflict("这项工作已在别处更新，请刷新后再改");
-    if (Object.hasOwn(patch, "session_id")) {
-      if (typeof patch.session_id !== "string" || !patch.session_id.trim() || current.session_id !== null && current.session_id !== patch.session_id)
-        throw assistantErrors.conflict("原助理执行会话已经固定，不能改绑或清空");
-      if (current.session_id === patch.session_id && Object.keys(patch).length === 1) return current;
-    }
-    const next: StoredWork = { ...current, ...patch, draft_revision: current.draft_revision + (Object.hasOwn(patch, "draft") ? 1 : 0), revision: current.revision + 1, updated_at: touch ? this.now().toISOString() : current.updated_at };
-    const changed = this.db.prepare("UPDATE assistant_works SET revision=?, updated_at=?, archived=?, body=? WHERE work_id=? AND actor_id=? AND revision=?")
-      .run(next.revision, next.updated_at, next.archived ? 1 : 0, JSON.stringify(next), workId, actorId, current.revision).changes;
-    if (!changed) throw assistantErrors.conflict("这项工作已在别处更新，请刷新后再改");
-    this.#changed(workId);
-    return next;
-  }
-
-  addRound(workId: string, round: StoredRound, order?: "restore-first"): void {
-    // Ordinary positions start at 1. A report recovered after the person spoke still precedes their words.
-    const position = order === "restore-first" ? 0 : Number((this.db.prepare("SELECT COALESCE(MAX(position),0)+1 AS next FROM assistant_rounds WHERE work_id=?").get(workId) as { next: number }).next);
-    this.db.prepare("INSERT INTO assistant_rounds(work_id,run_id,position,body) VALUES (?,?,?,?)").run(workId, round.run_id, position, JSON.stringify(roundWithAttachmentRefs(round)));
-    this.#changed(workId);
-  }
-
-  rounds(workId: string, last?: number): StoredRound[] {
-    const rows = last === undefined ? this.db.prepare("SELECT body FROM assistant_rounds WHERE work_id=? ORDER BY position").all(workId)
-      : this.db.prepare("SELECT body FROM assistant_rounds WHERE work_id=? ORDER BY position DESC LIMIT ?").all(workId, last).reverse();
-    return rows.map(row => JSON.parse(String(row.body)) as StoredRound);
   }
 
   addCard(card: StoredCard): StoredCard {
     this.db.prepare("INSERT INTO assistant_cards(card_id,work_id,revision,status,created_at,body) VALUES (?,?,?,?,?,?)")
       .run(card.card_id, card.work_id, card.revision, card.status, card.created_at, JSON.stringify(card));
-    this.#changed(card.work_id);
+    this.emitChange(card.work_id);
     return card;
   }
 
@@ -374,7 +290,7 @@ export class AssistantStore {
 
   card(workId: string, cardId: string): StoredCard {
     const row = this.db.prepare("SELECT body FROM assistant_cards WHERE work_id=? AND card_id=?").get(workId, cardId);
-    if (!row) throw assistantErrors.not_found("找不到这个建议，可能已被移除");
+    if (!row) throw assistantErrors.not_found("Suggestion no longer available", { key: "workbench.assistant.error.suggestion-gone" });
     return JSON.parse(String(row.body)) as StoredCard;
   }
 
@@ -383,19 +299,20 @@ export class AssistantStore {
     const next: StoredCard = { ...card, ...patch, revision: expected + 1, updated_at: this.now().toISOString() };
     const changed = this.db.prepare("UPDATE assistant_cards SET revision=?, status=?, body=? WHERE card_id=? AND revision=?")
       .run(next.revision, next.status, JSON.stringify(next), card.card_id, expected).changes;
-    if (!changed) throw assistantErrors.conflict("这个建议已在别处处理，已刷新为最新状态");
-    this.#changed(card.work_id);
+    if (!changed) throw assistantErrors.conflict("Suggestion already handled", { key: "workbench.assistant.error.suggestion-handled" });
+    this.emitChange(card.work_id);
     return next;
   }
 
   /** Actions the person switched off for the Assistant, backed by `UnifiedPermissionService`. */
-  disabledActions(actorId: string): Set<string> {
-    return this.policies.read(actorId).disabled;
-  }
+  disabledActions(actorId: string): Set<string> { return this.policies.read(actorId).disabled; }
 
-  setActionEnabled(_actorId: string, key: string, enabled: boolean): Set<string> {
-    return this.policies.setEnabled(key, enabled);
-  }
+  setActionEnabled(_actorId: string, key: string, enabled: boolean): Set<string> { return this.policies.setEnabled(key, enabled); }
+
+  /** Capabilities (action keys) the person wants confirmed each time, backed by `UnifiedPermissionService`. */
+  confirmAlways(actorId: string): Set<string> { return this.policies.read(actorId).confirmation; }
+
+  setConfirmAlways(_actorId: string, key: string, on: boolean): void { this.policies.setConfirmAlways(key, on); }
 
   /** Raise a notice once: the same dedupe key never raises a second (a repeated or retried event stays one notice). */
   raiseNotice(actorId: string, notice: Omit<StoredNotice, "notice_id" | "state" | "created_at">, dedupe: string): StoredNotice | null {
@@ -444,13 +361,27 @@ export class AssistantStore {
   saveUnsettled(actorId: string, change: StoredUnsettled): void {
     this.db.prepare("INSERT INTO assistant_unsettled(change_id,actor_id,work_id,body) VALUES (?,?,?,?) ON CONFLICT(change_id) DO UPDATE SET body=excluded.body")
       .run(change.change_id, actorId, change.work_id, JSON.stringify(change));
-    this.#changed(change.work_id);
+    this.emitChange(change.work_id);
+  }
+
+  undos(actorId: string, workId: string): StoredUndo[] {
+    return this.db.prepare("SELECT body FROM assistant_undos WHERE actor_id=? AND work_id=? ORDER BY rowid").all(actorId, workId).map(row => JSON.parse(String(row.body)) as StoredUndo);
+  }
+
+  saveUndo(actorId: string, undo: UndoWrite): void {
+    if (writeUndo(this.db, actorId, undo)) this.emitChange(undo.work_id, "objects");
+  }
+
+  /** What a round that has started was told: those undone changes and settled changes are not told again. */
+  markTold(actorId: string, told: { undos?: readonly string[]; unsettled?: readonly string[] }): void {
+    for (const id of told.undos ?? []) this.db.prepare("UPDATE assistant_undos SET body=json_set(body,'$.told',json('true')) WHERE actor_id=? AND undo_id=? AND json_extract(body,'$.state')='undone'").run(actorId, id);
+    for (const id of told.unsettled ?? []) this.db.prepare("UPDATE assistant_unsettled SET told=1 WHERE actor_id=? AND change_id=?").run(actorId, id);
   }
 
   /** A plain per-person value the Assistant keeps for itself (e.g. how far it has looked for new material). */
-  setting(actorId: string, key: string): string | null {
-    return this.preferences.get(actorId, key);
-  }
+  setting(actorId: string, key: string): string | null { return this.preferences.get(actorId, key); }
+
+  setSetting(actorId: string, key: string, value: string): void { this.preferences.set(actorId, key, value); }
 
   rememberObjectTitle(actorId: string, partition: PartitionId, object: { kind: string; id: string }, title: string): void {
     const key = objectTitlePrefix(partition, object.id) + object.kind;
@@ -469,37 +400,170 @@ export class AssistantStore {
     return local?.title ?? (rows.length ? String(rows[0]!.value) : null);
   }
 
-  setSetting(actorId: string, key: string, value: string): void {
-    this.preferences.set(actorId, key, value);
+  rules(actorId: string): AssistantRule[] { return JSON.parse(this.setting(actorId, "attention_rules") ?? "[]") as AssistantRule[]; }
+
+  setRules(actorId: string, rules: readonly AssistantRule[]): void { this.setSetting(actorId, "attention_rules", JSON.stringify(rules)); }
+}
+
+export class AssistantStore extends AssistantStoreEntries {
+  #capacity?: DelegationCapacity;
+  /** One pool for this Host, even if a plugin starts before the assistant is opened. */
+  delegationCapacity(person: string) { return this.#capacity ??= new DelegationCapacity(this, person); }
+  /** What each work started from, used, produced and handed to: Context Ledger edges in this same database. */
+  readonly relations: AssistantRelations;
+  readonly requests: AssistantRequests;
+  /** Each finished round's reported usage. */
+  readonly usage: AssistantUsageLedger;
+  /** The person's timed rounds on their works (the follow-ups collaborator's table). */
+  readonly followUps: AssistantFollowUpRecords;
+  /** The state the Host last saw each work in. */
+  readonly observed: AssistantObservedStates;
+  readonly noticeReceipts: ReturnType<typeof assistantNoticeReceipts>;
+  readonly permissionTransitions = new AssistantPermissionTransitions();
+
+  constructor(db: DatabaseSync, now = () => new Date(), permissions?: () => LocalPermissionService | undefined) {
+    super(db, now, permissions);
+    this.relations = new AssistantRelations(db, now, workId => this.emitChange(workId, "objects"));
+    this.requests = new AssistantRequests(db, now);
+    this.usage = new AssistantUsageLedger(db);
+    this.followUps = new AssistantFollowUpRecords(db, workId => this.emitChange(workId));
+    this.observed = new AssistantObservedStates(db);
+    this.noticeReceipts = assistantNoticeReceipts(db);
+  }
+
+  onChange(listener: WorkListener): () => void {
+    this.changes.add(listener);
+    return () => { this.changes.delete(listener); };
+  }
+
+  /** The SDK keeps the child record. Notify this work without writing a shadow copy. */
+  subtasksChanged(workId: string): void { this.emitChange(workId, "subtasks"); }
+
+  /** A change held by the runtime outside a live Run, e.g. a withdrawn queued
+   * input. Use the same invalidation as any other saved change. */
+  workChanged(workId: string): void { this.emitChange(workId); }
+
+  /** Close readers before project deletion begins clearing related resources. */
+  removing(workId: string): void { this.emitChange(workId, "removed"); }
+
+  successor(actorId: string, source: string): StoredWork | undefined {
+    const row = this.db.prepare("SELECT body FROM assistant_works WHERE actor_id=? AND predecessor_id=?").get(actorId, source);
+    return row && readStoredWork(row.body);
+  }
+
+  create(input: { handoff?: StoredWork["handoff"]; character?: AssistantCharacter; ask_each_step?: true; actor_id: string; title: string; scope: PartitionId; scope_title?: string; origin: AssistantSurfaceRef | null; project_ref: LocalHostProjectReference; executor?: AssistantExecutor;
+    report?: StoredWork["report"]; delegated_by?: StoredWork["delegated_by"]; work_item_id?: string; serves?: StoredWork["serves"]; line_event?: true; scheduled_by?: string; arrangement?: StoredWork["arrangement"]; handed_by?: string }): StoredWork {
+    const at = this.now().toISOString();
+    if (input.project_ref.project_id !== input.scope) throw assistantErrors.scope("Work partition does not match project", { key: "common.error.forbidden" });
+    const work: StoredWork = { work_id: `work-${randomUUID()}`, revision: 1, title: input.title, scope: { kind: "project", project_id: input.scope }, origin: input.origin ? structuredClone(input.origin) : null,
+      ...(input.character ? { character: structuredClone(input.character) } : {}),
+      ...(input.ask_each_step ? { ask_each_step: true as const } : {}),
+      ...(input.scope_title ? { scope_title: input.scope_title } : {}),
+      ...(input.report ? { report: structuredClone(input.report) } : {}),
+      executor: input.executor ?? { kind: "assistant" },
+      session_id: input.handoff?.session_id ?? null, ...(input.handoff ? { handoff: input.handoff } : {}), draft: "", draft_revision: 1, created_at: at, updated_at: at, archived: false, actor_id: input.actor_id,
+      project_ref: structuredClone(input.project_ref),
+      ...(input.delegated_by ? { delegated_by: { ...input.delegated_by } } : {}), ...(input.work_item_id ? { work_item_id: input.work_item_id } : {}), ...(input.serves?.length ? { serves: input.serves.map(one => ({ ...one })) } : {}), ...(input.line_event ? { line_event: true as const } : {}),
+      ...(input.arrangement ? { arrangement: { id: input.arrangement.id } } : {}), ...(input.scheduled_by ? { scheduled_by: input.scheduled_by } : {}), ...(input.handed_by ? { handed_by: input.handed_by } : {}) };
+    this.db.prepare("INSERT INTO assistant_works(work_id,actor_id,revision,updated_at,archived,predecessor_id,body) VALUES (?,?,?,?,0,?,?)")
+      .run(work.work_id, work.actor_id, work.revision, work.updated_at, work.handoff?.source ?? null, JSON.stringify(work));
+    this.emitChange(work.work_id);
+    return work;
+  }
+
+  /** A pending receipt belongs to the accepted run, even after archiving, executor changes or a later user turn. */
+  pendingReports(actorId: string, projectId: string): Array<{ work: StoredWork; first?: "report" | "ordinary" }> {
+    return this.db.prepare(`SELECT w.body,
+      (SELECT CASE WHEN json_extract(r.body,'$.report_only')=1 THEN 'report' ELSE 'ordinary' END
+        FROM assistant_rounds r WHERE r.work_id=w.work_id ORDER BY position LIMIT 1) AS first
+      FROM assistant_works w WHERE w.actor_id=? AND json_extract(w.body,'$.scope.project_id')=?
+        AND json_type(w.body,'$.report.pending')='array' ORDER BY w.updated_at DESC`).all(actorId, projectId)
+      .map(({ body, first }) => ({ work: readStoredWork(body), ...(first === "report" || first === "ordinary" ? { first } : {}) }));
+  }
+
+  get(actorId: string, workId: string): StoredWork {
+    const row = this.db.prepare("SELECT body FROM assistant_works WHERE work_id=? AND actor_id=?").get(workId, actorId);
+    if (!row) throw assistantErrors.not_found("Assistant work not found", { key: "workbench.assistant-followup.missing" });
+    const work = readStoredWork(row.body);
+    return work.executor ? work : { ...work, executor: { kind: "assistant" } };
+  }
+
+  list(actorId: string, options: { archived?: boolean | "any"; limit?: number; root_taskboard_id?: string } = {}): StoredWork[] {
+    const [low, high] = options.archived === "any" ? [0, 1] : options.archived ? [1, 1] : [0, 0];
+    return this.db.prepare("SELECT body FROM assistant_works WHERE actor_id=? AND archived BETWEEN ? AND ? AND (? IS NULL OR (json_extract(body,'$.taskboard_id')=? AND json_extract(body,'$.delegated_by') IS NULL)) ORDER BY updated_at DESC LIMIT ?")
+      .all(actorId, low, high, options.root_taskboard_id ?? null, options.root_taskboard_id ?? null, options.limit ?? -1).map(row => readStoredWork(row.body))
+      .map(work => work.executor ? work : { ...work, executor: { kind: "assistant" as const } });
+  }
+
+  pendingDelegations(actorId: string): StoredWork[] {
+    return this.db.prepare(`SELECT body FROM assistant_works WHERE actor_id=? AND archived=0
+      AND json_type(body,'$.pending_delegation')='object' ORDER BY json_extract(body,'$.pending_delegation.accepted_at'), rowid`)
+      .all(actorId).map(row => readStoredWork(row.body));
+  }
+
+  /** Newest works first, within one list. Tied timestamps have a stable order even if the anchor is archived. */
+  workPage(actorId: string, request: PageRequest & { archived?: boolean }): Page<StoredWork> {
+    // §7 C2: the former first-screen size is a page default. Every remaining work has a cursor.
+    const size = pageSize(request.page_size, 50);
+    const cursor = pageCursor(["text", "text"], actorId, [request.archived ? "assistant.works.archived" : "assistant.works"]);
+    const after = cursor.decode(request.cursor);
+    const seek = after ? " AND (updated_at,work_id) < (?,?)" : "";
+    const rows = this.db.prepare(`SELECT body FROM assistant_works WHERE actor_id=? AND archived=?${seek}
+      ORDER BY updated_at DESC, work_id DESC LIMIT ?`).all(actorId, request.archived ? 1 : 0, ...(after ?? []), BigInt(size) + 1n);
+    return finishCursorPage(rows.map(row => readStoredWork(row.body)), size, last => cursor.encode(last.updated_at, last.work_id));
+  }
+
+  /** Optimistic: a caller holding an older revision gets a conflict instead of overwriting a newer change. */
+  update(actorId: string, workId: string, expected: number | null, patch: Partial<Pick<StoredWork, "title" | "terminal_hidden" | "renamed" | "title_kept" | "report" | "session_id" | "draft" | "held_drafts" | "archived" | "executor" | "pending_handover" | "character" | "taskboard_id" | "pending_delegation" | "delegated_by" | "question_drafts" | "reply_target" | "thread_round" | "continuation_hold" | "stopped_reply" | "serves" | "line_event" | "ask_each_step" | "step_gate" | "step_answer" | "handoff_preview">>, touch = true): StoredWork {
+    const current = this.get(actorId, workId);
+    if (expected !== null && current.revision !== expected) throw assistantErrors.conflict("Work revision changed", { key: "workbench.assistant.error.refresh-work" });
+    if (Object.hasOwn(patch, "session_id")) {
+      if (typeof patch.session_id !== "string" || !patch.session_id.trim() || current.session_id !== null && current.session_id !== patch.session_id)
+        throw assistantErrors.conflict("Cannot replace a bound session", { key: "common.error.conflict" });
+      if (current.session_id === patch.session_id && Object.keys(patch).length === 1) return current;
+    }
+    const next: StoredWork = { ...current, ...patch, draft_revision: current.draft_revision + (Object.hasOwn(patch, "draft") ? 1 : 0), revision: current.revision + 1, updated_at: touch ? this.now().toISOString() : current.updated_at };
+    const changed = this.db.prepare("UPDATE assistant_works SET revision=?, updated_at=?, archived=?, body=? WHERE work_id=? AND actor_id=? AND revision=?")
+      .run(next.revision, next.updated_at, next.archived ? 1 : 0, JSON.stringify(next), workId, actorId, current.revision).changes;
+    if (!changed) throw assistantErrors.conflict("Work revision changed", { key: "workbench.assistant.error.refresh-work" });
+    const keys = Object.keys(patch);
+    this.emitChange(workId, keys.length > 0 && keys.every(key => key === "draft" || key === "held_drafts" || key === "question_drafts") ? "draft" : "changed");
+    return next;
+  }
+
+  addRound(workId: string, round: StoredRound, order?: "restore-first"): void {
+    // Ordinary positions start at 1. A report recovered after the person spoke still precedes their words.
+    const position = order === "restore-first" ? 0 : Number((this.db.prepare("SELECT COALESCE(MAX(position),0)+1 AS next FROM assistant_rounds WHERE work_id=?").get(workId) as { next: number }).next);
+    const joined = this.joining.get(round.run_id); this.joining.delete(round.run_id);
+    this.db.prepare("INSERT INTO assistant_rounds(work_id,run_id,position,body) VALUES (?,?,?,?)").run(workId, round.run_id, position, JSON.stringify(roundWithAttachmentRefs(joined ? { ...round, materials: [...round.materials, ...joined] } : round)));
+    this.emitChange(workId, "round");
+  }
+
+  private readonly joining = new Map<string, AssistantMaterial[]>();
+  /** One more material a running round was given with the person's words: shown and read again like those it started with. */
+  joinRound(workId: string, runId: string, material: AssistantMaterial): void {
+    const round = this.round(workId, runId);
+    // The run is accepted a moment before its round is recorded: the round takes the material along then.
+    if (!round) { this.joining.set(runId, [...this.joining.get(runId) ?? [], material]); return; }
+    this.db.prepare("UPDATE assistant_rounds SET body=? WHERE work_id=? AND run_id=?").run(JSON.stringify({ ...round, materials: [...round.materials, material] }), workId, runId);
+    this.emitChange(workId, "round");
+  }
+
+  round(workId: string, runId: string): StoredRound | undefined {
+    const row = this.db.prepare("SELECT body FROM assistant_rounds WHERE work_id=? AND run_id=?").get(workId, runId);
+    return row && JSON.parse(String(row.body)) as StoredRound;
+  }
+
+  rounds(workId: string, last?: number): StoredRound[] {
+    const rows = last === undefined ? this.db.prepare("SELECT body FROM assistant_rounds WHERE work_id=? ORDER BY position").all(workId)
+      : this.db.prepare("SELECT body FROM assistant_rounds WHERE work_id=? ORDER BY position DESC LIMIT ?").all(workId, last).reverse();
+    return rows.map(row => JSON.parse(String(row.body)) as StoredRound);
   }
 
   /** A saved work or delegated part may have jobs on its graph when the Host starts. */
   hasWorkGraph(actorId: string): boolean {
     return Boolean(this.db.prepare(`SELECT 1 FROM assistant_works WHERE actor_id=?
       AND COALESCE(json_extract(body,'$.delegated_by.taskboard_id'),json_extract(body,'$.taskboard_id')) IS NOT NULL LIMIT 1`).get(actorId));
-  }
-
-  undos(actorId: string, workId: string): StoredUndo[] {
-    return this.db.prepare("SELECT body FROM assistant_undos WHERE actor_id=? AND work_id=? ORDER BY rowid").all(actorId, workId).map(row => JSON.parse(String(row.body)) as StoredUndo);
-  }
-
-  saveUndo(actorId: string, undo: UndoWrite): void {
-    if (writeUndo(this.db, actorId, undo)) this.#changed(undo.work_id);
-  }
-
-  /** Capabilities (action keys) the person wants confirmed each time, backed by `UnifiedPermissionService`. */
-  confirmAlways(actorId: string): Set<string> {
-    return this.policies.read(actorId).confirmation;
-  }
-
-  setConfirmAlways(_actorId: string, key: string, on: boolean): void {
-    this.policies.setConfirmAlways(key, on);
-  }
-
-  /** What a round that has started was told: those undone changes and settled changes are not told again. */
-  markTold(actorId: string, told: { undos?: readonly string[]; unsettled?: readonly string[] }): void {
-    for (const id of told.undos ?? []) this.db.prepare("UPDATE assistant_undos SET body=json_set(body,'$.told',json('true')) WHERE actor_id=? AND undo_id=? AND json_extract(body,'$.state')='undone'").run(actorId, id);
-    for (const id of told.unsettled ?? []) this.db.prepare("UPDATE assistant_unsettled SET told=1 WHERE actor_id=? AND change_id=?").run(actorId, id);
   }
 
   /** A work whose first round could not start is dropped with what was kept for it; one that has a round is never dropped. */
@@ -511,21 +575,13 @@ export class AssistantStore {
       if (table === "works") gone = Number(changes);
     }
     // The pages listing works hear it as they heard its creation (they no longer poll the list).
-    if (gone) attentionChanged(null);
+    if (gone) this.removing(workId);
   }
 
   /** Every round of this person's works started since then, newest first, with the work it belongs to. */
   roundsSince(actorId: string, since: string): Array<{ work_id: string; round: StoredRound }> {
     return this.db.prepare("SELECT r.work_id, r.body FROM assistant_rounds r JOIN assistant_works w ON w.work_id=r.work_id WHERE w.actor_id=? AND json_extract(r.body,'$.started_at')>=? ORDER BY r.rowid DESC").all(actorId, since)
       .map(row => ({ work_id: String(row.work_id), round: JSON.parse(String(row.body)) as StoredRound }));
-  }
-
-  rules(actorId: string): AssistantRule[] {
-    return JSON.parse(this.setting(actorId, "attention_rules") ?? "[]") as AssistantRule[];
-  }
-
-  setRules(actorId: string, rules: readonly AssistantRule[]): void {
-    this.setSetting(actorId, "attention_rules", JSON.stringify(rules));
   }
 
   /** The works a work delegated (each a step on its graph), oldest first; those put away only when asked for ("any"): they still count toward its usage and belong to its stop operation. */
@@ -549,12 +605,13 @@ export class AssistantStore {
   }
 
   close(): void {
-    if (this.#closed) return;
-    this.#closed = true;
-    this.#changes.clear();
+    if (this.closed) return;
+    this.closed = true;
+    this.#capacity?.close();
+    this.changes.clear();
     this.policies.close();
-    this.#ownedPermissions?.close();
-    this.#ownedPermissions = undefined;
+    this.ownedPermissions?.close();
+    this.ownedPermissions = undefined;
     this.db.close();
   }
 }
@@ -566,12 +623,11 @@ export interface SharedAssistantStore {
 
 /** The serving Host and its entry points share one Assistant store and its change notifications. */
 export function assistantStoreFor(home: string): SharedAssistantStore {
-  const canonicalHome = canonicalHomePath(home);
   let store: AssistantStore | undefined;
   let closed = false;
   const open = (() => {
     if (closed) throw new Error("Assistant store is closed");
-    return store ??= (registerHomeTables(CONTEXT_LEDGER_HOME_TABLES), new AssistantStore(openHomeBlockDatabase(canonicalHome, ASSISTANT_HOME_TABLES), undefined, () => activePermissionService(canonicalHome) ?? homePermissionServiceFor(canonicalHome)));
+    return store ??= (registerHomeTables(CONTEXT_LEDGER_HOME_TABLES), new AssistantStore(openHomeBlockDatabase(home, ASSISTANT_HOME_TABLES), undefined, () => activePermissionService(home) ?? homePermissionServiceFor(home)));
   }) as SharedAssistantStore;
   open.close = () => {
     closed = true;
@@ -587,4 +643,34 @@ export function assistantWorkForSession(db: DatabaseSync, actorId: string, sessi
   const store = new AssistantStore(db);
   const rows = db.prepare("SELECT work_id FROM assistant_works WHERE actor_id=? AND json_extract(body,'$.session_id')=? LIMIT 2").all(actorId, sessionId);
   return rows.length === 1 ? store.get(actorId, String(rows[0]!.work_id)) : undefined;
+}
+
+/**
+ * Half-written answers, kept with the work they belong to (not a table of their own: the work's record already travels
+ * with it, and a question's draft ends with its work). Every one is kept (decision 91); an answered question's goes.
+ */
+export class AssistantQuestionDrafts {
+  constructor(private readonly ports: { store: AssistantStore; actorId: string }) {}
+
+  read(workId: string): Record<string, InteractionValues> {
+    return (this.ports.store.get(this.ports.actorId, workId).question_drafts ?? {}) as Record<string, InteractionValues>;
+  }
+
+  save(workId: string, pendingId: string, values: unknown): void {
+    if (!/^[\w:.-]{1,200}$/.test(pendingId) || !values || typeof values !== "object" || Array.isArray(values)) {
+      throw assistantErrors.invalid("Invalid question draft.", { key: "workbench.subtask-conversation.draft-unsaved" });
+    }
+    const work = this.ports.store.get(this.ports.actorId, workId);
+    const kept = Object.entries(work.question_drafts ?? {}).filter(([id]) => id !== pendingId);
+    this.ports.store.update(this.ports.actorId, workId, work.revision,
+      { question_drafts: Object.fromEntries([...kept, [pendingId, values as InteractionValues]]) }, false);
+  }
+
+  drop(workId: string, pendingId: string, expected?: InteractionValues): void {
+    const drafts = this.read(workId);
+    if (!(pendingId in drafts)) return;
+    if (expected !== undefined && !isDeepStrictEqual(drafts[pendingId], expected)) return;
+    const { [pendingId]: _answered, ...rest } = drafts;
+    this.ports.store.update(this.ports.actorId, workId, null, { question_drafts: rest }, false);
+  }
 }

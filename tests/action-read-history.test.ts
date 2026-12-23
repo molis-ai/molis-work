@@ -1,7 +1,7 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BUILTIN_PLUGIN_IDS, DEMO_PROJECT_ID, recordProjectEnabledConsentAtHome, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
@@ -50,11 +50,12 @@ test("Coding state propagates workspace permission and availability failures", a
   const home = mkdtempSync(join(tmpdir(), "action-read-workspace-refusal-"));
   t.after(() => rmSync(home, { recursive: true, force: true }));
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
+  mkdirSync(join(home, "projects", DEMO_PROJECT_ID), { recursive: true });
   const copy = join(home, "project.sqlite"); seedDemoBoard(copy);
   // The catalog below lists every shipped plugin as written there, not as the person turned it on: their agreement to what runs programs
   // (Git's and Coding's vcs:run; batch 113 #2627) is recorded as their enable records it, or Git and Coding do not start.
   await recordProjectEnabledConsentAtHome(home, DEMO_PROJECT_ID, [...BUILTIN_PLUGIN_IDS]);
-  let failure = new ActionError("actions.forbidden", "workspace-refusal-fixture");
+  let failure = new ActionError("actions.forbidden", "workspace-refusal-fixture", { text_key: "" });
   let reads = 0;
   // The project's folders are read from the Home catalog (`projects.directories.get@1`, project-workspace-actions.ts), as the production
   // Host is wired: here the catalog's read of them fails. The catalog lists the project with every plugin the app ships: a partition it
@@ -77,7 +78,7 @@ test("Coding state propagates workspace permission and availability failures", a
     assert.ok(state);
     const caller = { ...base, permissions: state.action.permissions };
     for (const code of ["actions.forbidden", "actions.connection_unavailable"]) {
-      failure = new ActionError(code, "workspace-refusal-fixture");
+      failure = new ActionError(code, "workspace-refusal-fixture", { text_key: "" });
       await assert.rejects(host.actionClient(ref).invoke(caller, state, {}), { code, message: "workspace-refusal-fixture" });
     }
     assert.ok(reads >= 2, "the project's folders must actually be read");
@@ -89,6 +90,6 @@ test("Coding state propagates workspace permission and availability failures", a
     const state = (await bare.inspectActions(base, ref)).find(view => view.capability_id === "coding.state");
     assert.ok(state);
     await assert.rejects(bare.actionClient(ref).invoke({ ...base, permissions: state.action.permissions }, state, {}),
-      { code: "actions.service_unavailable", message: "项目目录服务尚未装配" });
+      { code: "actions.service_unavailable", text_key: "common.error.unavailable" });
   } finally { await bare.close(); }
 });

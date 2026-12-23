@@ -1,0 +1,486 @@
+import { markDispatchRefusal } from "../inference.js";
+import type { SelectPrompt, Sent } from "../model-dispatch.js";
+import type { ModelRequestObserved, ExactRef, ResolveCheck, Runtime } from "@prologue/sdk";
+import { ROUND_TEXT_READER } from "@molis-ai/molis-work-contracts/text-range";
+import { type OwnedPrompt, MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { TOOL_PROMPTS, WAIT_FILE, WAIT_QUERY, ACTION_EFFECTS, FIXED_SUGGEST, GATEWAY_GUIDES, GATEWAY_TOOLS, SUGGEST_TOOL_PREFIX } from "../gateway-prompts.js";
+import { STEP_PROGRESS_TOOL, worksInFolder } from "../tool-catalog.js";
+import { SYMBOL_TOOL_PREFIX } from "./prologue-symbol-tools.js";
+import { SUBMIT_RESULT_TOOL } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import { ACTION_QUERY_CHECKER, FILE_PRESENT_CHECKER } from "./prologue-checkers.js";
+import { READ_ROLE_PROMPT, rolePromptDelivery } from "./prologue-model-switch.js";
+import { BOARD_FOCUS, BOARD_FOCUS_FOLLOWED, BOARD_FOCUS_READ, BOARD_IDS, CHECKPOINT, CONFIRMED_PLAN, GOAL_OPEN, PLAN_OPEN, PLAN_SNAPSHOT, SESSION_HANDOFF, hostNote, ROLE_POINTER, DESKTOP_GUIDANCE, SURFACE_GUIDANCE, SURFACE_UNAVAILABLE, TASKBOARD_PROMPT } from "../run-prompts.js";
+import { boardFocus, boardFocusText, hasFollowed } from "./prologue-plan-progress.js";
+import { conversationBoardPort, goalOf } from "./prologue-board-view.js";
+import { fillPrompt, instructionBudgetText, type InstructionPart } from "@molis-ai/molis-work-service-prompts";
+import { addMaterialBytes } from "./prologue-frozen.js";
+import { randomUUID } from "node:crypto";
+import { compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
+import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
+import { agentTextMaterialContent } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentErrors } from "../errors.js";
+import { SUGGEST_HOST_TOOL } from "./prologue-action-tools.js";
+import { afterWriteResolver, createPrologueWriteCheckers } from "./prologue-write-checks.js";
+import { mcpConnectionId } from "./prologue-mcp-dispatch.js";
+import { roundGateway } from "./prologue-round-gateway.js";
+import { placeOf, type PlanPlace } from "./prologue-confirmed-plan.js";
+import { emptySurfaceAttachment, type SurfaceAttachment } from "./prologue-surfaces.js";
+import type { PrologueStartInput } from "./prologue.js";
+import { prologueToolName, stageInstructions, stageTextResource, type DispatchGuards, type RoundState } from "./prologue-node-kit.js";
+import { latestPlan, type SessionIndex } from "./prologue-session-index.js";
+import type { RunDeps, Session, ChildRole } from "./prologue-node-port.js";
+
+/** Fixed tools have an immutable name. Discovered capabilities share a tool and instead have
+ * an exact branch declaration. Both tables are local to the offering SDK session. */
+export type ActionLabels = ReadonlyMap<string, OwnedPrompt>;
+
+const capabilities = new Set<string>([GATEWAY_TOOLS.read, GATEWAY_TOOLS.change, GATEWAY_TOOLS.direct, GATEWAY_TOOLS.suggest]);
+
+type Guide = Readonly<Record<string, OwnedPrompt>> & { readonly description: OwnedPrompt };
+
+const guides = new Map<string, Guide>([
+  ...Object.entries(GATEWAY_GUIDES),
+  [STEP_PROGRESS_TOOL, { description: TOOL_PROMPTS.progress, step_id: TOOL_PROMPTS.progressStep, basis: TOOL_PROMPTS.progressBasis }],
+  [SUBMIT_RESULT_TOOL, { description: TOOL_PROMPTS.submitResult }],
+  [ROUND_TEXT_READER, { description: TOOL_PROMPTS.readText }],
+  [READ_ROLE_PROMPT, { description: TOOL_PROMPTS.readRole }],
+]);
+
+// The SDK owns board-wait itself. The Host contributes only these two parameter schemas.
+const checks = new Map<string, Guide>([
+  [ACTION_QUERY_CHECKER.id, WAIT_QUERY],
+  [FILE_PRESENT_CHECKER.id, WAIT_FILE],
+]);
+
+// Provider-facing function names cannot contain the symbol tools' dot. The SDK preserves the
+// scoped suffix and maps it back on invocation. Never count a roster entry without the suffix text.
+const symbolWirePrefix = SYMBOL_TOOL_PREFIX.replaceAll(".", "_");
+
+const guideFor = (name: string) => name.startsWith(SUGGEST_TOOL_PREFIX) ? FIXED_SUGGEST : guides.get(name);
+
+/** This is the authorized roster before the SDK decides which schemas to defer. */
+export function prepareToolClauses(names: readonly string[], select: SelectPrompt | undefined, fixed?: ActionLabels) {
+  if (!select) return;
+  try {
+    if (names.some(name => capabilities.has(name))) {
+      for (const part of Object.values(ACTION_EFFECTS)) select(part, undefined, "tool");
+    }
+    for (const name of names) {
+      if (name === "board-wait") {
+        for (const check of checks.values()) for (const part of Object.values(check)) select(part, undefined, "tool");
+      }
+      if (name.startsWith(SYMBOL_TOOL_PREFIX)) select(TOOL_PROMPTS.symbolPage, undefined, "tool");
+      const effect = fixed?.get(name);
+      if (effect) select(effect, undefined, "tool");
+      const guide = guideFor(name);
+      if (guide) for (const part of Object.values(guide)) select(part, undefined, "tool");
+    }
+  } catch (error) {
+    // A failure of this Host registration check precedes SDK acceptance of this run.
+    throw error instanceof Error ? markDispatchRefusal(error) : error;
+  }
+}
+
+type Schema = { title?: string; description?: string; properties?: Record<string, Schema>; anyOf?: Schema[]; items?: Schema };
+
+type Declaration = { name?: string; description?: string; input_schema?: Schema; parameters?: Schema };
+
+/** Only SDK tool declarations. A mention in a user message, a material or a tool result is not a grant or a use. */
+function toolClauses(request: ModelRequestObserved, effects?: ActionLabels): OwnedPrompt[] {
+  if (request.protocol !== "anthropic-compatible" && request.protocol !== "openai-compatible") return [];
+  const envelope = JSON.parse(new TextDecoder().decode(request.body)) as { tools?: (Declaration & { function?: Declaration })[] };
+  const clauses: OwnedPrompt[] = [];
+  for (const entry of envelope.tools ?? []) {
+    const { name, description, input_schema, parameters } = entry.function ?? entry;
+    if (!name || !description) continue;
+    if (name === "find-tools") {
+      // The SDK exposes deferred names only in its bounded roster. Check exact protocol keys for
+      // attribution, never infer intent or permission from the descriptions or from message text.
+      for (const row of description.split("\n")) {
+        const end = row.indexOf(": ");
+        if (!row.startsWith("- ") || end <= 2) continue;
+        const key = row.slice(2, end);
+        const part = guideFor(key)?.description ?? effects?.get(key);
+        if (part) clauses.push(part);
+      }
+      continue;
+    }
+    if (name.startsWith(symbolWirePrefix) && description.endsWith(TOOL_PROMPTS.symbolPage.body)) clauses.push(TOOL_PROMPTS.symbolPage);
+    if (name === "board-wait") {
+      const params = (input_schema ?? parameters)?.properties?.on?.items?.properties?.params;
+      for (const branch of params?.anyOf ?? []) {
+        const check = branch.title && checks.get(branch.title);
+        if (!check) continue;
+        for (const [key, part] of Object.entries(check)) {
+          const field = key === "description" ? branch : branch.properties?.[key] ?? branch.properties?.status?.properties?.[key];
+          // The SDK prefixes the root description with this checker's protocol key.
+          const text = field?.description;
+          if (key === "description" ? text?.endsWith(part.body) : text === part.body) clauses.push(part);
+        }
+      }
+    }
+    const effect = effects?.get(name);
+    if (effect) clauses.push(effect);
+    if (effects?.size && capabilities.has(name)) {
+      const branches = (input_schema ?? parameters)?.properties?.input?.anyOf;
+      for (const branch of branches ?? []) {
+        const label = branch.description && effects.get(branch.description);
+        if (label) clauses.push(label);
+      }
+    }
+    const guide = guideFor(name);
+    if (guide && description === guide.description.body) clauses.push(...Object.values(guide));
+  }
+  return clauses;
+}
+
+/** What a round is put together from before it starts: its checks, its materials and board, its side panel, and its Character with its tools. */
+
+/** The action pack and round-local tools register their own implementations; a tool that works in a folder only in a round given one. */
+export const hostSystemTools = (input: PrologueStartInput) => input.character.tools.filter(tool => tool !== SUGGEST_HOST_TOOL && tool !== STEP_PROGRESS_TOOL && tool !== SUBMIT_RESULT_TOOL
+  && (input.root_path !== undefined || !worksInFolder(tool)));
+
+export const systemTools = (input: PrologueStartInput, overrides?: ReadonlyMap<string, string>, excluded?: ReadonlySet<string>) =>
+  hostSystemTools(input)
+    // A round whose pack does not hold an extension-provided tool must not show a name the pack cannot resolve.
+    .filter(tool => !excluded?.has(tool) || overrides?.has(tool) === true)
+    .map(tool => overrides?.get(tool) ?? prologueToolName(tool));
+
+/**
+ * A round's after-write check (specs/prologue-adoption §6.0p.3): given to the SDK as `resolveCheck` when the round works in a
+ * directory whose workspace has the person's checkers now. The checkers belong to the workspace, so every round writing there
+ * is checked; without checkers nothing is asked.
+ */
+export async function roundChecks(deps: RunDeps, input: PrologueStartInput, index: SessionIndex): Promise<ResolveCheck | undefined> {
+  const workspaceAt = deps.options.checks?.workspaceAt, projectId = index.owner.project_id, store = createPrologueWriteCheckers(deps.runtime);
+  const workspace = !input.root_path || !workspaceAt ? undefined : await workspaceAt(projectId, input.root_path);
+  if (!workspace || !(await store.read(projectId, workspace)).checkers.length) return undefined;
+  return afterWriteResolver({ projectId, rootPath: input.root_path!, workspaceAt: workspaceAt!, store, ...(input.beforeDispatch ? { beforeDispatch: async () => { const fence = await input.beforeDispatch!(); requireSynchronous(fence?.(), "Final dispatch check must be synchronous"); } } : {}),
+    selectPrompt: runId => runId ? deps.state.activeRuns.get(runId)?.selectPrompt : input.selectPrompt,
+    // A round stopped while the index was being read keeps nothing either: the check is in the change itself, just before the write.
+    note: (about, note, signal) => deps.index.update(about.session?.id ?? input.session_id, saved => {
+      signal?.throwIfAborted();
+      // A dispatched child inherits the parent's resolver, so its check is answered here too: record it against the
+      // child's own attempt (named by the Run the SDK sends), never the parent's. A run without an id falls back to the
+      // latest attempt of its session.
+      const held = about.run === undefined ? saved.attempts.at(-1) : saved.attempts.find(item => item.run_id === about.run!.id) ?? saved.attempts.at(-1);
+      if (held) (held.write_checks ??= {})[about.operationKey] = note;
+    }) });
+}
+
+/**
+ * What the round is given to read beside its task: the person's text materials, where its plan stands, where its boards
+ * are, and in a main round the messages left for it.
+ */
+export async function roundMaterials(deps: RunDeps, input: PrologueStartInput, index: SessionIndex, session: Session, onBoard: boolean, plan: PrologueStartInput["provenance"]["frozen"]["execution_plan"]) {
+  const { runtime, stepBoards, conversationBoards, messages } = deps;
+  const continued = input.provenance.frozen.continues_plan_of;
+  // A confirmed plan's steps become cells on the conversation's board; a continued plan keeps its cells — with every
+  // step a person inserted, skipped or reordered — rather than starting over.
+  let stepBoard: PlanPlace | undefined;
+  if (plan && continued) stepBoard = await stepBoards.resume({ session_id: input.session_id, run_id: continued });
+  else if (plan) stepBoard = await stepBoards.admit(plan, session.ref, latestPlan(index) + 1);
+  // A round without a plan of its own still starts knowing where the conversation's unfinished plan stands.
+  const earlierAttempt = plan ? undefined : [...index.attempts].reverse().find(attempt => attempt.plan_revision !== undefined && attempt.frozen.execution_plan);
+  const earlier = earlierAttempt ? placeOf(earlierAttempt, await conversationBoards.open(session.ref.id)) : undefined;
+  // The plan as it stands travels with this round's task, where it reads as newer than the conversation before it.
+  const digest = stepBoard ? await stepBoards.digest(stepBoard, session.ref.id) : earlier ? await stepBoards.standing(earlier, session.ref.id) : "";
+  const blocks = (input.text_materials ?? []).map(item => ({ text: agentTextMaterialContent(item, deps.options.budgets?.untrustedChars), label: "agent-material" }));
+  if (digest) {
+    input.selectPrompt?.(PLAN_SNAPSHOT);
+    input.selectPrompt?.(MATERIALS_NOTICE);
+    if (!stepBoard) input.selectPrompt?.(PLAN_OPEN);
+    blocks.push({ text: digest, label: "agent-board-digest" });
+  }
+  // The board as the round starts on it goes right after where the plan stands, once the round knows where it stands (`roundFocus`).
+  const boardAt = blocks.length;
+  // Where this conversation's board and its project's board are: the project board has a cell for every conversation with
+  // unfinished work, and that cell's id is the conversation's board, which a round names to hand work to it.
+  if (onBoard && !index.parent_run) {
+    const ids = await conversationBoards.ids(session.ref.id);
+    input.selectPrompt?.(BOARD_IDS);
+    blocks.push({ text: fillPrompt(BOARD_IDS.body, { conversation: ids.conversation, project: ids.project }), label: "agent-boards" });
+  }
+  const goal = onBoard && !index.parent_run ? goalOf(await session.objective()) : undefined;
+  if (goal?.state === "open") {
+    input.selectPrompt?.(GOAL_OPEN);
+    input.selectPrompt?.(MATERIALS_NOTICE);
+    blocks.push({ text: hostNote(GOAL_OPEN, { source: "goal", goal: goal.description }), label: "agent-goal" });
+  }
+  const project = index.owner.project_id;
+  const projectDirectory = !index.parent_run ? input.root_path : undefined;
+  if (projectDirectory) {
+    // Messages other sessions left for this one while it was not running.
+    const inbox = await messages.inbox(session.ref.id, project).catch(() => "");
+    if (inbox) {
+      input.selectPrompt?.(SESSION_HANDOFF);
+      input.selectPrompt?.(MATERIALS_NOTICE);
+      blocks.push({ text: inbox, label: "agent-session-inbox" });
+    }
+  }
+  const rewinds = input.root_path !== undefined ? await deps.checkpoints?.context(input.session_id) : undefined;
+  if (rewinds) {
+    input.selectPrompt?.(CHECKPOINT);
+    input.selectPrompt?.(MATERIALS_NOTICE);
+    blocks.push({ text: rewinds, label: "agent-rewinds" });
+  }
+  // The board and inbox can add text after the submitted materials passed the first check.
+  const textResources = await stageMaterials(runtime, blocks);
+  return { textResources, boardAt, stepBoard, projectDirectory, rewinds: Boolean(rewinds) };
+}
+
+/**
+ * The round's own texts, staged in order as resources its run mounts: they reach the model as its opening materials, never in the
+ * system part. Texts over the byte limits, or a runtime with no room left, refuse the round before it starts, and what was
+ * already staged is taken back.
+ */
+export async function stageMaterials(runtime: Runtime, blocks: ReadonlyArray<{ readonly text: string; readonly label: string }>) {
+  const textResources: Array<{ ref: ExactRef<"resource">; as: "original" }> = [];
+  try {
+    let bytes = 0;
+    for (const block of blocks) bytes = addMaterialBytes(bytes, block.text);
+    for (const { text, label } of blocks) textResources.push({ ref: await stageTextResource(runtime, text, label), as: "original" });
+  } catch (error) {
+    await Promise.allSettled(textResources.map(item => runtime.resources.revoke(item.ref)));
+    const code = (error as { code?: string })?.code;
+    if (code === "RESOURCE_CAPACITY_FULL") throw markDispatchRefusal(agentErrors.material_capacity_full("Active materials exhausted runtime capacity", { key: "common.error.runtime-room-full" }));
+    if (error instanceof Error && (code === "agent.material_too_large" || code === "agent.material_batch_too_large")) throw markDispatchRefusal(error);
+    throw error;
+  }
+  return textResources;
+}
+
+/**
+ * Where a round that works on the board stands (the user's 12-01 plan): on its conversation's board — under a
+ * continuation's request key when one of its cells may go on now, so the round takes it up; a round of a work's own
+ * session stands on the work's root step. A subtask session and a round that does not work on the board stand nowhere.
+ */
+export async function roundBinding(deps: RunDeps, index: SessionIndex, session: Session, onBoard: boolean, wait?: string) {
+  if (index.parent_run || !onBoard) return undefined;
+  return deps.workGraphs.binding(session.ref.id, index.owner.actor_id ?? "user", wait);
+}
+
+/**
+ * The conversation's board as this round starts on it (62-4B-1f), read once and frozen for the round: a change during the round
+ * reaches the model as a message or a tool result, never as a new snapshot. The task the round stands on is marked when it is on
+ * this board, and the note points to board-read only when the round's own tools hold it (a main round may not); an empty board
+ * gives nothing.
+ */
+export async function roundFocus(deps: RunDeps, input: PrologueStartInput, session: Session, binding: { readonly board: string; readonly node?: string },
+  tools: readonly string[]): Promise<string | undefined> {
+  const own = await deps.conversationBoards.open(session.ref.id);
+  const view = await conversationBoardPort(deps.runtime, deps.conversationBoards, deps.index, deps.state).read(session.ref.id);
+  const focus = boardFocus(view, binding.board === own.id ? binding.node : undefined);
+  if (!focus) return undefined;
+  // The very name the note gives: a round holding the tool under another name is not pointed to it.
+  const boardRead = tools.includes("board-read");
+  input.selectPrompt?.(BOARD_FOCUS);
+  if (hasFollowed(focus)) input.selectPrompt?.(BOARD_FOCUS_FOLLOWED);
+  if (boardRead) input.selectPrompt?.(BOARD_FOCUS_READ);
+  input.selectPrompt?.(MATERIALS_NOTICE);
+  return boardFocusText(focus, boardRead);
+}
+
+/**
+ * The project's side panel browser, for this session only: its tools join the round and the round is told how to use
+ * them. Only a round the Host's trusted caller gave the panel gets it (`side_panel`); a round that may not operate only looks;
+ * a page another live round holds is not shared, and the round is told why.
+ */
+export async function roundSurface(deps: RunDeps, input: PrologueStartInput, index: SessionIndex, session: Session, control: NonNullable<ReturnType<DispatchGuards["getStore"]>>): Promise<SurfaceAttachment> {
+  const surfaceHost = deps.surfaces();
+  if (!surfaceHost || !input.side_panel) return emptySurfaceAttachment();
+  return surfaceHost.attach(session, index.owner.project_id, input.session_id, { readOnly: input.provenance.frozen.execution !== "operate",
+    control, goal: input.task, projectId: index.owner.project_id, selectPrompt: input.selectPrompt })
+    .catch((error: unknown) => {
+      requireSynchronous(control.assertCurrent());
+      if (error instanceof AggregateError) throw error;
+      return emptySurfaceAttachment(SURFACE_UNAVAILABLE);
+    });
+}
+
+/**
+ * The round's Character: its instructions (role, methods, guidance), its tools, and the memories chosen for it; and the round's
+ * own words for the tail of the dynamic system part (decision 92 ⑤): where the plan stands, why the browser is not this round's,
+ * what was rolled back, then the start's own tail with the reply language last. Nothing that changes from round to round goes
+ * into the instructions, so the cached prefix stays byte for byte the same.
+ */
+export async function roundCharacter(deps: RunDeps, input: PrologueStartInput, index: SessionIndex, parts: {
+  readonly hasTextReader: boolean; readonly rewinds: boolean; readonly methods: readonly InstructionPart[]; readonly childInstructions: string; readonly childNeedsReader: boolean; readonly childRoles: Map<string, ChildRole>;
+  readonly surface: Awaited<ReturnType<typeof roundSurface>>; readonly stepBoard: Awaited<ReturnType<typeof roundMaterials>>["stepBoard"]; readonly onBoard: boolean;
+  readonly actionTools: ReturnType<typeof roundGateway>["actionTools"];
+  readonly toolOverrides?: ReadonlyMap<string, string>;
+  readonly excludedHostTools?: ReadonlySet<string>;
+}, deferPrompts = false) {
+  const { runtime, stepBoards, mcpLibrary } = deps;
+  const { surface, stepBoard, onBoard, childRoles } = parts;
+  if (onBoard) input.selectPrompt?.(TASKBOARD_PROMPT);
+  const surfaces = surface.surfaces.map(kind => kind === "browser" ? SURFACE_GUIDANCE : DESKTOP_GUIDANCE);
+  for (const part of [...surfaces, ...surface.notices]) input.selectPrompt?.(part);
+  // Child role IDs are content-addressed (deterministic across rounds/restarts), so childInstructions stays in the cached static prefix.
+  const additional: InstructionPart[] = [...(onBoard ? [TASKBOARD_PROMPT] : []), ...(parts.childInstructions ? [{ body: parts.childInstructions }] : []), ...parts.methods, ...surfaces];
+  if (stepBoard) input.selectPrompt?.(CONFIRMED_PLAN);
+  const dynamic = [...(stepBoard ? [stepBoards.instructions(stepBoard)] : []), ...surface.notices.map(notice => notice.body),
+    (parts.rewinds ? CHECKPOINT.body : "")].filter(Boolean);
+  const roundTail = input.round_tail ?? [];
+  const tail = [...dynamic, ...roundTail.map(part => part.body)];
+  const delivery = rolePromptDelivery([...input.character.instructions, ...additional],
+    input.provenance.frozen.model_context?.window_tokens, [
+      input.task, ...(input.text_materials ?? []).map(item => agentTextMaterialContent(item, deps.options.budgets?.untrustedChars)),
+      ...dynamic, ...roundTail.map(instructionBudgetText),
+    ], deferPrompts, deps.options.budgets);
+  if (delivery.materials.length) input.selectPrompt?.(ROLE_POINTER);
+  const instructions = await stageInstructions(runtime, delivery.instructions, deps.options.budgets?.instructionChars);
+  const resolvedMcpTools = input.mcp_tools?.length ? await mcpLibrary.validate(index.owner, input.mcp_tools) : [];
+  if (input.mcp_sources?.length) await mcpLibrary.validateSources(index.owner, input.mcp_sources);
+  const mcpTools: string[] = [];
+  for (const selected of resolvedMcpTools) {
+    const conn = runtime.mcp.list().find(item => item.id === mcpConnectionId(selected))!;
+    const snapshot = runtime.mcp.snapshotOf(conn.ref);
+    const at = snapshot.tools.findIndex(tool => tool.name === selected.tool);
+    const adopted = runtime.adoptMcpTools(conn.ref);
+    if (at < 0 || !adopted[at]) throw agentErrors.mcp_refused("MCP tool unavailable", { key: "workbench.prologue.error.tool-reconnect" });
+    mcpTools.push(adopted[at]!);
+  }
+  mcpTools.sort(compareCodeUnits);
+  const tools = [...systemTools(input, parts.toolOverrides, parts.excludedHostTools), ...mcpTools, ...(parts.actionTools?.names ?? []), ...surface.tools,
+    ...(input.character.result_schema ? [SUBMIT_RESULT_TOOL] : []),
+    ...(parts.hasTextReader ? [ROUND_TEXT_READER] : []),
+    ...(stepBoard ? [STEP_PROGRESS_TOOL] : []), ...(delivery.materials.length || parts.childNeedsReader ? [READ_ROLE_PROMPT] : [])];
+  prepareToolClauses(tools, input.selectPrompt, parts.actionTools?.effects);
+  const runTools = [...new Set([...tools, ...[...childRoles.values()].flatMap(role => role.host_tools.map(prologueToolName))])];
+  // The memories the Host chose for this run, as exact references (one deleted meanwhile is simply not given).
+  const pinnedMemory = input.memory?.pinned.map(item => ({ scope: item.scope, owner: item.owner,
+    ref: { kind: "memory" as const, id: item.memory_id, revision: 1 as const }, ...(item.version === undefined ? {} : { version: item.version }) })) ?? [];
+  const character = runtime.characters.create({
+    // This is a projection of the frozen role, not a user-managed Character: one per round, so a project prompt that
+    // changed meanwhile never reaches a round already under way.
+    id: `molis-role-${randomUUID()}`,
+    name: input.character.name,
+    role: input.character.role,
+    ...(instructions === undefined ? {} : { instructionsRef: instructions }),
+    tools,
+    // Reads memory only when the Host chose some for this run; never writes through the runtime's own path.
+    ...(input.memory ? { memoryPolicy: { recall: true, write: false } } : {}),
+  });
+  return { character, runTools, pinnedMemory, delivery, tail };
+}
+
+/** How long a round's working resources stay readable after the round ends: someone may open a large output right then. */
+export const ROUND_RESOURCE_WINDOW_MS = 10 * 60 * 1000;
+
+export interface RoundResourceExpiry {
+  /** The round is over: what it published for its own work gets the retention window, and one collection follows it. */
+  expire(refs: readonly ExactRef<"resource">[]): Promise<void>;
+  close(): void;
+}
+
+/**
+ * A round publishes some resources only for its own work: a tool output too large to send whole, which the model pages
+ * through while the round runs. They live in memory, nobody reads them once the round is over, and the runtime never
+ * returns them by itself. When the round ends each gets a retention window, and once the window has passed one
+ * collection returns them to the pool. Resources someone still holds a lease on stay. Stored resources (command
+ * receipts, reviews) are not touched here: conversations and reviews read them later.
+ *
+ * There is no standing timer: one exists only while some window is still open.
+ */
+export function createRoundResourceExpiry(runtime: Pick<Runtime, "resources" | "collectResources" | "readClock">): RoundResourceExpiry {
+  let latest = 0;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let closed = false;
+  let retried = false;
+  const arm = (delayMs: number) => {
+    timer = setTimeout(collect, Math.max(0, delayMs));
+    timer.unref?.();
+  };
+  const collect = () => {
+    timer = undefined;
+    void (async () => {
+      const failed = await runtime.collectResources().then(
+        () => false,
+        () => true,
+      );
+      if (closed || timer) return;
+      // A collection that fails leaves the windows set and gets one more try a window later. If that one fails too,
+      // nothing is armed until the next round ends (its expire arms again), so a broken store never keeps a timer going.
+      if (failed) {
+        if (!retried) {
+          retried = true;
+          arm(ROUND_RESOURCE_WINDOW_MS);
+        }
+        return;
+      }
+      retried = false;
+      const now = (await runtime.readClock()).wallTimeMs;
+      if (latest > now) arm(latest - now);
+    })().catch(() => undefined);
+  };
+  return {
+    async expire(refs) {
+      if (closed || refs.length === 0) return;
+      const now = (await runtime.readClock()).wallTimeMs;
+      const at = now + ROUND_RESOURCE_WINDOW_MS;
+      for (const ref of refs) {
+        // One already returned, or never published because the pool was full, has nothing left to return.
+        try {
+          runtime.resources.expireAt(ref, at);
+        } catch {
+          continue;
+        }
+      }
+      latest = Math.max(latest, at);
+      retried = false;
+      if (!timer) arm(at - now);
+    },
+    close() {
+      closed = true;
+      if (timer) clearTimeout(timer);
+      timer = undefined;
+    },
+  };
+}
+
+/**
+ * The transport proves a POST was sent. The SDK later identifies its exact run and the tools it exposed.
+ * Either can arrive first on cancellation. While a run has no children its base use can be recorded promptly.
+ * When a child shares the parent's authority only the exact run may release its pending pages.
+ */
+export function modelReceipts(state: Pick<RoundState, "modelRequests">, session: string, parent?: Sent,
+  children?: ReadonlyMap<string, Sent>, labels?: ReadonlyMap<string, ActionLabels>, onIdle?: (runId: string) => void, cleanupSignal?: AbortSignal) {
+  const lastTools = new WeakMap<Sent, string>();
+  return (callId: string, idle: () => boolean) => {
+    const branched = Boolean(children?.size);
+    if (!parent && !branched && !onIdle) return;
+    if (cleanupSignal?.aborted) return;
+    let written = false, deliver: (() => void) | undefined;
+    const drop = () => {
+      state.modelRequests.delete(match);
+      cleanupSignal?.removeEventListener("abort", drop);
+    };
+    const match = (request: ModelRequestObserved) => {
+      if (request.callId !== callId) return;
+      drop();
+      // Host 5 serializes only SDK error fields. Attribute a watchdog cancellation by the exact settled call.
+      if (request.sessionId === session && idle()) onIdle?.(request.runId);
+      if (request.status === "not-dispatched") return;
+      const sent = request.sessionId === session ? parent : children?.get(request.runId);
+      if (!sent) return;
+      const { toolsHash } = request;
+      // Transient SDK bytes are never kept here. The last fingerprint avoids re-reading unchanged schemas.
+      const clauses = toolsHash && lastTools.get(sent) === toolsHash ? [] : toolClauses(request, labels?.get(request.sessionId));
+      deliver = () => {
+        if (branched) sent();
+        if (clauses.length) sent(undefined, clauses);
+        if (toolsHash) lastTools.set(sent, toolsHash);
+      };
+      if (written) deliver();
+    };
+    state.modelRequests.add(match);
+    // Fallback cleanup when a round ends without the SDK emitting a matching ModelRequestObserved (P2-10).
+    cleanupSignal?.addEventListener("abort", drop, { once: true });
+    return () => {
+      written = true;
+      if (!branched) parent?.();
+      deliver?.();
+    };
+  };
+}

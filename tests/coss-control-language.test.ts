@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { readdirSync, readFileSync } from "node:fs";
 
 import { COSS_CONTROL_STYLES, INTERACTION_QUESTION_STYLES, PRIMITIVE_STYLES, VISUAL_FOUNDATION_STYLES } from "@molis-ai/molis-work-design-system";
 import { FEED_STYLES } from "@molis-ai/molis-work-plugin-feed";
@@ -92,9 +92,9 @@ test("legacy input cosmetics leave mw-* fields to the primitive layer", () => {
 
 // Soft Workbench (DESIGN.md → Shapes): 8px control corners, 10px item corners, 14px surfaces, 32px controls from the shared helpers.
 test("shared tokens describe control radius, height, and translucent borders", () => {
-  assert.match(VISUAL_FOUNDATION_STYLES, /--radius-control: 8px;/);
-  assert.match(VISUAL_FOUNDATION_STYLES, /--radius-item: 10px;/);
-  assert.match(VISUAL_FOUNDATION_STYLES, /--radius-surface: 14px;/);
+  assert.match(VISUAL_FOUNDATION_STYLES, /--radius-control: 9px;/);
+  assert.match(VISUAL_FOUNDATION_STYLES, /--radius-item: 9px;/);
+  assert.match(VISUAL_FOUNDATION_STYLES, /--radius-surface: 16px;/);
   assert.match(VISUAL_FOUNDATION_STYLES, /--control-h: 32px;/);
   assert.match(VISUAL_FOUNDATION_STYLES, /--control-border: color-mix\(in srgb, var\(--ink\) 10%, transparent\)/);
   assert.match(COSS_CONTROL_STYLES, /border-radius: var\(--radius-control\);/);
@@ -158,10 +158,10 @@ test("product stylesheets stop painting mw-btn fills through descendant button r
 test("the way in shares the workbench tokens in both themes", () => {
   const arrival = renderMolisWorkArrivalStylesheet();
   const workbench = renderMolisWorkWorkbenchStylesheet();
-  assert.match(workbench, /--page: #f5f7fa/);
-  assert.match(workbench, /--page: #0f1318/);
-  assert.match(arrival, /--page: #f5f7fa/);
-  assert.match(arrival, /data-resolved-theme="dark"[\s\S]*--page: #0f1318/);
+  assert.match(workbench, /--page: #ffffff/);
+  assert.match(workbench, /--page: #0f1012/);
+  assert.match(arrival, /--page: #ffffff/);
+  assert.match(arrival, /data-resolved-theme="dark"[\s\S]*--page: #0f1012/);
   assert.match(arrival, /\.arrival \{[^}]*background: var\(--desk\)/);
   assert.match(arrival, /\.stage-sheet \{[^}]*background: var\(--paper\)/);
   assert.doesNotMatch(arrival, /--ob-page|--ob-window|--onboarding-/);
@@ -192,49 +192,7 @@ test("product HTML no longer uses retired control class names", () => {
 });
 
 
-// Soft Workbench (DESIGN.md → Focus and accessibility): touch sizing goes by the input, not the width. A phone or any coarse
-// pointer has 44px targets in the bar and the title strip; a fine-pointer window keeps one written, scoped exception.
-// tests/touch-targets.e2e.test.ts measures the real shell; this keeps the declarations and the written exception in step
-// without a browser.
-test("touch sizing goes by the input: 44px targets for phones and coarse pointers, the desktop bar keeps its sizes, DESIGN.md writes the exception", () => {
-  const css = renderMolisWorkWorkbenchStylesheet();
-  assert.match(css, /--dock-btn: 38px;/, "the desktop bar keeps its 38px Dock buttons");
-  const touch = css.match(/@media \(max-width: 600px\), \(pointer: coarse\) \{\s*:is\(body\.immersive-workbench[^{]*\) \{ --dock-btn: 44px; --menu-row: 44px; \}[\s\S]*?\n  \}\n/)?.[0] ?? "";
-  assert.ok(touch, "a phone's width or a coarse pointer makes the Dock, resident, discussion and directory buttons 44px");
-  // K3: the Dock's input is the unified composer, whose own sheet (in this stylesheet) gives its bottom row 44px targets on touch.
-  const composerTouch = css.match(/@media \(max-width: 600px\), \(pointer: coarse\) \{\s*\.mw-composer__text[\s\S]*?\n  \}/)?.[0] ?? "";
-  assert.match(composerTouch, /\.mw-composer__foot \.mw-btn--icon-only \{ width: 44px; min-width: 44px; \}/, "send and add are 44px on touch");
-  assert.match(composerTouch, /\.mw-composer__foot \.mw-btn--sm, \.mw-composer__foot \.mw-btn--icon \{ min-height: 44px; \}/, "and 44px tall");
-  assert.match(composerTouch, /\.mw-composer__input:not\(#mw-composer\) \{ font-size: 16px; line-height: 22px; \}/, "the input's text is 16px on touch, so the page does not zoom, on 22px lines, so its two lines stay a 44px target");
-  assert.match(css, /\.mw-composer__text > \.mw-composer__input:not\(#mw-composer\) \{[^}]*min-height: 2lh;[^}]*line-height: 20px;/, "the input is two 20px lines, 40px, tall");
-  assert.match(touch, /\.navigator-project-selector \{ grid-template-columns: 44px; width: 44px; height: 44px; min-height: 44px; \}/, "the project mark is 44px on touch");
-  assert.match(touch, /\.plugin-picker-trigger \{[^}]*min-width: 44px;/, "the plugin switcher is 44px wide on touch");
-  // The 「材料」 chip left the line for the strip above it (context-program §21.2 point 1); the bell on the receiver row reaches 44px.
-  assert.match(touch, /\.assistant-attention \{ min-width: 44px; \} body\.immersive-workbench:not\(\[data-pane-embedded\]\) \.assistant-attention::after \{ content: ""; position: absolute; inset: -12px 0; \}/, "the bell is a 44px target past its one-line row");
-  assert.match(touch, /\.assistant-strip-chip \{ height: 44px; \}/, "and the strip's chips are 44px tall");
-  // A crowded line no longer drops parts in steps: the composer folds its scene controls behind 更多 on a narrow box.
-  assert.match(css, /@container mw-composer \(max-width: 480px\) \{[\s\S]*?\.mw-composer__more \{ display: block; \}/, "a narrow composer folds its controls behind 更多 instead of overflowing");
-  assert.match(touch, /\) :is\(\.assistant-popover, \.assistant-next-row, \.assistant-context-strip, \.plugin-picker-popover, \.navigator-project-menu-popover, \.assistant-panel\) :is\(button:not\(\.assistant-inline-object\), summary, a\[href\]:not\(\.assistant-link\), input:not\(\[type=checkbox\], \[type=radio\]\), select, textarea\) \{ min-width: 44px; min-height: 44px; \}/, "what the bar opens (the \"+\" menu's rows, the choosers, the notices, the strip's chips, the switcher's buttons, the Dock's list, the project menu, the whole opened panel: its tab bar, the list of works, the details and the conversation) is 44px on touch, and only what sits inside a sentence is left to the two rules below");
-  assert.match(touch, /:is\(\.assistant-works, \.assistant-more\) \{ top: 50px; \}/, "the list of all works and the more menu hang below the conversation's 52px title line");
-  assert.match(touch, /\.assistant-code-head \{ min-height: 44px; \}/, "a code block's head is 44px");
-  // A question's options and a card's buttons are the shared interaction parts now (A1+H2): 44px on touch in their own sheet.
+// The browser fixture measures the shell at both pointer sizes.
+test("question options and card actions have 44px touch targets", () => {
   assert.match(INTERACTION_QUESTION_STYLES, /@media \(max-width: 760px\), \(pointer: coarse\) \{\s*:is\(\.mw-ix-option, \.mw-ix-choices \.mw-choice\) \{ min-height: 44px; \}\s*\.mw-ix-card \.mw-btn \{ min-height: 44px; \}/, "a question's options and a card's buttons are 44px");
-  assert.match(touch, /\.assistant-link \{ padding-block: 15px; \}/, "a link inside a sentence is 44px tall by padding, which takes no line room");
-  assert.match(touch, /\.assistant-inline-object \{ position: relative; min-width: 44px; justify-content: center; \}[\s\S]*?\.assistant-inline-object::after \{ content: ""; position: absolute; inset: -12px -2px; \}/, "and an object chip inside a sentence is answered for by an invisible area around it");
-  assert.match(touch, /\.plugin-picker-popover \{ --ops-btn: 44px; \}/, "and the switcher's pin and add buttons are 44px, with the room for two of them in the row");
-  assert.match(css, /\.plugin-picker-popover \{ --ops-btn: var\(--control-h, 32px\); --tile-yield: calc\(var\(--ops-btn\) \* 2 \+ 16px\); \}[\s\S]*?\.plugin-rail-ops > \.mw-btn \{\s*width: var\(--ops-btn\); min-width: var\(--ops-btn\); min-height: var\(--ops-btn\);/, "with a fine pointer they are the floor's size (32px, 28px compact), not the 28px of a small icon button, and the row gives up room for them");
-  assert.match(touch, /\.assistant-head \{ height: 52px; \}\s*\/\*[^*]*\*\/\s*body\.immersive-workbench:not\(\[data-pane-embedded\]\) \.assistant-head \.dock-window-action \{ width: 44px; height: 44px; transition-timing-function: var\(--ease-quint\); \}\s*body\.immersive-workbench:not\(\[data-pane-embedded\]\) \.info-tab \{ height: 44px; \}/, "POLISH-18: the conversation's title line holds its three 44px keys (at 44px they settle on quint, POLISH-35), and the information column's tabs are 44px tall");
-  assert.match(css, /@media\(max-width:760px\),\(pointer:coarse\) \{\s*\.workspace-layout-menu \.mw-menu__item, \.workspace-tab-menu input \{ min-height:44px; \}\s*\.workspace-tab-menu-colors \{ --swatch: 44px; \}/, "the strip's menus (the layout and tab rows, a group's name field and its colour swatches, drawn small inside their target) are 44px where the strip is");
-  assert.match(css, /\.workspace-tab-menu-colors \{ --swatch: 32px; display:grid; grid-template-columns:repeat\(4, var\(--swatch\)\);[^}]*\}\s*\.workspace-tab-menu-colors button \{ position:relative; width:var\(--swatch\); height:var\(--swatch\); min-width:var\(--swatch\); min-height:var\(--swatch\);[^}]*\}\s*\.workspace-tab-menu-colors button::before \{ content:""; position:absolute; inset:calc\(\(var\(--swatch\) - 18px\) \/ 2\);/, "and with a fine pointer a colour swatch is a 32px target with the 18px dot drawn inside it, not an 18px button");
-  assert.match(css, /@media \(max-width: 374px\) \{ [^\n]*\.workbench-bar \{ column-gap: 0; padding-inline: 0; \} [^\n]*\.bar-center \{ margin-inline: 8px; \} \}/, "below 375px (eight 44px targets and the bar's padding) the bar's gap and side padding give way, so the phone's second row fits 360 and 320px and the Assistant line above it keeps its place");
-  assert.match(css, /@media \(pointer: coarse\) and \(max-height: 560px\) and \(min-width: 601px\) \{[^}]*--dock-min: 60px;/, "a coarse-pointer short window keeps 44px buttons and a full composer: its bar rests at 60px and grows with the composer");
-  assert.doesNotMatch(css, /@media \(max-width: 600px\) \{\s*:is\(body\.immersive-workbench[^{]*\) \{[^}]*--dock-btn: 44px;/, "the phone layout block no longer owns the 44px sizing");
-  assert.match(css, /@media \(max-width: 760px\), \(pointer: coarse\) \{[^}]*\.tab-view-chip \{ height: 44px; \}/, "the cover chip is 44px where the tabs are");
-  assert.match(css, /@media \(max-width: 760px\), \(pointer: coarse\) \{\s*body\.immersive-workbench \.tab-view-chip-close \{ width: 44px; height: 44px; \}/, "and so is its close mark");
-  const design = readFileSync(join(process.cwd(), "docs", "design", "DESIGN.md"), "utf8");
-  assert.match(design, /\*\*Exception: the desktop window's chrome\.\*\*[^\n]*fine-pointer window[^\n]*touch sizing goes by the input, not by the width/, "DESIGN.md writes the exception for fine-pointer windows only");
-  assert.match(design, /fold behind 更多 when the composer is narrower than 480px/, "and says what a narrow composer does");
-  assert.match(design, /\*\*Touch windows\.\*\*[^\n]*44px target[^\n]*\n\nIn a touch window the Assistant's composer[^\n]*holds on the line from 320px/, "and where the touch rules hold");
-  assert.match(design, /tests\/touch-targets\.e2e\.test\.ts/, "and names the test that holds it");
-  assert.doesNotMatch(design, /Known gap: the coarse-pointer bar/, "no coarse-pointer gap is left open");
 });

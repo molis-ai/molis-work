@@ -1,3 +1,5 @@
+import { pagePluginDirectory } from "@molis-ai/molis-work-app-local-host";
+import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 // Security invariants S-01 .. S-08 (docs/system/SECURITY-INVARIANTS.md): the local control entry of the web host.
 // Every test asserts the REFUSAL itself on the production single-Home core or the real installation launcher:
 //   S-01  the launcher listens on loopback only
@@ -23,19 +25,9 @@ import test, { type TestContext } from "node:test";
 import { buildSync } from "esbuild";
 import { WebSocket } from "ws";
 import { desktopWorkbenchRendererPorts } from "@molis-ai/molis-work-app-desktop";
-import { BUILTIN_PLUGIN_CATALOG, renderHomePluginPage } from "@molis-ai/molis-work-app-workbench";
-import {
-  MolisWorkLocalHost,
-  PLUGIN_INSTALL_PERMISSIONS,
-  createLocalHostWorkbenchRenderer,
-  htmlLang,
-  installHostUiText,
-  pluginInstallActions,
-  readText,
-  readUiLocale,
-  runWithLocale,
-  UI_LOCALE_RELATIVE_PATH,
-} from "@molis-ai/molis-work-app-local-host";
+import { renderHomePluginPage } from "@molis-ai/molis-work-app-workbench";
+import { MolisWorkLocalHost, PLUGIN_INSTALL_PERMISSIONS, createLocalHostWorkbenchRenderer, htmlLang, installHostUiText, pluginInstallActions, readUiLocale, UI_LOCALE_RELATIVE_PATH } from "@molis-ai/molis-work-app-local-host";
+import { readText, runWithLocale } from "@molis-ai/molis-work-host-base";
 import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { BROWSER_SOCKET_PATH } from "@molis-ai/molis-work-contracts/services/browser";
 import { COMPUTER_SOCKET_PATH } from "@molis-ai/molis-work-contracts/services/computer";
@@ -118,18 +110,10 @@ function answersAt(address: string, port: number, pid: number): Promise<boolean>
     request.on("error", () => resolve(false));
   });
 }
-async function freePort(): Promise<number> {
-  const probe = net.createServer();
-  await new Promise<void>(resolve => probe.listen(0, "127.0.0.1", resolve));
-  const { port } = probe.address() as AddressInfo;
-  await new Promise<void>(resolve => probe.close(() => resolve()));
-  return port;
-}
 
 test("S-01 the launcher listens on 127.0.0.1 only: it announces that address and no other address of this machine reaches it", { timeout: 60_000 }, async t => {
   const home = await mkdtemp(join(os.tmpdir(), "security-invariants-launcher-"));
-  const port = await freePort();
-  const child = spawn(process.execPath, ["--import", "tsx", LAUNCHER, "--port", String(port), "--home", home], { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, MOLIS_WORK_HOME: home } });
+  const child = spawn(process.execPath, ["--import", "tsx", LAUNCHER, "--port", "0", "--home", home], { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, MOLIS_WORK_HOME: home } });
   let output = "", errors = "";
   child.stdout.on("data", chunk => { output += String(chunk); });
   child.stderr.on("data", chunk => { errors += String(chunk); });
@@ -140,7 +124,9 @@ test("S-01 the launcher listens on 127.0.0.1 only: it announces that address and
   });
   const deadline = Date.now() + 40_000;
   while (!output.includes("Molis Work Web:") && child.exitCode === null && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 100));
-  assert.match(output, new RegExp(`Molis Work Web: http://127\\.0\\.0\\.1:${port}\\b`), `the launcher announces the address its socket really got (stderr: ${errors})`);
+  const announced = /Molis Work Web: http:\/\/127\.0\.0\.1:([1-9]\d*)\b/.exec(output);
+  assert.ok(announced, `the launcher announces the address its socket really got (stdout: ${output}, stderr: ${errors})`);
+  const port = Number(announced[1]);
   assert.equal(await answersAt("127.0.0.1", port, child.pid!), true, "the loopback address itself is served");
   const others = foreignAddresses();
   t.diagnostic(`other addresses of this machine: ${others.join(", ") || "none"}`);
@@ -159,8 +145,7 @@ test("S-01 the launcher listens on 127.0.0.1 only: it announces that address and
 // on every machine, which is what keeps the launcher's call to the notice from being deleted unseen.
 async function launcherStartLines(t: TestContext, preload: string[] = []): Promise<{ output: string; errors: string }> {
   const home = await mkdtemp(join(os.tmpdir(), "sqlite-version-launcher-"));
-  const port = await freePort();
-  const child = spawn(process.execPath, [...preload, "--import", "tsx", LAUNCHER, "--port", String(port), "--home", home], { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, MOLIS_WORK_HOME: home } });
+  const child = spawn(process.execPath, [...preload, "--import", "tsx", LAUNCHER, "--port", "0", "--home", home], { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, MOLIS_WORK_HOME: home } });
   let output = "", errors = "";
   child.stdout.on("data", chunk => { output += String(chunk); });
   child.stderr.on("data", chunk => { errors += String(chunk); });
@@ -250,9 +235,17 @@ test("S-03 a mutation without the Origin, the token or the one-time key is refus
   for (const [what, key] of [["no key", undefined], ["a key of 7 characters", "a".repeat(7)], ["a key of 201 characters", "a".repeat(201)], ["an empty key", ""]] as const) {
     const answer = await post(good(host, { "x-molis-work-idempotency-key": key }));
     assert.equal(answer.status, 400, `${what}: ${answer.body}`);
+    const body = JSON.parse(answer.body) as { code?: string; text_key?: string };
+    assert.equal(body.code, "actions.input_invalid", what);
+    assert.equal(body.text_key, "workbench.http.request-missing-valid-one-time-operation-key", what);
   }
-  // Boundaries that are allowed: 8 and 200 characters reach the handler.
-  for (const length of [8, 200]) assert.equal((await post(good(host, { "x-molis-work-idempotency-key": "k".repeat(length) }))).status, 400);
+  // Boundaries that are allowed: 8 and 200 characters pass the idempotency-key gate and reach the handler (which rejects `{}`).
+  for (const length of [8, 200]) {
+    const answer = await post(good(host, { "x-molis-work-idempotency-key": "k".repeat(length) }));
+    assert.equal(answer.status, 400, `key length ${length}: ${answer.body}`);
+    const body = JSON.parse(answer.body) as { code?: string; text_key?: string };
+    assert.notEqual(body.text_key, "workbench.http.request-missing-valid-one-time-operation-key", `key length ${length} must pass the idempotency-key gate`);
+  }
 });
 
 test("S-03 a refused mutation does not use up its key; a replayed one and a second one in flight are 409", { timeout: 60_000 }, async t => {
@@ -474,8 +467,8 @@ test("S-05 no channel answers before the control token (the self-guarded /im mou
 test("S-06 the control token is long and random, written owner-only, and a short token is neither accepted nor kept", { timeout: 60_000 }, async t => {
   const home = await mkdtemp(join(os.tmpdir(), "security-invariants-token-"));
   t.after(() => rm(home, { recursive: true, force: true }));
-  assert.throws(() => resolveWebControlToken({ homeDirectory: home, controlToken: "short" }), /长度无效/);
-  assert.throws(() => resolveWebControlToken({ homeDirectory: home, controlToken: "x".repeat(513) }), /长度无效/);
+  assert.throws(() => resolveWebControlToken({ homeDirectory: home, controlToken: "short" }), /Invalid web control token length/);
+  assert.throws(() => resolveWebControlToken({ homeDirectory: home, controlToken: "x".repeat(513) }), /Invalid web control token length/);
   const generated = resolveWebControlToken({ homeDirectory: home });
   assert.ok(generated.length >= 32, "at least 256 bits are encoded");
   assert.match(generated, /^[A-Za-z0-9_-]+$/);
@@ -606,7 +599,7 @@ test("F-hc2-01 malformed request URLs return 400 and never crash single-Home or 
 test("P0-04 F-wb-01 inline script JSON in Home plugin pages and side views escapes </script> payloads", () => {
   installHostUiText();
   const renderer = createLocalHostWorkbenchRenderer(desktopWorkbenchRendererPorts);
-  const entry = BUILTIN_PLUGIN_CATALOG.find(candidate => candidate.manifest.plugin_uuid === builtinPluginUuid("todo"));
+  const entry = PAGE_REGISTRATIONS.find(candidate => candidate.manifest.plugin_uuid === builtinPluginUuid("todo"));
   assert.ok(entry, "todo is registered as a Home plugin");
   const xssName = "</script><script>window.__xss=1</script>&\u2028\u2029";
   const escapedName = "\\u003c/script\\u003e\\u003cscript\\u003ewindow.__xss=1\\u003c/script\\u003e\\u0026\\u2028\\u2029";
@@ -614,11 +607,11 @@ test("P0-04 F-wb-01 inline script JSON in Home plugin pages and side views escap
   const escapedProjectId = "p\\u003c/script\\u003e\\u003cscript\\u003ewindow.__xss=2\\u003c/script\\u003e";
 
   const { homeHtml, homeSideHtml, sideHtml } = runWithLocale("zh", () => ({
-    homeHtml: renderHomePluginPage(entry, "<section data-work-surface></section>", null, TOKEN, { readText, htmlLang }, false, false, {
+    homeHtml: renderHomePluginPage(entry, "<section data-work-surface></section>", null, TOKEN, { readText, htmlLang }, false, undefined, {
       project_id: "proj-xss",
       display_name: xssName,
     }),
-    homeSideHtml: renderHomePluginPage(entry, "<section data-work-surface></section>", null, TOKEN, { readText, htmlLang }, false, true, {
+    homeSideHtml: renderHomePluginPage(entry, "<section data-work-surface></section>", null, TOKEN, { readText, htmlLang }, false, "side", {
       project_id: "proj-xss",
       display_name: xssName,
     }),
@@ -627,7 +620,9 @@ test("P0-04 F-wb-01 inline script JSON in Home plugin pages and side views escap
       viewId: "side",
       projectId: xssProjectId,
       routePrefix: `/projects/${xssProjectId}`,
-      enabled: [builtinPluginUuid("lingguang")],
+      enabled: [builtinPluginUuid("lingguang")], directory: pagePluginDirectory(),
+      resolve: view => ({ projection: "/projects/p1/plugins/" + view.plugin_id + "?side=side",
+        mount: { contribution_id: view.contribution_id, surface: "side", target_slot_id: "workbench.side" } }),
       controlToken: TOKEN,
     }),
   }));
@@ -735,7 +730,7 @@ test("P0-06 F-wb2-01 /locale refuses iframe, object, embed and non-navigation Fe
 
 test("P0-06 F-wb2-01 print document sanitizer strips <meta http-equiv=refresh> and embedding tags and destroys navigated frames", () => {
   const bundle = buildSync({
-    entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/files.ts", import.meta.url))],
+    entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/links.ts", import.meta.url))],
     bundle: true,
     write: false,
     format: "iife",

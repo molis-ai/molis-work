@@ -1,11 +1,145 @@
-import { parseSyncSections } from "./sync-sections.js";
-import { parseSyncTracking, parseSyncAggregates } from './sync-schema.js';
-import type { PluginSyncDeclaration, PluginSyncCollection } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { SyncApprovalOutcomeDeclaration, SyncSectionsDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
+import type { SyncAggregateDeclaration, SyncAggregateDefinition, SyncTrackedTable, SyncKeyPart, SyncSectionDefinition, SyncSectionTable, SyncSectionsDefinition, SyncSectionsDeclaration, SyncApprovalOutcomeDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
 import { syncError } from "./sync-errors.js";
+import type { ProjectReplicaDefinition } from "@molis-ai/molis-work-contracts/platform/sync-transport";
+import type { PluginSyncDeclaration, PluginSyncCollection } from "@molis-ai/molis-work-contracts/platform/plugin";
+
+function failSchema(): never { throw syncError('invalid', 'sync.schema_declaration_invalid'); }
+
+const id = (v: unknown) => typeof v === 'string' && /^[a-z][a-z0-9_]*$/u.test(v);
+
+function row(v: unknown, keys: readonly string[]): Record<string, unknown> {
+  if (!v || typeof v !== 'object' || Array.isArray(v) || Object.keys(v).some(k => !keys.includes(k))) failSchema();
+  return v as Record<string, unknown>;
+}
+
+function list(v: unknown): unknown[] { if (!Array.isArray(v) || !v.length || v.length > 100) failSchema(); return v; }
+
+function ids(v: unknown): void { if (list(v).some(x => !id(x))) failSchema(); }
+
+export function parseSyncTracking(value: unknown): readonly SyncTrackedTable[] {
+  for (const input of list(value)) {
+    const entry = row(input,['table','key','lookup','where','revision','updateAny','existsAny']); if (!id(entry.table)) failSchema();
+    for (const inputPart of list(entry.key)) {
+      const part = row(inputPart,['column','literal','scope']); if (Object.keys(part).length !== 1) failSchema();
+      if ('column' in part ? !id(part.column) : 'scope' in part ? part.scope !== 'projectId' : !(part.literal === null || typeof part.literal === 'string' || typeof part.literal === 'number' && Number.isFinite(part.literal))) failSchema();
+    }
+    if(entry.existsAny!==undefined)for(const inputRelation of list(entry.existsAny)){
+      const relation=row(inputRelation,['table','match']);if(!id(relation.table))failSchema();
+      // An empty match is any row of that table: the platform allows it only where neither table has a partition column (batch 109-1).
+      if(!Array.isArray(relation.match)||relation.match.length>100)failSchema();
+      for(const inputPair of relation.match){const pair=row(inputPair,['column','rowColumn']);if(!id(pair.column)||!id(pair.rowColumn))failSchema();}
+    }
+    if (entry.lookup !== undefined) {
+      const lookup = row(entry.lookup,['table','match']); if (!id(lookup.table)) failSchema();
+      for (const inputPair of list(lookup.match)) { const pair = row(inputPair,['column','rowColumn']); if (!id(pair.column) || !id(pair.rowColumn)) failSchema(); }
+    }
+    if (entry.where !== undefined) for (const inputFilter of list(entry.where)) {
+      const filter = row(inputFilter,['column','op','value']); if (!id(filter.column) || !['eq','gt'].includes(String(filter.op))) failSchema();
+      const value = filter.value;
+      if (!(value === null || typeof value === 'string' || typeof value === 'number' && Number.isFinite(value) || typeof value === 'object' && value !== null && row(value,['actorId']).actorId === true)) failSchema();
+    }
+    if (entry.updateAny !== undefined) for (const inputBranch of list(entry.updateAny)) {
+      const branch=row(inputBranch,['changed','where']); ids(branch.changed);
+      if(branch.where!==undefined)for(const inputFilter of list(branch.where)){
+        const filter=row(inputFilter,['column','op','values']);if(!id(filter.column)||!['in','not-null'].includes(String(filter.op)))failSchema();
+        if(filter.op==='in'){if(list(filter.values).some(value=>typeof value!=='string'||value.length>200))failSchema();}
+        else if(filter.values!==undefined)failSchema();
+      }
+    }
+    if (entry.revision !== undefined) {
+      const revision = row(entry.revision,['table','key','column','rowColumn']); if (!id(revision.table) || !id(revision.column) || !id(revision.rowColumn)) failSchema();
+      for (const inputPair of list(revision.key)) { const pair = row(inputPair,['column','rowColumn']); if (!id(pair.column) || !id(pair.rowColumn)) failSchema(); }
+    }
+  }
+  return structuredClone(value) as readonly SyncTrackedTable[];
+}
+
+export function parseSyncAggregates(value: unknown): readonly SyncAggregateDeclaration[] {
+  for (const input of list(value)) {
+    const entry = row(input,['kind','table','columns','children','versionColumn','timestampVersionColumn','busyColumn']);
+    if (!id(entry.kind) || !id(entry.table)) failSchema(); ids(entry.columns);
+    for (const key of ['versionColumn','timestampVersionColumn','busyColumn']) if (entry[key] !== undefined && !id(entry[key])) failSchema();
+    if (!Array.isArray(entry.children) || entry.children.length > 100) failSchema();
+    for (const inputChild of entry.children) {
+      const child = row(inputChild,['table','parent','columns','orderBy','identityColumns']); if (!id(child.table) || !id(child.parent) || typeof child.orderBy !== 'string' || !child.orderBy.split(',').every(term => /^\s*[a-z][a-z0-9_]*(?:\s+(?:ASC|DESC))?\s*$/iu.test(term))) failSchema();
+      ids(child.columns); if (child.identityColumns !== undefined) ids(child.identityColumns);
+    }
+  }
+  return structuredClone(value) as readonly SyncAggregateDeclaration[];
+}
+
+/** Strip executable callbacks; the declaration is serialized into the Manifest before any library opens. */
+export function syncAggregateDeclaration(definitions: readonly SyncAggregateDefinition[]): readonly SyncAggregateDeclaration[] {
+  return parseSyncAggregates(definitions.map(({validate: _validate, dependencies: _dependencies, copy: _copy, ...declaration}) => declaration));
+}
+
+/** Convert an owner's row projection into data-only relations; arbitrary predicates never enter the public service. */
+export function syncSection(definition: ProjectReplicaDefinition): SyncSectionDefinition {
+  const tables: SyncSectionTable[] = definition.tables.map(table => {
+    let parent: SyncSectionTable['parent'];
+    if (table.where) {
+      const match = /^([a-z_]+) IN \(SELECT ([a-z_]+) FROM ([a-z_]+) WHERE project_id=\?\)$/u.exec(table.where);
+      if (!match) throw syncError('invalid', 'sync.section_ownership_missing');
+      parent = { column: match[1]!, key: match[2]!, table: match[3]! };
+    }
+    return { name: table.name, columns: [...table.columns], keys: [...table.keys], ...(table.keepRoot ? {keepRoot:true} : {}),
+      ...(table.projectColumn ? { projectColumn: table.projectColumn } : {}), ...(parent ? {parent} : {}) };
+  });
+  return { id: definition.id, tables, journalTypes: [...definition.journalTypes], receiptOperations: [...definition.receiptOperations], sequenceFields: [...definition.sequenceFields],
+    validate: definition.validate, ...(definition.beforeClear ? {beforeClear:definition.beforeClear} : {}), ...(definition.project ? {project:definition.project} : {}), ...(definition.restore ? {restore:definition.restore} : {}), ...(definition.contentRefs ? {contentRefs:definition.contentRefs} : {}) };
+}
+
+export function syncSectionsDeclaration(definition: SyncSectionsDefinition): SyncSectionsDeclaration {
+  return {kind:definition.kind, platform:[...definition.platform], journal:definition.journal, ...(definition.journalIgnoredTypes?{journalIgnoredTypes:[...definition.journalIgnoredTypes]}:{}),
+    business:definition.business.map(({validate:_validate,project:_project,restore:_restore,contentRefs:_refs,beforeClear:_clear,...declaration}) => structuredClone(declaration))};
+}
+
+export function syncSectionsTracking(definition: SyncSectionsDeclaration): readonly SyncTrackedTable[] {
+  return definition.business.flatMap(owner => owner.tables.map(table => {
+    const column = table.parent?.projectColumn ?? table.projectColumn ?? 'project_id';
+    // A table without a partition column holds only its library's partition (U3); the platform binds it.
+    const partition: SyncKeyPart = table.parent || table.columns.includes(column) ? {column} : {scope:'projectId'};
+    const ownProject = table.projectColumn ?? 'project_id';
+    return {table:table.name, key:[partition,{literal:definition.kind},partition],
+      ...(table.parent ? { lookup: {table:table.parent.table, match:[{column:table.parent.key,rowColumn:table.parent.column},
+        ...(table.columns.includes(ownProject) ? [{column, rowColumn:ownProject}] : [])]} } : {})};
+  }));
+}
+
+const JOURNAL_TYPE_PATTERN = /^[a-z][a-z0-9_.]*%?$/u;
+
+const RECEIPT_OPERATION_PATTERN = /^[a-z][a-z0-9_.]*$/u;
+
+const SEQUENCE_FIELD_PATTERN = /^[a-z][a-z0-9_]*$/u;
+
+const JOURNAL_IGNORED_PATTERN = /^[a-z][a-z0-9_.]*$/u;
+
+export function parseSyncSections(input: unknown): SyncSectionsDeclaration {
+  function fail(): never { throw syncError('invalid','sync.section_declaration_invalid'); }
+  const object=(value:unknown,keys:readonly string[]):Record<string,unknown>=>{if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).some(k=>!keys.includes(k)))fail();return value as Record<string,unknown>;};
+  const list=(value:unknown):unknown[]=>{if(!Array.isArray(value))fail();return value;};
+  const names=(value:unknown)=>{for(const name of list(value))if(typeof name!=='string'||!name||name.length>200)fail();};
+  const matching=(value:unknown,pattern:RegExp)=>{for(const name of list(value))if(typeof name!=='string'||!name||name.length>200||!pattern.test(name))fail();};
+  const value=object(input,['kind','business','platform','journal','journalIgnoredTypes']);
+  if(typeof value.kind!=='string'||!/^[a-z][a-z0-9_]*$/u.test(value.kind)||typeof value.journal!=='boolean')fail();
+  if(list(value.platform).some(p=>p!=='relation-edges'))fail();
+  if(value.journalIgnoredTypes!==undefined)matching(value.journalIgnoredTypes,JOURNAL_IGNORED_PATTERN);
+  const business=list(value.business);if(!business.length&&!list(value.platform).length)fail();
+  for(const item of business){const section=object(item,['id','tables','journalTypes','receiptOperations','sequenceFields']);if(typeof section.id!=='string')fail();
+    matching(section.journalTypes,JOURNAL_TYPE_PATTERN);
+    matching(section.receiptOperations,RECEIPT_OPERATION_PATTERN);
+    matching(section.sequenceFields,SEQUENCE_FIELD_PATTERN);
+    for(const item of list(section.tables)){const table=object(item,['name','columns','keys','keepRoot','projectColumn','parent']);if(typeof table.name!=='string')fail();names(table.columns);names(table.keys);
+      if(table.keepRoot!==undefined&&typeof table.keepRoot!=='boolean')fail();if(table.projectColumn!==undefined&&typeof table.projectColumn!=='string')fail();
+      if(table.parent!==undefined){const parent=object(table.parent,['table','column','key','projectColumn']);for(const key of ['table','column','key'])if(typeof parent[key]!=='string')fail();}
+    }
+  }
+  return structuredClone(input) as SyncSectionsDeclaration;
+}
 
 /** The declaration's fields. Anything else is ignored at install and named by `manifestAdvisories`. */
 export const SYNC_DECLARATION_FIELDS = { protocol_version: true, collections: true } satisfies Record<keyof PluginSyncDeclaration, true>;
+
 export const SYNC_COLLECTION_FIELDS = { id: true, title: true, schema_version: true, requires: true, tracking: true,
   sections: true, aggregates: true, approval_outcomes: true, adapter: true, owner_document: true, private_document: true } satisfies Record<keyof PluginSyncCollection, true>;
 
@@ -13,6 +147,7 @@ export const SYNC_COLLECTION_FIELDS = { id: true, title: true, schema_version: t
 export function knownPluginSyncFields(value: PluginSyncDeclaration): PluginSyncDeclaration {
   return { ...pick(value, SYNC_DECLARATION_FIELDS), collections: value.collections.map(row => pick(row, SYNC_COLLECTION_FIELDS)) };
 }
+
 function pick<T extends object>(row: T, fields: Record<keyof T, true>): T {
   const kept: Partial<T> = {};
   for (const key of Object.keys(fields) as (keyof T)[]) if (Object.hasOwn(row, key)) kept[key] = row[key];
@@ -139,7 +274,9 @@ function syncRecord(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value)) fail("sync.declaration_object_required");
   return value as Record<string, unknown>;
 }
+
 function exactKeys(value: Record<string, unknown>, allowed: string[]): void {
   if (Object.keys(value).some(key => !allowed.includes(key))) fail("sync.declaration_field_unknown");
 }
+
 function fail(reason: `sync.${string}`, details?: {collection_id: string}): never { throw syncError("invalid", reason, details); }

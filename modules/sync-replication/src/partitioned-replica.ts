@@ -44,7 +44,7 @@ export function partitionedReplica(options:{home:string;namespace:string;authori
     inspectConflict(key){options.authorize();return options.withPartition(options.partition(key),p=>p.inspectConflict?.(key)??null);},
     recoveries(){return options.partitions().flatMap(id=>{options.authorize();return options.withPartition(id,p=>(p.recoveries?.()??[]).map(row=>({...row,id:JSON.stringify([id,row.id])})));});},
     inspectRecovery(id){options.authorize();const [partition,local]=recoveryId(id);return options.withPartition(partition,p=>{const row=p.inspectRecovery?.(local);return row?{...row,id}:null;});},
-    restoreRecovery(id,choice,revision){options.authorize();const [partition,local]=recoveryId(id);options.withPartition(partition,p=>{if(!p.restoreRecovery)throw new ActionError('sync.restore_unsupported', 'SYNC_RECOVERY_UNAVAILABLE', {kind: 'internal'});p.restoreRecovery(local,choice,revision);});},
+    restoreRecovery(id,choice,revision){options.authorize();const [partition,local]=recoveryId(id);options.withPartition(partition,p=>{if(!p.restoreRecovery)throw new ActionError('sync.restore_unsupported', 'Replica does not support version recovery', { kind: 'internal', text_key: 'workbench.sync-error.restore-unsupported' });p.restoreRecovery(local,choice,revision);});},
   };
   if (options.singlePartitionConflictPages) readPartitionedConflictPage.set(adapter, after => {
     options.authorize();
@@ -56,4 +56,4 @@ export function partitionedReplica(options:{home:string;namespace:string;authori
   });
   return adapter;
 }
-function recoveryId(id:string):[string,string]{const value:unknown=JSON.parse(id);if(!Array.isArray(value)||value.length!==2||value.some(part=>typeof part!=='string'||!part||part.length>500))throw new ActionError('sync.recovery_id_invalid', 'SYNC_RECOVERY_INVALID', {kind: 'internal'});return value as [string,string];}
+function recoveryId(id:string):[string,string]{const value:unknown=JSON.parse(id);if(!Array.isArray(value)||value.length!==2||value.some(part=>typeof part!=='string'||!part||part.length>500))throw new ActionError('sync.recovery_id_invalid', 'Invalid partitioned recovery ID', { kind: 'internal', text_key: 'common.error.internal' });return value as [string,string];}

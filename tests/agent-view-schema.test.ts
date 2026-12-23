@@ -6,7 +6,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ActionService, compileActionSchema } from "@molis-ai/molis-work-kernel";
-import { emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host";
+import { emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host/testing";
 import { LocalProjectDatabase, MolisWorkLocalHost, composeAgentHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import type { ActionCallContext, ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { agentHostCapabilities, type AgentRunView, type AgentSessionView, type AgentRuntimeAdapter, type AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -24,7 +24,7 @@ const readRun = forUser(agentHostCapabilities.readRun), readSession = forUser(ag
 
 const run = (): AgentRunView => ({
   ref: { run_id: "run-1", session_id: "session-1" }, phase: "awaiting-input", started_at: "2026-10-25T10:00:00.000Z", ended_at: null,
-  frozen: { role_id: "coder", execution: "workspace-write", model_id: "model-a", budget: null, directory: { canonical_path: "/work", realpath_verified: true },
+  frozen: { role_id: "coder", execution: "operate", model_id: "model-a", budget: null, directory: { canonical_path: "/work", realpath_verified: true },
     prompts: [{ prompt_id: "base", hash: "h", layer: "base" }], skills: [], mcp_tools: [], host_tools: ["suggest-action"],
     text_materials: [{ material_id: "m1", source_version_uuid: "6ed74395-c4c5-4d26-97fa-3d0859780c39" }], model_context: { window_tokens: 200_000, prompt_includes_cache: true } },
   turns: [{ turn_id: "t1", kind: "user", text: "Fix it", at: null, sequence: 0, steer: { id: "i1", state: "read", key: "k1" } }],
@@ -35,7 +35,6 @@ const run = (): AgentRunView => ({
   step_board: { taskboard_id: "board-one", plan: 1, version: 3, terminal: false, nodes: [{ id: "n1", state: "running", title: "Read",
     reports: [{ note: "Started", at_ms: 1, by: { kind: "handover", label: "改派" } }], owner: { kind: "subtask", label: "子任务「Read」", title: "Read", subagent_id: "s1" } }] },
   memory_recalled: { method: "pinned", injected: [{ memory_id: "mem-1", version: 1 }], omitted: [], unavailable: [], selected: [], retrievals: [], contexts: [] },
-  todo: [{ id: "td1", text: "Read a.ts", state: "in-progress" }],
   turn_changes: [{ turn: 0, sequence: 1, at: null, files: [{ path: "a.ts", byte_length: 10, digest: "d", checkpoint_id: "cp1" }] }],
   retry_wait: { until: "2026-10-25T10:01:00.000Z", reason: "rate-limited", attempt: 2 }, model_switch: { requested: "model-b" },
   offers: [{ offer_id: "o1", title: "加入计划", summary: "Adds one step", offered_at: "2026-10-25T10:00:02.000Z", action_digest: "x",
@@ -89,7 +88,6 @@ test("RAC-667 BL-470 a nested field of the wrong shape is refused, in the run vi
     ["an offer names its provider", view => { delete (view.offers![0]!.reference as { provider_id?: string }).provider_id; }],
     ["a written file has its digest", view => { delete (view.turn_changes![0]!.files[0] as { digest?: string }).digest; }],
     ["a retry wait gives its reason", view => { (view.retry_wait as { reason: string }).reason = "bored"; }],
-    ["a todo item's state is one of four", view => { (view.todo![0] as { state: string }).state = "later"; }],
   ];
   for (const [rule, change] of broken) {
     const view = run(); change(view);
@@ -125,8 +123,8 @@ test("RAC-2922 real AgentHost registration accepts ordinary/fixed starts and ref
     async start(request) {
       starts.push(structuredClone(request));
       view = run(); view.phase = "completed"; view.ended_at = view.started_at;
-      const baseFrozen = view.frozen as Extract<AgentRunView["frozen"], { directory: unknown }>;
-      view.frozen = { ...baseFrozen, directory, role_id: request.role_id, execution: request.role!.execution,
+      view.frozen = { ...view.frozen, directory: request.directory, role_id: request.role_id, execution: request.role!.execution,
+        host_tools: [...request.role!.host_tools],
         text_materials: (request.text_materials ?? []).map(({ text: _text, ...metadata }) => metadata), ...(request.role!.reply_locale ? { reply_locale: request.role!.reply_locale } : {}) };
       whole.runs = [view.ref]; whole.latest_run = view;
       return { ref: view.ref, frozen: view.frozen };
@@ -139,7 +137,7 @@ test("RAC-2922 real AgentHost registration accepts ordinary/fixed starts and ref
   await startPlugin(localHost, reference, store, consumer, { actorId: "alice" });
   const actions = consumer.actions("project-one"), agent = agentHostCapabilities;
   const runtimeId = runtime.descriptor.runtime_id;
-  const own = await actions.invoke(agent.createSession, [runtimeId, { title: "Materials", directory }]);
+  const own = await actions.invoke(agent.createSession, [runtimeId, { title: "Materials" }]);
   const input = { session: own, directory, role_id: "reader", task: "Read the attached material" };
   const plain = { material_id: "ordinary", title: "Ordinary", text: "An ordinary note" };
   const fixed = { material_id: "fixed", title: "Fixed", text: "An immutable version", source_version_uuid: "6ed74395-c4c5-4d26-97fa-3d0859780c39" };

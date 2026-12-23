@@ -34,5 +34,25 @@
     "@adeptify/search-evidence-layer": "file:../../../vendor/search-evidence-layer/adeptify-search-evidence-layer-0.4.1.tgz",
     "@molis-ai/molis-work-contracts": "workspace:*",
     "@molis-ai/molis-work-plugin-sdk": "workspace:*"
+  },
+  "molis-work": {
+    "maturity": "production",
+    "capabilities": [
+      "connector.catalog.v1",
+      "signal-adapter.catalog.v1",
+      "connector.github.v1",
+      "signal-adapter.github.v1",
+      "connector.gmail.v1",
+      "signal-adapter.gmail.v1",
+      "connector.rss.v1",
+      "signal-adapter.rss.v1"
+    ],
+    "registration": "./registration",
+    "extraWorkspaceDependencies": [
+      "@molis-ai/molis-work-plugin-sdk"
+    ],
+    "extraDependencies": {
+      "@adeptify/search-evidence-layer": "file:../../../vendor/search-evidence-layer/adeptify-search-evidence-layer-0.4.1.tgz"
+    }
   }
 }

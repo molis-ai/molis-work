@@ -1,12 +1,13 @@
-import { UI_VIEW_GROUPS, type UiViewGroup } from "@molis-ai/molis-work-contracts/platform/ui";
-import { listArg, t as uiText, icon as glyph, renderButton, renderPluginIconImg, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { renderPluginEventRecovery } from "./plugin-event-recovery.js";
-import { builtinPluginDirectory, extendPluginIds, hostSurfaceEntries, islandEntries, pluginMarketCards, railEntries, pluginStageSummaries } from "./plugin-catalog.js";
-import { clientPluginDirectory, directorySurface, type PluginDirectory } from "./plugin-directory.js";
+import { PLUGIN_MARKET_CATEGORIES, type PluginMarketCategory } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { UI_VIEW_GROUPS } from "@molis-ai/molis-work-contracts/platform/ui";
+import { listArg, t as uiText, icon as glyph, renderButton, renderMenuItem, renderPluginIconImg, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { extendPluginIds, hostSurfaceEntries, islandEntries, pluginMarketCards, railEntries, pluginStageSummaries, type PluginMarketCard } from "./plugin-catalog.js";
+import type { PluginDirectory } from "./plugin-directory.js";
+import { renderBarCircles, renderToggleGroup } from "@molis-ai/molis-work-design-system";
 import { renderAssistantDock } from "./assistant-dock.js";
+import { renderJotPanel } from "./project-home.js";
 import { renderWorkLine } from "./work-line-parts.js";
-import { renderAccountBar } from "./account-bar.js";
-import { renderSidePanel, renderSideStrip, type SidePanelPluginTab } from "./side-panel.js";
+import { renderSideTools, type SideTab } from "./side-panel.js";
 import { PLATFORM_NAVIGATION, platformNavigationHint } from "./platform-surfaces.js";
 
 export interface ImmersiveShellPrimitives {
@@ -45,7 +46,6 @@ function directoryPlugins(directory: PluginDirectory, enabled: readonly string[]
 function pluginLink(
   { icon, escapeHtml }: ImmersiveShellPrimitives,
   rawPlugin: { id: string; surface: string; label: string; glyph: PluginIconName; icon_svg_data_uri?: string; hint?: string; platform?: true },
-  extraClass = "",
   suffix = "",
 ): string {
   // A name a Manifest declares is text from its publisher: it is escaped where it is written into the page.
@@ -53,10 +53,9 @@ function pluginLink(
   const aria = plugin.id === "home"
     ? ` aria-label="${plugin.label}"`
     : ` aria-label="${uiText("workbench.immersive-shell.switch-plugin-name", { name: rawPlugin.label })}"`;
-  const className = extraClass ? `immersive-plugin-link ${extraClass}` : "immersive-plugin-link";
   // One line under the name says what the person gets there (the switcher shows it; the Dock does not).
   const hint = plugin.hint ? `<small class="plugin-rail-hint">${escapeHtml(plugin.hint)}</small>` : "";
-  return `<button class="${className}" type="button" data-plugin-id="${plugin.id}" data-work-surface-open="${plugin.surface}"${aria} title="${plugin.label}">${renderPluginGlyph(icon, plugin)}<span>${plugin.label}</span>${hint}${suffix}</button>`;
+  return `<button class="plugin-rail-item" type="button" data-plugin-id="${plugin.id}" data-work-surface-open="${plugin.surface}"${aria} title="${plugin.label}">${renderPluginGlyph(icon, plugin)}<span>${plugin.label}</span>${hint}${suffix}</button>`;
 }
 
 function islandPlugins(directory: PluginDirectory, enabled: readonly string[]) {
@@ -71,10 +70,6 @@ function islandPlugins(directory: PluginDirectory, enabled: readonly string[]) {
     ...(entry.platform ? { platform: true as const } : {}),
   }));
 }
-
-/** The Host names these navigation groups. A view declares its group independently of the partition where it is enabled. */
-const RAIL_GROUP_LABELS: Readonly<Record<UiViewGroup, string>> = { advance: "workbench.immersive-shell.advance", make: "workbench.immersive-shell.write-make", personal: "workbench.immersive-shell.personal", code: "workbench.immersive-shell.coding" };
-const RAIL_HOME_HINT = "workbench.immersive-shell.today-s-work-day-s-events-things-hand";
 
 /**
  * The plugin keys that go when one goes: `id` plus every member that requires something already going (`requires`, V10). The Projects
@@ -91,30 +86,17 @@ function dependentPlugins(id: string, members: ReadonlySet<string> | readonly st
 }
 
 /**
- * The person's entries, the backbone and this project's tools (recent first, the rest one click away).
- *
- * Every plugin a project could have is listed once, in its group, as one tile. A tile this project has reads in full
- * colour and opens its plugin; one it does not have is grey and opens nothing. Each tile carries the same two small
- * buttons, shown when the tile is looked at (the row yields to them, as DropAgent's directory rows do): open it beside what
- * shows, and add it to or remove it from this project. The client
- * changes a tile's state in place (specs/archive/plugin-picker-dock), so the markup is the same in both states.
- */
-
-/**
- * Host chrome, not a view slot. The rail answers one question per zone, top to bottom:
- * where the work lives (the project home, then the backbone plugins), and which tools this
- * project uses, in the group each plugin's view names (`group`, W5-06 2b); one that names no group, including one added
- * later, lands in 更多, so adding a Plugin never edits the shell. An island leads the group it is in.
- *
- * Not every tool stays on screen. The tools zone shows the ones used lately and the current one;
- * 全部插件 opens the rest in place, grouped, and the ways to extend them are rendered separately
- * by `renderPickerExtend`. Everything keeps its entry; nothing moves when the list opens. Every
- * entry stays a direct child of the list so the travelling selection chip can reach it.
+ * Every plugin a space could have, once, as a tile of the 插件 circle's panel (decision 101; docs/design/whole-product `plug`): the
+ * ones in use first, the person's pinned ones leading; one not added yet shows once it is looked for, with the button that adds
+ * it in place. Each tile carries the same two small buttons, shown on the rows a search leaves: open it beside what shows, and
+ * add it to or remove it from this space. The client changes a tile's state in place, so the markup is the same in both states.
+ * Entries come from the Manifests; adding a Plugin never edits the shell. The market and the studio are not tiles here
+ * (`renderPickerExtend`): they are ways to get one.
  */
 export function renderPluginRail(
   primitives: ImmersiveShellPrimitives,
   enabled: readonly string[],
-  directory: PluginDirectory = builtinPluginDirectory(),
+  directory: PluginDirectory = [],
   canManagePlugins = true,
   pinned?: readonly string[],
 ): string {
@@ -136,7 +118,7 @@ export function renderPluginRail(
   const sitesOf = new Map(cards.map(card => [card.id, card.sites]));
   const zoned = (html: string, zone: string) => html.replace("<button ", `<button data-rail-zone="${zone}" `).replace("<a ", `<a data-rail-zone="${zone}" `);
   const link = (plugin: { id: string; surface: string; label: string; glyph: PluginIconName; icon_svg_data_uri?: string; hint?: string; platform?: true }, zone: string, suffix = "") =>
-    zoned(pluginLink(primitives, { ...plugin, hint: plugin.hint ?? hints[plugin.surface] }, "plugin-rail-item", suffix), zone);
+    zoned(pluginLink(primitives, { ...plugin, hint: plugin.hint ?? hints[plugin.surface] }, suffix), zone);
   // What adding one adds with it, and what removing one takes with it (the Projects service applies both, so the tile says so). Both
   // read the Host's marks on the directory (W5-02 B1); the Host's own registry decides, whatever the page says.
   const marks = new Map(directory.map(entry => [entry.plugin_id, entry]));
@@ -181,12 +163,10 @@ export function renderPluginRail(
     const along = owned ? [] : alongWith(plugin.id), dependents = owned ? dependentsOf(plugin.id) : [], affected = owned ? affectedBy(plugin.id, dependents) : [];
     const hint = hints[plugin.surface] ? `<small class="plugin-rail-hint">${escapeHtml(hints[plugin.surface])}</small>` : "";
     const main = owned ? link(plugin, zone, mark)
-      : `<button class="immersive-plugin-link plugin-rail-item" type="button" data-rail-zone="${zone}" aria-disabled="true" tabindex="-1" aria-label="${uiText("workbench.immersive-shell.name-not-added", { name: plugin.label })}">${renderPluginGlyph(icon, plugin)}<span>${label}</span>${hint}${mark}</button>`;
+      : `<button class="plugin-rail-item" type="button" data-rail-zone="${zone}" aria-disabled="true" tabindex="-1" aria-label="${uiText("workbench.immersive-shell.name-not-added", { name: plugin.label })}">${renderPluginGlyph(icon, plugin)}<span>${label}</span>${hint}${mark}</button>`;
     // The tile carries the group its view declares.
     return `<div class="plugin-rail-tile${owned ? "" : " is-available"}" data-plugin-tile="${plugin.id}"${plugin.group ? ` data-rail-group="${plugin.group}"` : ""}${along.length ? ` data-along="${escapeHtml(named(along))}"` : ""}${dependents.length ? ` data-dependents="${escapeHtml(namedDependents(plugin.id, dependents))}"` : ""}${affected.length ? ` data-affected="${escapeHtml(namedDependents(plugin.id, affected))}"` : ""}>${main}<span class="plugin-rail-ops" role="group" aria-label="${label}">${besideButton(plugin, owned)}${platform ? "" : toggleButton(plugin, owned, along)}</span></div>`;
   };
-  const subgroup = (label: string, buttons: string) => buttons ? `<p class="plugin-rail-subgroup" data-rail-zone="more">${label}</p>${buttons}` : "";
-  const home = link({ id: "home", surface: "home", label: uiText.text("workbench.immersive-shell.project-home"), glyph: "home", hint: uiText.text(RAIL_HOME_HINT) }, "core");
   // When user navigation pins are supplied (including an empty array after unpinning all), they alone decide the pinned
   // `core` zone in the user's chosen order for built-in and external plugins alike; without them, views declaring `rail: "core"` seed it equally.
   const nonExtend = [...islands, ...entries].filter(plugin => plugin.rail !== "extend");
@@ -210,131 +190,97 @@ export function renderPluginRail(
     tools = nonExtend.filter(plugin => plugin.rail === null);
   }
   const core = coreEntries.map(plugin => tile(plugin, "core")).join("");
-  const grouped = UI_VIEW_GROUPS.map((group, index) => {
-    const links = tools.filter(plugin => plugin.group === group).map(plugin => tile(plugin, "tool")).join("");
-    // The pinned entries already sit under the first heading; its helpers follow without a second one.
-    return index === 0 ? links : subgroup(uiText.text(RAIL_GROUP_LABELS[group]), links);
-  }).join("");
+  const grouped = UI_VIEW_GROUPS.map(group => tools.filter(plugin => plugin.group === group).map(plugin => tile(plugin, "tool")).join("")).join("");
   const other = tools.filter(plugin => plugin.group === null).map(plugin => tile(plugin, "tool")).join("");
-  const toggle = `<button class="immersive-plugin-link plugin-rail-item plugin-rail-toggle" type="button" data-rail-tools-toggle aria-expanded="false" aria-label="${uiText("workbench.immersive-shell.all-plugins")}" title="${uiText("workbench.immersive-shell.all-plugins")}">${icon("more")}<span data-rail-toggle-label="${uiText("workbench.immersive-shell.fewer-plugins")}">${uiText("workbench.immersive-shell.all-plugins")}</span></button>`;
-  return `<nav class="mw-sidebar mw-sidebar--rail plugin-rail immersive-plugin-strip" data-plugin-strip data-plugin-heading aria-label="${uiText("workbench.immersive-shell.project-entries")}">
-    <div class="plugin-rail-items">${home}<p class="plugin-rail-group" data-rail-zone="tools">${uiText(RAIL_GROUP_LABELS[UI_VIEW_GROUPS[0]])}</p>${core}${grouped}${subgroup(uiText.text("workbench.immersive-shell.more"), other)}${toggle}</div>
-  </nav>`;
+  return `<nav class="plugin-rail" data-plugin-strip aria-label="${uiText("workbench.immersive-shell.project-entries")}"><div class="plugin-rail-items">${core}${grouped}${other}</div></nav>`;
 }
 
 /**
- * The market and the plugin studio, the workbench's two ways to get more plugins, as two buttons at the head of the switcher
- * beside search (not rows among the plugins: they are things to do, not places). The group keeps `data-global-menu`, which
- * the client finds them by.
+ * 「全部插件」 and 「自己做一个」, the two ways to get more plugins, at the foot of the plugin panel. The group keeps
+ * `data-global-menu`, which the client finds them by.
  */
-export function renderPickerExtend(_primitives: ImmersiveShellPrimitives, enabled: readonly string[], hostSurfaces = false, directory = builtinPluginDirectory()): string {
-  const button = (plugin: { id: string; surface: string; label: string; glyph: PluginIconName }, suffix = "") => {
-    const html = renderButton({ variant: "secondary", size: "sm", icon: plugin.glyph, label: plugin.label, className: "plugin-picker-extend-btn",
-      attrs: { "data-plugin-id": plugin.id, "data-work-surface-open": plugin.surface, title: plugin.label } });
-    return html.replace(/<\/button>$/, `${suffix}</button>`);
-  };
+export function renderPickerExtend(_primitives: ImmersiveShellPrimitives, enabled: readonly string[], hostSurfaces = false, directory: PluginDirectory = []): string {
+  const row = (plugin: { id: string; surface: string; label: string; glyph: PluginIconName }, suffix = "") =>
+    renderMenuItem({ label: plugin.label, iconName: plugin.glyph, attrs: { "data-plugin-id": plugin.id, "data-work-surface-open": plugin.surface, role: false } })
+      .replace(/<\/button>$/, `${suffix}</button>`);
   // The platform's own surfaces with an extend place (the plugin studio, 47-1 C) are in every project, beside the market, read from
   // their declarations like a plugin's; nobody turns them on.
   const hosted = hostSurfaces ? hostSurfaceEntries().filter(entry => entry.rail === "extend") : [];
   const builder = [...directoryPlugins(directory, enabled).filter(plugin => plugin.rail === "extend"), ...hosted]
-    .map(plugin => button({ ...plugin, glyph: plugin.glyph as PluginIconName })).join("");
-  const market = button({ id: "market", surface: "market", label: uiText.text("workbench.immersive-shell.plugin-market"), glyph: "grid" },
-    `<b class="plugin-rail-update-count" data-market-update-count hidden aria-live="polite"></b>`);
-  return `<div class="plugin-picker-extend" data-global-menu role="group" aria-label="${uiText("workbench.immersive-shell.get-build-plugins")}">${market}${builder}</div>`;
+    .map(plugin => row({ ...plugin, glyph: plugin.glyph as PluginIconName })).join("");
+  const market = row({ id: "market", surface: "market", label: uiText.text("workbench.plugin-panel.all"), glyph: "grid" },
+    `<small data-plugin-panel-left></small><b class="plugin-rail-update-count" data-market-update-count hidden aria-live="polite"></b>`);
+  return `<div class="plugin-panel-extend" data-global-menu role="group" aria-label="${uiText("workbench.immersive-shell.get-build-plugins")}">${market}${builder}</div>`;
 }
 
-/**
- * The foot of the workbench (specs/screen-polish §4「底栏第十三版」; specs/work-line §16, WLN-16): the account bar on the left,
- * the one input in the middle (the resident Assistant, whose dialog opens above it) with 办完, 在办 and 接下来 inside it, and the
- * card stack of what waits for the person on the right. It has no Dock: the way to every plugin and the projects are in the
- * top strip (`renderImmersiveHeader`). The counts, the lists and the cards are drawn by the page (browser/work-bar.ts) from the
- * line read, so the page is served with empty ones. The right side panel is in this element because it stands on the bar.
- */
-export function renderWorkbenchBar(primitives: ImmersiveShellPrimitives, parts: { sideTabs?: readonly SidePanelPluginTab[] } = {}): string {
-  const line = renderWorkLine({ account: renderAccountBar(primitives), slot: renderAssistantDock(primitives) });
-  return `<div class="workbench-bar" data-work-bar aria-label="${uiText("workbench.immersive-shell.bottom-bar")}">${line}${renderSidePanel(primitives, parts.sideTabs ?? [])}</div>`;
-}
-
-/** What the top strip carries beyond history, tabs and the right side's glyphs: the plugins' way around and the project. */
-export interface TopStripNavigation {
-  readonly rail: string; readonly enabled: readonly string[]; readonly projectChrome: string; readonly corner?: string;
-  /** The platform's own surfaces (the plugin studio) get their button beside the market (47-1 C); the shell page always gives them. */
+/** What the bottom bar needs of the page besides the composer: the space and its neighbours, the plugins, the right side's views. */
+export interface BottomBarNavigation {
+  readonly rail: string; readonly enabled: readonly string[];
+  /** The 项目 circle's panel (settings-navigation.ts `renderProjectPanel`). */
+  readonly projects: string;
+  /** The rows the 你 circle's menu carries besides the account's own (settings-directory.ts `renderPersonalMenuItems`). */
+  readonly personal: string;
+  /** The platform's own surfaces (the plugin studio) get their row beside the market (47-1 C); the shell page always gives them. */
   readonly hostSurfaces?: boolean;
   readonly directory?: PluginDirectory;
-}
-
-/** A panel may name an alias inside its HTML; only unmarked panels acquire their owner's identity from the wrapper. */
-export function directoryPanelIdentity(owner: string, panel: string): { ids: string[]; wrap: boolean } {
-  const marked = [...panel.matchAll(/\bdata-directory-panel\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/g)].map(match => match[1] ?? match[2] ?? match[3]!);
-  return { ids: panel ? marked.length ? marked : [owner] : [], wrap: !!panel && !marked.length };
-}
-
-/** Application chrome only. Plugin owners continue to render and operate their content. */
-export function renderDirectoryPluginSections(
-  primitives: ImmersiveShellPrimitives,
-  enabled: readonly string[],
-  panels: Readonly<Record<string, string>>,
-  directory: PluginDirectory,
-  activeDirectory = "root",
-  settingsSection = "",
-): string {
-  const entries = directoryPlugins(directory, enabled);
-  const current = directorySurface(clientPluginDirectory(directory, entries.map(entry => entry.surface)), activeDirectory);
-  const plugins = entries.flatMap((plugin) => {
-    const panel = panels[plugin.surface] || "";
-    if (!panel) return [];
-    const identity = directoryPanelIdentity(plugin.surface, panel);
-    const visible = plugin.surface === current;
-    return [`<section class="plugin-section is-expanded" data-plugin-section="${plugin.surface}"${identity.wrap ? ` data-directory-panel="${plugin.surface}"` : ""} data-plugin-expanded="true"${visible ? "" : " hidden"}>${pluginLink(primitives, plugin)}<div class="plugin-section-body" id="plugin-section-body-${plugin.surface}">${panel}</div></section>`];
-  }).join("");
-  return `${plugins}${settingsSection}`;
+  readonly personalSpace?: boolean;
 }
 
 /**
- * The top strip (specs/screen-polish §3 方案 C「纸上的页签」; specs/work-line §4.2, WLN-16): the way back; the first place,
- * 「项目 › 项目主页」 with ⌂ in it, whose list changes the project (`nav.corner`, §4「底栏第十三版」第 1 条); the work area's tabs,
- * the current one grown on its sheet; ＋, which opens the start page (search, the market and the studio, then every plugin with
- * the button that adds it to the project or takes it out). Over the
- * side sheet stands the name of the view it shows, which opens the list of the side's views (side-panel.ts). The right end holds
- * three controls and no more (POLISH-05): the side's switch, the one layout button (07-S2, 口径 6) and the project, a round
- * button whose menu holds the project and the person; the sync mark joins them only while it has something to say.
- * `nav` is given by the workbench page; without it the strip is the title bar alone (a frame that draws no navigation).
+ * The foot of the workbench (decision 101; docs/design/whole-product): what is at hand all the time. Left of the input three
+ * circles — you, the project, the plugins — each opening its panel from itself; the one input (the resident Assistant, whose
+ * conversation opens above it) with the circle that says how things stand; right of it the tools that open a block beside the
+ * work (side-panel.ts). A circle's panel is drawn here, closed, and opened by browser/shell/bar-menus.ts.
  */
-export function renderImmersiveHeader(primitives: ImmersiveShellPrimitives, sideTabs: readonly SidePanelPluginTab[] = [], nav?: TopStripNavigation): string {
-  const { icon } = primitives;
-  const pins = nav ? `<div class="dock-pins" data-dock-pins>${nav.corner ?? ""}</div>` : "";
-  const picker = nav ? `<div class="plugin-picker" data-plugin-picker>
-      <button class="plugin-picker-trigger" type="button" data-plugin-picker-toggle aria-expanded="false" aria-haspopup="true" aria-label="${uiText("workbench.immersive-shell.switch-plugin")}" title="${uiText("workbench.immersive-shell.switch-plugin")} ⌘K">${icon("plus")}<span class="plugin-picker-current" data-plugin-picker-current>${icon("home")}<span>${uiText("workbench.immersive-shell.project-home")}</span></span></button>
-      <div class="plugin-picker-popover" data-plugin-picker-popover hidden>
-        <div class="plugin-picker-head">
-          <button class="plugin-picker-search" type="button" data-global-search-open aria-label="${uiText("workbench.immersive-shell.open-search")}" title="${uiText("workbench.immersive-shell.open-search")}">${icon("search")}<span>${uiText("workbench.immersive-shell.search")}</span><kbd>⌘K</kbd></button>
-          ${renderPickerExtend(primitives, nav.enabled, nav.hostSurfaces, nav.directory)}
-        </div>
-        ${nav.rail}
-      </div>
-    </div>` : "";
-  // The side sheet's own tab: the view it shows, by name. The script fills it (side-panel.ts); it is there only while the side is open.
-  const sideEar = `<button class="side-ear" type="button" data-side-ear data-ear aria-expanded="false" aria-controls="side-views" hidden><span class="side-ear-glyph" data-side-ear-glyph aria-hidden="true"></span><span class="side-ear-name" data-side-ear-name></span>${icon("chevron-down")}</button>`;
-  const sideToggle = renderButton({ label: uiText.text("workbench.immersive-shell.side-toggle"), icon: "panel", variant: "ghost", size: "sm", iconOnly: true, attrs: { "data-side-toggle": true, "aria-pressed": "false", "aria-controls": "side-panel", "aria-keyshortcuts": "Meta+\\", title: `${uiText.text("workbench.immersive-shell.side-toggle")} ⌘\\` } });
-  return `<header class="workbench-header immersive-titlebar"${nav ? " data-dock" : ""} data-tauri-drag-region="deep">
-    <div class="mw-group workspace-history">
-      <button class="mw-btn mw-btn--ghost mw-btn--icon-only workspace-history-button" type="button" data-workspace-history="back" aria-label="${uiText("workbench.immersive-shell.previous")}" title="${uiText("workbench.immersive-shell.previous")}" disabled>${icon("back")}</button>
-      <button class="mw-btn mw-btn--ghost mw-btn--icon-only workspace-history-button" type="button" data-workspace-history="forward" aria-label="${uiText("workbench.immersive-shell.next")}" title="${uiText("workbench.immersive-shell.next")}" disabled>${icon("arrow")}</button>
-    </div>
-    ${pins}
+export function renderWorkbenchBar(primitives: ImmersiveShellPrimitives, parts: { sideTabs?: readonly SideTab[]; nav?: BottomBarNavigation } = {}): string {
+  const { icon } = primitives, { nav } = parts;
+  const opens = (panel: string) => ({ "data-bar-menu": panel, "aria-expanded": "false", "aria-controls": `bar-panel-${panel}` });
+  const you = uiText.text("workbench.bar.you"), project = uiText.text("workbench.bar.project"), plugins = uiText.text("workbench.bar.plugins"), publish = uiText.text("workbench.publishing.waiting");
+  const circles = renderBarCircles({ label: uiText.text("workbench.bar.circles"), items: [
+    { icon: "user", label: you, attrs: { "data-account-link": "", "data-bar-you": "", "aria-haspopup": "menu", "aria-expanded": "false" } },
+    { icon: nav?.personalSpace ? "home" : "folder", label: project, attrs: opens("projects") },
+    { icon: "grid", label: plugins, attrs: opens("plugins") },
+    // Publishing is from the personal space: the circle comes with the first thing put aside (browser/publishing/personal.ts).
+    ...(nav?.personalSpace ? [{ icon: "upload" as const, label: publish, attrs: { ...opens("publish"), "aria-haspopup": "dialog", hidden: true } }] : []),
+  ] });
+  const panel = (id: string, label: string, body: string, attrs = "") =>
+    `<div class="bar-panel bar-panel--${id}" id="bar-panel-${id}" data-bar-panel="${id}" role="region" aria-label="${label}"${attrs} hidden>${body}</div>`;
+  const find = uiText("workbench.plugin-panel.find");
+  const panels = nav ? `<template data-account-menu-rows>${nav.personal}</template>${panel("projects", uiText("workbench.settings-navigation.switch-project"), nav.projects, " data-project-panel")}${
+    nav.personalSpace ? "" : panel("jot", uiText("workbench.jot.panel-title"), renderJotPanel(), ' data-bar-from="projects"')}${
+    panel("plugins", uiText("workbench.bar.plugins"), `<label class="plugin-panel-find">${icon("search")}<input class="mw-input" type="search" data-plugin-find placeholder="${find}" aria-label="${find}" autocomplete="off" enterkeyhint="go"></label>
+      <p class="plugin-panel-head" data-plugin-panel-head><span>${uiText("workbench.plugin-panel.in-use")}</span><small>${uiText("workbench.plugin-panel.beside-hint")}</small></p>${nav.rail}<p class="plugin-panel-none" data-plugin-panel-none role="status" hidden>${uiText("workbench.immersive-shell.no-matching-plugins")}</p>${
+      renderPickerExtend(primitives, nav.enabled, nav.hostSurfaces, nav.directory)}`, " data-plugin-panel")}${nav.personalSpace ? panel("publish", uiText("workbench.publishing.waiting"), "") : ""}` : "";
+  return `<div class="workbench-bar" data-work-bar aria-label="${uiText("workbench.immersive-shell.bottom-bar")}">${
+    renderWorkLine({ before: circles, slot: renderAssistantDock(primitives), after: renderSideTools(parts.sideTabs ?? []) })}${panels}</div>`;
+}
+
+/**
+ * The top strip (decision 101): how pages are laid out and nothing else. The directory's switch and the way back, the work area's
+ * tabs with ＋ after them (the project's home is the first, tab-workspace-strip.ts), and at the right end the one split button.
+ */
+export function renderImmersiveHeader(): string {
+  const key = (label: string, glyph: PluginIconName, attrs: Record<string, string | boolean>) => renderButton({ label, icon: glyph, variant: "ghost", size: "sm", iconOnly: true, attrs: { title: label, ...attrs } });
+  return `<header class="workbench-header immersive-titlebar" data-tauri-drag-region="deep">
+    <div class="titlebar-start">${key(uiText.text("workbench.directory.name"), "sidebar", { "data-directory-toggle": true, "aria-expanded": "false", "aria-controls": "shell-directory-pane" })}<span class="workspace-history">${
+      key(uiText.text("workbench.immersive-shell.previous"), "back", { "data-workspace-history": "back", disabled: true })}${key(uiText.text("workbench.immersive-shell.next"), "arrow", { "data-workspace-history": "forward", disabled: true })}</span></div>
     <nav class="tab-strip tab-strip--chrome" data-titlebar-tabs aria-label="${uiText("workbench.immersive-shell.workspace-tabs")}"></nav>
-    ${picker}
     <nav class="container-tabs" data-container-tabs data-overflow-fade aria-label="${uiText("workbench.immersive-shell.workspace-tabs")}" hidden></nav>
     <div class="desktop-titlebar-drag" data-tauri-drag-region aria-hidden="true"></div>
-    ${sideEar}
-    ${renderSideStrip(primitives, sideTabs, {}, { menu: true })}
-    <span class="titlebar-layout">${sideToggle}${renderButton({ label: uiText.text("workbench.immersive-shell.layout"), icon: "columns", variant: "ghost", size: "sm", iconOnly: true, attrs: { "data-layout-open": true, "aria-haspopup": "menu", "aria-expanded": "false", title: uiText.text("workbench.immersive-shell.layout") } })}</span>
-    ${nav ? `<div class="titlebar-end">${nav.projectChrome}</div>` : ""}
+    <span class="titlebar-layout">${key(uiText.text("workbench.immersive-shell.layout"), "columns", { "data-layout-open": true, "aria-haspopup": "menu", "aria-expanded": "false" })}</span>
   </header>`;
 }
 
-export function renderWorkspaceChrome(_primitives: ImmersiveShellPrimitives, chromeHtml: string): string {
-  return `<section class="workspace-chrome project-island titlebar-chrome navigator-project" data-workspace-chrome data-titlebar-chrome data-project-island aria-label="${uiText("workbench.immersive-shell.current-project")}">${chromeHtml}</section>`;
+/**
+ * The directory (decisions 101, 104): one quiet list of words at the left of the sheet, closed until asked for and remembered per
+ * space. The project's home and the person's own plugins first, then the plugins of the pages in front, each with what it lists
+ * of itself (browser/shell/directory.ts reads and draws them). In settings it is the settings' own list.
+ */
+export function renderDirectoryPane(settings: string, references = false): string {
+  // Beside the list, the owner of the pages a project's references open on (browser/publishing/references.ts).
+  return `${references ? `<span data-system-view-owner="reference" data-system-view-icon="file" hidden></span>` : ""}<aside class="workbench-directory" id="shell-directory-pane" data-desktop-directory="root" data-directory-pane aria-label="${uiText("workbench.directory.name")}">
+      <div class="workbench-directory__list" data-directory-list></div>${settings}
+    </aside>`;
 }
 
 export { renderProjectHome } from "./project-home.js";
@@ -345,11 +291,12 @@ export { renderProjectHome } from "./project-home.js";
  */
 export function renderGlobalSearchOverlay({ icon }: Pick<ImmersiveShellPrimitives, "icon">, options: { home?: boolean } = {}): string {
   const label = options.home ? uiText("workbench.immersive-shell.search-everywhere") : uiText("workbench.immersive-shell.search-project");
-  const scopes = `<div class="global-search-scopes" data-global-search-scopes role="group" aria-label="${uiText("workbench.immersive-shell.search-scope")}">
-        <button type="button" class="global-search-scope-option" data-global-search-scope-option="everywhere" aria-pressed="true">${uiText("workbench.immersive-shell.everywhere")}</button>
-        <button type="button" class="global-search-scope-option" data-global-search-scope-option="project" aria-pressed="false"${options.home ? " hidden" : ""}>${uiText("workbench.immersive-shell.project")}</button>
-        <button type="button" class="global-search-scope-option" data-global-search-scope-option="personal" aria-pressed="false">${uiText("workbench.immersive-shell.personal-2")}</button>
-      </div>`;
+  // Where to look, as one segmented choice; the palette's script keeps the pressed one (browser/shell/global-search.ts).
+  const scopes = `<div class="global-search-scopes" data-global-search-scopes>${renderToggleGroup({ label: uiText.text("workbench.immersive-shell.search-scope"), items: [
+    { value: "everywhere", label: uiText.text("workbench.immersive-shell.everywhere"), current: true, attrs: { "data-global-search-scope-option": "everywhere" } },
+    { value: "project", label: uiText.text("workbench.immersive-shell.project"), attrs: { "data-global-search-scope-option": "project", hidden: Boolean(options.home) } },
+    { value: "personal", label: uiText.text("workbench.immersive-shell.personal-2"), attrs: { "data-global-search-scope-option": "personal" } },
+  ] })}</div>`;
   return `<dialog class="global-search-dialog" data-global-search-dialog aria-label="${label}">
     <form class="global-search-shell" data-global-search-form>
       <div class="global-search-field">${icon("search")}<input class="global-search-query" type="search" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="global-search-results" data-global-search placeholder="${uiText("workbench.immersive-shell.search")}" aria-label="${label}" autocomplete="off" enterkeyhint="search">${options.home ? "" : "<kbd>⌘K</kbd>"}<button type="button" class="mw-btn mw-btn--ghost mw-btn--icon-only" data-global-search-close aria-label="${uiText("common.control.close")}">${icon("x")}</button></div>
@@ -360,7 +307,44 @@ export function renderGlobalSearchOverlay({ icon }: Pick<ImmersiveShellPrimitive
   </dialog>`;
 }
 
-export function renderPluginMarket(primitives: ImmersiveShellPrimitives, directory: PluginDirectory = builtinPluginDirectory()): string {
+const MARKET_CATEGORY_TITLES = {
+  write: "workbench.immersive-shell.category-write",
+  plan: "workbench.immersive-shell.category-plan",
+  data: "workbench.immersive-shell.category-data",
+  media: "workbench.immersive-shell.category-media",
+  knowledge: "workbench.immersive-shell.category-knowledge",
+  develop: "workbench.immersive-shell.category-develop",
+  inform: "workbench.immersive-shell.category-inform",
+  automate: "workbench.immersive-shell.category-automate",
+} as const satisfies Record<PluginMarketCategory, string>;
+
+/** Runtime management uses the existing Workbench form and dialog components. */
+export function renderPluginEventRecovery(_L: (text: string) => string): string {
+  return `<section data-plugin-events hidden>
+    <div class="plugin-market-section-head"><h2 tabindex="-1" data-plugin-events-heading>${uiText("workbench.plugin-event-recovery.plugin-notifications-review")}</h2><button type="button" class="mw-btn mw-btn--ghost" data-plugin-events-refresh>${uiText("workbench.plugin-event-recovery.reload")}</button></div>
+    <p class="plugin-market-status" role="status" data-plugin-events-status></p>
+    <div data-plugin-events-list></div>
+    <details class="mw-disclosure" data-plugin-events-history hidden><summary>${uiText("workbench.plugin-event-recovery.decision-history")}</summary><div data-plugin-events-history-list></div></details>
+    <dialog class="mw-dialog mw-dialog--form" data-plugin-event-dialog aria-labelledby="plugin-event-title">
+      <div class="mw-form mw-dialog__shell" data-plugin-event-form>
+        <header class="mw-form__header"><h2 id="plugin-event-title">${uiText("workbench.plugin-event-recovery.review-notification")}</h2></header>
+        <div class="mw-form__body">
+          <p data-plugin-event-description></p>
+          <p>${uiText("workbench.plugin-event-recovery.original-handler-may-already-have-produced-result-check")}</p>
+          <p class="form-error" role="alert" data-plugin-event-error hidden></p>
+        </div>
+        <footer class="mw-form__footer">
+          <button type="button" class="mw-btn mw-btn--ghost" data-plugin-event-cancel>${uiText("common.control.cancel")}</button>
+          <button type="button" class="mw-btn mw-btn--ghost" data-plugin-event-reload>${uiText("workbench.plugin-event-recovery.reload")}</button>
+          <button type="button" class="mw-btn mw-btn--secondary" data-plugin-event-decision="skip">${uiText("workbench.plugin-event-recovery.skip-notification")}</button>
+          <button type="button" class="mw-btn mw-btn--primary" data-plugin-event-decision="retry">${uiText("workbench.plugin-event-recovery.retry-action")}</button>
+        </footer>
+      </div>
+    </dialog>
+  </section>`;
+}
+
+export function renderPluginMarket(primitives: ImmersiveShellPrimitives, directory: PluginDirectory = []): string {
   const { readText, icon, escapeHtml } = primitives;
   // Sites a Plugin says it uses in the side panel browser are read before it is added (specs/archive/side-panel D16).
   const sites = (plugin: { sites: readonly string[] }) => plugin.sites.length
@@ -370,11 +354,15 @@ export function renderPluginMarket(primitives: ImmersiveShellPrimitives, directo
   const marks = new Map(directory.map(entry => [entry.plugin_id, entry]));
   const companionsOf = (id: string): readonly string[] => marks.get(id)?.companions ?? [];
   const related = (ids: readonly string[]) => ids.filter(id => cardIds.has(id));
-  const rows = cards.map(plugin => {
+  const row = (plugin: PluginMarketCard) => {
     const needs = related(companionsOf(plugin.id).filter(id => id !== plugin.id));
     const neededBy = dependentPlugins(plugin.id, cardIds, companionsOf);
-    return `<article class="mw-card" data-market-plugin="${plugin.id}"${needs.length ? ` data-market-needs="${needs.join(" ")}"` : ""}${neededBy.length ? ` data-market-needed-by="${neededBy.join(" ")}"` : ""}><div class="plugin-market-icon">${renderPluginGlyph(icon, { glyph: plugin.glyph as PluginIconName, ...(plugin.icon_svg_data_uri ? { icon_svg_data_uri: plugin.icon_svg_data_uri } : {}) })}</div><div class="plugin-market-copy"><h2>${escapeHtml(plugin.label)}</h2><p>${escapeHtml(plugin.copy)}</p>${sites(plugin)}<small class="plugin-market-version" data-market-version hidden></small></div><button class="mw-btn mw-btn--secondary" type="button" data-market-upgrade hidden disabled>${uiText("workbench.immersive-shell.upgrade")}</button><button class="mw-btn mw-btn--secondary" type="button" data-market-open="${plugin.surface}" hidden>${uiText("common.control.open")}</button><button class="mw-btn mw-btn--secondary" type="button" data-market-add="${plugin.id}" disabled>${uiText("workbench.immersive-shell.add")}</button></article>`;
-  }).join("");
+    return `<article class="mw-card" data-market-plugin="${plugin.id}"${needs.length ? ` data-market-needs="${needs.join(" ")}"` : ""}${neededBy.length ? ` data-market-needed-by="${neededBy.join(" ")}"` : ""}><div class="plugin-market-icon">${renderPluginGlyph(icon, { glyph: plugin.glyph as PluginIconName, ...(plugin.icon_svg_data_uri ? { icon_svg_data_uri: plugin.icon_svg_data_uri } : {}) })}</div><div class="plugin-market-copy"><h3>${escapeHtml(plugin.label)}</h3><p>${escapeHtml(plugin.copy)}</p>${sites(plugin)}<small class="plugin-market-version" data-market-version hidden></small></div><button class="mw-btn mw-btn--secondary" type="button" data-market-upgrade hidden disabled>${uiText("workbench.immersive-shell.upgrade")}</button><button class="mw-btn mw-btn--secondary" type="button" data-market-open="${plugin.surface}" hidden>${uiText("common.control.open")}</button><button class="mw-btn mw-btn--secondary" type="button" data-market-add="${plugin.id}" disabled>${uiText("workbench.immersive-shell.add")}</button></article>`;
+  };
+  const group = (title: string, plugins: readonly PluginMarketCard[]) => plugins.length
+    ? `<section class="plugin-market-group"><div class="plugin-market-section-head"><h2>${title}</h2></div><div class="plugin-market-list">${plugins.map(row).join("")}</div></section>` : "";
+  const groups = PLUGIN_MARKET_CATEGORIES.map(category => group(uiText(MARKET_CATEGORY_TITLES[category]), cards.filter(card => card.category === category))).join("")
+    + group(uiText("workbench.immersive-shell.category-other"), cards.filter(card => !card.category));
   return `<div class="plugin-market-body">
     <header class="plugin-market-heading"><div><h1>${uiText("workbench.immersive-shell.plugin")}</h1><p>${uiText("workbench.immersive-shell.add-plugins-project-open-ones-already-use")}</p></div><div class="plugin-market-destination"><label id="plugin-market-destination-label" for="plugin-market-project-trigger">${uiText("workbench.immersive-shell.add-2")}</label><button type="button" class="plugin-market-project-trigger" id="plugin-market-project-trigger" data-market-project-trigger popovertarget="plugin-market-project-menu" aria-labelledby="plugin-market-destination-label plugin-market-project-label" aria-haspopup="listbox" aria-expanded="false" disabled><strong id="plugin-market-project-label" data-market-project-label></strong>${icon("chevron-down")}</button><div id="plugin-market-project-menu" popover="auto" class="plugin-market-project-popover" data-market-project-popover role="listbox" aria-labelledby="plugin-market-destination-label"><nav data-market-project-options></nav></div><select data-market-project hidden tabindex="-1" aria-hidden="true" disabled></select><template data-market-project-check>${icon("check")}</template></div></header>
     <label class="plugin-market-search mw-input-group">${icon("search")}<input class="mw-input" type="search" data-market-search placeholder="${uiText("workbench.immersive-shell.search-plugins")}" aria-label="${uiText("workbench.immersive-shell.search-plugins")}" autocomplete="off"></label>
@@ -382,7 +370,7 @@ export function renderPluginMarket(primitives: ImmersiveShellPrimitives, directo
     ${renderPluginEventRecovery(readText)}
     <section class="plugin-market-installed" data-market-installed hidden><div class="plugin-market-section-head"><h2>${uiText("workbench.immersive-shell.added")}</h2></div><div class="plugin-market-installed-row" data-market-installed-row></div></section>
     <div class="plugin-market-scope mw-toggle-group" role="group" aria-label="${uiText("workbench.immersive-shell.filter-plugins")}"><button class="mw-toggle is-current" type="button" data-market-scope="all" aria-pressed="true">${uiText("workbench.immersive-shell.all")}</button><button class="mw-toggle" type="button" data-market-scope="added" aria-pressed="false">${uiText("workbench.immersive-shell.added")}</button></div>
-    <section class="plugin-market-catalog" data-market-catalog><div class="plugin-market-section-head"><h2>${uiText("workbench.immersive-shell.built")}</h2></div><div class="plugin-market-list">${rows}</div></section>
+    <div class="plugin-market-catalog" data-market-catalog>${groups}</div>
     <p class="plugin-market-empty" data-market-empty hidden>${uiText("workbench.immersive-shell.no-matching-plugins")}</p>
   </div>`;
 }

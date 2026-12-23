@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import https from "node:https";
+import { createServer, type AddressInfo, type Socket } from "node:net";
 import { EventEmitter } from "node:events";
 import { Readable } from "node:stream";
 import dns from "node:dns/promises";
 import { syncBuiltinESMExports } from "node:module";
-import { scriptAnysearchNetwork } from "./fixtures/source-network.js";
+import { isolateProxyEnvironment, scriptAnysearchNetwork } from "./fixtures/source-network.js";
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -69,18 +70,17 @@ test("Feed web search works behind a fake-IP proxy: the AnySearch host name is c
   const seen = scriptAnysearchNetwork(t, { system: "198.18.0.12", dnsRecord: "1.1.1.1", proxy: true });
   const result = await port(f).pull(webQuery(), run());
   assert.equal(result.materials[0]?.canonical_url, "https://research.example/interviews", "a fake-IP answer must not make the Feed source unavailable");
+  assert.deepEqual(result.search, { source_id: "builtin:anysearch", title: "AnySearch" }, "the pull names the search it went through");
   assert.deepEqual(seen.calls, ["search", "page"]);
   assert.ok(seen.recordQueries >= 2, "the synthetic answer is replaced by the system resolver's A and AAAA records");
   assert.equal(seen.systemLookups >= 1, true);
 });
 
-test("a fake-IP answer without a configured proxy is still refused before any connection", { timeout: 15_000 }, async t => {
+test("a fake-IP answer stands for the AnySearch host without a configured proxy too, and is never looked up again", { timeout: 15_000 }, async t => {
   const f = fixture(t);
   const seen = scriptAnysearchNetwork(t, { system: "198.18.0.12", dnsRecord: "1.1.1.1", proxy: false });
-  const result = await port(f).pull(webQuery(), run());
-  assert.deepEqual([result.outcome, result.materials.length], ["failed", 0]);
-  assert.deepEqual(result.receipts, [{ step: "search", errorCode: "connector.web_search.network" }], "the search service says it did not reach AnySearch");
-  assert.equal(seen.connections, 0, "the public-address gate rejects the synthetic address before connecting");
+  await port(f).pull(webQuery(), run());
+  assert.equal(seen.calls[0], "search", "the proxy's stand-in address is connected to; its certificate still has to be AnySearch's");
   assert.equal(seen.recordQueries, 0, "system address records are only queried when a proxy is configured");
 });
 
@@ -124,7 +124,7 @@ test("only anysearch-transport.ts knows how to reach AnySearch", () => {
       if (entry.isDirectory()) walk(path); else if (/\.(ts|mts)$/u.test(entry.name) && !entry.name.endsWith(".d.ts")) sources.push(path);
     }
   };
-  walk(join(import.meta.dirname, "..", "apps", "local-host", "src"));
+  for (const directory of ["apps/local-host/src", "horizontal/materials/src", "horizontal/connectors/src"]) walk(join(import.meta.dirname, "..", directory));
   const owners = sources.filter(file => /api\.anysearch\.com/u.test(readFileSync(file, "utf8")));
   assert.deepEqual(owners.map(file => file.split("/").at(-1)), ["anysearch-transport.ts"],
     "the host name, path and limits of AnySearch are written once");
@@ -234,6 +234,7 @@ test("the AnySearch transport pins the checked address over verified TLS, and re
 });
 
 test("the AnySearch transport refuses an oversized request or a wrong binding before any network call; a cancel before TLS completes sends no body and shutdown waits for the socket to close", { timeout: 15_000 }, async t => {
+  isolateProxyEnvironment(t);
   const controller = new AbortController();
   const connected = Promise.withResolvers<void>(), destroyed = Promise.withResolvers<void>(), releaseClose = Promise.withResolvers<void>();
   const socket = Object.assign(new EventEmitter(), { remoteAddress: "1.1.1.1", authorized: true });
@@ -271,6 +272,90 @@ test("the AnySearch transport refuses an oversized request or a wrong binding be
   } finally {
     releaseClose.resolve(); await transport.shutdown!(); t.mock.restoreAll(); syncBuiltinESMExports();
   }
+});
+
+test("behind a proxy, a search cancelled before the tunneled socket is handed out sends no body and shutdown waits for the request to close", { timeout: 15_000 }, async t => {
+  isolateProxyEnvironment(t, "http://explicit-test-proxy.invalid");
+  const controller = new AbortController();
+  const opened = Promise.withResolvers<void>(), destroyed = Promise.withResolvers<void>(), releaseClose = Promise.withResolvers<void>();
+  const request = new EventEmitter() as EventEmitter & { end(): void; destroy(): void };
+  let sent = 0;
+  request.end = () => { sent++; };
+  request.destroy = () => { destroyed.resolve(); void releaseClose.promise.then(() => request.emit("close")); };
+  t.mock.method(dns, "lookup", async () => [{ address: "1.1.1.1", family: 4 }]);
+  t.mock.method(https, "request", (options: https.RequestOptions) => {
+    assert.ok(options.agent instanceof https.Agent, "this search goes through the proxy");
+    opened.resolve();
+    return request as never;
+  });
+  syncBuiltinESMExports();
+  const transport = createAnySearchTransport();
+  try {
+    const failed = assert.rejects(transport.execute(anysearchCall(controller.signal)), /用户取消搜索/);
+    await opened.promise;
+    controller.abort(new Error("用户取消搜索"));
+    await failed; await destroyed.promise;
+    let closed = false;
+    const closing = transport.shutdown!().then(() => { closed = true; });
+    request.emit("socket", Object.assign(new EventEmitter(), { remoteAddress: "127.0.0.1", authorized: true }));
+    assert.equal(sent, 0, "a tunnel completed after cancellation cannot dispatch");
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(closed, false, "shutdown owns the request close barrier");
+    releaseClose.resolve(); await closing;
+    assert.equal(closed, true);
+  } finally {
+    releaseClose.resolve(); await transport.shutdown!(); t.mock.restoreAll(); syncBuiltinESMExports();
+  }
+});
+
+// Real Node agent and sockets against a proxy on this computer: Node leaves a tunnel it is still building open when its request is destroyed.
+for (const stage of ["the CONNECT is unanswered", "the TLS handshake is unanswered"] as const) {
+  test(`behind a proxy that stalls while ${stage}, cancelling a search closes the proxy connection and shutdown completes`, { timeout: 15_000 }, async t => {
+    const stalled = Promise.withResolvers<void>(), dropped = Promise.withResolvers<void>();
+    const open = new Set<Socket>(), requested: string[] = [];
+    const proxy = createServer(socket => {
+      open.add(socket);
+      socket.on("error", () => {});
+      socket.once("close", () => { open.delete(socket); dropped.resolve(); });
+      socket.once("data", head => {
+        requested.push(head.toString("latin1").split("\r\n")[0]!);
+        if (stage === "the CONNECT is unanswered") { stalled.resolve(); return; }
+        socket.once("data", () => stalled.resolve());
+        socket.write("HTTP/1.1 200 Connection established\r\n\r\n");
+      });
+    });
+    await new Promise<void>(resolve => proxy.listen(0, "127.0.0.1", resolve));
+    t.after(() => { for (const socket of open) socket.destroy(); proxy.close(); });
+    isolateProxyEnvironment(t, `http://127.0.0.1:${(proxy.address() as AddressInfo).port}`);
+    t.mock.method(dns, "lookup", async () => [{ address: "1.1.1.1", family: 4 }]);
+    syncBuiltinESMExports();
+    t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
+    const controller = new AbortController(), transport = createAnySearchTransport();
+    const failed = assert.rejects(transport.execute(anysearchCall(controller.signal)), /用户取消搜索/);
+    await stalled.promise;
+    controller.abort(new Error("用户取消搜索"));
+    await failed;
+    await transport.shutdown!(); await dropped.promise;
+    assert.deepEqual(requested, ["CONNECT 1.1.1.1:443 HTTP/1.1"], "the proxy is asked for the checked address, once");
+  });
+}
+
+test("a proxy that refuses the CONNECT makes AnySearch unavailable and its connection is closed", { timeout: 15_000 }, async t => {
+  const dropped = Promise.withResolvers<void>();
+  const proxy = createServer(socket => {
+    socket.on("error", () => {});
+    socket.once("close", () => dropped.resolve());
+    socket.once("data", () => socket.write("HTTP/1.1 403 Forbidden\r\n\r\n"));
+  });
+  await new Promise<void>(resolve => proxy.listen(0, "127.0.0.1", resolve));
+  t.after(() => { proxy.close(); });
+  isolateProxyEnvironment(t, `http://127.0.0.1:${(proxy.address() as AddressInfo).port}`);
+  t.mock.method(dns, "lookup", async () => [{ address: "1.1.1.1", family: 4 }]);
+  syncBuiltinESMExports();
+  t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
+  const transport = createAnySearchTransport();
+  await assert.rejects(transport.execute(anysearchCall(new AbortController().signal)), { code: "provider_unavailable" });
+  await transport.shutdown!(); await dropped.promise;
 });
 
 // S-18: a call whose authority is withdrawn while it waits for DNS, or after the socket is open but before TLS completes, sends nothing.

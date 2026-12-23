@@ -1,21 +1,152 @@
+import type { ExactActionReference } from "../platform/actions.js";
 import type { STATE_VOCABULARIES } from "../platform/state-vocabulary.js";
-/** The agent-host contract (`services/agent-host`): a runtime's capabilities, descriptor and health, session and run references and phases, and the adapter a runtime implements. */
 import type { AgentMemoryExecutionControl, AgentMemoryCapability } from "./agent-host-memory.js";
 import type { AgentRecoveryCapability, AgentScheduleCapability, AgentCheckpointsCapability, AgentMcpLibrary, AgentSubagentsCapability } from "./agent-host-ports.js";
-import type { AgentCreateSessionRequest, AgentStartExecution, AgentStartRequest } from "./agent-host-start.js";
+import type { AgentCreateSessionRequest, AgentSessionOwner, AgentStartExecution, AgentStartRequest } from "./agent-host-start.js";
 import type { AgentSessionView, AgentSessionStatus, AgentRunHandle, AgentRunView, AgentRunControl, AgentCommandOutputRef, AgentCommandOutput, AgentWriteCheckResult } from "./agent-host-run-view.js";
-import type { AgentProjectBoardCapability, AgentSessionMessagesCapability, AgentBackgroundCapability } from "./agent-host-session.js";
 import type { AgentCollaborationPort } from "./agent-collaboration.js";
 import type { AgentOriginalInput, AgentOriginalInputRef } from "./agent-inputs.js";
 
+// ── agent-host-conversation-board.ts ──
+
+/**
+ * A conversation's task board as a person may read it (91-2T, specs/conversation-execution-ui §conversation-board). It is the
+ * board the AI works on (Prologue's, opened under `molis-conversation:<session>`), seen through the Host: nothing here is
+ * kept anywhere else, and only a task's title is the AI's own words. Everything else is what the Host observed: who holds a
+ * task, where it stands, which session or command is doing it, when it began and ended. A field the Host could not observe is
+ * absent, never guessed; the AI is never asked to fill one in.
+ */
+
+/**
+ * Where a task stands, for the person. `waiting` is only what a person can unblock (a question or approval in its round, a
+ * step the board stopped for a person, a step a person holds); a task waiting on another task is `queued`. `held`: its round
+ * or sub-task was stopped and nothing goes on until someone continues it. `checking`: its outcome is not known (the line dropped while it
+ * was doing something outside); it is checked, never done again. `skipped` is a person's skip or a cancelled step. `unknown`: a
+ * session of another tool that cannot say whether it is running.
+ */
+export type AgentBoardTaskState = "queued" | "running" | "waiting" | "held" | "checking" | "failed" | "skipped" | "done" | "unknown";
+
+/**
+ * Who holds a task. A session is this conversation's own (`self`), one of its subtasks (`subtask`), or another conversation it
+ * was handed to (`conversation`, with that conversation's plugin, so a page can say which Agent has it). A role holds a task no
+ * session has taken up yet; a person holds one they took on themselves. `external` is a session of another tool the person
+ * follows here: only the Host writes its task, from what that session reports, and no round takes it up.
+ */
+export type AgentBoardHolder =
+  | { readonly kind: "session"; readonly relation: "self"; readonly session_id: string }
+  | { readonly kind: "session"; readonly relation: "subtask"; readonly session_id: string; readonly subagent_id: string; readonly title: string }
+  | { readonly kind: "session"; readonly relation: "conversation"; readonly session_id: string; readonly plugin_id?: string }
+  | { readonly kind: "role"; readonly character_id: string }
+  | { readonly kind: "person"; readonly actor_id: string }
+  /** Background work of a plugin's action (`background_job`): the plugin does it, no session and no round. */
+  | { readonly kind: "job"; readonly plugin_id: string; /** Where the person opens it, when its owner says so (`job_report`). */ readonly open?: { readonly surface: string; readonly id: string } }
+  | ({ readonly kind: "external"; /** Where the session is shown. */ readonly open: { readonly surface: string; readonly id: string } } & AgentFollowedSession);
+
+/**
+ * The current attempt at a task: the session and round doing it, and what that round did for it, in order, as the runtime's own
+ * receipts record it (never what a model reported). A page shows the round, or the command when that is what is running.
+ */
+export interface AgentBoardAttempt {
+  readonly session_id: string;
+  readonly run_id?: string;
+  /** The commands it ran, each by the id the runtime's background reader knows it by. */
+  readonly commands: readonly string[];
+  /** The files it wrote, each by the checkpoint the write was recorded under: the round's `turn_changes` name each file and its digest. */
+  readonly checkpoints: readonly string[];
+}
+
+export interface AgentBoardTask {
+  /** The task's id on its board; with `generation` it names one handling of it (a retry, a hand-over or a cancel starts the next). */
+  readonly id: string;
+  readonly generation: number;
+  /** The one sentence the task was opened with. `ai`: a model wrote it in a reply; `host`: the Host put it there (a confirmed plan, a person's request). */
+  readonly title: string;
+  readonly title_from: "ai" | "host";
+  readonly state: AgentBoardTaskState;
+  /** The task it sits under. */
+  readonly parent?: string;
+  /** Tasks that must end before it starts. */
+  readonly after?: readonly string[];
+  readonly holder?: AgentBoardHolder;
+  /** The background job this task follows: its owner's status query and the input that asks for it. The Host reads how the job stands from there. */
+  readonly job?: { readonly action: ExactActionReference; readonly input: unknown };
+  readonly attempt?: AgentBoardAttempt;
+  /** A child handed an unfinished step back to this session. Its own record
+   * stays reachable while its authority still identifies this generation.
+   * This is not a current attempt and does not make the child the holder. */
+  readonly returned_by?: { readonly subagent_id: string; readonly session_id: string };
+  /** Where it was handed from: a task on another conversation's board. */
+  readonly handed_from?: { readonly session_id: string; readonly task_id: string };
+  readonly started_at_ms?: number;
+  readonly ended_at_ms?: number;
+}
+
+/** A conversation's whole board at one version. Tasks are in the board's order; a parent comes before what it holds. */
+export interface AgentConversationBoardView {
+  readonly session_id: string;
+  readonly version: number;
+  readonly tasks: readonly AgentBoardTask[];
+}
+
+/**
+ * One frame of a followed board. Each `view` is the whole board at its version; a page keeps the newest and drops any older
+ * one that arrives late. `unreadable`: the board could not be read just now (the work goes on regardless); the page says so,
+ * keeps what it had marked as from then, and may read again. A stream that stops was cut (access, account, connection): the
+ * page says the board is offline and follows again.
+ */
+export type AgentConversationBoardFrame =
+  | { readonly type: "view"; readonly view: AgentConversationBoardView }
+  | { readonly type: "unreadable" };
+
+/** A session another tool keeps (an entry of the external tool registry), by the key Sessions knows it by. */
+export interface AgentFollowedSession { readonly entry_id: string; readonly session_key: string }
+
+export type AgentFollowedState = Extract<AgentBoardTaskState, "running" | "waiting" | "held" | "unknown">;
+
+/** The conversation whose board a followed session is on, or would be. */
+export interface AgentFollowingConversation { readonly project_id: string; readonly plugin_id: string; readonly session_id: string; readonly title: string }
+
+/**
+ * Sessions of other tools the person follows on a conversation's board, one task each. The task is all that is kept of it: a
+ * conversation that ends takes the task with it, and then the session is followed no more.
+ */
+export interface AgentFollowedSessionsCapability {
+  list(): Promise<AgentFollowedSession[]>;
+  find(session: AgentFollowedSession): Promise<AgentFollowingConversation | undefined>;
+  /** Among these plugins' open conversations in the project, the one a round last started in. */
+  latest(project_id: string, plugin_ids: readonly string[]): Promise<AgentFollowingConversation | undefined>;
+  follow(session: AgentFollowedSession, on: { readonly session_id: string; readonly title: string; readonly state: AgentFollowedState }): Promise<void>;
+  /** Where the session stands now; nothing happens to one that is not followed. */
+  report(session: AgentFollowedSession, state: AgentFollowedState): Promise<void>;
+  unfollow(session: AgentFollowedSession): Promise<void>;
+}
+
+/**
+ * A runtime's conversation boards, read by the conversation's session. `observe` calls back with the whole board each time it,
+ * or anything a task's state is read from (the round doing a task), changes; the first call is the board as it is now.
+ */
+export interface AgentConversationBoardCapability {
+  read(session: { readonly runtime_id: string; readonly session_id: string }): Promise<AgentConversationBoardView>;
+  observe(session: { readonly runtime_id: string; readonly session_id: string }, listener: (view: AgentConversationBoardView) => void,
+    failed: (error: unknown) => void): () => void;
+  readonly followed: AgentFollowedSessionsCapability;
+}
+
+// ── agent-host-runtime.ts ──
+
 /**
  * What kind of end a Run's `stop_reason` describes. The Host sets it where it learned the end (an SDK code or event), so
- * no reader has to parse the reason's words to tell a guardrail from a timeout.
+ * no reader has to parse the reason's words to tell a guardrail from a timeout. A model call the provider failed is
+ * `model-failed`, with the provider's reason in the run's `model_failure`: the same reason, words and next step a single
+ * call gets. `model-error` is the runtime failing for a reason that is not the provider's.
  */
 export const AGENT_STOP_CATEGORIES = [
-  "memory-permission", "turn-limit", "budget", "time-limit", "model-idle", "auth", "rate-limit", "service-unavailable", "network", "context-overflow",
-  "refused", "output-truncated", "interrupted", "compaction-failed", "compaction-cancelled", "guardrail", "guardrail-error", "cancelled",
-  "stopped", "outcome-unknown", "path-protected", "storage-unavailable", "room-full", "model-error",
+  "memory-permission", "turn-limit", "budget", "time-limit", "model-idle", "model-failed", "interrupted", "compaction-failed",
+  "compaction-cancelled", "guardrail", "guardrail-error", "cancelled", "stopped", "outcome-unknown", "path-protected",
+  "storage-unavailable", "room-full", "model-error",
+  // The Host stopped the round itself: a question or a suggestion for the person came malformed twice, or an instruction or method
+  // a supplement named is gone.
+  "question-unreadable", "suggestion-unreadable", "supplement-unavailable",
 ] as const;
 export type AgentStopCategory = (typeof AGENT_STOP_CATEGORIES)[number];
 
@@ -65,9 +196,6 @@ export type AgentRuntimeCapabilityMatrix = Record<AgentRuntimeCapability, AgentC
 
 export interface AgentRuntimeDescriptor {
   supports_action_tools?: boolean;
-  supports_workspace_none?: boolean;
-  /** Runs business roles: no directory, the unified actions given at start and the root-free host tools. */
-  supports_workspace_business?: boolean;
   /** Has verified a Character's tool limits (its host tools and its actions) against the Runtime's own tool gates; a Runtime without this refuses a Character instead of running it unlimited. */
   supports_character_limits?: boolean;
   runtime_id: string;
@@ -94,11 +222,11 @@ export type ProjectRuntimeResolution =
 export function resolveProjectRuntime(runtimes: readonly AgentRuntimeDescriptor[], pickedId: string | null): ProjectRuntimeResolution {
   if (pickedId === null) {
     const first = defaultAgentRuntime(runtimes);
-    return first ? { runtime: first, picked: false } : { runtime: null, picked: false, reason: "宿主还没有可用的运行时" };
+    return first ? { runtime: first, picked: false } : { runtime: null, picked: false, reason: "No available execution engine is configured" };
   }
   const picked = runtimes.find(runtime => runtime.runtime_id === pickedId);
   if (picked && hostsAgentSessions(picked)) return { runtime: picked, picked: true };
-  return { runtime: null, picked: true, reason: `项目选定的运行时「${picked?.display_name ?? pickedId}」现在不可用，请在项目设置里改选，或恢复为默认运行时` };
+  return { runtime: null, picked: true, reason: `The selected execution engine "${picked?.display_name ?? pickedId}" is currently unavailable. Choose another one in project settings or restore the default.` };
 }
 
 export interface AgentRuntimeHealth {
@@ -113,6 +241,9 @@ export interface AgentSessionRef {
   session_id: string;
   runtime_id: string;
 }
+
+/** Only the Host resolving a delegated question supplies this, outside the person's input. */
+export interface AgentParentAnswer { run: AgentRunRef; basis: string }
 
 export interface AgentRunRef {
   run_id: string;
@@ -168,7 +299,26 @@ export interface AgentSessionWriteObservation {
   dispose(): void;
 }
 
+/** Host-only reference. The revision binds the preview to its dispatch without exposing tool input. */
+export interface AgentHandoffWrite {
+  effect_id: string;
+  run_id: string;
+  call_id?: string;
+  review_id?: string;
+  summary: string;
+  revision: string;
+}
+
+type HandoffWriteState = "pending" | "completed" | "failed";
+
 export interface AgentSessionLifecycleCapability {
+  /** Host-only, same owner. The SDK archives the predecessor and replays the same key to the same successor. */
+  handoffWrites?(session: AgentSessionRef): Promise<AgentHandoffWrite[]>;
+  handoff?(session: AgentSessionRef, key: string, title: string, writes?: readonly AgentHandoffWrite[]): Promise<AgentSessionRef & { checkFirst: string[] }>;
+  /** Read current outcomes in receipt order without inspecting or reconciling dispatches. */
+  readHandoffWrites?(session: AgentSessionRef, owner: AgentSessionOwner): Promise<{ effect_id: string; state: HandoffWriteState }[]>;
+  /** Inspect one original dispatch acknowledged for this successor. */
+  checkHandoffWrite?(session: AgentSessionRef, owner: AgentSessionOwner, effectId: string): Promise<HandoffWriteState>;
   observeWrites?(sessions: readonly AgentSessionRef[]): AgentSessionWriteObservation;
   /** Original App owner only, including after SDK root removal. Missing is explicit; malformed index is an error.
    * This grants no read/write or model permission. Used only to reconcile an already accepted fixed deletion. */
@@ -200,6 +350,18 @@ export interface AgentRuntimeAdapter {
   withEffect?<T>(control: AgentMemoryExecutionControl, operation: () => Promise<T>): Promise<T>;
   /** The Runtime's own account of its assembly, for the developer diagnostics page; absent when it keeps none. */
   diagnostics?(): AgentRuntimeDiagnostics;
+  /**
+   * Whether this Runtime's commands run inside a working system sandbox, as its Host reports it: the same fact its command reviews read
+   * before a space's efficient workspace tier may answer one by itself (105-1a). The settings page shows it; nobody probes for it.
+   * Absent, commands have no sandbox to run in.
+   */
+  commandSandbox?(): boolean;
+  /**
+   * The person's informed decision to let commands run while this computer has no working system sandbox (D-28, 65-0), handed to the
+   * Runtime's Host as it changes: it applies to the commands that follow, and withdrawing it stops the commands still running without
+   * one. Where the sandbox works it changes nothing. The Host calls it only with the person's decision as stored at that moment.
+   */
+  setCommandSandboxConsent?(approved: boolean): Promise<void>;
   readonly sessionLifecycle?: AgentSessionLifecycleCapability;
   readonly recovery?: AgentRecoveryCapability;
   readonly schedule?: AgentScheduleCapability;
@@ -223,10 +385,14 @@ export interface AgentRuntimeAdapter {
   /** Supplements to a round, with what became of each (agent-inputs). */ readonly inputs?: import("./agent-inputs.js").AgentInputsPort;
   /** Background commands of the project's sessions. */
   readonly background?: AgentBackgroundCapability;
+  /** Each conversation's task board as a person reads it (91-2T); absent where the runtime keeps no boards. */
+  readonly conversationBoard?: import("./agent-host-runtime.js").AgentConversationBoardCapability;
+  /** Each conversation's goal, step pause and sessions (agent-conversations); absent where the runtime keeps none. */
+  readonly conversation?: import("./agent-conversations.js").AgentConversationCapability;
   start(request: AgentStartRequest, execution?: AgentStartExecution): Promise<AgentRunHandle>;
   read(run: AgentRunRef): Promise<AgentRunView>;
   observe(run: AgentRunRef, listener: (view: AgentRunView) => void): () => void;
-  control(run: AgentRunRef, control: AgentRunControl): Promise<void>;
+  control(run: AgentRunRef, control: AgentRunControl, fromParent?: AgentParentAnswer): Promise<void>;
   /** Verified checks of the requested writes in this round. An unreadable receipt is omitted. */
   readWriteChecks?(session: AgentSessionRef, runId: string, writeIds: string[]): Promise<AgentWriteCheckResult[]>;
   readCommandOutput(
@@ -237,3 +403,238 @@ export interface AgentRuntimeAdapter {
   readonly mcpLibrary?: AgentMcpLibrary;
   readonly subagents?: AgentSubagentsCapability;
 }
+
+// ── agent-host-session.ts ──
+
+/** Original SDK facts. A reported success is never a user acceptance. */
+/**
+ * One conversation on its project's board: the board carries one cell per conversation with work in hand there, kept
+ * by the Host. `paths` is what its rounds named or wrote, used to find overlaps.
+ */
+export interface AgentProjectConversation {
+  /** The runtime session (the conversation). */
+  session_id: string;
+  /** The session's title. */
+  title: string;
+  /** What its latest main round was asked to do, as the person asked it (whole; a list may show it shortened). */
+  doing: string;
+  /**
+   * `running`: a main round runs now; `waiting-conversation`: its next round waits for another conversation (`waits_for`);
+   * `waiting-person`: it has unfinished cells and no round running; `idle`: nothing in hand.
+   */
+  state: "running" | "waiting-person" | "waiting-conversation" | "idle";
+  directory: string;
+  paths: string[];
+  /** The conversations (session ids) its next round waits for. */
+  waits_for?: string[];
+  updated_at_ms: number;
+  /** While it waits for a conversation: the wait that starts its next round (agent-collaboration). */
+  wait_id?: string;
+}
+
+/** Another conversation under way in the same directory whose files overlap a scope. */
+export interface AgentProjectConversationOverlap {
+  conversation: AgentProjectConversation;
+  paths: string[];
+}
+
+export interface AgentProjectBoardCapability {
+  /** `probe`: a round about to start (its directory and task or plan text); overlaps are found against it. */
+  read(project: string, probe?: { session_id?: string; directory: string; text: string }): Promise<{ items: AgentProjectConversation[]; overlaps: AgentProjectConversationOverlap[] }>;
+  /**
+   * Hold a conversation's next round until another conversation (`after`, its session id) has nothing in hand; the person
+   * decided. A cell on the waiting conversation's board waits on the other's cell on the project board.
+   */
+  queue(project: string, input: { session: AgentSessionRef; directory: string; task: string; after: string; title?: string }, actorId: string): Promise<AgentProjectConversation>;
+  /** Give up a wait (`wait_id` from `queue`); `note` says why. */
+  release(project: string, waitId: string, actorId: string, note: string): Promise<void>;
+}
+
+/** A message one session of a project sent another (the SDK's envelope). Data for its recipient, never an approval. */
+export interface AgentSessionMessage {
+  message_id: string;
+  from_session: string;
+  to_session: string;
+  from_title: string;
+  to_title: string;
+  kind: "request" | "notice" | "reply";
+  body: string;
+  state: "queued" | "delivered" | "accepted" | "rejected" | "completed" | "expired" | "cancelled";
+  sent_at_ms: number;
+  in_reply_to?: string;
+  /** The sender waits for the answer before going on. */
+  await_reply?: true;
+  /** For the people working the sessions (a delegation), never handed to a model. */
+  audience?: "people";
+  /** The App's own references it carries (fixed outputs, materials). */
+  attachments?: AgentMessageAttachment[];
+  /** Every step it went through, oldest first. */
+  history?: Array<{ event: string; state: AgentSessionMessage["state"]; at_ms: number; by?: string; note?: string; attachments?: AgentMessageAttachment[]; late?: true }>;
+  /** How many times the work has been passed on. */
+  hops?: number;
+}
+
+export interface AgentMessageAttachment { kind: string; id: string; version?: number; title?: string }
+
+/** A message the App sends for a person, to the people working another session. */
+export interface AgentPeopleMessageInput {
+  from_session: string;
+  to_session: string;
+  kind: "request" | "reply";
+  body: string;
+  in_reply_to?: string;
+  attachments?: AgentMessageAttachment[];
+  ttl_ms?: number;
+  hops?: number;
+}
+
+/** What a person does with a message for people; `event` names it in the App's words, `note` says why. */
+export type AgentPeopleMessageAction = "deliver" | "accept" | "reject" | "complete" | "cancel" | "record";
+
+export interface AgentSessionMessagesCapability {
+  read(project: string, sessionId?: string): Promise<AgentSessionMessage[]>;
+  cancel(project: string, messageId: string): Promise<void>;
+  /**
+   * The person made a session the priority: the sessions whose work under way overlaps its own (at most five) are
+   * told, on its behalf, to make way for those files. Nothing is paused; who stops is still the person's call.
+   */
+  prioritize?(project: string, sessionId: string, actorId: string): Promise<{ notified: string[]; paths: string[] }>;
+  /** Send a message for people (a delegation, a delivery) on a person's behalf. */
+  sendForPeople?(project: string, input: AgentPeopleMessageInput, actorId: string): Promise<AgentSessionMessage>;
+  /** Move a message for people on: delivered, accepted or rejected (with why), completed, cancelled, or a note. */
+  act?(project: string, messageId: string, action: AgentPeopleMessageAction, detail: { event?: string; note?: string; attachments?: AgentMessageAttachment[] }, actorId: string): Promise<AgentSessionMessage>;
+}
+
+/** A background command of a session: it keeps running after the round that started it, until it ends or is stopped. */
+export interface AgentBackgroundTask {
+  task_id: string;
+  session_id: string;
+  run_id?: string;
+  summary: string;
+  state: "running" | "succeeded" | "failed" | "stopped" | "interrupted";
+  exit_code?: number;
+  started_at_ms: number;
+  ended_at_ms?: number;
+}
+
+export interface AgentBackgroundCapability {
+  read(project: string, sessionId?: string): Promise<AgentBackgroundTask[]>;
+  /** The person stops a running command. */
+  stop(project: string, taskId: string): Promise<boolean>;
+}
+
+/** Who holds a step: only its holder reports on it. */
+export interface AgentStepOwner {
+  kind: "session" | "subtask" | "person" | "none" | "other";
+  /** How the holder reads in the Host's words, for the round's model: 本会话, 子任务「…」, 用户, 没人认领. A page says `kind` in its own words. */
+  label: string;
+  /** A subtask's title: the key the coordinator gave it when dispatching it. */
+  title?: string;
+  /** The subtask holding it, as listed in the round's subagents. */
+  subagent_id?: string;
+  /** The person holding it. */
+  actor_id?: string;
+  /** A session holds it but has no round running and has not moved it for two hours: the person may reassign it. */
+  expired?: true;
+}
+
+/** Who wrote a step's report. */
+export interface AgentStepReportAuthor {
+  /** `handover`: the report records the step passing from one holder to another. */
+  kind: "session" | "subtask" | "person" | "handover" | "other";
+  /** In the Host's words, for the round's model: 本会话, 子任务「…」, 用户, 改派. A page says `kind` in its own words. */
+  label: string;
+  /** A subtask's title: the key the coordinator gave it when dispatching it. */
+  title?: string;
+}
+
+export interface AgentStepProgressSummary {
+  /** Weighted completion percentage (0..100), clamped below 100 while any in-scope leaf is incomplete (CHO-33). Null when zero in-scope leaves carry story points. */
+  weighted_percent: number | null;
+  completed_points: number;
+  total_points: number;
+  estimated_leaves: number;
+  unestimated_leaves: number;
+  completed_unestimated_leaves: number;
+  removed_scope_leaves: number;
+  removed_scope_points: number;
+}
+
+/**
+ * One round's plan as it stands on its conversation's board: the cells of plan `plan` on board `taskboard_id`. Rounds that
+ * continue that plan read the same cells, so (`taskboard_id`, `plan`) is the plan's identity across rounds.
+ */
+export interface AgentStepBoard {
+  /** The conversation board the plan's cells are on. */
+  taskboard_id: string;
+  /** Which of the conversation's plans this is, counted from 1 on that board. */
+  plan: number;
+  version: number;
+  /** Every cell of this plan has ended (the board itself never ends). */
+  terminal: boolean;
+  progress_summary?: AgentStepProgressSummary;
+  /** In execution order: dependencies first, the original plan order breaking ties. */
+  nodes: Array<{
+    id: string;
+    state: "not-started" | "ready" | "running" | "waiting" | "succeeded" | "failed" | "cancelled" | "blocked" | "needs-reconciliation";
+    /** Who reported; a handover says so. */
+    reports: Array<{
+      note: string; at_ms: number; by?: AgentStepReportAuthor; handover?: true;
+      /** Inputs the report is about. */
+      inputs?: import("./agent-inputs.js").AgentInputRef[];
+      /**
+       * The person's decision this report records (a reconcile, or letting a blocked step go on), set by the Host from
+       * its own record of the amendment. Note text never sets it: a note is for reading, and anyone holding the step can write one.
+       */
+      decision?: "confirm-done" | "rerun" | "unblock";
+    }>;
+    owner?: AgentStepOwner;
+    /** The SDK node title; a person's inserted step carries its own. */
+    title?: string;
+    depends_on?: string[];
+    parent_id?: string;
+    /** Added by a person during the run, not part of the confirmed plan. */
+    inserted?: { acceptance: string; author: { kind: "person"; actor_id: string } };
+    /** The inputs this step was added for, as the runtime's board records them (pointers only; the session owns the inputs). Absent: none. */
+    origins?: import("./agent-inputs.js").AgentInputRef[];
+    /** Positive story points (the plugin picks its own scale) or null when unestimated (CHO-29). */
+    story_points?: import("./agent-host-start.js").AgentStoryPoints | null;
+    estimate_source?: import("./agent-host-start.js").AgentEstimateSource;
+    estimate_reason?: string;
+    /** Leaf completion fraction 0..1; succeeded is 1, running/stopped preserve reported progress < 1 (CHO-31..33). */
+    progress?: number;
+    progress_basis?: string;
+    /** Explicitly skipped by a person (remains in active denominator, unlike scope_removed) (CHO-32). */
+    skipped?: true;
+    /** Explicitly removed from scope (excluded from denominator, unlike unfinished stopped steps) (CHO-32). */
+    scope_removed?: true;
+    /** A command in this step ended with an unknown outcome; excluded from completion until a person checks it (BL-222). */
+    unknown_outcome?: true;
+  }>;
+}
+
+/**
+ * A person's change to a running plan. Each one is an SDK board operation recorded as a report on the
+ * board itself; the confirmed plan Artifact is never rewritten.
+ */
+export type AgentStepAmendment =
+  | { kind: "skip"; node: string; reason?: string }
+  /**
+   * `mine`: the person takes the new step on themselves. `origin`: the supplement the step is for, one input of this round
+   * (the AI said it is a new task, and the person added it); the Host checks it is this round's and not taken back.
+   */
+  | { kind: "insert"; after: string; title: string; acceptance: string; mine?: true; origin?: string; parent_id?: string; story_points?: import("./agent-host-start.js").AgentStoryPoints | null; estimate_source?: import("./agent-host-start.js").AgentEstimateSource; estimate_reason?: string }
+  | { kind: "unblock"; node: string; note: string }
+  | { kind: "move"; node: string; direction: "up" | "down" }
+  /** Hand an unfinished step to the person themselves, or back to the round's session. */
+  | { kind: "assign"; node: string; to: "me" | "session" }
+  /** The person's own result on a step they hold. */
+  | { kind: "resolve"; node: string; state: "succeeded" | "failed"; note: string }
+  /** Set or clear story points on a step (CHO-29, CHO-35). */
+  | { kind: "estimate"; node: string; story_points: import("./agent-host-start.js").AgentStoryPoints | null; reason?: string }
+  /** Record partial progress (0..1) and its factual basis on a step (CHO-32). */
+  | { kind: "progress"; node: string; progress: number; basis: string }
+  /** Explicitly move a step out of scope so it leaves the weighted denominator with a recorded reason (CHO-32). */
+  | { kind: "remove-scope"; node: string; reason?: string }
+  /** Reconcile a step whose command outcome was unknown: either confirm it completed or reset it to run again (BL-222). */
+  | { kind: "reconcile"; node: string; action: "confirm-done" | "rerun"; note: string };

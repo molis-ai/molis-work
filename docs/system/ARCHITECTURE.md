@@ -1,141 +1,142 @@
-# Molis Work 系统架构
+# Molis Work system architecture
 
-状态：已确认（F1）  
-详细 Contract：[`specs/molis-work-architecture-reorganization/spec.md`](../../specs/molis-work-architecture-reorganization/spec.md)
+Status: confirmed (F1)
 
-## 1. 一句话结构
+Detailed contract: [`specs/archive/molis-work-architecture-reorganization/spec.md`](../../specs/archive/molis-work-architecture-reorganization/spec.md)
 
-用户在本地产品里工作；Module 与插件各自保存自己拥有的事实（每项事实一个主人），Horizontal Service 执行可复用的技术工作，平台产品服务承载记忆、放置、搜索等跨插件的产品策略，统一动作服务让页面、助理、工作流和 MCP 从同一目录调用能力，App 负责把它们装起来。Server 保持轻量，主要做 Team 身份、交换、同步和少量 Team Plugin 执行，不复制本地产品。
+## 1. The structure in one sentence
+
+The person works in the local product; Modules and plugins each keep the facts they own (one owner per fact), horizontal services do reusable technical work, platform product services carry cross-plugin product policies such as memory, placement and search, the unified action service lets pages, the assistant, workflows and MCP call actions from the same catalog, and the App assembles them. The Server stays light: it mainly handles Team identity, exchange, sync and a little Team Plugin execution, and it does not copy the local product.
 
 ```text
-Desktop / Workbench / CLI / MCP（stdio MCP 经动作网关转发）
+Desktop / Workbench / CLI / MCP (stdio MCP is forwarded through the action gateway)
               ↓
-   Local Host（一个 Home 一个常驻宿主）
-   统一动作服务 · Plugin Runtime · Agent Host/Prologue
+   Local Host (one resident Host per Home)
+   unified action service · Plugin Runtime · Agent Host/Prologue
       ┌───────┼────────┐
-   Modules  Horizontal  Plugins（含各自私有库）
+   Modules  Horizontal  Plugins (each with its own private databases)
       ↓         ↓            ↓
    Storage   Adapters     Storage
-（Exchange 尚未实现；Lightweight Server 只有实验实现，没有产品入口）
+(Exchange is not implemented yet; Lightweight Server has only an experimental implementation and no product entry point)
 ```
 
-## 2. 产品概念
+## 2. Product concepts
 
-- `User` 是个人身份和 Personal 数据 owner。
-- `Team` 是成员、权限和 Team Plugin 决策的边界。
-- `Project` 是工作边界。Home 级持久化 SQLite 统一收敛为 **4 个块**（`home/home.db`、`observation/observation.db`、`search/search.db`、`sync/sync.db`）加 `projects/catalog.db`、`server/server.sqlite`、每分区主库 `<partition>/molis-work.db` 与每分区插件独立库 `<partition>/libraries/<plugin_uuid>.db`（全线 WAL + `synchronous=NORMAL`，幂等 `CREATE TABLE IF NOT EXISTS`）。全部有状态插件通过 Manifest `databases.partition` 声明存储，按 `(plugin, partition)` 独立实例化（`databases.project`、`PARTITION_MAIN_GROUP` 与 `ProjectPluginPlatform` 已删除）；[事实总账](../SSOT-MATRIX.md)列出各插件的主人。
-- `Space` 是账号级本地/个人资产隔离边界；Home 内「个人空间」是与普通项目完全同构的保留分区，落盘目录统一为 `projects/personal/`（`projects/personal/molis-work.db`、`projects/personal/libraries/<plugin_uuid>.db`），不列为普通项目、不能改名或删除。带代码的外部包同样支持装入个人空间（首次安装确认单明确提示「会在你所有项目里运行」）。
-- `project_id` 是唯一的 Project identity：目录条目用它标识项目，宿主据此选择分区主库。Goals 在该库内用单行记录保存当前目标。不创造平行的 Board 产品概念。
+- `User` is the personal identity and the owner of Personal data.
+- `Team` is the boundary for members, permissions and Team Plugin decisions.
+- `Project` is the work boundary. Home-level persistent SQLite converges into **4 blocks** (`home/home.db`, `observation/observation.db`, `search/search.db`, `sync/sync.db`) plus `projects/catalog.db`, `server/server.sqlite`, one main database per partition `<partition>/molis-work.db`, and one plugin database per partition `<partition>/libraries/<plugin_uuid>.db` (WAL + `synchronous=NORMAL` throughout, idempotent `CREATE TABLE IF NOT EXISTS`); the body of a fixed asset is a write-once file under `blobs/` named by its id, registered in `asset_blobs` in `home/home.db` (`packages/storage`). Every stateful plugin declares its storage through the Manifest's `databases.partition` and is instantiated separately per `(plugin, partition)` (`databases.project`, `PARTITION_MAIN_GROUP` and `ProjectPluginPlatform` are removed); the [fact ledger](../SSOT-MATRIX.md) lists the owner for each plugin.
+- `Space` is the account-level isolation boundary for local/personal assets; the "personal space" in a Home is a reserved partition built exactly like an ordinary project, stored under `projects/personal/` (`projects/personal/molis-work.db`, `projects/personal/libraries/<plugin_uuid>.db`); it is not listed as an ordinary project and cannot be renamed or deleted. External packages with code can also be installed into the personal space (the first-install confirmation sheet says plainly: "Installing in Personal Space activates this plugin across all your projects.").
+- `project_id` is the only Project identity: catalog entries use it to identify a project, and the Host uses it to choose the partition's main database. Goals keeps the current Goal as a single-row record in that database. No parallel Board product concept is created.
 
-本地 Plugin 默认个人安装、个人数据且不同步。只有用户在 Plugin 内选择“共享到某个 Team Project”后，Plugin 才把固定成果发布为可交换内容（Team 交换尚未实现）。Server 上运行的 Team Plugin 由 Team 决定安装和授权。
+Local plugins are installed per person by default, hold personal data and do not sync. Only after the person chooses "Share to a Team Project" inside a plugin does the plugin publish fixed artifacts as exchangeable content (Team exchange is not implemented yet). Team Plugins running on the Server are installed and authorized by the Team's decision.
 
-个人 Home 未配置同步端点时停用同步。宿主可显式启用本机联调（`http://127.0.0.1:8788`），或从可信配置选择非回环 HTTPS 来源。配置入口见 [personal-sync.ts](../../apps/local-host/src/personal-sync.ts)，地址判定见 [endpoint.ts](../../modules/sync-replication/src/endpoint.ts)。生产部署与真实双设备验收仍待完成，见[个人同步需求书](../../specs/personal-cloud-sync/spec.md)。团队同步仍在规划中。
+When a personal Home has no sync endpoint configured, sync is off. The Host can explicitly enable local integration testing (`http://127.0.0.1:8788`), or choose a non-loopback HTTPS source from trusted configuration. The configuration entry is in [personal-sync.ts](../../apps/local-host/src/personal-sync.ts), and the address check is in [protocol.ts](../../modules/sync-replication/src/protocol.ts). Production deployment and real two-device acceptance are still to be done; see the [personal sync requirements](../../specs/personal-cloud-sync/spec.md). Team sync is still being planned.
 
-## 3. 五类代码边界
+## 3. Five kinds of code boundary
 
 ### Module
 
-回答“这条正式事实归谁管”。每个 Module 拥有自己的状态、规则、Repository、Query、Command 和 Event。它可以通过公开 Contract 调用另一个 Module，但不能导入对方实现或查询对方 Store。
+Answers "who governs this formal fact". Each Module owns its own state, rules, Repository, Query, Command and Event. It can call another Module through a public contract, but it cannot import the other Module's implementation or query its Store.
 
 ### Horizontal Service
 
-回答“这类技术工作怎样可靠执行”。包括定时调度与到期登记（`horizontal/scheduler`）、本机终端宿主（`horizontal/runtime-host`）、Agent 与模型运行时（`horizontal/agent-host`）以及中央账号协议与宿主会话适配（`horizontal/account`）；原连接器宿主存储（`horizontal/connector-host`）已于 `SLIM-09` 并入宿主 `apps/local-host/src/connectors/`。它可以保存 cursor、lease、retry 等技术状态，但不拥有、也不决定插件或 Module 的业务结果；跨插件的产品策略归下一类。
+Answers "how this kind of technical work runs reliably". This includes scheduling and the due registry (`horizontal/scheduler`), the local terminal host (`horizontal/runtime-host`), the Agent and model runtime (`horizontal/agent-host`), language servers for project folders (`horizontal/code-intelligence`), the Home's DevTools-driven browser and surface driver (`horizontal/browser`), computer use through the native helper (`horizontal/computer`), reading files, pages and attachments (`horizontal/materials`), installing, connecting and uninstalling (`horizontal/installer`), the person's connections to outside services (`horizontal/connectors`), and the central account protocol and Host session adapter (`horizontal/account`). A horizontal service may keep technical state such as cursor, lease and retry, but it does not own or decide the business results of plugins or Modules; cross-plugin product policy belongs to the next kind.
 
-### 平台产品服务
+### Platform product services
 
-回答“跨插件的产品行为由谁统一管”。目录与归属见[事实总账 §6](../SSOT-MATRIX.md#6-horizontal-services-与平台产品服务)，包括记忆（`horizontal/memory`）、放置（`horizontal/placement`）、系统搜索（`horizontal/search`）、项目资料（`horizontal/knowledge`）、呈现组合（`horizontal/surfaces`）、能力包目录（`horizontal/kit`）、主线服务（`horizontal/mainline`，事项线的读取、后台任务总表的读取与命令，第 32 批起）、Home 外观（`horizontal/appearance`）、观测采集（`horizontal/observation`）、端到端评测（`horizontal/evaluation`）、外部会话（`horizontal/sessions`）、场景包（`horizontal/blueprints`）以及项目审批与可信决定（`horizontal/permissions`）；原独立包 `horizontal/home` 已退场、证据持有账本（`horizontal/evidence`）已于 `SLIM-05` 并入 `packages/storage`（`home/home.db` `evidence_holds`）、随本人设置（`horizontal/person-settings`）与项目自动化建议（`horizontal/automation-recommender`）已于 `BLIND-28` 并入宿主 `apps/local-host/src/{person-settings,automation-recommender}/`；情境排序在 `packages/kernel` 的 `contextual.ts`，是内核里的例外。它们可以持有跨插件的策略——哪些内容可以记住、对象放在哪里、搜索结果怎样按调用者权限聚合、呈现怎样按位置和对象组合、能力包怎样现算、外观怎样选择与恢复默认、情境里先给用户看什么——也可以保存本服务自己的机制记录，例如记忆的开关与候选、放置的关联与来源、可删除重建的搜索索引、外部会话的读取范围与归属决定、项目自动化建议偏好、平台可信决定与项目审批规则；但不拥有任何业务事实：对象事实总向所有者读取，策略不改写插件或 Module 的事实，也不替它们决定业务结果。它们的能力以系统动作登记在同一个动作目录里，情境排序是目前唯一的例外：它只给工作台自己的选区条用，只有工作台的 HTTP 传输（`/api/contextual/*`），准备输入与上报信号都经调用者自己的动作，判断只排序、不执行（2026-10-10 的日常取舍；删除条件：助理、工作流、MCP 或插件要用情境推荐时，把它做成只读的系统动作，HTTP 改为调这个动作）。代码位置暂不变动：上述服务在 `horizontal/` 下，情境排序在 `packages/kernel` 里与内核核心分开（边界规则见 [包边界](PACKAGE-BOUNDARIES.md) §6，`113-2` 起由评审把关）。
+Answers "who governs cross-plugin product behavior in one place". The catalog and ownership are in [fact ledger §6](../SSOT-MATRIX.md#6-horizontal-services-与平台产品服务). They include registered prompts and overrides (`horizontal/prompts`), memory (`horizontal/memory`), placement (`horizontal/placement`, including `PublishingService` for publishing from the personal space to projects and for the references, batch 111, decision 72), system search (`horizontal/search`), project knowledge (`horizontal/knowledge`), presentation composition (`horizontal/surfaces`), the mainline service (`horizontal/mainline`: reading the work line, and reads and commands for the background task list, since batch 32), Home appearance (`horizontal/appearance`), observation and collection (`horizontal/observation`), end-to-end evaluation (`horizontal/evaluation`), external sessions (`horizontal/sessions`), blueprints (`horizontal/blueprints`), and project approvals and trusted decisions (`horizontal/permissions`). The former standalone package `horizontal/home` is retired; the evidence hold ledger (`horizontal/evidence`) was merged into `packages/storage` in `SLIM-05` (`home/home.db` `evidence_holds`); person settings (`horizontal/person-settings`) and project automation recommendations (`horizontal/automation-recommender`) were merged into the Host's `apps/local-host/src/{person-settings,automation-recommender}/` in `BLIND-28`; the AI kit catalog gatherer (`horizontal/kit`) was merged into `apps/local-host/src/kit-catalog.ts` in Phase 2C B-01; contextual ranking is `contextual/ranking.ts` in `apps/local-host`, beside its transport. These services may hold cross-plugin policy (what may be remembered, where an object is placed, how search results are aggregated by the caller's permissions, how presentation is composed by position and object, how AI kits are computed on the fly, how appearance is chosen and restored to the default, what to show the person first in a context), and they may keep their own mechanism records, such as memory switches and candidates, placement links and sources, a search index that can be deleted and rebuilt, the read scopes and filing decisions of external sessions, project automation recommendation preferences, platform trusted decisions and project approval rules. But they own no business facts: object facts are always read from their owner, and policy never rewrites the facts of plugins or Modules or decides business results for them. What they offer is registered as system actions in the same action catalog. Contextual ranking is currently the only exception: it serves only the workbench's own selection bar and has only the workbench's HTTP transport (`/api/contextual/*`); preparing input and reporting signals go through the caller's own actions; the judgment only ranks and never executes (a day-to-day trade-off from 2026-10-10; removal condition: when the assistant, workflows, MCP or plugins need contextual recommendations, make it a read-only system action and change the HTTP route to call that action). Code locations stay where they are for now: the services above are under `horizontal/`, and contextual ranking is in `apps/local-host/src/contextual/` (its purity rules are in [package boundaries](PACKAGE-BOUNDARIES.md) §6, guarded by review).
 
-工作台另有两个[平台自带入口](../../apps/local-host/src/host-surface-list.ts)。插件创作台（`horizontal/plugin-studio`）为特化 Coding Agent + 软性 Advanced Settings + 物理隔离的 Isolated Test Sandbox，拥有个人草稿与构建产物（`projects/personal/plugin-files/plugin-studio/`），产出的标准插件包走统一插件 UUID 安装、长期权限与 `ExtensionHost` 运行机制（零运行期签名与插件版本号）。置物架（`modules/shelf`）在 Home 启动，持有个人材料与副本，始终可以从工作台打开。两者均由平台登记，无需在项目中安装。
+The workbench also has two [entries built into the platform](../../apps/local-host/src/platform-sync-catalog.ts). Plugin Studio (`horizontal/plugin-studio`) is a specialized Coding Agent + soft Advanced Settings + a physically isolated Isolated Test Sandbox; it owns personal drafts and build output (`projects/personal/plugin-files/plugin-studio/`), and the standard plugin packages it produces go through the unified plugin UUID install, long-lived permissions and the `ExtensionHost` run mechanism (zero runtime signatures and no plugin version numbers). The Shelf (`modules/shelf`) starts with the Home, holds personal materials and copies, and can always be opened from the workbench. Both are registered by the platform and need no install in a project.
 
 ### Plugin
 
-回答“用户安装或打开的完整能力是什么”。官方内置插件、本机自造插件、创作台生成包与外部第三方包共享同一套 SDK、独立 WAL 分区库、唯一插件 UUID 身份、按 `local_access` 权限档位隔离的 `ExtensionHost` 扩展进程（至多 4 进程，`execution: "sandbox"`，A9 追认）与 `srcdoc` iframe（零运行期签名与版本号，仅展示层可带官方标签）。同一插件可在 Manifest 里声明服务、来源、动作、设置和页面。宿主根据声明开放入口，按 `integration_id` 找到对应的来源或搜索实现。Plugin 只消费公开 Contract，不依赖另一个 Plugin 的实现。
+Answers "what is the complete capability the person installs or opens". Official built-in plugins, plugins made on this machine, packages generated by Studio and external third-party packages share the same SDK, separate WAL partition databases, a unique plugin UUID identity, `ExtensionHost` extension processes isolated by `local_access` permission tier (at most 4 processes, `execution: "sandbox"`, ratified after the fact by A9) and `srcdoc` iframes (zero runtime signatures and version numbers; only the display layer may carry an official label). One plugin can declare services, sources, actions, settings and pages in its Manifest. The Host opens entry points according to the declarations and finds the matching source or search implementation by `integration_id`. A plugin consumes only public contracts and does not depend on another plugin's implementation.
 
 ### App
 
-回答“这些能力在哪个进程和界面里装起来”。App 是 composition root，不拥有 Module 业务规则。
+Answers "in which process and UI these capabilities are assembled". The App is the composition root and owns no Module business rules.
 
-## 4. 关键调用规则
+## 4. Key call rules
 
-- Query：调用目标 Module 的公开 Query API，返回强类型 read model。
-- Command：调用目标 Module 的公开 Command API；只有 owner 能改变自己的正式事实。
-- Event：owner 在成功提交事务后通过 Durable Outbox 发布；消费方必须幂等。
-- 跨模块关系：由 Context Ledger 保存 ObjectRef 和 ContextEdge，不做跨 Store Join。
-- 插件之间的交换：人要留存的固定版本进成果库（`artifacts.produces`），交给别的插件的数据是过程项（`process_items.produces`），即时查询与操作走统一动作目录。
-- 技术执行：Module 或 Plugin 调用 Horizontal Capability，收到 Receipt 后再决定业务状态。
-- UI：Workbench 通过 Host Client 和 UI Host 调用 Capability，不直接访问 SQLite、Node-only 实现或 Tauri command。
+- Query: call the target Module's public Query API, which returns a strongly typed read model.
+- Command: call the target Module's public Command API; only the owner can change its own formal facts.
+- Event: the owner publishes through the Durable Outbox after its transaction commits successfully; consumers must be idempotent.
+- Cross-module relations: the Context Ledger keeps ObjectRef and ContextEdge; no joins across Stores.
+- Exchange between plugins: a fixed version people want to keep is saved by the plugin that produced it (`services.fixedVersions`, types declared in `artifacts.produces`), and the Artifacts library only lists references; data handed to another plugin is a process item (`process_items.produces`), and immediate queries and operations go through the unified action catalog.
+- Technical execution: a Module or plugin calls a Horizontal Capability and decides the business state after it receives the Receipt.
+- UI: the Workbench calls Capabilities through the Host Client and UI Host, and does not access SQLite, Node-only implementations or Tauri commands directly.
 
-正常调用不需要绕统一消息总线。同步事件、重试、离线恢复和跨进程通信才使用 Durable Outbox / transport；进程内 Query/Command 走类型化 API。
+Normal calls do not need to go through a unified message bus. Only sync events, retries, offline recovery and cross-process communication use the Durable Outbox / transport; in-process Query/Command calls go through typed APIs.
 
-八条主链路（界面、MCP、助理与 Agent、插件生命周期、后台、搜索与放置、记忆、CLI 与安装升级）逐环节的 owner、输入输出、权限、错误与事件见[调用链](CALL-CHAINS.md)；登记在案的例外在其 §10。
+For the eight main chains (UI, MCP, assistant and Agent, plugin lifecycle, background, search and placement, memory, CLI and install/upgrade), the owner, input and output, permissions, errors and events of each step are in [call chains](CALL-CHAINS.md); the registered exceptions are in its §10.
 
-## 5. Goal 与成果
+## 5. Goals and artifacts
 
-Goals 是内置插件，拥有 Goal 的事实；成果（Artifacts）的正式事实由 `modules/artifacts` 拥有，Host 装配平台动作提供方，工作台成果界面经动作消费。两者不是其他插件内容的主干。
+Goals is a built-in plugin and owns the facts of Goals; the Artifacts library (`modules/artifacts`) owns the index rows and references of artifacts, while a body belongs to the plugin that produced it or to the Artifacts library itself; the Host assembles the platform action provider, and the workbench's artifact UI consumes it through actions. Neither is the backbone for other plugins' content.
 
-- Goal 表达要持续推进和验收的结果。
-- Artifact 表达人要留存、引用的固定版本，可保存、版本化、共享和重放；类型在插件 manifest 的 `artifacts.produces` 里声明。
-- 引用只使用 `id + version`；版本由 owner/Plugin 递增维护。
-- Artifact 类型由 `artifact_type_id + schema_version` 判断能否消费，生产者身份只做来源审计。
-- 接收端没有对应 Plugin 时，Server 仍可保存和转发 opaque payload；安装兼容 consumer 后再解释（Team 交换尚未实现）。
+- A Goal expresses a result to keep pushing forward and to accept.
+- An artifact expresses a fixed version people want to keep and reference; it can be saved, versioned, shared and replayed; its types are declared in `artifacts.produces` in the plugin's Manifest. A fixed version is saved by the plugin that produced it, and the Artifacts library only lists references; files the person imports and versions restored from a work asset package are saved by the Artifacts library itself.
+- References use only `version_uuid`; the version ordinal is assigned by the platform and used only for grouping and display; plugins do not increment version numbers themselves.
+- Whether an artifact type can be consumed is decided by `artifact_type_id + schema_version`; the producer's identity is used only for source auditing.
+- When the receiving end has no matching plugin, the Server can still store and forward the opaque payload; it is interpreted once a compatible consumer is installed (Team exchange is not implemented yet).
 
-当前本地 Goal 工作使用一套事件协议。Goals 保存意图、笔记、类型版本、报告、当前约定、关系与有限树提案，并决定显式收尾的完成效果；平台级可信用户决定与项目审批规则归 `horizontal/permissions`，项目指导归 `modules/projects`，要求/证据/逐项认可归 `modules/acceptance`（**验收证据不分档**，如实显示谁报的、跑了什么、结果如何，无三档层级门槛），Goals 仅作消费方且不再使用终端（决定 77）。Native Goals 组合用例和界面，Host 提供已绑定项目、Session 身份与同库事务，MCP/Web 不另算工作状态。普通记录不要求先建立规划。
+Local Goal work currently uses one event protocol. Goals keeps intents, notes, type versions, reports, current agreements, relations and bounded tree proposals, and decides the completion effect of an explicit close-out; platform-level trusted decisions by the person and project approval rules belong to `horizontal/permissions`, project guidance to `modules/projects`, and requirements, evidence and item-by-item acceptance to `modules/acceptance` (**acceptance evidence has no tiers**: it shows truthfully who reported it, what ran and what the result was, with no three-tier threshold); Goals is only a consumer and no longer uses the terminal (decision 77). Native Goals composes the use cases and the UI, the Host provides the bound project, the Session identity and same-database transactions, and MCP/Web do not compute work state separately. Ordinary records do not require a plan first.
 
-旧 Claim/Run/Evidence/Review 连同历史表、迁移与展示已删除；Goal 历史就是事件记录加 Goals 日志。Runtime 进程和终端由 `horizontal/runtime-host` 与插件 `services.terminal` 负责。旧 Sessions 插件已下线；[外部会话服务](../../horizontal/sessions/README.md)已提供获准来源的发现与读取（单开关授权、支持 `@session` 按需带入脱敏正文），各来源支持程度及后续控制能力见 [BL-177](../../specs/backlog/BL-177.md)。当前调用合同见 [Goals](../modules/goals.md) 和 [Runtime](../runtime.md)。原 `modules/governance-collaboration` 中属于 Goal 树提案的部分已并入 `plugins/native/goals`（平台审批与可信决定已独立归 `horizontal/permissions`），说明见 [Governance & Collaboration](../modules/governance-collaboration.md)。
+The old Claim/Run/Evidence/Review, together with their history tables, migrations and display, are deleted; Goal history is the event record plus the Goals log. Runtime processes and terminals are handled by `horizontal/runtime-host` and the plugin service `services.terminal`. The old Sessions plugin is retired; the [external session service](../../horizontal/sessions/README.md) already provides discovery and reading of approved sources (one switch grants access, and `@session` brings in the redacted body on demand); the support level of each source and later control features are in [BL-177](../../specs/backlog/BL-177.md). The current call contracts are in [Goals](../modules/goals.md) and [Runtime](../runtime.md). The parts of the former `modules/governance-collaboration` that belong to Goal tree proposals were merged into `plugins/native/goals` (platform approvals and trusted decisions now live separately in `horizontal/permissions`); see [Governance & Collaboration](../modules/governance-collaboration.md).
 
-## 6. Local 与 Server
+## 6. Local and Server
 
 ### Local
 
-桌面、浏览器工作台、CLI 与 MCP 的正式本地入口都落到同一个常驻 Local Host，不经 `apps/server`；它是独立的实验性服务端启动器。Runtime Host 是执行服务职责，不是 `apps/server` 的别名。
+The formal local entry points of the desktop, the browser workbench, the CLI and MCP all land on the same resident Local Host and do not go through the experimental headless server command (`apps/desktop/src/server.ts`, folded from `apps/server`). Runtime Host is an execution service role, not an alias of that server command.
 
-Local Host 是用户真正工作的地方，组合完整 Module、Horizontal Service、平台产品服务、Plugin Runtime、Storage 和 Adapter。Desktop、Workbench、CLI、MCP 共享同一个 Host 能力，不各自维护一套业务状态。
+The Local Host is where the person actually works; it composes the full set of Modules, horizontal services, platform product services, Plugin Runtime, Storage and Adapters. Desktop, Workbench, CLI and MCP share the same Host capabilities and do not each keep their own business state.
 
-AP2 已落地 embedded Local Host：typed Capability/Client Contract、Kernel registry、按 Project 复用的单 Runtime，以及 Web/CLI/MCP 的统一兼容装配。其中 typed 通道与 Kernel 的 typed 注册是 AP2 当时的形态，R8 已删：现在能力只经 `registerAction` 注册成动作，进同一个动作目录。一个 Home 只有一个常驻宿主（Web 服务）持有执行；stdio MCP、命令行等其他进程经本机动作网关（`/api/internal/action-service`，常驻 Host 唯一的内部地址；管理操作、连接工具、命令行装插件、在线快照与账号连接都经它按请求体 `operation` 分派）转发给它。详细边界见 [`LOCAL-HOST.md`](../platform/LOCAL-HOST.md)。
+AP2 delivered the embedded Local Host: the typed Capability/Client Contract, the Kernel registry, a single Runtime reused per Project, and unified compatible assembly for Web/CLI/MCP. The typed channel and the Kernel's typed registration were AP2's shape at the time, and R8 deleted them: capabilities are now registered only as actions through `registerAction`, into the same action catalog. One Home has only one resident Host (the Web service), and it holds execution; stdio MCP, the command line and other processes forward to it through the local action gateway (`/api/internal/action-service`, the resident Host's only internal address; admin operations, connection tools, installing plugins from the command line, online snapshots and account connections all go through it, dispatched by the request body's `operation`). Detailed boundaries are in [`LOCAL-HOST.md`](../platform/LOCAL-HOST.md).
 
-AP4 已把 Desktop 的启动配方、Panel lifecycle、Capsule presentation 和 Tauri native adapter 迁入 `apps/desktop`（胶囊在第 44 批删除）。Desktop 通过 port 使用 Project/context 能力，不直接拥有 Projects Store；`apps/desktop/src-tauri/` 只保留发布配置。当前能力和未来系统通知、Keychain、App updater 的边界见 [`DESKTOP.md`](../platform/DESKTOP.md)。
+AP4 moved Desktop's launch recipe, Panel lifecycle, Capsule presentation and Tauri native adapter into `apps/desktop` (the capsule was deleted in batch 44). Desktop uses Project/context capabilities through ports and does not own the Projects Store directly; `apps/desktop/src-tauri/` keeps only release configuration. Current capabilities and the boundaries of future system notifications, Keychain and App updater are in [`DESKTOP.md`](../platform/DESKTOP.md).
 
 ### Server
 
-本机身份、项目接续和讨论由 `modules/local-collab` 持有，桌面 Host 与 `apps/server` 通过公开入口装配。云端 Rust 库在 `server`，D1 基线在 `server/migrations`。Cloudflare 事件入口、构建和部署配置归 `apps/sync-worker`。
+Local identity, project resumption and discussion are held by `modules/local-collab`, which the desktop Host and `apps/desktop/src/server.ts` (folded from `apps/server`) assemble through its public entry points. The cloud Rust library is in `server`, and the D1 baseline in `server/migrations`. The Cloudflare event entry point, build and deployment configuration belong to `apps/sync-worker`.
 
-Server 负责认证授权、Team/Project 路由、Envelope 顺序、CAS、ACK、Cursor、Replay、Blob、Quota、Retention 和审计。它只理解 Goal/Artifact 的官方 Envelope 与平台控制字段，不解释 Plugin 自定义 payload，也不判断 Goal 是否完成。
+The Server handles authentication and authorization, Team/Project routing, Envelope order, CAS, ACK, Cursor, Replay, Blob, Quota, Retention and audit. It understands only the official Goal/Artifact Envelopes and platform control fields; it does not interpret plugins' custom payloads, and it does not judge whether a Goal is complete.
 
-Server Plugin 是 Team 决定安装的能力，可以有自己的私有 Store 和 Server entrypoint；它产生的可交换结果仍通过 Goal/Artifact Contract 发送给本地用户。
+A Server Plugin is a capability the Team decides to install; it can have its own private Store and Server entrypoint; the exchangeable results it produces still reach people locally through the Goal/Artifact contract.
 
-## 7. UI 嵌入
+## 7. UI embedding
 
-插件把视图声明到工作台的固定位置（slot：`navigator`、`stage`、`settings`、`island`、`side`，即目录、主区、设置、浮层、侧栏），不出自己的整页。Plugin 可以向 UI Host 声明视图、命令、Inspector、Slot 和 Embed；被嵌入的 Plugin 必须显式开放 Slot 和接受的 Contribution Contract。宿主控制位置、生命周期、权限和错误隔离，被嵌入内容不能直接读宿主 Store 或内部组件。
+Plugins declare views into fixed places in the workbench (slot: `navigator`, `stage`, `settings`, `island`, `side`, that is navigation, main area, settings, personal-area entry and side panel). The Local Host provides only serializable data for pages. The browser loads the plugin's client and styles on demand inside a separate `srcdoc` isolated frame for each place, and popovers are opened inside the frame by the page they belong to. A plugin can declare views, commands, Inspectors, Slots and Embeds to the UI Host; an embedded plugin must explicitly open the Slot and the Contribution Contract it accepts. The Host controls position, lifecycle, permissions and error isolation; embedded content cannot read the Host's Store or internal components directly.
 
-AP3 已把稳定文档 Shell、命名 Slot、mount 校验、浏览器资产和视觉基础迁入 Workbench / UI Host / Design System。Cutover 已将各产品页面迁入对应插件，并将跨产品 UI 组合归 Workbench；当前实现与边界见 [`UI-PLATFORM.md`](../platform/UI-PLATFORM.md)。
+AP3 moved the stable document Shell, named Slots, mount validation, browser assets and the visual foundation into Workbench / UI Host / Design System. The cutover moved each product page into its plugin and placed cross-product UI composition under Workbench; the current implementation and boundaries are in [`UI-PLATFORM.md`](../platform/UI-PLATFORM.md).
 
-## 8. 可靠性原则
+## 8. Reliability principles
 
-- 每个业务事实只有一个 owner 和一个写入路径。
-- 跨边界写入使用本地事务、Durable Outbox、幂等 Event、ACK/Replay 和明确补偿，不设计跨设备全局事务。
-- Secret 只保存安全引用，不进入 Module Store、Artifact 或日志。
-- 开发前阶段（1.0.0 前）零兼容、零迁移：不设兼容 Facade，改合同或退场直接原地更新并清零 caller。
-- 每次改动保持可构建、可测试（单步可回退，不靠长期双轨维持兼容）。
+- Each business fact has only one owner and one write path.
+- Writes across boundaries use local transactions, the Durable Outbox, idempotent Events, ACK/Replay and explicit compensation; no cross-device global transactions are designed.
+- Secrets are kept only as safe references and never enter a Module Store, an artifact or logs.
+- Pre-1.0 stage (before 1.0.0): zero compatibility, zero migration: no compatibility facade; a contract change or a retirement updates everything in place and clears every caller.
+- Each change stays buildable and testable (every step can be rolled back; compatibility is never maintained by long-lived dual tracks).
 
-### 状态与状态机
+### States and state machines
 
-平台能力的公开取值与家族由 contracts 的[词表](../../packages/contracts/src/platform/state-vocabulary.ts)提供。转换表和写入由事实主人维护。插件在 Manifest 申报状态，SDK 检查声明并提供转换和带授权检查的 CAS 接口。内部状态、流水账和中断恢复记录归原包或插件库。Runtime 的兑现核对和安装登记投影由[第 47 批](../../specs/post-anticorruption-roadmap/reference/batches/47.md)实现。
+The public values and families of platform states come from the contracts' [vocabulary](../../packages/contracts/src/platform/state-vocabulary.ts). The fact owner maintains the transition tables and writes. Plugins declare their states in the Manifest; the SDK checks the declarations and provides transitions and a CAS interface with authorization checks. Internal states, running logs and interruption recovery records belong to the original package or the plugin database. The Runtime's fulfillment check and the install registration projection were implemented by [batch 47](../../specs/post-anticorruption-roadmap/reference/batches/47.md).
 
-## 9. 端到端例子
+## 9. An end-to-end example
 
-构建把所有随附插件的声明、词典和图标写到 `dist/builtin-plugins/catalog.json`，每个 UUID 目录存放代码入口和 `meta.json`。项目和个人空间都按这份清单与已确认的安装记录判断成员关系。声明个人范围的插件可以在单个分区关闭。每个分区中，服务和动作都由同一个运行实例提供。
+The build packs each bundled plugin into a standard plugin package, checks it with the Host's own package check, and unpacks it by package digest into `dist/preinstalled-plugins/<plugin_uuid>/<package-digest>/`; the preinstall list `preinstalled.json` lists each package's UUID, digest and Manifest. At runtime only the file in use is read. Projects and the personal space both decide membership from this list and from confirmed install records. A plugin that declares personal scope can be turned off in a single partition. In each partition, services and actions are provided by the same running instance.
 
-以 Gmail 新邮件进入 Feed 为例：
+Take a new Gmail email arriving in Feed as an example:
 
 ```text
-Gmail 插件在 Feed 所在分区的实例（`plugins/official-integrations/catalog`）
-→ Local Host 连接服务（`apps/local-host/src/connectors/`，原 `horizontal/connector-host` 已并入宿主）建立授权连接
-→ Feed 插件独立分区库（`databases.partition`）里的监听记录（`ListenerHost.run`）保存 cursor/lease
-→ Gmail Adapter 生成 Signal Draft
-→ Feed 插件里的信号存储（`SignalsModule`）去重并保存 Signal
-→ `FeedApplication.ingestItem` 写入 Feed 存储层、生成 Feed Item
-→ Feed 插件 在 Workbench 显示
-→ 用户选择后，Feed 自己记下保存或忽略；加入 Inbox、升格为 Goal 等由 Inbox、Goals 等对应 owner 经动作接收 Command
+The Gmail plugin's instance in Feed's partition (`plugins/official-integrations/catalog`)
+→ the Local Host connection service (`horizontal/connectors`) sets up the authorized connection
+→ the listener record (`ListenerHost.run`) in the Feed plugin's own partition database (`databases.partition`) saves cursor/lease
+→ the Gmail Adapter produces a Signal Draft
+→ the signal store in the Feed plugin (`SignalsModule`) dedupes and saves the Signal
+→ `FeedApplication.ingestItem` writes to Feed's storage layer and produces a Feed Item
+→ the Feed plugin shows it in the Workbench
+→ after the person chooses, Feed itself records whether it was saved or ignored; adding to Inbox, promoting to a Goal and so on are Commands that the matching owners, such as Inbox and Goals, receive through actions
 ```
 
-每一步只改变自己拥有的事实：上面三步现在都在 Feed 插件里，各写自己存储层里的表（监听记录、信号、条目），没有谁替谁写。未来用户把某个 Plugin 结果共享给 Team 时，Artifacts/Goals 生成 Envelope，Exchange 负责可靠传输，接收方本地 Plugin 再消费内容。
+Each step changes only the facts it owns: the three steps above now all live in the Feed plugin, and each writes tables in its own storage layer (listener records, signals, items); nobody writes on anybody else's behalf. In the future, when the person shares a plugin result with a Team, Artifacts/Goals produce the Envelope, Exchange handles reliable transport, and the receiving side's local plugin then consumes the content.

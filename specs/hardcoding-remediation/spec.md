@@ -24,7 +24,7 @@
 | 词表整改 PR #2796、#2797、#2798、#2799、#2800、#2810、#2824 | 记忆触发词、待办日期、自动化推荐关键词、复查关键词、计划步骤前缀、停止原因、编码续轮标记、审查卡按中文标签认目标 |
 | 「批次外 4 处」清理会话 | 「能力执行失败」类别、连接器按报错原文重试、「部分资源未读取」、「未命名演示稿」 |
 | [第 127 批](../post-anticorruption-roadmap/reference/batches/127.md)（[提示词治理](../prompt-governance/spec.md)） | 提示词英文单份、删 `body_by_locale`、`reply_language` 单点注入、`model_description`、内联三语提示词、`ui-error-words` 三语转译 |
-| [BL-post113-platform-plugin-names-and-reload-cleanup](../backlog/BL-post113-platform-plugin-names-and-reload-cleanup.md) | `platform-plugin-names.json` 剩余点名清零、workbench 非语言切换的 `location.reload()` |
+| BL-post113-platform-plugin-names-and-reload-cleanup（[已结清](../../docs/backlog-removed.md)） | `platform-plugin-names.json` 剩余点名清零、workbench 非语言切换的 `location.reload()` |
 
 本方案第 7 节 G 组只列 127 批**没有写到**的模型可见文本，建议并入 127 的范围，不另开批。
 
@@ -71,7 +71,7 @@
 
 ## 3. 后续开发规范（新增手册条文）
 
-已随本方案的文档 PR 写入[防腐规范第 8 节「写死与不灵活逻辑」](../../docs/system/CODE-QUALITY-AND-ANTICORRUPTION.md#8-写死与不灵活逻辑谁说了算就由谁定)（词表一节随 #2800 合入）。手册里是精简版，下面是完整说明。每条写法都是「禁止 → 改为 → 例外」，并配错误与正确写法的代码对照。
+已随本方案的文档 PR 写入[防腐规范第 8 节「写死与不灵活逻辑」](../../docs/system/CODE-QUALITY-AND-ANTICORRUPTION.md#8-hardcoded-and-inflexible-logic-whoever-has-the-say-decides)（词表一节随 #2800 合入）。手册里是精简版，下面是完整说明。每条写法都是「禁止 → 改为 → 例外」，并配错误与正确写法的代码对照。
 
 **R1 平台不分插件出身。**
 - 禁止：平台代码直接读 `shippedParts()`、`PLATFORM_PLUGIN_REGISTRATIONS`、`BUILTIN_PLUGIN_*`、`builtinPluginBy*` 来决定行为；用 `manifest.kind === "native"` 当「自带」；在提示词、JSON 预设、正则、合同枚举里写插件名或 UUID。

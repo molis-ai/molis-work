@@ -80,7 +80,7 @@ async function assertTurnedAway(round: Awaited<ReturnType<typeof afterWriteRound
   assert.equal(await readFile(join(round.project, "src/a.js"), "utf8"), "1;\n", "the write itself stands");
 }
 
-// The note of which checker answered is kept after both checks, on the same path (prologue-after-write.ts), so the exact reason
+// The note of which checker answered is kept after both checks, on the same path (prologue-write-checks.ts), so the exact reason
 // in the observation is also what shows that none was kept: the index it would go to is not on the package's surface to read back.
 test("S-42 a workspace taken back by the time the check is asked for is not checked: nothing is reviewed, run or kept", { timeout: 60_000 }, async t => {
   const round = await afterWriteRound(t, { checkers: [MARK], turns: [write("src/a.js", "1;\n", "w1"), say("done")] });
@@ -128,7 +128,8 @@ test("S-42 “本会话不再询问” for one command does not approve the chan
   await round.ended(handle.ref);
   // The rule holds for the command it was given: the same file's check is approved by it.
   assert.equal(commands().length, 2);
-  assert.match(round.queue.receipt(commands()[1]!.review_id)?.note ?? "", /按长期允许规则批准/);
+  const ruled = round.queue.receipt(commands()[1]!.review_id);
+  assert.ok(ruled?.standing_rule && ruled.source?.kind === "policy" && ruled.source.owner === "agent.command-rule", "answered by the lasting rule, recorded as such");
   for (const row of commands()) seen.add(row.review_id);
   // The same checker, changed by the person: the same file's command is another command, and the person is asked.
   await round.adapter.writeCheckers.save("board", "app", 1, [{ ...NODE, cwd: ".", timeout_ms: 310_001 }]);

@@ -5,22 +5,22 @@ import {existsSync,readFileSync,readdirSync} from 'node:fs';
 import {createHash,randomUUID} from 'node:crypto';
 import {once} from 'node:events';
 import {IncomingMessage,ServerResponse} from 'node:http';
-import {Socket} from 'node:net';
+import {connect,Socket} from 'node:net';
 import {setTimeout as delay} from 'node:timers/promises';
 import {WebSocketServer} from 'ws';
 import {personalStorageSpace, readStorageSpace, teamStorageSpace} from '@molis-ai/molis-work-storage';
 import {accountRefreshFixture,accountProbeCore} from './fixtures/account-refresh.js';
-import {createSingleHomeTestWebServer} from './fixtures/local-web-core.js';
+import {createSingleHomeTestCore} from './fixtures/local-web-core.js';
 import {agentDeclarationsFor, agentDefinitionsFor, openedAgentDefinitions} from '../apps/local-host/dist/agent-definitions/agent-definitions.js';
 import {builtinRegistrations} from '../apps/local-host/dist/agent-definitions/builtin-agents.js';
 import type {PersonalAccountLease} from '../apps/local-host/dist/personal-auth.js';
-import type {PluginRealtimeRooms} from '../apps/local-host/dist/plugin-realtime.js';
+import type {PluginRealtimeRooms} from '../apps/local-host/dist/plugin-stage-data-http.js';
 
 test('T6/T7 the team Home enforces live Billing state and retires scoped sessions and Agent stores before regrant', async t => {
   const scopedLeases = new Map<string, PersonalAccountLease>();
   const f = await accountRefreshFixture(t, (home, options) => {
     if (options.cloudImLease) scopedLeases.set(home, options.cloudImLease);
-    return createSingleHomeTestWebServer(options);
+    return createSingleHomeTestCore(options);
   });
   const previousOrigin = process.env.MOLIS_WORK_SYNC_ORIGIN;
   const origin = 'https://sync.example.test', teamId = 'team-home-retirement';
@@ -201,12 +201,63 @@ test('T7 a revoked room immediately verifies current authority even during an ol
   }
 });
 
+// Audit 2026-12-21, F2: Node takes its own `error` listener off a socket it hands over for an upgrade. While the listener waits for the account,
+// a page that reloads or closes resets the connection, and a reset nobody listens for ends the whole Host process.
+test('F2 an upgrade reset while the account space is changing ends only that connection', {timeout:20000}, async t => {
+  const origin='https://sync.example.test', teamId='team-upgrade-wait', previousOrigin=process.env.MOLIS_WORK_SYNC_ORIGIN;
+  process.env.MOLIS_WORK_SYNC_ORIGIN=origin;
+  const closing=Promise.withResolvers<void>(), released=Promise.withResolvers<void>();
+  let opened=0, handedOver=0;
+  const f=await accountRefreshFixture(t,home=>{
+    const core=accountProbeCore(home);
+    core.handleUpgrade=(_request,socket)=>{handedOver++;socket.destroy();return true;};
+    if(++opened===1)core.close=async()=>{closing.resolve();await released.promise;};
+    return core;
+  });
+  const fixtureFetch=fetch;
+  t.mock.method(globalThis,'fetch',(async(input,init)=>new URL(String(input)).origin===origin
+    ? Response.json({teamId,role:'MEMBER',active:true,syncEnabled:true,readOnly:false,seatAssigned:true,usedBytes:0,limitBytes:1000,
+      abilities:{createProject:false,deleteProject:false,restoreProject:false,purgeProject:false,manageProjectPlugins:false}})
+    : fixtureFetch(input,init)) as typeof fetch);
+  const address=f.server.address();
+  assert.ok(address&&typeof address==='object');
+  const upgrade=()=>{
+    const socket=connect(address.port,'127.0.0.1');
+    socket.on('error',()=>{});
+    socket.write('GET /pty HTTP/1.1\r\nHost: 127.0.0.1:'+address.port+'\r\nOrigin: '+f.origin+'\r\nCookie: '+f.cookie
+      +'\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n');
+    return socket;
+  };
+  try {
+    await f.login('alice');
+    const preparation=await f.prepare('switch');
+    const switching=f.request('/api/personal/space?kind=team&teamId='+teamId+preparation,'POST');
+    await closing.promise;
+    const arrived=once(f.server,'upgrade');
+    const client=upgrade();
+    const [,waiting]=await arrived as [IncomingMessage,Socket];
+    const ended=new Promise<void>(resolve=>waiting.once('close',()=>resolve()));
+    client.resetAndDestroy();
+    await ended;
+    released.resolve();
+    assert.equal((await switching).status,200);
+    assert.equal(handedOver,0,'a connection that is gone is not handed to the space');
+    const next=upgrade();
+    await once(next,'close');
+    assert.equal(handedOver,1,'the Host still takes the next upgrade to the space that opened');
+  } finally {
+    released.resolve();
+    await f.close();
+    if(previousOrigin===undefined)delete process.env.MOLIS_WORK_SYNC_ORIGIN;else process.env.MOLIS_WORK_SYNC_ORIGIN=previousOrigin;
+  }
+});
+
 test('ASR-01/02/03/08 account handoff keeps the public listener and waits for every old resource',async t=>{
  let release!:()=>void,closed!:()=>void;const disposed=new Promise<void>(resolve=>{release=resolve;});const oldClosed=new Promise<void>(resolve=>{closed=resolve;});
  const opened:string[]=[];
  const f=await accountRefreshFixture(t,home=>{
   const name=basename(home);opened.push(name);const core=accountProbeCore(home);
-  if(opened.length===1){core.spaceDisposed=disposed;core.once('close',closed);}return core;
+  if(opened.length===1)core.close=async()=>{closed();await disposed;};return core;
  });
  try{
   assert.deepEqual(opened,[],'no business core opens before navigation');assert.match(await(await f.request('/?accountEntry=1')).text(),/data-account-entry/);
@@ -256,7 +307,7 @@ test('ASR-05/08 failed old-owner disposal keeps both old authorization and new b
  const opened:string[]=[];let closes=0;
  const f=await accountRefreshFixture(t,home=>{
   opened.push(basename(home));const core=accountProbeCore(home);
-  if(opened.length===1)Object.defineProperty(core,'spaceDisposed',{get(){closes++;return closes===1?Promise.reject(new Error('synthetic disposal failure')):Promise.resolve();}});
+  if(opened.length===1)core.close=async()=>{if(++closes===1)throw new Error('synthetic disposal failure');};
   return core;
  });
  try{
@@ -304,7 +355,7 @@ test('ASR-02 a new browser can prove current A, cannot replace A with B, and can
 
 test('ASR-06 active account dispatch retains the synchronous core request-guard fast path',async t=>{
  const order:string[]=[];
- const f=await accountRefreshFixture(t,home=>{const core=accountProbeCore(home);core.on('request',request=>{if(request.url==='/probe')order.push('core');});return core;});
+ const f=await accountRefreshFixture(t,home=>{const core=accountProbeCore(home),answer=core.handleRequest;core.handleRequest=(request,response)=>{if(request.url==='/probe')order.push('core');answer(request,response);};return core;});
  f.server.on('request',request=>{if(request.url==='/probe')order.push('outer-return');});
  try{
   await f.login('alice');await f.request('/probe');assert.deepEqual(order,['core','outer-return'],'no await precedes cached core body guards');
@@ -410,7 +461,7 @@ test('WUA-35 event reconnect refuses missing, forged and departed page bindings 
 });
 
 
-test('WAS-10 installation page survives old Home revocation but its proof never authorizes business or another login',async t=>{
+test('unified-account v2 regression 10: installation page survives old Home revocation but its proof never authorizes business or another login',async t=>{
  const f=await accountRefreshFixture(t,home=>accountProbeCore(home));
  try{
   await f.login('alice');const nonce=await f.begin('bob');

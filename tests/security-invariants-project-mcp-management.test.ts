@@ -1,27 +1,26 @@
+import "./fixtures/host-provisions.js";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { createAgentConnectorPorts, withConnectorConnections, withConnectorObservations } from "@molis-ai/molis-work-service-connectors";
+import { manageProjectMcp } from "@molis-ai/molis-work-service-connectors/testing";
 import { createPrologueNodeAdapter, type PrologueNodeAdapterOptions } from "@molis-ai/molis-work-service-agent-host";
-import { createAgentConnectorPorts } from "../apps/local-host/dist/agent-connector-ports.js";
-import { manageProjectMcp } from "../apps/local-host/dist/connectors/outbound-mcp.js";
-import { withConnectorObservations } from "../apps/local-host/dist/connectors/store.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 
 const owner = { project_id: "project", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" };
 const input = { label: "Original", expected_version: 0, enabled: true, transport: "http" as const,
-  timeout_ms: 5_000, endpoint: "https://mcp.example.test/", auth: { kind: "none" as const } };
+  connect_timeout_ms: 5_000, idle_timeout_ms: 5_000, endpoint: "https://mcp.example.test/", auth: { kind: "none" as const } };
 
 async function fixture(t: TestContext, configure?: (home: string) => Partial<PrologueNodeAdapterOptions>) {
   const home = await mkdtemp(join(tmpdir(), "project-mcp-owner-"));
   const adapter = await createPrologueNodeAdapter({ storageRoot: join(home, "runtime"), app: { appId: "molis.mcp.test", appVersion: "1.0.0" },
     permissions: testPermissionService(), boardPermission: sameProjectBoards, modelConfiguration: async () => null, ...configure?.(home) });
   t.after(async () => { await adapter.close(); await rm(home, { recursive: true, force: true }); });
-  return { home, library: adapter.mcpLibrary!, withEffect: adapter.withEffect, credentials: () => withConnectorConnections(home, store => store.list("mcp-bearer")) };
+  return { home, library: adapter.mcpLibrary!, lifecycle: adapter.sessionLifecycle!, withEffect: adapter.withEffect, credentials: () => withConnectorConnections(home, store => store.list("mcp-bearer")) };
 }
 
 function barrier() {
@@ -55,15 +54,29 @@ for (const position of ["before credential", "after credential"] as const) {
   });
 }
 
+test("C-11: a project's own MCP servers go with it, and so does what their programs kept; another project's stay", async t => {
+  const forgotten: string[] = [];
+  let stuck = true;
+  const { library, lifecycle } = await fixture(t, () => ({ mcpProgramFolders: { folder: async () => assert.fail("nothing starts"), forget: async name => { if (stuck) { stuck = false; throw new Error("the folder would not go"); } forgotten.push(name); } } }));
+  const other = { ...owner, project_id: "another" }, [mine, theirs] = [await library.save(owner, input), await library.save(other, input)];
+  await assert.rejects(lifecycle.removeProject(owner.project_id), /would not go/u);
+  assert.deepEqual((await library.list(owner)).map(server => server.id), [mine.id], "still there to be removed again");
+  await lifecycle.removeProject(owner.project_id);
+  assert.deepEqual(await library.list(owner), []);
+  assert.deepEqual((await library.list(other)).map(server => server.id), [theirs.id]);
+  assert.deepEqual(forgotten, [`project-${mine.id}`]);
+});
+
 test("C-09: the MCP store rechecks the enclosing operation after the saving action's last await", async t => {
   const { library, withEffect } = await fixture(t);
   const gate = barrier();
-  let current = true;
-  const pending = withEffect({ beforeEffect() {}, assert_current() { assert.ok(current, "enclosing run withdrew"); } },
+  let current = true, refused = false;
+  const pending = withEffect({ beforeEffect() {}, assert_current() { if (!current) { refused = true; throw new Error("enclosing run withdrew"); } } },
     () => library.save(owner, input, { beforeDispatch: gate.wait }));
   await gate.reached(pending);
   current = false; gate.release();
-  await assert.rejects(pending, /enclosing run withdrew/);
+  await assert.rejects(pending, { code: "agent.mcp_refused", message: /STORAGE_UNAVAILABLE/ });
+  assert.equal(refused, true, "the collection checked the enclosing run again before commit");
   assert.deepEqual(await library.list(owner), []);
 });
 
@@ -75,7 +88,7 @@ test("D6: concurrent ordinary MCP saves commit in order and a stale credential b
   await gate.reached(first);
   const later = library.save(owner, { ...edit, label: "Second" });
   const credential = library.save(owner, { ...edit, auth: { kind: "replace-secret", secret: "fixture-value" } });
-  const refused = assert.rejects(credential, /认证信息/);
+  const refused = assert.rejects(credential, { code: "agent.mcp_refused", kind: "invalid", text_key: "workbench.agent-host.error.service-settings-changed" });
   gate.release();
   const [a, b] = await Promise.all([first, later]);
   await refused;
@@ -125,19 +138,21 @@ test("C-09: withdrawal during MCP account resolution prevents the handshake and 
     return { revision: "1", assertCurrent() {} };
   } }));
   const saved = await library.save(owner, { ...input, endpoint: `http://127.0.0.1:${address.port}/`, auth: { kind: "connection", connection_id: "account" } });
-  const control = { assertCurrent() { assert.ok(current, "caller withdrew"); } };
+  let refused = false;
+  const control = { assertCurrent() { if (!current) { refused = true; throw new Error("caller withdrew"); } } };
   holdAccount = true;
   const connect = library.control(owner, saved.id, "connect", control);
   await resolving.reached(connect);
   current = false; resolving.release();
   await assert.rejects(connect, /caller withdrew/);
   assert.equal(requests, 0);
-  current = true;
+  current = true; refused = false;
   await library.control(owner, saved.id, "connect", control);
   assert.equal((await library.list(owner))[0]?.health, "connected");
   const remove = library.control(owner, saved.id, "remove", control);
   await disconnecting.reached(remove);
   current = false; disconnecting.release();
-  await assert.rejects(remove, /caller withdrew/);
+  await assert.rejects(remove, { code: "agent.mcp_refused", message: /STORAGE_UNAVAILABLE/ });
+  assert.equal(refused, true, "removal checked the caller again after disconnect");
   assert.equal((await library.list(owner))[0]?.version, saved.version);
 });

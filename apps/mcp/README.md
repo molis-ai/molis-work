@@ -1,82 +1,82 @@
-# MCP 工具适配
+# MCP tool adapter
 
-向 AI Runtime 提供 Molis Work 工具、输入 schema 和响应视图。维护工具名、参数、上下文呈现或协议错误时使用本包。
+Gives the AI Runtime the Molis Work tools, their input schemas and response views. Use this package when you maintain tool names, parameters, context presentation or protocol errors.
 
-包名：`@molis-ai/molis-work-app-mcp`。工作区内部包，通过仓库构建和 Host 装配使用。
+Package name: `@molis-ai/molis-work-app-mcp`. An internal workspace package, used through the repository build and Host assembly.
 
-## 一次典型调用
+## A typical call
 
-根 apps/desktop/launchers/mcp/server.ts 处理进程入口；Host 管理项目连接和调用身份。本包提供 MCP 协议（handleMcpMessage）、平台工具目录（连接工具与受信管理入口的工具）、连接工具与管理工具的分发，以及把动作目录里每个动作变成 MCP 工具的适配（`createActionMcpPorts`；名称 `molis_work_v1_action_<动作>` 由 `molisWorkActionToolName` 给出，产品代码里前缀只在这里出现）。Goals 与各插件的能力都经动作工具对外。
+The root apps/desktop/launchers/mcp/server.ts handles the process entry; the Host manages project connections and call identity. This package provides the MCP protocol (handleMcpMessage), the platform tool catalog (the connection tools and the tools of the trusted management entry), the dispatch of connection tools and management tools, and the adapter that turns every action in the action catalog into an MCP tool (`createActionMcpPorts`; the name `molis_work_v1_action_<action>` is given by `molisWorkActionToolName`, and in product code the prefix appears only there). The capabilities of Goals and of every plugin are exposed outward through action tools.
 
-## 从哪里读代码
+## Where to read the code
 
-公开入口是 [src/index.ts](src/index.ts)。生产调用使用包名或 package.json 声明的子路径；下列链接用于定位实现，不是深层导入示例。
+The public entry is [src/index.ts](src/index.ts). Production calls use the package name or the subpaths declared in package.json; the links below help you locate the implementation and are not examples of deep imports.
 
-| 文件 | 用途 |
+| File | Purpose |
 | --- | --- |
-| [src/protocol.ts](src/protocol.ts) | handleMcpMessage：协议处理 |
-| [src/tool-catalog.ts](src/tool-catalog.ts) | 平台工具目录：7 个连接工具（`RUNTIME_MCP_TOOLS`），以及 `platformMcpTools(declared)`——把插件申报的管理工具与平台的 `review_request`、`review_decide` 接在 Host 的 `MCP_TOOLS` 上；`isPlatformMcpTool` 只认平台自己的工具名，插件申报的由 Host 补上 |
-| [src/management-tools.ts](src/management-tools.ts) | 插件申报的管理工具（`PluginManagementActionDeclaration.mcp_tool`）的 wire：传输自己的项目、数据库字段，描述与业务字段取自该动作的定义；平台的两个审阅工具 |
-| [src/tool-dispatch.ts](src/tool-dispatch.ts) | 管理工具的 wire 适配；只接 Host 构造的管理动作端口或 null；申报的工具按名找到动作、只收该动作声明的业务字段，`MANAGEMENT_REVIEW_TOOL_NAMES` 列平台 `trustedReviewActions` 的 read/decide；不点名任何插件、不 import 任何插件合同 |
-| [src/launcher-validation.ts](src/launcher-validation.ts) | 启动器验证 |
+| [src/protocol.ts](src/protocol.ts) | `handleMcpMessage` wire protocol, `formatMcpToolError` / `mcpRefusalWords`, and `McpPresentationErrorFactory` |
+| [src/stdio.ts](src/stdio.ts) | `serveMcpStdio` transport and `validateMolisWorkMcpLauncher` launcher validation probe |
+| [src/tool-catalog.ts](src/tool-catalog.ts) | Platform tool catalog (the 7 connection tools `RUNTIME_MCP_TOOLS`, `MANAGEMENT_REVIEW_TOOLS` for `review_request` / `review_decide`, shared schemas, `platformMcpTools()`, `isPlatformMcpTool`, `isRuntimeContextMcpTool`) and `dispatchMcpProjectTool` wire adapter for the protected management port |
+| [src/action-tools.ts](src/action-tools.ts) | Action-to-MCP tool naming, schema envelopes, and `createActionMcpPorts` |
+| [src/runtime-context-tools.ts](src/runtime-context-tools.ts) | `createMcpRuntimeContextHandlers`, `createMcpContextPresenter`, and `mcpWebUrl` |
 
-可对照现有调用方 [apps/local-host/src/mcp-server.ts](../local-host/src/mcp-server.ts) 阅读装配方式。
+To see how it is assembled, read the existing caller [apps/local-host/src/mcp-server.ts](../local-host/src/mcp-server.ts).
 
-## 接入与边界
+## Integration and boundaries
 
-Session 身份来自 Host 上下文，不能把模型提交的参数直接当作身份。工具 schema 与响应适配属于这里；Goal 事件事实和完成效果属于 Goals，可信用户决定与项目审批规则归平台决定服务（`horizontal/permissions`），要求与认可归平台认可服务（`modules/acceptance`），UI 不另算完成。插件的对外能力就是它声明的动作，由 Local Host 按授权列入目录，不进本包静态目录。作者与 Host 改法见 [Plugin 开发 · 对外 MCP](../../docs/platform/PLUGIN-DEVELOPMENT.md#对外-mcp)。
+Session identity comes from the Host context. Parameters the model submits must not be taken directly as identity. Tool schemas and response adaptation belong here. The Goal event facts and the completion effect belong to Goals. Trusted person decisions and project approval rules belong to the platform decision service (`horizontal/permissions`). Requirements and acceptance belong to the platform acceptance service (`modules/acceptance`), and the UI does not compute completion on its own. The outward capabilities of a plugin are the actions it declares; Local Host lists them in the catalog according to the grants, and they do not enter this package's static catalog. For how authors and the Host change this, see [Plugin development · the Molis Work MCP server](../../docs/platform/PLUGIN-DEVELOPMENT.md#the-molis-work-mcp-server).
 
-工作区依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-plugin-sdk`。其他运行依赖见 [package.json](package.json)。
+Workspace dependencies: `@molis-ai/molis-work-contracts`, `@molis-ai/molis-work-plugin-sdk`. For the other runtime dependencies see [package.json](package.json).
 
-## 本地开发
+## Local development
 
-以下命令在**仓库根目录**执行，使用 Node.js 24+ 与仓库配置的 pnpm。首次准备运行 `pnpm install --frozen-lockfile` 和 `pnpm build`；之后可单独检查此包。
+Run these commands in the **repository root**, with Node.js 24+ and the pnpm the repository configures. For the first setup run `pnpm install --frozen-lockfile` and `pnpm build`; after that you can check this package alone.
 
 ```bash
 pnpm --filter @molis-ai/molis-work-app-mcp typecheck
 pnpm --filter @molis-ai/molis-work-app-mcp build
 ```
 
-已有行为示例与回归：[host-entry-consistency.test.ts](../../tests/host-entry-consistency.test.ts)。完成上述构建后运行：
+Examples of existing behavior and regressions: [host-entry-consistency.test.ts](../../tests/host-entry-consistency.test.ts). After the build above, run:
 
 ```bash
 node scripts/run-tests.mjs tests/host-entry-consistency.test.ts
 ```
 
-阅读测试中的输入与断言，可以看到接入方式、结果和错误分支。
+Read the inputs and assertions in the test to see how to integrate, and what the results and error branches look like.
 
-## 开发要求
+## Development requirements
 
-- 负责：MCP 工具 schema、受众划分与能力适配。
-- 不负责：业务规则、直接访问 Store。
-- 公开入口：`@molis-ai/molis-work-app-mcp`（`src/index.ts`，经 `dist` 导出，不深入 `src/` 导入）；合同 `@molis-ai/molis-work-contracts/platform/app-host`。
-- 依赖：`@molis-ai/molis-work-contracts`。方向：apps → 组合根 → 公开合同（[包边界规则](../../docs/system/PACKAGE-BOUNDARIES.md)第 1 节）。
-- 不变量：
-  - Runtime 与 Session 身份由 Host 写入，工具参数不能自填用户、批准或身份。连接工具（绑定、解绑、拒绝建议、新建并绑定、删项目）也不收 `actor_id`：操作者是 Host 记下的 MCP 客户端与 Runtime 会话（`ports.actorFor`），参数里带身份字段被 `mcp.unexpected_field` 拒绝，什么也不写；删项目交给 Host 的删除服务（`ports.deleteProject`），本包不自己开项目目录删。
-  - 三个管理工具不再各绑一个 Goals 决定动作：`initialize` → `goals.board.initialize`（S8：只收 `project_id` 与 `idempotency_key`，不再收 `title`）；`review_request`／`review_decide` → 平台的 `project.approvals.request.read`／`project.approvals.request.decide`，由 Host 的受保护决定服务 `decideProjectReview` 读取/提交原请求。Host 私有的管理端口复用命令行的本人身份、management 出处、动作自己的权限和单一授权；本包没有 Host 客户端、typed Goals 描述符或第二份工厂，Runtime 只得到 null 端口。
-  - 两个 review 工具不收身份：输入 schema 只有原动作引用、待审对象、选项、操作键和备注（`TRUSTED_REVIEW_READ_SCHEMA`／`TRUSTED_REVIEW_COMMAND_SCHEMA`），没有 `actor_id`、`actor_kind`、`authority`；身份、项目、安装和出处由 Host 从当前管理入口注入。`initialize` 仍手选并转字符串，额外身份字段忽略。旧 `molis_work_v1_event_decide`／`molis_work_v1_goal_tree_decide` 已删除，调用方按 [第 39 批升级须知](../../docs/releases/CHANGELOG.md) 改用上面两个工具。
-  - 项目路径仍由 Host 解析，参数 `database_path` 优先于 `MOLIS_WORK_DATABASE`，没有默认路径。生产管理 MCP 先校验 wire 与身份/出处，经同一按需启动服务就绪后只向 Home 转发；不在 MCP 里准备目录、打开 Catalog/项目库或调用本地管理动作，项目归属由常驻 Host 再核。显式嵌入式管理入口保留原独立数据库路径及空预打开；前置身份、authority 或未知字段拒绝可无动作行、无编号。真正进入动作的调用只结算一次，结果或错误里的编号能查到这一行，客户端自带的 `_meta` 编号不读。
-  - 能调用但暂不可用的动作保留调用条目，`tools/list`隐藏；按原名字调用进入同一动作服务并保留原因、code与实际已记录的编号。能不能调用只问统一权限服务：外部客户端在一个空间里要本人打开它的开关（`client:use`），读和一般修改按空间默认放行，向外发送与删除要本人逐项允许（C-08），关掉的单项是显式拒绝；不按版本、提供方或权限集钉死（第 113 批 BLIND-14）。
-  - 平台工具只有连接工具与受信管理入口的工具；其余能力都是动作工具，不进本包的静态目录，也不按名称写 `if`。
-  - 生产启动器走常驻服务通道，缺宿主时只尝试当前 Home 的既有安装入口。健康签名验证通过后复核调用身份/取消再转发，不回退到本地 Host。缺入口等启动不可用时仍可发现静态连接工具，真正调用返回具体原因；结果未知不重放。
-  - stdio 普通请求串行，最多排队 32 条；等待期间照常观察匹配请求的 cancellation 与输入 EOF，取消该请求的可信 AbortSignal。EOF 丢弃尚未派出的请求并结束在途 IO，不终止已常驻的 Host；工具参数和 `_meta` 都不能提供取消信号或 Host 停止权限。
-  - Host 的 Runtime 安装验证只运行自己的 launcher 子进程；stdin 管道失败或退出经现有失败收口，收口后的 stdout（含同一 chunk 的后续消息）不再发送请求。管道监听保留到该子进程关闭；整体验证最多 30 秒，覆盖启动器握手与常驻宿主既有的 20 秒冷启动预算；失败由现有安装服务恢复配置与既存 receipt（第 44 批已删除 `goal-advance` Skill 分发），再次正常 launcher 可重新接入。
-  - 说明或恢复目录不可读时返回真实连接并把对应内容置 null、附错误字段；不伪报空项目、不自动重新绑定。
-生产 management audience 的管理工具（平台 `review_request`／`review_decide` 与 `initialize`）通过同一个常驻 Host 执行，实际动作沿用本次工具操作号；Host 验证目标是当前 Home 已登记的项目。显式嵌入式管理入口的独立数据库路径不变。Runtime audience 继续原动作网关。两者都不把明确拒绝、取消或送出后结果未知当成重发许可。
+- Owns: MCP tool schemas, audience separation and capability adaptation.
+- Does not own: business rules, or direct access to a Store.
+- Public entry: `@molis-ai/molis-work-app-mcp` (`src/index.ts`, exported through `dist`, with no deep imports into `src/`); contract `@molis-ai/molis-work-contracts/platform/app-host`.
+- Depends on: `@molis-ai/molis-work-contracts`. Direction: apps → composition root → public contracts ([package boundary rules](../../docs/system/PACKAGE-BOUNDARIES.md), section 1).
+- Invariants:
+  - The Host writes the Runtime and Session identity; tool parameters cannot fill in the user, an approval or an identity themselves. The connection tools (bind, unbind, refuse a suggestion, create and bind, delete a project) also take no `actor_id`: the operator is the MCP client and Runtime session that the Host recorded (`ports.actorFor`). An identity field in the parameters is refused with `mcp.unexpected_field`, and nothing is written. Deleting a project goes to the Host's deletion service (`ports.deleteProject`); this package does not open the project catalog to delete.
+  - No plugin declares management tools (44B). The platform management tools are `review_request` / `review_decide` → `project.approvals.request.read` / `project.approvals.request.decide`, where the Host's protected decision service `decideProjectReview` reads or submits the original request. The Host-private management port reuses the command line's identity of the person, the management source, the action's own permission and the single authorization. This package has no Host client, no typed Goals descriptor and no second factory, and the Runtime gets only a null port.
+  - The two review tools take no identity: the input schema has only the original action reference, the object waiting for review, the options, the operation key and a note (`TRUSTED_REVIEW_READ_SCHEMA` / `TRUSTED_REVIEW_COMMAND_SCHEMA`), and has no `actor_id`, `actor_kind` or `authority`. The Host injects the identity, project, install and source from the current management entry. The old `molis_work_v1_event_decide` / `molis_work_v1_goal_tree_decide` and static `initialize` management tool were removed; see the [batch 39 upgrade notice](../../docs/releases/CHANGELOG.md).
+  - The Host still resolves the project path, and the parameter `database_path` takes precedence over `MOLIS_WORK_DATABASE`; there is no default path. The production management MCP first validates the wire and the identity/source, and after the same on-demand start service is ready it only forwards to the Home. It does not prepare folders in MCP, open the Catalog or a project database, or call a local management action; the resident Host checks project ownership again. The explicit embedded management entry keeps the original standalone database path and the empty pre-open. A refusal of the earlier identity, authority or an unknown field may leave no action row and no id. A call that really enters an action is settled only once, the id in the result or error finds that row, and a `_meta` id that the client brings is not read.
+  - An action that can be called but is temporarily unavailable keeps its call entry and is hidden from `tools/list`. Calling it by its original name enters the same action service and keeps the reason, the code and the id that was actually recorded. Whether it can be called is asked only of the Unified Permission Service. For an external client in a space, the person must turn its switch on (`client:use`). Reads and ordinary changes pass on the space default, and outbound sends and deletions need the person's allow item by item (C-08); a single item that is turned off is a denial. It is not pinned by version, provider or permission set (batch 113 BLIND-14).
+  - The only platform tools are the connection tools and the tools of the trusted management entry. All other capabilities are action tools; they do not enter this package's static catalog, and no `if` is written by name.
+  - The production launcher goes through the resident service channel. When the Host is missing, it tries only the existing installed entry of the current Home. After the health signature is verified, it checks the call identity and cancellation again before forwarding, and never falls back to a local Host. When the entry is missing or start-up is otherwise unavailable, the static connection tools can still be discovered, and a real call returns the specific reason. An unknown outcome is not replayed.
+  - Stdio requests run side by side, and each is answered when it is done; `ping`, `initialize` and notifications never wait for a call. At most 32 requests are unanswered at once: the next one gets a JSON-RPC error of its own (-32000) without being started, and the service goes on. What may not overlap is decided by its owner: the Host orders the work of a project, and `apps/local-host/src/mcp-connection-gate.ts` lets a tool that changes the connection (`changesRuntimeConnection`: every connection tool but the list), or a call that must first restore its session's connection, do so only while no call uses it. A cancellation reaches the matching request alone, and input EOF cancels them all, each through its trusted AbortSignal. EOF drops the requests not yet dispatched and ends the IO in flight, and does not end the resident Host. Neither tool parameters nor `_meta` can provide a cancellation signal or the right to stop the Host.
+  - The Host's Runtime install verification runs only its own launcher child process. A stdin pipe failure or exit goes through the existing failure close-out, and after that close-out, stdout (including later messages in the same chunk) no longer sends requests. The pipe listener is kept until that child process closes. The whole verification takes at most 30 seconds, which covers the launcher handshake and the existing 20-second cold-start budget of the resident Host. On failure the existing install service restores the configuration and the existing receipt (batch 44 removed the `goal-advance` Skill distribution), and a later normal launcher can connect again.
+  - When the explanation or recovery catalog cannot be read, it returns the real connection, sets that content to null and attaches an error field. It does not falsely report an empty project and does not rebind automatically.
+The management tools of the production management audience (`review_request` / `review_decide`) run through the same resident Host, and the real action keeps the operation number of this tool operation. The Host verifies that the target is a project registered in the current Home. The standalone database path of the explicit embedded management entry is unchanged. The Runtime audience keeps using the original action gateway. Neither treats an explicit refusal, a cancel, or an unknown outcome after sending as permission to send again.
 
-- 改动后必跑：`node scripts/run-tests.mjs tests/mcp-protocol.test.ts tests/mcp-action-settings.test.ts tests/action-mcp.test.ts tests/mcp-goal-events.test.ts tests/mcp-connection-identity.test.ts tests/runtime-skill-flow.test.ts tests/management-door-identity.test.ts`；安装验证改动另跑：`node scripts/run-tests.mjs tests/runtime-integration.test.ts`。
-- 按需启动或 stdio 生命周期改动另跑：`node scripts/run-tests.mjs tests/mcp-stdio-lifetime.test.ts tests/security-invariants-mcp-autostart.test.ts tests/mcp-resident-autostart.test.ts`；最后一项使用隔离 Home 的真实安装产物与进程，安全拒绝文件也进入 `pnpm test:security`。
-- 管理动作端口或 wire 适配改动另跑：`node scripts/run-tests.mjs tests/mcp-management-actions.test.ts tests/mcp.test.ts tests/mcp-goal-events-state.test.ts tests/proposal-entry-chain.test.ts`；同片同步 S-17 与 `pnpm test:security` 的公开管理拒绝用例。
-- 相关手册：[docs/mcp.md](../../docs/mcp.md)、[specs/action-architecture/spec.md](../../specs/action-architecture/spec.md)；通用要求见 [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../docs/system/DEVELOPMENT-REQUIREMENTS.md)。
+- Run after a change: `node scripts/run-tests.mjs tests/mcp-protocol.test.ts tests/mcp-action-settings.test.ts tests/action-mcp.test.ts tests/mcp-goal-events.test.ts tests/mcp-connection-identity.test.ts tests/runtime-skill-flow.test.ts tests/management-door-identity.test.ts`; for install verification changes, run `node scripts/run-tests.mjs tests/runtime-integration.test.ts` as well.
+- Extra tests for on-demand start or stdio lifecycle changes: `node scripts/run-tests.mjs tests/mcp-stdio-lifetime.test.ts tests/mcp-concurrent-calls.test.ts tests/security-invariants-mcp-autostart.test.ts tests/mcp-resident-autostart.test.ts`; the last one uses the real install artifact and process with an isolated Home, and the security refusal files also enter `pnpm test:security`.
+- Extra tests for management action port or wire adapter changes: `node scripts/run-tests.mjs tests/mcp-management-actions.test.ts tests/mcp.test.ts tests/mcp-goal-events-state.test.ts tests/proposal-entry-chain.test.ts`; in the same slice, keep S-17 and the public management refusal cases of `pnpm test:security` in step.
+- Related handbooks: [docs/mcp.md](../../docs/mcp.md), [specs/action-architecture/spec.md](../../specs/action-architecture/spec.md); for the general requirements see [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../docs/system/DEVELOPMENT-REQUIREMENTS.md).
 
-## 进一步阅读
+## Further reading
 
-- [职责与接入说明](../../docs/cli-and-development.md)
-- [架构与当前实现索引](../../docs/SSOT-MATRIX.md)
+- [Responsibilities and integration](../../docs/cli-and-development.md)
+- [Architecture and index of the current implementation](../../docs/SSOT-MATRIX.md)
 
 
-上述状态用于追踪架构实现范围；当前行为以本包公开入口、调用方和对应测试为准。
+The status above tracks the scope of the architecture implementation. Current behavior is defined by this package's public entry, its callers and the matching tests.
 
-连接工具的附带内容与公开动作共享精确授权：`context_resolve/bind/create_and_bind` 接受 Catalog 连接后，以同一客户端调用平台 `projects.guidance.read` 以及项目内各已启用插件声明的接续摘要动作（`defineResumeSummaryAction`，按插件分节汇总，不再写死 Goals）。生产 launcher 使用常驻服务通道，不能回退到本地 typed Host 读取。说明或恢复摘要不可读时仍返回真实连接，对应内容为 null 并附 `project_guidance_error`/`resume_error`；不伪报空项目、不自动重新绑定。客户端或项目在等待期间改变则拒绝旧摘要。
+The attached content of the connection tools shares exact authorization with the public actions. After `context_resolve/bind/create_and_bind` accept a Catalog connection, they call the platform's `projects.guidance.read` with the same client, and the resume-summary actions (`defineResumeSummaryAction`) that each enabled plugin in the project declares, summarized in one section per plugin, with Goals no longer hardcoded. The production launcher uses the resident service channel and cannot fall back to a local typed Host read. When the explanation or recovery summary cannot be read, it still returns the real connection, sets that content to null and attaches `project_guidance_error` / `resume_error`. It does not falsely report an empty project and does not rebind automatically. If the client or the project changes while waiting, the old summary is refused.
 
-错误由 `formatMcpToolError` 统一为 JSON `{ error, code, details?, call_id? }`，标准动作、上下文及管理工具共用 SDK 错误体。details 保留 owner 数据但不能覆盖 code 或伪造编号；只有 Host 确实记下的操作才给 call_id。旧的「错误文本加末行 JSON」和 message 字段已退役，调用方改读现行字段。
+`formatMcpToolError` turns errors into one JSON shape `{ error, code, details?, call_id? }`, and the standard actions, the context tools and the management tools share the SDK error body. details keeps the owner's data but cannot override code or forge an id; a call_id is given only for an operation that the Host really recorded. The old "error text plus a final JSON line" and the message field are retired; callers read the current fields.

@@ -5,7 +5,7 @@ import type { AgentMemoryExtractionRequest } from "@molis-ai/molis-work-contract
 import { createHostObservation, hostTextGeneration, memoryExtractor, MolisWorkLocalHost, type HostTextGeneration } from "@molis-ai/molis-work-app-local-host";
 import { readRecords, snapshotText } from "@molis-ai/molis-work-service-observation";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
-import { modelMemorySelection } from "../apps/local-host/dist/memory/memory-selection.js";
+import { modelMemorySelection } from "../apps/local-host/dist/memory/memory-upkeep.js";
 import { runUpkeep } from "../apps/local-host/dist/memory/memory-upkeep.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { memoryServiceHome, originalMemorySources } from "./fixtures/memory-service-home.js";
@@ -24,7 +24,7 @@ test("recall, formation and tidy use submitted answers and keep invalid replies 
   const endpoint = await loopbackModel(t, () => response(), "/v1");
   const generate = hostTextGeneration({ homeDirectory: env.home, resolveInference: async () => env.adapter().inference,
     env: { MOLIS_WORK_TEXT_API_KEY: "fixture", MOLIS_WORK_TEXT_BASE_URL: endpoint, MOLIS_WORK_TEXT_MODEL: "fixture" } })!;
-  let result: Awaited<ReturnType<HostTextGeneration>>;
+  let result!: Awaited<ReturnType<HostTextGeneration>>;
   const track: HostTextGeneration = async (prompt, options) => result = await generate(prompt, options);
   const person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project, consumer: "ui", person: true, purpose: "management" } as const;
   const quote = "以后周报都先列风险。";
@@ -55,9 +55,12 @@ test("recall, formation and tidy use submitted answers and keep invalid replies 
   }
 
   const selection = modelMemorySelection(env.home, () => track);
-  const choose = () => selection.select({ caller: person, query: "周报", candidates: [
+  const choose = (selector = selection) => selector.select({ caller: person, query: "周报", candidates: [
     { position: 0, text: quote, updated_at_ms: Date.now() },
   ], signal: new AbortController().signal, beforeDispatch: async () => {}, assertCurrent() {} });
+  const needsModel = { code: "actions.model_required", text_key: "common.error.model-required", recovery: "open_model_settings" };
+  await assert.rejects(choose(modelMemorySelection(env.home, () => undefined)), needsModel);
+  await assert.rejects(memoryExtractor(env.home, () => undefined).extract(person, request), needsModel);
   await invalidAnswers("memory.recall", { positions: [0] }, async () => {
     assert.deepEqual((await choose()).positions, []);
   });

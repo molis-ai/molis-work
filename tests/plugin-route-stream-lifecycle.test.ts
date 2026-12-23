@@ -24,7 +24,7 @@ test("the Host shares the chunked JSON buffer across routes and projects for one
   assert.deepEqual(started.running, [probe.id], JSON.stringify(started.failed));
   const router = new PluginRouteRouter(supervisor, [definition.manifest]);
   const send = (actor_id: string, pathname: string, project_id: string, id: string, offset: number, text: string, final = false) => router.dispatch({
-    method: "POST", pathname: `/api/plugins/${probe.id}/${pathname}`, actor_id, execution: { project_id }, body: { chunked_json: { id, offset, text, final } },
+    method: "POST", pathname: `/api/plugins/${probe.id}/${pathname}`, actor_id, execution: { project_id, beforeEffect: async () => {} }, body: { chunked_json: { id, offset, text, final } },
   });
   const first = crypto.randomUUID(), other = crypto.randomUUID();
   try {
@@ -66,10 +66,10 @@ test("W5-01-STREAM-05 repeated success, throw, cancellation and stop release eve
     };
     const result = router.dispatch({ method: "POST", pathname: `/api/plugins/${probe.id}/direct`, actor_id: "person",
       execution: { signal: abort.signal, beforeEffect: async () => { abort.signal.throwIfAborted(); } }, emit: () => {},
-      stopped: () => { stopped++; abort.abort(new ActionError("actions.cancelled", "stopped")); } });
+      stopped: () => { stopped++; abort.abort(new ActionError("actions.cancelled", "stopped", { text_key: "" })); } });
     const expected = outcome === "throw" ? assert.rejects(result, /handler failed/) : result;
     await entered.promise; assert.equal(watching.size, 1, "an active instance keeps its watch");
-    if (outcome === "cancel") abort.abort(new ActionError("actions.cancelled", "cancelled"));
+    if (outcome === "cancel") abort.abort(new ActionError("actions.cancelled", "cancelled", { text_key: "" }));
     else if (outcome === "stop") {
       await runtime.stop(supervisor.state(probe.id)!.install_id!);
       assert.equal(stopped, 1, "the stop itself tells the stream, with no timer to wait for");
@@ -114,7 +114,7 @@ test("W5-01-STREAM-06 withdrawing a contribution answers a waiting plain request
     let stopped = 0;
     const answer = router.dispatch({ method: "POST", pathname: `/api/plugins/${probe.id}/${route}`, actor_id: "person",
       execution: { signal: abort.signal, beforeEffect: async () => { abort.signal.throwIfAborted(); } }, emit: () => {},
-      stopped: () => { stopped++; abort.abort(new ActionError("actions.cancelled", "stopped")); } });
+      stopped: () => { stopped++; abort.abort(new ActionError("actions.cancelled", "stopped", { text_key: "" })); } });
     return { answer, stopped: () => stopped };
   };
   const plainCall = call("json"), streamCall = call("direct");
@@ -124,7 +124,9 @@ test("W5-01-STREAM-06 withdrawing a contribution answers a waiting plain request
   await runtime.stop(supervisor.state(probe.id)!.install_id!);
   const refused = await within(plainCall.answer);
   assert.ok(refused !== PENDING && "value" in (refused as object), "the plain request is answered while its handler still waits");
-  assert.deepEqual((refused as { value: unknown }).value, { status: 403, body: { error: "此插件实例已停止，请重新打开", code: "actions.forbidden" } });
+  const { body: { error, ...failure }, ...response } = (refused as { value: { status: number; body: Record<string, unknown> } }).value;
+  assert.ok(typeof error === "string" && error.length > 0);
+  assert.deepEqual({ ...response, body: failure }, { status: 403, body: { code: "actions.forbidden", text_key: "common.error.plugin-unavailable" } });
   assert.equal(streamCall.stopped(), 1, "the router's watch tells the stream its instance stopped, as the stop happens");
   assert.deepEqual(await streamCall.answer, { status: 499, body: { error: "stopped", code: "actions.cancelled" } });
   assert.equal(watching.size, 0, "the cancelled stream let go of its watch");

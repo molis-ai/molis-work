@@ -16,13 +16,15 @@ const root = fileURLToPath(new URL("..", import.meta.url));
 type Admission = "none" | "loaded-plugin" | "fixtures" | "given";
 const ALLOWED: Readonly<Record<string, readonly Admission[]>> = {
   "apps/local-host/src/installed-plugin-host.ts": ["none"],
-  "apps/local-host/src/plugin-development.ts": ["loaded-plugin"],
+  // 129-6 ②: the Home's reconciliation with the release's list installs packages that run in the extension process; it admits nothing.
+  "apps/local-host/src/preinstall-reconcile.ts": ["none"],
+  "apps/local-host/src/plugin-executor.ts": ["loaded-plugin"],
   "apps/local-host/src/project-plugins.ts": ["fixtures"],
   "apps/local-host/src/plugin-platform.ts": ["given"],
 };
 
 const productionFiles = execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard", "-z", "--", "apps", "packages", "horizontal", "modules", "plugins", "server", "tooling", "scripts", "examples"],
-  { cwd: root, encoding: "utf8" }).split("\0").filter(file => /\.(?:ts|tsx|mts|mjs)$/u.test(file) && !/(?:^|\/)(?:tests?|dist|node_modules)\//u.test(file) && !/\.test\.[cm]?[tj]sx?$/u.test(file));
+  { cwd: root, encoding: "utf8" }).split("\0").filter(file => /\.(?:[cm]?[jt]sx?)$/u.test(file) && !/(?:^|\/)(?:tests?|dist|node_modules)\//u.test(file) && !/\.test\.[cm]?[tj]sx?$/u.test(file));
 
 const parsed = new Map<string, ts.SourceFile>();
 const sourceOf = (file: string) => {
@@ -142,7 +144,7 @@ test("RAC-994 S-75 ⑥ the AST gate rejects conditional spreads or optional inPr
   assert.match(conditionalPlatform[0]!.failure ?? "", /direct unconditional property|spread/u);
 
   const conditionalRuntime = checkSource(
-    "apps/local-host/src/plugin-development.ts",
+    "apps/local-host/src/plugin-executor.ts",
     "new PluginRuntime(repo, exec, { ...(flag ? { inProcess: { admit: new Set() } } : {}) });",
   );
   assert.equal(conditionalRuntime.length, 1);
@@ -169,7 +171,7 @@ const productionSources = execFileSync("git", ["ls-files", "--cached", "--others
 /** The files that may build a Host with membersWithoutCatalog (C-09): each Host's Home never has a catalog. */
 const CATALOG_FREE_HOSTS: ReadonlySet<string> = new Set(["apps/local-host/src/local-plugin-development.ts"]);
 /** Where the option is declared: the Host's options and the ports a test starts a platform with. */
-const CATALOG_FREE_DECLARATIONS: ReadonlySet<string> = new Set(["apps/local-host/src/project-host.ts", "apps/local-host/src/project-plugins.ts"]);
+const CATALOG_FREE_DECLARATIONS: ReadonlySet<string> = new Set(["apps/local-host/src/project-host-options.ts", "apps/local-host/src/project-plugins.ts"]);
 
 /**
  * Every place in a file that names membersWithoutCatalog, by syntax: an identifier, a string (also one part of a joined name), an element
@@ -249,7 +251,7 @@ test("RAC-995 no production code hands a Host its test fixtures, and the develop
   assert.deepEqual(sample("apps/local-host/src/local-plugin-development.ts", `const host = new MolisWorkLocalHost({ homeDirectory, membersWithoutCatalog: "every shipped plugin" });`), []);
   assert.deepEqual(sample("apps/local-host/src/local-plugin-development.ts", `host = createMolisWorkLocalHost({ homeDirectory, membersWithoutCatalog: "every shipped plugin" });`), []);
   // The loaded plugin is the object `loadDevelopmentPlugin` returned, handed on only by the file's own unexported functions: no caller can widen it.
-  assert.deepEqual(developmentAdmissionFindings(sourceOf("apps/local-host/src/plugin-development.ts")), []);
+  assert.deepEqual(developmentAdmissionFindings(sourceOf("apps/local-host/src/plugin-executor.ts")), []);
   const development = (code: string) => developmentAdmissionFindings(ts.createSourceFile("plugin-development.ts", code, ts.ScriptTarget.ES2022, true));
   assert.deepEqual(development(`async function run(input) { const definition = await loadDevelopmentPlugin(input.directory); return later(() => start(definition)); }
     function start(definition) { return new PluginRuntime(repository, executor, { inProcess: { admit: new Set([definition]) } }); }`), []);

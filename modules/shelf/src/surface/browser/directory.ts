@@ -1,16 +1,10 @@
-import { admitFiles, showAdmissionError } from "./admit.js";
-import { renderBar } from "./bar.js";
-import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { closest } from "./dom.js";
-import { copyShelfItem, joinClips, makeClipCurrent, shelveClipboard } from "./clips.js";
-import { hasFile, itemById, items } from "./model.js";
-import { showProblem } from "./panes.js";
-import { download } from "./preview.js";
-import { paintLists, setMultiMode } from "./rows.js";
-import { post } from "./request.js";
-import { selectChild, selectClip, selectItem } from "./select.js";
-import { applySnapshot } from "./snapshot.js";
-import type { ShelfPage, SnapshotAnswer } from "./types.js";
+import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { admitFiles, copyShelfItem, joinClips, makeClipCurrent, shelveClipboard, showAdmissionError } from "./admit.js";
+import { listKey, pick, selectChild, selectClip, selectItem } from "./controls.js";
+import { closest, post } from "./dom.js";
+import { hasFile, itemById, items, renderBar, type ShelfPage, type SnapshotAnswer } from "./model.js";
+import { download, showProblem } from "./preview.js";
+import { applySnapshot, paintLists, setMultiMode } from "./rows.js";
 
 const uiText = globalThis.t;
 
@@ -19,7 +13,10 @@ async function controlClick(page: ShelfPage, event: Event, sideMenu: HTMLElement
   const hideMenu = () => { if (sideMenu) sideMenu.hidden = true; };
   if (closest(event, "[data-shelf-side-more]")) {
     event.preventDefault();
-    if (sideMenu) sideMenu.hidden = !sideMenu.hidden;
+    if (sideMenu) {
+      sideMenu.hidden = !sideMenu.hidden;
+      if (!sideMenu.hidden) sideMenu.querySelector<HTMLElement>("[role=menuitem]")?.focus();
+    }
     return true;
   }
   if (closest(event, "[data-shelf-pick]")) {
@@ -31,7 +28,8 @@ async function controlClick(page: ShelfPage, event: Event, sideMenu: HTMLElement
   if (closest(event, "[data-shelf-paste-clip]")) {
     event.preventDefault();
     hideMenu();
-    await shelveClipboard(page).catch(() => undefined);
+    try { await shelveClipboard(page); }
+    catch (error) { showAdmissionError(page, error); }
     return true;
   }
   if (closest(event, "[data-shelf-multi]")) {
@@ -43,7 +41,12 @@ async function controlClick(page: ShelfPage, event: Event, sideMenu: HTMLElement
   if (closest(event, "[data-shelf-sample]")) {
     event.preventDefault();
     hideMenu();
-    await post<SnapshotAnswer>(page, "/sample").then((payload) => applySnapshot(page, payload.snapshot, payload.item?.item_id), () => undefined);
+    try {
+      const payload = await post<SnapshotAnswer>(page, "/sample");
+      applySnapshot(page, payload.snapshot, payload.item?.item_id);
+    } catch (error) {
+      showAdmissionError(page, error);
+    }
     return true;
   }
   if (closest(event, "[data-shelf-clip-more]")) {
@@ -63,15 +66,19 @@ async function rowOperation(page: ShelfPage, event: Event, action: HTMLElement, 
   const { shelfItem, shelfClip } = row.dataset;
   const id = shelfItem || shelfClip || "";
   const what = action.dataset.shelfRowAction;
+  if (what === "delete" && !await page.host.confirm({
+    title: shelfItem ? uiText.text("shelf.rows.delete-copy-prompt", { name: row.dataset.shelfName! }) : uiText.text("shelf.rows.delete-clips", { count: 1 }),
+    tone: "danger", confirmLabel: action.getAttribute("aria-label")!,
+  })) return;
   const change = async (path: string) => applySnapshot(page, (await post<SnapshotAnswer>(page, path)).snapshot);
   try {
     if (what === "hide" && shelfItem) await change("/items/" + encodeURIComponent(id) + "/hide");
     else if (what === "delete" && shelfItem) await change("/items/" + encodeURIComponent(id) + "/delete");
     else if (what === "delete" && shelfClip) await change("/clipboard/" + encodeURIComponent(id) + "/delete");
     else if (what === "join" && shelfClip) await joinClips(page, page.clipSelection.has(id) && page.clipSelection.size > 1 ? [...page.clipSelection] : [id]);
-    else if (what === "copy") await (shelfItem ? copyShelfItem(page, id) : makeClipCurrent(page, id));
+    else if (what === "copy") await (shelfItem ? copyShelfItem(page, id) : makeClipCurrent(page, id, action));
   } catch (error) {
-    if (page.lifetime.alive) showProblem(page, uiText.text("shelf.directory.could-not-read-the-shelf"), messageOf(error));
+    if (page.lifetime.alive) showProblem(page, uiText.text("shelf.directory.could-not-read-the-shelf"), error);
   }
 }
 
@@ -85,7 +92,10 @@ async function directoryClick(page: ShelfPage, event: Event): Promise<void> {
   if (row?.dataset.shelfChild) { await selectChild(page, row.dataset.shelfItem ?? "", row.dataset.shelfChild); return; }
   const mouse = event as MouseEvent;
   if (mouse.detail > 1) return;
-  const command = mouse.metaKey || mouse.ctrlKey;
+  if (row && (mouse.shiftKey || mouse.metaKey || mouse.ctrlKey || page.multiMode)) {
+    pick(page, row, mouse.shiftKey ? "range" : "toggle");
+    return;
+  }
   if (row?.dataset.shelfItem) {
     const item = itemById(page, row.dataset.shelfItem);
     if (item?.kind === "folder" && closest(event, ".shelf-glyph")) {
@@ -94,9 +104,9 @@ async function directoryClick(page: ShelfPage, event: Event): Promise<void> {
       paintLists(page);
       return;
     }
-    await selectItem(page, row.dataset.shelfItem, command);
+    await selectItem(page, row.dataset.shelfItem);
   }
-  if (row?.dataset.shelfClip) await selectClip(page, row.dataset.shelfClip, command);
+  if (row?.dataset.shelfClip) await selectClip(page, row.dataset.shelfClip);
 }
 
 /** Double-clicking an item opens its file; the browser previews it in the side panel's file tab, never a new tab. */
@@ -123,9 +133,9 @@ async function directoryDoubleClick(page: ShelfPage, event: Event): Promise<void
   if (!row?.dataset.shelfClip || closest(event, "[data-shelf-row-action]")) return;
   event.preventDefault();
   try {
-    await makeClipCurrent(page, row.dataset.shelfClip);
+    await makeClipCurrent(page, row.dataset.shelfClip, row.querySelector<HTMLElement>("[data-shelf-row-action=copy]")!);
   } catch (error) {
-    if (page.lifetime.alive) showProblem(page, uiText.text("shelf.directory.could-not-read-the-shelf"), messageOf(error));
+    if (page.lifetime.alive) showProblem(page, uiText.text("shelf.directory.could-not-read-the-shelf"), error);
   }
 }
 
@@ -145,7 +155,7 @@ function directoryDragStart(page: ShelfPage, event: Event): void {
   const native = page.host.nativeFiles?.drag(takeaway.map((item) => item.relative_path), takeaway.map((item) => item.item_id));
   if (native) {
     event.preventDefault();
-    native.catch((error) => { page.stickyHint = messageOf(error); renderBar(page, page.lastBarKind); });
+    native.catch((error) => { if (!isAbort(error)) page.stickyHint = { error }; renderBar(page, page.lastBarKind); });
     return;
   }
   drag.dataTransfer.setData("application/x-molis-shelf", id || "1");
@@ -173,6 +183,7 @@ export function installDirectory(page: ShelfPage): void {
   lifetime.listen(directory, "dragstart", (event) => directoryDragStart(page, event));
   lifetime.listen(directory, "keydown", (event) => {
     const key = event as KeyboardEvent;
+    listKey(page, key);
     if (key.key !== "Escape" || key.defaultPrevented || key.isComposing || key.altKey || key.ctrlKey || key.metaKey || key.shiftKey) return;
     const menu = directory.querySelector<HTMLElement>("[data-shelf-side-menu]");
     if (!menu || menu.hidden) return;

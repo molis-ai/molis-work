@@ -1,4 +1,4 @@
-import { parseFencedMaterials } from "./fixtures/fenced-materials.js";
+import { compactionAnswer } from "./fixtures/compaction.js";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { codingPrompts, registeredCodingPrompts } from "./fixtures/shipped-prompts.js";
 import { randomUUID } from "node:crypto";
@@ -48,17 +48,19 @@ test("only step-progress from the current holder changes confirmed-plan progress
   let turn = 0, boardVersion: number | undefined;
   const endpoint = await loopbackModel(t, async (_url, init) => {
     const body = JSON.parse(init.body);
-    if (!body.tools?.length) return response('{"selections":[]}');
+    const snapshot = compactionAnswer(body);
+    if (snapshot !== undefined) return response(snapshot);
     const ref = await run.promise;
     const board = (await adapter.read(ref)).step_board!;
     const [first, second] = board.nodes;
     const messages = JSON.stringify(body.messages);
     sent.push(messages);
     const cell = `plan-${board.plan}.${first!.id}`;
-    // The model goes on with the last board version a tool told it: a long round may compact that result away (this fixture's
-    // compaction keeps nothing), and the board's version does not move for step progress.
-    const seen = Number([...messages.matchAll(/board (?:at|[^ ]+ at) version (\d+)/g)].at(-1)?.[1]);
-    if (Number.isSafeInteger(seen)) boardVersion = seen;
+    // Keep the version shown by board-open and board-report. Step progress must not advance it.
+    if (turn === 1 || turn === 2) {
+      assert.ok(JSON.stringify(body.messages.at(-1)).includes(`version ${board.version}`));
+      boardVersion = board.version;
+    }
     const report = (state: string, text: string) => response("", { name: "board-report", input: { board: board.taskboard_id, node: cell, version: boardVersion, state, note: text } });
     switch (++turn) {
       case 1:
@@ -89,7 +91,7 @@ test("only step-progress from the current holder changes confirmed-plan progress
     const prompts = await registeredCodingPrompts(home, owner.plugin_id);
     const host = new AgentHost({ prompts, permissions: testPermissionService() }); host.register(adapter);
     const directory = { canonical_path: root, realpath_verified: true };
-    const session = await adapter.createSession({ ...owner, directory, title: "Progress" });
+    const session = await adapter.createSession({ ...owner, title: "Progress" });
     const plan = { source: { version_uuid: randomUUID() }, title: "Check draft",
       steps: [{ id: "step-1", title: "Check", acceptance: "Verified draft" }, { id: "step-2", title: "Hand back", acceptance: "Draft returned" }] };
     const started = await host.start("prologue", { ...owner, session, directory, role_id: "builder", task: "Verify the draft.", execution_plan: plan,
@@ -135,59 +137,56 @@ test("only step-progress from the current holder changes confirmed-plan progress
   } finally { await adapter.close(); await rm(root, { recursive: true, force: true }); }
 });
 
-// A long confirmed-plan round compacts its context, and the results that told the model the board's version (taking the step
-// up, and the opening board snapshot) go with it. A real model then reports with what it can still see, which is no version:
-// the board refuses and saves nothing, and reading the board again gives the version a report needs. A report with an old
-// version is refused as stale in the guards stage of the next test.
-test("after compaction drops the board version, a report on the held step is refused until the round reads the board again", { timeout: 45_000 }, async t => {
+// The SDK keeps the receipt for a state-changing board-open even when it compacts away the opening snapshot.
+test("after compaction a held step still requires an explicit version, and a fresh read lets the round report", { timeout: 45_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), "molis-compacted-board-"));
   // Enough text that reading it takes the round past the compaction threshold below.
   await writeFile(join(root, "evidence.txt"), Array.from({ length: 400 }, (_, line) => `evidence line ${line}: ${"the draft cites its sources and each one checks out. ".repeat(3)}`).join("\n"));
   const run = Promise.withResolvers<AgentRunRef>();
-  let compactions = 0, reads = 0, leftInView: number | undefined, freshVersion: number | undefined;
+  let compactions = 0, heldVersion: number | undefined, freshVersion: number | undefined;
   let phase: "open" | "work" | "reread" | "report" | "done" = "open";
   let beforeStale: AgentStepBoard, afterStale: AgentStepBoard;
-  const versions = (text: string) => [...text.matchAll(/board (?:at|[^ ]+ at) version (\d+)|Plan board snapshot \(version (\d+)/g)].map(match => Number(match[1] ?? match[2]));
   const endpoint = await loopbackModel(t, async (_url, init) => {
     const body = JSON.parse(init.body);
-    if (!body.tools?.length) { compactions++; return response('{"selections":[]}'); }
+    const snapshot = compactionAnswer(body);
+    if (snapshot !== undefined) { compactions++; return response(snapshot); }
     const board = (await adapter.read(await run.promise)).step_board!;
     const cell = `plan-${board.plan}.${board.nodes[0]!.id}`;
     const messages = JSON.stringify(body.messages);
-    // What the model can still see: the last board version anywhere in this request.
-    const visible = versions(JSON.stringify(body.system) + messages).at(-1);
     const report = (version: number | undefined, note: string) =>
       response("", { name: "board-report", input: { board: board.taskboard_id, node: cell, ...(version === undefined ? {} : { version }), state: "succeeded", note } });
     switch (phase) {
       case "open":
+        assert.ok(messages.includes("BEGIN_PLAN_"), "the opening request includes the plan snapshot");
         phase = "work";
         return response("", { name: "board-open", input: { node: cell } });
       case "work":
-        // The model keeps working on the step until compaction has taken the result that told it the board's version
-        // (compaction keeps the latest turns, so that takes more than one read).
-        if (compactions === 0 || messages.includes("you hold")) {
-          if (++reads > 6) { phase = "done"; return response("Gave up before compaction took the board version."); }
+        if (compactions === 0) {
+          heldVersion = board.version;
           return response("", { name: "read", input: { path: "evidence.txt" } });
         }
-        beforeStale = board; leftInView = visible; phase = "reread";
-        return report(visible, "Verified with what was left in view");
+        assert.ok(messages.includes(`version ${heldVersion}`) && messages.includes(cell), "the board-open receipt survives compaction");
+        assert.ok(!messages.includes("BEGIN_PLAN_"), "the initial snapshot was compacted away");
+        beforeStale = board; phase = "reread";
+        return report(undefined, "Missing the required version");
       case "reread":
         afterStale = board; phase = "report";
         return response("", { name: "board-read", input: { board: board.taskboard_id } });
       case "report":
-        freshVersion = visible; phase = "done";
-        return report(visible, "Verified after reading the board again");
+        freshVersion = board.version; phase = "done";
+        assert.ok(JSON.stringify(body.messages.at(-1)).includes(`version ${freshVersion}`), "board-read returned the current version");
+        return report(freshVersion, "Verified after reading the board again");
       default: return response("Verified the draft.");
     }
   });
   // The Coding Agent's own compaction, at a threshold this round crosses once it has read the evidence.
-  const manifest = { ...codingAgentManifest, compaction: { prompt_id: codingAgentManifest.compaction!.prompt_id, above_tokens: 4_000 } };
+  const manifest = { ...codingAgentManifest, compaction: { prompt_id: codingAgentManifest.compaction!.prompt_id, above_tokens: 6_000 } };
   let adapter = await boardAdapter(root, endpoint);
   try {
     const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() }); host.register(adapter);
     const owner = { project_id: "board", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" };
     const directory = { canonical_path: root, realpath_verified: true };
-    const session = await adapter.createSession({ ...owner, directory, title: "Compacted" });
+    const session = await adapter.createSession({ ...owner, title: "Compacted" });
     const plan = { source: { version_uuid: randomUUID() }, title: "Check evidence", steps: [{ id: "step-1", title: "Check", acceptance: "Every source checks out" }] };
     const started = await host.start("prologue", { ...owner, session, directory, role_id: "builder", task: "Check the evidence.", execution_plan: plan,
       text_materials: [{ material_id: "plan", source_version_uuid: plan.source.version_uuid, title: plan.title, text: JSON.stringify(plan) }] },
@@ -199,8 +198,7 @@ test("after compaction drops the board version, a report on the held step is ref
     });
     assert.equal(done.phase, "completed", done.stop_reason);
     assert.ok(compactions > 0, "the round's context was compacted");
-    assert.ok(beforeStale!, "the result that gave the board version was compacted away before the report");
-    assert.equal(leftInView, undefined, "no board version was left in view");
+    assert.equal(heldVersion, beforeStale!.version);
     assert.deepEqual(done.activity.filter(call => call.name === "board-report" && call.state === "failed").map(call => call.error_code), ["TOOL_ARGUMENTS_INVALID"]);
     assert.deepEqual(afterStale!, beforeStale!, "the refused report saved nothing");
     assert.equal(afterStale!.nodes[0]!.state, "running");
@@ -215,8 +213,8 @@ test('confirmed step graphs use scoped SDK reports, dependency/version guards an
   let stage='success',turn=0,asked=0,calls=0,firstBoard='',currentBoard='',firstPrefix='';
   const modelEndpoint = await loopbackModel(t, async(_url:unknown,init:RequestInit)=>{
     calls++;const body=JSON.parse(typeof init.body==='string'?init.body:new TextDecoder().decode(init.body as Uint8Array));
-    // A history selection may run before any board turn, including the first plan's later steps.
-    if (!body.tools?.length && Array.isArray(parseFencedMaterials<{ older: unknown[] }>(body.messages[0].content).older)) return response('{"selections":[]}');
+    const snapshot = compactionAnswer(body);
+    if (snapshot !== undefined) return response(snapshot);
     turn++;
     const system=JSON.stringify(body.system),messages=JSON.stringify(body.messages);
     // The user's B (specs/prologue-adoption §4.6.10): a round's plan is on the project's board, in its session's block,
@@ -284,11 +282,11 @@ test('confirmed step graphs use scoped SDK reports, dependency/version guards an
   const material={material_id:'plan',source_version_uuid:plan.source.version_uuid,title:plan.title,text:JSON.stringify(plan)};
   try{
     const host=new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() });host.register(adapter);const authority={manifest:codingAgentManifest,prompts:codingPrompts,authorizedDirectories:[root]};
-    const session=await adapter.createSession({...owner,directory,title:'Original'}),other=await adapter.createSession({...owner,directory,title:'Other'});
+    const session=await adapter.createSession({...owner,title:'Original'}),other=await adapter.createSession({...owner,title:'Other'});
     const request=(at=session)=>({...owner,session:at,directory,role_id:'builder',task:'Follow original steps.',execution_plan:plan,text_materials:[material]});
     const finish=async(ref:any)=>{const deadline=Date.now()+20_000;for(;;){const view=await adapter.read(ref);if(['completed','failed','stopped','cancelled'].includes(view.phase))return view;if(Date.now()>deadline)throw new Error('Timeout '+JSON.stringify(view));await new Promise(resolve=>setTimeout(resolve,10));}};
-    await assert.rejects(host.start('prologue',{...request(),text_materials:[]},authority),/固定材料/);
-    await assert.rejects(host.start('prologue',{...request(),role_id:'reader'},authority),/未开放计划/);
+    await assert.rejects(host.start('prologue',{...request(),text_materials:[]},authority),{ code: "agent.plan_not_admitted", text_key: "workbench.agent-host.error.plan-invalid" });
+    await assert.rejects(host.start('prologue',{...request(),role_id:'reader'},authority),{ code: "agent.role_execution_exceeded", text_key: "workbench.agent-host.error.plan-tools" });
     assert.equal(calls,0);
     const first=await host.start('prologue',request(),authority);const done=await finish(first.ref);
     assert.equal(done.phase,'completed',JSON.stringify(done));assert.equal(turn,10);
@@ -314,7 +312,7 @@ test('confirmed step graphs use scoped SDK reports, dependency/version guards an
     assert.equal(turn, 2);
     assert.deepEqual((await adapter.read(first.ref)).step_board, done.step_board);
     assert.deepEqual((await adapter.read(second.ref)).step_board, failedSteps.step_board);
-    await assert.rejects(adapter.read({...first.ref,session_id:other.session_id}),/不属于/);
+    await assert.rejects(adapter.read({...first.ref,session_id:other.session_id}),{ code: "agent.run_unknown", text_key: "common.error.invalid" });
     stage='interrupted';turn=0;const interrupted=await host.start('prologue',request(other),authority);
     // Stop once the step is really running and the provider is inside the unfinished request.
     const deadline=Date.now()+10_000;while(asked<3||(await adapter.read(interrupted.ref)).step_board?.nodes[0]?.state!=='running'){if(Date.now()>deadline)throw new Error('provider did not enter the unfinished step');await new Promise(resolve=>setTimeout(resolve,10));}

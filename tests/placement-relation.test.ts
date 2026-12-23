@@ -5,12 +5,17 @@ import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 
 import {
-  ActionError, SUBJECT_CONTEXT_OUTPUT_SCHEMA, SUBJECT_CONTEXT_INPUT_SCHEMA, SUBJECT_CONTEXT_TYPE, SUBJECT_REFERENCE_TYPE, definePlacementRelationAction, subjectContext,
+  ActionError, PERSONAL_SPACE_PROJECT_ID, SUBJECT_CONTEXT_OUTPUT_SCHEMA, SUBJECT_CONTEXT_INPUT_SCHEMA, SUBJECT_CONTEXT_TYPE, SUBJECT_REFERENCE_TYPE, definePlacementRelationAction, subjectContext,
   type ActionAvailability, type ActionCallContext, type ActionClient, type ActionMetadata, type ActionReference, type ActionSubject, type ActionView, type PlacementRelationRole,
 } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { PluginFixedVersion } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
 import { createContextLedger, createContextLedgerSchema, type ContextLedgerDatabase } from "@molis-ai/molis-work-module-context-ledger";
-import { PLACEMENT_LEDGER_ACCESS, PlacementService, type PlacementPorts } from "@molis-ai/molis-work-service-placement";
-import { pageText } from "./fixtures/page-text.js";
+import {
+  PLACEMENT_LEDGER_ACCESS, PlacementService, carryObjectKeptVersions, discoverConvertTargets, listConvertTargets,
+  prepareCarriedKeptVersions, type KeptVersionLibraryPort, type PlacementPorts, type PlacementScope,
+} from "@molis-ai/molis-work-service-placement";
+import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { pagePack, pageText } from "./fixtures/page-text.js";
 
 /**
  * PG-032, batch 44 C1: placement keeps the person's relation between an object and a target its owner keeps (a document's Goal) without
@@ -167,32 +172,57 @@ test("RAC-633 a reader that leaves attached_to out is described as usual; one th
   assert.equal(own[0]!.key, null);
 });
 
+test("the bar beside an open object asks only about the actions it uses, never about the whole directory", async t => {
+  const calls: string[] = [], asked: string[] = [];
+  const unrelated = { ...reader("a36a3beb-3382-44f1-ada6-9e3afdbb06ae", "report"), capability_id: "a36a3beb-3382-44f1-ada6-9e3afdbb06ae.unrelated" };
+  const views = [...owner("d0b39fa6-fa2b-4c6d-aec1-a2f880b55c87", "topic", FIVE), reader("36c0caec-8f06-4e7a-b6a8-e3842d06334e", "note"),
+    reader("d0b39fa6-fa2b-4c6d-aec1-a2f880b55c87", "topic", "话题"), unrelated];
+  const whole = directory(views, calls);
+  const selecting: PlacementScope["client"] = { ...whole,
+    discover: async () => { throw new Error("the whole directory was read"); },
+    discoverMatching: async (_caller, select) => views.filter(view => { const kept = select(view); if (kept) asked.push(view.capability_id); return kept; }) };
+  const described = await serviceOver(t, selecting).describe(NOTE);
+  assert.equal(described.state, "ok");
+  assert.ok(described.associations.some(item => item.type === "attached"));
+  assert.deepEqual(described, await serviceOver(t, whole).describe(NOTE), "the answer is the one the whole directory gives");
+  assert.ok(asked.length > 0 && !asked.includes(unrelated.capability_id), asked.join());
+});
+
 test("RAC-632 a failing owner does not hide the refusal: the error is the owner's own", async t => {
   const calls: string[] = [];
   const views = owner("d0b39fa6-fa2b-4c6d-aec1-a2f880b55c87", "topic", FIVE);
   const refusing: ActionClient = fakeActionClient({ discover: async () => [...views, reader("36c0caec-8f06-4e7a-b6a8-e3842d06334e", "note")], invoke: async (_context, reference, input) => {
-    if (reference.capability_id.endsWith(".attach")) throw new ActionError("topics.closed", "话题已关闭");
+    if (reference.capability_id.endsWith(".attach")) throw new ActionError("topics.closed", "话题已关闭", { text_key: "" });
     return await directory(views, calls).invoke(caller, reference, input);
   } });
   await assert.rejects(serviceOver(t, refusing).attach(NOTE, "q4", TOPIC), { code: "topics.closed" });
 });
 
 test("RAC-639 two providers declaring a relation onto the same kind in one directory is refused by every operation, and none of their actions is called", async t => {
+  t.after(installTextForTest({ locale: "zh", packs: [pagePack("workbench", "zh")] }));
   const calls: string[] = [];
-  const both = [...owner("d0b39fa6-fa2b-4c6d-aec1-a2f880b55c87", "topic", FIVE), ...owner("a36a3beb-3382-44f1-ada6-9e3afdbb06ae", "topic", FIVE), reader("36c0caec-8f06-4e7a-b6a8-e3842d06334e", "note")];
+  const providers = ["d0b39fa6-fa2b-4c6d-aec1-a2f880b55c87", "a36a3beb-3382-44f1-ada6-9e3afdbb06ae"];
+  const titles = ["话题", "主题"];
+  const both = providers.flatMap((id, i) => owner(id, "topic", FIVE).map(part => ({
+    ...part, provider: { ...part.provider, title: titles[i]! },
+  })));
+  both.push(reader("36c0caec-8f06-4e7a-b6a8-e3842d06334e", "note"));
   const partial = [...owner("d0b39fa6-fa2b-4c6d-aec1-a2f880b55c87", "topic", ["list", "bind", "candidates"]), ...owner("a36a3beb-3382-44f1-ada6-9e3afdbb06ae", "topic", ["bind", "release", "create"]), reader("36c0caec-8f06-4e7a-b6a8-e3842d06334e", "note")];
   for (const views of [both, partial]) {
     const service = serviceOver(t, directory(views, calls));
-    const refused = { code: "placement.relation_ambiguous", kind: "conflict" };
+    const refused = { code: "placement.relation_ambiguous", kind: "conflict", text_key: "workbench.index.more-than-one-plugin-keeps-relation-link-providers" };
     await assert.rejects(service.describe(NOTE), refused);
     await assert.rejects(service.attachTargets("q4", NOTE), refused);
     await assert.rejects(service.attach(NOTE, "q4", TOPIC), refused);
     await assert.rejects(service.unlink(keyOf("t1")), refused);
     await assert.rejects(service.convert(makeTopic("r-ambiguous")), refused);
   }
-  assert.deepEqual(calls.filter(id => /^io\.example\.(topics|themes)\./.test(id)), [], "neither provider was asked anything");
-  // The refusal names the two, so the person knows which to turn off.
-  await assert.rejects(serviceOver(t, directory(both, calls)).attachTargets("q4", NOTE), (error: ActionError) => error.message.includes("d0b39fa6-fa2b-4c6d-aec1-a2f880b55c87") && error.message.includes("a36a3beb-3382-44f1-ada6-9e3afdbb06ae") && error.details?.relation === "topic");
+  assert.deepEqual(calls.filter(id => /^(?:d0b39fa6-fa2b-4c6d-aec1-a2f880b55c87|a36a3beb-3382-44f1-ada6-9e3afdbb06ae)\./.test(id)), [], "neither provider was asked anything");
+  // Both provider ids stay in the details. The person sees their names in a localized list.
+  await assert.rejects(serviceOver(t, directory(both, calls)).attachTargets("q4", NOTE), {
+    code: "placement.relation_ambiguous", details: { relation: "topic", providers },
+    text_args: { providers: { kind: "list", items: titles } },
+  });
   // A second provider that is not enabled here is not a competitor: the enabled one keeps the relation alone.
   const disabled = [...owner("d0b39fa6-fa2b-4c6d-aec1-a2f880b55c87", "topic", FIVE), ...owner("a36a3beb-3382-44f1-ada6-9e3afdbb06ae", "topic", FIVE, FIVE), reader("36c0caec-8f06-4e7a-b6a8-e3842d06334e", "note"), reader("d0b39fa6-fa2b-4c6d-aec1-a2f880b55c87", "topic", "话题")];
   assert.deepEqual(await serviceOver(t, directory(disabled, calls)).attachTargets("q4", NOTE), [{ kind: "topic", noun: "话题", targets: [{ id: "t1", title: "第一个话题", current: true }] }]);
@@ -201,7 +231,7 @@ test("RAC-639 two providers declaring a relation onto the same kind in one direc
   const twoNames: string[] = [];
   const named = [...owner("d0b39fa6-fa2b-4c6d-aec1-a2f880b55c87", "topic", FIVE), ...owner("a36a3beb-3382-44f1-ada6-9e3afdbb06ae", "topic", FIVE, [], "theme"), reader("36c0caec-8f06-4e7a-b6a8-e3842d06334e", "note")];
   await assert.rejects(serviceOver(t, directory(named, twoNames)).attachTargets("q4", NOTE), { code: "placement.relation_ambiguous" });
-  assert.deepEqual(twoNames.filter(id => /^io\.example\.(topics|themes)\./.test(id)), []);
+  assert.deepEqual(twoNames.filter(id => /^(?:d0b39fa6-fa2b-4c6d-aec1-a2f880b55c87|a36a3beb-3382-44f1-ada6-9e3afdbb06ae)\./.test(id)), []);
 });
 
 test("RAC-638 what a conversion made says which plugin keeps it, from the owner's reader; with no reader to say, it says nothing and names no kind", async t => {
@@ -246,4 +276,84 @@ test("SLIM-20-L1s placement reads titles only for the candidate page requested",
   assert.deepEqual([pages, titles, first?.next_cursor], [[undefined], ["a"], "continue"]);
   const [second] = await service.attachTargets("q4", NOTE, { cursor: first!.next_cursor, target_kind: "topic" });
   assert.deepEqual([pages, titles, second?.targets.map(row => row.id)], [[undefined, "continue"], ["a", "b"], ["b"]]);
+});
+
+test("B-05 discoverConvertTargets and listConvertTargets deduplicate stations and skip ambiguous attach relations", async () => {
+  const receive = (provider: string, id: string, title: string, available = true, icon = "file-text"): ActionView =>
+    view(provider, title, `${provider}.receive.${id}`, "command", {
+      title, description: title, scope: "project", audiences: ["user"], permissions: [], kind: "operation", effect: "local_write",
+      subject_kinds: [id], input_schema: {}, output_schema: {}, workflow_content: { protocol: 1, id, role: "receive", title, icon },
+    }, available ? { available: true } : { available: false, code: "actions.plugin_disabled", reason: "disabled" });
+  const views: ActionView[] = [
+    receive("p-off", "docs", "Docs", false),
+    receive("p-docs", "docs", "Docs", true, "file-text"),
+    receive("p-docs-dup", "docs", "Docs Duplicate", true),
+    ...owner("p-topic", "topic", ["list", "create"]),
+    ...owner("p-nocreate", "board", ["list"]),
+    // Ambiguous relation claimed by two providers is skipped.
+    ...owner("p-dup-a", "case", ["list", "create"], [], "shared-rel"),
+    ...owner("p-dup-b", "case", ["list", "create"], [], "shared-rel"),
+    // Two distinct relations targeting the same subject kind are both skipped.
+    ...owner("p-kind-a", "bucket", ["list", "create"], [], "rel-a"),
+    ...owner("p-kind-b", "bucket", ["list", "create"], [], "rel-b"),
+  ];
+  const expected = [
+    { kind: "station", id: "docs", title: "Docs", icon: "file-text" },
+    { kind: "attach", id: "topic", title: "话题" },
+  ];
+  assert.deepEqual(discoverConvertTargets(views), expected);
+  assert.deepEqual(await listConvertTargets({ discover: async () => views }), { targets: expected });
+});
+
+test("B-05 prepareCarriedKeptVersions and carryObjectKeptVersions filter published personal versions, clear local refs, and enforce order", () => {
+  const mkVersion = (uuid: string, ordinal: number, localRefs: string | null = "{\"a\":1}"): PluginFixedVersion => ({
+    version_uuid: uuid, object_kind: "page", object_id: "p1", ordinal, source_revision: "1",
+    artifact_type_id: "pages.doc", schema_version: 1, title: uuid, media_type: "application/json",
+    sha256: "abc", size: 10, fixed_at: "2026-12-01T00:00:00.000Z", fixed_by: "person",
+    withdrawn_at: null, local_refs_json: localRefs,
+  });
+  const v1 = mkVersion("v-published", 1), v2 = mkVersion("v-movable", 2);
+  let pubCalls = 0;
+  const fromPersonal = prepareCarriedKeptVersions([v1, v2], PERSONAL_SPACE_PROJECT_ID, ids => {
+    pubCalls += 1;
+    assert.deepEqual(ids, ["v-published", "v-movable"]);
+    return new Set(["v-published"]);
+  });
+  assert.equal(pubCalls, 1);
+  assert.deepEqual(fromPersonal, [{ ...v2, local_refs_json: null }]);
+  // Non-personal partitions never query personal-space publications.
+  const fromProject = prepareCarriedKeptVersions([v1], "proj-a", () => { throw new Error("unexpected"); });
+  assert.deepEqual(fromProject, [{ ...v1, local_refs_json: null }]);
+
+  // Same partition is a no-op.
+  assert.equal(carryObjectKeptVersions({
+    withLibrary: () => { throw new Error("unexpected"); },
+    publishedVersionUuids: () => new Set(),
+    relocateBlobs: () => { throw new Error("unexpected"); },
+  }, { kind: "page", id: "p1" }, "plugin-a", "proj-a", "proj-a"), false);
+
+  // Missing target library refuses before blob relocation or source deletion.
+  const events: string[] = [];
+  const makeLib = (partition: string, rows: PluginFixedVersion[]): KeptVersionLibraryPort => ({
+    list: () => rows,
+    putAndRenumber: (_k, _id, carried) => { events.push(`put:${partition}:${carried.map(v => `${v.version_uuid}:${v.local_refs_json}`).join(",")}`); },
+    remove: uuids => { events.push(`remove:${partition}:${uuids.join(",")}`); },
+  });
+  assert.throws(() => carryObjectKeptVersions({
+    withLibrary: (partition, _plugin, use) => partition === PERSONAL_SPACE_PROJECT_ID ? use(makeLib(partition, [v1, v2])) : undefined,
+    publishedVersionUuids: () => new Set(["v-published"]),
+    relocateBlobs: () => { events.push("relocate"); },
+  }, { kind: "page", id: "p1" }, "plugin-a", PERSONAL_SPACE_PROJECT_ID, "proj-b"), {
+    code: "placement.target_unavailable", text_key: "workbench.kept-version.error.target-unavailable",
+  });
+  assert.deepEqual(events, [] as string[]);
+
+  // Successful carry runs target putAndRenumber -> relocateBlobs -> source remove in strict order.
+  const moved = carryObjectKeptVersions({
+    withLibrary: (partition, _plugin, use) => use(makeLib(partition, partition === PERSONAL_SPACE_PROJECT_ID ? [v1, v2] : [])),
+    publishedVersionUuids: () => new Set(["v-published"]),
+    relocateBlobs: (_plugin, uuids, to) => { events.push(`relocate:${to}:${uuids.join(",")}`); },
+  }, { kind: "page", id: "p1" }, "plugin-a", PERSONAL_SPACE_PROJECT_ID, "proj-b");
+  assert.equal(moved, true);
+  assert.deepEqual(events, ["put:proj-b:v-movable:null", "relocate:proj-b:v-movable", "remove:personal:v-movable"]);
 });

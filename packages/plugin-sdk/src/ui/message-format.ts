@@ -1,5 +1,5 @@
 import { type TextArg, type TextDateOptions, type TextDateStyle, type TextNumberStyle, type UiMessage } from "@molis-ai/molis-work-contracts/platform/ui";
-import { fillMessage } from "../message-text.js";
+import { fillMessage } from "../json-value.js";
 
 // One sentence, formatted (specs/font-and-skin-system/a-section-contract.md §3.5). The plural form is chosen and the values are written with
 // `Intl`; `fillMessage` still does the replacing, so there is one way of filling a message. Nothing here escapes: the callers do that once, on the whole text.
@@ -30,11 +30,13 @@ const DATE_OPTIONS: Readonly<Record<Exclude<TextDateStyle, "relative">, Intl.Dat
   date: { dateStyle: "medium" },
   time: { timeStyle: "short" },
   datetime: { dateStyle: "medium", timeStyle: "short" },
+  "datetime-numeric": { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false },
   "time-with-seconds": { hour: "numeric", minute: "numeric", second: "numeric" },
   "datetime-with-seconds": { year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric" },
   weekday: { weekday: "long" },
   "weekday-narrow": { weekday: "narrow" },
   "month-day": { month: "long", day: "numeric" },
+  "month-day-time": { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" },
   "weekday-month-day": { weekday: "short", month: "long", day: "numeric" },
   "year-month": { year: "numeric", month: "long" },
 };
@@ -58,10 +60,17 @@ function momentOf(at: string): Moment | null {
   return Number.isNaN(ms) ? null : { ms, dateOnly: false };
 }
 
-function relativeText(moment: Moment, locale: Locale, now: number): string {
+function todayUtcDay(now: number, timeZone?: string): number {
   const today = new Date(now);
-  // A date without a time counts whole days from today's date where the reader is: it has no moment to count from.
-  const seconds = (moment.dateOnly ? moment.ms - Date.UTC(today.getFullYear(), today.getMonth(), today.getDate()) : moment.ms - now) / 1000;
+  if (!timeZone) return Date.UTC(today.getFullYear(), today.getMonth(), today.getDate());
+  const parts = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(today);
+  const part = (type: string) => Number(parts.find(item => item.type === type)?.value);
+  return Date.UTC(part("year"), part("month") - 1, part("day"));
+}
+
+function relativeText(moment: Moment, locale: Locale, now: number, timeZone?: string): string {
+  // A date without a time counts whole days from today's date in the requested zone (or where the reader is).
+  const seconds = (moment.dateOnly ? moment.ms - todayUtcDay(now, timeZone) : moment.ms - now) / 1000;
   const size = Math.abs(seconds);
   const smallest: readonly [Intl.RelativeTimeFormatUnit, number] = moment.dateOnly ? ["day", 86_400] : ["second", 1];
   const [unit, length] = SECONDS_IN.find(([, inUnit]) => size >= inUnit) ?? smallest;
@@ -69,7 +78,7 @@ function relativeText(moment: Moment, locale: Locale, now: number): string {
 }
 
 function dateText(moment: Moment, style: TextDateStyle, locale: Locale, now: number, timeZone?: string): string {
-  if (style === "relative") return relativeText(moment, locale, now);
+  if (style === "relative") return relativeText(moment, locale, now, timeZone);
   const options = DATE_OPTIONS[style];
   // A date without a time is shown as it is written: no zone can move it to another day, and it has no time to show.
   if (moment.dateOnly) return new Intl.DateTimeFormat(locale, { ...(options.hour || options.timeStyle ? DATE_OPTIONS.date : options), timeZone: "UTC" }).format(moment.ms);

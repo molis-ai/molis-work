@@ -1,8 +1,17 @@
+import type { ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { UiTextTool } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
+
+/** An action supplies its own complete text_key, including for a third-party plugin. Resolve that reference with its
+ * arguments in the page's language. An unkeyed refusal falls back to common.error.unavailable (Decision 97).
+ * Shared with the judgment editor. */
+export function actionRefusalText(availability: Extract<ActionAvailability, { available: false }>, translate: UiTextTool["text"]): string {
+  return availability.text_key ? translate(availability.text_key, availability.text_args) : translate("common.error.unavailable");
+}
 
 /**
  * How the platform names a permission a plugin asks for, in plain words, and what it says the permission lets a plugin do. The install
- * sheet (package-install-card.ts) and the 插件 settings page (settings-plugins.ts: its install preview and each installed plugin's details)
+ * sheet (package-install-card.ts) and the 插件 settings page (browser/settings/plugins/)
  * read this one table, so a person sees one name for one permission wherever it is shown, in their language; the raw permission id never
  * reaches the screen. Both are text keys here, read with the page's own `t`.
  *
@@ -29,7 +38,7 @@ interface PermissionEntry extends PermissionWords {
   describe(readText: Translate, permission: string): string;
 }
 
-/** Keep both the keys and their readers together. The settings script embeds this same table builder. */
+/** Keep both the keys and their readers together. The install sheet and the plugin page import this table directly. */
 function permissionTable(): { readonly exact: Readonly<Record<string, PermissionEntry>>; readonly kinds: Readonly<Record<string, PermissionEntry>>;
   readonly reads: Readonly<Record<string, PermissionEntry>>;
   readonly platformKinds: readonly string[]; readonly platform: PermissionEntry; readonly own: PermissionEntry } {
@@ -73,7 +82,7 @@ function permissionTable(): { readonly exact: Readonly<Record<string, Permission
       "attention:write": entry("bell", "plain", "workbench.permission-words.add-attention-items"),
       "context-ledger:write": entry("book", "plain", "workbench.permission-words.record-context-notes"),
       "memory:read": entry("book", "blue", "workbench.permission-words.read-saved-memories"),
-      "scenes:use": entry("sparkles", "plain", "workbench.permission-words.use-judgment-scenes"),
+      "judgments:use": entry("sparkles", "plain", "workbench.permission-words.use-judgment-rules"),
       "projects:exist": entry("folder", "plain", "workbench.permission-words.see-project-info"),
     },
     kinds: {
@@ -113,7 +122,7 @@ function permissionTable(): { readonly exact: Readonly<Record<string, Permission
     own: entry("shield", "plain", "workbench.permission-words.plugins-own-permission", "", { own: true }),
   };
 }
-export const PERMISSION_WORDS = permissionTable();
+export const PERMISSION_WORDS = /* @__PURE__ */ permissionTable();
 
 /**
  * One permission's words: its exact entry, else its kind's read words for a `<kind>:read`, else its kind's, else the platform's for a
@@ -125,8 +134,9 @@ export function permissionWords(table: typeof PERMISSION_WORDS, permission: stri
     : Object.hasOwn(table.kinds, kind) ? table.kinds[kind]! : table.platformKinds.includes(kind) ? table.platform : table.own;
 }
 
+/** What every plugin may see of the person's work without asking, as an install preview says it; with going online where the package does that. */
+export const seesWorkKey = (permissions: readonly string[]): string => permissions.some(permission => permissionWords(PERMISSION_WORDS, permission).online)
+  ? "workbench.package-install-card.sees-work-online" : "workbench.package-install-card.sees-work";
+
 /** What follows a permission's first colon (`network:api.example.com` → the site): the `{target}` its meaning names. */
 export const permissionTarget = (permission: string): string => { const at = permission.indexOf(":"); return at >= 0 ? permission.slice(at + 1) : ""; };
-
-/** The table and its lookups as the settings page's program declares them (`PERMISSION_WORDS`, `permissionWords`, `permissionTarget`). */
-export const PERMISSION_WORDS_SOURCE = `const PERMISSION_WORDS = (${permissionTable.toString()})();\nconst permissionWords = ${permissionWords.toString()};\nconst permissionTarget = ${permissionTarget.toString()};`;

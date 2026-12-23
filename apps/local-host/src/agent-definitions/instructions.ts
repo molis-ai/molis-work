@@ -1,18 +1,42 @@
 import type { OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
-import type { PreparedPrompt, PromptEditor, PromptRegister, PromptRequest } from "@molis-ai/molis-work-service-prompts";
-import { modelDispatch } from "@molis-ai/molis-work-service-agent-host";
-import type { HostTextRequestOptions } from "../host-complete-text.js";
-import { holdAssetEditPermission, type RevocationTrackedPermissionService } from "../board-permission.js";
-import { modelRoundLocale, replyLanguage } from "../reply-language.js";
-import type { WebLocale } from "../web-locale.js";
-import { homeAgentDefinitions } from "./builtin-registrations.js";
-import { stripSkillFrontmatter } from "@molis-ai/molis-work-plugin-sdk";
-import { systemSkillPacks } from "./system-skill-packs.js";
-import { hostMethod } from "./host-methods.js";
-import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
+import type { AgentSkillRegistration, SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { skillErrors } from "@molis-ai/molis-work-contracts/services/skills";
+import { stripSkillFrontmatter } from "@molis-ai/molis-work-plugin-sdk";
+import { modelDispatch } from "@molis-ai/molis-work-service-agent-host";
+import type { PreparedPrompt, PromptEditor, PromptRegister, PromptRequest } from "@molis-ai/molis-work-service-prompts";
+import { holdAssetEditPermission, type RevocationTrackedPermissionService } from "../board-permission.js";
+import type { HostTextRequestOptions } from "../host-complete-text.js";
+import { heldInstalls } from "../plugin-callers.js";
+import { modelRoundLocale, replyLanguage } from "../product-home.js";
+import type { WebLocale } from "../web-locale.js";
+import { agentDefinitionsFor, type AgentDefinitions } from "./agent-definitions.js";
+import { builtinRegistrations } from "./builtin-agents.js";
+import { hostMethod, systemSkillPacks } from "./host-methods.js";
+
+/** The Home's one register of Agent definitions, with the system's and the catalog's registered, and what running plugins add. */
+export function homeAgentDefinitions(homeDirectory: string): AgentDefinitions {
+  return agentDefinitionsFor(homeDirectory, builtinRegistrations);
+}
+
+/** A Home installation supplies the scopes without their own installation. Project installations keep their own choices. */
+export function reconcileSkillSettings(home: string, scope: string, installId: string, kept: readonly string[] | null): void {
+  const store = homeAgentDefinitions(home).skills;
+  const stored = store.scopes(installId);
+  let scopes = scope === "home" ? stored : stored.filter(value => value === scope);
+  if (!scopes.length) return;
+  if (scope === "home") {
+    const projects = new Set(scopes.filter(value => value !== "home"));
+    const independent = new Set(heldInstalls(home, undefined, { home: false, projects }).filter(row => row.scope.kind === "project" && row.record.install_id === installId && row.record.state !== "uninstalled")
+      .map(row => row.scope.kind === "project" ? row.scope.project_id : "home"));
+    scopes = scopes.filter(value => !independent.has(value));
+  }
+  for (const target of scopes) {
+    if (kept === null) store.forget(target, installId);
+    else store.keep(target, installId, kept);
+  }
+}
 
 /** The Home's prompt register, with what the system and the running plugins ship already in it. */
 export function homePrompts(homeDirectory: string): PromptRegister {
@@ -44,9 +68,19 @@ export function promptEditor(caller: ActionCallContext, permissions: UnifiedPerm
  * One direct model call, resolved: the prompt as the person left it and the round's reply language as `system`, the call's data as `user`.
  * Reading the text for comparison or a cache lookup never records a use.
  */
-export function preparePrompt(homeDirectory: string, request: Omit<PromptRequest, "language" | "caller" | "methods"> & { caller?: string; locale?: WebLocale }): PreparedPrompt {
-  const { locale = modelRoundLocale(homeDirectory), caller = request.prompt_id, ...call } = request;
-  return homePrompts(homeDirectory).prepare({ ...call, caller, language: replyLanguage(locale).name, methods: refs => followedSkills(homeDirectory, call.owner_id, refs) });
+export function preparePrompt(homeDirectory: string, request: Omit<PromptRequest, "language" | "caller" | "methods"> & {
+  caller?: string;
+  locale?: WebLocale;
+  /** Calling installation's own declared methods; when given, same-plugin Skill references resolve only from this list. */
+  declared_methods?: readonly Pick<AgentSkillRegistration, "skill_id" | "body">[];
+}): PreparedPrompt {
+  const { locale = modelRoundLocale(homeDirectory), caller = request.prompt_id, declared_methods, ...call } = request;
+  return homePrompts(homeDirectory).prepare({
+    ...call,
+    caller,
+    language: replyLanguage(locale).name,
+    methods: refs => followedSkills(homeDirectory, call.owner_id, refs, declared_methods),
+  });
 }
 
 /**
@@ -55,16 +89,25 @@ export function preparePrompt(homeDirectory: string, request: Omit<PromptRequest
  * may name only methods that are its owner's or the platform's; another plugin's Skill is read through the catalog, under `skills:read`.
  * One that is not there, or not the caller's to follow, refuses the call before anything is sent.
  */
-function followedSkills(homeDirectory: string, ownerId: string, refs: readonly SkillRef[]): string[] {
+function followedSkills(
+  homeDirectory: string,
+  ownerId: string,
+  refs: readonly SkillRef[],
+  declaredMethods?: readonly Pick<AgentSkillRegistration, "skill_id" | "body">[],
+): string[] {
   const definitions = homeAgentDefinitions(homeDirectory);
   return refs.map(ref => {
     const pack = systemSkillPacks().find(item => item.manifest.plugin_uuid === ref.source.plugin_id);
     const platform = hostMethod(ref.source.plugin_id, ref.skill_id)?.body ?? pack?.bodies.find(item => item.entry_id === ref.skill_id)?.body;
-    if (platform === undefined && !pack && ref.source.plugin_id !== ownerId) {
-      throw skillErrors.read_refused(`An instruction follows only its own plugin's or the platform's Skills, not ${ref.skill_id}.`, { reason: "not_named" });
+    const samePlugin = ref.source.kind === "plugin" && ref.source.plugin_id === ownerId;
+    if (platform === undefined && !pack && !samePlugin) {
+      throw skillErrors.read_refused("Instruction references a skill outside its owner", { key: "common.error.forbidden" }, { reason: "not_named" });
     }
-    const body = platform ?? (pack ? undefined : definitions.method(ref.source.plugin_id, ref.skill_id)?.body);
-    if (!body?.trim()) throw skillErrors.read_refused(`The Skill ${ref.skill_id} this call follows is not available.`, { reason: "not_current" });
+    const ownMethod = samePlugin && declaredMethods !== undefined
+      ? declaredMethods.find(item => item.skill_id === ref.skill_id)?.body
+      : definitions.method(ref.source.plugin_id, ref.skill_id)?.body;
+    const body = platform ?? (pack ? undefined : ownMethod);
+    if (!body?.trim()) throw skillErrors.read_refused("Selected skill unavailable", { key: "workbench.skill-catalog.error.unreadable" }, { reason: "not_current" });
     return stripSkillFrontmatter(body).trim();
   });
 }

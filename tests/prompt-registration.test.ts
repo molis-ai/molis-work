@@ -1,4 +1,4 @@
-import { sceneRulePrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { judgmentRulePrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
@@ -78,25 +78,17 @@ const LOW_LEVEL_MODEL_CALL_ALLOWLIST: Readonly<Record<string, { sites: readonly 
     sites: ["generate -> resolvePrologueInference", "generate -> .generateImages"],
     reason: "Host 生图模型传输端口，转发用户或插件的生图请求",
   },
-  "apps/local-host/src/typesafe-prologue.ts": {
-    sites: ["createPrologueTypeSafeProvider -> .evaluateTypeSafe"],
-    reason: "TypeSafe 判断服务提供方工厂，调用方题面由 TYPESAFE_CALLERS 单独审计",
+  "apps/local-host/src/voice/voice-transcription.ts": {
+    sites: ["transcribe -> resolvePrologueInference"],
+    reason: "语音转写的传输端口，只发送本人的录音，不带任何提示词",
+  },
+  "apps/local-host/src/judgment-model.ts": {
+    sites: ["askText -> hostTextGeneration", "askTypeSafe -> .evaluateTypeSafe"],
+    reason: "判断的统一入口，送给文字模型或 TypeSafe，调用方题面由 JUDGMENT_CALLERS 单独审计",
   },
   "apps/local-host/src/web-model-settings.ts": {
     sites: ["handleModelSettingsHttp -> testConfiguredModel"],
     reason: "模型设置页连通性检测入口，仅调用 testConfiguredModel 验证配置",
-  },
-  "horizontal/agent-host/src/adapters/ending-review.ts": {
-    sites: ["reviewEnding -> .startRun"],
-    reason: "62-4A 退役前的 Prologue 收尾核对底层适配器，执行经 AgentHost 登记解析的收尾核对提示词",
-  },
-  "horizontal/agent-host/src/adapters/prologue-compaction.ts": {
-    sites: ["createPrologueCompactor -> .startRun"],
-    reason: "Prologue 上下文整理底层适配器，执行经 AgentHost 登记解析的整理提示词",
-  },
-  "horizontal/agent-host/src/adapters/prologue-effects.ts": {
-    sites: ["prologueEffects -> .startRun"],
-    reason: "Prologue 副作用钩子底层包装器，仅转发底层 startRun 调用",
   },
   "horizontal/agent-host/src/adapters/prologue-inference.ts": {
     sites: ["createPrologueInference -> .startAgentRun", "createPrologueInference -> .startRun"],
@@ -116,9 +108,10 @@ const LOW_LEVEL_MODEL_CALL_ALLOWLIST: Readonly<Record<string, { sites: readonly 
   },
 };
 
-/** A new TypeSafe factory caller must both resolve questions through the register and identify their source here. */
-const TYPESAFE_CALLERS: Readonly<Record<string, string>> = {
-  "apps/local-host/src/judgment-rules-host.ts · openFunctionsService": "用户规则原文由本人维护，场景预置指令来自登记的所有者，由 TypeSafe 派发时记录",
+/** Whoever asks for a judgment resolves its questions through the register and says here where they come from. */
+const JUDGMENT_CALLERS: Readonly<Record<string, string>> = {
+  "apps/local-host/src/judgment-rules-host.ts · openFunctionsService": "用户规则原文由本人维护，场景预置指令来自登记的所有者，由模型派发时记录",
+  "apps/local-host/src/contextual/contextual-http.ts · contextualEvaluator": "划选推荐的题面由 judgmentWording 从登记处取得，派发时记录",
 };
 
 test("every prompt a built-in plugin's call names is one its own Manifest declares, so the person can see and edit it", () => {
@@ -174,11 +167,11 @@ test("RAC-194 a Plugin's prompts reach the register through its own Manifest, ea
         assert.ok(source, `${owner}/${id} is empty`);
         assert.equal(definitions.prompts.inForce(owner, id).body.trim(), source, `${owner}/${id}: shipped body differs from the registered one`);
       }
-      for (const scene of manifest.action_scenes ?? []) {
-        const rule = scene.default_rule;
+      for (const use of manifest.judgment_uses ?? []) {
+        const rule = use.default_rule;
         if (!rule) continue;
-        const { prompt_id } = sceneRulePrompt(rule.function_key, rule.instructions);
-        assert.ok(!ids.includes(prompt_id), "a scene already declares its own instruction");
+        const { prompt_id } = judgmentRulePrompt(rule.function_key, rule.instructions);
+        assert.ok(!ids.includes(prompt_id), "a judgment use already declares its own instruction");
         assert.equal(definitions.prompts.inForce(owner, prompt_id).body, rule.instructions);
       }
       // A platform module's methods are registered by their owner (`HOST_METHOD_OWNERS`), not declared in a Manifest (127-3).
@@ -299,14 +292,14 @@ test("Host, Plugin, Module and Horizontal call sites reach a model only through 
     const inspected = inspectModelCallSites(path, read(path));
     for (const label of inspected.calls) {
       const sites = pending.get(path), name = label.slice(label.lastIndexOf("(") + 1, -1);
-      if (name.endsWith(" -> createPrologueTypeSafeProvider")) judgments.push(`${path} · ${name.split(" -> ")[0]}`);
+      if (name.endsWith(" -> askJudgment")) judgments.push(`${path} · ${name.split(" -> ")[0]}`);
       const index = sites?.indexOf(name) ?? -1;
       if (sites && index >= 0) sites.splice(index, 1);
       else if (inspected.unregistered.includes(label)) offenders.push(label);
     }
   }
-  assert.deepEqual(judgments.sort(), Object.keys(TYPESAFE_CALLERS).sort(), "identify the owner of every TypeSafe question");
-  for (const reason of Object.values(TYPESAFE_CALLERS)) assert.ok(reason.trim());
+  assert.deepEqual(judgments.sort(), Object.keys(JUDGMENT_CALLERS).sort(), "identify the owner of every judgment question");
+  for (const reason of Object.values(JUDGMENT_CALLERS)) assert.ok(reason.trim());
   assert.deepEqual(offenders, [], "a model call must resolve the actual payload it sends");
   assert.deepEqual([...pending].filter(([, sites]) => sites.length), [], "delete obsolete transport entries");
 });
@@ -361,7 +354,7 @@ test("per-call-site AST gate rejects sibling rogue calls, comment-only mentions,
   assert.deepEqual(injected.unregistered, injected.calls.slice(1));
 
   const aliased = inspectModelCallSites("apps/local-host/src/other.ts", `
-    import { createPrologueTypeSafeProvider as build } from "./typesafe-prologue.js";
+    import { askJudgment as build } from "./judgment-model.js";
     export const reader = build(home, { resolveRule: () => undefined });
   `);
   assert.equal(aliased.unregistered.length, 1);
@@ -552,8 +545,6 @@ const RETIRING_INDIRECT: Readonly<Record<string, string>> = {
   "plugins/native/coding/src/history-digest.ts · withDigest · joinMaterialText[0]": "115-2A",
   "plugins/native/coding/src/history-digest.ts · withDigest · joinMaterialText[2]": "115-2A",
   "plugins/native/coding/src/history-digest.ts · latest · joinMaterialText[0]": "115-2A",
-  "apps/local-host/src/character-native-execution.ts · writeCharacterBundle · prompt": "117-10",
-  "plugins/native/schedule/src/runtime-wakeups.ts · result · task from composeScheduledTaskPrompt": "125-4",
 };
 
 const PENDING_INDIRECT: Readonly<Record<string, string>> = {
@@ -629,26 +620,16 @@ test("unregistered agent tasks, handoff prompts and invented declarations must a
 
 // Retirement defers rewriting a body only. All normal registration, delivery and access checks still apply.
 const RETIRING_BODIES = [
-  ["62-4A", "apps/local-host", "assistant-ending-review"],
-  ["62-4A", "plugins/native/coding", "coding-ending-review"],
-  ["125-4", "plugins/native/schedule", "schedule-base"],
-  ["125-4", "plugins/native/schedule", "schedule-reader"],
   ["115-2A", "plugins/native/coding", "coding.history-summary"],
-  ["118-2", "apps/local-host", "onboarding.notes"],
-  ["118-2", "apps/local-host", "onboarding.proposal"],
-  ["119-3", "modules/shelf", "shelf.shortcut"],
 ] as const;
 const RETIRING_GUARDS = [["116-2", "horizontal/memory/src/text.ts", "INSTRUCTION_SHAPES"]] as const;
 
 test("remove a retirement entry when the named source is no longer in service", () => {
   const registered = registeredPrompts();
-  const owners = builtinRegistrations();
   for (const [batch, directory, id] of RETIRING_BODIES) {
     const path = `${directory}/prompts/${id}.md`;
     const message = `${batch}: check whether ${path} has retired and remove its entry`;
-    const owner = directory === "apps/local-host"
-      ? owners.find(item => item.prompts.some(prompt => prompt.prompt_id === id))?.owner_id
-      : SHIPPED_PARTS.find(part => relative(ROOT, part.directory) === directory)?.manifest.plugin_uuid;
+    const owner = SHIPPED_PARTS.find(part => relative(ROOT, part.directory) === directory)?.manifest.plugin_uuid;
     assert.ok(owner && existsSync(join(ROOT, path)), message);
     assert.equal(registered.get(`${owner}/${id}`)?.body.trim(), read(path).trim(), message);
   }

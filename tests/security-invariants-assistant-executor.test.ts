@@ -1,3 +1,4 @@
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { UNTRUSTED_MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { personalSpace } from "./fixtures/assistant-partition.js";
 import { fakeBoundActionClient } from "@molis-ai/molis-work-test-kit";
@@ -29,7 +30,7 @@ function directory(rows: Array<{ plugin: string; views: ActionView[]; prefix?: s
       // Resolved as the kernel does (W1-f): a named provider finds exactly its own registration; with none named, several are ambiguous.
       const named = (definition as { provider_id?: string }).provider_id;
       const matching = rows.filter(one => one.views.some(view => view.capability_id === definition.capability_id && (named === undefined || view.provider.provider_id === named)));
-      if (matching.length !== 1) throw new ActionError(matching.length ? "actions.provider_ambiguous" : "actions.missing", "fixture resolution");
+      if (matching.length !== 1) throw new ActionError(matching.length ? "actions.provider_ambiguous" : "actions.missing", "fixture resolution", { text_key: "" });
       const row = matching[0]!;
       const role = roleOfCapability(row.prefix ?? row.plugin, definition.capability_id);
       reached.set(row.plugin, [...reached.get(row.plugin) ?? [], role]);
@@ -65,12 +66,12 @@ test("RAC-440 S-62 a look-alike is not an executor: a provider short of a role, 
 
 test("RAC-441 S-62 an executor whose actions are unavailable is shown with its reason and refused: none of its roles runs and no work is left", async () => {
   const views = roleViews(PLUGIN, "样例 Agent", KIND).map(view => view.capability_id.endsWith(".run.start")
-    ? { ...view, availability: { available: false as const, code: "actions.not_granted", reason: "插件的授权已被撤回" } } : view);
+    ? { ...view, availability: { available: false as const, code: "actions.not_granted", reason: "Executor grant revoked" } } : view);
   const { service, store, caller, reached } = directory([{ plugin: PLUGIN, views }]);
   const [offer] = await service.dispatcher.executors(caller.project_ref);
-  assert.equal(offer!.problem, "插件的授权已被撤回");
+  assert.equal(offer!.problem, readWorkbenchText("workbench.assistant.error.executor-revoked"));
   assert.deepEqual(offer!.modes, []);
-  await assert.rejects(inAssistantPage("zh", () => service.send(send(), caller)), (error: unknown) => (error as { code?: string; message?: string }).code === "assistant.executor_unavailable" && /插件的授权已被撤回/.test((error as Error).message));
+  await assert.rejects(inAssistantPage("zh", () => service.send(send(), caller)), { code: "assistant.executor_unavailable", kind: "invalid", text_key: "workbench.assistant.error.executor-revoked" });
   assert.equal(reached.get(PLUGIN)?.filter(role => role !== "state").length ?? 0, 0, "only the offer's read of state was made");
   assert.equal(store.list("web-user").length, 0, "no work was left behind");
 });

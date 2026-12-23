@@ -1,6 +1,8 @@
-import { platformActionUnavailable, ActionError, actionErrorFromAvailability, type ActionAvailability, type ActionErrorKind, type ActionProvider } from "@molis-ai/molis-work-contracts/platform/actions";
+import { AsyncLocalStorage } from "node:async_hooks";
+import { ActionError, actionErrorFromAvailability, type ActionAvailability, type ActionErrorKind, type ActionProvider, type ActionReference, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostCapabilityDescriptor } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
+import type { TextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
 
 /**
  * The one answer to "which registration does this reference mean" (batch 113 W1-f). Several providers may register the same
@@ -11,14 +13,13 @@ export interface ActionCandidate {
   readonly provider_id: string;
   readonly plugin_id?: string;
   readonly title: string;
-  readonly official?: boolean;
   readonly summary?: string;
 }
 
 export type ActionResolution =
   | { readonly kind: "found"; readonly descriptor: HostCapabilityDescriptor }
   | { readonly kind: "ambiguous"; readonly candidates: readonly ActionCandidate[] }
-  | { readonly kind: "refused"; readonly code: string; readonly reason: string; readonly error_kind?: ActionErrorKind; readonly text_key?: string; readonly text_args?: Readonly<Record<string, string | number>> };
+  | { readonly kind: "refused"; readonly code: string; readonly reason: string; readonly error_kind?: ActionErrorKind; readonly text_key?: string; readonly text_args?: TextArgs };
 
 export interface ActionResolutionSource {
   /** Every registration with this exact identity and version, in any project. */
@@ -28,7 +29,7 @@ export interface ActionResolutionSource {
 }
 
 /** Why a registration a caller named is gone when a system provider took its identity: the platform's actions are never shared. */
-export const SYSTEM_IDENTITY_REASON = "这个能力的名称属于平台，插件登记的同名能力已停用";
+export const SYSTEM_IDENTITY_REASON = "The platform reserves this action identity";
 
 export interface ActionResolutionReference {
   readonly capability_id: string;
@@ -44,7 +45,7 @@ export interface ActionResolutionReference {
  * A caller that found one provider's action and hands that row back means that provider, so another provider registering the same
  * id later neither takes the call over nor makes it ambiguous.
  */
-export function referencedProviderId(reference: ActionResolutionReference): string | undefined {
+function referencedProviderId(reference: ActionResolutionReference): string | undefined {
   return reference.provider_id ?? reference.provider?.provider_id ?? reference.action_provider?.provider_id;
 }
 
@@ -84,16 +85,15 @@ export function resolveAction(registry: ActionResolutionSource, context: { reado
   return { kind: "ambiguous", candidates: sortedCandidates(shown.map(descriptor => actionCandidate(descriptor.action_provider, descriptor.action?.description))) };
 }
 
-const MISSING = Object.freeze({ kind: "refused" as const, code: "actions.missing" as const, reason: "能力未注册或已失效" });
+const MISSING = Object.freeze({ kind: "refused" as const, code: "actions.missing" as const, reason: "Action not registered", text_key: "common.error.not-found" });
 
-/** One provider as a candidate: its identity, plugin and name, optional display-only official badge, and summary. */
-export function actionCandidate(provider: Pick<ActionProvider, "provider_id" | "plugin_id" | "title" | "official" | "summary"> | undefined, summary?: string): ActionCandidate {
+/** One provider as a candidate: its identity, plugin and name, and summary. */
+export function actionCandidate(provider: Pick<ActionProvider, "provider_id" | "plugin_id" | "title" | "summary"> | undefined, summary?: string): ActionCandidate {
   const description = summary ?? provider?.summary;
   return {
     provider_id: provider?.provider_id ?? "",
     ...(provider?.plugin_id ? { plugin_id: provider.plugin_id } : {}),
     title: provider?.title ?? "",
-    ...(provider?.official ? { official: true } : {}),
     ...(description ? { summary: description } : {}),
   };
 }
@@ -104,7 +104,7 @@ export function sortedCandidates(candidates: readonly ActionCandidate[]): Action
 }
 
 export function ambiguityError(candidates: readonly ActionCandidate[]): ActionError {
-  return new ActionError("actions.provider_ambiguous", "同名能力有多个提供方，请指明 provider_id", { details: { candidates } });
+  return new ActionError("actions.provider_ambiguous", "Multiple providers match the reference", { text_key: "common.error.same-name-choice", details: { candidates } });
 }
 
 /** The found registration, or the visible error: a reference with several providers names none of them (`actions.provider_ambiguous`). */
@@ -141,17 +141,106 @@ export function referenceError(registry: ActionResolutionSource, context: { read
   const providerId = referencedProviderId(reference);
   if (resolution.kind === "refused" && providerId !== undefined && registry.withdrawn?.(reference)
     .some(descriptor => descriptor.action_provider?.provider_id === providerId && visibleIn(descriptor, context.project_id))) {
-    return new ActionError("actions.missing", SYSTEM_IDENTITY_REASON);
+    return new ActionError("actions.missing", SYSTEM_IDENTITY_REASON, { text_key: "workbench.scene.owner_disabled" });
   }
   return providerReplaced(registry, context, reference, resolution)
-    ? new ActionError("actions.provider_changed", "能力提供方已变化，原引用不能自动替换") : resolutionError(resolution);
+    ? new ActionError("actions.provider_changed", "Referenced action provider changed", { text_key: "workbench.kernel.error.provider-changed" }) : resolutionError(resolution);
 }
 
 /** The same answer as an availability, for a check that reports instead of throwing (a dependency, a directory row). */
 export function resolutionAvailability(resolution: Exclude<ActionResolution, { kind: "found" }>): ActionAvailability & { available: false } {
   return resolution.kind === "ambiguous"
-    ? platformActionUnavailable("actions.provider_ambiguous", "同名能力有多个提供方，请指明 provider_id")
+    ? { available: false, code: "actions.provider_ambiguous", reason: "Multiple providers match the reference", text_key: "common.error.same-name-choice" }
     : { available: false, code: resolution.code, reason: resolution.reason,
       ...(resolution.error_kind && { kind: resolution.error_kind }), ...(resolution.text_key && { text_key: resolution.text_key }),
       ...(resolution.text_args && { text_args: resolution.text_args }) };
+}
+
+export function actionKey(reference: ActionReference): string {
+  return `${reference.capability_id}`;
+}
+
+/**
+ * One caller's directory looked up as `resolveAction` resolves the registry (batch 113 W1-f): a reference naming its provider finds that
+ * row; one naming none finds the only row of that identity, and several providers name none of them (`actions.provider_ambiguous`).
+ * A reference whose provider is gone gets a row that now has its identity (the first by provider id), so the caller's own provider check
+ * says the provider changed instead of "not found", as `ActionService` does; it is never run in its place. The directory is indexed once,
+ * on the first lookup.
+ */
+export function actionDirectoryLookup(directory: readonly ActionView[]): (reference: ActionReference) => ActionView | undefined {
+  let byKey: Map<string, ActionView[]> | undefined;
+  return reference => {
+    if (!byKey) {
+      byKey = new Map();
+      for (const row of directory) {
+        const rows = byKey.get(actionKey(row));
+        if (rows) rows.push(row); else byKey.set(actionKey(row), [row]);
+      }
+    }
+    const rows = byKey.get(actionKey(reference)) ?? [];
+    if (reference.provider_id !== undefined) {
+      return rows.find(row => row.provider.provider_id === reference.provider_id)
+        ?? rows.reduce<ActionView | undefined>((first, row) => !first || row.provider.provider_id < first.provider.provider_id ? row : first, undefined);
+    }
+    if (rows.length > 1) throw ambiguityError(sortedCandidates(rows.map(row => actionCandidate(row.provider, row.action.description))));
+    return rows[0];
+  };
+}
+
+/**
+ * One directory pass: every action's availability is asked within it, so what those checks read (a provider's own state,
+ * the configured model) is read once and shared. Nothing is kept outside a pass, so a call, or the next directory, reads afresh.
+ *
+ * Backed by `AsyncLocalStorage` so concurrent async discovery passes stay isolated from one another and `ExtensionHost` worker
+ * callbacks (`HostCall` snapshot) inherit the exact pass that dispatched them.
+ */
+type Sync<T> = () => T & (Extract<T, PromiseLike<unknown>> extends never ? unknown : never);
+type Pass = WeakMap<object, Map<unknown, unknown>>;
+const DIRECTORY_PASS_SLOT = Symbol.for("molis.work.directory-pass.v1");
+function directoryPassStorage(): AsyncLocalStorage<Pass | undefined> {
+  const existing = Reflect.get(globalThis, DIRECTORY_PASS_SLOT) as AsyncLocalStorage<Pass | undefined> | undefined;
+  if (existing) return existing;
+  const created = new AsyncLocalStorage<Pass | undefined>();
+  Object.defineProperty(globalThis, DIRECTORY_PASS_SLOT, { value: created, enumerable: false, writable: false, configurable: false });
+  return created;
+}
+const passStorage = directoryPassStorage();
+
+/** A nested directory shares the reads of its enclosing pass. */
+export function inDirectoryPass<T>(run: Sync<T>): T {
+  return passStorage.getStore() ? run() : inCheckPass(run);
+}
+
+export function inDirectoryPassAsync<T>(run: () => Promise<T>): Promise<T> {
+  return passStorage.getStore() ? run() : inCheckPassAsync(run);
+}
+
+/** Each invocation gate starts a fresh pass even when called from a listing. */
+export function inCheckPass<T>(run: Sync<T>): T {
+  return passStorage.run(new WeakMap(), run);
+}
+
+export function inCheckPassAsync<T>(run: () => Promise<T>): Promise<T> {
+  return passStorage.run(new WeakMap(), run);
+}
+
+/**
+ * A check made right before a side effect (C-09) reads what is current, never an answer a directory pass kept: it runs outside any pass,
+ * and its parts do not share reads either, since a caller's check between them may stop a provider or revoke a grant synchronously. A
+ * directory pass only saves reads while listing.
+ */
+export function outsideDirectoryPass<T>(run: Sync<T>): T {
+  if (passStorage.getStore() === undefined) return run();
+  return passStorage.run(undefined, run);
+}
+
+/** `read()` once per pass for `scope` and `key`; outside a pass, every time. A read that throws is not kept. */
+export function rememberInDirectoryPass<T>(scope: object, key: unknown, read: () => T): T {
+  const current = passStorage.getStore();
+  if (!current) return read();
+  const answers = current.get(scope) ?? current.set(scope, new Map()).get(scope)!;
+  if (answers.has(key)) return answers.get(key) as T;
+  const value = read();
+  answers.set(key, value);
+  return value;
 }

@@ -1,3 +1,4 @@
+import { goalsFirstPaint, readGoalsStage } from "./fixtures/goals-stage.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { readFile, readdir } from "node:fs/promises";
@@ -65,7 +66,8 @@ test("RAC-1510 Goals routes are not served at the old address and the Host no lo
     const answer = await request(served, route.method, `${base}/api${path}`, { body: route.method === "GET" ? undefined : {} });
     assert.equal(answer.status, 404, `${route.route_id} (${route.method} ${path}) must not be served at its old address any more`);
   }
-  const hostSources = await sourceFiles(join(fileURLToPath(new URL("../", import.meta.url)), "apps/local-host/src"));
+  const root = fileURLToPath(new URL("../", import.meta.url));
+  const hostSources = [...await sourceFiles(join(root, "apps/local-host/src")), ...await sourceFiles(join(root, "horizontal/connectors/src"))];
   assert.ok(hostSources.length > 0, "the Host sources are readable");
   for (const { path, source } of hostSources) {
     assert.doesNotMatch(source, /dispatchDeclaredPluginRoutes/u, `${path} keeps the declared-route dispatcher`);
@@ -161,10 +163,14 @@ test("RAC-1513 a Goal written at the plugin prefix is visible to the project pag
   const served = await openTestHome(t);
   const project = await served.createProject("Goals prefix reads", [builtinPluginUuid("goals")]);
   const base = page(served, project.project_id);
-  // Warm the project page's cached view first (the project page is what the old rewrite invalidated through `changed()`): the Goal's
-  // title is not on it yet. The Host keeps that view per project (`cachedMolisWorkWebView`) until the journal cursor or a fingerprint
-  // changes, so a stale invalidation would hide the write from the page.
-  const pageRead = async () => await (await fetch(served.origin + base, { headers: { accept: "text/html" } })).text();
+  // Warm both the project shell and the same registered frame's stage data before the write.
+  const pageRead = async () => {
+    const shell = await fetch(served.origin + base, { headers: { accept: "text/html" } });
+    assert.equal(shell.status, 200);
+    assert.ok((await shell.text()).includes(`data-plugin-client="${builtinPluginUuid("goals")}"`));
+    const initial = await readGoalsStage(served.origin + base);
+    return goalsFirstPaint(initial, project.project_id, project.display_name).html;
+  };
   const before = await pageRead();
   assert.doesNotMatch(before, /Seen on the page's next read/u, "the page was read before the write and does not carry it");
   const created = await request<CreatedGoal>(served, "POST", `${base}${GOALS_PREFIX}/goals`, { body: { title: "Seen on the page's next read", idempotency_key: randomUUID() } });

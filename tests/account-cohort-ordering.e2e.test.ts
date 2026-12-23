@@ -1,3 +1,4 @@
+import { pressSideTool } from "./fixtures/workbench-bar.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -39,11 +40,11 @@ for (const delivery of ['resolve','reject'] as const) test(`ASR-04 a delayed sta
     };
   }`},sessionId);
   await navigate(()=>command('Page.navigate',{url:origin+'/projects/'+projectId+'/'},sessionId));
-  await waitFor("document.querySelector('[data-personal-name]')?.textContent==='Alice' && window.cohortOrdering.events");
+  await waitFor("document.querySelector('[data-menu-name]')?.textContent==='Alice' && window.cohortOrdering.events");
   // Include a mounted side view in the account switch. A document still mounting mid-switch can cancel preparation ("View closed").
-  await click(`[data-side-tab="plugin:${builtinPluginUuid("issues")}/capture"]`);
+  await pressSideTool({ click, evaluate }, `plugin:${builtinPluginUuid("issues")}/capture`);
   await waitFor(`document.querySelector('[data-side-body="plugin:${builtinPluginUuid("issues")}/capture"] iframe[data-loaded]')?.contentDocument?.querySelector('[data-plugin-page][data-ui-client-state=ready]')`);
-  await click('.bar-account [data-account-link]');
+  await click('[data-bar-you]');
   // Opening the menu refreshes the account and keeps its buttons disabled meanwhile; a press on a disabled button is dropped.
   await waitFor("(b => b && !b.hidden && !b.disabled)(document.querySelector('#mw-account-menu:not([hidden]) [data-personal-action=switch]'))");
   await click('[data-personal-action=switch]');
@@ -85,8 +86,8 @@ test('ASR-04 a current start failure still reports its original error and does n
     };
   }`},sessionId);
   await navigate(()=>command('Page.navigate',{url:origin+'/projects/'+projectId+'/'},sessionId));
-  await waitFor("document.querySelector('[data-personal-name]')?.textContent==='Alice'");
-  await click('.bar-account [data-account-link]');
+  await waitFor("document.querySelector('[data-menu-name]')?.textContent==='Alice'");
+  await click('[data-bar-you]');
   // Opening the menu refreshes the account and keeps its buttons disabled meanwhile; a press on a disabled button is dropped.
   await waitFor("(b => b && !b.hidden && !b.disabled)(document.querySelector('#mw-account-menu:not([hidden]) [data-personal-action=switch]'))");
   await click('[data-personal-action=switch]');

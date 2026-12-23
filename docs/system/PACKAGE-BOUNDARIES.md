@@ -1,9 +1,9 @@
-# Package 边界规则
+# Package boundary rules
 
-状态：已确认（F1）；现行共 **67 个工作区包**（66 个运行/插件/核心包 + 开发专用 `tooling/design-board`）。
-包的事实 owner 与成熟度：[`docs/SSOT-MATRIX.md`](../SSOT-MATRIX.md)；层、状态和人工审查记录：[现行包清单](#7-现行包清单)；先问用户的红线见 [`AGENTS.md`](../../AGENTS.md)，安全底线见 [安全不变量](SECURITY-INVARIANTS.md)，五大高频架构抉择与代码治理见 [代码质量与防腐规范](CODE-QUALITY-AND-ANTICORRUPTION.md)。
+Status: current (confirmed in F1). There are **73 workspace packages** today: 72 runtime, plugin, core and tooling packages plus the development-only `tooling/design-board`.
+Fact owners and maturity of each package: [`docs/SSOT-MATRIX.md`](../SSOT-MATRIX.md). Layer, status and manual review records: [Current package inventory](#7-current-package-inventory). The red lines that need the user first are in [`AGENTS.md`](../../AGENTS.md), the safety floors in [Security invariants](SECURITY-INVARIANTS.md), and the five most frequent architecture choices and code governance in [Code quality and anti-corruption rules](CODE-QUALITY-AND-ANTICORRUPTION.md).
 
-## 1. 依赖方向
+## 1. Dependency direction
 
 ```text
 apps
@@ -36,294 +36,306 @@ the published surface (contracts, plugin-sdk) is the lowest layer
   → plugin-sdk depends on contracts only (`public-sdk-private-dependency`); every other layer may use its runtime tools
 ```
 
-内核（`packages/kernel`）有两半：核心（目录、分发、可用性、授权、场景兼容）只读 `contracts/platform/*`；放在内核里的平台产品服务「情境排序」（`contextual.ts`，纯函数，N-03：位置不变）另可读 `contracts/services/contextual`，也只许这一份（原 `pnpm health:check` 的 K2 已随 `113-2` 退役，评审时看，§6）。记忆账本、清理与遗忘文件归 `horizontal/memory/src/storage/`，经 `packages/storage` 根入口使用通用存储工具。跨分区证据账本及持有记录类型归 `packages/storage`，回收权限来自 `contracts/platform/plugin-source-pull`。第 110 批将全文与总览索引及 SEL 适配放在 `horizontal/search`，知识卡片表与卡片索引放在 `horizontal/knowledge/src/cards-store.ts`。两者共用 storage 的 `search-store.ts`（开库、重建与分词）及 `fts-statement.ts`（FTS 语句），因此这两份有意留在 storage。
+The kernel (`packages/kernel`) is the action core: `action-service.ts` and sibling modules `action-service-{access,registry,execution,scenes}.ts` (catalog, dispatch, availability, authorization, scene compatibility). It reads only `contracts/platform/*`. Contextual ranking moved out of it with `119-2`: its pure functions are the Host's `apps/local-host/src/contextual/ranking.ts`, beside the I/O half that uses them. The memory ledger, its cleanup and its decisions to forget belong to `horizontal/memory/src/storage/` and use the generic storage tools through the root entry of `packages/storage`. The cross-partition evidence ledger and the hold record types belong to `packages/storage`; the reclaim permission comes from `contracts/platform/plugin-source-pull`. Batch 110 put the full-text and overview indexes and the SEL adapter in `horizontal/search`, and the knowledge card table and card index in `horizontal/knowledge/src/cards-store.ts`. Both share storage's `search-store.ts` (opening the database, rebuilding, tokenizing and FTS statements), so this file stays in storage on purpose.
 
-`modules/local-collab/`（身份、设备、接续回执与群聊领域）按 Module 规则检查，不算平台包：它有自己的业务事实（2026-10-08 决定第 4 项）。分类以 `scripts/workspace-packages.mjs` 的 `kind` 为准。`plugins/native/` 和 `plugins/official-integrations/` 都归入 `plugin`，使用同一组导入限制。这个分类只用于仓库检查。
+`modules/local-collab/` (identity, devices, resumption receipts and the group chat domain) is checked under the Module rules and does not count as a platform package: it has business facts of its own (item 4 of the 2026-10-08 decision). The `kind` in `scripts/workspace-packages.mjs` decides the classification. `plugins/native/` and `plugins/official-integrations/` both count as `plugin` and share the same import limits. This classification is used only for repository checks.
 
-这里的工作区登记指 `modules/local-collab/package.json` 的 Node 包，TypeScript 只编译 `modules/local-collab/src/**/*.ts`。Rust 同步业务也在统一源码目录下的 `server/src/sync`，由根部 `server/Cargo.toml` 指定库入口并由 native-checks 检查，不新增 pnpm 包；`apps/sync-worker` 通过该库的公开入口装配，不持有同步 SQL 或业务实现。
+Workspace registration here means the Node package in `modules/local-collab/package.json`; TypeScript compiles only `modules/local-collab/src/**/*.ts`. The Rust sync business logic also lives in the unified source tree, at `server/src/sync`. The root `server/Cargo.toml` names its library entry and native-checks checks it; it adds no pnpm package. `apps/sync-worker` assembles it through that library's public entry point and holds no sync SQL or business implementation.
 
-## 2. 强制禁止
+### Workbench and plugin views
 
-- Module implementation 或 Store 导入另一个 Module implementation 或 Store。
-- Module 导入 Horizontal Service、App 或 Plugin（代码 import 与 `package.json` 依赖都查，`module-upward-dependency`）。
-- Plugin 导入另一个 Plugin implementation、Store 或未公开 UI 组件。
-- 项目库的同步连接只由 `packages/storage` 打开（底下是 `node:sqlite`）；测试使用 test-kit 的 `/sqlite` 子路径。没有例外：最后一个 `better-sqlite3` 用户（旧 Alchemist）随第 44B 批删除，例外名单 `sqlite-driver-owners.json` 一起删了。`project-sqlite-driver` 检查所有放代码的目录（不按工作区包名单，所以没有 `package.json` 的 `apps/sync-worker` 也在内）里的字面量 import、require、`createRequire(...)(...)`，以及交给别的东西运行的程序文本（`node -e` 及同类参数、shell 命令、`eval`、`new Function`、`vm`、`new Worker(x,{eval:true})`）；动态拼出的模块名不在此检查内。
-- Git、Coding、Diff 引入 `node:child_process`，或 Git 引入 `node:fs`、`node:fs/promises`、`node:module`（`plugin-builtin-import`，第 109-2 批，用户 2026-11-28 定，无例外）：起进程只经平台的受限执行服务，Git 写用户仓库只经审查写入，随包的页面脚本在构建时打成模块再 import。口径见 [`scripts/gates/README.md`](../../scripts/gates/README.md)。
-- Plugin 导入 App、Horizontal Service 或 Module implementation（`plugin-upward-dependency`）。没有在册例外（第 44B 批 Shelf 成为平台部件，原 `plugins/native/shelf → modules/shelf` 一条随包删除）。Goals 插件曾声明却从未导入 `modules/goals`，该依赖已删。
-- 生产源码导入任何插件的 `./testing` 出口，或插件自己的其他模块导入它的 `testing` 模块（`plugin-testing-entry-import`）。`./testing` 是测试在运行时之外开插件数据的入口（现在没有插件带这个出口：Pages 的 `openPagesStore` 已搬进测试夹具 `tests/fixtures/plugin-home-stores.ts`，PG-023；规则留着，不让它再长出来）；生产代码经 Plugin Runtime 取数据，不经它。同一条线上：插件包（Todo、Form、灵光、Dataset、PPT、Workflows、Jelly、Cognia、Pages、Images）的 `package.json` 不依赖私有的 `@molis-ai/molis-work-storage`，不导出 `openXStore` 一类按路径开 Home 库文件的函数；运行中的插件用 Runtime 给的 `services.database`，测试要开库就用夹具 `tests/fixtures/plugin-home-stores.ts`（`tests/plugin-storage-dependency.test.ts` 钉住）。目前已无内置插件依赖 storage。
-- Plugin SDK 导入或依赖 contracts 以外的任何工作区包（`public-sdk-private-dependency`，源码 import 与 `package.json` 依赖都查）。外部作者只装 contracts 与 SDK 两个包；SDK 依赖了私有包，打包后的示例就装不上（2026-09-30 出过一次）。所以作者和平台共用、会运行的工具放在 SDK 里，而不是私有的 kernel 或 plugin-runtime，平台各层从 SDK 取同一份。现在在 SDK 里的是执行生命周期（kernel、宿主、调度服务与 Shelf 模块从 SDK 取）、Manifest 解析与校验（`parsePluginManifest` 等，Plugin Runtime 与命令行从 SDK 取）动作、Agent、方法的声明检查（`inspectActionDeclarations` 等，kernel 注册时用）和逐行文本比较（`compareTexts` 等，工作台审查界面、Coding 与 Diff 从 SDK 取；结果与行的类型留在合同包）以及动作的两个绑定函数（`bindPluginActionRoute`、`bindOwnerPluginAction`，失败按错误的 kind 答，合同包里的那张状态表随之删除）；W3-03 要从合同包搬出的三样会运行的东西都已在 SDK 里；W3-02-C 又把这两个绑定函数从合同包搬了进来。
-- Plugin 导入私有的界面包 `design-system`、`ui-host`（`plugin-private-ui-dependency`，源码 import 与 `package.json` 依赖都查；`packages/im-ui` 已随 BLIND-25 删除）。插件画界面用 SDK 公开的部件（`/ui` 的字符串部件、`/browser` 的 DOM 工具、`/page-globals` 的页面全局类型），外部作者装的也是这一套，内置插件不另走私有的路（2026-10-18「插件同等待遇」）。创作台是[由宿主装配的平台表面](../../apps/workbench/src/host-surfaces.ts)（第 47 批 #2239）。测试工具仍导出 `PRIVATE_UI_EXEMPT_PLUGINS`，其中的创作台路径属于平台包，当前规则只检查插件包。伙伴页面的舞台（Git、Diff）不是公开部件，两个插件各自用公开部件写。
-- App 导入另一个 App，列出的启动器边之外都拒绝（`app-dependency-not-allowed`）：产品根的启动器 → desktop / local-host / mcp / server，desktop → local-host，local-host → cli / mcp / workbench。2026-11-09 用户批准 server 组合入口迁至产品 CLI：移除 server 的两个反向边，只在组合根引入 server 公共端口；具体 App import 点逐文件计数，见 `docs/reviews/daily-quality/2026-11-08-medium-supplement.md`。
-- App Shell、CLI、MCP、Workbench 或 Desktop 直接写业务数据库。
-- Horizontal Service 或平台产品服务（记忆、放置、搜索、情境排序）拥有或决定 Goal、Signal、Action、Session 等插件或 Module 的业务事实。
-- 内核核心调用情境排序（核心文件导入它，或经入口转手导入它的名字）；情境排序做 I/O、持有模块级可变状态，或在代码里点名插件或能力 id（原 K1–K5 检查已随 `113-2` 退役，规矩照旧、评审时看，§6）。
-- Server Core 导入 Plugin payload schema 或完整 Local Module 状态机。
-- `packages/contracts` 依赖 App、Module implementation、Plugin implementation、数据库或网络客户端。
-- 通过 deep import 绕过 package public entrypoint。
-- 用新的全局 `Manager`、`Service`、`Coordinator` 或共享 Store 代替旧 Huge Class。
+- Plugins connect through `packages/plugin-sdk` and the public contracts. [`UiPluginClientHost`](../../packages/contracts/src/platform/ui.ts) provides the position, selection and embedding interfaces. Containers, mounted instances, page grants and Host controls stay in the Host.
+- `packages/ui-host` provides contribution validation, the lifecycle and [`PLATFORM_SURFACES`](../../packages/ui-host/src/platform-surfaces.ts). The workbench and the Local Host each consume the same description; UI Host does not import app implementations back.
+- `apps/workbench` picks the root node and manages [moving and embedding objects](CALL-CHAINS.md#moving-and-embedding-objects), ports and [in-place positioning](../platform/UI-PLATFORM.md#in-place-cards-and-positioning). [`mountObject` and the browser modules](../../apps/workbench/README.md#where-to-read-the-code) are internal to the workbench. `apps/local-host` binds the [platform routes](../../apps/local-host/src/platform-surface-routes.ts) and checks authorization against the current caller, project and install. Neither a position nor a target identifier grants access.
 
-## 3. 公开 Contract 形状
+## 2. Forbidden
 
-每个 Module 至少分开定义：
+- A Module implementation or Store imports another Module implementation or Store.
+- A Module imports a Horizontal Service, an App or a Plugin (both code imports and `package.json` dependencies are checked, `module-upward-dependency`).
+- A Plugin imports another Plugin's implementation, Store or unpublished UI components.
+- Only `packages/storage` opens synchronous connections to the project database (built on `node:sqlite`); tests use the test-kit `/sqlite` subpath. There are no exceptions: the last `better-sqlite3` user (the old Alchemist) was removed in batch 44B, and the exception list `sqlite-driver-owners.json` was removed with it. `project-sqlite-driver` checks every directory that holds code (not by the workspace package list, so `apps/sync-worker`, which has no `package.json`, is included) for literal import, require and `createRequire(...)(...)`, and for program text handed to something else to run (`node -e` and similar arguments, shell commands, `eval`, `new Function`, `vm`, `new Worker(x,{eval:true})`); dynamically built module names are outside this check.
+- Git, Coding or Diff brings in `node:child_process`, or Git brings in `node:fs`, `node:fs/promises` or `node:module` (`plugin-builtin-import`, batch 109-2, user decision 2026-11-28, no exceptions): processes start only through the platform's restricted execution service, Git writes to the person's repository only through reviewed writes, and bundled page scripts are built into modules at build time and then imported. How the rule is applied: [`scripts/gates/README.md`](../../scripts/gates/README.md).
+- A Plugin imports an App, a Horizontal Service or a Module implementation (`plugin-upward-dependency`). There are no registered exceptions (in batch 44B Shelf became a platform part, and the one edge `plugins/native/shelf → modules/shelf` was removed with the package). The Goals plugin once declared `modules/goals` without ever importing it; that dependency has been removed.
+- Production source imports any plugin's `./testing` export, or a plugin's other modules import its own `testing` module (`plugin-testing-entry-import`). `./testing` is the entry tests use to open plugin data outside the runtime (no plugin has this export today: Pages' `openPagesStore` moved into the test fixture `tests/fixtures/plugin-home-stores.ts`, PG-023; the rule stays so the export does not grow back). Production code gets data through Plugin Runtime, not through it. Along the same line: the `package.json` of the plugin packages (Todo, Forms, Lingguang, Dataset, PPT, Workflows, Jelly, Cognia, Pages, Images) does not depend on the private `@molis-ai/molis-work-storage`, and they export no `openXStore`-style function that opens Home database files by path. A running plugin uses the `services.database` that Plugin Runtime gives it; a test that needs to open a database uses the fixture `tests/fixtures/plugin-home-stores.ts` (pinned by `tests/plugin-storage-dependency.test.ts`). No built-in plugin depends on storage any more.
+- Plugin SDK imports or depends on any workspace package other than contracts (`public-sdk-private-dependency`; both source imports and `package.json` dependencies are checked). Outside authors install only two packages, contracts and the SDK; if the SDK depends on a private package, the packed example cannot be installed (this happened once, on 2026-09-30). So runtime tools that authors and the platform share live in the SDK, not in the private kernel or plugin-runtime, and every platform layer takes the same copy from the SDK. In the SDK today: the execution lifecycle (kernel, the Host, the scheduler service and the Shelf module take it from the SDK); Manifest parsing and validation (`parsePluginManifest` and others; Plugin Runtime and the command line take them from the SDK); the declaration checks for actions, Agents and Skills (`inspectActionDeclarations` and others, used by kernel at registration); line-by-line text comparison (`compareTexts` and others; the workbench review screen, Coding and Diff take it from the SDK; the result and line types stay in the contracts package); and the two action binding functions (`bindPluginActionRoute`, `bindOwnerPluginAction`, which answer a failure by the error's kind; the state table in the contracts package was removed with this). The three runtime pieces W3-03 had to move out of the contracts package are all in the SDK; W3-02-C then moved these two binding functions in from the contracts package.
+- A Plugin imports the private UI packages `design-system` or `ui-host` (`plugin-private-ui-dependency`; both source imports and `package.json` dependencies are checked; `packages/im-ui` was removed with BLIND-25). Plugins draw their UI with the components the SDK publishes (string components from `/ui`, DOM tools from `/browser`, page global types from `/page-globals`). Outside authors install the same set, and built-in plugins take no private path of their own (2026-10-18, "equal treatment for plugins"). Plugin Studio is a [platform surface assembled by the Host](../../apps/workbench/src/host-surfaces.ts) (batch 47, #2239). The test tools still export `PRIVATE_UI_EXEMPT_PLUGINS`; the Studio paths in it belong to platform packages, and the current rule checks only plugin packages. The stage of the companion pages (Git, Diff) is not a public component; each of the two plugins writes its own with public components.
+- An App imports another App: everything outside the listed launcher edges is refused (`app-dependency-not-allowed`). The edges: the product root's launcher → desktop / local-host / mcp; desktop → local-host; local-host → mcp / workbench. (In Phase 2C B-01, the single-consumer `apps/cli` was folded into `apps/local-host/src/cli-protocol.ts` and `apps/server` into `apps/desktop/src/server.ts`, retiring both `apps/local-host -> apps/cli` and `. -> apps/server`.) The concrete App import points are counted file by file in `docs/reviews/daily-quality/2026-11-08-medium-supplement.md`.
+- App Shell, CLI, MCP, Workbench or Desktop writes a business database directly.
+- A Horizontal Service or a platform product service (memory, placement, search, contextual ranking) owns or decides business facts of a plugin or Module, such as Goal, Signal, Action or Session.
+- Contextual ranking (`apps/local-host/src/contextual/ranking.ts`) does I/O, holds module-level mutable state, or names a plugin or an action id in code (code review checks it, §6).
+- Server Core imports a Plugin payload schema or a full Local Module state machine.
+- `packages/contracts` depends on an App, a Module implementation, a Plugin implementation, a database or a network client.
+- A deep import bypasses a package's public entrypoint.
+- A new global `Manager`, `Service`, `Coordinator` or shared Store replaces the old Huge Class.
 
-- Query：只读输入、结果、分页和权限 scope。
-- Command：意图、版本/幂等键、成功结果和稳定错误码。
-- Event：事务后事实、事件版本、幂等 identity 和最小 payload。
-- Repository：仅实现内部可见，除测试端口外不从 public entrypoint 导出。
-- Recovery：冲突、重试、恢复和 Compatibility 行为。
+## 3. Public contract shape
 
-`packages/contracts` 是一个分发包，通过显式 subpath 暴露边界；禁止用根 barrel 再聚合所有类型。
+Each Module defines at least these, separately:
 
-## 4. package 建立标准
+- Query: read-only input, result, pagination and permission scope.
+- Command: intent, version or idempotency key, success result and stable error codes.
+- Event: post-transaction fact, event version, idempotent identity and minimal payload.
+- Repository: visible only inside the implementation; not exported from the public entrypoint, except test ports.
+- Recovery: conflict, retry, recovery and Compatibility behavior.
 
-F2 创建目标地图里的全部 package。每个 package 必须有：
+`packages/contracts` is one distribution package and exposes its boundaries through explicit subpaths; re-aggregating all types in a root barrel is forbidden.
 
-1. manifest 与 workspace 接线；
-2. 单一 public entrypoint；
-3. 允许/禁止依赖说明；
-4. 就近 README；
-5. 独立 build/typecheck；
-6. import boundary 或 Contract conformance test；
-7. `production`、`experimental`、`slice` 或 `absent` 成熟度（见 [`SSOT-MATRIX`](../SSOT-MATRIX.md) §2）；
-8. 旧来源、剩余 caller 和移除条件。
+## 4. Package creation standard
 
-已建的 package 要有真实实现：不注册假 Provider、假 Store、UI 入口或伪成功 API；还没建的目标只留在 SSOT 的 `absent` 行。独立 package 默认是 Monorepo 私有包；只有 Contracts、Plugin SDK 和必要 UI Extension 类型进入潜在公共发布面。
+F2 creates every package in the target map. Every package must have:
 
-### 新增一个横向服务或平台服务
+1. manifest and workspace wiring;
+2. a single public entrypoint;
+3. a note of allowed and forbidden dependencies;
+4. a README next to it;
+5. its own build/typecheck;
+6. an import boundary or Contract conformance test;
+7. a maturity of `production`, `experimental`, `slice` or `absent` (see [`SSOT-MATRIX`](../SSOT-MATRIX.md) §2);
+8. its old source, remaining callers and removal conditions.
 
-照这个顺序做；`horizontal/knowledge` 是最近的完整样例。
+A package that exists must have a real implementation: no fake Provider, fake Store, UI entry or pseudo-success API is registered. A target not built yet stays only as an `absent` row in the SSOT. A separate package is a private Monorepo package by default; only Contracts, Plugin SDK and the necessary UI Extension types enter the potential public release surface.
 
-1. 目录 `horizontal/<名>/`，包名 `@molis-ai/molis-work-service-<名>`；合同放 `packages/contracts/src/services/<名>.ts`（公开 subpath）。
-2. 在 `scripts/workspace-packages.mjs` 中登记 `entry(路径, 合同子路径, 状态对象)`，以 `entry("horizontal/knowledge", "@molis-ai/molis-work-contracts/services/knowledge", { maturity: "production", capabilities: ["knowledge.recall.v1"], extraWorkspaceDependencies: ["@molis-ai/molis-work-plugin-sdk", "@molis-ai/molis-work-storage"] })` 为例。按本包实际情况填写成熟度、能力和额外工作区依赖。包名取自 `package.json`，类别与归属按目录规则计算。用 `node scripts/package-owners.mjs --write` 刷新 SSOT 归属列与 `.github/CODEOWNERS`。
-3. 包 README 写「开发要求」（写法见 `docs/system/DEVELOPMENT-REQUIREMENTS.md`），并在 `docs/horizontal/` 加手册。
-4. 要给页面、工作流、Agent、MCP、插件用的，都写成动作：动作定义写 `audiences`；Host 的装配点是 `apps/local-host/src/<名>-actions.ts`，返回 `registration: { provider, definitions, handlers }`（样例 `knowledge-actions.ts`）。插件直接经 `services.actions.invoke` 调它，按决定 70 同域跨能力默认放行（`scope_default`），能不能调只问统一权限服务与 `C-01..C-12` 安全底线，Manifest 不列二次白名单（见 [安全不变量](SECURITY-INVARIANTS.md)、[决定 70](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-70) 与第 8 节）。
-5. 改了公开合同就在 PR 里写对调用方的影响（公开 API 快照与 `pnpm api:update` 已随 `113-2` 退役）。
-6. 用 `node scripts/gates/package-inventory.mjs --table` 核对本文「现行包清单」的机器列，补入新增包；保留原包的「计划深度」「审查」及证据，不用生成器默认的「待审」覆盖人工结论。
-7. `pnpm boundary:check` 与 `pnpm health:check` 都要过。
+Avoid carving out a standalone workspace package under ~`1,000` source lines when it has only one runtime consumer and no independent [`SSOT-MATRIX`](../SSOT-MATRIX.md) write owner, published contract surface, or process/runtime isolation boundary — keep it as a cohesive module inside its consumer instead (as in §8, where `horizontal/kit`, `modules/attention-resumption`, `apps/cli`, and `apps/server` were folded into their sole consumers).
 
-### 不另建包的横向能力：技能目录
+### Adding a horizontal service or platform service
 
-> **2026-11-30 [决定 74](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-74)（第 127 批）衔接**：提示词与角色指令正文将在第 127 批升格为独立横向包 `horizontal/prompts`（[提示词与文案资产治理](../../specs/prompt-governance/spec.md)）；**技能目录（`system.skills`）仍留在 Agent 定义登记，不另建包**。随系统自带技能已按 SLIM-09 统一归入 `plugins/content` 内容技能包体系（均不是 workspace 包）。
+Follow this order; `horizontal/knowledge` is the most recent complete example.
 
-技能目录（`system.skills`：`skills.catalog.list`、`skills.body.read`、`skills.resource.read`、`skills.settings.set`、`skills.import.preview`、`skills.import.confirm`、`skills.kit.report`，以及 `skills.cases.*`、`skills.trials.run`、`skills.authored.revise`、`skills.sources.read`、`skills.lineage.dismiss`；保存在 `plugin-install`）没有自己的 `horizontal/` 包，是宿主 Agent 定义登记的扩展。这是有意的，不是漏建：
+1. Directory `horizontal/<name>/`, package name `@molis-ai/molis-work-service-<name>`; the contract goes in `packages/contracts/src/services/<name>.ts` (a public subpath).
+2. Register `entry(path, contract subpath, status object)` in `scripts/workspace-packages.mjs`, for example `entry("horizontal/knowledge", "@molis-ai/molis-work-contracts/services/knowledge", { maturity: "production", capabilities: ["knowledge.recall.v1"], extraWorkspaceDependencies: ["@molis-ai/molis-work-plugin-sdk", "@molis-ai/molis-work-storage"] })`. Fill in the maturity, capabilities and extra workspace dependencies that fit your package. The package name comes from `package.json`; kind and owner are computed by directory rules. Run `node scripts/package-owners.mjs --write` to refresh the SSOT owner column and `.github/CODEOWNERS`.
+3. Write a "Development requirements" section in the package README (how to write it: `docs/system/DEVELOPMENT-REQUIREMENTS.md`), and add a handbook under `docs/horizontal/`.
+4. Anything pages, workflows, Agents, MCP or plugins use is written as an action: the action definition states `audiences`; the Host's assembly point is `apps/local-host/src/<name>-actions.ts`, which returns `registration: { provider, definitions, handlers }` (example: `knowledge-actions.ts`). Plugins call it directly through `services.actions.invoke`. Under decision 70, a call across actions in the same space passes on the space default (`scope_default`); whether a call may go through is decided only by the Unified Permission Service and the `C-01..C-12` safety floors, and the Manifest lists no second allowlist (see [Security invariants](SECURITY-INVARIANTS.md), [decision 70](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-70) and section 8).
+5. If you change a public contract, write the impact on callers in the PR (the public API snapshot and `pnpm api:update` retired with `113-2`).
+6. Use `node scripts/gates/package-inventory.mjs --table` to check the machine columns of "Current package inventory" in this document, and add the new package. Keep the existing packages' "Planned depth", "Review" and their evidence; do not overwrite manual conclusions with the generator's default "pending".
+7. `pnpm boundary:check` and `pnpm health:check` must both pass.
 
-- `horizontal/prompts` 不依赖技能目录：指令要照的技能正文由 `apps/local-host` 装配层读好，经 `PromptRequest.methods` 交给 `prepare()`（第 127 批 127-3）。角色装配的技能由 `horizontal/agent-host` 经 `AgentRoundSkillCatalog.assembled` 列出，读取规则仍归技能目录。
-- 技能和提示词、角色一样是插件声明给 Agent 的东西。Agent 定义登记已经按插件 UUID 安装状态与范围算出谁在用、谁停用（决定 70 已取消运行期发布者签名与信任分级）；另起一个服务包，就要再读一遍安装记录、再存一份状态，成了第二份事实（[SSOT](../SSOT-MATRIX.md)「Skill 包、目录和范围设置」）。
-- 归属：技能的声明和正文归提供它的插件（Manifest 的 `methods`，内容包里的正文与资源，运行期无发布者验签，SDK 的 `skill-declarations.ts`、`skill-files.ts` 读写）；目录、开关、用量、已知答案与来源归 `apps/local-host/src/agent-definitions/`（`skill-catalog*.ts`、`skill-settings*.ts`、`skill-cases.ts`，Agent 定义库里的 `skill_settings`、`skill_uses`、`skill_cases`、`skill_lineage` 四张表）；合同在 `packages/contracts/src/services/skills.ts` 与 `services/agent-definitions.ts`（`SkillRef`）；一轮冻结与读正文在 `horizontal/agent-host`。
-- 消费者：助理、Coding、委派（都只认目录给的 `SkillRef`，在一轮开始时由宿主核对）和能力包（`horizontal/kit` 读 `skills.kit.report`）。
-- 能力包（`horizontal/kit`）是包，因为它汇总好几个主人的上报（八个 `*.kit.report` 动作）、自己不存东西，只做汇总；技能目录只有一个主人，所以不是包。
-- 随系统自带的技能包已按 SLIM-09 统一归入 `plugins/content/` 内容包体系（声明 `system.default_state`），不是 workspace 包、也不进安装记录：`pnpm build` 将其构建输出到 `apps/local-host/dist/system-skills/`（非源码跟踪目录），技能目录直接读取构建产物并与安装包共用同一目录；自己写的技能按范围归属固定内容包 UUID（`SKILL_AUTHORED_PLUGIN_UUIDS`，无运行期签名与版本号、保存即生效），走同一条内容包路径，同样不新增包。
+### A horizontal capability with no package of its own: the Skill catalog
 
-## 5. Adapter 放置
+> **How this connects to [decision 74](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-74) (2026-11-30, batch 127)**: in batch 127, prompt and role instruction bodies move up into a separate horizontal package, `horizontal/prompts` ([prompt and text asset governance](../../specs/prompt-governance/spec.md)); **the Skill catalog (`system.skills`) stays in the Agent definitions registry and gets no package of its own**. Under SLIM-09, the Skills that ship with the system all moved into the `plugins/content` content package system (none of them is a workspace package).
 
-不设顶层 `adapters/`：
+The Skill catalog (`system.skills`: `skills.catalog.list`, `skills.body.read`, `skills.resource.read`, `skills.settings.set`, `skills.import.preview`, `skills.import.confirm`, `skills.kit.report`, plus `skills.cases.*`, `skills.trials.run`, `skills.authored.revise`, `skills.sources.read`, `skills.lineage.dismiss`; stored in `plugin-install`) has no `horizontal/` package of its own; it is an extension of the Host's Agent definitions registry. This is on purpose, not a missing package:
 
-- SQLite、Filesystem、Blob：`packages/storage/src/adapters/`
-- PTY：`horizontal/runtime-host/src/adapters/`
-- Tauri、Keychain、Updater：`apps/desktop/adapters/`
-- GitHub、Gmail、RSS 等插件的服务声明和实现位于 `plugins/official-integrations/catalog/`。来源拉取、账号检查和预览、网页搜索、文档导入、最近邮件与网站解析由 `ExtensionHost` 运行。宿主只向确认的地址附加凭据，负责公开抓取与本机命令执行。该包也提供品牌图标、OAuth 回调别名、本机 MCP 声明。
+- `horizontal/prompts` does not depend on the Skill catalog: the `apps/local-host` assembly layer reads the Skill bodies an instruction follows and hands them to `prepare()` through `PromptRequest.methods` (batch 127, 127-3). `horizontal/agent-host` lists the Skills assembled for a role through `AgentRoundSkillCatalog.assembled`; the reading rules still belong to the Skill catalog.
+- Skills, like prompts and roles, are things a plugin declares to Agents. The Agent definitions registry already works out who uses and who has disabled each one from the plugin UUID install state and scope (decision 70 removed runtime publisher signatures and trust tiers). A separate service package would have to read the install records again and store the state again: a second copy of the fact ([SSOT](../SSOT-MATRIX.md), section "Skill 包、目录和范围设置").
+- Ownership: a Skill's declaration and body belong to the plugin that provides it (Manifest `methods`, the body and resources in the content package, no runtime publisher signature check, read and written by the SDK's `skill-declarations.ts`). The catalog, switches, usage, known answers and sources belong to `apps/local-host/src/agent-definitions/` (`skill-catalog*.ts`, `skill-settings*.ts`, and four tables in the Agent definitions database: `skill_settings`, `skill_uses`, `skill_cases`, `skill_lineage`). The contracts are in `packages/contracts/src/services/skills.ts` and `services/agent-definitions.ts` (`SkillRef`). Per-turn freezing and body reads happen in `horizontal/agent-host`.
+- Consumers: the assistant, Coding, delegation (all of them accept only the `SkillRef` the catalog gives, which the Host checks at the start of a turn) and AI kits (`apps/local-host/src/kit-catalog.ts` reads `skills.kit.report`).
+- AI kits (`apps/local-host/src/kit-catalog.ts`, folded from `horizontal/kit` in Phase 2C B-01) collect reports from several owners (eight `*.kit.report` actions) and store nothing themselves; like the Skill catalog, its sole runtime caller is Local Host.
+- Under SLIM-09, the Skills that ship with the system all moved into the `plugins/content/` content package system (they declare `system.default_state`). They are not workspace packages and do not enter the install records: `pnpm build` writes their build output to `apps/local-host/dist/system-skills/` (a directory not tracked as source), and the Skill catalog reads that build output directly, in the same catalog as installed packages. Skills a person writes belong, by scope, to fixed content package UUIDs (`SKILL_AUTHORED_PLUGIN_UUIDS`; no runtime signature or version number; saving takes effect at once). They take the same content package path and add no package either.
 
-Adapter 只翻译 Port 与具体技术调用，不拥有业务事实。只有形成独立发布物或多个真实消费者的版本压力时，才升格为 package。
+## 5. Adapter placement
 
-## 6. 自动门禁
+There is no top-level `adapters/`:
 
-F3 已建立自动门禁，覆盖：public entrypoint、禁止 deep import、Module/Plugin/App 依赖禁区、Contract 清单一致性、package 独立 typecheck/build、循环依赖、README/状态矩阵存在。门禁通过不等于功能实现完成；行为还需由对应垂直 Goal 的兼容与端到端测试证明。
+- SQLite, Filesystem, Blob: `packages/storage/src/adapters/`
+- PTY: `horizontal/runtime-host/src/adapters/`
+- Tauri, Keychain, Updater: `apps/desktop/adapters/`
+- Service declarations and implementations for GitHub, Gmail, RSS and other plugins live in `plugins/official-integrations/catalog/`. `ExtensionHost` runs source pulls, account checks and previews, web search, document import, recent mail and site parsing. The Host attaches credentials only to confirmed addresses, and handles public fetching and local command execution. The package also provides brand icons, OAuth callback aliases and local MCP declarations.
 
-本地使用：
+An adapter only translates between a Port and concrete technical calls; it owns no business facts. It becomes a package only when it forms a release artifact of its own or faces version pressure from several real consumers.
+
+## 6. Automated guardrails
+
+F3 built the automated guardrails. They cover: public entrypoints, no deep imports, the forbidden Module/Plugin/App dependencies, Contract inventory consistency, each package's own typecheck/build, dependency cycles, and the presence of README and status matrix. Passing the guardrails does not mean a feature is done; the behavior still has to be proven by the compatibility and end-to-end tests of the matching vertical goal.
+
+Local use:
 
 ```bash
-pnpm boundary:test   # 用失败样例证明规则真的会拦截
-pnpm boundary:check  # 扫描当前实际 workspace package
-pnpm workspace:verify # 门禁 + 所有目标 package 的 build（每个包的 tsc 同时做类型检查，类型错误在这里就失败）
+pnpm boundary:test   # proves with failing samples that the rules really block
+pnpm boundary:check  # scans the workspace packages that actually exist
+pnpm workspace:verify # guardrails + build of every target package (each package's tsc also type-checks, so type errors fail here)
 ```
 
-> CI 作业表与阻断护栏的唯一权威定义见 [`tooling/gates/README.md`](../../tooling/gates/README.md)（本节仅说明与包边界和 `test-selection` 选片相关的机制，不再维护第二份 CI 作业总表）。
+> The single authoritative definition of the CI job table and the blocking guardrails is [`tooling/gates/README.md`](../../tooling/gates/README.md). This section only explains the mechanisms tied to package boundaries and `test-selection` shard selection, and keeps no second CI job table.
 
-2026-11-06 CI P0/P1：`scripts/ci-test-selection.mjs` 统一选择检查，普通 Markdown 文档（明确的根文档或 docs/specs 路径，排除 AGENTS、Skill、包 README、机器读取规范与发布资料）在 PR 和整个纯文档合并组上只保留护栏与密钥扫描，省去构建及运行测试。混入代码、未知路径或选择失败保留正常检查。代码构建固定验证 S-19 的密钥扫描与 8 道仓库护栏（`scripts/check-health-gates.mjs`），Linux 安全分片强制执行 Chrome 硬预检与 `--fail-on-all-skipped`。PR 和合并组按改动选择其余护栏与 CI 脚本自测；公共执行框架或未映射的输入运行整组，缺失或无效的文件选择也回到整组。夜间、手动和未复用的 main push 完整运行。`Verify` 只接受选择成功且明确允许的 skipped，失败和取消不能冒充跳过；名字及必需检查身份不变。
+CI P0/P1 (2026-11-06): `scripts/ci-test-selection.mjs` selects the checks in one place. For plain Markdown docs (named root docs or docs/specs paths, excluding AGENTS, Skills, package READMEs, machine-read specs and release material), PRs and whole docs-only merge groups keep only the guardrails and the secret scan, and skip the build and the test runs. Mixed-in code, unknown paths or a failed selection keep the normal checks. Code builds always verify the S-19 secret scan and the 8 repository guardrails (`scripts/check-health-gates.mjs`), and the Linux security shards enforce the Chrome hard precheck and `--fail-on-all-skipped`. PRs and merge groups pick the remaining guardrails and CI script self-tests by what changed; shared execution frameworks or unmapped inputs run the whole set, and a missing or invalid file selection also falls back to the whole set. Nightly runs, manual runs and main pushes that are not reused run everything. `Verify` accepts only a successful selection and explicitly allowed skips; failures and cancellations cannot pass as skips. The names and required-check identities do not change.
 
-完整 Linux 安全测试 5 片、macOS 测试 2 片、产品子集 3 片（`113-2` 前是 8 片、2 片、6 片）。局部 PR 与 `merge_group` 按决定 85 均尊重 `test-selection` 精准选片与跳过（`some` 跑命中片，`whole` 或选择器故障/取消仍 fail-closed 回落完整分片，仅选择器成功且明确 `none` 时跳过），目标每片测试不超过 6 分钟（长单文件不可拆）。macOS 安全测试两片在 PR（`#2702`）和合并队列里均跳过，夜间运行与手动运行照跑；`Verify` 在 PR 与合并组里只把它们的「跳过」当作通过，失败或取消仍拦（用户 2026-12-06）。合并组比较 `merge_group.base_sha`，不只看最后一个父提交。shell/Python 按自身输入触发，不因普通 shell/Python 文件变动占用 macOS；`native-checks` 在仅改 `.github/workflows/ci.yml` 的非原生 Linux 作业时也返回 `none` 避免饿死 `macos-latest`，凡触及顶层配置、`native-checks:` 作业块、Rust/Swift/原生辅助程序或基线不可读仍 fail-closed 触发 `whole`。同一作业的各片使用相同的平台耗时表，按总 worker 与浏览器容量分配。Full 配置和刷新命令见 [并行开发](PARALLEL-DEVELOPMENT.md) 第 7 节。下列作业细节在对应检查被选择时适用。
+Full Linux security tests run in 5 shards, macOS tests in 2, and the product subset in 3 (before `113-2`: 8, 2 and 6). Under decision 85, partial PRs and `merge_group` both honor `test-selection` shard selection and skipping (`some` runs the hit shards; `whole`, or a selector fault or cancellation, still fails closed to the full shards; only a successful selector with an explicit `none` skips). The target is at most 6 minutes of tests per shard (a long single file cannot be split). The two macOS security shards are skipped in PRs (`#2702`) and in the merge queue, and still run nightly and on manual runs; in PRs and merge groups `Verify` treats only their "skipped" as passing, and failure or cancellation still blocks (user decision, 2026-12-06). Merge groups compare against `merge_group.base_sha`, not only the last parent commit. Shell/Python checks trigger on their own inputs, so ordinary shell/Python file changes do not tie up macOS. `native-checks` also returns `none` when only non-native Linux jobs in `.github/workflows/ci.yml` change, so `macos-latest` is not starved; any change that touches the top-level configuration, the `native-checks:` job block, Rust/Swift/native helpers, or an unreadable baseline still fails closed to `whole`. The shards of one job use the same platform timing table and are allocated by total worker and browser capacity. The Full configuration and the refresh command are in [Parallel development](PARALLEL-DEVELOPMENT.md) section 7. The job details below apply when the matching check is selected.
 
-Linux 先构建一次，各作业共用同一次构建的产物。`113-2`（决定 70）把原来的 `gates`、`gates-built`、两片 `gate-rules`、`secret-scan` 与 `shell-checks` 合成一个 `checks` 作业：密钥扫描、shell/Python 检查、护栏（`node scripts/check-health-gates.mjs`）、包边界、产品启动器类型检查、产品合同用例、`pnpm test:contracts`，以及改动碰到时的护栏与 CI 脚本自测（在临时仓库构造违规，验证工具会拒绝）。能挡合并的护栏只守 `C-01..C-12` 或防真实损毁，每道只看当前工作树，口径见 [tooling/gates/README.md](../../tooling/gates/README.md)。安全不变量（`pnpm test:security`）是单独的 `security-invariants` 作业，和下面的 `product-subset` 一样在 `Verify` 的 `needs` 里（决定 #14）：PR 与 `merge_group` 均按 `test-selection` 执行——`some` 跑命中项，`whole` 或选择故障/取消仍 fail-closed 跑整套，仅选择成功且明确 `none` 时跳过（见下方「产品子集作业」选择规则）。全量产品测试仅在 CI 夜间 `main`、阶段关口（`57`/`76`/`90`）与核心引擎换包时跑（见并行开发第 7 节）；用户动线上的高信号产品用例由下面的 `product-subset` 作业在 Linux 上跑。
+Linux builds once, and every job shares the output of that one build. `113-2` (decision 70) merged the former `gates`, `gates-built`, the two `gate-rules` shards, `secret-scan` and `shell-checks` into one `checks` job: the secret scan, shell/Python checks, guardrails (`node scripts/check-health-gates.mjs`), package boundaries, the product launcher type check, the product contract cases, `pnpm test:contracts`, and, when the change touches them, the guardrail and CI script self-tests (they build violations in a temporary repository and verify that the tool refuses them). A merge-blocking guardrail guards only `C-01..C-12` or prevents real damage, and each one looks only at the current working tree; the rules are in [tooling/gates/README.md](../../tooling/gates/README.md). The security invariants (`pnpm test:security`) are a separate `security-invariants` job and, like `product-subset` below, sit in `Verify`'s `needs` (decision #14). PRs and `merge_group` both run them by `test-selection`: `some` runs the hit items; `whole`, or a selection fault or cancellation, still fails closed to the whole suite; only a successful selection with an explicit `none` skips (see the selection rules under "Product subset job" below). The full product suite runs only on the CI nightly `main`, at stage gates (`57`/`76`/`90`) and on core engine swaps (see Parallel development section 7); the high-signal product cases on the main paths people take run on Linux in the `product-subset` job below.
 
-静态检查（Biome：空 `catch`、`as unknown as`、没处理的 promise、显式 `any`、`console`、`debugger`）留作 `pnpm lint` 与编辑器提醒，`113-2` 起不进 CI、没有按文件计数（规则表见 `tooling/gates/README.md`「Static checks」）。非 TypeScript 的代码不看数字、有告警就失败：`native-checks` 作业（macOS：`apps/desktop`、`apps/sync-worker` 与 `server/src` 的 `rustfmt --check`、`cargo clippy -D warnings` 与 `cargo test`，Rust 版本固定，同步 Worker 用 `wasm32-unknown-unknown` 目标；Swift 的 `swiftc -typecheck`）和 `checks` 作业里的 shell/Python 一步（被跟踪的 `.sh` 的 `shellcheck`，被跟踪的 `.py` 能解析），都经 `Verify` 挡合并。脚本是 `scripts/gates/native-checks.mjs`，规则的测试是 `tests/native-checks.test.mjs`。
+Static checks (Biome: empty `catch`, `as unknown as`, unhandled promises, explicit `any`, `console`, `debugger`) remain as `pnpm lint` and editor hints; since `113-2` they are not in CI and have no per-file counts (rule table in `tooling/gates/README.md`, "Static checks"). Non-TypeScript code has no numbers: any warning fails. The `native-checks` job (macOS: `rustfmt --check`, `cargo clippy -D warnings` and `cargo test` for `apps/desktop`, `apps/sync-worker` and `server/src`, with a pinned Rust version and the `wasm32-unknown-unknown` target for the sync Worker; Swift's `swiftc -typecheck`) and the shell/Python step in the `checks` job (`shellcheck` on tracked `.sh` files; tracked `.py` files must parse) both block the merge through `Verify`. The script is `scripts/gates/native-checks.mjs`; the rule tests are in `tests/native-checks.test.mjs`.
 
-`ci.yml` 原先另有不挡合并的 `linux-probe` 定时作业，已由每晚的 `.github/workflows/full-suite.yml` 全量替代并从 `ci.yml` 移除；本地仍保留 `scripts/ci-linux-probe.mjs` 及共享分类/执行模块（`scripts/ci-linux-probe/{select,run}.mjs`），按需执行 `--list`、`--only` 或 `--shard`：
+`ci.yml` used to have a separate scheduled `linux-probe` job that did not block merges. The nightly `.github/workflows/full-suite.yml` replaced it in full, and it was removed from `ci.yml`. `scripts/ci-linux-probe.mjs` and its shared classification and execution modules (`scripts/ci-linux-probe/{select,run}.mjs`) remain for local use; run `--list`, `--only` or `--shard` as needed:
 
-- 每个文件经 `scripts/run-tests.mjs` 单独跑（环境和本地一样，每个文件一份新的 `MOLIS_WORK_HOME`），CI 里同时跑两个（`--jobs 2`）；失败的文件重跑一次（`--retries 1`），重跑通过的记为 `flaky`；每次尝试最多 10 分钟（`--timeout-seconds 600`），超时记 `timeout` 且不重跑；整体开始新文件的时间上限 85 分钟（`--budget-minutes 85`，每片各自），剩下的记 `not-run`，作业本身硬上限 120 分钟（每片各自，到点按取消处理，见下）。
-- 每个文件按自己的源码（连同它引用的 `tests/` 下的辅助文件：沿着相对路径的 import 一路跟下去，测试里写的 `./fixtures/x.js` 指的是 `x.ts`，也跟）打标记。这是读文本的静态规则，看不到 `tests/` 以外的文件、拼出来的路径、测试起的子进程里发生的事，所以标记是线索不是证明。规则在 `scripts/ci-linux-probe/select.mjs`：`browser` 是文件名带 `.e2e.test.`，或出现 Chrome 的路径、调试端口，或引用 test-kit 的浏览器子路径 `@molis-ai/molis-work-test-kit/browser`（不跑，记 `excluded`）；`darwin` 是平台判断、Seatbelt、Keychain、launchctl、Swift 助手、`/Applications/` 这类 macOS 专有的路径与工具（照跑并标出，失败时先当作平台差异读）；`live` 是文件名带 `live`，或用 `MOLIS_WORK_LIVE_*` 这类真实模型、真实网络的开关（探针不把这些开关传给测试，所以文件里的 live 测试会跳过）。整个文件只有 live 测试的（如 `tests/prologue-node-live.test.ts`）记 `skipped`，不算通过；文件里还有别的测试在跑的，没失败就是 `pass`，跳过的个数记在 `report.json` 的 `skipped`，摘要里列在「Passed with some tests skipped」下，仍进 `pass.txt`（通过的只是在 Linux 上真正跑到的那一部分）。
-- 结果：`pass`（至少一个测试体跑过且没有失败，文件里跳过的测试只计数）、`flaky`、`skipped`（整个文件没有测试体运行）、`fail`、`timeout`、`not-run`（没有结果：时间上限用完、或这次运行被取消时还没出结果，包括当时正在跑的那个）、`excluded`。测试文件失败是数据，探针照常以 0 退出；退出 2 只表示探针自己跑不了（参数错、没选中文件、平台不是 `--expect-platform`）；被信号取消时退出 128 加信号号，部分报告已经写好。
-- 旧 `linux-probe` 按六片产出报告。读历史运行 `37895261962` 时，`report.json` 记录逐文件标记、计数、耗时、尝试次数、失败节选和结束原因，`pass.txt` 是当时筛选产品子集的依据，`summary.md` 汇总异常。
-- 探针逐文件保存进度。取消或超时留下的部分报告只覆盖已跑到的文件。检查 `endedBy`、`Incomplete` 和 `not-run`，不能把未执行项算作通过。当前 `ci.yml` 没有 `linux_probe` 触发参数。`full-suite.yml` 手动选文件的输入为 `only_files`。
+- Each file runs on its own through `scripts/run-tests.mjs` (same environment as locally, a fresh `MOLIS_WORK_HOME` per file), two at a time in CI (`--jobs 2`). A failed file is rerun once (`--retries 1`); a file that passes on rerun is recorded as `flaky`. Each attempt gets at most 10 minutes (`--timeout-seconds 600`); a timeout is recorded as `timeout` and is not rerun. New files may start for at most 85 minutes in all (`--budget-minutes 85`, per shard); the rest are recorded as `not-run`. The job itself has a hard limit of 120 minutes (per shard; when time is up it counts as cancelled, see below).
+- Each file is tagged from its own source (together with the helper files under `tests/` that it references: relative imports are followed all the way down, and a test's `./fixtures/x.js` means `x.ts`, which is followed too). This is a static rule that reads text. It cannot see files outside `tests/`, built-up paths, or what happens in the child processes a test starts, so the tags are hints, not proof. The rules are in `scripts/ci-linux-probe/select.mjs`: `browser` means the file name contains `.e2e.test.`, or a Chrome path or debugging port appears, or the file references the test-kit browser subpath `@molis-ai/molis-work-test-kit/browser` (not run, recorded as `excluded`); `darwin` means platform checks, Seatbelt, Keychain, launchctl, the Swift helper, `/Applications/` and similar macOS-only paths and tools (run and marked; read a failure first as a platform difference); `live` means the file name contains `live`, or the file uses switches like `MOLIS_WORK_LIVE_*` for real models and real networks (the probe does not pass these switches to tests, so the live tests in a file skip). A file with only live tests (such as `tests/prologue-node-live.test.ts`) is recorded as `skipped`, which does not count as passing. A file in which other tests still run is `pass` if nothing fails; the number skipped goes into `skipped` in `report.json`, the summary lists the file under "Passed with some tests skipped", and it still goes into `pass.txt` (what passed is only the part that actually ran on Linux).
+- Results: `pass` (at least one test body ran and none failed; skipped tests in the file are only counted), `flaky`, `skipped` (no test body in the whole file ran), `fail`, `timeout`, `not-run` (no result: the time limit ran out, or the run was cancelled before a result came in, including the file running at that moment), `excluded`. A failing test file is data, and the probe still exits 0. Exit 2 means only that the probe itself could not run (bad arguments, no file selected, platform not `--expect-platform`). When a signal cancels it, it exits 128 plus the signal number, with a partial report already written.
+- The old `linux-probe` produced reports in six shards. When you read the historical run `37895261962`, `report.json` records per-file tags, counts, durations, attempts, failure excerpts and the end reason; `pass.txt` was the basis for choosing the product subset at the time; `summary.md` summarizes the anomalies.
+- The probe saves its progress file by file. A partial report left by a cancellation or timeout covers only the files it reached. Check `endedBy`, `Incomplete` and `not-run`; do not count items that never ran as passing. The current `ci.yml` has no `linux_probe` trigger input. The input for picking files by hand in `full-suite.yml` is `only_files`.
 
-本机 `node scripts/ci-linux-probe.mjs --list` 只列出选择和标记。`--only <正则>` 限定文件，`--shard <k>/<n>` 选择其中一片。结果只代表实际运行平台。规则测试见 `tests/ci-linux-probe.test.ts`。
-
-
-### 产品子集作业（W2-16，决定 #14）
-
-`ci.yml` 的 `product-subset` 作业把用户动线上的产品用例放进 CI。依据同一个决定：先单独作为一个作业跑了约两周，不挡合并；本次落实决定 #14 后，它在 `Verify` 的 `needs` 里，红了 `Verify` 就红。必需检查仍只有 `Verify`，分支保护不动。它在三个独立 ubuntu runner 上（`113-2` 前是六个）解开共用的构建，再用 `scripts/ci-product-subset.mjs` 把 `tests/ci-product-subset.txt` 里的文件逐个跑一遍。`--shard k/3` 按耗时权重分配，互斥且合起来覆盖完整清单；完整清单与隔离规则在分片之前校验，不要求单片再次包含全部冒烟。各分片都必须通过才算完整子集通过，`fail-fast: false` 保留另一片的结果。逐个跑的做法和探针共用一份（`scripts/ci-linux-probe/run.mjs`：每个文件经 `scripts/run-tests.mjs` 单独跑，各有一份 `MOLIS_WORK_HOME`，非浏览器文件 4 个同时跑（`--jobs 4`，2026-10-14 从 2 提上来，趁作业还不挡合并看负载会不会让文件变得不稳定），失败的文件重跑一次，重跑通过的记 `flaky`，超时的杀掉整个进程组）；和探针不同，它有结论，会让作业变红。
-
-- **清单** `tests/ci-product-subset.txt`：一行一个文件，`#` 开头是注释，开头那段注释写着取舍的规矩。按决定 85（2026-12-06）精简为 **≤80 个高信号核心文件**（由历史 408/442 个瘦身而来，原有纯安全用例全部收口进 `package.json` 的 `test:security`）：保留 `tests/i18n.test.ts`、3 到 5 个黄金浏览器冒烟以及覆盖各垂直核心主流程的快速稳定契约测试，在 3 个独立 ubuntu runner 上分片执行。清单代表「快而稳、高信号」的核心阻断集，不是全量；全量产品回归仅由 CI `.github/workflows/full-suite.yml`（夜间 `main`、阶段关口 `57`/`76`/`90` 与核心引擎换包）执行，**本机不跑全量**（macOS 专有用例按需定向补验）。
-- **浏览器冒烟**：3 到 5 个（清单里被探针规则认作浏览器文件的就是冒烟），分别从新建项目、直接地址进工作台、Goal 页跟随外部改动、离开 Coding 会话回项目选择器、助理底栏收消息进去。先于其他文件跑，一次一个，不与别的测试争 CPU；每个有自己的时限（`--browser-timeout-seconds 240`）和一份整体预算（`--browser-budget-minutes 8`）。作业用 runner 镜像里的 Chrome，经 `MOLIS_WORK_TEST_CHROME` 指向一个加了 `--no-sandbox` 的包装脚本（内核限制非特权用户命名空间的 runner 上需要）。没有 Chrome 时冒烟全部跳过，而整个文件都跳过的算失败：什么也没验证过。
-- **时间预算**：每片其余文件 15 分钟（`--budget-minutes 15`），每个文件 180 秒；到点不再开始新文件，也不再重试失败的文件（重试是新的一次开始），没轮到的记 `not-run`，算失败（清单比预算长了：缩短清单，或在评审里调预算）；作业总上限 35 分钟，装得下最坏的情形：安装与构建约 2 分钟，冒烟预算 8 分钟加最后一个冒烟的一次尝试 4 分钟，其余文件预算 15 分钟加最长的一次尝试（隔离的冒烟排在最后，也是 4 分钟），共 33 分钟（`tests/ci-product-subset.test.ts` 里有一条断言按参数算这个数）。PR 与 `merge_group` 均按 `test-selection` 执行：仅选择器成功且 mode 为 `some` 时定向运行选中分片、明确 `none` 时跳过，`whole` 或选择器故障/取消时一律 fail-closed 跑完整 3 片。摘要里列出各阶段用了多少、最慢的文件。
-- **结论**：被计入的文件里有失败、超时、整个文件都跳过、或没轮到的，退出 1；`flaky`（重跑通过）不算失败，在摘要里单列并附一条可贴的隔离条目，重跑时整个文件都跳过的不算重跑通过，文件仍记为失败；退出 2 是起不来（参数、平台不是 `--expect-platform`、清单或隔离文件违反规则、隔离项的 `since` 比当天晚一天以上）；被信号取消时退出 128 加信号号，先停掉正在跑的测试、写一份部分报告并附到作业摘要（和探针一样；`report.json`、`summary.md` 分别作为名为 `product-subset-1`、`product-subset-2` 的产物保留 30 天）。
-- **隔离名单** `tests/quarantine.json`（`{ "entries": [...] }`）：不稳定的文件记一条，写 `file`、`owner`（`.github/CODEOWNERS` 里的账号）、`since`、`expires`、`reason`。被隔离的文件仍在清单里，仍然会被跑（排在计入的文件之后，用剩下的预算，不重试），结果显示在摘要里，但不计入结论；不跳过、不放宽任何断言，CI Full 和探针也照跑，本机按文件定向复验。`expires` 当天仍有效，过了那天文件自动重新计入，摘要里单列「Quarantine ended」；到期日不能超过 `since` 之后 30 天，而 `since` 不能比运行当天晚（晚一天以内按时区放过，更晚的运行器退出 2、什么也不跑），所以不能靠把日期写到将来来拉长。续期只有一种办法：把 `since` 改成较新的日期，那是对一个看得见的文件的改动，要过评审；规则分不出它和新开一条隔离的区别。要么修好，要么在评审里把它从清单拿掉。最多 10 条，且仍计入的冒烟不少于 3 个。
-- **独占一台机器的文件**：自己会起子进程、和别的文件同时跑会抢 CPU 的测试，在文件头写一行 `// @runs-alone: <原因>`（`scripts/ci-product-subset/plan.mjs` 的 `RUNS_ALONE`）。分片规划把它的时长整段算进所在片，运行器在冒烟之后、其余文件之前一次只跑一个这样的文件；不按文件名开名单（`113-2`，一个耗时的测试文件两次在 4 个文件同跑时超时后加）。
-- **规则的检查**：清单和隔离文件的规则（行格式、文件存在、不重复、不含 live 与 macOS 专有的文件、冒烟 3 到 5 个、i18n 测试在内、隔离项的字段、账号、日期、30 天、条数）在 `scripts/ci-product-subset/plan.mjs`，由运行器自己检查：清单或隔离文件有错，运行器退出 2、作业失败（`113-2` 起不再另在 `pnpm health:check` 里查）。产品子集作业在 `Verify` 里，所以：清单里的用例重命名、删除，或被加上 macOS 专有、live 的用法，要在同一个 PR 里改清单（W2-16 实现时加的，决定 #14 说的是作业不挡合并；记在 spec §1 同一行）。要日期才能判断的两条（隔离到期、`since` 不在将来）由运行器按当天日期判断。「清单里没有阻塞作业已经跑的用例」这一条由 `tests/ci-product-subset-plan.test.ts` 查：读 `ci.yml` 里阻塞作业（`verify` 的 `needs`）各步点名的测试文件，和这些步骤经 `pnpm <脚本>` 走到的根 `package.json` 脚本点名的（一层层往下跟，`pnpm --filter` 的包脚本不算）；某个脚本文件自己再启动的测试看不到，那种情形要在清单头部的取舍里手工核对。变异用例是 `tests/ci-product-subset-plan.test.ts`（这些规则）和 `tests/ci-product-subset.test.ts`（运行器的每种结果、两份预算、隔离到期、阶段顺序、取消、拒绝启动、`ci.yml` 里这个作业的形状），都在 `checks` 作业的护栏与 CI 脚本自测一步里跑。
-- **PR 与 `merge_group` 统一按改动挑选，必要时 fail-closed 整套**（决定 85 扩展自 T-130）：
-  - 怎么挑：PR 与合并队列（`merge_group`，比对 `merge_group.base_sha`）先跑不装依赖的 `test-selection`（`scripts/ci-test-selection.mjs`）。它用 `scripts/affected-tests.mjs --base <base> --json --wide` 选出改动碰到的用例，取其中在本清单里的文件，交给运行器的 `--only`。隔离的文件被选中了照样跑、照样不计。
-  - 起几片：选中的不超过一片的量（冒烟单独算）就只起一片；一个都没选中且选择器成功时返回 `none` 跳过作业。
-  - 什么时候整套跑：`affected-tests` 建议全量（如跨 8 个及以上包、共享核心、核心装配等）；有改动的源码文件没有用例读；改了作业赖以运行的文件（清单、隔离文件、运行器、`ci.yml`、根 `package.json`、锁文件、`skills/`、`vendor/` 等）或挑选与运行器加载的文件（`affected-tests`、`package-dev-requirements.mjs`、`scripts/ci-linux-probe/`、`machine-slot.mjs`、清单的读法；用例顺着 import 找，漏一个就红）；`affected-tests` 的回答缺了 `tests`、`full`、`changes`、`uncovered` 中任何一项；挑选本身出任何错。只有在 PR 或 `merge_group` 上 `test-selection` 成功且对应 mode 为 `some` 时才使用选中的文件和分片输出；`whole`、空值、未知 mode、失败或取消时，即使残留了一部分输出，也 fail-closed 按整张清单 3 片完整跑。
-  - 合法跳过：只在 PR 或 `merge_group` 上、选择器明确成功且对应 mode 为 `none` 时跳过该作业（`account-login`、`security-invariants`、`product-subset` 同理）。`Verify` 直接读取选择器结果和对应 mode，分别核每项的 `skipped`；`some`/`whole`、空或未知 mode、选择失败/取消都不能豁免。
-  - 其他事件：直推 `main`、每晚和手动运行不挑，完整运行全部 3 片；合并队列已验过的 `push main` 和别的挡合并作业一样跳过（`queue-check`）。
-  - `security-invariants` 作业按同一个办法挑 `test:security` 的文件（完整 5 片 Linux；macOS 两片在 PR 与 `merge_group` 均跳过，夜间/手动照跑）。
-  - `native-checks`（macOS 的 Rust 和 Swift 检查）读同一个选择的 `native_mode`：`none` 才跳过，PR 和合并队列条目都适用；按决定 85 Item #3，若仅修改 `.github/workflows/ci.yml` 中非原生的 Linux 作业（未触及顶层配置、`native-checks:` 作业块、尾随顶层键或原生源码且基线可读），`decideNative` 返回 `none` 避免饿死 `macos-latest`；工作台词典文件只在其中桌面词（`workbench.native-*`）与基线不同时才算（决定 97、127-4b），其余一律 fail-closed 回落 `whole`（规则与触发路径见 `tooling/gates/README.md`「Rust、Swift、shell 与 Python」；`tests/ci-test-selection.test.ts` RAC-1766、`tests/ci-queue-verified.test.ts` RAC-1907）。
-  - 规则钉在 `tests/ci-test-selection.test.ts`（`checks` 作业里跑）。
-- **本机**：`node scripts/ci-product-subset.mjs --list` 只列会跑什么、哪些被隔离、哪些已到期，什么也不跑；`--only <正则>` 限定文件，可以在本机试一两个文件（本机的结果不是 Linux 结果，摘要里会写明）。
-- **并入 `Verify`**（决定 #14，本次窄合同）：`product-subset` 和 `security-invariants` 在 `verify` 作业的 `needs` 和它最后一步的检查里，没有 `continue-on-error`，作业名不再写「not required yet」；`tests/ci-product-subset.test.ts` 和 `tests/ci-queue-verified.test.ts`（RAC-1901 到 RAC-1903）钉住这个状态。必需检查仍然只有 `Verify`，名字与分支保护都不变。`test-selection` 和 `queue-check` 是辅助 needs，不算九项必须成功的测试结果；失败的选择器不妨碍整套实际成功的结果通过。
-
-门禁由两层组成：
-
-- `packages/test-kit` 的根入口提供纯规则与隔离测试原语：输入“谁在 import 谁”，返回具体违规（不读取数据库，也不复制业务判断）；并按决定 85 提供零内置插件内存假宿主 `createIsolatedPluginHarness`（与 `IsolatedHostBoundaryError` / `ISOLATED_HOST_CROSS_PLUGIN_DENIED`，`<5 ms` 启动、默认挂载 0 个无关内置插件，作为新插件与模块单测的默认隔离夹具，防「改 A 崩 B」）。子路径 `/browser` 是与业务无关的无头 Chrome 驱动（找 Chrome、启动与关闭、DevTools 命令、页内等待与点击），只用 Node 内置的 `WebSocket` 与 `node:child_process` 等内置模块；产品选择器与产品诊断留在 `tests/fixtures/`（`goal-browser.ts`、`plugin-builder-browser.ts`），在它之上加。子路径 `/local-host-http` 是访问本机 Host HTTP 管理接口的客户端（闸门要的请求头、被拒绝的状态与代码，授权、撤权、建项目、装插件，一组授权按声明的依赖排序），只用 Node 内置的 `fetch` 与 `node:crypto`，类型只来自合同包的 `platform/actions`；宿主装配（`serveTestHost`、`openTestHome`）留在 `tests/fixtures/test-home.ts`，在它之上加。例外名单 `APP_IMPORT_ALLOWLIST`、`PLUGIN_MODULE_IMPORT_ALLOWLIST`（`packages/test-kit/src/boundaries.ts`）按包路径记边，只许减少，`packages/test-kit/tests/boundaries.test.mjs` 把它们逐项钉死；`unusedLayerExceptions` 找出名单里没有被用到的边。
-- `scripts/check-package-boundaries.mjs` 读取 workspace manifest 与源码 import，把实际仓库信息交给纯规则，并检查依赖环和 Contract/README 清单。它记下每个 import 和 manifest 依赖实际有的边，名单里列了而仓库里没有任何 import 或依赖用到的边会报 `layer-exception-unused`：一条已经不存在的边不会留在名单里等着悄悄回来。 平台模块的「主人文件必须存在、合同必须含某几个名字」锁（Artifacts、Private Work Context、Runtime Host）已在 `113-2` 删除（用户 12-03），点名 Goals、Feed 的历史扫描与命令行/MCP 形状扫描已按用户 11-29 第一堆与 12-01 决定 ① 删除；模块边界由 deep import、层方向（horizontal 不引 module/app/plugin）、依赖成环与平台不 import 插件几项检查兜住，模块入口不新增 Repository/Store 导出由评审把关（原 `moduleRepositoryExports` 计数已随 `113-2` 退役），表的读写归属由护栏 `tooling/gates/table-owners.json` 兜住（逐项对照见 PR #2553 描述）。仍在的 Integration 一段只做反向核对：宿主与工作台除生成的驱动清单外不写集成包名与提供方端点，退役的按提供方文件不许回来。回归：`tests/package-boundary-must-contain.test.mjs`。插件包完整性（`scripts/gates/plugin-package-integrity.mjs`，用户 12-01 决定 ②）对 `plugins/`、`examples/` 下每个随包带 `manifest.json` 的插件统一检查：Manifest 能解析、`plugin_uuid` 是 UUID、`entrypoints` 非空、`package.json` 的 `files` 含 `manifest.json`，`src/index.ts` 若写了 `plugin_uuid` 字面值须与 Manifest 一致；不点名任何插件。
-- 动作合同的公共入口 `platform/actions` 另有包内检查。若它导出的协议经静态运行时导入又回到入口，`action-contract-cycle` 打出整条回路。协议可从错误类、动作客户端等定义文件取值；纯类型依赖与延迟导入继续按原规则使用。
-
-原先由 `pnpm health:check` 对照 merge-base 只许减少的结构数字（`contractsPurity`、`hostEntryExports`、`moduleRepositoryExports`、`typedCapabilities`、`layerExceptions` 计数、`hostPluginFiles`、`registerProviderSites`、`hybridPlugins`、`pluginOutsideMentions`）和内核两半的 K1–K5 规则（`scripts/gates/kernel-contextual.mjs`）已随 `113-2` 退役（决定 70）。它们守的规矩照旧，作者自查、评审时看：
-
-- 合同包只放类型、Schema 与无副作用的小函数（N-11）。
-- 宿主入口 `apps/local-host/src/index.ts` 不新增 `export *`。
-- Module 入口不新增 `…Repository`/`…Store` 导出（§3）。
-- 对外只走动作，不再新增 typed 能力定义或注册口（N-12）。
-- `APP_IMPORT_ALLOWLIST`、`PLUGIN_MODULE_IMPORT_ALLOWLIST` 只删不加；名单里用不到的边仍由 `pnpm boundary:check` 的 `layer-exception-unused` 拒绝。
-- 插件包用 `manifest.plugin_uuid` 声明身份。宿主与工作台从声明读取页面和资源的键，不从包名、贡献名或源码目录推算。
-- 新的内置插件只经 Plugin Runtime 装配，包名不出现在它自己的包和生成的登记表之外（`tests/plugin-registry-generation.test.ts` 仍会核对）。
-- 内核核心不导入、不转出情境排序（情境排序走子入口 `@molis-ai/molis-work-kernel/contextual`）；情境排序只读 `contracts/platform/actions`、`contracts/services/contextual` 与 `node:crypto`，不做 I/O、不持有模块级可变状态，不点名插件或能力 id。其中导入方向按[决定 89](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-89)又回到 `pnpm boundary:check`（`scripts/check-package-boundaries.mjs` 的 `checkKernelContextualBoundary`，测试 `tests/kernel-contextual-boundary.test.mjs`）。
-
-旧根 `src/` 与 0.1.x 的根 SDK 都已退出产品实现，根包 `@molis-ai/molis-work` 只发布命令行入口，不导出代码。`pnpm boundary:check` 拒绝任何根目录 `src/`（不再有兼容白名单）；原 `pnpm health:check` 的巨大单元门禁（`scripts/gates/giant-units.mjs`）已随 `113-2` 退役，文件（800 行）、类（300 行 / 25 方法）与函数（150 行）的长度上限改为评审建议（见 [代码质量与防腐规范 §1](CODE-QUALITY-AND-ANTICORRUPTION.md#1-单一职责与反过度抽象)）。
-
-Goals 的十四个 typed 桥已删除；`tests/goal-management-identity.test.ts` 验旧 literal 经公开 Host/SDK 一律被拒绝；`tests/typed-registry-inventory.test.ts` 核实际 Host 剩余宿主内注册和 Goals 动作目录。CLI 与管理 MCP 只经宿主造的审阅端口调平台的两个审阅操作（`bindStandaloneReviewActions`／`residentManagementActions`；插件声明的管理动作已于第 44B 批删除；MCP 只接审阅端口或 null）。越权、绕路与身份丢失由 `tests/cli-goals-actions.test.ts`、`tests/mcp-management-actions.test.ts`、`tests/resident-management-actions.test.ts` 的拒绝用例证明（原 `checkGoalTransportCallers` 等形状扫描按用户 12-01 决定 ① 删除）。Host 只对未登记到当前 Home 的项目保留原 `client(reference).withScope(() => undefined)` 空 scope；已登记项目从目录取得原路径与项目身份，避免转发进程先打开项目，Apps MCP 不持有客户端，标准 MCP 按 Action 目录发现，不要求恢复已退出的旧 MCP snapshot 分支。它们仍不得越过 Host 直接读写领域 owner。不再新增 typed 能力（原 `typedCapabilities` 计数已退役，评审时看）。
-
-Repository 仅内部可见是目标约束；当前 Goals/Artifacts 等 public entrypoint 仍导出构造类型，尚待将 Host 装配与普通消费者接口分清。现有导出不再新增（原 `moduleRepositoryExports` 计数已随 `113-2` 退役，评审时看）。不能将现有导出视为任意调用 Store 的许可，也不能把计数退役当成边界已完成收口。
+Locally, `node scripts/ci-linux-probe.mjs --list` only lists the selection and the tags. `--only <regex>` limits the files; `--shard <k>/<n>` picks one shard. Results represent only the platform they actually ran on. The rule tests are in `tests/ci-linux-probe.test.ts`.
 
 
-## 7. 现行包清单
+### Product subset job (W2-16, decision #14)
 
-状态词汇的 contracts 子路径是 `/platform/state-vocabulary`；SDK 的 `/state-machine` 依赖此层的状态声明与家族合同。插件库、状态转换和写入归事实主人。
+The `product-subset` job in `ci.yml` puts the product cases on the main paths people take into CI. Under the same decision it first ran as a separate job for about two weeks without blocking merges; now that decision #14 is carried out, it is in `Verify`'s `needs`, and when it is red, `Verify` is red. The only required check is still `Verify`; branch protection does not change. It unpacks the shared build on three independent ubuntu runners (six before `113-2`), then uses `scripts/ci-product-subset.mjs` to run the files in `tests/ci-product-subset.txt` one by one. `--shard k/3` allocates files by duration weight; the shards are disjoint and together cover the full list. The full list and the quarantine rules are validated before sharding, and a single shard is not required to contain all the smoke tests again. The full subset passes only when every shard passes; `fail-fast: false` keeps the other shards' results. The one-by-one runner is shared with the probe (`scripts/ci-linux-probe/run.mjs`: each file runs on its own through `scripts/run-tests.mjs` with its own `MOLIS_WORK_HOME`; non-browser files run 4 at a time (`--jobs 4`, raised from 2 on 2026-10-14, while the job did not yet block merges, to see whether the load made files unstable); a failed file reruns once, and a file that passes on rerun is recorded as `flaky`; a timeout kills the whole process group). Unlike the probe, it reaches a verdict and turns the job red.
 
-包登记的唯一事实源是 `scripts/workspace-packages.mjs`；本表记录层、代码判定的状态及人工审查。本表的核对门禁已随 `113-2` 退役（决定 70）；`node scripts/gates/package-inventory.mjs --check` 仍可按需核对：每个登记包恰好一行，层、状态与代码一致，各列符合取值规则。增删包、插件迁到 Plugin Runtime 或 import 可达性改变后，同一 PR 更新对应行。
+- **List** `tests/ci-product-subset.txt`: one file per line; lines starting with `#` are comments, and the opening comment block states the selection rules. Under decision 85 (2026-12-06) it was cut to **≤80 high-signal core files** (down from the historical 408/442; all the former pure security cases moved into `test:security` in `package.json`): it keeps `tests/i18n.test.ts`, 3 to 5 golden browser smoke tests, and fast, stable contract tests covering each vertical's core main flow, sharded across 3 independent ubuntu runners. The list is the "fast, stable, high-signal" core blocking set, not the full suite. The full product regression runs only in CI `.github/workflows/full-suite.yml` (nightly `main`, stage gates `57`/`76`/`90` and core engine swaps); **the full suite is not run locally** (macOS-only cases are verified locally as needed).
+- **Browser smoke tests**: 3 to 5 (any file in the list that the probe rules see as a browser file is a smoke test). They start from, in turn: creating a new project, entering the workbench at a direct address, a Goal page following an outside change, leaving a Coding session back to the project picker, and the assistant's bottom bar receiving a message and opening it. They run before the other files, one at a time, without competing with other tests for CPU; each has its own time limit (`--browser-timeout-seconds 240`), and they share one overall budget (`--browser-budget-minutes 8`). The job uses the Chrome in the runner image, reached through `MOLIS_WORK_TEST_CHROME`, which points to a wrapper script that adds `--no-sandbox` (needed on runners whose kernel restricts unprivileged user namespaces). Without Chrome all smoke tests skip, and a file where everything skips counts as a failure: nothing was verified.
+- **Time budget**: 15 minutes per shard for the other files (`--budget-minutes 15`), 180 seconds per file. When time is up, no new file starts and no failed file is retried (a retry is a new start); files that did not get a turn are recorded as `not-run` and count as failures (the list is longer than the budget: shorten the list, or adjust the budget in code review). The job's total limit is 35 minutes, which fits the worst case: install and build about 2 minutes, the smoke budget of 8 minutes plus one attempt of the last smoke test (4 minutes), and the other-files budget of 15 minutes plus the longest single attempt (a quarantined smoke test runs last, also 4 minutes): 33 minutes in all (an assertion in `tests/ci-product-subset.test.ts` computes this number from the parameters). PRs and `merge_group` both follow `test-selection`: only when the selector succeeds with mode `some` do the selected shards run, targeted; an explicit `none` skips; `whole`, or a selector fault or cancellation, always fails closed to the full 3 shards. The summary lists how much each phase used and the slowest files.
+- **Verdict**: if a counted file fails, times out, skips entirely or did not get a turn, the runner exits 1. `flaky` (passed on rerun) is not a failure; the summary lists it separately with a quarantine entry ready to paste. A rerun in which the whole file skips does not count as passing on rerun, and the file is still recorded as failed. Exit 2 means the runner could not start (arguments, platform not `--expect-platform`, the list or quarantine file breaks the rules, a quarantine entry's `since` is more than one day later than today). When a signal cancels it, it exits 128 plus the signal number: it first stops the running tests, then writes a partial report and attaches it to the job summary. CI uploads the entire product-subset directory as `product-subset-${{ matrix.shard }}` and retains it for 30 days.
+- **Quarantine list** `tests/quarantine.json` (`{ "entries": [...] }`): an unstable file gets one entry with `file`, `owner` (an account in `.github/CODEOWNERS`), `since`, `expires`, `reason`. A quarantined file stays in the list and still runs (after the counted files, using the remaining budget, without retries); its result shows in the summary but does not count toward the verdict. Nothing is skipped and no assertion is loosened; CI Full and the probe still run it, and it is re-verified locally file by file. `expires` is still valid on its own day; after that day the file counts again automatically, and the summary lists it under "Quarantine ended". The expiry date cannot be more than 30 days after `since`, and `since` cannot be later than the day of the run (up to one day later is allowed for time zones; anything later makes the runner exit 2 and run nothing), so writing a date in the future cannot stretch a quarantine. There is only one way to renew: change `since` to a newer date, which is a change to a visible file and goes through code review; the rule cannot tell it apart from opening a new quarantine entry. Either fix the file, or take it off the list in code review. At most 10 entries, and at least 3 smoke tests must still count.
+- **Files that need a machine to themselves**: a test that starts its own child processes and would fight for CPU when run alongside other files carries the header line `// @runs-alone: <reason>` (`RUNS_ALONE` in `scripts/ci-product-subset/plan.mjs`). Shard planning counts such a file's whole duration toward its shard, and the runner runs these files one at a time, after the smoke tests and before the other files. There is no list by file name (`113-2`; added after one slow test file timed out twice when 4 files ran together).
+- **Checking the rules**: the rules for the list and the quarantine file (line format, files exist, no duplicates, no live or macOS-only files, 3 to 5 smoke tests, the i18n test included, quarantine entry fields, accounts, dates, 30 days, entry count) are in `scripts/ci-product-subset/plan.mjs`, and the runner checks them itself: if the list or the quarantine file is wrong, the runner exits 2 and the job fails (since `113-2` this is no longer checked separately in `pnpm health:check`). The product subset job is in `Verify`, so when a case in the list is renamed or deleted, or gains macOS-only or live usage, the list must change in the same PR (added when W2-16 was implemented; decision #14 said the job does not block merges; recorded in the same line of spec §1). The runner judges the two rules that need a date (quarantine expiry, `since` not in the future) against today's date. The rule "the list contains no case that a blocking job already runs" is checked by `tests/ci-product-subset-plan.test.ts`: it reads the test files named by each step of the blocking jobs (`verify`'s `needs`) in `ci.yml`, and those named by the root `package.json` scripts those steps reach through `pnpm <script>` (followed level by level; package scripts under `pnpm --filter` do not count). It cannot see tests that a script file starts on its own; that case has to be checked by hand against the selection rules at the head of the list. The mutation cases are `tests/ci-product-subset-plan.test.ts` (these rules) and `tests/ci-product-subset.test.ts` (each runner result, the two budgets, quarantine expiry, phase order, cancellation, refusing to start, and the shape of this job in `ci.yml`); both run in the guardrail and CI script self-test step of the `checks` job.
+- **PRs and `merge_group` both select by change, and fail closed to the whole set when needed** (decision 85, extended from T-130):
+  - How it selects: PRs and the merge queue (`merge_group`, comparing against `merge_group.base_sha`) first run `test-selection` (`scripts/ci-test-selection.mjs`), which installs no dependencies. It uses `scripts/affected-tests.mjs --base <base> --json --wide` to pick the cases the change touches, keeps the files that are in this list, and passes them to the runner's `--only`. A quarantined file that is selected still runs and still does not count.
+  - How many shards: if the selection is no more than one shard's worth (smoke tests counted separately), only one shard starts; if nothing is selected and the selector succeeds, it returns `none` and the job is skipped.
+  - When the whole set runs: `affected-tests` recommends a full run (for example 8 or more packages, the shared core, core assembly); a changed source file has no case that reads it; the change touches a file the job runs on (the list, the quarantine file, the runner, `ci.yml`, the root `package.json`, the lockfile, `skills/`, `vendor/` and so on) or a file the selector and runner load (`affected-tests`, `package-dev-requirements.mjs`, `scripts/ci-linux-probe/`, `machine-slot.mjs`, the code that reads the list; a test finds these by following imports, and goes red if one is missing); the `affected-tests` answer lacks any of `tests`, `full`, `changes`, `uncovered`; the selection itself hits any error. The selected files and shard outputs are used only when `test-selection` succeeds on a PR or `merge_group` and the matching mode is `some`. For `whole`, an empty value, an unknown mode, failure or cancellation, the job fails closed and runs the whole list in the full 3 shards, even if part of the output was left behind.
+  - Legitimate skip: the job is skipped only on a PR or `merge_group`, and only when the selector explicitly succeeds with the matching mode `none` (the same holds for `account-login`, `security-invariants` and `product-subset`). `Verify` reads the selector result and the matching mode directly and checks each item's `skipped` separately; `some`/`whole`, an empty or unknown mode, and a failed or cancelled selection cannot exempt anything.
+  - Other events: direct pushes to `main`, nightly runs and manual runs do not select and run all 3 shards in full; a `push main` that the merge queue already verified is skipped like the other merge-blocking jobs (`queue-check`).
+  - The `security-invariants` job selects the `test:security` files the same way (in full: 5 Linux shards; the two macOS shards skip on PRs and `merge_group` and run nightly and on manual runs).
+  - `native-checks` (the macOS Rust and Swift checks) reads `native_mode` from the same selection: only `none` skips, for both PRs and merge queue entries. Under item #3 of decision 85, when only non-native Linux jobs in `.github/workflows/ci.yml` change (no top-level configuration, `native-checks:` job block, trailing top-level keys or native sources touched, and the baseline is readable), `decideNative` returns `none` so `macos-latest` is not starved. A workbench dictionary file counts only when its desktop words (`workbench.native-*`) differ from the baseline (decision 97, 127-4b); everything else fails closed to `whole` (rules and trigger paths: `tooling/gates/README.md`, "Rust, Swift, shell and Python"; `tests/ci-test-selection.test.ts` RAC-1766, `tests/ci-queue-verified.test.ts` RAC-1907).
+  - The rules are pinned in `tests/ci-test-selection.test.ts` (run in the `checks` job).
+- **Locally**: `node scripts/ci-product-subset.mjs --list` only lists what would run, what is quarantined and what has expired; it runs nothing. `--only <regex>` limits the files, so you can try one or two files locally (a local result is not a Linux result, and the summary says so).
+- **Merged into `Verify`** (decision #14, this narrow contract): `product-subset` and `security-invariants` are in the `verify` job's `needs` and in the check of its last step, with no `continue-on-error`, and the job names no longer say "not required yet"; `tests/ci-product-subset.test.ts` and `tests/ci-queue-verified.test.ts` (RAC-1901 to RAC-1903) pin this state. The only required check is still `Verify`; its name and branch protection do not change. `test-selection` and `queue-check` are auxiliary needs and are not among the nine test results that must succeed; a failed selector does not stop a whole suite that actually succeeded from passing.
 
-`node scripts/gates/package-inventory.mjs --table` 重新量机器列，也重新建议计划深度，并默认输出「待审」。更新时须按包路径保留既有「计划深度」「审查」及审查证据，不能整表覆盖人工结论。数字列只检查写法，不逐次比较实测值；要刷新数字时才重测。
+The guardrails have two layers:
 
-本表沿用 2026-10-26 从 #1295 收口组合（`cbf060ca` 加原 `eb617d59` 增量）生成的记录及后续已采用更新，保留原人工列和证据切点；涉及的 owner 行仍待固定头增量复审。历史逐包结论见[防腐 spec §12.9](../../specs/archive/repository-anti-corruption/spec.md#129-已完成源码审查的逐包结论持续归回整改另计)，缺陷修复与运行未完成项见该 spec §12.8/§12.11。本次迁出不把「待审」改为「已审」，也不以历史包数代替当前登记。
+- The root entry of `packages/test-kit` provides pure rules and isolated-test primitives: given "who imports whom", it returns the concrete violations (it reads no database and copies no business judgment). Under decision 85 it also provides `createIsolatedPluginHarness`, an in-memory fake Host with zero built-in plugins (with `IsolatedHostBoundaryError` / `ISOLATED_HOST_CROSS_PLUGIN_DENIED`; it starts in `<5 ms` and mounts 0 unrelated built-in plugins by default). It is the default isolation fixture for unit tests of new plugins and modules, against "change A, break B". The subpath `/browser` is a business-neutral headless Chrome driver (finding Chrome, start and stop, DevTools commands, in-page waits and clicks) that uses only Node's built-in `WebSocket`, `node:child_process` and other built-in modules; product selectors and product diagnostics stay in `tests/fixtures/` (`goal-browser.ts`, `plugin-builder-browser.ts`) and build on it. The subpath `/local-host-http` is a client for the local Host's HTTP management interface (the request headers the gate requires, refused statuses and codes, granting, revoking, creating projects, installing plugins, ordering a set of grants by their declared dependencies); it uses only Node's built-in `fetch` and `node:crypto`, and its types come only from the contracts package's `platform/actions`. Host assembly (`serveTestHost`, `openTestHome`) stays in `tests/fixtures/test-home.ts` and builds on it. The exception lists `APP_IMPORT_ALLOWLIST` and `PLUGIN_MODULE_IMPORT_ALLOWLIST` (`packages/test-kit/src/boundaries.ts`) record edges by package path and may only shrink; `packages/test-kit/tests/boundaries.test.mjs` pins every entry, and `unusedLayerExceptions` finds the edges in the lists that nothing uses.
+- `scripts/check-package-boundaries.mjs` reads the workspace manifests and source imports, hands the real repository information to the pure rules, and checks dependency cycles and the Contract/README inventory. It records the edges each import and manifest dependency actually has; an edge that is listed but used by no import or dependency in the repository is reported as `layer-exception-unused`, so an edge that no longer exists does not stay in the list waiting to come back quietly. The platform module locks "the owner file must exist and the contract must contain certain names" (Artifacts, Private Work Context, Runtime Host) were removed in `113-2` (user ruling, 12-03); the historical scans that named Goals and Feed, and the command line/MCP shape scans, were removed under the user's first set of rulings on 11-29 and ruling ① of 12-01. Module boundaries are held by these checks: deep imports, layer direction (horizontal does not import module/app/plugin), dependency cycles, and the platform not importing plugins. Code review makes sure module entries add no Repository/Store exports (the former `moduleRepositoryExports` count retired with `113-2`), and the guardrail `tooling/gates/table-owners.json` holds table read/write ownership (item-by-item mapping in the description of PR #2553). The remaining Integration part only does a reverse check: apart from the generated driver list, the Host and the workbench do not write integration package names or provider endpoints, and retired per-provider files may not come back. Regression: `tests/package-boundary-must-contain.test.mjs`. Plugin package integrity (`scripts/gates/plugin-package-integrity.mjs`, user ruling ② of 12-01) checks every plugin under `plugins/` and `examples/` that ships a `manifest.json` the same way: the Manifest parses, `plugin_uuid` is a UUID, `entrypoints` is not empty, `files` in `package.json` includes `manifest.json`, and if `src/index.ts` writes a `plugin_uuid` literal it must match the Manifest; the check names no plugin.
+- The public entry of the action contract, `platform/actions`, has its own in-package check. If a protocol it exports comes back to the entry through a static runtime import, `action-contract-cycle` prints the whole loop. A protocol may take values from definition files such as the error classes and the action client; type-only dependencies and lazy imports keep following the existing rules.
+- The files of `apps/local-host/src`, and of each package split out of it in `62-4B-2`, do not load each other in a circle (`source-import-cycle`, `62-4B-2b`, user decisions 2026-12-19 and 2026-12-22): a file in a circle cannot move alone, and which one is evaluated first depends on who asked. The check names the shortest circle and how many files it holds together. Types (`import type`) and `import()` do not count. To undo one: move what both sides need into a file of its own, import only the type, or let the code that puts the parts together pass it in.
 
-### 列的口径
+The structural numbers that `pnpm health:check` used to compare against the merge-base and allow only to shrink (`contractsPurity`, `hostEntryExports`, `moduleRepositoryExports`, `typedCapabilities`, the `layerExceptions` count, `hostPluginFiles`, `registerProviderSites`, `hybridPlugins`, `pluginOutsideMentions`) and the K1–K5 rules for contextual ranking (`scripts/gates/kernel-contextual.mjs`) retired with `113-2` (decision 70). The rules they guarded still hold; authors check them themselves, and code review checks them:
 
-- 层：登记里的 `kind`，中文名由 `scripts/gates/package-inventory.mjs` 的 `LAYERS` 给出。包的职责、owner 和成熟度仍归 SSOT；不在这里另写一份可修改的包登记。
-- 源文件、行数：`<包>/src/` 下的 `.ts`、`.mts`，不含 `.d.ts`、测试、`dist`、`fixtures`；行数按换行切开的段数计算。最大文件路径相对 `src/`。与 `scripts/gates/giant-units.mjs` 共用同一源码计数口径（巨大单元门禁已随 `113-2` 退役，长度改为评审建议，见 [代码质量与防腐规范 §1](CODE-QUALITY-AND-ANTICORRUPTION.md#1-单一职责与反过度抽象)）。
-- 公开入口：`package.json` 的 `exports` 条数。依赖内部包：`dependencies` 里的 workspace 包个数。被依赖：反方向的个数。
-- 状态：从 `apps/desktop` 出发沿包内 `.ts`/`.mts` 的 import 判断可达性，包含启动器和类型导入，不含测试、声明文件、夹具或模板字符串里的生成代码。非内置插件可达时为「在用」；内置插件可达时再按下表区分。
+- The contracts package holds only types, Schemas and small side-effect-free functions (N-11).
+- The Host entry `apps/local-host/src/index.ts` adds no `export *`.
+- Module entries add no `…Repository`/`…Store` exports (§3).
+- Everything outward goes through actions; no new typed host capability definitions or registration points are added (N-12).
+- `APP_IMPORT_ALLOWLIST` and `PLUGIN_MODULE_IMPORT_ALLOWLIST` only lose entries, never gain them; unused edges in the lists are still refused by `layer-exception-unused` in `pnpm boundary:check`.
+- Plugin packages declare their identity with `manifest.plugin_uuid`. The Host and the workbench read page and resource keys from the declaration, not from the package name, contribution name or source directory.
+- Each plugin enters the release through a standard package. The shell and the Host cannot import plugin source packages or carry their own plugin lists (`tests/plugin-registry-generation.test.ts`).
+- Contextual ranking is pure: it reads only `contracts/platform/actions`, `contracts/services/contextual`, `node:crypto` and the kernel's public entry, does no I/O, holds no module-level mutable state, and names no plugin or action id.
 
-| 状态 | 代码里的判定 |
+The old root `src/` and the 0.1.x root SDK have both left the product implementation; the root package `@molis-ai/molis-work` publishes only the command-line entry and exports no code. `pnpm boundary:check` refuses any root `src/` (there is no compatibility allowlist any more). The former `pnpm health:check` giant-unit guardrail (`scripts/gates/giant-units.mjs`) retired with `113-2`; the upper reference lines for files (`>800` lines), classes (`>300` lines / `>25` methods) and functions (`>150` lines) — aligned with `scripts/gates/package-inventory.mjs --table` — together with the symmetric anti-fragmentation guidelines (`≤80` line mechanical fragments, `1–3` method stateless wrapper classes, single-caller relays) serve as code review advice (see [Code quality and anti-corruption rules §1](CODE-QUALITY-AND-ANTICORRUPTION.md#1-single-responsibility-and-no-over-abstraction)).
+
+The fourteen typed Goals bridges have been removed; `tests/goal-management-identity.test.ts` verifies that old literals are always refused through the public Host/SDK; `tests/typed-registry-inventory.test.ts` checks the real Host's remaining in-Host registrations and the Goals action catalog. The CLI and the management MCP call the platform's two review operations only through the review port the Host builds (`bindStandaloneReviewActions` / `residentManagementActions`; plugin-declared management actions were removed in batch 44B; MCP takes only the review port or null). Overreach, detours and lost identity are proven by the refusal cases in `tests/cli-goals-actions.test.ts`, `tests/mcp-management-actions.test.ts` and `tests/resident-management-actions.test.ts` (the former shape scans such as `checkGoalTransportCallers` were removed under user ruling ① of 12-01). The Host keeps the original empty scope `client(reference).withScope(() => undefined)` only for projects not registered in the current Home; a registered project gets its original path and project identity from the catalog, so a forwarding process does not open the project first. Apps MCP holds no client; standard MCP discovers through the action catalog and does not require restoring the retired old MCP snapshot branch. They still must not go past the Host to read or write a domain owner directly. No new typed host capabilities are added (the former `typedCapabilities` count retired; code review checks it).
+
+Keeping Repository visible only inside the implementation is a target constraint. Today public entrypoints such as Goals/Artifacts still export constructor types, and Host assembly still has to be separated from the ordinary consumer interface. No exports are added to the existing ones (the former `moduleRepositoryExports` count retired with `113-2`; code review checks it). The existing exports are not a license to call any Store, and retiring the count does not mean the boundary is closed.
+
+
+## 7. Current package inventory
+
+The contracts subpath for the state vocabulary is `/platform/state-vocabulary`; the SDK's `/state-machine` depends on this layer's state declarations and family contracts. Plugin databases, state transitions and writes belong to the fact owner.
+
+The only source of truth for package registration is `scripts/workspace-packages.mjs`; this table records the layer, the status the code determines, and the manual review. The guardrail that checked this table retired with `113-2` (decision 70); `node scripts/gates/package-inventory.mjs --check` can still check it on demand: exactly one row per registered package, layer and status agree with the code, and every column follows its value rules. When a package is added or removed, a plugin moves to Plugin Runtime, or import reachability changes, the same PR updates the matching row.
+
+`node scripts/gates/package-inventory.mjs --table` re-measures the machine columns, re-suggests the planned depth, and outputs "pending" by default. When you update, keep the existing "Planned depth", "Review" and review evidence by package path; do not overwrite the manual conclusions across the whole table. Number columns are checked only for format, not compared against measured values every time; re-measure only when you want to refresh the numbers.
+
+This table carries on the records generated on 2026-10-26 from the #1295 closing set (`cbf060ca` plus the former `eb617d59` increment) and the updates adopted since, and keeps the original manual columns and evidence cut points; the owner rows involved still wait for an incremental re-review on a fixed head. Historical per-package conclusions are in [anti-corruption spec §12.9](../../specs/archive/repository-anti-corruption/spec.md#129-已完成源码审查的逐包结论持续归回整改另计); defect fixes and unfinished runtime items are in §12.8/§12.11 of that spec. Moving the table here does not change "pending" to "reviewed", and does not replace the current registration with historical package counts.
+
+### What the columns mean
+
+- Layer: the registry's `kind`; the layer name comes from `LAYERS` in `scripts/gates/package-inventory.mjs`. Package responsibilities, owners and maturity still belong to the SSOT; this document keeps no second editable package registry.
+- Source files, Lines: `.ts` and `.mts` under `<package>/src/`, excluding `.d.ts`, tests, `dist` and `fixtures`; lines are counted as the number of segments after splitting on newlines. The Largest file path is relative to `src/`. The count uses the same source rule as `scripts/gates/giant-units.mjs` (the giant-unit guardrail retired with `113-2`, and length became code review advice; see [Code quality and anti-corruption rules §1](CODE-QUALITY-AND-ANTICORRUPTION.md#1-single-responsibility-and-no-over-abstraction)).
+- Public entries: the number of entries in `exports` of `package.json`. Internal deps: the number of workspace packages in `dependencies`. Depended on by: the same count in the other direction.
+- Status: the product roots are `apps/desktop` and the workspace plugins included by the packer. Follow TypeScript imports, including type imports and launchers, excluding tests, declaration files, fixtures and code in template strings.
+
+| Status | What the code decides |
 | --- | --- |
-| 在用 | 从产品入口 `apps/desktop` 可达，且不是内置插件 |
-| Runtime | 可达的内置插件，其登记声明工厂（`create`、`package_name`、`factory_export`；预装插件可在 Manifest 中声明 `runtime: { scope: "home" }`，外部包安装到个人空间须经本人确认，见 S-80），或项目监督器 `apps/local-host/src/project-plugins.ts` 包含其包名 |
-| 构建期 | 可达的内置插件，没有上述 Runtime 声明且项目监督器没有其包名；旧路径冻结名单在 `tests/builtin-plugin-assembly-gate.test.ts`，只许减少 |
-| 非产品 | 从产品入口不可达；有自己的启动器或仅被测试导入不等于从产品入口可达 |
+| in use | A non-plugin package reached from the product roots |
+| Runtime | Each workspace plugin supplies its build inputs in its own package. The release packs it for the Plugin Runtime. The Manifest may declare Home scope. External installations into personal space require confirmation. |
+| non-product | No product root reaches this package through imports |
 
-**计划深度**按风险定。四个量各给分：源文件行数 ≥ 9,000 记 2 分、≥ 3,000 记 1 分；2026-09-08（Cutover）以来碰过这个包的非合并提交数 ≥ 100 记 2 分、≥ 40 记 1 分；被依赖数 ≥ 17 记 2 分、≥ 4 记 1 分；按 `package-inventory.mjs --table` 对当前源码量出的超大单元数（仅用于建议计划深度，`113-2` 起不作门禁）≥ 10 记 2 分、≥ 4 记 1 分。总分 ≥ 4 为「深」。另有两个包放在授权脊梁上，也列「深」：`packages/kernel`（`ActionService`：可信身份、`beforeEffect`、撤销后不再写，见 `AGENTS.md` 硬约束）和 `packages/plugin-runtime`（安装、启停与授权生命周期；决定 70 已取消运行期签名）；每个能力调用和每次插件安装都经过它们，体量小，出错的代价最大。其余有 ≥ 1,000 行源码、或有超大单元、或被 ≥ 3 个包依赖的为「中」，再其余为「浅」。深度是人工计划，`--check` 只校验「深/中/浅」取值；跨过风险阈值不会自动改列或让检查失败，审查时再判定。
+**Planned depth** is set by risk. Four measures each score points: source lines ≥ 9,000 score 2, ≥ 3,000 score 1; non-merge commits that touched the package since 2026-09-08 (Cutover) ≥ 100 score 2, ≥ 40 score 1; packages depending on it ≥ 17 score 2, ≥ 4 score 1; the number of giant units that `package-inventory.mjs --table` measures in the current source at the §1 review reference lines (`file > 800`, `class > 300` lines or `> 25` methods, `function > 150` lines; used only to suggest the planned depth, not a guardrail since `113-2`) ≥ 10 scores 2, ≥ 4 scores 1. A total of ≥ 4 is "deep". Two more packages sit on the authorization spine and are also listed as "deep": `packages/kernel` (`ActionService`: trusted identity, `beforeEffect`, no writes after revocation; see the hard constraints in `AGENTS.md`) and `packages/plugin-runtime` (the install, enable/disable and grant lifecycle; decision 70 removed runtime signatures). Every action call and every plugin install passes through them; they are small, and a mistake there costs the most. Of the rest, packages with ≥ 1,000 source lines, a giant unit, or ≥ 3 packages depending on them are "medium"; all others are "shallow". Depth is a manual plan, and `--check` validates only the values "deep/medium/shallow". Crossing a risk threshold does not change the column automatically or fail the check; the review decides then.
 
-**审查**：「待审」包含尚未开始和已开始但未审完；「已审」须有完整逐包结论和已核实的实现覆盖。历史结论仍在上述防腐 spec 的对应证据节，后续增量复审注明准确包与证据切点。代码审查、缺陷修复、工程通过、产品实操分别判定，任何一项不能代替另一项。
+**Review**: "pending" covers both not started and started but not finished; "reviewed" needs a complete per-package conclusion and verified implementation coverage. Historical conclusions remain in the matching evidence sections of the anti-corruption spec above; later incremental re-reviews name the exact package and evidence cut point. Code review, defect fixes, an engineering pass and hands-on product use are judged separately, and none of them can stand in for another.
 
-| 包 | 层 | 源文件 | 行数 | 最大文件 | 公开入口 | 依赖内部包 | 被依赖 | 状态 | 计划深度 | 审查 |
+| Package | Layer | Source files | Lines | Largest file | Public entries | Internal deps | Depended on by | Status | Planned depth | Review |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `apps/cli` | 应用 | 4 | 209 | `protocol.ts` 115 | 1 | 1 | 1 | 在用 | 浅 | 已审 |
-| `apps/desktop` | 应用 | 6 | 255 | `shell.ts` 187 | 1 | 5 | 0 | 在用 | 中 | 已审 |
-| `apps/local-host` | 应用 | 870 | 122,398 | `connectors/oauth.ts` 2,134 | 1 | 60 | 1 | 在用 | 深 | 待审 |
-| `apps/mcp` | 应用 | 14 | 969 | `runtime-context-tools.ts` 188 | 1 | 2 | 1 | 在用 | 中 | 已审 |
-| `apps/server` | 应用 | 3 | 104 | `main.ts` 88 | 1 | 2 | 0 | 在用 | 浅 | 已审 |
-| `apps/workbench` | 应用 | 547 | 78,615 | `browser/plugin-frame/parent.ts` 963 | 4 | 28 | 1 | 在用 | 深 | 已审 |
-| `horizontal/account` | 横向 | 18 | 1,642 | `session-manager.ts` 310 | 1 | 2 | 1 | 在用 | 中 | 待审 |
-| `horizontal/agent-host` | 横向 | 149 | 24,155 | `reviews.ts` 1,116 | 2 | 3 | 1 | 在用 | 深 | 已审 |
-| `horizontal/appearance` | 横向 | 7 | 593 | `selection.ts` 123 | 1 | 4 | 1 | 在用 | 浅 | 待审 |
-| `horizontal/blueprints` | 横向 | 6 | 873 | `adopt.ts` 321 | 1 | 3 | 1 | 在用 | 浅 | 待审 |
-| `horizontal/evaluation` | 横向 | 11 | 2,828 | `rules.ts` 723 | 1 | 3 | 1 | 在用 | 中 | 待审 |
-| `horizontal/kit` | 横向 | 1 | 355 | `index.ts` 355 | 1 | 1 | 1 | 在用 | 浅 | 待审 |
-| `horizontal/knowledge` | 横向 | 11 | 1,613 | `index.ts` 533 | 1 | 2 | 1 | 在用 | 浅 | 待审 |
-| `horizontal/mainline` | 横向 | 4 | 1,247 | `index.ts` 501 | 1 | 3 | 1 | 在用 | 浅 | 待审 |
-| `horizontal/memory` | 横向 | 39 | 6,259 | `service.ts` 1,394 | 1 | 3 | 1 | 在用 | 中 | 已审 |
-| `horizontal/observation` | 横向 | 23 | 3,479 | `read-actions.ts` 545 | 1 | 3 | 1 | 在用 | 中 | 待审 |
-| `horizontal/permissions` | 横向 | 11 | 1,617 | `permission-service.ts` 552 | 1 | 3 | 1 | 在用 | 中 | 待审 |
-| `horizontal/placement` | 横向 | 6 | 1,321 | `index.ts` 1,023 | 1 | 2 | 1 | 在用 | 中 | 已审 |
-| `horizontal/plugin-studio` | 横向 | 18 | 1,902 | `build.ts` 385 | 2 | 3 | 2 | 在用 | 中 | 已审 |
-| `horizontal/prompts` | 横向 | 7 | 488 | `register.ts` 282 | 1 | 4 | 2 | 在用 | 浅 | 待审 |
-| `horizontal/runtime-host` | 横向 | 4 | 668 | `adapters/terminal-pty-env.ts` 322 | 1 | 1 | 2 | 在用 | 浅 | 已审 |
-| `horizontal/scheduler` | 横向 | 2 | 392 | `due-registry.ts` 362 | 1 | 3 | 1 | 在用 | 中 | 已审 |
-| `horizontal/search` | 横向 | 3 | 1,137 | `index.ts` 830 | 1 | 2 | 1 | 在用 | 中 | 已审 |
-| `horizontal/sessions` | 横向 | 25 | 7,086 | `adapters/shared.ts` 880 | 1 | 3 | 1 | 在用 | 中 | 待审 |
-| `horizontal/surfaces` | 横向 | 16 | 1,707 | `objects.ts` 287 | 1 | 2 | 1 | 在用 | 中 | 待审 |
-| `modules/acceptance` | 模块 | 6 | 778 | `service.ts` 261 | 1 | 3 | 1 | 在用 | 浅 | 待审 |
-| `modules/artifacts` | 模块 | 30 | 2,836 | `service.ts` 343 | 1 | 2 | 2 | 在用 | 中 | 待审 |
-| `modules/attention-resumption` | 模块 | 2 | 226 | `index.ts` 151 | 1 | 2 | 1 | 在用 | 浅 | 待审 |
-| `modules/characters` | 模块 | 17 | 1,361 | `roles.ts` 372 | 1 | 3 | 1 | 在用 | 浅 | 已审 |
-| `modules/context-ledger` | 模块 | 7 | 468 | `repository.ts` 122 | 1 | 1 | 1 | 在用 | 浅 | 已审 |
-| `modules/judgment-rules` | 模块 | 18 | 2,198 | `store.ts` 337 | 1 | 3 | 1 | 在用 | 中 | 已审 |
-| `modules/local-collab` | 模块 | 19 | 1,358 | `identity.ts` 180 | 1 | 3 | 2 | 在用 | 中 | 已审 |
-| `modules/private-work-context` | 模块 | 11 | 1,299 | `context-bindings.ts` 367 | 1 | 2 | 1 | 在用 | 中 | 已审 |
-| `modules/projects` | 模块 | 24 | 3,004 | `workspace.ts` 436 | 1 | 3 | 2 | 在用 | 中 | 已审 |
-| `modules/shelf` | 模块 | 94 | 9,255 | `surface/styles.ts` 592 | 4 | 2 | 3 | 在用 | 中 | 已审 |
-| `modules/sync-replication` | 模块 | 26 | 1,858 | `index.ts` 679 | 2 | 3 | 1 | 在用 | 深 | 待审 |
-| `packages/contracts` | 基础 | 229 | 34,205 | `platform/ui.ts` 849 | 100 | 0 | 66 | 在用 | 深 | 待审 |
-| `packages/design-system` | 基础 | 124 | 16,361 | `styles/craft-finish.ts` 1,947 | 8 | 2 | 4 | 在用 | 深 | 已审 |
-| `packages/kernel` | 基础 | 21 | 4,073 | `action-service.ts` 1,256 | 2 | 2 | 1 | 在用 | 深 | 已审 |
-| `packages/plugin-runtime` | 基础 | 66 | 9,849 | `supervisor.ts` 679 | 1 | 2 | 2 | 在用 | 深 | 待审 |
-| `packages/plugin-sdk` | 基础 | 173 | 20,879 | `browser.ts` 447 | 19 | 1 | 57 | 在用 | 中 | 待审 |
-| `packages/storage` | 基础 | 40 | 4,941 | `adapters/file-secret-store.ts` 672 | 1 | 2 | 23 | 在用 | 中 | 已审 |
-| `packages/sync-journal` | 基础 | 8 | 918 | `replica.ts` 443 | 1 | 3 | 9 | 在用 | 中 | 待审 |
-| `packages/test-kit` | 基础 | 16 | 2,098 | `boundaries.ts` 753 | 4 | 2 | 0 | 非产品 | 中 | 已审 |
-| `packages/ui-host` | 基础 | 15 | 1,122 | `request-client.ts` 319 | 3 | 2 | 2 | 在用 | 浅 | 已审 |
-| `plugins/native/coding` | 插件 | 243 | 27,932 | `ui.ts` 734 | 4 | 2 | 3 | Runtime | 深 | 已审 |
-| `plugins/native/cognia` | 插件 | 40 | 2,088 | `store.ts` 185 | 2 | 2 | 2 | Runtime | 中 | 已审 |
-| `plugins/native/dataset` | 插件 | 36 | 3,075 | `store.ts` 572 | 3 | 2 | 2 | Runtime | 中 | 待审 |
-| `plugins/native/diff` | 插件 | 15 | 829 | `comparison.ts` 207 | 3 | 2 | 3 | Runtime | 浅 | 已审 |
-| `plugins/native/feed` | 插件 | 122 | 13,740 | `store/listener.ts` 788 | 4 | 2 | 2 | Runtime | 深 | 待审 |
-| `plugins/native/form` | 插件 | 41 | 3,685 | `store.ts` 541 | 3 | 2 | 2 | Runtime | 中 | 已审 |
-| `plugins/native/git` | 插件 | 46 | 4,967 | `operations.ts` 450 | 2 | 2 | 2 | Runtime | 中 | 已审 |
-| `plugins/native/goals` | 插件 | 268 | 31,087 | `browser/factory.ts` 811 | 6 | 2 | 2 | Runtime | 深 | 待审 |
-| `plugins/native/images` | 插件 | 43 | 3,133 | `service.ts` 362 | 3 | 2 | 2 | Runtime | 中 | 待审 |
-| `plugins/native/inbox` | 插件 | 29 | 2,533 | `plugin.ts` 292 | 2 | 2 | 2 | Runtime | 中 | 待审 |
-| `plugins/native/issues` | 插件 | 33 | 2,129 | `browser/capture.ts` 188 | 2 | 2 | 2 | Runtime | 浅 | 已审 |
-| `plugins/native/jelly` | 插件 | 31 | 3,432 | `browser/client.ts` 754 | 3 | 2 | 2 | Runtime | 中 | 待审 |
-| `plugins/native/lingguang` | 插件 | 30 | 2,476 | `store.ts` 432 | 3 | 2 | 2 | Runtime | 中 | 已审 |
-| `plugins/native/pages` | 插件 | 128 | 18,950 | `styles.ts` 823 | 4 | 2 | 2 | Runtime | 深 | 待审 |
-| `plugins/native/ppt` | 插件 | 41 | 3,278 | `store.ts` 327 | 3 | 2 | 2 | Runtime | 中 | 待审 |
-| `plugins/native/risk` | 插件 | 28 | 2,293 | `browser/client.ts` 441 | 2 | 2 | 2 | Runtime | 中 | 待审 |
-| `plugins/native/schedule` | 插件 | 52 | 4,648 | `tasks.ts` 352 | 2 | 2 | 2 | Runtime | 中 | 待审 |
-| `plugins/native/todo` | 插件 | 58 | 6,749 | `organize.ts` 432 | 3 | 2 | 2 | Runtime | 中 | 待审 |
-| `plugins/native/work-brief` | 插件 | 28 | 2,526 | `briefs.ts` 300 | 2 | 2 | 2 | Runtime | 中 | 已审 |
-| `plugins/native/workflows` | 插件 | 50 | 5,423 | `model.ts` 438 | 2 | 2 | 2 | Runtime | 中 | 待审 |
-| `plugins/official-integrations/catalog` | 插件 | 59 | 7,983 | `catalog.ts` 1,012 | 4 | 2 | 1 | 非产品 | 中 | 已审 |
-| `tooling/design-board` | 工具 | 46 | 5,803 | `catalog.ts` 678 | 1 | 6 | 0 | 在用 | 中 | 已审 |
-| `tooling/plugin-cli` | 工具 | 9 | 745 | `cli.ts` 167 | 1 | 3 | 0 | 在用 | 浅 | 已审 |
-| `tooling/translation-check` | 工具 | 4 | 1,230 | `scan.ts` 754 | 1 | 2 | 1 | 在用 | 中 | 待审 |
+| `apps/desktop` | app | 5 | 478 | `shell.ts` 224 | 1 | 6 | 0 | in use | medium | reviewed |
+| `apps/local-host` | app | 387 | 119,097 | `assistant/assistant-delegation.ts` 873 | 1 | 45 | 1 | in use | deep | pending |
+| `apps/mcp` | app | 6 | 1,020 | `runtime-context-tools.ts` 269 | 1 | 2 | 1 | in use | medium | reviewed |
+| `apps/workbench` | app | 411 | 118,478 | `browser/shell/tab-workspace-menus.ts` 798 | 4 | 7 | 1 | in use | deep | reviewed |
+| `horizontal/account` | horizontal | 9 | 3,491 | `client.ts` 750 | 1 | 2 | 1 | in use | medium | pending |
+| `horizontal/agent-host` | horizontal | 83 | 30,696 | `adapters/prologue-stream.ts` 785 | 2 | 5 | 2 | in use | deep | pending |
+| `horizontal/appearance` | horizontal | 3 | 572 | `index.ts` 244 | 1 | 5 | 1 | in use | shallow | pending |
+| `horizontal/blueprints` | horizontal | 3 | 946 | `adopt.ts` 501 | 1 | 4 | 1 | in use | shallow | pending |
+| `horizontal/browser` | horizontal | 15 | 2,204 | `browser-page.ts` 683 | 1 | 5 | 1 | in use | medium | pending |
+| `horizontal/computer` | horizontal | 11 | 2,528 | `computer-driver.ts` 574 | 2 | 4 | 1 | in use | medium | pending |
+| `horizontal/voice` | horizontal | 4 | 287 | `voice-input.ts` 178 | 1 | 1 | 1 | in use | shallow | pending |
+| `horizontal/code-intelligence` | horizontal | 5 | 1,324 | `code-intelligence.ts` 520 | 2 | 2 | 2 | in use | medium | pending |
+| `horizontal/connectors` | horizontal | 31 | 11,110 | `store-connections.ts` 781 | 2 | 13 | 1 | in use | medium | pending |
+| `horizontal/evaluation` | horizontal | 15 | 4,746 | `rules.ts` 627 | 2 | 3 | 1 | in use | medium | pending |
+| `horizontal/knowledge` | horizontal | 6 | 1,868 | `index.ts` 636 | 1 | 3 | 1 | in use | shallow | pending |
+| `horizontal/installer` | horizontal | 19 | 4,526 | `runtime-config-adapters.ts` 538 | 2 | 7 | 1 | in use | medium | pending |
+| `horizontal/mainline` | horizontal | 2 | 1,095 | `items.ts` 639 | 1 | 3 | 1 | in use | shallow | pending |
+| `horizontal/materials` | horizontal | 21 | 4,017 | `ooxml-archive.ts` 542 | 2 | 6 | 1 | in use | medium | pending |
+| `horizontal/memory` | horizontal | 19 | 6,154 | `scope-commands.ts` 542 | 1 | 3 | 1 | in use | medium | reviewed |
+| `horizontal/observation` | horizontal | 13 | 3,957 | `management-actions.ts` 632 | 1 | 3 | 1 | in use | medium | pending |
+| `horizontal/permissions` | horizontal | 5 | 1,884 | `permission-service.ts` 668 | 1 | 4 | 1 | in use | medium | pending |
+| `horizontal/placement` | horizontal | 4 | 2,440 | `publishing.ts` 663 | 1 | 2 | 1 | in use | medium | reviewed |
+| `horizontal/plugin-studio` | horizontal | 9 | 2,036 | `build.ts` 465 | 2 | 3 | 2 | in use | medium | reviewed |
+| `horizontal/prompts` | horizontal | 3 | 739 | `index.ts` 528 | 1 | 4 | 2 | in use | shallow | pending |
+| `horizontal/runtime-host` | horizontal | 3 | 765 | `adapters/terminal-pty.ts` 591 | 1 | 1 | 3 | in use | shallow | reviewed |
+| `horizontal/scheduler` | horizontal | 1 | 369 | `index.ts` 369 | 1 | 3 | 1 | in use | medium | reviewed |
+| `horizontal/search` | horizontal | 4 | 1,654 | `search-sync.ts` 574 | 1 | 3 | 1 | in use | medium | reviewed |
+| `horizontal/sessions` | horizontal | 13 | 5,933 | `adapters/shared.ts` 755 | 1 | 3 | 1 | in use | medium | pending |
+| `horizontal/surfaces` | horizontal | 8 | 1,740 | `stores.ts` 520 | 1 | 2 | 1 | in use | medium | pending |
+| `modules/acceptance` | module | 3 | 886 | `replica.ts` 403 | 1 | 4 | 1 | in use | shallow | pending |
+| `modules/artifacts` | module | 14 | 3,285 | `artifact-actions.ts` 364 | 1 | 2 | 2 | in use | medium | pending |
+| `modules/characters` | module | 7 | 1,372 | `roles.ts` 386 | 1 | 4 | 1 | in use | shallow | reviewed |
+| `modules/context-ledger` | module | 3 | 534 | `replication.ts` 196 | 1 | 1 | 1 | in use | shallow | reviewed |
+| `modules/judgment-rules` | module | 9 | 1,686 | `records.ts` 387 | 1 | 4 | 1 | in use | medium | reviewed |
+| `modules/local-collab` | module | 10 | 1,500 | `im/index.ts` 507 | 1 | 3 | 2 | in use | medium | reviewed |
+| `modules/private-work-context` | module | 5 | 1,198 | `context-bindings.ts` 409 | 1 | 2 | 1 | in use | medium | reviewed |
+| `modules/projects` | module | 11 | 2,869 | `project-guidance.ts` 524 | 1 | 3 | 1 | in use | medium | reviewed |
+| `modules/shelf` | module | 50 | 9,902 | `surface/styles.ts` 598 | 4 | 2 | 3 | in use | medium | reviewed |
+| `modules/sync-replication` | module | 17 | 3,750 | `sync-cycle.ts` 640 | 2 | 5 | 1 | in use | deep | pending |
+| `packages/contracts` | foundation | 145 | 39,267 | `platform/actions.ts` 1,026 | 117 | 0 | 67 | in use | deep | pending |
+| `packages/design-system` | foundation | 64 | 16,261 | `styles/craft-finish.ts` 1,074 | 9 | 2 | 4 | in use | deep | reviewed |
+| `packages/host-base` | foundation | 20 | 2,696 | `ui-error-words.ts` 521 | 2 | 6 | 7 | in use | medium | pending |
+| `packages/kernel` | foundation | 15 | 4,365 | `action-service-scenes.ts` 665 | 2 | 2 | 2 | in use | deep | reviewed |
+| `packages/plugin-runtime` | foundation | 27 | 10,005 | `runtime-rules.ts` 702 | 2 | 2 | 4 | in use | deep | pending |
+| `packages/plugin-sdk` | foundation | 92 | 26,119 | `browser.ts` 792 | 22 | 1 | 62 | in use | medium | pending |
+| `packages/storage` | foundation | 19 | 5,874 | `adapters/file-secret-store.ts` 676 | 1 | 2 | 26 | in use | medium | reviewed |
+| `packages/sync-journal` | foundation | 4 | 1,064 | `replica.ts` 666 | 1 | 3 | 10 | in use | medium | pending |
+| `packages/test-kit` | foundation | 8 | 2,453 | `boundaries.ts` 762 | 4 | 2 | 0 | non-product | medium | reviewed |
+| `packages/ui-host` | foundation | 7 | 1,440 | `request-client.ts` 423 | 3 | 2 | 3 | in use | shallow | reviewed |
+| `plugins/native/coding` | plugin | 115 | 27,684 | `styles.ts` 845 | 4 | 2 | 1 | Runtime | deep | reviewed |
+| `plugins/native/cognia` | plugin | 19 | 3,276 | `browser/reading.ts` 385 | 2 | 2 | 0 | Runtime | medium | reviewed |
+| `plugins/native/dataset` | plugin | 17 | 3,080 | `store.ts` 645 | 3 | 2 | 0 | Runtime | medium | pending |
+| `plugins/native/diff` | plugin | 8 | 887 | `comparison.ts` 229 | 3 | 2 | 1 | Runtime | shallow | reviewed |
+| `plugins/native/feed` | plugin | 61 | 12,382 | `store/listener.ts` 799 | 4 | 2 | 0 | Runtime | deep | pending |
+| `plugins/native/form` | plugin | 18 | 3,742 | `store.ts` 668 | 3 | 2 | 0 | Runtime | medium | reviewed |
+| `plugins/native/git` | plugin | 25 | 5,867 | `operations.ts` 704 | 2 | 2 | 0 | Runtime | medium | reviewed |
+| `plugins/native/goals` | plugin | 104 | 29,001 | `browser/factory.ts` 782 | 6 | 2 | 0 | Runtime | deep | pending |
+| `plugins/native/images` | plugin | 21 | 3,593 | `service.ts` 551 | 3 | 2 | 0 | Runtime | medium | pending |
+| `plugins/native/inbox` | plugin | 15 | 3,375 | `actions.ts` 505 | 2 | 2 | 0 | Runtime | medium | pending |
+| `plugins/native/issues` | plugin | 16 | 2,502 | `browser/detail.ts` 494 | 2 | 2 | 0 | Runtime | shallow | reviewed |
+| `plugins/native/jelly` | plugin | 15 | 3,413 | `browser/client.ts` 593 | 3 | 2 | 0 | Runtime | medium | pending |
+| `plugins/native/lingguang` | plugin | 14 | 2,630 | `store.ts` 473 | 3 | 2 | 0 | Runtime | medium | reviewed |
+| `plugins/native/pages` | plugin | 67 | 20,593 | `styles.ts` 1,114 | 4 | 2 | 0 | Runtime | deep | pending |
+| `plugins/native/ppt` | plugin | 18 | 3,164 | `store.ts` 413 | 3 | 2 | 0 | Runtime | medium | pending |
+| `plugins/native/risk` | plugin | 13 | 2,452 | `browser/client.ts` 681 | 2 | 2 | 0 | Runtime | medium | pending |
+| `plugins/native/schedule` | plugin | 27 | 4,971 | `actions.ts` 445 | 2 | 2 | 0 | Runtime | medium | pending |
+| `plugins/native/todo` | plugin | 29 | 5,990 | `organize.ts` 597 | 3 | 2 | 0 | Runtime | medium | pending |
+| `plugins/native/work-brief` | plugin | 13 | 2,707 | `briefs.ts` 680 | 2 | 2 | 0 | Runtime | medium | reviewed |
+| `plugins/native/workflows` | plugin | 23 | 5,649 | `browser/flow.ts` 688 | 2 | 2 | 0 | Runtime | medium | pending |
+| `plugins/official-integrations/catalog` | plugin | 116 | 10,149 | `services/github/provider.ts` 646 | 2 | 2 | 0 | Runtime | medium | reviewed |
+| `tooling/design-board` | tooling | 22 | 8,428 | `catalog.ts` 651 | 1 | 6 | 0 | in use | medium | reviewed |
+| `tooling/plugin-cli` | tooling | 6 | 1,271 | `pack.ts` 660 | 1 | 4 | 0 | in use | shallow | reviewed |
+| `tooling/translation-check` | tooling | 3 | 1,710 | `scan.ts` 965 | 1 | 2 | 1 | in use | medium | pending |
 
-## 8. 第 113 批的终态与五条主链
+## 8. End state of batch 113 and the five main chains
 
-第 113 批做完时包的去向、各包唯一职责与事实主人，逐包写在[终态包清单](../../specs/slimming-and-unified-permissions/end-state-packages.md)。第 113 批各子 PR 对照它验收，`113-8` 只做对账（总规范 §7.1）。第 7 节仍是现行清单：哪个包被删、被并，由做这件事的 PR 同时改第 7 节的那一行。
+Where each package went when batch 113 finished, with each package's single responsibility and fact owner, is written package by package in the [end-state package list](../../specs/slimming-and-unified-permissions/end-state-packages.md). Each batch 113 sub-PR is accepted against it, and `113-8` only reconciles (master spec §7.1). Section 7 is still the current inventory: when a package is removed or merged, the PR that does it changes that package's row in section 7 at the same time.
 
-**包数：** 第 113 批起步 75 个工作区包，现行 **67 个工作区包**（含 `packages/sync-journal`。`packages/plugin-sandbox`、`packages/im-ui`、`horizontal/home`、`horizontal/evidence`、`horizontal/connector-host`、`horizontal/person-settings`、`horizontal/automation-recommender` 已删或并入宿主/存储，官方集成已 4 合 1；`BLIND-27` 将组件板自 `packages/design-system/src/board` 拆出为开发专用工具包 `tooling/design-board`，仅挂 `devDependencies`、不进生产与桌面打包）。
+**Package count:** batch 113 started with 75 workspace packages; there are now **73 workspace packages** (including `horizontal/voice`, added in 120-2, `packages/sync-journal`, `tooling/translation-check` added in 127-4c, `horizontal/code-intelligence` split out of the Host in `62-4B-2a`, and `packages/host-base`, `horizontal/browser`, `horizontal/computer`, `horizontal/materials` and `horizontal/installer`, which `62-4B-2e` split out of `apps/local-host`, and `horizontal/connectors`, which `62-4B-2f` split out of it. `packages/plugin-sandbox`, `packages/im-ui`, `horizontal/home`, `horizontal/evidence`, `horizontal/connector-host`, `horizontal/person-settings`, `horizontal/automation-recommender`, `horizontal/kit`, `modules/attention-resumption`, `apps/cli`, and `apps/server` were removed or merged into their sole consumers, and the official integrations were merged from 4 into 1; `BLIND-27` split the component board out of `packages/design-system/src/board` into the development-only tool package `tooling/design-board`, which hangs only on `devDependencies` and enters neither production nor desktop packaging).
 
-- **删 5 个 / 迁入宿主或存储：** `packages/plugin-sandbox`（已删）、`packages/im-ui`（已删）、`horizontal/home`（已删）、`horizontal/evidence`（已并入 `packages/storage`）、`horizontal/connector-host`（已并入 `apps/local-host`）；`apps/server` 保留为独立服务器入口。
-- **并掉单消费者小包（`BLIND-28`）：** `horizontal/automation-recommender` 与 `horizontal/person-settings` 已并入 `apps/local-host`（`67 → 65` 包）；其余 3 个候选（`horizontal/kit`、`modules/context-ledger`、`modules/attention-resumption`）经核查均存在跨包多消费者（`apps/workbench`、`apps/sync-worker`、`packages/plugin-sdk`、`horizontal/surfaces` 及多插件）而保留。
-- **开发专用包隔离（`BLIND-27`）：** 组件板 `packages/design-system/src/board` 迁出为开发专用包 `tooling/design-board`（`65 → 66` 工作区包，仅列在 `devDependencies`，排除出生产/Home/桌面载荷）。
-- **合并与运行期加载：**
-  - GitHub、Gmail、RSS 三个官方集成包并入 `plugins/official-integrations/catalog`（已落地），并随 Wave B2（PR `#2754` / `#2756`）改为以标准 ExtensionHost 集成包由运行期动态加载（不再由 `apps/local-host` 静态 import，因此在 `package-inventory.mjs` 静态 import 可达性列显示为「非产品」）；
-  - 系统自带技能包统一归入 `plugins/content/` 内容包体系（SLIM-09 已落地）。
+- **5 removed or moved into the Host or storage:** `packages/plugin-sandbox` (removed), `packages/im-ui` (removed), `horizontal/home` (removed), `horizontal/evidence` (merged into `packages/storage`), `horizontal/connector-host` (merged into `apps/local-host`).
+- **Small single-consumer packages merged (`BLIND-28` & Phase 2C B-01):** `horizontal/automation-recommender` and `horizontal/person-settings` were merged into `apps/local-host` (`67 → 65` packages). In Phase 2C B-01, the 4 thinnest single-consumer packages were folded into their sole runtime consumers (`70 → 66` packages): `horizontal/kit` (`apps/local-host/src/kit-catalog.ts`), `modules/attention-resumption` (`apps/local-host/src/attention-dispositions.ts`), `apps/cli` (`apps/local-host/src/cli-protocol.ts`), and `apps/server` (`apps/desktop/src/server.ts`).
+- **Development-only package isolated (`BLIND-27`):** the component board `packages/design-system/src/board` moved out into the development-only package `tooling/design-board` (`65 → 66` workspace packages; listed only in `devDependencies`, excluded from the production, Home and desktop payloads).
+- **Merging and runtime loading:**
+  - The three official integration packages GitHub, Gmail and RSS were merged into `plugins/official-integrations/catalog` (done), and with Wave B2 (PR `#2754` / `#2756`) became a standard ExtensionHost integration package that is loaded dynamically at runtime (`apps/local-host` no longer imports it statically, so the static import reachability column of `package-inventory.mjs` shows "non-product");
+  - The Skills that ship with the system all moved into the `plugins/content/` content package system (SLIM-09, done).
 
-每条主链只有一个入口，不得再有第二条路：
+Each main chain has exactly one entry; there must be no second path:
 
-| 主链 | 唯一入口 | 落在哪些包 | 不得再有的第二条路 |
+| Main chain | Single entry | Packages it lands in | Second path that must not exist |
 | --- | --- | --- | --- |
-| 权限 | `UnifiedPermissionService` 的 `check`、`recordGrant`、`onRevoked` | 实现：`horizontal/permissions`；类型：`packages/contracts` 的 `platform/permissions`；HTTP 与装配：`apps/local-host`；Prologue 一侧：`horizontal/agent-host` 里唯一的薄适配器 | 各包私建的 `*-authority`、`*-policy`、`*-grants`；私有 TTL 与委托账本；Prologue 自己持久化规则；卸载清权钩子 |
-| 插件 | `PartitionPluginHost` 装配 → `ExtensionHost` 扩展进程 → `srcdoc` 帧 | 装配与扩展进程：`apps/local-host`（`src/extension-host/`）；安装记录：`packages/plugin-runtime`；作者 API 与帧内运行时：`packages/plugin-sdk`、`packages/ui-host`；帧挂载：`apps/workbench`；身份与 Manifest 类型：`packages/contracts`（`platform/plugin-identity`） | `packages/plugin-sandbox`；重复宿主；按来源或官方标签分叉 |
-| 模型 | `horizontal/agent-host` | `horizontal/agent-host`（唯一依赖 `@prologue/sdk`）、`vendor/prologue-sdk/` | 别处直调模型；独立的图像供应商孤岛 |
-| 动作 | `ActionService` ＋ `/api/internal/action-service` | 目录与调度：`packages/kernel`；HTTP 网关：`apps/local-host`；适配：`apps/mcp`、`apps/cli`、工作流、Agent；合同：`packages/contracts` 的 `platform/actions` | 另外的 `/api/internal/*` 网关；MCP 分流；哈希动作 |
-| 刷新 | `invalidate(target)` → 单条复用 SSE → `onRefresh` | 服务端推送：`apps/local-host`；前端分发：`apps/workbench`；插件接口：`packages/plugin-sdk`；类型：`packages/contracts` 的 `platform/refresh` | 分裂的 SSE；`/view-revision` 轮询；全页 `location.reload()`；野生 `setInterval`；无参全局失效广播 |
+| Permissions | `check`, `recordGrant` and `onRevoked` of `UnifiedPermissionService` | Implementation: `horizontal/permissions`; types: `platform/permissions` in `packages/contracts`; HTTP and assembly: `apps/local-host`; Prologue side: the one thin adapter in `horizontal/agent-host` | Private per-package `*-authority`, `*-policy`, `*-grants`; private TTLs and delegation ledgers; Prologue persisting its own rules; uninstall hooks that clear permissions |
+| Plugins | `PartitionPluginHost` assembly → `ExtensionHost` extension process → `srcdoc` frame | [`apps/local-host`](../../apps/local-host/src/extension-host/) assembles the extension process, `packages/plugin-runtime` holds the install records, `packages/contracts` defines [identity](../../packages/contracts/src/platform/plugin-identity.ts) and the Manifest. Author interfaces and frame mounting: [Workbench and plugin views](#workbench-and-plugin-views) | `packages/plugin-sandbox`, duplicate hosts, forks by source or official label |
+| Models | `horizontal/agent-host`; single text calls first go through `hostTextGeneration` in `apps/local-host` (model choice and grants), then on to Agent Host | `horizontal/agent-host` (the only package that depends on `@prologue/sdk`), `vendor/prologue-sdk/`; retries, waiting and switching to a fallback model happen only in Prologue | Calling a model directly anywhere else; a separate image model provider island; retry loops and fallback model switching wrapped by a caller, the Host or an adapter |
+| Actions | `ActionService` + `/api/internal/action-service` | Catalog and dispatch: `packages/kernel`; HTTP gateway and CLI protocol: `apps/local-host`; adapters: `apps/mcp`, workflows, Agents; contracts: `platform/actions` in `packages/contracts` | Other `/api/internal/*` gateways; split MCP paths; hashed actions |
+| Refresh | `invalidate(target)` → one reused SSE stream → `onRefresh` | Server push: `apps/local-host`; front-end dispatch: `apps/workbench`; plugin interface: `packages/plugin-sdk`; types: `platform/refresh` in `packages/contracts` | Split SSE; `/view-revision` polling; full-page `location.reload()`; stray `setInterval`; global invalidation broadcasts with no target |

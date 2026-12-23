@@ -112,7 +112,7 @@ test("SPC-C08 the final synchronous fence refuses a membership write whose autho
   }));
   blocker.exec("BEGIN IMMEDIATE");
   const caller = { ...person(["projects:settings"], project.project_id), assert_authority_current() {
-    if (revoked) throw new ActionError("actions.forbidden", "Fixture grant revoked before commit");
+    if (revoked) throw new ActionError("actions.forbidden", "Fixture grant revoked before commit", { text_key: "" });
   } };
   try {
     await assert.rejects(f.host.actionClient(project.reference, false).invoke(caller, setMembership,
@@ -183,16 +183,9 @@ test("SPC-C08 revoking the original browser session while the membership write w
 
 function failingScheduleStart(t: TestContext, fail: () => void) {
   const origStart = PluginHostExecutor.prototype.start;
-  t.mock.method(PluginHostExecutor.prototype, "start", async function (this: PluginHostExecutor, definition: Parameters<PluginHostExecutor["start"]>[0], context: Parameters<PluginHostExecutor["start"]>[1]) {
-    if (definition.manifest.plugin_uuid !== schedule.manifest.plugin_uuid) return origStart.call(this, definition, context);
-    const inner = definition.start;
-    definition.start = async sessionContext => {
-      definition.start = inner;
-      fail();
-      return inner.call(definition, sessionContext);
-    };
-    try { return await origStart.call(this, definition, context); }
-    finally { definition.start = inner; }
+  t.mock.method(PluginHostExecutor.prototype, "start", async function (this: PluginHostExecutor, ...args: Parameters<PluginHostExecutor["start"]>) {
+    if (args[0].manifest.plugin_uuid === schedule.manifest.plugin_uuid) fail();
+    return origStart.apply(this, args);
   });
 }
 

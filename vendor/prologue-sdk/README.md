@@ -1,6 +1,128 @@
 # Prologue SDK 构建来源
 
-## 当前包 · 官方 main `0838792be1`（2026-12-10，等待可省略截止时间）
+## 当前包 · 官方 main `893c5f120f`（2026-12-22，App 替人起的 MCP 程序）
+
+`prologue-sdk-0.1.0-rc.4.tgz` 共 **2,021,288 字节**，SHA-256 为 `83a441d50552718f41bc4acfb4f95d228ca60a75b136838e08301913ea00eeca`。官方提交为 `893c5f120f303ac4ef37ae24688e8e31c9e9fab6`，树为 `bd08cde7dc0f9298fd284df11e401ef4c9dbb291`。用户于 2026-12-22 弹窗同意合并两套 MCP 客户端时换这一次包。相对 `31344d61c8` 多两个首父提交：
+
+- [#276](https://github.com/molis-ai/molis-prologue/pull/276)：两笔请求之间也一直读本机 MCP 程序的输出，它说清单变了或自己退了，当场就知道；对方发 `ping` 时照协议回应。
+- [#275](https://github.com/molis-ai/molis-prologue/pull/275)：App 替人起的 MCP 程序可以带变量（值或 Host 填的凭据）、放开的网络和自己的目录；人可以对某一个程序关掉隔离。Host 没了，它起的程序跟着结束。MCP 会话的单条消息大小可以调，听得到服务器自己发的通知，没答成时说得出 HTTP 状态码或 JSON-RPC 的错误码。
+
+两份独立的官方 `git archive` 使用 Node 24.15.0 和 pnpm 11.9.0 离线构建，两份逐字节一致。来源表累计记录 208 个 Prologue 提交。上一份 `31344d61c8` 包（2,012,120 字节）可按 Git blob `3a29e76bf72e31e667dae240a8b9f6e5b518f763` 取回。[构建记录](prologue-sdk-0.1.0-rc.4.tgz.provenance.json) · [来源历史](patch-history.json)
+
+## 上一份 · 官方 main `31344d61c8`（2026-12-22，单次 Run 可以自己定旧查询结果留多久）
+
+`prologue-sdk-0.1.0-rc.4.tgz` 共 **2,012,120 字节**，SHA-256 为 `67fffa9e502e27628a4c53cbf7cafbb9ac887c7be329f5d26c296102f6a9505f`。官方提交为 `31344d61c8c0232d1dbd13a5f13200b059c4f86c`，树为 `e524e422122bed661295f4f38984503ae495f56d`。用户于 2026-12-22 同意合并 #274 并换包（[证据](../../specs/prologue-strategies/evidence/assistant-source-finding-2026-12-22.md)）。相对 `2578a0a4bd` 多两个首父提交：
+
+- [#274](https://github.com/molis-ai/molis-prologue/pull/274)：`startAgentRun` 的 `context.microCompaction` 可以按这一次 Run 设置，派出的子任务跟着它。不给就沿用 Runtime 的配置，行为不变。
+- [#273](https://github.com/molis-ai/molis-prologue/pull/273)：Linux 上探测沙箱时，别的程序的 socket 在挂载前消失，最多重新启动 60 次（原来 5 次），命令不再因此失败。仍然绝不在沙箱外执行。
+
+两份独立的官方 `git archive` 使用 Node 24.15.0 和 pnpm 11.9.0 离线构建，两份逐字节一致。来源表累计记录 206 个 Prologue 提交。上一份 `2578a0a4bd` 包（2,011,091 字节）可按 Git blob `28027946f7fa1010a5c27c92606b026a342fbd71` 取回。[构建记录](prologue-sdk-0.1.0-rc.4.tgz.provenance.json) · [来源历史](patch-history.json)
+
+## 上一份 · 官方 main `2578a0a4bd`（2026-12-22，本人拒绝的就说是本人拒绝的）
+
+`prologue-sdk-0.1.0-rc.4.tgz` 共 **2,011,091 字节**，SHA-256 为 `49cc78a05452c54aea59fda5eafac6d190398cf683cfbd651d9104312bcb2e2c`。官方提交为 `2578a0a4bd83d54295f8bafaa6c174ddc1939a76`，树为 `616cf3d436c7ae73b593c195c99ed64de2224083`。用户于 2026-12-22 同意合并 #272 并换包（[134-2](../../specs/conversation-execution-ui/spec.md#conversation-134-2-record)）；#270、#271 用户同日为 115-2 同意换包，随这一次带进来。相对 `f4d2926423` 多三个首父提交：
+
+- [#272](https://github.com/molis-ai/molis-prologue/pull/272)：一笔操作被拒时，模型读到的话说清是本人拒绝、规则拦下，还是审批没人答就关了，不再带 `rule-ask` 这类内部代号。写文件、路径改动和回退的拒绝现在也带 `deniedBy`，`Effect.deniedBy` 随这一笔落盘。
+- [#271](https://github.com/molis-ai/molis-prologue/pull/271)：`privatePaths` 里就在原处的路径只解析一次，工作区接口逐个读文件不再变慢。
+- [#270](https://github.com/molis-ai/molis-prologue/pull/270)：隔离命令能改工作区自己的 `node_modules`。每条命令的联网中转只认它自己的凭证。示例包源加 `registry.yarnpkg.com`。`network.commandLocalPorts` 与 `privatePaths` 不给就不生效，Work 的接线归 115-2。
+
+两份独立的官方 `git archive` 使用 Node 24.15.0 和 pnpm 11.9.0 离线构建，两份逐字节一致。来源表累计记录 204 个 Prologue 提交。上一份 `f4d2926423` 包（2,005,624 字节）可按 Git blob `fc732f2e9655f745eccdf189908fb62366754c96` 取回。[构建记录](prologue-sdk-0.1.0-rc.4.tgz.provenance.json) · [来源历史](patch-history.json)
+
+## 上一份 · 官方 main `f4d2926423`（2026-12-22，OpenAI 兼容协议可以明说关闭思考）
+
+`prologue-sdk-0.1.0-rc.4.tgz` 共 **2,005,624 字节**，SHA-256 为 `b65468a57b5779c5b3b4c0a4828c79c8d3e6acb943c683cd848c9157dfee6804`。官方提交为 `f4d29264231674f9016d507fa5e504f0fa4253a4`，树为 `8ff0f66c35a99dc6fc7fc527401b677547251c7a`。用户于 2026-12-22 同意合并 #269 并换包。相对 `f7d3651244` 多一个首父提交：
+
+- [#269](https://github.com/molis-ai/molis-prologue/pull/269)：`openai-compatible` 声明 `thinkingOff`，`thinking: "disabled"` 发成 `{ "type": "disabled" }`，`adaptive` 与预算照旧发出前失败，没有设置时请求体不变。`disabled` 只对本次目标有效，不带给备选或换过去的模型。
+
+两份独立的官方 `git archive` 使用 Node 24.15.0 和 pnpm 11.9.0 离线构建，两份逐字节一致。来源表累计记录 201 个 Prologue 提交。上一份 `f7d3651244` 包（2,005,120 字节）可按 Git blob `8af343e1568565239538d62e8fe2657f997b2e3b` 取回。[构建记录](prologue-sdk-0.1.0-rc.4.tgz.provenance.json) · [来源历史](patch-history.json)
+
+## 上一份 · 官方 main `f7d3651244`（2026-12-22，长查询可压缩，放不下的历史先压缩再发送）
+
+`prologue-sdk-0.1.0-rc.4.tgz` 共 **2,005,120 字节**，SHA-256 为 `93732b3b78be7206622193faed21f1e62de3223d247d319bc513b96cd6fc51fd`。官方提交为 `f7d36512441283cc32fcb84278d260c9ae8f9974`，树为 `19dc0c6e7ad82a85d7dd6ba1f368d52210f34eec`。用户于 2026-12-22 同意合并 #268 并换包。相对 `400809db58` 多四个首父提交：
+
+- [#268](https://github.com/molis-ai/molis-prologue/pull/268)：可重读的只读调用失败时，不再让同一步的其他结果全部留在上下文里。历史一开始就超过窗口时，装了摘要器的一轮先压缩再第一次发送。
+- [#267](https://github.com/molis-ai/molis-prologue/pull/267)：MCP 登录换取和刷新令牌只走 Host 的网络，去掉 `NodeMcpAuthOptions.host`。
+- [#266](https://github.com/molis-ai/molis-prologue/pull/266)：只有公网单播地址算公开地址，夹带内网地址的 6to4、Teredo 等不再放行。198.18/15 仍放行。
+- [#265](https://github.com/molis-ai/molis-prologue/pull/265)：网页搜索、超时等待和严格度排序各留一条路径，行为不变。
+
+两份独立的官方 `git archive` 使用 Node 24.15.0 和 pnpm 11.9.0 离线构建，两份逐字节一致。来源表累计记录 200 个 Prologue 提交。上一份 `400809db58` 包（2,008,107 字节）可按 Git blob `d2502cc4e7dec0a15e5a2d08008d580c773f44f0` 取回。[构建记录](prologue-sdk-0.1.0-rc.4.tgz.provenance.json) · [来源历史](patch-history.json)
+
+## 上一份 · 官方 main `400809db58`（2026-12-21，子任务名额、补答和结果唤醒）
+
+`prologue-sdk-0.1.0-rc.4.tgz` 共 **2,008,107 字节**，SHA-256 为 `9fce79bf77cd80814ccee47194f5d8163a4f257cc8793b562cca5fbcd274c7ca`。官方提交为 `400809db58c8e7ebf5a210e8262ad117d3575415`，树为 `cd351ca8ae3bc6cae79afe66487dec15c4c15d3d`。对应 [Prologue #264](https://github.com/molis-ai/molis-prologue/pull/264)，保留 #263 的运行时命令沙箱授权。
+
+原生子代理可以接入应用并发预算。应用可以通过受限的统一工具使用原生派发。直接派出方能给标明补信息用途的原问题提供有来源的答复，个人决定仍由本人处理。任务板和执行回执负责取消、恢复与结果唤醒。
+
+两份独立的官方 `git archive` 使用 Node 24.15.0 和 pnpm 11.9.0 离线构建，两份逐字节一致。来源表累计记录 196 个 Prologue 提交。上一份 `f6428c388a` 包（1,995,924 字节）可按 Git blob `0d4447f67238e21226590ccf647f8b7b3934cd58` 取回。
+
+## 上一份 · 官方 main `f6428c388a`（2026-12-20，缺失隔离的知情同意可在运行中改）
+
+`prologue-sdk-0.1.0-rc.4.tgz` 共 **1,995,924 字节**，SHA-256 为 `e9545a5d5097a96f92d57368952687729302fa34188193448930d1b70690a6e9`。官方提交为 `f6428c388a75fd18b8fc7e24b1537bf79bacf850`，树为 `a042c790f328e0e268c489f7d3d19d8d26aa2896`。用户于 2026-12-20 弹窗定由上游补运行中开关后换包（[65-0](../../specs/post-anticorruption-roadmap/reference/batches/65.md#batch-65-item-0)，D-28 知情放行）。相对 `531ca84b7f` 多一个首父提交 [#263](https://github.com/molis-ai/molis-prologue/pull/263)：
+
+- `NodeHost.setSandboxUnavailableConsent(approved)`：缺失 OS 隔离时本人的知情同意可在 Host 运行中改，与原生 `set_sandbox_unavailable_consent` 对等。改动管之后派出的命令；撤回时没有隔离的 Host 上还在跑的命令一并停下（原生 Host 同）。隔离可用时不改任何事，不改能力表，也不满足 `require: ["sandbox"]`。
+
+从两份独立的官方 `git archive` 使用 Node 24.15.0 与 pnpm 11.9.0 离线构建，两份逐字节一致。#263 的上游检查（changes、ts、rust、host-cage-macos）与合入后 main 的 Quality 都已通过。来源表累计记录 195 个 Prologue 提交。上一份 `531ca84b7f` 包（1,995,028 字节）可按 Git blob `237d00f5493072d87696c3e2dd51c7f15f0228d9` 找回。[构建记录](prologue-sdk-0.1.0-rc.4.tgz.provenance.json) · [来源历史](patch-history.json)
+
+## 上一份：官方 main `531ca84b7f`（2026-12-20，结构化接缝、原生空闲超时与 `repeatNotice`）
+
+`prologue-sdk-0.1.0-rc.4.tgz` 共 **1,995,028 字节**，SHA-256 为 `ba02d8045e731f46cbc877b59b6653fd8de8b7ca089173c04b259883d6dfc0dd`。官方提交为 `531ca84b7f181a6f12edd0eb692d845e1dfa92dd`，树为 `3d69c9ffb2095921dcfa7f373e753705261c3acd`。相对 `5e258a0b0d` 多一个首父提交 [#262](https://github.com/molis-ai/molis-prologue/pull/262)：
+
+- 暴露结构化接缝字段：`PrologueError.{budgetKind, deniedBy, reason}`、`EffectProposal.uiProposal`、`Held.deniedBy`、`ModelEvent.{deniedBy, meta}`、`runtime.probeModel` 返回 `{ code, httpStatus }`、`ModelDispatchAttempt.{route, fallbackIndex}` 与 `executeModelNetwork` 的 `onDispatched`。
+- 支持原生流式帧间空闲超时 `idleTimeoutMs` 与 `reason: "idle-timeout"`，以及单轮 `AgentStartInput.repeatNotice`。
+- 补齐 `.git` 硬保护与 `SurfaceRefusalReason` 的 `"capture-password"`。
+
+从两份独立的官方 `git archive` 使用 Node 24.15.0 与 pnpm 11.9.0 离线构建，两份逐字节一致。来源表累计记录 194 个 Prologue 提交。上一份 `5e258a0b0d` 包（1,990,213 字节）可按 Git blob `508b9834effe44ae9ba0d4a11d6b1725529f97de` 找回。[构建记录](prologue-sdk-0.1.0-rc.4.tgz.provenance.json) · [来源历史](patch-history.json)
+
+## 上一份：官方 main `5e258a0b0d`（2026-12-18，流式用量只增不减）
+
+`prologue-sdk-0.1.0-rc.4.tgz` 共 **1,990,213 字节**，SHA-256 为 `62c691b1cbcea4ebe7481e3a6c0ae7ff3b960b8dea1565ccf4d3e67102b183e7`。官方提交为 `5e258a0b0dc3bd9f03cfb0989bf3982b10e29457`，树为 `2cfdac060798cf753e79e66c8e805d6e504f40ad`。用户于 2026-12-18 批准改 SDK 并换包（63-2a 用 MiniMax 真实模型评测时发现）。相对 `de052c46ae` 多一个首父提交 [#260](https://github.com/molis-ai/molis-prologue/pull/260)：
+
+- 同一次调用的用量报数是累计的，只增不减。后一帧报得更小时，保留先前已报的数。MiniMax 等 Anthropic 兼容服务在收尾帧写 `input_tokens: 0`，原来会抹掉开头报的输入，Agent 每次调用都记成 0 输入。
+
+从三份独立的官方 `git archive` 离线构建。前两份使用上游锁定的 Node 24.14.0，第三份使用 Work 的 Node 24.15.0，均使用 pnpm 11.9.0，三份逐字节一致。来源表累计记录 193 个 Prologue 提交。上一份 de052c46ae 包（1,989,975 字节）可按 Git blob `421c1bc60ca43b90dbffe6a9b73f32554aa906e0` 找回。[构建记录](prologue-sdk-0.1.0-rc.4.tgz.provenance.json) · [来源历史](patch-history.json)
+
+## 上一份：官方 main `de052c46ae`（2026-12-17，并发读取、快照截断保护与交接核对）
+
+`prologue-sdk-0.1.0-rc.4.tgz` 共 **1,989,975 字节**，SHA-256 为 `a43d0d7f31d9a4044a93f34cedcc43b66cfae04c7bdd59172d9343a96a63e5e0`。官方提交为 `de052c46ae8bff0d553120b00446616057857516`，树为 `c014c57784c8e63340f87e5a978451a8c0efa7fd`。用户于 2026-12-15 批准 [62-1A](../../specs/post-anticorruption-roadmap/reference/batches/62.md#batch-62-item-1) 的换包，12-16 确认交接决定 B。相对 Work main 采用的 `ba95126191` 多两个首父提交 [#258](https://github.com/molis-ai/molis-prologue/pull/258) 和 [#259](https://github.com/molis-ai/molis-prologue/pull/259)。
+
+- 同模型压缩器的冷调用接受本轮的 `maxOutputTokens`，同前缀调用沿用父请求的参数。模型因输出上限停下时，两条路径都结算用量并以 `MODEL_OUTPUT_TRUNCATED` 拒绝未写完的快照，保留原历史。
+- 读工具可用 `concurrentRead` 声明能否并发，网关可按每次调用的参数同步判断。调度和 `idempotent` 回放分开，同样的参数也能每次读到新结果。
+- 可信应用可在交接时用 `acknowledgeUnknown` 逐笔确认结果未知的写入。SDK 核对原轮次、操作和派出指纹，清单变化就拒绝交接。回执的 `checkFirst` 始终为数组，同键重试返回原清单。新对话可以读和提问，核对完才可写。核对只查原回执，永不重发操作。指纹可能包含工具输入，不写进日志、交接事实或模型请求。
+
+从三份独立的官方 `git archive` 离线构建。前两份使用上游锁定的 Node 24.14.0，第三份使用 Work 的 Node 24.15.0，均使用 pnpm 11.9.0，两次 `cmp` 均通过。来源表累计记录 192 个 Prologue 提交。上一份 ba95126191 包（1,984,794 字节）可按 Git blob `a328390fab83c0a0b53fde45074a8cf73bdc9cbd` 找回。[构建记录](prologue-sdk-0.1.0-rc.4.tgz.provenance.json) · [来源历史](patch-history.json)
+
+## 上一份：官方 main `ba95126191`（2026-12-15，单次调用与 Agent 共用模型重试与备选切换）
+
+`prologue-sdk-0.1.0-rc.4.tgz` 共 **1,984,794 字节**，SHA-256 为 `66363c108695be80a27554a12685d2b3453ec847414492fc150a6ed1a0400ad3`。官方提交为 `ba95126191cd903f1fa446171de7eeabf43a436c`，树为 `b6ac0609e7474f990f86a69d24e8afed225a8328`。用户于 2026-12-15 批准这次上游改动与换包（[104-1](../../specs/post-anticorruption-roadmap/reference/batches/104.md#scope-104-1)）。相对上一份多两个首父提交：
+
+- [#256](https://github.com/molis-ai/molis-prologue/pull/256)：单次 Run 与内置 Agent 共用一段模型重试、等待与备选切换（`model/core/attempts.ts`）；单次 Run 在 App 显式配置 `defaults.retry` 或给出备选链时按策略重试。每次发送（首次、重试、切换）之前，Node Host 的 `beforeModelDispatch` 把这次的顺序号、种类、无凭据的目标与上一次失败交给 App。每个实际派出的请求结算一条带 `attempt` 的 `usage-recorded`，与 `model-reported`、`fallback` 以同一个 `callId` 对上。
+- [#257](https://github.com/molis-ai/molis-prologue/pull/257)：修 #256 的回归，Agent 一轮中途停下（取消、撤权或需对账）时，模型已完整给出的工具调用照旧以 `TOOL_INTERRUPTED` 收尾。
+
+从三份独立的官方 `git archive` 离线构建。前两份使用上游锁定的 Node 24.14.0，第三份使用 Work 的 Node 24.15.0，均使用 pnpm 11.9.0，三份逐字节一致。[#257 的上游检查](https://github.com/molis-ai/molis-prologue/actions/runs/49511584733)已通过。来源表累计记录 190 个 Prologue 提交。上一份 409884d584 包可按 Git blob `9745f6d349c035b1620c2c3c51fbf4c9648d2636` 找回；`7772113e8f` 包只在本次换包分支上用过，不记为历史包。[构建记录](prologue-sdk-0.1.0-rc.4.tgz.provenance.json) · [来源历史](patch-history.json)
+
+## 上一份：官方 main `409884d584`（2026-12-14，命令沙箱读取对齐业界）
+
+`prologue-sdk-0.1.0-rc.4.tgz` 共 **1,986,108 字节**，SHA-256 为 `87cc07386e2218fd854a37899a7abecc6df83a78d86756201d2eb1f0e2086894`。官方提交为 `409884d5848a390fd00802213e3889e887726902`，树为 `fd44ffb4531ef95866d78143d4cfe9c473342795`。用户于 2026-12-14 确认换到这一提交（[决定 99](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-99) ⑧）。相对上一份多一个首父提交：
+
+- [#255](https://github.com/molis-ai/molis-prologue/pull/255)：沙箱命令可读、可执行全盘（含主目录），写入仍只限工作区、每条命令的 `TMPDIR` 与 App 声明的 `commandCaches`；硬保护清单补上 gcloud、azure、gnupg、vault、terraform 与 Git、Cargo 凭据；删掉 `commandToolchains` 与 Git/TLS 的单独读取授权。Linux 只按路径遮住固定凭据位置，按名称的敏感文件只在工作区、TMPDIR 与可写缓存里查找遮住；macOS 仍全盘按规则拒读。
+
+从三份独立的官方 `git archive` 离线构建。前两份使用上游锁定的 Node 24.14.0，第三份使用 Work 的 Node 24.15.0，均使用 pnpm 11.9.0，三份逐字节一致。[#255 的上游检查](https://github.com/molis-ai/molis-prologue/actions/runs/49452486111)已通过。来源表累计记录 188 个 Prologue 提交。上一份 898b6199f5 包可按 Git blob `32b84faf823b492629939917bc5176bf2fd27f39` 找回。[构建记录](prologue-sdk-0.1.0-rc.4.tgz.provenance.json) · [来源历史](patch-history.json)
+
+## 上一份：官方 main `898b6199f5`（2026-12-14，窗口 B 与窗口 C）
+
+`prologue-sdk-0.1.0-rc.4.tgz` 共 **1,987,206 字节**，SHA-256 为 `7aad67e08bfc57fca42b0d0f96447f719fde4e822d20e0b5e9eae53be7c65dee`。官方提交为 `898b6199f5e72f1633f3044a9fcf97c09286fb2c`，树为 `20d9b6b86b09c152d6370e8a5626023bc517e310`。用户于 2026-12-14 先确认换到 `0fa3f798ba`（先换包、再做 91-2），同日因 macOS 沙箱挡住 Coding 常用命令，改为确认换到上游修好之后的提交，并在 #253、#254 先后合入后再确认换到这一提交（[决定 99](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-99)）。相对 #248 包，主线多七个首父提交：
+
+- [#243](https://github.com/molis-ai/molis-prologue/pull/243)：纯文档。
+- [#249](https://github.com/molis-ai/molis-prologue/pull/249)：窗口 B（模型、工具、技能与进度事件，长任务压缩、持久输入与交接）与窗口 C（macOS Seatbelt / Linux bwrap 命令隔离、受控出站、记忆简化、坏行隔离与恢复，收回内部写入口）。Host 协议升到 5，SDK 与 Host 必须成对使用；应用公开面收窄。
+- [#250](https://github.com/molis-ai/molis-prologue/pull/250)：开发手册与审查 Skill，以及一轮 P0/P1/P2 代码审查修复。
+- [#251](https://github.com/molis-ai/molis-prologue/pull/251)：命令隔离让 Coding 常用命令能跑：App 声明的工具目录（`commandToolchains`）可读可运行、声明的包缓存（`commandCaches`）可写，每条命令各有一个用完即删的临时目录（`TMPDIR`），Git 用户配置与系统 TLS 配置和证书默认只读；凭据与私钥照旧拦，cargo 凭据也拦。
+- [#252](https://github.com/molis-ai/molis-prologue/pull/252)：模型停在输出上限时，完成后的结构核对与必交工具核对对不上，报 `MODEL_OUTPUT_TRUNCATED`，不报答错。
+- [#253](https://github.com/molis-ai/molis-prologue/pull/253)：macOS 命令沙箱让普通命令看得到 `.git` 在不在（工作区里与各级上级目录下），看不到里面，与 Linux 一致；较新的 Git 找仓库时不再直接退出。
+- [#254](https://github.com/molis-ai/molis-prologue/pull/254)：App 可用 `Runtime.replaceMemoryConfig` 在运行中整体替换记忆配置，按创建时的规则校验；之后的视图与新开的 Run 用新配置，已开跑的保留原策略。
+
+从三份独立的官方 `git archive` 离线构建。前两份使用上游锁定的 Node 24.14.0，第三份使用 Work 的 Node 24.15.0，均使用 pnpm 11.9.0，三份逐字节一致。[#254 的上游检查](https://github.com/molis-ai/molis-prologue/actions/runs/49327613110)与合入后的上游 Quality 已通过。来源表累计记录 187 个 Prologue 提交；`0fa3f798ba`、`f742c6ad02` 与 `807d2637a6` 包只在换包分支上用过，未进 main，不记为历史包。上一份 #248 包可按 Git blob `275908d9f6edea85db23023cfa4f55ec738e90f7` 找回。[构建记录](prologue-sdk-0.1.0-rc.4.tgz.provenance.json) · [来源历史](patch-history.json)
+
+## 上一份：官方 main `0838792be1`（2026-12-10，等待可省略截止时间）
 
 `prologue-sdk-0.1.0-rc.4.tgz` 共 **1,833,662 字节**，SHA-256 为 `1a46767ba572206cf5452863206bc7f1696dc5f686ce5408b6601a87bfd4d58a`。官方提交为 `0838792be19686ce2a2eeb7b737ba05fd385cda9`，树为 `8d91898e6d5d916a5c6088192b8988fe640eae1e`。用户于 2026-12-10 批准「改上游并换 vendor」。相对 #246 包，主线包含 [#247](https://github.com/molis-ai/molis-prologue/pull/247) 的 ask-user 文本长度修复，以及 [#248](https://github.com/molis-ai/molis-prologue/pull/248) 的可选等待期限。省略期限时，任务板等待和后台唤醒均持续等待结果或取消。
 

@@ -15,7 +15,7 @@ import type {
   ExternalSessionScopeView,
   ExternalSessionAttributionSuggestOutput,
 } from "@molis-ai/molis-work-contracts/services/sessions";
-import type { SessionToolMetaEntry } from "../apps/local-host/dist/sessions-http.js";
+import type { SessionToolMetaEntry } from "../apps/local-host/dist/sessions-actions.js";
 import type { SessionsListReadiness } from "@molis-ai/molis-work-service-sessions";
 import { openTestHome } from "./fixtures/test-home.js";
 
@@ -38,7 +38,7 @@ test("QEA-29: real HTTP scope withdrawal during Host model preparation refuses d
     await request.beforeDispatch();
     dispatched++;
     return { value: "{}", structured: { items: [{ group: 0, project: 0, alternatives: [], reason: "Fixture match", evidence: [] }] },
-      run_ref: { kind: "run", id: "fixture", revision: 1 } as never, state: "completed", configuredModel: "fixture", reportedModels: [], usage: [], validateResult() {} };
+      run_ref: { kind: "run", id: "fixture", revision: 1 } as never, state: "completed", configuredModel: "fixture", reportedModels: [], usage: [], attempts: [], validateResult() {} };
   } } } });
   await home.createProject("Suggestion candidate");
   try {
@@ -64,7 +64,7 @@ test("QEA-29: real HTTP scope withdrawal during Host model preparation refuses d
   } finally { release.resolve(); }
 });
 
-test("Sessions reuses only a suggestion generated with the prompt in force, including after restore", { timeout: 60_000 }, async t => {
+test("Sessions keeps a suggestion while its material is unchanged, whatever the prompt says now; asking again uses the prompt in force", { timeout: 60_000 }, async t => {
   const root = await mkdtemp(path.join(os.tmpdir(), "sessions-effective-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   const source = path.join(root, ".claude", "projects", "fixture");
@@ -78,7 +78,7 @@ test("Sessions reuses only a suggestion generated with the prompt in force, incl
     requests.push(JSON.stringify(request.system));
     return { value: "{}", structured: { items: [{ group: 0, project: 0, alternatives: [], reason: `Match ${requests.length}`, evidence: [] }] },
       run_ref: { kind: "run", id: `fixture-${requests.length}`, revision: 1 } as never, state: "completed", configuredModel: "fixture",
-      reportedModels: [], usage: [], validateResult() {} };
+      reportedModels: [], usage: [], attempts: [], validateResult() {} };
   } } } });
   await home.createProject("Milestones");
   await home.web.post("/api/sessions/scope", { sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] });
@@ -86,18 +86,18 @@ test("Sessions reuses only a suggestion generated with the prompt in force, incl
   const key = (await home.web.get<ExternalSessionListOutput>("/api/sessions/list?view=unfiled")).sessions[0]!.session_key;
   const register = homePrompts(home.home), editor = allowedEditor("web-user");
   const id = "system:sessions/sessions.attribution.suggest", rewrite = "プロジェクト名で判断して。";
-  const check = async (count: number) => {
-    const result = await home.web.post<ExternalSessionAttributionSuggestOutput>("/api/sessions/suggest", { session_keys: [key] });
+  const check = async (count: number, retry = false) => {
+    const result = await home.web.post<ExternalSessionAttributionSuggestOutput>("/api/sessions/suggest", { session_keys: [key], ...(retry ? { retry } : {}) });
     assert.equal(result.suggestions[0]?.suggestion.reason, `Match ${count}`);
     assert.equal(requests.length, count);
     assert.equal(register.uses(id).length, count, "a cache hit records no use");
   };
   await check(1); await check(1);
   register.save(id, rewrite, editor);
-  await check(2); await check(2);
+  await check(1); await check(2, true); await check(2);
   assert.ok(requests[1]!.includes(rewrite));
   register.reset(id, editor);
-  await check(3); await check(3);
+  await check(2); await check(3, true); await check(3);
   assert.equal(requests[2], requests[0]);
 });
 
@@ -114,7 +114,7 @@ test("decision 70: a suggestion that came back out of shape, cut off or in prose
     await request?.beforeDispatch?.();
     sizing = [(request as { timeoutMs?: unknown } | undefined)?.timeoutMs, request?.maxOutputTokens];
     return { value: reply, kept: "structure_invalid", run_ref: { kind: "run", id: "fixture", revision: 1 } as never, state: "completed",
-      configuredModel: "fixture", reportedModels: [], usage: [], validateResult() {} };
+      configuredModel: "fixture", reportedModels: [], usage: [], attempts: [], validateResult() {} };
   } } } });
   await home.createProject("Kept candidate");
   await home.web.post<ScopeHttpView>("/api/sessions/scope", { sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] });
@@ -180,6 +180,7 @@ test("SRB-01 SRB-07 SRB-12: /api/sessions/scope projects 50-tool groups, readine
     const exportsByCommand = EXTERNAL_TOOLS.find((tool) => tool.id === meta.id)!.sessions.export.via === "command";
     const group = adapterOf.get(meta.id as never) === "available" ? "connected" : exportsByCommand ? "export_only" : "unsupported";
     assert.equal(meta.group, group, meta.id);
+    assert.deepEqual(meta.session_feature, EXTERNAL_TOOLS.find(tool => tool.id === meta.id)?.session_feature, meta.id);
     assert.equal(meta.export_command !== null, exportsByCommand, `${meta.id}: an export command exactly when the tool exports by command`);
     assert.equal(meta.unsupported_kind !== null, group === "unsupported", `${meta.id}: only unsupported tools say why`);
   }
@@ -199,7 +200,6 @@ test("SRB-01 SRB-07 SRB-12: /api/sessions/scope projects 50-tool groups, readine
   const ready1 = await home.web.get<SessionsListReadiness>(`/projects/${alpha.project_id}/api/sessions/readiness`);
   assert.deepEqual(ready1, { ready: false, has_allowed_source: true, project_ai_read_allowed: false, next_step: "open_project_ai_read" });
 
-  const alphaPermit0 = scope1.project_ai_reads.find((r) => r.project.project_id === alpha.project_id)!;
   await home.web.post<ExternalSessionProjectAiRead>(
     `/projects/${alpha.project_id}/api/sessions/project-ai-read`,
     { allowed: true },
@@ -207,10 +207,10 @@ test("SRB-01 SRB-07 SRB-12: /api/sessions/scope projects 50-tool groups, readine
   const ready2 = await home.web.get<SessionsListReadiness>(`/projects/${alpha.project_id}/api/sessions/readiness`);
   assert.deepEqual(ready2, { ready: true, has_allowed_source: true, project_ai_read_allowed: true, next_step: null });
 
-  // 3. Project list shows `sess-alpha` (`automatic`), unfiled list shows `sess-unfiled` (`unfiled`).
+  // 3. Project list shows `sess-alpha` (`auto`), unfiled list shows `sess-unfiled` (`unfiled`).
   const projList = await home.web.get<ExternalSessionListOutput>(`/projects/${alpha.project_id}/api/sessions/list?view=project`);
   assert.equal(projList.sessions.length, 1);
-  assert.equal(projList.sessions[0]!.attribution.state, "automatic");
+  assert.equal(projList.sessions[0]!.attribution.state, "auto");
   assert.equal(projList.sessions[0]!.return_target?.kind, "command");
   assert.equal(projList.unfiled_count, 1);
 
@@ -237,10 +237,9 @@ test("SRB-01 SRB-07 SRB-12: /api/sessions/scope projects 50-tool groups, readine
   assert.equal(filed.attribution_revision, 1);
   const betaList = await home.web.get<ExternalSessionListOutput>(`/projects/${beta.project_id}/api/sessions/list?view=project`);
   assert.equal(betaList.sessions.length, 1);
-  assert.equal(betaList.sessions[0]!.attribution.state, "confirmed");
+  assert.equal(betaList.sessions[0]!.attribution.state, "manual");
 
   // 6. Cross-project AI read toggle succeeds without single-user CAS blocking (Decision 70 / P1-05).
-  const betaPermitRow = scope1.project_ai_reads.find((r) => r.project.project_id === beta.project_id)!;
   const toggledOn = await home.web.post<ExternalSessionProjectAiRead>(
     `/projects/${beta.project_id}/api/sessions/project-ai-read`,
     { allowed: true },
@@ -323,7 +322,7 @@ test("SRB-14 S-sessions-person-decides: Project Settings distinguishes tool-brou
   await home.host.sessions!.service.waitForDiscoveryIdle();
   const listAfter = await home.web.get<ExternalSessionListOutput>(`/projects/${proj.project_id}/api/sessions/list?view=project`);
   assert.equal(listAfter.sessions.length, 1);
-  assert.equal(listAfter.sessions[0]!.attribution.state, "automatic");
+  assert.equal(listAfter.sessions[0]!.attribution.state, "auto");
 });
 
 test("sessions-http localizes external tool names across zh, en, and ja over real HTTP without falling back to Chinese in ja", { timeout: 60_000 }, async (t) => {

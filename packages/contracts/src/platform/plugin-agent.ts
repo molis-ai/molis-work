@@ -2,29 +2,38 @@ import type { JsonSchema } from "./json.js";
 import type { SkillRef } from "../services/agent-definitions.js";
 
 /**
- * How far a role may act. Omitting it means read-only. A role can never widen
- * itself at start time; the Host freezes what the Manifest registered.
+ * How far a role may act, whatever it is given to act on. Omitting it means read-only. A role can never widen itself at start
+ * time; the Host freezes what the Manifest registered.
+ *
+ * - `read-only`: reads only — files of an authorized folder, query actions, read-only MCP tools, looking at the side panel.
+ * - `text-edit`: may also edit text files in an authorized read-write folder; no command, no other change.
+ * - `operate`: may also make other changes — commands in its folder, action commands, MCP tools that change something,
+ *   operating the side panel. Each change still goes through the person's permissions and reviews.
+ *
+ * What a round may act on is not part of the role: a folder, actions, MCP tools and the side panel are each given to the round
+ * on their own (and each checked by UnifiedPermissionService); the role's `host_tools` say which tools it can use on them.
  */
-export type AgentRoleExecution = "read-only" | "text-edit" | "workspace-write" | "operate";
+export type AgentRoleExecution = "read-only" | "text-edit" | "operate";
 
 /**
- * Host tools a business role (`workspace: "business"`) may name. None of them reads or writes a directory or runs a
- * command: asking the person, the round's todo list, looking up deferred tool schemas, the context room left, taking up,
- * adding and revising cells of the conversation's board (`board-open`, `board-plan`, `board-revise`), and registering a
- * wait on the round's cell (`board-wait`). A business role's real work is the unified actions it is given at start; `operate` lets it call commands among them,
- * each under the effect policy, while `read-only` limits it to queries.
+ * Tools that work on the conversation itself and need no folder: asking the person, looking up deferred
+ * tool schemas, the context room left, keeping the steps of the conversation's board (`board-read`, `board-plan`, `board-revise`,
+ * `board-open` to take one up and `board-report` to say how it goes: the next can be taken up only once the last is reported), and
+ * registering a wait on the round's step (`board-wait`).
  */
-export const BUSINESS_HOST_TOOLS = ["ask-user", "update-todo", "find-tools", "context-remaining", "board-open", "board-plan", "board-revise", "board-wait"] as const;
-/** Only a business role that explicitly declares children may hold these root-free orchestration tools. */
-export const BUSINESS_SUBAGENT_HOST_TOOLS = ["dispatch-subagent", "await-subagents", "steer-subagent"] as const;
+export const CONVERSATION_HOST_TOOLS = ["ask-user", "find-tools", "context-remaining", "board-read", "board-open", "board-plan", "board-revise", "board-report", "board-wait"] as const;
+/** Only a top-level run can park its step. Children may plan and revise below their own step. */
+export const CONVERSATION_CHILD_HOST_TOOLS = CONVERSATION_HOST_TOOLS.filter(tool => tool !== "board-wait");
+/** Handing sub-tasks to child roles: only a role the Manifest names as a parent of children may hold these. */
+export const SUBAGENT_HOST_TOOLS = ["dispatch-subagent", "await-subagents", "steer-subagent"] as const;
 
 /**
- * Tools a method for business work may name: the capability gateway and the tools that touch no directory. A method a
- * Plugin offers to other Agents (the Assistant, a Character) is text that says how to use these; it grants nothing.
- * `change-reversible` is not among them: it runs a reversible change without the person's confirmation, granted by the role's
- * execution and the person's own "ask each time" setting, and a Skill's text cannot decide for the person to skip that.
+ * Tools a method may name: the capability gateway and the conversation tools. A method a Plugin offers to other Agents (the
+ * Assistant, a Character) is text that says how to use these; it grants nothing. `change-reversible` is not among them: it runs a
+ * reversible change without the person's confirmation, granted by the role's execution and the person's own "ask each time"
+ * setting, and a Skill's text cannot decide for the person to skip that.
  */
-export const SKILL_TOOLS = ["find-capabilities", "read-capability", "change-capability", "suggest-action", ...BUSINESS_HOST_TOOLS] as const;
+export const SKILL_TOOLS = ["find-capabilities", "read-capability", "change-capability", "suggest-action", ...CONVERSATION_HOST_TOOLS] as const;
 
 export const SUBMIT_RESULT_TOOL = "submit-result";
 
@@ -32,11 +41,6 @@ export interface AgentRoleDeclaration {
   role_id: string;
   name: string;
   execution?: AgentRoleExecution;
-  /**
-   * Explicit pure inference role (`none`), or a business role (`business`): no directory, but the unified actions it is
-   * given and the root-free `BUSINESS_HOST_TOOLS`. Omission requires an authorized working directory.
-   */
-  workspace?: "required" | "none" | "business";
   /**
    * Prompt ids this role is composed from, in order.
    *
@@ -50,7 +54,11 @@ export interface AgentRoleDeclaration {
    * the Skill's `applies_to` or default state; one the person turned off stays off. The Plugin's own `agent.skills` are chosen per round instead.
    */
   skills?: SkillRef[];
-  /** Host tool names this role may call. Implementation and effect class stay with the Host. */
+  /**
+   * Host tool names this role may call. Implementation and effect class stay with the Host. A tool that works in a folder is offered
+   * only to a round that was given one; a role naming none of them is not given a folder. A role naming no tool at all is a pure
+   * inference role: it is given nothing to act on.
+   */
   host_tools?: string[];
   /** Object schema for this role's submit-result tool. Its arguments belong to the calling round. */
   result_schema?: Extract<JsonSchema, { type: "object" }>;
@@ -110,12 +118,13 @@ export interface AgentCompactionDeclaration {
   window_ratio?: number;
 }
 
-/**
- * The prompt a writable round's last words are checked with against the round's facts when the round changed nothing
- * (D1②): what they say it did, or will now do, that the facts do not show is held once and continued. Absent: not checked.
- */
-export interface AgentEndingReviewDeclaration {
-  prompt_id: string;
+/** How the plugin's conversations use their task board beyond what every conversation does by itself. */
+export interface AgentConversationBoardDeclaration {
+  /**
+   * One of the plugin's own actions, written with `defineGoalCheckAction`: asked whether a conversation's goal is reached once its tasks
+   * are finished. Absent: the goal is reached when its tasks are, and a round that cannot use the board leaves it waiting.
+   */
+  goal_verifier_action?: string;
 }
 
 /**
@@ -283,7 +292,7 @@ export interface AgentManifest {
   text_sources?: AgentTextSourceDeclaration[];
   roles: AgentRoleDeclaration[];
   compaction?: AgentCompactionDeclaration;
-  ending_review?: AgentEndingReviewDeclaration;
+  conversation_board?: AgentConversationBoardDeclaration;
   skills?: AgentSkillDeclaration[];
   mcp?: boolean;
   /** Absent means a role is not accepted. The caller names a stable choice; the Host pins the version (the person's own roles only). */

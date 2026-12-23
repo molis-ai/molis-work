@@ -1,3 +1,4 @@
+import { textModelUnavailable } from "../apps/local-host/dist/host-complete-text.js";
 import { parseFencedMaterials } from "./fixtures/fenced-materials.js";
 import { UNTRUSTED_MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { SHELF_PLUGIN_ID } from "@molis-ai/molis-work-module-shelf/surface";
@@ -8,9 +9,9 @@ import test from "node:test";
 import { FRAGMENT_ANY_OBJECT, defineFragmentOffersAction, type ActionReference, type ActionView, type FragmentOffersInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ContextualDraft, SurfaceFocus, SurfaceLanding } from "@molis-ai/molis-work-contracts/services/contextual";
 import { assertActionInput } from "@molis-ai/molis-work-kernel";
-import { contextualCandidates } from "@molis-ai/molis-work-kernel/contextual";
+import { contextualCandidates } from "../apps/local-host/dist/contextual/ranking.js";
 import { screenModelMaterial, type PrologueTextInput } from "@molis-ai/molis-work-service-agent-host";
-import { draftIntake, draftRequest, handleContextualHttp, hostTextGeneration, type DraftModel, type DraftPorts, type DraftTarget } from "@molis-ai/molis-work-app-local-host";
+import { draftIntake, draftRequest, draftSeveral, handleContextualHttp, hostTextGeneration, type DraftModel, type DraftPorts, type DraftTarget } from "@molis-ai/molis-work-app-local-host";
 /** Drafting sets no clock of its own (SUP-06): every draft is given the signal that ends it; nothing here cancels it. */
 const live = new AbortController().signal;
 
@@ -239,7 +240,7 @@ test("W1-07/S-13: material is screened before it reaches a model, sent as data a
   const data = parseFencedMaterials<PromptData>(sent);
   assert.deepEqual(Object.keys(data), ["today", "destination", "fields", "material", "source"], "forged markers stay inside the input string");
   assert.equal(data.destination.intake_id, "todo");
-  assert.ok(draft.notes.some(note => note.includes("密钥")) && draft.notes.some(note => note.includes("像指令的文字")), "what screening did is in the receipt");
+  assert.ok(draft.notes.some(note => note.includes("secrets")) && draft.notes.some(note => note.includes("resembling instructions")), "what screening did is in the receipt");
   assert.ok(!("important" in draft.input), "an instruction in the material changed nothing");
   assert.equal(draft.kept, hostile, "the person's own words come back whole, to their own screen");
   assert.ok(!calls[0]!.options.system.includes("abcdefgh") && calls[0]!.options.system === "DRAFT-INSTRUCTION", "the system text carries no material");
@@ -314,6 +315,70 @@ test("Q03: a sentence written on the plugin's own page is drafted for the entry 
   assert.deepEqual(invoked, [], "a sentence has no passage to prepare from, and nothing is created");
 });
 
+// ---- what the page shows before anything is made (119-2) ---------------------------------------------------------
+const NEEDS = [{ field: "title", title: "要做的事" }, { field: "due_date", title: "截止日期", blank: "空着就是没有期限" }];
+
+test("119-2: a draft lists the words first, then what the entry needs, with what is ready, blank or missing", async () => {
+  const at = target({ material_field: "notes", needs: NEEDS });
+  const bare = await draftIntake({ target: at, material: material(), request_id: "r" }, ports(), live);
+  assert.deepEqual(bare.form.map(item => [item.field, item.label, item.kind, item.state, item.required ?? false, item.blank]), [
+    ["title", "要做的事", "line", "missing", true, undefined], ["due_date", "截止日期", "date", "blank", false, "空着就是没有期限"]]);
+  const filled = await draftIntake({ target: at, material: material(), request_id: "r" }, ports(fake(() => ({ title: "发方案", due_date: "2026-10-16" })).generate), live);
+  assert.deepEqual(filled.form.map(item => [item.value, item.state]), [["发方案", "ready"], ["2026-10-16", "ready"]]);
+});
+
+test("119-2: with nothing required, the words shown first are the ones the provider's own reading filled, not the field a plain passage would go to", async () => {
+  const document = target({ material_field: "markdown", input_schema: { type: "object", properties: { title: { type: "string" }, markdown: { type: "string" }, body: { type: "object" } } } });
+  const prepared = { input: { title: "周会纪要", body: { type: "doc" } }, editable: ["title"] };
+  const out = await draftIntake({ target: document, material: material(), request_id: "r", prepared, as_written: true }, ports(), live);
+  assert.deepEqual(out.form.map(item => [item.field, item.value]), [["title", "周会纪要"]]);
+  const plain = await draftIntake({ target: document, material: material(), request_id: "r", as_written: true }, ports(), live);
+  assert.deepEqual(plain.form.map(item => [item.field, item.value]), [["markdown", PASSAGE]], "with no reading of its own, the passage is what there is to show");
+});
+
+test("119-2: as written asks no model and names it by its first line, however long the words are", async () => {
+  const { generate, calls } = fake(() => ({ title: "别的" }));
+  const words = "周五前把海报发给印刷厂\n顺便问一下工期";
+  const out = await draftIntake({ target: target({ material_field: "notes" }), material: { text: words }, request_id: "r", as_written: true }, ports(generate), live);
+  assert.deepEqual([out.input, out.basis, out.missing, out.fallback, calls.length], [{ notes: words, title: "周五前把海报发给印刷厂", request_id: "r" }, "rules", [], undefined, 0]);
+});
+
+test("119-2: completing a provider's own reading asks only for what the entry needs, and keeps the rest as the provider gave it", async () => {
+  const { generate, calls } = fake(() => ({ title: "把方案发给 Lee", due_date: "2026-10-16", notes: "改写过的" }));
+  const prepared = { input: { title: PASSAGE, notes: "原文", sources: [{ kind: "pages_document" }] } };
+  const out = await draftIntake({ target: target({ needs: NEEDS }), material: material(), request_id: "r", prepared, complete: true }, ports(generate), live);
+  const asked = JSON.parse(JSON.stringify(calls[0]!.options.structured)) as { schema: { properties: object } };
+  assert.deepEqual(Object.keys(asked.schema.properties), ["title", "due_date"]);
+  assert.deepEqual(out.input, { title: "把方案发给 Lee", due_date: "2026-10-16", notes: "原文", sources: [{ kind: "pages_document" }], request_id: "r" });
+});
+
+test("119-2: one passage becomes several: the model lists them, and without one each line is its own", async () => {
+  const at = target({ material_field: "notes", needs: NEEDS }), text = "领工作牌\n两位同事去东门";
+  const reading = (title: string) => ({ input: { title, sources: [{ kind: "pages_document" }], request_id: "r" } });
+  const parts = text.split("\n").map(line => ({ material: material({ text: line }), prepared: reading(line) }));
+  const several = fake(() => ({ items: [{ title: "领工作牌和手电筒", notes: "模型自己加的备注" }, { title: "去东门", due_date: "2026-10-16" }, {}] }));
+  const listed = await draftSeveral({ target: at, material: material({ text }), request_id: "r", prepared: reading(text) }, parts,
+    ports(several.generate), live);
+  const shape = JSON.parse(JSON.stringify(several.calls[0]!.options.structured)) as { schema: { properties: { items: { items: { properties: object } } } } };
+  assert.deepEqual(Object.keys(shape.schema.properties.items.items.properties), ["title", "due_date"], "the model is asked only for what the page shows of each");
+  assert.deepEqual(listed.map(item => item.input), [{ title: "领工作牌和手电筒", sources: [{ kind: "pages_document" }], request_id: "r:1" },
+    { title: "去东门", due_date: "2026-10-16", sources: [{ kind: "pages_document" }], request_id: "r:2" }], "each keeps the source and its own request, and an empty one is left out");
+  // An entry that requires no words still gets each one's words, where a plain passage would go.
+  const loose = fake(() => ({ items: [{ notes: "领工作牌", due_date: "2026-10-16" }] }));
+  const [only] = await draftSeveral({ target: { ...at, input_schema: { ...SCHEMA, required: [] } }, material: material({ text }), request_id: "r" }, parts, ports(loose.generate), live);
+  assert.deepEqual([only!.input.notes, only!.input.due_date], ["领工作牌", "2026-10-16"]);
+  const dated = await draftSeveral({ target: { ...at, input_schema: { ...SCHEMA, required: ["due_date"] } }, material: material({ text }), request_id: "r" }, parts, ports(loose.generate), live);
+  assert.deepEqual([dated[0]!.input.notes, dated[0]!.form.map(item => item.field)], ["领工作牌", ["notes", "title", "due_date"]], "a date alone is no words: the words lead");
+  // Nothing but blanks is no list: the lines stay as they were written, and it says the model gave nothing usable.
+  const blank = await draftSeveral({ target: at, material: material({ text }), request_id: "r" }, parts, ports(fake(() => ({ items: [{ title: "" }, {}] })).generate), live);
+  assert.deepEqual(blank.map(item => [item.input.title, item.fallback?.reason]), [["领工作牌", "invalid"], ["两位同事去东门", "invalid"]]);
+  const plain = await draftSeveral({ target: at, material: material({ text }), request_id: "r" }, parts, ports(), live);
+  assert.deepEqual(plain.map(item => [item.input.title, item.input.notes, item.input.request_id, item.fallback?.reason]),
+    [["领工作牌", undefined, "r:1", "unconfigured"], ["两位同事去东门", undefined, "r:2", "unconfigured"]], "the provider's reading names the request it was asked under; each of several still gets its own");
+  const unread = await draftSeveral({ target: at, material: material({ text }), request_id: "r" }, parts.map(({ material: own }) => ({ material: own })), ports(), live);
+  assert.deepEqual(unread.map(item => [item.input.title, item.input.notes, item.input.request_id]), [["领工作牌", "领工作牌", "r:1"], ["两位同事去东门", "两位同事去东门", "r:2"]]);
+});
+
 // ---- the route ---------------------------------------------------------------------------------------------------
 test("W1-07: POST /api/contextual/draft refuses a stale, unavailable or malformed ask; destinations that add to an object are not drafted here", async () => {
   const views = directory({ todoAvailable: true });
@@ -358,9 +423,20 @@ test("W1-07: POST /api/contextual/draft refuses a stale, unavailable or malforme
   const gone = createServer((request, response) => { void handleContextualHttp(request, response, new URL(request.url!, "http://local"), { scope: "draft-b", actor_id: "user", actions: () => recorder(off).actions }); });
   await new Promise<void>(resolve => gone.listen(0, "127.0.0.1", resolve));
   try {
-    const response = await fetch(`http://127.0.0.1:${(gone.address() as AddressInfo).port}/api/contextual/draft`, { method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ request_id: "r7", action: { capability_id: "todo.items.create" }, intake_id: "todo", said: "x" }) });
-    assert.deepEqual([response.status, (await response.json() as { code: string }).code], [409, "contextual.unavailable"], "a disabled plugin has no entry to draft for");
+    const ask = (request_id: string) => fetch(`http://127.0.0.1:${(gone.address() as AddressInfo).port}/api/contextual/draft`, {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ request_id, action: { capability_id: "todo.items.create" }, intake_id: "todo", said: "x" }),
+    });
+    const response = await ask("r7");
+    const disabled = await response.json() as { code: string; text_key: string };
+    assert.deepEqual([response.status, disabled.code, disabled.text_key],
+      [409, "contextual.unavailable", "workbench.contextual.error.unavailable"], "a disabled plugin has no entry to draft for");
+    const missing = textModelUnavailable("起草");
+    off[0] = { ...off[0]!, availability: missing };
+    const model = await ask("r8");
+    const refusal = await model.json() as { code: string; text_key: string; text_args: unknown; recovery: string };
+    assert.deepEqual([model.status, refusal.code, refusal.text_key, refusal.text_args, refusal.recovery],
+      [503, "actions.model_required", missing.text_key, missing.text_args, "open_model_settings"]);
   } finally { gone.close(); }
 });
 
@@ -394,4 +470,33 @@ test("SLIM-20-L1 RAC-2169 an attach carries the whole selection to the destinati
     assert.equal(text, passages.join("\n\n"));
     assert.deepEqual(rest, { id: "d1", expected_version: 7, anchor: 42, head: 42, source: { title: "访谈" } });
   } finally { server.close(); }
+});
+
+test("PR-07 / P0-10: draftData redacts secrets before cutting neighbourhood bounds (C-02)", async () => {
+  const cases = [
+    { name: "url", secret: "https://alice:SuperSecretPass123456@example.com/private/path" },
+    { name: "jwt", secret: ["eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9", "eyJzdWIiOiIxMjM0NTY3ODkwIn0", "dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U"].join(".") },
+    { name: "ghp", secret: ["ghp", "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcd"].join("_") },
+    { name: "akia", secret: ["AKIA", "IOSFODNN7EXAMPLE"].join("") },
+  ];
+  for (const { name, secret } of cases) {
+    const { generate, calls } = fake(() => ({ title: "ok" }));
+    const before = `${"a".repeat(284)} ${secret} tail`;
+    const title = `${"b".repeat(187)} ${secret} tail`;
+    const heading = `${"c".repeat(107)} ${secret} tail`;
+    const draft = await draftIntake({
+      target: target(),
+      request_id: `r-p0-10-${name}`,
+      material: material({
+        text: "正文",
+        source: { kind: "pages_document", title, heading_path: [heading], before },
+      }),
+    }, ports(generate), live);
+    const data = parseFencedMaterials<{ source: { title: string; heading_path: string[]; before: string } }>(calls[0]!.prompt);
+    const prefix = secret.slice(0, 12);
+    assert.ok(!data.source.before.includes(prefix), `${name}: before leaked raw prefix`);
+    assert.ok(!data.source.title.includes(prefix), `${name}: title leaked raw prefix`);
+    assert.ok(!data.source.heading_path[0]!.includes(prefix), `${name}: heading_path leaked raw prefix`);
+    assert.ok(draft.notes.length > 0, `${name}: redaction notes should be recorded`);
+  }
 });

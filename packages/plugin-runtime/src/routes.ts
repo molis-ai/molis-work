@@ -7,9 +7,9 @@ import type {
   PluginRouteResponse,
   PluginExecutionControl,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { actionErrorResponse, createExecutionLifetime, dispatchChunkedJsonRoute, isCodedFailure } from "@molis-ai/molis-work-plugin-sdk";
+import { actionErrorResponse, answeredFailure, createExecutionLifetime, dispatchChunkedJsonRoute, isCodedFailure } from "@molis-ai/molis-work-plugin-sdk";
 
-import type { PluginHostLifecycle } from "./lifecycle.js";
+import { isOwnedRefusal, type PluginHostLifecycle } from "./lifecycle.js";
 
 /** Every Plugin route lives under this prefix. A Plugin never owns a bare path. */
 export const PLUGIN_ROUTE_PREFIX = "/api/plugins";
@@ -44,6 +44,29 @@ export function streamsLines(route: Pick<PluginRouteDeclaration, "method" | "str
   return route.method === "POST" && route.stream === "ndjson";
 }
 
+const refusalAnswers = new WeakMap<PluginRouteResponse, unknown>();
+
+/**
+ * A route answer that stands for a refusal that is not the plugin's own words: the router's own, or one the Host knows the owner of that
+ * the handler let through unchanged (`isOwnedRefusal`). The Host's exit reads it as its owner raised it (`routeRefusal`); any other answer
+ * is the plugin's, read only in the words it may name.
+ */
+export function refusalAnswer(error: unknown): PluginRouteResponse {
+  const answer = actionErrorResponse(error);
+  refusalAnswers.set(answer, error);
+  return answer;
+}
+
+/** The answer a coded failure gives: as its owner raised it when the Host knows that owner (`refusalAnswer`), else as the plugin's own. */
+export function codedRouteAnswer(error: unknown): PluginRouteResponse {
+  return isOwnedRefusal(error) ? refusalAnswer(error) : actionErrorResponse(error);
+}
+
+/** The refusal a route answer stands for, when it is not the plugin's own (`refusalAnswer`). */
+export function routeRefusal(answer: PluginRouteResponse): unknown {
+  return refusalAnswers.get(answer);
+}
+
 function compile(manifest: PluginManifest): CompiledRoute[] {
   return (manifest.routes ?? []).map((route) => ({
     plugin_id: manifest.plugin_uuid,
@@ -56,12 +79,24 @@ function compile(manifest: PluginManifest): CompiledRoute[] {
   }));
 }
 
-function splitPath(pathname: string): string[] | null {
+/**
+ * The decoded segments after the prefix. A segment with bad percent-encoding is kept as written and the path marked `malformed`, so the
+ * matcher can still tell whether it is one of the declared shapes (`matchRoute`).
+ */
+function splitPath(pathname: string): { parts: string[]; malformed: boolean } | null {
   if (!pathname.startsWith(`${PLUGIN_ROUTE_PREFIX}/`)) return null;
-  return pathname.slice(PLUGIN_ROUTE_PREFIX.length + 1)
+  let malformed = false;
+  const parts = pathname.slice(PLUGIN_ROUTE_PREFIX.length + 1)
     .split("/")
     .filter((segment) => segment !== "")
-    .map((segment) => decodeURIComponent(segment));
+    .map((segment) => {
+      try { return decodeURIComponent(segment); } catch (error) {
+        if (!(error instanceof URIError)) throw error;
+        malformed = true;
+        return segment;
+      }
+    });
+  return { parts, malformed };
 }
 
 /** Matching for a page capability and actual dispatch uses the same compiled Manifest routes. */
@@ -71,9 +106,9 @@ export function pluginRouteMatcher(manifest: PluginManifest): (method: string, p
 }
 
 function matchRoute(routes: readonly CompiledRoute[], method: string, pathname: string): PluginRouteMatch | null {
-  const parts = splitPath(pathname);
-  if (parts === null || parts.length === 0) return null;
-  const [pluginId, ...rest] = parts;
+  const split = splitPath(pathname);
+  if (split === null || split.parts.length === 0) return null;
+  const [pluginId, ...rest] = split.parts;
   for (const route of routes) {
     if (route.plugin_id !== pluginId || route.method !== method) continue;
     if (route.segments.length !== rest.length) continue;
@@ -92,6 +127,9 @@ function matchRoute(routes: readonly CompiledRoute[], method: string, pathname: 
       }
     }
     if (!matched) continue;
+    // One of the declared shapes with bad percent-encoding is the caller's invalid path (400), before any handler runs; any other
+    // shape is no route of this plugin (null).
+    if (split.malformed) throw new ActionError("actions.input_invalid", "Malformed percent encoding in plugin route", { text_key: "common.error.invalid" });
     return {
       plugin_id: route.plugin_id,
       route_id: route.route_id,
@@ -108,7 +146,7 @@ function matchRoute(routes: readonly CompiledRoute[], method: string, pathname: 
 /** Progress from an instance that is no longer active is refused there and then, not left to the watch that ends the stream. */
 function liveEmit(instance: { active(): boolean }, emit: NonNullable<PluginRouteRequest["emit"]>): NonNullable<PluginRouteRequest["emit"]> {
   return (event) => {
-    if (!instance.active()) throw new ActionError("actions.cancelled", "插件已停止，这次调用已结束");
+    if (!instance.active()) throw new ActionError("actions.cancelled", "Plugin stopped while streaming", { text_key: "common.error.cancelled" });
     emit(event);
   };
 }
@@ -154,25 +192,29 @@ export class PluginRouteRouter {
 
   /** Returns null when no Plugin declares this path, so the Host can fall through. */
   async dispatch(input: PluginRouteDispatchInput): Promise<PluginRouteResponse | null> {
-    const match = this.match(input.method, input.pathname);
+    let match: PluginRouteMatch | null;
+    try { match = this.match(input.method, input.pathname); } catch (error) {
+      if (isCodedFailure(error)) return refusalAnswer(error);
+      throw error;
+    }
     if (!match) return null;
     const assertCallerReady = (): PluginRouteResponse | null => {
       try {
         const signal = input.execution?.signal;
         if (signal?.aborted) {
-          throw isCodedFailure(signal.reason) ? signal.reason : new ActionError("actions.cancelled", "请求已取消");
+          throw isCodedFailure(signal.reason) ? signal.reason : new ActionError("actions.cancelled", "Plugin route request cancelled", { text_key: "common.error.cancelled" });
         }
         input.execution?.assert_authority_current?.();
       } catch (error) {
-        if (isCodedFailure(error)) return actionErrorResponse(error);
+        if (isCodedFailure(error)) return refusalAnswer(error);
         throw error;
       }
       // The router's own refusals are the platform's: the same facts the action layer already names, with the same sentences.
       if (match.permission !== null && !(input.holds?.(match.permission) ?? false)) {
-        return actionErrorResponse(new ActionError("actions.forbidden", "此能力的本地用户授权已失效，请检查插件权限和运行状态"));
+        return refusalAnswer(new ActionError("actions.forbidden", "Caller no longer holds the plugin route permission", { text_key: "workbench.plugin-runtime.error.permission-required" }));
       }
       if (this.#lifecycle.generation(match.plugin_id) === undefined) {
-        return actionErrorResponse(new ActionError("actions.plugin_disabled", "此项目未启用该插件"));
+        return refusalAnswer(new ActionError("actions.plugin_disabled", "Plugin is disabled in this project", { text_key: "common.error.plugin-disabled" }));
       }
       return null;
     };
@@ -185,16 +227,16 @@ export class PluginRouteRouter {
     const refusedAfterStart = assertCallerReady();
     if (refusedAfterStart) return refusedAfterStart;
     if (this.#lifecycle.generation(match.plugin_id) !== generationBefore) {
-      return actionErrorResponse(new ActionError("actions.plugin_unavailable", "插件在启动期间已变更，请重试"));
+      return refusalAnswer(new ActionError("actions.plugin_unavailable", "Plugin generation changed during startup", { text_key: "workbench.plugin-runtime.error.installation-changed" }));
     }
     if (!instance || !instance.active()) {
-      return actionErrorResponse(new ActionError("actions.plugin_unavailable", "插件未运行或已停用"));
+      return refusalAnswer(new ActionError("actions.plugin_unavailable", "Plugin is stopped or disabled", { text_key: "common.error.plugin-unavailable" }));
     }
     const binding = (instance.contribution.routes ?? [])
       .find((candidate) => candidate.route_id === match.route_id);
     if (!binding) {
       // Redemption refuses this shape at start; should it happen anyway the caller did nothing wrong, and the call fails closed.
-      return actionErrorResponse(new ActionError("actions.execution_failed", "能力执行失败", { text_key: "common.error.internal" }));
+      return refusalAnswer(new ActionError("actions.execution_failed", "No handler for the declared plugin route", { text_key: "common.error.internal" }));
     }
 
     const lifetime = match.stream ? createExecutionLifetime({ signal: input.execution?.signal }) : undefined;
@@ -212,9 +254,14 @@ export class PluginRouteRouter {
     try {
       lifetime?.assertActive();
       const result = binding.chunked_json ? dispatchChunkedJsonRoute(binding, request) : binding.handle(request);
-      return await (lifetime ? lifetime.wait(Promise.resolve(result)) : result);
+      const answer = await (lifetime ? lifetime.wait(Promise.resolve(result)) : result);
+      // An answer the handler made from a refusal whose owner the Host knows (`bindPluginActionRoute` answers its action's failure, the
+      // Host's own included) reads as that owner's, as when the handler throws it.
+      const failure = answeredFailure(answer);
+      if (isOwnedRefusal(failure) && !refusalAnswers.has(answer)) refusalAnswers.set(answer, failure);
+      return answer;
     } catch (error) {
-      if (isCodedFailure(error)) return actionErrorResponse(error);
+      if (isCodedFailure(error)) return codedRouteAnswer(error);
       throw error;
     } finally {
       unwatch?.();

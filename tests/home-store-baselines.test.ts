@@ -6,7 +6,7 @@ import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import { applySqliteBaseline, describeSqliteSchema, homeSqlitePath, readDatabaseSpace, ensureStorageSpace, releaseHeldHomeSqlite, withHomeDatabase } from "@molis-ai/molis-work-storage";
 import { openCharacters } from "./fixtures/characters-store.js";
-import { pluginManifestDigest } from "@molis-ai/molis-work-plugin-runtime";
+import { PREINSTALLED_LIST } from "@molis-ai/molis-work-app-local-host";
 import { cogniaManifest } from "@molis-ai/molis-work-plugin-cognia";
 import { HOME_DATABASE_TABLES, HomeConsentLedger, MolisWorkLocalHost, MolisWorkProjectCatalog, homeStores, openHomePluginStore, readHomePluginInstallations } from "@molis-ai/molis-work-app-local-host";
 
@@ -110,8 +110,10 @@ test("RAR-02 held RO home.db plugin reads reuse their handle, see live writes, a
   // Write an installation through another handle; the held RO read sees it immediately.
   const { db: writer } = openHomePluginStore(home);
   try {
+    const entry = PREINSTALLED_LIST.find(row => row.plugin_uuid === cogniaManifest.plugin_uuid)!;
     writer.prepare("INSERT INTO plugin_runtime_installs (install_id, record_json) VALUES (?, ?)").run(cogniaManifest.plugin_uuid, JSON.stringify({
-      install_id: cogniaManifest.plugin_uuid, plugin_id: cogniaManifest.plugin_uuid, manifest_digest: pluginManifestDigest(cogniaManifest), execution: "host", state: "installed", grants: [],
+      install_id: cogniaManifest.plugin_uuid, plugin_id: cogniaManifest.plugin_uuid, manifest_digest: entry.manifest_digest,
+      package_digest: entry.package_digest, package_source: "release", execution: "sandbox", state: "installed", grants: [],
     }));
   } finally { writer.close(); }
   assert.deepEqual(observed(), [cogniaManifest.plugin_uuid]);
@@ -119,7 +121,7 @@ test("RAR-02 held RO home.db plugin reads reuse their handle, see live writes, a
   const file = homeSqlitePath(home, "home");
   const directory = join(home, "home");
   releaseHeldHomeSqlite(home);
-  const checkTamper = (mutate: () => void, expected: RegExp | { code: string; message: RegExp }) => {
+  const checkTamper = (mutate: () => void, expected: { code: string; text_key: string }) => {
     const backup = readFileSync(file), spaceBackup = readFileSync(join(home, "storage-space.json"));
     try {
       mutate();
@@ -137,8 +139,8 @@ test("RAR-02 held RO home.db plugin reads reuse their handle, see live writes, a
     const other = ensureStorageSpace(join(root, "other-owner"));
     const db = new DatabaseSync(file);
     try { db.prepare("UPDATE molis_storage_space SET space_id=?, descriptor=?").run(other.spaceId, JSON.stringify(other)); } finally { db.close(); }
-  }, { code: "actions.forbidden", message: /不属于当前空间/u });
-  checkTamper(() => { rmSync(join(home, "storage-space.json")); }, { code: "actions.forbidden", message: /不属于当前空间/u });
+  }, { code: "actions.forbidden", text_key: "common.error.forbidden" });
+  checkTamper(() => { rmSync(join(home, "storage-space.json")); }, { code: "actions.forbidden", text_key: "common.error.forbidden" });
 });
 
 test("SLIM-05 Characters tables live in unified home/home.db and refuse foreign space bindings intact (C-11)", t => {

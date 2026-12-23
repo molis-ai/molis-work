@@ -1,7 +1,7 @@
 /**
  * The page's one tooltip (specs/visual-ui-experience §type-optics and §adaptive-focus, VUX-05, VUX-29): one element drawn
  * in the page, placed by its control, so no scrolling column clips it.
- * - It names an icon-only control: the dock, the side toggle, the account and project controls, and any `[data-craft-tip]`.
+ * - It names an icon-only control: the circles and tools of the bottom bar, the input's two keys, the top strip's, and any `[data-craft-tip]`.
  *   A control whose name is already written beside its icon gets none.
  * - It shows text cut short: a control or row holding a name, path or summary cut by an ellipsis or a line clamp shows the
  *   whole text, so a long name is read in full without opening it.
@@ -10,7 +10,7 @@
  * - It goes on leaving, a press, a scroll that moves what it is about (not another box following its output), Escape or the
  *   window losing focus. A native `title` is held back while it shows.
  */
-const TIP_TARGETS = ":is(.workbench-bar, .workbench-header) :is(.top-corner-cell, .bar-account-key, .work-count, [data-side-toggle], [data-layout-open], .navigator-project-selector, .plugin-picker-trigger), [data-craft-tip]";
+const TIP_TARGETS = ":is(.mw-bar-circle, .mw-bar-tool, .mw-capsule__state, .work-expand, .tab-add-button, .workbench-header .mw-btn--icon-only), [data-craft-tip]";
 /** What may hold a cut name: something one presses or moves to, or a row of a list. */
 const HOLDERS = "a[href], button, summary, [role=button], [role=tab], [role=option], [role=menuitem], [role=treeitem], [role=row], [tabindex]:not([tabindex=\"-1\"]), li";
 const HOLD_MS = 500;
@@ -23,6 +23,7 @@ const hoverable = matchMedia("(hover: hover) and (pointer: fine)");
 
 const isCut = (el: Element) => {
   if (!(el instanceof HTMLElement) || !el.textContent?.trim()) return false;
+  if (el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1) return false;
   const style = getComputedStyle(el);
   return (style.webkitLineClamp !== "none" && style.webkitLineClamp !== "" && el.scrollHeight > el.clientHeight + 1)
     || (style.textOverflow === "ellipsis" && el.scrollWidth > el.clientWidth + 1);
@@ -36,14 +37,15 @@ function cutText(node: Element, at?: Element | null): string {
   return el?.textContent?.trim() ?? "";
 }
 function labelFor(node: HTMLElement): string {
-  if (node.matches(".navigator-project-selector")) return node.querySelector("strong")?.textContent?.trim() || node.getAttribute("aria-label") || "";
   return node.dataset.craftTip || node.dataset.craftTitle || node.getAttribute("title") || node.getAttribute("aria-label") || "";
 }
 /** What the tip says for `node`, and whether it is a cut text (which may wrap): a cut name comes first, even on a named control. */
 function textFor(node: HTMLElement, at?: Element | null): [string, boolean] {
+  // An explicit description can tell what happens next even when the button has a visible name.
+  if (node.dataset.craftTip) return [node.dataset.craftTip, true];
   const cut = cutText(node, at);
   if (cut || !node.matches(TIP_TARGETS)) return [cut, true];
-  const name = node.querySelector(":scope > span:not(.personal-account-avatar):not(.project-monogram):not([data-n]):not(.top-corner-count), .personal-account-copy");
+  const name = node.querySelector(":scope > span:not([data-n], .mw-sr-only)");
   return name && name.getBoundingClientRect().width > 2 ? ["", false] : [labelFor(node), false];
 }
 function place(node: HTMLElement) {
@@ -102,12 +104,24 @@ function targetOf(event: Event): HTMLElement | null {
   return null;
 }
 
+let hoverFrame = 0;
+let pendingHoverTarget: Element | null = null;
 document.addEventListener("pointerover", (event) => {
   if (!hoverable.matches || event.pointerType === "touch") return;
-  const node = targetOf(event);
-  if (node) queue(node, 420, event.target as Element);
+  pendingHoverTarget = event.target instanceof Element ? event.target : null;
+  if (hoverFrame) return;
+  hoverFrame = requestAnimationFrame(() => {
+    hoverFrame = 0;
+    const target = pendingHoverTarget;
+    pendingHoverTarget = null;
+    if (!target || !target.isConnected) return;
+    const node = targetOf({ type: "pointerover", target } as unknown as Event);
+    // A name shows after a short rest of the pointer, as the prototype's (250 ms); moving on from one shown shows the next at once.
+    if (node) queue(node, 250, target);
+  });
 });
 document.addEventListener("pointerout", (event) => {
+  if (pendingHoverTarget && event.target === pendingHoverTarget) pendingHoverTarget = null;
   const about = owner ?? waiting;
   if (!about || event.pointerType === "touch") return;
   if (event.target instanceof Node && about.contains(event.target) && !(event.relatedTarget instanceof Node && about.contains(event.relatedTarget))) hide();

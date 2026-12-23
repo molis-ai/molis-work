@@ -1,33 +1,32 @@
 import { randomUUID } from "node:crypto";
-import type { FeedChange } from "./refresh.js";
+import type { FeedChange } from "./application-support.js";
 import type { ContextEdge, ContextEdgeQuery, ObjectRef } from "@molis-ai/molis-work-contracts/modules/context-ledger";
 import { attentionErrors, type AttentionEntryRecord, type AttentionSubjectType } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
   ATTENTION_ENTRIES_TABLE,
-  type PluginArtifactClient, type PluginArtifactWriter, type PluginAttentionClient, type PluginAttentionEntryInput,
+  type PluginAttentionClient, type PluginAttentionEntryInput,
   type PluginContextLedgerClient, type PluginContextLedgerWriter, type PluginDatabase, type PluginDatabaseTransaction,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { assertAttentionEntryInput, attentionEntries } from "@molis-ai/molis-work-plugin-sdk";
-import type { FeedAssemblyPorts } from "./application-assembly.js";
-import { FEED_PLUGIN_ID } from "./identity.js";
+import type { FeedAssemblyPorts } from "./application.js";
+import { FEED_PLUGIN_ID } from "./constants.js";
 import { feedManifest } from "./manifest.js";
 import type { FeedItemRecord, FeedOutRuleRecord } from "./projection.js";
 import { fromPluginReader, fromPluginTransaction, type FeedAttentionPort, type FeedLedgerPort, type FeedSql } from "./store/index.js";
 
-/** One item and its matched capture rules queued during a WAL commit for post-commit artifact registration (`113-4`). */
+/** One item and its matched capture rules queued during a WAL commit to be kept as a fixed version after it. */
 export interface PendingFeedCapture {
   readonly item: FeedItemRecord;
   readonly matched: readonly FeedOutRuleRecord[];
 }
 
-/** What the platform gives a Feed installation for one partition: its own WAL library, merged Attention, Context Ledger and 成果库. */
+/** What the platform gives a Feed installation for one partition: its own WAL library, merged Attention and Context Ledger. */
 export interface FeedRuntimeServices {
   readonly projectId: string;
   readonly database: PluginDatabase;
   readonly attention: PluginAttentionClient;
   readonly contextLedger: PluginContextLedgerClient;
-  readonly artifacts: PluginArtifactClient;
 }
 
 /** The ports `assembleFeedApplication` takes, over the platform's services, and the one way to write through them. */
@@ -35,15 +34,13 @@ export interface FeedRuntimePorts extends Pick<FeedAssemblyPorts, "sql" | "atten
   /**
    * Runs `body` with every port bound to the plugin's current write transaction, so rows, Attention entries (`molis_attention_entries`),
    * ledger edges (`context_edges`), overview rows (`overview_rows`), and journal events commit together in Feed's own WAL DB.
-   * Artifact capture rules matched during `body` are returned in `pendingCaptures` to be pinned after commit (`113-4`).
+   * Capture rules matched during `body` are returned in `pendingCaptures`, to be kept as fixed versions after commit (`113-4`, batch 111).
    */
   within<T>(transaction: PluginDatabaseTransaction, actorId: string, body: () => T, changed?: FeedChange, captures?: PendingFeedCapture[]): T;
   /**
    * Rebuild Feed's `overview_rows` at the end of a transaction that changed its projection. Set after the application is assembled.
    */
   summarizeWith(summarize: (transaction: PluginDatabaseTransaction) => void): void;
-  /** Adapts the public `PluginArtifactClient` (`head` + `readOwn` + `publish`) for post-commit artifact capture (`113-4`). */
-  artifactWriter(): PluginArtifactWriter;
 }
 
 interface Bound {
@@ -72,7 +69,7 @@ function edgeMatchesQuery(edge: ContextEdge, query?: ContextEdgeQuery): boolean 
   return true;
 }
 
-const notBound = (): never => { throw new ActionError("actions.execution_failed", "Feed wrote outside a write transaction"); };
+const notBound = (): never => { throw new ActionError("actions.execution_failed", "Feed wrote outside a write transaction", { text_key: "common.error.internal" }); };
 
 function mapOwnedAttentionRow(projectId: string, row: Record<string, unknown>): AttentionEntryRecord {
   return {
@@ -93,7 +90,7 @@ function mapOwnedAttentionRow(projectId: string, row: Record<string, unknown>): 
 }
 
 /**
- * Feed's ports over `services.database` (own WAL partition library), `services.attention`, `services.contextLedger` and `services.artifacts`.
+ * Feed's ports over `services.database` (own WAL partition library), `services.attention` and `services.contextLedger`.
  */
 export function createFeedRuntimePorts(services: FeedRuntimeServices): FeedRuntimePorts {
   const reader = fromPluginReader(services.database);
@@ -103,7 +100,7 @@ export function createFeedRuntimePorts(services: FeedRuntimeServices): FeedRunti
   const current = (): FeedSql => bound?.sql ?? reader;
   const writing = (): Bound => bound ?? notBound();
   const inProject = (projectId: string): void => {
-    if (projectId !== services.projectId) throw new ActionError("actions.forbidden", "调用不属于这个项目");
+    if (projectId !== services.projectId) throw new ActionError("actions.forbidden", "Feed call belongs to another project", { text_key: "common.error.forbidden" });
   };
   const subject = (type: AttentionSubjectType, id: string) => ({ owner_plugin_uuid: FEED_PLUGIN_ID, subject_type: type, subject_id: id });
   const toRecord = (entry: Omit<AttentionEntryRecord, "project_id" | "owner_plugin_uuid">): AttentionEntryRecord => ({
@@ -128,7 +125,7 @@ export function createFeedRuntimePorts(services: FeedRuntimeServices): FeedRunti
   const getOwnEntry = (entryId: string): AttentionEntryRecord => {
     if (bound) {
       const row = bound.transaction.get(`SELECT * FROM ${ATTENTION_ENTRIES_TABLE} WHERE entry_id = ?`, [entryId]) as Record<string, unknown> | null | undefined;
-      if (!row) throw attentionErrors.entry_not_found("找不到这个 Inbox Entry");
+      if (!row) throw attentionErrors.entry_not_found("Inbox entry not found", { key: "feed.error.entry-not-found" });
       return mapOwnedAttentionRow(services.projectId, row);
     }
     return services.attention.get({ owner_plugin_uuid: FEED_PLUGIN_ID, entry_id: entryId });
@@ -165,6 +162,7 @@ export function createFeedRuntimePorts(services: FeedRuntimeServices): FeedRunti
       list: projectId => (inProject(projectId), ownEntries()),
       get: (projectId, entryId) => (inProject(projectId), getOwnEntry(entryId)),
       findForSubject: (projectId, type, id) => (inProject(projectId), findOwnSubject(type, id)),
+      seenForSubject: (projectId, type, id) => (inProject(projectId), services.attention.findForSubject(subject(type, id))),
     },
     commands: {
       create: input => {
@@ -234,12 +232,12 @@ export function createFeedRuntimePorts(services: FeedRuntimeServices): FeedRunti
     appendEvent: (projectId, objectType, objectId, type, reason, payload, at) => {
       inProject(projectId);
       const { transaction, actorId } = writing();
-      if (!transaction.journal) throw new ActionError("actions.unredeemed", "Feed 事务缺少项目日志端口");
+      if (!transaction.journal) throw new ActionError("actions.unredeemed", "Feed transaction lacks a project journal", { text_key: "common.error.unavailable" });
       transaction.journal.appendEvent({ eventId: `event-${randomUUID()}`, actorId, type, objectType, objectId, reason, payload, at });
     },
     subscribeInboxCreated: listener => { inboxCreated = listener; },
     within: (transaction, actorId, body, collect, captures = []) => {
-      if (bound) throw new ActionError("actions.execution_failed", "Feed's ports are already bound to a transaction");
+      if (bound) throw new ActionError("actions.execution_failed", "Feed's ports are already bound to a transaction", { text_key: "common.error.internal" });
       let overviewChanged = false;
       bound = { transaction, sql: fromPluginTransaction(transaction), actorId, captures, ledgerOverlay: new Map(), changed(kind, id, topics) {
         overviewChanged ||= topics.includes("overview");
@@ -252,15 +250,5 @@ export function createFeedRuntimePorts(services: FeedRuntimeServices): FeedRunti
       } finally { bound = null; }
     },
     summarizeWith: value => { summarize = value; },
-    artifactWriter: () => ({
-      head(artifactId) {
-        const head = services.artifacts.head(artifactId);
-        if (!head) return null;
-        const own = services.artifacts.readOwn({ artifact_id: artifactId, version: head.version });
-        const origin_revision = own?.origin.kind === "pinned" ? own.origin.revision : null;
-        return { ...head, origin_revision };
-      },
-      publish: input => services.artifacts.publish(input),
-    }),
   };
 }

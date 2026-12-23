@@ -1,24 +1,26 @@
-import { realpathSync } from "node:fs";
-import path from "node:path";
-import { resolveConfiguredHome } from "./product-home.js";
+import { definePlatformPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { PrologueInferenceError, type PrologueInferenceClient } from "@molis-ai/molis-work-service-agent-host";
-
-function homeKey(home: string): string {
-  const resolved = path.resolve(home);
-  try { return realpathSync(resolved); } catch { return resolved; }
-}
+import { homeBinding } from "@molis-ai/molis-work-host-base";
+import { resolveConfiguredHome } from "./product-home.js";
 
 /** References the existing Home owner. This registry never constructs a Runtime. */
-const bindings = new Map<string, PrologueInferenceClient>();
+const bindings = homeBinding<PrologueInferenceClient>("prologue-inference");
+
 export function bindPrologueInference(home: string, inference: PrologueInferenceClient): () => void {
-  const key = homeKey(home);
-  if (bindings.has(key) && bindings.get(key) !== inference) throw new PrologueInferenceError("agent.inference.home_in_use", "这个 Home 已有运行中的推理服务");
-  bindings.set(key, inference);
-  return () => { if (bindings.get(key) === inference) bindings.delete(key); };
+  const bound = bindings.get(home);
+  if (bound && bound !== inference) throw new PrologueInferenceError("agent.inference.home_in_use", "Inference service already bound to this Home");
+  return bindings.bind(home, inference);
 }
+
 export async function resolvePrologueInference(homeDirectory = resolveConfiguredHome()): Promise<PrologueInferenceClient> {
-  const client = bindings.get(homeKey(homeDirectory));
-  if (!client) throw new PrologueInferenceError("agent.inference.unbound", "这个 Home 的推理服务尚未装配");
+  const client = bindings.get(homeDirectory);
+  if (!client) throw new PrologueInferenceError("agent.inference.unbound", "Inference service not bound to this Home");
   return client;
 }
 
+const asideLabel = { literal: "conversation.aside" };
+export const CONVERSATION_ASIDE = definePlatformPrompt({
+  owner_id: "system:agent-host", prompt_id: "conversation.aside", kind: "instruction", class: "internal",
+  reply_language: "follow", title: asideLabel, purpose: asideLabel,
+  body: "The person asks a question beside a conversation that may still be running. Answer it briefly from the conversation, its tasks and the earlier questions below. Say so when they do not hold the answer. You can change nothing and pass nothing on. If the person wants something done, tell them to say it in the conversation.",
+});

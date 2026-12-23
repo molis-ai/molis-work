@@ -36,12 +36,13 @@
   ],
   "scripts": {
     "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\"",
-    "build": "tsc -p tsconfig.json && tsc -p tsconfig.editor.json && tsc -p tsconfig.browser.json && esbuild src/editor-browser.ts --bundle --format=iife --platform=browser --global-name=MolisWorkPagesEditor --define:os=undefined --minify-whitespace --outfile=dist/pages-editor.js && esbuild src/browser/factory.ts --bundle --format=iife --platform=browser --minify --charset=utf8 '--banner:js=(host) => {' --footer:js=} --outfile=dist/pages-client.js && node ../../../packages/plugin-sdk/tooling/build-native-markdown.mjs methods prompts",
+    "build": "tsc -p tsconfig.json && tsc -p tsconfig.editor.json && tsc -p tsconfig.browser.json && esbuild src/browser/factory.ts --bundle --format=iife --global-name=pages --platform=browser --target=es2022 --define:os=undefined --minify --charset=utf8 --legal-comments=none '--footer:js=export default pages.default;' --outfile=dist/client.mjs && node ../../../scripts/client-literals.mjs --module dist/client.mjs && node ../../../packages/plugin-sdk/tooling/build-native-markdown.mjs methods prompts",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc -p tsconfig.editor.json && tsc -p tsconfig.browser.json"
   },
   "dependencies": {
     "@molis-ai/molis-work-contracts": "workspace:*",
     "@molis-ai/molis-work-plugin-sdk": "workspace:*",
+    "fflate": "0.8.3",
     "highlight.js": "^11.11.2",
     "htmlparser2": "12.0.0",
     "lowlight": "^3.3.0",
@@ -64,13 +65,15 @@
     "maturity": "production",
     "capabilities": [
       "pages.ui-contribution.v1",
-      "pages.http-routes.v1"
+      "pages.http-routes.v1",
+      "pages.docx-export.v1"
     ],
     "registration": "./registration",
     "extraWorkspaceDependencies": [
       "@molis-ai/molis-work-plugin-sdk"
     ],
     "extraDependencies": {
+      "fflate": "0.8.3",
       "htmlparser2": "12.0.0",
       "marked": "18.0.11",
       "highlight.js": "^11.11.2",

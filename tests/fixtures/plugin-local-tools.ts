@@ -1,4 +1,4 @@
-import { registerHostCode } from "@molis-ai/molis-work-app-local-host";
+
 import assert from "node:assert/strict";
 import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
@@ -12,6 +12,7 @@ import type { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { grantPartitionFixture, person } from "./home-runtime.js";
 import { testPluginUuid } from "./plugin-uuids.js";
+import { preinstalled } from "./preinstalled-fixture.js";
 
 export const LOCAL_TOOLS: PluginLocalToolsDeclaration = {
   tools: [{ tool_id: "alpha", binaries: ["alpha-cli", "alpha"] }, { tool_id: "beta", binaries: ["beta-cli"] }],
@@ -45,7 +46,7 @@ export function localToolsProbe(name = "toolsprobe", declaration: PluginLocalToo
       ] };
     } };
   return { id, definition, permissions, contexts, find, check, refresh, client, /** Started as a plugin of the Host's build: the service is the same for an installed code package (S-79), and this fixture runs in the Host's process. */
-    entry: () => ({ definition: registerHostCode(definition) }),
+    entry: () => ({ definition: preinstalled(definition) }),
     caller: (projectId: string | null = null) => person(permissions, projectId) };
 }
 

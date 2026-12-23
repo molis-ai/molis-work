@@ -1,3 +1,4 @@
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { personalSpace } from "./fixtures/assistant-partition.js";
 import assert from "node:assert/strict";
@@ -15,7 +16,7 @@ import { roundParts, roundEvent, roundMaterial } from "./fixtures/round-parts.js
 import { handbackFixture as fixture } from "./fixtures/assistant-handback.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
-import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
+import { persistedTestPermissions, withTestPermissions } from "./fixtures/test-permissions.js";
 
 installHostUiText();
 
@@ -83,6 +84,57 @@ test("WLN-RETURN-02: each sub-task that finishes hands back once: the work goes 
   assert.doesNotMatch(roundParts(later.at(-1)!).data, /下面这些子任务结束了/, "what was handed back is not told again");
 });
 
+// A part's step can end before its reply can be read. The round that opens then is told to check it, which is no hand-over: only
+// a receipt is. The next round still gets the result, once, whatever the clock says about when the step ended.
+test("a sub-task's own steps sit under the part it was given: it reports them, and one it leaves unfinished does not keep its result from the work", { timeout: 90_000 }, async t => {
+  const said: string[] = [];
+  const at = (text: string) => { said.push(text); const [, board, version] = [...text.matchAll(/board ([\w-]+) at version (\d+)/gu)].at(-1)!; return { board, version: Number([...text.matchAll(/at version (\d+)/gu)].at(-1)?.[1] ?? version) }; };
+  let part = "";
+  const { service, adapter, parentId, release, nodes, later } = await fixture(t, "own-steps", ["开头"], { childCalls: [
+    // It names the board it was told is its conversation's; its steps still go where it can report them.
+    text => ({ name: "board-plan", input: { board: text.match(/Conversation board: ([\w-]+)/u)![1], nodes: [{ id: "outline", title: "列提纲" }, { id: "polish", title: "润色" }] } }),
+    text => ({ name: "board-report", input: { ...at(text), node: "outline", state: "running", note: "开始" } }),
+    text => ({ name: "board-report", input: { ...at(text), node: "outline", state: "succeeded", note: "提纲好了" } }),
+    text => ({ name: "board-report", input: { ...at(text), node: part, state: "succeeded", note: "都好了" } }),
+    text => { said.push(text); return { name: "board-open", input: { node: "polish" } }; },
+  ] });
+  part = (await nodes()).find(node => node.parent === "work")!.node_id;
+  release("开头");
+  await until(async () => { const view = await service.read(parentId); return view.rounds.length === 2 && view.work.state === "completed" ? view : undefined; }, "the hand-back round");
+  assert.match(later[0]!, /「开头」的草稿：三句话/, "the result reached the work");
+  assert.match(said.at(-1)!, /ends with the work, not by a report/u, "the part is not the round's to end");
+  assert.deepEqual((await nodes()).filter(node => node.node_id !== "work").map(node => [node.title, node.parent === "work" ? "work" : node.parent === part, node.state]),
+    [["开头", "work", "succeeded"], ["列提纲", true, "succeeded"], ["润色", true, "cancelled"]]);
+  const session_id = (await service.read(parentId)).work.session_id!;
+  assert.deepEqual((await adapter.conversationBoard!.read({ session_id, runtime_id: "prologue" })).tasks.map(task => [task.title, task.state]), [["开头", "done"], ["列提纲", "done"], ["润色", "skipped"]]);
+});
+
+test("a result that could not be read when it came back reaches the next round, exactly once", { timeout: 90_000 }, async t => {
+  const { service, parentId, children, release, later, rounds } = await fixture(t, "unread", ["开头"]);
+  const readPart = service.reads.assistantPart;
+  let unread = true;
+  t.mock.method(service.reads, "assistantPart", async (...args: Parameters<typeof readPart>) => {
+    if (unread && args[0].work_id === children[0]!.work_id) throw new Error("the reply is not readable yet");
+    return readPart.apply(service.reads, args);
+  });
+  release("开头");
+  await until(async () => rounds().length === 3 && (await service.read(parentId)).work.state === "completed", "the hand-back round and its one retry");
+  for (const round of [0, 1]) {
+    assert.equal(roundMaterial(later[round]!, "handed-back").results[0].state, "needs-check");
+    assert.equal(rounds()[round + 1]!.delivered_delegations, undefined, "a placeholder is not a receipt");
+  }
+  await attachedAgain(service, parentId);
+  assert.equal(rounds().length, 3, "a result still unreadable does not wake the work over and over");
+  unread = false;
+  await service.send({ work_id: parentId, text: "开头写好了吗", request_id: "req-unread-ask" }, {});
+  await until(async () => rounds().length === 4 && (await service.read(parentId)).work.state === "completed", "the person's round");
+  assert.match(later[2]!, /「开头」的草稿：三句话/, "the result is handed over once it can be read");
+  assert.equal(rounds()[3]!.delivered_delegations?.length, 1);
+  await service.send({ work_id: parentId, text: "谢谢", request_id: "req-unread-thanks" }, {});
+  await until(async () => rounds().length === 5 && (await service.read(parentId)).work.state === "completed", "the last round");
+  assert.doesNotMatch(roundParts(later[3]!).data, /handed-back/, "and never told again");
+});
+
 // PA-08 (specs/prologue-adoption §5.3): both sub-tasks' results and the person's own round arrive together. Both results
 // land in the same tick; the hand-back they set going is held at its start (the barrier) while the person's round goes in.
 // The parent Session gains one Run, the continuation is taken up once, and the Host coming back starts nothing.
@@ -104,7 +156,8 @@ test("PA-08: two sub-task results and the person's own round arriving together s
   await service.send({ work_id: parentId, text: "两段都交回了吧？我来接着核对", request_id: "req-together-person" }, {});
   await until(async () => (await service.read(parentId)).work.state === "completed" && rounds().length === 2, "the person's round");
   held.resolve();
-  await until(() => service.notices.notices(null).find(item => item.work_id === parentId && "original" in item.text && item.text.label?.key === "workbench.assistant-notice.handoff-blocked"), "the held hand-back refused");
+  await until(() => !service.delegations.isHandingBack(parentId), "the person's round superseded the held hand-back");
+  assert.equal(service.notices.notices(null).some(item => item.work_id === parentId && "original" in item.text && item.text.label?.key === "workbench.assistant-notice.handoff-blocked"), false, "results already delivered to the person's round do not need a refusal notice");
   assert.equal(await runs(), 2, "the parent Session gained one Run: the person's");
   assert.equal(rounds().length, 2);
   assert.equal(rounds()[1]!.written_by, undefined, "the person's round, not one the Host wrote");
@@ -205,11 +258,11 @@ test("a sub-task someone stopped is not news enough to move its delegating work 
 test("a refused hand-back tells the person why; after a restart it is taken up once", { timeout: 90_000 }, async t => {
   let refusing: string | undefined;
   const { service, open, parentId, children, release, rounds, later, root } = await fixture(t, "refused", ["开头"], { refuse: () => refusing });
-  refusing = "这个项目的授权已撤回";
+  refusing = "Project authorization revoked";
   release("开头");
   await until(async () => (await service.read(children[0]!.work_id)).work.state === "completed", "sub-task done");
   const notice = await until(() => service.notices.notices(null).find(item => item.work_id === parentId && "original" in item.text
-    && item.text.label?.key === "workbench.assistant-notice.handoff-blocked" && item.text.original === "这个项目的授权已撤回"), "the notice");
+    && item.text.label?.key === "workbench.assistant-notice.handoff-blocked" && item.text.original === readWorkbenchText("common.error.forbidden")), "the notice");
   assert.equal(notice.kind, "needs-decision");
   assert.equal(rounds().length, 1, "nothing started");
   assert.equal((await root()).continuation?.state, "eligible", "a refused start leaves the continuation where it was");
@@ -247,7 +300,9 @@ test("W2-18-HANDBACK-STEP-END-01: a part's step end that could not be written sh
 
 // The Host stopped between a part's round ending and its step's end being written (the fixture Host is killed at that write).
 // After the restart the step ends as the round did, so what its work waited for is over, and the work goes on once.
-test("W2-18-HANDBACK-RESTART-01: a part's round that ended just before the Host stopped ends its step after the restart; its work goes on once", { timeout: 120_000 }, async t => {
+for (const replaced of [false, true]) test(replaced
+  ? "W2-18-HANDBACK-RESTART-01: a finished assignment cannot write or wake the parent under a replacement grant"
+  : "W2-18-HANDBACK-RESTART-01: a part's round that ended just before the Host stopped ends its step after the restart; its work goes on once", { timeout: 120_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "molis-handback-restart-")), database = join(home, "assistant.db");
   t.after(() => rm(home, { recursive: true, force: true }));
   const killed = spawn(process.execPath, ["--import", "tsx", fileURLToPath(new URL("./fixtures/assistant-handback-host.ts", import.meta.url)), home, database], { stdio: ["ignore", "ignore", "pipe", "ipc"] });
@@ -259,19 +314,38 @@ test("W2-18-HANDBACK-RESTART-01: a part's round that ended just before the Host 
   const later: string[] = [];
   const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => { later.push(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array)); return reply(undefined, "已核对子任务的结果，汇总好了。"); });
   const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
-  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
+  const db = new DatabaseSync(database);
+  const queue = new AgentReviewQueue({ permissions: persistedTestPermissions(db) }), host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "08cc60c4-83a1-4a7e-86f1-3f8418845fc1", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
-  const db = new DatabaseSync(database), store = new AssistantStore(db);
+  const store = new AssistantStore(db);
   const service: AssistantService = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host,
     authority: async work => assistantRoundActions(local, work, () => new Set(), undefined, undefined, service.delegation(work)), projectTitle: async () => "项目" }, "web-user");
   t.after(async () => { service.continuations.close(); await adapter.close(); await local.close(); db.close(); });
   const parent = store.get("web-user", said.parent!), graph = () => adapter.collaboration!.boards!.read(parent.taskboard_id!);
+  // Until the work owner attaches, the runtime has no current grant for this other session.
+  assert.equal((await graph()).find(node => node.parent === "work")?.ended_at, undefined);
+  assert.equal(store.rounds(parent.work_id).length, 1);
+  if (replaced) {
+    const owner = adapter.delegations, control = { beforeEffect() {}, assertCurrent() {} };
+    const original = (await owner.list()).find(row => row.subject.kind === "work" && row.subject.work.id === parent.work_id);
+    assert.ok(original);
+    const change = { mode: "confirm" as const, scopes: [], expires_at: null };
+    const grant = await owner.grant(original.subject, { ...change, expected_version: original.storage_version }, control);
+    const revoked = await owner.revoke(original.subject, { id: grant.selection_id!, expected_version: grant.storage_version }, control);
+    await owner.grant(original.subject, { ...change, expected_version: revoked.storage_version }, control);
+    const before = await graph();
+    assert.equal(await service.notices.attachSchedule(), true);
+    await attachedAgain(service, parent.work_id);
+    assert.deepEqual(await graph(), before);
+    assert.equal(store.rounds(parent.work_id).length, 1);
+    assert.deepEqual(later, []);
+    return;
+  }
+  assert.equal(await service.notices.attachSchedule(), true);
   const part = await until(async () => (await graph()).find(node => node.parent === "work" && node.state === "succeeded"), "the part's step ended after the restart");
   assert.ok(part.ended_at);
-  assert.equal(store.rounds(parent.work_id).length, 1);
-  assert.equal(await service.notices.attachSchedule(), true);
   await until(async () => (await service.read(parent.work_id)).work.state === "completed" && store.rounds(parent.work_id).length === 2, "the hand-back round after the restart");
   assert.equal(store.rounds(parent.work_id)[1]!.written_by, "host");
   assert.match(roundParts(later[0]!).data, /handed-back/);

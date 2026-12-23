@@ -1,3 +1,5 @@
+export type { SyncSectionTable, SyncSectionDeclaration, SyncSectionDefinition, SyncSectionsDeclaration, SyncSectionsDefinition } from "./plugin-data-specs.js";
+
 /** Portable business collections, not SQL tables or executable plugin packages. */
 export interface PluginSyncCollection {
   readonly id: string;
@@ -20,7 +22,7 @@ export interface PluginSyncCollection {
   /** A dictionary in this installation's atomic private KV. Both names are owner catalog data. */
   readonly private_document?: { readonly storage_key: string; readonly records: string };
   readonly tracking?: readonly SyncTrackedTable[];
-  readonly sections?: import("./plugin-sync-sections.js").SyncSectionsDeclaration;
+  readonly sections?: import("./plugin-data-specs.js").SyncSectionsDeclaration;
   readonly aggregates?: readonly SyncAggregateDeclaration[];
   /**
    * Where a person's approved decision leaves its result in this collection's sections (44B). The platform reads these rows itself,
@@ -74,7 +76,7 @@ export interface PluginSyncBinding {
 export interface PluginSyncContext {
   readonly spaceId: string;
   /** Fixed owner documents admitted by the Host registry, keyed by collection identity. */
-  readonly documents?: Readonly<Record<string, import("./plugin-sync-registration.js").SyncDocumentStorage>>;
+  readonly documents?: Readonly<Record<string, import("./plugin-data-specs.js").SyncDocumentStorage>>;
   assertActive(): void;
 }
 
@@ -111,7 +113,7 @@ export interface SyncAggregateDefinition {
   timestampVersionColumn?: string;
   busyColumn?: string;
   validate(value: SyncAggregateRecords): void;
-  dependencies?(value: SyncAggregateRecords, context: import('./plugin-sync-registration.js').AggregateReplicaContext, projectId: string, database?: PluginSyncBusinessReader): void;
+  dependencies?(value: SyncAggregateRecords, context: import('./plugin-data-specs.js').AggregateReplicaContext, projectId: string, database?: PluginSyncBusinessReader): void;
   copy?: {
     kind: string;
     references?(value: SyncAggregateRecords, projectId: string): readonly import('../services/placement.js').ProjectCopyReference[];
@@ -122,7 +124,7 @@ export type SyncAggregateDeclaration = Omit<SyncAggregateDefinition, 'validate' 
 
 /** Installed-library synchronization. It exposes neither physical connections nor platform metadata. */
 export interface PluginSyncLibrary extends PluginSyncClient {
-  sections(collectionId: string, definition: import("./plugin-sync-sections.js").SyncSectionsDefinition): PluginSyncBinding;
+  sections(collectionId: string, definition: import("./plugin-data-specs.js").SyncSectionsDefinition): PluginSyncBinding;
   collectionCopy(collectionId: string, definition: PluginSyncCollectionDefinition, direction: 'source' | 'target'): import('../services/placement.js').ProjectCopyOwner;
   collection(collectionId: string, definition: PluginSyncCollectionDefinition): import("./sync-transport.js").SyncReplicaAdapter;
   aggregate(collectionId: string, definitions: readonly SyncAggregateDefinition[]): import('./sync-transport.js').SyncReplicaAdapter;
@@ -131,7 +133,7 @@ export interface PluginSyncLibrary extends PluginSyncClient {
 
 export interface PluginSyncClient {
   /** Retain a preimage in the same authorized transaction as the local removal. */
-  retain(collectionId: string, transaction: import('./plugin-database.js').PluginDatabaseTransaction, key: string, value: unknown): void;
+  retain(collectionId: string, transaction: import('./plugin-data-specs.js').PluginDatabaseTransaction, key: string, value: unknown): void;
 }
 
 /** Domain checks, portable business rows and derived data. The Host owns the journal, conflict handling and transport. */
@@ -139,7 +141,7 @@ export interface PluginSyncProjection {
   readonly document?: { authorizeKey(key: string): void; validateValue(value: unknown): void };
   readonly records?: PluginSyncCollectionDefinition;
   readonly aggregates?: readonly SyncAggregateDefinition[];
-  readonly sections?: import("./plugin-sync-sections.js").SyncSectionsDefinition;
+  readonly sections?: import("./plugin-data-specs.js").SyncSectionsDefinition;
   readonly content?: import("./sync-transport.js").SyncContentCodec;
   readonly hasReference?: PluginSyncBinding["hasReference"];
   readonly prepareUploads?: PluginSyncBinding["prepareUploads"];
@@ -153,7 +155,7 @@ export interface PluginSyncProjectionContext {
   readonly projectId: string;
   readonly spaceId: string;
   authorize(): void;
-  readonly database?: Pick<import('./plugin-database.js').PluginDatabase, 'get'>;
+  readonly database?: Pick<import('./plugin-data-specs.js').PluginDatabase, 'get'>;
   readonly files?: import('./plugin.js').PluginHostServices['ownerFiles'];
   readonly due?: import('./plugin.js').PluginHostServices['due'];
   /** Only the running installation can prepare saved history. Passive projections get no activation services. */
@@ -176,23 +178,32 @@ export interface SyncTrackedTable {
 /** Borrowed owner-only SQL surface; writes only during the platform's receiving transaction, never a connection or schema API. */
 export interface PluginSyncBusinessReader {
   prepare(sql: string): {
-    get(...parameters: import('./plugin-database.js').PluginSqlValue[]): import('./plugin-database.js').PluginSqlRow | undefined;
-    all(...parameters: import('./plugin-database.js').PluginSqlValue[]): import('./plugin-database.js').PluginSqlRow[];
+    get(...parameters: import('./plugin-data-specs.js').PluginSqlValue[]): import('./plugin-data-specs.js').PluginSqlRow | undefined;
+    all(...parameters: import('./plugin-data-specs.js').PluginSqlValue[]): import('./plugin-data-specs.js').PluginSqlRow[];
   };
 }
 export interface PluginSyncBusinessDatabase extends PluginSyncBusinessReader {
   exec(sql: string): unknown;
   prepare(sql: string): {
-    get(...parameters: import('./plugin-database.js').PluginSqlValue[]): import('./plugin-database.js').PluginSqlRow | undefined;
-    all(...parameters: import('./plugin-database.js').PluginSqlValue[]): import('./plugin-database.js').PluginSqlRow[];
-    run(...parameters: import('./plugin-database.js').PluginSqlValue[]): unknown;
+    get(...parameters: import('./plugin-data-specs.js').PluginSqlValue[]): import('./plugin-data-specs.js').PluginSqlRow | undefined;
+    all(...parameters: import('./plugin-data-specs.js').PluginSqlValue[]): import('./plugin-data-specs.js').PluginSqlRow[];
+    run(...parameters: import('./plugin-data-specs.js').PluginSqlValue[]): unknown;
   };
 }
-export type PluginSyncOwnerContext = import('./plugin-sync-registration.js').AggregateReplicaContext & { readonly actorId: string };
+export type PluginSyncOwnerContext = import('./plugin-data-specs.js').AggregateReplicaContext & { readonly actorId: string };
 export interface PluginSyncCollectionOwner {
   authorizeKey(key:string,value?:unknown):void;
   read(key: string): unknown | null;
   apply(key: string, value: unknown | null): void;
+  /**
+   * Another device's copy as this version reads it, checked: a fresh value with the fields this version names and, kept as they came,
+   * the ones it does not (decision 105), so a held conflict keeps them and choosing it applies them again.
+   */
+  readReceived?(key: string, value: unknown): unknown;
+  /** Extract unknown portable fields from an accepted incoming copy so the Host persists them in `replica_extras`. */
+  extractExtras?(key: string, value: unknown): Record<string, unknown> | undefined;
+  /** Reattach previously kept unknown fields onto this device's `read(key)` value; declared fields win. */
+  mergeExtras?(key: string, value: unknown, extras: Record<string, unknown>): unknown;
   canUpload?(key: string): boolean;
   belongsToProject?(key: string, projectId: string, retained: () => readonly import('./sync-transport.js').SyncMutation[]): boolean;
   locate?(key: string): string | null;
@@ -208,13 +219,11 @@ export interface PluginSyncCollectionDefinition {
   create(database: PluginSyncBusinessDatabase, context: PluginSyncOwnerContext): PluginSyncCollectionOwner;
 }
 
-export type { SyncSectionTable, SyncSectionDeclaration, SyncSectionDefinition, SyncSectionsDeclaration, SyncSectionsDefinition } from "./plugin-sync-sections.js";
-
 export interface PluginSyncCollectionCopy {
   readonly kind: string;
   keys(database: PluginSyncBusinessReader, projectId: string): readonly string[];
   key(reference: import('../services/placement.js').ProjectCopyReference): string;
-  validate(asset: import('../services/placement.js').ProjectCopyAsset, context: import('./plugin-sync-registration.js').AggregateReplicaContext): void;
+  validate(asset: import('../services/placement.js').ProjectCopyAsset, context: import('./plugin-data-specs.js').AggregateReplicaContext): void;
   references(asset: import('../services/placement.js').ProjectCopyAsset): readonly import('../services/placement.js').ProjectCopyReference[];
   fork(asset: import('../services/placement.js').ProjectCopyAsset, identity: import('../services/placement.js').ProjectCopyIdentity): import('../services/placement.js').ProjectCopyAsset;
   equivalent(left: unknown, right: unknown): boolean;

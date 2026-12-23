@@ -8,7 +8,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { withMaterials, createTestSourcePull, completedSourcePull } from "./fixtures/source-pull.js";
 
-import { withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { accountSourceRecord } from "./fixtures/feed-account-source.js";
 
 const gmailSource = (db: LocalProjectDatabase["db"], project_id = DEMO_PROJECT_ID) => createLocalFeedApplication(db).sources.upsert(accountSourceRecord("gmail", { project_id }));
@@ -16,14 +16,18 @@ const gmailSource = (db: LocalProjectDatabase["db"], project_id = DEMO_PROJECT_I
 import { readRssHttpState } from "@molis-ai/molis-work-integration-catalog";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
-import { DEMO_PROJECT_ID, recordProjectEnabledConsentAtHome, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, installHostUiText, pluginPackageText, recordProjectEnabledConsentAtHome, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
-import { createLocalFeedSourceService, createLocalFeedApplication, createLocalFeedSourceScheduler } from "./fixtures/feed-library.js";
-import { pluginDocuments } from "./fixtures/plugin-documents.js";
-import { decideMissedPull, feedRunsOverview } from "@molis-ai/molis-work-plugin-feed";
+import { createLocalFeedSourceService, createLocalFeedApplication, pullLocalDueSource } from "./fixtures/feed-library.js";
+import { readFeedFrame } from "./workbench-renderer-fixture.js";
+import { renderSourceWorkbench } from "../plugins/native/feed/dist/browser/workbench.js";
+import { buildFeedStageUiModel } from "../plugins/native/feed/dist/browser/stage-ui.js";
+import { feedManifest, feedRunsOverview } from "@molis-ai/molis-work-plugin-feed";
+import type { SourcePullResult } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
+import { runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-host-base";
 
 test("public Feed sources register offline, replay terminal sync, and roll back failed commits", async () => {
   const directory = mkdtempSync(join(tmpdir(), "molis-work-feed-source-"));
@@ -154,7 +158,7 @@ test("public Feed interruption preserves current owner failures and an uncoded r
     // Decision 91: only the leading/trailing whitespace of what the person typed is trimmed.
     assert.equal(service.feed.sources.get(DEMO_PROJECT_ID, web.source_id).config.query, "水");
     failure = new ActionError("material.source.unavailable", "Only a SOCKS proxy is configured", {
-      kind: "invalid", details: { reason: "proxy_configuration" }, text_key: "common.error.socks-proxy",
+      kind: "unavailable", details: { reason: "proxy_configuration" }, text_key: "common.error.socks-proxy",
     });
     const syncWeb = () => service.sync(web.source_id, { idempotencyKey: "same-web-pull" });
     await assert.rejects(syncWeb(), { code: "material.source.unavailable", text_key: "common.error.socks-proxy" });
@@ -162,6 +166,46 @@ test("public Feed interruption preserves current owner failures and an uncoded r
     failure = undefined;
     assert.equal((await syncWeb()).run.recovery_count, 1);
     assert.deepEqual(queries, ["水", "水"]);
+  } finally { store.close(); rmSync(directory, { recursive: true, force: true }); }
+});
+
+test("a web query source says which search last answered it, and nothing before one did", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "feed-web-search-used-")), databasePath = join(directory, "project.sqlite");
+  seedDemoBoard(databasePath);
+  const store = new LocalProjectDatabase(databasePath);
+  try {
+    let search: SourcePullResult["search"] = { source_id: "builtin:anysearch", title: "AnySearch" }, unread = false;
+    const service = createLocalFeedSourceService(store.db, DEMO_PROJECT_ID, () => {
+      const client = createTestSourcePull();
+      return withMaterials(client, async (request, options) => {
+        const result = await completedSourcePull(client, request, options);
+        const failed = (step: string, errorCode: string) => ({ ...result, outcome: "failed", requirement_met: false, receipts: [{ step, errorCode }] });
+        return !search ? failed("search", "connector.web_search.source_unusable") : unread ? { ...failed("page", "material.source.unavailable"), search } : { ...result, search };
+      });
+    });
+    const { source_id } = (await service.register({ kind: "web_query", query: "tides" })).source;
+    installHostUiText();
+    const model = () => buildFeedStageUiModel({ data: {
+      snapshot: { ...service.feed.directory(DEMO_PROJECT_ID, { limit: 1, offset: 0 }), facets: [] }, attention_entries: [], source_catalog: [], source_messages: {}, source_presentations: {},
+      connector_auth: { github: { bound: false }, gmail: { bound: false } }, rule_authoring_here: false,
+    } }, "/projects/demo");
+    const inEnglish = <T>(read: () => T) => runWithLocale("en", () => runWithRegisteredText(pluginPackageText(feedManifest)!, read));
+    const shown = () => inEnglish(() => model().sources.find(source => source.source_id === source_id)!.searched_with);
+    const line = () => inEnglish(() => /<div class="feed-source-search".*?<\/div>/su.exec(renderSourceWorkbench(model()))?.[0] ?? "");
+    assert.equal(shown(), null);
+    assert.match(line(), /href="\/settings\/connectors\?project=demo"/u, "before the first pull the source already leads to where the search is chosen");
+    await service.sync(source_id, { idempotencyKey: "built-in" });
+    assert.equal(shown(), "the built-in search", "the built-in search is named as Settings names it");
+    search = { source_id: "connection-1", title: "Tavily" };
+    await service.sync(source_id, { idempotencyKey: "tavily" });
+    assert.equal(shown(), "Tavily");
+    assert.match(line(), /Tavily/u);
+    search = undefined;
+    await service.sync(source_id, { idempotencyKey: "stopped" });
+    assert.equal(shown(), "Tavily", "a pull no search answered leaves the last one that did");
+    search = { source_id: "connection-2", title: "Brave Search" }; unread = true;
+    await service.sync(source_id, { idempotencyKey: "unread" });
+    assert.equal(shown(), "Brave Search", "a changed search shows even when none of its pages could be read");
   } finally { store.close(); rmSync(directory, { recursive: true, force: true }); }
 });
 
@@ -179,7 +223,8 @@ test("custom RSS registration rejects private and catalog-shadowing URLs before 
       };
       assert.deepEqual(await refusal(() => service.register({ kind: "configured", integration_id: "custom-rss", values: { feed_url: "http://127.0.0.1/feed.xml" } })), ["host.source.configuration", 400]);
       assert.deepEqual(await refusal(() => service.register({ kind: "configured", integration_id: "custom-rss", values: { feed_url: "https://www.youtube.com/feeds/videos.xml?channel_id=UCabcdefghijklmnopqrstuv" } })), ["host.source.configuration", 400]);
-      assert.deepEqual(await refusal(() => service.register({ kind: "configured", integration_id: "custom-rss", values: { feed_url: "https://www.reddit.com/r/news/.rss" } })), ["host.source.configuration", 400]);
+      const reddit = (await service.register({ kind: "configured", integration_id: "custom-rss", values: { feed_url: "https://www.reddit.com/r/news/.rss" } })).source;
+      assert.equal((reddit.config.values as Record<string, string>).feed_url, "https://www.reddit.com/r/news/.rss");
       assert.deepEqual(await refusal(() => service.register({ kind: "configured", integration_id: "youtube-channel", values: { channel_id: "not a channel" } })), ["host.source.configuration", 400]);
       assert.deepEqual(await refusal(() => service.register({ kind: "web_query", query: "  " })), ["feed.source_query_invalid", 400]);
       assert.deepEqual(await refusal(() => service.register({ kind: "configured", integration_id: "custom-rss", preset_id: "no-such-feed", values: {} })), ["host.source.configuration", 400]);
@@ -188,6 +233,14 @@ test("custom RSS registration rejects private and catalog-shadowing URLs before 
         () => service.register({ kind: "configured", integration_id: "custom-rss", values: { feed_url: catalog.feed_url } }),
         (error: unknown) => error instanceof ActionError && error.code === "feed.source_use_catalog",
       );
+      // Known only by its address, a feed is the same source it would be from the catalog or from the form.
+      const preset = (await service.register({ kind: "configured", integration_id: "custom-rss", preset_id: catalog.id, values: {} })).source;
+      const listed = await service.register({ kind: "address", url: ` ${catalog.feed_url} `, name: "Another name" });
+      assert.deepEqual([listed.registered, listed.source.source_id], [false, preset.source_id]);
+      const typed = await service.register({ kind: "address", url: "https://feeds.example.com/by-address.xml", name: "Field notes" });
+      assert.deepEqual([typed.registered, typed.source.name, typed.source.schedule], [true, "Field notes", { mode: "manual" }]);
+      assert.equal((await service.register({ kind: "configured", integration_id: "custom-rss", values: { feed_url: "https://feeds.example.com/by-address.xml" } })).source.source_id, typed.source.source_id);
+      assert.deepEqual(await refusal(() => service.register({ kind: "address", url: "https://127.0.0.1/feed.xml" })), ["host.source.configuration", 400]);
       const custom = (await service.register({ kind: "configured", integration_id: "custom-rss", values: { feed_url: "https://feeds.example.com/first.xml" }, name: "Custom feed" })).source;
       service.feed.sources.upsert({
         ...custom,
@@ -381,13 +434,13 @@ test("RSS parse failures immediately create a configuration recovery reference",
       }));
       const source = (await service.register({ kind: "configured", integration_id: "custom-rss", preset_id: listTestFeedSourceCatalog()[0]!.id, values: {} })).source;
       const result = await service.sync(source.source_id, { idempotencyKey: "rss-parse-fault-0001" });
-      assert.equal(result.run.error_code, "feed_parse_failed");
+      assert.equal(result.run.error_code, "feed_not_rss");
       assert.equal(result.source.status, "error");
       const fault = service.feed.listInboxEntries(DEMO_PROJECT_ID).find(
         (entry) => entry.subject_type === "source_fault" && entry.subject_id === source.source_id,
       );
       assert.deepEqual(fault?.detail, {
-        error_code: "feed_parse_failed",
+        error_code: "feed_not_rss",
         category: "configuration",
         retryable: false,
         user_action: "fix_configuration",
@@ -401,7 +454,7 @@ test("RSS parse failures immediately create a configuration recovery reference",
   }
 });
 
-test("source scheduler persists the next run, collapses missed slots, and prevents overlapping pulls", async () => {
+test("a timed pull spends its slot, goes on from the next interval however late it came, and leaves a paused source alone", async () => {
   const directory = mkdtempSync(join(tmpdir(), "molis-work-feed-scheduler-"));
   const databasePath = join(directory, "molis-work.sqlite");
   try {
@@ -425,41 +478,19 @@ test("source scheduler persists the next run, collapses missed slots, and preven
       const overview = feedRunsOverview(service.feed, DEMO_PROJECT_ID, { now: now.toISOString(), upcoming_until: "2026-08-30T10:00:00.000Z", expired_after: null });
       assert.deepEqual(overview.upcoming.map(run => [run.open?.id, run.due_at, run.needs]), [[source.source_id, "2026-08-30T09:15:00.000Z", ["network"]]], "RES-03 the next pull, needing the network");
 
-      let dispatches = 0;
-      let release!: () => void;
-      const gate = new Promise<void>((resolve) => { release = resolve; });
       const keys: string[] = [];
-      const scheduler = createLocalFeedSourceScheduler(store.db, DEMO_PROJECT_ID, async (_candidate, key) => {
-        dispatches += 1;
-        keys.push(key);
-        await gate;
-      }, () => now);
       now = new Date("2026-08-30T09:15:00.000Z");
-      const firstTick = scheduler.tick(now);
-      await new Promise((resolve) => setImmediate(resolve));
-      const overlapping = await scheduler.tick(now);
-      assert.equal(overlapping.skipped, 1);
-      assert.equal(dispatches, 1);
-      release();
-      const completed = await firstTick;
-      assert.equal(completed.completed, 1);
+      assert.equal(await pullLocalDueSource(store.db, DEMO_PROJECT_ID, source.source_id, async (_candidate, key) => { keys.push(key); }, () => now), "completed");
       assert.match(keys[0]!, /^scheduled-[a-f0-9]{32}$/);
-      const afterFirst = service.feed.sources.get(DEMO_PROJECT_ID, source.source_id);
-      assert.equal(afterFirst.schedule.mode === "interval" ? afterFirst.schedule.next_pull_at : null, "2026-08-30T09:30:00.000Z");
-
-      // User 12-06 §5.3 ("错过的定时任务不补"): after a sleep, missed slots are skipped without pulling or queueing for catch-up,
-      // and the schedule advances straight to the next future interval.
-      now = new Date("2026-08-30T10:20:00.000Z");
-      const catchup = await scheduler.tick(now);
-      assert.equal(catchup.due, 1);
-      assert.equal(catchup.skipped, 1);
-      assert.equal(dispatches, 1, "sleep recovery makes no pull of its own, for none of the missed slots");
-      assert.deepEqual(service.feed.sources.missed.list("1970-01-01T00:00:00.000Z"), []);
-      const afterCatchup = service.feed.sources.get(DEMO_PROJECT_ID, source.source_id);
-      assert.equal(afterCatchup.schedule.mode === "interval" ? afterCatchup.schedule.next_pull_at : null, "2026-08-30T10:30:00.000Z");
-      assert.deepEqual(decideMissedPull(service.feed, DEMO_PROJECT_ID, { run_id: `pull:${source.source_id}:2026-08-30T09:30:00.000Z`, decision: "run_now" }, now), { state: "gone" });
-      await scheduler.tick(now);
-      assert.equal(dispatches, 1, "still no pull before the next scheduled slot");
+      const next = () => { const { schedule } = service.feed.sources.get(DEMO_PROJECT_ID, source.source_id); return schedule.mode === "interval" ? schedule.next_pull_at : null; };
+      assert.equal(next(), "2026-08-30T09:30:00.000Z");
+      // User 12-06 §5.3 ("错过的定时任务不补"): the platform wakes it at an interval that did come, not for the ones before it.
+      now = new Date("2026-08-30T10:31:00.000Z");
+      assert.equal(await pullLocalDueSource(store.db, DEMO_PROJECT_ID, source.source_id, async (_candidate, key) => { keys.push(key); }, () => now), "completed");
+      assert.deepEqual([keys.length, next()], [2, "2026-08-30T10:45:00.000Z"]);
+      service.setEnabled(source.source_id, false);
+      assert.equal(await pullLocalDueSource(store.db, DEMO_PROJECT_ID, source.source_id, async (_candidate, key) => { keys.push(key); }, () => now), "skipped", "a paused source is not pulled");
+      assert.equal(keys.length, 2);
     } finally {
       store.close();
     }
@@ -480,11 +511,9 @@ test("non-retryable scheduled source failures create one actionable Inbox refere
       const source = (await service.register({ kind: "configured", integration_id: "custom-rss", preset_id: listTestFeedSourceCatalog()[0]!.id, values: {} })).source;
       service.configureSchedule(source.source_id, { mode: "interval", enabled: true, interval_minutes: 5 });
       now = new Date("2026-08-30T09:05:00.000Z");
-      const scheduler = createLocalFeedSourceScheduler(store.db, DEMO_PROJECT_ID, async () => {
+      assert.equal(await pullLocalDueSource(store.db, DEMO_PROJECT_ID, source.source_id, async () => {
         throw Object.assign(new Error("需要重新授权"), { code: "connector.needs_auth" });
-      }, () => now);
-      const result = await scheduler.tick(now);
-      assert.equal(result.failed, 1);
+      }, () => now), "failed");
       const fault = service.feed.snapshot(DEMO_PROJECT_ID).attention_entries.find(
         (entry) => entry.subject_type === "source_fault" && entry.subject_id === source.source_id,
       );
@@ -640,26 +669,32 @@ test("Feed source Web API manages local sources and reads accounts from Connecto
         body: body == null ? undefined : JSON.stringify(body),
       });
     };
-    const ownerDocument = (html: string, marker = "data-feed-workbench") => {
-      const documents = pluginDocuments(html).filter(document => document.includes(marker));
-      assert.equal(documents.length, 1, `the page carries one actual ${marker} owner document`);
-      return documents[0]!;
-    };
-    const hostPage = await (await fetch(`${origin}${prefix}/`)).text();
-    const page = ownerDocument(hostPage);
+    const homePage = await fetch(`${origin}${prefix}/`);
+    assert.equal(homePage.status, 200);
+    const shell = await homePage.text();
+    assert.ok(shell.includes(`data-work-surface="${builtinPluginUuid("feed")}"`));
+    const stage = () => fetch(`${origin}${prefix}/api/stage/${builtinPluginUuid("feed")}`);
+    const page = await readFeedFrame(await stage(), prefix);
     assert.match(page, /data-feed-sources-dialog/);
     assert.match(page, /id="feed-source-dialog-title">添加来源/);
-    assert.match(page, /<select data-source-config-field="scope">[\s\S]*value="in:inbox is:unread" selected[\s\S]*value="is:starred"/);
-    assert.match(ownerDocument(hostPage, "data-source-workbench"), /首次同步和增量同步都会执行同一范围；不做完整邮箱回填。/);
-    assert.match(page, /打开服务连接/);
-    assert.match(page, /在「设置 › 服务连接」授权 Gmail 后创建来源，再在来源设置里为它选邮箱账号。/);
+    assert.match(page, /<select class="mw-select" data-source-config-field="scope">[\s\S]*value="in:inbox is:unread" selected[\s\S]*value="is:starred"/);
+    assert.match(await readFeedFrame(await stage(), prefix, renderSourceWorkbench), /首次同步和增量同步都会执行同一范围；不做完整邮箱回填。/);
+    assert.match(page, /打开外部连接/);
+    assert.match(page, /在「设置 › 外部连接」授权 Gmail 后创建来源，再在来源设置里为它选邮箱账号。/);
     // RAC-2667 (T-121): an account source's settings name the plugin, the slot and the record, never an account or an installation; the
     // page script reads and binds through the Host's record-slot path, and an account already chosen is changed by disconnecting first.
     assert.match(page, /data-plugin-record-slot="\{&quot;plugin_id&quot;:&quot;04e96c4f-993a-405f-8b01-d65d1b47ef51&quot;,&quot;slot_id&quot;:&quot;gmail&quot;,&quot;service_id&quot;:&quot;gmail&quot;,&quot;record_key&quot;:&quot;[^&]+&quot;\}"/);
     assert.doesNotMatch(page, /data-source-config-field="connection_id"/);
     assert.ok([...page.matchAll(/data-plugin-record-slot="([^"]*)"/g)].every(([, slot]) => !slot!.includes("install_id") && !slot!.includes("connection_id")));
     assert.match(page, /<form class="feed-account-source" data-feed-add-account="github">/);
-    const client = await fetch(`${origin}/assets/molis-work-plugins/${builtinPluginUuid("feed")}.js`);
+    const cookie = homePage.headers.getSetCookie().find(value => value.startsWith("molis-work-web-"))!.split(";")[0]!;
+    const proof = /<meta name="molis-work-page-session" content="([^"]+)"/u.exec(shell)![1]!;
+    const projection = await fetch(`${origin}${prefix}/plugins/${builtinPluginUuid("feed")}?frame=workbench`,
+      { headers: { cookie, "x-molis-work-page-session": proof, accept: "application/json" } });
+    assert.equal(projection.status, 200);
+    const { page: { client: moduleUrl } } = await projection.json();
+    assert.ok(moduleUrl.startsWith(`${prefix}/plugins/${builtinPluginUuid("feed")}/client.mjs?`));
+    const client = await fetch(origin + moduleUrl, { headers: { origin: "null", "sec-fetch-dest": "script" } });
     assert.equal(client.status, 200);
     const script = await client.text();
     assert.ok(script.includes("connectionSlot") && script.includes("[data-plugin-record-slot-account]"), "the actual Feed owner reads and chooses through the Host's record-slot port");
@@ -672,7 +707,7 @@ test("Feed source Web API manages local sources and reads accounts from Connecto
 
     const definition = listTestFeedSourceCatalog()[0]!;
     const registered = await mutate("/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/sources", "POST", { kind: "configured", integration_id: "custom-rss", preset_id: definition.id, values: {} });
-    assert.equal(registered.status, 201);
+    assert.equal(registered.status, 201, registered.ok ? undefined : await registered.text());
     const registeredBody = await registered.json() as { source: { source_id: string; sync_kind: string } };
     assert.equal(registeredBody.source.sync_kind, "public_source");
 
@@ -703,19 +738,17 @@ test("Feed source Web API manages local sources and reads accounts from Connecto
     assert.equal(scheduledSource.enabled, false, "saving a schedule does not resume the paused source");
     assert.equal(scheduledSource.status, "paused");
 
-    const updatedHostPage = await (await fetch(`${origin}${prefix}/`)).text();
-    const feedPage = ownerDocument(updatedHostPage);
+    const feedPage = await readFeedFrame(await stage(), prefix);
     assert.match(feedPage, new RegExp(`data-feed-task="${registeredBody.source.source_id}"`));
     assert.match(feedPage, new RegExp(`data-feed-task-config="${registeredBody.source.source_id}"`));
-    assert.match(feedPage, new RegExp(`data-feed-source-toggle="${registeredBody.source.source_id}" data-feed-source-enabled="false"`));
-    const realPage = ownerDocument(updatedHostPage, "data-source-workbench");
+    assert.match(feedPage, new RegExp(`data-source-runtime-action="resume" data-source-id="${registeredBody.source.source_id}"`));
+    const realPage = await readFeedFrame(await stage(), prefix, renderSourceWorkbench);
     assert.match(realPage, new RegExp(`data-real-source-id="${registeredBody.source.source_id}"`));
-    assert.match(realPage, /data-source-config-save/);
     assert.match(realPage, /首次拉取后验证 Feed 并记录条件请求/);
-    assert.match(realPage, /data-source-schedule-save/);
     assert.match(realPage, /data-source-runtime-action="pause"/);
+    // 91B-2: the details and the schedule save with one 「保存来源设置」, and the schedule is a frequency said in words.
     assert.match(realPage, new RegExp(`data-source-config-save data-source-id="${registeredBody.source.source_id}"`));
-    assert.match(realPage, new RegExp(`data-source-schedule-save data-source-id="${registeredBody.source.source_id}"`));
+    assert.match(realPage, /<option value="30" selected>每 30 分钟<\/option>/);
     assert.match(realPage, new RegExp(`data-source-runtime-action="resume" data-source-id="${registeredBody.source.source_id}"`));
 
     const github = withConnectorConnections(home, store => store.createToken({ serviceId: "github", displayName: "GitHub", token: "github-test-token-12345" }));
@@ -724,8 +757,10 @@ test("Feed source Web API manages local sources and reads accounts from Connecto
       connector_auth: { github: { bound: boolean } };
     };
     assert.equal(feed.connector_auth.github.bound, true);
-    // Feed's own stage reads the instance vocabulary (S-97); the page carries that owner result.
-    assert.ok(((await (await fetch(`${origin}${prefix}/api/board`)).json()) as { stage_data: { [id: string]: { source_catalog: unknown[] } } }).stage_data[builtinPluginUuid("feed")].source_catalog.length > 0);
+    // Feed's declared stage returns the current instance vocabulary (S-97).
+    const pageReply = await stage();
+    assert.equal(pageReply.status, 200);
+    assert.ok((await pageReply.json()).page.data.source_catalog.length > 0);
     assert.equal(feed.sources.some((source) => source.kind === "github"), false, "a connection alone adds no Feed source");
     assert.equal(JSON.stringify(feed).includes("github-test-token-12345"), false);
 
@@ -815,4 +850,62 @@ test("D0117 source history removes signals, revisions and events atomically and 
     assert.equal(signals.query.get(DEMO_PROJECT_ID, kept.signal_id).source_id, other.source_id);
     assert.equal(signals.events.list(DEMO_PROJECT_ID, other.source_id).length, 1);
   } finally { store.close(); rmSync(directory, { recursive: true, force: true }); }
+});
+
+test("RSS entries past one pull's limit are read by later pulls, and no validator of a partial read answers 304 over them", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "molis-work-feed-rss-catch-up-"));
+  const databasePath = join(directory, "molis-work.sqlite");
+  const oldHome = process.env.MOLIS_WORK_HOME;
+  const oldBackend = process.env.MOLIS_WORK_SECRET_BACKEND;
+  process.env.MOLIS_WORK_HOME = join(directory, "home");
+  process.env.MOLIS_WORK_SECRET_BACKEND = "file";
+  resetSecretStoreCache();
+  try {
+    seedDemoBoard(databasePath);
+    const store = new LocalProjectDatabase(databasePath);
+    try {
+      let published = 30;
+      const validators: (string | null)[] = [];
+      // The newest entry first, one validator per state of the feed.
+      const service = createLocalFeedSourceService(store.db, DEMO_PROJECT_ID, () => createTestSourcePull({ async fetch(_input, init) {
+        const etag = `"${published}"`, asked = new Headers(init?.headers).get("if-none-match");
+        validators.push(asked);
+        if (asked === etag) return new Response(null, { status: 304, headers: { etag } });
+        const entries = Array.from({ length: published }, (_, index) => `<item><guid>https://example.com/p/${published - index}</guid>
+          <title>Entry ${published - index}</title><link>https://example.com/p/${published - index}</link><description>Summary.</description></item>`).join("");
+        return new Response(`<?xml version="1.0"?><rss version="2.0"><channel><title>Busy</title>${entries}</channel></rss>`,
+          { status: 200, headers: { "content-type": "application/rss+xml", etag } });
+      } }));
+      const source = (await service.register({ kind: "configured", integration_id: "custom-rss", preset_id: listTestFeedSourceCatalog()[0]!.id, values: {} })).source;
+      let pulls = 0;
+      const pull = () => service.sync(source.source_id, { idempotencyKey: `rss-catch-up-${++pulls}` });
+      const titles = () => service.feed.snapshot(DEMO_PROJECT_ID, { limit: 200, offset: 0 }).feed_items
+        .filter(item => item.source_id === source.source_id).map(item => Number(item.title.slice("Entry ".length))).sort((a, b) => a - b);
+      const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, index) => from + index);
+
+      // A new subscription starts with the newest twenty; what was older is not owed.
+      assert.equal((await pull()).created, 20);
+      assert.equal((await pull()).run.empty, true);
+      assert.deepEqual(titles(), range(11, 30));
+
+      // Forty-five more arrive at once, and five after the first pull of them.
+      published = 75;
+      const first = await pull();
+      assert.deepEqual([first.created, first.run.outcome], [20, "partial"]);
+      published = 80;
+      assert.equal((await pull()).created, 20);
+      const last = await pull();
+      assert.deepEqual([last.created, last.run.outcome], [10, "completed"]);
+      assert.deepEqual(titles(), range(11, 80));
+      assert.equal((await pull()).run.empty, true);
+      assert.deepEqual(validators, [null, '"30"', '"30"', null, null, '"80"']);
+    } finally {
+      store.close();
+    }
+  } finally {
+    resetSecretStoreCache();
+    if (oldHome === undefined) delete process.env.MOLIS_WORK_HOME; else process.env.MOLIS_WORK_HOME = oldHome;
+    if (oldBackend === undefined) delete process.env.MOLIS_WORK_SECRET_BACKEND; else process.env.MOLIS_WORK_SECRET_BACKEND = oldBackend;
+    rmSync(directory, { recursive: true, force: true });
+  }
 });

@@ -1,13 +1,16 @@
+import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
+import { declarationRefusal } from "./fixtures/declaration-manifest.js";
 import { pluginNameWords, projectDirectoryWords } from "@molis-ai/molis-work-ui-host";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { escapeHtml, inspectPluginLocales, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import {
-  BUILTIN_PLUGIN_CATALOG, islandEntries, pluginDirectoryFor, pluginMarketCards, pluginTabTitles, railEntries,
+  islandEntries, pluginDirectoryFor, pluginMarketCards, pluginTabTitles, railEntries,
   renderPickerExtend, renderPluginDirectoryData, renderPluginMarket, renderPluginRail, sanitizePluginDirectory, type PluginDirectoryEntry,
 } from "@molis-ai/molis-work-app-workbench";
-import { builtinMarketDirectory, installHostUiText, runningPluginDirectory, runWithLocale } from "@molis-ai/molis-work-app-local-host";
+import { pagePluginDirectory, installHostUiText, runningPluginDirectory } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { BUILDER_PLUGIN_ID, builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { pagePack } from "./fixtures/page-text.js";
 
@@ -37,12 +40,12 @@ test("FSS-36 RAC-1720 only fixed owner-bound display references replace the old 
     [{ key: "ledger.directory.name", fallback: "Some different source" }, true],
     [{ literal: " " }, false], [{ literal: " Ledger" }, false], [{ literal: "Line\nbreak" }, false],
     ["Not a reference", true],
-  ] as const) assert.throws(() => parsePluginManifest(withName(word, locales)), /name_text/u);
+  ] as const) assert.throws(() => parsePluginManifest(withName(word, locales)), declarationRefusal(/name_text/u));
   assert.doesNotThrow(() => parsePluginManifest(withName({ key: "common.control.open" }, false)));
   assert.throws(() => parsePluginManifest(manifestOf(LEDGER, "账本", [], { name_en: "Ledger" })), /name_en/u);
   for (const slot of ["navigator", "side", "stage"]) assert.throws(() =>
-    parsePluginManifest(manifestOf(LEDGER, "账本", [view(LEDGER, "nav", slot, "记账", { title_en: "Ledger" })])), /title_en/u);
-  assert.throws(() => parsePluginManifest(manifestOf(LEDGER, "账本", [], { summary_text: { literal: "Summary" } })), /summary/u);
+    parsePluginManifest(manifestOf(LEDGER, "账本", [view(LEDGER, "nav", slot, "记账", { title_en: "Ledger" })])), declarationRefusal(/title_en/u));
+  assert.throws(() => parsePluginManifest(manifestOf(LEDGER, "账本", [], { summary_text: { literal: "Summary" } })), declarationRefusal(/summary/u));
 });
 
 test("W1-c2 a list that names a plugin reads its name and summary by the prefix its Manifest declares, as its directory entry does", () => {
@@ -106,27 +109,27 @@ test("RAC-1721 RAC-1722 RAC-1723 RAC-1724 navigation uses the view's own title, 
 });
 
 const en = { artifacts: "Artifacts", "plugin-builder": "Plugin Studio", images: "Images", lingguang: "Lingguang", todo: "Todo", workflows: "Workflows" };
-const zh = { artifacts: "成果", "plugin-builder": "插件创作工作台", images: "图片", lingguang: "灵光", todo: "待办", workflows: "工作流程" };
+const zh = { artifacts: "成果", "plugin-builder": "插件创作工作台", images: "图片", lingguang: "灵光", todo: "待办", workflows: "工作流" };
 
 test("FSS-36 RAC-1725 RAC-1728 the built-in names, market summaries and tab names follow their exact registration", () => {
   for (const [locale, names] of [["zh", zh], ["en", en]] as const) runWithLocale(locale, () => {
-    const directory = builtinMarketDirectory(), titles = pluginTabTitles(directory), enabled = directory.map(item => item.plugin_id);
+    const directory = pagePluginDirectory(), titles = pluginTabTitles(directory), enabled = directory.map(item => item.plugin_id);
     const rail = renderPluginRail(primitives, enabled, directory), market = renderPluginMarket(primitives, directory);
     const extend = renderPickerExtend(primitives, [], true);
     for (const [id, name] of Object.entries(names)) {
       const key = id === "artifacts" ? id : id === "plugin-builder" ? BUILDER_PLUGIN_ID : builtinPluginUuid(id);
       assert.equal(titles[key], name);
       assert.match(id === "plugin-builder" ? extend : rail, new RegExp(`<span(?: [^>]*)?>${name}</span>`, "u"), id);
-      if (pluginMarketCards(directory).some(card => card.surface === key)) assert.ok(market.includes(`<h2>${name}</h2>`), id);
+      if (pluginMarketCards(directory).some(card => card.surface === key)) assert.ok(market.includes(`<h3>${name}</h3>`), id);
     }
     assert.equal(pluginMarketCards(directory).find(entry => entry.id === builtinPluginUuid("todo"))?.copy, locale === "en"
       ? "Write down what needs doing, what’s for today, and who you’re waiting on." : "记下要做的事，分清今天、在等谁。");
-    assert.equal(t.text("workbench.documents-state.expand-directory"), locale === "en" ? "Expand directory" : "展开目录");
+    assert.equal(t.text("workbench.settings-navigation.expand-directory"), locale === "en" ? "Expand directory" : "展开目录");
   });
 });
 
 test("RAC-1726 RAC-1729 RAC-2733 all shipped Manifests keep their names through a round trip", () => {
-  for (const entry of BUILTIN_PLUGIN_CATALOG) {
+  for (const entry of PAGE_REGISTRATIONS) {
     const roundTrip = parsePluginManifest(JSON.parse(JSON.stringify(entry.manifest)));
     const id = entry.manifest.ui.locales!.text_prefix!;
     assert.ok(roundTrip.name_text && "key" in roundTrip.name_text, id);
@@ -136,7 +139,7 @@ test("RAC-1726 RAC-1729 RAC-2733 all shipped Manifests keep their names through 
     for (const locale of ["zh", "en", "ja"]) {
       const { messages } = pagePack(id, locale);
       assert.ok(messages[name] && messages[summary], id);
-      const shown = runWithLocale(locale, () => builtinMarketDirectory().find(item => item.plugin_id === roundTrip.plugin_uuid));
+      const shown = runWithLocale(locale, () => pagePluginDirectory().find(item => item.plugin_id === roundTrip.plugin_uuid));
       assert.equal(shown?.name, messages[name], id);
       assert.equal(shown?.summary, messages[summary], id);
     }

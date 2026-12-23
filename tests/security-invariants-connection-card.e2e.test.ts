@@ -6,7 +6,7 @@ import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 // went to the Host. The Host route's own refusals are tests/security-invariants-connection-card.test.ts.
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
-import { withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { LocalHostHttpClient, projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 
@@ -29,6 +29,10 @@ const OBSERVE = `(() => {
   const post = MessagePort.prototype.postMessage;
   MessagePort.prototype.postMessage = function (message, ...rest) {
     window.cnPort = this;
+    if (message?.type === "connection-need-layout" && message.box && message.box.x === window.holdBoxAt) {
+      window.releaseBox = () => { delete window.holdBoxAt; post.call(this, message, ...rest); };
+      return;
+    }
     if (message && typeof message.type === "string" && message.type.startsWith("connection-need-")) window.cnDown.push(JSON.parse(JSON.stringify(message)));
     return post.call(this, message, ...rest);
   };
@@ -49,7 +53,8 @@ type Sent = { url: string; method: string; body: { operation?: string; connectio
 const WAIT_MS = 30_000;
 
 async function open(t: TestContext) {
-  const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome }); if (!browser) return null;
+  const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome, requireChrome: true });
+  assert.ok(browser, "Chrome is required for security-invariants connection-card E2E");
   await browser.setViewport(1440, 960);
   // A slower CI runner takes well over the shared 10 s for a card or a page to come up (the merge queue timed out at different steps
   // each run): every wait in this file has at least WAIT_MS. What is waited for is unchanged.
@@ -65,7 +70,8 @@ async function open(t: TestContext) {
   await client.post(`/api/settings/projects/${projectId}/plugins`, { plugin_id: builtinPluginUuid("feed"), expected_revision: await projectPluginRevision(client, projectId) });
   const api = `/projects/${projectId}/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51`;
   const source = (await client.post<{ source: { source_id: string } }>(api + "/sources/accounts", { service: "github", name: "Card source" })).source.source_id;
-  await pluginFrameInitScript(t, browser, `window.molisWorkbenchPluginFactories=new Proxy({}, {set(target,key,value){target[key]=key==='${builtinPluginUuid("feed")}'?host=>{window.pageHost=host;return value(host)}:value;return true}});${OBSERVE}`);
+  await pluginFrameInitScript(t, browser, OBSERVE);
+  browser.observePageClient(builtinPluginUuid("feed"), "window.pageHost=host;");
   const child = atLeast(await pluginFrameBrowser(t, browser, builtinPluginUuid("feed")));
   await browser.navigate(() => browser.command("Page.navigate", { url: browser.origin + `/projects/${projectId}/?openPlugin=${builtinPluginUuid("feed")}` }, browser.sessionId));
   await child.waitFor("window.pageHost");
@@ -96,9 +102,11 @@ async function open(t: TestContext) {
     await browser.command("Input.dispatchMouseEvent", { type: "mousePressed", ...point, button: "left", clickCount: 1 }, browser.sessionId);
     await browser.command("Input.dispatchMouseEvent", { type: "mouseReleased", ...point, button: "left", clickCount: 1 }, browser.sessionId);
   };
-  const space = async () => {
-    await browser.command("Input.dispatchKeyEvent", { type: "keyDown", key: " ", code: "Space", windowsVirtualKeyCode: 32, text: " " }, browser.sessionId);
-    await browser.command("Input.dispatchKeyEvent", { type: "keyUp", key: " ", code: "Space", windowsVirtualKeyCode: 32 }, browser.sessionId);
+  /** `at`: when the key was pressed, in ms since the epoch, however late a busy runner brings it to the page (steady-press.ts). */
+  const space = async (at?: number) => {
+    const stamp = at === undefined ? {} : { timestamp: at / 1000 };
+    await browser.command("Input.dispatchKeyEvent", { type: "keyDown", key: " ", code: "Space", windowsVirtualKeyCode: 32, text: " ", ...stamp }, browser.sessionId);
+    await browser.command("Input.dispatchKeyEvent", { type: "keyUp", key: " ", code: "Space", windowsVirtualKeyCode: 32, ...stamp }, browser.sessionId);
   };
   const settle = (ms = 650) => new Promise(resolve => setTimeout(resolve, ms));
   /** As a person waits: the card has held still for the steady time and shows ready. */
@@ -227,9 +235,9 @@ test("S-plugin-connection-card ASC-68 C3-4 C3-8 C3-9 ASC-67 a press counts only 
   // C3-4: the focus arrives on the account (as by Tab) and Space follows within 100 ms.
   await p.ready();
   // Focus the account afresh (the earlier press left it focused), as Tab arriving on it would.
-  await browser.evaluate(`(() => { document.activeElement?.blur(); document.querySelector(${JSON.stringify(p.control(use))}).focus(); })()`);
+  const focused = await browser.evaluate<number>(`(() => { document.activeElement?.blur(); document.querySelector(${JSON.stringify(p.control(use))}).focus(); return performance.timeOrigin + performance.now(); })()`);
   await p.settle(60);
-  await p.space();
+  await p.space(focused + 60);
   await p.settle(250);
   assert.deepEqual(await p.writes(), [], "C3-4 a key press right after the focus arrived does not write");
   await browser.evaluate("document.activeElement.blur()");
@@ -302,7 +310,11 @@ test("ASC-70 BL-917 S-plugin-connection-card a source the person adds without an
   assert.equal(await child.evaluate(`!!document.querySelector(${JSON.stringify(config(added) + " [data-feed-connection-need]")})`), true, "the card's place is in the new source's row");
   assert.equal(await child.evaluate(`document.querySelector(${JSON.stringify(picker(added))}).hidden`), true, "the picker steps aside while the card shows");
   await p.ready();
-  await p.press(p.control("use:" + account.connection_id));
+  // A refresh can move the new row after the card first reports ready. Wait for the chosen control itself to settle, then press once.
+  const use = p.control("use:" + account.connection_id);
+  await browser.evaluate(`document.querySelector(${JSON.stringify(use)}).focus({ preventScroll: true })`);
+  await browser.waitFor(`document.querySelector(${JSON.stringify(use + ":focus:not([aria-disabled])")})?.closest("${CARD}:not([data-unready])")`);
+  await p.press(use);
   // The page's requests to its own routes are carried by the outer document, so the pull is recorded there.
   await browser.waitFor(`window.cnSent.some(item => item.url.endsWith("/sources/" + ${JSON.stringify(added)} + "/sync"))`);
   assert.equal((await p.bound(added))?.connection_id, account.connection_id, "the chosen account is on the new source");
@@ -343,14 +355,6 @@ test("DRT-13 S-plugin-connection-card 还不能一键连接 opens the connection
   await browser.waitFor(`document.querySelector(${JSON.stringify(CARD)})?.dataset.stage === "unsupported"`, 10_000);
   await p.shown("settings");
   await p.ready();
-  // The connections page lands on the service it was opened for: once it has bound, it scrolls that service to the top of the settings
-  // column (smoothly, unless the person asked for less motion) and puts the focus on its toggle, which carries the return bar above it
-  // out of view. The smooth scroll runs off the main thread, so the page's own measures can still show the bar in place while it goes;
-  // a press then lands on what slides under it (CI: on the service's "not one-click yet" line). Noted from here: when the focus reached
-  // the service (the landing scroll began) and when the column last finished a scroll.
-  await browser.evaluate(`(() => { window.connectionsLanding = { focused: null, ended: null };
-    document.addEventListener("focusin", event => { if (event.target.closest?.('[data-connector-item="github"]')) window.connectionsLanding.focused ??= performance.now(); }, true);
-    document.addEventListener("scrollend", event => { if (event.target instanceof Element && event.target.matches(".settings-content")) window.connectionsLanding.ended = performance.now(); }, true); })()`);
   await p.press(p.control("settings"));
   await browser.waitFor("document.body.dataset.desktopSurface === 'settings' && document.querySelector('[data-settings-return-bar]')", 15_000);
   const trip = await browser.evaluate<{ need: unknown; claim: boolean }>(`Object.values(JSON.parse(sessionStorage.getItem("molis-work:return-trips")))[0][0]`);
@@ -360,15 +364,207 @@ test("DRT-13 S-plugin-connection-card 还不能一键连接 opens the connection
   p.account("Connected meanwhile");
   const reads = async () => (await p.sent()).filter(item => item.body?.operation === "read").length;
   const before = await reads();
-  // As a person does: wait for the page to stop moving (its landing scroll has ended), then scroll back up to the bar and press 回去.
-  await browser.waitFor(`(() => { const { focused, ended } = window.connectionsLanding; return focused !== null && ended !== null && ended > focused; })()`);
-  await browser.evaluate(`document.querySelector('[data-settings-return-bar]').scrollIntoView({ behavior: 'instant', block: 'center' })`);
+  // Landing on a service can scroll the settings. The return stays beside the input throughout.
+  await browser.waitFor("document.querySelector('[data-work-line-slot] [data-return-bar-back]')?.checkVisibility()");
   await browser.click("[data-settings-return-bar] [data-return-bar-back]");
   await browser.waitFor(`document.body.dataset.desktopSurface === '${builtinPluginUuid("feed")}'`, 15_000);
   await browser.waitFor(`document.querySelector(${JSON.stringify(CARD)})?.dataset.stage === "choose"`, 15_000);
   assert.equal(await reads(), before + 1, "the card reads its target once more");
   assert.deepEqual(await p.writes(), [], "nothing is put on the place for the person");
   assert.equal(await browser.evaluate(`sessionStorage.getItem("molis-work:return-trips")`), null, "the trip is claimed and gone");
+});
+
+test("a connection card keeps a real press across edits, a save notice and a ticking clock, but not a layout shift", async t => {
+  const p = await open(t); if (!p) return;
+  const { browser, child } = p;
+  p.account("Typing");
+  await child.evaluate(`(() => {
+    const form = document.body.appendChild(document.createElement("div"));
+    form.style.cssText = "position:fixed;left:24px;top:24px;width:560px;z-index:2147483647";
+    form.innerHTML = '<div id="row" style="height:44px"><input id="edit"><span id="saved"></span><span id="clock">0</span></div><div id="place"></div>';
+    const edit = form.querySelector("input"), saved = form.querySelector("#saved");
+    edit.oninput = () => { saved.textContent = edit.value; };
+    edit.onblur = () => { saved.textContent = "已保存"; };
+  })()`);
+  await p.ask("place", "position:relative;width:100%");
+  await p.shown("cancel");
+  await p.ready();
+  const use = `${CARD} [data-framed-control^="use:"]`;
+  const mouse = (type: string, point: { x: number; y: number }) =>
+    browser.command("Input.dispatchMouseEvent", { type, ...point, button: "left", clickCount: 1 }, browser.sessionId);
+  // Growing the preceding row keeps the pointer inside the same button but invalidates the press.
+  const start = await p.centre(use);
+  await mouse("mousePressed", start);
+  await child.evaluate('document.getElementById("row").style.height = "50px"');
+  await browser.waitFor(`(() => {
+    const button = document.querySelector('${use}').getBoundingClientRect();
+    return button.y + button.height / 2 === ${start.y + 6} && document.querySelector('${CARD}').hasAttribute("data-unready");
+  })()`);
+  assert.equal((await p.centre(use)).y, start.y + 6);
+  await mouse("mouseReleased", start);
+  assert.equal(await p.note(), "刚移动过，请再点一次");
+  assert.deepEqual(await p.writes(), []);
+
+  await p.ready();
+  // A real press puts the focus in the frame: a cross-origin frame cannot take it with focus() alone.
+  await child.click("#edit");
+  await child.evaluate("window.cnDown = []");
+  await child.frameCommand("Input.insertText", { text: "草稿" });
+  await child.waitFor('document.getElementById("saved").textContent === "草稿"');
+  await child.evaluate(`window.timer = setInterval(() => {
+    const text = document.getElementById("clock").firstChild;
+    text.data = String(Number(text.data) + 1);
+  }, 100)`);
+  const point = await p.centre(use);
+  await mouse("mousePressed", point);
+  await child.waitFor('document.getElementById("saved").textContent === "已保存"');
+  const ticks = await child.evaluate<number>('Number(document.getElementById("clock").textContent)');
+  await child.waitFor(`Number(document.getElementById("clock").textContent) >= ${ticks + 2}`);
+  const layouts = await child.evaluate('cnDown.filter(message => message.type === "connection-need-layout")');
+  await mouse("mouseReleased", point);
+  await child.evaluate("clearInterval(window.timer)");
+  assert.deepEqual(layouts, []);
+  assert.equal(await p.answer("place"), "connected: Typing");
+  assert.deepEqual((await p.writes()).map(write => write.body?.operation), ["bind"]);
+  assert.ok(await p.bound());
+});
+
+test("framed positioning follows translation, refuses a press during motion and goes idle", { timeout: 120_000 }, async t => {
+  const p = await open(t); if (!p) return;
+  const { browser, child } = p;
+  p.account("Position test");
+  // Count only positioning callbacks, identified by a read of this card or its place. Include the other
+  // getBoundingClientRect calls in those callbacks (frame, clipping ancestors, fixed controls, etc.).
+  const count = `(() => {
+    const frame = window.requestAnimationFrame, rect = Element.prototype.getBoundingClientRect;
+    const counts = window.positionCounts = { frames: 0, reads: 0 }, positioning = new WeakSet();
+    let reads = 0, measured = false;
+    Element.prototype.getBoundingClientRect = function () {
+      ++reads;
+      if (this.id === "place" || this.hasAttribute("data-connection-need-area")) measured = true;
+      return rect.call(this);
+    };
+    window.requestAnimationFrame = callback => frame.call(window, time => {
+      reads = 0; measured = false;
+      callback(time);
+      if (measured) positioning.add(callback);
+      if (positioning.has(callback)) { ++counts.frames; counts.reads += reads; }
+    });
+  })()`;
+  await Promise.all([child.evaluate(count), browser.evaluate(count)]);
+  await p.ask("place", "left:24px;top:24px;width:560px");
+  await p.shown("cancel");
+  await p.ready();
+  const sample = `(() => {
+    const counts = window.positionCounts, before = { ...counts };
+    counts.frames = counts.reads = 0;
+    return before;
+  })()`;
+  type Counts = { frames: number; reads: number };
+  const read = () => Promise.all([child.evaluate<Counts>(sample), browser.evaluate<Counts>(sample)]);
+  for (const initial of await read()) assert.ok(initial.frames > 0 && initial.reads > 0, "saw initial placement");
+  await browser.evaluate("window.idleStart = performance.now()");
+  await browser.waitFor("performance.now() - window.idleStart >= 5000");
+  const idle = await read();
+  t.diagnostic(`5 s positioning [page, shell] ${JSON.stringify(idle)}`);
+  assert.deepEqual(idle, [{ frames: 0, reads: 0 }, { frames: 0, reads: 0 }]);
+
+  const card = `document.querySelector('${CARD}')`, frame = `document.querySelector("iframe[data-plugin-frame='${builtinPluginUuid("feed")}']")`;
+  const at = (x: number) => browser.waitFor(`Math.abs(${card}.getBoundingClientRect().left - ${frame}.getBoundingClientRect().left - ${x}) < .5`);
+  const before = await browser.evaluate<number>(`${card}.getBoundingClientRect().left`);
+  // Neither translation resizes the place. Moving only the parent frame sends no layout from the page.
+  await child.evaluate('document.getElementById("place").style.transform = "translateX(40px)"');
+  await at(64);
+  await browser.evaluate(`${frame}.style.transform = "translateX(18px)"`);
+  await at(64);
+  assert.equal(await browser.evaluate(`${card}.getBoundingClientRect().left`), before + 58);
+  assert.deepEqual(await browser.evaluate(`[${card}.offsetWidth, ${card}.offsetHeight]`), [560, WIDE]);
+  // Scrolling the containing block already moves both siblings. Do not subtract its scroll twice.
+  await browser.evaluate(`(() => {
+    const root = ${frame}.parentElement;
+    root.style.setProperty("overflow", "hidden", "important");
+    root.appendChild(document.createElement("div")).style.cssText = "position:absolute;top:100%;width:20px;height:60px";
+    root.scrollTop = 16;
+  })()`);
+  await p.ready();
+  assert.equal(await browser.evaluate(`${frame}.parentElement.scrollTop`), 16);
+  assert.equal(await browser.evaluate(`${card}.getBoundingClientRect().top - ${frame}.getBoundingClientRect().top`), 24);
+
+  // Keep the travel inside the button so even a late trusted press still reaches the same account.
+  const use = `${CARD} [data-framed-control^="use:"]`;
+  await child.evaluate(`(() => {
+    const style = new CSSStyleSheet();
+    style.replaceSync("@keyframes slidePlace { from { transform:translateX(50px) } to { transform:translateX(70px) } }");
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, style];
+    document.getElementById("place").style.animation = "slidePlace 1s linear infinite alternate";
+  })()`);
+  await browser.waitFor(`${card}.getBoundingClientRect().left > ${before + 68}`);
+  const during = await browser.evaluate<number>(`${card}.getBoundingClientRect().left`);
+  await browser.waitFor(`Math.abs(${card}.getBoundingClientRect().left - ${during}) > 3`);
+  await p.press(use);
+  assert.equal(await p.note(), "刚移动过，请再点一次");
+  assert.deepEqual(await p.writes(), []);
+  assert.equal(await p.bound(), null);
+  await child.evaluate('document.getElementById("place").style.animation = "none"');
+  await at(64);
+  await p.ready();
+  await read();
+  await browser.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
+  assert.deepEqual(await read(), idle, "cancelling the animation also stopped both positioning callbacks");
+  await p.press(use);
+  assert.equal(await p.answer("place"), "connected: Position test");
+  assert.equal((await p.writes()).length, 1);
+});
+
+test("framed areas hide on overlap, recover on separation and refuse a covered header", { timeout: 120_000 }, async t => {
+  const p = await open(t); if (!p) return;
+  const { browser, child } = p;
+  p.account("First");
+  const api = `/projects/${browser.projectId}/api/plugins/${builtinPluginUuid("feed")}/sources/accounts`;
+  const second = await p.client.post<{ source: { source_id: string } }>(api, { service: "github", name: "Second" });
+  await p.ask("first", "left:24px;top:24px;width:510px");
+  await p.shown("cancel");
+  await p.ask("second", "left:44px;top:24px;width:480px", { ...p.target, record_key: second.source.source_id });
+  const holders = '[...document.querySelectorAll("[data-framed-area]")]';
+  await browser.waitFor(`${holders}.length === 2 && ${holders}.every(el => el.inert && !el.checkVisibility({ visibilityProperty: true }))`);
+  await child.evaluate('document.getElementById("second").style.top = "380px"');
+  await browser.waitFor(`${holders}.length === 2 && ${holders}.every(el => !el.inert && el.checkVisibility({ visibilityProperty: true }))`);
+  await child.evaluate('document.getElementById("second").remove()');
+  await browser.waitFor(`${holders}.length === 1`);
+  await child.evaluate('document.getElementById("first").hidden = true');
+  await browser.waitFor(`!${holders}.length`);
+  await child.evaluate('document.getElementById("first").hidden = false');
+  await p.shown("cancel");
+  await p.ready();
+
+  // Hold the new box on the real port. The old, still visible position must no longer accept a press.
+  await child.evaluate('window.holdBoxAt = 72; document.getElementById("first").style.left = "72px"');
+  await child.waitFor("window.releaseBox");
+  await browser.waitFor(`document.querySelector('${CARD}').hasAttribute("data-unready")`);
+  await p.press(`${CARD} [data-framed-control^="use:"]`);
+  assert.equal(await p.note(), "刚移动过，请再点一次");
+  assert.deepEqual(await p.writes(), []);
+  await child.evaluate("window.releaseBox()");
+  await p.ready();
+
+  // Pinch zoom changes the visible viewport without changing the width of the page's place.
+  await browser.command("Emulation.setPageScaleFactor", { pageScaleFactor: 3 }, browser.sessionId);
+  await browser.waitFor(`visualViewport.height < ${WIDE} && document.querySelector('${CARD}')?.offsetHeight === Math.floor(visualViewport.height)`);
+  await browser.command("Emulation.setPageScaleFactor", { pageScaleFactor: 1 }, browser.sessionId);
+  await browser.waitFor(`document.querySelector('${CARD}')?.offsetHeight === ${WIDE}`);
+  await p.ready();
+
+  await browser.evaluate(`(() => {
+    const rect = document.querySelector('${CARD} [data-framed-area-head]').getBoundingClientRect();
+    const cover = document.body.appendChild(document.createElement("div"));
+    cover.style.cssText = "position:fixed;z-index:2147483647;background:white";
+    Object.assign(cover.style, { left: rect.left+"px", top: rect.top+"px", width: rect.width+"px", height: rect.height+"px" });
+  })()`);
+  await p.press(`${CARD} [data-framed-control^="use:"]`);
+  assert.equal(await p.note(), "请先让这一块完整显示");
+  assert.deepEqual(await p.writes(), []);
+  assert.equal(await p.bound(), null);
+  assert.equal(await p.bound(second.source.source_id), null);
 });
 
 // Moved here from the task grants area's tests (its area is gone, batch 113 P3a): the shared framed-area registry mounts only the areas
@@ -428,8 +624,8 @@ async function smallestWindowCard(t: TestContext, forge = false) {
     for await (const _chunk of request) { /* not called: only the account is picked */ }
     response.writeHead(500); response.end();
   });
-  const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome });
-  if (!browser) return null;
+  const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome, requireChrome: true });
+  assert.ok(browser, "Chrome is required for security-invariants connection-card E2E");
   const { command, sessionId, navigate, origin, projectId, homeDirectory } = browser;
   const account = imageAccount(homeDirectory);
   const images = await pluginFrameBrowser(t, browser, builtinPluginUuid("images"));

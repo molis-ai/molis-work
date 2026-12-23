@@ -2,12 +2,19 @@ import { lstat } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 import { browserSiteDeclarations, PLUGIN_PACKAGE_FILES, type PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ActionError, defineErrorCodes, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginDevelopmentResult } from "@molis-ai/molis-work-contracts/platform/tooling";
 import type { ManifestAdvisory } from "@molis-ai/molis-work-plugin-sdk";
-import { validatePluginLocaleFiles, validatePluginManifestFile } from "./validate.js";
 import { createPluginProject } from "./create.js";
-import { preparePluginProject, readPluginPackageFile, writePluginPackageFile } from "./package-files.js";
-import { BUNDLED_PACK_OPTIONS_FILE, prepareContentProject } from "./pack-bundled.js";
+import {
+  BUNDLED_PACK_OPTIONS_FILE,
+  prepareContentProject,
+  preparePluginProject,
+  readPluginPackageFile,
+  validatePluginLocaleFiles,
+  validatePluginManifestFile,
+  writePluginPackageFile,
+} from "./pack.js";
 
 /**
  * The four commands (BLIND-13), each without ceremony: `create` makes the UUID, `dev` keeps its state in a temporary directory and holds
@@ -77,17 +84,29 @@ const isDirectory = async (path: string) => (await lstat(path).catch(() => null)
 /** A source directory as a package: a plugin with `manifest.json`, or a Skill pack with `pack-content.json` and `skills/`. */
 async function bundleDirectory(directory: string, mode: "pack" | "install", report: (notes: readonly ManifestAdvisory[]) => void) {
   if (await lstat(join(directory, PLUGIN_PACKAGE_FILES.manifest)).catch(() => null)) return preparePluginProject(directory, mode, report);
-  if (await lstat(join(directory, BUNDLED_PACK_OPTIONS_FILE)).catch(() => null)) return prepareContentProject(directory, mode);
-  throw cliErrors.command_failed(`目录里没有 ${PLUGIN_PACKAGE_FILES.manifest}（插件），也没有 ${BUNDLED_PACK_OPTIONS_FILE}（技能包）：${directory}`);
+  const packDescriptor = await lstat(join(directory, BUNDLED_PACK_OPTIONS_FILE)).catch(() => null);
+  if (packDescriptor) {
+    if (packDescriptor.isSymbolicLink() || !packDescriptor.isFile()) {
+      throw pluginErrors.package_invalid("Skill pack descriptor must be a regular file", {
+        key: "workbench.plugin-cli.error.regular-file", args: { file: BUNDLED_PACK_OPTIONS_FILE },
+      });
+    }
+    return prepareContentProject(directory, mode);
+  }
+  throw cliErrors.command_failed("No plugin or skill pack descriptor found", {
+    key: "workbench.plugin-cli.error.project-missing", args: { directory, pluginFile: PLUGIN_PACKAGE_FILES.manifest, skillFile: BUNDLED_PACK_OPTIONS_FILE },
+  });
 }
 
-const failure = (error: unknown, fallback: { code: string; message: string }) => {
-  const code = error && typeof error === "object" && "code" in error && typeof error.code === "string" ? error.code : fallback.code;
-  const message = error instanceof Error ? error.message : fallback.message;
+const failure = (error: unknown, fallback: { code: string; message: string; text_key?: string }) => {
+  const coded = error && typeof error === "object" && "code" in error && typeof error.code === "string" ? error.code : undefined;
+  const code = coded ?? fallback.code;
+  const message = error instanceof Error && !(error instanceof SyntaxError) ? error.message : fallback.message;
   const raw = error && typeof error === "object" && "details" in error ? error.details : undefined;
   const details = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : undefined;
-  return { code, message, ...(details ? { details } : {}),
-    ...(error instanceof ActionError && error.text_key ? { text_key: error.text_key, text_args: error.text_args } : {}) };
+  const words = error instanceof ActionError && error.text_key ? { text_key: error.text_key, text_args: error.text_args }
+    : coded === undefined ? { text_key: fallback.text_key } : {};
+  return { code, message, ...(details ? { details } : {}), ...words };
 };
 
 function say(output: PluginCliOutput, stream: "stdout" | "stderr", value: Record<string, unknown>): void {
@@ -124,7 +143,7 @@ export async function runPluginCli(args: readonly string[], output: PluginCliOut
       say(output, "stdout", { created: true, ...result });
       return 0;
     } catch (error) {
-      say(output, "stderr", { created: false, ...failure(error, { code: cliErrors.command_failed("").code, message: "Plugin create failed" }) });
+      say(output, "stderr", { created: false, ...failure(error, cliErrors.command_failed("Plugin create failed", { key: "common.error.internal" })) });
       return 1;
     }
   }
@@ -140,13 +159,13 @@ export async function runPluginCli(args: readonly string[], output: PluginCliOut
         ...(sites.length ? { browser_sites: sites } : {}), ...(localeNotes.length ? { locale_notes: localeNotes } : {}), ...authorNotes(advisories) });
       return 0;
     } catch (error) {
-      say(output, "stderr", { packed: false, ...failure(error, { code: "plugin.package_invalid", message: "Plugin pack failed" }) });
+      say(output, "stderr", { packed: false, ...failure(error, { code: "plugin.package_invalid", message: "Plugin pack failed", text_key: "common.error.invalid" }) });
       return 1;
     }
   }
   if (command === "dev") {
     try {
-      if (!host) throw cliErrors.host_required("dev 要在 Molis Work 本体的命令里跑：molis-work plugin dev …（仓库里是 node dist/cli/main.js plugin dev …）；molis-work-plugin 是不带 Host 的独立工具，不另建一套数据库");
+      if (!host) throw cliErrors.host_required("Development requires molis-work plugin dev", { key: "workbench.plugin-cli.error.app-command", args: { command: "molis-work plugin dev" } });
       const state = read.options.get("state"), locale = read.options.get("locale");
       const file = join(first, PLUGIN_PACKAGE_FILES.manifest);
       const advisories: ManifestAdvisory[] = [];
@@ -156,19 +175,18 @@ export async function runPluginCli(args: readonly string[], output: PluginCliOut
       say(output, "stdout", { ...result, ...(localeNotes.length ? { locale_notes: localeNotes } : {}), ...authorNotes(advisories) });
       return result.health.ok && result.poll.ok ? 0 : 1;
     } catch (error) {
-      const message = error instanceof Error ? error.message : "Plugin development run failed";
-      say(output, "stderr", { developed: false, ...failure(error, { code: cliErrors.development_failed(message).code, message }) });
+      say(output, "stderr", { developed: false, ...failure(error, cliErrors.development_failed("Plugin development run failed", { key: "common.error.internal" })) });
       return 1;
     }
   }
   try {
-    if (!host) throw cliErrors.host_required("install 要在 Molis Work 本体的命令里跑：molis-work plugin install …；molis-work-plugin 是不带 Host 的独立工具，不另建一套安装");
+    if (!host) throw cliErrors.host_required("Installation requires molis-work plugin install", { key: "workbench.plugin-cli.error.app-command", args: { command: "molis-work plugin install" } });
     const advisories: ManifestAdvisory[] = [];
     const bundle = await isDirectory(first) ? (await bundleDirectory(first, "install", notes => advisories.push(...notes))).bundle : await readPluginPackageFile(first);
     say(output, "stdout", { ...await host.install({ bundle, project_id: second ?? PERSONAL_SPACE_PROJECT_ID }), ...authorNotes(advisories) });
     return 0;
   } catch (error) {
-    say(output, "stderr", { installed: false, ...failure(error, { code: "plugin.install_failed", message: "Plugin install failed" }) });
+    say(output, "stderr", { installed: false, ...failure(error, { code: "plugin.install_failed", message: "Plugin install failed", text_key: "common.error.internal" }) });
     return 1;
   }
 }

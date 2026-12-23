@@ -2,6 +2,7 @@ import type { CodingChangeSet, TextDiffRow } from "@molis-ai/molis-work-contract
 import { alignSplitRows, compareTexts, textDiffRow } from "./text-diff.js";
 import { hunkRows, parseUnifiedDiff } from "./unified-diff.js";
 
+export { compareTexts } from "./text-diff.js";
 export { countChangedLines, hunkRows, parseUnifiedDiff, unifiedErrors, unifiedPatch, type UnifiedHunk, type UnifiedPatchFile } from "./unified-diff.js";
 
 /**
@@ -198,7 +199,7 @@ export interface DiffViewModel<Group extends string = string> {
   readonly primitives: DiffViewPrimitives;
   readonly labels: DiffViewLabels;
   readonly line_feedback?: boolean;
-  /** Unchanged runs further than this many lines from a change fold behind a reveal row; omitted, every row shows. */
+  /** Unchanged runs further than this many lines from a change fold behind a reveal row (`bindDiffFolds` in `/browser` opens it); omitted, every row shows. */
   readonly fold_context?: number;
   /** False when the host already names the file and version above the comparison. */
   readonly sides?: boolean;
@@ -217,9 +218,7 @@ export function renderDiff(model: DiffViewModel): string {
   const header = view.before === undefined || view.after === undefined || model.sides === false
     || labels.before === undefined || labels.after === undefined || labels.pinned === undefined
     ? ""
-    : `<header class="mw-diff-sides"><span class="mw-diff-path">${escape(p.text(labels.before, { path: view.before.path, version: view.before.content_version }))}</span>`
-      + `<span class="mw-diff-source">${escape(p.text(labels.after, { path: view.after.path, version: view.after.content_version }))}</span>`
-      + `<span class="mw-diff-source">${escape(p.text(labels.pinned, { workspace: view.after.workspace_name }))}</span></header>`;
+    : headerHtml(view.before, view.after, { ...labels, before: labels.before, after: labels.after, pinned: labels.pinned }, view.rows, p);
   const notices = [
     ...(view.metadata_changes ?? []),
     view.mismatch ? p.text(labels.mismatch) : "",
@@ -248,13 +247,27 @@ export function renderDiff(model: DiffViewModel): string {
     + `${header}${noticeHtml}${renderFileList(model)}${body}</section>`;
 }
 
+/**
+ * What is compared, once: the file (both names when they differ), where its content is held, and how much changed. Which fixed version
+ * each side is stays in the name's hint. A page puts its own controls at the end of this bar.
+ */
+function headerHtml(before: DiffSide, after: DiffSide, labels: { before: string; after: string; pinned: string }, rows: readonly TextDiffRow[], p: DiffViewPrimitives): string {
+  const sides = [p.text(labels.before, { path: before.path, version: before.content_version }), p.text(labels.after, { path: after.path, version: after.content_version })];
+  const added = rows.filter((row) => row.kind === "insert").length, removed = rows.filter((row) => row.kind === "delete").length;
+  return `<header class="mw-diff-sides"><div class="mw-diff-about"><h2 class="mw-diff-path" title="${p.escape(sides.join("\n"))}"><span dir="ltr">${p.escape(before.path === after.path ? after.path : `${before.path} → ${after.path}`)}</span></h2>`
+    + `<p class="mw-diff-source">${p.escape(p.text(labels.pinned, { workspace: after.workspace_name }))}</p></div>${added + removed === 0 ? "" : countsHtml(added, removed, p)}</header>`;
+}
+
+const countsHtml = (added: number, removed: number, { escape }: DiffViewPrimitives): string =>
+  `<span class="mw-diff-counts"><span data-sign="insert">+${escape(added)}</span> <span data-sign="delete">−${escape(removed)}</span></span>`;
+
 function renderFileList(model: DiffViewModel): string {
   const { escape } = model.primitives;
   if (model.view.files.length <= 1 || model.sides === false) return "";
   return `<ul class="mw-diff-files">${model.view.files.map((file, index) =>
     `<li data-kind="${escape(file.kind)}"><button type="button" data-action="code.show-file"`
     + ` data-change-index="${index}" data-path="${escape(file.path)}"><span class="mw-diff-file-n">${index + 1}.</span> <span class="mw-diff-path"><span dir="ltr">${escape(file.path)}</span></span></button>`
-    + `<span class="mw-diff-counts"><span data-sign="insert">+${escape(file.added_lines)}</span> <span data-sign="delete">−${escape(file.removed_lines)}</span></span></li>`).join("")}</ul>`;
+    + `${countsHtml(file.added_lines, file.removed_lines, model.primitives)}</li>`).join("")}</ul>`;
 }
 
 /**

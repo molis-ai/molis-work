@@ -1,11 +1,15 @@
-import type { ActionSubject } from "./action-subject.js";
+import type { ActionSubject } from "./action-types-meta.js";
 import type { InvalidateTarget, InvalidateTopic, PluginRefreshPolicy } from "./refresh.js";
+import type { UiTransferHint } from "./ui-transfer.js";
+
+/** Kept on this path for the shell and Host; the recognizer itself lives with the contribution points in `refresh.ts`. */
+export { isInvalidateTopic } from "./refresh.js";
 
 /**
  * Platform state a shell page shows: the Home's appearance, the sync status, connection authorizations (a login a page is
  * waiting for ended, connected or not), live Assistant work / subtask updates, and discussion / cloud-IM updates.
  */
-export type PlatformShellTopic = "appearance" | "sync" | "connections" | "assistant" | "cloud-im" | "discussion";
+export type PlatformShellTopic = "appearance" | "sync" | "connections" | "assistant" | "cloud-im" | "discussion" | "evaluation" | "overview";
 
 /** Host-to-shell frames on the shared SSE stream. Only the shell sees partition and installation identities. */
 export type ShellEventFrame =
@@ -33,6 +37,11 @@ export type ShellEventFrame =
    */
   | { readonly seq: number; readonly kind: "platform"; readonly partition_id: null; readonly topic: PlatformShellTopic }
   /**
+   * One plugin's output just reached another in this partition, for a page that shows them (spatial transfer, T-25). Plugin ids
+   * only, never what moved; nothing is read again because of it, it is never replayed, and a page that misses it misses nothing.
+   */
+  | { readonly seq: number; readonly kind: "transfer_hint"; readonly partition_id: string; readonly hint: UiTransferHint }
+  /**
    * Replay could not bridge a disconnect. Deliver { trigger: "invalidated" } without a target only to visible surfaces
    * with a registered onRefresh handler. Aggregates mark revisioned slices dirty and check them when next opened.
    */
@@ -46,9 +55,6 @@ export function mergeInvalidateTargets(first: InvalidateTarget, next: Invalidate
     : undefined;
   return { topics, ...(subjects ? { subjects } : {}), ...(first.revision !== undefined && first.revision === next.revision ? { revision: first.revision } : {}) };
 }
-
-/** Kept on this path for the shell and Host; the recognizer itself lives with the contribution points in `refresh.ts`. */
-export { isInvalidateTopic } from "./refresh.js";
 
 /** Trusted shell metadata returned with a page grant. The echo identifier cannot authorize a request. */
 export interface PageRefreshScope {

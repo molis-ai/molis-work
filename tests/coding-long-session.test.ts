@@ -2,8 +2,9 @@ import { fencedMaterialText, joinMaterialText, MATERIALS_NOTICE } from "@molis-a
 import { writeHistoryDigest } from "../plugins/native/coding/dist/history-digest.js";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { codingHistoryDigest, earlierWordsMaterial, EARLIER_WORDS_TITLE, historySummaryMaterial, summaryDigest, nextHistoryMode, roundRequest, roundTask, saveRound, withRound, codingContinuation, HISTORY_DIGEST_MARKER, type CodingRunView,
-  codingRunForDisplay, codingRunSummary, codingSessionUsage, summaryCache, summariesFingerprint } from "@molis-ai/molis-work-plugin-coding";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { codingHistoryDigest, earlierWordsMaterial, EARLIER_WORDS_TITLE, historySummaryMaterial, summaryDigest, nextHistoryMode, roundRequest, roundTask, roundTaskText, saveRound, withRound, codingContinuation, HISTORY_DIGEST_MARKER, type CodingRunView,
+  codingRunForDisplay, codingRunSummary, codingSessionUsage, summaryCache, summariesFingerprint, writeCheckCache } from "@molis-ai/molis-work-plugin-coding";
 import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 
 const run = (index: number, over: Partial<AgentRunView> & { task?: string; answer?: string } = {}) => ({
@@ -13,7 +14,7 @@ const run = (index: number, over: Partial<AgentRunView> & { task?: string; answe
   turns: [{ turn_id: "u", kind: "user", text: over.task ?? `第 ${index} 个问题`, at: null }, { turn_id: "a", kind: "assistant", text: over.answer ?? `第 ${index} 个结论`, at: null }],
   activity: [
     { call_id: `read-${index}`, name: "read", target: "src/a.ts", state: "completed", summary: "", at: null, output: Array.from({ length: 300 }, (_, i) => `line ${i}`).join("\n") },
-    { call_id: `edit-${index}`, name: "edit", target: `src/f${index}.ts`, state: "completed", summary: "", at: null },
+    { call_id: `edit-${index}`, name: "edit", activity_kind: "file-change", target: `src/f${index}.ts`, state: "completed", summary: "", at: null },
   ],
   command_outputs: [], usage: { tokens: { input: 1000, output: 100 }, context: { tokens: 40_000, coverage: "reported" } }, awaiting_input: [],
   ...over,
@@ -21,10 +22,10 @@ const run = (index: number, over: Partial<AgentRunView> & { task?: string; answe
 
 test("长会话的摘要：逐轮写明要求、结论和改动文件，说清工具原文没有带入，本轮任务放在最后", () => {
   const digest = codingHistoryDigest([run(1), run(2, { phase: "failed", stop_reason: "模型请求超时" } as never)], "接着把 f2 改完");
-  assert.ok(digest.startsWith(HISTORY_DIGEST_MARKER + "本会话前 2 轮"));
-  assert.match(digest, /工具输出的原文没有带入这一轮：需要文件内容时请重新读取/);
-  assert.match(digest, /第 1 轮（已完成）\n- 要求：第 1 个问题\n- 结论：第 1 个结论\n- 改动文件：src\/f1\.ts/);
-  assert.match(digest, /第 2 轮（出错结束）[\s\S]*- 结束原因：模型请求超时/);
+  assert.ok(digest.startsWith(HISTORY_DIGEST_MARKER + "Host record-based account of the first 2 rounds"));
+  assert.match(digest, /Raw tool output is not carried into this round: reread files when you need their contents/);
+  assert.match(digest, /Round 1 \(completed\)\n- Request: 第 1 个问题\n- Conclusion: 第 1 个结论\n- Changed files: src\/f1\.ts/);
+  assert.match(digest, /Round 2 \(failed\)[\s\S]*- Stop reason: 模型请求超时/);
   assert.ok(!digest.includes("line 12"), "tool output never travels in the digest");
   assert.ok(digest.endsWith("接着把 f2 改完"), "the round's own request comes last");
 });
@@ -39,17 +40,17 @@ test("摘要有上限：最旧的轮次先缩成一行，再整体从略并写�
   const words = earlierWordsMaterial(Array.from({ length: 60 }, (_, i) => run(i + 1, { answer: long })))!;
   assert.equal(words.title, EARLIER_WORDS_TITLE);
   for (let n = 1; n <= 60; n++) assert.ok(words.text.includes(`第 ${n} 个问题`), `round ${n}'s request is in the material whole`);
-  for (let n = 1; n <= 60; n++) assert.match(shortened, new RegExp(`(第 ${n} 轮（|Round ${n} \\()`), `round ${n} is still there while shortening is enough`);
-  for (const n of [58, 59, 60]) assert.match(shortened, new RegExp(`第 ${n} 轮（已完成）\\n- 要求`), `round ${n} stays detailed`);
-  assert.ok(shortened.endsWith("\n\n【本轮任务】\n下一步"));
+  for (let n = 1; n <= 60; n++) assert.match(shortened, new RegExp(`Round ${n} \\(`), `round ${n} is still there while shortening is enough`);
+  for (const n of [58, 59, 60]) assert.match(shortened, new RegExp(`Round ${n} \\(completed\\)\\n- Request:`), `round ${n} stays detailed`);
+  assert.ok(shortened.endsWith("\n\n[Current turn task]\n下一步"));
   const omitted = codingHistoryDigest(Array.from({ length: 1_500 }, (_, i) => run(i + 1, { answer: long })), "下一步");
   assert.ok(omitted.length <= 24_000 + 200, `still bounded (${omitted.length})`);
-  const shown = [...omitted.matchAll(/(?:^|\n\n)(?:第 (\d+) 轮（|Round (\d+) \()/g)].map(match => Number(match[1] ?? match[2]));
+  const shown = [...omitted.matchAll(/(?:^|\n\n)Round (\d+) \(/g)].map(match => Number(match[1]));
   const left = Math.min(...shown) - 1;
   assert.ok(left > 0, "rounds that no longer fit are left out whole");
   assert.ok(omitted.split("\n\n").some(part => part.includes(String(left)) && part.includes(EARLIER_WORDS_TITLE)), "they are counted and pointed at, never silently dropped");
   assert.deepEqual(shown, Array.from({ length: shown.length }, (_, i) => left + 1 + i), "the digest resumes right after the omitted rounds");
-  assert.match(omitted, /第 1500 轮（已完成）\n- 要求/);
+  assert.match(omitted, /Round 1500 \(completed\)\n- Request:/);
 });
 
 // Spec ai-input-receipts §20 (RCPT-101/102): which supplements are still in force comes from the runs' own input records.
@@ -60,26 +61,26 @@ test("RCPT-101/102 仍然有效的补充：读到或已放进上下文的才算�
     { turn_id: "a", kind: "assistant", text: "好", at: null }] } as never);
   const second = run(2, { turns: [user("t2", "第 2 个问题"), user("in-c", "没读到的补充", "read"), user("in-d", "放进上下文的补充", "applied")] } as never);
   for (const digest of [codingHistoryDigest([first, second], "下一步"), summaryDigest([first, second], "模型的摘要", "下一步"), historySummaryMaterial([first, second])]) {
-    const section = digest.slice(digest.indexOf("用户在执行中补充过、仍然有效的话"));
-    assert.match(section, /^用户在执行中补充过、仍然有效的话（原话，按发送顺序；后面说的与前面冲突时以后说的为准）：\n- 用户在第 1 轮补充（输入 in-a）：“第一条补充”\n- 用户在第 2 轮补充（输入 in-c）：“没读到的补充”\n- 用户在第 2 轮补充（输入 in-d）：“放进上下文的补充”/);
+    const section = digest.slice(digest.indexOf("Standing supplements from the person"));
+    assert.match(section, /^Standing supplements from the person \(verbatim, in send order; later supplements supersede earlier conflicts\):\n- Round 1 supplement \(input in-a\): "第一条补充"\n- Round 2 supplement \(input in-c\): "没读到的补充"\n- Round 2 supplement \(input in-d\): "放进上下文的补充"/);
     for (const left of ["撤回的补充", "宿主说明", "材料包装"]) assert.ok(!section.includes(left), `${left} is not a standing supplement`);
   }
   const material = earlierWordsMaterial([first, second])!.text;
   assert.ok(material.includes("第一条补充") && material.includes("放进上下文的补充"));
   assert.ok(!material.includes("撤回的补充"));
   assert.ok(!historySummaryMaterial([first, second]).includes("执行中用户补充："), "no second, trimmed list of supplements");
-  assert.ok(!codingHistoryDigest([run(1)], "下一步").includes("仍然有效的话"), "no section without supplements");
+  assert.ok(!codingHistoryDigest([run(1)], "下一步").includes("Standing supplements from the person"), "no section without supplements");
 });
 
 test("决定 91：写摘要的模型拿不到原话材料，摘要材料不说原话在它手里，只说下一轮会整段带上；放得下的原话照样整段引用", () => {
   const longAsk = "请把登录重试修好，细节如下。".repeat(300), runs = [run(1, { task: longAsk }), run(2, { task: "短要求" })];
-  const pointer = (text: string) => text.split("\n").find(line => line.startsWith("- 要求：") && line.includes(EARLIER_WORDS_TITLE));
+  const pointer = (text: string) => text.split("\n").find(line => line.startsWith("- Request: ") && line.includes(EARLIER_WORDS_TITLE));
   const inDigest = pointer(codingHistoryDigest(runs, "下一步")), inSummary = pointer(historySummaryMaterial(runs));
   assert.ok(inDigest && inSummary, "both point at where the long request is whole, neither quotes part of it");
   assert.notEqual(inSummary, inDigest, "the summary's writer is not told it holds a material only the digest round carries");
   for (const text of [codingHistoryDigest(runs, "下一步"), historySummaryMaterial(runs)]) {
     assert.ok(!text.includes(longAsk.slice(0, 200)), "no piece of the long request");
-    assert.match(text, /- 要求：短要求\n/, "a request that fits is quoted whole");
+    assert.match(text, /- Request: 短要求\n/, "a request that fits is quoted whole");
   }
 });
 
@@ -91,9 +92,9 @@ test("RCPT-101/102 补充太多放不下时，最早的让位并写明条数和�
   assert.ok(left, "the cut is said, with where the words are whole");
   const count = Number(left[1]);
   assert.deepEqual(left[2]!.split(", "), Array.from({ length: count }, (_, i) => `in-${i}`), "named, oldest first");
-  assert.match(digest, /用户在第 1 轮补充（输入 in-39）/, "the latest stays");
-  assert.ok(!digest.includes(`（输入 in-${count - 1}）：`), "a cut entry is not also quoted");
-  assert.match(digest, new RegExp(`（输入 in-${count}）：`), "the next one is quoted");
+  assert.match(digest, /Round 1 supplement \(input in-39\)/, "the latest stays");
+  assert.ok(!digest.includes(`(input in-${count - 1}):`), "a cut entry is not also quoted");
+  assert.match(digest, new RegExp(`\\(input in-${count}\\):`), "the next one is quoted");
 });
 
 test("摘要轮次和继续轮次互相嵌套时，原任务仍是用户说的那句", () => {
@@ -102,17 +103,18 @@ test("摘要轮次和继续轮次互相嵌套时，原任务仍是用户说的�
     round: { request: "修好 f3", origin_task: "修好 f3", digest: { account: "前两轮的记录", by: "records", truncated: false, rounds: 2 } } };
   assert.equal(roundTask(digestRound), "修好 f3");
   const inDigest = codingHistoryDigest([run(1), digestRound], "再看看");
-  assert.equal((inDigest.match(new RegExp(HISTORY_DIGEST_MARKER, "g")) ?? []).length, 1, "a digest never nests another digest");
-  assert.match(inDigest, /第 2 轮（已完成）\n- 要求：修好 f3/);
-  const continued = codingContinuation({ number: 3, run: { ...digestRound, phase: "stopped", frozen: { ...digestRound.frozen, role_id: "builder" } } as CodingRunView, reviews: [], commands: [] });
-  assert.deepEqual(continued.material_notice_offsets, ["修好 f3\n\n".length]);
-  assert.ok(continued.task.startsWith("修好 f3\n\n"), "the original request is resumed independently of its digest");
+  assert.equal((inDigest.match(new RegExp(HISTORY_DIGEST_MARKER.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "g")) ?? []).length, 1, "a digest never nests another digest");
+  assert.match(inDigest, /Round 2 \(completed\)\n- Request: 修好 f3/);
+  const stopped = { ...digestRound, phase: "stopped", frozen: { ...digestRound.frozen, role_id: "builder" } } as CodingRunView;
+  assert.equal(codingContinuation({ number: 3, run: stopped }).intent, "execute");
+  assert.deepEqual(roundTaskText(stopped), { text: "修好 f3" }, "the original request is resumed independently of its digest");
 });
 
-test("决定 90：一轮的原话、原任务、续轮和附件来自开轮时的记录；没有记录的轮次按原文显示，不去拆标题", () => {
+// 62-4B-1a: the round's record no longer counts the files named with @: they are picks of the round, drawn as the materials they are.
+test("决定 90：一轮的原话、原任务和续轮来自开轮时的记录；没有记录的轮次按原文显示，不去拆标题", () => {
   const values = new Map<string, string>(), storage = { get: (key: string) => values.get(key) ?? null, set: (key: string, value: string) => { values.set(key, value); }, delete: (key: string) => values.delete(key) };
   const composed = run(4, { task: codingHistoryDigest([run(1)], "修好 f4") });
-  saveRound(storage, composed.ref, { request: "修好 f4", origin_task: "修好登录", continues: { line: "第 3 轮没有完成" }, mentions: { files: 1, folders: 0 } });
+  saveRound(storage, composed.ref, { request: "修好 f4", origin_task: "修好登录", continues: { line: "第 3 轮没有完成" } });
   const read = withRound({ services: { storage } } as never, composed);
   assert.equal(roundRequest(read), "修好 f4");
   assert.equal(roundTask(read), "修好登录");
@@ -123,19 +125,19 @@ test("决定 90：一轮的原话、原任务、续轮和附件来自开轮时�
   assert.equal(roundRequest(accepted), "再看看 @mine.ts");
 });
 
-test("何时整理：上一轮结束时上下文过六成，或本人要求；窗口未知时不猜", () => {
+test("何时整理：上一轮结束时上下文过八成，或本人要求；窗口未知时不猜", () => {
   assert.deepEqual(nextHistoryMode(undefined, true), { history: "session" }, "nothing to carry in a new session");
   assert.equal(nextHistoryMode(run(1), false).history, "session");
-  const full = run(2, { usage: { tokens: { input: 0, output: 0 }, context: { tokens: 61_000, coverage: "reported" } } } as never);
-  assert.deepEqual(nextHistoryMode(full, false), { history: "digest", reason: "上一轮结束时上下文已用 61%" });
-  assert.deepEqual(nextHistoryMode(run(1), true), { history: "digest", reason: "你要求整理上下文" });
+  const full = run(2, { usage: { tokens: { input: 0, output: 0 }, context: { tokens: 81_000, coverage: "reported" } } } as never);
+  assert.deepEqual(nextHistoryMode(full, false), { history: "digest", reason: { code: "context-ratio", percent: 81 } });
+  assert.deepEqual(nextHistoryMode(run(1), true), { history: "digest", reason: { code: "requested" } });
   const after = run(4, { frozen: { role_id: "reader", model_id: "m", text_materials: [], history: "digest", model_context: { window_tokens: 100_000, prompt_includes_cache: false } },
     usage: { tokens: { input: 0, output: 0 }, context: { tokens: 3_000, coverage: "reported" } } } as never);
-  assert.deepEqual(nextHistoryMode(after, false), { history: "digest", reason: "前面的对话已经整理过" }, "a small context after a digest round does not mean the verbatim history fits again");
+  assert.equal(nextHistoryMode(after, false).history, "session", "decisions 70 and 84: one digest does not hold for good; when the history does not fit, the runtime refuses and the round starts from a digest");
   const unknown = run(3, { frozen: { role_id: "reader", model_id: "m", text_materials: [] }, usage: { tokens: { input: 0, output: 0 }, context: { tokens: 99_000, coverage: "reported" } } } as never);
   assert.equal(nextHistoryMode(unknown, false).history, "session", "without a recorded window the runtime's own refusal is the fallback");
   const compactionFailed = run(5, { phase: "failed", stop_category: "compaction-failed", stop_reason: "上下文整理失败，原上下文未被替换" } as never);
-  assert.deepEqual(nextHistoryMode(compactionFailed, false), { history: "digest", reason: "上一轮整理上下文失败" }, "replaying the same history would ask for the same compaction again");
+  assert.deepEqual(nextHistoryMode(compactionFailed, false), { history: "digest", reason: { code: "compaction-failed" } }, "replaying the same history would ask for the same compaction again");
 });
 
 test("发给页面的轮次：工具输出只带时间线会显示的行，并记下省略的行数；指纹只随内容变", () => {
@@ -234,4 +236,146 @@ test("session totals distinguish a missing input from a reported or estimated ze
     assert.equal(usage.coverage.input, input);
     assert.equal(usage.uncertain_rounds, input === "reported" ? 0 : 1);
   }
+});
+
+test("P1-51: summaryCache isolates per-caller abort and revocation while coalescing concurrent reads", async () => {
+  const cache = summaryCache();
+  const r1 = run(1).ref;
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const abort1 = new AbortController();
+  const abort2 = new AbortController();
+  let caller1Loads = 0, caller2Loads = 0;
+
+  const first = cache.read(
+    "s",
+    [r1],
+    async () => {
+      caller1Loads++;
+      started.resolve();
+      await release.promise;
+      abort1.signal.throwIfAborted();
+      return run(1);
+    },
+    { signal: abort1.signal },
+  );
+  await started.promise;
+
+  // A revoked caller cannot piggyback on Caller 1's in-flight summary read.
+  await assert.rejects(
+    cache.read("s", [r1], async () => { caller2Loads++; return run(1); }, {
+      assertCurrent: () => { throw new ActionError("actions.forbidden", "revoked", { text_key: "" }); },
+    }),
+    { code: "actions.forbidden" },
+  );
+  assert.equal(caller2Loads, 0);
+
+  let midRevoked = false;
+  const revokedMidFlight = cache.read("s", [r1], async () => { caller2Loads++; return run(1); }, {
+    beforeReturn: () => {
+      if (midRevoked) throw new ActionError("actions.forbidden", "revoked mid-flight", { text_key: "" });
+    },
+  });
+  const healthySecond = cache.read("s", [r1], async () => { caller2Loads++; return run(1); }, {
+    signal: abort2.signal,
+  });
+
+  midRevoked = true;
+  abort1.abort(Object.assign(new Error("caller 1 cancelled"), { name: "AbortError" }));
+  release.resolve();
+
+  await assert.rejects(first, { name: "AbortError" });
+  await assert.rejects(revokedMidFlight, { code: "actions.forbidden" });
+  const survived = await healthySecond;
+  assert.equal(caller1Loads, 1);
+  assert.equal(caller2Loads, 1, "healthy waiter retries under its own scope when leader aborted");
+  assert.equal(survived[0]!.ref.run_id, "r1");
+});
+
+test("P1-51: writeCheckCache revalidates settled hits, rethrows abort/forbidden, and has no 30s negative cache", async () => {
+  let clock = 1_000;
+  const cache = writeCheckCache(() => clock);
+  const runView = (id: string, writeId: string) => ({
+    ref: { session_id: "s", run_id: id },
+    command_outputs: [{ run_id: id, call_id: `${writeId}:diagnostics` }],
+  });
+  const passed = (call_id: string) => ({ call_id, checker: "tsc", version: 1, command: "tsc", exit_code: 0, timed_out: false, cancelled: false });
+
+  // Populate settled entry for w1.
+  let w1Loads = 0;
+  const initial = await cache.attach("s", [runView("r1", "w1")], async (_runId, ids) => {
+    w1Loads++;
+    return ids.map(passed);
+  });
+  assert.equal(w1Loads, 1);
+  assert.equal(initial[0]!.write_checks[0] && "exit_code" in initial[0]!.write_checks[0] ? initial[0]!.write_checks[0].exit_code : -1, 0);
+
+  // Revoked caller hitting settled cache is refused with zero leak and zero reload.
+  let w2Loads = 0;
+  await assert.rejects(
+    cache.attach("s", [runView("r1", "w1")], async () => { w2Loads++; return []; }, {
+      assertCurrent: () => { throw new ActionError("actions.forbidden", "revoked", { text_key: "" }); },
+    }),
+    { code: "actions.forbidden" },
+  );
+  assert.equal(w2Loads, 0);
+
+  // AbortError and actions.forbidden are rethrown and never negative-cached.
+  await assert.rejects(
+    cache.attach("s", [runView("r1", "w2")], async () => {
+      throw Object.assign(new Error("aborted"), { name: "AbortError" });
+    }),
+    { name: "AbortError" },
+  );
+  await assert.rejects(
+    cache.attach("s", [runView("r1", "w2")], async () => {
+      throw new ActionError("actions.forbidden", "denied", { text_key: "" });
+    }),
+    { code: "actions.forbidden" },
+  );
+
+  // Healthy Caller 3 retries immediately (t = clock, zero 30s negative cache wait) and succeeds.
+  let w3Loads = 0;
+  const recovered = await cache.attach("s", [runView("r1", "w2")], async (_runId, ids) => {
+    w3Loads++;
+    return ids.map(passed);
+  });
+  assert.equal(w3Loads, 1);
+  assert.equal(recovered[0]!.write_checks[0] && "exit_code" in recovered[0]!.write_checks[0] ? recovered[0]!.write_checks[0].exit_code : -1, 0);
+
+  // Transient non-cancel error returns unreadable for this call only, not negative-cached.
+  const transient = await cache.attach("s", [runView("r1", "w3")], async () => {
+    throw new Error("temporary read failure");
+  });
+  assert.deepEqual(transient[0]!.write_checks, [{ call_id: "w3", unreadable: true }]);
+  let w4Loads = 0;
+  const afterTransient = await cache.attach("s", [runView("r1", "w3")], async (_runId, ids) => {
+    w4Loads++;
+    return ids.map(passed);
+  });
+  assert.equal(w4Loads, 1);
+  assert.equal(afterTransient[0]!.write_checks[0] && "exit_code" in afterTransient[0]!.write_checks[0] ? afterTransient[0]!.write_checks[0].exit_code : -1, 0);
+
+  // Concurrent leader abort leaves healthy peer succeeding.
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const leaderAbort = new AbortController();
+  let peerLoads = 0;
+  const leaderPromise = cache.attach("s", [runView("r1", "w4")], async () => {
+    started.resolve();
+    await release.promise;
+    leaderAbort.signal.throwIfAborted();
+    return [passed("w4")];
+  }, { signal: leaderAbort.signal });
+  await started.promise;
+  const peerPromise = cache.attach("s", [runView("r1", "w4")], async (_runId, ids) => {
+    peerLoads++;
+    return ids.map(passed);
+  }, { signal: new AbortController().signal });
+  leaderAbort.abort(Object.assign(new Error("leader cancelled"), { name: "AbortError" }));
+  release.resolve();
+  await assert.rejects(leaderPromise, { name: "AbortError" });
+  const peerResult = await peerPromise;
+  assert.equal(peerLoads, 1);
+  assert.equal(peerResult[0]!.write_checks[0] && "exit_code" in peerResult[0]!.write_checks[0] ? peerResult[0]!.write_checks[0].exit_code : -1, 0);
 });

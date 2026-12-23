@@ -1,4 +1,4 @@
-import { rmSync } from "node:fs";
+import { mkdirSync, rmSync } from "node:fs";
 import type { Server } from "node:http";
 import { closeHomeExtensionHost, existingPartitionPluginHost, type LocalProjectDatabase, openPartitionPluginDatabase, partitionPluginScope, releaseProjectPlugins } from "@molis-ai/molis-work-app-local-host";
 import { CodingSessionStore, codingManifest } from "@molis-ai/molis-work-plugin-coding";
@@ -21,6 +21,7 @@ export const noEffect = async (): Promise<void> => {};
  */
 export function codingLibrary(home: string, partition: string): { sessions: CodingSessionStore; database: PluginDatabase; path: string; close(): void } {
   const scope = partitionPluginScope(home, partition, codingManifest.plugin_uuid, installIdentity(codingManifest));
+  mkdirSync(scope.root, { recursive: true });
   const library = openPartitionPluginDatabase(scope, home, codingManifest, () => {}, { install_id: scope.install_id, installation_generation: "1" });
   return { sessions: new CodingSessionStore(library.client), database: library.client, path: scope.libraryPath(), close: () => library.close() };
 }

@@ -78,6 +78,13 @@ try {
     page.evaluate(
       `['.account-card','.account-social','.account-form button[type=submit]'].map(selector=>{const b=document.querySelector(selector).getBoundingClientRect();return [b.top,b.height,b.left,b.right]})`,
     );
+  // The main login layout flows with the fields shown by each method.
+  const withinViewport = async (width) => {
+    const [card, , submit] = await bounds();
+    for (const [, boxHeight, left, right] of [card, submit]) {
+      assert.ok(boxHeight > 0 && left >= 0 && right <= width);
+    }
+  };
   const mode = async (n) => {
     await page.click(".account-modes button:nth-child(" + n + ")");
     await page.wait(
@@ -108,14 +115,14 @@ try {
       await page.click(".account-reveal");
       await mode(2);
       await capture(prefix + "email");
-      assert.deepEqual(await bounds(), geometry);
+      await withinViewport(width);
       await mode(3);
       await page.fill(".account-form input[name=address]", "+86 138 0013 8000");
       assert.equal(await page.evaluate("document.querySelector('input[name=address]').value"), "13800138000");
       await capture(prefix + "phone");
-      assert.deepEqual(await bounds(), geometry);
+      await withinViewport(width);
       await mode(1);
-      assert.deepEqual(await bounds(), geometry);
+      await withinViewport(width);
       await page.fill("input[name=address]", "preview@example.test");
       await page.click(".mw-disclosure summary");
       await page.click(".mw-disclosure summary");
@@ -149,7 +156,7 @@ try {
   assert.equal(capabilities, 1);
   for (const [tag, label] of [
     ["en", "Email code"],
-    ["ja", "メール認証"],
+    ["ja", "メール確認コード"],
     ["zh", "邮箱验证"],
   ]) {
     await Promise.all([

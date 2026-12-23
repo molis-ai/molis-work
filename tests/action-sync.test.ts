@@ -115,7 +115,7 @@ test("Host sync dispatch cannot bypass policy, cancellation or project lifetime"
     await host.closeProject(reference);
     await host.withRuntime(reference, () => {});
     host.actionRegistry(reference).registerProvider({ provider, definitions: [definition], handlers: [{ ...definition, execution: "sync", handle: () => ++writes }] });
-    assert.throws(() => client.invokeSync(caller, definition, 1), /同步能力需要已打开/);
+    assert.throws(() => client.invokeSync(caller, definition, 1), { code: "host.project_closing", text_key: "workbench.local.error.project-closed" });
     assert.equal(host.syncActionClient(reference).invokeSync(caller, definition, 1), 2);
   } finally { await host.close(); permits.close(); store.close(); rmSync(directory, { recursive: true, force: true }); }
 });

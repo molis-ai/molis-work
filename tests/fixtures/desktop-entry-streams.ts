@@ -8,7 +8,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import type { TestContext } from "node:test";
 import { WebSocket } from "ws";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { WEB_CONTROL_TOKEN_RELATIVE_PATH, recordProjectEnabledConsentAtHome } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, WEB_CONTROL_TOKEN_RELATIVE_PATH, recordProjectEnabledConsentAtHome } from "@molis-ai/molis-work-app-local-host";
 
 /** Starts `program` as a live project terminal through whatever door the Host offers (a plugin's `services.terminal`; the `/pty` channel only
  * attaches) and answers its panel. */
@@ -18,14 +18,17 @@ export function entryRequestHeaders(home: string, origin: string): Record<string
   return { origin, "content-type": "application/json", "x-molis-work-control-token": readFileSync(join(home, WEB_CONTROL_TOKEN_RELATIVE_PATH), "utf8").trim(), "x-molis-work-idempotency-key": randomUUID() };
 }
 
-export async function seedEntryProject(homeDirectory: string): Promise<string> {
+export async function seedEntryProject(homeDirectory: string) {
+  // A fresh catalog can plan membership before installation. Consent needs the actual
+  // install's confirmed grants in this account's Home, before the desktop child opens it.
+  await new MolisWorkLocalHost({ homeDirectory, completeText: null }).close();
   const catalog = await openMolisWorkProjectCatalog({ homeDirectory });
   try {
-    const project = await catalog.createProject({ display_name: "Shutdown stream fixture", actor_id: "test-user" });
-    catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: builtinPluginUuid("git"), actor_id: "test-user" });
-    // The person turned these plugins on, as the product's own entries record it (决定 70 行为即授权; batch 113 P3): their agreement to the services those plugins use only on a stored allow.
-    await recordProjectEnabledConsentAtHome(homeDirectory, project.project_id, [builtinPluginUuid("git")]);
-    return project.project_id;
+    const { project_id: projectId } = await catalog.createProject({ display_name: "Shutdown stream fixture", actor_id: "test-user" });
+    const pluginId = builtinPluginUuid("git");
+    catalog.addProjectPlugin({ project_id: projectId, plugin_id: pluginId, actor_id: "test-user" });
+    await recordProjectEnabledConsentAtHome(homeDirectory, projectId, [pluginId]);
+    return { projectId, pluginId, workspaceId: catalog.defaultDirectory(projectId).workspace_id };
   } finally { await catalog.close(); }
 }
 

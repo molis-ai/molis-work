@@ -1,3 +1,4 @@
+import { inAssistantPage } from "./fixtures/assistant-saved-text.js";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
@@ -10,13 +11,12 @@ import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/a
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { gitActions, writerId } from "@molis-ai/molis-work-plugin-git";
 import type { CharacterContent } from "@molis-ai/molis-work-contracts/modules/characters";
-import type { PtySpawnRequest } from "@molis-ai/molis-work-contracts/services/runtime-host";
 import { projectDirectoryActions, type ProjectDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
 import { agentHostCapabilities, type AgentRuntimeAdapter, type AgentSessionOwner, type AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { ASSISTANT_STORE_NAME, AssistantStore, LocalProjectDatabase, MolisWorkLocalHost, characterNativeExecution, composeAgentHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { ASSISTANT_STORE_NAME, AssistantStore, LocalProjectDatabase, MolisWorkLocalHost, characterRuns, composeAgentHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { storedDirectoryAccess, writeDirectoryAccess } from "../apps/local-host/dist/directory-access.js";
 import { openHomeSqliteDatabase, releaseHeldHomeSqlite } from "@molis-ai/molis-work-storage";
-import { emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host";
+import { emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host/testing";
 import { callerPlugin, startPlugin, withReaderRole } from "./fixtures/plugin-callers.js";
 import { testWorktreePort } from "./fixtures/test-vcs.js";
 import { gitHomeHost } from "./fixtures/git-home-host.js";
@@ -83,7 +83,7 @@ async function openHost(t: TestContext) {
   };
 }
 const gitIn = (repo: string, ...args: string[]) => execFileSync("git", ["-C", repo, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false", ...args], { encoding: "utf8" });
-const stage = (workspace_id: string, revision: string, operation_id: string) => ({ workspace_id, path: ["README.md"], action: "stage" as const, revision, operation_id });
+const stage = (workspace_id: string, revision: string, operation_id: string) => ({ workspace_id, files: [{ path: ["README.md"], revision }], action: "stage" as const, operation_id });
 const commit = (workspace_id: string, revision: string, operation_id: string) => ({ workspace_id, operation_id, revision, operation: { action: "commit" as const, message: "from a read-only folder" } });
 
 test("S-directory-read-only SSC-15 Git does not stage in a folder that is read-only: no review, nothing staged", { timeout: 60_000 }, async t => {
@@ -115,10 +115,10 @@ test("S-directory-read-only SSC-15 a review prepared in a read-write folder is r
   const reviewed = h.reviews.get(staged.review_id)!;
   // The person sets the folder read-only; then they approve.
   await h.setAccess("input", "read");
-  const receipt = await h.reviews.respond({ review_id: staged.review_id, version: reviewed.reference.version, decision: "approve", actor_id: "web-user" });
+  const receipt = await inAssistantPage("zh", () => h.reviews.respond({ review_id: staged.review_id, version: reviewed.reference.version, decision: "approve", actor_id: "web-user" }));
   assert.equal(receipt.status, "approved");
   assert.equal(receipt.effect_settled, false, "the approved staging did not run");
-  assert.match(receipt.effect_error ?? "", /只读/u);
+  assert.deepEqual([receipt.effect_error?.text, receipt.effect_error?.reason], [{ owner: "workbench", key: "workbench.prologue.error.not-run-reason" }, { owner: "workbench", key: "workbench.projects.error.directory-read-only" }]);
   assert.equal(h.git("input", "show", ":README.md"), "fixture\n", "nothing is staged");
 });
 
@@ -137,10 +137,10 @@ async function twoFolders(t: TestContext, prefix: string) {
 
 test("S-directory-read-only SSC-15 a native Character does not start in a folder that is read-only: no run recorded, no process", async t => {
   const f = await twoFolders(t, "read-only-character-");
-  const spawned: PtySpawnRequest[] = [];
-  const ports = characterNativeExecution({ home: f.root, actorId: "user", projectId: "project", workspaces: async () => f.folders,
+  const spawned: Array<{ readonly cwd: string }> = [];
+  const ports = characterRuns({ home: f.root, actorId: "user", projectId: "project", workspaces: async () => f.folders,
     writable: async workspaceId => f.directories.directories.some(row => row.workspace_id === workspaceId && row.access === "read_write"),
-    spawn: request => { spawned.push(request); return { attached: false, started: true, replay: "" }; }, executable: () => "/known/codex" });
+    terminal: { panelId: id => `character-${id}`, open: async input => { spawned.push(input); } }, executable: () => "/known/codex" });
   const content: CharacterContent = { character_id: "c", title: "Fixer", instructions: "", host_tools: null,
     import_snapshot: { runtime_id: "codex", config_root: "/config", captured_at: "2026-11-08T00:00:00Z", rules: [], skills: [] } };
   await assert.rejects(ports.launch(content, { task: "改一下", workspace_id: "input", request_id: "a1a2b3d4-4333-4222-b555-987654321012" }),
@@ -173,7 +173,7 @@ async function openAgentHost(t: TestContext) {
   const runtime: AgentRuntimeAdapter = {
     descriptor: { runtime_id: "fixture", display_name: "Fixture", provider_version: "1", capabilities: { ...emptyCapabilityMatrix(), "session.create": "supported", "run.start": "supported" } },
     async health() { return { ok: true, status: "ready", message: "ready" }; },
-    async createSession(input) { sessions.push(input.directory); return { runtime_id: "fixture", session_id: `session-${sessions.length}` }; },
+    async createSession(input) { sessions.push(Reflect.get(input, "directory")); return { runtime_id: "fixture", session_id: `session-${sessions.length}` }; },
     async readSession(session) { return { session, owner: owner!, title: "Fixture", runs: [], latest_run: null }; },
     async start(request) { starts.push(structuredClone(request)); throw new Error("the fixture records the round and runs nothing"); },
     read: unused, control: unused, readCommandOutput: unused, observe() { throw new Error("Not used by this fixture"); },
@@ -187,17 +187,16 @@ async function openAgentHost(t: TestContext) {
   return { ...f, actions: plugin.actions("project"), sessions, starts, at, installId: context.install_id };
 }
 
-test("S-directory-read-only SSC-15 an Agent session does not open in a folder that is read-only: the Runtime is not asked", { timeout: 60_000 }, async t => {
+test("S-directory-read-only SSC-15 an Agent session takes no folder: one named at creation never reaches the Runtime", { timeout: 60_000 }, async t => {
   const h = await openAgentHost(t);
-  await assert.rejects(h.actions.invoke(agentHostCapabilities.createSession, ["fixture", { title: "在只读目录里", directory: h.at(h.input) }]), READ_ONLY);
-  assert.deepEqual(h.sessions, [], "no session was opened");
-  await h.actions.invoke(agentHostCapabilities.createSession, ["fixture", { title: "在可读写目录里", directory: h.at(h.output) }]);
-  assert.deepEqual(h.sessions, [h.at(h.output)]);
+  // Where a round works is accepted only when the round starts (next test); a session has no folder to get around that check with.
+  for (const folder of [h.input, h.output]) await h.actions.invoke(agentHostCapabilities.createSession, ["fixture", { title: "带目录", directory: h.at(folder) } as never]);
+  assert.deepEqual(h.sessions, [undefined, undefined], "the Runtime opened each session without any folder");
 });
 
 test("S-directory-read-only SSC-15 an Agent round does not run in a folder that is read-only; one in a read-write folder freezes where it works", { timeout: 60_000 }, async t => {
   const h = await openAgentHost(t);
-  const session = await h.actions.invoke(agentHostCapabilities.createSession, ["fixture", { title: "在可读写目录里", directory: h.at(h.output) }]);
+  const session = await h.actions.invoke(agentHostCapabilities.createSession, ["fixture", { title: "在可读写目录里" }]);
   await assert.rejects(h.actions.invoke(agentHostCapabilities.startRun, ["fixture", { session, task: "改代码", role_id: "reader", directory: h.at(h.input) }]), READ_ONLY);
   assert.deepEqual([...h.starts], [], "the Runtime was not asked");
   // The same start in a read-write folder reaches the Runtime, with the folders it was read under frozen into the round (says where, not whether).
@@ -215,7 +214,7 @@ test("S-directory-read-only SSC-15 CODING-WORKTREE-01 CODING-WORKTREE-03 an Agen
   const worktrees = testWorktreePort(h.output.canonical_path, { install_key: h.installId }), made = await worktrees.create(writerId("worktree-use"));
   t.after(() => worktrees.vcs.close());
   const tree = { canonical_path: made.directory, realpath_verified: true as const };
-  const session = await h.actions.invoke(agentHostCapabilities.createSession, ["fixture", { title: "在可读写目录里", directory: h.at(h.output) }]);
+  const session = await h.actions.invoke(agentHostCapabilities.createSession, ["fixture", { title: "在可读写目录里" }]);
   // The round runs in the worktree: the Runtime is given it, and the round's record says it ran there, by the worktree's id.
   await assert.rejects(h.actions.invoke(agentHostCapabilities.startRun, ["fixture", { session, task: "改代码", role_id: "reader", directory: tree }]), /runs nothing/u);
   assert.deepEqual(h.starts.map(request => [request.directory?.canonical_path, request.role?.directories?.execution]),

@@ -6,23 +6,24 @@
  */
 import { openAssetBlobStore } from '@molis-ai/molis-work-storage';
 import { withPendingPluginEnable } from './plugin-instructions.js';
-import { ActionError, requireSynchronous } from '@molis-ai/molis-work-contracts/platform/actions';
+import { ActionError, asActionError, requireSynchronous } from '@molis-ai/molis-work-contracts/platform/actions';
 import { pluginErrors, type PluginManifest, type PluginDefinition, type PluginInstanceRecord } from '@molis-ai/molis-work-contracts/platform/plugin';
 import type { PluginRetainedItem, PluginUninstallTarget } from '@molis-ai/molis-work-contracts/platform/plugin-trust';
 import { discardPartitionLibraries } from './partition-plugin-assembly.js';
-import { collectRetained } from './uninstall-retained.js';
-import { hasStoredPackage, sameInstalledRelease, type InstalledPackageControl, type InstalledRelease } from './installed-release.js';
+import { collectRetained } from './code-package.js';
+import { hasPackage, sameInstalledRelease, type InstalledPackageControl, type InstalledRelease } from './installed-release.js';
 import { installIdentity, pluginManifestDigest } from '@molis-ai/molis-work-plugin-runtime';
 import type { PluginPlatform } from './plugin-platform.js';
 import type { SqlitePluginPrivateStorage } from '@molis-ai/molis-work-plugin-runtime';
-import { hostLog } from './host-log.js';
-import { existingPartitionPluginHost, installationChanged, installationMarked } from './partition-plugin-host.js';
+import { hostLog } from '@molis-ai/molis-work-host-base';
+import { installationChanged, installationMarked } from './partition-plugin-host.js';
+import { existingPartitionPluginHost } from './partition-plugin-hosts.js';
 
 /** What the install lifecycle uses of a platform: a project's, or the Home's (BL-628). */
 export type InstalledPluginPlatform = Pick<PluginPlatform, 'runtime' | 'installRecords' | 'supervisor' | 'start' | 'consents' | 'upgrade'>;
 /** `release` is one read from a package (`packaged`); the Runtime's row says what is installed. */
 export type InstalledLifecycle = (action: 'install' | 'upgrade' | 'disable' | 'enable' | 'uninstall', release: InstalledRelease, grants?: unknown) => Promise<void>;
-import type { RecoveryErrors } from './installed-recovery-errors.js';
+import type { RecoveryErrors } from './installed-stage-identity.js';
 
 export interface InstalledLifecycleContext {
   platform: InstalledPluginPlatform;
@@ -75,15 +76,15 @@ async function enableInstalled(c: InstalledLifecycleContext, release: InstalledR
   const { platform } = c, { pluginId } = release;
   const { enable } = grants;
   const check = () => {
-    if (c.closed()) throw new ActionError('actions.host_closed', '安装运行入口已关闭');
+    if (c.closed()) throw new ActionError('actions.host_closed', 'Installed plugin registry closed', { text_key: 'common.error.unavailable' });
     enable?.assertCurrent();
     grants.assertCurrent?.();
     const current = c.recordFor(pluginId);
-    if (!current) throw new ActionError('actions.provider_replaced', '原插件安装已变化，请重新查看');
+    if (!current) throw new ActionError('actions.provider_replaced', 'Plugin installation changed', { text_key: 'workbench.installed.error.changed' });
     return current;
   };
   check();
-  if (enable && record.state !== 'disabled') throw pluginErrors.state_invalid('只能启用已停用的项目插件');
+  if (enable && record.state !== 'disabled') throw pluginErrors.state_invalid('Only disabled project plugins can be enabled', { key: 'workbench.installed.error.not-disabled' });
   const installed: InstalledRelease = enable ? release : c.releaseFor(pluginId) ?? release;
   // Restore the verified definition for a cold entry. An exact enable uses the existing record and its current grants.
   if ((!enable && record.state !== 'running') || !platform.supervisor.manifest(pluginId)) {
@@ -110,7 +111,8 @@ async function enableInstalled(c: InstalledLifecycleContext, release: InstalledR
     // A start the platform refused (a structured refusal, such as the registry refusing the actions) leaves the installation off again, not
     // crashed, so the person can switch it on once more; a start the plugin's own entrypoint failed stays crashed, and its recovery budget
     // and quarantine decide from there.
-    const failure = new ActionError(state.code ?? 'actions.plugin_unavailable', '启用没有完成：' + (state.message ?? ''));
+    const failure = new ActionError(state.code ?? 'actions.plugin_unavailable', 'Plugin failed to start on enable',
+      { text_key: state.status === 'blocked' && state.text_key ? state.text_key : 'workbench.installed.error.enable-failed' });
     c.recoveryErrors.set(pluginId, failure);
     const entrypointCrashed = platform.runtime.get(record.install_id)?.last_error_code === 'plugin.executor_failed';
     if (!entrypointCrashed && c.recordFor(pluginId)) {
@@ -124,7 +126,7 @@ async function enableInstalled(c: InstalledLifecycleContext, release: InstalledR
   const generation = enable && platform.supervisor.generation(pluginId);
   const assertRunning = enable && (() => {
     if (check().state !== 'running' || generation === undefined || generation !== platform.supervisor.generation(pluginId))
-      throw new ActionError('actions.provider_replaced', '原插件已退出运行，请重新查看');
+      throw new ActionError('actions.provider_replaced', 'Original plugin instance stopped', { text_key: 'workbench.installed.error.changed' });
   });
   try {
     if (enable) await enable.beforeEffect();
@@ -198,7 +200,7 @@ function lifecycleOn(c: InstalledLifecycleContext): InstalledLifecycle {
    */
   const install = async (release: InstalledRelease, grants: Grants) => {
     const pluginId = release.pluginId, packaged = release.packaged;
-    if (!packaged) throw pluginErrors.definition_conflict('只能安装插件包');
+    if (!packaged) throw pluginErrors.definition_conflict('Install requires a plugin package', { key: 'workbench.installed.error.package-required' });
     // Install means grant (user decision 2026-11-28): the person's one consent gives every permission its Manifest declares, named here so
     // the supervisor sees a consent and not a default.
     const definition = c.definition(release);
@@ -207,7 +209,7 @@ function lifecycleOn(c: InstalledLifecycleContext): InstalledLifecycle {
     const found = platform.installRecords.get(pluginId);
     const earlier = found?.plugin_id === pluginId && found.state === 'uninstalled' ? found : undefined, kept = earlier?.retain_private_data === true;
     const assertCurrent = () => {
-      if (c.closed() || grants.scopeOpen?.() === false) throw new ActionError('actions.host_closed', '原插件安装范围已经关闭');
+      if (c.closed() || grants.scopeOpen?.() === false) throw new ActionError('actions.host_closed', 'Plugin installation scope closed', { text_key: 'common.error.unavailable' });
       grants.assertCurrent?.();
     };
     assertCurrent();
@@ -220,7 +222,7 @@ function lifecycleOn(c: InstalledLifecycleContext): InstalledLifecycle {
       await platform.start([entry], { assertCurrent });
       assertCurrent();
       const state = platform.supervisor.state(pluginId)?.code === 'plugin.revoked' ? await platform.supervisor.enable(pluginId) : platform.supervisor.state(pluginId);
-      if (state?.status !== 'running') throw new ActionError('actions.execution_failed', '安装没有完成：' + (state?.message ?? '插件未能启动'), { details: { install_phase: 'start' } });
+      if (state?.status !== 'running') throw new ActionError('actions.execution_failed', 'Plugin failed to start on install', { details: { install_phase: 'start' }, text_key: 'workbench.installed.error.install-failed' });
       assertCurrent();
       startedGeneration = platform.supervisor.generation(pluginId);
       const verifyCommit = () => {
@@ -230,7 +232,7 @@ function lifecycleOn(c: InstalledLifecycleContext): InstalledLifecycle {
         // Settings may stop the same installed release. A dependent owner's write still needs the original activation.
         const keptDisabled = changed && current?.state === 'disabled';
         if (!current || !sameInstalledRelease(install, current) || (current.state !== 'running' && !keptDisabled) || (changed && grants.complete)) {
-          throw new ActionError('actions.provider_replaced', '原插件安装或启用状态已变化，请重新查看');
+          throw new ActionError('actions.provider_replaced', 'Plugin installation or activation changed', { text_key: 'workbench.installed.error.changed' });
         }
       };
       const publish = () => {
@@ -247,8 +249,8 @@ function lifecycleOn(c: InstalledLifecycleContext): InstalledLifecycle {
         try { await uninstall(release, candidate, kept, { earlier }); } catch (failure) { unfinished.push(failure); }
       }
       if (!unfinished.length) throw error;
-      const said = (value: unknown) => value instanceof Error ? value.message : String(value);
-      throw new AggregateError([error, ...unfinished], said(error) + '（撤销这次安装时也没有做完：' + unfinished.map(said).join('；') + '）', { cause: error });
+      throw asActionError(Object.assign(new AggregateError([error, ...unfinished], 'Plugin install and rollback failed', { cause: error }),
+        { code: 'actions.execution_failed', text_key: 'workbench.installed.error.rollback-incomplete', recovery: 'check_result' as const }));
     }
   };
   /**
@@ -258,23 +260,23 @@ function lifecycleOn(c: InstalledLifecycleContext): InstalledLifecycle {
    */
   const upgradePackage = async (release: InstalledRelease, record: PluginInstanceRecord, grants: Grants) => {
     const pluginId = release.pluginId;
-    if (!hasStoredPackage(record) || !release.packaged) throw pluginErrors.definition_conflict('已装的插件和这个包不是同一种来源，不能互相替换：先卸载，再装');
-    if (record.state === 'quarantined') throw new Error('插件多次启动失败，已被隔离，不能升级：请先卸载并保留数据，再重新安装');
-    if (release.digest === record.package_digest) throw pluginErrors.upgrade_required('这个包的内容与当前安装相同');
-    if (grants.consent !== true) throw pluginErrors.upgrade_required('插件包内容已改变，请先确认替换');
+    if (!hasPackage(record) || !release.packaged) throw pluginErrors.definition_conflict('Package and installation sources differ', { key: 'workbench.installed.error.source-mismatch' });
+    if (record.state === 'quarantined') throw pluginErrors.quarantined('Cannot upgrade a quarantined plugin', { key: 'workbench.installed.error.quarantined' });
+    if (release.digest === record.package_digest) throw pluginErrors.upgrade_required('Upgrade package matches installed digest', { key: 'workbench.installed.error.same-package' });
+    if (grants.consent !== true) throw pluginErrors.upgrade_required('Package replacement needs consent', { key: 'workbench.installed.error.confirm-upgrade' });
     const installed = c.releaseFor(pluginId);
-    if (!installed?.packaged) throw new Error(c.recoveryErrors.get(pluginId) ?? '找不到已安装版本的包，不能升级');
+    if (!installed?.packaged) throw pluginErrors.package_missing('Installed package missing during upgrade', { key: 'workbench.installed.error.package-missing' });
     return changeInstalledVersion(c, release, record, grants);
   };
   return async (action, release, input) => {
-    if (c.closed()) throw new Error('安装运行入口已关闭');
+    if (c.closed()) throw new ActionError('actions.host_closed', 'Installed plugin registry closed', { text_key: 'common.error.unavailable' });
     const grants = (input ?? {}) as Grants, pluginId = release.pluginId, consent = grants.consent === true, record = c.recordFor(pluginId, action === 'uninstall');
     if (action === 'install') {
-      if (record) throw new Error('这个插件已经安装，可以直接打开或升级');
-      if (!consent) throw new Error('安装前请确认插件要使用的权限');
+      if (record) throw pluginErrors.state_invalid('Plugin already installed', { key: 'workbench.installed.error.already-installed' });
+      if (!consent) throw pluginErrors.consent_required('Installation permissions not confirmed', { key: 'workbench.installed.error.consent-required' });
       return install(release, grants);
     }
-    if (!record) throw new Error('这个插件还没有安装');
+    if (!record) throw new ActionError('actions.missing', 'Plugin not installed', { text_key: 'workbench.installed.error.not-installed' });
     if (action === 'upgrade') return upgradePackage(release, record, grants);
     grants.assertCurrent?.();
     if (action === 'disable') {
@@ -299,7 +301,7 @@ function lifecycleOn(c: InstalledLifecycleContext): InstalledLifecycle {
     }
     // A person can confirm an earlier package through the install preview. Rollback is internal to a failed replacement.
     action satisfies never;
-    throw pluginErrors.state_invalid('请选择要替换的插件包并确认安装');
+    throw pluginErrors.state_invalid('Expected a confirmed replacement package', { key: 'workbench.installed.error.confirm-package' });
   };
 }
 
@@ -329,14 +331,14 @@ async function removeInstallation(c: InstalledLifecycleContext, pluginId: string
 }
 
 /**
- * Takes off an installed package's installation from its trusted row alone (BL-915): its package is not read, imported or started, so one that is gone or
- * altered comes off like any other. The row is the one the person's request names (`target`), and still that row under the lock: an installation
- * that has been reinstalled or upgraded since is not touched (`plugin.install_replaced`). An uninstall whose clean-up did not finish is retried
- * with its first data choice (`keepData` undefined, or the same); a finished one answers as it is. A standing 常开 agreement refuses first.
- * Answers what its owners kept that they would otherwise have taken off, and why; nothing for a replay.
+ * Takes off an installation that runs a package from its trusted row alone (BL-915), preinstalled or installed by a person (129-6 ⑤a): its
+ * package is not read, imported or started, so one that is gone, altered or withdrawn comes off like any other. The row is the one the person's
+ * request names (`target`), and still that row under the lock: an installation that has been reinstalled or upgraded since is not touched
+ * (`plugin.install_replaced`). An uninstall whose clean-up did not finish is retried with its first data choice (`keepData` undefined, or the
+ * same); a finished one answers as it is. Answers what its owners kept that they would otherwise have taken off, and why; nothing for a replay.
  */
 export async function uninstallInstalledRecord(given: InstalledLifecycleContext, pluginId: string, input: { keepData?: boolean; target?: PluginUninstallTarget; assertCurrent?: () => void }): Promise<PluginRetainedItem[]> {
-  if (given.closed()) throw new Error('安装运行入口已关闭');
+  if (given.closed()) throw new ActionError('actions.host_closed', 'Installed plugin registry closed', { text_key: 'common.error.unavailable' });
   const found = given.recordFor(pluginId, true);
   // Its own instance is opened for the take-off as for any other action, from the trusted row; a package that cannot be read runs on the partition's platform.
   const c = found ? await onPlatformOf(given, pluginId, found.install_id, given.installedManifest?.(found)) : given;
@@ -344,10 +346,10 @@ export async function uninstallInstalledRecord(given: InstalledLifecycleContext,
   // The same request again after it finished: the tombstone it named, answered as it is by the Runtime, nothing withdrawn or cleaned twice.
   const removed = !live && target ? c.platform.installRecords.get(target.install_id) : null;
   const record = live ?? (removed?.plugin_id === pluginId && removed.state === 'uninstalled' ? removed : undefined);
-  if (!record || !hasStoredPackage(record)) throw pluginErrors.state_invalid('这里没有从包装进来的这个插件');
+  if (!record || !hasPackage(record)) throw pluginErrors.state_invalid('No matching package installation', { key: 'workbench.installed.error.not-installed' });
   // Asked again under the Runtime's lock; asked here first so that nothing of a newer installation is withdrawn on an old request's account.
   if (target && !sameInstalledRelease(target, record)) {
-    throw pluginErrors.install_replaced('要卸载的已不是这次安装：它已经被重装或升级，请刷新后再试');
+    throw pluginErrors.install_replaced('Uninstall target replaced', { key: 'workbench.installed.error.uninstall-changed' });
   }
   if (!live) return await removeInstallation(c, pluginId, record, undefined, target, input.assertCurrent);
   input.assertCurrent?.();
@@ -373,11 +375,11 @@ async function removeEverywhere<T>(c: InstalledLifecycleContext, pluginId: strin
 async function changeInstalledVersion(c: InstalledLifecycleContext, release: InstalledRelease,
   record: PluginInstanceRecord, control?: InstalledPackageControl): Promise<void> {
   const assertStanding = () => {
-    if (c.closed() || control?.scopeOpen?.() === false) throw new ActionError('actions.host_closed', '原插件安装范围已经关闭');
+    if (c.closed() || control?.scopeOpen?.() === false) throw new ActionError('actions.host_closed', 'Plugin installation scope closed', { text_key: 'common.error.unavailable' });
   };
   const assertAuthority = () => { control?.assertCurrent?.(); assertStanding(); };
   assertAuthority();
-  const pluginId = release.pluginId, verb = '升级', off = record.state === 'disabled';
+  const pluginId = release.pluginId, off = record.state === 'disabled';
   const earlier = c.releaseFor(pluginId), next = c.definition(release);
   let epoch = off ? undefined : c.platform.supervisor.generation(pluginId);
   const ownsScope = () => !c.closed() && control?.scopeOpen?.() !== false && (off || c.platform.supervisor.generation(pluginId) === epoch);
@@ -385,7 +387,7 @@ async function changeInstalledVersion(c: InstalledLifecycleContext, release: Ins
     const current = c.recordFor(pluginId);
     return ownsScope() && !!current && sameInstalledRelease(expected, current) && (!requireState || current.state === expected.state);
   };
-  if (!same(record)) throw new Error('插件安装已变化，请重新核对当前版本');
+  if (!same(record)) throw pluginErrors.install_replaced('Plugin installation changed', { key: 'workbench.installed.error.changed' });
   await c.beforeInstallationChange?.(pluginId);
   const markInstallation = (mark: (home: string, installId: string) => void) => {
     try { mark(c.home, record.install_id); } catch (failure) { hostLog.warn('overview', 'mark_failed', failure, { install_id: record.install_id }); }
@@ -411,15 +413,15 @@ async function changeInstalledVersion(c: InstalledLifecycleContext, release: Ins
       && current.package_digest === release.digest && current.manifest_digest === pluginManifestDigest(next.manifest)
       ? current : undefined;
     if (!moved || (off ? moved.state !== 'disabled' : state?.status !== 'running')) {
-      throw new ActionError('actions.execution_failed', verb + '没有完成：' + (state?.message ?? '插件未能启动'), { details: { install_phase: 'start' } });
+      throw new ActionError('actions.execution_failed', 'Plugin failed to start after upgrade', { details: { install_phase: 'start' }, text_key: 'workbench.installed.error.upgrade-failed' });
     }
     // Stage 2: transactional commit (C-09 cancel-before-commit & QEA-118/QEA-119 rollback if commit fails after upgrade succeeded).
     try {
-      if (c.closed()) throw new Error('安装运行入口已关闭，不能保存切换结果');
+      if (c.closed()) throw new ActionError('actions.host_closed', 'Registry closed before upgrade commit', { text_key: 'common.error.unavailable' });
       assertAuthority();
       await finishInstalledPackage(control, () => {
         assertAuthority();
-        if (!same(moved)) throw new ActionError('actions.provider_replaced', '插件安装已变化，不能继续采用旧切换结果');
+        if (!same(moved)) throw new ActionError('actions.provider_replaced', 'Installation changed before upgrade commit', { text_key: 'workbench.installed.error.changed' });
       }, () => {
         c.registerPrompts(release, off ? 'disabled' : 'enabled');
         c.recoveryErrors.delete(pluginId);
@@ -436,16 +438,17 @@ async function changeInstalledVersion(c: InstalledLifecycleContext, release: Ins
           if (!restored || !same(restored) || restored.install_id !== record.install_id || restored.installation_generation !== record.installation_generation
             || restored.package_digest !== record.package_digest || restored.manifest_digest !== record.manifest_digest
             || restored.state !== (off ? 'disabled' : 'running') || (!off && restoredState?.status !== 'running')) {
-            throw new Error('原插件版本尚未恢复，请核对当前安装');
+            throw new Error('Previous plugin release not restored');
           }
-          if (!same(restored)) throw new Error('原安装已变化，不能继续写入恢复结果');
+          if (!same(restored)) throw new Error('Installation changed during rollback');
           c.registerPrompts(earlier, off ? 'disabled' : 'enabled');
         } catch (failure) { failures.push(failure); }
       } else {
-        failures.push(new Error('原发行物当前不可读，不能自动恢复原版本'));
+        failures.push(new Error('Previous package unreadable during rollback'));
       }
       if (!failures.length) throw error;
-      throw new AggregateError([error, ...failures], '版本切换没有完成；原版本恢复仍需核对', { cause: error });
+      throw asActionError(Object.assign(new AggregateError([error, ...failures], 'Plugin upgrade and rollback failed', { cause: error }),
+        { code: 'actions.execution_failed', text_key: 'workbench.installed.error.upgrade-incomplete', recovery: 'check_result' as const }));
     }
   }
 }

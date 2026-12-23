@@ -71,7 +71,7 @@ surface_corrections        项目库
 - **不存组合结果**：描述只在进程内缓存（第 8 节），重启后重算；描述里本来就没有值，丢了不影响事实。
 - **不存值、不存正文**：纠正只记对象引用和形态。
 - **恢复默认**：reset 标记写在原表，修订号取所有行的最大 revision，包括 reset 和已失效偏好。对象恢复仅截断该对象之前的 form／remove／pin，仍继承位置统一 form；位置恢复截断全部旧偏好。后续新修订继续生效，不改建表结构。准确合同和当前验证边界见[智能呈现 §17](../intelligent-surfaces/spec.md#17-跨位置消费者实施输入2026-11-09)。
-- **库结构怎样进升级链**：和 05② §8 同一个分界，看 02③ 真实 Home 重建。重建之前落，就写进第 1 版建表；重建之后落，就是一步升级，属于「新增迁移逻辑」的红线，开 PR 之前由统筹先问用户。
+- **库结构怎样进升级链**：**Pre-1.0 零迁移 / `SLIM-05` 校准**——不再新增版本升级链或迁移段，所有表均在打开时以幂等 `CREATE TABLE IF NOT EXISTS` 创建（以下涉及 02③ / U1 升级段的描述均为历史记录）。
 - **助理组合的记录**（第三片）写进观测和采集层的工作记录，不在本包另建表（IUI-23）。
 
 ## 4. 消费哪些合同
@@ -425,7 +425,7 @@ surface_corrections        项目库
 | 3 能力注册 | 消费已有 `surfaceCompositionActions.compose`／`correct`，以 `system.surfaces` 登记一次；compose 为 concurrent query，correct 只给 user。actor、project、调用控制来自真实上下文。 |
 | 4 合同 | 05② C-2/C-3 已合入；先复用现有形状、`presentationFormFields`、`assertSurfaceDescription`。自查能拒重复组，不再改 SDK 另建校验。宿主动作快照的两条新登记排在在途占用之后；发现形状缺口先交公共合同合审。 |
 | 5 包边界 | 新包只做确定组合和本服务纠正记录；Host 只装配端口、生命周期与动作。持久化使用已有 storage 公开驱动，不由 Host 写本服务的业务 SQL。包注册、依赖和 README 随同一片更新。 |
-| 6 表与存储 | 项目库已经是第 2 版。完整 S-1 需要本服务拥有的 `surface_corrections`，在当前 schema 加表并提供 2→3 连续升级；不修改旧段，不从普通读取路径补表。用户已批准此组升级与必要登记，见下。 |
+| 6 表与存储 | **Pre-1.0 零迁移 / `SLIM-05` 校准**：原计划的 2→3 连续升级链已随 Pre-1.0 零迁移规则退役；`surface_corrections` 直接幂等建表（`CREATE TABLE IF NOT EXISTS`），不做版本号迁移。 |
 | 7 兼容与迁移 | 不加兼容读取。第 3 版升级只新建空纠正表，已有项目内容、目录与插件表保持原样；先在 CONTRACT-CHANGES 记下具体版本维护，再写升级段。 |
 | 8 安全边界 | 声明 owner 与读取器 owner 一致；不可达对象不泄露字段、操作与被合并引用。correct 在实际事务写点复查取消、授权与 expected revision；关闭后不再发起插件读取或写纠正。同步补安全记录与断言拒绝本身的测试。 |
 | 9 调用次数 | 每次 compose 共用一份动作发现与调用上下文，插件目录至多一次；每个 owner 批量取规则值，纠正和关系各一次，attention 仅该位置一次。禁止逐对象调用会再次 discover 的解析入口；端口计数与真实装配都验，不能用短缓存遮住冷路径。 |
@@ -469,7 +469,7 @@ surface_corrections        项目库
 本节设计及协议已分别经过独立复核；S-1 接线 `18502c873a` 与修复 `9851ae4bd10b` 已在 `ac3e527c71` 合回本批。独立 `gpt-6-astra / high` 在修复头关闭两项 P1，无剩余 Blocker/P1。真实同包预览、严格读取、安装、三个协议、compose/correct 与 Host 重开恢复纠正 5/5 通过；安装目录与集成包拒绝等原 8 项通过，两项新增拒绝反例亦通过，其中补权夹具首轮身份不合法，修正合法 Host 身份后单独 1/1。固定修复头 health 通过。以上为定向工程证据；旧金样回放、全批统一验证和最终 PR 合审仍未运行，不代表全批完成。以下实施条件保持。
 
 - 协议查询用一份明确的本地只读 effects 白名单。普通 query 现有的联网能力不能沿用；`resources`、`capabilities` 等间接调用入口也必须拒绝。真实 runner 还须拒绝未声明的服务调用。
-- 版本方案的直接依据是[合同变更 §3 第 3 条及当前保留机制](../../docs/system/CONTRACT-CHANGES.md#3-阶段一现在不留兼容期)：阶段一动作和 Manifest 按现行版本扩展，发行物留存属于现行产品功能。复核确认本方案无须新增审批；若实现须改变持久业务格式、重写旧包或增加历史读取分支，仍先回到红线确认。
+- 版本方案的直接依据是[合同变更 §3 第 3 条及当前保留机制](../../docs/system/CONTRACT-CHANGES.md#3-phase-one-now-no-compatibility-window)：阶段一动作和 Manifest 按现行版本扩展，发行物留存属于现行产品功能。复核确认本方案无须新增审批；若实现须改变持久业务格式、重写旧包或增加历史读取分支，仍先回到红线确认。
 - 同一个真实插件完成预览、打包签名、严格读取、确认安装、三个读取协议调用及 compose；关 Host 后从留存签名包重新启动，再验 discover、三个协议与 compose。另用现有旧金样原件完成候选回放，不重新生成旧包替代。
 
 **真实缺口。** 现行签名包从 `contract.json` 经 SDK 的唯一动作投影生成 Manifest，再由 Host 比对投影后安装；运行时再次使用这份投影。目前投影没有呈现声明和三个读取协议的语义字段，普通 `SandboxSchema` 也不接受这些协议已有的开放映射等结构。仅给 Runtime 测试注册一个第三方 Manifest 不能证明签名插件能用；SCS-11 必须补真实打包、读取与运行证据。
@@ -480,7 +480,7 @@ surface_corrections        项目库
 
 `sandboxPluginManifest` 在声明协议、外发或呈现时启用同一静态动作投影，并保留 contract 的呈现声明；旧 `interface.presentation` 是插件自身页面布局开关，语义不变。Host 的签名验证、原有完整投影比对和 `parsePluginManifest` 保持；CLI 继续原样传 contract，不加第二个呈现入口。运行 definition 保留静态协议字段，原动态授权、身份与 effects 检查不能被声明覆盖；Home 概况不因此得到额外项目范围。
 
-**版本边界。** 本方案按阶段一公开分发合同在现行 v1 增加可选作者声明，不改持久业务格式、不提供双版本读取、不改写或重签已安装发行物。[Home 数据 §1](../../docs/system/HOME-DATA.md#1-怎么读) 把 `plugin-packages/` 定为原样保留的软件发行物，[金样 §2](../archive/upgrade-continuity/golden-replay-design.md#2-一份金样里有什么) 单列已签字节，且它不在现行持久格式升级名单。没有新增声明的现有签名包须得到逐字相同的 Manifest 投影并原样回放；这是上述阶段一规则的适用范围，不是新增历史兼容许可。
+**版本边界。** 本方案按阶段一公开分发合同在现行 v1 增加可选作者声明，不改持久业务格式、不提供双版本读取、不改写或重签已安装发行物。[Home 数据 §1](../../docs/system/HOME-DATA.md#1-how-to-read-this) 把 `plugin-packages/` 定为原样保留的软件发行物，[金样 §2](../archive/upgrade-continuity/golden-replay-design.md#2-一份金样里有什么) 单列已签字节，且它不在现行持久格式升级名单。没有新增声明的现有签名包须得到逐字相同的 Manifest 投影并原样回放；这是上述阶段一规则的适用范围，不是新增历史兼容许可。
 
 **文件与交接。** 写手可改 contracts 的 `plugin-sandbox.ts`、SDK `sandbox-actions.ts`／`sandbox-manifest.ts` 及专用协议工具、sandbox 的 schema／runner、正常包依赖登记与独立 `tests/security-invariants-sandbox-presentation.test.ts`。第 10、16 批均核实并释放了 design-system 的 `plugin-components.ts`／`plugin-component-records.ts`，只在普通组件绑定中排除固定读取协议，不改界面或样式。创作台 `build-checks.ts` 的 G5 合成测试壳只移除真实 query 的协议标记；生产声明、样例和 G6 的真实权限保持。#1984 正占用的 SDK 根导出与共享 API 快照、Host `sandbox-package.ts`、CLI、两包 README、`tests/sandbox-pack.test.ts` 及其公共 fixture 保持串行交接；可读取复用，不覆盖。本批独立代码不得绕开原入口来避开占用。
 

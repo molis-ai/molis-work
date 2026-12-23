@@ -4,7 +4,7 @@ import { withPageText } from "./fixtures/page-text.js";
 
 import {
   inspectThinkingChoice,
-  modelRequestShape,
+  modelEndpointUrl,
   providerHealth,
   type ModelProviderRecord,
   type ModelProviderStatus,
@@ -39,52 +39,51 @@ function provider(overrides: Partial<ModelProviderRecord> = {}): ModelProviderRe
   };
 }
 
-test("image request shapes preserve a full endpoint and encode a custom model as one Gemini path segment", () => {
+test("image endpoint urls preserve a full endpoint and encode a custom model as one Gemini path segment", () => {
   const endpoint = "https://gateway.example/v1/images/generations";
-  assert.equal(modelRequestShape({ api_format: "openai-images", base_url: endpoint }, "key", "custom").url, endpoint);
-  const gemini = modelRequestShape({ api_format: "gemini-images", base_url: "https://gateway.example/v1beta/" }, "key", "custom/v2");
-  assert.equal(new URL(gemini.url).pathname, "/v1beta/models/custom%2Fv2:generateContent");
-  assert.equal(gemini.headers["x-goog-api-key"], "key");
+  assert.equal(modelEndpointUrl({ api_format: "openai-images", base_url: endpoint }, "custom"), endpoint);
+  const gemini = modelEndpointUrl({ api_format: "gemini-images", base_url: "https://gateway.example/v1beta/" }, "custom/v2");
+  assert.equal(new URL(gemini).pathname, "/v1beta/models/custom%2Fv2:generateContent");
+});
+
+test("a transcription service is asked at its transcriptions address, never at the chat one", () => {
+  for (const base_url of ["https://voice.example/v1", "https://voice.example/v1/", "https://voice.example/v1/audio/transcriptions"]) {
+    assert.equal(modelEndpointUrl({ api_format: "openai-transcriptions", base_url }, "whisper-1"), "https://voice.example/v1/audio/transcriptions");
+  }
 });
 
 /** 这两个地址是对着真实服务验证过的，别改坏。 */
 test("两种格式的请求地址，就是真实跑通的那两个", () => {
-  const anthropic = modelRequestShape(
-    { base_url: "https://api.minimaxi.com/anthropic", api_format: "anthropic-messages" }, "k");
-  assert.equal(anthropic.url, "https://api.minimaxi.com/anthropic/v1/messages");
-  assert.equal(anthropic.headers["x-api-key"], "k");
-  assert.equal(anthropic.headers["anthropic-version"], "2023-06-01");
-  assert.equal(anthropic.headers.authorization, undefined, "Anthropic 用 x-api-key，不带 Bearer");
-
-  const openai = modelRequestShape(
-    { base_url: "https://api.minimaxi.com/v1", api_format: "openai-chat-completions" }, "k");
-  assert.equal(openai.url, "https://api.minimaxi.com/v1/chat/completions");
-  assert.equal(openai.headers.authorization, "Bearer k");
-  assert.equal(openai.headers["x-api-key"], undefined);
+  assert.equal(
+    modelEndpointUrl({ base_url: "https://api.minimaxi.com/anthropic", api_format: "anthropic-messages" }),
+    "https://api.minimaxi.com/anthropic/v1/messages");
+  assert.equal(
+    modelEndpointUrl({ base_url: "https://api.minimaxi.com/v1", api_format: "openai-chat-completions" }),
+    "https://api.minimaxi.com/v1/chat/completions");
 });
 
 test("Base URL 末尾的斜杠和已经写全的路径都不会被拼坏", () => {
   assert.equal(
-    modelRequestShape({ base_url: "https://x.test/anthropic/", api_format: "anthropic-messages" }, "k").url,
+    modelEndpointUrl({ base_url: "https://x.test/anthropic/", api_format: "anthropic-messages" }),
     "https://x.test/anthropic/v1/messages");
   assert.equal(
-    modelRequestShape({ base_url: "https://x.test/v1/messages", api_format: "anthropic-messages" }, "k").url,
+    modelEndpointUrl({ base_url: "https://x.test/v1/messages", api_format: "anthropic-messages" }),
     "https://x.test/v1/messages", "已经写到 /messages 就不再追加");
   // F-cf-10: /v1 base URLs do not double-prefix /v1/v1/messages, and hostnames containing "completion" still append /chat/completions.
   assert.equal(
-    modelRequestShape({ base_url: "https://api.anthropic.com/v1", api_format: "anthropic-messages" }, "k").url,
+    modelEndpointUrl({ base_url: "https://api.anthropic.com/v1", api_format: "anthropic-messages" }),
     "https://api.anthropic.com/v1/messages");
   assert.equal(
-    modelRequestShape({ base_url: "https://api.anthropic.com/v1/", api_format: "anthropic-messages" }, "k").url,
+    modelEndpointUrl({ base_url: "https://api.anthropic.com/v1/", api_format: "anthropic-messages" }),
     "https://api.anthropic.com/v1/messages");
   assert.equal(
-    modelRequestShape({ base_url: "https://completion-gateway.corp.example/v1", api_format: "openai-chat-completions" }, "k").url,
+    modelEndpointUrl({ base_url: "https://completion-gateway.corp.example/v1", api_format: "openai-chat-completions" }),
     "https://completion-gateway.corp.example/v1/chat/completions");
   assert.equal(
-    modelRequestShape({ base_url: "https://api.openai.com/v1/chat/completions", api_format: "openai-chat-completions" }, "k").url,
+    modelEndpointUrl({ base_url: "https://api.openai.com/v1/chat/completions", api_format: "openai-chat-completions" }),
     "https://api.openai.com/v1/chat/completions");
   assert.equal(
-    modelRequestShape({ base_url: "https://api.openai.com/v1/completions", api_format: "openai-chat-completions" }, "k").url,
+    modelEndpointUrl({ base_url: "https://api.openai.com/v1/completions", api_format: "openai-chat-completions" }),
     "https://api.openai.com/v1/completions");
 });
 
@@ -94,7 +93,7 @@ test("供应商状态分清「没填密钥」「关掉了」「没启用模型�
   assert.equal(providerHealth(provider({ enabled: false }), true).status, "disabled");
   assert.equal(providerHealth(provider({ models: [] }), true).status, "no-models");
   // 密钥是问密钥库要的，不是记录里存的——记录说有而实际没有会导致显示一个跑不了的供应商
-  assert.equal(providerHealth(provider(), false).detail, "还没有填 API Key");
+  assert.equal(providerHealth(provider(), false).detail, "API key not configured");
 });
 
 test("模型设置只选择连接，不渲染密钥，并保留失效引用", () => {
@@ -111,7 +110,7 @@ test("模型设置只选择连接，不渲染密钥，并保留失效引用", ()
   assert.match(withKey, /data-model-key-field hidden/);
   assert.match(withKey, /data-model-connection/);
   assert.match(withKey, /value="saved-model-account" selected>已保存账号/);
-  assert.match(withKey, /在服务连接里管理密钥/);
+  assert.match(withKey, /在外部连接里管理密钥/);
 
   const withoutKey = renderModelSettingsDocument({
     templates: [],
@@ -185,18 +184,19 @@ test("供应商名字里的标记被转义", () => {
   assert.match(html, /&lt;img src=x/);
 });
 
-test("一个供应商都没有时，空状态跟标题同一条栏，不留空的左列表", () => {
+test("缺少模板也可以手动配置，有供应商时先显示可打开的已配置列表", () => {
   const html = renderModelSettingsDocument({
     templates: [],
     providers: [], health: [], selected_provider_id: null, primitives: p,
   });
   assert.match(html, /还没有配置供应商/);
   assert.match(html, /data-model-add-provider/, "空状态下仍要能添加");
-  assert.doesNotMatch(html, /model-settings-panes|model-provider-list/, "没有供应商时不占左栏，选项跟标题同一条居中栏");
+  assert.doesNotMatch(html, /model-provider-list/);
   const filled = renderModelSettingsDocument({
-    templates: [], providers: [provider()], health: [], selected_provider_id: "minimax", primitives: p,
+    templates: [], providers: [provider()], health: [], selected_provider_id: null, primitives: p,
   });
-  assert.match(filled, /model-settings-panes[\s\S]*model-provider-list/, "有供应商时左列表还在");
+  assert.match(filled, /data-model-provider="minimax"/);
+  assert.doesNotMatch(filled, /data-model-detail=/);
 });
 
 test("供应商模板的选项来自页面数据：页面没有自己的目录，给什么画什么，缺什么的提示按页面数据里写的填充情况说", () => {
@@ -215,7 +215,7 @@ test("供应商模板的选项来自页面数据：页面没有自己的目录�
     providers: [], health: [], selected_provider_id: null, templates, primitives: p,
     draft_provider: provider({ provider_id: "draft-1", display_name: "草稿" }), draft_template_id: draftTemplateId,
   });
-  assert.doesNotMatch(draftOf("alpha"), /model-settings-panes/, "还没有供应商时，第一张草稿也在标题那一栏");
+  assert.doesNotMatch(draftOf("alpha"), /data-model-provider-remove/, "未保存的草稿只能取消");
   assert.match(draftOf("alpha"), /Alpha 的地址、格式和模型已经填好，还差 API Key。/);
   assert.match(draftOf("middle"), /Middle 的地址和格式已经填好，还差 API Key 和模型 ID。/);
   assert.match(draftOf("beta"), /Beta 兼容 的格式已经选好，还差 Base URL、API Key 和模型 ID。/);

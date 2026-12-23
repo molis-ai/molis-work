@@ -1,6 +1,8 @@
 # Agent 执行质量、防走歪与流程控制总纲
 
-状态：用户已确认（2026-12-03 [决定 79](../post-anticorruption-roadmap/reference/decisions.md#decision-79)；2026-12-04 [决定 81](../post-anticorruption-roadmap/reference/decisions.md#decision-81) 增补短期工作记忆上下文压缩体系；2026-12-05 [决定 83](../post-anticorruption-roadmap/reference/decisions.md#decision-83) 增补真实意图拆解、先探究后选手段与真诚版三明治异议沟通），未开工。本总纲不新增独立批次；增量项分别挂入既有批次 [127](../post-anticorruption-roadmap/reference/batches/127.md)、[62](../post-anticorruption-roadmap/reference/batches/62.md)、[115](../post-anticorruption-roadmap/reference/batches/115.md)、[116](../post-anticorruption-roadmap/reference/batches/116.md)、[117](../post-anticorruption-roadmap/reference/batches/117.md) 与上游 Prologue 窗口 B（`molis-prologue/docs/slices/harness-optimization-plan.md`）。
+状态：实施中（2026-12-19 更新：用户已确认于 2026-12-03 [决定 79](../post-anticorruption-roadmap/reference/decisions.md#decision-79)、2026-12-04 [决定 81](../post-anticorruption-roadmap/reference/decisions.md#decision-81)、2026-12-05 [决定 83](../post-anticorruption-roadmap/reference/decisions.md#decision-83)；[127](../post-anticorruption-roadmap/reference/batches/127.md)、`62-4A`、`62-4B-1` 已合入 `main`，`62-4B-2`、`115`、`116`、`117` 等后续专项仍按路线书推进）。本总纲不新增独立批次；增量项分别挂入既有批次 [127](../post-anticorruption-roadmap/reference/batches/127.md)、[62](../post-anticorruption-roadmap/reference/batches/62.md)、[115](../post-anticorruption-roadmap/reference/batches/115.md)、[116](../post-anticorruption-roadmap/reference/batches/116.md)、[117](../post-anticorruption-roadmap/reference/batches/117.md) 与上游 Prologue 窗口 B（`molis-prologue/docs/slices/harness-optimization-plan.md`）。
+
+[第 8 节](#shared-execution)由用户于 2026-12-17 确认，随 62-1A 一起落地。
 
 验收编号：见第 7 节（`AEG-01` ～ `AEG-16`）。
 
@@ -192,3 +194,36 @@
 | `AEG-14` | [人工] 真实新增一条执行策略（不改 SDK、不改主循环），验证 4 象限分诊、声明式挂口新增、回归样本校验及一秒开关关闭全链路低成本跑通 | 实操演练与评审记录 | `115-15` |
 | `AEG-15` | 短期工作记忆压缩彻底废除 JSON 坐标摘录与永久 `retained` 棘轮：改由新融合自然语言快照原子替换旧快照（保留 T0 代码硬锚点与 `rereadable: false`），按窗口占比 token 预算＋完整工具回合边界动态留尾（留尾前微压缩超大只读输出），并支持复用父会话热 KV-Cache 前缀的 Cache-Safe 同前缀压缩且严格以 `source: "cross-session"`＋nonce 防注入回灌 | Prologue SDK 压缩单测 + Agent Host 融合压缩与 `prefixHash` 缓存回归 | `62-0` / `62-1A` / `62-4B` |
 | `AEG-16` | 全量压缩前经 `beforeCompaction` 触发 `116` Pre-Compaction Memory Flush（跨任务规律/偏好沉淀，失败超时不阻断压缩，无痕对话零写入，临时放宽授权与一次性手段不入长期记忆）；多次长程压缩回放验证作废旧方案被覆写不反扑、目标/授权余地/选用手段分明且授权余地不提权系统权限、局部新鲜度与死路因果清晰、多线任务板不串线 | `116-4` 预沉淀测试 + `115-13`/`115-14` 长程多轮压缩回归与 Cache-Safe 压缩 vs Clean Handoff 效率对照 | `116-4` / `115-13` / `115-14` |
+
+<a id="shared-execution"></a>
+
+## 8. 个人助理和 Coding 怎样共同完成一件事
+
+**用同一件事验收。** 用户说「查登录失败的反馈，修好并验证，给团队写一份说明，只存草稿，先别发」。从个人助理或 Coding 开始，用户都可以在原对话拿到结果。能当场完成的就直接做。需要方法时可读 Skill，需要独立判断时可调用已声明的专业能力，用户想查看工程现场时再打开相应界面。这几种做法可独立选择，不能把这个例子编成固定步骤或按词分流。
+
+### 谁做决定
+
+| 负责方 | 应负的责任 | 不能据此得到的权力 |
+| --- | --- | --- |
+| Work 平台与 Prologue | Work 从公开声明和当前调用上下文组装能力，由现有权限服务和执行边界核每次操作，记录真实结果。`agent-host` 统一接入 Prologue 的运行、工具调度、压缩和任务板原语 | 平台不判断「登录问题一定要转 Coding」，也不根据入口或工具名推断权限 |
+| 个人助理 | 理解整件工作的目标和限制，组织跨来源材料、决定是否委派、跟进待答问题、汇总分项交付和返工 | 知道某个项目或拿到评审结论，不会获得仓库或外发权限 |
+| Coding 与其他专业插件 | Coding 负责工程现场、改动策略、验证方法和评审判断。Git 负责提交、PR 与 CI。业务插件拥有自己的对象、执行动作和回执 | 专业端不自建通用会话、审批、任务库，也不直接调用另一个插件的私有实现 |
+
+**Context over Control。** 同一方法可供多个入口复用。Skill 提供做法，动作或受托执行产生结果，打开界面只解决查看问题。三者分开验。模型可以改选手段，用户明确的目标与边界持续有效。沿用现有动作、委派、任务板和回执。出现多个真实消费者且语义一致再提取共用机制。
+
+<a id="shared-acceptance"></a>
+
+### 联合验收与交付边界
+
+以下补充 [AEG 既有验收](#7-验收标准)。各批按原前置分别交付。`115-15` 和 `117-9` 先到的一方验自己这端，后到的一方用两端都已接入的版本补跑联合场景。若并行收尾，由两方指定一方在集成版本补验，结果归入原验收记录，供 [90-1](../post-anticorruption-roadmap/reference/batches/90.md#batch-90-item-1) 对账。表中的操作是测试输入，不限定模型平时走哪条路。
+
+| 谁交付 | 怎样验证 | 看哪些事实 |
+| --- | --- | --- |
+| [62-1A](../post-anticorruption-roadmap/reference/batches/62.md#capability-composition) | 给两个入口和一个临时安装的第三方角色相同的有效范围，先只查，再选目录。中途缩权或停用提供方，恢复后再试 | 对同一操作，工具展示可以不同，可用性、授权判断和实际副作用一致。需要权限的操作被拒时，仍获准的工作可以继续。只验公共能力与当前入口，不要求专业评审和整项移交已可用 |
+| [115-8](../post-anticorruption-roadmap/reference/batches/115.md#batch-115-item-8) 与 [115-15](../post-anticorruption-roadmap/reference/batches/115.md#batch-115-item-15) | 在 Coding 内和另一个已授权入口分别请求一次独立本地评审，在回传前改动被审文件 | 对照同一份实际差异，区分测试、审阅和未验证项。旧结果能追到原版本，不能证明新版本通过。只读取方法不算执行评审 |
+| [117-2](../post-anticorruption-roadmap/reference/batches/117.md#batch-117-item-2) 与 [117-9](../post-anticorruption-roadmap/reference/batches/117.md#batch-117-item-9) | 分别只打开、委派一个子项、移交整项。让一个待答问题跨重启，原负责人收回后再送达旧结果 | 打开不启动。委派后原负责人仍跟进整项。整项移交成功才换负责人。答案回到原问题且只消费一次，旧执行不能覆盖当前结果。失败时原工作、草稿、未完项可找回 |
+| [129-6](../post-anticorruption-roadmap/reference/batches/129.md#batch-129-item-6) | 按相同公开声明安装另一标识的提供方，再改显示名、停用和重装。分别给出等价授权 | 候选和执行随声明与当前授权变化。换提供方无需改宿主名单，也不能借另一个安装的授权。沿用 [114-8](../post-anticorruption-roadmap/reference/batches/114.md#batch-114-item-8) 可用的安装样例，缺少时用独立测试包 |
+| [76-1](../post-anticorruption-roadmap/reference/batches/76.md#batch-76-item-1) | 复用现有主动助理分项验收，让用户保留已认可材料、退回一项草稿，保存响应丢失后重启 | 向业务源核对草稿数量、未发送、返工范围与恢复状态。按[决定 82](../post-anticorruption-roadmap/reference/decisions.md#decision-82)独立验收通用行为，无需等待或核验 Coding 专项 |
+| `115-15` 与 `117-9` 联测 | 在隔离环境从两端各跑一次上面的任务。一路直接做，一路显式要求专业评审。另验中途改口「先只查，别改」、局部返工、保存响应丢失后重启 | 到业务源核对反馈、实际改动、版本对应的测试与评审、唯一草稿和**零发送尝试**。改口生效后无新增越界写。保存结果未知先核实，不盲重试。子任务进入 `reconcile-required` 时，整棵会话树暂停写入和新派发，待本人核对后再继续。分项报告完成、受阻、待核实，保留已认可项，仅复验受影响范围 |
+
+记录运行与动作引用、受测工作区和版本、实际观察、未验条件。只带完成该项所需、接收方仍有权读的材料引用，避免整段复制私人会话。工程测试、隔离真实模型操作、本人体验分别留证。执行者自述、按钮出现、工具数量或两个入口说法一致，都不能单独证明交付。

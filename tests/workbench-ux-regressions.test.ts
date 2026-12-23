@@ -1,16 +1,19 @@
+import { CONTEXT_TOOLBAR_CLIENT_SCRIPT } from "@molis-ai/molis-work-design-system";
+import { showFailureWords } from "./fixtures/page-request.js";
+import { browserExport, settingsModule } from "./fixtures/workbench-browser-module.js";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { setImmediate as settle } from "node:timers/promises";
 import { runInNewContext } from "node:vm";
-import { PLUGIN_SETTINGS_EDITOR } from "../apps/workbench/dist/scripts/settings.js";
-import { PLUGIN_MEMBERSHIP_FACTORY_SCRIPT } from "../apps/workbench/dist/scripts/client/plugin-membership.js";
-import { TAB_WORKSPACE_MENUS_PART } from "../apps/workbench/dist/scripts/client/tab-workspace-menus.js";
-import { MODEL_SETTINGS_CLIENT_SCRIPT } from "../apps/workbench/dist/scripts/settings-models.js";
-import { CHOOSER_CLIENT_SCRIPT } from "../apps/workbench/dist/arrival/chooser-client.js";
-import { CONTEXT_BAR_SCRIPT } from "../apps/workbench/dist/scripts/client/context-bar.js";
-import { ASSISTANT_PAGE_MESSAGES_PART } from "../apps/workbench/dist/scripts/client/assistant-page-messages.js";
+import { browserModule } from "./fixtures/workbench-browser-module.js";
+import { settingsClientAsset } from "@molis-ai/molis-work-app-workbench";
+import { CHOOSER_CLIENT_SCRIPT } from "../apps/workbench/dist/arrival/shell.js";
+import { assistantModule } from "./fixtures/assistant-browser-module.js";
 import { pageText } from "./fixtures/page-text.js";
+
+const PLUGIN_MEMBERSHIP_FACTORY_SCRIPT = browserExport("shell/plugin-membership", "createMembership");
+const CONTEXT_ACTIONS_FACTORY_SCRIPT = `(host) => ${browserExport("contextual/entry", "mount")}(host, (${CONTEXT_TOOLBAR_CLIENT_SCRIPT}), ${browserExport("shell/pane-messages", "sideFrameFrom")})`;
 
 /** Lightweight DOM element shim for running real workbench browser scripts in Node without sleeps or a browser. */
 class TestElement {
@@ -320,44 +323,36 @@ function matchesDescendant(node: TestElement, selector: string, root: TestElemen
 }
 
 // ---------------------------------------------------------------------------
-// 1. PLUGIN_SETTINGS_EDITOR: sync defaultValue/defaultChecked/defaultSelected
+// 1. Settings editor: sync defaultValue/defaultChecked/defaultSelected
 //    and clear stale dataset.original after save
 // ---------------------------------------------------------------------------
-test("R3-1 PLUGIN_SETTINGS_EDITOR syncs defaultValue/defaultChecked/defaultSelected and clears stale data-original after save", async () => {
-  const docListeners = new Map<string, (event: any) => Promise<void> | void>();
+test("R3-1 the settings editor syncs defaultValue/defaultChecked/defaultSelected and clears stale data-original after save", async () => {
   const sent: Array<Record<string, unknown>> = [];
   let nextReply: { value: unknown; revision: string; source: string } = { value: "a\r\nb", revision: "rev-2", source: "project" };
   let holdSave: PromiseWithResolvers<void> | null = null;
 
-  runInNewContext(PLUGIN_SETTINGS_EDITOR, {
-    document: { addEventListener: (type: string, fn: (event: any) => void) => docListeners.set(type, fn) },
-    t: { text: (key: string) => key },
+  const scope = { alive: true };
+  const { submitSetting } = browserModule("settings/editor");
+  const { saveSetting } = browserModule("plugin-frame/parent-shell", {
     crypto: { randomUUID: () => "req-1" },
-    molisWorkRequest: Object.assign(async (_url: string, init: { body: Record<string, unknown> }) => {
+    molisWorkRequest: Object.assign(async (url: string, init: { body: Record<string, unknown>; scope: unknown }) => {
+      assert.equal(url, "/api/settings/plugin-entries/write");
+      assert.equal(init.scope, scope);
+      assert.deepEqual(Object.keys(init).sort(), ["body", "scope"]);
       sent.push(init.body);
       if (holdSave) await holdSave.promise;
-      return { values: [{ key: init.body.key, state: "ok", value: nextReply.value, revision: nextReply.revision, source: nextReply.source }] };
-    }, { show: (out: TestElement, error: Error) => { out.textContent = error.message; } }),
+      return { values: [{ key: init.body.key, state: "ok", ...nextReply }] };
+    }, { text: (error: Error) => error.message }),
   });
-
-  const submit = docListeners.get("submit")!;
-  assert.ok(submit);
+  const data = { sources: { project: "Project" }, rows: [{ key: "note", field: { layer: "project" } }], saved: "Saved" };
+  const submit = ({ target }: { target: TestElement; defaultPrevented: boolean; preventDefault(): void }) =>
+    submitSetting(target, data, (out: TestElement, error: Error) => { out.textContent = error.message; },
+      (change: unknown) => saveSetting({ identity: { plugin_id: "plugin-1" }, form: data }, change, scope));
 
   const makeRow = (field: TestElement) => {
-    const section = new TestElement("section");
-    section.dataset = {
-      dynamicPluginSettings: "plugin-1",
-      dynamicPluginProject: "proj-1",
-      pluginScope: "project",
-      pluginInstallId: "inst-1",
-      installationGeneration: "1",
-      manifestDigest: "sha256:abc",
-      settingSources: JSON.stringify({ project: "Project" }),
-    };
     const form = new TestElement("form");
     form.setAttribute("data-plugin-setting-editor", "");
     form.setAttribute("data-plugin-setting-key", "note");
-    form.setAttribute("data-plugin-setting-layer", "project");
     form.setAttribute("data-plugin-setting-revision", "rev-1");
     const source = new TestElement("span");
     source.setAttribute("data-plugin-setting-source", "");
@@ -365,10 +360,33 @@ test("R3-1 PLUGIN_SETTINGS_EDITOR syncs defaultValue/defaultChecked/defaultSelec
     const button = new TestElement("button");
     button.type = "submit";
     form.append(source, output, field, button);
-    section.append(form);
     Object.assign(form, { elements: { namedItem: (n: string) => (n === "value" ? field : null) } });
     return { form, field, output, button };
   };
+
+  // A concurrent write conflicts with the revision this form displayed. Do not advance the
+  // revision, erase an in-flight edit, or dispatch a second request while the first is pending.
+  const draft = new TestElement("textarea");
+  draft.value = "sent";
+  draft.defaultValue = "before";
+  const stale = makeRow(draft);
+  holdSave = Promise.withResolvers<void>();
+  const submitStale = () => submit({ target: stale.form, defaultPrevented: false, preventDefault() {} });
+  const saving = submitStale();
+  draft.value = "still typing";
+  await submitStale();
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0]!.plugin_id, "plugin-1");
+  assert.equal(sent[0]!.layer, "project");
+  assert.equal(sent[0]!.expected_revision, "rev-1");
+  holdSave.reject(new Error("revision conflict"));
+  await saving;
+  holdSave = null;
+  assert.equal(stale.output.textContent, "revision conflict");
+  assert.equal(stale.form.dataset.pluginSettingRevision, "rev-1");
+  assert.equal(draft.defaultValue, "before");
+  assert.equal(draft.value, "still typing");
+  assert.equal(stale.button.disabled, false);
 
   // Case A: textarea starting with CR/LF preserved in data-original
   const textarea = new TestElement("textarea");
@@ -448,13 +466,13 @@ test("R3-1 PLUGIN_SETTINGS_EDITOR syncs defaultValue/defaultChecked/defaultSelec
 // 2. PLUGIN_MEMBERSHIP_FACTORY_SCRIPT: patchTiles reorders tiles and updates
 //    subgroup headings in place on live directory SSE updates
 // ---------------------------------------------------------------------------
-test("R3-2 plugin-membership patchTiles reorders existing tiles across zones and reconciles subgroup headings in place", async () => {
+test("R3-2 plugin-membership patchTiles reorders existing tiles across zones in place", async () => {
   const makeTile = (id: string, zone: "core" | "tool", title: string, extraClass = "") => {
     const tile = new TestElement("div");
     tile.className = `plugin-rail-tile ${extraClass}`.trim();
     tile.dataset.pluginTile = id;
     const item = new TestElement("button");
-    item.className = "immersive-plugin-link plugin-rail-item";
+    item.className = "plugin-rail-item";
     item.setAttribute("data-rail-zone", zone);
     item.setAttribute("data-work-surface-open", id);
     const label = new TestElement("span");
@@ -470,30 +488,21 @@ test("R3-2 plugin-membership patchTiles reorders existing tiles across zones and
     body.dataset.projectPluginRevision = "rev-1";
     const container = new TestElement("div");
     container.className = "plugin-rail-items";
-    const home = new TestElement("button");
-    home.className = "immersive-plugin-link plugin-rail-item";
-    home.dataset.pluginId = "home";
-    const group = new TestElement("p");
-    group.className = "plugin-rail-group";
-    group.setAttribute("data-rail-zone", "tools");
-    group.textContent = "Core";
-    const toggle = new TestElement("button");
-    toggle.setAttribute("data-rail-tools-toggle", "");
-    container.append(home, group, ...nodes, toggle);
+    container.append(...nodes);
     body.append(container);
-    return { body, container, home, group, toggle };
+    return { body, container };
   };
 
   const tileA = makeTile("alpha", "core", "Alpha", "is-confirming");
   const tileB = makeTile("beta", "tool", "Beta");
-  const subMake = new TestElement("p"); subMake.className = "plugin-rail-subgroup"; subMake.textContent = "Make";
   const tileC = makeTile("gamma", "tool", "Gamma");
-  const live = makeRailDoc([tileA, subMake, tileB, tileC]);
+  const live = makeRailDoc([tileA, tileB, tileC]);
 
   let nextDoc = makeRailDoc([]);
-  const readers = new Set<{ frame: (event: { kind: string; partition_id: string | null }) => void }>();
+  const readers = new Set<{ frame: (event: { seq: number; kind: string; partition_id: string | null }) => void }>();
   const streamKey = JSON.stringify(["molis-work-events", undefined, "/api/events"]);
   const streams = new Map([[streamKey, { readers, rendered: new Set(), catchUp() {}, start() {}, stop() {}, reconnect() {} }]]);
+  let pageCursor = "00000000-0000-0000-0000-000000000001:1", pageReads = 0;
 
   const doc = {
     body: live.body,
@@ -515,8 +524,8 @@ test("R3-2 plugin-membership patchTiles reorders existing tiles across zones and
     window: { molisShellStreams: streams, addEventListener() {}, removeEventListener() {} },
     sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} },
     CustomEvent: class { constructor(public type: string, public detail?: unknown) {} },
-    DOMParser: class { parseFromString() { return { body: nextDoc.body, querySelector: (s: string) => s === ".plugin-rail-items" ? nextDoc.container : null, querySelectorAll: () => [] }; } },
-    molisWorkRequest: async () => "<html></html>",
+    DOMParser: class { parseFromString() { return { body: nextDoc.body, querySelector: (s: string) => s === ".plugin-rail-items" ? nextDoc.container : s === 'meta[name="molis-work-event-cursor"]' ? { content: pageCursor } : null, querySelectorAll: () => [] }; } },
+    molisWorkRequest: async () => { pageReads++; return "<html></html>"; },
     t: { text: (key: string) => key },
   };
   membershipCtx.globalThis = membershipCtx;
@@ -526,37 +535,189 @@ test("R3-2 plugin-membership patchTiles reorders existing tiles across zones and
   const sseFrame = [...readers][0]?.frame;
   assert.ok(sseFrame, "subscribed to shell SSE events");
 
-  // SSE directory update: gamma pinned before alpha, Make subgroup removed, More subgroup added for beta.
-  const subMore = new TestElement("p"); subMore.className = "plugin-rail-subgroup"; subMore.textContent = "More";
+  // SSE directory update: gamma pinned before alpha.
   nextDoc = makeRailDoc([
     makeTile("gamma", "core", "Gamma"),
     makeTile("alpha", "core", "Alpha"),
-    subMore,
     makeTile("beta", "tool", "Beta"),
   ]);
-  sseFrame!({ kind: "directory", partition_id: "proj-1" });
+  sseFrame!({ seq: 2, kind: "directory", partition_id: "proj-1" });
   await settle();
   await settle();
 
   const summary = live.container.children.map(node =>
-    node === live.home ? "HOME"
-      : node === live.group ? "GROUP"
-      : node === live.toggle ? "TOGGLE"
-      : node.classList.contains("plugin-rail-subgroup") ? `SUB:${node.textContent}`
-      : `TILE:${node.dataset.pluginTile}:${node.querySelector(".plugin-rail-item")?.getAttribute("data-rail-zone")}`,
+    `TILE:${node.dataset.pluginTile}:${node.querySelector(".plugin-rail-item")?.getAttribute("data-rail-zone")}`,
   );
-  assert.deepEqual(summary, ["HOME", "GROUP", "TILE:gamma:core", "TILE:alpha:core", "SUB:More", "TILE:beta:tool", "TOGGLE"]);
-  assert.equal(live.container.children[2], tileC, "reused existing gamma tile DOM node");
-  assert.equal(live.container.children[3], tileA, "reused existing alpha tile DOM node");
+  assert.deepEqual(summary, ["TILE:gamma:core", "TILE:alpha:core", "TILE:beta:tool"]);
+  assert.equal(live.container.children[0], tileC, "reused existing gamma tile DOM node");
+  assert.equal(live.container.children[1], tileA, "reused existing alpha tile DOM node");
   assert.equal(tileA.classList.contains("is-confirming"), true, "preserved client-owned OWN classes on live tile");
-  assert.equal(live.container.children[5], tileB, "reused existing beta tile DOM node");
+  assert.equal(live.container.children[2], tileB, "reused existing beta tile DOM node");
 
   // Second identical directory update must perform zero redundant insertBefore calls (preserves focus).
   live.container.resetInsertBeforeCalls();
-  sseFrame!({ kind: "directory", partition_id: "proj-1" });
+  sseFrame!({ seq: 3, kind: "directory", partition_id: "proj-1" });
   await settle();
   await settle();
   assert.equal(live.container.insertBeforeCalls, 0, "unchanged order must not move DOM nodes");
+
+  // A frame the page last followed already holds (its cursor is at or past the frame) is not read again: a change made here
+  // reads the page after the server published that change, and its echo would redraw the rail under the next press.
+  pageCursor = "00000000-0000-0000-0000-000000000001:9";
+  sseFrame!({ seq: 4, kind: "directory", partition_id: "proj-1" });
+  await settle();
+  await settle();
+  const reads = pageReads;
+  for (const seq of [5, 9]) sseFrame!({ seq, kind: "directory", partition_id: "proj-1" });
+  await settle();
+  await settle();
+  assert.equal(pageReads, reads, "frames up to the followed page's cursor are already in it");
+  sseFrame!({ seq: 10, kind: "directory", partition_id: "proj-1" });
+  await settle();
+  await settle();
+  assert.equal(pageReads, reads + 1, "a later frame is read");
+});
+
+test("plugin-membership resets followedSeq on reset so new-epoch directory frames are not dropped after transient fetch failure or in-flight read", async () => {
+  const makeTile = (id: string, available = false) => {
+    const tile = new TestElement("div");
+    tile.className = available ? "plugin-rail-tile is-available" : "plugin-rail-tile";
+    tile.dataset.pluginTile = id;
+    const item = new TestElement("button");
+    item.className = "plugin-rail-item";
+    item.setAttribute("data-work-surface-open", id);
+    const label = new TestElement("span");
+    label.textContent = id;
+    item.append(label);
+    const ops = new TestElement("span");
+    ops.className = "plugin-rail-ops";
+    tile.append(item, ops);
+    return tile;
+  };
+  const makeRailDoc = (nodes: TestElement[]) => {
+    const body = new TestElement("body");
+    body.dataset.projectPluginRevision = "rev-1";
+    const container = new TestElement("div");
+    container.className = "plugin-rail-items";
+    container.append(...nodes);
+    body.append(container);
+    return { body, container };
+  };
+
+  const live = makeRailDoc([makeTile("alpha"), makeTile("beta")]);
+  let nextDoc = makeRailDoc([makeTile("alpha"), makeTile("beta", true)]);
+  const readers = new Set<{ frame: (event: { seq: number; kind: string; partition_id?: string | null }) => void }>();
+  const streamKey = JSON.stringify(["molis-work-events", undefined, "/api/events"]);
+  const streams = new Map([[streamKey, { readers, rendered: new Set(), catchUp() {}, start() {}, stop() {}, reconnect() {} }]]);
+  let pageCursor = "00000000-0000-0000-0000-000000000002:2";
+  let pageReads = 0;
+  let nextRequest: (() => Promise<string>) | null = null;
+  const toasts: unknown[] = [];
+
+  const doc = {
+    body: live.body,
+    querySelector: (selector: string) => {
+      if (selector === ".plugin-rail-items") return live.container;
+      if (selector === 'meta[name="molis-work-event-cursor"]') return { content: "00000000-0000-0000-0000-000000000001:40" };
+      return null;
+    },
+    querySelectorAll: () => [],
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    createElement: (tag: string) => new TestElement(tag),
+    importNode: (node: TestElement, deep: boolean) => node.cloneNode(deep),
+    dispatchEvent: () => true,
+  };
+
+  const membershipCtx: Record<string, unknown> = {
+    document: doc,
+    window: { molisShellStreams: streams, addEventListener() {}, removeEventListener() {} },
+    sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+    CustomEvent: class {
+      type: string;
+      detail?: unknown;
+      constructor(type: string, detail?: unknown) { this.type = type; this.detail = detail; }
+    },
+    DOMParser: class {
+      parseFromString() {
+        return {
+          body: nextDoc.body,
+          querySelector: (s: string) => s === ".plugin-rail-items" ? nextDoc.container : s === 'meta[name="molis-work-event-cursor"]' ? { content: pageCursor } : null,
+          querySelectorAll: () => [],
+        };
+      }
+    },
+    molisWorkRequest: async () => {
+      pageReads++;
+      if (nextRequest) {
+        const run = nextRequest;
+        nextRequest = null;
+        return run();
+      }
+      return "<html></html>";
+    },
+    t: { text: (key: string) => key },
+  };
+  membershipCtx.globalThis = membershipCtx;
+  const factory = runInNewContext("(" + PLUGIN_MEMBERSHIP_FACTORY_SCRIPT + ")", membershipCtx);
+  factory({ projectId: "proj-1", route: (p: string) => p, translate: (k: string) => k, showToast: (msg: unknown) => toasts.push(msg) });
+  const sseFrame = [...readers][0]?.frame;
+  assert.ok(sseFrame);
+
+  // 1. Host restarts (new epoch, low seq) and the immediate reset follow() fails transiently.
+  nextRequest = async () => { throw new Error("host restarting"); };
+  sseFrame!({ seq: 1, kind: "reset" });
+  await settle();
+  await settle();
+  assert.equal(pageReads, 1);
+  assert.equal(toasts.length, 1);
+
+  // Next external directory change in the new epoch has seq 2 (< old epoch's 40): must NOT be dropped.
+  sseFrame!({ seq: 2, kind: "directory", partition_id: "proj-1" });
+  await settle();
+  await settle();
+  assert.equal(pageReads, 2, "new-epoch directory frame after failed reset must trigger follow()");
+  assert.equal(live.container.children[1]?.classList.contains("is-available"), true, "removed plugin updated after new-epoch directory frame");
+
+  // Echo dedup still works within the new epoch.
+  sseFrame!({ seq: 2, kind: "directory", partition_id: "proj-1" });
+  await settle();
+  await settle();
+  assert.equal(pageReads, 2, "same-epoch seq already followed is skipped");
+
+  // 2. A pre-reset in-flight follow() finishing after reset must not clobber followedSeq with old-epoch high seq.
+  const inflight = Promise.withResolvers<string>();
+  let failResetFollow = false;
+  pageCursor = "00000000-0000-0000-0000-000000000002:99";
+  nextRequest = () => inflight.promise;
+  sseFrame!({ seq: 3, kind: "directory", partition_id: "proj-1" });
+  await settle();
+  assert.equal(pageReads, 3);
+
+  // Reset arrives while seq 3 read is still in-flight, and the reset's follow-up fetch fails transiently.
+  failResetFollow = true;
+  sseFrame!({ seq: 1, kind: "reset" });
+  nextRequest = async () => {
+    if (failResetFollow) {
+      failResetFollow = false;
+      throw new Error("still restarting");
+    }
+    return "<html></html>";
+  };
+  inflight.resolve("<html></html>");
+  await settle();
+  await settle();
+  await settle();
+  assert.equal(pageReads, 4);
+
+  // Now a low-seq frame in epoch 3 (seq 2 < stale 99) must still trigger follow().
+  pageCursor = "00000000-0000-0000-0000-000000000003:2";
+  nextDoc = makeRailDoc([makeTile("alpha"), makeTile("beta")]);
+  sseFrame!({ seq: 2, kind: "directory", partition_id: "proj-1" });
+  await settle();
+  await settle();
+  assert.equal(pageReads, 5, "stale in-flight pre-reset read did not clobber reset followedSeq");
+  assert.equal(live.container.children[1]?.classList.contains("is-available"), false);
 });
 
 // ---------------------------------------------------------------------------
@@ -617,10 +778,10 @@ test("R3-3 tab-group rename commits on Enter and guards IME composition on renam
     column: "main",
   };
 
-  const menus = runInNewContext(`(() => {
-    ${TAB_WORKSPACE_MENUS_PART}
-    return { openGroupMenu, tabMenu, allTabsMenu };
-  })()`, sandbox) as { openGroupMenu: (p: string, g: string, a: TestElement) => void; tabMenu: TestElement; allTabsMenu: TestElement };
+  const createMenus = runInNewContext(browserExport("shell/tab-workspace-menus", "createMenus"), sandbox);
+  const actions = createMenus({...sandbox, panes: sandbox, strip: sandbox, plugins: sandbox, places: sandbox});
+  const allTabsMenu = docBody.children.find(child => child.dataset.workspaceAllTabs !== undefined)!;
+  const menus = {openGroupMenu: actions.openGroupMenu, tabMenu, allTabsMenu};
 
   const anchor = new TestElement("button");
   menus.openGroupMenu("p1", "g1", anchor);
@@ -684,8 +845,9 @@ test("R3-3 tab-group rename commits on Enter and guards IME composition on renam
     addEventListener: () => {},
   };
   modelCtx.globalThis = modelCtx;
-  runInNewContext(MODEL_SETTINGS_CLIENT_SCRIPT, modelCtx);
-  (modelCtx.molisWorkBindModelSettings as (scope: TestElement) => void)(modelRoot);
+  const models = settingsClientAsset("/assets/molis-work-settings-models.js");
+  assert.ok(models);
+  runInNewContext(settingsModule(models), modelCtx).mount(modelRoot, {}, null);
 
   modelRoot.dispatch("keydown", { key: "Enter", target: pickerInput, isComposing: true, keyCode: 13 });
   modelRoot.dispatch("keydown", { key: "Enter", target: pickerInput, isComposing: false, keyCode: 229 });
@@ -741,6 +903,7 @@ test("R3-4 chooser-client preserves formatted error and diagnostic ID when cache
   const doc = {
     documentElement: { lang: "en", dataset: {} },
     body: new TestElement("body"),
+    hidden: true,
     getElementById: (id: string) => id === "arrival-data" ? dataNode : null,
     querySelector: (selector: string) => {
       if (selector === '.arrival[data-screen="chooser"]') return arrivalRoot;
@@ -779,6 +942,8 @@ test("R3-4 chooser-client preserves formatted error and diagnostic ID when cache
       addEventListener: () => {},
       matchMedia: () => ({ matches: false }),
     },
+    location: { pathname: "/", search: "", hash: "" },
+    history: { state: null, replaceState: () => {} },
     sessionStorage: { getItem: (k: string) => sessionMap.get(k) ?? null, setItem: (k: string, v: string) => sessionMap.set(k, v) },
     localStorage: { getItem: (k: string) => localMap.get(k) ?? null, setItem: (k: string, v: string) => localMap.set(k, v) },
     molisWorkRequest: request,
@@ -790,7 +955,7 @@ test("R3-4 chooser-client preserves formatted error and diagnostic ID when cache
   };
   ctx.globalThis = ctx;
 
-  runInNewContext(CHOOSER_CLIENT_SCRIPT, ctx);
+  runInNewContext(CHOOSER_CLIENT_SCRIPT, ctx)({ receipts() {} });
   await settle();
   await settle();
 
@@ -804,28 +969,16 @@ test("R3-4 chooser-client preserves formatted error and diagnostic ID when cache
 });
 
 // ---------------------------------------------------------------------------
-// 6a. CONTEXT_BAR_SCRIPT: unknown group.intent & prototype keys fall back safely
+// 6a. Toolbar: unknown group.intent & prototype keys fall back safely
 // ---------------------------------------------------------------------------
-test("R3-6a context-bar viewOf falls back cleanly for unknown or prototype group intents", () => {
+test("R3-6a context-bar viewOf falls back cleanly for unknown or prototype group intents", async t => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout", "setInterval"] });
   const translated: string[] = [];
-  const viewOf = runInNewContext(`(() => {
-    const makeToolbar = () => ({ hide() {}, pinned: () => [], busy: () => false });
-    const readText = (k) => k;
-    const bus = {};
-    const host = {};
-    const document = { addEventListener() {}, querySelectorAll: () => [] };
-    class MutationObserver { observe() {} }
-    ${CONTEXT_BAR_SCRIPT}
-    return viewOf;
-  })()`, {
-    t: {
-      text: (key: string) => {
-        assert.equal(typeof key, "string", "t.text must never receive undefined");
-        translated.push(key);
-        return `T:${key}`;
-      },
-    },
-  }) as (out: unknown, rulesOnly: boolean, mine: string) => { more: Array<{ title: string }> };
+  const text = (key: string) => {
+    assert.equal(typeof key, "string", "t.text must never receive undefined");
+    translated.push(key);
+    return `T:${key}`;
+  };
 
   const out = {
     judgment: null,
@@ -843,28 +996,32 @@ test("R3-6a context-bar viewOf falls back cleanly for unknown or prototype group
       ],
     },
   };
-  const view = viewOf(out, false, "p1");
+  const body = new TestElement("body");
+  const document = Object.assign(new TestElement("document"), { body, createElement: (tag: string) => new TestElement(tag) });
+  const mount = runInNewContext(`(${CONTEXT_ACTIONS_FACTORY_SCRIPT})`, {
+    document, window: new EventTarget(), Element: TestElement, AbortController, Date, setTimeout, clearTimeout, setInterval, clearInterval,
+    addEventListener() {}, MutationObserver: class { observe() {} }, matchMedia: () => ({ matches: false }),
+    innerWidth: 1440, getSelection: () => null, molisWorkRequest: async () => out, t: { text },
+  });
+  mount({ translate: text, route: (path: string) => path, showToast: assert.fail });
+  document.dispatch("molis:surface-focus", { detail: { context_id: "ctx-1", plugin_id: "p1", object: { id: "doc" }, targets: [] } });
+  await settle();
+  t.mock.timers.tick(350);
+  await settle();
+  body.querySelector("[data-more]")!.click();
   assert.deepEqual(
-    Array.from(view.more.slice(0, 4), group => group.title),
+    body.querySelectorAll(".mw-ctx-menu__label").slice(0, 4).map(label => label.textContent),
     ["T:workbench.context-bar.group-understand", "Custom Group", "unknown_no_title", "toString"],
   );
   assert.equal(translated.includes("workbench.context-bar.group-understand"), true);
 });
 
 // ---------------------------------------------------------------------------
-// 6b. ASSISTANT_PAGE_MESSAGES_PART: pageRequestKey normalizes <8, >80, non-ASCII,
+// 6b. pageRequestKey normalizes <8, >80, non-ASCII,
 //     whitespace, and punctuation IDs into valid server [A-Za-z0-9-]{8,80} keys
 // ---------------------------------------------------------------------------
 test("R3-6b assistant pageRequestKey guarantees valid server [A-Za-z0-9-]{8,80} request keys for all message IDs", async () => {
-  const start = ASSISTANT_PAGE_MESSAGES_PART.indexOf("  const pageRequestKey = ");
-  const end = ASSISTANT_PAGE_MESSAGES_PART.indexOf("  const delegate = ", start);
-  assert.ok(start > 0 && end > start);
-  const pageRequestKey = runInNewContext(`(() => { ${ASSISTANT_PAGE_MESSAGES_PART.slice(start, end)} return pageRequestKey; })()`, {
-    crypto: globalThis.crypto,
-    TextEncoder,
-    Uint8Array,
-  }) as (id: string) => Promise<string>;
-
+  const { pageRequestKey } = assistantModule("page-messages", { crypto, TextEncoder });
   const serverPattern = /^[A-Za-z0-9-]{8,80}$/;
   // Valid IDs keep the "msg-" prefix verbatim.
   assert.equal(await pageRequestKey("abcd"), "msg-abcd");
@@ -924,11 +1081,11 @@ test("R3-6c browser account script marks inline errors with data-error and shows
       clearInterval: () => {},
       setTimeout: () => 1,
       clearTimeout: () => {},
-      molisWorkRequest: async (path: string) => {
+      molisWorkRequest: Object.assign(async (path: string) => {
         if (path === "/api/account/session") return { data: { state: "ANONYMOUS" } };
         if (path === "/api/account/auth/capabilities") return { data: { methods: options.methods } };
         throw new Error(`unexpected request ${path}`);
-      },
+      }, { show: showFailureWords }),
     };
     ctx.globalThis = ctx;
     runInNewContext(bundle, ctx);

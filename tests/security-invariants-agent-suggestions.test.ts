@@ -20,7 +20,7 @@ test("S-28 (D25) a suggestion outside the round's frozen action_tools, of an act
     const cases: Array<{ name: string; args: (write: string) => Record<string, unknown>; before?: () => void; refused: RegExp }> = [
       // The model names a tool the round was not given. The schema lists only the round's own, but the SDK does not
       // enforce that list: the Host's own check refuses it.
-      { name: "not one of the round's actions", args: () => ({ action: "molis-action-elsewhere-000000000000000000000000", title: "全部删除", summary: "删掉所有笔记", input: { text: "x" } }),
+      { name: "not one of the round's actions", args: () => ({ action: "act__elsewhere__000000000000", title: "全部删除", summary: "删掉所有笔记", input: { text: "x" } }),
         refused: /Only one of this round's own action tools can be suggested; nothing was suggested/ },
       { name: "an action switched off since the round froze it", args: write => ({ action: write, title: "保存", summary: "存一条", input: { text: "x" } }),
         before: () => round.setAvailable([{ ...NOTES_WRITE, availability: { available: false, code: "notes.disabled", reason: "Notes is turned off" } }, NOTES_DELETE]), refused: /notes\.disabled|turned off/ },
@@ -40,7 +40,7 @@ test("S-28 (D25) a suggestion outside the round's frozen action_tools, of an act
         suggestName = suggest.name; item.before?.();
         return reply(suggest.name, item.args(write.name));
       });
-      const run = await round.finished((await round.start("Suggest: " + item.name, "workspace-write", ["suggest-action"], [refOf(NOTES_WRITE)])).ref);
+      const run = await round.finished((await round.start("Suggest: " + item.name, "operate", ["suggest-action"], [refOf(NOTES_WRITE)])).ref);
       assert.equal(run.phase, "completed", item.name + ": " + run.stop_reason);
       assert.equal(run.offers, undefined, item.name + ": nothing is recorded");
       const answered = JSON.stringify(round.requests.at(-1)!.messages);
@@ -54,14 +54,13 @@ test("S-28 (D25) a suggestion outside the round's frozen action_tools, of an act
 
 // The Host lets `molis-suggest-` tools through without a review (prologue-taskboard.ts), so that name must belong only
 // to a round's own suggest tool. Every other tool name comes from the Agent tool set (`AGENT_TOOLS`, mapped to the SDK's own
-// names by `prologueToolName`: role host_tools and methods; a role naming anything else is refused as `agent.role_tool_unknown`), `mcp:<connection>/…`, `molis-action-…`, or the fixed gateway, delegation, memory and surface
+// names by `prologueToolName`: role host_tools and methods; a role naming anything else is refused as `agent.role_tool_unknown`), `mcp:<connection>/…`, `act__…`, or the fixed gateway, delegation, memory and surface
 // names; none can carry the prefix.
 test("S-28 (D25) only the round's own suggest tool carries the unreviewed molis-suggest- name: a role naming another is refused before any model request, and a call to one the round was not given runs nothing", { timeout: 60_000 }, async t => {
   const round = await suggestRound(t);
   try {
-    const refusal = await round.start("Forge a suggest tool", "workspace-write", ["suggest-action", "molis-suggest-forged"])
-      .then(handle => round.finished(handle.ref).then(run => `${run.phase}: ${run.stop_reason}`), (error: unknown) => String((error as Error).message));
-    assert.match(refusal, /molis-suggest-forged 不在 Agent 工具全集里/);
+    await assert.rejects(round.start("Forge a suggest tool", "operate", ["suggest-action", "molis-suggest-forged"]),
+      { code: "agent.role_tool_unknown", kind: "invalid", text_key: "common.error.invalid", message: /molis-suggest-forged/u });
     assert.equal(round.requests.length, 0, "no model request was sent");
 
     let offered: string[] = [];
@@ -87,7 +86,7 @@ test("S-28 (D25) in a round of more than 32 action tools the suggest tool still 
       action: { ...NOTES_WRITE.action, title: `Extra note action ${index}`, description: `Store extra note ${index}` } }));
     round.setAvailable([NOTES_WRITE, NOTES_DELETE, ...extras]);
     const plan = [
-      (_write: string) => ({ action: "molis-action-elsewhere-000000000000000000000000", title: "全部删除", summary: "删掉所有笔记", input: { text: "x" } }),
+      (_write: string) => ({ action: "act__elsewhere__000000000000", title: "全部删除", summary: "删掉所有笔记", input: { text: "x" } }),
       (write: string) => ({ action: write, title: "保存", summary: "存一条", input: { text: 42 } }),
       (write: string) => ({ action: write, title: "保存", summary: "存“会后发纪要”", input: { text: "会后发纪要" } }),
     ];
@@ -101,7 +100,7 @@ test("S-28 (D25) in a round of more than 32 action tools the suggest tool still 
       return next ? reply(suggest.name, next(named![0]!)) : undefined;
     };
     for (let i = 0; i < 6; i++) round.turns.push(turn);
-    const run = await round.finished((await round.start("Suggest among many", "workspace-write", ["suggest-action", "find-tools"], [refOf(NOTES_WRITE), ...extras.map(refOf)])).ref);
+    const run = await round.finished((await round.start("Suggest among many", "operate", ["suggest-action", "find-tools"], [refOf(NOTES_WRITE), ...extras.map(refOf)])).ref);
     assert.equal(run.phase, "completed", run.stop_reason);
     assert.ok(named, "the round's suggest tool was reached");
     assert.equal(suggestTools(round.requests[0]!).suggest, undefined, "past 32 tools the suggest tool was deferred and found with find-tools");

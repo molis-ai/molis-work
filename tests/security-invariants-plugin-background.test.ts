@@ -70,7 +70,7 @@ for (const mode of ["caller-cancel", "caller-revoke", "handle-cancel", "request-
     const { host, home, project: open } = await serveHomeRuntime(t, { pluginFixtures: { project: [probe.definition] } }), project = await open("Background wait");
     const { platform, install } = await grantPartitionFixture(host, project, probe.id, probe.permissions);
     await host.actionClient(project.reference).invoke({ ...person(probe.permissions, project.project_id), ...(mode === "caller-cancel" ? { signal: controller.signal } : {}),
-      assert_authority_current: () => { if (!permitted) throw new ActionError("actions.forbidden", "caller revoked"); } }, probe.start, { id: mode });
+      assert_authority_current: () => { if (!permitted) throw new ActionError("actions.forbidden", "caller revoked", { text_key: "" }); } }, probe.start, { id: mode });
     await entered.promise;
     const rejected = assert.rejects(probe.handles[0]!.result, waitRefusal[mode]);
     try {

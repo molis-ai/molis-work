@@ -126,7 +126,16 @@ test('T5 catalog project discussion and moderation use live tenant grants and se
   const retract=user=>call(room+'retract',{messageId:message.id},user);
   await error(retract('bob'),403,'TEAM_POLICY_DENIED');
   await ok(retract('alice'));
-  assert.equal((await ok(call(room+'changes?afterSequence='+message.sequence))).messages[0].body,'…');
+  const afterRetract=(await ok(call(room+'changes?afterSequence='+message.sequence))).messages[0];
+  assert.equal(afterRetract.body,'…');
+  assert.equal(afterRetract.sequence,message.sequence);
+  assert.equal(typeof afterRetract.retractedAt,'number');
+  // Original sequence stays valid for read cursors after retraction.
+  await ok(call(room+'read',{target:'main',sequence:message.sequence},'bob'));
+  // Retracting an already-retracted message is idempotent and keeps the room head unchanged.
+  const retractedHead=(await ok(call(room+'bootstrap',undefined,'alice'))).room.lastSequence;
+  await ok(retract('alice'));
+  assert.equal((await ok(call(room+'bootstrap',undefined,'alice'))).room.lastSequence,retractedHead);
   await ok(call(room+'archive',{},'alice'));
   await error(call(room+'messages',{body:'archived',clientId:'no'},'alice'),403,'FORBIDDEN');
   state.grants['work.im.read'].MEMBER='NONE';
@@ -135,4 +144,14 @@ test('T5 catalog project discussion and moderation use live tenant grants and se
   state.active=false;await ok(call(room+'messages'));await ok(ensure());
   state.seat=false;await error(call(room+'messages'),403,'TEAM_SEAT_REVOKED');
   state.roles.delete('bob');await error(call(room+'messages'),403,'TEAM_MEMBERSHIP_REVOKED');
+  // Shared project room (catalog=false): disabled team OWNER can still open an existing room read-only.
+  state.active=true;
+  const shared=await ok(worker.request('https://sync.test/v1/im/shares',{method:'POST',
+    headers:{Authorization:'Bearer alice'},body:JSON.stringify({tenantId:tenant,localProjectId:'local-ro',title:'Shared ReadOnly'})}));
+  const sharedEnsure=user=>worker.request('https://sync.test/v1/im/rooms/ensure',{method:'POST',
+    headers:{Authorization:'Bearer '+user},body:JSON.stringify({tenantId:tenant,projectId:shared.projectId})});
+  const sharedRoom=await ok(sharedEnsure('alice'));
+  state.active=false;
+  assert.equal((await ok(sharedEnsure('alice'))).id,sharedRoom.id);
+  await error(sharedEnsure('bob'),403,'FORBIDDEN');
 });

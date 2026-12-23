@@ -1,5 +1,5 @@
 // C-04 (specs/slimming-and-unified-permissions/spec.md §1.3) and S-10 (docs/system/security-invariants/S-10.md): the Host's one
-// door to a public HTTPS address, `apps/local-host/src/public-https.ts`. Every way a plugin reaches the network on the Host's side
+// door to a public HTTPS address, `packages/host-base/src/public-https.ts`. Every way a plugin reaches the network on the Host's side
 // (connection slots, the generated plugins' network door, remote MCP and OAuth discovery, and the extension process after
 // `packages/plugin-sandbox` is removed) leaves through it, so its refusals are asserted here on the module itself rather than
 // through a door that a batch-113 line deletes.
@@ -8,6 +8,7 @@
 // connection made to it. The listener speaks no TLS, so a request that is let through fails its handshake there; that is the
 // control that the counter sees a connection when one is made. The redirect tests (A-54, T-06) need answers, so a TLS site stands in
 // for a.example and b.example there and records every request it got: a hop that is refused never shows up in it.
+import "./fixtures/host-provisions.js";
 import assert from "node:assert/strict";
 import type { LookupAddress } from "node:dns";
 import { execFileSync } from "node:child_process";
@@ -20,7 +21,8 @@ import { join } from "node:path";
 import { Readable } from "node:stream";
 import { createGzip, gzipSync } from "node:zlib";
 import test, { type TestContext } from "node:test";
-import { publicOAuthFetch, sendPublicHttps, sendPublicHttpsResponse, type PublicHttpsFailure, type PublicLookup } from "@molis-ai/molis-work-app-local-host";
+import { publicOAuthFetch } from "@molis-ai/molis-work-service-connectors/testing";
+import { sendPublicHttps, sendPublicHttpsResponse, type PublicHttpsFailure, type PublicLookup } from "@molis-ai/molis-work-host-base";
 
 /**
  * Addresses no plugin request may reach, in each spelling a resolver can hand back. 198.18.0.0/15 is deliberately absent: the Host
@@ -353,7 +355,7 @@ test("C-04 S-10 A-54 sendPublicHttps asks for the encodings it decodes, whatever
   assert.equal(seen.at(-1)!.headers["accept-encoding"], "gzip, br", "the caller's accept-encoding is the door's");
   // The answer never ends: only a door that counts the decoded bytes and stops at the bound refuses it as too large; one that kept reading
   // would end at the time limit instead.
-  await assert.rejects(send("/endless", {}), (error: unknown) => error instanceof Refused && error.reason === "too_large" && /解压后太大（超过 1MB）/u.test(error.message));
+  await assert.rejects(send("/endless", {}), (error: unknown) => error instanceof Refused && error.reason === "too_large" && /Decoded response exceeds limit/u.test(error.message));
 });
 
 test("S-57 buffered HTTPS can finish after the former deadline", async t => {

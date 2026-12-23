@@ -1,14 +1,24 @@
+import { browserExport, settingsModule } from "./fixtures/workbench-browser-module.js";
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { runInNewContext } from 'node:vm';
+import { createContext, runInContext, runInNewContext } from 'node:vm';
 import { setImmediate as settle } from 'node:timers/promises';
-import { renderMolisWorkKnowledgeClientScript, SYNC_SETTINGS_CLIENT_SCRIPT } from '@molis-ai/molis-work-app-workbench';
+import { renderMolisWorkKnowledgeClientScript, settingsClientAsset, SYNC_SETTINGS_CLIENT_SCRIPT } from '@molis-ai/molis-work-app-workbench';
 import { numberArg } from '@molis-ai/molis-work-plugin-sdk/ui';
-import { ASSISTANT_NOTICES_PART } from '../apps/workbench/dist/scripts/client/assistant-notices.js';
-import { PLUGIN_MEMBERSHIP_FACTORY_SCRIPT } from '../apps/workbench/dist/scripts/client/plugin-membership.js';
-import { PERSONAL_CROSS_SPACE_CLIENT_SCRIPT } from '../apps/workbench/dist/settings-personal-cross-space.js';
-import { SYNC_INDICATOR_SCRIPT } from '../apps/workbench/dist/sync-indicator.js';
+import { assistantModule } from "./fixtures/assistant-browser-module.js";
+import { SYNC_INDICATOR_SCRIPT } from '../apps/workbench/dist/page-assets.js';
 import { pageText } from './fixtures/page-text.js';
+
+const PLUGIN_MEMBERSHIP_FACTORY_SCRIPT = browserExport("shell/plugin-membership", "createMembership");
+
+// Run the served sync module against the page double. settings-modules.e2e exercises the real import and repeat bind.
+function startSync(context: {document: object; [key:string]:unknown}) {
+  const program = settingsClientAsset("/assets/molis-work-settings-sync.js");
+  assert.ok(program);
+  const page = createContext(context);
+  const { mount } = runInContext(settingsModule(program), page);
+  mount(runInContext("document.querySelector('[data-sync-settings]')", page));
+}
 
 class Element {
   dataset = {}; style = {}; classList = { remove() {} };
@@ -34,9 +44,14 @@ test('D-13 unchecking a project reports its effective access under the all-proje
   for (const [allProjects, initiallySelected] of [[true, true], [true, false], [false, true]] as const) {
     const root = new Element(), requests: unknown[] = [];
     let selected: boolean = initiallySelected;
-    runInNewContext(PERSONAL_CROSS_SPACE_CLIENT_SCRIPT, {
+    const receipts: { text: string; undo?: () => void }[] = [];
+    const crossSpace = settingsClientAsset("/assets/molis-work-settings-crossSpace.js");
+    assert.ok(crossSpace);
+    runInNewContext(settingsModule(crossSpace) + ".mount(document.querySelector('[data-personal-cross-space]'));", {
       document: { querySelector: () => root, createElement: () => new Element() },
-      window: new EventTarget(), CustomEvent,
+      window: Object.assign(new EventTarget(), { molisToast(text: string, options: { undo?: () => void }) {
+        receipts.push({ text, ...options });
+      } }), CustomEvent,
       t: { text: (key: string, args?: { name?: string }) => [key, args?.name].filter(Boolean).join(' ') },
       async molisWorkRequest(path: string, request: { method: string; body?: { project_enabled: boolean } }) {
         assert.equal(path, '/api/settings/personal/cross-space');
@@ -52,17 +67,49 @@ test('D-13 unchecking a project reports its effective access under the all-proje
     await settle();
     assert.deepEqual(requests, [{ project_id: 'alpha', project_enabled: false }]);
     assert.equal(box().checked, allProjects);
-    assert.equal(root.querySelector('[data-cross-space-toast]').hidden, false);
     const message = allProjects ? 'still-allowed-space' : 'revoked-space';
-    assert.equal(root.querySelector('[data-cross-space-toast-text]').textContent, 'workbench.cross-space.' + message + ' Alpha');
-    const undo = root.querySelector('[data-cross-space-toast-undo]');
-    assert.equal(undo.hidden, !initiallySelected);
+    assert.equal(receipts.length, 1);
+    assert.equal(receipts[0]!.text, 'workbench.cross-space.' + message + ' Alpha');
+    assert.equal(Boolean(receipts[0]!.undo), initiallySelected);
     if (initiallySelected) {
-      undo.listeners.get('click')!();
+      receipts[0]!.undo!();
       await settle();
       assert.equal(selected, true);
     }
   }
+});
+
+test('undoing a cross-space revocation preserves a later change to another project', async () => {
+  const root = new Element();
+  const projects = [
+    { project_id: 'alpha', display_name: 'Alpha', enabled: true },
+    { project_id: 'beta', display_name: 'Beta', enabled: false },
+  ];
+  const receipts: { undo?: () => void }[] = [];
+  const crossSpace = settingsClientAsset("/assets/molis-work-settings-crossSpace.js");
+  assert.ok(crossSpace);
+  runInNewContext(settingsModule(crossSpace) + '.mount(root)', {
+    root, document: { createElement: () => new Element() }, CustomEvent, t: { text: pageText('en') },
+    window: Object.assign(new EventTarget(), { molisToast(_text: string, options: { undo?: () => void }) { receipts.push(options); } }),
+    async molisWorkRequest(_path: string, { body }: { body?: { project_id: string; project_enabled: boolean } }) {
+      if (body) projects.find(p => p.project_id === body.project_id)!.enabled = body.project_enabled;
+      return { enabled: true, all_projects: false, projects: structuredClone(projects) };
+    },
+  });
+  await settle();
+  const change = async (index: number, checked: boolean) => {
+    const box = root.querySelector('[data-cross-space-projects]').children[index]!.children[0]!;
+    box.checked = checked;
+    box.listeners.get('change')!();
+    await settle();
+  };
+  await change(0, false);
+  await change(1, true);
+  assert.deepEqual(projects.map(p => p.enabled), [false, true]);
+  assert.equal(receipts.length, 1, 'enabling Beta leaves the Alpha undo visible');
+  receipts[0]!.undo!();
+  await settle();
+  assert.deepEqual(projects.map(p => p.enabled), [true, true]);
 });
 
 test('T6 a count-only shell sync event keeps the inputs and history without polling; changing project discards a late conflict page', async () => {
@@ -79,7 +126,7 @@ test('T6 a count-only shell sync event keeps the inputs and history without poll
   let closed = false;
   let intervals = 0;
   const docListeners = new Map<string, Set<() => void>>();
-  runInNewContext(SYNC_SETTINGS_CLIENT_SCRIPT,{
+  startSync({
     document:{
       hidden: false,
       querySelector:(s:string)=>s==='[data-sync-settings]'?root:null,
@@ -145,7 +192,7 @@ test('sync progress, sizes and counts are whole sentences with the language\'s o
     ['ja', /^同期中… 1\.2 \/ 5 MB · アップロード待ち 2 件 · 競合 1 件 · 対応が必要な項目 1,234 件 · 前回完了 .*2026/u, 'クラウド容量 1.23 / 1,000 MB'],
   ] as const) {
     const root = new Element();
-    runInNewContext(SYNC_SETTINGS_CLIENT_SCRIPT, {
+    startSync( {
       document:{ hidden:false, querySelector:(s:string)=>s==='[data-sync-settings]'?root:null, createElement:()=>new Element(), addEventListener(){} },
       t:{text:pageText(locale)}, numberArg, URLSearchParams,
       async molisWorkRequest(){ return structuredClone(state); },
@@ -169,8 +216,22 @@ test('the sync indicator says the running transfer as one sentence', async () =>
 });
 
 test('workbench client scripts avoid fixed polling loops and membership shell reloads', () => {
-  assert.doesNotMatch(SYNC_SETTINGS_CLIENT_SCRIPT, /\bsetInterval\s*\(/);
-  assert.doesNotMatch(ASSISTANT_NOTICES_PART, /\bsetInterval\s*\(/);
+  assert.doesNotMatch(SYNC_SETTINGS_CLIENT_SCRIPT + settingsClientAsset("/assets/molis-work-settings-sync.js"), /\bsetInterval\s*\(/);
+  const document = Object.assign(new EventTarget(), {
+    querySelector: () => null, createElement: () => ({ dataset: {} }),
+  });
+  const neverPoll = () => assert.fail("the assistant must not schedule interval polling");
+  const { createNotices } = assistantModule("notices", {
+    document, window: { setInterval: neverPoll }, setInterval: neverPoll, MutationObserver: class { observe() {} disconnect() {} },
+  });
+  let paints = 0;
+  const lifetime = new AbortController();
+  createNotices({ island: document, host: {}, session: { signal: lifetime.signal }, heading: { drawHead() {} }, paintList: () => paints++ });
+  document.dispatchEvent(new CustomEvent("molis-work:attention", { detail: { notices: [] } }));
+  assert.equal(paints, 1);
+  lifetime.abort();
+  document.dispatchEvent(new CustomEvent("molis-work:attention", { detail: { notices: [] } }));
+  assert.equal(paints, 1, "the old account no longer repaints on attention changes");
   assert.doesNotMatch(PLUGIN_MEMBERSHIP_FACTORY_SCRIPT, /\blocation\.reload\s*\(/);
   assert.doesNotMatch(renderMolisWorkKnowledgeClientScript(), /\bsetInterval\s*\(/);
 });

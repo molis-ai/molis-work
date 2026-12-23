@@ -2,7 +2,7 @@ import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plu
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import ts from "typescript";
-import { GATEWAY_FEEDBACK } from "../../horizontal/agent-host/dist/gateway-feedback.js";
+import { GATEWAY_FEEDBACK } from "../../horizontal/agent-host/dist/gateway-prompts.js";
 
 const ROOT = new URL("../..", import.meta.url).pathname;
 
@@ -63,7 +63,7 @@ const DIRECT_MODEL_CALLS = new Set([
   "hostTextForCommit",
   "resolvePrologueInference",
   "createPrologueNodeAdapter",
-  "createPrologueTypeSafeProvider",
+  "askJudgment",
   "generateImages",
   "testConfiguredModel",
 ]);
@@ -497,7 +497,7 @@ export function inlineInstructions(path: string, text: string, manifest?: Plugin
         // Only declarations seen in this package's actual Manifest own these words. An anonymous lookalike never does.
         const scenario = property === "agent_scenario" && content && manifest?.actions?.some(({ action }) =>
           action.agent_scenario?.instructions === content && action.agent_scenario.id === literalString(fieldValue(node, "id")));
-        const rule = property === "default_rule" && content && manifest?.action_scenes?.some(scene => scene.default_rule?.instructions === content);
+        const rule = property === "default_rule" && content && manifest?.judgment_uses?.some(use => use.default_rule?.instructions === content);
         if (!scenario && !rule) check("instructions", instructions);
       }
       for (const name of ["childInstructions", "base_settings", "project_prompts", "round_instructions"]) check(name, fieldValue(node, name));
@@ -505,15 +505,8 @@ export function inlineInstructions(path: string, text: string, manifest?: Plugin
       if (fieldValue(node, "admit")?.kind === ts.SyntaxKind.FalseKeyword) check("admit", fieldValue(node, "note"));
       const parameters = fieldValue(node, "parameters");
       if (parameters && fieldValue(node, "effectKind")) {
-        const parent = node.parent;
-        // SDK-only after-write executors are absent from every model's tool list.
-        const privateCheck = ts.isPropertyAssignment(parent) && ts.isIdentifier(parent.name)
-          && parent.name.text === "registration" && ts.isObjectLiteralExpression(parent.parent)
-          && fieldValue(parent.parent, "afterWriteCheck")?.kind === ts.SyntaxKind.TrueKeyword;
-        if (!privateCheck) {
-          check("tool.description", fieldValue(node, "description"));
-          toolHints(local(), parameters, check);
-        }
+        check("tool.description", fieldValue(node, "description"));
+        toolHints(local(), parameters, check);
       }
     }
     if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.name.text === "childInstructions") check(node.name.text, node.initializer);

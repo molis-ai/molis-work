@@ -1,28 +1,58 @@
-import { pluginManifestRevision } from "./plugin-manifest-changes.js";
-import { FUNCTIONS_PROVIDER_ID, functionsActionProvider, ruleFunctionKey, ruleFunctionProvider, ruleFunctionAction, ruleFunctionReference, functionContextActions, isReadyToEvaluate, type FunctionsActionPorts } from "@molis-ai/molis-work-module-judgment-rules";
 import { isDeepStrictEqual } from "node:util";
-import { bindActionHandler, sceneConfigurationActions, retainActionAuthority, ActionError, type ActionRegistryPort, type ActionCallContext, type ActionClient, type ActionSceneClient, type ActionSceneReference } from "@molis-ai/molis-work-contracts/platform/actions";
-import { AGENT_MCP_DESTINATION_ID, type JudgmentRuleRecord } from "@molis-ai/molis-work-contracts/modules/functions";
-import { actionSceneMismatch, sceneMismatchUnavailable } from "@molis-ai/molis-work-kernel";
-import { functionsConnectionSnapshot, functionsCredentialConfigured, openFunctionsService, projectRules, type FunctionsHostOptions, type SubjectOfferSource } from "./judgment-rules-host.js";
-import { liveHostJudgmentRuleAuthoringCatalog } from "./recommendation-catalog.js";
+import { AGENT_MCP_DESTINATION_ID, SYSTEM_HOME_DOCK_FUNCTION_KEY, type JudgmentRuleRecord } from "@molis-ai/molis-work-contracts/modules/functions";
+import {
+  ActionError, bindActionHandler, retainActionAuthority,
+  type ActionCallContext, type ActionProvider, type ActionRegistryPort, type JudgmentUse, type JudgmentUseReference,
+} from "@molis-ai/molis-work-contracts/platform/actions";
+import type { RegisteredJudgmentUses } from "@molis-ai/molis-work-kernel";
+import { judgmentMismatchUnavailable } from "@molis-ai/molis-work-kernel";
+import { FUNCTIONS_PROVIDER_ID, functionContextActions, functionsActionProvider, functionsErrors, isReadyToEvaluate, ruleFunctionAction, ruleFunctionProvider, ruleFunctionReference, type FunctionsActionPorts } from "@molis-ai/molis-work-module-judgment-rules";
+import { refusalFromAvailability } from "@molis-ai/molis-work-plugin-runtime";
 import type { LocalPermissionService } from "@molis-ai/molis-work-service-permissions";
 import { holdAssetEditPermission } from "./board-permission.js";
+import {
+  admitUseRules, functionsModelAvailable, openFunctionsService,
+  projectRules, ruleDeclarer, type FunctionsHostOptions, type SubjectOfferSource,
+} from "./judgment-rules-host.js";
+import { judgmentConnection } from "./judgment-model.js";
+import { createProjectJudgments, judgmentMismatch, judgmentUseOwner } from "./judgment-uses.js";
+import type { HostActionClient } from "./local-host-project-line.js";
+import { HOME_PROVIDER_ID } from "./local-provider-permissions.js";
+import { pluginManifestRevision } from "./partition-plugin-scope.js";
+import { shippedParts } from "./plugin-registry.js";
+import { liveHostJudgmentRuleAuthoringCatalog } from "./recommendation-catalog.js";
 
-type FunctionContext = (caller: ActionCallContext) => { actions: ActionClient; scenes: ActionSceneClient; projectId?: string };
+// ---- Default-rule admission ----
 
-/**
- * Who may change or delete a saved judgment rule, answered by the Host's one permission service and nothing else: the person acting
- * directly, whoever the person allowed this rule (`asset:edit:judgment-rule:<id>`), and an enabled plugin holding `functions:manage`
- * (user decision 103, decided in the service by `ASSET_MANAGE_PERMISSIONS`, not here). The question is "may it change this rule",
- * so a delete asks `local_write` too; the delete itself stays destructive where the action is dispatched. Only an `allow` lets it
- * through; a prompt, a refusal, a check that throws, or a Host without a permission service is a refusal.
- */
+let owners: ReadonlyMap<string, string> | undefined;
+
+export function hostRuleKeyOwners(): ReadonlyMap<string, string> {
+  owners ??= new Map([
+    ...shippedParts().flatMap(({ manifest }) => (manifest.judgment_uses ?? []).flatMap(use => use.default_rule ? [[use.default_rule.function_key, manifest.plugin_uuid] as const] : [])),
+    [SYSTEM_HOME_DOCK_FUNCTION_KEY, HOME_PROVIDER_ID],
+  ]);
+  return owners;
+}
+
+export function admitProviderRules(homeDirectory: string | undefined, provider: ActionProvider, uses: readonly JudgmentUse[] | undefined): void {
+  if (!homeDirectory || !uses?.length) return;
+  const declarer = ruleDeclarer(provider);
+  for (const { default_rule: rule } of uses) {
+    const owner = rule ? hostRuleKeyOwners().get(rule.function_key) : undefined;
+    if (rule && owner !== undefined && owner !== declarer) throw functionsErrors.rule_key_taken("Default rule key belongs to another provider", { key: "common.error.conflict" });
+  }
+  admitUseRules(homeDirectory, provider, uses);
+}
+
+// ---- System judgment-rules provider & live rule registrations ----
+
+type FunctionContext = (caller: ActionCallContext) => { actions: HostActionClient; uses: readonly RegisteredJudgmentUses[]; projectId?: string };
+const refusedIfUnavailable = (state: ReturnType<typeof judgmentMismatchUnavailable>) => { if (!state.available) throw refusalFromAvailability(state); };
+
 export function hostJudgmentRuleEditPermission(service: LocalPermissionService | undefined): FunctionsActionPorts["holdEdit"] {
   return holdAssetEditPermission(service, "judgment-rule");
 }
 
-/** Ephemeral registrations reflect the existing function store; this is not a second function catalog. */
 export class SystemFunctionsActions {
   private readonly registrations = new Map<string, { projectId?: string; hash: string; dispose(): void }>();
   private readonly projects = new Map<string, ActionRegistryPort>();
@@ -33,82 +63,68 @@ export class SystemFunctionsActions {
   private readonly removeManagement: () => void;
   private serviceResource?: ReturnType<typeof openFunctionsService>;
   readonly read: FunctionsActionPorts["read"] = operation => operation(this.service());
+  readonly modelAvailable = (): boolean => this.ports.modelAvailable();
 
-  constructor(private readonly registry: ActionRegistryPort, private readonly home: string, private readonly options: FunctionsHostOptions, context: FunctionContext,
+  constructor(private readonly registry: ActionRegistryPort, readonly home: string, private readonly options: FunctionsHostOptions, context: FunctionContext,
     permissions: LocalPermissionService | undefined) {
     this.ports = {
       holdEdit: hostJudgmentRuleEditPermission(permissions),
       read: this.read,
       run: async operation => operation(this.service()),
-      credentialAvailable: () => functionsCredentialConfigured(home, options), connectionStatus: () => functionsConnectionSnapshot(home, options),
+      modelAvailable: () => functionsModelAvailable(home, options), connectionStatus: () => judgmentConnection(home),
       validateRecommendations: async (record, caller) => {
         const references = Object.values(record.action_map ?? {});
         if (!references.length) return;
         const directory = await context(caller).actions.discover(caller);
         for (const reference of references) {
           const action = directory.find(view => view.capability_id === reference.capability_id && view.provider.provider_id === reference.provider_id);
-          if (!action || !action.action.audiences.some(audience => audience === "agent" || audience === "mcp")) throw new ActionError("actions.recommendation_missing", "原推荐能力或版本不可访问，映射已保留");
-          if (!action.availability.available) throw new ActionError(action.availability.code, action.availability.reason);
+          if (!action || !action.action.audiences.some(audience => audience === "agent" || audience === "mcp")) throw new ActionError("actions.recommendation_missing", "Recommended action or version is inaccessible", { text_key: "workbench.judgment-rules.error.recommendation-missing" });
+          if (!action.availability.available) throw refusalFromAvailability(action.availability);
           if (record.subject_kinds.length && action.action.subject_kinds.length && !record.subject_kinds.some(kind => action.action.subject_kinds.includes(kind))) {
-            throw new ActionError("actions.recommendation_incompatible", "原推荐能力不适用于所选对象类型，映射已保留");
+            throw new ActionError("actions.recommendation_incompatible", "Recommended action does not support this subject kind", { text_key: "workbench.judgment-rules.error.incompatible-recommendation" });
           }
           await caller.validate_authority?.(reference);
         }
         caller.signal?.throwIfAborted();
       },
       checkSave: async (current, next, caller) => {
-        const { actions, scenes } = context(caller);
-        const sceneOf = (record: JudgmentRuleRecord) => [record.scene_id, record.scene_version, record.scene_provider_id];
-        // A save that would stop a rule from evaluating is refused before this, for every rule. Bindings matter only when a rule that
-        // evaluates now keeps evaluating but might no longer fit the scene it is bound to; they are the ones in the caller's own space.
-        const bound = current && isReadyToEvaluate(current) && isReadyToEvaluate(next) && !isDeepStrictEqual(
-          [current.criteria, current.scene_map, current.subject_kinds, sceneOf(current)], [next.criteria, next.scene_map, next.subject_kinds, sceneOf(next)])
-          ? (await scenes.usages(caller, { ...ruleFunctionAction(current), provider_id: FUNCTIONS_PROVIDER_ID })).filter(usage => usage.enabled) : [];
-        const named = next.scene_id !== null && next.scene_id !== AGENT_MCP_DESTINATION_ID;
-        const pinnedAlready = current !== null && next.scene_version !== null && isDeepStrictEqual(sceneOf(current), sceneOf(next));
-        if (!bound.length && (!named || pinnedAlready)) return {};
-        const [directory, consumers] = await Promise.all([actions.discover(caller), scenes.discoverScenes(caller)]);
-        let scene: ActionSceneReference | undefined;
-        if (named && !pinnedAlready) {
-          const matches = consumers.filter(view => view.definition.scene_id === next.scene_id
-            && (!next.scene_version || view.definition.version === next.scene_version)
-            && (!next.scene_provider_id || view.provider.provider_id === next.scene_provider_id));
-          if (matches.length > 1) throw new ActionError("actions.scene_ambiguous", "此用途有多个版本，请选择具体场景版本和提供方");
-          const matched = matches[0];
-          if (!matched) throw new ActionError("actions.scene_missing", "所选用途不存在或不可访问，这次没有保存");
-          const purpose = liveHostJudgmentRuleAuthoringCatalog(directory, matches).destinations.find(row => row.destination_id === next.scene_id
-            && row.scene_version === matched.definition.version && row.provider_id === matched.provider.provider_id);
-          if (!purpose) throw new ActionError("actions.scene_missing", "所选用途不存在或当前调用者无权使用，这次没有保存");
-          if (purpose.availability?.available === false) throw new ActionError(purpose.availability.code, purpose.availability.reason, { text_key: purpose.availability.text_key, text_args: purpose.availability.text_args });
-          scene = { scene_id: matched.definition.scene_id, version: matched.definition.version, provider_id: matched.provider.provider_id };
+        if (current && isReadyToEvaluate(next) && this.read(service => service.breaksStandIn(next))) {
+          throw new ActionError("actions.judgment_incompatible", "A rule standing in for a declared one must keep fitting its places", { text_key: "workbench.judgment-rules.error.stand-in-no-longer-fits" });
         }
-        if (bound.length) {
-          // A rule in use keeps fitting every scene that uses it; the save is refused and the last saved rule stays in effect.
-          const definition = ruleFunctionAction({ ...next, ...(scene && { scene_version: scene.version, scene_provider_id: scene.provider_id }) });
-          for (const usage of bound) {
-            const target = consumers.find(view => view.definition.scene_id === usage.scene_id && view.definition.version === usage.scene_version
-              && (!usage.scene_provider_id || view.provider.provider_id === usage.scene_provider_id));
-            if (!target) continue;
-            if (target.definition.scene_id !== next.scene_id) throw new ActionError("actions.scene_incompatible", "这条规则正在别的用途里使用，不能改到另一个用途");
-            const mismatch = actionSceneMismatch(target.definition,
-              { ...definition, provider: { provider_id: FUNCTIONS_PROVIDER_ID, kind: "system", title: "判断规则" }, availability: { available: true } }, undefined, directory, target.provider);
-            const refused = mismatch && sceneMismatchUnavailable("actions.scene_incompatible", mismatch);
-            if (refused && !refused.available) throw new ActionError(refused.code, refused.reason, { text_key: refused.text_key, text_args: refused.text_args });
-          }
+        const { actions, uses } = context(caller);
+        const useOf = (record: JudgmentRuleRecord) => [record.use_id, record.use_owner];
+        const bound = current && isReadyToEvaluate(current) && isReadyToEvaluate(next) && !isDeepStrictEqual(
+          [current.criteria, current.option_map, current.subject_kinds, useOf(current)], [next.criteria, next.option_map, next.subject_kinds, useOf(next)])
+          ? (await this.judgments(actions).places(caller, uses, ruleFunctionReference(current))).filter(place => place.state === "on") : [];
+        const named = next.use_id !== null && next.use_id !== AGENT_MCP_DESTINATION_ID;
+        const pinnedAlready = current !== null && next.use_owner !== null && isDeepStrictEqual(useOf(current), useOf(next));
+        if (!bound.length && (!named || pinnedAlready)) return {};
+        const directory = await actions.discover(caller);
+        let use: JudgmentUseReference | undefined;
+        if (named && !pinnedAlready) {
+          const purposes = liveHostJudgmentRuleAuthoringCatalog(directory, uses).destinations.filter(row => row.destination_id === next.use_id && (!next.use_owner || row.owner === next.use_owner));
+          if (purposes.length > 1) throw new ActionError("actions.judgment_use_ambiguous", "Several plugins declare the selected use", { text_key: "workbench.judgment-rules.error.ambiguous-use" });
+          const purpose = purposes[0];
+          if (!purpose?.owner) throw new ActionError("actions.judgment_use_missing", "Selected use is missing or inaccessible to the caller", { text_key: "workbench.judgment-rules.error.use-missing" });
+          if (purpose.availability?.available === false) throw refusalFromAvailability(purpose.availability);
+          use = { use_id: purpose.destination_id, owner: purpose.owner };
+        }
+        const saved = ruleFunctionAction({ ...next, ...(use && { use_id: use.use_id, use_owner: use.owner }) });
+        for (const place of bound) {
+          const source = uses.find(({ provider }) => provider.provider_id === place.provider_id), declared = source?.uses.find(item => item.use_id === place.use_id);
+          if (!source || !declared) continue;
+          if (next.use_id !== null && place.use_id !== next.use_id) throw new ActionError("actions.judgment_incompatible", "A rule in use cannot be written for another use", { text_key: "workbench.judgment-rules.error.use-in-use" });
+          const mismatch = judgmentMismatch({ use: declared, owner: judgmentUseOwner(source.provider) }, saved, directory);
+          if (mismatch) refusedIfUnavailable(judgmentMismatchUnavailable("actions.judgment_incompatible", mismatch));
         }
         caller.signal?.throwIfAborted();
-        return scene ? { scene } : {};
+        return use ? { use } : {};
       },
     };
     const management = functionsActionProvider(this.ports);
     const judgmentProviderTitle = { owner: "workbench", key: "workbench.provider.judgment-rules" } as const;
     this.removeManagement = registry.registerProvider({ ...management,
       provider: { ...management.provider, title_text: judgmentProviderTitle },
-      // A rule is deleted when this Home's rule store has no rule of its key; one still being filled in is kept, only not registered.
-      deleted: reference => {
-        const key = ruleFunctionKey(reference);
-        return key !== null && this.ports.read(service => service.getByKey(key)) === null;
-      },
       definitions: [...management.definitions, ...Object.values(functionContextActions)],
       handlers: [...management.handlers,
         bindActionHandler(functionContextActions.history, (_input, caller) => {
@@ -117,46 +133,27 @@ export class SystemFunctionsActions {
             ? row.subject.project_id === caller.project_id || (projectId !== undefined && row.subject.project_id === projectId)
             : !row.subject.project_id) };
         }),
-        bindActionHandler(functionContextActions.targets, async (input, caller) => {
+        bindActionHandler(functionContextActions.places, async (input, caller) => {
           const record = this.ports.read(service => service.get(input.id, caller.project_id ?? undefined));
-          const { actions, scenes } = context(caller);
-          const nested = retainActionAuthority(caller, { ...functionContextActions.targets, provider_id: FUNCTIONS_PROVIDER_ID });
-          const [directory, consumers] = await Promise.all([actions.discover(nested), scenes.discoverScenes(nested)]);
-          const targets = await Promise.all(consumers.filter(scene => scene.definition.configuration_permissions).map(async scene => {
-            const query = sceneConfigurationActions(scene.definition).targets;
-            const view = directory.find(view => view.capability_id === query.capability_id && view.provider.provider_id === scene.provider.provider_id);
-            if (!view?.availability.available) return [];
-            const result = await actions.invoke(nested, { ...query, provider_id: scene.provider.provider_id },
-              { judgment: ruleFunctionReference(record) }) as { targets: import("@molis-ai/molis-work-contracts/platform/actions").ActionSceneTarget[] };
-            return result.targets;
-          }));
-          return { targets: targets.flat() };
+          const { actions, uses } = context(caller);
+          return { places: await this.judgments(actions).places(retainActionAuthority(caller, { ...functionContextActions.places, provider_id: FUNCTIONS_PROVIDER_ID }), uses, ruleFunctionReference(record)) };
         }),
         bindActionHandler(functionContextActions.configure, async (args, caller) => {
           const record = this.ports.read(service => service.get(args.id, caller.project_id ?? undefined));
-          const { actions, scenes } = context(caller);
-          const nested = retainActionAuthority(caller, { ...functionContextActions.configure, provider_id: FUNCTIONS_PROVIDER_ID });
-          const scene = (await scenes.discoverScenes(nested)).find(scene => scene.definition.scene_id === args.scene_id && scene.definition.version === args.scene_version
-            && scene.provider.provider_id === args.provider_id && scene.definition.configuration_permissions);
-          if (!scene) throw new ActionError("actions.binding_missing", "原配置位置已不存在或不可访问");
-          const configuration = sceneConfigurationActions(scene.definition);
-          await actions.invoke(nested, { ...(args.enabled ? configuration.enable : configuration.disable), provider_id: args.provider_id },
-            { binding_id: args.binding_id, judgment: ruleFunctionReference(record),
-              ...(args.expected_revision !== undefined ? { expected_revision: args.expected_revision } : {}) });
+          const { actions, uses } = context(caller);
+          await this.judgments(actions).configure(retainActionAuthority(caller, { ...functionContextActions.configure, provider_id: FUNCTIONS_PROVIDER_ID }), uses, args, ruleFunctionReference(record));
           return { ok: true };
         }),
         bindActionHandler(functionContextActions.catalog, async (_input, caller) => {
-          const { actions, scenes } = context(caller);
-          const [directory, consumers] = await Promise.all([actions.discover(caller), scenes.discoverScenes(caller)]);
-          return { catalog: liveHostJudgmentRuleAuthoringCatalog(directory, consumers) };
-        }),
-        bindActionHandler(functionContextActions.usages, async (input, caller) => {
-          const record = this.ports.read(service => service.get(input.id, caller.project_id ?? undefined));
-          const { scenes } = context(caller);
-          return { usages: await scenes.usages(caller, { ...ruleFunctionAction(record), provider_id: FUNCTIONS_PROVIDER_ID }) };
+          const { actions, uses } = context(caller);
+          return { catalog: liveHostJudgmentRuleAuthoringCatalog(await actions.discover(caller), uses, this.home) };
         }),
       ],
     });
+  }
+
+  private judgments(actions: HostActionClient) {
+    return createProjectJudgments({ actions, read: this.read, modelAvailable: this.ports.modelAvailable, homeDirectory: this.home });
   }
 
   private service() {
@@ -179,17 +176,17 @@ export class SystemFunctionsActions {
   }
 
   refresh(offers?: readonly SubjectOfferSource[]): void {
-    // A grouped installation can already have changed while its single change notification is pending.
     if (offers || this.revision !== pluginManifestRevision) {
       this.revision = pluginManifestRevision;
       if (offers) this.offers = offers;
       this.directories.clear();
     }
-    const rules = this.ports.read(service => service.list());
+    const { rules, asAsked } = this.ports.read(service => ({ rules: service.list(), asAsked: (record: JudgmentRuleRecord) => service.asAsked(record) }));
     const wanted = new Map<string, { record: JudgmentRuleRecord; registry: ActionRegistryPort; projectId?: string; homeOnly?: true }>();
-    for (const record of rules) {
+    for (const stored of rules) {
+      const record = asAsked(stored);
       if (isReadyToEvaluate(record)) wanted.set(ruleFunctionReference(record).capability_id,
-        { record, registry: this.registry, ...(record.declared_by && { homeOnly: true }) });
+        { record, registry: this.registry, ...(stored.declared_by && { homeOnly: true }) });
     }
     for (const [projectId, registry] of this.projects) {
       let view = this.directories.get(projectId);
@@ -199,14 +196,13 @@ export class SystemFunctionsActions {
       }
       for (const rule of rules) {
         if (!rule.declared_by) continue;
-        const record = view(rule);
+        const declared = view(rule), record = declared && asAsked(declared);
         if (record && isReadyToEvaluate(record)) wanted.set(JSON.stringify([projectId, record.function_key]), { projectId, record, registry });
       }
     }
     for (const [key, registration] of this.registrations) {
       if (!wanted.has(key)) { registration.dispose(); this.registrations.delete(key); }
     }
-    // One project that is closing (its entry no longer takes registrations) must not stop the others, nor the rules after it.
     let failure: unknown;
     for (const [key, { projectId, record, registry, homeOnly }] of wanted) {
       const hash = JSON.stringify([record.config_hash, ruleFunctionAction(record), homeOnly]);

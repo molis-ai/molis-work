@@ -8,12 +8,13 @@ import { join } from "node:path";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { codingProductHost } from "./fixtures/coding-product-host.js";
-import { reviewAnswer } from "./fixtures/ending-review.js";
 import { fixtureLookup } from "./fixtures/https-image-provider-trust.js";
 import { imageRuntimeFixture } from "./fixtures/images-runtime.js";
 import { startModelStandIn } from "./fixtures/model-stand-in.js";
 import { modelRuntimeFixture } from "./fixtures/plugin-model-runtime.js";
+import { platformPromptBody } from "./fixtures/prompt-body.js";
 import { recordingTextModel, wireText } from "./fixtures/recording-text-model.js";
+import { WORK_TITLE_ANSWER } from "./fixtures/work-title.js";
 
 // The loopback providers in tests/fixtures read a request body as bytes and decode it once. A body that arrives in two chunks, with
 // a character cut between them, must reach the fixture whole: decoding each chunk alone turns the cut character into U+FFFD.
@@ -97,13 +98,13 @@ test("RAC-2175 the model stand-in fixture keeps a model name whose four-byte cha
   assert.deepEqual(stand.requests, [{ model, offeredKey: "key-2175" }]);
 });
 
-test("RAC-2176 the model stand-in fixture still answers an ending-review request aside when a character of its instruction arrives cut between two chunks", { timeout: 60_000 }, async t => {
+test("RAC-2176 the model stand-in fixture still answers a title request aside when a character of its instruction arrives cut between two chunks", { timeout: 60_000 }, async t => {
   const stand = await startModelStandIn("key-2176", "foreground reply");
   t.after(() => stand.close());
-  const body = JSON.stringify({ model: "fixture", stream: false, messages: [{ role: "system", content: "What the assistant said to the user at the end of this round：猫" }, { role: "user", content: "好" }] });
+  const body = JSON.stringify({ model: "fixture", stream: false, messages: [{ role: "system", content: `${platformPromptBody("assistant.work-title")}猫` }, { role: "user", content: "好" }] });
   const reply = await postCut(`${stand.baseUrl}/chat/completions`, body, ["猫"], { authorization: "Bearer key-2176" });
   assert.equal(reply.status, 200, reply.text);
-  assert.equal((JSON.parse(reply.text) as { choices: { message: { content: string } }[] }).choices[0]!.message.content, reviewAnswer([]));
+  assert.equal((JSON.parse(reply.text) as { choices: { message: { content: string } }[] }).choices[0]!.message.content, WORK_TITLE_ANSWER);
   assert.deepEqual(stand.requests, []);
 });
 

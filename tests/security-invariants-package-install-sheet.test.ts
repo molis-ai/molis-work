@@ -39,7 +39,12 @@ async function sheetHome(t: TestContext) {
 async function refusedWith(response: Response, status: number, code: string) {
   const text = await response.text();
   assert.equal(response.status, status, text);
-  assert.equal((JSON.parse(text) as { code?: string }).code, code, text);
+  const refusal = JSON.parse(text);
+  assert.equal(refusal.code, code, text);
+  if (code === "host.package_install.preview_unknown") {
+    assert.equal(refusal.text_key, "workbench.plugin-page.error.preview-expired");
+    assert.equal(refusal.details.install_phase, "install");
+  }
 }
 
 interface View { preview_id: string; plugin_id: string; replacing: boolean; runtime_scope: string; replacing_author?: string; publisher: { label: string };
@@ -84,7 +89,7 @@ test("S-package-install-sheet PBU-47-2 the sheet shows the package requests and 
     return { ...manifest, prompts: declarationsOf([agentPrompt("reviewer", "", { title: { literal: "Reviewer" } })]), agent: { roles: [{ role_id: "reviewer", name: "Reviewer", prompts: ["reviewer"] }] } };
   }, { pluginId: ID });
   const roles = await previewed(await c.sheet(page, { operation: "preview", bundle: withRole }));
-  assert.deepEqual(roles.agent_prompts, [{ prompt_id: "reviewer", title: "Reviewer", excerpt: "Check each claim against the source." }]);
+  assert.deepEqual(roles.agent_prompts, [{ prompt_id: "reviewer", title: "Reviewer", excerpt: "Check each claim against the source.", body: "Check each claim against the source." }]);
 });
 
 // Confirming installs and starts the package, and a code package runs only where the ExtensionHost starts: macOS (`extension_host.unsupported_platform` elsewhere).
@@ -173,10 +178,13 @@ test("BL-b47 ④ multi-Home concurrent generation of >64 install preview sheets 
   const firstHomeA = await previewed(await homeA.sheet(pageA, { operation: "preview", bundle: skillPack }));
 
   // Home B concurrently/burst generates 70 (> 64 MAX_SHEETS) preview sheets.
+  // A sheet is registered when its preview settles, so concurrent ones register in completion order. The seven that set the eviction
+  // boundary (0..5 evicted, 6 kept) are registered one after another; the remaining 63 still arrive concurrently in bursts of 10.
   const homeBPreviews: View[] = [];
-  for (let batch = 0; batch < 7; batch++) {
+  for (let i = 0; i < 7; i++) homeBPreviews.push(await previewed(await homeB.sheet(pageB, { operation: "preview", bundle: skillPack })));
+  while (homeBPreviews.length < 70) {
     const chunk = await Promise.all(
-      Array.from({ length: 10 }, () => homeB.sheet(pageB, { operation: "preview", bundle: skillPack }).then(previewed)),
+      Array.from({ length: Math.min(10, 70 - homeBPreviews.length) }, () => homeB.sheet(pageB, { operation: "preview", bundle: skillPack }).then(previewed)),
     );
     homeBPreviews.push(...chunk);
   }

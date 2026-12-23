@@ -1,3 +1,7 @@
+import { NO_JUDGE } from "./fixtures/judgment-provider.js";
+import { hostInstaller, installHostUiText, pagePluginDirectory } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
+import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { ActionError as ContractsError } from "@molis-ai/molis-work-contracts/platform/actions";
 import * as goalsPluginExports from "@molis-ai/molis-work-plugin-goals";
@@ -5,7 +9,7 @@ import { molisWorkActionToolName } from "@molis-ai/molis-work-app-mcp";
 import { servePages } from "./fixtures/pages-runtime.js";
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MolisWorkLocalHost, openProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
-import { handleFunctionsHttp, seedSceneRules } from "@molis-ai/molis-work-app-local-host";
+import { handleFunctionsHttp, seedUseRules } from "@molis-ai/molis-work-app-local-host";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { mkdtemp, mkdir, realpath, rm, writeFile, stat } from "node:fs/promises";
@@ -14,7 +18,7 @@ import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import {
-  BUILTIN_PLUGIN_CATALOG,
+  pluginWorkbenchPacks,
   islandEntries,
   railEntries,
 } from "@molis-ai/molis-work-app-workbench";
@@ -29,29 +33,25 @@ import { createFunctionsService } from "@molis-ai/molis-work-module-judgment-rul
 import {
   datasetManifest,
 } from "@molis-ai/molis-work-plugin-dataset";
-import { FORM_CLIENT_FACTORY_SCRIPT, formManifest } from "@molis-ai/molis-work-plugin-form";
+import { formManifest } from "@molis-ai/molis-work-plugin-form";
 import { FUNCTIONS_CLIENT_FACTORY_SCRIPT } from "../apps/workbench/dist/judgment-rules/client.js";
 import { lingguangManifest } from "@molis-ai/molis-work-plugin-lingguang";
 import {
-  PAGES_CLIENT_FACTORY_SCRIPT,
   pagesActions,
   pagesManifest,
   PAGES_SUBJECT_KIND,
 } from "@molis-ai/molis-work-plugin-pages";
-import { pptManifest, renderPptWorkbench } from "@molis-ai/molis-work-plugin-ppt";
+import { pptManifest } from "@molis-ai/molis-work-plugin-ppt";
 import { ensureStorageSpace, homeSqlitePath, pluginLibraryFile } from "@molis-ai/molis-work-storage";
 import { homeStores, hostCompleteText } from "@molis-ai/molis-work-app-local-host";
-import { MolisWorkUninstallService } from "../apps/local-host/dist/installer/uninstall.js";
-import { RuntimeIntegrationService } from "@molis-ai/molis-work-app-local-host";
-import { MolisWorkWebServiceManager } from "@molis-ai/molis-work-app-local-host";
 import { MolisWorkServer } from "../apps/desktop/launchers/mcp/server.js";
-import { BUILTIN_PLUGIN_WORKBENCH } from "../apps/workbench/dist/plugin-workbench.js";
 import { HOST_FRAMED_SURFACES } from "@molis-ai/molis-work-app-workbench";
-import { ensureProjectPlugins, projectPluginPlatform, projectPluginPlatforms, releaseProjectPlugins } from "../apps/local-host/dist/project-plugins.js";
+import { ensureProjectPlugins, releaseProjectPlugins } from "../apps/local-host/dist/project-plugins.js";
+import { projectPluginPlatform, projectPluginPlatforms } from "../apps/local-host/dist/project-plugin-state.js";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { serveTestHost } from "./fixtures/test-home.js";
 import { seedDemoGoals } from "./fixtures/demo-seed.js";
-import { HOME_DOCK } from "./fixtures/home-dock-scene.js";
+import { HOME_DOCK } from "./fixtures/home-dock-use.js";
 
 async function withHome<T>(run: (home: string) => Promise<T>): Promise<T> {
   // The real path: the Home snapshot refuses a Home reached through a link (macOS puts tmpdir() under /var -> /private/var).
@@ -66,11 +66,11 @@ async function withHome<T>(run: (home: string) => Promise<T>): Promise<T> {
 async function listenDispatcher(
   home: string,
 ): Promise<{ origin: string; close(): Promise<void> }> {
-  const host = new MolisWorkLocalHost({ homeDirectory: home, functions: { env: {} } });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, functions: {} });
   const actions = bindActionClient(host.homeActionClient(), () => ({ actor_id: "test", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["functions:manage", "functions:invoke"] }));
   const server = createServer((request, response) => {
     const url = new URL(request.url ?? "/", "http://127.0.0.1");
-    void handleFunctionsHttp(request, response, url, home, { actions }).then((handled) => {
+    void handleFunctionsHttp(request, response, url, { actions }).then((handled) => {
       if (!handled && !response.headersSent) {
         response.writeHead(404);
         response.end();
@@ -119,8 +119,8 @@ test("Home 存储登记列出全部个人库、讨论库 server/ 和 Home 里的
     "spaces", "storage-space.json", "config/native-session-token",
     "home", "observation", "search", "sync",
     "projects", "outputs", "logs", "backups", "plugin-packages",
-    "blobs", "context-onboarding", "conversation-attachments", "memory-forgetting.json", "security", "server",
-    "artifacts", "agent-runtime", "runtime-config-backups", "runtime-integrations", "runtime-integration-attempts",
+    "blobs", "context-onboarding", "conversation-attachments", "security", "server",
+    "agent-runtime", "mcp-programs", "runtime-config-backups", "runtime-integrations", "runtime-integration-attempts",
     "browser", "plugin-files", "cache",
     "config/automation-recommendations.json", "config/automation-offers.json", "config/onboarding.json",
     "config/project-arrival.json", "config/ui-locale.json",
@@ -146,17 +146,17 @@ test("uninstall --purge 会把登记的每个 Home 存储列入删除并真正�
     await mkdir(dirname(installedLibrary), { recursive: true });
     await writeFile(installedLibrary, "an installed plugin's rows\n");
     written.push(installedLibrary);
-    const service = new MolisWorkUninstallService({
+    const service = hostInstaller.uninstall({
       homeDirectory: home,
       projects: {
         inspect: async () => ({ projects: [], conflict: null }),
       },
-      runtimeIntegrationService: new RuntimeIntegrationService({
+      runtimeIntegrationService: hostInstaller.runtimeIntegrations({
         homeDirectory: home,
         userHomeDirectory: userHome,
         runtimeExecutables: { codex: null, "claude-code": null, opencode: null, "pi-agent": null, "grok-build": null },
       }),
-      webServiceManager: new MolisWorkWebServiceManager({
+      webServiceManager: hostInstaller.webService({
         homeDirectory: home,
         userHomeDirectory: userHome,
         platform: "linux",
@@ -188,8 +188,12 @@ test("灵光在岛上，不在侧栏轨；Manifest 声明 island 槽", () => {
   // #901 (PRR-12) put the stage view first; a view is placed by its slot, not its position in the list.
   assert.equal(lingguangManifest.ui.views?.find((view) => view.view_id === "island")?.slot, "island");
   const enabled = ["goals", "lingguang", "pages"].map(builtinPluginUuid);
-  assert.equal(railEntries([...enabled]).some((entry) => entry.id === builtinPluginUuid("lingguang")), false);
-  assert.deepEqual(islandEntries([...enabled]).map((entry) => entry.surface), [builtinPluginUuid("lingguang")]);
+  installHostUiText();
+  runWithLocale("zh", () => {
+    const directory = pagePluginDirectory();
+    assert.equal(railEntries(enabled, directory).some((entry) => entry.id === builtinPluginUuid("lingguang")), false);
+    assert.deepEqual(islandEntries(enabled, directory).map((entry) => entry.surface), [builtinPluginUuid("lingguang")]);
+  });
 });
 
 test("个人插件 Manifest 声明 storage:private，Pages 另有 artifact:write", () => {
@@ -207,15 +211,10 @@ test("个人插件 Manifest 声明 storage:private，Pages 另有 artifact:write
 });
 
 test("客户端使用当前插件路径", () => {
-  // Since 06-2 the shared SDK request (`pluginRequest`) builds every plugin path through `host.pluginRoute`; Pages and Forms hand it theirs.
-  // The bundled page carries the shared request: it builds the path with `pluginRoute` and is handed "/pages" + tail.
-  const sharedRoute = /\?\w+\.route\(\w+\):\w+\.pluginRoute\(\w+\)/;
-  assert.match(PAGES_CLIENT_FACTORY_SCRIPT, sharedRoute);
-  assert.match(PAGES_CLIENT_FACTORY_SCRIPT, /\w+\(\w+,"\/pages"\+\w+,\w+,\w+\)/);
+  // pages-blank-documents drives the editor's actual write, including the plugin path and the key used on a second attempt.
   assert.ok(pagesManifest.routes?.some(route => route.method === "GET" && route.path === "/pages"), "and the Manifest declares that collection route");
-  // RAC-132: Forms uses the Manifest route supplied by the shared client host (W4-04).
-  assert.match(FORM_CLIENT_FACTORY_SCRIPT, sharedRoute);
-  assert.match(FORM_CLIENT_FACTORY_SCRIPT, /\w+\(\w+,"\/forms"\+\w+,\w+,\w+\)/);
+  // The placement test drives RAC-132 through the actual module with distinct shell and plugin paths.
+  assert.ok(formManifest.routes?.some(route => route.method === "GET" && route.path === "/forms"));
   assert.ok(datasetManifest.routes?.some(route => route.method === "GET" && route.path === "/datasets"), "and the Manifest declares that collection route");
   assert.ok(pptManifest.routes?.some(route => route.method === "GET" && route.path === "/ppt"), "and the Manifest declares that collection route");
   assert.ok(lingguangManifest.routes?.some(route => route.method === "GET" && route.path === "/sparks"), "and the Manifest declares that collection route");
@@ -223,7 +222,7 @@ test("客户端使用当前插件路径", () => {
 });
 
 // BFTC-01: FI-2 seeds a rule when its scene registers, after the Host opens the Home; both seeding tests use the same contract input.
-const seedHomeDock = (home: string) => seedSceneRules(home, { provider_id: "27b2633f-0945-489b-a4b0-8f49094c4183", title: "测试", kind: "system" }, [HOME_DOCK], { env: {}, credential: () => null });
+const seedHomeDock = (home: string) => seedUseRules(home, { provider_id: "27b2633f-0945-489b-a4b0-8f49094c4183", title: "测试", kind: "system" }, [HOME_DOCK], { provider: NO_JUDGE });
 
 test("Functions 只在 /api/functions；旧前缀 /api/plugins/functions 不再进它的 handler（W6-01，RAC-1020）", async () => {
   await withHome(async (home) => {
@@ -248,61 +247,50 @@ test("Functions 只在 /api/functions；旧前缀 /api/plugins/functions 不再�
 
 // The Host no longer assembles Pages: there is no "environment without a publisher" any more (the Runtime always gives the plugin the project's 成果库),
 // so the old 409 `pages.unavailable` case has nothing left to refuse. What remains is that the HTTP route and the action write one line.
-test("W5-01-PAGES-05 promote through the HTTP route and through the action write the same 成果 line in the project", async t => {
+test("W5-01-PAGES-05 a pin through the HTTP route and through the action write the same 成果 line in the project", async t => {
   const f = await servePages(t);
   const created = await f.http<{ document: { id: string } }>("", { title: "发出去", goal_id: "CORE" });
-  const promoted = await f.http<{ artifact: { version_uuid: string }; ordinal: number }>(`/${created.document.id}/promote`, { goal_id: "CORE" });
+  const first = await f.http<{ artifact: { version_uuid: string }; ordinal: number }>(`/${created.document.id}/pin`, {});
   const versionOf = (reference: { version_uuid: string }) => f.host.withProject(f.project.reference, runtime =>
     runtime.artifacts.query.getArtifactVersion(f.project.project_id, reference));
-  const indexed = await versionOf(promoted.artifact);
-  assert.equal(promoted.ordinal, 1);
+  const indexed = await versionOf(first.artifact);
+  assert.equal(first.ordinal, 1);
   assert.ok(indexed?.origin.kind === "pinned");
   assert.deepEqual(indexed.origin.subject, { kind: PAGES_SUBJECT_KIND, id: created.document.id });
-  assert.equal(indexed.content_ref, promoted.artifact.version_uuid);
-  const same = await f.bound.invoke(pagesActions.promote, { id: created.document.id, goal_id: "CORE" });
-  assert.deepEqual(same.artifact, promoted.artifact);
+  assert.equal(indexed.content_ref, first.artifact.version_uuid);
+  const same = await f.bound.invoke(pagesActions.artifactPin, { subject_id: created.document.id });
+  assert.deepEqual(same.artifact, first.artifact);
 
   const action = await f.bound.invoke(pagesActions.create, { title: "Action 文档", goal_id: "CORE" });
-  const pinned = await f.bound.invoke(pagesActions.promote, { id: action.document.id, goal_id: "CORE" });
+  const pinned = await f.bound.invoke(pagesActions.artifactPin, { subject_id: action.document.id });
   const other = await versionOf(pinned.artifact);
   assert.ok(other?.origin.kind === "pinned");
   assert.deepEqual(other.origin.subject, { kind: PAGES_SUBJECT_KIND, id: action.document.id });
-  assert.equal(pinned.document.fixed_ordinal, 1);
+  assert.equal(pinned.ordinal, 1);
   assert.notEqual(other.artifact_id, indexed.artifact_id);
 });
 
 test("再次打开库不改已有内置规则的 instructions", async () => {
   await withHome(async (home) => {
     seedHomeDock(home);
-    const functions = createFunctionsService({ home, credential: () => null });
+    const functions = createFunctionsService({ home, provider: NO_JUDGE });
     try {
       assert.ok(functions.getByKey(SYSTEM_HOME_DOCK_FUNCTION_KEY));
     } finally {
       functions.close();
     }
     const db = new DatabaseSync(homeSqlitePath(home, "home"));
-    db.prepare("UPDATE functions SET instructions = ? WHERE function_key = ?").run("用户改过", SYSTEM_HOME_DOCK_FUNCTION_KEY);
+    db.prepare("UPDATE judgment_rules SET instructions = ? WHERE function_key = ?").run("用户改过", SYSTEM_HOME_DOCK_FUNCTION_KEY);
     db.close();
-    // The Host registers its scenes again on the next start; that seeds nothing over what the person changed.
+    // The Host registers its judgment uses again on the next start; that seeds nothing over what the person changed.
     seedHomeDock(home);
-    const again = createFunctionsService({ home, credential: () => null });
+    const again = createFunctionsService({ home, provider: NO_JUDGE });
     try {
       assert.equal(again.getByKey(SYSTEM_HOME_DOCK_FUNCTION_KEY)?.instructions, "用户改过");
     } finally {
       again.close();
     }
   });
-});
-
-test("PPT 用色板，没有系统 color input", () => {
-  const html = renderPptWorkbench({
-    primitives: {
-      escape: (value) => String(value ?? ""),
-      text: (value) => value,
-    },
-  });
-  assert.match(html, /data-ppt-swatch/);
-  assert.doesNotMatch(html, /type="color"/);
 });
 
 test("Host 文本补全口暂无模型；注入后 Pages AI 返回模型的候选文字，不带占位标记", async t => {
@@ -318,7 +306,7 @@ test("Host 文本补全口暂无模型；注入后 Pages AI 返回模型的候�
 
 test("错误类型来自 contracts；退役的错误不是插件导出", () => {
   assert.equal("MolisWorkV1Error" in goalsPluginExports, false, "W3-02-H-01 the retired error is not a plugin export");
-  const error = new ContractsError("pages.unavailable", "当前环境不能发出 Artifact");
+  const error = new ContractsError("pages.unavailable", "当前环境不能发出 Artifact", { text_key: "" });
   assert.equal(error.name, "ActionError");
 });
 
@@ -374,10 +362,8 @@ test("Workbench 静态装配和实际 Runtime 贡献覆盖 catalog 的页面", a
         actorId: "web-user", homeDirectory: home, membersWithoutCatalog: "every shipped plugin", actions: pluginActions(store, DEMO_PROJECT_ID) });
       assert.ok(projectPluginPlatforms(state).length > 0, "Runtime 必须实际启动，不能仅将 app 插件从检查中排除");
       // A plugin's market words are its Manifest's `summary` since W5-02 PR-B (B2); the registration no longer carries them.
-      const shipped = BUILTIN_PLUGIN_CATALOG.filter(entry => Boolean(entry.manifest.summary));
-      const packed = new Set(BUILTIN_PLUGIN_WORKBENCH.map(pack => pack.plugin_uuid));
+      const shipped = PAGE_REGISTRATIONS.filter(entry => Boolean(entry.manifest.summary));
       for (const entry of shipped) {
-        if (packed.has(entry.manifest.plugin_uuid)) continue;
         assert.equal(entry.manifest.entrypoints.length > 0, true, `${entry.manifest.plugin_uuid} 缺少静态装配`);
         const platform = projectPluginPlatform(state, entry.manifest.plugin_uuid);
         assert.ok(platform, `${entry.manifest.plugin_uuid} 未启动分区实例`);
@@ -390,8 +376,9 @@ test("Workbench 静态装配和实际 Runtime 贡献覆盖 catalog 的页面", a
         }
       }
       // The platform's own framed surfaces (the studio, 47-1 C) are packed too, from the platform's list rather than the catalog.
-      const owners = [...shipped, ...HOST_FRAMED_SURFACES];
-      for (const id of packed) assert.ok(owners.some(entry => entry.manifest.plugin_uuid === id), `${id} 是孤立的静态装配`);
+      const packed = new Set(pluginWorkbenchPacks().map(pack => pack.plugin_uuid));
+      assert.ok(packed.size > 0);
+      assert.deepEqual(packed, new Set(HOST_FRAMED_SURFACES.map(entry => entry.manifest.plugin_uuid)));
     } finally {
       await releaseProjectPlugins(store, DEMO_PROJECT_ID);
       store.close();
@@ -399,7 +386,7 @@ test("Workbench 静态装配和实际 Runtime 贡献覆盖 catalog 的页面", a
   });
 });
 
-test("绑定项目的 MCP promote 走 Host Artifact 口", async t => {
+test("绑定项目的 MCP 固定版本走 Host Artifact 口", async t => {
   await withHome(async (home) => {
     const host = new MolisWorkLocalHost({ homeDirectory: home });
     // A failure while setting up (the grant, say) still closes the host: its running plugins (Schedule's reconcile loop) would
@@ -411,15 +398,15 @@ test("绑定项目的 MCP promote 走 Host Artifact 口", async t => {
       const project = await served.createProject("MCP Promote", [builtinPluginUuid("pages")]);
       const databasePath = project.database_path;
       const caller = { actor_id: "runtime:codex", project_id: project.project_id, audience: "mcp" as const, principal: { kind: "mcp_client" as const, client_id: "runtime:codex" }, permissions: [] };
-      const createName = molisWorkActionToolName(pagesActions.create), readName = molisWorkActionToolName(pagesActions.get), promoteName = molisWorkActionToolName(pagesActions.promote);
-      await served.grant(caller.actor_id, project.project_id, [pagesActions.create, pagesActions.get, pagesActions.promote]);
+      const createName = molisWorkActionToolName(pagesActions.create), readName = molisWorkActionToolName(pagesActions.get), pinName = molisWorkActionToolName(pagesActions.artifactPin);
+      await served.grant(caller.actor_id, project.project_id, [pagesActions.create, pagesActions.get, pagesActions.artifactPin]);
       const server = new MolisWorkServer("runtime", {
         databasePath,
         projectId: project.project_id,
         webBaseUrl: "http://127.0.0.1:4173",
       }, {
         homeDirectory: home,
-        runtimeContext: { runtime_id: "codex", stable_work_context_id: "pages-promote", host_declares_stable: true },
+        runtimeContext: { runtime_id: "codex", stable_work_context_id: "pages-pin", host_declares_stable: true },
         webBaseUrl: "http://127.0.0.1:4173",
       }, host);
       try {
@@ -442,14 +429,14 @@ test("绑定项目的 MCP promote 走 Host Artifact 口", async t => {
         assert.notEqual(current.result.isError, true, current.result.content[0]?.text);
         const read = JSON.parse(current.result.content[0]?.text ?? "{}") as { document: { version: number } };
         assert.ok(Number.isInteger(read.document.version));
-        const promoted = await server.handleMessage({
+        const pinned = await server.handleMessage({
           jsonrpc: "2.0",
           id: 3,
           method: "tools/call",
-          params: { name: promoteName, arguments: { id: page.document.id, goal_id: "CORE", expected_version: read.document.version } },
+          params: { name: pinName, arguments: { subject_id: page.document.id } },
         }) as { result: { isError: boolean; content: Array<{ text: string }> } };
-        assert.equal(promoted.result.isError, false, promoted.result.content[0]?.text);
-        const body = JSON.parse(promoted.result.content[0]?.text ?? "{}") as { artifact: { version_uuid: string }; ordinal: number };
+        assert.equal(pinned.result.isError, false, pinned.result.content[0]?.text);
+        const body = JSON.parse(pinned.result.content[0]?.text ?? "{}") as { artifact: { version_uuid: string }; ordinal: number };
         assert.equal(body.ordinal, 1);
         const verify = new LocalProjectDatabase(databasePath);
         try {

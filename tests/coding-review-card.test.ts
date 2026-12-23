@@ -6,8 +6,8 @@ import test from "node:test";
 import {
   renderPendingReviewCard as drawPendingReviewCard,
   type CodingPendingReview,
-  type CodingUiPrimitives,
-} from "@molis-ai/molis-work-plugin-coding";
+} from "../plugins/native/coding/dist/browser/cards.js";
+import type { CodingUiPrimitives } from "../plugins/native/coding/dist/page/session-rows.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
@@ -88,7 +88,8 @@ test("A4-1 Coding index → 审查卡：真实 writer 轮次调用 coding.find-s
   const { tmpdir } = await import("node:os");
   const { join } = await import("node:path");
   const { fileURLToPath } = await import("node:url");
-  const { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, languageServersFrom } = await import("@molis-ai/molis-work-service-agent-host");
+  const { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } = await import("@molis-ai/molis-work-service-agent-host");
+  const { languageServersFrom } = await import("@molis-ai/molis-work-service-code-intelligence/testing");
   const { codingAgentManifest } = await import("@molis-ai/molis-work-plugin-coding"), { codingPrompts } = await import("./fixtures/shipped-prompts.js");
   const root = mkdtempSync(join(tmpdir(), "molis-coding-index-review-"));
   const runtimeDir = mkdtempSync(join(tmpdir(), "molis-coding-index-runtime-"));
@@ -104,18 +105,8 @@ test("A4-1 Coding index → 审查卡：真实 writer 轮次调用 coding.find-s
       messages: unknown;
       tools?: Array<{ name: string }>;
     };
-    if (!body.tools?.length) {
-      return sse([
-        { type: "message_start", message: { id: "m-rev", type: "message", role: "assistant", model: "fixture", content: [], usage: { input_tokens: 10, output_tokens: 0 } } },
-        { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
-        { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: '{"last":"blocker","changed":""}' } },
-        { type: "content_block_stop", index: 0 },
-        { type: "message_delta", delta: { stop_reason: "end_turn" }, usage: { output_tokens: 5 } },
-        { type: "message_stop" },
-      ]);
-    }
     turn += 1;
-    const symbolTool = body.tools.find((tool) => tool.name.includes("find-symbol"))?.name;
+    const symbolTool = body.tools!.find((tool) => tool.name.includes("find-symbol"))?.name;
     assert.ok(symbolTool, "writer role receives scoped coding.find-symbol tool");
     if (turn === 1) {
       return sse([
@@ -158,7 +149,7 @@ test("A4-1 Coding index → 审查卡：真实 writer 轮次调用 coding.find-s
   mkdirSync(join(root, "src"), { recursive: true });
   writeFileSync(join(root, "src/a.ts"), "export function greet(): string {\n  return 'hi';\n}\n\nexport const x = greet();\n");
   process.env.FAKE_LSP_LOG = join(root, "server.log");
-  const permissions = testPermissionService();
+  const permissions = testPermissionService({ cautious: ["board", "proj-card"] });
   const queue = new AgentReviewQueue({ permissions });
   const adapter = await createPrologueNodeAdapter({ permissions, boardPermission: sameProjectBoards,
     app: { appId: "d0ff4523-071e-4232-b580-ce8e6734c57d", appVersion: "1.0.0" },
@@ -176,7 +167,7 @@ test("A4-1 Coding index → 审查卡：真实 writer 轮次调用 coding.find-s
     host.register(adapter);
     const owner = { project_id: "proj-card", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "inst-card", actor_id: "user" };
     const directory = { canonical_path: root, realpath_verified: true };
-    const session = await adapter.createSession({ ...owner, directory, title: "Index to review card" });
+    const session = await adapter.createSession({ ...owner, title: "Index to review card" });
     const handle = await host.start("prologue", { ...owner, session, directory, role_id: "writer", task: "Find greet and update it." }, {
       manifest: codingAgentManifest,
       prompts: codingPrompts,
@@ -271,9 +262,6 @@ test("K-1 BL-302 PA-27 PA-29 子任务写后检查 → 子 SessionIndex → 审�
       tools?: Array<{ name: string }>;
       messages: Array<{ role: string; content: unknown }>;
     };
-    if (!body.tools?.length) {
-      return sse("rev", { text: '{"last":"done","changed":"src/child-bad.js"}' });
-    }
     const serialized = JSON.stringify(body.messages);
     const isChild = !JSON.stringify(body.messages[0] ?? {}).includes("Dispatch one child writer.");
     if (isChild) {
@@ -309,7 +297,7 @@ test("K-1 BL-302 PA-27 PA-29 子任务写后检查 → 子 SessionIndex → 审�
     return sse("parent-3", { text: "Parent done." });
   });
 
-  const permissions = testPermissionService();
+  const permissions = testPermissionService({ cautious: ["board", "proj-card"] });
   const queue = new AgentReviewQueue({ permissions });
   const owner = { project_id: "board", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "installed", actor_id: "user" };
   const nodeChecker = { checker_id: "node-check", display_name: "Node 语法", executable: "node", args: ["--check", "{file}"], applies_to: [".js", ".mjs"] };
@@ -326,7 +314,7 @@ test("K-1 BL-302 PA-27 PA-29 子任务写后检查 → 子 SessionIndex → 审�
     const host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
     host.register(adapter);
     const directory = { canonical_path: mainDir, realpath_verified: true };
-    const session = await adapter.createSession({ ...owner, directory, title: "Parallel writers after-write" });
+    const session = await adapter.createSession({ ...owner, title: "Parallel writers after-write" });
     const handle = await host.start(
       "prologue",
       {

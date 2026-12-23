@@ -1,18 +1,56 @@
+import { declaresOnly, PLUGIN_PACKAGE_FILES, type PluginDeclarationProblem, type PluginManifest, type PluginPackagePayload, CONTENT_PACKAGE_FILES, type ContentPackageDraft, type PluginLocalesDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { refuseDeclarations, promptBodyPath } from "./declaration-problems.js";
+import { parsePluginManifest } from "./manifest.js";
+import { skillBodyPath, packagePathProblem, readPackagedSkills, type PackagedSkillBody, readSkillHeader } from "./skill-declarations.js";
+import { pluginLocaleFilePaths, inspectPluginLocales } from "./ui/plugin-locales.js";
+import { manifestSvgIconPaths } from "./view-placement-declarations.js";
 import { Buffer } from "node:buffer";
 import { isDeepStrictEqual } from "node:util";
-import type { Blueprint } from "@molis-ai/molis-work-contracts/platform/blueprints";
-import { SKILL_LIMITS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
-import { declaresOnly, CONTENT_PACKAGE_FILES, type PluginDeclarationProblem, type PluginManifest, type PluginPackagePayload } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { ContentPackageDraft } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { BLUEPRINT_ANSWER, type Blueprint } from "@molis-ai/molis-work-contracts/platform/blueprints";
+import { SKILL_LIMITS, SKILL_RESOURCE_FOLDERS, type PluginMethodDeclaration, type SkillAppliesTo, type SkillResourceDeclaration, type SkillResourceRole } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { blueprintFilePath, inspectBlueprintLocales } from "./blueprints.js";
-import { refuseDeclarations } from "./declaration-problems.js";
-import { isRecord } from "./json-value.js";
-import { parsePluginPackageManifest } from "./package-manifest.js";
-import { parsePluginManifest } from "./manifest.js";
-import { packagePathProblem } from "./skill-declarations.js";
-import { readPackagedSkills, type PackagedSkillBody } from "./skill-files.js";
-import { pluginTextOwner } from "./ui/text-owner.js";
-import { inspectPluginLocales, pluginLocaleFilePaths } from "./ui/plugin-locales.js";
+import { isRecord, compareCodeUnits } from "./json-value.js";
+import { pluginTextOwner } from "./ui/text-lookup.js";
+import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { BlobSource } from "@molis-ai/molis-work-contracts/platform/asset-ref";
+import { materialTypeOf, type MaterialBytes, type MaterialUpload } from "@molis-ai/molis-work-contracts/services/materials";
+import { createHash } from "node:crypto";
+
+/** Files a code package can ship. The CLI reads the declared assets, Studio selects them from a build, and the Host checks the payload. */
+export function codePackageFiles(manifest: PluginManifest) {
+  const prompts = (manifest.prompts ?? []).map(prompt => promptBodyPath(prompt.prompt_id));
+  const methods = [...(manifest.methods ?? []), ...(manifest.agent?.skills ?? [])].flatMap(method => [
+    ...(method.body ? [method.body] : []),
+    ...(method.resources ?? []).map(resource => resource.path),
+  ]);
+  const icons = manifestSvgIconPaths(manifest);
+  const paths = new Set<string>([PLUGIN_PACKAGE_FILES.manifest, PLUGIN_PACKAGE_FILES.entry, PLUGIN_PACKAGE_FILES.client, PLUGIN_PACKAGE_FILES.style,
+    ...pluginLocaleFilePaths(manifest), ...prompts, ...methods, ...icons]);
+  return { prompts, methods, icons, paths };
+}
+
+/**
+ * What a code package's methods must be besides Manifest `methods` (which `parsePluginManifest` checks as every plugin's, with
+ * `description` and `applies_to` required): each ships its body in the package.
+ */
+function packageMethodProblems(manifest: PluginManifest): PluginDeclarationProblem[] {
+  return (manifest.methods ?? []).flatMap(({ skill_id, body }) =>
+    body === undefined ? [{ skill_id, reason: `方法 ${skill_id} 要写 body：正文随包发布，在 ${skillBodyPath(skill_id)}` }] : []);
+}
+
+/**
+ * Validate a package's `manifest.json` as every plugin's Manifest (`parsePluginManifest`, its `agent` the standard Agent
+ * declaration), preserving the authored data for the manifest mirror and package digest.
+ */
+export function parsePluginPackageManifest(input: unknown): PluginPackagePayload["manifest"] {
+  const parsed = parsePluginManifest(input);
+  if (!declaresOnly(parsed)) {
+    const problems = packageMethodProblems(parsed);
+    if (problems.length) refuseDeclarations(problems);
+  }
+  // Verification uses the authored payload, including a timer value that the effective refresh policy clamps.
+  return input as PluginManifest;
+}
 
 // The package a plugin with only declarations is installed from (`CONTENT_PACKAGE_FILES`, specs/skill-packs/contract-design.md §3).
 
@@ -63,6 +101,7 @@ export function parseContentPackage(payload: unknown): ContentPackage {
   const expected = new Set([CONTENT_PACKAGE_FILES.manifest, ...skills.paths, ...pluginLocaleFilePaths(manifest)]);
   const blueprint = readBlueprintPack(manifest, files, expected, problems);
   const localeFiles = inspectLocaleFiles(manifest, files, problems);
+  if (blueprint) inspectAnswerSlots(manifest, [blueprint.default, ...blueprint.others.map(other => other.blueprint)], localeFiles, problems);
   for (const path of files.keys()) if (!expected.has(path)) problems.push({ path, reason: "声明里没有这个文件" });
   if (manifestBytes && !isDeepStrictEqual(jsonOf(manifestBytes), JSON.parse(JSON.stringify(written)))) problems.push({ path: CONTENT_PACKAGE_FILES.manifest, reason: "与包的 Manifest 不一致" });
   if (problems.length) refuseDeclarations(problems);
@@ -108,6 +147,19 @@ function inspectLocaleFiles(manifest: PluginManifest, files: ReadonlyMap<string,
   return texts;
 }
 
+/**
+ * What a scene says once its question is answered has to say where the answer goes, or what the person said is dropped. The default
+ * language is looked at; a translation has to keep its slots like any other sentence's.
+ */
+function inspectAnswerSlots(manifest: PluginManifest, blueprints: readonly Blueprint[], localeFiles: ReadonlyMap<string, string>, problems: PluginDeclarationProblem[]): void {
+  const keys = new Set(blueprints.flatMap(({ ask }) => ask ? [ask.title, ask.first_task].flatMap(ref => "key" in ref ? [ref.key] : []) : []));
+  const file = `locales/${manifest.ui.locales?.default}.json`, spoken = jsonOf(Buffer.from(localeFiles.get(file) ?? "")), messages = isRecord(spoken) && isRecord(spoken.messages) ? spoken.messages : {};
+  for (const key of keys) {
+    const said = messages[key];
+    if (typeof said === "string" && !said.includes(BLUEPRINT_ANSWER)) problems.push({ path: `${file}:${key}`, reason: `要用 ${BLUEPRINT_ANSWER} 写明回答放在哪里` });
+  }
+}
+
 /** The package's files by path, within the package limits; a file that cannot be one is a problem, not a stop. */
 function decodedFiles(rows: readonly unknown[]): { files: Map<string, Buffer>; problems: PluginDeclarationProblem[] } {
   const files = new Map<string, Buffer>(), seen = new Set<string>(), problems: PluginDeclarationProblem[] = [];
@@ -140,4 +192,131 @@ function jsonOf(bytes: Buffer): unknown {
   const text = utf8Of(bytes);
   if (text === null) return undefined;
   try { return JSON.parse(text); } catch { return undefined; }
+}
+
+const errors = /* @__PURE__ */ defineErrorCodes("material", {
+  invalid_filename: "invalid", unsupported: "invalid", invalid_data: "invalid",
+});
+
+/** Decode a canonical base64 upload of a kind the Host extractor reads (`materialTypeOf`); this never reads a path or starts extraction. */
+export function decodeMaterialUpload(upload: MaterialUpload): MaterialBytes {
+  const name = upload?.file_name;
+  if (typeof name !== "string" || !name.length || Buffer.byteLength(name) > 255 || /[\\/\x00-\x1F\x7F]/.test(name) || [".", ".."].includes(name)) {
+    throw errors.invalid_filename("Invalid upload filename", { key: "common.error.invalid-filename" });
+  }
+  if (materialTypeOf(name) === null) throw errors.unsupported("Unsupported material file type", { key: "common.error.unsupported-upload-format" });
+  const encoded = upload.data_base64;
+  if (typeof encoded !== "string"
+    || encoded.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(encoded)) {
+    throw errors.invalid_data("Invalid base64 upload", { key: "common.error.empty-upload-data" });
+  }
+  const bytes = Buffer.from(encoded, "base64");
+  if (!bytes.length || bytes.toString("base64") !== encoded) {
+    throw errors.invalid_data("Empty or noncanonical base64 upload", { key: "common.error.empty-upload-data" });
+  }
+  return { file_name: name, bytes };
+}
+
+/** Bytes already in memory as the handle `services.materials.extract` takes; a kept asset or an own file has a handle of its own. */
+export function blobFromBytes(bytes: Uint8Array): BlobSource {
+  return { info: { size: bytes.byteLength }, async *stream() { yield bytes; } };
+}
+
+// A Skills folder made into a content package (specs/skill-packs/contract-design.md §3, §4.1, §6): what CLI `pack` packs for a Skill pack
+// from the author's folder and what the Host's Skills import packs from a local Agent's Skills folder, so both make the same package.
+// The caller reads the files (no link, nothing outside the folder); this module only turns bytes into a package and checks it.
+
+/** One Skill made from its folder: the declaration its SKILL.md says, and its files at their package paths. */
+export interface FolderSkill {
+  declaration: PluginMethodDeclaration;
+  files: Map<string, Uint8Array>;
+  /** Whether SKILL.md writes `applies_to` itself; when it does not, the declaration's is the one the caller gave (`options.applies_to`). */
+  applies_to_written: boolean;
+}
+
+const ROLES = Object.entries(SKILL_RESOURCE_FOLDERS) as Array<[SkillResourceRole, string]>;
+
+const MEDIA_TYPES: Readonly<Record<string, string>> = {
+  md: "text/markdown", markdown: "text/markdown", txt: "text/plain", csv: "text/csv", tsv: "text/tab-separated-values", html: "text/html", css: "text/css",
+  json: "application/json", jsonc: "application/json", yaml: "application/yaml", yml: "application/yaml", toml: "application/toml", xml: "application/xml",
+  py: "text/x-python", sh: "text/x-shellscript", js: "text/javascript", mjs: "text/javascript", ts: "text/x-typescript",
+  png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", svg: "image/svg+xml", pdf: "application/pdf",
+};
+
+/** What the extension says the file is; any other file is bytes (`application/octet-stream`). */
+function mediaTypeOf(path: string): string {
+  const name = path.slice(path.lastIndexOf("/") + 1), dot = name.lastIndexOf(".");
+  return (dot > 0 && MEDIA_TYPES[name.slice(dot + 1).toLowerCase()]) || "application/octet-stream";
+}
+
+/**
+ * One Skill from its folder's files (paths relative to the folder): `SKILL.md`, whose frontmatter `skillDeclarationFromFrontmatter`
+ * turns into the declaration, and its resources, each under `references/`, `scripts/` or `assets/` with its size and digest. A file
+ * anywhere else, a path that leaves the folder, or a SKILL.md the reading refuses refuses this Skill with `plugin.declaration_invalid`.
+ * `applies_to` is who the Skill is for
+ * when SKILL.md writes none (the person's choice at an import); one SKILL.md writes is kept, never replaced.
+ */
+export function skillFromFolder(files: ReadonlyMap<string, Uint8Array>, options: { applies_to?: SkillAppliesTo } = {}): FolderSkill {
+  const body = files.get(CONTENT_PACKAGE_FILES.body);
+  if (!body) refuseDeclarations([{ path: CONTENT_PACKAGE_FILES.body, reason: "技能目录里找不到" }]);
+  let markdown: string;
+  try { markdown = new TextDecoder("utf-8", { fatal: true }).decode(body); } catch { return refuseDeclarations([{ path: CONTENT_PACKAGE_FILES.body, reason: "不是 UTF-8 文字" }]); }
+  const problems: PluginDeclarationProblem[] = [], resources: Array<{ path: string; role: SkillResourceRole; bytes: Uint8Array }> = [];
+  for (const [path, bytes] of [...files].sort(([a], [b]) => compareCodeUnits(a, b))) {
+    if (path === CONTENT_PACKAGE_FILES.body) continue;
+    const escape = packagePathProblem(path), role = ROLES.find(([, folder]) => path.startsWith(`${folder}/`))?.[0];
+    if (escape) problems.push({ path, reason: escape });
+    else if (!role) problems.push({ path, reason: `不在 ${ROLES.map(([, folder]) => `${folder}/`).join("、")} 下：只有这几处的文件能随技能带上` });
+    else resources.push({ path, role, bytes });
+  }
+  if (problems.length) refuseDeclarations(problems);
+  const header = readSkillHeader(markdown, options, id => resources.map(({ path, role, bytes }): SkillResourceDeclaration => ({
+    path: `${CONTENT_PACKAGE_FILES.skills}/${id}/${path}`, role, media_type: mediaTypeOf(path),
+    bytes: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex"),
+  })));
+  const folder = `${CONTENT_PACKAGE_FILES.skills}/${header.declaration.skill_id}`;
+  return { ...header, files: new Map([[`${folder}/${CONTENT_PACKAGE_FILES.body}`, body],
+    ...resources.map(({ path, bytes }): [string, Uint8Array] => [`${folder}/${path}`, bytes])]) };
+}
+
+/** Who and what the package is; its Skills come from `skillFromFolder`. */
+export interface ContentPackageInput {
+  plugin_uuid: string;
+  name: string;
+  name_text?: PluginManifest["name_text"];
+  summary?: string;
+  summary_text?: PluginManifest["summary_text"];
+  /** Declare the paths of the locale files accompanying the signing draft. */
+  locales?: PluginLocalesDeclaration;
+  /** Locale JSON files keyed by the package-relative paths declared in ui.locales. */
+  localeFiles?: ReadonlyMap<string, Uint8Array>;
+  /** The scene the package carries: `blueprint.json`, and one file for each language whose bodies differ. */
+  blueprint?: { readonly locales: readonly string[]; readonly files: Iterable<[string, Uint8Array]> };
+  publisher: PluginManifest["publisher"];
+  /** `home`: installed for the person, not in a project (`runtime: { scope: "home" }`). */
+  scope?: "home" | "project";
+  skills: readonly FolderSkill[];
+}
+
+/**
+ * The unsigned payload of a content package holding these Skills, read back through `parseContentPackage` (the Host's own reading)
+ * before it is returned. Duplicate ids and undeclared files are refused.
+ */
+export function contentPackagePayload(input: ContentPackageInput): PluginPackagePayload {
+  return completeContentPackagePayload(contentPackageDraft(input), input.publisher);
+}
+
+/** The same Skill pack declaration and files, ready to hand to the Host's signing action. */
+export function contentPackageDraft(input: Omit<ContentPackageInput, "publisher">): ContentPackageDraft {
+  const manifest = { plugin_uuid: input.plugin_uuid, name: input.name, ...(input.name_text !== undefined ? { name_text: input.name_text } : {}), ...(input.summary ? { summary: input.summary } : {}),
+    ...(input.summary_text !== undefined ? { summary_text: input.summary_text } : {}),
+    entrypoints: [], permissions: [],
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] },
+    ui: { contributions: [], ...(input.locales !== undefined ? { locales: input.locales } : {}) },
+    ...(input.skills.length || !input.blueprint ? { methods: input.skills.map(skill => skill.declaration) } : {}),
+    ...(input.blueprint ? { blueprint: { locales: [...input.blueprint.locales] } } : {}),
+    ...(input.scope === "home" ? { runtime: { scope: "home" } } : {}) } satisfies Omit<PluginPackagePayload["manifest"], "publisher">;
+  const files = input.skills.flatMap(skill => [...skill.files]);
+  for (const entry of [...(input.localeFiles ?? []), ...(input.blueprint?.files ?? [])]) files.push(entry);
+  return { manifest, files: files.map(([path, bytes]) => ({ path, content_base64: Buffer.from(bytes).toString("base64") })) };
 }

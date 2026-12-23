@@ -13,7 +13,7 @@ import {
   type PluginDatabaseTransaction, type PluginDefinition, type PluginHostServices, type PluginManifest,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { attentionEntries, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
-import { createHostPermissions, createPluginPlatform, DEMO_PROJECT_ID, hostEnabledPlugins, LocalProjectDatabase, partitionPluginScope, registerHostCode, servicePermission } from "@molis-ai/molis-work-app-local-host";
+import { createHostPermissions, createPluginPlatform, DEMO_PROJECT_ID, hostEnabledPlugins, LocalProjectDatabase, partitionPluginScope, servicePermission } from "@molis-ai/molis-work-app-local-host";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { createInboxContentHandlers, inboxManifest } from "@molis-ai/molis-work-plugin-inbox";
@@ -27,6 +27,8 @@ import { pluginActions } from "./fixtures/plugin-actions.js";
 import { GoalProjectApplication, seedBoard } from "./fixtures/goal-application.js";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
+import { declarationRefusal } from "./fixtures/declaration-manifest.js";
+import { preinstalled } from "./fixtures/preinstalled-fixture.js";
 
 // S-68 (PG-087, PG-094 S9-0b): a plugin reaches the project's Attention entries and Context Ledger edges only through
 // `services.attention` and `services.contextLedger`. Each call asks the grants, the installation and the original caller of the action
@@ -99,29 +101,29 @@ function probe(short: string, grants: readonly string[], subjects: readonly stri
       const input = raw as ProbeInput, own = context.services!, database = own.database!;
       const held = () => { gate.entered.resolve(); return gate.release.promise; };
       const both = (tx: PluginDatabaseTransaction) => { insert(tx, input.name); for (const which of ["create", "put"] as const) call(own, tx, manifest.attention, which, id, input.name); };
-      if (input.step === "wait") await database.transaction(held, both);
-      else if (input.step === "both") await database.transaction(async () => {}, both);
+      if (input.step === "wait") await database.transaction(both, { before: held });
+      else if (input.step === "both") await database.transaction(both);
       else if (input.step === "mid") {
         // The caller changes inside the write body, between the plugin's own statement and the service call.
-        await database.transaction(async () => {}, tx => {
+        await database.transaction(tx => {
           insert(tx, input.name); gate.hook();
           try { call(own, tx, manifest.attention, input.which!, id, input.name, input.subject); gate.inner = "allowed"; } catch (error) { gate.inner = error; throw error; }
         });
-      } else if (input.step === "plain") await database.transaction(async () => {}, tx => { insert(tx, input.name); call(own, tx, manifest.attention, input.which!, id, input.name, input.subject); });
+      } else if (input.step === "plain") await database.transaction(tx => { insert(tx, input.name); call(own, tx, manifest.attention, input.which!, id, input.name, input.subject); });
       else if (input.step === "retain") {
         let kept: PluginDatabaseTransaction | undefined;
-        await database.transaction(async () => {}, tx => { kept = tx; });
+        await database.transaction(tx => { kept = tx; });
         call(own, kept!, manifest.attention, input.which!, id, input.name);
       } else if (input.step === "leave") {
-        gate.left = gate.release.promise.then(() => database.transaction(async () => {}, tx => { call(own, tx, manifest.attention, "create", id, input.name); }));
+        gate.left = gate.release.promise.then(() => database.transaction(tx => { call(own, tx, manifest.attention, "create", id, input.name); }));
       } else if (input.step === "borrow") {
-        await peer!().database!.transaction(async () => {}, tx => { call(peer!(), tx, manifest.attention, "create", id, input.name); });
+        await peer!().database!.transaction(tx => { call(peer!(), tx, manifest.attention, "create", id, input.name); });
       } else if (input.step === "foreign") {
-        await database.transaction(async () => {}, tx => { insert(tx, input.name); own.contextLedger!.join(tx, w => w.put({ key: `edge-${input.name}`, type: "probe.refers",
+        await database.transaction(tx => { insert(tx, input.name); own.contextLedger!.join(tx, w => w.put({ key: `edge-${input.name}`, type: "probe.refers",
           source: { ...ref(input.name), scope: { kind: "personal", id: "another-project" } }, target: ref(`${input.name}-target`), cause: "测试" })); });
       } else if (input.step === "twice") {
         // Two writes of one transaction; the caller changes between them, so the second must ask again.
-        await database.transaction(async () => {}, tx => {
+        await database.transaction(tx => {
           insert(tx, input.name);
           const second = `${input.name}-second`;
           if (input.which === "put") own.contextLedger!.join(tx, w => {
@@ -138,12 +140,12 @@ function probe(short: string, grants: readonly string[], subjects: readonly stri
         });
       } else if (input.step === "stray") {
         // A plugin that names a project of its own in the entry it adds.
-        await database.transaction(async () => {}, tx => { attentionEntries(tx, manifest.attention).create({ subject_type: "goal_decision", subject_id: input.name, reason: "goal_decision", project_id: "another-project" } as never); });
+        await database.transaction(tx => { attentionEntries(tx, manifest.attention).create({ subject_type: "goal_decision", subject_id: input.name, reason: "goal_decision", project_id: "another-project" } as never); });
       } else if (input.step === "undeclared-reason") {
         // A declared type with a reason the Manifest does not give for it.
-        await database.transaction(async () => {}, tx => { insert(tx, input.name); attentionEntries(tx, manifest.attention).create({ subject_type: "goal_decision", subject_id: input.name, reason: "source_fault" }); });
+        await database.transaction(tx => { insert(tx, input.name); attentionEntries(tx, manifest.attention).create({ subject_type: "goal_decision", subject_id: input.name, reason: "source_fault" }); });
       } else if (input.step === "owned") {
-        await database.transaction(async () => {}, tx => {
+        await database.transaction(tx => {
           insert(tx, input.name);
           const w = attentionEntries(tx, manifest.attention);
           const type = (input.subject ?? "goal_decision") as "goal_decision" | "source_fault";
@@ -165,7 +167,7 @@ function probe(short: string, grants: readonly string[], subjects: readonly stri
         } catch (error) { gate.inner = error; throw error; }
       } else if (input.step === "keep") {
         // A writer kept past the transaction it joined.
-        await database.transaction(async () => {}, tx => { own.contextLedger!.join(tx, w => { gate.kept = () => w.put({ key: `edge-${input.name}`, type: "probe.refers", source: ref(input.name), target: ref(`${input.name}-target`), cause: "测试" }); }); });
+        await database.transaction(tx => { own.contextLedger!.join(tx, w => { gate.kept = () => w.put({ key: `edge-${input.name}`, type: "probe.refers", source: ref(input.name), target: ref(`${input.name}-target`), cause: "测试" }); }); });
         gate.kept!();
       }
       return true;
@@ -212,7 +214,7 @@ async function platform(t: TestContext, options: { readonly permissionService?: 
       partitionScope: partitionPluginScope(home, DEMO_PROJECT_ID, item.id, item.id) });
     platforms.push(running);
     supervisors.push(running.supervisor);
-    const started = await running.start([archived(registerHostCode(item.definition))]);
+    const started = await running.start([archived(preinstalled(item.definition))]);
     assert.deepEqual([...started.running], [item.id], JSON.stringify(started));
     ownDbs.set(item.short, openHomeSqliteFile(partitionPluginScope(home, DEMO_PROJECT_ID, item.id, item.id).libraryPath()));
   }
@@ -263,8 +265,8 @@ function caller(permissions: readonly string[], extra: Partial<ActionCallContext
   let refusal: ActionError | undefined;
   const context: ActionCallContext = { actor_id: OWNER, project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...permissions], signal: abort.signal,
     assert_authority_current: () => { if (refusal) throw refusal; }, ...extra };
-  return { context, cancel: () => abort.abort(), revoke: () => { refusal = new ActionError("actions.forbidden", "the caller was revoked"); },
-    replace: () => { refusal = new ActionError("actions.provider_changed", "the caller's provider changed"); } };
+  return { context, cancel: () => abort.abort(), revoke: () => { refusal = new ActionError("actions.forbidden", "The caller was revoked", { text_key: "common.error.forbidden" }); },
+    replace: () => { refusal = new ActionError("actions.provider_changed", "The caller's provider changed", { text_key: "common.error.conflict" }); } };
 }
 
 const permissionsOf = (item: { write: string }) => [item.write, A_WRITE, L_WRITE, A_READ, L_READ];
@@ -403,7 +405,7 @@ test("S-68 ATTN-OWNER-08 Feed's Inbox read chain and Goals' reconcile stay with 
     briefs: async () => unavailable(),
     readSubject: async subject => { relatedReads++; return subjectContext({ subject, revision: "goal-test-revision", title: goal.title,
       content: goal.outcome, truncated: false, attached_to: [{ kind: "goal", id: goal.goal_id }] }); },
-    readFeed: async () => unavailable(), receiveFeed: async () => unavailable(), admit: async () => unavailable(),
+    readFeed: async () => unavailable(), receiveFeed: async () => unavailable(), receiveAvailability: unavailable, admit: async () => unavailable(),
   });
   const subjectAction = handlers.find(handler => handler.capability_id === "inbox.subject.read")!;
   const subjectDefinition = inboxManifest.actions!.find(definition => definition.capability_id === subjectAction.capability_id)!;
@@ -597,7 +599,7 @@ test("S-68 an entry is added or deleted only for a kind of subject the Manifest 
   }
   main.reset();
   await assert.rejects(client.invoke(caller(permissionsOf(main)).context, main.act, { name: "undeclared-reason", step: "undeclared-reason" }),
-    { code: "actions.forbidden", message: /没有为这种对象声明这个原因/ });
+    { code: "actions.forbidden", message: /Undeclared reason for this attention subject/ });
   assert.equal(nothing(main.short, "undeclared-reason"), true, "C8: a reason the owner did not declare for the type is refused, and the plugin's own row goes with it");
   main.reset();
   assert.equal(await client.invoke(caller(permissionsOf(main)).context, main.act, { name: "declared", step: "both" }), true);
@@ -620,7 +622,7 @@ test("S-68 the edge of the ledger is written for the caller in this project; a r
   assert.equal(ledger.get("edge-audited")?.state, "active");
   assert.equal(ledger.list({ type: "probe.refers" }).some(item => item.key === "edge-audited"), true);
   assert.equal(ledger.history("edge-audited").length, 1);
-  await assert.rejects(main.services().database!.transaction(async () => {}, tx => ledger.join(tx, w => w.put({ key: "edge-outside", type: "probe.refers",
+  await assert.rejects(main.services().database!.transaction(tx => ledger.join(tx, w => w.put({ key: "edge-outside", type: "probe.refers",
     source: ref("outside"), target: ref("outside-target"), cause: "测试" }))), { code: "actions.forbidden" }, "outside every action nothing is writable");
   main.reset();
   await assert.rejects(client.invoke(caller(permissionsOf(main)).context, main.act, { name: "foreign", step: "foreign" }), { code: "context_ledger.scope_mismatch" });
@@ -652,16 +654,16 @@ test("S-68 a Manifest declares attention subjects only with attention:write, in 
   const parse = (permissions: string[], attention: unknown) => parsePluginManifest({ ...base, permissions: permissions.map(permission), attention });
   const own = declaredSubject("goal_decision");
   assert.deepEqual(parse([A_WRITE], { subjects: [own] }).attention?.subjects[0], own);
-  assert.throws(() => parse([], { subjects: [own] }), /attention:write/);
+  assert.throws(() => parse([], { subjects: [own] }), declarationRefusal(/attention:write/));
   // Batch 44 C8: the platform keeps no list of types; a bare name, a type with no reason, or a reason that asks something else is refused.
-  assert.throws(() => parse([A_WRITE], { subjects: ["goal_decision"] }), /type、object_kind/);
-  assert.throws(() => parse([A_WRITE], { subjects: [{ ...own, reasons: [] }] }), /至少要声明一个 reason/);
-  assert.throws(() => parse([A_WRITE], { subjects: [{ ...own, reasons: [{ id: "goal_decision", attention: "urgent" }] }] }), /attention 只能是/);
-  assert.throws(() => parse([A_WRITE], { subjects: [{ ...own, reasons: [{ id: "goal_decision" }, { id: "goal_decision" }] }] }), /reason 重复/);
-  assert.throws(() => parse([A_WRITE], { subjects: [own, own] }), /重复/);
-  assert.throws(() => parse([A_WRITE], { subjects: [own, { ...own, type: "another" }] }), /同一个 object_kind/);
-  assert.throws(() => parse([A_WRITE], { subjects: [] }), /至少/);
-  assert.throws(() => parse([A_WRITE], { subjects: [own], other: 1 }), /不认/);
+  assert.throws(() => parse([A_WRITE], { subjects: ["goal_decision"] }), declarationRefusal(/type、object_kind/));
+  assert.throws(() => parse([A_WRITE], { subjects: [{ ...own, reasons: [] }] }), declarationRefusal(/至少要声明一个 reason/));
+  assert.throws(() => parse([A_WRITE], { subjects: [{ ...own, reasons: [{ id: "goal_decision", attention: "urgent" }] }] }), declarationRefusal(/attention 只能是/));
+  assert.throws(() => parse([A_WRITE], { subjects: [{ ...own, reasons: [{ id: "goal_decision" }, { id: "goal_decision" }] }] }), declarationRefusal(/reason 重复/));
+  assert.throws(() => parse([A_WRITE], { subjects: [own, own] }), declarationRefusal(/重复/));
+  assert.throws(() => parse([A_WRITE], { subjects: [own, { ...own, type: "another" }] }), declarationRefusal(/同一个 object_kind/));
+  assert.throws(() => parse([A_WRITE], { subjects: [] }), declarationRefusal(/至少/));
+  assert.throws(() => parse([A_WRITE], { subjects: [own], other: 1 }), declarationRefusal(/不认/));
 });
 
 // RAC-280

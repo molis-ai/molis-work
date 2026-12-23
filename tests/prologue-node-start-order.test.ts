@@ -1,7 +1,15 @@
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { codingPrompts } from "./fixtures/shipped-prompts.js";
 import { randomUUID } from "node:crypto";
-import { attachStartedRound, createConversationBoards, createRoundState, createSessionMessages, endedOnPromise, watchRoundFacts, watchRoundLifecycle } from "@molis-ai/molis-work-service-agent-host/testing";
+import {
+  attachStartedRound,
+  createConversationBoards,
+  createRoundState,
+  createSessionMessages,
+  watchReplyIds,
+  watchRoundLifecycle,
+} from "@molis-ai/molis-work-service-agent-host/testing";
+import { languageServersFrom } from "@molis-ai/molis-work-service-code-intelligence/testing";
 import assert from "node:assert/strict";
 import { mkdtemp, mkdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -9,11 +17,12 @@ import { join } from "node:path";
 import { createRequire } from "node:module";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, languageServersFrom } from "@molis-ai/molis-work-service-agent-host";
+import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-host";
 import { testPermissionService } from "./fixtures/test-permissions.js";
+import { childPromptDelivery, childRoleRestorer, childSetup } from "../horizontal/agent-host/dist/adapters/prologue-round-children.js";
 
 /** How the Host finds a program (`agent-host-composition.ts`): absolute `PATH` entries only. */
 const findProgram = (name: string): string | null => resolveLocalExecutable(name, process.env.PATH ?? "");
@@ -21,6 +30,33 @@ const findProgram = (name: string): string | null => resolveLocalExecutable(name
 const requireSdk = createRequire(new URL("../horizontal/agent-host/package.json", import.meta.url));
 const { createRuntime } = await import(requireSdk.resolve("@prologue/sdk"));
 const { createNodeHost } = await import(requireSdk.resolve("@prologue/sdk/node"));
+
+test("child setup publishes each role once and restores its instructions after the resource is revoked", async t => {
+  const storageRoot = await mkdtemp(join(tmpdir(), "molis-child-publication-"));
+  const runtime = await createRuntime({ app: { appId: "io.molis.child", appVersion: "1.0.0" }, host: createNodeHost({ storageRoot }), preset: "local-agent" });
+  t.after(async () => { await runtime.shutdown(); await rm(storageRoot, { recursive: true, force: true }); });
+  const role = { role_id: "reader", name: "Reader", execution: "read-only" as const, host_tools: ["read-file"], prompts: [] };
+  const resolve = t.mock.fn(runtime.characters.resolve);
+  const deps = { runtime: { characters: { ...runtime.characters, resolve }, resources: runtime.resources }, options: {} };
+  const setup = () => childSetup(deps as never, { root_path: storageRoot, character: { tools: ["read-file"] }, provenance: { frozen: { execution: "read-only" } }, subagents: [role, role] } as never, []);
+  const { childRoles } = await setup();
+  assert.equal(childRoles.size, 1);
+  assert.equal(resolve.mock.callCount(), 1, "duplicates share the same lookup and publication");
+  const original = runtime.characters.list().find((entry: { ref: { id: string } }) => entry.ref.id.startsWith("molis-child-"));
+  assert.ok(runtime.resources.inspect(original.input.instructionsRef));
+  await setup();
+  assert.deepEqual(runtime.characters.resolve(original.ref), original);
+  await runtime.resources.revoke(original.input.instructionsRef);
+  const delivery = childPromptDelivery(role), restore = childRoleRestorer(runtime);
+  await Promise.all([1, 2].map(() => restore(original.ref, role, {} as never, false, delivery)));
+  const restored = runtime.characters.resolve(original.ref);
+  assert.ok(runtime.resources.inspect(restored.input.instructionsRef));
+  assert.deepEqual(restored.input.tools, ["read"]);
+  assert.deepEqual(restored.input.memoryPolicy, { recall: false, write: false });
+  await runtime.resources.revoke(restored.input.instructionsRef);
+  await setup();
+  assert.ok(runtime.resources.inspect(runtime.characters.resolve(original.ref).input.instructionsRef));
+});
 
 test("W4-06-01: refusing overlapping child directories leaves no durable plan or credential exchange", { timeout: 15_000 }, async () => {
   const root = await mkdtemp(join(tmpdir(), "molis-child-plan-refusal-")), parent = join(root, "parent"), storageRoot = join(root, "runtime");
@@ -38,12 +74,12 @@ test("W4-06-01: refusing overlapping child directories leaves no durable plan or
     assert.ok(writer);
     manifest.subagents!.roles = [{ role_id: writer.prompt_id, name: "独立写入", execution: "text-edit", host_tools: ["read-file", "write"] }];
     const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" }, directory = { canonical_path: parent, realpath_verified: true };
-    const session = await adapter.createSession({ ...owner, directory, title: "Refused plan" });
+    const session = await adapter.createSession({ ...owner, title: "Refused plan" });
     const plan = { source: { version_uuid: randomUUID() }, title: "Confirmed plan", steps: [{ id: "step-1", title: "Inspect", acceptance: "Report the evidence" }] };
     await assert.rejects(host.start("prologue", { ...owner, session, directory, role_id: "coordinator", task: "Follow the confirmed plan.",
       execution_plan: plan, text_materials: [{ material_id: "plan", title: plan.title, source_version_uuid: plan.source.version_uuid, text: JSON.stringify(plan) }],
       subagent_workspaces: [{ worktree_id: "outer", directory: { canonical_path: root, realpath_verified: true } }] },
-    { manifest, prompts: codingPrompts, authorizedDirectories: [parent], worktrees: async () => [{ worktree_id: "outer", canonical_path: root }] }), /子任务目录必须与主目录及其他子目录互不包含/u);
+    { manifest, prompts: codingPrompts, authorizedDirectories: [parent], worktrees: async () => [{ worktree_id: "outer", canonical_path: root }] }), { code: "agent.directory_unauthorized", text_key: "workbench.agent-host.error.folders-overlap" });
     assert.equal(credentialExchanges, 0, "the refused launch never reaches model credential exchange");
     assert.deepEqual((await adapter.readSession(session)).runs, [], "no run is recorded for the refused launch");
     await adapter.close();
@@ -66,22 +102,26 @@ test("RT-1/2 C-09 the Node adapter releases each round once, including a termina
     const run = { ref: runRef, subscribe(listener: (event: { type: string }) => void) { listeners.add(listener); return () => listeners.delete(listener); } };
     const emit = () => { for (const listener of listeners) listener({ type }); };
     let begun = false, cellReleases = 0;
-    const releases: unknown[] = [], letter = { ref: { id: "question" }, state: "delivered", kind: "request", awaitReply: true };
+    const releases: unknown[] = [], letter = { ref: { id: "question" }, to: session.ref, state: "delivered", kind: "request", awaitReply: true };
     let letterEvent = "delivered", note = "";
     const runtime = { readClock: async () => ({ wallTimeMs: 1 }), hooks: { register() {} }, delivery: {
       subscribe() { return () => {}; }, list: (query: { to?: unknown }) => query.to ? [letter] : [],
-      respond: () => letter, complete() { letterEvent = "completed"; }, cancel(_ref: unknown, detail: { event: string; note: string }) { letterEvent = detail.event; note = detail.note; },
+      acknowledge({ envelope, recipient, action }: { envelope: unknown; recipient: unknown; action: string }) {
+        assert.deepEqual([envelope, recipient], [letter.ref, session.ref]);
+        assert.equal(action, letterEvent === "delivered" ? "accept" : "complete");
+        letterEvent = action === "accept" ? "accepted" : "completed";
+        return letter;
+      }, withdraw(_ref: unknown, detail: { event: string; note: string }) { letterEvent = detail.event; note = detail.note; },
       flush: async () => {},
     } };
     const messages = createSessionMessages(runtime as never, {} as never);
     const expired: unknown[][] = [];
-    const deps = { state, options: {}, messages, index: { update: async () => {} }, roundResources: { expire: async (refs: readonly unknown[]) => { expired.push([...refs]); }, close() {} }, surfaces: () => ({ releaseRun: () => releases.push("surface-run") }),
+    const deps = { state, options: { reviewQueue: { releaseRun: (id: string) => releases.push(["reviews", id]) } }, messages, index: { update: async () => {} }, roundResources: { expire: async (refs: readonly unknown[]) => { expired.push([...refs]); }, close() {} },
       stepBoards: { follow() {}, unfollow: () => releases.push("board") }, workGraphs: { ended: (_run: unknown, event: string) => releases.push(["graph", event]) },
       conversationBoards: { project: { begin: async () => { if (registration === "begin-fails") throw new Error("board unavailable"); begun = true; },
       ended: async () => { cellReleases++; } } } };
-    const guard = { reader: "person" as const, writing: true, business: true, task: "", materials: [], runs: new Map([["round", { held: new Set<"announce">(["announce"]), announcedAt: 0 }]]) };
-    state.stopGuards.set("holder", guard);
-    watchRoundFacts(state, run, true);
+    state.heldSteps.add("round");
+    watchReplyIds(state, run);
     // A caller withdrawn by the time its round ends: the round's own releases still happen, its letters are left as they were.
     const input = { session_id: "holder", ...(registration === "withdrawn" ? { assertBeforeDispatch() { throw new Error("授权已撤回"); } } : {}) };
     // Stopping and aborting are linked as in the adapter: once the round is aborted (a cancel or a trip), it is stopping.
@@ -106,15 +146,14 @@ test("RT-1/2 C-09 the Node adapter releases each round once, including a termina
     lifecycle.markReady(); emit(); lifecycle.dispose("cancelled");
     assert.equal(lifecycle.isSettled(), true);
     await new Promise<void>(resolve => setImmediate(resolve));
-    assert.equal(listeners.size, 0, "CORE-11: lifecycle and round-facts subscriptions detach after terminal event");
-    assert.deepEqual(releases, ["lsp", "board", ...(registration === "withdrawn" ? [] : [["graph", type]]), ["surface", end], "surface-run"], `${type} ${registration}`);
+    assert.equal(listeners.size, 0, "CORE-11: lifecycle and reply-id subscriptions detach after terminal event");
+    assert.deepEqual(releases, ["lsp", ["reviews", runRef.id], "board", ...(registration === "withdrawn" ? [] : [["graph", type]]), ["surface", end]], `${type} ${registration}`);
     // Only the round's own large output gets the retention window; the stored receipt is never set to expire, so the
     // conversation reads it back after the window as before.
     assert.deepEqual(expired, [[output]], type);
     assert.equal(actionController.signal.aborted, true);
     assert.deepEqual([state.liveSessions.size, state.activeRuns.size, state.runRefs.size, state.actionControllers.size], [0, 0, 0, 0]);
-    if (type === "completed") assert.equal(endedOnPromise(state, "round", "holder"), true, "the completed view consumes its final guard facts");
-    assert.deepEqual([state.roundFacts.size, guard.runs.size], [0, 0]);
+    assert.deepEqual([state.replyIds.size, state.heldSteps.size], [0, 0]);
     assert.equal(letterEvent, projectDirectory && registration !== "withdrawn" ? letterEnd : "delivered", `${type} ${registration}`);
     // The round held its conversation's project cell. One that finished lets go of it once, so whoever queued behind can start;
     // one that was stopped leaves the cell as it was, so what it had in hand waits for the person's next step (S-18, C-09).
@@ -141,7 +180,7 @@ test("CORE-01 CORE-16: setup failure before startAgentRun cleans up code-intelli
   try {
     const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() }); host.register(adapter);
     const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" }, directory = { canonical_path: parent, realpath_verified: true };
-    const session = await adapter.createSession({ ...owner, directory, title: "Failed setup" });
+    const session = await adapter.createSession({ ...owner, title: "Failed setup" });
     await assert.rejects(
       host.start("prologue", { ...owner, session, directory, role_id: "builder", task: "Check setup cleanup." },
         { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [parent] }),

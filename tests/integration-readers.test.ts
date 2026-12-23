@@ -1,19 +1,24 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_PACKAGE_FILES, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { homeIntegrationRegistry, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
+import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { ArtifactsModule, createArtifactsSchema, type ArtifactsSqliteDatabase } from "@molis-ai/molis-work-module-artifacts";
 import { importLocalArtifactDocument } from "../apps/local-host/dist/artifact-document-import.js";
 import { readOnboardingMail } from "../apps/local-host/dist/context-onboarding-sources.js";
-import { readMaterialSource } from "../apps/local-host/dist/material-source-providers.js";
-import { fetchMaterialPublicBytes } from "../apps/local-host/dist/material-source-reader.js";
+import { homeSiteReaders } from "../apps/local-host/dist/material-site-readers.js";
+import { readMaterialSource } from "@molis-ai/molis-work-service-materials";
+import { fetchMaterialPublicBytes } from "@molis-ai/molis-work-service-materials/testing";
 import { payloadOf } from "./fixtures/code-package.js";
 import { integrationPackage } from "./fixtures/home-upgrade-source.js";
 import { oauthNetwork } from "./fixtures/oauth-network.js";
 import { openTestHome } from "./fixtures/test-home.js";
+import { withBody } from "./fixtures/artifacts.js";
 
 function documentPorts(t: TestContext) {
   const db = openTestSqlite(":memory:");
@@ -89,22 +94,24 @@ test("installed readers use the selected account and public fetch, and cannot ov
     const add = () => withConnectorConnections(home, store => store.createToken({ serviceId, displayName: "Me", token: "private-reader" }));
     const row = add();
     const saved = await importLocalArtifactDocument(input, ports);
-    const version = artifacts.query.getArtifactVersion(projectId, saved)!;
+    // The body is the 成果库's asset in the Home (batch 111-3b), read with the row.
+    const version = withBody(home, artifacts.query.getArtifactVersion(projectId, saved))!;
     assert.partialDeepStrictEqual(version.payload, { content: "/book", connection_id: row.connection_id });
     assert.ok(!JSON.stringify(version).includes("private-reader"));
     const mail = await readOnboardingMail(home, { kind: "mail", selected: true, days: 7 });
     assert.equal(mail.files[0]?.bytes?.toString(), "/letters/7");
     assert.deepEqual(sent, ["https://api.example-feed.com/book", "https://api.example-feed.com/letters/7"]);
     const second = add();
-    await assert.rejects(readOnboardingMail(home, { kind: "mail", selected: true }), /请选择/);
+    await assert.rejects(readOnboardingMail(home, { kind: "mail", selected: true }),
+      { code: "actions.input_invalid", text_key: "workbench.context-onboarding.error.mail-choice" });
     await assert.rejects(importLocalArtifactDocument({ ...input, connection_id: second.connection_id }, {
       ...ports, beforeSave: () => { withConnectorConnections(home, store => store.disconnect(second.connection_id)); },
     }), { code: "artifacts.document.connection_revoked" });
-    assert.deepEqual(artifacts.query.latestArtifactVersion(projectId, saved.artifact_id), version);
+    assert.deepEqual(withBody(home, artifacts.query.latestArtifactVersion(projectId, saved.artifact_id)), version);
   });
   const url = "https://one.essay.example/index", more = "https://one.essay.example/more";
   const read = (source: string, link: string) => readMaterialSource(source, {
-    home, allowed_hosts: ["one.essay.example"], pastedLink: source,
+    siteReader: homeSiteReaders(home), allowed_hosts: ["one.essay.example"], pastedLink: source,
     async fetch(target, request) {
       if (target !== source) {
         assert.equal(request?.pastedLink, undefined);
@@ -158,7 +165,7 @@ test("shipped document workers receive signed responses and a revoked grant stop
     });
     for (const [input, content] of [[google, "Plain text"], [{ source: "feishu", url: "https://team.feishu.cn/docx/" + id }, "Document body"]] as const) {
       const saved = await importLocalArtifactDocument(input, ports);
-      const version = artifacts.query.getArtifactVersion(projectId, saved)!;
+      const version = withBody(home, artifacts.query.getArtifactVersion(projectId, saved))!;
       assert.partialDeepStrictEqual(version.payload, { content, source_id: id, format: "text" });
       assert.ok(!JSON.stringify(version).includes("private-reader"));
     }
@@ -176,7 +183,7 @@ test("shipped site workers follow public subtitles and note images through the s
   const { home } = await openTestHome(t);
   const video = "https://www.bilibili.com/video/BVexample", note = "https://www.xiaohongshu.com/explore/abc";
   const subtitles = "https://cdn.example/subtitles";
-  const read = (url: string, image: string) => readMaterialSource(url, { home, allowed_hosts: [new URL(url).hostname, "api.bilibili.com", "cdn.example"],
+  const read = (url: string, image: string) => readMaterialSource(url, { siteReader: homeSiteReaders(home), allowed_hosts: [new URL(url).hostname, "api.bilibili.com", "cdn.example"],
     async fetch(target, request) {
       const page = (text: string, type = "text/html") => ({ data: Buffer.from(text), type, status: 200, final_url: target });
       if (target === video) return page('<script>__INITIAL_STATE__={"videoData":{"bvid":"BVexample","cid":123}}</script>');
@@ -198,4 +205,41 @@ test("shipped site workers follow public subtitles and note images through the s
   assert.match((await read(note, "https://cdn.example/image.png")).text, /Image text/u);
   await assert.rejects(read(note, "https://127.0.0.1/image.png"), { code: "material.source.private_address" });
   await assert.rejects(read(note, "https://other.example/image.png"), { code: "material.source.domain_not_allowed" });
+  // PR-61: site readers localize labels in the caller's locale and never leak raw error.message without a platform text_key.
+  const readEn = (url: string, image: string, extractFailure?: ActionError) => {
+    const fileNames: string[] = [];
+    return runWithLocale("en", () => readMaterialSource(url, {
+      siteReader: homeSiteReaders(home), allowed_hosts: [new URL(url).hostname, "api.bilibili.com", "cdn.example"],
+      async fetch(target, request) {
+        const page = (text: string, type = "text/html") => ({ data: Buffer.from(text), type, status: 200, final_url: target });
+        if (target === video) return page('<script>__INITIAL_STATE__={"videoData":{"bvid":"BVexample","cid":123}}</script>');
+        if (target.startsWith("https://api.bilibili.com/")) return page(JSON.stringify({ data: { subtitle: { subtitles: [{ subtitle_url: subtitles }] } } }), "application/json");
+        if (target === subtitles) return page(JSON.stringify({ body: Array.from({ length: 40 }, (_, i) => ({ from: i, to: i + 1, content: "Transcript " + i })) }), "application/json");
+        if (target === note) {
+          const entry = { noteId: "abc", desc: "A note", tags: ["news"], imageList: [{ urlDefault: image }] };
+          return page("<script>window.__INITIAL_STATE__=" + JSON.stringify({ noteDetailMap: { abc: { note: entry } } }) + ";</script>");
+        }
+        if (target === "https://cdn.example/image.png") return page("image", "image/png");
+        return fetchMaterialPublicBytes(target, request);
+      },
+      async extractMaterial(upload) {
+        fileNames.push(upload.file_name);
+        if (extractFailure) throw extractFailure;
+        return { file_name: upload.file_name, text: "Image text", extractor: "image", pages: [{ number: 1, text: "Image text", method: "test", confidence: null }],
+          coverage: { status: "sufficient", processed_pages: 1, total_pages: 1, issues: [] } };
+      },
+    })).then(content => ({ content, fileNames }));
+  };
+  const enVideo = await readEn(video, "");
+  assert.match(enVideo.content.text, /\[0–1 s\] Transcript 0/u);
+  const enNote = await readEn(note, "https://cdn.example/image.png");
+  assert.deepEqual(enNote.fileNames, ["source-material.png"]);
+  assert.match(enNote.content.text, /Topics: #news/u);
+  assert.match(enNote.content.text, /\[Image 1\]\nImage text/u);
+  const leaked = await readEn(note, "https://cdn.example/image.png", new ActionError("material.extract_failed", "RAW_ENGLISH_DEV_MESSAGE_LEAKED", { text_key: "" }));
+  assert.ok(!leaked.content.coverage.issues.join("\n").includes("RAW_ENGLISH_DEV_MESSAGE_LEAKED"));
+  assert.ok(leaked.content.coverage.issues.some(issue => issue.includes("Couldn’t read this image")));
+  const keyed = await readEn(note, "https://cdn.example/image.png", new ActionError("material.extract_failed", "RAW_DEV_ONLY", { text_key: "workbench.material.error.page-large" }));
+  assert.ok(!keyed.content.coverage.issues.join("\n").includes("RAW_DEV_ONLY"));
+  assert.ok(keyed.content.coverage.issues.some(issue => issue.includes("too large to read")));
 });

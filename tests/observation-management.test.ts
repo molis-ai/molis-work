@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { observationActions } from "@molis-ai/molis-work-contracts/services/observation";
+import { observationActions, type ObservationCleanupPreview, type ObservationCleanupResult } from "@molis-ai/molis-work-contracts/services/observation";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { TODO_PLUGIN_ID, todoActions } from "@molis-ai/molis-work-plugin-todo";
 import {
@@ -23,7 +23,7 @@ import {
   type ObservationEnvironment,
 } from "@molis-ai/molis-work-service-observation";
 import { openTestHome } from "./fixtures/test-home.js";
-import { observationBlock } from "./fixtures/observation-block.js";
+import { observationBlock, withHoldTables } from "./fixtures/observation-block.js";
 import { permitsInOneSpace } from "./fixtures/plugin-permits.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
 
@@ -167,7 +167,7 @@ test("ONB-22/30 OCL-12: adopting retention commits cleanup and receipt together,
   const f = createFixture(t);
   const user = () => bindActionClient(f.service, person);
   const read = async () => (await user().invoke(retentionActions.read, { keys: [RETENTION_KEY] })).values[0]!;
-  await assert.rejects(f.service.invoke(person(), observationActions.settingsSet, { paused: true, space_reminder_bytes: 1000 }), /observation.preferences.write/);
+  await assert.rejects(f.service.invoke(person(), observationActions.settingsSet, { paused: true, space_reminder_bytes: 1000 }), { code: "observation.setting_invalid", text_key: "workbench.observation.error.save-preferences" });
   assert.equal((await f.service.invoke(person(), observationActions.settingsGet, {})).recording.state, "recording");
   await f.changePreference("observation.space_reminder", 1000);
   const initial = await read();
@@ -619,7 +619,9 @@ test("OCL-12 PWA-111 PWA-112: retention shortfalls are reported without silent e
   const preview = await f.service.invoke(person({ project_id: null }), observationActions.cleanupPreview, { time_range: "custom", before: cutoff });
   assert.ok(preview.matching_records >= 1);
   assert.equal(preview.unreferenced_snapshots, 1, "only the unreferenced unique_old blob will be freed; shared blob stays");
-  assert.deepEqual([preview.preserved.business_objects, preview.preserved.pages_versions, preview.preserved.saved_briefs], [true, true, true]);
+  assert.equal(preview.preserved.business_objects, true);
+  assert.equal("pages_versions" in preview.preserved, false);
+  assert.equal("saved_briefs" in preview.preserved, false);
   assert.equal(preview.impacts.some(item => item.impact === "timeline_expired_gap" && item.affected), true);
 
   // Apply manual cleanup.
@@ -886,9 +888,9 @@ test("Japanese UI date filters preview and delete the same local civil day acros
   f.layer.flush();
   const caller = person({ locale: "ja", project_id: null });
   const range = { time_range: "custom" as const, since: "2026-11-01", until: "2026-11-01" };
-  const preview = await f.service.invoke(caller, observationActions.cleanupPreview, range);
+  const preview = await f.service.invoke(caller, observationActions.cleanupPreview, range) as ObservationCleanupPreview;
   assert.equal(preview.matching_records, 2);
-  const applied = await f.service.invoke(caller, observationActions.cleanupApply, range);
+  const applied = await f.service.invoke(caller, observationActions.cleanupApply, range) as ObservationCleanupResult;
   assert.equal(applied.deleted_records, preview.matching_records);
   assert.deepEqual(readRecords(f.db()).map(row => row.fact).filter(fact => fact.startsWith("notes.")).sort(), ["notes.next", "notes.prior"]);
 });
@@ -976,7 +978,7 @@ for (const reason of ["manual_cleanup", "disk_cap"] as const) {
     const id = (n: number) => seed.record_id + "-" + n;
     const seqOf = (n: number) => db.prepare("SELECT seq FROM records WHERE record_id = ?").get(id(n))!.seq!;
     db.prepare("INSERT INTO record_evidence SELECT ?, digest FROM record_evidence WHERE seq = ?").run(seqOf(count - 1), seed.seq!);
-    db.exec("INSERT INTO evaluation_holds (hold_id, owner, sample_id, project_id, created_at, updated_at) VALUES ('h','evaluation','sample','p1','now','now')");
+    withHoldTables(db).exec("INSERT INTO evaluation_holds (hold_id, owner, sample_id, project_id, created_at, updated_at) VALUES ('h','evaluation','sample','p1','now','now')");
     db.prepare("INSERT INTO evaluation_hold_records (hold_id, record_id, seq) VALUES ('h', ?, ?)").run(id(1), seqOf(1));
     // The last row is a different kind. Keep it in the manual filter and just inside the disk budget.
     db.prepare("UPDATE records SET fact = 'present.latest' WHERE seq = ?").run(seqOf(count));

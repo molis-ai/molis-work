@@ -75,7 +75,7 @@ function localGenerations(t: TestContext) {
   const service = new ImagesService({
     projectId: "p", installationGeneration: "images-test-generation", database,
     connections: {} as never, imageGeneration: {} as never, background: {} as never,
-    files: { rootPath: () => "", stat: () => null, read: () => null, list: () => [], async write() { throw new Error("image file cleanup failed"); } },
+    files: { rootPath: () => "", stat: () => null, read: () => null, open: () => null, list: () => [], async write() { throw new Error("image file cleanup failed"); } },
     ui: { invalidate(target) { if (target) notices.push(target); } },
   });
   const insert = database.raw.prepare(`INSERT INTO jobs
@@ -142,7 +142,8 @@ test("Saved images and prompts never schedule a generation, and only a committed
   const database = memoryPluginDatabase(IMAGES_DATABASE.schema), files = new Map<string, Uint8Array>();
   t.after(() => database.close());
   const bytes = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==", "base64");
-  const uuid = randomUUID(), recipe = randomUUID(), notices: InvalidateTarget[] = [];
+  const uuid = randomUUID(), recipe = randomUUID(), restored = randomUUID(), published = randomUUID(), notices: InvalidateTarget[] = [];
+  const refusedVersion = randomUUID();
   const reading = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   const pinned: PluginFixVersionInput[] = [];
   let pause = false, fileWrites = 0;
@@ -155,15 +156,25 @@ test("Saved images and prompts never schedule a generation, and only a committed
         removeTree(name) { files.delete(name); },
       }) },
     fixedVersions: {
-      async fix(input: PluginFixVersionInput) { pinned.push(input); return { ref: { asset_uuid: randomUUID() }, created: true }; },
+      async fix(input: PluginFixVersionInput) { pinned.push(input); const version_uuid = randomUUID(); return { ref: { asset_uuid: version_uuid }, version: { version_uuid, ordinal: 1 }, created: true }; },
+      get: (id: string) => id === uuid ? { version_uuid: uuid } : null,
       open(id: string) {
-        assert.equal(id, uuid);
+        assert.ok(id === uuid || id === published);
         return { info: { media_type: "image/png" }, bytes: async () => {
           if (pause) { reading.resolve(); await release.promise; }
           return bytes;
         } };
       },
       async readJson(id: string) { assert.equal(id, recipe); return { prompt: "雪山", size: "", aspect_ratio: "3:2", connection_id: "private-account" }; },
+    },
+    // A picture restored from a work-assets bundle: the 成果库 keeps its bytes, and Images reads them there.
+    artifacts: {
+      async content(reference: { version_uuid: string }) {
+        if (reference.version_uuid === refusedVersion) throw new ActionError("actions.forbidden", "Image access was withdrawn", { text_key: "" });
+        if (reference.version_uuid === published) return null;
+        assert.equal(reference.version_uuid, restored);
+        return new Uint8Array(bytes);
+      },
     },
   } } as unknown as PluginStartContext;
   const plugin = createImagesPlugin(), instance = await plugin.start(context);
@@ -176,10 +187,10 @@ test("Saved images and prompts never schedule a generation, and only a committed
     principal: { kind: "human", entry: "workbench" }, permissions: ["images:read", "images:write", "images:files:write", "artifact:write"] };
   const harness = createIsolatedPluginHarness({ defaultCaller: caller, plugins: [{ id, actions: service.discover(caller),
     invoke: (ref, input, who) => service.invoke(who, ref, input) }] });
-  const copy = (version_uuid: string, who = caller, inline = false) => {
+  const copy = (version_uuid: string, who = caller, inline = false, request_id = version_uuid === uuid ? "copy-picture" : "copy-recipe") => {
     const kind = imagesManifest.push!.kinds.find(k => k.kind === (version_uuid === uuid ? "generated_image" : "image_job"))!;
     return harness.actions.invoke(who, { capability_id: kind.continue_action }, {
-      request_id: "copy", artifact: { version_uuid, artifact_type_id: version_uuid === uuid ? "images.picture" : "images.recipe", availability: "available",
+      request_id, artifact: { version_uuid, artifact_type_id: version_uuid === uuid ? "images.picture" : "images.recipe", availability: "available",
         ...(inline ? { content_kind: "inline", payload: { prompt: "forged", size: "", aspect_ratio: "" } } : { content_kind: "reference", content_ref: version_uuid }) },
     }) as Promise<ArtifactContinueResult>;
   };
@@ -187,7 +198,7 @@ test("Saved images and prompts never schedule a generation, and only a committed
   await assert.rejects(copy(uuid, { ...caller, permissions: ["images:read", "images:write"] }), { code: "actions.forbidden" });
   let revoked = false;
   pause = true;
-  const late = copy(uuid, { ...caller, assert_authority_current() { if (revoked) throw new ActionError("actions.forbidden", "revoked"); } });
+  const late = copy(uuid, { ...caller, assert_authority_current() { if (revoked) throw new ActionError("actions.forbidden", "revoked", { text_key: "" }); } });
   await reading.promise;
   revoked = true;
   release.resolve();
@@ -212,19 +223,33 @@ test("Saved images and prompts never schedule a generation, and only a committed
   await call.invoke(imagesActions.editCopy, { id: draft.id, prompt: "雪山日出" });
   assert.equal((await copy(recipe)).open.id, draft.id);
   assert.equal((await call.invoke(imagesActions.get, { id: draft.id })).job.prompt, "雪山日出");
+  // Reusing a settled request_id for a different version (across picture/recipe kinds) must reject with 409 conflict.
+  await assert.rejects(copy(recipe, caller, false, "copy-picture"), { code: "actions.conflict" });
+  await assert.rejects(copy(uuid, caller, false, "copy-recipe"), { code: "actions.conflict" });
+  assert.equal((await call.invoke(imagesActions.get, { id: draft.id })).job.prompt, "雪山日出");
+  assert.deepEqual(Buffer.from((await call.invoke(imagesActions.image, { id: picture.id, image_id: picture.images[0]!.id })).base64, "base64"), bytes);
   const pin = async (kind: string, subject_id: string) => {
     const declaration = imagesManifest.push!.kinds.find(item => item.kind === kind)!;
     await harness.actions.invoke(caller, { capability_id: declaration.pin_action }, { subject_id });
     return pinned.at(-1)!;
   };
-  assert.deepEqual((await pin("image_job", draft.id)).content, { json: { title: "生图任务", prompt: "雪山日出", size: "", aspect_ratio: "3:2" } });
+  assert.deepEqual((await pin("image_job", draft.id)).content, { json: { title: "Image job", prompt: "雪山日出", size: "", aspect_ratio: "3:2" } });
   assert.deepEqual((await pin("generated_image", picture.id)).content, { media_type: "image/png", bytes });
   const artifact = { version_uuid: uuid, version: 1, content_kind: "reference", content_ref: uuid, artifact_type_id: "images.picture", title: "image.png" };
   const file = await harness.actions.invoke(caller, { capability_id: "images.picture.preview" }, { artifact }) as FileContent;
   assert.deepEqual([file.media_type, Buffer.from(file.data, "base64")], ["image/png", bytes]);
+  // Restored into the 成果库 as bytes, the picture has no content in its record and is not in Images' own store: Images reads it from the 成果库.
+  const restoredArtifact = { version_uuid: restored, version: 1, content_kind: "reference", content_ref: randomUUID(), artifact_type_id: "images.picture", title: "image.png", payload: null };
+  const restoredFile = await harness.actions.invoke(caller, { capability_id: "images.picture.preview" }, { artifact: restoredArtifact }) as FileContent;
+  assert.deepEqual([restoredFile.media_type, Buffer.from(restoredFile.data, "base64")], ["image/png", bytes]);
+  const reference = { ...artifact, version_uuid: published, content_ref: published };
+  const shared = await harness.actions.invoke(caller, { capability_id: "images.picture.preview" }, { artifact: reference }) as FileContent;
+  assert.deepEqual([shared.media_type, Buffer.from(shared.data, "base64")], ["image/png", bytes]);
+  await assert.rejects(harness.actions.invoke(caller, { capability_id: "images.picture.preview" },
+    { artifact: { ...artifact, version_uuid: refusedVersion, content_ref: refusedVersion } }), { code: "actions.forbidden" });
   const currentFile = () => call.invoke(imagesActions.fileContent, { subject: { kind: "generated_image", id: picture.id } });
   const before = await currentFile();
-  assert.equal(before.title, "image.png");
+  assert.equal(before.title, "Generation record.png");
   await call.invoke(imagesActions.editCopy, { id: picture.id, prompt: "封面" });
   const after = await currentFile();
   assert.equal(after.title, "封面.png");

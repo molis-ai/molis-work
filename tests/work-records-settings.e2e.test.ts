@@ -28,13 +28,13 @@ test("work records keep exact space reminders and the results of the last select
   await page.click('[data-wr-tab="gaps"]');
   await page.evaluate(`
     const request = globalThis.molisWorkRequest;
-    globalThis.molisWorkRequest = async (url, options) => {
+    globalThis.molisWorkRequest = Object.assign(async (url, options) => {
       if (url !== "/api/observation/coverage") return request(url, options);
       const result = await request(url, options);
       const scope = options.body.scope_filter;
       if (scope === "entry") await new Promise(resolve => { globalThis.release = resolve; });
       return {...result, entries:[{owner:"source-" + scope, kind:"user", state:"complete"}]};
-    };
+    }, request);
   `);
   await page.click('[data-wr-filter="entry"]');
   await page.wait("globalThis.release");
@@ -57,15 +57,15 @@ test("cleanup waits for a preview matching the current selection and retries a f
     const request = globalThis.molisWorkRequest;
     globalThis.attempts = 0;
     globalThis.applied = [];
-    globalThis.molisWorkRequest = async (url, options) => {
+    globalThis.molisWorkRequest = Object.assign(async (url, options) => {
       if (url.endsWith("/cleanup/apply")) { applied.push(options.body); return request(url, options); }
       if (!url.endsWith("/cleanup/preview")) return request(url, options);
       const n = ++attempts;
       if (n === 2) await new Promise(resolve => { globalThis.release = resolve; });
-      if (n === 3) throw new Error("Preview unavailable");
+      if (n === 3) throw Object.assign(new Error("Preview unavailable"), { callId: "cleanup-preview" });
       globalThis.lastScope = options.body;
       return request(url, options);
-    };
+    }, request);
   `);
   await page.click('[data-wr-act="openDlg"]');
   const ready = "document.querySelector('[data-wr-act=applyDlg]:enabled')";
@@ -75,6 +75,7 @@ test("cleanup waits for a preview matching the current selection and retries a f
   assert.equal(await page.evaluate("!!" + ready), false);
   await page.click("[data-wr-dk=user]");
   await page.wait("document.querySelector('[data-wr-act=retryPreview]')");
+  assert.equal(await page.evaluate("document.querySelector('[data-wr-dialog] [data-molis-call-id]')?.dataset.molisCallId"), "cleanup-preview");
   await page.evaluate("release()");
   await page.wait("globalThis.lastScope.kinds.length === 4");
   assert.equal(await page.evaluate("!!" + ready), false);

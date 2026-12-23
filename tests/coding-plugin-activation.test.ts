@@ -9,15 +9,14 @@ import test from "node:test";
 
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
-import {
-  DEMO_PROJECT_ID,
-  LocalProjectDatabase, MolisWorkLocalHost,
-  createPluginPlatform, openHomePluginStore, partitionPluginScope,
-  seedDemoBoard, registerHostCode } from "@molis-ai/molis-work-app-local-host";
+import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
+import { DEMO_PROJECT_ID, LocalProjectDatabase, MolisWorkLocalHost, createPluginPlatform, openHomePluginStore, partitionPluginScope, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import { acquireStorageOwner, releaseHeldHomeSqlite } from "@molis-ai/molis-work-storage";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { MemoryPluginConsentLedger, installIdentity } from "@molis-ai/molis-work-plugin-runtime";
 import { definePlugin } from "@molis-ai/molis-work-plugin-sdk";
 import { CODING_PLUGIN_ID, codingManifest, createCodingPlugin } from "@molis-ai/molis-work-plugin-coding";
+import { preinstalledEntry } from "./fixtures/preinstalled-fixture.js";
 
 /**
  * Coding really starts under Plugin Runtime.
@@ -34,7 +33,15 @@ function project(directory: string, partition?: PluginManifest) {
   const store = new LocalProjectDatabase(file);
   const home = partition ? join(directory, "home") : null;
   if (home) mkdirSync(home, { recursive: true });
+  const storageOwner = home ? acquireStorageOwner(join(home, "agent-runtime")) : null;
+  const withCatalog: NonNullable<Parameters<typeof seedConfiguredModels>[3]> | undefined = storageOwner
+    ? (options, operation) => withMolisWorkProjectCatalog({ ...options, storageOwner }, operation)
+    : undefined;
   const installs = home ? openHomePluginStore(home) : null;
+  const partitionScope = partition && home && installs
+    ? partitionPluginScope(home, DEMO_PROJECT_ID, partition.plugin_uuid, installIdentity(partition))
+    : undefined;
+  if (partitionScope) mkdirSync(partitionScope.root, { recursive: true });
   const artifacts = new ArtifactsModule({
     db: store.db,
     appendEvent: (event) => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId),
@@ -51,10 +58,19 @@ function project(directory: string, partition?: PluginManifest) {
     home: home ? { directory: home, completeText: () => undefined, consents: new MemoryPluginConsentLedger(),
       assertStorageOwner: () => { throw new Error("this platform holds no Home storage owner"); }, storedServiceAllows: () => undefined } : null,
     privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }),
-    ...(partition && home && installs ? { installDatabase: installs.db,
-      partitionScope: partitionPluginScope(home, DEMO_PROJECT_ID, partition.plugin_uuid, installIdentity(partition)) } : {}),
+    ...(installs && partitionScope ? { installDatabase: installs.db, partitionScope } : {}),
   });
-  return { store: { close: () => { store.close(); installs?.db.close(); } }, platform, actions, home };
+  return {
+    store: {
+      close: () => {
+        store.close();
+        installs?.db.close();
+        if (home) releaseHeldHomeSqlite(home);
+        storageOwner?.release();
+      },
+    },
+    platform, actions, home, withCatalog,
+  };
 }
 
 test("Coding 由 Plugin Runtime 启动，并注册它声明的视图", async () => {
@@ -62,7 +78,7 @@ test("Coding 由 Plugin Runtime 启动，并注册它声明的视图", async () 
   try {
     const { store, platform } = project(directory, codingManifest);
     const report = await platform.start([
-      { definition: registerHostCode(createCodingPlugin()) },
+      preinstalledEntry(platform, createCodingPlugin()),
     ]);
     assert.deepEqual(report.failed, []);
     assert.deepEqual(report.blocked, []);
@@ -79,9 +95,9 @@ test("Coding 起来时 Agent 服务还没接上：它的状态路由按没人提
   try {
     // A Home the Host has opened once, so its own catalog (where the models are configured) is there.
     await new MolisWorkLocalHost({ homeDirectory: join(directory, "home"), completeText: null }).close();
-    const { store, platform, actions, home } = project(directory, codingManifest);
+    const { store, platform, actions, home, withCatalog } = project(directory, codingManifest);
     try {
-      const report = await platform.start([{ definition: registerHostCode(createCodingPlugin()) }]);
+      const report = await platform.start([preinstalledEntry(platform, createCodingPlugin())]);
       assert.deepEqual(report.running, [CODING_PLUGIN_ID]);
       const install = platform.supervisor.installation(CODING_PLUGIN_ID)!;
       const invokeState = () => platform.router().dispatch({ method: "GET", pathname: `/api/plugins/${CODING_PLUGIN_ID}/state`, actor_id: "tester", query: {}, holds: install.holds });
@@ -94,7 +110,7 @@ test("Coding 起来时 Agent 服务还没接上：它的状态路由按没人提
       assert.equal(agentCalls, 0, "the first call was the refused one; nothing was waited on before it");
       // The model list is not a port a later caller attaches: it is the Home's own provider catalog through `services.model`, so a model
       // configured now is listed as soon as the Agent service answers, by the same plugin instance.
-      await seedConfiguredModels(home!, [{ provider_id: "late", model_id: "chosen" }]);
+      await seedConfiguredModels(home!, [{ provider_id: "late", model_id: "chosen" }], undefined, withCatalog);
       fakeAgentHostActions(actions, definition => {
         agentCalls++;
         if (definition.capability_id === agentHostCapabilities.listRuntimes.capability_id) return [];
@@ -118,7 +134,7 @@ test("装上即授予：声明了 artifact:write 的插件起来时就持有它�
   const directory = mkdtempSync(join(tmpdir(), "coding-activation-"));
   try {
     const { store, platform } = project(directory);
-    // 随宿主发布的构建（Coding）一律拿到它声明的全部权限（hostBuildGrants）；这里用一个不随宿主发布、同样声明 artifact:write 的插件。
+    // 随宿主发布的构建（Coding）一律拿到它声明的全部权限（安装即授权，`installPreinstalled`）；这里用一个不随宿主发布、同样声明 artifact:write 的插件。
     const needsWrite = definePlugin({ manifest: { plugin_uuid: "beb15c18-4a1a-40a8-91b3-9a11f660e003", name: "需要写成果",
       publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: [{ permission: "artifact:write", reason: "发布成果" }], capabilities: { provides: [] },
@@ -139,7 +155,7 @@ test("跑起来的贡献，恰好兑现 Manifest 声明的那两个视图", asyn
   const directory = mkdtempSync(join(tmpdir(), "coding-activation-"));
   try {
     const { store, platform } = project(directory, codingManifest);
-    const report = await platform.start([{ definition: registerHostCode(createCodingPlugin()) }]);
+    const report = await platform.start([preinstalledEntry(platform, createCodingPlugin())]);
     assert.deepEqual(report.running, [CODING_PLUGIN_ID]);
 
     const contribution = platform.supervisor.contribution(CODING_PLUGIN_ID);

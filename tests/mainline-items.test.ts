@@ -1,13 +1,15 @@
+import { undoInput } from "./fixtures/declared-undo.js";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { ActionError, LOCAL_PERSON_ACTOR_ID, bindActionClient, type ActionCallContext, type ActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, LOCAL_PERSON_ACTOR_ID, bindActionClient, defineSubjectContextAction, type ActionCallContext, type ActionClient, type ActionExecutionContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MAINLINE_ARRANGE_PERMISSION, MAINLINE_PLACE_PERMISSION, MAINLINE_READ_PERMISSION, WORK_ITEM_KIND, mainlineActions, mainlineItemActions, type Mainline, type MainlineResult,
   type WorkLineEvent } from "@molis-ai/molis-work-contracts/services/mainline";
-import { MAINLINE_HOME_TABLES, MainlineStore } from "@molis-ai/molis-work-service-mainline";
+import { MAINLINE_HOME_TABLES, createMainlineService } from "@molis-ai/molis-work-service-mainline";
+import { fakeActionClient } from "@molis-ai/molis-work-test-kit";
 import { goalsActions } from "@molis-ai/molis-work-plugin-goals";
 import { observationKeys, readRecords, snapshotText } from "@molis-ai/molis-work-service-observation";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
@@ -29,6 +31,23 @@ import { typedActionClient } from "./fixtures/typed-actions.js";
 const code = (expected: string) => (error: unknown) => error instanceof ActionError && error.code === expected;
 const person = (projectId: string, change: Partial<ActionCallContext> = {}): ActionCallContext => ({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: projectId,
   permissions: [MAINLINE_READ_PERMISSION, MAINLINE_ARRANGE_PERMISSION, MAINLINE_PLACE_PERMISSION, "notes:read", "notes:write", "goals:read", "goals:write", "homebg:read"], ...change });
+const noteSubjectView: ActionView = {
+  ...defineSubjectContextAction("fixture.note.subject", "note", "Read note", []),
+  provider: { provider_id: "fixture.notes", title: "Notes", kind: "plugin" },
+  availability: { available: true },
+};
+const noteReaderClient = fakeActionClient({
+  discover: async () => [noteSubjectView],
+  invoke: async (_caller, _action, input) => {
+    const id = (input as { subject_id: string }).subject_id;
+    return { subject: { kind: "note", id }, revision: "1", title: id, content: "" };
+  },
+});
+const executionCaller = (actorId: string, projectId: string): ActionExecutionContext => ({
+  ...person(projectId, { actor_id: actorId }),
+  beforeEffect: async () => {},
+});
+
 const groupOf = (mainline: Mainline, itemId: string) => mainline.groups.find(group => group.items.some(entry => entry.item_id === itemId))?.group_id;
 const order = (mainline: Mainline, groupId: string) => mainline.groups.find(group => group.group_id === groupId)!.items.map(entry => [entry.item_id, entry.pinned]);
 
@@ -214,8 +233,20 @@ test("MLC-06 putting in and taking out change only the relation; removing an ite
   assert.deepEqual(await me.invoke(mainlineItemActions.holdsRelease, { subject: N1, target: at }), { targets: [] });
   assert.ok(notes.state.notes.has("n1"), "taken out, not deleted");
   await me.invoke(mainlineItemActions.holdsBind, { subject: N1, target: at });
-  await me.invoke(mainlineItemActions.remove, { item_id: light.item_id });
+  // A removal is taken back whole: the item, its place, its pin and what it held; its undo is the one it declares.
+  await me.invoke(mainlineItemActions.move, { item_id: light.item_id, group_id: "waiting", index: 0, pinned: true });
+  const arranged = (await me.invoke(mainlineItemActions.read, {})).mainline, removed = await me.invoke(mainlineItemActions.remove, { item_id: light.item_id });
+  assert.equal(removed.mainline.items.some(item => item.item_id === light.item_id), false);
+  const back = (await me.invoke(mainlineItemActions.restore, undoInput(mainlineItemActions.remove, mainlineItemActions.restore, removed))).mainline;
+  assert.deepEqual([back.items, back.groups], [arranged.items, arranged.groups]);
+  assert.deepEqual((await me.invoke(mainlineItemActions.contents, { item_id: light.item_id })).held, [N1]);
+  await assert.rejects(me.invoke(mainlineItemActions.restore, { item_id: light.item_id }), code("mainline.item_missing"), "nothing is taken back twice");
+  // An object that became another item meanwhile stays that item.
   await me.invoke(mainlineItemActions.remove, { item_id: from.item_id });
+  const again = (await me.invoke(mainlineItemActions.create, { from: { kind: "note", id: "n2" } })).item;
+  await assert.rejects(me.invoke(mainlineItemActions.restore, { item_id: from.item_id }), code("mainline.conflict"));
+  await me.invoke(mainlineItemActions.remove, { item_id: again.item_id });
+  await me.invoke(mainlineItemActions.remove, { item_id: light.item_id });
   assert.deepEqual([notes.state.notes.has("n1"), notes.state.notes.has("n2")], [true, true], "neither what it held nor its source");
   assert.deepEqual(await me.invoke(mainlineItemActions.holdsList, { subject: N1 }), { targets: [] }, "the relation went with the item");
   await assert.rejects(me.invoke(mainlineItemActions.contents, { item_id: light.item_id }), code("mainline.item_missing"));
@@ -325,9 +356,15 @@ test("MLC-11 MLC-14 placing a task into an item, into another, or into none chan
   assert.deepEqual(await place({ kind: "none" }), { task: T1, serves: [N1], items: [] });
   assert.deepEqual([background.state.stops, background.state.servesCalls.filter(call => call.role !== "list")], [[], []], "the task was not stopped, redone or re-placed");
   assert.deepEqual((await typedActionClient(client).invoke(person(projectId), mainlineActions.tasks, {})).tasks.map(row => [row.subject.id, row.state]), [["t1", "running"]]);
+  // Placed elsewhere after its item was removed, the task has that one place: undoing the removal does not give it a second one.
+  await place({ kind: "item", item_id: one.item_id });
+  const removed = await me.invoke(mainlineItemActions.remove, { item_id: one.item_id });
+  await place({ kind: "item", item_id: two.item_id });
+  await me.invoke(mainlineItemActions.restore, undoInput(mainlineItemActions.remove, mainlineItemActions.restore, removed));
+  assert.deepEqual(await me.invoke(mainlineItemActions.holdsList, { subject: T1 }), { targets: [{ kind: WORK_ITEM_KIND, id: two.item_id }] });
   await assert.rejects(place({ kind: "item" }), code("actions.input_invalid"));
   await assert.rejects(place({ kind: "item", item_id: "nope" }), code("mainline.item_missing"));
-  await assert.rejects(me.invoke(mainlineActions.place, { task: { kind: "homebg_task", id: "not-on-my-table" }, item: { kind: "none" } } as never), (error: unknown) => error instanceof ActionError);
+  await assert.rejects(me.invoke(mainlineActions.place, { task: { kind: "homebg_task", id: "not-on-my-table" }, item: { kind: "none" } } as never), { code: "homebg.task_missing" });
   // MLC-14: an item as a subject reads by its name; one an object became, by the object's title as the caller reads it.
   assert.equal((await me.invoke(mainlineItemActions.subject, { subject_id: one.item_id })).title, "第一件");
   assert.equal((await me.invoke(mainlineItemActions.subject, { subject_id: two.item_id })).title, "笔记一");
@@ -348,14 +385,14 @@ test("B36F-06 S-mainline-own-line: failed or unauthorized task placement retains
   await assert.rejects(onlyEvent.invoke(mainlineActions.place, { task: T1, to: { kind: "none" }, item: { kind: "none" } }), code("actions.forbidden"));
   assert.deepEqual(background.state.serves.get(T1.id), [N1], "the denied combined request never changes the task owner's relation");
   const withdrawn = as(person(projectId, { validate_permissions: permissions => {
-    if (permissions.includes(MAINLINE_ARRANGE_PERMISSION)) throw new ActionError("actions.forbidden", "withdrawn");
+    if (permissions.includes(MAINLINE_ARRANGE_PERMISSION)) throw new ActionError("actions.forbidden", "withdrawn", { text_key: "" });
   } }));
   await assert.rejects(withdrawn.invoke(mainlineActions.place, { task: T1, item: { kind: "none" } }), code("actions.forbidden"));
   const combined = { task: T1, to: { kind: "none" }, item: { kind: "none" } } as const;
   await assert.rejects(withdrawn.invoke(mainlineActions.place, combined), code("actions.forbidden"));
   const withdrawnAtOwner = as(person(projectId, { assert_authority_current: (ref, permissions) => {
     if (ref?.capability_id === "homebg.serves.release" && permissions?.includes(MAINLINE_ARRANGE_PERMISSION)) {
-      throw new ActionError("actions.forbidden", "withdrawn at owner");
+      throw new ActionError("actions.forbidden", "withdrawn at owner", { text_key: "" });
     }
   } }));
   await assert.rejects(withdrawnAtOwner.invoke(mainlineActions.place, combined), code("actions.forbidden"));
@@ -367,10 +404,10 @@ test("B36F-06 S-mainline-own-line: failed or unauthorized task placement retains
 
   // SLIM-20-L1-held: both placement forms accept the 501st distinct object.
   const seeded = Array.from({ length: 500 }, (_, i) => ({ kind: "note", id: `fixture-${String(i).padStart(3, "0")}` }));
-  withHomeDatabase(home, MAINLINE_HOME_TABLES, ({ writer: db }) => {
-    const store = new MainlineStore(db, LOCAL_PERSON_ACTOR_ID, projectId, () => "2000-01-01T00:00:00.000Z");
-    for (const subject of seeded) store.hold(destination.item_id, subject);
-  });
+  const seededMainline = createMainlineService({ homeDirectory: home, declarations: async () => [], now: () => "2000-01-01T00:00:00.000Z" });
+  const seededCaller = executionCaller(LOCAL_PERSON_ACTOR_ID, projectId);
+  const destinationTarget = { kind: WORK_ITEM_KIND, id: destination.item_id };
+  for (const subject of seeded) await seededMainline.holdsBind(seededCaller, noteReaderClient, { subject, target: destinationTarget });
   const item = { kind: "item", item_id: destination.item_id } as const;
   const target = { kind: WORK_ITEM_KIND, id: destination.item_id };
   assert.deepEqual(await me.invoke(mainlineActions.place, { task: T1, item }), { task: T1, serves: [], items: [target] });
@@ -501,7 +538,7 @@ test("MLC-13 after a refusal or a lost answer, restart without the note provider
   const refused = (await me.invoke(mainlineItemActions.create, { name: "被拒绝" })).item.item_id;
   const uncertain = (await me.invoke(mainlineItemActions.create, { name: "已写入笔记" })).item.item_id;
   const blocked = as(person(projectId, { validate_authority: target => {
-    if (target.capability_id === "goals.items.create") throw new ActionError("actions.forbidden", "Creation refused before dispatch");
+    if (target.capability_id === "goals.items.create") throw new ActionError("actions.forbidden", "Creation refused before dispatch", { text_key: "" });
   } }));
   await assert.rejects(blocked.invoke(mainlineItemActions.convert, { item_id: refused, kind: "goal" }), code("actions.forbidden"));
   assert.equal((await me.invoke(goalsActions.list, {})).goals.length, 0);
@@ -511,7 +548,7 @@ test("MLC-13 after a refusal or a lost answer, restart without the note provider
   let dispatched = false;
   const revoked = as(person(projectId, { validate_authority: target => {
     if (target.capability_id === "goals.items.create") dispatched = true;
-    if (dispatched && target.capability_id === "mainline.items.convert") throw new ActionError("actions.forbidden", "Final mainline write refused");
+    if (dispatched && target.capability_id === "mainline.items.convert") throw new ActionError("actions.forbidden", "Final mainline write refused", { text_key: "" });
   } }));
   await assert.rejects(revoked.invoke(mainlineItemActions.convert, { item_id: confirmed, kind: "goal" }), code("actions.forbidden"));
   const saved = (await me.invoke(goalsActions.list, {})).goals;
@@ -552,7 +589,7 @@ test("MLC-13 a later refusal cannot erase a lost receipt, and a replay cannot ov
   await assert.rejects(me.invoke(mainlineItemActions.convert, convert), code("notes.lost"));
   const original = notes.state.creates[0]!;
   const denied = as(person(projectId, { validate_authority: target => {
-    if (target.capability_id === "notes.items.create") throw new ActionError("actions.forbidden", "Retry refused before dispatch");
+    if (target.capability_id === "notes.items.create") throw new ActionError("actions.forbidden", "Retry refused before dispatch", { text_key: "" });
   } }));
   await assert.rejects(denied.invoke(mainlineItemActions.convert, convert), code("actions.forbidden"));
   await me.invoke(mainlineItemActions.rename, { item_id, name: "保留这个名字" });
@@ -580,19 +617,18 @@ test("MLC-05 MLC-13 Goals is a source like any other: 「建成目标」 under o
   assert.ok(line.events.filter(event => event.suggestion).every(event => event.wing === "next" && event.rank === 0 && event.source.capability_id === "goals.items.next"));
 });
 
-test("MLC-16 deleting a project clears every person's mainline rows in that project, in one home.db transaction, and leaves other projects and the personal space", t => {
+test("MLC-16 deleting a project clears every person's mainline rows in that project, in one home.db transaction, and leaves other projects and the personal space", async t => {
   const home = mkdtempSync(join(tmpdir(), "mainline-project-deleted-"));
   t.after(() => { releaseHeldHomeSqlite(home); rmSync(home, { recursive: true, force: true }); });
   const counts = () => withHomeDatabase(home, MAINLINE_HOME_TABLES, ({ reader }) => Object.fromEntries(["mainline_items", "mainline_arrangements", "mainline_holds"]
     .map(table => [table, Object.fromEntries((reader.prepare(`SELECT project_id, count(*) AS n FROM ${table} GROUP BY project_id ORDER BY project_id`).all() as { project_id: string; n: number }[])
       .map(row => [row.project_id, row.n]))])));
-  withHomeDatabase(home, MAINLINE_HOME_TABLES, ({ writer }) => {
-    for (const [owner, project] of [["me", "p-gone"], ["someone", "p-gone"], ["me", "p-kept"], ["me", "personal"]]) {
-      const store = new MainlineStore(writer, owner!, project!);
-      const item = store.createLight(`${owner} 在 ${project} 的事项`);
-      store.hold(item.item_id, { kind: "note", id: `${owner}-${project}` });
-    }
-  });
+  const mainline = createMainlineService({ homeDirectory: home, declarations: async () => [] });
+  for (const [owner, project] of [["me", "p-gone"], ["someone", "p-gone"], ["me", "p-kept"], ["me", "personal"]] as const) {
+    const caller = executionCaller(owner, project);
+    const { item } = await mainline.create(caller, noteReaderClient, { name: `${owner} 在 ${project} 的事项` });
+    await mainline.holdsBind(caller, noteReaderClient, { subject: { kind: "note", id: `${owner}-${project}` }, target: { kind: WORK_ITEM_KIND, id: item.item_id } });
+  }
   const before = counts();
   assert.deepEqual(before.mainline_items, { "p-gone": 2, "p-kept": 1, personal: 1 });
   for (const table of ["mainline_arrangements", "mainline_holds"] as const) for (const project of ["p-gone", "p-kept", "personal"]) {

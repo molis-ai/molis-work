@@ -10,7 +10,10 @@ import { openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
 import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ActionService, currentCallId, newCallId, withCallId } from "@molis-ai/molis-work-kernel";
-import { assistantConnectionCheckers, AssistantStore, ASSISTANT_STORE_NAME, LocalHost, homeIntegrationRegistry, withConnectorConnections, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
+import {
+  ASSISTANT_STORE_NAME, assistantConnectionCheckers, AssistantStore, ensureSystemAgentService, homeIntegrationRegistry, LocalHost,
+} from "@molis-ai/molis-work-app-local-host";
+import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { oauthNetwork } from "./fixtures/oauth-network.js";
 import { testProjectReference, openTestHome } from "./fixtures/test-home.js";
 import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
@@ -25,9 +28,9 @@ async function fixture(t: TestContext, read: Checker["read"], allowed: () => boo
   let sessionId = "";
   // A wait belongs to a step the round holds: the round opens one right before it waits.
   const model = await scriptedModelServer(t, takingUpSteps((_body, turn) => turn === 1 ? { name: "board-wait", input: {
-    on: [{ kind: "external", checker: "molis.owned-fixture@1", params: { request: "mine" } }], reason: "等待本会话的请求", onFailure: "block",
+    on: [{ kind: "external", checker: "molis.owned-fixture", params: { request: "mine" } }], reason: "等待本会话的请求", onFailure: "block",
   } } : "已经登记，等待请求完成。", [[1, { name: "board-open", input: { id: "request", title: "等本会话的请求", onFailure: "block-for-human" } }]]));
-  const checker: Checker = { id: "molis.owned-fixture", version: "1", params: { type: "object", properties: { request: { type: "string" } }, required: ["request"] },
+  const checker: Checker = { id: "molis.owned-fixture", params: { type: "object", properties: { request: { type: "string" } }, required: ["request"] },
     checkParams: () => undefined,
     authorize: async scope => {
       assert.deepEqual(scope, { ...owner, session_id: sessionId });
@@ -42,7 +45,7 @@ async function fixture(t: TestContext, read: Checker["read"], allowed: () => boo
   const uses: string[] = [];
   const host = new AgentHost({ prompts: { ...declaredPrompts, recordUse: use => uses.push(use.key) }, reviews: queue }); host.register(adapter);
   const directory = { canonical_path: root, realpath_verified: true };
-  const session = await adapter.createSession({ ...owner, directory, title: "Owner checks" }); sessionId = session.session_id;
+  const session = await adapter.createSession({ ...owner, title: "Owner checks" }); sessionId = session.session_id;
   const start = async () => {
     const run = await host.start("prologue", { ...owner, session, directory, role_id: "builder", task: "等本会话的请求", session_title: "Owner checks" },
       { manifest: codingAgentManifest, prompts: [...codingPrompts], authorizedDirectories: [root] });
@@ -192,7 +195,7 @@ test("S-27 ASC-25 ASC-33: connection waits reject foreign/stopped work, project 
   const project = await f.home.createProject("Other project");
   const library = (await ensureSystemAgentService(f.home.host, f.home.home).mcpLibrary())!;
   const server = await library.save({ project_id: project.project_id, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" }, {
-    expected_version: 0, timeout_ms: 3000, label: "Project connection", enabled: false, transport: "http", endpoint: "https://example.com/mcp", auth: { kind: "none" },
+    expected_version: 0, connect_timeout_ms: 3000, idle_timeout_ms: 3000, label: "Project connection", enabled: false, transport: "http", endpoint: "https://example.com/mcp", auth: { kind: "none" },
   });
   await assert.rejects(f.checker.authorize(f.scope, { ...f.params, connection_id: server.id }), { code: "actions.forbidden" });
   const management = JSON.stringify(["connectors.connections.read", "system.connectors"]);

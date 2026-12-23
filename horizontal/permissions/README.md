@@ -1,40 +1,40 @@
-# 统一权限服务与项目审批
+# Unified Permission Service and project approval
 
-`@molis-ai/molis-work-service-permissions` 是 Molis Work 唯一的权限与可信决定服务层：一方面实现全仓唯一的 `UnifiedPermissionService`（`createPermissionService`，持久化于 `home/home.db` 的 `permission_grants` 表并在内存建立索引，供同步判定与撤权订阅）；另一方面拥有平台可信用户决定记录（`ProjectTrustedDecision`）与项目审批规则。
+`@molis-ai/molis-work-service-permissions` is Molis Work's only permission and trusted-decision service layer. On one side it implements the one `UnifiedPermissionService` in the whole repository (`createPermissionService`, persisted in the `permission_grants` table of `home/home.db` and indexed in memory, for synchronous decisions and revocation subscriptions). On the other side it owns the platform's trusted person decision records (`ProjectTrustedDecision`) and the project approval rules.
 
-## `UnifiedPermissionService` 合同与裁决顺序
+## The `UnifiedPermissionService` contract and ruling order
 
-合同定义在 `@molis-ai/molis-work-contracts/platform/permissions`，宿主通过 `apps/local-host/src/permission-host.ts` 按运行环境构造实例（仅宿主内部使用，不交给插件；无 Home 的隔离入口使用本包 `memoryPermissionDatabase()`）。
+The contract is defined in `@molis-ai/molis-work-contracts/platform/permissions`. The Host builds the instance for the runtime environment through `apps/local-host/src/permission-host.ts` (used only inside the Host and not handed to plugins; an isolated entry without a Home uses this package's `memoryPermissionDatabase()`).
 
-### 唯一裁决顺序（`check(request)`，同步，首次调用和索引失效后可读库）
+### The single ruling order (`check(request)`, synchronous; it may read the database on the first call and after the index is invalidated)
 
-0. **硬安全底线（`C-02..C-07`、`C-11` 跨账号或未勾选跨空间）** → 拒绝。
-1. **本人手动撤销 / 显式拒绝、插件已停用（`C-09`）、或向只读目录写入** → 拒绝；通过后，本人直接操作（`isDirectHuman`）放行（未确认的 `C-08` 不可逆操作除外）。
-2. **已存长期授权（`permanent`）或行为即授权（`action_as_grant`）** → 放行。
-3. **同作用域跨能力默认放行（`scope_default`）**：同一已启用分区内，插件、工具、技能与已连接 MCP 之间的 `read` / `local_write` 默认放行。
-   - **A2 例外（`U-01`）**：同分区其他插件读取外部私密账号的 Feed 条目时，**不适用 `scope_default`**，必须显式声明 Feed 读取权限。
-4. **目录两层轻模型与项目信任档位**：文件写入仅看项目文件夹是否已由本人设为可读写（`dir:write:<dir_id>`），只读目录一律拒写（`C-03`）；目录内命令按项目信任档位（`trust:workspace-auto` 放行，`cautious` 询问）。
-5. **不可逆外部副作用（`external_send` / `destructive`，`C-08`）**：无第 2 步授权时触发审批，默认推荐长期放行。
+0. **Hard safety floors (`C-02..C-07`, and `C-11` cross-account or cross-space use that was not ticked)** -> refuse.
+1. **The person's manual revoke or explicit refusal, a disabled plugin (`C-09`), or a write to a read-only folder** -> refuse. Past that, the person's direct operation (`isDirectHuman`) is allowed (except an unconfirmed irreversible `C-08` operation).
+2. **A stored long-lived grant (`permanent`) or action-as-grant (`action_as_grant`)** -> allow.
+3. **Same-scope cross-action default allow (`scope_default`)**: inside the same enabled partition, `read` / `local_write` is allowed by default among plugins, tools, Skills and connected MCP.
+   - **A2 exception (`U-01`)**: when another plugin in the same partition reads Feed entries of an external private account, **`scope_default` does not apply**, and the Feed read permission must be declared explicitly.
+4. **The two-layer folder model and the project trust tier**: a file write looks only at whether the person set the project folder to read-write (`dir:write:<dir_id>`), and a read-only folder always refuses writes (`C-03`). A command inside a folder follows the project trust tier (`trust:workspace-auto` allows, `cautious` asks): efficient until the person chooses, and `cautious` is stored as a deny. Whether AI work in a project may reach the network is the same kind of switch (`trust:agent-network`, on until the person turns it off).
+5. **Irreversible external side effects (`external_send` / `destructive`, `C-08`)**: without a step 2 grant, this triggers an approval, and the default recommendation is a long-lived allow.
 
-### 关键语义规则
+### Key semantic rules
 
-- **默认长期有效与卸载不清权**：除本人显式选「仅允许本次（`once`）」或手动撤销外，一切授权长期有效，跨会话、跨重启与跨升级保持。**停用与卸载仅撤运行期注册并触发 `onRevoked`（`C-09`），绝不清理 `UnifiedPermissionService` 的长期授权**；同 UUID 重装平滑续用。关闭 `local:*`、`service:*` 或单项 `action:*`，以及在「权限与放行」撤销其允许，均写为同键显式拒绝，仅本人重新打开开关（`ui_toggle`）才解除。
-- **用户自有资产统一修改权 `asset:edit:<kind>:<id>`**：Skill、Character、Memory、判断规则与提示词（`EDITABLE_ASSET_KINDS`）彻底去版本锁、保存即生效，谁能修改统一查 `asset:edit:<kind>:<id>`：
-  - 默认仅限本人与本人显式授予的主体；
-  - 对 `ASSET_MANAGE_PERMISSIONS` 登记的资产（`judgment-rule` → `functions:manage`），持有管理许可的已启用插件可新建、修改、停用（`via: "manage_permission"`），删除仅限本人界面操作且正在使用的规则改成未填完时拒存；
-  - 对 `ASSISTANT_ON_REQUEST` 登记的作用（`memory` 的 `destructive`，即 `memory.erase` 抹除敏感段），本人直接开口时仅对当前空间的 `assistant` 主体放行（`via: "assistant_on_request"`），插件、工作流、MCP 与委托子任务均拒绝。
-- **审批点「不允许」只拒本次**：审批卡点击「不允许 / Deny」仅拒绝当前这一次请求，**绝不写入持久 `deny` 规则**波及后续同类请求；持久收回权限统一走「设置 › 权限与放行」手动撤销（仅提供撤销，不设改窄）。
-- **公网只读工具免审批**：公开网页抓取、网页搜索与语音转写归类为 `read` 效果，不弹人工审批，但仍严格执行 `C-04` SSRF 边界与联网总开关。
-- **不可逆 UI 操作「记住」同站点长期有效**：侧栏浏览器或桌面操控批准不可逆操作并勾选「记住」后，同站点/应用同类操作长期有效（不降级为仅本次）；文件上传仅由显式点名上传的批准覆盖。
-- **个人空间跨空间特例**：普通项目空间默认互相隔离；仅个人空间可在空间配置中打开 `space:cross` 并勾选允许使用的项目（`space:use:<partitionId>`），取消勾选即时触发 `onRevoked`（`C-09`）。
+- **Long-lived by default, and uninstall does not clear grants**: unless the person explicitly picks "Allow this once" (`once`) or revokes manually, every grant is long-lived and persists across sessions, restarts and upgrades. **Disabling and uninstalling only revoke the runtime registration and trigger `onRevoked` (`C-09`), and never clear the long-lived grants of `UnifiedPermissionService`**; reinstalling with the same UUID picks up smoothly. Turning off `local:*`, `service:*` or a single `action:*`, and revoking its allow in "Permissions", are written as an explicit denial on the same key, and only the person turning the switch on again (`ui_toggle`) lifts it.
+- **Unified edit right for the person's own assets, `asset:edit:<kind>:<id>`**: Skills, Characters, Memory, judgment rules and prompts (`EDITABLE_ASSET_KINDS`) have no version lock at all and a save takes effect at once. Who can edit is always checked by `asset:edit:<kind>:<id>`:
+  - By default only the person and subjects the person explicitly grants;
+  - For assets registered in `ASSET_MANAGE_PERMISSIONS` (`judgment-rule` -> `functions:manage`), an enabled plugin that holds the manage permission can create, edit and disable (`via: "manage_permission"`). Deletion is limited to the person's own UI, and a rule in use is refused a save that would leave it unfinished.
+  - For effects registered in `ASSISTANT_ON_REQUEST` (the `destructive` of `memory`, that is, `memory.erase` erasing a sensitive part), when the person speaks directly it is allowed only to the `assistant` subject of the current space (`via: "assistant_on_request"`); plugins, workflows, MCP and delegated sub-tasks are all refused.
+- **"Don't allow" at an approval point refuses only this one**: clicking "Don't allow" on an approval card refuses only the current request and **never writes a persistent `deny` rule** that would hit later requests of the same kind. Taking a permission back for good always goes through the manual revoke in "Settings › Permissions" (revoking only; there is no narrowing).
+- **Read-only public-network tools need no approval**: fetching a public web page, web search and voice transcription are classed with the `read` effect and raise no human approval, but the `C-04` SSRF boundary and the master network switch are still strictly enforced.
+- **"Remember" on an irreversible UI operation is long-lived for the same site**: when the side-panel browser or desktop control approves an irreversible operation and "Remember" is ticked, operations of the same kind on the same site or app stay allowed for the long term (not downgraded to this time only). A file upload is covered only by an approval that names the upload explicitly.
+- **The personal-space cross-space special case**: ordinary project spaces are isolated from each other by default. Only the personal space may turn on `space:cross` in space settings and tick the projects it may use (`space:use:<partitionId>`); unticking triggers `onRevoked` at once (`C-09`).
 
-## 跨时间服务极薄接线模板（Good vs Bad）
+## The very thin wiring template for services that cross time (Good vs Bad)
 
-定时任务、后台任务、工作流、同步、MCP 池等任何跨时间或延迟执行服务，统一经 `check / recordGrant / onRevoked`（或 `revocationSignal`）三口接入 `UnifiedPermissionService`，**严禁**私建平行的 `*-authority.ts`、`*-policy.ts`、`*-grants.ts`、权限快照或人工 TTL 倒计时。
+Any service that runs across time or defers execution (scheduled tasks, background tasks, workflows, sync, the MCP pool) connects to `UnifiedPermissionService` uniformly through the three ports `check / recordGrant / onRevoked` (or `revocationSignal`). It is **forbidden** to build a parallel `*-authority.ts`, `*-policy.ts`, `*-grants.ts`, a permission snapshot or a manual TTL countdown.
 
-**接入示例**
+**Wiring example**
 
-调用方从宿主取得已核实的 `caller`、`subject`、作用域、动作与效果。在派发前以及异步等待后写入前都调用 `check`。仅 `allow` 可继续，`prompt` 交给现有审批口，`deny` 停止。长期操作使用撤权信号，操作结束时中止 `done` 释放订阅。
+The caller gets the verified `caller`, `subject`, scope, action and effect from the Host. Call `check` before dispatch and again after an asynchronous wait and before the write. Only `allow` may continue; `prompt` goes to the existing approval port; `deny` stops. A long-running operation uses the revocation signal, and when the operation ends it aborts `done` to release the subscription.
 
 ```ts
 import { capability, permissionScopeKey, subjectKeyOf } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -47,32 +47,32 @@ const stopped = permissions.revocationSignal({ scopeKey: permissionScopeKey(scop
 const decision = check();
 ```
 
-只有本人在审批口明确批准长期授权，才由审批口用本人的受保护上下文写入。仅本次授权传 `lifespan: "once"` 和该次 `call_id`。
+Only when the person explicitly approves a long-lived grant at the approval port does the approval port write it, with the person's protected context. A grant for this time only passes `lifespan: "once"` and the `call_id` of that call.
 
 ```ts
 await permissions.recordGrant(humanCaller, { scope, subjectKey, capability: action, origin: "explicit_grant" });
 ```
 
-**Bad（严禁出现的反模式）**：
+**Bad (anti-patterns that must never appear)**:
 
 ```ts
-// 反例 1：私建平行授权表或缓存快照并在等待后沿用旧快照
-const cachedGrant = { allowed: true, expiresAt: Date.now() + 30 * 60_000 }; // ❌ 禁止 TTL 与私有权限账本
+// Bad 1: building a parallel grant table or cached snapshot and reusing the old snapshot after a wait
+const cachedGrant = { allowed: true, expiresAt: Date.now() + 30 * 60_000 }; // ❌ TTLs and private permission ledgers are forbidden
 
-// 反例 2：卸载插件或点击「不允许」时擅自写持久拒绝或清空授权
-await permissions.revokeAllForPlugin(pluginUuid); // ❌ 卸载不得清理长期授权
+// Bad 2: writing a persistent denial or clearing grants on your own when a plugin is uninstalled or "Don't allow" is clicked
+await permissions.revokeAllForPlugin(pluginUuid); // ❌ uninstalling must not clear long-lived grants
 ```
 
-## 开发要求
+## Development requirements
 
-- 负责：全仓唯一的 `UnifiedPermissionService` 实现（`createPermissionService`，持久化于 `home/home.db` 的 `permission_grants` 并带内存索引与撤权通知），以及已提交的本人可信决定记录、项目审批规则、版本与原记录引用（`listGrants` 核验直接本人访问并绑定不透明分页游标）。
-- 不负责：业务对象、待审版本与物化结果（归各自动作提供方）；平行权限缓存或自定义 TTL 授权账本。
-- 公开入口：`@molis-ai/molis-work-service-permissions`（`src/index.ts`，经 `dist` 导出）；项目审批库表随宿主项目库基线创建，权限表经 `PERMISSIONS_HOME_TABLES` 登记于 `home/home.db`。
-- 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-plugin-sdk`、`@molis-ai/molis-work-storage`、`@molis-ai/molis-work-sync-journal`。
-- 不变量：
-  - 单一裁决主人与只认本人写（`C-05`）：所有权限判定走 `UnifiedPermissionService.check`，写方法（`recordGrant`、`recordActionGrant`、`patchToggle`、`revoke`、`setDirectoryAccess`、`setProjectTrustTier`）只接受受保护的直接本人调用（`isDirectHuman`），AI、插件、工作流与 MCP 写入一律拒绝；写入事务中途失败整笔回滚并标索引过期，撤权通知仅在提交后派发。
-  - 默认长期有效与 `C-09` 即时止写：授权默认长期有效且卸载重装不清理；手动撤销或 `patchToggle(false)` 即时通知 `onRevoked` / `revocationSignal`，阻断后续业务写入；审批点「不允许」只拒单次，不写持久 `deny`。
-  - 资产修改、只读工具、站点记住与 A2 边界：`asset:edit:<kind>:<id>` 取代版本锁；网页抓取/搜索/转写按 `read` 免审批（守 `C-04`）；UI 不可逆操作勾选「记住」同站点长期有效（上传仅点名上传批准覆盖）；同分区插件读取外部私密账号 Feed 条目须显式声明 Feed 读取权限，不走 `scope_default`（A2 `U-01`）。
-  - 项目可信决定只接受 Host 已核实的项目、动作、安装、入口和操作者，决定记录与业务写入共用项目库事务；同步记录与入口审计字段均不能签发许可；决定的业务结果只按提供方 Manifest 同步集合里的 `approval_outcomes`（`outcomes.ts`）读取摘要并冻结，不跑插件代码。
-- 改动后必跑：`node scripts/run-tests.mjs --jobs 1 tests/project-approvals.test.ts tests/permission-matrix.test.ts`
-- 相关手册：[docs/system/SECURITY-INVARIANTS.md](../../docs/system/SECURITY-INVARIANTS.md)、[docs/system/CONTRACT-CHANGES.md](../../docs/system/CONTRACT-CHANGES.md)、[可信决定](../../specs/agent-approval/spec.md#36-可信决定)；通用要求见 [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../docs/system/DEVELOPMENT-REQUIREMENTS.md)。
+- Owns: the one `UnifiedPermissionService` implementation in the whole repository (`createPermissionService`, persisted in `permission_grants` of `home/home.db`, with an in-memory index and revocation notices), and the committed trusted person decision records, the project approval rules, versions and references to the original record (`listGrants` checks direct person access and binds an opaque paging cursor).
+- Does not own: business objects, versions awaiting review and materialized results (they belong to their own action providers); parallel permission caches or custom TTL grant ledgers.
+- Public entry: `@molis-ai/molis-work-service-permissions` (`src/index.ts`, exported through `dist`); the project approval tables are created with the Host's project database baseline, and the permission tables are registered in `home/home.db` through `PERMISSIONS_HOME_TABLES`.
+- Depends on: `@molis-ai/molis-work-contracts`, `@molis-ai/molis-work-plugin-sdk`, `@molis-ai/molis-work-storage`, `@molis-ai/molis-work-sync-journal`.
+- Invariants:
+  - A single ruling owner, and only the person's own writes count (`C-05`): every permission decision goes through `UnifiedPermissionService.check`. The write methods (`recordGrant`, `recordActionGrant`, `patchToggle`, `revoke`, `setDirectoryAccess`, `setProjectTrustTier`) accept only a protected direct person call (`isDirectHuman`), and writes by AI, plugins, workflows and MCP are always refused. A write transaction that fails midway rolls back whole and marks the index stale, and revocation notices are dispatched only after the commit.
+  - Long-lived by default, and `C-09` stops writes at once: a grant is long-lived by default and is not cleared by uninstall and reinstall. A manual revoke or `patchToggle(false)` notifies `onRevoked` / `revocationSignal` at once and blocks later business writes. "Don't allow" at an approval point refuses only that one call and writes no persistent `deny`.
+  - Asset edits, read-only tools, site "Remember" and the A2 boundary: `asset:edit:<kind>:<id>` replaces the version lock. Web fetch, search and transcription are `read` and need no approval (keeping `C-04`). Ticking "Remember" on an irreversible UI operation is long-lived for the same site (an upload is covered only by an approval that names the upload). A plugin in the same partition that reads Feed entries of an external private account must declare the Feed read permission explicitly and does not go through `scope_default` (A2 `U-01`).
+  - A project trusted decision accepts only the project, action, install, entry and operator the Host has verified. The decision record and the business write share one project-database transaction. Neither a sync record nor an entry audit field can issue a permit. The business result of a decision is read only as a summary, and frozen, from the `approval_outcomes` in the provider Manifest's sync set (`project-decisions.ts`); no plugin code runs.
+- Run after a change: `node scripts/run-tests.mjs --jobs 1 tests/project-approvals.test.ts tests/permission-matrix.test.ts`
+- Related handbooks: [docs/system/SECURITY-INVARIANTS.md](../../docs/system/SECURITY-INVARIANTS.md), [docs/system/CONTRACT-CHANGES.md](../../docs/system/CONTRACT-CHANGES.md), [Trusted decisions](../../specs/agent-approval/spec.md#36-可信决定); for the general requirements see [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../docs/system/DEVELOPMENT-REQUIREMENTS.md).

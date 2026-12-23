@@ -4,7 +4,8 @@ import { declaredPrompts } from "./fixtures/agent-prompts.js";
 // asserts the refusal itself and that nothing ran (specs/ai-interaction-experience D25, D27).
 import assert from "node:assert/strict";
 import test from "node:test";
-import { AgentHost, actionDigest, emptyCapabilityMatrix, registerAgentHostCapabilities } from "@molis-ai/molis-work-service-agent-host";
+import { AgentHost, registerAgentHostCapabilities } from "@molis-ai/molis-work-service-agent-host";
+import { actionDigest, emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host/testing";
 import { ActionError, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { agentOfferActions, type AgentRunOffer, type AgentRunView, type AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { testPermissionService } from "./fixtures/test-permissions.js";
@@ -33,7 +34,7 @@ function registered(options: { views?: ActionView[]; sessionOwner?: typeof owner
     { agentHost: () => host, projectId: () => owner.project_id, authority: () => ({ manifest: { roles: [], prompts: [] }, authorizedDirectories: [],
       actions: async () => ({
         discover: async () => options.views ?? [WRITE, DELETE],
-        check: async (_reference, input) => { counts.checked++; if (typeof (input as { text?: unknown }).text !== "string") throw new ActionError("actions.input_invalid", "text must be a string"); },
+        check: async (_reference, input) => { counts.checked++; if (typeof (input as { text?: unknown }).text !== "string") throw new ActionError("actions.input_invalid", "text must be a string", { text_key: "" }); },
         // As the composition's client does: the call's signal is checked again right before the action's effect.
         invoke: async (reference, input, signal) => { signal?.throwIfAborted(); counts.invoked.push({ reference, input }); return { saved: "ran" }; },
       }) }) });
@@ -80,12 +81,12 @@ test("S-29 (D25) a round of another plugin's session, an offer the round never m
 
 test("S-29 (D25) revoked access, an action switched off, gone or changed since the suggestion, or input the action refuses runs nothing", async () => {
   const revoked = registered();
-  await assert.rejects(revoked.call(input, live(() => { throw new ActionError("plugins.activation_revoked", "activation revoked"); })), refusedWith("plugins.activation_revoked"));
+  await assert.rejects(revoked.call(input, live(() => { throw new ActionError("plugins.activation_revoked", "activation revoked", { text_key: "" }); })), refusedWith("plugins.activation_revoked"));
   assert.equal(revoked.counts.invoked.length, 0);
   // Revoked after the action was found and its input checked, right before it would run: the last check refuses it.
   const late = registered();
   let checks = 0;
-  await assert.rejects(late.call(input, live(() => { if (++checks > 3) throw new ActionError("plugins.activation_revoked", "revoked before running"); })), refusedWith("plugins.activation_revoked"));
+  await assert.rejects(late.call(input, live(() => { if (++checks > 3) throw new ActionError("plugins.activation_revoked", "revoked before running", { text_key: "" }); })), refusedWith("plugins.activation_revoked"));
   assert.equal(late.counts.checked, 1, "it got as far as the check");
   assert.equal(late.counts.invoked.length, 0);
 
@@ -106,7 +107,7 @@ test("S-29 (D25) a click cancelled after the checks, right before the action wou
   const { call, counts } = registered();
   const controller = new AbortController();
   // Cancelled once the Host has found the action and checked the input: only the action's own last check is left.
-  const invocation = { ...live(), signal: controller.signal, beforeEffect: async () => { controller.abort(new ActionError("actions.cancelled", "the click was cancelled")); } };
+  const invocation = { ...live(), signal: controller.signal, beforeEffect: async () => { controller.abort(new ActionError("actions.cancelled", "the click was cancelled", { text_key: "" })); } };
   await assert.rejects(call(input, invocation), refusedWith("actions.cancelled"));
   assert.equal(counts.checked, 1, "it got as far as the check");
   assert.equal(counts.invoked.length, 0);

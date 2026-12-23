@@ -1,90 +1,85 @@
-# 桌面应用装配
+# Desktop app assembly
 
-把本地 Web 产品接入桌面窗口与菜单栏图标，并提供 macOS 发布工具。
+Connects the local web product to the desktop window and the menu bar icon, and provides macOS release tooling.
 
-包名：`@molis-ai/molis-work-app-desktop`。工作区内部包，通过仓库构建和 Host 装配使用。
+Package name: `@molis-ai/molis-work-app-desktop`. An internal workspace package, used through the repository build and Host assembly.
 
-## 一次典型调用
+## A typical call
 
-createDesktopWebHost 向 Local Host 注入桌面能力；项目目录装配由 openMolisWorkProjectCatalog 提供。页面通过 native bridge 与 Tauri 外壳交互，业务数据仍经各 Module 的公开接口访问；菜单栏的工作胶囊已在第 44 批删除。插件终端经平台启动终端服务打开（S-103），本包没有面板服务与启动配方（T-148）。
+createDesktopWebHost injects desktop capabilities into Local Host; project catalog assembly comes from openMolisWorkProjectCatalog. The page talks to the Tauri shell through a native bridge, and business data is still reached through the public interfaces of each Module. The work capsule in the menu bar was removed in batch 44. Plugin terminals open through the platform's terminal-launch service (S-103); this package has no panel service and no launch recipe (T-148).
 
-## 从哪里读代码
+## Where to read the code
 
-公开入口是 [src/index.ts](src/index.ts)。生产调用使用包名或 package.json 声明的子路径；下列链接用于定位实现，不是深层导入示例。
+The public entry is [src/index.ts](src/index.ts). Production calls use the package name or the subpaths declared in package.json; the links below help you locate the implementation and are not examples of deep imports.
 
-| 文件 | 用途 |
+| File | Purpose |
 | --- | --- |
-| [src/web-host.ts](src/web-host.ts) | 桌面 Web Host 装配 |
-| [src/project-catalog.ts](src/project-catalog.ts) | 项目目录装配 |
+| [src/web-host.ts](src/web-host.ts) | Desktop web Host assembly |
+| [src/host-adapters.ts](src/host-adapters.ts) | Project catalog, `MolisWorkServer`, and uninstall service adapters |
+| [src/server.ts](src/server.ts) | Composable headless server command and lifecycle (`runServer`, folded from `apps/server`) |
 
-可对照现有调用方 [apps/desktop/launchers/web/server.ts](../../apps/desktop/launchers/web/server.ts) 阅读装配方式。
+To see how it is assembled, read the existing caller [apps/desktop/launchers/web/server.ts](../../apps/desktop/launchers/web/server.ts).
 
-## 接入与边界
+## Integration and boundaries
 
-Tauri 工程、配置和资源已集中在本包的 `src-tauri/`，启动占位页在 `webview-placeholder/`（`tauri.conf.json` 设严格静态占位页 CSP：`default-src 'none'; style-src 'self'; script-src 'none'; ...`，配合 `webview-placeholder/placeholder.css`，动态页 `S-21` 仍由 `local-host` HTTP `PAGE_CSP` 守住）；本包不另建 Goal 状态机。App 构建、安装与 Developer ID 签名/公证是不同步骤，当前实现不能据此声称已公证或已公开发布。
+The Tauri project, its configuration and its resources are all in this package's `src-tauri/`, and the start-up placeholder page is in `webview-placeholder/`. `tauri.conf.json` sets a strict static CSP for the placeholder page (`default-src 'none'; style-src 'self'; script-src 'none'; ...`), used together with `webview-placeholder/placeholder.css`; for dynamic pages, `S-21` is still held by the `local-host` HTTP `PAGE_CSP`. This package does not build another Goal state machine. Building the App, installing it, and Developer ID signing and notarization are different steps, and the current implementation must not be taken as proof that it is notarized or publicly released.
 
-本包的装配依赖见 [package.json](package.json)；包之间的允许方向由仓库边界检查约束。
+For this package's assembly dependencies see [package.json](package.json). The repository boundary check constrains which directions between packages are allowed.
 
-桌面启动、原生命令分发及 Shelf 后台请求先用随机 challenge 和 Home 控制密钥验证本地服务的 HMAC 响应（端口与 LaunchAgent/CLI 统一优先 `4173`，被占回退 `4174–4199` + `run/endpoint.json`）。原生命令在 `main.rs` 实施分级 `S-14` IPC 校验：全部自定义命令强制核对 `main` 窗口与活跃端口精确来源，仅显式白名单的 5 个低危 UI 命令（`native_set_locale`、`shelf_surface_changed`、`shelf_setup_status`、`shelf_hotkey_status`、`runtime_settings_get`）可复用绑定活跃端口、令牌摘要与单调代次的 2.5 秒健康租约，其余所有写操作、敏感及未知命令一律失败关闭做实时 HMAC `/health?challenge=` 验权。健康巡检发现宿主短暂 4 秒抖动恢复且仍为同一 PID 时，经前端 `molis:host-reconnected` / `molisWorkHostReconnected` 平滑重连不刷新清空草稿（新 PID 重启仍整页重载以签发新 `WebSession`）。`RunEvent::ExitRequested` 拦截 `⌘Q` 与托盘退出，在后台 ≤400 ms 查询 `/health.active_work`：没有在跑的工作就直接退出，有在跑的工作或宿主没回答但子进程还活着时才弹 macOS 原生 `NSAlert` 确认（`D-40` B）。后台请求（`loopback_http.rs`）复用已验证的 TCP 连接再发送令牌和内容；端口上的任意 HTTP 服务不能冒充本 Home。原生 PTY 已移除，终端仍走工作台的 WebSocket PTY。对应 SYS-14 的 Rust/HTTP 负向用例证明协议拒绝，真实 macOS WKWebView `S5` 已按隔离 Home 实测并登记于 `SECURITY-INVARIANTS.md`。启动（`start_molis_work_web`）只等待桌面自己启动且仍存活的服务，等待上限见 [S-14](../../docs/system/security-invariants/S-14.md)，只认证明可验、`status` 为 `ok` 的回答；宿主还在启动时回的 503 不算回答。后台请求也只发给 `ok` 的服务。
+Desktop start-up, native command dispatch and Shelf background requests first verify the HMAC response of the local service with a random challenge and the Home control secret (the port, the LaunchAgent and the CLI all prefer `4173`; if it is taken, they fall back to `4174–4199` plus `run/endpoint.json`). `main.rs` enforces a graded `S-14` IPC check on native commands. Every custom command must verify the `main` window and the exact origin of the active port. Only the 5 low-risk UI commands on an explicit allowlist (`native_set_locale`, `shelf_surface_changed`, `shelf_setup_status`, `shelf_hotkey_status`, `runtime_settings_get`) may reuse a 2.5-second health lease that is bound to the active port, the token digest and a monotonic generation. Every other write, every sensitive command and every unknown command fails closed and verifies in real time with an HMAC `/health?challenge=` check. When the health patrol finds that the Host recovered from a brief 4-second stall and is still the same PID, it reconnects smoothly through the front-end `molis:host-reconnected` / `molisWorkHostReconnected` without a refresh that would clear drafts (a restart with a new PID still reloads the whole page to issue a new `WebSession`). `RunEvent::ExitRequested` intercepts `⌘Q` and the tray quit, and queries `/health.active_work` in the background for at most 400 ms. If no work is running, it exits at once; it shows the native macOS `NSAlert` for confirmation only when work is running, or when the Host does not answer but its child process is still alive (`D-40` B). Background requests (`loopback_http.rs`) reuse the verified TCP connection before they send the token and the content, so an arbitrary HTTP service on the port cannot pose as this Home. The native PTY was removed; terminals still go through the workbench's WebSocket PTY. The Rust/HTTP negative cases for SYS-14 prove that the protocol refuses, and the real macOS WKWebView `S5` was measured with an isolated Home and is recorded in `SECURITY-INVARIANTS.md`. Start-up (`start_molis_work_web`) waits only for the service that the desktop itself started and that is still alive; for the wait limit see [S-14](../../docs/system/security-invariants/S-14.md). It accepts only an answer that proves itself and whose `status` is `ok`; a 503 returned while the Host is still starting is not an answer. Background requests are also sent only to a service that is `ok`.
 
-## 产品启动与打包
+## Product start-up and packaging
 
-`launchers/` 保存 CLI、MCP、Web 的最终产品启动装配；它使用根产品 manifest 的依赖，由根 `tsconfig.json` 编译到原来的 `dist/cli`、`dist/mcp`、`dist/web`。协议实现仍在 CLI/MCP App，业务装配仍在 Local Host。
+`launchers/` holds the final product start-up assembly for CLI, MCP and Web. It uses the dependencies of the root product manifest, and the root `tsconfig.json` compiles it into the original `dist/cli`, `dist/mcp` and `dist/web`. The CLI protocol lives in Local Host (`apps/local-host/src/cli-protocol.ts`), the headless server command lives in `src/server.ts`, the MCP protocol stays in `apps/mcp`, and the business assembly stays in Local Host.
 
-CLI 的正常回答与退出码由原命令分发器负责；入口之外的意外拒绝只写现有 Host 的安全日志并退出 1。Web 收到 SIGINT/SIGTERM 后只发起一次关闭，先停接纳与空闲连接，给现有 owner 一轮事件循环结束流，再终止剩余活动 HTTP 和本服务登记的 socket（含升级后的 WebSocket）；HTTP/Host 清理和这些 socket 的实际 close 回调完成后才退出 0。关闭拒绝或原 2 秒界限内仍未完成则写安全诊断并退出 1，不宣称剩余清理已经完成。相关真实构建入口回归见 [desktop-entry-failures.test.ts](../../tests/desktop-entry-failures.test.ts)，含实际 SSE、认证 PTY、未完成请求与真实卡死对照。
+The normal answers and exit codes of the CLI are owned by the original command dispatcher. An unexpected refusal outside the entry only writes to the existing Host security log and exits with 1. When Web receives SIGINT/SIGTERM, it starts closing only once. It first stops accepting connections and closes idle ones, gives the existing owner one event-loop turn to finish its streams, and then ends the remaining active HTTP connections and the sockets this service registered (including upgraded WebSockets). It exits with 0 only after HTTP/Host cleanup and the actual close callbacks of those sockets are done. If a close is refused, or is still not done within the graceful shutdown budget (13 seconds in `web_service.rs`'s `HOST_GRACEFUL_SHUTDOWN_BUDGET`, `>= 12s`), it writes a security diagnostic and exits with 1, and does not claim the remaining cleanup is done. For the matching regression through the real build entry see [desktop-entry-failures.test.ts](../../tests/desktop-entry-failures.test.ts), which includes real SSE, an authenticated PTY, unfinished requests and a comparison with a real hang.
 
-桌面 Rust 入口为 `adapters/tauri/src/main.rs`，`src-tauri/Cargo.toml` 指向它。仓库根运行 `pnpm desktop` 启动开发版，`pnpm desktop:build:macos` 构建 App/DMG；后者会准备本地 Runtime 资源，但不会自动安装应用。
+The desktop Rust entry is `adapters/tauri/src/main.rs`, and `src-tauri/Cargo.toml` points to it. Run `pnpm desktop` in the repository root to start the development build, and `pnpm desktop:build:macos` to build the App/DMG. The latter prepares the local Runtime resources but does not install the app automatically.
 
-桌面拉起的本机服务把输出写到 Home 的 `logs/desktop-host.log`（两份轮转、每份至多 5 MiB，见 `host_log.rs`），启动环境在继承的进程环境之上加登录 shell 里固定名单上的变量与系统 HTTP(S) 代理（`runtime_env.rs`）；`config/desktop.json` 记「关掉窗口后继续运行」、窗口位置与缩放（`desktop_config.rs`），每项单独读写、不按格式版本号拒读；同一 Home 只运行一个桌面（`single_instance.rs`）；与本机服务的 HTTP 只有 `loopback_http.rs` 一份。细节见 [docs/platform/DESKTOP.md](../../docs/platform/DESKTOP.md)「当前真实能力」。
+The local service the desktop starts writes its output to `logs/desktop-host.log` in the Home (two rotated files, at most 5 MiB each, see `host_log.rs`). The start-up environment starts cleared (`command.env_clear()` in `runtime_env.rs`) and adds only the variables owned by the launcher plus a fixed allowlist from the login shell and the system HTTP(S) proxy. `config/desktop.json` records "keep running after the window closes", the window position and the zoom (`desktop_config.rs`); each item is read and written on its own and is not refused by a format version number. Only one desktop runs per Home (`single_instance.rs`). `loopback_http.rs` is the only place for HTTP with the local service. For details see "What it can really do today" in [docs/platform/DESKTOP.md](../../docs/platform/DESKTOP.md).
 
-主窗口将系统文件拖放交给 WebKit 的 HTML5 拖放处理（`dragDropEnabled: false`），由页面现有的 drop 入口接收图片与文件；不得让 Tauri 的原生拖放接管后丢弃事件。Shelf 的原生拖拽路径不变。macOS 截图浮动缩略图、Finder 图片以及保存后重开需要用实际 App 验证，浏览器用例不能替代。
+The main window hands system file drops to WebKit's HTML5 drag and drop (`dragDropEnabled: false`), and the page's existing drop entry receives images and files. Tauri's native drag and drop must not take over and then discard the event. The native drag path of the Shelf is unchanged. The macOS screenshot floating thumbnail, Finder images and reopening after save must be verified with the real App; browser cases cannot replace that.
 
-## 本地开发
+## Local development
 
-以下命令在**仓库根目录**执行，使用 Node.js 24+ 与仓库配置的 pnpm。首次准备运行 `pnpm install --frozen-lockfile` 和 `pnpm build`；之后可单独检查此包。
+Run these commands in the **repository root**, with Node.js 24+ and the pnpm the repository configures. For the first setup run `pnpm install --frozen-lockfile` and `pnpm build`; after that you can check this package alone.
 
 ```bash
 pnpm --filter @molis-ai/molis-work-app-desktop typecheck
 pnpm --filter @molis-ai/molis-work-app-desktop build
 ```
 
-已有行为示例与回归：[desktop-tui.test.ts](../../tests/desktop-tui.test.ts)。完成上述构建后运行：
+Examples of existing behavior and regressions: [desktop-tui.test.ts](../../tests/desktop-tui.test.ts). After the build above, run:
 
 ```bash
 node scripts/run-tests.mjs tests/desktop-tui.test.ts
 ```
 
-这些测试使用隔离数据或注入端口；Provider/桌面相关测试的通过不等于真实账户连接、安装或发布验收。
+These tests use isolated data or injected ports. Passing Provider or desktop tests does not mean a real account connection, install or release has been accepted.
 
-## Native login entry
+## Development requirements
 
-The desktop bridge reads login methods with exactly `GET /api/personal/login?entry=1`. This read does not start a login or send the control token. A retry of the matching POST can carry only the previous attempt’s 32-byte base64url nonce in addition to the native headers. The host verifies ownership. Never forward arbitrary WebView headers or credentials through this bridge.
+When production MCP needs the Host, it starts the `bin/molis-work-web` installed in the current Home on demand. It passes only the fixed Home and the configured port, and registers no login service. The first readiness wait of Web is bounded, and it forwards only after the Home health check is authenticated. After MCP exits, the Host stays resident; the App reuses an external Host under the existing rules and does not take over its Child or owner. An MCP cancel or EOF ends only the wait and the HTTP of that request. A Web start-up failure returns a safe error code through the private fd 3. The safety limits (probe only a trusted loopback address and the fixed port, take the command only from the entry installed under the Home, an environment allowlist, and the closing of fd 3) are S-78 ([SECURITY-INVARIANTS](../../docs/system/SECURITY-INVARIANTS.md)).
 
-## 开发要求
+Start and wait (`apps/local-host/src/mcp-resident-start.ts`): one call has a total budget of 20 seconds, a single probe takes at most 1 second, and the back-off is 250 milliseconds and can be interrupted. Within one MCP process, waits are merged by Home and origin, and the cancellation of each call does not affect the others; the start is aborted only when the last waiter leaves. A Host that already answers at the address with the right identity but is still starting is only waited for. A wrong identity, a different Home or a malformed response fails at once; it does not end that process and does not change the port. A silent listener is only re-probed within the budget, and a timeout caused by it must not be used to start a candidate. It starts only when it is sure that nothing is listening and the address is `127.0.0.1`; when the configured address is IPv6-only and not running, it returns `actions.service_unavailable`. When two MCPs see no service at the same time, each may start a candidate, and only the one that takes the Home storage ownership continues while the other exits (`storage.owner.busy` stays as the failure reason). Starting only once is not guaranteed, and no lock, PID table or lease is added. If the connection drops or the Host is replaced after a business request was sent, it never starts again or replays (`actions.delivery_unknown`); only the next new request probes again.
 
-生产 MCP 在需要宿主时按需启动当前 Home 已安装的 `bin/molis-work-web`，只传固定 Home 与配置端口，不注册登录服务。Web 初次就绪有界，Home 健康认证通过才转发；MCP 退出后宿主继续常驻，App 按现有规则复用外部宿主，不接管其 Child 或 owner。MCP 取消/EOF 只结束该请求的等待与 HTTP，Web 启动失败经私有 fd 3 返回安全错误码。安全约束（只探测受信回环地址与固定端口、命令只取 Home 下已安装入口、环境白名单、fd 3 的收尾）是 S-78（[SECURITY-INVARIANTS](../../docs/system/SECURITY-INVARIANTS.md)）。
+The exit policy is to stay resident: an MCP exit, a disconnect, or the end of a single call never stops the Host. A directly started process is not registered as a login service and is not restarted after a crash. There is no idle exit, because the last MCP disconnecting does not mean the Home is idle (the App, the schedule and background Agents may still use it). Stopping the Host goes through explicit service management; it does not end an external process by the PID that health returns.
 
-启动与等待（`apps/local-host/src/mcp-resident-start.ts`）：一次调用总预算 20 秒，单次探测不超过 1 秒，250 毫秒可中断退避；同一 MCP 进程内按 Home 与 origin 合并等待，各调用的取消互不影响，最后一个等待者离开才中止这次启动。地址上已有身份正确但仍在启动的宿主只等待；身份不符、属于别的 Home 或响应畸形时直接失败，不终止它、不换端口；静默监听者只在预算内重探测，不能据其超时启动候选。只有确认没有监听者、且地址是 `127.0.0.1` 时才启动，配置为未运行的 IPv6-only 地址时返回 `actions.service_unavailable`。两个 MCP 同时观察到无服务时可能各起一个候选，只有取得 Home 存储所有权的那个继续，其余退出（`storage.owner.busy` 保留为失败原因）；不保证只启动一次，也不新增锁、PID 表或租约。业务请求送出后断连或宿主更换不会再启动或重放（`actions.delivery_unknown`），下一次新请求才重新探测。
+- Owns: the composition root of the macOS product shell and the native bridge, and the CLI, MCP and Web launchers (`launchers/`).
+- Does not own: business facts, Module rules, or Runtime state.
+- Public entry: `@molis-ai/molis-work-app-desktop` (`src/index.ts`, exported through `dist`, with no deep imports into `src/`); contract `@molis-ai/molis-work-contracts/platform/app-host`.
+- Depends on: composition root: assembles the registered packages as listed in `package.json`, and does only assembly and IO, with no business rules. For the direction see the [package boundary rules](../../docs/system/PACKAGE-BOUNDARIES.md), section 1.
+- Invariants:
+  - A launcher only prepares the environment and forwards: MCP stdio goes through the action gateway to the resident Web Host, and no separate executor is started.
+  - It writes no business database directly. Native adapters such as the panel, the menu bar and hotkeys carry no business judgment.
+  - Building, installing and signing/notarization are different steps; a passing build does not mean the app is notarized or released.
+- Run after a change: `node scripts/run-tests.mjs tests/desktop-shell-bootstrap.test.ts tests/desktop-tui.test.ts tests/action-mcp-stdio.test.ts`
+- Related handbooks: [docs/platform/DESKTOP.md](../../docs/platform/DESKTOP.md), [docs/platform/LOCAL-HOST.md](../../docs/platform/LOCAL-HOST.md); for the general requirements see [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../docs/system/DEVELOPMENT-REQUIREMENTS.md).
 
-退出策略是常驻：MCP 退出、断线或单次调用结束都不停宿主，直接启动的进程不注册成登录服务、崩溃后不自动拉起。不做空闲退出，因为最后一个 MCP 断开不等于 Home 空闲（App、调度与后台 Agent 仍可能用它）；停宿主走显式服务管理，不按 health 返回的 PID 终止外部进程。
+## Further reading
 
-- 负责：macOS 产品外壳与原生桥的组合根，以及 CLI、MCP、Web 的启动器（`launchers/`）。
-- 不负责：业务事实、Module 规则、Runtime 状态。
-- 公开入口：`@molis-ai/molis-work-app-desktop`（`src/index.ts`，经 `dist` 导出，不深入 `src/` 导入）；合同 `@molis-ai/molis-work-contracts/platform/app-host`。
-- 依赖：组合根：按 `package.json` 装配已登记的包，只做装配与 IO，不写业务规则。方向见[包边界规则](../../docs/system/PACKAGE-BOUNDARIES.md)第 1 节。
-- 不变量：
-  - 启动器只准备环境并转发：MCP stdio 经动作网关转给常驻 Web 宿主，不另起执行器。
-  - 不直接写业务数据库；面板、菜单栏、热键等原生适配不承载业务判断。
-  - 构建、安装与签名/公证是不同步骤，构建通过不等于已公证或已发布。
-- 改动后必跑：`node scripts/run-tests.mjs tests/desktop-shell-bootstrap.test.ts tests/desktop-tui.test.ts tests/action-mcp-stdio.test.ts`
-- 相关手册：[docs/platform/DESKTOP.md](../../docs/platform/DESKTOP.md)、[docs/platform/LOCAL-HOST.md](../../docs/platform/LOCAL-HOST.md)；通用要求见 [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../docs/system/DEVELOPMENT-REQUIREMENTS.md)。
-
-## 进一步阅读
-
-- [职责与接入说明](../../docs/platform/DESKTOP.md)
-- [架构与当前实现索引](../../docs/SSOT-MATRIX.md)
+- [Responsibilities and integration](../../docs/platform/DESKTOP.md)
+- [Architecture and index of the current implementation](../../docs/SSOT-MATRIX.md)
 
 
-上述状态用于追踪架构实现范围；当前行为以本包公开入口、调用方和对应测试为准。
-
-The macOS workspace wake notification asks only the main window at the verified Host origin to resume automatic sync. Focus and reconnect use the same opt-in scheduler.
+The status above tracks the scope of the architecture implementation. Current behavior is defined by this package's public entry, its callers and the matching tests.

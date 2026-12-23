@@ -5,6 +5,7 @@ import { projectPluginRevisionAt } from "./fixtures/project-plugin-settings.js";
 // 「新建」 button for each plugin the page shows that declares one, so the Pages button is where a hidden Pages would leak back in.
 import assert from "node:assert/strict";
 import test from "node:test";
+import { goalParts, readGoalsStage } from "./fixtures/goals-stage.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 
 const PAGES_CREATE = 'data-placement-create="pages"';
@@ -21,10 +22,16 @@ test("RAC-712 a project that hid Pages has no Pages create button in its page, r
     assert.equal(response.status, 200, `${path}: ${body.slice(0, 200)}`);
     return body;
   };
+  const read = async (route_kind: "document" | "refresh") => {
+    const page = await readGoalsStage(origin + prefix, { route_kind, goal_id: goalId, view: "current" });
+    const html = goalParts(page, current.project_id, "Shown plugins")[route_kind]();
+    assert.ok(html);
+    return html;
+  };
   const surfaces = async () => ({
     page: await html(`/goals/${encodeURIComponent(goalId)}`),
-    refresh: await html(`/api/board/refresh?goal_id=${encodeURIComponent(goalId)}`),
-    document: await html(`/api/goals/${encodeURIComponent(goalId)}/document`),
+    refresh: await read("refresh"),
+    document: await read("document"),
   });
   const withPages = (all: { page: string; refresh: string; document: string }) => ({
     // Post-SLIM-06 6B, Goals' document renders in a deferred srcdoc surface; the project shell reflects shown plugins via its plugin rail/strip entries.

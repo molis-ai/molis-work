@@ -1,3 +1,4 @@
+import type { InteractionQuestionView } from "../platform/ui-surface-types.js";
 
 /** The kinds of question. A question that names no type is a choice question. */
 /** The identifier syntax accepted by the Agent runtime (QUESTION_ID_PATTERN). */
@@ -120,6 +121,8 @@ export const AGENT_QUESTION_UNAVAILABLE_KEYS = {
  * answering on the user's behalf is the one thing a question surface must not do.
  */
 export interface AgentPendingQuestion {
+  /** Set only by the execution owner for an information request to the assigning session. */
+  information?: { parent_session: string; asked_at: string };
   pending_id: string;
   pending_revision?: number;
   /** Position of the original waiting event among this Run's visible entries. */
@@ -145,11 +148,14 @@ export interface AgentPendingQuestion {
   unavailable_code?: typeof AGENT_QUESTION_UNAVAILABLE_CODES[number];
 }
 
+/** The phase a round has while its question takes an answer: pure Q&A never enters reconcile-required, even when parked at a restart. */
+export const answerablePhase = (_question: Pick<AgentPendingQuestion, "parked">) => "awaiting-input" as const;
+
 /**
  * What a plugin action that asks the person first, without an Agent run, answers instead of its result
  * (specs/ai-interaction-experience S1): `{ status: "needs_input", interaction }`; it is called again with the answer. The plugin
- * keeps what it asked and checks the answer against it. On any plugin route the Host draws the questions as the shared question
- * card (`html`), and a refusal whose `details.problems` are `AgentQuestionProblem`s gets each field's line in the reader's
+ * keeps what it asked and checks the answer against it. On any plugin route the Host supplies the shared question
+ * view (`view`), and a refusal whose `details.problems` are `AgentQuestionProblem`s gets each field's line in the reader's
  * language (`details.errors`, keyed `q<index>`). Choice questions only, until every card draws the other types.
  */
 export interface InteractionRequest {
@@ -159,8 +165,8 @@ export interface InteractionRequest {
   questions: AgentQuestion[];
   /** What answering leads to, in the plugin's words: the card's footer line. */
   note?: string;
-  /** Added by the Host on the way out: the shared question card. */
-  html?: string;
+  /** Localized question data for the SDK browser renderer. */
+  view?: InteractionQuestionView;
 }
 export interface InteractionRequestResult { status: "needs_input"; interaction: InteractionRequest }
 

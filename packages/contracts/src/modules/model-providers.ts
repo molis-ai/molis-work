@@ -1,11 +1,4 @@
-
-/**
- * Model providers the user configured, and the shape each one speaks.
- *
- * A provider's key never appears in these records. It lives in the Host's
- * secret store and is named here by an opaque reference, so a provider list can
- * be read, rendered and logged without ever touching the credential.
- */
+import { defineErrorCodes, type ActionErrorKind, type ActionRecovery } from "../platform/action-errors-and-client.js";
 
 /** The request shapes the product speaks (SLIM-11 unifies text, image, and TypeSafe providers under ModelProviderRecord). */
 // R8: protocol catalog. These identifiers are shared by settings, plugins, persisted records and inference.
@@ -15,10 +8,17 @@ export function isImageModelApiFormat(value: unknown): value is ImageModelApiFor
   return IMAGE_MODEL_API_FORMATS.some(format => value === format);
 }
 
+/** Speech to text: a recording goes up as a file, its words come back. */
+export const TRANSCRIPTION_MODEL_API_FORMATS = ["openai-transcriptions"] as const;
+type TranscriptionModelApiFormat = (typeof TRANSCRIPTION_MODEL_API_FORMATS)[number];
+export function isTranscriptionModelApiFormat(value: unknown): value is TranscriptionModelApiFormat {
+  return TRANSCRIPTION_MODEL_API_FORMATS.some(format => value === format);
+}
+
 const textFormats = ["anthropic-messages", "openai-chat-completions"] as const;
-export type ModelApiFormat = (typeof textFormats)[number] | ImageModelApiFormat | "typesafe";
+export type ModelApiFormat = (typeof textFormats)[number] | ImageModelApiFormat | TranscriptionModelApiFormat | "typesafe";
 export const TEXT_MODEL_API_FORMATS: readonly ModelApiFormat[] = textFormats;
-export const ALL_MODEL_API_FORMATS: readonly ModelApiFormat[] = [...textFormats, ...IMAGE_MODEL_API_FORMATS, "typesafe"];
+export const ALL_MODEL_API_FORMATS: readonly ModelApiFormat[] = [...textFormats, ...IMAGE_MODEL_API_FORMATS, ...TRANSCRIPTION_MODEL_API_FORMATS, "typesafe"];
 
 /** Public choices from the model-provider templates. A custom service specifies its own model and sizes. */
 export interface ImageModelTemplate {
@@ -40,12 +40,83 @@ export function isModelIdleMinutes(value: unknown): value is number {
   return typeof value === "number" && Number.isInteger(value) && value >= MODEL_IDLE_MINUTES_SCHEMA.minimum && value <= MODEL_IDLE_MINUTES_SCHEMA.maximum;
 }
 
+/**
+ * The person's backup for their default text model in single calls (104-1). Off unless set. It is used only for a call that names no
+ * model, only after a temporary failure, and only while the backup's service is still the one the person confirmed: `confirmed_origin`
+ * is the origin they saw when choosing it, so a backup moved to another address is not confirmed until they choose it again.
+ */
+export const MODEL_FALLBACK_SETTING = "model.fallback_selection";
+export interface ModelFallbackSelection { provider_id: string; model_id: string; confirmed_origin: string }
+/** `{}` is off, the default. */
+export type ModelFallbackSetting = ModelFallbackSelection | { [K in keyof ModelFallbackSelection]?: never };
+export const MODEL_FALLBACK_SCHEMA = { type: "object", required: [] as string[], properties: {
+  provider_id: { type: "string", minLength: 1 }, model_id: { type: "string", minLength: 1 }, confirmed_origin: { type: "string", minLength: 1 } } } as const;
+export function isModelFallbackSetting(value: unknown): value is ModelFallbackSetting {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  const fields = Object.entries(value);
+  return fields.length === 0 || (fields.length === 3 && ["provider_id", "model_id", "confirmed_origin"]
+    .every(name => typeof (value as Record<string, unknown>)[name] === "string" && ((value as Record<string, string>)[name] as string).trim() !== ""));
+}
+
+/**
+ * The model the person has judgments made by (124-3a, decision 112 ⑤): rules, sorting and suggestions. `{}`, the default, follows their
+ * default text model; so does a choice that is switched off or gone, and the settings sentence says so.
+ */
+export const JUDGMENT_MODEL_SETTING = "model.judgment_selection";
+export interface JudgmentModelSelection { provider_id: string; model_id: string }
+export type JudgmentModelSetting = JudgmentModelSelection | { [K in keyof JudgmentModelSelection]?: never };
+export const JUDGMENT_MODEL_SCHEMA = { type: "object", required: [] as string[], properties: {
+  provider_id: { type: "string", minLength: 1 }, model_id: { type: "string", minLength: 1 } } } as const;
+export function isJudgmentModelSetting(value: unknown): value is JudgmentModelSetting {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  const { provider_id, model_id, ...rest } = value as Record<string, unknown>;
+  if (Object.keys(rest).length) return false;
+  if (provider_id === undefined && model_id === undefined) return true;
+  return typeof provider_id === "string" && provider_id.trim() !== "" && typeof model_id === "string" && model_id.trim() !== "";
+}
+
 /** The window the runtime assumes for a model that states none (`DEFAULT_CONTEXT_WINDOW_TOKENS` of the SDK), said in the settings. */
 export const ASSUMED_MODEL_WINDOW_TOKENS = 120_000;
 /** The person's compaction rate for a model. The top leaves the reply some room; the runtime reserves the rest (`prologue-frozen.ts`). */
 export const COMPACT_AT_PERCENT = { minimum: 1, maximum: 95 } as const;
 export function isCompactAtPercent(value: unknown): value is number {
   return typeof value === "number" && Number.isInteger(value) && value >= COMPACT_AT_PERCENT.minimum && value <= COMPACT_AT_PERCENT.maximum;
+}
+
+/**
+ * What a model costs, as the person set it (75-A, decision 99 ⑥): amounts in `currency` per million tokens. A cache tier left out is billed
+ * at the input rate. The product's one price table is these fields of the person's model settings; nothing else holds a price.
+ */
+export interface ModelPrice {
+  /** ISO 4217 code, upper case (`USD`, `CNY`). */
+  currency: string;
+  input: number;
+  output: number;
+  cache_read?: number;
+  cache_write?: number;
+}
+
+/** Price editor choices. No credentials, addresses or connection identifiers leave the catalog here. */
+export interface ModelPriceChoice {
+  readonly provider_id: string;
+  readonly provider_name: string;
+  readonly model_id: string;
+  readonly protocol: string;
+  readonly updated_at: string;
+  readonly local: boolean;
+  readonly price?: ModelPrice;
+}
+
+/** A price the store keeps and the estimator uses: a currency code and amounts that are finite and not negative. */
+export function isModelPrice(value: unknown): value is ModelPrice {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  const price = value as Record<string, unknown>;
+  const amount = (field: unknown) => typeof field === "number" && Number.isFinite(field) && field >= 0;
+  return Object.keys(price).every(key => ["currency", "input", "output", "cache_read", "cache_write"].includes(key))
+    // A currency is a code, not a word read for meaning: the format alone keeps two spellings of one currency from being summed apart.
+    && typeof price.currency === "string" && /^[A-Z]{3}$/.test(price.currency)
+    && amount(price.input) && amount(price.output)
+    && (price.cache_read === undefined || amount(price.cache_read)) && (price.cache_write === undefined || amount(price.cache_write));
 }
 
 export interface ModelRecord {
@@ -64,6 +135,13 @@ export interface ModelRecord {
    * and no effort is offered or sent — accepting the field is the provider's matter, not something a format implies.
    */
   reasoning_effort?: boolean;
+  /**
+   * The person marked that this model takes an explicit "thinking off" in its request. Some models think whenever nothing is said, and
+   * others answer the field with an error, even within one service. Absent: not marked, and turning thinking off sends no field.
+   */
+  thinking_off?: boolean;
+  /** The person's price for this model. Absent: no amount is estimated for it, only its tokens are shown (75-A). */
+  price?: ModelPrice;
   enabled: boolean;
 }
 
@@ -131,7 +209,7 @@ export interface ModelProviderRecord {
   enabled: boolean;
   /** Absent means `DEFAULT_PROMPT_CACHE_MODE` (`best-effort`). `off` behaves exactly as if caching did not exist. */
   prompt_cache?: ModelPromptCacheMode;
-  /** Absent means `off`: no thinking field is sent at all. `adaptive` or a budget (`{ type: "enabled", budget_tokens }`) turns it on. */
+  /** Absent means `off`: a model marked `thinking_off` is told so, any other is sent no thinking field. `adaptive` or a budget (`{ type: "enabled", budget_tokens }`) turns it on. */
   thinking?: ModelThinkingMode;
   models: ModelRecord[];
   created_at: string;
@@ -163,13 +241,13 @@ export function inspectPromptCacheChoice(
 ): string | null {
   if ((provider.prompt_cache ?? DEFAULT_PROMPT_CACHE_MODE) !== "required") return null;
   if (promptCacheIsClientControlled(provider.api_format)) return null;
-  return "这个 API 格式没有可以由我们打开的缓存断点，选不了「要求缓存支持」";
+  return "This API format does not support client-controlled prompt cache breakpoints";
 }
 
 /** Why this provider cannot think, or null when it can. Text model formats (Anthropic thinking and OpenAI-compatible reasoning_effort) support it. */
 export function inspectThinkingChoice(provider: Pick<ModelProviderRecord, "api_format" | "thinking">): string | null {
   if ((provider.thinking ?? "off") === "off" || TEXT_MODEL_API_FORMATS.includes(provider.api_format)) return null;
-  return "这个 API 格式没有思考档可以打开，选不了「思考」";
+  return "This API format does not support thinking mode";
 }
 
 /**
@@ -194,14 +272,52 @@ export interface ModelProviderHealth {
   last_check?: ModelProviderCheck;
 }
 
+/**
+ * Why a model call or a provider check failed for the provider's reason: a closed set, raised as `model_provider.<reason>` with that kind.
+ * A model call gets its reason where the runtime's error comes in (agent-host `modelFailureReason`), the same for a single call and a
+ * run. `key_rejected` is the key itself refused (401), `permission_denied` a key that may not use this model or feature (403),
+ * `quota_exhausted` an account with nothing left, apart from `rate_limited` (wait and try again). `check_failed` is only a check's.
+ */
+export const MODEL_PROVIDER_REASONS = {
+  key_rejected: "forbidden", permission_denied: "forbidden", quota_exhausted: "rate_limited", rate_limited: "rate_limited",
+  request_refused: "invalid", provider_failed: "upstream", unreachable: "unavailable", keyless_remote: "invalid", timed_out: "timeout",
+  response_invalid: "upstream", context_overflow: "too_large", content_refused: "upstream", output_truncated: "upstream", check_failed: "internal",
+} as const satisfies Readonly<Record<string, ActionErrorKind>>;
+export type ModelProviderCheckReason = keyof typeof MODEL_PROVIDER_REASONS;
+
+/**
+ * What the person can do about each reason. A model call that failed did nothing else, so trying it again is safe where waiting helps;
+ * a refusal of the key, the account or the request is fixed in the model settings first. A refused or cut-off answer offers no step.
+ */
+export const MODEL_FAILURE_RECOVERIES = {
+  key_rejected: "open_model_settings", permission_denied: "open_model_settings", quota_exhausted: "open_model_settings",
+  rate_limited: "retry", request_refused: "open_model_settings", provider_failed: "retry", unreachable: "retry",
+  keyless_remote: "open_model_settings", timed_out: "retry", response_invalid: "retry", context_overflow: "adjust_materials",
+  check_failed: "open_model_settings",
+} as const satisfies Readonly<Partial<Record<ModelProviderCheckReason, ActionRecovery>>>;
+export const modelProviderCheckErrors = /* @__PURE__ */ defineErrorCodes("model_provider", MODEL_PROVIDER_REASONS, MODEL_FAILURE_RECOVERIES);
+
+export function modelFailureRecovery(reason: ModelProviderCheckReason): ActionRecovery | undefined {
+  return Object.hasOwn(MODEL_FAILURE_RECOVERIES, reason) ? MODEL_FAILURE_RECOVERIES[reason as keyof typeof MODEL_FAILURE_RECOVERIES] : undefined;
+}
+
+/**
+ * The workbench's words for each reason. They are the Host's: it says them by the code (and, on `plugin.model_failed`, `details.reason`),
+ * and they are not among the shared words a plugin may name.
+ */
+export const MODEL_FAILURE_TEXT_KEYS = {
+  key_rejected: "common.error.model-auth", permission_denied: "common.error.model-permission", quota_exhausted: "common.error.model-quota",
+  rate_limited: "common.error.model-rate-limit", request_refused: "common.error.model-request-refused", provider_failed: "common.error.model-unavailable",
+  unreachable: "common.error.model-network", keyless_remote: "common.error.model-keyless-remote",
+  timed_out: "common.error.model-timed-out", response_invalid: "common.error.model-failed",
+  context_overflow: "common.error.model-context-overflow", content_refused: "common.error.model-refused",
+  output_truncated: "common.error.model-output-truncated", check_failed: "common.error.model-failed",
+} as const satisfies Record<ModelProviderCheckReason, string>;
+
 export interface ModelProviderCheck {
   at: string;
   outcome: "connected" | "failed";
-  /**
-   * A stable reason when it failed: one of the `model_provider.*` codes the Host declares (`key_rejected`, `rate_limited`, `request_refused`,
-   * `provider_failed`, `unreachable`, `timed_out`, `response_invalid`, `check_failed`). `rate_limited` covers an exhausted account as well
-   * while the model path reports the status only.
-   */
+  /** A stable reason when it failed: `model_provider.<reason>` of `MODEL_PROVIDER_REASONS`. */
   code?: string;
   /** Set when the service asked to wait (rate limit). */
   retry_at?: string;
@@ -220,32 +336,19 @@ export function providerHealth(
   hasCredential: boolean,
 ): ModelProviderHealth {
   if (!provider.enabled) {
-    return { provider_id: provider.provider_id, status: "disabled", detail: "已关闭" };
+    return { provider_id: provider.provider_id, status: "disabled", detail: "Disabled" };
   }
   if (!hasCredential && provider.auth_mode !== "none" && provider.auth_mode !== "molis_account") {
-    return { provider_id: provider.provider_id, status: "needs-credential", detail: "还没有填 API Key" };
+    return { provider_id: provider.provider_id, status: "needs-credential", detail: "API key not configured" };
   }
   if (provider.api_format !== "typesafe" && !provider.models.some((model) => model.enabled)) {
-    return { provider_id: provider.provider_id, status: "no-models", detail: "没有启用任何模型" };
+    return { provider_id: provider.provider_id, status: "no-models", detail: "No models enabled" };
   }
   return { provider_id: provider.provider_id, status: "ready", detail: "" };
 }
 
-export interface ModelRequestShape {
-  url: string;
-  headers: Record<string, string>;
-  /** Where the reply text sits in the response, as a dotted description for logs. */
-  reply_path: string;
-}
-
 const TRAILING_SLASHES = /\/+$/u;
 
-/**
- * Where a request goes and what identifies it, per format.
- *
- * Both shapes are exercised against a live provider by `scripts/verify-model.mjs`;
- * the paths below are the ones that actually answered.
- */
 function hasCompletionEndpoint(base: string): boolean {
   try {
     return /\/(?:chat\/)?completions$/iu.test(new URL(base).pathname);
@@ -254,9 +357,9 @@ function hasCompletionEndpoint(base: string): boolean {
   }
 }
 
-function anthropicMessagesUrl(base: string): string {
-  if (/\/messages$/u.test(base)) return base;
-  return /\/v1$/u.test(base) ? `${base}/messages` : `${base}/v1/messages`;
+export function anthropicApiUrl(base: string, resource: "messages" | "models"): string {
+  if (base.endsWith("/messages")) return base.slice(0, -"messages".length) + resource;
+  return base.endsWith("/v1") ? `${base}/${resource}` : `${base}/v1/${resource}`;
 }
 
 // R8: third-party wire format. Both model listing and inference negotiate this Anthropic API revision.
@@ -264,44 +367,29 @@ export function anthropicHeaders(apiKey: string): Record<string, string> {
   return { "anthropic-version": "2023-06-01", ...(apiKey ? { "x-api-key": apiKey } : {}) };
 }
 
-export function modelRequestShape(
+/**
+ * Where a model request goes, per API format. Both text shapes are exercised against a live provider by `scripts/verify-model.mjs`.
+ */
+export function modelEndpointUrl(
   provider: Pick<ModelProviderRecord, "base_url" | "api_format">,
-  apiKey: string,
   model?: string,
-): ModelRequestShape {
+): string {
   const base = provider.base_url.trim().replace(TRAILING_SLASHES, "");
   if (provider.api_format === "anthropic-messages") {
-    return {
-      url: anthropicMessagesUrl(base),
-      headers: { "content-type": "application/json", ...anthropicHeaders(apiKey) },
-      reply_path: "content[].text",
-    };
+    return anthropicApiUrl(base, "messages");
   }
-  // R8: third-party wire formats for image generation endpoints, credentials and reply fields.
+  // R8: third-party wire formats for image generation endpoints.
   if (provider.api_format === "openai-images") {
-    return {
-      url: /\/images\/generations$/iu.test(base) ? base : `${base}/images/generations`,
-      headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}` },
-      reply_path: "data[].b64_json",
-    };
+    return /\/images\/generations$/iu.test(base) ? base : `${base}/images/generations`;
   }
   if (provider.api_format === "gemini-images") {
-    return {
-      url: model ? `${base}/models/${encodeURIComponent(model)}:generateContent` : base,
-      headers: { "content-type": "application/json", "x-goog-api-key": apiKey },
-      reply_path: "candidates[].content.parts[]",
-    };
+    return model ? `${base}/models/${encodeURIComponent(model)}:generateContent` : base;
+  }
+  if (provider.api_format === "openai-transcriptions") {
+    return /\/audio\/transcriptions$/iu.test(base) ? base : `${base}/audio/transcriptions`;
   }
   if (provider.api_format === "typesafe") {
-    return {
-      url: base,
-      headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}` },
-      reply_path: "results[]",
-    };
+    return base;
   }
-  return {
-    url: hasCompletionEndpoint(base) ? base : `${base}/chat/completions`,
-    headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}` },
-    reply_path: "choices[0].message.content",
-  };
+  return hasCompletionEndpoint(base) ? base : `${base}/chat/completions`;
 }

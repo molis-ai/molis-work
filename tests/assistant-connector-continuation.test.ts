@@ -1,7 +1,8 @@
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { MolisWorkLocalHost, ensureSystemAgentService, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { ensureSystemAgentService, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import type { AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { openTestHome, serveTestHost, type TestHostServer } from "./fixtures/test-home.js";
 import { connectorAssistantModel, takingUpSteps, toolField, untilSetup } from "./fixtures/connector-assistant-model.js";
@@ -25,12 +26,12 @@ for (const restart of [false, true]) test(`ASC-09 ASC-18 ASC-25 ASC-33: the Assi
     if (turn === 2) return { name: "change-capability", input: { capability_id: "connectors.setup.prepare", provider_id: "system.connectors", input: setup } };
     if (turn === 3) {
       authorization = String(toolField(body.messages, "authorization_id") ?? "");
-      return { name: "board-wait", input: { on: [{ kind: "external", checker: "molis.connector-setup@1", params: { authorization_id: authorization } }], onFailure: "block", deadlineMinutes: 30, reason: "等待工作服务接入" } };
+      return { name: "board-wait", input: { on: [{ kind: "external", checker: "molis.connector-setup", params: { authorization_id: authorization } }], onFailure: "block", deadlineMinutes: 30, reason: "等待工作服务接入" } };
     }
     if (turn === 4) return "正在等待你填写工作服务凭据。";
     if (turn === 5) return query(authorization);
     return "已读取到接入状态；连接已保存。";
-  }, [openStep]), undefined, home.host.configurePersonalPlanning(home.home, withMolisWorkProjectCatalog));
+  }, [openStep]), home.host.configurePersonalPlanning(home.home, withMolisWorkProjectCatalog));
   const sent = await home.web.post<AssistantSendResult>("/api/assistant/send", { text: "帮我接入工作服务，完成后读取接入状态", request_id: crypto.randomUUID() });
   const review = await untilSetup(async () => (await read(home, sent.work.work_id)).reviews[0], "setup approval");
   await home.web.post(`/api/assistant/works/${sent.work.work_id}/reviews/${review.review_id}`, { decision: "approve", version: review.version });
@@ -83,7 +84,7 @@ test("ASC-33 ASC-34: latest Send withdraws old wait; continuing setup survives r
   server = home;
   let authorization = "";
   const latest = "继续接入，但接好后只读接入状态，不保存任何内容";
-  const wait = () => ({ name: "board-wait", input: { on: [{ kind: "external", checker: "molis.connector-setup@1", params: { authorization_id: authorization } }], onFailure: "block", deadlineMinutes: 30, reason: "按最新要求等待接入" } });
+  const wait = () => ({ name: "board-wait", input: { on: [{ kind: "external", checker: "molis.connector-setup", params: { authorization_id: authorization } }], onFailure: "block", deadlineMinutes: 30, reason: "按最新要求等待接入" } });
   const model = await connectorAssistantModel(t, home.home, takingUpSteps((body, turn) => {
     if (turn === 1) return { name: "find-capabilities", input: { page_size: 1 } };
     if (turn === 2) return { name: "change-capability", input: { capability_id: "connectors.setup.prepare", provider_id: "system.connectors", input: setup } };
@@ -94,7 +95,7 @@ test("ASC-33 ASC-34: latest Send withdraws old wait; continuing setup survives r
     if (turn === 7) return "按最新要求继续等待；接好后只读状态。";
     if (turn === 8) return query(authorization);
     return "已只读核对接入状态。";
-  }, [openStep, [6, { name: "board-open", input: { node: "setup" } }]]), undefined, home.host.configurePersonalPlanning(home.home, withMolisWorkProjectCatalog));
+  }, [openStep, [6, { name: "board-open", input: { node: "setup" } }]]), home.host.configurePersonalPlanning(home.home, withMolisWorkProjectCatalog));
   const sent = await home.web.post<AssistantSendResult>("/api/assistant/send", { text: "接入工作服务后保存资料", request_id: crypto.randomUUID() });
   const approve = async (review: AssistantWorkView["reviews"][number]) => home.web.post(`/api/assistant/works/${sent.work.work_id}/reviews/${review.review_id}`, { decision: "approve", version: review.version });
   const initialReview = await untilSetup(async () => (await read(home, sent.work.work_id)).reviews[0], "initial setup approval");

@@ -1,26 +1,25 @@
-import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { randomUUID } from "node:crypto";
-import test, { type TestContext } from "node:test";
+import test from "node:test";
 import { ActionError, type ActionCallContext, type FragmentOffersInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { LocalProjectDatabase, MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { FEED_PLUGIN_ID, feedItemActions, feedManifest } from "@molis-ai/molis-work-plugin-feed";
 import { GOALS_PLUGIN_ID, goalsActions } from "@molis-ai/molis-work-plugin-goals";
-import { WORKFLOWS_PLUGIN_ID, type WorkflowInstance } from "@molis-ai/molis-work-plugin-workflows";
+import { WORKFLOWS_PLUGIN_ID } from "@molis-ai/molis-work-plugin-workflows";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import { goalApplicationOf, seedBoard } from "./fixtures/goal-application.js";
-import { openTestHome, serveTestHost } from "./fixtures/test-home.js";
+import { serveTestHost } from "./fixtures/test-home.js";
+import { openWorkflowsHome } from "./fixtures/workflows-home.js";
 import { setServiceSwitch } from "./fixtures/runtime-grants.js";
 
 /**
  * S-99 (provisional number: the table's next free one is taken when this merges, and the text, the test names and the spec follow it).
  * Goals reads who asked only from the trusted caller: the person's own call, or the call of the plugin that owns the source (Feed, for
  * `source_kind: "feed"` and a `feed_item` input) made through its action directory for the person's own direct call. Any other plugin
- * handing in for the person — Workflows running a step after the person pressed continue, a third party holding `actions:delegate` — proposes:
+ * handing in for the person — Workflows running a step after the person pressed Start, a third party holding `actions:delegate` — proposes:
  * it cannot name the creation channel, an unnamed one is the Runtime's, and an input it confirms waits for the person.
  */
 
@@ -57,8 +56,11 @@ test("S-99 Goals takes the person only from the source owner's delegation: anoth
       snapshot_digest: `sha256:${"0".repeat(64)}`, reason: "who asked" });
     const channel = async (goal_id: string) => (await client.invoke(person, goalsActions.state, { goal_id }) as { intent: { source_kind: string } }).intent.source_kind;
     const create = (caller: ActionCallContext, key: string, kind?: string) => client.invoke(caller, goalsActions.create, intent(key, kind))
-      .then(async created => channel((created as { goal: { goal_id: string } }).goal.goal_id), (error: ActionError) => `${error.code} ${error.message}`);
-    const REFUSED = "actions.input_invalid 只有本人可以指定 Goal 的创建渠道";
+      .then(async created => channel((created as { goal: { goal_id: string } }).goal.goal_id), (error: unknown) => {
+        assert.ok(error instanceof ActionError);
+        return [error.code, error.text_key];
+      });
+    const REFUSED = ["actions.input_invalid", "goals.error.creation-channel-person-only"];
     const outcomes: unknown[] = [];
     // Batch 113 W1-f: same names are allowed between plugins. A third party registers its own `feed.items.promote@1` in the project; both
     // registrations stand, and its promotion handing in, with its own provider on the proof, is still not the person.
@@ -108,64 +110,28 @@ test("S-99 Goals takes the person only from the source owner's delegation: anoth
   }
 });
 
-/** A project with a Feed item, and the Workflows plugin's own page routes: the production path of the person's press of continue. */
-async function workflowsHome(t: TestContext) {
-  const served = await openTestHome(t, { catalogPolicy: false });
-  const project = await served.createProject("Goals person", ["goals", "feed", "workflows"].map(builtinPluginUuid));
-  const seed = new LocalProjectDatabase(project.database_path);
-  try {
-    const source = (await createLocalFeedSourceService(seed.db, project.project_id).register({ kind: "configured", integration_id: "research-library", values: { repository: "molis-ai/research-library", research_source: "twitter-ai-observation" } })).source;
-    createLocalFeedApplication(seed.db).ingestItem({ source, externalId: "goal", title: "导出失败", summary: "客户反馈", body: "客户的周报导出一直失败。",
-      url: "https://example.com/goal", occurredAt: new Date().toISOString(), attention: false });
-  } finally { seed.close(); }
-  const root = `${served.origin}/projects/${project.project_id}/api/plugins/${WORKFLOWS_PLUGIN_ID}`;
-  const call = async (method: "GET" | "POST", pathname: string, body: Record<string, unknown> = {}) => {
-    const response = await fetch(root + pathname, { method, headers: { origin: served.origin, "content-type": "application/json",
-      "x-molis-work-control-token": served.controlToken, "x-molis-work-idempotency-key": randomUUID() }, ...(method === "POST" ? { body: JSON.stringify(body) } : {}) });
-    return { status: response.status, body: await response.json() as Record<string, unknown> };
-  };
-  /** A run waiting at the Feed item whose next station is `goals.create`, filled with the item's title and the fixed values given. */
-  const runTo = async (key: string, fixed: Record<string, string>) => {
-    const mapping = { title: { from: "title" }, idempotency_key: { value: key }, ...Object.fromEntries(Object.entries(fixed).map(([name, value]) => [name, { value }])) };
-    const step = { plugin: "action", action: { ref: { capability_id: goalsActions.create.capability_id, provider_id: GOALS_PLUGIN_ID },
-      title: goalsActions.create.action.title, group: "Goals", mapping } };
-    const created = await call("POST", "/workflows", { title: `到 Goals ${key}`, chain: { stations: [{ plugin: "feed" }, step],
-      links: [{ kind: "function", title_template: "{title}", body_template: "{body}", instructions: "" }] } });
-    assert.equal(created.status, 200, JSON.stringify(created.body));
-    const workflowId = (created.body.workflow as { workflow_id: string }).workflow_id;
-    const items = (await call("GET", "/workflows/stations/feed/items")).body.items as Array<{ item_id: string }>;
-    const started = await call("POST", `/workflows/${workflowId}/instances`, { item_id: items[0]!.item_id });
-    assert.equal(started.status, 200, JSON.stringify(started.body));
-    return (started.body.instance as WorkflowInstance).instance_id;
-  };
-  const person: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["goals:read"] };
-  const goals = async () => ((await served.host.actionClient(project.reference).invoke(person, goalsActions.list, { limit: 100 })) as { goals: Array<{ goal_id: string; title: string }> }).goals;
-  const log = (capabilityId: string) => served.host.callLog!.list(project.project_id).filter(row => row.capability_id === capabilityId);
-  return { served, project, call, runTo, goals, log, person };
-}
+test("S-99 a Workflows step that runs goals.create after the person pressed Start is not the person: a named channel is refused, none is the Runtime's", async t => {
+  const s = await openWorkflowsHome(t, { plugins: ["goals"] });
+  const person: ActionCallContext = { ...s.person(["goals:read"]), actor_id: "web-user" }, client = s.client;
+  const goals = async () => ((await client.invoke(person, goalsActions.list, { limit: 100 })) as { goals: Array<{ goal_id: string; title: string }> }).goals.filter(goal => goal.title === "导出失败");
+  const run = async (key: string, fixed: Record<string, string>) => s.settled(await s.start((await s.save(`到 Goals ${key}`, [{ step_id: "step-goal1", type: "ability", title: goalsActions.create.action.title, group: "Goals",
+    action: { capability_id: goalsActions.create.capability_id, provider_id: GOALS_PLUGIN_ID }, input: Object.fromEntries(Object.entries({ title: "导出失败", idempotency_key: key, ...fixed }).map(([name, value]) => [name, { value }])) }])).workflow_id));
+  // The person pressed Start (`user`); Workflows hands the step in through its action directory, so Goals sees `delegated_by` Workflows.
+  const refused = await run("wf-named", { source_kind: "feed" });
+  assert.equal(refused.run.state, "held");
+  const denied = s.log(goalsActions.create.capability_id).filter(row => !row.ok);
+  assert.deepEqual(denied.map(row => [row.provider_id, row.audience, row.delegated_by, row.refused, row.code]),
+    [[GOALS_PLUGIN_ID, "workflow", WORKFLOWS_PLUGIN_ID, undefined, "actions.input_invalid"]], "the named channel reached the Goals handler");
+  assert.deepEqual(await goals(), [], "nothing was created for the refused step");
 
-test("S-99 a Workflows step that runs goals.create after the person pressed continue is not the person: a named channel is refused, none is the Runtime's", async t => {
-  const s = await workflowsHome(t);
-  // The person pressed continue (`user`); Workflows hands the step in through its action directory, so Goals sees `delegated_by` Workflows.
-  const named = await s.runTo("wf-named", { source_kind: "feed" });
-  const refused = await s.call("POST", `/workflows/instances/${named}/continue`, {});
-  assert.notEqual(refused.status, 200, JSON.stringify(refused.body));
-  assert.equal(refused.body.code, "actions.input_invalid", JSON.stringify(refused.body));
-  assert.match(String(refused.body.error), /只有本人可以指定 Goal 的创建渠道/, JSON.stringify(refused.body));
-  assert.deepEqual((await s.goals()).filter(goal => goal.title === "导出失败"), [], "nothing was created for the refused step");
-
-  const plain = await s.runTo("wf-plain", {});
-  const continued = await s.call("POST", `/workflows/instances/${plain}/continue`, {});
-  assert.equal(continued.status, 200, JSON.stringify(continued.body));
-  assert.equal((continued.body.instance as WorkflowInstance).status, "done");
-  const [made] = (await s.goals()).filter(goal => goal.title === "导出失败");
+  assert.equal((await run("wf-plain", {})).run.state, "done");
+  const [made] = await goals();
   assert.ok(made, "the step made the Goal");
-  const state = await s.served.host.actionClient(s.project.reference).invoke(s.person, goalsActions.state, { goal_id: made.goal_id }) as { intent: { source_kind: string } };
+  const state = await client.invoke(person, goalsActions.state, { goal_id: made.goal_id }) as { intent: { source_kind: string } };
   assert.equal(state.intent.source_kind, "runtime");
-  const [own] = s.log("workflows.instances.continue").filter(row => row.ok);
-  const [step] = s.log(goalsActions.create.capability_id).filter(row => row.ok);
-  assert.deepEqual([own!.audience, own!.delegated_by], ["user", undefined]);
-  assert.deepEqual([step!.audience, step!.delegated_by, step!.actor_id], ["workflow", WORKFLOWS_PLUGIN_ID, own!.actor_id]);
+  const own = s.log("workflows.runs.start").at(-1)!, [step] = s.log(goalsActions.create.capability_id).filter(row => row.ok);
+  assert.deepEqual([own.audience, own.delegated_by], ["user", undefined]);
+  assert.deepEqual([step!.audience, step!.delegated_by, step!.actor_id], ["workflow", WORKFLOWS_PLUGIN_ID, own.actor_id]);
 });
 
 test("P0-03: Goals refuses delegated and scene-bound human callers even when audience is user and user_action is present", async () => {
@@ -215,7 +181,7 @@ test("P0-03: Goals refuses delegated and scene-bound human callers even when aud
 
     const imposters: Array<[string, ActionCallContext, ActionCallContext]> = [
       ["delegated", { ...basePerson, delegated_by: THIRD_PARTY, delegated_audience: "user" }, { ...managementPerson, delegated_by: THIRD_PARTY, delegated_audience: "user" }],
-      ["scene_bound", { ...basePerson, scene_binding: { scene_id: "scene-1", binding_id: "bind-1" } }, { ...managementPerson, scene_binding: { scene_id: "scene-1", binding_id: "bind-1" } }],
+      ["scene_bound", { ...basePerson, judgment_use: { use_id: "scene-1" } }, { ...managementPerson, judgment_use: { use_id: "scene-1" } }],
     ];
     for (const [label, caller, mgmtCaller] of imposters) {
       assert.ok(
@@ -358,10 +324,12 @@ test("P0-10: goals.fragment.split coalescing isolates caller aborts and re-check
   assert.equal(modelCalls, 4);
   const isRevoked = (error: unknown) => error instanceof ActionError
     && (error.code === "actions.forbidden" || error.code === "actions.plugin_permission" || error.code === "plugin.grant_denied");
-  await setServiceSwitch(host.permissions!.service, GOALS_PLUGIN_ID, project.project_id, "goals:write", false);
-  c5.abort();
-  await assert.rejects(p5, error => isAborted(error) || isRevoked(error));
-  await assert.rejects(p6, error => isAborted(error) || isRevoked(error));
+  // Revocation can reject either call before the switch finishes waiting for its workers.
+  await Promise.all([
+    assert.rejects(p5, error => isAborted(error) || isRevoked(error)),
+    assert.rejects(p6, error => isAborted(error) || isRevoked(error)),
+    setServiceSwitch(host.permissions!.service, GOALS_PLUGIN_ID, project.project_id, "goals:write", false).then(() => c5.abort()),
+  ]);
   assert.equal(modelCalls, 4, "revoked waiter must not start another model call");
   await setServiceSwitch(host.permissions!.service, GOALS_PLUGIN_ID, project.project_id, "goals:write", true);
   const proposals = (await client.invoke(caller, goalsActions.treeRead, {}) as { proposals: Array<{ summary: string }> }).proposals;

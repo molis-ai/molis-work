@@ -1,7 +1,8 @@
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { request as httpRequest } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -10,10 +11,10 @@ import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import type { AssistantMaterial, AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { serveTestHost, type TestHostServer } from "./fixtures/test-home.js";
-import { pdf } from "./fixtures/material-pdf.js";
+import { largePdf, pdf } from "./fixtures/material-pdf.js";
 import { CONVERSATION_ATTACHMENT_LIMITS } from "@molis-ai/molis-work-contracts/services/materials";
 import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { ASSISTANT_ATTACHMENTS_FACTORY_SCRIPT } from "../apps/workbench/dist/scripts/client/assistant-attachments.js";
+import { assistantModule } from "./fixtures/assistant-browser-module.js";
 import { pageText } from "./fixtures/page-text.js";
 import { startModelStandIn } from "./fixtures/model-stand-in.js";
 
@@ -52,8 +53,10 @@ test("B35-R5 the same Home reopens its Assistant work with the picture and the o
     } });
   };
   const readText = pageText("zh");
-  const make = new Function("globalThis", "return (" + ASSISTANT_ATTACHMENTS_FACTORY_SCRIPT + ")")({ listArg });
-  const client = make({ readText, api: async (path: string, method: string, file: File) => {
+  const make = assistantModule("attachments", { listArg, crypto }).createAttachments;
+  const lifetime = new AbortController();
+  const client = make({ readText, api: async (path: string, method: string, file: File, _options: unknown, signal: AbortSignal) => {
+    assert.equal(signal, lifetime.signal);
     assert.deepEqual([path, method], ["/attachments", "POST"]);
     assert.ok(file instanceof File);
     const response = await upload(file);
@@ -61,8 +64,8 @@ test("B35-R5 the same Home reopens its Assistant work with the picture and the o
     assert.equal(response.status, 200, JSON.stringify(result).slice(0, 160));
     return result;
   } });
-  const large = new File([pdf(["Assistant route keeps the entire PDF"]), new Uint8Array(9 * 1024 * 1024).fill(32)], "周报.pdf", { type: "application/pdf" });
-  const read = await client.upload(large);
+  const large = new File([new Uint8Array(pdf(["Assistant route keeps the entire PDF"])), new Uint8Array(9 * 1024 * 1024).fill(32)], "周报.pdf", { type: "application/pdf" });
+  const read = await client.upload(large, lifetime.signal);
   assert.equal(read.state, "attached");
   const attached = client.material(read.ref);
   assert.match(attached.text, /keeps the entire PDF/);
@@ -71,9 +74,26 @@ test("B35-R5 the same Home reopens its Assistant work with the picture and the o
   assert.equal(read.title, readText("workbench.assistant-attachments.title", {
     name: large.name, notes: listArg([readText("workbench.assistant-attachments.pages", { count: 1 })]),
   }));
-  const oversized = new File([new Uint8Array(CONVERSATION_ATTACHMENT_LIMITS.document_bytes + 1)], "too-big.pdf");
-  assert.equal((await client.upload(oversized)).state, "failed");
-  assert.equal((await upload(oversized)).status, 413);
+  // A file too large for memory's bound goes to disk as it arrives and comes back whole; nothing it was received in stays behind.
+  // The answer is sent before the working file goes, so its going is waited for.
+  const cleared = async () => { const incoming = async () => (await readdir(join(home, "conversation-attachments", "blobs"))).filter(name => name.startsWith("."));
+    for (let i = 0; i < 100 && (await incoming()).length; i++) await new Promise(resolve => setTimeout(resolve, 50)); assert.deepEqual(await incoming(), []); };
+  const heavy = largePdf(["First page of the yearbook", "Last page of the yearbook"], 60 * 1024 * 1024);
+  const yearbook = await client.upload(new File([new Uint8Array(heavy)], "yearbook.pdf", { type: "application/pdf" }), lifetime.signal);
+  assert.equal(yearbook.state, "attached", yearbook.reason);
+  assert.match(client.material(yearbook.ref).text, /First page of the yearbook[\s\S]*Last page of the yearbook/);
+  assert.equal(client.material(yearbook.ref).pages, 2);
+  await cleared();
+  const tooBig = CONVERSATION_ATTACHMENT_LIMITS.document_bytes + 1;
+  assert.equal((await client.upload({ name: "too-big.pdf", type: "application/pdf", size: tooBig }, lifetime.signal)).state, "failed");
+  // Refused by the size it states, before its bytes are taken.
+  assert.equal(await new Promise((resolve, reject) => {
+    const sending = httpRequest(server!.origin + "/api/assistant/attachments", { method: "POST", headers: { origin: server!.origin, "x-molis-work-control-token": server!.controlToken,
+      "x-molis-work-idempotency-key": randomUUID(), "x-molis-work-filename": "too-big.pdf", "content-length": tooBig } }, answer => { answer.resume(); resolve(answer.statusCode); sending.destroy(); });
+    sending.on("error", reject);
+    sending.write("%PDF-1.4");
+  }), 413);
+  await cleared();
   const saved = await request("/api/settings/models/image-fixture", { display_name: "本机图片模型", base_url: model.baseUrl,
     api_format: "openai-chat-completions", prompt_cache: "off", enabled: true, api_key: "image-model-fixture-key", models: [{ model_id: "image-model", enabled: true, vision: true }] });
   assert.equal(saved.status, 200, await saved.text());

@@ -9,14 +9,15 @@ import { createServer, type ServerResponse } from "node:http";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { createDesktopWebCore, withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work-app-desktop";
-import { AssistantService, AssistantStore, MolisWorkLocalHost, resolveWebControlToken, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { AssistantService, AssistantStore, MolisWorkLocalHost, resolveWebControlToken } from "@molis-ai/molis-work-app-local-host";
+import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { AssistantThreads } from "../apps/local-host/dist/assistant/assistant-threads.js";
-import { threadReplyMaterials } from "../apps/local-host/dist/assistant/assistant-thread-types.js";
+import { threadReplyMaterials } from "../apps/local-host/dist/assistant/assistant-threads.js";
 import { reply as fixtureReply } from "./fixtures/fixture-replies.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { openHomeSqliteDatabase, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import type { PagesCommentThread, PagesRecord } from "@molis-ai/molis-work-plugin-pages/contract";
-import { asideReply } from "./fixtures/ending-review.js";
+import { asideReply } from "./fixtures/background-calls.js";
 import { isKnowledgeOrganize, organizedCard } from "./fixtures/knowledge-organize.js";
 import { openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
 import { PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
@@ -64,7 +65,7 @@ test((race === "reply-last-wait" ? "PAS-10 S-18-102-02" : "PAS-10 S-18-102-03") 
       if (reference.capability_id === "assistant.threads.start") {
         return invoke({ ...caller, assert_authority_current: (ref, permissions) => {
           caller.assert_authority_current?.(ref, permissions);
-          if (!current) throw new ActionError("actions.revoked", "Original thread caller revoked");
+          if (!current) throw new ActionError("actions.revoked", "Original thread caller revoked", { text_key: "" });
         } }, reference, input);
       }
       if (armed && race === "stop-post-start-reader" && reference.capability_id === "pages.comments.context" && !intercepted) {
@@ -238,9 +239,9 @@ test("PAS-04 PAS-05 PAS-10 BL-974: real Host and Prologue keep replies in the or
     const target = { provider_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", subject_kind: "pages_document", subject_id: a.id, thread_id: thread.thread_id };
     assert.equal(await api<Status | null>("/api/assistant/threads/status", { target }), null, "a plain comment has no phantom assistant run");
     // The oversized draft has a Unicode tail that can only reach the provider through a tool read.
-    const head = `Page: ${a.title}\n版本: ${a.version}（用户明确附上的未保存草稿）\n引用: ${thread.anchor.excerpt}\n正文:\n`;
+    const head = `Page: ${a.title}\nVersion: ${a.version} (unsaved draft explicitly attached by the user)\nQuote: ${thread.anchor.excerpt}\nBody:\n`;
     const draft = "a".repeat(170_999 - head.length) + "🟢" + "只属于 A 的明确未保存草稿";
-    const context = `${head}${draft}\n\n本评论线程:\nuser [${thread.messages[0]!.message_id}]: 请回答 A 的问题`;
+    const context = `${head}${draft}\n\nComment thread:\nuser [${thread.messages[0]!.message_id}]: 请回答 A 的问题`;
     assert.equal(context.slice(170_999, 171_001), "🟢", "the tail emoji spans the chosen UTF-16 boundary");
     const start = { target, message_id: thread.messages[0]!.message_id, draft: { text: draft, revision: String(a.version) } };
     const db = openPartitionLibraryDatabase(home, project.project_id, PAGES_PLUGIN_ID);
@@ -307,7 +308,7 @@ test("decision 91 an over-long comment context is kept whole and is offered to t
   const threads = new AssistantThreads(store, service, { actorId: "web-user", host: async () => { throw new Error("no runtime in this test"); }, project: async () => project,
     client: () => ({ discover: async () => [view("context"), view("reply")], invoke: async () => structuredClone(context) }) as never, caller: async () => ({}) as never, alive: () => false });
   const guard = Object.assign(async () => {}, { assertCurrent: () => {} });
-  const caller = { actor_id: "web-user", audience: "user", project_id: "project", beforeEffect: async () => {}, retainAuthority: () => guard } as never;
+  const caller = { actor_id: "web-user", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: "project", beforeEffect: async () => {}, retainAuthority: () => guard } as never;
   await assert.rejects(threads.start({ target: { provider_id: provider.provider_id, subject_kind: "pages_document", subject_id: "d1", thread_id: "t1" }, message_id: "m1" }, caller),
     (error: unknown) => error instanceof ActionError && error.code === "actions.execution_failed" && error.cause instanceof Error && /no runtime in this test/.test(error.cause.message),
     "the Send goes on to the round: no length refusal on the way");

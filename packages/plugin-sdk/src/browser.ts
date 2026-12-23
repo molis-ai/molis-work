@@ -1,6 +1,7 @@
 /// <reference lib="dom" />
 
-import type { UiPluginClientHost, UiRequestScope } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { ActionRecovery } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { UiFailureSteps, UiPluginClientHost, UiRequestScope } from "@molis-ai/molis-work-contracts/platform/ui";
 
 /**
  * Where a floating layer goes: beside, above or below what it belongs to, kept inside the screen or the stage the person is
@@ -81,9 +82,8 @@ function pick(
 
 /** Scrolling inside a floating panel should not move that panel. Page scroll should. */
 export function scrollShouldFollow(target: EventTarget | null, panel: Element | null): boolean {
-  const node = globalThis.Node;
-  if (!panel || !node || !(target instanceof node)) return true;
-  return !panel.contains(target);
+  if (!panel || !target || typeof target !== "object" || typeof (target as Node).nodeType !== "number") return true;
+  return !panel.contains(target as Node);
 }
 
 /**
@@ -137,11 +137,37 @@ export function followScroll(panel: Element, run: () => void): () => void {
 // For the page programs that carry these functions as source text (floating-source.ts): what `placeStacked` closes over.
 export { GAP as FLOATING_GAP, MARGIN as FLOATING_MARGIN, clampTo, pick as pickSide, placeStacked };
 
-/** Text to show for an error raised by a client action, including a thrown string. */
-export const messageOf = (error: unknown): string => error instanceof Error ? error.message : String(error);
+/**
+ * A page's failure toast (`molisWorkRequest.toast`), in the same frame as its request and its own steps, so the diagnostic ID and the
+ * next step the failure names stay on it. Made the first time a failure is shown, gone with `scope`; a cancelled call shows nothing.
+ */
+export function createFailureToast(root: HTMLElement, scope: { readonly signal: AbortSignal }) {
+  let target: HTMLElement | undefined;
+  return (error: unknown, fallback?: string, steps?: UiFailureSteps): void => {
+    if (scope.signal.aborted || isAbort(error)) return;
+    if (!target) {
+      const toast = document.createElement("div");
+      toast.className = "mw-toast mw-toast--host";
+      toast.dataset.failureToast = "";
+      toast.setAttribute("role", "status");
+      root.append(toast);
+      scope.signal.addEventListener("abort", () => toast.remove(), { once: true });
+      target = toast;
+    }
+    molisWorkRequest.toast(target, error, fallback, { steps });
+  };
+}
 
 export const statusOf = (error: unknown): number | undefined => (error as { status?: number } | null)?.status;
 export const codeOf = (error: unknown): string | undefined => (error as { code?: string } | null)?.code;
+/**
+ * The next step a failure names (`UiRequestFailure.recovery`): branch on this, never on codes. A name the page has no branch for matches
+ * none (as in the failure view), so this leaf needs no list of names and no import.
+ */
+export const stepOf = (error: unknown): ActionRecovery | null => {
+  const step = (error as { recovery?: unknown } | null)?.recovery;
+  return typeof step === "string" ? step as ActionRecovery : null;
+};
 export const isAbort = (error: unknown): boolean => (error as { name?: string } | null)?.name === "AbortError";
 
 /** The one input-method guard (UIC-05): a key pressed while a composition is open (Chinese, Japanese…) belongs to the IME. WebKit
@@ -149,6 +175,67 @@ export const isAbort = (error: unknown): boolean => (error as { name?: string } 
  * Enter read it through `composerKey`; some older key handlers still test the two fields themselves. */
 export function composing(event: { isComposing?: boolean; keyCode?: number }): boolean {
   return event.isComposing === true || event.keyCode === 229;
+}
+
+export interface ImeGuardKeyEvent {
+  readonly key?: string; readonly isComposing?: boolean; readonly keyCode?: number; readonly timeStamp?: number;
+  readonly metaKey?: boolean; readonly ctrlKey?: boolean; readonly altKey?: boolean; readonly shiftKey?: boolean;
+}
+
+/** CJK IME composition & WebKit 500ms post-`compositionend` tail guard (CUI-03, Dec 63). */
+export interface ImeGuard {
+  active(): boolean;
+  start(): void;
+  ended(at?: number): void;
+  reset(): void;
+  bind(target: EventTarget, signal?: AbortSignal): () => void;
+  /** True while composing, on WebKit keyCode 229 / `"Process"`, or within `tailMs` after `compositionend` for tail keys. */
+  isActive(event?: ImeGuardKeyEvent): boolean;
+  /** True for an unmodified Return within `tailMs` after `compositionend`; any other key ends the tail. */
+  enter(event: ImeGuardKeyEvent): boolean;
+  /** True for a trailing `insertParagraph`/`insertLineBreak` within `tailMs`; ignores `insertCompositionText`. */
+  lineBreak(event: { readonly inputType?: string; readonly timeStamp?: number }): boolean;
+}
+
+/** Self-contained CJK IME guard factory (zero outer references, safe to serialize via `.toString()`). */
+export function createImeGuard(tailMs = 500): ImeGuard {
+  let active = false, endedAt = -1;
+  const stamp = (at?: number) => Number.isFinite(at) ? (at as number) : Date.now();
+  const recent = (at?: number) => endedAt >= 0 && (at = stamp(at)) >= endedAt && at - endedAt < tailMs;
+  const plain = (e: ImeGuardKeyEvent) => !e.metaKey && !e.ctrlKey && !e.altKey;
+  const start = () => { active = true; endedAt = -1; };
+  const reset = () => { active = false; endedAt = -1; };
+  const ended = (at?: number) => { active = false; endedAt = stamp(at); };
+  return {
+    active: () => active, start, reset, ended,
+    isActive(event): boolean {
+      const e = event || {}, k = e.key;
+      if (active || e.isComposing || e.keyCode === 229 || k === "Process") return true;
+      if (plain(e) && (k == null || ["Enter", "Escape", "ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight", "Home", "End"].includes(k)) && recent(e.timeStamp)) return true;
+      if (k == null || !["Shift", "Control", "Meta", "Alt", "CapsLock"].includes(k)) endedAt = -1;
+      return false;
+    },
+    enter(event): boolean {
+      if (event.key === "Enter" && plain(event) && !event.shiftKey && recent(event.timeStamp)) return true;
+      endedAt = -1;
+      return false;
+    },
+    lineBreak(event): boolean {
+      const t = event.inputType;
+      if (t === "insertCompositionText") return false;
+      const stop = (t === "insertParagraph" || t === "insertLineBreak") && recent(event.timeStamp);
+      endedAt = -1;
+      return stop;
+    },
+    bind(target: EventTarget, signal?: AbortSignal): () => void {
+      const events: readonly [string, EventListener][] = [["compositionstart", start], ["compositionend", (event: Event) => ended(event.timeStamp)], ["focusout", reset]];
+      const toggle = (method: "addEventListener" | "removeEventListener", opts?: { signal?: AbortSignal }) => {
+        if (target[method]) for (const [type, fn] of events) target[method](type, fn, opts);
+      };
+      toggle("addEventListener", signal ? { signal } : undefined);
+      return () => toggle("removeEventListener");
+    },
+  };
 }
 
 /**
@@ -184,6 +271,31 @@ export function textCell(className: string, text: string): HTMLSpanElement {
 }
 
 /**
+ * Shows one folded run of a comparison (`renderDiff` with `fold_context`) and takes its opener away. A keyboard that was on the opener
+ * goes on from the first line shown.
+ */
+export function revealDiffFold(rows: Element | null | undefined, fold: string): void {
+  if (!rows) return;
+  const opener = rows.querySelector(`[data-diff-unfold="${CSS.escape(fold)}"]`), shown = rows.querySelectorAll<HTMLElement>(`[data-diff-folded="${CSS.escape(fold)}"]`);
+  const held = opener !== null && opener === opener.ownerDocument.activeElement;
+  shown.forEach(row => { row.hidden = false; });
+  opener?.closest("li")?.remove();
+  if (!held || !shown[0]) return;
+  shown[0].tabIndex = -1;
+  shown[0].focus({ preventScroll: true });
+}
+
+/** Opens the folds of every comparison drawn in `root`, now or later. `onReveal` hears which one, for a page that redraws and opens it again. */
+export function bindDiffFolds(root: Element, options: { readonly signal?: AbortSignal; onReveal?(fold: string): void } = {}): void {
+  root.addEventListener("click", event => {
+    const opener = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-diff-unfold]") : null, fold = opener?.dataset.diffUnfold;
+    if (!opener || fold === undefined) return;
+    revealDiffFold(opener.closest("ol"), fold);
+    options.onReveal?.(fold);
+  }, options.signal ? { signal: options.signal } : {});
+}
+
+/**
  * Puts `markup` into `target` only when it differs from what is there, and says whether it did. A repaint with nothing new keeps the
  * very nodes on screen, so a press under way when it lands still ends on the control it began on. The markup is compared as the page
  * writes it back (`data-x` reads back as `data-x=""`, `&quot;` in text as `"`), or a repaint would never look unchanged.
@@ -195,10 +307,12 @@ export function setHtmlIfChanged(target: Element, markup: string): boolean {
   return true;
 }
 
-type PluginRequestHost =Pick<UiPluginClientHost, "pluginRoute"> & Partial<Pick<UiPluginClientHost, "route" | "readRefusal">>;
+type PluginRequestHost = Pick<UiPluginClientHost, "pluginRoute"> & Partial<Pick<UiPluginClientHost, "route" | "readRefusal">>;
 
-interface PluginRequestOptions {
-  fallback(): string;
+export type PluginRequestMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+
+export interface PluginRequestOptions {
+  fallback: string | ((method: PluginRequestMethod, path: string) => string);
   readonly codes?: Readonly<Record<string, () => string>>;
   readonly readRefusal?: boolean;
   readonly scope?: UiRequestScope;
@@ -210,23 +324,27 @@ interface PluginRequestOptions {
   };
 }
 
-/** Adapt a page's JSON GET/POST to the Host request, preserving its failure object and cancellation. */
-export function pluginRequest(host: PluginRequestHost, { fallback, codes, readRefusal, scope, project }: PluginRequestOptions) {
-  return async <T>(method: "GET" | "POST", path: string, body?: Record<string, unknown>, signal?: AbortSignal): Promise<T> => {
+/**
+ * Adapt a page's JSON request (`GET`/`POST`/`PUT`/`PATCH`/`DELETE`) to the Host request, preserving its failure object and cancellation.
+ * `key` is the write's one-time key: give the same key when the same intent is sent again so a write whose reply was lost is refused as done.
+ */
+export function pluginRequest(host: PluginRequestHost, { fallback, codes: wordsByCode, readRefusal, scope, project }: PluginRequestOptions) {
+  return async <T>(method: PluginRequestMethod, path: string, body?: Record<string, unknown>, signal?: AbortSignal, key?: string): Promise<T> => {
     const projectId = project?.id();
     if (project && !projectId) throw new Error(project.missing());
     let url = host.route && path.startsWith("/api/") ? host.route(path) : host.pluginRoute(path);
     const wireProject = project?.includeInRequest ? projectId : undefined;
     if (wireProject) url += (url.includes("?") ? "&" : "?") + "project_id=" + encodeURIComponent(wireProject);
-    const fields = method === "POST" && body !== undefined ? (wireProject ? { ...body, project_id: wireProject } : body) : undefined;
+    const fields = method !== "GET" && body !== undefined ? (wireProject ? { ...body, project_id: wireProject } : body) : undefined;
+    const fallbackText = typeof fallback === "function" ? fallback(method, path) : fallback;
     try {
-      return await molisWorkRequest<T>(url, { method, body: fields, scope, signal, fallback: fallback() });
+      return await molisWorkRequest<T>(url, { method, body: fields, scope, signal, fallback: fallbackText, ...(key ? { key } : {}) });
     } catch (error) {
-      if (error instanceof Error && !isAbort(error)) {
+      if (error && typeof error === "object" && typeof (error as { message?: unknown }).message === "string" && !isAbort(error)) {
         const code = codeOf(error), status = statusOf(error);
         const message = readRefusal && method === "GET" && status !== undefined ? host.readRefusal?.(status, code) : undefined;
-        const translated = message || (code && codes && Object.hasOwn(codes, code) ? codes[code]?.() : undefined);
-        if (translated) error.message = translated;
+        const translated = message || (code && wordsByCode && Object.hasOwn(wordsByCode, code) ? wordsByCode[code]?.() : undefined);
+        if (translated) (error as { message: string }).message = translated;
       }
       throw error;
     }
@@ -240,52 +358,13 @@ export const jsonComparisonText = (value: unknown): string | undefined => JSON.s
 
 /** Shared content vocabulary for server rendering and browser consumption. */
 export const CONTENT_TAGS = /* @__PURE__ */ Object.freeze([
-  "p",
-  "br",
-  "h1",
-  "h2",
-  "h3",
-  "h4",
-  "h5",
-  "h6",
-  "blockquote",
-  "ul",
-  "ol",
-  "li",
-  "strong",
-  "em",
-  "del",
-  "code",
-  "pre",
-  "hr",
-  "a",
-  "table",
-  "thead",
-  "tbody",
-  "tr",
-  "th",
-  "td",
-  "details",
-  "summary",
-  "sup",
-  "sub",
-  "kbd",
+  "p", "br", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "ul", "ol", "li", "strong", "em",
+  "del", "code", "pre", "hr", "a", "table", "thead", "tbody", "tr", "th", "td", "details", "summary", "sup", "sub", "kbd",
 ] as const);
 
 export const NON_TEXT_TAGS = /* @__PURE__ */ Object.freeze([
-  "script",
-  "style",
-  "textarea",
-  "option",
-  "xmp",
-  "noscript",
-  "template",
-  "iframe",
-  "object",
-  "embed",
-  "svg",
-  "math",
-  "form",
+  "script", "style", "textarea", "option", "xmp", "noscript", "template", "iframe", "object", "embed",
+  "svg", "math", "form", "noembed", "noframes", "title", "plaintext",
 ] as const);
 
 /** D0103: render returned content inertly; only presentation markup and explicit safe links survive. */
@@ -293,7 +372,7 @@ export function setContentHtml(target: Element, markup: string): void {
   const template = target.ownerDocument.createElement("template"); template.innerHTML = markup;
   const allowed = new Set<string>([...CONTENT_TAGS, ..."div span section header footer dl dt dd button mark svg use path line polyline rect circle".split(" ")]);
   const nonText = new Set<string>(NON_TEXT_TAGS.filter(tag => tag !== "svg"));
-  const attrs = new Set("class title dir aria-label aria-hidden role colspan rowspan align width height viewBox d fill stroke stroke-width stroke-linecap stroke-linejoin x y x1 y1 x2 y2 cx cy r points data-phase data-group data-kind data-mode data-sign data-path".split(" "));
+  const attrs = new Set("class title dir start aria-label aria-hidden role colspan rowspan align width height viewBox d fill stroke stroke-width stroke-linecap stroke-linejoin x y x1 y1 x2 y2 cx cy r points data-phase data-group data-kind data-mode data-sign data-path".split(" "));
   const elements = Array.from(template.content.querySelectorAll("*"));
   for (const element of elements) {
     const tag = element.localName;
@@ -310,6 +389,9 @@ export function setContentHtml(target: Element, markup: string): void {
       if (name === "disabled" && tag === "button") continue;
       if (name === "style" && tag === "ol" && /^--diff-digits:\d{1,2}$/.test(value)) continue;
       if (["data-change-index", "data-diff-folded", "data-diff-unfold", "data-line"].includes(name) && /^\d{1,6}$/.test(value)) continue;
+      // A citation's marker and the words it supports (ui/citations.ts): numbers and an empty flag only.
+      if (["data-source-index", "data-source-line"].includes(name) && tag === "button" && /^\d{1,6}$/.test(value)) continue;
+      if (name === "data-mw-claim" && tag === "span" && value === "") continue;
       if (name === "data-line-side" && ["before", "after"].includes(value)) continue;
       if (name === "data-action" && tag === "button" && value === "code.show-file") continue;
       if (name === "hidden" && tag === "li" && /^\d{1,6}$/.test(element.getAttribute("data-diff-folded") ?? "")) continue;
@@ -335,6 +417,36 @@ export function contentHtml(markup: string, ownerDocument: Document = document):
 const motionToken = (name: string) => typeof document === "undefined" ? "" : getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 export function motionCurve(name = "--ease-quint", fallback = "ease-out"): string { return motionToken(name) || fallback; }
 export function motionDuration(name = "--dur-move", fallback = 250): number { return durationMs(motionToken(name), fallback); }
+
+/** Whether the page or system asks for still transitions (`data-craft-still` or `prefers-reduced-motion: reduce`). */
+export function isCraftStill(): boolean {
+  if (typeof document !== "undefined" && document.documentElement?.hasAttribute("data-craft-still")) return true;
+  return typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+/** Run `change` through `window.molisReflow` unless motion is still or the helper is absent. */
+export function reflow(list: Element, change: () => void, options?: { readonly enter?: Keyframe[] }): void {
+  const run = typeof window !== "undefined" ? window.molisReflow : undefined;
+  if (run && !isCraftStill()) {
+    if (options !== undefined) run(list, change, options);
+    else run(list, change);
+  } else {
+    change();
+  }
+}
+
+/** Let the current movement finish before the next redraw. A cancelled animation has finished moving too.
+ * Keep the list responsive even if a descendant keeps animating past three moves. */
+export async function waitForMotion(box: Element): Promise<void> {
+  const motions = box.getAnimations({ subtree: true });
+  if (!motions.length) return;
+  const finished = Promise.allSettled(motions.map(motion => motion.finished));
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const limit = new Promise<void>(resolve => { timer = setTimeout(resolve, motionDuration() * 3); });
+  await Promise.race([finished, limit]);
+  clearTimeout(timer);
+}
+
 /**
  * Parent-issued, short-lived, single-use cross-frame interaction credentials (BLIND-22, C-05/C-08).
  *
@@ -470,6 +582,8 @@ export function createInteractionCredentialWallet(options: { readonly now?: () =
         held = null;
         return;
       }
+      // The answer to an earlier press, arriving after a later one claimed: the parent has replaced it by now.
+      if (pendingClaim && validClaimId(credential.claimId) && credential.claimId !== pendingClaim.claimId) return;
       if (validClaimId(credential.claimId) && pendingClaim?.claimId === credential.claimId) {
         pendingClaim = null;
       }
@@ -515,4 +629,165 @@ export function durationMs(raw: string, fallback: number): number {
   const text = raw.trim().toLowerCase(), value = parseFloat(text);
   if (!Number.isFinite(value) || value <= 0) return fallback;
   return text.endsWith("ms") ? value : text.endsWith("s") ? value * 1000 : value;
+}
+
+/** Target storage for safe browser storage helpers (`"local"`, `"session"`, or a custom `Storage`). */
+export type BrowserStorage = Storage | "local" | "session" | null;
+function resolveBrowserStorage(storage: BrowserStorage = "local"): Storage | null {
+  try {
+    if (storage === "local") return typeof localStorage === "undefined" ? null : localStorage;
+    if (storage === "session") return typeof sessionStorage === "undefined" ? null : sessionStorage;
+    return storage;
+  } catch { return null; }
+}
+/** Read a string from Web Storage, returning `null` when unavailable or blocked. */
+export function readStoredText(key: string, storage: BrowserStorage = "local"): string | null {
+  try { return resolveBrowserStorage(storage)?.getItem(key) ?? null; } catch { return null; }
+}
+/** Write or remove (`value === null`) a string in Web Storage; returns `false` when unavailable or full. */
+export function writeStoredText(key: string, value: string | null, storage: BrowserStorage = "local"): boolean {
+  try {
+    const target = resolveBrowserStorage(storage);
+    if (!target) return false;
+    if (value === null) target.removeItem(key);
+    else target.setItem(key, value);
+    return true;
+  } catch { return false; }
+}
+/** Read and JSON-parse a value from Web Storage, returning `fallback` when absent, blocked, or invalid JSON. */
+export function readStoredJson<T>(key: string, fallback: T, storage: BrowserStorage = "local"): T {
+  const raw = readStoredText(key, storage);
+  if (raw === null) return fallback;
+  try { return JSON.parse(raw) as T; } catch { return fallback; }
+}
+/** JSON-stringify and write a value to Web Storage; returns `false` when unavailable, full, or unserializable. */
+export function writeStoredJson(key: string, value: unknown, storage: BrowserStorage = "local"): boolean {
+  try {
+    const serialized = JSON.stringify(value);
+    return serialized === undefined ? false : writeStoredText(key, serialized, storage);
+  } catch { return false; }
+}
+
+/** Lexicographically compare two tuple keys using deterministic UTF-16 code unit order for strings. */
+export function compareTupleKeys(left: readonly (string | number | null)[], right: readonly (string | number | null)[], descending = false): number {
+  const sign = descending ? -1 : 1, length = Math.min(left.length, right.length);
+  for (let i = 0; i < length; i += 1) {
+    const a = left[i]!, b = right[i]!;
+    if (a === b) continue;
+    if (a === null) return -1 * sign;
+    if (b === null) return 1 * sign;
+    return (typeof a === typeof b ? (a < b ? -1 : 1) : (typeof a < typeof b ? -1 : 1)) * sign;
+  }
+  return (left.length - right.length) * sign;
+}
+
+export interface DirectoryStateOptions<T, K = readonly [string, string]> {
+  readonly pageSize: number;
+  readonly idOf: (row: T) => string;
+  readonly keyOf: (row: T) => K;
+  readonly compare: (left: K, right: K) => number;
+  readonly parseCursor?: (cursor: string) => K;
+  readonly formatCursor?: (key: K) => string;
+}
+export interface DirectoryState<T> {
+  records: T[]; depth: number; next: string | null;
+  read(run: () => Promise<void>): Promise<void>;
+  applyPage(page: { readonly items: readonly T[]; readonly next_cursor: string | null }, more: boolean): void;
+  applyChanges(changes: ReadonlyMap<string, T | null>): void;
+}
+/** Serialized directory prefix state: merges paged loads and boundary-clipped incremental updates in order. */
+export function createDirectoryState<T extends object, K = readonly [string, string]>(options: DirectoryStateOptions<T, K>): DirectoryState<T> {
+  const { pageSize, idOf, keyOf, compare } = options;
+  const parseCursor = options.parseCursor ?? ((cursor: string) => JSON.parse(cursor) as K);
+  const formatCursor = options.formatCursor ?? ((key: K) => JSON.stringify(key));
+  let pending = Promise.resolve();
+  const state: DirectoryState<T> = {
+    records: [], depth: pageSize, next: null,
+    read(run) {
+      const result = pending.then(run);
+      pending = result.catch(() => {});
+      return result;
+    },
+    applyPage(page, more) {
+      if (more) {
+        const byId = new Map(state.records.map(row => [idOf(row), row]));
+        for (const row of page.items) byId.set(idOf(row), row);
+        state.records = [...byId.values()].sort((a, b) => compare(keyOf(a), keyOf(b)));
+        state.depth += pageSize;
+      } else state.records = [...page.items];
+      state.next = page.next_cursor;
+    },
+    applyChanges(changes) {
+      const byId = new Map(state.records.map(row => [idOf(row), row]));
+      const boundary = state.next === null ? null : parseCursor(state.next);
+      for (const [id, row] of changes) {
+        if (row && (!boundary || compare(keyOf(row), boundary) <= 0)) {
+          const existing = byId.get(id);
+          byId.set(id, existing ? { ...existing, ...row } : row);
+        } else byId.delete(id);
+      }
+      state.records = [...byId.values()].sort((a, b) => compare(keyOf(a), keyOf(b)));
+      if (state.records.length > state.depth) {
+        state.records.length = state.depth;
+        state.next = formatCursor(keyOf(state.records[state.depth - 1]!));
+      }
+    },
+  };
+  return state;
+}
+
+/** Status cell displaying a fixed version ordinal when positive, or an aria-hidden spacer otherwise. */
+export function fixedVersionCell(ordinal: number | null | undefined, label: string, options?: { readonly tone?: "done" | "quiet" }): HTMLSpanElement {
+  const node = document.createElement("span");
+  node.className = "mw-status mw-status--plain mw-entry-status";
+  if (ordinal && ordinal > 0) {
+    node.dataset.mwState = "saved";
+    node.classList.add(`mw-status--${options?.tone ?? "done"}`);
+    node.textContent = label;
+  } else node.setAttribute("aria-hidden", "true");
+  return node;
+}
+
+/** Append a ghost load-more button that disables itself while loading and re-enables on error. */
+export function appendMoreButton(container: HTMLElement, label: string, load: () => Promise<void>, onError: (error: unknown) => void, datasetKey?: string): HTMLButtonElement {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "mw-btn mw-btn--ghost";
+  if (datasetKey) button.dataset[datasetKey] = "";
+  button.textContent = label;
+  button.addEventListener("click", () => {
+    button.disabled = true;
+    void load().catch(error => { button.disabled = false; onError(error); });
+  });
+  container.append(button);
+  return button;
+}
+
+const escapeAttr = (value: string): string => value.replace(/[&<>"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#039;" })[ch] ?? ch);
+/** Sprite glyph markup (`#icon-<name>`) without pulling in the server `/ui` bundle. */
+export function svgIcon(name: string, className = ""): string {
+  return `<svg${className ? ` class="${escapeAttr(className)}"` : ""} aria-hidden="true"><use href="#icon-${escapeAttr(name)}"></use></svg>`;
+}
+/** Create an HTML element with optional `className` and `textContent`. */
+export function createElement<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, text?: string): HTMLElementTagNameMap[K] {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+/** Read a `Blob` or `File` as a `data:` URL string. */
+export function readFileAsDataUrl(file: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(typeof reader.result === "string" ? reader.result : "");
+    reader.onerror = () => reject(reader.error ?? new Error("Failed to read file"));
+    reader.readAsDataURL(file);
+  });
+}
+/** Parse a 24-hour clock input (`9`, `930`, `9:30`, `09:30`, `9：30`, `9.30`) into `HH:MM`, or `null` when invalid. */
+export function parseClockTime(text: string): string | null {
+  const match = /^(\d{1,2})(?:[:：.]?(\d{2}))?$/u.exec(text.trim());
+  if (!match) return null;
+  const hours = Number(match[1]), minutes = Number(match[2] ?? 0);
+  return hours < 24 && minutes < 60 ? `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}` : null;
 }

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { countPlatformPluginNames as rawCountPlatformPluginNames, platformPluginNameProblems, PLATFORM_PLUGIN_NAMES_FILE, pluginIdsOf } from "../scripts/gates/platform-plugin-names.mjs";
+import { countDictionaryPluginNames, countPlatformPluginNames as rawCountPlatformPluginNames, platformPluginNameProblems, PLATFORM_PLUGIN_NAMES_FILE, pluginDisplayNames, pluginIdsOf } from "../scripts/gates/platform-plugin-names.mjs";
 
 const countPlatformPluginNames = rawCountPlatformPluginNames as (
   file: string,
@@ -18,9 +18,11 @@ test("44B G1 definition: platform sources count plugin ids, packages, quoted sho
   assert.equal(countPlatformPluginNames("apps/local-host/src/a.ts", named, ids), 5);
   assert.equal(countPlatformPluginNames("modules/x/src/goals-link.ts", "", ids), 1, "a file named after a plugin");
   assert.equal(countPlatformPluginNames("packages/x/src/a.ts", 'import y from "@molis-ai/molis-work-integration-catalog"; io.molis.work.catalog', ids), 2);
-  // Not counted: a plugin's own code, the generated registries, an integration's short id (a platform word), and look-alikes.
+  // Not counted: a plugin's own code, an integration's short id (a platform word), and look-alikes.
   assert.equal(countPlatformPluginNames("plugins/native/goals/src/a.ts", named, ids), 0);
-  assert.equal(countPlatformPluginNames("apps/local-host/src/plugin-registry.generated.ts", named, ids), 0);
+  for (const file of ["apps/local-host/src/plugin-registry.generated.ts", "apps/workbench/src/builtin-plugins.ts"]) {
+    assert.equal(countPlatformPluginNames(file, named, ids), 5, "retired registries have no exception");
+  }
   assert.equal(countPlatformPluginNames("apps/local-host/src/catalog-commit.ts", 'const kind = "catalog";', ids), 0);
   assert.equal(countPlatformPluginNames("apps/local-host/src/b.ts", 'const b = "subgoals"; const c = ".x.goals-y"; const d = "io.molis.work.goalsx"; const e = "goalsx.read";', ids), 0);
   // P-08 (user 2026-11-24): a plugin's permission, type or action id, and a prefix test on it, name the plugin too.
@@ -92,8 +94,8 @@ test("SLIM-20 G1 ignores TS comments and generic bare words while still refusing
   assert.equal(countPlatformPluginNames("apps/local-host/src/coding-panel.ts", 'const x = "coding"; const y = ".goals-row [data-coding-line]";', ids), 4, "distinct plugin bare id, css class, data-attr, and filename still caught");
 });
 
-// A small tree with one plugin, `demo`, and the platform's `isSource` reading: TypeScript under the source areas, not tests.
-const isSource = (file: string) => /^(?:apps|packages|horizontal|modules|server|plugins)\/.+\.ts$/.test(file) && !file.endsWith(".test.ts");
+// A small tree with one plugin, `demo`, and the platform's `isCodeSource` reading: JS/TS under the source areas, not tests.
+const isSource = (file: string) => /^(?:apps|packages|horizontal|modules|server|plugins)\/.+\.(?:ts|mts|tsx|js|mjs|cjs)$/.test(file) && !/(^|\/|\.)test\.(?:ts|mts|tsx|js|mjs|cjs)$/.test(file);
 const listed = (places: Record<string, { count: number; remove_by?: string }>) => JSON.stringify({ places: Object.fromEntries(
   Object.entries(places).map(([file, entry]) => [file, { remove_by: "S lane", ...entry }])) });
 const tree = (texts: Record<string, string>) => {
@@ -116,6 +118,78 @@ test("G1 guardrail: a platform dictionary word that names a plugin by its displa
     "apps/workbench/resources/locales/zh.json": words({ "workbench.a": "到演示台继续", "workbench.b": "Demo Studio" }) }), isSource);
   assert.deepEqual(problems.map(problem => problem.split(";")[0]),
     ["apps/workbench/resources/locales/en.json names a plugin 1 time", "apps/workbench/resources/locales/zh.json names a plugin 1 time"]);
+});
+
+test("G1 guardrail: official-integration provider display names and plugin-studio/shelf platform dictionaries are checked; workbench catalog samples stay excluded", () => {
+  const words = (owner: string, messages: Record<string, string>) => JSON.stringify({ owner, messages });
+  const providers = {
+    "plugins/official-integrations/catalog/providers/wechat/locales/en.json": words("wechat", { "wechat.directory.name": "WeChat" }),
+    "plugins/official-integrations/catalog/providers/wechat/locales/zh.json": words("wechat", { "wechat.directory.name": "微信" }),
+    "plugins/official-integrations/catalog/providers/rss/locales/en.json": words("rss", { "rss.directory.name": "RSS" }),
+    "plugins/native/demo/locales/zh.json": words("demo", { "demo.directory.name": "演示台" }),
+  };
+  const problems = platformPluginNameProblems(tree({ ...providers,
+    "apps/workbench/resources/locales/en.json": words("workbench", { "workbench.a": "Subscribe via RSS" }),
+    "horizontal/plugin-studio/locales/en.json": words("studio", { "studio.a": "Send through WeChat" }),
+    "modules/shelf/locales/zh.json": words("system.shelf", { "shelf.a": "发送到微信", "shelf.b": "打开演示台" }),
+    "apps/workbench/resources/locales/catalog/en.json": words("workbench", { "workbench.catalog.a": "WeChat RSS sample" }),
+  }), isSource);
+  assert.deepEqual(problems.map(problem => problem.split(";")[0]), [
+    "apps/workbench/resources/locales/en.json names a plugin 1 time",
+    "horizontal/plugin-studio/locales/en.json names a plugin 1 time",
+    "modules/shelf/locales/zh.json names a plugin 2 times",
+  ]);
+});
+
+test("P1-86 Health 3 covers 45 integration display names, plural forms, local-collab flat dicts, template literals, .js/.cjs/.tsx, zoom word, and Account IdP keys", () => {
+  const words = (owner: string, messages: Record<string, unknown>) => JSON.stringify({ owner, messages });
+  const ids = pluginIdsOf(["plugins/native/schedule/package.json", "plugins/native/zoom/package.json"], () => null);
+  // Template literal interpolation (`schedule.${id}`) and .js/.cjs/.tsx files are caught; bare "zoom" UI word passes while concrete ids fail.
+  assert.equal(countPlatformPluginNames("apps/workbench/src/a.tsx", "const k = `schedule.${id}`;", ids), 1);
+  assert.equal(countPlatformPluginNames("modules/local-collab/public/client.js", "const k = `schedule.${id}`;", ids), 1);
+  assert.equal(countPlatformPluginNames("apps/workbench/src/b.cjs", 'const k = "io.molis.work.zoom"; const ui = "zoom";', ids), 1);
+  assert.equal(countPlatformPluginNames("apps/workbench/src/c.ts", 'const label = "zoom";', ids), 0);
+
+  // Plural `forms` entries are scanned in platform dictionaries.
+  assert.equal(countDictionaryPluginNames(words("workbench", {
+    "workbench.plural.cognia": { plural_arg: "count", forms: { one: "1 Cognia item", other: "{count} Cognia items" } },
+    "workbench.plural.clean": { plural_arg: "count", forms: { one: "1 item", other: "{count} items" } },
+  }), ["Cognia"]), 1);
+
+  // Official-integration display names from spec(), manifest index.ts, web-search.ts, .directory.name, and .connection.title are extracted;
+  // local-collab flat JSON dictionaries are checked; only the 3 Molis Account OAuth IdP keys are exempt.
+  const files: Record<string, string> = {
+    "plugins/native/demo/package.json": "{}",
+    "plugins/native/demo/src/own.ts": "export const id = 'io.molis.work.demo';\n",
+    "plugins/official-integrations/catalog/providers/wechat/locales/en.json": words("wechat", { "wechat.directory.name": "WeChat" }),
+    "plugins/official-integrations/catalog/providers/feishu/locales/en.json": words("feishu", { "feishu.connection.title": "Feishu" }),
+    "plugins/official-integrations/catalog/src/services/notion/spec.ts": 'export default spec("notion", "Notion", "files", {}, {});',
+    "plugins/official-integrations/catalog/src/services/github/index.ts": 'export const m = { plugin_uuid: "07f1ab23-3499-4e60-b804-8c6150d9c277", name: "GitHub" };',
+    "plugins/official-integrations/catalog/src/web-search.ts": 'export const tavily = { id: "tavily", title: "Tavily" };',
+    "apps/workbench/resources/locales/en.json": words("workbench", {
+      "workbench.account.sign-in-with-github": "Sign in with GitHub",
+      "workbench.account.link-github": "Link GitHub",
+      "workbench.account.if-all-methods-lost-recover-original-method-through": "Recover through GitHub",
+      "workbench.bad.github": "Open PR on GitHub",
+      "workbench.bad.notion": { plural_arg: "n", forms: { one: "1 Notion block", other: "{n} Notion blocks" } },
+      "workbench.bad.tavily": "Search via Tavily",
+      "workbench.bad.feishu": "Export from Feishu",
+      "workbench.ui.zoom": "Zoom In",
+    }),
+    "modules/local-collab/public/locales/en.json": JSON.stringify({
+      "sync-notice": "Open in Notion",
+      "clean": "Connected",
+    }),
+  };
+  const extracted = pluginDisplayNames(Object.keys(files), (file: string) => files[file] ?? null) as Record<string, string[]>;
+  for (const name of ["WeChat", "Feishu", "Notion", "GitHub", "Tavily"]) {
+    assert.ok(extracted.en?.includes(name), `missing ${name}`);
+  }
+  const problems = platformPluginNameProblems({ files: Object.keys(files), read: (file: string) => files[file] ?? null }, isSource);
+  assert.deepEqual(problems.map(problem => problem.split(";")[0]).sort(), [
+    "apps/workbench/resources/locales/en.json names a plugin 4 times",
+    "modules/local-collab/public/locales/en.json names a plugin 1 time",
+  ]);
 });
 
 test("G1 guardrail: a listed place passes at its exact count and fails when it names the plugin more often", () => {

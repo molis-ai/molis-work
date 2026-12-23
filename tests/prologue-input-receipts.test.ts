@@ -3,7 +3,7 @@
 import { queuedAnswerFor } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { applyRunEvent, emptyPrologueStreamState, type PrologueEvent } from "@molis-ai/molis-work-service-agent-host";
+import { applyRunEvent, emptyPrologueStreamState, type PrologueEvent } from "@molis-ai/molis-work-service-agent-host/testing";
 
 const steer = (id: string, text: string): PrologueEvent => ({ type: "prompt", role: "user", text, steerId: id });
 const states = (state: ReturnType<typeof emptyPrologueStreamState>) =>
@@ -53,11 +53,11 @@ test("AC-R2: a round that ends before a kept reply says unread, whether the supp
   }
 });
 
-test("AC-R3: what the Host relays is a note in the run, never the person's words, and keeps its receipt", () => {
+test("AC-R3: what the Host relays is a note in the run, never the person's words nor the model's wording, and keeps its receipt", () => {
   const state = emptyPrologueStreamState();
   applyRunEvent(state, { type: "prompt", role: "user", text: "（Molis 转告）用户拒绝了这次修改", steerId: "s-host", source: "app" }, null);
   applyRunEvent(state, steer("s-person", "那就只改文案"), null);
-  assert.deepEqual(state.turns.map(turn => [turn.kind, turn.steer?.id]), [["notice", "s-host"], ["user", "s-person"]]);
+  assert.deepEqual(state.turns.map(turn => [turn.kind, turn.text, turn.steer?.id]), [["notice", "", "s-host"], ["user", "那就只改文案", "s-person"]]);
   for (const steerId of ["s-host", "s-person"]) applyRunEvent(state, { type: "steer-applied", steerId }, null);
   applyRunEvent(state, { type: "steer-read", steerIds: ["s-host", "s-person"], callId: "call-1" }, null);
   assert.deepEqual(states(state), { "s-host": "read", "s-person": "read" });

@@ -10,11 +10,8 @@ import test from "node:test";
 import { LocalProjectDatabase, MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { callerPlugin, startPlugin } from "./fixtures/plugin-callers.js";
-import {
-  AgentHost,
-  emptyCapabilityMatrix,
-  registerAgentHostCapabilities,
-} from "@molis-ai/molis-work-service-agent-host";
+import { AgentHost, registerAgentHostCapabilities } from "@molis-ai/molis-work-service-agent-host";
+import { emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host/testing";
 import { agentHostCapabilities } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentCollaborationActions } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import type {
@@ -191,10 +188,10 @@ test('checkpoint capability enforces current project, authorized roots and decla
   const list=(ctx:object,input:unknown[])=>listed(ctx,input,asOwner),prepare=(ctx:object,input:unknown[])=>prepared_(ctx,input,asOwner);
   assert.deepEqual(await list(context,[session]),[cp]);
   await assert.rejects(list({project_id:'foreign'},[session]), { code: "agent.session_unknown" });
-  await assert.rejects(prepare(context,[session,'cp','reader']),/当前方式不能回退/);
-  await assert.rejects(prepare(context,[session,'foreign-root','writer']),/授权工作区/);assert.equal(prepared,0);
+  await assert.rejects(prepare(context,[session,'cp','reader']),{ code: "agent.capability_unavailable", text_key: "workbench.agent-host.error.rewind-mode" });
+  await assert.rejects(prepare(context,[session,'foreign-root','writer']),{ code: "agent.directory_unauthorized", text_key: "workbench.agent-host.error.rewind-folder" });assert.equal(prepared,0);
   await prepare(context,[session,'cp','writer']);assert.equal(prepared,1);
-  allowed=[];await assert.rejects(prepare(context,[session,'cp','writer']),/授权工作区/);assert.deepEqual(await list(context,[session]),[]);assert.equal(prepared,1);
+  allowed=[];await assert.rejects(prepare(context,[session,'cp','writer']),{ code: "agent.directory_unauthorized", text_key: "workbench.agent-host.error.rewind-folder" });assert.deepEqual(await list(context,[session]),[]);assert.equal(prepared,1);
 });
 
 test("recovery capabilities bind project and exact session/run before allowing closure", async () => {

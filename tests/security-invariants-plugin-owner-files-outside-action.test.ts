@@ -98,3 +98,34 @@ for (const change of ["write-revoked", "read-revoked", "stopped", "uninstalled"]
     assert.equal(existsSync(join(root, "documents")), false);
   });
 }
+
+test("P1-09 a kept background job (PluginJobScope) reads and writes owner files with its declared permissions", async t => {
+  const probe = partitionOwnerFilesProbe("ownerjob"), jobDone = deferred();
+  let jobResult: unknown;
+  probe.definition.manifest = {
+    ...probe.definition.manifest,
+    background: { jobs: [{ job_id: "owner-job", reason: "maintain files in background", permissions: [probe.read, probe.write] }] },
+  };
+  probe.behavior.start = async context => {
+    if (!context.grants.includes(probe.write)) return;
+    context.services!.background!.keep("owner-job", async () => {
+      try {
+        const files = context.services!.ownerFiles!;
+        assert.equal(files.read("catalog.json"), null);
+        await files.write(writer => writer.writeFile("catalog.json", Buffer.from("written by job"), "create"));
+        assert.equal(text(files.read("catalog.json")), "written by job");
+        jobResult = "ok";
+      } catch (error) {
+        jobResult = error;
+      } finally {
+        jobDone.resolve();
+      }
+    });
+  };
+  const f = await serveHomeRuntime(t, { pluginFixtures: { project: [probe.entry()] } }), space = await f.project("Owner files job");
+  await grantPartitionFixture(f.host, space, probe.id);
+  await jobDone.promise;
+  assert.equal(jobResult, "ok");
+  const root = join(partitionRoot(f.home, space.project_id), "plugin-files", probe.id);
+  assert.equal(readFileSync(join(root, "catalog.json"), "utf8"), "written by job");
+});

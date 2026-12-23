@@ -53,8 +53,6 @@ export const HOME_PAGE_ADOPTION_STYLES = `
     position: absolute; left: 0; top: calc(100% + 6px); z-index: 20;
     width: min(360px, calc(100vw - 48px)); max-width: 100%; box-sizing: border-box; padding: 12px;
   }
-  .mw-catalog .mw-check-summary { display: grid; justify-items: start; gap: 6px; width: 100%; }
-  .mw-catalog .mw-check-summary__popover { width: min(360px, 100%); }
   .mw-check-summary[data-placement="up"] .mw-check-summary__popover { top: auto; bottom: calc(100% + 6px); }
   .mw-check-summary__popover[hidden] { display: none; }
   .mw-check-summary__list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }

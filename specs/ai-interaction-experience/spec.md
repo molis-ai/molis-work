@@ -2,13 +2,23 @@
 
 > 接续先读下面的「交接（2026-10-20）」。它取代 `coordination/2026-10-18/lines/interaction.md`、§20「远端交接（2026-10-13）」和原先写在这里的两条统筹更正。
 
-状态：暂停待接续（2026-10-20 交接停下，2026-12-08 核对：余项记于 `BL-340～345` 与 `121` 批，待后续验收）。交互线收尾；工程部分大多已合入 main，没做完的写成 `specs/BACKLOG.md` 的 BL-340～345，浏览器与真实模型验证待补，验收没有完成，不归档。§1–§13 是用户讨论定下的需求（2026-10-05 整理）；§14 起是开发 owner 核对现状后补齐的方案、决定与进度，§16 的决定已与用户对齐（2026-10-09）。本文是这项任务唯一的需求书与进度记录。
+状态：暂停待接续（2026-10-20 交接停下，2026-12-08 核对：余项记于 `BL-341、BL-343～345` 与 `121` 批，待后续验收）。交互线收尾；工程部分大多已合入 main，没做完的写成 `specs/BACKLOG.md` 的 BL-341、BL-343～345，浏览器与真实模型验证待补，验收没有完成，不归档。§1–§13 是用户讨论定下的需求（2026-10-05 整理）；§14 起是开发 owner 核对现状后补齐的方案、决定与进度，§16 的决定已与用户对齐（2026-10-09）。本文是这项任务唯一的需求书与进度记录。
+
+## 聊天框与问卷（2026-12-20，一骏决定，AC-03）
+
+取消 BL-342。助理和 Coding 的聊天框始终用于发消息。要回答问题，直接在问卷卡里填写和提交。这样即使打字时刚好出现问卷，回车的含义也保持不变。此决定取代本文 D34、R4 和[输入回执](../ai-input-receipts/spec.md#41-发送方式)中有关切换答题目标的旧方案。
+
+- 单道自由文本题、单道文本题问卷和混合问卷都不显示目标切换按钮。回车与发送按钮走同一条消息路径，沿用原来的送达方式、回执和重试。等待回答时，普通补充会排在回答之后。
+- 助理的消息接口不接受答题目标。问卷卡独立保存草稿，按原问题和版本提交。问卷保存、失败重试或其他窗口提交时，聊天草稿保持独立。原有的「去回答」、单选快捷操作和审批流程不变。
+- 验收时分别在问卷出现前后输入消息，核对消息原文、待答状态与问卷草稿。填写问卷并提交后，核对回答只包含问卷内容。另测聊天重试、问卷保存失败和其他窗口先提交问卷的情况。
+
+2026-12-20 在隔离浏览器中使用本地模拟模型验证通过。[助理输入](../../tests/assistant-input.e2e.test.ts)覆盖上述场景，[切换会话](../../tests/assistant-lifetime.e2e.test.ts)、[子任务](../../tests/assistant-subtasks.e2e.test.ts)和 [Coding 问卷](../../tests/coding-question-card.e2e.test.ts)的相关用例也通过。真实模型验证仍由 BL-345 跟踪。
 
 ## 交接（2026-10-20）
 
 交互线按统筹 2026-10-20 的安排收尾：手头的做完、开 PR，然后停。这一节是接续入口；正文里更早的状态与它不一致时，以这一节和 §20.15 的验收表为准。
 
-**现状。** 工程部分大多已在 main 上，各有带验收编号的用例：六种题型与对象引用、助理和 Coding 的问卷卡与操作卡、单次插件的接续（Form）、重启与并发下的恢复、下一步行里的卡片结果。没做完的是第二批入口、Coding 的输入框芯片、卡片上的撤销、同排推荐要用户判定，以及全部浏览器与真实模型验证。
+**现状。** 工程部分大多已在 main 上，各有带验收编号的用例：六种题型与对象引用、助理和 Coding 的问卷卡与操作卡、单次插件的接续（Form）、重启与并发下的恢复、下一步行里的卡片结果。没做完的是第二批入口、卡片上的撤销、同排推荐要用户判定，以及全部浏览器与真实模型验证。
 
 **验收在哪里看。** 标准原文是 §12；逐条的判定与证据是 §20.15 末的验收表（AC 各行，一直更新到 2026-10-20）；待补的浏览器验证清单在 §15.10 末；决定在 §16，进度记录在 §18。
 
@@ -49,10 +59,9 @@
 
 **没做完、没开工的**（每项一行，在 `specs/BACKLOG.md`）：
 
-- BL-340～345：
+- BL-341、BL-343～345：
   - BL-340：QA-024 第二片，纯键盘多选，以及 Pages 目录的复合控件；
   - BL-341：第二批入口（P5）；
-  - BL-342：Coding 的输入框芯片；
   - BL-343：卡片结果的撤销；
   - BL-344：同排推荐要用户看实物判定；
   - BL-345：浏览器与真实模型验证。
@@ -274,7 +283,7 @@ SDK 源码支持、分发包支持、适配器接入、插件真实可用须分�
 
 ### Molis 关键实现
 
-- [助理布局](../../apps/workbench/src/assistant-dock.ts)、[助理交互](../../apps/workbench/src/scripts/client/assistant-island.ts)、[动态动作条](../../apps/workbench/src/scripts/client/context-actions.ts)。
+- [助理布局](../../apps/workbench/src/assistant-dock.ts)、[助理交互](../../apps/workbench/src/scripts/client/assistant-island.ts)、动态动作条（原路径 `../../apps/workbench/src/scripts/client/context-actions.ts`，已移除或迁移）。
 - [助理合同](../../packages/contracts/src/services/assistant.ts)、[Agent 合同](../../packages/contracts/src/services/agent-host.ts)、[情境合同](../../packages/contracts/src/services/contextual.ts)。
 - [助理 Prompt](../../apps/local-host/src/assistant/assistant-agent.ts)、[助理服务](../../apps/local-host/src/assistant/assistant-service.ts)、[能力工具网关](../../horizontal/agent-host/src/adapters/prologue-action-gateway.ts)。
 - [Agent Host 适配器](../../horizontal/agent-host/src/adapters)、[Host 情境服务](../../apps/local-host/src/contextual)。
@@ -307,7 +316,7 @@ SDK 源码支持、分发包支持、适配器接入、插件真实可用须分�
 
 - **AC-01 范围**：各插件入口盘点完整，适用、不适用及实际接入状态有依据；首批切片不冒充全量完成。
 - **AC-02 输入体验**：Option、同排推荐与自然语言共同可用，布局连续，不抢焦点、不覆盖正在输入的内容。
-- **AC-03 交互语义**：选参数、答问题、采纳方案、批准及执行清楚分开；推荐不自动执行，不产生多余审批。
+- **AC-03 交互语义**：选参数、答问题、采纳方案、批准及执行清楚分开；推荐不自动执行，不产生多余审批。聊天框只发消息，问卷在卡内填写。
 - **AC-04 补充信息**：AI 从真实调用链发起混合字段请求；错误逐字段反馈，修正提交后回到原任务继续。
 - **AC-05 对象与材料**：候选真实且授权正确，提交稳定引用；切换对象、选区、会话、项目及对象版本变化均不串线。
 - **AC-06 预览与结果**：预览对应真实待执行参数；执行状态和结果依据真实回执，多入口状态一致，结果可打开或继续处理。
@@ -694,7 +703,7 @@ SDK 源码支持、分发包支持、适配器接入、插件真实可用须分�
 | D31 | 日期时间按哪个时区（2026-10-16，统筹定，选推荐） | 按本机时区，卡上只显示一处，紧跟在时间框后面（如「中国标准时间（UTC+8）」）；回答写成带偏移的 ISO 时间 | 宿主与浏览器在同一台机器上，两处读本机时区一致；另一种做法要 Prologue 的题目自带时区，要改上游 |
 | D32 | 放开题型时提示词升不升版（2026-10-16，统筹定） | 不升：`assistant-base`、`coding-base` 都不改。#602 定了分层，base 只留判断，工具怎么用写在工具自己的描述里；新题型和 `min`/`max`/`integer` 都在 `ask-user` 的 schema 里。改为一条确定性用例：放开后，真正发给 provider 的请求里，`ask-user` 的 schema 列出这五种题型与它们的参数（AC-27-1） | 原方案（D17、D20 的做法）是各加一句怎么用；与 #602 的分层冲突 |
 | D33 | 字段名带题型、Coding 怎样交回答（2026-10-16，本线定，技术决定按防腐后果） | 卡上的字段按题型命名（`q`/`t`/`n`/`d`/`w` 加题号），插件开发包的 `questionAnswer` 按名字读出回答；名字只是读法，回答对不对以 Runtime 手里的题目为准（字段改名交上去照样被拒，统筹 10-16 要求的用例）。Coding 的页面不再内嵌 `questionAnswer`，交回卡上字段原样（`values`），由 Coding 路由的 `toInput` 用插件开发包读成回答，再交给动作 `coding.runs.control`；动作的输入多了 `value`，按 `CONTRACT-CHANGES.md` 升到 version 4 | 页面与宿主都不必另拿题目；读法只在插件开发包一份，Coding 页面少带约 1.3 KB；`coding.runs.control` 只给本人（`user`），固定 v3 的引用只有助理调用 Coding 一处，同一个改动里改完 |
-| D34 | 输入框的「回答上面的问题」芯片在问卷下怎么办（2026-10-16，统筹提出二选一，本线选 (a)） | 芯片也覆盖「问卷里只有一道文本题」：此时输入框的话作为这道题的回答（`{ question, value }`）交给 Runtime，题的规则（字数等）照样由 Runtime 判；两道题以上、或唯一的一题不是文本题，仍只在卡上回答。哪一题能从输入框回答只由宿主判一次（`assistant-inputs.ts` 的 `freeTextQuestion`）：交回答时用它，画视图时在那一题上标 `from_composer`，页面（`assistant-send.ts`）只读这个标记，不再自己写一份条件；Assistant 交回答时按 Runtime 读到的这一轮判断（会话摘要里的问卷还没读出题目） | 统筹实走发现：模型提问只走问卷，芯片原条件（只有一个等待项、`allows_free_text`、不带 `questions`）在现有合同下出不来；T1 放开文本题后，一道文本题的问卷就是一道自由文本题，人在输入框里打字回答最自然。另一种 (b) 去掉芯片，会让人在输入框里写的话只成补充、不算回答（回执线 D14 的「补充要求不代替回答问题」），多一步 |
+| D34（已由 2026-12-20 决定取代） | 输入框的「回答上面的问题」芯片在问卷下怎么办（2026-10-16，统筹提出二选一，本线选 (a)） | 芯片也覆盖「问卷里只有一道文本题」：此时输入框的话作为这道题的回答（`{ question, value }`）交给 Runtime，题的规则（字数等）照样由 Runtime 判；两道题以上、或唯一的一题不是文本题，仍只在卡上回答。哪一题能从输入框回答只由宿主判一次（`assistant-inputs.ts` 的 `freeTextQuestion`）：交回答时用它，画视图时在那一题上标 `from_composer`，页面（`assistant-send.ts`）只读这个标记，不再自己写一份条件；Assistant 交回答时按 Runtime 读到的这一轮判断（会话摘要里的问卷还没读出题目） | 统筹实走发现：模型提问只走问卷，芯片原条件（只有一个等待项、`allows_free_text`、不带 `questions`）在现有合同下出不来；T1 放开文本题后，一道文本题的问卷就是一道自由文本题，人在输入框里打字回答最自然。另一种 (b) 去掉芯片，会让人在输入框里写的话只成补充、不算回答（回执线 D14 的「补充要求不代替回答问题」），多一步 |
 | D35 | 数字题的单位（2026-10-16，用户批准上游加 `unit`；统筹 10-17 开这一片） | 题目带 `unit`（Prologue #32，经 #615 换包进 `AgentQuestion`）时，卡上在步进器后面写单位，读屏时随字段读出（`aria-describedby` 先指单位、再指报错行）；报错行的界限带单位（「不能超过 120 分钟」「不能小于 15 分钟」）。单位只是显示，回答仍是纯数字；单位由模型写，不翻译。没有 `unit` 的题照旧只写数字，不从题干里猜 | T1 先只写界限（统筹 10-16）；样式 `.mw-ix-unit` 在 T1 已随日期段进工作台与项目选择页两张表，这一片不加页面资源 |
 | D36 | 对象引用题怎样开放（T2；2026-10-17，统筹定四项、本线定做法） | ①候选按需搜：卡上不列候选，只放一个搜索框，人打字时页面才调 `search.references`（带题目的 `ref_kinds`，经工作台与项目选择页同一条路由 `/api/search/references`）；画卡、读视图、Coding 轮询都不搜。②回答里的标题取自对象主人现在的读法：宿主在交给运行之前经主人逐个再读（#618 的 `readReferences`），页面给的标题一律不用，读不到的仍是 `reference-unavailable`。③提示词不升版（同 D32，统筹 10-17 定，D23 那一句不写），由 AC-28-1 的 schema 用例代替。④模型怎样知道有哪些种类：Prologue 加 App 配置 `tool.askUserReferenceKinds`（用户 10-17 弹窗批准；schema 里写成 enum，清单外的种类当场退回），由采用线提上游（prologue#33，`c673238e3`）、并进下一次换包；T2 在换包合入后开 PR。清单由宿主的 `hostReferenceKinds()`（`agent-question-surfaces.ts`）从随宿主发的内置 Manifest 算：插件为搜索列出、又有读取动作的种类，带声明里的中文名（现在 22 种）；Prologue 在建 Runtime 时定下清单，所以按 Manifest 算，不按某个项目当时的目录算。外部插件的种类当时不在清单里；D38 之后每一轮按自己项目的目录算（BL-152）。⑤字节差额由用户 10-17 弹窗批，上限 `workbench.css`、`arrival.css` 各 +1,344、`workbench.js` +4,090、`settings.css` +19（输入组获焦只画一圈的修法），按 3c 的做法进一次性 `APPROVED_CEILINGS`，换掉 3c 用完的条目 | D29 的轮询问题在按需搜下不存在；`search.references` 本来就要求 `query`。模型自己写的种类名（`cognia_material`、`shelf_item` 一类）猜不出来，猜错就没有候选，题等于白问 |
 | D37 | 「请 AI 重新问」怎样落实 D5（2026-10-17，统筹批准文件清单与插件 SDK 里的同一份构造，本线定做法） | 只给已经不能回答的问题（过期、宿主重启时结束的）；页面只说是哪一个问题（`reask: { run_id, pending_id }`，类型 `AgentQuestionReask`），一轮的话由宿主写（`QUESTION_REASK.task`），原问题从这项工作／这个会话自己的 Run 读，草稿从宿主保存的那份读，带成一份只写事实的材料（原问题、结束的原因、没交出去也没确认过的草稿；`questionDraftMaterial`，助理与 Coding 同一份文字；运行时本来就把材料当成数据交给模型，不在材料里写指令），怎样用草稿写在以用户口吻说的那句话里（可以当默认值，确认后再交）；重新问被拒时不把宿主的话存成草稿，HTTP 层先拒绝不在已有工作上、或同时作为回答、指向一条输入的；还能回答的、不是这项工作或这个会话的、已经不在的，各有错误码拒绝，不开始任何一轮。**BL-156 之后**：重启不再结束等着回答的那一轮，它停放在题上，题可以直接回答（§15.9「实现」）；关掉它之前重新问得 `assistant.state`「这个问题还能回答，请直接回答」，关掉之后照常重新问、带着人的草稿（`tests/interaction-reask.test.ts` 三步都断言） | 页面不能把自己的话当成「草稿」或「这一轮的任务」交给模型；同一个问题在两处按同一种形式重新问 | 不重放原问题，模型按现在的情况重新问；重新问后原卡仍是不能回答的旧卡 |
@@ -780,23 +789,10 @@ SDK 源码支持、分发包支持、适配器接入、插件真实可用须分�
 **跨线待定（交统筹定）**：
 
 1. **回答的身份**：回答、点选、表单提交、卡片按下在回执线算「输入」，但现在没有身份。推荐：回答控制带可选 `key`，类型与格式由 `services/agent-inputs` 定义（本线引用，不另起编号）；回答的「已送达 / 已读到」等回执要等 SDK 给 pending 加 `about` 与已回答事件（回执线 S4，现在推后），在那之前回答只有 Molis 侧的幂等，不显示读到。
-2. **R4 的最终语义**：见下一段的推荐。
+2. **R4 的最终语义**：见下段。
 3. **C1 与回执线合同的先后**：两线都要改 `AgentRunControl`（本线搬出回答分支，回执线搬出 steer 分支）。推荐由先就绪的一方先合，后合的一方在同一 PR 里改完消费者。
 
-**R4 推荐（问题待回答时，输入框里回车做什么）**：
-
-回执线已定 D5：输入框上方显示目标芯片，由用户点选，不再按规则自动判断。I0 预览的 R4 是「回车把这句写进问卷的补充要求，不交回」，与 D5 的出发点一致（不把普通发送当成回答），差在目标是预设的、而且回执线没有「写进问卷草稿」这个目标。
-
-推荐方案：把 R4 并进 D5 的目标芯片，芯片有三种目标：
-
-- 「写进问卷：补充要求」：只改问卷草稿，不交回、不发给 AI，回车后文字落到问卷的补充栏，问卷自己的「提交回答」才交回。只有问卷里有自由文本题时才出现。
-- 「补充这一轮」：一条 steer，排在回答之后（回执线的「排在…你回答问题…之后」）。
-- 没有问题等回答时，芯片不出现，回车照常发送。
-
-问题刚出现时芯片默认选第一种（有自由文本题时）或第二种（没有时），默认值写在芯片上看得见，一下就能切换。这不是看不见的自动判断，所以与 D5 的本意（不让人误以为发送就是回答）一致；收益是人在问卷旁边补一句时不用先点一次芯片。
-
-取舍：如果坚持 D5 的「每次都由用户点选」，就去掉默认，问题出现后第一次发送前多一次点击。两种都不会把发送当成回答。需要统筹按「界面交互和日常使用体验最好」的原则定；定案后 A1 与回执线 1e 按同一语义各做自己那一半（本线做问卷草稿目标，回执线做 steer 目标与回执）。
-
+**R4（2026-12-20 修订）** 依本文开头的 AC-03 决定，问题待回答时聊天框照常发送消息。
 
 ## 18. 进度
 
@@ -850,7 +846,7 @@ I0 的交付、第二轮实物与 P2 的共享部件记录见[原型与验证](p
 - **X6：P2 之后不再有绕过看板的 Agent 协作**（dispatch 自动建子节点，session-send 的交接必须点名节点）。H4、A2 按此写。TaskBoard 与外部条件等待归采用线，本线只显示不另存。
 - **H2 = 防腐 W5-10**（从 `AssistantService` 拆操作卡协作者）：防腐线尚未开工，**开工前要等防腐线负责人确认先后**；本线 PR 要在 `specs/archive/repository-anti-corruption` 的 W5-10 行写「由 ai-interaction H2 实现」并带链接。
 - **回执线的三条约定**（在 `feature/handoff-ai-input-receipts` 的 `specs/ai-input-receipts/spec.md`，那一线的 PR 现为 #409；#438 已关）：D13 回答也是输入，身份类型与格式由 `services/agent-inputs` 定义，回答的 `key` 与 steer 的同一规则（SDK 里是可选的，所以回答的也可选），回答的「读到」回执等它的 S4，在那之前本线只在 Molis 侧做幂等；D14 把 D5 修订为问题待回答时输入框上方显示目标芯片、**默认值一直显示在芯片上、一下切换**；D15 `AgentRunControl` 搬迁先后：本线搬出 `answer` 分支，回执线搬出 `steer` 分支，先就绪的先合，后合的在同一个 PR 里改完所有消费者。
-- **R4 并进 D5 芯片**（本线推荐，统筹按「体验最好」原则定）：芯片三种目标——「写进问卷：补充要求」（**本线做**，只改问卷草稿，不交回，有自由文本题时才有、并且是默认）、「补充这一轮」（**回执线做**，一条 steer，排在回答之后，带回执）、无问题时芯片不出现。
+- **R4 并进 D5 芯片**（2026-12-20 已取消，原推荐，统筹按「体验最好」原则定）：芯片三种目标——「写进问卷：补充要求」（**本线做**，只改问卷草稿，不交回，有自由文本题时才有、并且是默认）、「补充这一轮」（**回执线做**，一条 steer，排在回答之后，带回执）、无问题时芯片不出现。
 - **`catalog-examples.ts`**（组件板示例）情境线 W1 也会加区块：各加各的一行，先合者先合。
 - **和 Prologue 的关系**：真实 SDK 带类型的 `ask-user` 在 #408 的合成包里（`vendor/prologue-sdk/prologue-sdk-0.0.0-rc.1-adoption-receipts-fields.tgz`，Prologue main `55b0c85a`）；SDK 的 `askUserQuestionTypes` 与 `inputWaitTtlMs` 是 **Runtime 级**配置，不是每个 Run 或角色一份，所以宿主给的是各界面都画得了的题型交集（D8 改订）。
 
@@ -886,7 +882,7 @@ I0 的交付、第二轮实物与 P2 的共享部件记录见[原型与验证](p
 | --- | --- | --- |
 | AC-01 范围 | 已实现 | §14.3 定稿（2026-10-19）：每个插件逐个核过调用路径、装配与界面，每行写依据与结论——已接 3（助理、Coding、Form），已覆盖 2（Todo、Issues），第二批接入 4（PPT、Pages、Cognia、插件创作台），不接入 6，不适用的各写了理由，生成插件记为平台缺口。首批不冒充全量：第二批的逐个接入（P5）按 §14.3 末尾的顺序各开一片（BL-341） |
 | AC-02 输入体验 | 部分 | Option 在问卷卡里（助理 `agent-question-card.ts`、Coding 同一函数，用例 `assistant-interaction-html`、`coding-question-card.e2e`）。下一步现在是输入框上方的一行（D24 改订 D14；情境线 `context-program` §21.9 的结果位），助理和 Coding 都有（AC-25、§15.11）。§3 第 2 条「与输入框平齐、横向展开」是用户特别强调的，这一行算不算达到，要用户看实物定（BL-344） |
-| AC-03 交互语义 | 部分 | 操作卡不点不执行、推荐不等于选中、默认值不提交（`assistant-offers.ts`；`coding-question-card.e2e`「不预选」）。输入框目标芯片（D14 修订后的 R4）：助理一侧本线的「写进问卷」已做——问卷有两道以上题、其中只有一道文本题时，宿主用同一份 `composerQuestion`（`assistant-inputs.ts`）判一次、在那一题上标 `draft_from_composer`（字段 id，与 D34 的 `from_composer` 互斥），芯片默认「写进问卷：<题目>」，回车只把文字接在那一栏后面、经现有的问卷草稿保存，不发给 AI、不交回，卡上的「提交回答」才交回；一下切到回执线的「补充这一轮」、再一下切回（`assistant-receipts-client`、`assistant-interaction-html`、`assistant-typed-questions.e2e`「AC-03, R4」）。Coding 还没有芯片（BL-342） |
+| AC-03 交互语义 | 部分 | 操作卡不点不执行、推荐不等于选中、默认值不提交（`assistant-offers.ts`；`coding-question-card.e2e`「不预选」）。聊天框与问卷按 2026-12-20 的决定分开，回归见 `assistant-input.e2e`、`assistant-answers`、`assistant-http-logging` |
 | AC-04 补充信息 | 已实现 | 助理与 Coding 的 `ask-user` 带六种题型（T1、T2），宿主逐题校验与字段旁的错误（`answerProblems` → `agent.answer_invalid` → `questionErrors`）；§15.8 示例 1 一张卡问日期时间、数字与对象引用，错一题只报那一题，改对后原 Run 接着做（`interaction-examples`，2026-10-17）；浏览器里的同一条路是 `assistant-typed-questions.e2e` |
 | AC-05 对象与材料 | 达成 | H3 与 T2：候选只按题目的种类、以会话主人的权限搜（`search.references@1`），提交前宿主向主人重读，主人此刻的标题进回答，读不到的退回（S-26，`security-invariants-object-references`）；操作卡的目标对象改版后失效（`assistant-offers.ts` 的失效巡检）。不串线（2026-10-18）：`tests/interaction-no-crosstalk.e2e.test.ts` 三条——问题的草稿与回答留在提问的会话里，切换会话不带过去；引用题在一个项目里只搜到、只留下这个项目的对象，切换项目不带走选择与回答，经 Coding 的接口交另一个项目的对象被宿主拒绝（S-26）且 Agent 运行时的文件一个不变；操作卡按生成时的选区执行，卡出来以后或按下按钮的那一刻改选区都不改变它做的事。写用例时查出 Coding 的回答接口不收引用题的对象（动作的 schema 收、处理器拒），已修：Coding 只核形状，限额取插件 SDK 的 `QUESTION_LIMITS`，合不合题交运行时，归属交宿主（`tests/coding-run-control-contract.test.ts` 的 AC-05 两条）。BL-152（D38）：每一轮按自己项目里装着、显示着的插件给种类清单，外部插件的也在内，进模型前由宿主筛（S-32，`security-invariants-reference-kinds`）；外部插件的种类能被问到、两轮顺序不变、退回内置清单（`agent-reference-questions` 的 BL-152 用例）。一个会话的第一次读取到来之前（防腐 §10.28 P1，2026-10-19；「新会话」和切到这一页还没读过的会话都算）：输入框，工作区、目标、写入目录、材料、方法、MCP、能力、角色、委派九个按钮，命令面板里设下一轮的命令（各个方式、`/materials`、`/methods`、`/delegate`、`/model`、`/workspace`、`/compact`）都关着，切换的那一刻就关，不等状态轮询；切换时还开着的九个对话框关掉，选择不存；这时从别处交回的审查意见被拒、意见留着，返工原因同样不进框，上一个会话的字不会写进这个会话（`tests/coding-session-first-read.e2e.test.ts` 的 AC-05 第五到七条）。框归谁只在 `plugins/native/coding/src/browser/draft.ts` 的 `owns` 判断。工作区对话框提交途中切走了会话就不再设置，这一处没有用例。待补浏览器验证（用户 10-19 暂停本机浏览器验证）：首读前「+」菜单的禁用态只有深色、桌面宽度一张截图，浅色和另两个宽度等暂停解除后、验收之前补 |
 | AC-06 预览与结果 | 已实现（浏览器验证待补） | 操作卡有对象、参数、影响与回执（`assistant-card-view.ts`），助理和 Coding 画的是同一张卡（AC-25）；跑完的卡在卡上给结果和主人声明的「打开」。最近跑完的那张卡的结果进输入框上方的结果位（§15.11，AC-06-1～5，接情境线 §21.9 的接口）：一步「打开「…」」按的就是卡里那个控件，Coding 同排（H4）。结果里的撤销还在侧栏，没上卡（要合同改动，见 §15.11「撤销」，BL-343）。节点用例 `assistant-interaction-html`、`assistant-step-row`、`coding-next-steps`；浏览器走查待补（用户 10-19 暂停，BL-345） |
@@ -903,9 +899,9 @@ I0 的交付、第二轮实物与 P2 的共享部件记录见[原型与验证](p
 | AC-22 Coding 问卷卡 | 已实现 | #496；`coding-question-card.e2e.test.ts` |
 | AC-23 操作卡协作者 | 已实现（助理） | #492；`assistant-offers.ts`（W5-10 形状） |
 | AC-24 对象引用 | 已实现 | H3：`search.references@1` 与提交前复核（S-26，`security-invariants-object-references.test.ts`）；`reference` 题型由 T2 开放（AC-28） |
-| AC-25 Coding 操作卡 | 已实现 | H4 分两片（统筹 2026-10-15 定）。**第一部分已做**：Coding 输入框上方的下一步，是最新一轮的问题（与助理同一个 `interactionNextSteps`，形状不变，只加输入）加 Coding 自己的「核对并继续」「查看变更」；每一步都按下屏上那一轮已有的控件，不开新的执行入口（后续步骤由 Coding 自己给：`plugins/native/coding/src/next-steps.ts` 的 `codingFollowUps`；与问题合成一排、由平台画出（2026-10-23 起 Coding 经 `services.interaction` 要，`plugins/native/coding/src/interaction-html.ts`，PG-062；此前宿主在 `coding-surface.ts` 里画）；用例 `coding-next-steps`、`coding-question-card.e2e`）。**操作卡（第二部分）已做**（D25–D28，2b → 2a → 2c）：Coding 的 coordinator、builder 角色带 `suggest-action`，一轮的建议进运行视图（2a）；Coding 读到一轮时把它的建议落成会话的卡（`plugins/native/coding/src/action-cards.ts`，插件私有存储 `cards:<session_id>`，按 `offer_id` 只落一张、落卡在 `beforeEffect()` 之后、建议的动作此刻不在授权里就不落）；卡由平台画（与助理同一个 `assistantCardHtml`，Coding 经 `services.interaction` 要，PG-062），挂在那一轮下面，也是输入框上方的一步；点卡经新的宿主动作 `agent.offers.run@1` 执行：只跑这条建议点名的那个动作（引用、冻结的动作工具、建议时记下的合同摘要 `action_digest` 都要对上），输入过动作自己的检查，调用方只能是这一轮所属的插件（S-29）；卡按修订号认领，第二次点击不再执行，结果按失败的 kind 记（D26）。有未发送改动的卡，输入框上方那一步只把卡带到眼前、不执行（FLOW-03）。一轮结束后，最近跑完的那张卡的结果也进这一排，排在「查看变更」之前，按的是卡上结果自己的「打开」（AC-06-5，§15.11）。用例 `coding-action-cards`、`coding-action-cards.e2e`、`security-invariants-agent-offer-runs`、`coding-next-steps` |
+| AC-25 Coding 操作卡 | 已实现 | H4 分两片（统筹 2026-10-15 定）。**第一部分已做**：Coding 输入框上方的下一步，是最新一轮的问题（与助理同一个 `interactionNextSteps`，形状不变，只加输入）；每一步都按下屏上那一轮已有的控件，不开新的执行入口（2026-12-17 随 91-4 去掉 Coding 自己的「核对并继续」「查看变更」两步：它们与那一轮收尾卡上的按钮是同一个，只留在收尾卡上；这一排由平台画出（2026-10-23 起 Coding 经 `services.interaction` 要，`plugins/native/coding/src/interaction-html.ts`，PG-062；此前宿主在 `coding-surface.ts` 里画）；用例 `coding-next-steps`、`coding-question-card.e2e`）。**操作卡（第二部分）已做**（D25–D28，2b → 2a → 2c）：Coding 的 coordinator、builder 角色带 `suggest-action`，一轮的建议进运行视图（2a）；Coding 读到一轮时把它的建议落成会话的卡（`plugins/native/coding/src/action-cards.ts`，插件私有存储 `cards:<session_id>`，按 `offer_id` 只落一张、落卡在 `beforeEffect()` 之后、建议的动作此刻不在授权里就不落）；卡由平台画（与助理同一个 `assistantCardHtml`，Coding 经 `services.interaction` 要，PG-062），挂在那一轮下面，也是输入框上方的一步；点卡经新的宿主动作 `agent.offers.run@1` 执行：只跑这条建议点名的那个动作（引用、冻结的动作工具、建议时记下的合同摘要 `action_digest` 都要对上），输入过动作自己的检查，调用方只能是这一轮所属的插件（S-29）；卡按修订号认领，第二次点击不再执行，结果按失败的 kind 记（D26）。有未发送改动的卡，输入框上方那一步只把卡带到眼前、不执行（FLOW-03）。一轮结束后，最近跑完的那张卡的结果也进这一排，排在「查看变更」之前，按的是卡上结果自己的「打开」（AC-06-5，§15.11）。用例 `coding-action-cards`、`coding-action-cards.e2e`、`security-invariants-agent-offer-runs`、`coding-next-steps` |
 | AC-26 单次接续 | 已实现 | S1（#532）与 W4-04 第三片：`form-draft-questions`、`plugin-interaction-answer`、`form-runtime-routes`（W4-04-05）。补问被拒后同一要求重试、拿到合法的卡：旧的生成错误撤下，首题获焦，作答前题数不变；作答被逐字段退回时，前一次作答失败的原因也撤下（QA-002；Codex 10-19 判不通过，已修，待复验）：`form-draft-retry`；浏览器部分进 §15.10「待补浏览器验证」 |
-| AC-27 放开文字、数字、日期、日期时间 | 已实现 | T1（D29–D33）：AC-27-1 题型与 provider 请求里的 schema（`agent-question-types`、`agent-typed-questions`）；AC-27-2 宿主的卡与带界限的报错；AC-27-3 读回答与改名被拒；AC-27-4 Coding 路由与 `coding.runs.control@4`（`coding-run-control-contract`）；AC-27-5 助理与 Coding 的浏览器用例（`assistant-typed-questions.e2e`、`coding-question-card.e2e`；D34 一道文本题从输入框回答，同一文件与 `assistant-interaction-html`） |
+| AC-27 放开文字、数字、日期、日期时间 | 已实现 | T1（D29–D33）：AC-27-1 题型与 provider 请求里的 schema（`agent-question-types`、`agent-typed-questions`）；AC-27-2 宿主的卡与带界限的报错；AC-27-3 读回答与改名被拒；AC-27-4 Coding 路由与 `coding.runs.control@4`（`coding-run-control-contract`）；AC-27-5 助理与 Coding 的浏览器用例（`assistant-typed-questions.e2e`、`coding-question-card.e2e`；文本题在卡片内填写，见 `assistant-input.e2e`） |
 | AC-27-6 数字题的单位 | 已实现 | D35：`agent-question-types`（Runtime 带回 `unit`、卡上与报错行带单位）、`interaction-components`（单位随字段读出）、`assistant-typed-questions.e2e` 与 `coding-question-card.e2e`（单位在步进器旁、报错「不能超过 120 分钟」） |
 | AC-28 对象引用题 | 已实现 | T2（D36）：AC-28-1 provider 请求里 `ask-user` 的 `refKinds` 是 `hostReferenceKinds()` 的 enum，清单外的种类不开等待、模型听到被退回（`agent-question-types` 的 AC-28-1 用例，在 #632 换来的包上跑）；AC-28-2 卡上不列候选，只在人打字时按题目的种类搜（`agent-reference-questions`、`interaction-components`、`interaction-client.e2e`）；AC-28-3 单选、多选、上限、草稿里的选中、逐题的话（`agent-reference-questions`、`interaction-client.e2e`）；AC-28-4 标题取自主人、页面给的标题进不了回答、种类不在题目里的搜不到也交不上（`security-invariants-object-references`）；AC-28-5 Coding 用 `coding.runs.control@5` 交回选中的对象（`coding-run-control-contract`、`coding-actions`）；AC-28-6 只用键盘做完、读屏读出结果个数、390 px 与深色（`interaction-client.e2e`、截图） |
 

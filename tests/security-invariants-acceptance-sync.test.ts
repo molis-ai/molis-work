@@ -29,7 +29,7 @@ function device(t: TestContext) {
   const records = new Set<string>();
   let revoked = false;
   const service = openAcceptance(store.db, "p1", { now: () => at, vouched: id => records.has(id) });
-  const replica = acceptanceReplica(store.db, "p1", "same-space", () => { if (revoked) throw new ActionError("actions.forbidden", "sync selection revoked"); });
+  const replica = acceptanceReplica(store.db, "p1", "same-space", () => { if (revoked) throw new ActionError("actions.forbidden", "sync selection revoked", { text_key: "" }); });
   const view = (): AcceptanceView => service.read(PROVIDER, { subjects: [SUBJECT] }).views[0]!;
   const rows = () => ["requirements", "deliveries", "checks", "decisions"].map(table =>
     JSON.stringify(store.db.prepare(`SELECT r.* FROM acceptance_${table} r JOIN acceptance_subjects s USING (subject_no) ORDER BY 2, 3, 4`).all()));
@@ -77,11 +77,12 @@ test("PEQ-16 acceptance sync carries requirements, deliveries, checks and decisi
   // A revoked selection refuses the next change and leaves the cursor where it was.
   await a.service.deliver(PROVIDER, { subject: SUBJECT, version: "v2", touches: ["r1"] }, NO_EVIDENCE);
   const second = a.replica.next()!;
-  b.revoke(true);
   const cursor = b.replica.cursor();
+  b.revoke(true);
+  assert.throws(() => b.replica.cursor(), { code: "actions.forbidden" });
   assert.throws(() => b.replica.receive({ ...second, revision: revision.value + 1 }), { code: "actions.forbidden" });
-  assert.equal(b.replica.cursor(), cursor);
   b.revoke(false);
+  assert.equal(b.replica.cursor(), cursor);
   b.replica.receive({ ...second, revision: revision.value + 1 });
   assert.equal(b.view().round, 2, "the delivery moved forward");
 });
@@ -136,7 +137,7 @@ test("PEQ-16 a synced decision with an unvouched or non-trusted origin is refuse
   assert.equal(b.rows()[3], "[]", "refused decision writes nothing");
   const state = b.view().requirements[0]!;
   assert.deepEqual([state.person, state.satisfied], ["pending", false], "refused decision writes nothing");
-  assert.throws(() => b.replica.resolve(forged.key, "remote"), /CHECK constraint failed/i);
+  assert.throws(() => b.replica.resolve(forged.key, "remote"), /CHECK constraint failed|Synced acceptance records/i);
   assert.equal(b.rows()[3], "[]", "even resolving as remote writes nothing");
 });
 

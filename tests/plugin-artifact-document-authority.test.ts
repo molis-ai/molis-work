@@ -7,9 +7,10 @@ import { callAs, callerPlugin, issuedCaller, registerProbe } from "./fixtures/pl
 import { grantPartitionFixture } from "./fixtures/home-runtime.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { artifactReadCallers, issuePluginCaller, routedPluginCaller } from "../apps/local-host/dist/plugin-callers.js";
-import { notePageCommand } from "../apps/local-host/dist/plugin-page-commands.js";
+import { notePageCommand } from "../apps/local-host/dist/plugin-callers.js";
 import { hostOwnCall } from "./fixtures/principals.js";
 import { setServiceSwitch } from "./fixtures/runtime-grants.js";
+import { keepLibraryVersion } from "./fixtures/library-versions.js";
 
 const TYPE = "example.report", ITEM = "example.process";
 const document: ActionDefinition<{ reference: ArtifactReference }, { text: string }> = {
@@ -58,9 +59,11 @@ test("BL-566 real Host checks type/schema, project and provider on direct and de
   const home = await openTestHome(t, { catalogPolicy: false, host: { pluginFixtures: { project: all.map(plugin => plugin.definition) } } });
   const space = await home.createProject("Document authority");
   for (const plugin of all) await grantPartitionFixture(home.host, space, plugin.id, plugin.held);
-  const artifact = producer.context(space.project_id).services!.artifacts!.publish({ artifact_id: "report", version: 1, artifact_type_id: TYPE, schema_version: 1,
-    content: { kind: "inline", payload: { text: "private original body" } }, title: "Report", media_type: "text/plain",
-    origin: { kind: "pinned", subject: { kind: "report", id: "report" }, revision: "1" } }).artifact;
+  // The producer's 成果, as the 成果库 holds one (batch 111-3b): a reference to its body, here one the 成果库 keeps in the Home, under the producer's identity.
+  const artifact = (await home.host.withProject(space.reference, runtime => keepLibraryVersion(home.home, runtime.artifacts, { artifact_id: "report", version: 1,
+    artifact_type_id: TYPE, schema_version: 1, payload: { text: "private original body" }, title: "Report", media_type: "text/plain",
+    origin: { kind: "pinned", subject: { kind: "report", id: "report" }, revision: "1" }, project_id: space.project_id, actor_id: "web-user",
+    producer: { plugin_id: producer.id, binding_signature: producer.id } }))).artifact;
   const process = producer.context(space.project_id).services!.processItems!.record({ artifact_id: "process", version: 1, artifact_type_id: ITEM, schema_version: 1,
     content: { kind: "inline", payload: { text: "private original body" } } }).artifact;
   const input = { reference: { version_uuid: artifact.version_uuid } };

@@ -1,25 +1,33 @@
+import { randomUUID } from "node:crypto";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
+import type { HostPersonEntry } from "./project-host-ports.js";
 import { ActionError, READ_ONLY_EFFECTS, bindActionClient, narrowAllowedEffects, requireSynchronous, type ActionCallContext, type ActionClient, type ActionSubject, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PresentationValues, PresentationValuesInput } from "@molis-ai/molis-work-contracts/platform/presentation";
-import { surfaceCompositionActions, SURFACES_PROVIDER_ID, type SurfaceItem, type SurfaceRequest } from "@molis-ai/molis-work-contracts/services/surface-composition";
-import { searchActions, SEARCH_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/search";
-import { startSurfaceRead, type SurfaceComposePorts } from "@molis-ai/molis-work-service-surfaces";
+import { SEARCH_PROVIDER_ID, searchActions } from "@molis-ai/molis-work-contracts/services/search";
+import { SURFACES_PROVIDER_ID, surfaceCompositionActions, type SurfaceItem, type SurfaceItemAction, type SurfaceRequest } from "@molis-ai/molis-work-contracts/services/surface-composition";
+import type { SurfaceHomeDisplay, SurfaceHomeRowDisplay } from "@molis-ai/molis-work-design-system";
+import { assertActionInput } from "@molis-ai/molis-work-kernel";
 import { canonicalJsonText } from "@molis-ai/molis-work-plugin-sdk";
-import type { SurfaceHomeRowDisplay } from "@molis-ai/molis-work-design-system";
+import { presentationFormFields, presentationValuesProblems } from "@molis-ai/molis-work-plugin-sdk/presentation";
+import { startSurfaceRead, type SurfaceComposePorts } from "@molis-ai/molis-work-service-surfaces";
 import type { LocalHost } from "./local-host.js";
 import { openProjectPersonContext } from "./local-web-actions.js";
-import { pluginRouteControl } from "./plugin-route-control.js";
-import type { MolisWorkLocalHost, MolisWorkProjectRuntime } from "./project-host.js";
-import { surfaceHomeDirectory, type SurfaceHomeCatalogReader } from "./surface-home-directory.js";
-import { displayedRoute, homeChanged, homeReference as reference, ownerReader, projectHomePeek, projectPositionDisplay, type HomeReadSample } from "./surface-home-display.js";
-import { assertHomeDisplayReader, homeObjectClick, openHomeObject, openProvedHomeObject } from "./surface-home-open.js";
-import { withSurfaceSample } from "./surface-read-sample.js";
-import type { SurfaceSlotRecord } from "./surface-slot-state.js";
-import { captureSurfaceSlot } from "./surface-slot-controls.js";
-import { surfaceOfferOperation, surfaceOfferSources } from "./surface-offer-operation.js";
-import { positionSubjectChoices, type CaptureOfferSource, type OfferWindow, type PositionOfferSource } from "./surface-position-offers.js";
-import { bindSurfacePlacement, isPlacementKind, prepareSurfacePlacement, type PlacementKind } from "./surface-placement.js";
-import { attentionPositionGuard, canRestoreSurfaceObject, correctSurfacePosition, type positionCorrection } from "./surface-position-correction.js";
+import { pluginRouteControl } from "./plugin-actions-client.js";
+import type { MolisWorkProjectRuntime } from "./project-host-options.js";
+import { surfaceHomeDirectory, withSurfaceSample, type SurfaceHomeCatalogReader } from "./surface-home-directory.js";
+import {
+  assertHomeDisplayReader, displayedFallback, displayedRoute, homeChanged, homeObjectClick, homeOwnsView,
+  homeReference as reference, invokeObservedSurfaceAction, openHomeObject, openProvedHomeObject, ownerReader,
+  projectHomePeek, projectPositionDisplay, rereadSurfaceFallback, surfaceRow, type HomeReadSample,
+} from "./surface-home-display.js";
+import type { SurfaceSlotRecord } from "./surface-installation.js";
+import {
+  attentionPositionGuard, bindSurfacePlacement, canRestoreSurfaceObject, correctSurfacePosition, isPlacementKind,
+  offerConsequences, positionSubjectChoices, prepareSurfacePlacement, surfaceOfferOperation, surfaceOfferSources,
+  type CaptureOfferSource, type HeldSurfaceOffer, type OfferWindow, type PlacementKind, type PositionChoice,
+  type PositionOfferSource, type SurfacePlacementTarget, type positionCorrection,
+} from "./surface-position-offers.js";
 
 type Transport = ReturnType<typeof pluginRouteControl>;
 type DiscussionViews = NonNullable<SurfaceComposePorts["discussion"]>["views"];
@@ -31,16 +39,14 @@ export type SurfaceProjectContext = ReturnType<typeof openProjectPersonContext> 
 };
 
 /** A protected display position may use only providers of an already opened project and running installations. */
-export function projectSurfaceContext(host: LocalHost<MolisWorkProjectRuntime>, owner: MolisWorkLocalHost, homeDirectory: string | undefined, readCatalog: SurfaceHomeCatalogReader) {
+export function projectSurfaceContext(host: LocalHost<MolisWorkProjectRuntime>, owner: HostPersonEntry, homeDirectory: string | undefined, readCatalog: SurfaceHomeCatalogReader) {
   return <Result>(reference: LocalHostProjectReference, signal: AbortSignal, assertSource: (() => void) | undefined,
     use: (context: SurfaceProjectContext) => Result | Promise<Result>, retained?: Retention) => {
     const slot = retained && "slot" in retained ? retained : undefined;
     if (retained) signal = AbortSignal.any([signal, retained.signal]);
     const transport = pluginRouteControl(signal, () => {
-      if (owner.lifecycle() !== "running") throw new ActionError("actions.host_closed", "宿主已关闭");
+      if (owner.lifecycle() !== "running") throw new ActionError("actions.host_closed", "Host closed", { text_key: "common.error.unavailable" });
     }, assertSource);
-    // A project that went to sleep while its page stayed open is woken for the person looking at it; a project closed on
-    // purpose or never opened stays as it is, so a display position still never prepares plugins of its own accord.
     const wake = host.projectRest(reference.storage_key).state === "asleep"
       ? Promise.resolve().then(() => {
         retained?.assertCurrent();
@@ -50,7 +56,7 @@ export function projectSurfaceContext(host: LocalHost<MolisWorkProjectRuntime>, 
       : undefined;
     return Promise.resolve(wake).then(() => host.withExistingRuntime(reference, async runtime => {
       requireSynchronous(transport.assert_authority_current?.());
-      if (!homeDirectory) throw new ActionError("actions.unavailable", "呈现需要 Home 目录");
+      if (!homeDirectory) throw new ActionError("actions.unavailable", "Presentation requires a Home directory", { text_key: "common.error.unavailable" });
       const original = surfaceHomeDirectory({ store: runtime.store, reference, homeDirectory, readCatalog });
       const catalog = slot ? slotCatalog(original, slot) : original;
       const authority = openProjectPersonContext(owner, reference, runtime.store, retained?.signal ?? signal);
@@ -128,7 +134,6 @@ function positionAccess(sample: HomeReadSample, context: SurfaceProjectContext, 
     },
     count() {
       current();
-      // The objects counted, as the display read gives them to this same caller: the foot leaves out the ones its card stack already shows.
       const counted = groups.flatMap(group => group.items).filter(item => item.state === "ok" || item.state === "stale" && item.read_at);
       return { count: counted.length, subjects: counted.map(item => ({ kind: item.subject.kind, id: item.subject.id })), can_restore: sample.description.corrections_revision !== "0" };
     },
@@ -141,7 +146,7 @@ function positionAccess(sample: HomeReadSample, context: SurfaceProjectContext, 
     },
     assertReadable(subjects: readonly ActionSubject[]) {
       current();
-      if (subjects.some(subject => !sample.currentSubjects?.has(subjectKey(subject)))) throw new ActionError("actions.subject_unavailable", "部分对象目前无法引用");
+      if (subjects.some(subject => !sample.currentSubjects?.has(subjectKey(subject)))) throw new ActionError("actions.subject_unavailable", "Selected subjects unavailable for reference", { text_key: "workbench.surfaces.error.references-unavailable" });
       return current;
     },
     async open(owner: string, target: Record<string, unknown>, groupIndex = 0, offers?: PeekOffers) {
@@ -209,7 +214,7 @@ export function projectSurfaceSearch(project: ReturnType<typeof projectSurfaceCo
         const found = await deadline.wait(read.invoke({ ...searchActions.query, provider_id: SEARCH_PROVIDER_ID },
           { query, limit: 8, scope: "project" }, { ...transport, signal: deadline.signal }));
         current();
-        if (!found) throw new ActionError("actions.timeout", "引用搜索暂时没有完成");
+        if (!found) throw new ActionError("actions.timeout", "Reference search timed out", { text_key: "workbench.surfaces.error.search-timeout" });
         const subjects = found.hits.map(hit => hit.subject);
         const groups = [{ subjects, expanded: true as const }];
         const sample = await composeSurface(context, discussionSurfaceRequest(groups), deadline, groups);
@@ -221,4 +226,170 @@ export function projectSurfaceSearch(project: ReturnType<typeof projectSurfaceCo
         });
       } finally { deadline.dispose(); }
     });
+}
+
+// --- Slot controls ---
+
+type SlotRoute = NonNullable<ReturnType<typeof displayedRoute>>;
+type SlotIntent = { label: string; primary: boolean; warning?: SurfaceItemAction["consequence"] }
+  & ({ kind: "open" | "peek" } | { kind: "action"; action: ActionView; mapping: Readonly<Record<string, string>> }
+    | { kind: "offers"; choices: ReturnType<typeof surfaceOfferSources> }
+    | { kind: "offer"; held: HeldSurfaceOffer } | { kind: "placement"; bound: SurfacePlacementTarget }
+    | { kind: "placement-choice"; choice: PositionChoice });
+type DeclaredTarget = { route: SlotRoute; item: SurfaceItem; fields: readonly string[]; revision: string; key: string } & SlotIntent;
+type FallbackTarget = { kind: "fallback-open"; route: Pick<SlotRoute, "entry" | "reader">; item: SurfaceItem; key: string; label: string; primary: boolean; warning?: undefined };
+type SlotTarget = DeclaredTarget | FallbackTarget;
+
+export interface RetainedSlotControls {
+  readonly controls: Map<string, SlotTarget>;
+  readonly catalog: HomeReadSample["catalog"];
+  assertCurrent(): void;
+}
+export type SlotPreparation = { target: DeclaredTarget; input: unknown };
+
+/** Keep only the exact controls, associated readers and their original tokens, with no HTTP request or old result values. */
+export function captureSurfaceSlot(display: SurfaceHomeDisplay, sample: HomeReadSample, project: string,
+  metadata: SurfaceProjectContext["metadata"]): RetainedSlotControls {
+  const controls = new Map<string, SlotTarget>();
+  const rows = new Map(display.display.rows.map(row => [subjectKey(row.subject), row]));
+  for (const item of display.groups.flatMap(group => group.items)) {
+    const row = rows.get(subjectKey(item.subject));
+    if (!row) continue;
+    if (row.fallback) {
+      const fallback = displayedFallback(sample, item);
+      if (fallback && item.actions.some(action => action.ref === "open")) {
+        const token = randomUUID();
+        controls.set(token, { key: token, kind: "fallback-open", label: readWorkbenchText("common.control.open"), primary: false, item, route: { entry: fallback.entry, reader: fallback.proof.reader } });
+      }
+      continue;
+    }
+    const route = displayedRoute(sample, item);
+    if (!route || !("revision" in row.read)) continue;
+    const revision = row.read.revision;
+    const capture = (target: SlotIntent) => {
+      const token = randomUUID();
+      controls.set(token, { ...target, key: token, route, item, revision, fields: row.declaration.fields.map(field => field.key) });
+    };
+    const offers = row.read.state === "ok" ? surfaceOfferSources(sample.directory, item.subject.kind, view => homeOwnsView(route.entry, view)) : [];
+    if (offers.length) {
+      sample.retain(offers.flatMap(({ source, action }) => [source, action]));
+      capture({ kind: "offers", choices: offers, label: readWorkbenchText("common.presentation.more"), primary: false });
+    }
+    for (const operation of item.actions) {
+      if (operation.ref === "open" || operation.ref === "peek") {
+        capture({ kind: operation.ref, label: operation.ref === "open" ? readWorkbenchText("common.control.open") : readWorkbenchText("common.presentation.peek"), primary: operation.primary });
+        continue;
+      }
+      if (row.read.state !== "ok") continue;
+      if (isPlacementKind(operation.ref)) {
+        const bound = bindSurfacePlacement(sample, route, item, operation.ref, revision, project, metadata);
+        if (bound) capture({ kind: "placement", bound, label: operation.ref === "place" ? readWorkbenchText("workbench.placement.use-project-2") : readWorkbenchText("common.presentation.hand_off"), primary: false });
+        continue;
+      }
+      if (!operation.provider_id) continue;
+      const view = [...sample.views].find(view => view.availability.available && `${view.capability_id}` === operation.ref
+        && view.provider.provider_id === operation.provider_id);
+      if (!view || offers.some(offer => offer.action === view)) continue;
+      const mapping = operation.prepared_input ?? {};
+      const required = view.action.input_schema.required;
+      if (Array.isArray(required) && !required.every(field => typeof field === "string" && Object.hasOwn(mapping, field))) continue;
+      capture({ kind: "action", action: view, mapping, label: view.action.title, primary: operation.primary, warning: operation.consequence });
+    }
+  }
+  return { controls, catalog: sample.catalog, assertCurrent: sample.retainGuard() };
+}
+
+export function surfaceSlotLabels(binding: RetainedSlotControls) {
+  return [...binding.controls.values()].filter(target => target.kind !== "offer" && target.kind !== "placement-choice").map(slotLabel);
+}
+
+function slotLabel(target: SlotTarget) {
+  const { key, item, kind, label, primary, warning } = target;
+  const command = target.kind === "offers" ? "offers" : target.kind === "placement" ? target.bound.receivers ? "hand_off" : "place"
+    : target.kind === "action" && target.action.operation === "command" ? JSON.stringify(reference(target.action)) : undefined;
+  return { key, subject: item.subject, owner: item.owner_plugin_id, kind: kind === "fallback-open" ? "open" : kind, label, primary, ...(command ? { command } : {}), ...(warning?.length ? { consequence: warning } : {}) };
+}
+
+export function slotOperation(context: SurfaceProjectContext, binding: RetainedSlotControls, prefix: string, assertRender: () => void) {
+  const { transport, client, caller } = context;
+  const current = () => { assertRender(); requireSynchronous(transport.assert_authority_current?.()); binding.assertCurrent(); };
+  const control = { ...transport, assert_authority_current: current, async beforeEffect() { await transport.beforeEffect(); current(); } };
+  const offers = surfaceOfferOperation(context, current);
+  const readonly = bindActionClient(client, () => ({ ...caller, query_only: true, allowed_effects: narrowAllowedEffects(caller.allowed_effects, READ_ONLY_EFFECTS) }));
+  const values = async ({ route, item }: DeclaredTarget, fields: readonly string[]) => {
+    current();
+    const input = { subjects: [item.subject], fields: [...fields] };
+    const answer = await readonly.invoke<PresentationValuesInput, PresentationValues>({ ...route.action, ...reference(route.action) }, input, control);
+    current();
+    if (presentationValuesProblems(input, answer).length) throw homeChanged();
+    const value = answer.items[0];
+    if (!value || value.state !== "ok" && (value.state !== "stale" || !value.read_at)) throw homeChanged();
+    return value;
+  };
+  const prepareInput = async (target: Extract<SlotTarget, { kind: "action" }>) => {
+    const value = await values(target, [...new Set([...target.fields, ...Object.values(target.mapping)])]);
+    if (value.state !== "ok" || value.revision !== target.revision) throw homeChanged();
+    const input = Object.fromEntries(Object.entries(target.mapping).map(([field, source]) => [field, value.values?.[source]]));
+    try { return assertActionInput(target.action.action.input_schema, input); } catch { throw homeChanged(); }
+  };
+  const selectChoices = (prepared: readonly SlotTarget[]) => {
+    for (const [token, previous] of binding.controls) if (previous.kind === "offer" || previous.kind === "placement-choice") binding.controls.delete(token);
+    for (const target of prepared) binding.controls.set(target.key, target);
+    return prepared.map(slotLabel);
+  };
+  const execute = (view: ActionView, input: unknown) => {
+    current();
+    return invokeObservedSurfaceAction(client, caller, view, input, `web:request:${randomUUID()}`, control, current);
+  };
+  return {
+    current,
+    async activate(target: SlotTarget) {
+      if (target.kind === "fallback-open") {
+        const proof = await rereadSurfaceFallback(target.route.reader, target.item.subject, client, caller, control, current);
+        return { result: openProvedHomeObject(target.route.entry, proof, prefix) };
+      }
+      if (target.kind === "open") {
+        await values(target, []);
+        return { result: await openHomeObject({ catalog: binding.catalog, assertCurrent: current, retain: current }, target.route.entry, target.route.reader, target.item.subject, client, caller, control, prefix) };
+      }
+      if (target.kind === "peek") {
+        const form = presentationFormFields(target.route.object, "peek");
+        if (!form) throw homeChanged();
+        const value = await values(target, form.fields);
+        const row: SurfaceHomeRowDisplay = surfaceRow({ ...target.route, ...form, subject: target.item.subject }, value);
+        return { result: { kind: "peek", row, owner: target.route.entry.display } };
+      }
+      if (target.kind === "offers") {
+        const { item, route, revision, fields } = target;
+        const prepared: SlotTarget[] = (await offers.prepare({ subject: item.subject, values: route.action, fields, revision }, target.choices)).map(held =>
+          ({ route, item, fields, revision, key: held.key, kind: "offer", held, label: held.offer.title, primary: false, warning: offerConsequences(held.choice.action) }));
+        return { choices: selectChoices(prepared) };
+      }
+      if (target.kind === "placement") {
+        const prepared = await prepareSurfacePlacement(context, target.bound, current);
+        const choices = selectChoices(prepared.choices.map(choice => ({ ...target, key: choice.key, kind: "placement-choice", label: choice.label, warning: choice.consequence, choice })));
+        return { choices, description: prepared.description };
+      }
+      if (target.kind === "placement-choice") {
+        binding.controls.delete(target.key);
+        return { preparation: { target, input: undefined } satisfies SlotPreparation };
+      }
+      if (target.kind === "offer") {
+        await offers.version(target.held.target);
+        return { preparation: { target, input: target.held.offer.input } satisfies SlotPreparation };
+      }
+      if (target.kind !== "action") throw homeChanged();
+      const input = await prepareInput(target);
+      return target.action.operation === "command" ? { preparation: { target, input } satisfies SlotPreparation }
+        : { result: await execute(target.action, input) };
+    },
+    async confirm({ target, input }: SlotPreparation) {
+      if (target.kind === "placement-choice") return target.choice.confirm(context, current);
+      if (target.kind === "offer") return offers.confirm(target.held);
+      if (target.kind !== "action" || target.action.operation !== "command") throw homeChanged();
+      const checked = await prepareInput(target);
+      if (canonicalJsonText(checked) !== canonicalJsonText(input)) throw homeChanged();
+      return execute(target.action, checked);
+    },
+  };
 }

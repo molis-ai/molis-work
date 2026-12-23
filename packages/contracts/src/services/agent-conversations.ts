@@ -1,0 +1,172 @@
+import { inputSchemaFor } from "../platform/action-types-meta.js";
+import type { ActionDefinition } from "../platform/actions.js";
+import type { AgentConversationBoardView } from "./agent-host-runtime.js";
+import type { AgentHandoffWrite, AgentRunRef, AgentSessionRef } from "./agent-host.js";
+
+/**
+ * What a conversation keeps besides its rounds, the same for every Agent: the goal it works towards, whether it asks before each next
+ * step, and the sessions it has run in. The runtime and the Host's session record own these facts; a plugin keeps no copy of them.
+ */
+
+/** A goal: rounds of the conversation go on until it is reached, wait for the person or something outside, or make no progress. */
+export interface AgentGoalInput {
+  /** What the person wants done, exactly as they typed it. */
+  description: string;
+  /** Measure the goal by this task of the conversation's board and the tasks under it. Absent: by the tasks opened after it was set. */
+  task_id?: string;
+}
+
+/** `met`: reached. `stalled`: several replies in a row changed nothing, so it waits for the person. Stopping a round leaves it `open`. */
+export interface AgentGoal extends AgentGoalInput { state: "open" | "met" | "stalled" }
+
+/** `ask_before_next_step`: once a task of the board is finished, the person approves before the round takes up the next one. */
+export type AgentStepPauseMode = "auto" | "ask_before_next_step";
+export const AGENT_STEP_PAUSE_MODES: readonly AgentStepPauseMode[] = ["auto", "ask_before_next_step"];
+
+/** The conversation's own network switch (115-2). `on` still follows the project's: either one off keeps its work off the network. */
+export type AgentConversationNetwork = "on" | "off";
+
+export interface AgentConversationState {
+  session: AgentSessionRef;
+  goal?: AgentGoal;
+  step_pause_mode: AgentStepPauseMode;
+  network: AgentConversationNetwork;
+  /** The session this one took the conversation over from; its rounds are the conversation's earlier ones. */
+  continues?: AgentSessionRef;
+  /** The session that took the conversation over; new rounds start there. */
+  continued_by?: AgentSessionRef;
+  /** The conversation this one branched off, and `run`, the last of its rounds this one carried over (none when it had no finished round). */
+  forked_from?: AgentForkOrigin;
+}
+
+export interface AgentForkOrigin { session: AgentSessionRef; run?: AgentRunRef }
+
+/**
+ * What a plugin's `conversation_board.goal_verifier_action` is asked once no task of the goal is left to do. Its answer decides: `met` ends
+ * the goal, `continue` sends the round on, `park` lets the round end while the goal waits, `stalled` counts as a reply that changed nothing.
+ */
+export interface AgentGoalCheckInput { session: AgentSessionRef; run_id: string; goal: AgentGoalInput; board: AgentConversationBoardView }
+export interface AgentGoalCheckResult { status: "met" | "continue" | "park" | "stalled" }
+
+/** A question asked beside the conversation. `earlier` carries the questions and answers before it: nothing of them is kept. */
+export interface AgentAsideInput { session: AgentSessionRef; question: string; earlier?: ReadonlyArray<{ question: string; answer: string }> }
+
+/** Whether an aside answer finished normally or stopped early at the model's output limit. */
+export type AgentConversationAskKept = "complete" | "truncated";
+export const AGENT_CONVERSATION_ASK_KEPT: readonly AgentConversationAskKept[] = ["complete", "truncated"];
+
+/** One answer beside a conversation, preserving whether the model's output was truncated. */
+export interface AgentConversationAskResult {
+  answer: string;
+  kept: AgentConversationAskKept;
+}
+
+/** The runtime's side; its caller has checked whose conversation it is. */
+export interface AgentConversationCapability {
+  read(session: AgentSessionRef): Promise<AgentConversationState>;
+  setGoal(session: AgentSessionRef, goal: AgentGoalInput): Promise<void>;
+  closeGoal(session: AgentSessionRef): Promise<void>;
+  setStepPause(session: AgentSessionRef, mode: AgentStepPauseMode): Promise<void>;
+  /** The person's switch, reached only through the Host's own entry for it (no plugin action). Off stops the commands using the network first. */
+  setNetwork(session: AgentSessionRef, network: AgentConversationNetwork): Promise<void>;
+  /**
+   * The same conversation goes on in a fresh session: its board, open goal, step pause, network switch and waiting inputs move there, and the session it
+   * leaves is archived. Asked again, it answers the same session.
+   */
+  continue(session: AgentSessionRef, writes?: readonly AgentHandoffWrite[]): Promise<AgentSessionRef>;
+  /**
+   * A new conversation branches off this one, seeing its finished rounds up to `run_id` (all of them without it). It starts with a board,
+   * goal and step pause of its own, and offline when this one is; this one goes on unchanged.
+   */
+  fork(session: AgentSessionRef, run_id?: string): Promise<AgentSessionRef>;
+}
+
+/** A lasting allow of a command in a project, as the person reads and takes it back beside a conversation. `file`: the one argument that may change. */
+export interface AgentNetworkRule {
+  id: string;
+  command: string;
+  args: string[];
+  cwd: string;
+  set_at: string;
+  file?: { argument: number; directory: string; suffix: string };
+}
+
+/** What the platform's network menu shows: the project's switch, the conversation's (null until it has started), and the project's command rules. */
+export interface AgentNetworkState {
+  project_open: boolean;
+  conversation_open: boolean | null;
+  rules: AgentNetworkRule[];
+  /** Commands may run on this computer without a sandbox: withdrawing it is offered here too, giving it only in 「命令执行」. */
+  unsandboxed: boolean;
+}
+
+const text = { type: "string", minLength: 1, pattern: "\\S" } as const;
+const id = { type: "string", minLength: 1 } as const;
+const session = { type: "object", required: ["runtime_id", "session_id"], properties: { runtime_id: id, session_id: id } } as const;
+const goal = { type: "object", required: ["description"], properties: { description: text, task_id: id } } as const;
+const forkOrigin = { type: "object", required: ["session"], properties: { session, run: { type: "object", required: ["session_id", "run_id"], properties: { session_id: id, run_id: id } } } } as const;
+const state = { type: "object", required: ["session", "step_pause_mode", "network"], properties: { session, continues: session, continued_by: session, forked_from: forkOrigin,
+  step_pause_mode: { enum: [...AGENT_STEP_PAUSE_MODES] }, network: { enum: ["on", "off"] },
+  goal: { type: "object", required: ["description", "state"], properties: { description: { type: "string" }, task_id: id, state: { enum: ["open", "met", "stalled"] } } } } } as const;
+const own = { scope: "project", audiences: ["plugin"], permissions: [], subject_kinds: [] } as const;
+const write = { kind: "operation", effect: "local_write", ...own } as const;
+
+type OfSession = { session: AgentSessionRef };
+
+/** The shape `conversation_board.goal_verifier_action` is recognised by; `defineGoalCheckAction` writes it. */
+export const GOAL_CHECK_INPUT_TYPE = "molis.agent.goal-check.query.v1";
+export const GOAL_CHECK_OUTPUT_TYPE = "molis.agent.goal-check.v1";
+const board = { type: "object", required: ["session_id", "version", "tasks"], properties: { session_id: id, version: { type: "integer" },
+  tasks: { type: "array", items: { type: "object", required: ["id", "title", "state"], properties: { id, title: { type: "string" }, state: { type: "string" } } } } } } as const;
+
+/** A plugin's own check of a conversation's goal, for `conversation_board.goal_verifier_action`. The round asks it under its own grant. */
+export function defineGoalCheckAction(capabilityId: string, permissions: readonly string[]): ActionDefinition<AgentGoalCheckInput, AgentGoalCheckResult> {
+  return { capability_id: capabilityId, operation: "query", action: { title: "Check a conversation goal", title_text: { key: "common.goal-check.title" },
+    description: "Say whether a conversation's goal is reached, from what this plugin keeps. Asked once the goal's tasks are finished. Read only.", description_text: { key: "common.goal-check.description" },
+    kind: "query", effect: "read", scope: "project", scheduling: "concurrent", audiences: ["agent"], permissions: [...permissions], subject_kinds: [],
+    input_type: GOAL_CHECK_INPUT_TYPE, output_type: GOAL_CHECK_OUTPUT_TYPE,
+    input_schema: { type: "object", required: ["session", "run_id", "goal", "board"], properties: { session, run_id: id, goal, board } },
+    output_schema: { type: "object", required: ["status"], properties: { status: { enum: ["met", "continue", "park", "stalled"] } } } } };
+}
+
+/** The one way a plugin works with its own conversations' goals, pauses and sessions. */
+export const agentConversationActions = {
+  read: {
+    capability_id: "agent.conversation.read", operation: "query",
+    action: { title: "Read a conversation", description: "Read the goal, the step pause and the earlier and later sessions of one of the caller's own conversations.",
+      kind: "query", effect: "read", ...own, input_schema: inputSchemaFor<OfSession>()({ type: "object", required: ["session"], properties: { session } }), output_schema: state },
+  } as ActionDefinition<OfSession, AgentConversationState>,
+  setGoal: {
+    capability_id: "agent.conversation.goal.set", operation: "command",
+    action: { title: "Set a conversation goal", description: "Give one of the caller's own conversations a goal. Its rounds go on until the tasks of the goal are finished, the person is needed or nothing more is achieved. It replaces an earlier goal and starts no round.",
+      ...write, input_schema: inputSchemaFor<OfSession & { goal: AgentGoalInput }>()({ type: "object", required: ["session", "goal"], properties: { session, goal } }), output_schema: state },
+  } as ActionDefinition<OfSession & { goal: AgentGoalInput }, AgentConversationState>,
+  closeGoal: {
+    capability_id: "agent.conversation.goal.close", operation: "command",
+    action: { title: "Close a conversation goal", description: "Put down the goal of one of the caller's own conversations. Its tasks and its running round stay as they are.",
+      ...write, input_schema: inputSchemaFor<OfSession>()({ type: "object", required: ["session"], properties: { session } }), output_schema: state },
+  } as ActionDefinition<OfSession, AgentConversationState>,
+  setStepPause: {
+    capability_id: "agent.conversation.step-pause.set", operation: "command",
+    action: { title: "Set the step pause", description: "Choose whether one of the caller's own conversations asks the person before it takes up the next task after finishing one.",
+      ...write, input_schema: inputSchemaFor<OfSession & { mode: AgentStepPauseMode }>()({ type: "object", required: ["session", "mode"], properties: { session, mode: { enum: [...AGENT_STEP_PAUSE_MODES] } } }), output_schema: state },
+  } as ActionDefinition<OfSession & { mode: AgentStepPauseMode }, AgentConversationState>,
+  continue: {
+    capability_id: "agent.conversation.continue", operation: "command",
+    action: { title: "Continue in a fresh session", description: "Move one of the caller's own idle conversations to a fresh session with its task board, open goal and waiting inputs. The earlier session is archived and stays readable.",
+      ...write, input_schema: inputSchemaFor<OfSession>()({ type: "object", required: ["session"], properties: { session } }), output_schema: session },
+  } as ActionDefinition<OfSession, AgentSessionRef>,
+  fork: {
+    capability_id: "agent.conversation.fork", operation: "command",
+    action: { title: "Branch off a conversation", description: "Start a new conversation from one of the caller's own, seeing its finished rounds up to the named round (all of them without one). The original goes on unchanged; the new one has its own task board.",
+      ...write, input_schema: inputSchemaFor<OfSession & { run_id?: string }>()({ type: "object", required: ["session"], properties: { session, run_id: id } }), output_schema: session },
+  } as ActionDefinition<OfSession & { run_id?: string }, AgentSessionRef>,
+  ask: {
+    capability_id: "agent.conversation.ask", operation: "query",
+    action: { title: "Ask beside a conversation", description: "Answer one question from what a conversation of the caller's own holds so far, its running round and task board included. It uses the configured model, changes nothing and leaves no trace in the conversation.",
+      kind: "query", effect: "read", scheduling: "concurrent", execution: { cost: "metered" }, ...own, permissions: ["model:invoke"],
+      input_schema: inputSchemaFor<AgentAsideInput>()({ type: "object", required: ["session", "question"], properties: { session, question: text,
+        earlier: { type: "array", items: { type: "object", required: ["question", "answer"], properties: { question: text, answer: { type: "string" } } } } } }),
+      output_schema: { type: "object", required: ["answer", "kept"], properties: { answer: { type: "string" }, kept: { enum: [...AGENT_CONVERSATION_ASK_KEPT] } } } },
+  } as ActionDefinition<AgentAsideInput, AgentConversationAskResult>,
+} as const;

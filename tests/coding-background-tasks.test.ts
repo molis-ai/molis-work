@@ -135,10 +135,10 @@ test("W5-01-CODING-32 UPP-37 Coding declares its background tasks as a read-only
   assert.ok(!(declared.action.permissions as readonly string[]).includes("model:invoke"));
   // The Host no longer opens Coding's tables for the Home: the reader is not part of what the package gives out.
   for (const name of ["listCodingBackgroundSessions", "holdsCodingSessions", "CodingSqliteDatabase"]) assert.ok(!(name in codingPackage), `${name} is no longer exported`);
-  for (const file of ["web-catalog.ts", "web-catalog-routes.ts", "web-catalog-settings.ts"]) assert.doesNotMatch(source(`apps/local-host/src/${file}`), /listCodingBackgroundSessions|holdsCodingSessions|codingBackgroundTasks|coding-background-tasks/, file);
+  for (const file of ["web-catalog.ts", "web-catalog-settings.ts"]) assert.doesNotMatch(source(`apps/local-host/src/${file}`), /listCodingBackgroundSessions|holdsCodingSessions|codingBackgroundTasks|coding-background-tasks/, file);
 });
 
-test("W5-01-CODING-33 UPP-37 the Home lists the Coding sessions under way or waiting in every partition, newest first, from the overview rows Coding writes; the stop route (CODING-35) stays in the project and the English (CODING-50) follows", { timeout: 60_000 }, async t => {
+test("W5-01-CODING-33 UPP-37 the Home lists the Coding sessions under way or waiting in every partition, newest first, from the overview rows Coding writes; the stop route (W5-01-CODING-35) stays in the project and the English (W5-01-CODING-50) follows", { timeout: 60_000 }, async t => {
   const home = await openTestHome(t);
   const alpha = await home.createProject("Alpha", [builtinPluginUuid("coding")]), beta = await home.createProject("Beta", [builtinPluginUuid("coding")]), unopened = await home.createProject("Unopened", [builtinPluginUuid("coding")]);
   const without = await home.createProject("Without Coding");
@@ -308,7 +308,7 @@ test("W5-01-CODING-37, WLN-34, PWA-155 a row that is not well formed is never wr
 });
 
 test("W5-01-CODING-38 the Home and the page name no plugin: the sources that read and draw the list never say Coding", () => {
-  for (const path of ["apps/workbench/src/scripts/client/attention.ts", "apps/local-host/src/home-overview.ts"]) {
+  for (const path of ["apps/workbench/src/browser/shell/attention.ts", "apps/local-host/src/home-overview.ts"]) {
     assert.doesNotMatch(source(path), /coding/i, `${path} names a plugin`);
   }
 });

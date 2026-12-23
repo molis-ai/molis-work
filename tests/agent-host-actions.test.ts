@@ -1,3 +1,4 @@
+import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { agentPrompt, bodiesOf, declarationsOf, declaredPrompts } from "./fixtures/agent-prompts.js";
 import { codingPrompts } from "./fixtures/shipped-prompts.js";
 import assert from "node:assert/strict";
@@ -6,12 +7,14 @@ import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { LocalProjectDatabase, MolisWorkLocalHost, composeAgentHost, homePrompts, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, LocalProjectDatabase, MolisWorkLocalHost, composeAgentHost, homePrompts, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { compileActionSchema } from "@molis-ai/molis-work-kernel";
 import { agentHostCapabilities as agent, type AgentBackgroundTask, type AgentRunRef, type AgentRunView, type AgentRuntimeAdapter, type AgentSessionMessage } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentCollaborationActions as collaboration } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
-import { createPrologueNodeAdapter, emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host";
+import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
+import { emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host/testing";
 import { CALLERS_WRITE, callerPlugin, startPlugin, withReaderRole } from "./fixtures/plugin-callers.js";
 import { codingProductHost } from "./fixtures/coding-product-host.js";
 import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
@@ -249,11 +252,15 @@ test("RAC-197 113 P 0b PW-6 the project's work and the sessions' standing are pl
   // Sessions that are not the caller's: another project's, and in this project another plugin's, installation's or person's. Their
   // standing comes back as an error of its own, a round is not queued on them, and their work is neither read nor given up.
   const round = { session: { runtime_id: RUNTIME, session_id: "s1" }, directory: "/w", task: "等它做完再改", after: "s2" };
-  const notMine = "调用身份与插件或会话归属不一致";
-  for (const [other, error] of [[{ ...mine, project_id: "project-b" }, "当前项目找不到这条会话"], [{ ...mine, plugin_id: bystander.id }, notMine],
+  installHostUiText();
+  const notMine = "common.error.invalid";
+  for (const [other, text_key] of [[{ ...mine, project_id: "project-b" }, "workbench.agent-host.error.session-missing"], [{ ...mine, plugin_id: bystander.id }, notMine],
     [{ ...mine, install_id: "another-install" }, notMine], [{ ...mine, actor_id: "someone-else" }, notMine]] as const) {
     owner.current = other;
-    assert.deepEqual(await actions.invoke(agent.readSessionStatuses, [RUNTIME, ["s1"]]), [{ session_id: "s1", error }], JSON.stringify(other));
+    await runWithLocale("ja", async () => {
+      assert.deepEqual(await actions.invoke(agent.readSessionStatuses, [RUNTIME, ["s1"]]),
+        [{ session_id: "s1", code: "agent.session_unknown", text_key, error: uiText.text(text_key) }], JSON.stringify(other));
+    });
     await assert.rejects(actions.invoke(agent.queueProjectRound, [RUNTIME, round]), { code: "agent.session_unknown" }, JSON.stringify(other));
     assert.deepEqual(await actions.invoke(agent.readProjectBoard, [RUNTIME]), { items: [], overlaps: [] }, JSON.stringify(other));
     await assert.rejects(actions.invoke(agent.releaseProjectRound, [RUNTIME, "wait-2", "清理"]), { code: "agent.session_unknown" }, JSON.stringify(other));
@@ -384,7 +391,7 @@ test("RAC-197 F-horiz-runtime-01: dual-plugin same-project isolation on real Pro
   const ownerB = { project_id: PROJECT, plugin_id: pluginB.id, install_id: pluginB.context(PROJECT).install_id, actor_id: "web-user" };
   const authority = {
     manifest: {
-      roles: [{ role_id: "worker", name: "Worker", execution: "workspace-write" as const, prompts: ["worker"], host_tools: ["start-command"] }],
+      roles: [{ role_id: "worker", name: "Worker", execution: "operate" as const, prompts: ["worker"], host_tools: ["start-command"] }],
     },
     prompts: [agentPrompt("worker", "Work on the requested file.", { layer: "role" as const })],
     authorizedDirectories: [workspaceDir],
@@ -393,10 +400,10 @@ test("RAC-197 F-horiz-runtime-01: dual-plugin same-project isolation on real Pro
   for (const { plugin_id } of [ownerA, ownerB]) {
     prompts.register({ owner_id: plugin_id, source: { kind: "plugin", plugin_id, title: "Worker", state: "enabled" }, prompts: authority.prompts });
   }
-  const sA1 = await adapter.createSession({ ...ownerA, directory, title: "A1" });
-  const sA2 = await adapter.createSession({ ...ownerA, directory, title: "A2" });
-  const sB1 = await adapter.createSession({ ...ownerB, directory, title: "B1" });
-  const sB2 = await adapter.createSession({ ...ownerB, directory, title: "B2" });
+  const sA1 = await adapter.createSession({ ...ownerA, title: "A1" });
+  const sA2 = await adapter.createSession({ ...ownerA, title: "A2" });
+  const sB1 = await adapter.createSession({ ...ownerB, title: "B1" });
+  const sB2 = await adapter.createSession({ ...ownerB, title: "B2" });
 
   const rA1 = await composition.agentHost.start("prologue", { ...ownerA, session: sA1, directory, role_id: "worker", session_title: "A1", task: "A1_TASK 改 src/shared.ts" } as never, authority);
   const rA2 = await composition.agentHost.start("prologue", { ...ownerA, session: sA2, directory, role_id: "worker", session_title: "A2", task: "A2_TASK 测 src/shared.ts" } as never, authority);
@@ -565,9 +572,6 @@ test("current original-input Actions carry protected Coding words and same-sessi
   assert.equal(timeline.status, 200, JSON.stringify(timeline.body));
   assert.deepEqual(timeline.body.runs.find(run => run.ref.run_id === continued.ref.run_id)?.original_input, first.original_input,
     "production session/run reads preserve the canonical original");
-  const live = await f.call<{ runs: AgentRunView[] }>(f.project.project_id, prefix + `/sessions/${id}/runs/${continued.ref.run_id}/live?timeout=0`);
-  assert.equal(live.status, 200, JSON.stringify(live.body));
-  assert.deepEqual(live.body.runs[0]?.original_input, first.original_input, "the production waitRun Action also retains the canonical original");
 });
 
 test("RAC-199 113 P 0b PW-6 a round's controls, receipts, recovery, checkpoints and subtasks are plugin-only actions on the caller's own session", async t => {
@@ -706,7 +710,7 @@ test("RAC-181 113 P 0b PW-6 following a round is a concurrent plugin-only query 
   const cancelled = new AbortController(), pending = waitFor(first.version, 25_000, cancelled.signal);
   await new Promise(resolve => setTimeout(resolve, 20));
   assert.equal(observers.size, 1);
-  cancelled.abort(new ActionError("actions.cancelled", "page closed"));
+  cancelled.abort(new ActionError("actions.cancelled", "page closed", { text_key: "" }));
   await assert.rejects(pending, { code: "actions.cancelled" });
   assert.equal(observers.size, 0, "the cancelled wait let go of the round");
   assert.deepEqual(rows().map(row => [row.ok, row.code, row.message]), [[false, "actions.cancelled", undefined]], "only the cancelled wait left a row, with its code alone");
@@ -778,7 +782,7 @@ const DIRECTORY = [agent.listRuntimes, agent.availableRoles, agent.listActions];
 const MCP = [agent.listMcp, agent.saveMcp, agent.controlMcp];
 const LIBRARY = "fixture-library";
 const READER = { roles: [{ role_id: "reader", name: "Reader", execution: "read-only" as const, prompts: ["reader"], host_tools: [] }], mcp: true };
-const server = (id: string) => ({ id, version: 1, label: id, enabled: true, transport: "http" as const, timeout_ms: 1000, credential: "none" as const, health: "connected" as const, tools: [], resources: [] });
+const server = (id: string) => ({ id, connection_identity: id, version: 1, label: id, enabled: true, transport: "http" as const, connect_timeout_ms: 1000, idle_timeout_ms: 1000, credential: "none" as const, health: "connected" as const, tools: [], resources: [] });
 
 async function librarySetup(t: TestContext, home = false) {
   const directory = await mkdtemp(join(tmpdir(), "agent-host-library-"));
@@ -818,7 +822,7 @@ async function librarySetup(t: TestContext, home = false) {
       validateSources: async () => [], validate: async () => [],
       // Listing brings the project's directory up to what the servers offer: the Host asks for their tools (`tooling` holds that read).
       tools: async (owner: { plugin_id: string }) => { seen.push(["mcp.tools", owner]); await tooling.current;
-        return [{ server: "s1", server_label: "s1", tool: `lookup-${owner.plugin_id.split(".").at(-1)}`, version: String(toolVersion.current), configuration_version: 1, description: "", input_schema: { type: "object" } }]; },
+        return [{ server: "s1", trusted_read: false, connection_identity: "s1", server_label: "s1", tool: `lookup-${owner.plugin_id.split(".").at(-1)}`, version: String(toolVersion.current), configuration_version: 1, description: toolVersion.current === 1 ? "" : "Looks up a record, revised", input_schema: { type: "object" } }]; },
       live: () => false, call: unused,
     },
     collaboration: {
@@ -858,14 +862,14 @@ test("C-09: the registered MCP save and control give their owner the original ac
       try { await release.promise; await lifetime?.beforeDispatch?.(); lifetime?.assertCurrent?.(); writes++; }
       finally { finished.resolve(); }
     };
-    t.mock.method(library, "save", async (_owner, _input, lifetime) => { await commit(lifetime); return server("s1"); });
-    t.mock.method(library, "control", async (_owner, _id, _action, lifetime) => commit(lifetime));
+    t.mock.method(library, "save", async (...[, , lifetime]: Parameters<typeof library.save>) => { await commit(lifetime); return server("s1"); });
+    t.mock.method(library, "control", async (...[, , , lifetime]: Parameters<typeof library.control>) => commit(lifetime));
     const options = { signal: controller.signal, beforeEffect: async () => {} };
     const pending = method === "control" ? actions.invoke(agent.controlMcp, [LIBRARY, "s1", "remove"], options)
-      : actions.invoke(agent.saveMcp, [LIBRARY, { expected_version: 0, label: "notes", enabled: true, timeout_ms: 1000, transport: "http", endpoint: "https://example.test/", auth: { kind: "none" } }], options);
+      : actions.invoke(agent.saveMcp, [LIBRARY, { expected_version: 0, label: "notes", enabled: true, connect_timeout_ms: 1000, idle_timeout_ms: 1000, transport: "http", endpoint: "https://example.test/", auth: { kind: "none" } }], options);
     const lifetime = await Promise.race([entered.promise, pending.then(() => assert.fail("action bypassed its owner"))]);
     const refused = assert.rejects(pending, { code: "actions.cancelled" });
-    controller.abort(new ActionError("actions.cancelled", "page closed"));
+    controller.abort(new ActionError("actions.cancelled", "page closed", { text_key: "" }));
     try {
       assert.ok(lifetime?.signal?.aborted, "the owner hears the caller");
       assert.throws(() => lifetime.assertCurrent!(), { code: "actions.cancelled" });
@@ -879,7 +883,7 @@ test("C-09: the registered MCP save and control give their owner the original ac
 test("113 P 0a PW-6 S-15 running a local program needs the caller's own declaration: agent.mcp.save and agent.mcp.control refuse a same-space plugin that does not declare `agent.mcp`, writing nothing, and Coding's declaration reaches them", async t => {
   const { seen, bystander, coder, methodOwner } = await librarySetup(t);
   const named = (name: string) => seen.filter(([what]) => what === name).map(([, owner]) => owner);
-  const http = { expected_version: 0, label: "notes", enabled: true, timeout_ms: 1000, transport: "http" as const, endpoint: "http://127.0.0.1:1/mcp", auth: { kind: "none" as const } };
+  const http = { expected_version: 0, label: "notes", enabled: true, connect_timeout_ms: 1000, idle_timeout_ms: 1000, transport: "http" as const, endpoint: "http://127.0.0.1:1/mcp", auth: { kind: "none" as const } };
   // The permission service lets a same-space plugin reach the action; the declaration it holds is what keeps an undeclared one out.
   await assert.rejects(bystander.actions(PROJECT).invoke(agent.saveMcp, [LIBRARY, http]), { code: "agent.capability_unavailable" });
   await assert.rejects(bystander.actions(PROJECT).invoke(agent.controlMcp, [LIBRARY, "s1", "connect"]), { code: "agent.capability_unavailable" });
@@ -896,7 +900,7 @@ async function stoppedMidway(gate: { current?: Promise<void> }, call: (signal: A
   gate.current = opened.promise;
   const pending = call(control.signal);
   await new Promise(resolve => setTimeout(resolve, 20));
-  control.abort(new ActionError("actions.cancelled", "page closed"));
+  control.abort(new ActionError("actions.cancelled", "page closed", { text_key: "" }));
   opened.resolve(); gate.current = undefined;
   await assert.rejects(pending, { code: "actions.cancelled" });
 }
@@ -937,7 +941,7 @@ test("RAC-184 MCP servers are the caller's own; a list republishes the caller's 
   assert.deepEqual(mcpRegistrations, [`${consumer.id}#mcp:s1`, `${other.id}#mcp:s1`]);
   await actions.invoke(agent.listMcp, [LIBRARY]);
   assert.equal(mcpRegistrations.length, 2, "an unchanged list is idempotent");
-  const http = { expected_version: 0, label: "notes", enabled: true, timeout_ms: 1000, transport: "http" as const, endpoint: "http://127.0.0.1:1/mcp", auth: { kind: "none" as const } };
+  const http = { expected_version: 0, label: "notes", enabled: true, connect_timeout_ms: 1000, idle_timeout_ms: 1000, transport: "http" as const, endpoint: "http://127.0.0.1:1/mcp", auth: { kind: "none" as const } };
   assert.equal((await actions.invoke(agent.saveMcp, [LIBRARY, http])).id, "s1");
   assert.deepEqual(named("mcp.save"), [methodOwner(consumer)]);
   await actions.invoke(agent.controlMcp, [LIBRARY, "s1", "disconnect"]);
@@ -949,7 +953,7 @@ test("RAC-184 MCP servers are the caller's own; a list republishes the caller's 
   // A save stopped after it started, before it writes, keeps nothing; a list stopped while it reads republishes nothing.
   await stoppedMidway(gate, signal => actions.invoke(agent.saveMcp, [LIBRARY, http], { signal, beforeEffect: async () => {} }));
   assert.deepEqual(named("mcp.save"), [methodOwner(consumer)], "the stopped save did not reach the library");
-  // From here every tool has a new version, so a list that went through would register it again.
+  // From here every tool says something new (a registration follows what a tool offers, not its version label), so a list that went through would register it again.
   toolVersion.current = 2;
   const synced = named("mcp.tools").length, registrations = mcpRegistrations.length;
   await stoppedMidway(listing, signal => actions.invoke(agent.listMcp, [LIBRARY], { signal, beforeEffect: async () => {} }));

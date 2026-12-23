@@ -5,7 +5,6 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { DEMO_PROJECT_ID, LocalHost, LocalProjectDatabase, MolisWorkLocalHost, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
-import { agentHostCapabilities, type AgentDraftTextRequest, type AgentDraftTextResult } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { projectSettingsCapabilities } from "@molis-ai/molis-work-contracts/modules/projects";
 import { workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { gitActions } from "@molis-ai/molis-work-plugin-git";
@@ -15,13 +14,21 @@ import { simulatedPrincipal } from "./fixtures/principals.js";
 import { hostPluginPermits } from "./fixtures/plugin-permits.js";
 /*
  * PG-035: a Host capability is an action, with one seam on the Host (`registerAction`); there is no typed seam or typed client.
- * The model draft is one of the Host's actions: offered to plugins only, reached through the plugin's action client like every action,
+ * The draft here is a metered Host action offered to plugins only, reached through the plugin's action client like every action,
  * as the Host's permission service decides (113 P 0a), under the caller's own fence.
  */
 
-const draft = agentHostCapabilities.draftText;
-const INPUT: AgentDraftTextRequest = { purpose: "起草提交说明", prompt: "fixture.commit-draft", material: "把归档补上" };
-const ANSWER: AgentDraftTextResult = { text: "补上归档", truncated: false, usage: { input: 10, output: 2 } };
+interface DraftRequest { prompt: string; material: string }
+interface DraftResult { text: string; truncated: boolean; usage: { input: number; output: number } | null }
+const draft: ActionDefinition<DraftRequest, DraftResult> = {
+  capability_id: "fixture.draft-text", operation: "command",
+  action: { title: "Draft text", description: "Draft from the material.", kind: "operation", effect: "local_write", scope: "project", scheduling: "concurrent",
+    execution: { cost: "metered" }, audiences: ["plugin"], permissions: ["model:invoke"], subject_kinds: [],
+    input_schema: { type: "object", required: ["prompt", "material"], properties: { prompt: { type: "string" }, material: { type: "string", minLength: 1, pattern: "\\S" } } },
+    output_schema: { type: "object" } },
+};
+const INPUT: DraftRequest = { prompt: "fixture.commit-draft", material: "把归档补上" };
+const ANSWER: DraftResult = { text: "补上归档", truncated: false, usage: { input: 10, output: 2 } };
 
 /**
  * A bare Host with the draft registered on its action seam and three plugins, and the Home-less Host's own permission service (113 P 0a):
@@ -34,7 +41,7 @@ async function draftSetup(t: TestContext) {
   const permits = hostPluginPermits();
   const host = new LocalHost<object>({ runtimeFactory: { open: () => ({}), close: () => {} }, pluginPermits: permits.pluginPermits });
   const reference = { project_id: DEMO_PROJECT_ID, storage_key: `memory:${DEMO_PROJECT_ID}` };
-  const seen = { calls: [] as Array<{ plugin_id: string | undefined; input: AgentDraftTextRequest }>, model: 0, hold: undefined as { reached(): void; release: Promise<void> } | undefined };
+  const seen = { calls: [] as Array<{ plugin_id: string | undefined; input: DraftRequest }>, model: 0, hold: undefined as { reached(): void; release: Promise<void> } | undefined };
   host.registerAction(draft, async (_runtime, input, invocation) => {
     seen.calls.push({ plugin_id: invocation.plugin?.plugin_id, input });
     if (seen.hold) { seen.hold.reached(); await seen.hold.release; }
@@ -106,9 +113,9 @@ test("PG035-04 the draft's input is its schema's: no plugin id from the input, m
   const actions = drafter.actions(DEMO_PROJECT_ID);
   for (const [label, input] of [
     ["material of whitespace only", { ...INPUT, material: " \n\t " }],
-    ["no prompt", { purpose: INPUT.purpose, material: INPUT.material }],
+    ["no prompt", { material: INPUT.material }],
   ] as const) {
-    await assert.rejects(actions.invoke<unknown, AgentDraftTextResult>(draft, input), { code: "actions.input_invalid" }, label);
+    await assert.rejects(actions.invoke<unknown, DraftResult>(draft, input), { code: "actions.input_invalid" }, label);
   }
   assert.equal(seen.calls.length, 0, "no refused input reached the draft");
   const material = "字".repeat(60_000) + "末";
@@ -127,7 +134,7 @@ test("PG035-05 S-15 S-35 a draft whose call is cancelled or whose plugin is stop
   const { seen, drafter, started } = await draftSetup(t);
   const actions = drafter.actions(DEMO_PROJECT_ID);
   // The plugin's own fence refuses (its route's call was withdrawn): the model is not asked.
-  await assert.rejects(actions.invoke(draft, INPUT, { beforeEffect: async () => { throw new ActionError("actions.cancelled", "调用已撤回"); } }), { code: "actions.cancelled" });
+  await assert.rejects(actions.invoke(draft, INPUT, { beforeEffect: async () => { throw new ActionError("actions.cancelled", "调用已撤回", { text_key: "" }); } }), { code: "actions.cancelled" });
   const aborted = new AbortController(); aborted.abort();
   await assert.rejects(actions.invoke(draft, INPUT, { signal: aborted.signal, beforeEffect: async () => {} }), { name: "AbortError" });
   assert.equal(seen.model, 0);
@@ -136,7 +143,7 @@ test("PG035-05 S-15 S-35 a draft whose call is cancelled or whose plugin is stop
   const reached = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   seen.hold = { reached: reached.resolve, release: release.promise };
   const pending = actions.invoke(draft, INPUT);
-  const refused = assert.rejects(pending, { code: "actions.forbidden", message: /已停止/u });
+  const refused = assert.rejects(pending, { code: "actions.forbidden", text_key: "common.error.plugin-unavailable" });
   try {
     await Promise.race([reached.promise, pending]);
     await started.drafter.runtime.stop(started.drafter.install_id);

@@ -14,7 +14,7 @@ import {
  * (specs/coding-plugin 验收 W5-01-CODING-01..06; the host composes neither any more).
  */
 
-const CODING_TYPES = new Set(["coding.report.v1", "coding.changeset.v1", "coding.plan.v1"]);
+const CODING_TYPES = new Set(["coding.report.v1", "workspace.run-changeset.v1", "coding.plan.v1"]);
 const ask = async (platform: ReturnType<typeof fakePlatform>, reference: ArtifactReference) =>
   codingDocumentHandler(platform).handle(callerFor(), { reference });
 const refused = (code: string) => (error: unknown) => { assert.equal((error as { code?: string }).code, code); return true; };
@@ -47,7 +47,7 @@ test("W5-01-CODING-03 a fixed change set is answered as each file's reviewed tex
   assert.deepEqual(await ask(platform, CHANGESET_REFERENCE), { reference: CHANGESET_REFERENCE, title: "这一轮的固定变更", saved_at: "2026-10-20T08:30:00.000Z", markdown: CHANGE_SET_MARKDOWN });
   const empty = changeSetRecord({ payload: { scope: "run-frozen", run_id: "run-1", applied: false, coverage: "text-reviews", files: [], origin: { session_id: "session-a", runtime_session_id: "r", workspace_id: "w", workspace_name: "n" } } });
   const none = await ask(fakePlatform({ processItems: [empty] }, CODING_TYPES), CHANGESET_REFERENCE) as { markdown: string };
-  assert.equal(none.markdown, "这一轮没有可读取的文本改动审查；命令及外部操作请查看下方执行记录。");
+  assert.equal(none.markdown, "No readable text-edit reviews in this turn; check the execution record below for commands and external actions.");
 });
 
 // DEL-08 (batch 99; handed on by 44B when Shelf stopped reading change sets through the project test rig): a file a confirmed subtask
@@ -59,7 +59,7 @@ test("DEL-08 a deleted file in a fixed change set reads as deleted, with its tex
   const change = changeSetRecord({ payload: { scope: "run-frozen", run_id: "run-1", applied: true, coverage: "text-reviews",
     origin: { session_id: "session-a", runtime_session_id: "runtime-1", workspace_id: "workspace-1", workspace_name: "demo" }, files: [deleted] } });
   const { markdown } = await ask(fakePlatform({ processItems: [change] }, CODING_TYPES), CHANGESET_REFERENCE) as { markdown: string };
-  assert.equal(markdown, "## 修改 1 · src/gone.ts\n\n批准决定：已批准；保存时执行状态：已执行\n原审查：review-gone\n\n修改前：\n```\nwas\nhere\n\n```\n\n修改后：文件已删除");
+  assert.equal(markdown, "## Change 1 · src/gone.ts\n\nDecision: Approved; execution status when saved: Applied\nOriginal review: review-gone\n\nBefore:\n```\nwas\nhere\n\n```\n\nAfter: file deleted");
 });
 
 test("W5-01-CODING-04 archived, other-project, other-kind, forged and unavailable versions are refused in Coding's own code", async () => {
@@ -74,14 +74,14 @@ test("W5-01-CODING-04 archived, other-project, other-kind, forged and unavailabl
   await assert.rejects(ask(fakePlatform({ artifacts: [forged] }, CODING_TYPES), REPORT_REFERENCE), refused(code));
   await assert.rejects(ask(fakePlatform({ processItems: [changeSetRecord({ lifecycle_state: "archived" })] }, CODING_TYPES), CHANGESET_REFERENCE), refused(code));
   await assert.rejects(ask(fakePlatform({}, CODING_TYPES), REPORT_REFERENCE), refused(code), "a version the project does not hold");
-  await assert.rejects(ask(held({ lifecycle_state: "archived" }), REPORT_REFERENCE), { message: /原成果已归档或不属于当前项目/ }, "the person is told in words");
+  await assert.rejects(ask(held({ lifecycle_state: "archived" }), REPORT_REFERENCE), { code: "coding.shelf_material_invalid", text_key: "coding.error.result-inactive" }, "the person is told in words");
 });
 
-test("W5-01-CODING-05 a version another producer pinned is refused by the platform before Coding looks at it", async () => {
+// A report is looked up among the fixed versions Coding keeps itself (batch 111), so another producer's never reaches Coding: it is refused in
+// Coding's own code, as one the project does not hold. A change set is a process item, refused by the platform as before.
+test("W5-01-CODING-05 a version another producer pinned is refused before Coding reads it", async () => {
   const other = reportRecord({ producer_plugin_id: "0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb" });
-  await assert.rejects(ask(fakePlatform({ artifacts: [other] }, CODING_TYPES), REPORT_REFERENCE), refused("artifacts.plugin_denied"));
-  // Decision 70: the binding is the producer's UUID, stamped by the platform; a version bound otherwise is refused there, as another producer's is.
-  await assert.rejects(ask(fakePlatform({ artifacts: [reportRecord({ producer_binding_signature: "unofficial" })] }, CODING_TYPES), REPORT_REFERENCE), refused("artifacts.plugin_denied"));
+  await assert.rejects(ask(fakePlatform({ artifacts: [other] }, CODING_TYPES), REPORT_REFERENCE), refused("coding.shelf_material_invalid"));
   await assert.rejects(ask(fakePlatform({ processItems: [changeSetRecord({ producer_plugin_id: "0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb" })] }, CODING_TYPES), CHANGESET_REFERENCE), refused("artifacts.plugin_denied"));
 });
 
@@ -97,14 +97,14 @@ test("W5-01-CODING-06 Coding lists its own outputs by type through the platform,
   assert.equal(context.project_id, PROJECT_ID);
   assert.deepEqual(codingOutputReferences(context, "coding.report.v1"), [REPORT_REFERENCE, { version_uuid: second.version_uuid }],
     "the archived version and another producer's version of the same type are not Coding's current outputs");
-  assert.deepEqual(codingOutputReferences(context, "coding.changeset.v1"), [CHANGESET_REFERENCE]);
+  assert.deepEqual(codingOutputReferences(context, "workspace.run-changeset.v1"), [CHANGESET_REFERENCE]);
   assert.deepEqual(codingOutputReferences(context, "coding.plan.v1"), [{ version_uuid: plan.version_uuid }]);
   assert.deepEqual(codingOutputReferences(context, "coding.diagram.v1"), [], "a type nothing was pinned under");
   // One listing and one read per listed version, however many kinds are asked for: the page refreshes these while a session is open.
   const calls = { list: 0, read: 0 }, client = platform.artifacts(CODING_PLUGIN);
   const counted = startContext(CODING_PLUGIN, { processItems: platform.processItems(CODING_PLUGIN), artifacts: { ...client,
     listConsumable: filter => { calls.list++; return client.listConsumable(filter); }, read: reference => { calls.read++; return client.read(reference); } } });
-  const outputs = codingOutputs(counted, ["coding.report.v1", "coding.changeset.v1", "coding.plan.v1"]);
+  const outputs = codingOutputs(counted, ["coding.report.v1", "workspace.run-changeset.v1", "coding.plan.v1"]);
   assert.deepEqual(outputs.map(output => output.reference),
     [REPORT_REFERENCE, { version_uuid: second.version_uuid }, CHANGESET_REFERENCE, { version_uuid: plan.version_uuid }]);
   assert.equal(outputs[0]?.record.version_uuid, REPORT_REFERENCE.version_uuid, "the version read for the listing comes with it, so a route does not read it again");

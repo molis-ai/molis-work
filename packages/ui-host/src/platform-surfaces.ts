@@ -1,43 +1,93 @@
-import { PLATFORM_SURFACE_CLIENT_PATHS } from "./platform-client-paths.js";
-export { PLATFORM_SURFACE_CLIENT_PATHS } from "./platform-client-paths.js";
 import { CHARACTER_PLUGIN_ID } from "@molis-ai/molis-work-contracts/modules/characters";
+import type { HostSurfaceRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
+import { PLATFORM_RECEIVE_STATION, type OwnedTextRef, type UiViewGroup, type UiViewHue } from "@molis-ai/molis-work-contracts/platform/ui";
 import { SESSIONS_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/sessions";
+import type { PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { PLATFORM_SURFACE_CLIENT_PATHS, PLATFORM_SURFACE_SEARCH_ROWS } from "./platform-client-paths.js";
+export { PLATFORM_SURFACE_CLIENT_PATHS } from "./platform-client-paths.js";
 
-/**
- * The platform's own pages that no Manifest declares (44C M15): 成果库, 角色 and 外部会话. One row each, read by the Host (the reserved
- * ids and project keys, the served programs, the HTTP routes) and by the shell (navigation, directory data, search rows), so a page added
- * here is complete or does not compile. The pages the shell frames like a plugin's (the studio, Shelf) are `HostSurfaceRegistration`s,
- * because they have a Manifest.
- */
-export interface PlatformSurface {
-  /** The key the page has in the shell. It belongs to the platform: no plugin may take it as its project key. */
-  readonly id: string;
-  /** The provider of its actions, which no package may take as its id. */
-  readonly provider_id: string;
-  /** Whether other owners' objects may be placed on it. */
-  readonly accepts_objects: boolean;
-  /** The program the Host serves for it. `on_show`: the deferred loader mounts it when the page first shows, not a loader of its own. */
-  readonly client?: { readonly path: `/assets/${string}.js`; readonly on_show: boolean };
-  /** The row a search hit is opened from: its selector and the data attribute that carries the id. */
-  readonly search_row?: { readonly selector: string; readonly attribute: string };
+interface Navigation {
+  readonly glyph: PluginIconName;
+  readonly group: UiViewGroup;
+  readonly order: number;
+  readonly hue: UiViewHue;
+  readonly label: OwnedTextRef;
+  readonly hint: OwnedTextRef;
 }
 
+type ShellPage = {
+  readonly id: string;
+  readonly provider_id: string;
+  readonly accepts_objects: boolean;
+  readonly prefixes: readonly `/${string}`[];
+  readonly scope: "project" | "project-or-home";
+  readonly access: "version-owner" | "person-action" | "local-owner";
+  readonly navigation?: Navigation;
+  readonly search_row?: { readonly selector: string; readonly attribute: string };
+} & ({ readonly mount: "fragment" } | {
+  readonly mount: "deferred" | "settings";
+  readonly client: { readonly path: `/assets/${string}.js` };
+});
 
+interface HomePart {
+  readonly provider_id: string;
+  readonly mount: "frame";
+  readonly scope: "home-part";
+  readonly access: "manifest";
+  readonly package_name: string;
+}
+
+/**
+ * The shell and Local Host read the same placements, mounts and HTTP authority. A framed Home part uses its
+ * Manifest's own key, views, routes and grants. Only pages drawn directly by the shell reserve a separate id.
+ */
 export const PLATFORM_SURFACES = [
-  { id: "artifacts", provider_id: "system.artifacts", accepts_objects: true },
-  // The settings pages load it themselves (Settings › 角色, 项目设置 › 角色); the deferred settings loader uses the registered platform address.
-  { id: "characters", provider_id: CHARACTER_PLUGIN_ID, accepts_objects: false,
-    client: { path: PLATFORM_SURFACE_CLIENT_PATHS.characters, on_show: false }, search_row: { selector: "[data-character-id]", attribute: "characterId" } },
-  { id: "sessions", provider_id: SESSIONS_PROVIDER_ID, accepts_objects: false,
-    client: { path: PLATFORM_SURFACE_CLIENT_PATHS.sessions, on_show: true }, search_row: { selector: "[data-session-key]", attribute: "sessionKey" } },
-] as const satisfies readonly PlatformSurface[];
+  {
+    id: "artifacts", provider_id: "system.artifacts", mount: "fragment", accepts_objects: true,
+    navigation: { glyph: "package", group: "make", order: 60, hue: "pink",
+      label: { owner: "workbench", key: "workbench.artifacts.navigation-name" },
+      hint: { owner: "workbench", key: "workbench.artifacts.navigation-hint" } },
+    scope: "project", prefixes: ["/artifacts", "/api/artifacts"], access: "version-owner",
+  },
+  {
+    id: "characters", provider_id: CHARACTER_PLUGIN_ID, mount: "settings", accepts_objects: false,
+    client: { path: PLATFORM_SURFACE_CLIENT_PATHS.characters },
+    search_row: PLATFORM_SURFACE_SEARCH_ROWS.characters,
+    scope: "project", prefixes: ["/api/platform/characters"], access: "person-action",
+  },
+  {
+    id: "sessions", provider_id: SESSIONS_PROVIDER_ID, mount: "deferred", accepts_objects: true,
+    navigation: { glyph: "history", group: "make", order: 65, hue: "indigo",
+      label: { owner: "workbench", key: "workbench.sessions.navigation-name" },
+      hint: { owner: "workbench", key: "workbench.sessions.navigation-hint" } },
+    client: { path: PLATFORM_SURFACE_CLIENT_PATHS.sessions },
+    search_row: PLATFORM_SURFACE_SEARCH_ROWS.sessions,
+    scope: "project-or-home", prefixes: ["/api/sessions"], access: "local-owner",
+  },
+  {
+    provider_id: PLATFORM_RECEIVE_STATION, mount: "frame",
+    scope: "home-part", access: "manifest", package_name: "@molis-ai/molis-work-module-shelf",
+  },
+] as const satisfies readonly (ShellPage | HomePart)[];
 
-export type PlatformSurfaceId = typeof PLATFORM_SURFACES[number]["id"];
-/** The surfaces the Host serves a program for, and the addresses it serves them at. */
-export type PlatformSurfaceClient = Extract<typeof PLATFORM_SURFACES[number], { readonly client: unknown }>;
+export type PlatformSurface = typeof PLATFORM_SURFACES[number];
+type ShellSurface = Extract<PlatformSurface, ShellPage>;
+export type PlatformSurfaceId = ShellSurface["id"];
+export type PlatformSurfaceClient = Extract<PlatformSurface, { readonly client: unknown }>;
 export type PlatformSurfaceClientPath = PlatformSurfaceClient["client"]["path"];
 
-/** The surface with this shell key, or undefined when the key is not the platform's. */
-export function platformSurface(id: string): PlatformSurface | undefined {
-  return PLATFORM_SURFACES.find(surface => surface.id === id);
+/** A reserved shell key. Manifest ids are checked for collisions in the Host's catalog. */
+export function platformSurface(id: string): ShellSurface | undefined {
+  return PLATFORM_SURFACES.find((surface): surface is ShellSurface => "id" in surface && surface.id === id);
+}
+
+/** Keep the original registrations for the shell's identity checks. Studio is framed separately and has no Home part. */
+export function bindPlatformFrames(studio: HostSurfaceRegistration, ...sources: HostSurfaceRegistration[]) {
+  const hosted = PLATFORM_SURFACES.filter(surface => surface.mount === "frame").map(({ provider_id, package_name }) => {
+    const registration = sources.find(entry => entry.manifest.plugin_uuid === provider_id);
+    if (!registration) throw new Error(`Missing platform surface for ${provider_id}`);
+    return { registration, package_name };
+  });
+  const framed = [{ registration: studio, package_name: "@molis-ai/molis-work-plugin-studio" }, ...hosted];
+  return { framed, hosted };
 }

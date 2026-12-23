@@ -17,7 +17,6 @@
     "google-drive.connection.token-label": "Google アクセストークン（drive.readonly）",
     "google-drive.guide.mcp-connected-note": "Google Workspace 開発者プレビューへの参加資格が必要です。",
     "google-drive.guide.mcp-link": "Drive 公式 MCP を見る（開発者プレビュー）",
-    "google-drive.guide.mcp-note": "Google Workspace 開発者プレビューへの参加資格が必要です。Molis Work ではまだ接続していません。",
     "google-drive.guide.oauth-link": "Google OAuth クライアントを作成",
     "google-drive.guide.token-note": "OAuth Playground で Drive アクセストークンを取得して貼り付けてください。期限切れ後は再取得が必要です。",
     "google-drive.setup.create-oauth-client": "OAuth クライアントを作成",
@@ -25,6 +24,21 @@
     "google-drive.setup.get-a-token-in-oauth-playground": "OAuth Playground でトークンを取得",
     "google-drive.permission.network.reason": "Google ドライブ のファイルを読み取り、許可を得てアップロードと名前の変更を行います",
     "google-drive.permission.connections.reason": "選択したアカウントでソースの更新を読み取り、リクエストした操作を実行します",
-    "google-drive.permission.secret.reason": "安全に保存された Google Drive の接続資格情報を使用します"
+    "google-drive.permission.secret.reason": "安全に保存された Google Drive の接続資格情報を使用します",
+    "google-drive.import.enter-document-s-https-url": "ドキュメントのHTTPS URLを入力してください。",
+    "google-drive.import.error.unsafe-link": "ユーザー名、パスワード、独自のポート番号を含まない HTTPS の文書リンクをお使いください。",
+    "google-drive.import.error.source-mismatch": "選択したサービスではこのリンクを取り込めません。サービスを確認し、文書への直接リンクを貼り付けてください。",
+    "google-drive.import.error.read-permission": "文書を読み込めませんでした。アプリに閲覧権限があり、文書がアプリに共有されているか確認してください。",
+    "google-drive.import.error.not-found": "文書が見つからないか、このアカウントでは読めません。リンクと共有設定を確認してください。",
+    "google-drive.import.document-tool-not-connected-yet-connect-capabilities-connections": "この文書ツールは未接続です。「設定 › 外部接続」で接続してから再取込してください。",
+    "google-drive.import.error.app-credentials": "アプリに接続できませんでした。外部接続でサービスとアプリの認証情報を確認してから、接続し直してください。",
+    "google-drive.import.error.too-large": "文書が取り込み上限の {limit} MB を超えています。分割してから個別に取り込んでください。",
+    "google-drive.import.error.network": "文書サービスに接続できませんでした。ネットワークを確認してからもう一度お試しください。",
+    "google-drive.import.error.empty": "取り込める本文がありません。文書の内容と閲覧権限を確認してください。",
+    "google-drive.import.error.unsupported": "この種類の文書は直接取り込めません。Markdown、プレーンテキスト、HTML のいずれかで書き出してから取り込んでください。",
+    "google-drive.import.error.download-disabled": "所有者がダウンロードを許可していないため、本文を取り込めません。",
+    "google-drive.does.things": "ファイル",
+    "google-drive.does.writes": "アップロードと名前変更",
+    "google-drive.does.watches": "変更されたファイル"
   }
 }

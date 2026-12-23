@@ -8,25 +8,22 @@ export {
 } from "./settings-ui.js";
 export type { ShelfSettingsUiModel } from "./settings-ui.js";
 export { SHELF_STYLES } from "./styles.js";
-export { SHELF_CLIENT_FACTORY_SCRIPT } from "./client.js";
+export { SHELF_CLIENT_FACTORY_SCRIPT, SHELF_PLUGIN_ID, shelfManifest, shelfSurface, shelfSyncDocument } from "./surface.js";
 export type { ShelfPluginRouteHandler, ShelfPluginRouteRequest, ShelfPluginRouteResponse } from "./routes.js";
-export { ShelfRouteJobRegistry, type ShelfRouteJobStatus, type ShelfRouteJobView } from "./browser-jobs.js";
-export { createShelfRouteHandlers } from "./route-handlers.js";
-export type { ShelfRouteHandlerPorts } from "./route-handlers.js";
+export {
+  ShelfRouteJobRegistry,
+  createShelfRouteHandlers,
+  type ShelfRouteHandlerPorts,
+  type ShelfRouteJobStatus,
+  type ShelfRouteJobView,
+} from "./route-handlers.js";
 export {
   SHELF_ACTIONS, SHELF_ACTION_PERMISSIONS, SHELF_PROJECT_ACTIONS, SHELF_PROJECT_ACTION_PERMISSIONS,
   createShelfActionHandlers, createShelfProjectActionHandlers, shelfActions, shelfProjectActions,
   type ShelfActionPorts, type ShelfAdmitActionInput, type ShelfMaterialPreview, type ShelfProjectActionPorts, type ShelfTextView,
 } from "./actions.js";
-export { SHELF_PLUGIN_ID, shelfManifest } from "./manifest.js";
-export { shelfSyncDocument } from './sync.js';
-
 export { SHELF_RUNTIME_ACTIONS, shelfRuntimeActionHandlers, shelfRuntimeActions } from "./runtime-actions.js";
 export { SHELF_OWNER_FILES } from "./owner-files.js";
-export { createShelfPart, shelfStorePorts } from "./part.js";
-export { shelfAiPorts } from "./ai.js";
+export { createShelfPart, shelfAiPorts, shelfStorePorts } from "./part.js";
 export { initializeShelfFiles } from "../index.js";
-
-export { shelfPrompts } from "./prompts.js";
-export { shelfSurface } from "./surface.js";
-export { shelfMethods } from "./methods.js";
+export { shelfMethods, shelfPrompts } from "./prompts.js";

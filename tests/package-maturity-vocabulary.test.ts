@@ -45,7 +45,16 @@ test("W5-15-03 the registry rejects any maturity word outside the vocabulary, wi
   // Audit Wave A (BLIND-27) extracts the dev-only component board from packages/design-system/src/board into tooling/design-board (65 -> 66 packages).
   // 110-2 adds production packages/sync-journal (the change journal and person-config sync moved out of packages/storage).
   // 127-4c adds the shared translation checker to tooling.
-  assert.deepEqual(counts, { production: 43, experimental: 3, slice: 23 });
+  // 62-4B-2a adds production horizontal/code-intelligence (the language servers moved out of horizontal/agent-host).
+  // Phase 2C B-01 folds 4 single-consumer packages (production horizontal/kit, slice modules/attention-resumption, production apps/cli
+  // into apps/local-host; experimental apps/server into apps/desktop; 70 -> 66 packages).
+  // 62-4B-2e adds production packages/host-base (what the Host's parts share below its services, moved out of apps/local-host).
+  // 62-4B-2e also adds production horizontal/browser (the browser the Host drives, moved out of apps/local-host; 66 -> 68 packages).
+  // 62-4B-2e also adds production horizontal/computer (computer use, moved out of apps/local-host; 68 -> 69 packages).
+  // 62-4B-2e also adds production horizontal/materials (reading materials, moved out of apps/local-host; 69 -> 70 packages).
+  // 62-4B-2e also adds production horizontal/installer (installing, connecting, uninstalling; moved out of apps/local-host; 70 -> 71 packages).
+  // 62-4B-2f adds production horizontal/connectors (the service connections, moved out of apps/local-host; 71 -> 72 packages).
+  assert.deepEqual(counts, { production: 49, experimental: 2, slice: 22 });
   assert.deepEqual(WORKSPACE_PACKAGES.filter(item => item.path === "horizontal/permissions").map(item => item.maturity), ["slice"]);
   assert.deepEqual(WORKSPACE_PACKAGES.filter(item => item.path === "horizontal/sessions").map(item => item.maturity), ["slice"]);
   assert.deepEqual(WORKSPACE_PACKAGES.filter(item => item.path === "horizontal/observation").map(item => item.maturity), ["slice"]);
@@ -70,7 +79,7 @@ test("W5-15-04 W5-15-05 a built-in plugin declares a narrow block; every other p
   for (const item of WORKSPACE_PACKAGES) {
     const manifest = manifestOf(item.path);
     const block = manifest["molis-work"];
-    if (item.path.startsWith("plugins/native/")) {
+    if (item.path.startsWith("plugins/")) {
       assert.deepEqual(typeof block, "object", `${item.path}: built-in plugins declare their own block`);
       for (const key of Object.keys(block ?? {})) assert.ok(PLUGIN_BLOCK_KEYS.includes(key), `${item.path}: ${key} has a single writer elsewhere`);
       assert.ok(PACKAGE_MATURITY.includes(String(block?.maturity)), `${item.path}: ${String(block?.maturity)}`);

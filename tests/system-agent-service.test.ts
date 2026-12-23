@@ -13,7 +13,7 @@ import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { gitActions } from "@molis-ai/molis-work-plugin-git";
 import { bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { acquirePrologueStorageOwner } from "../horizontal/agent-host/dist/adapters/prologue-storage-owner.js";
+import { acquirePrologueStorageOwner } from "../horizontal/agent-host/dist/adapters/prologue-common.js";
 import { runtimeBusinessEntries } from "./fixtures/home-storage-files.js";
 
 const catalog = withMolisWorkProjectCatalog;
@@ -27,7 +27,7 @@ test("closing an unused or initializing service cannot leave a runtime alive or 
       const service = ensureSystemAgentService(host, home, withCatalog);
       const starting = initialize ? service.ready : Promise.resolve();
       await host.close(); await starting;
-      await assert.rejects(service.ready, /已关闭/);
+      await assert.rejects(service.ready, { code: "actions.host_closed", text_key: "common.error.unavailable" });
       if (!initialize) {
         assert.deepEqual(runtimeBusinessEntries(join(home, "agent-runtime")), []);
         await assert.rejects(access(join(home, "agent-runtime/storage.key")), { code: "ENOENT" });
@@ -73,7 +73,7 @@ test("MCP composes a lazy Host-owned review service before Web; later Web approv
     const selected = await actions.invoke(gitActions.selectDiff, { workspace_id, path: ["note"], side: "worktree" });
     assert.equal(selected.result.outcome, "diff");
     if (selected.result.outcome !== "diff") throw new Error("Expected real Git diff");
-    return actions.invoke(gitActions.prepareIndex, { workspace_id, path: ["note"], action: "stage", revision: selected.result.revision, operation_id: randomUUID() });
+    return actions.invoke(gitActions.prepareIndex, { workspace_id, files: [{ path: ["note"], revision: selected.result.revision }], action: "stage", operation_id: randomUUID() });
   };
   try {
     assert.equal(ensureSystemAgentService(host, home, withCatalog), service);
@@ -118,7 +118,7 @@ test("MCP composes a lazy Host-owned review service before Web; later Web approv
     const abandoned = await prepare();
     const close = host.close(); assert.equal(host.close(), close); await close;
     assert.equal(service.agentHost.reviews.receipt(abandoned.review_id)?.status, "cancelled");
-    await assert.rejects(service.ready, /已关闭/);
+    await assert.rejects(service.ready, { code: "actions.host_closed", text_key: "common.error.unavailable" });
     assert.throws(() => ensureSystemAgentService(host, home, withCatalog), { code: "host.closed" });
     const reopened = new MolisWorkLocalHost({ homeDirectory: home });
     try {

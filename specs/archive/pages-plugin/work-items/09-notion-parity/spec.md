@@ -36,7 +36,7 @@ WI8 把阅读面和 hover/拖拽做到能看了，但作为 Notion 式文档工�
 
 9. 占位覆盖到所有空块：空标题显示「标题 N」，列表项 / 待办 / Callout / Toggle 里的空段落各给自己的词，表格单元格不给。
 10. 块菜单加「颜色」二级面板，对整块上色 / 清色。
-11. 动效补齐：块 hover 底色和阴影带过渡、块手柄淡入、全局 `prefers-reduced-motion` 兜底。
+11. 块手柄淡入，保留悬停底色和阴影的块带过渡，遵循 `prefers-reduced-motion`。普通段落按 [WI8 阅读面](../08-visual-polish/spec.md) 保持无框。
 
 做（第五轮）：
 

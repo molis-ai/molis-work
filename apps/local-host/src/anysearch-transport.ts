@@ -1,12 +1,16 @@
 import { request } from "node:https";
-import { pinnedHttpOptions } from "./pinned-http.js";
 import { BlockList, isIP } from "node:net";
 import { checkServerIdentity, type TLSSocket } from "node:tls";
 import { SearchError, type SearchProviderExecutionResponse } from "@adeptify/search-evidence-layer";
 import type { SearchHostTransportCall, SearchHostTransportPort } from "@adeptify/search-evidence-layer/host/node";
+import { createAnySearchProvider } from "@adeptify/search-evidence-layer/providers/anysearch";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { WebSearchReader } from "@molis-ai/molis-work-contracts/platform/plugin-readers";
 import { isPublicAddress } from "@molis-ai/molis-work-contracts/platform/public-address";
+import { WEB_SEARCH_BUILTIN_SOURCE } from "@molis-ai/molis-work-contracts/services/web-search";
 import { resolveModelHostname } from "@molis-ai/molis-work-service-agent-host";
+import type { RegisteredWebSearch } from "@molis-ai/molis-work-service-connectors";
+import { holdProxyTunnel, pinnedHttpOptions } from "@molis-ai/molis-work-host-base/pinned-http";
 
 /** The binding id the search runtime gives AnySearch's provider; the transport accepts only calls bound to it. */
 export const ANYSEARCH_TRANSPORT_PROFILE_ID = "anysearch-mcp-v1";
@@ -29,9 +33,10 @@ function tooLarge(): SearchError {
 
 /**
  * The one way Molis Work reaches AnySearch (the built-in web search source of `connector-web-search.ts`, which a plugin's web query uses too): a public SEL Host
- * port restricted to one anonymous HTTPS endpoint. The host name is resolved by `resolveModelHostname`, so a fake-IP
- * proxy setup (system answer in 198.18.0.0/15 with a proxy variable set) is checked against the system DNS records; every address is
- * still checked to be public. Direct TLS checks the peer; a proxy tunnels to the pinned address.
+ * port restricted to one anonymous HTTPS endpoint. The host name is resolved by `resolveModelHostname`, so with a proxy variable set a
+ * fake-IP answer (198.18.0.0/15) is replaced by the system DNS records where there are real ones. Every address is checked to be public;
+ * that block stands for this one fixed name and counts, with or without the variable (user decision 2026-12-22). Direct TLS checks the
+ * peer; a proxy tunnels to the pinned address.
  */
 export function createAnySearchTransport(control?: AnySearchTransportControl): SearchHostTransportPort {
   const shutdown = new AbortController();
@@ -65,7 +70,7 @@ async function execute(call: SearchHostTransportCall, signal: AbortSignal, socke
   if (!addresses.length) throw unavailable();
   for (const address of addresses) {
     const family = isIP(address);
-    if (family === 0 || address.includes("%") || !isPublicAddress(address)) throw unavailable();
+    if (family === 0 || address.includes("%") || !isPublicAddress(address, { fakeIpProxy: true })) throw unavailable();
   }
   const pinned = addresses[0]!;
   const family = isIP(pinned) as 4 | 6;
@@ -79,20 +84,23 @@ async function execute(call: SearchHostTransportCall, signal: AbortSignal, socke
     if (error instanceof ActionError) control?.onProxyError?.(error);
     throw error;
   }
+  const tunnel = holdProxyTunnel(route);
   return new Promise((resolve, reject) => {
     let settled = false;
     const finish = (error?: unknown, response?: SearchProviderExecutionResponse) => {
       if (settled) return;
       settled = true; signal.removeEventListener("abort", abort);
-      if (error) { req.destroy(); reject(error); } else resolve(response!);
+      if (error) { req.destroy(); tunnel.close(unavailable()); reject(error); } else resolve(response!);
     };
     const abort = () => finish(signal.reason ?? unavailable());
     const req = request({
       protocol: "https:", hostname: HOST, port: 443, path: "/mcp", method: "POST", ...route,
       servername: HOST, rejectUnauthorized: true, maxHeaderSize: 16_384,
       checkServerIdentity: (hostname, certificate) => hostname === HOST ? checkServerIdentity(HOST, certificate) : unavailable(),
-      headers: { Host: HOST, Accept: "application/json", "Content-Type": "application/json", "Accept-Encoding": "identity",
-        "Content-Length": String(body.byteLength), "X-Anysearch-Client": "skill/3.0.1" },
+      headers: {
+        Host: HOST, Accept: "application/json", "Content-Type": "application/json", "Accept-Encoding": "identity",
+        "Content-Length": String(body.byteLength), "X-Anysearch-Client": "skill/3.0.1",
+      },
     });
     let closed!: Promise<void>;
     closed = new Promise<void>(resolveClose => req.once("close", () => {
@@ -102,6 +110,7 @@ async function execute(call: SearchHostTransportCall, signal: AbortSignal, socke
     sockets.add(closed);
     req.once("error", error => finish(error instanceof SearchError ? error : unavailable()));
     req.once("socket", socket => {
+      tunnel.handOver();
       const tls = socket as TLSSocket;
       const send = () => {
         if (settled) return;
@@ -142,3 +151,49 @@ async function execute(call: SearchHostTransportCall, signal: AbortSignal, socke
     if (signal.aborted) abort();
   });
 }
+
+const provider = createAnySearchProvider();
+const reader: WebSearchReader = {
+  async search({ query, count }, control) {
+    let proxyError: ActionError | undefined;
+    const transport = createAnySearchTransport({
+      beforeDispatch: control.beforeEffect, assertCurrent: control.current, onProxyError: error => { proxyError = error; },
+    });
+    try {
+      const { candidates } = await provider.search!({ lane: { id: "web", query }, limit: count, signal: control.signal }, {
+        execute: req => transport.execute({
+          appId: "molis-work",
+          signal: control.signal,
+          binding: {
+            providerId: provider.descriptor.id,
+            providerVersion: provider.descriptor.version,
+            bindingRevision: 1,
+            transportProfileFingerprint: ANYSEARCH_TRANSPORT_PROFILE_ID,
+            transportProfileId: ANYSEARCH_TRANSPORT_PROFILE_ID,
+          },
+          request: { providerId: req.providerId, operation: req.operation, body: req.body },
+        }),
+      });
+      return {
+        ok: true,
+        results: candidates.filter(item => /^https?:\/\//iu.test(item.url)).slice(0, count)
+          .map(({ title, url, snippet }) => ({ title, url, snippet })),
+      };
+    } catch (error) {
+      if (proxyError) throw proxyError;
+      if (!(error instanceof SearchError)) throw error;
+      const status = error.safeContext?.status;
+      if (error.code === "rate_limited") return { ok: false, kind: "rate_limited", status };
+      if (error.code === "provider_unavailable" || error.code === "deadline_exceeded") return { ok: false, kind: "network", status };
+      return { ok: false, kind: "provider", status };
+    } finally {
+      await transport.shutdown?.().catch(() => undefined);
+    }
+  },
+};
+
+export const anonymousWebSearch: RegisteredWebSearch = {
+  id: WEB_SEARCH_BUILTIN_SOURCE,
+  title: "AnySearch",
+  resolve: async () => reader,
+};

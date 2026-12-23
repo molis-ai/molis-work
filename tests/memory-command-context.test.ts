@@ -31,7 +31,7 @@ test("Memory retries preserve their operation identity while HTTP calls and auth
   // A runtime caller without its Run's memory snapshot is refused before the Service; it never reaches a write as a person.
   const reached = seen.length;
   await assert.rejects(unprivileged.invoke(memoryActions.write, { scope: "personal", text: "May not claim a person." }),
-    { code: "memory.unavailable", message: /记忆权限快照不可用/ });
+    { code: "memory.unavailable", text_key: "workbench.memory.error.run-expired" });
   assert.equal(seen.length, reached, "the refused runtime command does not reach the memory Service");
   const changed = await env.request("/api/memory/items", { method: "POST", body: { ...body, text: "Changed command must be rejected." } });
   assert.notEqual(changed.status, 200);

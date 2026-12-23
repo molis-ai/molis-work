@@ -1,1 +1,1 @@
-For plugin creation, retain the target behavior and acceptance criteria, contract and permission boundaries, exact paths and versions, draft and installation state, changes, checks, causes of failures, open issues and next steps. Keep the evidence of exceptions without repetitive logs or case lists.
+Keep the intended plugin behavior and acceptance criteria, relevant Manifest contracts and permission boundaries. Distinguish the current draft from the built, tested and installed versions. Point to the files, sandbox checks and review findings that still affect the next change.

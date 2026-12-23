@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { buildDecisionGroups, hostEventDecisionAuthority, pendingDecisionCount } from "@molis-ai/molis-work-plugin-goals";
 import { GoalProjectApplication } from "./fixtures/goal-application.js";
 import { chinesePagePacks, withPagePacks } from "./fixtures/page-text-packs.js";
@@ -82,10 +83,8 @@ test("tree submit does not need a Run and approved goals can be recorded immedia
         reason: "伪造 Runtime 整组确认",
         idempotency_key: "forged-runtime",
       }),
-      (error: unknown) => error instanceof Error && (
-        (error as { code?: string }).code === "goals.goal_tree_proposal.whole_confirmation_ambiguous"
-        || String(error).includes("绑定准确的 Proposal ID")
-      ),
+      (error: unknown) => error instanceof ActionError && error.code === "goals.goal_tree_proposal.whole_confirmation_ambiguous"
+        && error.text_key === "goals.error.proposal-confirmation-ambiguous",
     );
     const decided = data.app.goalTreeDecision.decideGoalTreeProposal({
       project_id: "board",
@@ -121,10 +120,8 @@ test("tree submit does not need a Run and approved goals can be recorded immedia
         } as unknown as Parameters<typeof data.app.goalTreeSubmission.submitGoalTreeProposal>[0]["items"][number]],
         idempotency_key: "tree-risk",
       }),
-      (error: unknown) => error instanceof Error && (
-        (error as { code?: string }).code === "goals.goal_tree_proposal.kind_invalid"
-        || String(error).includes("只能是 goal")
-      ),
+      (error: unknown) => error instanceof ActionError && error.code === "goals.goal_tree_proposal.kind_invalid"
+        && error.text_key === "goals.error.proposal-item-kind" && error.text_args?.number === 1,
     );
   } finally {
     data.store.close();

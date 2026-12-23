@@ -7,9 +7,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import type { ShelfSnapshot } from "@molis-ai/molis-work-module-shelf/contract";
-import { createExtractablePdf, ShelfStore } from "@molis-ai/molis-work-module-shelf";
+import { createExtractablePdf, openShelfService } from "@molis-ai/molis-work-module-shelf";
 import { createShelfRouteHandlers, ShelfRouteJobRegistry, shelfStorePorts } from "@molis-ai/molis-work-module-shelf/surface";
-import { directShelfActions, openTestShelfFiles } from "./shelf-direct-actions.js";
+import { wordDocument } from "./fixtures/office-files.js";
+import { directShelfActions, openTestShelfFiles, platformReads } from "./shelf-direct-actions.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 
 const API = "/api/platform/shelf";
@@ -84,6 +85,23 @@ test("PG-026-S1-S3-4 missing original header keeps the copy and returns partial 
   assert.equal(admissions[0]!.ok, true, "saved bytes remain a successful action");
 });
 
+test("the page reads what a document says through the document reader, from its start, and says whether there is more", async t => {
+  const env = await serveHomeRuntime(t);
+  const add = async (filename: string, bytes: Uint8Array) => {
+    const response = await env.request(API + "/items", { method: "POST", body: { filename, bytes_base64: Buffer.from(bytes).toString("base64") } });
+    return (await response.json() as Receipt).item!.item_id;
+  };
+  const text = async (id: string) => await (await env.request(API + `/items/${encodeURIComponent(id)}/text`)).json() as { text: string; truncated: boolean };
+  assert.deepEqual(await text(await add("short.docx", wordDocument("Doors open at 18:30"))), { text: "Doors open at 18:30", truncated: false });
+  const long = await text(await add("long.docx", wordDocument("word ".repeat(6_000))));
+  assert.deepEqual([[...long.text].length, long.truncated], [20_000, true]);
+  // A web page file whose type nobody told reads whole: its markup is not a part left out.
+  assert.deepEqual(await text(await add("page.html", Buffer.from("<h1>Rules</h1><p>No open fire</p>"))), { text: "Rules\nNo open fire", truncated: false });
+  assert.match((await text(await add("film.mp4", Buffer.from("film")))).text, /不支持这种文件格式/u);
+  const { materials } = (await (await env.request(API + "/")).json()) as ShelfSnapshot;
+  assert.equal(materials.find(item => item.name === "short.docx")!.preview_text, null, "an item is read with shelf:read alone, so a document's text is never on it");
+});
+
 test("P1-11 / data-13 Shelf async POST /jobs returns own job_id immediately, cancels strictly that job while sibling keeps running, and notifies SSE invalidation", async t => {
   const home = await mkdtemp(join(tmpdir(), "shelf-job-id-cancel-"));
   t.after(() => rm(home, { recursive: true, force: true }));
@@ -92,10 +110,11 @@ test("P1-11 / data-13 Shelf async POST /jobs returns own job_id immediately, can
   let starts = 0;
   let invalidations = 0;
 
-  const shelf = new ShelfStore(
+  const shelf = openShelfService(
     join(home, "plugin-files", "system.shelf"),
     openTestShelfFiles(home),
     {
+      reads: platformReads,
       extract: async (_source, options) => {
         const idx = ++starts;
         const gate = idx === 1 ? gate1 : gate2;
@@ -121,7 +140,7 @@ test("P1-11 / data-13 Shelf async POST /jobs returns own job_id immediately, can
 
   const jobs = new ShelfRouteJobRegistry(() => { invalidations += 1; });
   t.after(() => jobs.close());
-  const actions = directShelfActions(shelfStorePorts(() => shelf, () => ({ available: false, code: "actions.connection_required", reason: "none" })));
+  const actions = directShelfActions(shelfStorePorts(() => shelf, () => ({ available: false, code: "actions.model_required", reason: "No usable test model", text_key: "common.error.model-required" })));
   const retainedDisposes: number[] = [];
   const execution = {
     beforeEffect: async () => {},
@@ -178,7 +197,10 @@ test("P1-11 / data-13 Shelf async POST /jobs returns own job_id immediately, can
     params: { job_id: job1Id },
     request: { method: "GET", pathname: `/jobs/${job1Id}`, query: new URLSearchParams(), body: {} },
   });
-  assert.equal((read1.body as { status: string }).status, "cancelled");
+  const cancelled = read1.body as { status: string; error_status: number; error_body: { code: string; text_key: string } };
+  assert.equal(cancelled.status, "cancelled");
+  assert.deepEqual([cancelled.error_status, cancelled.error_body.code, cancelled.error_body.text_key],
+    [409, "shelf.cancelled", "workbench.shelf.error.job-cancelled"]);
 
   const read2Mid = await handlers["shelf.job.read"]!({
     params: { job_id: job2Id },

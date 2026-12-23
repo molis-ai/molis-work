@@ -1,17 +1,19 @@
+/// <reference path="../packages/plugin-sdk/tooling/hosted-browser-text.d.ts" />
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { captureHostLog, type HostLogEntry, hostCompleteText, homeAgentDefinitions, LOCALE_COOKIE, installHostUiText, openPartitionPluginDatabase, partitionPluginScope, registeredBuiltinText, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-app-local-host";
+import { hostCompleteText, homeAgentDefinitions, LOCALE_COOKIE, installHostUiText, openPartitionPluginDatabase, partitionPluginScope, pluginPackageText, textModelAvailability } from "@molis-ai/molis-work-app-local-host";
+import { captureHostLog, type HostLogEntry, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-host-base";
 import { IssueStore, IssueCaptures, ISSUES_PLUGIN_ID,
   createIssuesPlugin, issueActionHandlers, issuesActions, issuesManifest, issuesSkills, ISSUE_BODY_BYTES, type Issue, type IssueListResult } from "@molis-ai/molis-work-plugin-issues";
 import type { ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createPrologueNodeAdapter, READ_MATERIALS } from "@molis-ai/molis-work-service-agent-host";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
-import { replyLanguage } from "../apps/local-host/dist/reply-language.js";
+import { replyLanguage } from "../apps/local-host/dist/product-home.js";
 import { allowedEditor } from "./fixtures/agent-prompts.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
@@ -23,7 +25,7 @@ import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 const caller: ActionExecutionContext = { actor_id: "owner", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["issues:read", "issues:write", "model:invoke"], beforeEffect: async () => {} };
 installHostUiText();
 const issueText = <T>(locale: "zh" | "en" | "ja", run: () => T): T => {
-  const reader = registeredBuiltinText(issuesManifest);
+  const reader = pluginPackageText(issuesManifest);
   assert.ok(reader, "Issue's actual package owns the question");
   return runWithLocale(locale, () => runWithRegisteredText(reader, run));
 };
@@ -58,10 +60,12 @@ function issueSource(text: string) {
 const data = (call: Call) => issueSource(promptCallData(call.prompt).text);
 
 async function issues(t: TestContext) {
-  const home = await mkdtemp(join(tmpdir(), "issue-naming-")), db = openPartitionPluginDatabase(partitionPluginScope(home, "personal", ISSUES_PLUGIN_ID, "issues-test"), home, issuesManifest, () => {}, { install_id: "issues-test", installation_generation: "1" });
+  const home = await mkdtemp(join(tmpdir(), "issue-naming-")), scope = partitionPluginScope(home, "personal", ISSUES_PLUGIN_ID, "issues-test");
+  await mkdir(scope.root, { recursive: true });
+  const db = openPartitionPluginDatabase(scope, home, issuesManifest, () => {}, { install_id: "issues-test", installation_generation: "1" });
   t.after(async () => { db.close(); await rm(home, { recursive: true, force: true }); });
   const store = new IssueStore(db.client, "owner");
-  return { store, drafts: new IssueCaptures(store), count: () => Number(db.client.get("SELECT count(*) AS n FROM issues")!.n) };
+  return { store, drafts: new IssueCaptures(store, async () => null), count: () => Number(db.client.get("SELECT count(*) AS n FROM issues")!.n) };
 }
 
 test("ISSUE-50 one bounded model call names a page draft and saves it once: the words and screenshots unchanged, the writer from the call", async t => {
@@ -88,7 +92,8 @@ test("ISSUE-50 one bounded model call names a page draft and saves it once: the 
   assert.deepEqual(data(call!), { source: "issue-draft", description: "  点保存没反应\n", page: "Goals · Molis", screenshots: { count: 2, attached: false } });
   const output = call!.request?.output;
   assert.ok(typeof output === "object" && output.name && output.schema);
-  assert.ok(Number(call!.request?.timeout_ms) > 0 && Number(call!.request?.max_output_tokens) > 0);
+  assert.equal(call!.request?.timeout_ms, undefined, "P1-92: no fixed wall-clock timeout override");
+  assert.equal(call!.request?.max_output_tokens, undefined, "P1-92: no fixed output token cap override");
   // Naming it again finds the record without re-issuing creation_token; the model is not asked twice.
   const replayed = await drafts.name(draft_id, caller, fake.client);
   assert.deepEqual(replayed, { status: "saved", issue: saved });
@@ -136,14 +141,14 @@ test("FSS-36 ISSUE-50 screenshots alone for a model marked as not reading images
     await drafts.cancel(draft_id, caller);
     await assert.rejects(drafts.name(draft_id, caller, off.client), { code: "actions.conflict" });
     // The editor's suggestion is the same: nothing to name from, nothing asked of the model, nothing written.
-    const suggest = issueActionHandlers(store, off.client).find(binding => binding.capability_id === issuesActions.suggestName.capability_id)!;
+    const suggest = issueActionHandlers(store, async () => null, off.client).find(binding => binding.capability_id === issuesActions.suggestName.capability_id)!;
     assert.deepEqual(await issueText(locale, () => suggest.handle(caller, { description, images: [shots[0]] })), answer);
     assert.equal(off.calls.length, 0); assert.equal(count(), 0);
   }
   // A model that is not there at all is still reported as that, not as the screenshots.
   const draft_id = crypto.randomUUID(); await drafts.prepare({ draft_id, description: "", images: shots }, caller);
-  const gone = model(() => assert.fail("an unavailable model is never asked"), { available: false, code: "actions.connection_required", reason: "请先在「模型设置」里连接文字模型" });
-  await assert.rejects(drafts.name(draft_id, caller, gone.client), { code: "actions.connection_required" });
+  const gone = model(() => assert.fail("an unavailable model is never asked"), textModelAvailability(() => null));
+  await assert.rejects(drafts.name(draft_id, caller, gone.client), { code: "actions.model_required", recovery: "open_model_settings" });
   assert.equal(count(), 0);
 });
 
@@ -153,9 +158,15 @@ test("ISSUE-50 too little to go on, no model, a refused write or a draft retired
   // Too little: the one question comes back and the draft is kept for the person to add to.
   const asks = model(() => ({ status: "needs_input", question: ISSUE_ASK }));
   assert.deepEqual(await drafts.name(draft_id, caller, asks.client), { status: "needs_input", question: ISSUE_ASK }); assert.equal(count(), 0);
-  const off = model(() => assert.fail("an unavailable model is never asked"), { available: false, code: "actions.connection_required", reason: "请先在「模型设置」里连接文字模型" });
-  await assert.rejects(drafts.name(draft_id, caller, off.client), { code: "actions.connection_required", message: "请先在「模型设置」里连接文字模型" });
-  await assert.rejects(issueText("zh", () => drafts.name(draft_id, caller, undefined)), { code: "actions.connection_required" });
+  const state = textModelAvailability(() => null);
+  assert.ok(!state.available);
+  const off = model(() => assert.fail("an unavailable model is never asked"), state);
+  await assert.rejects(drafts.name(draft_id, caller, off.client), { code: "actions.model_required", message: state.reason,
+    text_key: state.text_key, ...(state.text_args ? { text_args: state.text_args } : {}), recovery: "open_model_settings" });
+  const unreadable = model(() => assert.fail("unreadable settings must stop naming"), { available: false, code: "actions.configuration_unavailable",
+    reason: "Cannot read model settings", kind: "unavailable", text_key: "common.error.unavailable" });
+  await assert.rejects(drafts.name(draft_id, caller, unreadable.client), { code: "actions.configuration_unavailable", kind: "unavailable", text_key: "common.error.unavailable" });
+  await assert.rejects(drafts.name(draft_id, caller, undefined), { code: "actions.model_required", text_key: "common.error.model-required", recovery: "open_model_settings" });
   const named = () => model(() => ({ status: "named", title: "点保存没有反应", type: "bug" }));
   // Revoked or cancelled after the model answered, and a model binding that changed under the call.
   await assert.rejects(drafts.name(draft_id, { ...caller, beforeEffect: async () => { throw new Error("revoked"); } }, named().client), /revoked/);
@@ -191,13 +202,14 @@ test("ISSUE-51 suggesting a name for a saved record's edit writes nothing", asyn
   const { creation_token: _origToken, ...original } = await store.create({ title: "旧标题", type: "feature", description: "原来的说明" }, caller);
   assert.equal(typeof _origToken, "string");
   const fake = model(() => ({ status: "named", title: "补充后点保存没有反应", type: "bug" }), { available: true, vision: true });
-  const suggest = issueActionHandlers(store, fake.client).find(binding => binding.capability_id === issuesActions.suggestName.capability_id)!;
+  const suggest = issueActionHandlers(store, async () => null, fake.client).find(binding => binding.capability_id === issuesActions.suggestName.capability_id)!;
   assert.deepEqual(await suggest.handle(caller, { description: "补充后保存没反应", images: [shots[0]], page: { title: "Issue" } }), { status: "named", title: "补充后点保存没有反应", type: "bug" });
   assert.deepEqual(data(fake.calls[0]!), { source: "issue-edit", description: "补充后保存没反应", page: "Issue", screenshots: { count: 1, attached: true } });
   assert.deepEqual(store.read(original.id), original); assert.equal(count(), 1);
   // The words are checked as a capture's are, before the model is asked.
-  await assert.rejects(suggest.handle(caller, { description: "  " }) as Promise<unknown>, { code: "actions.input_invalid" });
-  await assert.rejects(suggest.handle(caller, { description: "x", images: [{ name: "a.gif", data_url: "data:image/gif;base64,R0lGOD" }] }) as Promise<unknown>, { code: "actions.input_invalid" });
+  await assert.rejects(suggest.handle(caller, { description: "  " }) as Promise<unknown>, { code: "actions.input_invalid", text_key: "issues.error.describe-or-image" });
+  await assert.rejects(suggest.handle(caller, { description: "x", images: [{ name: "a.gif", data_url: "data:image/gif;base64,R0lGOD" }] }) as Promise<unknown>,
+    { code: "actions.input_invalid", text_key: "issues.error.image-type" });
   assert.equal(fake.calls.length, 1);
 });
 
@@ -211,6 +223,13 @@ test("ISSUE-52 ISSUE-53 Issues registers the naming instruction and the Assistan
   assert.equal("version" in method!, false, "Skills are versionless");
   for (const tool of method!.tools ?? []) assert.ok(!method!.body.includes(tool), tool);
   assert.ok(method!.body.includes(issuesActions.create.capability_id));
+  // One text for the complete naming rules: the instruction follows the naming method; the recording method keeps a minimum of its own
+  // and points to it instead of repeating its sections. The naming method holds none of the recording tools.
+  const naming = issuesSkills.find(skill => skill.skill_id === "issues-naming")!;
+  assert.deepEqual(definition.manifest.prompts?.[0]?.skills, [{ source: { kind: "plugin", plugin_id: ISSUES_PLUGIN_ID }, skill_id: "issues-naming" }]);
+  assert.ok(method!.body.includes(naming.skill_id));
+  for (const heading of naming.body.match(/^### .+$/gmu)!) assert.ok(!method!.body.includes(heading), heading);
+  for (const id of [issuesActions.create.capability_id, "issues.list", "issues.read"]) assert.ok(!naming.body.includes(id), id);
 });
 
 test("ISSUE-50 ISSUE-51 only the person's page calls the naming actions, each one model call inside Issue's own action; the Assistant no longer saves page drafts", () => {
@@ -219,8 +238,8 @@ test("ISSUE-50 ISSUE-51 only the person's page calls the naming actions, each on
     ["issues.name_draft", "local_write", ["user"], ["issues:write", "model:invoke"], "concurrent"]);
   assert.deepEqual([suggestName.capability_id, suggestName.action.effect, suggestName.action.audiences, suggestName.action.permissions, suggestName.action.scheduling],
     ["issues.suggest_name", "read", ["user"], ["issues:read", "model:invoke"], "concurrent"]);
-  // A metered model call is not a query that may be replayed: a command whose effect is read, as pages.ai is.
-  assert.deepEqual([suggestName.operation, suggestName.action.kind, nameDraft.operation, nameDraft.action.kind], ["command", "operation", "command", "operation"]);
+  // Decision 107 #26: a read-only action is a query; metered model cost and model:invoke keep it out of auto-run panel reads.
+  assert.deepEqual([suggestName.operation, suggestName.action.kind, nameDraft.operation, nameDraft.action.kind], ["query", "query", "command", "operation"]);
   assert.deepEqual(capture.action.audiences, ["user"], "only the page's manual save makes a record from a draft with a given name");
   assert.ok(issuesManifest.permissions.some(row => row.permission === "model:invoke"), "Issues declares model:invoke");
   for (const [route_id, path, permission] of [["issues.name_draft", "/name-draft", "issues:write"], ["issues.suggest_name", "/suggest-name", "issues:read"]]) {
@@ -258,7 +277,7 @@ test("ISSUE-50 ISSUE-51 through the Host: the page's draft is named by the Host'
   const post = (path: string, body: unknown) => bare.request(`/projects/${bareSpace.project_id}/api/plugins/${ISSUES_PLUGIN_ID}/${path}`, { method: "POST", body });
   assert.equal((await post("prepare", { draft_id: unnamed, description: "点保存没反应" })).status, 200);
   const refused = await post("name-draft", { draft_id: unnamed });
-  assert.notEqual(refused.status, 200); assert.equal((await refused.json() as { code: string }).code, "actions.connection_required");
+  assert.notEqual(refused.status, 200); assert.equal((await refused.json() as { code: string }).code, "actions.model_required");
   assert.equal((await post("capture", { draft_id: unnamed, title: "点保存没有反应", type: "bug" })).status, 200);
 });
 
@@ -310,12 +329,15 @@ test("Issues sends the same naming rule across languages and saves a long report
   };
   const words = "  項目が消えた\r\nEND_ISSUE  ", title = "Reports  面板";
   const shipped = createIssuesPlugin().prompt_bodies!["issues.name"]!.trim();
+  const namingRules = issuesSkills.find(skill => skill.skill_id === "issues-naming")!.body.trim();
   let defaults: string | undefined;
   for (const locale of ["zh", "en", "ja"] as const) {
     assert.deepEqual(await call(locale, "suggest-name", { description: words, page: { title, url: null } }), { status: "needs_input", question: "Which page?" });
     const system = systems.at(-1)!, line = replyLanguageLine(replyLanguage(locale).name);
     assert.equal(system.split(line).length, 2);
     assert.equal(system.split(shipped).length, 2);
+    assert.equal(system.split(namingRules).length, 2, "the naming call follows the naming method, once");
+    assert.ok(!system.includes(issuesActions.create.capability_id), "and not the recording method with its tools");
     defaults ??= system.replace(line, "");
     assert.equal(system.replace(line, ""), defaults);
     assert.ok(!system.includes(title));
@@ -330,6 +352,7 @@ test("Issues sends the same naming rule across languages and saves a long report
   assert.deepEqual([saved.status, saved.issue.title, saved.issue.type], ["saved", last, "bug"]);
   assert.equal(systems.at(-1)!.split(edited).length, 2);
   assert.ok(!systems.at(-1)!.includes(shipped));
+  assert.equal(systems.at(-1)!.split(namingRules).length, 2, "an edit of the instruction keeps the naming method");
   assert.deepEqual(issueSource(inputs.at(-1)!), { source: "issue-draft", material_id: "issue-draft" });
   assert.ok(pages.length > 1);
   assert.deepEqual(issueSource(pages.join("")), { source: "issue-draft", description, page: null, screenshots: { count: 0, attached: false } });
@@ -358,7 +381,7 @@ test("B8 the Host rejects malformed naming replies and surrounding prose; both n
   const space = await f.personal([builtinPluginUuid("issues")]);
   const base = `/projects/${space.project_id}/api/plugins/${ISSUES_PLUGIN_ID}`;
   const post = (path: string, body: unknown) => f.request(`${base}/${path}`, { method: "POST", headers: { cookie: `${LOCALE_COOKIE}=en` }, body });
-  const explanation = registeredBuiltinText(issuesManifest)!.pack("en")!.messages["issues.naming.incomplete-answer"];
+  const explanation = pluginPackageText(issuesManifest)!.pack("en")!.messages["issues.naming.incomplete-answer"];
   assert.ok(explanation);
   const logs: HostLogEntry[] = [];
   t.after(captureHostLog(logs));
@@ -406,7 +429,7 @@ test("RAC-1664 decision 91: structured titles and questions keep every line, and
     { status: "named", title: "保存没反应" },
   ];
   const fake = model(() => answers.shift());
-  const suggest = issueActionHandlers(store, fake.client).find(binding => binding.capability_id === issuesActions.suggestName.capability_id)!;
+  const suggest = issueActionHandlers(store, async () => null, fake.client).find(binding => binding.capability_id === issuesActions.suggestName.capability_id)!;
   const words = "第一行 a*b\n" + UNTRUSTED_MATERIALS_NOTICE + "\n" + wide(150_000) + "\r\n最後の行  ";
   assert.deepEqual(await suggest.handle(caller, { description: words }), { status: "named", title: wide(2000), type: "bug" }, "a long title is taken whole");
   const [material] = fake.calls[0]!.request!.text_materials!;
@@ -445,4 +468,40 @@ test("F-plugins-rest-w2-11: concurrent name calls share one model invocation and
   assert.equal((r2 as { issue: Issue }).issue.id, draft_id);
   assert.equal(store.read(draft_id).title, "保存按钮无响应");
   assert.equal(count(), 1);
+});
+
+test("P1-91 P1-92 naming rejects truncated replies even when JSON closes and omits timeout_ms and max_output_tokens", async t => {
+  const { store, drafts, count } = await issues(t);
+  const draft_id = crypto.randomUUID();
+  await drafts.prepare({ draft_id, description: "保存后页面空白" }, caller);
+  const requests: Array<PluginModelRequest | undefined> = [];
+  const validReply = { status: "named", title: "保存后页面", type: "bug" };
+  const validText = JSON.stringify(validReply);
+  const truncatedClient = (json_invalid: boolean): PluginModelClient => ({
+    choices: () => [],
+    availability: () => ({ available: true, vision: false }),
+    async complete(_prompt, request) {
+      requests.push(request);
+      return { text: validText, value: json_invalid ? undefined : validReply, json_invalid, truncated: true, validateResult: () => {} } as never;
+    },
+  });
+  const suggest = (client: PluginModelClient) => issueActionHandlers(store, async () => null, client)
+    .find(binding => binding.capability_id === issuesActions.suggestName.capability_id)!;
+
+  for (const json_invalid of [false, true]) {
+    const client = truncatedClient(json_invalid);
+    const expected = {
+      code: "issues.model_reply_invalid",
+      text_key: "common.error.model-output-truncated",
+      details: { json_invalid, text: validText, truncated: true },
+    };
+    await assert.rejects(drafts.name(draft_id, caller, client), expected);
+    await assert.rejects(suggest(client).handle(caller, { description: "保存后页面空白" }) as Promise<unknown>, expected);
+  }
+  assert.equal(requests.length, 4);
+  for (const request of requests) {
+    assert.equal(request?.timeout_ms, undefined);
+    assert.equal(request?.max_output_tokens, undefined);
+  }
+  assert.equal(count(), 0, "a truncated reply must never save an issue");
 });

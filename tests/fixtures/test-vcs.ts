@@ -121,7 +121,7 @@ export function testVcs(options: TestVcsOptions): TestVcs {
   const installId = options.install_key ?? "test-install";
   const folder = (workspaceId: string) => {
     const found = options.folders[workspaceId];
-    if (!found) throw new ActionError("vcs.directory_denied", "不是本项目已关联且核实过的目录");
+    if (!found) throw new ActionError("vcs.directory_denied", "不是本项目已关联且核实过的目录", { text_key: "" });
     return realpathSync(found);
   };
   const derivedPath = (workspaceId: string, name: string) => path.join(vcsDerivedNamespace(folder(workspaceId), installId), name);
@@ -130,7 +130,7 @@ export function testVcs(options: TestVcsOptions): TestVcs {
     directories: { async workspace(_projectId, workspaceId) { return { path: folder(workspaceId), writable: true }; } },
     sourceRuns: { async resolveSourceRun(_caller, run) {
       const place = options.source_runs?.[sourceRunKey(run)];
-      if (!place) throw new ActionError("actions.missing", "这一轮不在来源会话里");
+      if (!place) throw new ActionError("actions.missing", "这一轮不在来源会话里", { text_key: "" });
       return { directory: place.derived ? derivedPath(place.workspace_id, place.derived) : folder(place.workspace_id) };
     } },
   });
@@ -150,6 +150,7 @@ export function testVcs(options: TestVcsOptions): TestVcs {
     run: input => { runs.push(input); return read.run(input); },
     scratch: () => read.scratch(),
     readFile: input => read.readFile(input),
+    isCredentialFile: input => read.isCredentialFile(input),
     indexState: input => read.indexState(input),
     writer(review = {}, writerOptions = {}) {
       const writing = createVcsWriteClient({ install, signal: writerOptions.signal ?? new AbortController().signal, beforeEffect: async () => {}, calling,

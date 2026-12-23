@@ -1,37 +1,43 @@
 # Horizontal Services
 
-`horizontal/` 目录包含横向运行服务、平台产品服务与跨分区设施，以及平台自带创作台，共 **18 个包**（定义见[系统架构 §3](../system/ARCHITECTURE.md)，逐包清单与成熟度见 [SSOT-MATRIX §6](../SSOT-MATRIX.md)）：4 个横向运行服务、13 个平台产品服务与跨分区设施，以及 1 个平台创作台（`horizontal/home` 已删除，`horizontal/connector-host` 已并入 `apps/local-host/src/connectors/`，`horizontal/evidence` 已并入 `packages/storage` `home/home.db`，`horizontal/person-settings` 与 `horizontal/automation-recommender` 已并入 `apps/local-host/src/{person-settings,automation-recommender}/`）。
+The `horizontal/` directory holds the horizontal runtime services, the platform product services and cross-partition facilities, and the platform's own Studio, in **24 packages** in all (defined in [System Architecture §3](../system/ARCHITECTURE.md); the per-package list and maturity are in [SSOT-MATRIX §6](../SSOT-MATRIX.md)): 10 horizontal runtime services, 13 platform product services and cross-partition facilities, and 1 platform Studio. (`horizontal/home` is removed. The former `horizontal/connector-host` (stores only) was merged into the Host in `SLIM-09`; the Host's service connections became `horizontal/connectors` in `62-4B-2f`. `horizontal/evidence` is merged into `packages/storage` `home/home.db`. `horizontal/person-settings` and `horizontal/automation-recommender` are merged into `apps/local-host/src/{person-settings,automation-recommender}/`. `horizontal/kit` is merged into `apps/local-host/src/kit-catalog.ts`.)
 
-**横向运行服务**是多种业务都会复用的可靠运行能力。它保存 cursor、lease、retry、process handle 等可恢复技术状态，但不拥有正式业务事实，也不替 Module 做业务决定。
+**Horizontal runtime services** are reliable runtime capabilities that many kinds of work reuse. They keep recoverable technical state such as cursors, leases, retries and process handles. They do not own formal business facts and do not make business decisions for a Module.
 
-- [Account](account.md)：中央账号协议、可信配置与 Host 安全视图；业务事实由 Auth 持有。
-- [Scheduler](scheduler.md)：到点唤醒一个已注册 Capability。
-- [Runtime Host](runtime-host.md)：启动、恢复、停止和观察 Runtime。
-- [Agent Host](agent-host.md)：注册 Agent Runtime、申报能力矩阵、授权一次 Run，并持有副作用审批队列。
+- [Account](account.md): the central account protocol, trusted configuration and the Host's security view; Auth holds the business facts.
+- [Scheduler](scheduler.md): wakes one registered Capability at a set time.
+- [Runtime Host](runtime-host.md): starts, recovers, stops and observes Runtimes.
+- [Agent Host](agent-host.md): registers Agent Runtimes, declares the capability matrix, authorizes one Run, and holds the side-effect approval queue.
+- [Code intelligence](../../horizontal/code-intelligence/README.md): language servers for one folder, started on demand: symbol lookups, the check of a proposed write, what is installed, and the isolated download the person allowed.
+- [Browser](../../horizontal/browser/README.md): the Home's Chrome over the DevTools protocol, pages, search engines, and the page surface driver for the side panel and Assistant.
+- [Computer use](../../horizontal/computer/README.md): the desk that hands the person's or the Assistant's desktop actions to the native helper, its rounds and records, and the checks around an action.
+- [Voice input](../../horizontal/voice/README.md): one dictation from its first sound to its words, on this computer or through the transcription service the person chose, with the recording in memory only.
+- [Materials](../../horizontal/materials/README.md): files, pages and pasted links as text, conversation attachments, the original files a plugin may read again, recent uses and origins.
+- [Installer](../../horizontal/installer/README.md): the program of a Home, the connections of the coding tools installed here, the background service of the web entry, uninstalling, and the distributed packages.
+- [Service connections](connector-host.md) (`horizontal/connectors`): accounts of outside services, sign-in and refresh, requests with an account, MCP servers and their tools.
 
-> Listener Host、Connector Store、Person Settings 与 Automation Recommender 不是独立包：持续接收 Raw Event、投递 Signal Draft 的代码在 Feed 插件里（`plugins/native/feed/src/store/listener.ts`），见 [Listener Host](listener-host.md)；连接存储与协议记录已于 `SLIM-09` 收拢至 `apps/local-host/src/connectors/`，见 [Connector Host](connector-host.md)；证据持有账本已于 `SLIM-05` 并入 `packages/storage`（`home/home.db` `evidence_holds`）；随本人设置与项目自动化建议已于 `BLIND-28` 并入 `apps/local-host/src/{person-settings,automation-recommender}/`，见 [项目自动化建议](automation-recommender.md)。
+> Listener Host, Person Settings, Automation Recommender and AI Kit Gatherer are not separate packages. The code that keeps receiving Raw Events and delivers Signal Drafts lives in the Feed plugin (`plugins/native/feed/src/store/listener.ts`); see [Listener Host](listener-host.md). The evidence hold ledger was merged into `packages/storage` (`home/home.db` `evidence_holds`) in `SLIM-05`. The person's own settings and project automation suggestions were merged into `apps/local-host/src/{person-settings,automation-recommender}/` in `BLIND-28`; see [Project automation suggestions](automation-recommender.md). The AI kit catalog gatherer (`horizontal/kit`) was merged into `apps/local-host/src/kit-catalog.ts` in Phase 2C B-01.
 
-**平台产品服务与跨分区设施**承载跨插件的产品行为与跨分区基础设施，可以持有跨插件的策略和本服务自己的机制记录，但不拥有任何插件或 Module 的业务事实：对象事实总向所有者读取，策略不改写所有者的数据。它们的能力以系统动作登记在同一个动作目录里。代码目录暂留在 `horizontal/` 下。
+**Platform product services and cross-partition facilities** carry product behavior that spans plugins and infrastructure that spans partitions. They may hold cross-plugin policy and their own mechanism records, but they own no business fact of any plugin or Module: object facts are always read from the owner, and policy never rewrites the owner's data. Their capabilities are registered as system actions in the same action catalog. The code directories stay under `horizontal/` for now.
 
-- [Search](search.md)：发现插件的搜索来源，维护可重建的索引，按调用者权限回答搜索。
-- [Knowledge](knowledge.md)：项目里所有 Agent 共用的资料查找与读取，经搜索找、向对象主人读，用调用者的授权。
-- [Memory](memory.md)：个人与项目记忆的开关、写入门、召回、候选、最近变动与撤销。
-- [Placement](placement.md)：对象放在哪里、谁能看到、和哪些工作有关，以及移动、复制、转成。
-- [Observation](observation.md)：把工作过程逐条记成工作记录，带证据快照、覆盖登记与样本留存；分清真实、模拟、导入与新变化。
-- [Evaluation](evaluation.md)：经公开动作消费采集层工作记录与证据快照，运行冻结样本判定、六阶段对比、隔离回放与人工复查。
-- [Mainline](../../horizontal/mainline/README.md)：拥有项目事项容器与排列（表 `mainline_*` 在 Home 共用库 `home/home.db`），按各来源声明现读事项线与后台任务总表，不复制业务对象正文。
-- [Appearance](../../horizontal/appearance/README.md)：Home 的外观选择、应用与撤销，以及没有页面的工作所用的最近语言。
-- [Surfaces](../../horizontal/surfaces/README.md)：按调用方、位置和对象排出确定呈现组合，并保存本人的位置纠正；合同见 [surface-composition](../../specs/surface-composition/spec.md) §2、§3、§14。
-- [Kit](../../horizontal/kit/README.md)：现算某个范围里的能力包，给条目盖来源与所属的包、读出包状态；不存注册表。
-- [Prompts](../../horizontal/prompts/README.md)：写给模型的每一段文字的登记、本人改写、取用与用量；指令与数据分开，没登记的不发。
-- [Blueprints](../../horizontal/blueprints/README.md)：场景包草稿、采用预览、逐项进度与撤销回执（表位于 `<Home>/home/home.db` 的 `BLUEPRINTS_HOME_TABLES`，原独立 `blueprints.db` 已合并收口）；设置值归声明它的主人。
-- [Sessions](sessions.md)：在本人打开的读取范围内发现外部 AI 开发工具的会话，按来源实时只读正文、做项目归属与模型归属建议，供个人检索与个人助理单轮显式引用；不存对话正文，不发消息，不管理运行进程。
-- [统一权限与项目审批](../../horizontal/permissions/README.md)：承载平台唯一轻量权限服务 `UnifiedPermissionService`（`<Home>/home/home.db` 的 `permission_grants`，默认长期有效、行为即授权、同域跨能力 `scope_default`、即时撤权 `C-09`）及受保护入口的本人决定与项目审批规则。
+- [Search](search.md): discovers plugins' search sources, maintains a rebuildable index, and answers searches under the caller's permissions.
+- [Knowledge](knowledge.md): the lookup and reading of project material shared by all Agents in a project. It finds through search, reads from the object's owner, and uses the caller's authorization.
+- [Memory](memory.md): the switches, write gate, recall, candidates, recent changes and undo for personal and project memory.
+- [Placement](placement.md): where an object is placed, who can see it, which work it relates to, and move, copy and convert.
+- [Observation](observation.md): records the work process entry by entry as work records, with evidence snapshots, coverage registration and sample retention; it tells real, simulated, imported and newly changed records apart.
+- [Evaluation](evaluation.md): consumes the collection layer's work records and evidence snapshots through public actions, and runs frozen-sample verdicts, six-stage comparison, isolated replay and human review.
+- [Mainline](../../horizontal/mainline/README.md): owns the project work-item container and its arrangement (tables `mainline_*` in the Home's shared database `home/home.db`). It reads the work line and the background task list live from each source's declaration, and does not copy the bodies of business objects.
+- [Appearance](../../horizontal/appearance/README.md): the Home's appearance choice, its application and undo, and the most recent language used for work that has no page.
+- [Surfaces](../../horizontal/surfaces/README.md): arranges a determined presentation set by caller, location and object, and saves the person's location corrections. For the contract see [surface-composition](../../specs/surface-composition/spec.md) §2, §3 and §14.
+- [Prompts](../../horizontal/prompts/README.md): the registration of every piece of text written for a model, the person's overrides, their use, and usage figures. Instructions and data are kept apart, and a prompt that is not registered is not sent.
+- [Blueprints](../../horizontal/blueprints/README.md): blueprint drafts, adoption previews, item-by-item progress and undo receipts (tables live in `BLUEPRINTS_HOME_TABLES` in `<Home>/home/home.db`; the former separate `blueprints.db` is merged). A setting value belongs to the owner that declares it.
+- [Sessions](sessions.md): discovers sessions of external AI development tools within the read scope the person has opened. It reads the body live and read-only per source, suggests project attribution and model attribution, and serves the person's own search and the personal assistant's single-turn explicit references. It stores no conversation body, sends no message and manages no running process.
+- [Unified permissions and project approval](../../horizontal/permissions/README.md): hosts the platform's one lightweight permission service, `UnifiedPermissionService` (`permission_grants` in `<Home>/home/home.db`; long-lived by default, an action counts as a grant, `scope_default` across capabilities in the same domain, immediate revocation `C-09`), plus the person's decisions at protected entry points and the project approval rules.
 
-**平台自带入口（位于 `horizontal/`）**：
+**Platform entry (located in `horizontal/`):**
 
-- [Plugin Studio](../../horizontal/plugin-studio/README.md)：插件创作台（平台能力：Coding Agent + 软性 Advanced Settings + 物理隔离 Isolated Test Sandbox），拥有个人草稿与构建产物（`projects/personal/plugin-files/plugin-studio/`），产出的标准插件包走统一插件 UUID 安装、长期权限与 `ExtensionHost` 沙箱运行机制（无运行期签名与插件版本号）。
+- [Plugin Studio](../../horizontal/plugin-studio/README.md): the plugin Studio (a platform capability: Coding Agent + soft Advanced Settings + a physically isolated Isolated Test Sandbox). It owns personal drafts and build output (`projects/personal/plugin-files/plugin-studio/`). The standard plugin packages it produces use the unified plugin UUID install, long-lived permissions and the `ExtensionHost` sandbox runtime (no runtime signature and no plugin version number).
 
-情境排序（`packages/kernel/src/contextual.ts`）同属平台产品服务，位置不变，合同与边界见 [action-architecture §3 的复核小节](../../specs/action-architecture/spec.md)。它是纯函数，只给工作台的选区条用，不登记成系统动作：只有工作台的 HTTP 传输（`/api/contextual/*`），准备输入与上报信号都经调用者自己的动作，判断只排序、不执行；删除条件是助理、工作流、MCP 或插件要用情境推荐时，把它做成只读的系统动作。与内核核心的边界见 [内核 README](../../packages/kernel/README.md)。
+Contextual ranking (`apps/local-host/src/contextual/ranking.ts`) is also a platform product service; it lives in the Host beside its transport. For its contract and boundary see [the review subsection of action-architecture §3](../../specs/action-architecture/spec.md). It is a pure function used only by the workbench's selection bar and is not registered as a system action. Only the workbench's HTTP transport (`/api/contextual/*`) exists; preparing input and reporting signals both go through the caller's own actions, and the judgment only ranks and never executes. The condition for removing it: when the assistant, a workflow, MCP or a plugin needs contextual recommendations, build it as a read-only system action.
 
-完整逐包 Contract 见架构 Spec 第 21 节。Module 可直接通过 service capability contract 调用这些能力，不必把所有正常调用绕成事件。各服务在端到端调用里的位置见[调用链](../system/CALL-CHAINS.md)。
+For the full per-package Contract see section 21 of the architecture Spec. A Module may call these capabilities directly through the service capability contract; it does not have to route every normal call through events. For where each service sits in an end-to-end call, see [Call chains](../system/CALL-CHAINS.md).

@@ -5,11 +5,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog, desktopWorkbenchRendererPorts,
   NATIVE_DESKTOP_BOOTSTRAP_SCRIPT } from "@molis-ai/molis-work-app-desktop";
-import { createLocalWebCoreFactory } from "@molis-ai/molis-work-app-local-host";
+import { createLocalWebCoreFactory, singleHomeWebServer } from "@molis-ai/molis-work-app-local-host";
 import { LocalHostHttpClient, createProject } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { acquireStorageOwner } from "@molis-ai/molis-work-storage";
-import { captureHostLog, type HostLogEntry, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
-import { createWebCatalogAccess } from "../apps/local-host/dist/web-catalog-access.js";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-host-base";
+import { createWebCatalogAccess } from "../apps/local-host/dist/web-routing.js";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -118,7 +119,7 @@ test("RAC-2918: a Web factory without openCatalog reuses its actual Host owner f
     cliAvailability: async () => ({}), nativeDesktopBootstrapScript: NATIVE_DESKTOP_BOOTSTRAP_SCRIPT,
     ptyClientFilePath: () => "unused.js",
   });
-  const server = create({ homeDirectory: home, controlToken: token });
+  const server = singleHomeWebServer({ homeDirectory: home, controlToken: token }, create);
   t.after(async () => {
     server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve()));
     await rm(home, { recursive: true, force: true });

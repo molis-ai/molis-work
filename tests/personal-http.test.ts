@@ -115,6 +115,12 @@ test('S-141 native login and restart remain isolated from ordinary browser sessi
     assert.equal(stale.headers.get('set-cookie'),null,'refusal issues no browser session');
     const fresh=await attachTicket(bob.browserSessionTicket,'fresh-bob-ticket');assert.equal(fresh.status,200);
     assert.equal((await attachTicket(bob.browserSessionTicket,'replayed-bob-ticket')).status,401,'tickets remain single use');
+    // RB-P1-06: a stale page preparation is the cohort's own 403 refusal, never flattened into "account service unavailable".
+    for(const stalePath of ['/api/personal/prepare?action=ack&page=native-main&id=not-the-current-preparation','/api/personal/logout?page=native-main&preparation=not-the-current-preparation']){
+      const refused=await native(stalePath,true);assert.equal(refused.status,403,stalePath);
+      const refusal=await refused.json();assert.equal(refusal.code,'actions.forbidden',stalePath);
+      assert.equal(refusal.text_key,'workbench.account.account-state-changed-go-back-reload-before-continuing',stalePath);
+    }
     const logoutPrepared=await prepareNative('logout');assert.equal((await native('/api/personal/logout?'+logoutPrepared.slice(1),true)).status,200);
     assert.equal((await(await native('/api/personal/status')).json()).identity,null);
     assert.equal(existsSync(join(home,'personal')),false,'login never claims existing local assets');
@@ -345,7 +351,7 @@ test('ASR-02/03 web login binds the installation account and stale browser cooki
   const post=(path:string)=>browser(path,{method:'POST',headers:{Origin:origin,'content-type':'application/json','x-molis-work-control-token':controlToken,'x-molis-work-idempotency-key':'account-flow-'+(++sequence)},body:'{}'});
   const status=async(query='')=>(await browser('/api/personal/status'+query)).json();
   try{
-    // WAS-11: an external top-level entry issues no credentials or login; only its same-origin follow-up may do so.
+    // unified-account v2 regression 11: an external top-level entry issues no credentials or login; only its same-origin follow-up may do so.
     const external=await fetch(origin+'/',{headers:{'sec-fetch-site':'cross-site','sec-fetch-dest':'document'}});
     assert.equal(external.status,200);assert.equal(external.headers.get('set-cookie'),null);
     const entry=await external.text();assert.match(entry,/location\.replace\(location\.href\)/);assert.doesNotMatch(entry,/molis-work-page-session|molisWorkRequest/);
@@ -423,7 +429,7 @@ test('AC-T5-03 and AC-T5-04: account page reports missing or invalid config and 
     const missing=await login();
     assert.equal(missing.status,503);
     assert.equal(missing.headers.get('set-cookie'),null);
-    assert.deepEqual(await missing.json(),{error:missingStatus.configHint});
+    assert.deepEqual(await missing.json(),{error:missingStatus.configHint,code:'actions.service_unavailable',text_key:'common.error.account-config-missing-env'});
     for(const malformed of ['{bad-json-test-private-value','[]','{}','null','{"foo":"bar"}']){
       process.env.MOLIS_WORK_ACCOUNT_CONFIG=malformed;
       const invalid=await fetch(`${origin}/api/personal/status`);
@@ -437,7 +443,7 @@ test('AC-T5-03 and AC-T5-04: account page reports missing or invalid config and 
       const invalidLogin=await login();
       assert.equal(invalidLogin.status,503);
       assert.equal(invalidLogin.headers.get('set-cookie'),null);
-      assert.deepEqual(await invalidLogin.json(),{error:invalidStatus.configHint});
+      assert.deepEqual(await invalidLogin.json(),{error:invalidStatus.configHint,code:'actions.service_unavailable',text_key:'common.error.account-config-invalid-env'});
     }
     delete process.env.MOLIS_WORK_ACCOUNT_CONFIG;
     const rejected=await fetch(`${origin}/api/personal/login`,{method:'POST',headers:{Origin:'https://attacker.example','content-type':'application/json'},body:'{}'});
@@ -496,7 +502,7 @@ test('LOCAL-01 first launch opens only this device’s workbench without a cloud
       assert.equal(login.status,503);
       assert.equal(login.headers.get('set-cookie'),null);
       const error=say.text({owner:'workbench',key:'common.error.account-callback-origin',args:textArgs({port})});
-      assert.deepEqual(await login.json(),{error});
+      assert.deepEqual(await login.json(),{error,code:'actions.service_unavailable',text_key:'common.error.account-callback-origin',text_args:{port}});
     }
     const choice=await fetch(origin+'/api/personal/local?desktop=1',{method:'POST',headers:{Origin:origin,'content-type':'application/json','x-molis-work-control-token':controlToken,'x-molis-work-idempotency-key':'test-local-choice-001'},body:'{}'});
     assert.equal(choice.status,404);assert.equal(choice.headers.get('set-cookie'),null);

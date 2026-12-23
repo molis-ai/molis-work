@@ -9,15 +9,17 @@ import { isCodePackage, isContentPackage, readKeptPackage, type KeptPackage } fr
 import type { InstalledRelease } from './installed-release.js';
 import { pluginInstallRecords } from './plugin-install-records.js';
 import { withReadOnlyHomePluginStore } from './home-plugin-store.js';
+import { isListedPackageDigest, preinstalledEntryOf, preinstalledFile, preinstalledPackageOf, preinstalledRelease } from './preinstalled-packages.js';
 
 export const BUNDLE_FILE = 'bundle.json';
-type StoredPackageIdentity = Pick<PluginInstanceRecord, 'plugin_id' | 'package_digest' | 'manifest_digest'>;
+type StoredPackageIdentity = Pick<PluginInstanceRecord, 'plugin_id' | 'package_digest' | 'manifest_digest' | 'package_source'>;
 const missingOr = (error: unknown, message: string) => (error as NodeJS.ErrnoException)?.code === 'ENOENT'
-  ? pluginErrors.package_missing(message) : pluginErrors.package_invalid(message);
+  ? pluginErrors.package_missing(message, { key: 'workbench.plugin-package.error.missing' }) : pluginErrors.package_invalid(message, { key: 'common.error.invalid' });
 
 function keptCode(pkg: KeptPackage): Array<readonly [string, Uint8Array]> {
   if (!isCodePackage(pkg)) return [];
-  return [[PLUGIN_PACKAGE_FILES.entry, pkg.code], ...(pkg.client ? [[PLUGIN_PACKAGE_FILES.client, pkg.client] as const] : [])];
+  return [[PLUGIN_PACKAGE_FILES.entry, pkg.code], ...(pkg.client ? [[PLUGIN_PACKAGE_FILES.client, pkg.client] as const] : []),
+    ...(pkg.style ? [[PLUGIN_PACKAGE_FILES.style, pkg.style] as const] : [])];
 }
 export function packagedRelease(pkg: KeptPackage, directory: string, publishedAt: string, digest: string): InstalledRelease {
   const { manifest } = pkg;
@@ -29,7 +31,8 @@ export function packagedRelease(pkg: KeptPackage, directory: string, publishedAt
       ...('promptBodies' in pkg ? { promptBodies: pkg.promptBodies } : {}),
       ...(isContentPackage(pkg) && pkg.blueprint ? { blueprint: pkg.blueprint } : {}),
       ...(isCodePackage(pkg) && pkg.iconDataUris ? { iconDataUris: pkg.iconDataUris } : {}),
-      ...(isCodePackage(pkg) ? { code: { entrySha256: sha256(pkg.code), ...(pkg.client ? { clientSha256: sha256(pkg.client) } : {}) } } : {}) },
+      ...(isCodePackage(pkg) ? { code: { entrySha256: sha256(pkg.code), ...(pkg.client ? { clientSha256: sha256(pkg.client) } : {}),
+        ...(pkg.style ? { styleSha256: sha256(pkg.style) } : {}) } } : {}) },
   };
 }
 
@@ -46,7 +49,7 @@ const fileIdentity = (stats: BigIntStats) => [stats.dev, stats.ino, stats.size, 
 function identityOf(file: string, message: string): { identity: string; stats: BigIntStats } {
   let stats: BigIntStats;
   try { stats = lstatSync(file, { bigint: true }); } catch (error) { throw missingOr(error, message); }
-  if (!stats.isFile()) throw pluginErrors.package_invalid(message);
+  if (!stats.isFile()) throw pluginErrors.package_invalid(message, { key: 'common.error.invalid' });
   return { identity: fileIdentity(stats), stats };
 }
 /** Shared by every reader of the same file, so nobody may change it. Code bytes are compared, never handed out to be changed. */
@@ -58,40 +61,147 @@ function frozen<T>(value: T): T {
   return value;
 }
 
+const listedRefusal = () => pluginErrors.package_invalid('A preinstalled package is part of the application', { key: 'workbench.plugin-package.error.preinstalled' });
+
+/**
+ * The package an installation runs, found the one way (129-6): a row running a package the release lists is read from the application's
+ * folder (`preinstalledRelease`); any other from the Home's store. A row whose package is in neither fails its plugin alone: a row the
+ * release's list installed (`package_source: "release"`) whose package this release no longer lists is withdrawn
+ * (`plugin.package_withdrawn`), and its data stays until the person uninstalls it; a Home package that is gone is missing
+ * (`plugin.package_missing`). Without a Home (a standalone library) only the application's folder is read.
+ */
+export function installedPackage(record: Pick<PluginInstanceRecord, 'plugin_id' | 'package_digest' | 'manifest_digest' | 'package_source'>, options: { readonly home?: string } = {}): InstalledRelease {
+  const entry = preinstalledEntryOf(record);
+  if (entry) return preinstalledRelease(entry);
+  // S-75: bytes the release lists are that listed package only for its own UUID and Manifest; a row naming them otherwise runs nothing.
+  if (record.package_digest && isListedPackageDigest(record.package_digest)) {
+    throw pluginErrors.package_invalid('Listed package bytes under another UUID or Manifest', { key: 'common.error.invalid' });
+  }
+  if (record.package_digest && record.package_source === 'release') {
+    throw pluginErrors.package_withdrawn('The release no longer ships this package', { key: 'workbench.plugin-package.error.withdrawn' });
+  }
+  if (!record.package_digest || options.home === undefined) throw pluginErrors.package_missing('Installed plugin package not found', { key: 'workbench.plugin-package.error.missing' });
+  return new PluginPackageStore(options.home).load(record.plugin_id, record.package_digest);
+}
+
+/**
+ * The Manifest and words of the package an installation runs, found the one way (`installedPackage`) and read without starting it: none
+ * when the package cannot be read or no longer declares the row's Manifest. Without a Home only the application's folder is read.
+ */
+export function installedDeclaration(record: StoredPackageIdentity, options: { readonly home?: string } = {}): Pick<KeptPackage, 'manifest' | 'localePacks'> | undefined {
+  if (!record.package_digest) return undefined;
+  // A listed package is read from the application's folder before any Home is opened: a page reads many of them.
+  const entry = preinstalledEntryOf(record);
+  if (entry) return listedDeclaration(entry);
+  return options.home === undefined ? undefined : new PluginPackageStore(options.home).installedDeclaration(record);
+}
+
+/** A listed package's declaration, for a row `preinstalledEntryOf` matched to it (UUID, package digest and Manifest digest). */
+function listedDeclaration(entry: NonNullable<ReturnType<typeof preinstalledEntryOf>>): Pick<KeptPackage, 'manifest' | 'localePacks'> {
+  return { manifest: entry.manifest, localePacks: preinstalledRelease(entry).packaged.localePacks ?? null };
+}
+
+interface InstallationLockState {
+  activeReaders: number;
+  activeWriter: boolean;
+  queue: Array<{ readonly mode: 'shared' | 'exclusive'; readonly grant: () => void }>;
+}
+/**
+ * Per-(home, plugin_id) FIFO read-write lock: Home-wide mutations (`confirm`, `restore`, `uninstall`, `repair`) take
+ * an exclusive lock, while partition-local switches (`enable`, `disable`) take a shared Home lock plus an exclusive
+ * per-partition lock so independent partitions never deadlock each other (S-84) and never interleave with Home mutations.
+ */
+const installationLocks = new Map<string, InstallationLockState>();
+const partitionControlPending = new Map<string, Promise<void>>();
+
+async function withInstallationLock<T>(key: string, mode: 'shared' | 'exclusive', apply: () => Promise<T>): Promise<T> {
+  let state = installationLocks.get(key);
+  if (!state) {
+    state = { activeReaders: 0, activeWriter: false, queue: [] };
+    installationLocks.set(key, state);
+  }
+  const canEnter = mode === 'shared'
+    ? !state.activeWriter && state.queue.length === 0
+    : !state.activeWriter && state.activeReaders === 0 && state.queue.length === 0;
+  if (canEnter) {
+    if (mode === 'shared') state.activeReaders++;
+    else state.activeWriter = true;
+  } else {
+    await new Promise<void>(resolve => { state.queue.push({ mode, grant: resolve }); });
+  }
+  try {
+    return await apply();
+  } finally {
+    if (mode === 'shared') state.activeReaders--;
+    else state.activeWriter = false;
+    while (state.queue.length > 0) {
+      const next = state.queue[0]!;
+      if (next.mode === 'exclusive') {
+        if (state.activeWriter || state.activeReaders > 0) break;
+        state.queue.shift();
+        state.activeWriter = true;
+        next.grant();
+        break;
+      }
+      if (state.activeWriter) break;
+      state.queue.shift();
+      state.activeReaders++;
+      next.grant();
+    }
+    if (!state.activeWriter && state.activeReaders === 0 && state.queue.length === 0) {
+      installationLocks.delete(key);
+    }
+  }
+}
+
+async function withPartitionControlLock<T>(key: string, apply: () => Promise<T>): Promise<T> {
+  const previous = partitionControlPending.get(key);
+  let done!: () => void;
+  const next = new Promise<void>(resolve => { done = resolve; });
+  partitionControlPending.set(key, next);
+  try { await previous; return await apply(); }
+  finally { done(); if (partitionControlPending.get(key) === next) partitionControlPending.delete(key); }
+}
+
 /** One UUID owns a directory. Its installation row selects the approved bytes.
  * The previous bytes stay readable until the replacement has finished or rolled back. */
-const pending = new Map<string, Promise<void>>();
 export class PluginPackageStore {
-  async withInstallation<T>(id: string, apply: () => Promise<T>): Promise<T> {
+  async withInstallation<T>(id: string, apply: () => Promise<T>, options?: { readonly partitionId?: string }): Promise<T> {
     const key = JSON.stringify([this.home, id]);
-    const previous = pending.get(key);
-    let done!: () => void;
-    const next = new Promise<void>(resolve => { done = resolve; });
-    pending.set(key, next);
-    try { await previous; return await apply(); }
-    finally { done(); if (pending.get(key) === next) pending.delete(key); }
+    if (options?.partitionId !== undefined) {
+      const partitionKey = JSON.stringify([this.home, id, options.partitionId]);
+      return withInstallationLock(key, 'shared', () => withPartitionControlLock(partitionKey, apply));
+    }
+    return withInstallationLock(key, 'exclusive', apply);
   }
 
   private readonly home: string;
   constructor(home: string) { this.home = resolveHomeDirectory(home); }
+
+  records(): readonly PluginInstanceRecord[] {
+    return withReadOnlyHomePluginStore(this.home, db => pluginInstallRecords(db).list()) ?? [];
+  }
 
   record(id: string): PluginInstanceRecord | null {
     return withReadOnlyHomePluginStore(this.home, db => pluginInstallRecords(db).get(id)) ?? null;
   }
 
   private directory(id: string, digest: string): string {
-    if (!isPluginUuid(id) || !/^[0-9a-f]{64}$/u.test(digest)) throw pluginErrors.package_invalid('无效的插件 UUID 或内容摘要');
+    if (!isPluginUuid(id) || !/^[0-9a-f]{64}$/u.test(digest)) throw pluginErrors.package_invalid('Invalid plugin UUID or package digest', { key: 'common.error.invalid' });
     const root = join(this.home, 'plugin-packages'), owner = join(root, id), directory = join(owner, digest);
     for (const path of [root, owner, directory]) {
       const stat = lstatSync(path, { throwIfNoEntry: false });
-      if (stat && !stat.isDirectory()) throw pluginErrors.package_invalid('插件包的留存位置无效');
+      if (stat && !stat.isDirectory()) throw pluginErrors.package_invalid('Package storage path is not a directory', { key: 'common.error.invalid' });
     }
     return directory;
   }
 
+  /** Never a listed package: the application's folder is not written, and nothing of it is copied into a Home. */
   save(bundle: PluginPackageBundle, pkg: KeptPackage): InstalledRelease {
+    const digest = pluginPackageDigest(bundle.payload), id = pkg.manifest.plugin_uuid;
+    if (preinstalledPackageOf(id, digest)) throw listedRefusal();
     mkdirSync(this.home, { recursive: true, mode: 0o700 });
-    const digest = pluginPackageDigest(bundle.payload), id = pkg.manifest.plugin_uuid, directory = this.directory(id, digest);
+    const directory = this.directory(id, digest);
     const fresh = !lstatSync(directory, { throwIfNoEntry: false });
     try {
       mkdirSync(directory, { recursive: true, mode: 0o700 });
@@ -105,6 +215,7 @@ export class PluginPackageStore {
   }
 
   discard(id: string, digest: string): void {
+    if (preinstalledPackageOf(id, digest)) throw listedRefusal();
     const directory = this.directory(id, digest);
     checkedPackages.delete(join(directory, BUNDLE_FILE));
     rmSync(directory, { recursive: true, force: true });
@@ -112,37 +223,37 @@ export class PluginPackageStore {
 
   private envelope(value: unknown, id: string, digest: string) {
     const bundle = parsePluginPackage(value);
-    if (bundle.payload.manifest.plugin_uuid !== id || pluginPackageDigest(bundle.payload) !== digest) throw pluginErrors.package_invalid('插件包内容与原安装不符');
+    if (bundle.payload.manifest.plugin_uuid !== id || pluginPackageDigest(bundle.payload) !== digest) throw pluginErrors.package_invalid('Package identity or digest differs from the installation', { key: 'common.error.invalid' });
     return { bundle, pkg: readKeptPackage(bundle.payload) };
   }
 
   private read(id: string, digest: string, checkCode = true) {
     const directory = this.directory(id, digest), file = join(directory, BUNDLE_FILE);
     let checked = checkedPackages.get(file), current: ReturnType<typeof identityOf>;
-    try { current = identityOf(file, '找不到已安装的插件包'); } catch (error) { checkedPackages.delete(file); throw error; }
+    try { current = identityOf(file, 'Cannot read the installed plugin package'); } catch (error) { checkedPackages.delete(file); throw error; }
     const { identity, stats } = current;
     if (checked?.identity !== identity) {
       checkedPackages.delete(file);
       let bytes: Buffer;
       try { bytes = readSnapshotFile(file, 64 * 1024 * 1024); }
-      catch (error) { throw missingOr(error, '找不到已安装的插件包'); }
+      catch (error) { throw missingOr(error, 'Cannot read the installed plugin package'); }
       let raw: unknown;
-      try { raw = JSON.parse(bytes.toString('utf8')); } catch { throw pluginErrors.package_invalid('留存包无法解析'); }
+      try { raw = JSON.parse(bytes.toString('utf8')); } catch { throw pluginErrors.package_invalid('Stored package is not valid JSON', { key: 'common.error.invalid' }); }
       const { bundle, pkg } = this.envelope(raw, id, digest);
       checked = { identity, bundle: frozen(bundle), pkg: frozen(pkg) };
       checkedPackages.set(file, checked);
     }
     const { bundle, pkg } = checked;
     if (checkCode) {
-      const files = keptCode(pkg).map(([name, expected]) => ({ path: join(directory, name), expected, ...identityOf(join(directory, name), '无法读取已安装插件的代码') }));
+      const files = keptCode(pkg).map(([name, expected]) => ({ path: join(directory, name), expected, ...identityOf(join(directory, name), 'Cannot read the installed plugin code') }));
       const code = files.map(item => item.identity).join('|');
       if (checked.code !== code) {
         checked.code = undefined;
         for (const { path, expected } of files) {
           let actual: Buffer;
           try { actual = readSnapshotFile(path, expected.length + 1); }
-          catch (error) { throw missingOr(error, '无法读取已安装插件的代码'); }
-          if (!actual.equals(Buffer.from(expected))) throw pluginErrors.package_invalid('留存代码与安装包不符');
+          catch (error) { throw missingOr(error, 'Cannot read the installed plugin code'); }
+          if (!actual.equals(Buffer.from(expected))) throw pluginErrors.package_invalid('Installed code differs from the stored package', { key: 'common.error.invalid' });
         }
         checked.code = code;
       }
@@ -150,24 +261,40 @@ export class PluginPackageStore {
     return { pkg, bundle, directory, publishedAt: stats.mtime.toISOString() };
   }
 
-  load(id: string, digest = this.record(id)?.package_digest): InstalledRelease {
-    if (!digest) throw pluginErrors.package_missing('找不到已安装的插件包');
-    const { pkg, directory, publishedAt } = this.read(id, digest);
-    return packagedRelease(pkg, directory, publishedAt, digest);
+  /**
+   * The package of a UUID: the one with `digest`, or the one its installation row names. A row's package is the release's listed one only when
+   * the row's UUID, package digest and Manifest digest are the list's (`preinstalledEntryOf`). Package bytes asked for by digest are the
+   * listed package when their (UUID, package digest) are, since a package digest is taken over the package's own Manifest too; the third
+   * check is for a row or a definition, which hold their Manifest apart from the bytes.
+   */
+  load(id: string, digest?: string): InstalledRelease {
+    const record = digest === undefined ? this.record(id) : undefined, bytes = digest ?? record?.package_digest;
+    if (!bytes) throw pluginErrors.package_missing('Installed plugin package not found', { key: 'workbench.plugin-package.error.missing' });
+    const entry = record ? preinstalledEntryOf(record) : preinstalledPackageOf(id, bytes);
+    if (entry) return preinstalledRelease(entry);
+    const { pkg, directory, publishedAt } = this.read(id, bytes);
+    return packagedRelease(pkg, directory, publishedAt, bytes);
   }
 
   releasesOf(id: string): NonNullable<InstalledRelease['packaged']>[] {
-    const digest = this.record(id)?.package_digest;
-    return digest ? [this.load(id, digest).packaged] : [];
+    return this.record(id)?.package_digest ? [this.load(id).packaged] : [];
   }
 
   packageForControl(record: PluginInstanceRecord | undefined): InstalledRelease | undefined {
-    return record?.package_digest ? this.load(record.plugin_id, record.package_digest) : undefined;
+    return record?.package_digest ? this.installed(record) : undefined;
+  }
+
+  /** The package an installation of this Home runs, found the one way (`installedPackage`). */
+  installed(record: Pick<PluginInstanceRecord, 'plugin_id' | 'package_digest' | 'manifest_digest' | 'package_source'>): InstalledRelease {
+    return installedPackage(record, { home: this.home });
   }
 
   /** Public declarations and words come from the same verified package, even before its activation exists. */
   installedDeclaration(record: StoredPackageIdentity): Pick<KeptPackage, 'manifest' | 'localePacks'> | undefined {
     if (!record.package_digest) return;
+    const entry = preinstalledEntryOf(record);
+    if (entry) return listedDeclaration(entry);
+    if (record.package_source === 'release' || isListedPackageDigest(record.package_digest)) return;
     try {
       const { pkg } = this.read(record.plugin_id, record.package_digest, false);
       if (pluginManifestDigest(pkg.manifest) === record.manifest_digest) return { manifest: pkg.manifest, localePacks: pkg.localePacks };
@@ -181,24 +308,36 @@ export class PluginPackageStore {
 
   repair(record: PluginInstanceRecord, replacement?: unknown): void {
     const { plugin_id: id, package_digest: digest } = record;
-    if (!digest) throw pluginErrors.package_invalid('这项安装没有留存包');
+    if (!digest) throw pluginErrors.package_invalid('Installation has no stored package', { key: 'workbench.plugin-package.error.missing' });
+    if (preinstalledEntryOf(record)) throw listedRefusal();
     const source = replacement === undefined ? this.read(id, digest, false) : this.envelope(replacement, id, digest);
     this.save(source.bundle, source.pkg);
   }
 
   keptText(id: string, digest: string | undefined): string {
-    if (!digest) throw pluginErrors.package_missing('找不到已安装的插件包');
+    if (!digest) throw pluginErrors.package_missing('Installed plugin package not found', { key: 'workbench.plugin-package.error.missing' });
+    if (preinstalledPackageOf(id, digest)) throw listedRefusal();
     return JSON.stringify(this.read(id, digest).bundle);
   }
 
   skillResource(pluginId: string, skillId: string, resourcePath: string): Uint8Array {
-    const digest = this.record(pluginId)?.package_digest;
-    if (!digest) throw pluginErrors.package_missing('找不到已安装的插件包');
+    const record = this.record(pluginId), digest = record?.package_digest;
+    if (!digest) throw pluginErrors.package_missing('Installed plugin package not found', { key: 'workbench.plugin-package.error.missing' });
+    // The row's package is the listed one only when all three of its identity are the list's.
+    const entry = preinstalledEntryOf(record);
+    if (entry) {
+      if (!entry.manifest.methods?.some(skill => skill.skill_id === skillId && skill.resources?.some(resource => resource.path === resourcePath))) {
+        throw pluginErrors.package_invalid("Skill resource is not declared", { key: "common.error.invalid" });
+      }
+      const bytes = preinstalledFile(entry, resourcePath);
+      if (!bytes) throw pluginErrors.package_invalid("Declared skill resource is missing from the package", { key: "common.error.invalid" });
+      return bytes;
+    }
     const { pkg, bundle } = this.read(pluginId, digest);
     const declaration = pkg.manifest.methods?.find(skill => skill.skill_id === skillId)?.resources?.find(resource => resource.path === resourcePath);
-    if (!declaration) throw pluginErrors.package_invalid("技能没有声明这个附带文件");
+    if (!declaration) throw pluginErrors.package_invalid("Skill resource is not declared", { key: "common.error.invalid" });
     const file = bundle.payload.files.find(item => item.path === resourcePath);
-    if (!file) throw pluginErrors.package_invalid("技能的附带文件缺失");
+    if (!file) throw pluginErrors.package_invalid("Declared skill resource is missing from the package", { key: "common.error.invalid" });
     return Buffer.from(file.content_base64, "base64");
   }
 }

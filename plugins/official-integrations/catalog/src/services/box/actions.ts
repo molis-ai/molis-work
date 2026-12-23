@@ -2,16 +2,15 @@ import { MATERIAL_REF_SCHEMA } from "@molis-ai/molis-work-contracts/platform/pro
 import { ARTIFACT_REFERENCE_SCHEMA } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { arraySchema, objectSchema, serviceAction } from "@molis-ai/molis-work-plugin-sdk";
 import type { ServiceActions } from "../../service-actions.js";
-import { cursor, definite_failures, str } from "../action-helpers.js";
+import { cursor, definite_failures, materialSubjectSchema as material, nonNegativeIntSchema as count, str } from "../action-helpers.js";
 
 const file = objectSchema({ id: str, name: str });
-const count = { type: "integer", minimum: 0 } as const;
 const response = objectSchema({ entries: arraySchema(file), total_count: count, offset: count, limit: { type: "integer", minimum: 1 } });
 const account = { service_id: "box", methods: ["oauth", "token"] } as const;
 const search = serviceAction("box.file.search", {
   title: "Search Box files", description: "Search files visible to the selected Box account.",
   title_text: { key: "box.file.search" }, description_text: { key: "box.file.search.description" },
-  account: { ...account, scopes: ["root_readonly"] }, effect: "read",
+  account: { ...account, scopes: ["root_readonly"] }, effect: "read", finds: true,
   input: objectSchema({ query: str, cursor }, ["query"]),
   output: objectSchema({ items: arraySchema(file), next_cursor: cursor, total: count, incomplete: { type: "boolean" } }),
 }, async ({ query }, { request, cursor }) => {
@@ -25,8 +24,6 @@ const search = serviceAction("box.file.search", {
 });
 
 const fileId = { ...str, pattern: "^[0-9]+$" };
-const material = objectSchema({ subject: objectSchema({ kind: str, id: str }),
-  pin: objectSchema({ mode: { type: "string", const: "current" }, read_revision: str }) });
 const read = serviceAction("box.file.read", {
   title: "Read a Box file", description: "Download the selected Box file as a material.",
   title_text: { key: "box.file.read" }, description_text: { key: "box.file.read.description" },

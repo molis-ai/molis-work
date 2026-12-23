@@ -1,3 +1,4 @@
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { SKILL_BINDINGS } from "@molis-ai/molis-work-service-agent-host";
 import { DatabaseSync } from "node:sqlite";
@@ -8,7 +9,8 @@ import test from "node:test";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import type { AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
-import { AssistantStore, homeConnectorDirectory, homePrompts, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { AssistantStore, homePrompts } from "@molis-ai/molis-work-app-local-host";
+import { connectorRecordActions, homeConnectorDirectory, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { SKILLS_PROVIDER_ID, SKILLS_PERMISSIONS, skillCatalogActions, type SkillBodyReadResult, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import { installedPackageHost } from "./fixtures/installed-package-host.js";
 import { packageAuthor } from "./fixtures/code-package.js";
@@ -16,7 +18,6 @@ import { CONTENT_PLUGIN_ID, contentBundle } from "./fixtures/content-package.js"
 import { connectorAssistantModel, toolField, untilSetup } from "./fixtures/connector-assistant-model.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { assistantWorkConnections, workConnectionsKey } from "../apps/local-host/dist/assistant/assistant-work-connections.js";
-import { connectorRecordActions } from "../apps/local-host/dist/connectors/actions.js";
 
 /**
  * A skill's connector categories against the person's connections (specs/assistant-service-connections §13.7; ASC-38～40). The services
@@ -80,9 +81,13 @@ test("ASC-38 ASC-39 ASC-40: a skill's category needs an account, its placeholder
       await assert.rejects(readFile(path.replace("example.md", "absent.md")), { code: "skills.resource_undeclared" });
       assert.equal(await open(linear), linear);
       assert.equal((await readFile(path) as { content: string }).content, "A standalone example");
-      await assert.rejects(open(linear), { code: "assistant.action_revoked", message: /account_choice_required/ });
+      await assert.rejects(open(linear), (error: unknown) => error instanceof ActionError && error.code === "assistant.action_revoked"
+        && error.text_key === "workbench.assistant.error.account-required" && error.details?.reason === "account_choice_required"
+        && error.details?.category === "project-tracker");
       store.setSetting(person.actor_id, workConnectionsKey(work.work_id), JSON.stringify({ "project-tracker": jira }));
-      await assert.rejects(open(linear), { code: "assistant.action_revoked", message: /account_already_selected/ });
+      await assert.rejects(open(linear), (error: unknown) => error instanceof ActionError && error.code === "assistant.action_revoked"
+        && error.text_key === "workbench.assistant.error.account-selected" && error.details?.reason === "account_already_selected"
+        && error.details?.category === "project-tracker" && error.details?.connection_id === jira);
       assert.equal(await open(jira), jira);
       assert.deepEqual(reached, [linear, jira]);
     } finally { db.close(); }
@@ -148,7 +153,7 @@ for (const delivery of ["opening", "supplement", "after-run"] as const) test(`SC
     if (turn === 10) return ask(body, sorted.toReversed());
     if (turn === 5 || turn === 8) return read(beta.record.connection_id);
     return "已整理 Team B 的事项。";
-  }, undefined, f.host.configurePersonalPlanning(f.home, withMolisWorkProjectCatalog));
+  }, f.host.configurePersonalPlanning(f.home, withMolisWorkProjectCatalog));
   const actualReads: string[] = [];
   oauthNetwork(t, (input, init) => {
     assert.equal(new URL(input).hostname, "api.linear.app");

@@ -1,4 +1,4 @@
-import { parseFencedMaterials } from "./fixtures/fenced-materials.js";
+import { compactionAnswer } from "./fixtures/compaction.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { AgentRunRef, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -7,6 +7,7 @@ import { DEMO_PROJECT_ID } from "@molis-ai/molis-work-app-local-host";
 import { codingSdkRuntime, codingToolResponse } from "./fixtures/coding-sdk-runtime.js";
 import { cogniaModelResponse, planningResponse } from "./fixtures/cognia-model-response.js";
 import { readyWithin } from "./fixtures/continuation-ready.js";
+import { keepLibraryVersion } from "./fixtures/library-versions.js";
 import { HOST_AGENT_CONTINUATION_READY_EVENT } from "@molis-ai/molis-work-contracts/platform/plugin";
 
 const configuration = { intent: "execute", workspace_id: "work", provider_id: "fixture", model_id: "fixture" };
@@ -154,11 +155,9 @@ test("a real inserted SDK step and its verdict are saved in a fixed report that 
   fixture.answerModel(async (_url: unknown, init: RequestInit) => {
     const wire = typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array);
     const request = JSON.parse(wire);
-    // The SDK may ask the tool-free history selector between steps. Only a builder turn drives the board.
-    if (!request.tools?.length) {
-      assert.ok(Array.isArray(parseFencedMaterials<{ older: unknown[] }>(request.messages[0].content).older));
-      return cogniaModelResponse(JSON.stringify({ selections: [] }));
-    }
+    const snapshot = compactionAnswer(request);
+    if (snapshot !== undefined) return cogniaModelResponse(snapshot);
+    assert.ok(request.tools?.length, "only a builder turn can advance the board");
     turn++;
     const system = JSON.stringify(request.system), project = system.match(/Confirmed plan on conversation board (\S+):/)?.[1], prefix = system.match(/cells (plan-\d+)\./)?.[1]; assert.ok(project && prefix);
     if (turn === 1) return codingToolResponse("board-read", { board: project });
@@ -181,14 +180,13 @@ test("a real inserted SDK step and its verdict are saved in a fixed report that 
   const material = executing.frozen.text_materials.find(item => item.source_version_uuid === confirmed.plan.confirmed.version_uuid);
   assert.deepEqual(material?.subject, { kind: "coding_plan", id: "A" });
   assert.equal(material?.read_revision, String(confirmed.plan.revision));
-  const initial = executing.step_board!;
   const acceptance = "New evidence: 完成条件：x < 10；由用户处理\n完成条件：x > 10";
-  await fixture.adapter.collaboration!.revise(execution, { kind: "insert", after: "step-1", title: "Inserted test", acceptance }, initial.version, "user");
+  await fixture.adapter.collaboration!.revise(execution, { kind: "insert", after: "step-1", title: "Inserted test", acceptance }, "user");
   release.resolve(); await finished;
   const board = (await fixture.adapter.read(execution)).step_board!;
   assert.deepEqual(board.nodes.map(node => [node.id, node.state]), [["step-1", "succeeded"], ["user-1", "succeeded"]]);
-  const persisted = body<{ taskboard_plans: { board: typeof board }[] }>(await fixture.call("/sessions/A/taskboard"));
-  assert.deepEqual(persisted.taskboard_plans.map(item => item.board), [board]);
+  const persisted = body<{ round_plans: { board: typeof board }[] }>(await fixture.call("/sessions/A"));
+  assert.deepEqual(persisted.round_plans.map(item => item.board), [board]);
   const evaluation = `/sessions/A/runs/${execution.run_id}/steps/user-1`;
   body(await fixture.call(evaluation, { action: "accepted", taskboard_id: board.taskboard_id, board_version: board.version, expected_revision: 0, notes: "Verified inserted evidence." }));
   const path = `/sessions/A/runs/${execution.run_id}/report`, saved = body<{ report: { body_markdown: string; steps: { board: typeof board; verdicts: Record<string, { status: string }> } }; reference: ArtifactReference }>(await fixture.call(path, {}));
@@ -225,17 +223,18 @@ type Piece = { ref: { subject: { kind: string; id: string }; pin: { mode: string
 const pick = (reference: ArtifactReference, title: string): Piece => ({
   ref: { subject: { kind: "artifact", id: artifactSubjectId(reference) }, pin: { mode: "fixed", version: { version_uuid: reference.version_uuid } } }, title });
 
-// W2-18-CODING-DELIVERY-01: actual SDK letters, fixed reports and the next SDK Run's frozen material version (capacity 200 per C14).
-test("200 materials refuse a new delivery without committing receipts; removing one permits acceptance and actual consumption", { timeout: 120_000 }, async t => {
+// W2-18-CODING-DELIVERY-01: actual SDK letters, fixed reports and the next SDK Run's frozen material version. How many pieces a session holds is the person's to choose.
+test("a delivery joins however many materials the session already holds and the next run reads it; one already there is not added again", { timeout: 120_000 }, async t => {
   const fixture = await codingSdkRuntime(t); await fixture.create("A"); body(await fixture.call("/sessions/A", { configuration }, "PATCH"));
   fixture.answerModel(async () => cogniaModelResponse("DELIVERED_FIXED_TEXT"));
   const delegated = body<Delegated>(await fixture.call("/sessions/A/delegations", { title: "Report", task: "Produce fixed reports." })), target = delegated.session.session_id;
   const firstRun = await start(fixture, target, "Fixed report 0");
-  const firstRef = body<{ reference: ArtifactReference }>(await fixture.call(`/sessions/${target}/runs/${firstRun.run_id}/report`, {})).reference;
+  const first = body<{ report: unknown; reference: ArtifactReference }>(await fixture.call(`/sessions/${target}/runs/${firstRun.run_id}/report`, {})), firstRef = first.reference;
   const template = fixture.artifacts.query.getArtifactVersion(DEMO_PROJECT_ID, firstRef)!;
   const references: Piece[] = [pick(firstRef, "Fixed report 0")];
   for (let index = 1; index < 200; index++) {
-    const seeded = fixture.artifacts.commands.registerVersion({
+    // The 成果库 row holds no body (Coding keeps its report itself), so the seeds carry the saved report's body, which the 成果库 keeps for them.
+    const seeded = (await keepLibraryVersion(fixture.home, fixture.artifacts, {
       project_id: DEMO_PROJECT_ID,
       artifact_id: `coding-report-seed-${index}`,
       version: 1,
@@ -249,29 +248,26 @@ test("200 materials refuse a new delivery without committing receipts; removing 
       title: `Fixed report ${index}`,
       media_type: template.media_type,
       origin: template.origin,
-      content: { kind: "inline", payload: template.payload },
-    }).artifact;
+      payload: first.report,
+    })).artifact;
     references.push(pick({ version_uuid: seeded.version_uuid }, `Fixed report ${index}`));
   }
   body(await fixture.call("/sessions/A", { materials: references }, "PATCH"));
   const deliveredRun = await start(fixture, target, "The new delivered report."), result = body<{ delegation: { deliveries: Array<{ delivery_id: string; artifact: ArtifactReference }> } }>(
     await fixture.call(`/sessions/${target}/delegations/${delegated.delegation.delegation_id}/deliveries`, { run_id: deliveredRun.run_id, kind: "report" }));
   const delivery = result.delegation.deliveries[0]!, path = `/sessions/A/delegations/${delegated.delegation.delegation_id}/deliveries/${delivery.delivery_id}`;
-  const source = fixture.sessions.get(DEMO_PROJECT_ID, "A").runtime_session_id!, before = await fixture.adapter.messages!.read(DEMO_PROJECT_ID, source);
-  assert.ok((await fixture.call(path, { decision: "accept" }))!.status >= 400);
-  assert.deepEqual(await fixture.adapter.messages!.read(DEMO_PROJECT_ID, source), before, "neither delivery nor parent letter advances at capacity");
   assert.deepEqual(body<{ materials: Piece[] }>(await fixture.call("/sessions/A")).materials, references);
-  body(await fixture.call("/sessions/A", { materials: references.slice(1) }, "PATCH")); body(await fixture.call(path, { decision: "accept" }));
+  body(await fixture.call(path, { decision: "accept" }));
   const material = body<{ materials: Piece[] }>(await fixture.call("/sessions/A")).materials;
-  assert.equal(material.length, 200); assert.deepEqual([material.at(-1)!.ref.subject.kind, material.at(-1)!.ref.subject.id], ["artifact", artifactSubjectId(delivery.artifact)]);
+  assert.equal(material.length, 201); assert.deepEqual(material.slice(0, -1), references); assert.deepEqual([material.at(-1)!.ref.subject.kind, material.at(-1)!.ref.subject.id], ["artifact", artifactSubjectId(delivery.artifact)]);
   const consumed = await start(fixture, "A", "Read all accepted materials.");
   const frozen = (await fixture.adapter.read(consumed)).frozen.text_materials;
   assert.ok(frozen.some(item => (item.source_version_uuid === delivery.artifact.version_uuid)
     || item.overflow_materials?.some(entry => entry.source_version_uuid === delivery.artifact.version_uuid)));
-  // Already present at capacity: taking this exact version records acceptance and never adds a duplicate.
+  // Already present: taking this exact version records acceptance and never adds a duplicate.
   const next = body<Delegated>(await fixture.call("/sessions/A/delegations", { title: "Existing", task: "Produce one report." }));
   const existingRun = await start(fixture, next.session.session_id, "Existing fixed report."), existing = pick(body<{ reference: ArtifactReference }>(await fixture.call(`/sessions/${next.session.session_id}/runs/${existingRun.run_id}/report`, {})).reference, "Existing fixed report");
-  const included = [...material.slice(1), existing]; body(await fixture.call("/sessions/A", { materials: included }, "PATCH"));
+  const included = [...material, existing]; body(await fixture.call("/sessions/A", { materials: included }, "PATCH"));
   const handed = body<{ delegation: { deliveries: Array<{ delivery_id: string }> } }>(await fixture.call(`/sessions/${next.session.session_id}/delegations/${next.delegation.delegation_id}/deliveries`, { run_id: existingRun.run_id, kind: "report" }));
   body(await fixture.call(`/sessions/A/delegations/${next.delegation.delegation_id}/deliveries/${handed.delegation.deliveries[0]!.delivery_id}`, { decision: "accept" }));
   assert.deepEqual(body<{ materials: Piece[] }>(await fixture.call("/sessions/A")).materials, included);

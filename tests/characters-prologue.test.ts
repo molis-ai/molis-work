@@ -1,8 +1,10 @@
+import { compactionAnswer } from "./fixtures/compaction.js";
 import { newCallId } from "@molis-ai/molis-work-kernel";
 import { homePrompts } from "@molis-ai/molis-work-app-local-host";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { codingPrompts } from "./fixtures/shipped-prompts.js";
-import { declaredPrompts, agentPrompt, resolvedPrompt } from "./fixtures/agent-prompts.js";
+import { declaredPrompts, agentPrompt, guidanceEntry } from "./fixtures/agent-prompts.js";
+import { PROJECT_GUIDANCE, projectGuidancePrompt, type ProjectGuidancePromptEntry } from "@molis-ai/molis-work-service-prompts";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -12,7 +14,7 @@ import { join } from "node:path";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
 import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
 import type { AgentFrozenCharacter, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { answeringEndingReviews } from "./fixtures/ending-review.js";
+import { answeringTitles } from "./fixtures/background-calls.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { reply } from "./fixtures/fixture-replies.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
@@ -69,7 +71,7 @@ test("a long Character delivers its complete frozen instructions, rules, and Ski
   try {
     const host = new AgentHost({ prompts: register, permissions: testPermissionService() }); host.register(adapter);
     const owner = { project_id: "p", plugin_id, install_id: "i", actor_id: "u" }, directory = { canonical_path: root, realpath_verified: true };
-    const session = await adapter.createSession({ ...owner, directory, title: "Character materials" });
+    const session = await adapter.createSession({ ...owner, title: "Character materials" });
     const authority: AgentStartAuthority = { call_id: newCallId(), manifest: { roles: [{ role_id: "reader", name: "Reader", prompts: ["base"], host_tools: ["read-file"] }],
       characters: { selection: "optional-role", scope: "owner", role_ids: ["reader"] } },
       prompts: [agentPrompt("base", "Review the evidence.")], authorizedDirectories: [root],
@@ -100,7 +102,7 @@ test("a long Character delivers its complete frozen instructions, rules, and Ski
 
 test("packed SDK consumes the Host-frozen Character instructions and narrowed tools, and restores the exact source after restart", { timeout: 30_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), "molis-character-sdk-")), requests: any[] = [];
-  const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => completionResponse(text), async (_url: unknown, init: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, answeringTitles(text => completionResponse(text), async (_url: unknown, init: RequestInit) => {
     requests.push(JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array)));
     return completionResponse();
   }));
@@ -108,15 +110,15 @@ test("packed SDK consumes the Host-frozen Character instructions and narrowed to
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture-model", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   let adapter: Awaited<ReturnType<typeof make>> | undefined;
   try {
-    adapter = await make(); const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() }); host.register(adapter);
+    adapter = await make(); const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService(), projectGuidance: async () => [guidanceEntry("PROJECT_MARKER")] }); host.register(adapter);
     const owner = { project_id: "b", plugin_id: "caller", install_id: "i", actor_id: "u" }, directory = { canonical_path: root, realpath_verified: true };
-    const session = await adapter.createSession({ ...owner, directory, title: "Character freeze" });
+    const session = await adapter.createSession({ ...owner, title: "Character freeze" });
     const original: AgentFrozenCharacter = { ref: { kind: "personal", character_id: "profile" }, character_id: "profile", title: "Verifier",
       instructions: "CHARACTER_FIXED_V2: cite actual evidence.", host_tools: ["read-file"], project_id: null, owner_actor_id: "u", saved_at: "2026-09-22T00:00:00Z" };
     const expected = structuredClone(original), resolved = Promise.withResolvers<void>();
     const authority: AgentStartAuthority = { manifest: { roles: [{ role_id: "reader", name: "Reader", prompts: ["base", "reader"], host_tools: ["read-file", "search"] }], characters: { selection: "optional-role", scope: "owner", role_ids: ["reader"] } },
       authorizedDirectories: [root], prompts: [agentPrompt("base", "BASE_MARKER", { layer: "base" }), agentPrompt("reader", "ROLE_MARKER", { layer: "role" })],
-      project_prompts: [resolvedPrompt("project", "PROJECT_MARKER")], resolveCharacter: () => { resolved.resolve(); return original; }, readCharacter: () => structuredClone(expected) };
+      resolveCharacter: () => { resolved.resolve(); return original; }, readCharacter: () => structuredClone(expected) };
     const task = "Inspect the repository without changing files.";
     const starting = host.start("prologue", { ...owner, session, directory, task, role_id: "reader", character: { kind: "personal", character_id: "profile" } }, authority);
     await resolved.promise;
@@ -151,19 +153,23 @@ test("packed SDK consumes the Host-frozen Character instructions and narrowed to
 test("packed SDK sends full Coding prompts and the current Character on consecutive runs", { timeout: 30_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), "molis-coding-character-wire-"));
   const start = "文".repeat(68_000), last = "项目说明最后一句📚";
+  // The project layer is the project's: the Agent Host reads it for each round, and only the long round's project has stated any.
+  let guidance: readonly ProjectGuidancePromptEntry[] = [];
+  const longLayer = projectGuidancePrompt([guidanceEntry(start + last)]);
   let fetchProject = false;
   const requests: any[] = [];
-  const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => completionResponse(text), async (_url: unknown, init: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, answeringTitles(text => completionResponse(text), async (_url: unknown, init: RequestInit) => {
     const request = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
-    if (JSON.stringify(request.system).includes(codingPrompts.find(prompt => prompt.prompt_id === "coding-compaction")!.body.split("\n")[0]!)) return completionResponse(JSON.stringify({ selections: [] }));
+    const snapshot = compactionAnswer(request);
+    if (snapshot !== undefined) return completionResponse(snapshot);
     requests.push(request);
     if (fetchProject) {
       fetchProject = false;
-      return cogniaScriptedResponse({ name: "read-role-prompt", input: { prompt: "project-long", offset: start.length, characters: 100 } });
+      return cogniaScriptedResponse({ name: "read-role-prompt", input: { prompt: `${PROJECT_GUIDANCE.owner_id}/${PROJECT_GUIDANCE.prompt_id}`, offset: longLayer.indexOf(last), characters: 100 } });
     }
     return completionResponse();
   }));
-  const host = new AgentHost({ prompts: declaredPrompts, reviews: new AgentReviewQueue({ permissions: testPermissionService() }) });
+  const host = new AgentHost({ prompts: declaredPrompts, reviews: new AgentReviewQueue({ permissions: testPermissionService() }), projectGuidance: async () => guidance });
   const instructionChars = 58_000;
   const adapter = await createPrologueNodeAdapter({ budgets: { ...DEFAULT_ASSISTANT_BUDGETS, instructionChars }, permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "36150fc9-5642-4e92-aa07-590cd61cd052", appVersion: "1.0.0" },
     storageRoot: join(root, "runtime"), reviewQueue: host.reviews,
@@ -173,7 +179,7 @@ test("packed SDK sends full Coding prompts and the current Character on consecut
     host.register(adapter);
     const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "u" };
     const directory = { canonical_path: root, realpath_verified: true };
-    const session = await adapter.createSession({ ...owner, directory, title: "Coding Character delivery" });
+    const session = await adapter.createSession({ ...owner, title: "Coding Character delivery" });
     const instructions = [
       "你的职责是把修改与验证闭环。先用简短清单说明本任务的完成条件，再读取真实代码并做必要的最小修改。修改后运行项目已有的相关测试，以实际命令回执判断结果。最终逐项列出完成条件、对应证据和仍未验证的事项；未实际运行或无法证明的内容标为 UNVERIFIED，不把推断写成通过。遵守原有权限与宿主审查。",
       "你的职责是完成有据可查、少打断用户的代码检查。用户已经给出文件路径时，先用读取文件工具直接读取该文件和约定文档；只有路径未知或读取失败才搜索定位，不要仅为列目录运行命令。读完要求后列出具体完成条件，核对实现和已有相关测试，再运行必要的测试命令取得实际回执；不要把静态阅读当作测试通过。没有发现需要修改的问题就保留文件原样，不额外改文档或扩展范围。最终将每条结论对应到代码、实际测试回执或未验证项；证据不足标为 UNVERIFIED，不把推断写成通过。遵守调用方工具范围和宿主审查，不请求永久放行。",
@@ -209,9 +215,8 @@ test("packed SDK sends full Coding prompts and the current Character on consecut
       assert.ok(["board-read", "board-report"].every(name => requests.at(-1).tools.some((tool: { name: string }) => tool.name === name)), "ordinary Character runs keep the board tools");
     }
     const beforeLong = requests.length;
-    fetchProject = true;
-    const paged = await host.start("prologue", { ...owner, session, directory, task, role_id: "builder", character: choice(2) },
-      { ...authority, project_prompts: [resolvedPrompt("project-long", start + last)] });
+    fetchProject = true; guidance = [guidanceEntry(start + last)];
+    const paged = await host.start("prologue", { ...owner, session, directory, task, role_id: "builder", character: choice(2) }, authority);
     const finished = await new Promise<AgentRunView>(resolve => {
       const off = adapter.observe(paged.ref, view => {
         if (["completed", "failed", "cancelled"].includes(view.phase)) { queueMicrotask(() => off()); resolve(view); }

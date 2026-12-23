@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { createHostPermissions, createPluginPlatform, DEMO_PROJECT_ID, hostEnabledPlugins, LocalProjectDatabase, seedDemoBoard, registerHostCode, servicePermission } from "@molis-ai/molis-work-app-local-host";
+import { createHostPermissions, createPluginPlatform, DEMO_PROJECT_ID, hostEnabledPlugins, LocalProjectDatabase, seedDemoBoard, servicePermission } from "@molis-ai/molis-work-app-local-host";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
@@ -17,6 +17,11 @@ import m_always_on_assert from "node:assert/strict";
 import m_always_on_test from "node:test";
 import type { PluginDefinition as m_always_on_PluginDefinition, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { MemoryPluginConsentLedger, MemoryPluginRuntimeRepository, PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
+import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
+import { declarationRefusal } from "./fixtures/declaration-manifest.js";
+// The ordinary built-in plugins. The Host's catalog also ships the official connector drivers, which decision D3 (specs/plugin-specials-demotion
+// P6) places in the Home software layer with `runtime: { scope: "home" }`; G2 is about ordinary plugins.
+import { PAGE_REGISTRATIONS as SHIPPED_PLUGINS } from "./fixtures/shipped-registrations.js";
 import m_plugin_availability_assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { join as m_plugin_availability_join } from "node:path";
@@ -26,12 +31,16 @@ import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { partitionOwnerFiles, partitionOwnerFilesProbe } from "./fixtures/partition-plugin-fixture-b.js";
 import m_registration_not_trust_assert from "node:assert/strict";
 import m_registration_not_trust_test from "node:test";
-import { PLATFORM_PLUGIN_REGISTRATIONS } from "@molis-ai/molis-work-app-local-host";
+import { PREINSTALLED_LIST } from "@molis-ai/molis-work-app-local-host";
 import { homeProbe, partitionInstallation, serveHomeRuntime as m_registration_not_trust_serveHomeRuntime } from "./fixtures/home-runtime.js";
 import m_route_grants_assert from "node:assert/strict";
 import m_route_grants_test from "node:test";
 import type { PluginDefinition as m_route_grants_PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { partitionInstallation as m_route_grants_partitionInstallation, serveHomeRuntime as m_route_grants_serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { preinstalled, preinstalledEntry } from "./fixtures/preinstalled-fixture.js";
+import { preinstallPlan as m_reconcile_plan } from "@molis-ai/molis-work-app-local-host";
+import { pluginManifestDigest as m_reconcile_digest, UNINSTALL_PENDING as m_reconcile_pending } from "@molis-ai/molis-work-plugin-runtime";
+import type { PluginInstanceRecord as m_reconcile_Record } from "@molis-ai/molis-work-contracts/platform/plugin";
 
 function fixture(t: TestContext, projectId = DEMO_PROJECT_ID, options: { readonly permissionService?: true } = {}) {
   const directory = mkdtempSync(join(tmpdir(), "plugin-installations-")), file = join(directory, "project.db");
@@ -67,7 +76,7 @@ function fixture(t: TestContext, projectId = DEMO_PROJECT_ID, options: { readonl
       capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [read] },
       async start(value) { context = value; return { actions: [{ ...read, handle: () => (borrowed ?? value.services!.installations!).list() }] }; },
     };
-    const report = await platform.start([{ definition: registerHostCode(definition) }]); assert.deepEqual(report.failed, []);
+    const report = await platform.start([preinstalledEntry(platform, definition)]); assert.deepEqual(report.failed, []);
     const installation = () => platform.runtime.list().find(record => record.plugin_id === id)!;
     return { id, platform, definition, installation, get client() { return context!.services!.installations; }, borrow: (client: PluginInstallationClient) => { borrowed = client; },
       read: () => actions.client.invoke({ actor_id: "tester", project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] }, read, {}) as Promise<PluginInstallationView[]> };
@@ -91,7 +100,7 @@ test("SYS-15-I1: shared Runtime installation metadata is current, public and lim
   await b.platform.runtime.uninstall(before.install_id, { retain_private_data: true });
   assert.equal(a.client!.get(before.install_id)?.state, "uninstalled");
   assert.ok(!a.client!.list().some(record => record.install_id === before.install_id));
-  b.platform.runtime.install({ definition: registerHostCode(b.definition), deployment: "local" });
+  b.platform.runtime.install({ definition: preinstalled(b.definition), deployment: "local" });
   await b.platform.runtime.start(b.installation().install_id);
   const after = a.client!.get(b.installation().install_id)!;
   assert.equal(after.name, "installation-target"); assert.notEqual(after.installation_generation, before.installation_generation);
@@ -149,6 +158,23 @@ m_always_on_test("RAC-386 S-34 a Manifest that writes always_on is refused befor
   await runtime.uninstall(install.install_id);
   m_always_on_assert.equal(runtime.list()[0]!.state, "uninstalled", "no declaration keeps a plugin from being removed");
 });
+
+// UPP-19, UPP-29, G2 (decisions 66 and 88 D13): one kind of plugin. Nothing a Manifest can write makes a personal, hidden, dual or
+// cross-project plugin again, and no plugin this build ships asks to run anywhere but in each partition that enables it.
+m_always_on_test("UPP-19 S-34 a Manifest cannot declare a plugin of another kind, and every shipped plugin runs once in each partition", () => {
+  const written = (extra: Record<string, unknown>) => definition(extra).manifest;
+  for (const field of ["always_on", "personal", "hidden", "dual_instance", "project_reach"]) {
+    m_always_on_assert.throws(() => parsePluginManifest(written({ [field]: true })),
+      { code: "plugin.manifest_invalid", details: { reason: "unknown_field", field } }, field);
+  }
+  m_always_on_assert.throws(() => parsePluginManifest(written({ runtime: { scope: "home", dual_instance: true } })), declarationRefusal(/dual_instance/u, "plugin.manifest_invalid"));
+  for (const scope of ["home", "project"]) {
+    m_always_on_assert.throws(() => parsePluginManifest(written({ databases: { [scope]: { version: 1, schema: "CREATE TABLE notes (note_id TEXT PRIMARY KEY);" } } })),
+      declarationRefusal(new RegExp(`partition.*${scope}`, "u"), "plugin.manifest_invalid"), `databases.${scope}`);
+  }
+  m_always_on_assert.ok(SHIPPED_PLUGINS.length > 0);
+  for (const { package_name, manifest } of SHIPPED_PLUGINS) m_always_on_assert.equal(manifest.runtime, undefined, package_name);
+});
 }
 
 
@@ -193,13 +219,13 @@ m_plugin_availability_test("SYS-15-F4 availability reads owned settings, cannot 
 // --- Consolidated from tests/security-invariants-registration-not-trust.test.ts ---
 {
 // RAC-565 (specs/archive/repository-anti-corruption/slices/w5-02-registry.md §B1, S-08, S-15): being built in is the Host's start list, the
-// generated `apps/local-host/src/plugin-registry.generated.ts` that lists the workspace's own packages. A plugin that is not on it is not made one
+// generated `preinstalled.json` that lists the workspace's own packages. A plugin that is not on it is not made one
 // by what it carries: a `registration` export naming a built-in's key, `bundled` and `personal` is never read. Since batch 109 every plugin runs in
 // each partition, so these run the plugin in a project. Who may provide under a plugin id (ac-trust T6, S-68) stays one check elsewhere; these
 // assert only the result.
 
 /** What a built-in's package exports beside its plugin, as another package could carry it too. */
-const todo = PLATFORM_PLUGIN_REGISTRATIONS.find(entry => entry.manifest.plugin_uuid === builtinPluginUuid("todo"))!;
+const todo = PREINSTALLED_LIST.find(entry => entry.manifest.plugin_uuid === builtinPluginUuid("todo"))!;
 const carried = { manifest: todo.manifest, bundled: true, personal: true };
 
 m_registration_not_trust_test("RAC-565 S-08 S-15 a plugin off the start list that carries a registration is not on it, is not vouched for, and provides under its own plugin id", { timeout: 60_000 }, async t => {
@@ -209,7 +235,7 @@ m_registration_not_trust_test("RAC-565 S-08 S-15 a plugin off the start list tha
   m_registration_not_trust_assert.equal((await request(`/projects/${one.project_id}/api/plugins/${probe.id}/state`)).status, 200, "it runs in the project, under its own plugin id");
   const { install } = await partitionInstallation(host, one, probe.id);
 
-  m_registration_not_trust_assert.equal(PLATFORM_PLUGIN_REGISTRATIONS.some(entry => entry.manifest.plugin_uuid === probe.id), false, "not on the start list");
+  m_registration_not_trust_assert.equal(PREINSTALLED_LIST.some(entry => entry.manifest.plugin_uuid === probe.id), false, "not on the start list");
   m_registration_not_trust_assert.equal(install.plugin_id, probe.id, "installed under its own plugin id, not the key it carries");
 
   const actions = (await host.inspectActions({ actor_id: "local:person", project_id: one.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] }, one.reference))
@@ -289,3 +315,28 @@ for (const scope of ["personal", "project"] as const) {
   });
 }
 }
+
+// 129-6 ②: reconciling the release's list with a Home's install table, worked out from the list and the rows alone (`preinstallPlan`).
+const m_reconcile_manifest = (plugin_uuid: string): PluginManifest => ({ plugin_uuid, name: "Listed", entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
+  permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } });
+const m_reconcile_entry = (plugin_uuid: string, digest: string) => ({ plugin_uuid, package_digest: digest.repeat(64), manifest: m_reconcile_manifest(plugin_uuid),
+  manifest_digest: m_reconcile_digest(m_reconcile_manifest(plugin_uuid)) });
+const m_reconcile_row = (plugin_id: string, extra: Partial<m_reconcile_Record> = {}): m_reconcile_Record => ({
+  install_id: plugin_id, installation_generation: "g", plugin_id, publisher_id: "", manifest_digest: m_reconcile_digest(m_reconcile_manifest(plugin_id)), deployment: "local",
+  selected_entrypoint: "./index.mjs", grants: [], execution: "sandbox", state: "installed", recovery_count: 0, last_error_code: null,
+  installed_at: "2026-12-18T00:00:00.000Z", updated_at: "2026-12-18T00:00:00.000Z", uninstalled_at: null, retain_private_data: true, package_source: "release", ...extra,
+});
+const m_reconcile_kinds = (steps: ReturnType<typeof m_reconcile_plan>) => steps.map(step => [step.kind, "entry" in step ? step.entry.plugin_uuid : step.record.plugin_id]);
+const m_reconcile_A = "1d2c7a52-4ab6-4b8b-9a4f-0d7c1f6f0a01", m_reconcile_B = "1d2c7a52-4ab6-4b8b-9a4f-0d7c1f6f0a02";
+
+test("129-6 S-34 what the person uninstalled stays uninstalled across releases, an unfinished uninstall included", () => {
+  const list = [m_reconcile_entry(m_reconcile_A, "a"), m_reconcile_entry(m_reconcile_B, "b")];
+  const rows = [m_reconcile_row(m_reconcile_A, { state: "uninstalled", package_digest: "0".repeat(64) }),
+    m_reconcile_row(m_reconcile_B, { state: "uninstalled", last_error_code: m_reconcile_pending })];
+  assert.deepEqual(m_reconcile_kinds(m_reconcile_plan(list, rows)), [["uninstalled", m_reconcile_A], ["uninstalled", m_reconcile_B]]);
+});
+
+test("129-6 S-75 a package on a UUID a later release ships, which no release's list installed, is someone else's: it is never replaced", () => {
+  const steps = m_reconcile_plan([m_reconcile_entry(m_reconcile_A, "a")], [m_reconcile_row(m_reconcile_A, { package_digest: "f".repeat(64), package_source: undefined })]);
+  assert.deepEqual(m_reconcile_kinds(steps), [["conflict", m_reconcile_A]]);
+});

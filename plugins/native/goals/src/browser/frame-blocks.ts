@@ -1,7 +1,7 @@
 /** The blocks of a Goal frame: what each holds and how its body is read from the item's owner. */
 import { WORK_SURFACE } from "@molis-ai/molis-work-contracts/platform/object-link";
 import type { UiFrameBlockTarget } from "@molis-ai/molis-work-contracts/platform/ui";
-import type { Route } from "./types.js";
+import { svgIcon } from "@molis-ai/molis-work-plugin-sdk/browser";
 
 /** What a row of the page or the frame-asset service offers for a frame. */
 export interface FrameAsset {
@@ -24,7 +24,6 @@ export interface FrameAssetService {
   list(signal?: AbortSignal): Promise<FrameAsset[]>;
   resolve(asset: FrameAsset, signal?: AbortSignal): Promise<FrameAsset | undefined>;
   drag(value: unknown, signal?: AbortSignal): Promise<FrameAsset | undefined>;
-  readBlock?(target: UiFrameBlockTarget, signal?: AbortSignal): Promise<string>;
 }
 
 /** A block on a Goal's frame, as it is saved. */
@@ -90,37 +89,18 @@ const readOnce = (key: string, read: () => Promise<string>) => {
   reads.set(key, started);
   return started;
 };
-const loadStageBody = async (body: HTMLElement, surface: string, objectId: string, route: Route, readBlock?: (target: UiFrameBlockTarget) => Promise<string>) => {
-  const html = await readOnce("stage:" + surface + "/" + objectId, () => readBlock
-    ? readBlock({ kind: "stage", surface, objectId })
-    : molisWorkRequest<string>(route("/api/stage/" + encodeURIComponent(surface) + "/objects/" + encodeURIComponent(objectId) + "?surface=frame-block"), { as: "text", fallback: globalThis.t.text("goals.frame-container-client.could-not-load-item") }));
-  const template = document.createElement("template");
-  template.innerHTML = html.trim();
-  const reading = template.content.querySelector("[data-frame-reading]") || template.content.querySelector(".frame-reading") || template.content.firstElementChild;
-  if (!reading) throw new Error(globalThis.t.text("goals.frame-container-client.could-not-load-item"));
-  body.replaceChildren(reading);
-};
-const loadArtifactBody = async (body: HTMLElement, block: FrameBlock, route: Route, readBlock?: (target: UiFrameBlockTarget) => Promise<string>) => {
-  const html = await readOnce("artifact:" + block.itemId, () => readBlock
-    ? readBlock({ kind: "artifact", version_uuid: block.itemId })
-    : molisWorkRequest<string>(route("/artifacts/versions/" + encodeURIComponent(block.itemId)), { as: "text", accept: [404], headers: { "x-molis-work-fragment": "frame-block" }, fallback: globalThis.t.text("goals.frame-container-client.could-not-load-artifacts") }));
-  const template = document.createElement("template");
-  template.innerHTML = html;
-  const reading = template.content.querySelector("[data-frame-reading]") || template.content.querySelector("[data-artifact-detail]");
-  if (!reading) throw new Error(globalThis.t.text("goals.frame-container-client.could-not-load-artifacts"));
-  if (reading.matches("[data-artifact-detail]")) {
-    if (!reading.childElementCount) throw new Error(globalThis.t.text("goals.frame-container-client.could-not-load-artifacts"));
-    body.replaceChildren(...reading.childNodes);
-  } else body.replaceChildren(reading);
-};
+type ReadBlock = (target: UiFrameBlockTarget) => Promise<string>;
+let nextLoad = 0;
 
-/** Reads an opened block's body from its owner; a newer read of the same body wins. */
-export const fillBody = async (article: HTMLElement | null, block: FrameBlock | undefined, route: Route, force = false, pluginTitle?: PluginTitleLookup, readBlock?: (target: UiFrameBlockTarget) => Promise<string>) => {
+/** Requests share one authorized read across redraws. Only the latest request may replace a live body. */
+export const fillBody = async (
+  article: HTMLElement | null, block: FrameBlock | undefined, readBlock: ReadBlock, force = false, pluginTitle?: PluginTitleLookup,
+) => {
   const body = article?.querySelector<HTMLElement>("[data-frame-block-body]");
   if (!body || !block) return;
   const stamp = block.kind + ":" + block.itemId;
   if (!force && body.dataset.loaded === stamp) return;
-  const token = String(Date.now()) + "-" + block.id;
+  const token = String(++nextLoad);
   body.dataset.loadToken = token;
   delete body.dataset.loaded;
   const status = document.createElement("p");
@@ -133,18 +113,28 @@ export const fillBody = async (article: HTMLElement | null, block: FrameBlock | 
       || (row?.dataset.frameReadingSurface && WORK_SURFACE.test(row.dataset.frameReadingSurface) ? row.dataset.frameReadingSurface : "");
     const objectId = (block.readingObject && FRAME_READING_ID.test(block.readingObject) ? block.readingObject : "")
       || (row?.dataset.frameReadingObject && FRAME_READING_ID.test(row.dataset.frameReadingObject) ? row.dataset.frameReadingObject : "");
-    if (surface && objectId) await loadStageBody(body, surface, objectId, route, readBlock);
-    else if (block.kind === "artifact") await loadArtifactBody(body, block, route, readBlock);
-    else loadReadingBody(body, block, row, pluginTitle);
-    if (!body.isConnected || body.dataset.loadToken !== token) return;
+    const target: UiFrameBlockTarget | null = surface && objectId
+      ? { kind: "stage", surface, objectId }
+      : block.kind === "artifact" ? { kind: "artifact", version_uuid: block.itemId } : null;
+    if (target) {
+      const key = target.kind === "stage" ? "stage:" + target.surface + "/" + target.objectId : "artifact:" + target.version_uuid;
+      const html = await readOnce(key, () => readBlock(target));
+      if (!body.isConnected || body.dataset.loadToken !== token) return;
+      const template = document.createElement("template");
+      template.innerHTML = html.trim();
+      const reading = template.content.querySelector("[data-frame-reading]");
+      if (!reading) throw new Error(target.kind === "stage" ? globalThis.t.text("goals.frame-container-client.could-not-load-item")
+        : globalThis.t.text("goals.frame-container-client.could-not-load-artifacts"));
+      body.replaceChildren(reading);
+    } else {
+      loadReadingBody(body, block, row, pluginTitle);
+    }
     body.dataset.loaded = stamp;
   } catch (error) {
     if (!body.isConnected || body.dataset.loadToken !== token) return;
     showBlockError(body, error);
   }
 };
-
-const closeIcon = '<svg aria-hidden="true"><use href="#icon-x"></use></svg>';
 
 /** The article of one block on the frame. */
 export const blockArticle = (block: FrameBlock, expanded: boolean, pluginTitle?: PluginTitleLookup) => {
@@ -164,7 +154,7 @@ export const blockArticle = (block: FrameBlock, expanded: boolean, pluginTitle?:
   close.className = "frame-block-close";
   close.dataset.frameBlockClose = "";
   close.setAttribute("aria-label", globalThis.t.text("goals.frame-container-client.collapse-card"));
-  close.innerHTML = closeIcon;
+  close.innerHTML = svgIcon("x");
   handle.append(title, close);
   const caption = document.createElement("p");
   caption.textContent = block.caption || "";
@@ -209,7 +199,7 @@ export const containerTabs = (current: string, openIds: readonly string[], goalT
     close.dataset.containerTabClose = goalId;
     close.setAttribute("aria-label", globalThis.t.text("goals.frame-container-client.close-frame-title", { title: tab.title }));
     close.title = globalThis.t.text("common.control.close");
-    close.innerHTML = closeIcon;
+    close.innerHTML = svgIcon("x");
     tab.append(label, close);
     fragment.append(tab);
   });
@@ -219,7 +209,7 @@ export const containerTabs = (current: string, openIds: readonly string[], goalT
 /** The asset a click or drag on a page row offers, when the row is one a frame can hold. */
 export const readAsset = (target: Element | null): FrameAsset | null => {
   if (!target) return null;
-  if (target.closest("[data-tree-toggle], [data-directory-back], [data-work-surface-open], [data-container-tabs], [data-frame-block]")) return null;
+  if (target.closest("[data-tree-toggle], [data-container-tabs], [data-frame-block]")) return null;
   const row = target.closest<HTMLElement>("[data-frame-asset]");
   if (!row) return null;
   const d = row.dataset;

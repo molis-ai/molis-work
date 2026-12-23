@@ -1,11 +1,19 @@
-import { siteReaders } from "../../material-sites/index.js";
-import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { definePlugin } from "@molis-ai/molis-work-plugin-sdk";
+import { pluginDefinition } from "../../account-fetch.js";
+import { siteReaders } from "../../material-sites.js";
+import type { PluginDefinition, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { presets } from "./catalog.js";
-import { youtubeChannelFeedUrl, YOUTUBE_PUBLIC_FEED_HOST } from "./youtube-channel.js";
-export { rssSourcePresentation } from "./sources.js";
-import { rssSources, rssSourcePresentation } from "./sources.js";
-export * from "./youtube-channel.js";
+import {
+  rssSources, rssSourcePresentation, youtubeChannelFeedUrl, YOUTUBE_PUBLIC_FEED_HOST,
+} from "./sources.js";
+export {
+  CUSTOM_RSS_MAX_URL_LENGTH, YOUTUBE_PUBLIC_FEED_HOST, YOUTUBE_PUBLIC_FEED_PATH,
+  classifyFeedBody, extractRssDocumentMetadata, isDisallowedResolvedAddress,
+  normalizeCustomRssFeedUrl, normalizeYouTubeChannelId, readRssHttpState,
+  rssErrors, rssSourcePresentation, withRssHttpFailure, withRssHttpSuccess,
+  youtubeChannelFeedUrl, youtubeErrors,
+  type FeedBodyClass, type FeedBodyClassification, type RssFetchReceipt, type RssHttpState,
+} from "./sources.js";
+export * from "./catalog.js";
 
 export const rssIntegrationManifest = {
   plugin_uuid: "92a2b080-d770-485a-b695-0bac9e9c0c46",
@@ -29,33 +37,25 @@ export const rssIntegrationManifest = {
       setup: { fields: [{ key: "channel_id", label: { key: "rss.channel.address" }, pattern: "^UC[A-Za-z0-9_-]{22}$" }],
         target: { transport: "https", url_template: youtubeChannelFeedUrl("{channel_id}") } } },
   ],
-  limits: { source_pull: { max_items: 20, deadline_ms: 60_000 } },
+  // R8 single-pull batch size; duration follows the caller's AbortSignal (no wall-clock deadline_ms kill).
+  limits: { source_pull: { max_items: 20 } },
   source_presentations: ["rss-http"],
   runtime: { scope: "home" },
-  entrypoints: [{ deployment: "local", entrypoint: "./dist/index.js" }],
+  entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
   permissions: [
     { permission: "materials:fetch", reason: "读取公开视频字幕和笔记中的图片", reason_text: { key: "rss.permission.pages.reason" } },
     { permission: "materials:read", reason: "从公开笔记中的图片提取文字", reason_text: { key: "rss.permission.images.reason" } },
     { permission: "sources:pull_public_feed", reason: "读取你选择的公开 RSS 订阅地址", reason_text: { key: "rss.permission.network.reason" } },
   ],
-  capabilities: {
-    provides: ["connector.driver.rss.v1", "signal.adapter.rss.v1"],
-  },
   artifacts: { produces: [], consumes: [] },
   ui: { contributions: ["settings.integration.rss"], locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "rss" } },
 } as const satisfies PluginManifest;
 
-export function createRssIntegrationPlugin() {
-  return definePlugin({
+export function createRssIntegrationPlugin(): PluginDefinition {
+  return pluginDefinition({
     manifest: rssIntegrationManifest,
     async start() {
       return { site_readers: siteReaders, sources: rssSources(rssIntegrationManifest), presentSource: (_id, request) => rssSourcePresentation(request) };
     },
   });
 }
-
-export * from "./http-state.js";
-
-export * from "./catalog.js";
-export * from "./custom-rss.js";
-export * from "./feed-body.js";

@@ -1,12 +1,17 @@
+import { releasePage } from "./fixtures/release-pages.js";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { createServer, get, type IncomingMessage, type RequestOptions } from "node:http";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
 import { constants, gunzipSync, gzipSync } from "node:zlib";
+import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
+import { compactPluginModule } from "../scripts/compact-plugin-module.mjs";
 import { renderWorkbenchDocument, workbenchLanguageResource } from "@molis-ai/molis-work-app-workbench";
 import { createLocalWebAssets } from "../apps/local-host/dist/web-assets.js";
-import { currentLocale, runWithLocale } from "@molis-ai/molis-work-app-local-host";
+import { currentLocale } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 
 test("W2-18-ASSET-JS-02: Workbench asset cache preserves locale, body, ETag and HEAD while avoiding repeated rendering", async t => {
   let generated = 0;
@@ -47,8 +52,8 @@ test("W2-18-ASSET-JS-02: Workbench asset cache preserves locale, body, ETag and 
   assert.equal((await fetch(url)).headers.get("etag"), etag); assert.equal(generated, 2);
 });
 
-test("FSS-20 FSS-34 FSS-35: Workbench language assets negotiate gzip and revalidate the selected representation", async t => {
-  const unexpected = () => assert.fail("a language asset never renders another Workbench asset");
+test("FSS-20 FSS-34 FSS-35: Workbench language and arrival scripts negotiate gzip and revalidate the selected representation", async t => {
+  const unexpected = () => assert.fail("a static script never renders another Workbench asset");
   const assets = createLocalWebAssets({ ptyClientFilePath: unexpected, renderer: {
     renderMolisWorkWorkbenchStylesheet: unexpected, renderMolisWorkWorkbenchClientScript: unexpected,
     renderMolisWorkArrivalStylesheet: unexpected, renderMolisWorkSettingsStylesheet: unexpected,
@@ -66,6 +71,21 @@ test("FSS-20 FSS-34 FSS-35: Workbench language assets negotiate gzip and revalid
     for await (const chunk of reply) chunks.push(chunk);
     return { status: reply.statusCode, headers: reply.headers, body: Buffer.concat(chunks) };
   };
+
+  // The arrival script is shared across languages, but its URL is stable across builds.
+  const arrival = "/assets/molis-work-arrival.js";
+  const plain = await read(arrival);
+  const compressed = await read(arrival, { headers: { "accept-encoding": "gzip" } });
+  assert.deepEqual([plain.status, compressed.status], [200, 200]);
+  assert.equal(compressed.headers["content-encoding"], "gzip");
+  assert.deepEqual(gunzipSync(compressed.body), plain.body);
+  assert.ok(compressed.body.length < plain.body.length);
+  assert.ok(plain.headers.etag && compressed.headers.etag);
+  assert.notEqual(plain.headers.etag, compressed.headers.etag);
+  assert.equal(plain.headers["cache-control"], "private, max-age=0, must-revalidate");
+  const cached = await read(arrival, { headers: { "accept-encoding": "gzip", "if-none-match": compressed.headers.etag } });
+  assert.deepEqual([cached.status, cached.headers.vary, cached.body.length], [304, "Accept-Encoding", 0]);
+  assert.equal((await read(arrival, { headers: { "if-none-match": compressed.headers.etag } })).status, 200);
 
   for (const lang of ["zh", "en"]) {
     const page = renderWorkbenchDocument({ lang, title: "Probe", body_html: "" });
@@ -151,4 +171,29 @@ test("W2-18-ASSET-JS-01 / RAC-19: served JavaScript compacts trivia while preser
   assert.deepEqual(new Function(served + "\nreturn result;")(), {
     text: "    // literal", template: "line\n    // template", interpolated: "head 1\n  literal", nested: "outer inner 2\n   kept\n  tail", block: undefined, regex: true, returned: undefined, first: 1, second: 3,
   });
+});
+
+test("pre-minified client modules are compacted per bundle and never served from a public shell asset", async t => {
+  const urlPack = PAGE_REGISTRATIONS.find(pack => pack.workbench.clientFactory instanceof URL);
+  assert.ok(urlPack && urlPack.workbench.clientFactory instanceof URL, "at least one builtin plugin declares clientFactory as a pre-minified URL");
+  const source = readFileSync(urlPack.workbench.clientFactory, "utf8");
+  const expected = compactPluginModule(source);
+  const unused = () => assert.fail("unexpected renderer call");
+  const assets = createLocalWebAssets({ ptyClientFilePath: unused, renderer: {
+    renderMolisWorkWorkbenchStylesheet: unused, renderMolisWorkWorkbenchClientScript: unused,
+    renderMolisWorkArrivalStylesheet: unused, renderMolisWorkSettingsStylesheet: unused,
+  } });
+  const pathname = `/assets/molis-work-plugins/${urlPack.manifest.plugin_uuid}.js`;
+  const server = createServer((request, response) => {
+    const handled = assets.serveWorkbenchAsset(request, response, pathname);
+    if (!handled) { response.writeHead(404); response.end(); }
+  });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => { server.closeAllConnections(); return new Promise<void>(resolve => server.close(() => resolve())); });
+  const port = (server.address() as { port: number }).port;
+  const reply = await fetch(`http://127.0.0.1:${port}${pathname}`);
+  assert.equal(reply.status, 404);
+  const packed = releasePage(urlPack.manifest.plugin_uuid).client!;
+  assert.equal(packed, expected);
+  assert.ok(Buffer.byteLength(packed, "utf8") <= Buffer.byteLength(source, "utf8"));
 });

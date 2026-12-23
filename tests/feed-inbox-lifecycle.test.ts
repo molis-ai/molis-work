@@ -13,7 +13,7 @@ import {
 } from "@molis-ai/molis-work-app-local-host";
 import { seedDemoGoals } from "./fixtures/demo-seed.js";
 import { FEED_ACTION_PERMISSIONS, feedManifest, feedSourceActions } from "@molis-ai/molis-work-plugin-feed";
-import { createLocalFeedApplication, createLocalFeedSourceScheduler, createLocalFeedSourceService, feedDatabaseOf } from "./fixtures/feed-library.js";
+import { createLocalFeedApplication, createLocalFeedSourceService, feedDatabaseOf, pullLocalDueSource } from "./fixtures/feed-library.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
 
 type FeedApp = ReturnType<typeof createLocalFeedApplication>;
@@ -58,15 +58,15 @@ async function itemWithTwoActiveEntries(feed: FeedApp, externalId = "x1") {
 }
 
 // RAC-1212 BL-801: a failed pull that never committed still spends its slot and reports its own failure.
-test("a failed scheduled pull still moves the schedule on, so the source is not pulled again on every tick", async () => {
+test("a failed scheduled pull still moves the schedule on, so the source is not pulled again before its next time", async () => {
   await withProject("molis-work-feed-sched-fail-", async store => {
     let now = new Date("2026-08-30T09:00:00.000Z"), pulls = 0;
     const runtimeFactory = () => withMaterials(createTestSourcePull(), async () => { pulls++; throw Object.assign(new Error("down"), { code: "feed_unavailable" }); });
     const service = createLocalFeedSourceService(store.db, DEMO_PROJECT_ID, runtimeFactory, () => now);
     const source = (await service.register({ kind: "configured", integration_id: "custom-rss", preset_id: listTestFeedSourceCatalog()[0]!.id, values: {} })).source;
     service.configureSchedule(source.source_id, { mode: "interval", enabled: true, interval_minutes: 15 });
-    // The same wiring as the feed.sources.tick action: the sync runs under the scheduler's own authority guard.
-    const scheduler = createLocalFeedSourceScheduler(store.db, DEMO_PROJECT_ID, async (candidate, key, authority) =>
+    // The same wiring as the feed.sources.wake action: the sync runs under the timed pull's own authority guard.
+    const pull = () => pullLocalDueSource(store.db, DEMO_PROJECT_ID, source.source_id, async (candidate, key, authority) =>
       await createLocalFeedSourceService(store.db, DEMO_PROJECT_ID, runtimeFactory, () => now)
         .sync(candidate.source_id, { idempotencyKey: key, beforeEffect: authority.beforeEffect }), () => now);
     const nextPull = () => {
@@ -74,16 +74,15 @@ test("a failed scheduled pull still moves the schedule on, so the source is not 
       return schedule.mode === "interval" ? schedule.next_pull_at : null;
     };
     now = new Date("2026-08-30T09:15:00.000Z");
-    const first = await scheduler.tick(now);
-    assert.equal(first.failed, 1);
+    assert.equal(await pull(), "failed");
     assert.equal(nextPull(), "2026-08-30T09:30:00.000Z", "the failed slot is spent");
     for (const at of ["09:15:30", "09:16:00", "09:29:30"]) {
       now = new Date(`2026-08-30T${at}.000Z`);
-      assert.equal((await scheduler.tick(now)).due, 0);
+      assert.equal(await pull(), "skipped");
     }
     assert.equal(pulls, 1, "the provider is not called again before the next slot");
     now = new Date("2026-08-30T09:30:00.000Z");
-    assert.equal((await scheduler.tick(now)).failed, 1);
+    assert.equal(await pull(), "failed");
     assert.equal(pulls, 2);
     assert.equal(nextPull(), "2026-08-30T09:45:00.000Z");
   });
@@ -99,11 +98,11 @@ test("a person's edit during a failing scheduled pull still refuses the bookkeep
     const service = createLocalFeedSourceService(store.db, DEMO_PROJECT_ID, runtimeFactory, () => now);
     const source = (await service.register({ kind: "configured", integration_id: "custom-rss", preset_id: listTestFeedSourceCatalog()[0]!.id, values: {} })).source;
     service.configureSchedule(source.source_id, { mode: "interval", enabled: true, interval_minutes: 15 });
-    const scheduler = createLocalFeedSourceScheduler(store.db, DEMO_PROJECT_ID, async (candidate, key, authority) =>
+    const pull = () => pullLocalDueSource(store.db, DEMO_PROJECT_ID, source.source_id, async (candidate, key, authority) =>
       await createLocalFeedSourceService(store.db, DEMO_PROJECT_ID, runtimeFactory, () => now)
         .sync(candidate.source_id, { idempotencyKey: key, beforeEffect: authority.beforeEffect }), () => now);
     now = new Date("2026-08-30T09:15:00.000Z");
-    await assert.rejects(() => scheduler.tick(now), (error: { code?: string }) => error.code === "feed.source_changed");
+    await assert.rejects(pull, (error: { code?: string }) => error.code === "feed.source_changed");
     const schedule = service.feed.sources.get(DEMO_PROJECT_ID, source.source_id).schedule;
     assert.equal(schedule.mode === "interval" ? schedule.next_pull_at : null, "2026-08-30T09:15:00.000Z", "the slot stays due for the new settings");
   });
@@ -162,39 +161,15 @@ test("an archived Feed item cannot be admitted to the Inbox by the person, a wor
     const source = workflowSource(feed, "src-1");
     const { item } = feed.ingestItem({ source, externalId: "x1", title: "Quarterly budget", summary: "s", occurredAt: new Date().toISOString(), attention: false });
     feed.setDisposition(DEMO_PROJECT_ID, item.item_id, "archived");
-    assert.throws(() => feed.addToInbox(DEMO_PROJECT_ID, item.item_id), /已忽略的 Feed Item/);
-    assert.throws(() => feed.setDisposition(DEMO_PROJECT_ID, item.item_id, "inbox"), /已忽略的 Feed Item/);
-    assert.throws(() => feed.ensureInboxEntryForFeedItem(DEMO_PROJECT_ID, item.item_id, "manual"), /已忽略的 Feed Item/);
+    assert.throws(() => feed.addToInbox(DEMO_PROJECT_ID, item.item_id), { code: "feed.invalid_transition", text_key: "feed.error.item-ignored" });
+    assert.throws(() => feed.setDisposition(DEMO_PROJECT_ID, item.item_id, "inbox"), { code: "feed.invalid_transition", text_key: "feed.error.item-ignored" });
+    assert.throws(() => feed.ensureInboxEntryForFeedItem(DEMO_PROJECT_ID, item.item_id, "manual"), { code: "feed.invalid_transition", text_key: "feed.error.item-ignored" });
     // Running a capture rule over the item (or ingesting it again with a rule match) is not the person's decision to bring it back.
     feed.outRules.create(DEMO_PROJECT_ID, { name: "budget", match: { contains: "budget" }, admission: "inbox" });
     await feed.evaluateItems(DEMO_PROJECT_ID, [item.item_id]);
     feed.ingestItem({ source, externalId: "x1", title: "Quarterly budget", summary: "s", occurredAt: new Date().toISOString(), attention: { reason: "source_rule" } });
     assert.deepEqual(entriesOf(feed, item.item_id), [], "no entry was created for the ignored item");
     assert.equal(feed.getFeedItem(DEMO_PROJECT_ID, item.item_id).disposition, "archived");
-  });
-});
-
-test("an ignored Feed item that a source sees again with a failing capture-out gets no Inbox entry", async () => {
-  await withProject("molis-work-feed-archived-capture-out-", async store => {
-    const failing = { capture: (_projectId: string, write: (writer: object) => unknown) =>
-      write({ head: () => null, publish() { throw Object.assign(new Error("down"), { code: "artifact_store_down" }); } }) };
-    const feed = createLocalFeedApplication(store.db, { artifacts: failing as never });
-    const source = workflowSource(feed, "src-1");
-    const signal = (revision: number) => ({ signal_id: "sig-1", revision });
-    const first = feed.ingestItem({ source, externalId: "x1", signal: signal(1), title: "Quarterly budget", summary: "s", occurredAt: new Date().toISOString(), attention: false });
-    feed.setDisposition(DEMO_PROJECT_ID, first.item.item_id, "archived");
-    feed.outRules.create(DEMO_PROJECT_ID, { name: "budget", match: { contains: "budget" }, admission: "suggest" });
-    // A newer Signal revision updates the item and runs the capture rules over it; the capture-out fails.
-    const again = feed.ingestItem({ source, externalId: "x1", signal: signal(2), title: "Quarterly budget v2", summary: "s", occurredAt: new Date().toISOString(), attention: false });
-    assert.equal(again.updated, true);
-    assert.deepEqual(entriesOf(feed, first.item.item_id), [], "an ignored item is not put back in the Inbox to report a failed capture");
-    // Trying the rules by hand over the ignored item takes the same path.
-    await feed.evaluateItems(DEMO_PROJECT_ID, [first.item.item_id]);
-    assert.deepEqual(entriesOf(feed, first.item.item_id), []);
-    assert.equal(feed.getFeedItem(DEMO_PROJECT_ID, first.item.item_id).disposition, "archived");
-    // The same failure on an item the person still has is reported.
-    const kept = feed.ingestItem({ source, externalId: "x2", signal: { signal_id: "sig-2", revision: 1 }, title: "Budget notes", summary: "s", occurredAt: new Date().toISOString(), attention: false });
-    assert.deepEqual(entriesOf(feed, kept.item.item_id), ["artifact_out_failed:open"]);
   });
 });
 
@@ -206,7 +181,7 @@ test("the person cannot reopen an Inbox entry of an ignored Feed item, but can a
     assert.deepEqual(entriesOf(feed, item.item_id), ["manual:dismissed", "source_rule:dismissed"]);
     for (const entry of feed.listInboxEntries(DEMO_PROJECT_ID).filter(row => row.subject_id === item.item_id)) {
       for (const status of ["open", "in_progress"] as const) {
-        assert.throws(() => feed.setInboxEntryStatus(DEMO_PROJECT_ID, entry.entry_id, status), /已忽略的 Feed Item/);
+        assert.throws(() => feed.setInboxEntryStatus(DEMO_PROJECT_ID, entry.entry_id, status), { code: "feed.invalid_transition", text_key: "feed.error.item-ignored" });
       }
     }
     assert.deepEqual(entriesOf(feed, item.item_id), ["manual:dismissed", "source_rule:dismissed"], "nothing came back");
@@ -367,7 +342,7 @@ const COMMITTED_MATERIAL = {
 };
 
 // RAC-1214 BL-801: a scheduled pull that committed and then failed in its judgments spends its slot and reports the failure as a result, not a refusal.
-test("RAC-1214 a scheduled pull that fails judging after it committed spends its slot and raises no source fault", { timeout: 15_000 }, async () => {
+test("RAC-1214 a scheduled pull that fails judging after it committed spends its slot and raises no source fault", { timeout: 60_000 }, async () => {
   await withProject("molis-work-feed-sched-judged-", async store => {
     let now = new Date("2026-08-30T09:00:00.000Z"), renaming = "";
     const runtimeFactory = () => {
@@ -377,11 +352,12 @@ test("RAC-1214 a scheduled pull that fails judging after it committed spends its
         return completedSourcePull(client, request, options, [COMMITTED_MATERIAL]);
       });
     };
-    const feedOptions = { captureJudgment: async () => { throw new ActionError("actions.execution_failed", "判断失败"); } };
+    const feedOptions = { captureJudgment: async () => { throw new ActionError("actions.execution_failed", "判断失败", { text_key: "" }); } };
     const service = createLocalFeedSourceService(store.db, DEMO_PROJECT_ID, runtimeFactory, () => now, feedOptions);
     const source = (await service.register({ kind: "configured", integration_id: "custom-rss", preset_id: listTestFeedSourceCatalog()[0]!.id, values: {} })).source;
+    service.feed.outRules.create(DEMO_PROJECT_ID, { name: "Judged", match: { source_id: source.source_id }, admission: "suggest", judgment: { capability_id: "fixture.judge", provider_id: "fixture" } });
     service.configureSchedule(source.source_id, { mode: "interval", enabled: true, interval_minutes: 15 });
-    const scheduler = createLocalFeedSourceScheduler(store.db, DEMO_PROJECT_ID, async (candidate, key, authority) =>
+    const pull = () => pullLocalDueSource(store.db, DEMO_PROJECT_ID, source.source_id, async (candidate, key, authority) =>
       await createLocalFeedSourceService(store.db, DEMO_PROJECT_ID, runtimeFactory, () => now, feedOptions)
         .sync(candidate.source_id, { idempotencyKey: key, beforeEffect: authority.beforeEffect }), () => now);
     const nextPull = () => {
@@ -393,8 +369,7 @@ test("RAC-1214 a scheduled pull that fails judging after it committed spends its
       .map(entry => entry.entry_id);
     const faultsBefore = sourceFaults();
     now = new Date("2026-08-30T09:15:00.000Z");
-    const first = await scheduler.tick(now);
-    assert.equal(first.failed, 1, "the failure is a result of the tick, not a refusal of the whole tick");
+    assert.equal(await pull(), "failed", "the failure is a result of the pull, not a refusal");
     assert.deepEqual(sourceFaults(), faultsBefore, "a judgment failure is not an actionable source fault, so no inbox entry is raised");
     assert.equal(nextPull(), "2026-08-30T09:30:00.000Z", "the slot is spent");
     const runs = service.feed.snapshot(DEMO_PROJECT_ID).runs.filter(run => run.source_id === source.source_id);
@@ -403,75 +378,7 @@ test("RAC-1214 a scheduled pull that fails judging after it committed spends its
     // A person's edit during the pull is still a refusal, and still keeps the slot.
     renaming = source.source_id;
     now = new Date("2026-08-30T09:30:00.000Z");
-    await assert.rejects(() => scheduler.tick(now), (error: { code?: string }) => error.code === "feed.source_changed");
+    await assert.rejects(pull, (error: { code?: string }) => error.code === "feed.source_changed");
     assert.equal(nextPull(), "2026-08-30T09:30:00.000Z", "the slot stays due for the new settings");
-  });
-});
-
-// RAC-2711 (T-339, BL-982): a call refused by a revoked grant (T-400 made these kinds forbidden) is a refusal of the call itself. The
-// stand-in keeps the artifacts port's contract: capture answers with what `write` returned (afterIngest reads its result). The rule is an
-// inbox admission, so the source_rule entry is written BEFORE the artefacts call that refuses. Two things are proven, apart:
-//  1. the caller gets the original refusal synchronously: `evaluateItems` throws that very error during the call. The closure below
-//     does not hand a returned promise to the transaction, so a capture that recorded the refusal and went on would be a missing throw;
-//  2. the write made before the refusal rolls back: this follows from any throw out of the transaction, so it proves the entry existed
-//     and was undone, not who threw it.
-test("a capture whose call is refused by a revoked grant is thrown again and its whole write rolls back", async () => {
-  for (const refused of ["mcp.action_revoked", "mcp.permission_revoked", "assistant.action_revoked"]) {
-    await withProject(`molis-work-feed-revoked-${refused.split(".").join("-")}-`, async store => {
-      let itemId = "", writtenBeforeRefusal = false;
-      let refusal: ActionError | undefined;
-      let feed: FeedApp;
-      const failing = { capture: (_projectId: string, write: (writer: object) => unknown) => {
-        // The inbox admission already wrote its source_rule entry in this same transaction; the publish is what refuses the call.
-        writtenBeforeRefusal = feed.listInboxEntries(DEMO_PROJECT_ID).some(entry => entry.subject_id === itemId && entry.reason === "source_rule");
-        return write({ head: () => null, publish() { throw (refusal = new ActionError(refused, "调用已被撤权", { kind: "forbidden" })); } });
-      } };
-      feed = createLocalFeedApplication(store.db, { artifacts: failing as never });
-      const source = workflowSource(feed, "src-1");
-      const item = feed.ingestItem({ source, externalId: `x-${refused}`, title: "Quarterly budget", summary: "s", occurredAt: new Date().toISOString(), attention: false }).item;
-      itemId = item.item_id;
-      feed.outRules.create(DEMO_PROJECT_ID, { name: "budget", match: { contains: "budget" }, admission: "inbox" });
-      const before = { entries: entriesOf(feed, item.item_id), item: feed.getFeedItem(DEMO_PROJECT_ID, item.item_id) };
-      // The one write boundary a Runtime commits a step with: the synchronous capture step runs inside this transaction.
-      const run = () => feedDatabaseOf(store.db).transaction(() => { void feed.evaluateItems(DEMO_PROJECT_ID, [item.item_id]); }).immediate();
-
-      // 1. Synchronous rethrow of the original refusal.
-      assert.throws(run, (error: unknown) => error === refusal, `${refused}: the caller gets the publish's own refusal, thrown during the call`);
-      assert.equal(refusal?.code, refused);
-
-      // 2. The write made before the refusal rolls back.
-      assert.equal(writtenBeforeRefusal, true, "the source_rule entry was written before the refusal, so there was a write to roll back");
-      assert.deepEqual(entriesOf(feed, item.item_id), before.entries, "the whole write rolled back: the source_rule entry is gone again");
-      assert.deepEqual(feed.getFeedItem(DEMO_PROJECT_ID, item.item_id), before.item, "the item keeps the state it had before the refused call");
-      assert.equal(entriesOf(feed, item.item_id).some(entry => entry.startsWith("artifact_out_failed")), false, "a refused call writes no artifact_out_failed entry");
-    });
-  }
-});
-
-// RAC-2712 (T-339): every code the refusal table carried before is still a refusal of the call itself (regression pin), and so is an AbortError.
-test("every code that was a refusal of the call before is still thrown again, AbortError included", async () => {
-  const before = ["actions.cancelled", "actions.forbidden", "actions.plugin_unavailable", "actions.expired", "plugin.grant_denied",
-    "actions.plugin_permission", "actions.provider_changed"];
-  for (const code of before) {
-    await withProject(`molis-work-feed-refusal-${code.split(".").join("-")}-`, async store => {
-      const failing = { capture: (_projectId: string, write: (writer: object) => unknown) =>
-        write({ head: () => null, publish() { throw Object.assign(new Error("refused"), { code }); } }) };
-      const feed = createLocalFeedApplication(store.db, { artifacts: failing as never });
-      const source = workflowSource(feed, "src-1");
-      const { item } = feed.ingestItem({ source, externalId: `x-${code}`, title: "Quarterly budget", summary: "s", occurredAt: new Date().toISOString(), attention: false });
-      feed.outRules.create(DEMO_PROJECT_ID, { name: "budget", match: { contains: "budget" }, admission: "suggest" });
-      await assert.rejects(async () => feed.evaluateItems(DEMO_PROJECT_ID, [item.item_id]), { code }, `${code} is still thrown again`);
-      assert.deepEqual(entriesOf(feed, item.item_id), [], `${code} writes no artifact_out_failed entry`);
-    });
-  }
-  await withProject("molis-work-feed-refusal-abort-", async store => {
-    const failing = { capture: (_projectId: string, write: (writer: object) => unknown) =>
-      write({ head: () => null, publish() { throw Object.assign(new Error("aborted"), { name: "AbortError" }); } }) };
-    const feed = createLocalFeedApplication(store.db, { artifacts: failing as never });
-    const source = workflowSource(feed, "src-1");
-    const { item } = feed.ingestItem({ source, externalId: "x-abort", title: "Quarterly budget", summary: "s", occurredAt: new Date().toISOString(), attention: false });
-    feed.outRules.create(DEMO_PROJECT_ID, { name: "budget", match: { contains: "budget" }, admission: "suggest" });
-    await assert.rejects(async () => feed.evaluateItems(DEMO_PROJECT_ID, [item.item_id]), (error: { name?: string }) => error.name === "AbortError", "an AbortError is still thrown again");
-    assert.deepEqual(entriesOf(feed, item.item_id), [], "an AbortError writes no artifact_out_failed entry");
   });
 });

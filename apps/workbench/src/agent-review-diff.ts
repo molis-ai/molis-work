@@ -1,6 +1,7 @@
 import type { DiffOp, TextDiff } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
+import type { AgentReviewRecoveryView, AgentTextReviewDocument, AgentWriteChecks } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { dateArg as date, renderCheckLine, say as readRef, t, type MwCheckFact } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 // R8: unified diff's conventional three lines of context, for the preview only.
 const DIFF_CONTEXT = 3;
@@ -43,13 +44,13 @@ export function reviewDiffFields(diff: TextDiff): DiffPageField[] {
   return pages;
 }
 
-/** All pages are part of this immutable card. Opening a page needs neither a new read grant nor a network round trip. */
+/** All pages are part of this immutable card. Opening a page needs neither a new read grant nor a network round trip. `detail` can carry a file name. */
 export function renderFullChange(pages: readonly { label: string; value: string }[], detail: string, escape: Escape): string {
   const body = pages.map((page, index) => {
     const content = `<pre translate="no"><code>${escape(page.value)}</code></pre>`;
-    return pages.length === 1 ? content : `<details data-review-detail="${detail}-${index}"${index === 0 ? " open" : ""}><summary>${escape(page.label)}</summary>${content}</details>`;
+    return pages.length === 1 ? content : `<details data-review-detail="${escape(`${detail}-${index}`)}"${index === 0 ? " open" : ""}><summary>${escape(page.label)}</summary>${content}</details>`;
   }).join("");
-  return `<details class="agent-review-full" data-review-detail="${detail}"><summary>${escape(t.text("workbench.agent-review.full-change"))}</summary>${body}</details>`;
+  return `<details class="agent-review-full" data-review-detail="${escape(detail)}"><summary>${escape(t.text("workbench.agent-review.full-change"))}</summary>${body}</details>`;
 }
 
 export function renderTextDiff(diff: TextDiff, detail: string, escape: Escape): { html: string; added: number; removed: number } {
@@ -78,4 +79,60 @@ export function renderTextDiff(diff: TextDiff, detail: string, escape: Escape): 
   const full = shown < rows.length ? renderFullChange(reviewDiffFields(diff), detail, escape) : "";
   const coarse = diff.coarse ? `<p class="agent-review-meta">${escape(t.text("workbench.agent-review.diff-coarse"))}</p>` : "";
   return { html: `<div class="agent-review-diff-wrap"><table class="agent-review-diff" aria-label="${escape(t.text("workbench.agent-review.diff"))}"><tbody>${body.join("")}</tbody></table></div>${full}${coarse}`, added, removed };
+}
+
+const UNCHECKED = {
+  "no-server": "workbench.agent-review.checks-unchecked-no-server",
+  missing: "workbench.agent-review.checks-unchecked-missing",
+  incomplete: "workbench.agent-review.checks-unchecked-incomplete",
+  failed: "workbench.agent-review.checks-unchecked-failed",
+  silent: "workbench.agent-review.checks-unchecked-silent",
+} as const;
+
+/**
+ * The check line of a file card (Coding A4-2, docs/design/coding-daily-basics scheme A): under the file's name, whether the proposed
+ * text brings new errors and what formatting did, each with its source; the errors one per row. With new errors the card's primary
+ * becomes 先让它修好, a refusal whose reason (`note`) hands the errors back to the round, unless the person writes their own.
+ * 没查 is said with its cause, never drawn as 没有错误; a card with no check (no hook, or a text the check did not see) shows none.
+ */
+export function reviewChecks(document: AgentTextReviewDocument): { readonly html: string; readonly note?: string } {
+  const checks = document.checks;
+  if (!checks) return { html: "" };
+  const facts: MwCheckFact[] = [diagnosticsFact(checks.diagnostics)];
+  const formatting = checks.formatting;
+  if (formatting.state === "formatted") facts.push({ state: "done", text: t.text("workbench.agent-review.checks-formatted", { n: formatting.lines }), source: formatting.source });
+  if (formatting.state === "failed") facts.push({ state: "failed", text: t.text("workbench.agent-review.checks-format-failed"), source: formatting.reason.split("\n")[0]!.slice(0, 120) });
+  const diagnostics = checks.diagnostics;
+  const errors = diagnostics.state === "errors" ? diagnostics.errors.map(error => ({ code: error.code, where: t.text("workbench.agent-review.checks-line", { line: error.line }), text: error.text })) : [];
+  const html = renderCheckLine({ label: t.text("workbench.agent-review.checks-label"), facts, errors, attrs: { "data-agent-review-checks": "" } });
+  if (diagnostics.state !== "errors") return { html };
+  const count = diagnostics.errors.length + diagnostics.more;
+  const list = diagnostics.errors.map(error => `${document.target_path}:${error.line} ${error.code} ${error.text}`).join("\n");
+  return { html, note: t.text("workbench.agent-review.checks-fix-note", { n: count, errors: list }) };
+}
+
+function diagnosticsFact(diagnostics: AgentWriteChecks["diagnostics"]): MwCheckFact {
+  if (diagnostics.state === "clean") return { state: "done", text: t.text("workbench.agent-review.checks-clean"), source: diagnostics.source };
+  if (diagnostics.state === "errors") return { state: "failed", text: t.text("workbench.agent-review.checks-errors", { n: diagnostics.errors.length + diagnostics.more }), source: diagnostics.source };
+  return {
+    state: "idle", text: t.text(UNCHECKED[diagnostics.cause]),
+    ...(diagnostics.cause === "failed" ? { source: diagnostics.reason.split("\n")[0]!.slice(0, 120) } : {}),
+  };
+}
+
+/**
+ * One representation of a fixed recovery view, for any plugin's uncertain operation (batch 109-2): what the kind's own reconcile action
+ * answered, and when.
+ */
+export function renderAgentReviewRecovery(view: AgentReviewRecoveryView, escape: Escape): string {
+  const observation = view.observation;
+  return `<section class="agent-review-doc" aria-label="${t("workbench.agent-review.recovery")}" data-review-recovery-view data-review-revision="${escape(observation?.revision ?? "")}">
+    ${typeof view.message === "string" ? `<p role="status" translate="no">${escape(view.message)}</p>` : `<p role="status">${readRef(view.message)}</p>`}
+    ${observation ? `<p>${escape(t.text("workbench.agent-review.recovery-observed", { at: date(observation.observed_at, "datetime") }))}</p>` : ""}
+    <button class="mw-btn" type="button" data-review-recheck>${t("workbench.agent-review.recheck")}</button>
+    ${view.receipt.effect_uncertain ? `<p>${t("workbench.agent-review.recovery-hint")}</p>
+      <label class="mw-field"><span class="mw-field__label">${t("workbench.agent-review.recovery-reason")}</span><textarea class="mw-textarea" data-slot="textarea" data-review-recovery-reason aria-label="${t("workbench.agent-review.recovery-reason")}" rows="3" ${view.can_confirm_not_happened ? "" : "disabled"}></textarea></label>
+      <button class="mw-btn" type="button" data-review-confirm-not ${view.can_confirm_not_happened ? "" : "disabled"}>${t("workbench.agent-review.close-not-happened")}</button>` : ""}
+    <p data-review-recovery-error role="alert"></p>
+  </section>`;
 }

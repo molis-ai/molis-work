@@ -11,7 +11,6 @@
     "dropbox.connection.token-label": "Dropbox access token",
     "dropbox.guide.mcp-connected-note": "The official remote Dropbox MCP service is in beta.",
     "dropbox.guide.mcp-link": "View the official Dropbox MCP (beta)",
-    "dropbox.guide.mcp-note": "The official remote Dropbox MCP service is in beta. Molis Work hasn’t integrated it yet.",
     "dropbox.guide.oauth-link": "View Dropbox OAuth guide",
     "dropbox.guide.token-note": "Create an app in the Dropbox App Console and paste its access token here.",
     "dropbox.setup.open-dropbox-app-console": "Open Dropbox App Console",
@@ -23,6 +22,9 @@
     "dropbox.file.read": "Read a Dropbox file",
     "dropbox.file.read.description": "Get a Dropbox file as a material by path or file ID.",
     "dropbox.file.upload": "Upload to Dropbox",
-    "dropbox.file.upload.description": "Upload the selected file to a new Dropbox path including its file name."
+    "dropbox.file.upload.description": "Upload the selected file to a new Dropbox path including its file name.",
+    "dropbox.does.things": "files",
+    "dropbox.does.writes": "uploading or renaming",
+    "dropbox.does.watches": "changed files"
   }
 }

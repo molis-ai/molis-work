@@ -8,7 +8,8 @@ import { MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-
 import type { OnboardingDraftBatch } from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
 import { ASSISTANT_PLUGIN_ID, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { bindActionClient, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { homePrompts, installHostUiText, LOCALE_COOKIE, MolisWorkLocalHost, molisWorkHostProjectReference, replyLanguage, runWithLocale, type WebLocale } from "@molis-ai/molis-work-app-local-host";
+import { homePrompts, installHostUiText, LOCALE_COOKIE, MolisWorkLocalHost, molisWorkHostProjectReference, replyLanguage, type WebLocale } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { TODO_ACTION_PERMISSIONS, TODO_PLUGIN_ID, todoActions, todoDateActions, todoManifest, todoOrganizeActions, todoSkills } from "@molis-ai/molis-work-plugin-todo";
 import { replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
 import { READ_MATERIALS } from "@molis-ai/molis-work-service-agent-host";
@@ -233,7 +234,10 @@ for (const [locale, scopeText, evidenceTitle, contextTokens] of [
   const data = JSON.parse(lines[2]!);
   assert.deepEqual(data.materials, [{ material: 1, title, received_at: null, text }]);
   assert.ok(!pages[1]!.includes("scope-tail"));
-  assert.ok(wireSystem(first).endsWith(ordered));
+  // The schema precedes Work's instructions. Only the SDK's date follows the reply language.
+  const system = wireSystem(first), date = system.lastIndexOf("\n\n");
+  assert.ok(system.slice(0, date).endsWith(ordered));
+  assert.ok(system.slice(date + 2).startsWith("Today's date "));
   const register = homePrompts(home), uses = register.uses(key(basic));
   assert.equal(uses.length, 1);
   assert.ok(uses[0]!.call_id);

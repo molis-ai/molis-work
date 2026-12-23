@@ -1,7 +1,7 @@
 import type { PromptCall, PromptDeclaration, PromptDefinition, PromptUse } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { AgentPromptText } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { promptErrors } from "@molis-ai/molis-work-contracts/services/prompts";
-import { promptHash, type PromptEditor } from "@molis-ai/molis-work-service-prompts";
+import { promptHash, type ProjectGuidancePromptEntry, type PromptEditor } from "@molis-ai/molis-work-service-prompts";
 
 /** One role's prompt as a definition hands it to the Host: declared, with its body. */
 export function agentPrompt(prompt_id: string, body: string, extra: Partial<PromptDefinition> = {}): PromptDefinition {
@@ -18,6 +18,9 @@ export function resolvedPrompt(prompt_id: string, body: string, extra: Partial<A
   return { prompt_id, body, hash: promptHash(body), ...extra };
 }
 
+/** A confirmed project guidance entry, as the Host's read gives the Agent Host for a round's project layer. */
+export const guidanceEntry = (content: string, position = 1): ProjectGuidancePromptEntry => ({ guidance_id: `g${position}`, kind: "constraint", content, position });
+
 /** What a Manifest's `prompts` says of these, without their bodies. */
 export const declarationsOf = (prompts: readonly PromptDefinition[]): PromptDeclaration[] => prompts.map(({ body: _body, ...declaration }) => declaration);
 
@@ -30,7 +33,7 @@ export const promptCall = (prompt: Pick<PromptDefinition, "prompt_id">, data: st
 /** The register of a Host test that keeps none: each round runs what its own definition declares, and nothing else. */
 export const declaredPrompts = {
   inForce(owner: string, id: string, declared?: PromptDefinition): { body: string; use: PromptUse } {
-    if (!declared) throw promptErrors.not_found("没有登记这段 Prompt", { key: `${owner}/${id}` });
+    if (!declared) throw promptErrors.not_found("Prompt not registered", { key: "workbench.prompts.error.not-found" }, { key: `${owner}/${id}` });
     return { body: declared.body, use: { key: `${owner}/${id}`, hash: promptHash(declared.body), user_revision: null } };
   },
   recordUse(): void {},
@@ -42,7 +45,7 @@ export const allowedEditor = (actor_id: string): PromptEditor => ({ actor_id, ma
 /** Resolve a granted action in an actual SDK request. Display titles and mentions in prose cannot identify it. */
 export function offeredAction(tools: readonly { name: string; description?: string }[] | undefined, provider: string, capability: string) {
   const identity = `[${provider} / ${capability}]`;
-  return tools?.find(tool => tool.name.startsWith("molis-action-") && tool.description?.split("\n", 1)[0]?.endsWith(identity));
+  return tools?.find(tool => tool.name.startsWith("act__") && tool.description?.split("\n", 1)[0]?.endsWith(identity));
 }
 
 /** Find a child by the tools the real SDK request offers, independent of the page's language. */

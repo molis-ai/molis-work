@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-host-base";
 import { once } from "node:events";
 import { existsSync, promises as fs } from "node:fs";
 import { mkdtemp, mkdir, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
@@ -7,7 +8,7 @@ import { dirname, join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { WebSocket } from "ws";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { captureHostLog, createMolisWorkLocalHost, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
+import { createMolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { grantProjectTerminal, linkOutputFolder, projectTerminalProbe, startProjectTerminal, type ProjectTerminalProbe } from "./fixtures/project-terminal.js";
 
@@ -203,8 +204,9 @@ test("RAC-1330 RAC-2568 project deletion refuses a live plugin terminal and succ
     const body = { delete_confirmed: true, idempotency_key: "live-terminal-delete" };
     const blocked = await post(deletePath, body);
     assert.equal(blocked.status, 409);
-    const blockedBody = await blocked.json() as { error: string; code?: string };
-    assert.match(blockedBody.error, /关闭.*终端/);
+    const blockedBody = await blocked.json() as { error: string; code?: string; text_key: string };
+    assert.equal(blockedBody.text_key, "workbench.project-deletion-service.close-running-terminals-project-before-deleting");
+    assert.ok(blockedBody.error.includes("：live。"), `the refusal names the terminal: ${blockedBody.error}`);
     assert.equal(blockedBody.code, "catalog.project_terminal_live");
     assert.equal(existsSync(project.database_path), true);
     socket.send(JSON.stringify({ type: "kill", panelId: panel.panel_id }));
@@ -412,4 +414,35 @@ test("project-runtime treats ENOENT during concurrent project deletion the same 
   const response = await read;
   assert.equal(response.status, 404);
   assert.equal((await response.json() as { code?: string }).code, "catalog.project_not_found");
+});
+
+test("PR-08 / P2-08: project rename returns 400 on malformed percent-encoding instead of 500", async t => {
+  const { post } = await fixture(t);
+  const response = await post("/api/settings/projects/%zz/rename", { display_name: "新名称" });
+  assert.equal(response.status, 400);
+  assert.equal(((await response.json()) as { code?: string }).code, "host.request_path_invalid");
+});
+
+test("PR-08 / P0-14: ProjectDeletionService.deleteProject re-checks beforeEffect after async releaseProject", async t => {
+  const { ProjectDeletionService } = await import("../apps/local-host/dist/project-deletion-service.js");
+  const { homeDirectory, withCatalog, project, localHost } = await fixture(t);
+  let revoked = false;
+  const origClose = localHost.closeProject.bind(localHost);
+  const service = new ProjectDeletionService(withCatalog, {
+    isPanelAlive: () => false,
+    isProjectBusy: () => false,
+    releaseProject: async dbPath => {
+      await origClose(dbPath);
+      revoked = true;
+    },
+  });
+  await assert.rejects(
+    service.deleteProject(
+      homeDirectory,
+      { project_id: project.project_id, actor_id: "test-user", delete_confirmed: true, idempotency_key: "revoked-mid-release", output_files: "keep" },
+      () => { if (revoked) throw new Error("REVOKED_DURING_RELEASE"); },
+    ),
+    /REVOKED_DURING_RELEASE/,
+  );
+  assert.equal(existsSync(project.database_path), true, "catalog delete must not run after revocation during releaseProject");
 });

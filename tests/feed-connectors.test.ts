@@ -9,8 +9,8 @@ import test from "node:test";
 
 
 import { accountSourceRecord } from "./fixtures/feed-account-source.js";
-import { createGithubProvider } from "@molis-ai/molis-work-integration-catalog";
-import { createGmailProvider } from "@molis-ai/molis-work-integration-catalog";
+import { createGithubProvider, createGmailIntegrationPlugin, createGmailProvider, createRssIntegrationPlugin } from "@molis-ai/molis-work-integration-catalog";
+import { connectorReadFailure } from "@molis-ai/molis-work-service-connectors/testing";
 import type { IntegrationProviderItem as ConnectorIngestItem, IntegrationProviderPort as ConnectorPort, IntegrationProviderSyncResult } from "@molis-ai/molis-work-contracts/platform/plugin";
 type ConnectorSyncFailure = Extract<IntegrationProviderSyncResult, { ok: false }>;
 type ConnectorSyncSuccess = Extract<IntegrationProviderSyncResult, { ok: true }>;
@@ -24,7 +24,7 @@ import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { createLocalFeedApplication, createLocalFeedConnectorSync, seedLocalFeedSourceAccount } from "./fixtures/feed-library.js";
 
 /** A sync the provider reported as failed is one Feed code, and the provider's own code (what a run and a source fault store) rides in its details. */
-function providerFailure(error: unknown, providerCode: string): boolean {
+function providerFailure(error: unknown, providerCode: string): error is ActionError {
   return error instanceof ActionError && error.code === "feed.connector_failed" && error.details?.error_code === providerCode;
 }
 
@@ -558,8 +558,10 @@ test("Connector service persists cursor only after success and safely replays or
       async sync() { calls += 1; return next; },
     };
     const service = connectorService(store, home, port);
+    const name = "我的  订阅「週報」🌿";
     const source = service.feed.sources.upsert({
       ...service.accountSource("github"),
+      name,
       status: "active",
     });
 
@@ -567,7 +569,7 @@ test("Connector service persists cursor only after success and safely replays or
     assert.equal(first.created, 2);
     assert.deepEqual(first.source.cursor, cursor1);
     assert.equal(first.source.account_label, "@molis-work-user");
-    assert.equal(first.source.config.scope, "GitHub 通知 · Molis Work 只调用 GET · notifications scope");
+    assert.equal(first.source.config.scope, "GitHub 通知 · 来源同步只调用 GET · notifications scope");
     const firstItems = service.feed.snapshot(DEMO_PROJECT_ID).feed_items.filter((item) => item.source_id === source.source_id);
     const issue = firstItems.find((item) => item.external_id?.endsWith(":issue-1"));
     assert.equal(issue?.item_type, "feed");
@@ -583,7 +585,14 @@ test("Connector service persists cursor only after success and safely replays or
     next = failure("needs_auth");
     await assert.rejects(
       service.sync(source.source_id, { idempotencyKey: "connector-sync-0002" }),
-      (error: unknown) => providerFailure(error, "connector.needs_auth") && /管理账号连接/.test((error as Error).message),
+      (error: unknown) => {
+        assert.ok(providerFailure(error, "connector.needs_auth"));
+        assert.equal(error.text_key, "feed.error.source-reauthorize");
+        assert.deepEqual(error.text_args, { name });
+        assert.equal(error.recovery, "reconnect", "a source whose account needs signing in again offers the connection settings");
+        assert.ok(!error.message.includes(name));
+        return true;
+      },
     );
     assert.deepEqual(service.feed.sources.get(DEMO_PROJECT_ID, source.source_id).cursor, cursor1);
     const fault = service.feed.listInboxEntries(DEMO_PROJECT_ID).find(
@@ -666,7 +675,7 @@ test("Connector configuration failure is terminal: replaying the key never pulls
     let refused: unknown;
     await assert.rejects(service.sync(source.source_id, { idempotencyKey: "connector-private-address-1" }), (error: unknown) => {
       refused = error;
-      return providerFailure(error, "connector.configuration");
+      return providerFailure(error, "connector.configuration") && error.text_key === "feed.error.pull-configuration";
     });
     assert.deepEqual(
       { category: toFeedPublicError(refused).category, retryable: toFeedPublicError(refused).retryable, user_action: toFeedPublicError(refused).user_action },
@@ -742,7 +751,7 @@ test("disconnected connector stops before any Provider pull", async () => {
     assert.equal(disconnected.status, "disconnected");
     await assert.rejects(
       service.sync(disconnected.source_id, { idempotencyKey: "disconnected-must-not-pull" }),
-      (error: unknown) => error instanceof ActionError && error.code === "feed.connector_needs_auth",
+      (error: unknown) => error instanceof ActionError && error.code === "feed.connector_needs_auth" && error.text_key === "feed.error.account-disconnected" && error.recovery === "reconnect",
     );
     assert.equal(calls, 0);
   });
@@ -781,6 +790,71 @@ test("Connector interruption is recoverable with the same idempotency key", asyn
     assert.equal(retried.run.recovery_count, 1);
     assert.deepEqual(retried.source.cursor, { since: "cursor-after-retry" });
     assert.equal(calls, 2);
+  });
+});
+
+test("P1-63: post-capture judgment failure leaves a completed account pull active with completed outcome", async () => {
+  await withBoard(async (store, home) => {
+    let judgmentCalls = 0;
+    const cursor1 = {
+      v: 1,
+      provider: "github",
+      mode: "live",
+      account_login: "molis-work-user",
+      granted_scopes: ["notifications", "read:user"],
+      authorization_kind: "classic_pat_or_oauth_notifications",
+      next_poll_at: "2026-08-30T10:02:00.000Z",
+      synced_at: "2026-08-30T10:00:00.000Z",
+    };
+    const port: ConnectorPort = {
+      type: "github",
+      async health() { return { ok: true, status: "connected", message: "stub" }; },
+      async sync() {
+        return success([{
+          externalId: "issue-post-capture",
+          title: "Launch update",
+          summary: "Needs judgment after commit",
+          kind: "issue",
+          priority: "medium",
+          tags: ["github"],
+          attention: false,
+        }], cursor1);
+      },
+    };
+    const feed = createLocalFeedApplication(store.db, {
+      captureJudgment: async () => {
+        judgmentCalls += 1;
+        throw new Error("post-capture judgment failed");
+      },
+    });
+    const connectors = createLocalFeedConnectorSync(store.db, DEMO_PROJECT_ID, home, () => port, feed);
+    const source = feed.sources.upsert({ ...accountSourceRecord("github"), status: "active" });
+    seedLocalFeedSourceAccount(home, source);
+    feed.outRules.create(DEMO_PROJECT_ID, {
+      name: "judge",
+      match: { source_id: source.source_id },
+      judgment: { capability_id: "fixture.judge", provider_id: "fixture" },
+    });
+
+    await assert.rejects(
+      connectors.sync(source.source_id, { idempotencyKey: "connector-post-capture-fail-1" }),
+      /post-capture judgment failed/u,
+    );
+    assert.equal(judgmentCalls, 1);
+    const persisted = feed.sources.get(DEMO_PROJECT_ID, source.source_id);
+    assert.equal(persisted.status, "active");
+    assert.equal(persisted.last_outcome, "completed");
+    assert.ok(persisted.last_sync_at);
+    assert.equal(persisted.last_error_code, null);
+    assert.deepEqual(persisted.cursor, cursor1);
+    assert.equal(
+      (store.db.prepare("SELECT COUNT(*) AS n FROM events WHERE project_id = ? AND object_id = ? AND type = 'feed_connector.sync_interrupted'").get(DEMO_PROJECT_ID, source.source_id) as { n: number }).n,
+      0,
+    );
+    assert.equal(
+      feed.listInboxEntries(DEMO_PROJECT_ID).some(entry => entry.subject_type === "source_fault" && entry.subject_id === source.source_id),
+      false,
+    );
   });
 });
 
@@ -1017,4 +1091,67 @@ test("BFR-04 live account setup rejects a missing path, ordinary Home and symlin
   await assert.rejects(preparedLiveFeedHome(undefined), /Set MOLIS_WORK_LIVE_FEED_HOME/u);
   await assert.rejects(preparedLiveFeedHome(ordinaryHome), /Use a dedicated Home/u);
   await assert.rejects(preparedLiveFeedHome(link), /must be a private directory/u);
+});
+
+test("P1-80 gmail sync preserves 429 Retry-After and identity classifies 403 service_disabled as configuration", async () => {
+  const now = Date.parse("2026-12-19T12:00:00.000Z");
+  const gmail = createGmailProvider({
+    accessToken: "fixture-token",
+    getNowMs: () => now,
+    fetchImpl: async () => new Response(null, { status: 429, headers: { "retry-after": "120" } }),
+  });
+  const synced = await gmail.sync({ cursor: null }, connectorControl());
+  assert.equal(synced.ok, false);
+  if (!synced.ok) {
+    assert.equal(synced.failure, "rate_limited");
+    assert.equal(synced.httpStatus, 429);
+    assert.equal(synced.retryAfterAt, "2026-12-19T12:02:00.000Z");
+  }
+  const health = await gmail.health(connectorControl());
+  assert.equal(health.ok, false);
+  assert.equal(health.failure, "rate_limited");
+  assert.equal(health.retryAfterAt, "2026-12-19T12:02:00.000Z");
+
+  const plugin = createGmailIntegrationPlugin({ providerFor: () => gmail });
+  const started = await plugin.start({ requireGrant() {} } as never);
+  const identity = await started.accounts!.gmail!.identity({
+    signal: new AbortController().signal,
+    current() {},
+    async beforeEffect() {},
+    account: {
+      describe: async () => ({ bound: true, display_name: "Ada" }),
+      request: async () => ({
+        status: 403,
+        authenticated: true,
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ error: { errors: [{ reason: "service_disabled" }] } }),
+      }),
+    },
+  });
+  assert.equal(identity.ok, false);
+  if (!identity.ok) {
+    assert.equal(identity.failure, "configuration");
+    assert.equal(identity.http_status, 403);
+    assert.equal(connectorReadFailure(identity).code, "connector.connection.invalid");
+  }
+});
+
+test("P1-81 rss preserves WAF HTML as retryable provider feed_blocked_html and non-RSS HTML as configuration feed_not_rss", async () => {
+  const plugin = createRssIntegrationPlugin();
+  const started = await plugin.start({ requireGrant() {} } as never);
+  const pull = (await started.sources!["custom-rss"]!({ config: {}, has_account: false } as never)).connector_driver;
+  for (const [body, expectedFailure, expectedCode] of [
+    ["<html><body>火山引擎安全验证 captcha</body></html>", "provider", "feed_blocked_html"],
+    ["<html><body>Welcome to example site</body></html>", "configuration", "feed_not_rss"],
+  ] as const) {
+    const result = await pull.poll({ cursor: null }, {
+      ...connectorControl(),
+      request: async () => ({ status: 200, body, final_url: "https://36kr.com/feed", content_type: "text/html" }),
+    });
+    assert.equal(result.ok, false);
+    if (!result.ok) {
+      assert.equal(result.failure, expectedFailure);
+      assert.equal(result.details?.error_code, expectedCode);
+    }
+  }
 });

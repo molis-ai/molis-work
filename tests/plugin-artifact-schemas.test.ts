@@ -1,22 +1,20 @@
+import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import { compileActionSchema } from "@molis-ai/molis-work-kernel";
 import { formActions } from "@molis-ai/molis-work-plugin-form";
 import { pptActions } from "@molis-ai/molis-work-plugin-ppt";
 import { datasetActions } from "@molis-ai/molis-work-plugin-dataset";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
-import { access, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
 import test from "node:test";
 import * as module from "@molis-ai/molis-work-module-artifacts";
 import { catalogProblems, homeStores } from "@molis-ai/molis-work-app-local-host";
-import { artifactBrowserUiContribution, artifactReferenceUiContribution, BUILTIN_PLUGIN_CATALOG, clientPluginDirectory, createWorkbenchUiHost, railEntries } from "@molis-ai/molis-work-app-workbench";
+import { artifactBrowserUiContribution, artifactReferenceUiContribution, clientPluginDirectory, createWorkbenchUiHost, railEntries } from "@molis-ai/molis-work-app-workbench";
 import { withPageText } from "./fixtures/page-text.js";
 
 const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 
 test("RAC-2340 platform Artifact navigation and declared surfaces remain reachable without any project Plugins", () => withPageText("zh", [], () => {
-  assert.equal(BUILTIN_PLUGIN_CATALOG.some(entry => entry.manifest.plugin_uuid === "artifacts"), false);
+  assert.equal(PAGE_REGISTRATIONS.some(entry => entry.manifest.plugin_uuid === "artifacts"), false);
   const nav = railEntries([], []);
   assert.deepEqual(nav.map(entry => [entry.id, entry.platform]), [["artifacts", true], ["sessions", true]]);
   const tabs = clientPluginDirectory([]);
@@ -24,42 +22,42 @@ test("RAC-2340 platform Artifact navigation and declared surfaces remain reachab
   const directory = new Map(tabs.map(entry => [entry.id, entry]));
   assert.equal(directory.get("home")?.icon, "home");
   assert.equal(directory.get("market")?.icon, "grid");
-  for (const [id, icon, acceptsObjects, hue] of [["artifacts", "package", true, "pink"], ["sessions", "history", false, "indigo"]] as const) {
+  for (const [id, icon, acceptsObjects] of [["artifacts", "package", true], ["sessions", "history", true]] as const) {
     const entry = directory.get(id);
     assert.ok(entry);
-    assert.deepEqual([entry.icon, entry.accepts_objects, entry.hue], [icon, acceptsObjects, hue]);
+    assert.deepEqual([entry.icon, entry.accepts_objects], [icon, acceptsObjects]);
   }
   const host = createWorkbenchUiHost([]);
   assert.equal(host.list().length, 2);
   const html = host.mountDeclared({ contribution_id: "io.molis.work.native.artifacts.reference.v1", surface: "reference",
-    model: { value: "result", label: "kept", primitives: { text: (text: string) => text, escape: (text: string) => text, icon: () => "" } } }).html;
+    model: { value: "result", label: "kept" } }).html;
   assert.match(html, /data-copy-value="result"/u);
 }));
 
 test("RAC-2341 resolved registrations cannot take the platform key or replace its declared UI", () => {
-  assert.deepEqual(catalogProblems(BUILTIN_PLUGIN_CATALOG), []);
+  assert.deepEqual(catalogProblems(PAGE_REGISTRATIONS), []);
   const alias = ["arti", "facts"].join("");
-  const first = BUILTIN_PLUGIN_CATALOG[0]!;
+  const first = PAGE_REGISTRATIONS[0]!;
   assert.match(catalogProblems([{ ...first, manifest: { ...first.manifest, plugin_uuid: alias } }]).join("\n"), /id belongs to the platform/u);
   const host = createWorkbenchUiHost([]), before = host.list();
   assert.throws(() => host.register({ ...artifactBrowserUiContribution, descriptor: { ...artifactBrowserUiContribution.descriptor, plugin_id: "ea99aaa1-4179-4f08-861a-8ad6299c344d" } }), { code: "ui_host.contribution_conflict" });
   assert.deepEqual(host.list(), before);
 });
 
-test("form, presentation and dataset promotion return a version UUID independent of display numbering", () => {
-  for (const { promote } of [formActions, pptActions, datasetActions]) {
-    const { artifact } = promote.action.output_schema!.properties as Record<string, Record<string, unknown>>;
+test("pinning a form, presentation or dataset returns a version UUID independent of display numbering", () => {
+  for (const { artifactPin } of [formActions, pptActions, datasetActions]) {
+    const { artifact } = artifactPin.action.output_schema!.properties as Record<string, Record<string, unknown>>;
     const valid = compileActionSchema(artifact!);
-    assert.equal(valid({ version_uuid: "18102f22-c91e-49df-8a7b-597bd5125478" }), true, promote.capability_id);
-    assert.equal(valid({ artifact_id: "example", version: 1 }), false, promote.capability_id);
-    assert.equal(valid({ version_uuid: "example" }), false, promote.capability_id);
+    assert.equal(valid({ version_uuid: "18102f22-c91e-49df-8a7b-597bd5125478" }), true, artifactPin.capability_id);
+    assert.equal(valid({ artifact_id: "example", version: 1 }), false, artifactPin.capability_id);
+    assert.equal(valid({ version_uuid: "example" }), false, artifactPin.capability_id);
   }
 });
 
-test("RAC-2344 Artifact originals remain registered for Home snapshot and purge under their Module owner", () => {
-  const stores = homeStores().stores.filter(store => store.path === "artifacts");
-  assert.equal(stores.length, 1);
-  assert.equal(stores[0]!.owner, "modules/artifacts");
+test("RAC-2344 the 成果库 keeps no Home folder of its own: its bodies and big originals are Home assets, snapshotted and purged with them", () => {
+  const stores = homeStores().stores;
+  assert.deepEqual(stores.filter(store => store.path === "artifacts"), [], "batch 111-3b: the originals folder is gone");
+  assert.equal(stores.find(store => store.path === "blobs")?.owner, "packages/storage");
 });
 
 test("RAC-2342: platform Artifact UI has no Plugin Manifest or registration; the Module serves the actions and the Host declares the type", () => {
@@ -69,17 +67,16 @@ test("RAC-2342: platform Artifact UI has no Plugin Manifest or registration; the
   // The type the 成果库 writes is the Host's own producer's declaration, with the preview action that type names.
   assert.deepEqual(module.ARTIFACTS_HOST_PRODUCER.produces.map(type => type.artifact_type_id), ["io.molis.work.document"]);
   assert.deepEqual(module.ARTIFACTS_HOST_PRODUCER.actions.map(action => action.capability_id), ["artifacts.documents.preview"]);
-  assert.ok(module.ARTIFACT_ACTIONS.some(action => action === module.ARTIFACTS_HOST_PRODUCER.actions[0]), "and it is one of the 17 the module serves");
+  assert.ok(module.ARTIFACT_ACTIONS.some(action => action === module.ARTIFACTS_HOST_PRODUCER.actions[0]), "and it is one of the 18 the module serves");
 });
 
-test("RAC-2342: the Module keeps all 17 actions and the platform provider and producer identities", () => {
-  assert.equal(module.ARTIFACT_ACTIONS.length, 17);
+test("RAC-2342: the Module keeps all 18 actions and the platform provider and producer identities", () => {
+  assert.equal(module.ARTIFACT_ACTIONS.length, 18);
   // RAC-1047 (PG-077): the id the actions are called by and the identity a version carries are two constants with one value each, pinned.
   assert.equal(module.ARTIFACTS_PROVIDER_ID, "system.artifacts");
-  assert.equal(module.ARTIFACTS_PROVIDER_TITLE, "成果");
-  assert.deepEqual({ ...module.ARTIFACT_PRODUCER }, { plugin_id: "system.artifacts", binding_signature: "official-artifacts-binding" });
+  assert.equal(module.ARTIFACTS_PROVIDER_TITLE, "Artifacts");
+  assert.deepEqual({ ...module.ARTIFACT_PRODUCER }, { plugin_id: "system.artifacts", binding_signature: "system.artifacts" });
   assert.equal(module.ARTIFACTS_PLUGIN_ID, "system.artifacts");
-  assert.deepEqual(module.ARTIFACTS_HOME_STORE, { path: "artifacts" });
   const version_uuid = "1de46e12-502c-4534-a71a-4e200aab62dc";
   const url = module.artifactVersionPath({ version_uuid });
   assert.equal(url, "/artifacts/versions/1de46e12-502c-4534-a71a-4e200aab62dc");
@@ -92,36 +89,25 @@ test("RAC-2342: the Module keeps all 17 actions and the platform provider and pr
   }
 });
 
-test("RAC-2344 RAC-414: the module's project deletion removes the originals it wrote and preserves another project's originals", async () => {
-  const home = await mkdtemp(join(tmpdir(), "artifact-original-owner-"));
-  // A dot exercises the project-id encoding used by the original-file owners.
-  const projectId = "a2b.project", otherProjectId = "a2b.keep";
-  const content = Buffer.from("Original bytes for the deleted project\n");
-  const otherContent = Buffer.from("Original bytes for the retained project\n");
-  try {
-    const source = join(home, "original.txt"), otherSource = join(home, "other-original.txt");
-    await writeFile(source, content);
-    await writeFile(otherSource, otherContent);
-    const original = await module.storeArtifactOriginal(home, projectId, source);
-    const otherOriginal = await module.storeArtifactOriginal(home, otherProjectId, otherSource);
-    const originalPath = module.artifactOriginalPath(home, projectId, original.sha256);
-    const otherPath = module.artifactOriginalPath(home, otherProjectId, otherOriginal.sha256);
-    const directory = dirname(originalPath);
-    assert.equal(original.size_bytes, content.length);
-    assert.ok(original.size_bytes > 0);
-    assert.notEqual(directory, dirname(otherPath));
-    assert.deepEqual(await readFile(originalPath), content);
-    assert.deepEqual(await readFile(otherPath), otherContent);
-    await module.artifactsProjectData.purge!(home, projectId);
-    await assert.rejects(access(directory), { code: "ENOENT" });
-    assert.deepEqual(await readFile(otherPath), otherContent);
-  } finally { await rm(home, { recursive: true, force: true }); }
+// Batch 111-3b: every 成果 is a reference to its body (its owner's version, or the body the 成果库 keeps), so the version the module's actions hand
+// out says so; a record with inline content does not match their contract. A reader that read the body fills `payload`, still a reference.
+test("RAC-2342: a 成果 the module's actions hand out is a reference to its body; a record with inline content does not match their contract", () => {
+  const valid = compileActionSchema(module.artifactsActions.read.action.output_schema!);
+  const version_uuid = "5b4f3f0e-2c1d-4e8a-9b7c-6d5e4f3a2b1c";
+  const record = { version_uuid, artifact_id: "report", version: 1, project_id: "project", artifact_type_id: "io.molis.work.document", schema_version: 1,
+    producer_plugin_id: "system.artifacts", producer_binding_signature: "system.artifacts", owner_actor_id: "person",
+    content_kind: "reference", payload: { content: "Body" }, content_ref: module.libraryBodyUuid("project", version_uuid), content_digest: `sha256:${"a".repeat(64)}`,
+    size_bytes: 20, metadata: {}, scope: "personal", availability: "available", unavailable_reason: null, lifecycle_state: "active", supersedes_version: null,
+    created_by: "person", created_at: "2026-12-18T00:00:00.000Z", archived_at: null, archived_by: null,
+    origin: { kind: "imported", file_name: "report.md" }, title: "Report", media_type: "text/markdown", trace: [] };
+  const view = (selected: unknown) => ({ selected, requested: { version_uuid }, compatibility: null });
+  assert.equal(valid(view(record)), true);
+  assert.equal(valid(view({ ...record, content_kind: "inline", content_ref: null })), false);
 });
 
-test("RAC-2342: the Host and generated registry import no retired 成果库 Plugin code", () => {
-  const importers = readdirSync(new URL("../apps/local-host/src/", import.meta.url), { recursive: true, encoding: "utf8" }).filter(file => file.endsWith(".ts")
-    && read(`apps/local-host/src/${file}`).includes("@molis-ai/molis-work-plugin-artifacts"));
-  assert.deepEqual(importers, [], "the generated registry no longer declares the retired Plugin either");
-  const specifiers = [...read("apps/local-host/src/plugin-registry.generated.ts").matchAll(/["'](@molis-ai\/molis-work-plugin-artifacts[^"']*)["']/g)].map(match => match[1]);
-  assert.deepEqual(specifiers, []);
+test("RAC-2342: the Host and workspace plugin packages import no retired 成果库 Plugin code", () => {
+  const importers = ["apps/local-host/src/", "horizontal/connectors/src/"].flatMap(directory => readdirSync(new URL(`../${directory}`, import.meta.url), { recursive: true, encoding: "utf8" })
+    .map(file => directory + file)).filter(file => file.endsWith(".ts") && read(file).includes("@molis-ai/molis-work-plugin-artifacts"));
+  assert.deepEqual(importers, []);
+  assert.equal(PAGE_REGISTRATIONS.some(entry => entry.package_name === "@molis-ai/molis-work-plugin-artifacts"), false);
 });

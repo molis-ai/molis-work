@@ -5,6 +5,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { isProjectOutputWorkspaceId } from "@molis-ai/molis-work-module-projects";
 import test from "node:test";
 
 import { ActionError, SUBJECT_CONTEXT_TYPE, SUBJECT_REFERENCE_TYPE, type ActionCallContext, type ActionClient, type ActionExecutionContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -12,10 +13,11 @@ import { materialOriginActions, materialRecentActions, PROJECT_WORKSPACE_PROVIDE
 import { workspaceFileSubjectId, workspaceReadActions, WORKSPACE_FILE_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { artifactSubjectId } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { MATERIAL_ORIGIN_NOTES, type MaterialOriginQuery, type MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
-import { MATERIAL_RECENT_USES_SCHEMA_SQL, MaterialRecentUses } from "@molis-ai/molis-work-module-projects";
+import { MATERIAL_RECENT_USES_SCHEMA_SQL, MaterialRecentUses, readMaterialOrigins } from "@molis-ai/molis-work-service-materials";
+import type { MaterialOriginPorts } from "@molis-ai/molis-work-service-materials/testing";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 
-import { checkWorkspaceFile, projectWorkspaceActionProvider, readMaterialOrigins, type MaterialOriginPorts } from "@molis-ai/molis-work-app-local-host";
+import { checkWorkspaceFile, projectWorkspaceActionProvider } from "@molis-ai/molis-work-app-local-host";
 
 import { simulatedPrincipal } from "./fixtures/principals.js";
 // specs/shared-sources-and-surfaces §2, §2.1 (SSC-02, SSC-12, SSC-25, SSC-28, SSC-30): where a reference comes from is read now, under the
@@ -65,8 +67,8 @@ function catalog(options: { files?: boolean; pagesAvailable?: boolean; libraryAv
     invoke: async (_context, reference, input) => {
       const id = (input as { subject_id: string }).subject_id;
       invoked.push(`${reference.capability_id}:${id}`);
-      if (id === "deleted") throw new ActionError("goals.goal_missing", "没有这个目标", { kind: "not_found" });
-      if (id === "hidden") throw new ActionError("actions.forbidden", "不能看");
+      if (id === "deleted") throw new ActionError("goals.goal_missing", "没有这个目标", { text_key: "", kind: "not_found" });
+      if (id === "hidden") throw new ActionError("actions.forbidden", "不能看", { text_key: "" });
       if (id === "stuck") return new Promise(() => undefined);
       const kind = reference.capability_id === "goals.read" ? "goal" : reference.capability_id === "artifacts.read" ? "artifact" : "page";
       return { subject: { kind, id }, revision: "v2", title: id, content: "", truncated: false };
@@ -81,6 +83,7 @@ function ports(directories: ProjectDirectories, client: ActionClient, extra: Par
     client, origin: { capability_id: materialOriginActions.read.capability_id, provider_id: PROJECT_WORKSPACE_PROVIDER_ID }, projectId: "p",
     folders: async () => ({ directories, default_output_id: OWN_DEFAULT }),
     check: async (query, workspaces, hash) => { opened.push(`${query.path.join("/")}${hash ? "#" : ""}`); return checkWorkspaceFile(query, workspaces, hash); },
+    isDefaultOutput: isProjectOutputWorkspaceId,
     versionKept: pin => pin.version.version_uuid === keptUuid, imported: reference => reference.version_uuid === importedUuid, ...extra,
   };
   return { ports: value, opened };
@@ -283,7 +286,7 @@ test("SSC-12: “最近用过” keeps only what the caller can read now, says n
       async () => undefined, { client, db, now: () => new Date("2026-11-08T00:00:00.000Z"), versionKept: () => true, imported: () => false });
     const handler = (capability: string) => provider.handlers.find(item => item.capability_id === capability)!;
     let refuse = false;
-    const call = (audience: "user" | "plugin"): ActionExecutionContext => ({ ...caller(audience), beforeEffect: async () => { if (refuse) throw new ActionError("actions.forbidden", "撤权了"); } });
+    const call = (audience: "user" | "plugin"): ActionExecutionContext => ({ ...caller(audience), beforeEffect: async () => { if (refuse) throw new ActionError("actions.forbidden", "撤权了", { text_key: "" }); } });
     const page: MaterialRef = { subject: { kind: "page", id: "p1" }, pin: { mode: "current", read_revision: "v2" } };
     const deleted: MaterialRef = { subject: { kind: "goal", id: "deleted" }, pin: { mode: "current", read_revision: "v1" } };
     const elsewhere: MaterialRef = { subject: { kind: WORKSPACE_FILE_SUBJECT_KIND, id: workspaceFileSubjectId("ws-other", ["a.md"]) }, pin: { mode: "current", read_revision: "size:1" } };
@@ -359,7 +362,7 @@ test("P0-10: readMaterialOrigins coalescer isolates caller aborts, rejects mid-f
     const pDrop = readMaterialOrigins({ ...caller("user"), signal: cDrop.signal }, asked, { compare: true }, ports2);
     const pRevoked = readMaterialOrigins({
       ...caller("user"),
-      assert_authority_current: () => { if (revoked) throw new ActionError("actions.forbidden", "mid-flight revoked"); },
+      assert_authority_current: () => { if (revoked) throw new ActionError("actions.forbidden", "mid-flight revoked", { text_key: "" }); },
     }, asked, { compare: true }, ports2);
     await new Promise<void>(resolve => setImmediate(resolve));
     assert.equal(checks2, 1);

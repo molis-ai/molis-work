@@ -46,16 +46,12 @@ export const NATIVE_DESKTOP_BOOTSTRAP_SCRIPT = `(()=>{
     "folder-read-failed":"workbench.desktop-shelf.folder-read-failed",
     "invalid-filename":"workbench.desktop-shelf.invalid-filename",
     "busy":"workbench.desktop-shelf.busy",
-    "no-browser":"workbench.desktop-shelf.no-browser",
     "no-browser-hotkey":"workbench.desktop-shelf.no-browser-hotkey",
-    "need-accessibility":"workbench.desktop-shelf.need-accessibility",
-    "need-accessibility-retry":"workbench.desktop-shelf.need-accessibility-retry",
     "need-browser-automation":"workbench.desktop-shelf.need-browser-automation",
     "browser-no-url":"workbench.desktop-shelf.browser-no-url",
-    "browser-show-address-bar":"workbench.desktop-shelf.browser-show-address-bar",
+    "browser-not-readable":"workbench.desktop-shelf.browser-not-readable",
     "files-self":"workbench.desktop-shelf.files-self",
     "files-browser":"workbench.desktop-shelf.files-browser",
-    "files-need-accessibility":"workbench.desktop-shelf.files-need-accessibility",
     "files-need-finder":"workbench.desktop-shelf.files-need-finder",
     "files-empty-finder":"workbench.desktop-shelf.files-empty-finder",
     "files-empty":"workbench.desktop-shelf.files-empty",
@@ -79,13 +75,61 @@ export const NATIVE_DESKTOP_BOOTSTRAP_SCRIPT = `(()=>{
       const warn=tr("original-not-registered");
       if(warn)display=message.slice(0,-originalWarning.length)+warn;
     }
-    relayShelfEvent("molis:shelf-notice",{message:notice?display:message});
+    relayShelfEvent("molis:shelf-notice",{message:display});
     const toast=document.querySelector("[data-settings-toast], [data-toast]");
     if(!toast||!globalThis.molisWorkRequest?.toast)return;
     globalThis.molisWorkRequest.toast(toast,null,display,{ms:5000});
     if(partial===true){toast.setAttribute("data-mw-state","partial");toast.classList.remove("is-error");}
   };
-  globalThis.molisWorkShelfRefresh=(detail)=>{relayShelfEvent("molis:shelf-refresh",detail);};
+  globalThis.molisWorkShelfRefresh=(detail)=>{
+    if(detail?.from){
+      // Dropped from another app: it arrives from where it was let go, or from the window's edge nearest to that.
+      const {from,...landed}=detail,width=160,height=34,hold=(value,most)=>Math.max(0,Math.min(value,most));
+      detail=landed;
+      document.dispatchEvent(new CustomEvent("molis-work:transfer-animate",{detail:{to:{kind:"shelf"},count:landed.item_ids.length,
+        from:{layout:"chip",title:from.title.slice(0,80),rect:{x:hold(from.x-width/2,innerWidth-width),y:hold(from.y-height/2,innerHeight-height),width,height}}}}));
+    }
+    relayShelfEvent("molis:shelf-refresh",detail);
+  };
+  // 「说给助理」 on the edge wheel: a drop goes into the message box, and nothing is sent. Words go as they are. A file is read
+  // back from the Shelf, where the shell put it; a copy made only for this leaves the Shelf once the message box has it.
+  // Whatever does not get there stays on the Shelf, and the person is told why.
+  globalThis.molisWorkTellAssistant=async({text,item_ids=[],transit=false})=>{
+    const request=globalThis.molisWorkRequest,shelf="/api/platform/shelf",item=id=>shelf+"/items/"+encodeURIComponent(id);
+    const word=(key,args)=>globalThis.t.text(key,args);
+    // The Assistant cancels the event when it has taken what came with it; a page without one takes nothing.
+    const given=detail=>!document.dispatchEvent(new CustomEvent("molis:assistant-open",{cancelable:true,detail}));
+    let reason;
+    try{
+      if(text){
+        if(given({materials:[{title:text.split("\\n",1)[0].slice(0,80),text}]}))return;
+        await request(shelf+"/items",{method:"POST",body:{text}});
+        reason=word("workbench.desktop-shelf.no-message-box");
+      }else{
+        const {materials,results}=await request(shelf+"/"),files=[],read=[];
+        for(const id of item_ids){
+          const entry=[...materials,...results].find(one=>one.item_id===id);
+          // C-03: what the Shelf keeps from AI does not reach it by way of the message box either.
+          if(!entry||entry.sensitive){reason=word(entry?"workbench.shelf.error.sensitive-processing":"workbench.desktop-shelf.action-failed");continue;}
+          const response=await request(item(id)+"/file",{as:"response"});
+          if(!response.ok){
+            const refused=await response.json().catch(()=>null);
+            reason=typeof refused?.error==="string"&&refused.error||word("workbench.desktop-shelf.file-read-failed");
+            continue;
+          }
+          const name=/filename\\*=UTF-8''([^;]+)/iu.exec(response.headers.get("content-disposition")||"")?.[1];
+          const blob=await response.blob();
+          // The Host sends what it does not show in a page as plain bytes; without a type the message box goes by the name.
+          files.push(new File([blob],name?decodeURIComponent(name):entry.name,{type:blob.type==="application/octet-stream"?"":blob.type}));
+          read.push(id);
+        }
+        if(files.length&&!given({files}))reason=word("workbench.desktop-shelf.no-message-box");
+        else if(transit)await Promise.allSettled(read.map(id=>request(item(id)+"/delete",{method:"POST",body:{}})));
+      }
+    }catch(error){reason=request.text(error);}
+    globalThis.molisWorkShelfRefresh?.({item_ids:[]});
+    if(reason)request.toast(document.querySelector("[data-settings-toast], [data-toast]"),null,word("workbench.desktop-shelf.left-on-shelf",{reason}),{ms:8000});
+  };
   let lastHostReconnect=0;
   globalThis.molisWorkHostReconnected=()=>{
     const now=Date.now();
@@ -99,8 +143,7 @@ export const NATIVE_DESKTOP_BOOTSTRAP_SCRIPT = `(()=>{
   };
   globalThis.__TAURI__?.event?.listen?.("molis:host-reconnected",()=>{globalThis.molisWorkHostReconnected?.();})?.catch?.(()=>{});
   const shelfPanel=()=>{
-    const tab=document.body.dataset.sideOpen==="true"&&document.querySelector('[data-side-tabs] [data-side-plugin^="${PLATFORM_RECEIVE_STATION}/"][aria-selected="true"]');
-    const box=tab&&document.getElementById(tab.getAttribute("aria-controls"))?.getBoundingClientRect();
+    const box=document.querySelector('[data-side-block^="plugin:${PLATFORM_RECEIVE_STATION}/"]:not([hidden],[data-folded])')?.getBoundingClientRect();
     return box&&box.width>0&&box.height>0?{x:box.left,y:box.top,width:box.width,height:box.height}:null;
   };
   let notifying=0;
@@ -119,7 +162,7 @@ export const NATIVE_DESKTOP_BOOTSTRAP_SCRIPT = `(()=>{
     new MutationObserver(notifyShelfSurface).observe(document.documentElement,{attributes:true,attributeFilter:["lang","data-resolved-theme"]});
     const panel=document.getElementById("side-panel");
     if(panel){
-      const tabs=document.querySelector("[data-side-tabs]");if(tabs)new MutationObserver(notifyShelfSurface).observe(tabs,{subtree:true,attributes:true,attributeFilter:["aria-selected"]});
+      new MutationObserver(notifyShelfSurface).observe(panel,{subtree:true,childList:true,attributes:true,attributeFilter:["hidden","data-folded"]});
       new ResizeObserver(notifyShelfSurface).observe(panel);
       panel.addEventListener("transitionend",notifyShelfSurface);
     }
@@ -130,6 +173,25 @@ export const NATIVE_DESKTOP_BOOTSTRAP_SCRIPT = `(()=>{
   else if(typeof document.addEventListener==="function")document.addEventListener("DOMContentLoaded",watchShelfSurface);
   const nativeWindow=globalThis.__TAURI__?.window?.getCurrentWindow();
   if(nativeWindow?.label==="main" && window.top===window){
+    const setNativeFocus=(focused)=>{
+      if(typeof focused!=="boolean")return;
+      globalThis.molisWorkNativeWindowFocused=focused;
+      if(typeof globalThis.molisWorkWindowFocusChanged==="function"){
+        globalThis.molisWorkWindowFocusChanged(focused);
+      }else{
+        root.dataset.windowActive=String(document.visibilityState!=="hidden"&&focused);
+      }
+    };
+    if(globalThis.__TAURI__?.event?.listen){
+      globalThis.molisWorkNativeFocusBridged=true;
+      globalThis.__TAURI__.event.listen("molis:window-focus",(event)=>{
+        const payload=event?.payload;
+        setNativeFocus(typeof payload==="boolean"?payload:payload?.focused);
+      })?.catch?.(()=>{});
+    }
+    nativeWindow.isFocused?.()?.then?.((focused)=>{
+      if(typeof globalThis.molisWorkNativeWindowFocused!=="boolean")setNativeFocus(Boolean(focused));
+    })?.catch?.(()=>{});
     const startShelfPreferences=()=>{
       const invoke=settings=>globalThis.__TAURI__.core.invoke("shelf_sync_device_preferences",{settings});
       if(document.body.hasAttribute("data-account-entry")){void invoke(null).catch(()=>{});return;}
@@ -164,11 +226,35 @@ export const NATIVE_DESKTOP_BOOTSTRAP_SCRIPT = `(()=>{
     if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",startShelfPreferences,{once:true});else startShelfPreferences();
   }
   if(nativeWindow){
+    // The buttons stay the same size in screen points while WebKit scales CSS pixels.
+    let pageZoom=1, measuredHeight, observedBar, barObserver;
+    const syncWindowInset=()=>root.style.setProperty("--desktop-window-safe-inline-start",
+      root.dataset.nativeFullscreen==="true"?"2px":88/pageZoom+"px");
+    globalThis.molisWorkMeasureTitlebar=(zoom=pageZoom)=>{
+      if(zoom!==pageZoom){pageZoom=zoom;syncWindowInset();}
+      const bar=document.querySelector("header[data-tauri-drag-region]");
+      if(!bar)return null;
+      measuredHeight=bar.getBoundingClientRect().height;
+      // WebKit may cross a CSS breakpoint after set_zoom returns, without a native resize.
+      if(nativeWindow.label==="main"&&observedBar!==bar){
+        barObserver?.disconnect();
+        observedBar=bar;
+        barObserver=new ResizeObserver(()=>{
+          if(bar.getBoundingClientRect().height!==measuredHeight){
+            nativeWindow.emitTo("main","molis:titlebar-resized").catch((error)=>{
+              console.warn("Molis Work could not notify the window of a new titlebar height",error);
+            });
+          }
+        });
+        barObserver.observe(bar);
+      }
+      return [measuredHeight,pageZoom];
+    };
     const syncFullscreen=async()=>{
       try{
         const fullscreen=await nativeWindow.isFullscreen();
         root.dataset.nativeFullscreen=String(fullscreen);
-        root.style.setProperty("--desktop-window-safe-inline-start",fullscreen?"2px":"88px");
+        syncWindowInset();
       }catch(error){console.warn("Molis Work could not read native fullscreen state",error)}
     };
     nativeWindow.onResized(syncFullscreen).then(syncFullscreen).catch((error)=>{

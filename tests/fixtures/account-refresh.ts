@@ -4,7 +4,6 @@ import assert from 'node:assert/strict';
 import {mkdtempSync,rmSync,readFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {createServer} from 'node:http';
 import type {TestContext} from 'node:test';
 import {createSpaceWebServer,type SpaceWebSurface,type WebServerOptions} from '@molis-ai/molis-work-app-local-host';
 
@@ -56,4 +55,6 @@ export async function accountRefreshFixture(t:TestContext,createCore:(home:strin
  return {home,authOrigin,server,origin,authWaits,rootToken:token,setAuthUser:(value:string)=>{user=value;},get loginState(){return state;},request,status,begin,complete,login,logout,prepare,close,get control(){return control;},get cookie(){return cookie;}};
 }
 
-export const accountProbeCore=(home:string)=>createServer((_request,response)=>response.end(home)) as SpaceWebSurface;
+/** A business core that answers with `handleRequest` and closes at once; an upgrade it is handed is refused. */
+export const fakeCore=(handleRequest:SpaceWebSurface['handleRequest']):SpaceWebSurface=>({handleRequest,handleUpgrade:(_request,socket)=>{socket.destroy();return true;},close:async()=>{}});
+export const accountProbeCore=(home:string)=>fakeCore((_request,response)=>{response.end(home);});

@@ -12,7 +12,7 @@ import {pagesSyncSelection, personalSyncFixture} from './fixtures/personal-sync-
 import {prepareSyncTestHome, runtimePersonalSync} from './fixtures/runtime-personal-sync.js';
 import {openPagesStore} from './fixtures/plugin-sync-stores.js';
 import {accountRefreshFixture} from './fixtures/account-refresh.js';
-import {createSingleHomeTestWebServer} from './fixtures/local-web-core.js';
+import {createSingleHomeTestCore} from './fixtures/local-web-core.js';
 
 const page = 'local-account-page';
 const teamId = 'team-local-switch';
@@ -20,7 +20,7 @@ const teamId = 'team-local-switch';
 async function setup(t: TestContext, failOpen?: (home: string) => boolean) {
   const f = await accountRefreshFixture(t, (home, options) => {
     if (failOpen?.(home)) throw new Error('Synthetic Home open failure');
-    return createSingleHomeTestWebServer(options);
+    return createSingleHomeTestCore(options);
   });
   t.after(() => f.close());
   let token = f.rootToken;
@@ -28,7 +28,7 @@ async function setup(t: TestContext, failOpen?: (home: string) => boolean) {
   const call = (path: string, method = 'GET', body: unknown = {}) => f.request(path, method, proof(), body);
   const json = async (path: string, method = 'GET', body: unknown = {}, expected = 200) => {
     const response = await call(path, method, body);
-    assert.equal(response.status, expected, path);
+    assert.equal(response.status, expected, path + ": " + await response.clone().text());
     return response.json();
   };
   const status = () => json('/api/personal/status?page=' + page);
@@ -161,7 +161,7 @@ test('An unavailable team or failed personal Home never strands the device works
     assert.equal(new Headers(init?.headers).get('x-molis-team-id'), teamId);
     if (!active) return Response.json({error:'TEAM_SEAT_UNCONFIRMED'}, {status:503});
     return Response.json({teamId, role:'MEMBER', active:true, syncEnabled:true, readOnly:false, seatAssigned:true,
-      usedBytes:0, limitBytes:1000, abilities:{deleteProject:false, restoreProject:false, purgeProject:false, manageProjectPlugins:false}});
+      usedBytes:0, limitBytes:1000, abilities:{createProject:false, deleteProject:false, restoreProject:false, purgeProject:false, manageProjectPlugins:false}});
   }) as typeof fetch);
   await signIn('alice');
   await status();

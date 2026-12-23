@@ -1,13 +1,178 @@
-import fs from "node:fs";
-import path from "node:path";
-import { personalStorageSpace, readStorageSpace, teamStorageSpace } from "@molis-ai/molis-work-storage";
-import { TEAM_ID_HEADER, type StorageSpace, type TeamRevocationCode, type TeamSpaceStatus } from "@molis-ai/molis-work-contracts/platform/storage";
+import fs, { lstatSync, mkdirSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync } from "node:fs";
+import path, { basename, dirname, join, resolve } from "node:path";
+import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { TEAM_ID_HEADER, TEAM_POLICY_DENIED, type StorageSpace, type TeamCatalogAbilities, type TeamRevocationCode, type TeamSpaceStatus } from "@molis-ai/molis-work-contracts/platform/storage";
 import type { TenantView } from "@molis-ai/molis-work-contracts/services/account";
-import { cloudServiceEndpoint } from "./cloud-service-endpoint.js";
-import type { PersonalAccountLease } from "./personal-auth.js";
-import type { WebAccountSession } from "./personal-web-sessions.js";
+import { partitionRootsOnDisk, pendingTeamGuidanceRevisions, pendingTeamProjectTitleRevisions, PERSONAL_SPACE_DIRECTORY, PROJECTS_DIRECTORY } from "@molis-ai/molis-work-module-projects";
+import { openShelfService, SHELF_DOCUMENT_PATH } from "@molis-ai/molis-work-module-shelf";
+import { SHELF_OWNER_FILES, SHELF_PLUGIN_ID, shelfManifest } from "@molis-ai/molis-work-module-shelf/surface";
+import { createPluginOwnerFilesClient } from "@molis-ai/molis-work-plugin-runtime";
+import {
+  acquireStorageOwner, homeSqlitePath, personalStorageSpace, PROJECT_DATABASE_FILENAME,
+  readDatabaseSpace, readSqliteStore, readStorageSpace, retainStorageOwner, syncPath, teamStorageSpace,
+  type PartitionLibrary, type StorageOwner,
+} from "@molis-ai/molis-work-storage";
+import { agentRuntimeDirectory } from "./agent-runtime-paths.js";
+import { ASSISTANT_STORE_NAME } from "./assistant/assistant-store.js";
+import { cloudServiceEndpoint, revokeCachedTeamIm, withExistingImCache } from "./cloud-im-client.js";
+import { homeBinding } from "@molis-ai/molis-work-host-base";
+import type { PersonalAccountLease, WebAccountSession } from "./personal-auth.js";
+import { personalDocumentOptions } from "./personal-space.js";
+import { openPluginOwnerFiles } from "./plugin-owner-files.js";
 import { ACCOUNT_SPACES_DIRECTORY, TEAM_REPLICAS_DIRECTORY } from "./product-home.js";
-import { requestTeamJson } from "./team-cloud-request.js";
+import { heldDraftTexts, insertedText, recoverPageDrafts, type TeamDraft } from "./team-page-drafts.js";
+
+export type { TeamDraft };
+
+export async function requestTeamJson(
+  lease: PersonalAccountLease,
+  signal: AbortSignal,
+  send: (token: string) => Promise<Response>,
+  assertScope?: () => void,
+) {
+  const check = () => {
+    lease.assertCurrent();
+    assertScope?.();
+    signal.throwIfAborted();
+  };
+  const initial = await request();
+  let response = initial.response;
+  if (response.status === 401) {
+    await response.body?.cancel();
+    response = (await request(initial.token)).response;
+  }
+  const value: unknown = await response.json().catch(() => undefined);
+  check();
+  const data = value && typeof value === "object" && !Array.isArray(value)
+    ? value as Record<string, unknown> : undefined;
+  return { status: response.status, ok: response.ok, data };
+
+  async function request(rejected?: string) {
+    check();
+    const token = await lease.accessToken(rejected);
+    check();
+    return { token, response: await send(token) };
+  }
+}
+
+export interface TeamApprovalBallot {
+  readonly projectId: string;
+  readonly reviewId: string;
+  readonly version: string;
+  readonly choice: string;
+}
+
+/** Called only by the protected Workbench review door after resolving the original owner and option. */
+export async function castTeamApproval(lease: PersonalAccountLease, teamId: string, ballot: TeamApprovalBallot,
+  assertCurrent: () => void, signal?: AbortSignal): Promise<number> {
+  const origin = cloudServiceEndpoint()?.endpoint;
+  if (!origin) throw new ActionError("actions.unavailable", "Team approval service unavailable", { text_key: "common.error.unavailable" });
+  // Signal-driven only (D8): no wall-clock kill on explicit human approval votes.
+  const lifetime = signal ? AbortSignal.any([lease.signal, signal]) : lease.signal;
+  const body = JSON.stringify(ballot);
+  const response = await requestTeamJson(lease, lifetime, token => fetch(new URL("/v1/team/approvals/vote", origin), {
+    method: "POST", redirect: "error", signal: lifetime,
+    headers: { Authorization: "Bearer " + token, [TEAM_ID_HEADER]: teamId, "Content-Type": "application/json" },
+    body,
+  }), assertCurrent);
+  const receipt = response.data;
+  if (response.status === 409) throw new ActionError("actions.conflict", "Team or vote options changed", { text_key: "workbench.team-approval.error.changed" });
+  if (response.status === 403 || response.status === 401) throw new ActionError("actions.forbidden", "Member lacks vote permission", { text_key: "workbench.team-approval.error.forbidden" });
+  if (!response.ok || receipt?.userId !== lease.userId || typeof receipt.votes !== "number" || !Number.isSafeInteger(receipt.votes) || receipt.votes < 1)
+    throw new ActionError("actions.unavailable", "Missing personal team approval receipt", { text_key: "workbench.team-approval.error.receipt-missing" });
+  return receipt.votes;
+}
+
+interface TeamCatalogAuthority {
+  assertCurrent(): void;
+  readStatus(): Promise<TeamSpaceStatus>;
+}
+
+const catalogAuthorities = homeBinding<TeamCatalogAuthority>("team-catalog-access");
+
+/** Only the resident Home's selected account can bind a team replica to live Auth policy. */
+export const bindTeamCatalogAuthority = (home: string, authority: TeamCatalogAuthority): (() => void) => catalogAuthorities.bind(home, authority);
+
+export function teamReadOnlyError(): ActionError {
+  return new ActionError("host.team_sync_read_only", "Team space is read-only", { kind: "conflict", text_key: "common.error.sync-read-only" });
+}
+
+export function teamPolicyDenied(): ActionError {
+  return new ActionError(TEAM_POLICY_DENIED, "Team policy denied this operation", {
+    text_key: "common.error.team-policy-denied",
+  });
+}
+
+type TeamCatalogAbility = keyof TeamCatalogAbilities;
+
+export interface CatalogAccess {
+  allows(ability: TeamCatalogAbility, options?: { plugins?: boolean }): boolean;
+  require(ability: TeamCatalogAbility, options?: { plugins?: boolean }): void;
+  requireWritable(): void;
+}
+
+/** Read policy through the exact signed-in Home lease. Bind each decision to that lease until commit. */
+export async function readCatalogAccess(home: string): Promise<CatalogAccess> {
+  const space = readStorageSpace(home);
+  if (space?.kind !== "team") return { allows: () => true, require: () => undefined, requireWritable: () => undefined };
+  const authority = catalogAuthorities.get(home);
+  const current = () => {
+    if (!authority || catalogAuthorities.get(home) !== authority) throw teamPolicyDenied();
+    authority.assertCurrent();
+    return authority;
+  };
+  let status: TeamSpaceStatus | undefined;
+  try {
+    status = await current().readStatus();
+    current();
+  } catch {
+    status = undefined;
+  }
+
+  const allows: CatalogAccess["allows"] = (ability, options) =>
+    status !== undefined && status.teamId === space.teamId && status.abilities[ability]
+      && (ability === "purgeProject" || !status.readOnly)
+      && (!options?.plugins || status.abilities.manageProjectPlugins);
+
+  return {
+    allows,
+    require(ability, options) {
+      if (!allows(ability, options)) throw teamPolicyDenied();
+      try { current(); } catch { throw teamPolicyDenied(); }
+    },
+    requireWritable() {
+      if (!status || status.teamId !== space.teamId) throw teamPolicyDenied();
+      try { current(); } catch { throw teamPolicyDenied(); }
+      if (status.readOnly) throw teamReadOnlyError();
+    },
+  };
+}
+
+/** Keep the initiating lease and check fresh policy on every attempt to acquire the catalog transaction. */
+export async function authorizeProjectCreation(home: string, beforeEffect: () => void = () => {}) {
+  beforeEffect();
+  if (readStorageSpace(home)?.kind !== "team") return { check: beforeEffect };
+  const original = await readCatalogAccess(home);
+  let current = original;
+  const check = () => {
+    beforeEffect();
+    original.requireWritable();
+    original.require("createProject");
+    if (current !== original) {
+      current.requireWritable();
+      current.require("createProject");
+    }
+  };
+  check();
+  return {
+    check,
+    async beforeAcquire() {
+      check();
+      current = await readCatalogAccess(home);
+      check();
+    },
+  };
+}
 
 export function accountSpace(lease: PersonalAccountLease, teamId?: string): StorageSpace {
   return teamId === undefined
@@ -36,15 +201,17 @@ export function nextCachedTeam(home: string, lease: PersonalAccountLease, after:
   try {
     if (fs.realpathSync(directory) !== directory) return { id };
     const space = readStorageSpace(directory);
-    return { id, space: space?.kind === "team" && space.spaceId === id && space.issuer === lease.authOrigin
-      && space.applicationId === lease.applicationId ? space : undefined };
+    return {
+      id, space: space?.kind === "team" && space.spaceId === id && space.issuer === lease.authOrigin
+        && space.applicationId === lease.applicationId ? space : undefined,
+    };
   } catch { return { id }; } // A bad entry must not starve later replicas.
 }
 
 /** Check each parent before creating a child; only the installation owns the replica path. */
 export function prepareAccountReplicaHome(home: string, directory: string): void {
   const [group, ...ids] = path.relative(home, directory).split(path.sep);
-  if ((group !== ACCOUNT_SPACES_DIRECTORY || ids.length !== 1) && (group !== TEAM_REPLICAS_DIRECTORY || ids.length !== 2)
+  if (((group !== ACCOUNT_SPACES_DIRECTORY || ids.length !== 1) && (group !== TEAM_REPLICAS_DIRECTORY || ids.length !== 2))
     || ids.some(id => !/^space_[a-f0-9]{64}$/u.test(id))) throw new Error("SPACE_DIRECTORY_UNSAFE");
   let current = fs.realpathSync(home);
   for (const name of [group, ...ids]) {
@@ -84,10 +251,11 @@ export class TeamSeatUnconfirmed extends Error {
   constructor() { super("TEAM_SEAT_UNCONFIRMED"); }
 }
 
-export async function readTeamStatus(lease: PersonalAccountLease, teamId: string): Promise<TeamSpaceStatus> {
+export async function readTeamStatus(lease: PersonalAccountLease, teamId: string, callerSignal?: AbortSignal): Promise<TeamSpaceStatus> {
   const origin = cloudServiceEndpoint()?.endpoint;
   if (!origin) throw new Error("SYNC_UNAVAILABLE");
-  const signal = AbortSignal.any([lease.signal, AbortSignal.timeout(15_000)]);
+  // R8: read-only status probe bound so space switching fails cleanly when the cloud service hangs offline.
+  const signal = AbortSignal.any([lease.signal, ...(callerSignal ? [callerSignal] : []), AbortSignal.timeout(15_000)]);
   const response = await requestTeamJson(lease, signal, token => fetch(new URL("/v1/team/status", origin), {
     signal, redirect: "error", headers: { Authorization: "Bearer " + token, [TEAM_ID_HEADER]: teamId },
   }));
@@ -101,4 +269,213 @@ export async function readTeamStatus(lease: PersonalAccountLease, teamId: string
     || typeof data.abilities.purgeProject !== "boolean" || typeof data.abilities.manageProjectPlugins !== "boolean"
     || !Number.isSafeInteger(data.usedBytes) || !Number.isSafeInteger(data.limitBytes) || data.usedBytes < 0 || data.limitBytes < 0) throw new Error("SYNC_TEAM_UNAVAILABLE");
   return data;
+}
+
+type Reader = PartitionLibrary["reader"];
+
+export function* pendingImDrafts(home: string, tenant: string, catalog: boolean): Generator<TeamDraft & { confirm: () => void }> {
+  const rows = withExistingImCache(home, [], cache => cache.recoveryDrafts(tenant));
+  for (const row of rows) {
+    if (catalog && row.project !== row.remote) throw new Error("SPACE_OWNERSHIP_MISMATCH");
+    yield {
+      owner: "cloud-im", projectId: row.project, key: JSON.stringify([row.remote, row.room, row.client]), revision: 1,
+      text: row.text, confirm: () => withExistingImCache(home, undefined, cache => cache.confirmRecovery(tenant, row.room, row.client)),
+    };
+  }
+}
+
+function catalogDrafts(db: Reader): TeamDraft[] {
+  return pendingTeamProjectTitleRevisions(db).flatMap(row => {
+    if (typeof row.previous !== "string" || typeof row.title !== "string" || typeof row.revision !== "number") throw new Error("TEAM_DRAFT_UNREADABLE");
+    const text = insertedText(row.title, row.previous);
+    return text ? [{ owner: "project-catalog", projectId: String(row.project_id), key: "title", revision: row.revision, text }] : [];
+  });
+}
+
+function guidanceDrafts(db: Reader): TeamDraft[] {
+  const rows = pendingTeamGuidanceRevisions(db);
+  const result: TeamDraft[] = [];
+  for (const row of rows) {
+    if (typeof row.content !== "string" || typeof row.revision !== "number" || (row.revision > 1 && typeof row.previous !== "string")) throw new Error("TEAM_DRAFT_UNREADABLE");
+    const source = { owner: "project-guidance", projectId: String(row.project_id), key: String(row.guidance_id), revision: row.revision };
+    const text = insertedText(row.content, row.revision === 1 ? "" : String(row.previous));
+    if (text) result.push({ ...source, text });
+    if (typeof row.reason === "string" && row.reason) result.push({ ...source, key: source.key + ":reason", text: row.reason });
+  }
+  return result;
+}
+
+/** The device's composer starts empty. Sending clears its matching draft; questions retain the unanswered fields. */
+function assistantDrafts(db: Reader): TeamDraft[] {
+  if (!db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='assistant_works'").get()) return [];
+  const rows = db.prepare(`SELECT work_id, json_extract(body,'$.project_ref.project_id') AS project_id,
+    json_extract(body,'$.draft') AS draft, json_extract(body,'$.draft_revision') AS revision,
+    json_extract(body,'$.held_drafts') AS held, json_extract(body,'$.question_drafts') AS questions FROM assistant_works WHERE actor_id=?`).all(LOCAL_PERSON_ACTOR_ID);
+  return rows.flatMap(row => {
+    if (typeof row.draft !== "string" || typeof row.revision !== "number") throw new Error("TEAM_DRAFT_UNREADABLE");
+    const source = { owner: "assistant", projectId: row.project_id === null ? null : String(row.project_id), key: String(row.work_id), revision: row.revision };
+    const drafts = row.draft ? [{ ...source, text: row.draft }] : [];
+    if (row.held !== null) drafts.push(...heldDraftTexts(row.held).map((text, index) => ({ ...source, key: source.key + ":held:" + index, text })));
+    const questions = row.questions === null ? {} : JSON.parse(String(row.questions));
+    for (const [id, values] of Object.entries(questions)) {
+      drafts.push({ ...source, key: source.key + ":question:" + id, text: JSON.stringify(values, null, 2) });
+    }
+    return drafts;
+  });
+}
+
+export function* pendingTeamDrafts(teamHome: string, spaceId: string): Generator<TeamDraft> {
+  if (realpathSync(teamHome) !== teamHome) throw new Error("SPACE_DIRECTORY_UNSAFE");
+  const team = readStorageSpace(teamHome);
+  if (team?.kind !== "team" || team.spaceId !== spaceId) throw new Error("SPACE_OWNERSHIP_MISMATCH");
+
+  function read(file: string, extract: (db: Reader) => TeamDraft[]) {
+    const stat = lstatSync(file, { throwIfNoEntry: false });
+    if (!stat) return [];
+    if (!stat.isFile() || realpathSync(file) !== file) throw new Error("SPACE_DIRECTORY_UNSAFE");
+    for (const suffix of ["-wal", "-shm", "-journal"]) {
+      const side = lstatSync(file + suffix, { throwIfNoEntry: false });
+      if (side && !side.isFile()) throw new Error("SPACE_DIRECTORY_UNSAFE");
+    }
+    return readSqliteStore(file, db => {
+      const owner = readDatabaseSpace(db);
+      if (owner?.kind !== "team" || owner.spaceId !== spaceId) throw new Error("SPACE_OWNERSHIP_MISMATCH");
+      return extract(db);
+    });
+  }
+  yield* read(homeSqlitePath(teamHome, ASSISTANT_STORE_NAME), db => [...recoverPageDrafts(db), ...assistantDrafts(db)]);
+  const projects = join(teamHome, PROJECTS_DIRECTORY);
+  const projectDirectory = lstatSync(projects, { throwIfNoEntry: false });
+  if (projectDirectory && !projectDirectory.isDirectory()) throw new Error("SPACE_DIRECTORY_UNSAFE");
+  yield* read(join(projects, "catalog.db"), catalogDrafts);
+  for (const root of partitionRootsOnDisk(teamHome)) {
+    if (lstatSync(root).isSymbolicLink()) throw new Error("SPACE_DIRECTORY_UNSAFE");
+    if (root === join(teamHome, PERSONAL_SPACE_DIRECTORY)) continue;
+    yield* read(join(root, PROJECT_DATABASE_FILENAME), guidanceDrafts);
+  }
+}
+
+interface AccountRecovery { personalOwner?: StorageOwner; personalHome: string; userId: string; assertCurrent(): void }
+interface TeamRecovery extends AccountRecovery { teamHome: string }
+const markerPrefix = ".revoked-";
+const spaceIdPattern = /^space_[a-f0-9]{64}$/;
+const statEntry = (file: string) => lstatSync(file, { throwIfNoEntry: false });
+
+function accountPaths(input: AccountRecovery) {
+  input.assertCurrent();
+  const personalHome = realpathSync(input.personalHome), personal = readStorageSpace(personalHome);
+  if (personal?.kind !== "personal" || personal.ownerUserId !== input.userId || !personal.issuer || !personal.applicationId ||
+    personal.spaceId !== personalStorageSpace(personal.issuer, personal.applicationId, input.userId).spaceId ||
+    basename(personalHome) !== personal.spaceId || basename(dirname(personalHome)) !== "spaces") throw new Error("SPACE_OWNERSHIP_MISMATCH");
+  const teams = join(dirname(dirname(personalHome)), "teams", personal.spaceId);
+  for (const target of [dirname(teams), teams]) {
+    if (statEntry(target) && (!statEntry(target)!.isDirectory() || realpathSync(target) !== target)) throw new Error("SPACE_DIRECTORY_UNSAFE");
+  }
+  return { personalHome, personal, teams };
+}
+
+function recoveryPaths(input: TeamRecovery) {
+  const account = accountPaths(input);
+  const id = basename(input.teamHome), team = join(account.teams, id);
+  if (!spaceIdPattern.test(id) || realpathSync(dirname(input.teamHome)) !== account.teams) throw new Error("SPACE_OWNERSHIP_MISMATCH");
+  return { ...account, id, team, pending: join(account.teams, markerPrefix + id), purging: join(account.teams, ".purging-" + id) };
+}
+
+function teamDescriptor(ctx: ReturnType<typeof recoveryPaths>) {
+  if (realpathSync(ctx.team) !== ctx.team) throw new Error("SPACE_DIRECTORY_UNSAFE");
+  const team = readStorageSpace(ctx.team);
+  if (team?.kind !== "team" || !team.teamId || team.spaceId !== ctx.id || team.issuer !== ctx.personal.issuer ||
+    team.applicationId !== ctx.personal.applicationId) throw new Error("SPACE_OWNERSHIP_MISMATCH");
+  return { ...team, teamId: team.teamId };
+}
+
+/** The durable fence precedes async retirement. Startup finishes fenced Homes before reopening a team. */
+export function markTeamRevoked(input: TeamRecovery): void {
+  const ctx = recoveryPaths(input);
+  if (!statEntry(ctx.team)) return;
+  const team = teamDescriptor(ctx);
+  mkdirSync(ctx.pending, { recursive: true, mode: 0o700 });
+  if (realpathSync(ctx.pending) !== ctx.pending) throw new Error("SPACE_DIRECTORY_UNSAFE");
+  syncPath(ctx.teams);
+  revokeCachedTeamIm(ctx.team, team.teamId);
+  revokeCachedTeamIm(ctx.personalHome, team.teamId);
+}
+
+function personalShelf(home: string, authorize: () => void) {
+  const declaration = SHELF_OWNER_FILES;
+  const options = personalDocumentOptions(home, SHELF_PLUGIN_ID, SHELF_DOCUMENT_PATH, authorize, { declaration, read: authorize, write: authorize });
+  if (!options) throw new Error("SPACE_OWNERSHIP_MISMATCH");
+  const { client } = createPluginOwnerFilesClient(shelfManifest, declaration, openPluginOwnerFiles(options.root, declaration),
+    { install_id: SHELF_PLUGIN_ID, installation_generation: options.spaceId, assertActive: authorize, requireGrant: authorize }, options.root);
+  return openShelfService(options.root, client, {}, undefined, options);
+}
+
+/** Called only after the Host fenced requests, stopped sync, disconnected pages and released the team and personal Homes. */
+export async function evictTeamReplica(input: TeamRecovery): Promise<void> {
+  const ctx = recoveryPaths(input);
+  if (!statEntry(ctx.pending)) {
+    if (!statEntry(ctx.team) && !statEntry(ctx.purging)) return;
+    markTeamRevoked(input);
+  }
+  if (!statEntry(ctx.pending)?.isDirectory() || realpathSync(ctx.pending) !== ctx.pending) throw new Error("SPACE_DIRECTORY_UNSAFE");
+  const lockPath = agentRuntimeDirectory(ctx.personalHome);
+  const personalOwner = input.personalOwner ? retainStorageOwner(lockPath, input.personalOwner) : acquireStorageOwner(lockPath);
+  try {
+    if (statEntry(ctx.team)) {
+      const team = teamDescriptor(ctx), teamOwner = acquireStorageOwner(agentRuntimeDirectory(ctx.team));
+      try {
+        if (statEntry(ctx.purging)) throw new Error("TEAM_RECOVERY_PATH_CONFLICT");
+        revokeCachedTeamIm(ctx.team, team.teamId);
+        revokeCachedTeamIm(ctx.personalHome, team.teamId);
+        let shelf: ReturnType<typeof personalShelf> | undefined;
+        const drafts: Iterable<TeamDraft & { confirm?: () => void }>[] = [
+          pendingImDrafts(ctx.team, team.teamId, true), pendingImDrafts(ctx.personalHome, team.teamId, false),
+          pendingTeamDrafts(ctx.team, team.spaceId),
+        ];
+        for (const group of drafts) for (const { text, confirm, ...source } of group) {
+          input.assertCurrent();
+          shelf ??= personalShelf(ctx.personalHome, input.assertCurrent);
+          const saved = await shelf.recoverDraft({ source: { ...source, teamId: team.teamId, spaceId: team.spaceId, userId: input.userId }, text });
+          input.assertCurrent();
+          const file = resolve(shelf.root, saved.relative_path);
+          if (!file.startsWith(shelf.root + "/") || realpathSync(file) !== file) throw new Error("SPACE_DIRECTORY_UNSAFE");
+          syncPath(file);
+          for (let dir = dirname(file); dir !== ctx.personalHome; dir = dirname(dir)) syncPath(dir);
+          if (confirm) {
+            syncPath(join(shelf.root, SHELF_DOCUMENT_PATH));
+            syncPath(shelf.root);
+            input.assertCurrent();
+            confirm();
+          }
+        }
+        if (shelf) { syncPath(join(shelf.root, SHELF_DOCUMENT_PATH)); syncPath(shelf.root); syncPath(ctx.personalHome); }
+        input.assertCurrent();
+        renameSync(ctx.team, ctx.purging);
+        syncPath(ctx.teams);
+      } finally { teamOwner.release(); }
+    }
+    // A failure part-way through removing even the descriptor resumes here from the published purge directory.
+    input.assertCurrent();
+    if (statEntry(ctx.purging)) {
+      if (!statEntry(ctx.purging)!.isDirectory() || realpathSync(ctx.purging) !== ctx.purging) throw new Error("SPACE_DIRECTORY_UNSAFE");
+      rmSync(ctx.purging, { recursive: true });
+      syncPath(ctx.teams);
+    }
+    rmdirSync(ctx.pending);
+    syncPath(ctx.teams);
+  } finally { personalOwner.release(); }
+}
+
+export async function resumeTeamEvictions(input: AccountRecovery): Promise<void> {
+  const { teams } = accountPaths(input);
+  if (!statEntry(teams)) return;
+  const failures: unknown[] = [];
+  for (const name of readdirSync(teams)) {
+    if (!name.startsWith(markerPrefix)) continue;
+    input.assertCurrent();
+    try { await evictTeamReplica({ ...input, teamHome: join(teams, name.slice(markerPrefix.length)) }); }
+    catch (error) { failures.push(error); }
+  }
+  if (failures.length === 1) throw failures[0];
+  if (failures.length) throw new AggregateError(failures, "TEAM_RECOVERY_PENDING");
 }

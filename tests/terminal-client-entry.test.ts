@@ -23,10 +23,10 @@ test("RAC-715 the platform's terminal entry takes in no plugin package, and Shel
   assert.equal(existsSync(at("modules/shelf/src/surface/terminal-client.ts")), false);
 });
 
-test("RAC-716 Shelf mounts no terminal: its bundle has no terminal well and its frame preloads no terminal renderer", () => {
+test("RAC-716 Shelf has its own bundle with no terminal well", () => {
   const shelf = pluginSurfaceClients().find(entry => entry.id === SHELF_PLUGIN_ID);
   assert.ok(shelf);
-  assert.ok(!shelf.assets.includes("/desktop/pty-client.js"));
+  assert.equal(shelf.bundle, SHELF_PLUGIN_ID);
   const own = bundle("modules/shelf/src/surface/browser/factory.ts").outputFiles[0]!.text;
   assert.doesNotMatch(own, /data-shelf-tty|molisWorkShelfTui|molisWorkPty/);
 });

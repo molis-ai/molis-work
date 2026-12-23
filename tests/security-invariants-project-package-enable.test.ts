@@ -27,7 +27,7 @@ import { installedPackageHost, sandboxTimeout, observePackageLifecycle, projectI
 
 const target = { plugin_id: PACKAGE_PLUGIN_ID };
 const empty = { type: "object" } as const;
-const denied = () => new ActionError("actions.forbidden", "fixture withdrew the original enable permission");
+const denied = () => new ActionError("actions.forbidden", "fixture withdrew the original enable permission", { text_key: "" });
 const hold = () => ({ entered: deferred(), release: deferred() });
 const enteredBefore = (pending: Promise<unknown>, marker: Promise<void>) =>
   Promise.race([marker, pending.then(() => assert.fail("the operation finished before its real wait point"))]);
@@ -387,7 +387,7 @@ test("S-84 SCS-08 a project enable cancelled or replaced during real executor st
       assert.equal(supervisor.generation(PACKAGE_PLUGIN_ID), undefined, "the in-flight enable does not admit a lazy start");
       assert.equal(await supervisor.ensureStarted(PACKAGE_PLUGIN_ID), undefined);
       assert.deepEqual(runtime.get(before.install_id), before, "the original row is disabled at the real startup or redemption boundary");
-      if (change === "cancel") controller.abort(new ActionError("actions.cancelled", "left the settings page"));
+      if (change === "cancel") controller.abort(new ActionError("actions.cancelled", "left the settings page", { text_key: "" }));
       else if (change === "digest") records.save(replacement);
       else allowed = false;
       gate.release.resolve();
@@ -445,7 +445,7 @@ test("S-84 BL-b47-prompt-register-newest-fallback cancelling a second project's 
       if (change === "disable") await a.disable();
       if (change === "uninstall") await first.uninstall(selected.install_id);
       const beforeCancel = stored(), pendingDeclared = declared();
-      controller.abort(new ActionError("actions.cancelled", "left the settings page"));
+      controller.abort(new ActionError("actions.cancelled", "left the settings page", { text_key: "" }));
       gate.release.resolve();
       await assert.rejects(pending, { code: "actions.cancelled" });
       assert.deepEqual(stored(), beforeCancel, "cancelling the candidate must not rewrite the remembered row");
@@ -495,7 +495,7 @@ test("S-84 SCS-08 a committed start still closes after caller withdrawal and can
         if (change === "disable") supervisor.revoke(PACKAGE_PLUGIN_ID);
         else allowed = false;
         gate.release.resolve();
-        if (change === "disable") await assert.rejects(pending, /启用没有完成/u);
+        if (change === "disable") await assert.rejects(pending, { code: "plugin.revoked", text_key: "workbench.installed.error.enable-failed" });
         else await assert.rejects(pending, { code: "actions.forbidden" });
         // The Runtime registers the package's actions as it starts it: a refused enable takes its committed start back (user decision
         // 2026-11-28), so the installation is off again and the rejected request leaves no action published.

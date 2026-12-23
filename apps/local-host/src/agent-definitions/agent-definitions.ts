@@ -3,14 +3,10 @@ import { resolveHomeDirectory, applySqliteBaseline, onHeldHomeSqliteReleased, op
 import { listArg, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { WORK_POLICIES } from "@molis-ai/molis-work-service-agent-host";
 import { PROMPT_BASELINE, PromptRegister } from "@molis-ai/molis-work-service-prompts";
-import { AgentDeclarations, notRunning } from "./agent-declarations.js";
-import { SkillSettingsStore } from "./skill-settings.js";
-import { SkillCaseStore } from "./skill-cases.js";
+import { AgentDeclarations, notRunning, SkillCaseStore, SkillSettingsStore } from "./skill-settings.js";
 import type { AgentManifest, AgentSkillDeclaration, AgentSkillDefinition } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { OwnedPrompt, PromptDefinition, PromptUse } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { hostLog } from "../host-log.js";
-import { readWorkbenchText } from "../ui-error-words.js";
-import { activeLocale } from "../web-locale.js";
+import { activeLocale, dropHomeTablesWhere, existingHomeTable, homeSlot, homeTable, hostLog, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { cloneAgentRegistration, promptWords, agentDisplayModel } from "./display-words.js";
 import { promptErrors } from "@molis-ai/molis-work-contracts/services/prompts";
 import type {
@@ -23,7 +19,7 @@ type DatabaseSync = ReturnType<typeof openHomeBlockDatabase>;
 
 export const AGENT_DEFINITIONS_STORE = "home";
 
-import { AGENT_DEFINITIONS_BASELINE, AGENT_DEFINITIONS_HOME_TABLES } from "../home-table-schemas.js";
+import { AGENT_DEFINITIONS_BASELINE, AGENT_DEFINITIONS_HOME_TABLES } from "../home-plugin-store.js";
 
 export { AGENT_DEFINITIONS_BASELINE, AGENT_DEFINITIONS_HOME_TABLES };
 
@@ -40,6 +36,8 @@ export interface OfferedRoleView {
   role_id: string;
   name: string;
   purpose: string;
+  /** False for the remembered declaration of an installation that does not run now (`offeredRoles` with `stopped`). */
+  offered: boolean;
 }
 
 /** An offered role's material as one read gives it: its own prompt, in the person's version when they edited it. */
@@ -96,13 +94,13 @@ export class AgentDefinitions {
     const ids = new Set(registration.prompts.map(prompt => prompt.prompt_id));
     for (const role of registration.roles) {
       const missing = role.prompt_ids.filter(id => !ids.has(id));
-      if (missing.length) throw agentDefinitionsErrors.invalid(`角色 ${role.role_id} 引用了未登记的 Prompt：${missing.join("、")}`);
+      if (missing.length) throw agentDefinitionsErrors.invalid("Role references unregistered prompts", { key: "common.error.invalid" });
     }
     const methods = new Set<string>();
     for (const method of registration.methods ?? []) {
-      if (methods.has(method.skill_id)) throw agentDefinitionsErrors.invalid(`${registration.owner_id} 重复登记了方法 ${method.skill_id}`);
+      if (methods.has(method.skill_id)) throw agentDefinitionsErrors.invalid("Duplicate skill registration", { key: "common.error.invalid" });
       methods.add(method.skill_id);
-      if (!method.body.trim()) throw agentDefinitionsErrors.invalid(`${registration.owner_id}/${method.skill_id} 的方法正文为空`);
+      if (!method.body.trim()) throw agentDefinitionsErrors.invalid("Empty registered skill body", { key: "common.error.invalid" });
     }
     const declarations = this.scopes.get(registration.owner_id) ?? new Map();
     const kept = cloneAgentRegistration(registration);
@@ -160,16 +158,17 @@ export class AgentDefinitions {
 
   /**
    * The roles each installation of a running Plugin offers, by Plugin id and role id: those with an own prompt (`ownPrompt`). Which
-   * installations count is the caller's scope (the project's and the Home's running install rows).
+   * installations count is the caller's scope (the project's and the Home's running install rows). `stopped` lists the remembered
+   * declarations of installations that do not run too, to say why such a role cannot be chosen.
    */
-  offeredRoles(locale: string | undefined = activeLocale() ?? undefined): OfferedRoleView[] {
-    return installationScopes(this.scopes).filter(([, owner]) => owner.source.kind === "plugin").flatMap(([install_id, owner]) => {
+  offeredRoles(locale: string | undefined = activeLocale() ?? undefined, stopped = false): OfferedRoleView[] {
+    return installationScopes(this.scopes, stopped).filter(([, owner]) => owner.source.kind === "plugin").flatMap(([install_id, owner]) => {
       const display = agentDisplayModel([owner], locale, "role")[owner.owner_id]?.roles;
       return owner.roles.flatMap(role => {
         const prompt = ownPrompt(owner, role);
         const words = display?.[role.role_id] ?? role;
         return prompt ? [{ install_id, owner_id: owner.owner_id, source: structuredClone(owner.source), role_id: role.role_id,
-          name: words.name, purpose: words.purpose }] : [];
+          name: words.name, purpose: words.purpose, offered: offering(owner) }] : [];
       });
     });
   }
@@ -177,12 +176,13 @@ export class AgentDefinitions {
   /**
    * One installation's role material, never the settings aggregation's: `effective` is what a round is handed (the person's version
    * when they edited it and the prompt is not internal), `package` what the Plugin ships. No use is recorded here.
+   * `asleep` reads the remembered declaration of an installation whose project sleeps; the caller has checked it is still on there.
    */
-  roleMaterial(installId: string, pluginId: string, roleId: string, edition: "effective" | "package" = "effective"): RoleMaterial {
+  roleMaterial(installId: string, pluginId: string, roleId: string, edition: "effective" | "package" = "effective", asleep = false): RoleMaterial {
     const owner = this.scopes.get(pluginId)?.get(installId);
-    const role = owner && offering(owner) && owner.source.kind === "plugin" ? owner.roles.find(item => item.role_id === roleId) : undefined;
+    const role = owner && (asleep || offering(owner)) && owner.source.kind === "plugin" ? owner.roles.find(item => item.role_id === roleId) : undefined;
     const prompt = role && ownPrompt(owner!, role);
-    if (!prompt) throw agentDefinitionsErrors.not_found("这个角色已不再提供，请重新选择");
+    if (!prompt) throw agentDefinitionsErrors.not_found("Role prompt no longer available", { key: "common.error.character-removed" });
     const current = this.prompts.inForce(pluginId, prompt.prompt_id, prompt);
     const { body, use } = edition === "package"
       ? { body: prompt.body, use: { ...current.use, user_revision: null } } : current;
@@ -197,7 +197,7 @@ export class AgentDefinitions {
       if (owner.work_policies) for (const { owner_id, prompt_id } of WORK_POLICIES) prompt_keys.push(keyOf(owner_id, prompt_id));
       const edited = prompt_keys.some(key => this.prompts.edit(key) !== null);
       return { key: keyOf(owner.owner_id, `role:${role.role_id}`), owner_id: owner.owner_id, source: structuredClone(owner.source), role_id: role.role_id,
-        name: role.name, purpose: role.purpose, execution: role.execution, workspace: role.workspace, subagent: Boolean(role.subagent),
+        name: role.name, purpose: role.purpose, execution: role.execution, subagent: Boolean(role.subagent),
         prompt_keys, edited };
     }));
   }
@@ -247,7 +247,6 @@ export class AgentDefinitions {
 const EXECUTION_LABELS: Record<AgentRoleRegistration["execution"], string> = {
   "read-only": "workbench.characters.execution-read-only",
   "text-edit": "workbench.characters.execution-text-edit",
-  "workspace-write": "workbench.characters.execution-workspace-write",
   operate: "workbench.characters.execution-operate",
 };
 
@@ -257,60 +256,49 @@ const EXECUTION_LABELS: Record<AgentRoleRegistration["execution"], string> = {
  */
 export function agentRegistration(ownerId: string, source: AgentDefinitionSource, manifest: AgentManifest | undefined, prompts: readonly PromptDefinition[]): AgentDefinitionRegistration {
   if (!manifest) return { owner_id: ownerId, source, prompts, roles: [] };
-  const composable = prompts.filter(prompt => prompt.kind === "agent" && prompt.prompt_id !== manifest.compaction?.prompt_id && prompt.prompt_id !== manifest.ending_review?.prompt_id);
+  const composable = prompts.filter(prompt => prompt.kind === "agent" && prompt.prompt_id !== manifest.compaction?.prompt_id);
   const roles: AgentRoleRegistration[] = manifest.roles.map(role => {
     const prompt_ids = role.prompts ?? composable.map(prompt => prompt.prompt_id);
     const execution = role.execution ?? "read-only";
-    return { role_id: role.role_id, name: role.name, purpose: readWorkbenchText(EXECUTION_LABELS[execution], "en"), execution,
-      workspace: role.workspace ?? "required", prompt_ids };
+    return { role_id: role.role_id, name: role.name, purpose: readWorkbenchText(EXECUTION_LABELS[execution], "en"), execution, prompt_ids };
   });
   for (const child of manifest.subagents?.roles ?? []) {
     const execution = child.execution ?? "read-only";
-    // A delegated Work and an SDK child can share the same business role and prompt in Settings.
-    const businessRole = roles.find(role => role.role_id === child.role_id && role.workspace === "business");
-    if (businessRole?.execution === execution && businessRole.prompt_ids.includes(child.role_id)) {
-      businessRole.subagent = true;
+    // A role declared both on its own (a delegated Work starts it) and as a child shares one entry and prompt in Settings.
+    const sameRole = roles.find(role => role.role_id === child.role_id);
+    if (sameRole?.execution === execution && sameRole.prompt_ids.includes(child.role_id)) {
+      sameRole.subagent = true;
       continue;
     }
     roles.push({ role_id: child.role_id, name: child.name, purpose: readWorkbenchText(EXECUTION_LABELS[execution], "en"), execution,
-      workspace: "required", prompt_ids: prompts.some(prompt => prompt.prompt_id === child.role_id) ? [child.role_id] : [], subagent: true });
+      prompt_ids: prompts.some(prompt => prompt.prompt_id === child.role_id) ? [child.role_id] : [], subagent: true });
   }
   return { owner_id: ownerId, source, prompts, roles, ...(manifest.work_policies ? { work_policies: true } : {}) };
 }
 
 export interface BuiltinAgent { owner_id: string; source: AgentDefinitionSource; manifest: AgentManifest; prompts: readonly PromptDefinition[]; skills?: readonly AgentSkillDefinition[] }
 
-const registries = new Map<string, AgentDefinitions>(), declarations = new Map<string, AgentDeclarations>();
+const closeQuietly = (opened: { close(): void } | undefined) => { try { opened?.close(); } catch { /* already closed */ } };
+// Both hold the Home's stores open: they go when the Home's held stores are released (a restore, its Host closing).
+const registries = homeSlot("agent-definitions", () => ({ registry: undefined as AgentDefinitions | undefined }), { release: held => closeQuietly(held.registry) });
+const declarations = homeSlot("agent-declarations", home => AgentDeclarations.open(resolveHomeDirectory(home)), { release: closeQuietly });
 
 onHeldHomeSqliteReleased(covers => {
-  for (const [home, registry] of [...registries]) {
-    if (!covers(home)) continue;
-    registries.delete(home);
-    try { registry.close(); } catch { /* already closed */ }
-  }
-  for (const [home, entry] of [...declarations]) {
-    if (!covers(home)) continue;
-    declarations.delete(home);
-    try { entry.close(); } catch { /* already closed */ }
-  }
+  dropHomeTablesWhere(registries, covers);
+  dropHomeTablesWhere(declarations, covers);
 });
 
 /** A language preview may inspect an already opened register; it must never create its stores. */
-export const openedAgentDefinitions = (homeDirectory: string): AgentDefinitions | undefined => registries.get(resolveHomeDirectory(homeDirectory));
+export const openedAgentDefinitions = (homeDirectory: string): AgentDefinitions | undefined => existingHomeTable(homeDirectory, registries)?.registry;
 
 /** Whether an owner's methods are offered: not while its plugin does not run (a remembered declaration, PG-051 RAC-196). */
 const offering = (owner: AgentDefinitionRegistration) => owner.source.kind !== "plugin" || owner.source.state !== "disabled";
-/** Running installations across scopes, each with its install id; the Host's own registrations (scope `""`) are none. */
-const installationScopes = (scopes: ReadonlyMap<string, ReadonlyMap<string, AgentDefinitionRegistration>>): Array<[string, AgentDefinitionRegistration]> =>
-  [...scopes.values()].flatMap(scope => [...scope].filter(([installId, owner]) => installId !== "" && offering(owner)));
+/** Running installations across scopes (every remembered one with `stopped`), each with its install id; the Host's own registrations (scope `""`) are none. */
+const installationScopes = (scopes: ReadonlyMap<string, ReadonlyMap<string, AgentDefinitionRegistration>>, stopped = false): Array<[string, AgentDefinitionRegistration]> =>
+  [...scopes.values()].flatMap(scope => [...scope].filter(([installId, owner]) => installId !== "" && (stopped || offering(owner))));
 
 /** The Home's remembered installation declarations (PG-051 Q1 b), opened once. */
-export function agentDeclarationsFor(homeDirectory: string): AgentDeclarations {
-  const home = resolveHomeDirectory(homeDirectory);
-  let opened = declarations.get(home);
-  if (!opened) { opened = AgentDeclarations.open(home); declarations.set(home, opened); }
-  return opened;
-}
+export const agentDeclarationsFor = (homeDirectory: string): AgentDeclarations => homeTable(homeDirectory, declarations);
 
 /**
  * One register per Home, opened once, with the system's and built-in Plugins' definitions registered, and each installation's
@@ -318,16 +306,14 @@ export function agentDeclarationsFor(homeDirectory: string): AgentDeclarations {
  */
 export function agentDefinitionsFor(homeDirectory: string, registrations: () => readonly AgentDefinitionRegistration[]): AgentDefinitions {
   // An empty path resolves to the working directory, and a Home would be made there.
-  if (!homeDirectory) throw promptErrors.not_found("没有 Home，没有登记 Prompt 的地方");
-  const home = resolveHomeDirectory(homeDirectory);
-  let registry = registries.get(home);
-  if (!registry) {
-    registry = new AgentDefinitions(openHomeBlockDatabase(home, AGENT_DEFINITIONS_HOME_TABLES));
-    registries.set(home, registry);
+  if (!homeDirectory) throw promptErrors.not_found("Missing Home for prompt registration", { key: "common.error.not-found" });
+  const home = resolveHomeDirectory(homeDirectory), held = homeTable(home, registries);
+  if (!held.registry) {
+    const registry = held.registry = new AgentDefinitions(openHomeBlockDatabase(home, AGENT_DEFINITIONS_HOME_TABLES));
     for (const registration of registrations()) registry.register(registration);
     for (const kept of agentDeclarationsFor(home).all()) registry.register(notRunning(kept.registration), kept.install_id);
   }
-  return registry;
+  return held.registry;
 }
 
 /**
@@ -339,7 +325,7 @@ export function declaredMethods(declared: readonly AgentSkillDeclaration[], bodi
     const content = bodies.find(item => item.skill_id === method.skill_id);
     return content?.body ? [{ skill_id: method.skill_id, name: method.name, summary: method.summary, tools: [...method.tools], body: content.body }] : [];
   });
-  const notes = declared.filter(method => !methods.some(item => item.skill_id === method.skill_id)).map(method => `方法 ${method.skill_id} 声明了但包里没有正文，未登记`);
+  const notes = declared.filter(method => !methods.some(item => item.skill_id === method.skill_id)).map(method => `Method ${method.skill_id} is declared without a body in the package and was not registered`);
   return { methods, notes };
 }
 
@@ -361,6 +347,5 @@ export function withPlatformPrompts(registrations: readonly AgentDefinitionRegis
 export function assertInstructionRoles(registration: AgentDefinitionRegistration): void {
   const roles = new Set(registration.roles.map(role => role.role_id));
   const stray = registration.prompts.find(prompt => prompt.role_id !== undefined && !roles.has(prompt.role_id));
-  if (stray) throw promptErrors.instruction_role_unknown(`指令 ${stray.prompt_id} 说它为角色 ${stray.role_id} 做事，但 ${registration.owner_id} 没有声明这个角色`,
-    { owner_id: registration.owner_id, prompt_id: stray.prompt_id, role_id: stray.role_id! });
+  if (stray) throw promptErrors.instruction_role_unknown("Instruction role not declared by its owner", { key: "common.error.invalid" }, { owner_id: registration.owner_id, prompt_id: stray.prompt_id, role_id: stray.role_id! });
 }

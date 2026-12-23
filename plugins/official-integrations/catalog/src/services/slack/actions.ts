@@ -14,13 +14,14 @@ const channel = objectSchema({ id: str, name: str });
 const post = objectSchema({ ts: str, text: { type: "string" }, user: str }, ["ts", "text"]);
 const match = objectSchema({ ...post.properties, channel: objectSchema({ id: str }), permalink: str }, ["ts", "text", "channel", "permalink"]);
 const metadata = objectSchema({ next_cursor: { type: "string" } }, []);
+const channelReadScopes = ["channels:read", "groups:read"];
 const historyScopes = ["channels:history", "groups:history"];
 const searchScopes = ["search:read"];
 
 const search = serviceAction("slack.message.search", {
   title: "Search Slack messages", description: "Search Slack messages using a user token with search access.",
   title_text: { key: "slack.message.search" }, description_text: { key: "slack.message.search.description" },
-  account: { service_id: "slack", methods: ["token"], scopes: searchScopes }, effect: "read",
+  account: { service_id: "slack", methods: ["token"], scopes: searchScopes }, effect: "read", finds: true,
   input: objectSchema({ query: str, cursor }, ["query"]),
   output: objectSchema({ items: arraySchema(match), next_cursor: cursor, omitted: { type: "integer" } }),
 }, async ({ query }, { request, cursor, refuse }) => {
@@ -39,7 +40,7 @@ const search = serviceAction("slack.message.search", {
 const channels = serviceAction("slack.channel.list", {
   title: "List Slack channels", description: "List visible public and private Slack channels.",
   title_text: { key: "slack.channel.list" }, description_text: { key: "slack.channel.list.description" },
-  account: { ...account, scopes: ["channels:read", "groups:read"] }, effect: "read",
+  account: { ...account, scopes: channelReadScopes }, effect: "read",
   input: objectSchema({ cursor }, []), output: objectSchema({ items: arraySchema(channel), next_cursor: cursor }),
 }, async (_, { request, cursor, refuse }) => {
   const params = new URLSearchParams({ types: "public_channel,private_channel" });

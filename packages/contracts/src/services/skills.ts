@@ -1,13 +1,55 @@
-export { skillErrors } from "./skill-errors.js";
-
+import { objectSchema as object, skillRefSchema, skillSelectionSchema as skillSelection } from "../platform/shared-helpers.js";
+import { defineErrorCodes, type ActionDefinition, type ActionSchema } from "../platform/actions.js";
 import { PLUGIN_INSTALL_WRITE } from "../platform/plugin-trust.js";
-import type { ActionDefinition, ActionSchema } from "../platform/actions.js";
-import { inputSchemaFor } from "../platform/action-input.js";
-import { objectSchema as object } from "../platform/object-schema.js";
+import { inputSchemaFor } from "../platform/action-types-meta.js";
 import { isPluginSceneName, PLUGIN_SCENE_SCHEMA, SCENE_NAME_PATTERN, SKILL_APPLIES_TO_SCHEMA, SKILL_ENTRY_SCHEMA, SKILL_LIMITS, SKILL_RESOURCE_FOLDERS, type SkillAppliesTo, type SkillResourceRole } from "../platform/plugin-agent.js";
-import { CHARACTER_IMPORT_RUNTIMES, type CharacterImportRuntimeId } from "../modules/character-import.js";
+import { CHARACTER_IMPORT_RUNTIMES, type CharacterImportRuntimeId } from "../modules/characters.js";
 import type { SkillSelection } from "./agent-definitions.js";
-import { skillRefSchema, skillSelectionSchema as skillSelection } from "./skill-ref-schema.js";
+
+/*
+ * Making a Skill better (specs/skill-packs/authoring-path-design.md; decision 70: only the latest is kept, saving takes effect). The
+ * person edits the form and saves it (`skills.authored.save`, the install provider's): the scope's package of own Skills is updated
+ * at once, and the next round that uses the Skill reads it. Trying the form against a known answer, comparing it with the
+ * Skill in effect and 「告诉助理怎么改」 are previews before saving: they store nothing. Known answers are kept with a saved Skill; a
+ * copy of another Skill remembers where it came from.
+ */
+
+export { skillPlaceholders } from "./skill-placeholders.js";
+export { parseSkillRefs } from "../platform/shared-helpers.js";
+
+// ── skill-errors.ts ──
+
+/**
+ * The refusals of the Skill actions, declared once. A reference no longer current, off, not named, or unavailable is `read_refused`
+ * with `details.reason` a `SkillReadRefusal`; `skills.body.read` answers the same reasons item by item instead of refusing the call.
+ */
+export const skillErrors = /* @__PURE__ */ defineErrorCodes("skills", {
+  /** No Skill of this installation and id in this scope's catalog. */
+  not_found: "not_found",
+  read_refused: "forbidden",
+  /** The path is not one the Skill's declaration lists. */
+  resource_undeclared: "not_found",
+  /** The Skill is unavailable for a reason in `SKILL_SETTINGS_LOCKED_REASONS` (`details.reason`). */
+  settings_locked: "conflict",
+  /** `home` named for a Skill installed in a project: it can only be enabled in that project. */
+  scope_mismatch: "invalid",
+  /** The Runtime has no Skills folder here, or the directory is not granted to this project. */
+  import_source_unavailable: "not_found",
+  /** The preview is unknown, used, or not this person's. */
+  import_preview_unknown: "not_found",
+  /** A `skill_ids` entry is not an importable candidate of the preview. */
+  import_skill_unknown: "invalid",
+  /** The confirmation's `applies_to` misses a chosen Skill that writes none, names one that writes its own or is not chosen, or repeats one. */
+  import_applies_to_invalid: "invalid",
+  /** `skill_id` is not one of the person's own Skills in this scope, or the reference is not in the catalog. */
+  authored_unknown: "not_found",
+  /** A field is empty or over its limit (`details.field`). */
+  authored_invalid: "invalid",
+  /** A known answer is empty or over its field limit, or `case_id` is not the Skill's (`details.field`). */
+  case_invalid: "invalid",
+});
+
+// ── skills.ts ──
 
 /** The system provider of the catalog, its reads and its settings (§8). Who registers the import actions is the import slice's to say. */
 export const SKILLS_PROVIDER_ID = "system.skills";
@@ -42,7 +84,10 @@ export const SKILL_EXCERPT_CHARS = 200;
 export const SKILL_STATES = ["off", "auto", "manual"] as const;
 export type SkillState = (typeof SKILL_STATES)[number];
 
-/** The two scopes a state is kept in: the project of the call context, or the personal space. The project id never comes from input. */
+/**
+ * The two scopes a state is kept in: the calling partition (`project`) or the cross-partition Home/person layer (`home`, shared across
+ * every project and the personal space — distinct from the `PERSONAL_SPACE_PROJECT_ID` partition). The project id never comes from input.
+ */
 export const SKILL_SCOPES = ["project", "home"] as const;
 export type SkillScope = (typeof SKILL_SCOPES)[number];
 
@@ -71,6 +116,9 @@ export interface SkillPick {
   ref: SkillSelection;
   name: string;
   picked: "named" | "auto";
+  /** For a Skill the round read itself: the call that read it and the catalog handle it used, if any (SKL-17). */
+  call_id?: string;
+  handle?: string;
 }
 
 /**
@@ -196,6 +244,12 @@ export interface SkillImportCandidate {
   change: "new" | "upgrade";
 }
 
+/** One Skill currently installed from this import source, so the preview can show which Skills a selection would remove. */
+export interface SkillImportInstalledSkill {
+  skill_id: string;
+  name: string;
+}
+
 export interface SkillImportPreviewRequest {
   source: SkillImportSource;
 }
@@ -207,6 +261,11 @@ export interface SkillImportPreview {
   /** The 「给谁用」 pre-selected for the whole import from the source: `both`. */
   applies_to: SkillAppliesTo;
   candidates: SkillImportCandidate[];
+  /**
+   * Skills currently installed from this same source (`[]` on a first import). Any installed Skill omitted from the confirmed
+   * `skill_ids` (whether absent from the new scan, non-importable, or unchecked) will be removed when the replacement package installs.
+   */
+  installed_skills: SkillImportInstalledSkill[];
   /** Active plugin scenes available to bind imported Skills to in the caller's scope. */
   scenes?: SkillSceneChoice[];
 }
@@ -287,7 +346,8 @@ export interface SkillImportConfirmResult {
 
 /**
  * The package a person's own Skills are kept in (specs/prologue-strategies/skill.md §10, batch 41: 「在设置里写自己的技能」): one content
- * plugin per scope, installed as an import is and marked as this machine's own source. Saving a Skill updates the scope's package in place
+ * plugin per scope (`home` = the cross-partition person layer above every project and the personal space; `project` = the active partition),
+ * installed as an import is and marked as this machine's own source. Saving a Skill updates the scope's package in place
  * and takes effect immediately (decision 70: only the latest is kept). Each scope has its own id: a
  * plugin id keeps the scope it was first installed in, so one id for both would shut the second scope out for good.
  */
@@ -344,16 +404,6 @@ export interface SkillFieldsProposal extends SkillAuthoredFields {
   json_invalid?: true;
   answer?: string;
 }
-
-/*
- * Making a Skill better (specs/skill-packs/authoring-path-design.md; decision 70: only the latest is kept, saving takes effect). The
- * person edits the form and saves it (`skills.authored.save`, the install provider's): the scope's package of own Skills is updated
- * at once, and the next round that uses the Skill reads it. Trying the form against a known answer, comparing it with the
- * Skill in effect and 「告诉助理怎么改」 are previews before saving: they store nothing. Known answers are kept with a saved Skill; a
- * copy of another Skill remembers where it came from.
- */
-
-export { skillPlaceholders } from "./skill-placeholders.js";
 
 /** One installed Skill a copy comes from: enough to find it again. */
 export interface SkillSourceRef {
@@ -573,7 +623,8 @@ export const skillImportActions = {
         importable: { type: "boolean" }, applies_to: appliesTo, applies_to_from: { enum: ["file", "suggested"] }, compatibility: { enum: ["portable", "native-only"] }, reason: text,
         runs_scripts: { type: "boolean" }, change: { enum: ["new", "upgrade"] } },
         ["skill_id", "name", "description", "file_count", "bytes", "importable", "compatibility", "runs_scripts", "change"]) },
-      scenes: { type: "array", items: SKILL_SCENE_CHOICE_SCHEMA } }, ["preview_id", "package", "applies_to", "candidates"]) } } as ActionDefinition<SkillImportPreviewRequest, SkillImportPreview>,
+      installed_skills: { type: "array", items: object({ skill_id: text, name: text }) },
+      scenes: { type: "array", items: SKILL_SCENE_CHOICE_SCHEMA } }, ["preview_id", "package", "applies_to", "candidates", "installed_skills"]) } } as ActionDefinition<SkillImportPreviewRequest, SkillImportPreview>,
   confirm: { capability_id: "skills.import.confirm", operation: "command", action: { ...person, permissions: [...person.permissions, PLUGIN_INSTALL_WRITE],
     title: "Confirm local skill import", description: "Package selected skills from a single-use preview as a fixed copy. Respect applies_to in SKILL.md or use the person's selection if absent. Install for this project or personal space without enabling. Later source edits do not affect the copy.",
     input_schema: inputSchemaFor<SkillImportConfirmRequest>()(object({ preview_id: { type: "string", minLength: 1, maxLength: 80 },
@@ -667,5 +718,3 @@ export const skillWorkshopActions = {
     input_schema: inputSchemaFor<SkillSourceReadRequest>()(object({ scope, skill_id: skillIdText, ref: skillSelection }, ["scope"])),
     output_schema: object({ fields: object(editingFields, [...authoredRequired]), source: sourceRef, replacements }) } } as ActionDefinition<SkillSourceReadRequest, SkillSourceFields>,
 };
-
-export { parseSkillRefs } from "./skill-ref-schema.js";

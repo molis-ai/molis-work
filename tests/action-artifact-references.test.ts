@@ -1,3 +1,4 @@
+import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import { registration as coding } from "@molis-ai/molis-work-plugin-coding/registration";
 import { registration as git } from "@molis-ai/molis-work-plugin-git/registration";
 import { registration as diff } from "@molis-ai/molis-work-plugin-diff/registration";
@@ -13,12 +14,11 @@ import { ActionError, intakeMaterial } from "@molis-ai/molis-work-contracts/plat
 // `plugin.declaration_invalid` with the problems joined, like every other declaration rule.
 import assert from "node:assert/strict";
 import test from "node:test";
-import { BUILTIN_PLUGIN_CATALOG } from "@molis-ai/molis-work-app-workbench";
 import { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
 import { defineArtifactCompareAction, defineArtifactContinueAction, defineArtifactPinAction, defineArtifactPreviewAction, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import type { PluginDefinition, PluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { artifactPreview } from "./fixtures/artifact-preview.js";
-import { DECLARATION_PLUGIN_ID, declarationManifest, manifestProblems } from "./fixtures/declaration-manifest.js";
+import { DECLARATION_PLUGIN_ID, declarationManifest, manifestProblems, declarationIssues } from "./fixtures/declaration-manifest.js";
 
 type Part = Record<string, unknown>;
 const ID = DECLARATION_PLUGIN_ID;
@@ -38,7 +38,7 @@ const ref = (action: { capability_id: string }) => `${action.capability_id}`;
 /** A copy of an action definition with fields of its `action` replaced. */
 const altered = (definition: { action: object }, over: Part, top: Part = {}): Part => ({ ...definition, ...top, action: { ...definition.action, ...over } });
 /** The same action as the other operation, consistent in itself (an operation that disagrees with its kind is a shape problem of its own). */
-const asCommand = (definition: { action: object }): Part => altered(definition, { kind: "operation" }, { operation: "command" });
+const asCommand = (definition: { action: object }): Part => altered(definition, { kind: "operation", effect: "local_write" }, { operation: "command" });
 const asQuery = (definition: { action: object }): Part => altered(definition, { kind: "query" }, { operation: "query" });
 
 const ALL = [preview, pin, compare, resume];
@@ -54,7 +54,7 @@ function producing(type: Part, actions: ReadonlyArray<unknown> = ALL, consumes: 
 /** The code and message a Manifest is refused with, or null when it parses. */
 function refusal(input: unknown): { code: string; message: string } | null {
   try { parsePluginManifest(input); return null; } catch (error) {
-    if ((error instanceof ActionError && ["plugin.manifest_invalid","plugin.entrypoint_missing","plugin.permission_invalid","plugin.declaration_invalid"].includes(error.code) && error.kind === "invalid")) return { code: error.code, message: error.message };
+    if ((error instanceof ActionError && ["plugin.manifest_invalid","plugin.entrypoint_missing","plugin.permission_invalid","plugin.declaration_invalid"].includes(error.code) && error.kind === "invalid")) return { code: error.code, message: declarationIssues(error) };
     throw error;
   }
 }
@@ -173,7 +173,7 @@ test("a continue intake names only types this Manifest produces or reads, each o
   assert.equal(manifestProblems(read([resumeFrom([other])])), "");
   assertRefused(read([resumeFrom([{ artifact_type_id: "other.file", schema_version: 3 }])]), [`能力 ${ref(resume)} 从成果 other.file@3 继续，但本 Manifest 没有在 artifacts.produces 或 consumes 里声明这个类型`]);
   assertRefused(read([resumeFrom([other, other])]), [`能力 ${ref(resume)} 的继续入口把同一个成果类型列了不止一次`]);
-  assertRefused(read([altered(resumeFrom([other]), { input_type: undefined })]), [`能力 ${ref(resume)} 收成果，但不是平台给「从这一版继续」的形状（defineArtifactContinueAction）`]);
+  assertRefused(read([altered(resumeFrom([other]), { input_type: undefined })]), [`Action ${ref(resume)} accepts artifacts but does not match defineArtifactContinueAction`]);
   assertRefused(read([resumeFrom([other])], [{ ...other, continue: reference(resume) }]),
     [`成果类型 other.file@2 不再声明 continue：「从这一版继续」写在继续动作的 intake 上（accepts: [{ kind: "artifact", artifact_types, file? }]，contract-design §2.3）`]);
   assert.equal(manifestProblems(read([])), "", "a type that is only read needs nothing");
@@ -211,7 +211,7 @@ test("the artifact problems come after the ones the other declarations raise, in
     artifacts: { produces: [noteType({ title: undefined })], consumes: [] },
   });
   assertRefused(input, [
-    `能力 ${ID}.broken 的输入输出、权限或展示定义不完整`,
+    `Action ${ID}.broken has incomplete input, output, permission, or display metadata`,
     `成果类型 ${KEY} 缺少显示名（title）`,
     `成果类型 ${KEY} 的固定动作 ${ref(pin)} 不是本插件声明的固定命令`,
     `成果类型 ${KEY} 的比较动作 ${ref(compare)} 不是本插件声明的比较查询`,
@@ -246,7 +246,7 @@ function definitionOf(manifest: Record<string, unknown>): PluginDefinition {
 test("Runtime refuses to install a plugin whose type has no preview, and installs one that has", () => {
   const unreadable = definitionOf(declarationManifest({ artifacts: { produces: [{ artifact_type_id: TYPE_ID, schema_version: 1, title: "笔记" }], consumes: [] } }));
   assert.throws(() => new PluginRuntime(undefined, undefined, { owners: ISOLATED_OWNERS }).install({ definition: unreadable, deployment: "local" }),
-    (error: unknown) => (error instanceof ActionError && error.kind === "invalid") && error.code === "plugin.declaration_invalid" && error.message.includes(`成果类型 ${KEY} 缺少预览动作（preview）`));
+    (error: unknown) => (error instanceof ActionError && error.kind === "invalid") && error.code === "plugin.declaration_invalid" && declarationIssues(error).includes(`成果类型 ${KEY} 缺少预览动作（preview）`));
   const note = artifactPreview(ID, TYPE_ID);
   const readable = definitionOf(declarationManifest({ actions: [note.definition], artifacts: { produces: [note.type], consumes: [] } }));
   assert.equal(new PluginRuntime(undefined, undefined, { owners: ISOLATED_OWNERS }).install({ definition: readable, deployment: "local" }).install.plugin_id, ID);
@@ -255,7 +255,7 @@ test("Runtime refuses to install a plugin whose type has no preview, and install
 // ---- (f) the bundled plugins already meet it ----------------------------------------------------------------------------
 
 test("every bundled Manifest parses under the rule, and the sweep covers every kind of type action", () => {
-  const manifests = BUILTIN_PLUGIN_CATALOG.map(entry => entry.manifest);
+  const manifests = PAGE_REGISTRATIONS.map(entry => entry.manifest);
   assert.deepEqual(manifests.flatMap(manifest => { const verdict = manifestProblems(manifest); return verdict ? [`${manifest.plugin_uuid}: ${verdict}`] : []; }), []);
   const types = manifests.flatMap(manifest => [...manifest.artifacts.produces, ...manifest.artifacts.consumes]) as Array<Part>;
   for (const action of ["preview", "pin", "compare"]) assert.ok(types.some(type => type[action] !== undefined), `no bundled type declares ${action}`);

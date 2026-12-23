@@ -1,11 +1,14 @@
-import { uninstallConnectionServices } from "../apps/local-host/dist/connectors/oauth.js";
+import {
+  CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE, connectorManagementActions, connectorSetupAction, uninstallConnectionServices,
+  withConnectorConnections,
+} from "@molis-ai/molis-work-service-connectors";
 import { startService, tokenCard } from "./fixtures/integration-plugins.js";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { randomUUID } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE, connectorManagementActions, connectorSetupAction, homeIntegrationRegistry, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { oauthNetwork, type OAuthNetworkAnswer } from "./fixtures/oauth-network.js";
 import { openTestHome, type TestHome } from "./fixtures/test-home.js";
@@ -104,6 +107,7 @@ test("ASC-80 S-connector-candidate-key a first key the service refuses is not sa
   const refused = await send(home, "POST", "/api/settings/connectors/connections", { ...card, display_name: "Work", token: candidate });
   assert.equal(refused.status, 502, "the service refused it: an upstream answer");
   assert.equal(refused.body.code, "connector.read.refused");
+  assert.equal(refused.body.text_key, "workbench.connectors.error.candidate-refused");
   assert.equal(refused.body.saved, false);
   assert.equal(refused.text.includes(candidate), false, "the answer does not repeat the key");
   assert.equal(sent.length, 1, "the key was asked of its service once");
@@ -116,6 +120,8 @@ test("ASC-80 S-connector-candidate-key a first key the service refuses is not sa
   const limited = await send(home, "POST", "/api/settings/connectors/connections", { ...card, display_name: "Work", token: candidate });
   assert.equal(limited.status, 429);
   assert.equal(limited.body.code, "connector.check.rate_limited");
+  assert.equal(limited.body.text_key, "workbench.connectors.error.candidate-rate");
+  assert.equal(limited.body.saved, false);
   assert.equal(typeof (limited.body.details as { retry_at?: unknown } | undefined)?.retry_at, "string");
   assert.deepEqual(connections(home), []);
 
@@ -142,6 +148,7 @@ test("ASC-81 S-connector-candidate-key a replacement the service refuses leaves 
   const refused = await send(home, "PATCH", `/api/settings/connectors/connections/${original.connection_id}`, { token: candidate });
   assert.equal(refused.status, 502);
   assert.equal(refused.body.code, "connector.read.refused");
+  assert.equal(refused.body.text_key, "workbench.connectors.error.candidate-refused");
   assert.equal(sent.at(-1)?.authorization?.includes(candidate), true, "the candidate itself was asked about");
   const after = withConnectorConnections(home.home, store => store.require(original.connection_id));
   assert.equal(after.updated_at, original.updated_at, "the connection is the same version");
@@ -203,6 +210,7 @@ test("ASC-80 S-connector-candidate-key a service that cannot be reached is said 
   const unreachable = await send(home, "POST", "/api/settings/connectors/connections", { ...await tokenCard(home.home, "github"), display_name: "Work", token: candidate });
   assert.equal(unreachable.status, 502, unreachable.text);
   assert.equal(unreachable.body.code, "connector.read.unreachable");
+  assert.equal(unreachable.body.text_key, "workbench.connectors.error.candidate-unreachable");
   assert.equal(unreachable.body.saved, false);
   assert.equal(unreachable.text.includes(candidate), false);
   assert.deepEqual(connections(home), []);

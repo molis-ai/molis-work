@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import vm from "node:vm";
 import type { AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
-import { ASSISTANT_RECEIPTS_FACTORY_SCRIPT, ASSISTANT_STEP_ROW_FACTORY_SCRIPT } from "@molis-ai/molis-work-app-workbench";
+import { assistantModule } from "./fixtures/assistant-browser-module.js";
 import { deliveryNote, deliveryNoteHtml, deliverySteps } from "@molis-ai/molis-work-app-local-host";
 import { pageText } from "./fixtures/page-text.js";
 
@@ -37,13 +37,13 @@ class El {
 
 /** The record the Host draws: its key, and the words inside. */
 const wrap = (work: string, inner: string) => `<div class="mw-receipt" data-ix-record="delivery:${work}" aria-live="off">${inner}</div>`;
-const note = (id: string, inner: string) => ({ work: { work_id: id }, rounds: [{ run_id: "run-1", phase: "completed" }], delivery_html: wrap(id, inner) });
+const note = (id: string, inner: string) => ({ work: { work_id: id, executor: { kind: "assistant" } }, rounds: [{ run_id: "run-1", phase: "completed" }], delivery_html: wrap(id, inner) });
 
 function page(tray?: El) {
   const thread = new El("div"), opened: string[] = [], known = new Set(["s1"]), boxes: El[] = [];
   const shared = { tray: () => tray ?? null, agreements: () => null, link: (owner: El, id: string) => (owner === thread && known.has(id) ? { click: () => { opened.push(id); } } : null) };
   const document = { createElement: (tag: string) => { const made = new El(tag); boxes.push(made); return made; } };
-  const ui = vm.runInNewContext(`(${ASSISTANT_RECEIPTS_FACTORY_SCRIPT})`, { Error, encodeURIComponent, document })({ L: (text: string) => text, shared, chip: new El("button"), api: () => Promise.resolve({}), work: () => "w1", reload: () => {}, pact: () => {} }) as {
+  const ui = assistantModule("receipts", { Error, encodeURIComponent, document }).createReceipts({ readText: (text: string) => text, shared, chip: new El("button"), api: () => Promise.resolve({}), work: () => "w1", reload: () => {}, pact: () => {} }) as {
     after(thread: El, put: (node: El) => void, view: object | null): void;
   };
   const put = (node: El) => { if (node.parent !== thread) { node.parent = thread; thread.kids.push(node); } };
@@ -83,7 +83,7 @@ test("RCPT-375: a changed note is redrawn whole as a new element; a note of anot
   after(null);
   assert.equal(notes().length, 0, "no work open");
   assert.equal(thread.kids.length, 0);
-  after({ work: { work_id: "w1" }, rounds: [{ run_id: "run-1", phase: "completed" }] });
+  after({ work: { work_id: "w1", executor: { kind: "assistant" } }, rounds: [{ run_id: "run-1", phase: "completed" }] });
   assert.equal(notes().length, 0, "a view with no note at all");
 });
 
@@ -132,11 +132,11 @@ function row(records: Control[]) {
   const jumped: Control[] = [], other: string[] = [], bound: Control[] = [];
   let onStep: ((index: number, button: { dataset: { ixStepId: string } }) => void) | null = null;
   const context = vm.createContext({ CSS: { escape: (value: string) => value.replace(/["\\]/g, "\\$&") } });
-  const factory = vm.runInContext(`(${ASSISTANT_STEP_ROW_FACTORY_SCRIPT})`, context) as (input: unknown) => { paint(): void };
+  const factory = assistantModule("step-row", context).createStepRow as (input: unknown) => { paint(): void };
   factory({ row: { hidden: false, querySelector: () => null, addEventListener: () => {} }, thread: control({}, records), readText: say, el: () => ({}),
     drawn: (_row: unknown, _html: string, handlers: { onStep: typeof onStep }) => { onStep = handlers.onStep; },
     jumpTo: (record: Control) => { jumped.push(record); }, bindText: (record: Control) => { bound.push(record); },
-    view: () => ({ work: { work_id: "w1" }, next_html: "<steps>", next_all_html: "<steps>" }), open: () => true, take: () => {}, other: (id: string) => { other.push(id); } }).paint();
+    view: () => ({ work: { work_id: "w1" }, next_html: "<steps>", next_all_html: "<steps>" }), open: () => true, settled: (draw: () => void) => draw(), take: () => {}, hints: () => [], other: (id: string) => { other.push(id); } }).paint();
   return { go: (id: string) => { assert.ok(onStep); onStep(0, { dataset: { ixStepId: id } }); }, jumped, other, bound };
 }
 

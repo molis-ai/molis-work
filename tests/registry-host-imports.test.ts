@@ -27,7 +27,7 @@ function catalogNamesFrom(index: string): Set<string> {
     assert.ok(node.exportClause && ts.isNamedExports(node.exportClause), "nothing of the catalog is exported unnamed");
     for (const element of node.exportClause.elements) names.add(element.name.text);
   }
-  assert.ok(names.has("BUILTIN_PLUGIN_CATALOG") && names.has("pluginMarketCards"), "the catalog modules' names are read from the workbench entry");
+  assert.ok(names.has("hostSurfaceDirectory") && names.has("pluginMarketCards"), "the catalog modules' names are read from the workbench entry");
   return names;
 }
 
@@ -146,9 +146,9 @@ test("RAC-564 named aliases, namespace rendering and A3 members, and import type
     import type * as TypeShell from "${WORKBENCH}";
     type TypeArtifact = TypeShell.ArtifactTypeDeclaration;
     const { sideOpenedPlugins: render, pluginTabTitles: titles } = AnyShellAlias;
-    function shadow(AnyShellAlias: { BUILTIN_PLUGIN_CATALOG: number }) { return AnyShellAlias.BUILTIN_PLUGIN_CATALOG; }
-    const text = 'import * as Fake from "${WORKBENCH}"; Fake.BUILTIN_PLUGIN_CATALOG';
-    // import { BUILTIN_PLUGIN_CATALOG } from "${WORKBENCH}";
+    function shadow(AnyShellAlias: { pluginMarketCards: number }) { return AnyShellAlias.pluginMarketCards; }
+    const text = 'import * as Fake from "${WORKBENCH}"; Fake.pluginMarketCards';
+    // import { pluginMarketCards } from "${WORKBENCH}";
   `);
 });
 
@@ -161,20 +161,20 @@ test("RAC-564 catalog facts are rejected through every named alias, namespace me
     ]) assert.throws(() => checkVariant(extra), /the platform decides/, extra);
   }
   for (const extra of [
-    `import type { BUILTIN_PLUGIN_CATALOG as Hidden } from "${WORKBENCH}";`,
-    `export { BUILTIN_PLUGIN_CATALOG as Hidden } from "${WORKBENCH}";`,
-    `type Hidden = typeof import ( "${WORKBENCH}" ).BUILTIN_PLUGIN_CATALOG;`,
-    `import type * as Types from "${WORKBENCH}"; type Hidden = typeof Types.BUILTIN_PLUGIN_CATALOG;`,
-    `import * as WB from "${WORKBENCH}"; void WB["BUILTIN_PLUGIN_CATALOG"];`,
-    `import * as WB from "${WORKBENCH}"; void (WB as object).BUILTIN_PLUGIN_CATALOG;`,
-    `import * as WB from "${WORKBENCH}"; const { BUILTIN_PLUGIN_CATALOG: hidden } = WB;`,
+    `import type { pluginMarketCards as Hidden } from "${WORKBENCH}";`,
+    `export { pluginMarketCards as Hidden } from "${WORKBENCH}";`,
+    `type Hidden = typeof import ( "${WORKBENCH}" ).pluginMarketCards;`,
+    `import type * as Types from "${WORKBENCH}"; type Hidden = typeof Types.pluginMarketCards;`,
+    `import * as WB from "${WORKBENCH}"; void WB["pluginMarketCards"];`,
+    `import * as WB from "${WORKBENCH}"; void (WB as object).pluginMarketCards;`,
+    `import * as WB from "${WORKBENCH}"; const { pluginMarketCards: hidden } = WB;`,
   ]) assert.throws(() => checkVariant(extra), /the platform decides/, extra);
-  assert.throws(() => checkVariant(`import { HiddenFacts as ArbitraryAlias } from "${WORKBENCH}";`, `${fixtureIndex}\nexport { BUILTIN_PLUGIN_CATALOG as HiddenFacts } from "./plugin-catalog.js";`), /the platform decides/);
+  assert.throws(() => checkVariant(`import { HiddenFacts as ArbitraryAlias } from "${WORKBENCH}";`, `${fixtureIndex}\nexport { pluginMarketCards as HiddenFacts } from "./plugin-catalog.js";`), /the platform decides/);
 });
 
 test("RAC-564 opaque namespaces, runtime imports and relative workbench access cannot hide facts", () => {
   for (const extra of [
-    `import * as WB from "${WORKBENCH}"; const AnotherAlias = WB; void AnotherAlias.BUILTIN_PLUGIN_CATALOG;`,
+    `import * as WB from "${WORKBENCH}"; const AnotherAlias = WB; void AnotherAlias.pluginMarketCards;`,
     `import * as WB from "${WORKBENCH}"; const { ...rest } = WB;`,
     `import * as WB from "${WORKBENCH}"; void { WB };`,
     `import * as WB from "${WORKBENCH}"; export { WB as Hidden };`,
@@ -183,14 +183,14 @@ test("RAC-564 opaque namespaces, runtime imports and relative workbench access c
   for (const extra of [`export * from "${WORKBENCH}";`, `export * as Hidden from "${WORKBENCH}";`]) assert.throws(() => checkVariant(extra), /re-export must name/, extra);
   for (const extra of [
     `void import ( "${WORKBENCH}" );`,
-    `void import("${WORKBENCH}").BUILTIN_PLUGIN_CATALOG;`,
-    `async function load() { return (await import("${WORKBENCH}/index.js")).BUILTIN_PLUGIN_CATALOG; }`,
+    `void import("${WORKBENCH}").pluginMarketCards;`,
+    `async function load() { return (await import("${WORKBENCH}/index.js")).pluginMarketCards; }`,
   ]) assert.throws(() => checkVariant(extra), /does not load the workbench at run time/, extra);
   for (const extra of [
     `import { sideOpenedPlugins } from "../../workbench/src/index.js";`,
     `import { sideOpenedPlugins } from "../../workbench";`,
-    `export { BUILTIN_PLUGIN_CATALOG as Hidden } from "../../workbench/src/index.js";`,
-    `import * as WB from "../../workbench/dist/index.js"; void WB.BUILTIN_PLUGIN_CATALOG;`,
+    `export { pluginMarketCards as Hidden } from "../../workbench/src/index.js";`,
+    `import * as WB from "../../workbench/dist/index.js"; void WB.pluginMarketCards;`,
     `type Hidden = import("../../workbench/src/index.js").ArtifactTypeDeclaration;`,
     `void import("../../workbench/src/index.js");`,
   ]) assert.throws(() => checkVariant(extra), /does not reach into the workbench's files/, extra);

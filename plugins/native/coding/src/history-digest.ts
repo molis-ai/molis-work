@@ -1,10 +1,11 @@
 import { joinMaterialText, type MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
-import type { AgentDraftTextResult, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { HISTORY_DIGEST_MARKER, HISTORY_DIGEST_TASK_HEAD } from "./continuation.js";
+import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { CodingDraftResult } from "./route-actions.js";
 import { personalSupplement, roundTaskText, type CodingRunView } from "./rounds.js";
 import { planTextMaterial, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { activeLeafSteps } from "./recovery-parts.js";
+import { codingRefusalText } from "./words.js";
+import { activeLeafSteps } from "./active-steps.js";
 
 /**
  * Carrying a long session forward once its history no longer fits.
@@ -23,15 +24,20 @@ import { activeLeafSteps } from "./recovery-parts.js";
  * round and input it came from, so neither the summary nor the record-based digest can drop one (spec ai-input-receipts §20).
  */
 
-export { HISTORY_DIGEST_MARKER } from "./continuation.js";
-/** Past this share of the window, replaying the session leaves a round too little room for its own work. */
-export const HISTORY_DIGEST_RATIO = 0.6;
+/**
+ * A round that started from the digest of earlier rounds carries it ahead of its own request. These headings are for
+ * the model to read; what each part is, Coding keeps in the round's record (rounds.ts), never by finding them again.
+ */
+export const HISTORY_DIGEST_MARKER = "[Earlier conversation summary]\n";
+const HISTORY_DIGEST_TASK_HEAD = "\n\n[Current turn task]\n";
+/** Past this share of the window, replaying the session leaves a round too little room for its own work (decisions 70 and 84: 75–80%). */
+export const HISTORY_DIGEST_RATIO = 0.8;
 const LIMIT = 24_000;
 /** Size budget for the selected history that the summary is written from. */
 const MATERIAL_LIMIT = 58_000;
 /** The person's standing supplements; past this the oldest give way, named by input, never silently. */
 const STANDING_LIMIT = 16_000;
-const PHASE: Record<string, string> = { completed: "已完成", failed: "出错结束", stopped: "已停止", cancelled: "已取消", "reconcile-required": "中断待核对" };
+const PHASE: Record<string, string> = { completed: "completed", failed: "failed", stopped: "stopped", cancelled: "cancelled", "reconcile-required": "needs reconciliation" };
 
 const clip = (text: string, size: number) => {
   const flat = text.trim();
@@ -66,10 +72,10 @@ export function earlierWordsMaterial(runs: readonly CodingRunView[]): AgentTextM
 }
 
 const changedFiles = (run: AgentRunView) =>
-  [...new Set(run.activity.filter(item => ["edit", "write"].includes(item.name) && item.state === "completed" && item.target).map(item => item.target!))];
+  [...new Set(run.activity.filter(item => item.activity_kind === "file-change" && item.state === "completed" && item.target).map(item => item.target!))];
 
 function commandReceiptEnd(item: AgentRunView["activity"][number]): "ok" | "failed" | "unknown" | null {
-  if (!["run-command", "start-command"].includes(item.name)) return null;
+  if (item.activity_kind !== "command") return null;
   if (item.state === "failed") return "failed";
   if (item.state !== "completed") return "unknown";
   if (typeof item.command_end === "number") return item.command_end === 0 ? "ok" : "failed";
@@ -87,7 +93,7 @@ function roundVerificationFacts(run: AgentRunView): {
   let lastPassIndex = -1;
   let lastEditIndex = -1;
   run.activity.forEach((item, idx) => {
-    if (["edit", "write"].includes(item.name) && item.state === "completed") lastEditIndex = idx;
+    if (item.activity_kind === "file-change" && item.state === "completed") lastEditIndex = idx;
     const end = commandReceiptEnd(item);
     if (end === "ok") lastPassIndex = idx;
     else if (end === "failed") failedCommands.push(clip(item.target || item.name, 140));
@@ -96,7 +102,7 @@ function roundVerificationFacts(run: AgentRunView): {
   const staleAfterEdit = lastEditIndex >= 0 && lastPassIndex >= 0 && lastEditIndex > lastPassIndex;
   const unfinishedSteps = activeLeafSteps(run.step_board?.nodes ?? [])
     .filter(node => node.unknown_outcome || !["succeeded", "cancelled"].includes(node.state))
-    .map(node => `${node.title ? `「${node.title}」` : node.id}（${node.unknown_outcome ? "needs-reconciliation" : node.state}）`);
+    .map(node => `${node.title ? `"${node.title}"` : node.id} (${node.unknown_outcome ? "needs-reconciliation" : node.state})`);
   return { failedCommands, unknownCommands, staleAfterEdit, unfinishedSteps };
 }
 
@@ -105,20 +111,20 @@ function round(run: CodingRunView, number: number, detailed: boolean, carried: b
   const files = changedFiles(run);
   const verify = roundVerificationFacts(run);
   const phaseLabel = run.phase === "completed"
-    ? (verify.unknownCommands.length ? "本轮结束，含待核对结果" : verify.unfinishedSteps.length ? "本轮结束，计划未做完" : PHASE.completed)
+    ? (verify.unknownCommands.length ? "round ended, results pending verification" : verify.unfinishedSteps.length ? "round ended, plan incomplete" : PHASE.completed)
     : (PHASE[run.phase] ?? run.phase);
   const limit = detailed ? 1500 : 300;
   const request = asked.text.length <= limit ? asked : quote(asked.text, limit, carried);
   const lines: string[] = [];
-  if (answer.trim()) lines.push(`- 结论：${clip(answer, detailed ? 3000 : 600)}`);
-  if (files.length) lines.push(`- 改动文件：${files.slice(0, 20).join("、")}${files.length > 20 ? ` 等 ${files.length} 个` : ""}`);
-  const commands = (items: string[]) => items.slice(0, 8).join(" | ") + (items.length > 8 ? `（另有 ${items.length - 8} 条未列出）` : "");
-  if (verify.failedCommands.length) lines.push(`- 失败命令：${commands(verify.failedCommands)}`);
-  if (verify.unknownCommands.length) lines.push(`- 结果未知（待核对，不视作已完成）：${commands(verify.unknownCommands)}`);
-  if (verify.staleAfterEdit) lines.push(`- 验证提醒：最后一次通过的检查之后又改过文件，旧检查不算最新验证`);
-  if (verify.unfinishedSteps.length) lines.push(`- 未完成计划步骤：${verify.unfinishedSteps.slice(0, 10).join(", ")}${verify.unfinishedSteps.length > 10 ? ` 等 ${verify.unfinishedSteps.length} 步` : ""}`);
-  if (run.phase !== "completed" && run.stop_reason) lines.push(`- 结束原因：${clip(run.stop_reason, 200)}`);
-  return joinMaterialText(`第 ${number} 轮（${phaseLabel}）\n- 要求：`, request, lines.length ? "\n" + lines.join("\n") : "");
+  if (answer.trim()) lines.push(`- Conclusion: ${clip(answer, detailed ? 3000 : 600)}`);
+  if (files.length) lines.push(`- Changed files: ${files.slice(0, 20).join(", ")}${files.length > 20 ? ` (+${files.length - 20} more; ${files.length} total)` : ""}`);
+  const commands = (items: string[]) => items.slice(0, 8).join(" | ") + (items.length > 8 ? ` (+${items.length - 8} more)` : "");
+  if (verify.failedCommands.length) lines.push(`- Failed commands: ${commands(verify.failedCommands)}`);
+  if (verify.unknownCommands.length) lines.push(`- Unknown command outcomes (needs verification, not completed): ${commands(verify.unknownCommands)}`);
+  if (verify.staleAfterEdit) lines.push(`- Verification note: files were edited after the last passing check; the earlier check is stale`);
+  if (verify.unfinishedSteps.length) lines.push(`- Unfinished plan steps: ${verify.unfinishedSteps.slice(0, 10).join(", ")}${verify.unfinishedSteps.length > 10 ? ` (+${verify.unfinishedSteps.length - 10} more; ${verify.unfinishedSteps.length} total)` : ""}`);
+  if (run.phase !== "completed" && run.stop_reason) lines.push(`- Stop reason: ${clip(run.stop_reason, 200)}`);
+  return joinMaterialText(`Round ${number} (${phaseLabel})\n- Request: `, request, lines.length ? "\n" + lines.join("\n") : "");
 }
 
 /**
@@ -143,10 +149,10 @@ function standingSupplements(runs: readonly AgentRunView[]): Array<{ round: numb
 function standingSection(runs: readonly AgentRunView[], carried: boolean): string {
   const entries = standingSupplements(runs);
   if (!entries.length) return "";
-  let lines = entries.map(entry => `- 用户在第 ${entry.round} 轮补充（输入 ${entry.input_id}）：${entry.text.length <= STANDING_LIMIT / 2 ? `“${entry.text}”` : quote(entry.text, 0, carried)}`);
+  let lines = entries.map(entry => `- Round ${entry.round} supplement (input ${entry.input_id}): ${entry.text.length <= STANDING_LIMIT / 2 ? `"${entry.text}"` : quote(entry.text, 0, carried)}`);
   const left: string[] = [];
   while (lines.length > 1 && lines.reduce((sum, line) => sum + line.length + 1, 0) > STANDING_LIMIT) { left.push(entries[left.length]!.input_id); lines = lines.slice(1); }
-  return [`用户在执行中补充过、仍然有效的话（原话，按发送顺序；后面说的与前面冲突时以后说的为准）：`,
+  return [`Standing supplements from the person (verbatim, in send order; later supplements supersede earlier conflicts):`,
     ...(left.length ? [`- ${left.length} earlier supplements are not written out here for space (the person's words are ${wordsAre(carried)}): inputs ${left.join(", ")}`] : []), ...lines].join("\n");
 }
 
@@ -161,7 +167,7 @@ export function codingHistoryDigest(runs: readonly CodingRunView[], task: string
 
 /** The Host's own record-based account of every earlier round, newest in most detail, fitted by shortening the oldest first. */
 function recordsAccount(runs: readonly CodingRunView[]): MaterialText {
-  const head = `本会话前 ${runs.length} 轮的记录由宿主根据执行记录整理。工具输出的原文没有带入这一轮：需要文件内容时请重新读取，不要凭记忆。已改动的文件以工作区当前内容为准。`;
+  const head = `Host record-based account of the first ${runs.length} rounds in this session. Raw tool output is not carried into this round: reread files when you need their contents rather than relying on memory. For modified files, trust the current workspace.`;
   const detailed = new Set(runs.slice(-3)), standing = standingSection(runs, true);
   let parts = runs.map((run, index) => round(run, index + 1, detailed.has(run), true));
   let omitted = 0;
@@ -190,12 +196,12 @@ export function historySummaryMaterial(runs: readonly CodingRunView[]): string {
   const later = runs.slice(from);
   let parts = later.map((run, index) => round(run, from + index + 1, true, false).text);
   let omitted = 0;
-  const head = previous ? `此前的摘要（概括第 1–${from} 轮）：\n${clip(previous, 24_000)}` : "", standing = standingSection(runs, false);
+  const head = previous ? `Previous summary (covering rounds 1–${from}):\n${clip(previous, 24_000)}` : "", standing = standingSection(runs, false);
   const size = () => head.length + standing.length + parts.reduce((sum, part) => sum + part.length + 2, 0);
   for (let index = 0; size() > MATERIAL_LIMIT && index < parts.length - 3; index++) parts[index] = round(later[index]!, from + index + 1, false, false).text;
   // Whole rounds give way, never a cut through the middle of what the person said.
   while (size() > MATERIAL_LIMIT && parts.length > 1) { parts = parts.slice(1); omitted++; }
-  return [head, standing, ...(omitted ? [`之后又有 ${omitted} 轮从略。`] : []), ...parts].filter(Boolean).join("\n\n");
+  return [head, standing, ...(omitted ? [`${omitted} later rounds omitted.`] : []), ...parts].filter(Boolean).join("\n\n");
 }
 
 /** The model's summary as the digest a round carries, with the Host's own facts beside it. */
@@ -205,12 +211,12 @@ export function summaryDigest(runs: readonly CodingRunView[], summary: string, t
 
 /** The model's summary as the account a round carries, with the Host's own facts beside it. */
 function modelAccount(runs: readonly CodingRunView[], summary: string): MaterialText {
-  const head = `本会话前 ${runs.length} 轮的摘要由模型根据执行记录整理，宿主核实的事实附在后面，两者不一致时以宿主的为准。工具输出的原文没有带入这一轮：需要文件内容时请重新读取，不要凭记忆。已改动的文件以工作区当前内容为准。`;
+  const head = `Model-written summary of the first ${runs.length} rounds in this session, followed by Host-verified facts; when they differ, trust the Host's facts. Raw tool output is not carried into this round: reread files when you need their contents rather than relying on memory. For modified files, trust the current workspace.`;
   const files = [...new Set(runs.flatMap(changedFiles))];
   const facts = [
-    `宿主核实的事实：`,
-    files.length ? `- 前 ${runs.length} 轮改动过的文件：${files.slice(0, 60).join("、")}${files.length > 60 ? ` 等 ${files.length} 个` : ""}` : `- 前 ${runs.length} 轮没有改动文件`,
-    "- 最近一轮：",
+    `Host-verified facts:`,
+    files.length ? `- Files changed in rounds 1–${runs.length}: ${files.slice(0, 60).join(", ")}${files.length > 60 ? ` (+${files.length - 60} more; ${files.length} total)` : ""}` : `- No files changed in rounds 1–${runs.length}`,
+    "- Latest round:",
   ].join("\n");
   const latest = joinMaterialText(facts, "\n", round(runs.at(-1)!, runs.length, true, true));
   const standing = standingSection(runs, true);
@@ -234,7 +240,7 @@ export interface HistoryDigest extends MaterialText {
  * (a summary, or a failure such as the timeout) and before anything is recorded: a call withdrawn meanwhile (cancelled,
  * revoked, stopped) ends there instead of falling back to the record-based digest and going on to start the round.
  */
-export async function writeHistoryDigest(runs: readonly CodingRunView[], task: MaterialText, draft: (material: string) => Promise<AgentDraftTextResult>,
+export async function writeHistoryDigest(runs: readonly CodingRunView[], task: MaterialText, draft: (material: string) => Promise<CodingDraftResult>,
   beforeWrite: () => Promise<void>, recordUsage: (usage: { input: number; output: number }) => void): Promise<HistoryDigest> {
   // Keep the visible account (also the seed for a future summary) free of injected evidence.
   // The actual dispatch retains complete quoted material and its original attribution.
@@ -244,8 +250,8 @@ export async function writeHistoryDigest(runs: readonly CodingRunView[], task: M
       ? make(runs.map(run => run.round?.model_origin ? { ...run, round: { ...run.round, model_origin: undefined } } : run)) : sent;
     return { account: account.text, rounds: runs.length, ...withDigest(sent, task) };
   };
-  const fromRecords = (error: unknown): HistoryDigest => ({ ...told(recordsAccount), source: "records", truncated: false, problem: error instanceof Error ? error.message : "模型没有写出摘要" });
-  let answer: AgentDraftTextResult | undefined, failure: unknown;
+  const fromRecords = (error: unknown): HistoryDigest => ({ ...told(recordsAccount), source: "records", truncated: false, problem: codingRefusalText(error, "coding.error.digest-failed") });
+  let answer: CodingDraftResult | undefined, failure: unknown;
   try { answer = await draft(historySummaryMaterial(runs)); } catch (error) { failure = error; }
   await beforeWrite();
   if (!answer) return fromRecords(failure);
@@ -255,15 +261,19 @@ export async function writeHistoryDigest(runs: readonly CodingRunView[], task: M
   } catch (error) { return fromRecords(error); }
 }
 
+export type HistoryDigestReason =
+  | { code: "requested" }
+  | { code: "compaction-failed" }
+  | { code: "context-ratio"; percent: number }
+  | { code: "context-budget-exceeded" };
+
 /** Whether the next round should start from a digest, and why, from what the latest round left in the window. */
-export function nextHistoryMode(latest: AgentRunView | undefined, requested: boolean): { history: "session" | "digest"; reason?: string } {
+export function nextHistoryMode(latest: AgentRunView | undefined, requested: boolean): { history: "session" | "digest"; reason?: HistoryDigestReason } {
   if (!latest) return { history: "session" };
-  if (requested) return { history: "digest", reason: "你要求整理上下文" };
-  // The verbatim history only grows, so once a round needed the digest, replaying it can never fit again.
-  if (latest.frozen.history === "digest") return { history: "digest", reason: "前面的对话已经整理过" };
+  if (requested) return { history: "digest", reason: { code: "requested" } };
   // Replaying the same history would ask for the same compaction again; the digest does not need one.
-  if (latest.phase === "failed" && latest.stop_category === "compaction-failed") return { history: "digest", reason: "上一轮整理上下文失败" };
+  if (latest.phase === "failed" && latest.stop_category === "compaction-failed") return { history: "digest", reason: { code: "compaction-failed" } };
   const window = latest.frozen.model_context?.window_tokens, used = latest.usage.context?.tokens;
-  if (window && used !== undefined && used > window * HISTORY_DIGEST_RATIO) return { history: "digest", reason: `上一轮结束时上下文已用 ${Math.round(used / window * 100)}%` };
+  if (window && used !== undefined && used > window * HISTORY_DIGEST_RATIO) return { history: "digest", reason: { code: "context-ratio", percent: Math.round(used / window * 100) } };
   return { history: "session" };
 }

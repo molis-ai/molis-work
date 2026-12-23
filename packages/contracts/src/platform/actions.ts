@@ -1,71 +1,65 @@
-import type { ActionSchema } from "./action-schema.js";
-import type { EffectClass } from "./effect-class.js";
-import type { CallPrincipal } from "./permissions.js";
-export { EFFECT_CLASSES, READ_ONLY_EFFECTS, isReadOnlyEffects, narrowAllowedEffects, type EffectClass } from "./effect-class.js";
-export * from "./action-scene-configuration.js";
-export * from "./action-result.js";
-export * from "./action-undo.js";
-export * from "./action-input.js";
-export { actionFieldInput, actionFieldLabel, actionFieldLabelKey, actionFieldLabelSource, actionFieldOptions, actionFieldValue, ACTION_FIELD_CHOICE_KEYS, COMMON_ACTION_FIELD_KEYS, type ActionFieldTextReader } from "./action-field-presentation.js";
-export * from "./action-execution.js";
-export * from "./action-client.js";
-export type { ActionDelegationTarget, ActionDelegationOperation, ActionDelegationDeclaration, ActionDelegationEffect, ActionDelegationExtraction } from "./action-delegation.js";
-import { ACTION_ERROR_KINDS, ACTION_ERROR_KIND_NAMES, ActionError, type ActionErrorKind } from "./action-errors.js";
-export * from "./action-errors.js";
-import type { ActionExecutionPolicy } from "./action-execution.js";
-import type { ActionDelegationDeclaration } from "./action-delegation.js";
-import type { ActionDelegationSource, ActionPersonEntry } from "./action-source.js";
-export { delegationPersonEntry } from "./action-source.js";
-import type { OwnedTextRef, TextRef, UiLanguageTag } from "./ui-text.js";
-import type { ActionResultView } from "./action-result.js";
-import type { SubjectOfferChoice } from "./action-offers.js";
-export * from "./background-tasks.js";
-export * from "./resume-summary.js";
-export * from "./work-events.js";
-export * from "./object-link.js";
-export * from "./due-reminders.js";
-export * from "./scheduled-runs.js";
-export * from "./action-offers.js";
-export * from "./action-usages.js";
-export * from "./action-subjects.js";
+import { JUDGMENT_MISMATCHES, judgmentMismatchTextKey, type JudgmentUse, type JudgmentUseReference } from "./judgment-uses.js";
+import type { ActionSchema, ActionExecutionPolicy, ActionDelegationDeclaration, ActionDelegationSource, ActionPersonEntry, ActionResultView, SubjectOfferChoice } from "./action-types-meta.js";
+import type { EffectClass, CallPrincipal } from "./permissions.js";
+import { ACTION_ERROR_KINDS, ACTION_ERROR_TEXT_KEYS as errorTextKeys, ActionError, type ActionErrorKind } from "./action-errors-and-client.js";
+import type { OwnedTextRef, TextArgs, TextRef, UiLanguageTag } from "./ui-surface-types.js";
 import type { HostCapabilityDescriptor } from "./app-host.js";
-export * from "./action-named-skills.js";
-import type { WorkflowContentStation } from "./workflow-content.js";
-import type { PlacementRelationDeclaration } from "./placement.js";
-export * from "./workflow-content.js";
-import type { SearchSourceDeclaration } from "./search-sources.js";
+import type { WorkflowContentStation, SearchSourceDeclaration } from "./search-workflow-types.js";
+import type { PlacementRelationDeclaration } from "./placement-review-types.js";
 import type { InvalidateTopic } from "./refresh.js";
-export * from "./search-sources.js";
-import type { FragmentOfferChoice } from "./action-fragments.js";
-export * from "./action-fragments.js";
-import type { ActionAttach, ActionIntake } from "./item-intake.js";
-export * from "./item-intake.js";
-import type { FileSourceDeclaration } from "./file-sources.js";
+import type { FragmentOfferChoice } from "./action-presentation.js";
+import type { ActionAttach, ActionIntake, FileSourceDeclaration } from "./intake-file-types.js";
 import type { ComposerSourceDeclaration } from "./composer.js";
-export * from "./file-sources.js";
-export * from "./artifact-pins.js";
-export * from "./local-person.js";
-export * from "./placement.js";
-export { PERSONAL_SPACE_PROJECT_ID } from "./partition-scope.js";
-export * from "./work-items.js";
-export * from "./schema-fit.js";
-export * from "./work-executors.js";
-export * from "./plugin-role-protocols.js";
 
-export { actionSchemaForModel, type ActionSchema } from "./action-schema.js";
+export { actionReachesNetwork } from "./action-network.js";
+export { EFFECT_CLASSES, READ_ONLY_EFFECTS, isReadOnlyEffects, narrowAllowedEffects, type EffectClass } from "./shared-helpers.js";
+export * from "./judgment-uses.js";
+export { ACTION_RESULT_SUMMARY_KEYS, type ActionResultPresentation, type ActionResultSummaryKey, type ActionResultSummaryRef, type ActionResultView, presentActionResult, validActionResultSummaryRef, validActionResultView } from "./action-types-meta.js";
+export { actionDotPathValue, declaredUndo, type DeclaredUndo } from "./action-types-meta.js";
+export { bindActionHandler, type DeepReadonly, type FlatUnion, type InferActionInput, inputSchemaFor } from "./action-types-meta.js";
+export { actionFieldChoiceKey, actionFieldChoiceTextRef, actionFieldInput, actionFieldItemsSchema, actionFieldLabel, actionFieldLabelKey, actionFieldLabelSource, actionFieldOptions, actionFieldValue, ACTION_FIELD_CHOICE_KEYS, COMMON_ACTION_FIELD_KEYS, type ActionFieldChoiceKey, type ActionFieldTextReader, type ActionFieldWords } from "./action-presentation.js";
+export { type ActionExecutionPolicy, validActionExecutionPolicy } from "./action-types-meta.js";
+export { requireSynchronous, type ActionClient, type ActionClientControl, actionErrorFromAvailability, type ActionInvokeTransport, type ActionProgressEvent, actionViewFor, bindActionClient, type BoundActionClient, exactActionView, exactBoundActionView, pinProvider, retainActionAuthority, type SyncActionClient, withControlChecks } from "./action-errors-and-client.js";
+export type { ActionDelegationTarget, ActionDelegationOperation, ActionDelegationDeclaration, ActionDelegationEffect, ActionDelegationExtraction } from "./action-types-meta.js";
+export { ACTION_ERROR_CODE, ACTION_ERROR_KIND_NAMES, ACTION_ERROR_KINDS, ACTION_RECOVERY_NAMES, ACTION_RECOVERY_SETTINGS, ActionError, type ActionErrorKind, type ActionErrorOptions, type ActionErrorText, type ActionRecovery, asActionError, defineErrorCodes, type ErrorCodeRaisers, isActionErrorKind, isActionRecovery, PLATFORM_REFUSAL_REF, platformErrorKind, platformErrorRecovery } from "./action-errors-and-client.js";
+export { delegationPersonEntry } from "./action-types-meta.js";
+export { BACKGROUND_TASK_COLLECTION_SCHEMA, BACKGROUND_TASK_DECISION_SCHEMA, BACKGROUND_TASK_DONE_STATES, BACKGROUND_TASK_SCHEMA, BACKGROUND_TASKS_INPUT_TYPE, BACKGROUND_TASKS_OUTPUT_TYPE, type BackgroundTask, type BackgroundTaskAnswer, type BackgroundTaskCollection, type BackgroundTaskCommand, type BackgroundTaskDecision, type BackgroundTaskExecutor, type BackgroundTaskPhrase, defineBackgroundTasksAction, defineTaskServesAction, TASK_SERVES_RELATION, type TaskServesBindInput, type TaskServesInput, type TaskServesResult, type TaskServesRole } from "./work-schedule-types.js";
+export { defineResumeSummaryAction, isResumeSummaryAction, RESUME_SUMMARY_INPUT_TYPE, RESUME_SUMMARY_OUTPUT_TYPE, RESUME_SUMMARY_SCHEMAS, type ResumeItem, type ResumeProgressItem, type ResumeSummary, type ResumeSummaryInput } from "./placement-review-types.js";
+export { assertWorkEventWindow, defineWorkEventsAction, OPEN_TARGET_SCHEMA, type OpenTarget, withinWorkEventWindow, WORK_EVENT_COLLECTION_SCHEMA, WORK_EVENT_SCHEMA, WORK_EVENT_SOURCE_SCHEMA, WORK_EVENT_WINDOW_SCHEMA, WORK_EVENTS_INPUT_TYPE, WORK_EVENTS_OUTPUT_TYPE, type WorkEvent, type WorkEventCollection, type WorkEventView, type WorkEventWindow } from "./work-schedule-types.js";
+export * from "./object-link.js";
+export { assertDueReminderWindow, defineDueRemindersAction, DUE_REMINDER_COLLECTION_SCHEMA, DUE_REMINDER_SCHEMA, DUE_REMINDER_WINDOW_SCHEMA, DUE_REMINDERS_INPUT_TYPE, DUE_REMINDERS_OUTPUT_TYPE, type DueReminder, type DueReminderCollection, type DueReminderWindow, withinDueReminderWindow } from "./work-schedule-types.js";
+export { assertRunsWindow, defineRunDecisionAction, defineRunsOverviewAction, MISSED_RUN_SCHEMA, type MissedRun, RUN_DECIDED_SCHEMA, RUN_DECISION_INPUT_TYPE, RUN_DECISION_OUTPUT_TYPE, RUN_DECISION_SCHEMA, RUN_MISSED_GRACE_MS, type RunDecided, type RunDecision, type RunDecisionChoice, runIsMissed, type RunNeed, RUNS_OVERVIEW_INPUT_TYPE, RUNS_OVERVIEW_OUTPUT_TYPE, RUNS_OVERVIEW_SCHEMA, RUNS_WINDOW_SCHEMA, type RunsOverview, type RunsOwnerScope, type RunsWindow, SCHEDULED_RUN_SCHEMA, type ScheduledRun, withinRunsWindow } from "./work-schedule-types.js";
+export { ACTION_REFERENCE_SCHEMA, ACTION_SUBJECT_SCHEMA, defineSubjectOffersAction, SUBJECT_OFFER_SCHEMA, SUBJECT_OFFERS_INPUT_SCHEMA, SUBJECT_OFFERS_INPUT_TYPE, SUBJECT_OFFERS_OUTPUT_SCHEMA, SUBJECT_OFFERS_OUTPUT_TYPE, type SubjectActionOffer, type SubjectOfferChoice, type SubjectOffersInput } from "./action-types-meta.js";
+export { ACTION_USAGE_SCHEMA, ACTION_USAGES_INPUT_SCHEMA, ACTION_USAGES_INPUT_TYPE, ACTION_USAGES_OUTPUT_SCHEMA, ACTION_USAGES_OUTPUT_TYPE, type ActionUsage, type ActionUsagesInput, defineActionUsagesAction, referencesAction } from "./action-types-meta.js";
+export { actionInputRevision, actionResultSubject, type ActionSubject, type ActionSubjectContext, type ActionSubjectCurrentState, type ActionSubjectState, defineSubjectContextAction, ENTITY_REF_SCHEMA, type EntityRef, findSubjectReader, findSubjectReaders, isSubjectReader, type RetainedSubjectState, SUBJECT_CONTEXT_INPUT_SCHEMA, SUBJECT_CONTEXT_OUTPUT_SCHEMA, SUBJECT_CONTEXT_TYPE, SUBJECT_REFERENCE_TYPE, SUBJECT_STATE_INPUT_SCHEMA, SUBJECT_STATE_OUTPUT_SCHEMA, SUBJECT_STATE_TYPE, subjectContext, type SubjectContextRequest, type SubjectReaderLookup, type SubjectReaderOwnerFilter, type SubjectStateCapture } from "./action-presentation.js";
+export type { ActionNamedSkills, ActionSkillRound } from "./action-types-meta.js";
+export { bindWorkflowContentHandlers, defineWorkflowContentActions, isWorkflowQueryRole, WORKFLOW_CONTENT_OUTPUT_VERSIONS, WORKFLOW_CONTENT_SCHEMAS, WORKFLOW_CONTENT_VERSIONS, type WorkflowAppendColumn, type WorkflowAppendInput, type WorkflowAppendResult, type WorkflowSummary, type WorkflowSummaryColumn, type WorkflowSummaryInput, type WorkflowPicture, type WorkflowPictures, type WorkflowContentActions, type WorkflowContentBinding, type WorkflowContentHandlers, type WorkflowContentRole, type WorkflowContentStation, type WorkflowCreateInput, type WorkflowItemRef, type WorkflowPayload, type WorkflowReceiveInput, type WorkflowSourceContentActions, type WorkflowStartItem, type WorkflowStartPosition, type WorkflowStationCreate } from "./search-workflow-types.js";
+export { defineSearchEntriesAction, isSearchEntriesSource, SEARCH_ENTRIES_INPUT_SCHEMA, SEARCH_ENTRIES_INPUT_TYPE, SEARCH_ENTRIES_OUTPUT_SCHEMA, SEARCH_ENTRIES_OUTPUT_TYPE, SEARCH_ENTRY_SCHEMA, SEARCH_OPEN_TARGET_SCHEMA, SEARCH_SOURCE_AUDIENCES, SEARCH_SURFACE_SCHEMA, type SearchEntriesInput, type SearchEntriesPage, type SearchEntry, type SearchOpenTarget, searchRevisionOf, type SearchSourceDeclaration, type SearchSourceKind, searchText } from "./search-workflow-types.js";
+export { defineFragmentOffersAction, FRAGMENT_ANY_OBJECT, FRAGMENT_GRANULARITIES, FRAGMENT_INTENTS, FRAGMENT_OFFERS_INPUT_SCHEMA, FRAGMENT_OFFERS_INPUT_TYPE, FRAGMENT_OFFERS_OUTPUT_SCHEMA, FRAGMENT_OFFERS_OUTPUT_TYPE, FRAGMENT_ROLES, type FragmentActionOffer, type FragmentApply, type FragmentFile, type FragmentGranularity, type FragmentIntent, type FragmentOfferChoice, type FragmentOffersInput, type FragmentRole, type FragmentTarget } from "./action-presentation.js";
+export { type ActionAttach, type ActionIntake, DELIVERED_MATERIAL_KINDS, type DeliveredIntake, type DeliveredMaterial, type DeliveredMaterialKind, intakeAccepts, intakeMaterial, type IntakeNeed, type IntakeStart, isDeliveredIntake, ITEM_ATTACH_POSITIONS, type ItemAttachPosition, type ItemMaterial, type PersonIntake, type PersonMaterial, takesSelectedText } from "./intake-file-types.js";
+export { ARTIFACT_PREVIEW_INPUT_TYPE, ARTIFACT_PREVIEW_OUTPUT_TYPE, type ArtifactPreviewInput, bindArtifactPreview, defineArtifactPreviewAction, defineFileContentAction, defineFileEntriesAction, FILE_CONTENT_INPUT_SCHEMA, FILE_CONTENT_INPUT_TYPE, FILE_CONTENT_OUTPUT_SCHEMA, FILE_CONTENT_OUTPUT_TYPE, FILE_ENTRIES_INPUT_SCHEMA, FILE_ENTRIES_INPUT_TYPE, FILE_ENTRIES_OUTPUT_SCHEMA, FILE_ENTRIES_OUTPUT_TYPE, FILE_ENTRY_SCHEMA, FILE_SOURCE_AUDIENCES, type FileContent, type FileContentInput, fileContentOf, type FileEntriesInput, type FileEntriesPage, type FileEntry, type FileSourceDeclaration, type FileSourceKind, isArtifactPreviewAction, isFileContentSource, isFileEntriesSource } from "./intake-file-types.js";
+export { ARTIFACT_COMPARE_INPUT_TYPE, ARTIFACT_COMPARE_OUTPUT_TYPE, ARTIFACT_CONTINUE_INPUT_TYPE, ARTIFACT_CONTINUE_OUTPUT_TYPE, ARTIFACT_LINK_SUBJECTS_INPUT_TYPE, ARTIFACT_LINK_SUBJECTS_OUTPUT_TYPE, ARTIFACT_PIN_INPUT_SCHEMA, ARTIFACT_PIN_INPUT_TYPE, ARTIFACT_PIN_OUTPUT_SCHEMA, ARTIFACT_PIN_OUTPUT_TYPE, ARTIFACT_REFERRERS_INPUT_TYPE, ARTIFACT_REFERRERS_OUTPUT_TYPE, type ArtifactCompareInput, type ArtifactCompareResult, type ArtifactCompareState, artifactContentOf, type ArtifactContinueFrom, type ArtifactContinueInput, type ArtifactContinueResult, type ArtifactLinkSubject, type ArtifactLinkSubjectsInput, type ArtifactLinkSubjectsResult, type ArtifactPinInput, type ArtifactPinResult, type ArtifactReferrer, type ArtifactReferrersInput, type ArtifactReferrersResult, bindArtifactCompare, bindArtifactContinue, defineArtifactCompareAction, defineArtifactContinueAction, defineArtifactLinkSubjectsAction, defineArtifactPinAction, defineArtifactReferrersAction, isArtifactCompareAction, isArtifactContinueAction, isArtifactLinkSubjectsAction, isArtifactPinAction, isArtifactReferrersAction, isFixedArtifact, type KeptVersionReader, linkedArtifactVersion, linksToArtifactVersion, objectOrMissing, pinActionSubject, pinnableSubjectKinds, sameArtifactFields } from "./intake-file-types.js";
+export { LOCAL_PERSON_ACTOR_ID } from "./shared-helpers.js";
+export * from "./local-date.js";
+export { bindObjectCopyHandler, bindObjectMoveHandler, defineObjectCopyAction, defineObjectExportAction, defineObjectMoveAction, defineObjectPutAction, defineObjectRemoveAction, definePlacementRelationAction, isObjectCopier, isObjectExporter, isObjectMover, isObjectPutter, isObjectRemover, isPlacementRelationPart, PLACEMENT_COPY_INPUT_SCHEMA, PLACEMENT_COPY_INPUT_TYPE, PLACEMENT_COPY_OUTPUT_TYPE, PLACEMENT_EXPORT_INPUT_SCHEMA, PLACEMENT_EXPORT_INPUT_TYPE, PLACEMENT_EXPORT_OUTPUT_TYPE, PLACEMENT_EXPORT_SCHEMA, PLACEMENT_MOVE_INPUT_SCHEMA, PLACEMENT_MOVE_INPUT_TYPE, PLACEMENT_MOVE_OUTPUT_TYPE, PLACEMENT_PUT_INPUT_SCHEMA, PLACEMENT_PUT_INPUT_TYPE, PLACEMENT_PUT_OUTPUT_TYPE, PLACEMENT_RELATION_ROLES, PLACEMENT_RELATION_TYPE, PLACEMENT_REMOVE_INPUT_SCHEMA, PLACEMENT_REMOVE_INPUT_TYPE, PLACEMENT_REMOVE_OUTPUT_TYPE, PLACEMENT_REMOVED_SCHEMA, PLACEMENT_RESULT_SCHEMA, type PlacementCopyInput, type PlacementExport, type PlacementExportInput, type PlacementMoveInput, type PlacementPutInput, type PlacementRecord, type PlacementRelationBindInput, type PlacementRelationCandidates, type PlacementRelationCreateInput, type PlacementRelationDeclaration, type PlacementRelationOptions, type PlacementRelationRead, type PlacementRelationResult, type PlacementRelationRole, type PlacementRelationSubjectInput, type PlacementRelationTarget, type PlacementRelationTargetInput, placementRelationType, type PlacementRemoved, type PlacementRemoveInput, type PlacementResult, placementSourceProject, sameCarriedRecord } from "./placement-review-types.js";
+export { PERSONAL_SPACE_PROJECT_ID } from "./partition-scope.js";
+export { defineItemCreateAction, defineItemNextAction, defineItemRelatedAction, isItemPartAction, parseItemPartReference, WORK_ITEM_CREATE_INPUT_SCHEMA, WORK_ITEM_CREATE_OUTPUT_SCHEMA, WORK_ITEM_NEXT_INPUT_SCHEMA, WORK_ITEM_NEXT_OUTPUT_SCHEMA, WORK_ITEM_NEXT_STEP_SCHEMA, WORK_ITEM_PARTS, WORK_ITEM_RELATED_INPUT_SCHEMA, WORK_ITEM_RELATED_OUTPUT_SCHEMA, type WorkItemCreateInput, type WorkItemCreateResult, type WorkItemNextInput, type WorkItemNextResult, type WorkItemNextStep, type WorkItemPart, type WorkItemRelatedInput, type WorkItemRelatedResult } from "./work-schedule-types.js";
+export { protocolSchemaFits } from "./search-workflow-types.js";
+export { defineWorkExecutorAction, defineWorkExecutorActions, WORK_EXECUTOR_PROTOCOL, WORK_EXECUTOR_ROLES, type WorkExecutorActionOptions, type WorkExecutorCalls, type WorkExecutorMode, type WorkExecutorRole, type WorkExecutorRoleContract, workExecutorRoleOf, type WorkExecutorRunControl, type WorkExecutorRunControlResult, type WorkExecutorRunStart, type WorkExecutorRunStarted, type WorkExecutorSession, type WorkExecutorSessionOpen, type WorkExecutorSessionReadInput, type WorkExecutorSessionRef, type WorkExecutorSessionUpdate, type WorkExecutorState, type WorkExecutorWorkspace } from "./work-schedule-types.js";
+export { ARTIFACT_DOCUMENT_INPUT_TYPE, ARTIFACT_DOCUMENT_OUTPUT_TYPE, DOCUMENT_GENERATION_MODE, DOCUMENT_GENERATION_PROTOCOL, DOCUMENT_GENERATION_REQUIREMENTS, DOCUMENT_GENERATION_ROLES, type DocumentGenerationMode, type DocumentGenerationRole, documentGenerationRoleOf, FILE_COPY_INTAKE_INPUT_TYPE, FILE_COPY_INTAKE_OUTPUT_TYPE, IMAGE_GENERATION_PROTOCOL, IMAGE_GENERATION_ROLES, type ImageGenerationRole, isArtifactDocumentAction, isFileCopyIntakeAction, WORK_ITEM_PROMOTION_PROTOCOL, WORK_ITEM_PROMOTION_ROLES, WORK_PROGRESS_CONTINUITY_PROTOCOL, WORK_PROGRESS_CONTINUITY_ROLES, type WorkItemPromotionRole, workItemPromotionRoleOf, type WorkProgressContinuityRole } from "./plugin-role-state-specs.js";
+export { actionSchemaForModel, type ActionSchema } from "./action-types-meta.js";
+
+// Keep a named table here so callers' choices are visible to the translation checker.
+export const ACTION_ERROR_TEXT_KEYS = errorTextKeys;
+/** The Assistant's conversations with tools of their own: `arrangement` sets up a space (`services/arrangement.ts`). */
+export type AgentSessionKind = "arrangement";
+
 export type ActionAudience = "user" | "agent" | "workflow" | "mcp" | "plugin";
 
 export interface ActionReference {
   readonly capability_id: string;
   /** Persisted consumers can require the original provider even after re-registration. */
   readonly provider_id?: string;
-}
-
-/** Optional author intent; matching schemas alone must not redirect a pinned judgment. */
-export interface ActionSceneReference {
-  readonly scene_id: string;
-  readonly version: number;
-  readonly provider_id: string;
 }
 
 /**
@@ -113,31 +107,18 @@ export interface ActionUserAction {
   readonly prompted_subject_id?: string;
 }
 
-/** Host-only metadata snapshot for one authenticated stage entry; never an execution grant or plugin callback field. */
-export interface StageSceneMetadataAuthority {
-  readonly actor_id: string;
-  readonly audience: ActionAudience;
-  readonly entry: ExactActionReference;
-  readonly owner: { readonly plugin_id: string; readonly install_id: string; readonly installation_generation: string; readonly scope: "home" | "project" };
-  readonly project_id: string | null;
-  readonly scenes: readonly { readonly scene_id: string; readonly version: number }[];
-  readonly actions: readonly ExactActionReference[];
-}
-
 /** Supplied by the authenticated host, never taken from model/tool arguments. */
 export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSource {
   /** Host-only capture for one exact subject-state call; never business input. */
-  readonly subject_state_capture?: import("./action-subjects.js").SubjectStateCapture;
+  readonly subject_state_capture?: import("./action-presentation.js").SubjectStateCapture;
   readonly actor_id: string;
   /**
    * Who is calling, signed by the Host at the place it builds this context (C-05), never read from input or guessed from `audience`. A
-   * delegated, scene or nested call carries the original caller's principal unchanged; `delegated_by` / `scene_binding` say how it came.
+   * delegated, judgment or nested call carries the original caller's principal unchanged; `delegated_by` / `judgment_use` say how it came.
    * Whether this is the person acting directly is answered only by `isDirectHuman`. A plugin may read it on its view of the context; the
    * Host never reads it back from there.
    */
   readonly principal: CallPrincipal;
-  /** Only the same stage entry may inspect its own saved scene bindings through these accepted exact refs. */
-  readonly stage_scene_metadata?: StageSceneMetadataAuthority;
   /** Memory read intent fixed by a protected Host entry; never copied from business/model input. Absent means task. */
   readonly memory_read_mode?: "explicit" | "task";
   /** Validated Memory HTTP command identity, separate from this request's call_id. Grants nothing; never a model argument. */
@@ -145,7 +126,7 @@ export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSou
   /** Current live Run selection only; removed from plugin callbacks, never business input. */
   readonly memory_context_selection?: { assert_current(): void };
   /** Only a protected person's business entry supplies this; stripped from plugin callbacks and dependencies. */
-  readonly memory_session?: import("../services/memory-session.js").MemorySessionBinding & {
+  readonly memory_session?: import("../services/memory-parts.js").MemorySessionBinding & {
     beforeEffect(): void | Promise<void>; assertCurrent(): void;
   };
   /** Host-frozen original Run restrictions; never an Action input or plugin callback field. */
@@ -153,16 +134,20 @@ export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSou
     readonly class_restrictions: import("../services/agent-host-memory.js").AgentMemoryClassPolicy };
   /** Host-authenticated delivery of a completed discussion run; never accepted from business input. */
   readonly assistant_reply?: import("../services/assistant.js").AssistantReplyDelivery;
-  /** Optional page evidence supplied by a protected entry adapter, never business/model input. */
-  readonly page_context?: { readonly url: string | null; readonly title: string | null; readonly provenance: "host_snapshot" | "client_reported" };
+  /**
+   * Host-only: how the `context.*` actions read what the person is working on here (`plugin-context.ts`). Set where a page request or an AI
+   * turn enters, kept on every call made inside it, and never given to plugin code or taken from input. It grants nothing: those actions
+   * are asked of the permission service like any other.
+   */
+  readonly context_reader?: import("./plugin-context.js").PluginContextReader;
   /** The page's language (from the request: language cookie, else Accept-Language), or the one a delegating round hands on. It picks
    * only shown words and a round's reply language; grants nothing, is never business input; absent otherwise (handlers use a default). */
   readonly locale?: ActionLocale;
   /** Host-only: Skills named by the routed naming envelope or the Host's `run.start` call, bound to that installation and action; not
    * carried by nested or gateway calls; freezes only that round's `system.skills` reads. A `SkillSelection` in action input names nothing. */
-  readonly named_skills?: import("./action-named-skills.js").ActionNamedSkills;
+  readonly named_skills?: import("./action-types-meta.js").ActionNamedSkills;
   /** Host-only, on a round's own `system.skills` calls: the reads' `consumer`, the frozen `named` list, `engine: "local"` for `native_only`. */
-  readonly skill_round?: import("./action-named-skills.js").ActionSkillRound;
+  readonly skill_round?: import("./action-types-meta.js").ActionSkillRound;
   /** Optional historical author supplied by a trusted adapter; grants still belong to actor_id. Never business input. */
   readonly audit_actor_id?: string;
   /**
@@ -219,6 +204,8 @@ export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSou
    * (`S-acceptance-subject-owner`). Never business input.
    */
   readonly acting_for?: { readonly provider_id: string; readonly kind: string; readonly id: string };
+  /** The kind of conversation this Assistant round is in, from its own work's record. It reaches the actions of that kind and no others. Never business input. */
+  readonly agent_session?: AgentSessionKind;
   /** Host-bound installation identity for private Plugin SDK services. */
   readonly plugin_install_id?: string;
   /** Exact Host-issued installations whose code this read passed through; never supplied by business input. */
@@ -238,7 +225,7 @@ export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSou
   /** Only files explicitly attached to this turn by the person. Never populated from tool arguments. */
   readonly selected_files?: {
     readonly owner: { plugin_id: string; install_id: string; project_id: string | null };
-    readonly refs: readonly import("./material-ref.js").MaterialRef[];
+    readonly refs: readonly import("./project-materials.js").MaterialRef[];
   };
   readonly account_visible?: (id: string) => boolean;
   /** Restrict this call and its descendants to registered query operations; never grants authority. */
@@ -258,7 +245,7 @@ export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSou
   readonly assert_authority_current?: (reference?: ActionReference, requiredPermissions?: readonly string[]) => void;
   /** In-process narrowing only. The current source owner synchronously checks every actual formation source. Never persisted. */
   readonly assert_memory_sources_current?: (sources: readonly Readonly<{ event_id: string; version: string; session_id: string }>[]) => void;
-  /** Recheck permissions consumed directly by a scene, without pretending it invoked another action. */
+  /** Recheck permissions consumed directly by a judgment's consumer, without pretending it invoked another action. */
   readonly validate_permissions?: (permissions: readonly string[]) => void | Promise<void>;
   readonly signal?: AbortSignal;
   /** Trusted entrypoint only: capture revocable authority independently of its completed transport.
@@ -269,8 +256,8 @@ export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSou
    * model wrote since the last event, a preview only: what the action returns, after its checks, is the result.
    */
   readonly on_progress?: (event: { readonly stage: string; readonly progress: number; readonly text_delta?: string }) => void;
-  /** Set by scene execution; result history is committed by the consumer after stale-state checks. */
-  readonly scene_binding?: { readonly scene_id: string; readonly binding_id: string };
+  /** Set by the Host on the call that asks a rule for a declared use: it is no direct act of the person, and the use's owner keeps the result's history. */
+  readonly judgment_use?: { readonly use_id: string };
 }
 
 /** Supplied only by the original dispatcher to an active handler, never by business input.
@@ -285,6 +272,11 @@ export interface RetainedActionAuthority {
   readonly signal?: AbortSignal;
   /** Release any revocation listener attached by this retained authority when the background job ends (`C-09`). */
   readonly dispose?: () => void;
+  /**
+   * Background authority only: the same caller's authority over other actions the accepted work calls, once its handler has answered. The entry that
+   * accepted the work is asked about each of them, this authority must still stand, and nothing in it says the person has just pressed anything.
+   */
+  readonly forTargets?: (references: readonly ActionReference[], options?: { readonly permissions?: readonly string[]; readonly audience?: "workflow" }) => RetainedActionAuthority;
 }
 
 export interface ServiceSelection {
@@ -319,7 +311,7 @@ export interface ActionExecutionContext extends ActionCallContext, ActionPersonE
   /** Cooperative work stops on caller cancellation, provider disposal or the declared timeout. Never a caller credential. */
   readonly execution_signal?: AbortSignal;
   /** Kernel-issued, once while this handler is active; only a synchronous owner reader. */
-  readonly provideSubjectState?: (current: () => import("./action-subjects.js").ActionSubjectCurrentState) => void;
+  readonly provideSubjectState?: (current: () => import("./action-presentation.js").ActionSubjectCurrentState) => void;
   readonly beforeEffect: () => Promise<void>;
   /** The action this handler runs, with the provider the dispatcher resolved: a plugin finds "its own action" here rather than naming itself (PG-030). */
   readonly current_action?: ExactActionReference;
@@ -345,7 +337,9 @@ export interface AgentActionScenario {
   readonly review?: { readonly kind: string; readonly title: string; readonly fields: readonly { readonly field: string; readonly label: string }[] };
 }
 
-export const ACCOUNT_READ_AUDIENCES = ["user", "agent", "mcp"] as const;
+export const ACCOUNT_READ_AUDIENCES = ["user", "agent", "workflow", "mcp"] as const;
+/** The platform's query for the accounts the person has connected to one service, as an action's `account` names it. */
+export const CONNECTOR_ACCOUNTS_LIST_CAPABILITY_ID = "connectors.accounts.list";
 export const SERVICE_SEND_FAILURES = ["reauth_required", "scope_required", "forbidden", "not_found", "rate_limited", "invalid"] as const;
 
 export interface ActionAccount {
@@ -413,6 +407,8 @@ export interface ActionMetadata {
    * irreversible action is never offered to plugins. `external` below is a separate mark for display and cost, not this class.
    */
   readonly effect: EffectClass;
+  /** A read that looks things up by the words or conditions its caller gives, rather than returning one thing or a whole list already known. */
+  readonly finds?: true;
   /** The provider declares that this action sends content outside the Home. */
   readonly external?: true;
   /**
@@ -458,6 +454,13 @@ export interface ActionMetadata {
   readonly requires_trusted_decision?: true;
   /** Same-provider query that projects the exact request and prepares its option inputs. */
   readonly trusted_decision_request?: Pick<ActionReference, "capability_id">;
+  /**
+   * The one outbound call this protected decision approves: the dot paths in this command's input to the action it calls and the input it sends.
+   * The person decides on the platform's own card alone (`UiRenderHost.sendCard`), which shows that call word for word. The Host lets that call,
+   * with exactly that input and once, use the person's account as an approved send, after the command's first write has saved the decision; nothing
+   * else the command calls gets that. Only with `requires_trusted_decision` (S-irreversible-callers, S-plugin-send-card).
+   */
+  readonly trusted_send?: { readonly action: string; readonly input: string };
   /** Exact row and version check for a command whose project writer is a sandbox process. */
   readonly trusted_decision_row?: import("../services/project-approvals.js").TrustedReviewRow;
   readonly input_schema: ActionSchema;
@@ -490,9 +493,14 @@ export interface ActionMetadata {
   readonly intake?: ActionIntake;
   /** This command puts material into an existing Item of the provider's own kind, at a position in it (context-program §3.4). */
   readonly attach?: ActionAttach;
-  /** A trigger action needs an enabled compatible binding in this consumer scene. */
-  readonly required_scene?: { readonly scene_id: string; readonly version: number };
-  readonly result_scene?: ActionSceneReference;
+  /**
+   * This action belongs to one kind of the Assistant's conversations (118-2): among agents it is seen and called only by a round of that
+   * kind, which the Host writes on the call (`ActionCallContext.agent_session`), and such a round sees no other action. Only the
+   * platform's own actions declare it.
+   */
+  readonly agent_session?: AgentSessionKind;
+  /** On a judgment whose rule was written for one declared use (`JudgmentUse`): it serves that use and no other. */
+  readonly result_use?: JudgmentUseReference;
   /** Mandatory nested calls use the same caller's authority; this never grants access. */
   readonly required_actions?: readonly ActionReference[];
   /** Mandatory nested typed-role calls satisfied together by one available provider; never grants access. */
@@ -528,6 +536,19 @@ export interface ActionMetadata {
     readonly deadline_ms?: number;
   };
   /**
+   * On a background job's status query: how its answer reads to a person, for a task board that shows the job (dot paths into this query's own
+   * output, checked against its schema). `title` is the job's own name, shown instead of the action's; `waiting` lists the states in which it
+   * waits on the person; `steps` leads to its parts, a list of `BackgroundJobStep`; `open` is where the person opens it, the owner's Workbench
+   * surface and the id there. The board asks for them when it is looked at and keeps nothing.
+   */
+  readonly job_report?: {
+    readonly state: string;
+    readonly title?: string;
+    readonly waiting?: readonly string[];
+    readonly steps?: string;
+    readonly open?: { readonly surface: string; readonly id: string };
+  };
+  /**
    * How this change is taken back: another command declared in the same registration and scope, with its input read from this command's
    * output (a path such as "spark.id"; a one-item array wraps the value in an array, e.g. ["spark.id"]). A change that
    * declares it may run without a confirmation when the person asked for exactly this effect (they can set it back to
@@ -537,6 +558,14 @@ export interface ActionMetadata {
     readonly capability_id: string;
     readonly input: Readonly<Record<string, string | readonly [string]>>;
   };
+}
+
+/** One part of a background job as its owner reports it (`job_report.steps`), in the words a person reads. */
+export interface BackgroundJobStep {
+  readonly id: string;
+  readonly title: string;
+  /** `waiting`: only the person can move it on. `checking`: its outcome is not known and it is not done again by itself. */
+  readonly state: "queued" | "running" | "waiting" | "checking" | "held" | "failed" | "skipped" | "done";
 }
 
 /**
@@ -554,14 +583,12 @@ export interface ActionDefinition<Input = unknown, Output = unknown> extends Omi
 export interface ActionProvider {
   /** A Host registration kept only to refuse calls by reference. It contributes no offers to the directory. */
   readonly call_refusal?: Extract<ActionAvailability, { available: false }>;
-  /** On the accepting action's directory entry, the content types this system provider accepts there. */
+  /** On the accepting action's directory entry, the content types this provider accepts there: a system provider's own, or a plugin's from its Manifest. */
   readonly adopts?: readonly import("./blueprints.js").AdoptsDeclaration[];
   readonly provider_id: string;
   readonly title: string;
   /** Display-only one-line summary from the provider/plugin manifest, used for assistant discovery and same-name disambiguation. */
   readonly summary?: string;
-  /** Display-only badge indicating a shipped official plugin; carries zero runtime privileges or behavioral branching. */
-  readonly official?: boolean;
   /**
    * Localized provider display name bound to its trusted owner: a plugin's Manifest `name_text` (bound to the plugin by the
    * Plugin Runtime), or a platform text key bound to the workbench owner for `kind: "system"` providers. Falls back to `title`.
@@ -600,24 +627,8 @@ export type ActionAvailability = { readonly available: true } | {
    * page shows `text_key` through `t()` when there is one, and the Kernel carries both onto the `ActionError` it raises from this refusal.
    */
   readonly text_key?: string;
-  readonly text_args?: Readonly<Record<string, string | number>>;
+  readonly text_args?: TextArgs;
 };
-
-/** Single conversion from an unavailable `ActionAvailability` to an `ActionError`, preserving `kind`, `text_key`, and `text_args`. */
-export function actionErrorFromAvailability(
-  availability: Extract<ActionAvailability, { readonly available: false }>,
-  fallback?: { readonly code?: string; readonly reason?: string },
-): ActionError {
-  return new ActionError(
-    availability.code || fallback?.code || "actions.unavailable",
-    availability.reason || fallback?.reason || "原能力已不可用",
-    {
-      ...(availability.kind !== undefined ? { kind: availability.kind } : {}),
-      ...(availability.text_key !== undefined ? { text_key: availability.text_key } : {}),
-      ...(availability.text_args !== undefined ? { text_args: availability.text_args } : {}),
-    },
-  );
-}
 
 /** C-08: what cannot be taken back once it happened, a send out of the Home or a real deletion. Only these two ask by default. */
 export const isIrreversible = (effect: EffectClass): boolean => effect === "external_send" || effect === "destructive";
@@ -629,6 +640,11 @@ export const isIrreversible = (effect: EffectClass): boolean => effect === "exte
 export function actionReachesAudience(action: Pick<ActionMetadata, "effect" | "plugin" | "audiences">, audience: ActionAudience): boolean {
   if (action.audiences.includes(audience)) return audience !== "plugin" || !isIrreversible(action.effect);
   return audience === "plugin" && action.audiences.includes("agent") && action.plugin !== false && !isIrreversible(action.effect);
+}
+
+/** Whether an Agent's call is in the kind of conversation the action belongs to (`agent_session`). Other callers are not in one. */
+export function actionReachesSession(action: Pick<ActionMetadata, "agent_session">, caller: Pick<ActionCallContext, "audience" | "agent_session">): boolean {
+  return caller.audience !== "agent" || action.agent_session === caller.agent_session;
 }
 
 export interface ActionView extends ActionReference {
@@ -691,99 +707,6 @@ export interface ActionHandlerBinding {
 }
 
 /**
- * The rule a scene's owner ships for the judgment its scene consumes. The Host writes it once into the Home's rules when the scene
- * is registered (built in or installed alike); a rule that is already there under the same `function_key` keeps what it has.
- */
-export interface ActionSceneDefaultRule {
-  /** The rule's stable key; the first declaration of a key wins, a later one never replaces it. */
-  readonly function_key: string;
-  readonly name: string;
-  /** Directory words for the untouched default. Never substitute these into the judgment. */
-  readonly name_text?: TextRef;
-  readonly description_text?: TextRef;
-  readonly instructions: string;
-  /** The finite set the rule chooses from, each with the description the model reads; keys are symbolic (a recommendation or an offer id). */
-  readonly options: readonly { readonly key: string; readonly description: string }[];
-  /** The object kinds the rule judges; the scene's own `subject_kinds` can be empty when the rule's kinds come from its choice. */
-  readonly subject_kinds: readonly string[];
-  /** Optional platform scene IDs (e.g. `home.dock`) whose default rule synthesizes this rule's `subject_kinds` and `options`. */
-  readonly joins?: readonly string[];
-}
-
-/** A real consumer of a judgment, not just a label for a dropdown. */
-export interface ActionSceneDefinition {
-  readonly scene_id: string;
-  /** Display name used by the Host when rendering the generated configuration actions. */
-  readonly title_text?: TextRef;
-  readonly version: number;
-  readonly title: string;
-  readonly description: string;
-  readonly trigger: string;
-  readonly scope: "home" | "project";
-  readonly subject_kinds: readonly string[];
-  readonly input_schema: ActionSchema;
-  readonly result_schema: ActionSchema;
-  readonly input_type?: string;
-  readonly result_type?: string;
-  /** Recommendation results refer to declared, currently authorized subject-offer choices. */
-  readonly recommendation_source?: "subject-offers";
-  /** Display labels for the consumer's finite symbolic recommendation enum. */
-  readonly recommendation_labels?: Readonly<Record<string, string>>;
-  readonly permissions: readonly string[];
-  /** Required when the owner offers configurable targets; discovery does not grant these permissions. */
-  readonly configuration_permissions?: readonly string[];
-  /** Trigger payload is separate from the context passed to the judgment. Required with prepare. */
-  readonly event_schema?: ActionSchema;
-  /** The rule the Host seeds for this scene when it is registered; the owner declares it, nothing else names it. */
-  readonly default_rule?: ActionSceneDefaultRule;
-}
-
-export const ACTION_ERROR_TEXT_KEYS = {
-  invalid: "common.error.invalid",
-  forbidden: "common.error.forbidden",
-  not_found: "common.error.not-found",
-  conflict: "common.error.conflict",
-  too_large: "common.error.too-large",
-  rate_limited: "common.error.rate-limited",
-  cancelled: "common.error.cancelled",
-  internal: "common.error.internal",
-  upstream: "common.error.upstream",
-  unavailable: "common.error.unavailable",
-  timeout: "common.error.timeout",
-} as const satisfies Record<ActionErrorKind, string>;
-
-/**
- * Why a judgment cannot serve a scene, as a code and never as text (batch 113, #2585 follow-up): a page words it through `t()` with the
- * shared key `common.scene-mismatch.<code>` (`sceneMismatchTextKey`), and `choice` names the subject offer the `choice_*` codes are about.
- */
-export const ACTION_SCENE_MISMATCHES = [
-  "judgment_missing", "judgment_deleted", "judgment_provider_changed", "not_judgment", "other_scene", "subject_kinds", "input_type", "result_type", "input_schema",
-  "result_schema", "choices_undeclared", "choice_missing", "choice_unavailable", "choice_subjects",
-] as const;
-export type ActionSceneMismatchCode = (typeof ACTION_SCENE_MISMATCHES)[number];
-export interface ActionSceneMismatch {
-  readonly code: ActionSceneMismatchCode;
-  readonly choice?: string;
-}
-export const SCENE_MISMATCH_KEYS = {
-  judgment_missing: "common.scene-mismatch.judgment_missing",
-  judgment_deleted: "common.scene-mismatch.judgment_deleted",
-  judgment_provider_changed: "common.scene-mismatch.judgment_provider_changed",
-  not_judgment: "common.scene-mismatch.not_judgment",
-  other_scene: "common.scene-mismatch.other_scene",
-  subject_kinds: "common.scene-mismatch.subject_kinds",
-  input_type: "common.scene-mismatch.input_type",
-  result_type: "common.scene-mismatch.result_type",
-  input_schema: "common.scene-mismatch.input_schema",
-  result_schema: "common.scene-mismatch.result_schema",
-  choices_undeclared: "common.scene-mismatch.choices_undeclared",
-  choice_missing: "common.scene-mismatch.choice_missing",
-  choice_unavailable: "common.scene-mismatch.choice_unavailable",
-  choice_subjects: "common.scene-mismatch.choice_subjects",
-} as const satisfies Record<ActionSceneMismatchCode, string>;
-export const sceneMismatchTextKey = (mismatch: ActionSceneMismatch): string => SCENE_MISMATCH_KEYS[mismatch.code];
-
-/**
  * Which rule of its contract an action's input broke, as the person reads it (batch 113 B-14): the action service names the first field
  * that does not fit with the shared key `common.input-mismatch.<rule>` (`inputMismatchTextKey`) and the arguments `field` (the field's
  * path in the input, ` › ` between levels) and, for a rule with a bound, `limit`. Only the schema's own names and bounds, never a value.
@@ -812,7 +735,7 @@ export const inputMismatchTextKey = (rule: ActionInputMismatch): string => INPUT
 
 /**
  * The shared words any owner, a plugin included, may name for a refusal by `text_key` (batch 113): one sentence per kind of failure
- * (`common.error.<kind>`), the scene-mismatch words and the input-mismatch words. Every other key belongs to its owner; the Host reads a
+ * (`common.error.<kind>`), the judgment-mismatch words and the input-mismatch words. Every other key belongs to its owner; the Host reads a
  * plugin's refusal words only from this list or from the plugin's own text prefix, so a plugin cannot make the Host say the Host's or
  * another owner's sentences.
  */
@@ -829,124 +752,61 @@ export function serviceOutcomeUnknown(): ActionError {
   return new ActionError("actions.outcome_unknown", "Delivery could not be confirmed", { text_key: SERVICE_REFUSAL_KEYS.unknown });
 }
 
-const SHARED_REFUSAL_TEXT_KEYS: ReadonlySet<string> = new Set([
+export const SHARED_REFUSAL_TEXT_KEYS: ReadonlySet<string> = /* @__PURE__ */ (() => new Set([
   ...Object.values(SERVICE_REFUSAL_KEYS),
-  ...ACTION_ERROR_KIND_NAMES.map(kind => `common.error.${kind.replaceAll("_", "-")}`),
-  ...ACTION_SCENE_MISMATCHES.map(code => sceneMismatchTextKey({ code })),
+  ...Object.values(ACTION_ERROR_TEXT_KEYS),
+  ...JUDGMENT_MISMATCHES.map(code => judgmentMismatchTextKey({ code })),
   ...ACTION_INPUT_MISMATCHES.map(inputMismatchTextKey),
-]);
+  // A plugin refusing a structured answer cut short at the model's output limit says so in the platform's words, not as a bad format (104-1b).
+  "common.error.model-output-truncated",
+  // A plugin's call that needs a text model and has none says so in the platform's words, with `actions.model_required` (104-2).
+  "common.error.model-required",
+  // A plugin route asked for another project than the plugin's own (the SDK's `projectRouteFields`).
+  "common.error.project-mismatch",
+  // An action over the local owner's own data, called by anyone else (`owner_only`, the SDK's `bindOwnerPluginAction`), and such an
+  // action whose registration was gone by the time it saved: both said by the plugin's own code as by the Runtime.
+  "common.error.owner-only",
+  "common.error.save-unavailable",
+  // Shared refusals thrown by `@molis-ai/molis-work-plugin-sdk` helpers (P1-31): plugins may emit them across ExtensionHost unchanged.
+  "common.error.project-required",
+  "common.error.attention-entry-missing",
+  "common.error.incomplete-request",
+  "common.error.request-busy",
+  "common.error.request-too-large",
+  "common.error.invalid-filename",
+  "common.error.unsupported-upload-format",
+  "common.error.empty-upload-data",
+  "common.error.published-original-missing",
+  "common.error.output-type-mismatch",
+  "common.error.setting-unreadable",
+  "common.error.setting-changed",
+  "common.error.setting-undo-unavailable",
+  "common.error.setting-undo-changed",
+  "common.error.setting-person-only",
+  "common.error.state-transition-invalid",
+  "common.error.subject-reader-ambiguous",
+  "common.error.subject-unavailable",
+  "common.error.subject-mismatch",
+  "common.error.subject-changed",
+  "common.error.diff-incomplete",
+  "common.error.diff-unreadable",
+  "common.error.sync-read-only",
+]))();
 export const isSharedRefusalTextKey = (key: string): boolean => SHARED_REFUSAL_TEXT_KEYS.has(key.trim());
+
+/**
+ * Whether a key is the platform's own words: the workbench's (`workbench.*`), the shared vocabulary (`common.*`, which no plugin's
+ * `text_prefix` may take) or a shared refusal. Such a key reads in the person's language without asking which plugin refused; a plugin may
+ * name only the shared refusals among them (`pluginMayNameTextKey`).
+ */
+export function isPlatformTextKey(key: string): boolean {
+  const trimmed = key.trim();
+  return isSharedRefusalTextKey(trimmed) || trimmed.startsWith("workbench.") || trimmed.startsWith("common.");
+}
 
 /** Pass the text prefix of the plugin reporting the refusal. Without a known owner, only shared refusal keys qualify. */
 export function pluginMayNameTextKey(key: string, textPrefix?: string): boolean {
   return isSharedRefusalTextKey(key) || (Boolean(textPrefix) && key.trim().startsWith(`${textPrefix}.`));
-}
-
-export interface ActionSceneView {
-  readonly configuration_availability: ActionAvailability;
-  readonly definition: ActionSceneDefinition;
-  readonly provider: ActionProvider;
-  readonly availability: ActionAvailability;
-  readonly compatible: boolean;
-  /** Present exactly when `compatible` is false. */
-  readonly mismatch?: ActionSceneMismatch;
-}
-
-export interface ActionSceneUsage extends ActionSceneBinding {
-  readonly availability: ActionAvailability;
-  /** Present only on an exact own binding read by an authenticated stage metadata entry. */
-  readonly function_title?: string;
-}
-
-/** An actual configuration location owned by the consumer, including an unbound fixed slot. */
-export interface ActionSceneTargetDefinition {
-  readonly binding_id: string;
-  readonly title: string;
-  readonly href?: string;
-  readonly revision: string | null;
-  readonly availability?: ActionAvailability;
-  /** Additional requirements for enabling a binding; do not prevent disabling it. */
-  readonly activation_availability?: ActionAvailability;
-  /** Per-location permissions needed only for enabling, e.g. an automatic Inbox write. */
-  readonly activation_permissions?: readonly string[];
-}
-export interface ActionSceneTarget extends ActionSceneTargetDefinition {
-  readonly scene_id: string;
-  readonly scene_version: number;
-  readonly provider_id: string;
-  readonly project_id: string | null;
-  readonly binding: ActionSceneBinding | null;
-  readonly availability: ActionAvailability;
-  /** Allows disabling an existing binding even when its judgment is unavailable. */
-  readonly configuration_availability: ActionAvailability;
-}
-/** Optimistic configuration writes must be checked atomically by the original owner. */
-export interface ActionSceneConfigureOptions {
-  readonly provider_id: string;
-  /** Omit to use the current target, or pass null for an unbound slot. The service passes the observed revision to the owner's atomic write. */
-  readonly expected_revision?: string | null;
-  /** Filled by the common service for the owner's final installation-grant check; caller values are ignored. */
-  readonly required_permissions?: readonly string[];
-  /** Trusted transport check, never accepted as business input or persisted. Runs for enable and disable. */
-  readonly before_write?: () => void | Promise<void>;
-}
-
-/** A Host filter limiting discovery to one plugin's declared scene identities. */
-export interface ActionSceneSelection {
-  readonly plugin_id: string;
-  readonly scenes: readonly { readonly scene_id: string; readonly version: number }[];
-}
-
-export interface ActionSceneClient {
-  discoverScenes(context: ActionCallContext, judgment?: ActionReference): readonly ActionSceneView[] | Promise<readonly ActionSceneView[]>;
-  /** One view list per exact reference, in input order, including repeated references. */
-  discoverScenesFor(context: ActionCallContext, judgments: readonly ExactActionReference[], selection?: ActionSceneSelection): readonly (readonly ActionSceneView[])[] | Promise<readonly (readonly ActionSceneView[])[]>;
-  usages(context: ActionCallContext, judgment?: ActionReference): Promise<readonly ActionSceneUsage[]>;
-  targets(context: ActionCallContext, judgment?: ActionReference, scene?: Pick<ActionSceneTarget, "scene_id" | "scene_version" | "provider_id">): Promise<readonly ActionSceneTarget[]>;
-  bind(context: ActionCallContext, binding: ActionSceneBinding, options?: ActionSceneConfigureOptions): Promise<void>;
-  /** `provider_id` names whose scene this is; without it, the only scene of this identity in scope, or `actions.provider_ambiguous`. */
-  runScene(context: ActionCallContext, scene: { scene_id: string; version: number; provider_id?: string }, bindingId: string, event: unknown): Promise<unknown>;
-}
-
-/** The consuming module owns this record. Catalogs derive usage from this port. */
-export interface ActionSceneBinding {
-  readonly binding_id: string;
-  readonly scene_id: string;
-  readonly scene_version: number;
-  /**
-   * Whose scene this binding is for: different plugins may register scenes of the same id and version. The Kernel names it on every
-   * binding it returns and a caller names it to bind; an owner never stores it, since the owner is that provider.
-   */
-  readonly scene_provider_id?: string;
-  readonly project_id: string | null;
-  readonly function: ActionReference;
-  readonly enabled: boolean;
-  readonly title: string;
-  readonly href?: string;
-  /** Consumer-owned revision detects edits made while a judgment is awaiting a result. */
-  readonly revision?: string;
-}
-
-/** Active scene callback control, issued by the Kernel; no action declaration or background authority is implied. */
-export interface ActionSceneExecutionContext extends ActionCallContext {
-  /** Recheck the original scene, judgment, permissions and caller after each wait and before committing an effect. */
-  beforeEffect(): Promise<void>;
-}
-
-export interface ActionSceneHandlerBinding {
-  readonly scene_id: string;
-  readonly version: number;
-  bindings(context: ActionCallContext): readonly ActionSceneBinding[] | Promise<readonly ActionSceneBinding[]>;
-  targets?(context: ActionCallContext): readonly ActionSceneTargetDefinition[] | Promise<readonly ActionSceneTargetDefinition[]>;
-  /** Must write through the authoritative owner; when options are supplied, expected_revision guards the Kernel's intra-request read-to-write TOCTOU window (D6). */
-  bind(context: ActionSceneExecutionContext, binding: ActionSceneBinding, options?: ActionSceneConfigureOptions): void | Promise<void>;
-  prepare?(context: ActionCallContext, event: unknown): { input: unknown; state?: unknown } | Promise<{ input: unknown; state?: unknown }>;
-  consume(context: ActionSceneExecutionContext, input: unknown, result: unknown, execution: { binding: ActionSceneBinding; state?: unknown }): unknown | Promise<unknown>;
-  /** Optional explicit failure consumption, after the same stale-state and authority checks. */
-  failed?(context: ActionSceneExecutionContext, input: unknown, error: unknown, execution: { binding: ActionSceneBinding; state?: unknown }): unknown | Promise<unknown>;
-  availability?(context: ActionCallContext): ActionAvailability;
-  /** Configuration-only availability must not depend on execution/model grants. */
-  configuration_availability?(context: ActionCallContext): ActionAvailability;
 }
 
 export interface ActionProviderRegistration {
@@ -955,21 +815,9 @@ export interface ActionProviderRegistration {
   readonly provider: ActionProvider;
   readonly definitions: readonly ActionDefinition[];
   readonly handlers: readonly ActionHandlerBinding[];
-  readonly scenes?: readonly ActionSceneDefinition[];
-  readonly scene_handlers?: readonly ActionSceneHandlerBinding[];
+  /** Where this provider uses a judgment: declarations only. The provider's own actions keep the slots and ask the judgments. */
+  readonly judgment_uses?: readonly JudgmentUse[];
   availability?(context: ActionCallContext): ActionAvailability;
-  /**
-   * Opt-in, for a provider that keeps its capabilities as facts of its own (a store of judgment rules): whether the capability `reference`
-   * names, of this provider, is gone from that store. Asked only for a saved scene binding whose judgment no longer resolves, so the binding
-   * can say `judgment_deleted`; true only when the owner's store truly has no such fact, never for one hidden from the caller or merely not
-   * registered now. A provider that does not answer leaves every such binding `judgment_missing`. Synchronous and read-only; an answer that
-   * throws or is not synchronous counts as not deleted. The answer tells only whether the owner's store holds this key, never what it holds,
-   * and does not depend on what the caller can see. Bindings saved through `ActionService` cannot carry a key the caller could not resolve,
-   * but a scene provider keeps its own bindings, so it can learn this one bit for a key it writes into its own store. Today only the Home's
-   * judgment rules answer; plugin capabilities come from their Manifest and do not use it, so it reaches the plugin SDK together with dynamic
-   * plugin capabilities, if those come.
-   */
-  deleted?(reference: ActionReference, context: ActionCallContext): boolean;
 }
 
 /** Host lifecycle registers and disposes contributions; clients cannot register implementations. */
@@ -999,13 +847,13 @@ function providerId(v: unknown): v is string { return typeof v === "string" && v
 /** Exact selections do not grant permission; the action service checks live authority, so a wider provider id reaches no new provider. */
 export type ExactActionReference = ActionReference & { readonly provider_id: string };
 export function parseExactActionReferences(value: unknown): ExactActionReference[] {
-  if (!Array.isArray(value)) throw new ActionError("actions.reference_invalid", "An action selection must be an array");
+  if (!Array.isArray(value)) throw new ActionError("actions.reference_invalid", "An action selection must be an array", { text_key: "common.error.invalid" });
   const refs = value.map(item => {
     if (!object(item) || !id(item.capability_id) || !providerId(item.provider_id)) {
-      throw new ActionError("actions.reference_invalid", "An action selection requires its exact identity and provider");
+      throw new ActionError("actions.reference_invalid", "An action selection requires its exact identity and provider", { text_key: "common.error.invalid" });
     }
     return { capability_id: item.capability_id, provider_id: item.provider_id };
   });
-  if (new Set(refs.map(ref => JSON.stringify(ref))).size !== refs.length) throw new ActionError("actions.reference_invalid", "Duplicate action selection");
+  if (new Set(refs.map(ref => JSON.stringify(ref))).size !== refs.length) throw new ActionError("actions.reference_invalid", "Duplicate action selection", { text_key: "common.error.invalid" });
   return refs;
 }

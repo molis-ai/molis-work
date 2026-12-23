@@ -1,5 +1,5 @@
 import type { FeedSql } from "./sql.js";
-import { cursorPair } from "../pagination.js";
+import { cursorPair } from "../page-schema.js";
 import { isDeepStrictEqual } from "node:util";
 import { createHash } from "node:crypto";
 import { parseJson } from "@molis-ai/molis-work-plugin-sdk";
@@ -15,7 +15,7 @@ import type {
   ListenerHostApi,
   ListenerRunReceipt,
   ListenerRunRecord,
-} from "../contract/listener.js";
+} from "../contract/signals.js";
 import type { RawEventAdapter } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
 
 type Row = Record<string, unknown>;
@@ -24,14 +24,12 @@ import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/pl
 export const listenerErrors = defineErrorCodes("listener", {
   lease_busy: "invalid",
   delivery_failed: "invalid",
-  delivery_quarantined: "invalid",
   connector_failed: "invalid",
 });
 
 const listenerFailures = {
   "listener.lease_busy": listenerErrors.lease_busy,
   "listener.delivery_failed": listenerErrors.delivery_failed,
-  "listener.delivery_quarantined": listenerErrors.delivery_quarantined,
   "listener.connector_failed": listenerErrors.connector_failed,
 };
 
@@ -126,6 +124,19 @@ export function writeListenerCursor(
   return readListenerCheckpoint(db, projectId, sourceId, at);
 }
 
+/**
+ * Messages set aside after failing to be read in, as `held`. One whose newer version has since come in is no longer missing: reading the
+ * old one in now would take the item back.
+ */
+const SET_ASIDE_SQL = `listener_deliveries AS held WHERE held.state = 'quarantined' AND NOT EXISTS (SELECT 1 FROM listener_deliveries AS newer
+  WHERE newer.source_id = held.source_id AND newer.provider_dedupe_id = held.provider_dedupe_id AND newer.state = 'accepted' AND newer.rowid > held.rowid)`;
+
+/** How many messages of each source are set aside. */
+export function countSetAsideDeliveries(db: FeedSql): Record<string, number> {
+  return Object.fromEntries(db.all<{ source_id: string; total: number }>(`SELECT held.source_id AS source_id, COUNT(*) AS total FROM ${SET_ASIDE_SQL} GROUP BY held.source_id`)
+    .map(row => [row.source_id, Number(row.total)]));
+}
+
 export function deleteListenerSourceState(
   db: FeedSql,
   sourceId: string,
@@ -151,7 +162,7 @@ export function listListenerRuns(
   projectId: string,
   page?: { source_id?: string; after_id?: string; cursor?: string | null; limit: number; summaries?: boolean },
 ): ListenerRunRecord[] {
-  // The history pane only needs the retry time and HTTP status from a receipt.
+  // The page only needs the retry time, the HTTP status and the web search used from a receipt.
   if (page?.summaries) {
     const where: string[] = [], args: string[] = [];
     if (page.source_id) { where.push("source_id = ?"); args.push(page.source_id); }
@@ -160,7 +171,7 @@ export function listListenerRuns(
       where.push("(started_at < ? OR (started_at = ? AND run_id > ?))"); args.push(started, started, id);
     }
     return (db.all(`SELECT run_id,source_id,operation_id,phase,outcome,empty,error_code,
-    json_object('retry_after_at',json_extract(receipt_json,'$.retry_after_at'),'http_status',json_extract(receipt_json,'$.http_status')) AS receipt_json,
+    json_object('retry_after_at',json_extract(receipt_json,'$.retry_after_at'),'http_status',json_extract(receipt_json,'$.http_status'),'search',json_extract(receipt_json,'$.search')) AS receipt_json,
     created_count,deduped_count,recovery_count,started_at,completed_at,updated_at FROM
     feed_source_runs${where.length ? " WHERE " + where.join(" AND ") : ""} ORDER BY started_at DESC, run_id LIMIT ?`, ...args, page.limit) as Row[]).map(row => mapRun(row, projectId));
   }
@@ -241,12 +252,19 @@ interface ListenerRunInput {
   intent?: Record<string, unknown>;
   signal?: AbortSignal;
   beforeEffect?(): Promise<void>;
+  /** The person asked to try the messages set aside again, before this pull asks for new ones. */
+  retry_set_aside?: boolean;
 }
 
 interface ListenerHostOptions {
   now?: () => Date;
   leaseMs?: number;
   maxDeliveryAttempts?: number;
+  /**
+   * True when the caller already holds the single-process `FeedSourceSyncLease` for this source, so any stale
+   * DB lease left behind by a cancelled or revoked pull can be taken over immediately without a 60s dead zone.
+   */
+  ownsSourceLease?: boolean;
   /**
    * The Runtime Feed's commit: a write after an `await` is one commit of the call's own, which re-asks the call's authority first. Absent
    * (the Host), a write is the synchronous statement it always was. With a commit, `afterSignalAccepted` runs inside it and must be synchronous.
@@ -315,81 +333,91 @@ export class ListenerHost implements ListenerHostApi {
     let leased = true;
     const accepted: ListenerRunReceipt["accepted"] = [];
 
+    /** Reads one delivery in; one that has now failed too often is set aside and the pull goes on. */
+    const take = async (delivery: Delivery): Promise<void> => {
+      const processed = await this.acceptDelivery(delivery, input.adapter, beforeEffect);
+      if (!processed) return;
+      accepted.push(processed);
+      if (processed.receipt.created) run.created_count += 1;
+      else run.deduped_count += 1;
+    };
+
     try {
-      const pending = this.pendingDeliveries(input.project_id, input.source_id, input.operation_id);
-      for (const delivery of pending) {
-        const processed = await this.acceptDelivery(delivery, input.adapter, beforeEffect);
-        accepted.push(processed);
-        if (processed.receipt.created) run.created_count += 1;
-        else run.deduped_count += 1;
+      if (input.retry_set_aside) {
+        // The cursor is already past these: a retried one must not move it back.
+        for (const delivery of this.setAsideDeliveries(input.project_id, input.source_id)) {
+          await take({ ...delivery, event: { ...delivery.event, cursor_after: undefined } });
+        }
       }
-      if (this.hasQuarantinedDelivery(input.source_id, input.operation_id)) {
-        throw listenerErrors.delivery_quarantined("Raw Event 已隔离，必须先处理或替换 Adapter，不能继续拉取 Provider");
-      }
+      for (const delivery of this.pendingDeliveries(input.project_id, input.source_id, input.operation_id)) await take(delivery);
 
-      await beforeEffect();
-      const checkpoint = this.checkpoint(input.project_id, input.source_id);
-      const connectorReceipt = await this.connector.invoke({
-        connection_id: input.connection_id,
-        cursor: checkpoint.cursor,
-        intent: input.intent,
-      }, { signal: input.signal ?? AbortSignal.any([]), beforeEffect, current: () => input.signal?.throwIfAborted() });
-      await beforeEffect();
-      run.connector_receipt = summarizeConnectorReceipt(connectorReceipt);
-      if (!connectorReceipt.result.ok) {
-        const failure = connectorReceipt.result;
-        const completedAt = this.now().toISOString();
-        const failed = await this.write(() => {
-          const saved = this.saveRun({
-            ...run,
-            phase: "terminal",
-            outcome: "failed",
-            error_code: `connector.${failure.failure}`,
-            connector_receipt: summarizeConnectorReceipt(connectorReceipt),
-            completed_at: completedAt,
-            updated_at: completedAt,
+      // A provider that stops at its batch limit says `more`. The next batch is read in this run, after this one is committed with its
+      // cursor, so a failure or a cancel between batches keeps what was read.
+      let connectorReceipt: Awaited<ReturnType<ConnectorHostApi["invoke"]>>, cursorAfter: unknown, read = 0;
+      for (let intent = input.intent; ; intent = undefined) {
+        await beforeEffect();
+        const checkpoint = this.checkpoint(input.project_id, input.source_id);
+        connectorReceipt = await this.connector.invoke({
+          connection_id: input.connection_id,
+          cursor: checkpoint.cursor,
+          intent,
+        }, { signal: input.signal ?? AbortSignal.any([]), beforeEffect, current: () => input.signal?.throwIfAborted() });
+        await beforeEffect();
+        run.connector_receipt = summarizeConnectorReceipt(connectorReceipt);
+        if (!connectorReceipt.result.ok) {
+          const failure = connectorReceipt.result;
+          const completedAt = this.now().toISOString();
+          const failed = await this.write(() => {
+            const saved = this.saveRun({
+              ...run,
+              phase: "terminal",
+              outcome: "failed",
+              error_code: `connector.${failure.failure}`,
+              connector_receipt: summarizeConnectorReceipt(connectorReceipt),
+              completed_at: completedAt,
+              updated_at: completedAt,
+            });
+            this.updateCheckpointFailure(
+              input.project_id,
+              input.source_id,
+              saved.error_code!,
+              failure.retry_after_at ?? null,
+              failure.failure === "rate_limited" ? "retry_wait" : "idle",
+            );
+            this.releaseLease(input.source_id, input.operation_id);
+            leased = false;
+            return saved;
           });
-          this.updateCheckpointFailure(
-            input.project_id,
-            input.source_id,
-            saved.error_code!,
-            failure.retry_after_at ?? null,
-            failure.failure === "rate_limited" ? "retry_wait" : "idle",
-          );
-          this.releaseLease(input.source_id, input.operation_id);
-          leased = false;
-          return saved;
-        });
-        return { ...failed, replayed: false, accepted };
-      }
+          return { ...failed, replayed: false, accepted };
+        }
 
-      const { events, cursor_after } = connectorReceipt.result;
-      await this.write(() => this.persistDeliveries(input, events));
-      for (const event of events) {
-        const delivery = this.delivery(input.project_id, input.source_id, event.raw_event_id);
-        if (delivery.state === "accepted") {
-          run.deduped_count += 1;
-          if (event.cursor_after !== undefined) await this.write(() => this.advanceCursor(input.project_id, input.source_id, event.cursor_after));
-          continue;
+        const { events, cursor_after, more } = connectorReceipt.result;
+        cursorAfter = cursor_after;
+        read += events.length;
+        await this.write(() => this.persistDeliveries(input, events));
+        for (const event of events) {
+          const delivery = this.delivery(input.project_id, input.source_id, event.raw_event_id);
+          // Read in already, or set aside: a pull tries neither again, and the cursor passes both.
+          if (delivery.state === "accepted" || delivery.state === "quarantined") {
+            if (delivery.state === "accepted") run.deduped_count += 1;
+            if (event.cursor_after !== undefined) await this.write(() => this.advanceCursor(input.project_id, input.source_id, event.cursor_after));
+            continue;
+          }
+          await take(delivery);
         }
-        if (delivery.state === "quarantined") {
-          throw listenerErrors.delivery_quarantined("Raw Event 已隔离，必须先处理或替换 Adapter，cursor 不会推进");
-        }
-        const processed = await this.acceptDelivery(delivery, input.adapter, beforeEffect);
-        accepted.push(processed);
-        if (processed.receipt.created) run.created_count += 1;
-        else run.deduped_count += 1;
+        if (!more || isDeepStrictEqual(cursor_after, checkpoint.cursor)) break;
+        await this.write(() => this.advanceCursor(input.project_id, input.source_id, cursor_after));
       }
       await beforeEffect();
       const completedAt = this.now().toISOString();
       const completed = await this.write(() => {
-        this.advanceCursor(input.project_id, input.source_id, cursor_after);
+        this.advanceCursor(input.project_id, input.source_id, cursorAfter);
         const saved = this.saveRun({
           ...run,
           phase: "terminal",
           outcome: "completed",
-          empty: events.length === 0,
-          connector_receipt: summarizeConnectorReceipt(connectorReceipt),
+          empty: read === 0,
+          connector_receipt: { ...summarizeConnectorReceipt(connectorReceipt), event_count: read },
           completed_at: completedAt,
           updated_at: completedAt,
         });
@@ -411,19 +439,12 @@ export class ListenerHost implements ListenerHostApi {
           error_code: code,
           updated_at: interruptedAt,
         });
-        this.updateCheckpointFailure(
-          input.project_id,
-          input.source_id,
-          code,
-          null,
-          code === "listener.delivery_quarantined" ? "quarantined" : "retry_wait",
-        );
+        this.updateCheckpointFailure(input.project_id, input.source_id, code, null, "retry_wait");
         this.releaseLease(input.source_id, input.operation_id);
         leased = false;
       });
-      throw listenerFailures[code === "listener.delivery_quarantined" ? code : code === "listener.delivery_failed" ? code : "listener.connector_failed"](code === "listener.delivery_quarantined"
-          ? "Raw Event 多次转换失败，已隔离等待处理"
-          : "Listener 没有取得可信终态，可使用同一 operation_id 安全重试");
+      throw listenerFailures[code === "listener.delivery_failed" ? code : "listener.connector_failed"](
+        "Listener ended without a confirmed result", { key: "feed.error.pull-interrupted" });
     } finally {
       // The terminal writes release the lease themselves. A run that never reached one lost its authority, and a commit would need it:
       // there the lease expires by itself, and this operation can take it again.
@@ -440,7 +461,7 @@ export class ListenerHost implements ListenerHostApi {
     delivery: Delivery,
     adapter: FeedRawEventAdapter,
     beforeEffect: () => Promise<void>,
-  ): Promise<{ event: ConnectorRawEvent; receipt: SignalReceipt }> {
+  ): Promise<{ event: ConnectorRawEvent; receipt: SignalReceipt } | null> {
     return acceptListenerDelivery({
       db: this.db,
       signals: this.signals,
@@ -472,12 +493,9 @@ export class ListenerHost implements ListenerHostApi {
     `, sourceId, operationId) as Row[]).map(row => mapDelivery(row, projectId));
   }
 
-  private hasQuarantinedDelivery(sourceId: string, operationId: string): boolean {
-    return Boolean(this.db.get(`
-      SELECT 1 FROM listener_deliveries
-      WHERE source_id = ? AND operation_id = ? AND state = 'quarantined'
-      LIMIT 1
-    `, sourceId, operationId));
+  private setAsideDeliveries(projectId: string, sourceId: string): Delivery[] {
+    return (this.db.all(`SELECT held.* FROM ${SET_ASIDE_SQL} AND held.source_id = ? ORDER BY held.created_at, held.raw_event_id`, sourceId) as Row[])
+      .map(row => mapDelivery(row, projectId));
   }
 
   private delivery(projectId: string, sourceId: string, rawEventId: string): Delivery {
@@ -485,7 +503,7 @@ export class ListenerHost implements ListenerHostApi {
       SELECT * FROM listener_deliveries
       WHERE source_id = ? AND raw_event_id = ?
     `, sourceId, rawEventId) as Row | undefined;
-    if (!row) throw listenerErrors.delivery_failed("Raw Event 没有先持久化");
+    if (!row) throw listenerErrors.delivery_failed("Raw event was not persisted", { key: "common.error.invalid" });
     return mapDelivery(row, projectId);
   }
 
@@ -493,14 +511,20 @@ export class ListenerHost implements ListenerHostApi {
     const at = this.now();
     ensureCheckpointRow(this.db, sourceId, at.toISOString());
     const expiresAt = new Date(at.getTime() + (this.options.leaseMs ?? 60_000)).toISOString();
-    const result = this.db.run(`
-      UPDATE listener_instances
-      SET state = 'listening', lease_owner = ?, lease_expires_at = ?, updated_at = ?
-      WHERE source_id = ?
-        AND (lease_owner IS NULL OR lease_owner = ? OR lease_expires_at <= ?)
-    `, operationId, expiresAt, at.toISOString(), sourceId, operationId, at.toISOString());
+    const result = this.options.ownsSourceLease
+      ? this.db.run(`
+        UPDATE listener_instances
+        SET state = 'listening', lease_owner = ?, lease_expires_at = ?, updated_at = ?
+        WHERE source_id = ?
+      `, operationId, expiresAt, at.toISOString(), sourceId)
+      : this.db.run(`
+        UPDATE listener_instances
+        SET state = 'listening', lease_owner = ?, lease_expires_at = ?, updated_at = ?
+        WHERE source_id = ?
+          AND (lease_owner IS NULL OR lease_owner = ? OR lease_expires_at <= ?)
+      `, operationId, expiresAt, at.toISOString(), sourceId, operationId, at.toISOString());
     if (Number(result.changes) !== 1) {
-      throw listenerErrors.lease_busy("这个 Source 已有 Listener 正在处理");
+      throw listenerErrors.lease_busy("Listener already holds the source lease", { key: "feed.error.pull-busy" });
     }
   }
 
@@ -643,7 +667,7 @@ function assertRunTransition(
     terminal: [],
   };
   if (!allowed[current].includes(next)) {
-    throw listenerErrors.delivery_failed(`Listener Run 不能从 ${current} 变成 ${next}`);
+    throw listenerErrors.delivery_failed(`Invalid listener run transition from ${current} to ${next}`, { key: "common.error.invalid" });
   }
 }
 
@@ -686,7 +710,7 @@ async function acceptListenerDelivery(
   delivery: Delivery,
   adapter: FeedRawEventAdapter,
   beforeEffect: () => Promise<void>,
-): Promise<{ event: ConnectorRawEvent; receipt: SignalReceipt }> {
+): Promise<{ event: ConnectorRawEvent; receipt: SignalReceipt } | null> {
   const { db, signals, options, now, write, advanceCursor } = dependencies;
   try {
     await beforeEffect();
@@ -724,7 +748,7 @@ async function acceptListenerDelivery(
       // The signal, what the Feed makes of it, the delivery's state and the cursor are one commit, so a signal without its item is not a state.
       return await options.commit(() => {
         const receipt = submit();
-        if (isThenable(options.afterSignalAccepted?.(delivery.event, receipt))) throw listenerErrors.delivery_failed("afterSignalAccepted 在提交里必须同步完成");
+        if (isThenable(options.afterSignalAccepted?.(delivery.event, receipt))) throw listenerErrors.delivery_failed("afterSignalAccepted must be synchronous in a commit", { key: "common.error.invalid" });
         return accepted(receipt);
       });
     }
@@ -737,12 +761,17 @@ async function acceptListenerDelivery(
     const nextAttempt = delivery.attempt + 1;
     const quarantined = nextAttempt >= (options.maxDeliveryAttempts ?? 5);
     const at = now().toISOString();
-    await write(() => db.run(`
-      UPDATE listener_deliveries
-      SET state = ?, attempt = ?, last_error_code = ?, updated_at = ?
-      WHERE source_id = ? AND raw_event_id = ?
-    `, quarantined ? "quarantined" : "retry_wait", nextAttempt, quarantined ? "listener.delivery_quarantined" : "listener.delivery_failed", at, delivery.source_id, delivery.event.raw_event_id));
-    throw listenerFailures[quarantined ? "listener.delivery_quarantined" : "listener.delivery_failed"]("Raw Event 尚未得到 Signal Receipt，cursor 不会推进");
+    await write(() => {
+      db.run(`
+        UPDATE listener_deliveries
+        SET state = ?, attempt = ?, last_error_code = ?, updated_at = ?
+        WHERE source_id = ? AND raw_event_id = ?
+      `, quarantined ? "quarantined" : "retry_wait", nextAttempt, quarantined ? "listener.delivery_quarantined" : "listener.delivery_failed", at, delivery.source_id, delivery.event.raw_event_id);
+      // Set aside (its raw event kept), it holds the source no longer: the cursor passes it and the messages after it come in.
+      if (quarantined && delivery.event.cursor_after !== undefined) advanceCursor(delivery.project_id, delivery.source_id, delivery.event.cursor_after);
+    });
+    if (quarantined) return null;
+    throw listenerErrors.delivery_failed("No signal receipt for the raw event", { key: "common.error.invalid" });
   }
 }
 

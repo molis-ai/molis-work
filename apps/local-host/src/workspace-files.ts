@@ -5,6 +5,7 @@ import { createHash } from "node:crypto";
 import path from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules/projects";
+import type { WorkspaceFileCheck } from "@molis-ai/molis-work-service-materials";
 import { parseFilePath, type WorkspaceFileQuery, type WorkspaceFileResult } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 
 /** Optional host path authorization passed by the Host so every workspace read/list/window/check enforces UPS `C-03` before opening disk entries. */
@@ -57,11 +58,6 @@ function authorizeResolved(resolved: ResolvedTarget, workspaceId: string, option
   if (options?.authorizePath?.(resolved.path, workspaceId) === false) return "denied";
   return resolved.kind;
 }
-
-export type WorkspaceFileCheck =
-  | { outcome: "file"; size: number; fingerprint: string | null }
-  | { outcome: "changed" }
-  | { outcome: "missing" } | { outcome: "denied" } | { outcome: "unsupported" };
 
 /**
  * Whether a file is there, its size, and with `hash` its fingerprint, under the checks `readWorkspaceFile` makes (the folder's real path,
@@ -118,7 +114,7 @@ export async function readWorkspaceFile(
   options?: WorkspaceFileReadOptions,
 ): Promise<WorkspaceFileResult> {
   const segments = parseFilePath(query.path, query.kind === "directory");
-  if (query.kind !== "directory" && query.kind !== "text" && query.kind !== "bytes") throw new Error("文件读取方式无效");
+  if (query.kind !== "directory" && query.kind !== "text" && query.kind !== "bytes") throw new ActionError("actions.input_invalid", "Invalid workspace file read mode", { text_key: "common.error.invalid" });
   const workspace = workspaces.find(item => item.workspace_id === query.workspace_id && item.realpath_verified);
   if (!workspace) return { outcome: "denied" };
   const root = workspace.canonical_path;
@@ -191,7 +187,7 @@ export async function readWorkspaceFile(
     if (code === "ENOENT" || code === "ENOTDIR") return { outcome: "missing" };
     if (["EACCES", "EPERM", "ELOOP"].includes(code ?? "")) return { outcome: "denied" };
     if (code === "ENXIO" || code === "EISDIR") return { outcome: "unsupported" };
-    throw new Error("读取失败，请刷新后重试");
+    throw new ActionError("actions.unavailable", "Workspace file read failed", { cause: error, text_key: "workbench.workspace-files.error.read-failed" });
   }
 }
 

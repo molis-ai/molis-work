@@ -26,6 +26,13 @@ const roles = Object.fromEntries(codingManifest.actions!.flatMap(row => {
 const action = (value: { capability_id: string }) => ({ capability_id: value.capability_id });
 type Session = { runs: AgentRunView[] };
 
+/**
+ * What a round that cannot read a named Skill refuses with, as it leaves Coding's `run.start`: the Agent Host's own refusal, which passes
+ * the plugin through unchanged, with each refused Skill's reason as data.
+ */
+const SKILLS_REFUSED = { code: "agent.capability_unavailable", text_key: "workbench.agent-host.error.skills-refused" };
+type RefusalReason = "not_named" | "plugin_disabled";
+
 /** Coding's project with another plugin's Skill installed and set to `manual` by the person, as the Skills page does. */
 async function delegationHost(t: TestContext) {
   const f = await codingProductHost(t, async () => cogniaModelResponse("好的。"));
@@ -54,8 +61,13 @@ async function delegationHost(t: TestContext) {
 }
 
 /** Refused for `reason`: the Runtime is never asked, so the session has no round and no use is recorded. */
-async function refused(h: Awaited<ReturnType<typeof delegationHost>>, session: string, attempt: Promise<unknown>, reason: string) {
-  await assert.rejects(attempt, (error: Error) => error.message.includes(reason), `refused for ${reason}`);
+async function refused(h: Awaited<ReturnType<typeof delegationHost>>, session: string, attempt: Promise<unknown>, reason: RefusalReason) {
+  await assert.rejects(attempt, (error: unknown) => {
+    assert.partialDeepStrictEqual({ ...(error as object) }, SKILLS_REFUSED);
+    const refused = (error as { details?: { refused?: { reason: string }[] } }).details?.refused ?? [];
+    assert.ok(refused.length > 0 && refused.every(item => item.reason === reason), JSON.stringify(refused));
+    return true;
+  }, `refused for ${reason}`);
   assert.deepEqual(await h.runs(session), [], "no round, so no frozen record");
   assert.deepEqual(h.uses(), [], "no use recorded");
 }
@@ -109,7 +121,10 @@ test("S-skill-delegation 3, 5, 9: the page names only its own installation's Ski
     const answer = await page(body);
     const run = (answer.body as { run?: { frozen: { skills: unknown[] } } }).run;
     if (run) assert.deepEqual(run.frozen.skills, [], JSON.stringify(answer.body));
-    else assert.match(JSON.stringify(answer.body), /not_named/);
+    else {
+      const body = answer.body as { code?: string; text_key?: string; details?: { refused?: { reason: string }[] } };
+      assert.deepEqual([body.code, body.text_key, body.details?.refused?.map(item => item.reason)], [SKILLS_REFUSED.code, SKILLS_REFUSED.text_key, ["not_named"]], JSON.stringify(body));
+    }
     assert.ok((await h.runs(session)).length <= before + 2, "at most the rounds asked for");
     assert.equal(h.uses().length, used, "no use recorded");
   }

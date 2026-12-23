@@ -1,4 +1,6 @@
 import { knowledgeCatalogText } from "@molis-ai/molis-work-contracts/services/knowledge";
+import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { shippedPagePack } from "./fixtures/page-text-packs.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 
@@ -129,7 +131,9 @@ test("PMAT-31 a subject project knowledge does not have is refused as not a piec
   const f = await fixture(t);
   f.pages.set("p1", { id: "p1", title: "试用手册", body: MANUAL, version: 2 });
   await f.indexAll();
-  const unknown = (error: unknown) => error instanceof ActionError && error.code === "knowledge.unknown" && /照抄/.test(error.message);
+  const pack = shippedPagePack("workbench", "en");
+  t.after(installTextForTest({ locale: "en", packs: [pack] }));
+  const unknown = (error: unknown) => error instanceof ActionError && error.code === "knowledge.unknown" && error.text_key === "workbench.knowledge.error.missing";
   // An id the owner of a readable kind does not have is not a piece here.
   const copy = { kind: "page", id: "p1-copy" };
   await assert.rejects(() => f.knowledge.read(f.access(agent()), { subject: copy }), unknown);
@@ -137,7 +141,7 @@ test("PMAT-31 a subject project knowledge does not have is refused as not a piec
   // A kind no reader is offered for keeps the directory's own refusal (S-41: a kind the caller may not read looks the same).
   await assert.rejects(() => f.knowledge.read(f.access(agent()), { subject: { kind: "doc", id: "p1" } }), (error: unknown) => error instanceof ActionError && error.code === "actions.subject_unavailable");
   const named = await f.knowledge.grep(f.access(agent()), { pattern: "MW-0042", subjects: [{ kind: "page", id: "p1-copy" }] });
-  assert.match(JSON.stringify(named.unread), /照抄/u);
+  assert.deepEqual(named.unread, [{ subject: copy, reason: pack.messages["workbench.knowledge.error.missing"] }]);
   // A piece with a card that its owner now refuses keeps the owner's own reason.
   f.pages.set("p1", { id: "p1", title: "试用手册", body: MANUAL, version: 3, refuse: true });
   await assert.rejects(() => f.knowledge.read(f.access(agent()), { subject: { kind: "page", id: "p1" } }), (error: unknown) => error instanceof ActionError && error.code === "pages.locked");
@@ -234,8 +238,9 @@ test("PMAT-38 locate shows the model section trees without text and returns only
   assert.equal(shown[0]!.pieces[0]!.sections.find(section => section.anchor === "h2")?.summary, "账号这一节", "section notes go to the model");
   assert.ok(!JSON.stringify(shown).includes("MW-0042") && !JSON.stringify(shown).includes("先报警"), "no text goes to the model");
 
-  await assert.rejects(() => locateSections({ question: "q", subjects }, outline, null), (error: unknown) => error instanceof ActionError && error.code === "knowledge.no_model");
-  const revoked = async () => { throw new ActionError("actions.authority_revoked", "已撤销"); };
+  await assert.rejects(() => locateSections({ question: "q", subjects }, outline, null), (error: unknown) => error instanceof ActionError && error.code === "actions.model_required"
+    && error.text_key === "common.error.model-required" && error.recovery === "open_model_settings");
+  const revoked = async () => { throw new ActionError("actions.authority_revoked", "已撤销", { text_key: "" }); };
   await assert.rejects(() => locateSections({ question: "q", subjects }, outline, locator, revoked), (error: unknown) => error instanceof ActionError && error.code === "actions.authority_revoked",
     "a call no longer current when the model answers returns nothing");
   const noPages = await locateSections({ question: "q", subjects: [{ kind: "page", id: "p1" }] }, subject => f.knowledge.outline(f.access(agent(undefined, ["goals:read", "search:read"])), { subject }), locator);
@@ -259,9 +264,9 @@ test("PMAT-39 every listed piece has a short ref, the same one wherever it is gi
     async () => ({ sections: [{ piece: 1, anchor: "h3", reason: "编号" }] }));
   assert.deepEqual(located.sections.map(section => [section.ref, section.anchor]), [[ref, "h3"]]);
 
-  await assert.rejects(() => f.knowledge.read(asked, { subject: "k0000000" }), (error: unknown) => error instanceof ActionError && error.code === "knowledge.unknown" && /ref 照抄/.test(error.message));
+  await assert.rejects(() => f.knowledge.read(asked, { subject: "k0000000" }), (error: unknown) => error instanceof ActionError && error.code === "knowledge.unknown" && error.text_key === "workbench.knowledge.error.missing");
   // A ref names the piece; it opens nothing the subject would not: the owner still decides with the caller's authority.
-  await assert.rejects(() => f.knowledge.read(f.access(agent(undefined, ["goals:read", "search:read"])), { subject: ref }), (error: unknown) => error instanceof ActionError);
+  await assert.rejects(() => f.knowledge.read(f.access(agent(undefined, ["goals:read", "search:read"])), { subject: ref }), (error: unknown) => error instanceof ActionError && (error.code.startsWith("actions.") || error.code.startsWith("knowledge.")));
   f.manage.exclude(owner, { subject: page, excluded: true });
   await assert.rejects(() => f.knowledge.read(asked, { subject: ref }), (error: unknown) => error instanceof ActionError && error.code === "knowledge.excluded");
   assert.throws(() => f.knowledge.named(f.access({ ...agent(), project_id: null }), [ref]), (error: unknown) => error instanceof ActionError && error.code === "knowledge.scope");

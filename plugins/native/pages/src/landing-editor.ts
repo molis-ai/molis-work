@@ -74,7 +74,7 @@ export function mountPagesLanding(port: PagesLandingPort): { report(): void } {
     box.ariaLabel = chosen.title;
     box.innerHTML = '<p></p><div class="pages-landing-preview" hidden></div><div class="pages-pop-actions"><button type="button" class="mw-btn mw-btn--ghost"></button><button type="button" class="mw-btn mw-btn--primary" hidden></button></div>';
     const lead = box.querySelector("p")!, text = box.querySelector<HTMLElement>(".pages-landing-preview")!, [cancel, ok] = [...box.querySelectorAll("button")] as [HTMLButtonElement, HTMLButtonElement];
-    const fail = (message: string) => { lead.textContent = message; lead.className = "pages-pop-error"; ok.disabled = false; };
+    const fail = (error?: unknown) => { molisWorkRequest.show(lead, error, moved); lead.className = "pages-pop-error"; ok.disabled = false; };
     const moved = uiText.text("pages.landing.moved");
     lead.textContent = uiText.text("pages.landing.preparing");
     cancel.textContent = uiText.text("pages.action.cancel");
@@ -83,7 +83,7 @@ export function mountPagesLanding(port: PagesLandingPort): { report(): void } {
     placeOverlay(box, view.coordsAtPos(Math.min(base.from, view.state.doc.content.size)), "below");
     const input = (await chosen.prepare().catch(() => null))?.input as Prepared;
     if (pop !== box) return;
-    if (typeof input?.text !== "string" || Math.min(input.anchor!, input.head!) !== base.from || Math.max(input.anchor!, input.head!) !== base.to) return fail(moved);
+    if (typeof input?.text !== "string" || Math.min(input.anchor!, input.head!) !== base.from || Math.max(input.anchor!, input.head!) !== base.to) return fail();
     lead.textContent = chosen.title;
     // Each paragraph as it will be written; a quote looks as Pages draws one, with where it came from under it.
     if (input.source) text.classList.add("pages-quote");
@@ -95,11 +95,11 @@ export function mountPagesLanding(port: PagesLandingPort): { report(): void } {
       ok.disabled = true;
       // Only into the document the landing was reported for: the positions mean nothing in another one.
       void (async () => {
-        if (!base.doc || !view.state.doc.eq(base.doc) || !port.open()) return fail(moved);
+        if (!base.doc || !view.state.doc.eq(base.doc) || !port.open()) return fail();
         await chosen.run!();
         close();
         await port.refresh(id);
-      })().catch((error: unknown) => fail(error instanceof Error ? error.message : moved));
+      })().catch(fail);
     };
     ok.focus();
   };

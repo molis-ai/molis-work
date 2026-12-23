@@ -57,7 +57,7 @@ for (const role of [goalsDeliverableActions, goalsArtifactInputActions]) for (co
           finally { pages.close(); }
         };
         const assertGrant = (target?: ActionReference) => {
-          if (target?.capability_id === role.pin.capability_id && !parentAllowed) throw new ActionError("actions.forbidden", "Only the parent's exact grant was revoked");
+          if (target?.capability_id === role.pin.capability_id && !parentAllowed) throw new ActionError("actions.forbidden", "Only the parent's exact grant was revoked", { text_key: "" });
         };
         // This trusted caller's live grant keeps Pages allowed. The barrier is in the real dispatch validation, never in a fake owner.
         const caller: ActionCallContext = { ...user, actor_id: "mcp:pin-fixture", principal: { kind: "mcp_client", client_id: "mcp:pin-fixture" }, runtime_session_id: "pin-session", audience: "mcp", signal: abort.signal,
@@ -76,7 +76,7 @@ for (const role of [goalsDeliverableActions, goalsArtifactInputActions]) for (co
         const fixedAtBarrier = pinnedRows();
         assert.equal(fixedAtBarrier.length, phase === "after_pin" ? 1 : 0);
         if (interruption === "revoke_parent") parentAllowed = false;
-        if (interruption === "cancel") abort.abort(new ActionError("actions.cancelled", "Cancelled"));
+        if (interruption === "cancel") abort.abort(new ActionError("actions.cancelled", "Cancelled", { text_key: "" }));
         if (interruption === "disable_parent") disabled = true;
         if (interruption === "archive_goal") await actions.invoke(goalsActions.archive, { goal_id: "G1", archived: true, reason: "Archive completed Goal", idempotency_key: "archive" });
         release();

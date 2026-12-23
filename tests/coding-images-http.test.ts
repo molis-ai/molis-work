@@ -5,7 +5,8 @@ import { mkdtempSync, rmSync, readdirSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:http";
-import { LocalProjectDatabase, DEMO_PROJECT_ID, seedDemoBoard, releaseProjectPlugins, handleProjectPluginHttp, openProjectVersionStores, resolveWebLocale, runWithLocale } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase, DEMO_PROJECT_ID, seedDemoBoard, releaseProjectPlugins, handleProjectPluginHttp, openProjectVersionStores, resolveWebLocale } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { agentHostCapabilities as agent, type AgentStartRequest, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -37,7 +38,7 @@ async function codingServer() {
         if (next.refusal) throw next.refusal;
         const request = structuredClone((args as [unknown, AgentStartRequest])[1]); starts.push(request);
         latest = { ref: { session_id: "sdk", run_id: "run" }, phase: "completed", started_at: "2026-11-17T00:00:00Z", ended_at: "2026-11-17T00:00:01Z",
-          frozen: { role_id: "writer", execution: "workspace-write", model_id: "m", directory: { canonical_path: root, realpath_verified: true },
+          frozen: { role_id: "writer", execution: "operate", model_id: "m", directory: { canonical_path: root, realpath_verified: true },
             prompts: [], skills: [], mcp_tools: [], host_tools: [], budget: null, text_materials: [], ...(request.image_materials ? { image_materials: request.image_materials } : {}) },
           turns: [{ turn_id: "t", kind: "user", text: request.task, at: null }], activity: [], usage: { tokens: { input: 0, output: 0 } }, awaiting_input: [] } as unknown as AgentRunView;
         return { ref: latest.ref, frozen: latest.frozen } as Output;
@@ -133,8 +134,8 @@ test("BLIND-20 when the model's runtime will not take a round's pictures, Coding
     const one = (id: string) => ({ material_id: id, title: id, media_type: "image/png", attachment: { subject: { kind: "conversation-attachment", id }, pin: { mode: "current", read_revision: "r" } } });
     const full = "Publishing this batch would pass the total resource capacity limit.", large = "A single resource may not exceed 33554432 bytes.";
     const refusals = [
-      { error: runtime.images_over_runtime_total(`模型运行时收下的图片合计已满：${full}`, { reason: full, image: "a" }), key: "common.error.images-over-runtime-total", reason: full },
-      { error: runtime.image_over_runtime_size(`模型运行时不收这张图片：${large}`, { reason: large, image: "a" }), key: "common.error.image-over-runtime-size", reason: large },
+      { error: runtime.images_over_runtime_total(`模型运行时收下的图片合计已满：${full}`, { key: "" }, { reason: full, image: "a" }), key: "common.error.images-over-runtime-total", reason: full },
+      { error: runtime.image_over_runtime_size(`模型运行时不收这张图片：${large}`, { key: "" }, { reason: large, image: "a" }), key: "common.error.image-over-runtime-size", reason: large },
     ];
     for (const { error, key, reason } of refusals) {
       f.next.refusal = error;

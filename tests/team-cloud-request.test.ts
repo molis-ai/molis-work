@@ -1,3 +1,5 @@
+import "./fixtures/host-provisions.js";
+import { readErrorWord } from "@molis-ai/molis-work-host-base";
 import { extractFencedMaterials } from './fixtures/fenced-materials.js';
 import { allowedEditor } from './fixtures/agent-prompts.js';
 import { PrologueInferenceError, ROLE_POINTER } from '@molis-ai/molis-work-service-agent-host';
@@ -11,7 +13,7 @@ import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { TEAM_ID_HEADER } from '@molis-ai/molis-work-contracts/platform/storage';
 import { withMolisWorkProjectCatalog } from '@molis-ai/molis-work-app-desktop';
-import { withConnectorConnections } from '@molis-ai/molis-work-app-local-host';
+import { withConnectorConnections } from '@molis-ai/molis-work-service-connectors';
 import { createPagesPlugin, runPagesAi } from '@molis-ai/molis-work-plugin-pages';
 import { readRecords } from '@molis-ai/molis-work-service-observation';
 import { ensureStorageSpace, releaseHeldHomeSqlite, resetSecretStoreCache } from '@molis-ai/molis-work-storage';
@@ -22,8 +24,8 @@ import { pluginPrompts, registerPluginAgentDefinitions } from '../apps/local-hos
 import { createPluginModelPort } from '../apps/local-host/dist/plugin-model-service.js';
 import { bindPrologueInference } from '../apps/local-host/dist/prologue-inference-host.js';
 import { bindTeamAi, invokeManaged, readTeamAiAccess } from '../apps/local-host/dist/team-ai.js';
-import { handleTeamAiHttp, runTeamAi } from '../apps/local-host/dist/team-ai-http.js';
-import { castTeamApproval } from '../apps/local-host/dist/team-approval-vote.js';
+import { handleTeamAiHttp, runTeamAi } from '../apps/local-host/dist/team-ai.js';
+import { castTeamApproval } from '../apps/local-host/dist/team-spaces.js';
 import { handleTeamMemoryHttp } from '../apps/local-host/dist/team-memory-http.js';
 import { accountReplicaHome, accountSpace, prepareAccountReplicaHome, readTeamStatus, TeamAccessRevoked } from '../apps/local-host/dist/team-spaces.js';
 import { observed } from './fixtures/observation-block.js';
@@ -65,7 +67,7 @@ function afterAccessCheck({lease}: ReturnType<typeof authorityFixture>['authorit
   };
 }
 
-test('T5 BYOK uses only the initiating account’s configured key and records only a current successful result', { timeout: 20_000 }, async t => {
+test('T5 BYOK uses the initiating account’s configured key and records usage only for a current member', { timeout: 20_000 }, async t => {
   useCloud(t);
   const installation = await realpath(await mkdtemp(join(tmpdir(), 'team-ai-test-')));
   const backend = process.env.MOLIS_WORK_SECRET_BACKEND;
@@ -113,14 +115,29 @@ test('T5 BYOK uses only the initiating account’s configured key and records on
     return ref;
   });
   const actorRef = await configure(actorHome, 'alice');
+  const setActorModelEnabled = (enabled: boolean) => withMolisWorkProjectCatalog({ homeDirectory: actorHome }, catalog => {
+    const provider = catalog.models.get('alice')!;
+    catalog.models.upsert({ ...provider, enabled });
+  });
   const peerRef = await configure(peerHome, 'bob');
   await configure(teamHome, 'team');
   const observation = createHostObservation(teamHome);
   closeObservation = () => observation.close();
+  const teamAiUsage = (requestId: string) => {
+    observation.layer.flush();
+    return (observed(observation.layer, db => readRecords(db, { fact: 'agent.usage' }))?.value ?? [])
+      .filter(row => row.work.call_id === requestId && row.detail.prompt_id === 'team-ai.reply');
+  };
+  const teamAiInference = (requestId: string) => {
+    observation.layer.flush();
+    return (observed(observation.layer, db => readRecords(db, { fact: 'agent.inference' }))?.value ?? [])
+      .filter(row => row.work.run_id === requestId);
+  };
 
   let access: 'ok' | 'denied' | 'wrong-user' = 'denied';
   let accessChecks = 0, releaseAt = -1;
   let afterReplyCheck: (() => void) | undefined;
+  let onAccessCheck: ((count: number) => void | Promise<void>) | undefined;
   const pagesDeltas: string[] = [];
   t.mock.method(globalThis, 'fetch', async (url: URL, init: RequestInit) => {
     assert.equal(url.href, 'https://sync.invalid/v1/team/ai/access');
@@ -130,25 +147,29 @@ test('T5 BYOK uses only the initiating account’s configured key and records on
     assert.deepEqual(JSON.parse(String(init.body)), {});
     accessChecks++;
     if (accessChecks === releaseAt) afterAccessCheck(authority, afterReplyCheck!);
+    await onAccessCheck?.(accessChecks);
     if (access === 'denied') return Response.json({ error: 'TEAM_AI_DENIED' }, { status: 403 });
     return Response.json({ userId: access === 'wrong-user' ? 'bob' : 'alice', teamId: 'team', displayName: 'Alice' });
   });
   let overflow: { key: string; attempts: Array<{ uses: number; inline: boolean; data: boolean; pointer: boolean }>; loseSeat: boolean } | undefined;
   const original = "Keep these instructions on every retry. ".repeat(100).trim();
   let calls = 0;
+  let providerFailure: 'retain' | 'revoke' | undefined;
+  let onModelReturn: (() => void | Promise<void>) | undefined;
   const waiting = Promise.withResolvers<AbortSignal>();
   const pagesWaiting = Promise.withResolvers<AbortSignal>();
   const unexpectedInference = async () => { throw new Error('unexpected inference path'); };
   unbind = bindPrologueInference(teamHome, {
-    completeText: unexpectedInference, generateImages: unexpectedInference, evaluateTypeSafe: unexpectedInference, probeModel: unexpectedInference,
+    completeText: unexpectedInference, generateImages: unexpectedInference, transcribe: unexpectedInference, evaluateTypeSafe: unexpectedInference, probeModel: unexpectedInference,
     async completeTextResult(input) {
       await input.beforeDispatch?.();
       calls++;
       assert.equal(input.endpoint, 'https://alice.model.invalid/v1/chat/completions');
       assert.equal(input.model, 'alice-model');
-      assert.equal(input.credential_ref, actorRef);
+      assert.equal(input.credential_ref, `primary:${actorRef}`);
       assert.equal(await input.resolveCredential(input.credential_ref), 'alice-test-key');
       assert.equal(await input.resolveCredential(peerRef), null);
+      assert.equal(await input.resolveCredential(`primary:${peerRef}`), null);
       if (overflow) {
         const { key, attempts } = overflow;
         attempts.push({ uses: homePrompts(teamHome).uses(key).length, inline: Boolean(input.system?.includes(original)),
@@ -178,13 +199,28 @@ test('T5 BYOK uses only the initiating account’s configured key and records on
         await pagesModel.promise;
         input.onProgress?.({ type: "text-delta", text: "after-seat-loss" });
       }
+      const usage = {
+        input: { source: 'reported', tokens: 4 }, output: { source: 'reported', tokens: 2 },
+        cacheRead: { source: 'unknown', tokens: undefined }, cacheWrite: { source: 'unknown', tokens: undefined },
+        cost: { source: 'unknown', amount: undefined, currency: undefined },
+      } as const;
+      const run_ref = { kind: 'run', id: `fake-provider-run-${calls}`, revision: 1 } as const;
       const receipt = { value: 'fixture answer', configuredModel: input.model, state: 'completed',
-        run_ref: { kind: 'run', id: `fake-provider-run-${calls}`, revision: 1 }, reportedModels: [], usage: [{
-          input: { source: 'reported', tokens: 4 }, output: { source: 'reported', tokens: 2 },
-          cacheRead: { source: 'unknown', tokens: undefined }, cacheWrite: { source: 'unknown', tokens: undefined },
-          cost: { source: 'unknown', amount: undefined, currency: undefined },
-        }] } as const;
+        run_ref, reportedModels: [], usage: [usage],
+        attempts: [{ run_ref, callId: `fake-call-${calls}`, sequence: 1, kind: 'first', target: 'primary', protocol: input.protocol, model: input.model, outcome: 'completed', usage }] } as const;
+      if (providerFailure) {
+        const attempts = (['first','retry','retry'] as const).map((kind, i) => ({ ...receipt.attempts[0],
+          callId: `failure-${calls}-${i}`, sequence: i+1, kind, outcome: 'failed' as const,
+          failure: { code: 'MODEL_HTTP_ERROR' as const, status: 503, retryable: true, dispatched: true, unanswered: true } }));
+        const failed = { ...receipt, state: 'failed' as const, attempts, usage: attempts.map(attempt => attempt.usage) };
+        input.onProgress?.({ type: 'text-delta', text: 'unconfirmed' });
+        input.onReceipt?.(failed);
+        if (providerFailure === 'revoke') access = 'denied';
+        await onModelReturn?.();
+        throw new PrologueInferenceError('MODEL_HTTP_ERROR', 'Provider unavailable', 503, failed);
+      }
       input.onReceipt?.(receipt);
+      await onModelReturn?.();
       return receipt;
     },
   });
@@ -216,6 +252,12 @@ test('T5 BYOK uses only the initiating account’s configured key and records on
   assert.equal(records[0]?.work.run_id, 'completed');
   assert.equal(records[0]?.actor.actor_id, 'alice');
   assert.deepEqual(records[0]?.detail, { initiator: 'alice', label: result.label, track: 'byok' });
+  const completedUsage = teamAiUsage('completed');
+  assert.equal(completedUsage.length, 1, 'successful BYOK team AI records usage exactly once');
+  assert.equal(completedUsage[0]?.actor.actor_id, 'alice');
+  assert.equal(completedUsage[0]?.outcome, 'succeeded');
+  assert.equal(completedUsage[0]?.detail.call_id, 'fake-call-1');
+  assert.deepEqual(teamAiUsage('cancelled'), [], 'cancelled BYOK team AI records no late usage');
 
   // Pages' declared prompt uses the same Host model port the Runtime supplies to enabled plugins.
   const pages = createPagesPlugin();
@@ -233,7 +275,7 @@ test('T5 BYOK uses only the initiating account’s configured key and records on
         signal, beforeDispatch: async () => signal.throwIfAborted(), onText: delta => { pagesDeltas.push(delta); },
       });
       retained = result;
-      return result.text;
+      return result;
     });
   assert.deepEqual(port.choices().map(model => model.model_id), ['alice-model']);
   assert.equal(port.availability().runtime_label, 'alice · alice-model');
@@ -242,6 +284,8 @@ test('T5 BYOK uses only the initiating account’s configured key and records on
   assert.deepEqual(pagesDeltas, ["fixture ", "answer"], "a current recipient receives the provider's original sequence");
   pagesDeltas.length = 0;
   assert.ok(retained?.recheckRecipient);
+  assert.ok(retained.execution);
+  assert.deepEqual(retained.execution.attempts?.map(attempt => attempt.run_ref), [retained.execution.run_ref]);
   const retrySignal = new AbortController().signal;
   const beforeCheck = calls, beforeAccess = accessChecks;
   await retained.recheckRecipient(retrySignal);
@@ -293,9 +337,64 @@ test('T5 BYOK uses only the initiating account’s configured key and records on
       ], 'no use before the answer has a recipient, including the first inline send');
       assert.deepEqual(keys.map(name => register.uses(name).length), before.map(n => n + Number(!loseSeat)));
       if (!loseSeat) assert.equal(new Set(keys.map(name => register.uses(name)[0]!.call_id)).size, 1);
+      if (key !== pagesKey) {
+        const usageRows = teamAiUsage(loseSeat ? 'retry-denied' : 'retry-success');
+        assert.equal(usageRows.length, loseSeat ? 0 : 1);
+        if (!loseSeat) assert.equal(usageRows[0]?.outcome, 'succeeded');
+      }
     });
   }
   overflow = undefined;
+  for (const membership of ['retain','revoke'] as const) {
+    access = 'ok';
+    providerFailure = membership;
+    const deltas: string[] = [...pagesDeltas];
+    await assert.rejects(pagesRequest(), { code: membership === 'retain' ? 'plugin.model_failed' : 'actions.forbidden' });
+    assert.deepEqual(pagesDeltas, deltas);
+    observation.layer.flush();
+    const rows = observed(observation.layer, db => readRecords(db, { fact: 'agent.usage', project_id: 'fixture-project' }))!.value;
+    const failed = rows.filter(row => row.work.run_id === `fake-provider-run-${calls}`);
+    assert.deepEqual(failed.map(row => row.detail.call_id).sort(), membership === 'retain' ? [0,1,2].map(i => `failure-${calls}-${i}`) : []);
+    assert.ok(failed.every(row => row.outcome === 'failed'));
+  }
+  for (const membership of ['retain', 'revoke'] as const) await t.test(`BYOK provider failure records attempt usage only when membership=${membership}`, async () => {
+    access = 'ok';
+    providerFailure = membership;
+    const requestId = `byok-failed-${membership}`;
+    const beforeUses = register.uses('system:team-ai/team-ai.reply').length;
+    try {
+      if (membership === 'retain') {
+        await assert.rejects(ask(requestId), error => error instanceof PrologueInferenceError && error.sdk_code === 'MODEL_HTTP_ERROR' && error.status === 503);
+      } else {
+        await assert.rejects(ask(requestId), { code: 'actions.forbidden' });
+      }
+      assert.equal(register.uses('system:team-ai/team-ai.reply').length, beforeUses);
+      assert.deepEqual(teamAiInference(requestId), []);
+      const failed = teamAiUsage(requestId);
+      assert.deepEqual(failed.map(row => row.detail.call_id).sort(), membership === 'retain' ? [0, 1, 2].map(i => `failure-${calls}-${i}`) : []);
+      assert.ok(failed.every(row => row.actor.actor_id === 'alice' && row.outcome === 'failed' && row.work.run_id === `fake-provider-run-${calls}`));
+    } finally { providerFailure = undefined; }
+  });
+  await t.test('BYOK provider failure closing connection during membership recheck writes no team usage', async () => {
+    access = 'ok';
+    providerFailure = 'retain';
+    const closing = new AbortController();
+    const requestId = 'byok-failed-closed';
+    const beforeUses = register.uses('system:team-ai/team-ai.reply').length;
+    onModelReturn = () => {
+      releaseAt = accessChecks + 1;
+      afterReplyCheck = () => closing.abort();
+    };
+    try {
+      await assert.rejects(ask(requestId, closing.signal), { name: 'AbortError' });
+      assert.ok(closing.signal.aborted);
+      assert.equal(register.uses('system:team-ai/team-ai.reply').length, beforeUses);
+      assert.deepEqual(teamAiInference(requestId), []);
+      assert.deepEqual(teamAiUsage(requestId), []);
+    } finally { providerFailure = undefined; onModelReturn = undefined; releaseAt = -1; }
+  });
+  access = 'ok';
+  providerFailure = undefined;
   register.reset('system:team-ai/team-ai.reply', allowedEditor('alice'));
   for (const source of ['page', 'connection'] as const) await t.test(`BYOK closes ${source} at final receipt`, async () => {
     const closing = new AbortController();
@@ -312,7 +411,56 @@ test('T5 BYOK uses only the initiating account’s configured key and records on
       observation.layer.flush();
       const results = observed(observation.layer, db => readRecords(db, { fact: 'agent.inference' }))?.value;
       assert.ok(!results?.some(row => row.work.run_id === requestId));
+      assert.deepEqual(teamAiUsage(requestId), []);
     } finally { authority.assertCurrent = current; releaseAt = -1; }
+  });
+  await t.test('BYOK records usage when local model changes during generation or before validateResult', async () => {
+    access = 'ok';
+    try {
+      const duringId = 'byok-config-during-model';
+      const beforeDuring = register.uses('system:team-ai/team-ai.reply').length;
+      onModelReturn = () => setActorModelEnabled(false);
+      await assert.rejects(ask(duringId), { code: 'actions.configuration_changed' });
+      onModelReturn = undefined;
+      assert.equal(register.uses('system:team-ai/team-ai.reply').length, beforeDuring);
+      assert.deepEqual(teamAiInference(duringId), []);
+      const duringUsage = teamAiUsage(duringId);
+      assert.equal(duringUsage.length, 1);
+      assert.equal(duringUsage[0]?.actor.actor_id, 'alice');
+      assert.equal(duringUsage[0]?.outcome, 'succeeded');
+      assert.equal(duringUsage[0]?.detail.call_id, `fake-call-${calls}`);
+
+      await setActorModelEnabled(true);
+      const validateId = 'byok-config-before-validate';
+      const beforeValidate = register.uses('system:team-ai/team-ai.reply').length;
+      const targetCheck = accessChecks + grantedChecks;
+      onAccessCheck = async count => { if (count === targetCheck) await setActorModelEnabled(false); };
+      await assert.rejects(ask(validateId), { code: 'actions.configuration_changed' });
+      onAccessCheck = undefined;
+      assert.equal(register.uses('system:team-ai/team-ai.reply').length, beforeValidate);
+      assert.deepEqual(teamAiInference(validateId), []);
+      const validateUsage = teamAiUsage(validateId);
+      assert.equal(validateUsage.length, 1);
+      assert.equal(validateUsage[0]?.actor.actor_id, 'alice');
+      assert.equal(validateUsage[0]?.outcome, 'succeeded');
+      assert.equal(validateUsage[0]?.detail.call_id, `fake-call-${calls}`);
+    } finally {
+      onModelReturn = undefined;
+      onAccessCheck = undefined;
+      await setActorModelEnabled(true);
+    }
+  });
+  await t.test('BYOK records usage when prompt accept throws without recording inference', async st => {
+    access = 'ok';
+    const requestId = 'byok-accept-failed';
+    st.mock.method(register, 'recordUse', () => { throw new Error('prompt use failed'); });
+    await assert.rejects(ask(requestId), { message: 'prompt use failed' });
+    assert.deepEqual(teamAiInference(requestId), []);
+    const usageRows = teamAiUsage(requestId);
+    assert.equal(usageRows.length, 1);
+    assert.equal(usageRows[0]?.actor.actor_id, 'alice');
+    assert.equal(usageRows[0]?.outcome, 'succeeded');
+    assert.equal(usageRows[0]?.detail.call_id, `fake-call-${calls}`);
   });
 });
 
@@ -471,8 +619,70 @@ test('team Memory refreshes a write once and hides malformed gateway responses',
   fail = true;
   const unavailable = await post();
   assert.equal(unavailable.status,503);
-  assert.deepEqual(await unavailable.json(),{error:'TEAM_MEMORY_UNAVAILABLE'});
+  assert.deepEqual(await unavailable.json(), { code: "team_memory.unavailable", text_key: "common.error.unavailable", error: readErrorWord("common.error.unavailable") });
   assert.deepEqual(rejected,[undefined,'initial',undefined]);
+});
+
+test('team Memory preserves prefix/path/JSON/whitespace text and strips ordinary unknown fields while blocking sensitive refs', async t => {
+  useCloud(t);
+  const {authority} = authorityFixture();
+  const home = await realpath(await mkdtemp(join(tmpdir(),'team-memory-tolerant-')));
+  ensureStorageSpace(home, accountSpace(authority.lease,authority.teamId));
+  t.after(async()=>{releaseHeldHomeSqlite(home);await rm(home,{recursive:true,force:true});});
+  const server = createServer((req,res) => {
+    void handleTeamMemoryHttp(req,res,new URL(req.url ?? '/','http://localhost'),{...authority,home});
+  }).listen(0,'127.0.0.1');
+  t.after(() => server.close());
+  await once(server,'listening');
+  const address = server.address();
+  assert.ok(address && typeof address !== 'string');
+  const forwarded: Record<string, unknown>[] = [];
+  const realFetch = globalThis.fetch;
+  t.mock.method(globalThis, 'fetch', async (url: URL | string, init: RequestInit) => {
+    if (new URL(url).origin !== 'https://sync.invalid') return realFetch(url,init);
+    forwarded.push(JSON.parse(String(init.body)) as Record<string, unknown>);
+    return Response.json({id:'b'.repeat(64)});
+  });
+  const post = (body: Record<string, unknown>) => fetch('http://127.0.0.1:' + address.port + '/api/team-memory/publish',{
+    method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({teamId:'team',confirmed:true,...body}),
+  });
+  for (const [id, text, extra] of [
+    ['prefix','system.personalMemory:private',{}],
+    ['path','/Users/alice/notes.md',{}],
+    ['json',JSON.stringify({appearance:{value:'private'}}),{}],
+    ['space','  Keep spaces  ',{futureFlag:'v2'}],
+  ] as const) {
+    const res = await post({clientId:'ok-' + id,text,...extra});
+    assert.equal(res.status,200);
+    assert.deepEqual(forwarded.at(-1),{teamId:'team',clientId:'ok-' + id,confirmed:true,text});
+  }
+  const before = forwarded.length;
+  let deepNested: Record<string, unknown> = { leaf: 1 };
+  for (let i = 0; i < 101; i++) deepNested = { future: deepNested };
+  for (const bad of [
+    {clientId:'unconfirmed',text:'ok',confirmed:false},
+    {clientId:'blank',text:'   '},
+    {clientId:'huge',text:'x'.repeat(16_001)},
+    {clientId:'ref',text:'ok',personal_memory:'mem-1'},
+    {clientId:'secret',text:'ok',nested:{client_secret:'s'}},
+    {clientId:'spoof',text:'ok',userId:'victim'},
+    {clientId:'secrets',text:'ok',secrets:['s']},
+    {clientId:'tokens',text:'ok',tokens:['t']},
+    {clientId:'cookies',text:'ok',cookies:['c']},
+    {clientId:'authTokens',text:'ok',authTokens:['t']},
+    {clientId:'userSecrets',text:'ok',userSecrets:['s']},
+    {clientId:'passcodes',text:'ok',passcodes:['123456']},
+    {clientId:'proofs',text:'ok',proofs:['p']},
+    {clientId:'jwt',text:'ok',jwt:'eyJ'},
+    {clientId:'sshKey',text:'ok',sshKey:'ssh-ed25519'},
+    {clientId:'signingKey',text:'ok',signingKey:'k'},
+    {clientId:'deep',text:'ok',extra:deepNested},
+  ]) {
+    const res = await post(bad);
+    assert.equal(res.status,400);
+    assert.equal((await res.json()).text_key,'common.error.invalid');
+  }
+  assert.equal(forwarded.length,before);
 });
 
 test('team status handles non-JSON refusals and preserves explicit revocation', async t => {

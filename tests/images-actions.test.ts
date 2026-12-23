@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionAudience, type ActionDefinition, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { imagesActions as actions, imagesManifest, IMAGES_ACTION_PERMISSIONS, type ImageJob, IMAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-images";
 import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
-import { withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { acquireStorageOwner, createFileSecretStore, openAssetBlobStore, peekSealedEntry, runWithMolisWorkHome, resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { readdirSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
@@ -246,7 +246,7 @@ for(const audience of ['plugin','agent','mcp','workflow'] as const){
     // The services are the person's settings (S-person-settings-private): anyone but the person, or Images' own background, is refused
     // at the first read, before Images' own address rule (user decision 108) would be asked.
     await assert.rejects(client.invoke(actions.saveConnection,{id:f.saved.id,name:f.saved.name,api_format:'openai-images',base_url:'https://elsewhere.example.net/v1',model:'m1'}),
-      {code:'actions.forbidden',message:/本人的设置只给本人/},'only the person changes the address, on the settings page');
+      {code:'actions.forbidden',text_key:'common.error.forbidden'},'only the person changes the address, on the settings page');
     assert.deepEqual(await f.stored(),before,'the stored service is untouched');
   });
 }
@@ -284,7 +284,7 @@ test("Images publishes a prompt and its original picture separately, with indepe
   const blobs = openAssetBlobStore(home);
   assert.deepEqual(Buffer.from(blobs.bytesSync(picture.version_uuid)), Buffer.from(PNG, "base64"));
   assert.deepEqual(JSON.parse(new TextDecoder().decode(blobs.bytesSync(recipe.version_uuid))),
-    { title: "生图任务", prompt, size: "1024x1024", aspect_ratio: "" });
+    { title: "Image job", prompt, size: "1024x1024", aspect_ratio: "" });
   assert.deepEqual((await project.invoke(actions.list, {})).items, [], "opening a reference creates no local job");
   const opened = JSON.stringify(await me.invoke(publishingActions.open, picture.here));
   for (const name of [connection.id, original.id, source.id, source.filename, original.model, prompt])

@@ -31,7 +31,7 @@ async function routesPlugin(declared: readonly string[], routes: (activation: Ac
       routes: declared.map(route_id => ({ route_id, method: "POST" as const, path: `/${route_id}` })) },
     async start(context) {
       let over = false;
-      const probe = inertAfterStop<Probe>({ ping() { if (over) throw new ActionError("actions.forbidden", "这个插件实例已停止"); return "pong"; } },
+      const probe = inertAfterStop<Probe>({ ping() { if (over) throw new ActionError("actions.forbidden", "这个插件实例已停止", { text_key: "" }); return "pong"; } },
         () => over, call => { noted.push(call); });
       const activation: Activation = { probe, end: () => { over = true; } };
       activations.push(activation); ends.set(context, activation.end);
@@ -131,7 +131,7 @@ test("BL404-01 a route's coded failure is answered by its kind, with its code an
   const plugin = await routesPlugin(["foreign", "declared"], () => [
     // A failure of a bundle that holds its own copy of the error class: read by its shape, as the Host's other exits read it.
     { route_id: "foreign", handle() { throw Object.assign(new Error("没有这一项"), { code: "example.thing_missing", kind: "not_found", details: { id: "a1" } }); } },
-    { route_id: "declared", async handle() { await Promise.resolve(); throw exampleErrors.gone("已经删除", { id: "b2" }); } },
+    { route_id: "declared", async handle() { await Promise.resolve(); throw exampleErrors.gone("已经删除", { key: "" }, { id: "b2" }); } },
   ]);
   assert.deepEqual(await plugin.route("foreign").handle(request("foreign")),
     { status: 404, body: { error: "没有这一项", code: "example.thing_missing", details: { id: "a1" } } });
@@ -198,13 +198,13 @@ test("P1-07 PluginRouteRouter enforces abort/authority/grants both before lazy e
     execution: {
       ...(signal ? { signal } : {}),
       beforeEffect: async () => {},
-      assert_authority_current: () => { if (!currentOk) throw new ActionError("actions.forbidden", "authority revoked"); },
+      assert_authority_current: () => { if (!currentOk) throw new ActionError("actions.forbidden", "authority revoked", { text_key: "" }); },
     },
   });
 
   // 1. Aborted BEFORE ensureStarted -> never starts the plugin
   const preAborted = new AbortController();
-  preAborted.abort(new ActionError("actions.cancelled", "cancelled"));
+  preAborted.abort(new ActionError("actions.cancelled", "cancelled", { text_key: "" }));
   const abortedAnswer = await dispatch(preAborted.signal);
   assert.equal((abortedAnswer?.body as { code?: string })?.code, "actions.cancelled");
   assert.equal(started, 0, "aborted request never triggers lazy ensureStarted");

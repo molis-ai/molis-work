@@ -13,7 +13,7 @@ import {
   ActionError, bindActionHandler, bindObjectCopyHandler, bindObjectMoveHandler, bindWorkflowContentHandlers, defineObjectCopyAction, defineObjectExportAction, defineObjectMoveAction, defineObjectPutAction,
   defineSubjectContextAction, defineWorkflowContentActions, subjectContext, type ActionCallContext,
 } from "@molis-ai/molis-work-contracts/platform/actions";
-import { bindSearchEntriesHandler, workflowStartPage, inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
+import { bindSearchEntriesHandler, workflowStartPage, inspectActionDeclarations, ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
 import { CONTEXT_RELATION_TYPES } from "@molis-ai/molis-work-contracts/modules/context-ledger";
 import { createContextLedger, createContextLedgerSchema, type ContextLedgerDatabase } from "@molis-ai/molis-work-module-context-ledger";
 import type { PlacedObject } from "@molis-ai/molis-work-contracts/services/placement";
@@ -23,7 +23,7 @@ import { pptManifest, buildPptx, slidesFromMarkdown } from "@molis-ai/molis-work
 import { openPagesStore, openPptStore } from "./fixtures/plugin-home-stores.js";
 import { formManifest, formFillPageHtml, formResultsCsv, FORM_ANSWER_FORMAT } from "@molis-ai/molis-work-plugin-form";
 import { openFormStore } from "./fixtures/plugin-home-stores.js";
-import { createDatasetContentHandlers, datasetContentActions, datasetManifest, DATASET_ACTION_PERMISSIONS, ownDatasetStores, parseCsv } from "@molis-ai/molis-work-plugin-dataset";
+import { createDatasetContentHandlers, datasetContentActions, datasetManifest, DATASET_ACTION_PERMISSIONS, parseCsv } from "@molis-ai/molis-work-plugin-dataset";
 import { openDatasetStore } from "./fixtures/plugin-home-stores.js";
 import { lingguangManifest } from "@molis-ai/molis-work-plugin-lingguang";
 import { openLingguangStore } from "./fixtures/plugin-home-stores.js";
@@ -43,7 +43,7 @@ function goalsAttachHandlers(inputs: ReturnType<typeof createGoalsInputActionHan
 import { SearchService, openTextSearchIndex } from "@molis-ai/molis-work-service-search";
 import { defineSearchEntriesAction, isObjectCopier, isObjectExporter, isObjectMover, isObjectPutter, isObjectRemover, type PlacementExport, type PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
 import { chinesePagePacks, pageTextForPacks } from "./fixtures/page-text-packs.js";
-import { withPageText } from "./fixtures/page-text.js";
+import { pageText, withPageText } from "./fixtures/page-text.js";
 import { declarationManifest, manifestProblems } from "./fixtures/declaration-manifest.js";
 
 const placementText = pageTextForPacks("zh", chinesePagePacks());
@@ -82,7 +82,7 @@ function notesPlugin(actions: ActionService, notes: Map<string, Note>, projects:
   const copies = new Map<string, string>();
   const get = (id: string, project: string | null) => {
     const note = notes.get(id);
-    if (!note || note.project !== project) throw new ActionError("notes.not_found", "笔记不存在");
+    if (!note || note.project !== project) throw new ActionError("notes.not_found", "笔记不存在", { text_key: "" });
     return note;
   };
   for (const project of projects) {
@@ -130,7 +130,7 @@ function fixture(projects = ["personal", "q4", "interview"], hooks?: {
   failInvoke?: number;
   /** Once the lease throws, opening a partition throws too, as the Host's call ports do. Undo uses `revert`, which does not. */
   deadLease?: boolean;
-  surfaceSource?: PlacedObject;
+  surfaceSource?: PlacedObject; publishes?(kind: string): boolean;
   beforeRead?: () => Promise<void>;
 }) {
   const actions = new ActionService();
@@ -139,7 +139,7 @@ function fixture(projects = ["personal", "q4", "interview"], hooks?: {
   let clips = new Map<string, string>([["clip-1", "竞品定价表"]]);
   actions.registerProvider({ provider: { provider_id: CLIPS_PLUGIN_ID, plugin_id: CLIPS_PLUGIN_ID, title: "剪藏", kind: "plugin", project_id: "personal" }, definitions: [clipReader],
     handlers: [{ ...clipReader, handle: (_caller, input) => { const id = (input as { subject_id: string }).subject_id; const title = clips.get(id);
-      if (!title) throw new ActionError("clips.not_found", "已删除"); return subjectContext({ subject: { kind: "clip", id }, revision: "1", title, content: title, open: { surface: CLIPS_PLUGIN_ID, id } }); } }] });
+      if (!title) throw new ActionError("clips.not_found", "已删除", { text_key: "" }); return subjectContext({ subject: { kind: "clip", id }, revision: "1", title, content: title, open: { surface: CLIPS_PLUGIN_ID, id } }); } }] });
   const db = new DatabaseSync(":memory:");
   createContextLedgerSchema(ledgerDatabase(db));
   const ledger = createContextLedger(ledgerDatabase(db), { authorize: access => access.actor_id === PLACEMENT_LEDGER_ACCESS.actor_id });
@@ -166,11 +166,11 @@ function fixture(projects = ["personal", "q4", "interview"], hooks?: {
   let dead = false;
   const open = async (projectId: string) => {
     await hooks?.beforeRead?.();
-    if (removed.has(projectId)) throw new ActionError("placement.project_missing", "找不到这个项目");
+    if (removed.has(projectId)) throw new ActionError("placement.project_missing", "找不到这个项目", { text_key: "" });
     return { client: actions, caller: owner(projectId) };
   };
   const service = new PlacementService({
-    ledger, surfaceSource: hooks?.surfaceSource,
+    ledger, surfaceSource: hooks?.surfaceSource, publishes: hooks?.publishes,
     text: placementText,
     beforeEffect: async () => { try { await hooks?.beforeEffect?.(); } catch (error) { dead = true; throw error; } },
     spaces: async () => projects.filter(id => !removed.has(id)).map(id => ({ project_id: id, title: id === "personal" ? "个人空间" : id === "q4" ? "Q4 新版发布" : "客户访谈计划", kind: id === "personal" ? "personal" as const : "project" as const })),
@@ -225,14 +225,19 @@ test("describe says where an object is and who can see it; deleted and unreadabl
   const personal = await f.service.describe({ kind: "note", id: "n1", project_id: "personal" });
   assert.equal(personal.state, "ok");
   assert.deepEqual([personal.location?.title, personal.location?.access], ["个人空间", "private"]);
-  assert.deepEqual(personal.can, { move: true, copy: true, use_in_project: true });
+  assert.deepEqual(personal.can, { move: true, copy: false, use_in_project: false }, "it is published to a project, or moves there");
   assert.deepEqual(personal.open, { project_id: "personal", surface: NOTES_PLUGIN_ID, id: "n1" });
   const clip = await f.service.describe(CLIP);
   assert.deepEqual([clip.location?.title, clip.location?.access], ["个人空间", "private"]);
   assert.equal(clip.can.move, false, "a kind without a mover stays where it is");
+  const published = await fixture(undefined, { publishes: kind => kind === "clip" }).service.describe(CLIP);
+  assert.deepEqual([clip.can.use_in_project, published.can.use_in_project], [true, false], "what its plugin publishes goes to a project as a version, whether or not it can move");
   f.notes.delete("n1");
   const gone = await f.service.describe({ kind: "note", id: "n1", project_id: "personal" });
   assert.deepEqual([gone.state, gone.reason, gone.title], ["missing", "原对象已删除", "上线前检查清单"]);
+  await assert.rejects(f.service.link({ kind: "note", id: "n1", project_id: "personal" }, "q4"), {
+    code: "placement.missing", text_key: "workbench.subject-reader.the-original-was-deleted",
+  });
   f.removeProject("q4");
   const closed = await f.service.describe({ kind: "note", id: "n2", project_id: "q4" });
   assert.equal(closed.state, "missing");
@@ -248,13 +253,15 @@ test("using a personal object in two projects is a relation, not a copy; removin
   assert.deepEqual((await f.service.related("q4")).map(item => [item.title, item.state, item.location?.title]), [["竞品定价表", "ok", "个人空间"]]);
   const described = await f.service.describe(clip);
   assert.deepEqual(described.associations.filter(link => link.type === "used_in").map(link => link.label).sort(), ["用于 项目「Q4 新版发布」", "用于 项目「客户访谈计划」"]);
-  await assert.rejects(f.service.link(clip, "personal"), /找不到这个项目/);
+  await assert.rejects(f.service.link(clip, "personal"), { code: "placement.project_missing", text_key: "workbench.index.project-not-found" });
   assert.deepEqual(await f.service.unlink(a.key), { removed: true });
   assert.equal((await f.service.related("q4")).length, 0);
   assert.equal((await f.service.related("interview")).length, 1, "the other project still uses it");
   f.deleteClip("clip-1");
   assert.deepEqual((await f.service.related("interview")).map(item => [item.title, item.state, item.reason]), [["竞品定价表", "missing", "原对象已删除"]]);
-  await assert.rejects(f.service.unlink(JSON.stringify(["somebody-elses", "x"])), /插件自己管理/);
+  await assert.rejects(f.service.unlink(JSON.stringify(["somebody-elses", "x"])), {
+    code: "placement.not_removable", text_key: "workbench.index.link-managed-plugin-change-there",
+  });
 });
 
 test("moving keeps the identity: old references find the new place, relations stay, the relation into the new project folds away", async () => {
@@ -273,7 +280,7 @@ test("moving keeps the identity: old references find the new place, relations st
   assert.deepEqual(after.associations.filter(link => link.type === "used_in").map(link => link.label), ["用于 项目「客户访谈计划」"]);
   assert.deepEqual(f.service.locate(old), { object: { kind: "note", id: "n1", project_id: "q4" }, moved: true });
   assert.deepEqual((await f.service.related("interview")).map(item => item.location?.title), ["项目「Q4 新版发布」"]);
-  await assert.rejects(f.service.move(old, "q4"), /已经在这个位置/);
+  await assert.rejects(f.service.move(old, "q4"), { code: "placement.same_location", text_key: "workbench.index.s-already-here" });
   await assert.rejects(f.service.move(CLIP, "q4"), { code: "placement.not_movable" });
 });
 
@@ -344,14 +351,14 @@ test("S-placement-conversion-source: caller URLs cannot bind a conversion to ano
     provider: { provider_id: formManifest.plugin_uuid, plugin_id: formManifest.plugin_uuid, title: formManifest.name, kind: "plugin", project_id: "q4" },
     definitions: [formRead],
     handlers: [bindActionHandler(formRead, ({ subject_id: id }) => {
-      if (id !== "form-A/问卷") throw new ActionError("form.not_found", "问卷不存在");
+      if (id !== "form-A/问卷") throw new ActionError("form.not_found", "问卷不存在", { text_key: "" });
       return subjectContext({ subject: { kind: "form", id }, revision: "1", title: "问卷 A", content: "" });
     })],
   });
   f.actions.registerProvider({
     provider: { provider_id: datasetManifest.plugin_uuid, title: datasetManifest.name, kind: "plugin", project_id: "q4" },
     definitions: Object.values(datasetContentActions),
-    handlers: createDatasetContentHandlers(ownDatasetStores(run => run(datasets))),
+    handlers: createDatasetContentHandlers(ownPartitionStores(run => run(datasets))),
   });
   const formBUrl = "molis-source://form/form-B";
   const formB = datasets.receiveCsv("form-B", "问卷 B", "request_id,姓名\nanswer-B,乙", formBUrl);
@@ -369,6 +376,26 @@ test("S-placement-conversion-source: caller URLs cannot bind a conversion to ano
   const other = await convert(CLIP, "unrelated-source", "  " + formBUrl);
   assert.notEqual(other.object.id, formB.id);
   assert.deepEqual(datasets.get(formB.id), formB);
+
+  // HR-P1-04 / S4-3A-04: any owner-verified source kind (not only "form") gets a trusted `molis-source://<kind>/<id>` binding.
+  const surveyRead = defineSubjectContextAction("survey.subject.read", "survey", "第三方调研", ["notes:read"]);
+  f.actions.registerProvider({
+    provider: { provider_id: "third-party-survey", plugin_id: "third-party-survey", title: "第三方调研", kind: "plugin", project_id: "q4" },
+    definitions: [surveyRead],
+    handlers: [bindActionHandler(surveyRead, ({ subject_id: id }) => {
+      if (id !== "survey-1") throw new ActionError("survey.not_found", "调研不存在", { text_key: "" });
+      return subjectContext({ subject: { kind: "survey", id }, revision: "1", title: "调研 1", content: "" });
+    })],
+  });
+  const keyedBody = JSON.stringify({ format: "molis.keyed-table.v1", keys: ["request_id", "q1"], header: ["request_id", "评分"], rows: [["r1", "5"]] });
+  const surveySource = { kind: "survey", id: "survey-1", project_id: "q4" };
+  const firstSurvey = await f.service.convert({ source: surveySource, request_id: "survey-convert-1", to: { station: "dataset" }, to_project_id: "q4",
+    payload: { title: "调研结果", body: keyedBody, url: formBUrl } });
+  assert.notEqual(firstSurvey.object.id, formB.id);
+  const secondSurvey = await f.service.convert({ source: surveySource, request_id: "survey-convert-2", to: { station: "dataset" }, to_project_id: "q4",
+    payload: { title: "调研结果", body: JSON.stringify({ format: "molis.keyed-table.v1", keys: ["request_id", "q1"], header: ["request_id", "评分"], rows: [["r2", "4"]] }) } });
+  assert.equal(secondSurvey.object.id, firstSurvey.object.id, "non-form owner-verified sources reuse the same dataset binding");
+  assert.equal(datasets.get(firstSurvey.object.id).rows.length, 2);
 });
 
 test("Goals keeps a Goal's materials: bind once, list both ways, release keeps history", async () => {
@@ -381,7 +408,8 @@ test("Goals keeps a Goal's materials: bind once, list both ways, release keeps h
   assert.equal(bound.replayed, false);
   const repeat = await handlers.get(goalsInputActions.bind.capability_id)!.handle(caller, { goal_id: "g1", subject: { kind: "presentation", id: "d1" }, title: "Q4 发布评审" }) as { replayed: boolean };
   assert.equal(repeat.replayed, true);
-  await assert.rejects(async () => handlers.get(goalsInputActions.bind.capability_id)!.handle(caller, { goal_id: "missing", subject: { kind: "presentation", id: "d1" }, title: "x" }), /找不到这个目标/);
+  await assert.rejects(async () => handlers.get(goalsInputActions.bind.capability_id)!.handle(caller, { goal_id: "missing", subject: { kind: "presentation", id: "d1" }, title: "x" }),
+    { code: "goals.not_found", text_key: "goals.error.not-found" });
   const listed = await handlers.get(goalsInputActions.list.capability_id)!.handle(caller, { subject: { kind: "presentation", id: "d1" } }) as { items: unknown[] };
   assert.equal(listed.items.length, 1);
   assert.deepEqual(handlers.get(goalsInputActions.release.capability_id)!.handle(caller, { goal_id: "g1", binding_id: bound.binding.binding_id }), { released: true });
@@ -402,7 +430,7 @@ test("an object keeps showing the Goals it serves after it moves out of their pr
       definitions: [...Object.values(goalsInputActions), ...goalsAttachActions, goalReader],
       handlers: [...goalsAttachHandlers(createGoalsInputActionHandlers(project, inputs, id => id === project + "-goal", windows)),
         { ...goalReader, handle: (_caller, input) => { const id = (input as { subject_id: string }).subject_id;
-          if (id !== project + "-goal") throw new ActionError("goals.not_found", "目标不存在");
+          if (id !== project + "-goal") throw new ActionError("goals.not_found", "目标不存在", { text_key: "" });
           return subjectContext({ subject: { kind: "goal", id }, revision: "1", title: project === "q4" ? "Q4 发布评审" : "整理访谈", content: "", attached_to: [{ kind: "goal", id }], open: { surface: builtinPluginUuid("goals"), id } }); } }] });
   }
   f.notes.set("n1", { id: "n1", project: "q4", title: "发布说明", body: "", version: 1 });
@@ -445,7 +473,7 @@ test("plugin stores move with the same id, copy independently and receive handed
   const moved = carry(pages, pagesQ4, page.id);
   // A move is not an edit: same id, same version and time, so work that recorded this version still matches.
   assert.deepEqual([moved.id, moved.version, moved.updated_at], [page.id, page.version, page.updated_at]);
-  assert.throws(() => pages.get(page.id), /找不到/);
+  assert.throws(() => pages.get(page.id), { code: "pages.not_found", text_key: "pages.error.not-found" });
   const pageCopy = pages.putRecord(pagesQ4.exportRecord(page.id).record, "r1");
   assert.equal(pages.putRecord(pagesQ4.exportRecord(page.id).record, "r1").id, pageCopy.id);
   assert.notEqual(pageCopy.id, page.id);
@@ -478,9 +506,10 @@ test("plugin stores move with the same id, copy independently and receive handed
   const shared = sparks.create({ title: "另一个想法" });
   sparks.openConversation([alone.id, shared.id]);
   // A spark in a brainstorm with others is refused at the target before anything is written, and the source keeps it.
-  assert.throws(() => carry(sparks, sparksPersonal, alone.id), /同一场头脑风暴/);
+  const sharedMove = { code: "lingguang.invalid", text_key: "lingguang.error.shared-move" };
+  assert.throws(() => carry(sparks, sparksPersonal, alone.id), sharedMove);
   assert.deepEqual(sparksPersonal.list(), []);
-  assert.throws(() => sparks.removeCarried(alone.id, sparks.exportRecord(alone.id).revision), /同一场头脑风暴/);
+  assert.throws(() => sparks.removeCarried(alone.id, sparks.exportRecord(alone.id).revision), sharedMove);
   assert.equal(sparks.get(alone.id).id, alone.id);
   const single = sparks.create({ title: "独自一条" });
   sparks.openConversation([single.id]);
@@ -501,7 +530,7 @@ test("the person finds what is in their personal space from any project; a proje
       handlers: [bindSearchEntriesHandler(entries, () => [...notes].filter(([, note]) => note.project === project).map(([id, note]) => ({ subject: { kind: "note", id }, revision: "1",
         title: note.title, summary: "", updated_at: null, content: "context" as const, open: { surface: NOTES_PLUGIN_ID, id } }))),
         { ...reader, handle: (_caller, input) => { const id = (input as { subject_id: string }).subject_id; const note = notes.get(id);
-          if (!note || note.project !== project) throw new ActionError("notes.not_found", "笔记不存在");
+          if (!note || note.project !== project) throw new ActionError("notes.not_found", "笔记不存在", { text_key: "" });
           return subjectContext({ subject: { kind: "note", id }, revision: "1", title: note.title, content: note.body, open: { surface: NOTES_PLUGIN_ID, id } }); } }] });
   }
   const search = new SearchService({ index, budgetMs: 5_000, personalSpace: "personal", indexer: async project_id => ({ client: actions, caller: owner(project_id) }) });
@@ -550,20 +579,21 @@ test("a form collects on this computer and through answer files, honestly", asyn
   form = forms.update(form.id, { questions: ["最常用的功能", "最希望改进的地方"].map(title => ({ title })), read_version: form.version });
   assert.deepEqual(form.questions.map(question => question.title), ["最常用的功能", "最希望改进的地方"]);
   const [q1, q2] = form.questions;
-  assert.throws(() => forms.submit(form.id, { [q1!.id]: "团队空间" }, { source: "fill" }), /还没有开始收集/);
+  assert.throws(() => forms.submit(form.id, { [q1!.id]: "团队空间" }, { source: "fill" }), { code: "form.closed", text_key: "form.error.fill-not-started" });
   form = forms.publish(form.id);
   forms.submit(form.id, { [q1!.id]: "团队空间", [q2!.id]: "权限分级" }, { source: "fill", requestId: "fill-1" });
   const answer = (answerId: string, value: string) => JSON.stringify({ format: FORM_ANSWER_FORMAT, form_id: form.id, form_version: form.version, answer_id: answerId,
     submitted_at: "2026-09-29T05:01:13.389Z", questions: form.questions, answers: { [q1!.id]: value, [q2!.id]: "" } });
-  const result = forms.importAnswers(form.id, [{ name: "王敏.json", content: answer("80286b63-0b52-4a4b-94c6-3f36410fbdbb", "移动端") },
+  const result = withPageText("zh", ["form"], () => forms.importAnswers(form.id, [{ name: "王敏.json", content: answer("80286b63-0b52-4a4b-94c6-3f36410fbdbb", "移动端") },
     { name: "王敏(1).json", content: answer("80286b63-0b52-4a4b-94c6-3f36410fbdbb", "移动端") },
     { name: "别的问卷.json", content: answer("11111111-2222-3333-4444-555555555555", "x").replace(form.id, "another-form") },
-    { name: "坏文件.json", content: "not json" }]);
+    { name: "坏文件.json", content: "not json" }]));
   assert.deepEqual([result.imported, result.skipped], [1, 1]);
-  assert.deepEqual(result.rejected.map(item => item.reason), ["这份答卷属于另一份问卷", "文件内容无法读取"]);
+  const words = pageText("zh", "form");
+  assert.deepEqual(result.rejected.map(item => item.reason), [words("form.error.file-wrong-form"), words("form.error.file-unreadable")]);
   form = forms.closeCollection(form.id);
   assert.equal(form.status, "closed");
-  assert.throws(() => forms.submit(form.id, { [q1!.id]: "团队空间" }, { source: "fill" }), /已停止收集/);
+  assert.throws(() => forms.submit(form.id, { [q1!.id]: "团队空间" }, { source: "fill" }), { code: "form.closed", text_key: "form.error.fill-stopped" });
   const submissions = forms.listSubmissions(form.id);
   assert.deepEqual(submissions.map(item => item.source).sort(), ["file", "fill"]);
   const csv = formResultsCsv(form, submissions);
@@ -571,7 +601,7 @@ test("a form collects on this computer and through answer files, honestly", asyn
   assert.match(csv, /答卷文件,移动端/);
   const page = withPageText("zh", ["form"], () => formFillPageHtml(form));
   assert.ok(!page.includes("Beta </script> 满意度\","), "the title cannot end the data script");
-  assert.match(page, /\\u003c\/script>/u);
+  assert.match(page, /\\u003c\/script\\u003e/u);
   assert.match(page, /这个页面不会上传任何内容/);
   const formBefore = forms.get(form.id);
   const moved = carry(forms, formsQ4, form.id);

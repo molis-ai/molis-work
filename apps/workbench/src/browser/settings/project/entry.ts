@@ -1,0 +1,518 @@
+import type { UiRequestFailure } from "@molis-ai/molis-work-contracts/platform/ui";
+import { element as el, findPage, type SettingsContainer } from "../elements.js";
+
+interface Runtime {
+  revision: string;
+  selected: string;
+  runtimes: { runtime_id: string; display_name: string }[];
+  problem?: string;
+}
+declare global {
+  var molisWorkRereadSettings: ((node: HTMLElement) => Promise<void>) | undefined;
+}
+
+const embeds = new WeakSet<HTMLDetailsElement>();
+const embedSeq = new WeakMap<HTMLDetailsElement, number>();
+
+// The workbench around these settings names the projects: the project circle's list and the project home's title. After a project is
+// renamed, made or removed they are read from the page the server draws now and brought in line in place (no reload).
+const followProjects = async () => {
+  const list = document.querySelector<HTMLElement>("[data-project-panel] .project-panel-list");
+  if (!list) return;
+  const next = new DOMParser().parseFromString(
+    await molisWorkRequest<string>((document.body.dataset.routePrefix || "") + "/", {
+      as: "text",
+      headers: { Accept: "text/html" },
+    }),
+    "text/html",
+  );
+  const rows = next.querySelector("[data-project-panel] .project-panel-list");
+  if (rows) {
+    const fresh = document.importNode(rows, true);
+    for (const live of ["[data-project-matters]", "[data-project-waiting]"]) {
+      const mine = list.querySelector(live);
+      if (mine) fresh.querySelector(live)?.replaceWith(mine);
+    }
+    list.replaceChildren(...fresh.childNodes);
+  }
+  const home = document.querySelector('[data-work-surface="home"]'),
+    theirs = next.querySelector('[data-work-surface="home"]');
+  if (home && theirs) {
+    home.setAttribute("aria-label", theirs.getAttribute("aria-label") || "");
+    const title = home.querySelector("h1"),
+      now = theirs.querySelector("h1");
+    if (title && now && title.textContent !== now.textContent) title.textContent = now.textContent;
+  }
+  if (next.body.dataset.projectTitle !== undefined) document.body.dataset.projectTitle = next.body.dataset.projectTitle;
+};
+
+const followChange = async (node: HTMLElement) => {
+  await globalThis.molisWorkRereadSettings?.(node);
+  await followProjects().catch(() => undefined);
+};
+
+const bindRename = (scope: SettingsContainer) => {
+  (scope || document).querySelectorAll<HTMLFormElement>("[data-project-rename]").forEach((form) => {
+    if (form.dataset.bound === "1") return;
+    form.dataset.bound = "1";
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const submit = form.querySelector<HTMLButtonElement>("button[type=submit]")!;
+      if (submit.disabled) return;
+      const error = form.querySelector<HTMLElement>(".settings-form-error")!;
+      submit.disabled = true;
+      error.hidden = true;
+      try {
+        await molisWorkRequest(
+          "/api/settings/projects/" + encodeURIComponent(form.dataset.projectRename!) + "/rename",
+          {
+            body: {
+              display_name: String(new FormData(form).get("display_name") || "").trim(),
+              expected_display_name: form.dataset.projectObservedName,
+            },
+            fallback: globalThis.t.text("workbench.project-settings.could-not-rename-project"),
+          },
+        );
+        await followChange(form);
+      } catch (caught) {
+        molisWorkRequest.show(error, caught);
+        error.hidden = false;
+        submit.disabled = false;
+      }
+    });
+  });
+};
+
+const bindRuntime = (scope: SettingsContainer) => {
+  (scope || document).querySelectorAll<HTMLElement>("[data-project-runtime]").forEach((root) => {
+    if (root.dataset.bound === "1") return;
+    root.dataset.bound = "1";
+    const select = root.querySelector("select")!;
+    const error = root.querySelector<HTMLElement>(".settings-form-error")!;
+    const path = root.dataset.runtimePrefix + "/api/project-settings/runtime";
+    let revision: string;
+    const show = (state: Runtime) => {
+      revision = state.revision;
+      const gone = state.selected && !state.runtimes.some((item) => item.runtime_id === state.selected);
+      root.hidden = state.runtimes.length < 2 && !state.problem && !state.selected;
+      select.replaceChildren(
+        new Option(globalThis.t.text("workbench.project-settings.default-runtime"), ""),
+        ...state.runtimes.map((item) => new Option(item.display_name, item.runtime_id)),
+        ...(gone
+          ? [new Option(globalThis.t.text("workbench.project-settings.unavailable", { name: state.selected }), state.selected)]
+          : []),
+      );
+      select.value = state.selected || "";
+      error.textContent = state.problem || "";
+      error.hidden = !state.problem;
+    };
+    select.addEventListener("change", async () => {
+      if (!revision) return;
+      select.disabled = true;
+      try {
+        show(
+          await molisWorkRequest<Runtime>(path, {
+            body: { runtime_id: select.value || null, expected_revision: revision, request_id: crypto.randomUUID() },
+            fallback: globalThis.t.text("workbench.project-settings.could-not-change-runtime"),
+          }),
+        );
+      } catch (caught) {
+        try {
+          show(await molisWorkRequest<Runtime>(path));
+        } catch {
+          /* Keep the last displayed revision and report the original save failure. */
+        }
+        molisWorkRequest.show(error, caught);
+        error.hidden = false;
+      } finally {
+        select.disabled = false;
+      }
+    });
+    void molisWorkRequest<Runtime>(path).then(show, () => null);
+  });
+};
+
+interface DeleteParts {
+  dialog: HTMLDialogElement;
+  form: HTMLFormElement;
+  confirmation: HTMLInputElement;
+  confirmRow: HTMLElement;
+  submit: HTMLButtonElement;
+  error: HTMLElement;
+  cancel: HTMLButtonElement;
+  names: Element;
+  description: Element;
+  question: HTMLElement;
+  options: HTMLButtonElement[];
+  busyNotice: HTMLElement;
+  title: Element;
+  formBody: HTMLElement;
+  kept: HTMLElement;
+  actions: HTMLElement;
+  done: HTMLElement;
+  keepInstead: HTMLButtonElement;
+}
+
+interface DeleteState {
+  busy: boolean;
+  cleanupPending: boolean;
+  unsure: boolean;
+  deletionKey: string | null;
+  asks: boolean;
+  choice: string | null;
+  scopeTurn: number;
+}
+
+function queryDeleteParts(dialog: HTMLDialogElement): DeleteParts {
+  const form = dialog.querySelector("form")!;
+  const question = dialog.querySelector<HTMLElement>("[data-project-delete-output]")!;
+  return {
+    dialog,
+    form,
+    confirmation: form.elements.namedItem("delete_confirmed") as HTMLInputElement,
+    confirmRow: dialog.querySelector<HTMLElement>("[data-project-delete-confirm]")!,
+    submit: form.querySelector<HTMLButtonElement>("button[type=submit]")!,
+    error: dialog.querySelector<HTMLElement>("[data-project-delete-error]")!,
+    cancel: dialog.querySelector<HTMLButtonElement>("[data-project-delete-cancel]")!,
+    names: dialog.querySelector("[data-project-delete-scope] span")!,
+    description: dialog.querySelector(".runtime-plan-body > p[id]")!,
+    question,
+    options: [...question.querySelectorAll<HTMLButtonElement>("[data-ix-option]")],
+    busyNotice: dialog.querySelector<HTMLElement>("[data-project-delete-busy]")!,
+    title: dialog.querySelector("header h2")!,
+    formBody: dialog.querySelector<HTMLElement>(".runtime-plan-body:not([data-project-delete-kept])")!,
+    kept: dialog.querySelector<HTMLElement>("[data-project-delete-kept]")!,
+    actions: dialog.querySelector<HTMLElement>("[data-project-delete-actions]")!,
+    done: dialog.querySelector<HTMLElement>("[data-project-delete-done]")!,
+    keepInstead: dialog.querySelector<HTMLButtonElement>("[data-project-delete-keep-instead]")!,
+  };
+}
+
+function paintDeleteDialog(parts: DeleteParts, state: DeleteState) {
+  const locked = state.cleanupPending || state.unsure;
+  const ready = !state.busy && (state.cleanupPending || (state.asks ? state.choice !== null : parts.confirmation.checked));
+  parts.question.hidden = !state.asks;
+  parts.confirmRow.hidden = state.asks;
+  parts.options.forEach((option) => {
+    const on = option.dataset.ixOption === state.choice;
+    option.setAttribute("aria-checked", on ? "true" : "false");
+    option.tabIndex = on || (state.choice === null && option === parts.options[0]) ? 0 : -1;
+    option.disabled = state.busy || locked;
+  });
+  parts.confirmation.disabled = state.busy || locked;
+  parts.keepInstead.disabled = state.busy || locked;
+  if (state.cleanupPending) parts.busyNotice.hidden = true;
+  parts.submit.disabled = !ready;
+  const summary = state.asks
+    ? globalThis.t.text("workbench.project-settings.delete-project-data")
+    : globalThis.t.text("workbench.project-settings-folds.delete-project-data");
+  const label = state.cleanupPending
+    ? globalThis.t.text("workbench.project-settings.retry-cleanup")
+    : state.asks && state.choice === "delete"
+      ? globalThis.t.text("workbench.project-settings.delete-project-files")
+      : state.asks && state.choice === "keep"
+        ? globalThis.t.text("workbench.project-settings.delete-project")
+        : globalThis.t.text("workbench.project-settings.confirm-project-deletion");
+  const action = state.busy ? globalThis.t.text("workbench.project-settings.deleting") : label;
+  if (parts.description.textContent !== summary) parts.description.textContent = summary;
+  if (parts.submit.textContent !== action) parts.submit.textContent = action;
+}
+
+function bindDeleteDialog(dialog: HTMLDialogElement, scope: SettingsContainer) {
+  const root = dialog.closest("[data-project-pane], .project-settings-page") || scope || document;
+  const parts = queryDeleteParts(dialog);
+  const state: DeleteState = {
+    busy: false,
+    cleanupPending: false,
+    unsure: false,
+    deletionKey: null,
+    asks: false,
+    choice: null,
+    scopeTurn: 0,
+  };
+  const paint = () => paintDeleteDialog(parts, state);
+  const choose = (value: string, focus: boolean) => {
+    if (state.busy || state.cleanupPending || state.unsure) return;
+    state.choice = value;
+    parts.busyNotice.hidden = true;
+    paint();
+    if (focus) parts.options.find((option) => option.dataset.ixOption === value)?.focus();
+  };
+  parts.options.forEach((option, index) => {
+    option.addEventListener("click", () => choose(option.dataset.ixOption!, false));
+    option.addEventListener("keydown", (event) => {
+      const step =
+        event.key === "ArrowDown" || event.key === "ArrowRight"
+          ? 1
+          : event.key === "ArrowUp" || event.key === "ArrowLeft"
+            ? -1
+            : 0;
+      if (!step) return;
+      event.preventDefault();
+      choose(parts.options[(index + step + parts.options.length) % parts.options.length].dataset.ixOption!, true);
+    });
+  });
+  parts.keepInstead.addEventListener("click", () => choose("keep", true));
+  const loadScope = () => {
+    const turn = ++state.scopeTurn;
+    const language = document.documentElement.dataset.uiLanguageTag;
+    return molisWorkRequest<{ owners: { label: string }[]; default_output: string }>(
+      "/api/settings/projects/" + encodeURIComponent(parts.form.dataset.projectDelete!) + "/delete-scope",
+    )
+      .then((result) => {
+        if (turn !== state.scopeTurn || !dialog.open || !dialog.isConnected) return;
+        if (document.documentElement.dataset.uiLanguageTag === language)
+          parts.names.textContent = globalThis.format.list.text(result.owners.map((owner) => owner.label));
+        if (!state.deletionKey) {
+          state.asks = result.default_output === "has_files";
+          paint();
+        }
+      })
+      .catch(() => null);
+  };
+  const showKept = (path: string) => {
+    parts.title.textContent = globalThis.t.text("workbench.project-settings.project-deleted");
+    parts.formBody.hidden = parts.actions.hidden = true;
+    parts.kept.hidden = parts.done.hidden = false;
+    parts.kept.querySelector<HTMLElement>("[data-project-delete-kept-path]")!.textContent = path;
+    const note = parts.kept.querySelector<HTMLElement>("[data-project-delete-kept-note]")!;
+    if (!state.asks)
+      note.textContent = globalThis.t.text("workbench.project-settings.had-files-so-they-were-left-alone") + note.textContent;
+    state.busy = true;
+    requestAnimationFrame(() => parts.done.querySelector("a")?.focus({ preventScroll: true }));
+  };
+  parts.kept.querySelector<HTMLElement>("[data-project-delete-copy]")!.addEventListener("click", async (event) => {
+    const path = parts.kept.querySelector<HTMLElement>("[data-project-delete-kept-path]")!.textContent!;
+    if (window.molisCopy) {
+      await window.molisCopy(event.currentTarget as HTMLButtonElement, () => path, {
+        done: globalThis.t.text("workbench.project-settings.copied"),
+        failed: globalThis.t.text("workbench.project-settings.couldn-t-copy"),
+      });
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(path);
+    } catch (caught) {
+      molisWorkRequest.show(parts.error, caught);
+    }
+  });
+  parts.done.querySelector("a")!.addEventListener("click", (event) => {
+    event.preventDefault();
+    location.assign(parts.form.dataset.projectDirectoryHref!);
+  });
+  root.querySelector<HTMLElement>("[data-project-delete-open]")!?.addEventListener("click", () => {
+    if (!state.deletionKey) {
+      parts.confirmation.checked = false;
+      state.choice = null;
+      state.asks = false;
+      parts.error.hidden = parts.busyNotice.hidden = true;
+      parts.title.textContent = globalThis.t.text("workbench.project-settings-folds.delete-project");
+    }
+    paint();
+    dialog.showModal();
+    void loadScope();
+  });
+  parts.cancel.addEventListener("click", () => {
+    if (!state.busy) dialog.close();
+  });
+  dialog.addEventListener("cancel", (event) => {
+    if (state.busy && parts.kept.hidden) event.preventDefault();
+  });
+  parts.confirmation.addEventListener("change", paint);
+  parts.form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    void submitDelete(parts, state, showKept, paint);
+  });
+}
+
+async function submitDelete(parts: DeleteParts, state: DeleteState, showKept: (path: string) => void, paint: () => void) {
+  const ready = !state.busy && (state.cleanupPending || (state.asks ? state.choice !== null : parts.confirmation.checked));
+  if (!ready) return;
+  state.deletionKey ||= crypto.randomUUID();
+  state.busy = true;
+  parts.cancel.disabled = true;
+  parts.error.hidden = true;
+  paint();
+  try {
+    const result = await molisWorkRequest<{ deletion: { cleanup_state: string }; kept_output_directory?: string }>(
+      "/api/settings/projects/" + encodeURIComponent(parts.form.dataset.projectDelete!) + "/delete",
+      {
+        body: {
+          delete_confirmed: true,
+          idempotency_key: state.deletionKey,
+          ...(state.asks && state.choice ? { output_files: state.choice } : {}),
+        },
+        fallback: globalThis.t.text("workbench.project-settings.could-not-delete-project"),
+      },
+    );
+    state.unsure = false;
+    state.cleanupPending = result.deletion.cleanup_state !== "complete";
+    if (state.cleanupPending) throw new Error(globalThis.t.text("workbench.project-settings.removed-project-data-pending"));
+    parts.busyNotice.hidden = true;
+    if (result.kept_output_directory) {
+      showKept(result.kept_output_directory);
+      return;
+    }
+    location.assign(parts.form.dataset.projectDirectoryHref!);
+  } catch (caught) {
+    state.busy = false;
+    parts.cancel.disabled = false;
+    if ((caught as UiRequestFailure)?.code === "catalog.project_task_live") {
+      state.deletionKey = null;
+      state.unsure = false;
+      const shown = !parts.busyNotice.hidden;
+      parts.busyNotice.hidden = false;
+      parts.busyNotice.classList.remove("is-nudged", "mw-alert--rise");
+      void parts.busyNotice.offsetWidth;
+      parts.busyNotice.classList.add(shown ? "is-nudged" : "mw-alert--rise");
+      parts.busyNotice.scrollIntoView({ block: "nearest" });
+    } else {
+      if (!state.cleanupPending) {
+        state.unsure = ["ui_host.outcome_unknown", "ui_host.invalid_response", "actions.outcome_unknown"].includes(
+          (caught as UiRequestFailure)?.code,
+        );
+        if (!state.unsure) state.deletionKey = null;
+      }
+      molisWorkRequest.show(parts.error, caught);
+      parts.error.hidden = false;
+      parts.error.scrollIntoView({ block: "nearest" });
+    }
+    paint();
+  }
+}
+
+const bindDelete = (scope: SettingsContainer) => {
+  (scope || document).querySelectorAll<HTMLDialogElement>("[data-project-delete-dialog]").forEach((dialog) => {
+    if (dialog.dataset.bound === "1") return;
+    dialog.dataset.bound = "1";
+    bindDeleteDialog(dialog, scope);
+  });
+};
+
+export function bindIdentity(scope: SettingsContainer) {
+  bindRename(scope);
+  bindRuntime(scope);
+  bindDelete(scope);
+}
+
+// Every project on this machine (/settings/projects): a list to pick one, its settings beside it, and 新建项目.
+function manager(scope: SettingsContainer, address = { hash: location.hash }) {
+  const projectManager = findPage(scope, "[data-project-manager]");
+  if (projectManager && projectManager.dataset.bound !== "1") {
+    projectManager.dataset.bound = "1";
+    const ownPage = scope === document || scope === document.querySelector("body.settings-page .settings-content");
+    const radios = [...projectManager.querySelectorAll<HTMLInputElement>('input[name="project-focus"]')];
+    const panes = projectManager.querySelectorAll<HTMLElement>("[data-project-pane]");
+    const showPane = (value: string) => {
+      panes.forEach((pane) => {
+        const hide = pane.dataset.projectPane !== value;
+        if (hide && !pane.hidden) resetEmbeds(pane);
+        pane.hidden = hide;
+      });
+    };
+    const applyHash = (hash: string) => {
+      let raw = "";
+      try {
+        raw = decodeURIComponent(String(hash || "").replace(/^#/, ""));
+      } catch {
+        return;
+      }
+      const match = raw && radios.find((radio) => radio.value === raw);
+      if (!match) return;
+      match.checked = true;
+      showPane(match.value);
+    };
+    radios.forEach((radio) => {
+      radio.addEventListener("change", () => {
+        if (!radio.checked) return;
+        showPane(radio.value);
+        const next = "#" + encodeURIComponent(radio.value);
+        if (ownPage && location.hash !== next) history.replaceState(null, "", next);
+      });
+    });
+    if (ownPage) window.addEventListener("hashchange", () => applyHash(location.hash));
+    applyHash(address.hash);
+  }
+  const createForm = scope.querySelector<HTMLFormElement>("[data-project-create]")!;
+  if (!createForm || createForm.dataset.bound === "1") return;
+  createForm.dataset.bound = "1";
+  createForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const values = new FormData(createForm);
+    const error = createForm.querySelector<HTMLElement>(".settings-form-error")!;
+    const submit = createForm.querySelector<HTMLButtonElement>("button[type=submit]")!;
+    submit.disabled = true;
+    error.hidden = true;
+    try {
+      const result = await molisWorkRequest<{ project_path: string }>("/api/settings/projects", {
+        body: { display_name: String(values.get("display_name") || "").trim() },
+        fallback: globalThis.t.text("workbench.project-settings.could-not-create-project"),
+      });
+      location.assign(result.project_path);
+    } catch (caught) {
+      molisWorkRequest.show(error, caught);
+      error.hidden = false;
+      submit.disabled = false;
+    }
+  });
+}
+
+const resetEmbed = (details: HTMLDetailsElement) => {
+  const target = details.querySelector<HTMLElement>("[data-settings-embed-target]")!;
+  if (!target || !details.dataset.settingsEmbed) return;
+  embedSeq.set(details, (embedSeq.get(details) || 0) + 1);
+  details.open = false;
+  target.replaceChildren();
+  delete details.dataset.loaded;
+};
+function resetEmbeds(root: HTMLElement) {
+  root?.querySelectorAll<HTMLDetailsElement>("[data-settings-embed][data-loaded]").forEach(resetEmbed);
+}
+const loadEmbed = async (details: HTMLDetailsElement) => {
+  if (
+    !details.open ||
+    details.dataset.loaded === "1" ||
+    details.dataset.loaded === "pending" ||
+    !details.dataset.settingsEmbed
+  )
+    return;
+  const target = details.querySelector<HTMLElement>("[data-settings-embed-target]")!;
+  if (!target) return;
+  const seq = (embedSeq.get(details) || 0) + 1;
+  embedSeq.set(details, seq);
+  details.dataset.loaded = "pending";
+  target.replaceChildren(el("p", "project-settings-embed-pending", globalThis.t.text("workbench.project-settings.opening")));
+  try {
+    const html = await molisWorkRequest<string>(details.dataset.settingsEmbed, {
+      as: "text",
+      headers: { Accept: "text/html" },
+    });
+    if (embedSeq.get(details) !== seq || !details.isConnected || !details.open) return;
+    target.innerHTML = html;
+    details.dataset.loaded = "1";
+    globalThis.molisWorkBindProjectIdentity(details);
+    globalThis.molisWorkBindProjectGuidance?.(details);
+  } catch (caught) {
+    if (embedSeq.get(details) !== seq || !details.isConnected) return;
+    delete details.dataset.loaded;
+    const err = el("p", "settings-form-error");
+    err.setAttribute("role", "alert");
+    molisWorkRequest.show(err, caught, globalThis.t.text("workbench.project-settings.could-not-open-settings-section"));
+    target.replaceChildren(err);
+  }
+};
+function bindEmbeds(scope: SettingsContainer) {
+  scope.querySelectorAll<HTMLDetailsElement>("[data-settings-embed]").forEach((details) => {
+    if (embeds.has(details)) return;
+    embeds.add(details);
+    details.addEventListener("toggle", () => {
+      if (details.open) void loadEmbed(details);
+    });
+    if (details.open) void loadEmbed(details);
+  });
+}
+
+export function bindManager(scope: SettingsContainer, address?: { hash: string }) {
+  manager(scope, address);
+  bindEmbeds(scope);
+}

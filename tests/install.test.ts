@@ -12,8 +12,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
-import { installMolisWorkHome, prepareDesktopHome, readHostEndpoint, MolisWorkLocalHost, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
-import { writeMolisWorkBuildManifest } from "@molis-ai/molis-work-app-local-host";
+import { writeMolisWorkBuildManifest } from "@molis-ai/molis-work-service-installer";
+import { hostInstaller, readHostEndpoint, MolisWorkLocalHost, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
 import { pageText } from "./fixtures/page-text.js";
 
 const execFileAsync = promisify(execFile);
@@ -208,7 +208,7 @@ test("IMETA-01 home install is scoped, idempotent, and produces the complete cur
     await mkdir(join(home, "config", "postinstall-project-selections"), { recursive: true });
     await writeFile(join(home, "config", "postinstall-project-selections", "obsolete.json"), "{}\n");
 
-    const first = await installMolisWorkHome({ homeDirectory: home, sourceDirectory: source });
+    const first = await hostInstaller.installHome({ homeDirectory: home, sourceDirectory: source });
     assert.equal(first.status, "installed");
     assert.equal(first.runtime_layout, "self_contained");
     assert.match(first.next_steps.message, /没有创建项目/);
@@ -238,7 +238,7 @@ test("IMETA-01 home install is scoped, idempotent, and produces the complete cur
     await assert.rejects(stat(join(home, "bin", "goalboard-mcp")), { code: "ENOENT" });
     await assert.rejects(stat(join(home, "bin", "goalboard-web")), { code: "ENOENT" });
 
-    const second = await installMolisWorkHome({ homeDirectory: home, sourceDirectory: source });
+    const second = await hostInstaller.installHome({ homeDirectory: home, sourceDirectory: source });
     assert.equal(second.status, "unchanged");
     assert.deepEqual(second.written_paths, []);
     assert.deepEqual(await Promise.all(manifestPaths.map(file => readFile(file, "utf8"))), manifests);
@@ -272,7 +272,7 @@ test("a desktop owns its lock and activation socket before the first install, in
     const sourceDirectory = await fixtureSource(directory, "1.0.0");
     const homeDirectory = join(directory, "a"); // Keep the activation socket below macOS sun_path.
     await withDesktopLock(homeDirectory, async () => {
-      const install = () => installMolisWorkHome({ homeDirectory, sourceDirectory });
+      const install = () => hostInstaller.installHome({ homeDirectory, sourceDirectory });
       const ledger = homeSqlitePath(homeDirectory, MEMORY_LEDGER_STORE);
       assert.throws(() => new MolisWorkLocalHost({ homeDirectory, completeText: null }), { code: "memory.unavailable" });
       const first = await install();
@@ -294,7 +294,7 @@ test("the activation socket is optional when only the empty single-instance lock
     const homeDirectory = join(directory, "lock-only");
     await mkdir(join(homeDirectory, "run"), { recursive: true });
     await writeFile(join(homeDirectory, "run", "desktop.lock"), "");
-    await installMolisWorkHome({ homeDirectory, sourceDirectory });
+    await hostInstaller.installHome({ homeDirectory, sourceDirectory });
     await verifyInstalledHome(homeDirectory);
   });
 });
@@ -315,7 +315,7 @@ test("a desktop installer that held its launch lock can still finish the first H
         await writeFile(join(run, "installer", "note"), "keep");
       }
       for (let restart = 0; restart < 2; restart++) {
-        await prepareDesktopHome(home);
+        await hostInstaller.prepareDesktopHome(home);
         if (kind === "empty") {
           assert.ok((await stat(homeSqlitePath(home, MEMORY_LEDGER_STORE))).isFile());
           await verifyInstalledHome(home);
@@ -338,7 +338,7 @@ test("moving the first window before installation preserves desktop settings and
       const settings = join(homeDirectory, "config", "desktop.json");
       const placement = JSON.stringify({ window: { x: 16, y: 26, width: 1140, height: 900, maximized: false } });
       await writeFile(settings, placement);
-      await installMolisWorkHome({ homeDirectory, sourceDirectory });
+      await hostInstaller.installHome({ homeDirectory, sourceDirectory });
       assert.equal(await readFile(settings, "utf8"), placement);
       await verifyInstalledHome(homeDirectory);
     });
@@ -358,20 +358,20 @@ test("desktop retries a first start after ownership was released during a window
       const owner = acquireStorageOwner(runtime);
       try { await writeFile(partial, placement); } finally { owner.release(); }
       // A temporary file is not an installation artifact, even if its name looks familiar.
-      await prepareDesktopHome(home);
+      await hostInstaller.prepareDesktopHome(home);
       const ledger = homeSqlitePath(home, MEMORY_LEDGER_STORE);
       await assert.rejects(stat(ledger), { code: "ENOENT" });
       await rename(partial, settings);
       const unknown = join(runtime, "user.data");
       await writeFile(unknown, "keep");
-      await prepareDesktopHome(home);
+      await hostInstaller.prepareDesktopHome(home);
       await assert.rejects(stat(ledger), { code: "ENOENT" });
       await rename(unknown, join(directory, "saved"));
-      await prepareDesktopHome(home);
+      await hostInstaller.prepareDesktopHome(home);
       assert.ok((await stat(ledger)).isFile());
       for (let restart = 0; restart < 2; restart++) {
         const before = await readFile(ledger);
-        await prepareDesktopHome(home);
+        await hostInstaller.prepareDesktopHome(home);
         assert.deepEqual(await readFile(ledger), before);
         await verifyInstalledHome(home);
         assert.equal(await readFile(settings, "utf8"), placement);
@@ -387,13 +387,13 @@ test("embedded Web can serve the first window while the standalone program is st
       await mkdir(join(home, "logs"));
       const log = join(home, "logs", "desktop-host.log");
       await writeFile(log, "");
-      await prepareDesktopHome(home);
+      await hostInstaller.prepareDesktopHome(home);
       await assert.rejects(stat(join(home, "bin")), { code: "ENOENT" });
       await verifyInstalledHome(home);
       const ledger = homeSqlitePath(home, MEMORY_LEDGER_STORE);
       const before = await readFile(ledger);
       const sourceDirectory = await fixtureSource(directory, "1.0.0");
-      const installed = await installMolisWorkHome({ homeDirectory: home, sourceDirectory });
+      const installed = await hostInstaller.installHome({ homeDirectory: home, sourceDirectory });
       assert.equal(installed.status, "installed");
       assert.equal(installed.written_paths.includes(ledger), false);
       assert.deepEqual(await readFile(ledger), before);
@@ -431,10 +431,10 @@ test("desktop install refuses to seed memory over unknown files, links, or a use
         await mkdir(join(homeDirectory, "projects"));
         await writeFile(join(homeDirectory, "projects", "notes.txt"), "keep");
       }
-      await prepareDesktopHome(homeDirectory);
+      await hostInstaller.prepareDesktopHome(homeDirectory);
       await assert.rejects(stat(homeSqlitePath(homeDirectory, MEMORY_LEDGER_STORE)), { code: "ENOENT" });
-      await installMolisWorkHome({ homeDirectory, sourceDirectory });
-      await installMolisWorkHome({ homeDirectory, sourceDirectory });
+      await hostInstaller.installHome({ homeDirectory, sourceDirectory });
+      await hostInstaller.installHome({ homeDirectory, sourceDirectory });
       await assert.rejects(stat(homeSqlitePath(homeDirectory, MEMORY_LEDGER_STORE)), { code: "ENOENT" });
       assert.throws(() => new MolisWorkLocalHost({ homeDirectory, completeText: null }), { code: "memory.unavailable" });
     }
@@ -451,7 +451,7 @@ test("the embedded Web launcher finishes a program-only install without reinstal
       // Leave just this build's program and launchers, with no user storage.
       const note = join(home, "note");
       await writeFile(note, "keep");
-      const installed = await installMolisWorkHome({ homeDirectory: home, sourceDirectory });
+      const installed = await hostInstaller.installHome({ homeDirectory: home, sourceDirectory });
       await rename(note, join(directory, "note"));
       const ledger = homeSqlitePath(home, MEMORY_LEDGER_STORE);
       await assert.rejects(stat(ledger), { code: "ENOENT" });
@@ -483,7 +483,7 @@ test("the embedded Web launcher finishes a program-only install without reinstal
       } finally { saved.close(); }
       for (let restart = 0; restart < 2; restart++) {
         const raw = await readFile(ledger);
-        await prepareDesktopHome(home);
+        await hostInstaller.prepareDesktopHome(home);
         assert.ok(raw.equals(await readFile(ledger)), "preparation left the existing database untouched");
         // The Host shares home.db with other services. Check the actual preference across opens.
         await verifyInstalledHome(home);
@@ -504,7 +504,7 @@ test("embedded install can finish its own uninitialized first start, but never r
     await copyFile(process.execPath, join(sourceDirectory, "runtime", "node"));
     const homeDirectory = join(directory, "b");
     await withDesktopLock(homeDirectory, async () => {
-      const install = () => installMolisWorkHome({ homeDirectory, sourceDirectory });
+      const install = () => hostInstaller.installHome({ homeDirectory, sourceDirectory });
       const ledgerPath = homeSqlitePath(homeDirectory, MEMORY_LEDGER_STORE);
       // Reproduce an install that wrote only launchers, runtime and its manifest before the first Host ever started.
       const note = join(homeDirectory, "notes.txt");
@@ -535,7 +535,7 @@ test("new Home installation records reviewed prefs, and an interrupted install p
       const home = join(directory, interrupted ? "empty-home" : "missing-home");
       if (interrupted) {
         await mkdir(home);
-        await assert.rejects(installMolisWorkHome({ homeDirectory: home, sourceDirectory: source,
+        await assert.rejects(hostInstaller.installHome({ homeDirectory: home, sourceDirectory: source,
           beforeStep(step) { if (step === "before_write_install_manifest") throw new Error("new install interrupted"); },
         }), /new install interrupted/);
         await assert.rejects(stat(join(home, "releases", "molis-work-1.0.0")), { code: "ENOENT" });
@@ -543,7 +543,7 @@ test("new Home installation records reviewed prefs, and an interrupted install p
       }
       const memoryPath = homeSqlitePath(home, MEMORY_LEDGER_STORE);
       const beforeRetry = interrupted ? await readFile(memoryPath) : null;
-      const installed = await installMolisWorkHome({ homeDirectory: home, sourceDirectory: source });
+      const installed = await hostInstaller.installHome({ homeDirectory: home, sourceDirectory: source });
       assert.equal(installed.written_paths.includes(memoryPath), !interrupted);
       if (beforeRetry) assert.deepEqual(await readFile(memoryPath), beforeRetry, "retry leaves initialized prefs untouched");
       assert.equal(installed.next_steps.message.split("\n").includes(zh("workbench.cli.install-next-memory")), !interrupted);
@@ -567,10 +567,11 @@ test("home install rejects a source missing the plugin-dev skill", async () => {
     const source = await fixtureSource(directory, "1.0.0");
     await rm(join(source, "skills", "molis-plugin-dev"), { recursive: true, force: true });
     await assert.rejects(
-      () => installMolisWorkHome({ homeDirectory: join(directory, "home", ".molis-work"), sourceDirectory: source }),
+      () => hostInstaller.installHome({ homeDirectory: join(directory, "home", ".molis-work"), sourceDirectory: source }),
       (error: unknown) =>
         (error instanceof ActionError && ["installer.home.not_directory","installer.source.invalid","installer.source.asset_missing","installer.source.build_stale","installer.version.invalid","installer.home.unknown_file","installer.release.conflict"].includes(error.code)) &&
         error.code === "installer.source.asset_missing" &&
+        error.text_key === "workbench.installer.error.source-incomplete" &&
         /skills\/molis-plugin-dev\/SKILL\.md/.test(error.message),
     );
   });
@@ -591,14 +592,14 @@ test("IMETA-03 same-version content changes refresh atomically and identical con
     const source = await fixtureSource(directory, "1.0.0");
     const home = join(directory, "home", ".molis-work");
     const projectData = join(home, "projects", "user-project.db");
-    const first = await installMolisWorkHome({ homeDirectory: home, sourceDirectory: source });
+    const first = await hostInstaller.installHome({ homeDirectory: home, sourceDirectory: source });
     await writeFile(projectData, "user-data");
     const oldCli = await readFile(join(first.release_directory, "dist", "cli", "main.js"), "utf8");
     const oldInstall = await readFile(join(home, "config", "installation.json"), "utf8");
 
     await writeFile(join(source, "dist", "cli", "main.js"), "#!/usr/bin/env node\nconsole.log(\"refreshed\");\n");
     await assert.rejects(
-      installMolisWorkHome({
+      hostInstaller.installHome({
         homeDirectory: home,
         sourceDirectory: source,
         beforeStep(step) {
@@ -611,7 +612,7 @@ test("IMETA-03 same-version content changes refresh atomically and identical con
     assert.equal(await readFile(join(home, "config", "installation.json"), "utf8"), oldInstall);
     assert.equal(await readFile(projectData, "utf8"), "user-data");
 
-    const refreshed = await installMolisWorkHome({ homeDirectory: home, sourceDirectory: source });
+    const refreshed = await hostInstaller.installHome({ homeDirectory: home, sourceDirectory: source });
     assert.equal(refreshed.status, "refreshed");
     assert.match(await readFile(join(refreshed.release_directory, "dist", "cli", "main.js"), "utf8"), /refreshed/);
     const releaseManifest = JSON.parse(
@@ -622,7 +623,7 @@ test("IMETA-03 same-version content changes refresh atomically and identical con
     };
     assert.match(releaseManifest.content_digest ?? "", /^[0-9a-f]{64}$/);
     assert.equal(installManifest.content_digest, releaseManifest.content_digest);
-    assert.equal((await installMolisWorkHome({ homeDirectory: home, sourceDirectory: source })).status, "unchanged");
+    assert.equal((await hostInstaller.installHome({ homeDirectory: home, sourceDirectory: source })).status, "unchanged");
     assert.equal(await readFile(projectData, "utf8"), "user-data");
   });
 });
@@ -632,7 +633,7 @@ test("a live refresh cannot be recovered by a competing CLI or another in-proces
     const homeDirectory = join(directory, "home");
     const sourceDirectory = await fixtureSource(directory, "1.0.0");
     const options = { sourceDirectory, homeDirectory };
-    const initial = await installMolisWorkHome(options);
+    const initial = await hostInstaller.installHome(options);
     const other = await fixtureSource(join(directory, "other"), "1.0.0");
     const later = { homeDirectory, sourceDirectory: other };
     const receipt = join(homeDirectory, "config", "installation.json");
@@ -645,15 +646,15 @@ test("a live refresh cannot be recovered by a competing CLI or another in-proces
     await writeFile(join(sourceDirectory, "dist/mcp/server.js"), "console.log('first writer')");
     await writeFile(join(other, "dist/mcp/server.js"), "console.log('second writer')");
     let overlapped = false;
-    const first = await installMolisWorkHome({ ...options, async beforeStep(step) {
+    const first = await hostInstaller.installHome({ ...options, async beforeStep(step) {
       if (step !== "before_write_install_manifest") return;
       overlapped = true;
       const before = await snapshot();
       await assert.rejects(cli(), { code: 1 });
       assert.deepEqual(await snapshot(), before);
-      await assert.rejects(installMolisWorkHome(later), { code: "installer.home.busy" });
+      await assert.rejects(hostInstaller.installHome(later), { code: "installer.home.busy" });
       assert.deepEqual(await snapshot(), before);
-      assert.equal((await installMolisWorkHome({ ...later, homeDirectory: join(directory, "independent") })).status, "installed");
+      assert.equal((await hostInstaller.installHome({ ...later, homeDirectory: join(directory, "independent") })).status, "installed");
     }});
     assert.ok(overlapped);
     assert.equal(first.status, "refreshed");
@@ -666,7 +667,7 @@ test("a live refresh cannot be recovered by a competing CLI or another in-proces
       await assert.rejects(stat(pending), { code: "ENOENT" });
     }
     for (let restart = 0; restart < 2; restart++) {
-      const retry = await installMolisWorkHome(later);
+      const retry = await hostInstaller.installHome(later);
       assert.equal(retry.status, "unchanged");
       assert.deepEqual(retry.written_paths, []);
     }
@@ -684,18 +685,18 @@ test("a delayed desktop installation cannot overwrite a build installed since se
       { env: { ...process.env, MOLIS_WORK_HOME: homeDirectory } });
     assert.equal(JSON.parse((await automatic("absent")).stdout).status, "installed");
     const selected = JSON.parse(await readFile(receipt, "utf8"));
-    await assert.rejects(installMolisWorkHome({ ...options, ifInstalled: "absent" }), { code: "installer.release.conflict" });
-    await assert.rejects(installMolisWorkHome({ ...options, ifInstalled: `0.9.0@${selected.content_digest}` }), { code: "installer.release.conflict" });
+    await assert.rejects(hostInstaller.installHome({ ...options, ifInstalled: "absent" }), { code: "installer.release.conflict" });
+    await assert.rejects(hostInstaller.installHome({ ...options, ifInstalled: `0.9.0@${selected.content_digest}` }), { code: "installer.release.conflict" });
     const selection = `${selected.version}@${selected.content_digest}`;
-    assert.equal((await installMolisWorkHome({ ...options, ifInstalled: selection })).status, "unchanged");
+    assert.equal((await hostInstaller.installHome({ ...options, ifInstalled: selection })).status, "unchanged");
     const newer = await fixtureSource(join(directory, "newer"), "1.0.0");
     await writeFile(join(newer, "dist/mcp/server.js"), "console.log('newer')");
-    const installed = await installMolisWorkHome({ homeDirectory, sourceDirectory: newer });
+    const installed = await hostInstaller.installHome({ homeDirectory, sourceDirectory: newer });
     const current = await readFile(receipt, "utf8");
     await assert.rejects(automatic(selection), { code: 1 });
     assert.equal(await readFile(receipt, "utf8"), current);
     assert.equal((await execFileAsync(installed.launchers.mcp, [])).stdout.trim(), "newer");
-    assert.equal((await installMolisWorkHome(options)).status, "refreshed");
+    assert.equal((await hostInstaller.installHome(options)).status, "refreshed");
   });
 });
 
@@ -704,13 +705,13 @@ test("an abrupt same-version replacement is recoverable on both sides of the rec
     const sourceDirectory = await fixtureSource(directory, "1.0.0");
     const homeDirectory = join(directory, "home");
     const options = { sourceDirectory, homeDirectory };
-    const first = await installMolisWorkHome(options);
+    const first = await hostInstaller.installHome(options);
     const receipt = join(homeDirectory, "config", "installation.json");
     const moduleUrl = import.meta.resolve("@molis-ai/molis-work-app-local-host");
     for (const phase of ["after_backup_release", "before_write_install_manifest", "after_write_install_manifest"]) {
       await writeFile(join(sourceDirectory, "dist", "mcp", "server.js"), `console.log(${JSON.stringify(phase)})\n`);
-      const child = `import { installMolisWorkHome } from ${JSON.stringify(moduleUrl)};
-        await installMolisWorkHome({ ...${JSON.stringify(options)}, beforeStep(step) {
+      const child = `import { hostInstaller } from ${JSON.stringify(moduleUrl)};
+        await hostInstaller.installHome({ ...${JSON.stringify(options)}, beforeStep(step) {
           if (step === ${JSON.stringify(phase)}) process.exit(71);
         }});`;
       await assert.rejects(execFileAsync(process.execPath, ["--input-type=module", "-e", child]), { code: 71 });
@@ -719,19 +720,19 @@ test("an abrupt same-version replacement is recoverable on both sides of the rec
         const original = await readFile(prior, "utf8");
         const stillInstalled = await readFile(receipt);
         await writeFile(prior, JSON.stringify({ ...JSON.parse(original), content_digest: "f".repeat(64) }));
-        await assert.rejects(installMolisWorkHome(options), { code: "installer.release.conflict" });
+        await assert.rejects(hostInstaller.installHome(options), { code: "installer.release.conflict" });
         assert.deepEqual(await readFile(receipt), stillInstalled);
         await writeFile(prior, original);
       }
-      await installMolisWorkHome(options);
+      await hostInstaller.installHome(options);
       const installed = JSON.parse(await readFile(receipt, "utf8"));
       const active = JSON.parse(await readFile(join(first.release_directory, "release.json"), "utf8"));
       assert.equal(installed.content_digest, active.content_digest);
       assert.deepEqual(await readdir(join(homeDirectory, "releases")), ["molis-work-1.0.0"]);
       assert.equal((await execFileAsync(first.launchers.mcp, [])).stdout.trim(), phase);
       for (let restart = 0; restart < 2; restart++) {
-        await prepareDesktopHome(homeDirectory);
-        const again = await installMolisWorkHome(options);
+        await hostInstaller.prepareDesktopHome(homeDirectory);
+        const again = await hostInstaller.installHome(options);
         assert.equal(again.status, "unchanged");
         assert.deepEqual(again.written_paths, []);
       }
@@ -739,23 +740,49 @@ test("an abrupt same-version replacement is recoverable on both sides of the rec
   });
 });
 
+test("the program copies of an installation killed midway go with the next installation; anything not named exactly so stays", async () => {
+  await withTemporaryDirectory(async directory => {
+    const sourceDirectory = await fixtureSource(directory, "1.0.0"), homeDirectory = join(directory, "home"), releases = join(homeDirectory, "releases");
+    const options = { sourceDirectory, homeDirectory };
+    const child = `import { hostInstaller } from ${JSON.stringify(import.meta.resolve("@molis-ai/molis-work-app-local-host"))};
+      await hostInstaller.installHome({ ...${JSON.stringify(options)}, beforeStep(step) { if (step === "before_activate_release") process.kill(process.pid, "SIGKILL"); }});`;
+    await assert.rejects(execFileAsync(process.execPath, ["--input-type=module", "-e", child]), { signal: "SIGKILL" });
+    const [staged] = await readdir(releases);
+    assert.match(staged!, /^\.staging-molis-work-1\.0\.0-[0-9a-f-]{36}$/u);
+    const id = "0a1b2c3d-0000-4000-8000-0123456789ab", outside = join(directory, "outside");
+    await mkdir(join(releases, `molis-work-0.9.0.backup-${id}`)); // a repair cut short leaves the release it had put aside
+    await mkdir(outside);
+    await writeFile(join(outside, "kept.txt"), "not ours");
+    await symlink(outside, join(releases, staged!, "link"));
+    const foreign = [`.staging-molis-work-1.0.0-${id}x`, `.staging-other-1.0.0-${id}`, `molis-work-1.0.0.backup-${id.toUpperCase()}`, "molis-work-1.0.0.backup"].sort();
+    for (const name of foreign) await mkdir(join(releases, name));
+    await symlink(outside, join(releases, `.staging-molis-work-2.0.0-${id}`));
+
+    const installed = await hostInstaller.installHome(options);
+    assert.deepEqual(installed.removed_paths.sort(), [join(releases, staged!), join(releases, `molis-work-0.9.0.backup-${id}`)].sort());
+    assert.deepEqual((await readdir(releases)).sort(), [...foreign, `.staging-molis-work-2.0.0-${id}`, "molis-work-1.0.0"].sort());
+    assert.equal(await readFile(join(outside, "kept.txt"), "utf8"), "not ours", "nothing is deleted through a link");
+    assert.deepEqual((await hostInstaller.installHome(options)).removed_paths, []);
+  });
+});
+
 test("restoring each independent launcher leaves the matching release untouched", async () => {
   await withTemporaryDirectory(async directory => {
     const sourceDirectory = await fixtureSource(directory, "1.0.0");
     const options = { sourceDirectory, homeDirectory: join(directory, "home") };
-    const first = await installMolisWorkHome(options);
+    const first = await hostInstaller.installHome(options);
     for (const [kind, launcher] of Object.entries(first.launchers)) {
       const before = await execFileAsync(launcher, []);
       await rename(launcher, join(directory, kind));
       await symlink(join(directory, kind), launcher);
-      await assert.rejects(installMolisWorkHome(options), { code: "installer.home.unknown_file" });
+      await assert.rejects(hostInstaller.installHome(options), { code: "installer.home.unknown_file" });
       assert.equal(await readlink(launcher), join(directory, kind));
       await rm(launcher);
-      const repaired = await installMolisWorkHome(options);
+      const repaired = await hostInstaller.installHome(options);
       assert.equal(repaired.status, "repaired");
       assert.deepEqual(repaired.written_paths, [launcher]);
       assert.equal((await execFileAsync(launcher, [])).stdout, before.stdout);
-      assert.deepEqual((await installMolisWorkHome(options)).written_paths, []);
+      assert.deepEqual((await hostInstaller.installHome(options)).written_paths, []);
     }
   });
 });
@@ -768,16 +795,17 @@ test("repository sources require a current build fingerprint and local install a
     await writeFile(join(source, "tsconfig.json"), "{}\n");
     await writeMolisWorkBuildManifest(source);
     const home = join(directory, "home", ".molis-work");
-    const installed = await installMolisWorkHome({ homeDirectory: home, sourceDirectory: source });
+    const installed = await hostInstaller.installHome({ homeDirectory: home, sourceDirectory: source });
     assert.equal(installed.status, "installed");
 
     await writeFile(join(source, "src", "entry.ts"), "export const value = 2;\n");
     await assert.rejects(
-      () => installMolisWorkHome({ homeDirectory: home, sourceDirectory: source }),
+      () => hostInstaller.installHome({ homeDirectory: home, sourceDirectory: source }),
       (error: unknown) =>
         (error instanceof ActionError && ["installer.home.not_directory","installer.source.invalid","installer.source.asset_missing","installer.source.build_stale","installer.version.invalid","installer.home.unknown_file","installer.release.conflict"].includes(error.code))
         && error.code === "installer.source.build_stale"
-        && /pnpm install:local/.test(error.message),
+        && error.text_key === "workbench.installer.error.build-stale"
+        && error.text_args?.command === "pnpm install:local",
     );
     assert.ok((await stat(join(installed.release_directory, "dist", "cli", "main.js"))).isFile());
 
@@ -807,18 +835,18 @@ test("workspace source changes reject an old build before touching the installed
     await writeFile(workspaceSource, "export const implementation = 1;\n");
     await writeMolisWorkBuildManifest(source);
     const home = join(directory, "home");
-    const installed = await installMolisWorkHome({ homeDirectory: home, sourceDirectory: source });
+    const installed = await hostInstaller.installHome({ homeDirectory: home, sourceDirectory: source });
     const installationPath = join(home, "config", "installation.json");
     const before = await readFile(installationPath, "utf8");
     const launcherBefore = await readFile(installed.launchers.cli, "utf8");
     await writeFile(join(workspace, "dist", "entry.js"), "generated output\n");
     await writeFile(join(workspace, "node_modules", "generated.txt"), "package manager output\n");
-    assert.equal((await installMolisWorkHome({ homeDirectory: home, sourceDirectory: source })).status, "unchanged");
+    assert.equal((await hostInstaller.installHome({ homeDirectory: home, sourceDirectory: source })).status, "unchanged");
 
     for (const changedInput of [workspaceSource, launcherSource]) {
       const original = await readFile(changedInput, "utf8");
       await writeFile(changedInput, original + "\n// changed source input\n");
-      await assert.rejects(installMolisWorkHome({ homeDirectory: home, sourceDirectory: source }),
+      await assert.rejects(hostInstaller.installHome({ homeDirectory: home, sourceDirectory: source }),
         (error: unknown) => (error instanceof ActionError && ["installer.home.not_directory","installer.source.invalid","installer.source.asset_missing","installer.source.build_stale","installer.version.invalid","installer.home.unknown_file","installer.release.conflict"].includes(error.code)) && error.code === "installer.source.build_stale");
       assert.equal(await readFile(installationPath, "utf8"), before);
       assert.equal(await readFile(installed.launchers.cli, "utf8"), launcherBefore);
@@ -828,7 +856,7 @@ test("workspace source changes reject an old build before touching the installed
     const execution = await execFileAsync(installed.launchers.cli, []);
     assert.match(execution.stdout, /cli:embedded/, "the old installation remains runnable after rejection");
     await writeMolisWorkBuildManifest(source);
-    assert.equal((await installMolisWorkHome({ homeDirectory: home, sourceDirectory: source })).status, "refreshed");
+    assert.equal((await hostInstaller.installHome({ homeDirectory: home, sourceDirectory: source })).status, "refreshed");
   });
 });
 
@@ -837,13 +865,13 @@ test("IMETA-02 IMETA-03 product-version upgrade and rollback preserve the existi
     const sourceOne = await fixtureSource(directory, "1.0.0");
     const sourceTwo = await fixtureSource(directory, "2.0.0");
     const home = join(directory, "home", ".molis-work");
-    await installMolisWorkHome({ homeDirectory: home, sourceDirectory: sourceOne });
+    await hostInstaller.installHome({ homeDirectory: home, sourceDirectory: sourceOne });
     const database = join(home, "projects", "existing.db");
     await writeFile(database, "existing-project-data");
 
     await assert.rejects(
       () =>
-        installMolisWorkHome({
+        hostInstaller.installHome({
           homeDirectory: home,
           sourceDirectory: sourceTwo,
           beforeStep(step) {
@@ -858,7 +886,7 @@ test("IMETA-02 IMETA-03 product-version upgrade and rollback preserve the existi
     assert.equal(await readFile(database, "utf8"), "existing-project-data");
     await assert.rejects(stat(join(home, "releases", "molis-work-2.0.0")), { code: "ENOENT" });
 
-    const upgraded = await installMolisWorkHome({ homeDirectory: home, sourceDirectory: sourceTwo });
+    const upgraded = await hostInstaller.installHome({ homeDirectory: home, sourceDirectory: sourceTwo });
     assert.equal(upgraded.status, "upgraded");
     assert.match(upgraded.next_steps.message, /needs_repair/);
     assert.match(upgraded.next_steps.message, /service_install_command/);
@@ -875,10 +903,10 @@ test("IMETA-03 repair replaces a broken current release without changing its cur
   await withTemporaryDirectory(async (directory) => {
     const source = await fixtureSource(directory, "1.0.0");
     const home = join(directory, "home", ".molis-work");
-    const first = await installMolisWorkHome({ homeDirectory: home, sourceDirectory: source });
+    const first = await hostInstaller.installHome({ homeDirectory: home, sourceDirectory: source });
     await rm(join(first.release_directory, "dist", "cli", "main.js"));
 
-    const repaired = await installMolisWorkHome({ homeDirectory: home, sourceDirectory: source });
+    const repaired = await hostInstaller.installHome({ homeDirectory: home, sourceDirectory: source });
     assert.equal(repaired.status, "repaired");
     assert.ok((await stat(join(repaired.release_directory, "dist", "cli", "main.js"))).isFile());
     assert.equal(
@@ -888,12 +916,12 @@ test("IMETA-03 repair replaces a broken current release without changing its cur
     const missing = join(repaired.release_directory, "node_modules", "fixture-dependency", "index.js");
     await rm(missing);
     await chmod(repaired.launchers.cli, 0o644);
-    assert.equal((await installMolisWorkHome({ homeDirectory: home, sourceDirectory: source })).status, "repaired");
+    assert.equal((await hostInstaller.installHome({ homeDirectory: home, sourceDirectory: source })).status, "repaired");
     assert.ok((await stat(missing)).isFile());
     if (process.platform !== "win32") assert.ok((await stat(repaired.launchers.cli)).mode & 0o100);
     await rm(join(repaired.release_directory, "node_modules"), { recursive: true });
     await symlink(join(source, "node_modules"), join(repaired.release_directory, "node_modules"), "dir");
-    assert.equal((await installMolisWorkHome({ homeDirectory: home, sourceDirectory: source })).status, "repaired");
+    assert.equal((await hostInstaller.installHome({ homeDirectory: home, sourceDirectory: source })).status, "repaired");
     assert.equal((await lstat(join(repaired.release_directory, "node_modules"))).isSymbolicLink(), false);
   });
 });
@@ -903,7 +931,7 @@ test("IMETA-02 rejects same-number linked metadata, wrong schemas and incomplete
   await withTemporaryDirectory(async (directory) => {
     const source = await fixtureSource(directory, "1.0.0");
     const home = join(directory, "home", ".molis-work");
-    const first = await installMolisWorkHome({ homeDirectory: home, sourceDirectory: source });
+    const first = await hostInstaller.installHome({ homeDirectory: home, sourceDirectory: source });
     const installationPath = join(home, "config", "installation.json"), releasePath = join(first.release_directory, "release.json");
     const installation = { ...JSON.parse(await readFile(installationPath, "utf8")), schema_version: 1 };
     const release = { ...JSON.parse(await readFile(releasePath, "utf8")), schema_version: 1 };
@@ -927,7 +955,7 @@ test("IMETA-02 rejects same-number linked metadata, wrong schemas and incomplete
       try {
         const before = await Promise.all(files.map(file => readFile(file)));
         const entries = await readdir(join(home, "releases")), steps: string[] = [];
-        await assert.rejects(installMolisWorkHome({ homeDirectory: home, sourceDirectory: source, beforeStep(step) { steps.push(step); } }),
+        await assert.rejects(hostInstaller.installHome({ homeDirectory: home, sourceDirectory: source, beforeStep(step) { steps.push(step); } }),
           (error: unknown) => error instanceof ActionError && ["installer.home.unknown_file", "installer.release.conflict"].includes(error.code), name);
         assert.deepEqual(steps, [], `${name}: rejection precedes stage/promote/write`);
         assert.deepEqual(await Promise.all(files.map(file => readFile(file))), before, `${name}: all existing files stay unchanged`);
@@ -942,14 +970,14 @@ test("IMETA-02 rejects same-number linked metadata, wrong schemas and incomplete
     await mkdir(target); await writeFile(join(target, "release.json"), JSON.stringify({ ...release, version: "2.0.0", schema_version: 4 }));
     const beforeTarget = await Promise.all(files.map(file => readFile(file))), steps: string[] = [];
     const targetEntries = await readdir(join(home, "releases"));
-    await assert.rejects(installMolisWorkHome({ homeDirectory: home, sourceDirectory: sourceTwo, beforeStep(step) { steps.push(step); } }),
+    await assert.rejects(hostInstaller.installHome({ homeDirectory: home, sourceDirectory: sourceTwo, beforeStep(step) { steps.push(step); } }),
       (error: unknown) => error instanceof ActionError && error.code === "installer.release.conflict");
     assert.deepEqual(steps, []); assert.deepEqual(await Promise.all(files.map(file => readFile(file))), beforeTarget);
     assert.deepEqual(await readdir(join(home, "releases")), targetEntries, "target metadata is checked independently before creating a new version");
     const bare = join(directory, "unsupported-home"); await mkdir(join(bare, "config"), { recursive: true });
     await writeFile(join(bare, "config", "installation.json"), JSON.stringify({ ...installation, schema_version: 4 }));
     const entries = await readdir(bare);
-    await assert.rejects(installMolisWorkHome({ homeDirectory: bare, sourceDirectory: source }), { code: "installer.home.unknown_file" });
+    await assert.rejects(hostInstaller.installHome({ homeDirectory: bare, sourceDirectory: source }), { code: "installer.home.unknown_file" });
     assert.deepEqual(await readdir(bare), entries, "unsupported metadata does not initialize Home directories");
     await assert.rejects(stat(homeSqlitePath(bare, MEMORY_LEDGER_STORE)), { code: "ENOENT" });
   });
@@ -964,7 +992,7 @@ test("home install refuses to overwrite unknown launcher files", async () => {
     await writeFile(unknownLauncher, "user launcher");
 
     await assert.rejects(
-      () => installMolisWorkHome({ homeDirectory: home, sourceDirectory: source }),
+      () => hostInstaller.installHome({ homeDirectory: home, sourceDirectory: source }),
       (error: unknown) => (error instanceof ActionError && ["installer.home.not_directory","installer.source.invalid","installer.source.asset_missing","installer.source.build_stale","installer.version.invalid","installer.home.unknown_file","installer.release.conflict"].includes(error.code)) && error.code === "installer.home.unknown_file",
     );
     assert.equal(await readFile(unknownLauncher, "utf8"), "user launcher");
@@ -992,11 +1020,12 @@ test("home install rejects dependency links that would escape the installed rele
     );
 
     await assert.rejects(
-      () => installMolisWorkHome({ homeDirectory: join(directory, "home", ".molis-work"), sourceDirectory: source }),
+      () => hostInstaller.installHome({ homeDirectory: join(directory, "home", ".molis-work"), sourceDirectory: source }),
       (error: unknown) =>
         (error instanceof ActionError && ["installer.home.not_directory","installer.source.invalid","installer.source.asset_missing","installer.source.build_stale","installer.version.invalid","installer.home.unknown_file","installer.release.conflict"].includes(error.code)) &&
         error.code === "installer.source.invalid" &&
-        /指向安装 release 外部/.test(error.message),
+        error.text_key === "workbench.installer.error.external-link" &&
+        String(error.text_args?.path).endsWith("/external-dependency"),
     );
   });
 });
@@ -1044,7 +1073,7 @@ test("home install flattens transitive workspace dependencies without copying pa
       "dir",
     );
 
-    const installed = await installMolisWorkHome({
+    const installed = await hostInstaller.installHome({
       homeDirectory: join(directory, "home", ".molis-work"),
       sourceDirectory: source,
     });
@@ -1090,7 +1119,7 @@ test("home install resolves production dependencies from a standard ancestor nod
     ]);
 
     const home = join(directory, "home", ".molis-work");
-    const installed = await installMolisWorkHome({ homeDirectory: home, sourceDirectory: packageDirectory });
+    const installed = await hostInstaller.installHome({ homeDirectory: home, sourceDirectory: packageDirectory });
     await rm(join(directory, "runtime"), { recursive: true, force: true });
 
     for (const [name, launcher] of Object.entries(installed.launchers)) {
@@ -1114,10 +1143,11 @@ test("home install rejects a declared production dependency that cannot be resol
     );
 
     await assert.rejects(
-      () => installMolisWorkHome({ homeDirectory: join(directory, "home", ".molis-work"), sourceDirectory: source }),
+      () => hostInstaller.installHome({ homeDirectory: join(directory, "home", ".molis-work"), sourceDirectory: source }),
       (error: unknown) =>
         (error instanceof ActionError && ["installer.home.not_directory","installer.source.invalid","installer.source.asset_missing","installer.source.build_stale","installer.version.invalid","installer.home.unknown_file","installer.release.conflict"].includes(error.code)) &&
         error.code === "installer.source.asset_missing" &&
+        error.text_key === "workbench.installer.error.source-incomplete" &&
         /missing-fixture-dependency/.test(error.message),
     );
   });
@@ -1127,7 +1157,7 @@ test("IMETA-01 all installed launchers keep running after the installation sourc
   await withTemporaryDirectory(async (directory) => {
     const source = await fixtureSource(directory, "1.0.0");
     const home = join(directory, "home", ".molis-work");
-    const result = await installMolisWorkHome({ homeDirectory: home, sourceDirectory: source });
+    const result = await hostInstaller.installHome({ homeDirectory: home, sourceDirectory: source });
     await rm(source, { recursive: true, force: true });
 
     for (const [name, launcher] of Object.entries(result.launchers)) {
@@ -1140,7 +1170,7 @@ test("IMETA-01 all installed launchers keep running after the installation sourc
 test("N33 IMETA-04 real generated Node launchers reject unsupported metadata before executing their existing payload", async () => {
   await withTemporaryDirectory(async directory => {
     const source = await fixtureSource(directory, "test"), home = join(directory, "home");
-    const installed = await installMolisWorkHome({ homeDirectory: home, sourceDirectory: source });
+    const installed = await hostInstaller.installHome({ homeDirectory: home, sourceDirectory: source });
     const installPath = join(home, "config", "installation.json"), releasePath = join(installed.release_directory, "release.json");
     const installation = { ...JSON.parse(await readFile(installPath, "utf8")), schema_version: 1 };
     const release = { ...JSON.parse(await readFile(releasePath, "utf8")), schema_version: 1 };
@@ -1157,7 +1187,8 @@ test("N33 IMETA-04 real generated Node launchers reject unsupported metadata bef
         await assert.rejects(execFileAsync(process.execPath, [launcher], { cwd: directory }), (error: unknown) => {
           assert.ok(error instanceof Error && "code" in error && "stdout" in error && "stderr" in error);
           assert.equal(error.code, 1); assert.equal(error.stdout, "");
-          assert.match(String(error.stderr), /安装元数据不受支持/);
+          assert.match(String(error.stderr), /installer\.release\.conflict/);
+          assert.match(String(error.stderr), /common\.error\.invalid/);
           assert.doesNotMatch(String(error.stderr), /ReferenceError|SyntaxError/);
           return true;
         });
@@ -1169,7 +1200,8 @@ test("N33 IMETA-04 real generated Node launchers reject unsupported metadata bef
     await writeFile(installPath, JSON.stringify({ ...installation, release_path: "../outside" }));
     await assert.rejects(execFileAsync(process.execPath, [installed.launchers.mcp]), (error: unknown) => {
       assert.ok(error instanceof Error && "stdout" in error && "stderr" in error);
-      assert.equal(error.stdout, ""); assert.match(String(error.stderr), /安装元数据不受支持/); return true;
+      assert.equal(error.stdout, ""); assert.match(String(error.stderr), /installer\.release\.conflict/);
+      assert.match(String(error.stderr), /common\.error\.invalid/); return true;
     });
     await writeFile(installPath, JSON.stringify(installation)); await writeFile(releasePath, JSON.stringify(release));
     for (const [name, launcher] of Object.entries(installed.launchers)) {
@@ -1189,7 +1221,7 @@ test("installed MCP launcher preserves the Runtime caller workspace", async () =
       "console.log(JSON.stringify({ cwd: process.cwd(), pwd: process.env.PWD }));\n",
     );
 
-    const installed = await installMolisWorkHome({ homeDirectory: home, sourceDirectory: source });
+    const installed = await hostInstaller.installHome({ homeDirectory: home, sourceDirectory: source });
     const output = await execFileAsync(process.execPath, [installed.launchers.mcp], { cwd: runtimeWorkspace });
 
     assert.deepEqual(JSON.parse(output.stdout.trim()), {
@@ -1206,7 +1238,7 @@ test("IMETA-01 only the bundled Web launcher exports its LaunchAgent process ide
     await mkdir(join(source, "runtime"), { recursive: true });
     await copyFile(process.execPath, bundledNode);
     await chmod(bundledNode, 0o755);
-    const result = await installMolisWorkHome({
+    const result = await hostInstaller.installHome({
       homeDirectory: join(directory, "home", ".molis-work"),
       sourceDirectory: source,
     });
@@ -1227,17 +1259,17 @@ test("IMETA-01 IMETA-03 bundled Node launchers preserve current packaging, metad
     await writeFile(bundledNode, `#!/bin/sh\nexec ${hostNode} \"$@\"\n`);
     await chmod(bundledNode, 0o755);
     const home = join(directory, "home", ".molis-work");
-    const result = await installMolisWorkHome({ homeDirectory: home, sourceDirectory: source });
+    const result = await hostInstaller.installHome({ homeDirectory: home, sourceDirectory: source });
     const installationPath = join(home, "config", "installation.json"), releasePath = join(result.release_directory, "release.json");
     const installation = await readFile(installationPath, "utf8"), release = await readFile(releasePath, "utf8");
     const brokenMetadata = JSON.parse(release); delete brokenMetadata.node_runtime;
     await writeFile(releasePath, JSON.stringify(brokenMetadata));
-    await assert.rejects(installMolisWorkHome({ homeDirectory: home, sourceDirectory: source }),
+    await assert.rejects(hostInstaller.installHome({ homeDirectory: home, sourceDirectory: source }),
       (error: unknown) => error instanceof ActionError && error.code === "installer.release.conflict");
     assert.equal(await readFile(installationPath, "utf8"), installation);
     await writeFile(releasePath, release);
     await rm(join(result.release_directory, "runtime", "node"));
-    assert.equal((await installMolisWorkHome({ homeDirectory: home, sourceDirectory: source })).status, "repaired");
+    assert.equal((await hostInstaller.installHome({ homeDirectory: home, sourceDirectory: source })).status, "repaired");
     assert.ok((await stat(join(result.release_directory, "runtime", "node"))).isFile());
     assert.match(await readFile(result.launchers.cli, "utf8"), /^#!\/bin\/sh\n# molis-work-home-launcher-v2/);
     const releaseManifest = JSON.parse(
@@ -1259,13 +1291,13 @@ test("IMETA-01 IMETA-03 bundled Node launchers preserve current packaging, metad
 test("IMETA-03 a current same-version release can refresh between both supported Node packaging choices", async () => {
   await withTemporaryDirectory(async directory => {
     const source = await fixtureSource(directory, "test"), home = join(directory, "home");
-    const first = await installMolisWorkHome({ homeDirectory: home, sourceDirectory: source });
+    const first = await hostInstaller.installHome({ homeDirectory: home, sourceDirectory: source });
     const nodePath = join(source, "runtime", "node"); await mkdir(join(source, "runtime"));
     await writeFile(nodePath, `#!/bin/sh\nexec '${process.execPath.replaceAll("'", `'"'"'`)}' "$@"\n`, { mode: 0o755 });
-    assert.equal((await installMolisWorkHome({ homeDirectory: home, sourceDirectory: source })).status, "refreshed");
+    assert.equal((await hostInstaller.installHome({ homeDirectory: home, sourceDirectory: source })).status, "refreshed");
     assert.equal(JSON.parse(await readFile(join(first.release_directory, "release.json"), "utf8")).node_runtime, "embedded");
     await rm(nodePath);
-    assert.equal((await installMolisWorkHome({ homeDirectory: home, sourceDirectory: source })).status, "refreshed");
+    assert.equal((await hostInstaller.installHome({ homeDirectory: home, sourceDirectory: source })).status, "refreshed");
     assert.equal(JSON.parse(await readFile(join(first.release_directory, "release.json"), "utf8")).node_runtime, undefined);
     assert.equal((await execFileAsync(process.execPath, [first.launchers.cli])).stdout.trim(), "cli:embedded");
   });
@@ -1321,7 +1353,7 @@ test("home install copies declared workspace assets and native files, not exclud
     await writeFile(join(external, "secret.txt"), "not-in-release");
     await symlink(external, join(fixture.workspacePackage, "src-tauri", "target", "escape"), "dir");
     const home = join(directory, "home", ".molis-work");
-    const first = await installMolisWorkHome({ homeDirectory: home, sourceDirectory: fixture.source });
+    const first = await hostInstaller.installHome({ homeDirectory: home, sourceDirectory: fixture.source });
     assert.equal(first.status, "installed");
     assert.equal(await readFile(join(first.release_directory, "vendor", "prologue-sdk", "README.md"), "utf8"), "SDK provenance");
     await assert.rejects(stat(join(first.release_directory, "vendor", "prologue-sdk", "historical.tgz")), { code: "ENOENT" });
@@ -1338,17 +1370,17 @@ test("home install copies declared workspace assets and native files, not exclud
     assert.equal(output.stdout.trim(), "cli:embedded:workspace-dist:native");
 
     await rm(join(installedDesktop, "dist", "index.js"));
-    const repaired = await installMolisWorkHome({ homeDirectory: home, sourceDirectory: fixture.source });
+    const repaired = await hostInstaller.installHome({ homeDirectory: home, sourceDirectory: fixture.source });
     assert.equal(repaired.status, "repaired");
     assert.equal((await execFileAsync(process.execPath, [repaired.launchers.cli], { cwd: directory })).stdout.trim(), "cli:embedded:workspace-dist:native");
     await writeFile(fixture.cacheSentinel, "changed-build-cache\n");
     await writeFile(fixture.payloadSentinel, "changed-nested-payload\n");
     await writeFile(join(sdkSources, "historical.tgz"), "updated source archive");
-    assert.equal((await installMolisWorkHome({ homeDirectory: home, sourceDirectory: fixture.source })).status, "unchanged");
+    assert.equal((await hostInstaller.installHome({ homeDirectory: home, sourceDirectory: fixture.source })).status, "unchanged");
     assert.equal(await readFile(join(installedDesktop, "dist", "index.js"), "utf8"), "export const shipped = 'workspace-dist';\n");
 
     await writeFile(fixture.shippedModule, "export const shipped = 'workspace-refreshed';\n");
-    const refreshed = await installMolisWorkHome({ homeDirectory: home, sourceDirectory: fixture.source });
+    const refreshed = await hostInstaller.installHome({ homeDirectory: home, sourceDirectory: fixture.source });
     assert.equal(refreshed.status, "refreshed");
     assert.equal(
       await readFile(join(refreshed.release_directory, "node_modules", "fixture-desktop", "dist", "index.js"), "utf8"),
@@ -1364,7 +1396,7 @@ test("home install fails when a workspace package is missing declared files or u
     const missing = await fixtureScopedRuntimeSource(directory, "1.0.0");
     await rm(join(missing.workspacePackage, "methods"), { recursive: true, force: true });
     await assert.rejects(
-      () => installMolisWorkHome({ homeDirectory: join(directory, "home-missing"), sourceDirectory: missing.source }),
+      () => hostInstaller.installHome({ homeDirectory: join(directory, "home-missing"), sourceDirectory: missing.source }),
       (error: unknown) =>
         (error instanceof ActionError && ["installer.home.not_directory","installer.source.invalid","installer.source.asset_missing","installer.source.build_stale","installer.version.invalid","installer.home.unknown_file","installer.release.conflict"].includes(error.code))
         && error.code === "installer.source.asset_missing"
@@ -1383,7 +1415,7 @@ test("home install fails when a workspace package is missing declared files or u
       }),
     );
     await assert.rejects(
-      () => installMolisWorkHome({ homeDirectory: join(directory, "home-globs"), sourceDirectory: globs.source }),
+      () => hostInstaller.installHome({ homeDirectory: join(directory, "home-globs"), sourceDirectory: globs.source }),
       (error: unknown) =>
         (error instanceof ActionError && ["installer.home.not_directory","installer.source.invalid","installer.source.asset_missing","installer.source.build_stale","installer.version.invalid","installer.home.unknown_file","installer.release.conflict"].includes(error.code))
         && error.code === "installer.source.invalid"
@@ -1439,18 +1471,18 @@ test("F-host-subsystems-w2-01 build fingerprint covers local collaboration, bund
     await writeFile(trackedFiles[9]!, '{"b":"one"}\n');
     await writeMolisWorkBuildManifest(source);
     const home = join(directory, "home");
-    assert.equal((await installMolisWorkHome({ homeDirectory: home, sourceDirectory: source })).status, "installed");
+    assert.equal((await hostInstaller.installHome({ homeDirectory: home, sourceDirectory: source })).status, "installed");
     for (const file of trackedFiles) {
       const original = await readFile(file, "utf8");
       await writeFile(file, `${original}\n`);
       await assert.rejects(
-        installMolisWorkHome({ homeDirectory: home, sourceDirectory: source }),
+        hostInstaller.installHome({ homeDirectory: home, sourceDirectory: source }),
         (error: unknown) => error instanceof ActionError && error.code === "installer.source.build_stale",
         `stale build must be detected when ${file} changes`,
       );
       await writeFile(file, original);
     }
-    assert.equal((await installMolisWorkHome({ homeDirectory: home, sourceDirectory: source })).status, "unchanged");
+    assert.equal((await hostInstaller.installHome({ homeDirectory: home, sourceDirectory: source })).status, "unchanged");
   });
 });
 
@@ -1459,12 +1491,12 @@ test("F-host-subsystems-w2-02 rolling back launcher mutations preserves 0o755 ex
     const sourceOne = await fixtureSource(directory, "1.0.0");
     const sourceTwo = await fixtureSource(directory, "2.0.0");
     const home = join(directory, "home", ".molis-work");
-    const installed = await installMolisWorkHome({ homeDirectory: home, sourceDirectory: sourceOne });
+    const installed = await hostInstaller.installHome({ homeDirectory: home, sourceDirectory: sourceOne });
     for (const launcher of Object.values(installed.launchers)) {
       assert.equal((await stat(launcher)).mode & 0o777, 0o755);
     }
     await assert.rejects(
-      installMolisWorkHome({
+      hostInstaller.installHome({
         homeDirectory: home,
         sourceDirectory: sourceTwo,
         beforeStep(step) {

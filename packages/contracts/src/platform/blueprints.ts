@@ -1,14 +1,10 @@
-import type { RoleTemplate } from "../modules/characters.js";
-import { ACTION_SUBJECT_SCHEMA, inputSchemaFor, type ActionReference, type ActionSchema, type ActionSubject, type InferActionInput } from "./actions.js";
-import { BLUEPRINT_PART_ORIGIN_SCHEMA, type BlueprintPartOrigin } from "./blueprint-source.js";
-import { objectSchema } from "./object-schema.js";
-import type { PluginRequirementDeclaration } from "./plugin-manifest.js";
+import { type ActionSchema, ACTION_SUBJECT_SCHEMA, inputSchemaFor, type ActionReference, type ActionSubject, type InferActionInput } from "./actions.js";
 import type { JsonSchema, JsonValue } from "./json.js";
+import type { RoleTemplate } from "../modules/characters.js";
 import type { SettingLayer } from "./settings.js";
-import type { TextRef } from "./ui-text.js";
-
-export { BLUEPRINT_PART_ORIGIN_SCHEMA, BLUEPRINT_SOURCE_SCHEMA, type BlueprintPartOrigin, type BlueprintSource } from "./blueprint-source.js";
-
+import type { TextRef } from "./ui-surface-types.js";
+import { BLUEPRINT_PART_ORIGIN_SCHEMA, BLUEPRINT_SOURCE_SCHEMA, objectSchema, type BlueprintPartOrigin, type BlueprintSource } from "./shared-helpers.js";
+export { BLUEPRINT_PART_ORIGIN_SCHEMA, BLUEPRINT_SOURCE_SCHEMA, type BlueprintPartOrigin, type BlueprintSource };
 
 /** The reusable content of a scene package or draft. Its identity comes from the caller. */
 export interface Blueprint {
@@ -17,7 +13,25 @@ export interface Blueprint {
   purpose: { audience: TextRef; work: TextRef; inputs: TextRef; outputs: TextRef; first_result: TextRef };
   steps: Array<{ step_id: string; title: TextRef; part_ids: string[] }>;
   example_task: { title: TextRef; input: TextRef; step_ids: string[]; result: { part_id: string; location: TextRef } };
+  /** Where the scene goes until the person says otherwise: their own space. Absent, a project of its own. */
+  place?: "personal";
+  ask?: BlueprintAsk;
 }
+
+/**
+ * The one thing worth asking before the plan. The page shows it in the platform's question shape (`AgentQuestion`: a choice with room for the
+ * person's own words, or a text field without `options`), so no model is needed. It can always be left blank; the scene then keeps its own
+ * `title` and `example_task.input`.
+ */
+export interface BlueprintAsk {
+  prompt: TextRef;
+  options: TextRef[];
+  /** What the space is called and what the first task is once the question is answered. The answer goes, as the person gave it, where each says `BLUEPRINT_ANSWER`. */
+  title: TextRef;
+  first_task: TextRef;
+}
+/** The slot of a `BlueprintAsk` sentence that takes the answer. */
+export const BLUEPRINT_ANSWER = "{answer}";
 
 export interface BlueprintPart {
   /** Unique within the blueprint and stable across versions. */
@@ -28,7 +42,10 @@ export interface BlueprintPart {
 }
 
 export type BlueprintProposal =
-  | { kind: "capability"; requires: PluginRequirementDeclaration }
+  /** A plugin the space opens, by its `plugin_uuid` alone; `name` says which one is missing where it is not installed. */
+  | { kind: "plugin"; plugin_uuid: string; name: TextRef;
+      /** The space puts this plugin away instead: out of its directory, with everything it keeps left as it is. Only a draft made for a space that has it. */
+      put_away?: true }
   | { kind: "skill"; skill: { pack: string; skill_id: string }; state: "auto" | "manual" }
   | { kind: "role"; template: RoleTemplate }
   | { kind: "setting"; key: string; value: JsonValue }

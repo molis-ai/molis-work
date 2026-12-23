@@ -14,8 +14,9 @@ export interface CoveragePlanEntry {
  * What this version connects (contract-design §8, OCL-08): batch 29's coverage page shows it next to what the register measured, and a test
  * checks it against the Host's real wiring. A kind of fact not here is not recorded by this build.
  */
-/** A round's own events, recorded by agent-host from the runtime's stream (`prologue-run-observation.ts`). */
-const AGENT_FACTS = ["run", "instructions", "skill", "materials", "prompt", "reply", "tool", "compaction", "memory", "guard", "waiting", "retry", "model", "changes", "subagent"];
+/** A round's own events, recorded by agent-host from the runtime's stream (`prologue-run-observation.ts`); which of the runtime's events these come from, and why the rest are not kept, is `RUN_EVENT_RECORDING`. */
+const AGENT_FACTS = ["run", "instructions", "skill", "materials", "prompt", "reply", "tool", "compaction", "memory", "guard", "waiting", "retry", "model", "changes", "subagent",
+  "steer", "repair", "effect", "objective", "control"];
 /** The scheduled-clock `ObservationEntry` channel (shared across scheduler and gateway action rows). */
 const SCHEDULE_ENTRY: ObservationEntry = "schedule";
 
@@ -52,6 +53,8 @@ export const OBSERVATION_COVERAGE_PLAN: readonly CoveragePlanEntry[] = [
   // SSE replay, a reset and page or service invalidations carry transport metadata and create no business record.
   { owner: "service:gateway", fact: "action.call", entries: ["workbench", "cli", "mcp", "agent", "workflow", "plugin", SCHEDULE_ENTRY, "host"], state: "complete" },
   { owner: "service:gateway", fact: "action.call.page_read_result", entries: ["workbench", "cli"], state: "by_rule", reason: "page_read_result_digest_only" },
+  // What a plugin reads of the person's current work (S-plugin-context): which plugin, which item and when, never the words (62-4B-2c).
+  { owner: "service:gateway", fact: "action.call.context_read_result", entries: ["plugin"], state: "by_rule", reason: "context_read_digest_only" },
   // A command line with no Home runs in its own process and keeps nothing (design §9 D5); the desktop shell starts no work over IPC yet.
   { owner: "service:gateway", fact: "action.call.cli_without_home", entries: ["cli"], state: "not_applicable", reason: "no_home_no_records" },
   { owner: "service:gateway", fact: "action.call.desktop_ipc", entries: ["desktop"], state: "not_applicable", reason: "no_desktop_work_entry" },
@@ -63,15 +66,16 @@ export const OBSERVATION_COVERAGE_PLAN: readonly CoveragePlanEntry[] = [
   // `agent.instructions`, `agent.skill`, and `agent.materials` cover `AgentTextMaterial.instruction_prompt_id` resolution
   // for registered plugin material instructions and parent-session short-handle (`s1..sN`) skill catalog reads.
   ...AGENT_FACTS.map(name => ({ owner: "service:agent", fact: `agent.${name}`, entries: ["agent"], state: "complete" } as const)),
-  // Round and compaction events plus receipts from skill authoring, trial replay and the shared plugin model action port.
+  // Round and compaction events plus receipts from skill authoring, trial replay and the shared plugin model action port. A single call
+  // records one usage row per request actually sent (104-1a: call_id, attempt, first/retry/fallback, model, outcome), unknown left unknown.
   { owner: "service:agent", fact: "agent.usage", entries: ["agent", "workbench", "cli", "mcp", "workflow", "plugin", "host"], state: "complete" },
   // An action tool's input and result are the action exit's record of that call; the round's record only links it.
   { owner: "service:agent", fact: "agent.tool.action_content", entries: ["agent"], state: "by_rule", reason: "kept_by_action_exit" },
   // Images shown to a round are runtime resources that do not outlive it; only that there was one, and which, is kept.
   { owner: "service:agent", fact: "agent.materials.image", entries: ["agent"], state: "unavailable", reason: "image_resources_not_kept" },
   // Each request the round's loop sent, as the runtime handed it to the Host (Prologue `onModelRequest`, #119); attachment bytes stay
-  // placeholders there, and an image a round was shown is the row above. Compaction summaries and ephemeral ending-review runs are
-  // outside the main loop's per-turn `onModelRequest` stream (ending-review still forwards `promptCache` for cache reuse).
+  // placeholders there, and an image a round was shown is the row above. Compaction summaries are
+  // outside the main loop's per-turn `onModelRequest` stream.
   { owner: "service:agent", fact: "agent.model_request", entries: ["agent"], state: "complete" },
   { owner: "service:agent", fact: "agent.model_request.compaction", entries: ["agent"], state: "by_rule", reason: "runtime_reports_loop_turns_only" },
   // A subagent's round: its start and end are in the dispatching round's stream and each request it sent is recorded as its own run's work
@@ -125,9 +129,7 @@ export const OBSERVATION_COVERAGE_PLAN: readonly CoveragePlanEntry[] = [
   { owner: "service:connections", fact: "connections.pull", entries: ["background"], state: "complete" },
   // The person's "check this computer" for an official client (D5-04): the only call that runs the client to read its version or module.
   // A second check of the same Home and client while one runs joins it (`checkCli`): the client runs once and this fact is recorded once,
-  // under the caller that started it; each joining call is still its own `action.call` at the action exit. Ending the local MCP programs a
-  // crashed Host left (`endLeftoverMcpProcessGroups`, after the Home's lock) is the Host's own housekeeping: no entry, no caller, no
-  // business record, so it is not a fact here.
+  // under the caller that started it; each joining call is still its own `action.call` at the action exit.
   { owner: "service:connections", fact: "connections.cli_check", entries: ["workbench"], state: "complete" },
   // Each run a plugin asks of the restricted version-control executor (`services.vcs`, batch 109-2): program, subcommand, mode, exit code
   // and refusal code only, never its arguments or output (S-git-plugin-command-scope).

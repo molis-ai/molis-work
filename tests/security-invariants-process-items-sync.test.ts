@@ -18,6 +18,8 @@ import {
   type ReplicaOutputValue
 } from '@molis-ai/molis-work-sync-journal';
 import { createSyncConflictState } from '@molis-ai/molis-work-plugin-sdk';
+import { withBody } from './fixtures/artifacts.js';
+import { keepLibraryVersion, libraryHome } from './fixtures/library-versions.js';
 
 function fixture(t: TestContext, projectId = 'project-shared') {
   const db = openTestSqlite(':memory:'); t.after(() => db.close()); db.pragma('foreign_keys=ON');
@@ -56,14 +58,16 @@ test('S-140 PCSYNC-22 process items preserve complete fixed versions without ent
   assert.equal(names.some(row => /runtime|installs|approval|coding_sessions/.test(row.name)), false, 'content restore needs no runtime, install or approval tables');
 });
 
-test('process identity remains independent from a library identity with the same id', t => {
+test('process identity remains independent from a library identity with the same id', async t => {
   const a = fixture(t), b = fixture(t); const plan = a.publish();
   const library = new ArtifactsModule({ db: b.borrowed, ...b.options });
-  const report = library.commands.registerVersion({ project_id: b.context.projectId, artifact_id: 'coding-plan:session:1', version: 1,
+  // A 成果 is a reference to the body the 成果库 keeps in the Home (batch 111-3b); the process item keeps its content inline.
+  const home = libraryHome(t);
+  const report = await keepLibraryVersion(home, library, { project_id: b.context.projectId, artifact_id: 'coding-plan:session:1', version: 1,
     actor_id: 'alice', artifact_type_id: 'd91a8c21-a846-4afb-8463-25cf375569c2', schema_version: 1, origin: { kind: 'imported', file_name: 'report.json' }, title: 'Unrelated report', media_type: 'application/json',
-    producer: { plugin_id: 'd91a8c21-a846-4afb-8463-25cf375569c2', binding_signature: 'report-signature' }, content: { kind: 'inline', payload: { report: true } } });
+    producer: { plugin_id: 'd91a8c21-a846-4afb-8463-25cf375569c2', binding_signature: 'report-signature' }, payload: { report: true } });
   b.replication.apply(a.replication.read('coding-plan:session:1'));
-  assert.deepEqual(library.query.getArtifactVersion(b.context.projectId, { version_uuid: report.artifact.version_uuid })!.payload, { report: true });
+  assert.deepEqual(withBody(home, library.query.getArtifactVersion(b.context.projectId, { version_uuid: report.artifact.version_uuid }))!.payload, { report: true });
   assert.deepEqual(b.owner.query.getArtifactVersion(b.context.projectId, { version_uuid: plan.artifact.version_uuid })!.payload, { text: 'Fixed plan' });
 });
 
@@ -85,9 +89,10 @@ test('S-140 PCSYNC-01 tampered, foreign, library-shaped and incomplete process b
   b.replication.apply(snapshot);
   const before = b.replication.read('coding-plan:session:1');
   const short = structuredClone(snapshot); short.versions.pop();
-  assert.throws(() => b.replication.apply(short), /缺少本机已有版本/); assert.deepEqual(b.replication.read('coding-plan:session:1'), before);
+  assert.deepEqual(validateProcessItemReplication(short, b.context), short);
+  assert.throws(() => b.replication.apply(short), { code: "artifacts.sync_invalid", kind: "invalid", text_key: "workbench.artifacts.error.history-incomplete" }); assert.deepEqual(b.replication.read('coding-plan:session:1'), before);
   const other = fixture(t); other.publish(1, 'different');
-  assert.throws(() => other.replication.apply(snapshot), /不同内容/);
+  assert.throws(() => other.replication.apply(snapshot), { code: "artifacts.artifact.version_conflict", kind: "invalid", text_key: "workbench.artifacts.error.version-conflict", details: { artifact_id: "coding-plan:session:1", version: 1 } });
   assert.deepEqual(other.replication.read('coding-plan:session:1')!.versions[0]!.payload, { text: 'different' });
 });
 
@@ -131,7 +136,9 @@ test('S-140 PCSYNC-01 a process id owned by another project cannot be rebound', 
     producer: { plugin_id: '4195638c-0ef3-4d89-9f95-e97baad5e8c8', binding_signature: '4195638c-0ef3-4d89-9f95-e97baad5e8c8' },
     content: { kind: 'inline', payload: { text: 'belongs to another project' } } });
   const before = b.owner.query.getArtifactVersion('another-project', { version_uuid: foreign.artifact.version_uuid });
-  assert.throws(() => b.replication.apply(a.replication.read('coding-plan:session:1')), /身份冲突/);
+  const incoming = a.replication.read('coding-plan:session:1')!;
+  assert.deepEqual(validateProcessItemReplication(incoming, b.context), incoming);
+  assert.throws(() => b.replication.apply(incoming), { code: "artifacts.sync_invalid", kind: "invalid", text_key: "common.error.invalid" });
   assert.equal(b.replication.read('coding-plan:session:1'), null);
   assert.deepEqual(b.owner.query.getArtifactVersion('another-project', { version_uuid: foreign.artifact.version_uuid }), before);
 });
@@ -140,6 +147,6 @@ test('S-140 PCSYNC-14 pure validation rejects incomplete bodies before any targe
   const source = fixture(t); source.publish(); const snapshot = source.replication.read('coding-plan:session:1')!;
   assert.deepEqual(validateProcessItemReplication(snapshot, source.context), snapshot);
   const bad = structuredClone(snapshot); bad.versions[0]!.payload = { tampered: true };
-  assert.throws(() => validateProcessItemReplication(bad, source.context), /校验失败/);
+  assert.throws(() => validateProcessItemReplication(bad, source.context), { code: "artifacts.sync_invalid", kind: "invalid", text_key: "common.error.invalid" });
   source.revoke(); assert.throws(() => validateProcessItemReplication(snapshot, source.context), /REVOKED/);
 });

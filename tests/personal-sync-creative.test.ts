@@ -1,3 +1,4 @@
+import { NO_JUDGE } from "./fixtures/judgment-provider.js";
 import { allowedEditor } from "./fixtures/agent-prompts.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from 'node:assert/strict';
@@ -6,19 +7,18 @@ import {personalSyncFixture} from './fixtures/personal-sync-coordinator.js';
 import { runtimePersonalSync, syncOwnerPair } from './fixtures/runtime-personal-sync.js';
 import {openFormStore,openDatasetStore,openPptStore,openLingguangStore,openWorkflowsStore,openJellyStore,openTodoStore} from './fixtures/plugin-sync-stores.js';
 import {withMolisWorkProjectCatalog} from '@molis-ai/molis-work-app-desktop';
-import {ATTENTION_OVERVIEW_SOURCE, LocalProjectDatabase, homeAgentDefinitions, openPartitionPluginLibrary, partitionPluginScope, personalConfigRegistrations, pluginSyncDatabaseDeclaration} from '@molis-ai/molis-work-app-local-host';
+import {ATTENTION_OVERVIEW_SOURCE, AttentionDispositions, LocalProjectDatabase, attentionContentDigest, homeAgentDefinitions, partitionPluginScope, personalConfigRegistrations, pluginSyncDatabaseDeclaration} from '@molis-ai/molis-work-app-local-host';
 import { APPEARANCE_READ_PERMISSION, APPEARANCE_WRITE_PERMISSION, appearanceSelectionActions, type UiAppearanceSelection } from '@molis-ai/molis-work-contracts/platform/ui';
 import { bindActionClient, type ActionCallContext } from '@molis-ai/molis-work-contracts/platform/actions';
 import { ActionService } from '@molis-ai/molis-work-kernel';
 import { createAppearanceOwner } from '@molis-ai/molis-work-service-appearance';
-import { AdoptionStore } from '@molis-ai/molis-work-service-blueprints';
+import { createBlueprintsService } from '@molis-ai/molis-work-service-blueprints';
 import { createFunctionsService } from '@molis-ai/molis-work-module-judgment-rules';
-import { AttentionDispositions, attentionContentDigest } from '@molis-ai/molis-work-module-attention-resumption';
 import { createHomeLayouts, createSurfaceCorrections } from '@molis-ai/molis-work-service-surfaces';
 import type { Blueprint } from '@molis-ai/molis-work-contracts/platform/blueprints';
 import { ASSISTANT_PLUGIN_ID } from '@molis-ai/molis-work-contracts/services/assistant';
 import { syncNamespace, type SyncSelection } from '@molis-ai/molis-work-module-sync-replication';
-import { ensureStorageSpace, openSqliteConnection } from '@molis-ai/molis-work-storage';
+import { applySqliteBaseline, ensureStorageSpace, openPartitionLibrary, openSqliteConnection } from '@molis-ai/molis-work-storage';
 import { openOverviewIndex } from '@molis-ai/molis-work-service-search';
 import { partitionRoot } from '@molis-ai/molis-work-module-projects';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -29,7 +29,7 @@ import {formManifest} from '@molis-ai/molis-work-plugin-form';
 import {datasetManifest} from '@molis-ai/molis-work-plugin-dataset';
 import {pptManifest} from '@molis-ai/molis-work-plugin-ppt';
 import {lingguangManifest} from '@molis-ai/molis-work-plugin-lingguang';
-import {workflowsManifest,newStation,manualLink} from '@molis-ai/molis-work-plugin-workflows';
+import {workflowsManifest} from '@molis-ai/molis-work-plugin-workflows';
 import {jellyManifest} from '@molis-ai/molis-work-plugin-jelly';
 import {todoManifest} from '@molis-ai/molis-work-plugin-todo';
 import {SCHEDULE_DATABASE, SCHEDULE_PLUGIN_ID, scheduleManifest} from '@molis-ai/molis-work-plugin-schedule';
@@ -54,8 +54,8 @@ test('Host exposes and transfers all registered creative collections through the
   const factories=[openFormStore,openDatasetStore,openPptStore,openLingguangStore];
   const ids=factories.map(open=>{const s=open(f.homes[0],project.project_id);try{return s.create({title:'跨设备业务内容'}).id;}finally{s.close();}});
   const workflow=(()=>{const s=openWorkflowsStore(f.homes[0], project.project_id);try{
-    const flow=s.create({title:'跨设备流程',chain:{stations:[newStation('pages'),newStation('inbox')],links:[manualLink()]}});
-    return {id:flow.workflow_id,instance:s.startInstance(flow,{plugin:'pages',item_id:'source',title:'资料'}).instance_id};
+    const flow=s.create({title:'跨设备流程',steps:[{step_id:'step-write',type:'ai',how:'write',instructions:'写一段',uses:[]}]});
+    return {id:flow.workflow_id,run:s.beginRun(flow).run_id};
   }finally{s.close();}})();
   const jelly=(()=>{const s=openJellyStore(f.homes[0],project.project_id);try{const now=new Date().toISOString();return s.write(store=>store.insert('note',{id:'sync-note',title:'跨设备笔记',body:'同步内容',day:null,revision:1,created_at:now,updated_at:now,other_title:null,body_marks:[]})).id;}finally{s.close();}})();
   // Todo and Jelly keep a library in each partition since batch 108: these are the project's.
@@ -65,13 +65,15 @@ test('Host exposes and transfers all registered creative collections through the
   }finally{s.close();}})();
   const scheduleScopeA=partitionPluginScope(f.homes[0],project.project_id,SCHEDULE_PLUGIN_ID,SCHEDULE_PLUGIN_ID);
   const feedScopeA=partitionPluginScope(f.homes[0],project.project_id,FEED_PLUGIN_ID,FEED_PLUGIN_ID);
-  openPartitionPluginLibrary(scheduleScopeA,f.homes[0],pluginSyncDatabaseDeclaration(scheduleManifest,SCHEDULE_DATABASE)).close();
-  openPartitionPluginLibrary(feedScopeA,f.homes[0],pluginSyncDatabaseDeclaration(feedManifest,FEED_DATABASE)).close();
+  const scheduleDecl=pluginSyncDatabaseDeclaration(scheduleManifest,SCHEDULE_DATABASE);
+  const feedDecl=pluginSyncDatabaseDeclaration(feedManifest,FEED_DATABASE);
+  openPartitionLibrary({homeDirectory:f.homes[0],partitionRoot:scheduleScopeA.root,pluginUuid:scheduleScopeA.plugin_id,initialize:db=>applySqliteBaseline(db,scheduleScopeA.libraryPath(),scheduleDecl)}).close();
+  openPartitionLibrary({homeDirectory:f.homes[0],partitionRoot:feedScopeA.root,pluginUuid:feedScopeA.plugin_id,initialize:db=>applySqliteBaseline(db,feedScopeA.libraryPath(),feedDecl)}).close();
   const scheduleDbA=openSqliteConnection(scheduleScopeA.libraryPath());
   const feedDbA=openSqliteConnection(feedScopeA.libraryPath());
   let feedRuleId='';
   try{
-    scheduleDbA.prepare(`INSERT INTO schedule_conversation_tasks (task_id,title,instructions,hour,minute,notify_important,enabled,unread,job_id,last_run_at,last_error,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`).run('sync-task','跨设备提醒','检查进展',9,0,1,1,0,'origin-job',null,null,'2026-10-14T00:00:00.000Z','2026-10-14T00:00:00.000Z');
+    scheduleDbA.prepare(`INSERT INTO schedule_tasks (task_id,title,instructions,repeat,enabled,created_at,updated_at) VALUES (?,?,?,?,1,?,?)`).run('sync-task','跨设备提醒','检查进展','{"rule":{"unit":"day","every":1},"start":"2026-10-14","time":"09:00","time_zone":null}','2026-10-14T00:00:00.000Z','2026-10-14T00:00:00.000Z');
     feedRuleId=new FeedOutRuleStore(fromProjectConnection(feedDbA)).create(project.project_id,{name:'跨设备捕捉',match:{contains:'发布'},enabled:true}).rule_id;
     new SourcesModule(fromProjectConnection(feedDbA)).commands.save({project_id:project.project_id,source_id:'portable-source',kind:'github',definition_id:'github.notifications',sync_kind:'github',name:'跨设备来源',description:'只同步描述与历史',status:'active',enabled:true,origin:'molis_work',config:{connection_id:'this-device-only-connection'},schedule:{mode:'interval',enabled:true,interval_minutes:30,next_pull_at:null},connection_ref:'this-device-only-reference',account_label:'This device',last_sync_at:null,last_outcome:null,last_error_code:null,imported_at:'2026-10-18T00:00:00.000Z',updated_at:'2026-10-18T00:00:00.000Z'});
   }finally{scheduleDbA.close();feedDbA.close();}
@@ -83,8 +85,8 @@ test('Host exposes and transfers all registered creative collections through the
   factories.forEach((open,i)=>{const s=open(f.homes[1],project.project_id);try{assert.equal(s.get(ids[i]!).title,'跨设备业务内容');}finally{s.close();}});
   const received=openWorkflowsStore(f.homes[1], project.project_id);try{
     assert.equal(received.get(workflow.id).title,'跨设备流程');
-    assert.equal(received.instance(workflow.instance).title,'资料');
-    assert.throws(()=>received.assertExecutableInstance(workflow.instance),/仅可查看/);
+    assert.equal(received.run(workflow.run).title,'跨设备流程');
+    assert.throws(()=>received.assertOwnRun(workflow.run),{code:'workflows.invalid',text_key:'workflows.error.run-other-device'});
   }finally{received.close();}
   const receivedJelly=openJellyStore(f.homes[1],project.project_id);try{
     assert.equal(receivedJelly.read(store=>store.get('note',jelly))?.title,'跨设备笔记');
@@ -99,8 +101,8 @@ test('Host exposes and transfers all registered creative collections through the
   const feedScopeB=partitionPluginScope(f.homes[1],project.project_id,FEED_PLUGIN_ID,FEED_PLUGIN_ID);
   const receivedSchedule=openSqliteConnection(scheduleScopeB.libraryPath());
   const receivedFeed=openSqliteConnection(feedScopeB.libraryPath());try{
-    const task=receivedSchedule.prepare('SELECT enabled,job_id,title FROM schedule_conversation_tasks WHERE task_id=?').get('sync-task') as {enabled:number;job_id:string|null;title:string};
-    assert.equal(task.title,'跨设备提醒');assert.equal(task.enabled,0);assert.equal(task.job_id,null);
+    const task=receivedSchedule.prepare('SELECT enabled,title FROM schedule_tasks WHERE task_id=?').get('sync-task') as {enabled:number;title:string};
+    assert.equal(task.title,'跨设备提醒');assert.equal(task.enabled,0);
     const rule=new FeedOutRuleStore(fromProjectConnection(receivedFeed)).get(project.project_id,feedRuleId);
     assert.equal(rule.name,'跨设备捕捉');assert.equal(rule.enabled,false,'received capture rules cannot run before local opt-in');
     const source=new SourcesModule(fromProjectConnection(receivedFeed)).query.get(project.project_id,'portable-source');assert.equal(source.name,'跨设备来源');assert.equal(source.enabled,false);assert.equal(source.connection_ref,null);assert.deepEqual(source.config,{});assert.deepEqual(source.schedule,{mode:'manual'});
@@ -166,19 +168,19 @@ async function platformConfigPair(t: TestContext, plugins: readonly string[] = [
   });
   const definitions = homeAgentDefinitions(source.home);
   definitions.prompts.save(promptKey, personalPrompt, allowedEditor(owner));
-  const blueprints = new AdoptionStore(source.home);
+  const blueprints = createBlueprintsService(source.home);
   const scope = { actor_id: owner, project_id: null };
   const draft = blueprints.saveDraft(scope, { blueprint: configBlueprint, expected_revision: null }, 'en').draft;
   assert.equal(draft.source.kind, 'draft');
   const draftId = draft.source.draft_id;
-  const functions = createFunctionsService({ home: source.home, credential: () => null });
+  const functions = createFunctionsService({ home: source.home, provider: NO_JUDGE });
   let rule: ReturnType<typeof functions.createChoice>;
   try { rule = functions.createChoice({ name: 'Personal test rule', function_key: 'personal_test_rule' }); }
   finally { functions.close(); }
 
   async function read(side: typeof source) {
     const skin = appearanceClient(side.home, owner);
-    const decisions = createFunctionsService({ home: side.home, credential: () => null });
+    const decisions = createFunctionsService({ home: side.home, provider: NO_JUDGE });
     try {
       const selected = await skin.client.invoke(appearanceSelectionActions.get, {});
       const [surfaces, attention] = withProject(side, (db, projectId) => [
@@ -188,7 +190,7 @@ async function platformConfigPair(t: TestContext, plugins: readonly string[] = [
       const prompt = homeAgentDefinitions(side.home).prompts.view(promptKey);
       const present = decisions.getByKey(rule.function_key);
       let blueprint = null;
-      try { blueprint = new AdoptionStore(side.home).draft(scope, draftId).blueprint.title; }
+      try { blueprint = createBlueprintsService(side.home).readDraft(scope, draftId).blueprint.title; }
       catch (error) { assert.equal((error as { code?: string }).code, 'actions.missing'); }
       return [selected.selection, surfaces, prompt.user ? prompt.body : null, blueprint, present?.name ?? null, attention];
     } finally { skin.close(); decisions.close(); }
@@ -202,7 +204,7 @@ async function platformConfigPair(t: TestContext, plugins: readonly string[] = [
     // A large valid blueprint travels through the production chunk codec, across a part boundary.
     const title = { literal: 'Updated planning'.repeat(66_000) };
     blueprints.saveDraft(scope, { draft_id: draftId, expected_revision: 1, blueprint: { ...configBlueprint, title } }, 'en');
-    const decisions = createFunctionsService({ home: source.home, credential: () => null });
+    const decisions = createFunctionsService({ home: source.home, provider: NO_JUDGE });
     try { decisions.update(rule.id, { name: 'Updated personal rule' }); }
     finally { decisions.close(); }
     withProject(source, (db, projectId) => {
@@ -328,11 +330,12 @@ test('AC-M1-06 local space, another account, and a revoked account cannot read o
     const registrations = personalConfigRegistrations({ home, actor, spaceId: space.spaceId, authorize, catalog: source.withCatalog,
       readCatalog: source.readCatalog, selected: () => ({ revision: 1, selections }) });
     assert.equal(registrations.length, 8, "the six of M1-B2, the person settings of batch 106 and the home layout of batch 113");
+    const refusal = authorize === noop ? { code: 'actions.forbidden', text_key: 'common.error.forbidden' } : { message: 'TEST_LEASE_REVOKED' };
     for (const registration of registrations) {
-      await assert.rejects(registration.refresh(), /不属于当前个人云空间|TEST_LEASE_REVOKED/);
-      assert.throws(() => registration.withReplica(replica => replica.counts()), /不属于当前个人云空间|TEST_LEASE_REVOKED/);
+      await assert.rejects(registration.refresh(), refusal);
+      assert.throws(() => registration.withReplica(replica => replica.counts()), refusal);
       assert.throws(() => registration.withReplica(replica => replica.receive({ key: 'foreign', revision: 1, base: 0, operationId: 'forged', value: null })),
-        /不属于当前个人云空间|TEST_LEASE_REVOKED/);
+        refusal);
     }
   }
 });

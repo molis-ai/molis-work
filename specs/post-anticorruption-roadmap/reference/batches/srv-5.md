@@ -4,7 +4,7 @@
 
 <a id="srv-5"></a>
 
-**交付进度**　交付 PR 合入前，按[收尾规则](../batch-runbook.md#delivery-status)只更新[交付状态表](../delivery-status.json)中本项的一行。三个视图自动同步。
+**交付进度**　交付 PR 正文末尾写 `<!-- delivery ... -->` 回执块（规则见[收尾规则](../batch-runbook.md#delivery-status)），不手改[交付状态表](../delivery-status.json)，合入 `main` 后自动同步三个视图。
 
 ## 给人讲清楚
 
@@ -25,7 +25,7 @@
 
 | 交付项 | 做什么、产出什么 | 该项前置 |
 | --- | --- | --- |
-| <a id="srv-5-item-1"></a><a id="srv-5-item-2"></a><a id="srv-5-item-4"></a>`SRV-5-A` · 剩余约 15 个平等 UPP 插件（不碰 `pages/`，1 插件 1 小 PR 并行）＋ 公开 SDK 外部插件同步 ＋ 整项目复制／云回收站（叠在 `SRV-3-A` 后，合原第 1、2、4 项代码） | **按[决定 86](../decisions.md#decision-86) 按单插件与独立功能拆成独立小 PR 并行经 Merge Queue 快合（彻底禁止跨 15～20 插件大 PR）**：① **剩余约 15 个平等 UPP 分区插件接入（每 1 个插件 1 张独立小 PR，严格只改 `plugins/native/<p>/src/{replication,sync-binding}*.ts`，不碰 `SRV-2-B` 已完成核心插件与 `SRV-3-A` 独占的 `plugins/native/pages/`）＋ 公开 SDK 外部插件与个人主线独立小 PR**：与 `SRV-2-B` 合流后完成全部 **20+ 平等 UPP 分区插件（均统一采用独立分区库 `<partition>/libraries/<uuid>.db` + `WAL + NORMAL` + 懒打开，零内置／外部双轨分叉）**、纯平台 `system.*` 集合（继续保持 `observation.db`/`evaluation.db` 留本机、记忆遗忘墓碑跨端同步）与个人主线同步声明，逐项列清覆盖与边界（含 `"personal"` 与项目分区、`partition_plugins` V4、推送的发布版本与引用登记（决定 72）、接收不自动启动插件且不自动跑命令）；按[决定 70](../decisions.md#decision-70)（`D-45`）全量贯彻**新启用插件默认加入同步**、**事件驱动＋空闲退避**、**正文即时同步＋大附件按需下载**、**服务端按套餐动态配额**（配对 `113-6`/`113.1` 已彻底清零客户端 `100_000_000` 硬限）及**默认关闭的独立口令端到端加密同步模型密钥可选项**（守 `C-02`）；用仅依赖公开 `contracts`/`plugin-sdk` 的独立外部插件按 100% 同一套统一流程（唯一 `plugin_uuid`、独立分区库、单 `ExtensionHost`、零运行期签名）验证安装、同步、停用与重新发现；② **整项目复制、云回收站与无阻断体验（独立小 PR，须叠在 [`SRV-3-A`](srv-3.md#srv-3-item-1) 后防与 `plugin-sync-authority.ts` 碰撞，独占 `apps/local-host/src/runtime-project-copy.ts` 与回收站 UI，含承接原 `SRV-2-B` 的一键清理回收站，[决定 84](../decisions.md#decision-84) M-10）**：实现整项目复制（按[决定 72](../decisions.md#decision-72) ① 与 [`111-1`](111.md#batch-111-item-1) ⑥，整项目复制照常带上项目内已登记的资产引用，无旧 `push_upstream` 静态账本）、项目删除回收站恢复与**一键清理回收站及旧版本释放空间**（`"personal"` 保留分区受 `S-personal-partition-reserved` 保护禁入回收站）、大对象损坏／丢回执断点恢复与冲突双方历史保留；**焊死本地优先零阻断与跨机目录引导**（云配额满或只读止损时本机读写 100% 畅通、仅左下菜单温和提示；第二台 Mac 缺本地工作目录时平滑展示已同步记录并提供一键关联本机目录入口） | 约 15 插件与公开 SDK 小 PR：共用本批前置（不依赖 `SRV-3`）；整项目复制／云回收站小 PR：另等 [`SRV-3-A`](srv-3.md#srv-3-item-1) |
+| <a id="srv-5-item-1"></a><a id="srv-5-item-2"></a><a id="srv-5-item-4"></a>`SRV-5-A` · 剩余约 15 个平等 UPP 插件（不碰 `pages/`，1 插件 1 小 PR 并行）＋ 公开 SDK 外部插件同步 ＋ 整项目复制／云回收站（叠在 `SRV-3-A` 后，合原第 1、2、4 项代码） | **按[决定 86](../decisions.md#decision-86) 按单插件与独立功能拆成独立小 PR 并行经 Merge Queue 快合（彻底禁止跨 15～20 插件大 PR）**：① **剩余约 15 个平等 UPP 分区插件接入（每 1 个插件 1 张独立小 PR，严格只改 `plugins/native/<p>/src/{replication,sync-binding}*.ts`，不碰 `SRV-2-B` 已完成核心插件与 `SRV-3-A` 独占的 `plugins/native/pages/`）＋ 公开 SDK 外部插件与个人主线独立小 PR**：与 `SRV-2-B` 合流后完成全部 **20+ 平等 UPP 分区插件（均统一采用独立分区库 `<partition>/libraries/<uuid>.db` + `WAL + NORMAL` + 懒打开，零内置／外部双轨分叉）**、纯平台 `system.*` 集合（继续保持 `observation.db`/`evaluation.db` 留本机、记忆遗忘墓碑跨端同步）与个人主线同步声明，逐项列清覆盖与边界（含 `"personal"` 与项目分区、`partition_plugins` V4、推送的发布版本与引用登记（决定 72）、接收不自动启动插件且不自动跑命令）；按[决定 70](../decisions.md#decision-70)（`D-45`）全量贯彻**新启用插件默认加入同步**、**事件驱动＋空闲退避**、**正文即时同步＋大附件按需下载**、**服务端按套餐动态配额**（配对 `113-6`/`113.1` 已彻底清零客户端 `100_000_000` 硬限）及**默认关闭的独立口令端到端加密同步模型密钥可选项**（守 `C-02`）；用仅依赖公开 `contracts`/`plugin-sdk` 的独立外部插件按 100% 同一套统一流程（唯一 `plugin_uuid`、独立分区库、单 `ExtensionHost`、零运行期签名）验证安装、同步、停用与重新发现；② **整项目复制、云回收站与无阻断体验（独立小 PR，须叠在 [`SRV-3-A`](srv-3.md#srv-3-item-1) 后防与 `plugin-sync-authority.ts` 碰撞，独占 `apps/local-host/src/runtime-project-copy.ts` 与回收站 UI，含承接原 `SRV-2-B` 的一键清理回收站，[决定 84](../decisions.md#decision-84) M-10）**：实现整项目复制（按[决定 72](../decisions.md#decision-72) ① 与 [`111-1`](111.md#batch-111-item-1) ⑥，整项目复制照常带上项目内已登记的资产引用，无旧 `push_upstream` 静态账本）、项目删除回收站恢复与**一键清理回收站及旧版本释放空间**（`"personal"` 保留分区受 `S-personal-partition-reserved` 保护禁入回收站）、大对象损坏／丢回执断点恢复与冲突双方历史保留；**焊死本地优先零阻断与跨机目录引导**（云配额满或只读止损时本机读写 100% 畅通、仅左下菜单温和提示；第二台 Mac 缺本地工作目录时平滑展示已同步记录并提供一键关联本机目录入口）。界面从[整体设计](../../../../docs/design/whole-product/README.md)的 SRV-2 初版接着细化，不另起一版，确认后再写界面代码。 | 约 15 插件与公开 SDK 小 PR：共用本批前置（不依赖 `SRV-3`）；整项目复制／云回收站小 PR：另等 [`SRV-3-A`](srv-3.md#srv-3-item-1) |
 | <a id="srv-5-item-3"></a><a id="srv-5-item-5"></a>`SRV-5-B` · 正式云环境限额告警／配对备份只读止损演练与双真实 Apple Silicon Mac 跨版本工作接续验收（PR 2，合原第 3、4、5 项实测） | ① **双真实 `arm64` Mac 跨版本与故障验收**：在两台真实 Apple Silicon Mac 上验证跨版本客户端（含 `1.0.0` ↔ 当前版）、个人主线顺序、换电脑关联目录接着工作、正文秒同步与大附件按需下载／损坏重传及离线冲突双历史恢复；② **正式线上运维兜底演练**：在正式环境验证真实按套餐动态存储限额与负载、超额／异常告警与一键清理回收站旧版、D1 与 R2 成对一致性数据备份、紧急「只读止损」开关（核实本机干活零阻断）及完整恢复演练，正式环境实测证据与本机模拟证据严格分开记账 | `SRV-5-A` 合入且两台真实 `arm64` Mac／正式云环境具备 |
 
 <a id="review-2026-11-25"></a>
@@ -54,7 +54,7 @@
 本组小 PR 交付：
 1. `SRV-5-A` 个人同步收口（#srv-5-item-1）：先确认异常／配额提示、一键清理回收站旧版、可选端到端加密同步模型 Key 开关、换机绑目录引导与项目复制／回收站差异定样（zh/en/ja 三语）；补齐剩余约 15 个平等 UPP 分区插件（统一采用独立分区库 <partition>/libraries/<uuid>.db WAL + NORMAL + 懒打开，零内置／外部双轨分叉）、个人主线及仅装公开 SDK 的外部插件统一同步，按决定 70 D-45 贯彻新启用插件默认加入同步、事件驱动＋空闲退避、正文即时同步＋大附件按需下载、服务端按套餐配额（配对 113-6/113.1 已彻底清零客户端 100_000_000 硬限）与可选独立口令加密同步模型 Key（严守 C-02）；在叠于 SRV-3-A 后的小 PR 实现整项目复制（按决定 72 ① 与 111-1 ⑥ 照常带上已登记资产引用，无旧 push_upstream 静态账本）、回收站与恢复＋一键清理旧版（保护 personal 分区禁删）、损坏断点恢复与冲突双历史；焊死云配额满或只读止损时本机读写 100% 零阻断（仅左下菜单温和提示）及换电脑一键绑定本地目录引导（拉取绝不自动启动插件或跑命令）。
 
-交付进度只登记一次。每个交付 PR 合入前，按 batch-runbook.md#delivery-status 更新 specs/post-anticorruption-roadmap/reference/delivery-status.json 中对应交付主锚点的一行，追加 PR 号，区分部分合入与已合入。只读或已移交的项不填。
+交付进度只登记一次。交付 PR 正文末尾写 `<!-- delivery ... -->` 回执块（规则见 batch-runbook.md#delivery-status），不手改 specs/post-anticorruption-roadmap/reference/delivery-status.json，合入 main 后自动结算并区分 partial 与 done。只读或已移交的项不填。
 ```
 
 ### `SRV-5-B`（正式云环境配额告警／配对备份只读止损演练与双真实 Mac 跨版本验收）
@@ -67,7 +67,7 @@
 本 PR 交付：
 1. `SRV-5-B` 线上运维演练与双真机收官验收（#srv-5-item-3）：在两台真实 Apple Silicon（arm64）Mac 上完成 1.0.0 与当前跨版本客户端同步、主线顺序、换机关联目录接续、大附件损坏恢复与冲突历史验收；在正式云环境完成真实限额负载、告警、D1+R2 配对一致备份恢复演练与只读止损（核实本机读写零阻断），线上真实证据与本机模拟严格分列。
 
-交付进度只登记一次。每个交付 PR 合入前，按 batch-runbook.md#delivery-status 更新 specs/post-anticorruption-roadmap/reference/delivery-status.json 中对应交付主锚点的一行，追加 PR 号，区分部分合入与已合入。只读或已移交的项不填。
+交付进度只登记一次。交付 PR 正文末尾写 `<!-- delivery ... -->` 回执块（规则见 batch-runbook.md#delivery-status），不手改 specs/post-anticorruption-roadmap/reference/delivery-status.json，合入 main 后自动结算并区分 partial 与 done。只读或已移交的项不填。
 ```
 
 [MLN]: ../../../work-mainline/spec.md

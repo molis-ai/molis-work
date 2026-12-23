@@ -1,12 +1,15 @@
+import { CONTEXT_TOOLBAR_CLIENT_SCRIPT } from "@molis-ai/molis-work-design-system";
+import { browserExport } from "./fixtures/workbench-browser-module.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { PAGES_CLIENT_FACTORY_SCRIPT, PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
+import { PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
 import { UI_REQUEST_CLIENT_SCRIPT } from "@molis-ai/molis-work-ui-host";
 import { fakeLifetime } from "./fixtures/fake-client-lifetime.js";
-import { pagesHost } from "./fixtures/pages-host.js";
+import { mountPagesClient, pagesHost } from "./fixtures/pages-host.js";
 import { chinesePagePacks, installPageClientText } from "./fixtures/page-text-packs.js";
-import { CONTEXT_ACTIONS_FACTORY_SCRIPT } from "../apps/workbench/src/scripts/client/context-actions.ts";
+
+const CONTEXT_ACTIONS_FACTORY_SCRIPT = `(host) => ${browserExport("contextual/entry", "mount")}(host, (${CONTEXT_TOOLBAR_CLIENT_SCRIPT}), ${browserExport("shell/pane-messages", "sideFrameFrom")})`;
 
 // Pages and the workbench's fallback naming (context-actions) share one surface element: whoever writes
 // data-assistant-context last is what the Assistant and the context toolbar read. Pages' own naming must win.
@@ -122,7 +125,7 @@ async function workbench(t: { after(fn: () => void): void }, routes: Record<stri
   }) as typeof fetch;
   const windowStub: Record<string, unknown> = {
     addEventListener() {}, dispatchEvent() { return true; },
-    MolisWorkPagesEditor: { bindComments: () => async () => {}, mountPagesLanding: () => ({ report() {} }), emptyDoc: () => ({ type: "doc", content: [] }), canShow: () => true,
+    editor: { bindComments: () => async () => {}, mountPagesLanding: () => ({ report() {} }), emptyDoc: () => ({ type: "doc", content: [] }), canShow: () => true,
       mount: (_host: unknown, options: { doc: unknown; onChange(): void }) => { editorBody = options.doc; editorChanged = options.onChange; return {}; },
       endPagesTransients() {}, setDoc: (_editor: unknown, body: unknown) => { editorBody = body; }, getDoc: () => editorBody, editedBlocks: () => [] },
   };
@@ -155,8 +158,7 @@ async function workbench(t: { after(fn: () => void): void }, routes: Record<stri
   Object.assign(globalThis, { location: new URL("http://workbench.test/"), molisWorkRequest: undefined, molisWorkControlHeaders: undefined });
   t.after(installPageClientText("zh", chinesePagePacks("pages")));
   Function(UI_REQUEST_CLIENT_SCRIPT)();
-  const pages = Function(`return (${PAGES_CLIENT_FACTORY_SCRIPT})`)() as (host: unknown) => void;
-  pages(pagesHost(fakeLifetime(), { projectId: () => "project-a", mountPluginClient: undefined }));
+  mountPagesClient(pagesHost(fakeLifetime(), { root: surface, projectId: () => "project-a", mountPluginClient: undefined }));
   const contextRow = Function(`return (${CONTEXT_ACTIONS_FACTORY_SCRIPT})`)() as (host: unknown) => unknown;
   contextRow({ translate: (text: string) => text, route: (path: string) => path, headers: () => ({}) });
   await flush();

@@ -1,14 +1,10 @@
 import type { PluginWorkbenchRegistration, PluginRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
 import { createGoalsPlugin } from "./plugin.js";
-import { GOALS_CLIENT_FACTORY_SCRIPT } from "./client.js";
-import { GOALS_WORKBENCH_STYLESHEET } from "./workbench-styles.js";
-import { goalsStageUiContribution } from "./page/workbench-stage.js";
-import { goalsManifest, goalsContextUiContribution, goalsDialogsUiContribution, goalsDocumentUiContribution, goalsFactorsUiContribution, goalsMomentumUiContribution, goalsPolicyUiContribution, goalsProposalUiContribution, goalsRelationUiContribution, goalsStatusUiContribution, goalsTreeUiContribution } from "./index.js";
+import { GOALS_WORKBENCH_STYLESHEET } from "./shell-styles.js";
+import { goalsStageUiContribution } from "./ui.js";
+import { goalsManifest } from "./manifest.js";
 
-/**
- * This plugin's entry in the built-in catalog (W5-02). `node scripts/generate-plugin-registry.mjs` lists it in
- * apps/workbench/src/builtin-plugins.ts; change the entry here, then regenerate.
- */
+/** Build input for this package. The application loads its installed files. */
 export const registration: PluginRegistration = {
   manifest: goalsManifest,
   create: createGoalsPlugin,
@@ -19,20 +15,7 @@ export const registration: PluginRegistration = {
 /** This plugin's own workbench entry: its stage contributions, frame stylesheet and page client. */
 export const workbench: PluginWorkbenchRegistration = {
   order: 19,
-  contributions: [
-    goalsStageUiContribution,
-    goalsPolicyUiContribution,
-    goalsProposalUiContribution,
-    goalsRelationUiContribution,
-    goalsTreeUiContribution,
-    goalsMomentumUiContribution,
-    goalsDocumentUiContribution,
-    goalsContextUiContribution,
-    goalsStatusUiContribution,
-    goalsFactorsUiContribution,
-    goalsDialogsUiContribution,
-  ],
+  contributions: [goalsStageUiContribution],
   stylesheet: GOALS_WORKBENCH_STYLESHEET,
-  clientFactory: GOALS_CLIENT_FACTORY_SCRIPT,
-  clientMounts: "surfaces",
+  clientFactory: new URL("./client.mjs", import.meta.url),
 };

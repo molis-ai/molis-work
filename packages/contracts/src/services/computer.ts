@@ -3,8 +3,8 @@
  * Home: one work at a time may use it, and the person can pause, stop, take over and hand back at any time. The tab
  * hears state and the target app's pictures over one socket at `COMPUTER_SOCKET_PATH`, authenticated like the browser's.
  *
- * Binary socket messages are pictures (PNG) of the app the Assistant is looking at — only that app's window, password
- * fields covered; everything else is JSON.
+ * Binary socket messages are pictures (PNG) of the app the Assistant is looking at — only that app's window (captures showing
+ * another process or an uncovered password field are refused before leaving the helper); everything else is JSON.
  */
 export const COMPUTER_SOCKET_PATH = "/computer";
 
@@ -51,8 +51,8 @@ export interface ComputerState {
   readonly presence: { readonly locked: boolean; readonly away: boolean; readonly reason: string | null };
   readonly control: {
     readonly mode: ComputerControlMode;
-    /** The work (session) using the computer; null when none. */
-    readonly work_id: string | null;
+    /** The session whose round holds the computer (the Assistant's, Coding's, a workflow's or another plugin's); null when none. */
+    readonly session_id: string | null;
     readonly paused_reason: "person-input" | "person" | null;
     readonly activity: ComputerActivity | null;
   };
@@ -70,11 +70,10 @@ export type ComputerClientMessage =
   | { readonly type: "visible"; readonly visible: boolean }
   | { readonly type: "pause" }
   | { readonly type: "takeover" }
-  | { readonly type: "handback" }
-  /** Ends the round using the computer. */
-  | { readonly type: "stop" };
+  | { readonly type: "handback" };
 
 export type ComputerServerMessage =
   | { readonly type: "ready" }
   | { readonly type: "state"; readonly state: ComputerState }
-  | { readonly type: "error"; readonly message: string };
+  /** A refusal: `message` is the sentence in the reader's language, read from the dictionary words `text_key` names (decision 97). */
+  | { readonly type: "error"; readonly code: string; readonly text_key: string; readonly message: string };

@@ -1,3 +1,4 @@
+import { declarationRefusal } from "./fixtures/declaration-manifest.js";
 import { agentPrompt, declarationsOf } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -5,7 +6,7 @@ import { existsSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginManifest, PluginPackageBundle, PluginPackagePayload } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { MemoryPluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
 import { PluginInstallService, PluginPackageStore, readCodePackage } from "@molis-ai/molis-work-app-local-host";
@@ -68,7 +69,8 @@ for (const [label, change, refusal] of [
   ["no body path", { body: undefined }, /要写 body/],
   ["no description", { description: undefined }, /要写 description/],
   ["no applies_to", { applies_to: undefined }, /要写 applies_to/],
-  ["an applies_to outside the list", { applies_to: "everyone" }, /applies_to「everyone」不是这里有的场景/],
+  // The install service refuses it (the scene is not one the plugin or an enabled plugin declares) with its own words naming the method.
+  ["an applies_to outside the list", { applies_to: "everyone" }, { code: "plugin.declaration_invalid", text_key: "workbench.plugin-install.error.scene-unavailable", text_args: { skill: "校对" } }],
 ] as const) {
   test(`RAC-2637 S-105 SKP-08 SKC-03 a packaged method with ${label} is refused before any install effect`, async () => {
     const h = await previewHarness();
@@ -78,7 +80,7 @@ for (const [label, change, refusal] of [
         for (const key of Object.keys(method)) if (method[key] === undefined) delete method[key];
         Object.assign(manifest, { methods: [method] });
       });
-      await assert.rejects(h.service.preview({ bundle: rawPackage(payload) }, previewWho), refusal); h.unchanged();
+      await assert.rejects(h.service.preview({ bundle: rawPackage(payload) }, previewWho), refusal instanceof RegExp ? declarationRefusal(refusal) : refusal); h.unchanged();
     } finally { await h.close(); }
   });
 }
@@ -90,29 +92,36 @@ test("SKP-08 SKC-03 the three-key method of the earlier package format is refuse
       Object.assign(manifest, { methods: [{ name: "校对", purpose: "逐项核对事实", body: "skills/old/method.md" }] });
       files["skills/old/method.md"] = "逐条核对可验证的事实。"; delete files[METHOD_BODY];
     });
-    await assert.rejects(h.service.preview({ bundle: rawPackage(payload) }, previewWho), (error: unknown) => {
-      assert.equal((error as { code?: string }).code, "plugin.declaration_invalid"); assert.match(String((error as Error).message), /方法声明不合法/); return true;
-    });
+    const refused = declarationRefusal(/方法声明不合法/);
+    await assert.rejects(h.service.preview({ bundle: rawPackage(payload) }, previewWho), refused);
     h.unchanged();
-    assert.throws(() => readCodePackage(payload), /方法声明不合法/);
+    assert.throws(() => readCodePackage(payload), refused);
   } finally { await h.close(); }
 });
 
 /** The refusal a package check throws, as the install preview reads it: the message and the problems it lists. */
 function refusalOf(run: () => unknown): { message: string; problems: unknown } {
   try { run(); } catch (error) {
-    assert.equal((error as { code?: string }).code, "plugin.declaration_invalid");
-    return { message: (error as Error).message, problems: (error as { details?: { problems?: unknown } }).details?.problems };
+    assert.ok(error instanceof ActionError);
+    assert.equal(error.code, "plugin.declaration_invalid");
+    assert.equal(error.text_key, "common.error.invalid");
+    return { message: error.message, problems: error.details?.problems };
   }
   assert.fail("the package was read");
 }
 
+/** No unquoted paths, extra fields or control characters before the full list of escaped paths. */
+function assertDiagnosticPaths(message: string, paths: string[]): void {
+  const first = message.indexOf('"');
+  assert.match(message.slice(0, first), /^[A-Za-z]+(?: [A-Za-z]+)* $/u);
+  assert.equal(message.slice(first), paths.map(path => JSON.stringify(path)).join(", "));
+}
+
 test("SKP-08 SKC-03 a packaged method whose body file is missing is refused naming the Skill and the quoted path", () => {
   const { payload } = textPackage(undefined, (_manifest, files) => { delete files[METHOD_BODY]; });
-  assert.deepEqual(refusalOf(() => readCodePackage(payload)), {
-    message: `${JSON.stringify(METHOD_BODY)}：包里找不到`,
-    problems: [{ skill_id: METHOD, path: METHOD_BODY, reason: "包里找不到" }],
-  });
+  const { message, problems } = refusalOf(() => readCodePackage(payload));
+  assertDiagnosticPaths(message, [METHOD_BODY]);
+  assert.deepEqual(problems, [{ skill_id: METHOD, path: METHOD_BODY, reason: "包里找不到" }]);
 });
 
 test("RAC-2637 S-105 extra Agent fields permit preview and supply neither prompt bodies nor permissions", async () => {
@@ -145,11 +154,11 @@ test("RAC-2637 S-105 extra Agent fields permit preview and supply neither prompt
     assert.deepEqual(preview.preview.declarations, baseline.preview.declarations);
     h.unchanged();
   } finally { await h.close(); }
-  assert.throws(() => parsePluginManifest({ ...payload.manifest, agent: agent(true), prompts: [{ ...REVIEWER, layer: "task" }, CHECKER] }), /layer task cannot be declared/);
-  assert.throws(() => parsePluginManifest({ ...payload.manifest, databases: { foreign: {} } }), /databases.*foreign/);
+  assert.throws(() => parsePluginManifest({ ...payload.manifest, agent: agent(true), prompts: [{ ...REVIEWER, layer: "task" }, CHECKER] }), declarationRefusal(/layer task cannot be declared/));
+  assert.throws(() => parsePluginManifest({ ...payload.manifest, databases: { foreign: {} } }), declarationRefusal(/databases.*foreign/, "plugin.manifest_invalid"));
   const ownerFiles = { read_permission: "storage:private", write_permission: "storage:private", entries: [{ name: "notes", kind: "directory" }] };
   assert.doesNotThrow(() => parsePluginManifest({ ...payload.manifest, owner_files: ownerFiles }));
-  assert.throws(() => parsePluginManifest({ ...payload.manifest, owner_files: { ...ownerFiles, foreign: true } }), /owner_files.*foreign/);
+  assert.throws(() => parsePluginManifest({ ...payload.manifest, owner_files: { ...ownerFiles, foreign: true } }), declarationRefusal(/owner_files.*foreign/, "plugin.manifest_invalid"));
 });
 
 test("RAC-383 S-84 every file outside the code package format is named, quoted and cut to 200 units", async () => {
@@ -159,12 +168,21 @@ test("RAC-383 S-84 every file outside the code package format is named, quoted a
   payload.files.sort((a, b) => a.path.localeCompare(b.path, "en"));
   const { message, problems } = refusalOf(() => readCodePackage(payload));
   const reason = "插件包的格式里没有这个文件";
-  assert.deepEqual(problems, [long, odd].sort((a, b) => a.localeCompare(b, "en")).map(path => ({ path: path === long ? shown : path, reason })));
-  assert.equal(message, (problems as Array<{ path: string }>).map(problem => `${JSON.stringify(problem.path)}：${reason}`).join("；"));
+  const paths = [long, odd].sort((a, b) => a.localeCompare(b, "en")).map(path => path === long ? shown : path);
+  assert.deepEqual(problems, paths.map(path => ({ path, reason })));
+  assertDiagnosticPaths(message, paths);
+  assert.ok(!message.includes(long) && !message.includes(reason));
   assert.ok(message.includes(JSON.stringify(odd)) && !message.includes(odd), "a line break in a path stays escaped in the message");
   const h = await previewHarness();
   try {
-    await assert.rejects(h.service.preview({ bundle: rawPackage(payload) }, previewWho), (error: unknown) => (error as Error).message === message);
+    await assert.rejects(h.service.preview({ bundle: rawPackage(payload) }, previewWho), (error: unknown) => {
+      assert.ok(error instanceof ActionError);
+      assert.equal(error.code, "plugin.declaration_invalid");
+      assert.equal(error.text_key, "common.error.invalid");
+      assert.equal(error.message, message);
+      assert.deepEqual(error.details?.problems, problems);
+      return true;
+    });
     h.unchanged();
   } finally { await h.close(); }
 });
@@ -208,7 +226,7 @@ for (const [label, change, problem] of [
     if (label.includes("UTF-8")) payload.files.find(file => file.path === "prompts/reviewer.md")!.content_base64 = Buffer.from([0xff, 0xfe, 0x41]).toString("base64");
     assert.deepEqual(refusalOf(() => readCodePackage(payload)).problems, [problem]);
     const h = await previewHarness();
-    try { await assert.rejects(h.service.preview({ bundle: rawPackage(payload) }, previewWho), /Prompt /); h.unchanged(); } finally { await h.close(); }
+    try { await assert.rejects(h.service.preview({ bundle: rawPackage(payload) }, previewWho), declarationRefusal(/Prompt /)); h.unchanged(); } finally { await h.close(); }
   });
 }
 

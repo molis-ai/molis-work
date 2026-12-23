@@ -17,8 +17,8 @@ import {
 } from "@molis-ai/molis-work-contracts/services/blueprints";
 import { assertJsonMatches } from "@molis-ai/molis-work-plugin-sdk";
 import { say, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { blueprintProvider, type DiscoveredSetting, type SettingBinding, type SettingsAccess } from "@molis-ai/molis-work-service-blueprints";
-import { renderSceneReview, sceneReviewPage } from "../apps/workbench/dist/browser/scene-review-view.js";
+import { blueprintProvider, type DiscoveredSetting, type AdoptionAccess, type SettingBinding } from "@molis-ai/molis-work-service-blueprints";
+import { renderSceneReview, sceneReviewPage } from "../apps/workbench/src/browser/scene-onboarding.js";
 import { shippedPagePack, withPagePacks } from "./fixtures/page-text-packs.js";
 
 const PLUGIN_OWNER = "com.example.notes";
@@ -349,7 +349,9 @@ for (const literal of [false, true]) test(`scene adoption and undo resolve refus
   ]);
 
   let mode: "apply" | "undo" = "apply";
-  const access: SettingsAccess = {
+  const access: AdoptionAccess = {
+    installedPlugins: () => new Map(), contentOwners: () => [], connected: async () => false,
+    invoke: async () => assert.fail("only settings are adopted here"),
     async discover() { return discovered; },
     async read(_binding, keys) {
       return keys.map(k => state.get(k)!);
@@ -371,7 +373,7 @@ for (const literal of [false, true]) test(`scene adoption and undo resolve refus
           });
         }
         if (input.key === "notes.unknown_lock") {
-          throw new ActionError("notes.sqlite_lock_0x99", "RAW_DEBUG_SQLITE_LOCK_0x99", {
+          throw new ActionError("notes.sqlite_lock_0x99", "RAW_DEBUG_SQLITE_LOCK_0x99", { text_key: "",
             kind: "conflict",
           });
         }
@@ -402,7 +404,7 @@ for (const literal of [false, true]) test(`scene adoption and undo resolve refus
         });
       }
       if (input.key === "notes.undo_unknown") {
-        throw new ActionError("notes.revert_denied_raw", "RAW_DEBUG_UNDO_OWNER_REFUSED", {
+        throw new ActionError("notes.revert_denied_raw", "RAW_DEBUG_UNDO_OWNER_REFUSED", { text_key: "",
           kind: "forbidden",
         });
       }
@@ -414,6 +416,7 @@ for (const literal of [false, true]) test(`scene adoption and undo resolve refus
     home,
     locale: () => "zh",
     access: async () => access,
+    packs: () => [],
     projectExists: async () => true,
     ensureProject: async () => {},
     notify: () => {},
@@ -476,12 +479,12 @@ for (const literal of [false, true]) test(`scene adoption and undo resolve refus
     return { preview: previewRes, applied: applyRes };
   });
 
-  // Stored errors keep raw debug message and structured text_key/text_args rather than baking adoption-time Chinese translations.
+  // Stored errors retain only the refusal code and its words. No diagnostic or adoption-time translation is saved.
   const stepKnown = applied.steps.find(s => s.part_id === "p-known")!;
   assert.equal(stepKnown.state, "failed");
   assert.deepEqual(stepKnown.error, {
     code: "actions.input_invalid",
-    message: "RAW_DEBUG_ENDPOINT_TOO_LONG_INTERNAL",
+    message: "actions.input_invalid",
     text_key: "common.input-mismatch.too_long",
     text_args: { field: "endpoint", limit: 64 },
   });
@@ -490,7 +493,7 @@ for (const literal of [false, true]) test(`scene adoption and undo resolve refus
   assert.equal(stepPlugin.state, "failed");
   assert.deepEqual(stepPlugin.error, {
     code: "notes.quota_exceeded",
-    message: "RAW_DEBUG_PLUGIN_QUOTA_INTERNAL",
+    message: "notes.quota_exceeded",
     text_key: "notes.error.quota",
     text_owner: PLUGIN_OWNER,
     text_args: { max: 3 },
@@ -500,7 +503,7 @@ for (const literal of [false, true]) test(`scene adoption and undo resolve refus
   assert.equal(stepUnknown.state, "failed");
   assert.deepEqual(stepUnknown.error, {
     code: "notes.sqlite_lock_0x99",
-    message: "RAW_DEBUG_SQLITE_LOCK_0x99",
+    message: "notes.sqlite_lock_0x99",
   });
 
   // Switch language zh -> en -> ja, re-read adoption each time, and verify rendered DOM shows active language without stale text or raw debug message!
@@ -546,7 +549,7 @@ for (const literal of [false, true]) test(`scene adoption and undo resolve refus
   assert.equal(undoConflict.state, "failed");
   assert.deepEqual(undoConflict.error, {
     code: "actions.conflict",
-    message: "RAW_DEBUG_UNDO_LAYER_MOVED",
+    message: "actions.conflict",
     text_key: "common.error.conflict",
   });
 
@@ -554,7 +557,7 @@ for (const literal of [false, true]) test(`scene adoption and undo resolve refus
   assert.equal(undoUnknown.state, "failed");
   assert.deepEqual(undoUnknown.error, {
     code: "notes.revert_denied_raw",
-    message: "RAW_DEBUG_UNDO_OWNER_REFUSED",
+    message: "notes.revert_denied_raw",
   });
 
   const zhConflictWord = withPagePacks("zh", zhPacks, () => uiText.text("common.error.conflict"));

@@ -1,3 +1,4 @@
+import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
 import type {
   PluginManifest,
   PluginRequirementDeclaration,
@@ -24,18 +25,17 @@ export interface PluginResolutionDiagnostic {
   code: PluginResolutionDiagnosticCode;
   plugin_id: string;
   message: string;
+  text_key: string;
   /** Contract identity this diagnostic is about, when there is exactly one. */
   contract?: string;
 }
 
-export interface PluginCapabilityProvider {
-  capability_id: string;
-}
+/** Whether a capability is offered to this Plugin from outside `manifests`: by the platform, or by a Plugin another supervisor runs. */
+export type PluginCapabilityOffered = (capabilityId: string, pluginId: string) => boolean;
 
 export interface PluginResolutionInput {
   manifests: readonly PluginManifest[];
-  /** Capabilities the Host itself provides through Modules and Services. */
-  hostCapabilities?: readonly PluginCapabilityProvider[];
+  offered?: PluginCapabilityOffered;
 }
 
 export interface PluginResolution {
@@ -54,17 +54,6 @@ export interface PluginResolution {
   diagnostics: PluginResolutionDiagnostic[];
 }
 
-function capabilityKey(capabilityId: string): string {
-  return capabilityId;
-}
-
-/** A provided capability identifier (plain capability_id; no legacy `@N` suffix). */
-function parseProvided(entry: string): PluginCapabilityProvider | null {
-  const trimmed = entry.trim();
-  if (trimmed === "" || trimmed.includes("@")) return null;
-  return { capability_id: trimmed };
-}
-
 function portTypeKey(artifactTypeId: string, schemaVersion: number): string {
   return `${artifactTypeId}@${schemaVersion}`;
 }
@@ -77,22 +66,25 @@ function requirementsOf(manifest: PluginManifest): readonly PluginRequirementDec
   return declaresOnly(manifest) ? [] : manifest.requires ?? [];
 }
 
+/** What this Plugin offers others: its own actions, and what `capabilities.provides` names. */
+export function offeredCapabilities(manifest: Pick<PluginManifest, "capabilities" | "actions">): ReadonlySet<string> {
+  return new Set([...manifest.capabilities?.provides ?? [], ...(manifest.actions ?? []).map(action => action.capability_id)]);
+}
+
+/** The capabilities this Plugin cannot start without. */
+export function requiredCapabilities(manifest: PluginManifest): readonly PluginRequirementDeclaration[] {
+  return requirementsOf(manifest).filter(requirement => requirement.optional !== true);
+}
+
 export function resolvePluginActivation(input: PluginResolutionInput): PluginResolution {
   const diagnostics: PluginResolutionDiagnostic[] = [];
   const manifests = [...input.manifests].sort((left, right) =>
-    left.plugin_uuid.localeCompare(right.plugin_uuid));
+    compareCodeUnits(left.plugin_uuid, right.plugin_uuid));
 
   const providersByCapability = new Map<string, string[]>();
-  for (const provider of input.hostCapabilities ?? []) {
-    const key = capabilityKey(provider.capability_id);
-    providersByCapability.set(key, [...(providersByCapability.get(key) ?? []), "@host"]);
-  }
   const producedPortTypes = new Set<string>();
   for (const manifest of manifests) {
-    for (const entry of manifest.capabilities.provides) {
-      const provided = parseProvided(entry);
-      if (!provided) continue;
-      const key = capabilityKey(provided.capability_id);
+    for (const key of offeredCapabilities(manifest)) {
       providersByCapability.set(key, [...(providersByCapability.get(key) ?? []), manifest.plugin_uuid]);
     }
     for (const output of manifest.ports?.outputs ?? []) {
@@ -108,40 +100,39 @@ export function resolvePluginActivation(input: PluginResolutionInput): PluginRes
   for (const manifest of manifests) {
     const needs = new Set<string>();
     for (const requirement of requirementsOf(manifest)) {
-      const key = capabilityKey(requirement.capability_id);
+      const key = requirement.capability_id;
       const providers = (providersByCapability.get(key) ?? [])
         .filter((provider) => provider !== manifest.plugin_uuid);
       const selfProvided = (providersByCapability.get(key) ?? []).includes(manifest.plugin_uuid);
       if (selfProvided) {
         diagnostics.push({
-          code: "plugin.capability_self_provided",
+          code: "plugin.capability_self_provided", text_key: "common.error.invalid",
           plugin_id: manifest.plugin_uuid,
           contract: key,
-          message: `${manifest.plugin_uuid} 不能依赖自己提供的 Capability ${key}`,
+          message: `Plugin ${manifest.plugin_uuid} requires its own capability ${key}`,
         });
       }
       if (providers.length === 0) {
+        if (input.offered?.(key, manifest.plugin_uuid)) continue;
         if (requirement.optional === true) {
           diagnostics.push({
-            code: "plugin.capability_optional_missing",
+            code: "plugin.capability_optional_missing", text_key: "common.error.unavailable",
             plugin_id: manifest.plugin_uuid,
             contract: key,
-            message: `可选依赖 ${key} 没有提供者：${manifest.plugin_uuid} 以降级方式运行`,
+            message: `No provider for optional dependency ${key}`,
           });
           continue;
         }
         diagnostics.push({
-          code: "plugin.capability_missing",
+          code: "plugin.capability_missing", text_key: "workbench.plugin-runtime.error.dependency-unavailable",
           plugin_id: manifest.plugin_uuid,
           contract: key,
-          message: `必需依赖 ${key} 没有提供者：${requirement.reason}`,
+          message: `No provider for required dependency ${key}`,
         });
         blocked.add(manifest.plugin_uuid);
         continue;
       }
-      for (const provider of providers) {
-        if (provider !== "@host") needs.add(provider);
-      }
+      for (const provider of providers) needs.add(provider);
     }
     dependencies.set(manifest.plugin_uuid, needs);
 
@@ -150,10 +141,10 @@ export function resolvePluginActivation(input: PluginResolutionInput): PluginRes
       const key = portTypeKey(port.artifact_type_id, port.schema_version);
       if (!producedPortTypes.has(key)) {
         diagnostics.push({
-          code: "plugin.port_type_unsatisfiable",
+          code: "plugin.port_type_unsatisfiable", text_key: "workbench.plugin-runtime.error.input-unavailable",
           plugin_id: manifest.plugin_uuid,
           contract: key,
-          message: `输入端口 ${port.port} 需要 ${key}，当前没有任何插件产出该类型`,
+          message: `No producer for type ${key} required by input ${port.port}`,
         });
       }
     }
@@ -171,9 +162,9 @@ export function resolvePluginActivation(input: PluginResolutionInput): PluginRes
       const cycle = start >= 0 ? [...stack.slice(start), pluginId] : [pluginId, pluginId];
       for (const member of cycle) inCycle.add(member);
       diagnostics.push({
-        code: "plugin.dependency_cycle",
+        code: "plugin.dependency_cycle", text_key: "common.error.invalid",
         plugin_id: pluginId,
-        message: `依赖成环：${cycle.join(" → ")}`,
+        message: `Plugin dependency cycle: ${cycle.join(" -> ")}`,
       });
       return;
     }
@@ -203,10 +194,10 @@ export function resolvePluginActivation(input: PluginResolutionInput): PluginRes
         if (blocked.has(dependency)) {
           blocked.add(manifest.plugin_uuid);
           diagnostics.push({
-            code: "plugin.capability_missing",
+            code: "plugin.capability_missing", text_key: "workbench.plugin-runtime.error.dependency-unavailable",
             plugin_id: manifest.plugin_uuid,
             contract: dependency,
-            message: `依赖的插件 ${dependency} 未能激活`,
+            message: `Plugin dependency ${dependency} failed to activate`,
           });
           changed = true;
           break;

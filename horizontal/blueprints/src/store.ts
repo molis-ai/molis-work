@@ -1,16 +1,98 @@
 import { randomUUID } from "node:crypto";
-import { existsSync } from "node:fs";
 import type { SQLInputValue, SQLOutputValue } from "node:sqlite";
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { Blueprint, BlueprintPart } from "@molis-ai/molis-work-contracts/platform/blueprints";
-import { finishCursorPage, pageSize, type Page } from "@molis-ai/molis-work-contracts/platform/refresh";
+import type { Blueprint, BlueprintPart, BlueprintSource } from "@molis-ai/molis-work-contracts/platform/blueprints";
+import { pageSize, type Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { EffectiveSetting, SettingEntryDeclaration, SettingsWriteInput } from "@molis-ai/molis-work-contracts/platform/settings";
 import { blueprintsErrors, type BlueprintAdoptionPreviewResult, type BlueprintApplyStep, type BlueprintDraftResult,
   type BlueprintDraftSaveInput, type BlueprintDraftSnapshot, type BlueprintLibraryInput, type BlueprintLibraryPageInput, type BlueprintLibraryResult, type BlueprintOwnerReceipt, type UndoStep } from "@molis-ai/molis-work-contracts/services/blueprints";
-import { canonicalJsonText, inspectBlueprint, pageCursor } from "@molis-ai/molis-work-plugin-sdk";
+import { canonicalJsonText, inspectBlueprint, readFields } from "@molis-ai/molis-work-plugin-sdk";
 import { textRefProblems } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { homeSqlitePath, openHomeBlockDatabase } from "@molis-ai/molis-work-storage";
-import { BLUEPRINTS_HOME_TABLES, BLUEPRINTS_STORE } from "./schema.js";
+import { openHomeBlockDatabase, readKeysetPage, homeTransaction, type HomeTables, type SqliteBaseline, type HomeDatabaseResult } from "@molis-ai/molis-work-storage";
+import { personalConfigJournal, personalConfigReplica, type ReplicaDatabase } from "@molis-ai/molis-work-sync-journal";
+import type { StepPlan } from "./owners.js";
+
+/** What a preview is made from: a draft at one revision, or a package's scene in the reader's language. */
+export interface SceneSnapshot { source: BlueprintSource; blueprint: Blueprint; locale: string }
+/** The plugins a scene opens, by `plugin_uuid`. */
+export const pluginsOpened = (blueprint: Blueprint) => blueprint.parts.flatMap(({ proposal }) => proposal.kind === "plugin" && !proposal.put_away ? [proposal.plugin_uuid] : []);
+
+const namespace = "personal_blueprints";
+const blueprintConfigJournal = personalConfigJournal(namespace, "blueprint_drafts", row => `${row}.draft_id`, row => `${row}.project_id IS NULL`);
+const invalidSynced = () => new ActionError("actions.input_invalid", "Invalid synced personal blueprint", { text_key: "common.error.invalid" });
+const refuseSynced = (): never => { throw invalidSynced(); };
+const validId = (id: string) => /^[a-zA-Z0-9_.-]{1,200}$/u.test(id);
+
+function portable(value: unknown) {
+  const draft = readFields(value, ["locale", "blueprint"], refuseSynced);
+  if (typeof draft.locale !== "string" || !/^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*$/u.test(draft.locale)
+    || !draft.blueprint || typeof draft.blueprint !== "object" || inspectBlueprint(draft.blueprint as Blueprint, { source: "draft" }).length) throw invalidSynced();
+  return { locale: draft.locale, blueprint: draft.blueprint };
+}
+
+export function blueprintConfigReplica(db: ReplicaDatabase, actor: string, spaceId: string, authorize: () => void) {
+  return personalConfigReplica(db, namespace, { spaceId, authorize }, {
+    key(id) { if (!validId(id)) throw invalidSynced(); },
+    read(id) {
+      const row = db.prepare("SELECT locale,blueprint_json FROM blueprint_drafts WHERE draft_id=? AND actor_id=? AND project_id IS NULL").get(id, actor);
+      return row ? portable({ locale: row.locale, blueprint: JSON.parse(String(row.blueprint_json)) }) : null;
+    },
+    readReceived: (_id, data) => portable(data),
+    apply(id, data) {
+      const existing = db.prepare("SELECT actor_id,project_id,revision FROM blueprint_drafts WHERE draft_id=?").get(id);
+      if (existing && (existing.actor_id !== actor || existing.project_id !== null)) throw new ActionError("actions.forbidden", "Blueprint belongs to a different scope", { text_key: "common.error.forbidden" });
+      if (data === null) {
+        db.prepare("DELETE FROM blueprint_drafts WHERE draft_id=? AND actor_id=? AND project_id IS NULL").run(id, actor);
+        return;
+      }
+      const draft = portable(data);
+      const revision = Number(existing?.revision ?? 0) + 1;
+      if (!Number.isSafeInteger(revision)) throw invalidSynced();
+      db.prepare(`INSERT INTO blueprint_drafts(draft_id,actor_id,project_id,revision,locale,blueprint_json) VALUES(?,?,NULL,?,?,?)
+        ON CONFLICT(draft_id) DO UPDATE SET revision=excluded.revision,locale=excluded.locale,blueprint_json=excluded.blueprint_json`)
+        .run(id, actor, revision, draft.locale, JSON.stringify(draft.blueprint));
+    },
+  });
+}
+
+export const BLUEPRINTS_STORE = "home";
+const BLUEPRINTS_SCHEMA = `
+    CREATE TABLE IF NOT EXISTS blueprint_drafts (
+      draft_id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, project_id TEXT, revision INTEGER NOT NULL,
+      locale TEXT NOT NULL, blueprint_json TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS adoptions (
+      preview_id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, origin_project TEXT, origin_detached INTEGER NOT NULL DEFAULT 0, project_id TEXT,
+      preview_json TEXT NOT NULL, title_json TEXT NOT NULL, adoption_id TEXT UNIQUE, apply_request TEXT, selection_json TEXT,
+      undo_request TEXT, undo_operation TEXT
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS adoptions_personal_request ON adoptions (actor_id, apply_request) WHERE origin_project IS NULL;
+    CREATE UNIQUE INDEX IF NOT EXISTS adoptions_project_request ON adoptions (actor_id, origin_project, apply_request) WHERE origin_project IS NOT NULL AND origin_detached=0;
+    CREATE TABLE IF NOT EXISTS adoption_steps (
+      preview_id TEXT NOT NULL REFERENCES adoptions(preview_id) ON DELETE CASCADE,
+      part_id TEXT NOT NULL, position INTEGER NOT NULL, plan_json TEXT NOT NULL,
+      apply_json TEXT NOT NULL, undo_json TEXT, revision INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (preview_id, part_id)
+    );
+  ` + blueprintConfigJournal.schema;
+
+function forgetBlueprintsProject(db: Pick<ReturnType<typeof openHomeBlockDatabase>, "prepare">, projectId: string): void {
+  db.prepare("DELETE FROM adoptions WHERE project_id=? OR (adoption_id IS NULL AND origin_project=?)").run(projectId, projectId);
+  db.prepare("UPDATE adoptions SET origin_detached=1 WHERE origin_project=?").run(projectId);
+  db.prepare("DELETE FROM blueprint_drafts WHERE project_id=?").run(projectId);
+}
+
+export const BLUEPRINTS_BASELINE: SqliteBaseline = { version: 1, schema: BLUEPRINTS_SCHEMA };
+export const BLUEPRINTS_HOME_TABLES: HomeTables = {
+  block: "home",
+  owner: "horizontal/blueprints",
+  schema: BLUEPRINTS_SCHEMA,
+  forgetProject: {
+    id: "blueprints",
+    label: null,
+    forget: forgetBlueprintsProject,
+  },
+};
 
 export interface SettingBinding {
   readonly provider_id: string;
@@ -21,6 +103,7 @@ export interface SettingBinding {
   readonly write: BlueprintOwnerReceipt["action"];
 }
 export interface SettingPlan {
+  kind: "setting";
   binding: SettingBinding;
   key: string;
   layer: BlueprintPart["layer"];
@@ -40,12 +123,9 @@ export interface DiscoveredSetting {
   unavailable?: string;
   unavailable_reason?: "owner_disabled";
 }
-export interface ObservedSetting extends DiscoveredSetting {
-  current: EffectiveSetting | undefined;
-}
 export interface StepRecord {
   part_id: string;
-  plan: SettingPlan | null;
+  plan: StepPlan | null;
   apply: BlueprintApplyStep;
   undo: UndoStep | null;
   revision: number;
@@ -67,20 +147,34 @@ type StoredStep = { part_id: string; plan_json: string; apply_json: string; undo
 // A personal adoption follows its actor. A newly created project may resume the specific adoption that created it.
 const visible = "actor_id=? AND ((origin_project IS ? AND origin_detached=0) OR (adoption_id IS NOT NULL AND project_id=?) OR json_extract(preview_json,'$.target.kind')='personal')";
 const scopeArgs = (scope: Scope) => [scope.actor_id, scope.project_id, scope.project_id] as const;
-const missing = () => new ActionError("actions.missing", "在当前范围找不到这份场景记录");
+const missing = () => new ActionError("actions.missing", "Blueprint record not found in this scope", { text_key: "workbench.blueprints.error.record-missing" });
+/** An adopted step whose undo has not let go of what it adopted. */
+const STILL_HELD = `json_extract(s.apply_json,'$.state')='applied'
+        AND (s.undo_json IS NULL OR json_extract(s.undo_json,'$.state') IN ('pending_verification','failed')
+          OR json_extract(s.undo_json,'$.reason')='owner_unavailable')`;
 /** The library's default page; a reader asks for another size with `page_size`. */
 const LIBRARY_PAGE_SIZE = 50;
 type LibraryRow = Record<string, SQLOutputValue>;
 /** One newest-first page of a library list, continued from the rowid its cursor names; the cursor is bound to the reader and the scope. */
 function newestFirst(db: ReturnType<typeof openHomeBlockDatabase>, scope: Scope, list: "drafts" | "adoptions", cursor: string | null | undefined,
   size: number, selectWhere: string, parameters: readonly SQLInputValue[]): Page<LibraryRow> {
-  const position = pageCursor(["integer"], scope.actor_id, ["blueprints.library", list, scope.project_id]);
-  const after = position.decode(cursor)?.[0];
-  const rows = db.prepare(`${selectWhere}${after === undefined ? "" : " AND rowid < ?"} ORDER BY rowid DESC LIMIT ?`)
-    .all(...parameters, ...(after === undefined ? [] : [after]), BigInt(size) + 1n) as LibraryRow[];
-  return finishCursorPage(rows, size, last => position.encode(Number(last.rowid)));
+  return readKeysetPage<LibraryRow>(db, {
+    request: { cursor, page_size: size },
+    defaultSize: LIBRARY_PAGE_SIZE,
+    selectWhere,
+    parameters,
+    columns: [{ name: "rowid", type: "integer" }],
+    direction: "desc",
+    reader: scope.actor_id,
+    resource: ["blueprints.library", list, scope.project_id],
+  });
 }
-const conflict = (message: string) => blueprintsErrors.step_conflict(message);
+function draftRow(db: ReturnType<typeof openHomeBlockDatabase>, scope: Scope, draftId: string) {
+  const row = db.prepare("SELECT revision, locale, blueprint_json FROM blueprint_drafts WHERE draft_id=? AND actor_id=? AND project_id IS ?")
+    .get(draftId, scope.actor_id, scope.project_id) as { revision: number; locale: string; blueprint_json: string } | undefined;
+  if (!row) throw missing();
+  return row;
+}
 
 export class AdoptionStore {
   constructor(private readonly home: string) {}
@@ -90,11 +184,7 @@ export class AdoptionStore {
     try { return fn(db); } finally { db.close(); }
   }
   private transaction<T>(fn: (db: ReturnType<typeof openHomeBlockDatabase>) => T): T {
-    return this.access(db => {
-      db.exec("BEGIN IMMEDIATE");
-      try { const value = fn(db); db.exec("COMMIT"); return value; }
-      catch (error) { db.exec("ROLLBACK"); throw error; }
-    });
+    return this.access(db => homeTransaction(db, () => fn(db) as HomeDatabaseResult<T>, BLUEPRINTS_HOME_TABLES.owner));
   }
 
   saveDraft(scope: Scope, input: BlueprintDraftSaveInput, locale: string): BlueprintDraftResult {
@@ -107,9 +197,7 @@ export class AdoptionStore {
       let previous: BlueprintDraftSnapshot | undefined;
       if (input.draft_id !== undefined) {
         draftId = input.draft_id;
-        const existing = db.prepare("SELECT revision, locale, blueprint_json FROM blueprint_drafts WHERE draft_id=? AND actor_id=? AND project_id IS ?")
-          .get(draftId, scope.actor_id, scope.project_id) as { revision: number; locale: string; blueprint_json: string } | undefined;
-        if (!existing) throw missing();
+        const existing = draftRow(db, scope, draftId);
         // D6: local draft saves use last-write-wins (ignoring stale expected_revision) and return previous for undo.
         revision = existing.revision + 1;
         previous = {
@@ -133,17 +221,20 @@ export class AdoptionStore {
     });
   }
 
+  /** The same person's draft kept outside every project; null when that is not where it is. */
+  draftOutside({ actor_id }: Scope, draftId: string): BlueprintDraftResult["draft"] | null {
+    const kept = this.access(db => db.prepare("SELECT 1 FROM blueprint_drafts WHERE draft_id=? AND actor_id=? AND project_id IS NULL").get(draftId, actor_id));
+    return kept ? this.draft({ actor_id, project_id: null }, draftId) : null;
+  }
   draft(scope: Scope, draftId: string): BlueprintDraftResult["draft"] {
     return this.access(db => {
-      const row = db.prepare("SELECT revision, locale, blueprint_json FROM blueprint_drafts WHERE draft_id=? AND actor_id=? AND project_id IS ?")
-        .get(draftId, scope.actor_id, scope.project_id) as { revision: number; locale: string; blueprint_json: string } | undefined;
-      if (!row) throw missing();
+      const row = draftRow(db, scope, draftId);
       return { source: { kind: "draft", draft_id: draftId, revision: row.revision }, locale: row.locale, blueprint: JSON.parse(row.blueprint_json) as Blueprint };
     });
   }
 
   /** Drafts and adoptions newest first, a page of each (P1-10); a handle reads the one record it names. */
-  library(scope: Scope, filter: BlueprintLibraryInput): BlueprintLibraryResult {
+  library(scope: Scope, filter: BlueprintLibraryInput): Omit<BlueprintLibraryResult, "packs"> {
     const handle = "adoption_id" in filter && filter.adoption_id !== undefined ? { by: "adoption_id", id: filter.adoption_id }
       : "preview_id" in filter && filter.preview_id !== undefined ? { by: "preview_id", id: filter.preview_id } : undefined;
     const paging = handle ? undefined : filter as BlueprintLibraryPageInput;
@@ -171,7 +262,7 @@ export class AdoptionStore {
     });
   }
 
-  savePreview(scope: Scope, preview: SavedPreview, title: Blueprint["title"], plans: ReadonlyMap<string, SettingPlan>): void {
+  savePreview(scope: Scope, preview: SavedPreview, title: Blueprint["title"], plans: ReadonlyMap<string, StepPlan>): void {
     this.transaction(db => {
       db.prepare("INSERT INTO adoptions (preview_id, actor_id, origin_project, project_id, preview_json, title_json) VALUES (?, ?, ?, ?, ?, ?)")
         .run(preview.preview_id, scope.actor_id, preview.target.kind === "personal" ? null : scope.project_id, preview.target.kind === "current_project" ? scope.project_id : null, JSON.stringify(preview), JSON.stringify(title));
@@ -202,11 +293,11 @@ export class AdoptionStore {
         .get(preview.preview_id, ...scopeArgs(scope)) as Pick<StoredAdoption, "origin_project" | "adoption_id" | "apply_request" | "selection_json"> | undefined;
       if (!current) throw missing();
       if (current.adoption_id) {
-        if (current.apply_request !== request || current.selection_json !== choice) throw conflict("此预览已按另一组选择采用");
+        if (current.apply_request !== request || current.selection_json !== choice) throw blueprintsErrors.step_conflict("Preview already applied with other choices", { key: "workbench.blueprints.error.already-applied" });
         return current.adoption_id;
       }
       if (db.prepare("SELECT 1 FROM adoptions WHERE actor_id=? AND origin_project IS ? AND origin_detached=0 AND apply_request=?").get(scope.actor_id, current.origin_project, request))
-        throw conflict("这次请求已用于其他预览");
+        throw blueprintsErrors.step_conflict("Request ID reused for another preview", { key: "common.error.conflict" });
       const adoptionId = randomUUID();
       const project = preview.target.kind === "new_project" ? "project-onboarding-" + randomUUID()
         : preview.target.kind === "current_project" ? scope.project_id : null;
@@ -221,6 +312,23 @@ export class AdoptionStore {
       WHERE preview_id=? AND part_id=? AND revision=?`).run(JSON.stringify(outcome), JSON.stringify(step.plan), previewId, step.part_id, step.revision).changes));
   }
 
+  /** Whether another adoption in the same space still holds the same thing; what the person keeps across projects is compared across all of them. */
+  sharedPart(actor: string, project: string | null, previewId: string, plan: StepPlan, same: (left: StepPlan, right: StepPlan) => boolean): boolean {
+    const everywhere = "layer" in plan && plan.layer === "personal";
+    return this.access(db => db.prepare(`SELECT s.plan_json FROM adoption_steps s JOIN adoptions a USING (preview_id)
+      WHERE a.actor_id=? AND a.preview_id<>? AND a.adoption_id IS NOT NULL AND (?=1 OR a.project_id IS ?)
+      AND json_extract(s.plan_json,'$.kind')=? AND ${STILL_HELD}`).all(actor, previewId, Number(everywhere), project, plan.kind)
+      .some(row => same(JSON.parse(String(row.plan_json)) as StepPlan, plan)));
+  }
+
+  /** The packages whose scenes this space still holds something of. Outside every project there is no space to hold anything. */
+  scenesInUse({ actor_id, project_id }: Scope): ReadonlySet<string> {
+    if (project_id === null) return new Set();
+    return this.access(db => new Set(db.prepare(`SELECT DISTINCT json_extract(a.preview_json,'$.source.plugin_id') AS plugin_id FROM adoption_steps s JOIN adoptions a USING (preview_id)
+      WHERE a.actor_id=? AND a.project_id=? AND a.adoption_id IS NOT NULL AND json_extract(a.preview_json,'$.source.kind')='package' AND ${STILL_HELD}`)
+      .all(actor_id, project_id).map(row => String(row.plugin_id))));
+  }
+
   /** A second scene may have adopted the same explicit layer without writing a new owner revision. */
   sharedSetting(actor: string, project: string | null, previewId: string, plan: SettingPlan, current: Extract<EffectiveSetting, { state: "ok" }>): boolean {
     const scoped = plan.layer === "project" || plan.binding.project_scoped;
@@ -232,9 +340,7 @@ export class AdoptionStore {
         COALESCE(json_extract(s.apply_json,'$.receipt.revision'),json_extract(s.plan_json,'$.expected_revision')) AS observed_revision FROM adoption_steps s JOIN adoptions a USING (preview_id)
         WHERE a.actor_id=? AND a.preview_id<>? AND a.adoption_id IS NOT NULL AND (?=0 OR a.project_id IS ?)
         AND json_extract(s.plan_json,'$.key')=? AND json_extract(s.plan_json,'$.layer')=?
-        AND json_extract(s.apply_json,'$.state')='applied'
-        AND (s.undo_json IS NULL OR json_extract(s.undo_json,'$.state') IN ('pending_verification','failed')
-          OR json_extract(s.undo_json,'$.reason')='owner_unavailable')`).all(actor, previewId, Number(scoped), project, plan.key, plan.layer);
+        AND ${STILL_HELD}`).all(actor, previewId, Number(scoped), project, plan.key, plan.layer);
       return rows.some(row => {
         const other = JSON.parse(String(row.plan_json)) as SettingPlan;
         if (layerRevision !== undefined && other.applied_layer_revision !== undefined) {
@@ -252,17 +358,8 @@ export class AdoptionStore {
       const row = db.prepare(`SELECT undo_operation, undo_request FROM adoptions WHERE adoption_id=? AND ${visible}`)
         .get(adoptionId, ...scopeArgs(scope)) as Pick<StoredAdoption, "undo_operation" | "undo_request"> | undefined;
       if (!row) throw missing();
-      if (row.undo_request === request && row.undo_operation !== op) throw conflict("这次请求已用于另一种操作");
+      if (row.undo_request === request && row.undo_operation !== op) throw blueprintsErrors.step_conflict("Request ID reused for another operation", { key: "common.error.conflict" });
       db.prepare("UPDATE adoptions SET undo_operation=?, undo_request=? WHERE adoption_id=?").run(op, request, adoptionId);
-    });
-  }
-
-  clearProject(projectId: string): void {
-    if (!existsSync(homeSqlitePath(this.home, BLUEPRINTS_STORE))) return;
-    this.transaction(db => {
-      db.prepare("DELETE FROM adoptions WHERE project_id=? OR (adoption_id IS NULL AND origin_project=?)").run(projectId, projectId);
-      db.prepare("UPDATE adoptions SET origin_detached=1 WHERE origin_project=?").run(projectId);
-      db.prepare("DELETE FROM blueprint_drafts WHERE project_id=?").run(projectId);
     });
   }
 }

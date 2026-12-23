@@ -10,9 +10,7 @@ export function resumeLoginOpening() {
   try {
     if (sessionStorage.getItem(openingKey) !== '1' || document.body.hasAttribute('data-account-entry')) return;
     sessionStorage.removeItem(openingKey);
-    if (document.body.hasAttribute('data-arrival')) {
-      sessionStorage.setItem('molis-work:arrived', document.body.dataset.onboardingMode === 'first_run' ? 'login' : '1');
-    }
+    if (document.body.hasAttribute('data-arrival')) sessionStorage.setItem('molis-work:arrived', '1');
   } catch { /* This handoff never blocks navigation. */ }
 }
 

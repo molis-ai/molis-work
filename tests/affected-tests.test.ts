@@ -28,9 +28,9 @@ const git = (...args: string[]) => execFileSync("git", ["-c", "commit.gpgsign=fa
 const put = (file: string, text: string) => { mkdirSync(path.dirname(path.join(repo, file)), { recursive: true }); writeFileSync(path.join(repo, file), text); };
 const read = (file: string) => readFileSync(path.join(repo, file), "utf8");
 
-/** A README with the 开发要求 section the selector reads: the must-run line, UI line, a scoped extra and a conditional part. */
-const readme = (name: string, lines: string[]) => `# ${name}\n\n## 开发要求\n\n- 负责：${name}\n- 不负责：other\n${lines.join("\n")}\n- 相关手册：none\n\n## 进一步阅读\n`;
-const run = (...tests: string[]) => `- 改动后必跑：\`node scripts/run-tests.mjs ${tests.join(" ")}\``;
+/** A README with the development requirements section the selector reads: the must-run line, UI line, a scoped extra and a conditional part. */
+const readme = (name: string, lines: string[]) => `# ${name}\n\n## Development requirements\n\n- Owns: ${name}\n- Does not own: other\n${lines.join("\n")}\n- Related handbooks: none\n\n## Further reading\n`;
+const run = (...tests: string[]) => `- Run after a change: \`node scripts/run-tests.mjs ${tests.join(" ")}\``;
 const workspacePackage = (dir: string, name: string, extraReadme: string[] = [], exports: Record<string, unknown> = {}) => {
   put(`${dir}/package.json`, JSON.stringify({ name, version: "0.0.0", private: true, exports: { ".": { types: "./dist/index.d.ts", import: "./dist/index.js" }, ...exports } }));
   put(`${dir}/README.md`, readme(dir, extraReadme));
@@ -88,9 +88,9 @@ before(() => {
   put("package.json", JSON.stringify({ name: "scratch", private: true }));
   workspacePackage("plugins/native/alpha", "@molis-ai/molis-work-plugin-alpha", [
     run("tests/alpha-readme.test.ts"),
-    "- 界面改动加跑（需要本机 Chrome）：`node scripts/run-tests.mjs tests/ui-flow.e2e.test.ts`；改到设置页再加跑 `tests/settings-area.e2e.test.ts`",
-    "- 助理验证：`node scripts/run-tests.mjs tests/assistant-extra.test.ts`",
-    "- 不变量：边界由 `tests/invariant-doc.test.ts` 守住",
+    "- Also run for UI changes (needs local Chrome): `node scripts/run-tests.mjs tests/ui-flow.e2e.test.ts`; for the settings page, also run `tests/settings-area.e2e.test.ts`",
+    "- Assistant check: `node scripts/run-tests.mjs tests/assistant-extra.test.ts`",
+    "- Invariants: `tests/invariant-doc.test.ts` holds the boundary",
   ]);
   workspacePackage("plugins/native/alpha/nested", "@molis-ai/molis-work-plugin-alpha-nested", [run("tests/nested-readme.test.ts")]);
   put("plugins/native/alpha/src/alpha.ts", alphaSource);
@@ -170,7 +170,7 @@ const restore = () => { git("reset", "-q", "--hard", "HEAD"); git("clean", "-q",
 // ---- what reads a changed file -------------------------------------------------------------------------------------------------
 test("a changed file selects its package's must-run tests, the tests that import it, the tests named for it and the tests that use its names", () => {
   const result = select(["plugins/native/alpha/src/alpha.ts"]);
-  assert.ok(reasonsOf(result, "tests/alpha-readme.test.ts").includes("readme"), "the README's 改动后必跑");
+  assert.ok(reasonsOf(result, "tests/alpha-readme.test.ts").includes("readme"), "the README's Run after a change");
   assert.ok(reasonsOf(result, "tests/reads-alpha.test.ts").includes("reads-file"), "a test that imports the file");
   assert.ok(reasonsOf(result, "tests/mentions-alpha.test.ts").includes("uses-name"), "a test of the package that calls computeAlphaTotal");
   assert.deepEqual(result.full, []);
@@ -335,10 +335,10 @@ test("the UI line of a README is selected for a UI change and not for another, a
   const ui = select(["plugins/native/alpha/src/client.ts"]);
   assert.ok(reasonsOf(ui, "tests/ui-flow.e2e.test.ts").includes("readme-ui"));
   assert.deepEqual(ui.ui, ["plugins/native/alpha/src/client.ts"]);
-  assert.equal(picked(ui).includes("tests/settings-area.e2e.test.ts"), false, "what follows 再加跑 is for that area only");
+  assert.equal(picked(ui).includes("tests/settings-area.e2e.test.ts"), false, "what follows \"also run\" is for that area only");
   assert.equal(picked(ui).includes("tests/assistant-extra.test.ts"), false);
-  assert.ok(ui.notes.some((text) => text.includes("助理验证") && text.includes("tests/assistant-extra.test.ts") && text.includes("--readme-extras")));
-  assert.ok(ui.notes.some((text) => text.includes("（条件）") && text.includes("tests/settings-area.e2e.test.ts")));
+  assert.ok(ui.notes.some((text) => text.includes("Assistant check") && text.includes("tests/assistant-extra.test.ts") && text.includes("--readme-extras")));
+  assert.ok(ui.notes.some((text) => text.includes("(conditional)") && text.includes("tests/settings-area.e2e.test.ts")));
   const extras = select(["plugins/native/alpha/src/client.ts"], { readmeExtras: true });
   assert.ok(picked(extras).includes("tests/assistant-extra.test.ts") && picked(extras).includes("tests/settings-area.e2e.test.ts"));
 });
@@ -390,12 +390,12 @@ test("a package over the limit still gets the browser tests named for it when th
   assert.equal(picked(select(["plugins/native/beta/src/main.ts"], { packageLimit: 3 })).includes("tests/beta-ui.e2e.test.ts"), false, "not a UI change");
 });
 
-test("readmeTests reads the unconditional tests of the 改动后必跑 and 界面改动加跑 lines and files the rest as extras", () => {
+test("readmeTests reads the unconditional tests of the Run after a change and Also run for UI changes lines and files the rest as extras", () => {
   const files = listFiles(repo), item = discoverPackages(repo, files).find((entry: { dir: string }) => entry.dir === "plugins/native/alpha");
   const result = readmeTests(repo, item);
   assert.deepEqual(result.mustRun, ["tests/alpha-readme.test.ts"]);
   assert.deepEqual(result.ui, ["tests/ui-flow.e2e.test.ts"]);
-  assert.deepEqual(result.extras.map((extra: { label: string; tests: string[] }) => [extra.label, extra.tests]), [["界面改动加跑（需要本机 Chrome）（条件）", ["tests/settings-area.e2e.test.ts"]], ["助理验证", ["tests/assistant-extra.test.ts"]]]);
+  assert.deepEqual(result.extras.map((extra: { label: string; tests: string[] }) => [extra.label, extra.tests]), [["Also run for UI changes (needs local Chrome) (conditional)", ["tests/settings-area.e2e.test.ts"]], ["Assistant check", ["tests/assistant-extra.test.ts"]]]);
   assert.deepEqual(readmeTests(repo, null), { mustRun: [], ui: [], extras: [] });
 });
 
@@ -1316,10 +1316,10 @@ const ASSEMBLY = [
   "apps/local-host/src/project-host.ts", "apps/local-host/src/project-plugins.ts", "apps/local-host/src/local-host.ts", "apps/local-host/src/project-capabilities.ts",
   "apps/local-host/src/web-server.ts", "apps/local-host/src/web-request.ts", "apps/local-host/src/web-catalog.ts", "apps/local-host/src/mcp-server.ts",
   "apps/local-host/src/system-agent-service.ts", "apps/local-host/src/home-side.ts", "apps/local-host/src/workbench-renderer.ts",
-  "apps/workbench/src/builtin-plugins.ts", "apps/workbench/src/browser-assets.ts", "apps/workbench/src/document-shell.ts", "apps/workbench/src/shell-page-renderer.ts",
+  "apps/local-host/src/preinstalled-packages.ts", "apps/workbench/src/browser-assets.ts", "apps/workbench/src/document-shell.ts", "apps/workbench/src/shell-page-renderer.ts",
   "apps/workbench/src/immersive-shell.ts", "apps/workbench/src/page-assets.ts", "apps/workbench/src/plugin-catalog.ts", "apps/workbench/src/plugin-workbench.ts",
-  "apps/workbench/src/renderer.ts", "apps/workbench/src/ui-composition.ts", "apps/workbench/src/scripts/client/initialization.ts",
-  "apps/workbench/src/scripts/client/plugin-workbench.ts",
+  "apps/workbench/src/renderer.ts", "apps/workbench/src/ui-composition.ts", "apps/workbench/src/browser/shell/initialization.ts",
+  "apps/workbench/src/browser/shell/plugin-workbench.ts",
   "apps/local-host/src/host-surfaces.ts", "apps/workbench/src/host-surfaces.ts",
 ];
 let realCache: { packages: unknown[]; index: ReturnType<typeof buildTestIndex> } | null = null;

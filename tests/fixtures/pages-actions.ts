@@ -1,7 +1,8 @@
-import { readMaterialUploads } from "../../apps/local-host/dist/material-documents.js";
+import { ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
+import { readMaterialUploads } from "@molis-ai/molis-work-service-materials";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
-import { pagesErrors, pagesManifest, createPagesActionHandlers, createPagesContentHandlers, ownPagesStores, preparePagesImport, PAGES_ACTION_PERMISSIONS,
+import { pagesErrors, pagesManifest, createPagesActionHandlers, createPagesContentHandlers, preparePagesImport, PAGES_ACTION_PERMISSIONS,
   type PagesImportFile, type PagesStore, type PagesActionPorts, type PreparedPagesImport } from "@molis-ai/molis-work-plugin-pages";
 
 /**
@@ -17,7 +18,7 @@ export async function preparePagesFileImport(files: readonly PagesImportFile[], 
     options.signal?.throwIfAborted();
     // The extractor's own failures are read by their code, as the plugin's `prepareImport` does.
     const code = typeof error === "object" && error !== null ? (error as { code?: unknown }).code : undefined;
-    if (error instanceof Error && typeof code === "string" && code.startsWith("material.")) throw pagesErrors.invalid(error.message);
+    if (error instanceof Error && typeof code === "string" && code.startsWith("material.")) throw pagesErrors.invalid(`Document reader refused the import (${code})`, { key: "pages.import.failed" });
     throw error;
   }
 }
@@ -31,7 +32,7 @@ interface PagesTestOptions {
 
 /** Isolated plugin tests still execute the production registry, validators and business handlers. */
 export function pagesTestPorts(store: PagesStore, projectId: string, options: PagesTestOptions = {}) {
-  const stores = ownPagesStores(run => run(store));
+  const stores = ownPartitionStores<PagesStore>(run => run(store));
   const { completeText, ...rest } = options;
   const complete = rest.complete ?? (completeText ? async (prompt: Parameters<NonNullable<PagesActionPorts["complete"]>>[0], callOptions: CompleteOptions) =>
     ({ text: await completeText(prompt, callOptions), validateResult: () => {} }) : undefined);
@@ -40,7 +41,7 @@ export function pagesTestPorts(store: PagesStore, projectId: string, options: Pa
   service.registerProvider({ provider: { provider_id: pagesManifest.plugin_uuid, title: "Pages", kind: "plugin", project_id: projectId },
     definitions: pagesManifest.actions!, handlers: [...createPagesActionHandlers({ ...stores, prepareImport: (files, caller) => preparePagesFileImport(files, { signal: caller.signal }),
       ...(complete ? { complete } : {}),
-      modelAvailability: () => complete ? { available: true } : { available: false, code: "actions.connection_required", reason: "请先配置文字模型" },
+      modelAvailability: () => complete ? { available: true } : { available: false, code: "actions.model_required", reason: "No text model", text_key: "common.error.model-required" },
     }), ...createPagesContentHandlers(actions)] });
   return { projectId, actions };
 }

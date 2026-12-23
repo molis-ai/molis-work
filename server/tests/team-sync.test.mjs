@@ -124,9 +124,11 @@ test('tenant catalog and guidance use the personal two-field transport with live
   const {plugins: _omitted, ...withoutPlugins} = value;
   for (const invalid of [withoutPlugins,{...value,spaceId:teamSpace('team-b')},
     ...[{id:'different'}, {title:' \t '}, {created_at:'now'}, {updated_at:'2026-02-30T00:00:00.000Z'},
-      {privateFields:'private'}].map(change => ({...value,project:{...value.project,...change}}))]) {
+      {apiKey:'secret'}, {accessToken:'secret'}, {userId:'victim'}, {personalMemory:'ref'}].map(change => ({...value,project:{...value.project,...change}}))]) {
     await deny(call('/v1/changes',{...create,mutation:{...create.mutation,value:invalid}}),403,'TEAM_PERSONAL_ASSET');
   }
+  assert.deepEqual(await ok(call(check, {...create, mutation: {...create.mutation,
+    value: {...value, futureFlag: true, project: {...value.project, futureTag: 'v2'}}}})), {allowed: true});
   assert.equal(cloud.sql.prepare('SELECT count(*) AS n FROM sync_receipts').get().n,0);
   assert.equal((await ok(call('/v1/quota'))).usedBytes,0);
   const batch = await ok(call('/v1/changes', {changes: [create, guidanceChange]}));
@@ -237,7 +239,9 @@ test('tenant catalog and guidance use the personal two-field transport with live
   await deny(call(check, removal), 409, 'TEAM_SYNC_READ_ONLY');
   await deny(call('/v1/trash/purge', purge, {user: 'member'}), 403, 'TEAM_POLICY_DENIED');
   await ok(call('/v1/trash/purge', purge));
-  assert.deepEqual((await ok(call(current('p')))).event, {...removal.mutation, revision: deletion.revision, attachments: []});
+  const purgedCurrent = await ok(call(current('p')));
+  assert.ok(Number.isSafeInteger(purgedCurrent.event.server_purged_at) && purgedCurrent.event.server_purged_at > 0);
+  assert.deepEqual(purgedCurrent.event, {...removal.mutation, revision: deletion.revision, attachments: [], server_purged_at: purgedCurrent.event.server_purged_at});
   mySeatAssigned = undefined;
   await deny(call(read(namespace(catalog))), 503, 'TEAM_SEAT_UNCONFIRMED');
   mySeatAssigned = false;

@@ -83,7 +83,7 @@ test("打不开断点的格式上，「要求缓存支持」在保存时就被�
         base_url: "https://api.openai.com/v1", api_format: "openai-chat-completions",
         prompt_cache: "required",
       }),
-      /要求缓存支持/,
+      { code: "model_provider.invalid", text_key: "workbench.model-provider-setup.error.cache-unsupported" },
       "等到某次 Run 才失败，用户已经离开那个字段很久了",
     );
     assert.equal(item.store.get("openai"), null, "被拒的配置不能留下半条记录");
@@ -116,7 +116,7 @@ test("换了格式之后，原来合法的档位会重新判一次", () => {
         provider_id: "p", display_name: "p", base_url: "https://x.test",
         api_format: "openai-chat-completions",
       }),
-      /要求缓存支持/,
+      { code: "model_provider.invalid", text_key: "workbench.model-provider-setup.error.cache-unsupported" },
       "改格式不该让一个已经存着的档位偷偷变成做不到的承诺",
     );
   } finally {
@@ -176,7 +176,7 @@ test("能不能打开断点是按格式判的，不是按供应商名字", () =>
   assert.equal(inspectPromptCacheChoice({ api_format: "openai-chat-completions", prompt_cache: "off" }), null);
   assert.match(
     inspectPromptCacheChoice({ api_format: "openai-chat-completions", prompt_cache: "required" }) ?? "",
-    /要求缓存支持/,
+    /prompt cache breakpoints/i,
   );
   // 这一行只是确认上面那个渲染测试用的辅助还在，不是这条的重点。
   assert.equal(typeof formatContext, "function");

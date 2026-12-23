@@ -1,51 +1,374 @@
-import { resolveActionSubject, pageCaller, pageCursor, pageSize, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
-import { type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { createHash, randomUUID } from "node:crypto";
+import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
+import { actionReferenceOf, resolveActionSubject, pageCaller, pageCursor, pageSize, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
+import { type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { ActionError, isItemPartAction, parseItemPartReference, platformErrorKind, requireSynchronous, type ActionCallContext, type ActionClient, type ActionExecutionContext,
-  type ActionReference, type ActionSubject, type ActionSubjectContext, type ActionView, type SubjectContextRequest, type WorkItemCreateResult, type WorkItemNextResult,
-  type WorkItemNextStep, type WorkItemPart, type WorkItemRelatedResult } from "@molis-ai/molis-work-contracts/platform/actions";
+  type ActionReference, type ActionSubject, type ActionSubjectContext, type ActionView, type PlacementRelationCandidates, type PlacementRelationCreateInput,
+  type PlacementRelationResult, type PlacementRelationSubjectInput, type PlacementRelationTargetInput, type SubjectContextRequest, type WorkItemCreateInput,
+  type WorkItemCreateResult, type WorkItemNextResult, type WorkItemNextStep, type WorkItemPart, type WorkItemRelatedResult } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { OwnedPresentationObject } from "@molis-ai/molis-work-contracts/platform/presentation";
-import { MAINLINE_ARRANGE_PERMISSION, WORK_ITEM_KIND, mainlineErrors, type Mainline, type MainlineContentsRequest, type MainlineContentsResult, type MainlineCounts, type MainlineGroupEditRequest,
-  type MainlineIssue, type MainlineItemCompleteRequest, type MainlineItemConvertRequest, type MainlineItemCreateRequest, type MainlineItemMoveRequest, type MainlineItemRemoveRequest,
-  type MainlineItemRenameRequest, type MainlineItemResult, type MainlineItemSource, type MainlineReadRequest, type MainlineReadResult, type MainlineResult,
-  type MainlineSwitchRequest, type WorkItem } from "@molis-ai/molis-work-contracts/services/mainline";
-import type { PlacementRelationCandidates, PlacementRelationCreateInput, PlacementRelationResult, PlacementRelationSubjectInput,
-  PlacementRelationTargetInput } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { HomeDatabaseResult } from "@molis-ai/molis-work-storage";
-import { nonblankName, type MainlineStore } from "./store.js";
+import { MAINLINE_ARRANGE_PERMISSION, WORK_ITEM_KIND, mainlineErrors, type Mainline, type MainlineContentsRequest, type MainlineContentsResult, type MainlineCounts,
+  type MainlineGroup, type MainlineGroupDefault, type MainlineGroupEditRequest, type MainlineIssue, type MainlineItemCompleteRequest, type MainlineItemConvertRequest,
+  type MainlineItemCreateRequest, type MainlineItemMoveRequest, type MainlineItemRemoveRequest, type MainlineItemRenameRequest, type MainlineItemResult,
+  type MainlineItemSource, type MainlineReadRequest, type MainlineReadResult, type MainlineResult, type MainlineSwitchRequest, type WorkItem } from "@molis-ai/molis-work-contracts/services/mainline";
+import { homeTransaction, readSqliteKeysetPage, withHomeDatabase, type HomeDatabaseResult, type HomeTables } from "@molis-ai/molis-work-storage";
 
-// Work items on the mainline (specs/work-mainline/contract-design.md §2–§5): one person's container of work in one project. What an item
-// is made of and what it holds are references; an object's title, state and body are its owner's and are read as the caller each time.
-// Whatever waits on another owner (reading or making the source object) is checked again with `beforeEffect` before the store is written.
-// The store is borrowed only for synchronous work: read, then wait outside the borrow, then borrow again to write against what was read.
+// The mainline's store (specs/work-mainline/contract-design.md §6) and work-item actions (§2–§5): one person's container of work in
+// one project. Only names of light items, references and the arrangement are kept (MLN-12); an object's title, state and body are read
+// from its owner as the caller each time. The store is borrowed only for synchronous work.
 
-/** What the Host gives the service for one call: the person's store, and the item sources its trusted catalog declares in this project. */
-export interface MainlineItemPorts {
-  /** Runs synchronous `work` on the person's mainline in the caller's project, over `home.db` borrowed for it and given back when it returns. */
-  withStore<T>(caller: ActionCallContext, work: (store: MainlineStore) => HomeDatabaseResult<T>): T;
-  /** The presentation declarations of the installations this project reaches, each with the plugin that owns it (never self-reported). */
-  declarations(caller: ActionCallContext): Promise<readonly ItemDeclaration[]>;
+/** The mainline's tables in `home.db` (113-4 ②): registered by the Host's list, opened only through `withHomeDatabase`. No version. */
+export const MAINLINE_HOME_TABLES: HomeTables = { block: "home", owner: "horizontal/mainline", schema: `
+CREATE TABLE IF NOT EXISTS mainline_items (owner_actor_id TEXT NOT NULL, project_id TEXT NOT NULL, item_id TEXT NOT NULL,
+  name TEXT, source_kind TEXT, source_id TEXT, pending_conversions TEXT, created_at TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 1,
+  PRIMARY KEY (owner_actor_id, project_id, item_id),
+  CHECK ((name IS NULL) != (source_kind IS NULL)), CHECK ((source_kind IS NULL) = (source_id IS NULL)));
+CREATE UNIQUE INDEX IF NOT EXISTS mainline_items_source ON mainline_items (owner_actor_id, project_id, source_kind, source_id) WHERE source_kind IS NOT NULL;
+CREATE TABLE IF NOT EXISTS mainline_arrangements (owner_actor_id TEXT NOT NULL, project_id TEXT NOT NULL, revision TEXT NOT NULL, arrangement TEXT NOT NULL, updated_at TEXT NOT NULL,
+  PRIMARY KEY (owner_actor_id, project_id));
+CREATE TABLE IF NOT EXISTS mainline_holds (owner_actor_id TEXT NOT NULL, project_id TEXT NOT NULL, item_id TEXT NOT NULL, subject_kind TEXT NOT NULL, subject_id TEXT NOT NULL, added_at TEXT NOT NULL,
+  PRIMARY KEY (owner_actor_id, project_id, item_id, subject_kind, subject_id));
+CREATE INDEX IF NOT EXISTS mainline_holds_subject ON mainline_holds (owner_actor_id, project_id, subject_kind, subject_id);
+CREATE INDEX IF NOT EXISTS mainline_holds_order ON mainline_holds (owner_actor_id, project_id, item_id, added_at, subject_kind, subject_id);
+`,
+  // The work items of the project's mainline (specs/work-mainline §6): containers and references only; what they held stays with its owners.
+  forgetProject: { id: "mainline", label: { key: "workbench.project-deletion.mainline" }, forget: (db, projectId) => purgeMainlineProject(db, projectId) } };
+
+function purgeMainlineProject(db: DatabaseSync, projectId: string): void {
+  for (const table of ["mainline_holds", "mainline_arrangements", "mainline_items"]) db.prepare(`DELETE FROM ${table} WHERE project_id = ?`).run(projectId);
 }
 
-/** A declaration with its owner: the plugin id people see, and the provider its actions run under in the directory. */
+interface Arrangement {
+  groups: MainlineGroup[];
+  completed: Array<{ item_id: string; from: string }>;
+  current: string | null;
+  recent: string[];
+  /** Items taken out in the last `REMOVED_KEPT_MS`, whole, so a removal can be taken back. */
+  removed?: RemovedItem[];
+}
+interface RemovedItem { row: ItemRow & { pending_conversions: string | null; revision: number }; group_id: string; index: number; pinned: boolean; completed: boolean; held: Array<ActionSubject & { added_at: string }>; at: string }
+const REMOVED_KEPT_MS = 30 * 24 * 3_600_000;
+interface StoreScope { db: DatabaseSync; actorId: string; projectId: string; now: () => string }
+interface ConversionRequest extends WorkItemCreateInput { kind: string; provider_id: string }
+interface ItemRow extends Record<string, SQLOutputValue> { item_id: string; name: string | null; source_kind: string | null; source_id: string | null; created_at: string }
+
+const DEFAULT_GROUPS: readonly MainlineGroupDefault[] = ["now", "next", "waiting"];
+const fresh = (): Arrangement => ({ groups: DEFAULT_GROUPS.map(name => ({ group_id: name, default: name, items: [] })), completed: [], current: null, recent: [] });
+const missing = () => mainlineErrors.item_missing("Mainline item not found", { key: "workbench.mainline.error.item-missing" });
+// The Host holds the Home's exclusive writer lock (C-12). Only a live call blocks edits; a crash leaves its replay input, never a lock.
+const conversionsInFlight = new Set<string>();
+const HELD_SELECT = "SELECT added_at, subject_kind, subject_id FROM mainline_holds WHERE owner_actor_id = ? AND project_id = ? AND item_id = ?";
+const HELD_ORDER = ["added_at", "subject_kind", "subject_id"];
+const heldSubject = (row: Record<string, SQLOutputValue>): ActionSubject => ({ kind: String(row.subject_kind), id: String(row.subject_id) });
+const itemOfRow = (row: ItemRow): WorkItem => ({ item_id: row.item_id, ...(row.name !== null ? { name: row.name } : {}),
+  ...(row.source_kind !== null ? { source: { kind: row.source_kind, id: row.source_id! } } : {}), created_at: row.created_at });
+
+function nonblankName(name: string): string {
+  const trimmed = name.trim();
+  if (!trimmed) throw new ActionError("actions.input_invalid", "Empty item or group name", { text_key: "workbench.mainline.error.name-required" });
+  return trimmed;
+}
+function placeInGroup(arrangement: Arrangement, itemId: string, groupId?: string): void {
+  const group = groupId === undefined ? arrangement.groups[0] : arrangement.groups.find(candidate => candidate.group_id === groupId);
+  if (!group) throw mainlineErrors.item_missing("Mainline group not found", { key: "workbench.mainline.error.group-missing" });
+  group.items.push({ item_id: itemId, pinned: false });
+}
+function loadArrangement(scope: StoreScope): { revision: string; arrangement: Arrangement } {
+  const row = scope.db.prepare("SELECT revision, arrangement FROM mainline_arrangements WHERE owner_actor_id = ? AND project_id = ?")
+    .get(scope.actorId, scope.projectId) as { revision: string; arrangement: string } | undefined;
+  return row ? { revision: row.revision, arrangement: JSON.parse(row.arrangement) as Arrangement } : { revision: "0", arrangement: fresh() };
+}
+function saveArrangement(scope: StoreScope, revision: string, arrangement: Arrangement): void {
+  const next = `${Number(revision.split(".")[0]) + 1}.${randomUUID()}`, at = scope.now();
+  scope.db.prepare(`INSERT INTO mainline_arrangements (owner_actor_id, project_id, revision, arrangement, updated_at) VALUES (?, ?, ?, ?, ?)
+    ON CONFLICT (owner_actor_id, project_id) DO UPDATE SET revision = excluded.revision, arrangement = excluded.arrangement, updated_at = excluded.updated_at`)
+    .run(scope.actorId, scope.projectId, next, JSON.stringify(arrangement), at);
+}
+function writeArrangement<T>(scope: StoreScope, change: (arrangement: Arrangement) => HomeDatabaseResult<T>): T {
+  return homeTransaction(scope.db, () => {
+    const { revision, arrangement } = loadArrangement(scope);
+    const result = change(arrangement);
+    saveArrangement(scope, revision, arrangement);
+    return result;
+  });
+}
+function insertItemRow(scope: StoreScope, item: WorkItem): void {
+  scope.db.prepare("INSERT INTO mainline_items (owner_actor_id, project_id, item_id, name, source_kind, source_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
+    .run(scope.actorId, scope.projectId, item.item_id, item.name ?? null, item.source?.kind ?? null, item.source?.id ?? null, item.created_at);
+}
+function checkConversionIdle(store: MainlineStore, scope: StoreScope, itemId: string): string {
+  const key = JSON.stringify([scope.db.location(), scope.actorId, scope.projectId, itemId]);
+  if (conversionsInFlight.has(key)) throw mainlineErrors.conflict("Item conversion in progress", { key: "workbench.mainline.error.converting" }, { current: store.read() });
+  return key;
+}
+function insertHoldRow(store: MainlineStore, scope: StoreScope, itemId: string, subject: ActionSubject): void {
+  store.checkHold(itemId, subject);
+  scope.db.prepare(`INSERT INTO mainline_holds (owner_actor_id, project_id, item_id, subject_kind, subject_id, added_at) VALUES (?, ?, ?, ?, ?, ?)
+    ON CONFLICT (owner_actor_id, project_id, item_id, subject_kind, subject_id) DO NOTHING`)
+    .run(scope.actorId, scope.projectId, itemId, subject.kind, subject.id, scope.now());
+}
+
+/** One person's mainline in one project. */
+class MainlineStore {
+  private readonly scope: StoreScope;
+  constructor(private readonly db: DatabaseSync, private readonly actorId: string, private readonly projectId: string,
+    private readonly now: () => string = () => new Date().toISOString()) {
+    if (!actorId || !projectId) throw new ActionError("actions.scope_mismatch", "Mainline access requires a person in a project", { text_key: "common.error.forbidden" });
+    this.scope = { db, actorId, projectId, now };
+  }
+
+  item(itemId: string): WorkItem | null { return this.itemWithRevision(itemId)?.item ?? null; }
+  itemWithRevision(itemId: string): { item: WorkItem; revision: string } | null {
+    const row = this.db.prepare("SELECT item_id, name, source_kind, source_id, created_at, revision FROM mainline_items WHERE owner_actor_id = ? AND project_id = ? AND item_id = ?")
+      .get(this.actorId, this.projectId, itemId) as (ItemRow & { revision: number }) | undefined;
+    return row ? { item: itemOfRow(row), revision: String(row.revision) } : null;
+  }
+  itemOf(source: ActionSubject): WorkItem | null {
+    const row = this.db.prepare("SELECT item_id, name, source_kind, source_id, created_at FROM mainline_items WHERE owner_actor_id = ? AND project_id = ? AND source_kind = ? AND source_id = ?")
+      .get(this.actorId, this.projectId, source.kind, source.id) as ItemRow | undefined;
+    return row ? itemOfRow(row) : null;
+  }
+  read(): Mainline {
+    const { revision, arrangement } = loadArrangement(this.scope);
+    const completed = arrangement.completed.map(entry => entry.item_id);
+    const named = new Set([...arrangement.groups.flatMap(group => group.items.map(entry => entry.item_id)), ...completed]);
+    const items = (this.db.prepare("SELECT item_id, name, source_kind, source_id, created_at FROM mainline_items WHERE owner_actor_id = ? AND project_id = ? ORDER BY created_at, item_id")
+      .all(this.actorId, this.projectId) as ItemRow[]).filter(row => named.has(row.item_id)).map(itemOfRow);
+    return { revision, items, groups: arrangement.groups, completed, completed_total: arrangement.completed.length, current: arrangement.current, recent: arrangement.recent };
+  }
+  held(itemId: string): ActionSubject[] {
+    if (!this.item(itemId)) throw missing();
+    return this.db.prepare(`${HELD_SELECT} ORDER BY ${HELD_ORDER.join(", ")}`).all(this.actorId, this.projectId, itemId).map(heldSubject);
+  }
+  heldPage(itemId: string, request: PageRequest, reader: string) {
+    const page = readSqliteKeysetPage(this.db, request, HELD_SELECT, [this.actorId, this.projectId, itemId], HELD_ORDER, reader, ["mainline.held", this.actorId, this.projectId, itemId]);
+    return { held: page.items.map(heldSubject), next_cursor: page.next_cursor };
+  }
+  holding(subject: ActionSubject): string[] {
+    return (this.db.prepare("SELECT item_id FROM mainline_holds WHERE owner_actor_id = ? AND project_id = ? AND subject_kind = ? AND subject_id = ? ORDER BY added_at, item_id")
+      .all(this.actorId, this.projectId, subject.kind, subject.id) as Array<{ item_id: string }>).map(row => row.item_id);
+  }
+  createLight(name: string, groupId?: string): WorkItem {
+    const item: WorkItem = { item_id: randomUUID(), name: nonblankName(name), created_at: this.now() };
+    return writeArrangement(this.scope, arrangement => { placeInGroup(arrangement, item.item_id, groupId); insertItemRow(this.scope, item); return item; });
+  }
+  /** Each kind can have one unanswered request. Never send its key with a new name or to a different installation. */
+  beginConversion(itemId: string, target: Omit<ConversionRequest, "name">): { request: ConversionRequest; previous?: string | null; release(): void } {
+    const key = checkConversionIdle(this, this.scope, itemId);
+    const attempt = homeTransaction(this.db, () => {
+      const row = this.db.prepare("SELECT name, pending_conversions FROM mainline_items WHERE owner_actor_id = ? AND project_id = ? AND item_id = ?")
+        .get(this.actorId, this.projectId, itemId) as { name: string | null; pending_conversions: string | null } | undefined;
+      if (!row) throw missing();
+      if (!row.name) throw new ActionError("actions.input_invalid", "Work item already has a source", { text_key: "workbench.mainline.error.already-converted" });
+      const pending = JSON.parse(row.pending_conversions ?? "[]") as ConversionRequest[];
+      const original = pending.find(entry => entry.kind === target.kind);
+      if (original) {
+        if (original.provider_id !== target.provider_id) throw mainlineErrors.source_unavailable("Original conversion provider unavailable", { key: "workbench.mainline.error.source-unavailable" });
+        if (original.name !== row.name) throw mainlineErrors.conflict("Restore the original name to retry this conversion or choose another kind",
+          { key: "workbench.mainline.error.conversion-renamed", args: { name: original.name } }, { current: this.read(), original_name: original.name, kind: original.kind });
+        return { request: original };
+      }
+      const request = { ...target, name: row.name };
+      this.db.prepare("UPDATE mainline_items SET pending_conversions = ? WHERE owner_actor_id = ? AND project_id = ? AND item_id = ?")
+        .run(JSON.stringify([...pending, request]), this.actorId, this.projectId, itemId);
+      return { request, previous: row.pending_conversions };
+    });
+    conversionsInFlight.add(key);
+    return { ...attempt, release: () => { conversionsInFlight.delete(key); } };
+  }
+  refuseConversion(itemId: string, previous: string | null): void {
+    homeTransaction(this.db, () => {
+      this.db.prepare("UPDATE mainline_items SET pending_conversions = ? WHERE owner_actor_id = ? AND project_id = ? AND item_id = ? AND source_kind IS NULL")
+        .run(previous, this.actorId, this.projectId, itemId);
+    });
+  }
+  createFromSource(source: ActionSubject, groupId?: string): { item: WorkItem; created: boolean } {
+    if (source.kind === WORK_ITEM_KIND) throw new ActionError("actions.input_invalid", "Cannot convert a work item to a work item", { text_key: "workbench.mainline.error.nested-item-forbidden" });
+    const existing = this.itemOf(source);
+    if (existing) return { item: existing, created: false };
+    const item: WorkItem = { item_id: randomUUID(), source: { kind: source.kind, id: source.id }, created_at: this.now() };
+    return writeArrangement(this.scope, arrangement => {
+      const prior = this.itemOf(source);
+      if (prior) return { item: prior, created: false };
+      placeInGroup(arrangement, item.item_id, groupId); insertItemRow(this.scope, item);
+      return { item, created: true };
+    });
+  }
+  convert(itemId: string, source: ActionSubject, originalName: string): WorkItem {
+    return writeArrangement(this.scope, () => {
+      if (this.itemOf(source)) throw mainlineErrors.conflict("Subject is already another work item", { key: "workbench.mainline.error.already-item" }, { current: this.read() });
+      const result = this.db.prepare("UPDATE mainline_items SET name = NULL, pending_conversions = NULL, source_kind = ?, source_id = ?, revision = revision + 1 WHERE owner_actor_id = ? AND project_id = ? AND item_id = ? AND name = ?")
+        .run(source.kind, source.id, this.actorId, this.projectId, itemId, originalName);
+      if (!result.changes) throw this.item(itemId) ? mainlineErrors.conflict("Item changed during conversion", { key: "common.error.conflict" }, { current: this.read() }) : missing();
+      return this.item(itemId)!;
+    });
+  }
+  rename(itemId: string, name: string): void {
+    homeTransaction(this.db, () => {
+      const { revision, arrangement } = loadArrangement(this.scope);
+      const item = this.item(itemId);
+      if (!item) throw missing();
+      if (item.source) throw new ActionError("actions.input_invalid", "Source owns the item name", { text_key: "workbench.mainline.error.rename-at-source" });
+      const next = nonblankName(name);
+      if (next === item.name) return;
+      checkConversionIdle(this, this.scope, itemId);
+      this.db.prepare("UPDATE mainline_items SET name = ?, revision = revision + 1 WHERE owner_actor_id = ? AND project_id = ? AND item_id = ?")
+        .run(next, this.actorId, this.projectId, itemId);
+      saveArrangement(this.scope, revision, arrangement);
+    });
+  }
+  move(itemId: string, groupId: string, index: number, pinned?: boolean): void {
+    writeArrangement(this.scope, arrangement => {
+      const from = arrangement.groups.find(group => group.items.some(entry => entry.item_id === itemId));
+      const to = arrangement.groups.find(group => group.group_id === groupId);
+      if (!from) throw this.item(itemId) ? new ActionError("actions.input_invalid", "Cannot move a completed item", { text_key: "workbench.mainline.error.restore-first" }) : missing();
+      if (!to) throw mainlineErrors.item_missing("Mainline group not found", { key: "workbench.mainline.error.group-missing" });
+      const entry = from.items.splice(from.items.findIndex(candidate => candidate.item_id === itemId), 1)[0]!;
+      const moved = { item_id: itemId, pinned: pinned ?? entry.pinned }, pins = to.items.filter(candidate => candidate.pinned).length;
+      to.items.splice(moved.pinned ? Math.min(index, pins) : pins + Math.min(index, to.items.length - pins), 0, moved);
+    });
+  }
+  complete(itemId: string, completed: boolean): void {
+    homeTransaction(this.db, () => {
+      const { revision, arrangement } = loadArrangement(this.scope);
+      const group = arrangement.groups.find(candidate => candidate.items.some(entry => entry.item_id === itemId));
+      const done = arrangement.completed.findIndex(entry => entry.item_id === itemId);
+      if (completed) {
+        if (!group) return;
+        group.items = group.items.filter(entry => entry.item_id !== itemId);
+        arrangement.completed.unshift({ item_id: itemId, from: group.group_id });
+        arrangement.recent = arrangement.recent.filter(id => id !== itemId);
+        if (arrangement.current === itemId) arrangement.current = null;
+      } else {
+        if (done < 0) return;
+        const [entry] = arrangement.completed.splice(done, 1);
+        placeInGroup(arrangement, itemId, arrangement.groups.some(candidate => candidate.group_id === entry!.from) ? entry!.from : undefined);
+      }
+      saveArrangement(this.scope, revision, arrangement);
+    });
+  }
+  remove(itemId: string): void {
+    writeArrangement(this.scope, arrangement => {
+      const row = this.db.prepare("SELECT item_id, name, source_kind, source_id, pending_conversions, created_at, revision FROM mainline_items WHERE owner_actor_id = ? AND project_id = ? AND item_id = ?")
+        .get(this.actorId, this.projectId, itemId) as RemovedItem["row"] | undefined;
+      if (!row) throw missing();
+      checkConversionIdle(this, this.scope, itemId);
+      const group = arrangement.groups.find(candidate => candidate.items.some(entry => entry.item_id === itemId)), done = arrangement.completed.findIndex(entry => entry.item_id === itemId);
+      const index = group ? group.items.findIndex(entry => entry.item_id === itemId) : Math.max(0, done), at = this.now();
+      arrangement.removed = [...(arrangement.removed ?? []).filter(entry => Date.parse(at) - Date.parse(entry.at) < REMOVED_KEPT_MS), { row: { ...row },
+        group_id: group?.group_id ?? arrangement.completed[done]?.from ?? arrangement.groups[0]!.group_id, index, pinned: group?.items[index]?.pinned ?? false, completed: !group && done >= 0, at,
+        held: this.db.prepare(`${HELD_SELECT} ORDER BY ${HELD_ORDER.join(", ")}`).all(this.actorId, this.projectId, itemId).map(held => ({ ...heldSubject(held), added_at: String(held.added_at) })) }];
+      for (const group of arrangement.groups) group.items = group.items.filter(entry => entry.item_id !== itemId);
+      arrangement.completed = arrangement.completed.filter(entry => entry.item_id !== itemId);
+      arrangement.recent = arrangement.recent.filter(id => id !== itemId);
+      if (arrangement.current === itemId) arrangement.current = null;
+      this.db.prepare("DELETE FROM mainline_holds WHERE owner_actor_id = ? AND project_id = ? AND item_id = ?").run(this.actorId, this.projectId, itemId);
+      this.db.prepare("DELETE FROM mainline_items WHERE owner_actor_id = ? AND project_id = ? AND item_id = ?").run(this.actorId, this.projectId, itemId);
+    });
+  }
+  /** Takes a removal back: the same item, in its group (the first one when that is gone) and holding what it held. */
+  restore(itemId: string): void {
+    writeArrangement(this.scope, arrangement => {
+      const kept = arrangement.removed?.find(entry => entry.row.item_id === itemId);
+      if (!kept || Date.parse(this.now()) - Date.parse(kept.at) >= REMOVED_KEPT_MS) throw missing();
+      const { row } = kept;
+      if (row.source_kind !== null && this.itemOf({ kind: row.source_kind, id: row.source_id! })) {
+        throw mainlineErrors.conflict("Subject is already another work item", { key: "workbench.mainline.error.already-item" }, { current: this.read() });
+      }
+      arrangement.removed = arrangement.removed!.filter(entry => entry !== kept);
+      this.db.prepare("INSERT INTO mainline_items (owner_actor_id, project_id, item_id, name, source_kind, source_id, pending_conversions, created_at, revision) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+        .run(this.actorId, this.projectId, itemId, row.name, row.source_kind, row.source_id, row.pending_conversions, row.created_at, row.revision + 1);
+      const hold = this.db.prepare("INSERT INTO mainline_holds (owner_actor_id, project_id, item_id, subject_kind, subject_id, added_at) VALUES (?, ?, ?, ?, ?, ?)");
+      for (const subject of kept.held) hold.run(this.actorId, this.projectId, itemId, subject.kind, subject.id, subject.added_at);
+      const group = arrangement.groups.find(candidate => candidate.group_id === kept.group_id) ?? arrangement.groups[0]!;
+      if (kept.completed) arrangement.completed.splice(Math.min(kept.index, arrangement.completed.length), 0, { item_id: itemId, from: group.group_id });
+      else {
+        const pins = group.items.filter(entry => entry.pinned).length;
+        group.items.splice(kept.pinned ? Math.min(kept.index, pins) : Math.max(pins, Math.min(kept.index, group.items.length)), 0, { item_id: itemId, pinned: kept.pinned });
+      }
+    });
+  }
+  editGroups(request: MainlineGroupEditRequest): void {
+    writeArrangement(this.scope, arrangement => {
+      const at = "group_id" in request ? arrangement.groups.findIndex(group => group.group_id === request.group_id) : -1;
+      if (request.op !== "add" && at < 0) throw mainlineErrors.item_missing("Mainline group not found", { key: "workbench.mainline.error.group-missing" });
+      if (request.op === "add") {
+        arrangement.groups.splice(Math.min(request.index ?? arrangement.groups.length, arrangement.groups.length), 0, { group_id: randomUUID(), name: nonblankName(request.name), items: [] });
+      } else if (request.op === "rename") {
+        arrangement.groups[at] = { ...arrangement.groups[at]!, name: nonblankName(request.name) };
+      } else if (request.op === "delete") {
+        if (arrangement.groups.length === 1) throw new ActionError("actions.input_invalid", "Cannot remove the last group", { text_key: "workbench.mainline.error.last-group" });
+        const [gone] = arrangement.groups.splice(at, 1), heir = arrangement.groups[Math.max(0, at - 1)]!;
+        const pinnedFirst = (entries: MainlineGroup["items"]) => [...entries.filter(entry => entry.pinned), ...entries.filter(entry => !entry.pinned)];
+        heir.items = pinnedFirst([...heir.items, ...gone!.items]);
+        for (const entry of arrangement.completed) if (entry.from === gone!.group_id) entry.from = heir.group_id;
+      } else {
+        const [group] = arrangement.groups.splice(at, 1);
+        arrangement.groups.splice(Math.min(request.index, arrangement.groups.length), 0, group!);
+      }
+    });
+  }
+  switchTo(itemId: string | null): void {
+    writeArrangement(this.scope, arrangement => {
+      if (itemId !== null) {
+        if (!arrangement.groups.some(group => group.items.some(entry => entry.item_id === itemId))) {
+          throw this.item(itemId) ? new ActionError("actions.input_invalid", "Cannot switch to a completed item", { text_key: "workbench.mainline.error.restore-first" }) : missing();
+        }
+        arrangement.recent = [itemId, ...arrangement.recent.filter(id => id !== itemId)];
+      }
+      arrangement.current = itemId;
+    });
+  }
+  hold(itemId: string, subject: ActionSubject): void { homeTransaction(this.db, () => insertHoldRow(this, this.scope, itemId, subject)); }
+  checkHold(itemId: string, subject: ActionSubject): void {
+    if (subject.kind === WORK_ITEM_KIND) throw new ActionError("actions.input_invalid", "Cannot nest work items", { text_key: "workbench.mainline.error.nested-item-forbidden" });
+    if (!this.item(itemId)) throw missing();
+  }
+  placeOnly(itemId: string | null, subject: ActionSubject): ActionSubject[] {
+    return homeTransaction(this.db, () => {
+      if (itemId !== null) insertHoldRow(this, this.scope, itemId, subject);
+      // Its one place is chosen now: an item removed before does not take it back when the removal is undone.
+      const { revision, arrangement } = loadArrangement(this.scope), same = (held: ActionSubject) => held.kind === subject.kind && held.id === subject.id;
+      const removed = arrangement.removed?.filter(entry => entry.held.some(same)) ?? [];
+      for (const entry of removed) entry.held = entry.held.filter(held => !same(held));
+      if (removed.length) saveArrangement(this.scope, revision, arrangement);
+      this.db.prepare("DELETE FROM mainline_holds WHERE owner_actor_id = ? AND project_id = ? AND subject_kind = ? AND subject_id = ? AND (? IS NULL OR item_id != ?)")
+        .run(this.actorId, this.projectId, subject.kind, subject.id, itemId, itemId);
+      return this.holding(subject).map(id => ({ kind: WORK_ITEM_KIND, id }));
+    });
+  }
+  release(itemId: string, subject: ActionSubject): void {
+    homeTransaction(this.db, () => {
+      if (!this.item(itemId)) throw missing();
+      this.db.prepare("DELETE FROM mainline_holds WHERE owner_actor_id = ? AND project_id = ? AND subject_kind = ? AND subject_id = ? AND item_id = ?")
+        .run(this.actorId, this.projectId, subject.kind, subject.id, itemId);
+    });
+  }
+}
+
+// ---- item sources and actions -----------------------------------------------------------------------------------------------------
+
+/** What the Host gives the service for one call: the Home directory and the item sources its trusted catalog declares in this project. */
+export interface MainlineItemPorts {
+  readonly homeDirectory: string;
+  declarations(caller: ActionCallContext): Promise<readonly ItemDeclaration[]>;
+  readonly now?: () => string;
+}
+
+function withMainlineStore<T>(ports: MainlineItemPorts, caller: ActionCallContext, work: (store: MainlineStore) => HomeDatabaseResult<T>): T {
+  const projectId = caller.project_id;
+  if (!projectId) throw new ActionError("actions.project_required", "Mainline needs a project", { text_key: "workbench.mainline.error.project-required" });
+  return withHomeDatabase(ports.homeDirectory, MAINLINE_HOME_TABLES, library => work(new MainlineStore(library.writer, caller.actor_id, projectId, ports.now)));
+}
 export type ItemDeclaration = OwnedPresentationObject & { readonly provider_id: string };
 
-const referenceOf = (view: ActionView): Required<ActionReference> => ({ capability_id: view.capability_id, provider_id: view.provider.provider_id });
+const referenceOf = actionReferenceOf;
 const subjectKey = (subject: ActionSubject) => JSON.stringify([subject.kind, subject.id]);
 const asTarget = (itemId: string): ActionSubject => ({ kind: WORK_ITEM_KIND, id: itemId });
 const codeOf = (error: unknown) => error instanceof ActionError ? error.code : "actions.execution_failed";
 
-function withStore<T>(caller: ActionCallContext, ports: MainlineItemPorts, work: (store: MainlineStore) => HomeDatabaseResult<T>): T {
-  return ports.withStore<T>(caller, work);
-}
-
-/** A kind's source as the caller's directory offers it: the declaring owner and each part it can call now. */
 interface ItemSource { kind: string; owner: string; provider_id: string; parts: Partial<Record<WorkItemPart, Required<ActionReference>>> }
 
-/**
- * The item sources the caller can use: a kind whose owner declares `item`, with a part only when the owner's own action of that shape
- * is in the caller's directory and available. A declaration names its owner's actions only; one naming another provider's is not a part.
- */
 async function itemSources(caller: ActionCallContext, client: ActionClient, ports: MainlineItemPorts, directory?: readonly ActionView[],
   declarations?: readonly ItemDeclaration[]): Promise<ItemSource[]> {
   const declared = (declarations ?? await ports.declarations(caller)).filter(object => object.item);
@@ -66,47 +389,32 @@ async function itemSources(caller: ActionCallContext, client: ActionClient, port
 function sourceOf(sources: readonly ItemSource[], kind: string, part?: WorkItemPart): ItemSource {
   const source = sources.find(candidate => candidate.kind === kind);
   if (!source || (part && !source.parts[part])) {
-    throw mainlineErrors.source_unavailable("这种对象不能变成事项，或它的来源此刻不提供这一步", undefined, {
-      key: "workbench.mainline.error.source-unavailable",
-    });
+    throw mainlineErrors.source_unavailable("Source does not offer item conversion", { key: "workbench.mainline.error.source-unavailable" });
   }
   return source;
 }
 
-/** The object read once as the caller; one the caller cannot read is refused by its kind and never named back. */
 async function readable(caller: ActionCallContext, client: ActionClient, subject: ActionSubject, directory?: readonly ActionView[]): Promise<ActionSubjectContext> {
   if (subject.kind === WORK_ITEM_KIND) {
-    throw new ActionError("actions.input_invalid", "事项不能装进事项，也不能再设为事项", {
-      text_key: "workbench.mainline.error.nested-item-forbidden",
-    });
+    throw new ActionError("actions.input_invalid", "Cannot nest or reconvert a work item", { text_key: "workbench.mainline.error.nested-item-forbidden" });
   }
   try { return (await resolveActionSubject(client, { ...caller, query_only: true }, subject, directory)).context; }
   catch (error) {
     caller.signal?.throwIfAborted();
-    throw mainlineErrors.subject_unreadable("读不到这个对象，不能放进事项", { code: codeOf(error) }, {
-      key: "workbench.mainline.error.subject-unreadable",
-    });
+    throw mainlineErrors.subject_unreadable("Item subject is unreadable", { key: "workbench.mainline.error.subject-unreadable" }, { code: codeOf(error) });
   }
 }
 
-/**
- * Scope a source request to the person, project and kind. Creation uses the caller's request id (else the call's) and name.
- * Conversion uses the light item's identity so a retry from a new call still finds the original object.
- */
 const sourceRequestId = (caller: ActionCallContext, requestId: string | undefined, kind: string, what: readonly string[]) => `mainline:${createHash("sha256")
   .update(JSON.stringify([caller.actor_id, caller.project_id ?? null, requestId ?? caller.call_id ?? randomUUID(), kind, ...what])).digest("hex").slice(0, 40)}`;
 
 async function makeSource(caller: ActionExecutionContext, client: ActionClient, source: ItemSource, name: string, requestId: string): Promise<ActionSubject> {
   const result = await client.invoke(caller, source.parts.create!, { name, request_id: requestId }) as WorkItemCreateResult;
   if (result?.subject?.kind !== source.kind || typeof result.subject.id !== "string") {
-    throw mainlineErrors.owner_answer_invalid("来源插件给出的对象读不了，请稍后重试", undefined, {
-      key: "workbench.mainline.error.owner-answer-invalid",
-    });
+    throw mainlineErrors.owner_answer_invalid("Invalid subject from item provider", { key: "workbench.mainline.error.owner-answer-invalid" });
   }
   return result.subject;
 }
-
-// ---- reading -----------------------------------------------------------------------------------------------------------------------
 
 export function taskBelongsToItem(task: { subject: ActionSubject; serves: readonly ActionSubject[] }, itemId: string, subjects: ReadonlySet<string>): boolean {
   const explicit = task.serves.filter(s => s.kind === WORK_ITEM_KIND);
@@ -114,11 +422,10 @@ export function taskBelongsToItem(task: { subject: ActionSubject; serves: readon
   return subjects.has(subjectKey(task.subject)) || task.serves.some(served => subjects.has(subjectKey(served)));
 }
 
-/** `mainline.read@1`: one store read; the sources from one discovery; with `counts`, one task table read for every item and group. */
 export async function readMainline(caller: ActionExecutionContext, client: ActionClient, ports: MainlineItemPorts, request: MainlineReadRequest,
   taskTable?: (directory: readonly ActionView[]) => Promise<{ tasks: Array<{ subject: ActionSubject; serves: ActionSubject[]; waiting: boolean; running: boolean }> }>): Promise<MainlineReadResult> {
   const directory = await client.discover(caller);
-  const [mainline, held] = withStore(caller, ports, store => {
+  const [mainline, held] = withMainlineStore(ports, caller, store => {
     const read = store.read();
     const holds = request.counts ? new Map(read.items.map(item => [item.item_id, store.held(item.item_id)])) : new Map<string, ActionSubject[]>();
     return [read, holds] as const;
@@ -129,7 +436,6 @@ export async function readMainline(caller: ActionExecutionContext, client: Actio
   return { mainline, sources: listed, counts: countsOf(mainline, held, (await taskTable(directory)).tasks) };
 }
 
-/** Each task once per item: one the item holds, or one that serves the item's source or something it holds. */
 function countsOf(mainline: Mainline, held: ReadonlyMap<string, ActionSubject[]>, tasks: Array<{ subject: ActionSubject; serves: ActionSubject[]; waiting: boolean; running: boolean }>): MainlineCounts {
   const counts: MainlineCounts = { items: {}, groups: {} };
   const open = new Set(mainline.groups.flatMap(g => g.items.map(i => i.item_id)));
@@ -154,28 +460,20 @@ function countsOf(mainline: Mainline, held: ReadonlyMap<string, ActionSubject[]>
   return counts;
 }
 
-/** `mainline.subject.read@1`: a light item by its name, one an object became by that object's title as the caller reads it. */
 export async function readItemSubject(caller: ActionExecutionContext, client: ActionClient, ports: MainlineItemPorts, request: SubjectContextRequest): Promise<ActionSubjectContext> {
-  const current = await withStore(caller, ports, store => store.itemWithRevision(request.subject_id));
-  if (!current) {
-    throw mainlineErrors.item_missing("主线上没有这件事项", undefined, {
-      key: "workbench.mainline.error.item-missing",
-    });
-  }
+  const current = withMainlineStore(ports, caller, store => store.itemWithRevision(request.subject_id));
+  if (!current) throw missing();
   const { item } = current;
   const source = item.source && await readable(caller, client, item.source);
   const revision = source ? JSON.stringify([current.revision, source.revision]) : current.revision;
   return subjectContextPage({ subject: asTarget(item.item_id), revision, title: source?.title ?? item.name!, content: "" }, request, caller);
 }
 
-/** `mainline.items.contents@1`: what was put in, and the source's own relation asked once as the caller. */
 export async function readContents(caller: ActionExecutionContext, client: ActionClient, ports: MainlineItemPorts, request: MainlineContentsRequest): Promise<MainlineContentsResult> {
-  const [item, page] = withStore(caller, ports, store => {
-    const item = store.item(request.item_id);
-    if (!item) throw mainlineErrors.item_missing("主线上没有这件事项", undefined, {
-      key: "workbench.mainline.error.item-missing",
-    });
-    return [item, store.heldPage(item.item_id, request, pageCaller(caller))] as const;
+  const [item, page] = withMainlineStore(ports, caller, store => {
+    const found = store.item(request.item_id);
+    if (!found) throw missing();
+    return [found, store.heldPage(found.item_id, request, pageCaller(caller))] as const;
   });
   const related: MainlineContentsResult["related"] = [], issues: MainlineIssue[] = [];
   const part = request.cursor == null && item.source ? (await itemSources(caller, client, ports)).find(source => source.kind === item.source!.kind)?.parts.related : undefined;
@@ -186,19 +484,11 @@ export async function readContents(caller: ActionExecutionContext, client: Actio
   return { ...page, related, issues };
 }
 
-// ---- writing -----------------------------------------------------------------------------------------------------------------------
-
-/** `mainline.items.create@1`: a light item, an object made into one, or one the source makes for it; each at the end of its group. */
 export async function createItem(caller: ActionExecutionContext, client: ActionClient, ports: MainlineItemPorts, request: MainlineItemCreateRequest): Promise<MainlineItemResult> {
   const given = [request.name, request.from, request.create_as].filter(value => value !== undefined).length;
-  if (given !== 1) {
-    throw new ActionError("actions.input_invalid", "新建事项要且只要给出名字、一个对象，或在来源里新建的种类与名字之一", {
-      text_key: "workbench.mainline.error.create-input-invalid",
-    });
-  }
+  if (given !== 1) throw new ActionError("actions.input_invalid", "Item creation requires exactly one source", { text_key: "workbench.mainline.error.create-input-invalid" });
   let source: ActionSubject | undefined;
   if (request.from) {
-    // One discovery serves both: whether its kind is an item source, and reading the object as the caller.
     const directory = await client.discover(caller);
     sourceOf(await itemSources(caller, client, ports, directory), request.from.kind);
     source = (await readable(caller, client, request.from, directory)).subject;
@@ -208,40 +498,35 @@ export async function createItem(caller: ActionExecutionContext, client: ActionC
     source = await makeSource(caller, client, sourceOf(await itemSources(caller, client, ports), kind, "create"), name, sourceRequestId(caller, request.request_id, kind, ["name", name]));
   }
   await caller.beforeEffect();
-  return withStore(caller, ports, store => {
+  return withMainlineStore(ports, caller, store => {
     const item = source ? store.createFromSource(source, request.group_id).item : store.createLight(request.name!, request.group_id);
     return { mainline: store.read(), item };
   });
 }
 
-/** `mainline.items.convert@1`: the source makes an object under the light item's name; the item keeps what it holds. */
 export async function convertItem(caller: ActionExecutionContext, client: ActionClient, ports: MainlineItemPorts, request: MainlineItemConvertRequest): Promise<MainlineItemResult> {
   const source = sourceOf(await itemSources(caller, client, ports), request.kind, "create");
   await caller.beforeEffect();
-  const attempt = withStore(caller, ports, store => store.beginConversion(request.item_id, {
+  const attempt = withMainlineStore(ports, caller, store => store.beginConversion(request.item_id, {
     kind: request.kind, provider_id: source.provider_id, request_id: sourceRequestId(caller, "convert", request.kind, ["item", request.item_id]),
   }));
   try {
     const { request: { name, request_id }, previous } = attempt;
     const subject = await makeSource(caller, client, source, name, request_id).catch(async error => {
-      // A refusal on replay says nothing about the original call. Lost answers and failures after creation keep the original input too.
       const kind = error instanceof ActionError ? error.kind ?? platformErrorKind(error.code) : undefined;
       if (previous !== undefined && (kind === "invalid" || kind === "forbidden")) {
         await caller.beforeEffect();
-        withStore(caller, ports, store => store.refuseConversion(request.item_id, previous));
+        withMainlineStore(ports, caller, store => store.refuseConversion(request.item_id, previous));
       }
       throw error;
     });
     await caller.beforeEffect();
-    return withStore(caller, ports, store => {
-      const converted = store.convert(request.item_id, subject, name);
-      return { mainline: store.read(), item: converted };
-    });
+    return withMainlineStore(ports, caller, store => ({ mainline: store.read(), item: store.convert(request.item_id, subject, name) }));
   } finally { attempt.release(); }
 }
 
 const arranged = (caller: ActionExecutionContext, ports: MainlineItemPorts, change: (store: MainlineStore) => void): Promise<MainlineResult> =>
-  caller.beforeEffect().then(() => withStore(caller, ports, store => { change(store); return { mainline: store.read() }; }));
+  caller.beforeEffect().then(() => withMainlineStore(ports, caller, store => { change(store); return { mainline: store.read() }; }));
 
 export const renameItem = (caller: ActionExecutionContext, ports: MainlineItemPorts, request: MainlineItemRenameRequest) =>
   arranged(caller, ports, store => store.rename(request.item_id, request.name));
@@ -249,62 +534,47 @@ export const moveItem = (caller: ActionExecutionContext, ports: MainlineItemPort
   arranged(caller, ports, store => store.move(request.item_id, request.group_id, request.index, request.pinned));
 export const completeItem = (caller: ActionExecutionContext, ports: MainlineItemPorts, request: MainlineItemCompleteRequest) =>
   arranged(caller, ports, store => store.complete(request.item_id, request.completed));
-export const removeItem = (caller: ActionExecutionContext, ports: MainlineItemPorts, request: MainlineItemRemoveRequest) =>
-  arranged(caller, ports, store => store.remove(request.item_id));
+export const removeItem = async (caller: ActionExecutionContext, ports: MainlineItemPorts, request: MainlineItemRemoveRequest) =>
+  ({ ...await arranged(caller, ports, store => store.remove(request.item_id)), removed_item_id: request.item_id });
+export const restoreItem = (caller: ActionExecutionContext, ports: MainlineItemPorts, request: MainlineItemRemoveRequest) =>
+  arranged(caller, ports, store => store.restore(request.item_id));
 export const editGroups = (caller: ActionExecutionContext, ports: MainlineItemPorts, request: MainlineGroupEditRequest) =>
   arranged(caller, ports, store => {
     if (request.op !== "add" && !("group_id" in request && request.group_id)) {
-      throw new ActionError("actions.input_invalid", "要说明是哪一组", {
-        text_key: "workbench.mainline.error.group-required",
-      });
+      throw new ActionError("actions.input_invalid", "Group is required", { text_key: "workbench.mainline.error.group-required" });
     }
     if ((request.op === "add" || request.op === "rename") && !("name" in request && request.name)) {
-      throw new ActionError("actions.input_invalid", "要给出组名", {
-        text_key: "workbench.mainline.error.group-name-required",
-      });
+      throw new ActionError("actions.input_invalid", "Group name is required", { text_key: "workbench.mainline.error.group-name-required" });
     }
     if (request.op === "move" && !("index" in request && Number.isInteger(request.index))) {
-      throw new ActionError("actions.input_invalid", "要给出移到的位置", {
-        text_key: "workbench.mainline.error.group-index-required",
-      });
+      throw new ActionError("actions.input_invalid", "Group destination is required", { text_key: "workbench.mainline.error.group-index-required" });
     }
     store.editGroups(request);
   });
 export const switchItem = (caller: ActionExecutionContext, ports: MainlineItemPorts, request: MainlineSwitchRequest) =>
   arranged(caller, ports, store => store.switchTo(request.item_id));
 
-// ---- the `holds` relation ----------------------------------------------------------------------------------------------------------
-
 const targetsOf = (store: MainlineStore, subject: ActionSubject): PlacementRelationResult => ({ targets: store.holding(subject).map(asTarget) });
 function itemTarget(target: ActionSubject): string {
-  if (target.kind !== WORK_ITEM_KIND) {
-    throw new ActionError("actions.input_invalid", "只能放进事项", {
-      text_key: "workbench.mainline.error.item-target-only",
-    });
-  }
+  if (target.kind !== WORK_ITEM_KIND) throw new ActionError("actions.input_invalid", "Destination must be a work item", { text_key: "workbench.mainline.error.item-target-only" });
   return target.id;
 }
 
 export const holdsList = (caller: ActionExecutionContext, ports: MainlineItemPorts, input: PlacementRelationSubjectInput) =>
-  withStore(caller, ports, store => targetsOf(store, input.subject));
-
+  withMainlineStore(ports, caller, store => targetsOf(store, input.subject));
 export async function holdsBind(caller: ActionExecutionContext, client: ActionClient, ports: MainlineItemPorts, input: PlacementRelationTargetInput): Promise<PlacementRelationResult> {
   const itemId = itemTarget(input.target), subject = (await readable(caller, client, input.subject)).subject;
   await caller.beforeEffect();
-  return withStore(caller, ports, store => { store.hold(itemId, subject); return targetsOf(store, subject); });
+  return withMainlineStore(ports, caller, store => { store.hold(itemId, subject); return targetsOf(store, subject); });
 }
-
 export async function holdsRelease(caller: ActionExecutionContext, ports: MainlineItemPorts, input: PlacementRelationTargetInput): Promise<PlacementRelationResult> {
   const itemId = itemTarget(input.target);
   await caller.beforeEffect();
-  return withStore(caller, ports, store => { store.release(itemId, input.subject); return targetsOf(store, input.subject); });
+  return withMainlineStore(ports, caller, store => { store.release(itemId, input.subject); return targetsOf(store, input.subject); });
 }
-
-/** The open items in the order of the mainline, those already holding the subject first. */
 export const holdsCandidates = async (caller: ActionExecutionContext, ports: MainlineItemPorts, input: PlacementRelationSubjectInput & PageRequest): Promise<PlacementRelationCandidates> =>
-  withStore(caller, ports, store => {
-    const mainline = store.read();
-    const open = mainline.groups.flatMap(group => group.items.map(entry => entry.item_id));
+  withMainlineStore(ports, caller, store => {
+    const open = store.read().groups.flatMap(group => group.items.map(entry => entry.item_id));
     const holding = new Set(store.holding(input.subject));
     const ordered = [
       ...open.filter(id => holding.has(id)).map(id => ({ subject: asTarget(id), current: true })),
@@ -320,56 +590,36 @@ export const holdsCandidates = async (caller: ActionExecutionContext, ports: Mai
     }
     const items = ordered.slice(start, start + size);
     const end = start + items.length;
-    const next_cursor = end < ordered.length && items.length > 0 ? cursor.encode(items[items.length - 1]!.subject.id, end) : null;
-    return { items, next_cursor };
+    return { items, next_cursor: end < ordered.length && items.length > 0 ? cursor.encode(items[items.length - 1]!.subject.id, end) : null };
   });
-
 export async function holdsCreate(caller: ActionExecutionContext, client: ActionClient, ports: MainlineItemPorts, input: PlacementRelationCreateInput): Promise<PlacementRelationResult> {
   const subject = (await readable(caller, client, input.subject)).subject;
   await caller.beforeEffect();
-  // What the subject is in after the call, the item just made first (platform/placement.ts: a relation's `create` names its new target first).
-  return withStore(caller, ports, store => {
+  return withMainlineStore(ports, caller, store => {
     const item = store.createLight(input.name); store.hold(item.item_id, subject);
     const made = asTarget(item.item_id), rest = targetsOf(store, subject).targets.filter(target => target.id !== made.id);
     return { targets: [made, ...rest] };
   });
 }
 
-/**
- * Everything that would refuse putting `subject` into `item`, read without writing: that the caller sees it, may arrange, and that
- * the destination item belongs to this mainline. `mainline.place` runs it before the task's owner changes anything, so a placement the item would
- * refuse never leaves the task moved on its owner's side (B36F-06).
- */
 export async function checkItemPlacement(caller: ActionExecutionContext, ports: MainlineItemPorts, subject: ActionSubject,
   item: { kind: "item" | "none"; item_id?: string }, visible: () => Promise<boolean>): Promise<void> {
-  if (!await visible()) {
-    throw mainlineErrors.subject_unreadable("读不到这个任务，不能放进事项", undefined, {
-      key: "workbench.mainline.error.task-unreadable",
-    });
-  }
+  if (!await visible()) throw mainlineErrors.subject_unreadable("Task is unreadable", { key: "workbench.mainline.error.task-unreadable" });
   await caller.validate_permissions?.([MAINLINE_ARRANGE_PERMISSION]);
-  if (item.item_id !== undefined) await withStore(caller, ports, store => { store.checkHold(item.item_id!, subject); });
+  if (item.item_id !== undefined) withMainlineStore(ports, caller, store => { store.checkHold(item.item_id!, subject); });
 }
 
-/**
- * Into one item, which takes the object out of every other, or into none (`mainline.place`'s `item`). `visible` first says the caller
- * sees the object (a task: on the caller's own task table); nothing about it changes but what holds it.
- */
 export async function placeInItem(caller: ActionExecutionContext, ports: MainlineItemPorts, subject: ActionSubject,
   item: { kind: "item" | "none"; item_id?: string }, visible: () => Promise<boolean>): Promise<ActionSubject[]> {
   await checkItemPlacement(caller, ports, subject, item, visible);
   const required = [MAINLINE_ARRANGE_PERMISSION];
   await caller.beforeEffect();
   requireSynchronous(caller.assert_authority_current?.(undefined, required));
-  return withStore(caller, ports, store => store.placeOnly(item.item_id ?? null, subject));
+  return withMainlineStore(ports, caller, store => store.placeOnly(item.item_id ?? null, subject));
 }
 
-// ---- one item's line -----------------------------------------------------------------------------------------------------------------
-
-/** What a line read for one item keeps: its source, what it holds and the source's own relation; and the next step its source gives. */
 export interface ItemLineScope {
   item: WorkItem;
-  /** The declarations read once for this line, for the item's source and for what it holds. */
   declarations: readonly ItemDeclaration[];
   subjects: ReadonlySet<string>;
   held: readonly ActionSubject[];
@@ -378,12 +628,8 @@ export interface ItemLineScope {
 }
 
 export async function itemLineScope(caller: ActionCallContext, client: ActionClient, ports: MainlineItemPorts, itemId: string, directory: readonly ActionView[]): Promise<ItemLineScope> {
-  const [item, held] = await withStore(caller, ports, store => [store.item(itemId), store.item(itemId) ? store.held(itemId) : []] as const);
-  if (!item) {
-    throw mainlineErrors.item_missing("主线上没有这件事项", undefined, {
-      key: "workbench.mainline.error.item-missing",
-    });
-  }
+  const [item, held] = withMainlineStore(ports, caller, store => [store.item(itemId), store.item(itemId) ? store.held(itemId) : []] as const);
+  if (!item) throw missing();
   const subjects = new Set([...held, ...(item.source ? [item.source] : [])].map(subjectKey)), issues: MainlineIssue[] = [];
   subjects.add(subjectKey({ kind: WORK_ITEM_KIND, id: item.item_id }));
   const declarations = await ports.declarations(caller);
@@ -397,14 +643,38 @@ export async function itemLineScope(caller: ActionCallContext, client: ActionCli
   if (source?.parts.next) {
     try {
       const answer = (await client.invoke(reader, source.parts.next, { subjects: [item.source] }) as WorkItemNextResult).items.find(entry => subjectKey(entry.subject) === subjectKey(item.source!));
-      // A start that names another provider's action (or omits provider_id) is not the source's own: it is left out, never run.
       if (answer?.next && answer.next.start && answer.next.start.action?.provider_id !== source.provider_id) {
-        throw mainlineErrors.owner_answer_invalid("下一步只能开始来源自己的动作", undefined, {
-          key: "workbench.mainline.error.next-owner-only",
-        });
+        throw mainlineErrors.owner_answer_invalid("Next action must belong to the subject provider", { key: "workbench.mainline.error.next-owner-only" });
       }
       if (answer?.next) next = { source: source.parts.next, step: answer.next };
     } catch (error) { caller.signal?.throwIfAborted(); issues.push({ source: source.parts.next, title: source.parts.next.capability_id, code: codeOf(error) }); }
   }
   return { item, declarations, subjects, held, ...(next ? { next } : {}), issues };
 }
+
+/** Bound mainline item service over a Home directory without exposing MainlineStore. */
+export function createMainlineService(ports: MainlineItemPorts) {
+  return {
+    ports,
+    read: (caller: ActionExecutionContext, client: ActionClient, request: MainlineReadRequest,
+      taskTable?: Parameters<typeof readMainline>[4]) => readMainline(caller, client, ports, request, taskTable),
+    readSubject: (caller: ActionExecutionContext, client: ActionClient, request: SubjectContextRequest) => readItemSubject(caller, client, ports, request),
+    readContents: (caller: ActionExecutionContext, client: ActionClient, request: MainlineContentsRequest) => readContents(caller, client, ports, request),
+    create: (caller: ActionExecutionContext, client: ActionClient, request: MainlineItemCreateRequest) => createItem(caller, client, ports, request),
+    convert: (caller: ActionExecutionContext, client: ActionClient, request: MainlineItemConvertRequest) => convertItem(caller, client, ports, request),
+    rename: (caller: ActionExecutionContext, request: MainlineItemRenameRequest) => renameItem(caller, ports, request),
+    move: (caller: ActionExecutionContext, request: MainlineItemMoveRequest) => moveItem(caller, ports, request),
+    complete: (caller: ActionExecutionContext, request: MainlineItemCompleteRequest) => completeItem(caller, ports, request),
+    remove: (caller: ActionExecutionContext, request: MainlineItemRemoveRequest) => removeItem(caller, ports, request),
+    restore: (caller: ActionExecutionContext, request: MainlineItemRemoveRequest) => restoreItem(caller, ports, request),
+    editGroups: (caller: ActionExecutionContext, request: MainlineGroupEditRequest) => editGroups(caller, ports, request),
+    switchTo: (caller: ActionExecutionContext, request: MainlineSwitchRequest) => switchItem(caller, ports, request),
+    holdsList: (caller: ActionExecutionContext, input: PlacementRelationSubjectInput) => holdsList(caller, ports, input),
+    holdsBind: (caller: ActionExecutionContext, client: ActionClient, input: PlacementRelationTargetInput) => holdsBind(caller, client, ports, input),
+    holdsRelease: (caller: ActionExecutionContext, input: PlacementRelationTargetInput) => holdsRelease(caller, ports, input),
+    holdsCandidates: (caller: ActionExecutionContext, input: PlacementRelationSubjectInput & PageRequest) => holdsCandidates(caller, ports, input),
+    holdsCreate: (caller: ActionExecutionContext, client: ActionClient, input: PlacementRelationCreateInput) => holdsCreate(caller, client, ports, input),
+  };
+}
+
+export type MainlineService = ReturnType<typeof createMainlineService>;

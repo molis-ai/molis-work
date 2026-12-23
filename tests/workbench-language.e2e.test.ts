@@ -1,8 +1,10 @@
+import { pressSideTool } from "./fixtures/workbench-bar.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import type { IncomingMessage } from "node:http";
 import test, { type TestContext } from "node:test";
-import { hostTextProblems, pluginPagesFor, runningPluginDirectory, runWithLocale } from "@molis-ai/molis-work-app-local-host";
+import { hostTextProblems, pluginPagesFor, runningPluginDirectory } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createProject, projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { ISSUES_PAGE, personalIssues } from "./fixtures/issue-browser.js";
@@ -182,8 +184,11 @@ test("S-ui-text-page FSS-37 C-10 Coding receives only its own text pack and neve
   const route = "/projects/" + b.projectId + `/?openPlugin=${builtinPluginUuid("coding")}`;
   await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/locale?lang=zh&next=" + encodeURIComponent(route) }, b.sessionId));
   await child.waitFor("typeof t === 'function'", 25000);
+  // The frame gets its words before it loads Coding. Keep checking for foreign content at both stages.
+  assert.equal(await child.evaluate("document.querySelector('[data-git-browser], [data-files-browser]') === null"), true);
+  await child.clientReady(25000);
   assert.deepEqual(await child.evaluate("[!!document.querySelector('[data-coding-workbench]'), !document.querySelector('[data-git-browser]'), !!document.querySelector('[data-coding-files-face]'), !document.querySelector('[data-files-browser]')]"), [true, true, true, true]);
-  const words = "[t.text('git.commit.plain'),t.text('coding.files.reading'),t.text('files.reader.copy'),t.text('issues.when.minutes-ago',{count:1})]";
+  const words = "[t.text('git.commit.label'),t.text('coding.files.reading'),t.text('files.reader.copy'),t.text('issues.when.minutes-ago',{count:1})]";
   assert.deepEqual(await child.evaluate(words), ["这句话暂时显示不了", "正在读取…", "这句话暂时显示不了", "这句话暂时显示不了"]);
   await chooseEnglishInSettings(t, b);
   // Rule 93: the frame loads again. Its new document is English as served, before its client has put the words (`t`) in place
@@ -265,7 +270,7 @@ test("FSS-20 FSS-37 the Workbench and its Goals frame load again together in the
   assert.deepEqual(stationKeys, ["shelf.directory.name"], "the placement menu receives only the station title");
   assert.equal(await b.goals.evaluate("t.text('goals.tree-ui.new-goal')"), "新建目标");
   assert.equal(await b.evaluate("t.text('goals.tree-ui.new-goal')"), "这句话暂时显示不了", "Goals' opaque client words do not enter the shell");
-  assert.equal(await b.evaluate("t.text('git.commit.plain')"), "这句话暂时显示不了", "an opaque client's words do not enter the shell");
+  assert.equal(await b.evaluate("t.text('git.commit.label')"), "这句话暂时显示不了", "an opaque client's words do not enter the shell");
   await chooseEnglishInSettings(t, b);
   await b.waitFor("document.documentElement?.lang === 'en' && typeof t === 'function'", 25000);
   await b.goals.waitFor("document.documentElement?.lang === 'en' && typeof t === 'function' && document.querySelector('[data-open-create] span')", 25000);
@@ -301,9 +306,9 @@ test("FSS-20 FSS-34 FSS-37 the catalog loads again in the chosen language withou
     document.querySelector('[data-catalog-index] a[href="#typeface"]').textContent, document.documentElement.dataset.look]`),
     ["Molis Work Component catalog", "Font", "Font", "warm"]);
   await evaluate("document.querySelector('[data-look-fade-back]').click(); document.querySelector('[data-catalog-media-zoom]').click()");
-  await waitFor("document.querySelector('[data-look-fade-now]').textContent === 'Using Soft Workbench' && document.querySelector('[data-catalog-media-zoom]').textContent === 'Actual size'");
+  await waitFor("document.querySelector('[data-look-fade-now]').textContent === 'Using Pure Studio' && document.querySelector('[data-catalog-media-zoom]').textContent === 'Actual size'");
   await switchTo("ja");
-  await waitFor("document.querySelector('[data-look-fade-now]').textContent === 'Soft Workbenchを使用中'");
+  await waitFor("document.querySelector('[data-look-fade-now]').textContent === 'Pure Studioを使用中'");
   await evaluate("document.querySelector('[data-look-fade-to]').click()");
   await waitFor("document.querySelector('[data-look-fade-now]').textContent === '温かみのある下書きを使用中'");
   await switchTo("zh");
@@ -410,7 +415,7 @@ test("FSS-20 FSS-38 FSS-74 an installed code package loads again in the chosen l
   assert.equal(await child.evaluate("document.querySelector('[data-field=text]').value"), "");
   const tab = `.tab-item[data-tab-kind=plugin][data-plugin=${JSON.stringify(surface)}]`;
   await b.waitFor(`document.querySelector(${JSON.stringify(tab)})?.querySelector('.tab-item-name')?.textContent === '读书摘记'`);
-  assert.equal(await b.evaluate(`document.querySelector('[data-market-plugin="${builtinPluginUuid("todo")}"] h2').textContent`), "待办");
+  assert.equal(await b.evaluate(`document.querySelector('[data-market-plugin="${builtinPluginUuid("todo")}"] h3').textContent`), "待办");
   const address = await b.evaluate<string>("location.href");
   // The project home is composed when it is shown, so this window holds none of it; SCS-12 FSS-34 (surface-home-workbench) switches the shown home's owners' words.
   const selectLanguage = await chooseEnglishInSettings(t, b);
@@ -425,7 +430,7 @@ test("FSS-20 FSS-38 FSS-74 an installed code package loads again in the chosen l
   await child.click("[data-record-id] [data-select]");
   await child.waitFor("document.querySelector('[data-detail-open] .detail-meta span')?.textContent === 'Visibility · Personal'");
   assert.equal(await child.evaluate("document.querySelector('[data-detail-open] h2').textContent"), "保存摘记");
-  assert.deepEqual(await b.evaluate(`[document.querySelector('[data-market-plugin="${builtinPluginUuid("todo")}"] h2').textContent, document.querySelector('[data-market-plugin="${builtinPluginUuid("todo")}"] h2').nextElementSibling.textContent,
+  assert.deepEqual(await b.evaluate(`[document.querySelector('[data-market-plugin="${builtinPluginUuid("todo")}"] h3').textContent, document.querySelector('[data-market-plugin="${builtinPluginUuid("todo")}"] h3').nextElementSibling.textContent,
     JSON.parse(document.querySelector('#workbench-plugin-titles').textContent)[${JSON.stringify(surface)}]]`),
   ["Todo", "Write down what needs doing, what’s for today, and who you’re waiting on.", "Reading notes"]);
   const deletionLabel = () => b.evaluate<string>(`molisWorkRequest(${JSON.stringify("/api/settings/projects/" + b.projectId + "/delete-scope")}, {control:true})
@@ -433,7 +438,7 @@ test("FSS-20 FSS-38 FSS-74 an installed code package loads again in the chosen l
   assert.ok((await deletionLabel()).includes("Reading notes"), "the project's deletion list uses the installed release's words");
   // ja: this package declares only zh and en, so it uses its default (zh) while the shell is in ja.
   await selectLanguage("ja");
-  await b.waitFor(`document.documentElement.lang === 'ja' && document.querySelector('[data-market-plugin="${builtinPluginUuid("todo")}"] h2')?.textContent === 'ToDo'`, 25000);
+  await b.waitFor(`document.documentElement.lang === 'ja' && document.querySelector('[data-market-plugin="${builtinPluginUuid("todo")}"] h3')?.textContent === 'ToDo'`, 25000);
   assert.ok((await deletionLabel()).includes("读书摘记"), "the deletion list uses the same fallback as the plugin");
   await child.waitFor("document.querySelector('h1')?.textContent === '读书摘记' && !!document.querySelector('[data-record-id]')", 25000);
   assert.deepEqual(await child.evaluate("[document.querySelector('[type=submit]').textContent, document.querySelector('[data-record-id]').innerText.includes('保存摘记')]"), ["保存摘记", true]);
@@ -451,7 +456,7 @@ test("FSS-20 FSS-38 FSS-74 an installed code package loads again in the chosen l
   await selectLook({ policy: "follow-skin" });
   await child.waitFor("document.documentElement.dataset.uiSkin === 'folio@1' && /Nunito Variable/u.test(getComputedStyle(document.documentElement).getPropertyValue('--font'))");
   const folioLook = await child.evaluate<string[]>("['--page','--font'].map(name=>getComputedStyle(document.documentElement).getPropertyValue(name).trim())");
-  assert.equal(folioLook[0], "#f4ede2"); assert.notDeepEqual(folioLook, beforeLook);
+  assert.equal(folioLook[0], "#fffdf8"); assert.notDeepEqual(folioLook, beforeLook);
   await selectLook({ policy: "pinned", scheme: { id: "system-sans", revision: 1 } });
   await child.waitFor("document.documentElement.dataset.uiFont === 'system-sans@1' && /system-ui/u.test(getComputedStyle(document.documentElement).getPropertyValue('--font'))");
   const finalLook = await child.evaluate<string[]>("['--page','--font'].map(name=>getComputedStyle(document.documentElement).getPropertyValue(name).trim())");
@@ -493,7 +498,7 @@ test("FSS-07 the first visible discussion uses the already selected appearance",
   assert.equal(await b.evaluate("!!document.querySelector('[data-side-body=discussion] iframe')"), false);
   await b.navigate(() => b.evaluate("[...document.querySelectorAll('a[data-ui-language=en]')].find(link => link.checkVisibility()).click()"));
   await b.waitFor("document.documentElement.dataset.uiLanguageTag === 'en'");
-  await b.click("[data-side-tab=discussion]");
+  await pressSideTool(b, "discussion");
   await b.waitFor("document.querySelector('[data-discussion-dock]')?.checkVisibility()");
   assert.deepEqual(await b.evaluate("[document.documentElement.lang, document.documentElement.dataset.uiSkin, document.documentElement.dataset.uiFont]"), ["en", "folio@1", "folio-rounded@1"]);
   assert.match(await b.evaluate<string>("getComputedStyle(document.querySelector('[data-discussion-dock]')).fontFamily"), /Nunito Variable/u);

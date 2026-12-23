@@ -160,7 +160,8 @@ test("PA-30 「本会话不再询问」 lets the same file's check run again una
   await round.until(() => round.result("w2"), "the second write's observation");
   assert.match(round.result("w2") ?? "", /command: node --check src\/a\.js\nexit 0/);
   assert.equal(commands().length, 2);
-  assert.match(round.queue.receipt(commands()[1]!.review_id)?.note ?? "", /按长期允许规则批准/);
+  const ruled = round.queue.receipt(commands()[1]!.review_id);
+  assert.ok(ruled?.standing_rule && ruled.source?.kind === "policy" && ruled.source.owner === "agent.command-rule", "answered by the lasting rule, recorded as such");
   seen.add(commands()[1]!.review_id);
   await edit();
   const other = await next();
@@ -178,8 +179,8 @@ test("PA-30 「本会话不再询问」 lets the same file's check run again una
 });
 
 test("PA-31 a check past its time is stopped and the file is new; waiting for the review does not count against that time", { timeout: 60_000 }, async t => {
-  const slow = { checker_id: "slow", display_name: "慢", executable: "node", args: ["-e", "setTimeout(() => {}, 20000)", "{file}"], applies_to: [".js"], timeout_ms: 2_000 };
-  const quick = { checker_id: "quick", display_name: "快", executable: "node", args: ["-e", "setTimeout(() => {}, 300)", "{file}"], applies_to: [".mjs"], timeout_ms: 2_000 };
+  const slow = { checker_id: "slow", display_name: "慢", executable: "node", args: ["-e", "setTimeout(() => {}, 20000)", "{file}"], applies_to: [".js"], timeout_ms: 450 };
+  const quick = { checker_id: "quick", display_name: "快", executable: "node", args: ["-e", "setTimeout(() => {}, 10)", "{file}"], applies_to: [".mjs"], timeout_ms: 450 };
   const round = await afterWriteRound(t, { checkers: [slow, quick], turns: [write("src/a.js", "1;\n", "w1"), write("src/b.mjs", "2;\n", "w2"), say("done")] });
   const handle = await round.start(), seen = new Set<string>();
   await round.approve(await round.pending("text-edit"));
@@ -188,12 +189,12 @@ test("PA-31 a check past its time is stopped and the file is new; waiting for th
   await round.approve(first);
   await round.approve(await round.pending("text-edit", new Set([...round.queue.list("board").filter(row => row.document.kind === "text-edit").slice(0, 1).map(row => row.review_id)])));
   const second = await round.pending("command", seen);
-  await new Promise(resolve => setTimeout(resolve, 3_000));
+  await new Promise(resolve => setTimeout(resolve, 500));
   await round.approve(second);
   await round.ended(handle.ref);
-  assert.match(round.result("w1") ?? "", /\nnot checked: timed out after 2000 ms$/);
+  assert.match(round.result("w1") ?? "", /\nnot checked: timed out after 450 ms$/);
   assert.equal(await readFile(join(round.project, "src/a.js"), "utf8"), "1;\n");
-  assert.match(round.result("w2") ?? "", /command: node -e setTimeout\(\(\) => \{\}, 300\) src\/b\.mjs\nexit 0/);
+  assert.match(round.result("w2") ?? "", /command: node -e setTimeout\(\(\) => \{\}, 10\) src\/b\.mjs\nexit 0/);
 });
 
 test("PA-32 output past the observation limit reaches the model cut by the SDK's own rule, and the receipt keeps all of it", { timeout: 60_000 }, async t => {

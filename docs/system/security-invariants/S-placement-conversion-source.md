@@ -1,5 +1,5 @@
 # S-placement-conversion-source
 
-| ID | 不变量（拒绝什么） | 代码位置 | 测试（CI 里跑） | 测试（只在本机跑） |
+| ID | Invariant (what is refused) | Code | Tests (run in CI) | Tests (local only) |
 | --- | --- | --- | --- | --- |
-| S-placement-conversion-source | 放置服务从已向主人核实的问卷派生 `molis-source://form/` 地址。调用方给出的保留地址无效，其他来源的保留地址会被忽略，目标问卷已有的数据表不写入答卷。 | `horizontal/placement/src/index.ts` 的 `convertPlacement` | `tests/work-placement.test.ts`「S-placement-conversion-source: caller URLs cannot bind a conversion to another form's dataset」 | |
+| S-placement-conversion-source | The placement service derives the `molis-source://form/` address from a form it has verified with its owner. A reserved address that the caller gives is invalid, reserved addresses from other sources are ignored, and no responses are written into a data table the target form already has. | `horizontal/placement/src/index.ts` (`convertPlacement`) | `tests/work-placement.test.ts`「S-placement-conversion-source: caller URLs cannot bind a conversion to another form's dataset」 | |

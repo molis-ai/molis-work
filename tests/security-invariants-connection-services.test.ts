@@ -1,3 +1,4 @@
+import { declarationIssues } from "./fixtures/declaration-manifest.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { serviceInstance, startService } from "./fixtures/integration-plugins.js";
 import { connectorControl } from "./fixtures/connector-control.js";
@@ -16,7 +17,9 @@ import test, { type TestContext } from "node:test";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionDefinition, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { connectorRequestServiceFrom } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
-import { activateConnectorConnection, createPluginConnectionsPort, homeIntegrationRegistry, oauthEndpointFingerprint, pluginSlotScope, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
+import { activateConnectorConnection, createPluginConnectionsPort, oauthEndpointFingerprint, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
+import { pluginSlotScope } from "@molis-ai/molis-work-service-connectors/testing";
 import { runInPluginAction, type PluginConnectionDispatch } from "@molis-ai/molis-work-plugin-runtime";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
@@ -69,7 +72,7 @@ test("S-69 RAC-346 a slot naming a service without Manifest request origins is r
   // Malformed service_id syntax is still refused when reading the Manifest.
   for (const invalid of ["Example_Mail", "123bad", "has space", ""]) {
     assert.throws(() => parsePluginManifest(manifest(invalid)),
-      (error: unknown) => error instanceof ActionError && error.code === "plugin.declaration_invalid" && /service_id/.test(error.message), invalid);
+      (error: unknown) => error instanceof ActionError && error.code === "plugin.declaration_invalid" && /service_id/.test(declarationIssues(error)), invalid);
   }
   const { home } = await openTestHome(t);
   await homeIntegrationRegistry(home);

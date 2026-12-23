@@ -1,0 +1,73 @@
+import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { HostSurfaceContext, HostSurfaceDriver, HostSurfaceExpectedTarget } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
+import type { BrowserPage } from "./browser-host.js";
+import { browserErrors } from "./errors.js";
+import { BrowserSurfaceRound, OBSERVATION_ID_PREFIX } from "./surface-round.js";
+import { observeBrowserSurface, withSurfaceField } from "./surface-observation.js";
+import { performBrowserSurface } from "./surface-input.js";
+
+/** The shared side-panel page admits one exact round. An old cleanup never looks up a replacement by session id. */
+export function createBrowserSurfaceDriver(page: BrowserPage, blocked: (origin: string) => boolean = () => false, enabled: () => boolean = () => true): HostSurfaceDriver {
+  let active: BrowserSurfaceRound | undefined, closed = false;
+  const released = new WeakSet<HostSurfaceContext>();
+  const releasing = new Set<Promise<void>>();
+  const retiring = new Set<BrowserSurfaceRound>();
+  const forExpected = (context: HostSurfaceContext, expected: HostSurfaceExpectedTarget) => {
+    requireSynchronous(expected.assertCurrent());
+    return roundFor(context, expected);
+  };
+  const roundFor = async (context: HostSurfaceContext, expected?: HostSurfaceExpectedTarget) => {
+    requireSynchronous(expected?.assertCurrent()); requireSynchronous(context.assertCurrent());
+    await Promise.all([...retiring].map(round => round.drainInputs()));
+    requireSynchronous(expected?.assertCurrent()); requireSynchronous(context.assertCurrent());
+    if (closed || released.has(context)) throw browserErrors.load_failed("Browser round released", { key: "workbench.prologue.error.surface-released" });
+    if (active && active.context !== context) throw browserErrors.load_failed("Another round holds the browser", { key: "workbench.prologue.error.surface-busy" });
+    const round = active ??= new BrowserSurfaceRound(page, context, enabled, blocked);
+    await round.ready(); requireSynchronous(expected?.assertCurrent()); round.assertCurrent(); return round;
+  };
+  const release = (context: HostSurfaceContext): Promise<void> => {
+    released.add(context);
+    const round = active;
+    if (!round || round.context !== context) return Promise.resolve();
+    active = undefined;
+    retiring.add(round);
+    // release invalidates its state synchronously before the first cleanup wait.
+    const cleanup = round.release(); releasing.add(cleanup);
+    return cleanup.finally(() => { releasing.delete(cleanup); retiring.delete(round); });
+  };
+  return {
+    kind: "browser", project_id: page.projectId,
+    async identity(context) {
+      const round = await roundFor(context), session = await round.session(); session.assertCurrent();
+      return round.identity(session.targetId);
+    },
+    async scope(context) {
+      const round = await roundFor(context); round.assertCurrent();
+      if (!page.sourceKnown) throw browserErrors.load_failed("Page origin not confirmed", { key: "workbench.browser.error.site-unconfirmed" });
+      return page.snapshot().origin || "about:blank";
+    },
+    async observe(kind, context, expected) {
+      const round = await forExpected(context, expected), bytes = await observeBrowserSurface(round, kind, expected); requireSynchronous(expected.assertCurrent()); round.assertCurrent(); return bytes;
+    },
+    async readObservationText(id, offset, length, context) {
+      if (!id.startsWith(OBSERVATION_ID_PREFIX)) return undefined;
+      const round = active;
+      if (round?.context !== context) throw browserErrors.load_failed("Browser observation belongs to another round", { key: "workbench.computer.error.observation-expired" });
+      await round.ready();
+      return round.readObservationText(id, offset, length);
+    },
+    async perform(action, context, expected) { const round = await forExpected(context, expected); await round.input(() => performBrowserSurface(round, action, expected)); },
+    async describeNode(node, context, expected) {
+      const round = await forExpected(context, expected), session = await round.session(expected), target = await round.nodes.resolve(node, session.assertCurrent);
+      try { target.assertCurrent(); return target.label; }
+      finally { await target.release(); session.assertCurrent(); }
+    },
+    async focusedField(context, expected) {
+      const round = await forExpected(context, expected), session = await round.session(expected);
+      const field = await withSurfaceField(session, field => field); session.assertCurrent(); return field;
+    },
+    release,
+    async close() { closed = true; if (active) await release(active.context); await Promise.all(releasing); },
+    masked: bytes => active?.masked(bytes) ?? false,
+  };
+}

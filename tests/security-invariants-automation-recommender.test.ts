@@ -209,3 +209,46 @@ test("AUT-02–07: only actual Skill matches, setting state stays with the Skill
   assert.deepEqual(unjudged.groups.find(group => group.category === "skills")?.suggestions, [], "JSON in a text reply supplies no verdicts");
   assert.ok(unjudged.gaps.some(gap => gap.category === "skills" && gap.code === "judgment-unavailable"));
 });
+
+test("M19: project instruction and rule files derived from EXTERNAL_TOOLS (GEMINI.md, Cursor rules, Copilot instructions) reach fit without exposing raw text in reports", { timeout: 70_000 }, async t => {
+  const fixture = await openTestHome(t);
+  const gemini = "Always verify API migrations with release-checker before tagging.\n";
+  const cursorRule = "---\ndescription: Release verification\n---\nRun lint-audit on every PR.\n";
+  const copilot = "Check docs-sync on every pull request.\n";
+  const fit = fitsSkills(["release-checker", "lint-audit", "docs-sync", "review-tests"]);
+  const model = await automationFitModel(t, fixture, (candidate, materials) => ({
+    ...fit(candidate, materials),
+    already_configured:
+      candidate.name === "release-checker" && materials.project_evidence.some(entry => entry.path === "GEMINI.md" && entry.text === gemini)
+      || candidate.name === "lint-audit" && materials.project_evidence.some(entry => entry.path === ".cursor/rules/release.mdc" && entry.text === cursorRule)
+      || candidate.name === "docs-sync" && materials.project_evidence.some(entry => entry.path === ".github/copilot-instructions.md" && entry.text === copilot),
+  }));
+  const project = await fixture.createProject("External tool instructions project", [builtinPluginUuid("pages")]);
+  const base = `/projects/${project.project_id}`;
+  const workspace = join(fixture.home, "workspace-ext");
+  await mkdir(join(workspace, ".cursor", "rules"), { recursive: true });
+  await mkdir(join(workspace, ".github"), { recursive: true });
+  await writeFile(join(workspace, "GEMINI.md"), gemini);
+  await writeFile(join(workspace, ".cursor", "rules", "release.mdc"), cursorRule);
+  await writeFile(join(workspace, ".cursor", "rules", "ignored.txt"), "Not a declared rule extension");
+  await writeFile(join(workspace, ".github", "copilot-instructions.md"), copilot);
+  await writeFile(join(workspace, "package.json"), JSON.stringify({ devDependencies: { vitest: "*" } }));
+  await attachAutomationWorkspace(fixture, project, workspace);
+  const bundle = contentBundle(packageAuthor(), { skills: ["release-checker", "lint-audit", "docs-sync", "review-tests"].map(id => ({ id })) });
+  const preview = await fixture.web.post<{ preview_id: string }>(base + "/api/plugin-trust/install/preview", { bundle });
+  await fixture.web.post(base + "/api/plugin-trust/install/confirm", { preview_id: preview.preview_id, consent: true });
+
+  const report = await scan(fixture, project);
+  const suggestions = report.groups.find(group => group.category === "skills")?.suggestions ?? [];
+  assert.deepEqual(suggestions.map(row => row.title), ["review-tests"], "GEMINI.md, .cursor/rules/*.mdc and .github/copilot-instructions.md inform already_configured verdicts");
+  const evidencePaths = report.evidence.map(row => row.path);
+  assert.ok(evidencePaths.includes("GEMINI.md"));
+  assert.ok(evidencePaths.includes(".cursor/rules/release.mdc"));
+  assert.ok(evidencePaths.includes(".github/copilot-instructions.md"));
+  assert.ok(!evidencePaths.includes(".cursor/rules/ignored.txt"), "undeclared extensions in rule directories are ignored");
+  assert.ok(report.evidence.every(row => !("text" in row)), "instruction text stays out of the report");
+  assert.equal(model.asked.length, 1);
+  assert.equal(model.asked[0]!.project_evidence.find(entry => entry.path === "GEMINI.md")?.text, gemini);
+  assert.equal(model.asked[0]!.project_evidence.find(entry => entry.path === ".cursor/rules/release.mdc")?.text, cursorRule);
+  assert.equal(model.asked[0]!.project_evidence.find(entry => entry.path === ".github/copilot-instructions.md")?.text, copilot);
+});

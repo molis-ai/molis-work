@@ -6,7 +6,7 @@ import { projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-
 import assert from "node:assert/strict";
 import test from "node:test";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { assistantRoundActions, assistantServiceFor, BUILTIN_PLUGIN_IDS, ensureSystemAgentService, existingPartitionPluginHost, homeIntegrationRegistry, LocalMcpServer, PLATFORM_PLUGIN_REGISTRATIONS } from "@molis-ai/molis-work-app-local-host";
+import { assistantRoundActions, assistantServiceFor, BUILTIN_PLUGIN_IDS, ensureSystemAgentService, existingPartitionPluginHost, homeIntegrationRegistry, LocalMcpServer, PREINSTALLED_LIST } from "@molis-ai/molis-work-app-local-host";
 import type { ActionCallContext, ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { searchActions, type SearchQueryResponse } from "@molis-ai/molis-work-contracts/services/search";
 import { molisWorkActionToolName } from "@molis-ai/molis-work-app-mcp";
@@ -120,7 +120,7 @@ test("PSD-01 taking out any one built-in plugin leaves the Home page, the projec
     return { failed: result.isError, value: JSON.parse(result.content[0].text) };
   };
   const sourceViews = await home.inspect("runtime:psd-01", project.project_id);
-  const withActions = PLATFORM_PLUGIN_REGISTRATIONS.filter(({ manifest }) => manifest.actions?.length);
+  const withActions = PREINSTALLED_LIST.filter(({ manifest }) => manifest.actions?.length);
   const probes = withActions.filter(({ manifest }) => manifest.runtime?.scope !== "home").map(({ manifest }) => {
     const id = manifest.plugin_uuid;
     const view = sourceViews.find(row => row.provider.plugin_id === id && (row.action.search_source

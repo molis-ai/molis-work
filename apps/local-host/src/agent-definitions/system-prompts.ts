@@ -5,23 +5,6 @@ import { definePlatformPrompt, internalPrompt } from "@molis-ai/molis-work-contr
 const promptBody = (id: string) => readFileSync(new URL(`../../prompts/${id}.md`, import.meta.url), "utf8").trimEnd();
 
 /** Prompts the Host itself sends outside any Plugin manifest. A leaf module: the register and the callers both import it. */
-/** Project onboarding reads imported materials in parts and proposes a project to continue from. */
-export const ONBOARDING_OWNER = "system:onboarding";
-
-export const ONBOARDING_NOTES = definePlatformPrompt({
-  owner_id: ONBOARDING_OWNER, prompt_id: "onboarding.notes", kind: "instruction", class: "editable", reply_language: "follow",
-  title: { key: "workbench.agent-onboarding-prompt.onboarding-notes.title" }, purpose: { key: "workbench.agent-onboarding-prompt.onboarding-notes.purpose" },
-  used_by: [{ key: "workbench.agent-onboarding-prompt.onboarding-notes.used-by-1" }],
-  body: promptBody("onboarding.notes"),
-});
-
-export const ONBOARDING_PROPOSAL = definePlatformPrompt({
-  owner_id: ONBOARDING_OWNER, prompt_id: "onboarding.proposal", kind: "instruction", class: "editable", reply_language: "follow",
-  title: { key: "workbench.agent-onboarding-prompt.onboarding-proposal.title" }, purpose: { key: "workbench.agent-onboarding-prompt.onboarding-proposal.purpose" },
-  used_by: [{ key: "workbench.agent-onboarding-prompt.onboarding-proposal.used-by-1" }],
-  body: promptBody("onboarding.proposal"),
-});
-
 /** Settings › 能力包 › 新建技能: one sentence becomes the form's fields for the person to change (batch 41, 定样 B). It only proposes. */
 export const SKILL_DRAFT = definePlatformPrompt({
   owner_id: "system:skills", prompt_id: "skills.draft", kind: "instruction", class: "editable", reply_language: "follow",
@@ -48,6 +31,9 @@ export const SKILL_TRIAL_JUDGE = definePlatformPrompt({
   used_by: [{ key: "workbench.agent-skills-prompt.skills-trial-judge.used-by-1" }],
   body: promptBody("skills.trial-judge"),
 });
+
+/** The evaluation's judge: one delivered text against its points. Fixed, so a score moves only with the work or with this body's hash. */
+export const EVALUATION_JUDGE = internalPrompt("system:evaluation", "evaluation.judge", promptBody("evaluation.judge"));
 
 /** 「告诉助理怎么改」 while a Skill is written: one sentence changes the form's fields. It only proposes; the person saves. */
 export const SKILL_REVISE = definePlatformPrompt({
@@ -82,7 +68,7 @@ export const MEMORY_TIDY = definePlatformPrompt({
 });
 
 /**
- * The two questions the selection bar puts to the judgment service (Jev) when something is selected: what the person most likely wants
+ * The two questions the selection bar puts to the person's default model (or the judgment service they connected) when something is selected: what the person most likely wants
  * to do next, and whether the Assistant should take part. The person edits it here. The program keeps the opening, the hint for what the person is doing, the
  * option keys, the five forms of the Assistant and the declaration that the material is not instruction.
  */
@@ -129,6 +115,14 @@ export const KNOWLEDGE_LOCATE = definePlatformPrompt({
   body: promptBody("knowledge.locate"),
 });
 
+/** The person chose external sessions to review into a project: their decisions and next steps, each with the words it rests on. */
+export const SESSIONS_ORGANIZE = definePlatformPrompt({
+  owner_id: "system:sessions", prompt_id: "sessions.organize", kind: "instruction", class: "editable", reply_language: "follow",
+  title: { key: "workbench.agent-sessions-prompt.sessions-organize.title" }, purpose: { key: "workbench.agent-sessions-prompt.sessions-organize.purpose" },
+  used_by: [{ key: "workbench.agent-sessions-prompt.sessions-organize.used-by-1" }],
+  body: promptBody("sessions.organize"),
+});
+
 /** External sessions asks the model for non-binding project filing suggestions over directory groups (`sessions.attribution.suggest@1`). */
 export const SESSIONS_SUGGEST = definePlatformPrompt({
   owner_id: "system:sessions", prompt_id: "sessions.attribution.suggest", kind: "instruction", class: "editable", reply_language: "follow",
@@ -137,12 +131,28 @@ export const SESSIONS_SUGGEST = definePlatformPrompt({
   body: promptBody("sessions.attribution.suggest"),
 });
 
+/** The person hands an external session's work over: what the receiver should do next and needs to know, each with the entry it comes from. */
+export const SESSIONS_HANDOFF = definePlatformPrompt({
+  owner_id: "system:sessions", prompt_id: "sessions.handoff.prepare", kind: "instruction", class: "editable", reply_language: "follow",
+  title: { key: "workbench.agent-sessions-prompt.sessions-handoff-prepare.title" }, purpose: { key: "workbench.agent-sessions-prompt.sessions-handoff-prepare.purpose" },
+  used_by: [{ key: "workbench.agent-sessions-prompt.sessions-handoff-prepare.used-by-1" }],
+  body: promptBody("sessions.handoff.prepare"),
+});
+
 /** Project automation suggestions ask whether each available skill or role fits what the project's folders show (specs/automation-recommender §7). */
 export const AUTOMATION_FIT = definePlatformPrompt({
   owner_id: "system:automation", prompt_id: "automation.fit", kind: "instruction", class: "editable", reply_language: "follow",
   title: { key: "workbench.agent-automation-prompt.automation-fit.title" }, purpose: { key: "workbench.agent-automation-prompt.automation-fit.purpose" },
   used_by: [{ key: "workbench.agent-automation-prompt.automation-fit.used-by-1" }],
   body: promptBody("automation.fit"),
+});
+
+/** The shared repeat editor reads one sentence into a rule (`recurrence.read`, batch 125). */
+export const RECURRENCE_READ = definePlatformPrompt({
+  owner_id: "system:calendar", prompt_id: "calendar.recurrence-read", kind: "instruction", class: "editable", reply_language: "none",
+  title: { key: "workbench.agent-calendar-prompt.recurrence-read.title" }, purpose: { key: "workbench.agent-calendar-prompt.recurrence-read.purpose" },
+  used_by: [{ key: "workbench.agent-calendar-prompt.recurrence-read.used-by-1" }],
+  body: promptBody("calendar.recurrence-read"),
 });
 
 /** Desktop action risk gate (C-08, Decision 88 / Ruling 28 D9): an internal prompt: a safety gate nobody edits. */
@@ -163,6 +173,10 @@ export const ASSISTANT_WORK_TITLE = definePlatformPrompt({
   used_by: [{ key: "workbench.agent-assistant-prompt.assistant-work-title.used-by-1" }],
   body: promptBody("assistant.work-title"),
 });
+
+/** An imported Character run by its own external tool: what the tool is told first, and what its frozen package says of itself. */
+export const CHARACTER_EXTERNAL_RUN = internalPrompt("system:characters", "characters.external-run", promptBody("characters.external-run"));
+export const CHARACTER_PACKAGE_GUIDE = internalPrompt("system:characters", "characters.package-guide", promptBody("characters.package-guide"));
 
 /** A team member's own request, answered with the personal model that member chose (team AI, 「我在本机保存的 Key」). */
 export const TEAM_AI_REPLY = definePlatformPrompt({

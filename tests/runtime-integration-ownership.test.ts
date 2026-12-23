@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
+import { pageText } from "./fixtures/page-text.js";
 import { promises as filesystem, readdirSync, readFileSync, statSync } from "node:fs";
 import { mkdtemp, mkdir, readFile, readdir, readlink, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { changeMcpClientCredential, createMcpClientProof, hasMcpClientCredential, mcpClientCredentialRef, RuntimeIntegrationService, readRuntimeConfigBackup, type RuntimeIntegrationServiceOptions } from "@molis-ai/molis-work-app-local-host";
+import { readRuntimeConfigBackup, type RuntimeIntegrationServiceOptions } from "@molis-ai/molis-work-service-installer";
+import { hostInstaller, changeMcpClientCredential, createMcpClientProof, hasMcpClientCredential, mcpClientCredentialRef } from "@molis-ai/molis-work-app-local-host";
 import { createLazyFileSecretStore, readExistingSecret } from "@molis-ai/molis-work-storage";
 
 async function fixture(t: TestContext, before = 'model = "original"\n') {
@@ -23,7 +25,7 @@ async function fixture(t: TestContext, before = 'model = "original"\n') {
       installer: "molis-work-home-install-v1", version: "test", dependencies: "embedded", content_digest: "a".repeat(64),
       created_at: "2026-01-01T00:00:00.000Z" }))]);
   const service = (validateConnection: RuntimeIntegrationServiceOptions["validateConnection"] = () => true) =>
-    new RuntimeIntegrationService({ homeDirectory: home, userHomeDirectory: userHome,
+    hostInstaller.runtimeIntegrations({ homeDirectory: home, userHomeDirectory: userHome,
       runtimeExecutables: { codex: launcher }, validateConnection });
   return { directory, home, config, skill, launcher, before, service };
 }
@@ -62,7 +64,11 @@ test("W2-18-RUNTIME-ROLLBACK-01 preserves later config edits after failed valida
   release.resolve();
   const result = await pending;
   assert.equal(result.status, "conflict");
-  assert.match(result.message, /保留|未完整回滚/);
+  assert.ok(plan.backup_path);
+  const zh = pageText("zh");
+  assert.equal(result.message, zh("workbench.installer.error.rollback-backup", {
+    reason: zh("workbench.installer.error.validation-failed"), path: plan.backup_path,
+  }));
   assert.equal(await readFile(f.config, "utf8"), laterConfig);
   assert.equal((await readRuntimeConfigBackup(f.home, "codex", plan.plan_id)).contents, f.before);
   await assert.rejects(readFile(join(f.home, "runtime-integrations", "codex.json")), { code: "ENOENT" });
@@ -331,7 +337,7 @@ test("PEQ-14 runtime integration accepts clean v1 receipts and refuses receipts 
   await writeFile(join(receipts, "claude-code.json"), legacyText);
   await writeFile(join(receipts, "grok-build.json"), foreignText);
 
-  const runtime = new RuntimeIntegrationService({ homeDirectory: f.home, userHomeDirectory: userHome,
+  const runtime = hostInstaller.runtimeIntegrations({ homeDirectory: f.home, userHomeDirectory: userHome,
     runtimeExecutables: { codex: f.launcher, "claude-code": f.launcher, "grok-build": f.launcher }, validateConnection: () => true });
   assert.equal((await runtime.prepare("codex", "remove")).runtime_id, "codex");
   await assert.rejects(runtime.prepare("claude-code", "remove"), { code: "installer.receipt_invalid" });

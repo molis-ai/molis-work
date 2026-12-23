@@ -6,9 +6,11 @@ import { join } from "node:path";
 import test from "node:test";
 import { LocalSqliteStorage, acquireStorageOwner, ensureStorageSpace } from "@molis-ai/molis-work-storage";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { applyRunEvent, emptyPrologueStreamState, type PrologueUsageReceipt } from "@molis-ai/molis-work-service-agent-host";
+import { applyRunEvent, emptyPrologueStreamState } from "@molis-ai/molis-work-service-agent-host/testing";
+import type { PrologueInferenceClient, PrologueUsageReceipt } from "@molis-ai/molis-work-service-agent-host";
 import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
-import { defaultPrefs, initializeMemoryForgetting, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
+import { prepareMemoryHome } from "../apps/local-host/dist/memory/memory-plugin-scene.js";
+import { defaultPrefs, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import { bindManagedAccount, clearManagedStatusCache, ensureSystemAgentService, initializeCatalog, ModelProviderStore, MolisWorkLocalHost, saveManagedPreferences } from "../apps/local-host/dist/index.js";
 import { managedEstimateHint, managedRuntimeResponseSnapshot, managedSettingsView } from "../apps/local-host/dist/managed-models.js";
 import { hostCompleteText, hostTextGeneration } from "../apps/local-host/dist/host-complete-text.js";
@@ -41,7 +43,7 @@ function makeSystemAgentHome(t: test.TestContext): string {
   t.after(() => rmSync(home, { recursive: true, force: true }));
   ensureStorageSpace(home);
   const owner = acquireStorageOwner(join(home, "agent-runtime"));
-  try { initializeMemoryForgetting({ homeDirectory: home, storageOwner: owner, assertCurrent() {} }); } finally { owner.release(); }
+  try { prepareMemoryHome(home, owner); } finally { owner.release(); }
   const memory = openMemoryLedger({ homeDirectory: home });
   try {
     memory.transaction(() => {
@@ -92,10 +94,10 @@ function bindLease(home: string, t: test.TestContext, userId = "alice") {
     authOrigin: "https://auth.test",
     signal: controller.signal,
     assertCurrent() {
-      if (controller.signal.aborted) throw new ActionError("space.changed", "ACCOUNT_CHANGED");
+      if (controller.signal.aborted) throw new ActionError("space.changed", "ACCOUNT_CHANGED", { text_key: "common.error.account-changed" });
     },
     async accessToken() {
-      if (controller.signal.aborted) throw new ActionError("space.changed", "ACCOUNT_CHANGED");
+      if (controller.signal.aborted) throw new ActionError("space.changed", "ACCOUNT_CHANGED", { text_key: "common.error.account-changed" });
       return `token-${userId}`;
     },
   };
@@ -566,7 +568,7 @@ test("managed real transport agent-loop calls do not stack SDK retries", async t
   assert.equal(new Set(gateway.requests.map(request => request.requestId)).size, 3);
 });
 
-test("managed real transport leaves BYOK calls single-attempt on retryable 503", async t => {
+test("managed real transport leaves BYOK calls on the SDK shared retry policy", async t => {
   const gateway = await startGateway(t, async (_request, response) => {
     response.writeHead(503, { "content-type": "application/json" });
     response.end(JSON.stringify({
@@ -599,7 +601,7 @@ test("managed real transport leaves BYOK calls single-attempt on retryable 503",
     assert.equal((error as { status?: unknown }).status, 503);
     return true;
   });
-  assert.equal(gateway.requests.length, 1, "BYOK keeps its existing single-attempt behavior");
+  assert.equal(gateway.requests.length, 3, "main SDK performs its configured retries; the managed retry layer adds none");
 });
 
 test("managed low-balance downgrade refusal maps to its dictionary hint in every language", async t => {
@@ -764,7 +766,7 @@ test("managed fake resolver retries only managed calls while BYOK stays single-a
 });
 
 test("managed retry classification requires explicit gateway retryable:true, zero fee and no content", async () => {
-  const { isManagedRetryableFailure, managedRetryClient } = await import("../apps/local-host/dist/managed-models.js");
+  const { isManagedRetryableFailure, runManagedWithRetry } = await import("../apps/local-host/dist/managed-models.js");
   const facts = { contentReceived: false, aborted: false };
   const gatewayError = (retryable: boolean, code = "UPSTREAM_RETRYABLE", extra: Record<string, unknown> = {}) =>
     Object.assign(new Error("The model provider rejected the request (503)"), { status: 503, gateway: { code, retryable }, ...extra });
@@ -782,8 +784,12 @@ test("managed retry classification requires explicit gateway retryable:true, zer
   assert.equal(isManagedRetryableFailure(gatewayError(true, "UPSTREAM_RETRYABLE", { settledCredits: "1" }), facts), false, "positive fee blocks retry");
   assert.equal(isManagedRetryableFailure(gatewayError(true, "UPSTREAM_RETRYABLE", { fee: "unknown" }), facts), false, "unknown fee blocks retry");
   assert.equal(isManagedRetryableFailure(gatewayError(true, "UPSTREAM_RETRYABLE", { fee: "0" }), facts), true, "explicit zero fee allows retry");
-  assert.equal(isManagedRetryableFailure(new ActionError("actions.forbidden", "no"), facts), false);
+  assert.equal(isManagedRetryableFailure(new ActionError("actions.forbidden", "no", { text_key: "common.error.forbidden" }), facts), false);
 
+  const managedRetryClient = (inference: PrologueInferenceClient, options: { retryDelayMs: number }) => ({
+    completeTextResult: (input: Parameters<PrologueInferenceClient["completeTextResult"]>[0]) =>
+      runManagedWithRetry(input, attempt => inference.completeTextResult(attempt), options),
+  });
   let calls = 0;
   const fake = {
     completeTextResult: async (input: InferenceInputShape) => {
@@ -791,11 +797,10 @@ test("managed retry classification requires explicit gateway retryable:true, zer
       if (calls < 3) throw gatewayError(true);
       return answer(input);
     },
-    completeText: async (input: InferenceInputShape) => (await fake.completeTextResult(input)).value,
+    completeText: async () => "unused",
     generateImages: async () => [], evaluateTypeSafe: async () => ({}), probeModel: async () => {},
-  } as never;
+  } as unknown as PrologueInferenceClient;
   const wrapped = managedRetryClient(fake, { retryDelayMs: 0 });
-  assert.equal(managedRetryClient(wrapped), wrapped, "wrapper is idempotent");
   const result = await wrapped.completeTextResult({
     protocol: "openai-compatible", endpoint: "https://sync.example.test/v1/ai/local/chat/completions", model: "molis/deepseek-flash",
     credential_ref: "molis-account-session", resolveCredential: () => "tok", prompt: "x",
@@ -807,7 +812,7 @@ test("managed retry classification requires explicit gateway retryable:true, zer
   const statusOnly = managedRetryClient({
     completeTextResult: async () => { statusOnlyCalls += 1; throw Object.assign(new Error("The model provider rejected the request (503)"), { status: 503 }); },
     completeText: async () => "", generateImages: async () => [], evaluateTypeSafe: async () => ({}), probeModel: async () => {},
-  } as never, { retryDelayMs: 0 });
+  } as unknown as PrologueInferenceClient, { retryDelayMs: 0 });
   await assert.rejects(statusOnly.completeTextResult({
     protocol: "openai-compatible", endpoint: "https://sync.example.test/v1/ai/local/chat/completions", model: "molis/deepseek-flash",
     credential_ref: "molis-account-session", resolveCredential: () => "tok", prompt: "x",
@@ -825,7 +830,7 @@ test("managed retry classification requires explicit gateway retryable:true, zer
       throw gatewayError(true);
     },
     completeText: async () => "", generateImages: async () => [], evaluateTypeSafe: async () => ({}), probeModel: async () => {},
-  } as never, { retryDelayMs: 0 });
+  } as unknown as PrologueInferenceClient, { retryDelayMs: 0 });
   await assert.rejects(contentFake.completeTextResult({
     protocol: "openai-compatible", endpoint: "https://sync.example.test/v1/ai/local/chat/completions", model: "molis/deepseek-flash",
     credential_ref: "molis-account-session", resolveCredential: () => "tok", prompt: "x",
@@ -839,7 +844,7 @@ test("managed retry classification requires explicit gateway retryable:true, zer
   const byok = managedRetryClient({
     completeTextResult: async () => { byokCalls += 1; throw gatewayError(true); },
     completeText: async () => "", generateImages: async () => [], evaluateTypeSafe: async () => ({}), probeModel: async () => {},
-  } as never, { retryDelayMs: 0 });
+  } as unknown as PrologueInferenceClient, { retryDelayMs: 0 });
   await assert.rejects(byok.completeTextResult({ credential_ref: "byok-key", endpoint: "https://byok.test/v1", model: "m", prompt: "x", resolveCredential: () => "k" } as never), (error: unknown) => {
     assert.equal((error as { status?: unknown }).status, 503);
     return true;
@@ -919,7 +924,7 @@ test("managed result-unknown stream errors and refusal statuses are never resent
   t.after(() => adapter.close());
   const complete = hostCompleteText({ homeDirectory: home, resolveInference: async () => adapter.inference });
   assert.ok(complete);
-  await assert.rejects(complete("stream error before content"), (error: unknown) => error instanceof Error);
+  await assert.rejects(complete("stream error before content"), { code: "model_provider.provider_failed" });
   assert.equal(gateway.requests.length, 1, "unknown result after SSE headers is not resent");
   await assert.rejects(complete("seat refused"), (error: unknown) => {
     assert.ok(error instanceof ActionError);

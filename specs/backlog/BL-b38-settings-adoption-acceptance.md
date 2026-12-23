@@ -1,6 +1,8 @@
 # BL-b38-settings-adoption-acceptance
 
-| 编号 | 待办 | 来源 | 类型 | 现状 | 前置 | 优先级 | 负责人 |
+分组：1. 待你验收
+
+| 编号 | 事项 | 来源 | 类型 | 为什么还没做 | 依赖 | 优先级 | 负责人 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | BL-b38-settings-adoption-acceptance | 试用逐项采用、关闭后继续，以及手工改动后的撤销 | [第 38 批](../post-anticorruption-roadmap/reference/batches/38.md#batch-38-item-1) | 待你验收 | 方案 B「逐项查看」已定样，实际操作感受待本人验收 | 第 38 批构建及可采用的场景草稿 | 中 | 一骏 |
 

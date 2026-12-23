@@ -1,3 +1,4 @@
+import {randomUUID} from 'node:crypto';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtempSync,rmSync} from 'node:fs';
@@ -9,7 +10,7 @@ import {pagesManifest} from '@molis-ai/molis-work-plugin-pages';
 import {openPagesStore,openFormStore,openDatasetStore,openPptStore,openLingguangStore} from '../../tests/fixtures/plugin-sync-stores.ts';
 import {runtimePersonalSync,prepareSyncTestHome} from '../../tests/fixtures/runtime-personal-sync.ts';
 import {openTestSqlite} from '@molis-ai/molis-work-test-kit/sqlite';
-import {ArtifactsModule,createArtifactsSchema,createArtifactReplication} from '@molis-ai/molis-work-module-artifacts';
+import {ArtifactsModule,createArtifactsSchema,createArtifactReplication,libraryBodyOf} from '@molis-ai/molis-work-module-artifacts';
 import {formManifest} from '@molis-ai/molis-work-plugin-form';
 import {datasetManifest} from '@molis-ai/molis-work-plugin-dataset';
 import {pptManifest} from '@molis-ai/molis-work-plugin-ppt';
@@ -91,7 +92,8 @@ test('real Rust WASM + isolated D1: two-device sync, authentication, CAS and iso
         const replica=createArtifactReplication(d,{spaceId:space.spaceId,projectId:board,authorize:check},options);
         return {owner,replica,board};
       });
-      for(const version of [1,2])replicas[0].owner.commands.registerVersion({project_id:replicas[0].board,artifact_id:'artifact-rust',version,actor_id:'alice',artifact_type_id:'d5bd405c-16b0-4ff7-9138-ffa61c98f613',schema_version:1,origin:{kind:'imported',file_name:'result.json'},title:'完整成果',media_type:'application/json',producer:{plugin_id:'db155760-96b5-4c7f-aa1c-ce05ad88f8c4',plugin_version:'1.0.0',binding_signature:'synthetic-writer'},content:{kind:'inline',payload:{title:'完整成果',version,text:'Body preserved through D1'}}});
+      // Every 成果 is a reference to the body the 成果库 keeps (batch 111-3b); this carries the rows, the bodies travel as attachments (attachments.test.mjs).
+      for(const version of [1,2]){const version_uuid=randomUUID();replicas[0].owner.commands.registerVersion({project_id:replicas[0].board,artifact_id:'artifact-rust',version,version_uuid,actor_id:'alice',artifact_type_id:'d5bd405c-16b0-4ff7-9138-ffa61c98f613',schema_version:1,origin:{kind:'imported',file_name:'result.json'},title:'完整成果',media_type:'application/json',producer:{plugin_id:'db155760-96b5-4c7f-aa1c-ce05ad88f8c4',plugin_version:'1.0.0',binding_signature:'synthetic-writer'},content:libraryBodyOf({project_id:replicas[0].board,version_uuid,artifact_id:'artifact-rust'},{title:'完整成果',version,text:'Body preserved through D1'}).content});}
       const snapshot=replicas[0].replica.read('artifact-rust');
       const value={project:{id:'project-artifact',title:'Synthetic'},artifact:snapshot};
       const upload=await call('/v1/changes','alice',{namespace:artifactNamespace,policyRevision:2,mutation:{operationId:'artifact-op-1',key:JSON.stringify(['project-artifact','artifact','artifact-rust']),base:0,value},attachments:[]});assert.equal(upload.status,200);

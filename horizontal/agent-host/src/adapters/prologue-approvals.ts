@@ -1,21 +1,15 @@
+import { savedRefusal, type ExactPermission } from "./prologue-refusals.js";
 import { agentErrors } from "../errors.js";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
-import type {
-
-  AgentReviewDocument,
-  AgentDelegationActionChoice,
-  AgentReviewKind,
-  AgentReviewReceipt,
-  AgentReviewRequest,
-  AgentRunRef,
-  AgentReviewDecisionInput,
-  ReviewReference,
-  AgentActionReviewControl,
-  ReviewDecisionSource,
-} from "@molis-ai/molis-work-contracts/services/agent-host";
-
-import { AgentReviewQueue, type ReviewDecisionCommit } from "../reviews.js";
-import type { ExactPermission } from "./prologue-exact-permission.js";
+import type { AgentReviewDocument, AgentDelegationActionChoice, AgentReviewKind, AgentReviewReceipt, AgentReviewRequest, AgentRunRef, AgentReviewDecisionInput, ReviewReference, AgentActionReviewControl, ReviewDecisionSource, AgentMcpOperationControl } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { AgentReviewQueue } from "../reviews.js";
+import type { ReviewDecisionCommit } from "../review-helpers.js";
+import type { ReviewPermission } from "../review-decisions.js";
+import type { CommandDispatchContext, CommandDispatchGuard } from "@prologue/sdk/node";
+import type { DispatchControl, DispatchGuards, CredentialChannel, PrologueNodeAdapterOptions } from "./prologue-node-kit.js";
+import type { PrologueCredentialInput } from "../inference.js";
+import { createHash } from "node:crypto";
+import type { ExactRef } from "@prologue/sdk";
 
 /**
  * Bridges Prologue's pending effect approvals to the Host Review queue.
@@ -39,6 +33,8 @@ export interface ProloguePending {
   why: string;
   effectRef?: { kind: "effect"; id: string; revision: number };
   origin?: { session?: string; run?: string; character?: string };
+  /** When the runtime prepared the proposal (wall clock); the review's request time, the same before and after a restart. */
+  preparedAtMs: number;
 }
 
 export interface ProloguePendingPort {
@@ -49,7 +45,7 @@ export interface ProloguePendingPort {
   finalPresentation?(pending: ProloguePending, document: AgentReviewDocument): AgentReviewDocument;
   reference(pending: ProloguePending): Promise<ReviewReference>;
   /** Persistent original-owner authority, independent of the completed start request. */
-  approvalAuthority(pending: ProloguePending): Promise<PrologueApprovalControl>;
+  approvalAuthority(pending: ProloguePending, owner: MirrorPendingInput["owner"]): Promise<PrologueApprovalControl>;
   /** An open persisted pending without a live SDK waiter cannot resume execution. */
   canAnswer(ref: ProloguePendingRef): boolean;
   answer(
@@ -63,24 +59,23 @@ type PrologueApprovalControl = AgentActionReviewControl & {
   beforeAnswer?(): void;
   delegationChoice?(): AgentDelegationActionChoice | undefined;
   exactPermission?(): ExactPermission | undefined;
+  /** What a decision here allows, from the original proposal (105-1a). */
+  readonly permission?: ReviewPermission;
   readonly workSelection?: boolean;
   readonly automatic?: { source: Extract<ReviewDecisionSource, { kind: "delegation" | "policy" }>; beforeEffect?(): void | Promise<void>; assertCurrent(): void; activate(): void };
 };
 
-export interface PrologueApprovalBridgeOptions {
+interface PrologueApprovalBridgeOptions {
   queue: AgentReviewQueue;
   pendings: ProloguePendingPort;
-  now?: () => Date;
   /** Persist the Host's decision before waking SDK execution; not an effect receipt. */
   recordDecision?(pending: ProloguePending, receipt: AgentReviewReceipt): Promise<void>;
   /** The person permanently allowed acting in the approved ordinary desktop app in UPS (Decision 70). */
   rememberDesktopApp?(pending: ProloguePending, request: AgentReviewRequest, receipt: AgentReviewReceipt): Promise<void> | void;
-  useRule?(request: AgentReviewRequest, source: Extract<ReviewDecisionSource, { kind: "policy" }>): { assertCurrent(): void; activate(): void; release(): void };
-  /** Preserve the original presentation before a later restart projects it. */
-  recordRequest?(pending: ProloguePending, request: AgentReviewRequest): Promise<void>;
+  useRule?(request: AgentReviewRequest, source: Extract<ReviewDecisionSource, { kind: "policy" }>, permission: ReviewPermission | undefined): { assertCurrent(): void; activate(): void; release(): void };
 }
 
-export interface MirrorPendingInput {
+interface MirrorPendingInput {
   pending: ProloguePending;
   owner: { project_id: string; plugin_id: string };
   run: AgentRunRef;
@@ -93,20 +88,18 @@ export interface MirrorPendingInput {
 export class PrologueApprovalBridge {
   readonly #queue: AgentReviewQueue;
   readonly #pendings: ProloguePendingPort;
-  readonly #now: () => Date;
   readonly #recordDecision: PrologueApprovalBridgeOptions["recordDecision"];
   readonly #rememberDesktopApp: PrologueApprovalBridgeOptions["rememberDesktopApp"];
   readonly #useRule: PrologueApprovalBridgeOptions["useRule"];
-  readonly #recordRequest: PrologueApprovalBridgeOptions["recordRequest"];
   readonly #pendingByReview = new Map<string, ProloguePendingRef>();
   readonly #answered = new Set<(run: AgentRunRef, pendingId: string) => void>();
   readonly #working = new Set<Promise<unknown>>();
   #closed = false;
 
-  #assertOpen(): void { if (this.#closed) throw agentErrors.pending_not_open("审查执行方正在关闭"); }
+  #assertOpen(): void { if (this.#closed) throw agentErrors.pending_not_open("The approval bridge is closing", { key: "common.error.service-stopping" }); }
 
   #track<T>(operation: () => Promise<T>): Promise<T> {
-    if (this.#closed) return Promise.reject(agentErrors.pending_not_open("审查执行方正在关闭"));
+    if (this.#closed) return Promise.reject(agentErrors.pending_not_open("The approval bridge is closing", { key: "common.error.service-stopping" }));
     const work = operation(); this.#working.add(work);
     return work.finally(() => this.#working.delete(work));
   }
@@ -126,11 +119,9 @@ export class PrologueApprovalBridge {
   constructor(options: PrologueApprovalBridgeOptions) {
     this.#queue = options.queue;
     this.#pendings = options.pendings;
-    this.#now = options.now ?? (() => new Date());
     this.#recordDecision = options.recordDecision;
     this.#rememberDesktopApp = options.rememberDesktopApp;
     this.#useRule = options.useRule;
-    this.#recordRequest = options.recordRequest;
   }
 
   /**
@@ -140,16 +131,16 @@ export class PrologueApprovalBridge {
   mirror(input: MirrorPendingInput): AgentReviewRequest {
     this.#assertOpen();
     if (input.pending.state !== "open") {
-      throw agentErrors.pending_not_open("这笔待批已经结束，不能再放到审查面上");
+      throw agentErrors.pending_not_open("The pending approval is closed", { key: "workbench.agent-review.cannot-decide" });
     }
     if (input.pending.kind !== "effect-approval" || input.pending.origin?.session !== input.run.session_id
       || input.pending.origin?.run !== input.run.run_id || !input.owner.project_id || !input.owner.plugin_id) {
-      throw agentErrors.pending_unknown("待批来源与执行归属不一致，不能替用户批准");
+      throw agentErrors.pending_unknown("Approval origin does not match the execution", { key: "common.error.invalid" });
     }
     const reviewId = `prologue:${input.pending.ref.id}`;
     const previousRef = this.#pendingByReview.get(reviewId);
     if (previousRef && (previousRef.kind !== input.pending.ref.kind || previousRef.revision !== input.pending.ref.revision)) {
-      throw agentErrors.pending_unknown("同一审查不能换成另一版本的待批引用");
+      throw agentErrors.pending_unknown("Cannot rebind a review to another pending revision", { key: "common.error.invalid" });
     }
     const request = this.#queue.request({
       review_id: reviewId,
@@ -159,11 +150,13 @@ export class PrologueApprovalBridge {
       plugin_id: input.owner.plugin_id,
       kind: input.kind,
       document: input.document,
-      requested_at: this.#queue.get(reviewId)?.requested_at ?? this.#now().toISOString(),
+      ...(input.approval.permission?.mcp && input.approval.permission.lasting ? { remember_tool: true as const } : {}),
+      requested_at: new Date(input.pending.preparedAtMs).toISOString(),
     });
     if (!this.#pendingByReview.has(request.review_id)) {
       const pendingRef = { ...input.pending.ref };
-      this.#queue.registerDecisionHandler(request.review_id, (decision, commit) => this.#track(() => this.#decide(decision, commit, input.approval)), async () => {
+      const { approval } = input;
+      this.#queue.registerDecisionHandler(request.review_id, (decision, commit) => this.#track(() => this.#decide(decision, commit, approval)), { available: async () => {
         if (this.#closed) return () => false;
         const pending = await this.#pendings.read(pendingRef);
         return () => {
@@ -171,10 +164,11 @@ export class PrologueApprovalBridge {
           if (!pending || pending.kind !== "effect-approval" || pending.ref.kind !== pendingRef.kind || pending.ref.id !== pendingRef.id || pending.ref.revision !== pendingRef.revision
             || pending.origin?.session !== request.run?.session_id || pending.origin?.run !== request.run?.run_id) return false;
           if (pending.state === "open" && this.#pendings.canAnswer(pendingRef)) return true;
-          this.#queue.cancel(request.review_id, "原执行等待已结束");
+          this.#queue.cancel(request.review_id, { code: "agent.pending_not_open", text_key: "workbench.agent-review.no-waiter" });
           return false;
         };
-      }, input.approval.assertCurrent, input.approval.beforeEffect, input.approval.workSelection !== true, input.approval.delegationChoice, input.approval.exactPermission);
+      }, assertApprovalCurrent: approval.assertCurrent, beforeApprovalEffect: approval.beforeEffect, delegationChoice: approval.delegationChoice,
+      exactPermission: approval.exactPermission, permission: approval.permission });
       this.#pendingByReview.set(request.review_id, pendingRef);
     }
     return request;
@@ -197,19 +191,19 @@ export class PrologueApprovalBridge {
     return this.#track(async () => {
       const pending = await this.#pendings.read(input.pendingRef);
       if (!pending) {
-        throw agentErrors.pending_unknown("执行主人那边找不到这笔待批");
+        throw agentErrors.pending_unknown("The pending approval was not found", { key: "workbench.agent-review.review-missing" });
       }
       const document = await this.#pendings.document(pending);
       const reference = await this.#pendings.reference(pending);
       let approval: PrologueApprovalControl;
-      try { approval = await this.#pendings.approvalAuthority(pending); }
+      try { approval = await this.#pendings.approvalAuthority(pending, input.owner); }
       catch (error) { approval = { assertCurrent: () => { throw error; }, beforeEffect: () => { throw error; } }; }
       // Reading the document and its authority can outlive the original waiter. Do not recreate a pending card after
       // cancellation already removed it; the execution owner's synchronous check is immediately before publication.
       if (!this.#pendings.canAnswer(pending.ref)) {
         const reviewId = `prologue:${pending.ref.id}`;
-        if (this.#queue.get(reviewId)) this.#queue.cancel(reviewId, "原执行等待已结束");
-        throw agentErrors.pending_not_open("原执行等待已结束，不能重新展示待批");
+        if (this.#queue.get(reviewId)) this.#queue.cancel(reviewId, { code: "agent.pending_not_open", text_key: "workbench.agent-review.no-waiter" });
+        throw agentErrors.pending_not_open("The pending approval is closed", { key: "workbench.agent-review.cannot-decide" });
       }
       const request = this.mirror({
         pending,
@@ -224,7 +218,6 @@ export class PrologueApprovalBridge {
       try { await this.#queue.respondAutomatically(request, approval.automatic.source, approval.automatic.assertCurrent, approval.automatic.beforeEffect); }
       catch { /* An uncommitted automatic decision leaves the original wait for the person. */ }
     }
-    if (this.#queue.receipt(request.review_id)?.status === "pending") await this.#recordRequest?.(pending, request);
     return request;
     });
   }
@@ -245,51 +238,49 @@ export class PrologueApprovalBridge {
     if (!commit) return this.#queue.respond(input);
     const pendingRef = this.#pendingByReview.get(input.review_id);
     if (!pendingRef) {
-      throw agentErrors.review_unknown("找不到这条待审操作");
+      throw agentErrors.review_unknown("Review not found", { key: "workbench.agent-review.review-missing" });
     }
     const pending = await this.#pendings.read(pendingRef);
     if (!pending) {
-      throw agentErrors.pending_unknown("执行主人那边找不到这笔待批");
+      throw agentErrors.pending_unknown("The pending approval was not found", { key: "workbench.agent-review.review-missing" });
     }
 
     const request = this.#queue.get(input.review_id);
     if (!request || !request.run || pending.ref.kind !== pendingRef.kind || pending.ref.revision !== pendingRef.revision || pending.ref.id !== pendingRef.id
       || pending.kind !== "effect-approval" || pending.origin?.session !== request?.run.session_id || pending.origin?.run !== request?.run.run_id) {
-      throw agentErrors.pending_unknown("执行方返回的待批与原审查不一致");
+      throw agentErrors.pending_unknown("Returned approval does not match the original review", { key: "common.error.invalid" });
     }
     if (pending.state !== "open") {
       // The execution owner already closed it. Our queue must not pretend the
       // user can still decide, and must not invent an approval.
-      this.#queue.cancel(input.review_id, "执行主人已经结束了这笔待批");
+      this.#queue.cancel(input.review_id, { code: "agent.pending_not_open", text_key: "workbench.agent-review.cannot-decide" });
       // The owner's refresh records cancellation; this late page request may already have lost its authority.
-      throw agentErrors.pending_not_open("这笔待批已经结束，请刷新后按当前状态处理");
+      throw agentErrors.pending_not_open("The pending approval is closed", { key: "workbench.agent-review.cannot-decide" });
     }
     if (!this.#pendings.canAnswer(pendingRef)) {
-      this.#queue.cancel(input.review_id, "执行已中断，原待批没有活动等待方；需核对后继续");
-      throw agentErrors.pending_not_open("原执行已中断，不能通过批准旧待批恢复它");
+      this.#queue.cancel(input.review_id, { code: "agent.pending_not_open", text_key: "workbench.agent-host.error.review-interrupted" });
+      throw agentErrors.pending_not_open("The original execution no longer waits for approval", { key: "workbench.agent-host.error.review-interrupted" });
     }
-    if (input.remember && approval?.workSelection) throw agentErrors.review_not_permitted("已明确选择工作的权限方式，单次确认不能添加长期规则");
-    if (input.remember === "permanent" && request.document.kind !== "command"
-      && (input.decision !== "approve" || request.document.kind !== "tool-operation" || !request.document.round_allow)) {
-      throw agentErrors.review_not_permitted("这张审查卡没有提供长期应用许可");
-    }
+    // Whether a lasting allow may be kept was the queue's to refuse, from the same original permission target, before this handler ran.
     const source = commit.source;
-    const standing = source?.kind === "policy" && ["agent.command-rule", "agent.desktop-app"].includes(source.owner);
-    const hold = standing ? this.#useRule?.(request, source) : undefined;
-    if (standing && !hold) throw agentErrors.review_not_permitted("原轮次不能继续使用这份许可");
+    const standing = source?.kind === "policy" && ["agent.command-rule", "agent.mcp-tool", "agent.mcp-trust", "agent.workspace-tier", "agent.folder-write", "agent.desktop-app"].includes(source.owner);
+    const hold = standing ? this.#useRule?.(request, source, approval?.permission) : undefined;
+    if (standing && !hold) throw agentErrors.review_not_permitted("The round can no longer use the standing permission", { key: "workbench.agent-review.authority-ended" });
     let receipt: AgentReviewReceipt;
     try { receipt = await commit(() => { this.#assertOpen(); hold?.assertCurrent(); }); }
     catch (error) { hold?.release(); throw error; }
     let activated = false;
+    let recorded = false;
     const assertCurrent = () => {
       this.#assertOpen();
       commit.assertCurrent(); hold?.assertCurrent();
-      if (!this.#pendings.canAnswer(pendingRef)) throw agentErrors.pending_not_open("原执行等待已结束，决定不会送达");
+      if (!this.#pendings.canAnswer(pendingRef)) throw agentErrors.pending_not_open("The original approval waiter has ended", { key: "workbench.agent-review.no-waiter" });
     };
 
     try {
       assertCurrent();
       await commit.effect(async () => { await this.#recordDecision?.(pending, receipt); }, assertCurrent);
+      recorded = true;
       assertCurrent();
       if (input.decision === "approve") this.#queue.consumeApproval(input.review_id);
       const result = await commit.effect(() => this.#pendings.answer(pendingRef, {
@@ -300,37 +291,40 @@ export class PrologueApprovalBridge {
           requireSynchronous(approval?.beforeAnswer?.());
           if (hold) { hold.activate(); activated = true; }
           else if (receipt.source?.kind === "delegation" || receipt.source?.kind === "policy" && receipt.source.owner === "agent.assistant-reversible") {
-            if (!approval?.automatic) throw agentErrors.review_not_permitted("原自动许可不可读取");
+            if (!approval?.automatic) throw agentErrors.review_not_permitted("The original automatic permission is unavailable", { key: "workbench.agent-review.authority-ended" });
             approval.automatic.activate();
           }
         }
       }));
-      if (input.decision === "approve" && result.authorized && input.remember === "permanent" && request.document.kind === "tool-operation" && receipt.source?.kind === "person") {
+      if (input.decision === "approve" && result.authorized && input.remember === "permanent" && request.document.kind === "tool-operation" && !approval?.permission?.mcp && receipt.source?.kind === "person") {
         try {
-          if (!approval || !this.#rememberDesktopApp) throw agentErrors.review_not_permitted("原应用许可不可读取");
+          if (!approval || !this.#rememberDesktopApp) throw agentErrors.review_not_permitted("The original app permission is unavailable", { key: "workbench.agent-review.authority-ended" });
           this.#assertOpen(); commit.assertCurrent();
           await approval.beforeEffect();
           this.#assertOpen(); commit.assertCurrent();
           approval.assertCurrent();
           await this.#rememberDesktopApp(pending, request, receipt);
         }
-        catch { this.#queue.rememberFailed(input.review_id, "原决定已送达，但长期应用许可未设置；后续操作仍按当前授权确认"); }
+        catch { this.#queue.rememberFailed(input.review_id, { code: "actions.execution_failed", text_key: "workbench.agent-host.error.app-permission-unsaved" }); }
       }
       for (const listener of this.#answered) {
         // A view observer cannot turn accepted delivery into a delivery error.
         try { listener(request.run, pendingRef.id); } catch { /* observation only */ }
       }
       if (input.decision === "approve" && !result.authorized) {
-        return this.#queue.settle(input.review_id, { ok: false, error: "执行主人没有把这次批准记为已授权" });
+        return this.#queue.settle(input.review_id, { ok: false, error: { code: "agent.review_not_approved", text_key: "workbench.prologue.error.operation-unapproved" } });
       }
       // Authorization wakes execution. It is not a write or command receipt.
       // Only the execution owner may subsequently settle the queue from facts.
       return this.#queue.receipt(input.review_id) ?? receipt;
     } catch (error) {
+      if (!recorded) {
+        const failure = savedRefusal(error);
+        return this.#queue.deliveryFailed(input.review_id, { ...failure, text_key: failure.text_key ?? "workbench.agent-host.error.decision-not-sent" });
+      }
       // An interrupted answer may have committed. Do not label it not-executed
       // or retry it automatically; preserve the user's decision for recovery.
-      return this.#queue.deliveryFailed(input.review_id,
-        error instanceof Error ? error.message : "执行方尚未确认收到决定，结果待核对");
+      return this.#queue.deliveryFailed(input.review_id, { code: "actions.delivery_unknown", text_key: "workbench.agent-review.error.delivery-unknown" });
     } finally { if (!activated) hold?.release(); }
   }
 
@@ -342,10 +336,187 @@ export class PrologueApprovalBridge {
     return this.#track(async () => {
       const pendingRef = this.#pendingByReview.get(reviewId);
       if (!pendingRef) {
-        throw agentErrors.review_unknown("找不到这条待审操作");
+        throw agentErrors.review_unknown("Review not found", { key: "workbench.agent-review.review-missing" });
       }
       const pending = await this.#pendings.read(pendingRef);
-      if (!pending || pending.state !== "open") throw agentErrors.pending_not_open("这笔待批已结束");
+      if (!pending || pending.state !== "open") throw agentErrors.pending_not_open("The pending approval is closed", { key: "workbench.agent-review.cannot-decide" });
     });
   }
+}
+
+/** Nested calls retain both original owners; a later check cannot replace the initiating Run's fence. */
+export function withDispatchControl<T>(guards: DispatchGuards, control: DispatchControl, operation: () => Promise<T>): Promise<T> {
+  const inherited = guards.getStore();
+  const assertCurrent = () => {
+    requireSynchronous(inherited?.assertCurrent());
+    requireSynchronous(control.assertCurrent());
+  };
+  const prepareDispatch = async () => {
+    const outer = await prepareDispatchFence(inherited);
+    const inner = await prepareDispatchFence(control);
+    return () => {
+      requireSynchronous(outer?.());
+      requireSynchronous(inner?.());
+    };
+  };
+  return guards.run({
+    assertCurrent,
+    mcp: control.mcp ?? inherited?.mcp,
+    modelIdleMs: control.modelIdleMs ?? inherited?.modelIdleMs,
+    // A nested model request has its own prompts, even when both owners must authorize it.
+    bindModelDispatch: control.bindModelDispatch,
+    approveModelAttempt: control.approveModelAttempt,
+    prepareDispatch,
+    beforeEffect: async () => {
+      const fence = await prepareDispatch();
+      fence();
+    },
+  }, operation);
+}
+
+export async function prepareDispatchFence(control: DispatchControl | undefined) {
+  if (!control) return;
+  if (control.prepareDispatch) return control.prepareDispatch();
+  await control.beforeEffect();
+  return () => requireSynchronous(control.assertCurrent());
+}
+
+/** NodeHost `beforeCommandDispatch` port: gates foreground, background, and interactive spawns fail-closed with a final sync fence. */
+export function createCommandDispatchGuard(guards: DispatchGuards, starting: (command: CommandDispatchContext) => void): CommandDispatchGuard {
+  return async (context) => {
+    if (context.kind === "run" && !context.commandId) {
+      throw agentErrors.review_not_permitted("Command call identity is missing or already in use", { key: "common.error.forbidden" });
+    }
+    const control = guards.getStore();
+    if (!control) {
+      throw agentErrors.review_not_permitted("Dispatch lacks its original authorization check", { key: "common.error.forbidden" });
+    }
+    if (context.kind === "interactive") {
+      const transport = control.mcp?.maintenance;
+      if (transport?.kind === "stdio") {
+        requireSynchronous(control.assertCurrent());
+        requireSynchronous(transport.control.assertCurrent());
+        return () => {
+          requireSynchronous(control.assertCurrent());
+          requireSynchronous(transport.control.assertCurrent());
+        };
+      }
+    }
+    requireSynchronous(control.assertCurrent());
+    await control.beforeEffect();
+    return () => { requireSynchronous(control.assertCurrent()); starting(context); };
+  };
+}
+
+/** Prologue's own credential store, as much of it as this bridge needs. */
+export interface PrologueCredentialHost {
+  writeCredential(input: {
+    label: string;
+    secret: { plaintext: Uint8Array };
+  }, control?: AgentMcpOperationControl): Promise<{ ref: ExactRef<"credential"> }>;
+}
+
+/**
+ * Hands a key across from Molis Work's secret store to Prologue's.
+ *
+ * Each Run resolves the current secret so rotation and removal take effect.
+ * Within one channel and Work reference, equal secrets share one in-flight exchange.
+ * The bridge caches the handle and a digest of the secret.
+ * The plaintext bytes are zeroed right after the handover — the string itself
+ * cannot be scrubbed in JavaScript, but the buffer that reached Prologue can.
+ */
+export class PrologueCredentialBridge {
+  readonly #host: PrologueCredentialHost;
+  readonly #resolve: PrologueNodeAdapterOptions["resolveCredential"];
+  readonly #exchanged = new Map<string, { digest: string; result: Promise<ExactRef<"credential">> }>();
+
+  constructor(input: {
+    host: PrologueCredentialHost;
+    resolve: PrologueNodeAdapterOptions["resolveCredential"];
+  }) {
+    this.#host = input.host;
+    this.#resolve = input.resolve;
+  }
+
+  /**
+   * A model's key for the runtime, or none for a model reached without one (an empty reference: `auth_mode: "none"`, D-30). Without
+   * a key the runtime itself reaches only a loopback address, so no key-less request leaves this machine.
+   */
+  async modelRefFor(credentialRef: string, resolve = this.#resolve, signal?: AbortSignal): Promise<ExactRef<"credential"> | undefined> {
+    return credentialRef === "" ? undefined : this.prologueRefFor(credentialRef, resolve, signal);
+  }
+
+  /** Exchange a model credential when the caller requires a key. */
+  prologueRefFor(credentialRef: string, resolve = this.#resolve, signal?: AbortSignal): Promise<ExactRef<"credential">> {
+    return this.#exchange("model", credentialRef, resolve, signal);
+  }
+
+  mcpRefFor(credentialRef: string, control?: AgentMcpOperationControl): Promise<ExactRef<"credential">> {
+    return this.#exchange("mcp", credentialRef, this.#resolve, control?.signal, control);
+  }
+
+  async #exchange(
+    channel: CredentialChannel, credentialRef: string, resolve = this.#resolve, signal?: AbortSignal, control?: AgentMcpOperationControl,
+  ): Promise<ExactRef<"credential">> {
+    if (resolve === undefined) {
+      throw agentErrors.model_credential_unavailable("Credential resolver is not configured", { key: "common.error.unavailable" });
+    }
+    const check = () => { signal?.throwIfAborted(); control?.assertCurrent?.(); };
+    check();
+    const plaintext = await resolve(credentialRef, channel, control);
+    if (control) await control.beforeDispatch?.();
+    check();
+    if (credentialRef === "" || plaintext === null || plaintext.trim() === "") {
+      const missing = agentErrors.model_credential_unavailable("Credential is unavailable", { key: "workbench.agent-host.error.credential-missing" });
+      // The reference stays in the cause for local diagnostics: words and `details` both reach the caller (C-02).
+      missing.cause = new Error(`No key for credential reference ${credentialRef}`);
+      throw missing;
+    }
+    const digest = createHash("sha256").update(plaintext).digest("hex");
+    const label = `${channel}:${credentialRef}`;
+    const cached = this.#exchanged.get(label);
+    if (cached?.digest === digest) {
+      const ref = await cached.result;
+      check();
+      if (await resolve(credentialRef, channel, control) !== plaintext) throw agentErrors.model_credential_changed("Credential changed during exchange", { key: "workbench.agent-host.error.credential-changed" });
+      check();
+      return ref;
+    }
+    const bytes = new TextEncoder().encode(plaintext);
+    const result = this.#host.writeCredential({ label, secret: { plaintext: bytes } }, control)
+      .then((snapshot) => snapshot.ref)
+      .finally(() => bytes.fill(0));
+    this.#exchanged.set(label, { digest, result });
+    try {
+      const ref = await result;
+      check();
+      if (await resolve(credentialRef, channel, control) !== plaintext) throw agentErrors.model_credential_changed("Credential changed during exchange", { key: "workbench.agent-host.error.credential-changed" });
+      check();
+      return ref;
+    } catch (error) {
+      if (this.#exchanged.get(label)?.result === result) this.#exchanged.delete(label);
+      throw error;
+    }
+  }
+}
+
+/** One prepared credential and its rotation/cancellation check for a bounded inference. */
+export function prepareInferenceCredential(credentials: PrologueCredentialBridge) {
+  return async (input: PrologueCredentialInput, signal: AbortSignal) => {
+    const normalize = (value: string | null) => value?.trim() ? value : null;
+    signal.throwIfAborted();
+    await input.beforeDispatch?.();
+    // A model reached without a key (D-30): nothing to exchange, nothing to rotate.
+    if (input.credential_ref === "") return { ref: undefined, assertCurrent: async () => signal.throwIfAborted() };
+    const snapshot = normalize(await input.resolveCredential(input.credential_ref));
+    signal.throwIfAborted();
+    const assertCurrent = async () => {
+      signal.throwIfAborted();
+      if (normalize(await input.resolveCredential(input.credential_ref)) !== snapshot) throw agentErrors.model_credential_changed("Model credential or configuration changed", { key: "workbench.agent-host.error.credential-changed" });
+      signal.throwIfAborted();
+    };
+    if (snapshot === null) throw agentErrors.model_credential_unavailable("Credential is unavailable", { key: "workbench.agent-host.error.credential-missing" });
+    const ref = await credentials.prologueRefFor(input.credential_ref, async () => { await assertCurrent(); return snapshot; }, signal);
+    return { ref, assertCurrent };
+  };
 }

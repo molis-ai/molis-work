@@ -10,13 +10,13 @@
 
 **不负责：** 不依赖生产或消费它的 Plugin implementation；不把 producer identity 当消费依赖；不拥有跨对象关系、传输 ACK/Cursor 或 Plugin 私有草稿。
 
-**特殊边界：** 成果库的界面与入口属于平台，在 `apps/workbench/src/artifacts/` 经 UiHost 挂载；Host 登记平台动作，Module 保存唯一事实与原件。界面只接收投影，不打开 Store。消费兼容性由 `artifact_type_id + schema_version` 判断，来源由 `producer_plugin_id` 和版本编号审计。插件自己存的固定版本（`molis_fixed_versions`）在这里只有索引行：列出时、或按编号找不到时从主人重建，正文始终从主人读。
+**特殊边界：** 成果库的界面与入口属于平台，在 `apps/workbench/src/artifacts/` 经 UiHost 挂载；Host 登记平台动作，Module 保存成果库的行，每一行都是指向正文的引用。界面只接收投影，不打开 Store。消费兼容性由 `artifact_type_id + schema_version` 判断，来源由 `producer_plugin_id` 和版本编号审计。插件自己存的固定版本（`molis_fixed_versions`）在这里只有索引行：列出时、或按编号找不到时从主人重建，正文始终从主人读，这些行不随成果库同步。本人导入的文件和从工作资产包还原的版本由成果库自己保存：正文是 `system.artifacts` 名下的资产，放在 Home 的 `blobs/`（`libraryBodyUuid`），超过 6 MB 的导入原件另存为一份资产（`libraryOriginalUuid`）；这些行随成果库同步，正文作附件。本 Module 不声明 Home 存储。
 
-**版本规则：** 平台不再区分“可变/不可变 Artifact”，也不维护 canonical head。生产 Plugin 自己提供严格递增的整数 version；同一成果线、同一版号的相同重放是幂等，不同 envelope 不能覆盖。引用永远只用 `version_uuid`，不写成果线加版号。
+**版本规则：** 平台不再区分“可变/不可变 Artifact”，也不维护 canonical head。第几版由平台编：插件的版本由 `services.fixedVersions` 编，导入的版本由成果库编，还原的版本沿用资产包里的版号，插件不自己递增；同一成果线、同一版号的相同重放是幂等，不同 envelope 不能覆盖。身份只看 `version_uuid`，引用永远只用它，不写成果线加版号。
 
-**内容规则：** 小内容可以是任意可往返 JSON，平台只做规范化、摘要和保存，不解释字段。大内容保存 Storage/Blob reference、摘要和大小。没有安装兼容 consumer 时仍能保存、同步和重放，只是不能在本地解释。
+**内容规则：** 成果库的每一版都是引用（`content_kind: "reference"`），行里只有正文的编号、摘要和大小；正文是 JSON 或字节，由主人或成果库自己保存，平台不解释字段。只有过程项在行里存规范化的 JSON。没有安装兼容 consumer 时仍能保存、同步和重放，只是不能在本地解释。
 
-SDK 的动作输入从 schema 推导。写入时，schema 校验成果与过程项的外层字段，成果模块的 `registerVersion` 负责校验并规范化 inline payload 和 metadata。插件直接调用 SDK 时仍使用 `PluginArtifactPublishInput` 或 `PluginProcessItemInput`。
+SDK 的动作输入从 schema 推导。写入时，schema 校验过程项的外层字段，成果模块的 `registerVersion` 负责校验并规范化过程项的 inline payload 和 metadata；成果只登记引用，内联的成果拒 `artifacts.artifact.content_invalid`。插件记过程项用 `PluginProcessItemInput`，固定成果经 `services.fixedVersions.fix`。
 
 **个人与 Team：** 本地 Plugin 新建 Artifact 默认是 personal。只有用户在 Plugin 内明确选择共享，或 Team Plugin 已获得 Team 授权，才能注册 `team_project` 版本；同步机制由 Exchange/Sync 负责，不由本 Module 实现。
 
@@ -35,7 +35,7 @@ SDK 的动作输入从 schema 推导。写入时，schema 校验成果与过程�
 | Notion | 单个页面的 Markdown 正文 | Notion 连接有读取权限，且页面已共享给该连接 |
 | 飞书 / Lark | 新版 docx 文档、指向 docx 的知识库节点，纯文本正文 | 各自区域的自建应用 `app_id:app_secret`；文档读取及共享权限；知识库另需节点读取权限 |
 | Google Docs | 单个 Google 文档，纯文本正文 | Google Drive 访问令牌，含 `drive.readonly` 或适用于该文件的 `drive.file` 权限 |
-| 本地文件 | 任何文件；`.md`/`.markdown`/`.txt`/`.html`/`.htm` 读出正文（UTF-8，最多 2 MB），其他文件保存原件（最多 6 MB） | 无需连接 |
+| 本地文件 | 任何文件；`.md`/`.markdown`/`.txt`/`.html`/`.htm` 读出正文（UTF-8，最多 2 MB），其他文件保存原件：6 MB 以内放在正文里，更大的另存为成果库自己的一份资产 | 无需连接 |
 
 每次导入都是当前正文的个人快照。在线同源文档内容变化时新增版本，旧版本和精确引用保留；相同快照复用当前可用版本。本地文件按文件名和内容标识，同名但内容不同的文件保存成独立 Artifact，避免误覆盖。HTML 提取为 Markdown 文本，同时在版本数据中保留原 HTML。
 

@@ -1,8 +1,8 @@
 import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { GOALS_PLUGIN_API } from "../plugin-api.js";
 import { relationWord } from "../relation-words.js";
-import { enabledControls, failureOf, named, selectedOption } from "./dom.js";
-import type { Route } from "./types.js";
+import { enabledControls, named, selectedOption } from "./dom.js";
+import type { Route } from "./dom.js";
 
 export interface RelationHost {
   readonly form: HTMLFormElement | null;
@@ -10,7 +10,6 @@ export interface RelationHost {
   readonly refreshBoard: (force?: boolean) => Promise<unknown>;
   readonly requireFormFacts: (form: HTMLFormElement, errorBox: HTMLElement | null) => boolean;
   readonly showFactorReceipt: (factor: string, title: string, message: string) => void;
-  readonly humanDecisionError: (message: string | undefined, fallback: string) => string;
 }
 
 type RelationIntent = "needs" | "belongs" | "enables" | "contains";
@@ -24,9 +23,8 @@ const isIntent = (value: string): value is RelationIntent => Object.hasOwn(INTEN
 
 /** Relations between Goals: previews, forms and their submission. */
 export function relationClient(host: RelationHost) {
-  const { form, route, refreshBoard, requireFormFacts, showFactorReceipt, humanDecisionError } = host;
+  const { form, route, refreshBoard, requireFormFacts, showFactorReceipt } = host;
   // A write the Host never answered: the person's input is still in the form.
-  const unreachable = (error: unknown) => error instanceof TypeError || failureOf(error).code === "ui_host.outcome_unknown";
   const setValue = (relationForm: HTMLFormElement, name: string, value: string) => {
     const control = named(relationForm, name);
     if (control) control.value = value;
@@ -155,7 +153,7 @@ export function relationClient(host: RelationHost) {
         globalThis.t.text("goals.relation-client.created-relation-exact-direction-reason-saved-full-record", { relation: relationSummary }),
       );
     } catch (error) {
-      errorBox.textContent = humanDecisionError(unreachable(error) ? globalThis.t.text("goals.relation-client.could-not-reach-local-service-input-kept-please") : failureOf(error).message, globalThis.t.text("goals.relation-client.could-not-create-relationship-check-goal-direction-reason"));
+      molisWorkRequest.show(errorBox, error, error instanceof TypeError ? globalThis.t.text("goals.relation-client.could-not-reach-local-service-input-kept-please") : globalThis.t.text("goals.relation-client.could-not-create-relationship-check-goal-direction-reason"));
       errorBox.hidden = false;
       submit.disabled = false;
       submit.textContent = submitLabel;
@@ -189,7 +187,7 @@ export function relationClient(host: RelationHost) {
         globalThis.t.text("goals.relation-client.relationship-goal-no-longer-active-its-original-direction", { goal: relatedGoal }),
       );
     } catch (error) {
-      errorBox.textContent = humanDecisionError(unreachable(error) ? globalThis.t.text("goals.relation-client.could-not-reach-local-service-input-kept-please") : failureOf(error).message, globalThis.t.text("goals.relation-client.could-not-remove-relationship-check-reason-try-again"));
+      molisWorkRequest.show(errorBox, error, error instanceof TypeError ? globalThis.t.text("goals.relation-client.could-not-reach-local-service-input-kept-please") : globalThis.t.text("goals.relation-client.could-not-remove-relationship-check-reason-try-again"));
       errorBox.hidden = false;
       if (submit) submit.disabled = false;
     } finally {

@@ -1,3 +1,4 @@
+import type { RecurrenceRule } from "@molis-ai/molis-work-contracts/platform/recurrence";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { OtherEditMark } from "@molis-ai/molis-work-plugin-sdk";
 export const TODO_PLUGIN_ID = "e09bb1cc-e709-492a-a1f8-b27ed89514c8";
@@ -11,12 +12,36 @@ export const TODO_SUBJECT_KIND = "todo_item";
 export type TodoStatus = "open" | "doing" | "waiting" | "done" | "cancelled";
 export const TODO_STATUSES: readonly TodoStatus[] = ["open", "doing", "waiting", "done", "cancelled"];
 
-/** Who is being waited on, for what, and when the person intends to follow up. */
+/** Where the person being waited on can be written to. It also tells apart two people with the same name. */
+export interface TodoContact {
+  readonly channel: "email";
+  readonly address: string;
+}
+
+/** Who is being waited on, for what, since when, and when the person intends to follow up. */
 export interface TodoWaiting {
   readonly who: string;
   readonly what: string;
+  readonly contact: TodoContact | null;
+  /** The day they were asked, YYYY-MM-DD: the days waited count from it. */
+  readonly since: string;
   /** YYYY-MM-DD, or null when no follow-up is agreed. */
   readonly follow_up_on: string | null;
+  /** When they were last nudged about it. */
+  readonly nudged_at: string | null;
+}
+
+/**
+ * How a todo comes back. It belongs to the one still to do: completing that one makes the next and hands this over, so a todo opened again
+ * never makes a second next one. `on` is the date of the rule this todo stands for; the person may move the todo's own date without moving it.
+ */
+export interface TodoRepeat {
+  readonly rule: RecurrenceRule;
+  /** The first date the rule may fall on; a rule that ends after so many times counts from here. */
+  readonly start: string;
+  readonly on: string;
+  /** The reminder each one starts with, on the clock and in days from its date. Putting one reminder off leaves this as it is. */
+  readonly remind: { readonly days: number; readonly time: string } | null;
 }
 
 /** Where a todo came from and why it is one. Materials are referenced, never copied in full. */
@@ -60,7 +85,7 @@ export interface TodoLink {
 }
 
 /** Fields the person can edit; the ones they edited by hand are protected from later automatic updates. */
-export type TodoEditableField = "title" | "notes" | "due_date" | "due_time" | "planned_date" | "remind_at" | "important" | "waiting";
+export type TodoEditableField = "title" | "notes" | "due_date" | "due_time" | "planned_date" | "remind_at" | "important" | "waiting" | "repeat";
 
 export interface TodoItem {
   readonly id: string;
@@ -80,6 +105,7 @@ export interface TodoItem {
   /** Set only by the person. */
   readonly important: boolean;
   readonly waiting: TodoWaiting | null;
+  readonly repeat: TodoRepeat | null;
   readonly sources: readonly TodoSource[];
   readonly links: readonly TodoLink[];
   /** Fields the person changed by hand. */
@@ -115,6 +141,21 @@ export interface TodoChange {
   readonly revision_after: number;
   /** Set once undone; an undone change cannot be undone again. */
   readonly reverted_by: string | null;
+}
+
+/** One person in the waiting view, over everything they are waited on for and not only the rows of this page. */
+export interface TodoWaitingPerson {
+  readonly key: string;
+  /** Empty when nobody was named. */
+  readonly who: string;
+  readonly contact: TodoContact | null;
+  readonly total: number;
+  /** The earliest day they were asked; null when none is known. */
+  readonly since: string | null;
+  /** Set once they were nudged about all of it: the latest nudge. */
+  readonly nudged_at: string | null;
+  /** The earliest follow-up date among it. */
+  readonly follow_up_on: string | null;
 }
 
 /** The views the Todo page offers; each answers one question. */
@@ -167,7 +208,8 @@ export interface TodoCandidate {
   /** A day the organizer suggests working on it; always a suggestion. */
   readonly suggested_date: string | null;
   readonly topic: string | null;
-  readonly waiting: { readonly who: string; readonly what: string } | null;
+  /** Whom it waits on. `address` only when the material gives it word for word; `since` is the day the material was written, when it says. */
+  readonly waiting: { readonly who: string; readonly what: string; readonly address: string | null; readonly since: string | null } | null;
   /** Where it comes from: a material and a passage that was found in it (or, when `unverified`, the passage the organizer quoted). */
   readonly evidence: readonly { readonly material: number; readonly excerpt: string }[];
   /** True when no quoted passage was found word for word in the material: listed for the person to check, not preselected. */
@@ -196,7 +238,16 @@ export interface TodoCandidate {
 export interface TodoRawReply {
   readonly materials: readonly number[];
   readonly text: string;
+  readonly json_invalid?: true;
+  readonly truncated?: true;
 }
+
+/** Structured organizing note stored without baking the creator's UI language into the database. */
+export type TodoBatchNoteEntry =
+  | { readonly kind: "ignored_again"; readonly count: number }
+  | { readonly kind: "handled_again"; readonly count: number }
+  | { readonly kind: "unread_replies"; readonly count: number }
+  | { readonly kind: "material_unreadable"; readonly index: number; readonly title: string; readonly read: "truncated" | "failed"; readonly note: string };
 
 /** One organizing pass over some materials: its candidates wait here until the person decides. */
 export interface TodoBatch {
@@ -208,10 +259,14 @@ export interface TodoBatch {
   readonly candidates: readonly TodoCandidate[];
   /** Passages judged reference only, so the person can see what was left out and why. */
   readonly reference_only: readonly { readonly summary: string; readonly material: number }[];
-  /** Plain notes about the pass: what was skipped as already handled or ignored, what could not be checked. */
+  /** Plain notes about the pass: derived from `note_entries` when present, in the active language. */
   readonly notes: readonly string[];
+  /** Structured notes about the pass for dynamic localization across languages. */
+  readonly note_entries?: readonly TodoBatchNoteEntry[];
   /** Model answers that could not be read as an organizing result, kept as they came (paid for) so the person can read them. Absent when none. */
   readonly raw_replies?: readonly TodoRawReply[];
+  /** A model answer reached its output limit, independent of material coverage. */
+  readonly truncated?: true;
   readonly status: "open" | "done";
   readonly created_at: string;
   readonly updated_at: string;

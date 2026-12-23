@@ -66,5 +66,14 @@
     "when_to_use": "You are planning a screen, prototyping an interaction or reviewing an interface that is difficult to use.",
     "when_not_to_use": "The change only affects backend code or service connections.",
     "applies_to": "assistant"
+  },
+  {
+    "source": "docs/design/DESIGN.md",
+    "name": "design-system",
+    "summary": "Apply the Molis Work design system to a plugin view.",
+    "description": "Start from the person's activity, then follow the shared rules for composition, components, appearance, interaction, surfaces and verification.",
+    "when_to_use": "You need the exact rule for a layout, component, appearance, copy or state decision in a view.",
+    "when_not_to_use": "The change only affects backend code or service connections.",
+    "applies_to": "assistant"
   }
 ]

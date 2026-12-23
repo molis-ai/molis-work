@@ -1,9 +1,9 @@
-import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 // QEA-09: these calls exercise the shared binding through real Feed actions, including owner rules and persistence.
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { ownedContribution } from "@molis-ai/molis-work-contracts/platform/ui";
 import assert from "node:assert/strict";
 import test from "node:test";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { buildSync } from "esbuild";
 
 import {
   FEED_PLUGIN_ID,
@@ -14,28 +14,34 @@ import {
   feedQueryActions,
   feedManifest,
   feedUiContribution,
-  buildFeedStageUiModel,
   type FeedPluginRouteHandler,
   type FeedUiModel,
   type PersistedFeedDetailModel,
 } from "@molis-ai/molis-work-plugin-feed";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { ActionService } from "@molis-ai/molis-work-kernel";
-import { installHostUiText, LocalProjectDatabase, registeredBuiltinText, runWithLocale, runWithRegisteredText, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, LocalProjectDatabase, pluginPackageText, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-host-base";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import { FEED_SAVE_OPTION_ID } from "@molis-ai/molis-work-plugin-feed";
+import { buildFeedReaderUiModel, buildFeedStageUiModel } from "../plugins/native/feed/dist/browser/stage-ui.js";
+import { renderFeedWorkbench, renderSourceWorkbench, renderPersistedFeedItemDetail } from "../plugins/native/feed/dist/browser/workbench.js";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { pluginRouteMatcher } from "@molis-ai/molis-work-plugin-runtime";
 import { pageText } from "./fixtures/page-text.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
 
-function drawFeed(host: UiHost, request: Parameters<UiHost["render"]>[0], locale: "zh" | "en" | "ja" = "zh"): string {
+function drawFeed(request: { surface: "workbench" | "source-workbench"; model: FeedUiModel }
+  | { surface: "persisted-detail"; model: PersistedFeedDetailModel }, locale: "zh" | "en" | "ja" = "zh"): string {
   installHostUiText();
-  const words = registeredBuiltinText(feedManifest);
+  const words = pluginPackageText(feedManifest);
   assert.ok(words);
-  return runWithLocale(locale, () => runWithRegisteredText(words, () => host.render(request)));
+  return runWithLocale(locale, () => runWithRegisteredText(words, () => {
+    if (request.surface === "persisted-detail") return renderPersistedFeedItemDetail(request.model);
+    return request.surface === "source-workbench" ? renderSourceWorkbench(request.model) : renderFeedWorkbench(request.model);
+  }));
 }
 
 const primitives: FeedUiModel["primitives"] = {
@@ -89,6 +95,8 @@ function source(overrides: Partial<FeedUiModel["sources"][number]> = {}): FeedUi
     imported_at: "2026-09-17T00:00:00.000Z",
     updated_at: "2026-09-17T00:00:00.000Z",
     item_count: 0,
+    ignored_count: 0,
+    set_aside: 0,
     ui_kind: "subscription",
     type_label: "RSS / Atom",
     status_kind: "active",
@@ -101,6 +109,7 @@ function source(overrides: Partial<FeedUiModel["sources"][number]> = {}): FeedUi
     configured_endpoint: "https://example.com/feed.xml",
     protocol_status: null,
     home_url: null,
+    searched_with: null,
     fields: [{ key: "feed_url", label: "Address", value: "https://example.com/feed.xml", editable: true }],
     messages: [],
     runs: [],
@@ -222,23 +231,15 @@ function persistedDetail(overrides: Partial<PersistedFeedDetailModel["item"]> = 
 
 test("Workbench registers the Feed UI Contribution through the generic UI Host", () => {
   const host = new UiHost();
-  host.register(ownedContribution(feedUiContribution, FEED_PLUGIN_ID));
+  host.register({ descriptor: { ...feedUiContribution.descriptor, plugin_id: FEED_PLUGIN_ID } });
   assert.deepEqual(host.list().map((item) => item.contribution_id), [FEED_UI_CONTRIBUTION_ID]);
   assert.throws(
-    () => host.register(ownedContribution(feedUiContribution, FEED_PLUGIN_ID)),
+    () => host.register({ descriptor: { ...feedUiContribution.descriptor, plugin_id: FEED_PLUGIN_ID } }),
     (error) => error instanceof ActionError && error.code === "ui_host.contribution_conflict",
   );
 
-  const directory = drawFeed(host, {
-    contribution_id: FEED_UI_CONTRIBUTION_ID,
-    surface: "directory",
-    model: model(),
-  });
-  assert.equal(directory, "");
-  assert.doesNotMatch(directory, new RegExp(String.raw`data-directory-panel="${FEED_PLUGIN_ID}"`));
-
-  const workbench = drawFeed(host, {
-    contribution_id: FEED_UI_CONTRIBUTION_ID,
+  assert.deepEqual(host.list()[0]?.surfaces?.map(surface => surface.surface_id), ["workbench", "source-workbench", "persisted-detail", "frame-block"]);
+  const workbench = drawFeed({
     surface: "workbench",
     model: model(),
   });
@@ -252,17 +253,15 @@ test("Workbench registers the Feed UI Contribution through the generic UI Host",
   assert.doesNotMatch(workbench, /接入来源后，消息和 Feed 会出现在这里|选择一项查看详情/);
   assert.doesNotMatch(workbench, new RegExp(String.raw`data-directory-panel="${FEED_PLUGIN_ID}"`));
 
-  const failed = drawFeed(host, {
-    contribution_id: FEED_UI_CONTRIBUTION_ID,
-    surface: "workbench-fragment",
+  const failed = drawFeed({
+    surface: "workbench",
     model: model({ error: "temporary failure" }),
   });
   assert.match(failed, /role="alert"/);
   assert.match(failed, /temporary failure/);
   assert.match(failed, /data-retry-feed-detail/);
 
-  const overlays = drawFeed(host, {
-    contribution_id: FEED_UI_CONTRIBUTION_ID,
+  const overlays = drawFeed({
     surface: "workbench",
     model: model(),
   });
@@ -274,8 +273,7 @@ test("Workbench registers the Feed UI Contribution through the generic UI Host",
   assert.doesNotMatch(overlays, /网站与博客|持续收集新文章|先选择你想关注的来源/);
   assert.doesNotMatch(overlays, /data-feed-choose-kind="preset:catalog-1"/);
 
-  const catalogOverlays = drawFeed(host, {
-    contribution_id: FEED_UI_CONTRIBUTION_ID,
+  const catalogOverlays = drawFeed({
     surface: "workbench",
     model: model({
       source_catalog: [{ id: "catalog-1", name: "Notes", setup: { fields: [{ key: "address", label: "Address" }],
@@ -288,8 +286,6 @@ test("Workbench registers the Feed UI Contribution through the generic UI Host",
 });
 
 test("Feed capture rules belong to a task, not the directory", () => {
-  const host = new UiHost();
-  host.register(ownedContribution(feedUiContribution, FEED_PLUGIN_ID));
   const sourceA = source({ source_id: "source-a", name: "Design" });
   const sourceB = source({ source_id: "source-b", name: "Release" });
   const uiModel = model({
@@ -300,22 +296,14 @@ test("Feed capture rules belong to a task, not the directory", () => {
       { rule_id: "rule-global", name: "Global", enabled: true, contains: "global", source_id: null, source_kind: null, judgment: null },
     ],
   });
-  const directory = drawFeed(host, {
-    contribution_id: FEED_UI_CONTRIBUTION_ID,
-    surface: "directory",
-    model: uiModel,
-  });
-  const workbench = drawFeed(host, {
-    contribution_id: FEED_UI_CONTRIBUTION_ID,
+  const workbench = drawFeed({
     surface: "workbench",
     model: uiModel,
   });
-  const overlays = drawFeed(host, {
-    contribution_id: FEED_UI_CONTRIBUTION_ID,
+  const overlays = drawFeed({
     surface: "workbench",
     model: uiModel,
   });
-  assert.equal(directory, "");
   assert.doesNotMatch(workbench, /data-feed-advanced-open|<dialog[^>]*data-feed-sources-dialog/);
   assert.match(workbench, /data-feed-source-rail/);
   assert.match(workbench, /data-feed-view="rules"/);
@@ -338,9 +326,7 @@ test("Feed capture rules belong to a task, not the directory", () => {
 });
 
 test("BL-917: another service's account source is offered for every service the Home can pull, by its name, and not at all when there is none", () => {
-  const host = new UiHost();
-  host.register(ownedContribution(feedUiContribution, FEED_PLUGIN_ID));
-  const draw = (others?: FeedUiModel["connector_auth"]["others"]) => drawFeed(host, { contribution_id: FEED_UI_CONTRIBUTION_ID, surface: "workbench",
+  const draw = (others?: FeedUiModel["connector_auth"]["others"]) => drawFeed({ surface: "workbench",
     model: model({ connector_auth: { github: { bound: false }, gmail: { bound: false }, ...(others ? { others } : {}) } }) });
   const offered = draw([{ service_id: "linear", integration_id: "linear-issues", title: "Linear", bound: true }, { service_id: "notion", integration_id: "notion", title: "Notion", bound: false }]);
   assert.match(offered, /data-feed-choose-kind="account"/);
@@ -349,17 +335,98 @@ test("BL-917: another service's account source is offered for every service the 
   assert.match(offered, /<form class="feed-account-source" data-feed-add-account="">/);
   assert.match(offered, /value="Linear"/, "the source is named after the first service until the person names it");
   assert.match(offered, /connector=linear/);
+  assert.match(offered, /data-feed-filter-option="type" data-feed-filter-value="connector"/);
+  assert.match(offered, /<option value="connector">其他服务的账号<\/option>/);
   for (const html of [draw(), draw([])]) {
     assert.doesNotMatch(html, /data-feed-choose-kind="account"|data-feed-account-service/);
     assert.match(html, /data-feed-add-account="github"/);
   }
 });
 
+test("P1-62: selecting the other-account source option hides the generic add form and footer primary button", async t => {
+  const previousText = (globalThis as { t?: unknown }).t;
+  (globalThis as { t: unknown }).t = { text: pageText("zh", "feed") };
+  t.after(() => {
+    if (previousText === undefined) delete (globalThis as { t?: unknown }).t;
+    else (globalThis as { t: unknown }).t = previousText;
+  });
+  const previousDocument = (globalThis as { document?: unknown }).document;
+  (globalThis as { document: unknown }).document = { createElement: () => ({ innerHTML: "", textContent: "" }) };
+  t.after(() => {
+    if (previousDocument === undefined) delete (globalThis as { document?: unknown }).document;
+    else (globalThis as { document: unknown }).document = previousDocument;
+  });
+  const dir = mkdtempSync(join(tmpdir(), "feed-p162-sources-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const bundlePath = join(dir, "sources.mjs");
+  const bundled = buildSync({
+    entryPoints: [fileURLToPath(new URL("../plugins/native/feed/src/browser/sources.ts", import.meta.url))],
+    bundle: true,
+    format: "esm",
+    platform: "browser",
+    write: false,
+  });
+  writeFileSync(bundlePath, bundled.outputFiles[0]!.text);
+  const { feedSources } = await import(pathToFileURL(bundlePath).href);
+  const makeNode = (dataset: Record<string, string> = {}) => ({
+    hidden: false,
+    disabled: false,
+    inert: false,
+    textContent: "",
+    dataset,
+    hasAttribute: () => false,
+    setAttribute: () => {},
+    removeAttribute: () => {},
+    querySelectorAll: () => [],
+  });
+  const draft = makeNode();
+  const create = makeNode();
+  const workbench = makeNode();
+  const dialog = makeNode();
+  const panels = new Map(["web_query", "github", "gmail", "account"].map(kind => [kind, makeNode({ feedSetupKind: kind })]));
+  const queryOne = (selector: string) => {
+    if (selector === "[data-feed-sources-dialog]") return dialog;
+    if (selector === "[data-feed-workbench]") return workbench;
+    if (selector === "[data-feed-add-form]") return draft;
+    if (selector === "[data-feed-source-register]") return create;
+    return null;
+  };
+  const queryAll = (selector: string) => selector === "[data-feed-setup-kind]" ? [...panels.values()] : [];
+  const sources = feedSources({
+    host: { root: workbench, mount: { surface: "workbench" } },
+    panel: "messages",
+    selection: "all",
+    q: queryOne,
+    all: queryAll,
+    listen: () => {},
+    flushMessages: () => {},
+  } as never);
+  for (const kind of ["account", "github", "gmail"] as const) {
+    sources.show("setup", kind);
+    assert.equal(draft.hidden, true, `${kind} hides #feed-add-task-form`);
+    assert.equal(create.hidden, true, `${kind} hides [data-feed-source-register]`);
+    assert.equal(panels.get(kind)!.hidden, false, `${kind} shows its own card`);
+  }
+  sources.show("setup", "web_query");
+  assert.equal(draft.hidden, false);
+  assert.equal(create.hidden, false);
+  assert.equal(panels.get("account")!.hidden, true);
+});
+
+test("a source with a message that could not be read in says so where it is listed and offers to retry it", () => {
+  for (const locale of ["zh", "en", "ja"] as const) {
+    const words = pageText(locale, "feed")("feed.ui.not-read-in-count", { count: 2 });
+    const html = drawFeed({ surface: "workbench", model: model({ sources: [source({ set_aside: 2 })] }) }, locale);
+    const panel = taskConfigPanel(html, "source-a");
+    assert.match(panel, /data-source-runtime-action="sync" data-source-retry-set-aside data-source-id="source-a">/, locale);
+    assert.ok(panel.includes(words), `${locale}: the settings say how many`);
+    assert.ok(html.slice(0, html.indexOf("<section data-feed-task-config=")).includes(words), `${locale}: the source menu says it too`);
+  }
+  assert.doesNotMatch(drawFeed({ surface: "workbench", model: model({ sources: [source()] }) }), /data-source-retry-set-aside/);
+});
+
 test("Feed capture rule selector loads the shared directory instead of embedding a function list", () => {
-  const host = new UiHost();
-  host.register(ownedContribution(feedUiContribution, FEED_PLUGIN_ID));
-  const overlays = drawFeed(host, {
-    contribution_id: FEED_UI_CONTRIBUTION_ID,
+  const overlays = drawFeed({
     surface: "workbench",
     model: model({
       sources: [source()],
@@ -377,9 +444,7 @@ test("Feed capture rule selector loads the shared directory instead of embedding
 test("outside the personal space Feed does not offer writing a rule by description, and says where those are written", () => {
   // A rule by description writes one of the person's judgment rules, which live in the personal space (统筹 12-05 ruling 2), so a project's
   // Feed offers no way to write one that can never work: keyword rules and judgments already there stay, with an entry to the personal space.
-  const host = new UiHost();
-  host.register(ownedContribution(feedUiContribution, FEED_PLUGIN_ID));
-  const panel = (here: boolean) => taskConfigPanel(drawFeed(host, { contribution_id: FEED_UI_CONTRIBUTION_ID, surface: "workbench",
+  const panel = (here: boolean) => taskConfigPanel(drawFeed({ surface: "workbench",
     model: model({ sources: [source()], rule_authoring_here: here }) }), "source-a");
   const project = panel(false);
   for (const present of [/data-feed-rule-mode="keyword"/, /data-feed-rule-mode="existing"/, /data-feed-out-rule-function-key/]) assert.match(project, present);
@@ -391,8 +456,6 @@ test("outside the personal space Feed does not offer writing a rule by descripti
 });
 
 test("Feed judgment capture rule row renders in-place re-selection controls and trilingual plain copy while keyword rows omit them", () => {
-  const host = new UiHost();
-  host.register(ownedContribution(feedUiContribution, FEED_PLUGIN_ID));
   const rules: FeedUiModel["out_rules"] = [
     {
       rule_id: "rule-judgment",
@@ -420,9 +483,8 @@ test("Feed judgment capture rule row renders in-place re-selection controls and 
     ["en", { bound: "Uses a judgment rule", rechoose: "Choose another rule", use: "Use this rule", empty: "No judgment rule is available yet" }],
     ["ja", { bound: "判定ルールを使用", rechoose: "ルールを選び直す", use: "このルールを使う", empty: "使える判定ルールがまだありません" }],
   ] as const) {
-    const html = taskConfigPanel(drawFeed(host, {
-      contribution_id: FEED_UI_CONTRIBUTION_ID,
-      surface: "workbench",
+    const html = taskConfigPanel(drawFeed({
+        surface: "workbench",
       model: model({ sources: [source()], out_rules: rules }),
     }, locale), "source-a");
     const judgmentRow = html.match(/<article[^>]*data-feed-out-rule-row="rule-judgment"[\s\S]*?<\/article>/)?.[0] ?? "";
@@ -445,9 +507,7 @@ test("Feed judgment capture rule row renders in-place re-selection controls and 
 });
 
 test("the reader has no promotion button where promotion cannot run, and the other entries stay", () => {
-  const host = new UiHost();
-  host.register(ownedContribution(feedUiContribution, FEED_PLUGIN_ID));
-  const render = (model: PersistedFeedDetailModel) => drawFeed(host, { contribution_id: FEED_UI_CONTRIBUTION_ID, surface: "persisted-detail", model });
+  const render = (model: PersistedFeedDetailModel) => drawFeed({ surface: "persisted-detail", model });
   assert.match(render({ ...persistedDetail(), promote_available: true }), /data-feed-action="promote"/);
   assert.match(render(persistedDetail()), /data-feed-action="promote"/, "a model that says nothing keeps the button");
   const hidden = render({ ...persistedDetail(), promote_available: false });
@@ -460,10 +520,7 @@ test("the reader has no promotion button where promotion cannot run, and the oth
 });
 
 test("Feed suggestions retain an explicit manual Inbox override", () => {
-  const host = new UiHost();
-  host.register(ownedContribution(feedUiContribution, FEED_PLUGIN_ID));
-  const defaults = drawFeed(host, {
-    contribution_id: FEED_UI_CONTRIBUTION_ID,
+  const defaults = drawFeed({
     surface: "persisted-detail",
     model: persistedDetail(),
   });
@@ -473,8 +530,7 @@ test("Feed suggestions retain an explicit manual Inbox override", () => {
   assert.match(defaults, /data-feed-action="archive"/);
   assert.match(defaults, /打开原文/);
 
-  const stay = drawFeed(host, {
-    contribution_id: FEED_UI_CONTRIBUTION_ID,
+  const stay = drawFeed({
     surface: "persisted-detail",
     model: persistedDetail({ suggested_behavior_ids: ["feed.open"] }),
   });
@@ -484,15 +540,13 @@ test("Feed suggestions retain an explicit manual Inbox override", () => {
   assert.match(stay, /data-feed-action="archive"/);
   assert.match(stay, /打开原文/);
 
-  const illegal = drawFeed(host, {
-    contribution_id: FEED_UI_CONTRIBUTION_ID,
+  const illegal = drawFeed({
     surface: "persisted-detail",
     model: persistedDetail({ suggested_behavior_ids: ["invented.behavior", "invented.other"] }),
   });
   assert.match(illegal, /data-feed-action="inbox"/);
 
-  const promote = drawFeed(host, {
-    contribution_id: FEED_UI_CONTRIBUTION_ID,
+  const promote = drawFeed({
     surface: "persisted-detail",
     model: persistedDetail({ suggested_behavior_ids: ["feed.promote"] }),
   });
@@ -504,8 +558,6 @@ test("Feed suggestions retain an explicit manual Inbox override", () => {
 });
 
 test("Gmail source detail opens Connectors with the current project", () => {
-  const host = new UiHost();
-  host.register(ownedContribution(feedUiContribution, FEED_PLUGIN_ID));
   const gmail = source({
     source_id: "gmail-account",
     kind: "gmail",
@@ -517,20 +569,17 @@ test("Gmail source detail opens Connectors with the current project", () => {
     status_kind: "attention",
     last_error_code: "connector.needs_auth",
   });
-  const html = drawFeed(host, {
-    contribution_id: FEED_UI_CONTRIBUTION_ID,
+  const html = drawFeed({
     surface: "source-workbench",
     model: model({ sources: [gmail] }),
   });
   assert.match(html, /href="\/settings\/connectors\?connector=gmail&amp;project=project-test"/);
-  assert.match(html, /管理账号连接/);
+  assert.match(html, /在「外部连接」管理账号/);
 });
 
 test("RING-05 Feed pull history separates running, interrupted, failed and completed receipts", () => {
-  const host = new UiHost();
-  host.register(ownedContribution(feedUiContribution, FEED_PLUGIN_ID));
   const receipt = { outcome: null, error_code: null, created_count: 2, deduped_count: 1, started_at: "2026-10-13T00:00:00Z", completed_at: null };
-  const html = drawFeed(host, { contribution_id: FEED_UI_CONTRIBUTION_ID, surface: "source-workbench", model: model({ sources: [source({ runs: [
+  const html = drawFeed({ surface: "source-workbench", model: model({ sources: [source({ runs: [
     { ...receipt, phase: "running" },
     { ...receipt, phase: "interrupted" },
     { ...receipt, phase: "terminal", error_code: "connector_rate_limited" },
@@ -556,14 +605,11 @@ test("RING-05 Feed pull history separates running, interrupted, failed and compl
 // Soft Workbench (specs/archive/soft-workbench-rollout): the Feed column is one timeline, as in the approved prototype; the
 // per-source folds became a source menu. Attribution, counts, empty sources and source state are still checked here.
 test("Feed stage list is one timeline and the source menu keeps each source's count and state", () => {
-  const host = new UiHost();
-  host.register(ownedContribution(feedUiContribution, FEED_PLUGIN_ID));
   const sourceA = source({ source_id: "source-a", name: "GitHub · adeptify", ui_kind: "github" });
   const sourceB = source({ source_id: "source-b", name: "Gmail · product", ui_kind: "gmail" });
   const emptySource = source({ source_id: "source-empty", name: "空任务", ui_kind: "subscription" });
   const pausedSource = source({ source_id: "source-paused", name: "暂停任务", ui_kind: "subscription", status_kind: "paused" });
-  const workbench = drawFeed(host, {
-    contribution_id: FEED_UI_CONTRIBUTION_ID,
+  const workbench = drawFeed({
     surface: "workbench",
     model: model({
       sources: [sourceA, sourceB, emptySource, pausedSource],
@@ -589,8 +635,9 @@ test("Feed stage list is one timeline and the source menu keeps each source's co
   // RING-05: the menu keeps each source's distinct state in the shared presentation.
   assert.match(github, /<svg[^>]*data-mw-state="connected"/);
   assert.match(sourceMenuRow(workbench, "source-empty"), /<em>0<\/em>/);
+  // 91B-2: amber is the person's turn. A paused source is not, so its mark stays quiet; one that needs the person keeps amber.
   const paused = sourceMenuRow(workbench, "source-paused");
-  assert.match(paused, /class="is-attention"/);
+  assert.match(paused, /class="is-quiet"/);
   assert.match(paused, /<svg[^>]*data-mw-state="paused"/);
   assert.match(sourceMenuRow(workbench, "other"), /<strong>其他<\/strong>/);
   assert.ok(
@@ -611,16 +658,17 @@ test("Feed stage list is one timeline and the source menu keeps each source's co
 
 test("Feed draws only what its model holds: an inbox-bound entry keeps the stage's row anatomy, and nothing of the old demo is left", () => {
   const entry = { ...itemEntry({ entry_id: "entry-inbox", source_id: "source-a", title: "Review request", provider: "github", source_label: "GitHub · design" }), disposition: "inbox" };
-  const host = new UiHost();
-  host.register(ownedContribution(feedUiContribution, FEED_PLUGIN_ID));
   const real = model({ entries: [entry], sources: [source({ source_id: "source-a", name: "GitHub · design", ui_kind: "github" })] });
-  const detail = drawFeed(host, { contribution_id: FEED_UI_CONTRIBUTION_ID, surface: "workbench", model: real });
-  const sourceStage = drawFeed(host, { contribution_id: FEED_UI_CONTRIBUTION_ID, surface: "source-workbench", model: real });
+  const detail = drawFeed({ surface: "workbench", model: real });
+  const sourceStage = drawFeed({ surface: "source-workbench", model: real });
   assert.match(detail, /data-feed-entry-task="source-a"/);
   assert.match(detail, /data-feed-entry-persisted="true"/);
   assert.match(detail, /class="mw-stage-entry directory-list-row"/);
   assert.match(detail, /class="mw-stage-leading"/);
-  assert.match(detail, /mw-status mw-status--attention mw-status--plain mw-entry-status/);
+  // 91B-2: an item handed to Inbox waits there, not here, so its mark in Feed is quiet, and the row rests dimmed.
+  assert.match(detail, /mw-status mw-status--quiet mw-status--plain mw-entry-status/);
+  assert.doesNotMatch(detail, /mw-status--attention/);
+  assert.match(detail, /data-dimmed[^>]*data-feed-entry-id="entry-inbox"/);
   assert.match(detail, /已加入 Inbox/);
   assert.doesNotMatch(detail, /feed-entry-chevron|feed-entry-origin|feed-stage-entry-copy/);
   assert.doesNotMatch(detail, /class="feed-list-item/);
@@ -632,14 +680,62 @@ test("Feed draws only what its model holds: an inbox-bound entry keeps the stage
   assert.match(sourceStage, /data-real-source-id="source-a"/);
 });
 
+test("Missing page data gives Feed's own explanation to the browser in each language", () => {
+  installHostUiText();
+  const words = pluginPackageText(feedManifest);
+  assert.ok(words);
+  for (const locale of ["zh", "en", "ja"] as const) runWithLocale(locale, () => runWithRegisteredText(words, () => {
+    const read = pageText(locale, "feed");
+    assert.throws(() => buildFeedStageUiModel({}, ""), { name: "Error", message: read("feed.stage-ui.stage-data-unavailable") });
+    assert.throws(() => buildFeedReaderUiModel({}, ""), { name: "Error", message: read("feed.stage-ui.item-data-unavailable") });
+  }));
+});
+
 test("A demo project whose Feed holds nothing is given no invented sources or messages (E-3)", () => {
-  const built = buildFeedStageUiModel({ route_prefix: "/projects/demo", shown_plugins: [builtinPluginUuid("feed")], primitives,
-    context: { project: { project_id: "demo", display_name: "Demo" }, demo: true, cli_availability: {} },
-    data: { snapshot: { items: [], sources: [], runs: [], out_rules: [], next_cursor: null, facets: [], run_cursors: {} }, attention_entries: [], source_catalog: [], source_messages: {}, source_presentations: {},
-      connector_auth: { github: { bound: false }, gmail: { bound: false } }, rule_authoring_here: false } });
+  const built = buildFeedStageUiModel({
+    data: { snapshot: { items: [], sources: [], runs: [], out_rules: [], next_cursor: null, facets: [], run_cursors: {}, set_aside: {} }, attention_entries: [], source_catalog: [], source_messages: {}, source_presentations: {},
+      connector_auth: { github: { bound: false }, gmail: { bound: false } }, rule_authoring_here: false } }, "/projects/demo");
   assert.deepEqual(built.entries, []);
   assert.deepEqual(built.sources, []);
   assert.equal("demo" in built, false, "the model has no demo flag for the plugin to draw a prototype from");
+});
+
+test("P1-65: missing presentation for a disabled Gmail or catalog-presented connector degrades that source without crashing the page", () => {
+  installHostUiText();
+  const words = pluginPackageText(feedManifest);
+  assert.ok(words);
+  const baseSource = source();
+  const built = runWithLocale("zh", () => runWithRegisteredText(words, () => buildFeedStageUiModel({
+    data: {
+      snapshot: {
+        items: [],
+        sources: [
+          { ...baseSource, source_id: "src-gmail", kind: "gmail", definition_id: "gmail", sync_kind: "gmail", name: "My Gmail", cursor: {}, credential_ref: null },
+          { ...baseSource, source_id: "src-rss", kind: "rss", definition_id: "custom-rss", sync_kind: "public_source", name: "My RSS", cursor: {}, credential_ref: null },
+          { ...baseSource, source_id: "src-ext", kind: "linear", definition_id: "linear-issues", sync_kind: "connector", name: "Linear", cursor: {}, credential_ref: null },
+        ],
+        runs: [],
+        out_rules: [],
+        next_cursor: null,
+        facets: [],
+        run_cursors: {},
+        set_aside: {},
+      },
+      attention_entries: [],
+      source_catalog: [{ id: "linear-issues", name: "Linear", presentation: "linear:issues" }],
+      source_messages: {},
+      source_presentations: {},
+      connector_auth: { github: { bound: false }, gmail: { bound: false } },
+      rule_authoring_here: false,
+    },
+  }, "/projects/demo")));
+  assert.deepEqual(built.sources.map(row => row.source_id), ["src-gmail", "src-rss", "src-ext"]);
+  for (const id of ["src-gmail", "src-ext"]) {
+    const degraded = built.sources.find(row => row.source_id === id)!;
+    assert.deepEqual(degraded.scope_options, []);
+    assert.equal(degraded.protocol_status, null);
+    assert.equal(degraded.home_url, null);
+  }
 });
 
 /** Top-level rules of a stylesheet, descending into conditional at-rules; keyframes and font faces are kept whole. */
@@ -669,22 +765,88 @@ test("The Feed stylesheet keeps every rule whole: no selector list runs into the
     assert.doesNotMatch(prelude, /,\s*$/, `a selector list ends in a comma and swallowed the next rule: ${prelude.slice(-80)}`);
     if (!prelude.startsWith("@")) assert.doesNotMatch(prelude, /@\w/, `a selector swallowed an at-rule: ${prelude.slice(-80)}`);
   }
-  const reading = rules.filter(({ prelude }) => /\.feed-stage-item-detail \.mw-detail$/.test(prelude));
-  assert.equal(reading.length, 1, "the reader's own .mw-detail block");
-  assert.match(reading[0].body, /max-width:\s*700px/);
+  // 91B-2: the article is Feed's own page on the platform's reading measure, not the shared `.mw-detail` card.
+  const reading = rules.filter(({ prelude }) => /\.feed-stage-item-detail \.feed-reader$/.test(prelude));
+  assert.equal(reading.length, 1, "the reader's own .feed-reader block");
+  assert.match(reading[0].body, /max-width:\s*var\(--measure-reading\)/);
+  assert.doesNotMatch(reading[0].body, /box-shadow|border-radius|background/);
+  assert.ok(!rules.some(({ prelude }) => /\.mw-detail\b/.test(prelude)), "no rule of Feed's styles the shared detail card");
   // The reader rises once with the product's shared arrival (DESIGN「Motion」); the Workbench does not animate its frame too.
   assert.match(reading[0].body, /animation:\s*craft-rise var\(--dur-arrive\)/);
   assert.ok(!rules.some(({ prelude }) => prelude.startsWith("@keyframes")), "Feed writes no keyframes of its own");
 });
 
+test("91B-2 a closed Feed row is its source line and title: no summary, a read ring, handled rows dimmed and no amber", () => {
+  const unread = itemEntry({ entry_id: "entry-unread", source_id: "source-a", title: "Unread item" });
+  const read = { ...itemEntry({ entry_id: "entry-read", source_id: "source-a", title: "Read item" }), read: true, summary: "A summary of the read item" };
+  const ignored = { ...itemEntry({ entry_id: "entry-ignored", source_id: "source-a", title: "Ignored item" }), disposition: "archived" };
+  const html = drawFeed({ surface: "workbench", model: model({ sources: [source({ source_id: "source-a" })], entries: [unread, read, ignored] }) });
+  const row = (id: string) => { const start = html.lastIndexOf("<button", html.indexOf(`data-feed-entry-id="${id}"`)); return html.slice(start, html.indexOf("</button>", start)); };
+  for (const id of ["entry-unread", "entry-read", "entry-ignored"]) {
+    assert.doesNotMatch(row(id), /feed-entry-preview|feed-entry-foot/, `${id}: the summary is the reader's, not the closed row's`);
+    assert.match(row(id), /<span class="feed-entry-meta">[\s\S]*class="mw-entry-source"[\s\S]*<time /, `${id}: the state sits on the source line`);
+  }
+  assert.doesNotMatch(html, /没有附加摘要|A summary of the read item<\/span>/);
+  assert.match(row("entry-unread"), /class="mw-status mw-status--quiet mw-status--plain mw-entry-status feed-entry-read"[\s\S]*data-mw-state="unread"/);
+  assert.match(row("entry-read"), /data-mw-state="read"/);
+  assert.doesNotMatch(row("entry-unread") + row("entry-read"), /data-dimmed/);
+  assert.match(row("entry-ignored"), /^<button[^>]*data-dimmed/);
+  assert.doesNotMatch(html, /mw-status--attention/, "nothing in a list of messages is the person's turn");
+  // The tab names the page: the column opens on its source menu, and the list keeps clear of the platform's stage-list rules.
+  assert.doesNotMatch(html, /<h1>Feed<\/h1>/);
+  assert.doesNotMatch(html, /plugin-stage-list|plugin-stage-chrome/);
+});
+
+test("91B-2 the Feed reader is one page on the reading measure, and every visible choice is the platform's select", () => {
+  const reader = drawFeed({ surface: "persisted-detail", model: persistedDetail({ summary: "The lead" }) });
+  assert.match(reader, /^<article class="feed-reader" data-feed-detail="item-1"/);
+  assert.doesNotMatch(reader, /mw-detail|mw-detail-kicker/, "no shared detail card and no kicker repeating the bar and the footer");
+  assert.match(reader, /<header class="feed-reader-head"><h1>[^<]+<\/h1><p>The lead<\/p>/);
+  assert.match(reader, /data-destination-state="feed"/);
+  const pages = drawFeed({ surface: "workbench", model: model({ sources: [source({ source_id: "source-a" })] }) })
+    + drawFeed({ surface: "source-workbench", model: model({ sources: [source({ source_id: "source-a" })] }) });
+  const selects = [...pages.matchAll(/<select\b[^>]*>/g)].map(match => match[0]);
+  assert.ok(selects.length > 0);
+  for (const select of selects) {
+    if (/\bhidden\b/.test(select)) assert.match(select, /aria-hidden="true"/, "a hidden select only holds a value for its menu");
+    else assert.match(select, /class="mw-select"/);
+  }
+  assert.doesNotMatch(pages, /\d+ min<\/option>/, "a frequency is said in the person's language");
+});
+
+test("91B-2 a source's settings read the same in the Feed page's panel and on the source's own page: four titled parts, one save, frequencies in words", () => {
+  const scheduled = source({ schedule: { mode: "interval", enabled: true, interval_minutes: 360, next_pull_at: null }, item_count: 4, ignored_count: 2 });
+  const panel = taskConfigPanel(drawFeed({ surface: "workbench", model: model({ sources: [scheduled] }) }), "source-a");
+  const page = drawFeed({ surface: "source-workbench", model: model({ sources: [scheduled] }) });
+  const titles = (html: string) => [...html.matchAll(/<header class="mw-settings-section__head"><h2[^>]*>([^<]+)<\/h2>/g)].map(match => match[1]);
+  assert.deepEqual(titles(panel), ["来源资料", "拉取计划", "运行", "移除来源"]);
+  assert.deepEqual(titles(page), ["来源资料", "拉取计划", "运行", "移除来源", "最近来自这个来源"], "the page adds what the source brought in lately");
+  // The settings, without the rule page and the add flow that share the panel and are hidden while the settings show.
+  const settingsOf = (html: string) => html.slice(html.indexOf('<div class="feed-source-settings"'), html.includes('data-feed-config-section="rules"') ? html.indexOf('data-feed-config-section="rules"') : html.length);
+  for (const html of [panel, page]) {
+    assert.equal(settingsOf(html).match(/mw-btn--primary/g)?.length, 1, "one primary on the screen: the one save");
+    assert.match(html, /<button class="mw-btn mw-btn--primary" type="button" data-source-config-save data-source-id="source-a" disabled>保存来源设置<\/button>/);
+    assert.doesNotMatch(html, /data-source-schedule-save|data-source-detail-tab|data-feed-config-submit/, "no second save and no tabs");
+    const frequency = html.slice(html.indexOf("<select class=\"mw-select\" data-source-schedule-frequency"), html.indexOf("</select>", html.indexOf("data-source-schedule-frequency")));
+    assert.deepEqual([...frequency.matchAll(/<option value="([^"]+)"( selected)?>([^<]+)</g)].map(match => `${match[1]}${match[2] ? "*" : ""}:${match[3]}`),
+      ["manual:手动拉取", "15:每 15 分钟", "30:每 30 分钟", "60:每小时", "360*:每 6 小时", "720:每 12 小时", "1440:每天"]);
+    assert.match(html, /收到 4 条消息，其中 2 条已忽略/, "the count says it includes the ignored messages the list leaves out");
+    assert.ok(html.indexOf("data-source-runtime-action=\"sync\"") < html.indexOf("data-source-delete="), "removing comes last");
+    assert.match(html, /class="mw-btn mw-btn--danger" type="button" data-source-delete="delete_local_history"/);
+  }
+  // A source an Agent set to another interval keeps it, said in words.
+  const odd = drawFeed({ surface: "source-workbench", model: model({ sources: [source({ schedule: { mode: "interval", enabled: true, interval_minutes: 2880, next_pull_at: null } })] }) });
+  assert.match(odd, /<option value="2880" selected>每 2 天<\/option>/);
+  const english = drawFeed({ surface: "source-workbench", model: model({ sources: [scheduled] }) }, "en");
+  assert.match(english, /<option value="15">Every 15 minutes<\/option><option value="30">Every 30 minutes<\/option><option value="60">Hourly<\/option><option value="360" selected>Every 6 hours<\/option>/);
+});
+
 test("Feed with nothing to show says so: no sources, or a source with no messages, never fabricated rows", () => {
-  const host = new UiHost();
-  host.register(ownedContribution(feedUiContribution, FEED_PLUGIN_ID));
-  const none = drawFeed(host, { contribution_id: FEED_UI_CONTRIBUTION_ID, surface: "workbench", model: model() });
+  const none = drawFeed({ surface: "workbench", model: model() });
   assert.match(none, /<strong data-feed-empty-title>还没有来源<\/strong>/);
   assert.equal(none.match(/data-feed-entry-id=/g)?.length ?? 0, 0);
   assert.equal(none.match(/data-feed-task="/g)?.length ?? 0, 1, "only the “all” row, no invented sources");
-  const quiet = drawFeed(host, { contribution_id: FEED_UI_CONTRIBUTION_ID, surface: "workbench", model: model({ sources: [source()] }) });
+  const quiet = drawFeed({ surface: "workbench", model: model({ sources: [source()] }) });
   assert.match(quiet, /<strong data-feed-empty-title>还没有消息，拉取后会出现在这里<\/strong>/);
   assert.equal(quiet.match(/data-feed-entry-id=/g)?.length ?? 0, 0);
   assert.doesNotMatch(none + quiet, /data-prototype|adeptify|Latent Space/);
@@ -732,7 +894,7 @@ test("RAC-2507 RAC-2512 Feed stage and reader keep instance data, current sugges
   const definitions = Object.values(feedQueryActions);
   const service = typedActionClient(new ActionService());
   const dispose = service.registerProvider({ provider: { provider_id: feedManifest.plugin_uuid, plugin_id: feedManifest.plugin_uuid, kind: "plugin", title: "Feed", project_id: projectId }, definitions,
-    handlers: createFeedQueryHandlers(feed, projectId, { hydrate: async value => value, authStatus: () => ({ github: { bound: true }, gmail: { bound: false } }), linkedContext: async () => null,
+    handlers: createFeedQueryHandlers(feed, projectId, { hydrate: async value => value, authStatus: () => ({ github: { bound: true }, gmail: { bound: false } }), linkedContext: async () => null, pulling: () => false,
       stage: { sourceCatalog: async () => { catalogReads++; return catalog; }, recommendations: async () => {
         if (recommendationsFailure) throw recommendationsFailure;
         return { recommendations: [{ item_id: item.item_id, suggested_behavior_ids: [FEED_SAVE_OPTION_ID] }] };
@@ -766,6 +928,16 @@ test("RAC-2507 RAC-2512 Feed stage and reader keep instance data, current sugges
   const rest = await service.invoke(caller, feedQueryActions.reader, { object_id: item.item_id, cursor: firstMaterial.materials.next_cursor, page_size: 2 });
   assert.deepEqual(rest.materials.items.map(row => row.material_id), ["material-b", "material-c"]);
   assert.equal(rest.materials.next_cursor, null);
+  const occurredAt = "2026-11-01T00:00:00.000Z";
+  for (const [externalId, url] of [["local", "file:///tmp/private.txt"], ["web", "https://example.org/news"]] as const) {
+    const { item: message } = feed.ingestItem({ source, externalId, url, title: "Link", summary: "Summary", body: "Shared body", occurredAt, attention: false });
+    const { item: owner, frame_reading } = await service.invoke(caller, feedQueryActions.reader, { object_id: message.item_id });
+    assert.equal(owner.url, url);
+    assert.equal(frame_reading.body, "Shared body");
+    assert.equal(frame_reading.time, occurredAt);
+    if (externalId === "web") assert.equal(frame_reading.original?.href, url);
+    else assert.ok(!Object.hasOwn(frame_reading, "original"));
+  }
   // Feed reads each source's latest page of pulls; the earlier ones follow that source's run cursor when the person asks for them.
   const runIds = Array.from({ length: 25 }, (_, n) => "pull-" + String(n).padStart(2, "0"));
   for (const [n, id] of runIds.entries()) {
@@ -788,7 +960,7 @@ test("RAC-2507 RAC-2512 Feed stage and reader keep instance data, current sugges
   const entered = Promise.withResolvers<void>(), resumed = Promise.withResolvers<typeof entries>();
   waitForInbox = () => { entered.resolve(); return resumed.promise; };
   let current = true;
-  const pending = service.invoke({ ...caller, validate_authority: async () => { if (!current) throw new ActionError("actions.forbidden", "The original authority was withdrawn"); } }, feedQueryActions.reader, { object_id: item.item_id });
+  const pending = service.invoke({ ...caller, validate_authority: async () => { if (!current) throw new ActionError("actions.forbidden", "The original authority was withdrawn", { text_key: "" }); } }, feedQueryActions.reader, { object_id: item.item_id });
   await entered.promise; current = false; resumed.resolve(entries);
   await assert.rejects(pending, { code: "actions.forbidden" });
   assert.deepEqual(feed.getFeedItem(projectId, item.item_id), before, "owner queries and a refused late read do not alter the item");

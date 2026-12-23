@@ -1,27 +1,36 @@
+import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import test from "node:test";
-import { AGENT_RUNTIME, AGENT_TOOLS, AgentHost, emptyCapabilityMatrix, isAgentTool, RUNTIME_TOOLS_NOT_OFFERED, worksOnBoard } from "@molis-ai/molis-work-service-agent-host";
-import { BUILTIN_PLUGIN_CATALOG } from "@molis-ai/molis-work-app-workbench";
+import { AGENT_RUNTIME, AGENT_TOOLS, AgentHost } from "@molis-ai/molis-work-service-agent-host";
+import {
+  applyRunEvent,
+  emptyCapabilityMatrix,
+  emptyPrologueStreamState,
+  isAgentTool,
+  RUNTIME_TOOLS_NOT_OFFERED,
+  worksOnBoard,
+  type PrologueEvent,
+} from "@molis-ai/molis-work-service-agent-host/testing";
 import { KIT_TOOL_ORIGINS } from "@molis-ai/molis-work-contracts/platform/kit-report";
-import { BUSINESS_HOST_TOOLS, SKILL_TOOLS, type AgentManifest } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
-import type { AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { CONVERSATION_HOST_TOOLS, SKILL_TOOLS, type AgentManifest } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import { AGENT_ACTIVITY_KINDS, type AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 
 // CPK-07 (specs/capability-pack/contract-design.md §5): every Agent tool is in one set in the Agent Host, aligned with the vendored SDK's own
 // tools, and a role naming a tool outside it is not available — shown when the plugin is assembled, and refused before a round starts.
 
 const requireSdk = createRequire(new URL("../horizontal/agent-host/package.json", import.meta.url));
-const { OFFICIAL_CODING_PACK, SYSTEM_TOOL_NAMES } = await import(requireSdk.resolve("@prologue/sdk")) as {
+const { CODING_TOOLS, SYSTEM_TOOL_NAMES } = await import(requireSdk.resolve("@prologue/sdk")) as {
   SYSTEM_TOOL_NAMES: readonly string[];
-  OFFICIAL_CODING_PACK: { readonly tools: readonly { readonly registration: { readonly name: string } }[] };
+  CODING_TOOLS: Readonly<Record<string, { readonly name: string }>>;
 };
-// The official coding pack contributes tools too (`coding.find-symbol`), provided by the round's pack rather than the SDK's
+// The SDK's coding tools are offered too (`coding.find-symbol`), bound by the round with Work's own runner rather than in the SDK's
 // system closed set; the set may name either, and nothing else.
-// Only the tool the Host actually provides an executor for: the rest of the official pack is not offered here.
-const PACK_TOOLS: readonly string[] = OFFICIAL_CODING_PACK.tools.map(tool => tool.registration.name).filter(name => name === "coding.find-symbol");
+// Only the tool the Host actually provides a runner for: the other coding tools are not offered here.
+const PACK_TOOLS: readonly string[] = Object.values(CODING_TOOLS).map(tool => tool.name).filter(name => name === "coding.find-symbol");
 
 test("CPK-07: the tool set matches the SDK's tools — each runtime tool exists there, and each SDK tool is offered or says why not", () => {
   const sdkPackage = JSON.parse(readFileSync(new URL("../horizontal/agent-host/node_modules/@prologue/sdk/package.json", import.meta.url), "utf8")) as { version: string };
@@ -41,13 +50,13 @@ test("CPK-07: the tool set matches the SDK's tools — each runtime tool exists 
 });
 
 test("CPK-07: the contract's two tool lists, and every role of the built-in plugins, name only tools in the set", () => {
-  assert.deepEqual([...BUSINESS_HOST_TOOLS, ...SKILL_TOOLS].filter(name => !isAgentTool(name)), []);
+  assert.deepEqual([...CONVERSATION_HOST_TOOLS, ...SKILL_TOOLS].filter(name => !isAgentTool(name)), []);
   const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() }); host.register(probe());
-  for (const { manifest } of BUILTIN_PLUGIN_CATALOG) {
+  for (const { manifest } of PAGE_REGISTRATIONS) {
     if (!manifest.agent) continue;
     const named = [...manifest.agent.roles, ...manifest.agent.subagents?.roles ?? []].flatMap(role => role.host_tools ?? []);
     assert.deepEqual(named.filter(name => !isAgentTool(name)), [], manifest.plugin_uuid);
-    assert.deepEqual(host.availableRoles("probe", manifest.agent).filter(role => role.reason?.includes("工具全集")), [], manifest.plugin_uuid);
+    assert.deepEqual(host.availableRoles("probe", manifest.agent).filter(role => !role.available && role.code === "agent.role_tool_unknown"), [], manifest.plugin_uuid);
   }
 });
 
@@ -61,11 +70,13 @@ test("CPK-07: a role or a child role naming a tool outside the set is not availa
     subagents: { parent_role_ids: ["lead"], roles: [{ role_id: "child", name: "Child", parent_role_ids: ["lead"], host_tools: ["read"] }] } };
   const roles = host.availableRoles("probe", manifest);
   assert.deepEqual(roles.map(role => [role.role_id, role.available]), [["reader", false], ["lead", false], ["fine", true]]);
-  assert.match(roles[0]!.reason!, /web-search/, "the reason names the tool");
-  assert.match(roles[1]!.reason!, /\bread\b/, "the SDK's own name is not a role's name for it");
+  assert.equal(roles[0]!.available, false);
+  assert.equal(roles[1]!.available, false);
+  assert.match(roles[0]!.reason, /web-search/, "the reason names the tool");
+  assert.match(roles[1]!.reason, /\bread\b/, "the SDK's own name is not a role's name for it");
   await assert.rejects(host.start("probe", { session: { session_id: "s", runtime_id: "probe" }, project_id: "p", plugin_id: "io.example", install_id: "i",
     actor_id: "tester", task: "读", role_id: "reader", directory: { canonical_path: "/tmp/x", realpath_verified: true } },
-  { manifest, authorizedDirectories: ["/tmp/x"] }), { code: "agent.role_tool_unknown" });
+  { manifest, authorizedDirectories: ["/tmp/x"] }), { code: "agent.role_tool_unknown", text_key: "common.error.invalid" });
   assert.equal(starts.length, 0);
 });
 
@@ -86,4 +97,23 @@ test("the tools that work on the task board are marked once in the set: a round 
   for (const name of board) assert.equal(worksOnBoard([name]), true, name);
   assert.equal(worksOnBoard(["read-file", "find-capabilities", "ask-user", "session-send"]), false, "no board tool, no board text");
   assert.equal(worksOnBoard([]), false);
+});
+
+test("62-4B-1d: every tool in the set declares what sort of step it makes, and a recorded call carries it under either of its names", () => {
+  for (const tool of AGENT_TOOLS) assert.ok((AGENT_ACTIVITY_KINDS as readonly string[]).includes(tool.activity), tool.name);
+  const state = emptyPrologueStreamState();
+  const call = (id: string, name: string) => applyRunEvent(state, { type: "tool-call", call: { id, name, input: {} } } as PrologueEvent, null);
+  assert.ok(AGENT_TOOLS.some(tool => tool.runtime_name && tool.runtime_name !== tool.name), "some tool has a runtime name of its own");
+  for (const tool of AGENT_TOOLS) for (const name of new Set([tool.name, tool.runtime_name ?? tool.name])) {
+    call(`${tool.name}:${name}`, name);
+    assert.equal(state.activity.at(-1)!.activity_kind, tool.activity, name);
+  }
+  // The symbol tool runs under one scoped name per code-intelligence scope; its steps carry that name.
+  const symbols = AGENT_TOOLS.find(tool => tool.name === "find-symbol")!;
+  call("symbol", `${symbols.runtime_name}-project-1`);
+  assert.equal(state.activity.at(-1)!.activity_kind, symbols.activity, "a scoped symbol step has the symbol tool's kind");
+  call("panel", "surface-act");
+  assert.equal(state.activity.at(-1)!.activity_kind, "surface", "the side panel's interface tools are surface steps");
+  call("own", "act__notes_write");
+  assert.equal(state.activity.at(-1)!.activity_kind, undefined, "a tool the set does not list carries no kind and is read by its name");
 });

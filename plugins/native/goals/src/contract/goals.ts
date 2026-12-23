@@ -410,8 +410,8 @@ export interface GoalsApplicationApi {
   lifecycle: GoalsLifecycleApi;
   planning: GoalsPlanningApi;
 }
-export type { GoalInputBindingRecord, GoalInputBindingsApi } from "./goal-inputs.js";
-export { GOAL_MATERIAL_SNAPSHOT_SOURCE, GOAL_PLUGIN_OBJECT_SOURCE, goalMaterialSnapshotRef, goalPluginObjectRef, parseGoalMaterialSnapshotRef, parseGoalPluginObjectRef } from "./goal-inputs.js";
+export type { GoalInputBindingRecord, GoalInputBindingsApi } from "./goal-event-state.js";
+export { GOAL_MATERIAL_SNAPSHOT_SOURCE, GOAL_PLUGIN_OBJECT_SOURCE, goalMaterialSnapshotRef, goalPluginObjectRef, parseGoalMaterialSnapshotRef, parseGoalPluginObjectRef } from "./goal-event-state.js";
 export type {
   ApplyGoalConcernInput,
   CiteGoalDecisionInput,
@@ -524,7 +524,6 @@ export {
   goalIntentSourceKinds,
   goalEventConcernActions,
   goalEventConcernStatuses,
-  GOAL_CONCERN_CITED_SUBJECT_LIMIT,
   goalEventDecisionEffectKinds,
   goalEventDecisionPurposes,
   goalEventDecisionRequestStatuses,

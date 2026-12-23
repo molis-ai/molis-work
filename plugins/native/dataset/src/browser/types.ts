@@ -1,8 +1,19 @@
-import type { DatasetColumn, DatasetRecord, DatasetRow, DatasetSummary, DatasetVersionRecord } from "../contract.js";
-import type { UiClientScope as Scope, UiClientTranslate as Translate, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { DatasetTaken } from "../actions.js";
+import type { DatasetColumn, DatasetEditedCell, DatasetGroup, DatasetRow, DatasetRowsPage, DatasetSummary, DatasetTable, DatasetTotal, DatasetVersionRecord } from "../contract.js";
+import type { AutosaveController } from "@molis-ai/molis-work-plugin-sdk/page-globals";
+import type { PageWork } from "@molis-ai/molis-work-plugin-sdk/page-work";
+import type { UiClientScope as Scope, UiClientTranslate as Translate, UiFailureSteps, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 
 export type { Scope, Translate };
-export type Dataset = DatasetRecord;
+/** The open table as the page holds it: its columns, one page of its rows and where that page stands. The other rows stay with the Host. */
+export interface Dataset extends DatasetTable {
+  readonly rows: readonly Row[];
+  readonly at: Omit<DatasetRowsPage, "items">;
+}
+/** Which page of rows: the one after a cursor, the last one, or else the first; `size` when it holds more rows than a page usually does. */
+export interface Place { readonly cursor?: string | null; readonly last?: boolean; readonly size?: number }
+/** What the number columns add up to, over the whole table and for the rows gathered by one column. */
+export interface Totals { readonly row_count: number; readonly totals: readonly DatasetTotal[]; readonly groups: { readonly items: readonly DatasetGroup[]; readonly next_cursor: string | null } | null }
 export type Summary = DatasetSummary;
 export type Column = DatasetColumn;
 export type Row = DatasetRow;
@@ -10,24 +21,25 @@ export type Version = DatasetVersionRecord;
 
 /** What the workbench hands Dataset's client: the shared host fields it uses. */
 export interface DatasetHost extends Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>,
-  "onRefresh" | "download" | "pluginId" | "projectId" | "pluginRoute" | "readRefusal"> {
+  "root" | "onRefresh" | "download" | "pluginId" | "projectId" | "pluginRoute" | "readRefusal" | "confirmBox" | "showToast"> {
   mountPluginClient(root: HTMLElement): Scope | null;
 }
 
 /** The Host keeps a failed request’s structured reply in the response body. */
-export type Failure = Error & { code?: string; body?: { details?: { json_invalid?: unknown; text?: unknown } } };
+export type Failure = Error & { code?: string; body?: { details?: { json_invalid?: unknown; truncated?: unknown; text?: unknown } } };
 
 /** One request to Dataset's routes; `path` is under the plugin (`/datasets`, `/datasets/<id>/versions`). */
-export type DatasetRequest = <T>(method: "GET" | "POST", path: string, body?: Record<string, unknown>, signal?: AbortSignal) => Promise<T>;
+export type DatasetRequest = <T>(method: "GET" | "POST", path: string, body?: Record<string, unknown>, signal?: AbortSignal, key?: string) => Promise<T>;
 
 /** What the person has typed into the editor: the title, the description and the table as the cells hold it. */
 export interface Draft { title: string; description: string; columns: Column[]; rows: Row[] }
 
-/** The parts of the page the server drew. Those that may be missing are `null`: the page works without them. */
+/** Mounted elements. Optional controls are `null` when absent. */
 export interface Elements {
   readonly bench: HTMLElement;
   readonly list: HTMLElement;
   readonly rowsEl: HTMLElement;
+  readonly openError: HTMLElement;
   readonly empty: HTMLElement;
   readonly workspace: HTMLElement;
   readonly titleEl: HTMLElement;
@@ -39,8 +51,11 @@ export interface Elements {
   readonly filterEmpty: HTMLElement | null;
   readonly filterInput: HTMLInputElement;
   readonly toolbar: HTMLElement | null;
-  readonly columnName: HTMLInputElement | null;
-  readonly columnType: HTMLSelectElement | null;
+  readonly viewSwitch: HTMLElement;
+  readonly groupBy: HTMLSelectElement;
+  readonly groupsEl: HTMLTableElement;
+  readonly pager: HTMLElement;
+  readonly rowsEmpty: HTMLElement;
   readonly aiPrompt: HTMLInputElement;
   readonly csvInput: HTMLTextAreaElement;
   readonly note: HTMLElement | null;
@@ -50,6 +65,24 @@ export interface Elements {
   readonly generateAi: HTMLButtonElement;
   readonly aiReason: HTMLElement;
   readonly importInput: HTMLInputElement | null;
+}
+
+/** The last column or row removed, for as long as it can be put back (`undo.ts`). */
+export interface Removal {
+  readonly table: string;
+  readonly id: string;
+  readonly before: readonly string[];
+  /** The column as the page showed it, or the row with its cells. */
+  readonly column?: Column;
+  readonly row?: Row;
+  /** What the cells on the page said in the column removed, by row. */
+  readonly cells: Readonly<Record<string, string>>;
+  /** The cells typed in and not stored when it went; they go back over what the Host kept. */
+  readonly typed: readonly DatasetEditedCell[];
+  /** What the Host took out, and the version it left. */
+  kept?: { readonly taken: DatasetTaken; readonly version: number };
+  /** The save that took it out got no answer, so what it held is not here. */
+  lost?: true;
 }
 
 export interface DatasetState {
@@ -65,17 +98,29 @@ export interface DatasetState {
   savedRev: number;
   saveRun: Promise<Dataset | null> | null;
   saveError: unknown;
-  busy: boolean;
+  /** The save line beside the title (`followSave`), for the open table. */
+  autosave: AutosaveController | null;
+  /** The note on show says why a save failed: the next save that lands takes it back. */
+  saveNote: boolean;
   aiAvailable: boolean;
   aiUnavailableReason: string;
   /** Counts the editors opened and closed, so an answer that arrives after the editor changed is dropped. */
   editorSeq: number;
   listSeq: number;
-  /** The rows the last drawing put on screen: a drawn row gone from the screen was removed, a row not drawn is kept as it was. */
-  renderedRowIds: Set<string>;
-  /** How many of the rows the filter lets through are drawn, and the table that count is for. */
-  rowWindow: number;
-  windowFor: string;
+  /** What the filter was when the page of rows on screen was read. */
+  query: string;
+  /** The rows the person removed and the Host has not confirmed: the only rows a save takes away. One that is just not on screen is never among them. */
+  readonly removedRows: Set<string>;
+  removal: Removal | null;
+  /** Counts the pages asked for: the last one asked for is the one shown. */
+  pageSeq: number;
+  /** The figures under the table, and the column its rows are gathered by while they are shown that way. */
+  totals: Totals | null;
+  grouped: boolean;
+  /** The save that failed got no answer: whether it was stored is looked up before anything is sent again. */
+  unconfirmed: boolean;
+  /** The columns asked for and not answered yet, each with its one-time key: the same ask sent again carries the same key until its column is added. */
+  readonly columnAsks: Map<string, string>;
 }
 
 /**
@@ -88,24 +133,31 @@ export interface DatasetPage {
   readonly readText: Translate;
   readonly el: Elements;
   readonly s: DatasetState;
+  readonly work: PageWork;
   readonly request: DatasetRequest;
   /** The table routes under this plugin. */
   readonly api: string;
   showNote(text: string, isError?: boolean, reply?: string): void;
-  arrive<T extends HTMLElement | null | undefined>(node: T): T;
+  /** A failure as the platform shows one: its words, its diagnostic ID and the next step it names that `steps` can take. */
+  showFailure(error: unknown, fallback?: string, steps?: UiFailureSteps, reply?: string): void;
+  /** What was just added washes once, so the eye finds it. */
+  land(node: Element | null | undefined): void;
   /** Tells the placement bar what happened and where the result is. */
   placed(detail: Record<string, unknown>): void;
-  ask(message: string, okLabel: string): Promise<boolean>;
+  /** The page's confirmation, always about losing something; true only for its OK button (and, with `run`, once that succeeded). */
+  ask(message: string, okLabel: string, run?: () => Promise<unknown>): Promise<boolean>;
+  /** While the whole table is being replaced (an import, a rollback) its fields take no typing: the answer takes their place. */
+  replacing<T>(run: () => Promise<T>): Promise<T>;
   // Installed by the status part.
   publishContext(): void;
   paintStatus(record: Dataset): void;
-  setBusy(value: boolean): void;
   // Installed by the table part.
   columnsFromDom(): Column[];
   rowsFromDom(): Row[];
   readDraft(): Draft;
-  renderTable(record: Dataset, options?: { readonly fromTop?: boolean }): void;
-  showMoreRows(): void;
+  renderTable(record: Dataset): void;
+  showView(): void;
+  renderTotals(): void;
   renderVersions(versions: readonly Version[], append: boolean): void;
   loadVersions(id: string, signal?: AbortSignal, more?: boolean): Promise<void>;
   // Installed by the list part.
@@ -114,9 +166,24 @@ export interface DatasetPage {
   remember(record: Dataset, redraw: boolean): void;
   loadList(signal?: AbortSignal, more?: boolean): Promise<void>;
   listFailed(error: unknown): void;
+  // Installed by the rows part.
+  readRows(id: string, place?: Place, query?: string, signal?: AbortSignal): Promise<Dataset>;
+  /** The page on screen as the Host holds it now. */
+  readAgain(signal?: AbortSignal): Promise<Dataset>;
+  /** Stores what is typed, then shows another page of rows; the page on screen stays when it cannot be stored. False when it did not come to that. */
+  turnTo(place: Place, query?: string): Promise<boolean>;
+  loadTotals(more?: boolean): Promise<void>;
   // Installed by the editor part.
   fillEditor(record: Dataset): Promise<void>;
   closeEditor(): void;
+  /** Brings a newer table into the open editor in place: what the person typed since `read` stays. `sent` is what the Host then held. */
+  bringIn(record: Dataset, read?: Dataset, sent?: Pick<Draft, "title" | "description"> & { readonly columns: readonly Column[]; readonly rows: readonly Row[] }): void;
+  unsaved(): boolean;
   save(): Promise<Dataset | null>;
+  showSaveFailure(error: unknown): void;
+  /** Looks up whether a save that got no answer was stored, and sends it again only when it was not. */
+  checkSave(): Promise<void>;
   queueSave(): void;
+  // Installed by the commands: opens the table the person chose, in place of one still being read.
+  choose(id: string, quiet?: boolean): void;
 }

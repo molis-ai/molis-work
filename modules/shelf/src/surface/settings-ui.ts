@@ -1,5 +1,5 @@
-import { SHELF_PLUGIN_ID, DEFAULT_SHORTCUT_KINDS } from "../contract.js";
-import { renderSettingRow, renderSettingsSection, say, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { SHELF_PLUGIN_ID } from "../contract.js";
+import { renderSettingRow, renderSettingsSection, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type {
   SettingsPageModel,
   UiContribution,
@@ -11,20 +11,18 @@ import type {
   ShelfDeviceSettings,
   ShelfHotKeyChord,
   ShelfHotKeySlot,
-  ShelfItemKind,
   ShelfPanelKeySlot,
   ShelfSnapshot,
 } from "../contract.js";
 import {
-  SHELF_BUTTONS,
   chordLabel,
   chordsEqual,
   defaultHotKey,
   defaultPanelKey,
   panelKeyLabel,
   panelKeysEqual,
-  shortcutIdFromSlot,
 } from "../index.js";
+import { renderRecipeRows } from "./recipe-editor.js";
 import type { ShelfUiPrimitives } from "./ui.js";
 
 export const SHELF_SETTINGS_UI_CONTRIBUTION_ID = "io.molis.work.native.shelf.settings.v1";
@@ -51,34 +49,23 @@ export const shelfSettingsUiContribution: UiContribution<SettingsPageModel<Shelf
   descriptor: shelfSettingsUiDescriptor,
   render(request: UiRenderRequest<SettingsPageModel<ShelfSnapshot>>): string {
     if (request.surface !== "settings") {
-      throw new Error(`Shelf settings surface ${request.surface} 不存在`);
+      throw new Error(`Unknown Shelf settings surface ${request.surface}`);
     }
     const { data, primitives } = request.model;
-    if (!data) throw new Error("Shelf 设置页缺少 settings_data 的结果");
+    if (!data) throw new Error("Shelf settings_data result is missing");
     return renderShelfSettings({ settings: data.settings, ai: data.ai, storage_path: data.root, primitives });
   },
 };
 
-/** DropAgent's settings sections: by purpose, not by data shape. */
+/** By purpose, not by data shape. The recipes come first: 改这些做法 on the Shelf leads here. */
 const SECTIONS = {
-  setup: "shelf.settings-ui.section-setup",
   actions: "shelf.settings-ui.section-actions",
+  setup: "shelf.settings-ui.section-setup",
   shortcuts: "shelf.settings-ui.section-shortcuts",
   guide: "shelf.settings-ui.section-guide",
   machine: "shelf.settings-ui.section-machine",
   appearance: "shelf.settings-ui.section-appearance",
 } as const;
-
-const KIND_LABELS = {
-  pdf: "shelf.settings-ui.kind-pdf",
-  image: "shelf.composer.images",
-  markdown: "shelf.settings-ui.kind-markdown",
-  text: "shelf.composer.text",
-  website: "shelf.composer.web-page",
-  url: "shelf.composer.link",
-  file: "shelf.composer.other-files",
-  folder: "shelf.composer.folder",
-} as const satisfies Record<ShelfItemKind, string>;
 
 export function renderShelfSettings(model: ShelfSettingsUiModel): string {
   return `<section class="settings-document shelf-settings-document" data-shelf="settings" data-shelf-settings data-settings-panel="${SHELF_PLUGIN_ID}" aria-labelledby="shelf-settings-title">
@@ -88,6 +75,7 @@ export function renderShelfSettings(model: ShelfSettingsUiModel): string {
       </div>
       <p>${uiText("shelf.settings-ui.these-settings-only-change-how-shelf-works-device")}</p>
     </header>
+    <p class="shelf-settings-line" data-shelf-settings-error role="alert" hidden></p>
     <div class="shelf-settings-body">
       ${(Object.keys(SECTIONS) as (keyof typeof SECTIONS)[]).map((id) => renderSettingsSection({
         // POLISH-29/30: the same layout as every settings page: the title outside, one card under it, no paragraph between them.
@@ -100,7 +88,7 @@ export function renderShelfSettings(model: ShelfSettingsUiModel): string {
 
 function paneBody(id: keyof typeof SECTIONS, model: ShelfSettingsUiModel): string {
   switch (id) {
-    case "setup": return setupPane(model);
+    case "setup": return setupPane();
     case "actions": return actionsPane(model);
     case "shortcuts": return shortcutsPane(model);
     case "guide": return guidePane();
@@ -109,7 +97,7 @@ function paneBody(id: keyof typeof SECTIONS, model: ShelfSettingsUiModel): strin
   }
 }
 
-function setupPane(_model: ShelfSettingsUiModel): string {
+function setupPane(): string {
   // What the Mac asks for and why: each is one sentence of the card, not a row with a control.
   const fact = (key: string, copy: string) => `<p class="shelf-settings-fact" data-shelf-permission="${key}">${uiText(copy)}</p>`;
   return `${fact("accessibility", "shelf.settings-ui.accessibility-needed-add-files-selected-front-app")}
@@ -119,51 +107,13 @@ function setupPane(_model: ShelfSettingsUiModel): string {
     <p class="settings-hint">${uiText("shelf.settings-ui.grant-these-when-need-them-staging-preview-drag")}</p>`;
 }
 
-function actionsPane(model: ShelfSettingsUiModel): string {
-  const { primitives: p, settings } = model;
-  const rows = settings.action_order.map((slot) => {
-    const shortcutId = shortcutIdFromSlot(slot);
-    const action = shortcutId ? settings.shortcuts.find((entry) => entry.id === shortcutId) : undefined;
-    const recipe = SHELF_BUTTONS.find((entry) => entry.recipe === slot);
-    const title = action?.name ?? (recipe && say.text({ owner: SHELF_PLUGIN_ID, ...recipe.label }));
-    if (title === undefined) return "";
-    const hidden = settings.hidden_actions.includes(slot);
-    return `<li class="shelf-action-row" data-shelf-action-slot="${p.escape(slot)}" draggable="true">
-        <span class="shelf-act-grip" aria-hidden="true"></span>
-        <span class="shelf-action-name">${p.escape(title)}</span>
-        ${action ? `<span class="shelf-action-tag">${uiText("shelf.settings-ui.my-actions")}</span>` : ""}
-        <span class="shelf-action-ops">
-          <button class="shelf-paper quiet" type="button" data-shelf-action-move="up" aria-label="${uiText("shelf.settings-ui.move-up")}">↑</button>
-          <button class="shelf-paper quiet" type="button" data-shelf-action-move="down" aria-label="${uiText("shelf.settings-ui.move-down")}">↓</button>
-          <button class="shelf-paper quiet" type="button" data-shelf-action-visible aria-pressed="${!hidden}">${uiText(hidden ? "shelf.settings-ui.hidden" : "shelf.settings-ui.bar")}</button>
-          ${action ? `<button class="shelf-paper quiet" type="button" data-shelf-action-edit>${uiText("shelf.settings-ui.edit")}</button><button class="shelf-paper quiet is-danger" type="button" data-shelf-action-delete>${uiText("shelf.settings-ui.delete")}</button>` : ""}
-        </span>
-      </li>`;
-  }).join("");
+function actionsPane({ settings }: ShelfSettingsUiModel): string {
   return `<div class="shelf-settings-block mw-settings-section__block">
-      <h3>${uiText("shelf.settings-ui.action-bar")}</h3>
       <p class="settings-hint">${uiText("shelf.settings-ui.drag-use-arrows-reorder-removed-actions-can-come")}</p>
-      <ul class="shelf-action-list" data-shelf-action-list>${rows}</ul>
-    </div>
-    <div class="shelf-settings-block mw-settings-section__block">
-      <h3>${uiText("shelf.settings-ui.my-actions")}</h3>
-      <p class="settings-hint">${uiText("shelf.settings-ui.one-line-about-what-do-runs-job-copy")}</p>
-      ${shortcutForm()}
-      <p class="shelf-settings-line" data-shelf-shortcut-error hidden></p>
+      <ul class="shelf-action-list" data-shelf-action-list>${renderRecipeRows(settings)}</ul>
+      <button class="shelf-paper" type="button" data-shelf-recipe-add>${uiText("shelf.recipes.add")}</button>
+      <div class="shelf-recipe-editor" data-shelf-recipe-editor hidden></div>
     </div>`;
-}
-
-function shortcutForm(): string {
-  return `<form class="shelf-shortcut-form" data-shelf-shortcut-form>
-      <input type="hidden" data-shelf-shortcut-id value="">
-      <label class="shelf-field"><span>${uiText("shelf.settings-ui.name")}</span><input type="text" data-shelf-shortcut-name placeholder="${uiText("shelf.settings-ui.example-extract-contacts")}"></label>
-      <label class="shelf-field"><span>${uiText("shelf.settings-ui.instruction")}</span><textarea data-shelf-shortcut-prompt rows="3" placeholder="${uiText("shelf.settings-ui.list-every-contact-material-table")}"></textarea></label>
-      <fieldset class="shelf-kinds"><legend>${uiText("shelf.settings-ui.works")}</legend>${(Object.keys(KIND_LABELS) as ShelfItemKind[]).map((kind) => `<label class="shelf-kind"><input type="checkbox" data-shelf-shortcut-kind="${kind}"${DEFAULT_SHORTCUT_KINDS.includes(kind) ? " checked" : ""}><span>${uiText(KIND_LABELS[kind])}</span></label>`).join("")}</fieldset>
-      <div class="shelf-form-actions">
-        <button class="shelf-primary" type="submit" data-shelf-shortcut-save>${uiText("shelf.settings-ui.save-action")}</button>
-        <button class="shelf-paper" type="button" data-shelf-shortcut-reset>${uiText("shelf.settings-ui.clear")}</button>
-      </div>
-    </form>`;
 }
 
 function shortcutsPane(model: ShelfSettingsUiModel): string {
@@ -202,8 +152,9 @@ function guidePane(): string {
     [uiText("shelf.settings-ui.guide-offline"), uiText("shelf.settings-ui.guide-offline-detail")],
   ];
   return `<div class="shelf-settings-block mw-settings-section__block">
-      <button class="shelf-primary" type="button" data-shelf-try-sample>${uiText("shelf.settings-ui.try-sample-pdf-again")}</button>
+      <button class="shelf-paper" type="button" data-shelf-try-sample>${uiText("shelf.settings-ui.try-sample-pdf-again")}</button>
       <p class="settings-hint">${uiText("shelf.settings-ui.puts-text-bearing-sample-pdf-materials-no-agent")}</p>
+      <p class="shelf-settings-line" data-shelf-sample-error hidden></p>
     </div>
     <div class="shelf-settings-block mw-settings-section__block">
       <h3>${uiText("shelf.settings-ui.what-can-do")}</h3>
@@ -220,7 +171,7 @@ function machinePane(model: ShelfSettingsUiModel): string {
     ? `<option value="${p.escape(encode(selection))}" selected>${uiText("shelf.settings-ui.selected-model-unavailable")}</option>` : "";
   return `<div class="shelf-settings-block mw-settings-section__block">
       <h3>${uiText("shelf.settings-ui.ai-model-automatic-actions")}</h3>
-      <label>${uiText("shelf.settings-ui.model")} <select data-shelf-model><option value=""${!selection ? " selected" : ""}>${uiText("shelf.settings-ui.choose-available-model-automatically")}</option>${missingModel}${modelOptions}</select></label>
+      <label>${uiText("shelf.settings-ui.model")} <select class="mw-select" data-shelf-model><option value=""${!selection ? " selected" : ""}>${uiText("shelf.settings-ui.choose-available-model-automatically")}</option>${missingModel}${modelOptions}</select></label>
       <p class="settings-hint">${uiText("shelf.settings-ui.summaries-translations-shortcuts-use-selected-model-through-prol")}</p>
       ${model.ai?.reason ? `<p class="settings-hint">${p.escape(model.ai.reason)}</p>` : ""}
       <a class="shelf-paper quiet" href="/settings/models">${uiText("shelf.settings-ui.configure-ai-models")}</a>
@@ -228,7 +179,7 @@ function machinePane(model: ShelfSettingsUiModel): string {
     <div class="shelf-settings-block mw-settings-section__block">
       <h3>${uiText("shelf.settings-ui.where-lives")}</h3>
       <p class="shelf-settings-line">${p.escape(model.storage_path ?? "~/.molis-work/shelf")}</p>
-      <p class="settings-hint">${uiText("shelf.settings-ui.copies-job-folders-results-live-here-deleting-copy")}</p>
+      <p class="settings-hint">${uiText("shelf.settings-ui.copies-results-live-here-deleting-copy")}</p>
     </div>`;
 }
 
@@ -236,7 +187,7 @@ function appearancePane(model: ShelfSettingsUiModel): string {
   const { settings } = model;
   const checked = settings.drop_wheel_enabled ? " checked" : "";
   return `${renderSettingRow({
-      name: uiText.text("shelf.settings-ui.drop-wheel"), hint: uiText.text("shelf.settings-ui.shows-action-wheel-when-dragging-finder-onto-menu"), label: true,
+      name: uiText.text("shelf.settings-ui.drop-wheel"), hint: uiText.text("shelf.settings-ui.drop-wheel-hint"), label: true,
       control: `<span class="mw-switch"><input type="checkbox" role="switch" name="drop_wheel_enabled" data-shelf-drop-wheel${checked}><span class="mw-switch__track" aria-hidden="true"></span></span>`,
     })}
     <p class="settings-hint">${uiText("shelf.settings-ui.theme-language-follow-molis-appearance-settings")}</p>`;
@@ -254,11 +205,11 @@ function hotkeyRow(
   return `<section class="shelf-hotkey-row" data-shelf-hotkey-slot="${slot}">
         <div class="setting-copy">
           <strong>${uiText(title)}</strong>
-          <span data-shelf-hotkey-caption data-caption="${p.escape(uiText(caption))}">${uiText(caption)}</span>
+          <span data-shelf-hotkey-caption data-caption="${uiText(caption)}">${uiText(caption)}</span>
         </div>
         <div class="shelf-hotkey-keys">
-          <span class="shelf-paper shelf-hotkey-record" role="button" tabindex="0" data-shelf-hotkey-record data-key-code="${chord.key_code}" data-carbon-modifiers="${chord.carbon_modifiers}" aria-pressed="false">${p.escape(label)}</span>
-          <span class="shelf-paper quiet" role="button" tabindex="0" data-shelf-hotkey-reset${resetHidden}>${uiText("shelf.settings-ui.restore-default-shortcut")}</span>
+          <button type="button" class="shelf-paper shelf-hotkey-record" data-shelf-hotkey-record data-key-code="${chord.key_code}" data-carbon-modifiers="${chord.carbon_modifiers}" aria-pressed="false">${p.escape(label)}</button>
+          <button type="button" class="shelf-paper quiet" data-shelf-hotkey-reset${resetHidden}>${uiText("shelf.settings-ui.restore-default-shortcut")}</button>
         </div>
       </section>`;
 }
@@ -277,8 +228,8 @@ function panelKeyRow(
           <span data-shelf-panel-caption>${uiText(caption)}</span>
         </div>
         <div class="shelf-hotkey-keys">
-          <span class="shelf-paper shelf-hotkey-record" role="button" tabindex="0" data-shelf-panel-record data-code="${p.escape(chord.code)}" data-meta="${chord.meta}" data-ctrl="${chord.ctrl}" data-alt="${chord.alt}" data-shift="${chord.shift}" aria-pressed="false">${p.escape(panelKeyLabel(chord))}</span>
-          <span class="shelf-paper quiet" role="button" tabindex="0" data-shelf-panel-reset${resetHidden}>${uiText("shelf.settings-ui.restore-default-shortcut")}</span>
+          <button type="button" class="shelf-paper shelf-hotkey-record" data-shelf-panel-record data-code="${p.escape(chord.code)}" data-meta="${chord.meta}" data-ctrl="${chord.ctrl}" data-alt="${chord.alt}" data-shift="${chord.shift}" aria-pressed="false">${p.escape(panelKeyLabel(chord))}</button>
+          <button type="button" class="shelf-paper quiet" data-shelf-panel-reset${resetHidden}>${uiText("shelf.settings-ui.restore-default-shortcut")}</button>
         </div>
       </section>`;
 }

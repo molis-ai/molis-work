@@ -1,7 +1,14 @@
-import { declaredPrompts, agentPrompt, declarationsOf, resolvedPrompt } from "./fixtures/agent-prompts.js";
+import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { shippedPagePack } from "./fixtures/page-text-packs.js";
+import { declaredPrompts, agentPrompt, declarationsOf, guidanceEntry, resolvedPrompt } from "./fixtures/agent-prompts.js";
+import { projectGuidancePrompt } from "@molis-ai/molis-work-service-prompts";
+
+/** The project layer every round of the fixture's project carries. */
+const PROJECT_LAYER = projectGuidancePrompt([guidanceEntry("project")]);
 import assert from "node:assert/strict";
 import test from "node:test";
-import { AgentHost, emptyCapabilityMatrix, subagentExecution, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
+import { AgentHost, subagentExecution, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
+import { emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host/testing";
 import type { AgentFrozenCharacter, AgentSessionRef, AgentStartRequest, AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { promptLayerOf } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -16,11 +23,11 @@ function fixture() {
     manifest: { roles: [{ role_id: "reader", name: "Reader", prompts: ["base", "reader"], host_tools: ["read-file", "search"] }],
       characters: { selection: "optional-role", scope: "owner", role_ids: ["reader"] } },
     prompts: [agentPrompt("base", "base", { layer: "base" }), agentPrompt("reader", "reader", { layer: "role" })],
-    project_prompts: [resolvedPrompt("project", "project")], resolveCharacter: () => character, readCharacter: () => character };
+    resolveCharacter: () => character, readCharacter: () => character };
   const request: AgentStartRequest = { session: { runtime_id: "probe", session_id: "s" }, project_id: "board", plugin_id: "caller", install_id: "i", actor_id: "user",
     task: "Read the repository.", role_id: "reader", directory: { canonical_path: "/tmp/ws", realpath_verified: true }, character: { kind: "personal", character_id: "profile" } };
   const captured: AgentStartRequest[] = []; let cancelled = 0, widen = false, previous: AgentFrozenCharacter | null = null;
-  const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() });
+  const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService({ cautious: ["another-project", "board"] }), projectGuidance: async () => [guidanceEntry("project")] });
   host.register({ descriptor: { runtime_id: "probe", display_name: "Probe", provider_version: "1", supports_action_tools: true, capabilities: { ...emptyCapabilityMatrix(), "run.start": "supported", skills: "supported" } },
     async readSession(session: AgentSessionRef) { return { session, owner: { project_id: "board", plugin_id: "caller", install_id: "i", actor_id: "user" }, title: "Read", runs: [], latest_run: previous ? { ref: { run_id: "r0", session_id: "s" }, frozen: { character: previous } } : null } as never; },
     async start(input: AgentStartRequest) {
@@ -30,7 +37,7 @@ function fixture() {
         ...(input.action_tools === undefined ? {} : { action_tools: structuredClone(input.action_tools) }),
         ...(role.character ? { character: structuredClone(role.character) } : {}), ...(role.character_skill_ids === undefined ? {} : {character_skill_ids: [...role.character_skill_ids]}), prompts: role.prompts.map((p: typeof role.prompts[number]) => ({ prompt_id: p.prompt_id, hash: p.hash, layer: promptLayerOf(p) })),
         host_tools: widen ? ["read-file", "run-command"] : [...role.host_tools], skills: [], mcp_tools: [], mcp_sources: [], text_materials: [], budget: null,
-        ...(input.workspace === "none" ? { workspace: "none" as const } : { directory: input.directory }) } };
+        directory: input.directory } };
     }, async control() { cancelled++; },
   } as unknown as AgentRuntimeAdapter);
   return { host, authority, request, character, captured, cancelled: () => cancelled, widen: () => { widen = true; }, previous: (character: AgentFrozenCharacter) => { previous = character; } };
@@ -38,10 +45,10 @@ function fixture() {
 
 test("Host freezes the authoritative Character instructions separately from declared prompts, narrows tools and ignores the supplied role body", async () => {
   const f = fixture();
-  f.request.role = { role_id: "forged", execution: "workspace-write", prompts: [resolvedPrompt("forged", "forged")], host_tools: ["run-command"] };
+  f.request.role = { role_id: "forged", execution: "operate", prompts: [resolvedPrompt("forged", "forged")], host_tools: ["run-command"] };
   const result = await f.host.start("probe", f.request, f.authority);
   const role = f.captured[0]!.role!;
-  assert.deepEqual(role.prompts.map(p => p.body), ["base", "reader", "project"]);
+  assert.deepEqual(role.prompts.map(p => p.body), ["base", "reader", PROJECT_LAYER]);
   assert.equal(role.character_instructions, f.character.instructions);
   assert.equal(f.captured[0]!.task, f.request.task); assert.deepEqual(result.frozen.host_tools, ["read-file"]);
   assert.equal(result.frozen.execution, "read-only"); assert.deepEqual(result.frozen.character, f.character);
@@ -55,7 +62,7 @@ test("no Character preserves ordinary execution and never calls the source resol
   f.authority.resolveCharacter = () => { throw new Error("should not resolve"); };
   const result = await f.host.start("probe", f.request, f.authority);
   assert.equal(result.frozen.character, undefined); assert.deepEqual(result.frozen.host_tools, ["read-file", "search"]);
-  assert.deepEqual(f.captured[0]!.role!.prompts.map(p => p.body), ["base", "reader", "project"]);
+  assert.deepEqual(f.captured[0]!.role!.prompts.map(p => p.body), ["base", "reader", PROJECT_LAYER]);
   assert.equal(f.captured[0]!.role!.character_instructions, undefined);
 });
 
@@ -84,7 +91,7 @@ test("Character none-tools and inherit-tools stay distinct; adapter expansion is
   assert.deepEqual((await none.host.start("probe", none.request, none.authority)).frozen.host_tools, []);
   const inherit = fixture(); inherit.character.host_tools = null;
   assert.deepEqual((await inherit.host.start("probe", inherit.request, inherit.authority)).frozen.host_tools, ["read-file", "search"]);
-  const liar = fixture(); liar.widen(); await assert.rejects(liar.host.start("probe", liar.request, liar.authority), /不一致/); assert.equal(liar.cancelled(), 1);
+  const liar = fixture(); liar.widen(); await assert.rejects(liar.host.start("probe", liar.request, liar.authority), { code: "agent.role_execution_exceeded", text_key: "common.error.invalid" }); assert.equal(liar.cancelled(), 1);
 });
 
 test("Character declaration cannot name undeclared roles or imply latest-version selection", () => {
@@ -100,7 +107,7 @@ test("a selected method cannot restore a tool removed by the Character", async (
   f.authority.manifest.skills = [method]; f.authority.skills = [{ ...method, body: "Search the repository." }];
   const source = { source: { kind: "plugin" as const, plugin_id: "caller" }, install_id: "i" };
   f.authority.skill_source = source; f.request.skills = [{ ...source, skill_id: method.skill_id }];
-  await assert.rejects(f.host.start("probe", f.request, f.authority), /未开放的工具/);
+  await assert.rejects(f.host.start("probe", f.request, f.authority), { code: "agent.role_execution_exceeded", text_key: "workbench.agent-host.error.skill-tools", text_args: { name: "Search method" } });
   assert.equal(f.captured.length, 0);
 });
 
@@ -118,13 +125,16 @@ test("imported Character rules and text Skill attachments reach the adapter as f
   assert.equal(result.frozen.character!.import_snapshot!.skills[0]!.files[1]!.content, "ATTACHMENT_CONTENT");
 });
 
-test("incompatible imported skills and other project scopes fail before a Run starts", async () => {
+test("incompatible imported skills and other project scopes fail before a Run starts", async t => {
+  t.after(installTextForTest({ locale: "en", packs: [shippedPagePack("workbench", "en")] }));
   for (const issue of ["native", "project"]) {
     const f = fixture();
     f.character.import_snapshot = { runtime_id: "codex", config_root: "/tmp/config", project_root: issue === "project" ? "/tmp/ws-other" : "/tmp/ws", captured_at: "2026-09-23T00:00:00Z", rules: [],
       skills: [{ id: "s", name: "special", description: "", path: "/tmp/config/s", compatibility: issue === "native" ? "native-only" : "portable",
         files: [{ path: "SKILL.md", encoding: "utf8", content: "skill" }] }] };
-    await assert.rejects(f.host.start("probe", f.request, f.authority), /内置 AI|项目范围/);
+    await assert.rejects(f.host.start("probe", f.request, f.authority), issue === "native"
+      ? { code: "agent.capability_unavailable", text_key: "workbench.agent-host.error.skills-incompatible", text_args: { skills: { kind: "list", items: ["special"] } } }
+      : { code: "agent.capability_unavailable", text_key: "workbench.agent-host.error.character-project" });
     assert.equal(f.captured.length, 0);
   }
 });
@@ -171,7 +181,7 @@ test("Character only narrows explicit action selection; omitted, null and empty 
     assert.deepEqual((await f.host.start("probe", f.request, f.authority)).frozen.action_tools ?? [], []);
     assert.equal(calls, 0, "selecting a Character never selects or authorizes actions");
     f.request.action_tools = [actionRef];
-    if (scope?.length === 0) await assert.rejects(f.host.start("probe", f.request, f.authority), /Character/);
+    if (scope?.length === 0) await assert.rejects(f.host.start("probe", f.request, f.authority), { code: "agent.role_execution_exceeded", text_key: "workbench.agent-host.error.character-scope" });
     else assert.deepEqual((await f.host.start("probe", f.request, f.authority)).frozen.action_tools, [actionRef]);
   }
 });
@@ -181,6 +191,8 @@ test("Host rejects wrong source, missing grant, non-Agent audience, duplicate se
   for (const [modify, expected] of [
     [(view: MutableActionView) => { view.provider = { ...view.provider, provider_id: "replacement" }; }, { code: "agent.capability_unavailable" }],
     [(view: MutableActionView) => { view.availability = { available: false, code: "actions.revoked", reason: "revoked" }; }, { code: "agent.capability_unavailable" }],
+    [(view: MutableActionView) => { view.availability = { available: false, code: "actions.model_required", reason: "Text model unavailable", text_key: "common.error.model-required" }; },
+      { code: "actions.model_required", text_key: "common.error.model-required", recovery: "open_model_settings" }],
     [(view: MutableActionView) => { view.action = { ...view.action, audiences: ["user"] }; }, { code: "agent.capability_unavailable" }],
     [(view: MutableActionView) => { view.operation = "command"; }, { code: "agent.role_execution_exceeded" }],
   ] as const) {
@@ -195,19 +207,19 @@ test("Host rejects wrong source, missing grant, non-Agent audience, duplicate se
 test("ROLE-07 ROLE-08: the role guard is carried to dispatch; turning the role off later does not stop the round, removing it does, and history never changes", async () => {
   const f = fixture(); f.request.action_tools = [actionRef]; let dispatchGuard: (() => void | Promise<void>) | undefined;
   f.authority.reply_language = { locale: "en", name: "English" };
-  f.authority.actions = async (_runtime, validate) => { dispatchGuard = validate; return { discover: async () => [actionView], invoke: async () => ({}) }; };
+  f.authority.actions = async (_runtime, round) => { dispatchGuard = round?.validate; return { discover: async () => [actionView], invoke: async () => ({}) }; };
   const result = await f.host.start("probe", f.request, f.authority), history = structuredClone(result.frozen);
   const prompts = f.captured[0]!.role!.prompts;
   assert.equal(prompts.find(prompt => prompt.prompt_id === "reader")?.body, "reader");
-  assert.deepEqual(prompts.filter(prompt => prompt.position === "after_character").map(prompt => prompt.prompt_id), ["project"]);
+  assert.deepEqual(prompts.filter(prompt => prompt.position === "after_character").map(prompt => prompt.prompt_id), ["project-guidance"]);
   assert.deepEqual(prompts.filter(prompt => prompt.position === "round_tail").map(prompt => prompt.prompt_id), ["reply-language"]);
   assert.ok(dispatchGuard); await dispatchGuard();
   f.authority.resolveCharacter = () => { throw new Error("Character disabled"); };
   await f.captured[0]!.role!.actions!.client.invoke(actionRef, {});
   await dispatchGuard();
   f.authority.readCharacter = () => { throw new Error("Character removed"); };
-  await assert.rejects(f.captured[0]!.role!.actions!.client.invoke(actionRef, {}), /角色已移出或删除/);
-  assert.throws(() => dispatchGuard!(), /角色已移出或删除/);
+  await assert.rejects(f.captured[0]!.role!.actions!.client.invoke(actionRef, {}), { code: "agent.capability_unavailable", text_key: "common.error.character-removed" });
+  assert.throws(() => dispatchGuard!(), { code: "agent.capability_unavailable", text_key: "common.error.character-removed" });
   assert.deepEqual(result.frozen, history);
 });
 
@@ -250,7 +262,7 @@ test("SAI-08 SAI-10 ROLE-08: child continuation checks the original parent's fro
   assert.deepEqual(reads, [{ ref: f.character.ref, actor: f.request.actor_id }]);
 
   current = { ...current, project_id: "another-project" };
-  assert.throws(() => execution.assertSubagent!(child), /原角色已不可用/);
+  assert.throws(() => execution.assertSubagent!(child), { code: "agent.role_execution_exceeded", text_key: "workbench.agent-host.error.role-unavailable" });
   f.authority.readCharacter = () => { throw new Error("The original project member was removed"); };
   await assert.rejects(async () => execution.beforeStart!(), /original project member was removed/);
 });

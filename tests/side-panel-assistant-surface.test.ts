@@ -1,30 +1,39 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { personalSpace } from "./fixtures/assistant-partition.js";
 // S-16: the side panel's browser surface follows the Home's site policy — every page-changing action asks the person first.
-import { surfaceContext } from "./fixtures/surface-target.js";
+import { desktopState, surfaceContext } from "./fixtures/surface-target.js";
+import { helperTransport } from "./fixtures/surface-transport.js";
 import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
+import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, reviewText } from "@molis-ai/molis-work-service-agent-host";
+import type { AgentReviewDocument } from "@molis-ai/molis-work-contracts/services/agent-host";
+
 import type { HostSurfaceAction, HostSurfaceDriver } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
-import { installHostUiText, LocalHost } from "@molis-ai/molis-work-app-local-host";
+import { ComputerSettings, computerRoundStop, handleComputerHttp, homePrompts, installHostUiText, LocalHost } from "@molis-ai/molis-work-app-local-host";
+import { ComputerDesk, ComputerRecords } from "@molis-ai/molis-work-service-computer";
 import { AssistantStore } from "@molis-ai/molis-work-app-local-host";
 import { AssistantService } from "@molis-ai/molis-work-app-local-host";
 import { assistantRoundActions } from "@molis-ai/molis-work-app-local-host";
-import { createBrowserSurfaceDriver } from "../apps/local-host/dist/browser/surface-driver.js";
-import type { BrowserPage } from "../apps/local-host/dist/browser/browser-host.js";
+import { createBrowserSurfaceDriver, type BrowserPage } from "@molis-ai/molis-work-service-browser";
 
 // The Assistant words every round's materials in the language it runs in (`format.date`): the process needs the
 // Host's text context installed, as a running Host has it.
 installHostUiText();
-import { answeringEndingReviews } from "./fixtures/ending-review.js";
+import { answeringTitles } from "./fixtures/background-calls.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
+
+/** A browser card's summary on a site, in the words the card carries. */
+const onSite = (site: string, action: string) => [reviewText("workbench.assistant-review.surface.on-site"), " ", site, " · ", reviewText(`workbench.assistant-review.surface.browser.${action}`)];
+const detailOf = (document: AgentReviewDocument) => document.kind === "tool-operation" ? document.fields.find(field => field.key === "detail")?.value_text : undefined;
+const summaryOf = (document: AgentReviewDocument) => document.kind === "tool-operation" ? document.summary_text : undefined;
 
 /*
  * The Assistant drives the side panel's browser through Molis's own wiring (specs/archive/side-panel P5): a business round gets
@@ -56,7 +65,7 @@ function reply(tool?: { name: string; input: unknown }, text = "Done."): Respons
 function fakePage(decisions: ReadonlyArray<{ scope: string; decision: "allow" | "block" }>, start = "about:blank") {
   let scope = start, visits = 0, looks = 0, released = 0;
   const done: HostSurfaceAction[] = [];
-  const refuse = () => { if (decisions.some(row => row.scope === scope && row.decision === "block")) throw new ActionError("actions.forbidden", "用户禁止助理查看或操作这个网站。"); };
+  const refuse = () => { if (decisions.some(row => row.scope === scope && row.decision === "block")) throw new ActionError("actions.forbidden", "Assistant access to this site is blocked", { text_key: "workbench.browser.error.site-blocked" }); };
   const driver: HostSurfaceDriver = {
     kind: "browser", project_id: "project",
     async identity() { return `${scope}#${visits}`; },
@@ -90,12 +99,12 @@ async function fixture(t: import("node:test").TestContext, script: Array<(body: 
   const browser = { on: true };
   const requests: any[] = [];
   let turn = 0;
-  const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, answeringTitles(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
     requests.push(body);
     return (script[turn++] ?? (() => reply()))(body);
   }));
-  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: homePrompts(home), reviews: queue });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "82822624-1d56-4820-985f-0b476042c6d8", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "fixture-only",
@@ -136,16 +145,17 @@ test("from a blank page the Assistant looks, then opens a site and clicks only a
     const opening = await f.pending();
     assert.equal(opening.document.kind, "tool-operation");
     // A navigation is reviewed under the site it opens (the SDK's destination scope), so the card names that site.
-    assert.match(opening.document.summary, /在 https:\/\/example\.com 打开网址/u);
-    assert.ok(opening.document.fields?.some(field => field.value === "打开 https://example.com/"), JSON.stringify(opening.document));
+    assert.deepEqual(summaryOf(opening.document), onSite("https://example.com", "navigate"));
+    assert.deepEqual(detailOf(opening.document), [reviewText("workbench.assistant-review.surface.navigate"), " ", "https://example.com/"], JSON.stringify(opening.document));
     assert.equal(f.page.looks(), 1, "looking did not wait for anyone");
     assert.deepEqual(f.page.done, [], "nothing happens on the page before approval");
     await f.queue.respond({ review_id: opening.review_id, version: opening.reference.version, decision: "approve", actor_id: "web-user" });
 
     const click = await until(() => f.queue.list("board", "pending").find(row => row.review_id !== opening.review_id), "the click's review");
     assert.equal(click.document.kind, "tool-operation");
-    assert.match(click.document.summary, /在 https:\/\/example\.com 点击页面/u);
-    assert.ok(click.document.fields?.some(field => field.value === "点击页面上的位置（10, 20）"), JSON.stringify(click.document));
+    assert.deepEqual(summaryOf(click.document), onSite("https://example.com", "pointer"));
+    assert.deepEqual(detailOf(click.document), [reviewText("workbench.assistant-review.surface.pointer-click"), " ",
+      reviewText("workbench.assistant-review.surface.page-position", { x: "10", y: "20" })], JSON.stringify(click.document));
     assert.equal(f.page.done.length, 1);
     await f.queue.respond({ review_id: click.review_id, version: click.reference.version, decision: "approve", actor_id: "web-user" });
 
@@ -175,11 +185,11 @@ test("T405-S4-01 SDK node approvals name the original owner's target, preserve t
       const sent = await f.send("双击准确字段");
       const pending = await f.pending();
       assert.equal(pending.document.kind, "tool-operation");
-      const detail = pending.document.fields?.find(field => field.label === "详情")?.value ?? "";
+      const detail = detailOf(pending.document);
       assert.deepEqual([...new Set(described)], [node], "the SDK's node token is described by this session's original owner");
-      if (outcome === "unavailable") assert.match(detail, /目标已不可用/u);
-      else assert.equal(detail, "双击「准确字段」");
-      assert.doesNotMatch(detail, /错误坐标诱饵|（0, 0）/u);
+      if (outcome === "unavailable") assert.deepEqual(detail, [reviewText("workbench.assistant-review.surface.node-unavailable")]);
+      else assert.deepEqual(detail, [reviewText("workbench.assistant-review.surface.pointer-double"), " ", "准确字段"]);
+      assert.doesNotMatch(JSON.stringify(detail), /错误坐标诱饵|"0"/u);
       assert.deepEqual(f.page.done, [], "no input before approval");
       if (outcome === "stop") {
         await f.service.control(sent.work.work_id, { kind: "stop" });
@@ -263,7 +273,7 @@ test("a site the person allowed is acted on without asking; a blocked one is not
     const opening = await f.pending();
     assert.equal(opening.document.kind, "tool-operation");
     // example.com is allowed, yet leaving the blank page still asks: the page it leaves keeps its own tightening.
-    assert.match(opening.document.summary, /在 https:\/\/example\.com 打开网址/u, "leaving the blank page still asks");
+    assert.deepEqual(summaryOf(opening.document), onSite("https://example.com", "navigate"), "leaving the blank page still asks");
     await f.queue.respond({ review_id: opening.review_id, version: opening.reference.version, decision: "approve", actor_id: "web-user" });
     await until(async () => (await f.service.read(first.work.work_id)).work.state === "completed", "the first round");
     assert.equal(f.queue.list("board", "pending").length, 0);
@@ -298,7 +308,7 @@ test("a site allowed before the runtime started asks again as soon as the person
     await f.send("再点一下");
     const asked = await f.pending();
     assert.equal(asked.document.kind, "tool-operation");
-    assert.match(asked.document.summary, /在 https:\/\/example\.com 点击页面/u);
+    assert.deepEqual(summaryOf(asked.document), onSite("https://example.com", "pointer"));
     assert.equal(f.page.done.length, 1, "nothing happens before the person answers");
   } finally { await f.close(); }
 });
@@ -316,7 +326,7 @@ test("waiting on the page is not asked about; the next real action still is", { 
     const sent = await f.send("等页面加载好再点 Learn more");
     const click = await f.pending();
     assert.equal(click.document.kind, "tool-operation");
-    assert.match(click.document.summary, /点击页面/u, "the first card is the click, not the wait");
+    assert.deepEqual(summaryOf(click.document), onSite("https://example.com", "pointer"), "the first card is the click, not the wait");
     assert.deepEqual(f.page.done, [{ what: "wait", ms: 50 }], "the wait ran without a card");
     await f.queue.respond({ review_id: click.review_id, version: click.reference.version, decision: "approve", actor_id: "web-user" });
     await until(async () => (await f.service.read(sent.work.work_id)).work.state === "completed", "completion");
@@ -352,8 +362,9 @@ test("turning the Assistant's browser off stops a round that already holds the p
   const driver = createBrowserSurfaceDriver(page, () => false, () => on);
   on = false;
   const control = surfaceContext("s"), expected = { identity: "original", scope: "about:blank", assertCurrent() {} };
-  await assert.rejects(driver.observe("accessibility-tree", control, expected), /允许助理使用侧栏浏览器/u);
-  await assert.rejects(driver.perform({ what: "pointer", x: 1, y: 1, button: "left", clicks: 1 }, control, expected), /允许助理使用侧栏浏览器/u);
+  const disabled = { code: "actions.forbidden", text_key: "workbench.side-panel-browser.assistant-no-longer-uses-side-panel-browser" };
+  await assert.rejects(driver.observe("accessibility-tree", control, expected), disabled);
+  await assert.rejects(driver.perform({ what: "pointer", x: 1, y: 1, button: "left", clicks: 1 }, control, expected), disabled);
 });
 
 test("a work that already holds the page gets no browser in its next round once the person turned it off", { timeout: 60_000 }, async t => {
@@ -374,5 +385,61 @@ test("a work that already holds the page gets no browser in its next round once 
     const offered = f.requests[requestsBefore].tools.map((tool: any) => tool.name);
     assert.equal(offered.some((name: string) => name.startsWith("surface-")), false, `no surface tools after the switch-off: ${offered.join(",")}`);
     assert.equal(f.page.looks(), 1, "the page was not looked at again");
+  } finally { await f.close(); }
+});
+
+// A3: the panel names no work and asks nothing else; the Host ends whatever round holds the computer.
+test("Stop in the Computer panel ends the round that holds the computer, an Assistant's work or another Agent's, and frees the computer", { timeout: 60_000 }, async t => {
+  const transport = await helperTransport(t), started = transport.helper.ensure();
+  await transport.connected; transport.hello(); await started;
+  const app = desktopState({ bundle_id: "com.apple.TextEdit", name: "TextEdit", pid: 42, front_pid: 42, active: true, hidden: false,
+    window: { title: "Notes", frame: [0, 0, 500, 400], window_id: 7 } });
+  transport.respondWith((op, params) => op === "monitor" ? { watching: params.on === true } : op.startsWith("apps.") ? { apps: [app] } : op === "app.state" ? app : {});
+  const settings = new ComputerSettings(transport.home), records = new ComputerRecords(transport.home);
+  settings.setEnabled(true);
+  const desk = new ComputerDesk({ helper: transport.helper, settings, records });
+  t.after(() => { desk.close(); });
+  const deskOf = (body: unknown) => /(?:\\n|")([A-Za-z0-9_-]+) — desktop/u.exec(wire(body))?.[1] ?? "";
+  // Each round lists the desk, looks at it (which takes the computer) and then waits on a model that never answers.
+  const round = [() => reply({ name: "surface-list", input: {} }), (body: any) => reply({ name: "surface-observe", input: { target: deskOf(body), kind: "accessibility-tree" } }),
+    () => new Response(new ReadableStream(), { headers: { "content-type": "text/event-stream" } })];
+  const f = await fixture(t, [...round, ...round], [], undefined, desk.driver());
+  const server = createServer((request, response) => { void handleComputerHttp(request, response, new URL(request.url!, "http://127.0.0.1"), {
+    settings, helper: transport.helper, desk, records, shelf: () => { throw new Error("not used"); },
+    endRound: computerRoundStop({ ready: async () => {}, assistant: () => f.service, runtime: () => f.adapter }) }); });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve)); t.after(() => { server.close(); });
+  const stop = async () => {
+    const response = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/api/computer/control`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "stop" }) });
+    assert.equal(response.status, 200, await response.clone().text());
+  };
+  // The model's answers are taken in order, so the round has to have asked for its last one before it is stopped.
+  const held = async (asked: number) => {
+    const record = await until(() => desk.state().record_id, "the round to take the computer");
+    await until(() => f.requests.length === asked, "the round to wait on the model");
+    return record;
+  };
+  const freed = async (record: string) => {
+    await until(() => desk.state().record_id === null, "the round to let go");
+    assert.deepEqual([desk.state().control.mode, desk.state().control.session_id], ["idle", null], "nothing is left to hand back");
+    assert.equal(records.get(record)?.outcome, "stopped");
+  };
+  try {
+    const { work } = await f.send("看看备忘录");
+    const first = await held(3), session = f.service.memorySessionBinding(work.work_id).session_id!;
+    assert.equal(desk.state().control.session_id, session);
+    await stop(); await freed(first);
+    assert.equal((await f.service.read(work.work_id)).work.state, "stopped", "the work itself is stopped, not only paused on the desk");
+
+    // Coding, a workflow or a plugin's Agent: no work of the Assistant's.
+    const owner = { project_id: "board", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", install_id: "test", actor_id: "web-user" };
+    const other = await f.adapter.createSession({ ...owner, role_id: "helper", title: "Another Agent" });
+    const run = await f.adapter.start({ ...owner, session: other, role_id: "helper", task: "Look at the notes.", budget: { max_turns: 8 },
+      role: { role_id: "helper", execution: "operate", prompts: [], host_tools: ["context-remaining"], side_panel: true } });
+    const second = await held(6);
+    assert.equal(desk.state().control.session_id, other.session_id);
+    await stop(); await freed(second);
+    await until(async () => (await f.adapter.read(run.ref)).phase === "stopped", "the other round to end");
+    await stop(); // nothing holds the computer: nothing to stop, and nothing changes
+    assert.equal(desk.state().control.mode, "idle");
   } finally { await f.close(); }
 });

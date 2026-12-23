@@ -34,7 +34,7 @@ interface Ownership {
 }
 
 const owners = new WeakMap<object, Ownership>();
-const invalid = () => errors.invalid("存储所有权无效、所属目录不符，或原锁文件已被移动、替换或链接");
+const invalid = () => errors.invalid("Invalid storage owner, directory or lock file", { key: "common.error.invalid" });
 const sameNode = (left: Stats, right: Stats) => left.dev === right.dev && left.ino === right.ino;
 
 function directoryIdentity(directory: string): { path: string; stat: Stats } | undefined {
@@ -78,7 +78,7 @@ function heldOwner(directory: string, proof: unknown): Ownership {
   if (typeof proof !== "object" || proof === null) throw invalid();
   const held = owners.get(proof);
   if (!held) throw invalid();
-  if (held.released) throw errors.closed("原存储所有权已释放，不能再次借用或执行操作");
+  if (held.released) throw errors.closed("Storage owner already released", { key: "common.error.invalid" });
   const root = directoryIdentity(directory);
   if (!root || root.path !== held.directory || !sameNode(root.stat, held.directoryIdentity)
     || !sameNode(lockIdentity(join(root.path, ownerFile)), held.fileIdentity)) throw invalid();
@@ -126,7 +126,7 @@ export function acquireStorageOwner(directory: string): StorageOwner {
       database, released: false, borrowed: false, retained: 0 };
     const proof: StorageOwner = Object.freeze({ [ownerBrand]: true as const, release() {
       if (held.released) return;
-      if (held.borrowed || held.retained) throw errors.borrowed("存储资源仍借用此所有权；请先完成资源的关闭");
+      if (held.borrowed || held.retained) throw errors.borrowed("Storage owner still in use", { key: "common.error.conflict" });
       held.database.close();
       held.released = true;
     } });
@@ -136,7 +136,7 @@ export function acquireStorageOwner(directory: string): StorageOwner {
     database?.close();
     if (error instanceof ActionError) throw error;
     if (error instanceof Error && "errcode" in error && (error.errcode === 5 || error.errcode === 6)) {
-      throw errors.busy("此 Home 正由另一个宿主或离线操作使用；请先关闭原入口，原任务不会被撤回");
+      throw errors.busy("Another process holds the storage lock", { key: "workbench.storage.error.in-use" });
     }
     throw invalid();
   }
@@ -153,7 +153,7 @@ export function retainStorageOwner(directory: string, proof: unknown): { release
 /** SDK startup borrows only a genuine parent for this root; releasing the child never releases its parent. */
 export function borrowStorageOwner(directory: string, proof: unknown): StorageOwnerBorrow {
   const held = heldOwner(directory, proof);
-  if (held.borrowed) throw errors.busy("此存储所有权已由一个执行服务借用，不能启动第二个执行服务");
+  if (held.borrowed) throw errors.busy("Storage owner already borrowed by a service", { key: "common.error.storage-busy" });
   held.borrowed = true;
   let released = false;
   return Object.freeze({ [borrowBrand]: true as const, release() {

@@ -1,8 +1,6 @@
-import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { ServerDatabase } from "./database.js";
-import { transaction } from "./database.js";
+import { sha256Hex, transaction, type ServerDatabase } from "./database.js";
 import { ImError, textInput } from "./errors.js";
 
 export interface Member { id: string; display_name: string }
@@ -13,7 +11,6 @@ const ANONYMOUS_WINDOW_MS = 60_000;
 const ANONYMOUS_MAX_PER_WINDOW = 30;
 const ANONYMOUS_MAX_TRACKED_KEYS = 4096;
 const ANONYMOUS_PURGE_INTERVAL_MS = 60_000;
-const hash = (value: string): string => createHash("sha256").update(value).digest("hex");
 export const memberClientId = (id: string): string => `runtime:cross-device:${id}`;
 
 export class Identity {
@@ -26,36 +23,36 @@ export class Identity {
   session(request: IncomingMessage): Session | null {
     const token = request.headers.cookie?.split(";").map(v => v.trim()).find(v => v.startsWith(this.cookieName + "="))?.slice(this.cookieName.length + 1);
     if (!token || !/^[A-Za-z0-9_-]{43}$/.test(token)) return null;
-    return this.db.prepare("SELECT id,member_id,expires_at FROM mw_sessions WHERE token_hash=? AND revoked=0 AND expires_at>?").get(hash(token), this.now()) as Session ?? null;
+    return this.db.prepare("SELECT id,member_id,expires_at FROM mw_sessions WHERE token_hash=? AND revoked=0 AND expires_at>?").get(sha256Hex(token), this.now()) as Session ?? null;
   }
   active(session: Session): Session {
     const fresh = this.db.prepare("SELECT id,member_id,expires_at FROM mw_sessions WHERE id=? AND revoked=0 AND expires_at>?").get(session.id, this.now()) as Session | undefined;
-    if (!fresh || fresh.member_id !== session.member_id) throw new ImError("im.identity.unauthenticated", "设备连接已失效，请重新配对", 401);
+    if (!fresh || fresh.member_id !== session.member_id) throw new ImError("im.identity.unauthenticated", "Device session expired or replaced", 401, { text_key: "workbench.local-collab.error.device-expired" });
     return fresh;
   }
   requireMember(session: Session): Member {
     this.active(session);
     const member = this.member(session);
-    if (!member) throw new ImError("im.identity.unauthenticated", "请先连接设备或设置你的名字", 401);
+    if (!member) throw new ImError("im.identity.unauthenticated", "Device or member identity missing", 401, { text_key: "workbench.local-collab.error.identity-required" });
     return member;
   }
   require(request: IncomingMessage, named = true): Session {
     const session = this.session(request);
-    if (!session || (named && !session.member_id)) throw new ImError("im.identity.unauthenticated", "请先连接设备", 401);
+    if (!session || (named && !session.member_id)) throw new ImError("im.identity.unauthenticated", "No connected device session", 401, { text_key: "workbench.local-collab.error.device-required" });
     return session;
   }
   member(session: Session): Member | null {
     return session.member_id ? this.db.prepare("SELECT id,display_name FROM mw_members WHERE id=?").get(session.member_id) as Member ?? null : null;
   }
   createMember(name: string): Member {
-    const member = { id: randomUUID(), display_name: textInput(name, "名字") };
+    const member = { id: randomUUID(), display_name: textInput(name, "name") };
     this.db.prepare("INSERT INTO mw_members VALUES (?,?)").run(member.id, member.display_name);
     return member;
   }
   name(session: Session, value: unknown): { member: Member } {
     this.active(session);
     return transaction(this.db, () => {
-      const name = textInput(value, "名字"), member = this.member(session) ?? this.createMember(name);
+      const name = textInput(value, "name"), member = this.member(session) ?? this.createMember(name);
       this.db.prepare("UPDATE mw_members SET display_name=? WHERE id=?").run(name, member.id);
       this.db.prepare("UPDATE mw_sessions SET member_id=? WHERE id=?").run(member.id, session.id);
       return { member: { ...member, display_name: name } };
@@ -64,7 +61,7 @@ export class Identity {
   private issue(memberId: string | null, label: string, response: ServerResponse, secure: boolean): Session {
     const token = randomBytes(32).toString("base64url");
     const session = { id: randomUUID(), member_id: memberId, expires_at: this.now() + AGE * 1000 };
-    this.db.prepare("INSERT INTO mw_sessions(id,member_id,token_hash,label,expires_at) VALUES (?,?,?,?,?)").run(session.id, memberId, hash(token), label, session.expires_at);
+    this.db.prepare("INSERT INTO mw_sessions(id,member_id,token_hash,label,expires_at) VALUES (?,?,?,?,?)").run(session.id, memberId, sha256Hex(token), label, session.expires_at);
     response.setHeader("set-cookie", `${this.cookieName}=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${AGE}${secure ? "; Secure" : ""}`);
     return session;
   }
@@ -90,7 +87,7 @@ export class Identity {
     const recent = existing ? existing.filter(timestamp => timestamp > cutoff) : [];
     if (recent.length >= ANONYMOUS_MAX_PER_WINDOW) {
       this.anonymousWindows.set(key, recent);
-      throw new ImError("im.server.rate_limited", tryUiText("common.error.rate-limited") ?? "Too many session requests; please retry later", 429);
+      throw new ImError("im.server.rate_limited", "Anonymous session request limit reached", 429, { text_key: "common.error.rate-limited" });
     }
     recent.push(current);
     if (this.anonymousWindows.has(key)) this.anonymousWindows.delete(key);
@@ -110,13 +107,13 @@ export class Identity {
     if (existing) return existing;
     this.admitAnonymousSession(request);
     this.purgeExpiredAnonymousSessions();
-    return this.issue(null, "浏览器", response, secure);
+    return this.issue(null, "Browser", response, secure);
   }
   code(kind: "bootstrap" | "pair" | "invite", memberId: string, input: { projectId?: string; role?: Role; session?: Session } = {}): { code: string; expires_at: number } {
     if (input.session) this.requireMember(input.session);
     const code = randomBytes(24).toString("base64url"), expires_at = this.now() + 10 * 60 * 1000;
     this.db.prepare("INSERT INTO mw_codes(hash,kind,member_id,project_id,role,creator_session,expires_at) VALUES (?,?,?,?,?,?,?)")
-      .run(hash(code), kind, memberId, input.projectId ?? null, input.role ?? null, input.session?.id ?? null, expires_at);
+      .run(sha256Hex(code), kind, memberId, input.projectId ?? null, input.role ?? null, input.session?.id ?? null, expires_at);
     return { code, expires_at };
   }
   connect(
@@ -126,22 +123,22 @@ export class Identity {
     secure: boolean,
     onRevoked?: (sessionId: string) => void,
   ): Session {
-    const code = textInput(input.code, "代码", 80), label = textInput(input.device_label, "设备名称"), name = textInput(input.display_name, "名字");
+    const code = textInput(input.code, "code", 80), label = textInput(input.device_label, "device"), name = textInput(input.display_name, "name");
     let revokedSessionId: string | null = null;
     const next = transaction(this.db, () => {
-      const invitation = this.db.prepare("SELECT * FROM mw_codes WHERE hash=? AND consumed=0 AND expires_at>?").get(hash(code), this.now()) as {kind:string; member_id:string; project_id:string|null; role:Role; creator_session:string|null} | undefined;
-      if (!invitation) throw new ImError("im.identity.code_invalid", "代码已使用或过期，请生成新代码", 401);
-      if (invitation.creator_session && !this.db.prepare("SELECT 1 FROM mw_sessions WHERE id=? AND revoked=0 AND expires_at>?").get(invitation.creator_session, this.now())) throw new ImError("im.identity.code_invalid", "发起设备已断开，请生成新代码", 401);
+      const invitation = this.db.prepare("SELECT * FROM mw_codes WHERE hash=? AND consumed=0 AND expires_at>?").get(sha256Hex(code), this.now()) as {kind:string; member_id:string; project_id:string|null; role:Role; creator_session:string|null} | undefined;
+      if (!invitation) throw new ImError("im.identity.code_invalid", "Pairing or invitation code used or expired", 401, { text_key: "workbench.local-collab.error.code-expired" });
+      if (invitation.creator_session && !this.db.prepare("SELECT 1 FROM mw_sessions WHERE id=? AND revoked=0 AND expires_at>?").get(invitation.creator_session, this.now())) throw new ImError("im.identity.code_invalid", "Issuing device disconnected", 401, { text_key: "workbench.local-collab.error.issuer-disconnected" });
       const existing = this.session(request);
       let memberId = invitation.member_id;
       if (invitation.kind === "invite") {
         const owner = this.db.prepare("SELECT owner_id FROM mw_projects WHERE id=?").get(invitation.project_id) as {owner_id:string} | undefined;
-        if (owner?.owner_id !== invitation.member_id) throw new ImError("im.identity.code_invalid", "邀请已失效", 403);
+        if (owner?.owner_id !== invitation.member_id) throw new ImError("im.identity.code_invalid", "Invitation owner changed", 403, { text_key: "workbench.local-collab.error.invite-expired" });
         memberId = existing?.member_id ?? this.createMember(name).id;
         this.db.prepare("INSERT INTO mw_access VALUES (?,?,?) ON CONFLICT(project_id,member_id) DO UPDATE SET role=CASE WHEN role='owner' THEN role ELSE excluded.role END")
           .run(invitation.project_id, memberId, invitation.role);
       }
-      this.db.prepare("UPDATE mw_codes SET consumed=1 WHERE hash=?").run(hash(code));
+      this.db.prepare("UPDATE mw_codes SET consumed=1 WHERE hash=?").run(sha256Hex(code));
       if (existing) {
         this.db.prepare("UPDATE mw_sessions SET revoked=1 WHERE id=?").run(existing.id);
         revokedSessionId = existing.id;
@@ -154,7 +151,7 @@ export class Identity {
   access(session: Session, projectId: string, minimum: Role = "viewer"): Role {
     const member = this.requireMember(session);
     const role = this.roleOf(projectId, member.id);
-    if (!role || (minimum === "owner" && role !== "owner") || (minimum === "editor" && role === "viewer")) throw new ImError("im.identity.forbidden", "此项目的访问已撤回或没有操作权限", 403);
+    if (!role || (minimum === "owner" && role !== "owner") || (minimum === "editor" && role === "viewer")) throw new ImError("im.identity.forbidden", "Project access revoked or insufficient", 403, { text_key: "workbench.local-collab.error.project-denied" });
     return role;
   }
   /** The role a member holds in a project, or null when they have none (never invited, or the access was withdrawn). */

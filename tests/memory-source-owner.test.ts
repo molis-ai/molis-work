@@ -6,9 +6,12 @@ import { createServer } from "node:http";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
-import { memoryRuntimePolicy, memorySources, memoryExtractor, hostTextGeneration, prologueMemoryBackend, ensureSystemAgentService, withConnectorConnections, type MemorySourceOwner } from "@molis-ai/molis-work-app-local-host";
+import {
+  ensureSystemAgentService, hostTextGeneration, memoryExtractor, memoryRuntimePolicy, type MemorySourceOwner, memorySources, prologueMemoryBackend,
+} from "@molis-ai/molis-work-app-local-host";
+import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { MemoryService, type MemoryCaller, initializeMemoryForgetting, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
+import { MemoryService, type MemoryCaller, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import { acquireStorageOwner, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentMemoryCaller, AgentMemoryMeta, AgentMemorySourceRef, AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -16,7 +19,7 @@ import type { AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-wor
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { untilSetup } from "./fixtures/connector-assistant-model.js";
 import { openTestHome } from "./fixtures/test-home.js";
-import { endingReviewAnswer } from "./fixtures/ending-review.js";
+import { titleReply } from "./fixtures/background-calls.js";
 import { parseFencedMaterials } from "./fixtures/fenced-materials.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
@@ -48,10 +51,9 @@ async function localModel(t: test.TestContext, response: (turn: number) => Respo
   let calls = 0, formationCalls = 0;
   const server = createServer(async (request, reply) => {
     const chunks: Buffer[] = []; for await (const chunk of request) chunks.push(Buffer.from(chunk));
-    const body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-    const review = endingReviewAnswer(body, () => []);
+    const raw = Buffer.concat(chunks).toString("utf8"), body = JSON.parse(raw), title = titleReply(raw);
     const result = request.url?.startsWith("/formation/") ? (formationCalls++, formationReply(body))
-      : review === undefined ? await response(++calls) : cogniaScriptedResponse(undefined, review);
+      : title === undefined ? await response(++calls) : cogniaScriptedResponse(undefined, title);
     reply.writeHead(result.status, { "content-type": "text/event-stream" }); reply.end(await result.text());
   });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
@@ -65,7 +67,6 @@ async function sourceHome(t: test.TestContext, response: (turn: number) => Respo
   const home = await mkdtemp(join(tmpdir(), "memory-source-owner-"));
   const model = await localModel(t, response);
   const storageOwner = acquireStorageOwner(join(home, "agent-runtime"));
-  initializeMemoryForgetting({ homeDirectory: home, storageOwner, assertCurrent() {} });
   await writeFile(join(home, "read.txt"), "read-only fixture");
   let ledger = openMemoryLedger({ homeDirectory: home, storageOwner });
   let service: MemoryService, adapter!: Awaited<ReturnType<typeof createPrologueNodeAdapter>>, alive = true, contextTokens: number | undefined;
@@ -94,7 +95,7 @@ async function sourceHome(t: test.TestContext, response: (turn: number) => Respo
   t.after(async () => { alive = false; await adapter.close(); ledger.close(); storageOwner.release(); await rm(home, { recursive: true, force: true }); });
   const owner = { actor_id: actor, project_id: project, plugin_id: coding, install_id: "actual-test-install" };
   const directory = { canonical_path: home, realpath_verified: true };
-  const session = await adapter.createSession({ ...owner, directory, title: "Canonical sources" });
+  const session = await adapter.createSession({ ...owner, title: "Canonical sources" });
   let caller: AgentMemoryCaller = { actor_id: actor, project_id: project, plugin_id: coding, consumer: "agent", session_id: session.session_id,
     current_scene: "coding", purpose: "management", source_use: "learning" };
   const start = async (text: string, extra: { continued_from?: AgentRunRef; original_input?: { input_id: string; text: string; written_by: "person" | "host"; occurred_at: string } } = {}) => {
@@ -183,7 +184,7 @@ for (const boundary of ["project", "installation"] as const) test(`MEM-35: a per
   assert.equal((await f.sources.resolve(f.caller, f.request([ref])))[0]?.text, text, "the original is valid for its own Coding owner");
   const otherOwner = { actor_id: actor, project_id: boundary === "project" ? "second-project" : project,
     plugin_id: coding, install_id: boundary === "installation" ? "another-test-install" : "actual-test-install" };
-  const other = await f.adapter.createSession({ ...otherOwner, role_id: "reader", workspace: "none", title: "Another Coding owner" });
+  const other = await f.adapter.createSession({ ...otherOwner, role_id: "reader", title: "Another Coding owner" });
   const caller = { ...f.caller, project_id: otherOwner.project_id, session_id: other.session_id };
   await assert.rejects(f.propose(ref, caller), { code: "MEMORY_NOT_ACCEPTED" }, "personal scope is not permission to use a different Coding owner's source");
   assert.deepEqual(await f.sources.resolve(caller, f.request([ref])), []);
@@ -364,7 +365,7 @@ test("MEM-35: exact supplementary reads preserve first time across carry/restart
   await f.reopen(); assert.deepEqual(await f.adapter.inputs!.read!(ref), queued);
   const next = await f.start("Continue with queued input"); await f.completed(next.ref);
   const located = await f.adapter.inputs!.read!(ref); assert.equal(located?.state, "run");
-  assert.ok(located?.state === "run"); assert.equal(located.text, derived); assert.equal(located.receipt.accepted_at_ms, originalTime);
+  assert.ok(located?.state === "run"); assert.equal(located.text, raw, "the record holds the person's words; what was sent along is the model's (134-2)"); assert.equal(located.receipt.accepted_at_ms, originalTime);
   const event = sourceRef(ref.session_id, ref.input_id, "supplement"); assert.ok((await f.propose(event)).candidate_id);
   assert.equal((await f.sources.resolve(f.caller, f.request([event])))[0]?.text, raw, "only the raw personal input is a source, never the attached material");
   const waiting = await f.adapter.inputs!.send(next.ref, { text: "不许采用这条", key: "withdraw-source", mode: "after-run" });
@@ -432,7 +433,8 @@ test("MEM-35: protected Assistant supplements keep literal material markers inta
   assert.equal(mixed.outcome, "steered");
   first.resolve(); await untilSetup(async () => model.calls >= 2 ? true : undefined, "supplements reached next HTTP request");
   const ref = { session_id: sent.work.session_id, run_id: sent.run_id }, view = await adapter.read(ref);
-  const actualPlain = view.turns.find(turn => turn.text === literal), actualMixed = view.turns.find(turn => turn.text.includes(material));
+  const actualPlain = view.turns.find(turn => turn.text === literal), actualMixed = view.turns.find(turn => turn.text === raw);
+  assert.ok(!view.turns.some(turn => turn.text.includes(material)), "the attached article is in no turn");
   assert.equal(actualPlain?.steer?.source, "person"); assert.equal(actualMixed?.steer?.source, "host");
   assert.ok(actualPlain?.steer && actualMixed?.steer);
   const known = await adapter.inputs!.read!({ session_id: ref.session_id, input_id: actualPlain.steer.id });

@@ -2,7 +2,14 @@
 import { declaredPrompts, resolvedPrompt } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { AgentHost, PrologueAgentAdapter, emptyCapabilityMatrix, registerAgentHostCapabilities, runViewVersion, type PrologueEvent, type PrologueRuntimePort } from "@molis-ai/molis-work-service-agent-host";
+import { AgentHost, registerAgentHostCapabilities } from "@molis-ai/molis-work-service-agent-host";
+import {
+  PrologueAgentAdapter,
+  emptyCapabilityMatrix,
+  runViewVersion,
+  type PrologueEvent,
+  type PrologueRuntimePort,
+} from "@molis-ai/molis-work-service-agent-host/testing";
 import { assertActionInput } from "@molis-ai/molis-work-kernel";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -36,7 +43,7 @@ async function adapterFor(options: { steer: (input: Steer) => unknown; queue?: b
     modelConfiguration: async () => ({ protocol: "anthropic-messages", endpoint: "https://x.test", model: "m", credential_ref: "c" }) });
   const owner = { project_id: "project-1", actor_id: "person-1", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "coding-1" };
   const directory = { canonical_path: "/tmp/ws", realpath_verified: true };
-  await adapter.createSession({ ...owner, title: "t", directory });
+  await adapter.createSession({ ...owner, title: "t" });
   const handle = await adapter.start({
     ...owner, session: { session_id: "session-1", runtime_id: "prologue" }, task: "看看这段代码", role_id: "reader", directory,
     role: { role_id: "reader", execution: "read-only", prompts: [resolvedPrompt("p", "b")], host_tools: [] },

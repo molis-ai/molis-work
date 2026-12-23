@@ -1,4 +1,17 @@
-import type { ActionSubject } from "../platform/action-subjects.js";
+import { defineErrorCodes } from "../platform/action-errors-and-client.js";
+import type { ActionSubject } from "../platform/action-presentation.js";
+
+// ── attention-errors.ts ──
+
+/** The Attention module's current refusals; Feed maps its own product edge separately. */
+export const attentionErrors = /* @__PURE__ */ defineErrorCodes("attention", {
+  entry_not_found: "not_found",
+  revision_conflict: "conflict",
+  invalid_reference: "invalid",
+  invalid_transition: "invalid",
+});
+
+// ── attention-resumption.ts ──
 
 /**
  * The shape of a subject type and of a reason. Both are the owner plugin's own words, declared in its Manifest (`attention.subjects`,
@@ -25,7 +38,7 @@ export const ATTENTION_STATUS_TRANSITIONS: Readonly<Record<AttentionStatus, read
 
 /** The status table both the owner's writes and the person's handling follow; staying put is always allowed. */
 export function assertAttentionTransition(from: AttentionStatus, to: AttentionStatus): void {
-  if (from !== to && !ATTENTION_STATUS_TRANSITIONS[from].includes(to)) throw attentionErrors.invalid_transition(`attention_invalid_transition:${from}:${to}`);
+  if (from !== to && !ATTENTION_STATUS_TRANSITIONS[from].includes(to)) throw attentionErrors.invalid_transition(`Invalid attention transition from ${from} to ${to}`, { key: "common.error.invalid" });
 }
 
 /**
@@ -127,6 +140,3 @@ export interface AttentionApi {
   readonly commands: AttentionCommands;
   readonly events: AttentionEvents;
 }
-
-export { attentionErrors } from "./attention-errors.js";
-import { attentionErrors } from "./attention-errors.js";

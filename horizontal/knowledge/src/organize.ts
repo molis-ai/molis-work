@@ -1,17 +1,26 @@
-import { ActionError, type ActionSubject, type SearchOpenTarget } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionCallContext, type ActionSubject, type SearchOpenTarget } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
   type KnowledgeCardFields,
   type KnowledgeCardRecord,
+  type KnowledgeCardsRequest,
+  type KnowledgeCardsResponse,
   type KnowledgeCardStorePort,
   type KnowledgeEditableField,
+  type KnowledgeEditRequest,
+  type KnowledgeExcludeRequest,
+  type KnowledgeOrganizeRequest,
+  type KnowledgeOrganizeResponse,
   type KnowledgeQuota,
+  type KnowledgeReceiptsRequest,
+  type KnowledgeReceiptsResponse,
   type KnowledgeSectionNote,
 } from "@molis-ai/molis-work-contracts/services/knowledge";
 import type { SearchIndexPort } from "@molis-ai/molis-work-contracts/services/search";
-import { reasonOf } from "./errors.js";
+import { failureReason, isAbortError, knowledgeErrors, knowledgeFailure, requireProject, subjectKey } from "./context.js";
 import { outlineOf } from "./text.js";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { readTextRange } from "@molis-ai/molis-work-contracts/text-range";
+import { formatLocalDate } from "@molis-ai/molis-work-contracts/platform/local-date";
 import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
 
 /** One piece in a project's catalog, as the system search indexed it with the local person's access (spec §4.4). */
@@ -39,50 +48,49 @@ export interface KnowledgePiece {
   open: SearchOpenTarget | null;
 }
 
+function* catalogDocuments(index: Pick<SearchIndexPort, "catalog">, projectId: string) {
+  let cursor: string | undefined;
+  do {
+    const page = index.catalog(projectId, cursor);
+    yield* page.entries;
+    cursor = page.next_cursor ?? undefined;
+  } while (cursor !== undefined);
+}
+
 /** A project's catalog: every document the search index holds for it, with the source that lists it. */
 export function knowledgeCatalog(index: Pick<SearchIndexPort, "catalog" | "document" | "sources">, projectId: string): KnowledgePiece[] {
   const sources = new Map(index.sources().filter(source => source.project_id === projectId).map(source => [source.source_key, source]));
   const pieces: KnowledgePiece[] = [];
-  let cursor: string | undefined;
-  do {
-    const page = index.catalog(projectId, cursor);
-    for (const document of page.entries) {
-      const source = sources.get(document.source_key);
-      if (!source) continue;
-      let body: string | undefined;
-      pieces.push({ subject: { kind: document.kind, id: document.object_id }, source_key: document.source_key, provider_id: source.provider_id, plugin_id: source.plugin_id,
-        plugin_title: source.title, revision: document.revision, title: document.title, summary: document.summary,
-        has_content: document.has_content, content_chars: document.content_chars,
-        ...(document.content_truncated ? { content_truncated: true } : {}),
-        assertRevision() {
-          const current = index.document(document.source_key, document.kind, document.object_id);
-          if (!current || current.revision !== document.revision || current.content_policy !== "context")
-            throw new ActionError("actions.forbidden", "原资料已变化，请重新整理");
-        },
-        get content() {
-          if (body !== undefined) return body;
-          const current = index.document(document.source_key, document.kind, document.object_id);
-          if (!current || current.revision !== document.revision) throw new ActionError("actions.forbidden", "原资料来源已变化，请重新整理");
-          return body = current.content;
-        },
-        content_policy: document.content_policy, updated_at: document.updated_at, open: document.open });
-    }
-    cursor = page.next_cursor ?? undefined;
-  } while (cursor !== undefined);
+  for (const document of catalogDocuments(index, projectId)) {
+    const source = sources.get(document.source_key);
+    if (!source) continue;
+    let body: string | undefined;
+    pieces.push({ subject: { kind: document.kind, id: document.object_id }, source_key: document.source_key, provider_id: source.provider_id, plugin_id: source.plugin_id,
+      plugin_title: source.title, revision: document.revision, title: document.title, summary: document.summary,
+      has_content: document.has_content, content_chars: document.content_chars,
+      ...(document.content_truncated ? { content_truncated: true } : {}),
+      assertRevision() {
+        const current = index.document(document.source_key, document.kind, document.object_id);
+        if (!current || current.revision !== document.revision || current.content_policy !== "context")
+          throw new ActionError("actions.forbidden", "Knowledge source changed", { text_key: "workbench.knowledge.error.source-changed" });
+      },
+      get content() {
+        if (body !== undefined) return body;
+        const current = index.document(document.source_key, document.kind, document.object_id);
+        if (!current || current.revision !== document.revision) throw new ActionError("actions.forbidden", "Knowledge source provider changed", { text_key: "workbench.knowledge.error.source-changed" });
+        return body = current.content;
+      },
+      content_policy: document.content_policy, updated_at: document.updated_at, open: document.open });
+  }
   return pieces;
 }
 
 /** Metadata suffices to find pieces whose indexed text was cut, without reading their bodies. */
 export function knowledgeCutPieces(index: Pick<SearchIndexPort, "catalog">, projectId: string): ActionSubject[] {
   const subjects: ActionSubject[] = [];
-  let cursor: string | undefined;
-  do {
-    const page = index.catalog(projectId, cursor);
-    for (const document of page.entries) {
-      if (document.content_truncated) subjects.push({ kind: document.kind, id: document.object_id });
-    }
-    cursor = page.next_cursor ?? undefined;
-  } while (cursor !== undefined);
+  for (const document of catalogDocuments(index, projectId)) {
+    if (document.content_truncated) subjects.push({ kind: document.kind, id: document.object_id });
+  }
   return subjects;
 }
 
@@ -94,11 +102,10 @@ export interface KnowledgeDraftInput {
   material?: { id: string; delivery: "on-demand"; length: number; owner_truncated?: true };
 }
 interface DraftReader {
-  read(id: string, offset: number, length: number): Promise<{ text: string; next: number | null }>;
+  read(id: string, offset: number, length?: number): Promise<{ text: string; next: number | null }>;
   prepare(): Promise<void>;
   assertCurrent(): void;
 }
-/** What the model proposes. Anything outside these bounds is cut; a section anchor the piece does not have is dropped. */
 /** What a model wrote for one piece: only a title and a brief are certain; keywords and section notes may be missing or partial. */
 export interface KnowledgeDraft { unstructured_reply?: true; title: string; brief: string; keywords?: string[]; sections?: Array<{ anchor?: string; summary?: string }> }
 export type KnowledgeWriter = (input: KnowledgeDraftInput, signal?: AbortSignal, beforeDispatch?: () => void, reader?: DraftReader) => Promise<KnowledgeDraft>;
@@ -143,8 +150,8 @@ export const ORGANIZE_TEXT_CHARS = 12_000;
 /** Text shorter than this gets a card but no outline. */
 export const OUTLINE_MIN_CHARS = 2_000;
 const MAX_NOTES = 60;
+const MAX_SOURCE_CHANGED_RETRIES = 2;
 
-const keyOf = (subject: ActionSubject) => `${subject.kind}\u0000${subject.id}`;
 /** What a model wrote for a card, folded onto one line. */
 const cardText = (value: unknown) => (typeof value === "string" ? value : "").replace(/\s+/gu, " ").trim();
 /** What the owner named and described a piece as (often the person's own title): kept as written, only the outer blank trimmed. */
@@ -171,7 +178,7 @@ export function cardSeen(card: KnowledgeCardRecord, piece: KnowledgePiece): Know
   // Existing opaque organized cards have no proof that their old material equals this content token. A person's named
   // organize request clears organized_revision; only that existing explicit path adopts the current material.
   if (contentRevision(piece.revision) && card.organized_revision !== null && !contentRevision(card.organized_revision)) {
-    return { ...card, state: "failed", error: "无法确认原整理版本，请手动整理" };
+    return { ...card, state: "failed", error: JSON.stringify({ code: "knowledge.revision_changed", text_key: "workbench.knowledge.error.revision-unknown" }) };
   }
   const next: KnowledgeCardRecord = { ...card, source_key: piece.source_key, provider_id: piece.provider_id, plugin_id: piece.plugin_id, plugin_title: piece.plugin_title,
     content_policy: piece.content_policy, revision: piece.revision, updated_at: piece.updated_at, open: piece.open };
@@ -249,13 +256,20 @@ export class KnowledgeOrganizer {
     const controller = new AbortController();
     this.controllers.set(projectId, controller);
     const pass = (async () => {
+      let retries = 0;
       do {
         this.again.delete(projectId);
         try {
           const initialCatalog = await this.reconcilePass(projectId);
           if (!controller.signal.aborted) await this.organizePending(projectId, controller.signal, initialCatalog ?? undefined);
+          retries = 0;
         } catch (error) {
-          if (controller.signal.aborted) return;
+          if (controller.signal.aborted || this.closed || this.removed.has(projectId)) return;
+          if (error instanceof ActionError && error.code === "knowledge.source_changed" && retries < MAX_SOURCE_CHANGED_RETRIES) {
+            retries += 1;
+            this.again.add(projectId);
+            continue;
+          }
           this.options.onError?.(error, "knowledge.organize");
         }
       } while (this.again.has(projectId) && !controller.signal.aborted);
@@ -285,15 +299,15 @@ export class KnowledgeOrganizer {
     const catalog = await this.options.catalog(projectId);
     if (!catalog || this.closed || this.removed.has(projectId)) return null;
     const { pieces, unsettled } = catalog;
-    const cards = new Map(store.list(projectId).map(card => [keyOf(card.subject), card]));
+    const cards = new Map(store.list(projectId).map(card => [subjectKey(card.subject), card]));
     // The search index inserts sources concurrently. Its row order is not a stable order for new card IDs.
-    for (const piece of [...pieces].sort((left, right) => {
-      const a = `${keyOf(left.subject)}\u0000${left.source_key}`, b = `${keyOf(right.subject)}\u0000${right.source_key}`;
-      return compareCodeUnits(a, b);
-    })) {
+    for (const piece of [...pieces].sort((left, right) =>
+      compareCodeUnits(left.subject.kind, right.subject.kind)
+      || compareCodeUnits(left.subject.id, right.subject.id)
+      || compareCodeUnits(left.source_key, right.source_key))) {
       piece.assertCurrent?.();
-      const card = cards.get(keyOf(piece.subject));
-      cards.delete(keyOf(piece.subject));
+      const card = cards.get(subjectKey(piece.subject));
+      cards.delete(subjectKey(piece.subject));
       const next = card ? cardSeen(card, piece) : cardFor(projectId, piece);
       if (!card || !sameFields(card, next)) store.put(next);
     }
@@ -319,11 +333,11 @@ export class KnowledgeOrganizer {
     if (this.closed || this.removed.has(projectId)) return 0;
     const store = this.options.store;
     if (confirm && this.options.quota) { const limits = this.options.quota; store.addUsage(projectId, this.day(), { extra_pieces: limits.pieces, extra_chars: limits.chars }); }
-    const named = subjects?.length ? new Set(subjects.map(keyOf)) : null;
+    const named = subjects?.length ? new Set(subjects.map(subjectKey)) : null;
     let queued = 0;
     for (const card of store.list(projectId)) {
       if (card.state === "listed" || card.state === "missing" || card.excluded) continue;
-      if (named ? !named.has(keyOf(card.subject)) : card.state !== "failed" && card.state !== "over_quota") continue;
+      if (named ? !named.has(subjectKey(card.subject)) : card.state !== "failed" && card.state !== "over_quota") continue;
       store.put({ ...card, state: "pending", organized_revision: named ? null : card.organized_revision, error: null });
       queued += 1;
     }
@@ -364,7 +378,7 @@ export class KnowledgeOrganizer {
       if (signal.aborted) return;
       const catalog = await getCatalog();
       if (signal.aborted) return;
-      const piece = catalog?.pieces.find(item => keyOf(item.subject) === keyOf(queued.subject));
+      const piece = catalog?.pieces.find(item => subjectKey(item.subject) === subjectKey(queued.subject));
       const waiting = this.options.store.get(projectId, queued.subject);
       if (!waiting || waiting.excluded || waiting.state !== "pending" || !piece || piece.revision !== waiting.revision || bare(piece)) continue;
       const state = await this.state(projectId, knowledgeCardSource(waiting), waiting.subject, catalog);
@@ -391,7 +405,7 @@ export class KnowledgeOrganizer {
       // Refresh availability and revision, then fence the original source before any success or failure record.
       const freshCatalog = await this.options.catalog(projectId);
       if (signal.aborted) return;
-      const fresh = freshCatalog?.pieces.find(item => keyOf(item.subject) === keyOf(piece.subject));
+      const fresh = freshCatalog?.pieces.find(item => subjectKey(item.subject) === subjectKey(piece.subject));
       piece.assertCurrent?.();
       if (!fresh || fresh.source_key !== piece.source_key || fresh.revision !== piece.revision || fresh.content_policy !== piece.content_policy) {
         currentCatalog = freshCatalog;
@@ -409,7 +423,7 @@ export class KnowledgeOrganizer {
       if (!now || now.revision !== waiting.revision || now.state !== "pending" || now.excluded) continue;
       if ("error" in outcome && outcome.error instanceof MaterialQuotaReached) { this.waitForQuota(projectId); return; }
       this.options.store.put("draft" in outcome ? cardOrganized(now, input, outcome.draft, this.clock().toISOString())
-        : { ...now, state: "failed", error: reasonOf(outcome.error) });
+        : { ...now, state: "failed", error: JSON.stringify(knowledgeFailure(outcome.error)) });
       // Carry `freshCatalog` into the next card only when `finalState` returned `undefined` without awaiting an external owner query.
       if (finalState === undefined && (!this.options.sourceState || Boolean(freshCatalog?.sourceState))) currentCatalog = freshCatalog;
     }
@@ -429,10 +443,10 @@ export class KnowledgeOrganizer {
     let fence: (() => void) | undefined, overQuota = false, finished = false;
     const assertCurrent = () => {
       check();
-      if (finished) throw new ActionError("actions.forbidden", "本次整理已结束");
+      if (finished) throw new ActionError("actions.forbidden", "Knowledge organization round ended", { text_key: "workbench.knowledge.error.ended" });
       const card = this.options.store.get(projectId, piece.subject);
       if (!card || card.state !== "pending" || card.excluded || card.source_key !== piece.source_key || card.revision !== piece.revision)
-        throw new ActionError("actions.forbidden", "原资料当前不可用于整理");
+        throw new ActionError("actions.forbidden", "Source unavailable for organization", { text_key: "workbench.knowledge.error.source-unavailable" });
       fence?.();
       if (overQuota) throw new MaterialQuotaReached();
     };
@@ -441,14 +455,14 @@ export class KnowledgeOrganizer {
       if (control) fence = await control.beforeDispatch();
       else if (catalog?.sourceState || this.options.sourceState) {
         const state = await this.state(projectId, piece, piece.subject, catalog);
-        if (state !== undefined && state !== "active") throw new ActionError("actions.forbidden", "原资料当前不可用于整理");
+        if (state !== undefined && state !== "active") throw new ActionError("actions.forbidden", "Source unavailable for organization", { text_key: "workbench.knowledge.error.source-unavailable" });
       }
       assertCurrent();
     };
     try {
       const draft = await writer(input, signal, check, { prepare, assertCurrent, read: async (id, offset, length) => {
         await prepare();
-        if (id !== material.id) throw new ActionError("actions.input_invalid", "本轮没有这份资料");
+        if (id !== material.id) throw new ActionError("actions.input_invalid", "Material outside the organization round", { text_key: "common.error.invalid" });
         piece.assertRevision?.();
         const page = readTextRange(piece.content, offset, length);
         const quota = this.quota(projectId);
@@ -476,7 +490,7 @@ export class KnowledgeOrganizer {
     if (!check) return undefined;
     try { return await check(); }
     catch (error) {
-      if (error instanceof Error && error.name === "AbortError") throw error;
+      if (isAbortError(error)) throw error;
       this.options.onError?.(error, "knowledge.source_state");
       return "unknown";
     }
@@ -484,7 +498,80 @@ export class KnowledgeOrganizer {
 
   private clock(): Date { return this.options.clock?.() ?? new Date(); }
   /** The day the allowance counts, on this computer's calendar (the person's day, not UTC's). */
-  private day(): string { const at = this.clock(); return `${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, "0")}-${String(at.getDate()).padStart(2, "0")}`; }
+  private day(): string { return formatLocalDate(this.clock()); }
 }
 
 class MaterialQuotaReached extends Error {}
+
+const DEFAULT_PAGE = 50;
+/** The store keeps the refusal in its text column. Resolve it only for the person reading the card. */
+const cardForReader = (card: KnowledgeCardRecord): KnowledgeCardRecord =>
+  card.error === null ? card : { ...card, error: failureReason(JSON.parse(card.error)) };
+/** The person's keywords as typed: only the outer blank of each is trimmed, and an empty or repeated one is not kept twice. */
+const words = (values: readonly string[]) => [...new Set(values.map(value => value.trim()).filter(Boolean))];
+const projectOf = (caller: ActionCallContext) => requireProject(caller, "Knowledge management requires a project");
+
+/**
+ * The person's management of a project's cards (spec §8.3). What the person writes on a card is theirs: the edited fields
+ * are marked and organizing never writes over them; adopting a suggestion hands those fields back to organizing.
+ */
+export class KnowledgeCards {
+  constructor(private readonly store: KnowledgeCardStorePort, private readonly organizer: KnowledgeOrganizer) {}
+
+  /** `listing`: whether the catch-up before this list left a source still being listed (the caller's to know). */
+  list(caller: ActionCallContext, input: KnowledgeCardsRequest, listing = false): KnowledgeCardsResponse {
+    const project = projectOf(caller);
+    const page = this.store.page(project, { ...input, limit: input.limit ?? DEFAULT_PAGE });
+    return { ...page, cards: page.cards.map(cardForReader), quota: this.organizer.quota(project), model_ready: this.organizer.modelReady(), listing };
+  }
+
+  edit(caller: ActionCallContext, input: KnowledgeEditRequest): KnowledgeCardRecord {
+    const card = this.card(caller, input);
+    const next: KnowledgeCardRecord = { ...card, edited: [...card.edited] };
+    const mark = (field: KnowledgeEditableField) => { if (!next.edited.includes(field)) next.edited.push(field); };
+    // What the person writes is stored as written (decision 91): only the outer blank is trimmed, line breaks and spacing stay.
+    if (input.title !== undefined) { next.title = input.title.trim(); mark("title"); }
+    if (input.brief !== undefined) { next.brief = input.brief.trim(); mark("brief"); }
+    if (input.keywords !== undefined) { next.keywords = words(input.keywords); mark("keywords"); }
+    if (!next.title) throw knowledgeErrors.invalid("Knowledge card title is empty", { key: "workbench.knowledge.error.title-required" });
+    // Adopting gives the field back to organizing: its suggestion becomes the field, and later organizing may change it again.
+    for (const field of input.adopt ?? []) {
+      const proposed = card.suggestion?.[field];
+      if (field === "keywords" && Array.isArray(proposed)) next.keywords = proposed;
+      else if (field === "title" && typeof proposed === "string") next.title = proposed;
+      else if (field === "brief" && typeof proposed === "string") next.brief = proposed;
+      next.edited = next.edited.filter(item => item !== field);
+    }
+    const left = { ...card.suggestion };
+    for (const field of [...input.adopt ?? [], ...next.edited.filter(field => input[field] !== undefined)]) delete left[field];
+    next.suggestion = Object.keys(left).length ? left : null;
+    this.store.put(next);
+    return cardForReader(next);
+  }
+
+  /** A piece let back to agents that waited is organized now; one kept back waits (its text goes to no model meanwhile). */
+  exclude(caller: ActionCallContext, input: KnowledgeExcludeRequest): KnowledgeCardRecord {
+    const next = { ...this.card(caller, input), excluded: input.excluded };
+    this.store.put(next);
+    if (!next.excluded && next.state === "pending") void this.organizer.kick(next.project_id);
+    return cardForReader(next);
+  }
+
+  organize(caller: ActionCallContext, input: KnowledgeOrganizeRequest): KnowledgeOrganizeResponse {
+    const project = projectOf(caller);
+    const queued = this.organizer.queue(project, input.subjects, input.confirm_over_quota === true);
+    void this.organizer.kick(project);
+    return { queued, quota: this.organizer.quota(project) };
+  }
+
+  /** Who read which piece's original text, newest first (PMAT-12). */
+  receipts(caller: ActionCallContext, input: KnowledgeReceiptsRequest): KnowledgeReceiptsResponse {
+    return this.store.receipts(projectOf(caller), { ...(input.subject ? { subject: input.subject } : {}), limit: input.limit ?? DEFAULT_PAGE, offset: input.offset ?? 0 });
+  }
+
+  private card(caller: ActionCallContext, input: { subject: KnowledgeCardRecord["subject"] }): KnowledgeCardRecord {
+    const card = this.store.get(projectOf(caller), input.subject);
+    if (!card) throw knowledgeErrors.unknown("Knowledge card not found", { key: "workbench.knowledge.error.no-card" });
+    return card;
+  }
+}

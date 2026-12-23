@@ -1,4 +1,6 @@
 import { ASSISTANT_REPORT_ROLE_ID } from "./assistant-agent.js";
+import { outsidePluginAction } from "@molis-ai/molis-work-plugin-runtime";
+import { outsideWebSessionRequest } from "@molis-ai/molis-work-host-base";
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import { BACKGROUND_TASK_DONE_STATES, exactBoundActionView, type ActionReference, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { StateRingState } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -7,9 +9,8 @@ import type { AgentActionClient, AgentRunView } from "@molis-ai/molis-work-contr
 import type { AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import { assistantErrors } from "./assistant-errors.js";
+import { assistantErrors, reportedTask } from "./assistant-errors.js";
 import { followedJobKey } from "./assistant-jobs.js";
-import { reportedTask } from "./assistant-saved-text.js";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
 
@@ -24,11 +25,14 @@ import type { AssistantStore, StoredWork } from "./assistant-store.js";
 
 /** The states a report is for: what ended well, and what ended without being done. */
 const DONE = BACKGROUND_TASK_DONE_STATES;
+
 const FAILED: ReadonlySet<StateRingState> = new Set(["failed"]);
+
 export const reportedEnd = (row: Pick<BackgroundTaskRow, "state">): "done" | "failed" | null => DONE.has(row.state) ? "done" : FAILED.has(row.state) ? "failed" : null;
 
 /** One task a report tells of: its row and how it ended. */
 export interface EndedTask { row: BackgroundTaskRow; end: "done" | "failed" }
+
 /** What one report answers: the tasks of one project that one read of its table found ended and not yet told. */
 export interface TaskReport { project_id: string; tasks: readonly EndedTask[] }
 
@@ -51,11 +55,13 @@ interface ReportPorts {
 
 /** R8, §7 C7: existing spacing for table reads and retry backoff. It never limits the number of attempts. */
 const LOOK_MS = 1000;
+
 /** R8, §7 C2/C7: one report page. Every remaining task stays pending for the following round. */
 const BUSY_REPORT_CODES = new Set(["assistant.state", "assistant.busy", "agent.session_busy", "assistant.runtime_busy"]);
+
 const NOTICE_ONLY_REPORT_CODES = new Set([
   "agent.model_not_configured",
-  "assistant.model_missing",
+  "actions.model_required",
   "assistant.character_unavailable",
   "assistant.executor_unavailable",
   "assistant.unsupported",
@@ -88,7 +94,9 @@ export class AssistantTaskReports {
         this.#failures.delete(projectId);
         this.#queue.add(projectId);
       }
-      if (this.#queue.size) this.#look();
+      // The notification inherits the writer's async context, even after its plugin call has ended.
+      // The Host reads the table and reports in its own language and session, including retries.
+      if (this.#queue.size) outsidePluginAction(() => outsideWebSessionRequest(() => this.#look()));
     });
   }
   close(): void {
@@ -254,14 +262,14 @@ export class AssistantReportRounds {
     let noticed = false;
     for (const { work, first } of store.pendingReports(actorId, projectId)) {
       const pending = work.report?.pending;
-      if (!pending) throw assistantErrors.state("汇报缺少原来的任务记录");
+      if (!pending) throw assistantErrors.state("Report task record missing", { key: "common.error.conflict" });
       if (first === "report") {
         this.#finish(work, pending);
         noticed = true;
         continue;
       }
       const run = work.session_id ? await this.ports.firstRun(work) : null;
-      if (store.get(actorId, work.work_id).revision !== work.revision) throw assistantErrors.conflict("汇报对话已更新，请重新读取");
+      if (store.get(actorId, work.work_id).revision !== work.revision) throw assistantErrors.conflict("Report conversation revision changed", { key: "workbench.assistant.error.conversation-changed" });
       if (run?.frozen.role_id === ASSISTANT_REPORT_ROLE_ID && pending.length) {
         const tasks = pending.map(({ title, outcome, origin, detail }) => ({ title, outcome, origin, detail }));
         store.addRound(work.work_id, { run_id: run.ref.run_id, written_by: "host", report_only: true, started_at: run.started_at,
@@ -278,7 +286,7 @@ export class AssistantReportRounds {
   }
 
   async report(report: TaskReport, project: LocalHostProjectReference): Promise<"reported" | "noticed" | "later" | "none"> {
-    if (report.project_id !== project.project_id) throw assistantErrors.scope("汇报和任务不在同一项目");
+    if (report.project_id !== project.project_id) throw assistantErrors.scope("Report and task project mismatch", { key: "common.error.forbidden" });
     const keyOf = ({ row, end }: EndedTask) => `task-report-${createHash("sha256").update(JSON.stringify([report.project_id, row.id, end, row.updated_at])).digest("base64url").slice(0, 32)}`;
     const { waiting, noticed } = await this.#reconcile(report.project_id);
     const unseen = report.tasks.map(task => ({ ...task, key: keyOf(task) }))
@@ -344,7 +352,7 @@ export function reportOnlyAuthority(authority: AgentStartAuthority): AgentStartA
       return view?.operation === "query" ? view : undefined;
     };
     const readable = async (action: ExactActionReference) => {
-      if (!(await readOne(action))) throw assistantErrors.action_revoked("这一轮只汇报：只能读取，不做操作、不派新任务");
+      if (!(await readOne(action))) throw assistantErrors.action_revoked("Report-only turn denied a write or delegation", { key: "workbench.assistant.error.report-only" });
     };
     const client: AgentActionClient = {
       discover: reads,

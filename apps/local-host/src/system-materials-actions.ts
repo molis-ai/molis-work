@@ -7,17 +7,18 @@ import type { ArtifactJsonValue, ArtifactReference, ArtifactsApplicationApi, Fix
 import { projectDirectoryActions, type ProjectDirectories, type ProjectDirectory } from "@molis-ai/molis-work-contracts/modules/projects";
 import { FILE_SNAPSHOT_SCHEMA_VERSION, FILE_SNAPSHOT_TYPE, FILE_TEXT_SELECTION_SCHEMA_VERSION, FILE_TEXT_SELECTION_TYPE, FILES_COLLECTION_SCHEMA_VERSION, FILES_COLLECTION_TYPE,
   fileSnapshotFitsInline, parseFilePath, parseFileSnapshot, parseFileTextSelection, parseTextSelectionRange, resolveWorkspaceFileSubject, resolveWorkspaceId, workspaceFileSubjectId,
-  workspaceReadActions, WORKSPACE_FILE_SUBJECT_KIND, type FileSnapshot, type FilesCollection, type FileTextSelection, type WorkspaceFileResult } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
-import { MATERIALS_PORTS, MATERIALS_PROVIDER_ID, MATERIALS_SURFACE, materialsActions, materialsFileSource, SYSTEM_MATERIALS_SOURCE, type MaterialRef, type MaterialsCaptureInput,
-  type MaterialsPinnedResult, type MaterialsPosition, type MaterialsReadResult, type MaterialsWorkspace } from "@molis-ai/molis-work-contracts/platform/project-materials";
+  workspaceFolderRevision, workspaceReadActions, WORKSPACE_FILE_SUBJECT_KIND, WORKSPACE_FOLDER_SUBJECT_KIND, type FileSnapshot, type FilesCollection, type FileTextSelection,
+  type WorkspaceFileResult } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
+import { MATERIALS_PORTS, MATERIALS_PROVIDER_ID, MATERIALS_SURFACE, materialsActions, materialsFileSource, SYSTEM_MATERIALS_SOURCE, type MaterialRef,
+  type MaterialsCaptureInput, type MaterialsPinnedResult, type MaterialsPosition, type MaterialsReadResult, type MaterialsWorkspace } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { projectWorkspaceFiles, type ProjectCapabilityPorts } from "./project-capabilities.js";
 import { WORKSPACE_WINDOW_BYTES, type WorkspaceWindowPosition, type WorkspaceWindowResult } from "./workspace-files.js";
 import { assertMaterialRef } from "@molis-ai/molis-work-plugin-sdk/presentation";
 import { SqlitePluginPrivateStorage, type PluginInputGraph } from "@molis-ai/molis-work-plugin-runtime";
 import type { SqliteDatabase } from "@molis-ai/molis-work-storage";
-import { runningProjectPluginPlatforms } from "./project-plugins.js";
-import type { MolisWorkProjectRuntime } from "./project-host.js";
-import { readWorkbenchText } from "./ui-error-words.js";
+import { runningProjectPluginPlatforms } from "./project-plugin-state.js";
+import type { MolisWorkProjectRuntime } from "./project-host-options.js";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 
 /**
  * The platform's materials service (Files retirement, specs/batch-06-shared-tools §3, materials-ui-contract §1, §5): the reading, fixing and
@@ -68,8 +69,6 @@ const POSITION_MAX = 16_384;
 const producer = { plugin_id: MATERIALS_PROVIDER_ID, binding_signature: SYSTEM_MATERIALS_SOURCE.signature };
 const SNAPSHOT_TYPES = new Set([`${FILE_SNAPSHOT_TYPE}@${FILE_SNAPSHOT_SCHEMA_VERSION}`, `${FILE_TEXT_SELECTION_TYPE}@${FILE_TEXT_SELECTION_SCHEMA_VERSION}`]);
 
-const invalid = (message: string) => new ActionError("actions.input_invalid", message);
-const unavailable = (message: string) => new ActionError("actions.subject_unavailable", message);
 const shown = (folder: ProjectDirectory): MaterialsWorkspace => ({ workspace_id: folder.workspace_id, name: folder.display_name, handle: folder.workspace_id });
 const positionKey = (actorId: string) => `${POSITION_KEY}:${actorId}`;
 
@@ -84,12 +83,40 @@ export function parsePosition(raw: string | null): MaterialsPosition | null {
 /** Why a text read gave no text, in the words the person sees. */
 function notText(result: WorkspaceFileResult | WorkspaceWindowResult): ActionError {
   switch (result.outcome) {
-    case "missing": return unavailable("文件已不存在");
-    case "denied": return new ActionError("actions.forbidden", "这个路径不可读取");
-    case "changed": return new ActionError("actions.subject_changed", "文件已经变了，请从头重新读取");
-    case "too-large": return new ActionError("actions.input_too_large", `文件太大（${Math.round(result.bytes / 1024)} KB），超过一次读取的 ${Math.round(result.limit / 1024)} KB`);
-    default: return new ActionError("actions.subject_incompatible", "这个文件不是文本");
+    case "missing": return new ActionError("actions.subject_unavailable", "File missing", { text_key: "workbench.native-files.file-no-longer-exists" });
+    case "denied": return new ActionError("actions.forbidden", "Workspace file read denied", { text_key: "workbench.materials-stage.error.path-unreadable" });
+    case "changed": return new ActionError("actions.subject_changed", "File changed during read", { text_key: "workbench.materials-stage.error.read-changed" });
+    case "too-large": return new ActionError("actions.input_too_large", "File exceeds single read limit", { text_key: "workbench.materials-stage.error.read-limit", text_args: { size: Math.round(result.bytes / 1024), limit: Math.round(result.limit / 1024) } });
+    default: return new ActionError("actions.subject_incompatible", "Expected a text file", { text_key: "workbench.materials-stage.error.not-text" });
   }
+}
+
+/** Why a folder read gave no listing, in the words the person sees. */
+function notFolder(result: WorkspaceFileResult): ActionError {
+  if (result.outcome === "missing") return new ActionError("actions.subject_unavailable", "Folder missing", { text_key: "workbench.projects.error.folder-inaccessible" });
+  if (result.outcome === "denied") return new ActionError("actions.forbidden", "Workspace folder read denied", { text_key: "workbench.projects.error.folder-inaccessible" });
+  return new ActionError("actions.subject_incompatible", "Expected a folder", { text_key: "common.error.invalid" });
+}
+
+/**
+ * Whole lines `line` to `line + length - 1` of a text (1-based, split at each line feed, as a pick's envelope splits them), without the
+ * line feed after the last, and where they fall in it (UTF-16, half-open). Lines past the end are not there to give; null when the first
+ * line is past it.
+ */
+function wholeLines(text: string, line: number, length: number): { text: string; selection: { start: number; end: number } } | null {
+  let start = 0;
+  for (let at = 1; at < line; at += 1) {
+    const feed = text.indexOf("\n", start);
+    if (feed < 0) return null;
+    start = feed + 1;
+  }
+  let end = start;
+  for (let at = 0; at < length; at += 1) {
+    const feed = text.indexOf("\n", end);
+    if (feed < 0) { end = text.length; break; }
+    end = at === length - 1 ? feed : feed + 1;
+  }
+  return { text: text.slice(start, end), selection: { start, end } };
 }
 
 /** What every step of the service shares: its stored values, its cursors, the caller's reads and the one write window. */
@@ -102,7 +129,7 @@ function materialsCore(projectId: string, ports: SystemMaterialsPorts) {
   async function folderOf(caller: ActionExecutionContext, workspaceId: unknown): Promise<ProjectDirectory> {
     const all = typeof workspaceId === "string" && workspaceId ? await folders(caller) : null;
     const folder = all?.directories.find(item => item.workspace_id === workspaceId);
-    if (!folder) throw unavailable("这个文件夹已不在项目里，请刷新后重新选择文件");
+    if (!folder) throw new ActionError("actions.subject_unavailable", "Workspace folder no longer in project", { text_key: "workbench.materials-stage.error.folder-missing" });
     return folder;
   }
   const read = (caller: ActionExecutionContext, workspaceId: string, path: readonly string[], kind: "directory" | "text", maxBytes?: number) =>
@@ -118,10 +145,10 @@ function materialsCore(projectId: string, ports: SystemMaterialsPorts) {
     return saved.artifact;
   }
   /** Reading another folder than the ports last carried withdraws what they hand on, in the same transaction as the read's own writes. */
-  function switchFolder(graph: PluginInputGraph | null, workspaceId: string) {
+  function switchFolder(graph: PluginInputGraph | null, workspaceId: string, locale?: string | null) {
     if (values.get(LAST_FOLDER_KEY) === workspaceId) return;
     values.set(LAST_FOLDER_KEY, workspaceId);
-    for (const port of Object.values(MATERIALS_PORTS)) graph?.invalidate(MATERIALS_PROVIDER_ID, port, "浏览的文件夹换了，请在这个文件夹里重新固定快照");
+    for (const port of Object.values(MATERIALS_PORTS)) graph?.invalidate(MATERIALS_PROVIDER_ID, port, readWorkbenchText("workbench.materials-stage.folder-switched", locale));
   }
   /** The one write window: after the caller's last wait, its authority asked again in the same turn as the transaction. */
   function commit<T>(caller: ActionExecutionContext, write: () => T): T {
@@ -136,7 +163,7 @@ function materialsCapture({ projectId, ports, cursors, folderOf, read, handOn, s
   /** The text the caller saw: the whole file, checked against its fingerprint, or the window its cursor names, read again. */
   async function seen(caller: ActionExecutionContext, folder: ProjectDirectory, path: readonly string[], input: MaterialsCaptureInput) {
     if (input.cursor !== undefined) {
-      if (!ports.windows) throw new ActionError("actions.service_unavailable", "这里不能分段读取文件");
+      if (!ports.windows) throw new ActionError("actions.service_unavailable", "Ranged file read unavailable", { text_key: "workbench.materials-stage.error.no-range" });
       const from = cursors(caller, folder.workspace_id, path).open(input.cursor);
       const window = await ports.windows(caller, { workspace_id: folder.workspace_id, path }, from);
       if (window.outcome !== "window") throw notText(window);
@@ -144,7 +171,7 @@ function materialsCapture({ projectId, ports, cursors, folderOf, read, handOn, s
     }
     const result = await read(caller, folder.workspace_id, path, "text", WORKSPACE_WINDOW_BYTES);
     if (result.outcome !== "text") throw notText(result);
-    if (input.fingerprint !== result.fingerprint) throw new ActionError("actions.subject_changed", "文件已改变，请刷新并查看后再固定快照");
+    if (input.fingerprint !== result.fingerprint) throw new ActionError("actions.subject_changed", "File changed before snapshot", { text_key: "workbench.materials-stage.error.snapshot-changed" });
     return { text: result.text, start: 0, whole: true };
   }
 
@@ -152,22 +179,22 @@ function materialsCapture({ projectId, ports, cursors, folderOf, read, handOn, s
     const path = parseFilePath(input.path);
     const port = input.port ?? null;
     const ranged = input.start !== undefined || input.end !== undefined;
-    if (port === MATERIALS_PORTS.selection ? !ranged : port !== null && ranged) throw invalid(port === MATERIALS_PORTS.selection ? "选区端口要给出选区范围" : "全文快照不带选区范围");
+    if (port === MATERIALS_PORTS.selection ? !ranged : port !== null && ranged) throw new ActionError("actions.input_invalid", "Snapshot range does not match the output port", { text_key: "common.error.invalid" });
     const folder = await folderOf(caller, input.workspace_id);
     const text = await seen(caller, folder, path, input);
-    if (!ranged && !text.whole) throw invalid("长文件不能整份固定，可以固定其中一段选区");
+    if (!ranged && !text.whole) throw new ActionError("actions.input_invalid", "Whole snapshot requires the complete file", { text_key: "workbench.materials-stage.error.select-range" });
     const base = { workspace: { workspace_id: folder.workspace_id, name: folder.display_name }, path, text: text.text };
     let content: FileSnapshot | FileTextSelection = parseFileSnapshot(base);
     if (ranged) {
       const { start, end } = parseTextSelectionRange(input.start, input.end);
-      if (start < text.start || end > text.start + text.text.length) throw invalid("选区已经失效，请重新选择");
+      if (start < text.start || end > text.start + text.text.length) throw new ActionError("actions.input_invalid", "Selection outside the current window", { text_key: "workbench.materials-stage.error.selection-stale" });
       content = parseFileTextSelection({ ...base, start, end, text: text.text.slice(start - text.start, end - text.start) });
     }
-    if (!fileSnapshotFitsInline(content)) throw new ActionError("actions.input_too_large", "内容超过 1 MiB 的固定上限，可以固定其中一段选区");
+    if (!fileSnapshotFitsInline(content)) throw new ActionError("actions.input_too_large", "Snapshot exceeds 1 MiB", { text_key: "workbench.materials-stage.error.selection-limit" });
     const type = ranged ? { artifact_type_id: FILE_TEXT_SELECTION_TYPE, schema_version: FILE_TEXT_SELECTION_SCHEMA_VERSION }
       : { artifact_type_id: FILE_SNAPSHOT_TYPE, schema_version: FILE_SNAPSHOT_SCHEMA_VERSION };
     const graph = port ? await ports.wiring() : null;
-    if (port && !graph) throw new ActionError("actions.service_unavailable", "这个项目的插件还没有运行，暂时不能交给输出");
+    if (port && !graph) throw new ActionError("actions.service_unavailable", "Project plugins not running for snapshot", { text_key: "workbench.materials-stage.error.project-not-ready" });
     const payload = JSON.parse(JSON.stringify(content)) as ArtifactJsonValue;
     await caller.beforeEffect();
     const saved = commit(caller, () => {
@@ -176,7 +203,7 @@ function materialsCapture({ projectId, ports, cursors, folderOf, read, handOn, s
         return ports.processItems.commands.registerVersion({ project_id: projectId, actor_id: caller.actor_id, artifact_id, version: 1, ...type,
           content: { kind: "inline", payload }, supersedes_version: null, producer, scope: "personal" }).artifact;
       }
-      switchFolder(graph, folder.workspace_id);
+      switchFolder(graph, folder.workspace_id, caller.locale);
       return handOn(graph, port, type, payload, caller.actor_id);
     });
     graph?.evaluateAll();
@@ -192,54 +219,89 @@ function materialsCapture({ projectId, ports, cursors, folderOf, read, handOn, s
  * 成果库's, under its own rules. Either must be available, the caller's own, and name the same file as the reference.
  */
 export function pinnedFile(caller: Pick<ActionExecutionContext, "actor_id">, record: FixedVersionRecord | null, subjectId: string | null, system: boolean) {
-  if (!record || record.availability !== "available" || record.lifecycle_state !== "active") throw unavailable("这份固定的资料已不在，或已失效");
+  if (!record || record.availability !== "available" || record.lifecycle_state !== "active") throw new ActionError("actions.subject_unavailable", "Snapshot missing or inactive", { text_key: "workbench.materials-stage.error.snapshot-missing" });
   const file = SNAPSHOT_TYPES.has(`${record.artifact_type_id}@${record.schema_version}`);
   if (system && (record.producer_plugin_id !== MATERIALS_PROVIDER_ID || record.producer_binding_signature !== SYSTEM_MATERIALS_SOURCE.signature || !file)) {
-    throw new ActionError("actions.subject_incompatible", "这不是平台资料固定下来的版本");
+    throw new ActionError("actions.subject_incompatible", "Not a platform material snapshot", { text_key: "common.error.invalid" });
   }
-  if (record.scope === "personal" && record.owner_actor_id !== caller.actor_id) throw new ActionError("actions.forbidden", "不能读取其他人固定的资料");
+  if (record.scope === "personal" && record.owner_actor_id !== caller.actor_id) throw new ActionError("actions.forbidden", "Cannot read another person's snapshot", { text_key: "workbench.materials-stage.error.private" });
   if (!file) return { record, content: null, selection: undefined };
   const selection = record.artifact_type_id === FILE_TEXT_SELECTION_TYPE;
   const content = selection ? parseFileTextSelection(record.payload) : parseFileSnapshot(record.payload);
-  if (subjectId !== null && workspaceFileSubjectId(content.workspace.workspace_id, content.path) !== subjectId) throw new ActionError("actions.subject_mismatch", "引用与固定的资料不是同一个文件");
+  if (subjectId !== null && workspaceFileSubjectId(content.workspace.workspace_id, content.path) !== subjectId) throw new ActionError("actions.subject_mismatch", "Snapshot does not match the referenced file", { text_key: "common.error.invalid" });
   return { record, content, selection: selection ? { start: (content as FileTextSelection).start, end: (content as FileTextSelection).end } : undefined };
 }
 
-/** Reading a reference back under the caller's current authority: a pinned version exactly, a current file whole or in windows. */
+/**
+ * Reading a reference back under the caller's current authority: a pinned version exactly, a current file whole or in windows, or only
+ * the whole lines its range names; a current folder as its listing.
+ */
 function materialsReader({ projectId, ports, cursors, folders, read }: MaterialsCore) {
+  const title = (path: readonly string[], locale?: string | null) => path.at(-1) ?? readWorkbenchText("workbench.materials-stage.default-material-title", locale);
+  /** A folder as it is now: its one-level listing, folders first and each with a trailing "/", under its revision (`workspaceFolderRevision`). */
+  async function readFolder(caller: ActionExecutionContext, ref: MaterialRef, withText: boolean): Promise<MaterialsReadResult> {
+    if (ref.pin.mode !== "current" || ref.range) throw new ActionError("actions.subject_incompatible", "A folder is read as it is now, whole", { text_key: "common.error.invalid" });
+    const named = resolveWorkspaceFileSubject(ref.subject, await folders(caller));
+    if (!named) throw new ActionError("actions.subject_unavailable", "Folder no longer in project", { text_key: "workbench.materials-stage.error.folder-missing" });
+    const result = await read(caller, named.workspace_id, named.path, "directory");
+    if (result.outcome !== "directory") throw notFolder(result);
+    const revision = await workspaceFolderRevision(result.entries);
+    // Every name the workspace read listed: its own limit is the only one, and its `truncated` says when it stopped short.
+    const names = [...result.entries].sort((a, b) => Number(b.kind === "directory") - Number(a.kind === "directory") || a.name.localeCompare(b.name))
+      .map(entry => entry.kind === "directory" ? `${entry.name}/` : entry.name);
+    return { ref: { subject: ref.subject, pin: { mode: "current", read_revision: ref.pin.read_revision } }, title: title(named.path, caller.locale), read_revision: revision, comparable: true,
+      state: revision === ref.pin.read_revision ? "ok" : "changed", ...(withText ? { text: names.join("\n") } : {}), ...(result.truncated ? { truncated: true as const } : {}) };
+  }
   async function readRef(caller: ActionExecutionContext, ref: MaterialRef, withText: boolean, cursor?: string): Promise<MaterialsReadResult> {
-    const title = (path: readonly string[]) => path.at(-1) ?? "资料";
+    if (ref.subject.kind === WORKSPACE_FOLDER_SUBJECT_KIND) return readFolder(caller, ref, withText);
     // A fixed version is the 成果库's: the source owner checks its own permission, as every other reader of it does. snapshots are this
     // service's own process items, so the action's workspace:read is the whole gate for them.
     const artifactRead = caller.permissions.includes("artifact:read") || caller.permissions.includes("artifacts:read");
     if (ref.pin.mode === "fixed" && !artifactRead) {
-      throw new ActionError("actions.forbidden", "读取成果库固定的资料需要 artifact:read（插件的 artifacts:read 也算）");
+      throw new ActionError("actions.forbidden", "Missing artifact read permission", { text_key: "common.error.forbidden" });
     }
     if (ref.pin.mode === "snapshot" || ref.pin.mode === "fixed") {
       const system = ref.pin.mode === "snapshot", store = system ? ports.processItems : ports.artifacts;
       const { record, content, selection } = pinnedFile(caller, store.query.getArtifactVersion(projectId, ref.pin.version), ref.subject.id, system);
-      if (!content && withText) throw new ActionError("actions.subject_incompatible", "这份成果不是文本资料，请在成果库里打开");
+      if (!content && withText) throw new ActionError("actions.subject_incompatible", "Artifact is not a text material", { text_key: "workbench.materials-stage.error.open-artifact" });
       const owned: MaterialRef = { subject: ref.subject, pin: ref.pin, ...(ref.range ? { range: ref.range } : {}) };
-      const named = content ? title(content.path) : typeof record.metadata.title === "string" && record.metadata.title ? record.metadata.title : "成果";
+      const named = content ? title(content.path, caller.locale) : typeof record.metadata.title === "string" && record.metadata.title ? record.metadata.title : readWorkbenchText("workbench.materials-stage.default-artifact-title", caller.locale);
       return { ref: owned, title: named, read_revision: record.content_digest, comparable: true, state: "ok",
         ...(withText && content ? { text: content.text } : {}), ...(selection ? { selection } : {}) };
     }
-    if (ref.subject.kind !== WORKSPACE_FILE_SUBJECT_KIND) throw new ActionError("actions.subject_incompatible", "这种资料请用它自己的阅读动作");
+    if (ref.subject.kind !== WORKSPACE_FILE_SUBJECT_KIND) throw new ActionError("actions.subject_incompatible", "Unsupported material reader", { text_key: "common.error.invalid" });
     const named = resolveWorkspaceFileSubject(ref.subject, await folders(caller));
-    if (!named) throw unavailable("这个文件所在的文件夹已不在项目里");
+    if (!named) throw new ActionError("actions.subject_unavailable", "File folder no longer in project", { text_key: "workbench.materials-stage.error.folder-missing" });
     const answer = (revision: string, extra: Partial<MaterialsReadResult>): MaterialsReadResult => ({
       ref: { subject: ref.subject, pin: { mode: "current", read_revision: ref.pin.mode === "current" ? ref.pin.read_revision : revision }, ...(ref.range ? { range: ref.range } : {}) },
-      title: title(named.path), read_revision: revision, comparable: !revision.startsWith("size:"),
+      title: title(named.path, caller.locale), read_revision: revision, comparable: !revision.startsWith("size:"),
       state: ref.pin.mode === "current" && revision === ref.pin.read_revision ? "ok" : "changed", ...extra });
+    // Whole lines of a file are cut from it read whole: every later read of the same reference gives the same lines of the same revision.
+    const line = ref.range?.line;
+    if (line !== undefined && cursor !== undefined) throw new ActionError("actions.input_invalid", "A line range is read whole, without a cursor", { text_key: "common.error.invalid" });
     const result = withText && cursor !== undefined ? null : await read(caller, named.workspace_id, named.path, "text", WORKSPACE_WINDOW_BYTES);
-    if (result && result.outcome === "text") return answer(result.fingerprint, withText ? { text: result.text } : {});
+    if (result && result.outcome === "text") {
+      if (line === undefined) return answer(result.fingerprint, withText ? { text: result.text } : {});
+      const lines = wholeLines(result.text, line, ref.range?.length ?? 1);
+      if (!lines) {
+        // The lines are gone because the file changed since the reference was read: said as that change, so a caller that keeps what was
+        // picked names it `changed`. In the file as read, they were never there.
+        if (ref.pin.mode === "current" && ref.pin.read_revision !== result.fingerprint) {
+          throw new ActionError("actions.subject_changed", "Line range outside the file as it is now", { text_key: "workbench.materials-stage.error.selection-stale" });
+        }
+        throw new ActionError("actions.input_invalid", "Line range outside the file", { text_key: "workbench.materials-stage.error.selection-stale" });
+      }
+      return answer(result.fingerprint, { ...(withText ? { text: lines.text } : {}), selection: lines.selection });
+    }
     if (result && result.outcome !== "too-large") {
-      if (!withText && "fingerprint" in result) return answer(result.fingerprint, {});
+      if (!withText && line === undefined && "fingerprint" in result) return answer(result.fingerprint, {});
       throw notText(result);
     }
+    // A file too long for one read has no whole lines to cut: it is read in windows, from the start.
+    if (line !== undefined) throw notText(result!);
     if (!withText) return answer(`size:${result!.outcome === "too-large" ? result!.bytes : 0}`, {});
     // Too long for one read: in windows, each read again under the caller's authority and from the same file as the one before.
-    if (!ports.windows) throw result ? notText(result) : new ActionError("actions.service_unavailable", "这里不能分段读取文件");
+    if (!ports.windows) throw result ? notText(result) : new ActionError("actions.service_unavailable", "Ranged file read unavailable", { text_key: "workbench.materials-stage.error.no-range" });
     const position = cursors(caller, named.workspace_id, named.path);
     const from = cursor === undefined ? null : position.open(cursor);
     const window = await ports.windows(caller, { workspace_id: named.workspace_id, path: named.path }, from);
@@ -253,9 +315,9 @@ function materialsReader({ projectId, ports, cursors, folders, read }: Materials
     return { items: versions.map(version => {
       try {
         const { record, content } = pinnedFile(caller, ports.processItems.query.getArtifactVersion(projectId, version), null, true);
-        if (!content) throw unavailable("这份固定的资料已不在，或已失效");
+        if (!content) throw new ActionError("actions.subject_unavailable", "Snapshot missing or inactive", { text_key: "workbench.materials-stage.error.snapshot-missing" });
         const subject = { kind: WORKSPACE_FILE_SUBJECT_KIND, id: workspaceFileSubjectId(content.workspace.workspace_id, content.path) };
-        return { version, ref: { subject, pin: { mode: "snapshot" as const, version } }, title: content.path.at(-1) ?? "资料", read_revision: record.content_digest };
+        return { version, ref: { subject, pin: { mode: "snapshot" as const, version } }, title: content.path.at(-1) ?? readWorkbenchText("workbench.materials-stage.default-material-title", caller.locale), read_revision: record.content_digest };
       } catch (error) {
         if (!(error instanceof ActionError)) throw error;
         return { version, ref: null, title: null, read_revision: null };
@@ -301,19 +363,19 @@ function materialsFiles({ ports, nested, folders, read }: MaterialsCore) {
       const call = nested(caller, materialsFileSource.content);
       // A file named by another device's folder reads from the folder the person named for it here (SSC-26).
       const named = resolveWorkspaceFileSubject({ id: String(input.subject?.id ?? "") }, await folders(call));
-      if (!named) throw unavailable("这个文件不在当前项目的文件夹里");
-      const title = named.path.at(-1) ?? "文件", format = materialFormatOf(title), media = format?.mime ?? "text/plain";
+      if (!named) throw new ActionError("actions.subject_unavailable", "File outside project folders", { text_key: "workbench.materials-stage.outside" });
+      const title = named.path.at(-1) ?? readWorkbenchText("workbench.materials-stage.default-file-title", caller.locale), format = materialFormatOf(title), media = format?.mime ?? "text/plain";
       // Only inline images and PDFs need the original bytes. SVG stays on the text path.
       const whole = (format?.linked_media && media.startsWith("image/") && media !== "image/svg+xml") || media === "application/pdf";
       let result: WorkspaceFileResult;
       if (whole) {
-        if (!ports.bytes) throw new ActionError("actions.service_unavailable", "这里不能预览整份文件");
+        if (!ports.bytes) throw new ActionError("actions.service_unavailable", "Whole-file preview unavailable", { text_key: "workbench.materials-stage.error.no-full-preview" });
         await read(call, named.workspace_id, named.path.slice(0, -1), "directory");
         result = await ports.bytes(call, { workspace_id: named.workspace_id, path: named.path });
       } else result = await read(call, named.workspace_id, named.path, "text", WORKSPACE_WINDOW_BYTES);
       if (result.outcome === "bytes") return fileContentOf({ subject: input.subject, revision: result.fingerprint, title, media_type: media, bytes: Buffer.from(result.data, "base64") });
       if (result.outcome === "text") return fileContentOf({ subject: input.subject, revision: result.fingerprint, title, media_type: media, text: result.text });
-      if (result.outcome === "missing") throw unavailable("文件已不存在");
+      if (result.outcome === "missing") throw new ActionError("actions.subject_unavailable", "File missing", { text_key: "workbench.native-files.file-no-longer-exists" });
       // Size is checked before binary detection. Office containers cannot be read in text windows. RTF is textual.
       if (result.outcome === "binary" || (result.outcome === "too-large" && format?.office && format.office !== "rtf")) {
         return fileContentOf({ subject: input.subject, revision: "unreadable", title, media_type: media,
@@ -333,12 +395,12 @@ function materialsFiles({ ports, nested, folders, read }: MaterialsCore) {
     bindActionHandler(materialsFileSource.subject, async (input, caller) => {
       const call = nested(caller, materialsFileSource.subject), subject = { kind: WORKSPACE_FILE_SUBJECT_KIND, id: input.subject_id };
       const named = resolveWorkspaceFileSubject(subject, await folders(call));
-      if (!named) throw unavailable("这个文件不在当前项目的文件夹里");
-      const title = named.path.at(-1) ?? "文件", open = { surface: MATERIALS_SURFACE, id: subject.id };
+      if (!named) throw new ActionError("actions.subject_unavailable", "File outside project folders", { text_key: "workbench.materials-stage.outside" });
+      const title = named.path.at(-1) ?? readWorkbenchText("workbench.materials-stage.default-file-title", caller.locale), open = { surface: MATERIALS_SURFACE, id: subject.id };
       const result = await read(call, named.workspace_id, named.path, "text");
       if (result.outcome === "text") return subjectContextPage({ subject, revision: result.fingerprint, title, content: result.text, open }, input, caller);
       if (result.outcome === "too-large") return subjectContextPage({ subject, revision: `size:${result.bytes}`, title, content: "", truncated: true, open }, input, caller);
-      if (result.outcome === "missing") throw unavailable("文件已不存在");
+      if (result.outcome === "missing") throw new ActionError("actions.subject_unavailable", "File missing", { text_key: "workbench.native-files.file-no-longer-exists" });
       throw notText(result);
     }),
   ];
@@ -370,7 +432,7 @@ export function systemMaterialsActionProvider(projectId: string, ports: SystemMa
         const handed = commit(caller, () => {
           values.set(positionKey(caller.actor_id), JSON.stringify({ workspace_id: folder.workspace_id, path }));
           if (!graph || root.outcome !== "directory") return false;
-          switchFolder(graph, folder.workspace_id);
+          switchFolder(graph, folder.workspace_id, caller.locale);
           handOn(graph, MATERIALS_PORTS.files, { artifact_type_id: FILES_COLLECTION_TYPE, schema_version: FILES_COLLECTION_SCHEMA_VERSION }, {
             workspace: { workspace_id: folder.workspace_id, name: folder.display_name },
             collection: { handle: folder.workspace_id, display_name: folder.display_name, entry_count: root.entries.length, truncated: root.truncated },

@@ -2,8 +2,7 @@
 // package's `files` leave out, so no Home release, desktop payload or npm archive carries it; the Host imports this entry only in developer mode.
 export { catalogBoardText } from "./board-text.js";
 export { renderMolisWorkBarSpecimen, renderMolisWorkPrimitiveCatalog } from "./primitive-catalog.js";
-export { renderEnvironmentSection, renderEnvironmentSpecimen } from "./environment-specimens.js";
+export { renderEnvironmentSection, renderEnvironmentSpecimen } from "./foundation-specimens.js";
 export { parseConditionFrame, renderMolisWorkConditionsSpecimen } from "./condition-frame.js";
-export { renderMolisWorkNavigationSpecimen } from "./navigation-specimens.js";
-export { parseAssistantFrame, renderMolisWorkAssistantSpecimen, type AssistantFrameOptions } from "./assistant-board-frame.js";
-export { assistantBoardSamples } from "./assistant-board-samples.js";
+export { renderMolisWorkLineSpecimen } from "./work-line-page.js";
+export { assistantBoardSamples, parseAssistantFrame, renderMolisWorkAssistantSpecimen, type AssistantFrameOptions } from "./assistant-board-frame.js";

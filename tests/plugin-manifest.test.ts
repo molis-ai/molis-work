@@ -1,38 +1,22 @@
-import { declaredRule, declaredScene } from "./fixtures/declared-rules.js";
+import { declaredRule, declaredUse } from "./fixtures/declared-rules.js";
 import { ActionError, intakeMaterial } from "@molis-ai/molis-work-contracts/platform/actions";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import test from "node:test";
-import { assertManifest, inspectActionDeclarations, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
-import type { ActionSceneDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { assertManifest, defineGoalCheckAction, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { ONBOARDING_CODE_ROOT_TAKE_INPUT_SCHEMA, ONBOARDING_TAKE_RESULT_SCHEMA } from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { agentPrompt, declarationsOf, instructionPrompt } from "./fixtures/agent-prompts.js";
-import { declarationManifest } from "./fixtures/declaration-manifest.js";
+import { declarationManifest, declarationIssues, declarationRefusal } from "./fixtures/declaration-manifest.js";
 
 // An earlier import of the package root can hide an initialization cycle in these handlers.
 test("ARCV-08 plugin action and sync handlers load before their manifest is imported", () => {
   for (const file of [
-    "../plugins/native/schedule/dist/missed-runs.js",
+    "../plugins/native/schedule/dist/runs-overview.js",
     "../plugins/native/coding/dist/onboarding-take.js",
   ]) {
     execFileSync(process.execPath, ["--input-type=module", "--eval", "await import(process.argv[1])", new URL(file, import.meta.url).href]);
   }
-});
-
-test("scene result labels belong to a finite recommendation contract", () => {
-  const scene: ActionSceneDefinition = { scene_id: "example.review", version: 1, title: "Review", description: "Review the original note", trigger: "Note submitted",
-    scope: "project", subject_kinds: ["note"], permissions: [], input_schema: { type: "object" },
-    result_type: "molis.behavior-recommendation.v1", recommendation_labels: { ack: "Accept" },
-    result_schema: { type: "object", properties: { suggested_behavior_ids: { type: "array", items: { enum: ["ack", "later"] } } } } };
-  assert.deepEqual(inspectActionDeclarations([], [scene]), []);
-  for (const invalid of [
-    { ...scene, recommendation_labels: { absent: "Not in contract" } },
-    { ...scene, recommendation_labels: { ack: " " } },
-    { ...scene, recommendation_source: "subject-offers" },
-    { ...scene, result_type: "molis.judgment.v1" },
-    { ...scene, result_schema: { type: "object" } },
-  ]) assert.ok(inspectActionDeclarations([], [invalid]).some(problem => problem.includes("推荐名称")));
 });
 
 const PLUGIN_ID = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
@@ -90,7 +74,7 @@ function currentManifest(): Record<string, unknown> {
       subagents: {
         parent_role_ids: ["writers"],
         roles: [
-          { role_id: "subagent-writer", name: "Writer", execution: "workspace-write", parent_role_ids: ["writers"] },
+          { role_id: "subagent-writer", name: "Writer", execution: "operate", parent_role_ids: ["writers"] },
         ],
       },
     },
@@ -106,7 +90,7 @@ function rejects(mutate: (manifest: Record<string, unknown>) => void, needle: st
     (error: unknown) =>
       (error instanceof ActionError && error.kind === "invalid")
       && error.code === "plugin.declaration_invalid"
-      && error.message.includes(needle),
+      && declarationIssues(error).includes(needle),
     `期望因为 ${needle} 被拒绝`,
   );
 }
@@ -125,9 +109,9 @@ test("a Manifest keeps author declarations for ports, events, views, routes and 
   assert.deepEqual(parsePluginManifest(input), input);
 });
 
-test("malformed action permissions fail as manifest errors instead of escaping validation", () => {
-  rejects(m => { m.actions = [{ capability_id: "test.read", action: { effect: "read", permissions: 42 } }]; }, "不完整");
-  rejects(m => { m.action_scenes = [{ scene_id: "test.received", version: 1, permissions: 42 }]; }, "不完整");
+test("malformed action permissions and judgment uses fail as manifest errors instead of escaping validation", () => {
+  rejects(m => { m.actions = [{ capability_id: "test.read", action: { effect: "read", permissions: 42 } }]; }, "incomplete");
+  rejects(m => { m.judgment_uses = [{ use_id: "test.received", subject_kinds: 42 }]; }, "lacks a title");
 });
 
 test("port declarations reject duplicates and groups that name an undeclared port", () => {
@@ -164,25 +148,25 @@ test("views must resolve to declared contributions; ui.commands is retired and r
   rejects((manifest) => {
     const ui = manifest.ui as { views: Array<{ slot: string }> };
     ui.views[0]!.slot = "floating";
-  }, "slot 不合法");
+  }, "invalid slot");
   rejects((manifest) => {
     const ui = manifest.ui as { contributions: string[] };
     ui.contributions = [];
-  }, "未在 ui.contributions 声明");
+  }, "not declared in ui.contributions");
   rejects((manifest) => {
     (manifest.ui as { commands?: unknown[] }).commands = [];
-  }, "ui.commands 已取消");
+  }, "ui.commands is obsolete");
 });
 
 test("routes reject duplicate paths and permissions the Manifest never declared", () => {
   rejects((manifest) => {
     const routes = manifest.routes as Array<{ route_id: string; method: string; path: string }>;
     routes.push({ route_id: "coding.sessions-again", method: "GET", path: "/sessions" });
-  }, "路由路径重复");
+  }, "Duplicate route path");
   rejects((manifest) => {
     const routes = manifest.routes as Array<{ permission?: string }>;
     routes[1]!.permission = "storage:private";
-  }, "未声明的权限");
+  }, "undeclared permission");
 });
 
 test("agent block is checked against the Plugin's own ports, prompts and subagent parents", () => {
@@ -204,10 +188,10 @@ test("agent block is checked against the Plugin's own ports, prompts and subagen
   // A child in the main workspace may run commands (each reviewed) but never write files.
   const checker = currentManifest(), declared = checker.agent as { subagents: { parent_role_ids: string[]; roles: Array<Record<string, unknown>> } };
   declared.subagents.parent_role_ids.push("reader");(checker.prompts as unknown[]).push(...declarationsOf([agentPrompt("checker", "")]));
-  declared.subagents.roles.push({ role_id: "checker", name: "Checker", execution: "workspace-write", parent_role_ids: ["reader"], host_tools: ["read-file", "run-command"] });
+  declared.subagents.roles.push({ role_id: "checker", name: "Checker", execution: "operate", parent_role_ids: ["reader"], host_tools: ["read-file", "run-command"] });
   assert.doesNotThrow(() => parsePluginManifest(checker));
   (declared.subagents.roles.at(-1)!.host_tools as string[]).push("write");
-  assert.throws(() => parsePluginManifest(checker), /只能属于要求独立子目录的父角色/);
+  assert.throws(() => parsePluginManifest(checker), declarationRefusal(/只能属于要求独立子目录的父角色/));
   rejects((manifest) => {
     const agent = manifest.agent as {
       roles: Array<{ role_id: string; subagent_workspaces?: string }>;
@@ -216,30 +200,43 @@ test("agent block is checked against the Plugin's own ports, prompts and subagen
   }, "只能属于要求独立子目录的父角色");
 });
 
+test("a goal check must be the plugin's own action, written with defineGoalCheckAction", () => {
+  const check = defineGoalCheckAction("coding.goal.check", []);
+  const declare = (actions: unknown[]) => (manifest: Record<string, unknown>) => {
+    manifest.actions = actions;
+    (manifest.agent as Record<string, unknown>).conversation_board = { goal_verifier_action: check.capability_id };
+  };
+  const input = currentManifest();
+  declare([check])(input);
+  assert.equal(parsePluginManifest(input).agent!.conversation_board!.goal_verifier_action, "coding.goal.check");
+  rejects(declare([]), "defineGoalCheckAction");
+  rejects(declare([{ ...check, action: { ...check.action, output_type: undefined } }]), "defineGoalCheckAction");
+});
+
 test("ports must agree with the Artifact permissions and declarations they rely on", () => {
   rejects((manifest) => {
     manifest.permissions = [
       { permission: "agent:run", reason: "执行编码任务" },
       { permission: "artifact:read", reason: "读取输入" },
     ];
-  }, "必须声明 artifact:write 权限");
+  }, "require declaring artifact:write permission");
 
   rejects((manifest) => {
     manifest.permissions = [
       { permission: "agent:run", reason: "执行编码任务" },
       { permission: "artifact:write", reason: "保存成果" },
     ];
-  }, "必须声明 artifact:read 权限");
+  }, "require declaring artifact:read permission");
 
   rejects((manifest) => {
     const processItems = manifest.process_items as { produces: unknown[] };
     processItems.produces = [];
-  }, "没有列入 artifacts.produces");
+  }, "missing from artifacts.produces");
 
   rejects((manifest) => {
     const processItems = manifest.process_items as { consumes: unknown[] };
     processItems.consumes = [];
-  }, "没有列入 artifacts.consumes");
+  }, "missing from artifacts.consumes");
 });
 
 test("BCD-15: a code-root intake refuses a query, Home-scoped, shared or reshaped action, a second one in the Manifest, and the retired onboarding field", () => {
@@ -262,7 +259,7 @@ test("BCD-15: a code-root intake refuses a query, Home-scoped, shared or reshape
     refuses(() => parsePluginManifest({ ...base, actions: [{ ...taking, action: { ...taking.action, intake: bad } }] }));
   // The platform hands the folder to one action of a plugin: a second take of the kind would never be called, so it is refused.
   const second = { ...taking, capability_id: "sample.onboarding.take-again", action: { ...taking.action, intake: { ...intake, intake_id: "onboarding.code-root-again" } } };
-  assert.throws(() => parsePluginManifest({ ...base, actions: [taking, second] }), /一个插件只能声明一个/);
+  assert.throws(() => parsePluginManifest({ ...base, actions: [taking, second] }), declarationRefusal(/only one is allowed/));
   // Coding is the first plugin to declare one, and its Manifest passes the same check.
   assert.deepEqual(parsePluginManifest(codingManifest).actions?.filter(item => intakeMaterial(item.action.intake, "code_root")).map(item => item.capability_id), ["coding.onboarding.take"]);
 });
@@ -295,7 +292,7 @@ test("V16 a plugin_uuid is a lowercase UUID: a reverse-domain name, capitals and
   );
 });
 
-test("A1 DOC-10 S-105 parsePluginManifest rejects unknown top-level fields and unknown keys in permissions", () => {
+test("A1 S-105 parsePluginManifest rejects unknown top-level fields and unknown keys in permissions", () => {
   const manifest = {
     plugin_uuid: "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9",
     name: "Notes",
@@ -332,11 +329,11 @@ test("A1 DOC-10 S-105 parsePluginManifest rejects unknown top-level fields and u
   }
 });
 
-test("a scene's default rule cannot share its instruction identity with a second declaration", () => {
-  const scene = declaredScene("fixture.route", declaredRule("example_next"));
+test("a judgment use's default rule cannot share its instruction identity with a second declaration", () => {
+  const use = declaredUse("fixture.route", declaredRule("example_next"));
   const input = declarationManifest({
     permissions: ["fixture:read", "fixture:write"].map(permission => ({ permission, reason: "Route the selected item" })),
-    action_scenes: [scene],
+    judgment_uses: [use],
   });
   const withPrompt = (id: string) => ({ ...input, prompts: declarationsOf([instructionPrompt(id, "")]) });
   assert.doesNotThrow(() => parsePluginManifest(withPrompt("judgment.unrelated")));

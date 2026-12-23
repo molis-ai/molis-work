@@ -1,47 +1,40 @@
-# 把工作过程记成工作记录
+# Recording the work process as work records
 
-采集层：把手动操作、动作调用、各种 AI、工作流、定时与后台执行逐条记成工作记录，带证据快照与覆盖登记，并分清真实、首次读取、补读、导入、试用、回放、演示和系统检查。它只记下发生了什么，不决定业务，也不改任何主人的数据。
+The collection layer. It records manual operations, action calls, every kind of AI, workflows, scheduled runs and background executions one by one as work records, with evidence snapshots and coverage registrations. It tells apart real, first read, catch-up read, import, trial, replay, demo and system check. It only records what happened. It decides no business, and it changes no owner's data.
 
-包名：`@molis-ai/molis-work-service-observation`。工作区内部包，由 Host 装配使用。
+Package name: `@molis-ai/molis-work-service-observation`. A workspace-internal package, assembled and used by the Host.
 
-## 一次典型调用
+## A typical call
 
-一次动作调用结束时，kernel 的结算把这次调用告诉出口（`CallReports.observed`）。Host 把它交给 `ObservationLayer.observed`，这里按规则选出一行 `action.call` 记录放进内存队列：处理器开始前被拒的只留谁、什么动作、错误码；处理器开始后的失败一律不留内容；成功的留下输入与结果（本人页面的读取只留结果的摘要）。队列每 250 毫秒或攒够 200 条写一批：这一批里才做脱敏、带密钥的摘要、压缩和加密，同一份内容只存一次，同时更新覆盖登记。写不进去的那一批按覆盖行记一段「丢失」，被记录的调用照常完成。
+When an action call ends, the kernel's settlement tells the exit about the call (`CallReports.observed`). The Host hands it to `ObservationLayer.observed`. By rule it picks one `action.call` record and puts it in an in-memory queue. A call refused before the handler started keeps only who, which action and the error code. A failure after the handler started never keeps content. A success keeps the input and the result (a read on the person's own page keeps only a summary of the result). The queue writes one batch every 250 milliseconds or once 200 entries pile up. Only in this batch are redaction, the keyed digest, compression and encryption done; the same content is stored once, and the coverage registration is updated at the same time. A batch that cannot be written is recorded as a "lost" span by coverage row, and the call that was recorded completes as usual.
 
-平台服务在一件事开始时用 `sink(service).bind(origin)` 拿一个记录器，之后随时 `record(fact)`；外壳和插件经系统动作 `observation.report` 上报自己前缀下的事实。今天接上的服务：Agent 每一轮（agent-host 的运行投影）、定时唤醒、Schedule 定时会话保存的结果轮次（任务与轮次引用）、授权变化（目录授权、MCP 授权；同意自带历史，不另存）、连接器拉取（按游标分首次读取与补读）、助理面板对一项工作的每次写，工作流程每次交接（插件以自己身份上报），外壳的界面阶段（显示的对象、每分钟停留、呈现的候选与顺序、查找定位）；Onboarding 采用整段在「用户导入」的来源范围里。声明 `draft: true` 的动作（本人没发出的草稿）只记存过，不留输入与结果。完整清单与缺口见 `coverage-plan.ts`，由 `tests/observation-coverage-plan.test.ts` 对照代码核对。
+When a task starts, a platform service takes a recorder with `sink(service).bind(origin)` and can then `record(fact)` at any time. The shell and plugins report facts under their own prefix through the system action `observation.report`. The services connected today: every Agent turn (the run projection of agent-host), scheduled wake-ups, the result turns that Schedule saves for a scheduled session (task and turn references), grant changes (folder grants, MCP grants; consent carries its own history and is not stored again), connector pulls (split into first read and catch-up read by cursor), every write the assistant panel makes to a piece of work, every handoff of Workflows (the plugin reports under its own identity), and the shell's UI stages (the object shown, the stay time per minute, the candidates and order presented, find and locate). The whole Onboarding adoption sits in the source scope "user import". An action that declares `draft: true` (a draft the person has not sent) records only that it was saved, with no input or result. For the full list and the gaps see `coverage-plan.ts`, which `tests/observation-coverage-plan.test.ts` checks against the code.
 
-## 从哪里读代码
+## Where to read the code
 
-公开入口是 [src/index.ts](src/index.ts)。
+The public entry is [src/index.ts](src/index.ts).
 
-| 文件 | 用途 |
+| File | Purpose |
 | --- | --- |
-| [src/service.ts](src/service.ts) | `ObservationLayer`：出口、服务的 sink、全部 `observation.*@1` 公开动作、到期清理与删项目／清插件数据入口 |
-| [src/records.ts](src/records.ts) | 从可信上下文拼一条记录：主人、入口、来源类别、脱敏明细 |
-| [src/exit.ts](src/exit.ts) | 动作调用记什么（设计 §7 的出口表） |
-| [src/report.ts](src/report.ts) | `observation.report`：上报方、前缀、单次与每天限额、暂停短路 |
-| [src/read-actions.ts](src/read-actions.ts) | `observation.records.query`、`evidence.get`、`evidence.list`、`coverage.get`：查询、增量游标、证据解封、对象可解析性核对 |
-| [src/management-actions.ts](src/management-actions.ts) | `observation.settings.get/set`、`space.get`、`cleanup.preview/apply`：暂停／恢复、用途开关、保留期限与手动清理 |
-| [src/holds.ts](src/holds.ts) | `observation.holds.put/release/list`：评测样本留存登记、释放、列表与有效留存记录计算 |
-| [src/access.ts](src/access.ts) | 本人校验、用途开关即时拦截（`use_disabled`）与跨项目读取边界（S-observation-records） |
-| [src/classification.ts](src/classification.ts) | 五类记录（`user`、`ai`、`content`、`flow`、`present`）与覆盖分组纯函数 |
-| [src/cleanup.ts](src/cleanup.ts) | 手动与到期自动清理：预览、单事务删除、回收无引用快照、记录 `expired` 缺口 |
-| [src/space.ts](src/space.ts) | 按记录种类＋证据快照＋项目的实际占用与容量提醒线状态 |
-| [src/management-state.ts](src/management-state.ts) | `writer_state` 中的暂停、用途开关、保留期限、容量提醒线与记录状态计算 |
-| [src/writer.ts](src/writer.ts) | 队列、写批、读取合并、覆盖登记、缺口、每天额度、暂停门与意外退出 |
-| [src/evidence.ts](src/evidence.ts) | 证据快照：脱敏、HMAC 摘要、gzip、加密、回收 |
-| [src/keys.ts](src/keys.ts) | Home 密钥库里的证据密钥与摘要密钥 |
-| [src/lifecycle.ts](src/lifecycle.ts) | 删项目、清除插件数据 |
-| [src/queries.ts](src/queries.ts) | 库底层读取辅助函数 |
-| [src/coverage-plan.ts](src/coverage-plan.ts) | 这一版接上了哪些入口与事实（`OBSERVATION_COVERAGE_PLAN`） |
-| [src/source-scope.ts](src/source-scope.ts) | 来源范围 `withObservationSource` |
-| [src/schema.ts](src/schema.ts) | 采集层的表（Home 块 `observation`，`<Home>/observation/observation.db`）的建表语句，可重复执行、无版本；登记在 `src/lifecycle.ts` 的 `OBSERVATION_HOME_TABLES`（含删项目时删的行 `forgetProject`） |
+| [src/index.ts](src/index.ts) | Public package entry re-exporting `ObservationLayer`, scopes, keys, table registrations, retention setting metadata, low-level readers, snapshot helper, and `OBSERVATION_COVERAGE_PLAN` |
+| [src/service.ts](src/service.ts) | `ObservationLayer`: the exit, the services' sink, all `observation.*@1` public actions, expiry cleanup, and the entries for project deletion and clearing plugin data |
+| [src/records.ts](src/records.ts) | Record construction and ingestion: `withObservationSource` / `currentObservationSource`, `withToolAttempt`, trusted-context `pendingRecord`, structured `failureClass`, action-exit `exitRecord`, and `observation.report` (`handleReport`) |
+| [src/summary.ts](src/summary.ts) | `observation.records.summarize`: the only place that counts work records, one SQL query per class of totals. The Host supplies rates and local model status for cost and cache savings via `ObservationEnvironment.modelBilling` |
+| [src/read-actions.ts](src/read-actions.ts) | `observation.records.query`, `evidence.get`, `evidence.list`, `coverage.get`: queries, incremental cursors, evidence unsealing, object resolvability checks |
+| [src/management-actions.ts](src/management-actions.ts) | `observation.settings.get/set`, retention & space reminder preferences (`RETENTION_KEY`, `retentionActions`, `observationSettingOwner`), `space.get`, `cleanup.preview/apply`, and `holds.put/release/list` |
+| [src/access.ts](src/access.ts) | The person check, project readability guard, the immediate block by a use switch (`use_disabled`), and the cross-project read boundary (S-observation-records) |
+| [src/cleanup.ts](src/cleanup.ts) | Manual and automatic expiry cleanup and L5-15 disk cap enforcement: preview, single-transaction delete, reclaiming unreferenced snapshots, recording `expired` gaps |
+| [src/management-state.ts](src/management-state.ts) | Pause, use switches, retention period, capacity reminder line, `writer_state` upsert helper, and the record state computation |
+| [src/writer.ts](src/writer.ts) | The queue, write batches, read merging, coverage registration, gaps, the pause gate and unexpected exit |
+| [src/lifecycle.ts](src/lifecycle.ts) | Home `observation` block table schemas (`OBSERVATION_HOME_TABLES`, `OBSERVATION_HOLDS_HOME_TABLES`), evidence keys/redaction/HMAC/gzip/encryption/unsealing/reclaiming, hold table helpers, project deletion, and clearing plugin data |
+| [src/queries.ts](src/queries.ts) | Shared observation error codes, timestamp/range and project SQL helpers, record kind and coverage scope classifiers, and low-level database read helpers |
+| [src/coverage-plan.ts](src/coverage-plan.ts) | Which entries and facts this version connects (`OBSERVATION_COVERAGE_PLAN`) |
 
-设计与取舍见 [specs/observation-collection/contract-design.md](../../specs/observation-collection/contract-design.md)。
+For the design and trade-offs, see [specs/observation-collection/contract-design.md](../../specs/observation-collection/contract-design.md).
 
-## 本地开发
+## Local development
 
-以下命令在**仓库根目录**执行，使用 Node.js 24.15+ 与仓库配置的 pnpm。
+Run these commands from the **repository root**, with Node.js 24.15+ and the pnpm the repository configures.
 
 ```bash
 pnpm --filter @molis-ai/molis-work-service-observation build
@@ -51,25 +44,28 @@ pnpm --filter @molis-ai/molis-work-service-observation build
 node scripts/run-tests.mjs tests/observation-layer.test.ts
 ```
 
-## 开发要求
+## Development requirements
 
-- 负责：工作记录、证据快照、覆盖登记与缺口、上报动作 `observation.report`、历史查询与证据读取动作（`records.query`、`evidence.get`、`evidence.list`、`coverage.get`）、记录管理与清理动作（`settings.get/set`、`space.get`、`cleanup.preview/apply`）、评测样本留存动作（`holds.put/release/list`）、用途开关、暂停／恢复、自动与手动清理（留存豁免）、空间占用与容量提醒、来源范围、删项目与清除插件数据时的清理。
-- 不负责：任何业务事实（各主人自己的）；评测样本期望、判分与对比运行（归 `horizontal/evaluation`）。
-- 公开入口：`@molis-ai/molis-work-service-observation`（`src/index.ts`）；合同 `@molis-ai/molis-work-contracts/services/observation`。
-- 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-plugin-sdk`（只用 `defineAction`、`redactSecrets`）、`@molis-ai/molis-work-storage`（建库与本机正文保护）。依赖方向只向下：不 import `apps/`、任何插件包或另一个横向服务的实现；宿主只装配本包。
-- 不变量：
-  - 记录从不抛进、不等待、不拖慢它记的那件事：入队只追加，读库、加密、写盘都在写批里；写失败记成缺口（OCL-15）。
-  - 主人、身份、项目、入口只从可信上下文来；写入方只能写自己前缀下的事实，外壳只经 Host 签发入口凭据的路由（安全不变量 `S-observation-records`）。
-  - 读取动作严格遵守跨项目边界（S-observation-records）与用途开关（OCL-11）：非本人受众只能读当前项目上下文、不得跨项目或用 `lookback`；任一用途关闭后查询与凭已缓存 `record_id` 读证据立即拒 `observation.use_disabled`。
-  - 管理与清理动作仅对本人（`user`）开放；清理只删工作记录与无引用快照并记 `expired` 缺口，绝不删业务原内容；容量提醒线到达后只提醒不自动删记录、不阻断写入（OCL-12）。
-  - 处理器开始前被拒的只留最小一行；处理器开始后任何失败都不存输入与结果（S-12、S-18）。
-  - 证据先脱敏再存，摘要带密钥，正文加密；密钥只在 Home 的密钥库。
-  - 缺失原因各管一件事：`expired` 与 `purged` 只由本包写。
-  - 不常开连接（113-4 ② 第 9 项）：写入器每批借用 Home 块 `observation` 一次，在一个 `homeTransaction` 里写完；读写动作经 `withDatabaseForAction` 同步借用，要等的授权、项目核对放在两次借用之间，借用里从不 `await`。`writer_state.open` 记的是这次运行，首次借用时置 1、`close()` 时置 0；打不开时按退避重试，那一批记成缺口。
-  - 覆盖计划里说「完整」的每种事实都有代码在写，Host 接上的每个服务 sink 都在计划里（`tests/observation-coverage-plan.test.ts`）。
-- 改动后必跑：`node scripts/run-tests.mjs tests/observation-layer.test.ts tests/observation-management.test.ts tests/observation-evaluation-holds.test.ts tests/observation-coverage-plan.test.ts tests/security-invariants-observation-records.test.ts`；改了外壳上报或工作流程的交接加跑 `tests/observation-shell-stages.test.ts tests/observation-workflow-steps.test.ts`
-- 相关手册：[docs/horizontal/observation.md](../../docs/horizontal/observation.md)；通用要求见 [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../docs/system/DEVELOPMENT-REQUIREMENTS.md)。
+- Owns: work records, evidence snapshots, coverage registrations and gaps, the report action `observation.report`, the history query and evidence read actions (`records.query`, `evidence.get`, `evidence.list`, `coverage.get`), the unified summary `records.summarize`, linking tool attempts to actions, the record management and cleanup actions (`settings.get/set`, `space.get`, `cleanup.preview/apply`), the evaluation sample hold actions (`holds.put/release/list`), use switches, pause / resume, automatic and manual cleanup (with the hold exemption), space usage and the capacity reminder, the source scope, and cleanup on project deletion and clearing plugin data.
+- Does not own: any business fact (each owner's own); evaluation sample expectations, scoring and comparison runs (they belong to `horizontal/evaluation`).
+- Public entry: `@molis-ai/molis-work-service-observation` (`src/index.ts`); contract `@molis-ai/molis-work-contracts/services/observation`.
+- Depends on: `@molis-ai/molis-work-contracts`, `@molis-ai/molis-work-plugin-sdk` (only `defineAction` and `redactSecrets`), `@molis-ai/molis-work-storage` (creating the database and local body protection). Dependencies point only downward: it does not import `apps/`, any plugin package or the implementation of another horizontal service; the Host only assembles this package.
+- Invariants:
+  - A record never throws into, waits for or slows down the thing it records: enqueueing only appends, and reading the database, encryption and writing to disk all happen in the write batch. A failed write is recorded as a gap (OCL-15).
+  - Owner, identity, project and entry come only from the trusted context. A writer may write only facts under its own prefix, and the shell only through the route where the Host issues the entry credential (security invariant `S-observation-records`).
+  - Read actions strictly keep the cross-project boundary (S-observation-records) and the use switch (OCL-11): an audience that is not the person may read only the current project's context and may not cross projects or use `lookback`. After any use is closed, queries and evidence reads by an already cached `record_id` are refused at once with `observation.use_disabled`.
+  - The summary and the detail use the same filter and the same permissions. Who can prove which outcome, and by what it is counted, is written only in the contract `observation-parts.ts`, and consumers neither list their own names nor add up by themselves. What cannot be told apart or cannot be read is listed separately, not filled with zero, and not paired by time or name.
+  - Statistics are off by default and available only to the person. Use the rates from the Host’s model settings. With no `modelBilling`, every model’s price is unknown. A missing price cannot establish free use or savings.
+  - A tool id is written only by a scope or a platform service. A same-named field that a plugin or the shell writes in `detail` is dropped. When reporting inside the scope of a turn, the run id follows the scope, and a `work.run_id` a plugin writes does not count. Outside a scope, it is only the owner's own claim.
+  - The management and cleanup actions are open only to the person (`user`). Cleanup deletes only work records and unreferenced snapshots and records an `expired` gap, and never deletes the original business content. After the capacity reminder line is reached, it only reminds: it neither deletes records automatically nor blocks writes (OCL-12).
+  - A call refused before the handler started keeps only a minimal row; any failure after the handler started stores no input or result (S-12, S-18).
+  - Evidence is redacted before it is stored, the digest is keyed, and the body is encrypted. The key lives only in the Home's key store.
+  - Each missing reason owns one thing: `expired` and `purged` are written only by this package.
+  - No always-open connection (113-4 ② item 9): the writer borrows the Home block `observation` once per batch and finishes the writes in one `homeTransaction`. Read and write actions borrow synchronously through `withDatabaseForAction`; the grant and project checks that have to wait sit between two borrows, and a borrow never `await`s. `writer_state.open` records this run, set to 1 on the first borrow and to 0 on `close()`. When the database cannot be opened it retries with backoff, and that batch is recorded as a gap.
+  - Every kind of fact the coverage plan calls "complete" has code writing it, and every service sink the Host connects is in the plan (`tests/observation-coverage-plan.test.ts`).
+- Run after a change: `node scripts/run-tests.mjs tests/observation-layer.test.ts tests/observation-management.test.ts tests/observation-evaluation-holds.test.ts tests/observation-coverage-plan.test.ts tests/observation-summary.test.ts tests/observation-attribution.test.ts tests/security-invariants-observation-records.test.ts`; for changes to the shell reports or the Workflows handoff, add `tests/observation-shell-stages.test.ts tests/observation-workflow-steps.test.ts`
+- Related handbooks: [docs/horizontal/observation.md](../../docs/horizontal/observation.md); for the general requirements see [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../docs/system/DEVELOPMENT-REQUIREMENTS.md).
 
-宿主给自动采集的摘要/密封注入 Storage 的 Keychain cached 模式：不会因本地列表或关闭应用主动请求解锁。未获得原钥匙时沿既有 `not_obtained`/`unavailable` 记录元数据，未知内容不参与读取合并；以后合法解锁只恢复新记录采集，不补写旧正文。明确 evidence.get 的解封沿原凭据访问，HMAC和密文保护不变。回归见 QEA-88/89（`tests/secret-store-keychain-retry.test.ts`、`tests/observation-layer.test.ts`）。
+The Host injects Storage's Keychain cached mode for the digest and seal of automatic collection: a local list or closing the app never asks for an unlock on its own. When the original key is not obtained, the existing `not_obtained` / `unavailable` metadata is recorded, and unknown content takes no part in read merging. A later legitimate unlock only resumes collecting new records and does not write old body text back. An explicit `evidence.get` unsealing still goes through the original credential access, and the HMAC and ciphertext protection stay the same. For the regressions see QEA-88/89 (`tests/secret-store-keychain-retry.test.ts`, `tests/observation-layer.test.ts`).
 
 A report keeps its full fact list, subjects, detail fields, and evidence. Redaction runs before storage. Explicit digest-only records retain their original handling. There is no daily reporter quota. The observation store enforces the L5-15 64 MiB total disk rolling cap (`OBSERVATION_LIMITS.max_disk_bytes`) plus default 90-day rolling retention cleanup (`DEFAULT_RETENTION_MODE = "90"`). Credential redaction scans unmatched PEM delimiters in one pass.

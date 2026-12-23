@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { request } from "node:http";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -58,11 +59,13 @@ async function message(child: ChildProcess, exited: Promise<Exit>, stderr: () =>
   }
 }
 
-async function web(t: TestContext, mode: string, prepare?: (directory: string) => Promise<void>) {
+/** `waits`: the milliseconds a test itself lets pass while the entry runs. */
+async function web(t: TestContext, mode: string, prepare?: typeof seedEntryProject, waits = 0) {
   const directory = mkdtempSync(join(tmpdir(), "molis-desktop-entry-")), report = join(directory, "observed.json");
   const account = await desktopEntryAccount(t);
   const businessHome = await account.prepareHome(directory);
-  try { await prepare?.(businessHome); }
+  let project;
+  try { project = await prepare?.(businessHome); }
   catch (error) { rmSync(directory, { recursive: true, force: true }); throw error; }
   const child = spawn(process.execPath, [...flags, "--import", preload, webEntry, "--home", directory, "--port", String(account.webPort)], {
     cwd: root, stdio: ["ignore", "pipe", "pipe", "ipc"],
@@ -78,7 +81,7 @@ async function web(t: TestContext, mode: string, prepare?: (directory: string) =
     child.once("close", (code, signal) => resolve({ code, signal }));
   });
   // D0169: permit the 10s startup observation plus the production 12s shutdown deadline.
-  const deadline = setTimeout(() => child.kill("SIGKILL"), 25_000);
+  const deadline = setTimeout(() => child.kill("SIGKILL"), 25_000 + waits);
   deadline.unref();
   child.once("close", () => clearTimeout(deadline));
   t.after(async () => {
@@ -94,7 +97,7 @@ async function web(t: TestContext, mode: string, prepare?: (directory: string) =
   assert.equal(typeof ready.port, "number");
   const origin = `http://127.0.0.1:${ready.port}`;
   const identityHeaders = await account.login(directory, origin);
-  return { directory, businessHome, identityHeaders, child, exited, origin, stdout: () => stdout, stderr: () => stderr,
+  return { directory, businessHome, project, identityHeaders, child, exited, origin, stdout: () => stdout, stderr: () => stderr,
     observed: () => JSON.parse(readFileSync(report, "utf8")) as Observed };
 }
 
@@ -121,8 +124,8 @@ function log(stderr: string, directory: string, event: string, area: string, err
 // `dist/extension-host-process/extension-host.js` with node, whose code packages then load `dist/extension-host-process/worker.js`.
 const processEntries = [
   cliEntry, webEntry, join(root, "dist/mcp/server.js"),
-  ...["index", "im-server",
-    "material-pdf-worker", "material-documents-worker", "material-html-worker", "material-office-worker"].map(name => join(root, `apps/local-host/dist/${name}.js`)),
+  ...["index", "im-server"].map(name => join(root, `apps/local-host/dist/${name}.js`)),
+  ...["pdf", "documents", "html", "office"].map(name => join(root, `horizontal/materials/dist/material-${name}-worker.js`)),
   join(root, "apps/local-host/dist/extension-host-process/extension-host.js"),
 ];
 test("every Desktop and Host process entry loads from its build output, each from a fresh module graph", async () => {
@@ -158,6 +161,177 @@ test("RAC-118 Desktop CLI unexpected rejection exits 1 with one safe structured 
   log(failed.stderr, failed.directory, "entry_failed", "cli");
 });
 
+/** The desktop shell as the Host meets it: its requests, its two credentials, and the account window's own calls. */
+function shellOf(f: Awaited<ReturnType<typeof web>>) {
+  const control = readFileSync(join(f.directory, "config", "web-control-token"), "utf8").trim();
+  // Written as `shell_call` in the shell's loopback_http.rs writes them: no cookie and none of the headers a browser or `fetch` adds.
+  const send = (method: string, path: string, credentials: Record<string, string>, body?: { type: string; bytes: string }) => new Promise<{ status: number; body: Record<string, unknown> }>((resolve, reject) => {
+    const outgoing = request(f.origin + path, { method, agent: false, headers: { origin: f.origin, connection: "close", ...(body ? { "content-type": body.type, ...("transfer-encoding" in credentials ? {} : { "content-length": String(Buffer.byteLength(body.bytes)) }) } : {}),
+      ...(method === "GET" ? {} : { "x-molis-work-idempotency-key": randomUUID() }), ...credentials } }, response => {
+      let text = "";
+      response.setEncoding("utf8").on("data", chunk => { text += chunk; }).on("end", () => { resolve({ status: response.statusCode!, body: text ? JSON.parse(text) : {} }); });
+    });
+    outgoing.on("error", reject); outgoing.end(body?.bytes);
+  });
+  const root = { "x-molis-work-control-token": control }, shell = { ...root, ...f.identityHeaders };
+  const personal = (path: string, method = "POST") => send(method, "/api/personal/" + path, shell, method === "GET" ? undefined : { type: "application/json", bytes: "{}" });
+  const prepare = async (intent: string) => {
+    assert.equal((await personal("status?page=main-window", "GET")).status, 200);
+    const started = await personal(`prepare?action=start&page=main-window&intent=${intent}`);
+    assert.equal(started.status, 200);
+    return started.body.id as string;
+  };
+  return { control, send, root, shell, personal, prepare };
+}
+
+test("the desktop shell's own requests reach the signed-in person's space with both of its credentials, and never with one of them, from a page, during a switch or after sign-out", async t => {
+  const f = await web(t, "normal");
+  const { control, send, root, shell, personal, prepare } = shellOf(f);
+  const items = "/api/platform/shelf/items";
+  const admit = (credentials: Record<string, string>, name: string) => send("POST", items, credentials, { type: "application/json",
+    bytes: JSON.stringify({ filename: name, bytes_base64: Buffer.from(name).toString("base64") }) });
+  const kept = () => readFileSync(join(f.businessHome, "plugin-files", "system.shelf", "catalog.json"), "utf8");
+
+  const taken = await admit(shell, "from-the-shell.txt");
+  assert.equal(taken.status, 200, JSON.stringify(taken.body));
+  assert.match(kept(), /from-the-shell\.txt/, "it is kept in the signed-in person's own space");
+  assert.equal(existsSync(join(f.directory, "plugin-files")), false, "and never in the installation's Home");
+  const shelf = await send("GET", "/api/platform/shelf/", shell);
+  assert.equal(shelf.status, 200);
+  assert.ok(Array.isArray(shelf.body.recipes), "the drop wheel reads its recipes from the same place");
+  const journey = randomUUID();
+  assert.equal((await send("POST", "/api/onboarding/context", shell, { type: "application/json", bytes: JSON.stringify({ id: journey }) })).status, 201);
+  const upload = await send("POST", `/api/onboarding/context/${journey}/files?path=notes.md`, { ...shell, "transfer-encoding": "chunked" }, { type: "application/octet-stream", bytes: "# Notes" });
+  assert.equal(upload.status, 201, JSON.stringify(upload.body));
+
+  const refused = async (credentials: Record<string, string>, status: number, why: string) => {
+    const before = kept();
+    assert.equal((await admit(credentials, "refused.txt")).status, status, why);
+    assert.equal(kept(), before, why);
+  };
+  await refused(root, 401, "the installation's control token alone reaches no account's space");
+  await refused(f.identityHeaders, 403, "the native credential alone writes nothing");
+  await refused({ ...f.identityHeaders, "x-molis-work-control-token": "x".repeat(control.length) }, 403, "a wrong control token");
+  await refused({ ...shell, "x-molis-work-native-session": "x".repeat(43) }, 401, "a wrong native credential");
+  for (const page of [{ "sec-fetch-site": "same-origin" }, { "sec-fetch-site": "cross-site" }, { "x-molis-work-page-session": "page" }, { origin: "https://foreign.test" }] as Array<Record<string, string>>)
+    await refused({ ...shell, ...page }, 403, "a page cannot pass for the shell: " + JSON.stringify(page));
+
+  const switching = await prepare("switch");
+  await refused(shell, 409, "while an account switch is being prepared");
+  assert.equal((await personal(`prepare?action=cancel&page=main-window&id=${switching}`)).status, 200);
+  assert.equal((await admit(shell, "after-the-switch-was-called-off.txt")).status, 200);
+  const leaving = await prepare("logout");
+  assert.equal((await personal(`prepare?action=ack&page=main-window&id=${leaving}`)).status, 200);
+  assert.equal((await personal(`logout?page=main-window&preparation=${leaving}`)).status, 200);
+  await refused(shell, 401, "after signing out");
+});
+
+/** Two windows of the signed-in person, each with its own page session, and Shelf pages opened in them. */
+async function pageFiles(t: TestContext, waits = 0) {
+  const f = await web(t, "normal", seedEntryProject, waits), caller = shellOf(f), { send, control } = caller;
+  const prefix = "/projects/" + f.project!.projectId, route = prefix + "/api/host/plugin-page-files";
+  const json = (body: unknown) => ({ type: "application/json", bytes: JSON.stringify(body) });
+  const openWindow = async () => {
+    const { body } = await send("GET", "/api/personal/status", f.identityHeaders);
+    const attached = await fetch(f.origin + "/api/personal/native-attach?ticket=" + String(body.browserSessionTicket), { method: "POST", body: "{}",
+      headers: { origin: f.origin, "content-type": "application/json", "x-molis-work-control-token": control, "x-molis-work-idempotency-key": randomUUID() } });
+    const account = attached.headers.get("set-cookie")!.split(";")[0]!;
+    const html = await fetch(f.origin + prefix, { headers: { cookie: account } });
+    const session = /molis-work-page-session" content="([^"]+)"/u.exec(await html.text())![1]!;
+    return { cookie: [account, ...html.headers.getSetCookie().map(value => value.split(";")[0])].join("; "), "x-molis-work-page-session": session, "sec-fetch-site": "same-origin" };
+  };
+  type Window = Awaited<ReturnType<typeof openWindow>>;
+  const openPage = async (window: Window) => {
+    const opened = await send("POST", prefix + "/api/host/plugin-pages", window, json({ plugin_id: "system.shelf" }));
+    assert.equal(opened.status, 200, JSON.stringify(opened.body));
+    return String(opened.body.page_id);
+  };
+  const keep = async (window: Window, name: string) => {
+    const { body } = await send("POST", "/api/platform/shelf/items", window, json({ filename: name, bytes_base64: Buffer.from(name).toString("base64") }));
+    return (body.item as { relative_path: string }).relative_path;
+  };
+  const register = (window: Window, page: string, operation: string, paths: string[]) =>
+    send("POST", route, { ...window, "x-molis-plugin-page": page }, json({ operation, paths }));
+  /** `plugin_page_files` in the shell's page_files.rs. */
+  const ask = (page: string, operation: string, paths: string[], credentials: Record<string, string> = caller.shell, at = route) =>
+    send("POST", at, credentials, json({ page_id: page, operation, paths }));
+  const contents = async (answer: ReturnType<typeof ask>) => {
+    const { status, body } = await answer;
+    assert.equal(status, 200, JSON.stringify(body));
+    return (body.paths as string[]).map(path => readFileSync(path, "utf8"));
+  };
+  return { ...caller, f, prefix, openWindow, openPage, keep, register, ask, contents };
+}
+
+test("PG-113 the desktop shell gets exactly the files a page registered for one operation, once, and nothing for any other question", async t => {
+  const { f, prefix, root, shell, send, openWindow, openPage, keep, register, ask, contents } = await pageFiles(t);
+  const one = await openWindow(), two = await openWindow(), first = await openPage(one), second = await openPage(two);
+  const a = await keep(one, "a.txt"), b = await keep(one, "b.txt");
+  const registered = async (...input: Parameters<typeof register>) => { assert.deepEqual(await register(...input), { status: 200, body: {} }); };
+  const unregistered = await ask(first, "open", [a]);
+  assert.equal(unregistered.status, 403, "nothing was registered");
+  const refused = async (why: string, ...input: Parameters<typeof ask>) => {
+    const { status, body } = await ask(...input);
+    assert.deepEqual([status, body.code, body.error], [403, unregistered.body.code, unregistered.body.error], why + ": the same answer as with nothing registered");
+  };
+
+  await registered(one, first, "open", [a]);
+  assert.deepEqual(await contents(ask(first, "open", [a])), ["a.txt"]);
+  await refused("a second use", first, "open", [a]);
+
+  await registered(one, first, "copy", [a, b]);
+  await refused("another operation", first, "open", [a, b]);
+  await refused("fewer files", first, "copy", [a]);
+  await refused("more files", first, "copy", [a, b, b]);
+  await refused("another page", second, "copy", [a, b]);
+  await refused("an invented page", randomUUID(), "copy", [a, b]);
+  await refused("outside the page's project", first, "copy", [a, b], shell, "/api/host/plugin-page-files");
+  assert.equal((await ask(first, "copy", [a, b], root)).status, 401, "the control token alone");
+  assert.equal((await ask(first, "copy", [a, b], f.identityHeaders)).status, 403, "the native credential alone");
+  assert.equal((await ask(first, "copy", [a, b], one)).status, 403, "the page's own window is not the shell");
+  assert.equal((await register(two, first, "copy", [b])).status, 403, "another window cannot register for this page");
+  assert.deepEqual(await contents(ask(first, "copy", [a, b])), ["a.txt", "b.txt"], "none of those used the registration up");
+
+  await Promise.all([registered(one, first, "copy", [a]), registered(two, second, "copy", [b])]);
+  await refused("the other page's files", first, "copy", [b]);
+  await refused("the other page's files", second, "copy", [a]);
+  assert.deepEqual(await contents(ask(second, "copy", [b])), ["b.txt"]);
+  assert.deepEqual(await contents(ask(first, "copy", [a])), ["a.txt"]);
+
+  await registered(one, first, "drag", [a]);
+  await registered(one, first, "drag", [b]);
+  await refused("a registration a newer one replaced", first, "drag", [a]);
+  assert.deepEqual(await contents(ask(first, "drag", [b])), ["b.txt"]);
+
+  await registered(one, first, "open", [a]);
+  assert.equal((await send("DELETE", `${prefix}/api/host/plugin-pages/${first}`, one, { type: "application/json", bytes: "{}" })).status, 200);
+  await refused("a closed page", first, "open", [a]);
+  await registered(two, second, "open", [a]);
+  assert.equal((await send("DELETE", "/api/web-session", two, { type: "application/json", bytes: "{}" })).status, 200);
+  await refused("a page whose session ended", second, "open", [a]);
+});
+
+test("PG-113 files a page registered for the desktop shell are not given during a switch, after sign-out or after ten seconds", async t => {
+  const lapse = 10_050;
+  const { personal, prepare, openWindow, openPage, keep, register, ask, contents } = await pageFiles(t, lapse);
+  const window = await openWindow(), page = await openPage(window), file = await keep(window, "a.txt");
+  assert.equal((await register(window, page, "open", [file])).status, 200);
+  await new Promise(resolve => setTimeout(resolve, lapse));
+  assert.equal((await ask(page, "open", [file])).status, 403, "it lapsed");
+
+  assert.equal((await register(window, page, "open", [file])).status, 200);
+  const switching = await prepare("switch");
+  assert.equal((await ask(page, "open", [file])).status, 409);
+  assert.equal((await personal(`prepare?action=cancel&page=main-window&id=${switching}`)).status, 200);
+  assert.deepEqual(await contents(ask(page, "open", [file])), ["a.txt"], "the switch was called off");
+
+  assert.equal((await register(window, page, "open", [file])).status, 200);
+  const leaving = await prepare("logout");
+  assert.equal((await personal(`prepare?action=ack&page=main-window&id=${leaving}`)).status, 200);
+  assert.equal((await personal(`logout?page=main-window&preparation=${leaving}`)).status, 200);
+  assert.equal((await ask(page, "open", [file])).status, 401);
+});
+
 test("RAC-119 Desktop Web normal signal waits for real HTTP and Host cleanup, then exits 0", async t => {
   const f = await web(t, "normal");
   const response = await fetch(`${f.origin}/health`);
@@ -172,8 +346,9 @@ test("RAC-119 Desktop Web normal signal waits for real HTTP and Host cleanup, th
 });
 
 test("RAC-119 Desktop Web stops live SSE and upgraded PTY connections with real cleanup and exit 0", async t => {
-  let projectId = "";
-  const f = await web(t, "live-streams", async directory => { projectId = await seedEntryProject(directory); });
+  const f = await web(t, "live-streams", seedEntryProject);
+  assert.ok(f.project);
+  const { projectId, pluginId, workspaceId } = f.project;
   const stream = await openEntryEventStream(t, f.origin, f.businessHome, projectId, f.identityHeaders);
   const terminal = await openEntryTerminal(t, f.origin, f.businessHome, async program => {
     const panelId = "rac119-live-pty";
@@ -182,9 +357,11 @@ test("RAC-119 Desktop Web stops live SSE and upgraded PTY connections with real 
     assert.deepEqual(await ready, { type: "pty-program-ready", panelId });
     return panelId;
   }, f.identityHeaders);
-  const state = await fetch(`${f.origin}/projects/${projectId}/api/plugins/920e5488-c8d1-41dc-a336-5bcfd3581a69/state`, { headers: f.identityHeaders });
-  assert.equal(state.status, 200);
-  assert.ok("workspace" in await state.json(), "an ordinary plugin read completes while the stream is open");
+  const state = await fetch(`${f.origin}/projects/${projectId}/api/plugins/${pluginId}/state`, { headers: f.identityHeaders });
+  const body = await state.json();
+  assert.equal(state.status, 200, JSON.stringify({ code: body.code, text_key: body.text_key }));
+  assert.ok("workspace" in body, "an ordinary plugin read completes while the stream is open");
+  assert.equal(body.workspace.workspace_id, workspaceId);
   assert.equal(stream.ended(), false);
   assert.equal(terminal.socket.readyState, terminal.socket.OPEN);
   assert.equal(f.child.kill("SIGTERM"), true);
@@ -197,9 +374,9 @@ test("RAC-119 Desktop Web stops live SSE and upgraded PTY connections with real 
 });
 
 test("RAC-119 Desktop Web ends a real SSE whose owner has not ended it before HTTP close", async t => {
-  let projectId = "";
-  const f = await web(t, "live-sse", async directory => { projectId = await seedEntryProject(directory); });
-  const stream = await openEntryEventStream(t, f.origin, f.businessHome, projectId, f.identityHeaders);
+  const f = await web(t, "live-sse", seedEntryProject);
+  assert.ok(f.project);
+  const stream = await openEntryEventStream(t, f.origin, f.businessHome, f.project.projectId, f.identityHeaders);
   assert.equal(stream.ended(), false);
   assert.equal(f.child.kill("SIGTERM"), true);
   assert.deepEqual(await f.exited, { code: 0, signal: null }, JSON.stringify({ stderr: f.stderr(), observed: f.observed() }));

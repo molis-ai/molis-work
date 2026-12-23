@@ -1,12 +1,14 @@
+import { NO_JUDGE } from "./fixtures/judgment-provider.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
+import { JUDGMENT_RESULT_TYPE } from "@molis-ai/molis-work-contracts/platform/actions";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { MolisWorkLocalHost, molisWorkHostProjectReference, projectActionAvailability, recordProjectEnabledConsentAtHome } from "@molis-ai/molis-work-app-local-host";
-import { INBOX_ACTION_PERMISSIONS, inboxActions, inboxNextScene, inboxSceneBindingId } from "@molis-ai/molis-work-plugin-inbox";
+import { INBOX_ACTION_PERMISSIONS, inboxActions } from "@molis-ai/molis-work-plugin-inbox";
 import { todoManifest } from "@molis-ai/molis-work-plugin-todo";
 import { createFunctionsService } from "@molis-ai/molis-work-module-judgment-rules";
 import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -26,15 +28,15 @@ test("system capability pages derive unknown capabilities, bindings, lifecycle a
   // The person turned Feed and Inbox on (batch 113 P3): what they use of the person's accounts (Inbox's connections:use) is agreed as that
   // enable records it, which writing the catalog directly does not, or the plugin does not start.
   await recordProjectEnabledConsentAtHome(home, created.project_id, ["feed", "inbox"].map(builtinPluginUuid));
-  const host = new MolisWorkLocalHost({ homeDirectory: home, functions: { env: {} }, actionAvailability: policy, sceneAvailability: policy });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, functions: {}, actionAvailability: policy });
   const withCatalog = host.configurePersonalPlanning(home, host.ensureWebCatalog(home, openMolisWorkProjectCatalog).withCatalog);
   const server = createMolisWorkWebServer({ homeDirectory: home, localHost: host, controlToken: "capabilities-ui-test-control-token" });
   let enabled = true, calls = 0;
   const definition: ActionDefinition = { capability_id: "unknown.fixture.judge", operation: "command", action: {
     title: '自定义判断 <script>untrusted()</script>', description: "根据真实材料判断下一步", kind: "judgment", effect: "local_write", scope: "home",
-    audiences: ["user"], permissions: [], subject_kinds: ["inbox_entry"], input_schema: inboxNextScene.input_schema,
+    audiences: ["user"], permissions: [], subject_kinds: ["inbox_entry"], input_schema: { type: "object", properties: { content: { type: "string", minLength: 1 } }, required: ["content"] },
     output_schema: { type: "object", properties: { status: { enum: ["ok", "needs_review"] }, suggested_behavior_ids: { type: "array", items: { enum: ["inbox.done"] } } }, required: ["status", "suggested_behavior_ids"] },
-    output_type: inboxNextScene.result_type,
+    output_type: JUDGMENT_RESULT_TYPE,
   } };
   const stop = host.actionRegistry().registerProvider({ provider: { provider_id: "24f0bbe3-43dd-4308-9a25-cd1040e01b82", title: "测试服务", kind: "plugin" },
     definitions: [definition], handlers: [{ ...definition, handle: () => { calls++; return { status: "ok", suggested_behavior_ids: ["inbox.done"] }; } }],
@@ -42,15 +44,14 @@ test("system capability pages derive unknown capabilities, bindings, lifecycle a
   });
   const caller = { actor_id: "web-user", project_id: reference.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [...INBOX_ACTION_PERMISSIONS] };
   try {
-    // Inbox is a plugin of the project: its scene is there once the plugin has started, which an action of its own waits for.
+    // Inbox is a plugin of the project: its slot is there once the plugin has started, which an action of its own waits for.
     await host.actionClient(reference).invoke(caller, inboxActions.readJudgment, {});
-    await host.sceneClient(reference).bind(caller, { binding_id: inboxSceneBindingId(project.project_id), scene_id: inboxNextScene.scene_id,
-      scene_version: inboxNextScene.version, project_id: project.project_id, function: definition, enabled: true, title: "实际入箱绑定" });
-    const functions = createFunctionsService({ home, credential: () => null });
+    await host.actionClient(reference).invoke(caller, inboxActions.changeJudgmentSlot, { use_id: "inbox.next", slot_id: "inbox.next", enabled: true, rule: { capability_id: definition.capability_id, provider_id: "24f0bbe3-43dd-4308-9a25-cd1040e01b82" } });
+    const functions = createFunctionsService({ home, provider: NO_JUDGE });
     try {
       for (const [key, board] of [["global-record", undefined], ["selected-record", project.project_id], ["other-record", "other-project"]] as const) {
-        functions.recordSceneJudgment({ function_key: key, subject: { kind: "mcp_invoke", id: key, ...(board ? { project_id: board } : {}) },
-          scene_id: null, outcome: "ok", suggested_behavior_ids: [], error_code: null });
+        functions.recordUseJudgment({ function_key: key, subject: { kind: "mcp_invoke", id: key, ...(board ? { project_id: board } : {}) },
+          use_id: null, outcome: "ok", suggested_behavior_ids: [], error_code: null });
       }
     } finally { functions.close(); }
     await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
@@ -66,7 +67,7 @@ test("system capability pages derive unknown capabilities, bindings, lifecycle a
       assert.equal(legacy.status, 200);
       assert.equal(legacy.headers.get("location"), null);
     }
-    assert.match(await read(`/settings/judgment-rules?project=${project.project_id}`), /functions-system-editor/);
+    assert.match(await read(`/settings/judgment-rules?project=${project.project_id}`), /capabilities-system-editor/);
     assert.match(workbench, new RegExp(`href="/settings/kit\\?project=${project.project_id}"`));
     assert.doesNotMatch(workbench, /__SYSTEM_CAPABILITIES__/);
     const global = await read(selected);
@@ -75,7 +76,6 @@ test("system capability pages derive unknown capabilities, bindings, lifecycle a
     assert.match(global, /当前范围还没有保存的使用位置/);
     assert.doesNotMatch(global, /交互预览/);
     const scoped = await read(`${selected}&project=${project.project_id}`);
-    assert.match(scoped, /合同兼容/);
     assert.match(scoped, /inbox\.list/);
     assert.match(scoped, /已启用/);
     assert.match(scoped, new RegExp(`project=${project.project_id}`));
@@ -83,7 +83,10 @@ test("system capability pages derive unknown capabilities, bindings, lifecycle a
     assert.match(await read(`/settings/library?q=no-matches&project=${project.project_id}`), /没有符合条件的能力/);
     assert.equal((await fetch(`${base}/settings/library?project=missing`)).status, 404, "unknown scope must not silently show Home");
     enabled = false;
-    assert.match(await read(selected), /测试服务已断开/);
+    const unavailableWords = (JSON.parse(await readFile(new URL("../apps/workbench/resources/locales/zh.json", import.meta.url), "utf8")) as { messages: Record<string, string> }).messages["common.error.unavailable"]!;
+    const disconnected = await read(selected);
+    assert.ok(disconnected.includes(unavailableWords));
+    assert.doesNotMatch(disconnected, /测试服务已断开/, "Decision 97: an unkeyed developer reason is never rendered");
     // A call turned away because the service is disconnected is in the call history, marked as not run (not as failed), with its error code and not the reason.
     await assert.rejects(host.actionClient(reference).invoke(caller, definition, {}), { code: "test.disconnected" });
     const turnedAway = await read(`/settings/history?project=${project.project_id}`);
@@ -92,18 +95,20 @@ test("system capability pages derive unknown capabilities, bindings, lifecycle a
     assert.doesNotMatch(turnedAway, /测试服务已断开|未执行的原因/, "the reason the provider gave is not stored, so it is not shown");
     assert.doesNotMatch(turnedAway, /<span class="is-unavailable">失败<\/span>/);
     enabled = true;
-    assert.doesNotMatch(await read(selected), /测试服务已断开/);
+    const reconnected = await read(selected);
+    assert.ok(!reconnected.includes(unavailableWords));
+    assert.doesNotMatch(reconnected, /capability-unavailable/);
     stop();
     assert.match(await read(selected), /能力已不可访问/);
-    // The same judgment back with subject kinds the scene does not cover: the saved use and the scene say why in the shared words, never the internal code.
+    // The same judgment back with subject kinds the use does not cover: the saved place says why in the shared words, never the internal code.
     const narrowed: ActionDefinition = { ...definition, action: { ...definition.action, subject_kinds: ["feed_item"] } };
     const stopNarrowed = host.actionRegistry().registerProvider({ provider: { provider_id: "24f0bbe3-43dd-4308-9a25-cd1040e01b82", title: "测试服务", kind: "plugin" },
       definitions: [narrowed], handlers: [{ ...narrowed, handle: () => { calls++; return { status: "ok", suggested_behavior_ids: [] }; } }] });
     try {
-      const words = (JSON.parse(await readFile(new URL("../apps/workbench/resources/locales/zh.json", import.meta.url), "utf8")) as { messages: Record<string, string> }).messages["common.scene-mismatch.subject_kinds"]!;
+      const words = (JSON.parse(await readFile(new URL("../apps/workbench/resources/locales/zh.json", import.meta.url), "utf8")) as { messages: Record<string, string> }).messages["common.judgment-mismatch.subject_kinds"]!;
       const mismatched = await read(`${selected}&project=${project.project_id}`);
-      assert.doesNotMatch(mismatched, /scene mismatch:/);
-      assert.match(mismatched, new RegExp(`实际入箱绑定</strong><span>[^<]*(<[^>]*>[^<]*)*? · ${words}</span>`), "the saved use reads the shared words");
+      assert.doesNotMatch(mismatched, /judgment mismatch/);
+      assert.match(mismatched, new RegExp(`收件箱下一步判断(</a>)?</strong><span>[^<]*(<[^>]*>[^<]*)*? · ${words}</span>`), "the saved use reads the shared words");
     } finally { stopNarrowed(); }
     const globalHistory = await read("/settings/history");
     assert.match(globalHistory, /global-record/);
@@ -111,11 +116,10 @@ test("system capability pages derive unknown capabilities, bindings, lifecycle a
     const projectHistory = await read(`/settings/history?project=${project.project_id}`);
     assert.match(projectHistory, /selected-record/);
     assert.doesNotMatch(projectHistory, /global-record|other-record/);
-    assert.match(await read("/settings/connections"), /<h1 id="settings-title">服务连接<\/h1>/);
+    assert.match(await read("/settings/connections"), /<h1 id="settings-title">外部连接<\/h1>/);
     const connectionsPage = await read(`/settings/connections?project=${project.project_id}`);
-    assert.match(connectionsPage, /data-connector-detail="model-api"[\s\S]*data-functions-settings/);
-    assert.match(connectionsPage, /<h3 id="functions-settings-title">/);
-    assert.doesNotMatch(connectionsPage, /<h1 id="functions-settings-title">/);
+    assert.match(connectionsPage, /data-judgment-settings[\s\S]*还没有能用的模型/, "with no model at all, the sentence says what waits and where to choose one");
+    assert.doesNotMatch(connectionsPage, /TypeSafe 账号|data-functions-settings/);
     assert.equal((await fetch(`${base}/settings/functions?project=${project.project_id}`, { redirect: "manual" })).headers.get("location"), `/settings/connections?project=${project.project_id}&connector=model-api`);
     // 外部 AI 工具 holds what each client may use of Molis Work (the former 对外接入) as its second part.
     const runtimes = await read("/settings/runtimes");
@@ -132,7 +136,7 @@ test("system capability pages derive unknown capabilities, bindings, lifecycle a
 test("capabilities library renders localized action title_text, description_text and provider title_text with search and fallback", async () => {
   // Real Host HTTP projection resolves ActionMetadata.title_text, description_text, and provider.title_text and falls back cleanly when omitted.
   const home = await mkdtemp(join(tmpdir(), "capability-i18n-"));
-  const host = new MolisWorkLocalHost({ homeDirectory: home, functions: { env: {} } });
+  const host = new MolisWorkLocalHost({ homeDirectory: home, functions: {} });
   const server = createMolisWorkWebServer({ homeDirectory: home, localHost: host, controlToken: "capabilities-i18n-test-control-token-0123456789" });
   const localizedDef: ActionDefinition = {
     capability_id: "sample.localized.read",

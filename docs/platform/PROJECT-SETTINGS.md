@@ -1,76 +1,83 @@
-# 当前项目设置
+# Current project settings
 
-项目设置管理当前项目共用的配置。项目的文件夹采用两层模型：操作系统已授权的文件夹默认可读；关联到项目的每个文件夹各有一个开关——**只读**或**可读写**。本人新加的文件夹默认可读写；工具带入、本人还没确认的文件夹默认只读，确认后按本人的选择。不设唯一输出目录、没有数量上限，同一个文件夹可以同时关联到多个项目（包括别的项目的默认位置）。每个项目恰好有一个**默认工作目录**：任务（一轮）、终端或写入没指定文件夹时去这里；它总是可读写（不能改成只读，要先选另一个默认工作目录），也不能移除。默认工作目录起初是项目的**默认位置** `<Home>/outputs/<项目>`，第一次在里面写或运行时才建；改选别的默认工作目录时，之前那个仍留在项目里。目录在「项目设置 → 文件夹」里查看和改；平台资料服务与 Git 不指定目录时看默认工作目录。页面在几个目录里看哪一个，是页面自己的状态，项目不记「浏览目录」，所以也没有浏览选择、没有「首选工作区」。
+Project settings manage the configuration the whole project shares. A project's folders follow a two-layer model: a folder the operating system has granted is readable by default, and each folder linked to the project has one switch, **read-only** or **read-write**. A folder the person adds is read-write by default. A folder a tool brought in, which the person has not confirmed yet, is read-only by default and follows the person's choice once confirmed. There is no single output folder and no limit on the number of folders; one folder can be linked to several projects at once (another project's default location included). Every project has exactly one **default working folder**: a task (a turn), a terminal or a write that names no folder goes there. It is always read-write (it cannot be made read-only; pick another default working folder first) and cannot be removed. The default working folder starts as the project's **default location** `<Home>/outputs/<project_id>`, which is created the first time something is written or run in it. When another default working folder is picked, the previous one stays in the project. Folders are viewed and changed in “Project settings › Folders”. The platform's materials service and Git look at the default working folder when no folder is named. Which of several folders a page is looking at is the page's own state. The project records no "browsing folder", so there is no browsing choice and no "preferred workspace".
 
-## 插件读取
+## Reading from a plugin
 
-Contract：`@molis-ai/molis-work-contracts/modules/projects` 的 `projectDirectoryActions`（项目的文件夹）和 `projectSettingsCapabilities`（项目的 Agent 运行时）。
+The `projectDirectoryActions` contract in `@molis-ai/molis-work-contracts/modules/projects` exposes the project's folders.
 
-| 设置项 | Capability ID | 返回 |
+| Setting | Capability ID | Returns |
 | --- | --- | --- |
-| 项目的文件夹 | `projects.directories.get` | `ProjectDirectories`：`directories`（每项是 `ProjectWorkspaceRef` 加 `access`、`default` 与 `state`）、`source_links`、`instructions`、`revision` |
-| 项目的 Agent 运行时 | `projects.settings.runtime.read` | `string \| null`（运行时标识，`null` 是 Home 默认） |
+| The project's folders | `projects.directories.get` | `ProjectDirectories`: `directories` (each a `ProjectWorkspaceRef` plus `access`, `default` and `state`), `source_links`, `instructions`, `revision` |
 
-`directories` 里每个文件夹只出现一次：`access` 是 `read`（只读）或 `read_write`（可读写）；恰好一项 `default: true`（默认工作目录，总是 `read_write`），没有本机文件夹的项目也有（默认位置）。`state` 是 `ok`、`missing`（路径核实不了）或 `not_created`（默认位置还没建，第一次用到才建；读取不建，列出来是空的）。`source_links` 只有 id，没有路径：另一台设备上的目录在这台设备上对应哪个文件夹，只存在本机、不同步。`revision` 是读到的版本，改目录时作 `expected_revision`。
+Each folder appears exactly once in `directories`. `access` is `read` (read-only) or `read_write` (read-write). Exactly one item has `default: true` (the default working folder, always `read_write`); a project with no local folder has one too (the default location). `state` is `ok`, `missing` (the path cannot be verified) or `not_created` (the default location is not created yet; it is created on first use, reading does not create it, and it lists as empty). `source_links` holds ids only, no paths: which folder on this device matches a folder on another device is stored only on this machine and is not synced. `revision` is the version that was read; send it as `expected_revision` when changing folders.
 
-读取经 `services.actions` 调用，能不能调只问统一权限服务（第 113 批 P 0b 起 Manifest 不再列名单）。`projects.directories.get` 的输入是空对象，运行时读取的输入是 `[]`：`context.services.actions.invoke(定义, 输入, control)`，事先可用 `context.services.actions.availability(定义)` 只读检查。统一权限服务不放行的项拒绝；Host 未装配的项返回不可用。不存在全量设置读取、通配授权或任意 key 查询。调用不接受项目编号；Host 根据当前 runtime 的项目返回，不返回其他项目的目录。
+Reads go through `services.actions`, and whether a call is allowed is asked only of the Unified Permission Service (UPS); the Manifest does not list these reads. Pass an empty object to `projects.directories.get` using `context.services.actions.invoke(definition, input, control)`. A plugin may check first, read-only, with `context.services.actions.availability(definition)`. A read that UPS does not allow is refused; a read the Host has not assembled returns unavailable. There is no read of all settings, no wildcard grant and no query by arbitrary key. A call takes no project id: the Host answers for the project of the current runtime and never returns another project's folders.
 
 ```ts
 import { projectDirectoryActions } from '@molis-ai/molis-work-contracts/modules/projects';
-// start(context) 或 route handler 中：
+// In start(context) or a route handler:
 const { directories } = await context.services!.actions!.invoke(projectDirectoryActions.get, {});
 const defaultFolder = directories.find(item => item.default);
 const writable = directories.filter(item => item.access === 'read_write');
 ```
 
-读目录不等于文件读写授权：读文件、Git 和运行都仍经各自的 Host 动作，并在碰磁盘前重新按项目查目录和开关。**只读文件夹谁都只能读**：在只读文件夹里写入或开进程——Git 的暂存、提交、分支、推送与 PR，终端，Agent 的会话和轮次，原生 Character，本机进程的 MCP——会被拒（`projects.directory_read_only`），本人把它改成可读写之后再开；读取始终允许，Skill 照样能读只读文件夹。只读终端（能在只读文件夹里开、但不能写）尚未实现，现在终端仍拒绝只读文件夹。开关存在统一权限服务里（项目分区的空间授权 `dir:write:<workspace_id>`，allow/deny），由 `apps/local-host/src/directory-access.ts` 读写。不指定目录的读写和运行都落在默认工作目录；插件的 Agent（`services.agents.run`）没传 `workspace_id` 时同样在默认工作目录里跑。Coding 并行写手的独立工作树由宿主建、按 `worktree_id` 认，不是项目的目录。项目说明不是此协议的一项。
+Reading the folders is not a grant to read or write files. Reading files, Git and running still go through their own Host actions, which check the project's folders and switches again before they touch the disk. **A read-only folder is read-only for everyone**: writing or starting a process in a read-only folder is refused (`projects.directory_read_only`) until the person makes it read-write. That covers Git stage, commit, branch, push and pull request, terminals, Agent sessions and turns, native Characters, and MCP servers that run as local processes. Reading is always allowed, and Skills can still read a read-only folder. A read-only terminal (one that opens in a read-only folder but cannot write) is not implemented yet; today terminals still refuse read-only folders. The switch is stored in UPS (the project partition's space grant `dir:write:<workspace_id>`, allow or deny). Reads, writes and runs that name no folder land in the default working folder; a plugin's Agent (`services.agents.run`) that passes no `workspace_id` also runs in the default working folder. The separate worktrees of Coding's parallel writers are created by the Host and identified by `worktree_id`; they are not project folders. Project guidance is not part of this protocol.
 
-资料的最近使用和出处与目录同属一个提供方（`system.project-workspaces`）：`materials.recent`、`materials.recent.record`、`materials.origins`，合同在 `platform/project-materials`，规则见 `specs/shared-sources-and-surfaces/spec.md` §2。
+Recent use and origins of materials have the same provider as the folders (`system.project-workspaces`): `materials.recent`, `materials.recent.record` and `materials.origins`. Their contract is in `platform/project-materials`.
 
-## 改目录
+## Changing folders
 
-改目录是本人在项目设置里做的事，只给 `user`，权限 `projects:settings`，每个都带读到的 `expected_revision`（版本已被别的改动推进就以 `actions.conflict` 拒绝，重读再改）；插件、Agent 与 MCP 调不到。
+Changing folders is something the person does in project settings. These actions are for `user` only and need the permission `projects:settings`. Each one carries the `expected_revision` it read: if another change has moved the version on, the change is refused with `actions.conflict`, and the caller reads again and retries. Plugins, Agents and MCP cannot call them.
 
-| 动作 | 做什么 |
+| Action | What it does |
 | --- | --- |
-| `projects.directories.add` | 把本机一个文件夹关联到项目（`workspace_path`，可选 `access`，默认可读写）；路径核实不了时拒绝；对工具带入的文件夹再加一次就是本人确认连入 |
-| `projects.directories.remove` | 让一个文件夹不再关联到项目；磁盘上的文件不动；默认工作目录不能移除 |
-| `projects.directories.set_access` | 把一个文件夹设为只读或可读写（`workspace_id`、`access`）；默认工作目录不能改成只读 |
-| `projects.directories.set_default` | 改默认工作目录：给 `workspace_id`（项目已有的目录）、`workspace_path`（本机路径）或 `default_output: true`（设回默认位置）三选一；目标是本人设成只读的文件夹时拒绝（别的文件夹被选中即可读写，选就是同意，D-16）；之前的默认工作目录仍留在项目里，只有项目自己的默认位置会离开项目（没人选过它，「设回默认位置」随时加回）；旧文件不搬、不删、不覆盖 |
-| `projects.directories.repair` | 文件夹换了位置后重新找到它，只在它失效时允许；目录的身份不变 |
-| `projects.directories.map_source` / `unmap_source` | 把另一台设备的一个目录对应到本机的文件夹，或取消对应 |
-| `projects.directories.set_instructions` | 一轮是否读取默认工作目录里的仓库说明文件（AGENTS.md 等）；打开即确认这个默认工作目录是本人的 |
+| `projects.directories.add` | Links a local folder to the project (`workspace_path`, optional `access`, read-write by default). Refused when the path cannot be verified. Adding a folder a tool brought in once more is the person's confirmation that links it |
+| `projects.directories.remove` | Unlinks a folder from the project; the files on disk stay untouched. The default working folder cannot be removed |
+| `projects.directories.set_access` | Makes a folder read-only or read-write (`workspace_id`, `access`). The default working folder cannot be made read-only |
+| `projects.directories.set_default` | Changes the default working folder. Give exactly one of `workspace_id` (a folder the project already has), `workspace_path` (a local path) or `default_output: true` (back to the default location). Refused when the target is a folder the person set to read-only (any other folder becomes read-write when picked: picking it is consent). The previous default working folder stays in the project; only the project's own default location leaves the project (nobody picked it, and “Use the default location” adds it back at any time). Old files are not moved, deleted or overwritten |
+| `projects.directories.repair` | Finds a folder again after it moved. Allowed only when the folder has stopped working; the folder keeps its identity |
+| `projects.directories.map_source` / `unmap_source` | Maps a folder of another device to a local folder, or removes the mapping |
+| `projects.directories.set_instructions` | Whether a turn reads the repository instruction files (AGENTS.md and the like) in the default working folder. Turning it on confirms that this default working folder is the person's own |
 
-改开关后 catalog 记一条 `project.workspace_access_set` 事件，开关本身写进统一权限服务。页面里的插件要关联目录或把文件夹改成可读写，用 `host.workspaces.add(path)`（关联文件夹）、`host.workspaces.setReadWrite(id)`（把项目已有的文件夹改成可读写），由宿主显示并真实确认，见 `docs/platform/UI-PLATFORM.md`。
+After a switch changes, the catalog records a `project.workspace_access_set` event, and the switch itself is written to UPS. A plugin on a page that needs to link a folder, or to make a folder read-write, uses `host.workspaces.add(path)` (links a folder) or `host.workspaces.setReadWrite(id)` (makes a folder the project already has read-write). The Host shows the request and asks for a real confirmation; see [UI platform](UI-PLATFORM.md).
 
-## 项目的 Agent 运行时
+## The project's Agent Runtime
 
-项目的新会话、方法与 MCP 服务跑在哪个运行时：人在「项目设置 → 常规」里选（`projects.settings.runtime.select`，只有本机用户、`projects:settings`），没选就是平台运行时目录的 Home 默认（`defaultAgentRuntime`：目录顺序里第一个能开会话的）。读取与解析只有一处写法：`resolveProjectRuntime(目录, 读到的选择)`（`contracts/services/agent-host`）。选定的运行时不在目录里、或开不了会话时，新会话与项目的方法、MCP 设置被拒绝，错误说出运行时的名字并指向项目设置，不悄悄换成别的运行时；Characters 的动作目录同样为空。已建的会话仍跑在建它时的运行时上。设置页的选择器只在有一个以上运行时、或已选的运行时不可用时出现，后一种情形里可以改选或恢复默认。读取由统一权限服务判断，不必在 Manifest 里列；没有任何插件能改这个选择。存储见 `docs/system/HOME-DATA.md`。
+`projects.settings.runtime.read` in `projectSettingsCapabilities` takes `[]` and returns the Runtime ID or `null` for the Home default. Only the user, Agent, workflow and MCP audiences may call it.
 
-## 数据和刷新
+This setting decides which Runtime the project's new sessions, Skills and MCP services run in. The person picks it in “Project settings › General” (setting `projects.runtime`, written through `projects.settings.write`, only by the local person, with `projects:settings`). If nobody picked one, it is the Home default from the platform's Runtime catalog (`defaultAgentRuntime`: the first Runtime in catalog order that can open a session). Reading and resolving are written in one place only: `resolveProjectRuntime(runtimes, pickedId)` (`@molis-ai/molis-work-contracts/services/agent-host`). When the picked Runtime is not in the catalog or cannot open a session, new sessions and the project's Skill and MCP settings are refused. The error names the Runtime and points to project settings; nothing quietly switches to another Runtime. The Characters action catalog is empty as well. Sessions that already exist keep running on the Runtime they were created with. The picker on the settings page appears only when there is more than one Runtime, or when the picked Runtime is unavailable; in the second case the person can pick again or restore the default. The permission service checks each read. Only the person can change this choice.
 
-目录事实唯一来源是 catalog（`projects/catalog.db`）的 `workspaces`、`workspace_project_memberships`（`is_default` 一列标出默认工作目录，每个项目恰好一行为 1）和 `workspace_source_links`，不复制目录到设置存储；只读 / 可读写开关只存在统一权限服务（`dir:write:<workspace_id>`），catalog 不存。项目库里没有浏览选择：旧的 `project_browsing_settings` 已在干净 v1 基线中移除，换成每个调用方的「最近用过」`material_recent_uses`。默认位置是 `workspaces` 里真实的一行，建项目时写入，`canonical_path` 记为 `project-output:<project_id>`、不存路径，路径由 Home 与项目编号推导；文件夹在第一次写或运行时才建，建好前 Git 的读取返回空、暂存和提交答「还没有建立，不是 Git 仓库」，平台资料服务列出空目录。
+## Data and refresh
 
-受保护的项目 Web 页面使用 `/projects/<id>/api/project-settings/directories`：GET 读目录（即 `projects.directories.get`），POST `{ change, input }` 做一项改动，`change` 是上表改目录动作名去掉前缀后的一个（`add`、`remove`、`set_access`、`set_default`、`repair`、`map_source`、`unmap_source`、`set_instructions`），`input` 由对应动作自己的 schema 检查；桌面端用系统选文件夹的窗口（`POST /api/workspaces/pick`），浏览器里粘贴路径。这些是可信 Host UI 路由（`apps/local-host/src/project-workspace-http.ts`），不是给插件绕过 Manifest 的 SDK。插件经 `services.actions` 调具名动作。读接口不提供写设置能力。
+The only source of folder facts is the catalog (`projects/catalog.db`): `workspaces`, `workspace_project_memberships` (the `is_default` column marks the default working folder; exactly one row per project is 1) and `workspace_source_links`. Folders are not copied into settings storage. The read-only/read-write switch lives only in UPS (`dir:write:<workspace_id>`); the catalog does not store it. The project database has no browsing choice: the old `project_browsing_settings` is removed from the clean v1 baseline and replaced by each caller's "recently used" list, `material_recent_uses`. The default location is a real row in `workspaces`, written when the project is created. Its `canonical_path` is recorded as `project-output:<project_id>` and stores no path; the path is derived from the Home and the project id. The folder is created the first time something is written or run in it. Until then, Git reads return empty, stage and commit answer “This folder has not been created yet, so it is not a Git repository”, and the platform's materials service lists an empty folder.
 
-Workspace 不再进入产品 catalog 或启动图，也没有 navigator view。旧安装数据和历史 Artifact 保留但不再更新，也不迁移。旧的 `projects.workspaces.*`、`projects.workspace.read`、`projects.settings.workspaces.read` 与 `projects.settings.browsing-workspace.*` 都已删除，不留兼容（`docs/system/CONTRACT-CHANGES.md` §8）；新消费者读 `projects.directories.get`。
+Protected project web pages use `/projects/<id>/api/project-settings/directories`. GET reads the folders (that is, `projects.directories.get`). POST `{ change, input }` makes one change: `change` is one of the change actions in the table above without its prefix (`add`, `remove`, `set_access`, `set_default`, `repair`, `map_source`, `unmap_source`, `set_instructions`), and `input` is checked by that action's own schema. The desktop app uses the system folder picker (`POST /api/workspaces/pick`); in a browser the person pastes a path. These are trusted Host UI routes, not an SDK for plugins to get around the Manifest. Plugins call named actions through `services.actions`. The read interface offers no way to write settings.
 
-平台资料服务与 Git 每次读取，先按页面说的目录（没说就是默认工作目录）向 `projects.directories.get` 核对，异步读取后再核对一次；目录已不属于项目时拒绝，资料服务同时撤回它从原目录交出去的快照（历史固定版本保留）。工作面打开或点击刷新后重新读取。
+Workspace is no longer in the product catalog or the startup graph, and it has no navigator view. Old install data and historical Artifacts are kept but no longer updated, and they are not migrated. The old `projects.workspaces.*`, `projects.workspace.read`, `projects.settings.workspaces.read` and `projects.settings.browsing-workspace.*` are all removed, with no compatibility layer; new consumers read `projects.directories.get`.
 
-## 设置归属清单
+Each time the platform's materials service and Git read, they first check the folder the page named (or the default working folder, if none) against `projects.directories.get`, and they check again after the asynchronous read. If the folder no longer belongs to the project, the read is refused, and the materials service also withdraws the snapshots it handed out from that folder (historical fixed versions are kept). A work surface reads again when it opens or when the person clicks refresh.
 
-| 内容 | 归属与入口 | 本次处理 |
+## Who owns which setting
+
+| Content | Owner and entry point | How it is handled |
 | --- | --- | --- |
-| 项目名称、项目维护、本地数据位置 | 项目设置 → 常规 | 保留；名称属于项目记录 |
-| 关联的文件夹、默认工作目录 | 项目设置 → 文件夹 | 每个文件夹只读或可读写，其中一个是默认工作目录；页面看哪个目录不记在项目里 |
-| 背景、共同要求、约束、协作方式、质量标准 | 项目设置 → 项目说明（平台 `modules/projects`，`projects.guidance.*`） | 平台项目说明契约，第 44 批起归 `modules/projects`，不依赖 Goals，也不纳入通用 KV 设置协议 |
-| 项目审批规则 | `/settings/rules` 页面（平台 `horizontal/permissions`；规划方法是技能目录里的技能，第 41 批起不在项目设置里） | 平台审批规则与可信决定入口（全项目插件共用），不因“设置”改成通用 KV |
-| 外观、模型、Runtime、MCP、Connector、诊断 | 全局设置 | 属于本机/用户，继续共用；不复制到每个项目 |
-| 插件专有长期偏好 | 插件 `settings` contribution / `storage:private` | 设置槽是呈现位置，私有存储不是跨插件配置接口 |
-| Coding 的执行位置、模型、材料、运行配置 | 会话 | 一轮在项目的一个可读写文件夹里跑（没指定就是默认工作目录），或在宿主为这个会话建的独立工作树里跑（开轮时冻结）；目录候选读项目的 `projects.directories.get` |
-| 资料阅读位置、Git 当前差异、固定内容 | 平台资料服务的私有值 / 插件私有状态 / Artifact | 不属于项目设置，由各自的主人管理 |
-| 插件启用、安装、权限、连接凭据 | 项目 catalog / Plugin Runtime / Connector owner | 保留管理契约，不暴露给全部插件 |
+| Project name, project maintenance, local data location | “Project settings › General” | Kept; the name belongs to the project record |
+| Linked folders, default working folder | “Project settings › Folders” | Each folder is read-only or read-write, and one of them is the default working folder; which folder a page shows is not recorded in the project |
+| Background, shared requirements, constraints, way of working, quality bar | “Project settings › Project guidance” (the project guidance service, `projects.guidance.*`) | The platform's project guidance contract, owned by the project guidance service. It does not depend on Goals and is not part of the generic key-value settings protocol |
+| Project approval rules | The `/settings/rules` page (the unified permission service; the planning method is a Skill in the Skill catalog and is not in project settings) | The platform's approval rules and trusted-decision entry point (shared by every plugin in the project). Calling it a "setting" does not turn it into generic key-value storage |
+| Appearance, models, Runtime, MCP, Connector, diagnostics | Global settings | Belong to this machine and this person and stay shared; not copied into every project |
+| A plugin's own long-lived preferences | The plugin's `settings` contribution / `storage:private` | The settings slot is a place to present them; private storage is not a cross-plugin configuration interface |
+| Coding's execution location, model, materials, run configuration | The session | A turn runs in one read-write folder of the project (the default working folder when none is named), or in a separate worktree the Host created for this session (frozen when the turn starts). Folder candidates come from the project's `projects.directories.get` |
+| Material reading position, Git's current diff, pinned content | The materials service's private values / the plugin's private state / Artifact | Not project settings; each owner manages its own |
+| Plugin enablement, installation, permissions, connection credentials | Project catalog / Plugin Runtime / Connector owner | The management contracts stay; they are not exposed to every plugin |
 
-新增设置先明确范围（项目/个人/会话）、唯一 owner、读者和写入入口；有实际跨插件需求时添加具名、定型、单独授权的 capability。不要把所有页面字段自动变成可读项目设置。
+Before adding a setting, settle its scope (project, person or session), its single owner, its readers and its write entry point. When there is a real cross-plugin need, add a named, typed capability with its own grant. Do not turn every page field into a readable project setting automatically.
 
-验证入口：`tests/current-project-settings.test.ts`（权限、隔离、没有浏览选择），`tests/project-directories.test.ts`（目录动作、只读 / 可读写、默认工作目录），`tests/project-directories-read-only.test.ts`、`tests/security-invariants-directory-read-only.test.ts`（只读文件夹拒写），`tests/default-output-first-use.test.ts`（默认位置第一次用到才建），`tests/system-materials-actions.test.ts`、`tests/git-product-http.test.ts`（实际消费与恢复）。
+## In this repository
+
+See [Home storage](../system/HOME-DATA.md) for Runtime selection and [Contract changes](../system/CONTRACT-CHANGES.md) for retired project settings.
+
+The read-only/read-write switch is read and written by `apps/local-host/src/directory-access.ts`. The trusted Host UI routes for project folders are in `apps/local-host/src/project-workspace-actions.ts`.
+
+Tests: `tests/current-project-settings.test.ts` (permissions, isolation, no browsing choice), `tests/project-directories.test.ts` (folder actions, read-only and read-write, the default working folder), `tests/project-directories-read-only.test.ts` and `tests/security-invariants-directory-read-only.test.ts` (writes refused in a read-only folder), `tests/default-output-first-use.test.ts` (the default location is created on first use), `tests/system-materials-actions.test.ts` and `tests/git-product-http.test.ts` (real consumers and recovery).

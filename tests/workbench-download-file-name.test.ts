@@ -7,11 +7,12 @@ import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
+import { createUiFailureView } from "@molis-ai/molis-work-ui-host";
 import { buildSync } from "esbuild";
 
 const LINKS = buildSync({ entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/links.ts", import.meta.url))],
   bundle: true, write: false, format: "iife", globalName: "Links", platform: "browser", target: "es2022" }).outputFiles[0]!.text;
-const FILES = buildSync({ entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/files.ts", import.meta.url))],
+const FILES = buildSync({ entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/links.ts", import.meta.url))],
   bundle: true, write: false, format: "iife", globalName: "Files", platform: "browser", target: "es2022" }).outputFiles[0]!.text;
 
 type Scope = { signal: undefined; assertCurrent(): void; own(release: () => void): void };
@@ -110,4 +111,139 @@ test("PUB-2 UI-1 the actual owner download releases its Blob URL when the page s
   assert.deepEqual(saved, ["signed-package.json"]); assert.deepEqual(revoked, []);
   for (const release of owned) release();
   assert.deepEqual(revoked, ["blob:signed-package"]);
+});
+
+test("downloadFrameFile produces structured request failures on 403 JSON and 502 non-JSON responses", async () => {
+  const CALL_ID = "3f9a2c1d-8b47-4e0a-9c55-0d1f6a7b2e90";
+  let nextResponse: Response = new Response(null, { status: 200 });
+  const request = Object.assign(async () => nextResponse, { text: () => "暂时处理不了，请稍后重试" });
+  const context = vm.createContext({
+    URL, Blob, Response, location: { origin: "http://localhost" }, molisWorkRequest: request,
+    document: { createElement: () => ({ download: "", href: "", hidden: false, click() {}, remove() {} }), body: { append() {} } },
+  });
+  vm.runInContext(LINKS, context);
+  const links = vm.runInContext("Links", context) as Links;
+  const scope: Scope = { signal: undefined, assertCurrent() {}, own() {} };
+
+  nextResponse = new Response(
+    JSON.stringify({ error: "没有权限导出", code: "actions.forbidden", call_id: CALL_ID, recovery: "reconnect" }),
+    { status: 403, headers: { "content-type": "application/json" } },
+  );
+  await assert.rejects(
+    links.downloadFrameFile(new URL("http://localhost/api/plugins/x/file"), "page-1", scope),
+    (error: unknown) => {
+      const e = error as { message?: string; code?: string; status?: number; callId?: string | null; recovery?: string | null };
+      assert.equal(e.message, "没有权限导出");
+      assert.equal(e.code, "actions.forbidden");
+      assert.equal(e.status, 403);
+      assert.equal(e.callId, CALL_ID);
+      assert.equal(e.recovery, "reconnect");
+      return true;
+    },
+  );
+
+  nextResponse = new Response("<html>502 Bad Gateway</html>", { status: 502, headers: { "content-type": "text/html" } });
+  await assert.rejects(
+    links.downloadFrameFile(new URL("http://localhost/api/plugins/x/file"), "page-1", scope),
+    (error: unknown) => {
+      const e = error as { name?: string; message?: string; code?: string; status?: number; callId?: string | null; recovery?: string | null };
+      assert.equal(e.name, "Error");
+      assert.equal(e.message, "暂时处理不了，请稍后重试");
+      assert.equal(e.code, "ui_host.uncoded");
+      assert.equal(e.status, 502);
+      assert.equal(e.callId, null);
+      assert.equal(e.recovery, null);
+      return true;
+    },
+  );
+});
+
+test("pageFiles.loadMedia preserves server refusal copy on 403 JSON, falls back cleanly on 502 HTML, and stays silent on abort", async () => {
+  const CALL_ID = "3f9a2c1d-8b47-4e0a-9c55-0d1f6a7b2e90";
+  const failureView = createUiFailureView({
+    createElement: () => ({} as never),
+    copy: async () => {},
+    readText: () => "暂时处理不了，请稍后重试",
+    setTimeout: () => 0,
+    clearTimeout: () => {},
+  });
+  let nextResponse: Pick<Response, "ok" | "status" | "text" | "blob"> = new Response(null, { status: 200 });
+  const request = Object.assign(async () => nextResponse, { text: failureView.text });
+  const owned: Array<() => void> = [];
+  const scope = {
+    signal: undefined,
+    assertCurrent(signal?: AbortSignal) { if (signal?.aborted) throw new DOMException("Aborted", "AbortError"); },
+    own(release: () => void) { owned.push(release); },
+    observe() {},
+  };
+  const context = vm.createContext({
+    URL, Blob, Response, Event, AbortController, DOMException,
+    HTMLIFrameElement: class {},
+    document: { body: {} },
+    MutationObserver: class { observe() {} disconnect() {} },
+  });
+  vm.runInContext(FILES, context);
+  const filesApi = vm.runInContext("Files", context) as {
+    pageFiles(port: object, scope: object, request: object, copy: object): { loadMedia(element: object, path: string): void };
+  };
+  const files = filesApi.pageFiles({ postMessage() {} }, scope, request, async () => {});
+
+  const makeImage = () => {
+    const attrs = new Map<string, string>();
+    const events: string[] = [];
+    let onErrorEvent: (() => void) | null = null;
+    return {
+      isConnected: true,
+      src: "",
+      attrs,
+      events,
+      waitForError: () => new Promise<void>(resolve => { onErrorEvent = resolve; }),
+      setAttribute(name: string, value: string) { attrs.set(name, value); },
+      getAttribute(name: string) { return attrs.get(name) ?? null; },
+      dispatchEvent(event: { type: string }) {
+        events.push(event.type);
+        if (event.type === "error") onErrorEvent?.();
+        return true;
+      },
+    };
+  };
+
+  // 1. 403 JSON refusal preserves server-localized error copy (previously swallowed by request.text(plainObject)).
+  nextResponse = new Response(
+    JSON.stringify({ error: "没有权限查看图片", code: "actions.forbidden", call_id: CALL_ID }),
+    { status: 403, headers: { "content-type": "application/json" } },
+  );
+  const img403 = makeImage();
+  const err403 = img403.waitForError();
+  files.loadMedia(img403, "/api/plugins/x/media/1");
+  await err403;
+  assert.equal(img403.getAttribute("title"), "没有权限查看图片");
+  assert.deepEqual(img403.events, ["error"]);
+
+  // 2. 502 non-JSON HTML error falls back cleanly without throwing SyntaxError.
+  nextResponse = new Response("<html>502 Bad Gateway</html>", { status: 502, headers: { "content-type": "text/html" } });
+  const img502 = makeImage();
+  const err502 = img502.waitForError();
+  files.loadMedia(img502, "/api/plugins/x/media/2");
+  await err502;
+  assert.equal(img502.getAttribute("title"), "暂时处理不了，请稍后重试");
+  assert.deepEqual(img502.events, ["error"]);
+
+  // 3. Aborted load while reading refusal body does not set title or dispatch a stale error event.
+  const reading = Promise.withResolvers<void>();
+  const resume = Promise.withResolvers<string>();
+  nextResponse = {
+    ok: false,
+    status: 403,
+    text: async () => { reading.resolve(); return resume.promise; },
+    blob: async () => new Blob([]),
+  };
+  const imgAborted = makeImage();
+  files.loadMedia(imgAborted, "/api/plugins/x/media/3");
+  await reading.promise;
+  for (const release of owned) release();
+  resume.resolve(JSON.stringify({ error: "没有权限查看图片", code: "actions.forbidden" }));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(imgAborted.getAttribute("title"), null);
+  assert.deepEqual(imgAborted.events, []);
 });

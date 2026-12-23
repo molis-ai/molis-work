@@ -52,7 +52,8 @@ test("Inbox derives model readiness from Pages while its generation history rema
   assert.equal(pages.available, false); assert.deepEqual(inbox, pages);
   assert.equal(directory.find(view => view.capability_id === inboxActions.pagesResults.capability_id)!.availability.available, true);
   assert.deepEqual(await f.bound.invoke(inboxActions.pagesResults, {}), { items: [], next_cursor: null });
-  await assert.rejects(f.bound.invoke(inboxActions.generatePages, { request_id: "no-model-request", entry_keys: ["unused"], title: "Draft", instructions: "Unused" }), { code: "actions.connection_required" });
+  await assert.rejects(f.bound.invoke(inboxActions.generatePages, { request_id: "no-model-request", entry_keys: ["unused"], title: "Draft", instructions: "Unused" }),
+    { code: "actions.model_required", text_key: "common.error.model-required", recovery: "open_model_settings" });
 });
 
 // W5-01-PAGES-08: Inbox pins Pages by its plugin id (`provider_id` in its consumes list and in
@@ -80,7 +81,8 @@ test("W5-01-PAGES-08 Inbox generates via Pages (a Runtime provider under the sam
   await f.host.closeProject(f.ref);
   const replay = await f.bound.invoke(inboxActions.generatePages, input);
   assert.equal(replay.replayed, true); assert.equal(replay.document.title, "Manual edit"); assert.equal(calls, 1);
-  await assert.rejects(f.bound.invoke(inboxActions.generatePages, { ...input, instructions: "Different" }), /已改变/);
+  await assert.rejects(f.bound.invoke(inboxActions.generatePages, { ...input, instructions: "Different" }),
+    { code: "inbox.invalid", text_key: "inbox.error.request-changed" });
   // S-inbox-entry-key: Pages is given the entry by its key only; the bare id or another owner's key for the same id reaches no material.
   for (const [index, forged] of [entry.entry_id, attentionEntryKey({ owner_plugin_uuid: testPluginUuid("com.example.other-owner"), entry_id: entry.entry_id })].entries()) {
     await assert.rejects(f.bound.invoke(inboxActions.generatePages, { ...input, request_id: `inbox-forged-${index}`, entry_keys: [forged] }), { code: "inbox.entry_not_found" }, forged);

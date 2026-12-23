@@ -199,7 +199,7 @@ for (const changed of ["runtime", "connection"] as const) {
     const server = new MolisWorkServer("runtime", undefined, host, undefined, f.origin, f.starter.ensure);
     t.after(() => server.close());
     const result = server.callTool("molis_work_v1_context_resolve", {});
-    const rejected = assert.rejects(result, changed === "runtime" ? { code: "mcp.context_changed" } : /MCP 项目连接已变化/);
+    const rejected = assert.rejects(result, { code: changed === "runtime" ? "mcp.context_changed" : "actions.conflict", text_key: "workbench.mcp-access.error.rediscover" });
     await entered;
     if (changed === "runtime") server.runtimeContextHost = { ...host, homeDirectory: join(f.home, "another-home") };
     else server.runtimeConnection = { projectId: "changed-project", databasePath: join(f.home, "never-open.sqlite"), webBaseUrl: f.origin };
@@ -270,11 +270,11 @@ test("P1-33 localhost-07 S-inflight-dedupe: cancelling caller A during shared co
   await entered;
   assert.equal(connectCount, 1, "concurrent callers coalesce onto one in-flight account.connect");
 
-  abortA.abort(new ActionError("actions.cancelled", "caller A cancelled"));
+  abortA.abort(new ActionError("actions.cancelled", "caller A cancelled", { text_key: "" }));
   const resA = await reqA as { result?: { isError?: boolean; content?: Array<{ text?: string }> } };
   assert.equal(resA?.result?.isError, true, "caller A returns an error result immediately when cancelled");
   assert.match(resA?.result?.content?.[0]?.text ?? "", /actions\.cancelled/);
-  assert.match(resA?.result?.content?.[0]?.text ?? "", /caller A cancelled/);
+  assert.doesNotMatch(resA?.result?.content?.[0]?.text ?? "", /caller A cancelled/, "Decision 97: developer message is never sent to MCP clients");
   assert.equal(connectAborted, false, "cancelling caller A must not abort shared account.connect while caller B waits");
 
   releaseConnect();
@@ -295,11 +295,11 @@ test("P1-33 localhost-07 S-inflight-dedupe: cancelling caller A during shared co
   await entered;
   assert.equal(connectCount, 2, "new context starts a fresh account.connect");
 
-  abortSolo.abort(new ActionError("actions.cancelled", "solo cancelled"));
+  abortSolo.abort(new ActionError("actions.cancelled", "solo cancelled", { text_key: "" }));
   const resSolo = await reqSolo as { result?: { isError?: boolean; content?: Array<{ text?: string }> } };
   assert.equal(resSolo?.result?.isError, true, "solo caller returns an error result when cancelled");
   assert.match(resSolo?.result?.content?.[0]?.text ?? "", /actions\.cancelled/);
-  assert.match(resSolo?.result?.content?.[0]?.text ?? "", /solo cancelled/);
+  assert.doesNotMatch(resSolo?.result?.content?.[0]?.text ?? "", /solo cancelled/, "Decision 97: developer message is never sent to MCP clients");
   // Wait briefly for the aborted socket close event to reach the test listener.
   for (let i = 0; i < 40 && !connectAborted; i++) await delay(10);
   assert.equal(connectAborted, true, "cancelling the last waiter aborts the underlying in-flight account.connect");

@@ -1,3 +1,4 @@
+import { pressSideTool } from "./fixtures/workbench-bar.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -9,12 +10,12 @@ import { openGoalBrowser } from "./fixtures/goal-browser.js";
 // over, and opening and closing the Assistant with its list, side pane and bell, keep the page's nodes and listeners where they were, and its own arrays do not grow with the count (a
 // closed pane's way back used to stay in the workspace's history map, one entry per pane ever opened).
 
-test("VUX-36: splitting and closing, switching plugins, the side panel and the Assistant, again and again, leave nothing behind", { timeout: 420_000 }, async (t) => {
+test("VUX-36: splitting and closing, switching plugins, the side panel and the Assistant, again and again, leave nothing behind", { timeout: 540_000 }, async (t) => {
   const browser = await openGoalBrowser(t, "seeded"); if (!browser) return;
   const { evaluate, waitFor, navigate, command, sessionId, origin, projectId } = browser;
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
   await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=${builtinPluginUuid("todo")}` }, sessionId));
-  await waitFor(`document.querySelector('[data-assistant-composer]') && document.querySelector('button[data-work-surface-open="${builtinPluginUuid("todo")}"].is-current')`, 20_000);
+  await waitFor(`document.querySelector('[data-assistant-composer]') && document.querySelector('button[data-work-surface-open="${builtinPluginUuid("todo")}"][aria-current=page]')`, 20_000);
   const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
   const measure = () => domCounters(command, sessionId);
   const split = async () => {
@@ -23,23 +24,26 @@ test("VUX-36: splitting and closing, switching plugins, the side panel and the A
     await evaluate("document.querySelector('[data-layout-split=right]').click()");
     await waitFor("document.querySelectorAll('.tab-pane').length >= 2", 10_000);
     await pause(250);
-    await evaluate("[...document.querySelectorAll('.tab-pane-close')].filter((button) => button.getClientRects().length).pop().click()");
-    await waitFor("document.querySelectorAll('.tab-pane').length < 2", 10_000);
+    // Merge into the original document, not the new empty Home pane. The next cycle must start on Todo too.
+    await browser.click("[data-tab-pane]:first-of-type [data-tab-id][aria-current] .tab-item-trigger");
+    await browser.click("[data-layout-open]");
+    await browser.click("[data-layout-action=merge]");
+    await waitFor("document.querySelectorAll('.tab-pane').length === 1 && document.querySelector('[data-titlebar-tabs] [data-tab-id][aria-current]')", 10_000);
     await pause(150);
   };
   const switchAround = async (settle = false) => {
     for (const plugin of ["coding", "pages", "issues", "todo"].map(builtinPluginUuid)) {
-      await evaluate(`document.querySelector('button[data-work-surface-open="${plugin}"]').click()`);
-      await waitFor(`document.querySelector('button[data-work-surface-open="${plugin}"].is-current')`, 15_000);
+      await browser.click(`[data-plugin-strip] [data-work-surface-open="${plugin}"]`);
+      await waitFor(`document.querySelector('button[data-work-surface-open="${plugin}"][aria-current=page]')`, 15_000);
       if (settle) await waitFor(`document.querySelector('[data-work-surface="${plugin}"]:not([data-pane-clone])')?.dataset.uiClientState === 'ready'`, 30_000);
       await pause(250);
     }
   };
   const side = async () => {
-    // 07-1 S4b: the bar has no side button; the side opens from its current glyph in the titlebar and, having no close button
-    // of its own since 07-S1, collapses from the layout menu (收起右侧) or ⌘\.
-    await evaluate("document.querySelector('[data-side-tabs] [data-side-tab][aria-selected=true]').click()"); await waitFor("document.body.dataset.sideOpen === 'true'", 10_000); await pause(200);
-    await evaluate("document.querySelector('[data-layout-open]').click()"); await evaluate("document.querySelector('[data-layout-action=side]').click()"); await waitFor("document.body.dataset.sideOpen !== 'true'", 10_000); await pause(150);
+    await pressSideTool(browser, "files");
+    await waitFor("document.body.dataset.sideOpen === 'true'", 10_000);
+    await browser.click("[data-side-block=files] [data-side-close]");
+    await waitFor("document.body.dataset.sideOpen !== 'true'", 10_000);
   };
   // The Assistant: its panel on a new work, the 更多 menu, a list of the information column and the bell, each opened and
   // closed, and the conversation maximised and restored (底栏第十三版: no tab row; the lists are the column's tabs).
@@ -48,8 +52,11 @@ test("VUX-36: splitting and closing, switching plugins, the side panel and the A
   const assistant = async () => {
     await evaluate("document.dispatchEvent(new CustomEvent('molis:assistant-open', { detail: { new: true } }))");
     await waitFor(shown("[data-assistant-panel]"), 10_000); await pause(150);
-    for (const toggle of ["[data-assistant-more]", '[data-info-tab="now"]', "[data-assistant-attention]"]) {
-      if (!(await evaluate<boolean>(shown(toggle)))) continue;
+    for (const toggle of ["[data-assistant-more]", '[data-info-tab="now"]']) {
+      if (toggle === '[data-info-tab="now"]' && !(await evaluate<boolean>(shown(toggle)))) {
+        await browser.click("[data-assistant-side-toggle]");
+      }
+      await waitFor(shown(toggle));
       toggled.add(toggle);
       await evaluate(`document.querySelector('${toggle}').click()`); await pause(150);
       await evaluate(`document.querySelector('${toggle}').click()`); await pause(100);
@@ -61,6 +68,12 @@ test("VUX-36: splitting and closing, switching plugins, the side panel and the A
     }
     await evaluate("document.querySelector('[data-assistant-panel-close]').click()");
     await waitFor(`!${shown("[data-assistant-panel]")}`, 10_000); await pause(150);
+    await browser.click("[data-bar-you]");
+    await browser.click("[data-bar-notices]");
+    await waitFor(shown("[data-assistant-notices]"));
+    await evaluate("document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))");
+    await waitFor(`!${shown("[data-assistant-notices]")}`);
+    toggled.add("[data-bar-notices]");
   };
   const cases: Array<[string, (warmup?: boolean) => Promise<void>, number]> = [["split and close", split, 60], ["switch four plugins", (warmup) => switchAround(Boolean(warmup)), 10], ["open and close the side panel", side, 30],
     ["open and close the Assistant, its list, side and bell", assistant, 30]];
@@ -79,6 +92,6 @@ test("VUX-36: splitting and closing, switching plugins, the side panel and the A
     // gave 48 more, so 60 give about 70. Plain objects are not checked: caches the engine keeps for a while move their count by a hundred either way.
     assert.ok(after.arrays - before.arrays < 40, `${name} ×${times}: arrays ${before.arrays} → ${after.arrays}`);
   }
-  // A new work has its menu, its lists and maximise; the bell shows only while something waits, which the seeded Home may not have.
-  assert.ok(toggled.has("[data-assistant-more]") && toggled.has('[data-info-tab="now"]') && toggled.has("[data-assistant-expand]"), `toggled: ${[...toggled].join(", ")}`);
+  // Notices can be opened from the personal menu even when none are waiting.
+  assert.ok(toggled.has("[data-bar-notices]") && toggled.has("[data-assistant-more]") && toggled.has('[data-info-tab="now"]') && toggled.has("[data-assistant-expand]"), `toggled: ${[...toggled].join(", ")}`);
 });

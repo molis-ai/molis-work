@@ -1,5 +1,5 @@
-import { webSurfaceSession } from "./web-sessions.js";
-import { pluginPagesFor } from "./plugin-page-authority.js";
+import { webSurfaceSession, hostLog } from "@molis-ai/molis-work-host-base";
+import { homeLayoutChanged, pluginPagesFor } from "./plugin-page-authority.js";
 import { ActionError, READ_ONLY_EFFECTS, bindActionClient, bindActionHandler, narrowAllowedEffects, requireSynchronous, type ActionClient, type ActionExecutionContext, type ActionProviderRegistration, type ActionSubjectContext, type ActionView, type SubjectContextRequest, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { compileActionSchema, type RetainedActionDirectory } from "@molis-ai/molis-work-kernel";
 import { CONTEXT_RELATION_TYPES } from "@molis-ai/molis-work-contracts/modules/context-ledger";
@@ -10,16 +10,16 @@ import { type PresentationOverviewPage, type PresentationValues, type Presentati
 import { readPresentationOverview } from "@molis-ai/molis-work-plugin-sdk";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { UiSlotDescriptor } from "@molis-ai/molis-work-contracts/platform/ui";
+import { SKILLS_PROVIDER_ID, skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
 import { homeLayoutActions, surfaceCompositionActions, SURFACES_PROVIDER_ID, type SurfaceSlot } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { attentionSurfaceEntries } from "./attention-reader.js";
-import { createHomeLayouts, createSurfaceCorrections, SurfaceCompositionService, type SurfaceComposePorts, type SurfaceCorrectPorts, type SurfacePlugin } from "@molis-ai/molis-work-service-surfaces";
-import { hostLog } from "./host-log.js";
+import { createHomeLayouts, createSurfaceCorrections, surfaceCandidates, SurfaceCompositionService, type SurfaceComposePorts, type SurfaceCorrectPorts, type SurfacePlugin } from "@molis-ai/molis-work-service-surfaces";
 import type { PlacementHost } from "./placement-actions.js";
-import { installedPluginEntries } from "./plugin-installation-directory.js";
-import type { LocalProjectDatabase } from "./project-database.js";
-import { projectPluginPlatform, runningProjectPluginState } from "./project-plugins.js";
-import { objectStageLocation, surfaceHomeDirectory, type SurfaceHomeCatalogReader } from "./surface-home-directory.js";
-import { surfaceSampleFor, retainSurfaceDirectory } from "./surface-read-sample.js";
+import { isMcpToolCapability } from "@molis-ai/molis-work-service-connectors";
+import { installedPluginEntries } from "./installed-stage-identity.js";
+import type { LocalProjectDatabase } from "./project-database-schema.js";
+import { projectPluginPlatform, runningProjectPluginState } from "./project-plugin-state.js";
+import { objectStageLocation, retainSurfaceDirectory, surfaceHomeDirectory, surfaceSampleFor, type SurfaceHomeCatalogReader } from "./surface-home-directory.js";
 import { pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 interface SurfaceHostPorts {
@@ -68,11 +68,11 @@ export function surfaceActionProvider(ports: SurfaceHostPorts): ActionProviderRe
     const sample = slot && caller.audience === "user" ? surfaceSampleFor(store, slot) : undefined;
     const current = () => {
       sample?.request?.assertCurrent();
-      if (caller.project_id !== projectId) throw new ActionError("actions.scope_mismatch", "调用上下文与项目不一致");
-      if (!store.db.open) throw new ActionError("actions.host_closed", "项目运行环境已关闭");
+      if (caller.project_id !== projectId) throw new ActionError("actions.scope_mismatch", "Caller project mismatch", { text_key: "common.error.forbidden" });
+      if (!store.db.open) throw new ActionError("actions.host_closed", "Project runtime closed", { text_key: "workbench.local.error.project-closed" });
       caller.signal?.throwIfAborted();
       if (needsAttention && !caller.permissions.includes(PLUGIN_ATTENTION_READ_PERMISSION)) {
-        throw new ActionError("actions.forbidden", "插件没有读取等你条目的权限");
+        throw new ActionError("actions.forbidden", "Plugin lacks attention read permission", { text_key: "workbench.surfaces.error.attention-permission" });
       }
       requireSynchronous(caller.assert_authority_current?.(undefined, needsAttention ? [PLUGIN_ATTENTION_READ_PERMISSION] : undefined));
     };
@@ -101,7 +101,7 @@ export function surfaceActionProvider(ports: SurfaceHostPorts): ActionProviderRe
         } } : {}),
         keepFallback: proof => {
           const entry = sample.catalog.entries.find(item => item.plugin === proof.plugin);
-          if (!entry) throw new ActionError("actions.provider_changed", "原对象的安装已变化");
+          if (!entry) throw new ActionError("actions.provider_changed", "Subject installation changed", { text_key: "workbench.installed.error.changed" });
           sample.fallbacks.set(JSON.stringify([proof.subject.kind, proof.subject.id]), proof);
           return Boolean(objectStageLocation(entry, proof.open));
         },
@@ -129,31 +129,45 @@ export function surfaceActionProvider(ports: SurfaceHostPorts): ActionProviderRe
   // The person's home layout: theirs in this project, read and changed by them or the assistant working for them.
   const layout = (caller: ActionExecutionContext) => {
     const current = () => {
-      if (caller.project_id !== projectId) throw new ActionError("actions.scope_mismatch", "调用上下文与项目不一致");
-      if (!store.db.open) throw new ActionError("actions.host_closed", "项目运行环境已关闭");
+      if (caller.project_id !== projectId) throw new ActionError("actions.scope_mismatch", "Caller project mismatch", { text_key: "common.error.forbidden" });
+      if (!store.db.open) throw new ActionError("actions.host_closed", "Project runtime closed", { text_key: "workbench.local.error.project-closed" });
       caller.signal?.throwIfAborted();
       requireSynchronous(caller.assert_authority_current?.());
     };
     current();
     return { layouts: createHomeLayouts(store.db, caller), control: { beforeEffect: caller.beforeEffect, current }, now: () => ports.now().toISOString() };
   };
+  /** The home may be open in another tab, or beside the assistant that made this change: it draws what is kept before it saves over it. */
+  const announced = async <Result>(written: Result | Promise<Result>): Promise<Result> => {
+    const result = await written;
+    if (ports.homeDirectory) homeLayoutChanged(ports.homeDirectory, projectId);
+    return result;
+  };
   return {
     provider: { provider_id: SURFACES_PROVIDER_ID, kind: "system", title: "操作面组合", title_text: { owner: "workbench", key: "workbench.provider.surfaces" }, project_id: projectId },
     definitions: SURFACE_ACTION_DEFINITIONS,
     handlers: [
       bindActionHandler(surfaceCompositionActions.compose, (input, caller) => service.compose(input, forCall(caller, input.slot.kind))),
-      bindActionHandler(surfaceCompositionActions.correct, (input, caller) => service.correct(input, forCall(caller, input.slot.kind))),
+      bindActionHandler(surfaceCompositionActions.correct, (input, caller) => {
+        const corrected = service.correct(input, forCall(caller, input.slot.kind));
+        return input.slot.kind === "home" ? announced(corrected) : corrected;
+      }),
+      bindActionHandler(surfaceCompositionActions.candidates, async (_input, caller) => {
+        const own = bindActionClient(client, () => caller);
+        const [views, { skills }] = await Promise.all([own.discover(), own.invoke({ ...skillCatalogActions.list, provider_id: SKILLS_PROVIDER_ID }, {})]);
+        return { candidates: surfaceCandidates(views, skills, view => isMcpToolCapability(view.capability_id)) };
+      }),
       bindActionHandler(homeLayoutActions.read, (_input, caller) => layout(caller).layouts.read()),
-      bindActionHandler(homeLayoutActions.save, (input, caller) => { const { layouts, control, now } = layout(caller); return layouts.save(input.layout, control, now); }),
-      bindActionHandler(homeLayoutActions.undo, (_input, caller) => { const { layouts, control, now } = layout(caller); return layouts.undo(control, now); }),
-      bindActionHandler(homeLayoutActions.reset, (_input, caller) => { const { layouts, control, now } = layout(caller); return layouts.reset(control, now); }),
+      bindActionHandler(homeLayoutActions.save, (input, caller) => { const { layouts, control, now } = layout(caller); return announced(layouts.save(input.layout, control, now)); }),
+      bindActionHandler(homeLayoutActions.undo, (_input, caller) => { const { layouts, control, now } = layout(caller); return announced(layouts.undo(control, now)); }),
+      bindActionHandler(homeLayoutActions.reset, (_input, caller) => { const { layouts, control, now } = layout(caller); return announced(layouts.reset(control, now)); }),
     ],
   };
 }
 
 function retainCatalog(original: ReturnType<typeof surfaceHomeDirectory> | undefined, plugins: readonly SurfacePlugin[], sample: ReturnType<typeof surfaceSampleFor>) {
   if (!original || original.plugins.length !== plugins.length || !plugins.every((plugin, index) => original.plugins[index] === plugin))
-    throw new ActionError("actions.provider_changed", "没有本次呈现的插件目录");
+    throw new ActionError("actions.provider_changed", "Presentation plugin directory missing", { text_key: "common.error.conflict" });
   if (sample) sample.catalogRetained = true;
   return original.assertCurrent;
 }

@@ -14,7 +14,7 @@ import { presentationCatalog, validatePresentationDeclaration } from "@molis-ai/
 import { fixture, sandboxTimeout, person, ref } from "./fixtures/home-sandbox.js";
 import { PACKAGE_PLUGIN_ID, packageAuthor, codeBundle, type PackageFiles } from "./fixtures/code-package.js";
 import { openTestHome } from "./fixtures/test-home.js";
-import { ISOLATED_OWNERS, ownersOf } from "./fixtures/isolated-host.js";
+import { ISOLATED_OWNERS, listedPackage, ownersOf } from "./fixtures/isolated-host.js";
 
 interface SurfaceOptions { pluginId?: string; dependency?: string; scope?: "home" | "project"; prefix?: string }
 
@@ -112,26 +112,29 @@ test("S-surface-composition SCS-16 the Runtime refuses a presented definition wi
   await assert.rejects(service.preview({ bundle }, { project_id: "project", actor_id: "person" }), { code: "plugin.declaration_invalid" });
 });
 
-test("S-surface-composition SCS-16 following the same host edition to repair required grants must recheck its references", () => {
+test("S-surface-composition SCS-16 moving onto the release's next package rechecks its references, and a refusal writes nothing", () => {
   const dependency = { capability_id: "surface.retained-source" };
   const manifest = { ...surfaceManifest({ dependency: dependency.capability_id }), publisher: { publisher_id: "build" } };
-  const definition: PluginDefinition = { manifest, start: async () => ({}) };
+  const listed = listedPackage<PluginDefinition>({ manifest, start: async () => ({}) }, "a".repeat(64));
+  const next = listedPackage<PluginDefinition>({ manifest: { ...manifest, name: `${manifest.name} (next)` }, start: async () => ({}) }, "b".repeat(64));
   const repository = new MemoryPluginRuntimeRepository();
   let sources = [dependency];
-  const runtime = new PluginRuntime(repository, undefined, { owners: ownersOf([definition]), assertPresentation: manifest => {
-    const catalog = presentationCatalog([...(manifest.actions ?? []), ...sources], true);
-    const problems = validatePresentationDeclaration(manifest, catalog);
-    if (problems.length) throw new ActionError("plugin.declaration_invalid", problems.join(" "));
+  const assertPresentation = (candidate: PluginManifest) => {
+    const catalog = presentationCatalog([...(candidate.actions ?? []), ...sources], true);
+    const problems = validatePresentationDeclaration(candidate, catalog);
+    if (problems.length) throw new ActionError("plugin.declaration_invalid", problems.join(" "), { text_key: "" });
     return undefined;
-  } });
-  const install = () => runtime.install({ definition, deployment: "local" }).install;
-  const exact = install();
+  };
+  const exact = new PluginRuntime(repository, undefined, { owners: ownersOf([listed]), assertPresentation }).installPreinstalled(listed).install;
   assert.ok(exact.grants.includes("storage:private"));
-  // Retained record from before this required grant was repaired. Its version, digest and installation identity match.
+  // A row of the same package holding less than it declares (written straight into the table): the same package again changes nothing.
   const before = { ...exact, grants: exact.grants.filter(permission => permission !== "storage:private") };
   repository.save(before);
   sources = [];
-  assert.throws(install, { code: "plugin.declaration_invalid" });
+  assert.equal(new PluginRuntime(repository, undefined, { owners: ownersOf([listed]), assertPresentation }).installPreinstalled(listed).replayed, true);
+  assert.deepEqual(repository.get(exact.install_id), before);
+  // The release's next package is checked against the references there are now; refused, the row stays as it was.
+  assert.throws(() => new PluginRuntime(repository, undefined, { owners: ownersOf([next]), assertPresentation }).installPreinstalled(next), { code: "plugin.declaration_invalid" });
   assert.deepEqual(repository.get(exact.install_id), before);
 });
 

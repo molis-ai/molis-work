@@ -4,7 +4,7 @@ import { open, readdir, rm, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isAssetUuid, type AssetBlobInfo, type AssetOwner, type AssetUuid } from "@molis-ai/molis-work-contracts/platform/asset-ref";
-import { syncPath } from "./adapters/atomic-write.js";
+import { syncPath } from "./adapters/local-security-paths.js";
 import { withHomeDatabase, withHomeTransaction, type HomeTables } from "./home-database.js";
 
 /**
@@ -19,6 +19,8 @@ import { withHomeDatabase, withHomeTransaction, type HomeTables } from "./home-d
  */
 export const ASSET_BLOBS_DIRECTORY = "blobs";
 const STAGING = ".staging";
+/** Where a write puts its bytes first: until it is done no row names them. */
+export const ASSET_STAGING_DIRECTORY = join(ASSET_BLOBS_DIRECTORY, STAGING);
 /** A staged file this old belongs to a write that was cut short, not to one still running. */
 const STAGING_LEFTOVER_MS = 24 * 60 * 60 * 1000;
 const READ_CHUNK_BYTES = 64 * 1024;
@@ -54,6 +56,8 @@ export interface AssetBlobWrite {
 export interface AssetBlobStore {
   put(input: AssetBlobInput, options?: AssetBlobWrite): Promise<AssetBlobRecord>;
   record(assetUuid: AssetUuid): AssetBlobRecord | null;
+  /** How much each owner's assets take in each partition, from the rows alone. */
+  bytesByOwner(): Array<Pick<AssetBlobRecord, "partition_id" | "owner"> & { readonly bytes: number }>;
   /** The bytes in order; fails at the end when they are not the ones that were kept. */
   stream(assetUuid: AssetUuid, signal?: AbortSignal): AsyncIterable<Uint8Array>;
   /** For synchronous content codecs. Ordinary uploads use the asynchronous stream. */
@@ -105,7 +109,7 @@ type Row = Omit<AssetBlobRecord, "local">;
 
 /** The one place the path is made: only a well-formed UUID names a file, never a path a caller wrote (C-03). */
 function blobPath(home: string, assetUuid: string): string {
-  if (!isAssetUuid(assetUuid)) throw assetBlobErrors.invalid("资产编号无效");
+  if (!isAssetUuid(assetUuid)) throw assetBlobErrors.invalid("Invalid asset UUID", { key: "common.error.invalid" });
   return join(home, ASSET_BLOBS_DIRECTORY, assetUuid.slice(0, 2), assetUuid);
 }
 
@@ -120,7 +124,7 @@ function removeFile(home: string, assetUuid: string): void {
 function ownDirectory(home: string, ...parts: string[]): string {
   const directory = join(home, ASSET_BLOBS_DIRECTORY, ...parts);
   mkdirSync(directory, { recursive: true, mode: 0o700 });
-  if (realpathSync(directory) !== join(realpathSync(home), ASSET_BLOBS_DIRECTORY, ...parts)) throw assetBlobErrors.foreign("资产存放目录被链接到了别处");
+  if (realpathSync(directory) !== join(realpathSync(home), ASSET_BLOBS_DIRECTORY, ...parts)) throw assetBlobErrors.foreign("Asset directory resolves outside its expected location", { key: "workbench.storage.error.linked-file" });
   return directory;
 }
 
@@ -171,19 +175,19 @@ export function openAssetBlobStore(home: string, options: { now?: () => Date } =
     ({ reader }) => reader.prepare("SELECT * FROM asset_blobs WHERE asset_uuid = ?").get(assetUuid) as Row | undefined);
   const source = (assetUuid: AssetUuid, signal?: AbortSignal) => {
     const file = blobPath(home, assetUuid), row = rowOf(assetUuid);
-    if (!row) throw assetBlobErrors.not_found("找不到这份资产");
+    if (!row) throw assetBlobErrors.not_found("Asset not found", { key: "workbench.storage.error.asset-missing" });
     signal?.throwIfAborted();
     const directory = join(realpathSync(home), ASSET_BLOBS_DIRECTORY, assetUuid.slice(0, 2));
-    if (!existsSync(dirname(file))) throw assetBlobErrors.not_local("这份内容还没有下载到这台电脑");
-    if (realpathSync(dirname(file)) !== directory) throw assetBlobErrors.foreign("资产存放目录被链接到了别处");
+    if (!existsSync(dirname(file))) throw assetBlobErrors.not_local("Asset content not downloaded", { key: "workbench.storage.error.asset-not-local" });
+    if (realpathSync(dirname(file)) !== directory) throw assetBlobErrors.foreign("Asset directory resolves outside its expected location", { key: "workbench.storage.error.linked-file" });
     return { file, flags: constants.O_RDONLY | constants.O_NOFOLLOW, verify(hash: string) {
-      if (hash !== row.sha256) throw assetBlobErrors.damaged("这份内容已损坏，和固定时的不一致");
+      if (hash !== row.sha256) throw assetBlobErrors.damaged("Asset digest mismatch", { key: "workbench.storage.error.asset-damaged" });
     } };
   };
   const openFailed = (error: unknown): never => {
     const code = (error as NodeJS.ErrnoException).code;
-    if (code === "ENOENT") throw assetBlobErrors.not_local("这份内容还没有下载到这台电脑");
-    if (code === "ELOOP") throw assetBlobErrors.foreign("资产文件被换成了链接");
+    if (code === "ENOENT") throw assetBlobErrors.not_local("Asset content not downloaded", { key: "workbench.storage.error.asset-not-local" });
+    if (code === "ELOOP") throw assetBlobErrors.foreign("Asset file replaced by a link", { key: "workbench.storage.error.linked-file" });
     throw error;
   };
   return {
@@ -198,8 +202,8 @@ export function openAssetBlobStore(home: string, options: { now?: () => Date } =
         const { row, added } = withHomeTransaction(home, ASSET_BLOBS_HOME_TABLES, db => {
           const known = db.prepare("SELECT * FROM asset_blobs WHERE asset_uuid = ?").get(input.asset_uuid) as Row | undefined;
           if (known) {
-            if (known.owner !== input.owner || known.object_id !== input.object_id || known.partition_id !== input.partition_id) throw assetBlobErrors.foreign("这个资产编号属于别的对象");
-            if (known.sha256 !== staged.sha256 || known.media_type !== input.media_type) throw assetBlobErrors.immutable("已固定的版本不能改内容；有改动请固定成新的一版");
+            if (known.owner !== input.owner || known.object_id !== input.object_id || known.partition_id !== input.partition_id) throw assetBlobErrors.foreign("Asset belongs to another object or partition", { key: "common.error.forbidden" });
+            if (known.sha256 !== staged.sha256 || known.media_type !== input.media_type) throw assetBlobErrors.immutable("Cannot overwrite a fixed version", { key: "workbench.storage.error.fixed-version" });
             return { row: known, added: false };
           }
           const row: Row = { asset_uuid: input.asset_uuid, owner: input.owner, object_id: input.object_id, partition_id: input.partition_id,
@@ -222,6 +226,11 @@ export function openAssetBlobStore(home: string, options: { now?: () => Date } =
       if (!isAssetUuid(assetUuid)) return null;
       const row = rowOf(assetUuid);
       return row ? recordOf(row) : null;
+    },
+    bytesByOwner() {
+      return withHomeDatabase(home, ASSET_BLOBS_HOME_TABLES, ({ reader }) => reader.prepare(
+        "SELECT partition_id, owner, SUM(size) AS bytes FROM asset_blobs GROUP BY partition_id, owner",
+      ).all() as Array<{ partition_id: string; owner: AssetOwner; bytes: number }>);
     },
     bytesSync(assetUuid) {
       const { file, flags, verify } = source(assetUuid);
@@ -271,7 +280,7 @@ export function openAssetBlobStore(home: string, options: { now?: () => Date } =
     relocate(owner, assetUuids, partitionId) {
       const asked = [...new Set(assetUuids)].filter(isAssetUuid);
       if (!asked.length) return 0;
-      if (!partitionId) throw assetBlobErrors.invalid("要说明资产移到哪个分区");
+      if (!partitionId) throw assetBlobErrors.invalid("Asset move lacks a target partition", { key: "common.error.invalid" });
       return withHomeTransaction(home, ASSET_BLOBS_HOME_TABLES, db => {
         const move = db.prepare("UPDATE asset_blobs SET partition_id = ? WHERE asset_uuid = ? AND owner = ? AND partition_id <> ?");
         return asked.reduce((moved, assetUuid) => moved + Number(move.run(partitionId, assetUuid, owner, partitionId).changes), 0);

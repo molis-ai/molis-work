@@ -4,8 +4,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
-import { homeIntegrationRegistry, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
-import { checkCandidateKey, resolveApiConnection, withAccount } from "../apps/local-host/dist/connectors/access.js";
+import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
+import { checkCandidateKey, resolveApiConnection, withAccount, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { startService } from "./fixtures/integration-plugins.js";
 import { oauthNetwork, type OAuthNetworkAnswer } from "./fixtures/oauth-network.js";
 import { createServer } from "node:http";
@@ -56,9 +56,9 @@ const markdown = (overrides: Record<string, unknown> = {}) => ({
 });
 
 /** The failure's reason under the integration's owner name, and (when given) the status of its kind. */
-function errorCode(code: string, status?: number) {
+function errorCode(code: string, status?: number, key?: string) {
   return (error: unknown) => error instanceof ActionError && error.code === `catalog_integration.${code}`
-    && (status === undefined || actionHttpStatus(error) === status);
+    && (status === undefined || actionHttpStatus(error) === status) && (key === undefined || error.text_key === key);
 }
 
 test("Notion import uses fixed API endpoints, current markdown version, complete title and no sharing secrets", async t => {
@@ -102,7 +102,7 @@ test("Notion unsupported blocks remain visible with an explicit warning", async 
     token: "notion-secret", fetch: async (input) => json(String(input).endsWith("/markdown")
       ? markdown({ markdown: "正文\n<unknown url=\"https://notion.so/block\"/>" }) : page()),
   });
-  assert.deepEqual(result.warnings, [{ key: "workbench.import.warning-notion-snapshot" }, { key: "workbench.import.warning-notion-unknown-blocks" }]);
+  assert.deepEqual(result.warnings, [{ key: "common.import.warning-notion-snapshot" }, { key: "common.import.warning-notion-unknown-blocks" }]);
   assert.match(result.content, /<unknown/u);
 });
 
@@ -157,7 +157,7 @@ test("Feishu and Lark wiki imports resolve to the underlying document using isol
     assert.equal(result.source_url, `https://team.${base}/wiki/WikiToken1234567890`);
     assert.equal(result.content, "真实文档的正文\n第二段。");
     assert.equal(result.format, "text");
-    assert.deepEqual(result.warnings, [{ key: "workbench.import.warning-lark-snapshot" }]);
+    assert.deepEqual(result.warnings, [{ key: "common.import.warning-lark-snapshot" }]);
   }
 });
 
@@ -200,7 +200,7 @@ test("Google Docs download restrictions fail before requesting document content"
       calls += 1;
       return json({ id: GOOGLE_ID, mimeType: "application/vnd.google-apps.document", capabilities: { canDownload: false } });
     },
-  }), errorCode("permission_denied", 403));
+  }), errorCode("permission_denied", 403, "google-drive.import.error.download-disabled"));
   assert.equal(calls, 1);
 });
 
@@ -213,8 +213,10 @@ test("provider auth, rate-limit, redirect and network failures cannot become suc
   }
   await assert.rejects(readDocument({ source: "notion", url: NOTION_URL }, {
     token: "private-token", fetch: async () => { throw new Error("private-token in exception"); },
-  }), (error: unknown) => errorCode("network", 502)(error) && !String(error).includes("private-token"));
-  await assert.rejects(readDocument({ source: "notion", url: NOTION_URL }, { token: "" }), errorCode("needs_auth", 503));
+  }), (error: unknown) => errorCode("network", 502, "notion.import.error.network")(error) && !String(error).includes("private-token"));
+  await assert.rejects(readDocument({ source: "notion", url: NOTION_URL }, { token: "" }), (error: unknown) =>
+    error instanceof ActionError && errorCode("needs_auth", 503, "notion.import.document-tool-not-connected-yet-connect-capabilities-connections")(error)
+    && error.recovery === "reconnect" && error.details?.credential_refused === true);
 });
 
 test("document reads reject oversized declared and streamed responses", async t => {
@@ -229,7 +231,7 @@ test("document reads reject oversized declared and streamed responses", async t 
       token: "private-token", fetch: async () => new Response(stream, {
         headers: { "content-type": "text/event-stream", ...declared ? { "content-length": String(2 * 1024 * 1024 + 1) } : {} },
       }),
-    }), errorCode("too_large", 413));
+    }), errorCode("too_large", 413, "notion.import.error.too-large"));
     assert.equal(cancelled, true);
   }
 });

@@ -12,6 +12,7 @@ import { openAssetBlobStore } from "@molis-ai/molis-work-storage";
 import { FORM_ANSWER_FORMAT, FORM_PLUGIN_ID } from "@molis-ai/molis-work-plugin-form";
 import { openFormStore, openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
 import { serveTestHost, type TestHostServer } from "./fixtures/test-home.js";
+import { pageText } from "./fixtures/page-text.js";
 
 // One Home has one execution owner, the resident Host (Forms runs on its Plugin Runtime, W4-04): each external tool is an MCP port whose
 // calls cross the gateway to that Host, as the standard MCP launcher's do. "Across processes" is the tools' processes and a restart of the Host.
@@ -56,17 +57,19 @@ test("Form standard MCP preserves submissions and publications across tool proce
     assert.equal(result.isError, false, JSON.stringify(result)); return result.structuredContent;
   };
   // A form that is not collecting refuses an external tool with its own code and reason, not a generic failure.
-  const refused = async (client: Tool, name: string, args: Record<string, unknown>, reason: RegExp) => {
+  const words = pageText("zh", "form");
+  const refused = async (client: Tool, name: string, args: Record<string, unknown>, textKey: string) => {
     const result = await answer(client, name, args); assert.equal(result.isError, true);
-    const error = JSON.parse(result.content[0]!.text) as { code: string; error: string }; assert.equal(error.code, "form.closed"); assert.match(error.error, reason);
+    const error = JSON.parse(result.content[0]!.text) as { code: string; text_key: string; error: string };
+    assert.deepEqual([error.code, error.text_key, error.error], ["form.closed", textKey, words(textKey)]);
   };
 
   let writer = connect("writer", a.project_id), reader = connect("reader", a.project_id);
   const other = () => connect("other", b.project_id);
   const tools = await handleMcpMessage({ id: 1, method: "tools/list", params: {} }, writer);
   assert.deepEqual((tools!.result as { tools: Array<{ name: string }> }).tools.map(item => item.name).filter(name => name.startsWith("form.")).sort(),
-    ["list","get","create","update","publish","close","promote","artifacts.pin","delete","questions.add","questions.draft","submit","results","results.csv","answers.import","fillpage","search.entries","subject.read",
-      "content.list","content.read","content.receive","content.create"].map(tool).sort());
+    ["list","get","create","update","publish","close","artifacts.pin","delete","questions.add","questions.draft","submit","results","results.csv","answers.import","fillpage","search.entries","subject.read",
+      "content.list","content.read","content.receive","content.create","table.get","table.link","table.new","table.fill"].map(tool).sort());
   const restricted = await call(reader, "list");
   assert.equal(restricted.ai_available, false);
   assert.equal(restricted.ai_unavailable_reason, "actions.forbidden");
@@ -82,7 +85,7 @@ test("Form standard MCP preserves submissions and publications across tool proce
   assert.ok((await call(reader,"list")).items.some((one:{id:string}) => one.id === scoped.id)); assert.deepEqual((await call(other(),"list")).items,[]);
   await call(writer,"delete",{id:scoped.id});
   // An external tool's answer is taken only while the form is collecting: a draft refuses it and saves nothing.
-  await refused(writer,"submit",{id,answers:{[form.questions[0].id]:"草稿阶段"},request_id:"draft-submission"},/还没有开始收集答卷/u);
+  await refused(writer,"submit",{id,answers:{[form.questions[0].id]:"草稿阶段"},request_id:"draft-submission"},"form.error.submit-not-started");
   assert.equal((await call(reader,"results",{id})).analysis.submission_count,0);
   form = (await call(writer,"publish",{id})).form;
   const input = {id,answers:{[form.questions[0].id]:"保留原答案"},request_id:"stable-submission"};
@@ -100,13 +103,13 @@ test("Form standard MCP preserves submissions and publications across tool proce
   const db = openPartitionLibraryDatabase(home,a.project_id, FORM_PLUGIN_ID);
   try {
     const sentinel = (await call(writer, "create", { title: "Constraint fixture" })).form;
-    const fixedSentinel = (await call(writer, "promote", { id: sentinel.id })).form;
+    await call(writer, "artifacts.pin", { subject_id: sentinel.id });
     db.exec("CREATE UNIQUE INDEX fail_form_mcp ON molis_fixed_versions ((1))");
-    assert.equal((await answer(writer,"promote",{id})).isError,true);
+    assert.equal((await answer(writer,"artifacts.pin",{subject_id:id})).isError,true);
     assert.deepEqual((await call(reader,"get",{id})).form, form);
     form = (await call(writer,"update",{id,title:"Later edit",read_version:form.version})).form;
     db.exec("DROP INDEX fail_form_mcp");
-    await call(writer, "delete", { id: fixedSentinel.id });
+    await call(writer, "delete", { id: sentinel.id });
   } finally {db.close();}
 
   // The Host restarts; the tools reconnect to the new one.
@@ -114,17 +117,18 @@ test("Form standard MCP preserves submissions and publications across tool proce
   const restarted = connect("writer", a.project_id); writer = restarted; reader = connect("reader", a.project_id);
   assert.deepEqual((await call(restarted,"submit",input)).submission,submission);
   assert.equal((await call(reader,"results",{id})).analysis.submission_count,1);
-  const recovered = await call(restarted,"promote",{id});
+  const recovered = await call(restarted,"artifacts.pin",{subject_id:id});
   assert.equal(recovered.recovered,false); assert.equal(recovered.ordinal,1);
-  assert.equal(recovered.form.title,"Later edit"); assert.equal(recovered.form.share_id,share);
+  const kept = (await call(reader,"get",{id})).form;
+  assert.equal(kept.title,"Later edit"); assert.equal(kept.share_id,share);
   const content = JSON.parse(new TextDecoder().decode(openAssetBlobStore(home).bytesSync(recovered.artifact.version_uuid)));
   assert.deepEqual(content, { title: "Later edit", description: "", questions: [{ title: "MCP 题目", type: "text", required: false }] });
-  assert.deepEqual(await call(restarted, "promote", { id }), { ...recovered, recovered: true });
+  assert.deepEqual(await call(restarted, "artifacts.pin", { subject_id: id }), { ...recovered, recovered: true });
   const store = openFormStore(home, a.project_id);
-  try {assert.deepEqual(store.get(id),recovered.form);assert.deepEqual(store.listSubmissions(id),[submission]);} finally {store.close();}
+  try {assert.deepEqual(store.get(id),kept);assert.deepEqual(store.listSubmissions(id),[submission]);} finally {store.close();}
   // Collection stopped: an external tool's answer is refused again, and the one already in stays.
   const stopped = (await call(restarted,"close",{id})).form;
-  await refused(restarted,"submit",{id,answers:{[stopped.questions[0].id]:"停止后"},request_id:"stopped-submission"},/已停止收集答卷/u);
+  await refused(restarted,"submit",{id,answers:{[stopped.questions[0].id]:"停止后"},request_id:"stopped-submission"},"form.error.submit-stopped");
   assert.equal((await call(reader,"results",{id})).analysis.submission_count,1);
   // Answer files obey the same gate for an external tool: refused while the form is not collecting, taken once it is.
   let filed = (await call(restarted,"create",{title:"MCP 答卷文件"})).form; const fileForm = filed.id;
@@ -132,13 +136,13 @@ test("Form standard MCP preserves submissions and publications across tool proce
   const file = (answerId:string,value:string) => ({name:`${answerId}.molis-answer.json`,content:JSON.stringify({format:FORM_ANSWER_FORMAT,form_id:fileForm,form_version:filed.version,answer_id:answerId,
     submitted_at:"2026-10-08T01:02:03.000Z",questions:filed.questions,answers:{[filed.questions[0].id]:value}})});
   // The refusal is the form's own (not a bad input): the same file shape is taken once the form is collecting.
-  const refusedImport = (answerId:string,value:string,reason:RegExp) => refused(restarted,"answers.import",{id:fileForm,files:[file(answerId,value)]},reason);
-  await refusedImport("mcp-draft-0001","草稿阶段",/还没有开始收集答卷/u);
+  const refusedImport = (answerId:string,value:string,textKey:string) => refused(restarted,"answers.import",{id:fileForm,files:[file(answerId,value)]},textKey);
+  await refusedImport("mcp-draft-0001","草稿阶段","form.error.import-not-started");
   assert.equal((await call(reader,"results",{id:fileForm})).analysis.submission_count,0);
   filed = (await call(restarted,"publish",{id:fileForm})).form;
   assert.equal((await call(restarted,"answers.import",{id:fileForm,files:[file("mcp-open-0001","收集中")]})).imported,1);
   filed = (await call(restarted,"close",{id:fileForm})).form;
-  await refusedImport("mcp-stopped-0001","停止后",/已停止收集答卷/u);
+  await refusedImport("mcp-stopped-0001","停止后","form.error.import-stopped");
   assert.equal((await call(reader,"results",{id:fileForm})).analysis.submission_count,1);
   await call(restarted,"delete",{id:fileForm});
   await call(restarted,"delete",{id}); assert.deepEqual((await call(reader,"list")).items,[]);

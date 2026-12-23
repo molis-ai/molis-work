@@ -1,5 +1,5 @@
 import type { SelectPrompt } from "../model-dispatch.js";
-import { TOOL_PROMPTS, toolReply } from "../tool-prompts.js";
+import { TOOL_PROMPTS, toolReply } from "../gateway-prompts.js";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentContinuationStarter } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import type { CollaborationHost, ExactRef, Runtime } from "@prologue/sdk";
@@ -20,7 +20,7 @@ const STARTING = new WeakMap<Runtime, ReadonlySet<string>>();
 export const hostStarting = (runtime: Runtime, key: string) => STARTING.get(runtime)?.has(key) === true;
 
 /** Who owns a session: its project and installation (the session index's record). */
-export type SessionOwnerOf = (sessionId: string) => Promise<{ project_id: string; plugin_id: string; install_id: string } | undefined>;
+type SessionOwnerOf = (sessionId: string) => Promise<{ project_id: string; plugin_id: string; install_id: string } | undefined>;
 
 /**
  * The Host's side of the runtime's continuation starts (specs/work-line/spec.md, result return). The composition root serves
@@ -46,6 +46,7 @@ export type ContinuationStarts = ReturnType<typeof createContinuationStarts>;
 
 /** What the Host asks of a parent round before its child is let out: the round's own pre-dispatch check (authority, install, cancel). */
 export interface DispatchChecks {
+  beforeChildDispatch?: CollaborationHost["beforeChildDispatch"];
   selectPrompt(runId: string): SelectPrompt | undefined;
   forRun(runId: string): import("./prologue-node-kit.js").DispatchGuard | undefined;
   onAdmitted?(request: { parentRunId: string; parentSessionId: string; childSessionId: string; node: string;
@@ -70,7 +71,7 @@ export function createCollaborationHost(checks: DispatchChecks, starts: Continua
       let owner;
       try { owner = await starts.ownerOf(sessionId); }
       catch { return { later: { code: "agent.storage_busy" } }; }
-      if (!owner) return { refused: { code: "agent.continuation_unknown", note: "接着做的会话已经不在了" } };
+      if (!owner) return { refused: { code: "agent.continuation_unknown" } };
       const done = starts.mark(continuation.requestKey);
       try {
         const answer = await starter({ runtime_id: PROLOGUE_RUNTIME_ID, project_id: owner.project_id, session_id: sessionId, owner: { plugin_id: owner.plugin_id, install_id: owner.install_id },
@@ -79,6 +80,7 @@ export function createCollaborationHost(checks: DispatchChecks, starts: Continua
         return "refused" in answer ? { refused: bounded(answer.refused) } : { later: bounded(answer.later) };
       } finally { done(); }
     },
+    ...(checks.beforeChildDispatch && { beforeChildDispatch: checks.beforeChildDispatch }),
     async admitDispatch(request) {
       const run = request.parent.run.id;
       const check = checks.forRun(run);
@@ -86,7 +88,7 @@ export function createCollaborationHost(checks: DispatchChecks, starts: Continua
       if (!check) return { admit: false, code: "agent.collaboration_not_bound", note: toolReply(TOOL_PROMPTS.childDispatch, checks.selectPrompt(run)) };
       try {
         const fence = await check();
-        requireSynchronous(fence?.(), "最终派发检查必须同步完成");
+        requireSynchronous(fence?.(), "The final dispatch check must be synchronous");
       } catch {
         return { admit: false, code: "agent.dispatch_refused", note: toolReply(TOOL_PROMPTS.childDispatch, checks.selectPrompt(run)) };
       }
@@ -108,7 +110,7 @@ export function createCollaborationHost(checks: DispatchChecks, starts: Continua
 }
 
 /**
- * A reason the runtime records. The code is cut to the runtime's 64-character code (a longer one makes the whole answer unreadable to it,
- * \`HOST_FAILED\`); the note goes whole, and the runtime marks any shortening it does itself with "…".
+ * A reason the runtime records: the code, cut to the runtime's 64-character code (a longer one makes the whole answer unreadable to it,
+ * `HOST_FAILED`). It carries no words: whoever shows the held continuation reads the code in its own language.
  */
-const bounded = (reason: { code: string; note?: string }) => ({ code: reason.code.slice(0, 64), ...(reason.note ? { note: reason.note } : {}) });
+const bounded = (reason: { code: string }) => ({ code: reason.code.slice(0, 64) });

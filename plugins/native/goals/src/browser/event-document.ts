@@ -1,13 +1,15 @@
 import type { UiProjectReviewPort, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 import { listArg, escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
+import type { GoalHistoryReadResult } from "../stage-action.js";
+import { renderGoalHistory } from "../event-history-body.js";
 import { GOALS_PLUGIN_API } from "../plugin-api.js";
-import { GOALS_DECISION_ACTIONS, type RetainedDecision } from "./decision-actions.js";
-import { elementOf, failureOf, messageOf } from "./dom.js";
-import { mountConcernReferences } from "./event-references.js";
-import { eventDeliverables } from "./event-deliverables.js";
+import { GOALS_DECISION_ACTIONS, type RetainedDecision } from "../page/decision-actions.js";
+import { elementOf, responseFailure } from "./dom.js";
+import { mountConcernReferences } from "./event-forms.js";
+import { eventDeliverables } from "./event-forms.js";
 import { buildPayload, fieldError, formPath, syncConcernForm, typeFields } from "./event-forms.js";
-import { appendTimelineItems, applyLaneFilter, conflictLines, type EventState, type TimelineItem, typeFieldRow } from "./event-timeline.js";
-import type { Route } from "./types.js";
+import { appendTimelineItems, applyLaneFilter, conflictLines, type EventState, type TimelineItem, typeFieldRow } from "./event-forms.js";
+import type { Route } from "./dom.js";
 
 /** Where a reader of the event document was, so a re-read of the document opens it in the same place. */
 export interface EventRestore {
@@ -24,7 +26,7 @@ export interface EventDocumentHost {
   readonly documentPane: HTMLElement;
   readonly route: Route;
   readonly isAbortError: (error: unknown) => boolean;
-  readonly showError?: (message: string) => void;
+  readonly showError?: (fallback: string, error?: unknown) => void;
   readonly showStatus?: (message: string) => void;
   readonly surfaceFor?: (kind: string) => string | null;
   readonly pluginTitle?: (surface: string) => string | undefined;
@@ -37,6 +39,8 @@ interface Reading { goal: string; item: string; filter: string; reader: string; 
 interface FormReply {
   readonly code?: string;
   readonly error?: string;
+  readonly call_id?: string;
+  readonly recovery?: string;
   readonly event_id?: string;
   readonly details?: { readonly field_id?: string };
   readonly completion_applied?: boolean;
@@ -56,48 +60,35 @@ interface DecisionResponseLike {
   json(): Promise<unknown>;
 }
 
-function createDecisionPoster(route: Route, goalId: () => string, disconnected: () => Error, projectReview?: UiProjectReviewPort) {
+function createDecisionPoster(goalId: () => string, disconnected: () => Error, projectReview?: UiProjectReviewPort) {
   const decisions = new WeakMap<HTMLFormElement, RetainedDecision>();
   return {
     clearDecision(form: HTMLFormElement) { decisions.delete(form); },
     async postDecision(form: HTMLFormElement, goal: string, draft: Record<string, unknown>, key: string): Promise<DecisionResponseLike> {
-      if (!form.dataset.reviewVersion) throw disconnected();
+      if (!form.dataset.reviewVersion || !projectReview) throw disconnected();
       const body = { ...draft, goal_id: goal, idempotency_key: key, observed_version: form.dataset.reviewVersion };
       const encoded = JSON.stringify(body);
       let retained = decisions.get(form);
-      if (projectReview) {
-        if (retained?.encoded !== encoded) {
-          const res = await projectReview.request({
-            action: GOALS_DECISION_ACTIONS.decide,
-            request_id: (typeof draft.request_id === "string" && draft.request_id) || key,
-            draft: body,
-          });
-          if (!res.ok) return { ok: false, status: res.status, json: async () => res.body ?? {} };
-          const token = res.body && typeof res.body === "object" && "reference_token" in res.body
-            ? (res.body as { reference_token: unknown }).reference_token
-            : undefined;
-          if (!form.isConnected || goalId() !== goal || typeof token !== "string") throw disconnected();
-          retained = { encoded, reference: token };
-          decisions.set(form, retained);
-        }
-        const decided = await projectReview.decide({
-          reference_token: String(retained.reference),
-          choice_id: "apply",
-          request_key: key,
-        });
-        return { ok: decided.ok, status: decided.status, json: async () => decided.body ?? {} };
-      }
       if (retained?.encoded !== encoded) {
-        const response = await molisWorkRequest<Response>(route("/api/project-approvals/request"), { method: "POST", as: "response",
-          body: { action: GOALS_DECISION_ACTIONS.decide, request_id: (typeof draft.request_id === "string" && draft.request_id) || key, draft: body } });
-        if (!response.ok) return response;
-        const { reference } = await response.json() as { reference: unknown };
-        if (!form.isConnected || goalId() !== goal) throw disconnected();
-        retained = { encoded, reference };
+        const res = await projectReview.request({
+          action: GOALS_DECISION_ACTIONS.decide,
+          request_id: (typeof draft.request_id === "string" && draft.request_id) || key,
+          draft: body,
+        });
+        if (!res.ok) return { ok: false, status: res.status, json: async () => res.body ?? {} };
+        const token = res.body && typeof res.body === "object" && "reference_token" in res.body
+          ? (res.body as { reference_token: unknown }).reference_token
+          : undefined;
+        if (!form.isConnected || goalId() !== goal || typeof token !== "string") throw disconnected();
+        retained = { encoded, reference: token };
         decisions.set(form, retained);
       }
-      return molisWorkRequest<Response>(route("/api/project-approvals/decide"), { method: "POST", as: "response",
-        body: { reference: retained.reference, choice_id: "apply", request_key: key } });
+      const decided = await projectReview.decide({
+        reference_token: retained.reference,
+        choice_id: "apply",
+        request_key: key,
+      });
+      return { ok: decided.ok, status: decided.status, json: async () => decided.body ?? {} };
     },
   };
 }
@@ -118,11 +109,8 @@ export function eventDocumentClient(host: EventDocumentHost) {
   // A form's own write; its 409 and field errors read the answer itself. One the Host never answered keeps the input, and says so.
   const postForm = (goal: string, path: string, body: Record<string, unknown>) => molisWorkRequest<Response>(goalPath(goal, path), {
     method: "POST", headers: { accept: "application/json" }, body, as: "response",
-  }).catch((error: unknown) => {
-    if (failureOf(error).code === "ui_host.outcome_unknown") throw new Error(globalThis.t.text("goals.event-document-client.could-not-reach-local-service-input-kept-please"));
-    throw error;
   });
-  const { postDecision, clearDecision } = createDecisionPoster(route, goalId, disconnected, projectReview);
+  const { postDecision, clearDecision } = createDecisionPoster(goalId, disconnected, projectReview);
   const captureRestore = (): EventRestore => ({
     goal: reading.goal || goalId(),
     item: reading.item,
@@ -145,11 +133,18 @@ export function eventDocumentClient(host: EventDocumentHost) {
       note.textContent = "";
     }
   };
-  const readBreak = (status: HTMLElement | null, error: unknown) => {
+  const readBreak = (status: HTMLElement | null, error: unknown, form: string | undefined) => {
     if (!status) return;
     status.hidden = false;
-    status.innerHTML = escapeHtml((messageOf(error) || globalThis.t.text("goals.event-document-client.read-disconnected")) + " · " + globalThis.t.text("goals.event-document-client.saved-retry-reading-will-not-write-another-record"))
-      + '<button type="button" class="mw-btn mw-btn--secondary" data-retry-read>' + escapeHtml(globalThis.t.text("goals.event-document-client.retry-reading")) + "</button>";
+    molisWorkRequest.show(status, error, globalThis.t.text("goals.event-document-client.read-disconnected"));
+    status.append(" · " + globalThis.t.text("goals.event-document-client.saved-retry-reading-will-not-write-another-record"));
+    const retry = document.createElement("button");
+    retry.type = "button";
+    retry.className = "mw-btn mw-btn--secondary";
+    // A failed read must keep the intended destination, not reopen a form already saved.
+    retry.dataset.retryRead = form || "";
+    retry.textContent = globalThis.t.text("goals.event-document-client.retry-reading");
+    status.append(retry);
   };
   /** Reads the document again; a read that could not happen is an error, one a newer read took over is not. */
   const reread = async (goal: string, restore: EventRestore) => {
@@ -176,7 +171,7 @@ export function eventDocumentClient(host: EventDocumentHost) {
     syncPanelPresence();
     if (restoreFocus) requestAnimationFrame(() => requestAnimationFrame(() => {
       if (root() !== article || article.classList.contains("is-editing-goal")) return;
-      const target = returnFocusTarget?.isConnected ? returnFocusTarget : article.querySelector<HTMLElement>("[data-record-menu] > summary, .goal-info-actions > [data-event-reader=description]");
+      const target = returnFocusTarget?.isConnected ? returnFocusTarget : article.querySelector<HTMLElement>("[data-record-menu] > summary, [data-goal-requirements-entry]");
       target?.focus({ preventScroll: true });
     }));
   };
@@ -222,12 +217,16 @@ export function eventDocumentClient(host: EventDocumentHost) {
     renderEventHtml("<p class=\"no-results\">" + escapeHtml(globalThis.t.text("goals.event-document-client.loading-original-text")) + "</p>");
     const stale = () => requestId !== selectedRequest || goalId() !== currentGoal || reading.goal !== currentGoal || (!explicit && Boolean(reading.form || reading.reader));
     try {
-      const body = await molisWorkRequest<{ html?: string } | null>(goalPath(currentGoal, "/history/" + encodeURIComponent(itemId)), { fallback: globalThis.t.text("goals.event-document-client.could-not-read-event") }) ?? {};
+      const body = await molisWorkRequest<GoalHistoryReadResult>(goalPath(currentGoal, "/history/" + encodeURIComponent(itemId)), { fallback: globalThis.t.text("goals.event-document-client.could-not-read-event") });
       if (stale()) return;
-      renderEventHtml(body.html || "");
+      renderEventHtml(renderGoalHistory(body));
     } catch (error) {
       if (isAbortError(error) || stale()) return;
-      renderEventHtml("<p class=\"no-results\" role=\"alert\">" + escapeHtml(messageOf(error) || globalThis.t.text("goals.event-document-client.could-not-read-event")) + "</p><button type=\"button\" class=\"mw-btn mw-btn--link\" data-retry-event>" + escapeHtml(globalThis.t.text("goals.event-document-client.retry-loading-event")) + "</button>");
+      renderEventHtml('<p class="no-results" role="alert"></p>');
+      const problem = root()?.querySelector<HTMLElement>("[data-event-sheet] [role=alert]");
+      if (problem) molisWorkRequest.show(problem, error, globalThis.t.text("goals.event-document-client.could-not-read-event"), {
+        retry: () => { if (!stale()) void locateHistory(itemId); },
+      });
     }
   };
 
@@ -324,20 +323,27 @@ export function eventDocumentClient(host: EventDocumentHost) {
     return true;
   };
   /** A 409: a protected decision version conflict keeps the input and shows the current versions; any other refusal reads the document back. */
-  const answerConflict = async (form: HTMLFormElement, kind: string, body: FormReply, currentGoal: string, restore: EventRestore, status: HTMLElement | null, conflict: HTMLElement | null) => {
+  const answerConflict = async (form: HTMLFormElement, kind: string, body: FormReply, statusCode: number, currentGoal: string, restore: EventRestore, status: HTMLElement | null, conflict: HTMLElement | null) => {
     const versionConflict = kind === "decision" && body.code === "actions.conflict";
     if (!versionConflict) {
-      showStatusText(status, body.error || globalThis.t.text("goals.event-document-client.saved-reading-current-facts-back"));
-      try { await reread(currentGoal, restore); } catch (readError) { readBreak(status, readError); }
+      if (status) {
+        status.hidden = false;
+        molisWorkRequest.show(status, responseFailure(body, statusCode, globalThis.t.text("goals.event-document-client.saved-reading-current-facts-back")));
+      }
+      try { await reread(currentGoal, restore); } catch (readError) { readBreak(status, readError, restore.form); }
       return;
     }
     const current = await readEventState(currentGoal);
     if (goalId() !== currentGoal || !form.isConnected) return;
     if (conflict) {
       conflict.hidden = false;
-      conflict.innerHTML = "<p>" + escapeHtml(body.error || globalThis.t.text("goals.event-document-client.current-agreement-has-changed-input-kept")) + "</p>"
+      conflict.innerHTML = "<p data-conflict-message></p>"
         + conflictLines(current)
         + '<button type="button" class="mw-btn mw-btn--secondary" data-conflict-retry>' + escapeHtml(globalThis.t.text("goals.event-document-client.review-against-current-version-then-submit")) + "</button>";
+      const summary = conflict.querySelector<HTMLElement>("[data-conflict-message]");
+      if (summary) {
+        molisWorkRequest.show(summary, responseFailure(body, statusCode, globalThis.t.text("goals.event-document-client.current-agreement-has-changed-input-kept")));
+      }
     }
     form.setAttribute("data-live-dirty", "true");
   };
@@ -352,13 +358,14 @@ export function eventDocumentClient(host: EventDocumentHost) {
         status.innerHTML = reading.hold;
       }
     }
+    const nextForm = body.completion_applied === false ? restore.form : "";
     try {
-      const replaced = await reread(currentGoal, { ...restore, form: body.completion_applied === false ? restore.form : "" });
+      const replaced = await reread(currentGoal, { ...restore, form: nextForm });
       if (!replaced) return;
       form.removeAttribute("data-live-dirty");
     } catch (readError) {
       if (status?.isConnected) reading.hold = "";
-      readBreak(status, readError);
+      readBreak(status, readError, nextForm);
       showError?.(globalThis.t.text("goals.event-document-client.saved-but-page-has-not-read-back-yet"));
       return;
     }
@@ -417,19 +424,27 @@ export function eventDocumentClient(host: EventDocumentHost) {
       const body: FormReply = kind === "decision" && response.ok ? reply.result ?? { event_id: reply.record?.decision_id } : reply;
       if (goalId() !== currentGoal) return;
       if (response.status === 409) {
-        await answerConflict(form, kind, body, currentGoal, restore, status, conflict);
+        await answerConflict(form, kind, body, response.status, currentGoal, restore, status, conflict);
         return;
       }
       if (!response.ok) {
-        fieldError(form, body.details?.field_id, body.error || globalThis.t.text("goals.event-document-client.could-not-save"));
-        showStatusText(status, body.error || globalThis.t.text("goals.event-document-client.could-not-save"));
+        const fallback = globalThis.t.text("goals.event-document-client.could-not-save");
+        const failure = responseFailure(body, response.status, fallback);
+        fieldError(form, body.details?.field_id, failure.message);
+        if (status) {
+          status.hidden = false;
+          molisWorkRequest.show(status, failure, fallback, {
+            retry: () => { if (form.isConnected && goalId() === currentGoal) void submitForm(form); },
+            check_result: () => { if (form.isConnected && goalId() === currentGoal) void reread(currentGoal, restore).catch((readError) => readBreak(status, readError, restore.form)); },
+          });
+        }
         return;
       }
       await afterSaved(form, kind, body, currentGoal, restore, status);
     } catch (error) {
-      const message = error instanceof TypeError ? globalThis.t.text("goals.event-document-client.could-not-reach-local-service-input-kept-please") : messageOf(error) || globalThis.t.text("goals.event-document-client.could-not-save");
-      if (status) showStatusText(status, message);
-      else showError?.(message);
+      const message = error instanceof TypeError ? globalThis.t.text("goals.event-document-client.could-not-reach-local-service-input-kept-please") : globalThis.t.text("goals.event-document-client.could-not-save");
+      if (status) { status.hidden = false; molisWorkRequest.show(status, error, message); }
+      else showError?.(message, error);
     } finally {
       form.removeAttribute("aria-busy");
       if (fields) fields.inert = false;
@@ -441,12 +456,13 @@ export function eventDocumentClient(host: EventDocumentHost) {
 
   const retryRead = async (button: HTMLElement) => {
     const status = button.closest("[data-event-form]")?.querySelector<HTMLElement>("[data-form-status]") ?? null;
+    const form = button.dataset.retryRead;
     try {
-      if (await reread(goalId(), captureRestore())) showStatus?.(globalThis.t.text("goals.event-document-client.saved-top-now-shows-current-authoritative-state"));
+      if (await reread(goalId(), { ...captureRestore(), form })) showStatus?.(globalThis.t.text("goals.event-document-client.saved-top-now-shows-current-authoritative-state"));
     } catch (error) {
-      const message = messageOf(error) || globalThis.t.text("goals.event-document-client.read-disconnected");
-      showStatusText(status, message);
-      showError?.(message);
+      const message = globalThis.t.text("goals.event-document-client.read-disconnected");
+      readBreak(status, error, form);
+      showError?.(message, error);
     }
   };
   const retryAgainstCurrent = async (article: HTMLElement) => {
@@ -456,11 +472,11 @@ export function eventDocumentClient(host: EventDocumentHost) {
       state = await molisWorkRequest<EventState | null>(goalPath(currentGoal, "/event-state")) ?? {};
     } catch (error) {
       if (isAbortError(error) || goalId() !== currentGoal || !article.isConnected) return;
-      const message = messageOf(error) || globalThis.t.text("goals.event-document-client.read-disconnected");
+      const message = globalThis.t.text("goals.event-document-client.read-disconnected");
       const activeForm = article.querySelector<HTMLFormElement>("[data-event-form]:not([hidden])");
       const status = activeForm?.querySelector<HTMLElement>("[data-form-status]") ?? null;
-      if (status) showStatusText(status, message);
-      else showError?.(message);
+      if (status) { status.hidden = false; molisWorkRequest.show(status, error, message); }
+      else showError?.(message, error);
       return;
     }
     if (goalId() !== currentGoal || !article.isConnected) return;
@@ -497,7 +513,7 @@ export function eventDocumentClient(host: EventDocumentHost) {
       }
       else more.dataset.nextCursor = String(body.next_cursor);
     } catch (error) {
-      if (requestId === moreRequest && goalId() === currentGoal) showError?.(messageOf(error) || globalThis.t.text("goals.event-document-client.could-not-load-earlier-records-please-retry"));
+      if (requestId === moreRequest && goalId() === currentGoal) showError?.(globalThis.t.text("goals.event-document-client.could-not-load-earlier-records-please-retry"), error);
     } finally { more.disabled = false; }
   };
   const removeTypeField = (button: HTMLElement) => {
@@ -528,7 +544,6 @@ export function eventDocumentClient(host: EventDocumentHost) {
   /** The click handlers, first match wins: each names the element it acts on. */
   const clicks: ReadonlyArray<readonly [string, (target: HTMLElement, article: HTMLElement) => void]> = [
     ["[data-timeline-item]", (item, article) => toggleTimelineItem(article, item)],
-    ["[data-retry-event]", () => { void locateHistory(reading.item); }],
     ["[data-action=timeline]", () => showDetail(false)],
     ["[data-event-back]", () => {
       reading.reader = "";

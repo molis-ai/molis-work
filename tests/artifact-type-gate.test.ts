@@ -1,11 +1,11 @@
+import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { isArtifactCompareAction, isArtifactContinueAction, isArtifactPinAction, isArtifactPreviewAction, intakeMaterial } from "@molis-ai/molis-work-contracts/platform/actions";
-import { BUILTIN_PLUGIN_CATALOG } from "@molis-ai/molis-work-app-workbench";
 import { HOST_ARTIFACT_PRODUCERS, artifactTypeDeclarations, copyOutTypes, declaredArtifactTypes, type ArtifactProducerSource } from "@molis-ai/molis-work-app-local-host";
 
 /** Who declares 成果 types: the built-in Manifests, and the Host's own producers (Characters since CHR-1). */
-const PRODUCERS = [...BUILTIN_PLUGIN_CATALOG.map(entry => ({ plugin_id: entry.manifest.plugin_uuid, produces: entry.manifest.artifacts.produces, actions: entry.manifest.actions ?? [] })),
+const PRODUCERS = [...PAGE_REGISTRATIONS.map(entry => ({ plugin_id: entry.manifest.plugin_uuid, produces: entry.manifest.artifacts.produces, actions: entry.manifest.actions ?? [] })),
   ...HOST_ARTIFACT_PRODUCERS];
 
 // specs/artifact-positioning A4/A7: every type a plugin pins into the 成果库 names itself and has a preview from its owner,
@@ -68,7 +68,7 @@ const NO_CONTINUE: Record<string, string> = {
 test("every visible 成果 type can be continued from, by a plugin that declares a continue action, or is a named exception", () => {
   const continued = new Set<string>(), problems: string[] = [];
   // Batch 44 (contract-design §2.3): 「从这一版继续」 is the continue action's own intake, which names the types it continues from.
-  for (const entry of BUILTIN_PLUGIN_CATALOG) for (const action of entry.manifest.actions ?? []) {
+  for (const entry of PAGE_REGISTRATIONS) for (const action of entry.manifest.actions ?? []) {
     const material = intakeMaterial(action.action.intake, "artifact");
     if (!material) continue;
     const declared = new Set([...entry.manifest.artifacts.produces, ...entry.manifest.artifacts.consumes].map(type => type.artifact_type_id));
@@ -101,5 +101,5 @@ test("P-07 Shelf gets only the types their producers mark copy_out, and only the
   assert.equal(gone.allows({ artifact_type_id: "shared.item.v1", producer_plugin_id: "fbfbabc8-f808-4aa8-972b-0f8dc1dcc1e7" }), false);
   // As built: Coding marks its report and its change set, and nothing else of any producer is marked.
   const shipped = copyOutTypes();
-  assert.deepEqual([...shipped.artifacts, ...shipped.process_items].map(type => type.artifact_type_id).sort(), ["coding.changeset.v1", "coding.report.v1"]);
+  assert.deepEqual([...shipped.artifacts, ...shipped.process_items].map(type => type.artifact_type_id).sort(), ["coding.report.v1", "workspace.run-changeset.v1"]);
 });

@@ -1,4 +1,5 @@
-import { onboardingProposal } from "./fixtures/onboarding-model.js";
+import { pageText } from "./fixtures/page-text.js";
+import { adoptNewProject, givenToRound } from "./fixtures/arrangement.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, readdir, rm } from "node:fs/promises";
@@ -17,16 +18,25 @@ import {
 } from "@molis-ai/molis-work-app-local-host";
 import { artifactsActions } from "@molis-ai/molis-work-module-artifacts";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
-import { recordingTextModel, wireText } from "./fixtures/recording-text-model.js";
 import { SECRET_TOKEN_SAMPLES } from "./fixtures/secret-token-samples.js";
 import { serveTestHost } from "./fixtures/test-home.js";
 import { withContextJourneys } from "../apps/local-host/dist/context-onboarding-store.js";
+import { readContextSource } from "../apps/local-host/dist/context-onboarding-sources.js";
+import { decideContextSecret } from "../apps/local-host/dist/context-onboarding-service.js";
 
 const SECRET_TOKEN_A = ["sk", "live", "secret9876543210abcdef123456"].join("-");
 const SECRET_TOKEN_B = ["ghp", "99887766554433221100aabbccddeeff"].join("_");
 const ENV_KEY = ["OPENAI", "API", "KEY"].join("_");
 const SECRET_ENV = `${ENV_KEY}=${SECRET_TOKEN_A}\nPORT=3000\n`;
 const SECRET_JSON = JSON.stringify({ service: "payments", ["api" + "_secret"]: SECRET_TOKEN_B, region: "us-west" }, null, 2);
+
+/** A second source whose reading waits on the test, after the staged files were read as the Host reads them. */
+const slowSource = { kind: "browser", selected: true, text: "公开的网页文字" };
+const slowAfterFiles = (gate: Promise<void>, reached: () => void = () => {}): NonNullable<Parameters<typeof startContextJourney>[2]["readSource"]> => async (home, source, signal) => {
+  if (source.kind === "files") return readContextSource(home, source, signal);
+  reached(); await gate;
+  return { name: "fixture", locator: "fixture://page", files: [{ path: "粘贴.md", bytes: Buffer.from("公开的网页文字") }] };
+};
 
 interface JourneySecretHold {
   key: string;
@@ -48,7 +58,6 @@ interface JourneyView {
 
 async function setupOnboardingHarness(t: TestContext) {
   const dir = await mkdtemp(join(tmpdir(), "molis-sec-onb-secret-"));
-  const model = await recordingTextModel(t, dir, () => JSON.stringify({ title: "项目背景", body: "已整理公开材料", cited: ["S1"] }));
   const host = new MolisWorkLocalHost({ homeDirectory: dir });
   const served = await serveTestHost(null, { home: dir, host });
   const withCatalog = host.ensureWebCatalog(dir, openMolisWorkProjectCatalog).withCatalog;
@@ -59,7 +68,8 @@ async function setupOnboardingHarness(t: TestContext) {
     await rm(dir, { recursive: true, force: true });
   });
 
-  const seenWireBodies = () => model.requests.map(req => `${JSON.stringify(req.system ?? "")}\n${wireText(req)}`);
+  /** All a model can be given of a round's materials: reading them calls none, and its conversation gets them through these tools alone. */
+  const givenToModel = (journeyId: string) => givenToRound(host, dir, journeyId);
 
   async function stageFile(journeyId: string, relPath: string, content: string | Buffer): Promise<{ path: string; staged: string }> {
     const res = await fetch(`${served.origin}/api/onboarding/context/${encodeURIComponent(journeyId)}/files?path=${encodeURIComponent(relPath)}`, {
@@ -86,15 +96,17 @@ async function setupOnboardingHarness(t: TestContext) {
       permissions: ["artifacts:read"],
     }));
     const result = await client.invoke(artifactsActions.browser, {});
-    return result.versions ?? [];
+    // A list carries no body: each version is selected so the body it keeps, wherever it is kept, is what these checks read (batch 111-3b).
+    return Promise.all((result.versions ?? []).map(async version =>
+      (await client.invoke(artifactsActions.browser, { reference: { version_uuid: version.version_uuid } })).selected ?? version));
   }
 
-  return { dir, host, model, served, seenWireBodies, stageFile, listProjectArtifacts };
+  return { dir, host, served, givenToModel, stageFile, listProjectArtifacts };
 }
 
 test("S-onboarding-secret-hold unapproved secret-like files stay held locally and never reach the model or project stores", async t => {
   // C2, ONB-37, S-onboarding-secret-hold
-  const { dir, served, seenWireBodies, stageFile, listProjectArtifacts } = await setupOnboardingHarness(t);
+  const { dir, host, served, givenToModel, stageFile, listProjectArtifacts } = await setupOnboardingHarness(t);
   const id = randomUUID();
   await served.web.post("/api/onboarding/context", { id });
 
@@ -117,7 +129,7 @@ test("S-onboarding-secret-hold unapproved secret-like files stay held locally an
   await served.web.post(`/api/onboarding/context/${id}/start`, {});
   await waitContextJourney(dir, id);
   const ready = await served.web.get<JourneyView>(`/api/onboarding/context/${id}`);
-  assert.equal(ready.phase, "review");
+  assert.equal(ready.phase, "arranging");
 
   const source = ready.sources.find(s => s.kind === "files")!;
   assert.equal(source.references?.length, 1);
@@ -126,16 +138,13 @@ test("S-onboarding-secret-hold unapproved secret-like files stay held locally an
   assert.deepEqual(source.held_secrets?.map(h => h.path).sort(), [".env.local", "config/settings.json"]);
   assert.ok(source.held_secrets?.find(h => h.path === ".env.local")?.preview_names.includes("OPENAI_API_KEY"));
 
-  for (const wireBody of seenWireBodies()) {
+  for (const wireBody of await givenToModel(id)) {
     assert.equal(wireBody.includes(SECRET_TOKEN_A), false, "raw .env secret value must never reach model wire");
     assert.equal(wireBody.includes(SECRET_TOKEN_B), false, "raw JSON secret value must never reach model wire");
     assert.equal(wireBody.includes("OPENAI_API_KEY"), false, "unapproved .env variable names stay held too");
   }
 
-  const adopted = await served.web.post<JourneyView>(`/api/onboarding/context/${id}/adopt`, {
-    title: "安全核验项目",
-    body: ready.summary!.body,
-  });
+  const adopted = await served.web.post<JourneyView>(`/api/onboarding/context/${id}/adopt`, { adoption_id: (await adoptNewProject(host, "安全核验项目")).adoption_id });
   assert.equal(adopted.phase, "complete");
   const store = openPagesStore(dir, adopted.project_id);
   try {
@@ -157,7 +166,7 @@ test("S-onboarding-secret-hold unapproved secret-like files stay held locally an
 
 test("S-onboarding-secret-hold strip redacts secret values while keeping variable names and never imports raw secret files", async t => {
   // C2, S-onboarding-secret-hold
-  const { dir, served, seenWireBodies, stageFile, listProjectArtifacts } = await setupOnboardingHarness(t);
+  const { dir, host, served, givenToModel, stageFile, listProjectArtifacts } = await setupOnboardingHarness(t);
   const id = randomUUID();
   await served.web.post("/api/onboarding/context", { id });
 
@@ -169,25 +178,22 @@ test("S-onboarding-secret-hold strip redacts secret values while keeping variabl
   await served.web.post(`/api/onboarding/context/${id}/start`, {});
   await waitContextJourney(dir, id);
   const firstPass = await served.web.get<JourneyView>(`/api/onboarding/context/${id}`);
-  assert.equal(firstPass.phase, "failed");
-  assert.equal(seenWireBodies().length, 0, "no model call when every selected file is held for secret confirmation");
+  assert.equal(firstPass.phase, "arranging");
+  assert.equal((await givenToModel(id)).length, 1, "nothing to read when every selected file is held for secret confirmation");
 
   const held = firstPass.sources.find(s => s.kind === "files")?.held_secrets?.[0];
   assert.ok(held);
   await served.web.post(`/api/onboarding/context/${id}/secret`, { key: held.key, decision: "strip" });
   await waitContextJourney(dir, id);
   const secondPass = await served.web.get<JourneyView>(`/api/onboarding/context/${id}`);
-  assert.equal(secondPass.phase, "review");
-  assert.ok(seenWireBodies().length >= 1);
-  for (const wireBody of seenWireBodies()) {
+  assert.equal(secondPass.phase, "arranging");
+  assert.equal((await givenToModel(id)).length, 2, "the list and the one stripped file");
+  for (const wireBody of await givenToModel(id)) {
     assert.equal(wireBody.includes(SECRET_TOKEN_A), false, "stripped prompt must never contain raw secret value");
   }
-  assert.ok(seenWireBodies().some(p => p.includes("OPENAI_API_KEY=<REDACTED>")), "stripped prompt preserves variable name with REDACTED marker");
+  assert.ok((await givenToModel(id)).some(p => p.includes("OPENAI_API_KEY=<REDACTED>")), "stripped prompt preserves variable name with REDACTED marker");
 
-  const adopted = await served.web.post<JourneyView>(`/api/onboarding/context/${id}/adopt`, {
-    title: "脱敏导入项目",
-    body: secondPass.summary!.body,
-  });
+  const adopted = await served.web.post<JourneyView>(`/api/onboarding/context/${id}/adopt`, { adoption_id: (await adoptNewProject(host, "脱敏导入项目")).adoption_id });
   assert.equal(adopted.phase, "complete");
   const store = openPagesStore(dir, adopted.project_id);
   try {
@@ -207,9 +213,9 @@ test("S-onboarding-secret-hold strip redacts secret values while keeping variabl
   assert.equal(serialized.includes("OPENAI_API_KEY=<REDACTED>"), true, "Stripped variable name with REDACTED marker is stored");
 });
 
-test("S-onboarding-secret-hold exclude drops the held secret file and byte edits invalidate prior raw approval", async t => {
+test("S-onboarding-secret-hold exclude drops the held secret file, raw is refused, and byte edits invalidate prior strip approval", async t => {
   // C2, S-onboarding-secret-hold
-  const { dir, model, served, seenWireBodies, stageFile } = await setupOnboardingHarness(t);
+  const { dir, served, givenToModel, stageFile } = await setupOnboardingHarness(t);
   const id = randomUUID();
   await served.web.post("/api/onboarding/context", { id });
 
@@ -239,12 +245,35 @@ test("S-onboarding-secret-hold exclude drops the held secret file and byte edits
   const afterExclude = await served.web.get<JourneyView>(`/api/onboarding/context/${id}`);
   assert.equal(afterExclude.sources.find(s => s.kind === "files")!.held_secrets!.some(h => h.path === "config/creds.json"), false);
 
-  await served.web.post(`/api/onboarding/context/${id}/secret`, { key: heldEnv.key, decision: "raw" });
-  await waitContextJourney(dir, id);
-  const afterRaw = await served.web.get<JourneyView>(`/api/onboarding/context/${id}`);
-  assert.equal(afterRaw.sources.find(s => s.kind === "files")!.references!.some(r => r.path === ".env.local" && r.secret_mode === "raw"), true);
+  // 3C #23: "raw" is completely removed and refused fail-closed over both HTTP and the direct service entrypoint.
+  await assert.rejects(
+    served.web.post(`/api/onboarding/context/${id}/secret`, { key: heldEnv.key, decision: "raw" }),
+    (error: unknown) => {
+      const err = error as { status?: number; code?: string };
+      return err.status === 400 && (err.code === "actions.input_invalid" || err.code === "onboarding.context.invalid");
+    },
+    "HTTP must refuse raw secret send decision",
+  );
+  await assert.rejects(
+    decideContextSecret(dir, id, { key: heldEnv.key, decision: "raw" as never }, { withCatalog: async (_o, use) => use({} as never) }, {
+      beforeEffect: async () => {},
+      assertCurrent: () => {},
+    }),
+    { code: "onboarding.context.invalid" },
+    "direct decideContextSecret must refuse raw secret send decision",
+  );
+  const afterRawRefusal = await served.web.get<JourneyView>(`/api/onboarding/context/${id}`);
+  assert.equal(afterRawRefusal.sources.find(s => s.kind === "files")!.held_secrets!.some(h => h.path === ".env.local"), true);
+  for (const wireBody of await givenToModel(id)) {
+    assert.equal(wireBody.includes(SECRET_TOKEN_A), false, "refused raw secret must never reach the model wire");
+  }
 
-  // Reopen and modify the bytes of .env.local: the old sha256-scoped raw approval must NOT carry over to new secret bytes!
+  await served.web.post(`/api/onboarding/context/${id}/secret`, { key: heldEnv.key, decision: "strip" });
+  await waitContextJourney(dir, id);
+  const afterStrip = await served.web.get<JourneyView>(`/api/onboarding/context/${id}`);
+  assert.equal(afterStrip.sources.find(s => s.kind === "files")!.references!.some(r => r.path === ".env.local" && r.secret_mode === "strip"), true);
+
+  // Reopen and modify the bytes of .env.local: the old sha256-scoped strip approval must NOT carry over to new secret bytes!
   const newToken = ["sk", "live", "brandnewtoken9999999999999999"].join("-");
   const reopened = await served.web.post<JourneyView>(`/api/onboarding/context/${id}/reopen`, {});
   assert.equal(reopened.phase, "selecting");
@@ -259,14 +288,13 @@ test("S-onboarding-secret-hold exclude drops the held secret file and byte edits
       ],
     }],
   });
-  model.requests.length = 0;
   await served.web.post(`/api/onboarding/context/${id}/start`, {});
   await waitContextJourney(dir, id);
   const afterEdit = await served.web.get<JourneyView>(`/api/onboarding/context/${id}`);
   const srcAfterEdit = afterEdit.sources.find(s => s.kind === "files")!;
   assert.equal(srcAfterEdit.held_secrets?.some(h => h.path === ".env.local"), true, "edited secret file is held again until re-confirmed");
-  for (const wireBody of seenWireBodies()) {
-    assert.equal(wireBody.includes(newToken), false, "edited secret token must never leak via stale raw approval");
+  for (const wireBody of await givenToModel(id)) {
+    assert.equal(wireBody.includes(newToken), false, "edited secret token must never leak via stale strip approval");
   }
   for (const secretPath of [
     "config/client_secret_web.json",
@@ -352,7 +380,7 @@ test("S-onboarding-secret-hold rejected beforeEffect leaves zero staged text fil
             await caller.validate_authority?.(target);
             if (checkCount >= 2) {
               revokedInBeforeEffect = true;
-              throw new ActionError("actions.forbidden", "caller_revoked_before_effect");
+              throw new ActionError("actions.forbidden", "caller_revoked_before_effect", { text_key: "" });
             }
           },
         }, ref, input);
@@ -362,7 +390,7 @@ test("S-onboarding-secret-hold rejected beforeEffect leaves zero staged text fil
 
   revokeAtBeforeEffect = true;
   try {
-    for (const decision of ["raw", "strip"] as const) {
+    for (const decision of ["strip"] as const) {
       revokedInBeforeEffect = false;
       const res: Response = await fetch(`${served.origin}/api/onboarding/context/${encodeURIComponent(id)}/secret`, {
         method: "POST",
@@ -378,7 +406,7 @@ test("S-onboarding-secret-hold rejected beforeEffect leaves zero staged text fil
       assert.equal(res.status, 403);
       const errBody = await res.json() as { error?: string; code?: string };
       assert.equal(errBody.code, "actions.forbidden");
-      assert.match(String(errBody.error ?? ""), /caller_revoked_before_effect/);
+      assert.equal(errBody.error, pageText("zh")("common.error.forbidden"), "the raise's diagnostic never reaches the person; the shared words for the code do");
       assert.deepEqual(await listTexts(), [], `rejected beforeEffect on ${decision} must write zero files into texts/`);
     }
   } finally {
@@ -387,7 +415,7 @@ test("S-onboarding-secret-hold rejected beforeEffect leaves zero staged text fil
   const unchanged = await served.web.get<JourneyView>(`/api/onboarding/context/${id}`);
   assert.equal(unchanged.sources.find(s => s.kind === "files")?.held_secrets?.length, 1);
 
-  // Now test while an active organize pass is running (`wasRunning === true`) with `reorganize: false`:
+  // Now test while an active organize pass is running (`wasReading`):
   const idRun = randomUUID();
   await served.web.post("/api/onboarding/context", { id: idRun });
   const readme = await stageFile(idRun, "README.md", "# 公开说明\n普通项目介绍。");
@@ -404,24 +432,17 @@ test("S-onboarding-secret-hold rejected beforeEffect leaves zero staged text fil
   const readyRun = await served.web.get<JourneyView>(`/api/onboarding/context/${idRun}`);
   const heldRun = readyRun.sources.find(s => s.kind === "files")!.held_secrets![0]!;
 
-  let releaseModel!: () => void;
-  const gate = new Promise<void>(resolve => { releaseModel = resolve; });
+  let releaseReading!: () => void;
+  const gate = new Promise<void>(resolve => { releaseReading = resolve; });
   await served.web.post(`/api/onboarding/context/${idRun}/reopen`, {});
   await served.web.post(`/api/onboarding/context/${idRun}/selection`, {
     sources: [{
       kind: "files",
       selected: true,
       files: [{ path: readme.path, staged: readme.staged }, { path: envRun.path, staged: envRun.staged }],
-    }],
+    }, slowSource],
   });
-  const slowModel = async () => ({
-    runtimeLabel: "slow-fixture",
-    completeText: async () => {
-      await gate;
-      return onboardingProposal("项目背景", "已合并脱敏材料", ["S1", "S2"]);
-    },
-  });
-  startContextJourney(dir, idRun, { model: slowModel, withCatalog: async (_o, use) => use({} as never) });
+  startContextJourney(dir, idRun, { withCatalog: async (_o, use) => use({} as never), readSource: slowAfterFiles(gate) });
   for (let i = 0; i < 40; i++) {
     const cur = await served.web.get<JourneyView>(`/api/onboarding/context/${idRun}`);
     if (cur.sources.find(s => s.kind === "files")?.held_secrets?.length) break;
@@ -430,12 +451,11 @@ test("S-onboarding-secret-hold rejected beforeEffect leaves zero staged text fil
   const duringRun = await served.web.post<JourneyView>(`/api/onboarding/context/${idRun}/secret`, {
     key: heldRun.key,
     decision: "strip",
-    reorganize: false,
   });
   assert.notEqual(duringRun.phase, "failed", "decideContextSecret while running must resume cleanly instead of stranding journey in failed");
-  releaseModel();
+  releaseReading();
   const settled = await waitContextJourney(dir, idRun);
-  assert.equal(settled.phase, "review");
+  assert.equal(settled.phase, "arranging");
 });
 
 test("S-onboarding-secret-hold C-09 a decision whose call ends while its text is staged changes no file, no journey and no running pass", async t => {
@@ -444,12 +464,11 @@ test("S-onboarding-secret-hold C-09 a decision whose call ends while its text is
   await served.web.post("/api/onboarding/context", { id });
   const readme = await stageFile(id, "README.md", "# 公开说明\n普通项目介绍。"), env = await stageFile(id, ".env.local", SECRET_ENV);
   await served.web.post(`/api/onboarding/context/${id}/selection`, {
-    sources: [{ kind: "files", selected: true, files: [{ path: readme.path, staged: readme.staged }, { path: env.path, staged: env.staged }] }],
+    sources: [{ kind: "files", selected: true, files: [{ path: readme.path, staged: readme.staged }, { path: env.path, staged: env.staged }] }, slowSource],
   });
-  // A pass that has read everything and waits for the model, with the secret file held.
+  // A pass that has read the files and waits on the next source, with the secret file held.
   const asked = Promise.withResolvers<void>(), answer = Promise.withResolvers<void>();
-  startContextJourney(dir, id, { withCatalog: async (_options, use) => use({} as never), model: async () => ({ runtimeLabel: "slow-fixture",
-    completeText: async () => { asked.resolve(); await answer.promise; return onboardingProposal("原来那一轮", "只用公开材料", ["S1"]); } }) });
+  startContextJourney(dir, id, { withCatalog: async (_options, use) => use({} as never), readSource: slowAfterFiles(answer.promise, asked.resolve) });
   await asked.promise;
   const row = () => withContextJourneys(dir, store => JSON.stringify(store.get(id)));
   const files = async () => (await readdir(join(dir, "context-onboarding", "journeys", id), { recursive: true })).sort();
@@ -473,13 +492,13 @@ test("S-onboarding-secret-hold C-09 a decision whose call ends while its text is
       return inner.invoke({ ...caller, signal: cancel.signal,
         validate_authority: async target => { checks += 1; await caller.validate_authority?.(target); },
         assert_authority_current: (target, required) => {
-          if (session !== original) throw new ActionError("actions.forbidden", "call_ended");
+          if (session !== original) throw new ActionError("actions.forbidden", "call_ended", { text_key: "" });
           caller.assert_authority_current?.(target, required);
           if (checks >= 2) queueMicrotask(end);
         } }, ref, input);
     } };
   };
-  for (const decision of ["strip", "raw", "exclude"] as const) {
+  for (const decision of ["strip", "exclude"] as const) {
     for (change of ["cancelled", "withdrawn", "withdrawn and granted again"] as const) {
       endedByHook = false;
       const expectedStatus = change === "cancelled" ? 499 : 403;
@@ -489,7 +508,7 @@ test("S-onboarding-secret-hold C-09 a decision whose call ends while its text is
         (error: unknown) => {
           const err = error as { status?: number; code?: string; message?: string };
           return err.status === expectedStatus && err.code === expectedCode
-            && (change === "cancelled" || /call_ended/.test(String(err.message ?? "")));
+            && (change === "cancelled" || err.message === pageText("zh")("common.error.forbidden"));
         },
         `${decision} ${change}`,
       );
@@ -500,7 +519,7 @@ test("S-onboarding-secret-hold C-09 a decision whose call ends while its text is
   change = null;
   answer.resolve();
   const settled = await waitContextJourney(dir, id);
-  assert.deepEqual([settled.phase, settled.summary?.title], ["review", "原来那一轮"], "the running pass was not stopped");
+  assert.deepEqual([settled.phase, settled.sources[1]!.references?.map(ref => ref.path)], ["arranging", ["粘贴.md"]], "the running pass was not stopped");
   assert.equal(settled.sources[0]!.held_secrets?.length, 1, "the file is still held");
   // The next request is served.
   await served.web.post(`/api/onboarding/context/${id}/secret`, { key: held.key, decision: "strip" });
@@ -551,7 +570,7 @@ test("F-hc-13: startContextJourney forwards its AbortSignal to readSource and ab
 });
 
 test("S-onboarding-secret-hold shared SECRET_TOKEN_PATTERNS prefixes stay held locally and never reach the model wire", async t => {
-  const { dir, served, seenWireBodies, stageFile } = await setupOnboardingHarness(t);
+  const { dir, served, givenToModel, stageFile } = await setupOnboardingHarness(t);
   const id = randomUUID();
   await served.web.post("/api/onboarding/context", { id });
 
@@ -577,7 +596,7 @@ test("S-onboarding-secret-hold shared SECRET_TOKEN_PATTERNS prefixes stay held l
   await served.web.post(`/api/onboarding/context/${id}/start`, {});
   await waitContextJourney(dir, id);
   const view = await served.web.get<JourneyView>(`/api/onboarding/context/${id}`);
-  assert.equal(view.phase, "review");
+  assert.equal(view.phase, "arranging");
   const source = view.sources.find(s => s.kind === "files")!;
   assert.deepEqual(source.references?.map(r => r.path), ["README.md"]);
   assert.deepEqual(
@@ -585,7 +604,7 @@ test("S-onboarding-secret-hold shared SECRET_TOKEN_PATTERNS prefixes stay held l
     samples.map(s => `notes/${s.id}.txt`).sort(),
     "every shared SECRET_TOKEN_PATTERNS prefix must be held locally",
   );
-  for (const wireBody of seenWireBodies()) {
+  for (const wireBody of await givenToModel(id)) {
     for (const sample of samples) {
       assert.equal(wireBody.includes(sample.token), false, `${sample.id} must never reach model wire`);
     }

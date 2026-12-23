@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import test from "node:test";
-import { homeIntegrationRegistry, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
+import { withConnectorConnections, withConnectorProtocols } from "@molis-ai/molis-work-service-connectors";
 import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { runActionTool } from "../horizontal/agent-host/dist/adapters/prologue-action-invocation.js";
-import { withConnectorProtocols } from "../apps/local-host/dist/connectors/store.js";
-import { feedbackFor } from "../horizontal/agent-host/dist/gateway-feedback.js";
+import { feedbackFor } from "../horizontal/agent-host/dist/gateway-prompts.js";
 import { agentPrompt, declaredPrompts } from "./fixtures/agent-prompts.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { cogniaScriptedResponse as reply } from "./fixtures/cognia-model-response.js";
@@ -34,10 +35,11 @@ test("a refused account query reaches the person through change-capability and s
   connect("linear")(["issues:create"]);
   connect("dropbox")(["files.content.read", "files.content.write"]);
   const sent: { url: string; body: string; header?: string }[] = [];
+  const half = DEFAULT_ASSISTANT_BUDGETS.observationBytes / 2;
   oauthNetwork(t, (url, { headers, body }) => {
     sent.push({ url, body, header: headers["notion-version"] ?? headers["dropbox-api-arg"] });
     if (url.endsWith("/query")) return Response.json({ results: [{ id: "row", url: "https://example.test",
-      properties: { notes: "a".repeat(40_000) + "original middle value" + "b".repeat(40_000) + "original last value" },
+      properties: { notes: "a".repeat(half) + "original middle value" + "b".repeat(half) + "original last value" },
     }], has_more: false });
     if (url.endsWith("/download")) return new Response("original");
     if (url.endsWith("/graphql")) return Response.json({ data: { issue: { id: "task", identifier: "A-1", title: "Plan", url: "https://example.org/task" } } });
@@ -67,11 +69,10 @@ test("a refused account query reaches the person through change-capability and s
     const view = catalog.find(row => row.capability_id === capability_id)!;
     const ref = { capability_id, provider_id: view.provider.provider_id };
     const directory = { canonical_path: home, realpath_verified: true };
-    const workspace = fixed ? { directory } : { workspace: "business" as const };
-    const session = await adapter.createSession({ ...owner, ...workspace, title: "Query" });
+    const place = fixed ? { directory } : {};
+    const session = await adapter.createSession({ ...owner, title: "Query" });
     const authority: AgentStartAuthority = { authorizedDirectories: [home],
-      manifest: { roles: [{ role_id: owner.role_id, name: "Reader", prompts: ["base"], host_tools: [],
-        ...fixed ? { execution: "workspace-write" as const } : { workspace: "business" as const, execution: "operate" as const } }] },
+      manifest: { roles: [{ role_id: owner.role_id, name: "Reader", prompts: ["base"], execution: "operate", host_tools: fixed ? ["read-file"] : [] }] },
       prompts: [agentPrompt("base", "Use the selected action.", { layer: "base" })],
       actions: async () => ({ discover: async () => [view],
         prepareReview: async (row, fields) => host.prepareActionReview(agent, row, fields, project.reference),
@@ -79,7 +80,7 @@ test("a refused account query reaches the person through change-capability and s
     };
     observations.length = 0;
     usage.length = 0;
-    script = [tools => fixed ? { name: tools.find(name => name.startsWith("molis-action-"))!, input }
+    script = [tools => fixed ? { name: tools.find(name => name.startsWith("act__"))!, input }
       : { name: "read-capability", input: { ...ref, input } }];
     if (retry !== "none") script.push(tools => ({ name: tools.find(name => name === "change-capability")!,
       input: { ...ref, input: retry === "same" ? input : { query: "different" } } }));
@@ -93,10 +94,10 @@ test("a refused account query reaches the person through change-capability and s
         return read(Math.floor(units / 2) - 200);
       }, () => result && read(result.units - 300), () => {
         grant([]); // Change the selection that authorized the original query before another page is read.
-        return read(39_950);
+        return read(half - 50);
       });
     }
-    const run = await runner.start("prologue", { ...owner, ...workspace, session, task: "Query",
+    const run = await runner.start("prologue", { ...owner, ...place, session, task: "Query",
       ...fixed ? { action_tools: [ref] } : { action_gateway: true } }, authority);
     const done = async () => isTerminalAgentPhase((await adapter.read(run.ref)).phase);
     const pending = () => queue.list(project.project_id, "pending").find(row => row.run?.run_id === run.ref.run_id);

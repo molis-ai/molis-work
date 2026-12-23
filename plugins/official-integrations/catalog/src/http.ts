@@ -1,17 +1,110 @@
-import { USER_AGENT, type CatalogAuthContext, type CatalogFetch, type CatalogHttp, type CatalogHttpRequest } from "./types.js";
-import { parseRetryAfter } from "@molis-ai/molis-work-plugin-sdk";
+import type { IntegrationProviderItem } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginConnectionLink, PluginConnectionWord, PluginServiceProjectHints } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
+import type { ConnectorDirectoryGroupId } from "@molis-ai/molis-work-contracts/services/connector-host";
+import { isRecord, parseRetryAfter } from "@molis-ai/molis-work-plugin-sdk";
+import { activeUiLocale, dateArg } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { catalogFallback } from "./fallback-text.js";
 
-export { USER_AGENT };
+export type CatalogFetch = (input: string, init?: RequestInit) => Promise<Response>;
+
+export interface CatalogAuthContext {
+  raw: string;
+  accessToken: string;
+  extra: Record<string, string>;
+  locale?: string;
+}
+
+export interface CatalogHttpRequest {
+  url: string;
+  method?: "GET" | "POST";
+  headers?: Record<string, string>;
+  body?: unknown;
+}
+
+export interface CatalogHttp {
+  json(request: CatalogHttpRequest): Promise<{ status: number; json: unknown; headers: Headers }>;
+}
+
+interface CatalogEndpoint<T> {
+  request(ctx: CatalogAuthContext): CatalogHttpRequest | Promise<CatalogHttpRequest>;
+  read(json: unknown, ctx: CatalogAuthContext): T;
+  /** Return only the provider's continuation parameters. Requests stay on the declared service. */
+  nextPage?(json: unknown, headers: Headers): Record<string, string> | null;
+}
+
+export interface CatalogConnectorSpec {
+  readonly id: string;
+  readonly title: string;
+  readonly group_id: ConnectorDirectoryGroupId;
+  readonly summary: PluginConnectionWord;
+  readonly inbound: PluginConnectionWord;
+  readonly token_label: PluginConnectionWord;
+  readonly token_placeholder: PluginConnectionWord;
+  readonly auth_help: PluginConnectionWord;
+  readonly setup_links: readonly PluginConnectionLink[];
+  readonly permission_host: string;
+  readonly additional_permission_hosts?: readonly string[];
+  readonly source_available?: boolean;
+  /** The categories the service declares (§13.7): a skill's `connector_categories` resolve to it. */
+  readonly categories?: readonly string[];
+  /** What in a project says the person works with it, for the project's automation suggestions. */
+  readonly project_hints?: PluginServiceProjectHints;
+  /** A web search service: it has no Feed, and answers the platform's web search when it is the default source. */
+  readonly web_search?: CatalogWebSearch;
+  identity: CatalogEndpoint<string>;
+  feed: CatalogEndpoint<IntegrationProviderItem[]> | {
+    collect(ctx: CatalogAuthContext, http: CatalogHttp): Promise<IntegrationProviderItem[]>;
+  };
+}
+
+/** What a service's worker reads of its entry: the catalog's own entry for it, before the setup links its Manifest declares are added. */
+export type CatalogServiceSpec = Omit<CatalogConnectorSpec, "setup_links">;
+
+/** One result of a web search, as every search service's answer is read. */
+export interface CatalogWebResult {
+  readonly title: string;
+  readonly url: string;
+  readonly snippet: string;
+  readonly site?: string;
+  readonly published?: string;
+}
+
+interface CatalogWebSearch {
+  readonly max_query_characters?: number;
+  /** The most results the service's own API returns for one request, as its documentation says; a larger request is asked at this. */
+  readonly max_results?: number;
+  readonly read_method: "GET" | "POST";
+  request(query: { readonly q: string; readonly count: number }): CatalogHttpRequest;
+  read(json: unknown): CatalogWebResult[];
+}
+
+export const USER_AGENT = "molis-work-feed-connector";
+
+// These failures stay inside the reader. Its health and sync ports take the localized next step as a string.
+const steps = {
+  needs_auth: "catalog.error.reconnect",
+  provider: "catalog.error.retry",
+  network: "catalog.error.network",
+  rate_limited: "catalog.error.rate-limited",
+  configuration: "catalog.error.configuration",
+} as const;
 
 export class CatalogLiveError extends Error {
   constructor(
-    readonly kind: "needs_auth" | "provider" | "network" | "rate_limited" | "configuration",
+    readonly kind: keyof typeof steps,
     readonly status?: number,
-    readonly action?: string,
+    message: string = kind,
     readonly retryAfterAt?: string,
+    readonly text_key: string = retryAfterAt ? "catalog.error.retry-at" : steps[kind],
   ) {
-    super(kind);
+    super(message);
     this.name = "CatalogLiveError";
+  }
+
+  get action(): string { return this.actionIn(activeUiLocale()); }
+
+  actionIn(locale?: string | null): string {
+    return catalogFallback(this.text_key, this.retryAfterAt ? { at: dateArg(this.retryAfterAt, "datetime-with-seconds") } : undefined, locale);
   }
 }
 
@@ -29,7 +122,7 @@ export function bearer(ctx: CatalogAuthContext, extra: Record<string, string> = 
 }
 
 export function asRecord(value: unknown): Record<string, unknown> | null {
-  return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
+  return isRecord(value) ? value : null;
 }
 
 export function asList(value: unknown): unknown[] {
@@ -87,24 +180,25 @@ export function createCatalogHttp(fetchImpl: CatalogFetch, now: () => Date, sign
               ? request.body
               : JSON.stringify(request.body),
         });
-      } catch {
-        throw new CatalogLiveError("network", undefined, "网络恢复后重试");
+      } catch (error) {
+        if (signal?.aborted || (error as { name?: string } | null)?.name === "AbortError") throw error;
+        throw new CatalogLiveError("network", undefined, "Catalog request failed");
       }
       if (response.status === 401 || response.status === 403) {
-        throw new CatalogLiveError("needs_auth", response.status, "重新连接有效凭据");
+        throw new CatalogLiveError("needs_auth", response.status, "Catalog credentials refused");
       }
       if (response.status === 429) {
         const at = now().getTime(), asked = parseRetryAfter(response.headers.get("retry-after"), at);
         const retryAfterAt = new Date(asked !== undefined && asked > at ? asked : at + 60_000).toISOString();
-        throw new CatalogLiveError("rate_limited", response.status, `等待到 ${retryAfterAt} 后重试`, retryAfterAt);
+        throw new CatalogLiveError("rate_limited", response.status, "Catalog request rate limited", retryAfterAt);
       }
       if (!response.ok) {
-        throw new CatalogLiveError("provider", response.status, "稍后重试同步");
+        throw new CatalogLiveError("provider", response.status, "Catalog request returned a failure status");
       }
       let json: unknown;
       try { json = await response.json(); }
-      catch { throw new CatalogLiveError("provider", response.status, "服务未返回有效 JSON，无法验证连接"); }
-      if (!json || typeof json !== "object") throw new CatalogLiveError("provider", response.status, "服务返回的内容无效");
+      catch { throw new CatalogLiveError("provider", response.status, "Invalid catalog response JSON"); }
+      if (!json || typeof json !== "object") throw new CatalogLiveError("provider", response.status, "Expected a catalog response object");
       throwIfProviderPayloadFailed(json, response.status);
       return { status: response.status, json, headers: response.headers };
     },
@@ -115,9 +209,9 @@ function throwIfProviderPayloadFailed(json: unknown, status: number): void {
   const record = asRecord(json);
   if (!record) return;
   const refused = (auth: boolean) => new CatalogLiveError(auth ? "needs_auth" : "provider", status,
-    auth ? "重新连接有效凭据" : "稍后重试同步");
+    auth ? "Catalog credentials refused" : "Provider reported a failure");
   if (record.ok === false) {
-    if (record.error === "ratelimited") throw new CatalogLiveError("rate_limited", status, "稍后重试同步");
+    if (record.error === "ratelimited") throw new CatalogLiveError("rate_limited", status, "Provider reported a rate limit");
     throw refused(["invalid_auth", "not_authed", "token_revoked", "token_expired", "account_inactive", "missing_scope"].includes(text(record.error)));
   }
   if (typeof record.errcode === "number" && record.errcode !== 0) {

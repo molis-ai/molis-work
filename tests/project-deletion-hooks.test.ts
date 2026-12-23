@@ -1,3 +1,4 @@
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { existsSync } from "node:fs";
@@ -7,12 +8,15 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { HOME_DATABASE_TABLES, WORK_RECORDS_PRIORITY, closeHomeEvaluation, createHostObservation, createMolisWorkLocalHost, evaluationForHome, homeProjectOwners, projectDeletedHooksFor, type ProjectDeletedOwner } from "@molis-ai/molis-work-app-local-host";
+import { HOME_DATABASE_TABLES, ProjectDeletedHooks, WORK_RECORDS_PRIORITY, closeHomeEvaluation, createHostObservation, createMolisWorkLocalHost, evaluationForHome, homeProjectOwners, projectDeletedHooksFor, type ProjectDeletedOwner } from "@molis-ai/molis-work-app-local-host";
+import { projectDeletedRegistrar } from "../apps/local-host/dist/project-deleted-hooks.js";
 import { EVALUATION_HOME_TABLES } from "@molis-ai/molis-work-service-evaluation";
 import { OBSERVATION_HOME_TABLES, ObservationLayer, observationKeys } from "@molis-ai/molis-work-service-observation";
 import { releaseHeldHomeSqlite, withHomeDatabase, withHomeTransaction, type HomeTables } from "@molis-ai/molis-work-storage";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+
+const ownerFailure = { code: "test.cleanup_pending", text_key: "workbench.project-settings.unavailable", text_args: { name: "草稿" } };
 
 type Catalog = Awaited<ReturnType<typeof openMolisWorkProjectCatalog>>;
 
@@ -35,7 +39,7 @@ const deletion = (id: string) => ({ project_id: id, actor_id: "test-user", delet
 function recorder(id: string, label: string | null = null) {
   const calls: string[] = [];
   const state = { broken: false };
-  const owner: ProjectDeletedOwner = { id, label, clear(projectId) { calls.push(projectId); if (state.broken) throw new Error("暂时清不掉"); } };
+  const owner: ProjectDeletedOwner = { id, label, clear(projectId) { calls.push(projectId); if (state.broken) throw new ActionError(ownerFailure.code, "Test owner cleanup failed", { text_key: ownerFailure.text_key, text_args: ownerFailure.text_args }); } };
   return { owner, calls, state };
 }
 
@@ -56,6 +60,36 @@ test("every owner registered for the Home gets a step in the receipt and clears 
   });
 });
 
+// 62-4B-2b: a service can only add its own owner (`projectDeletedRegistrar`); whoever reads or clears gets the Home's own owners with it,
+// in the same order and places whoever came first.
+test("a service that registers before anything is read takes nothing out: the Home's own owners run in their order, its own last", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "molis-project-deletion-registrar-"));
+  const early = join(directory, "early"), late = join(directory, "late");
+  const live = recorder("assistant", "运行中的助理"), added = recorder("test-service");
+  const ids = (home: string) => projectDeletedHooksFor(home).owners().map(owner => owner.id);
+  try {
+    const disposeEarly = [projectDeletedRegistrar(early).register(added.owner), projectDeletedRegistrar(early).register(live.owner)];
+    const own = ids(late), disposeLate = [projectDeletedRegistrar(late).register(added.owner), projectDeletedRegistrar(late).register(live.owner)];
+    assert.ok(own.includes("assistant") && own.includes("memory"), "the Home's own owners are there without any service");
+    assert.deepEqual(ids(early), ids(late), "registering first or last makes no difference");
+    assert.deepEqual(ids(early).filter(id => id !== "test-service"), own);
+    assert.equal(await projectDeletedHooksFor(early).clear("assistant", "gone"), true);
+    assert.deepEqual(live.calls, ["gone"], "the running service clears in place of the Home's own owner of that id");
+    for (const dispose of [...disposeEarly, ...disposeLate]) dispose();
+    assert.deepEqual([ids(early), ids(late)], [own, own], "and gives the place back when it closes");
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+test("owners that cannot be read yet leave the registry as it was, and are asked for again", () => {
+  const hooks = new ProjectDeletedHooks(), service = recorder("service"), declared = recorder("declared"), fixed = recorder("fixed");
+  hooks.register(service.owner);
+  assert.throws(() => hooks.addBase(() => { throw new Error("Home busy"); }, [fixed.owner]), /Home busy/u);
+  assert.deepEqual([hooks.based, hooks.owners().map(owner => owner.id)], [false, ["service"]]);
+  hooks.addBase(() => [declared.owner], [fixed.owner]);
+  hooks.addBase(() => [], []);
+  assert.deepEqual([hooks.based, hooks.owners().map(owner => owner.id)], [true, ["declared", "fixed", "service"]], "put in once");
+});
+
 test("a failed owner step stays pending in the receipt and a replay of the same deletion finishes it", async () => {
   await withHome(async ({ home, catalog, gone }) => {
     const flaky = recorder("test-flaky"), steady = recorder("test-steady");
@@ -64,8 +98,8 @@ test("a failed owner step stays pending in the receipt and a replay of the same 
     try {
       const first = await catalog.deleteProject(deletion(gone));
       assert.equal(first.deletion.cleanup_state, "pending");
-      assert.match(first.deletion.cleanup_error ?? "", /test-flaky/);
-      assert.deepEqual(first.deletion.owner_steps.filter(step => step.state === "pending").map(step => [step.owner_id, step.error]), [["test-flaky", "暂时清不掉"]]);
+      assert.deepEqual(JSON.parse(first.deletion.cleanup_error!), [{ owner_id: "test-flaky", ...ownerFailure }]);
+      assert.deepEqual(first.deletion.owner_steps.filter(step => step.state === "pending").map(step => [step.owner_id, JSON.parse(step.error!)]), [["test-flaky", ownerFailure]]);
       assert.equal(first.deletion.owner_steps.find(step => step.owner_id === "test-steady")?.state, "complete", "one owner failing does not stop the others");
       assert.equal(catalog.listProjects().some(project => project.project_id === gone), false, "the project is already gone from the catalog");
 
@@ -93,8 +127,8 @@ test("an owner that is not registered where a receipt is finished keeps its step
     // Another process finishes the receipt without that owner: it neither skips the step nor erases why it is pending.
     const elsewhere = await catalog.deleteProject(deletion(gone));
     assert.equal(elsewhere.deletion.cleanup_state, "pending", "the receipt is not complete while an owner's step is");
-    assert.match(elsewhere.deletion.cleanup_error ?? "", /test-away/);
-    assert.deepEqual(elsewhere.deletion.owner_steps.filter(step => step.state !== "complete").map(step => [step.owner_id, step.state, step.error]), [["test-away", "pending", "暂时清不掉"]]);
+    assert.deepEqual(JSON.parse(elsewhere.deletion.cleanup_error!), [{ owner_id: "test-away", code: "actions.service_unavailable", text_key: "workbench.project-settings.removed-project-data-pending" }]);
+    assert.deepEqual(elsewhere.deletion.owner_steps.filter(step => step.state !== "complete").map(step => [step.owner_id, step.state, JSON.parse(step.error!)]), [["test-away", "pending", ownerFailure]]);
 
     // A process that has the owner runs it, and only then the receipt is complete.
     away.state.broken = false;
@@ -241,9 +275,9 @@ test("an English request gets the dialog's sentence and every plugin's data labe
   assert.equal(labels.get(builtinPluginUuid("form")), "Forms and every answer they received");
   assert.equal(labels.get(builtinPluginUuid("dataset")), "Dataset tables");
   assert.equal(labels.get(builtinPluginUuid("ppt")), "PPT presentations");
-  assert.equal(labels.get(builtinPluginUuid("workflows")), "Workflows and their runs");
+  assert.equal(labels.get(builtinPluginUuid("workflows")), "Workflows and their past runs");
   assert.equal(labels.get(builtinPluginUuid("todo")), "Todos here and their change history");
-  assert.equal(labels.get("functions"), "Function bindings and judgments made in this project");
+  assert.equal(labels.get("functions"), "Which judgment rules this project uses, and the judgments made in it");
   assert.equal(labels.get(builtinPluginUuid("images")), "Image jobs and the pictures they made");
 
   const dialog = (response: string) => response.slice(response.indexOf("data-project-delete-scope"));
@@ -302,19 +336,19 @@ test("SLIM-05 the observation block's steps run after every other step, also whe
   await withHome(async ({ home }) => {
     t.after(() => releaseHeldHomeSqlite(home));
     const blockSteps = HOME_DATABASE_TABLES.filter(tables => tables.block === "observation").map(tables => tables.forgetProject!.id);
-    assert.deepEqual(blockSteps, ["observation", "evaluation"]);
+    assert.deepEqual(blockSteps, ["observation-holds", "observation", "evaluation"]);
     const tail = () => projectDeletedHooksFor(home).owners().slice(-blockSteps.length);
     const late = projectDeletedHooksFor(home).register(recorder("test-registered-later").owner);
     try {
       assert.deepEqual(tail().map(owner => [owner.id, owner.priority]), blockSteps.map(id => [id, WORK_RECORDS_PRIORITY]));
       const observation = createHostObservation(home);
-      evaluationForHome(home, () => { throw new Error("no client in this test"); });
+      evaluationForHome(home, { clientFor: () => { throw new Error("no client in this test"); } });
       try {
         const owners = projectDeletedHooksFor(home).owners();
         assert.deepEqual(owners.slice(-blockSteps.length).map(owner => [owner.id, owner.priority]), blockSteps.map(id => [id, WORK_RECORDS_PRIORITY]),
           "the running services' steps keep the last place");
         assert.ok(owners.slice(0, -blockSteps.length).every(owner => (owner.priority ?? 0) < WORK_RECORDS_PRIORITY));
-      } finally { observation.close(); closeHomeEvaluation(home); }
+      } finally { observation.close(); await closeHomeEvaluation(home); }
     } finally { late(); }
   });
 });

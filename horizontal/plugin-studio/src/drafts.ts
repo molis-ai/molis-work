@@ -6,8 +6,7 @@ import { PLUGIN_PACKAGE_FILES, type PluginManifest, type PluginPackageBundle, ty
 import { codePackageFiles, parsePluginPackageManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { ensurePlatformOwnerFilesBase, withHomeDatabase, type HomeTables } from "@molis-ai/molis-work-storage";
-import { buildDraft, type StudioBuildInput, type StudioBuildResult } from "./build.js";
-import { studioErrors } from "./errors.js";
+import { buildDraft, studioErrors, type StudioBuildInput, type StudioBuildResult } from "./build.js";
 
 // Drafts belong to the person, not a project (113 K-line look-ahead ④, decision 71). A draft is one future plugin: its `plugin_uuid` is
 // fixed when it is created, so installing the same draft again replaces the same plugin. Deleting a draft is the person's call and is never
@@ -24,7 +23,7 @@ function skeleton(pluginUuid: string, title: string): Record<string, string> {
     "manifest.json": JSON.stringify({
       plugin_uuid: pluginUuid, name: title,
       entrypoints: [{ deployment: "local", entrypoint: "./" + PLUGIN_PACKAGE_FILES.entry }],
-      permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] },
+      permissions: [], artifacts: { produces: [], consumes: [] },
       ui: { contributions: [], locales: { default: "en", available: ["en"], text_prefix: pluginUuid } },
     } satisfies PluginManifest, null, 2) + "\n",
     "package.json": JSON.stringify({ name: "draft-" + pluginUuid.slice(0, 8), private: true, type: "module" }, null, 2) + "\n",
@@ -60,34 +59,56 @@ const row = (value: unknown): StudioDraft => {
   return { build_uuid, plugin_uuid, title, created_at, updated_at };
 };
 
+type WriteCall = Pick<StudioBuildInput, "signal" | "beforeEffect"> & { assertCurrent?: () => void };
+const checkCall = (call?: WriteCall) => {
+  call?.signal?.throwIfAborted();
+  call?.assertCurrent?.();
+};
+const beforeWrite = async (call?: WriteCall) => {
+  checkCall(call);
+  await call?.beforeEffect?.();
+  checkCall(call);
+};
+
 /** The person's drafts: rows only through `home.db`'s one entry, files only under the Studio's owner folder in the personal partition. */
 export class StudioDrafts {
   /** `partitionRoot` is the personal partition's canonical root, resolved by the Host (the partition's owner is modules/projects). */
   constructor(private readonly home: string, private readonly partitionRoot: () => string, private readonly now: () => Date = () => new Date()) {}
 
+  private db<T>(fn: Parameters<typeof withHomeDatabase<T>>[2]): T {
+    return withHomeDatabase(this.home, PLUGIN_STUDIO_HOME_TABLES, fn);
+  }
+
   /** The draft's folder and its build folder. The id is checked to be a UUID before it becomes a path segment (C-03). */
   folders(buildUuid: string): { draft: string; build: string } {
-    if (!isUuid(buildUuid)) throw studioErrors.draft_missing("没有这份草稿", { build_uuid: buildUuid });
+    if (!isUuid(buildUuid)) throw studioErrors.draft_missing("Studio draft not found", { key: "workbench.plugin-studio.error.draft-missing" }, { build_uuid: buildUuid });
     const base = ensurePlatformOwnerFilesBase(this.partitionRoot(), PLUGIN_STUDIO_OWNER);
     const folders = { draft: join(base, "drafts", buildUuid), build: join(base, "builds", buildUuid) };
     // The owner folder is checked by storage; nothing below it may be a link either, or a write or delete could follow it out.
     for (const path of [join(base, "drafts"), join(base, "builds"), folders.draft, folders.build]) {
-      if (lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink()) throw studioErrors.build_path_escape("草稿文件夹是一个链接", { build_uuid: buildUuid });
+      if (lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink()) throw studioErrors.build_path_escape("Draft root is a symlink", { key: "workbench.plugin-studio.error.folder-link" }, { build_uuid: buildUuid });
     }
     return folders;
   }
 
-  async create(title: string): Promise<StudioDraft> {
+  async create(title: string, call?: WriteCall): Promise<StudioDraft> {
+    await beforeWrite(call);
     const at = this.now().toISOString();
     const draft: StudioDraft = { build_uuid: randomUUID(), plugin_uuid: randomUUID(), title, created_at: at, updated_at: at };
     const { draft: root } = this.folders(draft.build_uuid);
     try {
       for (const [path, content] of Object.entries(skeleton(draft.plugin_uuid, title))) {
+        checkCall(call);
         await mkdir(dirname(join(root, path)), { recursive: true, mode: 0o700 });
         await writeFile(join(root, path), content, { mode: 0o600, flag: "wx" });
       }
-      withHomeDatabase(this.home, PLUGIN_STUDIO_HOME_TABLES, db => db.writer.prepare(`INSERT INTO plugin_studio_drafts (${COLUMNS}) VALUES (?, ?, ?, ?, ?)`)
-        .run(draft.build_uuid, draft.plugin_uuid, draft.title, draft.created_at, draft.updated_at));
+      checkCall(call);
+      await call?.beforeEffect?.();
+      this.db(db => {
+        checkCall(call);
+        db.writer.prepare(`INSERT INTO plugin_studio_drafts (${COLUMNS}) VALUES (?, ?, ?, ?, ?)`)
+          .run(draft.build_uuid, draft.plugin_uuid, draft.title, draft.created_at, draft.updated_at);
+      });
     } catch (error) {
       await rm(root, { recursive: true, force: true }).catch(() => undefined);
       throw error;
@@ -96,13 +117,12 @@ export class StudioDrafts {
   }
 
   list(): StudioDraft[] {
-    return withHomeDatabase(this.home, PLUGIN_STUDIO_HOME_TABLES, db => db.reader.prepare(`SELECT ${COLUMNS} FROM plugin_studio_drafts ORDER BY updated_at DESC, build_uuid`)
-      .all().map(row));
+    return this.db(db => db.reader.prepare(`SELECT ${COLUMNS} FROM plugin_studio_drafts ORDER BY updated_at DESC, build_uuid`).all().map(row));
   }
 
   get(buildUuid: string): StudioDraft {
-    const found = withHomeDatabase(this.home, PLUGIN_STUDIO_HOME_TABLES, db => db.reader.prepare(`SELECT ${COLUMNS} FROM plugin_studio_drafts WHERE build_uuid = ?`).get(buildUuid));
-    if (!found) throw studioErrors.draft_missing("没有这份草稿", { build_uuid: buildUuid });
+    const found = this.db(db => db.reader.prepare(`SELECT ${COLUMNS} FROM plugin_studio_drafts WHERE build_uuid = ?`).get(buildUuid));
+    if (!found) throw studioErrors.draft_missing("Studio draft not found", { key: "workbench.plugin-studio.error.draft-missing" }, { build_uuid: buildUuid });
     return row(found);
   }
 
@@ -115,7 +135,7 @@ export class StudioDrafts {
   async build(buildUuid: string, call: Pick<StudioBuildInput, "signal" | "beforeEffect"> = {}): Promise<StudioBuildResult> {
     const { build_uuid } = this.get(buildUuid);
     const folders = this.folders(build_uuid);
-    const deleted = () => studioErrors.draft_missing("这份草稿在构建时被删除了", { build_uuid });
+    const deleted = () => studioErrors.draft_missing("Draft deleted during build", { key: "workbench.plugin-studio.error.draft-deleted" }, { build_uuid });
     const orphaned = async () => {
       if (this.exists(build_uuid)) return false;
       await rm(folders.build, { recursive: true, force: true });
@@ -143,13 +163,19 @@ export class StudioDrafts {
    */
   async package(buildUuid: string): Promise<{ bundle: PluginPackageBundle; build_ok: boolean }> {
     const draft = this.get(buildUuid), { build } = this.folders(draft.build_uuid);
-    const unbuilt = () => studioErrors.package_unbuilt("先成功构建一次：安装包要有 manifest.json 和 index.mjs", { build_uuid: draft.build_uuid });
-    // A successful build replaces the directory in one rename. Paths alone can't distinguish two generations.
+    const unbuilt = () => studioErrors.package_unbuilt("Package requires a build with manifest and entry", { key: "workbench.plugin-studio.error.build-first" }, { build_uuid: draft.build_uuid });
+    // Publishing moves the old directory aside before renaming the staged one. The path can briefly be absent.
     const generation = lstatSync(build, { bigint: true, throwIfNoEntry: false });
     if (!generation?.isDirectory()) throw unbuilt();
+    const changed = () => studioErrors.package_changed("Build replaced during packaging", { key: "workbench.plugin-studio.error.package-changed" }, { build_uuid: draft.build_uuid });
+    const assertSameBuild = () => {
+      const current = lstatSync(build, { bigint: true, throwIfNoEntry: false });
+      if (!current?.isDirectory() || current.dev !== generation.dev || current.ino !== generation.ino
+        || current.birthtimeNs !== generation.birthtimeNs) throw changed();
+    };
     const report = await readFile(join(build, "build-result.json"), "utf8").then(text => JSON.parse(text) as StudioBuildResult, () => null);
+    assertSameBuild();
     if (!report || !report.outputs.includes(PLUGIN_PACKAGE_FILES.manifest) || !report.outputs.includes(PLUGIN_PACKAGE_FILES.entry)) throw unbuilt();
-    const changed = () => studioErrors.package_changed("打包时构建被换掉了，请再试一次", { build_uuid: draft.build_uuid });
     const read = async (path: string) => {
       // The build folder is the Host's own; a link is still never followed out of it.
       if (!(await lstat(join(build, path)).catch(() => null))?.isFile()) throw changed();
@@ -167,35 +193,39 @@ export class StudioDrafts {
       const bytes = path === PLUGIN_PACKAGE_FILES.manifest ? Buffer.from(JSON.stringify(manifest, null, 2) + "\n") : await read(path);
       files.push({ path, content_base64: bytes.toString("base64") });
     }
-    const current = lstatSync(build, { bigint: true, throwIfNoEntry: false });
-    if (!current?.isDirectory() || current.dev !== generation.dev || current.ino !== generation.ino
-      || current.birthtimeNs !== generation.birthtimeNs) throw changed();
+    assertSameBuild();
     return { bundle: { payload: { manifest, files } }, build_ok: report.ok };
   }
 
   private exists(buildUuid: string): boolean {
-    return withHomeDatabase(this.home, PLUGIN_STUDIO_HOME_TABLES, db => db.reader.prepare("SELECT 1 FROM plugin_studio_drafts WHERE build_uuid = ?").get(buildUuid)) !== undefined;
+    return this.db(db => db.reader.prepare("SELECT 1 FROM plugin_studio_drafts WHERE build_uuid = ?").get(buildUuid)) !== undefined;
   }
 
   /** The draft's conversation with the Studio's builder, once its first round started one. */
   session(buildUuid: string): string | null {
-    const found = withHomeDatabase(this.home, PLUGIN_STUDIO_HOME_TABLES, db => db.reader.prepare("SELECT session_id FROM plugin_studio_sessions WHERE build_uuid = ?").get(buildUuid)) as
+    const found = this.db(db => db.reader.prepare("SELECT session_id FROM plugin_studio_sessions WHERE build_uuid = ?").get(buildUuid)) as
       { session_id: string } | undefined;
     return found?.session_id ?? null;
   }
 
   /** Records the conversation a draft's first round started; a draft deleted meanwhile keeps none. */
   rememberSession(buildUuid: string, sessionId: string): void {
-    withHomeDatabase(this.home, PLUGIN_STUDIO_HOME_TABLES, db => db.writer.prepare(
+    this.db(db => db.writer.prepare(
       "INSERT INTO plugin_studio_sessions (build_uuid, session_id, created_at) SELECT ?, ?, ? WHERE EXISTS (SELECT 1 FROM plugin_studio_drafts WHERE build_uuid = ?) ON CONFLICT(build_uuid) DO NOTHING",
     ).run(buildUuid, sessionId, this.now().toISOString(), buildUuid));
   }
 
   /** Removes the draft, its files, its build and its conversation record; one already gone is not an error (the person's intent is met). */
-  async remove(buildUuid: string): Promise<{ removed: boolean }> {
-    withHomeDatabase(this.home, PLUGIN_STUDIO_HOME_TABLES, db => db.writer.prepare("DELETE FROM plugin_studio_sessions WHERE build_uuid = ?").run(buildUuid));
-    const result = withHomeDatabase(this.home, PLUGIN_STUDIO_HOME_TABLES, db => db.writer.prepare("DELETE FROM plugin_studio_drafts WHERE build_uuid = ?").run(buildUuid));
+  async remove(buildUuid: string, call?: WriteCall): Promise<{ removed: boolean }> {
+    checkCall(call);
+    await call?.beforeEffect?.();
+    const result = this.db(db => {
+      checkCall(call);
+      db.writer.prepare("DELETE FROM plugin_studio_sessions WHERE build_uuid = ?").run(buildUuid);
+      return db.writer.prepare("DELETE FROM plugin_studio_drafts WHERE build_uuid = ?").run(buildUuid);
+    });
     if (isUuid(buildUuid)) {
+      checkCall(call);
       const folders = this.folders(buildUuid);
       await rm(folders.draft, { recursive: true, force: true });
       await rm(folders.build, { recursive: true, force: true });

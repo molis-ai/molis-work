@@ -109,7 +109,7 @@
 - **已有的授权和选择默认长期有效。** 只要有过授权即默认长期有效（跨重启、升级、切分支、插件卸载重装不清理，零人工倒计时 TTL 与环境哈希作废），仅用户显式选「仅允许本次」或主动手动撤销（`C-09`）才失效；不让用户为同一个意图重复确认（产品治理第 3 节、第 6.2 节第 3 条）。
 - **AI 的部分。** 资料、工具和约束各放在 [Prologue 手册](../../../docs/platform/PROLOGUE-AI.md)说的位置。模型能力不够造成的坏效果，不按症状打补丁（手册第 16.3 节）；后果严重的，用事实核对兜住。所有进入模型的指令、角色、题面与技能均须按手册第 13.6 节与[决定 74](decisions.md#decision-74)（修订[决定 67](decisions.md#decision-67)）统一登记：英文单份正文＋平台 `reply_language` 单点注入、正文哈希替代版本号、三类治理（`editable` / `internal` / `user-owned`，其中不面向用户的 `internal`［原 `protected`］不展示不导出且四路拒写）、场景方法收口到 Skill；动态上下文按双缓存域五层冷热拼装，不污染静态系统前缀或轮中改写工具面。
 - **归谁。** 这项能力属于哪个插件或平台服务；以后别的插件也会用的，做成平台能力（第 4 节第 2 项）。
-- **别漏掉的路径。** 设置、空状态、失败与恢复、第一次和第二次进入、中 / 英 / 日三语界面（及 N 语种扩展）。考虑失败与恢复时，先看用户还能不能继续，再判断[是否需要兜底](../../../docs/system/CODE-QUALITY-AND-ANTICORRUPTION.md#什么时候需要兜底)。
+- **别漏掉的路径。** 设置、空状态、失败与恢复、第一次和第二次进入、中 / 英 / 日三语界面（及 N 语种扩展）。考虑失败与恢复时，先看用户还能不能继续，再判断[是否需要兜底](../../../docs/system/CODE-QUALITY-AND-ANTICORRUPTION.md#when-a-fallback-is-needed)。
 
 ## 4. 开工前检查
 
@@ -122,7 +122,7 @@
 | 3 | **能力注册**：能力在自己的声明里注册一次，页面、工作流、Agent、MCP 都用这一份；可信身份取自调用上下文；等模型或外部服务的动作声明 `scheduling: "concurrent"` 并在返回后先过 `beforeEffect()` 守住 `C-09` 取消/撤权止写（不以单人 CAS 阻断本机保存） | [动作架构](../../action-architecture/spec.md)第 3 节 |
 | 4 | **合同与零过渡脚手架**：改不改合同、改哪几项；按现在所处的阶段做（开发前／1.0 发布前不留兼容期，合同与存储结构原地修改并同步全部消费者，不新增无意义的插件版本号、运行期输出 Schema 硬锁或 `additionalProperties: false`）；严禁为图省事向 `contracts` 塞临时布尔/标志或建全局 `Map`/`WeakMap` 过渡胶水；要不要先单独开一个 `<200` 行 Wave-0 薄合同 PR | [合同变更流程](../../../docs/system/CONTRACT-CHANGES.md)、[轨道与冲突规则](tracks.md#section-5)规则 1 |
 | 5 | **放在哪个包**：依赖方向合不合分层；新的平台服务放 `horizontal/` 下的新包，不进宿主（用户 2026-11-01 定）；禁止为非真实隔离原因人为拆分平行分类或多余包装层 | [包边界规则](../../../docs/system/PACKAGE-BOUNDARIES.md)、[包的开发要求](../../../docs/system/DEVELOPMENT-REQUIREMENTS.md) |
-| 6 | **表与存储**：新表归哪个包，别的包只调它导出的函数；全部有状态插件一律走独立分区库（`databases.partition`，`WAL + synchronous=NORMAL` + 懒打开，无内置并表特例）；开发前阶段（[决定 69](decisions.md#decision-69)、[决定 70](decisions.md#decision-70)）改结构直接原地改现行基线、不升版本、不写 `upgrades`、不保留休眠升级链 | [表的主人](../../../tooling/gates/table-owners.json)、[分区存储](../../../docs/platform/PLUGIN-DEVELOPMENT.md#插件安装表分区运行与插件-sqlite) |
+| 6 | **表与存储**：新表归哪个包，别的包只调它导出的函数；全部有状态插件一律走独立分区库（`databases.partition`，`WAL + synchronous=NORMAL` + 懒打开，无内置并表特例）；开发前阶段（[决定 69](decisions.md#decision-69)、[决定 70](decisions.md#decision-70)）改结构直接原地改现行基线、不升版本、不写 `upgrades`、不保留休眠升级链 | [表的主人](../../../tooling/gates/table-owners.json)、[分区存储](../../../docs/platform/PLUGIN-DEVELOPMENT.md#the-plugin-install-table-per-partition-running-and-plugin-sqlite) |
 | 7 | **兼容与迁移**：开发前阶段零现有用户、零旧 Home 保留，**严禁**新增任何旧数据／旧格式兼容读取、迁移逻辑、插件版本号或一次性修补脚本（新插件确有迁移需求时仅调平台轻量可选迁移工具）；需要清理旧开发 Home 时直接删掉重建，不要就「要不要迁旧 Home」向用户发问 | `AGENTS.md` 硬约束、[合同变更流程](../../../docs/system/CONTRACT-CHANGES.md) |
 | 8 | **安全边界、不干涉原则与统一长期权限**：是否触及 `C-01..C-12` 本机硬安全底线（回环/Origin/CSRF、密钥隔离、路径穿越与真敏感目录、AI/插件 SSRF、指令数据分层与 XSS、命令 `shell: false` 与防注入环境、桌面操控密码/真 PID、不可逆外发单链、撤权停写、统一单扩展进程与 `srcdoc` 隔离及独立分区库边界与禁 npm lifecycle scripts、权限收窄地板与跨账号隔离、单 Home 写锁），碰了就同步改不变量表和真实「拒绝」测试；逐条自检**不干涉双问**（① 是否越俎代庖干涉插件的使用过程/行为/决定/表现，或替用户做主？② 是否给同分区跨插件/工具/子代理/技能/MCP 调用加了非底线二次授权、白名单或自闭墙？）；任何新增运行期拦截/弹窗/强杀须过**三问准入门槛**，非安全开发标准全部前移至开发手册、Skill 或 Plugin Studio（特化 Coding Agent）Advanced Settings 软指引；所有权限/授权/信任与跨时间权限一律收口至**统一轻量权限服务层（UnifiedPermissionService）**——默认长期有效（跨重启/升级/分支/卸载重装不清理，仅显式选「仅本次」或手动撤销 `C-09` 失效，零人工 TTL 与环境哈希作废）、自然行为即授权、同域跨能力默认放行（`scope_default`）、目录两层轻模型，禁止私建平行 `*-authority.ts` / `*-policy.ts` / `*-grants.ts` / 委托表 | [安全不变量](../../../docs/system/SECURITY-INVARIANTS.md)、[决定 70](decisions.md#decision-70)、`AGENTS.md` 硬约束 |
 | 9 | **调用次数与刷新解耦**：一次用户操作发出几个请求，每个请求做几遍目录发现和授权核对、开几次库；不重复读同一份数据，不按条目逐个请求，页面在后台不轮询；刷新策略归插件 Manifest 自控，变更走外壳单条复用 SSE、精准作用域 `invalidate(target)` 与按插件切片的预计算缓存（禁壳层盲轮询、禁无差别全局广播、禁猜测陈旧 TTL）；带缓存的按缓存过期之后的真实成本算 | [对抗式审查台账](../../../docs/reviews/adversarial-review-2026-11-01.md) N42～N56、`AGENTS.md` 硬约束 |
@@ -221,12 +221,12 @@
 
 - 共享的控件、状态和动效，做成组件板 `/__ui/catalog` 上的标本（[DESIGN.md](../../../DESIGN.md)「Where the rules live」，[界面工艺底线](../../ui-craft-floor/spec.md)第 5 条）。整段动线做成能点的预览页：能用产品代码的就用产品代码，模拟的部分在界面上逐处标明（例：[情境动作](../../context-program/spec.md)第 16.2 节的 W0 原型）。
 - 给 2～3 个方案，各写取舍。浅色和深色都要，宽度看 1440、1024、390，中 / 英 / 日三种语言界面也都看。
-- 样遵循组件板和整体设计规格（用户 2026-11-04 定）：先用组件板 `/__ui/catalog` 上已有的控件、状态、令牌和版式；配色、字号、间距、圆角、动效和界面通用规则，按 [DESIGN.md](../../../DESIGN.md)、[界面设计规范](../../craft-finish/spec.md)和[界面工艺底线](../../ui-craft-floor/spec.md)。组件板上没有的控件或状态才新做：在样里逐处标出「组件板新增」，写明现有的为什么不够；定下后先补成组件板标本，再进产品。
+- 样遵循组件板和整体设计规格（用户 2026-11-04 定）：先用组件板 `/__ui/catalog` 上已有的控件、状态、令牌和版式；配色、字号、间距、圆角、动效和界面通用规则，按 [DESIGN.md](../../../DESIGN.md)、[界面设计规范](../../archive/craft-finish/spec.md)和[界面工艺底线](../../ui-craft-floor/spec.md)。组件板上没有的控件或状态才新做：在样里逐处标出「组件板新增」，写明现有的为什么不够；定下后先补成组件板标本，再进产品。
 - 原型用组件板的实件做：空间、阴影、动效、反馈和色彩与组件板上的 `mw-*` 控件一致。能挂进产品预览的，直接用 `mw-*` 控件和令牌；只能写在产品之外（如 `docs/design/<目录>/`）的，样式取自组件板现行的令牌和控件样式，不拷旧原型的令牌表另起一套。评审定样时逐项核对这两条；定样跟实现同一个 PR 的（第 8.4 节），在写产品代码之前的走查上核对。
 
 **谁定：** 用户本人看实物拍板，截图说不清的就开预览给用户点。定下的方案连同理由、否掉了哪些和日期，写进 spec 的决策记录，然后才写产品代码。
 
-**之后：** 按 [DESIGN.md](../../../DESIGN.md)、[界面设计规范](../../craft-finish/spec.md)和[界面工艺底线](../../ui-craft-floor/spec.md)实现。实现时发现定下的方案走不通，回到定样再问，不在实现里悄悄换方向。
+**之后：** 按 [DESIGN.md](../../../DESIGN.md)、[界面设计规范](../../archive/craft-finish/spec.md)和[界面工艺底线](../../ui-craft-floor/spec.md)实现。实现时发现定下的方案走不通，回到定样再问，不在实现里悄悄换方向。
 
 ## 6. 预警与讨论
 
@@ -389,7 +389,7 @@
 
 ## 11. 收尾
 
-**交付进度只写[交付状态表](delivery-status.json)。** 按[收尾规则](batch-runbook.md#delivery-status)在本次 PR 合入前核对交付主锚点、状态和 PR 编号。
+**交付进度只在交付 PR 正文末尾写 `<!-- delivery ... -->` 回执块。** 按[收尾规则](batch-runbook.md#delivery-status)在本次 PR 转 Ready 合入前填写交付号、`status`（`done`/`partial`/`followup`）与 `note`（不手改[交付状态表](delivery-status.json)，合入 `main` 后自动结算）。
 
 - 收尾检查（第 11.1 节）在合入前由泳道/批次负责人结合单轮聚焦评审结论一并完成，随本 PR 合入。不另开「合后审计」或 `follow-up` 碎尾巴 PR：除 `main` 红与 `C-01..C-12` 安全缺陷外，小问题并入下一次完整交付（[决定 85](decisions.md#decision-85)）。
 - 仅在原需求完成后从[需求映射](requirements.md#section-3-9)移除。前置或顺序改变时，同步修订[依赖图](dependencies.md)、[执行目录](../spec.md#execution-batches)与受影响的批次要求。

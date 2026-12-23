@@ -43,8 +43,9 @@ export function mark(name: "eye" | "eye-off" | "circle-alert" | "GOOGLE" | "GITH
   return svg;
 }
 export function surface(direct: boolean) {
-  const dialog = direct
-    ? node("section", "", "account-dialog account-card")
+  const entry = document.querySelector<HTMLElement>(".login-body");
+  const dialog = direct || entry
+    ? node("section", "", "account-dialog login-sheet account-card")
     : node("dialog", "", "mw-dialog account-dialog");
   dialog.setAttribute("aria-labelledby", "account-title");
   const title = direct ? readText("workbench.account.welcome") : readText("workbench.account.molis-account");
@@ -72,11 +73,21 @@ export function surface(direct: boolean) {
   help.append(helpSummary, ...helpLines);
 
   dialog.append(head, close);
-  if (direct) dialog.append(node("p", readText("workbench.account.welcome-detail"), "account-lead"));
-  dialog.append(modes, form, message, social, help);
+  if (entry) {
+    const alternatives = node("div", "", "login-methods");
+    alternatives.append(node("span", readText("workbench.account.other-sign-ins")), modes, social);
+    dialog.append(form, message, alternatives, help);
+  } else {
+    if (direct) dialog.append(node("p", readText("workbench.account.welcome-detail"), "account-lead"));
+    dialog.append(modes, form, message, social, help);
+  }
   if (dialog instanceof HTMLDialogElement) {
     document.body.append(dialog);
     dialog.showModal();
+  } else if (entry) {
+    entry.querySelector<HTMLElement>("[data-account-entry-status]")?.setAttribute("hidden", "");
+    entry.querySelector<HTMLElement>("[data-unified-account-link]")?.setAttribute("hidden", "");
+    entry.append(dialog);
   } else document.querySelector(".arrival-stage")!.replaceChildren(dialog);
   const isOpen = () => (dialog instanceof HTMLDialogElement ? dialog.open : dialog.isConnected);
   return { dialog, head, title, close, modes, form, message, social, help, isOpen };
@@ -113,7 +124,7 @@ export function loginField(
   if (type === "password") {
     input.minLength = mode === "login" ? 1 : 12;
     input.maxLength = 128;
-    const toggle = node("button", "", "account-reveal");
+    const toggle = node("button", "", "mw-btn mw-btn--ghost mw-btn--sm account-reveal");
     toggle.type = "button";
     const mask = (visible: boolean) => {
       input.type = visible ? "text" : "password";

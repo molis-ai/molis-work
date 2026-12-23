@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { ActionDelegationDeclaration, ActionMetadata } from "@molis-ai/molis-work-contracts/platform/actions";
 import { defineAction, extractActionDelegation, inspectActionDeclarations, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
-import { declarationManifest } from "./fixtures/declaration-manifest.js";
+import { declarationManifest, declarationRefusal } from "./fixtures/declaration-manifest.js";
 
 const declaration: ActionDelegationDeclaration = {
   targets: [
@@ -109,7 +109,7 @@ test("APR-07: declaration checks reject hidden effects and ambiguous input shape
   for (const delegation of invalid) {
     const candidate = definition({ ...action, delegation });
     assert.ok(inspectActionDeclarations([candidate], undefined).some(problem => problem.includes("delegation")), JSON.stringify(delegation));
-    assert.throws(() => parsePluginManifest(declarationManifest({ actions: [candidate] })), /delegation/);
+    assert.throws(() => parsePluginManifest(declarationManifest({ actions: [candidate] })), declarationRefusal(/delegation/));
   }
   for (const input_schema of [
     { ...action.input_schema, additionalProperties: true },
@@ -118,7 +118,8 @@ test("APR-07: declaration checks reject hidden effects and ambiguous input shape
     { ...inputSchema, properties: { ...inputSchema.properties, id: { type: ["string", "null"] } } },
   ]) {
     const metadata = { ...action, input_schema };
-    assert.throws(() => defineAction({ capability_id: "notes.update", operation: "command", action: metadata }, () => null), /delegation/);
+    assert.throws(() => defineAction({ capability_id: "notes.update", operation: "command", action: metadata }, () => null),
+      (error: unknown) => error instanceof Error && Array.isArray(error.cause) && error.cause.some(problem => /delegation/.test(problem)));
     assert.deepEqual(extractActionDelegation(metadata, { id: "d1", body: "text" }), { state: "confirmation-required", reason: "invalid-declaration" });
   }
   assert.doesNotThrow(() => parsePluginManifest(declarationManifest({ actions: [definition()] })));

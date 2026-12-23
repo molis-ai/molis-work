@@ -1,3 +1,4 @@
+import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import {openIssuesSyncStore} from "./fixtures/plugin-sync-stores.js";
 import assert from "node:assert/strict";
 // Exercise the public owner and shared discovery without a plugin-specific Host assembly path.
@@ -9,7 +10,6 @@ import { ensureStorageSpace, personalStorageSpace } from "@molis-ai/molis-work-s
 import { type AggregateReplicaContext } from "@molis-ai/molis-work-module-sync-replication";
 import type { SyncEvent } from "@molis-ai/molis-work-contracts/platform/sync-transport";
 import {issuesManifest} from "@molis-ai/molis-work-plugin-issues";
-import { BUILTIN_PLUGIN_CATALOG } from "@molis-ai/molis-work-app-workbench";
 
 const caller = {
   actor_id: "alice", project_id: null, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const },
@@ -17,22 +17,22 @@ const caller = {
 };
 
 test("Issue declares its owner projection and Runtime collection instead of a private database opener", () => {
- const entry=BUILTIN_PLUGIN_CATALOG.find(row=>row.manifest.plugin_uuid===issuesManifest.plugin_uuid);
- assert.ok(entry);assert.equal(entry.sync,undefined);
+ const entry=PAGE_REGISTRATIONS.find(row=>row.manifest.plugin_uuid===issuesManifest.plugin_uuid);
+ assert.ok(entry);assert.equal("sync" in entry,false);
  const collection=entry.manifest.sync!.collections.find(row=>row.id==='issues')!;
  assert.equal(collection.schema_version,1);assert.deepEqual(collection.tracking?.[0]?.where,[{column:'submitter_id',op:'eq',value:{actorId:true}}]);
 });
 
-function fixture(t: TestContext) {
+function fixture(t: TestContext, partition = "personal") {
   const root = mkdtempSync(join(tmpdir(), "issues-sync-"));
   const homes = [join(root, "a"), join(root, "b")];
   const space = personalStorageSpace("http://127.0.0.1:8787", "work", "alice");
   homes.forEach(home => ensureStorageSpace(home, space));
-  const syncStores = homes.map(home => openIssuesSyncStore(home, "alice"));
+  const syncStores = homes.map(home => openIssuesSyncStore(home, "alice", partition));
   const stores = syncStores.map(owner => owner.store);
   const context: AggregateReplicaContext = {
-    spaceId: space.spaceId, authorize() {}, canUploadProject: () => false,
-    project: () => { throw new Error("Issue must not need a project"); }, hasArtifact: () => false,
+    spaceId: space.spaceId, authorize() {}, canUploadProject: id => id === partition,
+    project: id => ({ title: id }), hasArtifact: () => false,
   };
   const replicas = syncStores.map(store => store.replica(context));
   let revision = 0;
@@ -60,7 +60,7 @@ test("Issue personal records transfer with identity, image data and editor CAS",
   assert.deepEqual(received.images, [image]);
   assert.equal(received.title, "显示问题");
   assert.ok(received.version > original.version);
-  const updated = await b!.update({ id: original.id, title: "本地继续编辑" }, caller);
+  const updated = await b!.update({ id: original.id, title: "本地继续编辑" });
   assert.equal(updated.title, "本地继续编辑");
   assert.equal(updated.version, received.version + 1);
   assert.ok(f.replicas[1]!.next());
@@ -76,7 +76,7 @@ test("Issue deletion and malformed payload are isolated to the authenticated own
   f.replicas[1]!.receive({ ...event, operationId: "forged", revision: 2, value: bad });
   assert.equal(b!.read(original.id).submitter_id, "alice");
   assert.equal(f.replicas[1]!.counts().conflicts, 1);
-  await a!.delete({ id: original.id }, caller);
+  await a!.delete({ id: original.id });
   const deleted = f.take();
   assert.equal(deleted.value, null);
   f.replicas[1]!.receive({ ...deleted, revision: 3 });
@@ -106,5 +106,27 @@ test("F-plugins-rest-w2-01: Issue sync counts Unicode code points and rejects wh
   const received = b!.read(issue.id);
   assert.equal(received.title, title);
   assert.equal(received.description, description);
-  assert.throws(() => f.replicas[1]!.receive({ ...event, key: JSON.stringify(["issue", "   "]), operationId: "blank-key", revision: 2 }), { text_key: "issues.error.sync-invalid" });
+  assert.throws(() => f.replicas[1]!.receive({ ...event, key: JSON.stringify(["issue", "   "]), operationId: "blank-key", revision: 2 }),
+    { code: "issues.sync_invalid", kind: "invalid", text_key: "issues.error.sync-invalid", details: { reason: "issues.error.sync_invalid", sync_waiting: false } });
+});
+
+test("PR-42 / P0-32: Issues project partition attributes pending rows, blocks recycled upload, and rejects unauthorized project access", async t => {
+  const f = fixture(t, "project-issues"), [a] = f.stores;
+  const created = await a!.create({ title: "项目问题", type: "bug", description: "待同步" }, caller);
+  assert.equal(f.replicas[0]!.hasProjectChanges!("project-issues"), true);
+  assert.equal(f.replicas[0]!.hasProjectChanges!("other-project"), false);
+  const space = personalStorageSpace("http://127.0.0.1:8787", "work", "alice");
+  const syncStore = openIssuesSyncStore(f.homes[0]!, "alice", "project-issues");
+  t.after(() => syncStore.close());
+  const recycled = syncStore.replica({
+    spaceId: space.spaceId, authorize() {}, canUploadProject: () => false,
+    project: id => ({ title: id }), hasArtifact: () => false,
+  });
+  assert.equal(recycled.next(), null, "recycled partition must not upload queued Issues");
+  assert.equal(recycled.hasProjectChanges!("project-issues"), true);
+  const denied = syncStore.replica({
+    spaceId: space.spaceId, authorize() {}, canUploadProject: () => true,
+    project: () => { throw new Error("PROJECT_FORBIDDEN"); }, hasArtifact: () => false,
+  });
+  assert.throws(() => denied.authorizeKey!(JSON.stringify(["issue", created.id])), /PROJECT_FORBIDDEN/);
 });

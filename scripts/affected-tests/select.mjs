@@ -3,11 +3,11 @@
 // (scripts/affected-tests.mjs prints it).
 //
 // The rule it encodes (user, 2026-10-03; docs/system/PARALLEL-DEVELOPMENT.md section 6):
-//   a package's source        its README's "改动后必跑", plus the tests that read or call it (`git grep -l <name> tests`)
+//   a package's source        its README's "Run after a change", plus the tests that read or call it (`git grep -l <name> tests`)
 //   a file with `L()` text    plus tests/i18n.test.ts
 //   a route                   plus the tests that read that route (the routes a changed line names, and in a route file the route
 //                             a changed hunk is inside), unless more than the symbol limit read it
-//   the UI                    plus the browser tests (the README's "界面改动加跑"), run in a serial slot
+//   the UI                    plus the browser tests (the README's "Also run for UI changes"), run in a serial slot
 //   shared core, the assembly of the host or the shell, storage or migration, eight or more packages (Decision 85), deleting a block of old code
 //                             flags the full-suite recommendation (T2 runs in CI via `.github/workflows/full-suite.yml`, never locally)
 // "Reads or calls it" is read from the tests, tier by tier, narrowest first; each selected test carries the reasons.
@@ -20,9 +20,13 @@ import { packageOf, readText } from "./repository.mjs";
 import { TEST_FILE } from "./index.mjs";
 import { holdsSchema, schemaChanged } from "./storage.mjs";
 
-const TEST_PATH = /tests\/[^\s`，、；）)（(]+\.test\.(?:ts|mjs)/g;
-/** The labelled lines of a 开发要求 section that are not lists of tests. */
-const PLAIN_LABELS = ["负责", "不负责", "公开入口", "依赖", "不变量", "相关手册"];
+const TEST_PATH = /tests\/[^\s`,;()]+\.test\.(?:ts|mjs)/g;
+/** The labelled lines of a development requirements section that are not lists of tests. */
+const PLAIN_LABELS = ["Owns", "Does not own", "Public entry", "Depends on", "Invariants", "Related handbooks"];
+/** The label of the browser tests a UI change adds (it may carry a note, as in "Also run for UI changes (needs local Chrome)"). */
+const UI_LABEL = "Also run for UI changes";
+/** What follows this in a labelled line is for the area named before it only ("for the split pane, also run `tests/x`"). */
+const CONDITIONAL = /\balso run\b/i;
 /** A test that reads the changed file itself, as opposed to the package around it. */
 const DIRECT = new Set(["reads-file", "named-for-file", "uses-name", "route"]);
 const SOURCE_FILE = /\.(?:ts|mts|tsx|js|mjs|cjs)$/;
@@ -115,23 +119,25 @@ export function routesIn(change, text = "") {
   return [...found.values()];
 }
 
-/** The tests a package README lists: the unconditional "改动后必跑", the unconditional "界面改动加跑", and the scoped extras. */
+/** The tests a package README lists: the unconditional "Run after a change", the unconditional "Also run for UI changes", and the scoped extras. */
 export function readmeTests(root, item) {
   const result = { mustRun: [], ui: [], extras: [] };
   const section = item?.readme ? devRequirementsSection(readText(root, item.readme)) : undefined;
   if (!section) return result;
   for (const line of section.split("\n")) {
-    const label = /^- ([^：\n]+)：/.exec(line)?.[1];
-    if (!label || PLAIN_LABELS.includes(label)) continue;
-    // "改到分栏窗格再加跑 tests/x": what follows 再加跑 is for that area only.
-    const [first, ...conditional] = line.split(/再加跑|再跑/);
+    const labelled = /^- ([^:\n]+):(.*)$/.exec(line);
+    if (!labelled) continue;
+    const [, label, body] = labelled;
+    if (PLAIN_LABELS.includes(label)) continue;
+    // "for the split pane, also run tests/x": what follows "also run" is for that area only.
+    const [first, ...conditional] = body.split(CONDITIONAL);
     const unconditional = first.match(TEST_PATH) ?? [];
-    if (label === "改动后必跑") result.mustRun.push(...unconditional);
-    else if (label.startsWith("界面改动加跑")) result.ui.push(...unconditional);
+    if (label === "Run after a change") result.mustRun.push(...unconditional);
+    else if (label.startsWith(UI_LABEL)) result.ui.push(...unconditional);
     else if (unconditional.length) result.extras.push({ label, tests: unconditional });
     for (const part of conditional) {
       const tests = part.match(TEST_PATH) ?? [];
-      if (tests.length) result.extras.push({ label: `${label}（条件）`, tests });
+      if (tests.length) result.extras.push({ label: `${label} (conditional)`, tests });
     }
   }
   return result;
@@ -227,8 +233,8 @@ export function selectAffected({ root, changes, packages, index, options = {} })
   for (const [item, own] of changedPackages) {
     const readme = readmeTests(root, item);
     const ui = own.some((change) => isUi(change, item));
-    for (const file of readme.mustRun) for (const change of own) add(file, "readme", `${item.dir} 改动后必跑`, change.path);
-    if (ui) for (const file of readme.ui) for (const change of own) add(file, "readme-ui", `${item.dir} 界面改动加跑`, change.path);
+    for (const file of readme.mustRun) for (const change of own) add(file, "readme", `${item.dir} Run after a change`, change.path);
+    if (ui) for (const file of readme.ui) for (const change of own) add(file, "readme-ui", `${item.dir} ${UI_LABEL}`, change.path);
     for (const extra of readme.extras) {
       if (options.readmeExtras) for (const file of extra.tests) for (const change of own) add(file, "readme-extra", `${item.dir} ${extra.label}`, change.path);
       else note(`${item.dir} README ${extra.label}: ${sample(extra.tests, 6)} (not selected; run them when your change is in that area, or pass --readme-extras)`);

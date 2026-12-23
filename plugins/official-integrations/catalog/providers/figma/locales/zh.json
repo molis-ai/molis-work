@@ -4,7 +4,7 @@
   "locale": "zh",
   "messages": {
     "figma.connection.auth-help": "使用 Figma Personal Access Token 验证账号。需要读取设计内容时，请连接官方 MCP。",
-    "figma.connection.inbound": "API 验证身份；MCP 读取设计内容",
+    "figma.connection.inbound": "MCP 读取设计内容",
     "figma.connection.summary": "设计稿与标注。",
     "figma.connection.token-label": "Figma Personal Access Token",
     "figma.connection.token-placeholder": "figu_… 或 figd_…",
@@ -21,6 +21,8 @@
     "figma.comment.list": "读取 Figma 评论",
     "figma.comment.list.description": "查看 Figma 文件上的评论。",
     "figma.comment.create": "发表 Figma 评论",
-    "figma.comment.create.help": "在指定的 Figma 文件上发表评论。"
+    "figma.comment.create.help": "在指定的 Figma 文件上发表评论。",
+    "figma.does.things": "设计稿和评论",
+    "figma.does.writes": "评论"
   }
 }

@@ -1,15 +1,16 @@
+import { pagePluginDirectory } from "./plugin-directory.js";
+import { PREINSTALLED_LIST } from "./preinstalled-packages.js";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { builtinIntegrationDeclarations } from "./integration-registry.js";
-import { developerMode } from "./developer-mode.js";
+import { catalogTextPacks } from "./workbench-renderer.js";
+import { developerMode } from "./navigation-pins-store.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { WorkbenchAppearancePorts } from "@molis-ai/molis-work-app-workbench";
 import type { AssistantFrameOptions } from "@molis-ai/molis-work-app-workbench/board";
 import { drawAssistantReply } from "./assistant/assistant-view-html.js";
 import { questionErrors } from "./agent-question-card.js";
-import { readText, currentLocale, htmlLang, isWebLocale, runWithLocale, runWithRegisteredText, type WebLocale } from "./web-locale.js";
-
-/** Which sheet the navigation frame is asked for: the project page's (the default), the arrival page's, or the work line's specimens. */
-const catalogSheet = (value: string | null) => value === "arrival" || value === "work-line" ? value : "workbench";
+import { currentLocale, htmlLang, isWebLocale, type WebLocale } from "./web-locale.js";
+import { readText, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-host-base";
 
 type Board = typeof import("@molis-ai/molis-work-app-workbench/board") & Pick<typeof import("@molis-ai/molis-work-design-board"), "isCatalogChapterId">;
 let board: Promise<Board | null> | undefined;
@@ -54,15 +55,16 @@ export async function handleComponentBoardHttp(request: IncomingMessage, respons
   const environmentSection = (locale: WebLocale) => inLocale(locale, () => parts.renderEnvironmentSection(parts.renderEnvironmentSpecimen(locale), locale));
   const page = url.pathname === "/__ui/catalog"
     ? () => inLocale(resolved, () => parts.renderMolisWorkPrimitiveCatalog(t, resolved, () => environmentSection(resolved), currentAppearance, t.text("workbench.composer.next-boundary"), boardPage,
-      id => builtinIntegrationDeclarations().connectionService(id)?.markUri))
+      id => builtinIntegrationDeclarations().connectionService(id)?.markUri, pagePluginDirectory(),
+      new Set(PREINSTALLED_LIST.filter(({ manifest }) => manifest.presentation?.objects.length).map(entry => entry.plugin_uuid))))
     : url.pathname === "/__ui/catalog/bar"
-      ? () => inLocale(resolved, () => parts.renderMolisWorkBarSpecimen(currentAppearance, resolved))
-      : url.pathname === "/__ui/catalog/navigation"
-        ? () => inLocale(resolved, () => parts.renderMolisWorkNavigationSpecimen(t, htmlLang(), catalogSheet(url.searchParams.get("sheet")), currentAppearance))
+      ? () => inLocale(resolved, () => parts.renderMolisWorkBarSpecimen(currentAppearance, resolved, pagePluginDirectory()))
+      : url.pathname === "/__ui/catalog/work-line"
+        ? () => inLocale(resolved, () => parts.renderMolisWorkLineSpecimen(htmlLang(), currentAppearance))
         : url.pathname === "/__ui/catalog/conditions"
           ? () => {
               const options = parts.parseConditionFrame(url.searchParams);
-              return inLocale(options.lang, () => parts.renderMolisWorkConditionsSpecimen(options, { readText, htmlLang }, currentAppearance));
+              return inLocale(options.lang, () => parts.renderMolisWorkConditionsSpecimen(options, { readText, htmlLang, catalogTextPacks }, currentAppearance));
             }
           : url.pathname === "/__ui/catalog/assistant"
             ? () => {
@@ -71,7 +73,7 @@ export async function handleComponentBoardHttp(request: IncomingMessage, respons
               }
             : null;
   if (!page) return false;
-  response.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": pageCsp });
+  response.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": pageCsp, "x-content-type-options": "nosniff", "referrer-policy": "same-origin" });
   response.end(page());
   return true;
 }

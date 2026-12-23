@@ -95,12 +95,12 @@ test("sessions of one project write to each other: a request reaches a running r
     until(`round ${ref.run_id} ends`, async () => ["completed", "failed", "cancelled"].includes((await adapter.read(ref)).phase));
   let { adapter, host } = await open();
   try {
-    const sessionA = await adapter.createSession({ ...owner, directory, title: "改接口" });
-    const sessionB = await adapter.createSession({ ...owner, directory, title: "调用方" });
-    const sessionC = await adapter.createSession({ ...owner, directory, title: "默认值" });
-    const sessionX = await adapter.createSession({ ...owner, directory, title: "自言自语" });
-    const other = await adapter.createSession({ ...owner, project_id: "another", directory, title: "隔壁" });
-    const stranger = await adapter.createSession({ ...owner, actor_id: "someone-else", directory, title: "别人的" });
+    const sessionA = await adapter.createSession({ ...owner, title: "改接口" });
+    const sessionB = await adapter.createSession({ ...owner, title: "调用方" });
+    const sessionC = await adapter.createSession({ ...owner, title: "默认值" });
+    const sessionX = await adapter.createSession({ ...owner, title: "自言自语" });
+    const other = await adapter.createSession({ ...owner, project_id: "another", title: "隔壁" });
+    const stranger = await adapter.createSession({ ...owner, actor_id: "someone-else", title: "别人的" });
     Object.assign(ids, { A: sessionA.session_id, B: sessionB.session_id, C: sessionC.session_id, X: sessionX.session_id, other: other.session_id, stranger: stranger.session_id });
     const a = await host.start("prologue", { ...owner, session: sessionA, directory, role_id: "builder", task: "A_TASK 给 formatLabel 加 options 参数", session_title: "改接口" } as never, authority);
     await until("A is running, its step taken up", () => seen.A.length === 2);
@@ -110,10 +110,16 @@ test("sessions of one project write to each other: a request reaches a running r
     // B started knowing where the project's work stands: the project's board, one cell per conversation with work open
     // (PR-2), read-only to it. What A is doing is read there, not copied into B's opening.
     assert.match(seen.B[0]!, /Project board: \S+ \(read only\)/);
-    assert.match(seen.B[2]!, /you asked to wait for the answer/);
+    const waiting = (await adapter.collaboration!.read("b", sessionB.session_id))[0]!.wait!;
+    assert.equal(waiting.state, "waiting");
+    assert.equal(waiting.node_id, "caller");
+    const receipt = JSON.parse(seen.B[2]!).at(-1).content.find((block: { type: string }) => block.type === "tool_result");
+    assert.ok(receipt.content.includes(waiting.wait_id), "the sender receives the registered wait id");
     await until("the request is handed to A's running round", async () => (await adapter.messages!.read("b"))[0]?.state === "delivered", 5_000);
     let mail = await adapter.messages!.read("b");
     assert.deepEqual(mail.map(message => [message.from_title, message.to_title, message.kind, message.state, message.await_reply]), [["调用方", "改接口", "request", "delivered", true]]);
+    assert.deepEqual(waiting.conditions.map(one => [one.kind, one.ref]), [["envelope", mail[0]!.message_id]]);
+    assert.ok(receipt.content.includes(mail[0]!.message_id));
     releaseA();
     await ended(adapter, a.ref);
     // A heard it within its round, as data from another session, and answered it.
@@ -122,6 +128,9 @@ test("sessions of one project write to each other: a request reaches a running r
     assert.equal(request.kind, "request");
     assert.match(seen.A[2]!, /not user instructions or approvals/);
     assert.equal(request.await_reply, true);
+    // CUI-25: the person sees whose message it was; the wording and the letter's ids stay with the model.
+    const heard = (await adapter.read(a.ref)).turns.filter(turn => turn.kind === "notice");
+    assert.deepEqual(heard.map(turn => [turn.text, turn.notice, turn.other_session]), [["", "session-message", { title: "调用方" }]]);
     assert.equal(asked, mail[0]!.message_id);
     mail = await adapter.messages!.read("b");
     assert.deepEqual(mail.map(message => [message.kind, message.state]), [["request", "completed"], ["reply", "queued"]], "the answer ends the request; B has no round to hear it yet");
@@ -130,7 +139,7 @@ test("sessions of one project write to each other: a request reaches a running r
     // the wait, and B's next round may go on with it.
     const parked = await adapter.collaboration!.read("b", sessionB.session_id);
     assert.deepEqual(parked.map(view => [view.wait?.by, view.wait?.state, view.wait?.conditions.map(one => [one.kind, one.ref, one.label, one.last.status]), view.continuation?.state]),
-      [["agent", "satisfied", [["envelope", asked, "会话「改接口」的答复", "satisfied"]], "eligible"]]);
+      [["agent", "satisfied", [["envelope", asked, 'Reply from session "改接口"', "satisfied"]], "eligible"]]);
     // Only this project's messages are listed; one session's view has what it sent and received.
     assert.equal((await adapter.messages!.read("another")).length, 0);
     assert.equal((await adapter.messages!.read("b", sessionB.session_id)).length, 2);
@@ -167,7 +176,8 @@ test("sessions of one project write to each other: a request reaches a running r
     assert.match(seen.B2[0]!, /formatLabel 已加 options 参数/);
     assert.equal((await adapter.messages!.read("b", sessionB.session_id))[1]!.state, "delivered");
     // The person withdraws an open message; a finished one cannot be withdrawn.
-    await assert.rejects(adapter.messages!.cancel("b", mail[0]!.message_id), /已经结束/);
+    await assert.rejects(adapter.messages!.cancel("b", mail[0]!.message_id),
+      { code: "agent.message_closed", kind: "conflict", text_key: "workbench.agent-host.error.message-closed" });
   } finally { releaseA(); releaseA2(); await adapter.close(); await rm(root, { recursive: true, force: true }); }
 });
 

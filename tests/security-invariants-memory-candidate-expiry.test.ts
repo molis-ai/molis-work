@@ -27,13 +27,13 @@ test(`QEA-51/QEA-52 · read-only actions and abandoned Assistant reads never set
     const memory = capability.withCaller(manager), ledger = openMemoryLedger({ homeDirectory: home.home });
     try { return { canonical: await memory.candidates.list("user", LOCAL_PERSON_ACTOR_ID),
       formal: await memory.list("user", LOCAL_PERSON_ACTOR_ID), notes: ledger.candidates(LOCAL_PERSON_ACTOR_ID),
-      changes: ledger.changes(LOCAL_PERSON_ACTOR_ID, 100), markers: ledger.listMarkers(LOCAL_PERSON_ACTOR_ID, { prefix: "memory-operation:", limit: 100 }) }; }
+      changes: ledger.changes(LOCAL_PERSON_ACTOR_ID, 100), markers: ledger.tasks("operation", LOCAL_PERSON_ACTOR_ID) }; }
     finally { ledger.close(); }
   };
   const text = "交付时先说明已经验证的结果";
   await connectorAssistantModel(t, home.home, (_body, turn) => turn === 1
     ? { name: "suggest-memory", input: { text, scope: "personal", why: "交付习惯", applies: "交付时" } }
-    : "建议等待你决定。", undefined, home.host.configurePersonalPlanning(home.home, withMolisWorkProjectCatalog));
+    : "建议等待你决定。", home.host.configurePersonalPlanning(home.home, withMolisWorkProjectCatalog));
   const sent = await home.web.post<AssistantSendResult>("/api/assistant/send", { text, request_id: randomUUID() });
   await untilSetup(async () => {
     const run = await adapter.read({ session_id: sent.work.session_id!, run_id: sent.run_id! });
@@ -99,14 +99,14 @@ test(`QEA-51/QEA-52 · read-only actions and abandoned Assistant reads never set
   let revoked = false;
   // One authority, as a real caller holds it: revoking it is seen by the asynchronous check and the synchronous one before the commit alike.
   const authority = (reference?: { capability_id: string }) => {
-    if (revoked && reference?.capability_id === memoryActions.upkeep.capability_id) throw new ActionError("actions.permission_revoked", "fixture authority revoked");
+    if (revoked && reference?.capability_id === memoryActions.upkeep.capability_id) throw new ActionError("actions.permission_revoked", "fixture authority revoked", { text_key: "" });
   };
   const upkeep = client.invoke({ ...person, signal: writeController.signal, validate_authority: async (reference?: { capability_id: string }) => authority(reference),
     assert_authority_current: (reference?: { capability_id: string }) => authority(reference) }, memoryActions.upkeep, {});
   const cancelled = assert.rejects(upkeep, stop === "cancel" ? { name: "AbortError" } : { code: "actions.permission_revoked" });
   await writeEntered.promise;
   const ledger = openMemoryLedger({ homeDirectory: home.home });
-  const atFence = { ...before, markers: ledger.listMarkers(LOCAL_PERSON_ACTOR_ID, { prefix: "memory-operation:", limit: 100 }) };
+  const atFence = { ...before, markers: ledger.tasks("operation", LOCAL_PERSON_ACTOR_ID) };
   ledger.close();
   if (stop === "cancel") writeController.abort(); else revoked = true;
   writeRelease.resolve(); await cancelled;

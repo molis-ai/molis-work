@@ -22,9 +22,6 @@ importers:
       '@adeptify/search-evidence-layer':
         specifier: file:vendor/search-evidence-layer/adeptify-search-evidence-layer-0.4.1.tgz
         version: file:vendor/search-evidence-layer/adeptify-search-evidence-layer-0.4.1.tgz
-      '@molis-ai/molis-work-app-cli':
-        specifier: workspace:*
-        version: link:apps/cli
       '@molis-ai/molis-work-app-desktop':
         specifier: workspace:*
         version: link:apps/desktop
@@ -34,9 +31,6 @@ importers:
       '@molis-ai/molis-work-app-mcp':
         specifier: workspace:*
         version: link:apps/mcp
-      '@molis-ai/molis-work-app-server':
-        specifier: workspace:*
-        version: link:apps/server
       '@molis-ai/molis-work-app-workbench':
         specifier: workspace:*
         version: link:apps/workbench
@@ -46,9 +40,9 @@ importers:
       '@molis-ai/molis-work-design-system':
         specifier: workspace:*
         version: link:packages/design-system
-      '@molis-ai/molis-work-integration-catalog':
+      '@molis-ai/molis-work-host-base':
         specifier: workspace:*
-        version: link:plugins/official-integrations/catalog
+        version: link:packages/host-base
       '@molis-ai/molis-work-kernel':
         specifier: workspace:*
         version: link:packages/kernel
@@ -58,9 +52,6 @@ importers:
       '@molis-ai/molis-work-module-artifacts':
         specifier: workspace:*
         version: link:modules/artifacts
-      '@molis-ai/molis-work-module-attention-resumption':
-        specifier: workspace:*
-        version: link:modules/attention-resumption
       '@molis-ai/molis-work-module-characters':
         specifier: workspace:*
         version: link:modules/characters
@@ -85,6 +76,115 @@ importers:
       '@molis-ai/molis-work-plugin-cli':
         specifier: workspace:*
         version: link:tooling/plugin-cli
+      '@molis-ai/molis-work-plugin-runtime':
+        specifier: workspace:*
+        version: link:packages/plugin-runtime
+      '@molis-ai/molis-work-plugin-sdk':
+        specifier: workspace:*
+        version: link:packages/plugin-sdk
+      '@molis-ai/molis-work-plugin-studio':
+        specifier: workspace:*
+        version: link:horizontal/plugin-studio
+      '@molis-ai/molis-work-service-account':
+        specifier: workspace:*
+        version: link:horizontal/account
+      '@molis-ai/molis-work-service-agent-host':
+        specifier: workspace:*
+        version: link:horizontal/agent-host
+      '@molis-ai/molis-work-service-appearance':
+        specifier: workspace:*
+        version: link:horizontal/appearance
+      '@molis-ai/molis-work-service-blueprints':
+        specifier: workspace:*
+        version: link:horizontal/blueprints
+      '@molis-ai/molis-work-service-browser':
+        specifier: workspace:*
+        version: link:horizontal/browser
+      '@molis-ai/molis-work-service-code-intelligence':
+        specifier: workspace:*
+        version: link:horizontal/code-intelligence
+      '@molis-ai/molis-work-service-computer':
+        specifier: workspace:*
+        version: link:horizontal/computer
+      '@molis-ai/molis-work-service-connectors':
+        specifier: workspace:*
+        version: link:horizontal/connectors
+      '@molis-ai/molis-work-service-evaluation':
+        specifier: workspace:*
+        version: link:horizontal/evaluation
+      '@molis-ai/molis-work-service-installer':
+        specifier: workspace:*
+        version: link:horizontal/installer
+      '@molis-ai/molis-work-service-knowledge':
+        specifier: workspace:*
+        version: link:horizontal/knowledge
+      '@molis-ai/molis-work-service-mainline':
+        specifier: workspace:*
+        version: link:horizontal/mainline
+      '@molis-ai/molis-work-service-materials':
+        specifier: workspace:*
+        version: link:horizontal/materials
+      '@molis-ai/molis-work-service-memory':
+        specifier: workspace:*
+        version: link:horizontal/memory
+      '@molis-ai/molis-work-service-observation':
+        specifier: workspace:*
+        version: link:horizontal/observation
+      '@molis-ai/molis-work-service-permissions':
+        specifier: workspace:*
+        version: link:horizontal/permissions
+      '@molis-ai/molis-work-service-placement':
+        specifier: workspace:*
+        version: link:horizontal/placement
+      '@molis-ai/molis-work-service-prompts':
+        specifier: workspace:*
+        version: link:horizontal/prompts
+      '@molis-ai/molis-work-service-runtime-host':
+        specifier: workspace:*
+        version: link:horizontal/runtime-host
+      '@molis-ai/molis-work-service-scheduler':
+        specifier: workspace:*
+        version: link:horizontal/scheduler
+      '@molis-ai/molis-work-service-search':
+        specifier: workspace:*
+        version: link:horizontal/search
+      '@molis-ai/molis-work-service-sessions':
+        specifier: workspace:*
+        version: link:horizontal/sessions
+      '@molis-ai/molis-work-service-surfaces':
+        specifier: workspace:*
+        version: link:horizontal/surfaces
+      '@molis-ai/molis-work-service-voice':
+        specifier: workspace:*
+        version: link:horizontal/voice
+      '@molis-ai/molis-work-storage':
+        specifier: workspace:*
+        version: link:packages/storage
+      '@molis-ai/molis-work-sync-journal':
+        specifier: workspace:*
+        version: link:packages/sync-journal
+      '@molis-ai/molis-work-ui-host':
+        specifier: workspace:*
+        version: link:packages/ui-host
+      ws:
+        specifier: ^8.23.1
+        version: 8.23.1
+    devDependencies:
+      '@biomejs/biome':
+        specifier: 2.5.14
+        version: 2.5.14
+      '@modelcontextprotocol/sdk':
+        specifier: 1.32.2
+        version: 1.32.2(zod@4.4.3)
+      '@molis-ai/molis-work-design-board':
+        specifier: workspace:*
+        version: link:tooling/design-board
+      '@molis-ai/molis-work-integration-catalog':
+        specifier: workspace:*
+        version: link:plugins/official-integrations/catalog
+      '@molis-ai/molis-work-module-local-collab':
+        specifier: workspace:*
+        version: link:modules/local-collab
       '@molis-ai/molis-work-plugin-coding':
         specifier: workspace:*
         version: link:plugins/native/coding
@@ -133,18 +233,9 @@ importers:
       '@molis-ai/molis-work-plugin-risk':
         specifier: workspace:*
         version: link:plugins/native/risk
-      '@molis-ai/molis-work-plugin-runtime':
-        specifier: workspace:*
-        version: link:packages/plugin-runtime
       '@molis-ai/molis-work-plugin-schedule':
         specifier: workspace:*
         version: link:plugins/native/schedule
-      '@molis-ai/molis-work-plugin-sdk':
-        specifier: workspace:*
-        version: link:packages/plugin-sdk
-      '@molis-ai/molis-work-plugin-studio':
-        specifier: workspace:*
-        version: link:horizontal/plugin-studio
       '@molis-ai/molis-work-plugin-todo':
         specifier: workspace:*
         version: link:plugins/native/todo
@@ -154,91 +245,12 @@ importers:
       '@molis-ai/molis-work-plugin-workflows':
         specifier: workspace:*
         version: link:plugins/native/workflows
-      '@molis-ai/molis-work-service-account':
-        specifier: workspace:*
-        version: link:horizontal/account
-      '@molis-ai/molis-work-service-agent-host':
-        specifier: workspace:*
-        version: link:horizontal/agent-host
-      '@molis-ai/molis-work-service-appearance':
-        specifier: workspace:*
-        version: link:horizontal/appearance
-      '@molis-ai/molis-work-service-blueprints':
-        specifier: workspace:*
-        version: link:horizontal/blueprints
-      '@molis-ai/molis-work-service-evaluation':
-        specifier: workspace:*
-        version: link:horizontal/evaluation
-      '@molis-ai/molis-work-service-kit':
-        specifier: workspace:*
-        version: link:horizontal/kit
-      '@molis-ai/molis-work-service-knowledge':
-        specifier: workspace:*
-        version: link:horizontal/knowledge
-      '@molis-ai/molis-work-service-mainline':
-        specifier: workspace:*
-        version: link:horizontal/mainline
-      '@molis-ai/molis-work-service-memory':
-        specifier: workspace:*
-        version: link:horizontal/memory
-      '@molis-ai/molis-work-service-observation':
-        specifier: workspace:*
-        version: link:horizontal/observation
-      '@molis-ai/molis-work-service-permissions':
-        specifier: workspace:*
-        version: link:horizontal/permissions
-      '@molis-ai/molis-work-service-placement':
-        specifier: workspace:*
-        version: link:horizontal/placement
-      '@molis-ai/molis-work-service-prompts':
-        specifier: workspace:*
-        version: link:horizontal/prompts
-      '@molis-ai/molis-work-service-runtime-host':
-        specifier: workspace:*
-        version: link:horizontal/runtime-host
-      '@molis-ai/molis-work-service-scheduler':
-        specifier: workspace:*
-        version: link:horizontal/scheduler
-      '@molis-ai/molis-work-service-search':
-        specifier: workspace:*
-        version: link:horizontal/search
-      '@molis-ai/molis-work-service-sessions':
-        specifier: workspace:*
-        version: link:horizontal/sessions
-      '@molis-ai/molis-work-service-surfaces':
-        specifier: workspace:*
-        version: link:horizontal/surfaces
-      '@molis-ai/molis-work-storage':
-        specifier: workspace:*
-        version: link:packages/storage
-      '@molis-ai/molis-work-sync-journal':
-        specifier: workspace:*
-        version: link:packages/sync-journal
-      '@molis-ai/molis-work-ui-host':
-        specifier: workspace:*
-        version: link:packages/ui-host
-      ws:
-        specifier: ^8.23.1
-        version: 8.23.1
-    devDependencies:
-      '@biomejs/biome':
-        specifier: 2.5.14
-        version: 2.5.14
-      '@modelcontextprotocol/sdk':
-        specifier: 1.32.2
-        version: 1.32.2(zod@4.4.3)
-      '@molis-ai/molis-work-design-board':
-        specifier: workspace:*
-        version: link:tooling/design-board
-      '@molis-ai/molis-work-module-local-collab':
-        specifier: workspace:*
-        version: link:modules/local-collab
       '@molis-ai/molis-work-test-kit':
         specifier: workspace:*
         version: link:packages/test-kit
       '@tauri-apps/cli':
-        specifier: 2.11.4
-        version: 2.11.4
+        specifier: 2.13.1
+        version: 2.13.1
       '@types/node':
         specifier: ^22.13.0
         version: 22.20.1
@@ -248,6 +260,9 @@ importers:
       esbuild:
         specifier: ^0.28.2
         version: 0.28.2
+      postcss:
+        specifier: 8.5.34
+        version: 8.5.34
       prosemirror-model:
         specifier: ^1.25.11
         version: 1.25.11
@@ -265,12 +280,6 @@ importers:
         specifier: 1.1.0
         version: 1.1.0
 
-  apps/cli:
-    dependencies:
-      '@molis-ai/molis-work-contracts':
-        specifier: workspace:*
-        version: link:../../packages/contracts
-
   apps/desktop:
     dependencies:
       '@molis-ai/molis-work-app-local-host':
@@ -279,6 +288,9 @@ importers:
       '@molis-ai/molis-work-contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@molis-ai/molis-work-module-local-collab':
+        specifier: workspace:*
+        version: link:../../modules/local-collab
       '@molis-ai/molis-work-plugin-sdk':
         specifier: workspace:*
         version: link:../../packages/plugin-sdk
@@ -294,15 +306,6 @@ importers:
       '@adeptify/search-evidence-layer':
         specifier: file:../../vendor/search-evidence-layer/adeptify-search-evidence-layer-0.4.1.tgz
         version: file:vendor/search-evidence-layer/adeptify-search-evidence-layer-0.4.1.tgz
-      '@larksuiteoapi/lark-mcp':
-        specifier: 0.5.1
-        version: 0.5.1(zod@4.4.3)
-      '@modelcontextprotocol/sdk':
-        specifier: 1.32.2
-        version: 1.32.2(zod@4.4.3)
-      '@molis-ai/molis-work-app-cli':
-        specifier: workspace:*
-        version: link:../cli
       '@molis-ai/molis-work-app-mcp':
         specifier: workspace:*
         version: link:../mcp
@@ -315,9 +318,9 @@ importers:
       '@molis-ai/molis-work-design-system':
         specifier: workspace:*
         version: link:../../packages/design-system
-      '@molis-ai/molis-work-integration-catalog':
+      '@molis-ai/molis-work-host-base':
         specifier: workspace:*
-        version: link:../../plugins/official-integrations/catalog
+        version: link:../../packages/host-base
       '@molis-ai/molis-work-kernel':
         specifier: workspace:*
         version: link:../../packages/kernel
@@ -327,9 +330,6 @@ importers:
       '@molis-ai/molis-work-module-artifacts':
         specifier: workspace:*
         version: link:../../modules/artifacts
-      '@molis-ai/molis-work-module-attention-resumption':
-        specifier: workspace:*
-        version: link:../../modules/attention-resumption
       '@molis-ai/molis-work-module-characters':
         specifier: workspace:*
         version: link:../../modules/characters
@@ -354,75 +354,15 @@ importers:
       '@molis-ai/molis-work-module-sync-replication':
         specifier: workspace:*
         version: link:../../modules/sync-replication
-      '@molis-ai/molis-work-plugin-coding':
-        specifier: workspace:*
-        version: link:../../plugins/native/coding
-      '@molis-ai/molis-work-plugin-cognia':
-        specifier: workspace:*
-        version: link:../../plugins/native/cognia
-      '@molis-ai/molis-work-plugin-dataset':
-        specifier: workspace:*
-        version: link:../../plugins/native/dataset
-      '@molis-ai/molis-work-plugin-diff':
-        specifier: workspace:*
-        version: link:../../plugins/native/diff
-      '@molis-ai/molis-work-plugin-feed':
-        specifier: workspace:*
-        version: link:../../plugins/native/feed
-      '@molis-ai/molis-work-plugin-form':
-        specifier: workspace:*
-        version: link:../../plugins/native/form
-      '@molis-ai/molis-work-plugin-git':
-        specifier: workspace:*
-        version: link:../../plugins/native/git
-      '@molis-ai/molis-work-plugin-goals':
-        specifier: workspace:*
-        version: link:../../plugins/native/goals
-      '@molis-ai/molis-work-plugin-images':
-        specifier: workspace:*
-        version: link:../../plugins/native/images
-      '@molis-ai/molis-work-plugin-inbox':
-        specifier: workspace:*
-        version: link:../../plugins/native/inbox
-      '@molis-ai/molis-work-plugin-issues':
-        specifier: workspace:*
-        version: link:../../plugins/native/issues
-      '@molis-ai/molis-work-plugin-jelly':
-        specifier: workspace:*
-        version: link:../../plugins/native/jelly
-      '@molis-ai/molis-work-plugin-lingguang':
-        specifier: workspace:*
-        version: link:../../plugins/native/lingguang
-      '@molis-ai/molis-work-plugin-pages':
-        specifier: workspace:*
-        version: link:../../plugins/native/pages
-      '@molis-ai/molis-work-plugin-ppt':
-        specifier: workspace:*
-        version: link:../../plugins/native/ppt
-      '@molis-ai/molis-work-plugin-risk':
-        specifier: workspace:*
-        version: link:../../plugins/native/risk
       '@molis-ai/molis-work-plugin-runtime':
         specifier: workspace:*
         version: link:../../packages/plugin-runtime
-      '@molis-ai/molis-work-plugin-schedule':
-        specifier: workspace:*
-        version: link:../../plugins/native/schedule
       '@molis-ai/molis-work-plugin-sdk':
         specifier: workspace:*
         version: link:../../packages/plugin-sdk
       '@molis-ai/molis-work-plugin-studio':
         specifier: workspace:*
         version: link:../../horizontal/plugin-studio
-      '@molis-ai/molis-work-plugin-todo':
-        specifier: workspace:*
-        version: link:../../plugins/native/todo
-      '@molis-ai/molis-work-plugin-work-brief':
-        specifier: workspace:*
-        version: link:../../plugins/native/work-brief
-      '@molis-ai/molis-work-plugin-workflows':
-        specifier: workspace:*
-        version: link:../../plugins/native/workflows
       '@molis-ai/molis-work-service-account':
         specifier: workspace:*
         version: link:../../horizontal/account
@@ -435,18 +375,33 @@ importers:
       '@molis-ai/molis-work-service-blueprints':
         specifier: workspace:*
         version: link:../../horizontal/blueprints
+      '@molis-ai/molis-work-service-browser':
+        specifier: workspace:*
+        version: link:../../horizontal/browser
+      '@molis-ai/molis-work-service-code-intelligence':
+        specifier: workspace:*
+        version: link:../../horizontal/code-intelligence
+      '@molis-ai/molis-work-service-computer':
+        specifier: workspace:*
+        version: link:../../horizontal/computer
+      '@molis-ai/molis-work-service-connectors':
+        specifier: workspace:*
+        version: link:../../horizontal/connectors
       '@molis-ai/molis-work-service-evaluation':
         specifier: workspace:*
         version: link:../../horizontal/evaluation
-      '@molis-ai/molis-work-service-kit':
+      '@molis-ai/molis-work-service-installer':
         specifier: workspace:*
-        version: link:../../horizontal/kit
+        version: link:../../horizontal/installer
       '@molis-ai/molis-work-service-knowledge':
         specifier: workspace:*
         version: link:../../horizontal/knowledge
       '@molis-ai/molis-work-service-mainline':
         specifier: workspace:*
         version: link:../../horizontal/mainline
+      '@molis-ai/molis-work-service-materials':
+        specifier: workspace:*
+        version: link:../../horizontal/materials
       '@molis-ai/molis-work-service-memory':
         specifier: workspace:*
         version: link:../../horizontal/memory
@@ -477,6 +432,9 @@ importers:
       '@molis-ai/molis-work-service-surfaces':
         specifier: workspace:*
         version: link:../../horizontal/surfaces
+      '@molis-ai/molis-work-service-voice':
+        specifier: workspace:*
+        version: link:../../horizontal/voice
       '@molis-ai/molis-work-storage':
         specifier: workspace:*
         version: link:../../packages/storage
@@ -486,21 +444,12 @@ importers:
       '@molis-ai/molis-work-ui-host':
         specifier: workspace:*
         version: link:../../packages/ui-host
+      '@xterm/xterm':
+        specifier: ^6.0.0
+        version: 6.0.0
       esbuild:
         specifier: ^0.28.2
         version: 0.28.2
-      fflate:
-        specifier: 0.8.3
-        version: 0.8.3
-      mammoth:
-        specifier: 1.11.0
-        version: 1.11.0
-      officeparser:
-        specifier: 8.1.1
-        version: 8.1.1
-      pdfjs-dist:
-        specifier: 6.3.289
-        version: 6.3.289
       typescript:
         specifier: ^5.8.0
         version: 5.9.3
@@ -528,15 +477,6 @@ importers:
         specifier: workspace:*
         version: link:../../packages/plugin-sdk
 
-  apps/server:
-    dependencies:
-      '@molis-ai/molis-work-contracts':
-        specifier: workspace:*
-        version: link:../../packages/contracts
-      '@molis-ai/molis-work-module-local-collab':
-        specifier: workspace:*
-        version: link:../../modules/local-collab
-
   apps/workbench:
     dependencies:
       '@molis-ai/molis-work-contracts':
@@ -551,72 +491,12 @@ importers:
       '@molis-ai/molis-work-module-shelf':
         specifier: workspace:*
         version: link:../../modules/shelf
-      '@molis-ai/molis-work-plugin-coding':
-        specifier: workspace:*
-        version: link:../../plugins/native/coding
-      '@molis-ai/molis-work-plugin-cognia':
-        specifier: workspace:*
-        version: link:../../plugins/native/cognia
-      '@molis-ai/molis-work-plugin-dataset':
-        specifier: workspace:*
-        version: link:../../plugins/native/dataset
-      '@molis-ai/molis-work-plugin-diff':
-        specifier: workspace:*
-        version: link:../../plugins/native/diff
-      '@molis-ai/molis-work-plugin-feed':
-        specifier: workspace:*
-        version: link:../../plugins/native/feed
-      '@molis-ai/molis-work-plugin-form':
-        specifier: workspace:*
-        version: link:../../plugins/native/form
-      '@molis-ai/molis-work-plugin-git':
-        specifier: workspace:*
-        version: link:../../plugins/native/git
-      '@molis-ai/molis-work-plugin-goals':
-        specifier: workspace:*
-        version: link:../../plugins/native/goals
-      '@molis-ai/molis-work-plugin-images':
-        specifier: workspace:*
-        version: link:../../plugins/native/images
-      '@molis-ai/molis-work-plugin-inbox':
-        specifier: workspace:*
-        version: link:../../plugins/native/inbox
-      '@molis-ai/molis-work-plugin-issues':
-        specifier: workspace:*
-        version: link:../../plugins/native/issues
-      '@molis-ai/molis-work-plugin-jelly':
-        specifier: workspace:*
-        version: link:../../plugins/native/jelly
-      '@molis-ai/molis-work-plugin-lingguang':
-        specifier: workspace:*
-        version: link:../../plugins/native/lingguang
-      '@molis-ai/molis-work-plugin-pages':
-        specifier: workspace:*
-        version: link:../../plugins/native/pages
-      '@molis-ai/molis-work-plugin-ppt':
-        specifier: workspace:*
-        version: link:../../plugins/native/ppt
-      '@molis-ai/molis-work-plugin-risk':
-        specifier: workspace:*
-        version: link:../../plugins/native/risk
-      '@molis-ai/molis-work-plugin-schedule':
-        specifier: workspace:*
-        version: link:../../plugins/native/schedule
       '@molis-ai/molis-work-plugin-sdk':
         specifier: workspace:*
         version: link:../../packages/plugin-sdk
       '@molis-ai/molis-work-plugin-studio':
         specifier: workspace:*
         version: link:../../horizontal/plugin-studio
-      '@molis-ai/molis-work-plugin-todo':
-        specifier: workspace:*
-        version: link:../../plugins/native/todo
-      '@molis-ai/molis-work-plugin-work-brief':
-        specifier: workspace:*
-        version: link:../../plugins/native/work-brief
-      '@molis-ai/molis-work-plugin-workflows':
-        specifier: workspace:*
-        version: link:../../plugins/native/workflows
       '@molis-ai/molis-work-ui-host':
         specifier: workspace:*
         version: link:../../packages/ui-host
@@ -648,6 +528,9 @@ importers:
       '@molis-ai/molis-work-plugin-sdk':
         specifier: workspace:*
         version: link:../../packages/plugin-sdk
+      '@molis-ai/molis-work-service-code-intelligence':
+        specifier: workspace:*
+        version: link:../code-intelligence
       '@molis-ai/molis-work-service-prompts':
         specifier: workspace:*
         version: link:../prompts
@@ -691,6 +574,103 @@ importers:
         specifier: workspace:*
         version: link:../../packages/sync-journal
 
+  horizontal/browser:
+    dependencies:
+      '@molis-ai/molis-work-contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+      '@molis-ai/molis-work-host-base':
+        specifier: workspace:*
+        version: link:../../packages/host-base
+      '@molis-ai/molis-work-plugin-sdk':
+        specifier: workspace:*
+        version: link:../../packages/plugin-sdk
+      '@molis-ai/molis-work-service-runtime-host':
+        specifier: workspace:*
+        version: link:../runtime-host
+      '@molis-ai/molis-work-storage':
+        specifier: workspace:*
+        version: link:../../packages/storage
+    devDependencies:
+      esbuild:
+        specifier: ^0.28.2
+        version: 0.28.2
+
+  horizontal/code-intelligence:
+    dependencies:
+      '@molis-ai/molis-work-contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+      '@molis-ai/molis-work-host-base':
+        specifier: workspace:*
+        version: link:../../packages/host-base
+      '@molis-ai/molis-work-plugin-sdk':
+        specifier: workspace:*
+        version: link:../../packages/plugin-sdk
+
+  horizontal/computer:
+    dependencies:
+      '@molis-ai/molis-work-contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+      '@molis-ai/molis-work-host-base':
+        specifier: workspace:*
+        version: link:../../packages/host-base
+      '@molis-ai/molis-work-plugin-sdk':
+        specifier: workspace:*
+        version: link:../../packages/plugin-sdk
+      '@molis-ai/molis-work-storage':
+        specifier: workspace:*
+        version: link:../../packages/storage
+
+  horizontal/connectors:
+    dependencies:
+      '@larksuiteoapi/lark-mcp':
+        specifier: 0.5.1
+        version: 0.5.1(zod@4.4.3)
+      '@modelcontextprotocol/sdk':
+        specifier: 1.32.2
+        version: 1.32.2(zod@4.4.3)
+      '@molis-ai/molis-work-contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+      '@molis-ai/molis-work-host-base':
+        specifier: workspace:*
+        version: link:../../packages/host-base
+      '@molis-ai/molis-work-kernel':
+        specifier: workspace:*
+        version: link:../../packages/kernel
+      '@molis-ai/molis-work-plugin-runtime':
+        specifier: workspace:*
+        version: link:../../packages/plugin-runtime
+      '@molis-ai/molis-work-plugin-sdk':
+        specifier: workspace:*
+        version: link:../../packages/plugin-sdk
+      '@molis-ai/molis-work-service-agent-host':
+        specifier: workspace:*
+        version: link:../agent-host
+      '@molis-ai/molis-work-service-materials':
+        specifier: workspace:*
+        version: link:../materials
+      '@molis-ai/molis-work-service-observation':
+        specifier: workspace:*
+        version: link:../observation
+      '@molis-ai/molis-work-service-permissions':
+        specifier: workspace:*
+        version: link:../permissions
+      '@molis-ai/molis-work-service-runtime-host':
+        specifier: workspace:*
+        version: link:../runtime-host
+      '@molis-ai/molis-work-service-search':
+        specifier: workspace:*
+        version: link:../search
+      '@molis-ai/molis-work-storage':
+        specifier: workspace:*
+        version: link:../../packages/storage
+      '@molis-ai/molis-work-ui-host':
+        specifier: workspace:*
+        version: link:../../packages/ui-host
+
   horizontal/evaluation:
     dependencies:
       '@molis-ai/molis-work-contracts':
@@ -703,11 +683,29 @@ importers:
         specifier: workspace:*
         version: link:../../packages/storage
 
-  horizontal/kit:
+  horizontal/installer:
     dependencies:
       '@molis-ai/molis-work-contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@molis-ai/molis-work-host-base':
+        specifier: workspace:*
+        version: link:../../packages/host-base
+      '@molis-ai/molis-work-plugin-sdk':
+        specifier: workspace:*
+        version: link:../../packages/plugin-sdk
+      '@molis-ai/molis-work-service-account':
+        specifier: workspace:*
+        version: link:../account
+      '@molis-ai/molis-work-service-memory':
+        specifier: workspace:*
+        version: link:../memory
+      '@molis-ai/molis-work-service-runtime-host':
+        specifier: workspace:*
+        version: link:../runtime-host
+      '@molis-ai/molis-work-storage':
+        specifier: workspace:*
+        version: link:../../packages/storage
 
   horizontal/knowledge:
     dependencies:
@@ -732,6 +730,39 @@ importers:
       '@molis-ai/molis-work-storage':
         specifier: workspace:*
         version: link:../../packages/storage
+
+  horizontal/materials:
+    dependencies:
+      '@molis-ai/molis-work-contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+      '@molis-ai/molis-work-host-base':
+        specifier: workspace:*
+        version: link:../../packages/host-base
+      '@molis-ai/molis-work-plugin-runtime':
+        specifier: workspace:*
+        version: link:../../packages/plugin-runtime
+      '@molis-ai/molis-work-plugin-sdk':
+        specifier: workspace:*
+        version: link:../../packages/plugin-sdk
+      '@molis-ai/molis-work-service-agent-host':
+        specifier: workspace:*
+        version: link:../agent-host
+      '@molis-ai/molis-work-storage':
+        specifier: workspace:*
+        version: link:../../packages/storage
+      fflate:
+        specifier: 0.8.3
+        version: 0.8.3
+      mammoth:
+        specifier: 1.12.3
+        version: 1.12.3
+      officeparser:
+        specifier: 8.1.1
+        version: 8.1.1
+      pdfjs-dist:
+        specifier: 6.3.289
+        version: 6.3.289
 
   horizontal/memory:
     dependencies:
@@ -866,6 +897,15 @@ importers:
         specifier: workspace:*
         version: link:../../packages/plugin-sdk
 
+  horizontal/voice:
+    dependencies:
+      '@molis-ai/molis-work-contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+      '@molis-ai/molis-work-host-base':
+        specifier: workspace:*
+        version: link:../../packages/host-base
+
   modules/acceptance:
     dependencies:
       '@molis-ai/molis-work-contracts':
@@ -882,15 +922,6 @@ importers:
         version: link:../../packages/sync-journal
 
   modules/artifacts:
-    dependencies:
-      '@molis-ai/molis-work-contracts':
-        specifier: workspace:*
-        version: link:../../packages/contracts
-      '@molis-ai/molis-work-plugin-sdk':
-        specifier: workspace:*
-        version: link:../../packages/plugin-sdk
-
-  modules/attention-resumption:
     dependencies:
       '@molis-ai/molis-work-contracts':
         specifier: workspace:*
@@ -1012,6 +1043,27 @@ importers:
       lucide:
         specifier: ^1.31.0
         version: 1.31.0
+
+  packages/host-base:
+    dependencies:
+      '@molis-ai/molis-work-contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@molis-ai/molis-work-kernel':
+        specifier: workspace:*
+        version: link:../kernel
+      '@molis-ai/molis-work-plugin-runtime':
+        specifier: workspace:*
+        version: link:../plugin-runtime
+      '@molis-ai/molis-work-plugin-sdk':
+        specifier: workspace:*
+        version: link:../plugin-sdk
+      '@molis-ai/molis-work-storage':
+        specifier: workspace:*
+        version: link:../storage
+      '@molis-ai/molis-work-ui-host':
+        specifier: workspace:*
+        version: link:../ui-host
 
   packages/kernel:
     dependencies:
@@ -1278,6 +1330,9 @@ importers:
       '@molis-ai/molis-work-plugin-sdk':
         specifier: workspace:*
         version: link:../../../packages/plugin-sdk
+      fflate:
+        specifier: 0.8.3
+        version: 0.8.3
       highlight.js:
         specifier: ^11.11.2
         version: 11.11.2
@@ -1792,7 +1847,7 @@ packages:
     engines: {node: '>= 10'}
 
   '@prologue/sdk@file:vendor/prologue-sdk/prologue-sdk-0.1.0-rc.4.tgz':
-    resolution: {integrity: sha512-W6YngB6Md9659wPjg1fkugyCvV19T4ru79Ju+L++yU6afL7fI/bw47xlMFhPgtxL0f+7VecXtStFlpx34ecjXA==, tarball: file:vendor/prologue-sdk/prologue-sdk-0.1.0-rc.4.tgz}
+    resolution: {integrity: sha512-XGHkjKYdnxHxqk5GHurAj0HB4NwSK22O2V10aY7pSys1734MqvGLwpuS//RmL/FrMnOPaX5FaZrOyN2m4foivQ==, tarball: file:vendor/prologue-sdk/prologue-sdk-0.1.0-rc.4.tgz}
     version: 0.1.0-rc.4
     peerDependencies:
       '@tauri-apps/api': '>=2.0.0 <3.0.0'
@@ -1827,79 +1882,79 @@ packages:
   '@protobufjs/utf8@1.1.2':
     resolution: {integrity: sha512-b1UQwcEZ4yCnMCD8DAL1VlbvBJE9/IX4FTIp7BG1xYpf29SLazLSrqUkj4w7Y5y7cCVP6E5tcqqcI0xemPkHug==}
 
-  '@tauri-apps/cli-darwin-arm64@2.11.4':
-    resolution: {integrity: sha512-1ryOF3ZhpZ/nemHV5zVwBQBz9jDGKmKPvWPADOhc83ig0P4bMc2iER4NbC6r9sjeIZ6RVQ4g3RZIYvezhcl4TQ==}
+  '@tauri-apps/cli-darwin-arm64@2.13.1':
+    resolution: {integrity: sha512-tO1ccskWjKL93g2o4Qw6NxWQ8zV9EnVMzhjmGQ5neW/H7++sZxYIac3ZhHEVyMtxTrmWZVh+oH+m1xYFDrY7sg==}
     engines: {node: '>= 10'}
     cpu: [arm64]
     os: [darwin]
 
-  '@tauri-apps/cli-darwin-x64@2.11.4':
-    resolution: {integrity: sha512-uFsGQAAfuyz1k/yGLmkWfkBlgKAqZfxqlHmLWx81QU27RJWfmbNHCIq8T8w1e+VClleIuZUjpHWfoE4E3DLo3A==}
+  '@tauri-apps/cli-darwin-x64@2.13.1':
+    resolution: {integrity: sha512-h9c+VZtlbKSbROsfbfbx7KP8c9uygLz4F2XySO3Bk7h+W33G5LTMF5pMGvciVY3JlngQpIe3W4rydIDg7BPiuQ==}
     engines: {node: '>= 10'}
     cpu: [x64]
     os: [darwin]
 
-  '@tauri-apps/cli-linux-arm-gnueabihf@2.11.4':
-    resolution: {integrity: sha512-IaHZn5CdBL21oUmjiVOS1ctw6Ip1O0pjp70FwOWmYz1myWe0SY96ZIj2FYf7pT0m8bI2h/hrs5ZbEXXh44/MkQ==}
+  '@tauri-apps/cli-linux-arm-gnueabihf@2.13.1':
+    resolution: {integrity: sha512-WosgxkgUFoMz0XjZSRzR1vZRaA0mpssVQzmf2VslYDnOB/XM7NfkFNR3dz35FhI5qFq2/zeRBrJosXMkK7gdRg==}
     engines: {node: '>= 10'}
     cpu: [arm]
     os: [linux]
 
-  '@tauri-apps/cli-linux-arm64-gnu@2.11.4':
-    resolution: {integrity: sha512-N41/ukTRVe6XSuUTESuFdGeOW2i7k62tK+6gHK5Kd5/q5RPvvi19GaWAVPPb9u95HSGmTChSolBfzynUsssFaA==}
+  '@tauri-apps/cli-linux-arm64-gnu@2.13.1':
+    resolution: {integrity: sha512-kR7W7lELOx6FEYd/cRZuIO1qK1awXoFn40r48koTfQLSb21vLu9PoZl/X+R5YADCB0AU+Eb1KDfApIB5+sCHbw==}
     engines: {node: '>= 10'}
     cpu: [arm64]
     os: [linux]
     libc: [glibc]
 
-  '@tauri-apps/cli-linux-arm64-musl@2.11.4':
-    resolution: {integrity: sha512-v277UnT/fB64xAfSroL5N3Km3tLmvATWqJJw/wRI+g6o+HkeD0slyE7gOhNs1MbjE41R7bQOTxMVoL3aomUJmw==}
+  '@tauri-apps/cli-linux-arm64-musl@2.13.1':
+    resolution: {integrity: sha512-NzRx+LrGMY/u5hW+h/sAbBqe0r36sSGm4GjUaarT28Pnpstul7KTSdCMUiCJQToln6Nd462QpUg1I810ejbnzA==}
     engines: {node: '>= 10'}
     cpu: [arm64]
     os: [linux]
     libc: [musl]
 
-  '@tauri-apps/cli-linux-riscv64-gnu@2.11.4':
-    resolution: {integrity: sha512-qqgNkQ2u1yZHxjhxsZaxUtRDW8dIqIYm33rx/mzwQv0SfY9x1B+iraj8vWeFiXjjSVVhEMepXSOts1TqPzvXNQ==}
+  '@tauri-apps/cli-linux-riscv64-gnu@2.13.1':
+    resolution: {integrity: sha512-a1v72wjti1IMfG7xpMsqPmMyZ+c2886ExQI291SBDfDZgTbWKYd6NdXrK0jrRGUk09guHJ+AdMPLdhtqhKmzMw==}
     engines: {node: '>= 10'}
     cpu: [riscv64]
     os: [linux]
     libc: [glibc]
 
-  '@tauri-apps/cli-linux-x64-gnu@2.11.4':
-    resolution: {integrity: sha512-2VRNWl84FOH0m2giiDkO2h0QXlcMJeX+zJDpI5kDIQAx6s+geF3v48F4DXfJez4GS/FdoDGnPnw1C2iYGbQ7bQ==}
+  '@tauri-apps/cli-linux-x64-gnu@2.13.1':
+    resolution: {integrity: sha512-zwjFjOipdz2X6W9H77yCQGPVPrHy7qQheYKzVXXXoQR39IWsSqylgjgIZ+atq/HOoaEMyn5OxnhggHgjB7NgUg==}
     engines: {node: '>= 10'}
     cpu: [x64]
     os: [linux]
     libc: [glibc]
 
-  '@tauri-apps/cli-linux-x64-musl@2.11.4':
-    resolution: {integrity: sha512-o9GyhYor/nc7xarmwDE3ka2szuW3uuZzXjHWh64Q8YX5AtSgxdQkFWzrY4O8KiGtVNvFBI14H3Q49Qj5TOIP/A==}
+  '@tauri-apps/cli-linux-x64-musl@2.13.1':
+    resolution: {integrity: sha512-EWHL1zb0dzwohPR1mZb101qMzx+xW6aKHAwvGggnjTfMirksql9yj55+y7lCdDQ8gEC1SbhW6pgc7+2sHmQoiA==}
     engines: {node: '>= 10'}
     cpu: [x64]
     os: [linux]
     libc: [musl]
 
-  '@tauri-apps/cli-win32-arm64-msvc@2.11.4':
-    resolution: {integrity: sha512-ld5Ehb598m0VkYyylRPNeCFsBe/km0jxis6KgMpl3IGY6I/i1RwQXO05I1AsXUXO2WC6AvB/Lw4qTf/asiuEiQ==}
+  '@tauri-apps/cli-win32-arm64-msvc@2.13.1':
+    resolution: {integrity: sha512-NT8LAAH6WrSGfnLgF+LKCoNlXWzzsRw/dwO2zFt3c583JZhMKrHu+ClDwgkOe3L/erzlTTNSzsYIe3OnNROUXg==}
     engines: {node: '>= 10'}
     cpu: [arm64]
     os: [win32]
 
-  '@tauri-apps/cli-win32-ia32-msvc@2.11.4':
-    resolution: {integrity: sha512-12Hxi0XX/H5VFxO/bGgHkFWhml9VMgEOu9CidjeCeTNQ1l6fpUlbiGgSP7CLI3PFtW9/FfbeHieZ+kyWK5H7CA==}
+  '@tauri-apps/cli-win32-ia32-msvc@2.13.1':
+    resolution: {integrity: sha512-a3AwEh4b4Xd5cnfltTZU+IBLYJBpixAmzadGlZNr2BzjJ2ZRETpehE587ab0NYCt4LSnCaHEHtFPuI5SlRnu7w==}
     engines: {node: '>= 10'}
     cpu: [ia32]
     os: [win32]
 
-  '@tauri-apps/cli-win32-x64-msvc@2.11.4':
-    resolution: {integrity: sha512-+vDiqBIU5dMISg/wNvX3sF+ZHfgJGJ5T0AcO+EHNXV9GGAG+P5fzodlDXD3QdKCRgZxMoCm5PPvj3BqLNjBthw==}
+  '@tauri-apps/cli-win32-x64-msvc@2.13.1':
+    resolution: {integrity: sha512-FR5e6ti5NKQxoq8fZ3CIYHg+vXIToeLqoZrWmxFvL4RexfKSzdXvm/1ZBtjSYL6EEZoXqYGn/iLzxUT6CrHJFQ==}
     engines: {node: '>= 10'}
     cpu: [x64]
     os: [win32]
 
-  '@tauri-apps/cli@2.11.4':
-    resolution: {integrity: sha512-R8xGtMpwyetawSqm9kYOuMmEqkhUbvcUy8n0aNXIxollKBLESUu5f4Fx+64hgASYm1H+jSWq6jCW6zqTnH6hqQ==}
+  '@tauri-apps/cli@2.13.1':
+    resolution: {integrity: sha512-vWZwWKQonYVj82KWxLXXfY4v6wao53t+yFaDvwe+widsox7UJ2yJlzM/RKPFRyjNABkg9RTG6m7QprmZuyHk7g==}
     engines: {node: '>= 10'}
     hasBin: true
 
@@ -2459,8 +2514,8 @@ packages:
   lucide@1.31.0:
     resolution: {integrity: sha512-iPJC7py8o990ZSmvFZlS+4+bNasP+ANDkD0IeDOGgQZjTm3p85F2Ldut7leM1yhYavr1pmoPfigm9MDHyyCOrw==}
 
-  mammoth@1.11.0:
-    resolution: {integrity: sha512-BcEqqY/BOwIcI1iR5tqyVlqc3KIaMRa4egSoK83YAVrBf6+yqdAAbtUcFDCWX8Zef8/fgNZ6rl4VUv+vVX8ddQ==}
+  mammoth@1.12.3:
+    resolution: {integrity: sha512-kkv2MrSFk3f/w3uLsz4FG/91LdWp2j+qmp7AjG2v7w2xgX5YDxiaFlaWourXrXtyUR6335+9guyIlPBnhHLvKw==}
     engines: {node: '>=12.0.0'}
     hasBin: true
 
@@ -2813,8 +2868,8 @@ packages:
     resolution: {integrity: sha512-LTQVNHBeKB5qIae9x2J2Fw68ORnES++8vzYaG7DFT8P4GVCJFeHffHnRUzf5Mrxfx+4GweIvMRqkBPHHodaVNg==}
     engines: {node: '>=22.12.0'}
 
-  semver@7.8.5:
-    resolution: {integrity: sha512-Y7/KDsb8LjooZpwaqGyulO6DQlksgCncchHGk+sZIY4SBvUocMBEFH5Ur1fI4dV+Jvl0w6cjvucaIi40puRioA==}
+  semver@7.8.6:
+    resolution: {integrity: sha512-9lpSSU4Mly3mrtruwLs1eLK6+gzbzqeBFwRNjIjE+9LuDpWdYctrQlQ3ej1Ilgi7gknpsTRnPoLP8DpCHqHIJw==}
     engines: {node: '>=10'}
     hasBin: true
 
@@ -3244,52 +3299,52 @@ snapshots:
 
   '@protobufjs/utf8@1.1.2': {}
 
-  '@tauri-apps/cli-darwin-arm64@2.11.4':
+  '@tauri-apps/cli-darwin-arm64@2.13.1':
     optional: true
 
-  '@tauri-apps/cli-darwin-x64@2.11.4':
+  '@tauri-apps/cli-darwin-x64@2.13.1':
     optional: true
 
-  '@tauri-apps/cli-linux-arm-gnueabihf@2.11.4':
+  '@tauri-apps/cli-linux-arm-gnueabihf@2.13.1':
     optional: true
 
-  '@tauri-apps/cli-linux-arm64-gnu@2.11.4':
+  '@tauri-apps/cli-linux-arm64-gnu@2.13.1':
     optional: true
 
-  '@tauri-apps/cli-linux-arm64-musl@2.11.4':
+  '@tauri-apps/cli-linux-arm64-musl@2.13.1':
     optional: true
 
-  '@tauri-apps/cli-linux-riscv64-gnu@2.11.4':
+  '@tauri-apps/cli-linux-riscv64-gnu@2.13.1':
     optional: true
 
-  '@tauri-apps/cli-linux-x64-gnu@2.11.4':
+  '@tauri-apps/cli-linux-x64-gnu@2.13.1':
     optional: true
 
-  '@tauri-apps/cli-linux-x64-musl@2.11.4':
+  '@tauri-apps/cli-linux-x64-musl@2.13.1':
     optional: true
 
-  '@tauri-apps/cli-win32-arm64-msvc@2.11.4':
+  '@tauri-apps/cli-win32-arm64-msvc@2.13.1':
     optional: true
 
-  '@tauri-apps/cli-win32-ia32-msvc@2.11.4':
+  '@tauri-apps/cli-win32-ia32-msvc@2.13.1':
     optional: true
 
-  '@tauri-apps/cli-win32-x64-msvc@2.11.4':
+  '@tauri-apps/cli-win32-x64-msvc@2.13.1':
     optional: true
 
-  '@tauri-apps/cli@2.11.4':
+  '@tauri-apps/cli@2.13.1':
     optionalDependencies:
-      '@tauri-apps/cli-darwin-arm64': 2.11.4
-      '@tauri-apps/cli-darwin-x64': 2.11.4
-      '@tauri-apps/cli-linux-arm-gnueabihf': 2.11.4
-      '@tauri-apps/cli-linux-arm64-gnu': 2.11.4
-      '@tauri-apps/cli-linux-arm64-musl': 2.11.4
-      '@tauri-apps/cli-linux-riscv64-gnu': 2.11.4
-      '@tauri-apps/cli-linux-x64-gnu': 2.11.4
-      '@tauri-apps/cli-linux-x64-musl': 2.11.4
-      '@tauri-apps/cli-win32-arm64-msvc': 2.11.4
-      '@tauri-apps/cli-win32-ia32-msvc': 2.11.4
-      '@tauri-apps/cli-win32-x64-msvc': 2.11.4
+      '@tauri-apps/cli-darwin-arm64': 2.13.1
+      '@tauri-apps/cli-darwin-x64': 2.13.1
+      '@tauri-apps/cli-linux-arm-gnueabihf': 2.13.1
+      '@tauri-apps/cli-linux-arm64-gnu': 2.13.1
+      '@tauri-apps/cli-linux-arm64-musl': 2.13.1
+      '@tauri-apps/cli-linux-riscv64-gnu': 2.13.1
+      '@tauri-apps/cli-linux-x64-gnu': 2.13.1
+      '@tauri-apps/cli-linux-x64-musl': 2.13.1
+      '@tauri-apps/cli-win32-arm64-msvc': 2.13.1
+      '@tauri-apps/cli-win32-ia32-msvc': 2.13.1
+      '@tauri-apps/cli-win32-x64-msvc': 2.13.1
 
   '@tokenizer/inflate@0.5.1':
     dependencies:
@@ -3885,7 +3940,7 @@ snapshots:
 
   lucide@1.31.0: {}
 
-  mammoth@1.11.0:
+  mammoth@1.12.3:
     dependencies:
       '@xmldom/xmldom': 0.8.15
       argparse: 1.0.10
@@ -4127,7 +4182,7 @@ snapshots:
 
   node-abi@3.94.0:
     dependencies:
-      semver: 7.8.5
+      semver: 7.8.6
 
   node-addon-api@4.3.0: {}
 
@@ -4398,7 +4453,7 @@ snapshots:
       parse-srcset: 1.0.2
       postcss: 8.5.34
 
-  semver@7.8.5: {}
+  semver@7.8.6: {}
 
   send@1.2.1:
     dependencies:

@@ -1,15 +1,18 @@
-export { PPT_UI_CONTRIBUTION_ID, pptUiContribution, pptUiDescriptor, renderPptWorkbench } from "./ui.js";
-export type { PptUiModel, PptUiPrimitives, PptUiSurface } from "./ui.js";
+export { PPT_UI_CONTRIBUTION_ID, pptUiContribution } from "./ui.js";
 export { PPT_STYLES } from "./styles.js";
-export { pptPrompts } from "./prompts.js";
-export { PPT_CLIENT_FACTORY_SCRIPT } from "./client.js";
+export { PPT_PLUGIN_ID, pptManifest, pptPrompts } from "./manifest.js";
 export { buildPptx, pptxFilename, PPTX_MIME_TYPE } from "./pptx.js";
-export { pptContentActions, pptMarkdown, slidesFromMarkdown, createPptContentHandlers } from "./content-actions.js";
-export { PPT_PLUGIN_ID, pptManifest } from "./manifest.js";
-export { ownPptStores, PptStore, PPT_DATABASE } from "./store.js";
-export { createPptPlugin } from "./plugin.js";
-export type { PptSql, PptSqlValue, PptStores } from "./store.js";
-export { pptErrors } from "./error.js";
-
-export { pptActions, PPT_ACTION_PERMISSIONS, createPptActionHandlers } from "./actions.js";
+export {
+  pptActions,
+  PPT_ACTION_PERMISSIONS,
+  createPptActionHandlers,
+  pptContentActions,
+  pptMarkdown,
+  slidesFromMarkdown,
+  createPptContentHandlers,
+} from "./actions.js";
 export type { PptActionPorts } from "./actions.js";
+export { PptStore, PPT_DATABASE, pptErrors } from "./store.js";
+export type { PptSql, PptSqlValue, PptStores } from "./store.js";
+export { chartMarks, slideBoxes } from "./visuals.js";
+export { createPptPlugin } from "./plugin.js";

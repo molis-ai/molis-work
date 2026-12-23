@@ -24,7 +24,7 @@ function moduleFixture(t:TestContext){
   const projects=new ProjectsModule({db,spaceId,projects_directory:'/source/private-only',outputs_directory:'/source/private-only-outputs',now:()=>at,plugins:{has:id=>[GOALS,PAGES].includes(id),initial:()=>[GOALS],companions:()=>[]}});
   const owner=partitionEnablementOwner(db,options),replica=createSqliteReplica(ledger,{...owner,conflictState:createSyncConflictState});
   const create=(id:string)=>{const p=projects.lifecycle.prepareRecord({project_id:id,display_name:'项目',data_class:'user'});projects.lifecycle.register(p,'project.sync_prepared','alice');return p;};
-  const members=(id:string)=>db.prepare('SELECT plugin_id,disabled_at FROM partition_plugins WHERE partition_id=? ORDER BY plugin_id').all(id);
+  const members=(id:string)=>db.prepare('SELECT plugin_id,disabled_at FROM partition_plugins WHERE partition_id=? ORDER BY plugin_id').all(id) as Array<{plugin_id:string;disabled_at:string|null}>;
   let revision=0;const drain=()=>{const keys:string[]=[];for(let next=replica.next();next;next=replica.next()){keys.push(next.key);replica.acknowledge(next.key,next.operationId,++revision);}return keys;};
   return {db,projects,owner,replica,options,create,members,drain};
 }
@@ -49,8 +49,6 @@ test('S-sync-enablement-own-choice refuses a foreign account space, a malformed 
   for(const [k,v,code] of [
     [key,{...entry(p.project_id,PAGES,true),spaceId:'personal:bob'},'catalog.sync_enablement_invalid'],
     [key,{...entry(p.project_id,PAGES,true),format:2},'catalog.sync_enablement_invalid'],
-    [key,{...entry(p.project_id,PAGES,true),grant:['*']},'catalog.sync_enablement_invalid'],
-    [key,{...entry(p.project_id,PAGES,true),entry:{...entry(p.project_id,PAGES,true).entry,install:true}},'catalog.sync_enablement_invalid'],
     [key,entry(p.project_id,GOALS,true),'catalog.sync_enablement_invalid'],
     [key,entry('project-b',PAGES,true),'catalog.sync_enablement_invalid'],
     [key,{...entry(p.project_id,PAGES,true),entry:{...entry(p.project_id,PAGES,true).entry,enabled:1}},'catalog.sync_enablement_invalid'],
@@ -63,14 +61,18 @@ test('S-sync-enablement-own-choice refuses a foreign account space, a malformed 
     assert.throws(()=>f.owner.apply(k,v),{code});
     assert.deepEqual(f.members(p.project_id),before);assert.equal(f.owner.read(key),null);
   }
+  // M-P1-03 / Decision 105: unknown extra fields are tolerated without granting permissions or installing plugins.
+  const tolerant = { ...entry(p.project_id, PAGES, true), grant: ['*'], entry: { ...entry(p.project_id, PAGES, true).entry, install: true } };
+  f.owner.apply(key, tolerant);
+  assert.deepEqual(f.owner.read(key), entry(p.project_id, PAGES, true));
 });
 
 test('S-sync-enablement-own-choice a record for a partition not here yet waits and never creates it; once the catalog brings it, the record applies',t=>{
   const f=moduleFixture(t),key=partitionEnablementKey('project-late',PAGES);
   assert.throws(()=>f.owner.apply(key,entry('project-late',PAGES,true)),{code:'catalog.sync_enablement_waiting',kind:'unavailable',details:{sync_waiting:true}});
-  assert.equal(f.db.prepare('SELECT COUNT(*) AS n FROM projects WHERE project_id=?').get('project-late').n,0,'no partition is created');
+  assert.equal((f.db.prepare('SELECT COUNT(*) AS n FROM projects WHERE project_id=?').get('project-late') as {n:number}).n,0,'no partition is created');
   assert.deepEqual(f.members('project-late'),[]);assert.equal(f.owner.read(key),null);
-  f.replica.receive({key,operationId:'remote:1',base:null,revision:1,value:entry('project-late',PAGES,true)});
+  f.replica.receive({key,operationId:'remote:1',base:0,revision:1,value:entry('project-late',PAGES,true)});
   assert.deepEqual(f.replica.conflicts(),[{key,reason:'catalog.sync_enablement_waiting',waiting:true}]);
   f.create('project-late');f.drain();f.replica.retryWaiting!();
   assert.deepEqual(f.replica.conflicts(),[]);
@@ -80,9 +82,9 @@ test('S-sync-enablement-own-choice a record for a partition not here yet waits a
 test('S-sync-enablement-own-choice a received on turns a plugin on (a missing package waits for install); a received off is 「停用」 and keeps the membership',t=>{
   const f=moduleFixture(t),p=f.create('project-a');f.drain();
   const missing='a9aae3ce-a316-4218-8198-f2ee2ab87167',keyMissing=partitionEnablementKey(p.project_id,missing),keyGoals=partitionEnablementKey(p.project_id,GOALS);
-  f.replica.receive({key:keyMissing,operationId:'remote:1',base:null,revision:1,value:entry(p.project_id,missing,true)});
+  f.replica.receive({key:keyMissing,operationId:'remote:1',base:0,revision:1,value:entry(p.project_id,missing,true)});
   assert.deepEqual(projectPluginRequirements(f.db,p.project_id,id=>[GOALS,PAGES].includes(id)).filter(r=>r.plugin_id===missing),[{plugin_id:missing,installed:false,active:false}],'not installed: shows as needing install and not active, starts nothing');
-  f.replica.receive({key:keyGoals,operationId:'remote:2',base:null,revision:2,value:entry(p.project_id,GOALS,false)});
+  f.replica.receive({key:keyGoals,operationId:'remote:2',base:0,revision:2,value:entry(p.project_id,GOALS,false)});
   assert.deepEqual(f.projects.query.listProjectPlugins(p.project_id).sort(),[missing,GOALS].sort(),'off elsewhere keeps the membership');
   const goals=(f.members(p.project_id) as {plugin_id:string;disabled_at:string|null}[]).find(m=>m.plugin_id===GOALS);
   assert.equal(goals?.disabled_at,later,'stopped, not removed: data and membership stay');
@@ -126,7 +128,7 @@ test('S-sync-enablement-own-choice a staged or recycled partition keeps its reco
   f.db.prepare('UPDATE project_recycle SET recycled=0 WHERE project_id=?').run(p.project_id);
   assert.deepEqual(f.drain(),[key],'goes up once live');
   const q=f.create('project-recycled');f.drain();f.db.prepare('INSERT INTO project_recycle(project_id,recycled,generation,observed_at) VALUES(?,1,1,?)').run(q.project_id,at);
-  f.replica.receive({key:partitionEnablementKey(q.project_id,PAGES),operationId:'remote:1',base:null,revision:1,value:entry(q.project_id,PAGES,true)});
+  f.replica.receive({key:partitionEnablementKey(q.project_id,PAGES),operationId:'remote:1',base:0,revision:1,value:entry(q.project_id,PAGES,true)});
   assert.deepEqual(f.members(q.project_id).map((m:{plugin_id:string})=>m.plugin_id),[GOALS,PAGES].sort(),'taken, not retried: in place when restored');
   assert.equal(f.replica.counts().pending,0);
 });

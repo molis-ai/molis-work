@@ -35,7 +35,7 @@ import { projectGuidanceActions } from "@molis-ai/molis-work-contracts/modules/p
 import { managementGoals } from "./goal-management-caller.js";
 import { grantGoalsMcp } from "./fixtures/goals-mcp-grants.js";
 import { serveTestHost, openTestHome, testProjectReference } from "./fixtures/test-home.js";
-import { emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host";
+import { emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host/testing";
 import type { AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { promptLayerOf } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { callerPlugin, startPlugin, withReaderRole } from "./fixtures/plugin-callers.js";
@@ -43,18 +43,26 @@ import { gitHomeHost } from "./fixtures/git-home-host.js";
 
 import { hostOwnCall, simulatedPrincipal } from "./fixtures/principals.js";
 import { assertPluginActionCurrent, runInPluginAction } from "../packages/plugin-runtime/dist/action-scope.js";
-import { pluginReadOnlyCallback } from "../packages/plugin-runtime/dist/action-availability.js";
+import { pluginReadOnlyCallback } from "../packages/plugin-runtime/dist/action-provider.js";
+import { readWorkbenchText } from '@molis-ai/molis-work-host-base';
 /** 产品装配真的构造了 Agent Host，插件经动作够得到它。 */
 
 /** A test-only Runtime that, like any Runtime without a Host approval bridge, can read but not write or run commands. */
 const READ_ONLY = "fixture-read-only";
 
 function readOnlyRuntime(runtimeId: string): AgentRuntimeAdapter {
+  let created: AgentSessionView;
   const unused = async (): Promise<never> => { throw new Error("Not used by this fixture"); };
   return {
-    descriptor: { runtime_id: runtimeId, display_name: "Read-only fixture", provider_version: "1", capabilities: { ...emptyCapabilityMatrix(), "run.start": "supported" } },
+    descriptor: { runtime_id: runtimeId, display_name: "Read-only fixture", provider_version: "1", capabilities: { ...emptyCapabilityMatrix(), "session.create": "supported", "run.start": "supported" } },
     async health() { return { ok: true, status: "ready", message: "ready" }; },
-    createSession: unused, readSession: unused, start: unused, read: unused, control: unused, readCommandOutput: unused,
+    async createSession({ title, project_id, plugin_id, install_id, actor_id }) {
+      const session = { runtime_id: runtimeId, session_id: "s" };
+      created = { session, title, owner: { project_id, plugin_id, install_id, actor_id }, runs: [], latest_run: null };
+      return session;
+    },
+    async readSession(session) { assert.deepEqual(session, created.session); return created; },
+    start: unused, read: unused, control: unused, readCommandOutput: unused,
     observe() { throw new Error("Not used by this fixture"); },
   };
 }
@@ -83,9 +91,12 @@ async function roundStarter(localHost: MolisWorkLocalHost, reference: Parameters
   return { actions: plugin.actions(reference.project_id), owner };
 }
 
-/** The SDK actions of a plugin started in the fixture's project, which opens sessions there. */
-async function opener(item: Awaited<ReturnType<typeof fixture>>) {
-  return (await roundStarter(item.localHost, item.reference, item.store, "opener")).actions;
+async function startReading(item: Awaited<ReturnType<typeof fixture>>, canonical_path: string) {
+  const { actions } = await roundStarter(item.localHost, item.reference, item.store, "opener");
+  const session = await actions.invoke(agentHostCapabilities.createSession, [READ_ONLY, { title: "读取项目" }]);
+  return actions.invoke(agentHostCapabilities.startRun, [READ_ONLY, {
+    session, role_id: "reader", task: "看看代码", directory: { canonical_path, realpath_verified: true },
+  }]);
 }
 
 /**
@@ -140,7 +151,7 @@ test("Agent Host loads current guidance through actions and freezes each real re
       return { ref: { run_id: `r${captured.length}`, session_id: "s" }, frozen: { role_id: role.role_id, execution: role.execution,
         model_id: "probe", prompts: role.prompts.map(prompt => ({ prompt_id: prompt.prompt_id, hash: prompt.hash, layer: promptLayerOf(prompt) })),
         host_tools: [...role.host_tools], skills: [], mcp_tools: [], mcp_sources: [], text_materials: [], budget: null, ...(role.reply_locale ? { reply_locale: role.reply_locale } : {}),
-        ...(request.workspace === "none" ? { workspace: "none" as const } : request.workspace === "business" ? { workspace: "business" as const } : { directory: request.directory! }) } };
+        directory: request.directory } };
     },
   });
   try {
@@ -275,15 +286,22 @@ test("装配之后，插件经动作就能拿到运行时列表", async () => {
 test("插件的角色从它自己的 Manifest 解析；只读的可用，会写的不可用", async () => {
   const item = await fixture(null);
   try {
-    const roles = await (await directoryReader(item, "roles", { roles: [
-      { role_id: "reader", name: "Reader", execution: "read-only", prompts: ["reader"], host_tools: [] },
-      { role_id: "writer", name: "Writer", execution: "text-edit", prompts: ["reader"], host_tools: [] }] }))
+    const declared = { roles: [
+      { role_id: "reader", name: "Reader", execution: "read-only" as const, prompts: ["reader"], host_tools: [] },
+      { role_id: "writer", name: "Writer", execution: "text-edit" as const, prompts: ["reader"], host_tools: ["edit-file"] }] };
+    const roles = await (await directoryReader(item, "roles", declared))
       .invoke(agentHostCapabilities.availableRoles, [READ_ONLY]);
     const reader = roles.find((role) => role.role_id === "reader");
     const writer = roles.find((role) => role.role_id === "writer");
     assert.equal(reader?.available, true);
     assert.equal(writer?.available, false, "Runtime 没接宿主审批，会写的角色就该不可用");
-    assert.match(writer?.reason ?? "", /text-edit/);
+    // A plugin is told the role's dictionary words, or its code where no text context is installed (as here); which capability the Runtime
+    // lacks is the Host's own diagnostic, read where the Host decides.
+    assert.equal(writer?.reason, "agent.capability_unavailable");
+    const decided = item.composition.agentHost.availableRoles(READ_ONLY, declared as never).find(role => role.role_id === "writer");
+    assert.ok(decided && !decided.available);
+    assert.deepEqual([decided.code, decided.text_key], ["agent.capability_unavailable", "workbench.agent-host.error.role-unsupported"]);
+    assert.match(decided.reason, /text-edit/);
     // RAC-195, RAC-182: a call no running plugin makes has no declaration to read roles from, and is refused as not a plugin's.
     await assert.rejects(item.localHost.actionClient(item.reference).invoke(hostOwnCall(item.reference), agentHostCapabilities.availableRoles, [READ_ONLY] as never), { code: "actions.forbidden" });
   } finally {
@@ -303,32 +321,27 @@ test("没有声明 Agent 的插件，一个角色都拿不到", async () => {
   }
 });
 
-// 目录闸在建会话时就拦下：没授权的目录连会话都开不出来，更轮不到起跑。
-test("项目没绑定工作区时，建会话就被目录那道闸拦住", async () => {
+test("项目没绑定工作区时，插件不能在任意目录里启动一轮", async () => {
   const item = await fixture(null);
   try {
     await assert.rejects(
-      async () => (await opener(item)).invoke(agentHostCapabilities.createSession, [READ_ONLY, {
-        title: "看看代码", directory: { canonical_path: "/tmp/anywhere", realpath_verified: true },
-      }]),
-      (error: unknown) => (error as { code?: string }).code === "agent.directory_unauthorized",
+      startReading(item, "/tmp/anywhere"),
+      { code: "agent.directory_unauthorized" },
     );
   } finally {
     await close(item);
   }
 });
 
-test("插件不能拿一个宿主没授权的目录开会话", async () => {
+test("插件不能在宿主没授权的目录里启动一轮", async () => {
   const real = await realpath(await mkdtemp(join(tmpdir(), "ws-")));
   const item = await fixture({
     workspace_id: "w", canonical_path: real, realpath_verified: true, display_name: "ws",
   });
   try {
     await assert.rejects(
-      async () => (await opener(item)).invoke(agentHostCapabilities.createSession, [READ_ONLY, {
-        title: "看看代码", directory: { canonical_path: "/somewhere/else", realpath_verified: true },
-      }]),
-      (error: unknown) => (error as { code?: string }).code === "agent.directory_unauthorized",
+      startReading(item, "/somewhere/else"),
+      { code: "agent.directory_unauthorized" },
       "授权的是这个项目绑定的目录，不是插件报上来的那个",
     );
   } finally {
@@ -354,7 +367,7 @@ test('Git result projection excludes active, uncertain, undelivered and foreign 
   const diff = await actions.invoke(gitActions.inspect, { workspace_id: f.workspaceId, kind: 'diff', path: ['README.md'], side: 'worktree' });
   assert.ok(diff.outcome === 'diff', 'the fixture repository reads');
   // The pending review is one Git really asked for; the others are rows of the same installation, kind and card, settled each way.
-  const asked = await actions.invoke(gitActions.prepareIndex, { workspace_id: f.workspaceId, path: ['README.md'], action: 'stage', revision: diff.revision, operation_id: 'pending-operation' });
+  const asked = await actions.invoke(gitActions.prepareIndex, { workspace_id: f.workspaceId, files: [{ path: ['README.md'], revision: diff.revision }], action: 'stage', operation_id: 'pending-operation' });
   const queue = f.agent.agentHost.reviews;
   const real = queue.get(asked.review_id)!;
   const install_id = real.reference.owner.install_id;
@@ -368,9 +381,9 @@ test('Git result projection excludes active, uncertain, undelivered and foreign 
     await queue.respond({ review_id: id, version: 'proposal-1', decision: id === 'denied' ? 'reject' : 'approve', actor_id: 'reviewer' });
     if (id === 'denied') continue;
     queue.consumeApproval(id);
-    if (id === 'unknown') queue.uncertain(id, 'missing receipt');
-    else if (id === 'undelivered') queue.deliveryFailed(id, 'lost delivery');
-    else if (id === 'failed') queue.settle(id, { ok: false, error: 'refused changed version' });
+    if (id === 'unknown') queue.uncertain(id, { code: 'actions.outcome_unknown', text_key: 'workbench.assistant-card-view.status-unknown' });
+    else if (id === 'undelivered') queue.deliveryFailed(id, { code: 'actions.delivery_unknown', text_key: 'workbench.agent-review.error.delivery-unknown' });
+    else if (id === 'failed') queue.settle(id, { ok: false, error: { code: 'actions.conflict', text_key: 'common.error.conflict' } });
     else if (id !== 'approved') queue.settle(id, { ok: true });
   }
   const reconciliation = { actor_id: 'reconciler', at: '2026-09-22T00:05:00Z', reason: 'original process ended before dispatch' };
@@ -379,7 +392,8 @@ test('Git result projection excludes active, uncertain, undelivered and foreign 
   assert.deepEqual(result.map(one => [one.operation_id, one.outcome]).sort(), [['denied', 'denied'], ['done', 'succeeded'], ['failed', 'failed']]);
   assert.ok(result.every(one => one.review.decided_by === 'reviewer'));
   assert.deepEqual(result.find(one => one.operation_id === 'failed')?.review.reconciliation, reconciliation);
-  assert.equal(result.find(one => one.operation_id === 'failed')?.review.failure_reason, 'refused changed version');
+  // The plugin gets the platform's words already read (its page cannot read workbench keys), with the code to act on.
+  assert.deepEqual(result.find(one => one.operation_id === 'failed')?.review.failure, { code: 'actions.conflict', text: { literal: readWorkbenchText('common.error.conflict') } });
   await assert.rejects(actions.invoke(gitActions.results, { workspace_id: 'unlinked' }), { code: 'git.workspace_unavailable' });
 });
 
@@ -488,9 +502,9 @@ async function roundWorld(t: TestContext, extraPermissions: readonly string[] = 
     artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [...reached, roundBrief],
     ...(onReport ? { databases: { partition: { version: 1, read_permission: "storage:private", write_permission: "storage:private",
       schema: "CREATE TABLE round_reports (note TEXT NOT NULL);" } } } : {}),
-    agent: { roles: [{ role_id: "brief", name: "Brief", workspace: "business", execution: "read-only", prompts: ["brief"], host_tools: [] },
-      { role_id: "summary", name: "Summary", workspace: "business", prompts: ["brief"], host_tools: [] },
-      { role_id: "operator", name: "Operator", workspace: "business", execution: "operate", prompts: ["brief"], host_tools: [] }] } },
+    agent: { roles: [{ role_id: "brief", name: "Brief", execution: "read-only", prompts: ["brief"], host_tools: [] },
+      { role_id: "summary", name: "Summary", prompts: ["brief"], host_tools: [] },
+      { role_id: "operator", name: "Operator", execution: "operate", prompts: ["brief"], host_tools: [] }] } },
     prompt_bodies: bodiesOf([agentPrompt("brief", "Read what the project offers.", { layer: "role" })]),
     async start(context) {
       contexts.push(context);
@@ -528,7 +542,7 @@ async function roundWorld(t: TestContext, extraPermissions: readonly string[] = 
     async createSession(input) {
       const session = { runtime_id: PROLOGUE, session_id: `s${sessions.size + 1}` };
       sessions.set(session.session_id, { session, owner: { project_id: input.project_id, plugin_id: input.plugin_id, install_id: input.install_id, actor_id: input.actor_id },
-        title: input.title, runs: [], latest_run: null, ...(input.workspace ? { workspace: input.workspace } : {}) });
+        title: input.title, runs: [], latest_run: null });
       return session;
     },
     async readSession(session) {
@@ -550,7 +564,7 @@ async function roundWorld(t: TestContext, extraPermissions: readonly string[] = 
       await during?.(gateway, frozenRole.action_gateway?.report);
       const ref = { run_id: `r${rounds.length}`, session_id: given.session.session_id };
       return { ref, frozen: { role_id: frozenRole.role_id, execution: frozenRole.execution,
-        ...(frozenRole.workspace === "none" ? { workspace: "none" as const } : frozenRole.workspace === "business" ? { workspace: "business" as const } : { directory: given.directory! }), model_id: "probe",
+        directory: given.directory, model_id: "probe",
         prompts: frozenRole.prompts.map(prompt => ({ prompt_id: prompt.prompt_id, hash: prompt.hash, layer: promptLayerOf(prompt) })),
         host_tools: [...frozenRole.host_tools], skills: [], mcp_tools: [], mcp_sources: [], text_materials: [], budget: null, action_tools: given.action_tools,
         ...(frozenRole.action_gateway ? { action_gateway: true as const } : {}), ...(frozenRole.reply_locale ? { reply_locale: frozenRole.reply_locale } : {}) } };
@@ -594,7 +608,7 @@ test("S-task-grant-subjects a reader can report only to its own installation for
     const storage = context.services!.storage!;
     storage.set("round-result", "reported");
     const database = context.services!.database!;
-    await database.transaction(caller.beforeEffect, tx => { tx.run("INSERT INTO round_reports (note) VALUES (?)", ["reported"]); });
+    await database.transaction(tx => { tx.run("INSERT INTO round_reports (note) VALUES (?)", ["reported"]); });
     return { saved: storage.get("round-result"), notes: database.all("SELECT note FROM round_reports").map(row => row.note) };
   });
   const a = await w.open("Reported round");
@@ -677,6 +691,7 @@ test("S-15 a plugin with agent:run and without feed:read cannot discover or read
     assert.ok(gateway);
     await assert.rejects(gateway.invoke(read, input), { kind: "forbidden" });
     assert.ok(!(await w.found(gateway)).some(view => view.capability_id === read.capability_id && view.availability.available));
+    assert.ok(gateway.discoverOne);
     assert.ok(!(await gateway.discoverOne(read))?.availability.available);
     await w.localHost.permissions!.service.patchToggle(w.person(round.project.project_id), {
       scope: { kind: "partition", partitionId: round.project.project_id }, subjectKey: "plugin:" + ROUND_PLUGIN,
@@ -696,6 +711,7 @@ test("S-15 turning off the originating plugin's feed:read during an Agent read p
   let refusedAtDelivery = false;
   const run = round.run({}, async gateway => {
     assert.ok(gateway);
+    assert.ok(gateway.discoverOne);
     assert.equal((await gateway.discoverOne(read))?.availability.available, true);
     assert.equal((await gateway.invoke(read, input) as { body: string }).body, body);
     hold = true;
@@ -718,6 +734,7 @@ test("S-task-grant-subjects C-11 C-08 C-09 a read-only round reads only this pro
     await addProjectPlugin(w.served.web, project.project_id, builtinPluginUuid("todo"));
     await w.localHost.actionClient(project.reference).invoke(w.person(project.project_id, TODO_ACTION_PERMISSIONS), todoActions.create, { title: `只在 ${project.display_name}` });
   }
+  await addProjectPlugin(w.served.web, a.project.project_id, builtinPluginUuid("jelly"));
   await w.removePlugin(a.project.project_id, builtinPluginUuid("jelly"));
   await a.run({}, async gateway => {
     const views = await w.found(gateway), ids = views.map(view => view.capability_id);
@@ -811,7 +828,7 @@ test("P1-05 ai-01: composeAgentHost and assistantRoundActions fail closed when U
     hostWithoutPermissions,
     { work_id: "work-no-ups", session_id: null, scope: { kind: "project", project_id: project_ref.project_id }, project_ref } as never,
     () => new Set(),
-  ).actions!("prologue", () => {});
+  ).actions!("prologue", { validate: () => {} });
   await assert.rejects(() => actions.discover(), { code: "assistant.authority" });
 });
 
@@ -822,7 +839,7 @@ test("S-task-grant-subjects a read-only callback inside the report command canno
   const report = { capability_id: "probe.round.report", provider_id: "provider-1" };
   const definition = { capability_id: report.capability_id, operation: "command" } as unknown as ActionDefinition;
   const caller = { actor_id: "agent:prologue", project_id: "p1", permissions: [], query_only: true, plugin_round_report: report,
-    current_action: { capability_id: report.capability_id, provider_id: report.provider_id } } as unknown as ActionCallContext;
+    current_action: { capability_id: report.capability_id, provider_id: report.provider_id }, beforeEffect: async () => {} } as unknown as ActionExecutionContext;
 
   runInPluginAction({ install_id: instance.install_id, installation_generation: instance.installation_generation, activation: instance, definition, caller },
     () => assert.doesNotThrow(() => assertPluginActionCurrent(instance, "private-storage"), "the report command writes its own storage"));

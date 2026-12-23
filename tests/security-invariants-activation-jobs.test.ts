@@ -1,3 +1,4 @@
+import { declarationRefusal } from "./fixtures/declaration-manifest.js";
 import assert from "node:assert/strict";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { readFileSync } from "node:fs";
@@ -77,7 +78,7 @@ test("S-52 PG-038 a call that has not passed its last authority check keeps no j
     let permitted = true;
     probe.behavior.beforeCheck = async () => { if (mode === "cancelled") controller.abort(); else permitted = false; };
     await assert.rejects(actions.invoke({ ...caller(), signal: controller.signal,
-      assert_authority_current: () => { if (!permitted) throw new ActionError("actions.forbidden", "caller revoked"); } }, probe.keep, { id: mode }),
+      assert_authority_current: () => { if (!permitted) throw new ActionError("actions.forbidden", "caller revoked", { text_key: "" }); } }, probe.keep, { id: mode }),
     { code: "plugin.background_job_unchecked" });
   }
   assert.equal(probe.refused.length, 2, "both calls were refused at their own check");
@@ -91,10 +92,10 @@ for (const mode of ["cancelled", "revoked"] as const) {
   test(`S-52 PG-038 a call ${mode} after it passed its last authority check keeps no job: keep() asks the call again`, async t => {
     const probe = jobProbe("jobprobe", "project"), controller = new AbortController();
     let permitted = true;
-    probe.behavior.beforeKeep = async () => { if (mode === "cancelled") controller.abort(new ActionError("actions.cancelled", "caller cancelled")); else permitted = false; };
+    probe.behavior.beforeKeep = async () => { if (mode === "cancelled") controller.abort(new ActionError("actions.cancelled", "caller cancelled", { text_key: "" })); else permitted = false; };
     const { actions, caller } = await partitionJobs(t, probe);
     await assert.rejects(actions.invoke({ ...caller(), signal: controller.signal,
-      assert_authority_current: () => { if (!permitted) throw new ActionError("actions.forbidden", "caller revoked"); } }, probe.keep, { id: mode }),
+      assert_authority_current: () => { if (!permitted) throw new ActionError("actions.forbidden", "caller revoked", { text_key: "" }); } }, probe.keep, { id: mode }),
     { code: mode === "cancelled" ? "actions.cancelled" : "actions.forbidden" });
     assert.equal(probe.kept.length, 0, "the call had passed its check once, and still kept nothing");
     assert.equal(probe.controls.length, 0); assert.equal(probe.stored(`result.${mode}`), null);
@@ -166,9 +167,9 @@ test("S-52 PG-038 only a job the Manifest declares is kept, and a declaration ma
   await assert.rejects(actions.invoke(caller(), probe.keep, { id: "other", job: "undeclared" }), { code: "plugin.background_undeclared" });
   assert.equal(probe.kept.length, 0);
   const manifest = probe.definition.manifest, job = { job_id: "follow", reason: "跟到底", permissions: ["storage:private"] };
-  assert.throws(() => parsePluginManifest({ ...manifest, background: { jobs: [{ ...job, permissions: ["undeclared:write"] }] } }), /未声明权限/u);
-  assert.throws(() => parsePluginManifest({ ...manifest, background: { jobs: [job, job] } }), /后台作业重复/u);
-  assert.throws(() => parsePluginManifest({ ...manifest, background: { jobs: [{ ...job, reason: " " }] } }), /用途/u);
+  assert.throws(() => parsePluginManifest({ ...manifest, background: { jobs: [{ ...job, permissions: ["undeclared:write"] }] } }), declarationRefusal(/未声明权限/u));
+  assert.throws(() => parsePluginManifest({ ...manifest, background: { jobs: [job, job] } }), declarationRefusal(/后台作业重复/u));
+  assert.throws(() => parsePluginManifest({ ...manifest, background: { jobs: [{ ...job, reason: " " }] } }), declarationRefusal(/用途/u));
 });
 
 test("S-52 PG-038 stopping the plugin stops its jobs, and the platform refuses a write after that even when the job never asks", async t => {
@@ -370,10 +371,10 @@ for (const mode of ["cancelled", "revoked"] as const) {
     let permitted = true;
     const { actions, caller } = await partitionJobs(t, probe);
     assert.equal(await actions.invoke({ ...caller(), signal: controller.signal,
-      assert_authority_current: () => { if (!permitted) throw new ActionError("actions.forbidden", "caller revoked"); } }, probe.keep, { id: mode }), "kept");
+      assert_authority_current: () => { if (!permitted) throw new ActionError("actions.forbidden", "caller revoked", { text_key: "" }); } }, probe.keep, { id: mode }), "kept");
     await entered.promise;
     if (mode === "cancelled") {
-      controller.abort(new ActionError("actions.cancelled", "caller cancelled"));
+      controller.abort(new ActionError("actions.cancelled", "caller cancelled", { text_key: "" }));
       assert.equal(probe.controls[0]!.signal.aborted, true, "cancelling the originating call immediately aborts the kept job (C-09)");
       await assert.rejects(probe.kept[0]!.done, { code: "actions.cancelled" });
       release.resolve(); await finished.promise;

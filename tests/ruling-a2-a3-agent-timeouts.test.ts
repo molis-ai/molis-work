@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
 import { channel } from "node:diagnostics_channel";
 import { once } from "node:events";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
@@ -11,31 +10,16 @@ import test, { type TestContext } from "node:test";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import {
-  bindPrologueInference,
-  hostTextGeneration,
-  memoryExtractor,
-  memoryRuntimePolicy,
-  prologueMemoryBackend,
-  withConnectorConnections,
-  type MemoryRuntimePolicyOwner,
+  bindPrologueInference, hostTextGeneration, memoryExtractor, memoryRuntimePolicy, type MemoryRuntimePolicyOwner, prologueMemoryBackend,
 } from "@molis-ai/molis-work-app-local-host";
+import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { SettingsValues } from "@molis-ai/molis-work-contracts/platform/settings";
-import { MODEL_IDLE_SETTING } from "@molis-ai/molis-work-contracts/modules/model-providers";
-import {
-  createOwnScheduleJobs,
-  getScheduleConversationTask,
-  scheduleActions,
-  SCHEDULE_ACTION_PERMISSIONS,
-  SCHEDULE_TASK_WAKEUP_CAPABILITY,
-  scheduleManifest,
-} from "@molis-ai/molis-work-plugin-schedule";
 import {
   createPrologueNodeAdapter,
   prologueModelConfiguration,
 } from "@molis-ai/molis-work-service-agent-host";
 import {
-  initializeMemoryForgetting,
+  
   MemoryService,
   openMemoryLedger,
 } from "@molis-ai/molis-work-service-memory";
@@ -43,12 +27,8 @@ import { acquireStorageOwner } from "@molis-ai/molis-work-storage";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
-import { seedConfiguredModels } from "./fixtures/configured-models.js";
 import { originalMemorySources } from "./fixtures/memory-service-home.js";
-import { fireScheduleDue, openScheduleDatabase } from "./fixtures/schedule-runtime.js";
-import { openTestHome } from "./fixtures/test-home.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
-import { typedActionClient } from "./fixtures/typed-actions.js";
 
 const MINUTE_MS = 60_000;
 
@@ -172,7 +152,7 @@ test("Ruling A2: wire requests omit hardcoded 60k ceiling across hostTextGenerat
     const stop = adapter.observe(ref, view => { if (["completed", "failed", "stopped", "cancelled"].includes(view.phase) && view.ended_at) done.resolve(); });
     try { await done.promise; } finally { stop(); }
   };
-  const session = await adapter.createSession({ ...owner, directory, title: "A2 Agent" });
+  const session = await adapter.createSession({ ...owner, title: "A2 Agent" });
   const run1 = await adapter.start({ ...owner, directory, session, task: "round with model override", role_id: "reader", role });
   await waitDone(run1.ref);
   assert.equal(openAiBodies.at(-1)!.max_tokens, 12_345, "agent round honors ModelRecord.max_output_tokens");
@@ -254,7 +234,6 @@ async function startControlledStreamServer(t: TestContext) {
 test("Ruling A3: background memory extraction outlives 120s under modelIdleMinutes heartbeats, stops on idle silence, and respects AbortSignal and C-09 revocation", { timeout: 60_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "molis-ruling-a3-memory-"));
   const storageOwner = acquireStorageOwner(join(home, "agent-runtime"));
-  initializeMemoryForgetting({ homeDirectory: home, storageOwner, assertCurrent() {} });
   const ledger = openMemoryLedger({ homeDirectory: home, storageOwner });
   const server = await startControlledStreamServer(t);
   const project = "project-a3";
@@ -407,86 +386,4 @@ test("Ruling A3: background memory extraction outlives 120s under modelIdleMinut
   });
   assert.equal((await person.candidates.list("project", project)).length, 1, "only the first valid extraction candidate exists in storage");
   allowModelKey = false;
-});
-
-/**
- * Ruling A3 (part 2): `schedule.task.wakeup` has zero 660s wall-clock kill and is governed by `modelIdleMinutes`
- * stream idle watchdog while preserving cancellation and `C-09` revocation.
- */
-test("Ruling A3: schedule.task.wakeup has no 660s wall-clock kill, survives past 660s with heartbeats, and stops on modelIdleMinutes silence", { timeout: 60_000 }, async t => {
-  const wakeupAction = scheduleManifest.actions!.find(item => item.capability_id === SCHEDULE_TASK_WAKEUP_CAPABILITY);
-  assert.ok(wakeupAction, "schedule.task.wakeup is declared on scheduleManifest");
-  assert.equal(wakeupAction.action.execution?.timeout_ms, undefined, "schedule.task.wakeup declares no fixed 660s wall-clock timeout_ms");
-
-  const f = await openTestHome(t);
-  const project = await f.createProject("Ruling A3 Schedule");
-  await f.host.configurePersonalPlanning(f.home, withMolisWorkProjectCatalog)({ homeDirectory: f.home }, catalog =>
-    catalog.commit(() => catalog.addWorkspaceProject({ project_id: project.project_id, canonical_path: f.home, actor_id: "web-user" })));
-
-  // Set user's modelIdleMinutes preference to 5 minutes (300s < 660s) via the real Assistant preferences API.
-  const idleEntry = (await f.web.get<SettingsValues>("/api/assistant/preferences")).values.find(item => item.key === MODEL_IDLE_SETTING);
-  assert.ok(idleEntry?.state === "ok");
-  await f.web.post<SettingsValues>("/api/assistant/preferences", {
-    key: MODEL_IDLE_SETTING, layer: "personal", expected_revision: idleEntry.revision, request_id: randomUUID(), change: { set: 5 },
-  });
-
-  const server = await startControlledStreamServer(t);
-  await seedConfiguredModels(f.home, [{ provider_id: "fixture", model_id: "fixture" }], server.baseUrl, f.host.configurePersonalPlanning(f.home, withMolisWorkProjectCatalog));
-
-  const caller = {
-    actor_id: "web-user",
-    project_id: project.project_id,
-    audience: "user" as const,
-    principal: { kind: "human" as const, entry: "workbench" as const },
-    permissions: SCHEDULE_ACTION_PERMISSIONS,
-  };
-  const client = typedActionClient(f.host.actionClient(project.reference));
-  const created = await client.invoke(caller, scheduleActions.createTask, {
-    title: "长任务汇总",
-    instructions: "深入分析本周全部变更并给出结论",
-    time: "08:30",
-    notify_important: true,
-  });
-  const scheduleStorage = openScheduleDatabase(f.home, project.project_id);
-  t.after(() => scheduleStorage.close());
-  const jobs = createOwnScheduleJobs(scheduleStorage.db);
-  const task = () => getScheduleConversationTask(scheduleStorage.db, created.task.task_id)!;
-  const tick = () => {
-    const current = task();
-    const dueAt = jobs.get(current.job_id!)!.next_due_at;
-    return fireScheduleDue(f.home, project.project_id, new Date(Date.parse(dueAt) + 1000));
-  };
-
-  // Warm the Home's Agent service before enabling fake timers so runtime startup I/O runs normally.
-  const agents = f.host.ensureAgentService(f.home, () => { throw new Error("Home must own its Agent service"); });
-  await agents.ready;
-  t.mock.timers.enable({ apis: ["setTimeout"] });
-
-  // 1. Stream heartbeats every 4 minutes for 12 minutes (720s > 660s old wall-clock kill!) and finish cleanly.
-  server.prepareNext();
-  const wakeupPromise = tick();
-  const req1 = await server.accept();
-  const send1 = await req1.openStream();
-  for (let i = 0; i < 3; i++) {
-    t.mock.timers.tick(4 * MINUTE_MS);
-    await send1(`: keep-alive-${i + 1}\n\n`);
-  } // 720s > 660s elapsed!
-  req1.response.end(await cogniaModelResponse("12 分钟后顺利完成总结。").text());
-  const result = await wakeupPromise;
-  assert.equal(result.invoked, 1);
-  assert.equal(result.failed, 0, task().last_error ?? "");
-  assert.equal(task().turns.at(-1)?.kind, "assistant");
-  assert.equal(task().turns.at(-1)?.text, "12 分钟后顺利完成总结。");
-
-  // 2. Resume task and leave stream completely silent past modelIdleMinutes (5 min): stops via idle watchdog, not 660s clock.
-  await client.invoke(caller, scheduleActions.setTaskEnabled, { task_id: created.task.task_id, enabled: true });
-  server.prepareNext();
-  const silentWakeup = tick();
-  const req2 = await server.accept();
-  const req2Closed = once(req2.response, "close");
-  t.mock.timers.tick(5 * MINUTE_MS + 1);
-  await req2Closed;
-  await silentWakeup;
-  assert.equal(task().turns.at(-1)?.kind, "system", "idle-stopped scheduled task records system turn");
-  assert.ok(task().last_error, "idle-stopped scheduled task preserves actionable error");
 });

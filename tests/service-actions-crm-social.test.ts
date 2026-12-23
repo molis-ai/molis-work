@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
-import { homeIntegrationRegistry, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
-import { completeApiOAuth, startApiOAuth } from "../apps/local-host/dist/connectors/oauth.js";
+import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
+import { completeApiOAuth, startApiOAuth, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { oauthNetwork, type OAuthNetworkAnswer } from "./fixtures/oauth-network.js";
 import { openTestHome } from "./fixtures/test-home.js";
 
@@ -201,7 +201,7 @@ test("Intercom reads conversations and contacts and sends replies and state chan
   assert.deepEqual(await call("intercom.contact.list", { cursor: page.next_cursor }), { items: [], next_cursor: null });
   const reply = { type: "admin", admin_id: "7", message_type: "comment", body: "你好！  Thank you.\nAda" };
   const close = { type: "admin", admin_id: "7", message_type: "close" };
-  const reopen = { admin_id: "7", message_type: "open" };
+  const reopen = { type: "admin", admin_id: "7", message_type: "open" };
   assert.deepEqual(await call("intercom.conversation.reply", { id: "42", ...reply }), { id: "42", state: "open" });
   assert.deepEqual(await call("intercom.conversation.close", { id: "42", ...close }), { id: "42", state: "closed" });
   assert.deepEqual(await call("intercom.conversation.reopen", { id: "42", ...reopen }), { id: "42", state: "open" });

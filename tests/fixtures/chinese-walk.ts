@@ -44,7 +44,7 @@ type Evaluate = <T = unknown>(expression: string) => Promise<T>;
  * long name, then three long to-dos, pages, issues, decks, forms and workflows. Returns, per plugin, the id of the first one
  * made (its name heads a detail view); the Goal opened is the seeded CN-1.
  */
-export async function writeLongChinese(evaluate: Evaluate, projectId: string): Promise<Record<string, string | undefined>> {
+export async function writeLongChinese(evaluate: Evaluate, projectId: string, options: { runnableWorkflow?: boolean } = {}): Promise<Record<string, string | undefined>> {
   const api = (path: string, body: unknown) => evaluate<Record<string, unknown>>(`(async () => { const response = await fetch(${JSON.stringify(path)}, { method: 'POST',
     headers: globalThis.molisWorkControlHeaders(), body: JSON.stringify(${JSON.stringify(body)}) });
     const text = await response.text(); if (!response.ok) throw new Error(${JSON.stringify(path)} + ' ' + response.status + ' ' + text); return text ? JSON.parse(text) : {}; })()`);
@@ -68,7 +68,8 @@ export async function writeLongChinese(evaluate: Evaluate, projectId: string): P
       issues: await api(plugin("issues", "/create"), { title, description: `${LONG}。${MARKS}`, type: "feature" }),
       ppt: await api(plugin("ppt", "/ppt"), { title: short }),
       form: await api(plugin("form", "/forms"), { title: short }),
-      workflows: await api(plugin("workflows", "/workflows"), { title }),
+      workflows: await api(plugin("workflows", "/workflows"), { title, ...(options.runnableWorkflow && !opened.workflows
+        ? { steps: [{ step_id: "step-write", type: "ai", how: "write", instructions: `${LONG}。${MARKS}`, uses: [] }, { step_id: "step-look1", type: "review", uses: [{ step: "step-write", path: "text" }] }] } : {}) }),
     };
     for (const [id, reply] of Object.entries(made)) opened[id] ??= idOf(reply);
   }

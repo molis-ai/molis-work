@@ -1,16 +1,17 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createArtifactReferenceRenderer } from "@molis-ai/molis-work-app-workbench";
-import { isProjectReference } from "@molis-ai/molis-work-app-workbench";
-import { icon } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { installHostUiText, readText, runWithLocale } from "@molis-ai/molis-work-app-local-host";
+import { createWorkbenchUiHost, artifactReferenceUiContribution } from "@molis-ai/molis-work-app-workbench";
+import { isProjectReference, renderArtifactReference } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 
 installHostUiText();
-const render = createArtifactReferenceRenderer({
-  escape: (value) => value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;"),
-  icon,
-  text: readText,
-});
+const host = createWorkbenchUiHost([]);
+const render = (value: string, label = value) => {
+  const html = host.mountDeclared({ contribution_id: artifactReferenceUiContribution.descriptor.contribution_id, surface: "reference", model: { value, label } }).html;
+  assert.equal(html, renderArtifactReference(value, label));
+  return html;
+};
 
 test("Workbench mounts Artifact links with the unchanged file endpoint", () => {
   const html = runWithLocale("zh", () => render("project://notes/result.md#summary", "Results <2026>"));

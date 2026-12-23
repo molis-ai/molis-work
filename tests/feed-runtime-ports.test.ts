@@ -2,10 +2,12 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { attentionErrors, type AttentionEntryRecord } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { PluginFixVersionInput, PluginFixVersionResult } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
 import type { ContextEdge } from "@molis-ai/molis-work-contracts/modules/context-ledger";
-import { ATTENTION_ENTRIES_TABLE, type PluginArtifactClient, type PluginAttentionClient, type PluginContextLedgerClient, type PluginDatabase, type PluginDatabaseTransaction, type PluginSqlValue } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { ATTENTION_ENTRIES_TABLE, type PluginAttentionClient, type PluginContextLedgerClient, type PluginDatabase, type PluginDatabaseTransaction, type PluginSqlValue, type PluginWriteOptions } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { InvalidateTarget } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { assembleFeedApplication, createFeedRuntimePorts, createFeedWriter, FEED_DATABASE, FEED_PLUGIN_ID } from "@molis-ai/molis-work-plugin-feed";
+import { assembleFeedApplication, createFeedRuntimePorts, createFeedWriter, FEED_CAPTURE_ARTIFACT_TYPE_ID, FEED_DATABASE, FEED_PLUGIN_ID, FeedOutRuleStore } from "@molis-ai/molis-work-plugin-feed";
 import { FeedModule } from "@molis-ai/molis-work-plugin-feed/store";
 
 /**
@@ -63,7 +65,7 @@ function world() {
   const attention = standIn<PluginAttentionClient>({
     list: () => ({ items: entries(), next_cursor: null }),
     get: (ref: { owner_plugin_uuid: string; entry_id: string }) =>
-      entries().find(entry => entry.owner_plugin_uuid === ref.owner_plugin_uuid && entry.entry_id === ref.entry_id) ?? (() => { throw attentionErrors.entry_not_found("no such entry"); })(),
+      entries().find(entry => entry.owner_plugin_uuid === ref.owner_plugin_uuid && entry.entry_id === ref.entry_id) ?? (() => { throw attentionErrors.entry_not_found("no such entry", { key: "" }); })(),
     findActiveForSubject: () => null,
     findForSubject: (subject: { owner_plugin_uuid: string; subject_type: string; subject_id: string }) =>
       entries().filter(entry => entry.owner_plugin_uuid === subject.owner_plugin_uuid && entry.subject_type === subject.subject_type && entry.subject_id === subject.subject_id),
@@ -82,15 +84,9 @@ function world() {
     }),
   });
   const database = standIn<PluginDatabase>({ get, all, transaction: async () => assert.fail("Feed opens no transaction of its own") });
-  // These cases capture nothing; post-commit artifact capture via `services.artifacts.{head,readOwn,publish}` is proven in feed-runtime-plugin.
-  const artifacts = standIn<PluginArtifactClient>({
-    head: () => assert.fail("no capture rule runs in these cases"),
-    readOwn: () => assert.fail("no capture rule runs in these cases"),
-    publish: () => assert.fail("no capture rule runs in these cases"),
-  });
-  const ports = createFeedRuntimePorts({ projectId: PROJECT, database, attention, contextLedger, artifacts });
+  const ports = createFeedRuntimePorts({ projectId: PROJECT, database, attention, contextLedger });
   const created: string[] = [];
-  const app = assembleFeedApplication({ ...ports, subscribeInboxCreated: listener => ports.subscribeInboxCreated(entry => { created.push(entry.entry_id); listener(entry); }) });
+  const app = assembleFeedApplication({ ...ports, projectId: PROJECT, outRules: new FeedOutRuleStore(ports.sql), subscribeInboxCreated: listener => ports.subscribeInboxCreated(entry => { created.push(entry.entry_id); listener(entry); }) });
   const ingest = (module: FeedModule, externalId: string, withEntry = true) => module.commands.ingest({ project_id: PROJECT, source_id: "source", source_kind: "rss", source_label: "来源",
     external_id: externalId, title: `T ${externalId}`, summary: "", occurred_at: AT, ...withEntry ? { attention: { reason: "source_rule" as const } } : { attention: false as const } });
   const item = (module: FeedModule, externalId: string) => ingest(module, externalId, false).item;
@@ -201,8 +197,8 @@ test("113-6 Feed publishes each committed target once and stays quiet on replay,
   const notices: InvalidateTarget[] = [];
   let inside = false;
   const database = standIn<PluginDatabase>({
-    transaction: async <T>(before: () => Promise<void>, write: (tx: PluginDatabaseTransaction) => T) => {
-      await before();
+    transaction: async <T>(write: (tx: PluginDatabaseTransaction) => T, options?: PluginWriteOptions) => {
+      await options?.before?.();
       inside = true;
       try { return w.transact(() => write(w.transaction)); } finally { inside = false; }
     },
@@ -237,14 +233,6 @@ test("113-6 Feed publishes each committed target once and stays quiet on replay,
   assert.equal(w.count(FEED_ITEMS), 1);
   assert.equal(notices.length, 3, "neither the rolled-back nor the refused transaction published");
 
-  const missed = { run_id: "pull:source:missed", source_id: "source", title: "missed", due_at: AT, missed_at: AT };
-  await commit(() => w.app.sources.missed.record(missed));
-  await commit(() => w.app.sources.missed.record(missed));
-  await commit(() => w.app.sources.missed.decide(missed.run_id, "skip", AT));
-  await commit(() => w.app.sources.missed.decide(missed.run_id, "skip", AT));
-  const target = { topics: ["overview"], subjects: [{ kind: "source", id: "source" }] };
-  assert.deepEqual(notices.slice(3), [target, target], "only the new missed pull and its first decision change the overview");
-
   const controller = new AbortController();
   // The call is cancelled once its write is in: the commit stands and no notice goes out. The check is not asked again after the commit.
   const late = await writer.commitAs({ signal: controller.signal, beforeEffect: async () => controller.signal.throwIfAborted() }, ACTOR, () => {
@@ -253,10 +241,97 @@ test("113-6 Feed publishes each committed target once and stays quiet on replay,
     return written;
   });
   assert.equal(w.app.getFeedItem(PROJECT, late.item.item_id).external_id, "already-committed");
-  assert.equal(notices.length, 5, "cancellation after commit suppresses delivery while preserving the committed receipt");
+  assert.equal(notices.length, 3, "cancellation after commit suppresses delivery while preserving the committed receipt");
 
   // Access ends after the commit: the Host refuses the notice (it checks the caller again), and the committed write is still the call's result.
   const refusing = createFeedWriter(database, w.ports, { invalidate() { throw new Error("the caller's access has ended"); } });
   const kept = await refusing.commitAs(guard, ACTOR, () => w.app.ingestItem({ ...input, externalId: "access-ended" }));
   assert.equal(w.app.getFeedItem(PROJECT, kept.item.item_id).external_id, "access-ended");
+});
+
+// What a capture rule matches is kept after Feed's own commit, as a fixed version of the message (`services.fixedVersions`, batch 111). The
+// platform answers the newest version when the content is unchanged (S-fixed-versions), so Feed's part is to hand over the same content for
+// the same words, and to say what became of a message that could not be kept.
+function capturing(fix: (input: PluginFixVersionInput) => Promise<unknown> = async () => {}) {
+  const w = world(), kept: PluginFixVersionInput[] = [];
+  const database = standIn<PluginDatabase>({ transaction: async <T>(write: (tx: PluginDatabaseTransaction) => T, options?: PluginWriteOptions) => { await options?.before?.(); return w.transact(() => write(w.transaction)); } });
+  const writer = createFeedWriter(database, w.ports, undefined, { feed: () => w.app, versions: { fix: async input => { kept.push(input); return await fix(input) as PluginFixVersionResult; } } });
+  const commit = <T>(body: () => T) => writer.commitAs({ beforeEffect: async () => {} }, ACTOR, body);
+  const rule = (name: string) => commit(() => w.app.outRules.create(PROJECT, { name, match: { contains: "launch" } }));
+  const receive = (externalId: string, title: string, revision = 1) => commit(() => w.app.ingestItem({ source: ingestSource, externalId, signal: { signal_id: externalId, revision }, title, summary: "s", occurredAt: AT, attention: false }));
+  const failures = () => w.entries().filter(entry => entry.reason === "artifact_out_failed").map(entry => [entry.subject_id, entry.status, entry.detail.error_codes]);
+  return { ...w, kept, commit, rule, receive, failures };
+}
+
+test("FVR-01 FVR-02 a captured message is kept once for its words: two rules, a replay and a re-send hand over the same content, an edit another", async t => {
+  const f = capturing(); t.after(() => f.db.close());
+  await f.rule("one"); await f.rule("two");
+  const { item } = await f.receive("a", "Launch notes");
+  assert.equal(f.kept.length, 1, "two rules that match one message keep it once");
+  assert.deepEqual([f.kept[0]!.object_kind, f.kept[0]!.object_id, f.kept[0]!.artifact_type_id, f.kept[0]!.title], ["feed_item", item.item_id, FEED_CAPTURE_ARTIFACT_TYPE_ID, "Launch notes"]);
+  assert.equal((await f.receive("a", "Launch notes", 2)).updated, true);
+  await f.commit(() => { void f.app.evaluateItems(PROJECT, [item.item_id]); });
+  assert.equal(f.kept.length, 3, "the re-sent message and the replayed rules each handed it over again");
+  for (const again of f.kept) assert.deepEqual(again, f.kept[0], "the same words are the same content, whatever revision the source gave them");
+  await f.receive("a", "Launch notes revised", 3);
+  assert.notDeepEqual(f.kept.at(-1)!.content, f.kept[0]!.content);
+  await f.receive("b", "Nothing to keep");
+  assert.equal(f.kept.at(-1)!.object_id, item.item_id, "a message no rule matches is not kept");
+  assert.deepEqual(f.failures(), []);
+});
+
+test("RAC-510 a message that could not be kept stays and is reported once, with the error's code, until it is kept", async t => {
+  let fault: unknown = Object.assign(new Error("injected"), { code: "artifacts.artifact.unavailable" });
+  const f = capturing(async () => { if (fault) throw fault; }); t.after(() => f.db.close());
+  await f.rule("one");
+  const { item } = await f.receive("a", "Launch blocked");
+  assert.equal(f.app.getFeedItem(PROJECT, item.item_id).title, "Launch blocked");
+  assert.deepEqual(f.failures(), [[item.item_id, "open", ["artifacts.artifact.unavailable"]]]);
+  fault = null;
+  await f.receive("a", "Launch blocked", 2);
+  assert.deepEqual(f.failures().map(([, status]) => status), ["done"], "kept on the next try, the report is closed");
+  // An error without a code (a TypeError of the content, a SQLite error) is the message's failed capture too.
+  fault = new TypeError("not JSON");
+  const other = await f.receive("b", "Launch uncapturable");
+  assert.deepEqual(f.failures().filter(([id]) => id === other.item.item_id), [[other.item.item_id, "open", ["feed_artifact_register_failed"]]]);
+});
+
+test("keeping what a rule matched asks for that message's Inbox entries and does not read everyone's", async t => {
+  const f = capturing(); t.after(() => f.db.close());
+  await f.rule("one");
+  // `list` pages through every plugin's entries: asked once for each matching message, a pull of a hundred read them a hundred times.
+  const list = f.attention.list;
+  let listed = 0;
+  f.attention.list = (...query) => { listed++; return list(...query); };
+  await f.receive("a", "Launch notes");
+  assert.equal(f.kept.length, 1);
+  assert.equal(listed, 0);
+});
+
+test("a message the person ignored is not put back in the Inbox to report a failed capture", async t => {
+  const f = capturing(async () => { throw Object.assign(new Error("down"), { code: "artifact_store_down" }); }); t.after(() => f.db.close());
+  const { item } = await f.receive("a", "Launch notes");
+  await f.commit(() => f.app.setDisposition(PROJECT, item.item_id, "archived"));
+  await f.rule("one");
+  assert.equal((await f.receive("a", "Launch notes v2", 2)).updated, true);
+  assert.equal(f.kept.length, 1, "the rule did try");
+  assert.deepEqual(f.failures(), []);
+  assert.equal(f.app.getFeedItem(PROJECT, item.item_id).disposition, "archived");
+});
+
+// RAC-510, RAC-2711, RAC-2712: a refusal of the call itself (cancelled, stopped, revoked, its provider replaced) is the call's, not a failed capture.
+test("RAC-510 a refusal of the call while keeping a message goes up as it is and is not recorded as a failed capture", async t => {
+  const refusals = [
+    ...["mcp.action_revoked", "mcp.permission_revoked", "assistant.action_revoked"].map(code => new ActionError(code, "Revoked", { text_key: "", kind: "forbidden" })),
+    ...["actions.cancelled", "actions.forbidden", "actions.plugin_unavailable", "actions.expired", "plugin.grant_denied", "actions.plugin_permission", "actions.provider_changed"]
+      .map(code => Object.assign(new Error("refused"), { code })),
+    new DOMException("This operation was aborted", "AbortError"),
+  ];
+  for (const refusal of refusals) {
+    const f = capturing(async () => { throw refusal; }); t.after(() => f.db.close());
+    await f.rule("one");
+    await assert.rejects(f.receive("a", "Launch refused"), (error: unknown) => error === refusal);
+    assert.equal(f.count(FEED_ITEMS), 1, "Feed's own commit stands");
+    assert.deepEqual(f.failures(), []);
+  }
 });

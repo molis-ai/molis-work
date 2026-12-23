@@ -22,7 +22,7 @@ export function currentMemoryOptions(input: {
   const scopeAllowed = (caller: AgentMemoryCaller, target: { scope: string; owner: string }) => input.scopesFor(caller)
     .some(scope => scope.scope === target.scope && scope.owner === target.owner);
   return {
-    policy: { version: 1, preset: "manual", taxonomy: { version: 1,
+    policy: { preset: "manual", taxonomy: {
       scenes: { values: [{ id: "coding", label: "Coding" }], default: ["coding"] },
       kinds: { values: [{ id: "convention", label: "Convention" }, { id: "preference", label: "Preference" }], default: "convention" },
       lifecycles: { values: [{ id: "long-term", label: "Long term", retention: "persistent" },

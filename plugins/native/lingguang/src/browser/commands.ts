@@ -1,47 +1,76 @@
-import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { LINGGUANG_PLUGIN_ID } from "../contract.js";
-import { toggleListPick } from "./list.js";
-import type { LingguangPage, Spark } from "./types.js";
+import type { LingguangPage, Spark } from "./page.js";
 
 const uiText = globalThis.t;
 
 type Detail = { from?: { kind?: string; id?: string } };
 
+async function discardSparks(page: LingguangPage, ids: string[]): Promise<void> {
+  if (!ids.length) return;
+  if (!await page.ask(ids.length > 1 ? uiText.text("lingguang.discard.many") : uiText.text("lingguang.discard.one"), uiText.text("lingguang.action.discard"))) return;
+  const open = page.s.selected && ids.includes(page.s.selected.id) ? page.s.selected.id : null;
+  await page.request("POST", `${page.api}/discard`, { ids });
+  // The person discarded the open spark: the editor closes with it, and so does a save of it still waiting or failing.
+  if (open && page.s.selected?.id === open) page.closeWorkspace();
+  ids.forEach(id => page.s.picks.delete(id));
+  await page.loadList();
+}
+
+async function convertSpark(page: LingguangPage, target: Element): Promise<void> {
+  const open = page.s.selected;
+  if (!open) return;
+  await page.save();
+  const goal = Boolean(target.closest("[data-lingguang-to-goal]")), jelly = Boolean(target.closest("[data-lingguang-to-jelly]"));
+  if (goal && typeof page.host.surfaceFor === "function" && !page.host.surfaceFor("goal")) return;
+  page.s.fates.delete(open.id);
+  window.dispatchEvent(new CustomEvent("molis:placement-convert", { detail: { source: { kind: "lingguang_spark", id: open.id },
+    ...(goal ? { attach_kind: "goal" } : { station: jelly ? "jelly" : "pages" }),
+    note: goal ? uiText.text("lingguang.convert.goal-note") : jelly ? uiText.text("lingguang.convert.jelly-note") : uiText.text("lingguang.convert.doc-note") } }));
+}
+
+function bindOpenRequests(page: LingguangPage): void {
+  const { el, s } = page;
+  // A tab or a workflow step can ask for one spark; it opens as soon as the list knows it.
+  const owner = el.workbench.dataset.workSurface;
+  if (owner && owner !== page.host.pluginId) return;
+  const open = (id: string, quiet: boolean, signal?: AbortSignal) => {
+    s.wantedId = id;
+    s.wantedByLink = quiet ? "quiet" : true;
+    return page.openWanted(signal);
+  };
+  const off = page.host.onOpenRecord?.((request, signal) => {
+    if (!request.id || (request.kind && request.kind !== "lingguang_spark")) return false;
+    const chosen = s.wantedId ?? (el.workspace.hidden ? undefined : s.selected?.id);
+    if (request.reason === "restore" && chosen && chosen !== request.id) return false;
+    return open(request.id, request.reason === "restore", signal);
+  });
+  if (off) page.life.own(off);
+  el.workbench.addEventListener("molis-work:select-item", event => {
+    // The plugin shown without an item (the workbench also says so while a page loads): nothing new to open, and a
+    // spark asked for by link that is still loading is not cancelled by it.
+    const detail = (event as CustomEvent<{ itemId?: string | null; quiet?: boolean; intent?: string } | null>).detail;
+    if (!detail?.itemId) {
+      if (detail?.intent === "reset") s.wantedId = null;
+      page.leaveOnFold();
+      return;
+    }
+    event.preventDefault();
+    void open(detail.itemId, detail.quiet ?? detail.intent === "restore");
+  }, { signal: page.life.signal });
+}
+
 /** What a click on the workbench means, in the order the buttons are tried; the first match answers. */
 export function installCommands(page: LingguangPage): void {
   const { el, s, request, api } = page;
-  const discardIds = async (ids: string[]) => {
-    if (!ids.length) return;
-    if (!await page.ask(ids.length > 1 ? uiText.text("lingguang.discard.many") : uiText.text("lingguang.discard.one"), uiText.text("lingguang.action.discard"))) return;
-    const open = s.selected && ids.includes(s.selected.id) ? s.selected.id : null;
-    await request("POST", `${api}/discard`, { ids });
-    // The person discarded the open spark: the editor closes with it, and so does a save of it still waiting or failing.
-    if (open && s.selected?.id === open) page.closeWorkspace();
-    await page.loadList();
-  };
-  const current = () => (s.picks.size ? [...s.picks] : (s.selected ? [s.selected.id] : []));
-  const askToggle = () => el.workbench.querySelector<HTMLElement>("[data-lingguang-ask-toggle]");
   const capture = async () => {
-    await page.save();
+    s.wantedId = null;
+    if (!await page.leaveEditing() || !page.life.alive) return;
     const payload = await request<{ spark: Spark }>("POST", api, {});
     s.fresh.set(payload.spark.id, payload.spark.title);
-    s.picks = new Set([payload.spark.id]);
     await page.loadList();
     page.fillEditor(payload.spark);
     el.titleInput.focus();
     el.titleInput.select();
     page.placed({ verb: "created", title: payload.spark.title, object: { kind: "lingguang_spark", id: payload.spark.id } });
-  };
-  const convert = async (target: Element) => {
-    const open = s.selected;
-    if (!open) return;
-    await page.save();
-    const goal = Boolean(target.closest("[data-lingguang-to-goal]")), jelly = Boolean(target.closest("[data-lingguang-to-jelly]"));
-    if (goal && typeof page.host.surfaceFor === "function" && !page.host.surfaceFor("goal")) return;
-    s.fates.delete(open.id);
-    window.dispatchEvent(new CustomEvent("molis:placement-convert", { detail: { source: { kind: "lingguang_spark", id: open.id },
-      ...(goal ? { attach_kind: "goal" } : { station: jelly ? "jelly" : "pages" }),
-      note: goal ? uiText.text("lingguang.convert.goal-note") : jelly ? uiText.text("lingguang.convert.jelly-note") : uiText.text("lingguang.convert.doc-note") } }));
   };
   const readLink = async () => {
     await page.save();
@@ -50,77 +79,68 @@ export function installCommands(page: LingguangPage): void {
     const reading = await page.readMaterial(`${api}/source`, { url });
     if (reading) await page.keepReading(reading, url, uiText.text("lingguang.reading.origin-link", { url }));
   };
-  const toggleAsk = () => {
-    const open = el.askForm.hidden;
-    el.askForm.hidden = !open;
-    askToggle()?.setAttribute("aria-expanded", String(open));
-    if (open) el.askInput.focus();
-  };
-  const back = async () => {
-    await page.save();
+  const back = () => page.work.inTurn(async () => {
+    s.wantedId = null;
+    if (!await page.leaveEditing() || !page.life.alive) return;
     const left = s.selected?.id;
     page.closeWorkspace();
     await page.dropBlank(left);
     await page.loadList();
-  };
-  const pick = async (row: HTMLElement, event: MouseEvent) => {
-    const id = row.dataset.lingguangId || "";
-    if (event.metaKey || event.ctrlKey) {
-      toggleListPick(page, row);
-      return;
-    }
-    if (s.selected && s.selected.id !== id) await page.save();
-    if (!s.records.some((item) => item.id === id)) return;
-    s.picks = new Set([id]);
-    await page.openRecord(id);
-    page.renderList();
+  });
+  page.pick = async id => {
+    try {
+      s.wantedId = null;
+      if (s.selected && s.selected.id !== id && (!await page.leaveEditing() || !page.life.alive)) return;
+      if (!s.records.some(item => item.id === id)) return;
+      await page.openRecord(id);
+      page.renderList();
+    } catch (error) { page.showFailure(error); }
   };
 
-  el.workbench.addEventListener("click", async (event) => {
+  // What each button does. The first one the click is inside answers; a row opens through the list's own selection (list.ts).
+  const commands: readonly (readonly [selector: string, run: (found: Element) => unknown])[] = [
+    ["[data-lingguang-capture]", capture],
+    ["[data-lingguang-to-doc], [data-lingguang-to-goal], [data-lingguang-to-jelly]", found => convertSpark(page, found)],
+    ["[data-lingguang-import-file]", async () => { await page.save(); el.fileInput.click(); }],
+    ["[data-lingguang-read-link]", readLink],
+    ["[data-lingguang-discard-current]", () => s.selected && discardSparks(page, [s.selected.id])],
+    ["[data-lingguang-discard]", () => discardSparks(page, [...s.picks])],
+    ["[data-lingguang-ask-toggle]", () => { const open = el.askForm.hidden; page.showAsk(open); if (open) el.askInput.focus(); }],
+    ["[data-lingguang-ask-bring]", async () => { await page.save(); page.handOver("suggest", ""); }],
+    ["[data-lingguang-text]", () => page.closeBrainstorm()],
+    ["[data-lingguang-brainstorm-current]", () => s.selected && !s.conversation && page.openBrainstorm([s.selected.id])],
+    ["[data-lingguang-brainstorm]", () => page.openBrainstorm([...s.picks])],
+    ["[data-lingguang-dispatch-current]", async button => { await page.save(); if (s.selected) await page.copySparks(button, [s.selected.id]); }],
+    ["[data-lingguang-dispatch]", button => page.copySparks(button, [...s.picks])],
+    ["[data-lingguang-back]", back],
+  ];
+
+  el.workbench.addEventListener("click", async event => {
     const target = event.target as Element;
-    try {
-      if (target.closest("[data-lingguang-save-retry]")) { await page.save(); return; }
-      if (target.closest("[data-lingguang-capture]")) { await capture(); return; }
-      if (target.closest("[data-lingguang-to-doc], [data-lingguang-to-goal], [data-lingguang-to-jelly]") && s.selected) { await convert(target); return; }
-      if (target.closest("[data-lingguang-import-file]")) { await page.save(); el.fileInput.click(); return; }
-      if (target.closest("[data-lingguang-read-link]")) { await readLink(); return; }
-      if (target.closest("[data-lingguang-clear-selection]")) {
-        s.picks = s.selected ? new Set([s.selected.id]) : new Set();
-        page.renderList();
-        return;
-      }
-      if (target.closest("[data-lingguang-discard-current]")) {
-        if (s.selected) await discardIds([s.selected.id]);
-        return;
-      }
-      if (target.closest("[data-lingguang-discard]")) { await discardIds(current()); return; }
-      if (target.closest("[data-lingguang-ask-toggle]")) { toggleAsk(); return; }
-      if (target.closest("[data-lingguang-ask-bring]")) {
-        await page.save();
-        page.handOver("suggest", "");
-        return;
-      }
-      if (target.closest("[data-lingguang-brainstorm], [data-lingguang-brainstorm-current]")) { await page.openBrainstorm(); return; }
-      const dispatch = target.closest("[data-lingguang-dispatch], [data-lingguang-dispatch-current]");
-      if (dispatch) {
-        await page.save();
-        await page.copyDispatch(dispatch);
-        return;
-      }
-      if (target.closest("[data-lingguang-back]")) { await back(); return; }
-      const row = target.closest<HTMLElement>("[data-lingguang-id]");
-      if (row && el.list.contains(row)) await pick(row, event as MouseEvent);
-    } catch (error) {
-      page.showNote(messageOf(error) || uiText.text("lingguang.error.request"), true);
+    // A pressed menu item has been answered: its menu closes and the focus goes back to the menu's own button.
+    const menu = target.closest<HTMLDetailsElement>(".plugin-stage-more-actions")?.parentElement as HTMLDetailsElement | undefined;
+    if (menu && target.closest("button")) { menu.open = false; menu.querySelector("summary")?.focus(); }
+    for (const [selector, run] of commands) {
+      const found = target.closest(selector);
+      if (!found) continue;
+      // One press, one spark: the pressed button waits until what it started is done.
+      try { await page.work.press(target.closest<HTMLButtonElement>("button"), () => page.work.track(async () => { await run(found); })); }
+      catch (error) { page.showFailure(error); }
+      return;
     }
   });
-  el.workspace.addEventListener("input", (event) => {
+  el.workspace.addEventListener("input", event => {
     if ((event.target as Element).closest("[data-lingguang-title], [data-lingguang-body]")) {
       page.syncTodo();
       page.queueSave();
     }
   });
 
+  // Before the bar moves this spark, store what has been typed. A failed save cancels the move.
+  window.addEventListener("molis:placement-flush", event => {
+    const detail = (event as CustomEvent<{ mode?: string; object?: { kind?: string; id?: string }; settle?: Promise<unknown>[] }>).detail;
+    if (detail?.mode === "move" && detail.object?.kind === "lingguang_spark" && s.selected?.id === detail.object.id) detail.settle?.push(page.save());
+  }, { signal: page.life.signal });
   // Placement owns the destination label. A derived object can change it without changing the spark.
   window.addEventListener("molis:placement-changed", event => {
     const from = (event as CustomEvent<Detail | null>).detail?.from;
@@ -129,25 +149,5 @@ export function installCommands(page: LingguangPage): void {
     page.renderList();
   }, { signal: page.life.signal });
 
-  // A tab or a workflow step can ask for one spark; it opens as soon as the list knows it.
-  const params = new URLSearchParams(location.search);
-  s.wantedId = params.get("panePlugin") === (page.host.pluginId || LINGGUANG_PLUGIN_ID) ? params.get("paneItem") : null;
-  el.workbench.addEventListener("molis-work:select-item", (event) => {
-    // The plugin shown without an item (the workbench also says so while a page loads): nothing new to open, and a
-    // spark asked for by link that is still loading is not cancelled by it.
-    const detail = (event as CustomEvent<{ itemId?: string | null; quiet?: boolean } | null>).detail;
-    const itemId = detail?.itemId || null;
-    if (!itemId) { page.leaveOnFold(); return; }
-    event.preventDefault();
-    s.wantedId = itemId;
-    s.wantedByLink = detail?.quiet ? "quiet" : true;
-    if (s.records.some((item) => item.id === itemId)) void page.openWanted().catch((error: unknown) => page.showNote(messageOf(error), true));
-    // The workbench may name the same spark several times while the page settles: one load for it is enough.
-    else if (s.loadingFor !== itemId) {
-      void page.loadList().catch((error: unknown) => { page.listFailed(error); throw error; }).then(page.openWanted).catch((error: unknown) => {
-        if ((error as { status?: number }).status === 403) el.workbench.dispatchEvent(new CustomEvent("molis-work:item-unreadable", { bubbles: true, detail: { itemId } }));
-        page.showNote(messageOf(error), true);
-      });
-    }
-  });
+  bindOpenRequests(page);
 }

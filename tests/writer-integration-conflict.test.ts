@@ -10,6 +10,7 @@ import vm from "node:vm";
 import { buildSync } from "esbuild";
 import { createGitWorktreePort, readWriterIntegration, prepareWriterIntegration } from "@molis-ai/molis-work-plugin-git";
 import { sourceRunKey, testReadContext, testVcs } from "./fixtures/test-vcs.js";
+import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { installGitWordsZh } from "./fixtures/git-words.js";
 
 // Git words its refusals and uncertain outcomes by key (batch 109-2); these assertions read them as a Chinese reader does.
@@ -40,22 +41,26 @@ test("a file changed on both sides is never overwritten as-is: a clean three-way
     const clean = view.files.find(file => file.path.join("/") === "clean.txt")!, clash = view.files.find(file => file.path.join("/") === "clash.txt")!;
     assert.equal(clean.selectable, false, "a conflict is never selectable as the child's plain version");
     assert.equal(clean.conflict?.clean, true); assert.equal(clean.conflict?.merged_text, "one (main)\ntwo\nthree (child)\n");
-    assert.equal(clean.conflict?.base_text, "one\ntwo\nthree\n"); assert.match(clean.reason!, /没有冲突/);
+    assert.equal(clean.conflict?.base_text, "one\ntwo\nthree\n"); assert.equal(clean.reason, uiText.text("git.error.integration-merge-clean"));
     assert.equal(clash.conflict?.clean, false); assert.equal(clash.conflict?.markers, 1);
     assert.match(clash.conflict!.merged_text, /<<<<<<< workspace\nalpha \(main\)\n\|{7} base\nalpha\n=======\nalpha \(child\)\n>>>>>>> subtask/, "each side is shown whole, with the original between them");
 
-    await assert.rejects(prepareWriterIntegration(context, { ...selection, files: [{ path: clean.path, revision: clean.revision! }] }), /三方合并/, "without a resolution the conflict stays blocked");
-    await assert.rejects(prepareWriterIntegration(context, { ...selection, files: [{ path: clash.path, revision: clash.revision!, resolution: clash.conflict!.merged_text }] }), /冲突标记/);
-    await assert.rejects(prepareWriterIntegration(context, { ...selection, files: [{ path: clash.path, revision: clash.revision!, resolution: "alpha (main)\nbeta\n" }] }), /相同/);
+    const cleanChoice = { path: [...clean.path], revision: clean.revision! };
+    const clashChoice = { path: [...clash.path], revision: clash.revision! };
+    await assert.rejects(prepareWriterIntegration(context, { ...selection, files: [cleanChoice] }), { code: "git.changed", text_key: "git.error.integration-merge-clean" }, "without a resolution the conflict stays blocked");
+    await assert.rejects(prepareWriterIntegration(context, { ...selection, files: [clashChoice] }),
+      { code: "git.changed", text_key: "git.error.integration-merge-conflicts", text_args: { count: 1 } });
+    await assert.rejects(prepareWriterIntegration(context, { ...selection, files: [{ ...clashChoice, resolution: clash.conflict!.merged_text }] }), { code: "git.invalid", text_key: "git.error.integration-merge-markers" });
+    await assert.rejects(prepareWriterIntegration(context, { ...selection, files: [{ ...clashChoice, resolution: "alpha (main)\nbeta\n" }] }), { code: "git.invalid", text_key: "git.error.integration-merge-same" });
     // BP coding/git conflict markers: a Markdown setext heading (a lone `=======` line) is content, not a conflict left over.
     const setext = "Alpha\n=======\nbeta\n";
-    const heading = await prepareWriterIntegration(context, { ...selection, files: [{ path: clash.path, revision: clash.revision!, resolution: setext }] });
+    const heading = await prepareWriterIntegration(context, { ...selection, files: [{ ...clashChoice, resolution: setext }] });
     assert.equal(heading.files[0]!.after_text, setext, "a setext underline does not keep the file out of the hand-over");
 
     const resolvedClash = "alpha (main + child)\nbeta\n";
     const prepared = await prepareWriterIntegration(context, { ...selection, files: [
-      { path: clean.path, revision: clean.revision!, resolution: clean.conflict!.merged_text },
-      { path: clash.path, revision: clash.revision!, resolution: resolvedClash }] });
+      { ...cleanChoice, resolution: clean.conflict!.merged_text },
+      { ...clashChoice, resolution: resolvedClash }] });
     assert.deepEqual(prepared.files.map(file => file.after_text), ["one (main)\ntwo\nthree (child)\n", resolvedClash], "the review shows exactly the text that will be written");
     await prepared.execute(vcs.writer({ workspace_id: "main", document: prepared.document }));
     assert.equal(await readFile(path.join(root, "clean.txt"), "utf8"), "one (main)\ntwo\nthree (child)\n");
@@ -65,7 +70,7 @@ test("a file changed on both sides is never overwritten as-is: a clean three-way
     await writeFile(path.join(childRoot, "clean.txt"), "one\ntwo\nthree (child again)\n");
     const again = (await readWriterIntegration(context, selection)).files.find(file => file.path.join("/") === "clean.txt")!;
     await writeFile(path.join(root, "clean.txt"), "one (main, later)\ntwo\nthree\n");
-    await assert.rejects(prepareWriterIntegration(context, { ...selection, files: [{ path: again.path, revision: again.revision!, resolution: "x\n" }] }), /又变了/);
+    await assert.rejects(prepareWriterIntegration(context, { ...selection, files: [{ path: [...again.path], revision: again.revision!, resolution: "x\n" }] }), { code: "git.changed", text_key: "git.error.integration-merge-stale" });
   } finally { vcs.close(); await rm(home, { recursive: true, force: true }); }
 });
 

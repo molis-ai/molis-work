@@ -1,6 +1,6 @@
 import { systemTextOf } from "./fixtures/prompt-body.js";
 import { codingPrompts, registeredCodingPrompts } from "./fixtures/shipped-prompts.js";
-import { createPrologueConditionCheckers, createWorkGraphs } from "@molis-ai/molis-work-service-agent-host/testing";
+import { createPrologueConditionCheckers, createWorkGraphs, createWorkWaits } from "@molis-ai/molis-work-service-agent-host/testing";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -44,8 +44,8 @@ async function world(t: TestContext, script: (hold: () => PromiseWithResolvers<v
   t.after(async () => { for (const go of held) go(); await adapter.close(); await rm(root, { recursive: true, force: true }); });
   const directory = { canonical_path: root, realpath_verified: true };
   const authority = { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root] };
-  const session = await adapter.createSession({ ...owner, directory, title: "Work" });
-  const newPart = (title: string) => adapter.createSession({ ...owner, directory, title });
+  const session = await adapter.createSession({ ...owner, title: "Work" });
+  const newPart = (title: string) => adapter.createSession({ ...owner, title });
   const part = await newPart("Part");
   const works = adapter.collaboration!.boards!;
   const { taskboard_id } = await works.open({ session_id: session.session_id, title: "Work" });
@@ -151,7 +151,7 @@ test("W2-18-HANDBACK-ONE-CONTINUATION-01: while the root waits on a wait its rou
   // ASC-19 ASC-34: only Host-owned waits reach the hand-back listener; Agent waits have their own continuation owner.
   const handbacks: string[] = [];
   t.after(w.works.onReady(ready => { handbacks.push(ready.request_key); }));
-  const refused = (error: unknown) => (error as { code?: string }).code === "agent.collaboration_conflict" && /自己登记的事/.test(String((error as Error).message));
+  const refused = { code: "agent.collaboration_conflict", text_key: "workbench.prologue.error.work-waiting" };
   await w.works.add({ taskboard_id: w.taskboard_id, node_id: "p-1", session_id: w.part.session_id, title: "p-1" });
   const first = await w.start("等 p-1 做完再接着做。");
   // The round armed its own wait and is still saying what it waits for: the root runs, with the round's wait on it.
@@ -230,7 +230,7 @@ test("a work's step is named by the work's whole title, however long (decision 9
   assert.equal((await w.works.read(taskboard_id)).find(node => node.node_id === "work")?.title, title);
 });
 
-test("W2-18-HANDBACK-ARM-FAILED-01: a hand-out whose wait cannot be armed takes its step back, and the work waits again for what it waited for", { timeout: 60_000 }, async t => {
+test("a work waits on every part handed out, however many: the SDK sets no count on a wait (decision 98)", { timeout: 60_000 }, async t => {
   let go!: PromiseWithResolvers<void>, holding!: PromiseWithResolvers<void>;
   const w = await world(t, hold => {
     go = hold(); holding = hold();
@@ -238,20 +238,49 @@ test("W2-18-HANDBACK-ARM-FAILED-01: a hand-out whose wait cannot be armed takes 
   });
   const round = await w.start("把这几段交出去。");
   await holding.promise;
-  const parts = Array.from({ length: 8 }, (_, index) => `p-${index + 1}`);
+  const parts = Array.from({ length: 9 }, (_, index) => `p-${index + 1}`);
   for (const part of parts) await w.handOut(part);
-  // A wait takes at most eight things (the SDK refuses more before it writes anything): the ninth is added, then not waited for.
-  await assert.rejects(w.handOut("p-9"), /at most 8/);
   const after = await w.read();
-  assert.equal(after.find(node => node.node_id === "p-9")?.state, "cancelled", "the step nothing would wait for is ended again");
   assert.deepEqual(after.filter(node => node.node_id !== "work" && !["succeeded", "failed", "cancelled"].includes(node.state)).map(node => node.node_id), parts);
-  assert.equal(after.find(node => node.node_id === "work")?.continuation?.state, "armed", "the work waits again for the eight");
+  assert.equal(after.find(node => node.node_id === "work")?.continuation?.state, "armed", "the work waits for all nine");
   go.resolve();
   assert.equal((await w.ended(round.ref)).phase, "completed");
   // The first of them to end lets the work go on (work-line §9); the others are still under way.
   await w.works.end({ taskboard_id: w.taskboard_id, node_id: parts[0]!, note: "做完了" });
   await until("the work may go on", async () => (await w.rootStep()).continuation?.state === "eligible");
   assert.deepEqual((await w.read()).filter(node => node.node_id !== "work" && node.state === "ready").map(node => node.node_id), parts.slice(1));
+});
+
+test("W2-18-HANDBACK-ARM-FAILED-01: a hand-out whose wait cannot be armed takes its step back, and the work waits again for what it waited for", async () => {
+  const nodes: Array<{ id: string; state: string; generation?: number; assignee?: { kind: string; id: string } }> = [
+    { id: "work", state: "running", generation: 3, assignee: { kind: "session", id: "s-work" } }];
+  const waits: Array<{ ref: { id: string }; by: string; state: string; on: Array<{ kind: string; node?: string }>; reason: string }> = [];
+  const armed: string[][] = [];
+  const runtime = {
+    readClock: async () => ({ wallTimeMs: 1 }),
+    subagents: { subscribe: () => () => {} },
+    effects: { pendings: { subscribe: () => () => {} } },
+    boards: { get: () => ({ nodes }), subscribe: () => () => {} },
+    waits: {
+      list: () => waits.filter(wait => wait.state === "waiting"), get: () => undefined,
+      cancel: async (id: string) => { const held = waits.find(wait => wait.ref.id === id); if (held) held.state = "cancelled"; return held; },
+      // The SDK refuses this one (a conflict on the step, say) before it writes anything.
+      arm: async ({ reason, arrangement }: { reason: string; arrangement: { on: Array<{ kind: string; node?: string }> } }) => {
+        const on = arrangement.on.map(condition => condition.node!);
+        if (on.includes("p-2")) throw Object.assign(new Error("refused"), { code: "WAIT_REFUSED" });
+        const wait = { ref: { id: `w-${waits.length}` }, by: "app", state: "waiting", on: arrangement.on, reason };
+        waits.push(wait); armed.push(on); return { wait, already: false };
+      },
+    },
+  };
+  const works = createWorkWaits(runtime as never, "work", async () => true);
+  const part = (id: string) => ({ node: id, add: async () => { nodes.push({ id, state: "ready", assignee: { kind: "session", id: `s-${id}` } }); },
+    remove: async () => { nodes.splice(nodes.findIndex(node => node.id === id), 1); } });
+  await works.handOut("g", part("p-1"), "等交出去的子任务都结束");
+  await assert.rejects(works.handOut("g", part("p-2"), "等交出去的子任务都结束"), /refused/);
+  assert.equal(nodes.some(node => node.id === "p-2"), false, "the step nothing would wait for is taken back");
+  assert.deepEqual(armed.at(-1), ["p-1"], "the work waits again for what it waited for");
+  assert.equal(waits.filter(wait => wait.state === "waiting").length, 1);
 });
 
 // specs/work-line/contract-design.md §9: a work goes on each time one of its parts ends, not only when all have.
@@ -302,6 +331,8 @@ test("RT-2 restart reconciles the last settled round of a part for every termina
     const part = { id: "part", parent: "work", state: "running", generation: 2, assignee: session, attempts: [{ state: "settled", run, session }] };
     const reports: string[] = [];
     const runtime = {
+      subagents: { subscribe: () => () => {} },
+      effects: { pendings: { subscribe: () => () => {} } },
       sessions: { open: async () => ({ terminalRuns: async () => [run], replay: async () => [{ type }] }) },
       boards: { subscribe: () => () => {}, refs: () => [board], get: () => ({ nodes: [root, part], version: 5 }),
         report: async (input: { nodeId: string; to: string; scope: { generation: number } }) => {
@@ -317,7 +348,7 @@ test("RT-2 restart reconciles the last settled round of a part for every termina
 test("RT-2 a terminal round keeps checker authority for a waiting call and releases it when that wait ends", async () => {
   for (const type of ["completed", "failed", "cancelled", "tripped"]) {
     let prune = () => {}, emit = (_event: { type: string }) => {};
-    const scope = { board: "b", node: "n", generation: 1 };
+    const scope = { kind: "board-step", board: "b", node: "n", generation: 1 };
     const wait = { state: "waiting", run: { id: "r" }, session: { id: "s" }, scope };
     const runtime = { hooks: { register() {} }, waits: { get: () => wait, list: () => [wait], subscribe(fn: () => void) { prune = fn; return () => {}; } } };
     const checks = createPrologueConditionCheckers({ runtime: () => runtime as never, project: async () => undefined, owner: async () => undefined });
@@ -325,7 +356,7 @@ test("RT-2 a terminal round keeps checker authority for a waiting call and relea
     let authorized = 0;
     checks.remember("r", { session_id: "s", beforeDispatch: () => { authorized++; } }, { subscribe(fn) { emit = fn; return () => {}; } });
     emit({ type });
-    const read = () => checks.checkers.check({ wait: { ref: { id: "w" } }, scope, check: { checker: { id: "molis.file-present", version: 1 }, params: { path: "a" } } } as never, new AbortController().signal);
+    const read = () => checks.checkers.check({ wait: { ref: { id: "w" } }, scope, check: { checker: { id: "molis.file-present" }, params: { path: "a" } } } as never, new AbortController().signal);
     await read(); assert.equal(authorized, 1, type);
     wait.state = "satisfied"; prune();
     // Another wait cannot borrow the old run's closed authority.

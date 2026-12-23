@@ -54,13 +54,13 @@ async function openProbe() {
   const definition = definePlugin({ manifest, async start(context) {
     const gate = { install_id: context.install_id, installation_generation: context.installation_generation, assertActive() {},
       installationPermissions: manifest.permissions.map(row => row.permission), requireGrant(permission: string) {
-        if (state.revoked && permission === MODEL) throw pluginErrors.grant_denied(`Plugin 没有 ${MODEL} grant`);
+        if (state.revoked && permission === MODEL) throw pluginErrors.grant_denied(`Plugin 没有 ${MODEL} grant`, { key: "" });
         context.requireGrant(permission);
       } };
     const port: PluginModelPort = { choices: () => [], availability: () => ({ available: true }),
       async complete(_owner, _prompt, dispatch) {
         await dispatch.beforeDispatch();
-        return { text: "回答", validateResult() { if (state.stale) throw new ActionError("actions.configuration_changed", "模型配置已改变"); } };
+        return { text: "回答", validateResult() { if (state.stale) throw new ActionError("actions.configuration_changed", "模型配置已改变", { text_key: "" }); } };
       } };
     const model = createPluginModelClient(manifest, port, gate), backgroundClient = createPluginBackgroundClient(gate).client;
     // What a platform write service does: check the running call, then write the row.
@@ -82,7 +82,7 @@ async function openProbe() {
     ] };
   } });
   const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined,
-    { owners: ownersOf([definition]), actions: { registry: service, project_id: "project-one" } });
+    { owners: ownersOf(), actions: { registry: service, project_id: "project-one" } });
   // This fixture Host owns the definition, as the Host's build owns its own plugins.
   const installed = runtime.install({ definition, deployment: "local", grants: [MODEL] }).install;
   await runtime.start(installed.install_id);
@@ -106,4 +106,92 @@ test("RAC-335 PG-047 S-18 background work the call accepted holds its model answ
     { step: "write", outcome: "actions.configuration_changed" },
   ]);
   assert.deepEqual(probe.rows, [], "the stale answer wrote no row from the background work");
+});
+
+test("PR-41 / P0-31: real-Host pluginDatabaseClient rejects SQLite writes after model result goes stale even without calling reply.validateResult()", async t => {
+  const { DatabaseSync } = await import("node:sqlite");
+  const { pluginDatabaseClient } = await import("@molis-ai/molis-work-app-local-host");
+  const sqlite = new DatabaseSync(":memory:");
+  t.after(() => sqlite.close());
+  sqlite.exec("CREATE TABLE items (id TEXT PRIMARY KEY)");
+
+  const state = { stale: false };
+  const service = new ActionService();
+  const writeAction = defineAction<Record<string, never>, string>({
+    capability_id: `${PLUGIN}.dbwrite`,
+    operation: "command",
+    action: {
+      title: "dbwrite", description: "调模型后直接写 SQLite", kind: "operation", effect: "local_write",
+      scope: "project", audiences: ["user"], permissions: [MODEL], scheduling: "concurrent",
+      subject_kinds: [], input_schema: empty, output_schema: { type: "string" },
+    },
+  }, async () => "unused");
+  const manifest: PluginManifest = {
+    plugin_uuid: PLUGIN, name: "模型写库探针",
+    publisher: { publisher_id: "molis" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+    permissions: [
+      { permission: MODEL, reason: "model" },
+      { permission: "storage:private", reason: "db" },
+    ],
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+    prompts: declarationsOf([PROBE]), actions: [writeAction.definition],
+  };
+  let txError: unknown;
+  const definition = definePlugin({
+    manifest,
+    async start(context) {
+      const gate = {
+        install_id: context.install_id,
+        installation_generation: context.installation_generation,
+        assertActive() {},
+        installationPermissions: manifest.permissions.map(row => row.permission),
+        requireGrant(permission: string) { context.requireGrant(permission); },
+      };
+      const port: PluginModelPort = {
+        choices: () => [],
+        availability: () => ({ available: true }),
+        async complete(_owner, _prompt, dispatch) {
+          await dispatch.beforeDispatch();
+          return {
+            text: "回答",
+            validateResult() { if (state.stale) throw new ActionError("actions.configuration_changed", "模型配置已改变", { text_key: "common.error.conflict" }); },
+          };
+        },
+      };
+      const model = createPluginModelClient(manifest, port, gate);
+      const dbClient = pluginDatabaseClient(
+        { reader: sqlite, writer: sqlite, inTransaction: () => sqlite.isTransaction },
+        { version: 1, read_permission: "storage:private", write_permission: "storage:private", schema: "" },
+        permission => context.requireGrant(permission),
+        gate as never,
+        () => false,
+      );
+      return {
+        actions: [{
+          ...writeAction.definition,
+          handle: async () => {
+            await model.complete(prompt);
+            // Intentionally never calls reply.validateResult(); pluginDatabaseClient must still refuse!
+            state.stale = true;
+            try {
+              await dbClient.transaction(tx => {
+                tx.run("INSERT INTO items (id) VALUES (?)", ["stale-row"]);
+              });
+            } catch (error) {
+              txError = error;
+            }
+            return "done";
+          },
+        }],
+      };
+    },
+  });
+  const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { owners: ownersOf(), actions: { registry: service, project_id: "project-one" } });
+  const installed = runtime.install({ definition, deployment: "local", grants: [MODEL, "storage:private"] }).install;
+  await runtime.start(installed.install_id);
+  const caller: ActionCallContext = { actor_id: "alice", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: "project-one", permissions: [MODEL, "storage:private"] };
+  await service.invoke(caller, writeAction.definition, {});
+  assert.ok(txError instanceof ActionError);
+  assert.equal(txError.code, "actions.configuration_changed");
+  assert.deepEqual(sqlite.prepare("SELECT id FROM items").all(), [], "zero rows written after model went stale");
 });

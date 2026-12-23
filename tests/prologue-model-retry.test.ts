@@ -53,7 +53,7 @@ test("a model call whose connection drops before any response is sent again, and
   try {
     const host = new AgentHost({ prompts: declaredPrompts, reviews: queue }); host.register(adapter);
     const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" }, directory = { canonical_path: root, realpath_verified: true };
-    const session = await adapter.createSession({ ...owner, directory, title: "重试" });
+    const session = await adapter.createSession({ ...owner, title: "重试" });
     const started = await host.start("prologue", { ...owner, session, directory, role_id: "reader", task: "说一句话" } as never,
       { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root] });
     let view = await adapter.read(started.ref);

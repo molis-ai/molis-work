@@ -124,7 +124,7 @@ A→B→A 时，重新取得 A 的授权和服务。A 原有数据、已保存�
 本次采用两个直接改动：
 
 1. **不变的检查基准只计算一次。** 在定义 Home 插件库基线的位置，复用当前代码声明的期望结构；区分带/不带 storage-space 的形态，并与对应版本、声明一致。只缓存期望结构，不缓存“某个磁盘库曾经合法”的判断。
-2. **同一次只读汇总复用常开插件目录。** `ProjectService.pluginMembership()` 已在单次成员判断内复用结果；缺口在 `homeProjectPlugins().alwaysOn()` 每次被调用仍重新发现，`runningPluginDirectory()` 与 `builtinMarketDirectory()` 也分别读取。沿 home/events、board/refresh 的实际汇总调用链传递同次发现结果，避免项目枚举和目录拼装反复开库，复用已有参数而不重做 Projects API。本次不预先建设长期缓存和额外失效系统。复用只限同一 Home 的当前只读汇总；不得跨请求或跨账号复用，更不能取代受保护读写、异步等待后和提交前的当前授权检查。
+2. **同一次只读汇总复用常开插件目录。** `ProjectService.pluginMembership()` 已在单次成员判断内复用结果；缺口在 `homeProjectPlugins().alwaysOn()` 每次被调用仍重新发现，`runningPluginDirectory()` 与 `pagePluginDirectory()`（129-6 ③ 并入原 `builtinMarketDirectory()`）也分别读取。沿 home/events、board/refresh 的实际汇总调用链传递同次发现结果，避免项目枚举和目录拼装反复开库，复用已有参数而不重做 Projects API。本次不预先建设长期缓存和额外失效系统。复用只限同一 Home 的当前只读汇总；不得跨请求或跨账号复用，更不能取代受保护读写、异步等待后和提交前的当前授权检查。
 
 优化后仍须拒绝错版、结构篡改和错误空间，安装/同意/停用变化在后续请求生效。按相同数据、请求与浏览器负载记录改前改后的开库、SQL、基准构造、CPU、事件循环与耗时；原超时预算不变，不靠减少页面功能或跳过检查通过。
 

@@ -1,22 +1,190 @@
-import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
-import { rollbackPreservingError } from "@molis-ai/molis-work-storage";
-import { sqliteErrorName } from "@molis-ai/molis-work-storage";
-import {authorizeReplicaValue,heldScope,replicaKeyVisible,type ReplicaScopeOwner} from './replica-authorization.js';
-import type {SQLInputValue,SQLOutputValue} from "node:sqlite";
+import { randomUUID } from 'node:crypto';
+import type { SQLInputValue, SQLOutputValue } from 'node:sqlite';
+import { ActionError, defineErrorCodes, platformErrorKind, type ActionErrorText } from '@molis-ai/molis-work-contracts/platform/actions';
+import { SYNC_ERROR_KINDS, syncWaitsForDependencies, type SyncFailureReason } from '@molis-ai/molis-work-contracts/platform/plugin';
+import type { ReplicaDatabase } from '@molis-ai/molis-work-contracts/platform/plugin-registration';
+import type { SyncConflictState, SyncEvent, SyncLocalProtection, SyncMutation, SyncReplicaAdapter } from '@molis-ai/molis-work-contracts/platform/sync-transport';
+import { canonicalJsonValue, createSyncConflictIndex, syncFailureCode } from '@molis-ai/molis-work-plugin-sdk';
+import { rollbackPreservingError, sqliteErrorName } from '@molis-ai/molis-work-storage';
+import { rememberScopedConflictJournal, registerProtectedConflictPages, registerReplicaConflictPage } from './replica-conflict-page.js';
+
 export type ReplicaInputValue=SQLInputValue;
 export type ReplicaOutputValue=SQLOutputValue;
-import { randomUUID } from 'node:crypto';
-import {syncError,syncFailureCode} from './project-replica-sync-errors.js';
-import {platformErrorKind} from '@molis-ai/molis-work-contracts/platform/actions';
-import {canonicalJsonValue, createSyncConflictIndex} from '@molis-ai/molis-work-plugin-sdk';
-import {replicaRecovery} from './replica-recovery.js';
-import {replicaSerialization} from './replica-serialization.js';
-import { rememberScopedConflictJournal, registerReplicaConflictPage, registerProtectedConflictPages } from './replica-conflict-page.js';
-import type { SyncMutation, SyncEvent, SyncReplicaAdapter } from '@molis-ai/molis-work-contracts/platform/sync-transport';
-
 /** Common borrowed connection surface for every owner's SQLite connection. */
-export type {ReplicaDatabase} from '@molis-ai/molis-work-contracts/platform/plugin-registration';
-import type {ReplicaDatabase} from '@molis-ai/molis-work-contracts/platform/plugin-registration';
+export type { ReplicaDatabase };
+export { syncFailureCode };
+
+const errors = defineErrorCodes('sync_journal', SYNC_ERROR_KINDS);
+const shared = {
+  invalid: 'common.error.invalid',
+  forbidden: 'common.error.forbidden',
+  conflict: 'common.error.conflict',
+  too_large: 'common.error.too-large',
+  unavailable: 'common.error.unavailable',
+} as const satisfies Record<(typeof SYNC_ERROR_KINDS)[keyof typeof SYNC_ERROR_KINDS], string>;
+
+const journalKeys: Readonly<Record<string, string>> = {
+  'sync.asset_unavailable': 'workbench.sync-error.asset-unavailable',
+  'sync.comparison_changed': 'workbench.sync-error.comparison-changed',
+  'sync.conflict_version_changed': 'workbench.sync-error.conflict-version-changed',
+  'sync.copy_space_changed': 'workbench.sync-error.copy-space-changed',
+  'sync.copy_target_changed': 'workbench.sync-error.copy-target-changed',
+  'sync.copy_target_history': 'workbench.sync-error.copy-target-history',
+  'sync.copy_target_personal': 'workbench.sync-error.copy-target-personal',
+  'sync.deletion_snapshot_too_large': 'workbench.sync-error.deletion-snapshot-too-large',
+  'sync.dependency_pending': 'workbench.sync-error.dependency-pending',
+  'sync.project_copy_unsupported': 'workbench.sync-error.project-copy-unsupported',
+  'sync.publication_pending': 'workbench.sync-error.publication-pending',
+  'sync.recovery_choice_invalid': 'workbench.sync-error.recovery-choice-invalid',
+  'sync.recovery_pending_changes': 'workbench.sync-error.recovery-pending-changes',
+  'sync.remote_rollback': 'workbench.sync-error.remote-rollback',
+  'sync.state_changed': 'workbench.sync-error.state-changed',
+};
+
+export function syncError(kind: SyncFailureReason, reason: string, details?: Readonly<Record<string, unknown>>, text?: ActionErrorText): ActionError {
+  const code = `sync_${kind}` as const;
+  const key = Object.hasOwn(journalKeys, reason) ? journalKeys[reason]! : shared[SYNC_ERROR_KINDS[code]];
+  return errors[code]('Sync journal operation refused: ' + reason, text ?? { key },
+    { ...details, reason, sync_waiting: syncWaitsForDependencies(kind) });
+}
+
+const actionKeys = {
+  'sync.config_content_invalid': 'workbench.sync-error.config-content-invalid',
+  'sync.config_space_mismatch': 'workbench.sync-error.config-space-mismatch',
+  'sync.config_too_large': 'workbench.sync-error.config-too-large',
+  'sync.declaration_outside_plugin': 'common.error.invalid',
+  'sync.installation_changed': 'workbench.sync-error.installation-changed',
+  'sync.installation_revoked': 'workbench.sync-error.installation-revoked',
+  'sync.instance_replaced': 'workbench.sync-error.instance-replaced',
+  'sync.key_check_missing': 'common.error.forbidden',
+  'sync.read_permission_changed': 'workbench.sync-error.read-permission-changed',
+  'sync.reference_id_invalid': 'common.error.invalid',
+  'sync.reference_result_invalid': 'common.error.invalid',
+  'sync.sections_outside_plugin': 'common.error.invalid',
+  'sync.tracking_outside_plugin': 'common.error.invalid',
+} as const;
+
+export function syncActionError(code: string, reason: keyof typeof actionKeys): ActionError {
+  return new ActionError(code, 'Sync validation failed: ' + reason, { details: { reason }, text_key: actionKeys[reason] });
+}
+
+interface ReplicaScopeOwner {
+  authorize(): void;
+  authorizeKey?(key:string,value?:unknown):void;
+  /**
+   * `authorizeKey` for a value this device already holds (its own row or a copy kept for recovery) while the person looks at it or puts
+   * it back: nothing leaves the device through these, so an owner whose `authorizeKey` also refuses what may not be exported keeps that
+   * refusal out of this one. What is sent and what arrives still go through `authorizeKey`. Absent, `authorizeKey` is used.
+   */
+  authorizeHeld?(key:string,value:unknown):void;
+}
+/** The owner's rule for values that only stay here. */
+function heldScope(owner:ReplicaScopeOwner):ReplicaScopeOwner {
+  return {authorize:()=>owner.authorize(),authorizeKey:(key,value)=>{
+    if(value!==undefined&&owner.authorizeHeld)owner.authorizeHeld(key,value);
+    else owner.authorizeKey?.(key,value);
+  }};
+}
+/** Technical history keeps the original business scope; an opaque journal id is never permission to read its body. */
+function authorizeReplicaValue(owner:ReplicaScopeOwner,key:string,value?:unknown):void {
+  owner.authorize();owner.authorizeKey?.(key,value);owner.authorize();
+}
+/** Lists expose only currently reachable keys. Account/lifecycle failures and malformed data still propagate. */
+function replicaKeyVisible(owner:ReplicaScopeOwner,key:string,value?:unknown):boolean {
+  owner.authorize();
+  try { owner.authorizeKey?.(key,value); }
+  catch(error) {
+    owner.authorize();
+    const kind=error&&typeof error==='object'?(('kind' in error?error.kind:undefined)??('code' in error&&typeof error.code==='string'?platformErrorKind(error.code):undefined)):undefined;
+    if(kind==='forbidden')return false;
+    throw error;
+  }
+  owner.authorize();return true;
+}
+
+type Purpose = 'outbox' | 'conflict' | 'recovery_local' | 'recovery_remote' | 'deferred_event';
+const PREFIX = 'sealed-sync:1:';
+/** Protect all persisted bodies, not only uploads. No plaintext fallback exists for a protected owner. */
+export function replicaSerialization(authorize: () => void, protection?: SyncLocalProtection) {
+  const binding = (key: string, purpose: Purpose) => JSON.stringify([purpose, key]);
+  return {
+    write(value: unknown, key: string, purpose: Purpose): string {
+      authorize();
+      const json = JSON.stringify(value);
+      if (typeof json !== 'string') throw syncError('invalid', 'sync.body_unsavable');
+      if (!protection) return json;
+      const sealed = protection.seal(Buffer.from(json, 'utf8'), binding(key, purpose));
+      authorize();
+      if (!(sealed instanceof Uint8Array) || !sealed.length) throw syncError('invalid', 'sync.body_protection_failed');
+      return PREFIX + Buffer.from(sealed).toString('base64');
+    },
+    read(input: unknown, key: string, purpose: Purpose): unknown {
+      authorize();
+      const raw = String(input);
+      if (!protection) return JSON.parse(raw);
+      if (!raw.startsWith(PREFIX)) throw syncError('invalid', 'sync.body_unprotected');
+      const encoded = raw.slice(PREFIX.length), sealed = Buffer.from(encoded, 'base64');
+      if (!sealed.length || sealed.toString('base64') !== encoded) throw syncError('invalid', 'sync.body_protection_invalid');
+      const plaintext = protection.open(sealed, binding(key, purpose));
+      authorize();
+      if (!(plaintext instanceof Uint8Array)) throw syncError('invalid', 'sync.body_protection_failed');
+      return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(plaintext));
+    },
+  };
+}
+
+function replicaRecovery(db:ReplicaDatabase,owner:ReplicaScopeOwner&{read(key:string):unknown},head:(key:string)=>number,apply:(key:string,value:unknown)=>void,restore:(key:string,value:unknown)=>void,transaction:<T>(run:()=>T)=>T,enqueue:(key:string)=>void,comparison:(key:string,event:SyncEvent,local:unknown)=>string,serial:ReturnType<typeof replicaSerialization>):Pick<SyncReplicaAdapter,'inspectConflict'|'recoveries'|'inspectRecovery'|'restoreRecovery'> {
+  // This device's own values (its row, and the copies it kept) stay here when shown or put back; the other side's are checked as received.
+  const held=heldScope(owner);
+  // The full check refuses a value the person may see: no copy of it may leave this device.
+  const unsendable=(key:string,value:unknown):boolean=>{
+    if(value===null||!owner.authorizeHeld)return false;
+    try{authorizeReplicaValue(owner,key,value);return false;}catch{owner.authorize();return true;}
+  };
+  const recovery=(id:string)=>{
+    owner.authorize();if(!/^[1-9][0-9]*$/.test(id))throw syncError('invalid','sync.recovery_id_invalid');
+    const row=db.prepare('SELECT id,key,choice,local_json,remote_json FROM replica_resolutions WHERE id=?').get(Number(id));
+    if(row)authorizeReplicaValue(owner,String(row.key));return row;
+  };
+  return {
+    inspectConflict(key){
+      authorizeReplicaValue(owner,key);const row=db.prepare('SELECT key,event,reason FROM replica_conflicts WHERE key=?').get(key);if(!row)return null;
+      const event=serial.read(row.event,key,'conflict') as SyncEvent;
+      authorizeReplicaValue(owner,key,event.value);const local=owner.read(key);authorizeReplicaValue(held,key,local);
+      return {key,revision:event.revision,state:comparison(key,event,local),reason:String(row.reason),local,remote:event?.value??null,
+        ...(unsendable(key,local)?{local_unsendable:true as const}:{})};
+    },
+    recoveries(){
+      owner.authorize();return db.prepare('SELECT id,key,choice,local_json,remote_json FROM replica_resolutions ORDER BY id DESC').all().filter(row=>{
+        const key=String(row.key);if(!replicaKeyVisible(owner,key))return false;
+        if(!replicaKeyVisible(held,key,serial.read(row.local_json,key,'recovery_local')))return false;
+        const event=serial.read(row.remote_json,key,'recovery_remote') as SyncEvent|null;
+        return replicaKeyVisible(owner,key,event?.value??null);
+      }).map(row=>({id:String(row.id),key:String(row.key),choice:String(row.choice),revision:head(String(row.key))}));
+    },
+    inspectRecovery(id){
+      const row=recovery(id);if(!row)return null;const key=String(row.key),event=serial.read(row.remote_json,key,'recovery_remote') as SyncEvent|null;
+      const local=serial.read(row.local_json,key,'recovery_local');authorizeReplicaValue(held,key,local);authorizeReplicaValue(owner,key,event?.value??null);
+      return {id,key,choice:String(row.choice),revision:head(key),local,remote:event?.value??null};
+    },
+    restoreRecovery(id,choice,expectedRevision){transaction(()=>{
+      const row=recovery(id);if(!row||!['local','remote'].includes(choice)||!Number.isSafeInteger(expectedRevision))throw syncError('invalid','sync.recovery_choice_invalid');
+      const key=String(row.key);
+      const localUndo=row.choice==='local_delete'&&choice==='local'&&owner.read(key)===null;
+      // A change that may never be sent is not one to wait for; the copy it left is kept below like any other.
+      const waiting=!localUndo&&!!db.prepare('SELECT 1 FROM replica_changes WHERE key=?').get(key)&&!(owner.authorizeHeld&&unsendable(key,owner.read(key)));
+      if(head(key)!==expectedRevision||waiting||db.prepare('SELECT 1 FROM replica_outbox WHERE key=?').get(key)||db.prepare('SELECT 1 FROM replica_conflicts WHERE key=?').get(key))throw syncError('conflict','sync.recovery_pending_changes');
+      const event=serial.read(row.remote_json,String(row.key),'recovery_remote') as SyncEvent|null,value=choice==='local'?serial.read(row.local_json,String(row.key),'recovery_local'):event?.value??null;
+      authorizeReplicaValue(held,key,serial.read(row.local_json,key,'recovery_local'));authorizeReplicaValue(owner,key,event?.value??null);
+      db.prepare('INSERT INTO replica_resolutions(key,choice,local_json,remote_json) VALUES (?,?,?,?)').run(key,'restore_'+choice,serial.write(owner.read(key),key,'recovery_local'),serial.write(event,key,'recovery_remote'));
+      // Nothing here put back as nothing: no change of this device, so no deletion to send.
+      if(value===null&&owner.read(key)===null)return;
+      (choice==='local'?restore:apply)(key,value);owner.authorize();enqueue(key);
+      // Put back, the record is kept from now on like one without a time: `sweepLocalDeletions` dates it again.
+      if(row.choice==='local_delete')db.prepare('DELETE FROM replica_deletions WHERE resolution_id=?').run(Number(id));
+    });},
+  };
+}
 /** Read-only technical history, including a locally deleted target whose body is now absent. */
 export function hasReplicaHistory(db:ReplicaDatabase,key:string):boolean {
  return ['replica_changes','replica_heads','replica_outbox','replica_conflicts','replica_resolutions'].some(table=>!!db.prepare(`SELECT 1 FROM ${table} WHERE key=? LIMIT 1`).get(key));
@@ -32,7 +200,7 @@ export function hasReplicaBodies(db:ReplicaDatabase):boolean {
     EXISTS(SELECT 1 FROM replica_conflicts) OR EXISTS(SELECT 1 FROM replica_resolutions)`).get();
 }
 export function namespacedReplicaDatabase(db:ReplicaDatabase,namespace:string):ReplicaDatabase {
-  if(!/^[a-z][a-z0-9_]{0,40}$/.test(namespace))throw new ActionError('sync.invalid_replica_namespace', 'INVALID_REPLICA_NAMESPACE', {kind: 'internal'});
+  if(!/^[a-z][a-z0-9_]{0,40}$/.test(namespace))throw new ActionError('sync.invalid_replica_namespace', 'Invalid replica namespace', { kind: 'internal', text_key: 'common.error.internal' });
   const sql=(text:string)=>text.replace(/\breplica_/g,namespace+'_replica_');
   return {exec:text=>db.exec(sql(text)),prepare:text=>db.prepare(sql(text))};
 }
@@ -50,8 +218,52 @@ const REPLICA_SCHEMA_SQL = `
   `;
 /** Complete journal fragment, included in its owner's versioned baseline. */
 export function replicaSchemaSql(namespace?:string):string {
- if(namespace&&!/^[a-z][a-z0-9_]{0,40}$/.test(namespace))throw new ActionError('sync.invalid_replica_namespace', 'INVALID_REPLICA_NAMESPACE', {kind: 'internal'});
+ if(namespace&&!/^[a-z][a-z0-9_]{0,40}$/.test(namespace))throw new ActionError('sync.invalid_replica_namespace', 'Invalid replica namespace', { kind: 'internal', text_key: 'common.error.internal' });
  return namespace?REPLICA_SCHEMA_SQL.replace(/\breplica_/g,namespace+'_replica_'):REPLICA_SCHEMA_SQL;
+}
+
+/** How long the original of a record the person deleted stays on this device (user decision 2026-12-21). */
+const LOCAL_DELETION_KEPT_MS = 30 * 24 * 60 * 60 * 1000;
+/**
+ * When each `local_delete` record was written. Only a plugin library's journal keeps such records, so the time sits in a table of its own
+ * there: `replica_resolutions` is shared by every owner's baseline and keeps its shape, and `CREATE IF NOT EXISTS` would never add a column
+ * to a library that already exists. The triggers write and drop a time in the transaction that writes or drops its record.
+ */
+export function replicaDeletionSchemaSql(namespace:string):string {
+  if(!/^[a-z][a-z0-9_]{0,40}$/.test(namespace))throw new ActionError('sync.invalid_replica_namespace', 'Invalid replica namespace', { kind: 'internal', text_key: 'common.error.internal' });
+  const p=namespace+'_replica_';
+  return `
+    CREATE TABLE IF NOT EXISTS ${p}deletions (resolution_id INTEGER PRIMARY KEY, deleted_at INTEGER NOT NULL);
+    CREATE TRIGGER IF NOT EXISTS ${p}deletion_kept AFTER INSERT ON ${p}resolutions WHEN NEW.choice='local_delete' BEGIN
+      INSERT INTO ${p}deletions VALUES (NEW.id,unixepoch()*1000); END;
+    CREATE TRIGGER IF NOT EXISTS ${p}deletion_gone AFTER DELETE ON ${p}resolutions WHEN OLD.choice='local_delete' BEGIN
+      DELETE FROM ${p}deletions WHERE resolution_id=OLD.id; END;
+  `;
+}
+const DELETION_JOURNAL = /^(sync_[a-f0-9]{28})_replica_resolutions$/;
+/** The journals of one library that hold a deleted original without a time, or one kept long enough. Read-only. */
+export function dueLocalDeletions(db:ReplicaDatabase,now:number):string[] {
+  const named=(name:string)=>!!db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?").get(name);
+  return db.prepare("SELECT name FROM sqlite_schema WHERE type='table' AND name LIKE '%replica_resolutions'").all().flatMap(row=>{
+    const namespace=DELETION_JOURNAL.exec(String(row.name))?.[1];
+    if(!namespace)return [];
+    const p=namespace+'_replica_',due=named(p+'deletions')
+      ?db.prepare(`SELECT 1 FROM ${p}resolutions r LEFT JOIN ${p}deletions d ON d.resolution_id=r.id WHERE r.choice='local_delete' AND (d.deleted_at IS NULL OR d.deleted_at<=?) LIMIT 1`).get(now-LOCAL_DELETION_KEPT_MS)
+      :db.prepare(`SELECT 1 FROM ${p}resolutions WHERE choice='local_delete' LIMIT 1`).get();
+    return due?[namespace]:[];
+  });
+}
+/**
+ * Clears the originals kept for 30 days, and dates those that have no time (kept before times were written, or put back since) from now.
+ * The original's bytes are in the record itself, so the record and its bytes go in one step. Records of conflicts are never touched.
+ */
+export function sweepLocalDeletions(db:ReplicaDatabase,namespace:string,now:number):void {
+  replicaTransaction(db,()=>{
+    db.exec(replicaDeletionSchemaSql(namespace));
+    const p=namespace+'_replica_';
+    db.prepare(`INSERT INTO ${p}deletions SELECT id,? FROM ${p}resolutions WHERE choice='local_delete' AND id NOT IN (SELECT resolution_id FROM ${p}deletions)`).run(now);
+    db.prepare(`DELETE FROM ${p}resolutions WHERE choice='local_delete' AND id IN (SELECT resolution_id FROM ${p}deletions WHERE deleted_at<=?)`).run(now-LOCAL_DELETION_KEPT_MS);
+  });
 }
 
 /** Returns true only for the transaction that first initialized the technical ledger, so an owner can seed existing business rows once. */
@@ -64,14 +276,14 @@ export function initializeReplica(db: ReplicaDatabase,initialize=true): boolean 
 
 /** Owner supplies an SQL key expression; identifiers/expressions must never come from user input. */
 export function replicaMarkSql(keyExpression: string, condition = '1=1', namespace?: string): string {
-  if (namespace !== undefined && !/^[a-z][a-z0-9_]{0,40}$/.test(namespace)) throw new ActionError('sync.invalid_replica_namespace', 'INVALID_REPLICA_NAMESPACE', {kind: 'internal'});
+  if (namespace !== undefined && !/^[a-z][a-z0-9_]{0,40}$/.test(namespace)) throw new ActionError('sync.invalid_replica_namespace', 'Invalid replica namespace', { kind: 'internal', text_key: 'common.error.internal' });
   const prefix = namespace ? namespace + '_' : '';
   return `INSERT INTO ${prefix}replica_changes(key) SELECT ${keyExpression} WHERE (SELECT applying FROM ${prefix}replica_state WHERE id=1)=0 AND (${condition});`;
 }
 
 /** Trusted owner SELECT returns a column named key. Enqueue all affected keys in the business transaction. */
 export function replicaMarkRowsSql(selectKeys: string, namespace?: string): string {
-  if (namespace !== undefined && !/^[a-z][a-z0-9_]{0,40}$/.test(namespace)) throw new ActionError('sync.invalid_replica_namespace', 'INVALID_REPLICA_NAMESPACE', {kind: 'internal'});
+  if (namespace !== undefined && !/^[a-z][a-z0-9_]{0,40}$/.test(namespace)) throw new ActionError('sync.invalid_replica_namespace', 'Invalid replica namespace', { kind: 'internal', text_key: 'common.error.internal' });
   const prefix = namespace ? namespace + '_' : '';
   return `INSERT INTO ${prefix}replica_changes(key) SELECT key FROM (${selectKeys}) WHERE (SELECT applying FROM ${prefix}replica_state WHERE id=1)=0;`;
 }
@@ -102,7 +314,7 @@ export function writeReplicaExtras(db: ReplicaDatabase, key: string, extras: Rec
 /** Save a complete owner preimage before a local deletion. Call in the same owner transaction as deletion.
  * No server event/revision is invented; unuploaded originals remain durable until an explicit recovery decision.
  */
-export function retainLocalReplicaSnapshot(db:{prepare(sql:string):{run(...parameters:string[]):unknown}},key:string,value:unknown,authorize:()=>void,protection?:import('@molis-ai/molis-work-contracts/platform/sync-transport').SyncLocalProtection):void {
+export function retainLocalReplicaSnapshot(db:{prepare(sql:string):{run(...parameters:string[]):unknown}},key:string,value:unknown,authorize:()=>void,protection?:SyncLocalProtection):void {
   authorize();if(typeof key!=='string'||!key||key.length>500||value===null)throw syncError('invalid','sync.deletion_snapshot_invalid');
   // No byte cap of the platform's own: the preimage stays on this device and is never uploaded as it is. Only what the runtime cannot hold
   // (a string past V8's length, a value past SQLite's) refuses it, as the same `limit` error, and the deletion's transaction rolls back.
@@ -122,9 +334,39 @@ export function replicaTransaction<T>(db: ReplicaDatabase, run: () => T): T {
   catch(error) { rollbackPreservingError(error, () => db.exec('ROLLBACK TO replica_write; RELEASE replica_write')); throw error; }
 }
 
+const SYNC_JOURNAL_TABLE = /^(sync_[a-f0-9]{28}_)?replica_(changes|outbox|conflicts)$/;
+
+/** Read-only check across every replica journal (bare or `sync_<hash>_`-prefixed) in one SQLite library. */
+export function hasUnsettledReplicaJournals(db: ReplicaDatabase): boolean {
+  const rows = db.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND (name LIKE '%replica_changes' OR name LIKE '%replica_outbox' OR name LIKE '%replica_conflicts')").all();
+  for (const row of rows) {
+    const name = typeof row.name === 'string' ? row.name : '';
+    if (!SYNC_JOURNAL_TABLE.test(name)) continue;
+    if (db.prepare(`SELECT 1 FROM "${name}" LIMIT 1`).get()) return true;
+  }
+  return false;
+}
+
+/** Run local owner cleanup that mirrors an already-authoritative server state without queueing an upload echo. */
+export function withoutReplicaEcho<T>(db: ReplicaDatabase, run: () => T): T {
+  const state = db.prepare('SELECT applying FROM replica_state WHERE id=1').get() as { applying?: unknown } | undefined;
+  if (!state || Number(state.applying) !== 0) return run();
+  db.exec('UPDATE replica_state SET applying=1 WHERE id=1');
+  try {
+    const result = run();
+    db.exec('UPDATE replica_state SET applying=0 WHERE id=1');
+    return result;
+  } catch (error) {
+    rollbackPreservingError(error, () => db.exec('UPDATE replica_state SET applying=0 WHERE id=1'));
+    throw error;
+  }
+}
+
 /** `own`: a key only this device writes (`ownedLocally`) arrived from elsewhere; it moves head and cursor and nothing else. */
 export type ReplicaReceiveDisposition = 'ignore' | 'cursor' | 'acknowledge' | 'own' | 'conflict' | 'apply';
 export interface SqliteReplica extends SyncReplicaAdapter {
+  /** Last observed server revision for this key (0 when never observed). */
+  head(key: string): number;
   /** Read-only observation for asynchronous Host preparation; receive always decides again in its transaction. */
   inspectReceive(event: SyncEvent, options?: {retry?: boolean}): ReplicaReceiveDisposition;
   /** Whether restoring the verified cloud head needs owner lifecycle admission. */
@@ -135,7 +377,7 @@ export interface SqliteReplica extends SyncReplicaAdapter {
   nextConflictedUpload(excludeKeys:readonly string[]):SyncMutation|null;
 }
 function receiveDecision(db: ReplicaDatabase, serial: ReturnType<typeof replicaSerialization>, event: SyncEvent, options?: {retry?: boolean}, mergesConcurrent=false, ownedLocally?: (key:string)=>boolean): {kind: ReplicaReceiveDisposition; through?: number} {
-  if(!Number.isSafeInteger(event.revision)||event.revision<1||typeof event.key!=='string')throw new ActionError('sync.invalid_event', 'SYNC_INVALID_EVENT', {kind: 'internal'});
+  if(!Number.isSafeInteger(event.revision)||event.revision<1||typeof event.key!=='string')throw new ActionError('sync.invalid_event', 'Invalid sync event revision or key', { kind: 'internal', text_key: 'common.error.internal' });
   const cursor=Number(db.prepare('SELECT cursor FROM replica_state WHERE id=1').get()!.cursor);
   const head=Number(db.prepare('SELECT revision FROM replica_heads WHERE key=?').get(event.key)?.revision??0);
   if(event.revision<=cursor&&(!options?.retry||event.revision<=head))return {kind:'ignore'};
@@ -185,8 +427,8 @@ export function createSqliteReplica(db: ReplicaDatabase, owner: {
   authorizeKey?(key:string,value?:unknown):void;
   authorizeHeld?:ReplicaScopeOwner['authorizeHeld'];
   maintain?():void;
-  conflictState?: import('@molis-ai/molis-work-contracts/platform/sync-transport').SyncConflictState;
-  protection?: import('@molis-ai/molis-work-contracts/platform/sync-transport').SyncLocalProtection;
+  conflictState?: SyncConflictState;
+  protection?: SyncLocalProtection;
   /** Only for personal-sync owners whose authorization covers the whole SQLite conflict journal. */
   wholeJournalConflictPages?: boolean;
   canUpload?(key: string): boolean;
@@ -227,6 +469,19 @@ export function createSqliteReplica(db: ReplicaDatabase, owner: {
   };
   const head=(key:string)=>Number(db.prepare('SELECT revision FROM replica_heads WHERE key=?').get(key)?.revision??0);
   const cursor=()=>Number(db.prepare('SELECT cursor FROM replica_state WHERE id=1').get()!.cursor);
+  const visibleConflicts = (): ReturnType<SyncReplicaAdapter['conflicts']> => {
+    const visible: ReturnType<SyncReplicaAdapter['conflicts']> = [];
+    const eventFor = db.prepare('SELECT event FROM replica_conflicts WHERE key=?');
+    for (const row of db.prepare('SELECT key,reason,waiting FROM replica_conflicts ORDER BY key').all()) {
+      const key = String(row.key);
+      if (!replicaKeyVisible(owner, key)) continue;
+      const saved = eventFor.get(key);
+      if (saved && replicaKeyVisible(owner, key, (serial.read(saved.event, key, 'conflict') as SyncEvent).value)) {
+        visible.push({ key, reason: String(row.reason), waiting: !!row.waiting });
+      }
+    }
+    return visible;
+  };
   const setHead=(event:SyncEvent)=>db.prepare('INSERT INTO replica_heads VALUES (?,?) ON CONFLICT(key) DO UPDATE SET revision=excluded.revision').run(event.key,event.revision);
   const held=heldScope(owner);
   // Writes a copy into the owner's rows without queuing it as a change of this device.
@@ -257,7 +512,8 @@ export function createSqliteReplica(db: ReplicaDatabase, owner: {
     try{authorizeReplicaValue(scope,key);const value=load();authorizeReplicaValue(scope,key,value);return value;}catch(error){owner.authorize();
       const kind=error&&typeof error==='object'?(('kind' in error?error.kind:undefined)??('code' in error&&typeof error.code==='string'?platformErrorKind(error.code):undefined)):undefined;
       const reason=kind==='too_large'?'limit':kind==='forbidden'?'scope':kind&&kind!=='invalid'?'busy':'invalid';
-      throw syncError(reason,syncFailureCode(error,'sync.apply_failed'),{sync_key:key});}
+      const text = error instanceof ActionError && error.text_key ? { key: error.text_key, args: error.text_args } : undefined;
+      throw syncError(reason,syncFailureCode(error,'sync.apply_failed'),{sync_key:key},text);}
   };
   // `read` is for what may be sent; `readHeld` for what is only compared or kept here.
   const read=(key:string,load:()=>unknown=()=>owner.read(key))=>readIn(owner,key,load);
@@ -306,15 +562,16 @@ export function createSqliteReplica(db: ReplicaDatabase, owner: {
     const row=db.prepare(`SELECT key,MAX(seq) AS seq FROM replica_changes WHERE ${conflictFilter} AND key NOT IN (SELECT key FROM replica_outbox) GROUP BY key ORDER BY MIN(seq)`).all().find(row=>eligible(row)&&(!options?.deletionsOnly||read(String(row.key))===null));
     if(!row)return null;
     const key=String(row.key),seq=Number(row.seq);
-    const device=String(db.prepare('SELECT device FROM replica_state WHERE id=1').get()!.device);
-    const operation:SyncMutation={operationId:`${device}:${seq}`,key,base:head(key),value:read(key)};
+    // Random, not this device's sequence: a restored Home counts again from an older number, and the server never forgets an identity.
+    const operation:SyncMutation={operationId:randomUUID(),key,base:head(key),value:read(key)};
     owner.authorize();
     db.prepare('INSERT INTO replica_outbox VALUES (?,?,?)').run(key,seq,serial.write(operation,key,'outbox'));
     return operation;
   });
   const adapter: SqliteReplica = {
     ...replicaRecovery(db,owner,head,(key,value)=>apply({key,value}),restore,run=>replicaTransaction(db,run),key=>queueReplicaChange(db,key),comparison,serial),
-    cursor,
+    cursor() { owner.authorize(); const value = cursor(); owner.authorize(); return value; },
+    head(key){owner.authorize();return head(key);},
     authorizeKey(key,value){owner.authorize();if(!owner.authorizeKey)throw syncError('unsupported','sync.copy_key_check_missing');owner.authorizeKey(key,value);owner.authorize();},
     ...(owner.maintain?{maintain(){owner.authorize();owner.maintain!();owner.authorize();}}:{}),
     ...(owner.locate?{locate(key:string){owner.authorize();const target=owner.locate!(key);owner.authorize();return target;}}:{}),
@@ -385,25 +642,19 @@ export function createSqliteReplica(db: ReplicaDatabase, owner: {
       db.prepare('UPDATE replica_state SET cursor=MAX(cursor,?) WHERE id=1').run(event.revision);
     }); },
     counts() {
+      owner.authorize();
       const pendingRows = db.prepare('SELECT key FROM replica_changes UNION SELECT key FROM replica_outbox').all();
       const pending = owner.canUpload
         ? pendingRows.filter(row => owner.canUpload!(String(row.key)) !== false).length
         : pendingRows.length;
-      const conflicts = Number(db.prepare('SELECT COUNT(*) AS n FROM replica_conflicts').get()!.n);
+      const conflicts = visibleConflicts().length;
+      owner.authorize();
       return { pending, conflicts };
     },
     conflicts() {
       owner.authorize();
-      const visible: ReturnType<SyncReplicaAdapter['conflicts']> = [];
-      const eventFor = db.prepare('SELECT event FROM replica_conflicts WHERE key=?');
-      for (const row of db.prepare('SELECT key,reason,waiting FROM replica_conflicts ORDER BY key').all()) {
-        const key = String(row.key);
-        if (!replicaKeyVisible(owner, key)) continue;
-        const saved = eventFor.get(key);
-        if (saved && replicaKeyVisible(owner, key, (serial.read(saved.event, key, 'conflict') as SyncEvent).value)) {
-          visible.push({ key, reason: String(row.reason), waiting: !!row.waiting });
-        }
-      }
+      const visible = visibleConflicts();
+      owner.authorize();
       return visible;
     },
     retryWaiting(){replicaTransaction(db,()=>{
@@ -423,19 +674,22 @@ export function createSqliteReplica(db: ReplicaDatabase, owner: {
     resolve(key,choice,expectedRevision,expectedState){replicaTransaction(db,()=>{
       owner.authorize();
       const row=db.prepare('SELECT key,event,waiting FROM replica_conflicts WHERE key=?').get(key);
-      if(!row)throw new ActionError('sync.conflict_changed', 'SYNC_CONFLICT_MISSING', {kind: 'internal'});
-      if(row.waiting)throw new ActionError('sync.dependency_pending','sync.dependency_pending',{kind:'conflict'});
+      if(!row)throw new ActionError('sync.conflict_changed', 'Sync conflict no longer exists', { kind: 'conflict', text_key: 'workbench.sync-error.conflict-changed' });
+      if(row.waiting)throw new ActionError('sync.dependency_pending','Sync conflict still waiting for a dependency', { kind: 'conflict', text_key: 'workbench.sync-error.dependency-pending' });
       const event=serial.read(row.event,String(row.key),'conflict') as SyncEvent;authorizeReplicaValue(owner,key,event.value);
       if(expectedRevision!==undefined&&event.revision!==expectedRevision)throw syncError('conflict','sync.conflict_version_changed');
       if(expectedState!==undefined&&comparison(key,event,readHeld(key))!==expectedState)throw syncError('conflict','sync.comparison_changed');
-      if(choice!=='local'&&choice!=='remote')throw new ActionError('sync.conflict_choice_invalid', 'SYNC_INVALID_CHOICE', {kind: 'internal'});
+      if(choice!=='local'&&choice!=='remote')throw new ActionError('sync.conflict_choice_invalid', 'Invalid sync conflict resolution choice', { kind: 'invalid', text_key: 'workbench.sync-error.conflict-choice-invalid' });
       db.prepare('INSERT INTO replica_resolutions(key,choice,local_json,remote_json) VALUES (?,?,?,?)').run(key,choice,serial.write(readHeld(key),key,'recovery_local'),serial.write(event,key,'recovery_remote'));
+      // A copy this device never held and could not take in: keeping this device's side leaves it out here. Only a deletion the person
+      // made here goes out as one. The other copy stays in the recovery record above.
+      const leftOut=choice==='local'&&readHeld(key)===null&&!hasUnsentReplicaChange(db,key);
       if(choice==='remote')apply(event,true);
       db.prepare('DELETE FROM replica_changes WHERE key=?').run(key);
       db.prepare('DELETE FROM replica_outbox WHERE key=?').run(key);
       db.prepare('DELETE FROM replica_conflicts WHERE key=?').run(key);
       setHead(event);
-      if(choice==='local')db.prepare('INSERT INTO replica_changes(key) VALUES (?)').run(key);
+      if(choice==='local'&&!leftOut)db.prepare('INSERT INTO replica_changes(key) VALUES (?)').run(key);
       owner.authorize();
     });},
   };

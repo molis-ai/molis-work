@@ -1,14 +1,21 @@
+import { releasePage } from "./fixtures/release-pages.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
-import { createWorkbenchUiHost, pluginOnDemandStylesheet } from "@molis-ai/molis-work-app-workbench";
 import { goalsRenderers, testGoalUi as test, withGoalLocale } from "./goals-page-mount.js";
-import { GOAL_DISPLAY_STATUSES, GOALS_MOMENTUM_UI_CONTRIBUTION_ID, type GoalsMomentumItem, type GoalsMomentumBoardView } from "@molis-ai/molis-work-plugin-goals";
+import { GOAL_DISPLAY_STATUSES, type GoalsMomentumItem, type GoalsMomentumBoardView } from "@molis-ai/molis-work-plugin-goals";
 import type { GoalRelationRecord } from "@molis-ai/molis-work-plugin-goals/contract";
 import { icon, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 
-import { currentLocale } from "@molis-ai/molis-work-app-local-host";
+import { currentLocale, tightenServedCss } from "@molis-ai/molis-work-app-local-host";
+import { workbench } from "@molis-ai/molis-work-plugin-goals/registration";
 
-const GOAL_CANVAS_STYLES = pluginOnDemandStylesheet(builtinPluginUuid("goals")) ?? "";
+const GOAL_CANVAS_STYLES = workbench.stylesheet;
+assert.ok(GOAL_CANVAS_STYLES, "the Goals workbench declares a stylesheet");
+
+test("the installed Goals page ships the complete stylesheet including the canvas rules", async () => {
+  const served = releasePage(builtinPluginUuid("goals")).style;
+  assert.ok(served && served === await tightenServedCss(GOAL_CANVAS_STYLES));
+});
 
 const escapeHtml = (value: unknown) => String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 const renderer = goalsRenderers.momentum({ translate: t.text, escapeHtml, icon, currentLocale,
@@ -28,7 +35,6 @@ const columnBody = (html: string, status: string) => {
 };
 
 test("kanban keeps all visible-status columns, empty columns, and current-tree cards only", () => {
-  assert.ok(createWorkbenchUiHost().list().some(entry => entry.contribution_id === GOALS_MOMENTUM_UI_CONTRIBUTION_ID));
   const parent = item("ROOT", "Parent", "waiting");
   const child = item("APP", 'User "<title>', "in_progress");
   const ready = item("NEXT", "Next");
@@ -41,8 +47,8 @@ test("kanban keeps all visible-status columns, empty columns, and current-tree c
   assert.match(html, /goal-kanban-chevron/);
   assert.match(html, /goal-kanban-caret/);
   assert.match(html, /goal-kanban-status/);
-  // RING-05: grouped status uses the same ring and remains a static category.
-  assert.match(columnBody(html, "in_progress"), /<span class="goal-kanban-status"[^>]*>[\s\S]*data-mw-state="doing"/);
+  // RING-05: grouped status uses the same ring as the Goal's own status; 「进行中」 spins (the person's decision, 2026-12-18).
+  assert.match(columnBody(html, "in_progress"), /<span class="goal-kanban-status"[^>]*>[\s\S]*data-mw-state="running"/);
   assert.match(columnBody(html, "completed"), /data-mw-state="done"/);
   assert.doesNotMatch(html, /#icon-chevron-right/);
   assert.match(columnBody(html, "continue"), /data-goal-id="NEXT"/);
@@ -80,7 +86,7 @@ test("kanban localizes column labels without translating user titles or adding h
 
 test("Goal momentum canvas keeps each stable Goal id beside its node title", () => {
   // Moved from the retired momentum skin's rule (.momentum-node > small) to the canvas that draws the nodes now.
-  const goalIdRule = GOAL_CANVAS_STYLES.match(/\.goal-canvas-node small \{([^}]*)\}/)?.[1] ?? "";
+  const goalIdRule = GOAL_CANVAS_STYLES.match(/\.goal-canvas-node small\s*\{([^}]*)\}/)?.[1] ?? "";
   assert.match(goalIdRule, /text-overflow:\s*ellipsis/);
   assert.doesNotMatch(goalIdRule, /display:\s*none/);
 });
@@ -92,13 +98,14 @@ test("kanban CSS shares status columns on desktop and stacks groups when the pan
   assert.match(GOAL_CANVAS_STYLES, /\[data-board-view="kanban"\] > \[data-goal-kanban\] \{ display: block;/);
   assert.doesNotMatch(GOAL_CANVAS_STYLES, /@container goal-board \(max-width: 839px\)[\s\S]*\.goal-canvas-shell \.goal-kanban,/);
   assert.match(GOAL_CANVAS_STYLES, /data-board-view="list"/);
-  assert.match(GOAL_CANVAS_STYLES, /grid-template-columns: var\(--tree-width\) minmax\(0, 1fr\)/);
+  // 91B-2: an open Goal covers the list as a page of its own; the list is never narrowed into a column beside it.
+  assert.doesNotMatch(GOAL_CANVAS_STYLES, /--tree-width/);
   // D0014/D0015: the longer canonical state gets a shared responsive column; rings remain aligned across rows.
   assert.match(GOAL_CANVAS_STYLES, /grid-template-columns: minmax\(12rem, 1fr\) minmax\(6\.25rem, \.3fr\) 4\.75rem 8\.5rem auto/);
   assert.match(GOAL_CANVAS_STYLES, /body\.immersive-workbench \.goal-canvas-shell \.goal-stage-list \.tree-children/);
   assert.match(GOAL_CANVAS_STYLES, /padding-left: calc\(\(var\(--tree-depth, 0\) \+ 1\) \* 16px\)/);
   assert.match(GOAL_CANVAS_STYLES, /tree-created-meta \{/);
-  assert.match(GOAL_CANVAS_STYLES, /\[data-expanded="true"\] \.tree-created-meta,/);
+  assert.doesNotMatch(GOAL_CANVAS_STYLES, /\[data-expanded="true"\] \.tree-created-meta,/);
   assert.match(GOAL_CANVAS_STYLES, /tree-created\.is-empty \{ visibility: hidden; \}/);
   assert.match(GOAL_CANVAS_STYLES, /tree-title-line \{ grid-column: 1;/);
   assert.doesNotMatch(GOAL_CANVAS_STYLES, /tree-copy:not\(:has/);

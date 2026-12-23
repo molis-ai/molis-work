@@ -1,3 +1,4 @@
+import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { createTextReader, ownedTextRef, pluginTextOwner, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import assert from "node:assert/strict";
@@ -9,14 +10,16 @@ import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plu
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { captureRuntimeStageOwner, pluginPagesFor, runningPluginPlatform } from "@molis-ai/molis-work-app-local-host";
 import { registerPluginText } from "@molis-ai/molis-work-ui-host";
-import { BUILTIN_PLUGIN_CATALOG } from "@molis-ai/molis-work-app-workbench";
 import { pluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import m_running_plugin_text_assert from "node:assert/strict";
 import m_running_plugin_text_test from "node:test";
 import type { PluginManifest as m_running_plugin_text_PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { runningPluginText, type RunningRelease } from "@molis-ai/molis-work-app-local-host";
-import { pluginManifestDigest } from "@molis-ai/molis-work-plugin-runtime";
+import { pluginManifestDigest, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
+import { openHomePluginStore, pluginPackageText, PluginPackageStore, PREINSTALLED_LIST } from "@molis-ai/molis-work-app-local-host";
+import { installedPluginWords, pluginIdText } from "../apps/local-host/dist/ui-text-provider.js";
+import { homeWithWordedPackage, listedWord, wordedPackage } from "./fixtures/worded-installations.js";
 
 const header = "x-molis-work-page-session";
 async function pageSession(origin: string, path: string) {
@@ -170,7 +173,7 @@ test("S-ui-text-page FSS-09 the Coding page receives only its own activation pac
     assert.ok(revision);
   }
   const headers = await pageSession(f.origin, prefix + `/?openPlugin=${builtinPluginUuid("coding")}`);
-  const entry = BUILTIN_PLUGIN_CATALOG.find(row => row.manifest.plugin_uuid === builtinPluginUuid("coding"));
+  const entry = PAGE_REGISTRATIONS.find(row => row.manifest.plugin_uuid === builtinPluginUuid("coding"));
   assert.ok(entry);
   const codingPlatform = await f.host.withProject(project.reference, runtime => runningPluginPlatform(runtime.store, runtime.project_id, entry.manifest.plugin_uuid));
   assert.ok(codingPlatform);
@@ -262,5 +265,37 @@ m_running_plugin_text_test("identity 2: no platform, no source, and each durable
   }
   const otherManifest = { ...manifest, plugin_uuid: "0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb" } as m_running_plugin_text_PluginManifest;
   m_running_plugin_text_assert.equal(runningPluginText(platform({ source: { activation: source.activation, manifest: otherManifest } }), release), null, "manifest plugin id");
+});
+
+// A stopped installation's words come only from the package its own install record runs (129-6 ③): the same for a preinstalled plugin
+// and one a person installed, and none from an uninstalled row, a row of another plugin or install id, or a package a person installed
+// under a UUID the release lists (S-75), whichever way the words are asked for (by Manifest, by UUID, or with the Manifest).
+m_running_plugin_text_test("identity 3: a stopped installation reads only the package its own installed record runs", async t => {
+  const fixture = await homeWithWordedPackage(t), home = fixture.home, own = fixture.manifest.plugin_uuid;
+  const todo = PREINSTALLED_LIST.find(entry => entry.plugin_uuid === builtinPluginUuid("todo"))!.manifest;
+  const name = (manifest: m_running_plugin_text_PluginManifest) => pluginPackageText(manifest, home)?.pack("en")?.messages[(manifest.name_text as { key: string }).key];
+  m_running_plugin_text_assert.equal(name(todo), listedWord(todo, "en", "todo.directory.name"));
+  m_running_plugin_text_assert.equal(name(fixture.manifest), fixture.word("en", "worded.name"));
+  const words = (manifest: m_running_plugin_text_PluginManifest) =>
+    [pluginPackageText(manifest, home), pluginIdText(manifest.plugin_uuid, home), installedPluginWords(manifest.plugin_uuid, home)];
+  m_running_plugin_text_assert.ok(words(fixture.manifest).every(Boolean), "its own installed row gives its words every way");
+  const rows = (change: (rows: InstanceType<typeof SqlitePluginRuntimeRepository>, db: { exec(sql: string): void }) => void) => {
+    const { db } = openHomePluginStore(home);
+    try { change(new SqlitePluginRuntimeRepository(db), db); } finally { db.close(); }
+  };
+  // S-75: a package a person installed under the listed todo UUID, with words of its own, kept and named by a row with no `package_source`.
+  const taker = wordedPackage(todo.plugin_uuid), kept = new PluginPackageStore(home).save(taker.bundle, taker.pkg);
+  rows(store => {
+    const { package_source: _release, ...taken } = { ...store.get(todo.plugin_uuid)!, package_digest: kept.digest, manifest_digest: pluginManifestDigest(taker.pkg.manifest) };
+    store.save(taken);
+  });
+  m_running_plugin_text_assert.deepEqual(words(taker.pkg.manifest), [null, null, null], "a person's package under a listed UUID lends it none");
+  const worded = (() => { let row: ReturnType<InstanceType<typeof SqlitePluginRuntimeRepository>["get"]> = null; rows(store => { row = store.get(own); }); return row!; })();
+  rows(store => store.save({ ...worded, state: "uninstalled", uninstalled_at: worded.installed_at }));
+  m_running_plugin_text_assert.deepEqual(words(fixture.manifest), [null, null, null], "an uninstalled row names no words");
+  rows(store => store.save({ ...worded, plugin_id: todo.plugin_uuid }));
+  m_running_plugin_text_assert.deepEqual(words(fixture.manifest), [null, null, null], "a row of its install id naming another plugin");
+  rows((store, db) => { db.exec(`DELETE FROM plugin_runtime_installs WHERE install_id = '${own}'`); store.save({ ...worded, install_id: "another-install" }); });
+  m_running_plugin_text_assert.deepEqual(words(fixture.manifest), [null, null, null], "a row of the plugin under another install id");
 });
 }

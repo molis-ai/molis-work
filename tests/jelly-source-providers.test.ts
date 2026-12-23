@@ -4,29 +4,32 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
 import { startFixture, startService } from "./fixtures/integration-plugins.js";
-import { runWithLocale } from "../apps/local-host/dist/web-locale.js";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import test from "node:test";
 import assert from "node:assert/strict";
 import dnsPromises from "node:dns/promises";
 import http from "node:http";
 import https from "node:https";
+import { createServer, type AddressInfo, type Socket } from "node:net";
 import { EventEmitter } from "node:events";
 import { isPersonalNetworkAddress } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { syncBuiltinESMExports } from "node:module";
 import { Readable } from "node:stream";
 import { gzipSync, brotliCompressSync, deflateSync } from "node:zlib";
-import { readMaterialSource as readSource, type MaterialSourceOptions } from "../apps/local-host/dist/material-source-providers.js";
-import { assertMaterialHostAllowed, fetchMaterialPublicBytes, isMaterialPublicAddress, materialRedirectTarget, readMaterialPublicBody, resolveMaterialPublicAddresses, validateMaterialPublicURL, type MaterialPublicResponse } from "../apps/local-host/dist/material-source-reader.js";
+import { isolateProxyEnvironment } from "./fixtures/source-network.js";
+import { readMaterialSource as readSource } from "@molis-ai/molis-work-service-materials";
+import { type MaterialSourceOptions, assertMaterialHostAllowed, fetchMaterialPublicBytes, isMaterialPublicAddress, materialRedirectTarget, readMaterialPublicBody, resolveMaterialPublicAddresses, validateMaterialPublicURL, type MaterialPublicResponse } from "@molis-ai/molis-work-service-materials/testing";
+import { homeSiteReaders } from "../apps/local-host/dist/material-site-readers.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
-import { type UploadedMaterial } from "../apps/local-host/dist/material-upload.js";
+import type { MaterialExtraction } from "@molis-ai/molis-work-contracts/services/materials";
 import { ADDRESSES_NEVER_PUBLIC, ADDRESSES_PUBLIC } from "./fixtures/public-address-policy.js";
 const home = mkdtempSync(join(tmpdir(), "material-reader-"));
 test.before(async () => { await startService(home, "rss"); });
 test.after(() => rmSync(home, { recursive: true, force: true }));
-const readMaterialSource = (url: string, options?: MaterialSourceOptions) => readSource(url, { home, ...options });
+const readMaterialSource = (url: string, options?: MaterialSourceOptions) => readSource(url, { siteReader: homeSiteReaders(home), ...options });
 const page = (url: string, body: string, type = "text/html"): MaterialPublicResponse => ({ data: Buffer.from(body), type, final_url: url, status: 200 });
-const material = (text: string): UploadedMaterial => ({ text, file_name: "source.png", extractor: "test-extractor", pages: [{ number: 1, text, method: "test", confidence: null }], coverage: { status: "sufficient", processed_pages: 1, total_pages: 1, issues: [] } });
+const material = (text: string): MaterialExtraction => ({ text, extractor: "test-extractor", pages: [{ number: 1, text, method: "test", confidence: null }], coverage: { status: "sufficient", processed_pages: 1, total_pages: 1, issues: [] } });
 const noteHTML = (id: string, note: Record<string, unknown>) => `<script>window.__INITIAL_STATE__=${JSON.stringify({ note: { noteDetailMap: { [id]: { note } } } })};</script>`;
 
 test("a new integration's declared site reader handles its own page through the public material transport", async () => {
@@ -55,13 +58,13 @@ test("site readers accept only their public note or video paths", async () => {
     assert.equal(result.provider, "article");
   }
   const short = "https://b23.tv/abc";
-  await assert.rejects(readMaterialSource(short, { fetch: async () => page("https://example.com", "") }), { code: "material.source.redirect_mismatch" });
+  await assert.rejects(readMaterialSource(short, { fetch: async () => page("https://example.com", "") }), { code: "material.source.redirect_mismatch", text_key: "rss.material.error.video-redirect" });
 });
 test("a site's embedded state is read as data without evaluating scripts", async () => {
   const url = "https://www.xiaohongshu.com/explore/abc_123?token=opaque";
   const html = '<script>window.__INITIAL_STATE__={"noteDetailMap":{"abc_123":{"desc":"} undefined","missing":undefined}}}; evil()</script>';
   assert.equal((await readMaterialSource(url, { fetch: async () => page(url, html) })).text, "} undefined");
-  await assert.rejects(readMaterialSource(url, { fetch: async () => page(url, '<script>__INITIAL_STATE__={"x":(()=>{throw 1})()};</script>') }), { code: "material.source.unavailable" });
+  await assert.rejects(readMaterialSource(url, { fetch: async () => page(url, '<script>__INITIAL_STATE__={"x":(()=>{throw 1})()};</script>') }), { code: "material.source.unavailable", text_key: "rss.material.error.page-unreadable" });
 });
 test("safe reader rejects credentialed, private, mapped IPv6 and reserved destinations before a network request", async () => {
   for (const ip of ["127.0.0.1", "10.0.0.1", "169.254.169.254", "172.16.0.1", "192.168.1.1", "100.64.0.1", "198.18.0.1", "192.0.2.1", "203.0.113.1", "::1", "::ffff:127.0.0.1", "2001:db8::1", "2002:7f00:1::"]) assert.equal(isMaterialPublicAddress(ip), false, ip);
@@ -88,17 +91,17 @@ test("known proxy synthetic answers resolve through system DNS while private and
   assert.equal(calls, 1);
   for (const values of [["127.0.0.1"], ["10.0.0.1"], ["fdfe:1234::1"], ["198.18.0.58", "10.0.0.1"], ["198.18.0.58", "8.8.8.8"]]) await assert.rejects(resolveMaterialPublicAddresses("public.example", undefined, { lookup: async () => values.map(address => ({ address, family: address.includes(":") ? 6 : 4 })), lookupRecords }), { code: "material.source.private_address" });
   assert.equal(calls, 1);
-  await assert.rejects(resolveMaterialPublicAddresses("public.example", undefined, { lookup: async () => [{ address: "198.19.0.58", family: 4 }], lookupRecords: async () => [{ address: "10.0.0.1", family: 4 }] }), /内网地址/);
-  await assert.rejects(resolveMaterialPublicAddresses("public.example", undefined, { lookup: async () => [{ address: "198.19.0.58", family: 4 }], lookupRecords: async () => [] }), /内网地址/);
+  await assert.rejects(resolveMaterialPublicAddresses("public.example", undefined, { lookup: async () => [{ address: "198.19.0.58", family: 4 }], lookupRecords: async () => [{ address: "10.0.0.1", family: 4 }] }), { code: "material.source.private_address", text_key: "workbench.material.error.private-address" });
+  await assert.rejects(resolveMaterialPublicAddresses("public.example", undefined, { lookup: async () => [{ address: "198.19.0.58", family: 4 }], lookupRecords: async () => [] }), { code: "material.source.private_address", text_key: "workbench.material.error.private-address" });
   assert.deepEqual(await resolveMaterialPublicAddresses("public.example", undefined, { lookup: async () => [publicAddress], lookupRecords }), [publicAddress]); assert.equal(calls, 1);
 });
 test("public compressed bodies enforce both decoded and wire size without evaluating content", async () => {
   const text = Buffer.from("公开正文内容".repeat(30));
   for (const [encoding, compress] of [["gzip", gzipSync], ["br", brotliCompressSync], ["deflate", deflateSync]] as const) assert.deepEqual(await readMaterialPublicBody(Readable.from([compress(text)]), encoding, 4096), text);
-  await assert.rejects(readMaterialPublicBody(Readable.from([gzipSync(Buffer.from("a".repeat(100000)))]), "gzip", 1024), /解压后超过/);
-  await assert.rejects(readMaterialPublicBody(Readable.from([Buffer.alloc(2048)]), "identity", 1024), /超过读取限制/);
-  await assert.rejects(readMaterialPublicBody(Readable.from([Buffer.from("not-gzip")]), "gzip", 1024), /解压失败/);
-  await assert.rejects(readMaterialPublicBody(Readable.from([text]), "unknown", 4096), /不支持/);
+  await assert.rejects(readMaterialPublicBody(Readable.from([gzipSync(Buffer.from("a".repeat(100000)))]), "gzip", 1024), { code: "material.source.too_large", text_key: "workbench.material.error.decoded-large" });
+  await assert.rejects(readMaterialPublicBody(Readable.from([Buffer.alloc(2048)]), "identity", 1024), { code: "material.source.too_large", text_key: "workbench.material.error.page-large" });
+  await assert.rejects(readMaterialPublicBody(Readable.from([Buffer.from("not-gzip")]), "gzip", 1024), { code: "material.source.invalid_encoding", text_key: "workbench.material.error.page-format" });
+  await assert.rejects(readMaterialPublicBody(Readable.from([text]), "unknown", 4096), { code: "material.source.unsupported_encoding", text_key: "workbench.material.error.page-format" });
 });
 test("Bilibili prefers qualified subtitles in the active UI language and retains timestamps without a model download", async () => {
   const url = "https://www.bilibili.com/video/BVexample"; const seen: string[] = [];
@@ -145,7 +148,7 @@ test("B112-07 the subtitle step preserves withdrawal and cancellation, and missi
     const stop = new AbortController();
     await assert.rejects(readMaterialSource(url, { signal: stop.signal,
       beforeEffect() {
-        if (requests === 2 && mode === "revoked") throw new ActionError("actions.forbidden", "withdrawn");
+        if (requests === 2 && mode === "revoked") throw new ActionError("actions.forbidden", "withdrawn", { text_key: "" });
         if (requests === 2 && mode === "cancelled") stop.abort();
       },
       async fetch(target) {
@@ -175,13 +178,20 @@ test("Xiaohongshu exact note identity, source text and bounded images are preser
   const html = noteHTML(id, { noteId: id, title: "标题", desc: "原始正文内容", tagList: [{ name: "实践" }], imageList: [{ urlDefault: "https://cdn.example/image.png" }] });
   const result = await readMaterialSource(url, { async fetch(target, options) { if (target === url) return page(url, html); assert.equal(options?.headers?.referer, `https://www.xiaohongshu.com/explore/${id}`); assert.ok(options!.maxBytes! <= 25 * 1024 * 1024); return page(target, "image", "image/png"); }, async extractMaterial() { return material("图片上的文字"); } });
   assert.match(result.text, /原始正文内容/); assert.match(result.text, /图片上的文字/); assert.equal(result.pages?.[0]?.number, 1); assert.equal(result.coverage.status, "partial"); assert.equal(result.source_url, url);
-  await assert.rejects(readMaterialSource(url, { fetch: async () => page(url, noteHTML("different", { desc: "other" })) }), { code: "material.source.note_mismatch" });
+  // P1-31 / S4-4-P1-04: never leak raw developer error.message when image extraction fails without text_key.
+  const leaked = await runWithLocale("en", () => readMaterialSource(url, {
+    async fetch(target) { return target === url ? page(url, html) : page(target, "image", "image/png"); },
+    async extractMaterial() { throw new ActionError("material.failed", "RAW_DEV_MESSAGE_MUST_NOT_LEAK", { text_key: "" }); },
+  }));
+  assert.doesNotMatch(leaked.coverage.issues.join(" "), /RAW_DEV_MESSAGE_MUST_NOT_LEAK/u);
+  assert.match(leaked.coverage.issues.join(" "), /Couldn’t read this image/u);
+  await assert.rejects(readMaterialSource(url, { fetch: async () => page(url, noteHTML("different", { desc: "other" })) }), { code: "material.source.note_mismatch", text_key: "rss.material.error.note-mismatch" });
 });
 test("restricted and redirected-to-other-note XHS pages stay explicit failures", async () => {
   const url = "https://www.xiaohongshu.com/explore/abc";
-  await assert.rejects(readMaterialSource(url, { async fetch() { return page(url, "请登录后完成验证码"); } }), /公开页没有可读/);
-  await assert.rejects(readMaterialSource(url, { async fetch() { return page("https://www.xiaohongshu.com/explore/other", noteHTML("other", { noteId: "other", desc: "别人的内容" })); } }), /ID 不一致/);
-  await assert.rejects(readMaterialSource(url, { async fetch() { return page(url, noteHTML("abc", { noteId: "abc", title: "只有标题", tags: ["只有标签"] })); } }), /只有标题或元数据/);
+  await assert.rejects(readMaterialSource(url, { async fetch() { return page(url, "请登录后完成验证码"); } }), { code: "material.source.restricted", text_key: "rss.material.error.page-unreadable" });
+  await assert.rejects(readMaterialSource(url, { async fetch() { return page("https://www.xiaohongshu.com/explore/other", noteHTML("other", { noteId: "other", desc: "别人的内容" })); } }), { code: "material.source.note_mismatch", text_key: "rss.material.error.note-mismatch" });
+  await assert.rejects(readMaterialSource(url, { async fetch() { return page(url, noteHTML("abc", { noteId: "abc", title: "只有标题", tags: ["只有标签"] })); } }), { code: "material.source.insufficient", text_key: "rss.material.error.note-empty" });
 });
 test("Batch 112: an XHS video note keeps its original body, says the video is not transcribed, and never fetches the video", async () => {
   const url = "https://www.xiaohongshu.com/explore/abc"; const seen: string[] = [];
@@ -216,7 +226,7 @@ test("cancelled source never starts fetching", async () => {
 });
 
 test("RAC-27 source authority is checked before the first fetch, every later fetch and system DNS fallback", async () => {
-  const refusal = new ActionError("actions.forbidden", "authority withdrawn"); let fetches = 0;
+  const refusal = new ActionError("actions.forbidden", "authority withdrawn", { text_key: "" }); let fetches = 0;
   const beforeEffect = () => { throw refusal; };
   await assert.rejects(readMaterialSource("https://example.com", { beforeEffect,
     async fetch() { fetches++; throw new Error("must not fetch"); } }), error => error === refusal);
@@ -377,6 +387,7 @@ test("BL492-07 a URL written as an IP address is refused, 198.18.x.x included, w
 });
 
 test("BL492-08 a list read of an approved name that the proxy answers with 198.18.x.x is made, pinned to that address; the same name off the list is not looked up at all", async t => {
+  isolateProxyEnvironment(t); // The direct route is what pins the address through `lookup`.
   const looked: string[] = [], pinned: string[] = [];
   t.mock.method(dnsPromises, "lookup", async (hostname: string) => { looked.push(hostname); return [{ address: "198.18.0.77", family: 4 }]; });
   t.mock.method(https, "request", (_target: URL, options: { lookup(hostname: string, options: { all?: boolean }, callback: (error: null, address: string, family: number) => void): void }, onResponse: (response: unknown) => void) => {
@@ -404,9 +415,8 @@ test("Xiaohongshu and Bilibili rethrow SSRF, forbidden, and cancellation errors 
     imageList: [{ urlDefault: "https://sns-webpic-qc.xhscdn.com/pic1.jpg" }],
   });
   for (const refusalError of [
-    new ActionError("material.source.private_address", "不允许访问内网地址"),
-    new ActionError("actions.forbidden", "调用已撤权"),
-    new ActionError("material.cancelled", "已取消提取"),
+    new ActionError("material.source.private_address", "不允许访问内网地址", { text_key: "" }),
+    new ActionError("actions.forbidden", "调用已撤权", { text_key: "" }),
   ]) {
     await assert.rejects(
       readMaterialSource(xhsUrl, {
@@ -422,7 +432,7 @@ test("Xiaohongshu and Bilibili rethrow SSRF, forbidden, and cancellation errors 
   }
   const biliUrl = "https://www.bilibili.com/video/BVexample";
   const biliHtml = '<script>__INITIAL_STATE__={"videoData":{"bvid":"BVexample","cid":123,"title":"视频标题"}}</script>';
-  const ssrfError = new ActionError("material.source.private_address", "不允许访问内网地址");
+  const ssrfError = new ActionError("material.source.private_address", "不允许访问内网地址", { text_key: "" });
   await assert.rejects(
     readMaterialSource(biliUrl, {
       async fetch(target) {
@@ -438,7 +448,7 @@ test("Xiaohongshu and Bilibili rethrow SSRF, forbidden, and cancellation errors 
 
 test("F-hc-10: Bilibili and Xiaohongshu source readers rethrow authority, cancellation and policy refusals without degrading", async () => {
   const controlErrors = (): Array<{ label: string; error: Error }> => [
-    { label: "actions.forbidden", error: new ActionError("actions.forbidden", "authority withdrawn") },
+    { label: "actions.forbidden", error: new ActionError("actions.forbidden", "authority withdrawn", { text_key: "" }) },
     { label: "private_address", error: Object.assign(new Error("private address"), { code: "material.source.private_address" }) },
     { label: "domain_not_allowed", error: Object.assign(new Error("domain denied"), { code: "material.source.domain_not_allowed" }) },
     { label: "AbortError", error: Object.assign(new Error("aborted"), { name: "AbortError" }) },
@@ -635,6 +645,55 @@ test("C-04 D-19 HTTPS_PROXY tunnels to the vetted address and NO_PROXY keeps the
   }
 });
 
+// Real Node agent and sockets against a proxy on this computer: Node leaves a tunnel it is still building open when its request is destroyed.
+for (const stage of ["the CONNECT is unanswered", "the TLS handshake is unanswered"] as const) {
+  test(`behind a proxy that stalls while ${stage}, cancelling a material read rejects it and closes the proxy connection`, { timeout: 15_000 }, async t => {
+    const stalled = Promise.withResolvers<void>(), dropped = Promise.withResolvers<void>();
+    const open = new Set<Socket>(), requested: string[] = [];
+    const proxy = createServer(socket => {
+      open.add(socket);
+      socket.on("error", () => {});
+      socket.once("close", () => { open.delete(socket); dropped.resolve(); });
+      socket.once("data", head => {
+        requested.push(head.toString("latin1").split("\r\n")[0]!);
+        if (stage === "the CONNECT is unanswered") { stalled.resolve(); return; }
+        socket.once("data", () => stalled.resolve());
+        socket.write("HTTP/1.1 200 Connection established\r\n\r\n");
+      });
+    });
+    await new Promise<void>(resolve => proxy.listen(0, "127.0.0.1", resolve));
+    t.after(() => { for (const socket of open) socket.destroy(); proxy.close(); });
+    isolateProxyEnvironment(t, `http://127.0.0.1:${(proxy.address() as AddressInfo).port}`);
+    t.mock.method(dnsPromises, "lookup", async () => [{ address: "1.1.1.1", family: 4 }]);
+    syncBuiltinESMExports();
+    t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
+    const controller = new AbortController();
+    const failed = assert.rejects(fetchMaterialPublicBytes("https://docs.example/guide", { signal: controller.signal }), refusal("material.source.cancelled"));
+    await stalled.promise;
+    controller.abort();
+    await failed; await dropped.promise;
+    assert.deepEqual(requested, ["CONNECT 1.1.1.1:443 HTTP/1.1"], "the proxy is asked for the checked address, once");
+  });
+}
+
+test("a proxy that refuses the CONNECT keeps its own remedy and its connection is closed", { timeout: 15_000 }, async t => {
+  const dropped = Promise.withResolvers<void>(), open = new Set<Socket>();
+  const proxy = createServer(socket => {
+    open.add(socket);
+    socket.on("error", () => {});
+    socket.once("close", () => dropped.resolve());
+    socket.once("data", () => socket.write("HTTP/1.1 403 Forbidden\r\n\r\n"));
+  });
+  await new Promise<void>(resolve => proxy.listen(0, "127.0.0.1", resolve));
+  t.after(() => { for (const socket of open) socket.destroy(); proxy.close(); });
+  isolateProxyEnvironment(t, `http://127.0.0.1:${(proxy.address() as AddressInfo).port}`);
+  t.mock.method(dnsPromises, "lookup", async () => [{ address: "1.1.1.1", family: 4 }]);
+  syncBuiltinESMExports();
+  t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
+  await assert.rejects(fetchMaterialPublicBytes("https://docs.example/guide"), { code: "material.source.unavailable", text_key: "workbench.material.error.proxy" });
+  await dropped.promise;
+});
+
 test("C-04 D-19 a SOCKS-only material read returns the proxy remedy before sending a request", async t => {
   const vars = ["HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy", "NO_PROXY", "no_proxy"];
   const previous = vars.map(key => [key, process.env[key]] as const);
@@ -645,7 +704,7 @@ test("C-04 D-19 a SOCKS-only material read returns the proxy remedy before sendi
   try {
     process.env.ALL_PROXY = "socks5h://proxy.example:1080";
     await assert.rejects(readMaterialSource("https://docs.example.test/guide"), {
-      name: "ActionError", code: "material.source.unavailable", kind: "invalid",
+      name: "ActionError", code: "material.source.unavailable", kind: "unavailable",
       details: { reason: "proxy_configuration" }, text_key: "common.error.socks-proxy",
     });
     assert.equal(send.mock.callCount(), 0);

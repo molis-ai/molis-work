@@ -3,8 +3,9 @@ import { createRequire } from "node:module";
 import test from "node:test";
 import { pagesActions, pagesSchema, type PreparedPagesImport } from "@molis-ai/molis-work-plugin-pages";
 import { servePages } from "./fixtures/pages-runtime.js";
+import { readMaterialUploads } from "@molis-ai/molis-work-service-materials";
 
-const requirePages = createRequire(new URL("../apps/local-host/package.json", import.meta.url));
+const requirePages = createRequire(new URL("../horizontal/materials/package.json", import.meta.url));
 const { zipSync } = requirePages("fflate") as {
   zipSync(entries: Record<string, Uint8Array>, options?: { level: number }): Uint8Array;
 };
@@ -53,6 +54,11 @@ test("W5-01-PAGES-03 the Pages import reader on the project Runtime", async (t) 
   const pages = await servePages(t);
   const preparePagesImport = (files: ReadonlyArray<{ name: string; data: string }>): Promise<PreparedPagesImport> =>
     pages.bound.invoke(pagesActions.previewImport, { files: [...files] });
+  // Pages maps every material refusal to pages.invalid. Check the reader's exact reason on the same inputs as well.
+  async function refusedFiles(files: { name: string; data: string }[], refusal: { code: string; text_key: string; text_args?: Record<string, string | number> }) {
+    await assert.rejects(preparePagesImport(files), { code: "pages.invalid" });
+    await assert.rejects(readMaterialUploads(files.map(file => ({ file_name: file.name, data_base64: file.data }))), refusal);
+  }
   await t.test("Pages import reads mixed files with deterministic keys and valid editor documents", async () => {
     const files = [upload("笔记.md", "# 导入标题\n\n来自 Notion 的 **中文正文**"), upload("记录.txt", "第一行\n第二行")];
     const result = await preparePagesImport(files);
@@ -111,23 +117,23 @@ test("W5-01-PAGES-03 the Pages import reader on the project Runtime", async (t) 
     const result = await preparePagesImport([upload("图片.png", "attachment"), upload("正常.md", "正常内容")]);
     assert.equal(result.documents.length, 1);
     assert.match(result.warnings[0], /图片\.png/);
-    await assert.rejects(preparePagesImport([upload("正常.md", "正常内容"), upload("损坏.docx", "not a docx")]), /损坏|格式/);
-    await assert.rejects(preparePagesImport([upload("伪装.docx", zip({ "a.md": "no Word data" }))]), /有效的 Word/);
-    await assert.rejects(preparePagesImport([upload("损坏.zip", "not a zip")]), /损坏|格式/);
-    await assert.rejects(preparePagesImport([upload("图片.png", "attachment")]), /没有可导入/);
+    await refusedFiles([upload("正常.md", "正常内容"), upload("损坏.docx", "not a docx")], { code: "material.extraction_failed", text_key: "workbench.material.error.archive-invalid", text_args: { name: "损坏.docx" } });
+    await refusedFiles([upload("伪装.docx", zip({ "a.md": "no Word data" }))], { code: "material.extraction_failed", text_key: "workbench.material.error.docx" });
+    await refusedFiles([upload("损坏.zip", "not a zip")], { code: "material.extraction_failed", text_key: "workbench.material.error.archive-invalid", text_args: { name: "损坏.zip" } });
+    await refusedFiles([upload("图片.png", "attachment")], { code: "material.extraction_failed", text_key: "workbench.material.error.import-types" });
     // The schema (minItems: 1) now refuses an empty batch before any reader runs; the old reader checked it by hand.
     await assert.rejects(preparePagesImport([]), { code: "actions.input_invalid" });
   });
 
   await t.test("ZIP rejects traversal, encrypted entries, duplicate paths and corrupted bytes", async () => {
     for (const path of ["../evil.md", "/absolute.md", "C:\\evil.md", "nested\\..\\evil.md"]) {
-      await assert.rejects(preparePagesImport([upload("不安全.zip", zip({ [path]: "bad" }))]), /不安全/);
+      await refusedFiles([upload("不安全.zip", zip({ [path]: "bad" }))], { code: "material.extraction_failed", text_key: "workbench.material.error.archive-path" });
     }
     const encrypted = zip({ "a.md": "body" });
     const encryptedCentral = centralOffset(encrypted);
     encrypted.writeUInt16LE(encrypted.readUInt16LE(6) | 1, 6);
     encrypted.writeUInt16LE(encrypted.readUInt16LE(encryptedCentral + 8) | 1, encryptedCentral + 8);
-    await assert.rejects(preparePagesImport([upload("加密.zip", encrypted)]), /加密/);
+    await refusedFiles([upload("加密.zip", encrypted)], { code: "material.extraction_failed", text_key: "workbench.material.error.archive-locked" });
 
     const duplicate = zip({ "a.md": "A", "b.md": "B" });
     const duplicateCentral = centralOffset(duplicate);
@@ -135,11 +141,11 @@ test("W5-01-PAGES-03 the Pages import reader on the project Runtime", async (t) 
       + duplicate.readUInt16LE(duplicateCentral + 30) + duplicate.readUInt16LE(duplicateCentral + 32);
     duplicate[secondCentral + 46] = "a".charCodeAt(0);
     duplicate[duplicate.readUInt32LE(secondCentral + 42) + 30] = "a".charCodeAt(0);
-    await assert.rejects(preparePagesImport([upload("重复.zip", duplicate)]), /重复路径/);
+    await refusedFiles([upload("重复.zip", duplicate)], { code: "material.extraction_failed", text_key: "workbench.material.error.archive-duplicate" });
 
     const corrupted = zip({ "a.md": "original" });
     corrupted[30 + corrupted.readUInt16LE(26) + corrupted.readUInt16LE(28)] ^= 1;
-    await assert.rejects(preparePagesImport([upload("损坏.zip", corrupted)]), /校验码|损坏/);
+    await refusedFiles([upload("损坏.zip", corrupted)], { code: "material.extraction_failed", text_key: "workbench.material.error.archive-entry", text_args: { archive: "损坏.zip", name: "a.md" } });
   });
 
   await t.test("ZIP filenames with non-ASCII bytes must explicitly declare UTF-8", async () => {
@@ -147,7 +153,7 @@ test("W5-01-PAGES-03 the Pages import reader on the project Runtime", async (t) 
     const directory = centralOffset(archive);
     archive.writeUInt16LE(archive.readUInt16LE(6) & ~2048, 6);
     archive.writeUInt16LE(archive.readUInt16LE(directory + 8) & ~2048, directory + 8);
-    await assert.rejects(preparePagesImport([upload("旧编码.zip", archive)]), /重新导出为 UTF-8 ZIP/);
+    await refusedFiles([upload("旧编码.zip", archive)], { code: "material.extraction_failed", text_key: "workbench.material.error.archive-encoding" });
   });
 
   await t.test("size and compression limits reject entries before unsafe inflation", async () => {
@@ -155,19 +161,21 @@ test("W5-01-PAGES-03 the Pages import reader on the project Runtime", async (t) 
     const directory = centralOffset(oversized);
     oversized.writeUInt32LE(64 * 1024 * 1024 + 1, 22);
     oversized.writeUInt32LE(64 * 1024 * 1024 + 1, directory + 24);
-    await assert.rejects(preparePagesImport([upload("超限.zip", oversized)]), /Office 解压安全上限/);
+    await refusedFiles([upload("超限.zip", oversized)], { code: "material.extraction_failed", text_key: "workbench.material.error.archive-entry-large" });
 
     const compressedBomb = zip({ "a.md": "A".repeat(200_000) }, 9);
-    await assert.rejects(preparePagesImport([upload("高压缩比.zip", compressedBomb)]), /压缩比/);
+    await refusedFiles([upload("高压缩比.zip", compressedBomb)], { code: "material.extraction_failed", text_key: "workbench.material.error.archive-ratio" });
 
     // Forge a small originalSize in both headers: bounded inflation must still reject it.
     compressedBomb.writeUInt32LE(10, 22);
     compressedBomb.writeUInt32LE(10, centralOffset(compressedBomb) + 24);
-    await assert.rejects(preparePagesImport([upload("伪造大小.zip", compressedBomb)]), /损坏|安全限制/);
+    await refusedFiles([upload("伪造大小.zip", compressedBomb)], { code: "material.extraction_failed", text_key: "workbench.material.error.archive-invalid" });
 
     // SLIM-20-L1o: plain documents do not consume an archive expansion budget.
     const largePlain = Buffer.from(" ".repeat(10 * 1024 * 1024) + "文末");
-    await assert.rejects(preparePagesImport([upload("长文.txt", largePlain)]), /单篇文档正文不能超过 1 MB/);
+    await assert.rejects(preparePagesImport([upload("长文.txt", largePlain)]), {
+      code: "pages.invalid", text_key: "pages.error.import-too-large", text_args: { name: "长文.txt", limit: 1 },
+    });
   });
 
   await t.test("all documents import while archive entry and expansion limits protect the batch", async () => {
@@ -176,7 +184,7 @@ test("W5-01-PAGES-03 the Pages import reader on the project Runtime", async (t) 
     assert.deepEqual(imported.documents.map(document => document.name).sort(), Object.keys(documents).map(name => "文档.zip / " + name).sort());
     assert.ok(JSON.stringify(imported.documents.find(document => document.name === "文档.zip / 100.md")?.body).includes("body-100"));
     const entries = Object.fromEntries(Array.from({ length: 5001 }, (_, index) => [`${index}.png`, ""]));
-    await assert.rejects(preparePagesImport([upload("太多文件.zip", zip(entries))]), /条目合计不能超过 5000/);
+    await refusedFiles([upload("太多文件.zip", zip(entries))], { code: "material.extraction_failed", text_key: "workbench.material.error.archive-count", text_args: { limit: 5000 } });
 
     const block = Buffer.alloc(16 * 1024);
     let seed = 42;
@@ -187,12 +195,12 @@ test("W5-01-PAGES-03 the Pages import reader on the project Runtime", async (t) 
     // Repeated random blocks keep the compression ratio below 200, while 5 x 5 MiB exceeds the budget.
     const largeEntry = Buffer.concat(Array.from({ length: 320 }, () => block));
     const aggregate = zip(Object.fromEntries(Array.from({ length: 5 }, (_, index) => [`${index}.png`, largeEntry])), 1);
-    await assert.rejects(preparePagesImport([upload("总解压超限.zip", aggregate)]), /20 MiB/);
+    await refusedFiles([upload("总解压超限.zip", aggregate)], { code: "material.extraction_failed", text_key: "workbench.material.error.archive-size" });
   });
 
   await t.test("invalid base64 and invalid text encoding reject before producing documents", async () => {
-    await assert.rejects(preparePagesImport([{ name: "bad.md", data: "%%%=" }]), /编码无效/);
-    await assert.rejects(preparePagesImport([upload("bad.md", new Uint8Array([0xc0, 0xaf]))]), /编码无效/);
-    await assert.rejects(preparePagesImport([upload("binary.txt", new Uint8Array([65, 0, 66]))]), /二进制/);
+    await refusedFiles([{ name: "bad.md", data: "%%%=" }], { code: "material.invalid_document", text_key: "workbench.material.error.invalid-upload", text_args: { name: "bad.md" } });
+    await refusedFiles([upload("bad.md", new Uint8Array([0xc0, 0xaf]))], { code: "material.extraction_failed", text_key: "workbench.material.error.encoding" });
+    await refusedFiles([upload("binary.txt", new Uint8Array([65, 0, 66]))], { code: "material.extraction_failed", text_key: "workbench.material.error.binary" });
   });
 });

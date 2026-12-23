@@ -1,18 +1,19 @@
-import { createHash } from "node:crypto";
+import { goalAction } from "./contract/goal-actions.js";
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ActionError, bindActionHandler, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ProjectTrustedDecision } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { finishPage, orderedCursor, pageFields, pageSchema, pageSize } from "./pagination.js";
-import { isRecord, nullableSchema as nullable } from "@molis-ai/molis-work-plugin-sdk";
+import { isRecord, nullableSchema as nullable, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import type { GoalPageRequest } from "./action-schema.js";
 import type { GoalEventApplication } from "./goal-event-application.js";
-import type { GoalSourceReviewOffer } from "./contract/goal-entry-actions.js";
+import type { GoalSourceReviewOffer } from "./contract/goal-actions.js";
 import { WORKSPACE_FILE_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { MATERIAL_REF_SCHEMA, type MaterialRef, type MaterialsPinnedResult, type MaterialsReadResult } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { GOAL_MATERIAL_SNAPSHOT_SOURCE, GOAL_PLUGIN_OBJECT_SOURCE, goalMaterialSnapshotRef, goalPluginObjectRef, parseGoalMaterialSnapshotRef, parseGoalPluginObjectRef,
   type GoalAcceptanceReading, type GoalInputBindingRecord, type GoalInputBindingsApi } from "./contract/goals.js";
-import { CONTEXT_LEDGER_WRITE_PERMISSION, goalAction, goalActor, isDirectGoalHuman, personAsked, usingServices } from "./action-contract.js";
+import { CONTEXT_LEDGER_WRITE_PERMISSION, goalActor, isDirectGoalHuman, personAsked, usingServices } from "./action-schema.js";
 import { text, identifier, boolean, object, enumeration, goalConfirmedInputSchema, goalEntryActions, type GoalConfirmedInput } from "./contract/goal-actions.js";
 export type { GoalConfirmedInput } from "./contract/goal-actions.js";
 
@@ -134,7 +135,7 @@ export function createGoalsInputActionHandlers(projectId: string, inputs: Pick<G
       state: record.state, created_at: record.created_at, snapshot_digest: record.snapshot_digest, readable: false } : null;
   };
   const active = () => inputs.list().map(view).filter((item): item is GoalBoundObject => !!item && item.state !== "inactive");
-  const requireGoal = (goalId: string) => { if (!goalExists(goalId)) throw new ActionError("goals.not_found", "找不到这个目标"); };
+  const requireGoal = (goalId: string) => { if (!goalExists(goalId)) throw new ActionError("goals.not_found", "Goal not found", { text_key: "goals.error.not-found" }); };
   /** The fixed versions among `items`, read back as the caller: their exact reference and file, or left as they are when unreadable. */
   const restored = async (caller: ActionExecutionContext, items: GoalBoundObject[]): Promise<GoalBoundObject[]> => {
     const fixed = items.flatMap(item => { const version = item.subject.kind === GOAL_MATERIAL_SNAPSHOT_SOURCE ? parseGoalMaterialSnapshotRef(item.subject.id) : null; return version ? [version] : []; });
@@ -149,7 +150,7 @@ export function createGoalsInputActionHandlers(projectId: string, inputs: Pick<G
   /** A fixed version, checked with the materials service as the caller before anything is written: it must be its own snapshot, readable now. */
   const bindFixed = async (caller: ActionExecutionContext, value: MaterialBinding) => {
     const ref = value.ref;
-    if (ref.pin.mode !== "snapshot") throw new ActionError("actions.input_invalid", "这里只收平台资料固定下来的版本；跟着原文的资料请按对象关联");
+    if (ref.pin.mode !== "snapshot") throw new ActionError("actions.input_invalid", "Material input requires a fixed version", { text_key: "goals.error.fixed-version-required" });
     ports.read(() => requireGoal(value.goal_id));
     const read = await ports.readMaterial(caller, ref);
     const version = ref.pin.version, locator = goalMaterialSnapshotRef(version);
@@ -161,7 +162,7 @@ export function createGoalsInputActionHandlers(projectId: string, inputs: Pick<G
       if (existing) return { binding: shown(existing), replayed: true };
       const record: GoalInputBindingRecord = { binding_id: crypto.randomUUID(), project_id: projectId, goal_id: value.goal_id, input_name: value.title || read.title,
         source_type: GOAL_MATERIAL_SNAPSHOT_SOURCE, source_ref: locator, snapshot_digest: read.read_revision, state: "confirmed",
-        reason: "用户关联的固定资料", created_by: goalActor(caller).actor_id, created_at: new Date().toISOString() };
+        reason: tryUiText("goals.input.reason-fixed-material") ?? "Fixed material linked by user", created_by: goalActor(caller).actor_id, created_at: new Date().toISOString() };
       inputs.register(record);
       return { binding: shown(view(record)!), replayed: false };
     });
@@ -175,13 +176,13 @@ export function createGoalsInputActionHandlers(projectId: string, inputs: Pick<G
         if (existing) return { binding: existing, replayed: true };
         const record: GoalInputBindingRecord = { binding_id: crypto.randomUUID(), project_id: projectId, goal_id: value.goal_id, input_name: value.title,
           source_type: GOAL_PLUGIN_OBJECT_SOURCE, source_ref: goalPluginObjectRef(value.subject), snapshot_digest: digestOf(value.read_revision), state: "confirmed",
-          reason: "用户关联的资料", created_by: goalActor(caller).actor_id, created_at: new Date().toISOString() };
+          reason: tryUiText("goals.input.reason-linked-material") ?? "Material linked by user", created_by: goalActor(caller).actor_id, created_at: new Date().toISOString() };
         inputs.register(record);
         return { binding: view(record)!, replayed: false };
       });
     }),
     bindActionHandler(goalsInputActions.confirm, (value, caller) => {
-      if (!goalExists(value.goal_id)) throw new ActionError("goals.not_found", "找不到这个目标");
+      if (!goalExists(value.goal_id)) throw new ActionError("goals.not_found", "Goal not found", { text_key: "goals.error.not-found" });
       const kept = CONFIRMED_SOURCES[value.source.kind];
       const locator = `${kept.locator}${value.source.id}`;
       const view = (record: GoalInputBindingRecord) => confirmedView(record, { kind: value.source.kind, id: value.source.id });
@@ -189,7 +190,7 @@ export function createGoalsInputActionHandlers(projectId: string, inputs: Pick<G
         && record.source_ref === locator && record.state !== "inactive");
       const person = personAsked(caller, value.source.kind);
       // The person's confirmation is not answered with someone else's proposal as if it were settled: accepting it is its own step.
-      if (existing?.state === "proposed" && person) throw new ActionError("goals.input_proposed", "这条来源已被提议为输入，等你认可；请在目标的输入里认可或移除它");
+      if (existing?.state === "proposed" && person) throw new ActionError("goals.input_proposed", "Source is already proposed as an input", { text_key: "goals.error.input-proposed" });
       if (existing) return { binding: view(existing), replayed: true };
       // The person decides what a Goal took as input, also through the source owner's action they called (`personAsked`); everyone else proposes.
       const record: GoalInputBindingRecord = { binding_id: `${kept.receipt}${crypto.randomUUID()}`, project_id: projectId, goal_id: value.goal_id,
@@ -200,28 +201,28 @@ export function createGoalsInputActionHandlers(projectId: string, inputs: Pick<G
       return { binding: view(record), replayed: false };
     }),
     bindActionHandler(goalsInputActions.accept, (value, caller) => {
-      if (!isDirectGoalHuman(caller)) throw new ActionError("actions.forbidden", "只有用户本人可以认可待确认的输入");
-      if (!goalExists(value.goal_id)) throw new ActionError("goals.not_found", "找不到这个目标");
+      if (!isDirectGoalHuman(caller)) throw new ActionError("actions.forbidden", "Input acceptance requires a direct user action", { text_key: "goals.error.input-person-only" });
+      if (!goalExists(value.goal_id)) throw new ActionError("goals.not_found", "Goal not found", { text_key: "goals.error.not-found" });
       const find = () => inputs.list().find(item => item.binding_id === value.binding_id && item.goal_id === value.goal_id);
       const found = find(), source = found && keptSource(found);
-      if (!found || !source) throw new ActionError("goals.not_found", "找不到这条输入");
-      if (found.state === "inactive") throw new ActionError("goals.input_released", "这条输入已经移除，不能再认可");
+      if (!found || !source) throw new ActionError("goals.not_found", "Goal input not found", { text_key: "goals.error.input-missing" });
+      if (found.state === "inactive") throw new ActionError("goals.input_released", "Removed input cannot be accepted", { text_key: "goals.error.input-removed" });
       if (found.state === "proposed") {
-        if (!inputs.accept) throw new ActionError("actions.unavailable", "当前环境不能认可输入");
+        if (!inputs.accept) throw new ActionError("actions.unavailable", "Input acceptance is unavailable", { text_key: "common.error.unavailable" });
         inputs.accept(found.binding_id);
       }
       // Read again: a call that came in between may have settled it the other way.
       const settled = find();
-      if (!settled || settled.state === "inactive") throw new ActionError("goals.input_released", "这条输入已经移除，不能再认可");
+      if (!settled || settled.state === "inactive") throw new ActionError("goals.input_released", "Removed input cannot be accepted", { text_key: "goals.error.input-removed" });
       return { binding: confirmedView(settled, source), replayed: found.state !== "proposed" };
     }),
     bindActionHandler(goalsInputActions.release, (value, caller) => {
       const found = inputs.list().find(item => item.binding_id === value.binding_id && item.goal_id === value.goal_id);
       const bound = found?.source_type === GOAL_PLUGIN_OBJECT_SOURCE || found?.source_type === GOAL_MATERIAL_SNAPSHOT_SOURCE;
-      if (!found || (!bound && !keptSource(found))) throw new ActionError("goals.not_found", "找不到这条输入");
+      if (!found || (!bound && !keptSource(found))) throw new ActionError("goals.not_found", "Goal input not found", { text_key: "goals.error.input-missing" });
       // The person decides what a Goal took as input: others withdraw what they proposed, and only the person takes off a confirmed one.
-      if (!bound && found.state === "confirmed" && !isDirectGoalHuman(caller)) throw new ActionError("goals.input_confirmed", "已确认的输入只能由用户移除");
-      if (!inputs.deactivate) throw new ActionError("actions.unavailable", "当前环境不能移除输入");
+      if (!bound && found.state === "confirmed" && !isDirectGoalHuman(caller)) throw new ActionError("goals.input_confirmed", "Only a direct user action may remove a confirmed input", { text_key: "goals.error.input-confirmed" });
+      if (!inputs.deactivate) throw new ActionError("actions.unavailable", "Input removal is unavailable", { text_key: "common.error.unavailable" });
       return { released: inputs.deactivate(value.binding_id) };
     }),
     bindActionHandler(goalsInputActions.list, (request, caller) => bindingPage(request,
@@ -236,8 +237,8 @@ export function createGoalsInputActionHandlers(projectId: string, inputs: Pick<G
 
 /** Includes binding history so a file that returns to an earlier version can be reviewed again. */
 function sourceReviewVersion(binding: GoalInputBindingRecord, latest: string): string {
-  return createHash("sha256").update(JSON.stringify([binding.binding_id, binding.goal_id, binding.source_ref,
-    binding.snapshot_digest, binding.reason, latest])).digest("hex");
+  return sha256Json([binding.binding_id, binding.goal_id, binding.source_ref,
+    binding.snapshot_digest, binding.reason, latest]);
 }
 
 interface GoalSourceReviewAudit extends Pick<GoalEventApplication, "recordNote" | "recordTrustedDecision"> {
@@ -246,20 +247,20 @@ interface GoalSourceReviewAudit extends Pick<GoalEventApplication, "recordNote" 
 
 export function createGoalSourceReviewHandlers(projectId: string, inputs: GoalInputBindingsApi, goalExists: (goalId: string) => boolean,
   ports: Pick<GoalsInputPorts, "read" | "write" | "readMaterial">, currentDecision: () => ProjectTrustedDecision | undefined, audit: GoalSourceReviewAudit): ActionHandlerBinding[] {
-  const stale = () => new ActionError("actions.conflict", "原文或这条引用已变化，请重新查看后再复核");
+  const stale = () => new ActionError("actions.conflict", "The source or its reference changed during review", { text_key: "goals.error.source-stale" });
   const find = (goalId: string, bindingId: string, expectedOldDigest: string) => {
     const binding = inputs.list().find(row => row.binding_id === bindingId && row.goal_id === goalId && row.state === "confirmed");
     const ref = binding?.source_type === GOAL_PLUGIN_OBJECT_SOURCE ? parseGoalPluginObjectRef(binding.source_ref) : null;
-    if (!binding || ref?.kind !== WORKSPACE_FILE_SUBJECT_KIND || !goalExists(goalId)) throw new ActionError("goals.not_found", "找不到待复核的来源引用");
+    if (!binding || ref?.kind !== WORKSPACE_FILE_SUBJECT_KIND || !goalExists(goalId)) throw new ActionError("goals.not_found", "Source reference not found for review", { text_key: "goals.error.source-missing" });
     if (binding.snapshot_digest !== expectedOldDigest) throw stale();
     return { binding, ref };
   };
   return [
     bindActionHandler(goalEntryActions.inputsReviewSource, async ({ request_id, draft }, caller): Promise<GoalSourceReviewOffer> => {
-      if (!isDirectGoalHuman(caller) || caller.user_action?.source !== "web") throw new ActionError("actions.forbidden", "请在目标页面复核这条来源");
+      if (!isDirectGoalHuman(caller) || caller.user_action?.source !== "web") throw new ActionError("actions.forbidden", "Source review requires the goal page", { text_key: "goals.error.review-on-goal" });
       if (!isRecord(draft) || typeof draft.goal_id !== "string" || typeof draft.expected_old_digest !== "string"
         || typeof draft.observed_new_digest !== "string" || (draft.note !== undefined && typeof draft.note !== "string")) {
-        throw new ActionError("actions.input_invalid", "请先查看原文的当前版本");
+        throw new ActionError("actions.input_invalid", "Current source version has not been viewed", { text_key: "goals.error.view-source-first" });
       }
       const { goal_id, expected_old_digest, observed_new_digest, note } = draft;
       const { binding, ref } = ports.read(() => find(goal_id, request_id, expected_old_digest));
@@ -277,16 +278,18 @@ export function createGoalSourceReviewHandlers(projectId: string, inputs: GoalIn
       const acceptance = await audit.readAcceptance(caller, input.goal_id);
       return ports.write(caller, () => {
         const proof = currentDecision();
-        if (proof?.source.entry.source !== "web") throw new ActionError("actions.forbidden", "请在目标页面复核这条来源");
+        if (proof?.source.entry.source !== "web") throw new ActionError("actions.forbidden", "Source review requires the goal page", { text_key: "goals.error.review-on-goal" });
         const { goal_id, binding_id, expected_old_digest, observed_new_digest, decision, note } = input;
         const { binding } = find(goal_id, binding_id, expected_old_digest);
         const target = proof.review.target;
         if (target.subject.kind !== "goal" || target.subject.id !== goal_id
           || target.version !== sourceReviewVersion(binding, observed_new_digest)) throw stale();
-        if (!inputs.acknowledgeSourceChange) throw new ActionError("actions.unavailable", "当前无法保存来源复核结果");
+        if (!inputs.acknowledgeSourceChange) throw new ActionError("actions.unavailable", "Source review writer is unavailable", { text_key: "common.error.unavailable" });
         const nextDigest = decision === "adopt_latest" ? observed_new_digest : null;
-        const outcome = nextDigest ? "人工已复核来源变更" : "人工已移除来源引用";
-        const reason = `${outcome}（${proof.decided_at}）${note ? "：" + note : ""}`;
+        const outcome = nextDigest
+          ? (tryUiText("goals.input.source-reviewed") ?? "Source change reviewed by person")
+          : (tryUiText("goals.input.source-removed") ?? "Source reference removed by person");
+        const reason = `${outcome} (${proof.decided_at})${note ? `: ${note}` : ""}`;
         if (!inputs.acknowledgeSourceChange(binding_id, expected_old_digest, nextDigest, reason)) throw stale();
         // The approval is paired with immutable Goal history in this transaction. Its event scope grants no further action.
         const actor_id = proof.actor_id, actor_kind = "user" as const;

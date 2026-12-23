@@ -1,50 +1,47 @@
-# 提示词登记
+# Prompt registry
 
-平台里写给模型看的每一段文字都在这里登记、改写、取用和记用量：平台自带的、插件声明的、本人自己写的。一段提示词由主人（`owner_id`）和编号（`prompt_id`）认定，只有一份正文（平台与官方插件的用英文写），没有版本号，正文的 sha-256 就说明了用的是哪一份。
+Every piece of text the platform writes for a model is registered, overridden, looked up and counted here: the platform's own, the ones plugins declare, and the ones the person writes. A prompt is identified by its owner (`owner_id`) and its id (`prompt_id`). It has one body (English for the platform and preinstalled plugins) and no version number; the sha-256 of the body says which copy was used.
 
-包名：`@molis-ai/molis-work-service-prompts`。工作区内部包，由 Host 在 `apps/local-host/src/agent-definitions` 装配。
+Package name: `@molis-ai/molis-work-service-prompts`. It is an internal workspace package, assembled by the Host in `apps/local-host/src/agent-definitions`.
 
-## 一次典型调用
+## A typical call
 
-插件的动作处理器调 `services.model.complete({ prompt_id, data })`。Host 认出是哪个安装在调，把它正在运行的 Manifest 声明交给 `PromptRegister.prepare`：没有声明的编号直接拒绝；本人改过的用本人那份，没改过的用随包的正文；声明了 `reply_language: "follow"` 的，在最后补一句回复语言。得到的 `system` 作为系统提示词、`user`（就是 `data`）作为用户消息分开发给模型。真正发出去时记一次用量（哪份正文、本人的第几次改写、谁调的），重试不重复记。
+A plugin's action handler calls `services.model.complete({ prompt_id, data })`. The Host recognizes which install is calling and hands its running Manifest declaration to `PromptRegister.prepare`. An id that is not declared is refused at once. If the person has overridden the prompt, their copy is used; if not, the body shipped in the package is used. If the declaration has `reply_language: "follow"`, one reply-language sentence is added at the end. The resulting `system` goes to the model as the system prompt and `user` (which is `data`) goes as the user message, kept apart. When the call is really sent, one usage record is written (which body, which override of the person's, who called). A retry does not record again.
 
-草稿和模型服务都从宿主取得调用实例的声明。同一插件的不同安装或同时运行的新旧内容各用自己的默认正文，共用本人对这段提示词的改写。保存、导入和双向同步都用 `isPromptEditBody` 拒绝空串和全空白正文，有效正文原样保存。
+Drafts and the model service both get the declaration of the calling instance from the Host. Different installs of the same plugin, or old and new contents running at the same time, each use their own default body and share the person's override of that prompt. Save, import and two-way sync all use `isPromptEditBody` to refuse an empty or all-whitespace body; a valid body is saved exactly as given.
 
-Agent 的一轮走 `inForce`，角色由几段 `kind: "agent"` 的提示词按层组成，每段取当前有效的正文，冻结进这一轮的记录。仅仅读取、派发前取消或授权被拒不记使用，发出后即使模型失败也记一次。团队模型调用等回答返回且成员仍有权接收后才记。
+An Agent turn goes through `inForce`. A role is made of several `kind: "agent"` prompts in layers; each takes its currently effective body and freezes it into the record of that turn. A plain read, a cancel before dispatch, or a refused grant records no use. Once the call has been sent, one use is recorded even if the model then fails. A team model call records only after the answer returns and the member still has the right to receive it.
 
-## 从哪里读代码
+## Where to read the code
 
-| 文件 | 用途 |
+| File | Purpose |
 | --- | --- |
-| [src/register.ts](src/register.ts) | `PromptRegister`：登记、设置页读到的样子、保存与恢复默认、取有效正文、直接调用的两路文字、用量 |
-| [src/text.ts](src/text.ts) | 正文哈希、`composePrompt`（把几段整段拼起来）、`fillPrompt`（填程序算出来的值）、唯一的一句回复语言 |
-| [src/own-texts.ts](src/own-texts.ts) | `openOwnPromptTexts`：本人自己写的正文（角色指令），由 Host 交给拥有那条记录的模块，和记录在同一个事务里读写 |
-| [src/schema.ts](src/schema.ts) | `home/home.db` 里的表：`prompt_edits`、`prompt_edit_history`、`prompt_calls`、`prompt_own_texts` |
-| [src/replication.ts](src/replication.ts) | 本人的改写在自己几台设备之间同步 |
-| [src/portable.ts](src/portable.ts) | 一条改写的同步副本长什么样、能不能离开本机（带路径、像密钥或超过 384 KB 的只留在本机）；设置页与同步问的是同一处 |
+| [src/index.ts](src/index.ts) | `PromptRegister` (registration, settings views, save/reset/bringIn, effective body, direct-call `prepare`, usage) and `promptEditsReplica` (syncing the person's overrides between their own devices) |
+| [src/text.ts](src/text.ts) | The body hash, `composePrompt`, `fillPrompt`, `REPLY_LANGUAGE` / `replyLanguageLine`, `instructionBudgetText`, the project guidance frame `PROJECT_GUIDANCE` / `projectGuidancePrompt`, and `PromptSelection` |
+| [src/storage.ts](src/storage.ts) | The `home/home.db` schema (`prompt_edits`, `prompt_edit_history`, `prompt_calls`, `prompt_own_texts`), `openOwnPromptTexts`, `isPromptEditBody`, `readPromptEdit`/`writePromptEdit`, and portable sync record encoding (`PROMPT_RECORD_BYTES`, `promptRecord`, `promptSyncBlock`) |
 
-合同在 `@molis-ai/molis-work-contracts/platform/model-prompts`（声明、调用与校验）和 `@molis-ai/molis-work-contracts/services/prompts`（设置页视图、改写文件与错误码）。
+The contracts are in `@molis-ai/molis-work-contracts/platform/model-prompts` (declaration, call and validation) and `@molis-ai/molis-work-contracts/services/prompts` (settings page view, override file and error codes).
 
-## 本地开发
+## Local development
 
-以下命令在**仓库根目录**执行，使用 Node.js 24+ 与仓库配置的 pnpm。
+Run the commands below in the **repository root**, with Node.js 24+ and the pnpm the repository configures.
 
 ```bash
 pnpm --filter @molis-ai/molis-work-service-prompts typecheck
 pnpm --filter @molis-ai/molis-work-service-prompts build
 ```
 
-## 开发要求
+## Development requirements
 
-- 负责：登记、本人的改写与历史、取有效正文、系统提示词与数据分开、回复语言那一句、用量、改写同步、本人自写正文的存取。
-- 不负责：正文写什么（各主人负责）、标题与用途用哪种语言显示（Host 传入 `PromptWords`）、调哪个模型、发送与授权、技能正文（仍在 Agent 定义登记）、设置页界面。
-- 公开入口：`@molis-ai/molis-work-service-prompts`（`src/index.ts`，经 `dist` 导出）。
-- 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-plugin-sdk`、`@molis-ai/molis-work-storage`、`@molis-ai/molis-work-sync-journal`。方向：不依赖 Host、模块或插件（[包边界规则](../../docs/system/PACKAGE-BOUNDARIES.md)第 1 节）。
-- 修改权：`save`、`reset`、`bringIn` 都要 `PromptEditor`，登记处对每一次写入问一次 `mayEdit(key)`，答「否」就以 `prompts.edit_not_allowed` 拒绝，什么都不写。答案由 Host 从统一权限服务取（`asset:edit:prompt:<key>`，默认只有本人）。同步写入不经过这里，用的是本人对这次同步的授权。
-- 不变量：（安全不变量 [S-protected-prompt-override](../../docs/system/security-invariants/S-protected-prompt-override.md)）
-  - 没有登记的一律拒绝，从不原样放行。
-  - `internal` 的提示词不显示、不导出、不同步，任何改写都拒绝；库被直接改过也不生效。
-  - 本人和材料的文字只进 `data`，从不拼进指令；`fillPrompt` 只填程序算出来的值。
-  - 默认正文变了，本人的改写照旧生效，设置页标出“默认已更新”，由本人决定。
-- 改动后必跑：`node scripts/run-tests.mjs tests/prompt-register.test.ts tests/prompt-registration.test.ts tests/security-invariants-protected-prompts.test.ts tests/agent-definitions.test.ts tests/reply-language.test.ts`
-- 相关手册：[docs/platform/PROLOGUE-AI.md](../../docs/platform/PROLOGUE-AI.md) 第 4 节与第 13 节；通用要求见 [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../docs/system/DEVELOPMENT-REQUIREMENTS.md)。
+- Owns: registration, the person's overrides and history, getting the effective body, keeping the system prompt and the data apart, the reply-language sentence, usage, override sync, storing and reading the bodies the person wrote.
+- Does not own: what a body says (each owner decides; the project guidance shell is the platform's own and lives in this package), which language a title and purpose are shown in (the Host passes in `PromptWords`), which model is called, sending and grants, Skill bodies (still registered in the Agent definition), the settings page UI.
+- Public entry: `@molis-ai/molis-work-service-prompts` (`src/index.ts`, exported through `dist`).
+- Depends on: `@molis-ai/molis-work-contracts`, `@molis-ai/molis-work-plugin-sdk`, `@molis-ai/molis-work-storage`, `@molis-ai/molis-work-sync-journal`. Direction: it does not depend on the Host, Modules or plugins ([package boundary rules](../../docs/system/PACKAGE-BOUNDARIES.md) section 1).
+- Edit rights: `save`, `reset` and `bringIn` all need a `PromptEditor`. For every write the registry asks `mayEdit(key)` once; if the answer is no, it refuses with `prompts.edit_not_allowed` and writes nothing. The Host gets the answer from the Unified Permission Service (`asset:edit:prompt:<key>`, by default only the person). A sync write does not pass through here; it uses the person's grant for that sync.
+- Invariants: (security invariant [S-protected-prompt-override](../../docs/system/security-invariants/S-protected-prompt-override.md))
+  - An id that is not registered is always refused, never passed through as it is.
+  - An `internal` prompt is not shown, not exported and not synced, and every override of it is refused; it also has no effect if the database was edited directly.
+  - The person's words and materials go only into `data` and are never joined into the instructions; `fillPrompt` fills only values the program computed.
+  - When a default body changes, the person's override keeps working, the settings page marks "Default updated", and the person decides.
+- Run after a change: `node scripts/run-tests.mjs tests/prompt-register.test.ts tests/prompt-registration.test.ts tests/security-invariants-protected-prompts.test.ts tests/agent-definitions.test.ts tests/reply-language.test.ts`
+- Related handbooks: [docs/platform/PROLOGUE-AI.md](../../docs/platform/PROLOGUE-AI.md) section 4 and section 13; for the general requirements see [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../docs/system/DEVELOPMENT-REQUIREMENTS.md).

@@ -1,20 +1,23 @@
 import type { InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { ShelfRecipeId } from "./contract.js";
+import { materialFormatOf } from "@molis-ai/molis-work-contracts/services/materials";
+import { cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
+import type { ShelfClipboardRecord, ShelfItemKind, ShelfMethodRecipe, ShelfRecipeId } from "./contract.js";
 
 export const id = { type: "string", minLength: 1, maxLength: 200 } as const;
 /** Shared physical limit for text intake, in Unicode code points. */
 export const SHELF_TEXT_MAX_CHARACTERS = 2_000_000;
+export const SHORTCUT_PREFIX = "shortcut:";
 const textBuffer = `A single paste exceeding ${SHELF_TEXT_MAX_CHARACTERS} Unicode characters is refused.`;
 const nullableText = { type: ["string", "null"] } as const;
 
 export const admitInput = {
   type: "object",
   properties: {
-    text: { type: "string", title: "文字", description: textBuffer }, title: { type: "string", title: "标题" },
-    filename: { type: "string", maxLength: 500, title: "文件名" }, bytes_base64: { type: "string", maxLength: 128 * 1024 * 1024, title: "文件内容（Base64）" }, mime: { type: "string", maxLength: 200, title: "文件类型" },
-    sensitive: { type: "boolean", title: "敏感文件标记" },
-    reference_only: { type: "boolean", title: "仅保存引用" },
-    size_bytes: { type: "integer", minimum: 0, title: "文件大小（字节）" },
+    text: { type: "string", title: "Text", title_text: { key: "shelf.field.text" }, description: textBuffer }, title: { type: "string", title: "Title", title_text: { key: "shelf.field.title" } },
+    filename: { type: "string", maxLength: 500, title: "File name", title_text: { key: "shelf.field.filename" } }, bytes_base64: { type: "string", maxLength: 128 * 1024 * 1024, title: "File content (Base64)", title_text: { key: "shelf.field.bytes" } }, mime: { type: "string", maxLength: 200, title: "File type", title_text: { key: "shelf.field.mime" } },
+    sensitive: { type: "boolean", title: "Marked as sensitive", title_text: { key: "shelf.field.sensitive" } },
+    reference_only: { type: "boolean", title: "Keep a reference only", title_text: { key: "shelf.field.reference-only" } },
+    size_bytes: { type: "integer", minimum: 0, title: "File size (bytes)", title_text: { key: "shelf.field.size" } },
   },
   required: [],
 } as const;
@@ -27,6 +30,17 @@ export const jobInput = <const R extends readonly ShelfRecipeId[]>(recipes: R) =
     option_id: nullableText, shortcut_id: nullableText },
   required: ["recipe"], anyOf: [{ required: ["item_id"] }, { required: ["item_ids"] }],
 } as const);
+/** What the person has in the editor, saved or not, and the materials to run it on. */
+export const tryInput = <const K extends readonly ShelfItemKind[], const M extends readonly ShelfMethodRecipe[]>(kinds: K, methods: M) => ({
+  type: "object",
+  properties: {
+    prompt: { type: "string", minLength: 1 }, name: { type: "string" }, replaces: { type: "string", enum: methods },
+    kinds: { type: "array", items: { type: "string", enum: kinds } },
+    item_ids: { type: "array", minItems: 1, maxItems: 50, items: id }, option_id: nullableText,
+  },
+  required: ["prompt", "item_ids"],
+} as const);
+export type ShelfTryRecipeInput = InferActionInput<ReturnType<typeof tryInput<readonly ShelfItemKind[], readonly ShelfMethodRecipe[]>>>;
 export type ShelfRunJobInput = InferActionInput<ReturnType<typeof jobInput>>;
 
 export const clipInput = {
@@ -36,3 +50,59 @@ export const clipInput = {
   required: ["text"],
 } as const;
 export type ShelfClipboardOptions = Omit<InferActionInput<typeof clipInput>, "text">;
+
+export function editableFile(kind: string, name: string): boolean {
+  if (kind === "pdf" || kind === "image" || kind === "folder" || kind === "url" || kind === "website") return false;
+  const format = materialFormatOf(name);
+  if (format?.extractor === "html") return false;
+  return kind === "markdown" || kind === "text" || format?.extractor === "text"
+    || format?.extractor === "data" || format?.editable_source === true;
+}
+
+/** `报价.pdf` + 「摘要」 → `报价-摘要.md`, shared by backend job steps and the browser confirmation sheet. */
+export function shortcutOutputName(sourceName: string, actionName: string, fallbackAction = "动作"): string {
+  const base = String(sourceName || "").replace(/\.[^.]+$/u, "") || "output";
+  const action = String(actionName || "").replace(/[\\/:*?"<>|]/gu, "").trim() || fallbackAction;
+  return `${base}-${action}.md`;
+}
+
+export function shortcutIdFromSlot(slot: string): string | null {
+  if (!slot.startsWith(SHORTCUT_PREFIX)) return null;
+  const value = slot.slice(SHORTCUT_PREFIX.length);
+  return value || null;
+}
+
+/** Split a filename into `[stem, ext]` so long stems truncate while extensions stay visible; URLs stay whole. */
+export function splitDisplayFilename(name: string): readonly [string, string] | null {
+  const match = name.includes("://") ? null : name.match(/^(.+?)(\.[A-Za-z0-9]{1,8})$/);
+  return match && match[1].length >= 2 ? [match[1], match[2]] : null;
+}
+
+export function isConcealedClipboard(types: readonly string[] = []): boolean {
+  return types.some((type) => /org\.nspasteboard\.(concealedtype|autogeneratedtype|transienttype)/iu.test(type));
+}
+
+export function isHttpUrl(text: string): boolean {
+  try {
+    const protocol = new URL(text.trim()).protocol;
+    return protocol === "http:" || protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * How a clip is named where it is listed: a link by its site, a text by its opening words on one line. Display only (decision 91):
+ * the clip keeps the copied text whole and stores no title cut from it; opening the clip shows all of it.
+ */
+export function clipLabel(clip: Pick<ShelfClipboardRecord, "kind" | "body">): string {
+  if (clip.kind === "url") {
+    try {
+      const host = new URL(clip.body).hostname;
+      if (host) return host;
+    } catch {
+      /* named by its text */
+    }
+  }
+  return cutWithEllipsis(clip.body.replace(/\s+/gu, " ").trim(), 40, { prefixLength: 40, trimEnd: true });
+}

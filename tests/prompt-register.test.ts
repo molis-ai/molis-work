@@ -11,6 +11,7 @@ import { PersonalSync } from "@molis-ai/molis-work-module-sync-replication";
 import { ensureStorageSpace, personalStorageSpace } from "@molis-ai/molis-work-storage";
 import { syncRoundResponse } from "./fixtures/sync-round.js";
 import type { PromptDefinition } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { PromptOwnerRegistration } from "@molis-ai/molis-work-contracts/services/prompts";
 import { REPLY_LANGUAGE, PROMPT_TABLES_SQL, PROMPT_USES_KEPT, PromptRegister, composePrompt, fillPrompt, promptEditsReplica, promptHash, replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
 
@@ -42,6 +43,63 @@ test("a call sends its instructions and its data on separate channels, with the 
   assert.equal(register.prepare(call("extract")).system, "Do extract.");
 });
 
+test("before prompts merge and deduplicate their declared skills with the main prompt in order, and refuse missing skills or omitted methods", t => {
+  const { db, register } = open();
+  t.after(() => db.close());
+  const ref = (skill_id: string, plugin_id = PLUGIN): SkillRef => ({ source: { kind: "plugin", plugin_id }, skill_id });
+  const s1 = ref("alpha"), s2 = ref("beta"), s3 = ref("gamma"), s4 = ref("delta"), missing = ref("missing");
+  register.register(owner([
+    prompt("before-a", { reply_language: "none", skills: [s1, s2] }),
+    prompt("before-b", { reply_language: "none", skills: [s2, s3] }),
+    prompt("main", { reply_language: "follow", skills: [s1, s4] }),
+    prompt("plain-main", { reply_language: "none" }),
+    prompt("plain-before", { reply_language: "none" }),
+    prompt("before-missing", { reply_language: "none", skills: [missing] }),
+  ]));
+  const bodies = new Map<string, string>([
+    ["alpha", "Skill alpha."],
+    ["beta", "Skill beta."],
+    ["gamma", "Skill gamma."],
+    ["delta", "Skill delta."],
+  ]);
+  const received: SkillRef[][] = [];
+  const methods = (refs: readonly SkillRef[]) => {
+    received.push([...refs]);
+    return refs.map(item => {
+      const body = bodies.get(item.skill_id);
+      if (!body) throw new Error(`missing skill ${item.skill_id}`);
+      return body;
+    });
+  };
+
+  const merged = register.prepare(call("main", "DATA", { before: ["before-a", "before-b"], methods }));
+  assert.deepEqual(received, [[s1, s2, s3, s4]]);
+  assert.equal(merged.system, `Do before-a.\n\nDo before-b.\n\nDo main.\n\nSkill alpha.\n\nSkill beta.\n\nSkill gamma.\n\nSkill delta.\n\n${replyLanguageLine("日本語")}`);
+  assert.deepEqual(merged.instructionParts().map(part => part.body), [
+    "Do before-a.", "Do before-b.", "Do main.", "Skill alpha.", "Skill beta.", "Skill gamma.", "Skill delta.", replyLanguageLine("日本語"),
+  ]);
+  merged.recordUse();
+  const usedIds = ["before-a", "before-b", "main"].map(id => register.uses(`${PLUGIN}/${id}`)[0]?.call_id);
+  assert.ok(usedIds[0] && usedIds.every(id => id === usedIds[0]), "all participating prompts share one recorded call_id");
+
+  received.length = 0;
+  const beforeOnly = register.prepare(call("plain-main", "DATA", { before: ["before-a"], methods }));
+  assert.deepEqual(received, [[s1, s2]]);
+  assert.equal(beforeOnly.system, "Do before-a.\n\nDo plain-main.\n\nSkill alpha.\n\nSkill beta.");
+  assert.throws(() => register.prepare(call("plain-main", "DATA", { before: ["before-a"] })), code("prompts.invalid"));
+
+  const usesBeforeRefusal = register.uses(`${PLUGIN}/before-missing`).length;
+  assert.throws(() => register.prepare(call("plain-main", "DATA", { before: ["before-missing"], methods })), /missing skill missing/);
+  assert.equal(register.uses(`${PLUGIN}/before-missing`).length, usesBeforeRefusal);
+
+  received.length = 0;
+  const plain = register.prepare(call("plain-main", "DATA", { before: ["plain-before"], methods }));
+  assert.deepEqual(received, []);
+  assert.equal(plain.system, "Do plain-before.\n\nDo plain-main.");
+
+  assert.throws(() => register.prepare(call("plain-main", "DATA", { declared: [prompt("plain-main", { reply_language: "none", skills: [s1] })], methods })), code("prompts.not_found"));
+});
+
 test("save, import confirmation and sync reject blank edits before changing history or the outbox", t => {
   const { db, register } = open(), key = `${PLUGIN}/write`, by = allowedEditor(ACTOR);
   t.after(() => db.close());
@@ -57,7 +115,7 @@ test("save, import confirmation and sync reject blank edits before changing hist
   const before = snapshot();
   let revision = 0;
   for (const body of ["", "   ", "\r\n", "\t", "\uFEFF", "\u3000", " \n\t\uFEFF\u3000"]) {
-    assert.throws(() => register.save(key, body, by), code("prompts.invalid"));
+    assert.throws(() => register.save(key, body, by), { code: "prompts.invalid", text_key: "workbench.prompts.error.empty" });
     assert.deepEqual(snapshot(), before);
     const data = { format: "molis.prompt-overrides", format_version: 1, exported_at: "2026-12-11T00:00:00Z",
       overrides: [{ owner_id: PLUGIN, prompt_id: "receive", title: "Receive", base_hash, body }] };

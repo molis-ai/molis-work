@@ -3,13 +3,15 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import { MolisWorkLocalHost, builtinMarketDirectory, installHostUiText, installedStageSection, openHomePluginStore, readHomePluginInstallations } from "@molis-ai/molis-work-app-local-host";
-import { clientPluginDirectory, pluginDirectoryFor, railEntries, type PluginDirectoryEntry } from "@molis-ai/molis-work-app-workbench";
+import { MolisWorkLocalHost, pagePluginDirectory, installHostUiText, openHomePluginStore, readHomePluginInstallations } from "@molis-ai/molis-work-app-local-host";
+import { clientPluginDirectory, pluginDirectoryFor, railEntries, renderStagePage, type PluginDirectoryEntry } from "@molis-ai/molis-work-app-workbench";
 import type { UiViewDeclaration } from "@molis-ai/molis-work-contracts/platform/ui";
 import { projectDirectoryWords } from "@molis-ai/molis-work-ui-host";
+import { installedStagePath } from "../apps/local-host/dist/installed-stage-identity.js";
 import { packageManifest } from "./fixtures/code-package.js";
 import { openTestHome, serveTestHost } from "./fixtures/test-home.js";
-import { pluginDocuments } from "./fixtures/plugin-documents.js";
+import { platformDocuments } from "./fixtures/frame-documents.js";
+import { assertReleaseInstallations } from "./fixtures/plugin-installations.js";
 
 // BL-713 (PG-011; specs/archive/repository-anti-corruption/slices/pg011-pg017-remaining.md §5, T-401): the parts of a Home package's stage that need
 // no sandbox, so they run on Linux CI as well. `home-plugin-stage-navigation.test.ts` installs a signed package and runs it in the macOS
@@ -25,17 +27,19 @@ test("RAC-2620.1 SCS-11 installed stages defer the exact installation, and only 
   const installation = { scope: "project", install_id: "install", installation_generation: "generation", version: "1.0.0", manifest_digest: "digest" } as const;
   // The stage's words come from the Host's text context, as a page the Host serves has it.
   installHostUiText();
-  const stage = installedStageSection({ pluginId, label: "Notes & <Tasks>", prefix: "/projects/p", installation });
+  const title = "Notes & <Tasks>", contribution_id = pluginId + ".notes";
+  const manifest = packageManifest("notes-publisher", { pluginId, name: title });
+  manifest.ui = { contributions: [contribution_id], views: [{ slot: "stage", view_id: "notes", title, contribution_id }] };
+  const stage = renderStagePage(manifest, { descriptor: { contribution_id, kind: "primary-page", label: title, slots: [],
+    surfaces: [{ surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" }] } },
+  { title, projection: installedStagePath("/projects/p", pluginId, installation) }).html;
   assert.match(stage, new RegExp(`data-work-surface="${pluginId}" data-work-surface-label="Notes &amp; &lt;Tasks&gt;"`, "u"));
   assert.ok(stage.includes(`data-installed-plugin="${pluginId}" data-plugin-page-source="/projects/p/plugins/${pluginId}?frame=workbench&amp;installation=${encodeURIComponent(JSON.stringify(installation))}" data-deferred-surface hidden`));
   assert.doesNotMatch(stage, /<iframe\b/u, "the package is loaded when its surface opens");
-  assert.deepEqual(pluginDocuments(stage), [
-    '<link rel="stylesheet" href="/assets/molis-work-plugins/' + pluginId + '.css"><main class="installed-plugin-page" data-installed-plugin="' + pluginId + '"></main>',
-  ]);
-  const content = "<p>Declared project page</p>";
-  const page = installedStageSection({ pluginId, label: "Notes", prefix: "/projects/p", installation, html: content });
-  assert.ok(!page.includes(content));
-  assert.ok(pluginDocuments(page)[0]?.includes('data-installed-plugin="' + pluginId + '">' + content + '</main>'));
+  assert.deepEqual(platformDocuments(stage), []);
+  const source = /data-plugin-initial>(.*?)<\/script>/su.exec(stage);
+  assert.ok(source);
+  assert.deepEqual(JSON.parse(source[1]!), { query: false, styles: [] }, "the package supplies its own stylesheet, outside the shell");
   // Two packages installed in the Home and a third supplied by the project.
   const pkg = (id: string, name: string, marks: Partial<PluginDirectoryEntry>, glyph?: string): PluginDirectoryEntry => ({ plugin_id: id, name, ...marks,
     ui: { views: [{ view_id: "app", slot: "stage", title: name, ...glyph ? { icon: glyph } : {} }] } } as PluginDirectoryEntry);
@@ -50,7 +54,7 @@ test("RAC-2620.1 SCS-11 installed stages defer the exact installation, and only 
   assert.equal(entry(local)?.group, null, "a package a project runs is not the person's own");
   const plus = clientPluginDirectory(directory);
   assert.ok([notes, books, local].every(id => plus.some(entry => entry.id === id && !("personal" in entry))));
-  assert.ok(builtinMarketDirectory().every(entry => !("personal" in entry)));
+  assert.ok(pagePluginDirectory().every(entry => !("personal" in entry)));
 });
 
 test("BL-912 U1 an external package's tab uses its opening Manifest view and carries the individual retention preferences", () => {
@@ -75,7 +79,7 @@ test("BL-912 U1 an external package's tab uses its opening Manifest view and car
   assert.deepEqual(tabFor(nav, { ...stage, keep_alive: false }).keep_alive_views, []);
 });
 
-test("RAC-2621.4 a page key nothing registers has no page, framed or not, even as the first request after a start; a built-in Home plugin's key frames no package", async t => {
+test("RAC-2621.4 unknown page keys stay absent on first read and a preinstalled project stage opens from its installation", async t => {
   const first = await openTestHome(t);
   await first.close(); await first.host.close();
   const host = new MolisWorkLocalHost({ homeDirectory: first.home, completeText: null });
@@ -90,21 +94,22 @@ test("RAC-2621.4 a page key nothing registers has no page, framed or not, even a
         assert.ok(!text.includes('"mode":"code"') && !text.includes("page_id"), `${key}${query}: no installed page and no page token is given out`);
       }
     }
-    // A built-in plugin's key frames no package, even in a project that turned the plugin on: its stage is drawn by the plugin-stage
-    // route, so this address gives out no installed page and no page token.
     const plugin = builtinPluginUuid("work-brief");
     const project = await served.createProject("Brief", [plugin]);
-    const framed = await fetch(`${served.origin}/projects/${project.project_id}/plugins/${plugin}?frame=workbench`);
+    const page = `/projects/${project.project_id}/plugins/${plugin}`;
+    const framed = await fetch(`${served.origin}${page}?frame=workbench`);
     const framedText = await framed.text();
-    assert.equal(framed.status, 404, "a built-in plugin's UUID frames no installed package");
-    assert.ok(!framedText.includes('"mode":"code"') && !framedText.includes("page_id") && !framedText.includes("?frame=workbench"), "no installed page or page token is given out for a built-in plugin");
+    assert.equal(framed.status, 200);
+    assert.ok(framedText.includes('"mode":"code"') && framedText.includes('"page_id"'));
+    assert.ok(framedText.includes(page + "/client.mjs?v="), "the page names the installed package's client");
     const response = await fetch(`${served.origin}/projects/${project.project_id}/?openPlugin=${plugin}`);
     assert.equal(response.status, 200);
     assert.match(response.headers.get("content-type") || "", /^text\/html/i);
     const builtin = await response.text();
-    assert.ok(builtin.includes(plugin));
-    assert.ok(builtin.includes("data-work-brief-body"));
-    assert.ok(!builtin.includes('"mode":"code"') && !builtin.includes("?frame=workbench"), "the answer is not an installed package's page");
+    assert.ok(builtin.includes(`data-work-surface="${plugin}"`), "the workbench offers the brief in its own stage");
+    assert.ok(!builtin.includes("data-work-brief-body"), "only the authorized frame draws the brief");
+    assert.ok(builtin.includes(`data-installed-plugin="${plugin}" data-plugin-page-source="${page}?frame=workbench&amp;installation=`));
+    assert.ok(!builtin.includes(page + "/client.mjs?"), "the parent never embeds the package's client address");
   } finally { await served.close(); await host.close(); }
 });
 
@@ -114,13 +119,13 @@ test("RAC-2621.5 a Home whose plugin library breaks refuses reads of the install
   const host = new MolisWorkLocalHost({ homeDirectory: first.home, completeText: null });
   try {
     openHomePluginStore(first.home).db.close();
-    assert.deepEqual(readHomePluginInstallations(first.home), [], "a fresh Home holds no installed package");
+    assertReleaseInstallations(first.home);
     // The library breaks while the Home runs: reading its installations fails, while the built-in market directory still reads cleanly.
     const library = new DatabaseSync(join(first.home, "home", "home.db"));
     try {
       library.prepare("INSERT INTO plugin_runtime_installs (install_id, record_json) VALUES (?, ?)").run("corrupt-row", "{not-json");
       assert.throws(() => readHomePluginInstallations(first.home), SyntaxError, "the library really is unreadable now");
-      assert.ok(builtinMarketDirectory().length > 0);
+      assert.ok(pagePluginDirectory().length > 0);
     } finally { library.prepare("DELETE FROM plugin_runtime_installs WHERE install_id = ?").run("corrupt-row"); library.close(); }
   } finally { await host.close(); }
 });

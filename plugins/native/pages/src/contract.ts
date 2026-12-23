@@ -28,6 +28,9 @@ export function pagesBodyContent<T>(body: T): T {
   return content as T;
 }
 
+/** What a folder's deletion took apart, as `pages.folders.delete` answers it and `pages.folders.restore` takes it back. */
+export interface PagesRemovedFolder { id: string; title: string; document_ids: string[] }
+
 export interface PagesFolder {
   readonly id: string;
   readonly project_id: string;
@@ -49,6 +52,11 @@ export interface PagesRecord {
    * versions when the document is read, never stored on the row.
    */
   readonly fixed_ordinal: number;
+  /**
+   * Only on a template, a document kept to start others from. It names the template wherever it goes: moving it to another space, or
+   * publishing it into a project, keeps the key while ids and versions differ; a copy gets its own.
+   */
+  readonly template_key?: string;
   readonly created_at: string;
   readonly updated_at: string;
   readonly version: number;
@@ -81,6 +89,8 @@ export interface PagesGenerationRecord {
   readonly title: string;
   readonly error: string | null;
   readonly updated_at: string;
+  /** The model's answer stopped at its output limit; the document holds what came back. */
+  readonly truncated?: true;
 }
 
 /** A text anchor follows its stable comment mark through ProseMirror transactions. */

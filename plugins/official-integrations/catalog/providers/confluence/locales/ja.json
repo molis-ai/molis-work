@@ -27,6 +27,9 @@
     "confluence.page.comment": "Confluence のページにコメント",
     "confluence.page.comment.description": "選択した Confluence ページの下部にコメントを投稿します。",
     "confluence.page.update": "Confluence ページを更新",
-    "confluence.page.update.help": "page_id と id に同じページ ID を指定し、次のバージョン番号、タイトル、ストレージ形式の本文全体を送信します。"
+    "confluence.page.update.help": "page_id と id に同じページ ID を指定し、次のバージョン番号、タイトル、ストレージ形式の本文全体を送信します。",
+    "confluence.does.things": "ページ",
+    "confluence.does.writes": "作成・変更・コメント",
+    "confluence.does.watches": "ページの更新"
   }
 }

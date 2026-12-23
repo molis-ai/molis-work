@@ -10,7 +10,8 @@ import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http"
 import { ActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ONBOARDING_DOCUMENTS_INPUT_SCHEMA, ONBOARDING_DOCUMENTS_RESULT_SCHEMA } from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
-import { homeAgentDefinitions, homeConnectorDirectory, homeIntegrationRegistry, IntegrationRegistry, offerProjectAutomation, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { homeAgentDefinitions, homeIntegrationRegistry, IntegrationRegistry, offerProjectAutomation } from "@molis-ai/molis-work-app-local-host";
+import { homeConnectorDirectory, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { observationActions, type ObservationQueryOutput } from "@molis-ai/molis-work-contracts/services/observation";
 import type { AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { AUTOMATION_ADOPTION_PROVIDER_ID, automationAdoptionActions, type AutomationOfferResult, type AutomationReport, type AutomationReportSaveResult } from "@molis-ai/molis-work-contracts/services/automation-recommender";
@@ -23,6 +24,7 @@ import { contentBundle } from "./fixtures/content-package.js";
 import { sandboxTimeout, operate, operationsOf, person } from "./fixtures/home-sandbox.js";
 import { openTestHome, type TestHome, type TestProject } from "./fixtures/test-home.js";
 import { homeSqlitePath, readVersionedFile } from "@molis-ai/molis-work-storage";
+import { pageTextForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
 
 /**
  * The Assistant bringing up a project's automation and turning it on (specs/automation-recommender §7; AUT-03, AUT-06, AUT-07, AUT-08; SLIM-19 BLIND-28):
@@ -378,10 +380,15 @@ test("SCAF-02 SCAF-03 an interrupted adoption leaves an undo receipt which a fre
     fault = () => {
       if (!skills().some(row => row.state === "auto")) return;
       reached = true;
-      throw new ActionError(code, "Fixture stopped the original call after its skill write");
+      throw new ActionError(code, "Fixture stopped the original call after its skill write", { text_key: "" });
     };
-    try { await sample.run().catch(error => assert.match(String(error), /Fixture stopped|取消|拒绝/i)); }
-    finally { fault = undefined; }
+    try {
+      // The refusal keeps the fault's code; its words are the Workbench dictionary's, since the skill write could not be restored while the fault lasted.
+      await assert.rejects(sample.run(), {
+        code,
+        message: pageTextForPacks("zh", [shippedPagePack("workbench", "zh")])("workbench.automation-adoption.reconcile-skills"),
+      });
+    } finally { fault = undefined; }
     assert.ok(reached, "the skill owner committed before the fault");
     assert.equal(skills().filter(row => row.state === "auto").length, 1);
     assert.equal((await scan(fixture, project)).preferences?.choices.length, 0);
@@ -409,7 +416,7 @@ test("SCAF-02 AUT-06 a downstream preparation failure after a skill write restor
     if (!skills().some(row => row.state === "auto")) return;
     reached = true;
     failPrepare = undefined;
-    throw new ActionError("actions.service_unavailable", "Fixture preparation failed after skill commit");
+    throw new ActionError("actions.service_unavailable", "Fixture preparation failed after skill commit", { text_key: "" });
   };
   try { assert.equal((await sample.run()).status, "failed"); }
   finally { failPrepare = undefined; }

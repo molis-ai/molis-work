@@ -7,4 +7,4 @@ Use this to extract work from email, files, minutes, a web page or the current o
 5. To check for missed tasks, look for newly arrived materials rather than the existing Todo list. Find relevant sources via `find-capabilities` (Inbox, Feed, email, project materials, minutes). Read the last seven days' originals and follow steps 2–4. Report only new work or changes to existing work. If there are none, say so and state the sources and period checked. Merely listing existing due dates and states does not check for omissions.
 6. To assess impact, read the message and related Todo items and say which plans change and how. Submit proposed updates as a staged result; update directly only if requested.
 
-The person's tasks are read and written through Todo's `todo.*` capabilities, not your own `update-todo` work list. Do not invent an owner, date, priority or completion state.
+The person's tasks are read and written through Todo's `todo.*` capabilities, not this conversation's own board. Do not invent an owner, date, priority or completion state.

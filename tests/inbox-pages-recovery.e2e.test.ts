@@ -1,24 +1,36 @@
 import assert from "node:assert/strict";
 import { writeFile } from "node:fs/promises";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import { homePrompts, replyLanguage } from "@molis-ai/molis-work-app-local-host";
+import type { PagesGenerationRecord } from "@molis-ai/molis-work-plugin-pages/contract";
 import { replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
 import { MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { extractFencedMaterials } from "./fixtures/fenced-materials.js";
 import { recordingTextModel, wireSystem, wireText } from "./fixtures/recording-text-model.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
-import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
+import { observePageRefresh, pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { seedBoard } from "./fixtures/goal-application.js";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import { pageText } from "./fixtures/page-text.js";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
 
-test("Inbox restores an unedited preset in the current language and preserves an identical manual edit through Pages retries", { timeout: 140_000 }, async t => {
+type Locale = "zh" | "en" | "ja";
+const verify = "inbox.client.list-open-questions-available-evidence-missing-evidence-practica";
+const verifyTask = JSON.stringify({ mode: "verify" });
+const zh = pageText("zh", "inbox", "pages");
+const en = pageText("en", "inbox", "pages");
+const ja = pageText("ja", "inbox", "pages");
+/** What Pages stores for a blank draft: a diagnostic for developers, never the words a person reads. */
+const EMPTY_DRAFT_DIAGNOSTIC = "Writing model returned an empty draft";
+const field = `document.querySelector('[data-inbox-compose][open] textarea[name="instructions"]')`;
+
+async function prepareInbox(t: TestContext) {
   let model: Awaited<ReturnType<typeof recordingTextModel>>;
   let answer = "  \n"; // A blank draft fails through Pages validation and leaves a recoverable generation.
   const b = await openGoalBrowser(t, "user", seedBoard, undefined, undefined, undefined, {
     projectPlugins: ["feed", "inbox", "pages"],
+    requireChrome: true,
     prepareHome: async home => { model = await recordingTextModel(t, home, () => answer); },
   });
   assert.ok(b?.projectId);
@@ -42,18 +54,13 @@ test("Inbox restores an unedited preset in the current language and preserves an
     body: "报道只引述了厂商的说法，原始销售数据尚未公开。", occurredAt: new Date().toISOString(), attention: false });
   feed.ensureInboxEntryForFeedItem(projectId, item.item_id, "manual");
   const inbox = await pluginFrameBrowser(t, b, builtinPluginUuid("inbox"));
-  const target = '[data-inbox-compose][open] textarea[name="instructions"]';
-  const field = `document.querySelector('${target}')`;
-  const verify = "inbox.client.list-open-questions-available-evidence-missing-evidence-practica";
-  const compose = "inbox.client.write-concise-synthesis-selected-materials-separate-facts-author";
-  const open = async (locale: "zh" | "en" | "ja", width: number) => {
+  const open = async (locale: Locale, width: number) => {
     await command("Emulation.setDeviceMetricsOverride", { width, height: 840, deviceScaleFactor: 1, mobile: false }, sessionId);
     const url = `${b.origin}/locale?lang=${locale}&next=/projects/${projectId}/?openPlugin=${builtinPluginUuid("inbox")}`;
     await b.navigate(() => command("Page.navigate", { url }, sessionId));
     await inbox.waitFor("document.querySelector('[data-inbox-row]')");
     await inbox.click("[data-inbox-row]");
     await inbox.waitFor(`document.querySelector('[data-inbox-compose-mode="verify"]')?.offsetWidth`);
-    return pageText(locale, "inbox", "pages");
   };
   const checkEditor = async (expected: string, name: string) => {
     await inbox.waitFor(field);
@@ -92,6 +99,28 @@ test("Inbox restores an unedited preset in the current language and preserves an
     assert.ok(saved.every(row => row.status === "failed" && row.document_id === null));
     return saved[0]!;
   };
+  /** The words the Inbox shows for a request's failure, in the page's current language: in the open dialog's list, or the entry's own. */
+  const resultText = (id: string, area = "[data-inbox-entry-results]") => inbox.evaluate<string>(`document.querySelector('${area} [data-inbox-compose-request="${id}"] span').textContent`);
+  /** The stored row keeps the developer diagnostic only; the person reads the dictionary words, so those are checked where they are shown. */
+  const checkFailure = async (record: { request_id: string; error?: string | null }, words: string) => {
+    assert.equal(record.error, EMPTY_DRAFT_DIAGNOSTIC);
+    assert.ok((await resultText(record.request_id, "[data-inbox-compose-results]")).includes(words), words);
+  };
+  const submitOriginal = async (words: string) => {
+    const original = await submit(1);
+    await checkFailure(original, words);
+    assert.equal(original.mode, "verify");
+    assert.equal(original.instructions, "");
+    assert.equal(original.inputs[0]?.title, title);
+    return original;
+  };
+  const saveToPages = async (text: string) => {
+    answer = text;
+    await inbox.click("[data-inbox-compose] button[type=submit]");
+    const pages = await pluginFrameBrowser(t, b, builtinPluginUuid("pages"));
+    await pages.waitFor(`document.querySelector(".ProseMirror")?.textContent.includes(${JSON.stringify(answer)})`, 30_000);
+    return stored();
+  };
   const later = async () => {
     await inbox.click("[data-inbox-compose] footer [data-inbox-compose-close]");
     await inbox.waitFor("!document.querySelector('[data-inbox-compose][open]')");
@@ -100,8 +129,96 @@ test("Inbox restores an unedited preset in the current language and preserves an
     const selector = `[data-inbox-entry-results] [data-inbox-compose-request="${id}"] button`;
     await inbox.waitFor(`document.querySelector('${selector}')?.offsetWidth`);
     await inbox.click(selector);
+    // Opening the dialog fills the editor immediately, but its result list loads separately.
+    await inbox.waitFor(`document.querySelector('[data-inbox-compose][open] [data-inbox-compose-request="${id}"]')`);
   };
-  const zh = await open("zh", 1440);
+  const checkCalls = (expected: { locale: Locale; saved: PagesGenerationRecord; task: string }[]) => {
+    const base = registry.inForce(owner, id);
+    const notice = registry.uses(MATERIALS_NOTICE.owner_id + "/" + MATERIALS_NOTICE.prompt_id);
+    const receipts = uses();
+    assert.equal(sent.length, expected.length);
+    assert.equal(receipts.length, expected.length);
+    assert.equal(new Set(receipts.map(use => use.call_id)).size, expected.length);
+    assert.ok(receipts.every(use => use.hash === base.use.hash && notice.some(n => n.call_id === use.call_id)));
+    for (const [index, { locale, saved, task }] of expected.entries()) {
+      const wire = sent[index]!, system = wireSystem(wire), user = wireText(wire);
+      const block = extractFencedMaterials(user);
+      assert.ok(block);
+      // An edit gets a new capture time. A retry must reuse the original inputs.
+      assert.deepEqual(block.data, { source: id, title: saved.title, inputs: saved.inputs });
+      assert.ok(user.includes(task + "\n" + block.block));
+      assert.ok(user.includes(title));
+      if (task === verifyTask) assert.ok(![zh(verify), en(verify), ja(verify)].some(text => user.includes(text)));
+      assert.equal(system.split(base.body.trim()).length, 2);
+      assert.ok(!system.includes(title) && !system.includes(ja(verify)));
+      for (const lang of ["en", "zh", "ja"] as const) {
+        assert.equal(system.split(replyLanguageLine(replyLanguage(lang).name)).length, lang === locale ? 2 : 1);
+      }
+    }
+  };
+  return { b, inbox, sent, uses, open, checkEditor, submit, submitOriginal, resultText, checkFailure, saveToPages, later, restore, capture, checkCalls };
+}
+
+test("Inbox opens the directory's attention entry in the page and keeps its detail after the directory closes", async t => {
+  const { b, inbox } = await prepareInbox(t);
+  const owner = builtinPluginUuid("inbox");
+  await b.setViewport(1440, 900);
+  await b.navigate(() => b.command("Page.navigate", { url: `${b.origin}/projects/${b.projectId}/?openPlugin=${owner}` }, b.sessionId));
+  await inbox.waitFor("document.querySelector('[data-inbox-row]')?.checkVisibility()");
+  const key = await inbox.evaluate<string>("document.querySelector('[data-inbox-row]').dataset.inboxEntryKey");
+  const row = `[data-directory-list] [data-directory-plugin="${owner}"]`;
+  await b.click("[data-directory-toggle]");
+  await b.waitFor(`document.querySelector('${row}')?.checkVisibility()`);
+  assert.equal(await b.evaluate(`document.querySelector('${row}').dataset.directoryRow`), key);
+  await b.click(row);
+  assert.equal(await b.evaluate("document.querySelector('[data-workspace]').dataset.directory"), "open");
+  await b.click("[data-directory-toggle]");
+  await b.waitFor("document.querySelector('[data-workspace]').dataset.directory === 'closed'");
+  await inbox.waitFor("document.querySelector('[data-inbox-detail]:not([hidden])')?.checkVisibility()");
+  assert.equal(await inbox.evaluate("document.querySelector('[data-inbox-detail]:not([hidden])').dataset.inboxDetail"), key);
+});
+
+test("Inbox follows partial source reads through recovery without losing the open entry or draft", async t => {
+  const { b, inbox, open, later } = await prepareInbox(t);
+  // Keep the real stage read and its entries. Only the availability of another source changes.
+  b.observePageClient(builtinPluginUuid("inbox"), `${observePageRefresh}
+    const read = host.view.readData;
+    host.view.readData = async query => {
+      const page = await read(query);
+      return window.sourceDown ? { ...page, data: { ...page.data, partial: true } } : page;
+    };`);
+  const refresh = (down: boolean) => inbox.evaluate(`window.sourceDown = ${down}; window.notifyPageRefresh()`);
+  const notices = () => inbox.evaluate(`[...document.querySelectorAll('[data-inbox-list] [role=status]')].map(el => el.textContent)`);
+  const current = () => inbox.evaluate("document.querySelector('[data-inbox-detail]:not([hidden])')?.dataset.inboxDetail");
+  await open("zh", 1024);
+  const key = await current();
+  assert.ok(key);
+  assert.deepEqual(await notices(), []);
+  await inbox.click('[data-inbox-compose-mode="compose"]');
+  await inbox.waitFor(field);
+  await inbox.evaluate(`${field}.focus(); ${field}.select()`, undefined, "person");
+  const draft = "保留原文，补上统计口径";
+  await b.command("Input.insertText", { text: draft }, b.sessionId);
+  assert.equal(await inbox.evaluate(field + ".value"), draft);
+  await refresh(true);
+  assert.deepEqual(await notices(), [zh("inbox.ui.partial-load")]);
+  assert.equal(await current(), key);
+  assert.equal(await inbox.evaluate(field + ".value"), draft);
+  assert.equal(await inbox.evaluate("document.querySelector('[data-inbox-compose] input[name=entry_key]:checked')?.value"), key);
+  await later();
+  await inbox.click("[data-inbox-collapse]");
+  await inbox.waitFor("document.querySelector('[data-inbox-list]')?.checkVisibility()");
+  await refresh(true);
+  assert.deepEqual(await notices(), [zh("inbox.ui.partial-load")]);
+  assert.equal(await inbox.evaluate("document.querySelector('[data-inbox-list] [role=status]').checkVisibility()"), true);
+  await refresh(false);
+  assert.deepEqual(await notices(), []);
+});
+
+test("Inbox restores an unedited preset in the current language and retries the same Pages request", { timeout: 140_000 }, async t => {
+  const { inbox, sent, uses, open, checkEditor, submitOriginal, submit, checkFailure, later, restore, checkCalls } = await prepareInbox(t);
+  const compose = "inbox.client.write-concise-synthesis-selected-materials-separate-facts-author";
+  await open("zh", 1440);
   await inbox.click('[data-inbox-compose-mode="compose"]');
   await inbox.waitFor(field);
   assert.equal(await inbox.evaluate(field + ".value"), zh(compose));
@@ -112,44 +229,50 @@ test("Inbox restores an unedited preset in the current language and preserves an
   assert.equal(sent.length, 0);
   assert.deepEqual(uses(), [], "closing the editor does not use an instruction");
 
-  const en = await open("en", 1024);
+  await open("en", 1024);
+  // Reopen the saved draft from the list. A preset button on the detail page would choose a mode again.
+  await inbox.click("[data-inbox-collapse]");
+  await inbox.waitFor("document.querySelector('[data-inbox-list]')?.checkVisibility()");
   await inbox.click('[data-inbox-compose-open=""]');
   await checkEditor(en(verify), "verify-en");
-  const original = await submit(1);
-  assert.equal(original.error, en("pages.generate.empty-result"));
-  assert.equal(original.mode, "verify");
-  assert.equal(original.instructions, "");
-  assert.equal(original.inputs[0]?.title, title);
+  const original = await submitOriginal(en("pages.generate.empty-result"));
   await later();
-  const ja = await open("ja", 390);
+  await open("ja", 390);
   await restore(original.request_id);
   await checkEditor(ja(verify), "verify-ja");
   const retry = await submit(1);
-  assert.equal(retry.error, ja("pages.generate.empty-result"));
+  await checkFailure(retry, ja("pages.generate.empty-result"));
   assert.equal(retry.request_id, original.request_id);
   assert.equal(retry.request_hash, original.request_hash);
   assert.deepEqual(retry.inputs, original.inputs);
-  assert.equal(sent.length, 2);
-  for (const prompt of sent.map(wireText)) {
-    assert.ok(prompt.includes(title));
-    assert.ok(![zh(verify), en(verify), ja(verify)].some(text => prompt.includes(text)));
-  }
+  checkCalls([
+    { locale: "en", saved: original, task: verifyTask },
+    { locale: "ja", saved: original, task: verifyTask },
+  ]);
+});
+
+test("Inbox preserves a manual edit identical to the preset when retrying and saving to Pages", { timeout: 140_000 }, async t => {
+  const { b, inbox, sent, open, checkEditor, submitOriginal, submit, resultText, saveToPages, later, restore, capture, checkCalls } = await prepareInbox(t);
+  await open("ja", 1280);
+  await inbox.click('[data-inbox-compose-mode="verify"]');
+  await inbox.waitFor(field);
+  const original = await submitOriginal(ja("pages.generate.empty-result"));
+  assert.equal(await inbox.evaluate(field + ".value"), ja(verify));
   await inbox.evaluate(`(() => {
     const el = ${field};
     el.focus();
     el.select();
   })()`);
-  await command("Input.insertText", { text: ja(verify) }, sessionId);
+  await b.command("Input.insertText", { text: ja(verify) }, b.sessionId);
   const manual = await submit(2);
   assert.notEqual(manual.request_id, original.request_id);
   assert.notEqual(manual.request_hash, original.request_hash);
   assert.equal(manual.mode, undefined);
   assert.equal(manual.instructions, ja(verify));
-  assert.equal(sent.length, 3);
-  assert.ok(wireText(sent[2]!).includes(ja(verify)));
+  assert.equal(sent.length, 2);
+  assert.ok(wireText(sent[1]!).includes(ja(verify)));
   await later();
-  await open("zh", 1440);
-  const resultText = (id: string) => inbox.evaluate<string>(`document.querySelector('[data-inbox-entry-results] [data-inbox-compose-request="${id}"] span').textContent`);
+  await open("zh", 1280);
   await restore(manual.request_id);
   const manualLabel = await resultText(manual.request_id), verifyLabel = await resultText(original.request_id);
   assert.ok(manualLabel.includes(zh("inbox.client.custom-instructions")));
@@ -172,13 +295,9 @@ test("Inbox restores an unedited preset in the current language and preserves an
   await restore(original.request_id);
   await inbox.waitFor(field);
   assert.equal(await inbox.evaluate(field + ".value"), zh(verify));
-  assert.equal(sent.length, 3);
+  assert.equal(sent.length, 2);
 
-  answer = "Sales figures still need independent verification.";
-  await inbox.click("[data-inbox-compose] button[type=submit]");
-  const pages = await pluginFrameBrowser(t, b, builtinPluginUuid("pages"));
-  await pages.waitFor(`document.querySelector(".ProseMirror")?.textContent.includes(${JSON.stringify(answer)})`, 30_000);
-  const records = stored();
+  const records = await saveToPages("Sales figures still need independent verification.");
   assert.equal(records.length, 2);
   const completed = records.find(row => row.request_id === original.request_id)!;
   assert.equal(completed.status, "completed");
@@ -186,10 +305,9 @@ test("Inbox restores an unedited preset in the current language and preserves an
   assert.equal(completed.mode, "verify");
   assert.deepEqual(completed.inputs, original.inputs);
   assert.equal(records.find(row => row.request_id === manual.request_id)?.status, "failed");
-  await open("en", 1024);
+  await open("en", 390);
   await inbox.waitFor(`document.querySelector('[data-inbox-entry-results] [data-inbox-compose-request="${original.request_id}"] button')`);
   assert.ok((await resultText(manual.request_id)).includes(en("pages.generate.empty-result")));
-  await open("ja", 390);
   await restore(manual.request_id);
   await inbox.waitFor(field);
   assert.equal(await inbox.evaluate(field + ".value"), ja(verify));
@@ -202,29 +320,13 @@ test("Inbox restores an unedited preset in the current language and preserves an
     return rect.left >= 0 && rect.right <= innerWidth + 1 && button.scrollWidth <= button.clientWidth + 1 &&
       document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2) === button;
   })()`), "the source link remains reachable on a narrow screen");
-  await capture("resume-ja-narrow");
+  await capture("resume-en-narrow");
   await inbox.click(back);
   await inbox.waitFor("!document.querySelector('[data-inbox-compose][open]')");
-  assert.equal(sent.length, 4, "reopening the original Inbox entry makes no further model call");
-  const base = registry.inForce(owner, id);
-  const notice = registry.uses(MATERIALS_NOTICE.owner_id + "/" + MATERIALS_NOTICE.prompt_id);
-  const receipts = uses();
-  assert.equal(receipts.length, 4);
-  assert.equal(new Set(receipts.map(use => use.call_id)).size, 4);
-  assert.ok(receipts.every(use => use.hash === base.use.hash && notice.some(n => n.call_id === use.call_id)));
-  for (const [index, locale] of (["en", "ja", "ja", "zh"] as const).entries()) {
-    const wire = sent[index]!, system = wireSystem(wire), user = wireText(wire);
-    const block = extractFencedMaterials(user);
-    assert.ok(block);
-    // A manual edit makes a new request with its own capture time. A retry of either must use its saved inputs.
-    const saved = index === 2 ? manual : original;
-    assert.deepEqual(block.data, { source: id, title: saved.title, inputs: saved.inputs });
-    const task = index === 2 ? ja(verify) : JSON.stringify({ mode: "verify" });
-    assert.ok(user.includes(task + "\n" + block.block));
-    assert.equal(system.split(base.body.trim()).length, 2);
-    assert.ok(!system.includes(title) && !system.includes(ja(verify)));
-    for (const lang of ["en", "zh", "ja"] as const) {
-      assert.equal(system.split(replyLanguageLine(replyLanguage(lang).name)).length, lang === locale ? 2 : 1);
-    }
-  }
+  assert.equal(sent.length, 3, "reopening the original Inbox entry makes no further model call");
+  checkCalls([
+    { locale: "ja", saved: original, task: verifyTask },
+    { locale: "ja", saved: manual, task: ja(verify) },
+    { locale: "zh", saved: original, task: verifyTask },
+  ]);
 });

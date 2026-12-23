@@ -1,3 +1,4 @@
+import { loadCodingClient } from "./coding-page.js";
 import { requestData } from "./coding-request-data.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
@@ -11,7 +12,7 @@ import { createServer } from "node:http";
 import { handleProjectPluginHttp, releaseProjectPlugins, hostDependencyCheck, recordProjectEnabledConsentAtHome } from "@molis-ai/molis-work-app-local-host";
 import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { CODING_PLUGIN_ID, CODING_WORKBENCH_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-plugin-coding";
+import { CODING_PLUGIN_ID } from "@molis-ai/molis-work-plugin-coding";
 import { agentHostCapabilities as agent, AGENT_RUNTIME_CAPABILITIES, type AgentRunView, type AgentRuntimeCapabilityMatrix, type AgentStartInput } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { goalPluginActions } from "@molis-ai/molis-work-plugin-goals/contract";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
@@ -46,7 +47,7 @@ function codingHostFixture(root: string, projectId: string, workspaceId: string)
   host.registerAction(agent.startRun, (_runtime, [, input]) => {
     starts.push(structuredClone(input));
     const run: AgentRunView = { ref: { session_id: input.session.session_id, run_id: `run-${runs.length + 1}` }, phase: "completed", started_at: "2026-09-22T00:00:00Z", ended_at: "2026-09-22T00:00:01Z",
-      frozen: { role_id: "reader", execution: "read-only", model_id: "m", ...(input.directory ? { workspace: "required" as const, directory: input.directory } : { workspace: "business" as const }), budget: null, skills: [], prompts: [], mcp_tools: [], host_tools: [], text_materials: (input.text_materials ?? []).map(({ text: _text, ...material }) => material) },
+      frozen: { role_id: "reader", execution: "read-only", model_id: "m", ...(input.directory ? { directory: input.directory } : {}), budget: null, skills: [], prompts: [], mcp_tools: [], host_tools: [], text_materials: (input.text_materials ?? []).map(({ text: _text, ...material }) => material) },
       turns: [{ turn_id: "u", kind: "user", text: input.task, at: null }, { turn_id: "a", kind: "assistant", text: "只读取了本轮目标", at: null }], activity: [], usage: { tokens: { input: 0, output: 0 } }, awaiting_input: [], command_outputs: [] };
     runs.push(run); return { ref: run.ref, frozen: run.frozen } as any;
   });
@@ -141,12 +142,12 @@ test("Coding freezes the selected real Goal, rejects changed/foreign/unavailable
   };
   const note = (goal_id: string, idempotency_key: string) => host.withProject(ref, runtime => { const coordinator = goalApplicationOf(runtime); return coordinator.goalEvents.recordNote({ project_id: projectId, goal_id, actor_id: "web-user", actor_kind: "user", idempotency_key, body: "目标进展已更新" }); });
   try {
-    new Function(`return (${CODING_WORKBENCH_CLIENT_FACTORY_SCRIPT})`);
+    loadCodingClient();
     const created = await request("/sessions", "POST", { title: "目标关联" }); assert.equal(created.status, 200, JSON.stringify(created.body));
     const id = created.body.session.session_id, sessionPath = `/sessions/${id}`;
     const start = () => request(`${sessionPath}/runs`, "POST", { task: "只读已关联目标", intent: "discuss", workspace_id: workspaceId, provider_id: "p", model_id: "m", goal_id: "foreign", text_materials: [{ text: "伪造目标与已验收" }] });
     const pick = (value: any) => request(`${sessionPath}/goal`, "PUT", { goal_id: value.snapshot.goal.goal_id, expected_digest: value.digest, text: "伪造正文" });
-    assert.equal((await request("/goals/foreign")).status, 400);
+    assert.equal((await request("/goals/foreign")).status, 404);
     await assert.rejects(goalActions.invoke(goalPluginActions.contract, { goal_id: "foreign", project_id: "other" } as never), { code: "goals.not_found" });
     // Inline capacity does not restrict preview or the immutable snapshot.
     const oversized = await request("/goals/oversized");
@@ -194,7 +195,7 @@ test("Coding freezes the selected real Goal, rejects changed/foreign/unavailable
     assert.equal(nextPick.status, 200);
     assert.equal((await request(`${sessionPath}/runs/run-1/report/progress`)).status, 400, "unsaved preview cannot write Goal progress");
     assert.equal((await request(`${sessionPath}/runs/run-1/report?fixed=1`)).status, 400, "a missing fixed source must not turn into a newly assembled preview");
-    assert.equal((await request(`${sessionPath}/runs/run-1/report/output`, "POST", { expected_reference: null })).status, 400, "an unsaved preview cannot become a fixed output");
+    assert.equal((await request(`${sessionPath}/runs/run-1/report/output`, "POST")).status, 400, "an unsaved preview cannot become a fixed output");
     const report = await request(`${sessionPath}/runs/run-1/report`, "POST");
     assert.equal(report.status, 200, JSON.stringify(report.body));
     assert.equal(report.body.report.goal.goal_id, "original");
@@ -209,7 +210,7 @@ test("Coding freezes the selected real Goal, rejects changed/foreign/unavailable
     assert.equal(catalog.body.reports[0].body_markdown, undefined, "the directory does not download all report bodies");
     const outputPath = `${sessionPath}/runs/run-1/report/output`;
     assert.equal((await request(outputPath)).body.current, null);
-    const firstOutput = await request(outputPath, "POST", { expected_reference: null, reference: { version_uuid: "9e0a888a-f0fc-5d0b-9fde-47be106a4d06" } });
+    const firstOutput = await request(outputPath, "POST", { reference: { version_uuid: "9e0a888a-f0fc-5d0b-9fde-47be106a4d06" } });
     assert.equal(firstOutput.status, 200, JSON.stringify(firstOutput.body));
     assert.deepEqual(firstOutput.body.current, report.body.reference, "output source is the saved report, never the browser payload");
     const progressPath = `${sessionPath}/runs/run-1/report/progress`;
@@ -293,12 +294,12 @@ test("Coding freezes the selected real Goal, rejects changed/foreign/unavailable
     assert.deepEqual(revisedReport.report.goal.reference, latestPick.body.selected.reference);
     const countBeforeOutput = await host.withProject(ref, ({ artifacts }) => artifacts.query.listArtifacts(projectId).length);
     const revisedOutputPath = `${sessionPath}/runs/run-5/report/output`;
-    assert.equal((await request(revisedOutputPath, "POST", { expected_reference: null })).status, 400, "stale output confirmation cannot overwrite another choice");
-    assert.equal((await request(revisedOutputPath, "POST", { expected_reference: report.body.reference })).status, 200);
-    assert.equal((await request(revisedOutputPath, "POST", { expected_reference: report.body.reference })).status, 200, "retry reuses the same selection");
-    assert.equal((await request(outputPath, "POST", { expected_reference: null })).status, 400);
+    assert.equal((await request(revisedOutputPath, "POST")).status, 200, "output selection uses LWW without single-person CAS (D6 / 3C #33)");
+    assert.equal((await request(revisedOutputPath, "POST")).status, 200);
+    assert.equal((await request(revisedOutputPath, "POST")).status, 200, "retry reuses the same selection");
+    assert.equal((await request(outputPath, "POST")).status, 200);
     await host.closeProject(ref);
-    assert.deepEqual((await request(revisedOutputPath)).body.current, revisedReport.reference, "output selection survives project restart");
+    assert.deepEqual((await request(revisedOutputPath)).body.current, report.body.reference, "output selection survives project restart (last write wins)");
     assert.equal(await host.withProject(ref, ({ artifacts }) => artifacts.query.listArtifacts(projectId).length), countBeforeOutput, "no duplicate report Artifact or version");
     assert.deepEqual((await request(`${sessionPath}/runs/run-1/report`)).body, report.body);
   } finally {

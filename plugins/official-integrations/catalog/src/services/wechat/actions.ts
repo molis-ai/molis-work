@@ -1,9 +1,8 @@
 import { objectSchema, serviceAction } from "@molis-ai/molis-work-plugin-sdk";
 import type { ServiceActions } from "../../service-actions.js";
-import { str } from "../action-helpers.js";
+import { str, stringSchema as text } from "../action-helpers.js";
 
 const account = { service_id: "wechat", methods: ["token"] } as const;
-const text = { type: "string" } as const;
 const errcode = { type: "integer" } as const;
 const member = objectSchema({ userid: str, name: text }, ["userid"]);
 const read = serviceAction("wechat.member.read", {
@@ -14,13 +13,16 @@ const read = serviceAction("wechat.member.read", {
   const { data } = await request(`/cgi-bin/user/get?${new URLSearchParams({ userid })}`,
     { response: objectSchema({ errcode, userid: str, name: text }, ["errcode"]) });
   if (data.errcode === 60111) return refuse("not_found");
+  if (data.errcode === 40001 || data.errcode === 40014 || data.errcode === 42001) return refuse("reauth_required");
   if (data.errcode === 48002 || data.errcode === 60011) return refuse("scope_required");
   if (data.errcode !== 0 || !data.userid) return refuse("upstream");
   return { userid: data.userid, ...(data.name !== undefined && { name: data.name }) };
 });
 
 const send = { method: "POST", path: "/cgi-bin/message/send", definite_failures: {
-  40014: "reauth_required", 42001: "reauth_required", 48002: "scope_required", 60011: "scope_required",
+  401: "reauth_required", 403: "forbidden", 429: "rate_limited",
+  40001: "reauth_required", 40014: "reauth_required", 41001: "reauth_required", 42001: "reauth_required",
+  48002: "scope_required", 60011: "scope_required",
   40003: "invalid", 40056: "invalid", 81013: "invalid", 45009: "rate_limited",
 } } as const;
 const scopes = ["message:send"];

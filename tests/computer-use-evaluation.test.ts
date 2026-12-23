@@ -1,12 +1,9 @@
+import "./fixtures/host-provisions.js";
 import assert from "node:assert/strict";
 import test, { after } from "node:test";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { HostSurfaceActReceipt, HostSurfaceAction } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
-import {
-  ComputerDriver,
-  isRefused,
-  type DeskContext,
-} from "@molis-ai/molis-work-app-local-host";
+import { ComputerDriver, isRefused, type DeskContext } from "@molis-ai/molis-work-service-computer/testing";
 import { desktopState, observeSurface, performSurface, surfaceContext } from "./fixtures/surface-target.js";
 import { shippedPack } from "./fixtures/shipped-language-file.js";
 

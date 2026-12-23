@@ -9,26 +9,26 @@ import {
 import { UiHost, createPluginUiClient } from "@molis-ai/molis-work-ui-host";
 import { artifactProducerSources, copyOutTypes } from "./artifact-type-registry.js";
 import { pluginHomeFor } from "./home-side.js";
-import { SHELF_SURFACE } from "./host-surface-list.js";
+import { SHELF_SURFACE } from "./platform-sync-catalog.js";
 import { commandFromPluginPage, pluginHostActions } from "./plugin-actions-client.js";
 import { heldPermissions, issuePluginCaller } from "./plugin-callers.js";
-import { homePluginArtifactsFor, type HomeProjectArtifactStores } from "./plugin-home-artifacts.js";
-import { pluginTextFor, pluginTextViews } from "./plugin-host-services.js";
+import { homePluginArtifactsFor, type HomeProjectArtifactStores } from "./plugin-data-export.js";
+import { pluginTextFor } from "./plugin-host-services.js";
 import { registerPluginAgentDefinitions } from "./plugin-instructions.js";
-import { pluginInteraction } from "./plugin-interaction.js";
-import { pluginMaterialsFor } from "./plugin-materials-service.js";
+import { pluginInteraction } from "./plugin-agent-service.js";
+import { pluginMaterialsFor } from "./plugin-local-tools-service.js";
 import { pluginModelFor } from "./plugin-model-service.js";
-import { assertOwnerFilesEntries } from "./plugin-owner-files-entries.js";
-import { pluginPageActions } from "./plugin-page-actions.js";
+import { assertOwnerFilesEntries } from "./plugin-owner-files.js";
+import { pluginPageActions } from "./plugin-actions-client.js";
 import { pluginPagesFor } from "./plugin-page-authority.js";
-import { pluginPageFiles } from "./plugin-page-files.js";
-import { pluginProjectsFor } from "./plugin-projects-service.js";
-import { refreshOnDelivery } from "./plugin-refresh.js";
-import { pluginOwnerFilesFor } from "./plugin-sandbox-owner-files.js";
-import { servicesUntilStopped } from "./plugin-stopped-services.js";
-import { registeredPluginLocaleFiles } from "./registered-plugin-files.js";
+import { pluginPageFiles } from "./plugin-owner-files.js";
+import { pluginProjectsFor } from "./plugin-local-tools-service.js";
+import { refreshOnDelivery } from "./plugin-route-operations.js";
+import { pluginOwnerFilesFor } from "./plugin-owner-files.js";
+import { servicesUntilStopped } from "./plugin-database-client.js";
+import { registeredPluginLocaleFiles } from "./preinstalled-packages.js";
 import { syncActivation } from "./sync-activation.js";
-import { inLanguagePreview, languagePreviewUnavailable, runWithPluginText } from "./web-locale.js";
+import { inLanguagePreview, languagePreviewUnavailable, runWithPluginText } from "@molis-ai/molis-work-host-base";
 
 /** Shelf's installation generation: a fixed identity, since nothing installs, upgrades or reinstalls it. */
 export const SHELF_INSTALLATION_GENERATION = "platform-part";
@@ -95,7 +95,7 @@ export class ShelfPart {
 
   /** Starts Shelf once; concurrent callers share the start. A failed start is reported to its callers and tried again on the next call. */
   async ready(): Promise<void> {
-    if (this.closed) throw new ActionError("actions.plugin_unavailable", "置物架已关闭");
+    if (this.closed) throw new ActionError("actions.plugin_unavailable", "Shelf closed", { text_key: "common.error.unavailable" });
     if (this.run) return;
     if (inLanguagePreview() && !this.opening) throw languagePreviewUnavailable();
     this.opening ??= this.start().then(run => {
@@ -159,14 +159,14 @@ export class ShelfPart {
       activation.revoke();
       const failures: unknown[] = [];
       for (const step of releases.reverse()) { try { step(); } catch (error) { failures.push(error); } }
-      if (failures.length) throw new AggregateError(failures, "置物架服务释放失败");
+      if (failures.length) throw new AggregateError(failures, "Shelf service cleanup failed");
     };
     try {
-      const assertActive = () => { if (!active || this.closed || this.options.ownerClosing?.()) throw new ActionError("actions.forbidden", "置物架已停止"); };
+      const assertActive = () => { if (!active || this.closed || this.options.ownerClosing?.()) throw new ActionError("actions.forbidden", "Shelf stopped", { text_key: "common.error.forbidden" }); };
       const authorize = (permission: string) => {
         assertActive();
         try { context.requireGrant(permission); } catch (error) {
-          throw (error as { code?: unknown }).code === "plugin.grant_denied" ? new ActionError("actions.forbidden", "置物架授权已撤销") : error;
+          throw (error as { code?: unknown }).code === "plugin.grant_denied" ? new ActionError("actions.forbidden", "Shelf grant revoked", { text_key: "workbench.mcp-access.access-revoked" }) : error;
         }
       };
       const authorized = { ...context, requireGrant: authorize };
@@ -178,7 +178,7 @@ export class ShelfPart {
         if (!active) return;
         const pages = pluginPagesFor(homeDirectory), live = pages.refreshOwner(manifest.plugin_uuid, null);
         if (live) pages.events.invalidate(live.owner, target, commandFromPluginPage(currentPluginInvocation()?.caller ?? {}, context.plugin_id)?.origin_page);
-      }, active: () => active && !this.closed, draw: draw => runWithPluginText(context, draw) });
+      }, active: () => active && !this.closed });
       releases.push(() => ui.dispose());
       // Shelf's files are the Home's `plugin-files/system.shelf/` (S-64), its Manifest's `owner_files`.
       const ownerFiles = pluginOwnerFilesFor({ home: { directory: homeDirectory }, project_id: null }, definition, { install_id: record.install_id, installation_generation: record.installation_generation, requireGrant: authorize }, assertActive);
@@ -208,7 +208,7 @@ export class ShelfPart {
       const started = await runWithPluginText(context, () => definition.start(given));
       // What it starts with is exactly what its Manifest declares, as for any plugin's start (redemption).
       assertContributionMatchesManifest(manifest, started);
-      const contribution = pluginTextViews(refreshOnDelivery(started, manifest, given, null, pluginPagesFor(homeDirectory)), context);
+      const contribution = refreshOnDelivery(started, manifest, given, null, pluginPagesFor(homeDirectory));
       releases.push(this.options.registry.registerProvider(pluginActionProvider(offeredManifest(manifest, contribution), contribution, context, context.provider_id, undefined, {
         record: () => this.installation(record.install_id), live: () => active && this.live(), checkGrant: authorize, ownerActorId: actorId })));
       const source = Object.freeze({ manifest, activation: context });
@@ -225,7 +225,7 @@ export class ShelfPart {
       const instance: PluginActiveInstance = { install_id: record.install_id, active: instanceActive, watch, contribution, source: () => active ? source : undefined };
       return { context, contribution, instance, release };
     } catch (error) {
-      try { release(); } catch (cleanup) { throw new AggregateError([error, cleanup], "置物架启动与服务释放失败"); }
+      try { release(); } catch (cleanup) { throw new AggregateError([error, cleanup], "Shelf startup and cleanup failed"); }
       throw error;
     }
   }

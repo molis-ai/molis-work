@@ -5,16 +5,18 @@ import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { installHostUiText, MolisWorkLocalHost, molisWorkHostProjectReference, runningPluginPlatform, runWithLocale } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, MolisWorkLocalHost, molisWorkHostProjectReference, runningPluginPlatform } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import type { ProjectDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
-import { FILE_SNAPSHOT_TYPE, FILE_TEXT_SELECTION_TYPE, FILES_COLLECTION_TYPE, workspaceFileSubjectId, workspaceReadActions,
-  WORKSPACE_FILE_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
+import { FILE_SNAPSHOT_TYPE, FILE_TEXT_SELECTION_TYPE, FILES_COLLECTION_TYPE, workspaceFileSubjectId, workspaceFolderRevision, workspaceReadActions,
+  WORKSPACE_FILE_SUBJECT_KIND, WORKSPACE_FOLDER_SUBJECT_KIND, type WorkspaceFileResult } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { ActionError, type ActionCallContext, type ActionReference, type FileContent, type FileEntriesPage } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MATERIALS_PROVIDER_ID, MATERIALS_SURFACE, materialsActions, materialsFileSource, SYSTEM_MATERIALS_SOURCE, type MaterialRef, type MaterialsCaptureResult, type MaterialsOpenResult,
   type MaterialsReadResult } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { PluginInputGraph } from "@molis-ai/molis-work-plugin-runtime";
 import { diffActions } from "@molis-ai/molis-work-plugin-diff";
 import { person } from "./fixtures/home-runtime.js";
+import { keepLibraryVersion } from "./fixtures/library-versions.js";
 import { pdf } from "./fixtures/material-pdf.js";
 import { blankPng, pptx, wordDocument, xlsx } from "./fixtures/office-files.js";
 import { openTestHome } from "./fixtures/test-home.js";
@@ -139,15 +141,15 @@ test("BSH-05 a refused capture writes no process item, no port value and no even
   const quiet = () => ({ items: m.processItems().length, before: m.graph.outputReference(MATERIALS_PROVIDER_ID, "before"), events: events() });
   const start = quiet();
   const input = { workspace_id: m.output.workspace_id, path: ["notes.md"], fingerprint: sha(text), port: "before" };
-  const refused = async (what: string, run: () => Promise<unknown>, code: string) => {
-    await assert.rejects(run(), (error: unknown) => (error as ActionError).code === code, what);
+  const refused = async (what: string, run: () => Promise<unknown>, code: string, text_key?: string) => {
+    await assert.rejects(run(), text_key ? { code, text_key } : { code }, what);
     assert.deepEqual(quiet(), start, `${what}: nothing written`);
   };
-  await refused("a fingerprint the person did not see", () => m.call(materialsActions.capture, { ...input, fingerprint: sha("other") }), "actions.subject_changed");
-  await refused("a folder not in this project", () => m.call(materialsActions.capture, { ...input, workspace_id: "workspace-elsewhere" }), "actions.subject_unavailable");
+  await refused("a fingerprint the person did not see", () => m.call(materialsActions.capture, { ...input, fingerprint: sha("other") }), "actions.subject_changed", "workbench.materials-stage.error.snapshot-changed");
+  await refused("a folder not in this project", () => m.call(materialsActions.capture, { ...input, workspace_id: "workspace-elsewhere" }), "actions.subject_unavailable", "workbench.materials-stage.error.folder-missing");
   await refused("a path outside the folder", () => m.call(materialsActions.capture, { ...input, path: ["..", "secret"] }), "work.workspace.invalid_path");
-  await refused("a range past the text", () => m.call(materialsActions.capture, { ...input, port: "selection", start: 0, end: text.length + 1 }), "actions.input_invalid");
-  await refused("a selection port without a range", () => m.call(materialsActions.capture, { ...input, port: "selection" }), "actions.input_invalid");
+  await refused("a range past the text", () => m.call(materialsActions.capture, { ...input, port: "selection", start: 0, end: text.length + 1 }), "actions.input_invalid", "workbench.materials-stage.error.selection-stale");
+  await refused("a selection port without a range", () => m.call(materialsActions.capture, { ...input, port: "selection" }), "actions.input_invalid", "common.error.invalid");
   await refused("no workspace:read", () => m.call(materialsActions.capture, input, person([], m.project.project_id)), "actions.forbidden");
   // A folder read alone is not a write: fixing a version, handing it to Diff or moving the reading folder asks what Files asked.
   await refused("only workspace:read", () => m.call(materialsActions.capture, input, person(reading, m.project.project_id)), "actions.forbidden");
@@ -165,7 +167,7 @@ test("BSH-05 a refused capture writes no process item, no port value and no even
   const revoking: ActionCallContext = { ...person(writing, m.project.project_id),
     validate_authority: async (reference: ActionReference) => {
       if (reference.capability_id === workspaceReadActions.file.capability_id) read = true;
-      else if (read && reference.capability_id === materialsActions.capture.capability_id) throw new ActionError("actions.forbidden", "revoked");
+      else if (read && reference.capability_id === materialsActions.capture.capability_id) throw new ActionError("actions.forbidden", "revoked", { text_key: "" });
     } };
   await refused("revoked after the read", () => m.call(materialsActions.capture, input, revoking), "actions.forbidden");
   assert.ok(read, "the file was read before the refusal");
@@ -207,9 +209,9 @@ test("BSH-05 materials.read refuses what is not this person's, not the platform'
     producer: { plugin_id: MATERIALS_PROVIDER_ID, binding_signature: "an-old-signature" }, scope: "personal" });
   await assert.rejects(m.call(materialsActions.read, { ref: { subject: captured.ref.subject, pin: { mode: "snapshot", version: { version_uuid: stale.artifact.version_uuid } } }, mode: "text" }),
     code("actions.subject_incompatible"));
-  // The platform writes no 成果: its producer is refused by the 成果库.
-  assert.throws(() => m.owner.artifacts.commands.registerVersion({ project_id: m.project.project_id, actor_id: person(reading).actor_id, artifact_id: "system-artifact", version: 1,
-    artifact_type_id: FILE_SNAPSHOT_TYPE, schema_version: 1, content: { kind: "inline", payload: { workspace: { workspace_id: m.output.workspace_id, name: "x" }, path: ["notes.md"], text: "x" } },
+  // The platform writes no 成果: its producer is refused by the 成果库, even with a body the 成果库 would keep itself (batch 111-3b).
+  await assert.rejects(keepLibraryVersion(m.f.home, m.owner.artifacts, { project_id: m.project.project_id, actor_id: person(reading).actor_id, artifact_id: "system-artifact", version: 1,
+    artifact_type_id: FILE_SNAPSHOT_TYPE, schema_version: 1, payload: { workspace: { workspace_id: m.output.workspace_id, name: "x" }, path: ["notes.md"], text: "x" },
     producer: { plugin_id: MATERIALS_PROVIDER_ID, binding_signature: SYSTEM_MATERIALS_SOURCE.signature }, scope: "personal",
     origin: { kind: "pinned", subject: captured.ref.subject, revision: sha(text) }, title: "notes.md", media_type: "text/markdown" }),
     code("artifacts.artifact.type_undeclared"));
@@ -263,6 +265,58 @@ test("BSH-05 a file longer than one read is read whole in windows that never cut
   await assert.rejects(m.call(materialsActions.read, { ref, mode: "text", cursor: next }), code("actions.subject_changed"));
   const again = await m.call<MaterialsReadResult>(materialsActions.read, { ref, mode: "text" });
   assert.equal(again.window!.start, 0, "reading from the start again works");
+});
+
+test("62-4B-1a materials.read reads a folder as its listing under the revision of that listing, and a file's whole lines by their range", { timeout: 60_000 }, async t => {
+  const m = await materialsHome(t), workspace_id = m.output.workspace_id;
+  const code = (expected: string) => (error: unknown) => (error as ActionError).code === expected;
+  await mkdir(join(m.folder, "src", "nested"), { recursive: true });
+  const text = "第一行\r\nsecond\nthird 🙂\nfourth";
+  await writeFile(join(m.folder, "src", "b.ts"), "export const b = 1;\n");
+  await writeFile(join(m.folder, "src", "a.ts"), text);
+
+  // A folder: its one-level listing, folders first with a trailing "/", pinned to the sha256 of what the workspace read lists.
+  const listing = await m.call<Extract<WorkspaceFileResult, { outcome: "directory" }>>(workspaceReadActions.file, { workspace_id, path: ["src"], kind: "directory" });
+  const revision = await workspaceFolderRevision(listing.entries);
+  const folder: MaterialRef = { subject: { kind: WORKSPACE_FOLDER_SUBJECT_KIND, id: workspaceFileSubjectId(workspace_id, ["src"]) }, pin: { mode: "current", read_revision: revision } };
+  const read = await m.call<MaterialsReadResult>(materialsActions.read, { ref: folder, mode: "text" });
+  assert.deepEqual([read.ref, read.title, read.read_revision, read.comparable, read.state, read.text, read.truncated], [folder, "src", revision, true, "ok", "nested/\na.ts\nb.ts", undefined]);
+  // Another entry is another revision: a live pick of the folder says it moved on.
+  await writeFile(join(m.folder, "src", "c.ts"), "");
+  const moved = await m.call<MaterialsReadResult>(materialsActions.read, { ref: folder, mode: "head" });
+  assert.deepEqual([moved.state, moved.text, moved.read_revision === revision], ["changed", undefined, false]);
+  // Every name the workspace read lists goes: the service sets no count of its own, and says `truncated` only when that read stopped short.
+  await mkdir(join(m.folder, "many"));
+  for (let index = 0; index < 205; index += 1) await writeFile(join(m.folder, "many", `f${String(index).padStart(3, "0")}.txt`), "");
+  const many = await m.call<MaterialsReadResult>(materialsActions.read, { ref: { ...folder, subject: { kind: WORKSPACE_FOLDER_SUBJECT_KIND, id: workspaceFileSubjectId(workspace_id, ["many"]) } }, mode: "text" });
+  assert.deepEqual([many.state, many.text!.split("\n").length, many.text!.split("\n").at(-1), many.truncated], ["changed", 205, "f204.txt", undefined]);
+  // A folder is only read as it is now and whole; a file is not a folder, and a folder that is gone is not found.
+  await assert.rejects(m.call(materialsActions.read, { ref: { ...folder, range: { line: 1 } }, mode: "head" }), code("actions.input_invalid"));
+  await assert.rejects(m.call(materialsActions.read, { ref: { ...folder, pin: { mode: "current", read_revision: "size:3" } }, mode: "head" }), code("actions.input_invalid"));
+  await assert.rejects(m.call(materialsActions.read, { ref: { ...folder, subject: { kind: WORKSPACE_FOLDER_SUBJECT_KIND, id: workspaceFileSubjectId(workspace_id, ["notes.md"]) } }, mode: "head" }),
+    code("actions.subject_incompatible"));
+  await assert.rejects(m.call(materialsActions.read, { ref: { ...folder, subject: { kind: WORKSPACE_FOLDER_SUBJECT_KIND, id: workspaceFileSubjectId(workspace_id, ["gone"]) } }, mode: "head" }),
+    code("actions.subject_unavailable"));
+
+  // Whole lines of a file (split at line feeds, a carriage return kept in its line), and where they fall in it.
+  const file: MaterialRef = { subject: { kind: WORKSPACE_FILE_SUBJECT_KIND, id: workspaceFileSubjectId(workspace_id, ["src", "a.ts"]) }, pin: { mode: "current", read_revision: sha(text) },
+    range: { anchor: "second", line: 2, length: 2 } };
+  const lines = await m.call<MaterialsReadResult>(materialsActions.read, { ref: file, mode: "text" });
+  const start = text.indexOf("second");
+  assert.deepEqual([lines.ref, lines.state, lines.text, lines.selection], [file, "ok", "second\nthird 🙂", { start, end: start + "second\nthird 🙂".length }]);
+  assert.deepEqual((await m.call<MaterialsReadResult>(materialsActions.read, { ref: file, mode: "head" })).selection, lines.selection, "a check names the same lines");
+  const at = async (line: number, length?: number) => (await m.call<MaterialsReadResult>(materialsActions.read, { ref: { ...file, range: { line, ...(length ? { length } : {}) } }, mode: "text" })).text;
+  assert.deepEqual([await at(1), await at(4, 3)], ["第一行\r", "fourth"], "one line when no length is given; lines past the end are not there to give");
+  await assert.rejects(m.call(materialsActions.read, { ref: { ...file, range: { line: 5 } }, mode: "text" }), code("actions.input_invalid"), "in the file as picked they were never there");
+  // The file shrank since the pick: the lines are gone because it changed, and that is what the service says, in a check and a read.
+  await writeFile(join(m.folder, "src", "a.ts"), "第一行\r\nsecond");
+  for (const mode of ["head", "text"]) await assert.rejects(m.call(materialsActions.read, { ref: { ...file, range: { line: 4 } }, mode }), code("actions.subject_changed"));
+  // A file too long for one read has no whole lines to cut, in a check or a read.
+  const long = "资料 🙂 abc\n".repeat(60_000);
+  await writeFile(join(m.folder, "long.md"), long);
+  const windowed: MaterialRef = { subject: { kind: WORKSPACE_FILE_SUBJECT_KIND, id: workspaceFileSubjectId(workspace_id, ["long.md"]) },
+    pin: { mode: "current", read_revision: `size:${Buffer.byteLength(long)}` }, range: { line: 1 } };
+  for (const mode of ["head", "text"]) await assert.rejects(m.call(materialsActions.read, { ref: windowed, mode }), code("actions.input_too_large"));
 });
 
 test("BSH-08 the side panel's folder source is the platform's: every project folder listed under its name, a file previewed in place, nothing without the read", { timeout: 60_000 }, async t => {

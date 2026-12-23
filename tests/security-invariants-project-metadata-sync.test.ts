@@ -1,7 +1,7 @@
 import { syncRefusal } from './fixtures/sync-refusal.js';
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import {createStaticPersonalSync as createPersonalSync} from './fixtures/static-personal-sync.js';
-import {defaultPrefs, openMemoryLedger, initializeMemoryForgetting } from '@molis-ai/molis-work-service-memory';
+import {defaultPrefs, openMemoryLedger } from '@molis-ai/molis-work-service-memory';
 import {LOCAL_PERSON_ACTOR_ID} from '@molis-ai/molis-work-contracts/platform/actions';
 import {syncRoundResponse} from './fixtures/sync-round.js';
 import {syncNamespace} from '@molis-ai/molis-work-module-sync-replication';
@@ -16,7 +16,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import {createProjectsSchema,ProjectsModule,projectReplicationOwner,validatePortableProject,installProjectReplicationJournal} from '@molis-ai/molis-work-module-projects';
-import { sqliteErrorName, ensureStorageSpace, personalStorageSpace, inspectCatalogFile, acquireStorageOwner } from '@molis-ai/molis-work-storage';
+import { sqliteErrorName, ensureStorageSpace, personalStorageSpace, inspectCatalogFile } from '@molis-ai/molis-work-storage';
 import { replicaSchemaSql, replicaMarkSql, initializeReplica, createSqliteReplica } from '@molis-ai/molis-work-sync-journal';
 import { borrowedReplicaDatabase } from '@molis-ai/molis-work-module-sync-replication';
 import {createSyncConflictState} from '@molis-ai/molis-work-plugin-sdk';
@@ -110,12 +110,14 @@ test('PCSYNC-15 project metadata user edits, conflict retention, stale confirmat
   f.revoke();assert.throws(()=>f.owner.apply(p.project_id,value(p.project_id)),/revoked/);assert.equal(f.projects.query.getProject(p.project_id).display_name,'比较后新编辑');
 });
 
-test('PCSYNC-20 rejects foreign scope, extra path, grant or plugin fields, unknown format and lifecycle deletion without writes',t=>{
+test('PCSYNC-20 rejects foreign scope, unknown format and lifecycle deletion without writes; ignores extra path, grant or plugin fields in personal mode',t=>{
   const f=moduleFixture(t),p=f.create('project-a',true),before=f.owner.read(p.project_id);
-  for(const invalid of [null,{...value(p.project_id),spaceId:'personal:bob'},{...value(p.project_id),format:2},{...value(p.project_id),database_path:'/etc'},
-    {...value(p.project_id),permissions:['*']},{...value(p.project_id),project:{...value(p.project_id).project,database_path:'/etc'}},{...value(p.project_id),plugins:[builtinPluginUuid('goals')]},value('another-project')]){
+  for(const invalid of [null,{...value(p.project_id),spaceId:'personal:bob'},{...value(p.project_id),format:2},value('another-project')]){
     assert.throws(()=>f.owner.apply(p.project_id,invalid),{code:invalid===null?'catalog.sync_project_lifecycle':'catalog.sync_project_invalid'});assert.deepEqual(f.owner.read(p.project_id),before);
   }
+  // M-P1-03 / Decision 105: unknown extra fields are tolerated and never act as paths, permissions or personal plugin memberships.
+  f.owner.apply(p.project_id,{...value(p.project_id),database_path:'/etc',permissions:['*'],project:{...value(p.project_id).project,database_path:'/etc'},plugins:[builtinPluginUuid('goals')]});
+  assert.deepEqual(f.owner.read(p.project_id),value(p.project_id));
   assert.throws(()=>validatePortableProject('personal-root',value('personal-root'),f.options),{code:'catalog.sync_project_scope'});
 });
 
@@ -266,7 +268,7 @@ test("a synced project's required external port provider is installed independen
 
 for(const mode of ['DELETE','WAL'])test(`PCSYNC-20 frozen v22 ${mode} catalog is rejected byte-for-byte before writable PRAGMAs or new sidecars`,async t=>{
   const f=homes(t),home=f.make('old'),directory=join(home,'projects');
-  const owner=acquireStorageOwner(join(home,'agent-runtime'));try{initializeMemoryForgetting({homeDirectory:home,storageOwner:owner,assertCurrent(){}});}finally{owner.release();}
+  
   const memory=openMemoryLedger({homeDirectory:home});
   try{memory.transaction(()=>{
     memory.savePrefs(LOCAL_PERSON_ACTOR_ID,'personal',defaultPrefs('personal','reviewed'));
@@ -344,7 +346,7 @@ test('PCSYNC-20 actual project registration admits delete and restore through th
  await registration.withMutation!({kind:'receive',event:conflicting,retry:false},()=>registration.withReplica(r=>r.receive(conflicting)));
  assert.equal(releases,1,'parent conflict is recorded without releasing before an explicit choice');
  const view=registration.withReplica(r=>r.inspectConflict!(p.project_id))!;
- await assert.rejects(registration.withMutation!({kind:'resolve',key:p.project_id,choice:'remote',revision:view.revision,state:'stale'},()=>registration.withReplica(r=>r.resolve(p.project_id,'remote',view.revision,'stale'))),/版本已变化/);assert.equal(releases,1);
+ await assert.rejects(registration.withMutation!({kind:'resolve',key:p.project_id,choice:'remote',revision:view.revision,state:'stale'},()=>registration.withReplica(r=>r.resolve(p.project_id,'remote',view.revision,'stale'))),{code:'catalog.project_storage_invalid',text_key:'common.error.sync-conflict-review'});assert.equal(releases,1);
  await registration.withMutation!({kind:'resolve',key:p.project_id,choice:'remote',revision:view.revision,state:view.state},()=>registration.withReplica(r=>r.resolve(p.project_id,'remote',view.revision,view.state)));
  assert.equal(releases,2);await withMolisWorkProjectCatalog({homeDirectory:home},c=>assert.equal(c.recycle.isRecycled(p.project_id),true));
  const recovery=registration.withReplica(r=>r.recoveries!())[0]!;

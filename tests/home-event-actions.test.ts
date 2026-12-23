@@ -1,3 +1,4 @@
+import { pageText } from "./fixtures/page-text.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
@@ -8,9 +9,10 @@ import { ActionService } from "@molis-ai/molis-work-kernel";
 import { MemoryPluginRuntimeRepository, PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
 import { definePlugin, defineWorkEventsAction } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, type ActionAvailability, type ActionCallContext, type ActionDefinition, type WorkEvent } from "@molis-ai/molis-work-contracts/platform/actions";
-import { createHomeEventHandlers, homeEventActions, type HomeEventsResult } from "../apps/local-host/dist/home-event-actions.js";
+import { createHomeEventHandlers, homeEventActions, type HomeEventsResult } from "../apps/local-host/dist/home-actions.js";
 import { createActionMcpPorts, actionMcpToolName, handleMcpMessage } from "@molis-ai/molis-work-app-mcp";
-import { captureHostLog, installHostUiText, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-host-base";
 import { boardSnapshot } from "./fixtures/goal-application.js";
 import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 // The Home events' issue lines are built with the platform's words (label separator, in-parens, source-unavailable): the
@@ -49,8 +51,8 @@ test("formal unknown plugins supply namespaced events and checked navigation thr
     assert.deepEqual(await service.invoke(caller, homeEventActions.openEvent, request), { target: original.open });
     const { messages } = JSON.parse(readFileSync(new URL("../apps/workbench/resources/locales/zh.json", import.meta.url), "utf8"));
     const code = "actions.connection_required", reason = "插件内部的连接诊断";
-    duringRead = () => { throw new ActionError(code, reason); };
-    const connectionIssue = ["笔记事项：" + messages["common.error.connection-required"]];
+    duringRead = () => { throw new ActionError(code, reason, { text_key: "common.error.unavailable" }); };
+    const connectionIssue = ["笔记事项：" + messages["common.error.unavailable"]];
     assert.deepEqual((await read()).issues, connectionIssue);
     duringRead = undefined;
     availability = { available: false, code, reason, text_key: "common.error.forbidden" };
@@ -61,11 +63,11 @@ test("formal unknown plugins supply namespaced events and checked navigation thr
     availability = { available: false, code, reason };
     assert.deepEqual((await read()).issues, connectionIssue);
     availability = { available: true };
-    await assert.rejects(service.invoke(caller, homeEventActions.openEvent, { ...request, target: { ...original.open, id: "another" } }), { code: "actions.event_changed" });
+    await assert.rejects(service.invoke(caller, homeEventActions.openEvent, { ...request, target: { ...original.open, id: "another" } }), { code: "actions.event_changed", text_key: "workbench.home.error.item-changed" });
     events = [{ ...original, open: { ...original.open!, id: "moved" } }];
-    await assert.rejects(service.invoke(caller, homeEventActions.openEvent, request), { code: "actions.event_changed" });
+    await assert.rejects(service.invoke(caller, homeEventActions.openEvent, request), { code: "actions.event_changed", text_key: "workbench.home.error.item-changed" });
     events = [];
-    await assert.rejects(service.invoke(caller, homeEventActions.openEvent, request), { code: "actions.event_changed" });
+    await assert.rejects(service.invoke(caller, homeEventActions.openEvent, request), { code: "actions.event_changed", text_key: "workbench.home.error.item-changed" });
     events = [original, original]; assert.equal((await read()).events.length, 0); assert.equal((await read()).issues.length, 1);
     events = [{ ...original, subject: { kind: "undeclared", id: "n1" } }]; assert.equal((await read()).events.length, 0);
     events = [original];
@@ -142,7 +144,7 @@ test("native event providers project original Feed, Inbox and source state", asy
     const open = { window: range, source: fault.source, event_id: fault.event_id, target: fault.open };
     assert.deepEqual(await client.invoke(owner, homeEventActions.openEvent, open), { target: fault.open });
     feed.sources.upsert({ ...source, status: "active", last_outcome: "completed", last_error_code: null });
-    await assert.rejects(client.invoke(owner, homeEventActions.openEvent, open), { code: "actions.event_changed" });
+    await assert.rejects(client.invoke(owner, homeEventActions.openEvent, open), { code: "actions.event_changed", text_key: "workbench.home.error.item-changed" });
     // J3D-01/J3D-02: the current source fault keeps the same Home attention and deduplication.
     feed.sources.upsert({ ...source, status: "disconnected", last_outcome: "failed", last_error_code: "feed.auth_required" });
     // A failed sync reads differently from a lost connection: the words follow the source's state, not one sentence for both.
@@ -165,16 +167,16 @@ test("Home says nothing about plugins turned off in the project, but still repor
   const service = new ActionService();
   service.registerProvider({ provider: { provider_id: "system.home", title: "Home", kind: "system", project_id: caller.project_id! }, definitions: Object.values(homeEventActions),
     handlers: createHomeEventHandlers(service, { capability_id: "home.recommendations.missing" }) });
-  const source = (id: string, title: string, availability: { available: false; code: string; reason: string }) => {
+  const source = (id: string, title: string, availability: { available: false; code: string; reason: string; text_key?: string }) => {
     const query = defineWorkEventsAction(id, ["unknown-note"], title, ["notes:read"]);
     service.registerProvider({ provider: { provider_id: id, title, kind: "plugin", plugin_id: id, project_id: caller.project_id! }, availability: () => availability,
       definitions: [query], handlers: [{ ...query, handle: () => ({ source: { surface: id, title, icon: "note" }, events: [original] }) }] });
   };
-  source("off.notes.events", "停用插件事项", { available: false, code: "actions.plugin_disabled", reason: "此项目未启用该插件" });
+  source("off.notes.events", "停用插件事项", { available: false, code: "actions.plugin_disabled", reason: "此项目未启用该插件", text_key: "common.error.plugin-disabled" });
   source("down.notes.events", "服务中断事项", { available: false, code: "actions.service_unavailable", reason: "笔记服务未启动" });
   const result = await service.invoke(caller, homeEventActions.events, window) as HomeEventsResult;
   assert.equal(result.events.length, 0);
-  assert.deepEqual(result.issues, ["服务中断事项：笔记服务未启动"]);
+  assert.deepEqual(result.issues, [`服务中断事项：${pageText("zh")("common.error.unavailable")}`]);
 });
 
 test("a recommendation read that fails never hides the events and leaves its code, not its content, in the Host log (D4-a)", async () => {
@@ -185,7 +187,7 @@ test("a recommendation read that fails never hides the events and leaves its cod
   service.registerProvider({ provider: { provider_id: "system.home", title: "Home", kind: "system", project_id: caller.project_id! }, definitions: Object.values(homeEventActions),
     handlers: createHomeEventHandlers(service, recommendations) });
   service.registerProvider({ provider: { provider_id: "7bf2559c-5c7c-404e-a808-13dfb56d4652", title: "Recommender", kind: "system", project_id: caller.project_id! }, definitions: [recommendations],
-    handlers: [{ ...recommendations, handle: () => { throw new ActionError("test.judgment_down", "判断服务没有回应：用户的笔记正文"); } }] });
+    handlers: [{ ...recommendations, handle: () => { throw new ActionError("test.judgment_down", "判断服务没有回应：用户的笔记正文", { text_key: "" }); } }] });
   const notesPluginId = "134a3c2e-ed1f-404a-9a16-36eddd71144d";
   const query = defineWorkEventsAction("test.notes.events", ["unknown-note"], "笔记事项", ["notes:read"]);
   service.registerProvider({ provider: { provider_id: notesPluginId, title: "Notes", kind: "plugin", plugin_id: notesPluginId, project_id: caller.project_id! },
@@ -211,16 +213,16 @@ test("RAC-2438 an unavailable source the project's plugin manifest lists is repo
       handlers: createHomeEventHandlers(service, { capability_id: "unavailable.recommendations" }, lookup) });
     const query = defineWorkEventsAction(`${projectId}.off.notes.events`, ["unknown-note"], "停用插件事项", ["notes:read"]);
     service.registerProvider({ provider: { provider_id: `${projectId}.off.plugin`, title: "停用插件事项", kind: "plugin", plugin_id: disabledPluginId, project_id: projectId },
-      availability: () => ({ available: false, code: "actions.plugin_disabled", reason: "此项目未启用该插件" }),
+      availability: () => ({ available: false, code: "actions.plugin_disabled", reason: "此项目未启用该插件", text_key: "common.error.plugin-disabled" }),
       definitions: [query], handlers: [{ ...query, handle: () => ({ source: { surface: disabledPluginId, title: "停用插件事项", icon: "note" }, events: [original] }) }] });
     return await service.invoke({ ...caller, project_id: projectId }, homeEventActions.events, window) as HomeEventsResult;
   };
   const unlisted = await read("manifest-without", async () => () => false);
   const listed = await read("manifest-with", async () => (pluginId: string) => pluginId === disabledPluginId);
   assert.deepEqual(unlisted, { events: [], issues: [] }, "a project that does not list the plugin hears nothing about it");
-  assert.deepEqual(listed.issues, ["停用插件事项：此项目未启用该插件"], "a listed plugin that cannot answer is shown");
+  assert.deepEqual(listed.issues, [`停用插件事项：${pageText("zh")("common.error.plugin-disabled")}`], "a listed plugin that cannot answer is shown");
   // A manifest lookup that fails is not "no manifest given": the person sees that the Home could not ask, instead of a plugin silently off.
-  const failed = await read("manifest-failed", async () => { throw new ActionError("host.catalog_unavailable", "项目目录尚未就绪，请稍后重试"); });
+  const failed = await read("manifest-failed", async () => { throw new ActionError("host.catalog_unavailable", "项目目录尚未就绪，请稍后重试", { text_key: "" }); });
   assert.deepEqual(failed.events, []);
   assert.deepEqual(failed.issues, ["首页事项：项目的插件清单读取失败（host.catalog_unavailable）"]);
 });
@@ -252,7 +254,7 @@ test("RAC-2783/RAC-2784 real Host event reads use the project's actual plugin ca
       const query = defineWorkEventsAction(`fixture.t374.${project.project_id}.events`, ["unknown-note"], title, ["notes:read"]);
       stops.push(host.actionRegistry(reference).registerProvider({
         provider: { provider_id: `t374.${project.project_id}`, title, kind: "plugin", plugin_id: "04e96c4f-993a-405f-8b01-d65d1b47ef51", project_id: project.project_id },
-        availability: () => ({ available: false, code: "actions.plugin_disabled", reason: "测试策略拒绝" }),
+        availability: () => ({ available: false, code: "actions.plugin_disabled", reason: "测试策略拒绝", text_key: "common.error.plugin-disabled" }),
         definitions: [query], handlers: [{ ...query, handle: () => {
           calls[project.project_id] += 1;
           return assert.fail("an unavailable event provider must not execute");
@@ -268,7 +270,7 @@ test("RAC-2783/RAC-2784 real Host event reads use the project's actual plugin ca
     assert.equal(calls[bare.project_id], 0);
     t.diagnostic("RAC-2784 bare read and silence/handler assertions passed before listed assertions");
     assert.equal(calls[listed.project_id], 0);
-    assert.deepEqual(ownIssues(listedResult), ["事项目录接线证据：测试策略拒绝"], "RAC-2783 listed refusal is shown through real Host wiring");
+    assert.deepEqual(ownIssues(listedResult), [`事项目录接线证据：${pageText("zh")("common.error.plugin-disabled")}`], "RAC-2783 listed refusal is shown through real Host wiring");
   } finally {
     try { for (const stop of stops) stop(); }
     finally { try { await host.close(); } finally { await rm(home, { recursive: true, force: true }); } }

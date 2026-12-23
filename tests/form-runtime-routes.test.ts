@@ -1,3 +1,5 @@
+import type { InteractionRequestResult } from "@molis-ai/molis-work-contracts/services/agent-interaction";
+import { renderInteractionQuestion } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import assert from "node:assert/strict";
@@ -6,6 +8,7 @@ import type { FormRecord, FormSubmissionRecord } from "@molis-ai/molis-work-plug
 import { FORM_ANSWER_FORMAT } from "@molis-ai/molis-work-plugin-form";
 import { openFormStore } from "./fixtures/plugin-home-stores.js";
 import { openTestHome } from "./fixtures/test-home.js";
+import { pageText } from "./fixtures/page-text.js";
 
 /**
  * Forms runs as a Plugin Runtime plugin in each project (W4-04): its page reaches it under the
@@ -26,7 +29,11 @@ test("W4-04-03 the page reaches Forms through the project's Runtime routes: edit
   form = (await home.web.post<{ form: FormRecord }>(`${forms}/${form.id}/generate-questions`, { prompt: "还想要什么" })).form;
   assert.deepEqual(form.questions.map(question => question.title), ["用得最多的工具", "还想要什么"]);
   form = (await home.web.post<{ form: FormRecord }>(`${forms}/${form.id}/publish`, {})).form;
-  await assert.rejects(home.web.post(`${forms}/${form.id}/submit`, { answers: {} }), { message: /请回答/u });
+  const refused = await fetch(`${home.origin}${forms}/${form.id}/submit`, { method: "POST", body: JSON.stringify({ answers: {} }),
+    headers: { "content-type": "application/json", origin: home.origin, "x-molis-work-control-token": home.controlToken, "x-molis-work-idempotency-key": crypto.randomUUID() } });
+  const failure = await refused.json(), key = "form.fill.missing-required-title", args = { title: form.questions[0]!.title };
+  assert.deepEqual([refused.status, failure.code, failure.text_key, failure.text_args, failure.error],
+    [400, "form.invalid", key, args, pageText("zh", "form")(key, args)]);
   const { submission } = await home.web.post<{ submission: FormSubmissionRecord }>(`${forms}/${form.id}/submit`, { answers: { [form.questions[0]!.id]: "编辑器" } });
   assert.equal(submission.source, "preview", "the page is the person; without a claim it is the trial fill");
   const results = await home.web.get<{ analysis: { submission_count: number } }>(`${forms}/${form.id}/results`);
@@ -37,11 +44,11 @@ test("W4-04-03 the page reaches Forms through the project's Runtime routes: edit
   assert.equal(page.mime_type, "text/html");
   assert.match(page.content, /用得最多的工具/u);
 
-  type Pin = { form: FormRecord; artifact: { version_uuid: string }; ordinal: number; recovered: boolean };
-  const pin = () => home.web.post<Pin>(`${forms}/${form.id}/promote`, {});
+  type Pin = { artifact: { version_uuid: string }; ordinal: number; recovered: boolean };
+  const pin = () => home.web.post<Pin>(`${forms}/${form.id}/pin`, {});
   const first = await pin();
   assert.ok(isUuid(first.artifact.version_uuid));
-  assert.deepEqual(first, { form, artifact: { version_uuid: first.artifact.version_uuid }, ordinal: 1, recovered: false });
+  assert.deepEqual(first, { artifact: { version_uuid: first.artifact.version_uuid }, ordinal: 1, recovered: false });
   assert.deepEqual(await pin(), { ...first, recovered: true });
   const listed = await home.web.get<{ items: (FormRecord & { fixed_ordinal: number })[] }>(forms);
   assert.deepEqual(listed.items, [{ ...form, fixed_ordinal: 1 }]);
@@ -71,7 +78,7 @@ test("W4-04-04 a page asking one project's Forms about another project is refuse
     { imported: 1, skipped: 0, rejected: [] });
 });
 
-test("W4-04-05 「AI 生成题目」 asks first through the Runtime route: the Host adds the shared question card, and the answer goes on to a draft", { timeout: 90_000 }, async t => {
+test("W4-04-05 「AI 生成题目」 asks first through the Runtime route: the browser draws the shared question card, and the answer goes on to a draft", { timeout: 90_000 }, async t => {
   const prompts: string[] = [];
   const home = await openTestHome(t, { host: { completeText: async prompt => {
     prompts.push(prompt);
@@ -81,11 +88,13 @@ test("W4-04-05 「AI 生成题目」 asks first through the Runtime route: the H
   const project = await home.createProject("Forms drafting", [builtinPluginUuid("form")]);
   const forms = `/projects/${project.project_id}/api/plugins/320281a5-951e-4d88-8059-982a0578e75e/forms`;
   const { form } = await home.web.post<{ form: FormRecord }>(forms, { title: "工具调研" });
-  const asked = await home.web.post<{ status: string; interaction: { interaction_id: string; html: string } }>(`${forms}/${form.id}/draft-questions`,
+  const asked = await home.web.post<InteractionRequestResult>(`${forms}/${form.id}/draft-questions`,
     { prompt: "问问大家的常用工具" });
   assert.equal(asked.status, "needs_input");
-  assert.match(asked.interaction.html, /data-ix-question/u, "the Runtime exit draws the same question card as the Assistant's");
-  assert.match(asked.interaction.html, /给谁填？/u);
+  assert.ok(!("html" in asked.interaction));
+  const html = renderInteractionQuestion(asked.interaction.view!);
+  assert.match(html, /data-ix-question/u);
+  assert.match(html, /给谁填？/u);
   const drafted = await home.web.post<{ status: string; form: FormRecord }>(`${forms}/${form.id}/draft-questions`,
     { prompt: "问问大家的常用工具", interaction: { interaction_id: asked.interaction.interaction_id, values: { q0: ["0"] } } });
   assert.equal(drafted.status, "done");

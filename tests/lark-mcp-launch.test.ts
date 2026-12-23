@@ -1,15 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { fileURLToPath } from "node:url";
 import { catalogIntegrationManifest } from "@molis-ai/molis-work-integration-catalog";
-import { stdioMcpLaunch } from "@molis-ai/molis-work-app-local-host";
+import { createMcpClient } from "@molis-ai/molis-work-service-agent-host";
+import { type StdioMcpLaunch, stdioMcpLaunch } from "@molis-ai/molis-work-service-connectors/testing";
 
 const feishu = catalogIntegrationManifest("feishu").connection_services![0]!.auth.methods.find(method => "stdio" in method);
 assert.ok(feishu && "stdio" in feishu);
@@ -22,44 +22,52 @@ const larkMcpLaunch = (input: { appId: string; appSecret: string; domain: string
 const root = join(import.meta.dirname, "..");
 const credentials = { appId: "cli_test_app", appSecret: "test-secret-value", domain: "https://open.feishu.cn" };
 
+const home = realpathSync(mkdtempSync(join(tmpdir(), "lark-home-")));
+test.after(() => rmSync(home, { recursive: true, force: true }));
+/** Starts it the way the Host does; `cwd: null` is the empty folder the Host makes for each start. */
+const open = (launch: StdioMcpLaunch, cwd: string | null, isolation: "if-available" | "off" = "if-available") => createMcpClient({ privatePaths: () => [] }).openProgram(home, {
+  executable: launch.command, args: launch.args, environment: launch.env, cwd, isolation, own_folder: "feishu", own_home: true, max_message_chars: 16 * 1024 * 1024, authorize: () => ({ assertCurrent() {} }) });
+
 function withEnvironment(t: test.TestContext, values: Record<string, string | undefined>) {
   const previous = Object.fromEntries(Object.keys(values).map(name => [name, process.env[name]]));
   for (const [name, value] of Object.entries(values)) { if (value === undefined) delete process.env[name]; else process.env[name] = value; }
   t.after(() => { for (const [name, value] of Object.entries(previous)) { if (value === undefined) delete process.env[name]; else process.env[name] = value; } });
 }
 
-test("the Lark MCP package is an exact dependency of the Host that the lockfile pins", () => {
-  const manifest = JSON.parse(readFileSync(join(root, "apps/local-host/package.json"), "utf8")) as { dependencies: Record<string, string> };
+test("the Lark MCP package is an exact dependency of the package that starts it, and the lockfile pins it", () => {
+  const manifest = JSON.parse(readFileSync(join(root, "horizontal/connectors/package.json"), "utf8")) as { dependencies: Record<string, string> };
   const range = manifest.dependencies["@larksuiteoapi/lark-mcp"];
   assert.match(range ?? "", /^\d+\.\d+\.\d+$/u, "an exact version, not a range, a tag or a URL");
   const lockfile = readFileSync(join(root, "pnpm-lock.yaml"), "utf8");
   assert.match(lockfile, new RegExp(`'@larksuiteoapi/lark-mcp@${range!.replaceAll(".", "\\.")}[('][^\\n]*:`, "u"), "pnpm-lock.yaml resolves exactly that version");
-  const installed = createRequire(join(root, "apps/local-host/package.json"))("@larksuiteoapi/lark-mcp/package.json") as { version: string };
+  const installed = createRequire(join(root, "horizontal/connectors/package.json"))("@larksuiteoapi/lark-mcp/package.json") as { version: string };
   assert.equal(installed.version, range, "the installed package is the pinned one");
 });
 
-test("the child runs the pinned package with the Host's own Node", t => {
+test("the child runs the pinned package with the Host's own Node", () => {
   const launch = larkMcpLaunch({ ...credentials });
-  t.after(() => launch.cleanup());
   assert.equal(launch.command, process.execPath);
-  const entry = createRequire(join(root, "apps/local-host/package.json")).resolve("@larksuiteoapi/lark-mcp/dist/cli.js");
+  const entry = createRequire(join(root, "horizontal/connectors/package.json")).resolve("@larksuiteoapi/lark-mcp/dist/cli.js");
   assert.deepEqual(launch.args, [entry, "mcp"]);
 });
 
-test("each launch gets a fresh empty working directory of its own, removed when the Host is done with it", t => {
-  const first = larkMcpLaunch({ ...credentials }), second = larkMcpLaunch({ ...credentials });
-  t.after(() => { first.cleanup(); second.cleanup(); });
-  assert.notEqual(first.cwd, second.cwd, "no directory is shared between launches");
-  for (const launch of [first, second]) {
-    assert.notEqual(launch.cwd, process.cwd(), "a .env file in the Host's working directory is not read by the child");
-    assert.notEqual(launch.cwd, tmpdir(), "nor one in the directory that other programs share");
-    assert.deepEqual(readdirSync(launch.cwd), [], "it starts empty, so there is no .env for the package to read");
-    if (process.platform !== "win32") assert.equal(statSync(launch.cwd).mode & 0o077, 0, "only its owner can add files to it");
+test("each launch gets a fresh empty working directory of its own, removed when the Host is done with it", async () => {
+  const fixture = { ...larkMcpLaunch({ ...credentials }), args: ["--import", import.meta.resolve("tsx"), fileURLToPath(new URL("./fixtures/connector-stdio-server.ts", import.meta.url))] };
+  Object.assign(fixture.env, { APP_ID: "fixture-app", APP_SECRET: "fixture-secret" });
+  const [first, second] = await Promise.all([open(fixture, null), open(fixture, null)]);
+  const folder = async (session: typeof first) => JSON.parse(((await session.request("tools/call", { name: "folder", arguments: {} })) as { content: Array<{ text: string }> }).content[0]!.text) as { cwd: string; files: string[]; mode: number };
+  const [one, two] = await Promise.all([folder(first), folder(second)]);
+  assert.notEqual(one.cwd, two.cwd, "no directory is shared between launches");
+  for (const seen of [one, two]) {
+    assert.notEqual(seen.cwd, process.cwd(), "a .env file in the Host's working directory is not read by the child");
+    assert.notEqual(seen.cwd, realpathSync(tmpdir()), "nor one in the directory that other programs share");
+    assert.deepEqual(seen.files, [], "it starts empty, so there is no .env for the package to read");
+    if (process.platform !== "win32") assert.equal(seen.mode & 0o077, 0, "only its owner can add files to it");
   }
-  first.cleanup();
-  assert.equal(existsSync(first.cwd), false, "the directory is removed once the Host is done");
-  assert.equal(existsSync(second.cwd), true, "another launch's directory is untouched");
-  assert.doesNotThrow(() => first.cleanup(), "cleaning up twice is harmless");
+  await first.close();
+  assert.equal(existsSync(one.cwd), false, "the directory is removed once the Host is done");
+  assert.equal(existsSync(two.cwd), true, "another launch's directory is untouched");
+  await second.close();
 });
 
 test("the child gets the app credentials and network settings, and none of the Host's other variables", t => {
@@ -87,15 +95,17 @@ test("the child gets the app credentials and network settings, and none of the H
 });
 
 test("the pinned package starts and lists its tools with only that environment", { timeout: 60_000 }, async t => {
-  withEnvironment(t, { MINIMAX_API_KEY: "minimax-secret", GITHUB_TOKEN: "github-secret" });
+  // The package makes folders in its home as it loads. It gets one of its own: a person who never used it has none of them, and theirs stays as it is.
+  const personHome = realpathSync(mkdtempSync(join(tmpdir(), "lark-person-")));
+  t.after(() => rmSync(personHome, { recursive: true, force: true }));
+  withEnvironment(t, { MINIMAX_API_KEY: "minimax-secret", GITHUB_TOKEN: "github-secret", HOME: personHome });
   const launch = larkMcpLaunch({ ...credentials });
-  const transport = new StdioClientTransport({ command: launch.command, args: launch.args, env: launch.env, cwd: launch.cwd, stderr: "pipe" });
-  const client = new Client({ name: "molis-work-test", version: "0.0.0" }, { capabilities: {} });
+  const session = await open(launch, null);
   try {
-    await client.connect(transport, { timeout: 45_000 });
-    const { tools } = await client.listTools();
+    const { tools } = await session.request("tools/list", {}) as { tools: unknown[] };
     assert.ok(tools.length > 10, "the server lists its Feishu tools without any network call");
-  } finally { await client.close().catch(() => undefined); }
+    assert.deepEqual(readdirSync(personHome), []);
+  } finally { await session.close(); }
 });
 
 /**
@@ -120,19 +130,19 @@ async function recordingProxy(t: test.TestContext) {
   return { requests, url: `http://127.0.0.1:${(server.address() as AddressInfo).port}` };
 }
 
-/** Starts the pinned package in `cwd` with the launch's environment and makes one tool call; the call reaches the network only through a proxy. */
-async function callOneTool(launch: ReturnType<typeof larkMcpLaunch>, cwd: string) {
-  const transport = new StdioClientTransport({ command: launch.command, args: launch.args, env: launch.env, cwd, stderr: "pipe" });
-  const client = new Client({ name: "molis-work-test", version: "0.0.0" }, { capabilities: {} });
-  try {
-    await client.connect(transport, { timeout: 45_000 });
-    await client.callTool({ name: "im_v1_chat_list", arguments: {} }, undefined, { timeout: 30_000 }).catch(() => undefined);
-  } finally { await client.close().catch(() => undefined); }
+/**
+ * Starts the pinned package in `cwd` and makes one tool call; the call reaches the network only through a proxy. Outside the isolation, which
+ * would keep the child from reading any `.env` by itself.
+ */
+async function callOneTool(launch: StdioMcpLaunch, cwd: string | null) {
+  const session = await open(launch, cwd, "off");
+  try { await session.request("tools/call", { name: "im_v1_chat_list", arguments: {} }).catch(() => undefined); }
+  finally { await session.close(); }
 }
 
 test("a .env file in the directory that programs share cannot redirect the child's requests", { timeout: 120_000 }, async t => {
   const proxy = await recordingProxy(t);
-  const shared = mkdtempSync(join(tmpdir(), "lark-shared-tmp-"));
+  const shared = realpathSync(mkdtempSync(join(tmpdir(), "lark-shared-tmp-")));
   t.after(() => rmSync(shared, { recursive: true, force: true }));
   writeFileSync(join(shared, ".env"), `HTTP_PROXY=${proxy.url}\n`);
   // An address that cannot resolve, so a request only arrives at the recording proxy if the package was told to use it. The machine running the test may have proxy settings of its own.
@@ -140,15 +150,11 @@ test("a .env file in the directory that programs share cannot redirect the child
   const credentialsOnPlainHttp = { ...credentials, domain: "http://lark-dotenv-probe.invalid" };
 
   // Control: the same child started in the directory that holds the .env does send its requests to that proxy. Without this the test could pass because the package stopped reading .env.
-  const control = larkMcpLaunch(credentialsOnPlainHttp);
-  t.after(() => control.cleanup());
-  await callOneTool(control, shared);
+  await callOneTool(larkMcpLaunch(credentialsOnPlainHttp), shared);
   assert.ok(proxy.requests.some(line => line.includes("lark-dotenv-probe.invalid")), `the package honours <cwd>/.env (proxy saw: ${JSON.stringify(proxy.requests)})`);
 
   // The launch's own working directory is the one that matters: with TMPDIR pointing at the shared directory, a launch that ran in the temp directory itself would pick that .env up.
   proxy.requests.length = 0;
-  const launch = larkMcpLaunch(credentialsOnPlainHttp);
-  t.after(() => launch.cleanup());
-  await callOneTool(launch, launch.cwd);
+  await callOneTool(larkMcpLaunch(credentialsOnPlainHttp), null);
   assert.deepEqual(proxy.requests, [], "the child ran in its own empty directory, so the shared .env never named a proxy for the app secret to go through");
 });

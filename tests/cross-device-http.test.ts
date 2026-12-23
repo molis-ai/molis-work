@@ -5,15 +5,16 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { randomUUID } from "node:crypto";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { openServerDatabase, Identity, ServerEvents, ContinuityService, createImDomain, startServer } from "@molis-ai/molis-work-module-local-collab";
+import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { createLocalCollabService, startServer } from "@molis-ai/molis-work-module-local-collab";
+import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 
 test("different server databases keep independent cookies; IM SSE checks membership and server shutdown closes streams",async()=>{
   const directory=await mkdtemp(join(tmpdir(),'continuity-http-'));
   const create=async(name:string)=>{
-    const storage=openServerDatabase(join(directory,name)),identity=new Identity(storage.db),events=new ServerEvents(storage.db);
-    const service=new ContinuityService(storage.db,identity,events,()=>{throw Error('This HTTP test must not invoke business actions');});
-    const server=await startServer({identity,events,continuity:service,im:createImDomain({db:storage.db,identity,events}),port:0});
-    return {...server,storage,identity};
+    const collab=createLocalCollabService({directory:join(directory,name),actions:()=>{throw Error('This HTTP test must not invoke business actions');}});
+    const server=await startServer({...collab.serverOptions(),port:0});
+    return {...server,collab,identity:collab.identity,events:collab.events,continuity:collab.continuity};
   };
   const a=await create('a'),b=await create('b');
   async function connect(server:typeof a,name:string){
@@ -31,12 +32,12 @@ test("different server databases keep independent cookies; IM SSE checks members
     // D0017: bad URI encoding is an input refusal, never a retryable Host failure.
     for (const path of ["/continuity/api/projects/%ZZ", "/im/api/rooms/%ZZ/events"]) {
       const bad = await fetch(a.origin + path, { headers: { cookie: one.cookie } });
-      assert.equal(bad.status, 400); assert.equal((await bad.json()).code, "im.invalid_path");
+      assert.equal(bad.status, 400); assert.partialDeepStrictEqual(await bad.json(), { code: "im.invalid_path", text_key: "common.error.invalid" });
     }
     const named=await fetch(a.origin+'/im/api/rooms',{method:'POST',headers:{origin:a.origin,cookie:one.cookie,'content-type':'application/json'},body:JSON.stringify({client_id:randomUUID(),title:'SSE room'})});
     assert.equal(named.status,200);const room=(await named.json()).room;
     const denied=await fetch(a.origin+`/im/api/rooms/${room.id}/events`,{headers:{cookie:outsider.cookie}});
-    assert.equal(denied.status,403);assert.equal((await denied.json()).code,'im.forbidden');
+    assert.equal(denied.status,403);assert.partialDeepStrictEqual(await denied.json(), { code: "im.forbidden", text_key: "workbench.local-collab.error.not-member" });
     const response=await fetch(a.origin+`/im/api/rooms/${room.id}/events`,{headers:{cookie:one.cookie}});
     assert.equal(response.status,200);const reader=response.body!.getReader();const first=await reader.read();
     assert.match(new TextDecoder().decode(first.value),/event: ready/);
@@ -49,7 +50,7 @@ test("different server databases keep independent cookies; IM SSE checks members
     const extra: Response[] = [];
     for (let n = 2; n < 8; n++) { const stream = await fetch(a.origin+`/im/api/rooms/${room.id}/events`,{headers:{cookie:one.cookie}}); assert.equal(stream.status,200); extra.push(stream); }
     const ninth = await fetch(a.origin+`/im/api/rooms/${room.id}/events`,{headers:{cookie:one.cookie}});
-    assert.equal(ninth.status,429); assert.equal((await ninth.json()).code,"im.stream_limit");
+    assert.equal(ninth.status,429); assert.partialDeepStrictEqual(await ninth.json(), { code: "im.stream_limit", text_key: "workbench.local-collab.error.stream-limit" });
     const ownRoomResponse = await fetch(a.origin+"/im/api/rooms",{method:"POST",headers:{origin:a.origin,cookie:outsider.cookie,"content-type":"application/json"},body:JSON.stringify({client_id:randomUUID(),title:"Other member"})});
     const ownRoom = (await ownRoomResponse.json()).room;
     const independent = await fetch(a.origin+`/im/api/rooms/${ownRoom.id}/events`,{headers:{cookie:outsider.cookie}}); assert.equal(independent.status,200);
@@ -59,19 +60,29 @@ test("different server databases keep independent cookies; IM SSE checks members
     assert.ok(resumedStream,"closing a stream releases its member's slot");
     await a.close();await reader.cancel().catch(()=>{});await secondReader.cancel().catch(()=>{});
     await Promise.all([...extra,independent,resumedStream].map(stream=>stream.body?.cancel().catch(()=>{})));
-    const suffix=(a.storage.db.prepare('SELECT cookie_suffix FROM mw_server_identity').get() as {cookie_suffix:string}).cookie_suffix;
-    a.storage.close();const reopened=openServerDatabase(join(directory,'a'));
-    assert.equal((reopened.db.prepare('SELECT cookie_suffix FROM mw_server_identity').get() as {cookie_suffix:string}).cookie_suffix,suffix);reopened.close();
-    await assert.rejects(startServer({identity:b.identity,events:new ServerEvents(b.storage.db),continuity:new ContinuityService(b.storage.db,b.identity,new ServerEvents(b.storage.db),()=>{throw Error();}),hostname:'0.0.0.0',port:0}),/HTTPS/);
+    const readSuffix = () => {
+      const db = openTestSqlite(join(directory, "a", "server.sqlite"));
+      try { return (db.prepare("SELECT cookie_suffix FROM mw_server_identity").get() as { cookie_suffix: string }).cookie_suffix; }
+      finally { db.close(); }
+    };
+    const suffix = readSuffix();
+    a.collab.close();
+    const reopened = createLocalCollabService({ directory: join(directory, "a") });
+    try { assert.equal(readSuffix(), suffix); } finally { reopened.close(); }
+    await assert.rejects(startServer({identity:b.identity,events:b.events,continuity:b.continuity,hostname:'0.0.0.0',port:0}),{ code: "im.server.https_required", status: 400, text_key: "common.error.invalid" });
   } finally {
-    if(a.server.listening)await a.close();if(a.storage.db.open)a.storage.close();await b.close();b.storage.close();await rm(directory,{recursive:true,force:true});
+    if(a.server.listening)await a.close();a.collab.close();await b.close();b.collab.close();await rm(directory,{recursive:true,force:true});
   }
 });
 
 test("D0017 unknown HTTP failures expose only a correlated code and preserve expected access refusals", async t => {
+  const deniedWords = "Access refusal from the active language pack";
+  t.after(installTextForTest({ locale: "en", packs: [
+    { format_version: 1, owner: "workbench", locale: "en", messages: { "common.error.forbidden": deniedWords } },
+  ] }));
   const directory=await mkdtemp(join(tmpdir(),"continuity-http-error-"));
-  const storage=openServerDatabase(join(directory,"server")), identity=new Identity(storage.db), events=new ServerEvents(storage.db);
-  const continuity=new ContinuityService(storage.db,identity,events,()=>{throw Error("not used");});
+  const collab=createLocalCollabService({directory:join(directory,"server"),actions:()=>{throw Error("not used");}});
+  const {identity,events,continuity}=collab;
   let failure: unknown=Object.assign(new Error("private credential and /local/path"),{code:"invalid\ncredential"});
   const diagnostic:string[]=[];
   t.mock.method(process.stderr,"write",(chunk:unknown)=>{diagnostic.push(String(chunk));return true;});
@@ -86,42 +97,47 @@ test("D0017 unknown HTTP failures expose only a correlated code and preserve exp
     assert.doesNotMatch(JSON.stringify(body)+line,/private credential|local\/path|invalid\\ncredential/);
     diagnostic.length=0;failure=Object.assign(new Error("private access diagnostic"),{code:"im.forbidden"});
     const denied=await fetch(server.origin+"/im/api/session");assert.equal(denied.status,403);
-    assert.deepEqual(await denied.json(),{code:"im.forbidden",error:"No access to this group"});
+    const refusal = await denied.json();
+    assert.deepEqual(refusal, { code: "im.forbidden", text_key: "common.error.forbidden", error: deniedWords });
+    assert.doesNotMatch(JSON.stringify(refusal), /private access diagnostic/);
     assert.equal(diagnostic.some(line=>line.includes("server.request_failed")),false);
     // R-07: structured ActionError instances keep their HTTP status instead of collapsing to 503.
-    failure=new ActionError("actions.conflict","state moved",{kind:"conflict"});
+    failure=new ActionError("actions.conflict","state moved",{ text_key: "",kind:"conflict"});
     const conflict=await fetch(server.origin+"/im/api/session");
     assert.equal(conflict.status,409);
     assert.equal((await conflict.json()).code,"actions.conflict");
-  } finally {await server.close();storage.close();await rm(directory,{recursive:true,force:true});}
+  } finally {await server.close();collab.close();await rm(directory,{recursive:true,force:true});}
 });
 
 test("Q-modules-server-02 (A5): GET /im/api/session rate-limits anonymous issuance, purges expired anonymous sessions, and connect revokes active continuity requests", async t => {
   const directory = await mkdtemp(join(tmpdir(), "continuity-q02-"));
   let clock = Date.now();
-  const storage = openServerDatabase(join(directory, "server"));
-  const identity = new Identity(storage.db, () => clock);
-  const events = new ServerEvents(storage.db);
   let abortedByRevoke = false;
   let releaseHold!: () => void;
   const hold = new Promise<void>(resolve => { releaseHold = resolve; });
   let entered!: () => void;
   const reached = new Promise<void>(resolve => { entered = resolve; });
-  const continuity = new ContinuityService(storage.db, identity, events, ({ signal }) => ({
-    caller: { actor_id: "runtime:test", project_id: "p1", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], signal },
-    client: {
-      discover: async () => {
-        entered();
-        await new Promise<void>((resolve, reject) => {
-          signal?.addEventListener("abort", () => { abortedByRevoke = true; reject(signal.reason); }, { once: true });
-          void hold.then(resolve);
-        });
-        return [];
-      },
-      invoke: async () => ({}),
-    } as never,
-  }));
-  const server = await startServer({ identity, events, continuity, im: createImDomain({ db: storage.db, identity, events }), port: 0 });
+  const collab = createLocalCollabService({
+    directory: join(directory, "server"),
+    now: () => clock,
+    actions: ({ signal }) => ({
+      caller: { actor_id: "runtime:test", project_id: "p1", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], signal },
+      client: {
+        discover: async () => {
+          entered();
+          await new Promise<void>((resolve, reject) => {
+            signal?.addEventListener("abort", () => { abortedByRevoke = true; reject(signal.reason); }, { once: true });
+            void hold.then(resolve);
+          });
+          return [];
+        },
+        invoke: async () => ({}),
+      } as never,
+    }),
+  });
+  const { identity, events, continuity } = collab;
+  const inspector = openTestSqlite(join(directory, "server", "server.sqlite"));
+  const server = await startServer({ ...collab.serverOptions(), port: 0 });
   try {
     // 1. Anonymous session issuance rate limit: 30 allowed per IP/min, 31st gets 429 without DB write, existing cookie still works.
     let keptCookie = "";
@@ -130,20 +146,20 @@ test("Q-modules-server-02 (A5): GET /im/api/session rate-limits anonymous issuan
       assert.equal(res.status, 200, `anonymous session ${i}`);
       if (i === 0) keptCookie = res.headers.get("set-cookie")!.split(";")[0]!;
     }
-    const beforeLimit = (storage.db.prepare("SELECT COUNT(*) AS n FROM mw_sessions WHERE member_id IS NULL").get() as { n: number }).n;
+    const beforeLimit = (inspector.prepare("SELECT COUNT(*) AS n FROM mw_sessions WHERE member_id IS NULL").get() as { n: number }).n;
     assert.equal(beforeLimit, 30);
     const throttled = await fetch(server.origin + "/im/api/session");
     assert.equal(throttled.status, 429);
     assert.equal(throttled.headers.get("retry-after"), "60");
-    assert.equal((await throttled.json()).code, "im.server.rate_limited");
-    assert.equal((storage.db.prepare("SELECT COUNT(*) AS n FROM mw_sessions WHERE member_id IS NULL").get() as { n: number }).n, 30);
+    assert.partialDeepStrictEqual(await throttled.json(), { code: "im.server.rate_limited", text_key: "common.error.rate-limited" });
+    assert.equal((inspector.prepare("SELECT COUNT(*) AS n FROM mw_sessions WHERE member_id IS NULL").get() as { n: number }).n, 30);
     assert.equal((await fetch(server.origin + "/im/api/session", { headers: { cookie: keptCookie } })).status, 200, "existing cookie bypasses anonymous creation limit");
 
     // 2. Advancing clock beyond 30-day TTL lets lazy purge remove expired anonymous sessions on the next issuance.
     clock += 31 * 24 * 3600 * 1000;
     const afterExpiry = await fetch(server.origin + "/im/api/session");
     assert.equal(afterExpiry.status, 200);
-    assert.equal((storage.db.prepare("SELECT COUNT(*) AS n FROM mw_sessions WHERE member_id IS NULL").get() as { n: number }).n, 1, "expired anonymous sessions were purged");
+    assert.equal((inspector.prepare("SELECT COUNT(*) AS n FROM mw_sessions WHERE member_id IS NULL").get() as { n: number }).n, 1, "expired anonymous sessions were purged");
 
     // 3. Reconnecting with an existing session revokes existing.id and aborts in-flight continuity requests immediately.
     const owner = identity.createMember("Owner");
@@ -181,7 +197,8 @@ test("Q-modules-server-02 (A5): GET /im/api/session rate-limits anonymous issuan
   } finally {
     releaseHold();
     await server.close();
-    storage.close();
+    inspector.close();
+    collab.close();
     await rm(directory, { recursive: true, force: true });
   }
 });

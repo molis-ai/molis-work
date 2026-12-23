@@ -1,147 +1,111 @@
-import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
-import type {
-  ChoiceCriterion,
-  JudgmentRuleRecord,
-  JudgmentRuleDefinition,
-  NoulCriteria,
-  TypeSafeEvaluateResult,
-  TypeSafeProvider,
-} from "@molis-ai/molis-work-contracts/modules/functions";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { functionsErrors } from "./errors.js";
+import { isScoreEndpoint, type JudgmentEvaluateResult, type JudgmentProvider, type JudgmentRuleRecord } from "@molis-ai/molis-work-contracts/modules/functions";
+import { functionsErrors } from "./keys.js";
 
-export const TYPESAFE_SYSTEMONE_URL = "https://api.typesafe.ai/v1/systemone";
+/** What a rule asks, in the three ways a rule can: one listed option, whether something holds, or a level on a scale. */
+export interface ChoiceQuestion {
+  readonly type: "choice"; readonly instructions: string; readonly options: Readonly<Record<string, string>>;
+  /** What saying that none fits means here, for a model that can only pick. */
+  readonly unsure?: string;
+  /** An answer that leaves this one out still counts for the others. */
+  readonly optional?: true;
+}
+export type JudgmentQuestion = ChoiceQuestion
+  | { readonly type: "holds"; readonly instructions: string; readonly yes?: string; readonly no?: string }
+  | { readonly type: "level"; readonly instructions: string; readonly levels: readonly string[] };
+
+/** One answer. The probabilities are there only from a model that computes them. */
+export interface JudgmentAnswer {
+  readonly choice?: string | null;
+  readonly holds?: boolean;
+  readonly level?: number;
+  readonly probability?: number;
+  readonly probabilities?: Readonly<Record<string, number>>;
+  readonly confidence?: number;
+}
+
+/** The Host's one way to ask a model for judgments; which model it is, is the person's choice and the Host's to know. */
+export type JudgmentAsk = (input: {
+  readonly questions: Readonly<Record<string, JudgmentQuestion>>;
+  /** What is judged, as it is. */
+  readonly state: string;
+  /** The same, already fenced by the Host, for a service that takes one body and fences nothing itself. */
+  readonly fenced?: string;
+  readonly signal?: AbortSignal;
+  recordUse?(): void;
+  assertCurrent?(): void;
+}) => Promise<{ readonly answers: Readonly<Record<string, JudgmentAnswer>>; readonly model: string }>;
 
 interface DeclaredQuestion {
-  /** State prepared by the Host for this declared question. Authored questions keep their native state. */
+  /** The material the Host prepared for this declared question. Authored questions are judged on theirs as it is. */
   readonly state: string;
   readonly system: string;
   recordUse(): void;
   assertCurrent?(): void;
 }
 
-/** The Host executes the native structured protocol through Prologue. */
-export type TypeSafeExecution = (input: {
-  model: string; state: string; questions: Record<string, unknown>; api_key: string; signal?: AbortSignal;
-}, authority?: Pick<DeclaredQuestion, "recordUse" | "assertCurrent">) => Promise<unknown>;
-
-/** Only rules created from a scene carry an owner. Authored rules and copies use the person's exact text. */
-export function createTypeSafeProvider(execute: TypeSafeExecution,
-  resolve?: (record: JudgmentRuleRecord, state: string, projectId?: string) => DeclaredQuestion | undefined): TypeSafeProvider {
+/** Only rules created from a declared use carry an owner. Authored rules and copies use the person's exact text. */
+export function createJudgmentProvider(ports: {
+  ask: JudgmentAsk;
+  available(): boolean;
+  resolve?(record: JudgmentRuleRecord, state: string, projectId?: string): DeclaredQuestion | undefined;
+}): JudgmentProvider {
   return {
-    async evaluate(apiKey, record, state, signal, projectId) {
+    available: ports.available,
+    async evaluate(record, state, signal, projectId) {
       signal?.throwIfAborted();
-      let body: unknown, declared: DeclaredQuestion | undefined;
+      const declared = record.declared_by ? ports.resolve?.(record, state, projectId) : undefined;
+      if (record.declared_by && declared?.system !== record.instructions) throw functionsErrors.provider_failed("Declared rule instructions not found", { key: "common.error.upstream" });
+      const question = questionOf(record, declared?.system);
+      let answered: Awaited<ReturnType<JudgmentAsk>>;
       try {
-        declared = record.declared_by ? resolve?.(record, state, projectId) : undefined;
-        if (record.declared_by && (!declared || declared.system !== record.instructions)) throw functionsErrors.provider_failed("找不到已登记的场景指令");
-        const question = questionBody(record, declared);
-        body = await execute({ model: record.model, state: declared?.state ?? state,
-          questions: { [record.function_key]: question }, api_key: apiKey, signal }, declared);
+        answered = await ports.ask({ questions: { [record.function_key]: question }, state, ...(signal ? { signal } : {}),
+          ...(declared ? { fenced: declared.state, recordUse: declared.recordUse, ...(declared.assertCurrent ? { assertCurrent: declared.assertCurrent } : {}) } : {}) });
       } catch (error) {
         signal?.throwIfAborted();
-        if (error instanceof ActionError && error.code.startsWith("functions.")) throw error;
-        if (isAbortError(error)) throw functionsErrors.provider_timeout("TypeSafe 超时，没有自动重试");
-        const status = typeof error === "object" && error !== null && "status" in error ? error.status : undefined;
-        if (status === 401 || status === 403) throw functionsErrors.provider_unauthorized("TypeSafe Key 无效");
-        throw functionsErrors.provider_failed("TypeSafe 请求失败");
+        // The model path already says what went wrong and what the person can do about it.
+        if (error instanceof ActionError) throw error;
+        throw functionsErrors.provider_failed("Judgment request failed", { key: "common.error.upstream" });
       }
       signal?.throwIfAborted();
-      const answer = readAnswer(body, record);
-      if (!declared?.assertCurrent) return answer;
-      const check = declared.assertCurrent;
-      return { ...answer, assertCurrent() {
+      // The declaration withdrawn or changed while the model answered: the answer is to a question nobody asks any more.
+      declared?.assertCurrent?.();
+      const result = readAnswer(answered.answers[record.function_key], record, answered.model);
+      const check = declared?.assertCurrent;
+      if (!check) return result;
+      return { ...result, assertCurrent() {
         try { check(); }
-        catch { throw functionsErrors.provider_failed("场景指令已变化，请重新试跑"); }
+        catch { throw functionsErrors.provider_failed("Rule instructions changed during evaluation", { key: "common.error.upstream" }); }
       } };
     },
   };
 }
 
-export function readAnswer(
-  body: unknown,
-  record: JudgmentRuleDefinition & { function_key: string },
-): TypeSafeEvaluateResult {
-  const payload = isRecord(body) ? body : {};
-  const answers = isRecord(payload.answers) ? payload.answers[record.function_key] : undefined;
-  const answer = isRecord(answers) ? answers : {};
-  const model = typeof payload.model === "string" ? payload.model : "";
-  const probabilities = isRecord(answer.probabilities)
-    ? Object.fromEntries(Object.entries(answer.probabilities).filter((entry): entry is [string, number] => typeof entry[1] === "number"))
-    : {};
+/** The answer as a rule keeps it; one that does not answer the rule is refused, so no trial or judgment is saved from it. */
+export function readAnswer(answer: JudgmentAnswer | undefined, record: JudgmentRuleRecord, model: string): JudgmentEvaluateResult {
+  const refused = (what: string) => functionsErrors.provider_failed(`Judgment gave ${what}`, { key: "common.error.upstream" });
+  const blank = { choice: null, holds: null, probability: null, score: null, legend: null, probabilities: answer?.probabilities ?? {}, confidence: answer?.confidence ?? null, model };
   if (record.primitive === "noul") {
-    if (typeof answer.noul !== "number" || !Number.isFinite(answer.noul) || answer.noul < 0 || answer.noul > 1) {
-      throw functionsErrors.provider_failed("TypeSafe 没有返回成立概率");
-    }
-    return {
-      primitive: "noul",
-      choice: null,
-      noul: answer.noul,
-      score: null,
-      legend: null,
-      probabilities: {},
-      confidence: null,
-      model,
-    };
+    if (typeof answer?.holds !== "boolean") throw refused("no yes or no");
+    return { ...blank, primitive: "noul", holds: answer.holds, probability: answer.probability ?? null };
   }
   if (record.primitive === "score") {
-    if (typeof answer.score !== "number" || !Number.isInteger(answer.score) || answer.score < 0 || answer.score >= record.criteria.length) {
-      throw functionsErrors.provider_failed("TypeSafe 没有返回评分");
-    }
-    return {
-      primitive: "score",
-      choice: null,
-      noul: null,
-      score: answer.score,
-      legend: record.criteria,
-      probabilities,
-      confidence: typeof answer.confidence === "number" ? answer.confidence : null,
-      model,
-    };
+    const level = answer?.level;
+    if (level === undefined || !Number.isInteger(level) || level < 0 || level >= record.criteria.length) throw refused("no level");
+    return { ...blank, primitive: "score", score: level, legend: record.criteria };
   }
-  const choice = typeof answer.choice === "string" && answer.choice ? answer.choice : null;
-  if (choice !== null && !(record.criteria as readonly ChoiceCriterion[]).some(item => item.key === choice)) {
-    throw functionsErrors.provider_failed("TypeSafe 返回了这条规则未声明的选项");
-  }
-  return {
-    primitive: "choice",
-    choice,
-    noul: null,
-    score: null,
-    legend: null,
-    probabilities,
-    confidence: typeof answer.confidence === "number" ? answer.confidence : null,
-    model,
-  };
+  const choice = answer?.choice;
+  if (choice === undefined) throw refused("no choice");
+  if (choice !== null && !record.criteria.some(item => item.key === choice)) throw refused("an undeclared option");
+  return { ...blank, primitive: "choice", choice };
 }
 
-function questionBody(record: JudgmentRuleRecord, declared?: DeclaredQuestion): Record<string, unknown> {
+function questionOf(record: JudgmentRuleRecord, system?: string): JudgmentQuestion {
+  const instructions = system ?? record.instructions;
   if (record.primitive === "noul") {
-    const criteria = record.criteria as NoulCriteria;
-    const mapped: Record<string, string> = {};
-    if (criteria.true_description) mapped.true = criteria.true_description;
-    if (criteria.false_description) mapped.false = criteria.false_description;
-    return {
-      type: "noul",
-      instructions: record.instructions,
-      ...(Object.keys(mapped).length > 0 ? { criteria: mapped } : {}),
-    };
+    const { true_description: yes, false_description: no } = record.criteria;
+    return { type: "holds", instructions, ...(yes ? { yes } : {}), ...(no ? { no } : {}) };
   }
-  if (record.primitive === "score") {
-    return {
-      type: "score",
-      instructions: record.instructions,
-      criteria: record.criteria.map(level => typeof level === "string" ? level : level.endpoint),
-    };
-  }
-  return {
-    type: "choice",
-    instructions: declared?.system ?? record.instructions,
-    criteria: Object.fromEntries(record.criteria.map(item => [item.key, item.description])),
-  };
-}
-
-function isAbortError(error: unknown): boolean {
-  return typeof error === "object" && error !== null && "name" in error && (error as { name: string }).name === "TimeoutError"
-    || (error instanceof Error && error.name === "AbortError");
+  if (record.primitive === "score") return { type: "level", instructions, levels: record.criteria.map(level => isScoreEndpoint(level) ? level.endpoint : level) };
+  return { type: "choice", instructions, options: Object.fromEntries(record.criteria.map(item => [item.key, item.description])) };
 }

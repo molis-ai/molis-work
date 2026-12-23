@@ -84,7 +84,7 @@ B/C 的通知格式、限定范围的内容版本与配套门禁已获批准；�
 
 ## 真实模型验证准备
 
-用户于 2026-11-11 批准隔离 MiniMax 设置的连接检查、20 个助理轮次、8 个设计样本，以及各一次真实生成和修订。按 [AI Skill 的验证要求](../../skills/molis-prologue-ai/SKILL.md#verification-and-acceptance)、[前后对比规则](../../docs/platform/PROLOGUE-AI.md#163-before-and-after-comparisons-how-to-run-and-record-them) 和 FSS-71，先完成临时 QA 调用脚本与确定性验证。此组调用用于验证模型消费所选语言的实际表现。
+用户于 2026-11-11 批准隔离 MiniMax 设置的连接检查、20 个助理轮次、8 个设计样本，以及各一次真实生成和修订。按 [AI Skill 的验证要求](../../skills/molis-prologue-ai/SKILL.md#context-over-control--prompt-hygiene)、[前后对比规则](../../docs/platform/PROLOGUE-AI.md#163-before-and-after-comparisons-how-to-run-and-record-them) 和 FSS-71，先完成临时 QA 调用脚本与确定性验证。此组调用用于验证模型消费所选语言的实际表现。
 
 候选 `51897e9cba` 用 `pnpm studio:replay --base 21faff5084` 离线回放 401 份固定答卷（`pnpm studio:replay smoke` 本批无执行记录，见文末未验项注记）。现行基准与合并基点的已记录结果均保持，设计阶段挂载的 Skill 为 19,916 字符，在 20,000 字符上限内。隔离模型的真实生成、修订和安装实测仍按下文执行。
 
@@ -140,7 +140,7 @@ Ready 后经 Studio 发布并下载原始签包，从同一隔离项目的插件
 
 用户 2026-11-09 确认没有独立 macOS 测试用户、虚拟机或测试 Mac，要求准备本机隔离方案。2026-11-11 批准启动测试 App、在验证窗口暂退 4173 并恢复，以及本人在场使用测试文字触发并拒绝测试 App 剪贴板权限。构建、验签、预装及实操仍沿下文隔离步骤。
 
-本机只读检查已确认：`127.0.0.1:4173` 的监听进程属于 `gui/501/com.adeptify.goalboard.web`，对应 LaunchAgent 为 `~/Library/LaunchAgents/com.adeptify.goalboard.web.plist`。实际执行前重核进程和服务归属；经批准后才暂退该服务，QA 结束后用原 plist 恢复并核原服务可用。已开的 55507、55516 隔离网页与此端口无冲突。不能仅按旧 PID 杀进程，也不改变原服务文件、Home 或配置。
+本机只读检查已确认：`127.0.0.1:4173` 的监听进程属于 `gui/<uid>/<local-launch-agent>`，对应 LaunchAgent 为 `~/Library/LaunchAgents/<local-launch-agent>.plist`。实际执行前重核进程和服务归属；经批准后才暂退该服务，QA 结束后用原 plist 恢复并核原服务可用。已开的 55507、55516 隔离网页与此端口无冲突。不能仅按旧 PID 杀进程，也不改变原服务文件、Home 或配置。
 
 用最终头及同一 Runtime payload 单独构建 QA `.app`，通过现有 Tauri 配置覆盖使用专属 bundle ID `com.molis.work.qa.batch16` 和可辨识的 QA 应用名，完整沿用正式主窗和胶囊配置，不改产品源码。2026-11-09 补核 [WebKit 默认仓](https://github.com/apple-oss-distributions/WebKit/blob/WebKit-7623.2.7.11.6/Source/WebKit/UIProcess/WebsiteData/WebsiteDataStore.cpp#L248-L260)、[按应用身份分开的目录](https://github.com/apple-oss-distributions/WebKit/blob/WebKit-7623.2.7.11.6/Source/WebKit/UIProcess/WebsiteData/Cocoa/WebsiteDataStoreCocoa.mm#L586-L625)及 [Apple Cookie 仓合同](https://developer.apple.com/documentation/foundation/httpcookiestorage?language=objc)，支持在非沙箱、无共享 App Group 的独立 QA 应用中使用自己的持久默认仓，两窗共用该仓。因此取消早先两窗各自 `incognito` 的准备配置，以保留共享与重启持久化的验收条件。锁定 Tauri 虽有 `dataStoreIdentifier` 配置字段，静态窗口构造未传递它，不用这个字段假定隔离成立。
 

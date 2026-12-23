@@ -8,7 +8,7 @@ Runtime 经 MCP 连接 Molis Work 的项目。Runtime 消费 `molis_work_v1_cont
 
 Runtime 宿主只在自己能保证稳定性的情况下提供 Session ID；它不是 Git 地址、目录名、仓库结构或模型从对话中推断的字符串。Molis Work 支持任意 MCP Runtime 在每次 `tools/call` 的 `_meta.threadId`、`_meta.sessionId` 或 `_meta["molis-work/sessionId"]` 中提供 Session ID，也支持 Claude Code 等 adapter 的稳定环境信号；普通工具参数不会被当成宿主身份。同一个长驻 MCP 进程收到不同 Session ID 时会清掉前一个 Session 的连接。没有 Session ID 时，Molis Work 仍可把 canonical workspace 用于查找历史候选，但绝不把目录或 MCP 进程伪装成 Session。一个 workspace 可关联多个 `project_id`；普通选择不自动设默认。
 
-安装本身不会写入 Runtime 配置。Codex 和 Claude Code 应由用户在接入预览中确认后使用稳定 launcher；其他 Runtime host 可以显式提供同一组环境值：
+安装本身不会写入 Runtime 配置。目前能接入的是 Codex、Claude Code、OpenCode、Pi Agent 和 Grok Build：在「设置 › AI 与执行工具」预览并确认后，Molis Work 为它生成独立凭据，并把下面这组启动配置写进它的 MCP 设置。其他客户端还没有接入入口，手写同样的配置没有凭据，只能看到连接工具，读不到任何项目动作。接入后，还要在「能力 › 对外接入」打开允许它使用的空间。
 
 ```bash
 MOLIS_WORK_HOME="$HOME/.molis-work" \
@@ -46,7 +46,7 @@ Web 是可选查看和用户确认界面，不是连接项目或推进 Goal 的�
 - **动作工具**：系统同一能力注册表里的每个动作，名称是 `molis_work_v1_action_<动作>`，例如 `molis_work_v1_action_goals.list`。两个插件有同名动作时，只有撞名的这几个工具在动作前加上提供方编号（`molis_work_v1_action_<提供方>.<动作>`），描述里写明提供方，其余工具名不变。Goals、判断规则和各插件的能力都只经这一种方式对外。
 - **管理工具**（`MOLIS_WORK_MCP_AUDIENCE=management`）提供平台审查工具 `molis_work_v1_review_request` 和 `molis_work_v1_review_decide`。插件不再声明管理工具（第 44B 批删掉了 `management_actions` 与 Goals 的 `molis_work_v1_initialize`）：要用插件动作的客户端和别的客户端一样，按授权调动作工具。项目审批由平台把决定送到原动作提供方，同一入口适用于各插件。
 
-动作工具只在用户为这个客户端、这个范围（全局或某个项目）逐项授权后出现。在「能力 → 对外接入」选择客户端和范围，可按名称或来源搜索、查看所需权限并逐项授权或撤销。授权默认长期有效并统一收口至 `UnifiedPermissionService`，精确绑定动作标识与提供方（按决定 70 动作无版本后缀）；发现和每次实际执行都检查最新授权，撤销后原连接的下一次调用也会被拒绝（`C-09`）；客户端自己的工具列表可能需要刷新。项目绑定本身不授予任何动作。在途搜索与已受理后台任务保留这次受理时的原精确授权代次；撤销后同值重新授权只对新受理调用生效，无关授权编辑和幂等保存不会打断合法调用。损坏或格式非法的授权记录在运行时拒绝且不静默覆盖（开发前阶段遵循 Clean v1，无离线迁移窗口）。
+外部 MCP 客户端在每个空间只有一个开关（`client:use`，见 [S-08](system/security-invariants/S-08.md)）。在「能力 → 对外接入」打开该客户端在某个空间的开关后，读与一般修改动作按空间默认放行（`scope_default`），向外发送与删除动作须由用户逐项允许（允许声明了 `required_actions` 的动作时，其依赖动作一并允许）；无权限、可逆的系统动作另按 `S-08` `openByDefault` 例外处理。授权默认长期有效并统一收口至 `UnifiedPermissionService`，精确绑定动作标识与提供方（按决定 70 动作无版本后缀）；发现和每次实际执行都检查最新授权，撤销后原连接的下一次调用也会被拒绝（`C-09`）；客户端自己的工具列表可能需要刷新。项目绑定本身不授予任何动作。在途搜索与已受理后台任务保留这次受理时的原精确授权代次；撤销后同值重新授权只对新受理调用生效，无关授权编辑和幂等保存不会打断合法调用。损坏或格式非法的授权记录在运行时拒绝且不静默覆盖（开发前阶段遵循 Clean v1，无离线迁移窗口）。
 
 `goals.events.list`、`goals.events.latest`、`goals.events.read` 的输出包含 `input_acknowledged` 系统记录。
 

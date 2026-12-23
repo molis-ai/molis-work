@@ -1,3 +1,4 @@
+import { goalParts, readGoalDocument, readGoalsStage } from "./fixtures/goals-stage.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -13,6 +14,7 @@ import { withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work
 import { openTestHome } from "./fixtures/test-home.js";
 import { pinnedArtifact } from "./fixtures/artifacts.js";
 import { installProducers } from "./fixtures/installed-producers.js";
+import { keepLibraryVersion } from "./fixtures/library-versions.js";
 import { GoalProjectApplication } from "./fixtures/goal-application.js";
 
 import { simulatedPrincipal } from "./fixtures/principals.js";
@@ -34,13 +36,14 @@ test("a 成果 version becomes a Goal's input from its detail, shows on the Goal
   const fetchProject = (path: string, init?: RequestInit) => globalThis.fetch(path.startsWith(origin) ? projectOrigin + path.slice(origin.length) : path, init);
   t.after(async () => { store.close(); });  await (await fetchProject(origin + "/health")).text();
   const releasePages = installProducers(store.db, { plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", artifact_types: ["io.molis.work.pages.document"] });
-  let ids: string[];
+  const ids: string[] = [];
   try {
-    ids = [1, 2].map(version => library.artifacts.commands.registerVersion({ project_id: DEMO_PROJECT_ID, actor_id: "web-user", artifact_id: "pages-brief", version,
+    // The 成果库 keeps each body in the Home the served Host reads (batch 111-3b).
+    for (const version of [1, 2]) ids.push((await keepLibraryVersion(served.home, library.artifacts, { project_id: DEMO_PROJECT_ID, actor_id: "web-user", artifact_id: "pages-brief", version,
       artifact_type_id: "io.molis.work.pages.document", schema_version: 1,
       producer: { plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", binding_signature: "official-pages-binding" },
-      content: { kind: "inline", payload: { title: "需求说明", body: { type: "doc", content: [] } } }, ...pinnedArtifact("需求说明", { kind: "pages_document", id: "brief" }, String(version)),
-      ...(version > 1 ? { supersedes_version: 1 } : {}) }).artifact.version_uuid);
+      payload: { title: "需求说明", body: { type: "doc", content: [] } }, ...pinnedArtifact("需求说明", { kind: "pages_document", id: "brief" }, String(version)),
+      ...(version > 1 ? { supersedes_version: 1 } : {}) })).artifact.version_uuid);
   } finally { releasePages(); }
   const post = (body: unknown) => fetchProject(`${origin}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/V1/artifact-inputs`, { method: "POST",
     headers: { "content-type": "application/json", origin, "x-molis-work-control-token": controlToken, "x-molis-work-idempotency-key": randomUUID() }, body: JSON.stringify(body) });
@@ -57,7 +60,7 @@ test("a 成果 version becomes a Goal's input from its detail, shows on the Goal
   const recorded = await added.json() as { input: GoalDeliverable; replayed: boolean };
   assert.deepEqual([recorded.input.reference, recorded.input.proposed, recorded.replayed], [{ version_uuid: ids[1]! }, false, false]);
   assert.equal((await (await post({ reference: { version_uuid: ids[1]! }, used: true })).json() as { replayed: boolean }).replayed, true);
-  assert.match(await (await fetchProject(`${origin}/api/goals/V1/document`)).text(), /data-placement-input-fixed>[\s\S]*?<strong>[^<]+<\/strong><\/a><span class="goal-input-mode" data-placement-input-mode="fixed">固定的第 2 版<\/span>/);
+  assert.match(await readGoalDocument(projectOrigin, DEMO_PROJECT_ID, "V1"), /data-placement-input-fixed>[\s\S]*?<strong>[^<]+<\/strong><\/a><span class="goal-input-mode" data-placement-input-mode="fixed">固定的第 2 版<\/span>/);
   // Listed under Goals and opened as a workbench item (BL-646, RAC-2085).
   assert.match(await detail(2), new RegExp(`data-artifact-linked-plugin="${builtinPluginUuid("goals")}"><li><a href="#" data-workbench-item-plugin="${builtinPluginUuid("goals")}" data-workbench-item-id="V1" data-workbench-item-title="[^"]+" translate="no">[^<]+</a><span>输入</span>`, "u"));
 
@@ -69,7 +72,7 @@ test("a 成果 version becomes a Goal's input from its detail, shows on the Goal
   assert.equal((await archived.json() as { code: string }).code, "goals.artifact_input_unavailable");
   // QEA-94: the compact Goal refresh keeps the artifact owner's current state, even without a Goal write.
   library.artifacts.commands.archiveVersion({ project_id: DEMO_PROJECT_ID, actor_id: "web-user", version_uuid: ids[1]! });
-  const refreshed = await (await fetchProject(`${origin}/api/board/refresh?view=current&goal_id=V1`)).text();
+  const refreshed = goalParts(await readGoalsStage(projectOrigin, { route_kind: "refresh", view: "current", goal_id: "V1" }), DEMO_PROJECT_ID, DEMO_PROJECT_ID).refresh();
   assert.match(refreshed, /data-placement-input-fixed>[\s\S]*?固定的第 2 版[\s\S]*?<small>[^<]*归档/);
   assert.equal((await (await post({ reference: { version_uuid: ids[1]! }, used: false })).json() as { removed: boolean }).removed, true);
   assert.deepEqual((await (await fetchProject(`${origin}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/V1/artifact-inputs`)).json() as { items: unknown[] }).items, []);
@@ -104,7 +107,7 @@ test("a document taken as a Goal's input 「固定这一版」 is pinned by Page
   const version = library.artifacts.query.getArtifactVersion(DEMO_PROJECT_ID, input.reference);
   assert.deepEqual([input.title, version?.version, input.proposed], ["访谈纪要", 1, false]);
   assert.equal(version?.origin.kind === "pinned" ? version.origin.subject.id : null, created.document.id);
-  const page = await (await fetchProject(`${origin}/api/goals/V1/document`)).text();
+  const page = await readGoalDocument(projectOrigin, DEMO_PROJECT_ID, "V1");
   assert.match(page, /data-goal-inputs[\s\S]*<strong>访谈纪要<\/strong><\/a><span class="goal-input-mode" data-placement-input-mode="fixed">固定的第 1 版<\/span>/);
   assert.match(page, /data-placement-input-add/);
   assert.match(page, /data-goal-materials-entry><span>输入<\/span><span>1 份<\/span>/);
@@ -159,7 +162,7 @@ test("a proposed Feed input shows on the Goal as pending with 认可 and 移除;
   coordinator.goalInputs.register(receipt("binding-feed-c", "item-c", "confirmed"));
   const headers = () => ({ "content-type": "application/json", origin, "x-molis-work-control-token": controlToken, "x-molis-work-idempotency-key": randomUUID() });
   const post = (body: unknown) => fetchProject(`${origin}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/V1/inputs`, { method: "POST", headers: headers(), body: JSON.stringify(body) });
-  const page = async (locale?: "en") => (await fetchProject(`${origin}/api/goals/V1/document`, locale ? { headers: { cookie: `molis_work_locale=${locale}` } } : undefined)).text();
+  const page = (locale?: "en") => readGoalDocument(projectOrigin, DEMO_PROJECT_ID, "V1", locale);
   const rowOf = (html: string, binding: string) => html.match(new RegExp(`<article[^>]*data-placement-input-binding="${binding}"[\\s\\S]*?</article>`))?.[0] ?? "";
 
   // Pending ones say so, in words, and carry the two controls; a confirmed one says so and carries none. The raw state is never printed.
@@ -187,7 +190,7 @@ test("a proposed Feed input shows on the Goal as pending with 认可 and 移除;
   const after = await page();
   assert.match(rowOf(after, "binding-feed-a"), /data-placement-input-state[^>]*>已确认</);
   assert.doesNotMatch(rowOf(after, "binding-feed-a"), /data-placement-input-accept|data-placement-input-release/);
-  const refresh = await (await fetchProject(`${origin}/api/board/refresh?view=current&goal_id=V1`)).text();
+  const refresh = goalParts(await readGoalsStage(projectOrigin, { route_kind: "refresh", view: "current", goal_id: "V1" }), DEMO_PROJECT_ID, DEMO_PROJECT_ID).refresh();
   assert.match(rowOf(refresh, "binding-feed-a"), /data-placement-input-state[^>]*>已确认</, "QEA-94 compact refresh retains current input binding facts");
 
   // Remove: the proposal is off the Goal, kept only as history.

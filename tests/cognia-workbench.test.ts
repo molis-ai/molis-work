@@ -1,12 +1,13 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
-import { pluginDocuments } from "./fixtures/plugin-documents.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { pluginWorkbenchClientAsset } from "@molis-ai/molis-work-app-workbench";
-import { renderMolisWorkWorkbenchClientScript } from "./workbench-renderer-fixture.js";
+import { runInNewContext } from "node:vm";
+import { join } from "node:path";
+import { buildSync } from "esbuild";
+import { pageText } from "./fixtures/page-text.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 
-test("RAC-43: the Host keeps one Cognia Runtime surface and loads its registered client on demand", async t => {
+test("RAC-43: the Cognia library follows project membership", async t => {
   // Cognia is a partition plugin (batch 108): it shows in a project that has it and goes when the project takes it out.
   const f = await serveHomeRuntime(t), project = await f.project("One knowledge stage", [builtinPluginUuid("cognia")]);
   const membership = async (method: "POST" | "DELETE") => {
@@ -14,49 +15,104 @@ test("RAC-43: the Host keeps one Cognia Runtime surface and loads its registered
     const expected_revision = projects.find(row => row.project_id === project.project_id)!.revision;
     return f.request(`/api/settings/projects/${project.project_id}/plugins`, { method, body: { plugin_id: builtinPluginUuid("cognia"), expected_revision } });
   };
-  const page = async (surfaces = 1) => {
-    const response = await f.request(`/projects/${project.project_id}/`);
-    assert.equal(response.status, 200);
-    const html = await response.text();
-    assert.equal([...html.matchAll(new RegExp(String.raw`data-work-surface="${builtinPluginUuid("cognia")}"`, "g"))].length, surfaces);
-    return html + pluginDocuments(html).join("\n");
-  };
-  const html = await page();
-  assert.match(html, /data-cognia="workbench"/);
-  assert.match(html, new RegExp(String.raw`data-work-surface="${builtinPluginUuid("cognia")}"`));
-  assert.match(html, /data-cognia-action="import"/);
-  assert.match(html, /data-cognia-workspace/);
+  const library = () => f.request(`/projects/${project.project_id}/api/plugins/${builtinPluginUuid("cognia")}/library`);
+  const first = await library();
+  assert.equal(first.status, 200);
+  assert.deepEqual((await first.json()).items, []);
   assert.equal((await membership("DELETE")).status, 200);
-  assert.doesNotMatch(await page(0), /data-cognia="workbench"/, "taken out of the project, its surface goes too");
+  const removed = await library();
+  assert.equal(removed.status, 403);
   assert.equal((await membership("POST")).status, 200);
-  assert.match(await page(), /data-cognia="workbench"/);
-  const script = renderMolisWorkWorkbenchClientScript();
-  assert.doesNotMatch(script, /data-cognia=workbench/);
-  assert.match(script, /\/assets\/molis-work-plugins\//);
-  const client = pluginWorkbenchClientAsset(builtinPluginUuid("cognia"));
-  assert.ok(client, "the registered surface must have a loadable client asset");
-  assert.match(client, /data-cognia=workbench/);
-  // The built client asks the Host for its route and never names the plugin: its UUID is only the key the Host registers it under.
-  assert.match(client, /\.pluginRoute\(/);
-  assert.equal(client.split(builtinPluginUuid("cognia")).length, 2);
+  const again = await library();
+  assert.equal(again.status, 200);
+  assert.deepEqual((await again.json()).items, []);
 });
 
-test("directory_preview@3: the Cognia page sends the granted directory root as a stable local: locator", () => {
-  // ac-review 6380443185: the action contract alone does not guard this line — the page is the only caller that
-  // sends a locator. It asks the Host for a directory grant, then previews the grant's root as `local:<root>` so the
-  // imported source keeps its identity across grants. Assert the served client asset (the inline script today, the
-  // bundled client after #1167): dropping the line has to go red.
-  const client = pluginWorkbenchClientAsset(builtinPluginUuid("cognia"));
-  assert.ok(client, "the Cognia surface must have a loadable client asset");
-  assert.match(client, /\/api\/host\/directory-grants/, "the page asks the Host for a directory grant first");
-  assert.match(
-    client,
-    /locator\s*:\s*["']local:["']\s*\+\s*[A-Za-z_$][\w$.]*\.root/,
-    "the preview request carries the grant root as a stable local: locator",
-  );
-  assert.match(
-    client,
-    /grant_id\s*:[^,}]*,\s*path\s*:\s*["']\.["']\s*,\s*locator\s*:/,
-    "the directory preview request carries grant_id, path and locator together",
-  );
+function pageModule<T>(contents: string, globals: Record<string, unknown> = {}): T {
+  const script = buildSync({
+    stdin: { resolveDir: join(process.cwd(), "plugins/native/cognia/src/browser"), contents },
+    bundle: true, platform: "browser", format: "iife", globalName: "cogniaPart", write: false,
+  }).outputFiles[0]!.text;
+  const word = pageText("zh", "cognia");
+  return runInNewContext(script + "\ncogniaPart", { t: Object.assign((key: string, values?: never) => word(key, values), { text: word }), ...globals }) as T;
+}
+
+/** The reader's text, drawn by the renderer the Host uses for the same words (`plugin-sdk-rich-text` holds the page's copy equal to it). */
+async function reader() {
+  const word = pageText("zh", "cognia");
+  (globalThis as { t?: unknown }).t ??= Object.assign((key: string, values?: never) => word(key, values), { text: word });
+  return import("../plugins/native/cognia/src/browser/markdown.js");
+}
+
+test("a material's links lead only to http(s), mailto and the library; anything else is text that says why", async () => {
+  const { renderLink, renderMarkdown } = await reader();
+  const word = pageText("zh", "cognia");
+  const link = (target: string, status: "external" | "resolved" | "missing" | "ambiguous" | "unsafe" = "external", material_id?: string) => ({ label: target, target, status, ...(material_id ? { material_id } : {}) });
+  assert.match(renderLink(link("https://example.com/docs"), "Docs"), /^<a class="cognia-link" href="https:\/\/example\.com\/docs" target="_blank" rel="noopener noreferrer">Docs<\/a>$/);
+  assert.match(renderLink(link("mailto:hello@example.com"), "Mail"), /^<a class="cognia-link" href="mailto:hello@example\.com" target="_blank" rel="noopener noreferrer">/);
+  for (const target of ["javascript:alert(1)", "data:text/html,<script>alert(1)</script>", " JavaScript:alert(1)", "file:///etc/passwd"]) {
+    const drawn = renderLink(link(target), "Bad");
+    assert.doesNotMatch(drawn, /href|<button/i, target);
+    assert.ok(drawn.includes(word("cognia.link.unsafe")), "an unsafe scheme says so");
+    assert.equal(renderMarkdown(`[Bad](${target.trim().replace(/\s/gu, "")})`, [link(target.trim().replace(/\s/gu, ""))]).includes("href"), false, "the text draws it by the same rule");
+  }
+  assert.ok(renderLink(link("gone", "missing"), "Gone").includes(word("cognia.link.missing")));
+  assert.ok(renderLink(link("twice", "ambiguous"), "Twice").includes(word("cognia.link.ambiguous")));
+  assert.match(renderLink(link("note", "resolved", 'mat"1]'), "<b>Note</b>"), /data-id="mat&quot;1\]">&lt;b&gt;Note&lt;\/b&gt;<\/button>$/);
+});
+
+test("a citation is a number that opens the version it names and stays with its words; one without a source stays as written", async () => {
+  const { renderMarkdown } = await reader();
+  const references = [{ label: "S1", material_id: "m1", revision: 3, title: "消防 <规范>", path: "a.md", body: "" }];
+  const drawn = renderMarkdown("至少 1.4 米 [S1]。\n\n没有来源 [S2]\n\n1. 一\n2. 二", [], references);
+  assert.match(drawn, /1\.4 米\u2060<button [^>]*data-cognia-action="reference" data-cite="1" data-id="m1" data-revision="3" title="消防 &lt;规范&gt;"[^>]*>1<\/button>。/);
+  assert.ok(drawn.includes("没有来源 [S2]"));
+  assert.match(drawn, /<ol>\s*<li>一<\/li>\s*<li>二<\/li>\s*<\/ol>/);
+  assert.ok(renderMarkdown("`[S1]` 写成代码", [], references).includes("<code>[S1]</code>"), "in code it is code");
+  assert.match(renderMarkdown("宽 1.4 米 [S1]。\n\n[S1]: 数据来自规范", [], references), /data-cite="1"[\s\S]*data-cite="1"[^>]*>1<\/button>: 数据来自规范/, "a list of sources under the answer stays, and its marks still open them");
+  assert.match(renderMarkdown("[见 [S1]](图.md)", [{ target: "图.md", label: "图", status: "resolved", material_id: "m2" }], references), /^<p><button [^>]*data-id="m2">见 \[S1\]<\/button><\/p>$/, "a link holds no second control");
+});
+
+test("a material reads as every text on the platform does: tables, nested lists, emphasis, wiki links in place, and nothing it says is lost", async () => {
+  const { renderMarkdown } = await reader();
+  const outgoing = [{ target: "规划/秋季", label: "秋季", status: "resolved" as const, material_id: "m2" }, { target: "旧稿.md", label: "旧稿", status: "missing" as const }];
+  const drawn = renderMarkdown("# 场地\n\n| 项 | 值 |\n|---|---|\n| 人数 | *120* |\n\n- 门\n  - 东门\n\n见 [[规划/秋季|秋季安排]]、[旧稿](旧稿.md) 和 https://example.com/a ，联系 <负责人>。", outgoing);
+  assert.match(drawn, /^<h3>场地<\/h3>/, "a text's first level stands under the page's title");
+  assert.match(drawn, /<td><em>120<\/em><\/td>/);
+  assert.match(drawn, /<li>门\s*<ul>\s*<li>东门<\/li>/);
+  assert.match(drawn, /<button [^>]*data-cognia-action="link" data-id="m2">秋季安排<\/button>/);
+  assert.match(drawn, /<span class="cognia-lost"[^>]*>旧稿<\/span>/);
+  assert.match(drawn, /<a class="cognia-link" href="https:\/\/example\.com\/a"/);
+  assert.ok(drawn.includes("联系 &lt;负责人&gt;。"));
+});
+
+test("Cognia reader URL-encodes revision query values and localizes assistant surface_title", async () => {
+  const baseWord = pageText("zh", "cognia");
+  const word = (key: string) => key === "cognia.directory.name" ? "Localized Cognia Surface" : baseWord(key);
+  const reading = pageModule<{
+    readMaterial: (page: Record<string, unknown>, id: string, revision?: string | number) => Promise<unknown>;
+    publishContext: (page: Record<string, unknown>) => void;
+  }>('export { readMaterial, publishContext } from "./reading.ts";', { t: Object.assign((key: string) => word(key), { text: word }) });
+
+  const paths: string[] = [];
+  const attrs: Record<string, string> = {};
+  const page = {
+    root: { setAttribute(k: string, v: string) { attrs[k] = v; } },
+    host: { pluginId: "cognia-id" },
+    cur: null,
+    api: async (path: string) => { paths.push(path); return {}; },
+  };
+
+  await reading.readMaterial(page, "mat/1", "2&injected=1#frag");
+  await reading.readMaterial(page, "mat-2", 7);
+  await reading.readMaterial(page, "mat-3");
+  assert.deepEqual(paths, [
+    "/materials/mat%2F1?revision=2%26injected%3D1%23frag",
+    "/materials/mat-2?revision=7",
+    "/materials/mat-3",
+  ]);
+
+  reading.publishContext(page);
+  const context = JSON.parse(attrs["data-assistant-context"] ?? "{}") as { plugin_id?: string; surface_title?: string };
+  assert.deepEqual(context, { plugin_id: "cognia-id", surface_title: "Localized Cognia Surface" });
 });

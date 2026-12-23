@@ -1,10 +1,7 @@
 import type { PluginWorkbenchRegistration, PluginRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
-import { cogniaManifest, COGNIA_CLIENT_FACTORY_SCRIPT, COGNIA_STYLES, cogniaUiContribution, createCogniaPlugin } from "./index.js";
+import { cogniaManifest, COGNIA_STYLES, cogniaUiContribution, createCogniaPlugin } from "./index.js";
 
-/**
- * This plugin's entry in the built-in catalog (W5-02). `node scripts/generate-plugin-registry.mjs` lists it in
- * apps/workbench/src/builtin-plugins.ts; change the entry here, then regenerate.
- */
+/** Build input for this package. The application loads its installed files. */
 export const registration: PluginRegistration = {
   manifest: cogniaManifest,
   create: createCogniaPlugin,
@@ -17,5 +14,5 @@ export const workbench: PluginWorkbenchRegistration = {
   order: 0,
   contributions: [cogniaUiContribution],
   stylesheet: COGNIA_STYLES,
-  clientFactory: COGNIA_CLIENT_FACTORY_SCRIPT,
+  clientFactory: new URL("./client.mjs", import.meta.url),
 };

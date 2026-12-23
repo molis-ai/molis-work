@@ -10,10 +10,11 @@ import type { ReviewRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { BackgroundTasksReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import type { ProjectTrustedDecision } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import { ACCEPTANCE_DECIDE_PERMISSION, ACCEPTANCE_PROVIDER_ID, ACCEPTANCE_READ_PERMISSION, ACCEPTANCE_REPORT_PERMISSION, acceptanceActions, acceptanceRequestId, type AcceptanceReadResult, type AcceptanceView } from "@molis-ai/molis-work-contracts/modules/acceptance";
-import { emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host";
+import { emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host/testing";
 import { projectApprovalRules, projectReviewDecisions } from "@molis-ai/molis-work-service-permissions";
 import { pinnedArtifact } from "./fixtures/artifacts.js";
 import { installProducers } from "./fixtures/installed-producers.js";
+import { keepLibraryVersion } from "./fixtures/library-versions.js";
 import { BACKGROUND_PLUGIN_ID, backgroundPlugin, backgroundRig } from "./fixtures/home-background-plugin.js";
 import { openTestHome, serveTestHost } from "./fixtures/test-home.js";
 
@@ -161,7 +162,7 @@ test("S-acceptance-person-decides APR-15 APR-16: same ReviewReference across Ass
   await env.web.post(`/projects/${encodeURIComponent(pid)}/api/assistant/send`, {
     text: "整理定价对比表", request_id: "req-apr-16-work",
   }).catch(error => {
-    if ((error as { code?: string })?.code !== "assistant.model_missing") throw error;
+    if ((error as { code?: string })?.code !== "actions.model_required") throw error;
   });
   const listedWorks = await fetch(`${env.origin}/projects/${encodeURIComponent(pid)}/api/assistant/works`, {
     headers: { connection: "close", "x-molis-work-control-token": env.controlToken },
@@ -373,7 +374,7 @@ test("D-35 EVD-14 EVD-41 EVD-42: real AgentHost checks cited command/artifact ev
     createSession: unused, start: unused, control: unused, observe() { throw new Error("Not used by this fixture"); },
     readSession: async (session: { runtime_id: string; session_id: string }) => {
       if (session.session_id === "s-broken") throw new Error("store unavailable");
-      if (session.session_id !== "s-worker") throw new ActionError("agent.session_unknown", "找不到这条会话");
+      if (session.session_id !== "s-worker") throw new ActionError("agent.session_unknown", "找不到这条会话", { text_key: "" });
       return { session, owner: { project_id: a.project_id, plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", install_id: "installed", actor_id: LOCAL_PERSON_ACTOR_ID }, title: "Worker", runs: [{ session_id: "s-worker", run_id: "r-made" }] } as never;
     },
     read: async (run: unknown) => {
@@ -384,16 +385,17 @@ test("D-35 EVD-14 EVD-41 EVD-42: real AgentHost checks cited command/artifact ev
     readCommandOutput: async (_session: unknown, output: { call_id: string }) =>
       ({ ref: output, command: "node --test", exit_code: output.call_id === "c-pass" ? 0 : 1, stdout: "", stderr: "", truncated: false }) as never,
   } as AgentRuntimeAdapter);
-  const evidenceVersion = await host.withProject(a, ({ store }) => {
+  // The 成果库 keeps the body in the Host's Home (batch 111-3b).
+  const evidenceVersion = await host.withProject(a, async ({ store }) => {
     const release = installProducers(store.db, { plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", artifact_types: ["io.molis.work.pages.document"] });
     try {
-      return openProjectVersionStores(store).artifacts.commands.registerVersion({
+      return (await keepLibraryVersion(home, openProjectVersionStores(store).artifacts, {
         project_id: a.project_id, actor_id: LOCAL_PERSON_ACTOR_ID, artifact_id: "art-evd", version: 1,
         artifact_type_id: "io.molis.work.pages.document", schema_version: 1,
         producer: { plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", binding_signature: "official-pages-binding" },
-        content: { kind: "inline", payload: { title: "报告", body: { type: "doc", content: [] } } },
+        payload: { title: "报告", body: { type: "doc", content: [] } },
         ...pinnedArtifact("报告", { kind: "document", id: "art-evd" }),
-      }).artifact.version_uuid;
+      })).artifact.version_uuid;
     } finally { release(); }
   });
 
@@ -413,7 +415,7 @@ test("D-35 EVD-14 EVD-41 EVD-42: real AgentHost checks cited command/artifact ev
 
   // EVD-14 & mid-flight revocation during async checkRun: abort or revoke after lookup writes nothing.
   const abortController = new AbortController();
-  onCheckRun = () => { abortController.abort(new ActionError("actions.cancelled", "已中止")); };
+  onCheckRun = () => { abortController.abort(new ActionError("actions.cancelled", "已中止", { text_key: "" })); };
   await assert.rejects(call(worker({ signal: abortController.signal }), acceptanceActions.report, {
     subject: SUBJECT,
     reports: [{ requirement_id: "r-machine", verdict: "supports", checked: { version: "v1" }, method: "test", observed: "ok", evidence: [{ kind: "command_receipt", run_id: "r-made", call_id: "c-pass" }] }],
@@ -423,7 +425,7 @@ test("D-35 EVD-14 EVD-41 EVD-42: real AgentHost checks cited command/artifact ev
   let revokedMidFlight = false;
   onCheckRun = () => { revokedMidFlight = true; };
   await assert.rejects(call(worker({
-    assert_authority_current: () => { if (revokedMidFlight) throw new ActionError("actions.forbidden", "权限已中途撤回"); },
+    assert_authority_current: () => { if (revokedMidFlight) throw new ActionError("actions.forbidden", "权限已中途撤回", { text_key: "" }); },
   }), acceptanceActions.report, {
     subject: SUBJECT,
     reports: [{ requirement_id: "r-machine", verdict: "supports", checked: { version: "v1" }, method: "test", observed: "ok", evidence: [{ kind: "command_receipt", run_id: "r-made", call_id: "c-pass" }] }],

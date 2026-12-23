@@ -1,21 +1,21 @@
 import { startService } from "./fixtures/integration-plugins.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { existsSync, mkdirSync, writeFileSync, readFileSync } from "node:fs";
-import { ASSISTANT_STORE_NAME, AssistantStore, listConnectorConnectionViews, connectorAuthorizationStatus, raiseConnectionNotice } from "@molis-ai/molis-work-app-local-host";
+import { ASSISTANT_STORE_NAME, AssistantStore, raiseConnectionNotice } from "@molis-ai/molis-work-app-local-host";
+import { connectorAuthorizationStatus, ConnectorConnectionStore, listConnectorConnectionViews, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
+import { CONNECTOR_CONNECTIONS_SCHEMA, connectorProtocolSecrets } from "@molis-ai/molis-work-service-connectors/testing";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { homeSqlitePath, openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
 import { randomUUID } from "node:crypto";
 import assert from "node:assert/strict";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { DatabaseSync } from "node:sqlite";
 import { mkdtempSync, rmSync } from "node:fs";
 import { request as httpRequest } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { ConnectorConnectionStore, withConnectorConnections } from "../apps/local-host/dist/connectors/store.js";
-import { connectorProtocolSecrets } from "@molis-ai/molis-work-app-local-host";
 import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
-import { CONNECTOR_CONNECTIONS_SCHEMA } from "@molis-ai/molis-work-app-local-host";
 import { imageRuntimeFixture, pinImageAccountByCard } from "./fixtures/images-runtime.js";
 import { realpath } from "node:fs/promises";
 import { imagesActions, imagesManifest } from "@molis-ai/molis-work-plugin-images";
@@ -47,7 +47,7 @@ test("one service keeps two independent credentials and bindings never cross ser
     assert.notEqual(first.credential_ref, second.credential_ref);
     assert.equal(store.resolveToken(first.connection_id, "gmail"), "gmail-work-token");
     assert.equal(store.resolveToken(second.connection_id, "gmail"), "gmail-home-token");
-    assert.throws(() => store.resolveToken(first.connection_id, "github"), { code: "connector.connection.service_mismatch", message: /不属于这个服务/ });
+    assert.throws(() => store.resolveToken(first.connection_id, "github"), { code: "connector.connection.service_mismatch", text_key: "workbench.connectors.error.service-mismatch" });
     store.bind({ scopeId: "project-a", pluginId: builtinPluginUuid("feed"), slotId: "inbox", serviceId: "gmail", connectionId: second.connection_id });
     assert.equal(store.binding("project-a", builtinPluginUuid("feed"), "inbox")?.connection_id, second.connection_id);
     // ASC-19: every mutation invalidates a captured revision even under a frozen clock.
@@ -58,7 +58,7 @@ test("one service keeps two independent credentials and bindings never cross ser
     assert.ok(store.require(first.connection_id).updated_at > enabled.updated_at);
     assert.equal(store.state(store.require(first.connection_id)), "disconnected");
     // J2B-01: connection state stays a business value; the refusal carries its owner's current code.
-    assert.throws(() => store.resolveToken(first.connection_id, "gmail"), { code: "connector.connection.disconnected", message: /断开/ });
+    assert.throws(() => store.resolveToken(first.connection_id, "gmail"), { code: "connector.connection.disconnected", text_key: "workbench.connectors.error.disconnected" });
     assert.equal(store.resolveToken(second.connection_id, "gmail"), "gmail-home-token");
     assert.equal(JSON.stringify(store.list()).includes("gmail-home-token"), false);
   } finally { db.close(); }
@@ -78,9 +78,9 @@ test("API and MCP credentials pin their first destination origin and reject a di
     assert.equal(store.assertTarget(model.connection_id, "model-api", "https://api.example.com/v1"), "https://api.example.com");
     assert.equal(store.assertTarget(model.connection_id, "model-api", "https://api.example.com/v2"), "https://api.example.com");
     assert.equal(store.view(model).target_origin, "https://api.example.com");
-    assert.throws(() => store.assertTarget(model.connection_id, "model-api", "https://other.example.com/v1"), /请新建连接/);
-    assert.throws(() => store.assertTarget(model.connection_id, "mcp-bearer", "https://api.example.com/v1"), /不属于这个服务/);
-    assert.throws(() => store.assertTarget(model.connection_id, "model-api", "http://api.example.com/v1"), /HTTPS/);
+    assert.throws(() => store.assertTarget(model.connection_id, "model-api", "https://other.example.com/v1"), { code: "connector.connection.service_mismatch", text_key: "workbench.model-provider-setup.connection-bound-pinned-reach-origin-create-new-connection", text_args: { pinned: "https://api.example.com", origin: "https://other.example.com" } });
+    assert.throws(() => store.assertTarget(model.connection_id, "mcp-bearer", "https://api.example.com/v1"), { code: "connector.connection.service_mismatch", text_key: "workbench.connectors.error.service-mismatch" });
+    assert.throws(() => store.assertTarget(model.connection_id, "model-api", "http://api.example.com/v1"), { code: "connector.connection.invalid", text_key: "workbench.connectors.error.address-invalid" });
     const mcp = store.createToken({ serviceId: "mcp-bearer", displayName: "MCP 账号", token: "mcp-secret" });
     assert.equal(store.assertTarget(mcp.connection_id, "mcp-bearer", "http://127.0.0.1:8787/mcp"), "http://127.0.0.1:8787");
   } finally { db.close(); }
@@ -96,6 +96,7 @@ test("Images uses the chosen Connector credential for each generation and surviv
     completeTextResult: async () => { throw new Error("Unexpected text inference"); },
     evaluateTypeSafe: async () => { throw new Error("Unexpected TypeSafe inference"); },
     probeModel: async () => { throw new Error("Unexpected probeModel"); },
+    transcribe: async () => { throw new Error("Unexpected transcription"); },
     generateImages: async input => {
       seen.push(`Bearer ${await input.resolveCredential(input.credential_ref)}`);
       assert.equal(input.endpoint, "https://images.example/v1/images/generations");
@@ -217,10 +218,12 @@ test("MCP settings keep authorization at 401 and missing connections as safe pro
     const refused = await fetch(origin + "/api/settings/connectors/methods/mcp/complete", { method: "POST", headers: headers(),
       body: JSON.stringify({ returned_url: origin + "/api/settings/connectors/methods/mcp/callback?state=missing-state&code=unused" }) });
     assert.equal(refused.status, 401);
-    assert.deepEqual(await refused.json(), { error: "MCP 授权会话无效、已取消、已过期或已使用，请重新连接", code: "connector.mcp.authorization" });
+    assert.deepEqual(await refused.json(), { error: readWorkbenchText("workbench.connectors.error.mcp-session"),
+      code: "connector.mcp.authorization", text_key: "workbench.connectors.error.mcp-session" });
     const missing = await fetch(origin + "/api/settings/connectors/connections/missing-connection/mcp", { method: "POST", headers: headers(), body: JSON.stringify({ action: "inspect" }) });
     assert.equal(missing.status, 400);
-    assert.deepEqual(await missing.json(), { error: "MCP 连接失败，请检查服务地址、账号权限和 OAuth 应用配置后重试", code: "connector.mcp.provider" });
+    assert.deepEqual(await missing.json(), { error: readWorkbenchText("workbench.connectors.error.mcp-failed"),
+      code: "connector.mcp.provider", text_key: "workbench.connectors.error.mcp-failed" });
     assert.deepEqual(withConnectorConnections(home, store => store.list()), before);
   } finally {
     await new Promise<void>(resolve => server.close(() => resolve())); resetSecretStoreCache();

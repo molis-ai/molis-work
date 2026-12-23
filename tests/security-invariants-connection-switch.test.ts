@@ -1,5 +1,8 @@
 import { startService } from "./fixtures/integration-plugins.js";
-import { withConnectorsStore } from "../apps/local-host/dist/connectors/store.js";
+import { pluginBindingScope, withConnectorsStore } from "@molis-ai/molis-work-service-connectors/testing";
+import {
+  connectorAccountActionProvider, connectorPluginSlotSwitch, connectorUsagesSwitchAction, withConnectorConnections,
+} from "@molis-ai/molis-work-service-connectors";
 // S-108: who may switch the account a consumer uses (spec assistant-service-connections §13.4): the contract every consumer's switch is
 // declared with, then the Host's aggregate and the two consumers it holds (model providers, plugin connection slots).
 import assert from "node:assert/strict";
@@ -9,8 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { connectorAccountActionProvider, connectorPluginSlotSwitch, connectorUsagesSwitchAction, modelProviderSwitch, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
-import { pluginBindingScope } from "@molis-ai/molis-work-app-local-host";
+import { modelProviderSwitch } from "@molis-ai/molis-work-app-local-host";
 import { ActionError, actionReachesAudience, type ActionAudience, type ActionCallContext, type ActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { CONNECTOR_USAGES_SWITCH_INPUT_TYPE, CONNECTOR_USAGES_SWITCH_OUTPUT_TYPE, defineConnectorUsagesSwitchAction } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { assertActionInput, compileActionSchema } from "@molis-ai/molis-work-kernel";
@@ -159,7 +161,7 @@ test("S-108 RAC-2944 a plugin slot is switched only where binding it would pass:
 test("S-108 RAC-2945 a switch called off part way changes nothing more: what was switched stays, what was not is left", { timeout: 30_000 }, async t => {
   const { a, b, plugin_id, handler, bound } = await slotHome(t, true);
   let effects = 0;
-  await assert.rejects(Promise.resolve(handler.handle({ ...user, beforeEffect: async () => { if (++effects > 1) throw new ActionError("actions.cancelled", "已取消"); } } as never,
+  await assert.rejects(Promise.resolve(handler.handle({ ...user, beforeEffect: async () => { if (++effects > 1) throw new ActionError("actions.cancelled", "已取消", { text_key: "" }); } } as never,
     { from_connection_id: a.connection_id, to_connection_id: b.connection_id, usage_ids: [usage("install-declared", plugin_id, "account"), usage("install-undeclared", plugin_id, "account")] })),
   code("actions.cancelled"));
   assert.equal(bound(), 2, "the first was switched before the call was called off; the second still has the first account");

@@ -1,3 +1,5 @@
+import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { shippedPagePack } from "./fixtures/page-text-packs.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 import assert from "node:assert/strict";
 import { getEventListeners } from "node:events";
@@ -63,7 +65,7 @@ async function fixture(t: TestContext) {
     // Only an open project has an owner to read it with: a closed one refuses, as the Host's does.
     indexer: async project_id => {
       opened.push(project_id);
-      if (project_id && !open.has(project_id)) throw new ActionError("search.project_closed", "项目未打开");
+      if (project_id && !open.has(project_id)) throw new ActionError("search.project_closed", "项目未打开", { text_key: "" });
       return { client: actions, caller: person(project_id) };
     },
     projects: async () => [{ project_id: "a", title: "甲项目", open: true }, { project_id: "b", title: "乙项目", open: true }, { project_id: "c", title: "丙项目", open: false }] });
@@ -114,18 +116,22 @@ test("S-search-cross-project C-11 an agent, MCP client, workflow, plugin page or
 });
 
 test("S-search-cross-project C-11 only the person directly opens another project's hit", async t => {
+  const pack = shippedPagePack("workbench", "en");
+  t.after(installTextForTest({ locale: "en", packs: [pack] }));
   const f = await fixture(t);
   const hit = (await f.search.query({ client: f.actions, caller: person("a") }, { query: "预算", scope: "everywhere" })).hits.find(candidate => candidate.project_id === "b")!;
   for (const [who, caller] of Object.entries(others)) {
     f.opened.length = 0;
     const refused = await f.search.open({ client: f.actions, caller: caller("a") }, { hit_id: hit.hit_id });
     assert.equal(refused.state, "unavailable", who);
-    assert.equal(refused.state === "unavailable" && refused.reason, "这条结果属于其他项目", who);
+    assert.equal(refused.state === "unavailable" && refused.reason, pack.messages["workbench.search.error.other-project"], who);
     assert.deepEqual(f.opened, [], `${who}: the other project was not read`);
   }
 });
 
 test("S-search-cross-project P0-03 personalSpace reachedFrom and openSearchHit require isDirectHuman", async t => {
+  const pack = shippedPagePack("workbench", "en");
+  t.after(installTextForTest({ locale: "en", packs: [pack] }));
   const home = await mkdtemp(join(tmpdir(), "search-personal-direct-human-"));
   const actions = new ActionService();
   const index = openTextSearchIndex({ homeDirectory: home });
@@ -151,9 +157,9 @@ test("S-search-cross-project P0-03 personalSpace reachedFrom and openSearchHit r
   const humanOpen = await search.open({ client: actions, caller: person("a") }, { hit_id: personalHit.hit_id });
   assert.equal(humanOpen.state, "ok");
 
-  // Indirect callers carrying audience: "user" (scene_binding, delegated_by, plugin page) MUST NOT reach or open personalSpace.
+  // Indirect callers carrying audience: "user" (judgment_use, delegated_by, plugin page) MUST NOT reach or open personalSpace.
   const indirectCallers: Record<string, ActionCallContext> = {
-    "scene_binding": { ...person("a"), scene_binding: { scene_id: "s1", binding_id: "b1" } },
+    "judgment_use": { ...person("a"), judgment_use: { use_id: "s1" } },
     "delegated_by": { ...person("a"), delegated_by: "00000000-0000-4000-8000-000000000001" },
     "plugin page": others["plugin page"]!("a"),
     "scheduled task": others["scheduled task"]!("a"),
@@ -165,7 +171,7 @@ test("S-search-cross-project P0-03 personalSpace reachedFrom and openSearchHit r
     assert.equal(opened.includes(PERSONAL_SPACE_PROJECT_ID), false, `${label}: personalSpace indexer must not be opened`);
     const openResult = await search.open({ client: actions, caller }, { hit_id: personalHit.hit_id });
     assert.equal(openResult.state, "unavailable", `${label}: openSearchHit must refuse personalSpace`);
-    assert.equal(openResult.state === "unavailable" && openResult.reason, "这条结果属于其他项目", label);
+    assert.equal(openResult.state === "unavailable" && openResult.reason, pack.messages["workbench.search.error.other-project"], label);
     assert.equal(opened.includes(PERSONAL_SPACE_PROJECT_ID), false, `${label}: openSearchHit must not invoke personalSpace owner`);
   }
 });
@@ -232,11 +238,61 @@ test("W2-08-F05 SearchService.rebuild enforces C-09 cancel/authority before remo
     client: actions,
     caller: {
       ...person("a"),
-      assert_authority_current: () => { if (!authorized) throw new ActionError("actions.forbidden", "revoked"); },
+      assert_authority_current: () => { if (!authorized) throw new ActionError("actions.forbidden", "revoked", { text_key: "" }); },
     },
   }, { scope: "project" });
   authorized = false;
   slowRelease.resolve();
   await assert.rejects(revokedRebuild, (error: unknown) => error instanceof ActionError && error.code === "actions.forbidden");
   assert.equal(index.sources().length, 1, "revoked rebuild must remove zero indexed sources");
+});
+
+test("PR-10 / P0-11: search cursor continuation re-checks content_policy and readable_kinds after pending->context upgrade", async t => {
+  const home = await mkdtemp(join(tmpdir(), "search-cursor-policy-"));
+  const index = openTextSearchIndex({ homeDirectory: home });
+  t.after(async () => { index.close(); await rm(home, { recursive: true, force: true }); });
+  index.saveSource({
+    source_key: "s1", project_id: "p1", provider_id: "notes", capability_id: "notes.search.entries",
+    plugin_id: NOTES_PLUGIN_ID, title: "Notes", collection_revision: "1", state: "ready", error: null,
+    synced_at: Date.parse("2026-12-01T00:00:00.000Z"), checked_at: Date.parse("2026-12-01T00:00:00.000Z"),
+  });
+  index.upsert([
+    {
+      source_key: "s1", kind: "note", object_id: "n1", project_id: "p1", revision: "r1",
+      title: "季度报告 甲", summary: "公开摘要", content: "", updated_at: "2026-12-02T00:00:00.000Z",
+      open: null, content_policy: "summary",
+    },
+    {
+      source_key: "s1", kind: "note", object_id: "n2", project_id: "p1", revision: "r1",
+      title: "季度报告 乙", summary: "待补正文", content: "", updated_at: "2026-12-01T00:00:00.000Z",
+      open: null, content_policy: "summary", context_pending: true,
+    },
+    {
+      source_key: "s1", kind: "note", object_id: "n3", project_id: "p1", revision: "r1",
+      title: "日常笔记 丙", summary: "无关内容", content: "", updated_at: "2026-11-30T00:00:00.000Z",
+      open: null, content_policy: "summary",
+    },
+    {
+      source_key: "s1", kind: "note", object_id: "n4", project_id: "p1", revision: "r1",
+      title: "日常笔记 丁", summary: "无关内容", content: "", updated_at: "2026-11-29T00:00:00.000Z",
+      open: null, content_policy: "summary",
+    },
+  ]);
+  const sources = [{ source_key: "s1", readable_kinds: [] as string[] }];
+  const page1 = index.search({ query: "季度报告", sources, limit: 1, cursor: null, reader: "restricted" });
+  assert.equal(page1.matches.length, 1);
+  assert.equal(page1.matches[0]!.object_id, "n1");
+  assert.ok(page1.next_cursor);
+
+  // Upgrade n2 from pending -> context with the SAME revision (simulating syncSearchSource body backfill).
+  index.upsert([
+    {
+      source_key: "s1", kind: "note", object_id: "n2", project_id: "p1", revision: "r1",
+      title: "季度报告 乙", summary: "", content: "TOP_SECRET_SALARY_999999 季度报告",
+      updated_at: "2026-12-01T00:00:00.000Z", open: null, content_policy: "context",
+    },
+  ]);
+  const page2 = index.search({ query: "季度报告", sources, limit: 1, cursor: page1.next_cursor, reader: "restricted" });
+  assert.deepEqual(page2.matches, [], "upgraded context doc must not leak on cursor continuation to caller without readable_kinds");
+  assert.ok(!JSON.stringify(page2).includes("TOP_SECRET_SALARY_999999"));
 });

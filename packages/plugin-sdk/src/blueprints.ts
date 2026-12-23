@@ -1,15 +1,120 @@
-import { type Blueprint } from "@molis-ai/molis-work-contracts/platform/blueprints";
+import { ROLE_TEMPLATE_SCHEMA, parseCharacterTools, type CharacterTemplateAdoptionInput } from "@molis-ai/molis-work-contracts/modules/characters";
+import { parseExactActionReferences } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pluginErrors, type PluginDeclarationProblem } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { SETTINGS_LAYERS } from "@molis-ai/molis-work-contracts/platform/settings";
-import { isId, isText } from "./action-declarations.js";
-import { quoted, validToken } from "./declaration-problems.js";
-import { inspectRoleTemplate, inspectText as textProblems, type RoleTemplateInspectionOptions } from "./role-template.js";
-import { isPluginUuid } from "./plugin-uuid.js";
+import { quoted, validToken, isPluginUuid } from "./declaration-problems.js";
 import { assertJson, isJsonObject } from "./json-schema.js";
+import { textRefProblems, tryOwnedTextRef, type TextOwner } from "./ui/text-lookup.js";
+import { BLUEPRINT_ANSWER, type Blueprint, type BlueprintProposal } from "@molis-ai/molis-work-contracts/platform/blueprints";
+import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
+import { SETTINGS_LAYERS } from "@molis-ai/molis-work-contracts/platform/settings";
+import { isText } from "./action-declarations.js";
 import { childPath } from "./ui/file-reader.js";
-import type { TextOwner } from "./ui/text-owner.js";
+
+export type RoleTemplateInspectionOptions =
+  | { readonly source: "draft" }
+  | { readonly source: "package"; readonly owner: TextOwner };
+
+const fields = ROLE_TEMPLATE_SCHEMA.properties;
+
+/** Inspect declared content. For a package, pass the owner from its trusted Manifest. */
+export function inspectRoleTemplate(value: unknown, options: RoleTemplateInspectionOptions): readonly PluginDeclarationProblem[] {
+  if (!isJsonObject(value)) return [{ path: "$", reason: "角色模板必须是对象" }];
+  if (options.source === "package" && !isPluginUuid(options.owner.owner)) {
+    return [{ path: "$", reason: "场景包校验需要调用方提供插件 UUID" }];
+  }
+  const problems = unexpectedFields(value, fields, "$");
+  const { title, instructions, host_tools, action_tools, skills, materials, outputs, works_with } = value;
+  if (typeof instructions !== "string") {
+    problems.push({ path: "$.instructions", reason: "角色正文必须是字符串" });
+  }
+  problems.push(...textProblems(title, "$.title", options));
+  if (materials !== undefined) problems.push(...textProblems(materials, "$.materials", options));
+  if (outputs !== undefined) problems.push(...textProblems(outputs, "$.outputs", options));
+  problems.push(...inspectTools(host_tools, "$.host_tools", parseCharacterTools));
+  problems.push(...inspectActionTools(action_tools));
+  return [...problems, ...inspectSkills(skills), ...inspectCollaborators(works_with)];
+}
+
+/** Check a creation after action input validation and localization. The owner still verifies the confirmed choice and scope. */
+export function inspectCharacterTemplateAdoption(input: CharacterTemplateAdoptionInput): readonly PluginDeclarationProblem[] {
+  if (!("template" in input)) return [];
+  const problems = inspectRoleTemplate(input.template, { source: "draft" });
+  if (problems.length > 0) return problems.map(problem => ({ ...problem, path: `$.template${problem.path?.slice(1) ?? ""}` }));
+  const title = input.template.title;
+  if ("literal" in title && title.literal.trim().length > 0) return [];
+  return [{ path: "$.template.title", reason: "角色标题不能为空" }];
+}
+
+function unexpectedFields(value: Record<string, unknown>, allowed: Readonly<Record<string, unknown>>, path: string): PluginDeclarationProblem[] {
+  return Object.keys(value).filter(key => !Object.hasOwn(allowed, key))
+    .map(key => ({ path: `${path}.${key}`, reason: `不认识字段 ${quoted(key)}` }));
+}
+
+export function textProblems(value: unknown, path: string, options: RoleTemplateInspectionOptions): PluginDeclarationProblem[] {
+  if (options.source === "package") {
+    const bound = tryOwnedTextRef(value, options.owner);
+    if (bound && "key" in bound) return [];
+  }
+  const problems = textRefProblems(value, options.source === "package" ? { literal: false } : { key: false });
+  if (problems.length > 0 || options.source === "draft") return problems.map(reason => ({ path, reason }));
+  return [{ path, reason: "键必须使用本包的文字前缀或平台共有的 common." }];
+}
+
+function inspectTools(value: unknown, path: string, parse: (value: unknown) => unknown): PluginDeclarationProblem[] {
+  if (value === undefined || value === null) return [];
+  try {
+    parse(value);
+    // The parsers bound the lists. JSON validation also refuses sparse arrays and objects with a custom prototype.
+    assertJson(value, (_kind, reason) => { throw pluginErrors.declaration_invalid(reason, { key: "common.error.invalid" }); });
+  } catch (error) {
+    return [{ path, reason: error instanceof Error ? error.message : "工具列表无效" }];
+  }
+  return [];
+}
+
+function inspectActionTools(value: unknown): PluginDeclarationProblem[] {
+  const path = "$.action_tools";
+  const problems = inspectTools(value, path, parseExactActionReferences);
+  if (problems.length > 0 || !Array.isArray(value)) return problems;
+  return value.flatMap((reference: unknown, index) => isJsonObject(reference)
+    ? unexpectedFields(reference, fields.action_tools.items.properties, `${path}[${index}]`) : []);
+}
+
+function inspectSkills(value: unknown): PluginDeclarationProblem[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) return [{ path: "$.skills", reason: "Skill 引用必须是数组" }];
+  const skills: readonly unknown[] = value;
+  const problems: PluginDeclarationProblem[] = [];
+  for (const [index, skill] of skills.entries()) {
+    const path = `$.skills[${index}]`;
+    if (!isJsonObject(skill)) { problems.push({ path, reason: "Skill 引用必须是对象" }); continue; }
+    problems.push(...unexpectedFields(skill, fields.skills.items.properties, path));
+    const source = skill.source;
+    if (!isJsonObject(source) || source.kind !== "plugin" || typeof source.plugin_id !== "string" || !source.plugin_id.trim()) {
+      problems.push({ path: `${path}.source`, reason: "source 必须写成 { kind: \"plugin\", plugin_id }，指向提供这个 Skill 的插件" });
+    } else problems.push(...unexpectedFields(source, fields.skills.items.properties.source.properties, `${path}.source`));
+    if (!validToken(skill.skill_id)) problems.push({ path: `${path}.skill_id`, reason: "skill_id 必须是以小写字母或数字开头的 Skill 标识" });
+  }
+  return problems;
+}
+
+function inspectCollaborators(value: unknown): PluginDeclarationProblem[] {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) return [{ path: "$.works_with", reason: "协作角色引用必须是数组" }];
+  const ids: readonly unknown[] = value;
+  const problems: PluginDeclarationProblem[] = [];
+  const seen = new Set<string>();
+  for (const [index, id] of ids.entries()) {
+    const path = `$.works_with[${index}]`;
+    if (typeof id !== "string" || id.trim().length === 0) problems.push({ path, reason: "协作角色标识必须是非空字符串" });
+    else if (seen.has(id)) problems.push({ path, reason: "协作角色标识重复" });
+    else seen.add(id);
+  }
+  return problems;
+}
 
 const purposeFields = ["audience", "work", "inputs", "outputs", "first_result"] as const;
+
 const translatedRoleFields = ["title", "materials", "outputs", "instructions"] as const;
 
 interface Inspection {
@@ -46,13 +151,37 @@ export function inspectBlueprintLocales(
   return problems;
 }
 
+/** A packaged scene in one language's own words, so what is previewed, adopted and kept no longer needs the package's dictionary. */
+export function blueprintInWords(blueprint: Blueprint, say: (ref: TextRef) => string): Blueprint {
+  const words = (ref: TextRef): TextRef => ({ literal: say(ref) });
+  const { title, purpose, example_task: example, ask } = blueprint;
+  // Said with its slot still open: the page fills it with what the person answers.
+  const open = (ref: TextRef) => words("key" in ref ? { ...ref, args: [...ref.args ?? [], { name: BLUEPRINT_ANSWER.slice(1, -1), kind: "text", text: BLUEPRINT_ANSWER }] } : ref);
+  const proposalInWords = (proposal: BlueprintProposal): BlueprintProposal => {
+    if (proposal.kind === "plugin") return { ...proposal, name: words(proposal.name) };
+    if (proposal.kind === "connection") return { ...proposal, purpose: words(proposal.purpose) };
+    if (proposal.kind !== "role") return proposal;
+    const { materials, outputs } = proposal.template;
+    return { ...proposal, template: { ...proposal.template, title: words(proposal.template.title), ...(materials && { materials: words(materials) }), ...(outputs && { outputs: words(outputs) }) } };
+  };
+  return {
+    title: words(title),
+    parts: blueprint.parts.map(part => ({ ...part, proposal: proposalInWords(part.proposal) })),
+    purpose: { audience: words(purpose.audience), work: words(purpose.work), inputs: words(purpose.inputs), outputs: words(purpose.outputs), first_result: words(purpose.first_result) },
+    steps: blueprint.steps.map(step => ({ ...step, title: words(step.title) })),
+    example_task: { ...example, title: words(example.title), input: words(example.input), result: { ...example.result, location: words(example.result.location) } },
+    ...(blueprint.place && { place: blueprint.place }),
+    ...(ask && { ask: { prompt: words(ask.prompt), options: ask.options.map(words), title: open(ask.title), first_task: open(ask.first_task) } }),
+  };
+}
+
 function inspect(value: unknown, options: RoleTemplateInspectionOptions, translatable?: Set<string>): PluginDeclarationProblem[] {
   if (options.source === "package" && !isPluginUuid(options.owner.owner)) {
     return [{ path: "$", reason: "场景包校验需要调用方提供插件 ID" }];
   }
   const problems: PluginDeclarationProblem[] = [];
   const inspection = { options, problems, translatable };
-  const blueprint = objectAt(value, "$", ["title", "parts", "purpose", "steps", "example_task"], problems);
+  const blueprint = objectAt(value, "$", ["title", "parts", "purpose", "steps", "example_task", "place", "ask"], problems);
   if (!blueprint) return problems;
 
   inspectText(blueprint.title, "$.title", inspection);
@@ -73,7 +202,9 @@ function inspect(value: unknown, options: RoleTemplateInspectionOptions, transla
     inspectIds(step.part_ids, `${path}.part_ids`, problems);
   }
   inspectExample(blueprint.example_task, inspection);
-  if (problems.length === 0) inspectReferences(value as Blueprint, problems);
+  if (blueprint.place !== undefined && blueprint.place !== "personal") problems.push({ path: "$.place", reason: "place 只能是 personal；放新项目时不写" });
+  if (blueprint.ask !== undefined) inspectAsk(blueprint.ask, inspection);
+  if (problems.length === 0) inspectReferences(value as Blueprint, inspection);
   return problems;
 }
 
@@ -86,19 +217,21 @@ function inspectPart(value: unknown, path: string, inspection: Inspection): void
   if (!SETTINGS_LAYERS.some(layer => layer === part.layer)) {
     problems.push({ path: `${path}.layer`, reason: "layer 必须是 project 或 personal" });
   }
-  inspectProposal(part.proposal, part.required, `${path}.proposal`, inspection);
+  inspectProposal(part.proposal, `${path}.proposal`, inspection);
 }
 
-function inspectProposal(value: unknown, required: unknown, path: string, inspection: Inspection): void {
+function inspectProposal(value: unknown, path: string, inspection: Inspection): void {
   const { problems } = inspection;
   if (!isJsonObject(value)) {
     problems.push({ path, reason: "建议必须是对象" });
     return;
   }
   switch (value.kind) {
-    case "capability":
-      inspectFields(value, path, ["kind", "requires"], problems);
-      inspectRequirement(value.requires, required, `${path}.requires`, problems);
+    case "plugin":
+      inspectFields(value, path, ["kind", "plugin_uuid", "name", "put_away"], problems);
+      if (value.put_away !== undefined && (value.put_away !== true || inspection.options.source !== "draft")) problems.push({ path: `${path}.put_away`, reason: "只有为某个空间拟的草稿能把插件收起来" });
+      if (!isPluginUuid(value.plugin_uuid)) problems.push({ path: `${path}.plugin_uuid`, reason: "plugin_uuid 必须是插件 UUID" });
+      inspectText(value.name, `${path}.name`, inspection);
       break;
     case "skill": {
       inspectFields(value, path, ["kind", "skill", "state"], problems);
@@ -138,18 +271,6 @@ export function isBlueprintContentType(value: unknown): value is string {
   return typeof value === "string" && /^[a-z0-9][a-z0-9-]*\.[a-z0-9][a-z0-9-]*\.v[1-9][0-9]*$/u.test(value);
 }
 
-function inspectRequirement(value: unknown, required: unknown, path: string, problems: PluginDeclarationProblem[]): void {
-  const requirement = objectAt(value, path, ["capability_id", "reason", "optional"], problems);
-  if (!requirement) return;
-  if (!isId(requirement.capability_id)) problems.push({ path: `${path}.capability_id`, reason: "能力标识无效" });
-  if (!isText(requirement.reason)) problems.push({ path: `${path}.reason`, reason: "用途必须是非空字符串" });
-  if (requirement.optional !== undefined && typeof requirement.optional !== "boolean") {
-    problems.push({ path: `${path}.optional`, reason: "optional 必须是布尔值" });
-  } else if (typeof required === "boolean" && required === (requirement.optional === true)) {
-    problems.push({ path: `${path}.optional`, reason: "optional 必须与部分的 required 相反，省略视为 false" });
-  }
-}
-
 function inspectTemplate(value: unknown, path: string, inspection: Inspection): void {
   const { options, problems, translatable } = inspection;
   for (const problem of inspectRoleTemplate(value, options)) {
@@ -171,6 +292,20 @@ function inspectExample(value: unknown, inspection: Inspection): void {
   inspectText(result.location, `${path}.result.location`, inspection);
 }
 
+function inspectAsk(value: unknown, inspection: Inspection): void {
+  const path = "$.ask", { problems } = inspection;
+  const ask = objectAt(value, path, ["prompt", "options", "title", "first_task"], problems);
+  if (!ask) return;
+  inspectText(ask.prompt, `${path}.prompt`, inspection);
+  for (const [index, option] of listAt(ask.options, `${path}.options`, problems)?.entries() ?? []) inspectText(option, `${path}.options[${index}]`, inspection);
+  for (const field of ["title", "first_task"] as const) {
+    inspectText(ask[field], `${path}.${field}`, inspection);
+    // A package's sentence is in its dictionary; one written here has to say where the answer goes.
+    const { literal } = isJsonObject(ask[field]) ? ask[field] : {};
+    if (typeof literal === "string" && !literal.includes(BLUEPRINT_ANSWER)) problems.push({ path: `${path}.${field}`, reason: `要用 ${BLUEPRINT_ANSWER} 写明回答放在哪里` });
+  }
+}
+
 function inspectText(value: unknown, path: string, inspection: Inspection): void {
   const { options, problems, translatable } = inspection;
   translatable?.add(path);
@@ -178,7 +313,7 @@ function inspectText(value: unknown, path: string, inspection: Inspection): void
 }
 
 function inspectJson(value: unknown, path: string, problems: PluginDeclarationProblem[]): void {
-  try { assertJson(value, (_kind, reason) => { throw pluginErrors.declaration_invalid(reason); }); }
+  try { assertJson(value, (_kind, reason) => { throw pluginErrors.declaration_invalid(reason, { key: "common.error.invalid" }); }); }
   catch (error) { problems.push({ path, reason: error instanceof Error ? error.message : "需要有界 JSON 值" }); }
 }
 
@@ -209,7 +344,7 @@ function inspectIds(value: unknown, path: string, problems: PluginDeclarationPro
   }
 }
 
-function inspectReferences(blueprint: Blueprint, problems: PluginDeclarationProblem[]): void {
+function inspectReferences(blueprint: Blueprint, { options, problems }: Inspection): void {
   const parts = new Map<string, Blueprint["parts"][number]>();
   for (const [index, part] of blueprint.parts.entries()) {
     if (parts.has(part.part_id)) problems.push({ path: `$.parts[${index}].part_id`, reason: "部分标识重复" });
@@ -236,8 +371,9 @@ function inspectReferences(blueprint: Blueprint, problems: PluginDeclarationProb
   const { step_ids, result } = blueprint.example_task;
   inspectIdReferences(step_ids, "$.example_task.step_ids", steps, problems);
   const resultKind = parts.get(result.part_id)?.proposal.kind;
-  if (resultKind !== "capability" && resultKind !== "content") {
-    problems.push({ path: "$.example_task.result.part_id", reason: "结果必须指向存在的 capability 或 content 部分" });
+  // A draft for a space the person has may only add a role; what a package hands out has to show where its first result appears.
+  if (resultKind !== "plugin" && resultKind !== "content" && !(options.source === "draft" && resultKind === "role")) {
+    problems.push({ path: "$.example_task.result.part_id", reason: "结果必须指向存在的 plugin 或 content 部分" });
   } else if (!step_ids.some(id => steps.get(id)?.part_ids.includes(result.part_id))) {
     problems.push({ path: "$.example_task.result.part_id", reason: "示范任务所选步骤必须引用结果部分" });
   }

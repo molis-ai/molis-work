@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { runWithLocale } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import {
   CRAFT_FINISH_STYLES,
   INTERACTION_CALENDAR_STYLES,
@@ -91,7 +91,7 @@ test("AC-17 / AC-03: next steps show at most one primary and one secondary; a bu
   assert.match(html, /data-ix-step-id="continue" title="来自操作卡" data-secondary/);
   assert.match(renderInteractionNextSteps([{ id: "card", label: "执行中…", source: "s", busy: true }]), /data-busy aria-busy="true" disabled/);
 });
-test("FLOW-05 / AC-17: with a limit, next steps keep the caller's order, fold the rest into one button and mark what waits in words", () => {
+test("context-program flow 05 / AC-17: with a limit, next steps keep the caller's order, fold the rest into one button and mark what waits in words", () => {
   const steps = [
     { id: "a<1>", label: "确认 <卡>", source: "s1", primary: false, waiting: true, waitingLabel: "等你：" },
     { id: "b", label: "团队", source: "s2", primary: false }, { id: "c", label: "只给经理", source: "s3", primary: false },

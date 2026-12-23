@@ -1,8 +1,11 @@
 import { roundMaterial } from "./fixtures/round-parts.js";
+import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
+import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { personalPartition, personalSpace } from "./fixtures/assistant-partition.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { localizeActionErrorResponse, runWithLocale } from "@molis-ai/molis-work-host-base";
+import { ActionError, defineSubjectContextAction, subjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { CONVERSATION_ATTACHMENT_LIMITS } from "@molis-ai/molis-work-contracts/services/materials";
 import test from "node:test";
 
@@ -14,30 +17,30 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { existsSync } from "node:fs";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, UNMARKED_IMAGES } from "@molis-ai/molis-work-service-agent-host";
-import { homePrompts, installHostUiText, LocalHost, runWithLocale } from "@molis-ai/molis-work-app-local-host";
+import { homePrompts, installHostUiText, LocalHost } from "@molis-ai/molis-work-app-local-host";
 import { AssistantStore } from "@molis-ai/molis-work-app-local-host";
 import { AssistantService } from "@molis-ai/molis-work-app-local-host";
 import { assistantAttachmentImage, assistantAttachments, assistantRoundActions } from "@molis-ai/molis-work-app-local-host";
 import { createHash } from "node:crypto";
 import { deflateSync, crc32 } from "node:zlib";
-import { answeringEndingReviews } from "./fixtures/ending-review.js";
+import { answeringTitles } from "./fixtures/background-calls.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
-import { runInNewContext } from "node:vm";
 import { AssistantMaterialAccess } from "../apps/local-host/dist/assistant/assistant-attachments.js";
+import { readComposerMaterials } from "../apps/local-host/dist/assistant/assistant-attachments.js";
+import { earlierAttachments } from "../apps/local-host/dist/assistant/assistant-earlier-attachments.js";
 import { AssistantInputs } from "../apps/local-host/dist/assistant/assistant-inputs.js";
-import { formatSentMaterialBlock } from "../apps/local-host/dist/assistant/assistant-external-sessions.js";
+import { formatSentMaterialBlock, sourceMaterials } from "../apps/local-host/dist/assistant/assistant-external-sessions.js";
 import { pageText } from "./fixtures/page-text.js";
-import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { ASSISTANT_MATERIAL_TITLE, ASSISTANT_ATTACHMENTS_FACTORY_SCRIPT } from "../apps/workbench/dist/scripts/client/assistant-attachments.js";
+import { assistantModule } from "./fixtures/assistant-browser-module.js";
 
 test("the same file reads in the page language while what the model reads stays the same in every page language", () => {
   const file = { material_id: "doc", title: "Q1, 2026.pdf", kind: "file" as const, explicit: true, text: "Report", pages: 3, chunks: 2, truncated: true };
   for (const locale of ["zh", "ja", "en"] as const) {
     const read = pageText(locale);
     const notes = listArg([read("workbench.assistant-attachments.pages", { count: 3 }), read("workbench.assistant-attachments.chunks", { count: 2 }), read("workbench.assistant-attachments.partial")]);
-    const title = runInNewContext("(" + ASSISTANT_MATERIAL_TITLE + ")", { readText: read, listArg });
+    const title = assistantModule("attachments", { listArg }).createMaterialTitle(read);
     assert.equal(title(file), read("workbench.assistant-attachments.title", { name: file.title, notes }));
   }
   // Reuse the same input identity so the evidence fence is deterministic across these requests.
@@ -56,6 +59,131 @@ test("the same file reads in the page language while what the model reads stays 
       assert.ok(text.includes(`"${name}":${value}`), text);
     }
   }
+});
+
+test("CUI-11: only supplied editions get destinations, regardless of page claims, names, pasted markers or newlines", () => {
+  const raw = "计划未变\r\n\r\n不含撤回的记录。\r另见附页。";
+  const original = { title: "上线复盘", material_id: "picked", explicit: true, kind: "text" as const, text: raw };
+  const materials = sourceMaterials([
+    { ...original, citation: { anchor: "#claim", lines: 1 } }, { ...original, material_id: "old", truncated: true },
+    { ...original, reading: { source: "search-snippet", excerpt: true } },
+    { ...original, source: { surface: "sessions" } }, { ...original, text: undefined },
+  ]);
+  const [current, prior] = materials;
+  assert.notEqual(current!.citation!.anchor, "#claim");
+  assert.notEqual(current!.citation!.anchor, prior!.citation!.anchor);
+  // Lines end at line feeds, as the platform gives a pick's `lines`: a CRLF ends one, a lone carriage return stays in its line.
+  assert.equal(current!.citation!.lines, raw.split("\n").length);
+  assert.deepEqual(materials.slice(2).map(item => item.citation), [undefined, undefined, undefined]);
+  for (const [i, material] of [current!, prior!].entries()) {
+    const block = formatSentMaterialBlock(material);
+    const split = block.text.indexOf("\n\n");
+    assert.equal(block.text.slice(split + 2), raw);
+    const head = JSON.parse(block.text.slice(0, split));
+    assert.equal(head.content, i === 0 ? "provided" : "excerpt");
+    assert.deepEqual(head.cite, { first_line: material.citation!.anchor + "-L1", lines: 3 });
+  }
+});
+
+test("CUI-11: reopening the second of two identical material ids uses its own round and checks its owner again", async t => {
+  const store = new AssistantStore(new DatabaseSync(":memory:"));
+  t.after(() => store.close());
+  const work = store.create({ actor_id: "web-user", title: "Sources", scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
+  const material = { material_id: "shared", kind: "text" as const, explicit: true, title: "复盘" };
+  let allowed = true;
+  const access = new AssistantMaterialAccess(store, "web-user", undefined, async (parent, item) => {
+    assert.equal(parent.work_id, work.work_id);
+    assert.equal(item.object?.version, "V2");
+    if (!allowed) throw new ActionError("actions.denied", "Read access has ended", { text_key: "" });
+  });
+  for (const id of ["old", "second", "part"]) {
+    const source = id === "old" ? { ...material, text: "one" } : { ...material, text: "two", object: { kind: "test", id: "doc", version: "V2" },
+      reading: { source: "subject-owner" as const, reader: { capability_id: "fixture.doc.read", provider_id: "fixture", kind: "plugin" as const }, excerpt: id === "part" } };
+    store.addRound(work.work_id, { run_id: id, text: id, materials: [source], context: null, started_at: new Date().toISOString() });
+  }
+  const read = (runId?: string) => access.material(work.work_id, material.material_id, { runId });
+  assert.equal((await read("second")).text, "two");
+  assert.ok(!(await read("second")).truncated);
+  assert.equal((await read("part")).truncated, true, "the original reader returned only part of this source");
+  assert.equal((await read("old")).text, "one");
+  await assert.rejects(read(), { code: "assistant.stale", text_key: "workbench.assistant.error.source-ambiguous" });
+  await assert.rejects(read("unknown"), { code: "assistant.not_found" });
+  allowed = false;
+  await assert.rejects(read("second"), { code: "actions.denied" });
+  assert.equal((await read("old")).text, "one");
+});
+
+test("CUI-11: an identical object in another installation cannot stand in for the selected source", async t => {
+  const store = new AssistantStore(new DatabaseSync(":memory:"));
+  t.after(() => store.close());
+  const work = store.create({ actor_id: "web-user", title: "Sources", scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
+  const subject = { kind: "note", id: "shared" };
+  const entry = (provider_id: string, plugin_install_id: string, capability_id = "fixture.notes.read"): ActionView => ({
+    ...defineSubjectContextAction(capability_id, subject.kind, "Notes", ["notes:read"]),
+    provider: { kind: "plugin", plugin_id: "notes", provider_id, plugin_install_id, title: "Notes" }, availability: { available: true },
+  });
+  const owner = entry("providerA", "original");
+  let views = [owner], content = "周五上线", lastSignal: AbortSignal | undefined;
+  const calls: string[] = [];
+  const ports = {
+    personalSpace, pages: async () => ["home"], host: async () => { throw new Error("unused"); }, authority: async () => { throw new Error("unused"); },
+    scopeActions: async (_work: unknown, _decision?: unknown, signal?: AbortSignal) => ({
+      async discover() { return views; },
+      async invoke(ref: { provider_id: string }) {
+        calls.push(ref.provider_id); lastSignal = signal;
+        return subjectContext({ subject, revision: "r1", title: "上线复盘", content });
+      },
+    }),
+  };
+  const service = new AssistantService(store, ports, "web-user");
+  const materials = await readComposerMaterials([{ material_id: "picked", kind: "object", title: "复盘", explicit: true,
+    reference: { material: { subject, pin: { mode: "current", read_revision: "r1" } } } }], work, ports);
+  const header = JSON.parse(formatSentMaterialBlock(materials[0]!).text.split("\n\n")[0]!);
+  assert.deepEqual(header.reading, { source: "subject-owner", excerpt: false });
+  store.addRound(work.work_id, { run_id: "sent", text: "why", materials, context: null, started_at: new Date().toISOString() });
+  const controller = new AbortController();
+  const read = () => service.materialAccess.material(work.work_id, "picked", { runId: "sent", signal: controller.signal });
+  for (const other of [entry("providerB", "copy"), entry("providerA", "replacement"), entry("providerA", "original", "fixture.notes.other")]) {
+    views = [other];
+    await assert.rejects(read(), { code: "assistant.scope" });
+  }
+  views = [owner, entry("providerB", "copy")];
+  assert.equal((await read()).text, content);
+  assert.deepEqual(calls, ["providerA", "providerA"]);
+  assert.equal(lastSignal, controller.signal);
+  content = "周四上线";
+  await assert.rejects(read(), { code: "assistant.stale", text_key: "workbench.assistant-source.changed" });
+  controller.abort();
+  await assert.rejects(read(), { name: "AbortError" });
+  assert.equal(calls.length, 3);
+});
+
+test("CUI-11: file reads skip plugin discovery and abort with their original preview", async t => {
+  const store = new AssistantStore(new DatabaseSync(":memory:"));
+  t.after(() => store.close());
+  const work = store.create({ actor_id: "web-user", title: "Sources", scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
+  const controller = new AbortController(), started = Promise.withResolvers<void>();
+  const subject = { kind: "workspace_file", id: "work:notes.txt" }, pin = { mode: "current" as const, read_revision: "v" };
+  const ref = { subject, pin };
+  const ports: ConstructorParameters<typeof AssistantService>[1] = {
+    personalSpace, pages: async () => ["home"], host: async () => { throw new Error("unused"); }, authority: async () => { throw new Error("unused"); },
+    scopeActions: async () => { throw new Error("directory not needed for files"); },
+    async readMaterial(_scope, reference, signal) {
+      if (signal) {
+        assert.equal(signal, controller.signal);
+        started.resolve();
+        await new Promise<void>((_, reject) => signal.addEventListener("abort", () => reject(signal.reason), { once: true }));
+      }
+      return { ref: reference, state: "ok", comparable: true, read_revision: "v", title: "notes.txt", text: "only here" };
+    },
+  };
+  const service = new AssistantService(store, ports, "web-user");
+  const materials = await readComposerMaterials([{ material_id: "file", kind: "object", title: "notes.txt", explicit: true, reference: { material: ref } }], work, ports);
+  store.addRound(work.work_id, { run_id: "one", text: "summarise", materials, context: null, started_at: new Date().toISOString() });
+  const preview = service.materialAccess.material(work.work_id, "file", { runId: "one", signal: controller.signal });
+  await Promise.race([started.promise, preview.then(() => assert.fail("the preview finished without its signal"))]);
+  controller.abort();
+  await assert.rejects(preview, { name: "AbortError" });
 });
 
 test("web material source URLs survive round storage independently of localized or misleading text", async () => {
@@ -147,11 +275,17 @@ test("B35-R5 a PDF the person brings is kept as a conversation attachment and re
     assert.equal(sent.title, "brief.pdf");
     assert.equal(JSON.parse(sent.text.split("\n\n")[0]!).pages, 1);
     assert.match(material.text ?? "", /Q4 plan brief[\s\S]*Weekly sync moves to Wednesday/);
-    await assert.rejects(access.readAttachment({ name: "broken.pdf", data: Buffer.from("%PDF-1.4\nnot really a pdf").toString("base64") }), (error: unknown) => error instanceof ActionError && error.code === "assistant.invalid" && /PDF/i.test(error.message), "a damaged PDF says why");
-    await assert.rejects(access.readAttachment({ name: "archive.zip", data: Buffer.from([0x50, 0x4b, 0x03, 0x04, 1, 2, 3, 4]).toString("base64") }), (error: unknown) => error instanceof ActionError && error.code === "assistant.unsupported" && /这种文件还读不了/.test(error.message));
-    // Batch 112: audio and video are not transcribed, and the refusal says so.
-    await assert.rejects(access.readAttachment({ name: "clip.mp3", data: Buffer.from([0x49, 0x44, 0x33, 4, 0, 0]).toString("base64") }), (error: unknown) => error instanceof ActionError && error.code === "assistant.unsupported" && /音视频不转写/.test(error.message));
-    await assert.rejects(access.readAttachment({ name: "empty.pdf", data: "" }), /没有收到文件/);
+    // The Assistant wraps the material refusal. Verify both the public code and the reason the reader supplied.
+    for (const [name, bytes, outer, code, text_key] of [
+      ["broken.pdf", Buffer.from("%PDF-1.4\nnot really a pdf"), "assistant.invalid", "material.extraction_failed", "workbench.material-native.error.invalid-pdf"],
+      ["archive.zip", Buffer.from([0x50, 0x4b, 0x03, 0x04, 1, 2, 3, 4]), "assistant.unsupported", "material.attachment.unsupported", "workbench.material.error.attachment-format"],
+      ["clip.mp3", Buffer.from([0x49, 0x44, 0x33, 4, 0, 0]), "assistant.unsupported", "material.attachment.unsupported", "workbench.material.error.attachment-format"],
+    ] as const) {
+      const data = bytes.toString("base64");
+      await assert.rejects(access.readAttachment({ name, data }), (error: unknown) => error instanceof ActionError && error.code === outer);
+      await assert.rejects(attachments.attach({ file_name: name, data_base64: data }), { code, text_key });
+    }
+    await assert.rejects(access.readAttachment({ name: "empty.pdf", data: "" }), { code: "assistant.invalid", text_key: "workbench.assistant.error.file-missing" });
   } finally { store.close(); await rm(home, { recursive: true, force: true }); }
 });
 
@@ -159,7 +293,7 @@ test("a picture the person brings is kept by the platform's attachments and show
   const home = await mkdtemp(join(tmpdir(), "molis-assistant-images-"));
   const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
   const requests: string[] = [];
-  const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(text), async (_url: unknown, init: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, answeringTitles(text => reply(text), async (_url: unknown, init: RequestInit) => {
     requests.push(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
     return reply();
   }));
@@ -214,7 +348,7 @@ test("a picture the person brings is kept by the platform's attachments and show
     // Marked as not seeing images: nothing is sent, the person hears why, and what they typed is kept.
     vision = false;
     const before = requests.length;
-    await assert.rejects(service.send({ text: "再看这张", request_id: "image-send-3", work_id: sent.work.work_id, materials: [material] }, {}), /不支持看图/);
+    await assert.rejects(service.send({ text: "再看这张", request_id: "image-send-3", work_id: sent.work.work_id, materials: [material] }, {}), { code: "agent.capability_unavailable", text_key: "workbench.prologue.error.vision-unsupported", kind: "invalid" });
     assert.equal(requests.length, before, "no model call ran");
     assert.equal(visionUses().length, 1, "a refused image has no usage receipt");
     assert.equal((await service.read(sent.work.work_id)).work.draft, "再看这张");
@@ -226,9 +360,9 @@ test("a picture the person brings is kept by the platform's attachments and show
       let handed = false; const [runtimeId, request, authority] = args;
       try { return await start(runtimeId, request, { ...authority, handing: () => { handed = true; authority.handing?.(); } }); } finally { handings.push(handed); }
     });
-    await assert.rejects(service.send({ text: "再看这张", request_id: "image-send-3", work_id: sent.work.work_id, materials: [material] }, {}), /不支持看图/);
+    await assert.rejects(service.send({ text: "再看这张", request_id: "image-send-3", work_id: sent.work.work_id, materials: [material] }, {}), { code: "agent.capability_unavailable", text_key: "workbench.prologue.error.vision-unsupported", kind: "invalid" });
     configured = false; vision = undefined;
-    await assert.rejects(service.send({ text: "没模型时", request_id: "image-send-5", work_id: sent.work.work_id }, {}), (error: unknown) => error instanceof ActionError && error.code !== "assistant.pending_request");
+    await assert.rejects(service.send({ text: "没模型时", request_id: "image-send-5", work_id: sent.work.work_id }, {}), (error: unknown) => error instanceof ActionError && error.code === "actions.model_required" && error.text_key === "common.error.model-required");
     assert.deepEqual(handings, [false, false], "neither round was handed to the runtime");
     assert.equal(store.requests.workOf("web-user", "image-send-3"), undefined);
     assert.equal(store.requests.workOf("web-user", "image-send-5"), undefined, "a missing model lets the request go too");
@@ -237,9 +371,9 @@ test("a picture the person brings is kept by the platform's attachments and show
     // LH4C-1 once the round is handed over, whatever the runtime throws leaves the outcome unknown: the request stays pending and is
     // never replayed, its repeat answering that the original is unconfirmed.
     const lost = t.mock.method(host, "start", async (...args: Parameters<typeof start>) => { args[2].handing?.(); throw new Error("the runtime's answer was lost"); });
-    await assert.rejects(service.send({ text: "交出去后没回音", request_id: "image-send-6", work_id: sent.work.work_id }, {}), (error: unknown) => error instanceof ActionError && error.code === "assistant.pending_request");
+    await assert.rejects(service.send({ text: "交出去后没回音", request_id: "image-send-6", work_id: sent.work.work_id }, {}), (error: unknown) => error instanceof ActionError && error.code === "assistant.pending_request" && error.text_key === "workbench.assistant.error.pending-request" && error.recovery === "check_result");
     assert.equal(store.requests.workOf("web-user", "image-send-6"), sent.work.work_id, "still pending");
-    await assert.rejects(service.send({ text: "交出去后没回音", request_id: "image-send-6", work_id: sent.work.work_id }, {}), (error: unknown) => error instanceof ActionError && error.code === "assistant.pending_request");
+    await assert.rejects(service.send({ text: "交出去后没回音", request_id: "image-send-6", work_id: sent.work.work_id }, {}), (error: unknown) => error instanceof ActionError && error.code === "assistant.pending_request" && error.text_key === "workbench.assistant.error.pending-request" && error.recovery === "check_result");
     assert.equal(lost.mock.callCount(), 1, "the repeat is not handed over again");
     lost.mock.restore();
     // LH4C-2 a send refused while its new work's session was being made leaves that session with the work, and the next send uses it:
@@ -247,9 +381,10 @@ test("a picture the person brings is kept by the platform's attachments and show
     let revoked = false;
     const createSession = host.createSession.bind(host);
     const creating = t.mock.method(host, "createSession", async (...args: Parameters<typeof createSession>) => { const made = await createSession(...args); revoked = true; return made; });
-    const fence = { assertBeforeStart: () => { if (revoked) throw new ActionError("actions.forbidden", "revoked while the session was made", { kind: "forbidden" }); } };
+    const revokedGrant = new ActionError("actions.forbidden", "Revoked while creating the session", { kind: "forbidden", text_key: "common.error.forbidden" });
+    const fence = { assertBeforeStart: () => { if (revoked) throw revokedGrant; } };
     const known = new Set((await service.list()).map(item => item.work_id));
-    await assert.rejects(service.send({ text: "新的一件事", request_id: "session-made-1", scope: personalPartition.project_id }, fence), /revoked/);
+    await assert.rejects(service.send({ text: "新的一件事", request_id: "session-made-1", scope: personalPartition.project_id }, fence), (error: unknown) => error instanceof ActionError && error.code === "actions.forbidden" && error.text_key === "common.error.forbidden" && error.cause === revokedGrant);
     const made = (await service.list()).find(item => !known.has(item.work_id))?.work_id;
     assert.ok(made, "the refused send's work is there");
     const held = store.get("web-user", made).session_id;
@@ -272,7 +407,8 @@ test("a picture the person brings is kept by the platform's attachments and show
         return made;
       });
       const requestId = `session-moved-${what.replace(/\W+/g, "-")}`;
-      await assert.rejects(service.send({ text: `建会话时${what}`, request_id: requestId, scope: personalPartition.project_id }, {}), (error: unknown) => error instanceof ActionError);
+      await assert.rejects(service.send({ text: `建会话时${what}`, request_id: requestId, scope: personalPartition.project_id }, {}),
+        (error: unknown) => error instanceof ActionError && (error.code.startsWith("assistant.") || error.code.startsWith("actions.")));
       assert.equal(fresh().session_id, null, `${what}: no session recorded on the work`);
       moving.mock.restore();
     }
@@ -281,18 +417,30 @@ test("a picture the person brings is kept by the platform's attachments and show
     vision = undefined;
     const forged = "0".repeat(64);
     await assert.rejects(service.send({ text: "看这个", request_id: "image-send-4", scope: personalPartition.project_id, materials: [{ ...material,
-      image: { ...material.image!, attachment: { subject: { kind: "conversation_attachment", id: `ca_${forged}` }, pin: { mode: "current", read_revision: forged } } } }] }, {}), /已不在了/);
+      image: { ...material.image!, attachment: { subject: { kind: "conversation_attachment", id: `ca_${forged}` }, pin: { mode: "current", read_revision: forged } } } }] }, {}), { code: "assistant.invalid", text_key: "workbench.assistant.error.image-gone", text_args: { title: material.title } });
+    // Cancelling an in-flight preview must not claim that the original image was deleted.
+    const cancelled = AbortSignal.abort();
+    await assert.rejects(service.materialAccess.materialImage(sent.work.work_id, material.material_id, sent.run_id, cancelled),
+      error => error === cancelled.reason);
+    const temporary = new Error("Storage busy");
+    const interrupted = new AssistantMaterialAccess(store, "web-user", { ...attachments, async read() { throw temporary; } });
+    await assert.rejects(interrupted.materialImage(sent.work.work_id, material.material_id, sent.run_id), error => error === temporary);
     // Bytes gone from the store: the work says so, and asking for it gives the way out instead of a picture.
     await rm(join(home, "conversation-attachments", "blobs", createHash("sha256").update(image).digest("hex")));
     assert.equal(((await service.read(sent.work.work_id)).rounds[0]!.materials[0]! as Record<string, unknown>).expired, true);
-    await assert.rejects(service.materialAccess.materialImage(sent.work.work_id, material.material_id), (error: unknown) => error instanceof ActionError && error.code === "assistant.expired" && error.kind === "not_found" && /重新添加/.test(error.message));
+    await assert.rejects(service.materialAccess.materialImage(sent.work.work_id, material.material_id), (error: unknown) => error instanceof ActionError && error.code === "assistant.expired" && error.kind === "not_found"
+      && error.text_key === "workbench.assistant-conversation.image-no-longer-kept-add-again"
+      && /重新添加/.test(localizeActionErrorResponse(error, "zh").body.error)
+      && /image/i.test(localizeActionErrorResponse(error, "en").body.error)
+      && /画像/.test(localizeActionErrorResponse(error, "ja").body.error));
 
     // P2: a blank document rejected for empty text cleans up its unreferenced orphan blob immediately.
     const blankDoc = Buffer.from("   \n\t  ", "utf8");
     const blankBlob = join(home, "conversation-attachments", "blobs", createHash("sha256").update(blankDoc).digest("hex"));
     await assert.rejects(
       service.materialAccess.readAttachment({ name: "blank.txt", data: blankDoc.toString("base64") }),
-      /没有读到文字/u,
+      // The extraction itself reported "no readable text", so the refusal names the file with that issue (the key without issues is `file-empty`).
+      { code: "assistant.invalid", text_key: "workbench.assistant.error.file-issues", text_args: { title: "blank.txt", issues: listArg(["未提取到可读文字"]) } },
     );
     assert.equal(existsSync(blankBlob), false, "unreferenced rejected empty document leaves no orphan blob on disk");
     // LH4C-3 a document kept but then not read is let go the same way.
@@ -361,21 +509,21 @@ test("a picture the person brings is kept by the platform's attachments and show
 });
 
 test("assistant attachments client factory advertises HEIC/HEIF in accept and classifies .heic as an image", async () => {
-  const createAttachments = new Function(`return (${ASSISTANT_ATTACHMENTS_FACTORY_SCRIPT});`)() as (deps: {
+  const createAttachments = assistantModule("attachments").createAttachments as (deps: {
     readText: (key: string) => string;
     api: () => Promise<unknown>;
-  }) => { accept: string; upload: (file: { name: string; type: string; size: number }) => Promise<{ state: string; reason?: string }> };
+  }) => { accept: string; upload: (file: { name: string; type: string; size: number }, signal: AbortSignal) => Promise<{ state: string; reason?: string }> };
   const client = createAttachments({ readText: key => key, api: async () => ({}) });
   const acceptTokens = client.accept.split(",");
   for (const token of [".heic", ".heif", "image/heic", "image/heif"]) {
     assert.ok(acceptTokens.includes(token), `expected accept list to include ${token}, got: ${client.accept}`);
   }
   // A .heic image passes `refused()` as an image (does not fail with unsupported-file refusal) and enters image transcoding.
-  const result = await client.upload({ name: "photo.heic", type: "image/heic", size: 128 });
+  const result = await client.upload({ name: "photo.heic", type: "image/heic", size: 128 }, new AbortController().signal);
   assert.notEqual(result.reason, "workbench.assistant-attachments.only-text-documents-images-can-be-read");
 });
 
-test("L40: catalog-driven attachment factory preserves classification for dragged files without file.type across OOXML, legacy office, images, and code/text", async () => {
+test("L40: catalog-driven attachment factory preserves classification for dragged files without file.type across Office files old and new, images, and code/text", async () => {
   const uploaded: Array<{ name: string; data: string }> = [];
   let seq = 0;
   class StubFileReader {
@@ -390,23 +538,14 @@ test("L40: catalog-driven attachment factory preserves classification for dragge
       });
     }
   }
-  const createAttachments = new Function(
-    "File",
-    "FileReader",
-    "crypto",
-    "listArg",
-    `return (${ASSISTANT_ATTACHMENTS_FACTORY_SCRIPT});`,
-  )(
-    File,
-    StubFileReader,
-    { randomUUID: () => `uuid-${++seq}` },
-    listArg,
-  ) as (deps: {
+  const createAttachments = assistantModule("attachments", {
+    File, FileReader: StubFileReader, crypto: { randomUUID: () => `uuid-${++seq}` }, listArg,
+  }).createAttachments as (deps: {
     readText: (key: string) => string;
     api: (path: string, method: string, body: { name: string; data: string }) => Promise<unknown>;
   }) => {
     accept: string;
-    upload: (file: File | { name: string; type: string; size: number }) => Promise<{ state: string; reason?: string; ref?: string; title?: string }>;
+    upload: (file: File | { name: string; type: string; size: number }, signal: AbortSignal) => Promise<{ state: string; reason?: string; ref?: string; title?: string }>;
     material: (ref: string) => { kind: string; title: string; text?: string } | null;
   };
   const client = createAttachments({
@@ -424,31 +563,37 @@ test("L40: catalog-driven attachment factory preserves classification for dragge
     },
   });
 
-  // 1. Dragged OOXML & PDF without file.type post to /attachments as documents; >25 MB fails pre-upload.
-  for (const docName of ["spec.docx", "budget.xlsx", "review.pptx", "paper.pdf"]) {
+  const upload = (file: Parameters<typeof client.upload>[0]) => client.upload(file, new AbortController().signal);
+  const stopped = new AbortController();
+  stopped.abort();
+  await assert.rejects(client.upload(new File(["data"], "stopped.pdf"), stopped.signal), { name: "AbortError" });
+  assert.equal(uploaded.length, 0, "a discarded attachment does not start a read");
+
+  // 1. Dragged Office files & PDF without file.type post to /attachments as documents; one over the limit fails pre-upload.
+  for (const docName of ["spec.docx", "budget.xlsx", "review.pptx", "paper.pdf", "old.doc", "old.xls", "old.ppt", "writer.odt", "table.ods", "slides.odp", "memo.rtf"]) {
     uploaded.length = 0;
-    const res = await client.upload(new File([new Uint8Array([1, 2, 3, 4])], docName, { type: "" }));
+    const res = await upload(new File([new Uint8Array([1, 2, 3, 4])], docName, { type: "" }));
     assert.equal(res.state, "attached", `${docName} with empty file.type attaches`);
     assert.equal(uploaded.length, 1, `${docName} sent to Host /attachments`);
     assert.equal(client.material(res.ref!)?.kind, "file", `${docName} treated as document, not image`);
   }
   const oversizedDoc = { name: "huge.docx", type: "", size: CONVERSATION_ATTACHMENT_LIMITS.document_bytes + 1 };
-  assert.deepEqual(await client.upload(oversizedDoc), {
+  assert.deepEqual(structuredClone(await upload(oversizedDoc)), {
     state: "failed",
-    reason: "workbench.assistant-attachments.file-over-25-mb-bring-only-part-need",
+    reason: "workbench.assistant-attachments.file-too-large-for-limit",
   });
 
-  // 2. Legacy spreadsheets and legacy office documents/presentations without file.type keep exact guidance keys.
-  for (const sheetName of ["legacy.xls", "macro.xlsm", "table.ods", "apple.numbers"]) {
+  // 2. Office files no reader takes keep exact guidance keys.
+  for (const sheetName of ["macro.xlsm", "apple.numbers"]) {
     assert.deepEqual(
-      await client.upload(new File([new Uint8Array(4)], sheetName, { type: "" })),
+      structuredClone(await upload(new File([new Uint8Array(4)], sheetName, { type: "" }))),
       { state: "failed", reason: "workbench.assistant-attachments.sheet-save-as-csv-or-pdf" },
       sheetName,
     );
   }
-  for (const officeName of ["legacy.doc", "macro.docm", "deck.ppt", "slides.odp", "talk.key", "writer.odt", "memo.rtf", "essay.pages"]) {
+  for (const officeName of ["macro.docm", "talk.key", "essay.pages"]) {
     assert.deepEqual(
-      await client.upload(new File([new Uint8Array(4)], officeName, { type: "" })),
+      structuredClone(await upload(new File([new Uint8Array(4)], officeName, { type: "" }))),
       { state: "failed", reason: "workbench.assistant-attachments.document-save-as-pdf-or-text" },
       officeName,
     );
@@ -457,19 +602,19 @@ test("L40: catalog-driven attachment factory preserves classification for dragge
   // 3. Images without file.type: PNG/JPG/JPEG/GIF/WebP <= 5 MB attach directly; > 5 MB and HEIC/BMP/TIFF enter shrink() with exact failure keys.
   for (const imgName of ["shot.png", "photo.jpg", "photo.jpeg", "anim.gif", "hero.webp"]) {
     uploaded.length = 0;
-    const res = await client.upload(new File([new Uint8Array(8)], imgName, { type: "" }));
+    const res = await upload(new File([new Uint8Array(8)], imgName, { type: "" }));
     assert.equal(res.state, "attached", `${imgName} attaches directly`);
     assert.equal(uploaded.length, 1);
     assert.equal(client.material(res.ref!)?.kind, "image", `${imgName} stored as image`);
   }
   const oversizedPng = { name: "big.png", type: "", size: CONVERSATION_ATTACHMENT_LIMITS.image_bytes + 1 };
-  assert.deepEqual(await client.upload(oversizedPng), {
+  assert.deepEqual(structuredClone(await upload(oversizedPng)), {
     state: "failed",
     reason: "workbench.assistant-attachments.image-still-over-5-mb",
   });
   for (const nonDirectImg of ["raw.heic", "raw.heif", "scan.tiff", "bitmap.bmp", "vector.svg"]) {
     assert.deepEqual(
-      await client.upload(new File([new Uint8Array(8)], nonDirectImg, { type: "" })),
+      structuredClone(await upload(new File([new Uint8Array(8)], nonDirectImg, { type: "" }))),
       { state: "failed", reason: "workbench.assistant-attachments.only-png-jpeg-gif-web-p-images-can" },
       nonDirectImg,
     );
@@ -479,7 +624,7 @@ test("L40: catalog-driven attachment factory preserves classification for dragge
   for (const codeName of ["app.ts", "view.tsx", "comp.jsx", "main.py", "lib.rs", "cmd.go", "Main.java", "App.kt", "query.sql", "data.tsv", "events.jsonl", "README.md", "config.yaml", "Cargo.toml"]) {
     uploaded.length = 0;
     const body = `// content of ${codeName}`;
-    const res = await client.upload(new File([body], codeName, { type: "" }));
+    const res = await upload(new File([body], codeName, { type: "" }));
     assert.equal(res.state, "attached", `${codeName} attaches as text`);
     assert.equal(uploaded.length, 0, `${codeName} read locally without /attachments upload`);
     assert.equal(client.material(res.ref!)?.text, body);
@@ -488,9 +633,116 @@ test("L40: catalog-driven attachment factory preserves classification for dragge
   // 5. Unsupported binary / prototype-property suffixes fail pre-upload with the unsupported key.
   for (const unsupported of ["bundle.zip", "audio.mp3", "installer.exe", "proto.constructor"]) {
     assert.deepEqual(
-      await client.upload(new File([new Uint8Array(8)], unsupported, { type: "" })),
+      structuredClone(await upload(new File([new Uint8Array(8)], unsupported, { type: "" }))),
       { state: "failed", reason: "workbench.assistant-attachments.only-text-documents-images-can-be-read" },
       unsupported,
     );
   }
+});
+
+test("text the person attached earlier can be found and read in a later round; a withdrawn, turn-only or owned source cannot", { timeout: 60_000 }, async t => {
+  const home = await mkdtemp(join(tmpdir(), "molis-assistant-earlier-text-"));
+  const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
+  type Earlier = { tool: string; attachments: Array<{ id: string; title: string; round: number }> };
+  const requests: string[] = [];
+  let readTitles: string[] = [], guessed: string[] = [], beforeRead: (() => Promise<void>) | undefined;
+  const earlier = (raw: string) => roundMaterial(raw, "earlier-attachments") as Earlier | undefined;
+  const modelEndpoint = await loopbackModel(t, answeringTitles(text => reply(text), async (_url: unknown, init: RequestInit) => {
+    const raw = typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array);
+    requests.push(raw);
+    const ids = [...(earlier(raw)?.attachments ?? []).filter(item => readTitles.includes(item.title)).map(item => item.id), ...guessed];
+    readTitles = []; guessed = [];
+    if (!ids.length) return reply("Done.");
+    await beforeRead?.();
+    return cogniaScriptedResponse(ids.map(id => ({ name: "read-round-text", input: { id, offset: 0 } })));
+  }));
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: homePrompts(home), reviews: queue });
+  const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "system.assistant-earlier-text-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
+  host.register(adapter);
+  const store = new AssistantStore(new DatabaseSync(":memory:")), attachments = assistantAttachments(home);
+  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host, attachments, timeZone: "Asia/Shanghai",
+    authority: async (work: Parameters<typeof assistantRoundActions>[1]) => assistantRoundActions(local, work, () => new Set()) }, "web-user");
+  /** Sends one round and returns the requests it made, each as the model got it. */
+  const round = async (request_id: string, input: Partial<Parameters<typeof service.send>[0]>) => {
+    const from = requests.length;
+    const { work } = await service.send({ text: "What is the phone number?", request_id, ...input }, {});
+    await until(async () => (await service.read(work.work_id)).work.state === "completed", request_id);
+    return { work_id: work.work_id, sent: requests.slice(from) };
+  };
+  try {
+    const paper = await service.materialAccess.readAttachment({ name: "letter.pdf", data: pdf(["Call the office on 555-0142"]).toString("base64") });
+    const first = await round("earlier-1", { scope: personalPartition.project_id, materials: [
+      { material_id: "pasted", kind: "text", title: "Pasted letter", explicit: true, text: "The caretaker answers on 555-0177." },
+      { material_id: "small", kind: "file", title: "note.txt", explicit: true, text: "The plumber answers on 555-0188." },
+      paper,
+      { material_id: "outside", kind: "selection", title: "Outside session", explicit: true, text: "SESSION_ONLY_TEXT", source: { surface: "sessions" } },
+      { material_id: "owned", kind: "text", title: "Project knowledge", explicit: true, text: "OWNER_ONLY_TEXT", source: { surface: "knowledge" } },
+      { material_id: "draft", kind: "text", title: "Unsaved edits", explicit: true, text: "DRAFT_ONLY_TEXT", draft: true },
+    ] });
+    const numbers = /555-01(42|77|88)/;
+    assert.match(first.sent[0]!, numbers);
+    assert.equal(earlier(first.sent[0]!), undefined, "the first round has nothing earlier");
+
+    // The next round lists all three by title and carries none of their text until one is read.
+    readTitles = ["Pasted letter", "note.txt", "letter.pdf"];
+    const second = await round("earlier-2", { work_id: first.work_id });
+    const list = earlier(second.sent[0]!);
+    assert.ok(list, "the next round is told what was attached before");
+    assert.equal(list.tool, "read-round-text");
+    assert.deepEqual(list.attachments.map(({ title, round: at }) => [title, at]), [["Pasted letter", 1], ["note.txt", 1], ["letter.pdf", 1]]);
+    assert.doesNotMatch(second.sent[0]!, numbers, "an old attachment is not pasted into a later round");
+    for (const number of ["555-0177", "555-0188", "555-0142"]) assert.ok(second.sent.at(-1)!.includes(number), `${number} was read back`);
+    for (const raw of second.sent) assert.doesNotMatch(raw, /SESSION_ONLY_TEXT|OWNER_ONLY_TEXT|DRAFT_ONLY_TEXT/);
+    // What is listed changes from round to round, so it never reaches the stable part of the system prompt.
+    // The round's own instructions follow the fixed part, which stays byte for byte the same from the first round on.
+    const prompt = (id: string) => homePrompts(home).inForce("system:assistant", id).body;
+    const fixed = (raw: string) => { const { system } = JSON.parse(raw) as { system: string }, end = system.indexOf(prompt("round.context")); assert.ok(end > 0); return system.slice(0, end); };
+    assert.equal(fixed(second.sent[0]!), fixed(first.sent[0]!));
+    assert.ok(!fixed(second.sent[0]!).includes(prompt("round.earlier-attachments")));
+    assert.ok((JSON.parse(second.sent[0]!) as { system: string }).system.includes(prompt("round.earlier-attachments")));
+
+    // Numbering holds as the conversation goes on, and each round is listed under its own number.
+    const third = await round("earlier-3", { work_id: first.work_id, materials: [{ material_id: "pasted", kind: "text", title: "Second letter", explicit: true, text: "The baker answers on 555-0199." }] });
+    assert.deepEqual(earlier(third.sent[0]!)!.attachments, list.attachments, "this round's own attachment is not an earlier one");
+    // Withdrawn between the list and the read: the read is refused, and the next round no longer lists it.
+    readTitles = ["letter.pdf", "Second letter"];
+    guessed = ["earlier-5", "earlier-999", "material-outside"];
+    beforeRead = async () => { beforeRead = undefined; await attachments.forget!([paper.file_attachment!]); };
+    const fourth = await round("earlier-4", { work_id: first.work_id });
+    assert.deepEqual(earlier(fourth.sent[0]!)!.attachments.slice(0, 3), list.attachments);
+    assert.deepEqual(earlier(fourth.sent[0]!)!.attachments.slice(3).map(({ title, round: at }) => [title, at]), [["Second letter", 3]]);
+    const results = (JSON.parse(fourth.sent.at(-1)!) as { messages: Array<{ content: Array<{ type: string; content?: string }> }> }).messages.at(-1)!.content.filter(item => item.type === "tool_result");
+    const refused = homePrompts(home).inForce("system:agent-host", "tool.read-text.unavailable").body;
+    assert.deepEqual(results.map(item => String(item.content).includes(refused)), [true, false, true, true, true], JSON.stringify(results));
+    assert.ok(String(results[1]!.content).includes("555-0199"), "the same material id in another round is that round's own text");
+    assert.doesNotMatch(JSON.stringify(results), /555-0142|SESSION_ONLY_TEXT/);
+    const fifth = await round("earlier-5", { work_id: first.work_id });
+    assert.deepEqual(earlier(fifth.sent[0]!)!.attachments.map(item => item.title), ["Pasted letter", "note.txt", "Second letter"]);
+    assert.equal(earlier(fifth.sent[0]!)!.attachments[2]!.id, earlier(fourth.sent[0]!)!.attachments[3]!.id, "a withdrawn one leaves the other numbers as they were");
+  } finally { service.continuations.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); }
+});
+
+test("only the person's own copies count as earlier attachments, and a failed read is not taken for a withdrawn one", async () => {
+  const store = new AssistantStore(new DatabaseSync(":memory:"));
+  try {
+    const work = store.create({ actor_id: "web-user", title: "Letters", scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
+    const text = (title: string, extra: object = {}) => ({ material_id: title, kind: "text" as const, title, explicit: true, text: `${title} text`, ...extra });
+    const file = { subject: { kind: "conversation_attachment", id: `ca_${"a".repeat(64)}` }, pin: { mode: "current" as const, read_revision: "a".repeat(64) } };
+    store.addRound(work.work_id, { run_id: "one", text: "Read", context: null, started_at: "2026-12-01T00:00:00.000Z", materials: [
+      text("pasted"), text("page", { url: "https://example.test/", source: { surface: "browser" } }),
+      text("from a plugin", { url: "https://example.test/", source: { surface: "feed", plugin_id: "feed" } }), text("of an object", { object: { kind: "note", id: "n" } }),
+      text("left in by the page", { explicit: false }), text("terminal", { terminal: { lines: 1 } }),
+      { material_id: "file", kind: "file", title: "file", explicit: true, file_attachment: file },
+    ] });
+    let failure: Error | undefined;
+    const list = earlierAttachments(store, { holds: () => true, read: async () => { throw failure!; } }, "web-user", work.work_id, "UTC")!;
+    assert.deepEqual(JSON.parse(list.material.text).attachments.map((item: { id: string; title: string }) => [item.id, item.title]), [["earlier-1", "pasted"], ["earlier-2", "page"], ["earlier-3", "file"]]);
+    const { signal } = new AbortController();
+    assert.equal(await list.read("earlier-2", signal), "page text");
+    failure = Object.assign(new Error("gone"), { code: "material.attachment.not_found" });
+    assert.equal(await list.read("earlier-3", signal), undefined);
+    failure = Object.assign(new Error("database is locked"), { code: "ERR_SQLITE_ERROR" });
+    await assert.rejects(list.read("earlier-3", signal), { code: "ERR_SQLITE_ERROR" });
+  } finally { store.close(); }
 });

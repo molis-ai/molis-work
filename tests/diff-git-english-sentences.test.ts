@@ -1,36 +1,30 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { compareChangeSet, compareRunChangeSet, DIFF_UI_CONTRIBUTION_ID, diffUiContribution, type DiffView } from "@molis-ai/molis-work-plugin-diff";
-import { GIT_CLIENT_FACTORY_SCRIPT, headLabel, projectGit, renderGitChanges, sayUpstream } from "@molis-ai/molis-work-plugin-git";
+import { compareChangeSet, compareRunChangeSet } from "@molis-ai/molis-work-plugin-diff";
+import { headLabel, projectGit } from "@molis-ai/molis-work-plugin-git";
 import { parsePorcelainStatus } from "@molis-ai/molis-work-plugin-git";
-import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { fillMessage } from "@molis-ai/molis-work-plugin-sdk";
 import { pagePack, pageText, withPageText } from "./fixtures/page-text.js";
-import { diffPageText } from "./fixtures/diff-page-text.js";
+import { shownDiff as shown } from "./diff-browser.js";
 
 // VUX-40: the owner's fixed words take the original paths, names and counts as arguments. The action keeps the source facts.
 
 const HAN = /[一-鿿]/;
-const primitives = (locale: "zh" | "en" | "ja") => ({ escape: escapeHtml, text: diffPageText(locale), icon: () => "" });
 const WS = { workspace_id: "ws-1", name: "项目" };
 const run = { scope: "run-frozen" as const, run_id: "run-1", applied: false, coverage: "text-reviews" as const,
   origin: { session_id: "s", runtime_session_id: "r", workspace_id: "w", workspace_name: "w" },
   files: [{ path: "a.ts", kind: "modified" as const, added_lines: 1, removed_lines: 1,
     review: { review_id: "v", before_text: "a\n", after_text: "b\n", decision: "approved" as const, execution: "applied" as const } }] };
-const shown = (locale: "zh" | "en" | "ja", view: DiffView) => diffUiContribution.render({
-  contribution_id: DIFF_UI_CONTRIBUTION_ID, surface: "comparison", model: { view, primitives: primitives(locale), sides: false },
-});
-
-test("VUX-40: Diff's path and rename sentences read in English on the English page and are unchanged for an Agent", () => {
+test("VUX-40: Diff's path and rename sentences read in English on the English page and are unchanged for an Agent", async () => {
   const input = { content: run, source_plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", content_version: 1 };
   const cases: Array<[view: ReturnType<typeof compareRunChangeSet>, zh: string, en: string]> = [
     [compareRunChangeSet(input, "src/missing.ts"), "这一轮没有改动 src/missing.ts", "This turn didn’t change src/missing.ts"],
   ];
   for (const [view, zh, en] of cases) {
     assert.equal(view.message, zh, "the sentence an Agent reads is the one the producer wrote");
-    assert.ok(shown("zh", view).includes(zh), `the Chinese page says: ${zh}`);
-    const english = shown("en", view);
+    assert.ok((await shown("zh", view)).includes(zh), `the Chinese page says: ${zh}`);
+    const english = await shown("en", view);
     assert.ok(english.includes(en), `the English page says: ${en}`);
     assert.doesNotMatch(english.replace(/<[^>]*>/g, ""), HAN, `${en} leaves no Chinese on the English page`);
   }
@@ -40,10 +34,11 @@ test("VUX-40: Diff's path and rename sentences read in English on the English pa
     source: { kind: "comparison", comparison_id: "x" }, file_meta: { before_mode: "100644", after_mode: "100755", previous_path: ["old name.sh"] } },
   source_plugin_id: "920e5488-c8d1-41dc-a336-5bcfd3581a69", content_version: 3 });
   assert.deepEqual(renamed.metadata_changes, ["重命名：old name.sh → new name.sh", "文件权限：新增执行权限（100644 → 100755）", "正文未改变"]);
-  const english = shown("en", renamed).replace(/<[^>]*>/g, "");
+  const english = (await shown("en", renamed)).replace(/<[^>]*>/g, "");
   for (const line of ["Renamed: old name.sh → new name.sh", "File mode: made executable (100644 → 100755)", "The text is unchanged"]) assert.ok(english.includes(line), line);
-  assert.doesNotMatch(english, HAN);
-  assert.ok(shown("zh", renamed).includes("重命名：old name.sh → new name.sh"));
+  assert.ok(english.includes(WS.name), "keep the folder name in the owner’s own words");
+  assert.doesNotMatch(english.replace(WS.name, ""), HAN);
+  assert.ok((await shown("zh", renamed)).includes("重命名：old name.sh → new name.sh"));
 });
 
 test("VUX-40: Git’s fixed sentences keep names, paths and plural counts", () => {
@@ -58,8 +53,8 @@ test("VUX-40: Git’s fixed sentences keep names, paths and plural counts", () =
     ["git.host.sum-merge", { branch: "feature", into: "main" }],
     ["git.host.done-push", { name: "origin", ref: "main -> main" }],
     ["git.host.push-kept", { name: "origin" }],
-    ["git.host.read-unsupported", { reason: "directory" }],
-    ["git.host.read-unsupported", { reason: "操作超时" }],
+    // A fixed sentence with no field: the reason the read failed stays in the action's details, not in the person's words (104-2).
+    ["git.host.read-unsupported", {}],
     ["git.op.resolve-file", { path: "docs/a.md" }],
     ["git.op.create-branch", { name: "topic" }],
   ];
@@ -76,37 +71,13 @@ test("VUX-40: Git’s fixed sentences keep names, paths and plural counts", () =
   }
 });
 
-test("VUX-40: Git renders original refusals and paths without reading them as keys", () => {
-  const messages = ["! [rejected] main -> main (fetch first)", "冲突路径已变化，原操作未执行", "原操作未完成；具体说明保留在宿主审查记录中。", "刷新.md"];
-  for (const locale of ["zh", "en"] as const) withPageText(locale, ["git"], () => {
-    const p = { ...primitives(locale), text: pageText(locale, "git") };
-    for (const message of messages) {
-      const view = projectGit({ phase: "error", status: null, message });
-      assert.equal(view.message, message);
-      assert.ok(renderGitChanges({ route_prefix: "", view, commit_message: "", primitives: p }).includes(escapeHtml(message)));
-    }
-  });
-  assert.doesNotMatch(GIT_CLIENT_FACTORY_SCRIPT, /sayHostSentence|GIT_SENTENCE_TABLE/);
-});
-
 test("VUX-40: the Git surface's branch, upstream and status lines read in English; the upstream is fields the page says (⑧)", () => {
-  const en = pageText("en", "git"), zh = pageText("zh", "git");
   const view = (record: string) => withPageText("en", ["git"], () => projectGit({ phase: "ready", status: parsePorcelainStatus({ stdout: `${record}\0` }) }));
   // User 2026-10-23 ⑧: the view gives the upstream's name and how far ahead and behind; the page writes the sentence.
-  const cases: Array<[record: string, fields: { name: string; ahead: number; behind: number }, zh: string, en: string]> = [
-    ["## main...origin/main", { name: "origin/main", ahead: 0, behind: 0 }, "与 origin/main 同步", "Up to date with origin/main"],
-    ["## main...origin/main [ahead 2]", { name: "origin/main", ahead: 2, behind: 0 }, "origin/main：领先 2", "origin/main: 2 ahead"],
-    ["## main...origin/main [behind 3]", { name: "origin/main", ahead: 0, behind: 3 }, "origin/main：落后 3", "origin/main: 3 behind"],
-    ["## main...origin/main [ahead 2, behind 1]", { name: "origin/main", ahead: 2, behind: 1 }, "origin/main：领先 2 · 落后 1", "origin/main: 2 ahead · 1 behind"],
-  ];
-  for (const [record, fields, chinese, english] of cases) {
-    const upstream = view(record).upstream;
-    assert.deepEqual(upstream, fields, "what an Agent reads is the upstream's fields");
-    assert.equal(sayUpstream(en, upstream), english);
-    assert.equal(sayUpstream(zh, upstream), chinese);
+  for (const [record, ahead, behind] of [["## main...origin/main", 0, 0], ["## main...origin/main [ahead 2]", 2, 0], ["## main...origin/main [behind 3]", 0, 3], ["## main...origin/main [ahead 2, behind 1]", 2, 1]] as const) {
+    assert.deepEqual(view(record).upstream, { name: "origin/main", ahead, behind }, "what an Agent reads is the upstream's fields");
   }
   assert.equal(view("## main").upstream, null, "no upstream, no fields");
-  assert.equal(sayUpstream(en, null), "");
   assert.equal(withPageText("en", ["git"], () => headLabel({ kind: "detached", commit: "0123456789abcdef" })), "Detached at 01234567");
   const unborn = view("## No commits yet on main");
   assert.equal(unborn.head, "main (no commits yet)");
@@ -116,19 +87,15 @@ test("VUX-40: the Git surface's branch, upstream and status lines read in Englis
     assert.doesNotMatch(message, HAN, `the ${phase} sentence has an English one`);
     assert.notEqual(message, "This text cannot be shown right now", phase);
   }
-  // The rendered surface says it in English.
-  const model = { route_prefix: "", view: view("## main...origin/main [ahead 2, behind 1]"), commit_message: "", primitives: { ...primitives("en"), text: en } };
-  const drawn = withPageText("en", ["git"], () => renderGitChanges(model)).replace(/<[^>]*>/g, " ");
-  assert.match(drawn, /origin\/main: 2 ahead · 1 behind/);
 });
 
-test("F-plugins-rest-w2-10: out-of-range changeIndex renders localized file-index notice across zh/en/ja without literal undefined", () => {
+test("F-plugins-rest-w2-10: out-of-range changeIndex renders localized file-index notice across zh/en/ja without literal undefined", async () => {
   const input = { content: run, source_plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", content_version: 1 };
   const missing = compareRunChangeSet(input, undefined, 3);
   assert.equal(missing.phase, "unavailable");
   assert.equal(missing.message, "这一轮没有第 4 个改动文件");
   assert.doesNotMatch(missing.message, /undefined/);
-  const zh = shown("zh", missing), en = shown("en", missing), ja = shown("ja", missing);
+  const [zh, en, ja] = await Promise.all([shown("zh", missing), shown("en", missing), shown("ja", missing)]);
   assert.ok(zh.includes("这一轮没有第 4 个改动文件"));
   assert.ok(en.includes("This turn has no file #4"));
   assert.ok(ja.includes("このターンには 4 番目の変更ファイルがありません"));

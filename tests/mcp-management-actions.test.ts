@@ -178,11 +178,13 @@ test("W3-07-4-01 / W3-07-4-02: pre-action refusals have no number or row; each a
 
 
 test("R-MCP-OWNER-01: MCP presentation and Runtime approval refusals keep their message, transport status and zero dispatch", async () => {
-  const createError = (code: string, message: string, details?: Record<string, unknown>) => new ActionError(code, message, { details });
+  const createError = (code: string, message: string, details?: Record<string, unknown>) =>
+    new ActionError(code, message, { text_key: "", ...(code === "mcp.authority_denied" ? { kind: "forbidden" as const } : {}), details });
   assert.throws(() => mcpWebUrl("/projects/example", "invalid-base", createError), error => {
     assert.ok(error instanceof ActionError);
     assert.equal(error.code, "mcp.url_invalid");
-    assert.equal(error.message, "Invalid Molis Work web address: invalid-base");
+    assert.equal(error.message, "Invalid Molis Work web address");
+    assert.doesNotMatch(error.message, /invalid-base/);
     assert.equal(actionHttpStatus(error), 400);
     return true;
   });
@@ -193,7 +195,7 @@ test("R-MCP-OWNER-01: MCP presentation and Runtime approval refusals keep their 
       assert.ok(error instanceof ActionError);
       assert.equal(error.code, "mcp.authority_denied");
       assert.match(error.message, /protected management entry or the Web/u);
-      assert.equal(actionHttpStatus(error), 400);
+      assert.equal(actionHttpStatus(error), 403);
       return true;
     });
   assert.equal(invoked, 0);
@@ -202,7 +204,7 @@ test("R-MCP-OWNER-01: MCP presentation and Runtime approval refusals keep their 
 // 44B: no plugin declares management tools. The transport serves the platform's two review tools on the bound project; any other name is
 // unknown and reaches no action, whatever port the Host handed it.
 test("44B PEQ-15 the management transport serves only the platform's review tools and names no plugin action", async () => {
-  const createError = (code: string, message: string) => new ActionError(code, message);
+  const createError = (code: string, message: string) => new ActionError(code, message, { text_key: "" });
   const calls: unknown[] = [];
   const port = { project_id: "p-1", invoke: async <Output>(reference: unknown, input: Record<string, unknown>) => { calls.push([reference, input]); return { ok: true } as Output; } };
   const ports = { audience: "management" as const, createError };
@@ -212,7 +214,8 @@ test("44B PEQ-15 the management transport serves only the platform's review tool
   for (const name of ["molis_work_v1_initialize", "molis_work_v1_example_prepare", "molis_work_v1_goal_tree_decide", "molis_work_v1_event_decide"]) {
     await assert.rejects(dispatchMcpProjectTool(port, name, { project_id: "p-1", idempotency_key: "k" }, ports), { code: "mcp.tool_unknown" }, name);
   }
-  await assert.rejects(dispatchMcpProjectTool(port, "molis_work_v1_review_request", { project_id: "p-2" }, ports), { code: "actions.scope_mismatch" });
+  await assert.rejects(dispatchMcpProjectTool(port, "molis_work_v1_review_request", { project_id: "p-2" }, ports),
+    { code: "actions.scope_mismatch", text_key: "workbench.cli.protocol-scope-mismatch" });
   await assert.rejects(dispatchMcpProjectTool(null, "molis_work_v1_review_request", { project_id: "p-1" }, { ...ports, audience: "runtime" }), { code: "mcp.authority_denied" });
   assert.equal(calls.length, 1, "no refused call reached the port");
 });

@@ -1,4 +1,4 @@
-import { readLocaleText } from "../ui-text-safe.js";
+import { readLocaleText } from "../micro-rules.js";
 import { announce, installAnnouncer } from "./announce.js";
 import type {
   AutosaveController,
@@ -152,7 +152,7 @@ function ensureHostToast(): HTMLDivElement {
   if (hostToastNode && hostToastNode.isConnected) {
     return hostToastNode;
   }
-  const existing = document.querySelector<HTMLDivElement>("[data-toast], [data-settings-toast], [data-molis-host-toast]");
+  const existing = document.querySelector<HTMLDivElement>("[data-toast], [data-molis-host-toast]");
   if (existing) {
     hostToastNode = existing;
     hostToastOwned = existing.hasAttribute("data-molis-host-toast");
@@ -478,12 +478,24 @@ function molisEnhanceDateInputs(root: ParentNode = document): void {
   }
 }
 
+function bindSliderProgress(): void {
+  document.addEventListener("input", (event) => {
+    const target = event.target;
+    if (!(target instanceof HTMLInputElement) || target.type !== "range" || target.dataset.slot !== "slider") return;
+    const min = Number(target.min || 0), max = Number(target.max || 100), span = max - min;
+    target.style.setProperty("--slider-progress", `${span === 0 ? 0 : ((Number(target.value) - min) / span) * 100}%`);
+    const output = target.closest(".mw-slider-field")?.querySelector("output");
+    if (output) output.value = target.value;
+  });
+}
+
 window.molisBusy ??= molisBusy;
 window.molisToast ??= molisToast;
 installAnnouncer();
 window.molisAutosave ??= molisAutosave;
 window.molisOptimisticToggle ??= molisOptimisticToggle;
 window.molisEnhanceDateInputs ??= molisEnhanceDateInputs;
+bindSliderProgress();
 
 if (document.readyState === "loading") {
   document.addEventListener("DOMContentLoaded", () => molisEnhanceDateInputs(document), { once: true });

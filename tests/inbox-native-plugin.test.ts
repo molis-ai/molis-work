@@ -5,7 +5,8 @@ import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/action
 import { INBOX_ACTIONS, INBOX_ACTION_PERMISSIONS, createInboxActionHandlers, inboxActions, type InboxActionEntry } from "@molis-ai/molis-work-plugin-inbox";
 import assert from "node:assert/strict";
 import nodeTest, { type TestContext } from "node:test";
-import { installHostUiText, readText, registeredBuiltinText, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, pluginPackageText } from "@molis-ai/molis-work-app-local-host";
+import { readText, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-host-base";
 
 import {
   INBOX_UI_CONTRIBUTION_ID,
@@ -14,16 +15,16 @@ import {
   inboxManifest,
   inboxUiContribution,
   type InboxUiEntry,
-  type InboxUiModel,
 } from "@molis-ai/molis-work-plugin-inbox";
 import type { AttentionEntryRecord } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import type { JudgmentRecord } from "@molis-ai/molis-work-contracts/modules/functions";
+import { inboxStageBody, renderInboxWorkbench, type InboxUiModel } from "../plugins/native/inbox/dist/browser/workbench.js";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { pluginRouteMatcher } from "@molis-ai/molis-work-plugin-runtime";
 import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 
 installHostUiText();
-const owner = registeredBuiltinText(inboxManifest);
+const owner = pluginPackageText(inboxManifest);
 assert.ok(owner);
 const test = (name: string, run: (context: TestContext) => void | Promise<void>) => nodeTest(name, context => runWithLocale("zh", () => runWithRegisteredText(owner, () => run(context))));
 
@@ -69,9 +70,7 @@ function entry(overrides: Partial<InboxUiEntry> = {}): InboxUiEntry {
 
 function model(overrides: Partial<InboxUiModel> = {}): InboxUiModel {
   return {
-    route_prefix: "/projects/project-test",
     entries: [],
-    filter: "active",
     primitives,
     ...overrides,
   };
@@ -93,21 +92,9 @@ test("Workbench registers the Inbox UI Contribution through the generic UI Host"
     (error) => error instanceof ActionError && error.code === "ui_host.contribution_conflict",
   );
 
-  const directory = host.render({
-    contribution_id: INBOX_UI_CONTRIBUTION_ID,
-    surface: "directory",
-    model: model(),
-  });
-  assert.equal(directory, "");
-  assert.doesNotMatch(directory, new RegExp(String.raw`data-directory-panel="${builtinPluginUuid("inbox")}"`));
-  const workbench = host.render({
-    contribution_id: INBOX_UI_CONTRIBUTION_ID,
-    surface: "workbench",
-    model: model(),
-  });
-  assert.match(workbench, /data-inbox-directory/);
+  assert.deepEqual(host.list()[0]!.surfaces!.map(surface => surface.target_slot_id), ["workbench.main"]);
+  const workbench = renderInboxWorkbench(model());
   assert.match(workbench, /data-inbox-list/);
-  assert.match(workbench, /data-inbox-stage-shell/);
   assert.match(workbench, /现在没有需要你介入的事项/);
   assert.doesNotMatch(workbench, /data-inbox-judgment/);
   assert.doesNotMatch(workbench, /inbox-scene-bind/);
@@ -116,7 +103,7 @@ test("Workbench registers the Inbox UI Contribution through the generic UI Host"
   assert.doesNotMatch(workbench, /选择一条需要处理的事项/);
 });
 
-test("Inbox directory lists Attention reason, related object, and next step without copying a body", () => {
+test("Inbox lists Attention reason, related object, and next step without copying a body", () => {
   const host = new UiHost();
   host.register(ownedInboxUiContribution);
   const done = entry({
@@ -155,55 +142,50 @@ test("Inbox directory lists Attention reason, related object, and next step with
     attention_rank: 3,
   });
   const open = entry();
-  const rendered = {
-    directory: host.render({
-      contribution_id: INBOX_UI_CONTRIBUTION_ID,
-      surface: "directory",
-      model: model({ entries: [open, done, goal, source] }),
-    }),
-    workbench: host.render({
-      contribution_id: INBOX_UI_CONTRIBUTION_ID,
-      surface: "workbench",
-      model: model({ entries: [open, done, goal, source] }),
-    }),
-  };
-  assert.match(rendered.workbench, /data-inbox-stage-group="active"/);
-  assert.match(rendered.workbench, /data-inbox-stage-group="history"/);
-  assert.match(rendered.workbench, /href="#icon-alert"|data-icon="alert"/);
-  assert.match(rendered.workbench, /href="#icon-check"|data-icon="check"/);
-  assert.match(rendered.workbench, /data-inbox-detail="entry-open"[^>]*hidden|data-inbox-detail="entry-open" hidden/);
-  assert.match(rendered.workbench, /data-inbox-row[^>]*data-inbox-entry-key="entry-open"/);
-  assert.doesNotMatch(rendered.workbench, /data-inbox-row[^>]*tabindex="-1"/);
-  assert.doesNotMatch(rendered.workbench, /role="option"/);
-  assert.match(rendered.workbench, /role="listitem"/);
-  assert.doesNotMatch(rendered.workbench, /feed-list-item/);
-  assert.match(rendered.workbench, /data-inbox-subject-type="goal_decision"[^>]*data-inbox-subject-id="goal-1"/);
-  assert.match(rendered.workbench, /你手工加入/);
-  assert.match(rendered.workbench, /mw-status--done/);
-  assert.match(rendered.workbench, /data-inbox-status="done"/);
-  assert.doesNotMatch(rendered.directory, /这条消息的完整正文不应该出现/);
-  assert.match(rendered.workbench, /data-inbox-detail="entry-open"/);
-  assert.match(rendered.workbench, /data-inbox-open-feed="item-1"/);
-  assert.match(rendered.workbench, /data-feed-task-config-open="source-1"/);
-  assert.match(rendered.workbench, /href="\/projects\/project-test\/goals\/goal-1"/);
-  assert.match(rendered.workbench, /到 Goals 完成判断，Inbox 不内嵌决定表单。/);
-  assert.match(rendered.workbench, /data-inbox-action="done"/);
-  assert.match(rendered.workbench, /data-inbox-action="dismissed"/);
+  const workbench = renderInboxWorkbench(model({ entries: [open, done, goal, source] }));
+  // One multi-select list of every entry (91B-2): a row is an option, its mark handles it (open) or opens it again (done).
+  assert.match(workbench, /data-inbox-rows role="listbox" aria-multiselectable="true"/);
+  assert.equal([...workbench.matchAll(/role="option"/g)].length, 4);
+  assert.doesNotMatch(workbench, /role="listitem"|data-inbox-stage-group/);
+  assert.match(workbench, /data-inbox-done aria-label="标记已处理：确认对象边界"[^>]*><i data-icon="circle">/);
+  assert.match(workbench, /href="#icon-check"|data-icon="check"/);
+  assert.match(workbench, /data-inbox-detail="entry-open"[^>]*hidden|data-inbox-detail="entry-open" hidden/);
+  assert.match(workbench, /data-inbox-row data-inbox-entry-key="entry-open"/);
+  assert.doesNotMatch(workbench, /feed-list-item/);
+  assert.match(workbench, /data-inbox-subject-type="goal_decision"[^>]*data-inbox-subject-id="goal-1"/);
+  assert.match(workbench, /你手工加入/);
+  // A handled row steps back and waits under 「已处理」; the page opens on 「待处理」 with its three.
+  assert.match(workbench, /hidden aria-labelledby="[^"]*" data-dimmed data-inbox-row data-inbox-entry-key="entry-done" data-inbox-status="done"/);
+  assert.match(workbench, /data-inbox-view="open" aria-pressed="true"><span>待处理<\/span><small class="mw-num" data-inbox-view-count>3</);
+  assert.match(workbench, /data-inbox-view="done" aria-pressed="false"><span>已处理<\/span><small class="mw-num" data-inbox-view-count>1</);
+  // Only what waits on the person's own decision is amber.
+  assert.equal([...workbench.matchAll(/mw-status--attention/g)].length, 2, "the goal decision's row and its page");
+  assert.doesNotMatch(workbench, /这条消息的完整正文不应该出现/);
+  assert.match(workbench, /data-inbox-detail="entry-open"/);
+  assert.match(workbench, /data-inbox-open-feed="item-1"/);
+  assert.match(workbench, /data-feed-task-config-open="source-1"/);
+  assert.match(workbench, /href="\/projects\/project-test\/goals\/goal-1"/);
+  assert.match(workbench, /到 Goals 完成判断，Inbox 不内嵌决定表单。/);
+  assert.match(workbench, /data-inbox-action="done"/);
+  assert.match(workbench, /data-inbox-action="dismissed"/);
+  // The reading page: why it is here, the title, the original and the facts in one column; its handling under the text, at the foot.
+  const detail = workbench.slice(workbench.indexOf('data-inbox-detail="entry-open"'));
   assert.ok(
-    rendered.workbench.indexOf("plugin-stage-detail-bar") < rendered.workbench.indexOf("mw-detail-kicker")
-    && rendered.workbench.indexOf("mw-detail-kicker") < rendered.workbench.indexOf("mw-detail-header")
-    && rendered.workbench.indexOf("mw-detail-header") < rendered.workbench.indexOf("inbox-reference-footer")
-    && rendered.workbench.indexOf("inbox-reference-footer") < rendered.workbench.indexOf("inbox-reference-body"),
-    "Inbox kicker sits on the shared stage bar with back; title then actions then scrolling context",
+    detail.indexOf("inbox-kicker") < detail.indexOf("<h1")
+    && detail.indexOf("<h1") < detail.indexOf("data-inbox-origin-slot")
+    && detail.indexOf("data-inbox-origin-slot") < detail.indexOf("inbox-facts")
+    && detail.indexOf("inbox-facts") < detail.indexOf("inbox-foot")
+    && detail.indexOf("inbox-foot") < detail.indexOf('data-inbox-action="done"'),
+    "Inbox reads kicker, title, original and facts, then the actions at the foot",
   );
-  assert.match(rendered.workbench, /plugin-stage-detail-bar[\s\S]*mw-detail-kicker[\s\S]*mw-detail-header/);
-  assert.doesNotMatch(rendered.workbench, /Inbox 只保存这条引用和进入原因/);
-  assert.doesNotMatch(rendered.workbench, /data-feed-workbench|data-feed-detail=/);
+  assert.match(detail, /data-inbox-action="dismissed"[^>]*>忽略<\/button><button class="mw-btn mw-btn--primary" type="button" data-inbox-action="done"/,
+    "ignoring is a neutral secondary beside the one primary, handling, on the right");
+  assert.doesNotMatch(workbench, /当前状态|mw-presentation--chip/, "the status is not said again in the page, nor by a chip by the title");
+  assert.doesNotMatch(workbench, /Inbox 只保存这条引用和进入原因/);
+  assert.doesNotMatch(workbench, /data-feed-workbench|data-feed-detail=/);
 });
 
 test("Inbox recommends an action while preserving the person's other choices", () => {
-  const host = new UiHost();
-  host.register(ownedInboxUiContribution);
   const open = entry();
   const suggested = entry({
     entry_id: "entry-suggested",
@@ -213,40 +195,28 @@ test("Inbox recommends an action while preserving the person's other choices", (
     entry_id: "entry-illegal",
     suggested_behavior_ids: ["invented.behavior", "invented.other"],
   });
-  const defaults = host.render({
-    contribution_id: INBOX_UI_CONTRIBUTION_ID,
-    surface: "workbench",
-    model: model({ entries: [open] }),
-  });
+  const defaults = renderInboxWorkbench(model({ entries: [open] }));
   assert.match(defaults, /data-inbox-detail="entry-open"[\s\S]*data-inbox-action="done"/);
   assert.match(defaults, /data-inbox-detail="entry-open"[\s\S]*data-inbox-action="dismissed"/);
   assert.match(defaults, /data-inbox-open-feed="item-1"/);
 
-  const judged = host.render({
-    contribution_id: INBOX_UI_CONTRIBUTION_ID,
-    surface: "workbench",
-    model: model({ entries: [suggested] }),
-  });
+  const judged = renderInboxWorkbench(model({ entries: [suggested] }));
   assert.match(judged, /data-inbox-detail="entry-suggested"[\s\S]*data-inbox-action="done"/);
   assert.match(judged, /data-inbox-detail="entry-suggested"[\s\S]*data-inbox-action="dismissed"/);
   assert.match(judged, /data-inbox-open-feed="item-1"/);
 
-  const fallback = host.render({
-    contribution_id: INBOX_UI_CONTRIBUTION_ID,
-    surface: "workbench",
-    model: model({ entries: [illegal] }),
-  });
+  const fallback = renderInboxWorkbench(model({ entries: [illegal] }));
   assert.match(fallback, /data-inbox-detail="entry-illegal"[\s\S]*data-inbox-action="done"/);
   assert.match(fallback, /data-inbox-detail="entry-illegal"[\s\S]*data-inbox-action="dismissed"/);
 });
 
 test("Inbox separates preparation, verification and uncertain judgment without completing items", () => {
-  const render = (outcome: "ok" | "needs_review") => inboxUiContribution.render({ surface: "workbench", model: model({
+  const render = (outcome: "ok" | "needs_review") => renderInboxWorkbench(model({
     entries: [entry({ suggested_behavior_ids: outcome === "ok" ? ["inbox.verify"] : [], next_judgment: {
       judgment_id: "j1", function_key: "next", function_config_hash: null, outcome, suggested_behavior_ids: outcome === "ok" ? ["inbox.verify"] : [],
-      subject: { kind: "inbox_entry", id: "entry-open", project_id: "p" }, scene_id: "inbox.next", error_code: null, created_at: "2026-09-22T08:00:00Z",
+      subject: { kind: "inbox_entry", id: "entry-open", project_id: "p" }, use_id: "inbox.next", error_code: null, created_at: "2026-09-22T08:00:00Z",
     } })],
-  }) } as Parameters<typeof inboxUiContribution.render>[0]);
+  }));
   const html = render("ok");
   assert.match(html, /建议：先核查，由你确认执行/);
   assert.match(html, /data-inbox-compose-mode="verify"/);
@@ -259,14 +229,11 @@ test("Inbox separates preparation, verification and uncertain judgment without c
 });
 
 test("W6 the suggested-rule summary draws its reason itself and never the unavailable placeholder", () => {
-  const host = new UiHost(); host.register(ownedInboxUiContribution);
   // A reason can be another owner's own sentence (an unavailable scene's reason): it is original text, drawn as written.
   const summary = { name: "收件箱下一步", enabled: true, available: false, reason: "此能力需要已配置的个人服务" };
-  const render = (locale: "zh" | "en") => runWithLocale(locale, () => runWithRegisteredText(owner, () => host.render({
-    contribution_id: INBOX_UI_CONTRIBUTION_ID, surface: "workbench", model: model({ judgment: summary }),
-  })));
+  const render = (locale: "zh" | "en") => runWithLocale(locale, () => runWithRegisteredText(owner, () => renderInboxWorkbench(model({ judgment: summary }))));
   for (const locale of ["zh", "en"] as const) {
-    const html = render(locale), start = html.indexOf('class="inbox-next-config"');
+    const html = render(locale), start = html.indexOf('class="inbox-more"');
     assert.ok(start >= 0, `${locale}: the suggested-rule summary is drawn`);
     const block = html.slice(start, html.indexOf("</details>", start));
     assert.match(block, /此能力需要已配置的个人服务/u, `${locale}: an owner's reason is kept, not looked up as a key`);
@@ -279,23 +246,15 @@ test("W6 the suggested-rule summary draws its reason itself and never the unavai
   // The sentence Inbox itself writes for "nothing bound" is a language-file word: it is drawn from the words of the read,
   // not passed through the page's text lookup again (which is what used to print the placeholder).
   const fixed = { name: "收件箱下一步", enabled: false, available: false, reason: "No rule is bound yet" };
-  const english = runWithLocale("en", () => runWithRegisteredText(owner, () => host.render({
-    contribution_id: INBOX_UI_CONTRIBUTION_ID, surface: "workbench", model: model({ judgment: fixed }),
-  })));
+  const english = runWithLocale("en", () => runWithRegisteredText(owner, () => renderInboxWorkbench(model({ judgment: fixed }))));
   assert.match(english, /No rule is bound yet/u);
   assert.doesNotMatch(english, /…|This text cannot be shown right now/u);
 });
 
 test("Inbox list does not paint a board-level judgment binder", () => {
-  const host = new UiHost();
-  host.register(ownedInboxUiContribution);
-  const workbench = host.render({
-    contribution_id: INBOX_UI_CONTRIBUTION_ID,
-    surface: "workbench",
-    model: model({
+  const workbench = renderInboxWorkbench(model({
       entries: [entry()],
-    }),
-  });
+    }));
   assert.doesNotMatch(workbench, /data-inbox-judgment/);
   assert.doesNotMatch(workbench, /下一步判断/);
   assert.doesNotMatch(workbench, /inbox-scene-bind/);
@@ -433,10 +392,7 @@ test("RAC-2511 RAC-2514 Inbox stage retains missing subjects and filters their r
   assert.deepEqual(lookedUp, [records[0]!.entry_key, "gone"]);
   assert.equal(listReads, 1, "the scoped read never enumerates unrelated entries");
   assert.deepEqual([...reached!], [records[0]!.entry_key]);
-  const ui = new UiHost(); ui.register(ownedInboxUiContribution);
-  const render = (value: typeof data) => ui.render({ contribution_id: INBOX_UI_CONTRIBUTION_ID, surface: "workbench", model: {
-    route_prefix: "/projects/owner-stage", shown_plugins: [builtinPluginUuid("inbox")], data: value, primitives,
-  } });
+  const render = (value: typeof data) => inboxStageBody({ data: value }, "/projects/owner-stage", "zh");
   const html = render(data);
   assert.match(html, /Readable owner item/); assert.match(html, /原消息内容已不可用/); assert.match(html, /原来源已不可用/); assert.match(html, /原目标已不可用/);
   for (const entry of records) assert.ok(html.includes(`data-inbox-entry-key="${attentionEntryKey(entry)}"`));
@@ -458,7 +414,7 @@ test("RAC-2511 RAC-2514 Inbox stage retains missing subjects and filters their r
 
 test("113-6 current suggestions page across tied times after the prior anchor is withdrawn", async t => {
   const latest = "2026-11-02T00:00:00Z", earlier = "2026-11-01T00:00:00Z";
-  const record = (id: string, created_at: string): JudgmentRecord => ({ judgment_id: id, created_at, scene_id: "inbox.next",
+  const record = (id: string, created_at: string): JudgmentRecord => ({ judgment_id: id, created_at, use_id: "inbox.next",
     subject: { kind: "inbox_entry", id, project_id: "paging" }, outcome: "ok", suggested_behavior_ids: ["inbox.done"],
     function_key: "rule", function_config_hash: null, error_code: null });
   let judgments = [record("b", earlier), record("z", latest), record("a", earlier), record("x", latest), record("y", latest)];

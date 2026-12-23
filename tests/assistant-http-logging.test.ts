@@ -11,10 +11,8 @@ import { AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-wor
 import { ActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ASSISTANT_PLUGIN_ID, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { createDesktopWebCore } from "@molis-ai/molis-work-app-desktop";
-import {
-  assistantServiceFor, captureHostLog, closeAssistantService, ensureSystemAgentService, QUESTION_CARD_TYPES, MolisWorkLocalHost,
-  type AssistantHttpPorts, type HostLogEntry,
-} from "@molis-ai/molis-work-app-local-host";
+import { assistantServiceFor, closeAssistantService, ensureSystemAgentService, QUESTION_CARD_TYPES, MolisWorkLocalHost, type AssistantHttpPorts } from "@molis-ai/molis-work-app-local-host";
+import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-host-base";
 import { currentCallId, withCallId } from "@molis-ai/molis-work-kernel";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
@@ -103,15 +101,15 @@ test("RAC-116: learning enqueue refusal stays observable and private while the c
     const round = async (text: string) => {
       modelGate = new Promise<void>(resolve => { finishModel = resolve; });
       const owner = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: PERSONAL_SPACE_PROJECT_ID, plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_PLUGIN_ID };
-      const session = await adapter.createSession({ ...owner, workspace: "none", role_id: "assistant", title: text });
+      const session = await adapter.createSession({ ...owner, role_id: "assistant", title: text });
       const work = store.create({ actor_id: LOCAL_PERSON_ACTOR_ID, title: text, scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
       store.update(LOCAL_PERSON_ACTOR_ID, work.work_id, null, { session_id: session.session_id });
       // MEM-35: a prepared task is not evidence of authorship; the real Runtime owns the person's original.
       const original = { input_id: randomUUID(), text, written_by: "person" as const, occurred_at: new Date().toISOString() };
       const originalRef = { session_id: session.session_id, input_id: original.input_id, version: 1 as const };
-      const run = await adapter.start({ ...owner, session, task: text, workspace: "none", role_id: "assistant",
+      const run = await adapter.start({ ...owner, session, task: text, role_id: "assistant",
         original_input: original,
-        role: { role_id: "assistant", workspace: "none", execution: "read-only", prompts: [], host_tools: [],
+        role: { role_id: "assistant", execution: "read-only", prompts: [], host_tools: [],
           memory: (await service.memory.memoryForRound(store.get(LOCAL_PERSON_ACTOR_ID, work.work_id), text)) ?? undefined } });
       store.addRound(work.work_id, { run_id: run.ref.run_id, text, materials: [], context: null, started_at: new Date().toISOString() });
       await until(async () => (await service.list()).find(item => item.work_id === work.work_id)?.state, state => state === "running", "real work running before completion");
@@ -190,12 +188,13 @@ async function httpFixture(t: TestContext) {
   };
 }
 
-async function questionnaire(t: TestContext, f: Awaited<ReturnType<typeof httpFixture>>) {
+async function questionnaire(t: TestContext, f: Awaited<ReturnType<typeof httpFixture>>, withNotes = false) {
   let modelCalls = 0;
   const model = createServer((request, response) => {
     request.resume(); modelCalls++;
     const answer = modelCalls === 1 ? cogniaScriptedResponse({ name: "ask-user", input: { why: "确认时长", questions: [
       { id: "minutes", type: "number", prompt: "时长", min: 15, max: 120, integer: true, unit: "分钟" },
+      ...(withNotes ? [{ id: "notes", type: "text", prompt: "备注" }] : []),
     ] } }) : cogniaModelResponse("问卷已完成。");
     response.writeHead(200, Object.fromEntries(answer.headers));
     void answer.text().then(text => response.end(text));
@@ -209,11 +208,11 @@ async function questionnaire(t: TestContext, f: Awaited<ReturnType<typeof httpFi
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: `http://127.0.0.1:${address.port}/v1/messages`, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   f.agents.agentHost.register(adapter);
   const owner = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: PERSONAL_SPACE_PROJECT_ID, plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_PLUGIN_ID };
-  const session = await adapter.createSession({ ...owner, workspace: "business", role_id: "assistant", title: PRIVATE_TEXT });
+  const session = await adapter.createSession({ ...owner, role_id: "assistant", title: PRIVATE_TEXT });
   const work = f.store.create({ actor_id: LOCAL_PERSON_ACTOR_ID, title: PRIVATE_TEXT, scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
   f.store.update(LOCAL_PERSON_ACTOR_ID, work.work_id, null, { session_id: session.session_id });
-  const run = await adapter.start({ ...owner, session, task: PRIVATE_TEXT, workspace: "business", role_id: "assistant",
-    role: { role_id: "assistant", workspace: "business", execution: "operate", prompts: [], host_tools: ["ask-user"] } });
+  const run = await adapter.start({ ...owner, session, task: PRIVATE_TEXT, role_id: "assistant",
+    role: { role_id: "assistant", execution: "operate", prompts: [], host_tools: ["ask-user"] } });
   f.store.addRound(work.work_id, { run_id: run.ref.run_id, text: PRIVATE_TEXT, materials: [], context: null, started_at: new Date().toISOString() });
   const running = adapter;
   const waiting = await until(() => running.read(run.ref), value => value.awaiting_input.some(item => item.answerable), "real SDK questionnaire");
@@ -272,7 +271,7 @@ test("RAC-116-02: HTTP drawing logs a failed draft read without losing its persi
     assert.deepEqual(get(LOCAL_PERSON_ACTOR_ID, q.work.work_id).question_drafts, { [q.pending.pending_id]: { n0: "60" } });
     assert.ok(failureCallId);
     warning(f.entries, "assistant", "question_drafts_read_failed", failure, failureCallId);
-    refusal = new ActionError("assistant.not_found", "The work disappeared while its reply was being drawn");
+    refusal = new ActionError("assistant.not_found", "The work disappeared while its reply was being drawn", { text_key: "" });
     const missing = await f.request(q.path); assert.equal(missing.status, 200); assert.doesNotMatch(html(await missing.json()), /value="60"/);
     assert.equal(f.entries.filter(entry => entry.event === "question_drafts_read_failed").length, 1, "a normal missing work is not a storage warning");
     refusal = undefined;
@@ -307,7 +306,7 @@ test("RAC-116-03: a failed answer-context read preserves the real SDK refusal an
     refusal = undefined;
     const restored = await send("240"); assert.equal(restored.status, 400);
     assert.equal((await restored.json()).details.errors.n0, "不能超过 120 分钟", "the normal read supplies the question's own limit");
-    refusal = new ActionError("assistant.not_found", "The work disappeared while explaining the refused answer");
+    refusal = new ActionError("assistant.not_found", "The work disappeared while explaining the refused answer", { text_key: "" });
     const missing = await send("240"); assert.equal(missing.status, 400); assert.equal((await missing.json()).details.errors.q0, "这个数太大了");
     assert.equal(f.entries.filter(entry => entry.event === "answer_context_read_failed").length, 1);
     assert.equal(draftWrites, 0, "three refused answers keep the persisted draft without a write");
@@ -337,8 +336,15 @@ test("An HTTP answer returning late keeps the newer question draft from another 
     const pending_id = q.pending.pending_id;
     const answer = f.request(q.path + "/answer", { run_id: q.run.ref.run_id, pending_id, pending_revision: q.pending.pending_revision, values: { n0: "60" } });
     await Promise.race([entered.promise, answer.then(response => assert.fail(`Unexpected early reply ${response.status}`))]);
+    const original = { run_id: q.run.ref.run_id, pending_id, pending_revision: q.pending.pending_revision };
+    for (const mismatch of [{ pending_id: "closed-in-another-round" }, { pending_revision: original.pending_revision! + 1 }]) {
+      const invalid = await f.request(q.path + "/question-draft", { ...original, ...mismatch, values: { n0: "90" } });
+      assert.equal(invalid.status, 409, "a delayed receipt only covers the same question and revision");
+      assert.equal((await invalid.json()).code, "assistant.stale");
+    }
+    assert.deepEqual(f.store.get(LOCAL_PERSON_ACTOR_ID, q.work.work_id).question_drafts, { [pending_id]: { n0: "60" } });
     const newer = { n0: "75" };
-    const saved = await f.request(q.path + "/question-draft", { pending_id, values: newer });
+    const saved = await f.request(q.path + "/question-draft", { ...original, values: newer });
     assert.equal(saved.status, 200, await saved.clone().text());
     const readDraft = () => f.store.get(LOCAL_PERSON_ACTOR_ID, q.work.work_id).question_drafts?.[pending_id];
     assert.deepEqual(readDraft(), newer);
@@ -346,7 +352,85 @@ test("An HTTP answer returning late keeps the newer question draft from another 
     const accepted = await answer;
     assert.equal(accepted.status, 200, await accepted.clone().text());
     await until(() => q.adapter.read(q.run.ref), value => value.phase === "completed", "the original question completed");
+    const expired = await f.request(q.path + "/question-draft", { ...original, values: { n0: "90" } });
+    assert.equal(expired.status, 409, "a finished submission no longer holds the editor open");
+    assert.equal((await expired.json()).code, "assistant.stale");
     assert.deepEqual(readDraft(), newer);
     assert.equal(q.modelCalls(), 2);
   } finally { finish.resolve(); await q.close(); await f.close(); }
+});
+
+test("CUI-17: question drafts never consume chat drafts, even with a matching revision or a late save", { timeout: 60_000 }, async t => {
+  const f = await httpFixture(t), q = await questionnaire(t, f, true);
+  try {
+    const original = { run_id: q.run.ref.run_id, pending_id: q.pending.pending_id, pending_revision: q.pending.pending_revision };
+    const initial = await f.request(q.path + "/draft", { draft: "会后写纪要" });
+    assert.equal(initial.status, 200);
+    const revision = (await initial.json()).work.draft_revision;
+    const values = { n0: "60", t1: "讨论本周周报" };
+    const read = () => f.store.get(LOCAL_PERSON_ACTOR_ID, q.work.work_id);
+    for (const draft_revision of [0, revision]) {
+      const mixed = await f.request(q.path + "/question-draft", { ...original, values, draft_revision });
+      assert.equal(mixed.status, 400);
+      assert.equal((await mixed.json()).code, "assistant.invalid");
+      assert.equal(read().draft, "会后写纪要");
+      assert.equal(read().draft_revision, revision);
+      assert.deepEqual(read().question_drafts?.[q.pending.pending_id], { n0: "60" });
+    }
+    const savedCard = await f.request(q.path + "/question-draft", { ...original, values });
+    assert.equal(savedCard.status, 200, await savedCard.clone().text());
+    assert.deepEqual(await savedCard.json(), { ok: true });
+    assert.equal(read().draft, "会后写纪要");
+    assert.equal(read().draft_revision, revision);
+    assert.deepEqual(read().question_drafts?.[q.pending.pending_id], values);
+    const draft = "给另一份议程留出 75 分钟。";
+    const saved = await f.request(q.path + "/draft", { draft });
+    assert.equal(saved.status, 200);
+    const { work } = await saved.json();
+    const edit = { ...original, values: { n0: "75", t1: "另一窗口的问卷草稿" } };
+    for (const changed of [{ run_id: "other" }, { pending_revision: original.pending_revision! + 1 }]) {
+      const response = await f.request(q.path + "/question-draft", { ...edit, ...changed });
+      assert.equal(response.status, 409);
+      assert.equal((await response.json()).code, "assistant.stale");
+      assert.equal(f.store.get(LOCAL_PERSON_ACTOR_ID, q.work.work_id).draft, draft);
+    }
+    assert.equal(q.modelCalls(), 1);
+    const answered = await f.request(q.path + "/answer", { ...original, values: { n0: "45", t1: "本次只排一项" } });
+    assert.equal(answered.status, 200);
+    await until(() => q.adapter.read(q.run.ref), value => value.phase === "completed", "the first window answered");
+    const review = await f.service.read(q.work.work_id);
+    const asked = review.rounds[0]!.activity.find(step => step.verb === "ask");
+    assert.equal(asked?.target, "时长\n备注");
+    assert.equal(asked?.answer, "45\n本次只排一项");
+    const late = await f.request(q.path + "/question-draft", edit);
+    const after = f.store.get(LOCAL_PERSON_ACTOR_ID, q.work.work_id);
+    assert.equal(after.draft, draft);
+    assert.equal(after.draft_revision, work.draft_revision);
+    assert.equal(after.question_drafts?.[q.pending.pending_id], undefined);
+    assert.equal(late.status, 409);
+    assert.equal((await late.json()).code, "assistant.stale");
+    assert.equal(q.modelCalls(), 2);
+  } finally { await q.close(); await f.close(); }
+});
+
+test("CUI-01: a failed current Run read cannot open an idle snapshot without a listener", { timeout: 60_000 }, async t => {
+  const f = await httpFixture(t), q = await questionnaire(t, f);
+  try {
+    const outage = new Error("cannot read the pending question");
+    const read = q.adapter.read.bind(q.adapter);
+    const down = t.mock.method(q.adapter, "read", async (ref: typeof q.run.ref) => {
+      if (ref.run_id === q.run.ref.run_id) throw outage;
+      return read(ref);
+    });
+    const observed: string[] = [];
+    const subscribe = () => f.service.read(q.work.work_id, { capture({ run }) { observed.push(run.ref.run_id); } });
+    await assert.rejects(subscribe(), error => error === outage);
+    assert.deepEqual(observed, []);
+    down.mock.restore();
+    const restored = await subscribe();
+    assert.equal(restored.work.state, "waiting-input");
+    assert.equal(restored.rounds.at(-1)?.awaiting_input[0]?.pending_id, q.pending.pending_id);
+    assert.deepEqual(observed, [q.run.ref.run_id]);
+    assert.equal(q.modelCalls(), 1);
+  } finally { await q.close(); await f.close(); }
 });

@@ -1,3 +1,9 @@
+import { createHash } from "node:crypto";
+import { codeStyleKey } from "@molis-ai/molis-work-app-local-host";
+import { releasePage } from "./fixtures/release-pages.js";
+import { frameDocumentFor } from "./fixtures/frame-documents.js";
+import { renderPluginFrameSurface } from "@molis-ai/molis-work-app-workbench";
+import { browserExport } from "./fixtures/workbench-browser-module.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { pageTextForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
 import assert from "node:assert/strict";
@@ -7,6 +13,7 @@ import { durationMs } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { createRefreshHandlers } from "@molis-ai/molis-work-plugin-sdk/refresh";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import test from "node:test";
+import { setMaxListeners } from "node:events";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { runInNewContext } from "node:vm";
@@ -80,7 +87,7 @@ test("RAC-2408 the diagnostics read the version, the target window and the viewp
 
 test("102-1 plugin-frame fetch handles JSON, plain text, URLSearchParams, binary, and case-sensitive multipart FormData without JSON.parse crashes", () => {
   const bundled = buildSync({
-    entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/fetch.ts", import.meta.url))],
+    entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/frame-io.ts", import.meta.url))],
     bundle: true,
     format: "iife",
     globalName: "frameFetchMod",
@@ -211,7 +218,7 @@ test("102-1 plugin-frame navigation normalizes and dispatches platform-aware sho
       body: { hasAttribute: () => false },
       querySelectorAll: () => [],
       querySelector: (sel: string) => {
-        if (sel === "dialog[open],:popover-open") return openOverlay ? {} : null;
+        if (sel.startsWith("dialog[open],:popover-open")) return openOverlay ? {} : null;
         if (sel.includes("[data-tab-workspace]")) return {};
         return null;
       },
@@ -260,7 +267,7 @@ test("102-1 plugin-frame navigation normalizes and dispatches platform-aware sho
 
   // 102-1 audit: childContext ignores key repeat and IME composition for Mod+. while forwarding genuine presses.
   const ctxBundled = buildSync({
-    entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/context-child.ts", import.meta.url))],
+    entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/navigation.ts", import.meta.url))],
     bundle: true, format: "iife", globalName: "frameContextChildMod", platform: "browser", write: false,
   }).outputFiles[0]!.text;
   const ctxListeners = new Map<string, Array<(e: unknown) => void>>();
@@ -326,7 +333,7 @@ test("BLIND-23 plugin frames forward a pressed ⌥[ / ⌥L / ⌘W / ⌘1…9 / �
       document: {
         body: { hasAttribute: () => false },
         querySelectorAll: () => [],
-        querySelector: (sel: string) => workbench && (sel.includes("[data-tab-workspace]") || sel === "[data-corner-mainline]" || sel === "[data-work-bar]" || sel === '[data-directory-open="settings"]') ? {} : null,
+        querySelector: (sel: string) => workbench && (sel.includes("[data-tab-workspace]") || sel === "[data-project-matters]" || sel === "[data-work-bar]" || sel === '[data-directory-open="settings"]') ? {} : null,
         dispatchEvent: (event: FakeKeyboardEvent) => { heard.push(event.init); return true; },
         hasFocus: () => false,
       },
@@ -412,22 +419,17 @@ test("BLIND-23 plugin frames forward a pressed ⌥[ / ⌥L / ⌘W / ⌘1…9 / �
   assert.deepEqual(sideView.sent, []);
 });
 
-test("102-1 plugin-frame document hoists same-origin /assets/ stylesheets into <head> and rejects foreign/non-asset/embedded links", () => {
-  const bundled = buildSync({
-    entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/document.ts", import.meta.url))],
-    bundle: true,
-    format: "iife",
-    globalName: "frameDocMod",
-    platform: "browser",
-    write: false,
-  }).outputFiles[0]!.text;
-  const ctx: Record<string, unknown> = { URL };
-  runInNewContext(bundled, ctx);
-  const { extractHeadStyleLinks } = ctx.frameDocMod as {
-    extractHeadStyleLinks(content: string, origin: string): { headLinks: string; bodyContent: string };
-  };
+test("102-1 frame head takes only declared styles, including when page data contains leading links", () => {
   const origin = "http://127.0.0.1:4173";
-  const input = `<link rel="stylesheet" href="/assets/molis-work-plugins/${builtinPluginUuid("coding")}.css">`
+  const id = builtinPluginUuid("feed"), page = `/projects/p/plugins/${id}`;
+  const stylesheet = (owner: string) => {
+    const css = releasePage(owner).style;
+    assert.ok(css, owner + " ships client.css");
+    const version = createHash("sha256").update(css).digest("hex");
+    return `${origin}/projects/p/plugins/${owner}/client.css?v=${version}&k=${codeStyleKey(owner, version)}`;
+  };
+  const input = `<link rel="stylesheet" crossorigin="anonymous" href="${stylesheet(builtinPluginUuid("coding"))}">`
+    + `<link rel="stylesheet" href="/assets/molis-work-plugins/${builtinPluginUuid("coding")}.css">`
     + '<link title="a>b" rel="stylesheet" href="/assets/molis-work-plugins/quoted.css">'
     + '<link title=\'rel="stylesheet" href="/assets/spoof.css"\' rel="icon" href="/favicon.ico">'
     + '<link rel="stylesheet" href="https://evil.invalid/assets/x.css">'
@@ -435,18 +437,20 @@ test("102-1 plugin-frame document hoists same-origin /assets/ stylesheets into <
     + '<link data-rel="stylesheet" data-href="/assets/fake.css" rel="stylesheet" href="https://evil.invalid/b.css">'
     + '<link rel="stylesheet" href="http://user:pass@127.0.0.1:4173/assets/cred.css">'
     + '<main><textarea><link rel="stylesheet" href="/assets/in-body.css"></textarea></main>';
-  const result = extractHeadStyleLinks(input, origin);
-  assert.equal(result.headLinks,
-    `<link rel="stylesheet" href="http://127.0.0.1:4173/assets/molis-work-plugins/${builtinPluginUuid("coding")}.css">`
-    + '<link rel="stylesheet" href="http://127.0.0.1:4173/assets/molis-work-plugins/quoted.css">');
-  assert.ok(!result.bodyContent.includes("coding.css"), "hoisted same-origin /assets/ link removed from body");
-  assert.ok(!result.bodyContent.includes("quoted.css"), "quote-aware > inside title attribute still hoists leading link");
-  assert.ok(!result.headLinks.includes("spoof.css"), "rel/href inside another attribute value is never hoisted");
-  assert.ok(result.bodyContent.includes("https://evil.invalid/assets/x.css"), "foreign-origin link never hoisted");
-  assert.ok(result.bodyContent.includes("/api/other.css"), "non-/assets/ link never hoisted");
-  assert.ok(result.bodyContent.includes('data-href="/assets/fake.css"'), "data-rel/data-href attributes never falsely matched");
-  assert.ok(result.bodyContent.includes("user:pass@127.0.0.1:4173/assets/cred.css"), "credentialed URLs never hoisted");
-  assert.ok(result.bodyContent.includes('<textarea><link rel="stylesheet" href="/assets/in-body.css"></textarea>'), "body/textarea content never rewritten");
+  const source = renderPluginFrameSurface({ id, title: "Page", installed: { owner: id, page } }, { initial: { data: { input } } });
+  const style = stylesheet(id);
+  const doc = frameDocumentFor(source, id, [], style);
+  assert.ok(doc.includes(`<link rel="stylesheet" crossorigin="anonymous" href="${style.replaceAll("&", "&amp;")}">`));
+  assert.ok(!doc.includes(`/assets/molis-work-plugins/${id}.css`), "the shell has no sheet for the package");
+  assert.ok(!frameDocumentFor(source, id).includes("/client.css"), "page data cannot supply a missing stylesheet");
+  assert.ok(!doc.includes(builtinPluginUuid("coding")), "a different owner's sheet in a string cannot be loaded");
+  for (const name of ["quoted", "spoof", "x", "other", "fake", "b", "cred", "in-body"]) {
+    assert.ok(!doc.includes("/" + name + ".css"), `${name} did not enter head or body`);
+  }
+  assert.ok(!doc.includes("evil.invalid") && !doc.includes("user:pass@"));
+  assert.ok(doc.includes(`<section data-ui-client-root data-work-surface="${id}" class="desktop-work-surface plugin-stage-shell"></section>`));
+  const carrier = /data-plugin-initial>(.*?)<\/script>/su.exec(source);
+  assert.equal(JSON.parse(carrier![1]!).initial.data.input, input, "no link or textarea text is rewritten");
 });
 
 /** Minimal DOM stub for deterministic unit testing of design-system & plugin-frame browser primitives (91-0b). */
@@ -1199,9 +1203,19 @@ test("X1-03 each session shares one channel without publishing its name and stop
   followers.at(-1)!.onmessage?.({ data: { id: "00000000-0000-4000-8000-000000000002:2",
     frame: { kind: "invalidate", plugin_uuid: builtinPluginUuid("feed"), partition_id: "p", topics: ["self"], seq: 2 } } });
   const queued: string[] = [];
-  const hidden = follower.subscribe({ visible: () => false, frame: event => queued.push(event.kind) }, true);
-  assert.deepEqual(queued, ["invalidate"]);
-  hidden.close(); follow.close();
+  const late = follower.subscribe({ frame: event => queued.push(event.kind) }, true);
+  assert.deepEqual(queued, ["reset"], "a page mounted after the gap is told once, whether or not it is shown now");
+  late.close(); follow.close();
+  // STF-10: a transfer hint is shown and moves no cursor, so a tab that heard one, or missed one, reads nothing again for it.
+  const boot = "00000000-0000-4000-8000-000000000003:", shown = open("e".repeat(64), boot + "40"), heard: string[] = [];
+  const watch = shown.subscribe({ frame: event => heard.push(event.kind + ":" + event.seq) });
+  const relay = (frame: ShellEventFrame, prev: number) => followers.at(-1)!.onmessage?.({ data: { id: boot + frame.seq, frame, prev: boot + prev } as never });
+  const place = { kind: "plugin", plugin_id: builtinPluginUuid("feed") } as const;
+  relay({ kind: "transfer_hint", partition_id: "p", hint: { from: place, to: place }, seq: 41 }, 40);
+  relay({ kind: "attention", partition_id: null, seq: 42 }, 40);
+  relay({ kind: "attention", partition_id: null, seq: 44 }, 42);
+  assert.deepEqual(heard, ["transfer_hint:41", "attention:42", "attention:44"]);
+  watch.close();
 });
 
 test("X1-12 a change between server rendering and page subscription reaches the mounted owner", async () => {
@@ -1290,28 +1304,56 @@ test("X1-12b a single-tab leader whose localStorage cursor moved during SSR repl
   followerEarlyView.close(); followerView.close(); followerShell.close(); await follower.closeBody();
 });
 
-test("X1-04 C-11/D-13 the page port filters by installation, partition, view, originating page and reset visibility", () => {
+test("X1-04 C-11/D-13 the page port filters by installation, partition, view and originating page, and passes every reset on", () => {
   const script = buildSync({ entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/view.ts", import.meta.url))],
     bundle: true, write: false, platform: "browser", format: "iife", globalName: "RefreshPort" }).outputFiles[0]!.text;
-  const notice: (frame: ShellEventFrame, grant: PageRefreshScope, plugin: string, visible: boolean) => Omit<RefreshEvent, "signal"> | undefined =
+  const notice: (frame: ShellEventFrame, grant: PageRefreshScope, plugin: string) => Omit<RefreshEvent, "signal"> | undefined =
     runInNewContext(script + "; RefreshPort.viewRefreshNotice");
   const grant = { origin_page: "mine", activation: "current", partition_id: "personal", view: { view_id: "list" } };
   const frame = { kind: "invalidate" as const, plugin_uuid: "owner", partition_id: "project", topics: ["self" as const], seq: 1 };
-  assert.equal(notice(frame, grant, "owner", true), undefined);
-  assert.equal(notice({ ...frame, partition_id: "personal" }, { ...grant, partition_id: "project" }, "owner", true), undefined);
-  assert.equal(notice(frame, { ...grant, partition_id: null }, "owner", true), undefined);
+  assert.equal(notice(frame, grant, "owner"), undefined);
+  assert.equal(notice({ ...frame, partition_id: "personal" }, { ...grant, partition_id: "project" }, "owner"), undefined);
+  assert.equal(notice(frame, { ...grant, partition_id: null }, "owner"), undefined);
   const own = { ...frame, partition_id: "personal" };
-  assert.equal(notice({ ...own, origin_page: "mine" }, grant, "owner", true), undefined);
-  assert.equal(notice({ ...own, origin_page: "sibling" }, grant, "owner", true)?.trigger, "invalidated");
-  assert.equal(notice({ ...own, topics: ["view:list"] }, grant, "owner", true)?.trigger, "invalidated");
-  assert.equal(notice({ ...own, topics: ["view:other"] }, grant, "owner", true), undefined);
-  assert.equal(notice({ ...own, plugin_uuid: "other" }, grant, "owner", true), undefined);
-  assert.equal(notice({ kind: "reset", seq: 9 }, grant, "owner", false), undefined);
-  assert.deepEqual(JSON.parse(JSON.stringify(notice({ kind: "reset", seq: 9 }, grant, "owner", true))), { trigger: "invalidated" });
+  assert.equal(notice({ ...own, origin_page: "mine" }, grant, "owner"), undefined);
+  assert.equal(notice({ ...own, origin_page: "sibling" }, grant, "owner")?.trigger, "invalidated");
+  assert.equal(notice({ ...own, topics: ["view:list"] }, grant, "owner")?.trigger, "invalidated");
+  assert.equal(notice({ ...own, topics: ["view:other"] }, grant, "owner"), undefined);
+  assert.equal(notice({ ...own, plugin_uuid: "other" }, grant, "owner"), undefined);
+  assert.deepEqual(JSON.parse(JSON.stringify(notice({ kind: "reset", seq: 9 }, grant, "owner"))), { trigger: "invalidated" });
+});
+
+test("a page hidden when the event stream lost its place reads again once when it is shown", async () => {
+  const script = buildSync({ entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/view.ts", import.meta.url))],
+    bundle: true, write: false, platform: "browser", format: "iife", globalName: "RefreshPort" }).outputFiles[0]!.text;
+  const readers = new Set<{ frame(frame: ShellEventFrame): void }>();
+  const bus = { readers, rendered: new Set(), start() {}, stop() {}, reconnect() {}, catchUp() {} };
+  const session = "s".repeat(32), root = new EventTarget(), life = new AbortController(), checks: string[] = [];
+  const window = Object.assign(new EventTarget(), { molisShellStreams: new Map([[JSON.stringify(["molis-work-events", session, "/api/events"]), bus]]) });
+  const transport = runInNewContext(script + "; RefreshPort.pageRefreshTransport", { window, AbortController, AbortSignal, CustomEvent, clearInterval, setInterval,
+    document: { querySelector: () => ({ content: "a.b." + session }) },
+    molisWorkRequest: async (path: string) => { checks.push(path); return {}; } });
+  let shown = false;
+  const posted: unknown[] = [];
+  const scope = { alive: true, signal: life.signal, assertCurrent() {}, own() {}, whenVisible: () => () => {},
+    listen(target: EventTarget, type: string, handler: (event: Event) => void) { target.addEventListener(type, handler); return () => target.removeEventListener(type, handler); } };
+  const port = transport(root, scope, "owner", { page_id: "page", refresh: { origin_page: "mine", activation: "current", partition_id: "p", view: { view_id: "list" } } },
+    (path: string) => path, () => shown, (notice: unknown) => posted.push(notice), () => {}, (error: unknown) => { throw error; });
+  const settle = () => new Promise<void>(resolve => setTimeout(resolve, 5));
+  try {
+    port.subscribe(true);
+    for (const seq of [300, 301]) for (const reader of readers) reader.frame({ kind: "reset", seq });
+    await settle();
+    assert.deepEqual(posted, [], "nothing is read while the page is hidden");
+    shown = true; port.setVisible(true);
+    await settle();
+    assert.deepEqual(JSON.parse(JSON.stringify(posted)), [{ trigger: "invalidated" }], "both losses become one read of the whole page");
+    assert.ok(checks.length > 0, "the page's authority is checked before it is told to read");
+  } finally { port.subscribe(false); life.abort(); }
 });
 
 test("SLIM-17 A-12 C-11 S-composer-source-call parent-hosted picker keeps raw lists in parent DOM and returns only the single human-picked ref", async () => {
-  const parentScript = buildSync({ entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/composer-source-picker.ts", import.meta.url))],
+  const parentScript = buildSync({ entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/pickers.ts", import.meta.url))],
     bundle: true, write: false, platform: "browser", format: "iife", globalName: "ComposerSourcePicker" }).outputFiles[0]!.text;
   const childScript = buildSync({ entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/composer-child.ts", import.meta.url))],
     bundle: true, write: false, platform: "browser", format: "iife", globalName: "ComposerChild" }).outputFiles[0]!.text;
@@ -1551,6 +1593,8 @@ test("SLIM-17 A-12 C-11 S-composer-source-call parent-hosted picker keeps raw li
     assert.equal(gestureChecks, gesturesBefore + 1, "single gesture consumed on open");
     const overlay2 = body.querySelector("[data-composer-frame-picker='sources']");
     assert.ok(overlay2);
+    assert.equal(overlay2.querySelector("img"), null, "SLIM-17: HTML in labels.title is escaped, never rendered as an element");
+    assert.equal(overlay2.querySelector("[onerror]"), null, "SLIM-17: inline event handler attributes never reach the DOM");
     overlay2.querySelector("[data-composer-picker-source='0']")!.click();
     await tick();
     // Verify initial pick call forced near.plugin_id to frame-own-uuid (spoofed foreign id stripped).
@@ -1650,7 +1694,7 @@ test("SLIM-17 A-12 C-11 S-composer-source-call parent-hosted picker keeps raw li
 
 test("BL-458 the page reads the declared search sources once for its toolbar and every frame, again after a plugin is turned on or off", async () => {
   const bundled = buildSync({ stdin: { resolveDir: fileURLToPath(new URL("../apps/workbench/src/", import.meta.url)), loader: "ts",
-    contents: 'export { subjectSurfaces } from "./browser/plugin-frame/subjects.ts"; export { CONTEXTUAL_SURFACES_SCRIPT } from "./scripts/client/contextual-surfaces.ts";' },
+    contents: 'export { subjectSurfaces } from "./browser/plugin-frame/parent-shell.ts"; export { sharedSurfaces } from "./browser/contextual/api.ts";' },
   bundle: true, write: false, platform: "browser", format: "iife", globalName: "SurfacesMod" }).outputFiles[0]!.text;
   const listeners = new Map<string, Array<() => void>>(), asked: string[] = [];
   let failNext = false;
@@ -1662,9 +1706,9 @@ test("BL-458 the page reads the declared search sources once for its toolbar and
   };
   const context: Record<string, unknown> = { document, molisWorkRequest };
   runInNewContext(bundled, context);
-  const mod = context.SurfacesMod as { subjectSurfaces: (route: (path: string) => string, scope: { assertCurrent(): void }) => Promise<Record<string, string>>; CONTEXTUAL_SURFACES_SCRIPT: string };
+  const mod = context.SurfacesMod as { subjectSurfaces: (route: (path: string) => string, scope: { assertCurrent(): void }) => Promise<Record<string, string>>; sharedSurfaces(): (address: string) => Promise<unknown> };
   // The toolbar's part of the page makes the reader; the frames take the same one.
-  const toolbar = runInNewContext(mod.CONTEXTUAL_SURFACES_SCRIPT, context) as (address: string) => Promise<unknown>;
+  const toolbar = mod.sharedSurfaces();
   const route = (path: string) => "/projects/p1" + path, scope = { assertCurrent() {} };
   const [first, second] = await Promise.all([mod.subjectSurfaces(route, scope), mod.subjectSurfaces(route, scope), toolbar(route("/api/contextual/surfaces"))]);
   assert.deepEqual({ ...first }, { todo: "todo.items" }, "a kind claimed by two surfaces is left out");
@@ -1707,13 +1751,9 @@ test("X1-05 the SDK serializes each handler, merges hidden work and aborts on un
 });
 
 test("X1-10 P1-1 a follower whose first attention read races tab restore paints the current line and then follows only its partition", async () => {
-  const { CLIENT_SCRIPT } = await import("@molis-ai/molis-work-app-workbench");
-  // Exercise the actual factory, including its serialized dependencies, in the emitted project client.
-  const end = CLIENT_SCRIPT.indexOf(")({ translate: readText, route, projectId: project.project_id,");
-  const begin = CLIENT_SCRIPT.lastIndexOf("((host) => {", CLIENT_SCRIPT.indexOf("const { translate: readText, projectId, openItem, route: contextRoute,"));
-  assert.ok(begin >= 0 && end > begin);
   let surface = "", resume: (() => void) | undefined;
   const doc = Object.assign(new EventTarget(), { hidden: false, body: { dataset: { projectId: "p" } },
+    createElement: () => ({ dataset: {} }),
     querySelector: (selector: string) => selector.startsWith("meta") ? { content: "proof.scope.transport" }
       : selector.includes("[aria-current]") && surface ? { dataset: { workSurfaceOpen: surface } } : null });
   const pending: Array<ReturnType<typeof Promise.withResolvers<{ line: { events: string[] } }>>> = [];
@@ -1721,7 +1761,7 @@ test("X1-10 P1-1 a follower whose first attention read races tab restore paints 
   doc.addEventListener("molis-work:attention", event => drawn.push((event as CustomEvent).detail.line.events));
   let channel: { onmessage?(event: { data: unknown }): void } | undefined;
   class Channel { constructor() { channel = this; } onmessage?: (event: { data: unknown }) => void; }
-  const start = runInNewContext(CLIENT_SCRIPT.slice(begin, end + 1), {
+  const start = runInNewContext(browserExport("shell/attention", "mountAttention"), {
     window: new EventTarget(), document: doc, BroadcastChannel: Channel, navigator: { locks: { async request() {} } },
     AbortController, CustomEvent, performance, clearTimeout() {}, setTimeout(fn: () => void) { resume = fn; },
     molisWorkRequest(path: string) { paths.push(path); const reply = Promise.withResolvers<{ line: { events: string[] } }>(); pending.push(reply); return reply.promise; },
@@ -1746,7 +1786,7 @@ test("B-10 a record asked of a page opens through its handler, or else through i
   type Ask = { type: "open-record"; id: number; request: { id?: string; reason: "search" | "restore" | "link" } };
   const records: (port: { postMessage(message: unknown): void }, scope: { signal: AbortSignal }, select: (detail: { itemId: string; quiet: boolean }) => Promise<boolean>) => {
     onOpenRecord(handler: () => boolean): () => void; receive(message: Ask): void;
-  } = runInNewContext(bundle("open-record.ts", "OpenRecords") + "; OpenRecords.childOpenRecords", { AbortController });
+  } = runInNewContext(bundle("view.ts", "OpenRecords") + "; OpenRecords.childOpenRecords", { AbortController });
   const posted: unknown[] = [], selected: unknown[] = [];
   const settle = () => new Promise<void>(resolve => setImmediate(resolve));
   const page = records({ postMessage: message => posted.push(message) }, { signal: new AbortController().signal }, async detail => { selected.push(JSON.parse(JSON.stringify(detail))); return true; });
@@ -1888,7 +1928,7 @@ test("BL-quiet-reopen-overrides-choice a quiet reopen gives way to the person's 
   type Ask = { type: "open-record"; id: number; request: { id?: string; reason: "search" | "restore" | "link" } };
   const records: (port: { postMessage(message: unknown): void }, scope: { signal: AbortSignal }, select: (detail: unknown, signal?: AbortSignal) => Promise<boolean>) => {
     receive(message: Ask): void; cancel(message: { type: "open-record-cancel"; id: number }): void;
-  } = runInNewContext(bundle("open-record.ts", "OpenRecords") + "; OpenRecords.childOpenRecords", { AbortController });
+  } = runInNewContext(bundle("view.ts", "OpenRecords") + "; OpenRecords.childOpenRecords", { AbortController });
   const answers: unknown[] = [];
   let stopped = false;
   const page = records({ postMessage: message => answers.push(message) }, { signal: new AbortController().signal },
@@ -1902,7 +1942,7 @@ test("BL-quiet-reopen-overrides-choice a quiet reopen gives way to the person's 
   // The shell's side: an ask withdrawn before the page is ready is never handed on; one withdrawn after is withdrawn from the page.
   const shellDocument = new EventTarget();
   const pageOpenRecords: (port: unknown, scope: unknown, root: unknown, pack: unknown, visible: () => boolean, ready: Promise<void>) => (message: unknown) => void =
-    runInNewContext(bundle("open-record.ts", "OpenRecords") + "; OpenRecords.pageOpenRecords", { document: shellDocument });
+    runInNewContext(bundle("view.ts", "OpenRecords") + "; OpenRecords.pageOpenRecords", { document: shellDocument });
   const sent: unknown[] = [];
   let open: () => void = () => {};
   const ready = new Promise<void>(resolve => { open = resolve; });
@@ -1932,7 +1972,7 @@ test("BL-quiet-reopen-overrides-choice a quiet reopen gives way to the person's 
 // reaches the context bar as the page sent it (the bridge copies it as data, nothing more).
 test("a plugin frame's focus report with a 100,000-character selection reaches the workbench whole", async () => {
   const bundled = buildSync({
-    entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/context.ts", import.meta.url))],
+    entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/navigation.ts", import.meta.url))],
     bundle: true, format: "iife", globalName: "frameContextMod", platform: "browser", write: false,
   }).outputFiles[0]!.text;
   class Custom { constructor(readonly type: string, readonly init: { detail: unknown }) {} }
@@ -1956,7 +1996,7 @@ test("a plugin frame's focus report with a 100,000-character selection reaches t
 });
 
 test("P1-10 a framed page's oversized assistant context and storage writes are kept, and a refused one is answered to the page, never dropped", () => {
-  const bundle = buildSync({ entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/frame-writes.ts", import.meta.url))],
+  const bundle = buildSync({ entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/parent-shell.ts", import.meta.url))],
     bundle: true, write: false, platform: "browser", format: "iife", globalName: "FrameWrites" }).outputFiles[0]!.text;
   const writes: {
     frameAssistantContext(value: string | null, pluginId: string): { context: string | null; refusal?: { type: string; of: string; code: string; message: string } };
@@ -2066,7 +2106,7 @@ test("P1-15 shell-event-stream recomputes followerGap on bfcache pageshow and de
 
 test("P1-22 composer-source-picker guards IME Enter/Escape, restores focus across frame, labels back button, and localizes fallback copy", async () => {
   const parentScript = buildSync({
-    entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/composer-source-picker.ts", import.meta.url))],
+    entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/pickers.ts", import.meta.url))],
     bundle: true, write: false, platform: "browser", format: "iife", globalName: "ComposerSourcePicker",
   }).outputFiles[0]!.text;
   const { MiniNode, body } = createMiniDom();
@@ -2288,4 +2328,265 @@ test("P2 team-space-switcher uses SDK locale number formatting, platform/loopbac
     ["https://auth.example.com/console", "http://[::1]:8787/billing"],
   );
   dialog3.close();
+});
+
+test("plugin-frame child marks failure toasts with data-mw-state=failed and preserves onRefresh callId and recovery", async () => {
+  const entry = fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/child.ts", import.meta.url));
+  const bundled = buildSync({
+    entryPoints: [entry], bundle: true, write: false, platform: "browser", format: "iife", globalName: "ChildMod",
+  }).outputFiles[0]!.text;
+
+  let docRef: EventTarget;
+  class FakeEl extends EventTarget {
+    tagName: string;
+    className = "";
+    hidden = false;
+    inert = false;
+    isConnected = true;
+    get ownerDocument() { return docRef; }
+    attrs: Record<string, string> = {};
+    dataset: Record<string, string> = {};
+    style: Record<string, string> & { setProperty(k: string, v: string): void } = Object.assign({} as Record<string, string>, {
+      setProperty(this: Record<string, string>, k: string, v: string) { this[k] = v; },
+    });
+    children: FakeEl[] = [];
+    parentElement: FakeEl | null = null;
+    own = "";
+    classList = {
+      classes: new Set<string>(),
+      add(...c: string[]) { c.forEach(x => this.classes.add(x)); },
+      remove(...c: string[]) { c.forEach(x => this.classes.delete(x)); },
+      contains(c: string) { return this.classes.has(c); },
+    };
+    constructor(tag = "div") { super(); this.tagName = tag.toUpperCase(); }
+    get textContent(): string { return this.own + this.children.map(c => c.textContent).join(""); }
+    set textContent(v: string | null) { this.own = v ?? ""; this.children = []; }
+    setAttribute(k: string, v: string) { this.attrs[k] = String(v); if (k.startsWith("data-")) this.dataset[k.slice(5).replace(/-([a-z])/gu, (_, c: string) => c.toUpperCase())] = String(v); }
+    getAttribute(k: string) { return Object.hasOwn(this.attrs, k) ? this.attrs[k]! : null; }
+    hasAttribute(k: string) { return Object.hasOwn(this.attrs, k); }
+    removeAttribute(k: string) { delete this.attrs[k]; }
+    append(...nodes: Array<FakeEl | string>) {
+      for (const n of nodes) {
+        if (typeof n === "string") { const t = new FakeEl("span"); t.own = n; this.children.push(t); }
+        else { n.parentElement = this; this.children.push(n); }
+      }
+    }
+    remove() { if (this.parentElement) this.parentElement.children = this.parentElement.children.filter(c => c !== this); }
+    querySelector(sel: string): FakeEl | null {
+      for (const c of this.children) {
+        if (c.matches(sel)) return c;
+        const found = c.querySelector(sel);
+        if (found) return found;
+      }
+      return null;
+    }
+    querySelectorAll(sel: string): FakeEl[] {
+      const out: FakeEl[] = [];
+      for (const c of this.children) {
+        if (c.matches(sel)) out.push(c);
+        out.push(...c.querySelectorAll(sel));
+      }
+      return out;
+    }
+    matches(sel: string): boolean {
+      if (sel === "[data-failure-toast]") return "failureToast" in this.dataset || Object.hasOwn(this.attrs, "data-failure-toast");
+      if (sel === "[data-molis-call-id]") return Object.hasOwn(this.attrs, "data-molis-call-id");
+      if (sel === "[data-molis-failure-step]") return Object.hasOwn(this.attrs, "data-molis-failure-step");
+      if (sel === "[data-work-surface]") return "workSurface" in this.dataset;
+      return false;
+    }
+    closest(sel: string): FakeEl | null {
+      for (let cur: FakeEl | null = this; cur; cur = cur.parentElement) if (cur.matches(sel)) return cur;
+      return null;
+    }
+    contains(node: unknown): boolean {
+      if (node === this) return true;
+      return this.children.some(c => c.contains(node));
+    }
+    getBoundingClientRect() { return { left: 0, top: 0, right: 100, bottom: 20, width: 100, height: 20 }; }
+    focus() {}
+  }
+
+  const root = new FakeEl("div");
+  root.dataset.workSurface = "probe";
+  const body = new FakeEl("body");
+  body.append(root);
+  const head = new FakeEl("head");
+  const docEl = new FakeEl("html");
+  const doc = docRef = Object.assign(new EventTarget(), {
+    body, head, documentElement: docEl,
+    createElement: (tag: string) => new FakeEl(tag),
+    querySelector: (sel: string) => sel === "[data-work-surface]" ? root : body.querySelector(sel),
+    querySelectorAll: (sel: string) => body.querySelectorAll(sel),
+  });
+  const posted: unknown[] = [];
+  const port = Object.assign(new EventTarget(), {
+    start() {},
+    postMessage(message: unknown) { posted.push(message); },
+  });
+  setMaxListeners(30, port);
+  const scopeController = new AbortController();
+  const scope = {
+    alive: true, visible: true, signal: scopeController.signal,
+    assertCurrent() {},
+    fetch: async () => new Response("{}"),
+    own(fn: () => void) { scopeController.signal.addEventListener("abort", fn, { once: true }); return () => {}; },
+    dispose() { scopeController.abort(); },
+    frame(cb: () => void) { cb(); return 1; },
+    whenVisible() { return () => {}; },
+    listen(target: EventTarget, name: string, cb: EventListener) { target.addEventListener(name, cb); return () => target.removeEventListener(name, cb); },
+    observe() { return { disconnect() {}, observe() {} }; },
+  };
+  let refreshCount = 0;
+  const CALL_ID = "3f9a2c1d-8b47-4e0a-9c55-0d1f6a7b2e90";
+  const localePack = shippedPagePack("workbench", "zh");
+  const winTarget = new EventTarget();
+  const realm: Record<string, unknown> = {
+    window: undefined, globalThis: undefined, document: doc, Element: FakeEl, HTMLElement: FakeEl,
+    HTMLInputElement: FakeEl, HTMLTextAreaElement: FakeEl, HTMLAnchorElement: FakeEl, HTMLButtonElement: FakeEl,
+    Node: FakeEl,
+    addEventListener: winTarget.addEventListener.bind(winTarget),
+    removeEventListener: winTarget.removeEventListener.bind(winTarget),
+    dispatchEvent: winTarget.dispatchEvent.bind(winTarget),
+    EventTarget, Event, CustomEvent, StorageEvent: class extends Event {}, MessageEvent: class extends Event { data: unknown; constructor(type: string, init: { data?: unknown } = {}) { super(type); this.data = init.data; } },
+    KeyboardEvent: class extends Event {}, PointerEvent: class extends Event {}, FocusEvent: class extends Event {},
+    DOMException, AbortController, AbortSignal, URL, URLSearchParams, Headers, Response, Request, Blob, FormData,
+    TextEncoder, TextDecoder, Intl, performance,
+    MutationObserver: class { observe() {} disconnect() {} },
+    ResizeObserver: class { observe() {} disconnect() {} },
+    IntersectionObserver: class { observe() {} unobserve() {} disconnect() {} },
+    HTMLDialogElement: FakeEl, HTMLFormElement: FakeEl, HTMLSelectElement: FakeEl, HTMLImageElement: FakeEl, HTMLIFrameElement: FakeEl, SVGElement: FakeEl,
+    getComputedStyle: () => ({ getPropertyValue: () => "" }),
+    scrollTo() {},
+    history: { replaceState() {}, pushState() {} },
+    CSS: { escape: (s: string) => s },
+    matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
+    requestAnimationFrame: (fn: () => void) => { fn(); return 1; },
+    cancelAnimationFrame() {},
+    navigator: {}, crypto, setTimeout, clearTimeout, queueMicrotask, console,
+    location: { origin: "http://127.0.0.1:4173", href: "http://127.0.0.1:4173/", pathname: "/" },
+    molisFrameUi: () => ({ mountPluginClient: () => scope, surfaceFocus() {}, interaction() {}, receipts: {} }),
+    molisWorkbenchPluginFactories: {
+      "probe-bundle": (host: { onRefresh(fn: () => Promise<void>): void }) => {
+        host.onRefresh(async () => {
+          refreshCount += 1;
+          if (refreshCount === 1) {
+            throw Object.assign(new Error("刷新被拒绝"), { code: "actions.unavailable", status: 503, callId: CALL_ID, recovery: "retry" });
+          }
+        });
+      },
+    },
+  };
+  realm.window = realm;
+  realm.globalThis = realm;
+  runInNewContext(bundled, realm);
+  const { startChild } = realm.ChildMod as { startChild(p: unknown, c: unknown): Promise<void> };
+  const startPromise = startChild(port, {
+    pluginId: "probe", bundle: "probe-bundle", assets: [], origin: "http://127.0.0.1:4173",
+    projectId: "proj-1", projectTitle: "Proj", routePrefix: "/projects/proj-1", side: false,
+    placeKey: "tab-1", itemTab: null, mount: null, subjectSurfaces: {}, pluginTitles: {},
+    bar: false, nativeFiles: false, shortcuts: [], stage: { title: "''", description: "''" },
+    storage: { localStorage: {}, sessionStorage: {} },
+    text: { language: { tag: "zh", html_lang: "zh-CN", direction: "ltr", intl: "zh-CN" }, owner: "probe", packs: [localePack] },
+  });
+  // Trigger script onload so bundle loads.
+  await new Promise<void>(resolve => setImmediate(resolve));
+  const script = head.children[0] as FakeEl & { onload?: () => void };
+  assert.ok(script?.onload);
+  script.onload();
+  await startPromise;
+
+  // 1. Direct molisWorkRequest.toast sets data-mw-state="failed".
+  const directToast = new FakeEl("div");
+  const req = realm.molisWorkRequest as { toast(t: unknown, err: unknown): void };
+  req.toast(directToast, Object.assign(new Error("失败"), { callId: CALL_ID }));
+  assert.equal(directToast.getAttribute("data-mw-state"), "failed");
+
+  // 2. onRefresh error renders in-frame failure toast with callId, recovery="retry", and data-mw-state="failed" (not flattened to showToast string).
+  port.dispatchEvent(Object.assign(new Event("message"), { data: { type: "refresh", trigger: "manual" } }));
+  await new Promise<void>(resolve => setImmediate(resolve));
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.equal(posted.some(m => (m as { type?: string; name?: string }).type === "ui" && (m as { name?: string }).name === "showToast"), false, "onRefresh errors are no longer flattened to string showToast");
+  const failureToast = root.querySelector("[data-failure-toast]");
+  assert.ok(failureToast, "createFailureToast mounted in root");
+  assert.equal(failureToast.getAttribute("data-mw-state"), "failed");
+  const callBtn = failureToast.querySelector("[data-molis-call-id]");
+  assert.equal(callBtn?.getAttribute("data-molis-call-id"), CALL_ID);
+  const stepBtn = failureToast.querySelector("[data-molis-failure-step]");
+  assert.equal(stepBtn?.getAttribute("data-molis-failure-step"), "retry");
+  // Clicking the retry button re-triggers refresh!
+  const clickEv = new Event("click");
+  Object.defineProperty(clickEv, "target", { value: stepBtn });
+  doc.dispatchEvent(clickEv);
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.equal(refreshCount, 2, "clicking retry recovery step re-runs refresh");
+  scope.dispose();
+});
+
+test("stage data computes creatable_kinds from the refreshed shown() list", async () => {
+  const { handlePluginStageDataHttp } = await import("../apps/local-host/dist/plugin-stage-data-http.js");
+  const { createServer } = await import("node:http");
+  const { runWithLocale } = await import("@molis-ai/molis-work-host-base");
+  const pluginA = "11111111-1111-4111-8111-111111111111";
+  const pluginB = "22222222-2222-4222-8222-222222222222";
+  let shownCalls = 0;
+  // First shown() sees [pluginA, pluginB], second refreshed shown() after stage read sees only [pluginA].
+  const shown = async () => (++shownCalls === 1 ? [pluginA, pluginB] : [pluginA]);
+  const owner = {
+    producer: "prod-1",
+    install_id: "inst-1",
+    scope: "project",
+    assertCurrent() {},
+    entry: {
+      manifest: {
+        plugin_uuid: pluginA,
+        ui: {
+          views: [{
+            view_id: "main", slot: "stage",
+            stage_data: { action: "a.read", context: ["creatable_kinds"] },
+          }],
+        },
+        actions: [{
+          capability_id: "a.read", title: "Read", description: "Read", operation: "query",
+          action: { effect: "read", audiences: ["user"], scope: "project" },
+          permissions: [], input_schema: { type: "object" },
+        }],
+      },
+    },
+    view: {
+      descriptor: {
+        contribution_id: "c1",
+        surfaces: [{ surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" }],
+      },
+    },
+  };
+  const directory = [
+    { plugin_id: pluginA, name: "A", ui: { views: [{ view_id: "main", slot: "navigator", title: "A", creates: { station: "a", title: "Kind A" } }] } },
+    { plugin_id: pluginB, name: "B", ui: { views: [{ view_id: "main", slot: "navigator", title: "B", creates: { station: "b", title: "Kind B" } }] } },
+  ];
+  const server = createServer((req, res) => {
+    void runWithLocale("en", () => handlePluginStageDataHttp(req, res, new URL(req.url!, "http://127.0.0.1"), {
+      readArtifactDisplay: async () => () => undefined,
+      shown,
+      invalidateWebView() {},
+      context: { route_prefix: "", project: null, demo: false, plugin_directory: directory as never },
+      owner: async () => owner as never,
+      bind: () => ({
+        discover: async () => [{ capability_id: "a.read", provider: { provider_id: "prov-1", plugin_id: pluginA, plugin_install_id: "inst-1", project_id: "proj-1" } }],
+        invoke: async () => ({ ok: true }),
+      }) as never,
+    }));
+  });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  try {
+    const addr = server.address() as { port: number };
+    const reply = await fetch(`http://127.0.0.1:${addr.port}/api/stage/${pluginA}`);
+    assert.equal(reply.status, 200);
+    const json = await reply.json() as { page: { context: { creatable_kinds: Array<{ plugin_id: string }> } } };
+    assert.equal(shownCalls, 2);
+    assert.deepEqual(json.page.context.creatable_kinds.map(k => k.plugin_id), [pluginA], "creatable_kinds uses refreshed shown() rather than stale pre-read list");
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>(resolve => server.close(() => resolve()));
+  }
 });

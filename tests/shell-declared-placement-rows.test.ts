@@ -1,24 +1,34 @@
+import { browserExport } from "./fixtures/workbench-browser-module.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { runInNewContext } from "node:vm";
-import { PLACEMENT_FACTORY_SCRIPT } from "../apps/workbench/dist/scripts/client/placement.js";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 // W5-06 remainder, slice 1 (BL-387): what a project can make new for a Goal and how its home starts are the enabled plugins' declared
-// `creates` and `start`, written into the page by the Host's render; the page scripts keep no list by plugin.
+// `creates` and `start`. Goals receives the shown kinds through the public page context.
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { DEMO_PROJECT_ID, LocalProjectDatabase, runWithLocale, seedDemoBoard, BUILTIN_PLUGIN_IDS, PLATFORM_PLUGIN_REGISTRATIONS } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard, BUILTIN_PLUGIN_IDS, PREINSTALLED_LIST } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { GoalProjectApplication } from "./fixtures/goal-application.js";
 import { CLIENT_SCRIPT } from "@molis-ai/molis-work-app-workbench";
 import { buildMolisWorkWebView } from "./fixtures/web-view.js";
-import { renderMolisWorkWeb, type MolisWorkWebView } from "./workbench-renderer-fixture.js";
+import { renderGoalDocumentFragment, renderMolisWorkWeb, type MolisWorkWebView } from "./workbench-renderer-fixture.js";
 import { withHostPluginFacts } from "./fixtures/host-plugin-facts.js";
-import { pluginDocument } from "./fixtures/plugin-documents.js";
 
-/** The page as the Host draws it: the plugins it shows and the marked directory are the Host's (W5-02 B1). */
-const draw = (view: MolisWorkWebView, goalId?: string) => renderMolisWorkWeb(withHostPluginFacts(view as never) as unknown as MolisWorkWebView, goalId);
+const PLACEMENT_FACTORY_SCRIPT = browserExport("shell/placement", "createPlacement");
+
+/** A hidden Goals instance contributes no page. Check its shell mount before using the browser reader. */
+function draw(view: MolisWorkWebView, goalId?: string) {
+  const facts = withHostPluginFacts(view as never) as unknown as MolisWorkWebView;
+  const shell = renderMolisWorkWeb(facts, goalId);
+  if (!goalId || !facts.shown_plugins?.includes(builtinPluginUuid("goals"))) return shell;
+  assert.ok(shell.includes(`data-work-surface="${builtinPluginUuid("goals")}"`));
+  const body = renderGoalDocumentFragment(facts, goalId);
+  assert.ok(body);
+  return body;
+}
 
 const EVERYTHING = [...BUILTIN_PLUGIN_IDS];
 
@@ -46,7 +56,7 @@ const showing = (view: MolisWorkWebView, enabled: readonly string[]) => ({ ...vi
 const hiding = (view: MolisWorkWebView, hidden: readonly string[]) => ({ ...view, enabled_plugins: EVERYTHING.filter(id => !hidden.map(builtinPluginUuid).includes(id)) }) as MolisWorkWebView;
 const only = (view: MolisWorkWebView, keep: readonly string[]) => ({ ...view,
   enabled_plugins: [builtinPluginUuid("goals"), ...keep.map(builtinPluginUuid)] }) as MolisWorkWebView;
-const creates = (html: string) => [...pluginDocument(html, builtinPluginUuid("goals")).matchAll(/data-placement-create="([^"]*)" data-placement-create-title="([^"]*)"[^>]*>([^<]*)</gu)]
+const creates = (html: string) => [...html.matchAll(/data-placement-create="([^"]*)" data-placement-create-title="([^"]*)"[^>]*>([^<]*)</gu)]
   .map(([, station, title, label]) => ({ station, title, label }));
 
 test("RAC-600 the Goal's 「为这个 Goal 新建」 buttons are the shown plugins' declared `creates`, in the declared order", () => {
@@ -122,7 +132,7 @@ test("RAC-600 RAC-602 a shown project plugin's declared create reaches the real 
   // Today's other creates all belong to the creating plugins. Give a project plugin a legal create declaration so that
   // the page's wrong empty fallback cannot pass just because their declarations hide the difference.
   // The shipped declaration is frozen and shared, so the test ships a changed copy and puts the original back.
-  const registrations = PLATFORM_PLUGIN_REGISTRATIONS as typeof PLATFORM_PLUGIN_REGISTRATIONS[number][];
+  const registrations = PREINSTALLED_LIST as typeof PREINSTALLED_LIST[number][];
   const index = registrations.findIndex(entry => entry.manifest.plugin_uuid === builtinPluginUuid("goals"));
   const goals = registrations[index];
   assert.ok(goals);
@@ -141,7 +151,6 @@ test("RAC-600 RAC-602 a shown project plugin's declared create reaches the real 
     assert.deepEqual(creates(goalHtml).map(kind => kind.station), ["default-goal", "pages", "form", "dataset", "ppt"]);
     assert.deepEqual(creates(goalHtml)[0], { station: "default-goal", title: "默认 &quot;&lt;/button&gt;&lt;script&gt;&amp;", label: "默认 &quot;&lt;/button&gt;&lt;script&gt;&amp;" });
     assert.doesNotMatch(goalHtml, /默认 "<\/button><script>&/u);
-    assert.doesNotMatch(pluginDocument(goalHtml, builtinPluginUuid("goals")), /默认 "<\/button><script>&/u);
     assert.doesNotMatch(goalHtml, /data-home-starts|起点 "<\/script>&/u);
 
     const empty = draw({ ...defaults, enabled_plugins: [] }, goalId);

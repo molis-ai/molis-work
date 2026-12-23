@@ -1,3 +1,5 @@
+import { renderGoalHistory } from "@molis-ai/molis-work-plugin-goals/page";
+import { withGoalLocale } from "./goals-page-mount.js";
 import { fakeBoundActionClient } from "@molis-ai/molis-work-test-kit";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -5,16 +7,17 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work-app-desktop";
-import { MolisWorkLocalHost, molisWorkHostProjectReference, cachedMolisWorkWebView, registeredBuiltinText, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, molisWorkHostProjectReference, cachedMolisWorkWebView, pluginPackageText } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-host-base";
 import { goalsActions, goalsManifest } from "@molis-ai/molis-work-plugin-goals";
-import { goalPluginActions } from "@molis-ai/molis-work-plugin-goals/contract";
+import { goalDecisionMethods, goalDecompositionReviewStatuses, goalPluginActions } from "@molis-ai/molis-work-plugin-goals/contract";
 import { ActionError, bindActionClient, type ActionDefinition, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { finishPage, pageByKey, pageSize } from "../plugins/native/goals/dist/pagination.js";
 import { materializeGoalEventHistory, goalEventHistoryKinds } from "./goal-event-history-fixture.js";
 import { readTestGoalCollection } from "./fixtures/web-view.js";
 import { goalApplicationOf, boardSnapshot } from "./fixtures/goal-application.js";
 
-const goalsWords = registeredBuiltinText(goalsManifest);
+const goalsWords = pluginPackageText(goalsManifest);
 assert.ok(goalsWords);
 const withGoalsWords = <T>(draw: () => T): T => runWithLocale("zh", () => runWithRegisteredText(goalsWords, draw));
 
@@ -108,8 +111,12 @@ test("Goals query actions preserve full bodies, cursor order, scope and live pol
     assert.equal(nextHistory.items.filter(item => history.items.some(first => first.item_id === item.item_id)).length, 0);
     const body = await actions.invoke(goalsActions.historyItem, { goal_id, item_id: event_id });
     assert.equal(body?.item.original_id, event_id);
-    assert.match(body!.html, /原文 3 &lt;script&gt;保留但转义&lt;\/script&gt;/);
-    assert.doesNotMatch(body!.html, /<script>/);
+    assert.ok(body);
+    assert.deepEqual(body.work_event, event);
+    assert.equal("html" in body, false);
+    const html = withGoalLocale("zh", () => renderGoalHistory(body));
+    assert.match(html, /原文 3 &lt;script&gt;保留但转义&lt;\/script&gt;/);
+    assert.doesNotMatch(html, /<script>/);
     assert.equal(await actions.invoke(goalsActions.historyItem, { goal_id, item_id: "MISSING" }), null);
     await actions.invoke(goalsActions.create, { goal_id: "OTHER-GOAL", title: "另一个目标", idempotency_key: "other" });
     await assert.rejects(actions.invoke(goalsActions.event, { goal_id: "OTHER-GOAL", event_id }), { code: "goals.event.not_found" });
@@ -188,13 +195,15 @@ test("Goal definitions take only the four decision methods and the two review st
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
   const project_id = project.project_id;
   try {
-    // New criteria are held to the known methods.
+    // Pin the allowed values at the contract and the refusals at the command boundary.
+    assert.deepEqual(goalDecisionMethods, ["automated_check", "measurement", "inspection", "human_decision"]);
+    assert.deepEqual(goalDecompositionReviewStatuses, ["complete", "paused"]);
     await assert.rejects(host.withProject(ref, r => goalApplicationOf(r).goals.commands.createGoal(project_id, { title: "新目标", outcome: "o", why: "w", business_logic: "b",
       acceptance_criteria: [{ statement: "试玩", decision_method: "playtest" as never, pass_condition: "能进球" }] },
-      { actor_id: "user", idempotency_key: "new-goal" })), { code: "goals.goal.acceptance_invalid", message: /automated_check、measurement、inspection、human_decision/ });
+      { actor_id: "user", idempotency_key: "new-goal" })), { code: "goals.goal.acceptance_invalid", text_key: "goals.error.acceptance-method-invalid" });
     await assert.rejects(host.withProject(ref, r => goalApplicationOf(r).goals.commands.createGoal(project_id, { title: "新目标", outcome: "o", why: "w", business_logic: "b",
       acceptance_criteria: [], decomposition_review: { status: "closed_leaf" as never, coverage: [], open_goal_ids: [], next_step: "" } },
-      { actor_id: "user", idempotency_key: "new-review" })), { code: "goals.goal.decomposition_review_invalid", message: /complete、paused/ });
+      { actor_id: "user", idempotency_key: "new-review" })), { code: "goals.goal.decomposition_review_invalid", text_key: "common.error.invalid" });
   } finally { await host.close(); await rm(home, { recursive: true, force: true }); }
 });
 

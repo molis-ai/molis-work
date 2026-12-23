@@ -1,14 +1,25 @@
 /// <reference lib="dom" />
 
-/** Fields that received typing in this document; a value a script filled in (a loaded setting, a search echo) is not the person's text. */
-const typed = new WeakSet<EventTarget>();
-let watching = false;
+import { firstComposition } from "./composer-rules.js";
+
+// The language script runs in the head. Later bundles (account, composer) need the
+// same record of edits made while they were downloading, scoped to this document.
+const typed = Symbol.for("molis-work:typed-inputs");
+type WatchedDocument = Document & { [typed]?: WeakSet<EventTarget> };
 
 /** Starts noting typed fields in this document; the document's entry calls it once it runs in a page, and later calls change nothing. */
 export function watchTypedInputs(): void {
-  if (watching) return;
-  watching = true;
-  document.addEventListener("input", event => { if (event.target) typed.add(event.target); }, true);
+  const page = document as WatchedDocument;
+  if (page[typed]) return;
+  const fields = new WeakSet<EventTarget>();
+  page[typed] = fields;
+  page.addEventListener("input", event => { if (event.target) fields.add(event.target); }, true);
+  page.addEventListener("compositionend", firstComposition, true);
+}
+
+/** A value filled by a script alone (a loaded setting, a search echo) is not a typed edit. */
+export function editedInput(field: HTMLInputElement | HTMLTextAreaElement): boolean {
+  return (field.ownerDocument as WatchedDocument)[typed]?.has(field) === true && field.value !== field.defaultValue;
 }
 
 /**
@@ -18,8 +29,7 @@ export function watchTypedInputs(): void {
 export function editedInputs(root: ParentNode): boolean {
   for (const field of root.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("textarea, input")) {
     if (field instanceof HTMLInputElement && !["text", "email", "url", "tel", "number", ""].includes(field.getAttribute("type") ?? "")) continue;
-    if (!typed.has(field) || field.disabled || field.readOnly || field.closest("[data-draft-kept]")) continue;
-    if (field.value !== field.defaultValue) return true;
+    if (editedInput(field) && !field.disabled && !field.readOnly && !field.closest("[data-draft-kept]")) return true;
   }
   return false;
 }

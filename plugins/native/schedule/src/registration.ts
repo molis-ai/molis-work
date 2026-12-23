@@ -1,10 +1,8 @@
 import type { PluginWorkbenchRegistration, PluginRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
-import { createSchedulePlugin, scheduleManifest, SCHEDULE_CLIENT_FACTORY_SCRIPT, SCHEDULE_STYLES, scheduleUiContribution } from "./index.js";
+import { RECURRENCE_EDITOR_STYLES } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { createSchedulePlugin, scheduleManifest, SCHEDULE_STYLES, scheduleUiContribution } from "./index.js";
 
-/**
- * This plugin's entry in the built-in catalog (W5-02). `node scripts/generate-plugin-registry.mjs` lists it in
- * apps/workbench/src/builtin-plugins.ts; change the entry here, then regenerate.
- */
+/** Build input for this package. The application loads its installed files. */
 export const registration: PluginRegistration = {
   manifest: scheduleManifest,
   create: createSchedulePlugin,
@@ -16,6 +14,6 @@ export const registration: PluginRegistration = {
 export const workbench: PluginWorkbenchRegistration = {
   order: 7,
   contributions: [scheduleUiContribution],
-  stylesheet: SCHEDULE_STYLES,
-  clientFactory: SCHEDULE_CLIENT_FACTORY_SCRIPT,
+  stylesheet: RECURRENCE_EDITOR_STYLES + SCHEDULE_STYLES,
+  clientFactory: new URL("./client.mjs", import.meta.url),
 };

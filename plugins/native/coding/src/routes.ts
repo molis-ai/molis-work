@@ -1,31 +1,32 @@
-import type { ActionHandlerBinding, ActionLocale } from "@molis-ai/molis-work-contracts/platform/actions";
-import { actionErrorResponse, isCodedFailure } from "@molis-ai/molis-work-plugin-sdk";
-import type { HostAgentContinuationReadyPayload, PluginRouteBinding, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { codingMemoryLearning } from "./memory-learning.js";
-import { codingCharacters, type CodingCharacters } from "./character-source.js";
+import { type ActionHandlerBinding, type ActionLocale, ActionError, actionErrorFromAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionErrorResponse, isCodedFailure, cardInputValues, dismissActionCard, isTimeZone, runActionCard, mergePromptCommands } from "@molis-ai/molis-work-plugin-sdk";
+import type { HostAgentContinuationReadyPayload, PluginRouteBinding, PluginStartContext, PluginRouteRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { codingMemoryLearning } from "./start-round.js";
+import { codingCharacters, type CodingCharacters } from "./characters.js";
 import { codingGoalTitles, type CodingGoalTitles } from "./goal-titles.js";
-import { codingModels } from "./models.js";
-import { startCodingActivation } from "./route-activation.js";
-import { cardsRoutes } from "./routes-cards.js";
+import { startCodingActivation, type CodingActivation, selected } from "./route-activation.js";
 import { changesetsRoutes } from "./routes-changesets.js";
 import { delegationsRoutes } from "./routes-delegations.js";
 import { codingExecutor } from "./executor.js";
+import { codingDrafts } from "./drafts.js";
 import { codingOnboarding } from "./onboarding-take.js";
-import { goalsRoutes } from "./routes-goals.js";
-import { commandRoutes } from "./routes-commands.js";
-import { imageRoutes } from "./routes-images.js";
+import { goalsRoutes, setupRoutes, writersRoutes } from "./routes-setup.js";
 import { sessionsRoutes } from "./routes-sessions.js";
-import { setupRoutes } from "./routes-setup.js";
-import { timelineRoutes } from "./routes-timeline.js";
-import { subtaskConversationRoutes } from "./routes-subtask-conversation.js";
-import { writersRoutes } from "./routes-writers.js";
-import type { CodingSessionStore } from "./store.js";
-import { startCodingObservation } from "./observation-job.js";
+import { timelineRoutes, codingCardErrors, codingCardPorts, landRoundOffers, sessionCards } from "./routes-timeline.js";
+import type { CodingSessionStore, CodingSessionRecord } from "./store.js";
+import { bodyOf, codingActions, type CodingBeforeWrite, codingActionControl } from "./route-entry.js";
+import { agentHostCapabilities as agent, type AgentSubagentCommand } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { personalPromptCommandsCapability, projectPromptCommandsCapability, type PromptCommandFile } from "@molis-ai/molis-work-contracts/services/prompt-commands";
+import { rethrowIfCancelled } from "./errors.js";
+import { CONVERSATION_ATTACHMENT_IMAGE_TYPES, CONVERSATION_ATTACHMENT_LIMITS } from "@molis-ai/molis-work-contracts/services/materials";
+import { filled, text } from "./run-inputs.js";
+import { codingErrors } from "./words.js";
+import { readCitedSource } from "./materials.js";
+import { setTimeout } from "node:timers/promises";
+import { readCodingSessions } from "./session-observation.js";
 
 export { planContinuesAfterTalk } from "./routes-timeline.js";
-export { DEFAULT_SESSION_TITLE } from "./session-title.js";
 
-export type { CodingModelChoice } from "./models.js";
 
 /**
  * What every route and background loop of one activation runs with. Nothing in it is lent by the Host: the session store is opened from
@@ -76,11 +77,237 @@ export function codingSurface(context: PluginStartContext, sessions: CodingSessi
   const actions: ActionHandlerBinding[] = [];
   const execution: CodingExecution = { sessions, models: codingModels(context), goalTitles, characters: codingCharacters(context), savedHistoryView: context.services?.savedHistory?.view };
   const activation = startCodingActivation(context, execution, actions, failure);
-  const routes = [subtaskConversationRoutes, writersRoutes, changesetsRoutes, goalsRoutes, setupRoutes, sessionsRoutes, timelineRoutes, delegationsRoutes, cardsRoutes, imageRoutes, commandRoutes].flatMap(group => group(activation));
+  const routes = [subtaskConversationRoutes, writersRoutes, changesetsRoutes, goalsRoutes, setupRoutes, sessionsRoutes, timelineRoutes, delegationsRoutes, cardsRoutes, imageRoutes, sourceRoutes, commandRoutes].flatMap(group => group(activation));
   // The work-executor roles have no route: they answer through the handlers just made.
   codingExecutor(activation);
+  codingDrafts(activation);
   codingOnboarding(activation);
   codingMemoryLearning(activation);
   startCodingObservation(activation);
   return { routes, actions, continuationReady: payload => activation.waits.continuationReady(execution, payload.runtime_id, payload.request_key) };
+}
+
+// Merged from routes-cards.ts
+/** The zone the person works in, as their page says; a name the platform does not know is none. */
+function zoneOf(value: unknown): string | undefined {
+  if (typeof value !== "string" || !value || value.length > 64) return undefined;
+  return isTimeZone(value) ? value : undefined;
+}
+
+/**
+ * Coding routes for a session's cards (specs/ai-interaction-experience D25): the person runs one exactly as shown, with
+ * their changes to its open fields, or puts it away. The card is claimed before it runs, so a second click runs nothing.
+ */
+export function cardsRoutes(a: CodingActivation): PluginRouteBinding[] {
+  const card = async (request: PluginRouteRequest, record: CodingSessionRecord, beforeWrite: CodingBeforeWrite) => {
+    let cards = sessionCards(a.context, record.session_id);
+    if (!cards.some(entry => entry.card_id === request.params.cardId) && record.runtime_session_id) {
+      const session = { runtime_id: record.runtime_id, session_id: record.runtime_session_id };
+      const snapshot = await codingActions(a.context, beforeWrite).invoke(agent.readSession, [session]);
+      const runs = await Promise.all(snapshot.runs.map(run => codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, run])));
+      cards = await landRoundOffers(a.context, record, runs, beforeWrite, true);
+    }
+    return cards.find(entry => entry.card_id === request.params.cardId) ?? (() => { throw codingCardErrors.card_unknown("Suggestion not found in the session", { key: "coding.error.card-missing" }); })();
+  };
+  return [
+    a.route("coding.card-run", async (request, _api, execution, beforeWrite) => {
+      const record = selected(a, request, execution), body = bodyOf(request), zone = zoneOf(body.time_zone), held = await card(request, record, beforeWrite);
+      return { card: await runActionCard(held, { revision: Number(body.revision), values: cardInputValues(body.values, zone) }, codingCardPorts(a.context, record, held, beforeWrite, zone)) };
+    }),
+    a.route("coding.card-dismiss", async (request, _api, execution, beforeWrite) => {
+      const record = selected(a, request, execution), held = await card(request, record, beforeWrite);
+      return { card: dismissActionCard(held, codingCardPorts(a.context, record, held, beforeWrite).store) };
+    }),
+  ];
+}
+
+// Merged from routes-commands.ts
+/**
+ * Prompt commands (Coding A2, docs/design/coding-daily-basics scheme A): the project's, from the round's workspace (`.molis/commands`,
+ * then `.claude/commands`, `commands.project.list@1`), and the person's own from their home directory (`commands.personal.list@1`), each
+ * read by the Host in one call. On a name clash the project's wins. A command is only prompt text: the page fills it with what was typed
+ * and sends it as the task, with no permission, tool or model from the file. A file that cannot be read is listed with why, and the others still work.
+ */
+
+export type CodingPromptCommand = PromptCommandFile & { readonly origin: "project" | "mine" };
+
+export const commandRoutes = (a: CodingActivation): PluginRouteBinding[] => [
+  a.route("coding.commands", async (request, _api, _execution, beforeWrite) => {
+    const actions = codingActions(a.context, beforeWrite), workspace = typeof request.query?.workspace === "string" ? request.query.workspace : "";
+    // The person's own: none when this installation was not given `commands:read`; the project's: none for a folder that is not its.
+    const none = (error?: unknown) => { if (error !== undefined) rethrowIfCancelled(error); return [] as PromptCommandFile[]; };
+    const [project, mine] = await Promise.all([workspace ? actions.invoke(projectPromptCommandsCapability, { workspace_id: workspace }).then(found => found.commands, none) : none(),
+      actions.invoke(personalPromptCommandsCapability, {}).then(found => found.commands, none)]);
+    const commands: CodingPromptCommand[] = mergePromptCommands<CodingPromptCommand>(project.map(one => ({ ...one, origin: "project" as const })), mine.map(one => ({ ...one, origin: "mine" as const })));
+    return { commands };
+  }),
+];
+
+// Merged from routes-images.ts
+/**
+ * Pictures in the composer (Coding A3, docs/design/coding-daily-basics scheme A). A picture pasted or dropped is kept by the platform's
+ * material service as this installation's conversation attachment (platform capability audit §6), so it is the same after a restart
+ * and can be looked at again like a material; the round gets only its reference, and the Agent Host reads the bytes for the model.
+ */
+
+/** The largest picture a round takes; a larger one is shrunk on the page first, at the person's word. */
+export const IMAGE_MAX_BYTES = CONVERSATION_ATTACHMENT_LIMITS.image_bytes;
+/** Base64 of the largest picture, with room for its padding. */
+const DATA_MAX = Math.ceil(IMAGE_MAX_BYTES / 3) * 4 + 4; // under the action schema's 7 000 000
+
+export const imageRoutes = (a: CodingActivation): PluginRouteBinding[] => [
+  // Keep one picture: the platform reads its type from the bytes; anything that is not a picture the model can be shown is refused.
+  a.route("coding.attachments", async (request, _api, execution) => {
+    selected(a, request, execution);
+    const body = bodyOf(request), attach = a.context.services?.materials?.attach;
+    if (!attach) throw codingErrors.invalid("Image service is missing", { key: "common.error.invalid" });
+    const name = filled(body.name, "coding.field.image"), data = text(body.data, "coding.field.image", DATA_MAX);
+    if (Math.floor(data.length * 3 / 4) - (data.endsWith("==") ? 2 : data.endsWith("=") ? 1 : 0) > IMAGE_MAX_BYTES) throw codingErrors.invalid("Image exceeds the size limit", { key: "coding.server.image-too-large", args: { mb: 5 } });
+    const signal = request.execution?.signal;
+    const kept = await attach({ file_name: name, data_base64: data }, { signal, expected_kind: "image" });
+    if (kept.kind !== "image" || !(CONVERSATION_ATTACHMENT_IMAGE_TYPES as readonly string[]).includes(kept.media_type)) throw codingErrors.invalid("Unsupported image type", { key: "coding.server.image-only" });
+    return { image: { title: kept.title, media_type: kept.media_type, byte_length: kept.byte_length, attachment: kept.ref } };
+  }),
+  // One read of the round, then its attachments. Agent Host checks which session owns the round.
+  a.route("coding.round-images", async (request, _api, execution, beforeWrite) => {
+    const record = selected(a, request, execution), read = a.context.services?.materials?.readAttachment;
+    if (!read) throw codingErrors.invalid("Image service is missing", { key: "common.error.invalid" });
+    if (!record.runtime_session_id) throw codingErrors.invalid("Session has no execution", { key: "coding.server.session-no-run" });
+    const session = { runtime_id: record.runtime_id, session_id: record.runtime_session_id };
+    const run = await codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, { session_id: session.session_id, run_id: request.params.runId! }]);
+    const images = [];
+    for (const image of run.frozen.image_materials ?? []) {
+      try {
+        const content = await read(image.attachment, { as: "image" });
+        images.push({ material_id: image.material_id, title: image.title, media_type: content.image!.media_type, data: Buffer.from(content.image!.bytes).toString("base64") });
+      } catch (error) {
+        if (!(error instanceof ActionError) || !["material.attachment.not_found", "material.attachment.unreadable", "material.attachment.not_image"].includes(error.code)) throw error;
+      }
+    }
+    return { images };
+  }),
+];
+
+// Merged from routes-sources.ts
+/**
+ * A source an answer cites (91-4 CUI-11), read when the person opens its marker or the list at the answer's end. Only a material the
+ * round gave a citation address is read, at the revision the round read; the Agent Host checks which session owns the round.
+ */
+export const sourceRoutes = (a: CodingActivation): PluginRouteBinding[] => [
+  a.route("coding.cited-source", async (request, _api, execution, beforeWrite) => {
+    const record = selected(a, request, execution), id = request.query.material;
+    if (!record.runtime_session_id) throw codingErrors.invalid("Session has no execution", { key: "coding.server.session-no-run" });
+    const session = { runtime_id: record.runtime_id, session_id: record.runtime_session_id };
+    const run = await codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, { session_id: session.session_id, run_id: request.params.runId! }]);
+    // Only a material the Host addressed for this round's answer (its frozen `cite`) is read here.
+    const material = run.frozen.text_materials.find(item => item.material_id === id && item.cite);
+    if (!material?.material_ref || !material.read_revision) throw codingErrors.invalid("Material is not cited by this round", { key: "coding.citation.not-cited" });
+    return { title: material.title ?? "", ...await readCitedSource(a.context, material.material_ref, material.read_revision, codingActionControl(beforeWrite)) };
+  }),
+];
+
+// Merged from routes-subtask-conversation.ts
+/** Coding supplies only its owned parent reference. The Host owns child history, admission and original requests. */
+export function subtaskConversationRoutes(a: CodingActivation): PluginRouteBinding[] {
+  const target = (request: PluginRouteRequest, execution: CodingExecution) => {
+    const record = selected(a, request, execution);
+    if (!record.runtime_session_id) throw codingErrors.invalid("Session has no subtasks to merge", { key: "coding.server.no-subtasks" });
+    return { sessionId: record.session_id, session: { runtime_id: record.runtime_id, session_id: record.runtime_session_id },
+      run: { session_id: record.runtime_session_id, run_id: text(request.params.runId, "coding.field.original-run") },
+      child: text(request.params.childId, "coding.field.subtask") };
+  };
+  return [
+    a.route("coding.read-subtask-conversation", async (request, api, execution) => {
+      const { session, run, child } = target(request, execution);
+      return api.invoke(agent.readSubagentConversation, [session, run, child]);
+    }),
+    a.route("coding.wait-subtask-conversation", async (request, api, execution) => {
+      const { session, run, child } = target(request, execution);
+      return api.invoke(agent.waitSubagentConversation, [session, run, child, request.query.since ?? null, Number(request.query.timeout ?? 25_000)]);
+    }),
+    a.route("coding.check-subtask-request", async (request, api, execution) => {
+      const { session, run, child } = target(request, execution);
+      return api.invoke(agent.checkSubagentRequest, [session, run, child, text(request.query.request_id, "coding.field.original-run")]);
+    }),
+    a.route("coding.command-subtask", async (request, api, execution) => {
+      const { sessionId, session, run, child } = target(request, execution);
+      // The public Host Action validates this payload. Its original input is the protected route envelope, never this cast.
+      const command = bodyOf(request) as AgentSubagentCommand, result = await api.invoke(agent.commandSubagent, [session, run, child, command]);
+      if (result.state === "applied") a.subtasks.follow(sessionId, session, run, child);
+      if (result.state !== "not-applied" || !result.problems || command.kind !== "answer") return result;
+      const questions = await api.invoke(agent.readSubagentConversation, [session, run, child]).then(value => value.questions.find(question => question.pending_id === command.pending_id)?.questions).catch(() => undefined);
+      return { ...result, details: { problems: result.problems, ...(questions ? { questions } : {}) } };
+    }),
+  ];
+}
+
+// Merged from observation-job.ts
+/** Independently refresh derived directory facts, even when no page polls Coding. Queries never keep this job. */
+export function startCodingObservation(a: CodingActivation): void {
+  const { context, execution, projectId } = a, api = context.services?.actions;
+  if (!api || !context.services?.background) return;
+  const job = context.services.background.keep("observe", async control => {
+    const beforeWrite = Object.assign(control.beforeEffect, { assert_current: control.assert_authority_current, signal: control.signal });
+    while (!control.signal.aborted) {
+      await setTimeout(5_000, undefined, { signal: control.signal, ref: false });
+      try {
+        await readCodingSessions(a, execution, beforeWrite, true);
+        for (const runtimeId of new Set(execution.sessions.list(projectId).filter(record => record.runtime_session_id).map(record => record.runtime_id))) {
+          a.waits.wakeLoop(api, execution, runtimeId);
+        }
+      } catch {
+        // Leave the last recorded facts intact; a later observation can recover without a page reopening.
+        if (control.signal.aborted) return;
+      }
+    }
+  });
+  void job.done.catch(() => {}); // The platform ends it on stop or withdrawal; there is no business failure record.
+  try {
+    const goalJob = context.services.background.keep("observe-goals", async control => {
+      const beforeWrite = Object.assign(control.beforeEffect, { assert_current: control.assert_authority_current, signal: control.signal });
+      while (!control.signal.aborted) {
+        await setTimeout(5_000, undefined, { signal: control.signal, ref: false });
+        try {
+          const ids = execution.sessions.list(projectId).flatMap(record => record.goal_id ? [record.goal_id] : []);
+          await execution.goalTitles.read(ids, beforeWrite, true);
+        } catch {
+          if (control.signal.aborted) return;
+        }
+      }
+    });
+    void goalJob.done.catch(() => {});
+  } catch {
+    // goals:read is optional: Coding keeps observing sessions even when Goals is absent or ungranted.
+  }
+}
+
+// Merged from models.ts
+/** A model the person can pick for a round, as the page lists it. */
+export interface CodingModelChoice { provider_id: string; model_id: string; label: string;
+  /** The person marked this model as taking a reasoning effort; only then is one offered and sent. */
+  reasoning_effort?: boolean;
+  /** What the person marked in model settings: true sees pictures, false does not; absent when unmarked (decision 51: sent, with a note). */
+  vision?: boolean }
+
+/**
+ * The models Coding offers, and whether one can run now: both come from `services.model` (PG-047), which holds the one list the
+ * platform keeps for every plugin, so Coding has no list of its own to disagree with it (V-13). Coding declares `model:read` and
+ * not `model:invoke`: it lists and checks models for the Agent runtime, which makes the call itself, and `complete()` stays
+ * unavailable to it. A Host with no Home lends no model service; the list is then empty and no model can be chosen.
+ */
+export function codingModels(context: PluginStartContext) {
+  const service = () => context.services?.model;
+  const list = (): readonly CodingModelChoice[] => (service()?.choices() ?? []).map(({ provider_id, model_id, label, reasoning_effort, vision }) =>
+    ({ provider_id, model_id, label, reasoning_effort, ...(vision === undefined ? {} : { vision }) }));
+  return {
+    list,
+    /** A queued round and a round starting now use the same choice and keep the platform's refusal intact. */
+    requireChoice(providerId: unknown, modelId: unknown): CodingModelChoice {
+      const model = list().find(entry => entry.provider_id === providerId && entry.model_id === modelId);
+      const state = model && service()?.availability(model);
+      if (!model || !state) throw new ActionError("actions.model_required", "No model available for the round", { text_key: "common.error.model-required" });
+      if (!state.available) throw actionErrorFromAvailability(state);
+      return model;
+    },
+  };
 }

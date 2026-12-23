@@ -53,7 +53,7 @@ const BAD_ENVELOPE_SHAPES = [
   { ...VALID_ENVELOPE_SHAPE, tag: Buffer.alloc(8).toString("base64") },
 ].map(shape => Buffer.from(JSON.stringify(shape)).toString("base64"));
 const BAD_ENTRIES = [NOT_SEALED_ENVELOPE, "", ...BAD_ENVELOPE_SHAPES];
-const invalidEntry = { code: "storage.secret_entry_invalid", message: /凭据格式/u };
+const invalidEntry = { code: "storage.secret_entry_invalid", kind: "invalid", text_key: "workbench.storage.error.credential-format" };
 
 /** The env backend for one test, with its environment and cache restored afterwards. */
 function envBackend(t: TestContext) {
@@ -89,7 +89,7 @@ test("BL-secret-entry-storage-code RAC-2721 the snapshot, a read and a write ref
   envBackend(t);
   for (const bad of BAD_ENTRIES) {
     const f = fileWithBadEntry(t, bad);
-    assert.throws(() => readSealedSecretSnapshotEntry(f.home, readFileSync(f.file, "utf8"), "good"), { code: "storage.secrets_snapshot.integrity_failed" });
+    assert.throws(() => readSealedSecretSnapshotEntry(f.home, readFileSync(f.file, "utf8"), "good"), { code: "storage.secrets_snapshot.integrity_failed", text_key: "workbench.storage.error.backup-unreadable" });
     const store = createLazyFileSecretStore(f.home);
     assert.throws(() => store.get("bad"), invalidEntry, "a bad entry is refused, not reported as missing");
     const before = readFileSync(f.file, "utf8");
@@ -114,10 +114,10 @@ test("BL-secret-entry-storage-code a well-formed envelope with an invalid authen
   const { home, file } = fileWithBadEntry(t, Buffer.from(JSON.stringify(VALID_ENVELOPE_SHAPE)).toString("base64"));
   const before = readFileSync(file, "utf8");
   const store = createLazyFileSecretStore(home);
-  assert.throws(() => store.get("bad"), { code: "storage.secret_entry_decryption_failed", message: /无法解密/u });
+  assert.throws(() => store.get("bad"), { code: "storage.secret_entry_decryption_failed", kind: "invalid", text_key: "workbench.storage.error.credential-key" });
   assert.equal(store.get("good"), "good-plaintext");
   assert.equal(store.get("never-written"), null);
-  assert.throws(() => readSealedSecretSnapshotEntry(home, before, "good"), { code: "storage.secrets_snapshot.integrity_failed" });
+  assert.throws(() => readSealedSecretSnapshotEntry(home, before, "good"), { code: "storage.secrets_snapshot.integrity_failed", text_key: "workbench.storage.error.backup-unreadable" });
   assert.equal(readFileSync(file, "utf8"), before);
 });
 

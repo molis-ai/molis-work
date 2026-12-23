@@ -4,8 +4,7 @@ import type { ActionCallContext, ActionView } from "@molis-ai/molis-work-contrac
 import { defineKitReportAction, KIT_REPORT_INPUT_TYPE, KIT_REPORT_OUTPUT_TYPE, type KitReport, type KitReportedEntry } from "@molis-ai/molis-work-contracts/platform/kit-report";
 import type { PromptOverridesFile } from "@molis-ai/molis-work-contracts/services/prompts";
 import type { KitCatalog, PluginPackageExport } from "@molis-ai/molis-work-contracts/services/kit";
-import { agentMcpKitEntries, homeAgentDefinitions, molisWorkHostProjectReference, pluginPackageExport, promptOverrideActions } from "@molis-ai/molis-work-app-local-host";
-import { gatherKit } from "@molis-ai/molis-work-service-kit";
+import { agentMcpKitEntries, gatherKit, homeAgentDefinitions, molisWorkHostProjectReference, pluginPackageExport, promptOverrideActions } from "@molis-ai/molis-work-app-local-host";
 import { CONTENT_PLUGIN_ID, contentBundle } from "./fixtures/content-package.js";
 import { homeProbe } from "./fixtures/home-runtime.js";
 import { servePartition } from "./fixtures/partition-plugin-fixture-b.js";
@@ -18,7 +17,6 @@ import { packageAuthor } from "./fixtures/code-package.js";
 const FAKE = defineKitReportAction("fake.kit.report", "假上报者", []);
 const NONE = { tools: [], permissions: [], connector_categories: [] };
 const rejects = (code: string) => (error: unknown) => (error as { code?: string }).code === code;
-const refused = (error: unknown) => typeof (error as { code?: unknown }).code === "string";
 
 /** A prompt entry a plugin's reporter might send, claiming whatever the case needs. */
 const prompt = (entry_id: string, extra: Partial<KitReportedEntry> & Record<string, unknown> = {}): KitReportedEntry => ({ kind: "prompt", entry_id, name: entry_id, description: "",
@@ -43,7 +41,9 @@ const fakeEntries = (kit: KitCatalog) => kit.entries.filter(row => row.reporter.
 
 test("S-kit-catalog 1: an Agent, a plugin and an MCP client cannot list the kit", { timeout: 120_000 }, async t => {
   const h = await kitHost(t);
-  for (const audience of ["agent", "plugin", "mcp"] as const) await assert.rejects(h.kit({ ...h.person, audience }), refused, audience);
+  for (const audience of ["agent", "plugin", "mcp"] as const) {
+    await assert.rejects(h.kit({ ...h.person, audience }), rejects(audience === "plugin" ? "host.plugin_caller_invalid" : "actions.forbidden"), audience);
+  }
 });
 
 test("S-kit-catalog 2: a reporter the person cannot see is not called", { timeout: 120_000 }, async t => {
@@ -184,10 +184,10 @@ test("S-kit-catalog 9: listing the kit in a real Host makes no network request",
 test("S-kit-catalog 10: an Agent cannot export a package or move prompt edits; a confirmation needs the person's own act", { timeout: 120_000 }, async t => {
   const h = await kitHost(t), agent = { ...h.person, audience: "agent" as const };
   const file: PromptOverridesFile = { format: "molis.prompt-overrides", format_version: 1, exported_at: new Date().toISOString(), overrides: [] };
-  await assert.rejects(h.invoke(pluginPackageExport, { install_id: "any" }, agent), refused);
-  await assert.rejects(h.invoke(promptOverrideActions.export, {}, agent), refused);
-  await assert.rejects(h.invoke(promptOverrideActions.preview, { file }, agent), refused);
-  await assert.rejects(h.invoke(promptOverrideActions.confirm, { preview_id: "x", row_ids: ["y"] }, agent), refused);
+  await assert.rejects(h.invoke(pluginPackageExport, { install_id: "any" }, agent), rejects("actions.forbidden"));
+  await assert.rejects(h.invoke(promptOverrideActions.export, {}, agent), rejects("actions.forbidden"));
+  await assert.rejects(h.invoke(promptOverrideActions.preview, { file }, agent), rejects("actions.forbidden"));
+  await assert.rejects(h.invoke(promptOverrideActions.confirm, { preview_id: "x", row_ids: ["y"] }, agent), rejects("actions.forbidden"));
   const { preview_id } = await h.invoke<{ preview_id: string }>(promptOverrideActions.preview, { file });
   const { user_action: _drop, ...noAct } = h.person;
   await assert.rejects(h.invoke(promptOverrideActions.confirm, { preview_id, row_ids: ["y"] }, noAct), rejects("actions.forbidden"));
@@ -231,7 +231,7 @@ test("S-kit-catalog 12: a prompt edits preview is the maker's, in their project,
   const fresh = await h.invoke<Preview>(promptOverrideActions.preview, { file: fileOf(1, now.default_hash) });
   const confirm = (caller: ActionCallContext) => h.invoke(promptOverrideActions.confirm, { preview_id: fresh.preview_id, row_ids: [fresh.rows[0]!.row_id] }, caller);
   await assert.rejects(confirm({ ...h.person, actor_id: "someone-else" }), rejects("prompts.overrides_preview_unknown"));
-  await assert.rejects(confirm({ ...h.person, project_id: h.f.other.project_id }), error => rejects("prompts.overrides_preview_unknown")(error) || refused(error) || rejects("actions.scope_mismatch")(error));
+  await assert.rejects(confirm({ ...h.person, project_id: h.f.other.project_id }), error => rejects("prompts.overrides_preview_unknown")(error) || rejects("actions.scope_mismatch")(error));
   // A newer preview takes the place only of the same person's earlier one in the same project: someone else's preview here,
   // or this person's preview in another project, leaves this one held.
   await h.invoke(promptOverrideActions.preview, { file: fileOf(1, now.default_hash) }, { ...h.person, actor_id: "someone-else" });

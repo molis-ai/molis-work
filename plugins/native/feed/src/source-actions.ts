@@ -1,20 +1,18 @@
 import { objectSchema as closed, createActionDefinition } from "@molis-ai/molis-work-plugin-sdk";
 import { feedErrors } from "./contract/feed.js";
-import { FEED_PLUGIN_ID } from "./identity.js";
+import { FEED_PLUGIN_ID } from "./constants.js";
 import { isAccountConnectorSyncKind } from "./contract/sources.js";
 import { ActionError, bindActionHandler, retainActionAuthority, type ActionAudience, type ActionExecutionContext, type ActionDefinition, type ActionHandlerBinding, type InferActionInput, type ActionSchema, type EffectClass } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { FeedApplication } from "./application.js";
 import type { FeedConnectorSync } from "./connector-sync.js";
 import type { FeedSourceRecord, SourceHistoryDecision } from "./projection.js";
-import { addAccountInput, registerInput, scheduleInput, sourceId as id, updateSourceInput } from "./action-schema.js";
-import type { FeedSourceSyncResult } from "./source-ports.js";
-import { removeFeedSource } from "./source-removal.js";
+import { addAccountInput, registerInput, scheduleInput, sourceId as id, updateSourceInput } from "./page-schema.js";
+import type { FeedSourceSyncResult } from "./source-sync-support.js";
+import { removeFeedSource } from "./source-history.js";
 import type { FeedSourceService } from "./source-service.js";
-import type { feedWakeAction } from "./runtime-wake.js";
-import type { ScheduleWakeupInput } from "@molis-ai/molis-work-contracts/services/scheduler";
-import { FeedSourceScheduler, type FeedSourceSchedulerResult } from "./source-scheduler.js";
+import { pullDueSource, type FeedDuePullOutcome } from "./source-scheduler.js";
 
-const syncInput = closed({ source_id: id, idempotency_key: { type: "string", maxLength: 200 }, mode: { enum: ["normal", "rebuild_cursor"] } }, ["source_id"]);
+const syncInput = closed({ source_id: id, idempotency_key: { type: "string", maxLength: 200 }, mode: { enum: ["normal", "rebuild_cursor"] }, retry_set_aside: { type: "boolean" } }, ["source_id"]);
 const source = { type: "object", properties: { source_id: { type: "string" }, name: { type: "string" }, status: { type: "string" } }, required: ["source_id"] };
 const sourceResult: ActionSchema = { type: "object", properties: { source }, required: ["source"] };
 const SHARED: readonly ActionAudience[] = ["user", "agent", "mcp"];
@@ -33,7 +31,7 @@ const define = <O>() => <const S extends ActionSchema>(suffix: string, title: st
 export interface FeedSourceRegistered { source: FeedSourceRecord; registered: boolean }
 /** Source management: the Feed page and every other caller change sources through these, never the store directly. */
 export const feedSourceActions = {
-  register: define<FeedSourceRegistered>()("register", "添加来源", "Subscribe to a source from the catalog or a web query. Return the existing source if already subscribed.", "local_write",
+  register: define<FeedSourceRegistered>()("register", "添加来源", "Subscribe to a source: a feed by its address, a web query, or an entry of the catalog. Return the existing source if already subscribed. A new source has no items until it is fetched, and is fetched only on request until a schedule is set.", "local_write",
     registerInput,
     { type: "object", properties: { source, registered: { type: "boolean" } }, required: ["source", "registered"] }),
   add_account: define<FeedSourceRegistered>()("add_account", "添加账号来源", "Add a source for an account-based service. Use its integration catalog ID for service. Reuse a source with the same service and name. Fetching requires the person to choose an account in source settings.", "local_write",
@@ -52,10 +50,11 @@ export const feedSourceActions = {
     closed({ source_id: id, enabled: { type: "boolean" } }, ["source_id", "enabled"]), sourceResult),
   disconnect: define<{ source: FeedSourceRecord }>()("disconnect", "断开来源账号", "断开账号型来源所用的账号；公开来源请暂停或删除", "local_write",
     closed({ source_id: id }, ["source_id"]), sourceResult, LOCAL),
-  sync: define<FeedSourceSyncResult>()("sync", "立即拉取", "Fetch new items from the source now and apply current capture rules. Retrying with the same idempotency_key does not fetch again, and items already received are not duplicated.", "local_write",
+  sync: define<FeedSourceSyncResult>()("sync", "立即拉取", "Fetch new items from the source now and apply current capture rules. Retrying with the same idempotency_key does not fetch again, and items already received are not duplicated. A message of an account source that keeps failing to be read in is set aside and later ones still arrive; retry_set_aside also tries those again.", "local_write",
     syncInput, { type: "object" }, undefined, undefined, "concurrent", { cost: "metered" }),
-  tick: define<FeedSourceSchedulerResult>()("tick", "执行到期拉取", "执行已启用来源的到期拉取计划，并更新下次拉取时间", "local_write",
-    closed({}, []), closed({ due: { type: "integer" }, completed: { type: "integer" }, failed: { type: "integer" }, skipped: { type: "integer" } }, ["due", "completed", "failed", "skipped"]), LOCAL, ["feed:read", "feed:write"], "concurrent", { cost: "metered" }),
+  // Each source records its own failure, so a wake that got as far as pulling is over whatever came of it.
+  wake: define<{ outcome: FeedDuePullOutcome }>()("wake", "拉取到期来源", "平台到点叫醒 Feed 时拉取这一个来源，并把它的下一次往后排", "local_write",
+    closed({ source_id: id, due_at: { type: "string", minLength: 1 } }, ["source_id", "due_at"]), closed({ outcome: { enum: ["completed", "failed", "skipped"] } }, ["outcome"]), ["plugin"], ["feed:read", "feed:write"], "concurrent", { cost: "metered" }),
 } as const;
 export const FEED_SOURCE_ACTIONS: readonly ActionDefinition[] = Object.values(feedSourceActions);
 
@@ -67,17 +66,11 @@ export interface FeedSourceActionPorts {
   accountSources?: Pick<import("@molis-ai/molis-work-contracts/platform/plugin-source-pull").PluginConnectorSourceClient, "catalog">;
   /** Wraps the commit of a deletion with what releasing its history found; the Runtime Feed hands it to the history port. */
   retire?: Parameters<typeof removeFeedSource>[3];
-  /** The command the platform's clock wakes (Runtime Feed only): it does what a tick does, as the plugin. */
-  wake?: ReturnType<typeof feedWakeAction>;
-  /** Effective clock for one wakeup invocation, derived from the executing scheduler job. */
-  wakeAt?: (input: ScheduleWakeupInput) => Date;
-  /** Arms or clears the next wake registration once a wakeup finishes its due pulls. */
-  afterWake?: (caller: ActionExecutionContext, jobId: string) => Promise<void>;
+  /** Registers each source's next time again once a wake finished. */
+  afterWake?: () => void;
 }
 
 export function createFeedSourceHandlers(board: string, ports: FeedSourceActionPorts): ActionHandlerBinding[] {
-  // Retain the scheduler's existing overlap guard across tick invocations, without holding the project's command queue during network waits.
-  const scheduledSources = new Set<string>();
   // Judgments a source change starts keep this call's authority, pinned to the Feed action that started them. A change that only writes
   // answers synchronously, so the Runtime's transaction can hold it whole; one that waits (a pull) re-checks its caller first.
   const bindSource = <I, O>(definition: ActionDefinition<I, O>, handle: (input: I, caller: ActionExecutionContext) => O) =>
@@ -88,28 +81,25 @@ export function createFeedSourceHandlers(board: string, ports: FeedSourceActionP
       return await handle(input, retainActionAuthority(caller, definition, caller.beforeEffect));
     });
   const a = feedSourceActions;
-  const sync = async (input: InferActionInput<typeof syncInput>, caller: ActionExecutionContext, explicitKey?: string) => {
+  const sync = async (input: InferActionInput<typeof syncInput>, caller: ActionExecutionContext, explicitKey?: string, beforeEffect = caller.beforeEffect) => {
     const idempotencyKey = explicitKey ?? (input.idempotency_key?.trim() || crypto.randomUUID());
     const current = ports.feed().sources.get(board, input.source_id);
     if (current.sync_kind === "public_source") {
-      return await ports.sources(caller).sync(input.source_id, { idempotencyKey, beforeEffect: caller.beforeEffect, signal: caller.signal });
+      return await ports.sources(caller).sync(input.source_id, { idempotencyKey, beforeEffect, signal: caller.signal });
     }
     if (isAccountConnectorSyncKind(current.sync_kind)) {
-      return await ports.connectorSync(caller).sync(input.source_id, { idempotencyKey, beforeEffect: caller.beforeEffect, signal: caller.signal,
-        mode: input.mode === "rebuild_cursor" ? "rebuild_cursor" : "normal" });
+      return await ports.connectorSync(caller).sync(input.source_id, { idempotencyKey, beforeEffect, signal: caller.signal,
+        mode: input.mode === "rebuild_cursor" ? "rebuild_cursor" : "normal", retry_set_aside: input.retry_set_aside });
     }
-    throw feedErrors.source_not_syncable("这个来源没有同步能力");
+    throw feedErrors.source_not_syncable("Source does not support pulling", { key: "feed.error.source-not-syncable" });
   };
-  const tick = (caller: ActionExecutionContext, at: Date = new Date()) => new FeedSourceScheduler(board, () => ports.sources(caller),
-    (source, key, authority) => sync({ source_id: source.source_id }, { ...caller, beforeEffect: authority.beforeEffect }, key), undefined, scheduledSources)
-    .tick(at, caller);
   return [
     bindWaiting(a.register, (input, caller) => ports.sources(caller).register(input)),
     bindWaiting(a.add_account, async (input, caller) => {
       const sources = (await ports.accountSources?.catalog())?.filter(entry => !entry.setup && entry.service_id === input.service);
       const entry = input.integration_id === undefined && sources?.length === 1 ? sources[0]
         : sources?.find(entry => entry.integration_id === (input.integration_id ?? input.service));
-      if (!entry) throw feedErrors.source_invalid_configuration("请选择该服务在目录中登记的账号来源");
+      if (!entry) throw feedErrors.source_invalid_configuration("Account source not found in the service catalog", { key: "feed.error.account-source-required" });
       return ports.sources(caller).addAccount({ ...input, integration_id: entry.integration_id });
     }),
     bindWaiting(a.update, async (input, caller) => {
@@ -121,26 +111,18 @@ export function createFeedSourceHandlers(board: string, ports: FeedSourceActionP
     bindSource(a.enabled, (input, caller) => ({ source: ports.sources(caller).setEnabled(input.source_id, input.enabled) })),
     bindSource(a.disconnect, (input, caller) => {
       if (!isAccountConnectorSyncKind(ports.feed().sources.get(board, input.source_id).sync_kind)) {
-        throw feedErrors.source_invalid_state("公开来源不需要断开账号；可以暂停或删除");
+        throw feedErrors.source_invalid_state("Cannot disconnect a public source", { key: "feed.error.public-source-disconnect" });
       }
       return { source: ports.sources(caller).disconnect(input.source_id) };
     }),
     bindWaiting(a.sync, sync),
-    bindWaiting(a.tick, (_, caller) => tick(caller)),
-    // Each source records its own failure, so a wakeup that got as far as pulling is `ok`.
-    ...(ports.wake ? [bindWaiting(ports.wake, async (input, caller) => {
-      // Only the platform's clock, which wakes Feed as Feed itself, or Feed itself wakes its sources (12-05 review): another plugin is refused
-      // before anything is pulled.
-      if (caller.principal?.kind !== "plugin" || caller.principal.plugin_uuid !== FEED_PLUGIN_ID) throw new ActionError("actions.forbidden", "只有平台的定时器或 Feed 自己能叫醒 Feed 拉取来源");
-      const at = ports.wakeAt ? ports.wakeAt(input) : new Date();
+    bindWaiting(a.wake, async (input, caller) => {
+      // Only Feed itself, woken by the platform for this source, pulls it on its plan: another plugin is refused before anything is read.
+      if (caller.principal?.kind !== "plugin" || caller.principal.plugin_uuid !== FEED_PLUGIN_ID) throw new ActionError("actions.forbidden", "Only Feed can wake its source pulls", { text_key: "common.error.forbidden" });
       try {
-        const result = await tick(caller, at);
-        await ports.afterWake?.(caller, input.job_id);
-        return { status: "ok" as const, detail: `到期 ${result.due}，完成 ${result.completed}，失败 ${result.failed}，跳过 ${result.skipped}` };
-      } catch (error) {
-        await ports.afterWake?.(caller, input.job_id).catch(() => undefined);
-        throw error;
-      }
-    })] : []),
+        // The plan's guard holds the pull's own writes only: what the pull brought in is judged after it, when the source has moved on.
+        return { outcome: await pullDueSource(ports.sources(caller), (source, key, authority) => sync({ source_id: source.source_id }, caller, key, authority.beforeEffect), input.source_id, input.due_at, caller) };
+      } finally { ports.afterWake?.(); }
+    }),
   ];
 }

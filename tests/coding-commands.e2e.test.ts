@@ -4,8 +4,8 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:http";
-import { withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
-import { asideReply } from "./fixtures/ending-review.js";
+import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
+import { asideReply } from "./fixtures/background-calls.js";
 import { openCoding } from "./fixtures/coding-browser.js";
 import { CODING_BOX, CODING_COMPOSER, CODING_SEND, codingControl, CODING_MODEL } from "./fixtures/coding-composer.js";
 import { shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
@@ -52,7 +52,7 @@ test("Coding A1 A2 B35-R7 the / menu sends the exact prompt and /init writes onl
     if (!proposedInit && raw.includes("在工作区根目录起草一份 AGENTS.md")) {
       proposedInit = true;
       res.end(turn("", { path: "AGENTS.md", text: instructions }));
-    } else res.end(turn("补好了。"));
+    } else res.end(turn("**补好了**。<script>bad()</script>"));
   });
   await new Promise<void>(resolve => model.listen(0, "127.0.0.1", resolve));
   t.after(async () => { model.closeAllConnections(); await new Promise<void>(resolve => model.close(() => resolve())); });
@@ -152,6 +152,10 @@ test("Coding A1 A2 B35-R7 the / menu sends the exact prompt and /init writes onl
   await waitFor(`document.querySelector('.coding-turn[data-kind=user]')?.textContent.includes('给文件补测试')`, 60_000);
   assert.ok(calls.some(raw => raw.includes(JSON.stringify(filled).slice(1, -1))), "the model is given the command's prompt");
 
+  // PG062-07: the installed browser entry renders Markdown from the live answer.
+  await waitFor(`document.querySelector('.coding-turn[data-kind=assistant] strong')?.textContent==='补好了'`, 60_000);
+  assert.equal(await evaluate(`document.querySelector('.coding-turn[data-kind=assistant] script')===null`), true);
+
   // ⌫ in an empty box takes a chosen command off again.
   await type("");
   await keys("/review-ui");
@@ -163,8 +167,8 @@ test("Coding A1 A2 B35-R7 the / menu sends the exact prompt and /init writes onl
 
   // A1 /init: a built-in prompt command. It takes the first way of working that writes, so its draft reaches the repository only
   // through the review card; the round's task is the drafting prompt, shown under the words before it goes.
-  // The first round has ended (its pill goes): /init is not offered while one runs.
-  await waitFor(`document.querySelector('[data-coding-phase]')?.hidden===true`, 60_000);
+  // The first round has ended (its closing card stands): /init is not offered while one runs.
+  await waitFor(`Boolean(document.querySelector('[data-coding-turns] > [data-run]:last-of-type .coding-run-card'))`, 60_000);
   await type("");
   await keys("/init");
   await owner.waitFor(`[...document.querySelectorAll(${JSON.stringify(`${MENU} [data-composer-command] .mw-menu__shortcut`)})].some(n=>n.textContent==='/init')`, 10_000);
@@ -203,6 +207,35 @@ test("Coding A1 A2 B35-R7 the / menu sends the exact prompt and /init writes onl
     if (written === undefined) await new Promise(resolve => setTimeout(resolve, 50));
   }
   assert.equal(written, review.document.after_text, "approval writes the exact reviewed file");
+
+  // The approved edit becomes a reviewable change. Split and unified use the same snapshot and keep the line remark.
+  await waitFor(`document.querySelectorAll('[data-coding-outcome] [data-coding-change-open]').length >= 2`, 60_000);
+  await evaluate(`document.querySelector('[data-coding-outcome] [data-coding-change-open]').click()`);
+  await waitFor(`document.querySelector('[data-coding-change-body]')?.textContent.includes('Run the repository tests.')`, 30_000);
+  await evaluate(`document.querySelector('[data-coding-change-save]').click()`);
+  await waitFor(`!!document.querySelector('[data-coding-change-body] [data-line-side="after"]')`, 30_000);
+  await evaluate(`document.querySelector('[data-coding-change-body] [data-line-side="after"]').click()`);
+  await waitFor(`!!document.querySelector('[data-coding-feedback-list] textarea')`, 10_000);
+  await evaluate(`(() => {
+    const field = document.querySelector('[data-coding-feedback-list] textarea');
+    field.value = '保留这一行'; field.dispatchEvent(new Event('input', { bubbles: true }));
+    const original = window.fetch;
+    window.changeReads = 0;
+    window.fetch = (input, init) => {
+      if (String(input?.url || input).includes('/changeset')) window.changeReads++;
+      return original(input, init);
+    };
+    window.restoreReads = () => { window.fetch = original; };
+  })()`);
+  for (const layout of ["split", "unified"]) {
+    await evaluate(`document.querySelector('[data-coding-change-layout="${layout}"]').click()`);
+    await waitFor(`!!document.querySelector('[data-coding-change-body] [data-mode="${layout}"]')`, 10_000);
+    assert.equal(await evaluate(`document.querySelector('[data-coding-feedback-list] textarea').value`), "保留这一行");
+    assert.equal(await evaluate(`document.querySelector('[data-coding-change-patch]').disabled`), false);
+  }
+  assert.equal(await evaluate(`window.changeReads`), 0);
+  await evaluate(`window.restoreReads(); document.querySelector('[data-coding-change-close]').click()`);
+  await waitFor(`document.querySelector('[data-coding-change-reader]').hidden`, 10_000);
 
   // Coding promptCommands reliability: failed /commands read does not lock retries for 30s,
   // and switching workspace while a /commands read is in flight discards the stale response and refetches the new workspace.

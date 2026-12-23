@@ -1,5 +1,6 @@
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import assert from "node:assert/strict";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import test from "node:test";
 import { randomUUID } from "node:crypto";
 import { MolisWorkLocalHost, assistantServiceFor, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
@@ -73,7 +74,7 @@ test(`source snapshot withdrawal: ${scenario}`, { timeout: 60_000 }, async t => 
     ? { name: "list-memories", input: {} } : turn === 2
       ? scenario === "propose" ? { name: "suggest-memory", input: { text, scope: "personal", why: "以后交付时使用", applies: "交付答复时" } }
         : { name: "remember", input: { text, said: text, scope: "personal" } } : "已处理。";
-  }, undefined, home.host.configurePersonalPlanning(home.home, withMolisWorkProjectCatalog));
+  }, home.host.configurePersonalPlanning(home.home, withMolisWorkProjectCatalog));
   const sent = await home.web.post<AssistantSendResult>("/api/assistant/send", { text: scenario === "unrelated" ? `${text}。` : "整理本周安排", request_id: randomUUID() });
   await modelReached.promise;
   const unrelatedText = "顺便列出明天的安排";
@@ -95,7 +96,7 @@ test(`source snapshot withdrawal: ${scenario}`, { timeout: 60_000 }, async t => 
   const withdrawnId = scenario === "unrelated" ? (await current.service.read(sent.work.work_id)).rounds.flatMap(round => round.turns)
     .find(turn => turn.text === unrelatedText)!.steer!.id : inputId;
   await assert.rejects(home.web.post<AssistantWorkView>(`/api/assistant/works/${sent.work.work_id}/control`,
-    { kind: "withdraw", run_id: sent.run_id!, input_id: withdrawnId }), /这条补充已经放进上下文，撤不回了/);
+    { kind: "withdraw", run_id: sent.run_id!, input_id: withdrawnId }), { status: 409, code: "agent.input_applied", message: readWorkbenchText("workbench.agent-host.error.input-applied", "zh") });
   const afterRequest = await adapter.inputs!.read!({ session_id: sent.work.session_id!, input_id: inputId });
   assert.ok(afterRequest?.state === "run" && ["applied", "read"].includes(afterRequest.receipt.state));
   gate.resolve();

@@ -7,7 +7,7 @@ import test, { type TestContext } from "node:test";
 import { LocalProjectDatabase, MolisWorkLocalHost, composeAgentHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { agentHostCapabilities as agent, type AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { applyRunEvent, emptyCapabilityMatrix, emptyPrologueStreamState, type PrologueEvent } from "@molis-ai/molis-work-service-agent-host";
+import { applyRunEvent, emptyCapabilityMatrix, emptyPrologueStreamState, type PrologueEvent } from "@molis-ai/molis-work-service-agent-host/testing";
 import { callerPlugin, startPlugin } from "./fixtures/plugin-callers.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
 
@@ -41,7 +41,7 @@ async function setup(t: TestContext, rounds: Record<string, Round>, sessionProje
       seen.push(`session:${session.session_id}`);
       if (session.session_id === "s-unreadable") throw new Error("store unavailable");
       // As the Prologue adapter says it of a session it cannot restore.
-      if (session.session_id !== "s1") throw new ActionError("agent.session_unknown", "找不到这条会话");
+      if (session.session_id !== "s1") throw new ActionError("agent.session_unknown", "找不到这条会话", { text_key: "" });
       return { session, owner: { project_id: sessionProject, plugin_id: OWNER_PLUGIN, install_id: "installed", actor_id: "web-user" }, title: "Evidence",
         runs: Object.keys(rounds).map(run_id => ({ session_id: "s1", run_id })) } as never;
     },

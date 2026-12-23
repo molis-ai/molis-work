@@ -1,6 +1,6 @@
 import { arraySchema, objectSchema, serviceAction } from "@molis-ai/molis-work-plugin-sdk";
 import type { ServiceActions } from "../../service-actions.js";
-import { cursor, definite_failures, segment, str } from "../action-helpers.js";
+import { cursor, definite_failures, idReceiptSchema as receipt, jsonContentTypeHeader as headers, segment, str } from "../action-helpers.js";
 
 const account = { service_id: "clickup", methods: ["oauth", "token"] } as const;
 const task = objectSchema({ id: str, name: str, status: objectSchema({ status: str }), url: str });
@@ -10,7 +10,7 @@ const comment = objectSchema({ id: str, date: str, comment_text: { type: "string
 const search = serviceAction("clickup.task.search", {
   title: "ClickUp · Find tasks", description: "Filter ClickUp workspace tasks by status, assignee or tag.",
   title_text: { key: "clickup.task.search" }, description_text: { key: "clickup.task.search.help" },
-  account, effect: "read",
+  account, effect: "read", finds: true,
   input: objectSchema({ workspace: segment, status: str, assignee: str, tag: str, cursor }, ["workspace"]),
   output: objectSchema({ items: arraySchema(summary), next_cursor: cursor }),
 }, async ({ workspace, status, assignee, tag }, { request, cursor }) => {
@@ -46,10 +46,8 @@ const read = serviceAction("clickup.task.read", {
 
 // Access is granted per workspace. ClickUp does not issue scope strings.
 const writer = { ...account, scopes: [] };
-const headers = { "content-type": "application/json" };
 const users = arraySchema({ type: "integer" });
 const fields = { name: str, status: str, due_date: { type: "integer" }, due_date_time: { type: "boolean" } } as const;
-const receipt = objectSchema({ id: str });
 const add = { method: "POST", path: "/api/v2/list/{list_id}/task", definite_failures } as const;
 const create = serviceAction("clickup.task.create", {
   title: "ClickUp · Create a task", description: "Create a task in a list. Supply due_date in Unix milliseconds.",

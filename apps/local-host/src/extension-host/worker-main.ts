@@ -23,11 +23,96 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { syncBuiltinESMExports } from "node:module";
 import { pathToFileURL } from "node:url";
 import threads, { parentPort, workerData } from "node:worker_threads";
-import { Mailslot } from "./mailslot.js";
-import { encode, sendError } from "./marshal.js";
+import type { PluginWriteOptions } from "@molis-ai/molis-work-contracts/platform/plugin";
+import {
+  callbackErrorId, encode, Mailslot, markCallbackError, sendError, sendHandlesAs,
+  type ExtensionHostDatabaseBridge, type ExtensionHostTransaction, type FromWorker, type ToWorker, type WorkerStart,
+} from "./marshal.js";
 import { Peer } from "./peer.js";
-import type { FromWorker, ToWorker, WorkerStart } from "./protocol.js";
-import { adaptFromHost } from "./worker-adapters.js";
+
+/** Maps frozen worker-side transaction, route control and file handle objects back to their opaque Host-issued tokens without adding enumerable keys. */
+const handleTokens = new WeakMap<object, string>();
+sendHandlesAs(value => handleTokens.get(value));
+
+const isThenable = (value: unknown): value is PromiseLike<unknown> => !!value && (typeof value === "object" || typeof value === "function")
+  && typeof (value as { then?: unknown }).then === "function";
+
+/** The Host's `actions.async_required`, raised here: the Host rebuilds it as its own error from the code. */
+function asyncRequired(value: PromiseLike<unknown>, message: string): Error {
+  void Promise.resolve(value).catch(() => undefined);
+  return Object.assign(new Error(message), { name: "ActionError", code: "actions.async_required", text_key: "common.error.internal" });
+}
+
+/**
+ * Run a call into the Host that calls the plugin's code back (`call` wraps that code). When the plugin's code threw, the Host rolled back
+ * and passed the error on: the plugin gets back its own error, as in process, not the Host's copy of it. An error of the Host's own (the
+ * transaction held the Host too long, and the plugin's code then threw on the ended transaction) stays the Host's.
+ */
+function ownErrors(host: (call: <R>(code: () => R) => R) => void): void {
+  let thrown: { readonly error: unknown; readonly id: number } | undefined;
+  try {
+    host(code => {
+      try { return code(); } catch (error) {
+        const sent = error instanceof Error ? error : new Error("Plugin callback failed");
+        thrown = { error, id: markCallbackError(sent) };
+        throw sent;
+      }
+    });
+  } catch (error) {
+    throw thrown && callbackErrorId(error) === thrown.id ? thrown.error : error;
+  }
+}
+
+function transactionHandle(transaction: ExtensionHostTransaction) {
+  const handle = Object.freeze({
+    get: transaction.get, all: transaction.all, run: transaction.run,
+    ...(transaction.journal ? { journal: transaction.journal } : {}),
+    get decision() { return transaction.decision(); },
+    savepoint<T>(body: () => { readonly keep: boolean; readonly value: T }): T {
+      let value!: T;
+      ownErrors(call => transaction.savepoint(() => call(() => {
+        const result = body();
+        if (isThenable(result)) throw asyncRequired(result, "Plugin savepoint must be synchronous");
+        value = result.value;
+        return result.keep === true;
+      })));
+      return value;
+    },
+  });
+  handleTokens.set(handle, transaction.token);
+  return handle;
+}
+
+function adaptDatabase(bridge: ExtensionHostDatabaseBridge) {
+  const { prepare, write, ...reads } = bridge;
+  return Object.freeze({
+    ...reads,
+    async transaction<T>(body: (transaction: unknown) => T, options?: PluginWriteOptions): Promise<T> {
+      await prepare();
+      await options?.before?.();
+      let result!: T;
+      ownErrors(call => write(transaction => call(() => {
+        result = body(transactionHandle(transaction));
+        if (isThenable(result)) throw asyncRequired(result, "Plugin transaction must be synchronous");
+      })));
+      return result;
+    },
+  });
+}
+
+/** An object the plugin uses by its members and hands back to the Host as itself (a route's control, a file's handle). */
+function adaptHandle(bridged: Record<string, unknown>) {
+  const { token, ...members } = bridged;
+  const handle = Object.freeze(members);
+  if (typeof token === "string") handleTokens.set(handle, token);
+  return handle;
+}
+
+function adaptFromHost(tag: string, bridged: Record<string, unknown>): unknown {
+  if (tag === "database") return adaptDatabase(bridged as ExtensionHostDatabaseBridge);
+  if (tag === "route_control" || tag === "blob") return adaptHandle(bridged);
+  throw new Error(`The ExtensionHost does not know the bridged service ${tag}`);
+}
 
 const start = workerData as WorkerStart;
 const mailslot = new Mailslot<ToWorker>(start.signal, start.mailslot);
@@ -67,7 +152,7 @@ const peer: Peer<"plugin"> = new Peer<"plugin">({
           scope.ended = true;
           throw error;
         }
-        if (result && (typeof result === "object" || typeof result === "function") && typeof (result as { then?: unknown }).then === "function") {
+        if (isThenable(result)) {
           void Promise.resolve(result).then(() => { scope.ended = true; }, () => { scope.ended = true; });
         } else {
           scope.ended = true;

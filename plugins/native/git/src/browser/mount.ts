@@ -1,33 +1,87 @@
-import { gitClient } from "./client.js";
-import { gitRequests } from "./request.js";
-import type { GitBrowser, GitFactoryHost, GitHost } from "./types.js";
+import { readChangeId } from "../changes.js";
+import { installConflicts, installDiff, openConflict, openDiff, stageFiles } from "./diff.js";
+import { installFormDrafts } from "./form-drafts.js";
+import { installHistory } from "./history.js";
+import { installList, installPager, openDirectoryItem, paintPager, refresh } from "./list.js";
+import { clearResultSelection, createPage, gitRequests, openKey, reading, renewSelection, type GitPage } from "./page.js";
+import { afterDecision, clearOutcome, installBranches, installPullRequest, installSource, loadSource, openPullRequest, openReview, paintFoot, paintSource, prepare, refreshPrepared, refusedElsewhere, remember, settleFocus } from "./source.js";
+import type { GitFactoryHost } from "./types.js";
+import { renderGitStage } from "./workbench.js";
 
-const uiText = globalThis.t;
-
-/** The ports Git needs on its own isolated `srcdoc` page. */
-function ports(host: GitFactoryHost, openResult: () => void, closeResult: () => void, browser: () => GitBrowser | null): GitHost {
-  return { ...host, ...gitRequests(host), openResult, closeResult,
-    showReviews: (element, refs, sessionId, workspaceId, _query, control) => host.reviews.show(element, { runIds: refs.map(ref => ref.run_id), sessionId, workspaceId },
-      { signal: control.signal, onDecision: state => browser()?.afterDecision?.({ workspaceId, sessionId, state }) }) };
-}
-
-/** Git on its own page: the root keeps whether a result is open, and a link to another plugin opens that plugin. */
-function onOwnPage(host: GitFactoryHost, root: HTMLElement): GitBrowser | null {
-  const lifetime = host.mountPluginClient(root);
-  if (!lifetime) return null;
-  lifetime.listen(root, "click", event => {
-    const button = (event.target as Element).closest<HTMLElement>("[data-companion-open]");
-    if (button) host.openPlugin?.(button.dataset.companionOpen ?? "");
+/** Wire cross-view callbacks once, mount all listeners, and bind visibility & refresh lifecycle. */
+function gitClient(page: GitPage): void {
+  const { host, lifetime, refreshButton } = page;
+  page.hooks = {
+    paintPager: () => paintPager(page),
+    paintFoot: () => paintFoot(page),
+    paintSource: () => paintSource(page),
+    refresh: () => refresh(page),
+    loadSource: epoch => loadSource(page, epoch),
+    openDiff: (path, side, options) => openDiff(page, path, side, options),
+    openConflict: (path, options) => openConflict(page, path, options),
+    openPullRequest: source => openPullRequest(page, source),
+    openReview: (source, back) => openReview(page, source, back),
+    stageFiles: (action, paths, item) => stageFiles(page, action, paths, item),
+    prepare: (operation, title, source, revision) => prepare(page, operation, title, source, revision),
+    clearOutcome: () => clearOutcome(page),
+    refusedElsewhere: (title, error) => refusedElsewhere(page, title, error),
+    remember: (prepared, workspace) => remember(page, prepared, workspace),
+    settleFocus: () => settleFocus(page),
+  };
+  installHistory(page);
+  installDiff(page);
+  installConflicts(page);
+  installFormDrafts(page);
+  installSource(page);
+  installBranches(page);
+  installPullRequest(page);
+  installPager(page);
+  installList(page);
+  lifetime.listen(host.root, "molis-work:select-item", event => {
+    const id = (event as CustomEvent<{ itemId?: string | null }>).detail?.itemId;
+    page.directoryItem = id ? readChangeId(id) : undefined;
+    if (!page.directoryItem) return;
+    event.preventDefault();
+    if (id === openKey(page)) page.directoryItem = undefined; else openDirectoryItem(page);
   });
-  const browser: GitBrowser | null = gitClient({ ...ports(host, () => { root.dataset.companionDetail = "true"; }, () => { root.dataset.companionDetail = "false"; }, () => browser), root });
-  const panel = root.querySelector<HTMLElement>("[data-git-browser]"), back = root.querySelector("[data-git-close]");
-  if (panel) panel.hidden = false;
-  if (back) back.textContent = uiText.text("git.list.back");
-  return browser;
+  lifetime.listen(refreshButton, "click", () => void refresh(page));
+  let pending = false;
+  const apply = () => {
+    if (!pending || !lifetime.visible || page.working) return;
+    pending = false;
+    if (!page.initialRead && page.lastPrepared) return refreshPrepared(page);
+    page.initialRead = false;
+    return refresh(page);
+  };
+  page.whenIdle = () => { void apply(); };
+  const changed = () => { pending = true; return apply(); };
+  lifetime.whenVisible((signal) => {
+    page.viewSignal = signal;
+    renewSelection(page, signal);
+    page.initialRead = true;
+    void changed();
+    return () => {
+      page.directoryItem = undefined;
+      page.generation++;
+      if (!lifetime.alive) clearResultSelection(page);
+      reading(page, false);
+    };
+  });
+  lifetime.signal.addEventListener("abort", host.onRefresh(changed), { once: true });
 }
 
-/** Mounts Git on its own isolated `srcdoc` page (`C-10`). */
-export function mountGit(host: GitFactoryHost): GitBrowser | null {
-  const root = host.root;
-  return typeof HTMLElement === "function" && root instanceof HTMLElement && root.matches("[data-companion]") ? onOwnPage(host, root) : null;
+/** Mount one contribution for this frame. The main view owns the draft and the pinned result. */
+export function mountGit(host: GitFactoryHost): void | null {
+  const { root } = host;
+  if (!(root instanceof HTMLElement)) return null;
+  const scope = host.mountPluginClient(root);
+  if (!scope) return null;
+  renderGitStage(host);
+  const page: GitPage = createPage({
+    ...host,
+    ...gitRequests(host),
+    showReviews: (element, workspaceId, signal) => host.reviews.show(element, { runIds: [], workspaceId, limit: 1 },
+      { signal, onDecision: () => afterDecision(page, workspaceId) }),
+  }, scope);
+  gitClient(page);
 }

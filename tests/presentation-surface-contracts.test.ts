@@ -170,6 +170,8 @@ test("IUI-01 SSC-06: a right declaration parses for every plugin alike, and an a
   assert.deepEqual(validatePresentationDeclaration({ plugin_uuid: DECLARATION_PLUGIN_ID, ui: DECLARATION_UI, actions: ownActions, presentation: declaration }), []);
   assert.equal(presenting({ objects: [] }), "");
   assert.equal(manifestProblems(declarationManifest()), "");
+  assert.equal(presenting(withObject({ status: { ...noteObject.status, map: { ...noteObject.status.map,
+    draft: { ...noteObject.status.map.draft, label: { key: "declaration-rules.note.draft" } } } } })), "", "a state may carry the owner's own word");
 });
 
 test("SCS-15 notices use the object's own actions and text keys; external effects are explicit", () => {
@@ -236,6 +238,10 @@ test("IUI-01 SSC-06: a wrong declaration is refused at install and the author is
     [withObject({ status: { ...noteObject.status, field: "title" } }), `${at}.status.field 要是本对象一个角色为 status 的字段`],
     [withObject({ status: { field: "state", map: { draft: { ring: "pending" } } } }), `${at}.status.map.draft.ring 不是状态环的状态`],
     [withObject({ status: { field: "state", map: { draft: { ring: "draft", attention: "urgent" } } } }), `${at}.status.map.draft.attention 不是平台的提醒标记`],
+    // A state's own word is the owner's, written like a field's label: a text reference under the plugin's own prefix, never a literal.
+    [withObject({ status: { field: "state", map: { draft: { ring: "draft", label: "草稿" } } } }), `${at}.status.map.draft.label 必须是文字引用`],
+    [withObject({ status: { field: "state", map: { draft: { ring: "draft", label: { key: "goals.note.draft" } } } } }),
+      `${at}.status.map.draft.label 的键要用本插件自己的文字前缀，或平台共有的 common.`],
     [withObject({ actions: [{ ref: "notes.publish@2" }] }), `${at}.actions[0].ref 要写成有效的 capability_id`],
     [withObject({ actions: [{ ref: "bad ref" }] }), `${at}.actions[0].ref 要写成有效的 capability_id`],
     [withObject({ actions: [{ ref: "notes.publish" }, { ref: "notes.publish" }] }), `${at}.actions[1].ref 重复`],
@@ -331,7 +337,7 @@ test("SSC-10 (words): every word on a composed surface is bound to its owner, or
 });
 
 test("presentationText: one line per text line from the owner's values, its words bound to the owner without throwing; stale values say so", () => {
-  const messages = { "declaration-rules.note.title": "标题", "declaration-rules.note.edited": "改了正文", "declaration-rules.note.kept": "留着" };
+  const messages = { "declaration-rules.note.title": "标题", "declaration-rules.note.edited": "改了正文", "declaration-rules.note.kept": "留着", "declaration-rules.note.draft": "草稿" };
   const revoke = installTextForTest({ locale: "zh", packs: [
     shippedPagePack("workbench", "zh"), shippedPagePack("workbench", "en"), shippedPagePack("workbench", "ja"),
     { format_version: 1, owner: DECLARATION_PLUGIN_ID, locale: "zh", messages },
@@ -350,6 +356,9 @@ test("presentationText: one line per text line from the owner's values, its word
     assert.equal(forged.split("\n")[2], unavailable, "a word under another owner's prefix shows as unavailable, never as that owner's");
     const stale = presentationText(object, { ...item, state: "stale", read_at: "2026-11-08T09:00:00.000Z" }, "zh-CN").split("\n");
     assert.deepEqual([stale.length, stale.slice(1)], [5, ["标题：周报", "draft", "改了正文", "留着（下周还要用）"]]);
+    const named = { ...object, status: { field: "state", map: { draft: { ring: "draft", label: { key: "declaration-rules.note.draft" } } } } } as OwnedPresentationObject;
+    assert.equal(presentationText(named, item, "zh-CN").split("\n")[1], "草稿", "a state with the owner's own word reads as that word");
+    assert.equal(presentationText(named, { ...item, values: { ...values, state: "published" } }, "zh-CN").split("\n")[1], "published", "a state without one keeps its value");
     assert.equal(presentationText(object, { subject: note, revision: "r1", state: "forbidden" }, null), "");
     assert.equal(presentationText(object, { subject: note, revision: "r1", state: "deleted" }, null), "");
   } finally {

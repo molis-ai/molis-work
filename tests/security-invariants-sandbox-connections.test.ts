@@ -7,8 +7,8 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginConnectionResponse } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import { createPluginConnectionsClient, runInPluginAction, type PluginConnectionDispatch, type PluginConnectionsPort } from "@molis-ai/molis-work-plugin-runtime";
-import { createPluginConnectionsPort, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
-import { pluginBindingScope } from "@molis-ai/molis-work-app-local-host";
+import { createPluginConnectionsPort, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
+import { pluginBindingScope } from "@molis-ai/molis-work-service-connectors/testing";
 import { startService } from "./fixtures/integration-plugins.js";
 import { code, codePackageServices, SERVICES_PLUGIN_ID, serviceAction, servicesCode } from "./fixtures/code-package-services.js";
 
@@ -48,8 +48,8 @@ async function rig(t: TestContext, reply: (dispatch: PluginConnectionDispatch) =
     describe: () => ({ bound: false }), release: () => {},
   };
   const gate = { install_id: INSTALL, installation_generation: "g1",
-    assertActive: () => { if (!state.active) throw new ActionError("actions.forbidden", "实例已停止"); },
-    requireGrant: (permission: string) => { if (!state.granted) throw new ActionError("actions.forbidden", `没有 ${permission}`); } };
+    assertActive: () => { if (!state.active) throw new ActionError("actions.forbidden", "实例已停止", { text_key: "" }); },
+    requireGrant: (permission: string) => { if (!state.granted) throw new ActionError("actions.forbidden", `没有 ${permission}`, { text_key: "" }); } };
   const client = createPluginConnectionsClient(manifest(), port, gate);
   const started = await (await codePackageServices(t)).start(CODE, { connections: client }, { install_id: INSTALL });
   type Options = { definition?: ReturnType<typeof COMMAND>; beforeEffect?: () => Promise<void>; outside?: boolean };
@@ -172,7 +172,7 @@ test("S-60 RAC-231 a stopped installation, a taken-back grant and a cancelled ca
   r.state.active = true;
   // The original invocation's own check (`beforeEffect`) stops the call before the port and again after it.
   let allowed = false;
-  const beforeEffect = async () => { if (!allowed) throw new ActionError("actions.forbidden", "调用已撤销"); };
+  const beforeEffect = async () => { if (!allowed) throw new ActionError("actions.forbidden", "调用已撤销", { text_key: "" }); };
   await assert.rejects(r.call(request(), { beforeEffect }), code("actions.forbidden"));
   assert.equal(r.sent.length, 0);
   allowed = true;

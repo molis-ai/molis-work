@@ -5,15 +5,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import {
-  DEMO_PROJECT_ID,
-  pluginBindingScope,
-  projectDeletedHooksFor,
-  readOriginalFile,
-  registerOriginalFile,
-  releaseOriginalFile,
-  withConnectorConnections,
-} from "@molis-ai/molis-work-app-local-host";
+import { readOriginalFile, registerOriginalFile, releaseOriginalFile } from "@molis-ai/molis-work-service-materials";
+import { DEMO_PROJECT_ID, projectDeletedHooksFor } from "@molis-ai/molis-work-app-local-host";
+import { pluginBindingScope } from "@molis-ai/molis-work-service-connectors/testing";
+import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
 import { startService } from "./fixtures/integration-plugins.js";

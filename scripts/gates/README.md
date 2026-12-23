@@ -4,22 +4,22 @@ Status: current. This folder holds the implementation of the repository guardrai
 guardrail guards, how to run it, the CI layout and the data files are in [tooling/gates/README.md](../../tooling/gates/README.md);
 this file says which module does what, what each refuses and how to change one. Since `113-2` (decision 70) every module here
 runs on the working tree alone: no merge-base comparison and no per-file count baseline (the only shrinking manifest is
-`tooling/gates/platform-plugin-names.json` for guardrail 7, checked against exact current counts in the working tree;
+`tooling/gates/platform-plugin-names.json` for Health 3 / guardrail 5, checked against exact current counts in the working tree;
 `tooling/gates/table-owners.json` is checked in both directions).
 
 ## Entry points
 
 | Entry | Runs |
 | --- | --- |
-| `scripts/check-health-gates.mjs` (`pnpm health:check`) | `security-invariants.mjs`, `table-owners.mjs`, `platform-plugin-names.mjs`, `test-import-splits.mjs`, `test-assert-matchers.mjs`, the plugin registry check (`scripts/generate-plugin-registry.mjs`), `vendored-provenance.mjs`, `translations.mjs` |
-| `scripts/check-package-boundaries.mjs` (`pnpm boundary:check`) | The test kit's import and cycle rules (`packages/test-kit/src/boundaries.ts`), `project-sqlite-driver.mjs`, `platform-plugin-imports.mjs`, `plugin-builtin-imports.mjs`, `plugin-package-integrity.mjs`, `action-contract-cycle.mjs`, and the workspace package list (`scripts/workspace-packages.mjs`) |
+| `scripts/check-health-gates.mjs` (`pnpm health:check`) | `security-invariants.mjs`, `table-owners.mjs`, `platform-plugin-names.mjs`, `test-import-splits.mjs`, `test-assert-matchers.mjs`, `home-runtime-entries.mjs`, `vendored-provenance.mjs`, `translations.mjs` |
+| `scripts/check-package-boundaries.mjs` (`pnpm boundary:check`) | The test kit's import and cycle rules (`packages/test-kit/src/boundaries.ts`), `project-sqlite-driver.mjs`, `platform-plugin-imports.mjs`, `plugin-builtin-imports.mjs`, `plugin-package-integrity.mjs`, `action-contract-cycle.mjs`, `source-import-cycle.mjs` (no circle of files in `apps/local-host/src`), and the workspace package list (`scripts/workspace-packages.mjs`) |
 | `scripts/check-secrets.mjs` (`pnpm secrets:check`) | The secret scan, with `tooling/gates/secret-allowlist.txt` |
 | `native-checks.mjs` | Rust, Swift, shell and Python checks |
 
 Every check module exports a function of a snapshot `{ files, read(file) }` (the tracked files of the working tree and a
 reader; a tracked file deleted from the tree reads as `null`) or of a repository root, and returns a list of problems. A
 module never imports another rule module; shared reading lives in `markdown.mjs`, `giant-units.mjs`
-(`isSource`), `catalog-entries.mjs` and `home-runtime-entries.mjs`.
+(`isSource`) and `home-runtime-entries.mjs`.
 
 ## Security invariants (`security-invariants.mjs`)
 
@@ -61,23 +61,26 @@ Tests: `tests/health-gates-table-owners.test.ts`.
 
 Absolute zero: no test process loads a package from both source and build. The graph walk is `scripts/test-imports/graph.mjs`,
 shared with the rewrite tool `scripts/test-imports.mjs`; rules, limits and the fix are in
-[tooling/gates/README.md](../../tooling/gates/README.md#test-import-splits-guardrail-5). Tests:
+[tooling/gates/README.md](../../tooling/gates/README.md#test-import-splits-health-4-guardrail-6). Tests:
 `tests/health-gates-test-imports-tool.test.ts`.
 
 ## Refusal assertions (`test-assert-matchers.mjs`)
 
-F-TEST-03: a refusal test must check what was refused. Two shapes accept any error, so a test of a `C-01..C-12` refusal written
+F-TEST-03: a refusal test must check what was refused. Three shapes accept any error, so a test of a `C-01..C-12` refusal written
 that way passes for the wrong reason (a `TypeError` from a typo, a missing fixture):
 
 1. One argument, `assert.throws(fn)` / `assert.rejects(p)`: nothing says which error is expected.
 2. A string second argument, `assert.throws(fn, "…")` / `assert.rejects(p, "…")`: Node treats it as a failure message only when
    nothing is thrown. A template, a string concatenation, `JSON.stringify(…)` or `undefined` counts as a string.
+3. A tautological second argument (`() => true`, `(_) => { return true; }`, `Boolean`, `Object`, `{}`, `/.*/` / catch-all regex):
+   every error passes without inspecting code, type, or message.
 
-Every tracked `tests/**` file is read from the syntax tree; the receiver is `assert` / `strict` / `nodeAssert`, `t.assert`, or any
+Every tracked test file across the workspace (`tests/**`, package `test(s)/**`, and `*.test.{ts,mts,mjs}`, excluding `specs/archive/`)
+is read from the syntax tree; the receiver is `assert` / `strict` / `nodeAssert`, `t.assert`, or any
 name the file imports from `node:assert` (`import m_x_assert from "node:assert/strict"`, `import { rejects } from "node:assert"`).
 Pass the expected error as argument 2: prefer `{ code: "…" }` (codes are the public contract, message text is not), else an
-`Error` class, `{ name: "…" }`, a `RegExp` or a validation function; a message for the no-throw case goes in argument 3. Tests:
-`tests/health-gates-test-assert-matchers.test.ts`.
+`Error` class, `{ name: "…" }`, a non-trivial `RegExp` or a validation function that actually checks the error; a message for the
+no-throw case goes in argument 3. Tests: `tests/health-gates-test-assert-matchers.test.ts`.
 
 ## Vendored packages (`vendored-provenance.mjs`)
 
@@ -91,17 +94,17 @@ Pass the expected error as argument 2: prefer `{ code: "…" }` (codes are the p
 The numbers in `patch-history.json` and the existence of a recorded commit are checked for shape only; to check them again,
 use the commands in [vendor/prologue-sdk/README.md](../../vendor/prologue-sdk/README.md). Tests: `tests/vendor-provenance.test.ts`.
 
-## Plugin registry
+## Plugin packages
 
-`pluginRegistryProblems` in `scripts/generate-plugin-registry.mjs` regenerates `apps/workbench/src/builtin-plugins.ts`,
-`apps/local-host/src/plugin-registry.generated.ts` and the built-in plugin dependencies of the three `package.json` files in
-memory and fails when the committed files differ. Fix: `node scripts/generate-plugin-registry.mjs`. Tests:
+`pluginPackageProblems` in `home-runtime-entries.mjs` checks the package declarations and factory ownership used by the standard package build.
+It rejects a second registry in the apps and any production dependency on a plugin source package.
+The tests exercise malformed inputs, stale lists, the contents of the built packages and the live installation records in
 `tests/plugin-registry-generation.test.ts`.
 
 ## Interface words (`translations.mjs`)
 
 Missing keys and argument mismatches for every declared language, and the structure of word packs; see
-[tooling/gates/README.md](../../tooling/gates/README.md#interface-words-part-of-guardrail-6). On its own:
+[tooling/gates/README.md](../../tooling/gates/README.md#interface-words-health-8-guardrail-10). On its own:
 `node scripts/gates/translations.mjs --missing`. Tests: `tests/translation-check.test.ts`.
 
 ## Package boundary modules
@@ -115,22 +118,22 @@ All of these are steps of `pnpm boundary:check`, with no baseline and no excepti
 | `plugin-builtin-imports.mjs` | `child_process` in `plugins/native/{git,coding,diff}`; `fs`, `fs/promises` and `module` in `plugins/native/git` (with or without `node:`), via `import`, `export … from`, `import()`, `require`, `process.getBuiltinModule`, or a computed specifier. Processes go through the platform's restricted execution service, files through private storage, `scratch()` and reviewed writes (109-2) | `tests/plugin-builtin-imports-boundary.test.mjs` |
 | `plugin-package-integrity.mjs` | A plugin under `plugins/` or `examples/` that ships a `manifest.json` that does not parse, has no UUID `plugin_uuid`, no `entrypoints`, is missing from `package.json` `files`, or disagrees with the `plugin_uuid` literal in `src/index.ts` | `tests/package-boundary-must-contain.test.mjs` |
 | `action-contract-cycle.mjs` | The public action contract inside a static runtime import cycle (AC-07) | `tests/package-boundary-must-contain.test.mjs` |
+| `source-import-cycle.mjs` | A circle of files that load each other, in `apps/local-host/src` or in a package split out of it (`62-4B-2`) | `tests/source-import-cycle.test.mjs` |
 
 ## On-demand tools in this folder
 
 | Module | Use |
 | --- | --- |
 | `page-assets.mjs` (with `page-assets-measure.mjs`, `page-assets-baseline.mjs`, `page-assets-policy.mjs`) | `pnpm page-assets:check`: route and total payload sizes against `tooling/gates/page-asset-budgets.json` |
-| `first-screen.mjs` | First-screen bytes sampled over HTTP (`docs/cli-and-development.md`, "首屏字节") |
+| `first-screen.mjs` | First-screen bytes sampled over HTTP (`docs/cli-and-development.md`, "First-screen bytes") |
 | `spec-coverage.mjs` | Read by `node scripts/check-spec-coverage.mjs`; see below |
 | `package-inventory.mjs` | `--table` prints the machine columns of the package inventory in `docs/system/PACKAGE-BOUNDARIES.md` §7; `--check` verifies the committed table against the code |
-| `assembly.mjs` | The files outside a built-in plugin's package that name it, used by `tests/plugin-registry-generation.test.ts` to prove a new plugin is named nowhere outside its package; not a health gate |
 
 ### Spec acceptance IDs (`spec-coverage.mjs`, report only)
 
 `node scripts/check-spec-coverage.mjs` reports whether the acceptance criteria of specs in progress have IDs and whether tests
 cite them. It exits 0 whatever it finds; `--strict` exits 1 on a problem; a wrong argument or an unreadable repository exits 2.
-It is no longer a CI step. The writing rules are in [specs/README.md](../../specs/README.md), "验收编号".
+It is no longer a CI step. The writing rules are in [specs/README.md](../../specs/README.md), "Acceptance IDs".
 
 | Problem | Meaning |
 | --- | --- |
@@ -143,7 +146,8 @@ It is no longer a CI step. The writing rules are in [specs/README.md](../../spec
 
 Archived specs (`specs/archive/<dir>/spec.md`) count as definitions only. Tests: `tests/health-gates-spec-coverage.test.ts`.
 
-## platform-plugin-names.mjs (guardrail 7)
+<a id="platform-plugin-namesmjs-guardrail-7"></a>
+## platform-plugin-names.mjs (Health 3, guardrail 5)
 
 `platformPluginNameProblems(snapshot, isSource)` counts, per platform source, the places that name a plugin (the ids come from
 the plugin directories and their Manifests' `plugin_uuid`, never written here; the two generated registries are not counted;
@@ -151,8 +155,11 @@ per User 2026-12-06 approval #18, TS comments are stripped via the TS AST and ge
 `form`/`git`/`diff`/`issues`/`pages`/`schedule`/`todo`/`inbox`/`risk`/`workflows`/`images`/`ppt` are not counted as bare strings,
 CSS/data selectors, or filenames, while plugin UUIDs, packages, `io.molis.work.*`, `<id>[.:_]<x>` compounds, legacy tokens, and
 distinct plugin names remain strictly blocked for all plugins). It also counts the words of each platform dictionary
-(`apps/workbench/resources/locales/<locale>.json`) that name a plugin by its display name in that language, read from the plugin's
-own `<prefix>.directory.name` (user 2026-12-14, decision 97; the generic short ids above are left out here too). It compares each file with its line in
+(`apps/workbench/resources/locales/<locale>.json`, `horizontal/plugin-studio/locales/<locale>.json`, and
+`modules/shelf/locales/<locale>.json`; dev component-board samples under `apps/workbench/resources/locales/catalog/` are
+excluded) that name a plugin or official-integration provider by its display name in that language, read from the plugin's
+own `<prefix>.directory.name` (including `plugins/official-integrations/catalog/providers/<id>/locales/<locale>.json`;
+user 2026-12-14, decision 97; the generic short ids above are left out here too). It compares each file with its line in
 `tooling/gates/platform-plugin-names.json`: an unlisted file or a higher count fails, and a line its file no longer matches must
 be lowered or deleted. Tests: `tests/health-gates-platform-plugin-names.test.ts`.
 

@@ -1,7 +1,101 @@
+import type { GoalListItem, GoalNavigation, GoalCollection, GoalsPageData, Route, ShowToast } from "./dom.js";
 import type { InvalidateTopic, RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
-import type { UiClientScope, UiPageFragmentResponse } from "@molis-ai/molis-work-contracts/platform/ui";
-import type { GoalRefresh } from "./refresh.js";
-import type { GoalCollection, GoalListItem, GoalsPageData, Route, ShowToast } from "./types.js";
+import type { UiClientScope } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { ReadGoalView } from "./dom.js";
+import { writeStoredJson, writeStoredText } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { safeJsonScriptLiteral } from "@molis-ai/molis-work-plugin-sdk/ui";
+
+export interface RefreshHost {
+  readonly treeScroll: HTMLElement | null;
+  readonly treeFilter: HTMLElement | null;
+  readonly documentPane: HTMLElement;
+  readonly dialog: HTMLDialogElement | null;
+  readonly readCreateDraft: () => unknown;
+  readonly refreshCreateChoices: (nextDialog: Element, draft: unknown) => void;
+}
+
+/** The selection and any move inferred from the next frame contents, ready to apply. */
+export interface GoalRefresh {
+  readonly nextSelected: string;
+  readonly move: { readonly path: string; readonly message: string } | null;
+  readonly apply: () => void;
+}
+
+/** What a board refresh keeps: scroll, open dialogs and drafts. */
+export function refreshClient(host: RefreshHost) {
+  const { treeScroll, treeFilter, documentPane, dialog, readCreateDraft, refreshCreateChoices } = host;
+
+  const prepareGoalRefresh = (parsed: ParentNode, navigation: GoalNavigation, currentGoals: readonly GoalListItem[], goalId: string,
+    collectionPath: string, collectionOnly = false, followSelection = true): GoalRefresh => {
+    const renderedGoalId = parsed.querySelector<HTMLElement>("[data-goal-view]")?.dataset.goalView || "";
+    const goalStillExists = currentGoals.some((item) => item.goal.goal_id === goalId);
+    // The archive and trash pages open on their list: the project's current Goal is never theirs to select.
+    const nextSelected = renderedGoalId ||
+      (goalStillExists ? goalId : collectionPath === "/" ? navigation.active_goal_id || "" : "");
+    const nextTree = parsed.querySelector("[data-tree-scroll]");
+    const nextDocument = parsed.querySelector("[data-document-pane]");
+    const nextFooter = parsed.querySelector("[data-tree-footer]");
+    const nextFilter = parsed.querySelector("[data-tree-filter]");
+    const nextDialog = parsed.querySelector("[data-create-dialog]");
+    // The tree footer is optional: the current layout has none, and requiring it made every
+    // full-page fallback fail silently.
+    if (!nextTree || (!collectionOnly && !nextDocument)) throw new Error(globalThis.t.text("goals.refresh-client.data-incomplete"));
+
+    let move: GoalRefresh["move"] = null;
+    if (followSelection && goalId && !goalStillExists) {
+      const movedToCurrent = navigation.goals.some((item) => item.goal.goal_id === goalId);
+      const movedToArchive = navigation.archived_goals.some((item) => item.goal.goal_id === goalId);
+      const movedToTrash = navigation.trashed_goals.some((item) => item.goal.goal_id === goalId);
+      const path = movedToCurrent
+        ? "/goals/" + encodeURIComponent(goalId)
+        : movedToArchive
+          ? "/archive/goals/" + encodeURIComponent(goalId)
+          : movedToTrash
+            ? "/trash/goals/" + encodeURIComponent(goalId)
+            : collectionPath;
+      const message = movedToCurrent
+        ? globalThis.t.text("goals.refresh-client.goal-was-restored-current-goals-same-goal-remains")
+        : movedToArchive
+          ? globalThis.t.text("goals.refresh-client.goal-was-archived-same-archived-goal-remains-open")
+          : movedToTrash
+            ? globalThis.t.text("goals.refresh-client.goal-was-moved-trash-same-goal-remains-open")
+            : globalThis.t.text("goals.refresh-client.goal-no-longer-current-collection-so-list-open");
+      move = { path, message };
+    }
+
+    // Called only after the page rechecks selection and interaction guards.
+    const apply = () => {
+      const createDraft = dialog?.open ? readCreateDraft() : null;
+      // Keep only handwritten reasons for proposals still present, separately in the list and Goal detail.
+      // Server checks, item ids and button states always come from the new projection.
+      const pairs: Array<[Element | null, Element | null]> = collectionOnly ? [[treeScroll, nextTree]] : [[treeScroll, nextTree], [documentPane, nextDocument]];
+      for (const [current, next] of pairs) {
+        for (const form of current?.querySelectorAll<HTMLFormElement>("[data-goal-tree-decision-form][data-live-dirty=true]") || []) {
+          const fresh = next?.querySelector<HTMLFormElement>('[data-live-form="' + form.dataset.liveForm + '"]');
+          const reason = form.elements.namedItem("reason"), freshReason = fresh?.elements.namedItem("reason");
+          if (!fresh) continue;
+          if (freshReason instanceof Element && (reason instanceof HTMLTextAreaElement || reason instanceof HTMLInputElement)) freshReason.textContent = reason.value;
+          fresh.dataset.liveDirty = "true";
+        }
+      }
+      if (treeScroll) (treeScroll.querySelector("[data-goal-list-view]") ?? treeScroll).innerHTML = (nextTree.querySelector("[data-goal-list-view]") ?? nextTree).innerHTML;
+      if (!collectionOnly && nextDocument) {
+        documentPane.classList.add("is-syncing");
+        const currentSurface = documentPane.querySelector('[data-goal-surface]');
+        const nextSurface = nextDocument.querySelector('[data-goal-surface]');
+        if (currentSurface && nextSurface) currentSurface.replaceChildren(...nextSurface.childNodes);
+        else documentPane.replaceChildren(...nextDocument.childNodes);
+      }
+      if (nextFilter && treeFilter) treeFilter.innerHTML = nextFilter.innerHTML;
+      const footer = document.querySelector("[data-tree-footer]");
+      if (footer && nextFooter) footer.innerHTML = nextFooter.innerHTML;
+      if (nextDialog) refreshCreateChoices(nextDialog, createDraft);
+    };
+    return { nextSelected, move, apply };
+  };
+
+  return { prepareGoalRefresh };
+}
 
 /** Saved UI state kept in sessionStorage for the Goals frame. */
 export type SavedGoalUi = Record<string, unknown> & { readonly disclosures?: unknown };
@@ -18,7 +112,7 @@ export interface PageRefreshHost {
   readonly route: Route;
   readonly showToast: ShowToast;
   readonly scope: Pick<UiClientScope, "visible" | "signal" | "assertCurrent">;
-  readonly readPageFragment: (path: string, options?: { readonly signal?: AbortSignal }) => Promise<UiPageFragmentResponse>;
+  readonly readGoalView: ReadGoalView;
   readonly replaceLocation: (path: string) => void;
   readonly saveUiState: () => void;
   readonly readUiState: () => SavedGoalUi;
@@ -66,7 +160,7 @@ const EDITING = 'input, textarea, select, [contenteditable="true"]';
 /** The refresh of the Goals frame. */
 export function pageRefresh(context: RefreshContext) {
   const { host, page, goalData, documentPane, treeScroll, dialog, trashView, archiveView, documentCollection, goalMoveReceiptKey, parts } = context;
-  const { route, showToast, scope, readPageFragment, replaceLocation, saveUiState, readUiState, applyUiState, restoreDisclosures, workspace } = host;
+  const { route, showToast, scope, readGoalView, replaceLocation, saveUiState, readUiState, applyUiState, restoreDisclosures, workspace } = host;
 
   const liveUiInteractionActive = (collectionOnly = false) => {
     const active = document.activeElement;
@@ -102,7 +196,9 @@ export function pageRefresh(context: RefreshContext) {
   const paneInteractionActive = (): boolean => {
     const active = document.activeElement;
     if (active && documentPane.contains(active) && active.closest("[data-live-form], [data-event-form]")) return true;
-    if (documentPane.querySelector("[data-record-menu][open], .goal-more[open], [aria-busy=true]:is([data-live-form], [data-event-form])")) return true;
+    // The open Goal's 「···」 sits in its bar, outside the document it belongs to.
+    if (documentPane.querySelector("[data-record-menu][open], .goal-more[open], [aria-busy=true]:is([data-live-form], [data-event-form])")
+      || workspace.querySelector("[data-goal-bar-end] .goal-more[open]")) return true;
     return [...documentPane.querySelectorAll<HTMLElement>('[data-live-form][data-live-dirty="true"], [data-event-form][data-live-dirty="true"]')]
       .some((form) => form.getClientRects().length > 0 || form.closest<HTMLElement>("[data-goal-node-workspace]")?.hidden);
   };
@@ -114,11 +210,9 @@ export function pageRefresh(context: RefreshContext) {
     const generation = page.documentReplaceGeneration;
     if (!id || !primaryDocumentVisible()) return;
     if (!force && paneInteractionActive()) { missed.documents = true; return; }
-    const path = route("/api/goals/" + encodeURIComponent(id) + "/document?view=" + documentCollection);
-    const res = await readPageFragment(path, { signal });
+    const html = await readGoalView({ route_kind: "document", view: documentCollection, goal_id: id }, signal);
     scope.assertCurrent(signal);
-    if (!res.ok) return;
-    const next = new DOMParser().parseFromString(res.text, "text/html").querySelector("[data-goal-view]") ?? undefined;
+    const next = new DOMParser().parseFromString(html, "text/html").querySelector("[data-goal-view]") ?? undefined;
     if (!next || next.getAttribute("data-goal-view") !== id) return;
     const surface = goalSurface();
     if (!surface || generation !== page.documentReplaceGeneration || !primaryDocumentVisible() || shownGoalId() !== id || (!force && paneInteractionActive())) {
@@ -129,18 +223,11 @@ export function pageRefresh(context: RefreshContext) {
     parts().bindGoalEventDocument();
   };
 
-  const goalPageBase = () => route(trashView ? "/trash/goals/" : archiveView ? "/archive/goals/" : "/goals/");
   const readPage = async (refreshGoalId: string, collectionOnly: boolean, signal?: AbortSignal) => {
     const collectionPath = trashView ? "/trash" : archiveView ? "/archive" : "/";
-    const pagePath = refreshGoalId ? goalPageBase() + encodeURIComponent(refreshGoalId) : route(collectionPath);
-    const compactRefreshPath = route("/api/board/refresh?view=" + documentCollection +
-      (collectionOnly ? "&projection=collection" : refreshGoalId ? "&goal_id=" + encodeURIComponent(refreshGoalId) : ""));
-    let text: string | null = null;
-    for (const path of collectionOnly ? [compactRefreshPath] : [compactRefreshPath, pagePath, route(collectionPath)]) {
-      const res = await readPageFragment(path, { signal });
-      if (res.ok) { text = res.text; break; }
-    }
-    if (text === null) throw new Error(globalThis.t.text("goals.page-refresh.update-failed"));
+    const text = await readGoalView({ route_kind: "refresh", view: documentCollection,
+      ...(collectionOnly ? { projection: "collection" } : refreshGoalId ? { goal_id: refreshGoalId } : {}),
+    }, signal);
     const parsed = new DOMParser().parseFromString(text, "text/html");
     return { parsed, collectionPath };
   };
@@ -163,7 +250,7 @@ export function pageRefresh(context: RefreshContext) {
       }
     }
     page.state = nextState;
-    goalData.textContent = JSON.stringify(page.state).replaceAll("<", "\\u003c");
+    goalData.textContent = safeJsonScriptLiteral(page.state);
     if (!applyCollectionOnly) {
       page.selected = goalRefresh.nextSelected;
       if (page.selected) p.applySelection(page.selected, false);
@@ -239,8 +326,7 @@ export function pageRefresh(context: RefreshContext) {
     const projection = parts().prepareGoalRefresh(parsed, nextState, parts().visibleGoals(nextState), selected, collectionPath, onlyCollection, follow);
     if (projection.move) {
       const { path, message } = projection.move;
-      try { sessionStorage.setItem(goalMoveReceiptKey, JSON.stringify({ goalId: selected, message })); }
-      catch { /* the destination still opens without a receipt */ }
+      writeStoredJson(goalMoveReceiptKey, { goalId: selected, message }, "session");
       saveUiState();
       replaceLocation(route(path));
       return "reloading";
@@ -320,14 +406,10 @@ export function pageRefresh(context: RefreshContext) {
   };
 
   const refreshBoardWithDecisionReceipt = async (message: string, receiptCtx: unknown) => {
-    try {
-      sessionStorage.setItem("molis-work-decision-receipt", JSON.stringify({ message, context: receiptCtx }));
-    } catch { /* without storage the notice is shown without the reload */ }
+    writeStoredJson("molis-work-decision-receipt", { message, context: receiptCtx }, "session");
     const refreshResult = await refreshBoard(true);
     if (refreshResult === "reloading") return;
-    try {
-      sessionStorage.removeItem("molis-work-decision-receipt");
-    } catch { /* a notice left behind is shown once more at most */ }
+    writeStoredText("molis-work-decision-receipt", null, "session");
     showDecisionReceipt(message, receiptCtx as ReceiptContext | null);
   };
 

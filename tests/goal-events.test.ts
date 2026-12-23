@@ -256,7 +256,14 @@ test("invalid structure, missing required fields and a later batch item roll bac
         project_id: BOARD, goal_id: GOAL, actor_id: "runtime-1", idempotency_key: "missing-required",
         events: [reportDelivery({ fields: { piece: "   ", limits: "可选" } })],
       }),
-      (error: unknown) => error instanceof ActionError && error.code === "goals.event_report.missing_required_field",
+      (error: unknown) => {
+        assert.ok(error instanceof ActionError);
+        assert.equal(error.code, "goals.event_report.missing_required_field");
+        assert.equal(error.text_key, "goals.error.event-report.missing-required-field");
+        assert.deepEqual(error.text_args, { field: "交付了什么片段" });
+        assert.deepEqual(error.details, { field_id: "piece" });
+        return true;
+      },
     );
     assert.throws(
       () => data.module.events.report({

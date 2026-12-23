@@ -1,13 +1,14 @@
-import { inputSchemaFor } from "../platform/action-input.js";
+import { objectSchema as object } from "../platform/shared-helpers.js";
+import { inputSchemaFor } from "../platform/action-types-meta.js";
 import { PAGE_REQUEST_PROPERTIES, type PageRequest } from "../platform/refresh.js";
 import type { STATE_VOCABULARIES } from "../platform/state-vocabulary.js";
 import type { ActionDefinition } from "../platform/actions.js";
-import { defineSubjectContextAction } from "../platform/action-subjects.js";
-import type { FileContent } from "../platform/file-sources.js";
-import type { PushPublishInput, PushPublishResult, PushReference, PushReferenceVersion, PushTarget, PushWithdrawResult } from "../platform/push-publication.js";
-import { objectSchema as object } from "../platform/object-schema.js";
+import { defineSubjectContextAction } from "../platform/action-presentation.js";
+import type { FileContent } from "../platform/intake-file-types.js";
+import { PUSH_REFERENCE_KIND, type PushPreview, type PushPublished, type PushPublishInput, type PushPublishResult, type PushPublishTargetResult, type PushReference, type PushReferenceVersion, type PushTargetView, type PushWithdrawResult } from "../platform/push-publication.js";
 import { MATERIAL_REF_SCHEMA, type MaterialRef } from "../platform/project-materials.js";
 
+export { PUSH_REFERENCE_KIND };
 export const PLACEMENT_PROVIDER_ID = "system.placement";
 export const PLACEMENT_READ_PERMISSION = "placement:read";
 export const PLACEMENT_WRITE_PERMISSION = "placement:write";
@@ -184,8 +185,6 @@ export const placementAttachActions = {
     output_schema: object({ object: PLACED_OBJECT_SCHEMA, title: { type: "string" }, location, open, attached_key: { type: ["string", "null"] } }) } } as ActionDefinition<PlacementCreateRequest, PlacementConvertResponse & { attached_key: string | null }>,
 };
 
-/** A reference as an object of its project: what a Goal, a discussion or the mainline relates to, whichever version it points at now. */
-export const PUSH_REFERENCE_KIND = "push_reference";
 /** One reference in a project. Beside it a call may name the version meant; with none, the one the reference points at. */
 export interface PublishedItem { project_id: string; reference_id: string }
 const uuidText = { type: "string", minLength: 1, maxLength: 60 } as const;
@@ -195,15 +194,30 @@ const referenceView = { type: "object", properties: { reference_id: uuidText, pa
   state: { enum: ["current", "newer_available", "withdrawn"] } }, required: ["reference_id", "partition_id", "lineage_id", "kind", "version", "published_at", "state"] };
 const referenceVersion = { type: "object", properties: { version: { type: "object" }, published_at: { type: "string" }, withdrawn_at: { type: ["string", "null"] } }, required: ["version", "published_at", "withdrawn_at"] };
 
+const nullableBoolean = { type: ["boolean", "null"] } as const;
+const publishTargets = { type: "array", items: object({ partition_id: projectRef, reference_id: { type: ["string", "null"] }, error_code: { type: ["string", "null"] } }) };
+
 /** Publishing from the personal space, and what a project does with what was published to it (batch 111-1, publish-and-reference §3). */
 export const publishingActions = {
   publish: { capability_id: "placement.publish", operation: "command", action: { ...write, audiences: ["user", "agent"],
     title: "Publish to projects", description: "Publish a fixed version of a personal object to selected projects. Only that version becomes readable there. Keep the original in personal space. Republish unchanged content without creating another version. Report per project. The assistant may publish only where the person enabled pushing.",
     input_schema: inputSchemaFor<PushPublishInput>()(object({ subject: subjectRef, to_partition_ids: { type: "array", minItems: 1, items: projectRef }, enable_plugin: { type: "boolean" } }, ["subject", "to_partition_ids"])),
-    output_schema: object({ publication: publicationView, targets: { type: "array", items: object({ partition_id: projectRef, reference_id: { type: ["string", "null"] }, error_code: { type: ["string", "null"] } }) } }) } } as ActionDefinition<PushPublishInput, PushPublishResult>,
+    output_schema: object({ publication: publicationView, targets: publishTargets }) } } as ActionDefinition<PushPublishInput, PushPublishResult>,
+  preview: { capability_id: "placement.publish.preview", operation: "query", action: { ...read, audiences: ["user"],
+    title: "Preview publishing", description: "Show what publishing these personal objects would meet: whether each changed since its newest published version, what every project already has, and which plugins would be turned on. Fix, enable and send nothing.",
+    input_schema: inputSchemaFor<{ subjects: { kind: string; id: string }[] }>()(object({ subjects: { type: "array", items: subjectRef } })),
+    output_schema: object({ kinds: { type: "array", items: kindSchema }, items: { type: "array", items: object({ subject: subjectRef, newest: nullable(publicationView), newest_in: { type: "array", items: projectRef }, changed: nullableBoolean }) },
+      projects: { type: "array", items: object({ project_id: projectRef, title: { type: "string" }, turns_on: { type: "array", items: uuidText }, references: nullable({ type: "array", items: nullable(referenceView) }) }) } }) } } as ActionDefinition<{ subjects: { kind: string; id: string }[] }, PushPreview>,
+  published: { capability_id: "placement.publish.list", operation: "query", action: { ...read, audiences: ["user"],
+    title: "List published objects", description: "List the personal objects that were published, the projects that can read them and whether something recorded is still to be carried out. Read only.",
+    input_schema: inputSchemaFor<Record<string, never>>()(object({})),
+    output_schema: object({ published: { type: "array", items: object({ subject: nullable(subjectRef), latest: publicationView, projects: { type: "array", items: projectRef }, unfinished: { type: "boolean" } }) } }) } } as ActionDefinition<Record<string, never>, { published: PushPublished[] }>,
+  resume: { capability_id: "placement.publish.resume", operation: "command", action: { ...write,
+    title: "Finish a publication", description: "Carry out what is recorded for this version and did not reach every project. Send exactly this version, never later edits. Report per project.",
+    input_schema: inputSchemaFor<{ version_uuid: string }>()(object({ version_uuid: uuidText })), output_schema: object({ targets: publishTargets }) } } as ActionDefinition<{ version_uuid: string }, { targets: PushPublishTargetResult[] }>,
   targets: { capability_id: "placement.publish.targets", operation: "query", action: { ...read, audiences: ["user"],
-    title: "View publication destinations", description: "List which projects received each version of a personal object, whether it was withdrawn and whether the original has changed since publication. Read only.",
-    input_schema: inputSchemaFor<{ subject: { kind: string; id: string } }>()(object({ subject: subjectRef })), output_schema: object({ targets: { type: "array", items: object({ partition_id: projectRef, reference_id: uuidText, publication: publicationView, state: { enum: ["published", "withdrawn"] }, settled: { type: "boolean" } }) }, changed: { type: ["boolean", "null"] } }) } } as ActionDefinition<{ subject: { kind: string; id: string } }, { targets: PushTarget[]; changed: boolean | null }>,
+    title: "View publication destinations", description: "List which projects received each version of a personal object, which of them use it now, whether it was withdrawn and whether the original has changed since publication. Read only.",
+    input_schema: inputSchemaFor<{ subject: { kind: string; id: string } }>()(object({ subject: subjectRef })), output_schema: object({ targets: { type: "array", items: object({ partition_id: projectRef, reference_id: uuidText, publication: publicationView, state: { enum: ["published", "withdrawn"] }, settled: { type: "boolean" }, in_use: nullableBoolean }) }, changed: nullableBoolean }) } } as ActionDefinition<{ subject: { kind: string; id: string } }, { targets: PushTargetView[]; changed: boolean | null }>,
   withdraw: { capability_id: "placement.publish.withdraw", operation: "command", action: { ...write,
     title: "Withdraw a published version", description: "Withdraw this version from all projects. Keep only its title, type and date there. Saved copies are unaffected. Withdrawal cannot be undone, but the person may publish again.",
     input_schema: inputSchemaFor<{ version_uuid: string }>()(object({ version_uuid: uuidText })), output_schema: object({ withdrawn: { type: "array", items: projectRef }, unfinished: { type: "array", items: object({ partition_id: projectRef, readable: { type: "boolean" } }) } }) } } as ActionDefinition<{ version_uuid: string }, PushWithdrawResult>,

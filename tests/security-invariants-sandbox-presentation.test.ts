@@ -1,3 +1,4 @@
+import { declarationIssues } from "./fixtures/declaration-manifest.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readKeptPackage } from "@molis-ai/molis-work-app-local-host";
@@ -62,8 +63,9 @@ function presentationPackage(publisher = packageAuthor()) {
   return { ...built, publisher, bundle: parsePluginPackage(signed) };
 }
 
+// The refusal's message is one developer diagnostic; which declaration is wrong is data: the bounded `details.problems` list the package preview shows.
 const refusedDeclaration = (pattern: RegExp) => (error: unknown) =>
-  error instanceof ActionError && error.code === "plugin.declaration_invalid" && pattern.test(error.message);
+  error instanceof ActionError && error.code === "plugin.declaration_invalid" && pattern.test(declarationIssues(error));
 
 test("SCS-15 a code package action's external flag survives package validation and Host reading, and anything but true is refused", () => {
   const { bundle, manifest, files } = presentationPackage();

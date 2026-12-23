@@ -6,7 +6,8 @@ import { join } from "node:path";
 import test from "node:test";
 import { bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { homePrompts, replyLanguage, runWithLocale, type WebLocale } from "@molis-ai/molis-work-app-local-host";
+import { homePrompts, replyLanguage, type WebLocale } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { PROMPT_USES_KEPT, replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
 import { allowedEditor } from "./fixtures/agent-prompts.js";
 import { extractFencedMaterials } from "./fixtures/fenced-materials.js";
@@ -126,7 +127,7 @@ test("Pages separates a writing preview from a saved draft, including language a
   answer = "  \n";
   for (const locale of ["en", "ja"] as const) {
     const message = pageText(locale, "pages")("pages.generate.empty-result");
-    await assert.rejects(runWithLocale(locale, () => bound.invoke(pagesActions.generate, blank)), { code: "plugin.model_failed", message });
+    await assert.rejects(runWithLocale(locale, () => bound.invoke(pagesActions.generate, blank)), { code: "plugin.model_failed", text_key: "pages.generate.empty-result", details: { reason: "agent.inference.empty" } });
     check(draftId, bodies[draftId]!.trim(), JSON.stringify({ mode: blank.mode }), { title, inputs }, locale);
     const failed = (await runWithLocale(locale, () => bound.invoke(pagesActions.generation, { request_id: blank.request_id }))).record!;
     assert.equal(failed.status, "failed");

@@ -1,15 +1,67 @@
-import { modelRequestShape } from "@molis-ai/molis-work-contracts/modules/model-providers";
-import { imageModelTemplates } from "./model-provider-templates.js";
-import { pluginErrors, type PluginDefinition, type PluginImageGenerationClient, type PluginImageGenerationDeclaration, type PluginImageGenerationRequest, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { createHash } from "node:crypto";
+import { modelEndpointUrl } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type PluginDefinition, pluginErrors, type PluginImageGenerationClient, type PluginImageGenerationDeclaration, type PluginImageGenerationRequest, type PluginImageTarget, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { ConnectorConnectionView } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { createPluginImageGenerationClient, type PluginImageGenerationDispatch, type PluginImageGenerationPort } from "@molis-ai/molis-work-plugin-runtime";
 import { createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk";
 import { inferenceServiceUnavailableReason, isDispatchRefusal } from "@molis-ai/molis-work-service-agent-host";
-import { createHash } from "node:crypto";
+import { peekSealedEntry, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
+import {
+  connectorBindingUseId, forgetConnectorPluginBindings, hasConnectorPluginBindings, hasConnectorsStore, withConnectorConnections, withConnectorRequest,
+} from "@molis-ai/molis-work-service-connectors";
 import type { PluginPlatformHome } from "./home-side.js";
-import { forgetConnectorPluginBindings, hasConnectorPluginBindings, hasConnectorsStore, withConnectorConnections, withConnectorRequest } from "./connectors/store.js";
+import { imageModelTemplates } from "./model-provider-store.js";
 import { onPluginAuthorityChanged } from "./permission-host.js";
 import { resolvePrologueInference } from "./prologue-inference-host.js";
-import { imageBaseUrl, imageConnectionSnapshot, imageConnectionViews, imagePortErrors } from "./plugin-image-connections.js";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
+
+export const imagePortErrors = defineErrorCodes("host", {
+  image_target_invalid: "invalid", image_connection_unavailable: "conflict", image_connection_changed: "conflict",
+  image_provider_failed: "upstream", image_runtime_unavailable: "unavailable", image_not_sent: "conflict", image_too_large: "invalid",
+});
+/** Same accepted endpoint boundary as image providers: no userinfo, query or fragment. */
+export function imageBaseUrl(value: string): string {
+  let url: URL;
+  try { url = new URL(value); } catch { throw imagePortErrors.image_target_invalid("Invalid image service URL", { key: "workbench.plugin-image.error.invalid-address" }); }
+  if (url.username || url.password || url.search || url.hash || url.protocol !== "https:") {
+    throw imagePortErrors.image_target_invalid("Image endpoint requires HTTPS without credentials, query or fragment", { key: "workbench.plugin-image.error.invalid-address" });
+  }
+  return url.href.replace(/\/+$/u, "");
+}
+
+/** Pure metadata projection: never calls assertTarget (which pins an origin). */
+export function imageConnectionSnapshot(home: string, namespace: string, target: PluginImageTarget) {
+  const base = imageBaseUrl(target.base_url), origin = new URL(base).origin;
+  const bound = hasConnectorsStore(home) ? withConnectorConnections(home, store => {
+    const binding = store.binding("home", namespace, target.slot_id);
+    const selected = binding && store.get(binding.connection_id);
+    const sealed = selected?.credential_ref ? runWithMolisWorkHome(home, () => peekSealedEntry(selected.credential_ref!)) : null;
+    const targetOrigin = selected ? store.targetOrigin(selected.connection_id) : null;
+    return { binding, selected, sealed, targetOrigin };
+  }, true) ?? null : null;
+  const { binding = null, selected = null, sealed = null, targetOrigin = null } = bound ?? {};
+  // Only a keyed connection the person pinned through the connection card (or a unified ModelProviderRecord's model-api connection) is usable; nothing bound is never usable (decision 98).
+  const available = !!selected && selected.service_id === "model-api" && selected.enabled && !selected.disconnected_at && !!sealed
+    && (!targetOrigin || targetOrigin === origin);
+  const authorization_id = available ? connectorBindingUseId(home, selected.connection_id, { scope_id: "home", plugin_id: namespace, slot_id: target.slot_id }) : null;
+  const revision = createHash("sha256").update(JSON.stringify([binding?.connection_id ?? null, selected?.updated_at ?? null,
+    selected?.enabled ?? null, selected?.disconnected_at ?? null, targetOrigin, sealed, authorization_id])).digest("hex");
+  return { connection_id: binding?.connection_id ?? null, available, has_key: available, revision, authorization_id };
+}
+
+/** Discovery only checks sealed-key presence, as the Images picker has always done. */
+export function imageConnectionViews(home: string): readonly ConnectorConnectionView[] {
+  if (!hasConnectorsStore(home)) return [];
+  return withConnectorConnections(home, store => store.list("model-api").map(row => {
+    const target = store.targetOrigin(row.connection_id);
+    const present = row.credential_ref && runWithMolisWorkHome(home, () => peekSealedEntry(row.credential_ref!));
+    return { connection_id: row.connection_id, service_id: row.service_id, display_name: row.display_name, account_label: row.account_label,
+      auth_method: row.auth_method, source: row.source, enabled: row.enabled,
+      state: !row.enabled || row.disconnected_at ? "disconnected" : present ? "connected" : "reauth_required",
+      ...(target ? { target_origin: target } : {}) };
+  }), true) ?? [];
+}
 
 /**
  * The namespace a plugin's image slots are bound under in `connectors.db` (scope `home`): derived by the Host from the plugin's UUID, never
@@ -26,7 +78,7 @@ export function pluginImageGenerationFor(home: PluginPlatformHome | null | undef
   if (!home || !declaration) return undefined;
   const declared = new Set(definition.manifest.permissions.map(entry => entry.permission));
   for (const permission of [declaration.read_permission, declaration.write_permission, declaration.generate_permission, "model:invoke"]) {
-    if (!permission || !declared.has(permission)) throw pluginErrors.declaration_invalid(`插件 ${definition.manifest.plugin_uuid} 未声明图片服务权限 ${permission}`);
+    if (!permission || !declared.has(permission)) throw pluginErrors.declaration_invalid(`Plugin ${definition.manifest.plugin_uuid} did not declare image permission ${permission}`, { key: "common.error.invalid" });
   }
   return createPluginImageGenerationClient(definition.manifest, pinnedImagePort(home.directory, pluginImageNamespace(definition.manifest.plugin_uuid), context),
     { install_id: context.install_id, installation_generation: context.installation_generation, assertActive, requireGrant: permission => context.requireGrant(permission) }, declaration);
@@ -54,13 +106,13 @@ function pinnedImagePort(home: string, namespace: string, activation: PluginStar
     ...shared,
     bind: (target, connectionId) => withConnectorConnections(home, store => {
       const selected = store.require(connectionId, "model-api");
-      if (store.state(selected) !== "connected") throw imagePortErrors.image_connection_unavailable("所选图像连接不可用");
+      if (store.state(selected) !== "connected") throw imagePortErrors.image_connection_unavailable("Selected image connection is unavailable", { key: "workbench.plugin-image.error.unavailable" });
       requirePinnedTo(store.targetOrigin(connectionId), target.base_url);
       store.bind({ scopeId: "home", pluginId: namespace, slotId: target.slot_id, serviceId: "model-api", connectionId });
     }),
     generate: async (request, dispatch) => {
       const connectionId = imageConnectionSnapshot(home, namespace, request).connection_id;
-      if (!connectionId) throw imagePortErrors.image_connection_unavailable("这个图片用途还没有绑定连接");
+      if (!connectionId) throw imagePortErrors.image_connection_unavailable("No connection bound to the image slot", { key: "workbench.plugin-image.error.not-bound" });
       requirePinnedTo(withConnectorConnections(home, store => store.targetOrigin(connectionId)), request.base_url);
       return shared.generate(request, dispatch);
     },
@@ -70,8 +122,8 @@ function pinnedImagePort(home: string, namespace: string, activation: PluginStar
 /** Whether `pinned` (the origin the store says the connection is pinned to) is the origin of `baseUrl`; anything else refuses and changes nothing. */
 function requirePinnedTo(pinned: string | null, baseUrl: string): void {
   const origin = new URL(imageBaseUrl(baseUrl)).origin;
-  if (pinned === null) throw imagePortErrors.image_connection_unavailable("这条图片连接还没有用在任何服务地址上，请先在连接设置里选用它一次");
-  if (pinned !== origin) throw imagePortErrors.image_connection_unavailable(`这条图片连接已固定在 ${pinned}，插件不能把它用到 ${origin}`);
+  if (pinned === null) throw imagePortErrors.image_connection_unavailable("Image connection has no pinned origin", { key: "workbench.plugin-image.error.pin-required" });
+  if (pinned !== origin) throw imagePortErrors.image_connection_unavailable("Image connection is pinned to another origin", { key: "workbench.plugin-image.error.wrong-address", args: { pinned, origin } });
 }
 
 /** Connector owner manages bindings; agent-host owns every actual model dispatch. */
@@ -79,10 +131,14 @@ export function createPluginImageGenerationPort(home: string, namespace: string,
   return {
     templates: imageModelTemplates,
     connections: () => imageConnectionViews(home),
-    inspect: target => imageConnectionSnapshot(home, namespace, target),
+    inspect(target) {
+      const state = imageConnectionSnapshot(home, namespace, target);
+      // The picker displays this live view's reason directly. Dispatch checks only the snapshot.
+      return state.available ? state : { ...state, reason: readWorkbenchText("workbench.plugin-image.error.unavailable") };
+    },
     bind: (target, connectionId) => withConnectorConnections(home, store => {
       const base = imageBaseUrl(target.base_url), selected = store.require(connectionId, "model-api");
-      if (store.state(selected) !== "connected") throw imagePortErrors.image_connection_unavailable("所选图像连接不可用");
+      if (store.state(selected) !== "connected") throw imagePortErrors.image_connection_unavailable("Selected image connection is unavailable", { key: "workbench.plugin-image.error.unavailable" });
       store.assertTarget(connectionId, "model-api", base);
       store.bind({ scopeId: "home", pluginId: namespace, slotId: target.slot_id, serviceId: "model-api", connectionId });
     }),
@@ -94,20 +150,20 @@ export function createPluginImageGenerationPort(home: string, namespace: string,
 async function generate(home: string, namespace: string, request: PluginImageGenerationRequest, dispatch: PluginImageGenerationDispatch, activation: PluginStartContext | undefined) {
   const target = { slot_id: request.slot_id, base_url: imageBaseUrl(request.base_url) };
   const snapshot = imageConnectionSnapshot(home, namespace, target);
-  if (!snapshot.available || !snapshot.connection_id || !snapshot.authorization_id || snapshot.revision !== request.expected_revision) throw imagePortErrors.image_connection_changed("生图连接已改变或不可用，请重新提交");
+  if (!snapshot.available || !snapshot.connection_id || !snapshot.authorization_id || snapshot.revision !== request.expected_revision) throw imagePortErrors.image_connection_changed("Image connection changed before dispatch", { key: "workbench.plugin-image.error.changed" });
   // Only a keyed connection the person pinned through the connection card is ever used (decision 98).
   const connectionId = snapshot.connection_id;
   await dispatch.beforeEffect();
   dispatch.assertCurrent();
   const beforePin = imageConnectionSnapshot(home, namespace, target);
-  if (beforePin.revision !== snapshot.revision) throw imagePortErrors.image_connection_changed("生图连接已改变或不可用，请重新提交");
+  if (beforePin.revision !== snapshot.revision) throw imagePortErrors.image_connection_changed("Image connection changed before dispatch", { key: "workbench.plugin-image.error.changed" });
   // Pin only in this authorized effect. Accept our own first pin before capturing the dispatch snapshot.
   withConnectorConnections(home, store => store.assertTarget(connectionId, "model-api", target.base_url));
   const pinned = imageConnectionSnapshot(home, namespace, target);
   const current = () => {
     dispatch.assertCurrent();
     const state = imageConnectionSnapshot(home, namespace, target);
-    if (!state.available || state.authorization_id !== snapshot.authorization_id) throw imagePortErrors.image_connection_changed("本次生成使用的账号已断开或停用");
+    if (!state.available || state.authorization_id !== snapshot.authorization_id) throw imagePortErrors.image_connection_changed("Image account disconnected or disabled during generation", { key: "workbench.plugin-image.error.disconnected" });
   };
   const run = async (signal: AbortSignal) => {
     // Decision 88 / Ruling 28 D8: no platform wall-clock timeout — image generation waits until cancelled, revoked, or completed. A changed
@@ -121,7 +177,7 @@ async function generate(home: string, namespace: string, request: PluginImageGen
         await beforeDispatch();
         const inference = await resolvePrologueInference(home);
         await beforeDispatch();
-        const endpoint = modelRequestShape({ base_url: target.base_url, api_format: request.protocol }, "", request.model).url;
+        const endpoint = modelEndpointUrl({ base_url: target.base_url, api_format: request.protocol }, request.model);
         return inference.generateImages({ protocol: request.protocol, endpoint, model: request.model, prompt: request.prompt,
           ...(request.size ? { size: request.size } : {}), ...(request.aspect_ratio ? { aspect_ratio: request.aspect_ratio } : {}),
           signal: lifetime.signal, beforeDispatch, credential_ref: `image-generation:${target.slot_id}`,
@@ -140,13 +196,16 @@ async function generate(home: string, namespace: string, request: PluginImageGen
 
 function providerFailure(error: unknown): Error {
   // The caller's own cap refused the batch before anything was copied: the pictures exist but are not delivered here (BL-918).
-  if (typeof error === "object" && error !== null && "code" in error && error.code === "agent.inference.image_too_large") return imagePortErrors.image_too_large("图片超出这次能交付的张数或大小");
+  const code = typeof error === "object" && error !== null && "code" in error ? error.code : undefined;
+  if (code === "agent.inference.image_too_large") return imagePortErrors.image_too_large("Generated images exceed delivery limits", { key: "workbench.plugin-image.error.delivery-limit" });
   const status = typeof error === "object" && error !== null && "status" in error ? error.status : undefined;
   if (typeof status === "number" && Number.isInteger(status) && status >= 400 && status <= 599) {
-    return imagePortErrors.image_provider_failed(`厂商返回 HTTP ${status}，请检查参数、账号权限与用量后再手动重试`);
+    return imagePortErrors.image_provider_failed(`Image provider returned HTTP ${status}`, { key: "workbench.plugin-image.error.provider-status", args: { status } });
   }
-  const reason = inferenceServiceUnavailableReason(error);
-  if (reason) return imagePortErrors.image_runtime_unavailable(reason);
-  if (isDispatchRefusal(error)) return imagePortErrors.image_not_sent("连接或授权已改变，请求没有发给厂商");
-  return imagePortErrors.image_provider_failed("无法完成图片生成，请检查网络、服务地址和厂商状态后再手动重试");
+  if (inferenceServiceUnavailableReason(error) !== undefined) {
+    if (code === "agent.storage_busy") return imagePortErrors.image_runtime_unavailable("Another process owns the inference service", { key: "workbench.plugin-image.error.service-busy" });
+    return imagePortErrors.image_runtime_unavailable("Image inference service is unavailable", { key: "common.error.unavailable" });
+  }
+  if (isDispatchRefusal(error)) return imagePortErrors.image_not_sent("Image dispatch refused after a connection or grant change", { key: "workbench.plugin-image.error.not-sent" });
+  return imagePortErrors.image_provider_failed("Image generation failed without a provider status", { key: "workbench.plugin-image.error.generation-failed" });
 }

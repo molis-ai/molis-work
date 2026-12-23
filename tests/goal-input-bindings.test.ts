@@ -50,7 +50,8 @@ test("Goal input receipts retain opaque locators and snapshots, refuse a Goal of
       created_by: "user-a", created_at: "2026-09-05T00:00:00Z" };
     inputs.register(record);
     assert.deepEqual(inputs.list(), [record]);
-    assert.throws(() => inputs.register({ ...record, binding_id: "wrong-project", project_id: "project-b", goal_id: "goal-of-project-b" }), /不属于这个 Project/);
+    assert.throws(() => inputs.register({ ...record, binding_id: "wrong-project", project_id: "project-b", goal_id: "goal-of-project-b" }),
+      { code: "goals.not_found", text_key: "goals.error.not-found" });
     assert.deepEqual(inputs.list(), [record]);
     assert.throws(() => db.transaction(() => {
       insertGoal(db, "goal-new");
@@ -107,7 +108,7 @@ test("Feed input provenance is recorded once and survives reopen independently o
     assert.deepEqual(inputs.list(), [feedReceipt]);
     assert.equal(ledger.query.history(access, "goal.input:binding-feed").length, 1);
     ledger.commands.remove(access, "goal.input:binding-feed", "test.missing_source");
-    assert.throws(() => inputs.list(), { code: "goals.goal.input_source_missing" });
+    assert.throws(() => inputs.list(), { code: "goals.goal.input_source_missing", text_key: "common.error.invalid" });
   } finally {
     db.close();
     rmSync(directory, { recursive: true, force: true });

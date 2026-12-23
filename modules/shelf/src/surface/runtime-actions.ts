@@ -1,11 +1,50 @@
-import { ActionError, isArtifactDocumentAction, isArtifactPreviewAction, type ActionDefinition, type ActionHandlerBinding, type InferActionInput, type ActionSchema, type ActionAudience, type FileContent } from "@molis-ai/molis-work-contracts/platform/actions";
-import { objectSchema as object, createActionDefinition, bindOwnerPluginAction, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
-import { ARTIFACT_REFERENCE_SCHEMA as reference, type ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
-import { type ShelfArtifactPreview, type ShelfItemRecord, type ShelfSnapshot } from "../contract.js";
+import { ActionError, isArtifactDocumentAction, isArtifactPreviewAction, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type InferActionInput, type ActionSchema, type ActionAudience, type FileContent } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ARTIFACT_REFERENCE_SCHEMA as reference, type ArtifactReference, type FixedVersionRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { ShelfStore } from "../index.js";
-import { shelfErrors } from "../index.js";
-import { checkedDocument, documentFromPreview, shelfCopyOf } from "./result-document.js";
+import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
+import { actionReferenceOf, objectSchema as object, createActionDefinition, bindOwnerPluginAction, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
+import type { ShelfArtifactPreview, ShelfItemRecord, ShelfSnapshot } from "../contract.js";
+import { sha256 } from "../copy-tree.js";
+import { shelfErrors, type ShelfService } from "../index.js";
+
+interface ResultDocument { reference: ArtifactReference; title: string; saved_at: string; markdown: string }
+
+function documentFromPreview(record: Pick<FixedVersionRecord, "artifact_id" | "version_uuid" | "created_at" | "metadata">, preview: FileContent): ResultDocument {
+  const markdown = preview.encoding === "utf8" ? preview.data : Buffer.from(preview.data, "base64").toString("utf8");
+  const title = preview.title || (typeof record.metadata.title === "string" ? record.metadata.title : record.artifact_id);
+  return { reference: { version_uuid: record.version_uuid }, title, saved_at: record.created_at, markdown };
+}
+
+function checkedDocument(value: unknown, expected: ArtifactReference): ResultDocument {
+  const row = value && typeof value === "object" ? value as Record<string, unknown> : {};
+  const ref = row.reference && typeof row.reference === "object" ? row.reference as Record<string, unknown> : {};
+  if (!isUuid(ref.version_uuid) || typeof row.title !== "string" || typeof row.saved_at !== "string" || typeof row.markdown !== "string") {
+    throw shelfErrors.invalid("Invalid artifact document response", { key: "common.error.invalid" });
+  }
+  if (ref.version_uuid !== expected.version_uuid) {
+    throw shelfErrors.invalid("Artifact document version does not match the request", { key: "common.error.invalid" });
+  }
+  return { reference: { version_uuid: ref.version_uuid }, title: row.title, saved_at: row.saved_at, markdown: row.markdown };
+}
+
+function shelfCopyOf(
+  record: Pick<FixedVersionRecord, "producer_plugin_id" | "content_digest" | "version_uuid">,
+  document: ResultDocument,
+  project: { project_id: string; project_path: string },
+): ShelfArtifactPreview {
+  if (document.reference.version_uuid !== record.version_uuid) {
+    throw shelfErrors.invalid("Artifact document version does not match the request", { key: "common.error.invalid" });
+  }
+  const source = {
+    project_id: project.project_id,
+    project_path: project.project_path,
+    reference: { version_uuid: record.version_uuid },
+    producer_plugin_id: record.producer_plugin_id,
+    content_hash: sha256(record.content_digest),
+  };
+  const text = document.markdown;
+  return { title: document.title, text, source, fingerprint: sha256(JSON.stringify({ title: document.title, text, source })) };
+}
 
 const text = { type: "string" } as const;
 const preview = { type: "object", properties: { title: text, text, fingerprint: text, source: { type: "object" } }, required: ["title", "text", "fingerprint", "source"] };
@@ -19,9 +58,11 @@ const ACTION_TEXT = {
 const define = <O>() => <const S extends ActionSchema>(name: keyof typeof ACTION_TEXT, title: string, description: string, operation: ActionShape, input: S, output: ActionSchema,
   permissions: readonly string[], audiences: readonly ActionAudience[] = SHARED, scope: "home" | "project" = "project") => {
   const [titleKey, descriptionKey] = ACTION_TEXT[name];
-  return createActionDefinition<InferActionInput<S>, O>(`shelf.${name}`, operation, { owner_only: true, title, description,
+  return createActionDefinition<InferActionInput<S>, O>(`shelf.${name}`, operation, {
+    owner_only: true, title, description,
     title_text: { key: titleKey }, description_text: { key: descriptionKey },
-    scope, scheduling: "concurrent", audiences, permissions, subject_kinds: ["shelf_item", "artifact"], input_schema: input, output_schema: output });
+    scope, scheduling: "concurrent", audiences, permissions, subject_kinds: ["shelf_item", "artifact"], input_schema: input, output_schema: output,
+  });
 };
 
 /** Results of the caller's project offered to Shelf (those their producers mark `copy_out`): read for the project each call is for (44B). */
@@ -38,43 +79,51 @@ export const shelfRuntimeActions = {
 };
 export const SHELF_RUNTIME_ACTIONS: readonly ActionDefinition[] = Object.values(shelfRuntimeActions);
 
-/** What the artifact service refuses (a version that is not there) is the caller's mistake (400), not a failure of ours. */
 const refused = async <T>(run: () => T | Promise<T>): Promise<T> => {
   try { return await run(); }
-  catch (error) { throw error instanceof ActionError ? error : shelfErrors.invalid(error instanceof Error ? error.message : "Shelf 请求无效"); }
+  catch (error) { throw error instanceof ActionError ? error : shelfErrors.invalid("Artifact service request failed", { key: "common.error.invalid" }); }
 };
 
-/**
- * Owner-bound: the results land in the local user's personal Shelf. The 成果库 read is the caller's project's (`services.artifacts` of a
- * Home-level part), and the producer's text comes through its declared document or preview role.
- */
-export function shelfRuntimeActionHandlers(context: PluginStartContext, store: () => Pick<ShelfStore, "admit" | "snapshot">): ActionHandlerBinding[] {
+/** Owner-bound: results land in the local user's personal Shelf. */
+export function shelfRuntimeActionHandlers(
+  context: PluginStartContext,
+  store: () => Pick<ShelfService, "admit"> & { snapshot(): ShelfSnapshot | Promise<ShelfSnapshot> },
+): ActionHandlerBinding[] {
   const services = context.services, dependencies = services?.actions?.dependencies;
-  // The version is read here, as this plugin; its text is discovered from the producer's declared document or preview role (Audit #10).
-  // `projectId` is the caller's: Shelf has no project of its own.
-  const read = async (ref: ArtifactReference, projectId: string | null | undefined) => {
+  const controlOf = (caller: Pick<ActionExecutionContext, "signal" | "beforeEffect" | "assert_authority_current">) => ({
+    signal: caller.signal,
+    beforeEffect: () => caller.beforeEffect(),
+    ...(caller.assert_authority_current ? { assert_authority_current: () => caller.assert_authority_current!() } : {}),
+  });
+  const read = async (ref: ArtifactReference, projectId: string | null | undefined, caller: Pick<ActionExecutionContext, "signal" | "beforeEffect" | "assert_authority_current">) => {
+    const control = controlOf(caller);
+    control.signal?.throwIfAborted();
+    control.assert_authority_current?.();
     const record = await refused(() => services?.artifacts?.read(ref));
-    if (!record || record.version_uuid !== ref.version_uuid || record.lifecycle_state !== "active" || record.availability !== "available") throw shelfErrors.unavailable("原成果已归档、不可用或不存在");
-    if (!dependencies || !projectId) throw shelfErrors.unavailable("项目成果接收尚未装配");
+    if (!record || record.version_uuid !== ref.version_uuid || record.lifecycle_state !== "active" || record.availability !== "available") {
+      throw shelfErrors.unavailable("Artifact is archived, unavailable or missing", { key: "workbench.shelf.error.artifact-unavailable" });
+    }
+    if (!dependencies || !projectId) throw shelfErrors.unavailable("Artifact intake needs a project and an action directory", { key: "common.error.invalid" });
     const views = await refused(() => dependencies.discover());
+    control.signal?.throwIfAborted();
+    control.assert_authority_current?.();
     const owned = views.filter(view => view.availability.available && view.provider.plugin_id === record.producer_plugin_id);
+    const project = { project_id: projectId, project_path: `/projects/${encodeURIComponent(projectId)}` };
     const docAction = owned.find(view => isArtifactDocumentAction(view.action));
     if (docAction) {
-      const document = checkedDocument(await refused(() => dependencies.invoke({ capability_id: docAction.capability_id, provider_id: docAction.provider.provider_id }, { reference: ref })), ref);
-      return shelfCopyOf(record, document, { project_id: projectId, project_path: `/projects/${encodeURIComponent(projectId)}` });
+      const document = checkedDocument(await refused(() => dependencies.invoke(actionReferenceOf(docAction), { reference: ref }, control)), ref);
+      return shelfCopyOf(record, document, project);
     }
     const previewAction = owned.find(view => isArtifactPreviewAction(view.action));
     if (previewAction) {
-      const preview = await refused(() => dependencies.invoke<FileContent>({ capability_id: previewAction.capability_id, provider_id: previewAction.provider.provider_id }, { artifact: record }));
-      return shelfCopyOf(record, documentFromPreview(record, preview), { project_id: projectId, project_path: `/projects/${encodeURIComponent(projectId)}` });
+      const previewResult = await refused(() => dependencies.invoke<FileContent>(actionReferenceOf(previewAction), { artifact: record }, control));
+      return shelfCopyOf(record, documentFromPreview(record, previewResult), project);
     }
-    throw shelfErrors.unavailable("原成果的提供方当前未提供正文读取能力");
+    throw shelfErrors.unavailable("Artifact producer has no document reader", { key: "workbench.shelf.error.artifact-unreadable" });
   };
   return [
     bindOwnerPluginAction(context, shelfRuntimeActions.results, async (_input, _beforeWrite, caller) => {
       if (!dependencies || !caller.project_id) return { results: [] };
-      // The list reads no body: the row's own title, and whether its producer declares a way to turn it into text. A version
-      // that still will not read says so when it is previewed.
       const listed = services?.artifacts?.listConsumable() ?? [];
       if (!listed.length) return { results: [] };
       const readable = new Set((await refused(() => dependencies.discover())).filter(view => view.availability.available
@@ -82,11 +131,10 @@ export function shelfRuntimeActionHandlers(context: PluginStartContext, store: (
       return { results: listed.filter(row => readable.has(row.producer_plugin_id))
         .map(row => ({ reference: { version_uuid: row.version_uuid }, version: row.version, title: row.title || row.artifact_id })) };
     }),
-    bindOwnerPluginAction(context, shelfRuntimeActions.preview, (input, _beforeWrite, caller) => read(input.reference, caller.project_id)),
-    // The owner binding confirms a command before it runs; the reads above wait on the producer, so the call is confirmed once more right before the write.
+    bindOwnerPluginAction(context, shelfRuntimeActions.preview, (input, _beforeWrite, caller) => read(input.reference, caller.project_id, caller)),
     bindOwnerPluginAction(context, shelfRuntimeActions.receive, async (input, beforeWrite, caller) => {
-      const value = await read(input.reference, caller.project_id);
-      if (input.expected_fingerprint !== value.fingerprint) throw shelfErrors.conflict("成果与已查看的版本不一致，请重新预览后接收");
+      const value = await read(input.reference, caller.project_id, { ...caller, beforeEffect: beforeWrite });
+      if (input.expected_fingerprint !== value.fingerprint) throw shelfErrors.conflict("Artifact changed since preview", { key: "workbench.shelf.error.artifact-changed" });
       await beforeWrite();
       const shelf = store(), item = await shelf.admit({ filename: `${value.title}.md`, bytes: Buffer.from(value.text), mime: "text/markdown", artifact_source: value.source });
       return { item, snapshot: await shelf.snapshot() };

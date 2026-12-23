@@ -4,27 +4,29 @@ import type { PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-
 import type { OwnedTextRef, TextArg, UiProjectedLocalePack, UiResourceRow, UiTextProvider } from "@molis-ai/molis-work-contracts/platform/ui";
 import { ActionError, type ActionProvider } from "@molis-ai/molis-work-contracts/platform/actions";
 import { BASELINE_REGISTRY } from "@molis-ai/molis-work-design-system";
-import { pluginLocaleReader, readPluginRuntimeRecords, type PluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
+import { pluginLocaleReader, pluginManifestDigest, readPluginRuntimeRecords, type PluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
 import { scopedMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { withReadOnlyHomePluginStore } from "./home-plugin-store.js";
-import { hasStoredPackage } from "./installed-release.js";
-import { installedManifestMatches } from "./installed-stage-identity.js";
-import { PluginPackageStore } from "./plugin-package-store.js";
+import { hasPackage } from "./installed-release.js";
+import { installedDeclaration } from "./plugin-package-store.js";
+import type { PluginDeclaration } from "./effective-plugin-manifests.js";
 import { createTextReader, installUiText, localeMessageArguments, type ManifestTextResolver, platformTextOwner, pluginTextOwner, projectedLocalePack, say, SHARED_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { installCatalogTextScope, workbenchPlatformText, type MolisWorkSettingsView } from "@molis-ai/molis-work-app-workbench";
+import { installCatalogTextScope, WORKBENCH_LANGUAGES, workbenchPlatformText, type MolisWorkSettingsView } from "@molis-ai/molis-work-app-workbench";
+import { providePlatformText, hostLog, activeLocale, runWithRegisteredText, textScope } from "@molis-ai/molis-work-host-base";
 import { pluginNameWords, pluginTextForOwner, pluginTextOwnerOfPrefix, pluginTextReader, registerPlatformText, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import type { ShelfPart } from "./shelf-part.js";
-import { hostLog } from "./host-log.js";
-import { activeLocale, runWithRegisteredText, textScope, webLanguage, DEFAULT_WEB_LOCALE } from "./web-locale.js";
-import { buildRegistration, shippedPartByManifestId } from "./plugin-registry.js";
-import { HOST_SURFACE_REGISTRATIONS } from "./host-surfaces.js";
-import { registeredPackageDirectory, registeredPluginLocaleFiles } from "./registered-plugin-files.js";
+import { webLanguage, DEFAULT_WEB_LOCALE } from "./web-locale.js";
+import { PREINSTALLED_PACKAGES, preinstalledRow, registeredPackageDirectory, registeredPluginLocaleFiles } from "./preinstalled-packages.js";
+import { HOST_SURFACE_REGISTRATIONS } from "./platform-sync-catalog.js";
 
 export { workbenchPlatformText };
+
+// What sits below the Host's services (error wording, the request's language) reads the Workbench's words and languages through this.
+providePlatformText({ languages: WORKBENCH_LANGUAGES, words: workbenchPlatformText, hostTextInstalled: hasHostUiText });
 export type AgentDisplayModel = NonNullable<MolisWorkSettingsView["agent_display_model"]>;
 
 // The text context of this process (specs/font-and-skin-system/a-section-contract.md §5.2, §8.3): what `t`, `say` and `format` find on the global. The
-// language is the scope's (`web-locale.ts`), which ends with the request or the run that opened it; plugin words come only from the exact activation. It does
+// language is the scope's (`request-locale.ts` in `@molis-ai/molis-work-host-base`), which ends with the request or the run that opened it; plugin words come only from the exact activation. It does
 // not depend on one Host: a process often opens several, and installing the same provider again changes nothing.
 
 type TextProblem = Parameters<NonNullable<UiTextProvider["problem"]>>[0];
@@ -34,7 +36,7 @@ const PROBLEM_LIMIT = 200;
 const problems: TextProblem[] = [];
 /**
  * What the log already has, by code, owner and key: a word missing on a page, or a timer's `t` with no language, comes back on every render or round,
- * and is written once (as `host-log.ts`'s `repeatingFailure` does). Bounded: past the limit it starts again, so a line may come back, never grow without end.
+ * and is written once (as the Host log's `repeatingFailure` does). Bounded: past the limit it starts again, so a line may come back, never grow without end.
  */
 const LOGGED_LIMIT = 1000;
 const logged = new Set<string>();
@@ -117,44 +119,101 @@ function platformLocaleReader(row: UiResourceRow): PluginTextReader {
 }
 
 let platformText: readonly PluginTextReader[] | null = null;
-const registeredWords = new WeakMap<PluginManifest, PluginLocaleReader | null>();
+const surfaceWords = new WeakMap<PluginManifest, PluginLocaleReader | null>();
 
 /** Whether the Host's UI text provider has been installed in this process. */
 export function hasHostUiText(): boolean {
   return platformText !== null;
 }
 
-/** Only the build's own declaration has this source (`buildRegistration`). A Manifest that merely claims the same id is not it. */
-export function registeredBuiltinText(manifest: PluginManifest): PluginLocaleReader | null {
-  if (registeredWords.has(manifest)) return registeredWords.get(manifest)!;
-  const entry = buildRegistration(manifest) ?? HOST_SURFACE_REGISTRATIONS.find(item => item.manifest === manifest);
-  if (!entry) return null;
-  const reader = pluginLocaleReader(manifest, "localeDigests" in entry ? path => {
-    const digest = entry.localeDigests[path];
-    if (!digest) return null;
-    const file = new URL(`../dist/builtin-plugins/locales/${digest}.json`, import.meta.url);
-    return existsSync(file) ? readFileSync(file, "utf8") : null;
-  } : registeredPluginLocaleFiles(entry.package_name, manifest));
-  registeredWords.set(manifest, reader);
+/**
+ * A platform part's own words (Shelf, the plugin studio): a part is not a plugin and has no installation, so its words are its own
+ * package's language files. A Manifest that merely claims a part's id is not the part's. Each language is read when first used.
+ */
+export function platformSurfaceText(manifest: PluginManifest): PluginLocaleReader | null {
+  if (surfaceWords.has(manifest)) return surfaceWords.get(manifest)!;
+  const surface = HOST_SURFACE_REGISTRATIONS.find(item => item.manifest === manifest);
+  if (!surface) return null;
+  const reader = pluginLocaleReader(manifest, registeredPluginLocaleFiles(surface.package_name, manifest));
+  surfaceWords.set(manifest, reader);
   return reader;
 }
 
-function installedPackageLocaleReader(home: string, pluginId: string): PluginLocaleReader | null {
-  let record: PluginInstanceRecord | undefined;
-  withReadOnlyHomePluginStore(home, db => {
-    record = readPluginRuntimeRecords(db).find(row =>
-      row.install_id === row.plugin_id && row.plugin_id === pluginId && row.state !== "uninstalled");
-  });
-  if (!record || !hasStoredPackage(record)) return null;
-  return new PluginPackageStore(home).installedDeclaration(record)?.localePacks ?? null;
+type PackagedRow = Pick<PluginInstanceRecord, "plugin_id" | "package_digest" | "manifest_digest" | "package_source">;
+
+const surfaceOf = (pluginId: string) => HOST_SURFACE_REGISTRATIONS.find(surface => surface.manifest.plugin_uuid === pluginId);
+
+/**
+ * An installation's words (129-6 ③), the same for every plugin, preinstalled or installed by a person: the language files of the package
+ * its row runs (`installedDeclaration`), from the application's folder for a package the release lists and from the Home's store for any
+ * other, while that package still declares the row's Manifest. None for a row with no package, or one whose package cannot be read.
+ */
+export function installationText(record: PackagedRow, home = scopedMolisWorkHome()): PluginLocaleReader | null {
+  return hasPackage(record) ? installedDeclaration(record, { home })?.localePacks ?? null : null;
 }
 
-/** The installed declaration must match the build before its words come from the registration; external packages read their installed locale packs. */
-export function registeredInstallationText(record: PluginInstanceRecord, home = scopedMolisWorkHome()): PluginLocaleReader | null {
-  const manifest = shippedPartByManifestId(record.plugin_id)?.manifest;
-  if (installedManifestMatches(record, manifest)) return registeredBuiltinText(manifest);
-  if (!home || !hasStoredPackage(record)) return null;
-  return new PluginPackageStore(home).installedDeclaration(record)?.localePacks ?? null;
+/** The Home's install rows as last read, by the store's data stamp: a page reads many plugins' words, and the rows only once until they change. */
+const rowSnapshots = new WeakMap<object, { readonly stamp: string; readonly rows: ReadonlyMap<string, PluginInstanceRecord> }>();
+
+/**
+ * C-10/C-11, S-75 (S-running-plugin-text): only the installation of this very UUID that is still installed names an owner's words, and
+ * never a package a person installed under a UUID the release lists.
+ */
+const ownsWords = (row: PluginInstanceRecord, pluginId: string): boolean =>
+  row.install_id === pluginId && row.plugin_id === pluginId && row.state !== "uninstalled"
+  && (row.package_source === "release" || !PREINSTALLED_PACKAGES.has(pluginId));
+
+/** A Home reads only its own installation. A standalone tool without a Home reads the release. */
+function wordsRow(pluginId: string, home: string | undefined): PackagedRow | undefined {
+  const row = home ? withReadOnlyHomePluginStore(home, (db, stamp) => {
+    let kept = rowSnapshots.get(db);
+    if (kept?.stamp !== stamp) rowSnapshots.set(db, kept = { stamp, rows: new Map(readPluginRuntimeRecords(db).map(item => [item.install_id, item])) });
+    return kept.rows.get(pluginId);
+  }) : undefined;
+  if (!row) return home ? undefined : preinstalledRow(pluginId);
+  return ownsWords(row, pluginId) ? row : undefined;
+}
+
+/** The row's installation has this very Manifest (its digest; the Runtime keeps the digest of a frozen listed Manifest). */
+const declares = (row: PackagedRow, manifest: PluginManifest | undefined): manifest is PluginManifest =>
+  !!manifest && row.plugin_id === manifest.plugin_uuid && row.manifest_digest === pluginManifestDigest(manifest);
+
+/** A declaration's words (`PluginDeclaration`): a platform part's own, a plugin's from its installation's package (`installationText`). */
+export function declarationText(entry: Pick<PluginDeclaration, "plugin_id" | "manifest" | "record" | "source">, home = scopedMolisWorkHome()): PluginLocaleReader | null {
+  if (!entry.manifest) return null;
+  if (entry.source === "platform") return platformSurfaceText(entry.manifest);
+  if (entry.record) return installationText(entry.record, home);
+  const row = wordsRow(entry.plugin_id, home);
+  return row && declares(row, entry.manifest) ? installationText(row, home) : null;
+}
+
+/**
+ * A plugin's words by its Manifest, the same for every plugin: a platform part's own, a plugin's from the package of the installation
+ * whose Manifest this is (`installationText`). A Manifest that merely claims an installed id is not that installation's, and has none.
+ */
+export function pluginPackageText(manifest: PluginManifest, home = scopedMolisWorkHome()): PluginLocaleReader | null {
+  if (surfaceOf(manifest.plugin_uuid)) return platformSurfaceText(manifest);
+  const row = wordsRow(manifest.plugin_uuid, home);
+  return row && declares(row, manifest) ? installationText(row, home) : null;
+}
+
+/**
+ * A plugin's installed Manifest and its words by its UUID alone, without starting it: the package its installation runs, for as long as
+ * that package can be read, the same for every plugin (user decision 2026-12-18). None for a platform part, an uninstalled plugin, or a
+ * plugin no installation names.
+ */
+export function installedPluginWords(pluginId: string, home = scopedMolisWorkHome()): { readonly manifest: PluginManifest; readonly reader: PluginLocaleReader | null } | null {
+  if (surfaceOf(pluginId)) return null;
+  const row = wordsRow(pluginId, home), declared = row && hasPackage(row) ? installedDeclaration(row, { home }) : undefined;
+  return declared ? { manifest: declared.manifest, reader: declared.localePacks } : null;
+}
+
+/** A plugin's words by its UUID alone (an action provider's owner): a platform part's own, or the package its installation runs. */
+export function pluginIdText(pluginId: string, home = scopedMolisWorkHome()): PluginLocaleReader | null {
+  const surface = surfaceOf(pluginId);
+  if (surface) return platformSurfaceText(surface.manifest);
+  const row = wordsRow(pluginId, home);
+  return row ? installationText(row, home) : null;
 }
 
 /** Read the Workbench's own selected display words from its registered language files. */
@@ -164,7 +223,7 @@ export function workbenchDisplayReader(locale = workbenchPlatformText.default) {
   return createTextReader({ locale, packs });
 }
 
-/** Look up the current release first. An installed release with no locale pack keeps its own fallback title. */
+/** Look up the current release first, then the package the owner's installation runs. An owner with no words keeps its own fallback title. */
 export function actionProviderReaders(
   projectReader: (owner: string) => PluginTextReader | null | undefined, shelf?: ShelfPart, home = shelf?.homeDirectory ?? scopedMolisWorkHome(),
 ): (owner: string) => PluginTextReader | null {
@@ -175,10 +234,7 @@ export function actionProviderReaders(
     let reader = projectReader(owner);
     if (reader === undefined) {
       const source = shelf?.lifecycle.activeInstance?.(owner)?.source?.();
-      const manifest = source?.manifest ?? shippedPartByManifestId(owner)?.manifest;
-      reader = (source && pluginTextReader(source.activation))
-        ?? (manifest ? registeredBuiltinText(manifest) : null)
-        ?? (home ? installedPackageLocaleReader(home, owner) : null);
+      reader = (source && pluginTextReader(source.activation)) ?? pluginIdText(owner, home);
     }
     readers.set(owner, reader);
     return reader;
@@ -249,19 +305,20 @@ export function directoryWordResolver(reader: PluginTextReader | null, requested
   };
 }
 
-export function drawRegisteredText<T>(manifest: PluginManifest, draw: (resolve?: ManifestTextResolver) => T): T {
-  const reader = registeredBuiltinText(manifest);
+/** Draws a Manifest's words inside its own text scope (the workbench catalog's text scope): the words `pluginPackageText` reads. */
+export function drawPluginText<T>(manifest: PluginManifest, draw: (resolve?: ManifestTextResolver) => T): T {
+  const reader = pluginPackageText(manifest);
   const resolve = directoryWordResolver(reader);
   return reader ? runWithRegisteredText(reader, () => draw(resolve)) : draw(resolve);
 }
 
 /**
- * A plugin's name in the language of the scope under way (its `name_text`), built-in, installed or made in the studio alike: a built-in
- * reads the build's language files, any other the running release's own (`running`, `effectiveManifestText`). The Manifest's `name`
- * where no language is active or the plugin gave no word for it. Display only.
+ * A plugin's name in the language of the scope under way (its `name_text`), preinstalled, installed or made in the studio alike: the
+ * running release's own words (`running`, `effectiveManifestText`), else its installation's package's (`pluginPackageText`). The
+ * Manifest's `name` where no language is active or the plugin gave no word for it. Display only.
  */
 export function pluginDisplayName(manifest: PluginManifest, running: PluginTextReader | null): string {
-  return pluginNameWords(manifest, manifestWordResolver(registeredBuiltinText(manifest) ?? running)).name;
+  return pluginNameWords(manifest, manifestWordResolver(running ?? pluginPackageText(manifest))).name;
 }
 
 /** Safe resolver for optional Manifest `*_text` fields when the Host text provider and a display locale are active. */
@@ -282,7 +339,7 @@ export function installHostUiText(): void {
   if (platformText === null) {
     platformText = BASELINE_REGISTRY.resources.filter(row => row.kind === "locale").map(row => row.owner === workbenchPlatformText.owner ? workbenchPlatformText : platformLocaleReader(row));
     platformText.forEach(registerPlatformText);
-    installCatalogTextScope(drawRegisteredText);
+    installCatalogTextScope(drawPluginText);
   }
   installUiText(provider);
 }
@@ -294,7 +351,7 @@ export function installHostUiText(): void {
 export function projectTextPacks(reader: PluginTextReader, locale: string, declared: boolean, sharedOnly = false): UiProjectedLocalePack[] {
   const project = (pack: ReturnType<PluginTextReader["pack"]>) => pack && projectedLocalePack(pack, reader.textOwner);
   const requested = project(reader.pack(locale)), baseline = locale === reader.default ? requested : project(reader.pack(reader.default));
-  if (!baseline || (declared && !requested)) throw new ActionError("actions.unavailable", "界面语言包不可用，请重试");
+  if (!baseline || (declared && !requested)) throw new ActionError("actions.unavailable", "UI language pack unavailable", { text_key: "workbench.language.error.pack-unavailable" });
   const messages = (pack: UiProjectedLocalePack, excluding?: UiProjectedLocalePack) => Object.fromEntries(Object.entries(pack.messages)
     .filter(([key]) => (!sharedOnly || key.startsWith("common.")) && (!excluding || !Object.hasOwn(excluding.messages, key))));
   if (!requested || baseline === requested) return [{ ...baseline, messages: messages(baseline) }];

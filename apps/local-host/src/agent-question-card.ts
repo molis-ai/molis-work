@@ -1,14 +1,14 @@
+import type { InteractionNextStep } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { InteractionPicked, InteractionValues } from "@molis-ai/molis-work-plugin-sdk/page-globals";
-import { renderInteractionQuestion, type InteractionControl, type InteractionField } from "@molis-ai/molis-work-design-system";
+import { renderInteractionQuestion, type InteractionQuestionView, type InteractionControl, type InteractionField } from "@molis-ai/molis-work-design-system";
 import { AGENT_QUESTION_UNAVAILABLE_KEYS, type AgentPendingQuestion, type AgentQuestion, type AgentQuestionProblem, type AgentQuestionProblemReason } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { format } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { dateTimeLocale } from "./web-locale.js";
 
 /**
- * An Agent's waiting question as the person sees it, wherever a run is shown (specs/ai-interaction-experience A1, A2): the
- * Host draws it with the design system's shared question card, so a surface (the Assistant's island, Coding's page) only
- * binds it with the shared client and never builds the form itself. Fields are named the way the plugin SDK's
- * `questionAnswer` reads them back: `q<n>`, `t<n>`, `n<n>`, `d<n>`, `w<n>`, `r<n>` for question `n` of a questionnaire by its
+ * The Host prepares the localized question fields for a waiting Agent (specs/ai-interaction-experience A1, A2).
+ * The Assistant uses the shared renderer here. Plugin pages render the same view in their own frames with the SDK.
+ * The SDK's `questionAnswer` reads `q<n>`, `t<n>`, `n<n>`, `d<n>`, `w<n>`, `r<n>` for question `n` of a questionnaire by its
  * type, `pick` and `text` otherwise.
  *
  * A question is a questionnaire, a short set of options, or a question answered in words. A questionnaire's questions are
@@ -44,8 +44,7 @@ function zoneLabel(date: string, say: Say): string {
 }
 const draftText = (value: InteractionValues[string] | undefined): string | undefined => typeof value === "string" ? value : undefined;
 
-/** The field a questionnaire's text question is drawn as; the Assistant's composer writes into it by this id (R4). */
-export const textFieldId = (index: number): string => `t${index}`;
+const textFieldId = (index: number): string => `t${index}`;
 
 /** One questionnaire question that is not a choice, as its field: `t<n>`, `n<n>`, `d<n>` or `w<n>`, as `questionAnswer` reads it. */
 function typedField(item: AgentQuestion, say: Say, draft: InteractionValues): { id: string; control: InteractionControl } | undefined {
@@ -76,11 +75,11 @@ function typedField(item: AgentQuestion, say: Say, draft: InteractionValues): { 
 }
 
 /** The card, with what the person already wrote back in place. */
-export function agentQuestionHtml(question: AgentPendingQuestion, say: Say, draft: InteractionValues = {},
+export function agentQuestionView(question: AgentPendingQuestion, say: Say, draft: InteractionValues = {},
   /** What answering leads to, in the asker's words; an Agent's run goes on by default. */
   note = say("workbench.agent-question-card.answering-lets-this-turn-go-on"),
   /** A closed card offers to ask again with this draft (D5); only where the surface starts that round. */
-  reask = false): string {
+  reask = false): InteractionQuestionView {
   const fields: InteractionField[] = question.questions?.length
     ? question.questions.map(item => ({ label: item.prompt, optional: !item.required, ...(item.help ? { hint: item.help } : {}),
       ...typedField(item, say, draft) ?? { id: `q${item.index}`, control: { kind: "choice" as const, multiple: item.multiple, recommendedLabel: say("workbench.agent-question-card.suggested"), options: item.options.map(option => ({ value: String(option.index), label: option.label,
@@ -94,11 +93,15 @@ export function agentQuestionHtml(question: AgentPendingQuestion, say: Say, draf
         control: { kind: "text" as const, value: typeof draft.text === "string" ? draft.text : "", multiline: true } }] : []),
     ];
   const closed = question.answerable === false;
-  return renderInteractionQuestion({
+  return {
     id: `q-${question.pending_id}`, kicker: say("workbench.agent-question-card.needs-your-answer"), state: closed ? "unavailable" : "answer", title: question.prompt, fields, optionalLabel: say("workbench.agent-question-card.optional"), clearLabel: say("workbench.agent-question-card.clear-choice"),
     ...(closed ? { banner: { text: question.unavailable_code ? say(AGENT_QUESTION_UNAVAILABLE_KEYS[question.unavailable_code]) : question.unavailable_reason || say("workbench.agent-question-card.this-question-cannot-be-answered-right-now"), tone: "quiet" as const, actions: reask ? [{ id: "reask", label: say("workbench.agent-question-card.ask-again") }] : [] } } : {}),
     footer: { note, keys: "⌘↵", actions: closed ? [] : [{ id: "answer", label: say("workbench.agent-question-card.submit-answer"), variant: "primary", type: "submit" }] },
-  });
+  };
+}
+
+export function agentQuestionHtml(...args: Parameters<typeof agentQuestionView>): string {
+  return renderInteractionQuestion(agentQuestionView(...args));
 }
 
 const REASONS: Partial<Record<AgentQuestionProblemReason, string>> = {
@@ -144,4 +147,72 @@ export function questionErrors(problems: readonly AgentQuestionProblem[], say: S
     const item = questions.find(entry => entry.index === problem.question);
     return [fieldOf(item, problem.question), problemLine(problem, item, say)];
   }));
+}
+
+// ── Conversation next-step derivation ────────────────────────────────────────────────────────────────────────────────
+
+/** What a card needs to be a next step, whoever keeps it (the Assistant's works, a Coding session). */
+export interface NextStepCard { card_id: string; title: string; status: string; missing: ReadonlyArray<unknown> }
+/** An effect held for the person's approval: only ever reached, never approved from a next step. */
+export interface NextStepReview { review_id: string; title?: string }
+export type NextStepSay<Word = string> = (text: string, values?: Record<string, string | number>) => Word;
+export type NextStep<Word = string> = Omit<InteractionNextStep, "label" | "source" | "waitingLabel">
+  & { label: string | Word; source: string | Word; waitingLabel?: string | Word };
+
+export const NEXT_STEP = {
+  review: (id: string) => `review:${id}`,
+  card: (id: string) => `card:${id}`,
+  run: (id: string) => `card:${id}:run`,
+  question: (id: string) => `question:${id}`,
+  choose: (id: string, field: string, value: string) => `question:${id}:${field}:${value}`,
+  record: (kind: string, id: string) => `${kind}:${id}`,
+  press: (record: string, name: string) => `${record}:${name}`,
+} as const;
+
+/** A card as its result reads (AC-06): when it last changed, and what its owner presented once it ran. */
+export interface OutcomeCard extends NextStepCard { updated_at: string; presentation?: { title?: string; link?: { label: string } } }
+/** The control a card's result carries for opening what it made (`data-ix-press`), the one a next step presses. */
+export const CARD_RESULT_OPEN = "open";
+const RAN_CARD_STATUSES = new Set(["done", "failed", "unknown"]);
+
+export function cardOutcomeSteps<Word>(cards: readonly OutcomeCard[], since: string, say: NextStepSay<Word>,
+  to = (card: OutcomeCard) => NEXT_STEP.press(NEXT_STEP.card(card.card_id), CARD_RESULT_OPEN)): NextStep<Word>[] {
+  const ran = cards.filter(card => RAN_CARD_STATUSES.has(card.status) && card.updated_at >= since).sort((a, b) => a.updated_at.localeCompare(b.updated_at)).at(-1);
+  const result = ran?.status === "done" && ran.presentation?.link ? ran.presentation : null;
+  return ran && result ? [{ id: to(ran), label: say("workbench.agent-next-steps.open-title", { title: result.title ?? ran.title }), source: say("workbench.agent-next-steps.from-an-action-card") }] : [];
+}
+
+/** The one choice the person can answer with a single press: the set has one question, it is single choice, nothing else is required (FLOW-02). */
+function oneChoice(question: AgentPendingQuestion): { field: string; options: Array<{ value: string; label: string; recommended: boolean }> } | null {
+  if (question.answerable === false) return null;
+  const set = question.questions ?? [];
+  if (set.length) {
+    const [only] = set;
+    if (set.length !== 1 || !only || only.type !== "choice" || only.multiple || !only.options.length) return null;
+    return { field: `q${only.index}`, options: only.options.map(option => ({ value: String(option.index), label: option.label, recommended: Boolean(option.recommended) })) };
+  }
+  if (!question.options.length) return null;
+  return { field: "pick", options: question.options.map(option => ({ value: option.value || option.label, label: option.label, recommended: false })) };
+}
+
+export function interactionNextSteps<Word>(questions: readonly AgentPendingQuestion[], cards: readonly NextStepCard[], reviews: readonly NextStepReview[],
+  followUps: readonly NextStep<Word>[], say: NextStepSay<Word>): NextStep<Word>[] {
+  const steps: NextStep<Word>[] = [];
+  const waiting = say("workbench.agent-next-steps.waiting-on-you");
+  for (const review of reviews) steps.push({ id: NEXT_STEP.review(review.review_id), label: say("workbench.agent-next-steps.review-it"), source: review.title ?? say("workbench.agent-next-steps.an-action-waiting-for-your-review"), primary: false, waiting: true, waitingLabel: waiting });
+  for (const question of questions) {
+    const choice = oneChoice(question);
+    if (choice) for (const option of choice.options) steps.push({ id: NEXT_STEP.choose(question.pending_id, choice.field, option.value),
+      label: option.recommended ? say("workbench.agent-next-steps.label-recommended", { label: option.label }) : option.label, source: question.prompt, primary: false });
+    const count = question.questions?.length || 1;
+    if (!choice) steps.push({ id: NEXT_STEP.question(question.pending_id), label: say("workbench.agent-next-steps.answer-questions", { count }), source: question.prompt, primary: false, waiting: true, waitingLabel: waiting });
+  }
+  for (const card of cards) {
+    if (card.status === "ready" && !card.missing.length) steps.push({ id: NEXT_STEP.run(card.card_id), label: card.title, source: say("workbench.agent-next-steps.from-an-action-card"), primary: false, waiting: true, waitingLabel: waiting });
+    else if (card.status === "ready" || card.status === "needs-input" || card.status === "failed" || card.status === "unknown")
+      steps.push({ id: NEXT_STEP.card(card.card_id), label: say("workbench.agent-next-steps.open-title-detail", { title: card.title }), source: say("workbench.agent-next-steps.from-an-action-card"), primary: false, waiting: true, waitingLabel: waiting });
+  }
+  steps.push(...followUps.map(step => ({ ...step, primary: false })));
+  const seen = new Set<string>();
+  return steps.filter(step => !seen.has(step.id) && seen.add(step.id));
 }

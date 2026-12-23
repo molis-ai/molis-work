@@ -1,12 +1,11 @@
-import { declaresOnly } from '@molis-ai/molis-work-contracts/platform/plugin';
-/**
- * What the Host runs an installed package from: the package as it was kept (`plugin-package-store.ts`), read back with the checks it was
- * installed with. A code package runs in the ExtensionHost; a content package is declared and never started.
- */
-import type { PluginAgentBody, PluginInstanceRecord, PluginManifest } from '@molis-ai/molis-work-contracts/platform/plugin';
-import type { SurfaceInstallationRef } from '@molis-ai/molis-work-contracts/services/surface-composition';
-import { UNINSTALL_PENDING, type PluginLocaleReader } from '@molis-ai/molis-work-plugin-runtime';
-import type { ContentPackage } from '@molis-ai/molis-work-plugin-sdk';
+import { declaresOnly, type PluginAgentBody, type PluginInstanceRecord, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/services/surface-composition";
+import { type PluginLocaleReader, UNINSTALL_PENDING } from "@molis-ai/molis-work-plugin-runtime";
+import type { ContentPackage } from "@molis-ai/molis-work-plugin-sdk";
+import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { projectDirectoryWords } from "@molis-ai/molis-work-ui-host";
+import { preinstalledPackageOf } from "./preinstalled-packages.js";
+import type { PluginDirectoryEntry, UnavailablePluginStage } from "./workbench-renderer.js";
 
 /** Trusted Host completion inside the existing install/upgrade compensation window. */
 export interface InstalledPackageControl {
@@ -30,8 +29,8 @@ export interface InstalledRelease {
   readonly publishedAt: string;
   readonly packaged: {
     readonly manifest: PluginManifest;
-    /** A code package's files as kept (`PLUGIN_PACKAGE_FILES`): it runs in the ExtensionHost, its page from `client.mjs`. */
-    readonly code?: { readonly entrySha256: string; readonly clientSha256?: string };
+    /** A code package's files as kept (`PLUGIN_PACKAGE_FILES`): it runs in the ExtensionHost, its page from `client.mjs`, styled by `client.css`. */
+    readonly code?: { readonly entrySha256: string; readonly clientSha256?: string; readonly styleSha256?: string };
     readonly agentBodies?: readonly PluginAgentBody[];
     /** A code package's own `agent.skills` bodies (`skills/<id>/SKILL.md`), read with its Manifest before the install. */
     readonly agentSkillBodies?: readonly PluginAgentBody[];
@@ -47,12 +46,19 @@ export interface InstalledRelease {
 type InstalledEdition = Pick<PluginInstanceRecord, 'install_id' | 'installation_generation' | 'manifest_digest'>;
 
 /**
- * Whether an install record backs a package stored under `plugin-packages/<uuid>/<digest>/` (a non-empty `package_digest`).
- * Both shipped built-ins and installed packages run in the same confined ExtensionHost (`execution === 'sandbox'`); only
- * installations from a stored package carry a `package_digest` on disk.
+ * Whether an installation runs a package (a non-empty `package_digest`): a package the release preinstalls, or one a person installed and
+ * the Home keeps. Every such installation is started the one way (`installedPackage`).
  */
-export const hasStoredPackage = (record: { readonly package_digest?: string } | null | undefined): record is { readonly package_digest: string } =>
+export const hasPackage = (record: { readonly package_digest?: string } | null | undefined): record is { readonly package_digest: string } =>
   typeof record?.package_digest === 'string' && record.package_digest.length > 0;
+
+/**
+ * Whether `plugins.package.export` can hand an installation's package out (capability-pack §4.9), the one rule its flag in the kit and the
+ * Skill catalog follow (129-6 ⑤a): a content package the Home keeps as it was installed. A code package is not one, preinstalled or not, and a
+ * package the release lists is the application's own files, which the export never reads (`PluginPackageStore.keptText` refuses it).
+ */
+export const exportablePackage = (record: Pick<PluginInstanceRecord, 'plugin_id' | 'package_digest'>, manifest: PluginManifest | undefined): boolean =>
+  !!manifest && declaresOnly(manifest) && hasPackage(record) && !preinstalledPackageOf(record.plugin_id, record.package_digest);
 
 /** R8, C-09: a withdrawn or quarantined installation cannot be reached through an old partition membership. */
 export const isAvailableInstallState = ({ state }: Pick<PluginInstanceRecord, 'state'>): boolean =>
@@ -77,10 +83,52 @@ export type InstalledPackageRepair = { plugin_id: string; expected_installation:
 
 /** A package with unfinished Host cleanup or an executor that still owns folders marked for deletion. */
 export const isPendingUninstall = (record: PluginInstanceRecord): boolean =>
-  hasStoredPackage(record) && record.state === 'uninstalled'
+  hasPackage(record) && record.state === 'uninstalled'
     && (record.last_error_code === UNINSTALL_PENDING || (!record.retain_private_data && record.holds_owner_files === true));
 
 export function sameInstalledRelease(expected: InstalledEdition, actual: InstalledEdition | null | undefined): boolean {
   return actual?.install_id === expected.install_id && actual.installation_generation === expected.installation_generation
     && actual.manifest_digest === expected.manifest_digest;
+}
+
+const recoveryWords = () => ({ name: uiText.text("workbench.immersive-shell.plugin"), ui: { views: [{ view_id: "recovery", slot: "stage" as const, title: uiText.text("workbench.immersive-shell.plugin") }] } });
+
+/** A damaged install keeps its surface key. If its Manifest cannot be verified, only the Host's recovery card is placed there. */
+export function installedRepairStage({ record, manifest }: { record: PluginInstanceRecord; manifest?: PluginManifest },
+  scope: SurfaceInstallationRef["scope"], prefix: string): { directory: PluginDirectoryEntry; unavailable: UnavailablePluginStage } | undefined {
+  if (manifest && !manifest.ui.views?.some(view => view.slot === "stage")) return;
+  const pluginId = record.plugin_id;
+  if (record.package_source === "release") {
+    const words = manifest ? projectDirectoryWords(manifest) : recoveryWords();
+    return {
+      directory: { plugin_id: pluginId, ...(scope === "home" ? { home: true } : {}), ...words },
+      unavailable: { scope, surface: pluginId, label: words.name, reason: uiText.text("workbench.installed.error.reinstall-app"),
+        plugin_id: pluginId, code: "plugin.package_invalid", restart: null },
+    };
+  }
+  const { install_id, installation_generation, manifest_digest } = record;
+  const words = manifest ? projectDirectoryWords(manifest) : recoveryWords();
+  return {
+    directory: { plugin_id: pluginId, ...(scope === "home" ? { home: true } : {}), ...words },
+    unavailable: {
+      scope, surface: pluginId, label: words.name, reason: uiText.text("workbench.unavailable-plugin-stage.package-damaged"),
+      packageRepair: { plugin_id: pluginId, target: { install_id, installation_generation, manifest_digest },
+        needsFile: !manifest, uninstallHref: prefix + "/settings/plugins?installation=" + encodeURIComponent(install_id) },
+    },
+  };
+}
+
+/**
+ * A member whose package the release no longer ships (129-6 ②, `plugin.package_withdrawn`) keeps its surface key too: the project page says it
+ * is unavailable and why, with the same card as any plugin that cannot open, and no way to start it (its data stays until the person
+ * uninstalls it in the settings). Named as a damaged one is: by the Manifest its row keeps when that can be read, else 「插件」.
+ */
+export function installedWithdrawnStage(record: PluginInstanceRecord, manifest: PluginManifest | undefined, scope: SurfaceInstallationRef["scope"],
+  reason: string): { directory: PluginDirectoryEntry; unavailable: UnavailablePluginStage } | undefined {
+  if (manifest && !manifest.ui.views?.some(view => view.slot === "stage")) return;
+  const pluginId = record.plugin_id, words = manifest ? projectDirectoryWords(manifest) : recoveryWords();
+  return {
+    directory: { plugin_id: pluginId, ...(scope === "home" ? { home: true } : {}), ...words },
+    unavailable: { scope, surface: pluginId, label: words.name, reason, plugin_id: pluginId, code: "plugin.package_withdrawn", restart: null },
+  };
 }

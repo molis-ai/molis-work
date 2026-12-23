@@ -173,7 +173,7 @@ test("PG-054 with only Prologue in the directory a new session and the MCP serve
     const state = await h.call("/state");
     assert.equal(state.status, 200, JSON.stringify(state.body));
     assert.deepEqual(state.body.mcp.map((server: { id: string; label: string }) => [server.id, server.label]), [["from", "prologue"]]);
-    const saved = await h.call("/mcp", { expected_version: 0, label: "x", transport: "http", endpoint: "http://127.0.0.1:1/mcp", enabled: true, timeout_ms: 1000, auth: { kind: "none" } });
+    const saved = await h.call("/mcp", { expected_version: 0, label: "x", transport: "http", endpoint: "http://127.0.0.1:1/mcp", enabled: true, connect_timeout_ms: 1000, idle_timeout_ms: 1000, auth: { kind: "none" } });
     assert.equal(saved.status, 200, JSON.stringify(saved.body));
     assert.equal(saved.body.server.label, "prologue");
     assert.equal((await h.call("/mcp/s1/control", { action: "connect" })).status, 200);
@@ -189,7 +189,7 @@ test("PG-054 a Runtime listed earlier that cannot host a session is skipped: a n
     assert.equal(created.body.session.runtime_id, "beta", "the first two in the directory cannot host a session; the third can");
     const state = await h.call("/state");
     assert.deepEqual(state.body.mcp.map((server: { id: string; label: string }) => [server.id, server.label]), [["from", "beta"]]);
-    const saved = await h.call("/mcp", { expected_version: 0, label: "x", transport: "http", endpoint: "http://127.0.0.1:1/mcp", enabled: true, timeout_ms: 1000, auth: { kind: "none" } });
+    const saved = await h.call("/mcp", { expected_version: 0, label: "x", transport: "http", endpoint: "http://127.0.0.1:1/mcp", enabled: true, connect_timeout_ms: 1000, idle_timeout_ms: 1000, auth: { kind: "none" } });
     assert.equal(saved.body.server.label, "beta");
     // The directory's order is the only rule: when the earlier ones can host a session again, they are the ones used.
     h.world.runtimes = [runtime("reader"), runtime("beta"), runtime("prologue")];
@@ -203,7 +203,7 @@ test("PG-054 with no Runtime that can host a session a new session is refused wi
   try {
     const refused = await h.call("/sessions", { title: "不会建立" });
     assert.deepEqual([refused.status, refused.body.code], [503, "coding.runtime_unavailable"]);
-    assert.match(refused.body.error, /宿主还没有可用的运行时/);
+    assert.equal(refused.body.text_key, "common.error.unavailable");
     assert.equal(h.sessions.list(DEMO_PROJECT_ID).length, 0, "nothing was created");
     // The project still opens: no MCP servers are asked of a Runtime that cannot be chosen, and none are saved. Skills are the shared
     // catalog's, which needs no Runtime: here only Coding's own.
@@ -225,10 +225,11 @@ test("PG-054 a Runtime whose matrix offers no MCP shows no MCP servers and refus
     const state = await h.call("/state");
     assert.deepEqual([state.status, state.body.mcp], [200, []]);
     assert.equal(h.made(agent.listMcp).length, 0, "no MCP list is asked of a Runtime that has none");
-    const input = { expected_version: 0, label: "x", transport: "http", endpoint: "http://127.0.0.1:1/mcp", enabled: true, timeout_ms: 1000, auth: { kind: "none" } };
+    const input = { expected_version: 0, label: "x", transport: "http", endpoint: "http://127.0.0.1:1/mcp", enabled: true, connect_timeout_ms: 1000, idle_timeout_ms: 1000, auth: { kind: "none" } };
     const save = await h.call("/mcp", input);
     assert.deepEqual([save.status, save.body.code], [503, "coding.runtime_unavailable"]);
-    assert.match(save.body.error, /不支持 MCP/);
+    assert.equal(save.body.text_key, "coding.error.mcp-unsupported");
+    assert.deepEqual(save.body.text_args, { name: "prologue" });
     const control = await h.call("/mcp/s1/control", { action: "connect" });
     assert.deepEqual([control.status, control.body.code], [503, "coding.runtime_unavailable"]);
     assert.equal(h.made(agent.saveMcp).length + h.made(agent.controlMcp).length, 0, "nothing reached the Runtime");
@@ -240,14 +241,14 @@ test("BL-371 a first delegation leaves its sender unbound when its Runtime is mi
   try {
     await h.sessions.create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: "a", title: "发起", runtime_id: "beta", at: new Date().toISOString() });
     const delegate = () => h.call("/sessions/a/delegations", { task: "整理会议记录" });
-    for (const [runtimes, reason] of [
-      [[runtime("prologue")], /已不在运行时目录里/],
-      [[runtime("beta", { "session.message": "unsupported" }), runtime("prologue")], /不能在会话之间发信/],
+    for (const [runtimes, textKey] of [
+      [[runtime("prologue")], "coding.error.session-runner-gone"],
+      [[runtime("beta", { "session.message": "unsupported" }), runtime("prologue")], "coding.error.messages-unsupported"],
     ] as const) {
       h.world.runtimes = [...runtimes];
       const refused = await delegate();
       assert.deepEqual([refused.status, refused.body.code], [503, "coding.runtime_unavailable"]);
-      assert.match(refused.body.error, reason);
+      assert.equal(refused.body.text_key, textKey);
       assert.deepEqual(h.sessions.list(DEMO_PROJECT_ID).map(session => [session.session_id, session.runtime_session_id]), [["a", null]]);
       for (const action of [agent.createSession, agent.readMessages, agent.sendPeopleMessage, agent.actOnPeopleMessage])
         assert.equal(h.made(action).length, 0, action.capability_id);
@@ -277,7 +278,8 @@ test("PG-054 a delegation is made on the Runtime of the session that asks, and a
     const before = { sessions: h.sessions.list(DEMO_PROJECT_ID).length, created: h.made(agent.createSession).length, sent: h.made(agent.sendPeopleMessage).length };
     const refused = await h.call("/sessions/a/delegations", { task: "再整理一份" });
     assert.deepEqual([refused.status, refused.body.code], [503, "coding.runtime_unavailable"]);
-    assert.match(refused.body.error, /不能在会话之间发信/);
+    assert.equal(refused.body.text_key, "coding.error.messages-unsupported");
+    assert.deepEqual(refused.body.text_args, { name: "beta" });
     assert.deepEqual({ sessions: h.sessions.list(DEMO_PROJECT_ID).length, created: h.made(agent.createSession).length, sent: h.made(agent.sendPeopleMessage).length }, before, "nothing was made for the refused delegation");
     assert.equal(h.made(agent.actOnPeopleMessage).length, 1, "nothing was delivered for the refused one");
   } finally { await h.close(); }
@@ -293,7 +295,7 @@ test("PG-054 integrating a child's work needs sub-agents in the session's own Ru
   try {
     const none = await h.call("/sessions/a/runs/r1/subagents/c1/integration");
     assert.equal(none.status, 400, JSON.stringify(none.body));
-    assert.match(none.body.error, /没有可合并的子任务/);
+    assert.deepEqual([none.body.code, none.body.text_key], ["coding.invalid", "coding.server.no-subtasks"]);
     assert.equal(h.made(gitActions.integrationRead).length, 0);
     const read = await h.call("/sessions/b/runs/r1/subagents/c1/integration");
     assert.equal(read.status, 200, JSON.stringify(read.body));

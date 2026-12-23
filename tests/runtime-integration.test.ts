@@ -1,16 +1,14 @@
 import assert from "node:assert/strict";
+import { pageText } from "./fixtures/page-text.js";
 import { mkdtemp, mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
-import {
-  MolisWorkLocalHost,
-  RuntimeIntegrationService,
-  readRuntimeConfigBackup,
-  type RuntimeIntegrationServiceOptions,
-  type SupportedRuntimeId,
-} from "@molis-ai/molis-work-app-local-host";
+import type { SupportedRuntimeId } from "@molis-ai/molis-work-contracts/platform/app-host";
+import { readRuntimeConfigBackup, type RuntimeIntegrationService, type RuntimeIntegrationServiceOptions } from "@molis-ai/molis-work-service-installer";
+import { hostInstaller, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { validateMolisWorkMcpLauncher } from "@molis-ai/molis-work-app-mcp";
 import { RUNTIME_DISPLAY_NAMES, SUPPORTED_RUNTIME_IDS } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { runtimeContextHostFromEnvironment } from "../apps/desktop/launchers/mcp/server.js";
@@ -78,7 +76,7 @@ function service(
   fixture: Fixture,
   options: Pick<RuntimeIntegrationServiceOptions, "validateConnection"> = {},
 ): RuntimeIntegrationService {
-  return new RuntimeIntegrationService({
+  return hostInstaller.runtimeIntegrations({
     homeDirectory: fixture.home,
     userHomeDirectory: fixture.userHome,
     runtimeExecutables: fixture.executables,
@@ -187,7 +185,7 @@ test("CI-MCP-PIPE-02 real default validation rolls a closed pipe back to exact c
     const available = `#!/bin/sh\nexec ${shellArgument(process.execPath)} ${shellArgument(server)}\n`;
     await writeFile(fixture.launcher, available, { mode: 0o755 });
     // The production default validator is essential; service() above normally injects a successful stand-in.
-    const integration = new RuntimeIntegrationService({ homeDirectory: fixture.home,
+    const integration = hostInstaller.runtimeIntegrations({ homeDirectory: fixture.home,
       userHomeDirectory: fixture.userHome, runtimeExecutables: fixture.executables });
     const initial = await integration.prepare("codex", "connect");
     assert.equal((await integration.confirm({ runtime_id: "codex", plan_id: initial.plan_id, decision: "confirmed" })).status, "connected");
@@ -218,7 +216,7 @@ test("default integration validation uses the real MCP launcher and rolls back a
   await withFixture(async (fixture) => {
     const serverPath = fileURLToPath(new URL("../dist/mcp/server.js", import.meta.url));
     await writeFile(fixture.launcher, `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(serverPath)}\n`, { mode: 0o755 });
-    const integration = new RuntimeIntegrationService({ homeDirectory: fixture.home,
+    const integration = hostInstaller.runtimeIntegrations({ homeDirectory: fixture.home,
       userHomeDirectory: fixture.userHome, runtimeExecutables: fixture.executables });
     const plan = await integration.prepare("codex", "connect");
     const result = await integration.confirm({ runtime_id: "codex", plan_id: plan.plan_id, decision: "confirmed" });
@@ -263,7 +261,7 @@ test("detect and prepare are read-only and public plans never expose the user's 
     assert.equal(claudePlan.status, "ready");
     assert.match(codexPlan.changes[0].after, /MOLIS_WORK_RUNTIME_ID/);
     assert.match(claudePlan.changes[0].after, /molis-work-mcp/);
-    assert.match(codexPlan.restart_instructions.join("\n"), /每个 Session 都要由你确认关联哪个项目/);
+    assert.match(codexPlan.restart_instructions.join("\n"), /只关联一个项目时会自动连上/);
     assert.doesNotMatch(codexPlan.restart_instructions.join("\n"), /设为这个目录的默认项目/);
     const publicPlans = JSON.stringify([codexPlan, claudePlan]);
     assert.doesNotMatch(publicPlans, /DO-NOT-LEAK/);
@@ -279,8 +277,8 @@ test("runtime integration follows the registered Codex and OpenCode roots from d
     const configEnvironment = { CODEX_HOME: join(fixture.directory, "my codex"), XDG_CONFIG_HOME: join(fixture.directory, "xdg") };
     const options = { homeDirectory: fixture.home, userHomeDirectory: fixture.userHome,
       runtimeExecutables: { codex: null, opencode: null }, validateConnection: () => true };
-    const integration = new RuntimeIntegrationService({ ...options, configEnvironment });
-    const relative = new RuntimeIntegrationService({ ...options, configEnvironment: { CODEX_HOME: "./codex", XDG_CONFIG_HOME: "other" } });
+    const integration = hostInstaller.runtimeIntegrations({ ...options, configEnvironment });
+    const relative = hostInstaller.runtimeIntegrations({ ...options, configEnvironment: { CODEX_HOME: "./codex", XDG_CONFIG_HOME: "other" } });
     for (const [id, config, fallback, original] of [
       ["codex", join(configEnvironment.CODEX_HOME, "config.toml"), join(fixture.userHome, ".codex", "config.toml"), 'model = "keep"\n'],
       ["opencode", join(configEnvironment.XDG_CONFIG_HOME, "opencode", "opencode.json"), join(fixture.userHome, ".config", "opencode", "opencode.json"), '{"model":"keep"}\n'],
@@ -318,9 +316,9 @@ test("M14: a copied configuration needs confirmation at its new location, and th
   await withFixture(async fixture => {
     const first = join(fixture.directory, "first"), second = join(fixture.directory, "second");
     const options = { homeDirectory: fixture.home, userHomeDirectory: fixture.userHome, runtimeExecutables: { codex: null } };
-    const old = new RuntimeIntegrationService({ ...options, configEnvironment: { CODEX_HOME: first }, validateConnection: () => true });
+    const old = hostInstaller.runtimeIntegrations({ ...options, configEnvironment: { CODEX_HOME: first }, validateConnection: () => true });
     const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
-    const moved = new RuntimeIntegrationService({ ...options, configEnvironment: { CODEX_HOME: second },
+    const moved = hostInstaller.runtimeIntegrations({ ...options, configEnvironment: { CODEX_HOME: second },
       validateConnection: async () => { entered.resolve(); await release.promise; return true; } });
     const confirm = (service: RuntimeIntegrationService, plan: { plan_id: string }) =>
       service.confirm({ runtime_id: "codex", plan_id: plan.plan_id, decision: "confirmed" });
@@ -362,7 +360,7 @@ test("M14: a copied configuration needs confirmation at its new location, and th
 test("Codex App user data is sufficient detection when no codex CLI is on PATH", async () => {
   await withFixture(async (fixture) => {
     await mkdir(join(fixture.userHome, ".codex"), { recursive: true });
-    const integration = new RuntimeIntegrationService({
+    const integration = hostInstaller.runtimeIntegrations({
       homeDirectory: fixture.home,
       userHomeDirectory: fixture.userHome,
       runtimeExecutables: { codex: null, "claude-code": null, opencode: null, "pi-agent": null, "grok-build": null },
@@ -379,7 +377,7 @@ test("Codex App user data is sufficient detection when no codex CLI is on PATH",
 
 test("C-06 a Runtime is found only in an absolute PATH entry: one in a relative entry, resolved against the Host's working directory, is not", async () => {
   await withFixture(async (fixture) => {
-    const detect = (pathEnvironment: string) => new RuntimeIntegrationService({ homeDirectory: fixture.home, userHomeDirectory: fixture.userHome,
+    const detect = (pathEnvironment: string) => hostInstaller.runtimeIntegrations({ homeDirectory: fixture.home, userHomeDirectory: fixture.userHome,
       pathEnvironment, validateConnection: () => true }).detect("claude-code");
     const previous = process.cwd();
     process.chdir(fixture.directory);
@@ -491,6 +489,35 @@ test("Codex first and repeated connection preserve unrelated TOML and create a b
   });
 });
 
+test("a person's comments above the table after ours are theirs: they neither ask for a repair nor go with a repair or a removal", async () => {
+  await withFixture(async fixture => {
+    for (const [runtime, directory] of [["codex", ".codex"], ["grok-build", ".grok"]] as const) {
+      const config = join(fixture.userHome, directory, "config.toml"), integration = service(fixture);
+      const run = async (action: "connect" | "remove") => {
+        const plan = await integration.prepare(runtime, action);
+        assert.equal(plan.status, "ready", `${runtime} ${action}: ${plan.message}`);
+        return (await integration.confirm({ runtime_id: runtime, plan_id: plan.plan_id, decision: "confirmed" })).status;
+      };
+      await mkdir(join(fixture.userHome, directory), { recursive: true });
+      await writeFile(config, 'model = "keep"\n\n');
+      assert.equal(await run("connect"), "connected");
+      const theirs = "\n# my own GitHub server, do not remove\n\n  # token lives in 1Password\n[mcp_servers.github]\ncommand = \"gh-mcp\" # mine\n\n# last words\n";
+      const connected = await readFile(config, "utf8") + theirs;
+      await writeFile(config, connected);
+      assert.equal((await integration.detect(runtime)).connection_state, "connected", `${runtime}: nothing of ours changed`);
+
+      // A repair rewrites our own keys and leaves every byte of theirs.
+      await writeFile(config, connected.replace(/^command = .*$/mu, 'command = "/old/molis-work-mcp"'));
+      assert.equal((await integration.detect(runtime)).connection_state, "needs_repair");
+      assert.equal(await run("connect"), "connected");
+      assert.equal(await readFile(config, "utf8"), connected);
+
+      assert.equal(await run("remove"), "removed");
+      assert.equal(await readFile(config, "utf8"), 'model = "keep"\n\n' + theirs);
+    }
+  });
+});
+
 test("Codex connection replaces the old static project DB integration instead of preserving a second path", async () => {
   await withFixture(async (fixture) => {
     const config = join(fixture.userHome, ".codex", "config.toml");
@@ -550,8 +577,11 @@ test("declined, mismatched, stale, and conflicting plans never overwrite Runtime
     const conflictPlan = await integration.prepare("codex", "connect");
     assert.equal(conflictPlan.status, "conflict");
     const conflictBefore = await readFile(config, "utf8");
-    const conflict = await integration.confirm({ runtime_id: "codex", plan_id: conflictPlan.plan_id, decision: "confirmed" });
+    const key = "workbench.installer.error.config-conflict";
+    assert.equal(conflictPlan.message, pageText("zh")(key));
+    const conflict = await runWithLocale("ja", () => integration.confirm({ runtime_id: "codex", plan_id: conflictPlan.plan_id, decision: "confirmed" }));
     assert.equal(conflict.status, "conflict");
+    assert.equal(conflict.message, pageText("ja")(key));
     assert.equal(await readFile(config, "utf8"), conflictBefore);
     assert.equal(await readFile(skill, "utf8"), "user-owned skill\n");
   });
@@ -573,6 +603,16 @@ test("failed validation restores Codex config bytes and Skill state", async () =
     assert.equal(await pathMissing(join(fixture.home, "runtime-integrations", "codex.json")), true);
     const attempts = await stat(join(fixture.home, "runtime-integration-attempts"));
     assert.ok(attempts.isDirectory());
+    const directory = join(fixture.home, "runtime-integration-attempts");
+    const files = await readdir(directory);
+    assert.equal(files.length, 1);
+    const attempt = JSON.parse(await readFile(join(directory, files[0]!), "utf8"));
+    assert.equal(attempt.plan_id, plan.plan_id);
+    assert.equal(attempt.status, "rolled_back");
+    assert.deepEqual(attempt.error, { code: "installer.installation_invalid", text_key: "workbench.installer.error.validation-failed" });
+    assert.equal("message" in attempt, false);
+    const zh = pageText("zh");
+    assert.equal(result.message, zh("workbench.installer.error.rolled-back", { reason: zh("workbench.installer.error.validation-failed") }));
   });
 });
 
@@ -580,7 +620,7 @@ test("N34-MCP-01 default validation allows cold startup beyond ten seconds befor
   await withFixture(async (fixture) => {
     const builtServer = join(process.cwd(), "dist", "mcp", "server.js");
     await writeFile(fixture.launcher, `#!/bin/sh\nsleep 11.2\nexec node ${JSON.stringify(builtServer)}\n`, { mode: 0o755 });
-    const integration = new RuntimeIntegrationService({
+    const integration = hostInstaller.runtimeIntegrations({
       homeDirectory: fixture.home,
       userHomeDirectory: fixture.userHome,
       runtimeExecutables: fixture.executables,
@@ -806,13 +846,13 @@ test("RAC-1240 the installer shows each Runtime with RUNTIME_DISPLAY_NAMES, and 
       );
     }
     const source = await readFile(
-      new URL("../apps/local-host/src/installer/runtime-config-adapters.ts", import.meta.url),
+      new URL("../horizontal/installer/src/runtime-config-adapters.ts", import.meta.url),
       "utf8",
     );
     for (const name of Object.values(RUNTIME_DISPLAY_NAMES)) {
       assert.ok(
         !source.includes(`"${name}"`) && !source.includes(`'${name}'`),
-        `apps/local-host/src/installer/runtime-config-adapters.ts writes "${name}" itself instead of taking it from RUNTIME_DISPLAY_NAMES`,
+        `horizontal/installer/src/runtime-config-adapters.ts writes "${name}" itself instead of taking it from RUNTIME_DISPLAY_NAMES`,
       );
     }
   });

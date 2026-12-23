@@ -3,7 +3,7 @@ import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { SURFACE_CONSEQUENCES, SURFACE_GENERIC_OPERATIONS } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import type { SurfaceDescription, SurfaceExclusion, SurfaceGroup, SurfaceInstallationRef, SurfaceItem, SurfaceItemAction, SurfacePluginCard } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { canonicalJsonText, isRecord } from "./json-value.js";
-import { storedTextRefOf, textRefProblems } from "./ui/text-ref.js";
+import { storedTextRefOf, textRefProblems } from "./ui/text-lookup.js";
 
 // The check of a composed surface against its candidates (specs/shared-sources-and-surfaces §6, §7; SSC-10, IUI-05). The composition
 // service runs it on the assistant's choice before showing it, and a plugin runs it in its tests on what is put on its page. The candidates
@@ -16,7 +16,7 @@ export interface SurfaceDrop { readonly subject: ActionSubject; readonly action?
 export interface CheckedSurfaceDescription { readonly description: SurfaceDescription; readonly dropped: readonly SurfaceDrop[] }
 
 // The message names the part and never echoes a value: a description names other owners' objects.
-const malformed = (part: string) => new ActionError("actions.output_invalid", `操作面描述不合格：${part}`);
+const malformed = (part: string) => new ActionError("actions.output_invalid", `Invalid surface description at ${part}`, { text_key: "common.error.internal" });
 
 const GROUP_KINDS = ["attention", "continue", "plugin", "slot", "outline"] as const;
 const GROUP_KEYS = ["kind", "owner_plugin_id", "state", "read_at", "excluded", "hidden_above", "overflow", "plugin_card", "outline", "title", "items"] as const;
@@ -71,12 +71,12 @@ interface Pass {
  * `composed_by` and `revision` are the value's as given, and the composition service sets the revision of what it shows (IUI-04, batch 15 S-1).
  */
 export function assertSurfaceDescription(value: unknown, candidates: SurfaceDescription): CheckedSurfaceDescription {
-  const description = closed(value, "描述", ["composed_by", "revision", "corrections_revision", "groups", "reason"]);
+  const description = closed(value, "description", ["composed_by", "revision", "corrections_revision", "groups", "reason"]);
   const composedBy = oneOf(description.composed_by, ["rules", "assistant"], "composed_by");
   const revision = text(description.revision, "revision");
   if (description.corrections_revision !== candidates.corrections_revision) throw malformed("corrections_revision");
   if (!Array.isArray(description.groups)) throw malformed("groups");
-  const candidateGroups = candidates.groups.map((group, index) => candidateGroup(group, `候选 groups[${index}]`));
+  const candidateGroups = candidates.groups.map((group, index) => candidateGroup(group, `candidate groups[${index}]`));
   const pass: Pass = { candidates: candidateGroups, placed: new Set(), shown: new Set(), dropped: [] };
   const groups = description.groups.map((group, index) => checkedGroup(group, `groups[${index}]`, pass));
   const reason = description.reason === undefined ? {} : { reason: ownedText(description.reason, "reason") };
@@ -87,19 +87,19 @@ export function assertSurfaceDescription(value: unknown, candidates: SurfaceDesc
 function candidateGroup(group: SurfaceGroup, at: string): CandidateGroup {
   const kind = oneOf(group.kind, GROUP_KINDS, `${at}.kind`);
   const state = oneOf(group.state, GROUP_STATES, `${at}.state`);
-  if ((state === "disabled" || state === "undeclared") && kind !== "plugin") throw malformed(`${at}.state：${state} 只用在 plugin 组`);
+  if ((state === "disabled" || state === "undeclared") && kind !== "plugin") throw malformed(`${at}.state: ${state} applies only to plugin groups`);
   const owned = kind === "plugin" || kind === "outline";
-  if (owned !== (group.owner_plugin_id !== undefined)) throw malformed(`${at}.owner_plugin_id：plugin 组与 outline 组必有，别的组不写`);
+  if (owned !== (group.owner_plugin_id !== undefined)) throw malformed(`${at}.owner_plugin_id: required only for plugin and outline groups`);
   const ownerId = owned ? text(group.owner_plugin_id, `${at}.owner_plugin_id`) : undefined;
   const owner = ownerId === undefined ? {} : { owner_plugin_id: ownerId };
-  if ((state === "stale") !== (group.read_at !== undefined)) throw malformed(`${at}.read_at：stale 必有，别的状态不写`);
+  if ((state === "stale") !== (group.read_at !== undefined)) throw malformed(`${at}.read_at: required only for stale groups`);
   const readAt = group.read_at === undefined ? {} : { read_at: timestamp(group.read_at, `${at}.read_at`) };
   const excluded = group.excluded === undefined ? {} : { excluded: exclusions(group.excluded, `${at}.excluded`) };
   const hidden = group.hidden_above === undefined ? {} : { hidden_above: hiddenAbove(group.hidden_above, `${at}.hidden_above`) };
   const folded = group.overflow === undefined ? {} : { overflow: overflow(group.overflow, `${at}.overflow`) };
   const card = group.plugin_card === undefined ? {} : { plugin_card: checkedPluginCard(group.plugin_card, ownerId, state, `${at}.plugin_card`) };
   if (!Array.isArray(group.items)) throw malformed(`${at}.items`);
-  if ((kind === "plugin" || kind === "outline") && group.items.some(item => item.owner_plugin_id !== ownerId)) throw malformed(`${at}.items：plugin 组与 outline 组只放这个插件的东西`);
+  if ((kind === "plugin" || kind === "outline") && group.items.some(item => item.owner_plugin_id !== ownerId)) throw malformed(`${at}.items: item has a different owner`);
   const outline = checkedOutline(group, kind, `${at}.outline`);
   return { facts: { kind, ...owner, state, ...readAt, ...excluded, ...hidden, ...folded, ...card, ...outline }, offered: new Map(group.items.map(item => [subjectKey(item.subject), item])) };
 }
@@ -109,9 +109,9 @@ function candidateGroup(group: SurfaceGroup, at: string): CandidateGroup {
  * object once, a part only under a whole, and never more done than there is. Other groups carry none.
  */
 function checkedOutline(group: SurfaceGroup, kind: SurfaceGroup["kind"], at: string): { outline?: NonNullable<SurfaceGroup["outline"]> } {
-  if ((kind === "outline") !== (group.outline !== undefined)) throw malformed(`${at}：outline 组必有，别的组不写`);
+  if ((kind === "outline") !== (group.outline !== undefined)) throw malformed(`${at}: outline required only for outline groups`);
   if (group.outline === undefined) return {};
-  if (group.title === undefined) throw malformed(`${at}：outline 组必有标题`);
+  if (group.title === undefined) throw malformed(`${at}: missing outline title`);
   if (!Array.isArray(group.outline) || group.outline.length < 1) throw malformed(at);
   const seen = new Set<string>();
   const nodes = group.outline.map((value, index) => {
@@ -132,8 +132,8 @@ function checkedOutline(group: SurfaceGroup, kind: SurfaceGroup["kind"], at: str
 function checkedGroup(value: unknown, at: string, pass: Pass): SurfaceGroup {
   const group = closed(value, at, GROUP_KEYS);
   const candidate = pass.candidates.find(entry => entry.facts.kind === group.kind && entry.facts.owner_plugin_id === group.owner_plugin_id);
-  if (!candidate) throw malformed(`${at}：候选里没有这一组`);
-  if (pass.placed.has(candidate)) throw malformed(`${at}：同一组放了两次`);
+  if (!candidate) throw malformed(`${at}: group not in candidates`);
+  if (pass.placed.has(candidate)) throw malformed(`${at}: duplicate group`);
   if (group.plugin_card !== undefined && (candidate.facts.plugin_card === undefined
     || canonicalJsonText(group.plugin_card) !== canonicalJsonText(candidate.facts.plugin_card))) throw malformed(`${at}.plugin_card`);
   if (group.outline !== undefined && canonicalJsonText(group.outline) !== canonicalJsonText(candidate.facts.outline ?? null)) throw malformed(`${at}.outline`);
@@ -294,7 +294,7 @@ function checkNotices(value: unknown, at: string): void {
 function keptItem(value: unknown, at: string, offeredHere: ReadonlyMap<string, SurfaceItem>, pass: Pass): SurfaceItem[] {
   if (!isRecord(value) || !isSubject(value.subject)) throw malformed(`${at}.subject`);
   const subject = value.subject;
-  if (pass.shown.has(subjectKey(subject))) throw malformed(`${at}：同一个对象放了两次`);
+  if (pass.shown.has(subjectKey(subject))) throw malformed(`${at}: duplicate subject`);
   pass.shown.add(subjectKey(subject));
   const offered = offeredHere.get(subjectKey(subject));
   if (!offered || factsOf(value) !== factsOf(offered)) {
@@ -318,6 +318,6 @@ function keptItem(value: unknown, at: string, offeredHere: ReadonlyMap<string, S
     if (!candidate) pass.dropped.push({ subject: offered.subject, action: ref });
     return candidate ? [{ ...candidate, primary }] : [];
   });
-  if (actions.filter(action => action.primary).length > 1) throw malformed(`${at}.actions：至多一个 primary`);
+  if (actions.filter(action => action.primary).length > 1) throw malformed(`${at}.actions: multiple primary actions`);
   return [{ ...offered, actions }];
 }

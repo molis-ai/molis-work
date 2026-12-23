@@ -1,18 +1,16 @@
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { CallPrincipal } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { sqlPlaceholders } from "@molis-ai/molis-work-storage";
 import {
   type ObservationCoverageEntryView,
   type ObservationCoverageGapView,
   type ObservationCoverageGetInput,
   type ObservationCoverageGetOutput,
-  type ObservationEntry,
   type ObservationEvidence,
   type ObservationEvidenceGetInput,
   type ObservationEvidenceGetOutput,
   type ObservationEvidenceItemView,
   type ObservationEvidenceListInput,
   type ObservationEvidenceListOutput,
-  type ObservationOutcome,
   type ObservationQueriedRecord,
   type ObservationQueryInput,
   type ObservationQueryOutput,
@@ -31,89 +29,27 @@ import {
   isPersonCaller,
   recordsProjectFilter,
 } from "./access.js";
-import { classifyCoverageKind, classifyRecordKind, classifyScopeGroup } from "./classification.js";
 import { OBSERVATION_COVERAGE_PLAN, type CoveragePlanEntry } from "./coverage-plan.js";
-import { observationErrors } from "./errors.js";
-import { snapshotText } from "./evidence.js";
+import { snapshotText } from "./lifecycle.js";
 import { readStoredSettings, recordingStateOf } from "./management-state.js";
-import { parseQueryTimestamp, rowsAs, type CoverageGapRow, type CoverageRow } from "./queries.js";
+import {
+  classifyCoverageKind,
+  classifyRecordKind,
+  classifyScopeGroup,
+  observationErrors,
+  parseTimeBounds,
+  recordOf,
+  resolveOption,
+  rowsAs,
+  type CoverageGapRow,
+  type CoverageRow,
+  type RecordRowRead,
+} from "./queries.js";
 import type { ObservationEnvironment } from "./records.js";
 import type { ObservationWriter } from "./writer.js";
 
-const SIMULATED_SOURCE_CLASSES = ["demo", "replay", "trial", "system_check"] as const;
+export const SIMULATED_SOURCE_CLASSES = ["demo", "replay", "trial", "system_check"] as const;
 const LATE_ARRIVAL_LAG_MS = 5_000;
-
-interface StoredRecordRow {
-  readonly seq: number;
-  readonly record_id: string;
-  readonly owner_kind: "plugin" | "service" | "shell";
-  readonly owner_id: string | null;
-  readonly fact: string;
-  readonly provider_id: string | null;
-  readonly stage: string | null;
-  readonly outcome: ObservationOutcome;
-  readonly actor_id: string;
-  readonly principal_kind: CallPrincipal["kind"] | null;
-  readonly audience: string;
-  readonly delegated_by: string | null;
-  readonly entry: ObservationEntry;
-  readonly project_id: string | null;
-  readonly install_id: string | null;
-  readonly occurred_at: string;
-  readonly received_at: string;
-  readonly clock_adjusted: number;
-  readonly call_id: string | null;
-  readonly invocation_id: string | null;
-  readonly parent_invocation_id: string | null;
-  readonly runtime_session_id: string | null;
-  readonly run_id: string | null;
-  readonly work_ref: string | null;
-  readonly source_class: ObservationSourceClass;
-  readonly subjects: string;
-  readonly conditions: string;
-  readonly detail: string;
-  readonly evidence: string;
-  readonly coalesced_count: number | null;
-  readonly coalesced_last_at: string | null;
-}
-
-const optional = <K extends string, V>(key: K, value: V | null): { [P in K]?: V } => (value === null ? {} : { [key]: value }) as { [P in K]?: V };
-
-function toObservationRecord(row: StoredRecordRow): ObservationRecord {
-  return {
-    record_id: row.record_id,
-    owner: row.owner_kind === "shell" ? { kind: "shell" } : { kind: row.owner_kind, id: row.owner_id! } as ObservationRecord["owner"],
-    fact: row.fact,
-    ...optional("stage", row.stage),
-    outcome: row.outcome,
-    actor: {
-      actor_id: row.actor_id,
-      principal_kind: row.principal_kind,
-      audience: row.audience,
-      ...optional("delegated_by", row.delegated_by),
-    },
-    entry: row.entry,
-    project_id: row.project_id,
-    ...optional("install_id", row.install_id),
-    subjects: JSON.parse(row.subjects) as readonly ObservationSubject[],
-    occurred_at: row.occurred_at,
-    received_at: row.received_at,
-    ...(row.clock_adjusted ? { clock_adjusted: true as const } : {}),
-    work: {
-      call_id: row.call_id,
-      ...optional("invocation_id", row.invocation_id),
-      ...optional("parent_invocation_id", row.parent_invocation_id),
-      ...optional("runtime_session_id", row.runtime_session_id),
-      ...optional("run_id", row.run_id),
-      ...optional("work_ref", row.work_ref),
-    },
-    source_class: row.source_class,
-    conditions: JSON.parse(row.conditions),
-    detail: JSON.parse(row.detail),
-    evidence: JSON.parse(row.evidence),
-    ...(row.coalesced_count ? { coalesced: { count: row.coalesced_count, last_at: row.coalesced_last_at! } } : {}),
-  };
-}
 
 export interface ReadActionDeps {
   readonly env: ObservationEnvironment;
@@ -121,12 +57,6 @@ export interface ReadActionDeps {
   readonly extraCoverage?: readonly CoveragePlanEntry[] | (() => readonly CoveragePlanEntry[]);
   readonly flowOwners?: ReadonlySet<string> | (() => ReadonlySet<string>);
 }
-
-const resolveExtraCoverage = (value: ReadActionDeps["extraCoverage"]): readonly CoveragePlanEntry[] =>
-  typeof value === "function" ? value() : (value ?? []);
-
-const resolveFlowOwners = (value: ReadActionDeps["flowOwners"]): ReadonlySet<string> | undefined =>
-  typeof value === "function" ? value() : value;
 
 /**
  * Resolve subjects once per call: a page of records often carries the same object more than once,
@@ -146,24 +76,16 @@ function subjectResolver(deps: ReadActionDeps, caller: ActionCallContext) {
   };
 }
 
-export async function handleRecordsQuery(
-  deps: ReadActionDeps,
-  caller: ActionCallContext,
-  input: ObservationQueryInput,
-): Promise<ObservationQueryOutput> {
-  // Read the settings and check the use in one borrow, wait for the scope outside it, then borrow again to read the page.
-  const { stored, effectiveUse } = deps.writer.withDatabaseForAction(db => {
-    const stored = readStoredSettings(db);
-    return { stored, effectiveUse: authorizeObservationUse(caller, input.use, stored) };
-  });
-  const scope = await authorizeObservationScope(deps.env, caller, input);
-  const projFilter = recordsProjectFilter(scope);
+/** A `WHERE` of the records one read may see: the caller's authorized projects first, then every filter the input gives. */
+interface RecordFilters { readonly where: string[]; readonly params: (string | number)[]; readonly since?: string; readonly until?: string }
 
-  const sinceIso = input.since !== undefined ? parseQueryTimestamp(input.since, false) : undefined;
-  const untilIso = input.until !== undefined ? parseQueryTimestamp(input.until, true) : undefined;
-  if (sinceIso !== undefined && untilIso !== undefined && Date.parse(sinceIso) > Date.parse(untilIso)) {
-    throw observationErrors.invalid_query("查询起始时间不能晚于结束时间");
-  }
+/**
+ * The filters `records.query` and `records.summarize` share, so a count and the rows behind it are the same records. `simulated`: whether
+ * trials, replays, demonstrations and self-checks are in when the input names no source class.
+ */
+export function recordFilters(input: Omit<ObservationQueryInput, "kinds" | "after_seq" | "limit" | "resolve_subjects" | "newest_first">,
+  projFilter: ReturnType<typeof recordsProjectFilter>, simulated: boolean): RecordFilters {
+  const { since: sinceIso, until: untilIso } = parseTimeBounds(input.since, input.until);
 
   const baseWhere: string[] = [];
   const baseParams: (string | number)[] = [];
@@ -174,19 +96,24 @@ export async function handleRecordsQuery(
     baseParams.push(JSON.stringify(input.record_ids));
   }
 
-  for (const key of ["work_ref", "call_id", "invocation_id", "runtime_session_id", "run_id", "fact", "owner_kind", "owner_id", "entry", "actor_id"] as const) {
+  for (const key of ["work_ref", "call_id", "invocation_id", "runtime_session_id", "run_id", "fact", "provider_id", "owner_kind", "owner_id", "entry", "actor_id"] as const) {
     const val = input[key];
     if (val !== undefined) { baseWhere.push(`${key} = ?`); baseParams.push(val); }
   }
+  if (input.tool_call_id !== undefined) {
+    baseWhere.push("json_extract(detail, '$.tool_call_id') = ?");
+    baseParams.push(input.tool_call_id);
+  }
   if (input.outcomes && input.outcomes.length > 0) {
-    baseWhere.push(`outcome IN (${input.outcomes.map(() => "?").join(", ")})`);
+    baseWhere.push(`outcome IN (${sqlPlaceholders(input.outcomes.length)})`);
     baseParams.push(...input.outcomes);
   }
   if (input.source_classes && input.source_classes.length > 0) {
-    baseWhere.push(`source_class IN (${input.source_classes.map(() => "?").join(", ")})`);
+    baseWhere.push(`source_class IN (${sqlPlaceholders(input.source_classes.length)})`);
     baseParams.push(...input.source_classes);
-  } else if (input.include_simulated === false || (input.include_simulated !== true && effectiveUse !== "lookback")) {
-    baseWhere.push(`source_class NOT IN (${SIMULATED_SOURCE_CLASSES.map(() => "?").join(", ")})`);
+  }
+  if (input.use === "statistics" || (!simulated && !input.source_classes?.length)) {
+    baseWhere.push(`source_class NOT IN (${sqlPlaceholders(SIMULATED_SOURCE_CLASSES.length)})`);
     baseParams.push(...SIMULATED_SOURCE_CLASSES);
   }
   if (sinceIso !== undefined) { baseWhere.push("occurred_at >= ?"); baseParams.push(sinceIso); }
@@ -213,46 +140,54 @@ export async function handleRecordsQuery(
     baseWhere.push(`EXISTS (SELECT 1 FROM json_each(records.subjects) AS s WHERE ${subConds.join(" AND ")})`);
     baseParams.push(...subParams);
   }
+  return { where: baseWhere, params: baseParams, ...(sinceIso === undefined ? {} : { since: sinceIso }), ...(untilIso === undefined ? {} : { until: untilIso }) };
+}
 
-  const limit = Math.max(input.limit ?? 100, 1);
+export async function handleRecordsQuery(
+  deps: ReadActionDeps,
+  caller: ActionCallContext,
+  input: ObservationQueryInput,
+): Promise<ObservationQueryOutput> {
+  // Read the settings and check the use in one borrow, wait for the scope outside it, then borrow again to read the page.
+  const effectiveUse = deps.writer.withDatabaseForAction(db => authorizeObservationUse(caller, input.use, readStoredSettings(db)));
+  const scope = await authorizeObservationScope(deps.env, caller, input);
+  const projFilter = recordsProjectFilter(scope);
+
+  const { where: baseWhere, params: baseParams } = recordFilters(input, projFilter, input.include_simulated === true || (input.include_simulated === undefined && effectiveUse === "lookback"));
+
+  const limit = Math.max(input.limit ?? 100, 1), newest = input.newest_first === true;
   const kindFilter = input.kinds && input.kinds.length > 0 ? new Set(input.kinds) : undefined;
   const emptyKinds = input.kinds !== undefined && input.kinds.length === 0;
 
-  const flowOwners = resolveFlowOwners(deps.flowOwners);
+  const flowOwners = resolveOption(deps.flowOwners);
   const { collected, recording } = deps.writer.withDatabaseForAction(db => {
+    const stored = readStoredSettings(db);
+    authorizeObservationUse(caller, effectiveUse, stored);
     let maxSeenOccurredAt: string | null = null;
-    if (input.after_seq !== undefined && input.after_seq > 0) {
+    // Going back in time, a record that happened before the one just read is in its place, not late.
+    if (!newest && input.after_seq !== undefined && input.after_seq > 0) {
       const prevWhere = projFilter.sql ? `WHERE seq <= ? AND ${projFilter.sql}` : "WHERE seq <= ?";
       maxSeenOccurredAt = (db.prepare(`SELECT MAX(occurred_at) AS latest FROM records ${prevWhere}`)
         .get(input.after_seq, ...projFilter.params) as { latest: string | null } | undefined)?.latest ?? null;
     }
 
-    const collected: Array<{ row: StoredRecordRow; base: ObservationRecord; kind: ObservationQueriedRecord["kind"]; late: boolean }> = [];
+    const collected: Array<{ row: RecordRowRead; base: ObservationRecord; kind: ObservationQueriedRecord["kind"]; late: boolean }> = [];
     if (!emptyKinds) {
-      let cursor = input.after_seq ?? 0;
+      let cursor = input.after_seq ?? (newest ? Number.MAX_SAFE_INTEGER : 0);
       const batchSize = kindFilter ? Math.max(limit * 2, 200) : limit + 1;
       while (collected.length <= limit) {
-        const stepWhere = ["seq > ?", ...baseWhere];
-        const rows = rowsAs<StoredRecordRow>(
-          db.prepare(`SELECT * FROM records WHERE ${stepWhere.join(" AND ")} ORDER BY seq LIMIT ?`).all(cursor, ...baseParams, batchSize),
+        const stepWhere = [newest ? "seq < ?" : "seq > ?", ...baseWhere];
+        const rows = rowsAs<RecordRowRead>(
+          db.prepare(`SELECT * FROM records WHERE ${stepWhere.join(" AND ")} ORDER BY seq ${newest ? "DESC" : "ASC"} LIMIT ?`).all(cursor, ...baseParams, batchSize),
         );
         if (rows.length === 0) break;
         for (const row of rows) {
           cursor = row.seq;
-          const base = toObservationRecord(row);
+          const base = recordOf(row);
           const operation = typeof base.detail.operation === "string" ? base.detail.operation : undefined;
-          const kind = classifyRecordKind({
-            owner_kind: row.owner_kind,
-            owner_id: row.owner_id,
-            fact: row.fact,
-            entry: row.entry,
-            audience: row.audience,
-            source_class: row.source_class,
-            provider_id: row.provider_id,
-            ...(operation ? { operation } : {}),
-          }, flowOwners);
+          const kind = classifyRecordKind({ ...row, operation }, flowOwners);
           const lagLate = Date.parse(row.received_at) - Date.parse(row.occurred_at) > LATE_ARRIVAL_LAG_MS;
-          const outOfOrderLate = maxSeenOccurredAt !== null && row.occurred_at < maxSeenOccurredAt;
+          const outOfOrderLate = !newest && maxSeenOccurredAt !== null && row.occurred_at < maxSeenOccurredAt;
           if (maxSeenOccurredAt === null || row.occurred_at > maxSeenOccurredAt) maxSeenOccurredAt = row.occurred_at;
           if (kindFilter && !kindFilter.has(kind)) continue;
           collected.push({ row, base, kind, late: lagLate || outOfOrderLate });
@@ -288,6 +223,7 @@ export async function handleRecordsQuery(
     });
   }
 
+  if (input.resolve_subjects) deps.writer.withDatabaseForAction(db => authorizeObservationUse(caller, effectiveUse, readStoredSettings(db)));
   return {
     records,
     next_seq,
@@ -329,20 +265,22 @@ async function readEvidence(
     const effectiveUse = authorizeObservationUse(caller, use, stored);
     const isPerson = isPersonCaller(caller);
     if (!isPerson && caller.project_id === null) {
-      throw observationErrors.forbidden("非项目上下文的调用不能读取工作记录证据");
+      throw observationErrors.forbidden("Evidence read requires a project", { key: "common.error.forbidden" });
     }
-    const found = new Map((db.prepare(`SELECT record_id, project_id, source_class, evidence FROM records WHERE record_id IN (${recordIds.map(() => "?").join(", ")})`)
+    const found = new Map((db.prepare(`SELECT record_id, project_id, source_class, evidence FROM records WHERE record_id IN (${sqlPlaceholders(recordIds.length)})`)
       .all(...recordIds) as EvidenceRow[]).map(row => [row.record_id, row]));
     const rows = recordIds.map(id => {
       const row = found.get(id);
-      if (!row) throw observationErrors.not_found("找不到这条工作记录");
+      if (!row) throw observationErrors.not_found("Observation record not found", { key: "workbench.observation.error.record-missing" });
       return row;
     });
     return { effectiveUse, rows };
   });
-  for (const projectId of new Set(rows.map(row => row.project_id))) await authorizeRecordProject(deps.env, caller, projectId);
-  if (effectiveUse === "assistant" && rows.some(row => (SIMULATED_SOURCE_CLASSES as readonly string[]).includes(row.source_class))) {
-    throw observationErrors.forbidden("模拟、演示或回放记录的证据不供主动助理使用");
+  for (const projectId of new Set(rows.map(row => row.project_id))) await authorizeRecordProject(deps.env, caller, projectId, effectiveUse);
+  if ((effectiveUse === "assistant" || effectiveUse === "statistics") && rows.some(row => (SIMULATED_SOURCE_CLASSES as readonly string[]).includes(row.source_class))) {
+    throw observationErrors.forbidden("This use cannot access simulated evidence", {
+      key: effectiveUse === "assistant" ? "workbench.observation.error.simulated-evidence" : "common.error.forbidden",
+    });
   }
 
   const resolve = subjectResolver(deps, caller);
@@ -357,31 +295,34 @@ async function readEvidence(
     }
   }
 
-  return deps.writer.withDatabaseForAction((db, keys) => records.map(({ row, evidence }) => ({
-    record_id: row.record_id,
-    items: evidence.map((item): ObservationEvidenceItemView => {
-      if (item.ref.kind === "missing") return { role: item.role, status: "missing", reason: item.ref.reason, ref: item.ref };
-      if (item.ref.kind === "owner") return { role: item.role, status: "owner_ref", ref: item.ref, owner_resolvable: owners.get(item)! };
-      // `snapshot`:
-      const hasBlob = db.prepare("SELECT 1 FROM evidence_blobs WHERE digest = ?").get(item.ref.digest) !== undefined;
-      if (!hasBlob) return { role: item.role, status: "missing", reason: "expired", ref: item.ref };
-      try {
-        const text = snapshotText(db, keys, item.ref.digest);
-        if (text === undefined) return { role: item.role, status: "missing", reason: "expired", ref: item.ref };
-        return {
-          role: item.role,
-          status: "available",
-          ref: item.ref,
-          text,
-          media_type: item.ref.media_type,
-          bytes: item.ref.bytes,
-          ...(item.ref.redacted ? { redacted: true as const } : {}),
-        };
-      } catch {
-        return { role: item.role, status: "missing", reason: "not_obtained", ref: item.ref };
-      }
-    }),
-  })), { flushPending: false });
+  return deps.writer.withDatabaseForAction((db, keys) => {
+    authorizeObservationUse(caller, effectiveUse, readStoredSettings(db));
+    return records.map(({ row, evidence }) => ({
+      record_id: row.record_id,
+      items: evidence.map((item): ObservationEvidenceItemView => {
+        if (item.ref.kind === "missing") return { role: item.role, status: "missing", reason: item.ref.reason, ref: item.ref };
+        if (item.ref.kind === "owner") return { role: item.role, status: "owner_ref", ref: item.ref, owner_resolvable: owners.get(item)! };
+        // `snapshot`:
+        const hasBlob = db.prepare("SELECT 1 FROM evidence_blobs WHERE digest = ?").get(item.ref.digest) !== undefined;
+        if (!hasBlob) return { role: item.role, status: "missing", reason: "expired", ref: item.ref };
+        try {
+          const text = snapshotText(db, keys, item.ref.digest);
+          if (text === undefined) return { role: item.role, status: "missing", reason: "expired", ref: item.ref };
+          return {
+            role: item.role,
+            status: "available",
+            ref: item.ref,
+            text,
+            media_type: item.ref.media_type,
+            bytes: item.ref.bytes,
+            ...(item.ref.redacted ? { redacted: true as const } : {}),
+          };
+        } catch {
+          return { role: item.role, status: "missing", reason: "not_obtained", ref: item.ref };
+        }
+      }),
+    }));
+  }, { flushPending: false });
 }
 
 function mergeCoverageEntries(
@@ -395,48 +336,37 @@ function mergeCoverageEntries(
 ): ObservationCoverageEntryView[] {
   const seenKeys = new Set<string>();
   const entries: ObservationCoverageEntryView[] = [];
+  const toEntry = (
+    owner: string,
+    fact: string,
+    entry: string,
+    project_id: string,
+    rest: Omit<ObservationCoverageEntryView, "owner" | "fact" | "entry" | "project_id" | "kind" | "scope_group">,
+  ): ObservationCoverageEntryView => ({
+    owner,
+    fact,
+    entry,
+    project_id,
+    kind: classifyCoverageKind(owner, fact, entry, flowOwners),
+    scope_group: classifyScopeGroup(owner, entry, flowOwners),
+    ...rest,
+  });
   for (const row of measuredRows) {
-    const key = `${row.owner}\u0000${row.fact}\u0000${row.entry}`;
-    seenKeys.add(key);
-    entries.push({
-      owner: row.owner,
-      fact: row.fact,
-      entry: row.entry,
-      project_id: row.project_id,
-      kind: classifyCoverageKind(row.owner, row.fact, row.entry, flowOwners),
-      scope_group: classifyScopeGroup(row.owner, row.entry, flowOwners),
-      state: row.state,
-      since: row.since,
-      since_version: row.since_version,
-      reason: row.reason,
-      truncated: row.truncated,
-      redacted: row.redacted,
-      by_rule: row.by_rule,
-      updated_at: row.updated_at,
-    });
+    seenKeys.add(`${row.owner}\u0000${row.fact}\u0000${row.entry}`);
+    entries.push(toEntry(row.owner, row.fact, row.entry, row.project_id, {
+      state: row.state, since: row.since, since_version: row.since_version, reason: row.reason,
+      truncated: row.truncated, redacted: row.redacted, by_rule: row.by_rule, updated_at: row.updated_at,
+    }));
   }
 
   if (platformVersionFilter === undefined || platformVersionFilter === currentPlatformVersion) {
     for (const plan of [...OBSERVATION_COVERAGE_PLAN, ...extraCoverage]) {
       for (const entry of plan.entries) {
-        const key = `${plan.owner}\u0000${plan.fact}\u0000${entry}`;
-        if (seenKeys.has(key)) continue;
-        entries.push({
-          owner: plan.owner,
-          fact: plan.fact,
-          entry,
-          project_id: defaultProjectId,
-          kind: classifyCoverageKind(plan.owner, plan.fact, entry, flowOwners),
-          scope_group: classifyScopeGroup(plan.owner, entry, flowOwners),
-          state: plan.state,
-          since: baselineSince,
-          since_version: currentPlatformVersion,
-          reason: plan.reason ?? null,
-          truncated: 0,
-          redacted: 0,
-          by_rule: 0,
-          updated_at: baselineSince,
-        });
+        if (seenKeys.has(`${plan.owner}\u0000${plan.fact}\u0000${entry}`)) continue;
+        entries.push(toEntry(plan.owner, plan.fact, entry, defaultProjectId, {
+          state: plan.state, since: baselineSince, since_version: currentPlatformVersion, reason: plan.reason ?? null,
+          truncated: 0, redacted: 0, by_rule: 0, updated_at: baselineSince,
+        }));
       }
     }
   }
@@ -448,23 +378,16 @@ export async function handleCoverageGet(
   caller: ActionCallContext,
   input: ObservationCoverageGetInput,
 ): Promise<ObservationCoverageGetOutput> {
-  const stored = deps.writer.withDatabaseForAction(db => {
+  deps.writer.withDatabaseForAction(db => authorizeObservationUse(caller, input.use, readStoredSettings(db)));
+  const scope = await authorizeObservationScope(deps.env, caller, input);
+  const extraCoverage = resolveOption(deps.extraCoverage) ?? [];
+  const flowOwners = resolveOption(deps.flowOwners);
+  return deps.writer.withDatabaseForAction(db => {
     const stored = readStoredSettings(db);
     authorizeObservationUse(caller, input.use, stored);
-    return stored;
-  });
-  const scope = await authorizeObservationScope(deps.env, caller, input);
-  const extraCoverage = resolveExtraCoverage(deps.extraCoverage);
-  const flowOwners = resolveFlowOwners(deps.flowOwners);
-  return deps.writer.withDatabaseForAction(db => {
     const covFilter = coverageProjectFilter(scope);
     const recFilter = recordsProjectFilter(scope);
-
-    const sinceIso = input.since !== undefined ? parseQueryTimestamp(input.since, false) : undefined;
-    const untilIso = input.until !== undefined ? parseQueryTimestamp(input.until, true) : undefined;
-    if (sinceIso !== undefined && untilIso !== undefined && Date.parse(sinceIso) > Date.parse(untilIso)) {
-      throw observationErrors.invalid_query("查询起始时间不能晚于结束时间");
-    }
+    const { since: sinceIso, until: untilIso } = parseTimeBounds(input.since, input.until);
 
     const covWhere: string[] = [];
     const covParams: (string | number)[] = [];

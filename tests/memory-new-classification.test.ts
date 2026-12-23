@@ -6,7 +6,7 @@ import test, { type TestContext } from "node:test";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { MemoryService, defaultPrefs, MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, type MemoryCaller,
-  initializeMemoryForgetting, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
+  openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import { acquireStorageOwner } from "@molis-ai/molis-work-storage";
 import { prologueMemoryBackend } from "@molis-ai/molis-work-app-local-host";
 import { memoryRuntimePolicy, type MemoryRuntimePolicyOwner } from "@molis-ai/molis-work-app-local-host";
@@ -22,7 +22,7 @@ async function fixture(t: TestContext) {
   const home = await mkdtemp(join(tmpdir(), "molis-memory-new-classification-"));
   // A current Home has its forgetting file before its ledger.
   const storageOwner = acquireStorageOwner(join(home, "agent-runtime"));
-  try { initializeMemoryForgetting({ homeDirectory: home, storageOwner, assertCurrent() {} }); } finally { storageOwner.release(); }
+  storageOwner.release();
   let ledger = openMemoryLedger({ homeDirectory: home });
   for (const key of ["personal", "project-default"]) ledger.savePrefs(LOCAL_PERSON_ACTOR_ID, key, defaultPrefs(key === "personal" ? "personal" : "project", "reviewed"));
   let service!: MemoryService, projectCheck: (() => Promise<boolean>) | undefined;
@@ -108,6 +108,6 @@ test("MEM-15 unclassified direct writes, unknown scenes and unclassified current
   await assert.rejects(f.raw().write({ scope: "project", owner: "project-a", operation_id: "raw", text: "No class", origin: "person", meta: { kind: "convention", source: "manual", approved_by: { by: "person" } } }), { code: "MEMORY_META_INVALID" });
   await assert.rejects(f.service.write(caller("unknown", { current_scene: "unknown" }), { scope: "project", text: "Unknown scene" }), { code: "MEMORY_SCOPE_DENIED" });
   await assert.rejects(f.service.importScope(caller("import"), "project", { format: "molis.memory", version: 1, exported_at: new Date().toISOString(), scope: "project", redactions: [],
-    entries: [{ text: "An older unclassified convention", kind: "convention", source: "manual", basis: "explicit", applies: {}, origin: "person", expires_at: null }] }), /缺少明确分类/);
+    entries: [{ text: "An older unclassified convention", kind: "convention", source: "manual", basis: "explicit", applies: {}, origin: "person", expires_at: null }] }), { code: "memory.invalid", text_key: "workbench.memory.error.import-classification", text_args: { position: 1 } });
   assert.deepEqual(await f.raw().list("project", "project-a"), []);
 });

@@ -1,6 +1,6 @@
 import { arraySchema, objectSchema, serviceAction } from "@molis-ai/molis-work-plugin-sdk";
 import type { ServiceActions } from "../../service-actions.js";
-import { authAndRateFailures, cursor, deliverMutation, str } from "../action-helpers.js";
+import { authAndRateFailures, cursor, deliverMutation, idReceiptSchema as receipt, str } from "../action-helpers.js";
 
 const account = { service_id: "monday", methods: ["oauth", "token"] } as const;
 const item = objectSchema({ id: str, name: str });
@@ -12,7 +12,7 @@ const board = objectSchema({ items_page: objectSchema({ items: arraySchema(item)
 const search = serviceAction("monday.task.search", {
   title: "monday · Search items", description: "Find items by name on a monday board.",
   title_text: { key: "monday.task.search" }, description_text: { key: "monday.task.search.help" },
-  account: { ...account, scopes: ["boards:read"], post: find }, effect: "read",
+  account: { ...account, scopes: ["boards:read"], post: find }, effect: "read", finds: true,
   input: objectSchema({ board: str, query: str, cursor }, ["board", "query"]),
   output: objectSchema({ items: arraySchema(item), next_cursor: cursor }),
 }, async ({ board: id, query }, { request, cursor, refuse }) => {
@@ -48,7 +48,6 @@ const read = serviceAction("monday.task.read", {
 });
 
 const send = { method: "POST", path: "/v2", definite_failures: authAndRateFailures } as const;
-const receipt = objectSchema({ id: str });
 const response = objectSchema({ data: objectSchema({ result: receipt }) });
 
 const deliver = deliverMutation(send.path, response, data => data.data.result.id);

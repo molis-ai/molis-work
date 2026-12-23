@@ -1,19 +1,18 @@
 import { arraySchema, objectSchema, serviceAction } from "@molis-ai/molis-work-plugin-sdk";
 import type { ServiceActions } from "../../service-actions.js";
-import { cursor, requestFailures, segment, str } from "../action-helpers.js";
+import { cursor, nonNegativeIntSchema as count, requestFailures, segment, str } from "../action-helpers.js";
 
 const account = { service_id: "jira", methods: ["oauth", "token"] } as const;
 const reader = { ...account, scopes: ["read:jira-work"] };
 const fields = objectSchema({ summary: str, status: objectSchema({ name: str }) });
 const issue = objectSchema({ key: str, fields });
 const task = objectSchema({ key: str, summary: str, status: str });
-const count = { type: "integer", minimum: 0 } as const;
 const comment = objectSchema({ id: str, body: { type: "string" } });
 
 const search = serviceAction("jira.task.search", {
   title: "Jira · Search tasks", description: "Search Jira issues using JQL.",
   title_text: { key: "jira.task.search" }, description_text: { key: "jira.task.search.help" },
-  account: reader, effect: "read", input: objectSchema({ jql: str, cursor }, ["jql"]),
+  account: reader, effect: "read", finds: true, input: objectSchema({ jql: str, cursor }, ["jql"]),
   output: objectSchema({ items: arraySchema(task), next_cursor: cursor }),
 }, async ({ jql }, { request, cursor }) => {
   const params = new URLSearchParams({ jql, fields: "summary,status" });

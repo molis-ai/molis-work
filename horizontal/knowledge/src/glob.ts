@@ -65,8 +65,9 @@ export interface PathPattern {
 
 function walkMatch(segments: readonly string[], path: readonly string[], prefix: boolean): boolean {
   const seen = new Map<number, boolean>();
+  const stride = path.length + 1;
   const at = (i: number, j: number): boolean => {
-    const key = i * 1024 + j;
+    const key = i * stride + j;
     const known = seen.get(key);
     if (known !== undefined) return known;
     let result: boolean;

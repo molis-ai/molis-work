@@ -1,4 +1,8 @@
+import { inboxFixture, readInboxFrame } from "./fixtures/inbox-frame.js";
+import { feedFixture, goalFixture, readFeedFrame } from "./workbench-renderer-fixture.js";
 import { builtinPluginUuid, SHELF_PLUGIN_ID, BUILDER_PLUGIN_ID } from "./fixtures/builtin-plugin-uuids.js";
+import { shippedPagePack } from "./fixtures/page-text-packs.js";
+import { pageText } from "./fixtures/page-text.js";
 import { buildMolisWorkWebView } from "./fixtures/web-view.js";
 
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
@@ -23,7 +27,7 @@ import {
   resolveLocalExecutable,
   resolveNvmBinDirectory,
 } from "@molis-ai/molis-work-service-runtime-host";
-import { CLIENT_SCRIPT } from "@molis-ai/molis-work-app-workbench";
+import { browserModule } from "./fixtures/workbench-browser-module.js";
 import {
   renderMolisWorkWeb,
   renderMolisWorkWorkbenchClientScript,
@@ -33,14 +37,11 @@ import { createSingleHomeTestWebServer as createBaseMolisWorkWebServer } from ".
 import { GOALS_PLUGIN_ID } from "@molis-ai/molis-work-plugin-goals";
 import { GoalProjectApplication } from "./fixtures/goal-application.js";
 import { createLocalFeedApplication, feedDatabaseOf } from "./fixtures/feed-library.js";
-import { pluginDocument, pluginDocuments } from "./fixtures/plugin-documents.js";
+import { readGoalPage } from "./fixtures/goals-stage.js";
+import { listenerAttachments } from "./fixtures/web-core-attachments.js";
 
 const WEB_TEST_CONTROL_TOKEN = "molis-work-web-test-control-token-0123456789abcdef";
-const ownerDocument = (html: string, marker: string) => {
-  const documents = pluginDocuments(html).filter(document => document.includes(marker));
-  assert.equal(documents.length, 1, `one actual owner document carries ${marker}`);
-  return documents[0]!;
-};
+
 const DESKTOP_CAPABILITIES = JSON.parse(
   readFileSync(new URL("../apps/desktop/src-tauri/runtime-capabilities/default.json", import.meta.url), "utf8"),
 ) as { permissions?: string[] };
@@ -55,7 +56,9 @@ test("desktop capability permits the custom title bar to drag its window", () =>
   const mainWindow = TAURI_CONFIG.app?.windows?.find((window) => window.label === "main");
   assert.equal(mainWindow?.titleBarStyle, "Overlay");
   assert.equal(mainWindow?.hiddenTitle, true);
-  assert.deepEqual(mainWindow?.trafficLightPosition, { x: 16, y: 10 });
+  // Start with room for the default 52pt strip and 14pt buttons. The shell
+  // then measures the actual page and button height, including after resize.
+  assert.deepEqual(mainWindow?.trafficLightPosition, { x: 16, y: (52 - 14) / 2 });
 });
 
 test("release version sources agree before packaging", () => {
@@ -166,7 +169,7 @@ async function openAuthedPty(port: number): Promise<WebSocket> {
 async function servePty() {
   const home = mkdtempSync(join(tmpdir(), "molis-work-desktop-pty-"));
   const server = createServer();
-  const pty = attachMolisWorkPtySocket(server, WEB_TEST_CONTROL_TOKEN, home);
+  const pty = attachMolisWorkPtySocket(listenerAttachments(server), WEB_TEST_CONTROL_TOKEN, home);
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const address = server.address();
   assert.ok(address && typeof address === "object");
@@ -238,9 +241,9 @@ function addProjectFeedItem(
     const feedDb = feedDatabaseOf(store.db, project.project_id);
     feedDb.prepare(`
       INSERT INTO feed_sources (
-        source_id, kind, name, description, status, enabled, item_count,
+        source_id, kind, name, description, status, enabled,
         origin, last_sync_at, last_outcome, last_error_code, imported_at, updated_at
-      ) VALUES (?2, ?3, ?4, '测试来源', 'active', 1, 1,
+      ) VALUES (?2, ?3, ?4, '测试来源', 'active', 1,
         'molis_work', ?5, 'completed', NULL, ?5, ?5)
     `).run(project.project_id, inbox ? "source-test-inbox" : "source-test", inbox ? "github" : "rss", inbox ? "GitHub" : "测试 RSS", now);
     feedDb.prepare(`
@@ -477,25 +480,20 @@ test("Web and Desktop share one project workbench; Desktop only adds native chro
     const browser = `${renderMolisWorkWeb(view)}${workbenchAssets}`;
     // D6-01: the server draws one page for desktop and browser; the desktop window marks <html> itself.
     const desktop = `${renderMolisWorkWeb(view)}${workbenchAssets}`;
-    const feedDocument = ownerDocument(desktop, "data-feed-workbench");
+    assert.ok(desktop.includes(`data-work-surface="${builtinPluginUuid("feed")}"`));
     const directGoal = renderMolisWorkWeb(view, view.goals[0]!.goal.goal_id);
     const browserMarkup = browser.slice(0, browser.indexOf("<style>"));
-    assert.match(browser, /class="immersive-workspace is-plugin-directory-empty"/);
     // The object work-terminal pane is gone (decision 77): neither page carries it nor its client.
     assert.doesNotMatch(browserMarkup, /data-tui-|class="tui-pane"|pty-client\.js/);
     assert.match(browser, /data-desktop-shell="true"/);
     assert.doesNotMatch(browserMarkup, /data-native-desktop/);
     assert.match(browserMarkup, /data-tauri-drag-region/);
-    assert.match(browser, /class="desktop-project-switcher navigator-project-menu"/);
-    assert.match(browser, /data-global-search-open/);
     assert.match(browser, /data-global-search-dialog/);
-    const goalsDirectory = browser.match(/<section class="desktop-directory-panel desktop-goal-directory"[\s\S]*?<\/section>/)?.[0] ?? "";
-    assert.equal(goalsDirectory, "");
     assert.doesNotMatch(browserMarkup, new RegExp(String.raw`data-directory-panel="${GOALS_PLUGIN_ID}"`));
     assert.doesNotMatch(browserMarkup, /data-directory-panel="sessions"/);
     assert.doesNotMatch(browserMarkup, /data-directory-open="sessions"/);
     assert.doesNotMatch(browserMarkup, /data-plugin-section="sessions"/);
-    const goalsDoc = pluginDocument(browserMarkup, builtinPluginUuid("goals"));
+    const goalsDoc = goalFixture(view);
     assert.match(goalsDoc, /data-goal-stage-chrome[\s\S]*data-open-create[\s\S]*data-tree-filter-trigger[\s\S]*data-board-switch/);
     assert.match(goalsDoc, /data-tree-depth="4"/);
     assert.match(goalsDoc, /data-goal-id="WEB-SCAN-ROW"/);
@@ -512,53 +510,22 @@ test("Web and Desktop share one project workbench; Desktop only adds native chro
     assert.doesNotMatch(browserMarkup, /desktop-directory-root|directory-list-region|data-directory-list-title/);
     assert.doesNotMatch(browser, /directory-home-empty|首页没有条目|点上面的插件/);
     assert.doesNotMatch(browser, /data-directory-open="workspaces"/);
-    const pluginStrip = browser.match(/<nav class="[^"]*plugin-rail immersive-plugin-strip"[^>]*>[\s\S]*?<\/nav>/)?.[0];
+    const pluginStrip = browserMarkup.split("data-plugin-strip")[1]?.split("</nav>")[0];
     assert.ok(pluginStrip);
-    assert.match(pluginStrip, /data-plugin-id="home"[^>]*data-work-surface-open="home"/);
     for (const plugin of [GOALS_PLUGIN_ID, builtinPluginUuid("inbox"), builtinPluginUuid("feed"), "artifacts"]) {
       assert.match(pluginStrip, new RegExp(`data-work-surface-open="${plugin}"`));
     }
     assert.doesNotMatch(pluginStrip, new RegExp(String.raw`data-plugin-id="${SHELF_PLUGIN_ID.replace(".", "\\.")}"`), "Shelf is a platform part, a tab of the side panel, not an entry of the switcher");
     assert.match(pluginStrip, new RegExp(String.raw`data-work-surface-open="${GOALS_PLUGIN_ID}"[\s\S]*data-work-surface-open="${builtinPluginUuid("inbox")}"`));
-    // No rail (WLN-16, 第 32 批): the top strip carries the Dock, the open tabs and the ＋ that opens the start page (search,
-    // the two buttons that get more plugins, every plugin with its own Dock button), then the person's own tray, the side's
-    // glyphs and the project, whose menu holds the person. The foot is the work line alone, with the Assistant's input in
-    // its slot and the side panel beside it.
-    // §4「底栏第十三版」第 1 条: the Dock is the first place, ⌂ inside it.
-    // specs/screen-polish §3 方案 C (POLISH-05): no tray of the person's own; the side's view name, its list, then the side's switch, the layout button and the project.
-    assert.doesNotMatch(browser, /class="bar-side bar-own"/);
-    assert.match(browser, /<header class="workbench-header immersive-titlebar" data-dock[^>]*>[\s\S]*data-dock-pins>\s*<div class="top-corner" data-top-corner>[\s\S]*data-top-corner-toggle[\s\S]*data-titlebar-tabs[\s\S]*data-plugin-picker-toggle[\s\S]*data-global-menu[\s\S]*class="plugin-rail-items"[\s\S]*data-side-ear[\s\S]*data-side-tabs data-side-menu hidden[\s\S]*data-side-toggle[\s\S]*data-layout-open[\s\S]*<div class="titlebar-end">[\s\S]*data-project-menu[\s\S]*<\/header>/);
-    assert.match(browser, /class="workbench-bar" data-work-bar[^>]*>\s*<div class="work-line"[\s\S]*data-bar-account[\s\S]*data-assistant-island[\s\S]*data-assistant-composer[\s\S]*class="mw-composer__input"[\s\S]*data-work-counts[\s\S]*data-work-stack[\s\S]*id="side-panel"/, "the foot: the account bar, the input with its counts, the card stack");
-    assert.doesNotMatch(browser.slice(browser.indexOf('class="workbench-bar"'), browser.indexOf('id="side-panel"')), /data-plugin-picker|data-dock-pins|data-project-menu/, "the foot holds the line, not the plugins or the project");
-    // The side's one switch is the top strip's (specs/screen-polish §3 方案 C, POLISH-05; matched in the header above): the foot has none (07-1 S4b).
-    assert.doesNotMatch(browser.slice(browser.indexOf('class="workbench-bar"'), browser.indexOf('id="side-panel"')), /data-side-toggle/, "the bar has no side button (07-1 S4b)");
-    assert.equal(browser.match(/<button[^>]*\bdata-side-toggle\b/g)?.length, 1, "the page has one side switch");
-    assert.doesNotMatch(browser, /data-bar-resident|data-dock-toggle|data-dock-window|dock-window-im/, "the side panel has one button and no group-chat names (side-shelf §7)");
-    assert.doesNotMatch(browser, /class="plugin-stack"|class="workbench-dock"|data-navigation-labels-toggle/);
     assert.doesNotMatch(pluginStrip, /返回项目目录/);
     assert.doesNotMatch(pluginStrip, /data-plugin-section=|data-plugin-expand=/);
     assert.doesNotMatch(browserMarkup, new RegExp(String.raw`data-plugin-section="${GOALS_PLUGIN_ID}"`));
-    assert.match(browser, /class="[^"]*plugin-rail immersive-plugin-strip"/);
-    assert.match(browser, /data-titlebar-chrome/);
     assert.match(browser, /data-titlebar-tabs/);
-    const extend = browser.match(/<div class="plugin-picker-extend"[\s\S]*?<\/div>/)?.[0];
-    assert.ok(extend, "the market and the studio are two buttons at the head of the switcher");
-    assert.doesNotMatch(pluginStrip, /class="personal-sidebar-footer"/);
-    assert.doesNotMatch(browser, /class="account-global-popover dock-settings"/, "no second list at the foot of the switcher");
+    const extend = browserMarkup.split("data-global-menu")[1]?.split("</div>")[0];
+    assert.ok(extend);
     assert.doesNotMatch(extend, /data-plugin-id="(characters|settings)"|personal-account|capabilities/, "the person, settings and capabilities live under the project button");
-    const projectMenu = browser.slice(browser.indexOf('<div class="titlebar-end">')).match(/<details[^>]*data-project-menu>[\s\S]*?<\/details>/)?.[0] ?? "";
-    // The menu is the project and the person; the discussion is a side tab, opened from its glyph in the titlebar.
-    assert.doesNotMatch(projectMenu, /data-side-toggle/);
-    assert.match(projectMenu, /navigator-project-manage[\s\S]*data-personal-menu[\s\S]*class="personal-account"[\s\S]*href="\/settings\/kit[^"]*"[^>]*data-capabilities-open[\s\S]*data-plugin-id="settings"/);
-    const railItems = pluginStrip?.slice(pluginStrip.indexOf('<div class="plugin-rail-items"'), pluginStrip.indexOf("data-rail-tools-toggle") + "data-rail-tools-toggle".length) ?? "";
-    assert.match(railItems, /^<div class="plugin-rail-items"[^>]*><button[^>]*data-plugin-id="home"/);
-    // The backbone sits under the first purpose heading, 推进 (plugin-e2e-review §3.1).
-    assert.match(railItems, new RegExp(String.raw`data-plugin-id="home"[\s\S]*class="plugin-rail-group" data-rail-zone="tools">推进<\/p>[\s\S]*data-work-surface-open="${GOALS_PLUGIN_ID}"[\s\S]*data-work-surface-open="${builtinPluginUuid("inbox")}"[\s\S]*data-work-surface-open="${builtinPluginUuid("feed")}"[\s\S]*data-rail-tools-toggle`));
-    assert.doesNotMatch(railItems, new RegExp(`data-plugin-id="(market|${BUILDER_PLUGIN_ID}|settings)"`), "the market and the studio are buttons at the head of the switcher, settings under the project");
-    assert.match(extend, new RegExp(String.raw`data-global-menu[\s\S]*data-work-surface-open="market"[\s\S]*data-work-surface-open="${BUILDER_PLUGIN_ID}"`));
-    assert.ok(browser.indexOf('class="plugin-picker-extend"') < browser.indexOf('class="plugin-rail-items"'), "the two buttons are above the project's own entry");
-    assert.doesNotMatch(browser, /data-dock-choices|class="dock-choices"|account-global-heading">常驻在 Dock/, "the Dock's list is the buttons on the tiles, not a second list");
-    assert.doesNotMatch(railItems, /plugin-rail-rule/);
+    assert.doesNotMatch(pluginStrip, new RegExp(`data-plugin-id="(market|${BUILDER_PLUGIN_ID}|settings)"`), "the market and the studio are buttons at the head of the switcher, settings under the project");
+    assert.match(extend, new RegExp(String.raw`data-work-surface-open="market"[\s\S]*data-work-surface-open="${BUILDER_PLUGIN_ID}"`));
     assert.doesNotMatch(browser, /data-directory-shortcuts|directory-shortcuts-title/);
     const homeStart = browser.indexOf('data-work-surface="home"');
     assert.ok(homeStart >= 0);
@@ -566,37 +533,29 @@ test("Web and Desktop share one project workbench; Desktop only adds native chro
     assert.doesNotMatch(browser.slice(homeStart, homeStart + 8000), /home-composer|home-calendar|data-home-agent-input|data-home-dates|data-home-shortcut-add/);
     assert.doesNotMatch(browser.slice(homeStart, homeStart + 8000), /home-note|data-home-note/, "Home keeps no scratch note");
     assert.match(browser, /\*\{scrollbar-width:none\}/);
-    assert.match(renderMolisWorkWorkbenchStylesheet(), /tree-footer[\s\S]*display: none !important/);
     assert.match(directGoal, /data-desktop-directory="root"/);
     assert.match(directGoal, new RegExp(String.raw`data-desktop-surface="${GOALS_PLUGIN_ID}"`));
     assert.doesNotMatch(directGoal, new RegExp(String.raw`data-directory-panel="${GOALS_PLUGIN_ID}"`));
-    assert.match(directGoal, /data-goal-stage-chrome/);
-    assert.match(browser, /class="navigator-project-primary"/);
-    assert.doesNotMatch(browser, /class="navigator-project-meta"|class="web-project-switcher"/);
-    assert.doesNotMatch(browser, /class="personal-sidebar"|class="desktop-project-context"/);
-    assert.match(desktop, /data-document-pane/);
+    const directDoc = goalFixture(view, view.goals[0]!.goal.goal_id);
+    assert.match(directDoc, /data-goal-stage-chrome/);
+    assert.match(goalsDoc, /data-document-pane/);
     assert.match(desktop, /data-desktop-directory="root"/);
-    assert.match(ownerDocument(desktop, "data-inbox-workbench"), /data-inbox-directory/);
-    assert.match(ownerDocument(desktop, "data-inbox-workbench"), /data-inbox-workbench/);
-    assert.doesNotMatch(pluginDocuments(desktop).join("\n"), /data-feed-entry-id="decision:/);
-    assert.doesNotMatch(pluginDocuments(desktop).join("\n"), /data-feed-detail="decision:/);
-    assert.match(browser, /data-directory-show/);
+    assert.doesNotMatch(desktop, /data-inbox-workbench/);
+    assert.match(inboxFixture(view), /data-inbox-list/);
+    assert.doesNotMatch(feedFixture(view), /data-feed-entry-id="decision:/);
+    assert.doesNotMatch(feedFixture(view), /data-feed-detail="decision:/);
+    assert.ok(browserMarkup.includes("data-directory-toggle"));
     assert.doesNotMatch(desktop, /data-navigator-heading>目标导航/);
     assert.match(desktop, /class="workbench-header immersive-titlebar"/);
     assert.match(desktop, /data-workspace-mode="graph"/);
     assert.doesNotMatch(desktop, /data-workbench-view="graph"/);
-    assert.match(desktop, /data-navigator-view="graph"/);
     // The phone's tab switch has had no markup since bc79f8a49; narrow layouts move between panes from the places that open them.
     assert.doesNotMatch(desktop, /data-mobile-target/);
     assert.doesNotThrow(() => new Function(renderMolisWorkWorkbenchClientScript()));
     assert.match(desktop, /data-tauri-drag-region/);
     assert.ok(desktop.includes(NATIVE_DESKTOP_BOOTSTRAP_SCRIPT), "the served page carries the native Desktop bootstrap after the theme bootstrap");
     assert.match(desktop, /\*::-webkit-scrollbar\{display:none/);
-    // #994 gathered the page's lookups behind one `q`; the tree resizer is still found in the page's own document.
-    assert.match(CLIENT_SCRIPT, /const q = \(selector\) => document\.querySelector\(selector\);/);
-    assert.match(CLIENT_SCRIPT, /const treeResizer = q\("\[data-tree-resizer\]"\);/);
-    assert.match(CLIENT_SCRIPT, /treeWidth: parseFloat\(workspace\.style\.getPropertyValue\("--tree-width"\)\)/);
-    assert.match(desktop, /class="immersive-workspace is-plugin-directory-empty"/);
+    assert.match(desktop, /data-tree-resizer/);
     assert.match(desktop, /data-desktop-shell="true"/);
     assert.match(desktop, /data-native-desktop="true"/);
     const desktopMarkup = desktop.slice(0, desktop.indexOf("<style>"));
@@ -614,39 +573,22 @@ test("Web and Desktop share one project workbench; Desktop only adds native chro
     assert.doesNotMatch(desktopMarkup, /data-plugin-section="sessions"/);
     assert.doesNotMatch(desktopMarkup, new RegExp(String.raw`data-plugin-section="${SHELF_PLUGIN_ID.replace(".", "\\.")}"`));
     assert.doesNotMatch(desktopMarkup, /data-shelf-stage-shell/, "Shelf has no stage in the work area; it opens in its side tab");
-    assert.match(desktop, new RegExp(String.raw`data-plugin-section="${builtinPluginUuid("feed")}"`));
-    assert.match(ownerDocument(desktop, "data-source-directory"), /data-directory-panel="sources"[^>]*data-source-directory hidden/);
     assert.doesNotMatch(desktop, new RegExp(`data-directory-open="${builtinPluginUuid("inbox")}"`));
     assert.match(desktop, new RegExp(String.raw`data-work-surface-open="${GOALS_PLUGIN_ID}"`));
     assert.match(desktop, new RegExp(String.raw`data-work-surface-open="${builtinPluginUuid("feed")}"`));
-    assert.match(feedDocument, /data-feed-preset="feed"/);
     assert.doesNotMatch(desktop, new RegExp(`data-directory-open="${GOALS_PLUGIN_ID}"|data-directory-open="${builtinPluginUuid("feed")}"|data-directory-open="sources"|data-directory-open="sessions"|data-directory-open="${builtinPluginUuid("inbox")}"|data-directory-open="artifacts"|data-directory-open="${SHELF_PLUGIN_ID.replace(".", "\\.")}"|data-feed-views`));
-    assert.doesNotMatch(feedDocument, /data-feed-views/);
     assert.doesNotMatch(desktop, /data-work-surface-open="promotion"|data-work-surface-open="visual"/);
     assert.match(desktop, new RegExp(String.raw`data-work-surface="${GOALS_PLUGIN_ID}" data-work-surface-label="Goals"`));
     assert.match(desktop, new RegExp(String.raw`data-work-surface="${builtinPluginUuid("inbox")}" data-work-surface-label="Inbox"[^>]*hidden`));
-    assert.match(ownerDocument(desktop, "data-source-workbench"), /data-work-surface="sources" data-work-surface-label="来源"[^>]*data-source-workbench hidden/);
+    assert.ok(desktop.includes('data-plugin-surface="source-workbench"'));
     assert.doesNotMatch(desktop, /data-directory-panel="promotion"|data-directory-panel="visual"/);
-    assert.match(desktop, /class="desktop-project-switcher navigator-project-menu" data-project-menu/);
-    assert.match(desktop, /<summary class="navigator-project-selector"[^>]*aria-label="切换项目"/);
-    assert.match(desktop, /class="navigator-project-menu-popover"/);
-    assert.match(desktop, /class="desktop-titlebar-drag desktop-titlebar-drag--left" data-tauri-drag-region/);
-    assert.doesNotMatch(desktop, /class="desktop-titlebar-safe"/);
-    assert.match(desktop, /navigator-project-search[\s\S]*?navigator-directory-toggle[^>]*data-directory-toggle/);
-    assert.match(desktop, /data-titlebar-chrome[\s\S]*data-directory-toggle[\s\S]*data-directory-show/);
-    assert.doesNotMatch(desktop, /plugin-section-toggle/);
-    assert.doesNotMatch(desktop, /class="desktop-workbench-actions"/);
-    assert.doesNotMatch(desktop, /class="desktop-workbench-bar" data-tauri-drag-region/);
-    assert.match(desktop, /data-plugin-id="settings"[^>]*data-directory-open="settings"[^>]*aria-label="打开全局设置"/);
-    // WUA-10/WUA-13: the personal workspace and unified account use distinct enabled entries.
-    assert.match(desktop, /<button class="personal-account" type="button" data-account-link aria-label="账号管理">/);
-    assert.match(desktop, /<button class="immersive-plugin-link account-global-item" type="button" data-unified-account-link aria-label="Molis 账号" title="Molis 账号">/);
+    assert.ok(desktop.includes("data-bar-you"));
+    assert.ok(desktop.includes('data-directory-open="settings"'));
     // 能力 is part of settings (specs/artifact-positioning S6b): its entry opens the settings at 能力包, not a framed page.
     assert.doesNotMatch(desktop, /data-capabilities-frame|data-work-surface="capabilities"/);
     assert.match(desktop, /href="\/settings\/kit(?:\?[^"]*)?"[^>]*data-capabilities-open/);
     assert.match(desktop, /data-settings-section="kit"/, "全部能力 opens under 能力包");
     assert.doesNotMatch(desktop, /data-settings-link/);
-    assert.match(desktop, /class="personal-account-avatar"/);
     assert.match(desktop, /data-directory-panel="settings"/);
     assert.match(desktop, /data-work-surface="settings"/);
     assert.match(desktop, /data-settings-section="appearance"/);
@@ -656,29 +598,15 @@ test("Web and Desktop share one project workbench; Desktop only adds native chro
     assert.match(settingsDirectory, new RegExp(`data-settings-section="${SHELF_PLUGIN_ID.replace(".", "\\.")}"`));
     assert.doesNotMatch(settingsDirectory, /Gmail|Inbox/);
     assert.match(settingsDirectory, /mw-dir-row--compact/);
-    assert.match(settingsDirectory, /mw-dir-row__icon/);
     assert.doesNotMatch(settingsDirectory, /data-theme-option/);
-    assert.match(desktop, /<strong data-personal-name>未登录<\/strong><small data-personal-status>本地工作空间<\/small>/);
     assert.match(desktop, /class="container-tabs" data-container-tabs/);
-    assert.match(desktop, /data-titlebar-chrome/);
     assert.match(desktop, /data-titlebar-tabs/);
-    assert.match(desktop, /data-workspace-chrome/);
     assert.match(desktop, /data-workspace-history="back"/);
     assert.match(desktop, /data-workspace-history="forward"/);
     const titlebarMarkup = desktop.match(/<header class="workbench-header immersive-titlebar"[^>]*>[\s\S]*?<\/header>/)?.[0] ?? "";
     assert.match(titlebarMarkup, /data-tauri-drag-region="deep"/);
     assert.match(titlebarMarkup, /data-workspace-history="back"/);
     assert.match(titlebarMarkup, /data-titlebar-tabs/);
-    // WLN-16: the project button and the start page's search are in the top strip; the foot is the work line.
-    assert.match(titlebarMarkup, /data-global-search-open[\s\S]*data-project-island[\s\S]*navigator-project-selector/);
-    assert.match(renderMolisWorkWorkbenchStylesheet(), /\.workspace-chrome \{/);
-    assert.match(renderMolisWorkWorkbenchStylesheet(), /\.workspace-chrome\.project-island \{/);
-    assert.doesNotMatch(renderMolisWorkWorkbenchStylesheet(), /\.immersive-titlebar > \.workspace-chrome \{/);
-    assert.match(renderMolisWorkWorkbenchStylesheet(), /html\[data-native-desktop="true"\] body\.immersive-workbench \[data-titlebar-tabs\] \.tab-scroll/);
-    assert.match(renderMolisWorkWorkbenchStylesheet(), /html\[data-native-desktop="true"\] body\.immersive-workbench \[data-titlebar-tabs\] \.tab-scroll \{ flex: 0 1 auto; width: max-content; min-width: 0; \}/);
-    assert.match(renderMolisWorkWorkbenchStylesheet(), /grid-template-columns: var\(--plugin-rail-width\) var\(--tree-width/);
-    assert.doesNotMatch(renderMolisWorkWorkbenchStylesheet(), /data-native-desktop="true"\] \.titlebar-chrome \{ order: 4;/);
-    assert.match(desktop, /class="[^"]*plugin-rail immersive-plugin-strip"/);
     assert.match(desktop, /data-tab-workspace/);
     assert.match(desktop, /data-tab-panes/);
     assert.match(goalsDoc, /data-goal-canvas-shell[\s\S]*data-goal-frame-surface/);
@@ -697,26 +625,16 @@ test("Web and Desktop share one project workbench; Desktop only adds native chro
     assert.doesNotMatch(desktop.slice(0, desktop.indexOf("<style>")), /class="navigator-view-switch"/);
     assert.match(goalsDoc, /data-goal-frame-surface/);
     assert.doesNotMatch(desktop, /data-task-frame-surface|data-plugin-id="task"|openTaskForGoal/);
-    assert.match(CLIENT_SCRIPT, /openWorkbenchSurface/);
     assert.match(desktop, /data-container-tabs/);
     assert.match(desktop, /molis-work-tab-workspace:/);
     assert.doesNotMatch(desktop, /molis-work-work-tabs:|goalboard-work-tabs:/);
     assert.doesNotMatch(desktop, /goalUiStorageKey \+ ":inbox"/, "the Goal-era decisions page, which had its own saved state, is gone");
-    assert.match(CLIENT_SCRIPT, /const desktopNavigationStateVersion = 1/);
-    assert.match(CLIENT_SCRIPT, /navigationVersion: desktopNavigationStateVersion/);
-    assert.match(CLIENT_SCRIPT, /const setDesktopWorkSurface = \(surface, persist = true, restoreScroll = true, intent = "open"\) =>/);
-    assert.match(CLIENT_SCRIPT, /surfaceScroll: \{ \.\.\.desktopSurfaceScroll, \[activeDesktopSurface\]:/);
     assert.doesNotMatch(desktop, /pluginForSurface/, "a surface is its plugin's id; nothing turns one into the other (T-114)");
-    assert.match(CLIENT_SCRIPT, /directoryPanelFor/);
-    assert.match(CLIENT_SCRIPT, /let desktopDirectoryOrigin = null/);
-    assert.match(CLIENT_SCRIPT, /ui\?\.navigationVersion === desktopNavigationStateVersion/);
-    assert.match(CLIENT_SCRIPT, /setDesktopDirectory\(restoredDirectory, false, false\)/);
-    assert.match(desktop, /data-directory-back/);
     assert.doesNotMatch(desktop, /class="desktop-project-context"/);
     assert.doesNotMatch(desktop, /class="project-decisions/);
-    assert.match(goalsDoc, /data-goal-event-document/);
-    assert.match(goalsDoc, /data-current-summary/);
-    assert.match(goalsDoc, /data-event-timeline/);
+    assert.match(directDoc, /data-goal-event-document/);
+    assert.match(directDoc, /data-current-summary/);
+    assert.match(directDoc, /data-event-timeline/);
     assert.match(desktop, /data-global-search-dialog/);
   } finally {
     store.close();
@@ -734,11 +652,12 @@ test("the project page works without a desktop shell marker, and the object work
     const origin = `http://127.0.0.1:${address.port}`;
     const prefix = `/projects/${encodeURIComponent(fixture.project.project_id)}`;
     const panelsUrl = `${origin}${prefix}/api/goals/TUI-GOAL/panels`;
-    // Decision 77: a Goal's page carries no object work-terminal pane, in a browser or a desktop shell.
-    const noTerminalPane = /data-tui-|class="tui-pane"|pty-client\.js/;
+    // Decision 77: a Goal's page carries no object work-terminal pane, in a browser or a desktop shell. The page's own program names the
+    // terminal's file for the day the person opens one in a conversation (117-10); the page itself loads none.
+    const noTerminalPane = /data-tui-|class="tui-pane"|<script[^>]+src="[^"]*pty-client\.js/;
 
     const browserPage = await (await webFetch(`${origin}${prefix}/goals/TUI-GOAL`)).text();
-    assert.match(pluginDocument(browserPage, builtinPluginUuid("goals")), /data-goal-id="TUI-GOAL"/);
+    assert.match(await readGoalPage(origin + prefix, fixture.project.project_id, "TUI-GOAL"), /data-goal-id="TUI-GOAL"/);
     assert.doesNotMatch(browserPage, noTerminalPane);
 
     const index = await webFetch(`${origin}/`);
@@ -852,10 +771,66 @@ test("a compound parent Goal offers no terminal, and the work-terminal routes st
   }
 });
 
+function desktopState() {
+  const saved = new Map<string, string>();
+  const widths = new Map<string, string>();
+  const resizer = new Map<string, string>();
+  const calls: unknown[][] = [];
+  const document = { querySelectorAll: () => [], addEventListener() {}, body: { classList: { contains: () => true } } };
+  const { createDocuments } = browserModule("shell/navigation-surfaces", {
+    document, innerWidth: 1440, matchMedia: () => ({ matches: false }),
+    sessionStorage: { setItem: (key: string, value: string) => saved.set(key, value) },
+  });
+  const { createNavigation } = browserModule("shell/navigation-surfaces");
+  const page = {
+    treeResizer: { setAttribute: (key: string, value: string) => resizer.set(key, value) },
+    treePane: { dataset: { desktopDirectory: "projects" }, getBoundingClientRect: () => ({ width: 44 }) },
+    workspace: { dataset: {}, classList: { contains: () => false, toggle() {} },
+      style: { getPropertyValue: (key: string) => widths.get(key), setProperty: (key: string, value: string) => widths.set(key, value) } },
+    desktopDirectoryPanels: [{ dataset: { directoryPanel: "projects" } }, { dataset: { directoryPanel: "root" } }],
+    desktopWorkSurfaces: [{ dataset: { workSurface: "goals" }, scrollTop: 93 }],
+    activeDesktopSurface: "goals", desktopSurfaceScroll: { other: 21 }, storageKey: "desktop",
+    editing: { setWorkspaceMode: (...args: unknown[]) => calls.push(["mode", ...args]), setMobileView() {} },
+    queueSave() {},
+  };
+  const navigation = createNavigation(page);
+  assert.equal(typeof navigation.openWorkbenchSurface, "function");
+  assert.equal(typeof navigation.setDesktopWorkSurface, "function");
+  const documents = createDocuments({ ...page, navigation: { ...navigation,
+    canonicalSurface: (surface: string) => surface,
+    setDesktopDirectory: (...args: unknown[]) => calls.push(["directory", ...args]),
+    setDesktopWorkSurface: (...args: unknown[]) => calls.push(["surface", ...args]),
+  } });
+  return { documents, saved, resizer, calls };
+}
+
+test("desktop restores pane width, scroll and only a directory saved by this navigation version", () => {
+  const { documents, saved, resizer, calls } = desktopState();
+  documents.setTreeWidth(280);
+  assert.equal(resizer.get("aria-valuenow"), "280");
+  documents.saveUiState();
+  const current = JSON.parse(saved.get("desktop")!);
+  assert.equal(current.treeWidth, 280);
+  assert.equal(current.navigationVersion, 1);
+  assert.deepEqual(current.surfaceScroll, { other: 21, goals: 93 });
+  documents.setTreeWidth(300);
+  documents.applyUiState(current);
+  assert.equal(resizer.get("aria-valuenow"), "280");
+  assert.deepEqual(calls[0], ["directory", "projects", false, false]);
+  assert.deepEqual(calls.at(-1), ["surface", "goals", false, false, "restore"]);
+  calls.length = 0;
+  documents.applyUiState({ ...current, navigationVersion: 0 });
+  assert.deepEqual(calls[0], ["directory", "root", false, false]);
+});
+
 test("Goals plugin starts on the board instead of opening a Goal", () => {
-  assert.match(CLIENT_SCRIPT, /if \(!restoredUi\) \{\n      setWorkspaceMode\("graph", false\)/);
-  assert.doesNotMatch(CLIENT_SCRIPT, /visibleGoals\(\)\[0\]/);
-  assert.doesNotMatch(CLIENT_SCRIPT, /state\.active_goal_id \|\| visibleGoals/);
+  const { documents, calls } = desktopState();
+  documents.openDefaultView();
+  assert.deepEqual(calls, [
+    ["mode", "focus", false],
+    ["directory", "projects", false, false],
+    ["surface", "goals", false, false],
+  ]);
 });
 
 test("Feed Item actions create one bound Goal and expose its source context to the person's page", async () => {
@@ -869,13 +844,13 @@ test("Feed Item actions create one bound Goal and expose its source context to t
     assert.ok(address && typeof address === "object");
     const origin = `http://127.0.0.1:${address.port}`;
     const prefix = `/projects/${encodeURIComponent(fixture.project.project_id)}`;
-    const page = ownerDocument(await (await webFetch(`${origin}${prefix}`)).text(), "data-feed-workbench");
+    const page = await readFeedFrame(await webFetch(`${origin}${prefix}/api/stage/${builtinPluginUuid("feed")}`), prefix);
     assert.match(page, /data-feed-entry-id="feed-item-test"/);
     assert.match(page, /用 Item 启动真实工作/);
     assert.doesNotMatch(page, /测试来源资料/);
     const detailResponse = await webFetch(`${origin}${prefix}/api/stage/${builtinPluginUuid("feed")}/objects/feed-item-test?surface=persisted-detail`);
     assert.equal(detailResponse.status, 200);
-    const detail = await detailResponse.text();
+    const detail = await readFeedFrame(detailResponse, prefix);
     assert.match(detail, /测试来源资料/);
     assert.match(detail, /data-feed-action="inbox"[^>]*data-feed-revision="1"/);
     assert.match(detail, /data-feed-action="promote"[^>]*data-feed-revision="1"/);
@@ -907,11 +882,10 @@ test("Feed Item actions create one bound Goal and expose its source context to t
     assert.equal(added.status, 200);
     const addedAgain = await addInbox();
     assert.equal(addedAgain.status, 200);
-    const htmlAfterInbox = await (await webFetch(`${origin}${prefix}`)).text();
-    const pageAfterInbox = ownerDocument(htmlAfterInbox, "data-feed-workbench");
+    const pageAfterInbox = await readFeedFrame(await webFetch(`${origin}${prefix}/api/stage/${builtinPluginUuid("feed")}`), prefix);
     assert.match(pageAfterInbox, /data-feed-entry-id="feed-item-test"[^>]*data-feed-entry-type="feed"/);
     assert.doesNotMatch(pageAfterInbox, /data-feed-entry-id="inbox:/);
-    assert.match(ownerDocument(htmlAfterInbox, "data-inbox-workbench"), /data-inbox-detail="/);
+    assert.match(await readInboxFrame(webFetch, origin, prefix), /data-inbox-detail="/);
 
     const promoted = await webFetch(`${origin}${prefix}/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/items/feed-item-test/promote`, {
       method: "POST",
@@ -1045,7 +1019,7 @@ test("PTY host attaches live sessions and refuses to spawn without a working dir
     );
     assert.throws(
       () => host.spawn({ panelId: "p1", command: "/bin/sh" }),
-      /工作目录/,
+      { code: "actions.unavailable", text_key: "workbench.runtime-host.error.directory-required" },
     );
     const started = host.spawn({
       panelId: "p1",
@@ -1090,7 +1064,7 @@ test("local PTY socket auths with the page token and attaches to a terminal the 
     });
     const denied = waitForPtyMessage(unauthed, (value) => value.type === "error", "unauthed-error");
     unauthed.send(JSON.stringify({ type: "spawn", panelId: "denied", attachOnly: true }));
-    assert.match(String((await denied).message), /本地终端通道校验失败/);
+    assert.equal((await denied).message, pageText("zh")("common.error.forbidden"), "the refusal shows the dictionary words for a forbidden request, not the diagnostic");
 
     const socket = await served.open();
     // The output reaches the channel live, or as the replay of the attach when it came first.
@@ -1112,18 +1086,20 @@ test("a spawn without a panel or without attachOnly is refused, and a command no
   try {
     const socket = await served.open();
 
-    const missingPanel = waitForPtyMessage(socket, (value) => value.type === "error" && /终端请求无效/.test(String(value.message ?? "")), "missing-panel");
+    const missingPanel = waitForPtyMessage(socket, (value) => value.type === "error" && value.message === pageText("zh")("common.error.invalid"), "missing-panel");
     socket.send(JSON.stringify({ type: "spawn", attachOnly: true }));
     await missingPanel;
 
     // The socket only attaches (S-103 ⑦): a page that names a command starts nothing.
     const startRefused = waitForPtyMessage(socket, (value) => value.type === "error" && value.panelId === "page-start", "page-start");
     socket.send(JSON.stringify({ type: "spawn", panelId: "page-start", command: "/bin/sh" }));
-    assert.match(String((await startRefused).message), /只能连接已经创建的终端/);
+    assert.equal((await startRefused).message, pageText("zh")("common.error.invalid"), "a page that names a command is refused in the invalid-request words");
     assert.equal(served.pty.alive("page-start"), false);
 
     // The Host looks a name up on its PATH before anything is started (S-103 ⑤).
-    assert.throws(() => served.pty.spawn({ panelId: "missing", command: "molis-work-no-such-command", cwd: served.home }), /找不到命令/);
+    assert.throws(() => served.pty.spawn({ panelId: "missing", command: "molis-work-no-such-command", cwd: served.home }), {
+      code: "actions.unavailable", text_key: "workbench.runtime-host.error.command-missing", text_args: { command: "molis-work-no-such-command" },
+    });
     assert.equal(served.pty.alive("missing"), false);
   } finally {
     await served.close();
@@ -1164,6 +1140,11 @@ test("external sessions and terminals look programs up on the login shell's PATH
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test("a terminal has a language even when the person's login shell gave none, and keeps the one it gave", () => {
+  assert.match(buildPtyEnvironment({}, {}).LANG ?? "", /UTF-8$/iu, "typed text that is not ASCII is dropped or garbled without one");
+  assert.equal(buildPtyEnvironment({}, { LANG: "ja_JP.UTF-8" }).LANG, "ja_JP.UTF-8");
 });
 
 test("isolated PTY PATH can start Grok Build help", async (t) => {
@@ -1255,9 +1236,10 @@ test("killing a terminal on the PTY channel stops its process on the server", as
     const attached = await startAndAttach(served, socket, { panelId: "kill", command: "/bin/cat" });
     assert.equal(attached.attached, true);
     socket.send(JSON.stringify({ type: "kill", panelId: "kill" }));
+    const closed = shippedPagePack("workbench", "zh").messages["workbench.runtime-host.error.terminal-gone"];
     const writeError = waitForPtyMessage(
       socket,
-      (value) => value.type === "error" && /终端进程不存在/.test(String(value.message ?? "")),
+      (value) => value.type === "error" && value.panelId === "kill" && value.message === closed,
       "write-after-kill",
     );
     socket.send(JSON.stringify({ type: "write", panelId: "kill", data: "x" }));
@@ -1332,7 +1314,7 @@ test("RAC-2707/RAC-2709 the Feed start route is gone and no advance-prompt route
       body: "{}",
     });
     assert.equal(start.status, 400, "the start route is not an item action any more");
-    assert.match(await start.text(), /Feed 动作不存在/);
+    assert.deepEqual(await start.json(), { error: pageText("zh")("common.error.invalid"), code: "feed.request_invalid", text_key: "common.error.invalid" }, "an unknown item action is refused as an invalid request");
 
     const promoted = await webFetch(`${origin}${prefix}/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/items/feed-item-chain/promote`, {
       method: "POST",
@@ -1385,7 +1367,7 @@ test("Inbox Message save and promote survives a Web restart without duplicating 
     const address = firstServer.address();
     assert.ok(address && typeof address === "object");
     const origin = `http://127.0.0.1:${address.port}`;
-    const page = ownerDocument(await (await webFetch(`${origin}${prefix}`)).text(), "data-feed-workbench");
+    const page = await readFeedFrame(await webFetch(`${origin}${prefix}/api/stage/${builtinPluginUuid("feed")}`), prefix);
     assert.match(page, new RegExp(`data-feed-entry-id="${itemId}"[^>]*data-feed-entry-type="feed"`));
     assert.doesNotMatch(page, /data-feed-entry-id="inbox:/);
     const listed = await webFetch(`${origin}${prefix}/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/entries`);

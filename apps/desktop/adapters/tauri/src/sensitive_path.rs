@@ -6,7 +6,8 @@
 use std::path::Path;
 
 /// Mirrors `CREDENTIAL_PATH_NAMES` in `packages/contracts/src/platform/credential-paths.ts`.
-pub(crate) const CREDENTIAL_PATH_NAMES: [&str; 16] = [
+/// An entry with `/` is a run of whole, adjacent segments.
+pub(crate) const CREDENTIAL_PATH_NAMES: [&str; 24] = [
     ".env",
     ".npmrc",
     ".netrc",
@@ -23,6 +24,14 @@ pub(crate) const CREDENTIAL_PATH_NAMES: [&str; 16] = [
     ".aws",
     ".ssh",
     ".key",
+    ".gnupg",
+    ".azure",
+    ".vault-token",
+    ".terraform.d",
+    ".config/gcloud",
+    ".config/git/credentials",
+    ".cargo/credentials",
+    ".cargo/credentials.toml",
 ];
 
 const ENV_TEMPLATE_SUFFIXES: [&str; 3] = [".example", ".sample", ".template"];
@@ -43,11 +52,16 @@ pub(crate) fn is_credential_path(path: &str) -> bool {
     if let Some(rest) = normalized.strip_prefix("./") {
         normalized = rest.to_string();
     }
-    normalized
+    let parts: Vec<String> = normalized
         .split('/')
         .filter(|part| !part.is_empty() && *part != ".")
-        .any(|raw_part| {
-            let part = raw_part.to_lowercase();
+        .map(str::to_lowercase)
+        .collect();
+    let joined = format!("/{}/", parts.join("/"));
+    CREDENTIAL_PATH_NAMES
+        .iter()
+        .any(|entry| entry.contains('/') && joined.contains(&format!("/{entry}/")))
+        || parts.iter().any(|part| {
             if part.starts_with(".env.") {
                 return !ENV_TEMPLATE_SUFFIXES
                     .iter()
@@ -64,15 +78,46 @@ pub(crate) fn is_credential_path(path: &str) -> bool {
         })
 }
 
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+fn path_starts_with_case_insensitive(path: &Path, prefix: &Path) -> bool {
+    let mut path_components = path.components();
+    for prefix_component in prefix.components() {
+        let Some(path_component) = path_components.next() else {
+            return false;
+        };
+        match (
+            path_component.as_os_str().to_str(),
+            prefix_component.as_os_str().to_str(),
+        ) {
+            (Some(a), Some(b)) if a.eq_ignore_ascii_case(b) => {}
+            _ if path_component == prefix_component => {}
+            _ => return false,
+        }
+    }
+    true
+}
+
+fn path_starts_with(path: &Path, prefix: &Path) -> bool {
+    if path.starts_with(prefix) {
+        return true;
+    }
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    {
+        path_starts_with_case_insensitive(path, prefix)
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    false
+}
+
 /// Rejects any path inside the Molis Work Home directory (or a `.molis-work` directory segment).
 pub(crate) fn is_blocked_home_path(canonical: &Path, molis_home: &Path) -> bool {
-    if canonical.starts_with(molis_home) {
+    if path_starts_with(canonical, molis_home) {
         return true;
     }
     if molis_home
         .canonicalize()
         .ok()
-        .is_some_and(|real_home| canonical.starts_with(real_home))
+        .is_some_and(|real_home| path_starts_with(canonical, &real_home))
     {
         return true;
     }
@@ -184,5 +229,17 @@ mod tests {
             sensitive_path_reason(Path::new("/Users/tester/Documents/notes.md"), molis_home),
             None
         );
+        assert_eq!(
+            sensitive_path_reason(
+                Path::new("/Users/tester/backup/.gnupg/trustdb.gpg"),
+                molis_home
+            ),
+            Some(SensitivePathReason::Credential)
+        );
+        #[cfg(any(target_os = "macos", target_os = "windows"))]
+        assert!(is_blocked_home_path(
+            Path::new("/Users/Tester/MOLIS-DATA/config/web-control-token"),
+            molis_home
+        ));
     }
 }

@@ -1,11 +1,11 @@
 # S-assistant-memory-management
 
-| ID | 不变量（拒绝什么） | 代码位置 | 测试（CI 里跑） | 测试（只在本机跑） |
+| ID | Invariant (what is refused) | Code | Tests (run in CI) | Tests (local only) |
 | --- | --- | --- | --- | --- |
-| S-assistant-memory-management | 保留的助理记忆管理 HTTP：本人在旧页面的保存按后写胜出落到当前版本并留撤销（D6，用户 2026-12-10），非本人调用方拿旧版本的写入一律拒绝；不得从当前版本补值或绕过原项目范围；断连已到达而尚未提交的更新/删除不得继续写正式记忆、业务流水或接受遗忘。当前版本的新请求可以恢复，正常完成不取消；不撤回已提交效果。 | `apps/local-host/src/assistant/assistant-http.ts`、`apps/local-host/src/assistant/assistant-memory-bridge.ts`、`packages/contracts/src/services/assistant-memory.ts` | `tests/security-invariants-assistant-memory-management.test.ts`「QEA-56 · retained Assistant」「QEA-57 · retained Assistant」：真实版本冲突、缺版本、项目范围及断连与 SDK 交错，比较正式记录/流水/遗忘决定并验证恢复 | |
+| S-assistant-memory-management | The retained assistant memory management HTTP: the person's save from a stale page lands on the current version by last-write-wins and leaves an undo (D6, user decision 2026-12-10), while any write with an old version by a caller other than the person is refused; it must not fill in values from the current version or bypass the original project scope; an update/delete that has arrived but not yet committed when the connection drops must not go on writing the canonical memory or the business ledger, or accept forgetting. A new request on the current version can resume, and normal completion does not cancel; committed effects are not undone. | `apps/local-host/src/assistant/assistant-http.ts`, `apps/local-host/src/assistant/assistant-memory-bridge.ts`, `packages/contracts/src/services/assistant-parts.ts` | `tests/security-invariants-assistant-memory-management.test.ts`「QEA-56 · retained Assistant」「QEA-57 · retained Assistant」: a real version conflict, a missing version, the project scope, and a disconnect interleaved with the SDK; the test compares the canonical record/ledger/forget decision and verifies recovery | |
 
-## 由拒变放对照（用户 2026-12-10）
+## Refuse-to-allow changes (user decision 2026-12-10)
 
-| 原拒绝 | 新放行 | 用户出处 | 新守卫 |
+| Refused before | Allowed now | User source | New guard |
 | --- | --- | --- | --- |
-| 本人在还没刷新的旧页面上改、停用、启用或删除一条记忆，若期间已有更新的写入，返回 409 `memory.conflict` | 本人的保存落到当前版本，后写胜出，被覆盖的一版可以一键撤销 | 用户 2026-12-10 对 QEA-56 的裁定「改成后写胜出」，承接决定 88 D6 | 非本人调用方（助理、Agent、工作流、插件）拿旧版本写入仍返回 `memory.conflict`，本人更新的一版保持不变（`tests/memory-service-cas.test.ts` D6 用例末段）；项目范围、断连止写与不从当前版本补值不变 |
+| When the person edited, disabled, enabled or deleted a memory on a stale page not yet refreshed, and a newer write had landed meanwhile, it returned 409 `memory.conflict` | The person's save lands on the current version, the last write wins, and the overwritten version can be undone in one click | User ruling 2026-12-10 on QEA-56, "make it last-write-wins", following decision 88 D6 | A caller other than the person (the assistant, an Agent, a workflow, a plugin) writing with an old version still gets `memory.conflict`, and the person's newer version stays unchanged (end of the D6 case in `tests/memory-service-cas.test.ts`); the project scope, stopping writes on disconnect, and never filling in values from the current version are unchanged |

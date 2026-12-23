@@ -1,30 +1,32 @@
-import type { FeedSql } from "./sql.js";
-import { parseJson } from "@molis-ai/molis-work-plugin-sdk";
-import { sourceDeletedAt } from "../contract/sources.js";
-import { sourceTopics } from "../refresh.js";
-import { isDeepStrictEqual } from "node:util";
 import { randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
-
-import type {
-  MissedPullRecord,
-  SourceMissedPulls,
-  SourceEvent,
-  SourceHistoryDecision,
-  SourceRecord,
-  SourceSchedule,
-  SourceStatus,
-  SourcesApi,
-  SourceSyncKind,
+import type { ProjectReplicaDefinition, ProjectReplicaRow, ProjectReplicaRows } from "@molis-ai/molis-work-contracts/platform/sync-transport";
+import { parseJson } from "@molis-ai/molis-work-plugin-sdk";
+import {
+  SOURCE_CONTENT_REPLICA_ID,
+  sourceDeletedAt,
+  type SourceEvent,
+  type SourceHistoryDecision,
+  type SourceRecord,
+  type SourceSchedule,
+  type SourceStatus,
+  type SourcesApi,
+  type SourceSyncKind,
 } from "../contract/sources.js";
+import { sourceTopics } from "../application-support.js";
+import { asText, optionalText, type Row } from "./items-model.js";
+import type { FeedSql } from "./sql.js";
+
+export { sourceDeletedAt } from "../contract/sources.js";
 
 export const sourceErrors = defineErrorCodes("sources", {
   not_found: "invalid",
   invalid_schedule: "invalid",
   invalid_transition: "invalid",
 });
+const replicaErrors = defineErrorCodes("feed", { source_replica_invalid: "invalid" });
 
-type Row = Record<string, unknown>;
 const FEED_SOURCES_COLUMNS = `
       source_id TEXT NOT NULL,
       kind TEXT NOT NULL,
@@ -34,7 +36,6 @@ const FEED_SOURCES_COLUMNS = `
       description TEXT NOT NULL DEFAULT '',
       status TEXT NOT NULL,
       enabled INTEGER NOT NULL DEFAULT 1,
-      item_count INTEGER NOT NULL DEFAULT 0,
       origin TEXT NOT NULL CHECK (origin = 'molis_work'),
       config_json TEXT NOT NULL DEFAULT '{}',
       schedule_json TEXT NOT NULL DEFAULT '{"mode":"manual"}',
@@ -48,10 +49,7 @@ const FEED_SOURCES_COLUMNS = `
       PRIMARY KEY (source_id)
 `;
 
-/**
- * Source desired state in the `feed_sources` table, as one current schema the host composes into the project database
- * baseline. Cursor reads and writes belong to Listener Host.
- */
+/** Source desired state in the `feed_sources` table. Cursor reads and writes belong to Listener Host. */
 export const SOURCES_SCHEMA_SQL = `
     CREATE TABLE IF NOT EXISTS feed_sources (${FEED_SOURCES_COLUMNS});
     CREATE INDEX IF NOT EXISTS feed_sources_project_updated_idx
@@ -68,16 +66,6 @@ export const SOURCES_SCHEMA_SQL = `
       ON source_events(source_id, at, event_id);
 `;
 
-/** The pulls a source missed while Molis Work was not running, and the person's decision on each (`SourceMissedPulls`). */
-export const FEED_MISSED_PULLS_COLUMNS = `feed_missed_pulls (
-      run_id TEXT NOT NULL, source_id TEXT NOT NULL, title TEXT NOT NULL, due_at TEXT NOT NULL, missed_at TEXT NOT NULL,
-      decision TEXT CHECK (decision IN ('run_now', 'skip')), decided_at TEXT,
-      PRIMARY KEY (run_id)
-    )`;
-export const FEED_MISSED_PULLS_SCHEMA_SQL = `CREATE TABLE IF NOT EXISTS ${FEED_MISSED_PULLS_COLUMNS};`;
-/** Rows a month past their end are deleted: a decided one a month after the decision, an undecided one a month after it expired. */
-const ENDED_KEPT_MS = 30 * 86_400_000;
-
 export class SourcesModule implements SourcesApi {
   readonly query = {
     list: (projectId: string, includeDeleted = false) => this.list(projectId, includeDeleted),
@@ -86,95 +74,60 @@ export class SourcesModule implements SourcesApi {
 
   readonly commands = {
     save: (source: SourceRecord) => this.save(source),
-    setEnabled: (projectId: string, sourceId: string, enabled: boolean, at?: string) =>
-      this.setEnabled(projectId, sourceId, enabled, at),
-    retire: (
-      projectId: string,
-      sourceId: string,
-      historyDecision: SourceHistoryDecision,
-      at?: string,
-    ) => this.retire(projectId, sourceId, historyDecision, at),
+    setEnabled: (projectId: string, sourceId: string, enabled: boolean, at?: string) => this.setEnabled(projectId, sourceId, enabled, at),
+    retire: (projectId: string, sourceId: string, historyDecision: SourceHistoryDecision, at?: string) => this.retire(projectId, sourceId, historyDecision, at),
   };
 
   readonly events = {
     list: (projectId: string, sourceId?: string) => this.listEvents(projectId, sourceId),
   };
 
-  readonly missed: SourceMissedPulls = {
-    record: (entry) => this.db.transaction(() => {
-      const at = Date.parse(entry.missed_at);
-      const expiredBefore = new Date(at - ENDED_KEPT_MS).toISOString();
-      const forgotten = this.db.changed ? this.db.all<{ source_id: string }>("SELECT DISTINCT source_id FROM feed_missed_pulls WHERE decision IS NULL AND due_at < ?", expiredBefore) : [];
-      this.db.run(`DELETE FROM feed_missed_pulls WHERE ((decision IS NOT NULL AND decided_at < ?) OR (decision IS NULL AND due_at < ?))`, new Date(at - ENDED_KEPT_MS).toISOString(), expiredBefore);
-      for (const row of forgotten) this.db.changed?.("source", row.source_id, ["overview"]);
-      const inserted = this.db.run(`INSERT INTO feed_missed_pulls (run_id, source_id, title, due_at, missed_at) VALUES (?, ?, ?, ?, ?)
-        ON CONFLICT(run_id) DO NOTHING`, entry.run_id, entry.source_id, entry.title, entry.due_at, entry.missed_at);
-      if (inserted.changes) this.db.changed?.("source", entry.source_id, ["overview"]);
-    }),
-    list: keptAfter => (this.db.all("SELECT * FROM feed_missed_pulls WHERE decision IS NULL AND due_at > ? ORDER BY due_at DESC, run_id",
-      keptAfter) as Row[]).map(row => missedPull(row)),
-    get: (runId) => {
-      const row = this.db.get("SELECT * FROM feed_missed_pulls WHERE run_id = ?", runId) as Row | undefined;
-      return row ? missedPull(row) : null;
-    },
-    decide: (runId, decision, at) => {
-      const result = this.db.run("UPDATE feed_missed_pulls SET decision = ?, decided_at = ? WHERE run_id = ? AND decision IS NULL", decision, at, runId);
-      if (result.changes && this.db.changed) this.db.changed("source", this.missed.get(runId)!.source_id, ["overview"]);
-    },
-  };
-
   constructor(private readonly db: FeedSql) {}
 
   private list(projectId: string, includeDeleted: boolean): SourceRecord[] {
-    return (this.db.all("SELECT * FROM feed_sources ORDER BY updated_at DESC, name COLLATE NOCASE, source_id") as Row[]).map(row => mapSource(row, projectId)).filter(source => includeDeleted || !sourceDeletedAt(source));
+    return (this.db.all("SELECT * FROM feed_sources ORDER BY updated_at DESC, name COLLATE NOCASE, source_id") as Row[])
+      .map(row => mapSource(row, projectId))
+      .filter(source => includeDeleted || !sourceDeletedAt(source));
   }
 
   private get(projectId: string, sourceId: string): SourceRecord {
     const row = this.db.get("SELECT * FROM feed_sources WHERE source_id = ?", sourceId) as Row | undefined;
-    if (!row) throw sourceErrors.not_found("找不到这个来源");
+    if (!row) throw sourceErrors.not_found("Source not found", { key: "feed.error.source-not-found" });
     return mapSource(row, projectId);
   }
 
-  private save(
-    source: SourceRecord,
-    forcedEventType?: SourceEvent["type"],
-  ): SourceRecord {
+  private save(source: SourceRecord, forcedEventType?: SourceEvent["type"]): SourceRecord {
     assertSchedule(source.schedule);
     return this.db.transaction(() => {
       const current = this.db.get("SELECT * FROM feed_sources WHERE source_id = ?", source.source_id) as Row | undefined;
       const previous = current && mapSource(current, source.project_id);
       if (previous) assertStatusTransition(previous.status, source.status);
       this.db.run(`
-      INSERT INTO feed_sources (
-        source_id, kind, definition_id, sync_kind, name, description,
-        status, enabled, item_count, origin, config_json, schedule_json,
-        credential_ref, account_label, last_sync_at, last_outcome,
-        last_error_code, imported_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT(source_id) DO UPDATE SET
-        kind = excluded.kind,
-        definition_id = excluded.definition_id,
-        sync_kind = excluded.sync_kind,
-        name = excluded.name,
-        description = excluded.description,
-        status = excluded.status,
-        enabled = excluded.enabled,
-        origin = excluded.origin,
-        config_json = excluded.config_json,
-        schedule_json = excluded.schedule_json,
-        credential_ref = excluded.credential_ref,
-        account_label = excluded.account_label,
-        last_sync_at = excluded.last_sync_at,
-        last_outcome = excluded.last_outcome,
-        last_error_code = excluded.last_error_code,
-        updated_at = excluded.updated_at
+        INSERT INTO feed_sources (
+          source_id, kind, definition_id, sync_kind, name, description,
+          status, enabled, origin, config_json, schedule_json,
+          credential_ref, account_label, last_sync_at, last_outcome,
+          last_error_code, imported_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(source_id) DO UPDATE SET
+          kind = excluded.kind,
+          definition_id = excluded.definition_id,
+          sync_kind = excluded.sync_kind,
+          name = excluded.name,
+          description = excluded.description,
+          status = excluded.status,
+          enabled = excluded.enabled,
+          origin = excluded.origin,
+          config_json = excluded.config_json,
+          schedule_json = excluded.schedule_json,
+          credential_ref = excluded.credential_ref,
+          account_label = excluded.account_label,
+          last_sync_at = excluded.last_sync_at,
+          last_outcome = excluded.last_outcome,
+          last_error_code = excluded.last_error_code,
+          updated_at = excluded.updated_at
       `, source.source_id, source.kind, source.definition_id, source.sync_kind, source.name, source.description, source.status, source.enabled ? 1 : 0, "molis_work", JSON.stringify(source.config), JSON.stringify(source.schedule), source.connection_ref, source.account_label, source.last_sync_at, source.last_outcome, source.last_error_code, source.imported_at, source.updated_at);
-      const eventType = forcedEventType
-        ?? (current == null
-          ? "source.created"
-          : previous!.status !== source.status
-            ? "source.status_changed"
-            : "source.updated");
+      const eventType = forcedEventType ?? (current == null ? "source.created" : previous!.status !== source.status ? "source.status_changed" : "source.updated");
       this.appendEvent(source, eventType);
       const saved = this.get(source.project_id, source.source_id);
       if (this.db.changed && !isDeepStrictEqual(previous, saved)) this.db.changed("source", source.source_id, sourceTopics(previous, saved));
@@ -184,23 +137,13 @@ export class SourcesModule implements SourcesApi {
 
   private setEnabled(projectId: string, sourceId: string, enabled: boolean, at?: string): SourceRecord {
     const source = this.get(projectId, sourceId);
-    if (sourceDeletedAt(source)) throw sourceErrors.not_found("找不到这个来源");
-    return this.save({
-      ...source,
-      enabled,
-      status: enabled ? "active" : "paused",
-      updated_at: at ?? new Date().toISOString(),
-    });
+    if (sourceDeletedAt(source)) throw sourceErrors.not_found("Source not found", { key: "feed.error.source-not-found" });
+    return this.save({ ...source, enabled, status: enabled ? "active" : "paused", updated_at: at ?? new Date().toISOString() });
   }
 
-  private retire(
-    projectId: string,
-    sourceId: string,
-    historyDecision: SourceHistoryDecision,
-    at?: string,
-  ): SourceRecord {
+  private retire(projectId: string, sourceId: string, historyDecision: SourceHistoryDecision, at?: string): SourceRecord {
     if (historyDecision !== "retain_history" && historyDecision !== "delete_local_history") {
-      throw sourceErrors.invalid_transition("删除来源前必须选择如何处理本地历史");
+      throw sourceErrors.invalid_transition("Source deletion needs a history decision", { key: "feed.ui.choose-what-do-local-history-either-option-stops" });
     }
     const source = this.get(projectId, sourceId);
     const retiredAt = at ?? new Date().toISOString();
@@ -208,10 +151,7 @@ export class SourcesModule implements SourcesApi {
       ...source,
       status: "disconnected",
       enabled: false,
-      config: {
-        ...source.config,
-        _molis_work_lifecycle: { deleted_at: retiredAt, history_decision: historyDecision },
-      },
+      config: { ...source.config, _molis_work_lifecycle: { deleted_at: retiredAt, history_decision: historyDecision } },
       schedule: { mode: "manual" },
       connection_ref: null,
       last_error_code: null,
@@ -223,7 +163,7 @@ export class SourcesModule implements SourcesApi {
     const rows = sourceId == null
       ? this.db.all("SELECT * FROM source_events ORDER BY at, event_id")
       : this.db.all("SELECT * FROM source_events WHERE source_id = ? ORDER BY at, event_id", sourceId);
-    return (rows as Row[]).map((row) => ({
+    return (rows as Row[]).map(row => ({
       event_id: asText(row.event_id),
       project_id: projectId,
       source_id: asText(row.source_id),
@@ -234,15 +174,10 @@ export class SourcesModule implements SourcesApi {
   }
 
   private appendEvent(source: SourceRecord, type: SourceEvent["type"]): void {
-    this.db.run(`
-      INSERT INTO source_events (event_id, source_id, type, payload_json, at)
-      VALUES (?, ?, ?, ?, ?)
-    `, `source-event-${randomUUID()}`, source.source_id, type, JSON.stringify({ status: source.status, enabled: source.enabled }), source.updated_at);
+    this.db.run("INSERT INTO source_events (event_id, source_id, type, payload_json, at) VALUES (?, ?, ?, ?, ?)",
+      `source-event-${randomUUID()}`, source.source_id, type, JSON.stringify({ status: source.status, enabled: source.enabled }), source.updated_at);
   }
 }
-
-export { sourceDeletedAt } from "../contract/sources.js";
-export {sourceContentReplicationDefinition} from './sources-replication.js';
 
 function mapSource(row: Row, projectId: string): SourceRecord {
   const schedule = parseJson<SourceSchedule>(row.schedule_json, { mode: "manual" });
@@ -272,14 +207,9 @@ function mapSource(row: Row, projectId: string): SourceRecord {
 
 function assertSchedule(schedule: SourceSchedule): void {
   if (schedule.mode === "manual") return;
-  if (
-    schedule.mode !== "interval"
-    || typeof schedule.enabled !== "boolean"
-    || !Number.isInteger(schedule.interval_minutes)
-    || schedule.interval_minutes < 1
-    || (schedule.next_pull_at !== null && !Number.isFinite(Date.parse(schedule.next_pull_at)))
-  ) {
-    throw sourceErrors.invalid_schedule("来源计划不合法");
+  if (schedule.mode !== "interval" || typeof schedule.enabled !== "boolean" || !Number.isInteger(schedule.interval_minutes)
+    || schedule.interval_minutes < 1 || (schedule.next_pull_at !== null && !Number.isFinite(Date.parse(schedule.next_pull_at)))) {
+    throw sourceErrors.invalid_schedule("Invalid source schedule", { key: "feed.error.source-schedule" });
   }
 }
 
@@ -292,20 +222,82 @@ function assertStatusTransition(current: SourceStatus, next: SourceStatus): void
     disconnected: ["active", "paused", "error"],
   };
   if (!allowed[current]?.includes(next)) {
-    throw sourceErrors.invalid_transition(`来源不能从 ${current} 变成 ${next}`);
+    throw sourceErrors.invalid_transition(`Invalid source transition from ${current} to ${next}`, { key: "common.error.invalid" });
   }
 }
 
-function asText(value: unknown): string {
-  return value == null ? "" : String(value);
+const REPLICA_COLUMNS = "source_id kind definition_id sync_kind name description status enabled origin config_json schedule_json credential_ref account_label last_sync_at last_outcome last_error_code imported_at updated_at".split(" ");
+const LOCAL_FIELDS = ["status", "enabled", "schedule_json", "credential_ref", "account_label", "last_sync_at", "last_outcome", "last_error_code"] as const;
+function invalidSourceReplica(): never {
+  throw replicaErrors.source_replica_invalid("Invalid replicated source, ownership or history", { key: "common.error.invalid" });
+}
+function replicaObject(value: unknown): Record<string, unknown> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) invalidSourceReplica();
+  return value as Record<string, unknown>;
+}
+function lifecycle(row: ProjectReplicaRow): Record<string, string> {
+  const config = replicaObject(JSON.parse(String(row.config_json))), value = config._molis_work_lifecycle;
+  if (value === undefined) return {};
+  const entry = replicaObject(value);
+  if (Object.keys(entry).some(k => !["deleted_at", "history_decision"].includes(k)) || typeof entry.deleted_at !== "string"
+    || !Number.isFinite(Date.parse(entry.deleted_at)) || !["retain_history", "delete_local_history"].includes(String(entry.history_decision))) invalidSourceReplica();
+  return { deleted_at: entry.deleted_at, history_decision: String(entry.history_decision) };
+}
+function portableSource(row: ProjectReplicaRow): ProjectReplicaRow {
+  const retired = lifecycle(row), config = Object.keys(retired).length ? { _molis_work_lifecycle: retired } : {};
+  return { ...row, status: "paused", enabled: 0, config_json: JSON.stringify(config), schedule_json: '{"mode":"manual"}', credential_ref: null, account_label: null, last_sync_at: null, last_outcome: null, last_error_code: null };
+}
+function restoreSource(row: ProjectReplicaRow, local: ProjectReplicaRow | undefined): ProjectReplicaRow {
+  const fresh = portableSource(row);
+  if (!local) return fresh;
+  const retired = lifecycle(row), before = lifecycle(local), result = { ...fresh };
+  if (local.kind === row.kind && local.sync_kind === row.sync_kind && local.definition_id === row.definition_id) {
+    const config = replicaObject(JSON.parse(String(local.config_json)));
+    delete config._molis_work_lifecycle;
+    if (Object.keys(retired).length) config._molis_work_lifecycle = retired;
+    for (const key of LOCAL_FIELDS) result[key] = local[key]!;
+    result.config_json = JSON.stringify(config);
+    if (Object.keys(retired).length) Object.assign(result, { status: fresh.status, enabled: 0, schedule_json: fresh.schedule_json, credential_ref: null, last_error_code: null });
+    else if (Object.keys(before).length) Object.assign(result, { status: fresh.status, enabled: 0 });
+    if ((retired.history_decision ?? before.history_decision) === "delete_local_history") Object.assign(result, { last_sync_at: null, last_outcome: null });
+  }
+  result.updated_at = new Date(Math.max(Date.now(), Date.parse(String(row.updated_at)), Date.parse(String(local.updated_at)) + 1)).toISOString();
+  return result;
+}
+function validateSourcesReplica(rows: ProjectReplicaRows): void {
+  const ids = new Set<string>();
+  for (const r of rows.feed_sources!) {
+    if (typeof r.source_id !== "string" || !r.source_id || ids.has(r.source_id) || typeof r.kind !== "string" || !r.kind || typeof r.name !== "string" || !r.name || typeof r.description !== "string"
+      || !["public_source", "github", "gmail", "connector", "manual"].includes(String(r.sync_kind)) || r.origin !== "molis_work" || r.status !== "paused" || r.enabled !== 0
+      || r.credential_ref !== null || r.account_label !== null || r.last_sync_at !== null || r.last_outcome !== null || r.last_error_code !== null || r.schedule_json !== '{"mode":"manual"}') invalidSourceReplica();
+    ids.add(r.source_id);
+    if (JSON.stringify(replicaObject(JSON.parse(String(r.config_json)))) !== portableSource(r).config_json) invalidSourceReplica();
+    if (!Number.isFinite(Date.parse(String(r.imported_at))) || !Number.isFinite(Date.parse(String(r.updated_at)))) invalidSourceReplica();
+  }
+  for (const e of rows.source_events!) {
+    if (!["source.created", "source.updated", "source.status_changed", "source.retired"].includes(String(e.type)) || !Number.isFinite(Date.parse(String(e.at)))) invalidSourceReplica();
+    const body = replicaObject(JSON.parse(String(e.payload_json)));
+    if (Object.keys(body).sort().join(",") !== "enabled,status" || typeof body.enabled !== "boolean" || !["active", "paused", "error", "disconnected"].includes(String(body.status))) invalidSourceReplica();
+  }
 }
 
-function optionalText(value: unknown): string | null {
-  const valueText = asText(value);
-  return valueText || null;
-}
-
-function missedPull(row: Row): MissedPullRecord {
-  const decision = row.decision === "run_now" || row.decision === "skip" ? row.decision : null;
-  return { run_id: String(row.run_id), source_id: String(row.source_id), title: String(row.title), due_at: String(row.due_at), missed_at: String(row.missed_at), decision };
+/** Only saved business descriptions and retirement cross devices. Connection setup is this device's own fact. */
+export function sourceContentReplicationDefinition(): ProjectReplicaDefinition {
+  return {
+    id: SOURCE_CONTENT_REPLICA_ID,
+    assetKind: "project_sources",
+    tables: [
+      { name: "feed_sources", columns: REPLICA_COLUMNS, keys: ["source_id"] },
+      { name: "source_events", columns: ["event_id", "source_id", "type", "payload_json", "at"], keys: ["event_id"] },
+    ],
+    journalTypes: [],
+    receiptOperations: [],
+    sequenceFields: [],
+    project: (rows) => ({ ...rows, feed_sources: rows.feed_sources!.map(row => portableSource(row)) }),
+    restore: (rows, local) => {
+      const existing = new Map(local.feed_sources!.map(r => [r.source_id, r]));
+      return { ...rows, feed_sources: rows.feed_sources!.map(row => restoreSource(row, existing.get(row.source_id))) };
+    },
+    validate: validateSourcesReplica,
+  };
 }

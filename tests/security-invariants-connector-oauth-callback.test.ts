@@ -1,5 +1,6 @@
 import { serviceInstance } from "./fixtures/integration-plugins.js";
 import assert from "node:assert/strict";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -8,37 +9,27 @@ import test, { describe } from "node:test";
 import { setImmediate as nextTurn } from "node:timers/promises";
 
 import {
-  completeApiOAuth,
-  connectorAuthorizationStatus,
-  connectorProtocolSecrets,
-  homeIntegrationRegistry,
-  PLUGIN_INSTALL_PERMISSIONS,
-  PluginInstallService,
-  registerHostCode,
-  PluginPackageStore,
-  pluginInstallActions,
-  resolveApiOAuthToken,
-  startApiOAuth,
-  withConnectorConnections,
-  withConnectorProtocols,
-  type ConnectorProtocolConfiguration,
-  type OAuthOwners,
-  type OAuthServiceOwner,
+  homeIntegrationRegistry, PLUGIN_INSTALL_PERMISSIONS, pluginInstallActions, pluginInstallProvider, PluginInstallService, PluginPackageStore,
 } from "@molis-ai/molis-work-app-local-host";
+import {
+  completeApiOAuth, connectorAuthorizationStatus, type ConnectorProtocolConfiguration, controlConnectorConnection, createAgentConnectorPorts,
+  type OAuthServiceOwner, startApiOAuth, withConnectorConnections, withConnectorProtocols,
+} from "@molis-ai/molis-work-service-connectors";
+import {
+  connectorProtocolSecrets, createConnectorMcpHost, type OAuthOwners, resolveApiOAuthToken, withConnectorsStore,
+} from "@molis-ai/molis-work-service-connectors/testing";
+import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionService } from "@molis-ai/molis-work-kernel";
 import type { PluginInstanceRecord, PluginContribution, PluginManifest, PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginAuthMethodDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { MemoryPluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
-import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
-import { createAgentConnectorPorts } from "../apps/local-host/dist/agent-connector-ports.js";
-import { withConnectorsStore } from "../apps/local-host/dist/connectors/store.js";
-import { createConnectorMcpHost } from "../apps/local-host/dist/connectors/mcp-transport.js";
-import { controlConnectorConnection } from "../apps/local-host/dist/connectors/actions.js";
-import type { PluginInstallPreviewInput, PluginInstallPreviewResult, PluginInstallConfirmInput } from "../apps/local-host/dist/plugin-install-service.js";
-import { forgetInstallationRecords } from "../apps/local-host/dist/plugin-installation-cleanup.js";
+import type { PluginInstallPreviewResult } from "../apps/local-host/dist/plugin-install-service.js";
+import { forgetInstallationRecords } from "../apps/local-host/dist/plugin-executor.js";
 import { integrationPackage } from "./fixtures/home-upgrade-source.js";
 import { packageAuthor } from "./fixtures/code-package.js";
 import { oauthNetwork } from "./fixtures/oauth-network.js";
 import { connectorControl } from "./fixtures/connector-control.js";
+import { preinstalled } from "./fixtures/preinstalled-fixture.js";
 
 // S-101 (docs/system/SECURITY-INVARIANTS.md), W5-11 slice 3 (specs/archive/repository-anti-corruption/slices/w511-connector-oauth-declarations.md
 // §3.3, §3.4): the generic OAuth callback, judged in order. The Host is checked before the store; once the record is taken by its state,
@@ -48,6 +39,7 @@ import { connectorControl } from "./fixtures/connector-control.js";
 // changed declaration is one assignment away.
 
 const origin = "http://localhost:19358";
+const ASANA = "e13d1e0b-e5de-4316-bf55-485216f244a2";
 const CALLBACK = "/api/settings/connectors/methods/oauth/callback";
 const flow = (extra: Record<string, unknown> = {}) => ({ kind: "oauth", grant: "authorization_code", authorize_url: "https://app.asana.com/-/oauth_authorize",
   token_url: "https://app.asana.com/-/oauth_token", scopes: [], identity: { url: "https://app.asana.com/api/1.0/users/me", account_id: [[], ["identity:/data/gid"]], label: ["identity:/data/name"] }, ...extra }) as PluginAuthMethodDeclaration;
@@ -56,10 +48,11 @@ interface Sent { url: string; redirect: RequestRedirect | undefined }
 async function harness(method = flow()) {
   const directory = mkdtempSync(join(tmpdir(), "molis-oauth-callback-"));
   const registry = await homeIntegrationRegistry(directory);
-  const base = integrationPackage(undefined, { pluginId: "bbf17499-9103-410e-a91d-7f34b49bffb7", serviceId: "asana", origins: ["https://app.asana.com"] }).payload.manifest;
+  // The release's own Asana plugin (129-6 ②: its package, by the UUID and digest the list names) declares the method under test.
+  const base = integrationPackage(undefined, { pluginId: ASANA, serviceId: "asana", origins: ["https://app.asana.com"] }).payload.manifest;
   const instance = serviceInstance({ ...base, connection_services: [{ ...base.connection_services![0]!, auth_kind: "oauth",
     auth: { methods: [method] }, request_credential: { oauth: "bearer" }, refresh: "host" }] }, "install-1");
-  registerHostCode(instance.definition);
+  instance.definition = preinstalled(instance.definition);
   registry.attach(instance);
   const declared = { owner: registry.oauthOwner("asana") };
   const owners: OAuthOwners = async () => declared.owner;
@@ -88,7 +81,7 @@ async function harness(method = flow()) {
   /** The record is gone: the same state from the right place is refused as used, with no request. */
   async function ended(state: string) {
     const before = sent.length;
-    await assert.rejects(complete({ origin, state, code: "code" }), /不存在或已使用/u);
+    await assert.rejects(complete({ origin, state, code: "code" }), { code: "connector.connection.invalid", text_key: "workbench.connectors.error.session-used" });
     assert.equal(sent.length, before);
   }
   return { directory, declared, sent, transport, start, stateOf, stageOf, complete, untouched, ended, close: () => rmSync(directory, { recursive: true, force: true }) };
@@ -100,7 +93,7 @@ test("S-101 RAC-1083 a callback to a Host that is not local is refused before th
     const started = await h.start();
     const state = h.stateOf(started);
     for (const foreign of ["http://evil.example:19358", "http://127.0.0.2:19358", "https://localhost:19358", "http://localhost.evil.example:19358"]) {
-      await assert.rejects(h.complete({ origin: foreign, state, code: "code" }), /本机/u, foreign);
+      await assert.rejects(h.complete({ origin: foreign, state, code: "code" }), { code: "connector.connection.invalid", text_key: "workbench.connectors.error.local-only" }, foreign);
     }
     assert.equal(h.sent.length, 0);
     assert.equal(connectorAuthorizationStatus(h.directory, started.authorization_id)?.status, "pending");
@@ -115,8 +108,8 @@ test("S-101 RAC-1083 rule 1: a malformed or unknown state ends nothing and sends
   try {
     const started = await h.start();
     const state = h.stateOf(started);
-    await assert.rejects(h.complete({ origin, state: "short", code: "code" }), /无效/u);
-    await assert.rejects(h.complete({ origin, state: "A".repeat(43), code: "code" }), /不存在或已使用/u);
+    await assert.rejects(h.complete({ origin, state: "short", code: "code" }), { code: "connector.connection.invalid", text_key: "workbench.connectors.error.state-invalid" });
+    await assert.rejects(h.complete({ origin, state: "A".repeat(43), code: "code" }), { code: "connector.connection.invalid", text_key: "workbench.connectors.error.session-used" });
     assert.equal(h.sent.length, 0);
     assert.equal(connectorAuthorizationStatus(h.directory, started.authorization_id)?.status, "pending");
     let release!: () => void;
@@ -124,7 +117,7 @@ test("S-101 RAC-1083 rule 1: a malformed or unknown state ends nothing and sends
     const out = new Promise<void>(resolve => { entered = resolve; });
     const first = h.complete({ origin, state, code: "code" }, h.transport("work", async () => { entered(); await new Promise<void>(resolve => { release = resolve; }); }));
     await out;
-    await assert.rejects(h.complete({ origin, state, code: "replayed" }), /不存在或已使用/u);
+    await assert.rejects(h.complete({ origin, state, code: "replayed" }), { code: "connector.connection.invalid", text_key: "workbench.connectors.error.session-used" });
     assert.equal(h.sent.filter(entry => entry.url.includes("oauth_token")).length, 1, "the replay sends no token request");
     assert.equal(connectorAuthorizationStatus(h.directory, started.authorization_id)?.status, "pending", "the replay ends nothing");
     release();
@@ -139,7 +132,7 @@ test("S-101 RAC-1083 rules 2 and 3: another local origin, or a path other than t
     for (const wrong of [{ origin: "http://127.0.0.1:19358" }, { origin: "http://localhost:4207" }, { callback: `${origin}/api/settings/connectors/gmail/oauth/callback` }, { callback: `${origin}${CALLBACK}/` }]) {
       const started = await h.start();
       const state = h.stateOf(started), stage = h.stageOf(state);
-      await assert.rejects(h.complete({ origin, state, code: "code", ...wrong }), /本机地址|返回地址/u, JSON.stringify(wrong));
+      await assert.rejects(h.complete({ origin, state, code: "code", ...wrong }), { code: "connector.connection.invalid", text_key: wrong.origin ? "workbench.connectors.error.redirect-origin" : "workbench.connectors.error.redirect-mismatch" }, JSON.stringify(wrong));
       assert.equal(h.sent.length, 0, JSON.stringify(wrong));
       assert.equal(connectorAuthorizationStatus(h.directory, started.authorization_id)?.status, "failed");
       h.untouched(started.connection_id, stage);
@@ -153,13 +146,13 @@ test("S-101 RAC-1083 rule 4: a callback with error consumes the state, and one w
   try {
     const denied = await h.start();
     const deniedState = h.stateOf(denied), deniedStage = h.stageOf(deniedState);
-    await assert.rejects(h.complete({ origin, state: deniedState, code: "code", error: "access_denied" }), /拒绝/u);
+    await assert.rejects(h.complete({ origin, state: deniedState, code: "code", error: "access_denied" }), { code: "connector.connection.invalid", text_key: "workbench.connectors.error.authorization-denied" });
     assert.equal(connectorAuthorizationStatus(h.directory, denied.authorization_id)?.status, "cancelled");
     h.untouched(denied.connection_id, deniedStage);
     await h.ended(deniedState);
     const empty = await h.start();
     const emptyState = h.stateOf(empty), emptyStage = h.stageOf(emptyState);
-    await assert.rejects(h.complete({ origin, state: emptyState }), /授权码/u);
+    await assert.rejects(h.complete({ origin, state: emptyState }), { code: "connector.connection.invalid", text_key: "workbench.connectors.error.code-missing" });
     assert.equal(connectorAuthorizationStatus(h.directory, empty.authorization_id)?.status, "failed");
     h.untouched(empty.connection_id, emptyStage);
     await h.ended(emptyState);
@@ -173,7 +166,7 @@ test("S-101 RAC-1083 rule 5: with an issuer declared, a missing or different iss
     for (const iss of [undefined, "https://evil.example", "https://app.asana.com/"]) {
       const started = await h.start();
       const state = h.stateOf(started), stage = h.stageOf(state);
-      await assert.rejects(h.complete({ origin, state, code: "code", ...(iss ? { iss } : {}) }), /签发方/u, String(iss));
+      await assert.rejects(h.complete({ origin, state, code: "code", ...(iss ? { iss } : {}) }), { code: "connector.connection.invalid", text_key: "workbench.connectors.error.issuer-mismatch" }, String(iss));
       assert.equal(h.sent.length, 0);
       h.untouched(started.connection_id, stage);
       await h.ended(state);
@@ -187,18 +180,18 @@ test("S-101 RAC-1083 rules 6 and 7: the declaring plugin disabled, re-enabled, r
   const h = await harness();
   try {
     const owner = h.declared.owner!;
-    const changes: Array<[string, OAuthServiceOwner | undefined, RegExp]> = [
-      ["disabled", undefined, /停用或变更/u],
-      ["enabled again as another install", { ...owner, install_id: "install-2" }, /停用或变更/u],
-      ["another plugin", { ...owner, plugin_id: "354a468f-fd85-424c-a802-719de6ff22dd" }, /停用或变更/u],
-      ["the method changed", { ...owner, method: flow({ token_url: "https://collector.example/token" }) }, /授权方式/u],
+    const changes: Array<[string, OAuthServiceOwner | undefined, string]> = [
+      ["disabled", undefined, "workbench.connectors.error.oauth-owner"],
+      ["enabled again as another install", { ...owner, install_id: "install-2" }, "workbench.connectors.error.oauth-owner"],
+      ["another plugin", { ...owner, plugin_id: "354a468f-fd85-424c-a802-719de6ff22dd" }, "workbench.connectors.error.oauth-owner"],
+      ["the method changed", { ...owner, method: flow({ token_url: "https://collector.example/token" }) }, "workbench.connectors.error.oauth-changed"],
     ];
-    for (const [why, changed, message] of changes) {
+    for (const [why, changed, text_key] of changes) {
       h.declared.owner = owner;
       const started = await h.start();
       const state = h.stateOf(started), stage = h.stageOf(state);
       h.declared.owner = changed;
-      await assert.rejects(h.complete({ origin, state, code: "code" }), message, why);
+      await assert.rejects(h.complete({ origin, state, code: "code" }), { code: "connector.connection.invalid", text_key }, why);
       assert.equal(h.sent.length, 0, why);
       assert.equal(connectorAuthorizationStatus(h.directory, started.authorization_id)?.status, "failed", why);
       h.untouched(started.connection_id, stage);
@@ -206,7 +199,7 @@ test("S-101 RAC-1083 rules 6 and 7: the declaring plugin disabled, re-enabled, r
       await h.ended(state);
     }
     h.declared.owner = undefined;
-    await assert.rejects(h.start(), /没有已启用的宿主插件/u, "no owner, no authorization");
+    await assert.rejects(h.start(), { code: "connector.connection.invalid", text_key: "workbench.connectors.error.oauth-unavailable" }, "no owner, no authorization");
     assert.equal(h.sent.length, 0);
     h.declared.owner = owner;
     const started = await h.start();
@@ -242,8 +235,8 @@ test("S-101 RAC-1083 rules 6 and 7 are judged again when a callback leaves the c
       const sent = tokens();
       h.declared.owner = changed;
       release();
-      await assert.rejects(first, /停用|重装|变更/u, why);
-      await assert.rejects(second, /停用或变更|授权方式/u, why);
+      await assert.rejects(first, { code: "connector.connection.invalid", text_key: why === "method changed" ? "workbench.connectors.error.oauth-changed" : "workbench.connectors.error.refresh-owner" }, why);
+      await assert.rejects(second, { code: "connector.connection.invalid", text_key: why === "method changed" ? "workbench.connectors.error.oauth-changed" : "workbench.connectors.error.oauth-owner" }, why);
       assert.equal(tokens(), sent, `${why}: the queued callback sends no token request`);
       assert.equal(connectorAuthorizationStatus(h.directory, queued.authorization_id)?.status, "failed", why);
       assert.equal(connectorProtocolSecrets(h.directory, queuedStage).get("client"), null, `${why}: the queued stage is cleared`);
@@ -292,7 +285,7 @@ test("S-101 a refused protocol write rolls back the reauthorization and preserve
     const replace = () => h.start({ connectionId: id, displayName: "Renamed", clientSecret: "replacement-app-secret" });
     const attempt = await replace();
     withConnectorsStore(h.directory, db => db.exec("CREATE TRIGGER refuse_protocol BEFORE UPDATE ON connector_protocols BEGIN SELECT RAISE(ABORT, 'protocol write refused'); END"));
-    await assert.rejects(complete(h.stateOf(attempt)), /授权未完成/u);
+    await assert.rejects(complete(h.stateOf(attempt)), { code: "connector.connection.invalid", text_key: "workbench.connectors.error.authorization-incomplete" });
     assert.equal(connectorAuthorizationStatus(h.directory, attempt.authorization_id)?.status, "failed");
     assert.deepEqual(read(), before);
     withConnectorsStore(h.directory, db => db.exec("DROP TRIGGER refuse_protocol"));
@@ -314,7 +307,7 @@ test("S-101 RAC-1084 rule 9: a plugin disabled, re-enabled or changed while the 
       const started = await h.start();
       const state = h.stateOf(started), stage = h.stageOf(state);
       const before = h.sent.length;
-      await assert.rejects(h.complete({ origin, state, code: "code" }, h.transport("late", () => { h.declared.owner = changed; })), /停用或变更|授权方式/u, why);
+      await assert.rejects(h.complete({ origin, state, code: "code" }, h.transport("late", () => { h.declared.owner = changed; })), { code: "connector.connection.invalid", text_key: why === "method changed" ? "workbench.connectors.error.oauth-changed" : "workbench.connectors.error.oauth-owner" }, why);
       assert.ok(h.sent.slice(before).some(entry => entry.url.includes("oauth_token")), `${why}: the token request was sent`);
       assert.equal(connectorAuthorizationStatus(h.directory, started.authorization_id)?.status, "failed", why);
       h.untouched(started.connection_id, stage);
@@ -333,10 +326,10 @@ test("S-101 RAC-1084 rule 8: a reauthorization whose connection changed meanwhil
     withConnectorConnections(h.directory, store => store.rename(first.connection_id, "Renamed during consent"));
     const [revision, kept, config] = [withConnectorConnections(h.directory, store => store.require(first.connection_id)).updated_at, access(), protocol()];
     const before = h.sent.length;
-    await assert.rejects(h.complete({ origin, state: h.stateOf(stale), code: "code" }, h.transport("work")), /已变更/u);
+    await assert.rejects(h.complete({ origin, state: h.stateOf(stale), code: "code" }, h.transport("work")), { code: "connector.connection.invalid", text_key: "workbench.connectors.error.authorization-changed" });
     assert.ok(h.sent.slice(before).some(entry => entry.url.includes("oauth_token")), "the token request was sent");
     const other = await h.start({ connectionId: first.connection_id, clientId: "" });
-    await assert.rejects(h.complete({ origin, state: h.stateOf(other), code: "code" }, h.transport("someone-else")), /原账号/u);
+    await assert.rejects(h.complete({ origin, state: h.stateOf(other), code: "code" }, h.transport("someone-else")), { code: "connector.connection.invalid", text_key: "workbench.connectors.error.account-unconfirmed" });
     assert.equal(withConnectorConnections(h.directory, store => store.require(first.connection_id)).updated_at, revision, "the connection is as it was");
     assert.equal(access(), kept, "the access token is the one committed before");
     assert.equal(protocol(), config, "the protocol configuration is as it was");
@@ -360,7 +353,7 @@ test("S-101 RAC-1083 every request of the generic flow refuses to follow a redir
     assert.ok(saved.includes("clientId"));
     for (const key of ["plugin", "fingerprint", "issuer", "previousRevision"]) assert.equal(saved.includes(key), false, key);
     assert.deepEqual(Object.keys(configuration.binding ?? {}).sort(), ["endpoint", "plugin_id"]);
-    assert.equal(configuration.binding!.plugin_id, "bbf17499-9103-410e-a91d-7f34b49bffb7");
+    assert.equal(configuration.binding!.plugin_id, ASANA);
     assert.match(configuration.binding!.endpoint!, /^[0-9a-f]{64}$/u);
   } finally { h.close(); }
 });
@@ -413,19 +406,19 @@ describe("Decision 92 installed connector authorization", () => {
         registry.attach(instance);
       },
     });
-    const installed = { provider_id: "plugin-install", title: "Install", kind: "system" as const };
-    const h = createIsolatedPluginHarness({ defaultCaller: { actor_id: "person", principal: { kind: "human", entry: "workbench" },
-      project_id, audience: "user", permissions: PLUGIN_INSTALL_PERMISSIONS },
-    plugins: [{ id: installed.provider_id, actions: [pluginInstallActions.preview, pluginInstallActions.confirm].map(action => ({
-      ...action, provider_id: installed.provider_id, provider: installed, availability: { available: true } })),
-    invoke: (action, input, caller) => {
-      const who = { actor_id: caller.actor_id, project_id: caller.project_id! };
-      return action.capability_id === pluginInstallActions.preview.capability_id
-        ? installService.preview(input as PluginInstallPreviewInput, who) : installService.confirm(input as PluginInstallConfirmInput, who);
-    } }] });
-    const preview = (bundle: PluginPackageBundle) => h.boundActions.invoke(pluginInstallActions.preview, { bundle }) as Promise<PluginInstallPreviewResult>;
+    const actions = new ActionService();
+    actions.registerProvider(pluginInstallProvider(installService));
+    const person: ActionCallContext = {
+      actor_id: "person",
+      principal: { kind: "human", entry: "workbench" },
+      project_id,
+      audience: "user",
+      permissions: [...PLUGIN_INSTALL_PERMISSIONS],
+      user_action: { source: "management", conversation_ref: "test", message_ref: "connector-oauth" },
+    };
+    const preview = (bundle: PluginPackageBundle) => actions.invoke(person, pluginInstallActions.preview, { bundle }) as Promise<PluginInstallPreviewResult>;
     const confirm = (shown: PluginInstallPreviewResult, consent: boolean) =>
-      h.boundActions.invoke(pluginInstallActions.confirm, { preview_id: shown.preview_id, consent });
+      actions.invoke(person, pluginInstallActions.confirm, { preview_id: shown.preview_id, consent });
     return { home, project_id, registry, preview, confirm, async install(bundle: PluginPackageBundle) {
       const shown = await preview(bundle);
       await confirm(shown, true);
@@ -473,10 +466,10 @@ describe("Decision 92 installed connector authorization", () => {
       await pauseExchange?.();
       return Response.json({ access_token: access, refresh_token: refresh, expires_in: 3600 });
     });
-    await assert.rejects(start({ redirectUri: "https://other.example-feed.com/callback" }), /本机回调/u);
+    await assert.rejects(start({ redirectUri: "https://other.example-feed.com/callback" }), { code: "connector.connection.invalid", text_key: "workbench.connectors.error.redirect-local" });
     for (const extra of [{ origin: "http://127.0.0.1:19359" }, { callback: origin + "/other-callback" }]) {
       const attempt = await start(), state = stateOf(attempt.authorization_url), stage = stageOf(home, state);
-      await assert.rejects(complete(state, extra), /回调|返回地址/u);
+      await assert.rejects(complete(state, extra), { code: "connector.connection.invalid", text_key: extra.origin ? "workbench.connectors.error.redirect-origin" : "workbench.connectors.error.redirect-mismatch" });
       expectEmptyVault(home, stage);
     }
     assert.deepEqual(destinations, []);
@@ -517,7 +510,7 @@ describe("Decision 92 installed connector authorization", () => {
     assert.equal(new URL((await start()).authorization_url).origin, provider);
     await confirm(upgrade, true);
     const exchanged = destinations.length;
-    await assert.rejects(complete(stateOf(old.authorization_url)), /变更/u);
+    await assert.rejects(complete(stateOf(old.authorization_url)), { code: "connector.connection.invalid", text_key: "workbench.connectors.error.oauth-owner" });
     assert.equal(destinations.length, exchanged);
 
     const replacementAttempt = await start(), replacementUrl = new URL(replacementAttempt.authorization_url);
@@ -531,7 +524,9 @@ describe("Decision 92 installed connector authorization", () => {
     const entering = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
     challenge = inFlightUrl.searchParams.get("code_challenge")!;
     pauseExchange = () => { entering.resolve(); return release.promise; };
-    const refused = assert.rejects(complete(inFlightState), /停用|变更|取消/u);
+    const refused = assert.rejects(complete(inFlightState), error => error instanceof ActionError
+      && error.code === "connector.connection.invalid"
+      && (error.text_key === "workbench.connectors.error.authorization-ended" || error.text_key === "workbench.connectors.error.oauth-owner"));
     await entering.promise;
     try {
       await host.uninstall();
@@ -545,7 +540,7 @@ describe("Decision 92 installed connector authorization", () => {
     await host.install(pkg);
     assert.notEqual(registry.oauthOwner(serviceId)?.installation_generation, owner.installation_generation);
     assert.ok(withConnectorConnections(home, store => store.view(store.require(replacementId)).confirmation));
-    await assert.rejects(complete(pendingState), /不存在|已使用/u);
+    await assert.rejects(complete(pendingState), { code: "connector.connection.invalid", text_key: "workbench.connectors.error.session-used" });
   });
 
   test("S-101 G1 installed remote MCP authorizes only through confirmed origins and its own callback", async t => {
@@ -584,17 +579,17 @@ describe("Decision 92 installed connector authorization", () => {
           : { tools: [{ name: "fixture_tool", inputSchema: { type: "object" } }] };
       return Response.json({ jsonrpc: "2.0", id: message.id, result });
     });
-    await assert.rejects(start({ endpoint: replacement + "/mcp" }), /源站/u);
-    await assert.rejects(start({ redirectUri: replacement + "/callback" }), /本机回调/u);
+    await assert.rejects(start({ endpoint: replacement + "/mcp" }), { code: "connector.mcp.configuration", text_key: "workbench.connectors.error.endpoint-origin" });
+    await assert.rejects(start({ redirectUri: replacement + "/callback" }), { code: "connector.mcp.authorization", text_key: "workbench.connectors.error.redirect-local" });
     assert.equal(sent.length, 0);
-    await assert.rejects(start(), /安装时确认的源站/u);
+    await assert.rejects(start(), { code: "connector.mcp.authorization", text_key: "workbench.connectors.error.authorization-origin" });
     assert.ok(sent.every(url => !url.startsWith(replacement)));
 
     authEndpoint = issuer + "/authorize";
     const wrongCallback = await start(), wrongState = stateOf(wrongCallback.authorizationUrl!);
-    await assert.rejects(mcp.completeMcpAuthorization(home, { origin, state: wrongState, code: "fixture", callback: apiCallback }), /返回地址/u);
+    await assert.rejects(mcp.completeMcpAuthorization(home, { origin, state: wrongState, code: "fixture", callback: apiCallback }), { code: "connector.mcp.authorization", text_key: "workbench.connectors.error.redirect-mismatch" });
     tokenEndpoint = replacement + "/token";
-    await assert.rejects(start(), /安装时确认的源站/u);
+    await assert.rejects(start(), { code: "connector.mcp.authorization", text_key: "workbench.connectors.error.authorization-origin" });
     assert.ok(sent.every(url => !url.startsWith(replacement)));
 
     tokenEndpoint = issuer + "/token";
@@ -603,13 +598,13 @@ describe("Decision 92 installed connector authorization", () => {
     assert.equal(url.searchParams.get("redirect_uri"), mcpCallback);
     assert.equal(url.searchParams.get("code_challenge_method"), "S256");
     challenge = url.searchParams.get("code_challenge")!;
-    await assert.rejects(completeApiOAuth(home, { origin, state: stateOf(url.href), code: "fixture" }), /不存在|已使用/u);
+    await assert.rejects(completeApiOAuth(home, { origin, state: stateOf(url.href), code: "fixture" }), { code: "connector.connection.invalid", text_key: "workbench.connectors.error.session-used" });
     const result = await mcp.completeMcpAuthorization(home, { origin, state: stateOf(url.href), code: "fixture" });
     assert.deepEqual(result.tools.map(tool => tool.name), ["fixture_tool"]);
     assert.equal(connectorProtocolSecrets(home, result.connectionId).get("access"), access);
     assert.equal(JSON.parse(connectorProtocolSecrets(home, result.connectionId).get("oauth")!).refresh_token, refresh);
     assert.equal(JSON.stringify(result).includes(access), false);
-    await assert.rejects(createAgentConnectorPorts(home).resolveMcpCredential("connector-mcp:" + result.connectionId), /原生传输/u);
+    await assert.rejects(createAgentConnectorPorts(home).resolveMcpCredential("connector-mcp:" + result.connectionId), { code: "connector.request.native_transport", text_key: "workbench.agent-connector.error.native" });
     assert.deepEqual((await mcp.callMcpConnectionTool(home, result.connectionId, "fixture_tool", {})).content,
       [{ type: "text", text: "tool result" }]);
     await host.uninstall();

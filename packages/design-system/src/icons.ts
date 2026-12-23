@@ -330,6 +330,12 @@ export function renderIconSprite(): string {
   return `<svg class="icon-sprite" aria-hidden="true">${symbols}</svg>`;
 }
 
+/** An icon's shape as a CSS mask, for a sheet that marks an element it did not draw; the colour is the element's own. */
+export function iconMask(name: PluginIconName): string {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">${ICONS[name].map(renderNode).join("")}</svg>`;
+  return `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
+}
+
 export function listedIconNames(): PluginIconName[] {
   return [...new Set(ICON_LIBRARY.flatMap((group) => group.icons))];
 }

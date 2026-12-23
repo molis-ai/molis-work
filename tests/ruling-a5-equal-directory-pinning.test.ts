@@ -5,12 +5,12 @@ import { join } from "node:path";
 import test from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
-  builtinMarketDirectory, defaultNavigationPinSeed, installHostUiText,
+  pagePluginDirectory, defaultNavigationPinSeed, installHostUiText,
   pinNavigationPlugin, readNavigationPins, readStoredNavigationPins,
   reorderNavigationPins, seedNavigationPinsIfAbsent, unpinNavigationPlugin, writeNavigationPins,
 } from "@molis-ai/molis-work-app-local-host";
 import {
-  builtinPluginDirectory, extendPluginIds, hostSurfaceDirectory, islandEntries, pluginMarketCards,
+  extendPluginIds, hostSurfaceDirectory, islandEntries, pluginMarketCards,
   railEntries, renderPickerExtend, renderPluginRail, sanitizePluginDirectory,
 } from "@molis-ai/molis-work-app-workbench";
 import {
@@ -47,8 +47,8 @@ function tileHtml(html: string, id: string): string {
 }
 
 test("Ruling A5: PluginDirectoryEntry and RailEntry carry zero `chosen` runtime privilege across all producers", () => {
-  const builtinDir = builtinPluginDirectory();
-  const marketDir = builtinMarketDirectory();
+  const builtinDir = pagePluginDirectory();
+  const marketDir = pagePluginDirectory();
   const hostDir = hostSurfaceDirectory();
   for (const dir of [builtinDir, marketDir, hostDir, sanitizePluginDirectory(builtinDir)]) {
     assert.ok(dir.length > 0);
@@ -145,7 +145,7 @@ test("Ruling A5: external plugins have 100% parity in sanitizePluginDirectory, r
   const extendHtml = renderPickerExtend(primitives, [extExtendId], false, clean);
   assert.match(extendHtml, new RegExp(`data-work-surface-open="${extExtendId}"`));
 
-  const combined: PluginDirectory = [...builtinPluginDirectory(), ...clean];
+  const combined: PluginDirectory = [...pagePluginDirectory(), ...clean];
   const enabled = [builtinPluginUuid("goals"), extCoreId, extExtendId, extToolId];
   const railHtml = renderPluginRail(primitives, enabled, combined);
 
@@ -181,7 +181,7 @@ test("Ruling A5: fresh-Home navigation pins act strictly as initial seed data; u
       plugin_id: extNavId, name: "External Nav",
       ui: { views: [{ view_id: "nav", slot: "navigator", title: "External Nav", icon: "note", group: "make", order: 50 }] },
     };
-    const directory: PluginDirectory = [...builtinPluginDirectory(), extStage, extNav];
+    const directory: PluginDirectory = [...pagePluginDirectory(), extStage, extNav];
     const seed = () => defaultNavigationPinSeed(directory);
 
     // 1. Fresh Home: reading never creates home.db and returns initial seed order.

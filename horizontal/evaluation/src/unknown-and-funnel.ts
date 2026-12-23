@@ -1,7 +1,9 @@
+import { parseLocalDayBoundary } from "@molis-ai/molis-work-contracts/platform/local-date";
 import type {
   EvaluationEvidencePointer,
   EvaluationFunnelCounts,
   EvaluationObservedConditions,
+  EvaluationRunUsage,
   EvaluationSampleView,
   EvaluationUnknownReason,
   EvaluationWorkMode,
@@ -10,27 +12,17 @@ import {
   OBSERVATION_SERVICE_PREFIXES,
   type ObservationCoverageGetOutput,
   type ObservationEvidenceItemView,
+  type ObservationModelSummary,
   type ObservationOutcome,
   type ObservationQueriedRecord,
   type ObservationService,
   type ObservationSourceClass,
+  type ObservationWorkSummary,
 } from "@molis-ai/molis-work-contracts/services/observation";
 
-/**
- * Declared owner & mode classification helpers shared by funnel attribution, action-command inspection,
- * and delivery-source checks. Defaults preserve existing evaluation semantics while avoiding scattered literals.
- */
-export const DEFAULT_BUSINESS_WORK_SERVICES: ReadonlySet<ObservationService> = new Set<ObservationService>(["assistant"]);
-export const ACTION_COMMAND_SERVICE: ObservationService = "gateway";
-export const AGENT_DELIVERY_SERVICE: ObservationService = "agent";
-export const REPLY_EXPECTED_WORK_MODES: ReadonlySet<EvaluationWorkMode> = new Set<EvaluationWorkMode>(["assistant"]);
-
-export function isBusinessWorkOwner(
-  owner: ObservationQueriedRecord["owner"],
-  services: ReadonlySet<ObservationService> = DEFAULT_BUSINESS_WORK_SERVICES,
-): boolean {
-  return owner.kind === "plugin" || (owner.kind === "service" && services.has(owner.id));
-}
+const ACTION_COMMAND_SERVICE: ObservationService = "gateway";
+const AGENT_DELIVERY_SERVICE: ObservationService = "agent";
+const REPLY_EXPECTED_WORK_MODES: ReadonlySet<EvaluationWorkMode> = new Set<EvaluationWorkMode>(["assistant"]);
 
 export function isActionCommandRecord(
   record: ObservationQueriedRecord,
@@ -40,6 +32,18 @@ export function isActionCommandRecord(
     && record.owner.id === service
     && record.fact === `${OBSERVATION_SERVICE_PREFIXES[service]}.call`
     && record.detail.operation === "command";
+}
+
+/**
+ * The attempts at an action that were refused before they reached its owner: the exit has no `action.call` of them, so the failed tool call that
+ * names the action is all there is. One that did reach its owner is that owner's `action.call`, and is not given again here. The two are joined by
+ * the round they were made in, the call's number there and the action: a model may use a number twice in one round.
+ */
+export function attemptsRefusedOnTheWay(records: readonly ObservationQueriedRecord[]): readonly ObservationQueriedRecord[] {
+  const key = (record: ObservationQueriedRecord, provider_id: unknown, action: unknown) => JSON.stringify([record.work.run_id, record.detail.tool_call_id, provider_id ?? null, action]);
+  const reached = new Set(records.flatMap(record => record.fact === "action.call" ? [key(record, record.provider_id, record.detail.action)] : []));
+  return records.filter(record => record.fact === "agent.tool" && record.outcome === "failed" && typeof record.detail.capability_id === "string"
+    && !reached.has(key(record, record.detail.provider_id, record.detail.capability_id)));
 }
 
 export function isAgentReplyRecord(record: ObservationQueriedRecord): boolean {
@@ -52,93 +56,40 @@ export function workModeExpectsReply(workMode: EvaluationWorkMode): boolean {
   return REPLY_EXPECTED_WORK_MODES.has(workMode);
 }
 
-const PRESENTED_FACTS = new Set([
-  "ui.opportunity.presented",
-  "ui.suggestion.presented",
-  "assistant.opportunity.presented",
-  "assistant.suggestion.presented",
-]);
-
-const VIEWED_FACTS = new Set([
-  "ui.opportunity.viewed",
-  "ui.suggestion.viewed",
-  "ui.view.opened",
-]);
-
-const SELECTED_FACTS = new Set([
-  "ui.opportunity.selected",
-  "ui.suggestion.selected",
-  "ui.action.triggered",
-]);
-
-const ADOPTED_FACTS = new Set([
-  "ui.outcome.adopted",
-  "ui.suggestion.adopted",
-]);
-
-const MODIFIED_AFTER_ADOPTION_FACTS = new Set([
-  "ui.outcome.modified_after_adoption",
-  "ui.adoption.modified",
-]);
-
-const UNDONE_OR_REWORKED_FACTS = new Set([
-  "ui.outcome.undone",
-  "ui.outcome.reworked",
-  "ui.action.undone",
-]);
-
-export type FunnelStage = Exclude<keyof EvaluationFunnelCounts, "execution_basis">;
-
-export function emptyFunnelSets(): Record<FunnelStage, Set<string>> {
+/**
+ * The funnel as the platform's one summary counts it (`observation.records.summarize`, 63-1). Evaluation keeps no list of stages, owners or units of
+ * its own, so a run's funnel, the statistics page and the records behind them can be checked against each other.
+ */
+export function funnelOf(work: ObservationWorkSummary | undefined): EvaluationFunnelCounts {
+  const n = (stage: Exclude<keyof EvaluationFunnelCounts, "execution_basis">) => work?.[stage] ?? 0;
   return {
-    presented: new Set(), viewed: new Set(), selected: new Set(), executed: new Set(),
-    completed: new Set(), adopted: new Set(), modified_after_adoption: new Set(), undone_or_reworked: new Set(),
+    execution_basis: "owner_work", presented: n("presented"), viewed: n("viewed"), selected: n("selected"), executed: n("executed"), completed: n("completed"),
+    adopted: n("adopted"), modified_after_adoption: n("modified_after_adoption"), undone_or_reworked: n("undone_or_reworked"),
   };
 }
 
-export function funnelCounts(sets: Record<FunnelStage, Set<string>>): EvaluationFunnelCounts {
+/** What a run's work cost, from the platform's own count (`observation.records.summarize`) and the times on its records. */
+export function usageOf(model: ObservationModelSummary | undefined, records: readonly Pick<ObservationQueriedRecord, "occurred_at">[]): EvaluationRunUsage {
+  const times = records.map(record => Date.parse(record.occurred_at));
   return {
-    execution_basis: "owner_work", presented: sets.presented.size, viewed: sets.viewed.size,
-    selected: sets.selected.size, executed: sets.executed.size, completed: sets.completed.size,
-    adopted: sets.adopted.size, modified_after_adoption: sets.modified_after_adoption.size,
-    undone_or_reworked: sets.undone_or_reworked.size,
+    elapsed_ms: times.length ? times.reduce((a, b) => Math.max(a, b)) - times.reduce((a, b) => Math.min(a, b)) : null,
+    model_requests: model?.requests ?? 0,
+    requests_without_usage: model?.tokens.output.unknown ?? 0,
+    input_tokens: model?.tokens.prompt.known ?? 0,
+    output_tokens: model?.tokens.output.known ?? 0,
+    cache_read_tokens: model?.tokens.cache_read.known ?? 0,
   };
 }
 
-export function collectFunnel(
-  records: readonly ObservationQueriedRecord[],
-  businessWorkServices: ReadonlySet<ObservationService> = DEFAULT_BUSINESS_WORK_SERVICES,
-): Record<FunnelStage, Set<string>> {
-  const stages = emptyFunnelSets();
-  for (const record of records) {
-    const owner = [record.project_id, record.install_id, record.owner.kind, "id" in record.owner ? record.owner.id : null];
-    const work = record.work.work_ref;
-    const businessOwner = isBusinessWorkOwner(record.owner, businessWorkServices);
-    if (businessOwner && work && (record.stage === "executed" || record.stage === "completed")) {
-      const key = JSON.stringify([...owner, work]);
-      if (record.outcome === "succeeded" || record.stage === "executed" && record.outcome === "failed") stages.executed.add(key);
-      if (record.stage === "completed" && record.outcome === "succeeded") stages.completed.add(key);
-    }
-    if (record.outcome !== "succeeded" && record.outcome !== "waiting") continue;
-    const stageKeys = record.subjects.length ? record.subjects.map(s => [s.kind, s.id, s.version]) : [null];
-    const add = (stage: FunnelStage) => {
-      if (!work && !record.detail.receipt_id) {
-        stages[stage].add(record.record_id);
-        return;
-      }
-      for (const subject of stageKeys) {
-        stages[stage].add(JSON.stringify([...owner, work, record.detail.receipt_id ?? null, subject]));
-      }
-    };
-    if (PRESENTED_FACTS.has(record.fact) || record.stage === "presented") add("presented");
-    if (VIEWED_FACTS.has(record.fact) || record.stage === "viewed") add("viewed");
-    if (record.outcome !== "succeeded") continue;
-    if (SELECTED_FACTS.has(record.fact) || record.stage === "selected" || (record.fact === "ui.candidates" && record.stage === "chosen")) add("selected");
-    if (ADOPTED_FACTS.has(record.fact) || record.stage === "adopted" || record.detail.adopted === true) add("adopted");
-    if (MODIFIED_AFTER_ADOPTION_FACTS.has(record.fact) || record.stage === "modified_after_adoption" || record.detail.modified_after_adoption === true) add("modified_after_adoption");
-    if (UNDONE_OR_REWORKED_FACTS.has(record.fact) || record.stage === "undone" || record.stage === "reworked" || record.detail.undone === true || record.detail.reworked === true) add("undone_or_reworked");
-  }
-  return stages;
+/** Several runs' costs added up. A run whose work has no time on record adds none, and `timed_runs` says how many did. */
+export function addUsage(usages: readonly EvaluationRunUsage[]): EvaluationRunUsage & { readonly timed_runs: number } {
+  const sum = (key: Exclude<keyof EvaluationRunUsage, "elapsed_ms">) => usages.reduce((all, usage) => all + usage[key], 0);
+  const timed = usages.flatMap(usage => usage.elapsed_ms === null ? [] : [usage.elapsed_ms]);
+  return {
+    elapsed_ms: timed.length ? timed.reduce((all, ms) => all + ms, 0) : null, timed_runs: timed.length,
+    model_requests: sum("model_requests"), requests_without_usage: sum("requests_without_usage"),
+    input_tokens: sum("input_tokens"), output_tokens: sum("output_tokens"), cache_read_tokens: sum("cache_read_tokens"),
+  };
 }
 
 export function extractObservedConditions(records: readonly ObservationQueriedRecord[]): EvaluationObservedConditions {
@@ -169,11 +120,15 @@ export function extractObservedConditions(records: readonly ObservationQueriedRe
 
 export function countWorkOutcomes(records: readonly ObservationQueriedRecord[]): Readonly<Partial<Record<ObservationOutcome, number>>> {
   const counts: Partial<Record<ObservationOutcome, number>> = {};
-  for (const record of records) {
-    counts[record.outcome] = (counts[record.outcome] ?? 0) + 1;
-  }
+  for (const record of records) counts[record.outcome] = (counts[record.outcome] ?? 0) + 1;
   return counts;
 }
+
+const ENTRY_GAP_LABELS = {
+  expired: ["coverage_gap_expired", "存在到期清理"],
+  purged: ["coverage_gap_purged", "已清除插件数据"],
+  lost: ["coverage_gap_lost", "存在丢失记录"],
+} as const satisfies Record<string, readonly [EvaluationUnknownReason, string]>;
 
 export function deriveRunCoverageUnknowns(
   coverage: ObservationCoverageGetOutput,
@@ -195,10 +150,19 @@ export function deriveRunCoverageUnknowns(
   }
   const since = sample.query.since ?? sample.window?.since;
   const until = sample.query.until ?? sample.window?.until;
-  const untilMs = until && /^\d{4}-\d{2}-\d{2}$/u.test(until) ? Date.parse(until + "T23:59:59.999Z") : Date.parse(until ?? evaluatedAt);
+  const parseBoundary = (raw: string | undefined, endOfDay: boolean): number => {
+    if (raw === undefined) return Date.parse(evaluatedAt);
+    const trimmed = raw.trim();
+    if (/^\d{4}-\d{2}-\d{2}$/u.test(trimmed)) {
+      const iso = parseLocalDayBoundary(trimmed, endOfDay);
+      return iso === null ? Number.NaN : Date.parse(iso);
+    }
+    return Date.parse(trimmed);
+  };
+  const untilMs = parseBoundary(until, true);
   const pausedAt = coverage.recording.paused_at;
   if (coverage.recording.state === "paused" && (!pausedAt || Date.parse(pausedAt) <= untilMs)
-      && (!since || Date.parse(since) <= Date.parse(evaluatedAt))) {
+      && (!since || parseBoundary(since, false) <= Date.parse(evaluatedAt))) {
     reasons.add("coverage_gap_paused");
     limitations.push("工作记录当前处于暂停状态");
   }
@@ -218,15 +182,10 @@ export function deriveRunCoverageUnknowns(
     }
   }
   for (const entry of coverage.entries) {
-    if (entry.state === "expired" && !reasons.has("coverage_gap_expired")) {
-      reasons.add("coverage_gap_expired");
-      limitations.push(`覆盖状态：${entry.owner}/${entry.fact} 存在到期清理`);
-    } else if (entry.state === "purged" && !reasons.has("coverage_gap_purged")) {
-      reasons.add("coverage_gap_purged");
-      limitations.push(`覆盖状态：${entry.owner}/${entry.fact} 已清除插件数据`);
-    } else if (entry.state === "lost" && !reasons.has("coverage_gap_lost")) {
-      reasons.add("coverage_gap_lost");
-      limitations.push(`覆盖状态：${entry.owner}/${entry.fact} 存在丢失记录`);
+    const mapped = entry.state in ENTRY_GAP_LABELS ? ENTRY_GAP_LABELS[entry.state as keyof typeof ENTRY_GAP_LABELS] : undefined;
+    if (mapped && !reasons.has(mapped[0])) {
+      reasons.add(mapped[0]);
+      limitations.push(`覆盖状态：${entry.owner}/${entry.fact} ${mapped[1]}`);
     }
   }
   return { unknownReasons: Array.from(reasons), limitations };
@@ -236,29 +195,20 @@ export function buildEvidencePointers(
   record: ObservationQueriedRecord,
   items: readonly ObservationEvidenceItemView[] | undefined,
 ): readonly EvaluationEvidencePointer[] {
-  if (!items || items.length === 0) {
-    return [{
-      record_id: record.record_id,
-      seq: record.seq,
-      fact: record.fact,
-      occurred_at: record.occurred_at,
-      outcome: record.outcome,
-      source_class: record.source_class,
-    }];
-  }
+  const base = {
+    record_id: record.record_id,
+    seq: record.seq,
+    fact: record.fact,
+    occurred_at: record.occurred_at,
+    outcome: record.outcome,
+    source_class: record.source_class,
+  };
+  if (!items?.length) return [base];
   return items.map((item): EvaluationEvidencePointer => {
-    const base: EvaluationEvidencePointer = {
-      record_id: record.record_id,
-      seq: record.seq,
-      fact: record.fact,
-      occurred_at: record.occurred_at,
-      outcome: record.outcome,
-      source_class: record.source_class,
-      role: item.role,
-    };
-    if (item.status === "available") return { ...base, snapshot: item.ref };
-    if (item.status === "owner_ref") return { ...base, owner_ref: item.ref, owner_resolvable: item.owner_resolvable };
-    return { ...base, missing_reason: item.reason };
+    const withRole: EvaluationEvidencePointer = { ...base, role: item.role };
+    if (item.status === "available") return { ...withRole, snapshot: item.ref };
+    if (item.status === "owner_ref") return { ...withRole, owner_ref: item.ref, owner_resolvable: item.owner_resolvable };
+    return { ...withRole, missing_reason: item.reason };
   });
 }
 

@@ -5,20 +5,20 @@ import { isTerminalAgentPhase, parseAgentRunBudget } from "@molis-ai/molis-work-
 import { agentErrors } from "../errors.js";
 import { promptIncludesCache } from "../inference.js";
 import { dispatchParts } from "../model-dispatch.js";
-import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentImageMaterial, AgentRunHandle, AgentRunRef, AgentRunView, AgentRuntimeDescriptor, AgentStartExecution, AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { STEP_TOOLS } from "../execution-plan.js";
+import { STEP_TOOLS } from "../tool-catalog.js";
 import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 import { freezeRunStart, validateRunAttachments } from "./prologue-frozen.js";
-import type { PrologueAdapterPorts, PrologueModelConfiguration, PrologueRuntimePort, PrologueStartInput } from "./prologue-ports.js";
+import type { PrologueAdapterPorts, PrologueModelConfiguration, PrologueRuntimePort, PrologueStartInput } from "./prologue-node-kit.js";
 import type { PrologueRunStore, RunRecord, SessionRecord } from "./prologue-run-store.js";
-import { RunMemoryBinding } from "./prologue-run-memory.js";
+import { createRunMemoryBinding } from "./prologue-memory.js";
 import { runStreamState } from "./prologue-stream.js";
-import { promptInstruction } from "./prologue-role-materials.js";
+import { promptInstruction } from "./prologue-model-switch.js";
 import { modelPersona, TASK_POINTER, UNMARKED_IMAGES } from "../run-prompts.js";
 
 /** What starting a round needs from the adapter (prologue.ts). */
-export interface RunStartContext {
+interface RunStartContext {
   runtime: PrologueRuntimePort;
   ports: PrologueAdapterPorts;
   descriptor: AgentRuntimeDescriptor;
@@ -39,41 +39,40 @@ async function checkRoundStartable(context: RunStartContext, request: AgentStart
   const { textMaterials, imageMaterials, taskMaterialId } = validateRunAttachments(request, Boolean(runtime.images), runtime.budgets);
   const model = await context.ports.modelConfiguration(request.model_selection);
   if (model === null) {
-    throw agentErrors.model_not_configured("还没有配置可用的模型");
+    throw new ActionError("actions.model_required", "No model configured for the run", { text_key: "common.error.model-required" });
   }
   // A model the settings mark as not seeing images never gets them: nothing is sent, and the person hears why.
-  if (imageMaterials.length && model.vision === false) throw agentErrors.capability_unavailable(`模型设置里标注「${model.model}」不支持看图，图片没有发出；可以换一个支持看图的模型，或去掉图片再发`);
+  if (imageMaterials.length && model.vision === false) throw agentErrors.capability_unavailable("Selected model cannot process images", { key: "workbench.prologue.error.vision-unsupported", args: { model: model.model } });
   const role = request.role;
   if (role === undefined) {
-    throw agentErrors.role_not_frozen("宿主没有冻结角色定义，不能在没有角色 Prompt 的情况下起跑");
+    throw agentErrors.role_not_frozen("Host did not freeze the role definition", { key: "common.error.invalid" });
   }
   if (request.continue_plan_of !== undefined) {
     // Continuing a graph is only ever the same plan, in the same session, while that graph is unfinished.
-    if (!request.execution_plan) throw agentErrors.capability_unavailable("继续计划需要原确认计划");
+    if (!request.execution_plan) throw agentErrors.capability_unavailable("Plan continuation requires a confirmed plan", { key: "workbench.prologue.error.plan-required" });
     const earlier = await context.read({ session_id: request.session.session_id, run_id: request.continue_plan_of });
-    if (!isTerminalAgentPhase(earlier.phase)) throw agentErrors.session_busy("被继续的那一轮还没有结束");
-    if (JSON.stringify(earlier.frozen.execution_plan) !== JSON.stringify(request.execution_plan)) throw agentErrors.capability_unavailable("继续计划必须使用那一轮的同一版确认计划");
-    if (!earlier.step_board || earlier.step_board.terminal) throw agentErrors.capability_unavailable("那一轮的计划图已经结束，请调整计划后重新开始");
+    if (!isTerminalAgentPhase(earlier.phase)) throw agentErrors.session_busy("Previous plan run is still active", { key: "workbench.prologue.error.plan-running" });
+    if (JSON.stringify(earlier.frozen.execution_plan) !== JSON.stringify(request.execution_plan)) throw agentErrors.capability_unavailable("Continuation does not match the confirmed plan revision", { key: "workbench.prologue.error.plan-version" });
+    if (!earlier.step_board || earlier.step_board.terminal) throw agentErrors.capability_unavailable("Plan board has ended", { key: "workbench.prologue.error.plan-ended" });
   }
   if (request.execution_plan && (!runtime.readStepBoard || STEP_TOOLS.some(tool => !role.host_tools.includes(tool)))) {
-    throw agentErrors.capability_unavailable("当前运行时或角色尚未接通计划步骤回报");
+    throw agentErrors.capability_unavailable("Plan progress reporting unavailable", { key: "common.error.invalid" });
   }
   // Only Host-frozen workspace grants open the SDK write envelope for children.
   // The coordinator's Character still restricts its own tools to read/dispatch.
-  if (role.subagents?.length && !runtime.subagents) throw agentErrors.capability_unavailable("当前运行时未装配子代理观察和控制");
+  if (role.subagents?.length && !runtime.subagents) throw agentErrors.capability_unavailable("Subagent controls unavailable", { key: "common.error.invalid" });
   const mode = role.execution === "read-only" && !role.subagent_workspaces?.length ? "plan" as const : "build" as const;
   if (mode === "build" && descriptor.capabilities["text-edit"] === "unsupported") {
-    throw agentErrors.capability_unavailable("这个 Runtime 尚未接通副作用审批，不能运行会写入的角色");
+    throw agentErrors.capability_unavailable("Writable roles require effect approval support", { key: "common.error.invalid" });
   }
 
   const requested = (request.skills ?? []).map(skillSelectionKey), frozen = (role.skills ?? []).map(skill => skillSelectionKey(skill.ref));
   if (JSON.stringify(requested) !== JSON.stringify(frozen) || (frozen.length > 0 && !runtime.inlineMethods)) {
-    throw agentErrors.capability_unavailable("技能未由宿主解析或当前运行时不能展开技能");
+    throw agentErrors.capability_unavailable("Skill expansion unavailable", { key: "common.error.invalid" });
   }
-  if ((request.mcp_tools?.length || request.mcp_sources?.length) && descriptor.capabilities.mcp === "unsupported") throw agentErrors.capability_unavailable("此运行时尚未接通 MCP 审查");
-  if (role.compaction && !runtime.compaction) throw agentErrors.capability_unavailable("上下文整理尚未接通");
-  if ((role.actions?.tools.length || role.action_gateway) && !runtime.actionTools) throw agentErrors.capability_unavailable("Action tools are not connected to this runtime");
-  if (role.action_gateway && request.workspace !== "business" && role.execution !== "read-only") throw agentErrors.capability_unavailable("能力网关只用于业务会话或只读角色");
+  if ((request.mcp_tools?.length || request.mcp_sources?.length) && descriptor.capabilities.mcp === "unsupported") throw agentErrors.capability_unavailable("MCP review is not connected to this runtime", { key: "common.error.invalid" });
+  if (role.compaction && !runtime.compaction) throw agentErrors.capability_unavailable("Context compaction unavailable", { key: "common.error.invalid" });
+  if ((role.actions?.tools.length || role.action_gateway) && !runtime.actionTools) throw agentErrors.capability_unavailable("Action tools are not connected to this runtime", { key: "common.error.invalid" });
   return { textMaterials, imageMaterials, taskMaterialId, model, role, mode };
 }
 
@@ -95,13 +94,17 @@ function startInput(request: AgentStartRequest, role: FrozenRole, persona: Retur
     assertBeforeStart: execution?.assertBeforeStart,
     beforeDispatch: execution?.beforeDispatch,
     subagentGateway: execution?.subagentGateway,
+    childSlot: execution?.childSlot,
+    informChild: execution?.informChild,
+    ...(execution?.checkGoal ? { goal_check: execution.checkGoal } : {}),
     assertBeforeDispatch: execution?.assertBeforeDispatch,
     ...(execution?.revocationSignal ? { revocationSignal: execution.revocationSignal } : {}),
+    ...(execution?.readHeldText ? { readHeldText: execution.readHeldText } : {}),
     ...(execution?.delegation ? { delegation: structuredClone(execution.delegation) } : {}),
     disposeDispatch: execution?.disposeDispatch,
     provenance,
     session_id: request.session.session_id,
-    ...(request.workspace === "none" ? { workspace: "none" } : request.workspace === "business" ? { workspace: "business" } : { root_path: request.directory.canonical_path }),
+    ...(request.directory ? { root_path: request.directory.canonical_path } : {}),
     model,
     ...(request.model_selection ? { model_selection: structuredClone(request.model_selection) } : {}),
     character: {
@@ -112,12 +115,12 @@ function startInput(request: AgentStartRequest, role: FrozenRole, persona: Retur
       ...(role.host_tools.includes(SUBMIT_RESULT_TOOL) && role.result_schema ? { result_schema: role.result_schema } : {}),
     },
     ...(roundTail.length ? { round_tail: roundTail } : {}),
-    ...(role.compaction ? { compaction: { prompt: role.compaction.prompt.body, above_tokens: provenance.frozen.compaction?.above_tokens ?? role.compaction.above_tokens } } : {}), ...(role.ending_review ? { ending_review: { prompt: role.ending_review.prompt.body } } : {}),
+    ...(role.compaction ? { compaction: { prompt: role.compaction.prompt.body, above_tokens: provenance.frozen.compaction?.above_tokens ?? role.compaction.above_tokens } } : {}),
     task: request.task,
     ...(role.memory ? { memory: structuredClone(role.memory) } : {}),
     ...(role.subagents ? { subagents: structuredClone(role.subagents) } : {}),
     ...(role.subagent_workspaces ? { subagent_workspaces: structuredClone(role.subagent_workspaces) } : {}),
-    ...(role.instructions_trusted === true && request.workspace !== "none" && request.workspace !== "business" ? { project_trusted: true as const } : {}),
+    ...(role.instructions_trusted === true && request.directory ? { project_trusted: true as const } : {}),
     text_materials: materials.text_materials,
     ...(materials.image_materials?.length ? { image_materials: materials.image_materials } : {}),
     skills: role.skills ?? [],
@@ -127,9 +130,10 @@ function startInput(request: AgentStartRequest, role: FrozenRole, persona: Retur
     ...(role.action_gateway ? { action_gateway: role.action_gateway } : {}),
     mode,
     ...(request.history === "digest" ? { history: "digest" as const } : {}),
+    ...(request.background_wait_id ? { background_wait_id: request.background_wait_id } : {}),
     ...(request.queued_wait_id ? { queued_wait_id: request.queued_wait_id } : {}), ...(request.queued ? { queued: request.queued } : {}),
     ...(request.session_title ? { session_title: request.session_title } : {}),
-    ...(request.browser === false ? { browser: false as const } : {}),
+    ...(role.side_panel ? { side_panel: true as const } : {}),
   };
 }
 
@@ -149,7 +153,7 @@ export async function takeImagesIn(runtime: PrologueRuntimePort, wanted: readonl
   try {
     for (const image of wanted) {
       const bytes = execution?.images?.find(one => one.material_id === image.material_id)?.bytes;
-      if (!bytes || !runtime.images) throw agentErrors.capability_unavailable(`图片「${image.title}」没有读到，没有发给模型`);
+      if (!bytes || !runtime.images) throw agentErrors.capability_unavailable("Image could not be read before dispatch", { key: "workbench.prologue.error.image-unreadable", args: { title: image.title } });
       const taken = await runtime.images.intake({ bytes, name: image.title });
       materials.push({ ...image, resource: taken.resource });
     }
@@ -160,7 +164,7 @@ export async function takeImagesIn(runtime: PrologueRuntimePort, wanted: readonl
 /** Start one round of a session already checked as idle: the runtime runs it, and the store follows it from its first event. */
 export async function startPrologueRun(context: RunStartContext, request: AgentStartRequest, session: SessionRecord, execution?: AgentStartExecution): Promise<AgentRunHandle> {
   const { runtime, store } = context;
-  if ((request.original_input || request.continued_from) && !runtime.sessions.originalInput) throw agentErrors.capability_unavailable("当前运行时没有初始原件读取能力");
+  if ((request.original_input || request.continued_from) && !runtime.sessions.originalInput) throw agentErrors.capability_unavailable("Original input reader unavailable", { key: "common.error.invalid" });
   const original = await runtime.sessions.originalInput?.(request.session.session_id, request);
   const { textMaterials, imageMaterials, taskMaterialId, model, role, mode } = await checkRoundStartable(context, request);
   const at = store.now().toISOString();
@@ -180,14 +184,14 @@ export async function startPrologueRun(context: RunStartContext, request: AgentS
     for (const item of textMaterials) if (!item.read_by_range) materialDispatch?.select(item.material_id);
     if (images.materials.length && model.vision === undefined) select?.(UNMARKED_IMAGES);
     await execution?.beforeStart?.();
-    requireSynchronous(execution?.assertBeforeStart?.(), "最终授权检查必须同步完成");
+    requireSynchronous(execution?.assertBeforeStart?.(), "Final authorization check must be synchronous");
   } catch (error) { images.release(); throw error; }
-  const memoryBinding = new RunMemoryBinding(role.memory, check);
+  const memoryBinding = createRunMemoryBinding(role.memory, check);
   const input = { selectPrompt: select, materialDispatch, onModelDispatch: sent, ...startInput(request, memoryBinding.role(role), persona, model, mode, { text_materials: textMaterials, image_materials: images.materials },
     { frozen, started_at: at, ...(paged ? { paged_task: paged } : {}), ...(materialDispatch?.taskSpans ? { task_spans: materialDispatch.taskSpans } : {}) }, held), ...(original ? { original_input: original } : {}) };
   // Every check before the hand-off is behind us: from here a refusal of the Host's or the runtime's leaves the outcome unknown.
   try {
-    requireSynchronous(execution?.handing?.(), "受理回调必须同步完成");
+    requireSynchronous(execution?.handing?.(), "Acceptance callback must be synchronous");
   } catch (error) {
     memoryBinding.close();
     images.release();

@@ -1,3 +1,7 @@
+import { inAssistantPage } from "./fixtures/assistant-saved-text.js";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { readReviewNotice } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { say } from "@molis-ai/molis-work-plugin-sdk/ui";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, readFile, writeFile, rm } from "node:fs/promises";
@@ -22,6 +26,13 @@ const { createRuntime } = await import(requireSdk.resolve("@prologue/sdk"));
 const { createNodeHost } = await import(requireSdk.resolve("@prologue/sdk/node"));
 type GitReviewPorts = Parameters<typeof createPrologueGitReviews>[0];
 type StoredDecision = NonNullable<Awaited<ReturnType<GitReviewPorts["readDecision"]>>>;
+
+async function gitRuntime(root: string, appId: string): Promise<GitReviewPorts["runtime"]> {
+  const sdk: GitReviewPorts["runtime"] = await createRuntime({ app: { appId, appVersion: "1.0.0" },
+    host: createNodeHost({ storageRoot: path.join(root, "sdk") }), preset: "local-agent", posture: { sandbox: "workspace-write" }, rules: [GIT_REVIEW_RULE] });
+  // The SDK freezes its public ports. Inject faults on the adapter's copy, keeping the real effect ledger.
+  return Object.create(sdk, { effects: { value: { ...sdk.effects } } });
+}
 
 /** A real port implementation: decisions live on this instance, not in the reader's closure. */
 class StoredGitReviewPorts implements GitReviewPorts {
@@ -50,9 +61,9 @@ class StoredGitReviewPorts implements GitReviewPorts {
     if (this.decisionFailure) throw this.decisionFailure;
     this.decisions.set(key, structuredClone(value));
   }
-  async saveFailure(key: string, reason: string) {
+  async saveFailure(key: string, failure: NonNullable<StoredDecision["failure"]>) {
     const decision = this.decisions.get(key); assert.ok(decision);
-    this.decisions.set(key, { ...decision, failure_reason: reason });
+    this.decisions.set(key, { ...decision, failure });
   }
   async saveReconciliation(key: string, value: NonNullable<StoredDecision["reconciliation"]>) {
     const decision = this.decisions.get(key); assert.ok(decision);
@@ -77,8 +88,7 @@ async function restoredGitDecision(t: import("node:test").TestContext, freeReade
     try { await reviews?.close(); }
     finally { try { await runtime?.shutdown(); } finally { await rm(root, { recursive: true, force: true }); } }
   });
-  const sdk: GitReviewPorts["runtime"] = await createRuntime({ app: { appId: "molis.git.receiver", appVersion: "1.0.0" },
-    host: createNodeHost({ storageRoot: path.join(root, "sdk") }), preset: "local-agent", posture: { sandbox: "workspace-write" }, rules: [GIT_REVIEW_RULE] });
+  const sdk = await gitRuntime(root, "molis.git.receiver");
   runtime = sdk;
   const ports = new StoredGitReviewPorts(sdk, new AgentReviewQueue({ permissions: testPermissionService() }));
   reviews = createPrologueGitReviews(ports);
@@ -86,11 +96,13 @@ async function restoredGitDecision(t: import("node:test").TestContext, freeReade
     proposal_fingerprint: reviewProposalVersion({ operation: "receiver-operation", before: "before", after: "after" }) }), { authority: held, check: async () => {}, execute: async () => { assert.fail("the restored effect must never execute"); } });
   const effect = (await sdk.effects.readRecovery()).effects.find(value => request.review_id === `prologue-plugin:${value.pending?.ref.id}`);
   assert.ok(effect?.pending);
-  // This fixture is history from before provenance records existed, not a second live decision API.
+  // The person's decision lives in the decision store; the projection beside it keeps what was learned afterwards (the reconciliation).
   const decision: StoredDecision = { status: "approved", decided_by: "original-reviewer", decided_at: new Date().toISOString(), note: "the original decision",
     reconciliation: { actor_id: "original-verifier", at: new Date().toISOString(), reason: "The original effect was checked and did not dispatch." } };
+  await ports.decisionStore.save({ reference: request.reference, decision: "approve", actor_id: "original-reviewer", decided_at: decision.decided_at!, note: typeof decision.note === "string" ? decision.note : null,
+    source: { kind: "person", actor_id: "original-reviewer" } }, request, { beforeEffect() {}, assertCurrent() {} });
   await ports.saveDecision(effect.proposal.inputFingerprint, decision);
-  const answered = await sdk.effects.pendings.answer(effect.pending.ref, { kind: "effect-approval", answer: "allow" }, await sdk.readClock());
+  const answered = await sdk.effects.answer(effect.pending.ref, { kind: "effect-approval", answer: "allow" });
   assert.equal(answered.authorized, true);
   let executions = 0;
   await assert.rejects(sdk.effects.dispatch(effect.ref, { recheck: async () => false, run: async () => { executions++; } }), { code: "POLICY_DENIED" });
@@ -105,28 +117,26 @@ async function restoredGitDecision(t: import("node:test").TestContext, freeReade
     ports.readDecision = async key => decisions.get(key);
   }
   reviews = createPrologueGitReviews(ports);
-  return { ports, decision, request, runtime: sdk, refresh: () => ports.queue.refresh("board") };
+  return { ports, decision, request, reviews, runtime: sdk, refresh: () => ports.queue.refresh("board") };
 }
 
-test("APR-07/12: unreadable new Git history later absent restores the original old decision in this process", async t => {
+test("APR-07/12: an unreadable Git decision stays blocked until the decision store reads, then projects the original decision without replay", async t => {
   const f = await restoredGitDecision(t);
-  const answers = t.mock.method(f.runtime.effects.pendings, "answer");
+  const answers = t.mock.method(f.runtime.effects, "answer");
   f.ports.sources.faults.beforeRead = () => { throw new Error("temporary source read failure"); };
   await f.refresh();
   assert.ok(f.ports.queue.receipt(f.request.review_id)?.decision_save_error);
-  assert.equal(f.ports.reads, 0); assert.equal((await f.ports.queue.decisions(f.request.review_id)).approve.available, false);
+  assert.equal((await f.ports.queue.decisions(f.request.review_id)).approve.available, false);
   f.ports.sources.faults.beforeRead = undefined;
-  f.ports.failOnRead = 1; f.ports.readFailure = new Error("temporary previous record failure");
-  await f.refresh(); assert.ok(f.ports.queue.receipt(f.request.review_id)?.decision_save_error);
   await f.refresh();
   const receipt = f.ports.queue.receipt(f.request.review_id)!;
-  assert.equal(receipt.status, "approved"); assert.equal(receipt.source, undefined); assert.equal(receipt.decided_by, "original-reviewer");
+  assert.equal(receipt.status, "approved"); assert.deepEqual(receipt.source, { kind: "person", actor_id: "original-reviewer" }); assert.equal(receipt.decided_by, "original-reviewer");
   assert.equal(receipt.decision_save_error, undefined); assert.ok(receipt.effect_error); assert.equal(receipt.effect_settled, false);
   assert.equal((await f.ports.queue.decisions(f.request.review_id)).reject.available, false);
   assert.throws(() => f.ports.queue.consumeApproval(f.request.review_id), { code: "agent.review_not_approved" }); assert.equal(answers.mock.callCount(), 0);
 });
 
-for (const freeReader of [false, true]) test(`${freeReader ? "R38-GIT-RECEIVER-02" : "R38-GIT-RECEIVER-01"} production Git settlement restores the stored decision with ${freeReader ? "a receiver-free reader" : "a stateful Ports method"}`, async t => {
+for (const freeReader of [false, true]) test(`${freeReader ? "R38-GIT-RECEIVER-02" : "R38-GIT-RECEIVER-01"} production Git settlement restores the stored decision with ${freeReader ? "a receiver-free reader" : "a stateful Ports method"}`, t => inAssistantPage("en", async () => {
   const fixture = await restoredGitDecision(t, freeReader);
   await fixture.refresh();
   const receipt = fixture.ports.queue.receipt(fixture.request.review_id);
@@ -135,19 +145,71 @@ for (const freeReader of [false, true]) test(`${freeReader ? "R38-GIT-RECEIVER-0
   assert.equal(receipt.decided_by, "original-reviewer");
   assert.equal(receipt.note, "the original decision");
   assert.deepEqual(receipt.reconciliation, fixture.decision.reconciliation);
-  assert.match(receipt.effect_error!, /原操作未发生/);
+  assert.deepEqual(receipt.effect_error?.text, { owner: "workbench", key: "workbench.agent-review.not-happened" });
   assert.equal(receipt.effect_settled, false);
-  if (!freeReader) assert.equal(fixture.ports.reads, 2, "restore and production settleReview both read the original Ports instance");
+  if (!freeReader) assert.equal(fixture.ports.reads, 1, "only the production settlement reads the projection, on the original Ports instance");
+}));
+
+for (const undone of [false, true]) test(`R38-GIT-RECEIVER-03: retry the original reconciliation after a read error (undone=${undone})`, async t => {
+  const f = await restoredGitDecision(t);
+  const answers = t.mock.method(f.runtime.effects, "answer");
+  const dispatches = t.mock.method(f.runtime.effects, "dispatch");
+  if (undone) await f.ports.undoReconciliation([...f.ports.decisions.keys()][0]!, { actor_id: "original-verifier", at: new Date().toISOString() });
+  const failure = new Error("temporary reconciliation read failure");
+  f.ports.failOnRead = 1;
+  f.ports.readFailure = failure;
+  await f.refresh();
+  assert.equal(f.ports.reads, 1);
+  assert.ok(f.ports.queue.receipt(f.request.review_id)?.effect_uncertain);
+  const receipt = () => f.ports.queue.receipt(f.request.review_id)!;
+  assert.equal(receipt().effect_settled, false);
+  assert.equal(receipt().reconciliation, undefined);
+  assert.equal(receipt().effect_error, null);
+  await f.refresh();
+  assert.equal(receipt().status, "approved");
+  assert.equal(receipt().decided_by, "original-reviewer");
+  assert.deepEqual(receipt().reconciliation, undone ? undefined : f.decision.reconciliation);
+  assert.equal(Boolean(receipt().effect_uncertain), undone);
+  assert.equal(answers.mock.callCount(), 0);
+  assert.equal(dispatches.mock.callCount(), 0);
 });
 
-test("R38-GIT-RECEIVER-03 production Git settlement propagates the original reader error", async t => {
-  const fixture = await restoredGitDecision(t);
-  const failure = new Error("stored decision could not be read at settlement");
-  fixture.ports.failOnRead = 2; fixture.ports.readFailure = failure;
-  await assert.rejects(fixture.refresh(), error => error === failure);
-  assert.equal(fixture.ports.reads, 2, "the failure came from settlement, after the initial restore read");
-  assert.equal(fixture.ports.queue.receipt(fixture.request.review_id)?.effect_settled, false);
-  assert.equal(fixture.ports.queue.receipt(fixture.request.review_id)?.reconciliation, undefined);
+test("R38-GIT-RECEIVER-03: refreshing an undone reconciliation by hand cannot infer non-dispatch from a read error", async t => {
+  const f = await restoredGitDecision(t);
+  await f.refresh();
+  const observe = async () => ({ revision: "checked", observed_at: new Date().toISOString(), files: [], matches_before: true, matches_after: false });
+  const input = { review_id: f.request.review_id, actor_id: "original-verifier" };
+  const control = { beforeEffect() {}, assertCurrent() {} };
+  await f.ports.queue.recover({ ...input, action: "undo" }, observe, control);
+  f.ports.failOnRead = f.ports.reads + 1;
+  f.ports.readFailure = new Error("unavailable projection");
+  for (const attempt of [1, 2]) {
+    const result = await f.ports.queue.recover({ ...input, action: "refresh" }, observe, control);
+    assert.ok(result.receipt.effect_uncertain, "still unresolved after refresh " + attempt);
+    assert.equal(result.receipt.effect_error, null);
+    assert.equal(result.receipt.reconciliation, undefined);
+  }
+});
+
+test("R38-GIT-RECEIVER-03: a persistently unreadable reconciliation leaves other workspaces usable", async t => {
+  const f = await restoredGitDecision(t);
+  const originalKey = [...f.ports.decisions.keys()][0]!;
+  const read = f.ports.readDecision.bind(f.ports);
+  f.ports.readDecision = async key => {
+    if (key === originalKey) throw new Error("projection not available");
+    return read(key);
+  };
+  await f.refresh();
+  let executions = 0;
+  const other = await f.reviews.prepare(gitIntent({ project_id: "board", workspace_id: "other", operation_id: "different",
+    proposal_fingerprint: reviewProposalVersion({ workspace: "other", operation_id: "different" }) }),
+    { authority: held, check: async () => {}, execute: async () => { executions++; } });
+  await f.refresh();
+  const result = await f.ports.queue.respond({ review_id: other.review_id, version: other.reference.version, decision: "approve", actor_id: "person" });
+  assert.ok(result.effect_settled);
+  assert.equal(executions, 1);
+  assert.ok(f.ports.queue.receipt(f.request.review_id)?.effect_uncertain);
+  assert.equal(f.ports.queue.receipt(f.request.review_id)?.effect_error, null);
 });
 
 /** The installation asking, as the Host passes it (PG-009): here one that holds its kind throughout. */
@@ -156,8 +218,7 @@ const heldFor = (kind: string) => gitAuthority(kind);
 
 async function liveGitDecision(t: import("node:test").TestContext, authorityForReview = () => held) {
   const root = await mkdtemp(path.join(tmpdir(), "git-decision-lifecycle-"));
-  const sdk: GitReviewPorts["runtime"] = await createRuntime({ app: { appId: "molis.git.lifecycle", appVersion: "1.0.0" },
-    host: createNodeHost({ storageRoot: path.join(root, "sdk") }), preset: "local-agent", posture: { sandbox: "workspace-write" }, rules: [GIT_REVIEW_RULE] });
+  const sdk = await gitRuntime(root, "molis.git.lifecycle");
   const ports = new StoredGitReviewPorts(sdk, new AgentReviewQueue({ permissions: testPermissionService() })), reviews = createPrologueGitReviews(ports);
   t.after(async () => { try { await reviews.close(); await sdk.shutdown(); } finally { ports.queue.close(); await rm(root, { recursive: true, force: true }); } });
   const prepare = (operation_id: string, execute: () => Promise<void> = async () => { assert.fail("unapproved operation ran"); }) =>
@@ -201,7 +262,7 @@ for (const reason of ["deactivation", "permission revocation"] as const) test(`S
     check: async () => {}, execute: async () => { oldWrites++; } });
   const originalEffect = (await sdk.effects.readRecovery()).effects.find(item => original.review_id === `prologue-plugin:${item.pending?.ref.id}`);
   assert.ok(originalEffect);
-  await assert.rejects(prepare("replacement"), /文件夹已有待审/);
+  await assert.rejects(prepare("replacement"), { code: "actions.conflict", text_key: "workbench.prologue.error.operation-busy" });
   if (reason === "deactivation") await runtime.stop(install.install_id);
   else abortPluginActivationCalls(plugin.id, new Error("Permission revoked"), grant);
   assert.equal(originalAuthority.signal.aborted, true);
@@ -286,7 +347,7 @@ for (const decision of ["approve", "reject"] as const) test(`APR-07/12: a saved 
   assert.equal(executed, 0);
 });
 
-for (const decision of ["approve", "reject"] as const) test(`APR-07/12: Git ${decision} delivery and refresh cannot race different final receipts`, async t => {
+for (const decision of ["approve", "reject"] as const) test(`APR-07/12: Git ${decision} delivery and refresh cannot race different final receipts`, t => inAssistantPage("en", async () => {
   const f = await liveGitDecision(t), entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   const cancel = f.sdk.effects.cancel.bind(f.sdk.effects), inspect = t.mock.method(f.sdk.effects, "inspectDispatch");
   t.mock.method(f.sdk.effects, "cancel", async (ref: Parameters<typeof cancel>[0]) => { entered.resolve(); await release.promise; return cancel(ref); });
@@ -301,13 +362,13 @@ for (const decision of ["approve", "reject"] as const) test(`APR-07/12: Git ${de
     release.resolve(); await answering;
     const receipt = f.ports.queue.receipt(review.review_id)!;
     assert.equal(receipt.delivery_error, undefined); assert.equal(receipt.effect_uncertain, undefined);
-    if (decision === "approve") assert.equal(receipt.effect_error, "确认未执行。original projection failure");
+    if (decision === "approve") assert.deepEqual(receipt.effect_error?.text, { owner: "workbench", key: "workbench.prologue.error.not-run" });
     else assert.equal(receipt.status, "rejected");
     await f.ports.queue.refresh("board"); assert.deepEqual(f.ports.queue.receipt(review.review_id), receipt);
   } finally { release.resolve(); await answering; }
-});
+}));
 
-test("BL-359: a real Git decision storage failure cancels before dispatch, releases the workspace and sends no change event", async t => {
+test("BL-359: a real Git decision storage failure cancels before dispatch, releases the workspace and sends no change event", t => inAssistantPage("en", async () => {
   const { sdk, ports, prepare } = await liveGitDecision(t);
   const events: string[] = [];
   ports.queue.observeSettlement(review => events.push(review.review_id));
@@ -319,29 +380,29 @@ test("BL-359: a real Git decision storage failure cancels before dispatch, relea
   assert.equal(sdk.effects.get(effect.ref)?.state, "cancelled");
   assert.equal((await sdk.effects.inspectDispatch(effect.ref)).state, "not-dispatched");
   assert.equal(ports.decisions.size, 0);
-  assert.match(ports.queue.receipt(first.review_id)?.effect_error ?? "", /确认未执行/);
+  assert.deepEqual(ports.queue.receipt(first.review_id)?.effect_error?.text, { owner: "workbench", key: "workbench.prologue.error.not-run" });
   assert.equal(ports.queue.receipt(first.review_id)?.effect_uncertain, undefined);
   assert.deepEqual(events, []);
   ports.decisionFailure = undefined;
   const next = await prepare("new-operation");
   assert.equal(ports.queue.receipt(next.review_id)?.status, "pending", "the cancelled operation no longer blocks this workspace");
   await ports.queue.respond({ review_id: next.review_id, version: next.reference.version, decision: "reject", actor_id: "person" });
-});
+}));
 
-test("BL-359: a failed Git dispatch inspection cannot turn a delivery failure into a no-dispatch conclusion", async t => {
+test("BL-359: a failed Git dispatch inspection cannot turn a delivery failure into a no-dispatch conclusion", t => inAssistantPage("en", async () => {
   const { sdk, ports, prepare } = await liveGitDecision(t);
   const first = await prepare("unreadable-dispatch");
   ports.decisionFailure = new Error("decision storage unavailable");
   const inspection = t.mock.method(sdk.effects, "inspectDispatch", async () => { throw new Error("dispatch ledger unavailable"); });
   await assert.rejects(ports.queue.respond({ review_id: first.review_id, version: first.reference.version, decision: "approve", actor_id: "person" }), /decision storage unavailable/);
   assert.equal(ports.queue.receipt(first.review_id)?.effect_error, null);
-  assert.match(ports.queue.receipt(first.review_id)?.delivery_error ?? "", /storage unavailable/);
-  assert.equal(ports.queue.receipt(first.review_id)?.effect_uncertain, "dispatch ledger unavailable");
-  await assert.rejects(prepare("not-allowed-yet"), /结果未知/);
+  assert.deepEqual(ports.queue.receipt(first.review_id)?.delivery_error?.text, { owner: "workbench", key: "workbench.prologue.error.decision-undelivered" });
+  assert.deepEqual(ports.queue.receipt(first.review_id)?.effect_uncertain?.text, { owner: "workbench", key: "workbench.assistant-card-view.status-unknown" });
+  await assert.rejects(prepare("not-allowed-yet"), { code: "actions.conflict", text_key: "workbench.prologue.error.operation-busy" });
   inspection.mock.restore();
-});
+}));
 
-test("BL-359: closing while a Git decision is saving proves cancellation without dispatch or notification", async t => {
+test("BL-359: closing while a Git decision is saving proves cancellation without dispatch or notification", t => inAssistantPage("en", async () => {
   const { sdk, ports, reviews, prepare } = await liveGitDecision(t);
   const saving = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(), cancelled = Promise.withResolvers<void>();
   const saveDecision = ports.saveDecision.bind(ports), cancel = sdk.effects.cancel.bind(sdk.effects);
@@ -356,7 +417,7 @@ test("BL-359: closing while a Git decision is saving proves cancellation without
   ports.queue.observeSettlement(review => events.push(review.review_id));
   const request = await prepare("closing-before-dispatch", async () => { executions++; });
   const decision = ports.queue.respond({ review_id: request.review_id, version: request.reference.version, decision: "approve", actor_id: "person" });
-  const rejected = assert.rejects(decision, { message: /决定不会送达/ });
+  const rejected = assert.rejects(decision, { code: "agent.review_version_changed", text_key: "workbench.prologue.error.decision-expired" });
   await saving.promise;
   const closing = reviews.close();
   try { await cancelled.promise; } finally { release.resolve(); }
@@ -367,10 +428,10 @@ test("BL-359: closing while a Git decision is saving proves cancellation without
   assert.equal((await sdk.effects.inspectDispatch(effect.ref)).state, "not-dispatched");
   assert.equal(executions, 0);
   assert.equal(ports.decisions.size, 1, "saving finished before the original wait rejected the answer");
-  assert.match(ports.queue.receipt(request.review_id)?.effect_error ?? "", /确认未执行/);
+  assert.deepEqual([ports.queue.receipt(request.review_id)?.effect_error?.text, ports.queue.receipt(request.review_id)?.effect_error?.reason], [{ owner: "workbench", key: "workbench.prologue.error.not-run-reason" }, { owner: "workbench", key: "workbench.prologue.error.decision-expired" }]);
   assert.equal(ports.queue.receipt(request.review_id)?.delivery_error, undefined);
   assert.deepEqual(events, []);
-});
+}));
 
 test("BL-360: a Git pending closed during entry waiting cannot be approved or dispatched", async t => {
   const { sdk, ports, prepare } = await liveGitDecision(t);
@@ -383,9 +444,9 @@ test("BL-360: a Git pending closed during entry waiting cannot be approved or di
   const result = ports.queue.respond({ review_id: request.review_id, version: request.reference.version, decision: "approve", actor_id: "person" }, {
     beforeEffect: async () => { entered.resolve(); await release.promise; },
   });
-  const rejected = assert.rejects(result, /等待已经结束/);
+  const rejected = assert.rejects(result, { code: "agent.review_already_decided", text_key: "workbench.agent-review.no-waiter" });
   await entered.promise;
-  await sdk.effects.pendings.answer(effect.pending.ref, { kind: "effect-approval", answer: "deny" }, await sdk.readClock());
+  await sdk.effects.answer(effect.pending.ref, { kind: "effect-approval", answer: "deny" });
   assert.notEqual(sdk.effects.pendings.get(effect.pending.ref)?.state, "open");
   release.resolve(); await rejected;
   assert.equal(ports.queue.receipt(request.review_id)?.status, "pending");
@@ -413,7 +474,7 @@ test("BL-359: Git close waits for an already-dispatched decision to publish its 
   assert.deepEqual(events, [request.review_id]);
 });
 
-test("BL-359: Git close waits for accepted recovery to save its result and rejects new recovery", async t => {
+test("BL-359: Git close waits for accepted recovery to save its result and rejects new recovery", t => inAssistantPage("en", async () => {
   const { sdk, ports, reviews, prepare } = await liveGitDecision(t);
   const request = await prepare("recovering-at-close", async () => {
     throw Object.assign(new Error("lost dispatch receipt"), { code: "EFFECT_RECONCILE_REQUIRED" });
@@ -421,6 +482,7 @@ test("BL-359: Git close waits for accepted recovery to save its result and rejec
   await ports.queue.respond({ review_id: request.review_id, version: request.reference.version, decision: "approve", actor_id: "person" });
   assert.ok(ports.queue.receipt(request.review_id)?.effect_uncertain);
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  assert.deepEqual([...ports.decisions.values()][0]?.failure, { code: "EFFECT_RECONCILE_REQUIRED" });
   const saveReconciliation = ports.saveReconciliation.bind(ports);
   t.mock.method(ports, "saveReconciliation", async (key: string, value: NonNullable<StoredDecision["reconciliation"]>) => {
     entered.resolve(); await release.promise; await saveReconciliation(key, value);
@@ -432,26 +494,26 @@ test("BL-359: Git close waits for accepted recovery to save its result and rejec
   const control = { beforeEffect() {}, assertCurrent() {} };
   const recovery = ports.queue.recover(input, observe, control);
   await entered.promise;
-  const scanned = Promise.withResolvers<void>(), readRecovery = sdk.effects.readRecovery.bind(sdk.effects);
-  t.mock.method(sdk.effects, "readRecovery", async () => {
-    const report = await readRecovery(); scanned.resolve(); return report;
-  });
-  let closed = false;
-  const closing = reviews.close().then(() => { closed = true; });
+  let closed = false, closing: Promise<void>;
   try {
-    await assert.rejects(ports.queue.recover(input, observe, control), /仍在处理/);
-    await assert.rejects(ports.queue.inspectRecovery(request.review_id, observe), /正在关闭/);
+    const scanned = Promise.withResolvers<void>(), readRecovery = sdk.effects.readRecovery.bind(sdk.effects);
+    t.mock.method(sdk.effects, "readRecovery", async () => {
+      const report = await readRecovery(); scanned.resolve(); return report;
+    });
+    closing = reviews.close().then(() => { closed = true; });
+    await assert.rejects(ports.queue.recover(input, observe, control), { code: "agent.review_decision_pending", text_key: "workbench.agent-review.recovery-still-busy" });
+    await assert.rejects(ports.queue.inspectRecovery(request.review_id, observe), { code: "agent.runtime_closed", text_key: "common.error.service-stopping" });
     await scanned.promise;
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(closed, false);
   } finally { release.resolve(); }
   const result = await recovery; await closing;
   assert.equal(result.receipt.effect_uncertain, undefined);
-  assert.match(result.receipt.effect_error ?? "", /未发生/);
+  assert.deepEqual(result.receipt.effect_error?.text, { owner: "workbench", key: "workbench.agent-review.not-happened" });
   assert.equal(result.receipt.reconciliation?.reason, input.reason);
   assert.equal((await sdk.effects.readRecovery()).effects.find(effect => effect.pending?.ref.id === request.review_id.slice("prologue-plugin:".length))?.state, "failed");
   assert.deepEqual(events, [request.review_id]);
-});
+}));
 
 test("APR-13: passive Git refresh leaves unknown history readable and cannot take an accepted manual settlement", async t => {
   const { sdk, ports, reviews, prepare } = await liveGitDecision(t);
@@ -460,7 +522,6 @@ test("APR-13: passive Git refresh leaves unknown history readable and cannot tak
   });
   await ports.queue.respond({ review_id: request.review_id, version: request.reference.version, decision: "approve", actor_id: "person" });
   await reviews.close(); ports.queue.close();
-  ports.sources.records.clear(); // The older Home has only its original Git decision.
   ports.queue = new AgentReviewQueue({ permissions: testPermissionService() });
   ports.queue.bindDecisionStore(ports.decisionStore);
   const restored = createPrologueGitReviews(ports);
@@ -471,7 +532,7 @@ test("APR-13: passive Git refresh leaves unknown history readable and cannot tak
     const historicalRead = t.mock.method(sdk.effects, "readRecovery", async () => { await resumeHistory.promise; return readRecovery(); });
     const loading = ports.queue.refresh("board");
     const preparing = assert.rejects(restored.prepare(gitIntent({ project_id: "board", workspace_id: "workspace", operation_id: "another-operation",
-      proposal_fingerprint: reviewProposalVersion({ action: "stage another change" }) }), { authority: held, check: async () => { assert.fail("unknown history must block preparation"); }, execute: async () => { assert.fail("unexpected dispatch"); } }), /结果未知/);
+      proposal_fingerprint: reviewProposalVersion({ action: "stage another change" }) }), { authority: held, check: async () => { assert.fail("unknown history must block preparation"); }, execute: async () => { assert.fail("unexpected dispatch"); } }), { code: "actions.conflict", text_key: "workbench.prologue.error.operation-busy" });
     resumeHistory.resolve();
     await Promise.all([loading, preparing]);
     assert.equal(historicalRead.mock.callCount(), 1, "refresh and prepare share the first recovery read");
@@ -516,7 +577,7 @@ test("worktree creation with a missing dispatch receipt remains unknown after re
     assert.equal(queue.receipt(request.review_id)?.effect_settled,false);assert.ok(queue.receipt(request.review_id)?.effect_uncertain);
     await adapter.close();queue=new AgentReviewQueue({ permissions: testPermissionService() });adapter=await make();await queue.refresh("b");
     assert.equal(queue.get(request.review_id)?.operation?.kind,"git-worktree");assert.ok(queue.receipt(request.review_id)?.effect_uncertain);
-    await assert.rejects(adapter.pluginOperations!.prepare({...intent,operation:{...intent.operation,operation_id:"worktree-next"}},execution),/结果未知/);
+    await assert.rejects(adapter.pluginOperations!.prepare({...intent,operation:{...intent.operation,operation_id:"worktree-next"}},execution),{ code: "actions.conflict", text_key: "workbench.prologue.error.operation-busy" });
     await assert.rejects(queue.respond({review_id:request.review_id, version: request.reference.version,decision:"approve",actor_id:"test"}), { code: "agent.review_already_decided" });
     assert.equal(calls,1);assert.equal(await readFile(path.join(root,"created"),"utf8"),"created once");
   } finally {await adapter.close();await rm(root,{recursive:true,force:true});}
@@ -538,17 +599,39 @@ test("Git uses the SDK's durable effect receipt and blocks redispatch after an u
     } });
     const duplicate = await adapter.pluginOperations!.prepare(intent, { authority: held, check: async () => {}, execute: async () => { calls++; } });
     assert.equal(duplicate.review_id, request.review_id); assert.equal(calls, 0);
-    await assert.rejects(adapter.pluginOperations!.prepare({ ...intent, document: { ...intent.document, action_text: gitWords("git.review.unstage.action") } }, { authority: held, check: async () => {}, execute: async () => {} }), /另一份/);
+    await assert.rejects(adapter.pluginOperations!.prepare({ ...intent, document: { ...intent.document, action_text: gitWords("git.review.unstage.action") } }, { authority: held, check: async () => {}, execute: async () => {} }), { code: "actions.conflict", text_key: "common.error.conflict" });
     const result = await queue.respond({ review_id: request.review_id, version: request.reference.version, decision: "approve", actor_id: "tester" });
     assert.equal(result.effect_settled, false); assert.ok(result.effect_uncertain); assert.equal(await readFile(target, "utf8"), "1");
     await adapter.close(); await start(); await queue.refresh("board");
     assert.ok(queue.receipt(request.review_id)?.effect_uncertain);
-    await assert.rejects(adapter.pluginOperations!.prepare({ ...intent, operation: { ...intent.operation, operation_id: "second-operation" } }, { authority: held, check: async () => {}, execute: async () => { calls++; } }), /结果未知/);
+    await assert.rejects(adapter.pluginOperations!.prepare({ ...intent, operation: { ...intent.operation, operation_id: "second-operation" } }, { authority: held, check: async () => {}, execute: async () => { calls++; } }), { code: "actions.conflict", text_key: "workbench.prologue.error.operation-busy" });
     await assert.rejects(queue.respond({ review_id: request.review_id, version: request.reference.version, decision: "approve", actor_id: "tester" }), { code: "agent.review_already_decided" });
     assert.equal(calls, 1); assert.equal(await readFile(target, "utf8"), "1");
   } finally { await adapter!?.close(); await rm(root, { recursive: true, force: true }); }
 });
 
+
+// 104-2: in production a plugin's error reaches the Host from its own process with a key always set (its kind's sentence when it named none,
+// or its own key, which the Host cannot read at settle time). An unconfirmed outcome must still read as unconfirmed and never retried,
+// not as the kind's "please try again".
+test("104-2: an uncertain plugin operation whose error carries only its kind's sentence is recorded as unconfirmed, never as try again", t => inAssistantPage("en", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "git-effect-kind-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() });
+  const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "molis.git.kind", appVersion: "1.0.0" },
+    storageRoot: path.join(root, "sdk"), reviewQueue: queue, modelConfiguration: async () => { throw new Error("manual Git operations must not request a model"); } });
+  t.after(() => adapter.close());
+  for (const [operation_id, text_key] of [["kind-only", "common.error.internal"], ["unreadable-own", "some-plugin.error.result-unknown"]] as const) {
+    const request = await adapter.pluginOperations!.prepare(gitIntent({ project_id: "board", workspace_id: "workspace-" + operation_id, operation_id,
+      proposal_fingerprint: reviewProposalVersion({ operation_id }) }), { authority: held, check: async () => {}, execute: async () => {
+      throw new ActionError("EFFECT_RECONCILE_REQUIRED", "receipt unavailable after dispatch", { kind: "internal", recovery: "check_result", text_key });
+    } });
+    const result = await queue.respond({ review_id: request.review_id, version: request.reference.version, decision: "approve", actor_id: "tester" });
+    assert.equal(result.effect_settled, false);
+    assert.deepEqual(result.effect_uncertain?.text, { owner: "workbench", key: "workbench.assistant-card-view.status-unknown" }, operation_id);
+    assert.doesNotMatch(readReviewNotice(result.effect_uncertain!, text => say.text(text)), /try again/iu, operation_id);
+  }
+}));
 
 test("integration with an uncertain write retains its original review and blocks replay after restart", async () => {
   const root = await mkdtemp(path.join(tmpdir(), "integration-uncertain-"));
@@ -567,7 +650,7 @@ test("integration with an uncertain write retains its original review and blocks
     await adapter.close(); queue = new AgentReviewQueue({ permissions: testPermissionService() }); adapter = await make(); await queue.refresh("b");
     assert.deepEqual(queue.get(original.review_id)?.document, intent.document);
     assert.ok(queue.receipt(original.review_id)?.effect_uncertain);
-    await assert.rejects(adapter.pluginOperations!.prepare({ ...intent, operation: { ...intent.operation, operation_id: "integration-retry" } }, execution), /结果未知/);
+    await assert.rejects(adapter.pluginOperations!.prepare({ ...intent, operation: { ...intent.operation, operation_id: "integration-retry" } }, execution), { code: "actions.conflict", text_key: "workbench.prologue.error.operation-busy" });
     assert.equal(calls, 1); assert.equal(await readFile(path.join(root, "created"), "utf8"), "once");
   } finally { await adapter.close(); await rm(root, { recursive: true, force: true }); }
 });

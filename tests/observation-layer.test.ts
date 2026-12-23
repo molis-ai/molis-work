@@ -11,7 +11,7 @@ import {
   type ExitAction, type ExitObservation, type ObservationEnvironment,
 } from "@molis-ai/molis-work-service-observation";
 import { releaseHeldHomeSqlite } from "@molis-ai/molis-work-storage";
-import { observationBlock, observed } from "./fixtures/observation-block.js";
+import { observationBlock, observed, withHoldTables } from "./fixtures/observation-block.js";
 
 import { UNNAMED_TEST_PLUGIN } from "./fixtures/principals.js";
 /** An in-memory secret store: the layer only asks for `get` and `createIfAbsent`. */
@@ -186,7 +186,7 @@ test("OCL-11: only the shell through its door and plugins under their own prefix
   const f = fixture(t);
   // The door knows the request by the frozen entry credential it issued (`webEntryDoor`), not by the caller object.
   const door = new WeakSet<object>();
-  const call = reporter(f.layer, caller => { if (!caller.user_action || !door.has(caller.user_action)) throw new ActionError("actions.forbidden", "不是界面阶段路由"); });
+  const call = reporter(f.layer, caller => { if (!caller.user_action || !door.has(caller.user_action)) throw new ActionError("actions.forbidden", "不是界面阶段路由", { text_key: "" }); });
   const handwritten = person({ user_action: Object.freeze({ source: "web", conversation_ref: "c", message_ref: "m" }) });
   assert.throws(() => call(handwritten, [{ fact: "ui.stage", outcome: "succeeded" }]), /不是界面/u);
   const issued = Object.freeze({ source: "web", conversation_ref: "c", message_ref: "m" });
@@ -197,7 +197,7 @@ test("OCL-11: only the shell through its door and plugins under their own prefix
   const plugin = pluginCaller("notes", "notes-install");
   assert.deepEqual(call(plugin, [{ fact: "notes.saved", outcome: "succeeded" }, { fact: "ui.stage", outcome: "succeeded" }]),
     { accepted: 1, rejected: [{ index: 1, code: "observation.fact_not_owned" }] });
-  assert.throws(() => call(agent(), [{ fact: "agent.x", outcome: "succeeded" }]), /observation\.reporter_unknown|只有/u);
+  assert.throws(() => call(agent(), [{ fact: "agent.x", outcome: "succeeded" }]), { code: "observation.reporter_unknown", text_key: "common.error.forbidden" });
   const owners = f.records().map(record => record.owner);
   assert.deepEqual(owners, [{ kind: "shell" }, { kind: "plugin", id: "notes" }]);
 });
@@ -467,7 +467,7 @@ test("L5-15 (P1-23 / A4-1): total disk rolling cap defaults to 64 MiB and rolls 
   const heldRec = readRecords(f.db()).find(r => r.fact === "notes.rec_2")!;
   assert.ok(heldRec);
   const heldRowSeq = (f.db().prepare("SELECT seq FROM records WHERE record_id = ?").get(heldRec.record_id) as { seq: number }).seq;
-  f.db().prepare("INSERT INTO evaluation_holds (hold_id, owner, sample_id, project_id, created_at, updated_at, expires_at, note) VALUES ('hold-cap', 'system.evaluation', 'sample-cap', 'p1', ?, ?, NULL, NULL)").run(new Date(nowMs).toISOString(), new Date(nowMs).toISOString());
+  withHoldTables(f.db()).prepare("INSERT INTO evaluation_holds (hold_id, owner, sample_id, project_id, created_at, updated_at, expires_at, note) VALUES ('hold-cap', 'system.evaluation', 'sample-cap', 'p1', ?, ?, NULL, NULL)").run(new Date(nowMs).toISOString(), new Date(nowMs).toISOString());
   f.db().prepare("INSERT INTO evaluation_hold_records (hold_id, record_id, seq) VALUES ('hold-cap', ?, ?)").run(heldRec.record_id, heldRowSeq);
 
   // Push well past the 3,000-byte cap with newer records carrying distinct incompressible evidence.

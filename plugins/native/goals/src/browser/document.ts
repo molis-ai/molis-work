@@ -1,24 +1,23 @@
 import { GOALS_PLUGIN_ID } from "../identity.js";
-import type { UiPageFragmentResponse } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { ReadGoalView } from "./dom.js";
 import { GOAL_NOT_FOUND } from "../document-routes.js";
 import { failureOf } from "./dom.js";
-import type { GoalCollection, Route } from "./types.js";
+import type { GoalCollection } from "./dom.js";
 
 export interface DocumentHost {
   readonly documentPane: HTMLElement;
   readonly documentCollection: GoalCollection;
-  readonly route: Route;
-  readonly readPageFragment?: (path: string, options?: { readonly signal?: AbortSignal }) => Promise<UiPageFragmentResponse>;
+  readonly readGoalView: ReadGoalView;
   readonly recordGone?: (goalId: string) => void;
   readonly beforeReplace?: () => void;
   readonly afterReplace: () => void;
   readonly isAbortError: (error: unknown) => boolean;
-  readonly showError: (message: string) => void;
+  readonly showError: (fallback: string, error?: unknown) => void;
 }
 
 /** Loads a Goal's document into the document pane. */
 export function documentClient(host: DocumentHost) {
-  const { documentPane, documentCollection, route, readPageFragment, recordGone, beforeReplace, afterReplace, isAbortError, showError } = host;
+  const { documentPane, documentCollection, readGoalView, recordGone, beforeReplace, afterReplace, isAbortError, showError } = host;
   let goalDocumentRequest: AbortController | null = null;
 
   const replaceGoalDocument = (html: unknown) => {
@@ -51,24 +50,7 @@ export function documentClient(host: DocumentHost) {
     goalDocumentRequest = controller;
     setGoalDocumentBusy(true);
     try {
-      const path = route("/api/goals/" + encodeURIComponent(goalId) + "/document?view=" + documentCollection);
-      let html: string;
-      if (readPageFragment) {
-        const res = await readPageFragment(path, { signal: controller.signal });
-        if (goalDocumentRequest !== controller) return null;
-        if (!res.ok) {
-          const code = res.body && typeof res.body === "object" && "code" in res.body ? String((res.body as { code?: unknown }).code || "") : "";
-          if (res.status === 404 && code === GOAL_NOT_FOUND) {
-            if (recordGone) recordGone(goalId);
-            else document.dispatchEvent(new CustomEvent("molis-work:record-gone", { detail: { plugin: GOALS_PLUGIN_ID, itemId: goalId } }));
-          }
-          showError(globalThis.t.text("goals.document-client.load-failed"));
-          return false;
-        }
-        html = res.text;
-      } else {
-        html = await molisWorkRequest<string>(path, { signal: controller.signal, as: "text", fallback: globalThis.t.text("goals.document-client.load-failed") });
-      }
+      const html = await readGoalView({ route_kind: "document", view: documentCollection, goal_id: goalId }, controller.signal);
       if (goalDocumentRequest !== controller) return null;
       replaceGoalDocument(html);
       return true;
@@ -80,8 +62,7 @@ export function documentClient(host: DocumentHost) {
         if (recordGone) recordGone(goalId);
         else document.dispatchEvent(new CustomEvent("molis-work:record-gone", { detail: { plugin: GOALS_PLUGIN_ID, itemId: goalId } }));
       }
-      // A refusal, a missing Goal included, keeps the one copy this read has always shown; an unreachable Host says so.
-      showError((failure.status ? "" : failure.message) || globalThis.t.text("goals.document-client.load-failed"));
+      showError(globalThis.t.text("goals.document-client.load-failed"), error);
       return false;
     } finally {
       if (goalDocumentRequest === controller) {
@@ -91,5 +72,12 @@ export function documentClient(host: DocumentHost) {
     }
   };
 
-  return { loadGoalDocument };
+  const cancelGoalDocument = () => {
+    if (!goalDocumentRequest) return;
+    goalDocumentRequest.abort();
+    goalDocumentRequest = null;
+    setGoalDocumentBusy(false);
+  };
+
+  return { loadGoalDocument, cancelGoalDocument };
 }

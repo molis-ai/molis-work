@@ -1,22 +1,22 @@
-# Host 原生素材组件
+# Host native material component
 
-组件只读取公共 Host 提取器在独立临时目录写入的已授权字节。原始文件与引用由调用方管理。输入默认限 25 MiB，Shelf 的文档/图片可由可信 Host 显式采用 32 MiB；上传端限额保持各自合同。文件名不能触发网络读取。
+The component reads only authorized bytes that the public Host extractor wrote into a separate temporary folder. The caller manages the original files and references. Input is limited to 25 MiB by default; a trusted Host may explicitly adopt 32 MiB for Shelf documents and images; each upload side keeps its own contract limit. A file name cannot trigger a network read.
 
-## 文档与图片
+## Documents and images
 
-从 Local Host 目录运行 `pnpm materials:build`。原生程序为 `native/materials/bin/molis-material`（源码 `MolisMaterial.swift`），依赖 macOS 自带的 Vision、PDFKit、AppKit，最低目标 macOS 14。图片先检查像素上限，PDF 最多 100 页，正文最多 200 万字符。图片/扫描页使用 OCR；PDF 有文字的页面直接读文字。缺页、空页、截断或仅第一帧都返回覆盖信息。
+Run `pnpm materials:build` from the Local Host folder. The native program is `native/materials/bin/molis-material` (source `MolisMaterial.swift`). It depends on the Vision, PDFKit and AppKit frameworks that ship with macOS, and targets macOS 14 at minimum. Images are checked against a pixel limit first. A PDF has at most 100 pages, and the text is at most 2 million characters. Images and scanned pages use OCR; pages of a PDF that have text are read as text. A missing page, an empty page, truncation, or only the first frame all return coverage information.
 
-- `molis-material capabilities`：探测 PDF 和 OCR。
-- `molis-material extract <临时材料> [--languages zh-Hans,en-US,ja-JP]`：输出 JSON 的 text/pages/coverage；图片页面额外提供每行 text/confidence。可用识别语言由本机 Vision 提供（`molis-material languages`）。显式语言不支持时返回错误，混合 PDF 已读到文字时保留成功页并按页记录 `unsupported_language`；自动模式按界面语言、系统偏好和其余受支持的语言排序。低置信度的产品提示由消费者决定。
+- `molis-material capabilities`: probes PDF and OCR support.
+- `molis-material extract <temporary material> [--languages zh-Hans,en-US,ja-JP]`: prints JSON with text, pages and coverage; image pages also carry text and confidence for each line. The recognition languages available come from the local Vision framework (`molis-material languages`). An explicit language that is not supported returns an error. For a mixed PDF where text was already read, the successful pages are kept and `unsupported_language` is recorded per page. In automatic mode the languages are ordered by the UI language, the system preferences and the other supported languages. The product hint for low confidence is up to the consumer.
 
-Host 可传 AbortSignal 终止组件；等待子进程关闭后，在 finally 清除独立 `molis-material-*` 临时目录。Host 用权限 `0600` 的临时文件把材料交给原生程序，正常结束或中止后随该目录清除。
+The Host can pass an AbortSignal to stop the component. It waits for the child process to close, then clears the separate `molis-material-*` temporary folder in `finally`. The Host hands the material to the native program through a temporary file with permission `0600`; it is removed with that folder, after a normal end or an abort.
 
-## 音视频
+## Audio and video
 
-本机不转写音视频（第 112 批，用户 2026-11-25 定：删除原 `jelly-whisper` 与约 626 MB 的语音模型下载链）。音视频文件导入成果库时只保存原件并说明「不转写正文」；公开来源只读平台公开的字幕（如 B 站字幕），不读音轨。
+This machine does not transcribe audio or video (batch 112, user decision of 2026-11-25: the old `jelly-whisper` and the download chain for the speech model of about 626 MB were removed). When an audio or video file is imported into the Artifacts library, only the original is saved, and the import says it does not transcribe the text ("without a transcript"). A public source reads only the captions the platform exposes (such as Bilibili captions), never the audio track.
 
-## 证据范围
+## Evidence scope
 
-`tests/jelly-native-material.test.ts` 使用临时生成的图片/PDF和隔离目录；不读取个人材料。文档提取通过不代表真实用户素材、OCR质量或产品体验已验收。
+`tests/jelly-native-material.test.ts` uses temporarily generated images and PDFs and isolated folders; it does not read personal materials. Passing document extraction does not mean that real user materials, OCR quality or the product experience have been accepted.
 
-摘要/生成通过 Agent Host/Prologue。原生提取器不承担对话或内容生成。
+Summaries and generation go through Agent Host and Prologue. The native extractor does not do conversation or content generation.

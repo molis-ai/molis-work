@@ -1,10 +1,9 @@
-import { inputSchemaFor } from "./action-input.js";
+import { objectSchema as closed } from "./shared-helpers.js";
+import { ACTION_SUBJECT_SCHEMA, inputSchemaFor, type ActionSubject } from "./action-types-meta.js";
 import type { ActionSchema } from "./actions.js";
-import { ACTION_SUBJECT_SCHEMA, type ActionSubject } from "./action-subjects.js";
-import { objectSchema as closed } from "./object-schema.js";
 import { MATERIAL_REF_SCHEMA, type MaterialRef } from "./project-materials.js";
-import { STATE_RING_FAMILIES, type StateRingFamily } from "./ui-state-rings.js";
-import { TEXT_REF_SCHEMA, type TextRef } from "./ui-text.js";
+import { STATE_RING_FAMILIES, type StateRingFamily } from "./ui-core-types.js";
+import { TEXT_REF_SCHEMA, type TextRef } from "./ui-surface-types.js";
 
 // What onboarding hands a plugin (specs/plugin-equal-standing/contract-design.md §2.5): three materials the platform delivers to an
 // intake (`accepts: [{ kind: "code_root" | "documents" | "drafts" }]`, item-intake.ts). The platform finds the takers by that
@@ -110,6 +109,8 @@ export interface OnboardingDraftBatch {
   /** How many lines were read for reference only, not listed as drafts. */
   readonly reference_only: number;
   readonly candidates: readonly OnboardingDraftCandidate[];
+  /** A model answer behind these drafts stopped at its output limit: the page adds the platform's one sentence (104-1b). */
+  readonly truncated?: true;
 }
 
 export interface OnboardingDraftGetInput { readonly ids: readonly string[] }
@@ -127,7 +128,8 @@ const ONBOARDING_DRAFT_BATCH_SCHEMA = closed({
     evidence: { type: "string" },
     decision: { anyOf: [closed({ item_id: { anyOf: [text, { type: "null" }] } }), { type: "null" }] },
   }, ["candidate_id", "title", "selected", "label", "meta", "decision"]) },
-});
+  truncated: { const: true },
+}, ["batch_id", "revision", "notes", "reference_only", "candidates"]);
 export const ONBOARDING_DRAFT_INPUT_SCHEMA = closed({
   origin: { type: "string", enum: ["onboarding"] }, title: text, request_id: text,
   materials: { type: "array", minItems: 1, items: closed({ title: text, text: { type: "string", minLength: 1 } }) },

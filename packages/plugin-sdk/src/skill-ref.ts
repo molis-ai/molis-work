@@ -21,26 +21,45 @@ export const skillChoiceRow = (entry: Pick<SkillCatalogEntry, "ref" | "name" | "
   ...(entry.resources.length ? { resources: entry.resources.map(item => item.path) } : {}),
   ...(entry.when_to_use ? { when_to_use: entry.when_to_use } : {}), ...(entry.when_not_to_use ? { when_not_to_use: entry.when_not_to_use } : {}) });
 
-/** Why a Skill the person named cannot be read now, each in words that say what they can do about it. */
-const NAMED_SKILL_REFUSED: Record<SkillReadRefusal, string> = {
-  plugin_disabled: "它所在的插件已停用，到设置里启用后再用",
-  resource_invalid: "它的正文或文件缺失，要重新安装",
-  requires_unmet: "它需要的能力现在没有",
-  connection_missing: "它需要的服务还没连接，先去连接",
-  native_only: "它只能在本机应用里用",
-  not_applicable: "它不适用于这里",
-  not_current: "它已经更新或移除，要重新选一次",
-  off: "它已停用，在设置的「技能」里打开后再用",
-  not_named: "这一轮没有点名它",
-  over_limit: "这一轮自动选的技能已占满能给技能的篇幅",
+import type { UiTextTool } from "@molis-ai/molis-work-contracts/platform/ui";
+
+const skillText = (key: string, fallback: string, values?: Parameters<UiTextTool["text"]>[1]): string => {
+  const tool = Reflect.get(globalThis, "t") as Partial<UiTextTool> | undefined;
+  return typeof tool?.text === "function" ? tool.text(key, values) ?? fallback : fallback;
 };
+
+/** Why a Skill the person named cannot be read now, each in localized words via full dictionary keys (no internal reason code). */
+function namedSkillRefusedReason(reason: SkillReadRefusal): string {
+  switch (reason) {
+    case "plugin_disabled": return skillText("common.skill-refused.plugin-disabled", "its plugin is disabled; enable it in Settings and try again");
+    case "resource_invalid": return skillText("common.skill-refused.resource-invalid", "its instructions or files are missing; reinstall it");
+    case "requires_unmet": return skillText("common.skill-refused.requires-unmet", "a capability it needs is currently unavailable");
+    case "connection_missing": return skillText("common.skill-refused.connection-missing", "a service it needs is not connected yet; connect it first");
+    case "native_only": return skillText("common.skill-refused.native-only", "it can only run in the desktop app");
+    case "not_applicable": return skillText("common.skill-refused.not-applicable", "it does not apply here");
+    case "not_current": return skillText("common.skill-refused.not-current", "it was updated or removed; choose it again");
+    case "off": return skillText("common.skill-refused.off", "it is turned off; turn it on under Skills in Settings");
+    case "not_named": return skillText("common.skill-refused.not-named", "it was not selected for this round");
+    case "over_limit": return skillText("common.skill-refused.over-limit", "automatically chosen skills already filled this round's skill allowance");
+  }
+}
 
 /**
  * What a round says when Skills the person named cannot be read (SKL-16, the basic layer): the round did not start, nothing was swapped
- * in for them, each one with its own reason, and the three things the person can do. One sentence for the Assistant and for a plugin's
- * round, so a refusal reads the same wherever it happens. The reason's code stays in the sentence: it is what a report or a test tells
- * one refusal from another by.
+ * in for them, each one with its own localized reason, and the three things the person can do. One sentence for the Assistant and for a
+ * plugin's round, so a refusal reads the same wherever it happens. Internal enum codes stay out of person-facing text.
  */
-export const namedSkillsRefused = (refused: ReadonlyArray<{ name: string; reason: SkillReadRefusal; detail?: string }>): string =>
-  `这一轮没有开始，也没有换成别的技能。${refused.map(one => `技能「${one.name}」现在不能用：${NAMED_SKILL_REFUSED[one.reason]}（${one.detail ? `${one.detail}，` : ""}${one.reason}）`).join("；")}。`
-  + "可以处理好再发，改用另一个技能，或者去掉技能直接发。";
+export const namedSkillsRefused = (refused: ReadonlyArray<{ name: string; reason: SkillReadRefusal; detail?: string }>): string => {
+  const separator = skillText("common.skill-refused.separator", "; ");
+  const items = refused.map(one => {
+    const why = namedSkillRefusedReason(one.reason);
+    return one.detail
+      ? skillText("common.skill-refused.item-detail", `Skill "${one.name}" can't be used right now: ${why} (${one.detail})`, { name: one.name, reason: why, detail: one.detail })
+      : skillText("common.skill-refused.item", `Skill "${one.name}" can't be used right now: ${why}`, { name: one.name, reason: why });
+  }).join(separator);
+  return skillText(
+    "common.skill-refused.summary",
+    `This round didn't start, and no other skill was substituted. ${items}. Fix the issue and send again, choose another skill, or remove the skill and send directly.`,
+    { items },
+  );
+};

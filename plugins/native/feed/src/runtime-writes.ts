@@ -1,14 +1,15 @@
 import { ActionError, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDatabase, PluginUiClient } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
 import type { FeedApplication } from "./application.js";
-import { captureFeedRules, feedCaptureFailure } from "./out-rules.js";
+import { captureFeedItem, feedCaptureFailure } from "./out-rules.js";
 import type { FeedRuntimePorts, PendingFeedCapture } from "./runtime-ports.js";
-import { FeedChanges } from "./refresh.js";
+import { createFeedChanges, type FeedChanges } from "./application-support.js";
 
 /**
  * How a Runtime Feed writes (113-4): Feed commits its own WAL partition library transaction first (`body` runs synchronously inside
- * `database.transaction`), then performs any deferred artifact captures separately against the platform 成果库 (`services.artifacts`),
- * recording `artifact_out_failed` on failure so pure WAL holds with zero cross-DB ATTACH.
+ * `database.transaction`), then keeps each captured item as a fixed version (`services.fixedVersions`), recording `artifact_out_failed`
+ * when one could not be kept.
  */
 export interface FeedWriter {
   commit<T>(caller: ActionExecutionContext, body: () => T, afterCommit?: () => void): Promise<T>;
@@ -27,9 +28,9 @@ const isThenable = (value: unknown): value is PromiseLike<unknown> =>
 
 export function createFeedWriter(
   database: PluginDatabase,
-  ports: Pick<FeedRuntimePorts, "within" | "artifactWriter">,
+  ports: Pick<FeedRuntimePorts, "within">,
   ui?: Pick<PluginUiClient, "invalidate">,
-  feed?: () => FeedApplication,
+  capture?: { readonly feed: () => FeedApplication; readonly versions: Pick<PluginFixedVersionsClient, "fix"> },
 ): FeedWriter {
   const flushCaptures = async (
     guard: { beforeEffect(): Promise<void>; signal?: AbortSignal },
@@ -37,31 +38,17 @@ export function createFeedWriter(
     captures: readonly PendingFeedCapture[],
     changes: FeedChanges,
   ): Promise<void> => {
-    if (!captures.length || !feed) return;
-    const app = feed(), writer = ports.artifactWriter();
+    if (!captures.length || !capture) return;
+    const app = capture.feed(), before = () => guard.beforeEffect();
     for (const { item, matched } of captures) {
       await guard.beforeEffect();
-      let failedRuleIds: string[] = [];
-      let errorCodes: string[] = [];
-      try {
-        const outcome = captureFeedRules(writer, item, matched);
-        failedRuleIds = outcome.failedRuleIds;
-        errorCodes = outcome.errorCodes;
-      } catch (error) {
-        const code = feedCaptureFailure(error);
-        failedRuleIds = matched.map(rule => rule.rule_id);
-        errorCodes = [code];
-      }
-      if (failedRuleIds.length > 0) {
-        await database.transaction(() => guard.beforeEffect(), transaction =>
-          ports.within(transaction, actorId, () => app.capture.recordFailure(item, failedRuleIds, errorCodes), changes.add));
-      } else {
-        const hasOpenFailure = app.listInboxEntries(item.project_id)
-          .some(entry => entry.subject_type === "feed_item" && entry.subject_id === item.item_id && entry.reason === "artifact_out_failed" && (entry.status === "open" || entry.status === "in_progress"));
-        if (hasOpenFailure) {
-          await database.transaction(() => guard.beforeEffect(), transaction =>
-            ports.within(transaction, actorId, () => app.capture.completeFailure(item), changes.add));
-        }
+      const failure = await captureFeedItem(capture.versions, item).then(() => null, feedCaptureFailure);
+      if (failure !== null) {
+        await database.transaction(transaction =>
+          ports.within(transaction, actorId, () => app.capture.recordFailure(item, matched.map(rule => rule.rule_id), [failure]), changes.add), { before });
+      } else if (app.capture.hasOpenFailure(item)) {
+        await database.transaction(transaction =>
+          ports.within(transaction, actorId, () => app.capture.completeFailure(item), changes.add), { before });
       }
     }
   };
@@ -71,9 +58,9 @@ export function createFeedWriter(
     body: () => T,
     afterCommit?: () => void,
   ): Promise<T> => {
-    const changes = new FeedChanges();
+    const changes = createFeedChanges();
     const captures: PendingFeedCapture[] = [];
-    const result = await database.transaction(() => guard.beforeEffect(), transaction => ports.within(transaction, actorId, () => body(), changes.add, captures));
+    const result = await database.transaction(transaction => ports.within(transaction, actorId, body, changes.add, captures), { before: () => guard.beforeEffect() });
     await flushCaptures(guard, actorId, captures, changes);
     afterCommit?.();
     const targets = changes.targets();
@@ -96,7 +83,7 @@ export function createFeedWriter(
     return bindings.map(binding => {
       if (!commands.has(`${binding.capability_id}`)) return { ...binding };
       if (binding.handle instanceof AsyncFunction) {
-        throw new ActionError("actions.execution_failed", `Command handler ${binding.capability_id} must be synchronous before its first wait`);
+        throw new ActionError("actions.execution_failed", `Command handler ${binding.capability_id} must be synchronous before its first wait`, { text_key: "common.error.internal" });
       }
       return { ...binding, handle: async (caller: ActionExecutionContext, input: unknown) => {
         let started: unknown;

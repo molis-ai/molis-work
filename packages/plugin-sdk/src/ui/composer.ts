@@ -1,11 +1,10 @@
 import type { AgentSteerMode } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import type { ComposerControl } from "../page-globals.js";
-import { renderButton } from "./button.js";
+import { renderButton, icon, type StateRingState, renderStateRing } from "./state-ring.js";
 import { renderStatusMark, type MwStatusTone } from "./feedback.js";
 import { renderSelect } from "./field.js";
-import { type AttrValue, escapeHtml, renderAttrs } from "./html.js";
-import { icon } from "./icon.js";
-import type { StateRingState } from "./state-ring-states.js";
+import { type AttrValue, escapeHtml, renderAttrs, cx } from "./html.js";
+import { t as uiText, uiTextOrFallback } from "./text.js";
 
 /**
  * The unified input's first screen (specs/unified-input-voice/implementation-plan.md §3.1, slice K0c, UIC-13): the composer's
@@ -22,10 +21,12 @@ import type { StateRingState } from "./state-ring-states.js";
 export interface MwComposerStatus {
   caption: string;
   text: string;
-  /** A link-style button after the words ("重试", "查看"). */
+  /** A compact action after the words ("重试", "查看"). A settings link can unblock the send. */
   action?: string;
   /** Its hook (`data-composer-status-action="<actionId>"`), so the page or the client knows which action was pressed. */
   actionId?: string;
+  /** A same-origin path the action opens instead (the model settings, the service connections); a link rather than a button. */
+  href?: string;
   /** Default: the state's own (sending and running in progress, failed blocked, unknown attention, unavailable on hold). */
   tone?: MwStatusTone;
   ring?: StateRingState;
@@ -62,6 +63,11 @@ export interface MwComposerLabels {
   reading: string;
   remove: string;
   retryFile: string;
+  /** A source card on each attachment name. Supply its close button and optional
+   * picture action and ordinal ("Attachment {n}") to enable inline inspection. */
+  previewClose?: string;
+  previewOpen?: string;
+  previewPosition?: string;
   /** Send stops while a row of the strip cannot go: "移除附不上的那一项再发". */
   blocked: string;
   /** The restored draft's line ("已恢复上次没发出的草稿 · {time}") and its button ("清空草稿"). */
@@ -103,9 +109,6 @@ export interface MwComposerAiLabels extends MwComposerLabels {
   /** The running send is `modes["next-boundary"]`; a mode the receiver does not say it takes is `unsupported`. */
   modes: Readonly<Record<AgentSteerMode, MwComposerDeliveryWords>>;
   unsupported: string;
-  /** While a turn runs: "运行中", "正在做这一轮 · 再发会作为补充". */
-  running: string;
-  runningText: string;
   /** What the receipt says of the send: it waits for the next turn ("这一轮刚结束，留到下一轮"), or it had gone already. */
   queued: string;
   replayed: string;
@@ -128,14 +131,14 @@ export type MwComposerOptions = {
   mentions?: boolean;
   /** Scene controls, the same ones the client is given, drawn in the bottom bar from the first paint. */
   controls?: readonly ComposerControl[];
-  /** The microphone's name, given only by a page that takes voice (batch 54): without it nothing is drawn in its place. */
-  voice?: string;
   attrs?: Record<string, AttrValue>;
 } & (
   | { kind: "plain"; labels: MwComposerLabels; state?: "sending" | "failed" | "unknown" }
   | { kind: "ai"; labels: MwComposerAiLabels; delivery?: AgentSteerMode; receiver?: MwComposerReceiver; state?: "sending" | "running" | "failed" | "unknown";
       /** The target still runs while a supplement failed; request feedback does not turn that Run idle. */
       running?: boolean;
+      /** A receiver without a stop action keeps its delivery control even when the editor is empty. */
+      canStop?: boolean;
       /** The target also takes 下一轮再做 while no turn runs (a work that has run before): the split button and its menu are drawn idle too. */
       idleDelivery?: boolean;
       /** Pause as the target words it now (暂停, 继续…), drawn beside stop while a turn runs; `busy` while the change is on its way. */
@@ -170,7 +173,8 @@ function statusRow(status: MwComposerStatus | undefined, state: ShellState | und
   const look = state ? STATE_LOOK[state] : undefined;
   const ring = status.ring ?? look?.ring;
   return `<div class="mw-composer__status" role="status">${renderStatusMark({ label: status.caption, tone: status.tone ?? look?.tone ?? "quiet", ...(ring ? { state: ring } : {}) })}<span>${escapeHtml(status.text)}</span>${
-    status.action ? renderButton({ label: status.action, variant: "link", attrs: { "data-composer-status-action": status.actionId ?? "" } }) : ""}</div>`;
+    status.action ? renderButton({ label: status.action, variant: status.actionId === "settings" && status.href ? "primary" : "link", ...(status.href ? { href: status.href } : {}),
+      attrs: { "data-composer-status-action": status.actionId ?? "" } }) : ""}</div>`;
 }
 
 /** A scene control, drawn with the board's own: a small select, a pressed-or-not button, or a plain one; held while the page holds it. */
@@ -178,10 +182,14 @@ function control(item: ComposerControl, shellDisabled: boolean): string {
   const hook = { "data-composer-control": item.id }, disabled = shellDisabled || item.disabled === true;
   if (item.kind === "select") {
     const options = item.options.map((option) => `<option value="${escapeHtml(option.value)}"${option.value === item.value ? " selected" : ""}${option.disabled ? " disabled" : ""}>${escapeHtml(option.label)}</option>`).join("");
-    return renderSelect({ disabled, optionsHtml: options, attrs: { ...hook, "aria-label": item.label, title: item.label } });
+    const current = item.icon && item.options.find(option => option.value === item.value);
+    const title = current ? `${current.label} · ${item.label}` : item.label;
+    const select = renderSelect({ disabled, optionsHtml: options, attrs: { ...hook, "aria-label": item.label, title } });
+    return item.icon ? `<span class="mw-composer__choice">${select}${icon(item.icon)}</span>` : select;
   }
   const title = item.kind === "button" && item.title ? { title: item.title } : {};
-  return renderButton({ label: item.label, variant: "ghost", size: "sm", disabled, attrs: { ...hook, ...title, ...(item.kind === "toggle" ? { "aria-pressed": item.on ? "true" : "false" } : {}) } });
+  return renderButton({ label: item.label, variant: "ghost", size: "sm", disabled, ...(item.kind === "button" && item.icon ? { icon: item.icon } : {}),
+    attrs: { ...hook, ...title, ...(item.kind === "toggle" ? { "aria-pressed": item.on ? "true" : "false" } : {}) } });
 }
 
 /** ＋ first, then the controls; on a narrow box they fold behind "更多" (the client opens it; the rules are the page sheets'). */
@@ -203,39 +211,46 @@ function startGroup(options: MwComposerOptions, disabled: boolean): string {
 function sendControl(options: MwComposerOptions, state: ShellState | undefined, empty: boolean): string {
   const busy = state === "sending" || state === "unknown" || state === "disabled";
   const idle = state !== "running" && !(options.kind === "ai" && options.running);
-  if (options.kind === "ai" && !busy && (!idle || options.idleDelivery || options.delivery && options.delivery !== "next-boundary")) {
+  if (options.kind === "ai" && (!idle || options.idleDelivery || options.delivery && options.delivery !== "next-boundary")) {
     const { labels } = options;
     const toggle = renderButton({
-      label: labels.delivery, variant: "primary", size: "icon", icon: "chevron-down", iconOnly: true,
+      label: labels.delivery, disabled: busy, variant: "primary", size: "icon", icon: "chevron-down", iconOnly: true,
       attrs: { title: labels.delivery, "data-compose-menu-toggle": "", "aria-expanded": "false", "aria-haspopup": "menu" },
     });
     const choice = options.delivery ?? "next-boundary";
     // Idle, the ordinary choice is the plain Send (a new turn), not a supplement of one that is not running.
     const supplement = idle && choice === "next-boundary" ? { name: labels.send, title: labels.sendTitle } : labels.modes[choice];
+    const explicit = choice !== "next-boundary";
     return `<div class="mw-btn-group" role="group" aria-label="${escapeHtml(labels.deliveryGroup)}">${
-      renderButton({ label: supplement.name, variant: "primary", size: "sm", disabled: empty, attrs: { title: supplement.title, "data-composer-send": "" } })
+      renderButton({ label: supplement.name, variant: "primary", size: "sm", disabled: empty || busy,
+        ...(explicit ? { icon: "send" } : {}), attrs: { title: supplement.title, "data-composer-send": "", "data-composer-mode": explicit ? choice : undefined } })
     }<div class="mw-compose__anchor">${toggle}<div class="mw-compose__menu" data-compose-menu hidden></div></div></div>`;
   }
   return renderButton({ label: options.labels.send, variant: "primary", size: "icon", icon: "send", iconOnly: true, loading: state === "sending", disabled: empty || busy, attrs: { title: options.labels.sendTitle, "data-composer-send": "" } });
 }
 
 /**
- * Pause (where the target takes it), stop and send at the end, while a turn runs. The microphone's place is first, before them: a page that takes voice gives its name and it is drawn
- * there, `aria-disabled` (so it keeps its focus stop and tooltip) until voice input is connected; without it nothing is drawn.
+ * Pause (where the target takes it), stop and send at the end, while a turn runs; with nothing written then, stop stands in send's
+ * place (user 2026-12-17: the input keeps its one row while a turn runs). The microphone is first, before them, in every input that talks to an AI (120-2): the platform's
+ * own control in the platform's words, so no page asks for it or words it.
  */
 function endGroup(options: MwComposerOptions, state: ShellState | undefined): string {
-  const mic = options.voice ? renderButton({ label: options.voice, variant: "ghost", size: "icon", icon: "mic", iconOnly: true,
-    attrs: { title: options.voice, "aria-disabled": "true", "data-composer-voice": "" } }) : "";
-  const running = options.kind === "ai" && (state === "running" || options.running) && !["sending", "unknown", "disabled"].includes(state ?? "");
+  const speak = uiTextOrFallback("Voice input", () => uiText.text("common.voice.input"));
+  const mic = options.kind === "ai" ? renderButton({ label: speak, variant: "ghost", size: "icon", icon: "mic", iconOnly: true, disabled: state === "disabled",
+    attrs: { title: speak, "data-composer-voice": "" } }) : "";
+  // A supplement's receipt does not change the target run or the position of Stop.
+  const running = options.kind === "ai" && (state === "running" || options.running) && state !== "disabled";
   const pause = running && options.pause ? renderButton({ label: options.pause.label, variant: "ghost", size: "sm", disabled: options.pause.busy === true,
     attrs: { title: options.pause.title, "data-composer-pause": "" } }) : "";
-  const stop = running ? renderButton({ label: options.labels.stop, variant: "danger-outline", size: "sm", attrs: { title: options.labels.stopTitle, "data-composer-stop": "" } }) : "";
-  return `<div class="mw-composer__end">${mic}${pause}${stop}${sendControl(options, state, !options.text?.trim())}</div>`;
+  const stop = running && options.canStop !== false ? renderButton({ label: options.labels.stop, variant: "danger-outline", size: "sm", attrs: { title: options.labels.stopTitle, "data-composer-stop": "" } }) : "";
+  const empty = !options.text?.trim(), chosen = options.kind === "ai" && options.delivery && options.delivery !== "next-boundary";
+  // A delivery chosen for the next words stays in sight, as the split button that says it.
+  return `<div class="mw-composer__end">${mic}${pause}${stop}${stop && empty && !chosen ? "" : sendControl(options, state, empty)}</div>`;
 }
 
 /**
  * The composer's first screen: the text, the status and the bottom bar (＋, who it goes to — AI only —, the scene controls, send). `data-rest` marks it at rest
- * (nothing written, no status, no state): on a phone or in a short window the page sheet lays it out as one row (＋, who it goes
+ * (nothing written, no status, no state but a turn running with the ordinary delivery): on a phone or in a short window the page sheet lays it out as one row (＋, who it goes
  * to, the input, send) until something is written, attached or said; the client keeps the mark as that changes.
  */
 export function renderComposer(options: MwComposerOptions): string {
@@ -244,6 +259,249 @@ export function renderComposer(options: MwComposerOptions): string {
   const status = options.disabled ? { caption: options.disabled.caption, text: options.disabled.reason } : options.status;
   const textarea = `<textarea class="mw-composer__input" data-fit rows="1" aria-label="${escapeHtml(options.labels.input)}"${
     options.placeholder ? ` placeholder="${escapeHtml(options.placeholder)}"` : ""}${disabled ? " disabled" : ""}>${escapeHtml(options.text ?? "")}</textarea>`;
-  const rest = !options.text && !status && !state;
+  const rest = !options.text?.trim() && !status && (!state || state === "running" && !(options.kind === "ai" && options.delivery && options.delivery !== "next-boundary"));
   return `<div class="mw-composer" data-slot="composer"${state ? ` data-state="${state}"` : ""}${rest ? " data-rest" : ""}${renderAttrs(options.attrs)}><div class="mw-composer__box"><div class="mw-composer__text">${textarea}</div>${statusRow(status, state)}<div class="mw-composer__foot">${startGroup(options, disabled)}${endGroup(options, state)}</div></div></div>`;
+}
+
+/** Fills a label's `{name}` and the like (the page's own filler: the SDK's `formatMessage`). */
+export type ComposerFill = (text: string, values: Readonly<Record<string, string>>) => string;
+
+/**
+ * One row of the attachment strip: `key` names it while it lives (the row is redrawn in its own element); `retry` offers 重试 on a
+ * failed row; `thumb` is a read picture's own preview (an object or data URL), in place of the file mark. In the picture layout a
+ * row also says its size and state in `meta` (「240 KB · 已存一份」), and `open` names the button its preview becomes.
+ */
+export interface ComposerStripItem {
+  readonly key: string; readonly title: string; readonly state: "reading" | "attached" | "failed"; readonly reason?: string; readonly from?: string;
+  readonly retry?: boolean; readonly thumb?: string; readonly meta?: string; readonly open?: string;
+}
+
+/**
+ * The attachment strip (the board's upload rows): being read (`aria-busy`), read (with where a pick came from, or a picture's
+ * preview) or refused with its reason, 重试 when trying again may help, and a remove (VUX-18). `pictures` lays it out as one row
+ * of previews that scrolls sideways (Coding A3, docs/design/coding-daily-basics scheme A) and then needs its own `label`: each preview opens the picture
+ * (`data-composer-open="<key>"`), and a refusal wraps to a second line rather than being cut.
+ */
+export function renderComposerStrip(labels: MwComposerLabels, items: readonly ComposerStripItem[], fill: ComposerFill, options: { readonly pictures?: false; readonly label?: string } | { readonly pictures: true; readonly label: string } = {}): string {
+  if (!items.length) return "";
+  return `<ul class="${cx("mw-uploads mw-composer__files", options.pictures && "is-pictures")}"${options.label ? ` aria-label="${escapeHtml(options.label)}"` : ""}>${items.map((item) => {
+    const note = item.state === "reading" ? `<small>${escapeHtml(fill(labels.reading, { name: item.title }))}</small>`
+      : item.state === "failed" ? `<small class="is-failed">${escapeHtml(item.reason ?? "")}</small>` : item.meta ?? item.from ? `<small>${escapeHtml((item.meta ?? item.from)!)}</small>` : "";
+    const remove = fill(labels.remove, { name: item.title }), again = fill(labels.retryFile, { name: item.title });
+    const picture = item.thumb ? `<img class="mw-composer__thumb" src="${escapeHtml(item.thumb)}" alt="">` : icon(item.from ? "package" : "file");
+    // The preview opens from inside its frame: a picture, not a peer of the row's remove and 重试.
+    const mark = `<span class="mw-mark">${item.thumb && item.open
+      ? `<button type="button" class="mw-composer__open" aria-label="${escapeHtml(item.open)}" data-composer-open="${escapeHtml(item.key)}">${picture}</button>` : picture}</span>`;
+    const name = labels.previewClose
+      ? `<button type="button" class="mw-composer__name" data-mw-source="" aria-haspopup="dialog">${escapeHtml(item.title)}</button>`
+      : `<span class="mw-composer__name" title="${escapeHtml(item.title)}">${escapeHtml(item.title)}</span>`;
+    const retry = item.state === "failed" && item.retry
+      ? renderButton({ label: labels.retry, variant: "ghost", size: "sm", attrs: { "aria-label": again, title: again, "data-composer-retry": item.key } }) : "";
+    return `<li class="mw-upload${item.state === "attached" ? "" : ` is-${item.state}`}" data-composer-file="${escapeHtml(item.key)}"${item.state === "reading" ? ' aria-busy="true"' : ""}>${mark}<span>${name}${note}</span>${retry}${
+      renderButton({ label: remove, variant: "ghost", size: "icon", icon: "x", iconOnly: true, attrs: { title: remove, "data-composer-remove": item.key } })}</li>`;
+  }).join("")}</ul>`;
+}
+
+/**
+ * The Assistant's mark beside words: a small solid dot in the progress colour, which fades in and out slowly while the
+ * Assistant is working. Decorative beside words that already say who; give `label` where it stands alone.
+ */
+export function renderAgentDot(options: { working?: boolean; label?: string; className?: string } = {}): string {
+  const said = options.label ? ` role="img" aria-label="${escapeHtml(options.label)}"` : ' aria-hidden="true"';
+  return `<i class="${cx("mw-agent-dot", options.className)}"${options.working ? ' data-working="true"' : ""}${said}></i>`;
+}
+
+/**
+ * A page's head: its name is the largest words on the screen, with a quiet count beside it and the page's tools on the
+ * same line. No sentence under it; a page that needs explaining says so once, on demand.
+ */
+export function renderPageHead(options: {
+  title: string;
+  /** How many, as words: “8 件在办”. */
+  count?: string;
+  /** The page's tools as markup: icon buttons, then at most one primary button. */
+  actions?: string;
+  className?: string;
+  attrs?: Record<string, AttrValue>;
+}): string {
+  const count = options.count ? `<small class="mw-num">${escapeHtml(options.count)}</small>` : "";
+  const actions = options.actions ? `<div class="mw-page-head__actions">${options.actions}</div>` : "";
+  return `<header class="${cx("mw-page-head", options.className)}"${renderAttrs(options.attrs)}><h1>${escapeHtml(options.title)}${count}</h1>${actions}</header>`;
+}
+
+export type RailRow = {
+  state: StateRingState;
+  name: string;
+  /** One short fact, said only when it is not the default: “等对方回信”, “第 3 步，共 5 步”. */
+  fact?: string;
+  /** The Assistant holds this row; `working` while it is doing something now. */
+  agent?: "holding" | "working";
+  /** A known completed fraction, 0..1, drawn as a thin line after the fact. */
+  progress?: number;
+  /** The row's last rail: a date or a time, in tabular figures. */
+  end?: string;
+  /** The end is near enough to read as ink. */
+  soon?: boolean;
+  current?: boolean;
+  /**
+   * This row is the page's lead (what waits on the person): a step taller, its name a step larger, on a flat amber
+   * ground, with the page's one filled button on it. At most one on a screen.
+   */
+  lead?: { note: string; action: string };
+  attrs?: Record<string, AttrValue>;
+};
+
+export type RailGroup = { label: string; count?: number; /** `waiting` colours the label amber: the group that waits on the person. */ tone?: "waiting"; rows: readonly RailRow[] };
+
+function renderRailRow(row: RailRow): string {
+  const ring = renderStateRing({ state: row.state });
+  const current = row.current ? ' aria-current="true"' : "";
+  if (row.lead) {
+    return `<li class="mw-lead-row" data-state="${escapeHtml(row.state)}"${current}${renderAttrs({ tabindex: 0, ...row.attrs })}>${ring}<span><strong>${escapeHtml(row.name)}</strong><small>${escapeHtml(row.lead.note)}</small></span><span class="mw-lead-row__action">${row.lead.action}</span></li>`;
+  }
+  const meter = row.progress === undefined ? "" : `<span class="mw-rails__meter" style="--at:${Math.round(Math.min(Math.max(row.progress, 0), 1) * 100)}%" aria-hidden="true"><i></i></span>`;
+  const fact = row.fact || row.agent
+    ? `<span class="mw-rails__fact"${row.agent ? ` data-agent="${row.agent}"` : ""}>${row.agent ? renderAgentDot({ working: row.agent === "working" }) : ""}${row.fact ? `<span class="mw-rails__words">${escapeHtml(row.fact)}</span>` : ""}${meter}</span>`
+    : "";
+  const end = row.end ? `<span class="mw-rails__end mw-num"${row.soon ? ' data-soon="true"' : ""}>${escapeHtml(row.end)}</span>` : "";
+  return `<li class="mw-item" data-state="${escapeHtml(row.state)}"${current}${renderAttrs({ tabindex: 0, ...row.attrs })}>${ring}<span><strong>${escapeHtml(row.name)}</strong></span><span class="mw-item__end">${fact}${end}</span></li>`;
+}
+
+/**
+ * A list in groups on four rails: state, name, fact, end. Every name starts on the page's one text axis and every end
+ * closes on its right rail, so the edges of a page are two straight lines. A group is a label and a count over its rows;
+ * rows of one group are parted by a hairline that starts at the text axis. Nothing in it has a frame.
+ */
+export function renderRails(options: { label: string; groups: readonly RailGroup[]; className?: string; attrs?: Record<string, AttrValue> }): string {
+  const groups = options.groups.filter(group => group.rows.length > 0).map(group =>
+    `<section class="mw-rails__group"${group.tone ? ` data-tone="${group.tone}"` : ""}><h3 class="mw-rails__label">${escapeHtml(group.label)}${group.count === undefined ? "" : `<small class="mw-num">${group.count}</small>`}</h3><ul>${group.rows.map(renderRailRow).join("")}</ul></section>`).join("");
+  return `<div class="${cx("mw-rails", options.className)}" aria-label="${escapeHtml(options.label)}"${renderAttrs(options.attrs)}>${groups}</div>`;
+}
+
+/**
+ * Settings of one kind in a flat well: each row is the setting's name on the left and what it is now on the right, one
+ * line, the whole row the control. The explanation is not on the row.
+ */
+export function renderWell(options: { label: string; rows: ReadonlyArray<{ name: string; value: string; attrs?: Record<string, AttrValue> }>; className?: string; attrs?: Record<string, AttrValue> }): string {
+  const rows = options.rows.map(row => `<button type="button" class="mw-well__row"${renderAttrs(row.attrs)}><strong>${escapeHtml(row.name)}</strong><span>${escapeHtml(row.value)}</span>${icon("chevron-right")}</button>`).join("");
+  return `<div class="${cx("mw-well", options.className)}" role="group" aria-label="${escapeHtml(options.label)}"${renderAttrs(options.attrs)}>${rows}</div>`;
+}
+
+export function renderSidebar(options: {
+  body: string;
+  header?: string;
+  footer?: string;
+  variant?: "directory" | "rail";
+  className?: string;
+  attrs?: Record<string, AttrValue>;
+}): string {
+  const variant = options.variant ?? "directory";
+  return `<aside class="${cx("mw-sidebar", `mw-sidebar--${variant}`, options.className)}" data-slot="sidebar"${renderAttrs(options.attrs)}>
+    ${options.header ? `<header class="mw-sidebar__header">${options.header}</header>` : ""}
+    <div class="mw-sidebar__body mw-scroll">${options.body}</div>
+    ${options.footer ? `<footer class="mw-sidebar__footer">${options.footer}</footer>` : ""}
+  </aside>`;
+}
+
+export function renderFrame(options: {
+  panel: string;
+  header?: string;
+  footer?: string;
+  action?: string;
+  title?: string;
+  description?: string;
+  className?: string;
+  attrs?: Record<string, AttrValue>;
+}): string {
+  const heading = options.title
+    ? `<div class="mw-frame__heading"><h2>${escapeHtml(options.title)}</h2>${
+        options.description ? `<p>${escapeHtml(options.description)}</p>` : ""
+      }</div>`
+    : "";
+  return `<section class="${cx("mw-frame", options.className)}" data-slot="frame"${renderAttrs(options.attrs)}>
+    ${options.header || heading || options.action ? `<header class="mw-frame__header">${heading}${options.header ?? ""}${
+      options.action ? `<div class="mw-frame__action">${options.action}</div>` : ""
+    }</header>` : ""}
+    <div class="mw-frame__panel">${options.panel}</div>
+    ${options.footer ? `<footer class="mw-frame__footer">${options.footer}</footer>` : ""}
+  </section>`;
+}
+
+export function renderGroup(options: { body: string; label?: string; className?: string }): string {
+  return `<div class="${cx("mw-group", options.className)}" data-slot="group"${
+    options.label ? ` role="group" aria-label="${escapeHtml(options.label)}"` : ""
+  }>${options.body}</div>`;
+}
+
+export function renderCard(options: {
+  body: string;
+  title?: string;
+  description?: string;
+  footer?: string;
+  action?: string;
+  className?: string;
+}): string {
+  return `<article class="${cx("mw-card", options.className)}" data-slot="card">
+    ${options.title || options.description || options.action ? `<header class="mw-card__header"><div>${
+      options.title ? `<h2 class="mw-card__title">${escapeHtml(options.title)}</h2>` : ""
+    }${options.description ? `<p class="mw-card__description">${escapeHtml(options.description)}</p>` : ""}</div>${
+      options.action ?? ""
+    }</header>` : ""}
+    <div class="mw-card__panel">${options.body}</div>
+    ${options.footer ? `<footer class="mw-card__footer">${options.footer}</footer>` : ""}
+  </article>`;
+}
+
+export function renderScrollArea(options: { body: string; className?: string }): string {
+  return `<div class="${cx("mw-scroll", options.className)}" data-slot="scroll-area">${options.body}</div>`;
+}
+
+export function renderTable(options: {
+  head: ReadonlyArray<string>;
+  rows: ReadonlyArray<ReadonlyArray<string>>;
+  className?: string;
+}): string {
+  return `<div class="${cx("mw-table-wrap", options.className)}" data-slot="table"><table class="mw-table"><thead><tr>${
+    options.head.map((cell) => `<th>${escapeHtml(cell)}</th>`).join("")
+  }</tr></thead><tbody>${
+    options.rows.map((row) => `<tr>${row.map((cell) => `<td>${escapeHtml(cell)}</td>`).join("")}</tr>`).join("")
+  }</tbody></table></div>`;
+}
+
+export function renderCollapsible(options: { summary: string; body: string; open?: boolean; className?: string; attrs?: Record<string, AttrValue> }): string {
+  return `<details class="${cx("mw-collapsible", options.className)}" data-slot="collapsible"${options.open ? " open" : ""}${renderAttrs(options.attrs)}><summary>${escapeHtml(options.summary)}</summary><div class="mw-collapsible__body">${options.body}</div></details>`;
+}
+
+export function renderList(values: string[], empty: string): string {
+  if (values.length === 0) return `<p class="empty-row">${escapeHtml(uiText.text(empty))}</p>`;
+  return `<ul class="doc-list">${values.map((value) => `<li>${escapeHtml(value)}</li>`).join("")}</ul>`;
+}
+
+function safeDecodeSegment(segment: string): string {
+  try { return decodeURIComponent(segment); } catch { return segment; }
+}
+
+export function prefixLocalLinks(html: string, routePrefix: string): string {
+  // Global assets, settings, capabilities and onboarding keep their root URLs. Project settings use the __PROJECT_SETTINGS__ token.
+  // Only href itself is rewritten. Data attributes retain their own values.
+  const prefixed = routePrefix
+    ? html.replace(/(\s)href="\/(?!assets\/|locale(?:\?|")|projects\/|onboarding(?:[/?#"])|settings(?:[/?#"])|capabilities(?:[/?#"]))/g, `$1href="${routePrefix}/`)
+    : html;
+  const project = routePrefix ? encodeURIComponent(safeDecodeSegment(routePrefix.split("/")[2]!)) : "";
+  return prefixed
+    .replaceAll('href="__PROJECT_INDEX__"', 'href="/"')
+    .replaceAll('href="__SYSTEM_CAPABILITIES__"', `href="/settings/kit${project ? `?project=${project}` : ""}"`)
+    .replaceAll('href="__WORKBENCH_CSS__"', 'href="/assets/molis-work-workbench.css"')
+    .replaceAll('href="__PROJECT_SETTINGS__"', `href="${routePrefix ? `${routePrefix}/settings` : "/settings/projects"}"`)
+    .replaceAll('href="__PROJECT_RULES_SETTINGS__"', `href="/settings/authorizations?view=project-rules${project ? `&amp;project=${project}` : ""}"`)
+    .replaceAll('href="__SYSTEM_SETTINGS__"', `href="/settings/appearance${project ? `?project=${project}` : ""}"`);
+}
+
+/** Fill the frame's existing root once. The template belongs to this page. Escape any data inserted into it. */
+export function mountPluginStage(root: HTMLElement, input: { label: string; dataset: string; body: string }): void {
+  root.dataset.workSurfaceLabel = input.label;
+  root.setAttribute("data-" + input.dataset, "workbench");
+  root.setAttribute("data-" + input.dataset + "-stage-shell", "");
+  root.dataset.expanded = "false";
+  root.innerHTML = input.body;
 }

@@ -7,17 +7,20 @@ import { syncBuiltinESMExports } from "node:module";
 import { constants, promises as fs } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { readGitSummary as summaryOf, prepareGitOperation as prepareOf, readPullRequestSupport as prSupportOf, readConflictFile as conflictOf } from "@molis-ai/molis-work-plugin-git";
+import { readGitSummary as summaryOf, prepareGitOperation as prepareOf, readPullRequestSupport as prSupportOf, readConflictFile as conflictOf, readStatusOrDiff } from "@molis-ai/molis-work-plugin-git";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginVcsWriteClient } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
 import { gatedWriter, workspaceContext } from "./fixtures/test-vcs.js";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { PluginReviewField } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
-import { installTextForTest, say } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { installTextForTest, say, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 // Git words its cards and records as keys of its own language files; the assertions read them as a Chinese viewer would.
 const gitZh = new URL("../plugins/native/git/locales/zh.json", import.meta.url);
 installTextForTest({ locale: "zh", packs: [shippedPack(gitZh)] });
 const said = (ref: OwnedTextRef) => say.text(ref);
+const uncertain = (key: string) => (error: unknown) => error instanceof Error && "code" in error && error.code === "EFFECT_RECONCILE_REQUIRED"
+  && "text_key" in error && error.text_key === key && "recovery" in error && error.recovery === "check_result";
 const labelOf = (field: PluginReviewField) => said(field.label_text);
 const valueOf = (field: PluginReviewField) => field.value_text ? said(field.value_text) : field.value!;
 // The repository operations moved from the Host into the Git plugin (batch 109-2); they run here over a stand-in executor, and an
@@ -48,7 +51,12 @@ test("APR-08: a Git branch checks the original approval after asynchronous repos
   let current = true;
   const executing = prepared.execute(gatedWriter(prepared.writer(), () => assert.ok(current, "original approval revoked")));
   current = false;
-  await assert.rejects(executing, /original approval revoked/);
+  // The outcome is uncertain to the person (the folder may have changed); the refusal that stopped the run is kept as the cause.
+  await assert.rejects(executing, (error: Error & { code?: string; text_key?: string; recovery?: string }) => {
+    assert.deepEqual([error.code, error.text_key, error.recovery], ["EFFECT_RECONCILE_REQUIRED", "git.error.uncertain-branch-create", "check_result"]);
+    assert.match((error.cause as Error).message, /original approval revoked/);
+    return true;
+  });
   assert.equal((await git("branch", "--list", "reviewed")).stdout, ""); assert.equal((await git("branch", "--show-current")).stdout.trim(), "main");
   assert.equal(await readFile(path.join(root, "note"), "utf8"), "original\n");
 });
@@ -86,25 +94,25 @@ test("commit, branch, push and PR run only as reviewed, against the repository a
     assert.deepEqual(summary.remotes.map(remote => remote.name), ["origin"]); assert.deepEqual(summary.staged, []);
 
     // Commit: nothing staged is refused; a revision taken before staging is refused; the reviewed message is what lands.
-    await assert.rejects(prepareGitOperation(workspace, summary.revision, { action: "commit", message: "x" }), /暂存区是空的/);
+    await assert.rejects(prepareGitOperation(workspace, summary.revision, { action: "commit", message: "x" }), { code: "git.invalid", text_key: "git.error.nothing-staged" });
     await writeFile(path.join(root, "a.txt"), "one\ntwo\n"); await git("add", "a.txt");
-    await assert.rejects(prepareGitOperation(workspace, summary.revision, { action: "commit", message: "x" }), /仓库在你查看之后变化了/);
+    await assert.rejects(prepareGitOperation(workspace, summary.revision, { action: "commit", message: "x" }), { code: "git.changed", text_key: "git.error.changed-since-viewed" });
     summary = await readGitSummary(workspace);
     assert.deepEqual(summary.staged, [{ path: "a.txt", status: "M" }]);
-    await assert.rejects(prepareGitOperation(workspace, summary.revision, { action: "commit", message: "   " }), /请写提交说明/);
+    await assert.rejects(prepareGitOperation(workspace, summary.revision, { action: "commit", message: "   " }), { code: "git.invalid", text_key: "git.error.commit-message-missing" });
     const commit = await prepareGitOperation(workspace, summary.revision, { action: "commit", message: "Add a second line\n\n- a.txt" });
     assert.equal(commit.tool, "git-commit");
     assert.deepEqual(commit.fields.find(field => labelOf(field) === "暂存的文件"), { label_text: { owner: "920e5488-c8d1-41dc-a336-5bcfd3581a69", key: "git.review.field.staged" }, value: "M a.txt" });
     await writeFile(path.join(root, "b.txt"), "later\n"); await git("add", "b.txt");
-    await assert.rejects(commit.execute(), /审查期间变化了/, "a change after review stops the operation instead of committing something else");
+    await assert.rejects(commit.execute(), { code: "git.changed", text_key: "git.error.changed-during-review" }, "a change after review stops the operation instead of committing something else");
     await git("reset", "-q", "b.txt"); await rm(path.join(root, "b.txt"));
     assert.match(said(await commit.execute()), /^已提交 [0-9a-f]+ Add a second line$/);
     assert.equal((await git("log", "-1", "--format=%B")).stdout.trim(), "Add a second line\n\n- a.txt");
 
     // Branch: a bad or existing name is refused; creating switches when asked.
     summary = await readGitSummary(workspace);
-    await assert.rejects(prepareGitOperation(workspace, summary.revision, { action: "branch-create", name: "bad name", checkout: true }), /不是有效的分支名/);
-    await assert.rejects(prepareGitOperation(workspace, summary.revision, { action: "branch-create", name: "main", checkout: true }), /已经存在/);
+    await assert.rejects(prepareGitOperation(workspace, summary.revision, { action: "branch-create", name: "bad name", checkout: true }), { code: "git.invalid", text_key: "git.error.branch-name-invalid", text_args: { name: "bad name" } });
+    await assert.rejects(prepareGitOperation(workspace, summary.revision, { action: "branch-create", name: "main", checkout: true }), { code: "git.invalid", text_key: "git.error.branch-exists", text_args: { name: "main" } });
     assert.equal(said(await (await prepareGitOperation(workspace, summary.revision, { action: "branch-create", name: "feature/x", checkout: true })).execute()), "已新建并切换到「feature/x」");
     assert.equal((await readGitSummary(workspace)).branch, "feature/x");
 
@@ -115,18 +123,22 @@ test("commit, branch, push and PR run only as reviewed, against the repository a
     assert.match(said(await push.execute()), /^已推送到 origin：/);
     summary = await readGitSummary(workspace);
     assert.equal(summary.upstream, "origin/feature/x"); assert.equal(summary.ahead, 0);
-    await assert.rejects(prepareGitOperation(workspace, summary.revision, { action: "push", remote: "origin", set_upstream: false }), /没有需要推送的提交/);
+    await assert.rejects(prepareGitOperation(workspace, summary.revision, { action: "push", remote: "origin", set_upstream: false }), { code: "git.invalid", text_key: "git.error.push-nothing" });
     assert.equal((await exec("git", ["--git-dir", bare, "rev-parse", "feature/x"])).stdout.trim(), summary.head_commit);
 
     // PR: a remote that is not on GitHub is said plainly; with a GitHub remote and a signed-in CLI the PR is opened.
-    assert.match((await readPullRequestSupport(workspace)).message, /是本机路径/);
+    const local = await readPullRequestSupport(workspace);
+    assert.deepEqual(local.local_remote, { name: "origin", url: bare });
+    assert.equal(local.message, uiText.text("git.error.pr-support.local", local.local_remote));
+    await assert.rejects(prepareGitOperation(workspace, summary.revision, { action: "pr-create", base: "main", title: "t", body: "", draft: false }),
+      { code: "git.invalid", text_key: "git.error.pr-support.local", text_args: local.local_remote });
     await git("remote", "set-url", "origin", "https://github.com/acme/demo.git");
     const calls = path.join(home, "gh-calls.txt");
     await writeFile(path.join(bin, "gh"), `#!/bin/sh\necho "$@" >> "${calls}"\ncase "$1" in\n  --version) echo "gh version 2.0.0";;\n  auth) exit 0;;\n  pr) echo "https://github.com/acme/demo/pull/7";;\nesac\n`);
     await chmod(path.join(bin, "gh"), 0o755); process.env.PATH = `${bin}${path.delimiter}${originalPath}`;
     assert.equal((await readPullRequestSupport(workspace)).tool, "ready");
     summary = await readGitSummary(workspace);
-    await assert.rejects(prepareGitOperation(workspace, summary.revision, { action: "pr-create", base: "feature/x", title: "t", body: "", draft: false }), /目标分支不能是当前分支/);
+    await assert.rejects(prepareGitOperation(workspace, summary.revision, { action: "pr-create", base: "feature/x", title: "t", body: "", draft: false }), { code: "git.invalid", text_key: "git.error.pr-base-current" });
     const pr = await prepareGitOperation(workspace, summary.revision, { action: "pr-create", base: "main", title: "Add a second line", body: "Why and what", draft: true });
     assert.equal(said(await pr.execute()), "已建 PR：https://github.com/acme/demo/pull/7");
     // The executor takes gh's values only joined to their option (`--base=main`, S-git-plugin-command-scope allow-list), so a value is never read as an option.
@@ -148,19 +160,19 @@ test("merge and pull stop on conflicts for the person to resolve file by file; r
     await git("switch", "-q", "-c", "topic"); await writeFile(path.join(root, "a.txt"), "shared\ntopic line\n"); await git("commit", "-qam", "topic");
     await git("switch", "-q", "main"); await writeFile(path.join(root, "a.txt"), "shared\nmain line\n"); await git("commit", "-qam", "main");
     let summary = await readGitSummary(workspace);
-    await assert.rejects(prepareGitOperation(workspace, summary.revision, { action: "merge", branch: "main" }), /合并到它自己/);
-    await assert.rejects(prepareGitOperation(workspace, summary.revision, { action: "merge", branch: "nope" }), /没有本地分支/);
+    await assert.rejects(prepareGitOperation(workspace, summary.revision, { action: "merge", branch: "main" }), { code: "git.invalid", text_key: "git.error.merge-into-itself" });
+    await assert.rejects(prepareGitOperation(workspace, summary.revision, { action: "merge", branch: "nope" }), { code: "git.invalid", text_key: "git.error.local-branch-missing", text_args: { branch: "nope" } });
     const merge = await prepareGitOperation(workspace, summary.revision, { action: "merge", branch: "topic" });
     assert.equal(merge.tool, "git-merge");
     assert.match(said(await merge.execute()), /^有 1 个文件冲突：a\.txt。在 Git 面板逐个解决并提交/, "a merge that stops on conflicts says so rather than failing");
     summary = await readGitSummary(workspace);
     assert.equal(summary.merging, true); assert.deepEqual(summary.conflicted, ["a.txt"]);
-    await assert.rejects(prepareGitOperation(workspace, summary.revision, { action: "branch-switch", name: "topic" }), /未解决的冲突/);
+    await assert.rejects(prepareGitOperation(workspace, summary.revision, { action: "branch-switch", name: "topic" }), { code: "git.invalid", text_key: "git.error.unresolved-conflicts" });
     const conflict = await readConflictFile(workspace, "a.txt");
     assert.equal(conflict.conflicts, 1); assert.equal(conflict.ours, "main"); assert.match(conflict.text, /<<<<<<< HEAD\nmain line\n=======\ntopic line\n>>>>>>> topic/);
-    await assert.rejects(readConflictFile(workspace, "missing.txt"), /没有未解决的冲突/);
+    await assert.rejects(readConflictFile(workspace, "missing.txt"), { code: "git.invalid", text_key: "git.error.no-conflict" });
     // A resolution with a marker left is refused; one without is written and staged, and only then can the merge be committed.
-    await assert.rejects(prepareGitOperation(workspace, summary.revision, { action: "resolve", path: "a.txt", content: conflict.text }), /还有冲突标记/);
+    await assert.rejects(prepareGitOperation(workspace, summary.revision, { action: "resolve", path: "a.txt", content: conflict.text }), { code: "git.invalid", text_key: "git.error.resolution-has-markers" });
     // BP coding/git conflict markers: only a complete block is a conflict; a Markdown setext underline or a stray marker line is content.
     const setext = await prepareGitOperation(workspace, summary.revision, { action: "resolve", path: "a.txt", content: "Shared\n=======\nmain line\n>>>>>>> stray\n" });
     assert.equal(setext.tool, "git-resolve");
@@ -177,7 +189,7 @@ test("merge and pull stop on conflicts for the person to resolve file by file; r
     // Aborting returns to before the merge.
     await git("switch", "-q", "-c", "topic2", "HEAD~1"); await writeFile(path.join(root, "a.txt"), "shared\nother line\n"); await git("commit", "-qam", "topic2"); await git("switch", "-q", "main");
     summary = await readGitSummary(workspace);
-    await assert.rejects(prepareGitOperation(workspace, summary.revision, { action: "merge-abort" }), /没有进行中的合并/);
+    await assert.rejects(prepareGitOperation(workspace, summary.revision, { action: "merge-abort" }), { code: "git.invalid", text_key: "git.error.no-merge" });
     await (await prepareGitOperation(workspace, summary.revision, { action: "merge", branch: "topic2" })).execute();
     summary = await readGitSummary(workspace);
     assert.equal(said(await (await prepareGitOperation(workspace, summary.revision, { action: "merge-abort" })).execute()), "已放弃这次合并");
@@ -194,7 +206,7 @@ test("merge and pull stop on conflicts for the person to resolve file by file; r
     summary = await readGitSummary(workspace);
     // A tracked change blocks it; an untracked file does not.
     await writeFile(path.join(root, "a.txt"), "shared\nlocal line\nedited\n");
-    await assert.rejects(prepareGitOperation(workspace, (await readGitSummary(workspace)).revision, { action: "pull" }), /未提交的改动/);
+    await assert.rejects(prepareGitOperation(workspace, (await readGitSummary(workspace)).revision, { action: "pull" }), { code: "git.invalid", text_key: "git.error.uncommitted-before-merge" });
     await git("checkout", "--", "a.txt"); await writeFile(path.join(root, "notes.txt"), "untracked\n");
     summary = await readGitSummary(workspace);
     const pull = await prepareGitOperation(workspace, summary.revision, { action: "pull" });
@@ -236,8 +248,8 @@ for (const changed of ["url", "pushurl", "added-pushurl", "rewrite"] as const) {
     if (changed === "pushurl") await f.git("config", "remote.origin.pushurl", f.b);
     if (changed === "added-pushurl") await f.git("config", "--add", "remote.origin.pushurl", f.b);
     if (changed === "rewrite") { await f.git("config", "--unset-all", `url.${f.a}.insteadOf`); await f.git("config", `url.${f.b}.insteadOf`, "fixture-route:"); }
-    await assert.rejects(prepared.check(), /审查期间变化/);
-    await assert.rejects(prepared.execute(), /审查期间变化/);
+    await assert.rejects(prepared.check(), { code: "git.changed", text_key: "git.error.changed-during-review" });
+    await assert.rejects(prepared.execute(), { code: "git.changed", text_key: "git.error.changed-during-review" });
     assert.equal((await f.bare(f.a, "count-objects", "-v")).stdout, beforeA);
     assert.equal((await f.bare(f.b, "count-objects", "-v")).stdout, beforeB);
     await assert.rejects(f.bare(f.a, "show-ref"), { code: 1 }); await assert.rejects(f.bare(f.b, "show-ref"), { code: 1 });
@@ -280,8 +292,7 @@ test("W2-18-GIT-TARGET-04 a partial multi-target push retains the delivered comm
   await f.git("config", "--add", "remote.origin.pushurl", f.a); await f.git("config", "--add", "remote.origin.pushurl", f.b);
   const summary = await readGitSummary(f.workspace);
   const push = await prepareGitOperation(f.workspace, summary.revision, { action: "push", remote: "origin", set_upstream: true });
-  await assert.rejects(push.execute(), (error: unknown) => error instanceof Error && "code" in error
-    && error.code === "EFFECT_RECONCILE_REQUIRED" && /结果未确认/.test(error.message));
+  await assert.rejects(push.execute(), uncertain("git.error.uncertain-push"));
   assert.equal((await f.bare(f.a, "rev-parse", "refs/heads/main")).stdout.trim(), summary.head_commit);
   await assert.rejects(f.bare(f.b, "show-ref"), { code: 1 });
 });
@@ -307,12 +318,13 @@ for (const changed of ["body", "link", "parent-link", "directory"] as const) {
     if (changed === "directory") { await rm(f.file); await mkdir(f.file); }
     const now = await readGitSummary(f.workspace);
     assert.notEqual(now.revision, f.conflict.revision);
-    await assert.rejects(f.prepared.check(), /审查期间变化/);
-    await assert.rejects(f.prepared.execute(), /审查期间变化/);
+    await assert.rejects(f.prepared.check(), { code: "git.changed", text_key: "git.error.changed-during-review" });
+    await assert.rejects(f.prepared.execute(), { code: "git.changed", text_key: "git.error.changed-during-review" });
     assert.deepEqual(await readFile(f.index), f.beforeIndex);
     assert.equal(await readFile(sentinel, "utf8"), "EXTERNAL SENTINEL\n");
     if (changed === "body") assert.equal(await readFile(f.file, "utf8"), f.conflict.text + "user's later edit\n");
-    if (changed === "link" || changed === "parent-link" || changed === "directory") await assert.rejects(readConflictFile(f.workspace, "nested/a.txt"), /链接|普通|冲突/);
+    if (changed === "link" || changed === "parent-link" || changed === "directory") await assert.rejects(readConflictFile(f.workspace, "nested/a.txt"),
+      { code: "git.invalid", text_key: changed === "directory" ? "git.error.conflict-not-utf8" : "git.error.conflict-not-file" });
   });
 }
 
@@ -349,7 +361,7 @@ test("W2-18-GIT-CONFLICT-02 no-follow rejects a link installed at the final writ
   try {
     // The index goes first (a busy index refuses before any body write, CONFLICT-03), so a write refused after it is left to be checked,
     // not retried.
-    await assert.rejects(f.prepared.execute(), (error: unknown) => (error as { code?: unknown }).code === "EFFECT_RECONCILE_REQUIRED");
+    await assert.rejects(f.prepared.execute(), uncertain("git.error.uncertain-resolve"));
   } finally { fs.open = open; syncBuiltinESMExports(); }
   assert.equal(swapped, true);
   assert.equal(await readFile(sentinel, "utf8"), "KEEP EXTERNAL\n");
@@ -419,7 +431,7 @@ test("S-53 reading the repository and preparing a review run no filter, fsmonito
     const summary = await readGitSummary(f.workspace);
     assert.equal(summary.branch, "main", "the read is of the granted repository, not where the inherited variables point");
     assert.equal(summary.unstaged, 2, "the edited files count; the submodule's work tree is not opened");
-    await assert.rejects(prepareGitOperation(f.workspace, summary.revision, { action: "merge", branch: "topic" }), /工作区有未提交的改动/);
+    await assert.rejects(prepareGitOperation(f.workspace, summary.revision, { action: "merge", branch: "topic" }), { code: "git.invalid", text_key: "git.error.uncommitted-before-merge" });
   } finally {
     for (const [key, value] of Object.entries(saved)) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }
   }
@@ -488,8 +500,7 @@ test("F-hc2-21: post-dispatch failures in commit and pr-create surface EFFECT_RE
   await writeFile(path.join(f.root, "nested", "a.txt"), "changed\n");
   await f.git("add", "nested/a.txt");
   const commit = await prepareGitOperation(f.workspace, (await readGitSummary(f.workspace)).revision, { action: "commit", message: "Hook fails after dispatch" });
-  await assert.rejects(commit.execute(), (error: unknown) => error instanceof Error && "code" in error
-    && error.code === "EFFECT_RECONCILE_REQUIRED" && /结果未确认/u.test(error.message));
+  await assert.rejects(commit.execute(), uncertain("git.error.uncertain-commit"));
 
   await f.git("config", "--unset", "core.hooksPath");
   await f.git("commit", "-qm", "clean commit");
@@ -505,9 +516,27 @@ test("F-hc2-21: post-dispatch failures in commit and pr-create surface EFFECT_RE
     const pr = await prepareGitOperation(f.workspace, (await readGitSummary(f.workspace)).revision, {
       action: "pr-create", base: "main", title: "Dropped PR", body: "", draft: false,
     });
-    await assert.rejects(pr.execute(), (error: unknown) => error instanceof Error && "code" in error
-      && error.code === "EFFECT_RECONCILE_REQUIRED" && /结果未确认/u.test(error.message));
+    await assert.rejects(pr.execute(), (error: unknown) => {
+      assert.ok(error instanceof Error && uncertain("git.error.uncertain-pr")(error));
+      assert.ok(error.cause instanceof ActionError);
+      assert.equal(error.cause.code, "git.run_failed");
+      assert.equal(error.cause.text_key, "git.error.command-failed");
+      assert.doesNotMatch([error.message, error.cause.message, JSON.stringify(error), JSON.stringify(error.cause)].join("\n"), /connection dropped/);
+      return true;
+    });
   } finally {
     process.env.PATH = originalPath;
   }
+});
+
+test("PR-09 / P0-09: readStatusOrDiff refuses credential files on both index and worktree sides", async t => {
+  const f = await isolatedRepository(t);
+  await writeFile(path.join(f.root, ".env"), "SECRET=1\n");
+  await writeFile(path.join(f.root, "id_rsa"), "PRIVATE\n");
+  await f.git("add", ".env");
+  const ctx = workspaceContext(f.workspace);
+  const indexDiff = await readStatusOrDiff(ctx, { kind: "diff", workspace_id: f.workspace.workspace_id, path: [".env"], side: "index" });
+  assert.equal(indexDiff.outcome, "denied");
+  const worktreeDiff = await readStatusOrDiff(ctx, { kind: "diff", workspace_id: f.workspace.workspace_id, path: ["id_rsa"], side: "worktree" });
+  assert.equal(worktreeDiff.outcome, "denied");
 });

@@ -1,13 +1,9 @@
 import type { PluginWorkbenchRegistration, PluginRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
-import { WORK_BRIEF_CLIENT_FACTORY_SCRIPT } from "./client.js";
 import { workBriefManifest } from "./manifest.js";
 import { createWorkBriefPlugin } from "./plugin.js";
 import { workBriefUiContribution } from "./ui.js";
 
-/**
- * This plugin's entry in the built-in catalog (W5-02). `node scripts/generate-plugin-registry.mjs` lists it in
- * apps/workbench/src/builtin-plugins.ts; change the entry here, then regenerate.
- */
+/** Build input for this package. The application loads its installed files. */
 export const registration: PluginRegistration = {
   manifest: workBriefManifest,
   create: createWorkBriefPlugin,
@@ -15,8 +11,9 @@ export const registration: PluginRegistration = {
   factory_export: "createWorkBriefPlugin",
 };
 
-/** This plugin's own workbench entry: its stage contributions, frame stylesheet and page client. */
+/** The browser loads the page module, with its stylesheet, when this view opens. */
 export const workbench: PluginWorkbenchRegistration = {
   order: 28,
-  contributions: [workBriefUiContribution], clientFactory: WORK_BRIEF_CLIENT_FACTORY_SCRIPT,
+  contributions: [workBriefUiContribution],
+  clientFactory: new URL("./client.mjs", import.meta.url),
 };

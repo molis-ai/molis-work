@@ -1,165 +1,29 @@
-export { PAGES_UI_CONTRIBUTION_ID, pagesUiContribution, pagesUiDescriptor, renderPagesWorkbench } from "./ui.js";
-export type { PagesUiModel, PagesUiPrimitives, PagesUiSurface } from "./ui.js";
-import { PAGES_STYLES as PAGES_BASE_STYLES } from "./styles.js";
-import { PAGES_COMMENT_STYLES } from "./comment-side-view.js";
-import { PAGES_IMPORT_STYLES } from "./import-styles.js";
-/** Pages' stylesheet: the workbench, and its own import dialog (restored 2026-10-03 at the user's request). */
-export const PAGES_STYLES = PAGES_BASE_STYLES + PAGES_IMPORT_STYLES + PAGES_COMMENT_STYLES;
-export { pagesPrompts } from "./prompts.js";
-export { PAGES_CLIENT_FACTORY_SCRIPT } from "./client.js";
-export { PAGES_PLUGIN_ID, pagesManifest } from "./manifest.js";
-export { pagesSkills } from "./skills.js";
-export { ownPagesStores, PagesStore, PAGES_DATABASE } from "./store.js";
+
+
+export { PAGES_UI_CONTRIBUTION_ID, pagesUiContribution } from "./ui.js";
+export { PAGES_STYLES } from "./styles.js";
+export { PAGES_PLUGIN_ID, pagesManifest, pagesPrompts, pagesSkills } from "./manifest.js";
+export { PAGES_DATABASE, PagesStore } from "./store.js";
+export type { PagesImportDocumentsInput, PagesSql, PagesSqlValue, PagesStores } from "./store.js";
 export { createPagesPlugin } from "./plugin.js";
-export type { PagesSql, PagesSqlValue, PagesStores } from "./store.js";
-export type { PagesImportDocumentsInput } from "./store.js";
-export { pagesSyncDeclaration } from "./sync-declaration.js";
-export { generatePagesFromMaterials } from "./generate.js";
-export { preparePagesImport } from "./import-files.js";
+export { createPagesSyncContent, pagesCollection, pagesSyncDeclaration } from "./replication.js";
+export { generatePagesFromMaterials, importOnboardingDocuments, runPagesAi } from "./operations.js";
+export { preparePagesImport } from "./import-content.js";
+export type { PreparedPagesImport, PreparedPagesImportDocument } from "./import-content.js";
 export type { PagesImportFile } from "./action-schema.js";
-export type { PreparedPagesImportDocument, PreparedPagesImport } from "./import-files.js";
-export { pagesErrors } from "./error.js";
-export { EMPTY_PAGES_BODY, parsePagesBody } from "./document.js";
+export { EMPTY_PAGES_BODY, extractFromPagesBody, pagesErrors, parsePagesBody } from "./document.js";
 export { PAGES_TEMPLATES, pagesTemplateById, pagesTemplateSummaries } from "./templates.js";
 export { emptyDoc, nodeFromUnknown, pagesNodeJSON, pagesSchema, safePagesColumnShare, safePagesColumnWidth, safePagesHeadingLevel } from "./schema.js";
 export { columnDropAnchor, dragRows, nodesInSpan, nudgeSpan, placeCopySpan, previewCopySpan, previewDrop, previewSpan, reorderTopLevel, spanRoots } from "./reorder.js";
-export { convertedBlocks, convertedNodes } from "./convert.js";
+export { blockPlaceholder, convertedBlocks, convertedNodes, findHits, replaceAllFindHits, replaceFindHit, stepFindHit } from "./convert.js";
 export { scrollChildIntoView } from "./floating.js";
-export { linkClickOpens, safePagesHref } from "./link.js";
-export { blocksFromMarkdown, markdownLooksStructured, nodesForSpanPaste, pasteMarkdown, pastePlain, pasteUrl } from "./paste-markdown.js";
-export { importOnboardingDocuments } from "./onboarding-documents.js";
-export { nodesToMarkdown } from "./to-markdown.js";
-export { blocksFromPaste, pasteHtml } from "./paste-html.js";
-export { acceptedImageFile, bookmarkLabel, imageAlt, safePagesBookmarkTitle, safePagesImageCaption, safePagesImageSrc, safePagesImageWidth } from "./link.js";
-export { findHits, replaceAllFindHits, replaceFindHit, stepFindHit } from "./find.js";
+export { PAGES_AI_COMMANDS, PAGES_CALLOUT_ICONS, PAGES_CODE_LANGUAGES, PAGES_TONES, acceptedImageFile, bookmarkLabel, calloutIconFor, imageAlt, linkClickOpens, safePagesBookmarkTitle, safePagesCalloutIcon, safePagesCalloutTone, safePagesHref, safePagesImageCaption, safePagesImageSrc, safePagesImageWidth, safePagesLanguage, safePagesTone, toneFromCssColor } from "./schema-attrs.js";
+export { blocksFromMarkdown, markdownLooksStructured } from "./written-markdown.js";
+export { blocksFromPaste, nodesForSpanPaste, nodesToMarkdown, pasteHtml, pasteMarkdown, pastePlain, pasteUrl } from "./markdown.js";
 export { addTableColumn, addTableRow, atLastTableCell, deleteTableColumn, deleteTableRow, moveTableColumn, moveTableEdge, moveTableRow, setColumnWidth, tableEdgeTarget, toggleHeaderRow } from "./table-edit.js";
-export { PAGES_TONES, safePagesTone, toneFromCssColor } from "./tone.js";
-export { blockPlaceholder } from "./placeholder.js";
-export { PAGES_CODE_LANGUAGES, safePagesLanguage } from "./code-language.js";
-export { PAGES_CALLOUT_ICONS, calloutIconFor, safePagesCalloutIcon, safePagesCalloutTone } from "./callout.js";
-export {
-  deleteBlock,
-  deleteRow,
-  deleteSpan,
-  duplicateBlock,
-  duplicateRow,
-  activeList,
-  listKindAt,
-  headingLevelAt,
-  addColumn,
-  nudgeColumnShare,
-  applyList,
-  applyListSelection,
-  applyHeading,
-  applyTurn,
-  applySlash,
-  clearInlineMarks,
-  collapseEmptyColumn,
-  commentAt,
-  setComment,
-  columnEdgeTarget,
-  commitGap,
-  duplicateEnclosingRow,
-  duplicateSpan,
-  enterHeading,
-  enterInToggle,
-  exitWrappedBlock,
-  indentListItem,
-  indentUnderPrevious,
-  indentItemGroup,
-  insertImage,
-  setImageWidth,
-  setImageCaption,
-  setBookmarkTitle,
-  insertHardBreak,
-  insertSlashBelow,
-  insertCodeIndent,
-  leaveCodeDown,
-  leaveEmptyCodeLine,
-  leaveCodeUp,
-  continuePastEnd,
-  continueBeforeStart,
-  selectNeighborAtom,
-  linkAt,
-  markdownBlock,
-  markdownLink,
-  markdownTask,
-  markdownWrapMark,
-  moveColumnEdge,
-  moveBlock,
-  moveRow,
-  moveSpan,
-  copyDragSpan,
-  outdentListItem,
-  outdentFromContainer,
-  removeCodeIndent,
-  replaceEnclosingRow,
-  revealHeading,
-  headingIndexAt,
-  replaceSelectedBlock,
-  replaceSpan,
-  replaceSpanWithNodes,
-  deleteSelectedBlock,
-  docStart,
-  tripleClickSelection,
-  moveSelectedBlock,
-  collapseSelectedBlock,
-  insertAfterSelectedBlock,
-  insertAfterSpan,
-  hardBreakAtSpanEnd,
-  selectBlockThenAll,
-  selectEnclosingBlock,
-  menuKey,
-  hoverMenuIndex,
-  blockMenuShortcut,
-  blockMenuTarget,
-  popEscape,
-  blockMenuKey,
-  handleAnchor,
-  hoverPosAfter,
-  blockSpanStep,
-  blockSpanFromSelection,
-  blockSpanFromRange,
-  blockSpanToRow,
-  spanIsGroup,
-  slashSession,
-  dismissedMenuRange,
-  splitTaskItem,
-  setBlockTone,
-  setRowsTone,
-  setCalloutStyle,
-  setToggleOpen,
-  toggleTaskChecked,
-  flipTaskAt,
-  focusBelowContent,
-  toggleTaskGroup,
-  setLink,
-  setTone,
-  toggleInlineMark,
-  toggleSpanMark,
-  markCovers,
-  toneCovers,
-  toneAt,
-  turnBlockInto,
-  turnRowInto,
-  turnSpanInto,
-  turnGroup,
-  clearSpanMarks,
-  unwrapAtStart,
-  unwrapColumns,
-} from "./commands.js";
-export { extractFromPagesBody } from "./extract.js";
-export { PAGES_AI_COMMANDS } from "./ai.js";
-export { runPagesAi } from "./ai-run.js";
-
-export { pagesContentActions, createPagesContentHandlers } from "./content-actions.js";
-
-export { pagesActions, PAGES_ACTIONS, PAGES_ACTION_PERMISSIONS, PAGES_SUBJECT_KIND, PAGES_FOLDER_KIND, createPagesActionHandlers } from "./actions.js";
+export { activeList, addColumn, applyHeading, applyList, applyListSelection, applySlash, applyTurn, blockMenuKey, blockMenuShortcut, blockMenuTarget, blockSpanFromRange, blockSpanFromSelection, blockSpanStep, blockSpanToRow, clearInlineMarks, clearSpanMarks, collapseEmptyColumn, collapseSelectedBlock, columnEdgeTarget, commentAt, commitGap, continueBeforeStart, continuePastEnd, copyDragSpan, deleteBlock, deleteRow, deleteSelectedBlock, deleteSpan, dismissedMenuRange, docStart, duplicateBlock, duplicateEnclosingRow, duplicateRow, duplicateSpan, enterHeading, enterInToggle, exitWrappedBlock, flipTaskAt, focusBelowContent, handleAnchor, hardBreakAtSpanEnd, headingIndexAt, headingLevelAt, hoverMenuIndex, hoverPosAfter, indentItemGroup, indentListItem, indentUnderPrevious, insertAfterSelectedBlock, insertAfterSpan, insertCodeIndent, insertHardBreak, insertImage, insertSlashBelow, leaveCodeDown, leaveCodeUp, leaveEmptyCodeLine, linkAt, listKindAt, markCovers, markdownBlock, markdownLink, markdownTask, markdownWrapMark, menuKey, moveBlock, moveColumnEdge, moveRow, moveSelectedBlock, moveSpan, nudgeColumnShare, outdentFromContainer, outdentListItem, popEscape, removeCodeIndent, replaceEnclosingRow, replaceSelectedBlock, replaceSpan, replaceSpanWithNodes, revealHeading, selectBlockThenAll, selectEnclosingBlock, selectNeighborAtom, setBlockTone, setBookmarkTitle, setCalloutStyle, setComment, setImageCaption, setImageWidth, setLink, setRowsTone, setToggleOpen, setTone, slashSession, spanIsGroup, splitTaskItem, toggleInlineMark, toggleSpanMark, toggleTaskChecked, toggleTaskGroup, toneAt, toneCovers, tripleClickSelection, turnBlockInto, turnGroup, turnRowInto, turnSpanInto, unwrapAtStart, unwrapColumns } from "./commands.js";
+export { createPagesContentHandlers, pagesContentActions } from "./content-actions.js";
+export { PAGES_ACTIONS, PAGES_ACTION_PERMISSIONS, PAGES_FOLDER_KIND, PAGES_SUBJECT_KIND, createPagesActionHandlers, pagesActions } from "./actions.js";
 export type { PagesActionPorts } from "./actions.js";
-
-export { pagesCommentActions, createPagesCommentHandlers } from "./comment-actions.js";
-export { pageAnnotations } from "./comments-store.js";
-
-export {createPagesSyncContent} from './sync-content.js';
-
-export { pagesCollection } from "./replication.js";
+export { createPagesCommentHandlers, pagesCommentActions } from "./comment-actions.js";
+export { pageAnnotations } from "./store-support.js";

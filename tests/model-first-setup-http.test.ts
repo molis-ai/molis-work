@@ -1,3 +1,4 @@
+import { resolveActionErrorText } from "@molis-ai/molis-work-host-base";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { randomUUID } from "node:crypto";
@@ -7,7 +8,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { startModelStandIn } from "./fixtures/model-stand-in.js";
-import { MINIMAX_ANTHROPIC_BASE_URL, MODEL_PROVIDER_TEMPLATES, hostCompleteText, modelProviderTemplate, withConnectorConnections, type HostTextOptions } from "@molis-ai/molis-work-app-local-host";
+import { hostCompleteText, type HostTextOptions, MINIMAX_ANTHROPIC_BASE_URL, MODEL_PROVIDER_TEMPLATES, modelProviderTemplate } from "@molis-ai/molis-work-app-local-host";
+import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 
 /**
  * First-time model setup, through the production routes: the templates the settings page offers, and the one connectivity
@@ -21,6 +23,11 @@ const wrongKey = "stand-in-wrong-key-0123456789";
 
 interface SettingsList { providers: { provider_id: string; display_name: string; models: { model_id: string }[] }[];
   health: { provider_id: string; status: string; last_check?: { at: string; outcome: string; code?: string; current: boolean } }[] }
+
+function refusal(body: Record<string, unknown>, code: string, text_key: string, text_args?: Record<string, string | number>) {
+  assert.deepEqual([body.code, body.text_key, body.text_args], [code, text_key, text_args]);
+  assert.equal(body.error, resolveActionErrorText({ text_key, text_args }, "zh"));
+}
 
 async function withHost(run: (host: {
   origin: string;
@@ -72,7 +79,8 @@ test("没有模型时设置页给出一键模板；模板只预填地址、格�
     assert.equal((empty.match(/data-model-template=/g) ?? []).length, MODEL_PROVIDER_TEMPLATES.length, "每个模板一个按钮，没有别的");
     for (const template of MODEL_PROVIDER_TEMPLATES) if (template.base_url !== "") assert.ok(!empty.includes(new URL(template.base_url).host), `${template.template_id}: 页面数据只带显示名，厂商地址留在宿主`);
     assert.match(empty, /data-model-add-provider/, "空状态下仍可以手填一个");
-    assert.match(empty, /还没有配置供应商/);
+    for (const label of ["云端供应商", "本机模型", "兼容接口", "手动配置"]) assert.ok(empty.includes(label), label);
+    assert.doesNotMatch(empty, /data-model-detail=|data-model-provider-remove/, "选择供应商前没有正在编辑的表单");
     assert.ok(MODEL_PROVIDER_TEMPLATES.some((t) => t.api_format === "anthropic-messages") && MODEL_PROVIDER_TEMPLATES.some((t) => t.api_format === "openai-chat-completions"), "Prologue 支持的两种格式都有模板");
     // 模板只写供应商现行文档列出的名字和地址：停用的名字在一键流程里要到保存时才被发现，太晚。
     const retired = new Set(["deepseek-chat", "deepseek-reasoner"]);
@@ -92,6 +100,7 @@ test("没有模型时设置页给出一键模板；模板只预填地址、格�
     assert.match(deepseek, /value="https:\/\/api\.deepseek\.com"/);
     assert.match(deepseek, /value="openai-chat-completions" selected/);
     assert.match(deepseek, /data-model-id value="deepseek-flash"/);
+    assert.match(deepseek, /data-model-no-thinking checked/, "DeepSeek thinks unless told not to, so its template says it can be told");
     assert.match(deepseek, /aria-pressed="true"[^>]*data-model-template="deepseek"/, "选中的模板亮着");
     assert.equal((deepseek.match(/aria-pressed="true"[^>]*data-model-template=/g) ?? []).length, 1);
     assert.match(deepseek, /还差 API Key。/);
@@ -136,13 +145,13 @@ test("MiniMax 在设置页的模板和开发环境的默认是同一个国内地
   });
 });
 
-test("联网说明（NETWORK.md 与 NETWORK.en.md）写的开发默认地址就是代码读的那个常量", async () => {
-  // 这两页是给人看的“会联网去哪里”清单；MINIMAX_API_KEY 的开发默认是其中一条，地址变了文字要跟着变。
-  for (const file of ["NETWORK.md", "NETWORK.en.md"]) {
+test("the network reference (NETWORK.md) names the development default address the code reads", async () => {
+  // The page lists where Molis Work connects; the MINIMAX_API_KEY development default is one entry, so its text follows the address.
+  for (const file of ["NETWORK.md"]) {
     const text = await readFile(new URL(`../docs/platform/${file}`, import.meta.url), "utf8");
     const line = text.split("\n").find((candidate) => candidate.includes("MINIMAX_API_KEY"));
-    assert.ok(line, `${file} 写了 MINIMAX_API_KEY 这条开发路径`);
-    assert.ok(line.includes(MINIMAX_ANTHROPIC_BASE_URL), `${file}：开发默认地址要写成 ${MINIMAX_ANTHROPIC_BASE_URL}，设置页模板和环境变量路径读的是同一个常量`);
+    assert.ok(line, `${file} names the MINIMAX_API_KEY development path`);
+    assert.ok(line.includes(MINIMAX_ANTHROPIC_BASE_URL), `${file}: the development default address must read ${MINIMAX_ANTHROPIC_BASE_URL}, the constant both the settings template and the environment path read`);
   }
 });
 
@@ -173,10 +182,7 @@ test("保存时检查连接：没通过什么都不留；通过才保存，并�
       // The key the provider rejects: a reason the person can act on, and nothing saved as working.
       const failed = await save("first", form(standIn.baseUrl, models, { api_key: wrongKey, check_connection: true }));
       assert.equal(failed.status, 400);
-      const message = String(failed.json.error);
-      assert.match(message, /连接检查没有通过，所以没有保存/);
-      assert.match(message, /服务拒绝了这个 API Key（401）/);
-      assert.match(message, /填写的内容还在/);
+      refusal(failed.json, "model_provider.key_rejected", "workbench.model-provider-setup.error.save-key", { status: 401 });
       assert.equal(failed.text.includes(wrongKey), false, "错误里不带密钥");
       assert.deepEqual((await providers()).providers, [], "供应商没有保存");
       assert.deepEqual(await connections(), [], "输入的密钥没有变成连接");
@@ -268,7 +274,8 @@ test("本人在设置页改了地址：已存的密钥跟着去新地址并改�
       assert.equal((await save("q", form(other.baseUrl, models, { connection_id: connectionId, check_connection: true }))).status, 200);
       const shared = await save("p", form(third.baseUrl, models, { connection_id: connectionId, check_connection: true }));
       assert.equal(shared.status, 400);
-      assert.match(String(shared.json.error), /别处还在用|used elsewhere/);
+      refusal(shared.json, "model_provider.connection_pinned", "workbench.model-provider-setup.connection-used-elsewhere-pinned-reach-origin-create-new",
+        { pinned: other.origin, origin: third.origin });
       assert.equal(third.requests.length, 0, "没有任何请求到过新地址");
       // 钉还在原处：在原地址保存照常。
       assert.equal((await save("p", form(other.baseUrl, models, { connection_id: connectionId, display_name: "原地址", check_connection: true }))).status, 200);
@@ -286,15 +293,15 @@ test("连不上、没填模型 ID、没要求检查：各自的结果", async ()
     await withHost(async ({ save, providers }) => {
       const refused = await save("p", form(`http://127.0.0.1:${closedPort}/v1`, [{ model_id: "m", enabled: true }], { api_key: goodKey, check_connection: true }));
       assert.equal(refused.status, 400);
-      assert.match(String(refused.json.error), /连不上这个地址：对方没有在监听/);
+      refusal(refused.json, "model_provider.unreachable", "workbench.model-provider-setup.error.save-offline");
 
       const blank = await save("p", form(standIn.baseUrl, [{ model_id: "  ", enabled: true }], { api_key: goodKey, check_connection: true }));
       assert.equal(blank.status, 400);
-      assert.match(String(blank.json.error), /请填写模型 ID/);
+      refusal(blank.json, "model_provider.setup_invalid", "workbench.model-provider-setup.enter-model-id-model-name-provider-s-documentation");
 
       const none = await save("p", form(standIn.baseUrl, [], { api_key: goodKey, check_connection: true }));
       assert.equal(none.status, 400);
-      assert.match(String(none.json.error), /先添加一个模型 ID/);
+      refusal(none.json, "model_provider.setup_invalid", "workbench.model-provider-setup.no-model-yet-add-model-id-model-name");
 
       assert.deepEqual((await providers()).providers, [], "以上都没有留下供应商");
       assert.equal(standIn.requests.length, 0, "没填模型 ID 时不联网");
@@ -331,7 +338,7 @@ test("没有连接的供应商不能借检查把旧密钥发到新地址：改�
       // The address changes and no key is typed: the old key is not read, not sent, and the form says what to do.
       const moved = await save("legacy", form(other.baseUrl, models, { check_connection: true }));
       assert.equal(moved.status, 400);
-      assert.match(String(moved.json.error), /读不到已保存的密钥，请重新填写 API Key/);
+      refusal(moved.json, "model_provider.setup_invalid", "workbench.model-provider-setup.saved-key-could-not-be-read-enter-api");
       assert.equal(moved.text.includes(goodKey), false);
       assert.equal(other.requests.length, 0, "nothing reached the newly typed address");
       assert.equal(pinned.requests.length, 0, "nothing reached the old address either");
@@ -343,8 +350,12 @@ test("没有连接的供应商不能借检查把旧密钥发到新地址：改�
       assert.equal(extra.status, 400);
       assert.equal(pinned.requests.length, 0);
 
-      // Nothing about reaching the provider changed: a rename saves without a request, as before.
-      const renamed = await save("legacy", form(pinned.baseUrl, models, { display_name: "改了名字", check_connection: true }));
+      // An unverified provider without a connection cannot pass "Save and check"; plain Save renames without a network request.
+      const checkedRename = await save("legacy", form(pinned.baseUrl, models, { display_name: "改了名字", check_connection: true }));
+      assert.equal(checkedRename.status, 400);
+      refusal(checkedRename.json, "model_provider.setup_invalid", "workbench.model-provider-setup.saved-key-could-not-be-read-enter-api");
+      assert.equal(pinned.requests.length, 0);
+      const renamed = await save("legacy", form(pinned.baseUrl, models, { display_name: "改了名字", check_connection: false }));
       assert.equal(renamed.status, 200, renamed.text);
       assert.equal(renamed.json.checked, false);
       assert.equal(pinned.requests.length, 0);
@@ -400,8 +411,10 @@ test("英文界面里，检查失败的原因也是英文", async () => {
         body: JSON.stringify(form(standIn.baseUrl, [{ model_id: "m", enabled: true }], { api_key: wrongKey, check_connection: true })),
       });
       assert.equal(response.status, 400);
-      const { error } = await response.json() as { error: string };
-      assert.match(error, /The connection check did not pass, so nothing was saved\. The service rejected this API key \(401\)/);
+      const body = await response.json() as Record<string, unknown>;
+      const [text_key, text_args] = ["workbench.model-provider-setup.error.save-key", { status: 401 }] as const;
+      assert.deepEqual([body.code, body.text_key, body.text_args], ["model_provider.key_rejected", text_key, text_args]);
+      assert.equal(body.error, resolveActionErrorText({ text_key, text_args }, "en"));
     });
   } finally { await standIn.close(); }
 });
@@ -435,7 +448,8 @@ test("PF-A04 ASC-53 上次检查跟着供应商走：保存时的检查记下来
       assert.equal(tested.status, 400);
       // The manual test says what a save would say, in words, not the provider's raw error.
       const testedText = await tested.text();
-      assert.match(testedText, /服务拒绝了这个 API Key（401）/);
+      const refusal = JSON.parse(testedText);
+      assert.deepEqual([refusal.code, refusal.text_key], ["model_provider.key_rejected", "common.error.model-auth"]);
       assert.doesNotMatch(testedText, /MODEL_HTTP_ERROR|provider rejected/);
       const listed = await providers();
       const failed = listed.health.find(entry => entry.provider_id === "q")?.last_check;
@@ -474,4 +488,59 @@ test("BLIND-16 BLIND-18 D-30 没有密钥也能保存；本机免密钥的模型
       assert.equal(local.requests[1]!.offeredKey, "");
     });
   } finally { await local.close(); }
+});
+
+test("保存并检查只跳过当前已验证通过的供应商：仅保存过或上次检查失败时仍执行检查", async () => {
+  const standIn = await startModelStandIn(goodKey);
+  try {
+    await withHost(async ({ origin, save, providers }) => {
+      const models = [{ model_id: "model-a", enabled: true }];
+      // Saved without checking -> unchanged Save & Check MUST run the connection check.
+      const savedOnly = await save("unchecked", form(standIn.baseUrl, models, { api_key: goodKey, check_connection: false }));
+      assert.equal(savedOnly.status, 200, savedOnly.text);
+      assert.equal(savedOnly.json.checked, false);
+      assert.equal(standIn.requests.length, 0);
+      assert.equal((await providers()).health.find((entry) => entry.provider_id === "unchecked")?.last_check, undefined);
+
+      const checkedNow = await save("unchecked", form(standIn.baseUrl, models, { check_connection: true }));
+      assert.equal(checkedNow.status, 200, checkedNow.text);
+      assert.equal(checkedNow.json.checked, true);
+      assert.equal(standIn.requests.length, 1, "unchecked provider runs connection check on unchanged Save & Check");
+      const verifiedCheck = (await providers()).health.find((entry) => entry.provider_id === "unchecked")?.last_check;
+      assert.equal(verifiedCheck?.outcome, "connected");
+      assert.equal(verifiedCheck?.current, true);
+
+      // Once verified (current + connected), renaming skips re-checking.
+      const renamed = await save("unchecked", form(standIn.baseUrl, models, { display_name: "已验证改名", check_connection: true }));
+      assert.equal(renamed.status, 200, renamed.text);
+      assert.equal(renamed.json.checked, false);
+      assert.equal(standIn.requests.length, 1);
+
+      // A second verified provider (not index 0 in catalog health) also skips re-checking on rename.
+      assert.equal((await save("second-ok", form(standIn.baseUrl, models, { api_key: goodKey, check_connection: true }))).status, 200);
+      assert.equal(standIn.requests.length, 2);
+      const secondRename = await save("second-ok", form(standIn.baseUrl, models, { display_name: "第二个已验证", check_connection: true }));
+      assert.equal(secondRename.status, 200, secondRename.text);
+      assert.equal(secondRename.json.checked, false);
+      assert.equal(standIn.requests.length, 2);
+
+      // Failed /test -> unchanged Save & Check MUST run the connection check instead of silently skipping.
+      assert.equal((await save("failed", form(standIn.baseUrl, models, { api_key: wrongKey, check_connection: false }))).status, 200);
+      const tested = await fetch(`${origin}/api/settings/models/failed/test`, {
+        method: "POST",
+        headers: { origin, "content-type": "application/json", "x-molis-work-idempotency-key": randomUUID(), "x-molis-work-control-token": controlToken },
+        body: JSON.stringify({ model_id: "model-a" }),
+      });
+      assert.equal(tested.status, 400);
+      assert.equal(standIn.requests.length, 3);
+      const failedCheck = (await providers()).health.find((entry) => entry.provider_id === "failed")?.last_check;
+      assert.equal(failedCheck?.outcome, "failed");
+      assert.equal(failedCheck?.current, true);
+
+      const rechecked = await save("failed", form(standIn.baseUrl, models, { check_connection: true }));
+      assert.equal(rechecked.status, 400);
+      refusal(rechecked.json, "model_provider.key_rejected", "workbench.model-provider-setup.error.save-key", { status: 401 });
+      assert.equal(standIn.requests.length, 4, "failed provider runs connection check on unchanged Save & Check");
+    });
+  } finally { await standIn.close(); }
 });

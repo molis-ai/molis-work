@@ -6,8 +6,11 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { WebSocket, WebSocketServer } from "ws";
 
-import { attachMolisWorkBrowserSocket, BrowserHost } from "@molis-ai/molis-work-app-local-host";
+import { attachMolisWorkBrowserSocket } from "@molis-ai/molis-work-app-local-host";
+import { BrowserHost } from "@molis-ai/molis-work-service-browser";
+import { readErrorWord } from "@molis-ai/molis-work-host-base";
 import { BROWSER_SOCKET_PATH, type BrowserClientMessage, type BrowserServerMessage } from "@molis-ai/molis-work-contracts/services/browser";
+import { listenerAttachments } from "./fixtures/web-core-attachments.js";
 
 /*
  * BL-browser-socket-close-pending-bind: the side panel's browser socket binds its page (watch, attach) only after the
@@ -82,7 +85,7 @@ async function harness(
     return emit.call(this, event, ...rest);
   });
   const server: Server = createServer((_request, response) => { response.writeHead(404); response.end(); });
-  attachMolisWorkBrowserSocket(server, TOKEN, () => host, { projectExists, ...(extra.onTakeover ? { onTakeover: extra.onTakeover } : {}) });
+  attachMolisWorkBrowserSocket(listenerAttachments(server), TOKEN, () => host, { projectExists, ...(extra.onTakeover ? { onTakeover: extra.onTakeover } : {}) });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   // Upgraded sockets are no longer the HTTP server's connections: end the clients first, or `close` waits on them.
   const clients = new Set<WebSocket>();
@@ -171,7 +174,7 @@ test("BL-browser-socket-close-pending-bind: a refused project check still answer
   sendTo(ws, { type: "watch", project_id: "missing" });
   sendTo(ws, { type: "visible", visible: true });
   await until(() => messages.some(message => message.type === "error"), "the refusal");
-  assert.deepEqual(messages.filter(message => message.type === "error"), [{ type: "error", message: "找不到这项内容，可能已被删除或移动。" }]);
+  assert.deepEqual(messages.filter(message => message.type === "error"), [{ type: "error", code: "browser.project_missing", text_key: "common.error.not-found", message: readErrorWord("common.error.not-found", "zh") }]);
   await settle();
   assert.equal(h.pages.get("missing"), undefined, "a refused binding drops what follows (S-04)");
   assert.equal(h.host.existingPage("missing"), undefined);

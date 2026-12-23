@@ -8,9 +8,10 @@ import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { MCP_TOOLS, MolisWorkLocalHost, molisWorkHostProjectReference, openPartitionPluginLibrary, partitionPluginScope, pluginSyncDatabaseDeclaration, validateManagedProject } from "@molis-ai/molis-work-app-local-host";
+import { MCP_TOOLS, MolisWorkLocalHost, molisWorkHostProjectReference, partitionPluginScope, pluginSyncDatabaseDeclaration, validateManagedProject } from "@molis-ai/molis-work-app-local-host";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { GOALS_DATABASE, GOALS_PLUGIN_ID, goalsActions, goalsManifest } from "@molis-ai/molis-work-plugin-goals";
+import { applySqliteBaseline, openPartitionLibrary } from "@molis-ai/molis-work-storage";
 
 // PG-094 S8b (PG094-10, PG-021): a project's library is the project's, not Goals': it is made with the platform's root row alone, a
 // library check reads only that row, and Goals makes its own board when the project is first opened.
@@ -75,9 +76,9 @@ test("PG094-10 RAC-261 a new project's library holds its root row and no board; 
   const { home, projectId, databasePath } = await newProject(await scratch(t));
   assert.deepEqual(identity(home, projectId, databasePath), { roots: [projectId], boards: [], created: [] }, "the project exists before Goals has run in it");
   validateManagedProject(databasePath, projectId);
-  assert.throws(() => validateManagedProject(databasePath, "another-project"), /project_id/, "the root belongs to one project");
+  assert.throws(() => validateManagedProject(databasePath, "another-project"), { code: "catalog.database_invalid", message: /different project ID/ }, "the root belongs to one project");
   exec(databasePath, "DELETE FROM project_root");
-  assert.throws(() => validateManagedProject(databasePath, projectId), /项目根记录/, "a library with no root row is not a project");
+  assert.throws(() => validateManagedProject(databasePath, projectId), { code: "catalog.database_invalid", message: /exactly one project root record/ }, "a library with no root row is not a project");
 });
 
 test("PG094-10 RAC-262 opening the project makes Goals' board once, as the creation used to; reopening and the board action add nothing", async t => {
@@ -103,7 +104,13 @@ test("PG094-10 RAC-262 44B a bare library stays without a root or board, and no 
 test("PG094-10 RAC-263 when Goals' tables are refused the library check still passes and opening makes no board", async t => {
   const { home, projectId, databasePath } = await newProject(await scratch(t));
   const scope = partitionPluginScope(home, projectId, GOALS_PLUGIN_ID, `${GOALS_PLUGIN_ID}-corrupt`);
-  openPartitionPluginLibrary(scope, home, pluginSyncDatabaseDeclaration(goalsManifest, GOALS_DATABASE)).close();
+  const compiled = pluginSyncDatabaseDeclaration(goalsManifest, GOALS_DATABASE);
+  openPartitionLibrary({
+    homeDirectory: home,
+    partitionRoot: scope.root,
+    pluginUuid: scope.plugin_id,
+    initialize: db => applySqliteBaseline(db, scope.libraryPath(), compiled),
+  }).close();
   exec(scope.libraryPath(), "ALTER TABLE boards ADD COLUMN tampered_column TEXT");
   validateManagedProject(databasePath, projectId);
   await openProject(home, projectId, databasePath);

@@ -10,20 +10,17 @@ import test, { type TestContext } from "node:test";
 import { LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import {
+  hostInstaller,
   createHomeSnapshot,
   describePluginTablesRefusal,
   diagnosticId,
   executeLocalProjectsCopy,
   MolisWorkLocalHost,
   molisWorkHostProjectReference,
-  MolisWorkUninstallService,
-  MolisWorkWebServiceManager,
   previewLocalProjectsCopy,
-  openPartitionPluginLibrary,
   partitionPluginScope,
   ProjectDeletionService,
   restoreHomeSnapshot,
-  RuntimeIntegrationService,
   type HomeSnapshotManifest,
 } from "@molis-ai/molis-work-app-local-host";
 import { openDueRegistry } from "@molis-ai/molis-work-service-scheduler";
@@ -37,7 +34,7 @@ import {
   partitionRoot,
   ProjectsModule,
 } from "@molis-ai/molis-work-module-projects";
-import { ensureStorageSpace, personalStorageSpace } from "@molis-ai/molis-work-storage";
+import { applySqliteBaseline, ensureStorageSpace, openPartitionLibrary, personalStorageSpace } from "@molis-ai/molis-work-storage";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 
 async function withHome<T>(run: (home: string) => Promise<T>): Promise<T> {
@@ -76,11 +73,12 @@ test("UPP-02 S-personal-partition-reserved creating, sync receiving, copy stagin
   ensureStorageSpace(home, personalStorageSpace("test-issuer", "test-app", "test-account"));
   await withMolisWorkProjectCatalog({ homeDirectory: home }, async catalog => {
     const before = JSON.stringify(catalog.listPartitions());
-    await assert.rejects(catalog.createProject({ project_id: PERSONAL_SPACE_PROJECT_ID, display_name: "抢占", actor_id: "local-person" }), /无效的恢复项目标识/u,
+    await assert.rejects(catalog.createProject({ project_id: PERSONAL_SPACE_PROJECT_ID, display_name: "抢占", actor_id: "local-person" }), { code: "host.project_invalid", text_key: "common.error.invalid" },
       "the person's own create takes no chosen id but an onboarding one");
     await assert.rejects(catalog.ensureSyncedProject({ project_id: PERSONAL_SPACE_PROJECT_ID, display_name: "同步来的", actor_id: "local-person" }, () => {}), refused,
       "sync never makes or takes the personal space");
-    await assert.rejects(catalog.stageHiddenProject({ project_id: PERSONAL_SPACE_PROJECT_ID, display_name: "复制来的", actor_id: "local-person", plugins: [] }, () => {}), /无效的恢复项目标识/u,
+    await assert.rejects(catalog.stageHiddenProject({ project_id: PERSONAL_SPACE_PROJECT_ID, display_name: "复制来的", actor_id: "local-person", plugins: [] }, () => {}),
+      { code: "catalog.project_storage_invalid", kind: "invalid", text_key: "common.error.invalid" },
       "a whole-project copy stages only under a fresh copy id; the record it prepares refuses the reserved id too (below)");
     assert.throws(() => catalog.renameProject(PERSONAL_SPACE_PROJECT_ID, "改名", "local-person", "个人空间"), refused);
     assert.throws(() => catalog.recycle.check({ project_id: PERSONAL_SPACE_PROJECT_ID, actor_id: "local-person", operation_id: "recycle-personal",
@@ -232,13 +230,13 @@ test("UPP-02 S-personal-partition-reserved service-layer deletion, recycle, sync
 
   // Uninstall plan "N 个项目" count and persisted receipt `preserved_projects` both exclude `personal`.
   const partitions = await withMolisWorkProjectCatalog({ homeDirectory: home }, catalog => catalog.listPartitions());
-  const webServiceManager = new MolisWorkWebServiceManager({ homeDirectory: home, userHomeDirectory: home, platform: "linux" });
+  const webServiceManager = hostInstaller.webService({ homeDirectory: home, userHomeDirectory: home, platform: "linux" });
   webServiceManager.prepare = (async () => ({ status: "ready", plan_id: "personal-test-web", detection: { plist_path: join(home, "web.plist"), running: false } })) as never;
   webServiceManager.confirm = (async () => ({ status: "removed", message: "removed" })) as never;
-  const uninstall = new MolisWorkUninstallService({
+  const uninstall = hostInstaller.uninstall({
     homeDirectory: home,
     projects: { inspect: async () => ({ projects: partitions, conflict: null }) },
-    runtimeIntegrationService: new RuntimeIntegrationService({
+    runtimeIntegrationService: hostInstaller.runtimeIntegrations({
       homeDirectory: home,
       userHomeDirectory: home,
       runtimeExecutables: { codex: null, "claude-code": null, opencode: null, "pi-agent": null, "grok-build": null },
@@ -270,7 +268,7 @@ test("UPP-01 partition path patterns accept projects/personal/*, reject retired 
   assert.equal(partitionOfRelativePath("projects/.staging-1/molis-work.db"), null);
 
   // A Home-level plugin table refusal (library === null) names the Home, never `projects/personal/`.
-  const homeRefusal = describePluginTablesRefusal(home, "01690c78-ebe1-41ac-9a8d-5bed907695ab", null, { code: "plugin.home_database.version_mismatch" });
+  const homeRefusal = describePluginTablesRefusal(home, "01690c78-ebe1-41ac-9a8d-5bed907695ab", null, { code: "storage.schema_version_mismatch" });
   assert.ok(homeRefusal);
   assert.equal(homeRefusal.project_id, null);
   assert.equal(homeRefusal.reason, "structure_mismatch");
@@ -289,12 +287,21 @@ async function backupArea(t: TestContext) {
 }
 const NOTES_UUID = "5d1c6f0e-8a7b-4c2d-9e3f-0a1b2c3d4e5f";
 const NOTES = { version: 1, schema: "CREATE TABLE notes (id TEXT PRIMARY KEY, body TEXT NOT NULL);", read_permission: "notes:read", write_permission: "notes:write" };
+const openNotes = (home: string, partition: string) => {
+  const scope = partitionPluginScope(home, partition, NOTES_UUID, "notes-install");
+  return openPartitionLibrary({
+    homeDirectory: home,
+    partitionRoot: scope.root,
+    pluginUuid: scope.plugin_id,
+    initialize: db => applySqliteBaseline(db, scope.libraryPath(), NOTES),
+  });
+};
 const writeNote = (home: string, partition: string, body: string) => {
-  const library = openPartitionPluginLibrary(partitionPluginScope(home, partition, NOTES_UUID, "notes-install"), home, NOTES);
+  const library = openNotes(home, partition);
   try { library.writer.prepare("INSERT INTO notes (id, body) VALUES ('n1', ?) ON CONFLICT (id) DO UPDATE SET body = excluded.body").run(body); } finally { library.close(); }
 };
 const readNote = (home: string, partition: string) => {
-  const library = openPartitionPluginLibrary(partitionPluginScope(home, partition, NOTES_UUID, "notes-install"), home, NOTES);
+  const library = openNotes(home, partition);
   try { return library.reader.prepare("SELECT body FROM notes WHERE id = 'n1'").get()?.body; } finally { library.close(); }
 };
 const digest = (file: string) => { const bytes = readFileSync(file); return { size: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") }; };

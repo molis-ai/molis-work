@@ -6,8 +6,8 @@ import {
   eventTypeKey,
   HOST_EVENT_SOURCE,
   hostEventType,
+  pluginEventErrors,
   type HostEventType,
-  PluginEventError,
   type PluginContribution,
   type PluginEventDeliveryContext,
   type PluginEventDeliveryFailure,
@@ -65,6 +65,7 @@ export class PluginHostEvents {
   readonly #createId: () => string;
   readonly #failureListeners = new Set<(failure: PluginEventDeliveryFailure) => void>();
   readonly #tails = new Map<string, Promise<void>>();
+  readonly #settling = new Set<Promise<void>>();
   readonly #controllers = new Map<string, Set<AbortController>>();
   /** Counted by the Host, not read from the plugin: a crash stops the activation before the runtime forgets its contribution. */
   readonly #revocations = new Map<string, number>();
@@ -146,10 +147,10 @@ export class PluginHostEvents {
     await this.drain();
   }
 
-  /** Wait for queued deliveries. Test and shutdown seam, not a Plugin API. */
+  /** Wait for queued deliveries and active handlers unwinding after abort. Test and shutdown seam, not a Plugin API. */
   async drain(): Promise<void> {
-    for (let guard = 0; this.#tails.size > 0 && guard < 1000; guard += 1) {
-      await Promise.all([...this.#tails.values()]);
+    for (let guard = 0; (this.#tails.size > 0 || this.#settling.size > 0) && guard < 1000; guard += 1) {
+      await Promise.all([...this.#tails.values(), ...this.#settling]);
     }
   }
 
@@ -163,9 +164,9 @@ export class PluginHostEvents {
   /** The type as the Host declares it, sent the way the type table says; a type sent the other way is refused, not converted. */
   #type(input: Pick<HostEventInput, "event_type_id" | "type_version">, delivery: HostEventType["delivery"]): HostEventType {
     const key = eventTypeKey(input.event_type_id, input.type_version), type = hostEventType(input.event_type_id, input.type_version);
-    if (!type) throw new PluginEventError("plugin.event_type_invalid", `宿主没有事件 ${key}`);
+    if (!type) throw pluginEventErrors.event_type_invalid(`Unknown host event ${key}`, { key: "common.error.invalid" });
     if (type.delivery !== delivery) {
-      throw new PluginEventError("plugin.event_type_invalid", type.delivery === "broadcast" ? `宿主事件 ${key} 是广播，不能定向发给一个安装` : `宿主事件 ${key} 只发给指定的安装，不能广播`);
+      throw pluginEventErrors.event_type_invalid(`Host event ${key} requires ${type.delivery} delivery`, { key: "common.error.invalid" });
     }
     return type;
   }
@@ -236,7 +237,7 @@ export class PluginHostEvents {
     owned.add(controller);
     this.#controllers.set(recipient.plugin_id, owned);
     const beforeEffect = () => {
-      if (controller.signal.aborted || !this.#current(delivery)) throw new PluginEventError("plugin.event_delivery_revoked", "宿主事件的收件安装已失效");
+      if (controller.signal.aborted || !this.#current(delivery)) throw pluginEventErrors.event_delivery_revoked("Host event recipient is no longer current", { key: "common.error.invalid" });
     };
     const context: PluginEventDeliveryContext = {
       project_id: this.#projectId,
@@ -250,15 +251,20 @@ export class PluginHostEvents {
     let abort = () => {};
     let dispatched = false;
     try {
-      const aborted = new Promise<never>((_, reject) => { abort = () => reject(new PluginEventError("plugin.event_delivery_revoked", "宿主事件投递已停止")); controller.signal.addEventListener("abort", abort, { once: true }); });
+      const aborted = new Promise<never>((_, reject) => { abort = () => reject(pluginEventErrors.event_delivery_revoked("Host event delivery stopped", { key: "common.error.invalid" })); controller.signal.addEventListener("abort", abort, { once: true }); });
       // Checked again at the moment of dispatch, not only when queued (S-54): a recipient stopped since then gets nothing.
-      await Promise.race([Promise.resolve().then(() => { beforeEffect(); dispatched = true; return onEvent.call(contribution, structuredClone(record), context); }), aborted]);
+      const run = Promise.resolve().then(() => { beforeEffect(); dispatched = true; return onEvent.call(contribution, structuredClone(record), context); }).then(() => undefined);
+      // Keep the real handler promise until it settles so close()/drain() never return while onEvent still runs.
+      const settled = run.then(() => undefined, () => undefined);
+      this.#settling.add(settled);
+      void settled.finally(() => { this.#settling.delete(settled); });
+      await Promise.race([run, aborted]);
     } catch {
       // Never dispatched: dropped like any other event its recipient could no longer take.
       if (dispatched) {
         const revoked = controller.signal.aborted || !this.#current(delivery);
         this.#fail(revoked ? "plugin.subscriber_revoked" : "plugin.subscriber_handler_failed", recipient.plugin_id, record,
-          revoked ? "收件插件已停止，宿主事件的处理结果未确认" : "收件插件处理宿主事件时失败；宿主事件不重投");
+          revoked ? "Recipient stopped before the host event outcome was confirmed" : "Host event handler failed, no redelivery");
       }
     } finally {
       controller.signal.removeEventListener("abort", abort);

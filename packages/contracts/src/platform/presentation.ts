@@ -1,10 +1,9 @@
 import { NEXT_CURSOR_SCHEMA, PAGE_REQUEST_PROPERTIES, type Page, type PageRequest } from "./refresh.js";
 import type { ActionAudience, ActionDefinition, ActionExecutionContext, ActionHandlerBinding } from "./actions.js";
-import { bindActionHandler, inputSchemaFor } from "./action-input.js";
-import { ACTION_SUBJECT_SCHEMA, type ActionSubject } from "./action-subjects.js";
-import { TEXT_REF_SCHEMA, type TextRef } from "./ui-text.js";
+import { ACTION_SUBJECT_SCHEMA, bindActionHandler, inputSchemaFor, type ActionSubject } from "./action-types-meta.js";
+import { TEXT_REF_SCHEMA, type TextRef } from "./ui-surface-types.js";
 
-export * from "./presentation-declaration.js";
+export { type AttentionState, type FieldRole, type FormKind, HOME_PLATFORM_BLOCKS, type HomePlatformBlock, type OwnedPresentationObject, PRESENTATION_ATTENTION_STATES, PRESENTATION_FIELD_ROLES, PRESENTATION_FORM_KINDS, type PresentationDeclaration, type PresentationField, type PresentationItemSource, type PresentationObject, type PresentationObjectAction, type PresentationOverviewDeclaration, type PresentationStartForm, type PresentationStatusMapping, SURFACE_SLOT_KINDS, type SurfaceSlotKind } from "./plugin-role-state-specs.js";
 
 /** A `judgment` value: the owner's call on the thing. `reason` may be a `literal`: a sentence the owner writes (a-section §2.4). */
 export interface PresentationJudgment {
@@ -20,8 +19,8 @@ export const PRESENTATION_VALUES_INPUT_TYPE = "molis.presentation.values.request
 export const PRESENTATION_VALUES_OUTPUT_TYPE = "molis.presentation.values.v1";
 
 /**
- * `forbidden`: the caller may not read it now; `deleted`: it is gone; `stale`: the owner cannot read it this moment and gives the last
- * values it read, with `read_at`, so the page writes 「x 分钟前的值」 and never shows them as current (IUI-10).
+ * `forbidden`: the caller may not read it now; `deleted`: the owner finds no current object (including IDs that never existed).
+ * `stale`: the owner cannot read it now and gives the last values with `read_at`, so the page writes 「x 分钟前的值」 and never shows them as current (IUI-10).
  */
 export const PRESENTATION_VALUE_STATES = ["ok", "forbidden", "deleted", "stale"] as const;
 export type PresentationValueState = (typeof PRESENTATION_VALUE_STATES)[number];
@@ -54,7 +53,7 @@ export const PRESENTATION_VALUES_AUDIENCES: readonly ActionAudience[] = ["user",
 export function definePresentationValuesAction(capabilityId: string, kinds: readonly string[], title: string, permissions: readonly string[],
   scope: "project" | "home" = "project", audiences: readonly ActionAudience[] = PRESENTATION_VALUES_AUDIENCES): ActionDefinition<PresentationValuesInput, PresentationValues> {
   return { capability_id: capabilityId, operation: "query", action: { title, kind: "query", scope, effect: "read", scheduling: "concurrent", audiences: [...audiences],
-    description: "Read display fields for the requested objects with current caller permissions. Report denied, deleted or temporarily unavailable items without changing data.",
+    description: "Read display fields with current permissions. Results can be forbidden, stale or deleted. Deleted means no matching object was found, even for an ID that never existed.",
     permissions: [...permissions], subject_kinds: [...kinds], input_type: PRESENTATION_VALUES_INPUT_TYPE, output_type: PRESENTATION_VALUES_OUTPUT_TYPE,
     execution: { cost: "none" }, input_schema: inputSchemaFor<PresentationValuesInput>()(PRESENTATION_VALUES_INPUT_SCHEMA), output_schema: PRESENTATION_VALUES_OUTPUT_SCHEMA } };
 }

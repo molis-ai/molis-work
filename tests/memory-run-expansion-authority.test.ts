@@ -8,7 +8,7 @@ import { LOCAL_PERSON_ACTOR_ID, type ActionView } from "@molis-ai/molis-work-con
 import { memoryActions, MEMORY_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/memory";
 import type { AgentActionClient } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
-import { MemoryService, defaultPrefs, MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, initializeMemoryForgetting, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
+import { MemoryService, defaultPrefs, MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import { acquireStorageOwner } from "@molis-ai/molis-work-storage";
 import { memoryRuntimePolicy, prologueMemoryBackend } from "@molis-ai/molis-work-app-local-host";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
@@ -20,7 +20,6 @@ for (const change of ["unchanged", "remove", "class-off"] as const) test(`C1 act
   const home = await mkdtemp(join(tmpdir(), "molis-c1-omitted-")), seen: Request[] = [];
   const inB = Promise.withResolvers<void>(), releaseB = Promise.withResolvers<void>();
   const storageOwner = acquireStorageOwner(join(home, "agent-runtime"));
-  initializeMemoryForgetting({ homeDirectory: home, storageOwner, assertCurrent() {} });
   const ledger = openMemoryLedger({ homeDirectory: home, storageOwner });
   for (const key of ["personal", "project-default"] as const) ledger.savePrefs(LOCAL_PERSON_ACTOR_ID, key, defaultPrefs(key === "personal" ? "personal" : "project", "reviewed"));
   const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "c1-project", consumer: "agent", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", current_scene: "coding" } as const;
@@ -33,7 +32,7 @@ for (const change of ["unchanged", "remove", "class-off"] as const) test(`C1 act
     let body = "";
     for await (const chunk of req.setEncoding("utf8")) body += chunk;
     const request = JSON.parse(body) as Request; seen.push(request);
-    const result = seen.length === 1 ? cogniaScriptedResponse({ name: request.tools!.find(tool => tool.name.startsWith("molis-action-"))!.name, input: { scope: "project" } })
+    const result = seen.length === 1 ? cogniaScriptedResponse({ name: request.tools!.find(tool => tool.name.startsWith("act__"))!.name, input: { scope: "project" } })
       : cogniaScriptedResponse(undefined, "完成。");
     res.writeHead(result.status, Object.fromEntries(result.headers)); res.end(await result.text());
   });
@@ -62,9 +61,9 @@ for (const change of ["unchanged", "remove", "class-off"] as const) test(`C1 act
     const result = await service.list({ ...caller, class_restrictions: chosen.class_restrictions, context_selection: true, purpose: "task", signal }, { scope: "project" });
     expanding = true; return result;
   } };
-  const owner = { ...caller, install_id: "c1-install" }, session = await adapter.createSession({ ...owner, workspace: "business", role_id: "reader", title: "Omitted authority" });
-  const handle = await adapter.start({ ...owner, session, workspace: "business", role_id: "reader", task: "Inspect saved material", role: { role_id: "reader",
-    workspace: "business", execution: "read-only", host_tools: [], prompts: [], memory: { ...chosen, skip: true, task: false, budget_chars: 100 }, actions: { tools: [view], client } } });
+  const owner = { ...caller, install_id: "c1-install" }, session = await adapter.createSession({ ...owner, role_id: "reader", title: "Omitted authority" });
+  const handle = await adapter.start({ ...owner, session, role_id: "reader", task: "Inspect saved material", role: { role_id: "reader",
+    execution: "read-only", host_tools: [], prompts: [], memory: { ...chosen, skip: true, task: false, budget_chars: 100 }, actions: { tools: [view], client } } });
   await Promise.race([inB.promise, new Promise<never>((_resolve, reject) => { const timer = setTimeout(() => reject(new Error(`canonical B barrier not reached; seen=${seen.length}; joint=${recalledBoth}`)), 5000); timer.unref(); })]);
   if (change === "remove") await service.change(person, { memory_id: aId, expected_version: a.memory.version, action: "remove" });
   if (change === "class-off") service.savePrefs(person, "project", { class_restrictions: [{ selector: { consumer: "agent", current_scene: "coding", kind: "convention" }, read: "off", form: "inherit" }] });

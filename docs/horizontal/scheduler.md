@@ -1,32 +1,36 @@
-# Scheduler（Home 统一到期登记表）
+# Scheduler (the Home's unified due registry)
 
-**白话：** 保存分区插件通过 `services.due` 登记的到期项与总览提醒，到点只冷唤醒对应（插件, 分区）实例并调用其 `PluginDefinition.onDue`；它不执行业务，也不理解为什么要触发。
+**In plain words:** it is the one clock of the Home. It stores the due entries and overview reminders that partition plugins register through `services.due`, and puts an entry that repeats on its next time by itself. At the due time it only cold-wakes the matching (plugin, partition) instance and calls its `PluginDefinition.onDue`. It does not run business work and does not understand why something is triggered.
 
-**权威包说明：** [`horizontal/scheduler/README.md`](../../horizontal/scheduler/README.md)（包名 `@molis-ai/molis-work-service-scheduler`，实现仅 `src/index.ts` 与 `src/due-registry.ts`）。
+**Authoritative package description:** [`horizontal/scheduler/README.md`](../../horizontal/scheduler/README.md) (package name `@molis-ai/molis-work-service-scheduler`; the implementation is in `src/index.ts`).
 
-## 提供
+## Provides
 
-- **Home 统一到期登记表（`DueRegistry`）与单一定时器（`DueTimer`）**：落盘于 Home 块 `home`（`<Home>/home/home.db`，见 [HOME-DATA.md](../system/HOME-DATA.md)），遵守 `L5-12`（`MAX_TIMER_MS = 2 ** 31 - 1`）。
-- **插件公开入口 `services.due` + `PluginDefinition.onDue`**：
-  - 插件通过 `services.due.register({ entry_key, due_at })` 登记或更新到期项，通过 `services.due.list({ cursor, page_size })` 游标分页读取自己的到期项。
-  - 到点后由宿主经 `PartitionPluginHost` 只冷唤醒对应的 `(plugin_uuid, partition_id)` 实例并调用 `PluginDefinition.onDue(entries, context)`，不唤醒休眠中的其他分区（`S-partition-wake-scope`）；内置插件与外部安装插件共用同一条唤醒路径。
-  - `onDue` 回调在任何写入前必须先调用 `await context.beforeEffect()`（守 `C-09` 取消/撤权/停用零写）。
-- **总览提醒同步**：插件在自身独立分区库事务中写入 `molis_overview_rows.remind_at` 时，平台同步维护对应到期登记并在到点时只唤醒该分区内插件。
+- **The Home's unified due registry (`DueRegistry`) and a single timer (`DueTimer`)**: persisted in the Home block `home` (`<Home>/home/home.db`, see [HOME-DATA.md](../system/HOME-DATA.md)), obeying `L5-12` (`MAX_TIMER_MS = 2 ** 31 - 1`).
+- **The plugin public entry `services.due` + `PluginDefinition.onDue`**:
+  - A plugin registers or updates a due entry through `services.due.register({ entry_key, due_at })`, and reads its own due entries with cursor paging through `services.due.list({ cursor, page_size })`.
+  - At the due time the Host, through `PartitionPluginHost`, cold-wakes only the matching `(plugin_uuid, partition_id)` instance and calls `PluginDefinition.onDue(entry, context)` once for each due entry. Different owners are woken side by side; one owner's entries run one after another, each waiting at most five minutes for the one before it. It does not wake other dormant partitions (`S-partition-wake-scope`). Built-in plugins and externally installed plugins share the same wake path.
+  - `services.due.repeat(entry_key, timing)` registers an entry that repeats. `timing` is a calendar rule (`RecurrenceTiming`: every N days, weeks, months, quarters or years, with the day, the month end, an end date or a count, the clock time and the time zone) or a plain interval (`{ every_minutes, from }`). The plugin neither registers it again nor works out dates. The same rule again changes nothing; another rule replaces it; `null` means the rule has no time left.
+  - `time_zone: null` follows this computer's clock, and the entry is put on its new time when the computer moves to another zone.
+  - `services.due.missed()` answers the times this instance missed in the last 30 days, so a page can say so without keeping its own list.
+  - Before any write, the `onDue` callback must first call `await context.beforeEffect()` (to keep `C-09`: zero writes after cancel, revoke or disable).
+- **Overview reminder sync**: when a plugin writes `molis_overview_rows.remind_at` in a transaction on its own separate partition database, the platform keeps the matching due registration in sync and, at the due time, wakes only the plugin in that partition.
 
-## 过期与不补跑口径（D14）
+## Overdue and no catch-up (D14)
 
-- 过期宽限期唯一常量为 `RUN_MISSED_GRACE_MS = 10 * 60 * 1000`（10 分钟，定义于 `packages/contracts/src/platform/scheduled-runs.ts`）。
-- 离线或休眠期间错过宽限期的定时项一律记为过期、**不补跑**（用户 2026-12-06 §5.3 与 2026-12-08 [决定 88](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-88) D14）。
-- 定时任务到期执行时复核执行者权限；已入队的通知按现状照常投递（[决定 88 补充 A6](../../specs/slimming-and-unified-permissions/spec.md#ruling-28-supplement)）。
+- The single constant for the overdue grace period is `RUN_MISSED_GRACE_MS = 10 * 60 * 1000` (10 minutes, defined in `packages/contracts/src/platform/work-schedule-types.ts`).
+- A repeating entry notes each time it missed and goes on to the next one; a gap of a plain interval is noted once.
+- A scheduled entry whose grace period was missed while offline or asleep is always recorded as overdue and **is not run to catch up** (user ruling 2026-12-06 §5.3 and [decision 88](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-88) D14 of 2026-12-08).
+- When a scheduled task runs at its due time, the executor's permissions are checked again. Notifications that are already queued are still delivered as they stand ([decision 88 supplement A6](../../specs/slimming-and-unified-permissions/spec.md#ruling-28-supplement)).
 
-## 已退役的旧接口（严禁再引用）
+## Retired old interfaces (never reference them again)
 
-第 113 批（`113-4 ②`）已彻底删除旧共享项目库 `ScheduleService`、`services.scheduler`（`PluginScheduleClient`）、Manifest `background.wakeups`、30 秒全项目轮询定时器以及旧 Builder 迁移兼容逻辑。详情与写法示例见 [`skills/molis-plugin-dev/elements.md`](../../skills/molis-plugin-dev/elements.md)。
+Batch 113 (`113-4 ②`) removed for good the old shared project database `ScheduleService`, `services.scheduler` (`PluginScheduleClient`), the Manifest `background.wakeups`, the 30-second all-project polling timer, and the old Builder migration compatibility logic. For details and examples of the current way, see [`skills/molis-plugin-dev/elements.md`](../../skills/molis-plugin-dev/elements.md).
 
-## 不拥有
+## Does not own
 
-cron 表达式、日历重复规则、Automation rule、Feed 来源意图或业务任务状态。任务状态、租约与幂等收据归各插件自身独立分区库（如 `plugins/native/schedule`、`plugins/native/feed`）。
+Cron expressions, Automation rules, Feed source intent or business task state. The rule's type and schema are in the contract (`packages/contracts/src/platform/recurrence.ts`), and its calendar arithmetic is in the plugin SDK (`packages/plugin-sdk/src/recurrence.ts`), because plugins may not import a horizontal service and need both to show the next times. Task state, leases and idempotency receipts belong to each plugin's own separate partition database (such as `plugins/native/schedule` and `plugins/native/feed`).
 
-## 当前来源与需求
+## Current source and requirements
 
-`horizontal/scheduler` + Host 装配 `apps/local-host/src/partition-platform-services.ts`；需求见 `specs/unified-partition-plugins/spec.md` §6.1 与 `specs/archive/schedule-plugin/spec.md`。
+`horizontal/scheduler` + the Host wiring in `apps/local-host/src/partition-platform-services.ts`. For requirements see `specs/unified-partition-plugins/spec.md` §6.1 and `specs/archive/schedule-plugin/spec.md`.

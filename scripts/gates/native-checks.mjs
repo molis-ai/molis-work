@@ -50,6 +50,18 @@ export const SWIFT_UNITS = [
       "apps/local-host/native/computer/Sources/main.swift",
     ],
   },
+  // The voice helper is one executable too, compiled the same way by its build.sh.
+  {
+    check: "executable",
+    target: "macos14.0",
+    frameworks: ["AppKit", "AVFoundation", "Speech"],
+    files: [
+      "apps/local-host/native/voice/Sources/Channel.swift",
+      "apps/local-host/native/voice/Sources/Recognizer.swift",
+      "apps/local-host/native/voice/Sources/Recorder.swift",
+      "apps/local-host/native/voice/Sources/main.swift",
+    ],
+  },
 ];
 const SHELL_SHEBANG = /^#!\s*(?:\/usr\/bin\/env\s+)?(?:\/\S*\/)?(?:ba|da|k|z)?sh\b/;
 
@@ -115,7 +127,13 @@ export const checkSwift = (root, files = trackedFiles(root)) => {
     const result = run("swiftc", ["-typecheck", "-parse-as-library", "-target", `${arch}-apple-${unit.target}`, unit.file], { cwd: root });
     if (result.status !== 0) problems.push(`swiftc -typecheck ${unit.file} failed:\n${tail(result.stderr + result.stdout)}`);
   }
-  for (const unit of SWIFT_UNITS.filter((candidate) => candidate.check === "executable" && candidate.files.every((file) => sources.includes(file)))) {
+  for (const unit of SWIFT_UNITS.filter((candidate) => candidate.check === "executable")) {
+    const missing = unit.files.filter((file) => !sources.includes(file));
+    if (missing.length > 0 && missing.length < unit.files.length) {
+      problems.push(`Swift executable unit is missing files: ${missing.join(", ")}`);
+      continue;
+    }
+    if (missing.length > 0) continue;
     const result = run("swiftc", ["-typecheck", "-swift-version", "5", "-target", `${arch}-apple-${unit.target}`, ...unit.frameworks.flatMap((framework) => ["-framework", framework]), ...unit.files], { cwd: root });
     if (result.status !== 0) problems.push(`swiftc -typecheck ${unit.files.join(" ")} failed:\n${tail(result.stderr + result.stdout)}`);
   }

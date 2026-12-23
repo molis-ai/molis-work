@@ -32,6 +32,10 @@
     "plugin-development.skill.interface-design.name": "Interface design",
     "plugin-development.skill.interface-design.description": "Trace the person's task, choose a layout and controls, and check navigation, feedback and recovery at different widths.",
     "plugin-development.skill.interface-design.when-to-use": "You are planning a screen, prototyping an interaction or reviewing an interface that is difficult to use.",
-    "plugin-development.skill.interface-design.when-not-to-use": "The change only affects backend code or service connections."
+    "plugin-development.skill.interface-design.when-not-to-use": "The change only affects backend code or service connections.",
+    "plugin-development.skill.design-system.name": "Design system",
+    "plugin-development.skill.design-system.description": "Start from the person's activity, then follow the shared rules for composition, components, appearance, interaction, surfaces and verification.",
+    "plugin-development.skill.design-system.when-to-use": "You need the exact rule for a layout, component, appearance, copy or state decision in a view.",
+    "plugin-development.skill.design-system.when-not-to-use": "The change only affects backend code or service connections."
   }
 }

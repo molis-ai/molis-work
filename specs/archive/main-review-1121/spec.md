@@ -16,7 +16,7 @@
 | --- | --- | --- |
 | MR21-01 | 定时任务的一轮只发起各项目的 tick、不等它们结束：一个项目长时间的唤醒不挡别的项目下一轮；tick 还在跑的项目不被放去休眠，等它最后一个 tick 结束再问（第 103 批休眠）；停止时仍等所有在跑的 tick | `tests/project-scheduler-retry.test.ts`「MR21-01」 |
 | MR21-02 | 待核对插件事件的确认可以不写理由；工作台不再把界面译文当理由存进记录；写了理由才存（去空白，最多 2000 字） | `tests/plugin-event-recovery.test.ts`「MR21-02」 |
-| MR21-03 | 个人同步云端清理后的本机最终清理接上生产调用方 | 未做，[BL-mr21-personal-purge-finalize](../../backlog/BL-mr21-personal-purge-finalize.md)；`PCSYNC-OPT-16` 改为「部分」 |
+| MR21-03 | 个人同步云端清理后的本机最终清理接上生产调用方 | 归档时未做，原记 `BL-mr21-personal-purge-finalize`（2026-12-14 已由 [bl-next-1214](../../bl-next-1214/spec.md) 补通，见[移除记录](../../../docs/backlog-removed.md)） |
 | MR21-04 | 一次放置同时改归属与事项时，先在主线核对事项（目标归属、可见性、排列权限），核不过就整次拒绝，主人那边什么都不写 | `tests/mainline-items.test.ts` B36F-06 里的 MR21-04 断言 |
 | MR21-05 | 页面资源预算只许收紧：已有路由不能少计任何资源，新路由只能列确切资源（不能用前缀、后缀兜住一片） | `tests/page-assets-budget.test.ts` 的 MR21-05 段 |
 | MR21-06 | 资料的阅读位置只读调用者自己的；删除项目不再接管没有回执的暂存目录，原样保留 | `tests/system-materials-actions.test.ts`「MR21-06」、`tests/project-deletion-processes.test.ts`「ARF-1/MR21-06」；[ARF-1](../../architecture-review-fixes/spec.md) 同步改 |
@@ -33,4 +33,4 @@
 | MR21-17 | 账号弹层的触发按钮不再宣告它不是的弹出类型：弹层是不抢焦点的区域（`region`），按钮按展开/收起宣告（`aria-expanded` + `aria-controls`），不写 `aria-haspopup=menu` | 代码；`tests/dialog-submit-rules.e2e.test.ts` VUX-29 仍只把模态层当对话框 |
 | MR21-18 | `molis-work:attention-refresh` 的 `{ reconnected: true }` 写进页面事件登记 | `packages/contracts/src/platform/dom-events.ts` |
 
-D-1 的例外写在 [CONTRACT-CHANGES「当前保留机制」](../../../docs/system/CONTRACT-CHANGES.md#当前保留机制)。没改的 P2 记在 [BL-mr21-review-followups](../../backlog/BL-mr21-review-followups.md)。
+D-1 的例外写在 [CONTRACT-CHANGES「当前保留机制」](../../../docs/system/CONTRACT-CHANGES.md#mechanisms-kept-today)。没改的 P2 记在 [BL-mr21-review-followups](../../backlog/BL-mr21-review-followups.md)。

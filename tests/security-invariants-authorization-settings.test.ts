@@ -7,7 +7,9 @@ import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/a
 import type { LocalHostStatus } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { capability as permissionCapability, type PermissionRevokedEvent } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { randomUUID } from "node:crypto";
-import { BrowserSiteDecisions, ComputerDesk, ComputerRecords, ComputerSettings, HomeConsentLedger } from "@molis-ai/molis-work-app-local-host";
+import { BrowserSiteDecisions, commandTierActions, ComputerSettings, ensureSystemAgentService, HomeConsentLedger, openHomePluginStore, pluginInstallRecords, type CommandTierState } from "@molis-ai/molis-work-app-local-host";
+import { ComputerDesk, ComputerRecords } from "@molis-ai/molis-work-service-computer";
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { openTestHome } from "./fixtures/test-home.js";
 import { clientGrants } from "./fixtures/mcp-client-grants.js";
 
@@ -18,9 +20,9 @@ import { desktopState, performSurface, surfaceContext } from "./fixtures/surface
 const PERSON_READER = { actor_id: "local-person", project_id: null, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [] };
 
 /** The settings page's own read: the Host's control token, as the workbench sends it. */
-function settingsRead<Output>(f: Awaited<ReturnType<typeof openTestHome>>, query: Record<string, string> = {}): Promise<Output> {
+function settingsRead<Output>(f: Awaited<ReturnType<typeof openTestHome>>, query: Record<string, string> = {}, path = "/api/settings/authorizations"): Promise<Output> {
   return new Promise<Output>((resolve, reject) => {
-    httpGet(f.origin + "/api/settings/authorizations?" + new URLSearchParams(query), { headers: { "x-molis-work-control-token": f.controlToken } }, response => {
+    httpGet(f.origin + path + "?" + new URLSearchParams(query), { headers: { "x-molis-work-control-token": f.controlToken } }, response => {
       response.setEncoding("utf8");
       let body = "";
       response.on("data", chunk => { body += chunk; });
@@ -58,6 +60,24 @@ test("C-09: the permissions page lists what an uninstalled plugin left, and only
   assert.equal((await service.listGrants(PERSON_READER, { subjectKey: `plugin:${uuid}`, effect: "allow" })).items.length, 0);
   assert.ok(ledger.consents(uuid).every(row => row.revoked_at !== null));
   assert.deepEqual((await settingsRead<AuthorizationList>(f, { owner: "uninstalled-plugin" })).entries, []);
+
+  // Dec 95 / S2A-P1-04: an uninstalled preinstalled plugin UUID must also appear so its retained grant can be revoked.
+  const preinstalledUuid = builtinPluginUuid("todo");
+  const homeStore = openHomePluginStore(f.home);
+  try {
+    const records = pluginInstallRecords(homeStore.db);
+    const active = records.list(preinstalledUuid).filter(row => row.state !== "uninstalled");
+    assert.ok(active.length > 0, "openTestHome reconciles preinstalled todo into home.db");
+    for (const row of active) {
+      records.save({ ...row, state: "uninstalled", retain_private_data: true, uninstalled_at: new Date().toISOString() });
+    }
+  } finally { homeStore.db.close(); }
+  await service.recordGrant(me, { scope: { kind: "home" }, subjectKey: `plugin:${preinstalledUuid}`, capability: "local:network", origin: "explicit_grant", source: "install_consent" });
+  const withPreinstalled = await settingsRead<AuthorizationList>(f, { owner: "uninstalled-plugin" });
+  const preinstalledEntry = withPreinstalled.entries.find(row => row.id === preinstalledUuid);
+  assert.ok(preinstalledEntry, "uninstalled preinstalled plugin must be listed on uninstalled-plugin authorization page");
+  const revokedPreinstalled = await f.web.post<AuthorizationDetail>("/api/settings/authorizations", { owner: "uninstalled-plugin", id: preinstalledUuid, expected: preinstalledEntry.expected, kind: "revoke" });
+  assert.equal(revokedPreinstalled.status, "revoked");
 });
 test("H1: an old Assistant settings page cannot overwrite the person's newer confirmation choice", { timeout: 30_000 }, async t => {
   const f = await openTestHome(t), project = await f.createProject("Authorization settings", [builtinPluginUuid("todo")]);
@@ -296,4 +316,168 @@ test("P0-02 C-07/C-09: storing a new explicit deny without a prior permanent all
   });
   assert.ok(service.revocationEpoch() > epochBeforeToggle);
   assert.equal(revoked.filter(e => e.capability === permissionCapability.action("demo.toggled")).length, 1, "patchToggle off emits exactly one onRevoked (no duplicate)");
+});
+
+// 105-1 (the person's decision of 2026-12-15 ②): 空间配置 › 权限与放行 › 命令执行 reads and switches the space's tier, the permission service's
+// `trust:workspace-auto`, through the person's own door; the sandbox it shows is the Host's own report.
+test("105-1: only the person switches a space's command tier; the read shows the Host's sandbox report and the permission service answers commands by it", { timeout: 60_000 }, async t => {
+  const f = await openTestHome(t), project = await f.createProject("Command tier");
+  const service = f.host.permissions!.service, path = "/api/settings/authorizations/command-tier";
+  const read = (space: string) => settingsRead<CommandTierState>(f, { project: space }, path);
+  const change = (space: string, tier: string) => f.web.post<CommandTierState>(path + "?project=" + encodeURIComponent(space), { tier });
+  const agents = ensureSystemAgentService(f.host, f.home);
+  await agents.ready;
+  // The runtime's own capability report, read another way than the page's read: present only when it is not listed as missing.
+  const diagnostics = agents.agentHost.adapter("prologue").diagnostics?.();
+  assert.ok(diagnostics);
+  const reported = !diagnostics.host.not_present.some(row => row.capability === "sandbox");
+  const command = (space: string) => ({ scope: { kind: "partition" as const, partitionId: space }, subject: { kind: "assistant" as const },
+    caller: { principal: { kind: "assistant" as const }, project_id: space }, capability: permissionCapability.exec("pnpm"), effect: "exec" as const });
+  const revoked: PermissionRevokedEvent[] = [];
+  t.after(service.onRevoked(event => { if (event.capability === permissionCapability.workspaceAuto) revoked.push(event); }));
+
+  for (const space of [project.project_id, PERSONAL_SPACE_PROJECT_ID]) {
+    const shown = { partition_id: space, exists: true, set_at: null, sandbox: reported, unsandboxed: { allowed: false, set_at: null, offered: !reported && process.platform !== "win32" } };
+    // Efficient until the person chooses (user 2026-12-21), with nothing stored for it.
+    assert.deepEqual(await read(space), { ...shown, tier: "workspace-auto" });
+    const byDefault = service.check(command(space));
+    assert.ok(byDefault.verdict === "allow" && byDefault.via === "tier_default" && byDefault.grantId === undefined, JSON.stringify(byDefault));
+    await change(space, "cautious");
+    revoked.length = 0;
+    assert.deepEqual(await read(space), { ...shown, tier: "cautious" });
+    assert.equal(service.check(command(space)).verdict, "prompt", "a cautious space asks before a command");
+
+    // No one but the person: not an Agent, an outside client, a plugin or a call that did not come through the page's door, and not
+    // the permission service for any of them (C-05). Nothing changes.
+    for (const audience of ["user", "agent", "mcp", "plugin"] as const) {
+      await assert.rejects(f.host.homeActionClient().invoke({ actor_id: LOCAL_PERSON_ACTOR_ID, audience, principal: simulatedPrincipal(audience, "runtime:test"),
+        project_id: null, permissions: [] }, commandTierActions.set.definition, { tier: "workspace-auto" }),
+        { code: audience === "plugin" ? "host.plugin_caller_invalid" : "actions.forbidden" }, audience);
+    }
+    for (const principal of [{ kind: "plugin", plugin_uuid: randomUUID() }, { kind: "assistant" }, { kind: "mcp_client", client_id: "runtime:test" }] as const) {
+      await assert.rejects(service.setProjectTrustTier({ principal, project_id: space }, space, "workspace-auto"),
+        { code: "actions.forbidden", details: { floor: "C-05" } }, principal.kind);
+    }
+    await assert.rejects(f.web.get(path + "?project=" + encodeURIComponent(space)), { code: "actions.forbidden" }, "a read without the page's own credential");
+    await assert.rejects(change(space, "always"), { code: "actions.input_invalid" }, "only the two tiers");
+    assert.equal((await read(space)).tier, "cautious");
+    assert.equal(service.check(command(space)).verdict, "prompt");
+
+    const on = await change(space, "workspace-auto");
+    assert.deepEqual([on.tier, typeof on.set_at, on.sandbox], ["workspace-auto", "string", reported]);
+    assert.deepEqual(await read(space), on, "the read is the same stored allow");
+    const tiered = service.check(command(space));
+    assert.ok(tiered.verdict === "allow" && tiered.via === "tier_default", JSON.stringify(tiered));
+    const [grant] = service.listGrantsSync({ scopeKey: `partition:${space}`, subjectKey: `space:${space}`, capabilityPrefix: permissionCapability.workspaceAuto });
+    assert.equal(tiered.grantId, grant?.grantId, "the answer names the tier's own grant, the one the page switched");
+
+    const off = await change(space, "cautious");
+    assert.deepEqual([off.tier, off.set_at], ["cautious", null]);
+    assert.equal(service.check(command(space)).verdict, "prompt", "back to cautious, the tier answers no command");
+    assert.deepEqual(revoked.map(event => [event.scopeKey, event.grantId]), [[`partition:${space}`, grant!.grantId]], "switching back is a revocation (C-09)");
+    revoked.length = 0;
+  }
+
+  // A space that is gone reads as gone and cannot be switched.
+  const gone = randomUUID();
+  assert.deepEqual(await read(gone), { partition_id: gone, exists: false, tier: "cautious", set_at: null, sandbox: reported, unsandboxed: { allowed: false, set_at: null, offered: !reported && process.platform !== "win32" } });
+  await assert.rejects(change(gone, "workspace-auto"), { code: "actions.missing" });
+  assert.equal(service.listGrantsSync({ scopeKey: `partition:${gone}`, capabilityPrefix: permissionCapability.workspaceAuto }).length, 0);
+
+  // The page shows whatever the runtime reports now, not a guess of its own: a runtime that reports the other answer is read so.
+  const runtime = agents.agentHost.adapter("prologue");
+  assert.equal(runtime.commandSandbox?.(), reported);
+  const sandboxDescriptor = Object.getOwnPropertyDescriptor(runtime, "commandSandbox");
+  Object.defineProperty(runtime, "commandSandbox", { value: () => !reported, configurable: true });
+  t.after(() => {
+    if (sandboxDescriptor) Object.defineProperty(runtime, "commandSandbox", sandboxDescriptor);
+    else Reflect.deleteProperty(runtime, "commandSandbox");
+  });
+  assert.equal((await read(project.project_id)).sandbox, !reported);
+});
+
+// 65-0 (D-28, C-05, C-09): the consent to run commands while this computer has no working sandbox is the person's alone. Giving it
+// reaches the running Runtime; withdrawing it, in 「命令执行」 or from the permissions list under 「这台电脑」, is a revocation that
+// reaches the Runtime before the withdrawal answers.
+test("65-0: only the person gives or withdraws consent to run commands without a sandbox, and the Runtime follows each decision", { timeout: 60_000, skip: process.platform === "win32" && "not offered on Windows" }, async t => {
+  const f = await openTestHome(t), project = await f.createProject("No sandbox");
+  const service = f.host.permissions!.service, path = "/api/settings/authorizations/command-tier?project=" + encodeURIComponent(project.project_id);
+  const read = () => settingsRead<CommandTierState>(f, { project: project.project_id }, "/api/settings/authorizations/command-tier");
+  const agents = ensureSystemAgentService(f.host, f.home);
+  await agents.ready;
+  const runtime = agents.agentHost.adapter("prologue");
+  // What the Runtime was told, in order. A withdrawal's hand-over is held until the test lets it go, to see the withdrawal wait for it.
+  const told: boolean[] = [];
+  let hold: Promise<void> | undefined;
+  const real = runtime.setCommandSandboxConsent!.bind(runtime);
+  Object.defineProperty(runtime, "setCommandSandboxConsent", { value: async (approved: boolean) => { told.push(approved); if (!approved) await hold; await real(approved); }, configurable: true });
+  t.after(() => Reflect.deleteProperty(runtime, "setCommandSandboxConsent"));
+  const revoked: PermissionRevokedEvent[] = [];
+  t.after(service.onRevoked(event => { if (event.capability === permissionCapability.commandsWithoutSandbox) revoked.push(event); }));
+  const stored = () => service.listGrantsSync({ scopeKey: "home", subjectKey: "human", capabilityPrefix: permissionCapability.commandsWithoutSandbox });
+  /** Starts a withdrawal with the Runtime's hand-over held, checks it has not answered, then lets the hand-over go. */
+  const heldWithdrawal = async <T>(withdraw: () => Promise<T>): Promise<T> => {
+    let letGo!: () => void;
+    hold = new Promise<void>(resolve => { letGo = resolve; });
+    let answered = false;
+    const before = told.filter(value => !value).length;
+    const pending = withdraw().finally(() => { answered = true; });
+    for (let tries = 0; tries < 50 && told.filter(value => !value).length === before; tries += 1) await new Promise(resolve => setTimeout(resolve, 10));
+    assert.ok(told.filter(value => !value).length > before, "the Runtime was told");
+    // Long enough for the answer to come back if nothing held it (a local round trip takes a few milliseconds).
+    await new Promise(resolve => setTimeout(resolve, 250));
+    assert.equal(answered, false, "the withdrawal waits for the Runtime");
+    letGo();
+    const result = await pending;
+    hold = undefined;
+    return result;
+  };
+
+  // Where the Runtime reports a working sandbox the consent is not offered and cannot be given.
+  const sandboxDescriptor = Object.getOwnPropertyDescriptor(runtime, "commandSandbox");
+  Object.defineProperty(runtime, "commandSandbox", { value: () => true, configurable: true });
+  assert.equal((await read()).unsandboxed.offered, false);
+  await assert.rejects(f.web.post(path, { unsandboxed: true }), { code: "actions.unavailable" });
+  assert.deepEqual([stored().length, told], [0, []]);
+  // From here on this computer has no working sandbox.
+  Object.defineProperty(runtime, "commandSandbox", { value: () => false, configurable: true });
+  t.after(() => { if (sandboxDescriptor) Object.defineProperty(runtime, "commandSandbox", sandboxDescriptor); else Reflect.deleteProperty(runtime, "commandSandbox"); });
+
+  assert.deepEqual((await read()).unsandboxed, { allowed: false, set_at: null, offered: process.platform !== "win32" });
+  // No one but the person: not an Agent, an outside client or a plugin, and not the permission service for any of them (C-05).
+  for (const audience of ["user", "agent", "mcp", "plugin"] as const) {
+    await assert.rejects(f.host.homeActionClient().invoke({ actor_id: LOCAL_PERSON_ACTOR_ID, audience, principal: simulatedPrincipal(audience, "runtime:test"),
+      project_id: null, permissions: [] }, commandTierActions.unsandboxed.definition, { allowed: true }),
+      { code: audience === "plugin" ? "host.plugin_caller_invalid" : "actions.forbidden" }, audience);
+  }
+  for (const principal of [{ kind: "plugin", plugin_uuid: randomUUID() }, { kind: "assistant" }, { kind: "mcp_client", client_id: "runtime:test" }] as const) {
+    await assert.rejects(service.patchToggle({ principal, project_id: null }, { scope: { kind: "home" }, subjectKey: "human", capability: permissionCapability.commandsWithoutSandbox, enabled: true }),
+      { code: "actions.forbidden", details: { floor: "C-05" } }, principal.kind);
+  }
+  await assert.rejects(f.web.post(path, { unsandboxed: "yes" }), { code: "actions.input_invalid" }, "only a yes or a no");
+  assert.deepEqual([stored().length, told], [0, []], "nothing was stored or told");
+
+  const on = await f.web.post<CommandTierState>(path, { unsandboxed: true });
+  assert.equal(on.unsandboxed.allowed, true);
+  assert.equal(typeof on.unsandboxed.set_at, "string");
+  assert.deepEqual(told, [true], "giving it reaches the running Runtime");
+  assert.deepEqual(stored().map(row => row.effect), ["allow"]);
+
+  // Withdrawn from the permissions list, under 「这台电脑」: a revocation, and the Runtime is told before the list answers.
+  const entry = (await settingsRead<AuthorizationList>(f)).entries.find(row => row.owner === "unsandboxed-commands");
+  assert.ok(entry && entry.project_id === null && entry.status === "active", JSON.stringify(entry));
+  await heldWithdrawal(() => f.web.post<AuthorizationDetail>("/api/settings/authorizations", { owner: "unsandboxed-commands", id: entry.id, expected: entry.expected, kind: "revoke" }));
+  assert.deepEqual(told, [true, false]);
+  assert.equal(revoked.length, 1);
+  assert.deepEqual((await read()).unsandboxed, { allowed: false, set_at: null, offered: true });
+
+  // Given again and withdrawn in 「命令执行」 itself: the same revocation path.
+  await f.web.post<CommandTierState>(path, { unsandboxed: true });
+  const off = await heldWithdrawal(() => f.web.post<CommandTierState>(path, { unsandboxed: false }));
+  assert.deepEqual(off.unsandboxed, { allowed: false, set_at: null, offered: true });
+  // The settings answer hands the stored decision over once more after the revocation: the same `false`.
+  assert.deepEqual(told.slice(0, 4), [true, false, true, false]);
+  assert.ok(told.slice(4).every(value => value === false), JSON.stringify(told));
+  assert.equal(revoked.length, 2);
+  assert.equal(stored().length, 0);
 });

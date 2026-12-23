@@ -1,83 +1,83 @@
-# 仓库卫生：哪些材料留在树里
+# Repository hygiene: what material stays in the tree
 
-这里写不属于任何包、却会在仓库里越积越多的材料：评审截图与设计记录、根目录的杂项、vendored 的 Prologue 包。每一类说清楚留什么、不留什么、谁来拦。依据是仓库防腐整理的决定（2026-10-08，`specs/archive/repository-anti-corruption/spec.md` §1 的「评审截图与根目录材料」与「Prologue SDK 收敛与私有包」）。
+This file covers material that belongs to no package but keeps piling up in the repository: review screenshots and design records, miscellaneous files at the root, and the vendored Prologue packages. For each kind it says what stays, what does not, and who blocks it. It rests on the decisions of the repository anti-corruption cleanup (2026-10-08, the "评审截图与根目录材料" (review screenshots and root material) and "Prologue SDK 收敛与私有包" (Prologue SDK consolidation and private packages) entries in §1 of `specs/archive/repository-anti-corruption/spec.md`).
 
-删除一律只从当前的树里拿掉，Git 历史不改写：旧提交里仍然看得到，下面各节写明了去哪里取。
+A deletion only ever removes files from the current tree; Git history is not rewritten. Deleted files are still visible in old commits, and each section below says where to get them.
 
-## `.impeccable/`：评审截图与设计记录
+## `.impeccable/`: review screenshots and design records
 
-`.impeccable/` 有两种位置：仓库根目录的，和嵌在目录里的（`docs/design/<名字>/.impeccable/`、`horizontal/plugin-studio/.impeccable/`；历史上工作台与已归档目标时间线目录也曾含此子目录，均已移除）。里面是评审截图（`review/`）、设计记录（`surfaces/`、`design.json`）、mock 图（`mocks/`）。
+`.impeccable/` appears in two kinds of places: at the repository root, and nested inside folders (`docs/design/<name>/.impeccable/`, `horizontal/plugin-studio/.impeccable/`; in the past the workbench and the archived goal timeline folder also had this subfolder, and both are removed). It holds review screenshots (`review/`), design records (`surfaces/`, `design.json`) and mock images (`mocks/`).
 
-**只留被点名的。** 一个文件留在树里，当且仅当现行的 spec、文档、Skill、测试或脚本点名了它，或点名了它所在的评审组：
+**Keep only what is named.** A file stays in the tree if and only if a current spec, doc, Skill, test or script names it, or names the review group it belongs to:
 
-- 按路径点名：`.impeccable/review/<组>/…`、`.impeccable/surfaces/<记录>.md`，Markdown 相对链接（`../../.impeccable/…`）和花括号写法（`preview-{desktop,mobile}.png`）都算；点名一个评审组目录，留下整个目录。
-- 测试写入的评审组：测试通过 `tests/fixtures/review-evidence.ts` 的 `REVIEW_EVIDENCE` 或 `reviewEvidenceUrl("<组>/")` 写进的目录。设了 `MOLIS_WORK_REVIEW_EVIDENCE=1` 重跑测试，就是刷新这些组。
-- 被已留下的设计记录点名的文件：记录里写的 `.impeccable/…` 路径，以及它用相对链接指向的同目录树里的文件，随记录留下。
-- 按角色点名的 sidecar：设计文档（`DESIGN.md`）写到「sidecar」时，指的就是同目录树下的 `.impeccable/design.json`（阴影、动效、色阶的精确值），不管句子里有没有写出路径。写到它的文档在，它就留。
+- Named by path: `.impeccable/review/<group>/…`, `.impeccable/surfaces/<record>.md`. Markdown relative links (`../../.impeccable/…`) and brace forms (`preview-{desktop,mobile}.png`) both count. Naming a review group folder keeps the whole folder.
+- Review groups written by tests: the folders that tests write through `REVIEW_EVIDENCE` or `reviewEvidenceUrl("<group>/")` in `tests/fixtures/review-evidence.ts`. Rerunning the tests with `MOLIS_WORK_REVIEW_EVIDENCE=1` refreshes these groups.
+- Files named by a kept design record: the `.impeccable/…` paths written in the record, and the files in the same folder tree that its relative links point to, stay with the record.
+- Sidecars named by role: when a design doc (`DESIGN.md`) mentions a "sidecar", it means the `.impeccable/design.json` in the same folder tree (exact values for shadows, motion and color scales), whether or not the sentence spells out the path. As long as a doc that mentions it exists, it stays.
 
-`specs/archive/`、`docs/archive/` 和防腐整理自己的报告不算「现行」：只被它们点名的，不留。
+`specs/archive/`, `docs/archive/` and the anti-corruption cleanup's own reports do not count as "current": a file named only by them does not stay.
 
-**怎么查一个文件被谁点名**：路径要查，角色也要查。只按路径查会漏掉「保存在 sidecar」这种写法（2026-10-08 第一轮清理就漏过两份，复查时补回）。
+**How to check who names a file**: check by path and by role. Checking by path alone misses wording like "kept in the sidecar" (the first cleanup round on 2026-10-08 missed two files this way; the recheck restored them).
 
 ```bash
-# 按路径
-git grep -n -F ".impeccable/review/<组>" -- . ':!specs/archive' ':!docs/archive'
-# 按角色：哪些设计文档在指望旁边的 design.json
+# By path
+git grep -n -F ".impeccable/review/<group>" -- . ':!specs/archive' ':!docs/archive'
+# By role: which design docs rely on the design.json next to them
 git grep -n -i "sidecar" -- '*DESIGN.md'
 ```
 
-**新截图默认不入库。** 测试截图写进已被忽略的 `.impeccable/qa/review/`（AGENTS.md「构建与测试」）。`MOLIS_WORK_REVIEW_EVIDENCE=1` 只用来覆盖已入库的同名图，不增加文件。
+**New screenshots are not committed by default.** Test screenshots go to the ignored `.impeccable/qa/review/`. `MOLIS_WORK_REVIEW_EVIDENCE=1` only overwrites committed images of the same name; it adds no files.
 
-**不再机器核对**（`113-2`，决定 70）：原先 `pnpm health:check` 里按评审组数 `.impeccable/` 入库文件、只许减少的门禁（`scripts/gates/impeccable-files.mjs`）已退役。规则照旧，评审时看：覆盖同名图、组内改名、删文件都可以；新增一张图、新增一个评审组、把文件从一组挪到另一组，要在 PR 里写明为什么非入库不可。「是不是被点名」用上面的方法查。
+**No longer machine-checked** (`113-2`, decision 70): the guardrail in `pnpm health:check` that counted committed `.impeccable/` files per review group and allowed the count only to go down (`scripts/gates/impeccable-files.mjs`) is retired. The rule still holds and review checks it: overwriting an image of the same name, renaming within a group and deleting files are all fine; adding an image, adding a review group or moving a file from one group to another needs a reason in the PR why it must be committed. Check "is it named" with the method above.
 
-**2026-10-08 的清理**：1,104 个文件（根目录 1,085 个、嵌套 19 个，约 112 MiB）清到 318 个（约 21 MiB）：
+**The 2026-10-08 cleanup**: 1,104 files (1,085 at the root, 19 nested, about 112 MiB) were cut to 318 (about 21 MiB):
 
-- 根目录 314 个：`review/` 313 个（`action-service`、`continuous-v11` 等被现行 spec 或测试点名的评审组，加上 `feed/` 下被 Feed 记录链接的六张图），`surfaces/` 1 个（`feed-source-workbench.md`，插件 Feed 的 DESIGN.md 点名）。
-- 嵌套 4 个（2026-10-08 基线，2026-11-21 `91-0a` 按决定 60 ⑤ 进一步删去已由根 `DESIGN.md` 与 `packages/design-system/resources/` 取代的 3 份原型 sidecar，现仅保留 `horizontal/plugin-studio/.impeccable/design.json` 1 份）：原 4 份为 `docs/design/archive/molis-work-onboarding/prototype/`（已删）、`docs/design/archive/molis-work-onboarding/oauth-redesign/`（已删）、`docs/design/archive/soft-workbench/`（已删）和 `horizontal/plugin-studio/`（保留）。
-- 删掉的：没人点名的评审组、全部 `mocks/`、`critique/`、`goalboard-surface-brief.md`、根目录的 `design.json`（根 `DESIGN.md` 没有指望它）、工作台旧表面记录（2 份），以及已归档目标时间线设计的 13 张评审图。
+- 314 at the root: 313 in `review/` (review groups named by a current spec or test, such as `action-service` and `continuous-v11`, plus six images under `feed/` linked from the Feed record), and 1 in `surfaces/` (`feed-source-workbench.md`, named by the Feed plugin's DESIGN.md).
+- 4 nested (the 2026-10-08 baseline; on 2026-11-21, `91-0a` further deleted, under decision 60 ⑤, 3 prototype sidecars superseded by the root `DESIGN.md` and `packages/design-system/resources/`, so only `horizontal/plugin-studio/.impeccable/design.json` remains): the original 4 were `docs/design/archive/molis-work-onboarding/prototype/` (deleted), `docs/design/archive/molis-work-onboarding/oauth-redesign/` (deleted), `docs/design/archive/soft-workbench/` (deleted) and `horizontal/plugin-studio/` (kept).
+- Deleted: review groups nobody named, all of `mocks/`, `critique/`, `goalboard-surface-brief.md`, the root `design.json` (the root `DESIGN.md` does not rely on it), old workbench surface records (2), and 13 review images of the archived goal timeline design.
 
-被删的文件在提交 `e4bdeb12` 里一个不缺：
+Every deleted file is in commit `e4bdeb12`:
 
 ```bash
 git show e4bdeb12:.impeccable/mocks/decision/canon.png > /tmp/canon.png
 git ls-tree -r --name-only e4bdeb12 -- .impeccable
 ```
 
-## 根目录
+## Root directory
 
-根目录只放仓库本身的入口文件、包目录和配置。原先数名单外条目的门禁（`scripts/gates/root-entries.mjs`）与它读的名单 `tooling/gates/root-allowlist.json` 已随 `113-2` 退役，规则改由评审把关：确实要在根目录加一个名字，在 PR 里写明为什么不能放在别处。
+The root holds only the repository's own entry files, package folders and configuration. The guardrail that counted entries missing from the list (`scripts/gates/root-entries.mjs`) and the list it read, `tooling/gates/root-allowlist.json`, were retired with `113-2`; review enforces the rule now. If a name really must be added at the root, the PR says why it cannot go anywhere else.
 
-下面这些以前在根目录，已经移走：
+These used to be at the root and have moved:
 
-| 材料 | 现在 | 说明 |
+| Material | Now | Notes |
 | --- | --- | --- |
-| `molis-work-introduction.html`（9/25 第四版介绍页） | 已从当前工作树移除（保留在 Git 历史中） | 对外介绍与运营文档统一在 `docs/product-operations/`（2026-10-18 整理）；旧介绍页与 V0–V3 历史归档检索见 `docs/product-operations/archive/版本说明.md` |
-| `outputs/`（定位材料与商业计划） | 不入库 | `.gitignore` 的 `/outputs/`；商业材料放在仓库之外 |
-| `.zcode/`（个人工具的会话计划） | 不入库 | `.gitignore` 的 `/.zcode/`；个人工具状态不进仓库 |
+| `molis-work-introduction.html` (the fourth-edition introduction page of 9/25) | Removed from the current working tree (kept in Git history) | External introduction and operations docs all live in `docs/product-operations/` (consolidated 2026-10-18); for the old introduction page and the V0–V3 history archive, see `docs/product-operations/archive/版本说明.md` |
+| `outputs/` (positioning material and business plan) | Not committed | `/outputs/` in `.gitignore`; business material lives outside the repository |
+| `.zcode/` (session plans of a personal tool) | Not committed | `/.zcode/` in `.gitignore`; personal tool state stays out of the repository |
 
-这两项从树里拿掉的只是入库的那几个文件（`outputs/molis-work-positioning-2026-09-25/` 下三份定位与计划材料、`.zcode/plans/` 下一份会话计划）。Git 历史不改写，它们仍在 `e4bdeb12` 里，但这是公开仓库的历史，不是商业材料该待的地方。**合并后在主检出拉取时，git 会把工作副本里这几个已入库的文件一并删掉**：要留底的，先复制到仓库之外。取回与列出：
+What was taken out of the tree for these two is only the committed files (three positioning and planning files under `outputs/molis-work-positioning-2026-09-25/`, one session plan under `.zcode/plans/`). Git history is not rewritten, so they are still in `e4bdeb12`, but that is the history of a public repository, not where business material belongs. **After the merge, when you pull in the main checkout, git also deletes these committed files from the working copy**: copy anything you want to keep outside the repository first. To retrieve and list them:
 
 ```bash
 git ls-tree -r --name-only e4bdeb12 -- outputs .zcode
 git show e4bdeb12:outputs/molis-work-positioning-2026-09-25/bp.zh-CN.md > bp.zh-CN.md
 ```
 
-`.gitignore` 里旧名 `.goalboard/` 与 `.requirements/` 两行也去掉了：现在没有任何代码、文档或脚本会在仓库里建这两个目录（代码里没有 `.goalboard` 的引用；Home 目录里的 `~/.goalboard` 链接是真实 Home 的事，见 `docs/system/HOME-DATA.md`）。
+The two `.gitignore` lines for the old names `.goalboard/` and `.requirements/` were removed too: no code, doc or script creates these two folders in the repository now (the code has no reference to `.goalboard`; the `~/.goalboard` link in the Home folder belongs to the real Home, see `docs/system/HOME-DATA.md`).
 
-## 原始采集与开发机路径
+## Raw captures and development machine paths
 
-产品运营的两份原始采集（`docs/product-operations/research/` 下的 `2026-10-17-快照.json` 26,839 行、`2026-10-18-快照.json` 14,525 行）在 #717（`59fd7850c`）入库，#719（`4e729b6c3`）从树里删掉，`docs/product-operations/.gitignore` 从此忽略 `/research/*-快照.json` 与 `/research/raw/`。这两份文件里有私有仓库 molis-club 的本机路径、分支、HEAD 和 60 个文件的路径与 sha256，以及 38 个工作树的路径和 git status；没有令牌或邮箱。
+The two raw captures from product operations (`2026-10-17-快照.json`, 26,839 lines, and `2026-10-18-快照.json`, 14,525 lines, under `docs/product-operations/research/`) were committed in #717 (`59fd7850c`) and removed from the tree in #719 (`4e729b6c3`); since then `docs/product-operations/.gitignore` ignores `/research/*-快照.json` and `/research/raw/`. The two files held the local paths, branches and HEAD of the private repository molis-club, the paths and sha256 of 60 files, and the paths and git status of 38 worktrees; they held no tokens or email addresses.
 
-用户 2026-10-18 定：Git 历史不改写（改写要 force push），这两份仍在 `59fd7850c` 的历史里；以后靠规则挡住同类文件：`docs/` 下（含 `archive/`）不放原始采集（大于 64 KiB 的 `.json` 先拆小或放到仓库外），也不写以 `/Users/` 或 `/home/` 开头、带用户名的开发机绝对路径。原先执行这条的门禁（`scripts/gates/doc-raw-data.mjs` 与 `tooling/gates/limits.json` 的 `docsJsonBytes`）已随 `113-2` 退役，规则不再机器核对，评审时看；推送前的密钥扫描（`pnpm secrets:check`）仍拦令牌与密钥。原始采集放在仓库之外。文档里要指某台机器上的 Home 或工作树时，写 `~/.molis-work` 或仓库相对路径，不写带用户名的绝对路径。
+User ruling, 2026-10-18: Git history is not rewritten (rewriting needs a force push), so the two files remain in the history of `59fd7850c`. From now on, rules block files of this kind: under `docs/` (including `archive/`), do not put raw captures (split a `.json` larger than 64 KiB or keep it outside the repository), and do not write absolute development machine paths that start with `/Users/` or `/home/` and contain a user name. The guardrail that enforced this (`scripts/gates/doc-raw-data.mjs` and `docsJsonBytes` in `tooling/gates/limits.json`) was retired with `113-2`; the rule is no longer machine-checked, and review checks it. The pre-push secret scan (`pnpm secrets:check`) still blocks tokens and keys. Raw captures live outside the repository. When a doc needs to point at a Home or worktree on some machine, write `~/.molis-work` or a repository-relative path, not an absolute path with a user name.
 
-## vendored Prologue 包
+## Vendored Prologue packages
 
-`vendor/prologue-sdk/` 只放当前使用的包（AGENTS.md「硬约束」）。每个 vendored 的 tgz 旁边有 `<tgz>.sha256` 和 `<tgz>.provenance.json`（字节数、SHA-256、integrity、上游仓库与完整提交、构建用的 Node 与 pnpm）；当前 Prologue 包的上游提交、重建步骤以该目录 README 与包旁的 `.provenance.json` 为准（这里不复述，免得换包后过时）。历史补丁不留正文：每份补丁的大小、SHA-256、git blob、基线、来源和它们产出的包记在 `vendor/prologue-sdk/patch-history.json`，补丁本身都在提交 `e4bdeb12`（此后到删除它们的合并之前的提交里也有），按 git blob 取回。
+`vendor/prologue-sdk/` holds only the packages in use (AGENTS.md, Red Lines). Each vendored tgz has `<tgz>.sha256` and `<tgz>.provenance.json` beside it (byte count, SHA-256, integrity, upstream repository and full commit, the Node and pnpm used to build it). The upstream commit and rebuild steps of the current Prologue package are as stated in that folder's README and the `.provenance.json` next to the package (not repeated here, so this file does not go stale after a package swap). Historical patches keep no text: each patch's size, SHA-256, git blob, baseline, source and the packages it produced are recorded in `vendor/prologue-sdk/patch-history.json`. The patches themselves are all in commit `e4bdeb12` (and in the commits after it, up to the merge that deleted them), and can be retrieved by git blob.
 
-tgz 的份数（当前一份，最多再加一份在途）原由 `tooling/gates/limits.json` 的 `vendoredPrologueSdk` 限制，`113-2` 起不再机器核对、评审时看；记录是否与文件相符仍是护栏，由 `scripts/gates/vendored-provenance.mjs` 在 `pnpm health:check` 里核对（不靠基线）：tgz 缺 `.sha256` 或 `.provenance.json`、记录与 tgz 的字节数、SHA-256、integrity 不符、`source.commit` 不是完整提交或 `source.dirty` 不为 `false`、包换掉后记录还留着、`alsoBuildableFrom` 点名的补丁不在目录里或字节数、SHA-256 不符、`patch-history.json` 的格式不对或已记为删除的补丁又回到目录里，都会失败。
+The number of tgz files (one now, at most one more in flight) was once limited by `vendoredPrologueSdk` in `tooling/gates/limits.json`; since `113-2` it is no longer machine-checked, and review checks it. Whether the records match the files is still a guardrail: `scripts/gates/vendored-provenance.mjs` checks it in `pnpm health:check` (without a baseline). It fails when a tgz lacks `.sha256` or `.provenance.json`; when a record's byte count, SHA-256 or integrity does not match the tgz; when `source.commit` is not a full commit or `source.dirty` is not `false`; when a record remains after its package is replaced; when a patch named by `alsoBuildableFrom` is not in the folder or its byte count or SHA-256 does not match; when `patch-history.json` has the wrong format; or when a patch recorded as deleted is back in the folder.
 
-- **在途分支的包也一样**：要先把 Prologue 的改动提交成完整提交，再从那个提交打包；从未提交的工作树打出来的包过不了 `source.dirty`（它没法按记录重建）。这是这道门禁新加的要求，以前没有。
-- **测试**：`tests/vendor-provenance.test.ts`（CI 跑）里护栏脚本的每一条检查都有自己的用例：用例在小仓库里造出那一种违例，护栏就失败。检查方法：在脚本的副本里一次只改一处，每个 `problems.push` 去掉，每个 `&&`、`||`、`===`、`!==` 换成反的，再跑这个测试文件，每一处改动都要让某个用例变红。2026-10-08 这样改了 92 处，没有一处存活（早先的版本有 27 处存活，补了用例）。改门禁脚本时照这个办法再查一遍，不要只看新增的用例过了。
-- **门禁读不到的**：`patch-history.json` 只核对格式（字段在不在、是不是 40 位提交或 64 位 SHA-256、列表里有没有重复、引用的提交是不是都列在 `upstream.commitsChecked` 里），不去 Git 里取 `gitBlob` 重算字节数和 SHA-256，也不去上游核对提交。这些数字是 2026-10-08 写入时核对过的，之后要核对，用 `vendor/prologue-sdk/README.md`「已删除的历史补丁」里的取回命令（`git cat-file blob <gitBlob>` 再 `shasum -a 256`）。`provenance.json` 里的 `source.commit` 同样只核对形状，不核对它真是上游的提交。
+- **Packages on in-flight branches follow the same rule**: first commit the Prologue change as a full commit, then pack from that commit. A package packed from an uncommitted worktree fails `source.dirty` (it cannot be rebuilt from the record). This guardrail added this requirement; it did not exist before.
+- **Tests**: in `tests/vendor-provenance.test.ts` (run in CI), every check of the guardrail script has its own case: the case builds that one kind of violation in a small repository, and the guardrail fails. How to verify: in a copy of the script, change one thing at a time (remove each `problems.push`, flip each `&&`, `||`, `===`, `!==` to its opposite), then run this test file; every change must turn some case red. On 2026-10-08, 92 such changes were tried and none survived (an earlier version had 27 survivors, and cases were added for them). When you change the guardrail script, check again this way; do not just check that the new cases pass.
+- **What the guardrail cannot read**: `patch-history.json` is checked for format only (whether fields exist, whether values are 40-character commits or 64-character SHA-256, whether lists have duplicates, whether every commit it references is listed in `upstream.commitsChecked`). It does not fetch `gitBlob` from Git to recompute byte counts and SHA-256, and does not check commits against upstream. These numbers were checked when they were written on 2026-10-08; to check them later, use the retrieval commands in the "已删除的历史补丁" (removed historical patches) section of `vendor/prologue-sdk/README.md` (`git cat-file blob <gitBlob>`, then `shasum -a 256`). `source.commit` in `provenance.json` is likewise checked only for shape, not for being a real upstream commit.
 
-两个 vendored 包的 tgz（`prologue-sdk`、`search-evidence-layer`）按决定将来改从私有 registry 或 release 附件取，不再放进公开仓库；registry 就绪前它们仍留在 `vendor/`。
+Per the decision, the tgz files of the two vendored packages (`prologue-sdk`, `search-evidence-layer`) will later come from a private registry or release attachments and will no longer sit in the public repository; until the registry is ready, they stay in `vendor/`.

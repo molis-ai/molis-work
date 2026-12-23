@@ -1,3 +1,8 @@
+import type { AgentBoardTask } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { handoffFacts, openSteps, selectHandoff } from "../apps/local-host/dist/assistant/assistant-handoff.js";
+import { assistantGateway } from "./fixtures/assistant-gateway.js";
+import { holdRoundFolder } from "../apps/local-host/dist/assistant/assistant-service-shared.js";
+import { ASSISTANT_INSTALL_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { personalPartition, personalSpace } from "./fixtures/assistant-partition.js";
 import assert from "node:assert/strict";
@@ -6,16 +11,17 @@ import test from "node:test";
 // The Assistant words every round's materials in the language it runs in (`format.date`): the process needs the
 // Host's text context installed, as a running Host has it.
 installHostUiText();
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, realpath, writeFile, mkdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
+import { applyRunEvent, emptyPrologueStreamState } from "@molis-ai/molis-work-service-agent-host/testing";
 import { reviewDecisionStorage } from "./fixtures/review-decision-storage.js";
 import { ActionError, SUBJECT_CONTEXT_TYPE, SUBJECT_REFERENCE_TYPE, type ActionDefinition, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { homePrompts, assistantRoundActions, AssistantStore, installHostUiText, LocalHost, stopOriginalRun, stopOriginalRunWithSettlement } from "@molis-ai/molis-work-app-local-host";
 import { AssistantService, presentActivity } from "../apps/local-host/dist/assistant/assistant-service.js";
-import { AssistantQuestionDrafts } from "../apps/local-host/dist/assistant/assistant-questions.js";
+import { AssistantQuestionDrafts } from "../apps/local-host/dist/assistant/assistant-store.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
@@ -40,7 +46,7 @@ const write: ActionDefinition = { capability_id: "fixture.notes.write", operatio
   input_schema: { type: "object", properties: { text: { type: "string", title: "内容" } }, required: ["text"] } } };
 
 // PWA-129 PWA-136: an answer goes to its own question; a late or misplaced one starts nothing.
-test("an answer continues its own question; a rejection stays a rejection; a late or misplaced answer or approval starts nothing", { timeout: 60_000 }, async t => {
+for (const path of ["question card", "chat pending receipt", "chat disconnected"] as const) test(`${path}: an answer continues its own question; a rejection stays a rejection; a late or misplaced answer or approval starts nothing`, { timeout: 60_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "molis-assistant-answers-"));
   const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
   const project = { project_id: "board", storage_key: "memory:project" };
@@ -69,17 +75,59 @@ test("an answer continues its own question; a rejection stays a rejection; a lat
     const sent = await service.send({ text: "帮我写一条笔记", request_id: "req-answers-1" }, { project_ref: project });
     const asking = await until(async () => { const view = await service.read(sent.work.work_id); return view.work.state === "waiting-input" ? view : undefined; }, "question");
     const round = asking.rounds[0]!, question = round.awaiting_input[0]!;
-    const drafts = new AssistantQuestionDrafts({ store, actorId: "web-user", fail: (code, message) => new ActionError(code, message) });
+    const drafts = new AssistantQuestionDrafts({ store, actorId: "web-user" });
     drafts.save(sent.work.work_id, question.pending_id, { text: answer });
     assert.ok(drafts.read(sent.work.work_id)[question.pending_id]?.text === answer, "the long draft is saved whole");
-    await service.outcomes.answer(sent.work.work_id, { run_id: round.run_id, pending_id: question.pending_id, ...(question.pending_revision !== undefined ? { pending_revision: question.pending_revision } : {}), text: answer });
+    const target = { run_id: round.run_id, pending_id: question.pending_id, ...(question.pending_revision !== undefined ? { pending_revision: question.pending_revision } : {}) };
+    if (path !== "question card") {
+      const deliver = adapter.inputs!.send.bind(adapter.inputs!);
+      let attempts = 0, accepted = false;
+      const send = { work_id: sent.work.work_id, text: "保留我原来的语气", request_id: "req-chat", submission_id: "chat-123", steer_run_id: round.run_id };
+      const mixed = { ...send, target: "answer", answer_to: target };
+      await assert.rejects(service.send(mixed, { project_ref: project }), { code: "assistant.invalid" });
+      assert.equal(store.requests.read("web-user", send.request_id).state, "not-sent");
+      t.mock.method(adapter.inputs!, "send", async (...args: Parameters<typeof deliver>) => {
+        attempts++;
+        const receipt = await deliver(...args);
+        accepted = true;
+        return receipt;
+      });
+      if (path === "chat disconnected") {
+        const page = new AbortController();
+        const current = () => { if (accepted) page.abort(); page.signal.throwIfAborted(); return true; };
+        await assert.rejects(service.send(send, { project_ref: project, assertBeforeStart: current }, undefined, current), { name: "AbortError" });
+      } else {
+        await assert.rejects(service.send(send, { project_ref: project, assertBeforeStart() {
+          if (accepted) throw new ActionError("assistant.cancelled", "Page closed after sending", { text_key: "" });
+        } }), { code: "assistant.pending_request" });
+      }
+      const receipt = store.requests.read("web-user", send.request_id);
+      assert.equal(receipt.state, "sent");
+      assert.equal(receipt.result.outcome, "steered");
+      assert.equal(receipt.result.submission_id, send.submission_id);
+      assert.equal(store.get("web-user", sent.work.work_id).continuation_hold, undefined);
+      const replay = await service.send(send, { project_ref: project });
+      assert.equal(replay.outcome, "repeated");
+      assert.equal(replay.run_id, round.run_id);
+      assert.equal(attempts, 1, "recovering a receipt cannot send a duplicate");
+      const pending = (await service.read(sent.work.work_id)).rounds[0]!;
+      assert.equal(pending.phase, "awaiting-input");
+      assert.equal(pending.awaiting_input[0]?.pending_id, question.pending_id);
+      assert.equal(pending.turns.find(turn => turn.steer)?.text, send.text);
+      assert.equal(drafts.read(sent.work.work_id)[question.pending_id]?.text, answer);
+      assert.equal(requests.length, 1, "a message does not resume the unanswered question");
+    }
+    await service.outcomes.answer(sent.work.work_id, { ...target, text: answer });
     const reviewing = await until(async () => { const view = await service.read(sent.work.work_id); return view.reviews.length ? view : undefined; }, "review");
     const results = requests[1].messages.flatMap((message: any) => message.content).filter((part: any) => part.type === "tool_result");
     assert.ok(results.some((part: any) => JSON.parse(part.content).value === answer), "the model in the original round receives the entire answer");
+    assert.equal(reviewing.rounds[0]!.activity.find(item => item.verb === "ask")?.answer, answer, "the live receipt preserves the whole answer");
     const review = reviewing.reviews[0]!;
     await service.outcomes.decide(sent.work.work_id, { review_id: review.review_id, version: review.version, decision: "reject" });
     await until(async () => (await service.read(sent.work.work_id)).work.state === "completed", "completion");
     assert.deepEqual(written, [], "a rejection is not an approval: nothing was written");
+    const reopened = await service.read(sent.work.work_id);
+    assert.equal(reopened.rounds[0]!.activity.find(item => item.verb === "ask")?.answer, answer, "the saved receipt preserves the whole answer");
 
     const before = requests.length;
     await assert.rejects(service.outcomes.answer(sent.work.work_id, { run_id: round.run_id, pending_id: question.pending_id, text: "三段" }),
@@ -95,18 +143,29 @@ test("an answer continues its own question; a rejection stays a rejection; a lat
 });
 
 test("an answered question shows what was asked and what the person answered, whether written or picked", () => {
-  const [written, picked, open] = presentActivity([
-    { call_id: "q1", name: "ask-user", target: "截止日期定在哪天？", state: "completed", summary: "ask-user", output: JSON.stringify({ kind: "text", value: "下周一" }), at: null },
-    { call_id: "q2", name: "ask-user", target: "放在哪里？", state: "completed", summary: "ask-user", at: null,
-      output: JSON.stringify({ kind: "questionnaire", picked: [{ question: 0, labels: ["本项目", "资料库"], other: undefined }, { question: 1, labels: [], other: "等我回来再定" }] }) },
-    { call_id: "q3", name: "ask-user", target: "还要补充什么？", state: "started", summary: "ask-user", at: null },
-  ] as never, undefined);
+  const state = emptyPrologueStreamState();
+  function ask(id: string, why: string, result?: unknown) {
+    applyRunEvent(state, { type: "tool-call", call: { id, name: "ask-user", input: { why, questions: [] } } }, null);
+    if (result) applyRunEvent(state, { type: "tool-result", callId: id, name: "ask-user", text: JSON.stringify(result), outcome: "returned" }, null);
+  }
+  ask("q1", "截止日期定在哪天？", { kind: "text", value: "下周一" });
+  ask("q2", "放在哪里？", { kind: "questionnaire", picked: [
+    { question: 0, labels: ["本项目", "资料库"] }, { question: 1, labels: [], other: "等我回来再定" },
+    { question: 2, type: "number", value: 0 }, { question: 3, type: "text", value: "  不变\n下一行" },
+    { question: 4, type: "reference", value: [{ kind: "project", id: "p-1", label: "预算" }] },
+  ] });
+  ask("q3", "还要补充什么？");
+  const [written, picked, open] = presentActivity(state.activity, undefined);
   assert.deepEqual([written!.verb, written!.target, written!.answer], ["ask", "截止日期定在哪天？", "下周一"]);
-  assert.equal(picked!.answer, "本项目、资料库\n等我回来再定");
+  assert.equal(picked!.answer, "本项目、资料库\n等我回来再定\n0\n  不变\n下一行\n预算");
   assert.equal(open!.answer, undefined, "not answered yet");
   // Decision 91: what the person answered is shown back whole, however long (a page may fold it, never cut it).
   const long = "第一行 🟢 答复\n".repeat(6_000);
-  const [whole] = presentActivity([{ call_id: "q4", name: "ask-user", target: "细节？", state: "completed", summary: "ask-user", output: JSON.stringify({ kind: "text", value: long }), at: null }] as never, undefined);
+  ask("q4", "细节？", { kind: "text", value: long });
+  const receipt = state.activity.at(-1)!;
+  assert.equal(receipt.output?.length, 16_384, "the diagnostic copy is bounded by L5-16");
+  assert.equal(receipt.output_truncated, true);
+  const [whole] = presentActivity([receipt], undefined);
   assert.equal(whole!.answer, long);
 });
 
@@ -385,7 +444,7 @@ test("CORE-02 AssistantService.control deferred stop settles remaining child del
       const runRef = { session_id: ref.session_id, run_id: runId };
       const running = runId === "r-parent" && !parentStopped;
       return {
-        ref, title: "t", workspace: "none", owner: { project_id: "home", plugin_id: "assistant" },
+        ref, title: "t", owner: { project_id: "home", plugin_id: "assistant" },
         runs: [runRef],
         latest_run: {
           ref: runRef,
@@ -457,7 +516,7 @@ test("AssistantOutcomes.decide surfaces delivery_error instead of returning 200 
   const steers: string[] = [];
   host.register({
     descriptor: { runtime_id: "prologue", title: "Prologue", capabilities: { pause: true, stop: true, cancel: true, steer: true } },
-    openSession: async () => ({ ref: { session_id: run.session_id }, title: "t", workspace: "none", owner: { project_id: "home", plugin_id: "assistant" }, runs: [run] }),
+    openSession: async () => ({ ref: { session_id: run.session_id }, title: "t", owner: { project_id: "home", plugin_id: "assistant" }, runs: [run] }),
     start: async () => { throw new Error("unused"); },
     read: async () => ({ ref: run, phase: "awaiting-review", turns: [], activity: [], awaiting_input: [], command_outputs: [], usage: { tokens: { input: 0, output: 0, cached_input: 0, cache_creation: 0 } }, frozen: { title: "t", role_id: "assistant", directory: null }, started_at: new Date().toISOString(), ended_at: null }),
     observe: () => () => {},
@@ -478,7 +537,7 @@ test("AssistantOutcomes.decide surfaces delivery_error instead of returning 200 
   });
   queue.registerDecisionHandler(review.review_id, async (_input, commit) => {
     await commit();
-    return queue.deliveryFailed(review.review_id, "执行方连接中断");
+    return queue.deliveryFailed(review.review_id, { code: "actions.delivery_unknown", text_key: "workbench.agent-review.error.delivery-unknown" });
   });
   const service = new AssistantService(store, {
     personalSpace,
@@ -488,10 +547,307 @@ test("AssistantOutcomes.decide surfaces delivery_error instead of returning 200 
   try {
     await assert.rejects(
       service.outcomes.decide(work.work_id, { review_id: review.review_id, version: "v1", decision: "reject", note: "别改" }),
-      (error: unknown) => error instanceof ActionError && error.code === "assistant.state" && error.message.includes("执行方连接中断"),
+      (error: unknown) => error instanceof ActionError && error.code === "assistant.state" && error.text_key === "workbench.assistant.error.decision-undelivered",
     );
     assert.deepEqual(steers, [], "delivery_error must not emit a false rejection steer");
   } finally {
     service.continuations.close();
   }
+});
+
+async function assistantJourney(t: import("node:test").TestContext, script: Array<() => Response | Promise<Response>>, requests: any[] = []) {
+  const home = await realpath(await mkdtemp(join(tmpdir(), "molis-folder-")));
+  const root = join(home, "Venue");
+  await mkdir(root);
+  await writeFile(join(root, "seats.txt"), "available-seat-83");
+  const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
+  const project = { project_id: "board", storage_key: "memory:project" };
+  const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
+    const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
+    requests.push(body);
+    return (script[requests.length - 1] ?? (() => reply(undefined, "再说一次。")))();
+  });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: homePrompts(home), reviews: queue });
+  const adapter = await createPrologueNodeAdapter({ questionTypes: ["text", "choice"], permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "system.assistant-folder-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
+  host.register(adapter);
+  const store = new AssistantStore(new DatabaseSync(":memory:"));
+  const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host, authority: async work => assistantRoundActions(local, work, () => new Set()), projectTitle: async () => "项目" }, "web-user");
+  const completed = (id: string) => until(async () => {
+    const view = await service.read(id);
+    if (view.work.state === "failed") throw new Error(JSON.stringify(view.problem ?? view.rounds.at(-1)?.stop_reason));
+    return view.work.state === "completed" ? view : undefined;
+  }, "completion");
+  t.after(async () => { service.close(); service.continuations.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); });
+  return { service, store, queue, adapter, root, project, requests, completed };
+}
+
+test("a person brings a project folder by Send or by answering ask-user, for that round alone", { timeout: 60_000 }, async t => {
+  const read = () => reply({ name: "read", input: { path: "seats.txt" } });
+  const done = () => reply(undefined, "已核对。");
+  const script = [read, done, done, () => reply({ name: "ask-user", input: { why: "需要核对座位", questions: [
+    { id: "project-folder", type: "text", required: false, prompt: "从哪个文件夹读取？" }] } }), done, read, done];
+  const { service, root, project, requests, completed } = await assistantJourney(t, script);
+  const caller = { project_ref: project, holdFolder: (partition: string, id: string) => holdRoundFolder(p => p === project.project_id ?
+    [{ workspace_id: "venue", name: "Venue", access: "read", canonical_path: root }] : [], partition, id) };
+  const text = "核对  场次 🟢";
+  function send(request_id: string, workspace_id: string) {
+    return service.send({ text, request_id, workspace_id }, { ...caller, original_input: {
+      input_id: request_id, text, written_by: "person", occurred_at: new Date().toISOString(), install_id: ASSISTANT_INSTALL_ID } });
+  }
+  await assert.rejects(send("req-folder-1", "other-project"), { code: "assistant.scope" });
+  await assert.rejects(service.send({ text, workspace_id: "venue", request_id: "req-folder-page", written_by: "page" }, caller), { code: "assistant.scope" });
+  assert.equal(requests.length, 0);
+  const sent = await send("req-folder-2", "venue"), id = sent.work.work_id;
+  const first = await completed(id);
+  assert.equal(first.rounds[0]?.folder?.access, "read");
+  assert.ok(JSON.stringify(requests[1].messages).includes("available-seat-83"));
+  await service.send({ work_id: id, text: "下一轮", request_id: "req-folder-3" }, caller);
+  const next = await completed(id);
+  assert.equal(next.rounds.at(-1)?.folder, undefined);
+  assert.equal(requests[2].tools.some((tool: { name: string }) => tool.name === "read"), false);
+  const ask = await service.send({ text, request_id: "req-folder-4" }, caller);
+  const round = await until(async () => {
+    const view = await service.read(ask.work.work_id);
+    if (view.work.state === "completed" || view.work.state === "failed") throw new Error("Folder question was not accepted by the runtime");
+    return view.work.state === "waiting-input" ? view.rounds[0] : undefined;
+  }, "folder question");
+  const [question] = round.awaiting_input;
+  const answer = { run_id: round.run_id, pending_id: question!.pending_id, pending_revision: question!.pending_revision };
+  // A message cannot answer the folder chooser, even with the correct question identity.
+  service.saveDraft(ask.work.work_id, "Venue");
+  const invalid = { work_id: ask.work.work_id, request_id: "req-folder-text", text: "Venue", target: "answer", answer_to: answer };
+  await assert.rejects(service.send(invalid, caller), { code: "assistant.invalid" });
+  const waiting = (await service.read(ask.work.work_id)).work;
+  assert.equal(waiting.state, "waiting-input", "a rejected answer cannot pause the pending question");
+  assert.equal(waiting.draft, "Venue", "the unsent words remain a draft");
+  await assert.rejects(service.outcomes.answer(ask.work.work_id, { ...answer, workspace_id: "unlinked" }, caller), { code: "assistant.scope" });
+  await service.outcomes.answer(ask.work.work_id, { ...answer, workspace_id: "venue" }, caller);
+  const result = await until(async () => {
+    const view = await service.read(ask.work.work_id);
+    return view.rounds.length === 2 && view.work.state === "completed" ? view : undefined;
+  }, "folder continuation");
+  assert.equal(result.rounds.at(-1)?.folder?.name, "Venue");
+  const preview = await service.handoff.preview(ask.work.work_id, project.project_id);
+  assert.ok(!preview.facts.some(fact => fact.text.includes("Venue")), "a folder choice is not a decision for the successor");
+  assert.ok(JSON.stringify(requests[6].messages).includes("available-seat-83"));
+  await assert.rejects(service.outcomes.answer(ask.work.work_id, { ...answer, workspace_id: "venue" }, caller), { code: "assistant.stale" });
+});
+
+test("a folder answer returns before completion and another question leaves the folder unused", { timeout: 30_000 }, async t => {
+  const gate = Promise.withResolvers<Response>();
+  t.after(() => gate.resolve(reply()));
+  const { service, store, root, project, requests } = await assistantJourney(t, [
+    () => reply({ name: "ask-user", input: { why: "Check seats", questions: [
+      { id: "project-folder", type: "text", required: false, prompt: "Which folder?" }] } }),
+    () => gate.promise,
+  ]);
+  const caller = { project_ref: project, holdFolder: (partition: string, id: string) => holdRoundFolder(() => [
+    { workspace_id: "venue", name: "Venue", access: "read_write", canonical_path: root }], partition, id) };
+  const { work } = await service.send({ text: "Check seats", request_id: "seat-count" }, caller);
+  const id = work.work_id;
+  const waiting = await until(async () => (await service.read(id)).rounds[0]?.awaiting_input[0]);
+  const accepted = await service.outcomes.answer(id, { run_id: store.rounds(id)[0]!.run_id,
+    pending_id: waiting.pending_id, pending_revision: waiting.pending_revision, workspace_id: "venue" }, caller);
+  assert.equal(accepted.rounds.length, 1);
+  await until(() => requests[1]);
+  const sent = await service.send({ work_id: id, text: "Keep the time", request_id: "keep-time" }, caller);
+  assert.equal(sent.run_id, accepted.rounds[0]!.run_id);
+  gate.resolve(reply({ name: "ask-user", input: { why: "Which day?" } }));
+  await until(() => store.openNotices("web-user").find(item => "key" in item.text && item.text.key === "workbench.assistant-notice.folder-unused"), "folder notice");
+  const view = await service.read(id);
+  assert.equal(view.work.state, "waiting-input");
+  assert.equal(view.rounds.length, 1);
+  assert.notEqual(view.rounds[0]?.awaiting_input[0]?.pending_id, waiting.pending_id);
+  assert.equal(requests.length, 2);
+  await service.control(id, { kind: "stop" });
+});
+
+test("the SDK successor starts with just the selected facts, and replay opens that same conversation", { timeout: 60_000 }, async t => {
+  const { service, store, project, requests, completed } = await assistantJourney(t, [() => reply(undefined, "obsolete-plan-31")]);
+  const caller = { project_ref: project };
+  const original = "核对  场次 🟢";
+  const source = (await service.send({ text: original, request_id: "handoff-source" }, caller)).work.work_id;
+  await completed(source);
+  await service.rename(source, "Festival programme");
+  await service.continuations.stepGate.set(source, true);
+  const prior = await service.handoff.preview(source, project.project_id);
+  await service.send({ work_id: source, text: "skip-me-52", request_id: "handoff-next" }, caller);
+  const old = await completed(source);
+  const control = { beforeEffect() {}, assertCurrent() {} };
+  await assert.rejects(service.handoff.start(source, project.project_id, { revision: prior.revision, omit: [] }, control), { code: "assistant.stale" });
+  const preview = await service.handoff.preview(source, project.project_id);
+  assert.deepEqual(preview.facts.find(f => f.text === "skip-me-52"), { kind: "later", text: "skip-me-52" });
+  const choice = { revision: preview.revision, omit: [preview.facts.findIndex(f => f.text === "skip-me-52")] };
+  const next = await service.handoff.start(source, project.project_id, choice, control);
+  assert.deepEqual(await service.handoff.start(source, project.project_id, choice, control), next);
+  assert.equal(store.successor("web-user", source)?.work_id, next.work_id);
+  assert.equal(store.successor("another-person", source), undefined);
+  const fresh = await service.read(next.work_id);
+  assert.notEqual(fresh.work.session_id, old.work.session_id);
+  assert.equal(fresh.work.ask_each_step, true);
+  assert.equal(fresh.work.title, "Festival programme");
+  assert.deepEqual(fresh.handoff, [{ kind: "request", text: original }]);
+  assert.equal((await service.read(source)).work.archived, true);
+  await service.send({ work_id: next.work_id, text: "继续。", request_id: "handoff-continue" }, caller);
+  await completed(next.work_id);
+  const request = JSON.stringify(requests.at(-1));
+  assert.ok(request.includes(original));
+  assert.ok(!request.includes("skip-me-52"));
+  assert.ok(!request.includes("obsolete-plan-31"));
+});
+
+test("handoff keeps the latest correction to each ledger input and requires only live approvals and checks", { timeout: 45_000 }, async t => {
+  const gate = Promise.withResolvers<Response>();
+  const f = await assistantGateway(t, [() => gate.promise]);
+  t.after(async () => { gate.resolve(reply()); await f.close(); });
+  const { service, project } = f;
+  const { work, run_id } = await service.send({ text: "Check the programme", request_id: "check-programme" }, { project_ref: project });
+  const id = work.work_id;
+  let number = 0;
+  const add = async (text: string, about?: string) => {
+    const request_id = "supplement-" + ++number;
+    await service.send({ work_id: id, text, request_id, about }, { project_ref: project, original_input: {
+      input_id: request_id, text, written_by: "person", occurred_at: new Date().toISOString(), install_id: ASSISTANT_INSTALL_ID } });
+    return until(async () => (await service.read(id)).rounds[0]?.turns.find(turn => turn.text === text)?.steer?.id);
+  };
+  await until(() => f.requests.length > 0);
+  const day = await add("Use Friday"), guide = await add("Edit the guide");
+  await add("Use Saturday", day);
+  await add("Use Sunday", day);
+  await add("Only check, no edits", guide);
+  const ignored = await add("Ignore the time", day);
+  await service.control(id, { kind: "withdraw", run_id: run_id!, input_id: ignored });
+  gate.resolve(reply({ name: "change-capability", input: { capability_id: "fixture.notes.write",
+    provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: { text: "Send reminder" } } }));
+  const view = await until(async () => { const live = await service.read(id); return live.reviews.length ? live : undefined; }, "live review");
+  view.handoff = [{ kind: "approval", text: "Old reminder" }, { kind: "unknown", text: "Old mail" }];
+  const facts = handoffFacts(view, new Set([run_id!]), ["Venue mail"], ["Edit the guide"]);
+  const preview = { revision: "test", busy: false, facts };
+  assert.deepEqual(facts, [
+    { kind: "correction", text: "Use Sunday" }, { kind: "correction", text: "Only check, no edits" },
+    { kind: "history", text: "Old reminder" }, { kind: "history", text: "Old mail" },
+    { kind: "request", text: "Check the programme" }, { kind: "approval", text: view.reviews[0]!.summary }, { kind: "unknown", text: "Venue mail" },
+  ]);
+  for (const index of [0, 1, 5, 6]) assert.throws(() => selectHandoff(preview, { revision: "test", omit: [index] }), { code: "assistant.invalid" });
+  assert.deepEqual(selectHandoff(preview, { revision: "test", omit: [2, 3, 4] }).map(f => f.kind), ["correction", "correction", "approval", "unknown"]);
+  assert.deepEqual(selectHandoff(preview, { revision: "test", omit: [] }), facts);
+  const sameTitle = handoffFacts(view, new Set([run_id!]), ["Venue mail", "Venue mail"], []);
+  assert.deepEqual(sameTitle.filter(item => item.kind === "unknown"), [
+    { kind: "unknown", text: "Venue mail" }, { kind: "unknown", text: "Venue mail" },
+  ]);
+  await service.control(id, { kind: "stop" });
+});
+
+test("handoff withdraws the old review without execution and a new round needs a fresh decision", { timeout: 45_000 }, async t => {
+  const propose = () => reply({ name: "change-capability", input: { capability_id: "fixture.notes.write",
+    provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: { text: "East gate at 18:30" } } });
+  const f = await assistantGateway(t, [propose, propose, () => reply()]);
+  t.after(() => f.close());
+  const { service, project } = f;
+  const caller = { project_ref: project };
+  const control = { beforeEffect() {}, assertCurrent() {} };
+  const source = (await service.send({ text: "Save East gate at 18:30", request_id: "review-before" }, caller)).work.work_id;
+  const pending = (id: string) => until(async () => (await service.read(id)).reviews[0], "live review");
+  const old = await pending(source);
+  const preview = await service.handoff.preview(source, project.project_id);
+  const at = preview.facts.findIndex(fact => fact.kind === "approval" && fact.text === old.summary);
+  assert.ok(at >= 0);
+  assert.equal(preview.busy, false);
+  const start = (omit: number[]) => service.handoff.start(source, project.project_id, { revision: preview.revision, omit }, control);
+  await assert.rejects(start([at]), { code: "assistant.invalid" });
+  assert.equal((await pending(source)).review_id, old.review_id);
+  // Another SDK blocker can surface after the Host delivered the refusal. Retry must retain that fact.
+  t.mock.method(f.adapter.sessionLifecycle!, "handoff", async () => { throw Object.assign(new Error("busy"), { code: "SESSION_HANDOFF_BUSY" }); }, { times: 1 });
+  await assert.rejects(start([]), { code: "assistant.busy" });
+  assert.deepEqual(await service.handoff.preview(source, project.project_id), preview);
+  const next = await start([]);
+  assert.deepEqual(f.store.get("web-user", next.work_id).handoff!.checks, [], "a withdrawn approval has no dispatched write to check");
+  const receipt = f.queue.receipt(old.review_id)!;
+  assert.equal(receipt.status, "rejected");
+  assert.ok(typeof receipt.note === "string" && receipt.note.includes("交接"));
+  assert.equal(receipt.effect_settled, false);
+  const archived = await service.read(source);
+  assert.equal(archived.work.archived, true);
+  assert.equal((await service.read(next.work_id)).handoff_source, source);
+  assert.deepEqual(archived.withdrawn_reviews, [{ review_id: old.review_id, version: old.version, run_id: old.run_id, summary: old.summary }]);
+  assert.deepEqual((await service.read(next.work_id)).handoff?.find(fact => fact.kind === "approval"), preview.facts[at]);
+  assert.deepEqual(await start([]), next);
+  assert.equal(f.requests.length, 1, "a rejection must not wake the old model or start the new one");
+  assert.equal(f.calls.length, 0);
+  await service.send({ work_id: next.work_id, text: "Continue", request_id: "review-after" }, caller);
+  const fresh = await pending(next.work_id);
+  assert.ok(JSON.stringify(f.requests[1]).includes(old.summary));
+  assert.notEqual(fresh.review_id, old.review_id);
+  assert.equal(f.calls.length, 0);
+  await service.outcomes.decide(next.work_id, { review_id: fresh.review_id, version: fresh.version, decision: "approve" });
+  await until(async () => (await service.read(next.work_id)).work.state === "completed", "approved change");
+  assert.equal(f.calls.length, 1);
+  assert.equal(f.notes.prepare("SELECT COUNT(*) n FROM notes").get()!.n, 1);
+});
+
+test("handoff declines a held Host step without starting it or turning off ask_each_step", { timeout: 30_000 }, async t => {
+  const { store, service, project, completed, requests } = await assistantJourney(t, [() => reply()]);
+  const sent = await service.send({ text: "Check Saturday", request_id: "held-before" }, { project_ref: project });
+  const id = sent.work.work_id;
+  await completed(id);
+  const active = await service.continuations.stepGate.set(id, true);
+  assert.equal(service.continuations.stepGate.pass(active, "hand-back", "check-time", sent.run_id!), false);
+  const held = (await service.read(id)).reviews[0]!;
+  assert.equal(held.kind, "next-step");
+  const preview = await service.handoff.preview(id, project.project_id);
+  assert.equal(preview.busy, false);
+  const { work_id } = await service.handoff.start(id, project.project_id, { revision: preview.revision, omit: [] },
+    { beforeEffect() {}, assertCurrent() {} });
+  const next = await service.read(work_id);
+  assert.equal(next.work.ask_each_step, true);
+  assert.equal(store.get("web-user", id).step_answer?.decision, "reject");
+  assert.equal((await service.read(id)).withdrawn_reviews?.[0]?.review_id, held.review_id);
+  assert.deepEqual(next.handoff?.find(f => f.kind === "approval"), { kind: "approval", text: held.summary });
+  assert.equal(requests.length, 1);
+});
+
+test("a handoff carries the AI's own unfinished steps at any depth, and none that is finished, the Host's or someone else's to do", () => {
+  const step = (title: string, more: Partial<AgentBoardTask> = {}): AgentBoardTask => ({ id: title, generation: 1, title, title_from: "ai", state: "queued", ...more });
+  const self = { kind: "session", relation: "self", session_id: "s1" } as const;
+  assert.deepEqual(openSteps([
+    step("Programme", { state: "running", holder: self }), step("Book the hall", { parent: "Programme", state: "done" }), step("Send invitations", { parent: "Programme" }),
+    step("Print maps", { state: "failed", holder: self }), step("Skipped", { state: "skipped" }), step("This round", { title_from: "host" }),
+    step("Sign the lease", { state: "waiting", holder: { kind: "person", actor_id: "web-user" } }),
+    step("Compare quotes", { state: "running", holder: { kind: "session", relation: "subtask", session_id: "s2", subagent_id: "a", title: "Quotes" } }),
+  ]), ["Programme", "Send invitations", "Print maps"]);
+});
+
+test("the assistant keeps its steps on the conversation's board: it plans them, reports them, and a handoff carries only those still open", { timeout: 30_000 }, async t => {
+  const seen: any[] = [];
+  const told = () => String(seen.at(-1).messages.at(-1).content[0]?.content);
+  const board = () => JSON.stringify(seen.at(-1)).match(/Conversation board: ([\w-]+)/u)![1]!;
+  const report = (node: string, state: string) => () => reply({ name: "board-report", input: { board: board(), version: Number(told().match(/at version (\d+)/u)?.[1] ?? 0), node, state, note: "Checked." } });
+  const read = () => reply({ name: "board-read", input: { board: board() } });
+  const answers: string[] = [], then = (next: () => Response) => () => { answers.push(told()); return next(); };
+  const { service, project, completed, adapter } = await assistantJourney(t, [
+    () => reply({ name: "ask-user", input: { why: "Which entrance?" } }),
+    () => reply({ name: "board-plan", input: { nodes: [{ id: "guide", title: "Replace the guide" }, { id: "english", title: "Check English", dependsOn: ["guide"] }, { id: "print", title: "Print the signs" }] } }),
+    report("guide", "running"), report("guide", "succeeded"), report("print", "running"), () => reply(),
+    // The work's own step stays the round's: another is not taken up, it is not reported finished, and steps are not nested out of reach.
+    () => reply({ name: "board-open", input: { node: "english" } }), then(read), then(report("work", "succeeded")), then(read), then(report("work", "running")),
+    then(() => reply({ name: "board-plan", input: { nodes: [{ id: "deep", title: "Too deep", parent: "english" }] } })), then(read), then(() => reply()),
+  ], seen);
+  const caller = { project_ref: project };
+  const sent = await service.send({ text: "Prepare the programme", request_id: "gate-before" }, caller);
+  const id = sent.work.work_id;
+  const ask = await until(async () => (await service.read(id)).rounds[0]?.awaiting_input[0], "entrance question");
+  await service.outcomes.answer(id, { run_id: sent.run_id!, pending_id: ask.pending_id, pending_revision: ask.pending_revision, text: "East gate" }, caller);
+  await completed(id);
+  const tasks = async () => (await adapter.conversationBoard!.read({ session_id: (await service.read(id)).work.session_id!, runtime_id: "prologue" })).tasks.map(task => [task.title, task.state, task.title_from]);
+  assert.deepEqual(await tasks(), [["Replace the guide", "done", "ai"], ["Check English", "queued", "ai"], ["Print the signs", "held", "ai"]], "a step left running is held once nobody is doing it");
+  await service.send({ work_id: id, text: "Go on", request_id: "gate-later" }, caller);
+  await completed(id);
+  assert.match(answers[0]!, /already hold this work's own step/u);
+  for (const refused of [answers[2]!, answers[4]!]) assert.match(refused, /the person does not see reports on it/u, "neither its end nor its progress is written where nobody looks");
+  assert.match(answers[5]!, /without a parent/u);
+  assert.equal((await tasks()).length, 3, "nothing refused was written");
+  const { facts } = await service.handoff.preview(id, project.project_id);
+  assert.deepEqual(facts.filter(fact => fact.kind === "decision" || fact.kind === "todo"),
+    [{ kind: "decision", text: "East gate" }, { kind: "todo", text: "Check English" }, { kind: "todo", text: "Print the signs" }]);
 });

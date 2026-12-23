@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
+import { showFailureWords } from "./fixtures/page-request.js";
 import test from "node:test";
-import { installHostUiText, runWithLocale } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { renderAssistantDock } from "../apps/workbench/dist/assistant-dock.js";
-import { DISCUSSION_UNIFIED_CLIENT_SCRIPT, DISCUSSION_UNIFIED_STYLES, sortDiscussionTopics } from "../apps/workbench/dist/discussion-unified.js";
+import { browserModule } from "./fixtures/workbench-browser-module.js";
+import { DISCUSSION_UNIFIED_STYLES, sortDiscussionTopics } from "../apps/workbench/dist/discussion-unified.js";
 import { renderSidePanel } from "../apps/workbench/dist/side-panel.js";
-import { workbenchClientSource } from "@molis-ai/molis-work-app-workbench";
 import { escapeHtml, icon, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { runInNewContext } from "node:vm";
 import { AUTHORIZATION_SETTINGS_CLIENT } from "../apps/workbench/dist/settings-authorizations.js";
@@ -36,14 +38,6 @@ test("BLIND-25: unified bottom conversation, info-rail topic switcher, right-rai
     assert.ok(searchFailed && searchFailed !== "workbench.discussion.object-search-failed", `${locale}: object-search-failed localized`);
   }
 
-  assert.match(DISCUSSION_UNIFIED_CLIENT_SCRIPT, /imObjectSearchError/, "non-abort object search failure renders inline error instead of silent catch");
-  assert.match(DISCUSSION_UNIFIED_CLIENT_SCRIPT, /imObjectSearchRetry/, "non-abort object search failure renders inline retry control");
-  assert.match(DISCUSSION_UNIFIED_CLIENT_SCRIPT, /molis-work:draft-flush/, "discussion drafts participate in molis-work:draft-flush (#102)");
-  assert.match(DISCUSSION_UNIFIED_CLIENT_SCRIPT, /pagehide[\s\S]*beforeunload/, "discussion closes SSE EventSource on unload");
-  assert.match(DISCUSSION_UNIFIED_CLIENT_SCRIPT, /state\.projectId && state\.projectId !== pid[\s\S]*closeEvents\(\)/, "discussion closes old EventSource on project switch");
-  assert.match(DISCUSSION_UNIFIED_CLIENT_SCRIPT, /data-discussion-dock-status/, "discussion surfaces API errors in dock status");
-  assert.match(DISCUSSION_UNIFIED_CLIENT_SCRIPT, /data-discussion-status/, "discussion surfaces API errors in bottom stream status");
-  assert.match(DISCUSSION_UNIFIED_CLIENT_SCRIPT, /Boolean\(state\.error\)/, "empty state stays hidden while surfacing an API error");
 
   // 3. Topic sorting: unread-first, then most recent updated_at desc.
   const sorted = sortDiscussionTopics([
@@ -57,44 +51,11 @@ test("BLIND-25: unified bottom conversation, info-rail topic switcher, right-rai
   // 4. Quiet mist-blue unread styling (var(--accent)), zero amber for discussion unread, zero system notifications.
   assert.match(DISCUSSION_UNIFIED_STYLES, /\.mw-disc-unread-dot\{[^}]*background:var\(--accent\)/);
   assert.doesNotMatch(DISCUSSION_UNIFIED_STYLES, /var\(--amber\)|var\(--warn\)/, "discussion styles never use amber");
-  assert.doesNotMatch(DISCUSSION_UNIFIED_CLIENT_SCRIPT, /\bnew Notification\b/, "zero OS notifications for discussion");
 
-  // 5. Amber pending approval card retains sole mw-btn--primary over discussion Send.
-  assert.match(DISCUSSION_UNIFIED_CLIENT_SCRIPT, /hasAmberPrimary/);
-  assert.match(DISCUSSION_UNIFIED_CLIENT_SCRIPT, /primaryYielded/);
-
-  // 6. Send-to selector integrates Project Discussion group, hides Assistant controls in discussion mode, and keeps per-topic drafts.
-  const assistantScript = workbenchClientSource();
-  assert.match(assistantScript, /discussionSendToGroup/);
-  assert.match(assistantScript, /data-discussion-unread-count|discussionUnreadCount/);
-  assert.match(assistantScript, /if \(discussionMode\) return \[\]/, "Assistant-only controls hidden while sending to discussion");
-  assert.match(assistantScript, /molis:discussion-return-bottom/);
+  // 5. Sending to the discussion from the composer is exercised in the browser (discussion-unified.e2e) and the assistant's own modules.
 });
 
-// 决定 91: a topic started from a message gets the name the person writes for it; the message is linked by its id, whole, and never cut
-// into the topic's title. The shipped `onTopic` runs on a small port.
-test("a topic started from a message takes the name the person writes and links the message, however long", async () => {
-  installHostUiText();
-  const from = DISCUSSION_UNIFIED_CLIENT_SCRIPT.indexOf("    const onTopic = async (msg) => {"), to = DISCUSSION_UNIFIED_CLIENT_SCRIPT.indexOf("    const onShare = ", from);
-  assert.ok(from > 0 && to > from, "the discussion script still starts topics from a message in onTopic");
-  const start = async (typed: string | null, body: string) => {
-    const asked: Array<{ path: string; body: Record<string, unknown> }> = [];
-    const onTopic = new Function("state", "imApi", "refreshRoom", "selectTarget", "setError", "errorText", "crypto", "globalThis",
-      `${DISCUSSION_UNIFIED_CLIENT_SCRIPT.slice(from, to)}\nreturn onTopic;`)(
-      { room: { id: "room-1" } }, async (path: string, sent: Record<string, unknown>) => { asked.push({ path, body: sent }); return { thread: { id: "t-1" } }; },
-      async () => undefined, async () => undefined, () => undefined, String, { randomUUID: () => "c-1" },
-      { t, molisWorkPagePrompt: async () => typed }) as (msg: unknown) => Promise<void>;
-    await runWithLocale("zh", () => onTopic({ id: "m-1", body }));
-    return asked;
-  };
-  const long = "第一句话。" + "很长的一段原话".repeat(5000);
-  assert.deepEqual(await start("  预算讨论  ", long), [{ path: "/rooms/room-1/threads", body: { client_id: "c-1", title: "预算讨论", source_message_id: "m-1" } }],
-    "the title is what the person wrote; the message goes by its id, so nothing of it is cut");
-  assert.deepEqual(await start(null, long), [], "cancelled: no topic is made");
-  assert.deepEqual(await start("   ", long), [], "an empty name makes no topic");
-});
-
-/** A minimal stand-in for the few DOM members the authorization page's script touches; every part it asks for exists. */
+/** DOM members used by the discussion and authorization pages. */
 class FakeNode {
   hidden = false; disabled = false; checked = false; open = false; isConnected = true;
   value = ""; textContent = ""; innerHTML = ""; className = "";
@@ -104,6 +65,7 @@ class FakeNode {
   private readonly listeners = new Map<string, Array<(event: unknown) => void>>();
   private readonly parts = new Map<string, FakeNode>();
   constructor(props: Partial<FakeNode> = {}, private readonly selector?: string) { Object.assign(this, props); }
+  checkVisibility() { return !this.hidden; }
   matches(query: string) { return query === this.selector; }
   querySelector(query: string) {
     if (!this.parts.has(query)) this.parts.set(query, new FakeNode());
@@ -112,12 +74,238 @@ class FakeNode {
   querySelectorAll() { return []; }
   addEventListener(type: string, listener: (event: unknown) => void) { this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]); }
   dispatch(type: string) { for (const listener of this.listeners.get(type) ?? []) listener({ type, target: this, preventDefault() {} }); }
+  hasAttribute(name: string) { return this.matches("[" + name + "]"); }
   setAttribute() {} removeAttribute() {} getAttribute() { return null; }
-  append() {} prepend() {} replaceChildren() {} remove() {}
+  children: FakeNode[] = [];
+  append(...items: FakeNode[]) { this.children.push(...items); }
+  prepend(...items: FakeNode[]) { this.children.unshift(...items); }
+  get firstElementChild() { return this.children[0] ?? null; }
+  focus() {}
+  replaceChildren(...items: FakeNode[]) { this.children = items; }
+  toggleAttribute() {} remove() {}
   add(option: FakeNode) { this.options.push(option); }
 }
 
 const settle = async () => { for (let i = 0; i < 5; i += 1) await new Promise(resolve => setImmediate(resolve)); };
+
+/** Mount the shipped bundle and exercise its public API and rendered controls, independent of local symbol names. */
+async function openDiscussion(body: string, search?: () => Promise<unknown>) {
+  installHostUiText();
+  const asked: Array<{ path: string; body: unknown }> = [];
+  const closed: string[] = [];
+  const created: FakeNode[] = [];
+  const project = { projectId: "one" };
+  const empty = new FakeNode(), send = new FakeNode(), dockStatus = new FakeNode(), status = new FakeNode({}, "[data-discussion-status]");
+  const elements = new Map([
+    ["[data-discussion-messages]", new FakeNode()],
+    ["[data-discussion-empty]", empty],
+    ["[data-discussion-dock-send]", send],
+  ]);
+  if (search) {
+    for (const key of ["discussion-object-dialog", "discussion-object-query", "im-object-choices", "discussion-dock"]) {
+      elements.set("[data-" + key + "]", new FakeNode());
+    }
+  }
+  const storage = new Map<string, string>();
+  let nextId = 0;
+  const window = new EventTarget();
+  const document = Object.assign(new EventTarget(), {
+    body: { dataset: project },
+    createElement() { const node = new FakeNode(); created.push(node); return node; },
+    querySelector: (selector: string) => elements.get(selector) ?? null,
+    querySelectorAll: (selector: string) => selector === "[data-discussion-dock-status], [data-discussion-status]" ? [dockStatus, status] : [],
+  });
+  const page = {
+    document, window, t, CustomEvent, AbortController,
+    CSS: { escape: (id: string) => id },
+    ResizeObserver: class { observe() {} },
+    Notification: class { constructor() { assert.fail("the discussion never requests an OS notification"); } },
+    localStorage: { getItem: (key: string) => storage.get(key), setItem: (key: string, value: string) => storage.set(key, value), removeItem: (key: string) => storage.delete(key) },
+    setTimeout: (fn: () => void) => queueMicrotask(fn), clearTimeout() {},
+    crypto: { randomUUID: () => "c-" + ++nextId },
+    molisWorkSubscribeShellEvents() {
+      const id = project.projectId;
+      return { close: () => closed.push(id) };
+    },
+    molisWorkRequest: Object.assign(async (path: string, options?: { body?: unknown }) => {
+      if (path === "/im/api/session") {
+        if (project.projectId === "offline") throw new Error("connection lost");
+        return { member: { id: "me" } };
+      }
+      if (path.endsWith("/room")) return { room: { id: "room-1" } };
+      if (path.includes("/messages?")) return { messages: [{ id: "m-1", body }] };
+      if (path.endsWith("/threads")) {
+        asked.push({ path, body: structuredClone(options?.body) });
+        return { thread: { id: "t-1" } };
+      }
+      return {};
+    }, { show: showFailureWords }),
+  };
+  browserModule("side-tools/discussion/entry", page).mountDiscussion(search ? () => ({ search, update() {} }) : undefined);
+  const api = (page as typeof page & { molisWorkDiscussion: {
+    dockRight(): Promise<void>; openInSide(): Promise<void>; ensureReady(): Promise<boolean>; syncPrimaryYield(): void;
+    send(text: string): Promise<{ state: string }>; draftKey(): string; target(): { threadId: string };
+  } }).molisWorkDiscussion;
+  assert.equal(await api.ensureReady(), true);
+  return { page, window, document, storage, project, api, created, asked, elements, empty, send, status, dockStatus, closed };
+}
+
+test("a confirmed message retires its receipt even when the shared draft changed in flight", async () => {
+  const { page, api, storage } = await openDiscussion("hi");
+  const posted = Promise.withResolvers<void>(), ack = Promise.withResolvers<void>();
+  const ids: string[] = [];
+  const request = page.molisWorkRequest;
+  page.molisWorkRequest = Object.assign(async (path: string, options?: { body?: unknown }) => {
+    if (path.endsWith("/messages") && options?.body) {
+      ids.push((options.body as { client_id: string }).client_id);
+      posted.resolve();
+      await ack.promise;
+    }
+    return request(path, options);
+  }, { show: request.show });
+  const first = api.send("ok");
+  await posted.promise;
+  // Another editor can update the shared draft without touching this member's receipt.
+  const continued = { text: "ok and more", subjects: [] };
+  storage.set(api.draftKey(), JSON.stringify(continued));
+  ack.resolve();
+  assert.equal((await first).state, "sent");
+  assert.deepEqual(JSON.parse(storage.get(api.draftKey())!).text, continued.text);
+  assert.equal((await api.send("ok")).state, "sent");
+  assert.equal(ids.length, 2);
+  assert.notEqual(ids[1], ids[0]);
+});
+
+test("words typed while the project's room is still opening stay in the box, beside what was saved before", async () => {
+  const { page, project, api, elements, storage } = await openDiscussion("hi");
+  const subjects = [{ kind: "goal", id: "g-1", label: "Launch" }];
+  project.projectId = "two";
+  storage.set(api.draftKey(), JSON.stringify({ text: "saved before", subjects }));
+  const dock = new FakeNode({ value: "" });
+  elements.set("[data-discussion-dock-form]", new FakeNode());
+  elements.set("[data-discussion-dock-input]", dock);
+  const room = Promise.withResolvers<void>(), request = page.molisWorkRequest;
+  page.molisWorkRequest = Object.assign(async (path: string, options?: { body?: unknown }) => {
+    if (path.endsWith("/room")) await room.promise;
+    return request(path, options);
+  }, { show: request.show });
+  const opening = api.openInSide(), key = api.draftKey();
+  assert.equal(dock.value, "saved before", "the saved draft is there before the room answers");
+  dock.value = "saved before, and more";
+  dock.dispatch("input");
+  room.resolve();
+  await opening;
+  assert.equal(api.draftKey(), key, "the bottom composer remounts, empty, whenever this key changes");
+  assert.equal(dock.value, "saved before, and more");
+  const kept = JSON.parse(storage.get(key)!);
+  assert.deepEqual([kept.text, kept.subjects], ["saved before, and more", subjects]);
+});
+
+test("BLIND-25 a failed object search shows a retry in place and the dock flushes the active draft", async () => {
+  let searches = 0;
+  const { document, elements, api, storage } = await openDiscussion("hi", async () => {
+    if (++searches === 1) throw Error("offline");
+    return { items: [] };
+  });
+  const query = elements.get("[data-discussion-object-query]")!;
+  const choices = elements.get("[data-im-object-choices]")!;
+  query.value = "query";
+  query.dispatch("input");
+  await settle();
+  const error = choices.children[0]!;
+  assert.equal(error.dataset.imObjectSearchError, "");
+  const retry = error.children.find(node => "imObjectSearchRetry" in node.dataset);
+  assert.ok(retry);
+  retry.dispatch("click");
+  await settle();
+  assert.equal(searches, 2);
+  assert.ok(!choices.children.includes(error));
+
+  await api.dockRight();
+  const draftKey = "molis.discussion.draft:one:main";
+  elements.set("[data-discussion-dock-input]", new FakeNode({ value: "unsent", dataset: { draftFor: draftKey } }));
+  document.dispatchEvent(new Event("molis-work:draft-flush"));
+  assert.equal(JSON.parse(storage.get(draftKey)!).text, "unsent");
+});
+
+test("BLIND-25: discussion yields the primary action, closes old subscriptions and shows errors in both views instead of an empty state", async () => {
+  const { window, project, api, elements, empty, send, status, dockStatus, closed } = await openDiscussion("hello");
+  assert.equal(send.dataset.primaryYielded, "false");
+  const approval = new FakeNode({ hidden: true });
+  elements.set("[data-work-stack] .work-stack-card .mw-btn--primary", approval);
+  api.syncPrimaryYield();
+  assert.equal(send.dataset.primaryYielded, "false");
+  approval.hidden = false;
+  api.syncPrimaryYield();
+  assert.equal(send.dataset.primaryYielded, "true");
+  project.projectId = "offline";
+  assert.equal(await api.ensureReady(), false);
+  assert.deepEqual(closed, ["one"]);
+  assert.equal(status.hidden, false);
+  assert.equal(status.textContent, "connection lost");
+  assert.equal(dockStatus.textContent, status.textContent);
+  assert.equal(empty.hidden, true);
+  const retry = dockStatus.children[0]!;
+  project.projectId = "back-online";
+  retry.dispatch("click");
+  await settle();
+  assert.equal(status.hidden, true, "retry reconnects and reads the room");
+  assert.equal(dockStatus.textContent, "");
+  for (const event of ["pagehide", "beforeunload"]) {
+    project.projectId = event;
+    assert.equal(await api.ensureReady(), true);
+    assert.equal(status.hidden, true);
+    window.dispatchEvent(new Event(event));
+    assert.equal(closed.at(-1), event);
+  }
+});
+
+test("IM-12 a connection answered after the person changed project opens nothing for the project left behind", async () => {
+  const { page, project, api } = await openDiscussion("hello");
+  const session = Promise.withResolvers<void>(), request = page.molisWorkRequest, rooms: string[] = [];
+  page.molisWorkRequest = Object.assign(async (path: string, options?: { body?: unknown }) => {
+    const from = project.projectId;
+    if (path === "/im/api/session" && from === "two") await session.promise;
+    if (path.endsWith("/room")) rooms.push(path);
+    return request(path, options);
+  }, { show: request.show });
+  project.projectId = "two";
+  const left = api.ensureReady();
+  await settle();
+  project.projectId = "three";
+  assert.equal(await api.ensureReady(), true);
+  session.resolve();
+  assert.equal(await left, false);
+  assert.deepEqual(rooms, ["/im/api/projects/three/room"]);
+});
+
+// 决定 91: a topic takes the person's title and refers to the whole message by id.
+test("a topic started from a message takes the name the person writes and links the message, however long", async () => {
+  const start = async (typed: string, body: string, leave = false) => {
+    const place = new FakeNode(), host = place.querySelector("[data-discussion-step]");
+    const { created, asked, elements, api } = await openDiscussion(body);
+    elements.set("[data-discussion-bottom]", place);
+    assert.equal(created.find(node => node.className === "mw-disc-msg-body")?.textContent, body);
+    const topic = created.find(node => node.dataset.discussionAct === "topic");
+    assert.ok(topic);
+    topic.dispatch("click");
+    await settle();
+    const form = host.children[0]!, title = created.find(node => "discussionTopicTitle" in node.dataset)!;
+    title.value = typed;
+    form.dispatch("input");
+    if (leave) created.find(node => node.textContent === t.text("common.control.cancel"))!.dispatch("click");
+    else for (let press = 0; press < 2; press += 1) form.dispatch("submit");
+    await settle();
+    return { asked, api };
+  };
+  const long = "第一句话。" + "很长的一段原话".repeat(5000);
+  const { asked, api } = await start("  预算讨论  ", long);
+  assert.deepEqual(asked, [{ path: "/im/api/rooms/room-1/threads", body: { client_id: "c-1", title: "预算讨论", source_message_id: "m-1" } }],
+    "the title is what the person wrote; the message goes by its id, so nothing of it is cut, and pressing twice asks once");
+  assert.equal(api.target().threadId, "t-1", "the person is taken to the topic");
+  assert.deepEqual((await start("   ", long)).asked, [], "an empty name makes no topic");
+  assert.deepEqual((await start("预算讨论", long, true)).asked, [], "cancelled: no topic is made");
+});
 
 /** Runs the shipped authorization page script on a fake page for one project whose rule save answers with `save`. */
 async function openAuthorizationRules(save: (body: { requires_person?: boolean }) => Promise<unknown>) {

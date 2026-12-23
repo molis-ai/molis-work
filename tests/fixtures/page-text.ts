@@ -1,12 +1,13 @@
+import { PAGE_REGISTRATIONS } from "./shipped-registrations.js";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { BUILTIN_PLUGIN_CATALOG, HOST_FRAMED_SURFACES, type WebLocale } from "@molis-ai/molis-work-app-workbench";
+import { HOST_FRAMED_SURFACES, type WebLocale } from "@molis-ai/molis-work-app-workbench";
 import { inspectLocaleSet } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { PromptDeclaration, PromptPlaceText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { UiProjectedLocalePack } from "@molis-ai/molis-work-contracts/platform/ui";
 import { pageTextForPacks, pageTextReaderScriptForPacks, pageTextScriptForPacks, shippedPagePack, withPagePacks } from "./page-text-packs.js";
 
-const builtins = new Map([...BUILTIN_PLUGIN_CATALOG, ...HOST_FRAMED_SURFACES].map(entry => [entry.manifest.ui.locales?.text_prefix, entry.manifest]));
+const builtins = new Map([...PAGE_REGISTRATIONS, ...HOST_FRAMED_SURFACES].map(entry => [entry.manifest.ui.locales?.text_prefix, entry.manifest]));
 const SUPPORTED_LOCALES: readonly string[] = (
   JSON.parse(readFileSync(new URL("../../apps/workbench/resources/languages.json", import.meta.url), "utf8")) as {
     languages: ReadonlyArray<{ tag: string }>;

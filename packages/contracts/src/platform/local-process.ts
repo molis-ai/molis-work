@@ -86,13 +86,13 @@ const REDIRECT_PREFIXES = [
   "GIT_CONFIG_VALUE_",
 ] as const;
 const REDIRECT_NAMES: ReadonlySet<string> = new Set([
-  "NPM_CONFIG_USERCONFIG", // the npmrc npm reads (mirror, proxy, private registry token); user decision 95
+  "NPM_CONFIG_USERCONFIG", // the npmrc npm reads (mirror, proxy, private registry token); 2026-12-03 user ruling (pre-release log, distinct from roadmap Decision 95)
   "NPM_CONFIG_GLOBALCONFIG",
   "NPM_CONFIG_PREFIX", // the global npmrc is `<prefix>/etc/npmrc`, and global installs go there
   "NPM_CONFIG_GIT", // the git npm runs to fetch a git dependency
   "NPM_CONFIG_NODE_GYP", // the node-gyp npm runs to build a native dependency
   "PNPM_CONFIG_NPM_PATH", // the npm pnpm runs for the commands it passes on
-  "GIT_CONFIG_GLOBAL", // the gitconfig git reads (identity, credential helper, `safe.directory`); user decision 96
+  "GIT_CONFIG_GLOBAL", // the gitconfig git reads (identity, credential helper, `safe.directory`); 2026-12-03 user ruling (pre-release log, distinct from roadmap Decision 96)
   "GIT_CONFIG_SYSTEM",
   "GIT_CONFIG_COUNT",
   "GIT_CONFIG_PARAMETERS",
@@ -151,6 +151,22 @@ export function startupCodeGroup(name: string): StartupVariableGroup | null {
 /** Whether a caller (a plugin, the assistant, a declaration) may not hand `name` to a local program: either group. */
 export function isStartupCodeVariable(name: string): boolean {
   return startupCodeGroup(name) !== null;
+}
+
+/**
+ * Whether a plugin declaration (CLI or stdio MCP) is forbidden from setting `name` in a child environment (`C-06` / `C-02`).
+ * Unlike inherited user settings in {@link startupCodeGroup}, declarations may never override proxies, CA/TLS trust, `SHELL`, or `MOLIS_WORK_*`.
+ */
+export function isForbiddenDeclaredEnvKey(name: string): boolean {
+  if (isStartupCodeVariable(name)) return true;
+  const upper = name.toUpperCase();
+  return upper.endsWith("_PROXY")
+    || upper.startsWith("SSL_CERT_")
+    || upper.endsWith("_CA_BUNDLE")
+    || upper === "NODE_EXTRA_CA_CERTS"
+    || upper === "NODE_TLS_REJECT_UNAUTHORIZED"
+    || upper === "SHELL"
+    || upper.startsWith("MOLIS_WORK_");
 }
 
 /** How the search path is written on the machine the program starts on. */

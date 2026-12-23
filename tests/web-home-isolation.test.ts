@@ -10,7 +10,8 @@ import { join } from "node:path";
 import test from "node:test";
 import type { Server } from "node:http";
 import { createEvidenceContentStore, createFileSecretStore, resetSecretStoreCache, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
-import { MolisWorkLocalHost, molisWorkHostProjectReference, projectActionAvailability, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { molisWorkHostProjectReference, MolisWorkLocalHost, projectActionAvailability } from "@molis-ai/molis-work-app-local-host";
+import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { bindActionClient, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { goalsActions } from "@molis-ai/molis-work-plugin-goals";
@@ -285,7 +286,7 @@ test("W3-01 C a command of a page, whether it ends well or not, shows its number
   await withRequestFixture(async ({ host, goals, post }) => {
     await goals.invoke(goalsActions.create, { goal_id: "G1", title: "一个目标", idempotency_key: "create-g1" });
     const failed = await post("/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/NOPE/archive", { archived: true, reason: "没有这个目标" });
-    assert.equal(failed.status, 400);
+    assert.equal(failed.status, 404);
     const failedId = failed.headers.get("x-molis-work-call-id");
     assert.match(failedId ?? "", CALL_ID);
     assert.equal((await failed.json() as { call_id?: string }).call_id, failedId);

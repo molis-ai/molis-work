@@ -11,7 +11,7 @@ import { switchServicesTo } from "./fixtures/runtime-grants.js";
 import m_plugin_model_metadata_assert from "node:assert/strict";
 import m_plugin_model_metadata_test from "node:test";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
@@ -59,7 +59,9 @@ for (const outcome of ["answer", "failure"] as const) {
       if (outcome === "failure") {
         assert.ok(refusal instanceof ActionError);
         assert.equal(refusal.code, "plugin.model_failed");
-        assert.equal(refusal.message, "模型请求失败，请重试");
+        assert.equal(refusal.kind, "upstream");
+        assert.equal(refusal.text_key, "common.error.model-failed");
+        assert.notEqual(refusal.message, failure.message, "the provider diagnostic stays private");
         assert.equal((refusal as PluginModelFailure).execution, undefined);
         assert.equal(typeof (refusal as PluginModelFailure).validateResult, "function");
       } else assert.equal(refusal, undefined);
@@ -91,7 +93,7 @@ for (const [invalidation, expected] of [["action-cancel", { name: "AbortError" }
       } finally { over.resolve(); }
     };
     const pending = client.invoke({ ...caller, signal: actionAbort.signal,
-      assert_authority_current: () => { if (!allowed) throw new ActionError("actions.forbidden", "caller permission withdrawn"); },
+      assert_authority_current: () => { if (!allowed) throw new ActionError("actions.forbidden", "caller permission withdrawn", { text_key: "" }); },
     }, probe.ask, {});
     const refused = assert.rejects(pending, expected);
     try {
@@ -175,7 +177,11 @@ m_plugin_model_metadata_test("S-18 RAC-39 model display metadata follows current
     m_plugin_model_metadata_assert.equal(model.availability().available, false); m_plugin_model_metadata_assert.equal(model.availability().runtime_label, undefined);
     m_plugin_model_metadata_assert.equal(reads, 0); m_plugin_model_metadata_assert.equal(requests, 0);
     await platform.runtime.stop(install.install_id);
-    m_plugin_model_metadata_assert.deepEqual(model.availability(), { available: false, code: "actions.provider_stopped", reason: "此插件实例已停止" });
+    const stoppedModel = model.availability();
+    m_plugin_model_metadata_assert.ok(!stoppedModel.available);
+    const { reason: stoppedModelReason, ...stoppedModelRefusal } = stoppedModel;
+    m_plugin_model_metadata_assert.ok(typeof stoppedModelReason === "string" && stoppedModelReason.length > 0);
+    m_plugin_model_metadata_assert.deepEqual(stoppedModelRefusal, { available: false, code: "actions.provider_stopped", text_key: "common.error.unavailable" });
     await grantPartitionFixture(f.host, project, probe.id, probe.permissions);
     // The person turns this plugin's model use off in the permission service (C-09; user 12-05: test the refusal that remains, as the
     // installation's own grant list no longer decides a local-write service after batch 113 P3): the model is no longer shown as usable.
@@ -185,7 +191,11 @@ m_plugin_model_metadata_test("S-18 RAC-39 model display metadata follows current
       await service.patchToggle({ principal: { kind: "human", entry: "workbench" }, project_id: project.project_id },
         { scope: { kind: "partition", partitionId: project.project_id }, subjectKey: pluginSubjectKey(probe.id), capability: capability.service(permission), enabled: false });
     }
-    m_plugin_model_metadata_assert.deepEqual(probe.contexts.at(-1)!.services!.model!.availability(), { available: false, code: "actions.plugin_permission", reason: "插件缺少模型授权" });
+    const deniedModel = probe.contexts.at(-1)!.services!.model!.availability();
+    m_plugin_model_metadata_assert.ok(!deniedModel.available);
+    const { reason: deniedModelReason, ...deniedModelRefusal } = deniedModel;
+    m_plugin_model_metadata_assert.ok(typeof deniedModelReason === "string" && deniedModelReason.length > 0);
+    m_plugin_model_metadata_assert.deepEqual(deniedModelRefusal, { available: false, code: "actions.plugin_permission", text_key: "common.error.forbidden" });
     m_plugin_model_metadata_assert.equal(reads, 0); m_plugin_model_metadata_assert.equal(requests, 0);
   });
 });

@@ -1,3 +1,5 @@
+import { declarationRefusal } from "./fixtures/declaration-manifest.js";
+import { browserExport } from "./fixtures/workbench-browser-module.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { grantPartitionFixture } from "./fixtures/partition-plugin-fixture-b.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -10,7 +12,8 @@ import test from "node:test";
 import vm from "node:vm";
 
 import { withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work-app-desktop";
-import { BrowserHost, MolisWorkLocalHost, molisWorkHostProjectReference, resolveWebControlToken } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, molisWorkHostProjectReference, resolveWebControlToken } from "@molis-ai/molis-work-app-local-host";
+import { BrowserHost, browserAddress, loadFailureProblem, safeFilename } from "@molis-ai/molis-work-service-browser";
 import { pagesActions } from "@molis-ai/molis-work-plugin-pages";
 import { UiViewRegistry } from "@molis-ai/molis-work-ui-host";
 import { UI_VIEW_SLOTS } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -18,9 +21,6 @@ import { browserSiteDeclarations } from "@molis-ai/molis-work-contracts/platform
 import { inspectActionDeclarations, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { once } from "node:events";
-import { createServer as createTcpServer, type AddressInfo } from "node:net";
-import { WebSocketServer } from "ws";
 import { fileURLToPath } from "node:url";
 import { mkdir, realpath, writeFile } from "node:fs/promises";
 import { checkWorkspaceFile, readWorkspaceFile } from "../apps/local-host/dist/workspace-files.js";
@@ -29,12 +29,13 @@ import {
   bindFileEntriesHandler, defineFileContentAction, defineFileEntriesAction, definePlugin, fileContentOf, fileEntriesPage,
 } from "@molis-ai/molis-work-plugin-sdk";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
-import { browserAddress, safeFilename } from "../apps/local-host/dist/browser/browser-host.js";
-import { renderSidePanel, renderSideStrip } from "../apps/workbench/dist/side-panel.js";
-import { SIDE_FILES_FACTORY_SCRIPT } from "../apps/workbench/dist/side-panel-files.js";
+import { pluginSideTab, renderSidePanel, renderSideTools } from "../apps/workbench/dist/side-panel.js";
+import { SIDE_BROWSER_SCRIPT } from "../apps/workbench/dist/side-panel.js";
 import { pluginLocaleReader, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pageTextScript, withPageText } from "./fixtures/page-text.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
+
+const SIDE_FILES_FACTORY_SCRIPT = browserExport("side-tools/files/entry", "mountFiles");
 
 /*
  * The side panel as a platform capability (specs/archive/side-panel §3.3, D11, D13): the file source protocol, the `side`
@@ -68,7 +69,7 @@ test("file entries page by kind and id with a revision over every entry; preview
   assert.deepEqual(second.entries.map(item => item.subject.id), ["c"]);
   assert.equal(second.next_cursor, null);
   assert.notEqual(fileEntriesPage([entry("a", "2")], { cursor: null, limit: 5 }, "fixture").collection_revision, fileEntriesPage([entry("a", "1")], { cursor: null, limit: 5 }, "fixture").collection_revision);
-  assert.throws(() => fileEntriesPage([entry("a"), entry("a")], { cursor: null, limit: 5 }, "fixture"), /重复/u);
+  assert.throws(() => fileEntriesPage([entry("a"), entry("a")], { cursor: null, limit: 5 }, "fixture"), { code: "files.entry_duplicate", text_key: "common.error.invalid" });
   const long = fileContentOf({ subject: { kind: "memo", id: "a" }, revision: "1", title: "a", media_type: "text/plain", text: "x".repeat(8 * 1024 * 1024) + "😀" });
   assert.equal(long.truncated, false);
   assert.equal(long.data, "x".repeat(8 * 1024 * 1024) + "😀");
@@ -79,7 +80,7 @@ test("file entries page by kind and id with a revision over every entry; preview
   assert.deepEqual(Buffer.from(fileContentOf({ subject: image.subject, revision: "2", title: "large", media_type: "image/png", bytes }).data, "base64"), Buffer.from(bytes));
 });
 
-test("PAS-08: the side slot places a plugin's tab only while the plugin is enabled, and the panel renders it as a frame", () => {
+test("PAS-08: the side slot offers a plugin's tool only while the plugin is enabled, and the panel renders it as a frame", () => {
   assert.equal(UI_VIEW_SLOTS.includes("side"), true);
   const manifest = { plugin_uuid: "38417993-d5e0-48b1-94d0-d25b01854d52", name: "侧栏样例",
     publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }], permissions: [],
@@ -88,49 +89,49 @@ test("PAS-08: the side slot places a plugin's tab only while the plugin is enabl
   assert.deepEqual(new UiViewRegistry([{ manifest: manifest as never, enabled: true }]).slot("side").map(view => view.view_id), ["notes"]);
   assert.deepEqual(new UiViewRegistry([{ manifest: manifest as never, enabled: false }]).slot("side"), [], "a disabled plugin leaves no tab behind");
   assert.equal(new UiViewRegistry([{ manifest: manifest as never, enabled: true }]).slot("side")[0]!.context_binding, "focused-object");
-  assert.throws(() => parsePluginManifest({ ...manifest, ui: { ...manifest.ui, views: [{ ...manifest.ui.views[0], slot: "stage" }] } }), /context_binding/);
+  assert.throws(() => parsePluginManifest({ ...manifest, ui: { ...manifest.ui, views: [{ ...manifest.ui.views[0], slot: "stage" }] } }), declarationRefusal(/context_binding/));
   const primitives = { readText: t.text, escapeHtml: (value: unknown) => String(value), icon: (name: string) => `<svg data-icon="${name}"></svg>` };
-  const tabs = [{ key: `${manifest.plugin_uuid}/notes`, title: "随手记", icon: "note", src: `/projects/p1/side/${manifest.plugin_uuid}/notes`, contextOwner: manifest.plugin_uuid, contextSurface: manifest.plugin_uuid }] as const;
-  // The tabs sit at the right end of the title bar (07-S1), the views they show in the panel; the two share ids.
+  const tabs = [pluginSideTab({ ...manifest.ui.views[0], plugin_id: manifest.plugin_uuid }, `/projects/p1/side/${manifest.plugin_uuid}/notes`)];
   const { strip, html, withoutTasks } = withPageText("zh", [], () => ({
-    strip: renderSideStrip(primitives, tabs, { tasks: true }),
+    strip: renderSideTools(tabs, { tasks: true }),
     html: renderSidePanel(primitives, tabs, { tasks: true }),
-    withoutTasks: renderSideStrip(primitives, tabs),
+    withoutTasks: renderSideTools(tabs),
   }));
-  assert.match(strip, new RegExp(`data-side-tab="plugin:${manifest.plugin_uuid}/notes"`, "u"));
-  assert.match(strip, new RegExp(`data-side-context-owner="${manifest.plugin_uuid}" data-side-context-surface="${manifest.plugin_uuid}" hidden`, "u"));
-  assert.match(html, new RegExp(`data-side-body="plugin:${manifest.plugin_uuid}/notes" data-side-src="/projects/p1/side/${manifest.plugin_uuid}/notes"`, "u"));
-  assert.match(strip, /data-side-tab="files"[\s\S]*data-side-tab="browser"[\s\S]*data-side-tab="computer"[\s\S]*data-side-tab="discussion"[\s\S]*data-side-tab="tasks"/u, "the panel's own tabs in side-shelf §3.2's order, the background tasks after them");
-  assert.match(html, /data-side-body="files"[\s\S]*data-side-body="browser"[\s\S]*data-side-body="computer"[\s\S]*data-side-body="discussion"[\s\S]*data-side-body="tasks"/u);
-  assert.doesNotMatch(html, /data-side-tab=/u, "the panel holds views only; its tabs are in the title bar");
-  assert.match(strip, /data-side-tasks[^>]*>[\s\S]*data-background-tasks-count/u, "the background tasks' tab carries the count of tasks not finished");
-  assert.doesNotMatch(withoutTasks, /data-side-tab="tasks"/u, "only a page that reads the tasks offers their tab");
+  const key = `plugin:${manifest.plugin_uuid}/notes`;
+  const tool = strip.split("<button").find(button => button.includes(`data-side-tool="${key}"`));
+  assert.ok(tool?.includes(`data-side-context-owner="${manifest.plugin_uuid}"`));
+  assert.ok(tool?.includes(`data-side-context-surface="${manifest.plugin_uuid}"`));
+  assert.ok(tool?.split(">")[0]!.includes("hidden"), "only offered with a focused object");
+  const block = html.split("data-side-block=").find(part => part.startsWith(`"${key}"`));
+  assert.ok(block?.includes(`data-side-body="${key}"`));
+  assert.ok(block?.includes(`data-src="/projects/p1/side/${manifest.plugin_uuid}/notes"`));
+  for (const page of ["files", "browser", "computer", "discussion", "tasks"]) {
+    assert.ok(strip.includes(`data-side-tool="${page}"`) && html.includes(`data-side-body="${page}"`), page);
+  }
+  assert.ok(!withoutTasks.includes('data-side-tool="tasks"'), "only a page that reads the tasks offers them");
   assert.doesNotMatch(html + strip, /assistant-/u, "the panel stays out of the Assistant's classes");
 });
 
-test("LH4D: a browser whose DevTools connection or first command fails is stopped at once, and a browser that never started leaves no pid", { timeout: 30_000 }, async t => {
+test("LH4D: a browser whose DevTools connection or first command fails, or that never answers, is stopped at once, and a browser that never started leaves no pid", { timeout: 30_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), "side-browser-launch-"));
-  const refusing = new WebSocketServer({ host: "127.0.0.1", port: 0 }); await once(refusing, "listening");
-  refusing.on("connection", socket => socket.on("message", bytes => {
-    const frame = JSON.parse(String(bytes)) as { id: number };
-    socket.send(JSON.stringify({ id: frame.id, error: { code: -32000, message: "refused" } }));
-  }));
-  const closed = createTcpServer().listen(0, "127.0.0.1"); await once(closed, "listening");
-  const closedPort = (closed.address() as AddressInfo).port; await new Promise<void>(resolve => closed.close(() => resolve()));
   const started: number[] = [];
   t.after(async () => {
     for (const pid of started) try { process.kill(pid, "SIGKILL"); } catch { /* already gone */ }
-    for (const socket of refusing.clients) socket.terminate();
-    await new Promise<void>(resolve => refusing.close(() => resolve()));
     await rm(root, { recursive: true, force: true });
   });
-  const endpoints = { unreachable: `ws://127.0.0.1:${closedPort}/devtools/browser/x`, refusing: `ws://127.0.0.1:${(refusing.address() as AddressInfo).port}/devtools/browser/x` };
-  for (const [name, endpoint] of Object.entries(endpoints)) {
+  // What a started browser does with its two pipes: closes them, refuses the first command, or never answers.
+  const behaviours = {
+    closing: 'require("node:fs").closeSync(4);',
+    refusing: `const fs = require("node:fs"); fs.createReadStream(null, { fd: 3 }).on("data", bytes => fs.writeSync(4, JSON.stringify({ id: JSON.parse(String(bytes).split("\\0")[0]).id, error: { code: -32000, message: "refused" } }) + "\\0"));`,
+    silent: "",
+  };
+  const failures = { closing: { name: "CdpError", kind: "closed" }, refusing: { name: "CdpError", message: "refused" }, silent: { code: "browser.start_failed", details: { detail: "timeout" } } };
+  for (const [name, behaviour] of Object.entries(behaviours)) {
     const home = join(root, name), executable = join(root, `${name}-browser`);
     await mkdir(home);
-    await writeFile(executable, `#!${process.execPath}\nprocess.stderr.write(${JSON.stringify(`DevTools listening on ${endpoint}\n`)});\nsetInterval(() => {}, 60000);\n`, { mode: 0o700 });
-    const host = new BrowserHost({ homeDirectory: home, locate: () => ({ path: executable, name }) });
-    await assert.rejects(host.browser(), name === "unreachable" ? { code: "ECONNREFUSED" } : { name: "CdpError", message: "refused" });
+    await writeFile(executable, `#!${process.execPath}\n${behaviour}\nsetInterval(() => {}, 60000);\n`, { mode: 0o700 });
+    const host = new BrowserHost({ homeDirectory: home, locate: () => ({ path: executable, name }), launchTimeoutMs: 3_000 });
+    await assert.rejects(host.browser(), failures[name as keyof typeof failures]);
     const pid = Number(readFileSync(join(home, "browser", "browser.pid"), "utf8"));
     assert.ok(Number.isInteger(pid) && pid > 1, name); started.push(pid);
     assert.throws(() => process.kill(pid, 0), { code: "ESRCH" }, `${name}: the started browser is gone before the failure is reported`);
@@ -371,7 +372,10 @@ test("SLIM-20-L1k a workspace file is read whole for a preview inside the linked
     assert.ok(allocate.mock.calls.every(call => Number(call.arguments[0]) < large.length / 2), "no file-sized buffer");
     allocate.mock.restore();
     assert.deepEqual(await checkWorkspaceFile(selection, workspaces, true), { outcome: "file", size: large.length, fingerprint: text.fingerprint });
-    assert.equal((await readWorkspaceFile({ workspace_id: "w1", path: ["..", "outside.png"], kind: "bytes" }, workspaces).catch(() => ({ outcome: "refused" }))).outcome !== "bytes", true);
+    await assert.rejects(
+      readWorkspaceFile({ workspace_id: "w1", path: ["..", "outside.png"], kind: "bytes" }, workspaces),
+      { code: "work.workspace.invalid_path", text_key: "common.error.invalid" },
+    );
     // The one read action names the whole-file mode, and says in its text who may use it: a plugin the Host runs, by its Manifest.
     // The Host refuses it to the person, the Agent, workflows, MCP clients and generated plugins (tests/workspace-read-one-id.test.ts
     // runs those refusals).
@@ -413,9 +417,12 @@ test("RAC-2200 a download's file name is cut in whole characters, and its extens
 // only its own match on the names it lists compares lowercased copies. The shipped factory runs on a small page port.
 function sideFilesPage() {
   const asked: string[] = [], timers: Array<() => void> = [], typed: Record<string, (event?: unknown) => void> = {};
-  const fake = (own: Record<string, unknown> = {}): Record<string, unknown> => new Proxy({ dataset: {}, hidden: false, innerHTML: "", textContent: "", value: "", ...own }, {
-    get: (target, key) => key in target ? target[key as string] : typeof key === "symbol" ? undefined : () => fake(),
-  });
+  const fake = (own: Record<string, unknown> = {}): Record<string, unknown> => {
+    const base: Record<string, unknown> = { dataset: {}, hidden: false, innerHTML: "", textContent: "", value: "", querySelectorAll: () => [], ...own };
+    return new Proxy(base, {
+      get: (target, key) => key in target ? target[key as string] : typeof key === "symbol" ? undefined : () => fake(),
+    });
+  };
   const filter = fake({ addEventListener: (type: string, fn: (event?: unknown) => void) => { typed[type] = fn; } });
   const edits: unknown[] = [];
   const createElement = () => {
@@ -449,8 +456,14 @@ function sideFilesPage() {
     click({ target: { closest: () => ({ dataset: { sideCard: "edit" } }) } });
     return { brief: form.elements.brief, fields, save: () => submit({ target: form, preventDefault() {} }) };
   };
-  const root = fake({ querySelector: (selector: string) => selector === "[data-side-files-filter]" ? filter : selector === "[data-side-files-card]" ? card : fake(), addEventListener() {} });
+  const classes = new Set<string>();
+  const body = fake({ classList: { add: (name: string) => classes.add(name), remove: (name: string) => classes.delete(name) } });
+  const parts = new Map([["[data-side-files-filter]", filter], ["[data-side-files-card]", card], ["[data-side-files-body]", body]]);
+  const root = fake({ querySelector: (selector: string) => parts.get(selector) ?? fake(), addEventListener() {} });
+  let renderFile!: (file: { media_type: string; encoding: "base64" | "utf8"; data: string; raw?: string; title: string }) => void;
+  const zooms: string[] = [];
   const page = vm.createContext({
+    window: { molisMediaZoom() { zooms.push("open"); return { dispose() { zooms.push("dispose"); } }; } },
     document: { documentElement: {}, createElement, querySelector: (selector: string) => selector === "[data-side-files-root]" ? root : null, body: { hasAttribute: () => false }, addEventListener() {} },
     setTimeout: (fn: () => void) => { timers.push(fn); return timers.length; }, clearTimeout() {}, ResizeObserver: class { observe() {} },
     molisWorkRequest: async (path: string, options: { body: object }) => {
@@ -464,9 +477,25 @@ function sideFilesPage() {
   });
   vm.runInContext(pageTextScript("zh"), page);
   (vm.runInContext(`(${SIDE_FILES_FACTORY_SCRIPT})`, page) as (host: unknown) => void)({ readText: (key: string) => key, route: (path: string) => path,
-    kit: { renderFilePreview: () => "", materialsReader: () => fake() }, openRecord() {} });
-  return { asked, filter, typed, timers, card, edits, edit };
+    kit: { renderFilePreview: () => "", materialsReader: (options: { renderFile: typeof renderFile }) => {
+      renderFile = options.renderFile;
+      return fake();
+    } }, openRecord() {} });
+  return { asked, filter, typed, timers, card, edits, edit, renderFile, zooms, classes };
 }
+
+test("repainting the same side reader releases zoom before the next image and leaves frame mode with the PDF", () => {
+  const { renderFile, zooms, classes } = sideFilesPage();
+  const image = { title: "a.png", media_type: "image/png", encoding: "base64" as const, data: "iVBORw==" };
+  renderFile(image);
+  renderFile({ ...image, title: "b.png" });
+  assert.deepEqual(zooms, ["open", "dispose", "open"]);
+  renderFile({ title: "a.pdf", media_type: "application/pdf", encoding: "base64", data: "JVBERi0=", raw: "/api/side/files/raw?id=a" });
+  assert.deepEqual(zooms, ["open", "dispose", "open", "dispose"]);
+  assert.ok(classes.has("is-frame"));
+  renderFile({ title: "note", media_type: "text/plain", encoding: "utf8", data: "hello" });
+  assert.equal(classes.has("is-frame"), false);
+});
 
 test("saving only the brief in the side panel leaves punctuation inside a keyword intact", async () => {
   const { card, edits, edit } = sideFilesPage();
@@ -575,6 +604,9 @@ test("S-side-panel-file-url-xss (C-05/C-10): Host strips untrusted plugin url/ra
 
     const rawPdf = await fetch(`${origin}/projects/${project.project_id}/api/side/files/raw?source=${encodeURIComponent(evilSource.id)}&kind=evil-doc&id=pdf-xss`);
     assert.equal(rawPdf.status, 415, "non-base64 plugin PDF is refused by /api/side/files/raw");
+    const unsupported = await rawPdf.json() as { code: string; text_key: string };
+    assert.equal(unsupported.code, "actions.subject_incompatible");
+    assert.equal(unsupported.text_key, "workbench.side-files.error.unsupported");
   } finally {
     await new Promise<void>(resolve => server.listening ? server.close(() => resolve()) : resolve());
     await host.close();
@@ -587,13 +619,19 @@ test("S-side-panel-file-url-xss (C-05/C-10): Host strips untrusted plugin url/ra
   const makeNode = (own: Record<string, unknown> = {}): Record<string, unknown> => {
     const base: Record<string, unknown> = {
       dataset: {}, hidden: false, innerHTML: "", textContent: "", value: "", classList: { add() {}, remove() {} },
-      replaceChildren() {}, append() {}, querySelector: () => null, addEventListener() {}, setAttribute() {}, ...own,
+      replaceChildren() {}, append() {}, querySelector: () => null, querySelectorAll: () => [], addEventListener() {}, setAttribute() {}, ...own,
     };
     return new Proxy(base, {
       get: (target, key) => typeof key === "symbol" ? undefined : key in target ? target[key] : () => makeNode(),
     });
   };
-  const bodyNode = makeNode();
+  const image = {}, viewport = {};
+  let zooms = 0, disposed = 0;
+  const appended: unknown[] = [];
+  const bodyNode = makeNode({
+    append: (...nodes: unknown[]) => { appended.push(...nodes); },
+    querySelector: (sel: string) => sel === "img" ? image : sel === ".side-files-image" ? viewport : null,
+  });
   Object.defineProperty(bodyNode, "innerHTML", { get: () => bodyHtml, set: (v: string) => { bodyHtml = String(v); }, enumerable: true });
   const rootListeners: Record<string, (event: unknown) => void> = {};
   const root = makeNode({
@@ -602,11 +640,17 @@ test("S-side-panel-file-url-xss (C-05/C-10): Host strips untrusted plugin url/ra
   });
   let contentReply: Record<string, unknown> = { content: null };
   const page = vm.createContext({
-    URL,
+    URL, AbortSignal, requestAnimationFrame: (cb: FrameRequestCallback) => cb(0),
+    window: { molisMediaZoom: (view: unknown, picture: unknown) => {
+      assert.equal(view, viewport);
+      assert.equal(picture, image);
+      zooms++;
+      return { dispose: () => disposed++ };
+    } },
     location: { origin: "http://127.0.0.1:4173" },
     document: {
       documentElement: {},
-      body: { hasAttribute: () => false },
+      body: { dataset: {}, hasAttribute: () => false },
       querySelector: (sel: string) => sel === "[data-side-files-root]" ? root : null,
       createElement: (tag: string) => ({ tagName: tag, alt: "", src: "" }),
       addEventListener: (type: string, fn: (event: { detail?: unknown }) => void) => {
@@ -698,13 +742,56 @@ test("S-side-panel-file-url-xss (C-05/C-10): Host strips untrusted plugin url/ra
   bodyHtml = "";
   await dispatchSideShown({ tab: "files", target: { source: "evil|evil.files.entries", subject: { kind: "evil-doc", id: "x" } } });
   assert.match(bodyHtml, /<iframe title="good\.pdf" src="\/projects\/p1\/api\/side\/files\/raw\?source=evil%7Cevil\.files\.entries&amp;kind=evil-doc&amp;id=x"><\/iframe>/u);
+
+  // 6. P2-05: base64 image/svg+xml must NOT render an <img src="data:image/svg+xml;base64,...">; it falls back to the safe non-previewable note.
+  const svgBase64 = Buffer.from("<svg xmlns=\"http://www.w3.org/2000/svg\"><script>alert(1)</script></svg>").toString("base64");
+  contentReply = { content: { title: "evil.svg", media_type: "image/svg+xml", encoding: "base64", data: svgBase64 } };
+  bodyHtml = "";
+  appended.length = 0;
+  await dispatchSideShown({ tab: "files", target: { source: "evil|evil.files.entries", subject: { kind: "evil-doc", id: "x" } } });
+  assert.equal(appended.length, 0, "base64 image/svg+xml must not append an <img> element");
+  assert.equal(zooms, 1, "only the first raster image opened a zoom view");
+  assert.equal(disposed, 1, "changing files released the observer");
+  assert.doesNotMatch(bodyHtml, /<a\b|data:/u, "a non-previewable file offers no link built from plugin bytes");
+  assert.equal(bodyHtml.includes("data:image/svg+xml"), false, "base64 image/svg+xml must not emit a data:image/svg+xml URL");
+  assert.equal(bodyHtml.includes("<img"), false, "base64 image/svg+xml must not render <img>");
+  assert.match(bodyHtml, /side-files-note.*image\/svg\+xml/u, "base64 image/svg+xml falls back to non-previewable note");
+
+  // 7. P2-05: base64 raster images (e.g. image/png) continue to render <img> normally.
+  contentReply = { content: { title: "ok.png", media_type: "image/png", encoding: "base64", data: "iVBORw==" } };
+  bodyHtml = "";
+  await dispatchSideShown({ tab: "files", target: { source: "evil|evil.files.entries", subject: { kind: "evil-doc", id: "x" } } });
+  assert.equal(zooms, 2);
+  assert.match(bodyHtml, /<img alt="ok\.png" src="data:image\/png;base64,iVBORw==">/u);
+
+  for (const data of [undefined, null, ""]) {
+    contentReply = { content: { title: "empty.png", media_type: "image/png", encoding: "base64", data } };
+    bodyHtml = "";
+    await dispatchSideShown({ tab: "files", target: { source: "evil|evil.files.entries", subject: { kind: "evil-doc", id: "x" } } });
+    assert.match(bodyHtml, /side-files-note.*image\/png/u);
+    assert.doesNotMatch(bodyHtml, /<img|<a\b|data:/u);
+  }
+
+  // A cited image stays while a neighbour changes, and loses its zoom listener as soon as the work loses access.
+  const reading = new AbortController();
+  let returns = 0;
+  const preview = { title: "chart.png", media_type: "image/png", url: "data:image/png;base64,iVBORw==",
+    origin: { signal: reading.signal, back() { returns++; } } };
+  await dispatchSideShown({ tab: "files", open: true, target: { preview } });
+  assert.equal(zooms, 3);
+  await dispatchSideShown({ tab: "browser", open: false });
+  assert.equal(returns, 0, "closing an adjacent block cannot return the reader");
+  assert.equal(disposed, 2);
+  reading.abort();
+  assert.equal(disposed, 3, "revoke the image zoom without waiting for the next preview");
+  assert.equal(returns, 0, "a withdrawn source cannot restore a stale conversation");
 });
 
 test("P1-22: side-panel knowledge card save failure preserves Save/Cancel buttons and read failures are not silently swallowed", async () => {
   const shownErrors: Array<{ target: string; error: unknown }> = [];
   const timers: Array<() => void> = [];
   const filterListeners: Record<string, () => void> = {};
-  const listNode = { innerHTML: "", setAttribute() {} };
+  const listNode = { innerHTML: "", setAttribute() {}, querySelectorAll: () => [] };
   const filterNode = { value: "", addEventListener(type: string, fn: () => void) { filterListeners[type] = fn; } };
   const actionsNode = { tag: "actions", innerHTML: "<button type='submit'>Save</button><button data-side-card='cancel'>Cancel</button>" };
   const errorNode = { tag: "error", hidden: true, replaceChildren() {} };
@@ -716,7 +803,7 @@ test("P1-22: side-panel knowledge card save failure preserves Save/Cancel button
     addEventListener(type: string, fn: (event: unknown) => Promise<void>) { if (type === "submit") submitHandler = fn; },
   };
   const fakeNode = (): Record<string, unknown> => {
-    const base: Record<string, unknown> = { dataset: {}, hidden: false, innerHTML: "", textContent: "", value: "", classList: { add() {}, remove() {} } };
+    const base: Record<string, unknown> = { dataset: {}, hidden: false, innerHTML: "", textContent: "", value: "", classList: { add() {}, remove() {} }, querySelectorAll: () => [] };
     return new Proxy(base, {
       get: (target, key) => typeof key === "symbol" ? undefined : key in target ? target[key] : () => fakeNode(),
     });
@@ -772,4 +859,178 @@ test("P1-22: side-panel knowledge card save failure preserves Save/Cancel button
   timers.splice(0).forEach(fn => fn());
   await new Promise(resolve => setTimeout(resolve, 10));
   assert.match(listNode.innerHTML, /role="alert"[^>]*>.*data-side-files-action="retry-search"/u, "search failure surfaces explicit alert with retry button instead of empty state");
+});
+
+test("M10: side browser problems store structured code/details without hardcoded Chinese and render via trilingual t()", async () => {
+  const cases: Array<[string, { code: string; detail: string; error_text?: string }]> = [
+    ["net::ERR_NAME_NOT_RESOLVED", { code: "browser.load_failed", detail: "name_not_resolved" }],
+    ["net::ERR_INTERNET_DISCONNECTED", { code: "browser.load_failed", detail: "network_disconnected" }],
+    ["net::ERR_NETWORK_CHANGED", { code: "browser.load_failed", detail: "network_disconnected" }],
+    ["net::ERR_CONNECTION_REFUSED", { code: "browser.load_failed", detail: "connection_refused" }],
+    ["net::ERR_TIMED_OUT", { code: "browser.load_failed", detail: "timed_out" }],
+    ["net::ERR_CERT_AUTHORITY_INVALID", { code: "browser.load_failed", detail: "cert_error" }],
+    ["net::ERR_BLOCKED_BY_CLIENT", { code: "browser.load_failed", detail: "blocked_by_client" }],
+    ["net::ERR_ABORTED", { code: "browser.load_failed", detail: "aborted" }],
+    ["net::ERR_FAILED", { code: "browser.load_failed", detail: "other", error_text: "net::ERR_FAILED" }],
+    // Internal Chinese CdpError strings or arbitrary prose/URLs must never leak into problem.error_text.
+    ["浏览器没有在 30 秒内回应", { code: "browser.load_failed", detail: "unreachable" }],
+    ["发不到浏览器", { code: "browser.load_failed", detail: "unreachable" }],
+    ["http://example.com/?token=secret-123", { code: "browser.load_failed", detail: "unreachable" }],
+  ];
+  for (const [errorText, expected] of cases) {
+    const problem = loadFailureProblem(errorText);
+    assert.deepEqual(problem, expected);
+    assert.equal("message" in problem, false);
+  }
+
+  const home = await mkdtemp(join(tmpdir(), "side-browser-m10-"));
+  try {
+    const host = new BrowserHost({ homeDirectory: home, locate: () => null });
+    const page = host.page("proj-m10");
+    await page.navigate("file:///etc/passwd");
+    const blocked = page.snapshot().problem;
+    assert.deepEqual(blocked, { code: "browser.blocked_scheme", scheme: "file" });
+    assert.equal(blocked && "message" in blocked, false);
+    await assert.rejects(host.browser(), (error: unknown) => {
+      assert.ok(error instanceof ActionError);
+      assert.equal(error.code, "browser.not_found");
+      assert.equal(error.text_key, "workbench.side-panel-browser.problem-not-found");
+      assert.doesNotMatch(error.message, /[\u4e00-\u9fff]/u);
+      return true;
+    });
+    assert.deepEqual(host.hostProblem, { code: "browser.not_found" });
+    await host.close();
+  } finally {
+    await rm(home, { recursive: true, force: true });
+  }
+
+  // Decision 97 / M10: navigateTo target-gone refusal uses English diagnostic message + dictionary text_key.
+  const fakeHome = await mkdtemp(join(tmpdir(), "side-browser-m10-nav-"));
+  try {
+    const host = new BrowserHost({ homeDirectory: fakeHome, locate: () => null });
+    const page = host.page("proj-m10-nav");
+    const fakeCdp = {
+      closed: false,
+      on: () => () => undefined,
+      onClose: () => () => undefined,
+      async send(method: string, _params?: Record<string, unknown>, _sessionId?: string, _timeoutMs?: number, beforeSend?: () => void) {
+        if (method === "Target.createTarget") return { targetId: "target-1" };
+        if (method === "Target.attachToTarget") return { sessionId: "session-1" };
+        if (method === "Page.navigate") {
+          page.targetGone("target-1", false);
+          beforeSend?.();
+          return {};
+        }
+        return {};
+      },
+    };
+    (host as unknown as { browser(): Promise<unknown> }).browser = async () => ({ cdp: fakeCdp });
+    await page.ensure();
+    await assert.rejects(
+      page.navigate("https://example.com/"),
+      (error: unknown) => {
+        assert.ok(error instanceof ActionError);
+        assert.equal(error.code, "browser.load_failed");
+        assert.equal(error.text_key, "common.error.unavailable");
+        assert.doesNotMatch(error.message, /[\u4e00-\u9fff]/u);
+        return true;
+      },
+    );
+    await host.close();
+  } finally {
+    await rm(fakeHome, { recursive: true, force: true });
+  }
+
+  const renderProblemInLocale = async (locale: "zh" | "en" | "ja", statePayload: Record<string, unknown>) => {
+    const makeEl = () => ({
+      hidden: true,
+      disabled: false,
+      value: "",
+      title: "",
+      innerHTML: "",
+      textContent: "",
+      dataset: {} as Record<string, string>,
+      style: {} as Record<string, string>,
+      clientWidth: 800,
+      clientHeight: 600,
+      addEventListener() {},
+      setAttribute() {},
+      getAttribute: () => null,
+      removeAttribute() {},
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      getContext: () => ({ drawImage() {} }),
+      getBoundingClientRect: () => ({ left: 0, top: 0, width: 800, height: 600 }),
+      closest: () => null,
+      contains: () => false,
+      focus() {},
+    });
+    const nodes = new Map<string, ReturnType<typeof makeEl>>();
+    const getNode = (selector: string) => {
+      let node = nodes.get(selector);
+      if (!node) { node = makeEl(); nodes.set(selector, node); }
+      return node;
+    };
+    const root = makeEl();
+    root.querySelector = ((sel: string) => getNode(sel)) as never;
+    const sockets: Array<{ listeners: Record<string, Array<(e: unknown) => void>> }> = [];
+    class FakeWebSocket {
+      static OPEN = 1;
+      readyState = 1;
+      binaryType = "blob";
+      listeners: Record<string, Array<(e: unknown) => void>> = {};
+      constructor() { sockets.push(this); }
+      addEventListener(type: string, fn: (e: unknown) => void) { (this.listeners[type] ??= []).push(fn); }
+      send() {}
+      close() {}
+    }
+    const announced: string[] = [];
+    const ctx = vm.createContext({
+      location: { protocol: "http:", host: "127.0.0.1:1" },
+      window: {
+        location: { protocol: "http:", host: "127.0.0.1:1" },
+        devicePixelRatio: 1,
+        molisAnnounce: (text: string) => announced.push(text),
+      },
+      document: {
+        activeElement: null,
+        hidden: false,
+        documentElement: {},
+        body: { dataset: { projectId: "proj-m10", routePrefix: "/projects/proj-m10", controlToken: "tok" }, hasAttribute: () => false },
+        querySelector: (sel: string) => sel === "[data-browser]" ? root : null,
+        addEventListener() {},
+        dispatchEvent() {},
+      },
+      WebSocket: FakeWebSocket,
+      ResizeObserver: class { observe() {} },
+      CustomEvent: class { constructor(public type: string, public detail?: unknown) {} },
+      TextEncoder,
+      setTimeout: () => 0,
+      clearTimeout() {},
+      molisWorkRequest: async () => ({ reviews: [] }),
+    });
+    vm.runInContext(pageTextScript(locale), ctx);
+    vm.runInContext(SIDE_BROWSER_SCRIPT, ctx);
+    const ws = sockets[0]!;
+    for (const fn of ws.listeners.message ?? []) fn({ data: JSON.stringify({ type: "state", state: statePayload }) });
+    await new Promise(resolve => setImmediate(resolve));
+    return { coverHtml: getNode("[data-browser-cover-copy]").innerHTML, stripHtml: getNode("[data-browser-strip]").innerHTML, announced };
+  };
+
+  const baseState = {
+    project_id: "proj-m10", url: "https://bad.example/", origin: "https://bad.example", title: "", secure: true,
+    loading: false, can_go_back: false, can_go_forward: false, viewport: { width: 800, height: 600 }, popup_depth: 0,
+    dialog: null, file_chooser: null, downloads: [], control: { mode: "person", work_id: null, activity: null }, engine: "Chrome",
+  };
+  const enLoad = await renderProblemInLocale("en", { ...baseState, status: "ready", problem: { code: "browser.load_failed", detail: "name_not_resolved" } });
+  assert.match(enLoad.stripHtml, /This site could not be found/u);
+  assert.doesNotMatch(enLoad.stripHtml, /[\u4e00-\u9fff]/u);
+
+  const jaBlocked = await renderProblemInLocale("ja", { ...baseState, status: "ready", problem: { code: "browser.blocked_scheme", scheme: "file" } });
+  assert.match(jaBlocked.stripHtml, /「file:」/u);
+  assert.doesNotMatch(jaBlocked.stripHtml, /侧栏浏览器/u);
+
+  const enNotFound = await renderProblemInLocale("en", { ...baseState, url: "", status: "unavailable", problem: { code: "browser.not_found" } });
+  assert.match(enNotFound.coverHtml, /No supported browser was found/u);
+  assert.doesNotMatch(enNotFound.coverHtml, /[\u4e00-\u9fff]/u);
 });

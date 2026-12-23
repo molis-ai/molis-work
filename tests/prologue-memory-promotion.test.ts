@@ -3,7 +3,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { createPrologueNodeAdapter, type PrologueMemoryOptions } from "@molis-ai/molis-work-service-agent-host";
+import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
+import { type PrologueMemoryOptions } from "@molis-ai/molis-work-service-agent-host/testing";
 import type { AgentMemoryCaller, AgentMemoryMeta, AgentMemoryPromotion, AgentMemoryPromotionRequest, AgentMemorySourceSnapshot } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
@@ -20,7 +21,7 @@ async function fixture(t: TestContext) {
   const promotion: AgentMemoryPromotion = { policy: "molis.learning", version: 3,
     async decide(who, request) { seen.callers.push(who); seen.decide.push(request); return behavior.decide(request); } };
   const memory: PrologueMemoryOptions = {
-    policy: { version: 1, preset: "assisted", taxonomy: { version: 1, scenes: { values: [{ id: "assistant", label: "Assistant" }] },
+    policy: { preset: "assisted", taxonomy: { scenes: { values: [{ id: "assistant", label: "Assistant" }] },
       kinds: { values: [{ id: "preference", label: "Preference" }] }, lifecycles: { values: [{ id: "lasting", label: "Lasting", retention: "persistent" }] } },
       matrix: { default: { formation: [] } } }, promotion,
     sources: {
@@ -76,7 +77,10 @@ test("a hold or a failing decision never creates formal memory", async t => {
   await assert.rejects(f.promote(candidate), { code: "MEMORY_PROMOTION_HELD" });
   assert.deepEqual(await f.published(), []);
   f.behavior.decide = async () => { throw new Error("private policy body"); };
-  await assert.rejects(f.promote(candidate), error => { assert.doesNotMatch(String(error), /private policy body/); return true; });
+  await assert.rejects(f.promote(candidate), error => {
+    assert.doesNotMatch(String(error), /private policy body/);
+    return error instanceof Error && /MEMORY_|promotion|policy|failed|denied/i.test(String((error as { code?: string }).code ?? error.message));
+  });
   await f.reopen(); assert.deepEqual(await f.published(), []);
 });
 

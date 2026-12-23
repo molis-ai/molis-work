@@ -1,0 +1,94 @@
+import type { Review } from "./types.js";
+import type { createSideKit } from "./side-kit.js";
+
+type Decision = "approve" | "reject";
+interface ReviewControl<T> {
+  current(): boolean;
+  /** `remember`: the person also keeps this tool allowed for good, where the review offers it (`remember_tool`). */
+  decide(decision: Decision, version: string, remember?: "permanent"): Promise<T>;
+  refresh(next: T): void;
+  error(error: unknown): void;
+  permission?(trigger: HTMLElement, reviewId: string, version: string): void;
+}
+interface Options {
+  kit: ReturnType<typeof createSideKit>;
+  bindReviewCode: (root: HTMLElement) => void;
+}
+
+export function createReview({ kit, bindReviewCode }: Options) {
+  const setReviewWord = (node: Element | null | undefined, words: string) => {
+    if (!node || node.textContent === words) return;
+    const text = node.firstChild;
+    if (text?.nodeType === Node.TEXT_NODE && !text.nextSibling) (text as Text).data = words;
+    else node.textContent = words;
+  };
+  const retitleReviewText = (card: HTMLElement) => {
+    for (const node of card.querySelectorAll<HTMLElement>('[data-assistant-review-copy]')) setReviewWord(node, globalThis.say.text(JSON.parse(node.dataset.assistantReviewCopy!)));
+    for (const figure of card.querySelectorAll<HTMLElement>('.assistant-code')) {
+      const n = Number(figure.dataset.lines), copy = figure.querySelector<HTMLElement>('.assistant-code-copy');
+      setReviewWord(figure.querySelector<HTMLElement>('.assistant-code-lines'), globalThis.t.text('workbench.assistant-code-grow.lines', { n }));
+      setReviewWord(figure.querySelector<HTMLElement>('.assistant-code-more'), figure.hasAttribute('data-folded')
+        ? globalThis.t.text('workbench.assistant-code-grow.show-all-n-n', { n }) : globalThis.t.text('workbench.assistant-code-grow.collapse'));
+      setReviewWord(copy?.querySelector<HTMLElement>('[data-copy-face=idle]') || copy, globalThis.t.text('common.control.copy'));
+      for (const state of ['done', 'failed']) {
+        const face = copy?.querySelector<HTMLElement>('[data-copy-face=' + state + ']');
+        if (face) { face.dataset.label = globalThis.t.text(state === "done" ? "workbench.assistant-conversation.copied" : "workbench.assistant-conversation.could-not-copy"); setReviewWord(face, face.dataset.label); }
+      }
+    }
+  };
+  const mountWorkReview = <T>(card: HTMLElement, initial: Review, control: ReviewControl<T>) => {
+    let review = initial;
+    let alive = true;
+    const current = () => alive && card.isConnected && control.current();
+    const paint = (next: Review) => {
+      review = next;
+      const decisions = JSON.stringify([review.decisions, review.permission_available]);
+      const sameVersion = card.dataset.reviewVersion === review.version;
+      if (card.dataset.painted && sameVersion && card.dataset.reviewDecisions === decisions) return;
+      card.dataset.reviewDecisions = decisions; card.dataset.reviewVersion = review.version;
+      if (card.dataset.painted && sameVersion) {
+        const row = card.querySelector<HTMLElement>('.assistant-card-actions')!, active = row.contains(document.activeElement) ? document.activeElement as HTMLElement : null;
+        const focused = active?.dataset.assistantDecision, permissionFocused = active?.hasAttribute('data-assistant-permission-open');
+        const updated = document.createElement('template'); updated.innerHTML = review.html;
+        row.innerHTML = updated.content.querySelector<HTMLElement>('.assistant-card-actions')!.innerHTML;
+        card.querySelector<HTMLElement>('.assistant-card-hint')!.replaceWith(updated.content.querySelector<HTMLElement>('.assistant-card-hint')!);
+        if (row.ariaBusy === 'true') row.querySelectorAll<HTMLElement>('[data-assistant-decision]').forEach(button => { button.ariaDisabled = 'true'; });
+        retitleReviewText(card);
+        if (active) { let next = permissionFocused ? row.querySelector<HTMLElement>('[data-assistant-permission-open]') : focused ? row.querySelector<HTMLElement>('[data-assistant-decision="' + focused + '"]') : null; if (!next) { next = card.querySelector<HTMLElement>('.assistant-card-title')!; next.tabIndex = -1; } next.focus({ preventScroll: true }); }
+        return;
+      }
+      card.dataset.painted = '1';
+      card.innerHTML = review.html;
+      card.querySelectorAll<HTMLElement>("[data-assistant-review-glyph]").forEach((node) => node.replaceWith(kit.glyph(node.dataset.assistantReviewGlyph!)));
+      retitleReviewText(card);
+      bindReviewCode(card);
+      const row = card.querySelector<HTMLElement>(".assistant-card-actions")!;
+      const buttons = () => row.querySelectorAll<HTMLElement>("[data-assistant-decision]");
+      const decide = async (decision: Decision, remember?: "permanent") => {
+        if (!current() || row.ariaBusy === "true") return;
+        row.ariaBusy = "true";
+        buttons().forEach((button) => { button.ariaDisabled = "true"; });
+        try {
+          const next = await control.decide(decision, review.version, remember);
+          if (current()) control.refresh(next);
+        } catch (error) {
+          if (!current()) return;
+          row.removeAttribute("aria-busy");
+          buttons().forEach((button) => button.removeAttribute("aria-disabled"));
+          control.error(error);
+        }
+      };
+      row.addEventListener("click", event => {
+        if (!event.isTrusted || !current()) return;
+        const button = (event.target as Element).closest<HTMLElement>('[data-assistant-decision]');
+        if (button && button.ariaDisabled !== "true") void decide(button.dataset.assistantDecision as Decision, button.dataset.assistantRemember !== undefined ? "permanent" : undefined);
+        const permission = (event.target as Element).closest<HTMLElement>('[data-assistant-permission-open]');
+        if (permission) control.permission?.(permission, review.review_id, review.version);
+      });
+    };
+    paint(initial);
+    return { update: paint, destroy() { alive = false; } };
+  };
+
+  return { mountWorkReview, setReviewWord };
+}

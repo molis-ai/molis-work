@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { bindActionClient, LOCAL_PERSON_ACTOR_ID, nextPinnedVersion, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PPT_SUBJECT_KIND } from "@molis-ai/molis-work-plugin-ppt/contract";
 import { pagesActions, PAGES_PLUGIN_ID, PAGES_ACTION_PERMISSIONS, PAGES_SUBJECT_KIND } from "@molis-ai/molis-work-plugin-pages";
 import { formActions, FORM_PLUGIN_ID, FORM_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-form";
@@ -46,21 +46,10 @@ async function fixture(t: test.TestContext, kind: Kind) {
   return { home, host, refA, refB, personalRef, a, b, personal, as, versions, move, mover };
 }
 
-test("W1-18-PIN-CURRENT-01 next pin retains a pending number and otherwise follows the current project line", () => {
-  const head = (version: number, source_revision: number | null) => ({ version_uuid: crypto.randomUUID(), version, source_revision });
-  assert.equal(nextPinnedVersion({ recorded: 0, pending: null, head: null }), 1, "first pin");
-  assert.equal(nextPinnedVersion({ recorded: 3, pending: null, head: head(3, 7) }), 4, "everything in the 成果库 is recorded");
-  assert.equal(nextPinnedVersion({ recorded: 2, pending: 3, head: head(3, 7) }), 3, "a pending pin keeps its number");
-  assert.equal(nextPinnedVersion({ recorded: 0, pending: null, head: head(1, null) }), 2, "a source revision is not a pending pin; retain the written version and create the next one");
-  assert.equal(nextPinnedVersion({ recorded: 0, pending: null, head: head(1, 4) }), 2, "a write that names its source revision was recorded once: the record was moved or restored");
-  assert.equal(nextPinnedVersion({ recorded: 0, pending: null, head: head(3, 4) }), 4, "several unrecorded versions are never one interrupted pin");
-  assert.equal(nextPinnedVersion({ recorded: 1, pending: null, head: head(5, null) }), 6);
-});
-
 test("Pages: a document's fixed versions move with it, readable where it is and nowhere it was, numbered on", async t => {
   const f = await fixture(t, pages);
   const id = ((await f.a.invoke(pagesActions.create, { title: "First", body: body("first") }))).document.id;
-  const first = await f.a.invoke(pagesActions.promote, { id });
+  const first = await f.a.invoke(pagesActions.artifactPin, { subject_id: id });
   const listed = async (client: typeof f.a) => (await client.invoke(artifactsActions.browser, { reference: null, supported_types: [] })).versions
     .filter(version => version.origin.kind === "pinned" && version.origin.subject.id === id).map(version => [version.version, version.version_uuid]).sort();
   const partitionOf = (uuid: string) => openAssetBlobStore(f.home).record(uuid)?.partition_id;
@@ -74,30 +63,30 @@ test("Pages: a document's fixed versions move with it, readable where it is and 
   assert.match((await f.b.invoke(pagesActions.artifactPreview, { artifact: selected! })).data, /first/u);
 
   await f.b.invoke(pagesActions.update, { id, title: "Second", body: body("second") });
-  const second = await f.b.invoke(pagesActions.promote, { id });
+  const second = await f.b.invoke(pagesActions.artifactPin, { subject_id: id });
   assert.deepEqual([second.ordinal, second.recovered], [2, false], "numbering goes on");
   await f.move(f.refB, id, f.personalRef);
   await f.move(f.personalRef, id, f.refA);
   assert.deepEqual(await listed(f.a), [[1, first.artifact.version_uuid], [2, second.artifact.version_uuid]].sort());
   assert.deepEqual(await listed(f.b), []);
-  assert.equal((await f.a.invoke(pagesActions.promote, { id })).recovered, true, "nothing changed on the way, so there is nothing new to fix");
+  assert.equal((await f.a.invoke(pagesActions.artifactPin, { subject_id: id })).recovered, true, "nothing changed on the way, so there is nothing new to fix");
 });
 
 test("Dataset: fixed versions and actor history follow the table, unchanged pins reuse the same UUID", async t => {
   const f = await fixture(t, dataset);
   const { id } = (await f.a.invoke(datasetActions.create, { title: "First" })).dataset;
   const agent = f.as(f.refA, "agent-x", "agent");
-  const first = await agent.invoke(datasetActions.promote, { id });
+  const first = await agent.invoke(datasetActions.artifactPin, { subject_id: id });
   await f.move(f.refA, id, f.refB);
   assert.equal(openAssetBlobStore(f.home).record(first.artifact.version_uuid)?.partition_id, f.refB.project_id);
-  const here = await f.b.invoke(datasetActions.promote, { id });
+  const here = await f.b.invoke(datasetActions.artifactPin, { subject_id: id });
   assert.deepEqual([here.artifact, here.ordinal, here.recovered], [first.artifact, 1, true]);
   await f.move(f.refB, id, f.personalRef);
   await f.move(f.personalRef, id, f.refA);
   const line = ownerLineId(DATASET_PLUGIN_ID, "dataset", id);
   for (const [actor, audience, title] of [["owner", "user", "Second"], ["client", "mcp", "Third"], ["run", "workflow", "Fourth"]] as const) {
     await f.a.invoke(datasetActions.update, { id, title });
-    const next = await f.as(f.refA, actor, audience).invoke(datasetActions.promote, { id });
+    const next = await f.as(f.refA, actor, audience).invoke(datasetActions.artifactPin, { subject_id: id });
     assert.equal(next.recovered, false);
   }
   await f.a.invoke(artifactsActions.browser, { reference: null, supported_types: [] });
@@ -154,17 +143,17 @@ test("Dataset: a project can read and save a published table after its original 
 test("PPT: versions, numbering and actor history move with the deck", async t => {
   const f = await fixture(t, ppt);
   const { id } = (await f.a.invoke(pptActions.create, { title: "First" })).presentation;
-  const first = await f.as(f.refA, "agent-x", "agent").invoke(pptActions.promote, { id });
+  const first = await f.as(f.refA, "agent-x", "agent").invoke(pptActions.artifactPin, { subject_id: id });
   await f.move(f.refA, id, f.refB);
   assert.equal(openAssetBlobStore(f.home).record(first.artifact.version_uuid)?.partition_id, f.refB.project_id);
   assert.equal((await f.b.invoke(pptActions.get, { id })).fixed_ordinal, 1);
-  const replay = await f.b.invoke(pptActions.promote, { id });
+  const replay = await f.b.invoke(pptActions.artifactPin, { subject_id: id });
   assert.deepEqual([replay.artifact, replay.ordinal, replay.recovered], [first.artifact, 1, true]);
   await f.move(f.refB, id, f.personalRef);
   await f.move(f.personalRef, id, f.refA);
   for (const [actor, audience, title] of [["owner", "user", "Second"], ["client", "mcp", "Third"], ["run", "workflow", "Fourth"]] as const) {
     await f.a.invoke(pptActions.update, { id, title });
-    const next = await f.as(f.refA, actor, audience).invoke(pptActions.promote, { id });
+    const next = await f.as(f.refA, actor, audience).invoke(pptActions.artifactPin, { subject_id: id });
     assert.equal(next.recovered, false);
   }
   await f.a.invoke(artifactsActions.browser, { reference: null, supported_types: [] });
@@ -225,17 +214,17 @@ test("PPT: the project reads a fixed outline after source deletion, saves indepe
 test("Form: versions, numbering and actor history move with the questionnaire", async t => {
   const f = await fixture(t, formKind);
   const { id } = (await f.a.invoke(formActions.create, { title: "First" })).form;
-  const first = await f.as(f.refA, "agent-x", "agent").invoke(formActions.promote, { id });
+  const first = await f.as(f.refA, "agent-x", "agent").invoke(formActions.artifactPin, { subject_id: id });
   await f.move(f.refA, id, f.refB);
   assert.equal(openAssetBlobStore(f.home).record(first.artifact.version_uuid)?.partition_id, f.refB.project_id);
   assert.equal((await f.b.invoke(formActions.get, { id })).fixed_ordinal, 1);
-  const replay = await f.b.invoke(formActions.promote, { id });
+  const replay = await f.b.invoke(formActions.artifactPin, { subject_id: id });
   assert.deepEqual([replay.artifact, replay.ordinal, replay.recovered], [first.artifact, 1, true]);
   await f.move(f.refB, id, f.personalRef);
   await f.move(f.personalRef, id, f.refA);
   for (const [actor, audience, title] of [["owner", "user", "Second"], ["client", "mcp", "Third"], ["run", "workflow", "Fourth"]] as const) {
     await f.a.invoke(formActions.update, { id, title });
-    const next = await f.as(f.refA, actor, audience).invoke(formActions.promote, { id });
+    const next = await f.as(f.refA, actor, audience).invoke(formActions.artifactPin, { subject_id: id });
     assert.equal(next.recovered, false);
   }
   await f.a.invoke(artifactsActions.browser, { reference: null, supported_types: [] });

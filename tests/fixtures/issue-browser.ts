@@ -15,7 +15,7 @@ export const ISSUE_FRAME = `[data-side-body="plugin:${builtinPluginUuid("issues"
  * The capture window only while it is shown. In the personal space its frame can be mounted hidden beside the Issues page (batch 108), so a
  * test on the page reaches the page's own frame, and a test on the capture window the window once it opens.
  */
-const SHOWN_ISSUE_FRAME = `[data-side-panel]:not([hidden]) [data-side-body="plugin:${builtinPluginUuid("issues")}/capture"]:not([hidden]) iframe`;
+const SHOWN_ISSUE_FRAME = `[data-side-panel]:not([hidden]) [data-side-block="plugin:${builtinPluginUuid("issues")}/capture"]:not([hidden],[data-folded]) iframe`;
 /**
  * Issues runs in each partition since batch 108; the chord and the Home's tab open the personal space's (R14). Its routes and its own page
  * are the personal space's.

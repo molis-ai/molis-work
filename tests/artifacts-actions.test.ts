@@ -11,8 +11,10 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { ActionError, bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ARTIFACT_ACTIONS, ARTIFACT_ACTION_PERMISSIONS, ARTIFACTS_PROVIDER_ID, artifactsActions as a, type ArtifactImportResult } from "@molis-ai/molis-work-module-artifacts";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
-import { withConnectorConnections, projectActionAvailability, artifactActionProvider } from "@molis-ai/molis-work-app-local-host";
+import { openAssetBlobStore, resetSecretStoreCache } from "@molis-ai/molis-work-storage";
+import { withBody } from "./fixtures/artifacts.js";
+import { artifactActionProvider, projectActionAvailability } from "@molis-ai/molis-work-app-local-host";
+import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { molisWorkActionToolName } from "@molis-ai/molis-work-app-mcp";
 import { ActionService } from "@molis-ai/molis-work-kernel";
@@ -63,7 +65,7 @@ test("Artifacts share real records through Host and production MCP, preserving f
         assert.equal((await bound.invoke(a.browser, {})).versions.length, 1);
         // W3-02-G1-05: the subject reader accepts only an exact version; the refused input changes no saved artifact.
         await assert.rejects(bound.invoke(a.subject, { subject_id: first.artifact_id }), {
-          code: "actions.input_invalid", message: "成果事项必须提供准确的成果版本编号",
+          code: "actions.input_invalid", text_key: "common.error.invalid",
         });
         assert.equal((await bound.invoke(a.browser, {})).versions.length, 1);
         await assert.rejects(client.invoke({ ...caller, permissions: ["artifacts:read"] }, a.importFile, input), { code: "actions.forbidden" });
@@ -79,7 +81,8 @@ test("Artifacts share real records through Host and production MCP, preserving f
         assert.equal((await bound.invoke(a.browser, {})).versions.length, 1);
         await writeFile(join(home, "result.txt"), "原始文件字节\n");
         assert.equal(Buffer.from((await bound.invoke(a.projectReference, { reference: "project://result.txt" })).content_base64, "base64").toString(), "原始文件字节\n");
-        await assert.rejects(bound.invoke(a.projectReference, { reference: "project://../outside.txt" }), /路径|目录|引用/);
+        await assert.rejects(bound.invoke(a.projectReference, { reference: "project://../outside.txt" }),
+          { code: "host.project_reference_invalid", text_key: "workbench.project.error.relative-path" });
         // A root named in the input is dropped: the reference still resolves inside the project's own folder.
         assert.equal(Buffer.from((await bound.invoke(a.projectReference, { reference: "project://result.txt", projectRoot: "/" } as never)).content_base64, "base64").toString(), "原始文件字节\n");
         await host.closeProject(ref);
@@ -159,7 +162,7 @@ test("external Artifact import checks live authority and plugin state after fetc
       };
       const controller = new AbortController();
       const pending = client.invoke({ ...caller, signal: controller.signal, validate_authority: async () => {
-        if (!allowed) throw new ActionError("mcp.action_revoked", "撤权");
+        if (!allowed) throw new ActionError("mcp.action_revoked", "撤权", { text_key: "" });
       } }, a.importExternal, { source: "google-docs", url: "https://docs.google.com/document/d/fixtureDocument12345/edit" });
       const rejection = mode === "success" ? null : assert.rejects(pending, mode === "revoked" ? { code: "mcp.action_revoked" }
         : mode === "disabled" ? { code: "actions.plugin_disabled" } : { name: "AbortError" });
@@ -207,7 +210,10 @@ for (const stop of ["withdraw", "cancel"] as const) test(`Artifact imports stay 
         release.resolve(); await rejected;
         const rows = runtime.artifacts.query.listArtifacts("project");
         assert.equal(rows.length, 1); assert.equal(rows[0]!.artifact_id, result.artifact_id);
-        assert.equal((runtime.artifacts.query.getArtifactVersion("project", result)!.payload as Record<string, unknown>).content, "Fast document");
+        const saved = runtime.artifacts.query.getArtifactVersion("project", result)!;
+        assert.equal((withBody(home, saved).payload as Record<string, unknown>).content, "Fast document");
+        // The late import keeps no body either (batch 111-3b): the only asset is the saved version's.
+        assert.deepEqual(openAssetBlobStore(home).bytesByOwner().map(row => [row.owner, row.bytes]), [["system.artifacts", saved.size_bytes]]);
       } finally {
         clearTimeout(timer); controller.abort(); release.resolve();
         await Promise.allSettled([pending, rejected, ...(fast ? [fast] : [])]); dispose();

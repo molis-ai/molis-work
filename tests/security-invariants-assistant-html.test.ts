@@ -81,3 +81,16 @@ test("PAS-15 S-24: unknown language and review labels never resolve through obje
     assert.doesNotMatch(review, /assistant-field-code/);
   }
 });
+
+test("CUI-11: only issued destinations within this answer can point to original lines, never markup, code examples or an invented source", () => {
+  const title = '" onfocus="alert(1)<iframe>';
+  const materials = [{ material_id: "private", explicit: true, kind: "text" as const, title, citation: { anchor: "#ref-real", lines: 4 } }];
+  const links = ["[first](#ref-real-L1)", "[last](#ref-real-L4)", "[past](#ref-real-L5)",
+    "[other](#ref-invented-L1)", "[coerced](#ref-real-L2e0)", "[zero](#ref-real-L0)", "[negative](#ref-real-L-1)",
+    "[encoded](%23ref-real-L3)", "`[example](#ref-real-L2)`", '["<script>](#ref-real-L2)'];
+  const html = assistantTextHtml(links.join(" "), [], say, materials);
+  assert.deepEqual(Array.from(html.matchAll(/data-source-line="(\d+)"/g), match => match[1]), ["1", "4", "2"]);
+  assert.doesNotMatch(html, /<script|<iframe| onfocus="|href=|private/);
+  assert.ok(html.includes("<code>[example](#ref-real-L2)</code>"));
+  assert.equal(assistantTextHtml(links.join(" "), [], say).includes("mw-citation"), false);
+});

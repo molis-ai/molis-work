@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { definePluginSyncErrors, syncFailureCode, syncReasonText, manifestAdvisories, parsePluginManifest, parsePluginSyncDeclaration, expandPluginSyncSelection } from "@molis-ai/molis-work-plugin-sdk";
-import {parseSpaceSyncPolicy,parseSyncRound} from "@molis-ai/molis-work-module-sync-replication";
+import {parseSpaceSyncPolicy,parseSyncRound,validateProjectReplicaJournal,validateSyncSections,createProjectReplicaJournal} from "@molis-ai/molis-work-module-sync-replication";
 import { ensureStorageSpace, personalStorageSpace } from "@molis-ai/molis-work-storage";
 import { partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
 import {pagesManifest, PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
@@ -88,9 +88,9 @@ test("44B approval outcomes name declared section tables and columns, one subjec
     [{ ...outcomes[0]!, table: "goals_elsewhere" }], [{ ...outcomes[0]!, decision_column: "secret" }], [{ ...outcomes[0]!, section: "governance" }],
     [{ ...outcomes[0]!, subjects: { ...outcomes[0]!.subjects, column: "nope" } }], [outcomes[0]!, { ...outcomes[1]!, subject_kind: "goal" }],
     [{ ...outcomes[0]!, sql: "1=1" }], [],
-  ]) assert.throws(() => parsePluginSyncDeclaration({ ...declaration, collections: [{ ...collection, approval_outcomes: bad }] }), ActionError, JSON.stringify(bad));
+  ]) assert.throws(() => parsePluginSyncDeclaration({ ...declaration, collections: [{ ...collection, approval_outcomes: bad }] }), (error: unknown) => error instanceof ActionError && (error.code.startsWith("plugin.") || error.code.startsWith("sync.")), JSON.stringify(bad));
   const { sections: _sections, ...bare } = collection;
-  assert.throws(() => parsePluginSyncDeclaration({ ...declaration, collections: [bare] }), ActionError, "outcomes need the collection's sections");
+  assert.throws(() => parsePluginSyncDeclaration({ ...declaration, collections: [bare] }), (error: unknown) => error instanceof ActionError && (error.code.startsWith("plugin.") || error.code.startsWith("sync.")), "outcomes need the collection's sections");
   // The same rows give the same digest from the library and from synced facts; row order does not change it, a missing row does.
   const db = new DatabaseSync(":memory:");
   // Since batch 109-1 the table has no partition column: the library's one `project_root` row says which partition it holds.
@@ -105,8 +105,8 @@ test("44B approval outcomes name declared section tables and columns, one subjec
   assert.deepEqual(approvalOutcomesFromFacts(collection, facts).get("decision"), read);
   assert.notEqual(approvalOutcomesFromFacts(collection, { ...facts, governance: { goal_tree_item_effects: [row("e1", "a")] } }).get("decision")!.digest, read.digest);
   assert.equal(readApprovalOutcome(db, collection, "p", "other", { kind: "goal-tree-proposal", id: "tree" }), null);
-  assert.throws(() => readApprovalOutcome(db, collection, "p", "decision", { kind: "goal-tree-proposal", id: "another" }), ActionError);
-  assert.throws(() => readApprovalOutcome(db, collection, "p", "decision", { kind: "undeclared", id: "tree" }), ActionError);
+  assert.throws(() => readApprovalOutcome(db, collection, "p", "decision", { kind: "goal-tree-proposal", id: "another" }), (error: unknown) => error instanceof ActionError && (error.code.startsWith("plugin.") || error.code.startsWith("sync.") || error.code.startsWith("actions.")));
+  assert.throws(() => readApprovalOutcome(db, collection, "p", "decision", { kind: "undeclared", id: "tree" }), (error: unknown) => error instanceof ActionError && (error.code.startsWith("plugin.") || error.code.startsWith("sync.") || error.code.startsWith("actions.")));
   db.close();
 });
 
@@ -223,11 +223,89 @@ test("business writes from another connection are tracked atomically and project
  deliver(f,2);f.a.delete(page.id);assert.equal(f.source.hasProjectChanges!('project'),true);assert.equal(f.source.hasProjectChanges!('other'),false);deliver(f,3);assert.equal(f.source.hasProjectChanges!('project'),false);
 });
 test("SLIM-05: existing databases with missing technical tables recreate them idempotently while keeping existing rows",t=>{
- const f=fixture(t);f.a.create({title:'retained'});const db=new DatabaseSync(partitionLibraryFile(f.aHome,'project', PAGES_PLUGIN_ID));try{db.exec('DROP TABLE '+f.a.namespace+'_replica_resolutions');}finally{db.close();}
+ const f=fixture(t);f.a.create({title:'retained'});
+ // A store open on the library shares its connection with any other open of it, and that connection has its baseline applied: the library
+ // has to be released before it is found without a technical table, the way a restart finds it.
+ f.a.close();
+ const db=new DatabaseSync(partitionLibraryFile(f.aHome,'project', PAGES_PLUGIN_ID));try{db.exec('DROP TABLE '+f.a.namespace+'_replica_resolutions');}finally{db.close();}
  const reopened=openPagesStore(f.aHome,'project');
  try{
   assert.equal(reopened.list()[0]!.title,'retained');
   const check=new DatabaseSync(partitionLibraryFile(f.aHome,'project', PAGES_PLUGIN_ID),{readOnly:true});
   try{assert.ok(check.prepare(`SELECT 1 FROM sqlite_master WHERE type='table' AND name=?`).get(f.a.namespace+'_replica_resolutions'));}finally{check.close();}
  }finally{reopened.close();}
+});
+
+test("PR-28 / P0-29: sync section journal patterns reject regex/SQL metacharacters, avoid ReDoS, and block forged cross-plugin events", () => {
+  const baseTable = { name: "notes", columns: ["id", "project_id"], keys: ["id"] };
+  const section = (patch: Partial<{ journalTypes: string[]; receiptOperations: string[]; sequenceFields: string[]; journalIgnoredTypes: string[] }>) => ({
+    kind: "notes",
+    journal: true,
+    platform: [] as const,
+    ...(patch.journalIgnoredTypes ? { journalIgnoredTypes: patch.journalIgnoredTypes } : {}),
+    business: [{
+      id: "notes",
+      tables: [baseTable],
+      journalTypes: patch.journalTypes ?? ["goal.%"],
+      receiptOperations: patch.receiptOperations ?? ["set_active_goal"],
+      sequenceFields: patch.sequenceFields ?? ["journal_seq"],
+    }],
+  });
+  const tables = new Map([["notes", new Set(["id", "project_id"])]]);
+  const manifest = { ...pagesManifest, permissions: [{ permission: "journal:project", reason: "journal" }] };
+
+  const parseViaDeclaration = (sections: ReturnType<typeof section>) => parsePluginSyncDeclaration({
+    protocol_version: 1,
+    collections: [{ id: "notes", title: "Notes", schema_version: 1, requires: [], sections }],
+  });
+
+  // Valid patterns pass both SDK parser and module validator.
+  assert.doesNotThrow(() => parseViaDeclaration(section({ journalIgnoredTypes: ["goal.created"] })));
+  assert.doesNotThrow(() => validateSyncSections(manifest, section({ journalIgnoredTypes: ["goal.created"] }), tables));
+
+  // Invalid patterns are rejected in both layers.
+  const badJournalTypes = ["goal.a|other", "(a+)+b", "goal.[", "%all", "a%b", "goal.a'", "UPPER.a"];
+  for (const bad of badJournalTypes) {
+    assert.throws(() => parseViaDeclaration(section({ journalTypes: [bad] })), hasCode("sync.invalid"), `parseSyncSections journalTypes: ${bad}`);
+    assert.throws(() => validateSyncSections(manifest, section({ journalTypes: [bad] }), tables), { code: "actions.input_invalid" }, `validateSyncSections journalTypes: ${bad}`);
+  }
+  for (const bad of ["op%", "op|other", "op'"]) {
+    assert.throws(() => parseViaDeclaration(section({ receiptOperations: [bad] })), hasCode("sync.invalid"), `receiptOperations: ${bad}`);
+    assert.throws(() => validateSyncSections(manifest, section({ receiptOperations: [bad] }), tables), { code: "actions.input_invalid" }, `validateSyncSections receiptOperations: ${bad}`);
+  }
+  for (const bad of ["seq.field", "seq%", "seq|other"]) {
+    assert.throws(() => parseViaDeclaration(section({ sequenceFields: [bad] })), hasCode("sync.invalid"), `sequenceFields: ${bad}`);
+    assert.throws(() => validateSyncSections(manifest, section({ sequenceFields: [bad] }), tables), { code: "actions.input_invalid" }, `validateSyncSections sequenceFields: ${bad}`);
+  }
+  assert.throws(() => parseViaDeclaration(section({ journalIgnoredTypes: ["goal.%"] })), hasCode("sync.invalid"));
+
+  // Runtime journal matching rejects metacharacters, ReDoS patterns in <50ms, and cross-plugin event injection.
+  const eventRow = (type: string) => ({
+    event_id: "evt-1", project_id: "p1", actor_id: "alice", type,
+    object_type: "goal", object_id: "g1", reason: "ok", payload_json: "{}", at: "2026-12-19T00:00:00.000Z",
+  });
+  const def = (journalTypes: string[]) => [{ id: "goals", assetKind: "goals", tables: [], journalTypes, receiptOperations: [], sequenceFields: [], validate() {} }];
+  assert.doesNotThrow(() => validateProjectReplicaJournal({ events: [eventRow("goal.created")], receipts: [] }, "p1", def(["goal.%"])));
+  const namespaced = "00000000-0000-4000-8000-000000000001:goal.created";
+  assert.doesNotThrow(() => validateProjectReplicaJournal({ events: [eventRow(namespaced)], receipts: [] }, "p1", def(["00000000-0000-4000-8000-000000000001:goal.%"])));
+  assert.throws(() => validateProjectReplicaJournal({ events: [eventRow("other.secret")], receipts: [] }, "p1", def(["goal.%"])), { code: "storage.replica_journal_invalid" });
+  const startedAt = performance.now();
+  for (const bad of [...badJournalTypes, "other.secret"]) {
+    assert.throws(
+      () => validateProjectReplicaJournal({ events: [eventRow("a".repeat(30) + "!")], receipts: [] }, "p1", def([bad])),
+      { code: "storage.replica_journal_invalid" },
+      `runtime reject: ${bad}`,
+    );
+  }
+  assert.ok(performance.now() - startedAt < 50, "pattern matching must be linear without RegExp backtracking");
+
+  // Trigger installer rejects invalid patterns before executing SQL.
+  const db = new DatabaseSync(":memory:");
+  try {
+    db.exec("CREATE TABLE events (seq INTEGER PRIMARY KEY AUTOINCREMENT, project_id TEXT, type TEXT)");
+    const journal = createProjectReplicaJournal(db, "p1", def(["goal.a' OR 1=1 --"]));
+    assert.throws(() => journal.installJournal(expr => `SELECT ${expr};`), { code: "storage.replica_journal_invalid" });
+  } finally {
+    db.close();
+  }
 });

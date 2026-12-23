@@ -1,3 +1,4 @@
+import { mkdirSync } from "node:fs";
 import type { TestContext } from "node:test";
 import { openPartitionPluginDatabase, partitionPluginScope, runningPartitionPlatformServices } from "@molis-ai/molis-work-app-local-host";
 import type { OverviewKind, PluginManifest, PluginOverviewRows } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -12,9 +13,10 @@ export async function writePartitionOverviewRows(home: string, projectId: string
   write: (rows: PluginOverviewRows) => void): Promise<void> {
   const installId = installIdentity(manifest);
   const scope = partitionPluginScope(home, projectId, manifest.plugin_uuid, installId);
+  mkdirSync(scope.root, { recursive: true });
   const library = openPartitionPluginDatabase(scope, home, manifest, () => {}, { install_id: installId, installation_generation: "1" });
   try {
-    await library.client.transaction(async () => {}, tx => write(overviewRows(tx)));
+    await library.client.transaction(tx => write(overviewRows(tx)));
   } finally {
     library.close();
   }

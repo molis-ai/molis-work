@@ -10,13 +10,13 @@ import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { AssistantStore, ASSISTANT_STORE_BASELINE, ASSISTANT_STORE_NAME, LocalProjectDatabase,
   markTeamRevoked, molisWorkHostProjectReference, projectGuidanceActionProvider, resumeTeamEvictions, syncDocumentFiles } from "@molis-ai/molis-work-app-local-host";
 import { partitionDatabasePath, projectGuidanceReplica } from "@molis-ai/molis-work-module-projects";
-import { openShelfStore, SHELF_DOCUMENT_PATH } from "@molis-ai/molis-work-module-shelf";
+import { openShelfService, SHELF_DOCUMENT_PATH } from "@molis-ai/molis-work-module-shelf";
 import { SHELF_OWNER_FILES } from "@molis-ai/molis-work-module-shelf/surface";
 import { createAtomicFileDocument, ensureStorageSpace, openBaselineHomeSqlite, releaseHeldHomeSqlite, personalStorageSpace, teamStorageSpace } from "@molis-ai/molis-work-storage";
 import { teamPageDraft } from "../apps/local-host/dist/team-page-drafts.js";
-import { withImCache } from "../apps/local-host/dist/cloud-im-cache.js";
+import { withImCache } from "../apps/local-host/dist/cloud-im-client.js";
 import { CloudImClient } from "../apps/local-host/dist/cloud-im-client.js";
-import { bindTeamCatalogAuthority } from "../apps/local-host/dist/team-catalog-access.js";
+import { bindTeamCatalogAuthority } from "../apps/local-host/dist/team-spaces.js";
 import { openTestShelfFiles, testShelfRoot } from "./shelf-direct-actions.js";
 
 test("T2 revocation preserves only this member's pending words, resumes after interrupted Shelf transfer and removes the replica", async t => {
@@ -60,7 +60,7 @@ test("T2 revocation preserves only this member's pending words, resumes after in
     for (const [actor, draft] of [[LOCAL_PERSON_ACTOR_ID, "  my offline draft\n"], ["other", "foreign draft"]] as const) {
       const project_ref = molisWorkHostProjectReference({projectId, databasePath: partitionDatabasePath(teamHome, projectId)});
       const work = assistant.create({actor_id: actor, title: "shared title", scope: projectId, origin: null, project_ref});
-      assistant.update(actor, work.work_id, work.revision, {draft});
+      assistant.update(actor, work.work_id, work.revision, {draft, held_drafts: [{id: "refused", text: draft + " held"}]});
     }
   } finally { db.close(); }
   const project = new LocalProjectDatabase(partitionDatabasePath(teamHome, projectId));
@@ -69,7 +69,7 @@ test("T2 revocation preserves only this member's pending words, resumes after in
     const caller: ActionExecutionContext = {actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", project_id: projectId,
       principal: {kind: "human", entry: "workbench"}, permissions: [], beforeEffect: async () => {}};
     const replica = projectGuidanceReplica(project.replicationDatabase, projectId, team.spaceId, () => {});
-    const input = {kind: "context", reason: "", confirmation_summary: "", user_confirmed: true, idempotency_key: "first", content: "共享原文"};
+    const input = {kind: "context", reason: "", confirmation_summary: "", idempotency_key: "first", content: "共享原文"};
     const add = provider.handlers.find(row => row.capability_id === projectGuidanceActions.add.capability_id)!;
     const edit = provider.handlers.find(row => row.capability_id === projectGuidanceActions.update.capability_id)!;
     const {entry} = await add.handle(caller, input) as {entry: {guidance_id: string}};
@@ -122,7 +122,7 @@ test("T2 revocation preserves only this member's pending words, resumes after in
   await resumeTeamEvictions(input);
   assert.equal(existsSync(teamHome), false);
   assert.ok(existsSync(join(memberRoot, other.spaceId)));
-  const shelf = openShelfStore(root, openTestShelfFiles(personalHome), {}, undefined, {spaceId: personal.spaceId, authorize,
+  const shelf = openShelfService(root, openTestShelfFiles(personalHome), {}, undefined, {spaceId: personal.spaceId, authorize,
     storage: {...createAtomicFileDocument(catalog, authorize), files: syncDocumentFiles(root, SHELF_OWNER_FILES, authorize, authorize)}});
   const recovered = shelf.snapshot().materials.map(item => shelf.readFile(item.item_id).bytes.toString("utf8"));
   const bodies = recovered.map(file => {
@@ -130,7 +130,7 @@ test("T2 revocation preserves only this member's pending words, resumes after in
     assert.equal(source.teamId, team.teamId); assert.equal(source.userId, userId);
     return file.slice(separator + 2);
   });
-  assert.deepEqual(bodies.sort(), ["  my offline draft\n", "甲乙丙", "my offline title", "+!?",own,"my other draft"].sort());
+  assert.deepEqual(bodies.sort(), ["  my offline draft\n", "  my offline draft\n held", "甲乙丙", "my offline title", "+!?",own,"my other draft"].sort());
 });
 
 test("T7 ordinary and form drafts keep only whole edited words on Shelf across two process restarts", async t => {
@@ -181,7 +181,7 @@ test("T7 ordinary and form drafts keep only whole edited words on Shelf across t
       env: {...process.env, MOLIS_WORK_HOME: installation},
     });
     assert.deepEqual(readdirSync(memberRoot), [], "no replica, recovery marker or purge directory remains");
-    const shelf = openShelfStore(root, openTestShelfFiles(personalHome), {}, undefined, {spaceId: personal.spaceId, authorize,
+    const shelf = openShelfService(root, openTestShelfFiles(personalHome), {}, undefined, {spaceId: personal.spaceId, authorize,
       storage: {...createAtomicFileDocument(catalog, authorize), files: syncDocumentFiles(root, SHELF_OWNER_FILES, authorize, authorize)}});
     const items = shelf.snapshot().materials;
     const recovered = items.map(item => {
@@ -258,7 +258,7 @@ test("P0-07 (Decision 91 / D6): Cloud IM revoke(room) running before isolateTena
   assert.equal(existsSync(teamHome), false);
 
   const root = testShelfRoot(personalHome), catalog = join(root, SHELF_DOCUMENT_PATH);
-  const shelf = openShelfStore(root, openTestShelfFiles(personalHome), {}, undefined, {
+  const shelf = openShelfService(root, openTestShelfFiles(personalHome), {}, undefined, {
     spaceId: personal.spaceId, authorize,
     storage: { ...createAtomicFileDocument(catalog, authorize), files: syncDocumentFiles(root, SHELF_OWNER_FILES, authorize, authorize) },
   });

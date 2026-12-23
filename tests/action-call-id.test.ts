@@ -51,7 +51,7 @@ test("every refusal before a handler runs is settled once, with the id, and mark
   const limited = variant("fixture.items.limited", { execution: { max_calls_per_minute: 1 } }), held = variant("fixture.items.held");
   let handled = 0;
   const service = new ActionService(undefined, { settled, admit: (_context, reference) => {
-    if (reference.capability_id === held.capability_id) throw new ActionError("fixture.held", "held by the host's policy");
+    if (reference.capability_id === held.capability_id) throw new ActionError("fixture.held", "held by the host's policy", { text_key: "" });
   } });
   service.registerProvider({ provider, definitions: [add, limited, held], handlers: [add, limited, held].map(definition => ({ ...definition, handle: (_context: unknown, input: unknown) => { handled++; return input; } })) });
   await service.invoke(caller, limited, 1);
@@ -90,7 +90,7 @@ test("a call stopped or revoked before its handler began is a refusal, and one s
     { ...running, handle: async (execution, input) => { began++; controller.abort(); await execution.beforeEffect(); return input; } },
   ] });
   await assert.rejects(service.invoke({ ...caller, signal: AbortSignal.abort() }, add, 1), { name: "AbortError" });
-  await assert.rejects(service.invoke({ ...caller, validate_authority: () => { throw new ActionError("fixture.revoked", "the grant ended"); } }, add, 2), { code: "fixture.revoked" });
+  await assert.rejects(service.invoke({ ...caller, validate_authority: () => { throw new ActionError("fixture.revoked", "the grant ended", { text_key: "" }); } }, add, 2), { code: "fixture.revoked" });
   assert.equal(began, 0, "neither reached a handler");
   await assert.rejects(service.invoke({ ...caller, signal: controller.signal }, running, 3), { name: "AbortError" });
   assert.equal(began, 1);
@@ -103,9 +103,9 @@ test("a handler that fails is settled once and is not a refusal, whichever way i
   const asynchronous = variant("fixture.items.async"), throws = variant("fixture.items.throws"), synchronous = variant("fixture.items.sync");
   const lateAsync = variant("fixture.items.late-async"), lateSync = variant("fixture.items.late-sync");
   service.registerProvider({ provider, definitions: [asynchronous, throws, synchronous, lateAsync, lateSync], handlers: [
-    { ...asynchronous, handle: async () => { throw new ActionError("fixture.async_failed", "rejected"); } },
-    { ...throws, handle: () => { throw new ActionError("fixture.throw_failed", "thrown"); } },
-    { ...synchronous, execution: "sync", handle: () => { throw new ActionError("fixture.sync_failed", "thrown while synchronous"); } },
+    { ...asynchronous, handle: async () => { throw new ActionError("fixture.async_failed", "rejected", { text_key: "" }); } },
+    { ...throws, handle: () => { throw new ActionError("fixture.throw_failed", "thrown", { text_key: "" }); } },
+    { ...synchronous, execution: "sync", handle: () => { throw new ActionError("fixture.sync_failed", "thrown while synchronous", { text_key: "" }); } },
     // These two have already done their work when the result turns out not to match the contract: the result is still theirs (decision 70).
     { ...lateAsync, handle: async () => "not an integer" },
     { ...lateSync, execution: "sync", handle: () => "not an integer" },
@@ -185,14 +185,17 @@ test("an operation's id ends with the operation: what a handler leaves behind se
 
 test("a synchronous call is settled too; the asynchronous admit hook is not run for it, and its own entry check is settled when it refuses", () => {
   const { rows, settled } = settlements();
-  let admitted = 0;
-  const service = new ActionService(undefined, { settled, admit: () => { admitted++; } });
+  let admitted = 0, refuse = false;
+  const service = new ActionService(undefined, { settled, admit: () => { admitted++; },
+    admitSync: () => { if (refuse) throw new ActionError("fixture.entry_refused", "the entry refuses", { text_key: "" }); } });
   const sync = variant("fixture.items.sync-add", { audiences: ["plugin"] });
   service.registerProvider({ provider, definitions: [sync], handlers: [{ ...sync, execution: "sync", handle: (_context, input) => input }] });
   const plugin: ActionCallContext = { ...caller, audience: "plugin" };
   assert.equal(service.invokeSync(plugin, sync, 4), 4);
   assert.equal(admitted, 0, "the host's hook is asynchronous and cannot run inside a transaction");
-  assert.throws(() => service.invokeSync(plugin, sync, 5, () => { throw new ActionError("fixture.entry_refused", "the entry refuses"); }), { code: "fixture.entry_refused" });
+  refuse = true;
+  assert.throws(() => service.invokeSync(plugin, sync, 5), { code: "fixture.entry_refused" });
+  refuse = false;
   assert.throws(() => service.invokeSync({ ...plugin, validate_authority: async () => undefined }, sync, 6), { code: "actions.async_required" });
   assert.throws(() => service.invokeSync(plugin, sync, "x" as never), { code: "actions.input_invalid" });
   assert.deepEqual(rows.map(row => [row.capability_id, row.ok, row.code, row.refused]), [[sync.capability_id, true, undefined, undefined],

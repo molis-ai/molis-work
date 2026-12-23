@@ -17,8 +17,8 @@ import { installHostUiText, LocalHost } from "@molis-ai/molis-work-app-local-hos
 import { AssistantStore } from "@molis-ai/molis-work-app-local-host";
 import { AssistantService } from "@molis-ai/molis-work-app-local-host";
 import { actionKey, assistantRoundActions } from "../apps/local-host/dist/assistant/assistant-round-actions.js";
-import { roundMaterial, roundParts } from "./fixtures/round-parts.js";
-import { answeringEndingReviews } from "./fixtures/ending-review.js";
+import { observeRoundCatalog, roundMaterial, roundParts } from "./fixtures/round-parts.js";
+import { answeringTitles } from "./fixtures/background-calls.js";
 import { inAssistantPage } from "./fixtures/assistant-saved-text.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
@@ -55,11 +55,11 @@ const remove: ActionDefinition = { capability_id: "fixture.notes.remove", operat
 test("an undo is declared only on a change that can be taken back, pointing at its input in the output", () => {
   assert.deepEqual(inspectActionDeclarations([add, remove], []), []);
   const onQuery = { ...add, operation: "query" as const };
-  assert.match(inspectActionDeclarations([onQuery], []).join(), /撤销声明/);
+  assert.match(inspectActionDeclarations([onQuery], []).join(), /undo must be a reversible command/);
   const irreversible = { ...add, action: { ...add.action, effect: "destructive" as const } };
-  assert.match(inspectActionDeclarations([irreversible], []).join(), /撤销声明/);
+  assert.match(inspectActionDeclarations([irreversible], []).join(), /undo must be a reversible command/);
   const badPath = { ...add, action: { ...add.action, undo: { capability_id: "fixture.notes.remove", input: { note_id: "not a path" } } } };
-  assert.match(inspectActionDeclarations([badPath], []).join(), /撤销声明/);
+  assert.match(inspectActionDeclarations([badPath], []).join(), /undo must be a reversible command/);
 });
 
 test("a change that can be undone runs when asked without a confirmation, and the person can take it back once; set to confirm each time it asks first", { timeout: 60_000 }, async t => {
@@ -83,7 +83,7 @@ test("a change that can be undone runs when asked without a confirmation, and th
   ];
   const requests: string[] = [];
   let turn = 0;
-  const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, answeringTitles(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
     const body = typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array);
     requests.push(body);
     return (script[turn++] ?? (() => reply()))(JSON.parse(body));
@@ -101,11 +101,12 @@ test("a change that can be undone runs when asked without a confirmation, and th
       invoke: async (action, input) => local.actionClient(project).invoke({ actor_id: "web-user", project_id: "project", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["notes:write"] }, action, input) }),
     projectTitle: async () => "Fixture project", timeZone: "Asia/Shanghai" }, "web-user");
   try {
+    const capabilities = observeRoundCatalog(t, host, "capabilities");
     const sent = await service.send({ text: "记一下：周三前交方案", request_id: "undo-send-1" }, { project_ref: project });
     await until(() => requests[0], "first request");
-    const direct = (body: string) => roundMaterial(body, "capabilities").available.find(
-      (row: { provider_id: string; capability_ids: string[] }) =>
-        row.provider_id === "51356ef3-5972-4da7-acd6-9636384c01ff" && row.capability_ids.includes("fixture.notes.add"),
+    const direct = (body: string) => JSON.parse(capabilities(body)!).available.find(
+      (row: { provider_id: string; capability_ids?: string[] }) =>
+        row.provider_id === "51356ef3-5972-4da7-acd6-9636384c01ff" && row.capability_ids?.includes("fixture.notes.add"),
     )?.direct_with_undo;
     assert.equal(direct(requests[0]!), true, "the directory marks what may run without asking");
     assert.ok(JSON.parse(requests[0]!).tools.some((tool: { name: string }) => tool.name === "change-reversible"), JSON.stringify(JSON.parse(requests[0]!).tools.map((tool: { name: string }) => tool.name)));
@@ -121,7 +122,7 @@ test("a change that can be undone runs when asked without a confirmation, and th
     const undone = await service.outcomes.undo(sent.work.work_id, done.undoable![0]!.undo_id);
     assert.equal(notes.prepare("SELECT COUNT(*) n FROM notes").get()!.n, 0);
     assert.equal(undone.undoable![0]!.state, "undone");
-    await assert.rejects(service.outcomes.undo(sent.work.work_id, done.undoable![0]!.undo_id), /已经撤销过了/);
+    await assert.rejects(service.outcomes.undo(sent.work.work_id, done.undoable![0]!.undo_id), { code: "assistant.state", text_key: "workbench.assistant.error.undone" });
     // The next round of the work hears it was taken back, once.
     await service.send({ text: "好", request_id: "undo-send-1b", work_id: sent.work.work_id }, {});
     await until(async () => { const v = await service.read(sent.work.work_id); return v.rounds.length === 2 && v.work.state === "completed"; }, "second round");
@@ -172,7 +173,7 @@ async function undoFixture(t: import("node:test").TestContext, script: Array<(bo
       } }] });
   const requests: string[] = [];
   let turn = 0;
-  const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, answeringTitles(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
     const body = typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array);
     requests.push(body);
     return (script[turn++] ?? (() => reply()))(JSON.parse(body));
@@ -212,7 +213,7 @@ test("W2-18-JOB-03: a round that could not start has told the next one nothing: 
 
     // The send fails before any round exists (no model): nothing was told.
     f.flags.model = false;
-    await assert.rejects(inAssistantPage("zh", () => f.service.send({ text: "继续", request_id: "undo-told-2", work_id: workId }, {})), /模型/);
+    await assert.rejects(inAssistantPage("zh", () => f.service.send({ text: "继续", request_id: "undo-told-2", work_id: workId }, {})), { code: "actions.model_required", text_key: "common.error.model-required", recovery: "open_model_settings" });
     assert.deepEqual(untold(), { undos: 1, unsettled: 1 }, "a round that never started told nobody");
     assert.equal((await f.service.read(workId)).rounds.length, 1);
 
@@ -266,7 +267,7 @@ test("two undo requests at once run the owner's undo once and agree on the outco
     // A genuine failure is still a failure, and can be tried again.
     f.service.outcomes.recordResult(work, { ...add, provider: { provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", kind: "plugin", title: "Notes" }, availability: { available: true } } as never, { text: "y" }, { note: { id: "note-gone-2" } });
     const failing = f.store.undos("web-user", workId).find(undo => undo.state === "available")!;
-    await assert.rejects(f.service.outcomes.undo(workId, failing.undo_id), /没能撤销/);
+    await assert.rejects(f.service.outcomes.undo(workId, failing.undo_id), { code: "assistant.failed", text_key: "workbench.assistant.error.undo-failed", text_args: { title: failing.title } });
     assert.equal(f.store.undos("web-user", workId).find(undo => undo.undo_id === failing.undo_id)!.state, "failed");
     f.notes.prepare("INSERT INTO notes VALUES ('note-gone-2', 'back')").run();
     await f.service.outcomes.undo(workId, failing.undo_id);
@@ -309,7 +310,7 @@ test("F-host-subsystems-02 undo still persists undone after external commit even
     });
     assert.equal(undoCalls, 1);
     assert.equal(store.undos("web-user", work.work_id)[0]!.state, "undone", "committed undo must be persisted despite post-commit disconnect");
-    await assert.rejects(service.outcomes.undo(work.work_id, record.undo_id), /已经撤销过了/);
+    await assert.rejects(service.outcomes.undo(work.work_id, record.undo_id), { code: "assistant.state", text_key: "workbench.assistant.error.undone" });
     assert.equal(undoCalls, 1, "retry must not re-run an already committed undo");
   } finally {
     service.continuations.close();

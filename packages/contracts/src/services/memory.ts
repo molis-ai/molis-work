@@ -1,19 +1,22 @@
-import { inputSchemaFor, type FlatUnion } from "../platform/action-input.js";
+import { inputSchemaFor, type FlatUnion } from "../platform/action-types-meta.js";
 import type { CallPrincipal } from "../platform/permissions.js";
 import { isPluginUuid } from "../platform/plugin-identity.js";
 import { UUID_PATTERN } from "../platform/uuid.js";
-import type { MemoryPrefs, MemoryPrefsView, MemoryPrefsWriteRequest } from "./memory-preferences.js";
-export { memoryPreferenceMarkerPrefix, type MemoryPrefs, type MemoryPrefsChange, type MemoryPrefsView, type MemoryPrefsWriteRequest, type MemoryPreset } from "./memory-preferences.js";
-export { memoryLearningActions } from "./memory-learning.js";
-export type { MemoryLearningRequest, MemoryLearningTaskRequest, MemoryLearningResult, MemoryLearningEnqueued, MemoryLearningOwnedSource } from "./memory-learning.js";
+import { type MemoryPrefs, type MemoryPrefsView, type MemoryPrefsWriteRequest, memoryPageAction, isMemorySessionTarget, memorySessionActions, memorySessionOperationSchemas, isMemoryScene, MEMORY_SCENE_SCHEMA, type MemoryScene } from "./memory-parts.js";
 import type { ActionDefinition } from "../platform/actions.js";
-import { memoryPageAction } from "./memory-queries.js";
-import { isMemorySessionTarget, memorySessionActions, memorySessionOperationSchemas } from "./memory-session.js";
-import { isMemoryScene, MEMORY_SCENE_SCHEMA, type MemoryScene } from "./memory-scene.js";
+
+export { type MemoryPrefs, type MemoryPrefsChange, type MemoryPrefsView, type MemoryPrefsWriteRequest, type MemoryPreset } from "./memory-parts.js";
+export { memoryLearningActions } from "./memory-parts.js";
+export type { MemoryLearningRequest, MemoryLearningTaskRequest, MemoryLearningResult, MemoryLearningEnqueued, MemoryLearningOwnedSource } from "./memory-parts.js";
+export type { MemorySessionTarget, MemorySessionBinding, MemorySessionClearItem, MemorySessionClearResult, MemorySessionPendingOperation } from "./memory-parts.js";
+export type { MemorySessionPurgeSelection, MemorySessionPurgeTarget, MemorySessionPurgePage } from "./memory-parts.js";
+export type { MemoryManagementKind, MemoryManagementItem, MemoryPageFilter, MemoryPageRequest, MemoryPageResponse } from "./memory-parts.js";
+/** Memory scene classification and session-binding role protocol helpers (PEQ-09). */
+
+export { isMemoryPluginScene, isMemoryScene, isMemorySessionBindingAction, isMemorySessionScene, MEMORY_SCENE_SCHEMA, MEMORY_SESSION_BINDING_INPUT_TYPE, MEMORY_SESSION_BINDING_OUTPUT_TYPE, MEMORY_SESSION_SCENE_SCHEMA, type MemoryPluginScene, type MemoryScene, memorySceneOfCaller } from "./memory-parts.js";
+export type { MemoryForgettingSelection, MemoryForgettingDecision, MemoryForgettingFacts, MemoryForgettingPort } from "./memory-parts.js";
+
 export { isMemorySessionTarget };
-export type { MemorySessionTarget, MemorySessionBinding, MemorySessionClearItem, MemorySessionClearResult, MemorySessionPendingOperation } from "./memory-session.js";
-export type { MemorySessionPurgeSelection, MemorySessionPurgeTarget, MemorySessionPurgePage } from "./memory-session.js";
-export type { MemoryManagementKind, MemoryManagementItem, MemoryPageFilter, MemoryPageRequest, MemoryPageResponse } from "./memory-queries.js";
 
 /** Platform memory (`specs/prologue-memory-strategy/spec.md`): Prologue Memory owns encrypted text, versions, deletion and isolation; Host Memory Service owns policy, write gate, recall orchestration and settings pages. */
 export const MEMORY_PROVIDER_ID = "system.memory";
@@ -48,6 +51,12 @@ export const MEMORY_DISABLED_REASONS = ["person", "assistant", "expired", "unuse
 export type MemoryDisabledReason = (typeof MEMORY_DISABLED_REASONS)[number];
 export const isMemoryDisabledReason = (value: unknown): value is MemoryDisabledReason =>
   typeof value === "string" && (MEMORY_DISABLED_REASONS as readonly string[]).includes(value);
+/**
+ * The `disabled.reason` of a duplicate that upkeep merged into another memory. It is not one of the reasons above because
+ * no view of memories shows such an entry: it stays out of every list, count, export and recall until the merge is undone,
+ * and is forgotten together with the memory it was merged into. Recent changes still name it.
+ */
+export const MEMORY_MERGED_REASON = "merged";
 /** Who reads memories. Taken from the trusted call context, never from input. */
 export type MemoryConsumer = "assistant" | "agent" | "ui" | "plugin" | "mcp";
 
@@ -55,8 +64,6 @@ export const MEMORY_KINDS: readonly MemoryKind[] = ["preference", "convention", 
 export const MEMORY_SOURCES: readonly MemorySource[] = ["said", "accepted", "auto", "imported", "manual", "plugin"];
 export const MEMORY_CONSUMERS: readonly MemoryConsumer[] = ["assistant", "agent", "ui", "plugin", "mcp"];
 export const MEMORY_LIFECYCLES = ["session", "short-term", "long-term"] as const;
-/** Memory scene classification and session-binding role protocol helpers (PEQ-09). */
-export * from "./memory-scene.js";
 /** Restrictions only: matching never grants access beyond existing permissions. */
 export interface MemoryClassRestriction {
   selector: { consumer: MemoryConsumer; current_scene: MemoryScene; scene?: MemoryScene; kind?: MemoryFormalKind; lifecycle?: typeof MEMORY_LIFECYCLES[number] };
@@ -199,8 +206,10 @@ export interface MemoryChange {
   memory_id: string | null;
   scope: MemoryScope;
   project_id: string | null;
-  /** The memory's text at the change; empty once the memory is deleted. */
+  /** The memory's text at the change; empty once the memory is deleted, or with `text_expired`. */
   text: string;
+  /** The memory is still there, but has changed so often since that this version of it is no longer kept. */
+  text_expired?: true;
   by: MemoryActor;
   /** Who took back the original change. */
   undone_by?: MemoryActor;
@@ -448,7 +457,7 @@ interface MemoryScopedPendingOperation {
   batch?: MemoryBatchRequest;
   action?: "disable" | "remove";
 }
-export type MemoryPendingOperation = MemoryScopedPendingOperation | import("./memory-session.js").MemorySessionPendingOperation;
+export type MemoryPendingOperation = MemoryScopedPendingOperation | import("./memory-parts.js").MemorySessionPendingOperation;
 export interface MemoryOperationsQuery { scope?: MemoryScope; limit?: number; cursor?: string }
 export interface MemoryOperationsPage { items: MemoryPendingOperation[]; exhausted: boolean; cursor?: string }
 
@@ -530,7 +539,7 @@ const actorSchema = { anyOf: [
   { type: "object", properties: { kind: { const: "scheduled_task" }, task_id: text }, required: ["kind", "task_id"] },
 ] };
 const changeSchema = { type: "object", properties: {
-  change_id: text, kind: text, memory_id: nullableText, scope: scopeSchema, project_id: nullableText, text, by: actorSchema, undone_by: actorSchema,
+  change_id: text, kind: text, memory_id: nullableText, scope: scopeSchema, project_id: nullableText, text, text_expired: { const: true }, by: actorSchema, undone_by: actorSchema,
   rule: nullableText, policy: { type: "object", properties: { policy: text, version: { type: "integer", minimum: 1 } }, required: ["policy", "version"] },
   trigger_evidence: { type: "array", items: evidenceSchema }, reason: nullableText, work: workRef, at: text, undoable: { type: "boolean" }, state: { enum: ["active", "undone"] }, moved_to: { enum: ["personal", "project"] } },
   required: ["change_id", "kind", "memory_id", "scope", "project_id", "text", "by", "rule", "reason", "work", "at", "undoable", "state"] };
@@ -701,18 +710,40 @@ export const memoryActions = {
     output_schema: { type: "object", properties: { written: { type: "integer" }, skipped: { type: "integer" }, refused: { type: "integer" } }, required: ["written", "skipped", "refused"] } } } as ActionDefinition<{ scope: MemoryScope; package: object }, MemoryImportResult>,
 };
 
+export type MemoryTextReader = (key: string, args?: Record<string, string>) => string | undefined;
+
 /** Plain words for where a memory applies, for replies and the settings page. */
-export function memoryAppliesText(scope: MemoryScope, applies: MemoryApplies, projectTitle?: string | null, characterTitle?: string | null): string {
-  const where = scope === "project" ? `只在项目「${projectTitle ?? "当前项目"}」里使用` : scope === "character" ? `只在角色「${characterTitle ?? "这个角色"}」承担的工作里使用`
-    : "在你以后的所有工作里使用（个人）";
+export function memoryAppliesText(scope: MemoryScope, applies: MemoryApplies, projectTitle?: string | null, characterTitle?: string | null, readText?: MemoryTextReader): string {
+  const where = scope === "project"
+    ? readText?.("workbench.memory.applies.project", { project: projectTitle ?? readText("workbench.memory.applies.current-project") ?? "this project" })
+      ?? `Only in project "${projectTitle ?? "this project"}"`
+    : scope === "character"
+      ? readText?.("workbench.memory.applies.character", { character: characterTitle ?? readText("workbench.memory.applies.this-character") ?? "this role" })
+        ?? `Only for work handled by role "${characterTitle ?? "this role"}"`
+      : readText?.("workbench.memory.applies.personal") ?? "Across all your work (personal)";
+  const itemSep = readText?.("workbench.memory.applies.item-separator") ?? ", ";
+  const limitSep = readText?.("workbench.memory.applies.limit-separator") ?? ", ";
   const limits = [
-    applies.plugin_ids?.length ? `插件 ${applies.plugin_ids.join("、")}` : "",
-    applies.object_kinds?.length ? `对象 ${applies.object_kinds.join("、")}` : "",
-    applies.objects?.length ? `关联对象 ${applies.objects.map(obj => `${obj.plugin_id}/${obj.kind}:${obj.id}`).join("、")}` : "",
-    applies.task ? `做「${applies.task}」时` : "",
-    applies.until ? `到 ${applies.until.slice(0, 10)} 为止` : "",
+    applies.plugin_ids?.length
+      ? readText?.("workbench.memory.applies.plugins", { plugins: applies.plugin_ids.join(itemSep) }) ?? `plugins ${applies.plugin_ids.join(", ")}`
+      : "",
+    applies.object_kinds?.length
+      ? readText?.("workbench.memory.applies.kinds", { kinds: applies.object_kinds.join(itemSep) }) ?? `types ${applies.object_kinds.join(", ")}`
+      : "",
+    applies.objects?.length
+      ? readText?.("workbench.memory.applies.objects", { objects: applies.objects.map(obj => `${obj.plugin_id}/${obj.kind}:${obj.id}`).join(itemSep) })
+        ?? `items ${applies.objects.map(obj => `${obj.plugin_id}/${obj.kind}:${obj.id}`).join(", ")}`
+      : "",
+    applies.task
+      ? readText?.("workbench.memory.applies.task", { task: applies.task }) ?? `when doing "${applies.task}"`
+      : "",
+    applies.until
+      ? readText?.("workbench.memory.applies.until", { date: applies.until.slice(0, 10) }) ?? `until ${applies.until.slice(0, 10)}`
+      : "",
   ].filter(Boolean);
-  return limits.length ? `${where}；限于${limits.join("，")}` : where;
+  return limits.length
+    ? readText?.("workbench.memory.applies.limited", { where, limits: limits.join(limitSep) }) ?? `${where}; limited to ${limits.join(", ")}`
+    : where;
 }
 
 /* ---- Technical ledger port: implemented by packages/storage, used only by horizontal/memory. No business meaning. ---- */
@@ -740,12 +771,14 @@ export interface MemoryMetaRecord {
   updated_at: string | null;
 }
 
-/** How a change is taken back: delete what was written, go back to a version, switch back on (and forget an expiry), or bring back one merged away. */
+/** How a change is taken back: delete what was written, go back to a version, switch back on (and forget an expiry), or switch the merged duplicate (`merged`) back on. */
 export type MemoryUndoPlan = { action: "remove" } | { action: "restore"; version: number } | { action: "enable"; clear_expiry?: boolean }
-  | { action: "disable"; reason?: MemoryDisabledReason }
-  | { action: "recreate"; memory_id: string; text: string; kind: MemoryFormalKind; source: MemorySource; basis: MemoryBasis | null; applies: MemoryApplies;
-    snapshot?: { origin: string; meta: import("./agent-host-memory.js").AgentMemoryMeta }; source_refs?: readonly { event_id: string; version: string }[] };
+  | { action: "disable"; reason?: MemoryDisabledReason } | { action: "unmerge" };
 
+/**
+ * One change as the log keeps it. The log holds no words of a memory: `text` always comes back empty, and `content` says
+ * what to read back from Prologue, at `applied_version`, before the change is shown.
+ */
 export interface MemoryChangeRecord extends MemoryChange {
   operation_id?: string;
   /** The formal version this change actually applied; automatic undo never rebases onto a later edit. */
@@ -753,9 +786,25 @@ export interface MemoryChangeRecord extends MemoryChange {
   actor_id: string;
   owner: string;
   undo: MemoryUndoPlan | null;
+  /** `kind: "merged"`: the duplicate this memory took in, and the version at which it was switched off. */
+  merged?: { memory_id: string; version: number };
+  /**
+   * Set while the change has words to read back: the memory's text, the evidence of that version when it is the change's
+   * own, and the words its reason quotes (what the person said, the suggestion's basis, or the merged duplicate's text).
+   * Gone once the memory is forgotten.
+   */
+  content?: { reason?: "said" | "basis" | "merged"; evidence?: true };
 }
 
+/**
+ * The Host's note on one suggestion: where it came from, why it is held, what became of it. Like a change, it holds no words:
+ * a stored note comes back with `text` and `applies` empty, and the pending suggestion itself is read from Prologue.
+ */
 export interface MemoryCandidateRecord extends MemoryCandidate {
+  /** A digest of the suggested text, so the same words are recognised once they are gone from Prologue. */
+  fingerprint?: string;
+  /** `why` is not stored: it is the origin the suggestion carries in Prologue. */
+  why_in_origin?: true;
   /** SDK-confirmed source identities only; no text and no substitute for the source owner's current authorization. */
   source_refs?: readonly import("./agent-host-memory.js").AgentMemorySourceRef[];
   /** Formal retention intent, not the candidate waiting deadline. Absent means it was not recorded. */
@@ -781,18 +830,26 @@ export interface MemoryUseRecord {
   time_basis?: "run-start";
 }
 
+export type MemoryTaskKind = "operation" | "scope-clear" | "batch" | "session-clear" | "project-clear" | "project-delete" | "upkeep-step" | "upkeep" | "upkeep-session" | "tidy";
+export interface MemoryTaskRow { id: string; at: string; body: unknown }
+
 export interface MemoryLedgerPort {
-  /** Independent terminal decisions; the SQL records below are only their projections. */
-  readonly forgetting: import("./memory-forgetting.js").MemoryForgettingPort;
+  /** The person's decisions to forget. Each is durable before anything is removed, and never taken back. */
+  readonly forgetting: import("./memory-parts.js").MemoryForgettingPort;
   /** Clear a deleted formal's own copies; only related mode also clears associated candidate projections. A move's source copy passes `moved_to`: its blanked changes say where the memory went. */
-  forget(memoryId: string, selection_mode: import("./memory-forgetting.js").MemoryForgettingSelection["selection_mode"], options?: { moved_to?: "personal" | "project" }): void;
+  forget(memoryId: string, selection_mode: import("./memory-parts.js").MemoryForgettingSelection["selection_mode"], options?: { moved_to?: "personal" | "project" }): void;
   /**
    * Scopes that no longer exist (a deleted project and its Characters): their changes go entirely, with the notes on their
-   * held candidates, the pairs raised in them, the owner notes, and the named switches, interface counts and markers.
+   * held candidates, the pairs raised in them, what tidying last saw there, the owner notes, and the named switches and interface counts.
    * The memories themselves are forgotten one by one with `forget`.
    */
   forgetScopes(input: { scopes: ReadonlyArray<{ scope: MemoryScope; owner: string }>; project_id: string;
-    prefs_keys: readonly string[]; signal_prefixes: readonly string[]; marker_keys: readonly string[] }): void;
+    prefs_keys: readonly string[]; signal_prefixes: readonly string[] }): void;
+  /** Whether this memory's record has been removed for good. Its identity is never used again. */
+  removed(memoryId: string): boolean;
+  /** Which of the person's own messages a memory came from: identities only. */
+  sources(actorId: string, memoryId: string): readonly import("./agent-host-memory.js").AgentMemorySourceRef[];
+  addSources(actorId: string, memoryId: string, refs: readonly import("./agent-host-memory.js").AgentMemorySourceRef[], at: string): void;
   revisions(memoryId: string): MemoryRevision[];
   addRevision(memoryId: string, revision: MemoryRevision): void;
   pruneRevisions?(memoryId: string, throughVersion: number): void;
@@ -815,6 +872,9 @@ export interface MemoryLedgerPort {
   prefs(actorId: string, key: string): Partial<MemoryPrefs> | null;
   savePrefs(actorId: string, key: string, prefs: MemoryPrefs): void;
   deleteProjectPrefs(actorId: string, projectId: string): void;
+  /** What a preference profile keeps beside its switches: its revision, and the receipts of the requests that changed it. */
+  prefsNote(actorId: string, profile: string, name: string): unknown;
+  savePrefsNote(actorId: string, profile: string, name: string, body: unknown): void;
   /** Count one interface event once; `distinct` counts different occurrences under the same key. */
   countSignal(input: { actor_id: string; key: string; event_id: string; occurrence: string; at: string }): { state: "counted" | "duplicate"; count: number; distinct: number };
   recordUses(uses: readonly MemoryUseRecord[]): void;
@@ -831,12 +891,12 @@ export interface MemoryLedgerPort {
   /** Pairs waiting for the person, and the pair keys ever raised (a pair kept both is not raised again). */
   pairs(actorId: string): Array<MemoryPair & { owner: string; state: "pending" | "resolved" }>;
   savePair(actorId: string, pair: MemoryPair & { owner: string; state: "pending" | "resolved" }): void;
-  /** Small notes the service keeps per person between rounds: the last upkeep report, what tidying last saw, the upkeep session. */
-  listMarkers(actorId: string, input: { prefix: string; after?: string; limit: number }): Array<{ key: string; at: string; body: unknown }>;
-  marker(actorId: string, key: string): { at: string; body: unknown } | null;
-  setMarker(actorId: string, key: string, body: unknown, at: string): void;
+  /** What is not finished yet and what upkeep last did, one closed kind each; `horizontal/memory` owns every body's shape. */
+  task(kind: MemoryTaskKind, actorId: string, id: string): MemoryTaskRow | null;
+  /** In order of id. `state`: only those whose body says so. */
+  tasks(kind: MemoryTaskKind, actorId: string, input?: { after?: string; limit?: number; state?: string }): MemoryTaskRow[];
+  saveTask(kind: MemoryTaskKind, actorId: string, id: string, body: unknown, at: string): void;
   /** One unit of work: all or nothing. */
   transaction<T>(work: () => T): T;
   close(): void;
 }
-export type { MemoryForgettingSelection, MemoryForgettingDecision, MemoryForgettingFacts, MemoryForgettingPort } from "./memory-forgetting.js";

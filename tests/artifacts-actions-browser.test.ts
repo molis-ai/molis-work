@@ -7,7 +7,8 @@ import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { REVIEW_EVIDENCE } from "./fixtures/review-evidence.js";
 
-test("RAC-2345 actual platform Artifact import, exact Goal input, English navigation and handoff work without Plugin membership", { timeout: 90_000 }, async t => {
+// Eight full page loads in a real browser: alone on a CI runner it takes about 70 s on main, so 90 s left no room beside a busy shard.
+test("RAC-2345 actual platform Artifact import, exact Goal input, English navigation and handoff work without Plugin membership", { timeout: 180_000 }, async t => {
   const b = await openGoalBrowser(t, "seeded", undefined, null); if (!b) return;
   const { command, sessionId, evaluate, waitFor, navigate, click, projectId } = b;
   const prefix = `/projects/${projectId}`;
@@ -52,7 +53,7 @@ test("RAC-2345 actual platform Artifact import, exact Goal input, English naviga
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 950, deviceScaleFactor: 1, mobile: false }, sessionId);
   await click("[data-artifact-attach-target] summary");
   const target = JSON.stringify({ kind: "goal", id: "V1" });
-  await waitFor(`[...document.querySelectorAll('[data-artifact-attach-target] select option')].some(option => option.value === ${JSON.stringify(target)})`);
+  await waitFor(`[...document.querySelectorAll('[data-artifact-attach-target] select option')].some(option => option.value === ${JSON.stringify(target)})`, 20_000);
   await evaluate(`document.querySelector('[data-artifact-attach-target] select').value = ${JSON.stringify(target)}`);
   await click("[data-artifact-attach-target-form] button[type=submit]");
   await waitFor(`Boolean(document.querySelector('[data-artifact-links] [data-artifact-linked-plugin] a[data-workbench-item-plugin="${builtinPluginUuid("goals")}"][data-workbench-item-id="V1"]'))`);

@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { hostTextGeneration } from "@molis-ai/molis-work-app-local-host";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { promptCallData, type PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { pagesActions } from "@molis-ai/molis-work-plugin-pages";
 import type { PagesInputSnapshot } from "@molis-ai/molis-work-plugin-pages/contract";
@@ -48,8 +49,10 @@ test("RAC-2739/RAC-2740 materials, title and requirements far past the old budge
     resolveInference: async () => { inferenceCalls += 1; throw new Error("the stub model was reached"); } });
   assert.ok(port, "the Host offers its text port");
   await assert.rejects(port(message), (error: unknown) => {
-    const message = error instanceof Error ? error.message : String(error);
-    assert.match(message, /模型请求失败|模型请求超时|stub model was reached/u, "the full request reached model resolution");
+    // The stub's failure surfaces as the Host's provider failure (the old copy "模型请求失败" is now this code and dictionary key).
+    assert.ok(error instanceof ActionError, "the full request reached model resolution");
+    assert.equal(error.code, "model_provider.provider_failed", "the full request reached model resolution");
+    assert.equal(error.text_key, "common.error.model-unavailable");
     return true;
   });
   assert.equal(inferenceCalls, 1, "the Host reached the injected resolveInference stub exactly once");
@@ -58,7 +61,7 @@ test("RAC-2739/RAC-2740 materials, title and requirements far past the old budge
 test("RAC-2739/RAC-2740 materials one document cannot hold are refused with the reason, before the model is asked", async t => {
   const f = await fixture(t);
   await assert.rejects(f.actions.invoke(pagesActions.generate, { request_id: "too-big", request_hash: "big", title: "材料", instructions: "整理",
-    inputs: [snapshot("a".repeat(800_000)), snapshot("b".repeat(800_000))] }), { code: "pages.body_too_large", message: /超过一篇文档能存的大小/u });
+    inputs: [snapshot("a".repeat(800_000)), snapshot("b".repeat(800_000))] }), { code: "pages.body_too_large", text_key: "pages.error.materials-too-large" });
   assert.equal(f.prompts.length, 0, "the refused request never built or sent a prompt");
   assert.equal(f.store.generation("too-big"), null, "and it leaves no generation record");
 });

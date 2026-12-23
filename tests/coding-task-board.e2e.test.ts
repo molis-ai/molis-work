@@ -1,0 +1,301 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { CODING_PLUGIN_ID } from "@molis-ai/molis-work-plugin-coding";
+import { CODING_BOX, CODING_COMPOSER, CODING_SEND, CODING_STOP, codingType } from "./fixtures/coding-composer.js";
+import { openConversation, TASK_COLUMN as column } from "./fixtures/coding-conversation.js";
+import type { CodingProviderRequest } from "./fixtures/coding-product-host.js";
+import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
+
+// specs/conversation-execution-ui CUI-03, CUI-13, CUI-21～23: the conversation's tasks stand beside it and lead to their records.
+
+const box = `document.querySelector(${JSON.stringify(CODING_BOX)}).value`;
+
+/** A coordinator that hands one piece to a subtask and then answers with `answer`; the subtask answers with what `child` gives. */
+function handsOut(answer: string, child: () => Promise<string>) {
+  let dispatched = false;
+  return async (request: CodingProviderRequest) => {
+    if (!request.tools?.some(tool => tool.name === "delegate-work")) return cogniaModelResponse(await child());
+    if (dispatched) return cogniaModelResponse(answer);
+    const character = JSON.stringify(request.system).match(/molis-child-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/)?.[0];
+    assert.ok(character);
+    dispatched = true;
+    return cogniaScriptedResponse({ name: "delegate-work", input: { subagent: {
+      instruction: "Count the steps of the release checklist", character, tools: ["read", "search", "context-remaining"], idempotencyKey: "release-checklist",
+    } } });
+  };
+}
+
+const endedActivity = (run: string) => `[data-run="${run}"]:not([data-live]) [data-coding-activity]`;
+
+for (const narrow of [false, true]) test("a queued Coding subtask opens from the board and can be stopped before any child request, narrow=" + narrow, { timeout: 120_000 }, async t => {
+  let calls = 0;
+  const { home, page, frame, read, work } = await openConversation(t, handsOut("I assigned the checklist.", async () => {
+    calls++;
+    return "The checklist has three steps.";
+  }));
+  const prefs = home.host.assistantStore!().preferences;
+  const limits = prefs.budgets(LOCAL_PERSON_ACTOR_ID);
+  prefs.set(LOCAL_PERSON_ACTOR_ID, "budgets", JSON.stringify({ ...limits, activeDelegations: 0 }));
+  const { ref, side } = await work("Ask a subtask to count the steps of the release checklist.");
+  const queued = "[data-coding-tasks] button[data-task][data-state=queued]:not([data-task-fold])";
+  await side.waitFor(`document.querySelector(${JSON.stringify(queued)})?.textContent.includes('Count the steps')`, 30_000);
+  await home.ended(ref);
+  const activity = endedActivity(ref.run_id);
+  await frame.waitFor(`document.querySelector('${activity} [data-kind=subagent] [data-mw-state=waiting]')`, 30_000);
+  assert.equal(await frame.evaluate(`!!document.querySelector('${activity} [data-mw-state=verify]')`), false,
+    "a confirmed queue entry is not an unknown result when the parent's reply ends");
+  if (narrow) {
+    await page.viewport(390, 900);
+    await frame.click(activity + " > summary");
+    await frame.waitFor(`(() => {
+      const fold = document.querySelector('${activity}'), status = fold.querySelector('[data-kind=subagent] [data-mw-state=waiting]').parentElement;
+      const box = status.getBoundingClientRect();
+      return box.width > 0 && box.right <= fold.getBoundingClientRect().right + 1;
+    })()`);
+    await page.viewport(600, 900);
+    await page.evaluate(`document.querySelector(${JSON.stringify(column)}).closest('[data-side-block]').querySelector('[data-side-close]').click()`);
+    const glance = "[data-coding-tasks-line] [data-tasks-glance]";
+    await frame.waitFor(`document.querySelector('${glance}')?.checkVisibility()`, 30_000);
+    await frame.waitFor(`document.querySelector('${glance} [data-state=queued]') && document.querySelector('${glance}').textContent.includes('Count the steps')`);
+    await frame.click(glance);
+    await frame.click("[data-coding-record-tasks] button[data-task][data-state=queued]:not([data-task-fold])");
+  } else await side.click(queued, 1, "center", 30_000);
+  const stop = "[data-subtask-live=ready] [data-subtask-action=stop]";
+  await frame.waitFor(`document.querySelector('${stop}')?.checkVisibility()`, 30_000);
+  await frame.click(stop);
+  await frame.waitFor("document.querySelector('[data-subtask-live=ready] [data-subtask-action=continue]')?.checkVisibility()", 30_000);
+  prefs.set(LOCAL_PERSON_ACTOR_ID, "budgets", JSON.stringify(limits));
+  if (!narrow) await side.waitFor(`!document.querySelector(${JSON.stringify(queued)})`, 30_000);
+  assert.equal((await read()).status, 200);
+  assert.equal(calls, 0);
+});
+
+for (const waits of [true, false]) test("stopping the reply leaves its sub-task going and says so; the person stops it there, and nothing starts again, waited for=" + waits, { timeout: 150_000 }, async t => {
+  const held = Promise.withResolvers<void>(), writing = Promise.withResolvers<void>();
+  t.after(() => { held.resolve(); writing.resolve(); });
+  // The runtime waits for a sub-task handed out under an open step; without one its result is read with the person's next message.
+  let opened = !waits, dispatched = false, replies = 0;
+  const { page, frame, read, work } = await openConversation(t, async request => {
+    if (!request.tools?.some(tool => tool.name === "delegate-work")) { await held.promise; return cogniaModelResponse("The checklist has three steps."); }
+    if (!opened) { opened = true; return cogniaScriptedResponse({ name: "board-open", input: { id: "checklist", title: "Release checklist", onFailure: "block-for-human" } }); }
+    if (dispatched) { replies++; await writing.promise; return cogniaModelResponse("I assigned the checklist."); }
+    dispatched = true;
+    return cogniaScriptedResponse({ name: "delegate-work", input: { subagent: { instruction: "Count the steps of the release checklist",
+      character: JSON.stringify(request.system).match(/molis-child-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/)?.[0], tools: ["read"], idempotencyKey: "release-checklist", background: true } } });
+  });
+  const { side } = await work("Ask a subtask to count the steps of the release checklist.");
+  await side.waitFor("document.querySelector('[data-coding-tasks] [data-task][data-state=running]')", 30_000);
+  const line = "document.querySelector('[data-coding-queued]')", shown = line + ".checkVisibility()";
+  assert.equal(await frame.evaluate(shown), false, "nothing waits while the reply is written");
+  await page.wait(`document.querySelector(${JSON.stringify(CODING_STOP)})?.checkVisibility()`, { timeoutMs: 30_000 });
+  await page.evaluate(`document.querySelector(${JSON.stringify(CODING_STOP)}).click()`);
+  await frame.waitFor(`${shown} && ${line}.querySelector('p').textContent.includes('1')`, 30_000);
+  assert.equal(await frame.evaluate(line + ".querySelectorAll('button').length"), waits ? 2 : 1);
+  assert.equal(await side.evaluate("!!document.querySelector('[data-coding-tasks] [data-task][data-state=running]')"), true, "the sub-task goes on");
+  for (const width of [1440, 390]) {
+    await page.viewport(width, 900);
+    await frame.waitFor(`(() => { const box = ${line}.getBoundingClientRect(); return [...${line}.querySelectorAll('button')].every(button => {
+      const at = button.getBoundingClientRect(); return at.width > 0 && at.left >= box.left && at.right <= box.right + 1 && at.bottom <= box.bottom + 1; }); })()`);
+  }
+  await page.viewport(1440, 900);
+  await frame.evaluate(`[...${line}.querySelectorAll('button')].at(-1).click()`, undefined, "person");
+  await frame.waitFor(`!${shown}`, 30_000);
+  await side.waitFor("!document.querySelector('[data-coding-tasks] [data-task][data-state=running]')", 30_000);
+  assert.equal((await read()).body.runs.length, 1, "stopping the sub-task started no reply");
+  assert.equal(replies, 1);
+  await page.wait(`document.querySelector(${JSON.stringify(CODING_BOX)}).disabled === false`, { timeoutMs: 30_000 });
+});
+
+test("the same finished reply follows its child from queue to running to completion without a reload", { timeout: 120_000 }, async t => {
+  const held = Promise.withResolvers<void>();
+  t.after(() => held.resolve());
+  const { home, frame, work } = await openConversation(t, handsOut("I assigned the checklist.", async () => {
+    await held.promise;
+    return "The checklist has three steps.";
+  }));
+  const prefs = home.host.assistantStore!().preferences, limits = prefs.budgets(LOCAL_PERSON_ACTOR_ID);
+  prefs.set(LOCAL_PERSON_ACTOR_ID, "budgets", JSON.stringify({ ...limits, activeDelegations: 0 }));
+  const { ref, side } = await work("Ask a subtask to count the steps of the release checklist.");
+  await home.ended(ref);
+  const child = endedActivity(ref.run_id) + " [data-kind=subagent]";
+  await frame.waitFor(`document.querySelector('${child} [data-mw-state=waiting]')`, 30_000);
+  prefs.set(LOCAL_PERSON_ACTOR_ID, "budgets", JSON.stringify(limits));
+  await side.waitFor("document.querySelector('[data-coding-tasks] [data-task][data-state=running]')", 30_000);
+  await frame.waitFor(`document.querySelector('${child} [data-mw-state=running]')`, 30_000);
+  held.resolve();
+  await frame.waitFor(`document.querySelector('${child} [data-mw-state=done]')`, 30_000);
+});
+
+test("the task board opens beside the conversation when work is handed out, and in a tab where there is no room", { timeout: 240_000 }, async t => {
+  const childAnswer = "The release checklist has three steps.";
+  let letChild = () => {};
+  const childHeld = new Promise<void>(resolve => { letChild = resolve; });
+  t.after(() => letChild());
+  const { home, page, frame, read, work } = await openConversation(t, handsOut("The checklist was reviewed.", async () => { await childHeld; return childAnswer; }));
+  const { ref, side } = await work("Ask a subtask to count the steps of the release checklist.");
+  const line = "[data-coding-tasks] button[data-task][data-state=running]:not([data-task-fold])";
+  await side.waitFor(`document.querySelector(${JSON.stringify(line)})?.textContent.includes('Count the steps')`, 30_000);
+  assert.equal(await frame.evaluate("document.querySelector('[data-coding-tasks-line]').hidden"), true, "the board beside the conversation is the one place that says it");
+
+  await page.fill(CODING_BOX, "Follow up after validation");
+  await side.click(line, 1, "center", 30_000);
+  await frame.waitFor("document.querySelector('[data-subtask-live=ready] [data-subtask-messages]')?.checkVisibility()", 30_000);
+  await side.waitFor(`document.querySelector('[data-coding-tasks] [data-task][aria-current]')?.textContent.includes('Count the steps')`, 30_000);
+  // While the subtask's tab is open, the one input is the subtask's: what is said reaches it alone, and the conversation's own words wait.
+  await page.wait(box + " === ''", { timeoutMs: 30_000 });
+  await page.fill(CODING_BOX, "Count the publish step too");
+  await page.click(CODING_SEND);
+  await frame.waitFor("document.querySelector('[data-subtask-messages]').textContent.includes('Count the publish step too')", 30_000);
+  const talk = (await read()).body;
+  assert.equal(JSON.stringify(talk.runs).includes("Count the publish step too"), false);
+  assert.equal(talk.draft, "Follow up after validation");
+  letChild();
+  await home.ended(ref);
+  await frame.waitFor(`document.querySelector('[data-subtask-messages]').textContent.includes(${JSON.stringify(childAnswer)})`, 30_000);
+  await frame.click("[data-coding-record-close]");
+  await frame.waitFor("document.querySelector('[data-coding-turns]').checkVisibility()");
+  await page.wait(box + " === 'Follow up after validation'", { timeoutMs: 30_000 });
+
+  // With no room beside it, the conversation says the work in one line at its end; the line opens the board in a tab, and Escape leaves it.
+  await page.viewport(600, 900);
+  await page.evaluate(`document.querySelector(${JSON.stringify(column)}).closest('[data-side-block]').querySelector('[data-side-close]').click()`);
+  const glance = "[data-coding-tasks-line] [data-tasks-glance]";
+  await frame.waitFor(`document.querySelector(${JSON.stringify(glance)})?.checkVisibility()`, 30_000);
+  await frame.click(glance, 1, "center", 30_000);
+  await frame.waitFor("document.querySelector('[data-coding-record-tasks] [data-task]')?.textContent.includes('Count the steps')", 30_000);
+  await frame.evaluate("document.querySelector('[data-coding-record-tasks]').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))");
+  await frame.waitFor(`document.querySelector('[data-coding-turns]').checkVisibility() && !document.querySelector('[data-coding-records] [role=tab]')`, 30_000);
+});
+
+test("a task that waits for the person leads to the question itself, and answering there lets it go on", { timeout: 240_000 }, async t => {
+  const said: string[] = [];
+  const { home, frame, work } = await openConversation(t, request => {
+    const turn = said.push(JSON.stringify(request.messages));
+    return turn === 1 ? cogniaScriptedResponse({ name: "board-open", input: { id: "reminder", title: "Write the reminder", onFailure: "block-for-human" } })
+      : turn === 2 ? cogniaScriptedResponse({ name: "ask-user", input: { why: "Who gets it", questions: [{ prompt: "Send it to whom?", options: [{ label: "Volunteers" }, { label: "Everyone" }] }] } })
+      : cogniaModelResponse("The reminder is written.");
+  });
+  const { ref, side } = await work("Write a reminder."), waiting = "[data-coding-tasks] button[data-task][data-state=waiting]";
+  await side.waitFor(`document.querySelector(${JSON.stringify(waiting)})?.textContent.includes('Write the reminder')`, 30_000);
+  await frame.waitFor("document.querySelector('[data-coding-question]')?.checkVisibility()", 30_000);
+  await side.click(waiting, 1, "center", 30_000);
+  await frame.waitFor("document.querySelector('[data-coding-question]').contains(document.activeElement)", 30_000);
+  assert.equal(await frame.evaluate("document.querySelectorAll('[data-coding-records] [role=tab]').length"), 0, "the question is decided in the conversation, not in a copy of it");
+  assert.equal(await side.evaluate("document.querySelectorAll('[data-coding-tasks] button:not([data-task])').length"), 0, "the board itself offers no way to decide");
+  await frame.click("[data-coding-question] [data-ix-option='0']", 1, "center", 30_000);
+  await frame.click("[data-coding-question] [data-ix-action=answer]", 1, "center", 30_000);
+  assert.equal((await home.ended(ref)).phase, "completed");
+  assert.ok(said.at(-1)!.includes("Volunteers"));
+  await side.waitFor(`!document.querySelector(${JSON.stringify(waiting)})`, 30_000);
+});
+
+const pictures = `document.querySelectorAll(${JSON.stringify(CODING_COMPOSER + " [data-composer-remove]")}).length`;
+const attach = (name: string) => `(async()=>{const c=document.createElement('canvas');c.width=c.height=4;const blob=await new Promise(r=>c.toBlob(r,'image/png'));
+  const data=new DataTransfer();data.items.add(new File([blob],'${name}',{type:'image/png'}));document.querySelector(${JSON.stringify(CODING_BOX)}).dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}));})()`;
+
+test("the conversation's words, picture and place are still its own after a subtask's tab and after leaving the page", { timeout: 300_000 }, async t => {
+  const { home, page, frame, id, another, draft, start } = await openConversation(t, handsOut("The checklist was reviewed.\n\n" + "A long line of the review.\n\n".repeat(120), async () => "Three steps."));
+  const other = await another("Another conversation");
+  await home.ended(await start("Ask a subtask to count the steps of the release checklist."));
+  await frame.waitFor("document.querySelector('[data-coding-child-conversation]')", 30_000);
+  await page.evaluate(codingType("Keep these words"));
+  await page.evaluate(attach("shot.png"));
+  await page.wait(pictures + " === 1", { timeoutMs: 30_000 });
+  const turns = "document.querySelector('[data-coding-turns]')", link = "document.querySelector('[data-coding-child-conversation]')";
+  await frame.evaluate(`(()=>{for(const fold of ${turns}.querySelectorAll('details'))if(fold.contains(${link}))fold.open=true;${turns}.dispatchEvent(new WheelEvent('wheel',{deltaY:-10}));${turns}.scrollTop=700;})()`);
+  const place = await frame.evaluate<number>(turns + ".scrollTop");
+  assert.ok(place > 300, "the reader is in the middle of the conversation");
+
+  // Opened right after a word was typed, before anything was saved: the word is kept.
+  await page.evaluate(codingType("Keep these words, all of them"));
+  await frame.evaluate(link + ".focus({ preventScroll: true });" + link + ".click()");
+  await frame.waitFor("document.querySelector('[data-subtask-live=ready] [data-subtask-messages]')?.checkVisibility()", 30_000);
+  await page.wait(box + " === ''", { timeoutMs: 30_000 });
+  await frame.evaluate("document.querySelector('[data-coding-record-close]').click()");
+  await page.wait(`${box} === 'Keep these words, all of them' && ${pictures} === 1`, { timeoutMs: 30_000 });
+  assert.equal(await frame.evaluate(`document.activeElement === ${link}`), true, "the reader is back on what the tab was opened from");
+  const back = await frame.evaluate<number>(turns + ".scrollTop");
+  assert.ok(Math.abs(back - place) <= 1, `the conversation stands where it was left: ${back} for ${place}`);
+
+  // Away to the project's home and, from there, to another conversation, with the subtask's tab open: nothing of it is lost.
+  await frame.evaluate(link + ".click()");
+  await page.wait(box + " === ''", { timeoutMs: 30_000 });
+  const tab = await page.evaluate<string>("document.querySelector('[data-tab-id][aria-current]').dataset.tabId");
+  await page.evaluate("(document.querySelector('[data-tab-home] button') || document.querySelector('[data-tab-home]')).click()");
+  await page.wait(`!document.querySelector('iframe[data-plugin-frame="${CODING_PLUGIN_ID}"]').checkVisibility()`, { timeoutMs: 30_000 });
+  await page.evaluate(`(document.querySelector('[data-tab-id="${tab}"] .tab-item-trigger') || document.querySelector('[data-tab-id="${tab}"]')).click()`);
+  await frame.waitFor("document.querySelector('[data-coding-record-close]')?.checkVisibility()", 30_000);
+  await frame.evaluate(`document.querySelector('[data-coding-session="${other}"]').click()`);
+  await frame.waitFor(`document.querySelector('[data-coding-session="${other}"]').getAttribute('aria-current') === 'true'`, 30_000);
+  assert.equal(await draft(), "Keep these words, all of them");
+  await page.wait(box + " === ''", { timeoutMs: 30_000 });
+  await frame.evaluate(`document.querySelector('[data-coding-session="${id}"]').click()`);
+  await page.wait(box + " === 'Keep these words, all of them'", { timeoutMs: 30_000 });
+  await frame.waitFor(`Math.abs(${turns}.scrollTop - ${place}) <= 40`, 30_000);
+  assert.equal(await draft(other), "");
+
+  // Chosen again and left before its first read has drawn, as quick clicks (or a selection the workbench sends once more) do: the
+  // conversation still shows the one before, and the place this one was left at stays its own.
+  await frame.evaluate(`document.querySelector('[data-coding-session="${other}"]').click()`);
+  await page.wait(box + " === ''", { timeoutMs: 30_000 });
+  await frame.evaluate(`for (const item of ${JSON.stringify([id, other, id])}) document.querySelector('[data-coding-session="' + item + '"]').click()`);
+  await page.wait(box + " === 'Keep these words, all of them'", { timeoutMs: 30_000 });
+  await frame.waitFor(`Math.abs(${turns}.scrollTop - ${place}) <= 40`, 30_000);
+});
+
+test("nothing said while a subtask's conversation is not read yet goes to the conversation instead", { timeout: 240_000 }, async t => {
+  const { home, page, frame, read, start } = await openConversation(t, handsOut("The checklist was reviewed.", async () => "Three steps."));
+  await home.ended(await start("Ask a subtask to count the steps of the release checklist."));
+  await frame.waitFor("document.querySelector('[data-coding-child-conversation]')", 30_000);
+  // The subtask's read never comes back.
+  await frame.evaluate("(()=>{const inner=window.fetch;window.fetch=(input,init)=>/subagents/.test(String(input?.url||input))?new Promise(()=>{}):inner(input,init);})()");
+  await frame.evaluate("document.querySelector('[data-coding-child-conversation]').click()");
+  await frame.waitFor("document.querySelector('[data-coding-record-child]').checkVisibility()", 30_000);
+  const send = `document.querySelector(${JSON.stringify(CODING_SEND)})`;
+  await page.evaluate(codingType("Only for the sub-task"));
+  await page.wait(send + ".disabled", { timeoutMs: 30_000 });
+  await page.evaluate(`document.querySelector(${JSON.stringify(CODING_BOX)}).dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}))`);
+  assert.equal((await read()).body.runs.length, 1, "no round was started with them");
+});
+
+test("each task of one round has a tab of its own, over a report too, and the line is back once the column is put away elsewhere", { timeout: 300_000 }, async t => {
+  let turn = 0;
+  const open = (id: string, title: string) => cogniaScriptedResponse({ name: "board-open", input: { id, title, onFailure: "block-for-human" } });
+  const report = (request: CodingProviderRequest, node: string) => {
+    const [, board, version] = [...JSON.stringify(request.messages).matchAll(/board ([a-z0-9-]+) at version (\d+)/g)].at(-1)!;
+    return cogniaScriptedResponse({ name: "board-report", input: { board, node, state: "succeeded", note: "Written.", version: Number(version) } });
+  };
+  const { home, page, frame, work } = await openConversation(t, request => [() => open("alpha", "Write the first part"), () => report(request, "alpha"), () => open("beta", "Write the second part"), () => report(request, "beta"),
+    () => cogniaModelResponse("Both parts are written.")][Math.min(turn++, 4)]!());
+  const { ref, side } = await work("Write both parts.");
+  assert.equal((await home.ended(ref)).phase, "completed");
+  const line = (title: string) => `[...document.querySelectorAll('[data-coding-tasks] button[data-task]')].find(node => node.textContent.includes(${JSON.stringify(title)}))`;
+  for (const title of ["first", "second"]) await side.waitFor(`Boolean(${line(title)})`, 30_000);
+  const tab = "document.querySelector('[data-coding-records] [role=tab][aria-selected=true]')?.textContent";
+  await side.evaluate(line("first") + ".click()");
+  await frame.waitFor(tab + "?.includes('first')", 30_000);
+  await side.evaluate(line("second") + ".click()");
+  await frame.waitFor(tab + "?.includes('second')", 30_000);
+  assert.equal(await frame.evaluate("document.querySelectorAll('[data-coding-records] [role=tab]').length"), 3, "the conversation and the two tasks");
+  await side.waitFor("document.querySelector('[data-coding-tasks] [aria-current]')?.textContent.includes('second')", 30_000);
+
+  // A report stands over the conversation; a task opened then is what is seen.
+  await frame.evaluate("document.querySelector('[data-record-tab]').click()");
+  await frame.waitFor("document.querySelector('[data-coding-turns]').checkVisibility()", 30_000);
+  await frame.waitFor("document.querySelector('[data-coding-turns] [data-coding-report-open]')?.checkVisibility()", 30_000);
+  await frame.evaluate("document.querySelector('[data-coding-turns] [data-coding-report-open]').click()");
+  await frame.waitFor("document.querySelector('[data-coding-report-reader]').checkVisibility()", 30_000);
+  await side.evaluate(line("first") + ".click()");
+  await frame.waitFor("document.querySelector('[data-coding-turns]').checkVisibility() && !document.querySelector('[data-coding-report-reader]').checkVisibility()", 30_000);
+
+  // The column put away while the conversation is not in front: the conversation says its tasks itself when it is back.
+  const here = await page.evaluate<string>("document.querySelector('[data-tab-id][aria-current]').dataset.tabId"), visible = `document.querySelector('iframe[data-plugin-frame="${CODING_PLUGIN_ID}"]').checkVisibility()`;
+  await page.evaluate("(document.querySelector('[data-tab-home] button') || document.querySelector('[data-tab-home]')).click()");
+  await page.wait("!" + visible, { timeoutMs: 30_000 });
+  // ⌘\ on a Mac, Ctrl+\ elsewhere (side-panel.ts reads the platform): the full suite runs on Linux.
+  await page.evaluate("(()=>{const mac=/Mac|iPhone|iPad|iPod/.test(navigator.platform||'');window.dispatchEvent(new KeyboardEvent('keydown',{key:'\\\\',code:'Backslash',metaKey:mac,ctrlKey:!mac,bubbles:true,cancelable:true}))})()");
+  await page.evaluate(`(document.querySelector('[data-tab-id="${here}"] .tab-item-trigger') || document.querySelector('[data-tab-id="${here}"]')).click()`);
+  await page.wait(visible, { timeoutMs: 30_000 });
+  await frame.waitFor("document.querySelector('[data-coding-tasks-line] [data-tasks-glance]')?.checkVisibility()", 30_000);
+});

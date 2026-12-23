@@ -1,3 +1,4 @@
+import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -10,7 +11,6 @@ import { applySqliteBaseline, bindDatabaseSpace, describeSqliteSchema, ensureSto
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { LocalProjectDatabase, PROJECT_DATABASE_BASELINE } from "@molis-ai/molis-work-app-local-host";
 import { GOALS_PLUGIN_ID } from "@molis-ai/molis-work-plugin-goals";
-import { BUILTIN_PLUGIN_CATALOG } from "@molis-ai/molis-work-app-workbench";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 
 const shape = (sql: string) => { const db = new DatabaseSync(":memory:"); try { db.exec(sql); return describeSqliteSchema(db); } finally { db.close(); } };
@@ -95,7 +95,7 @@ test("PLIB-01, PLIB-13: no plugin's tables, Goals' among them, enter the library
   for (const retired of ["attention_entries", "attention_events", "plugin_project_databases", "plugin_overview_rows", "schedule_jobs", "schedule_wakeups", "schedule_action_bindings"]) {
     assert.equal(retired in baselineTables, false, `retired shared table ${retired} must not exist in baseline`);
   }
-  for (const entry of BUILTIN_PLUGIN_CATALOG) {
+  for (const entry of PAGE_REGISTRATIONS) {
     const partition = entry.manifest.databases?.partition;
     if (!partition) continue;
     for (const table of Object.keys(shape(partition.schema).tables)) {
@@ -105,7 +105,7 @@ test("PLIB-01, PLIB-13: no plugin's tables, Goals' among them, enter the library
 });
 
 test("RAC-2362 PLIB-02 (113-4): every stateful built-in project plugin declares its own partition library and none live in molis-work.db", () => {
-  const goals = BUILTIN_PLUGIN_CATALOG.find(entry => entry.manifest.plugin_uuid === GOALS_PLUGIN_ID)!.manifest;
+  const goals = PAGE_REGISTRATIONS.find(entry => entry.manifest.plugin_uuid === GOALS_PLUGIN_ID)!.manifest;
   const declared = Object.keys(shape(goals.databases!.partition!.schema).tables);
   assert.ok(declared.includes("boards"), "Goals declares boards in its own partition library");
   assert.equal("boards" in shape(PROJECT_DATABASE_BASELINE.schema).tables, false);
@@ -151,7 +151,7 @@ test("SLIM-05: recovery existingOnly still refuses non-current user_version whil
     const ahead = new DatabaseSync(later); ahead.exec(PROJECT_DATABASE_BASELINE.schema); ahead.exec(`PRAGMA user_version = ${PROJECT_DATABASE_BASELINE.version + 1}`); ahead.close();
     for (const path of [unversioned, later]) {
       // J7A-01/J7A-02: recovery existingOnly refuses non-current user_version before writing.
-      assert.throws(() => new LocalProjectDatabase(path, { existingOnly: true }), { code: "catalog.project_recovery_unsupported_schema", message: "catalog.project_recovery_unsupported_schema", kind: "invalid" });
+      assert.throws(() => new LocalProjectDatabase(path, { existingOnly: true }), { code: "catalog.project_recovery_unsupported_schema", message: "Unsupported project recovery schema", text_key: "common.error.invalid", kind: "invalid" });
       const openedStore = new LocalProjectDatabase(path);
       try {
         assert.ok("project_root" in describeSqliteSchema(openedStore.db as never).tables);

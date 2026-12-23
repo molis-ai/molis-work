@@ -1,13 +1,12 @@
-import { inputSchemaFor, type FlatUnion } from "../platform/action-input.js";
+import { inputSchemaFor, type FlatUnion } from "../platform/action-types-meta.js";
 import { NEXT_CURSOR_SCHEMA, PAGE_REQUEST_PROPERTIES, type PageRequest } from "../platform/refresh.js";
-import { ACTION_REFERENCE_SCHEMA, ACTION_SUBJECT_SCHEMA, BACKGROUND_TASK_DECISION_SCHEMA, BACKGROUND_TASK_SCHEMA, OPEN_TARGET_SCHEMA, WORK_EVENT_SCHEMA, WORK_EVENT_SOURCE_SCHEMA, WORK_EVENT_WINDOW_SCHEMA, defineErrorCodes,
-  type ActionDefinition, type ActionReference, type ActionSubject, type BackgroundTask, type BackgroundTaskAnswer, type BackgroundTaskCollection, type BackgroundTaskCommand, type BackgroundTaskDecision, type OpenTarget, type WorkEvent, type WorkEventCollection,
-  type WorkEventWindow } from "../platform/actions.js";
-import { REVIEW_REFERENCE_SCHEMA, type ReviewReference } from "../platform/reviews.js";
-import { STATE_RING_FAMILIES, type StateRingState } from "../platform/ui-state-rings.js";
-import { defineSubjectContextAction } from "../platform/action-subjects.js";
-import { definePlacementRelationAction } from "../platform/placement.js";
-import { WORK_ITEM_NEXT_STEP_SCHEMA, type WorkItemNextStep } from "../platform/work-items.js";
+import { ACTION_REFERENCE_SCHEMA, ACTION_SUBJECT_SCHEMA, BACKGROUND_TASK_DECISION_SCHEMA, BACKGROUND_TASK_SCHEMA, OPEN_TARGET_SCHEMA, WORK_EVENT_SCHEMA, WORK_EVENT_SOURCE_SCHEMA, WORK_EVENT_WINDOW_SCHEMA, defineErrorCodes, type ActionDefinition, type ActionReference, type ActionSubject, type BackgroundTask, type BackgroundTaskAnswer, type BackgroundTaskCollection, type BackgroundTaskCommand, type BackgroundTaskDecision, type OpenTarget, type WorkEvent, type WorkEventCollection, type WorkEventWindow } from "../platform/actions.js";
+import { REVIEW_REFERENCE_SCHEMA, type ReviewReference, definePlacementRelationAction } from "../platform/placement-review-types.js";
+import type { StateRingState } from "../platform/ui-core-types.js";
+import { defineSubjectContextAction } from "../platform/action-presentation.js";
+import { WORK_ITEM_NEXT_STEP_SCHEMA, type WorkItemNextStep } from "../platform/work-schedule-types.js";
+
+export { WORK_LINE_UNDER_WAY_STATES, placedWorkLineEvent, rankWorkLineEvents, workLineTasksBySubject } from "./work-line.js";
 
 /**
  * The mainline service (specs/work-line §5–§6, `horizontal/mainline`): system actions that read, for one project, what its
@@ -144,7 +143,7 @@ export interface TaskPlaceResult { task: ActionSubject; serves: ActionSubject[];
 export interface ObjectOpenRequest { subject: ActionSubject }
 export interface ObjectOpenResult { subject: ActionSubject; title: string; target: OpenTarget | null }
 
-export const mainlineErrors = defineErrorCodes("mainline", {
+export const mainlineErrors = /* @__PURE__ */ defineErrorCodes("mainline", {
   /** The provider a row came from no longer answers this caller. */
   source_changed: "conflict",
   /** The task is gone, or no longer offers the command as it was shown. */
@@ -234,6 +233,7 @@ export interface MainlineItemRenameRequest { item_id: string; name: string }
 export interface MainlineItemMoveRequest { item_id: string; group_id: string; index: number; pinned?: boolean }
 export interface MainlineItemCompleteRequest { item_id: string; completed: boolean }
 export interface MainlineItemRemoveRequest { item_id: string }
+export interface MainlineItemRemoveResult extends MainlineResult { removed_item_id: string }
 export type MainlineGroupEditRequest =
   | { op: "add"; name: string; index?: number }
   | { op: "rename"; group_id: string; name: string }
@@ -414,8 +414,13 @@ export const mainlineItemActions = {
   complete: { capability_id: "mainline.items.complete", operation: "command", action: { ...writes,
     title: "Complete or reopen a work item", description: "Mark an item complete and move it to Completed, or undo completion and restore its original group. This only changes the mainline. Source and contained objects keep their states. Missing items are refused.",
     input_schema: inputSchemaFor<MainlineItemCompleteRequest>()(arranged({ completed: { type: "boolean" } }, ["completed"])), output_schema: MAINLINE_RESULT_SCHEMA } } as ActionDefinition<MainlineItemCompleteRequest, MainlineResult>,
-  remove: { capability_id: "mainline.items.remove", operation: "command", action: { ...writes, effect: "destructive",
-    title: "Remove a work item", description: "Remove the item and its containment links from the person's mainline. Keep its source and every contained object intact. Missing items are refused.",
+  remove: { capability_id: "mainline.items.remove", operation: "command", action: { ...writes,
+    title: "Remove a work item", description: "Remove the item and its containment links from the person's mainline. Keep its source and every contained object intact. It can be put back with mainline.items.restore. Missing items are refused.",
+    input_schema: inputSchemaFor<MainlineItemRemoveRequest>()(arranged({}, [])),
+    output_schema: { type: "object", properties: { mainline: MAINLINE_SCHEMA, removed_item_id: ITEM_ID_SCHEMA }, required: ["mainline", "removed_item_id"] },
+    undo: { capability_id: "mainline.items.restore", input: { item_id: "removed_item_id" } } } } as ActionDefinition<MainlineItemRemoveRequest, MainlineItemRemoveResult>,
+  restore: { capability_id: "mainline.items.restore", operation: "command", action: { ...writes,
+    title: "Put a work item back", description: "Put back an item removed in the last 30 days, in its former group and with the objects it contained. Refused when its source is another item by now, or the removal expired.",
     input_schema: inputSchemaFor<MainlineItemRemoveRequest>()(arranged({}, [])), output_schema: MAINLINE_RESULT_SCHEMA } } as ActionDefinition<MainlineItemRemoveRequest, MainlineResult>,
   groups: { capability_id: "mainline.groups.edit", operation: "command", action: { ...writes,
     title: "Edit groups", description: "Use op to add, rename, remove or move a mainline group. Removing it merges its items into an adjacent group without losing objects. Reject missing groups, exceeding the group limit or removing the last group.",
@@ -434,7 +439,7 @@ export const mainlineItemActions = {
       issues: { type: "array", items: ISSUE_SCHEMA } }, required: ["held", "next_cursor", "related", "issues"] } } } as ActionDefinition<MainlineContentsRequest, MainlineContentsResult>,
   /** 「装进事项」 as placement's relation (§3): an object may be in several items; it is read as the caller before it goes in. */
   holdsList: definePlacementRelationAction(MAINLINE_HOLDS_RELATION, "list", "mainline.holds.list", { ...holds, permissions: [MAINLINE_READ_PERMISSION],
-    title: "Find containing items", description: "List the person's mainline items containing this object. A missing or unassigned object returns an empty list. Neither objects nor items change.", target: { kind: WORK_ITEM_KIND, noun: "事项" } }),
+    title: "Find containing items", description: "List the person's mainline items containing this object. A missing or unassigned object returns an empty list. Neither objects nor items change.", target: { kind: WORK_ITEM_KIND, noun: "Work item", noun_text: { key: "workbench.placement.noun.work-item" } } }),
   holdsBind: definePlacementRelationAction(MAINLINE_HOLDS_RELATION, "bind", "mainline.holds.bind", { ...holds,
     title: "Add to a work item", description: "Link an object to a mainline item without moving or copying it. It can be linked to multiple items. Check readability as caller first. Reject unreadable objects, missing items or a full item." }),
   holdsRelease: definePlacementRelationAction(MAINLINE_HOLDS_RELATION, "release", "mainline.holds.release", { ...holds,
@@ -444,47 +449,3 @@ export const mainlineItemActions = {
   holdsCreate: definePlacementRelationAction(MAINLINE_HOLDS_RELATION, "create", "mainline.holds.create", { ...holds,
     title: "Create an item and add the object", description: "Create a lightweight mainline item and link the object immediately without moving or copying it. Check readability as the caller. Unreadable objects and exceeding the item limit are refused." }),
 };
-
-export const WORK_LINE_UNDER_WAY_STATES = STATE_RING_FAMILIES.filter(family => ["running", "waiting", "syncing", "retrying"].includes(family.key)).flatMap(family => [...family.states]);
-
-/** Task rows indexed by the exact object they serve, including tasks reported by a different provider. */
-export function workLineTasksBySubject(table: BackgroundTasksReadResult): Map<string, BackgroundTaskRow[]> {
-  const bySubject = new Map<string, BackgroundTaskRow[]>();
-  for (const task of table.tasks) for (const served of task.serves) {
-    const key = JSON.stringify([served.kind, served.id]);
-    const rows = bySubject.get(key) ?? [];
-    rows.push(task);
-    bySubject.set(key, rows);
-  }
-  return bySubject;
-}
-
-/** Project one event against its subject's tasks in the current table. */
-export function placedWorkLineEvent(event: WorkLineEvent, bySubject: ReadonlyMap<string, BackgroundTaskRow[]>, underway: readonly string[]): WorkLineEvent {
-  if (event.suggestion) return event;
-  const tasks = bySubject.get(JSON.stringify([event.subject.kind, event.subject.id])) ?? [];
-  const waiting = tasks.filter(task => task.waiting).length;
-  const running = tasks.filter(task => !task.waiting && underway.includes(task.state)).length;
-  const wing = { occurred: "done", active: "now", today: "next" } as const;
-  const { line_state: _prior, ...source } = event;
-  const state = waiting ? "answer" : running ? "running" : event.state;
-  return { ...source, wing: waiting || running ? "now" : wing[event.placement], ...(state ? { line_state: state } : {}),
-    waiting: event.needs_attention || waiting > 0, tasks: { running, waiting, refs: tasks.map(task => task.subject) } };
-}
-
-/** Keep a partial line in the same order as a complete read. */
-export function rankWorkLineEvents(events: WorkLineEvent[]): WorkLineEvent[] {
-  // The Workbench browser program inlines this function's source, so the comparator lives inside it rather than imported.
-  const compareCodeUnits = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0;
-  const ahead = (event: WorkLineEvent) => event.scheduled_at ?? event.occurred_at;
-  const order: Record<WorkLineEvent["wing"], (a: WorkLineEvent, b: WorkLineEvent) => number> = {
-    done: (a, b) => Date.parse(b.occurred_at) - Date.parse(a.occurred_at),
-    now: (a, b) => Number(b.waiting) - Number(a.waiting) || Date.parse(b.occurred_at) - Date.parse(a.occurred_at),
-    next: (a, b) => Date.parse(ahead(a)) - Date.parse(ahead(b)),
-  };
-  for (const wing of ["done", "now", "next"] as const) {
-    events.filter(event => event.wing === wing).sort((a, b) => Number(!!b.suggestion) - Number(!!a.suggestion) || order[wing](a, b) || compareCodeUnits(a.id, b.id)).forEach((event, rank) => { event.rank = rank; });
-  }
-  const WINGS = ["done", "now", "next"];
-  return events.sort((a, b) => WINGS.indexOf(a.wing) - WINGS.indexOf(b.wing) || a.rank - b.rank);
-}

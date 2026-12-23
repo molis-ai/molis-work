@@ -61,7 +61,7 @@ test("VUX-37 a read that fails inside a directory is not kept for the actions af
 const authority = { asked: 0, named: 0, refuse: 0 };
 const asking: ActionCallContext = { ...context, assert_authority_current: reference => {
   if (reference) authority.named++; else authority.asked++;
-  if (authority.refuse > 0) { authority.refuse--; throw new ActionError("actions.forbidden", "授权已撤销"); }
+  if (authority.refuse > 0) { authority.refuse--; throw new ActionError("actions.forbidden", "授权已撤销", { text_key: "" }); }
 } };
 const askingService = (rows: number, naming = false) => {
   const service = new ActionService(), definitions = Array.from({ length: rows }, (_, n) => action(n + 1));
@@ -340,7 +340,7 @@ test("discoverAsync drains already-created rejected async availability promises 
       definitions: asyncDefs,
       handlers: asyncDefs.map(definition => {
         const avail = () => ({ available: true as const });
-        attachNonBlockingCall(avail, async () => { throw new ActionError("actions.forbidden", "revoked"); });
+        attachNonBlockingCall(avail, async () => { throw new ActionError("actions.forbidden", "revoked", { text_key: "" }); });
         return { capability_id: definition.capability_id, handle: () => ({ ok: true }), availability: avail };
       }),
     });
@@ -349,7 +349,7 @@ test("discoverAsync drains already-created rejected async availability promises 
       definitions: [syncDef],
       handlers: [{
         capability_id: syncDef.capability_id, handle: () => ({ ok: true }),
-        availability: () => { throw new ActionError("actions.forbidden", "sync revoked"); },
+        availability: () => { throw new ActionError("actions.forbidden", "sync revoked", { text_key: "" }); },
       }],
     });
     await assert.rejects(service.discoverAsync(context), (error: unknown) => error instanceof ActionError && error.code === "actions.forbidden");
@@ -358,95 +358,4 @@ test("discoverAsync drains already-created rejected async availability promises 
   } finally {
     process.off("unhandledRejection", onUnhandled);
   }
-});
-
-test("runScene requireCompatibleAsync uses async non-blocking discovery inside inCheckPassAsync (C-09 fresh, zero sync discover)", async () => {
-  const { attachNonBlockingCall, subjectOfferChoiceKey } = await import("@molis-ai/molis-work-kernel");
-  const { SUBJECT_OFFERS_INPUT_SCHEMA, SUBJECT_OFFERS_INPUT_TYPE, SUBJECT_OFFERS_OUTPUT_SCHEMA, SUBJECT_OFFERS_OUTPUT_TYPE } = await import("@molis-ai/molis-work-contracts/platform/actions");
-  const service = new ActionService();
-  const offerTarget: ActionDefinition = {
-    capability_id: "notes.apply", operation: "command",
-    action: { title: "应用", description: "应用", kind: "operation", effect: "local_write", scope: "project", audiences: ["user"], permissions: [],
-      subject_kinds: ["note"], input_schema: { type: "object" } },
-  };
-  const offerSource: ActionDefinition = {
-    capability_id: "notes.offers", operation: "query",
-    action: {
-      title: "推荐项", description: "推荐项", kind: "query", effect: "read", scope: "project", audiences: ["user"], permissions: [],
-      subject_kinds: ["note"], input_type: SUBJECT_OFFERS_INPUT_TYPE, output_type: SUBJECT_OFFERS_OUTPUT_TYPE,
-      input_schema: SUBJECT_OFFERS_INPUT_SCHEMA, output_schema: SUBJECT_OFFERS_OUTPUT_SCHEMA,
-      subject_offer_choices: [{ offer_id: "apply", title: "应用", action: { capability_id: "notes.apply" } }],
-    },
-  };
-  const choiceKey = subjectOfferChoiceKey({ capability_id: "notes.offers", provider_id: "notes" }, offerSource.action.subject_offer_choices![0]!);
-  const judgmentDef: ActionDefinition = {
-    capability_id: "notes.judge", operation: "command",
-    action: {
-      title: "判断", description: "判断", kind: "judgment", effect: "read", scope: "project", audiences: ["user"], permissions: [],
-      subject_kinds: ["note"], input_schema: { type: "object" },
-      output_type: "molis.behavior-recommendation.v1",
-      output_schema: { type: "object", properties: { suggested_behavior_ids: { type: "array", items: { type: "string", enum: [choiceKey] } } }, required: ["suggested_behavior_ids"] },
-    },
-  };
-  const unrelatedDef = action(99);
-  const scope = {};
-  let syncDiscoverCalls = 0, unrelatedChecks = 0, offerRevoked = false, liveReads = 0;
-  const origDiscover = service.discover.bind(service);
-  service.discover = (...args) => { syncDiscoverCalls++; return origDiscover(...args); };
-
-  const offerAvail = (): ActionAvailability => { throw new Error("sync availability must not be called when non-blocking stub exists"); };
-  attachNonBlockingCall(offerAvail, async () => {
-    const allowed = rememberInDirectoryPass(scope, "offer", () => { liveReads++; return !offerRevoked; });
-    return allowed ? { available: true as const } : { available: false as const, code: "notes.revoked", reason: "已撤销" };
-  });
-
-  const savedBindings: import("@molis-ai/molis-work-contracts/platform/actions").ActionSceneBinding[] = [];
-  service.registerProvider({
-    provider,
-    definitions: [offerTarget, offerSource, judgmentDef, unrelatedDef],
-    handlers: [
-      { capability_id: offerTarget.capability_id, handle: () => ({ ok: true }) },
-      { capability_id: offerSource.capability_id, handle: () => ({ offers: [] }), availability: offerAvail },
-      { capability_id: judgmentDef.capability_id, handle: () => ({ suggested_behavior_ids: [choiceKey] }) },
-      { capability_id: unrelatedDef.capability_id, handle: () => ({ ok: true }), availability: () => { unrelatedChecks++; return { available: true }; } },
-    ],
-    scenes: [{
-      scene_id: "notes.recommend", version: 1, title: "推荐", description: "推荐", trigger: "触发", scope: "project",
-      subject_kinds: ["note"], permissions: [], recommendation_source: "subject-offers",
-      input_schema: { type: "object" }, result_type: "molis.behavior-recommendation.v1",
-      result_schema: { type: "object", properties: { suggested_behavior_ids: { type: "array", items: { type: "string" } } }, required: ["suggested_behavior_ids"] },
-    }],
-    scene_handlers: [{
-      scene_id: "notes.recommend", version: 1,
-      bindings: () => savedBindings,
-      bind: (_caller, binding) => { savedBindings.splice(0, savedBindings.length, binding); },
-      consume: (_caller, _input, result) => result,
-    }],
-  });
-
-  await service.bind(context, {
-    binding_id: "b1", scene_id: "notes.recommend", scene_version: 1, project_id: "project-one", enabled: true,
-    function: { capability_id: judgmentDef.capability_id, provider_id: "notes" }, title: "推荐",
-  });
-  const afterBind = liveReads;
-  assert.equal(afterBind, 1);
-  await service.discoverAsync(context);
-  await service.discoverAsync(context);
-  assert.equal(liveReads, afterBind + 2, "each listing reads the grant afresh");
-  unrelatedChecks = 0;
-
-  // Running the scene succeeds via non-blocking async path without touching sync discover() or unrelated plugins.
-  const out = await service.runScene(context, { scene_id: "notes.recommend", version: 1, provider_id: "notes" }, "b1", {});
-  assert.deepEqual(out, { suggested_behavior_ids: [choiceKey] });
-  assert.equal(syncDiscoverCalls, 0, "runScene must never invoke synchronous discover()");
-  assert.equal(unrelatedChecks, 0, "subject-offers check must not evaluate unrelated actions");
-  assert.ok(liveReads >= afterBind + 4, "each compatibility check reads the grant afresh");
-
-  // Revoking after listing must still refuse runScene immediately (C-09).
-  offerRevoked = true;
-  await assert.rejects(
-    service.runScene(context, { scene_id: "notes.recommend", version: 1, provider_id: "notes" }, "b1", {}),
-    (error: unknown) => error instanceof ActionError && error.code === "actions.binding_invalid",
-  );
-  assert.equal(syncDiscoverCalls, 0);
 });

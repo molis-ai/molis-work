@@ -1,106 +1,15 @@
 /** Goals canvas, list, kanban, and document workspace styles (owned by Goals, PEQ-08). */
 export const GOAL_CANVAS_STYLES = `
   .goals-stage-root { position: relative; width: 100%; height: 100%; min-width: 0; min-height: 0; overflow: hidden; }
-  .goals-stage-root:is([data-board-view="archive"], [data-board-view="trash"]) { display: grid; grid-template-columns: minmax(220px, 280px) minmax(0, 1fr); }
-  .goals-stage-root:is([data-board-view="archive"], [data-board-view="trash"]) > .goal-stage-list { position: relative; inset: auto; min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; border-right: 1px solid var(--line); background: var(--surface-soft); padding: 12px 12px 24px; }
-  .goals-stage-root:is([data-board-view="archive"], [data-board-view="trash"]) > .document-pane { position: relative; inset: auto; min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; }
-  @media (max-width: 760px) {
-    .goals-stage-root:is([data-board-view="archive"], [data-board-view="trash"]) { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(140px, 34%) minmax(0, 1fr); }
-    .goals-stage-root:is([data-board-view="archive"], [data-board-view="trash"]) > .goal-stage-list { border-right: 0; border-bottom: 1px solid var(--line); }
-  }
   .goals-stage-root > .goal-canvas-shell, .immersive-plugin-stage > .goal-canvas-shell, .tab-pane-body > .goal-canvas-shell { position: absolute; inset: 0; min-width: 0; min-height: 0; overflow: hidden; overscroll-behavior: contain; background: var(--canvas); container: goal-board / inline-size; }
+  .goal-canvas-shell { --goal-toolbar-h: var(--control-h, 32px); }
   .goal-canvas-shell [hidden] { display: none !important; }
   .goal-canvas-shell .goal-canvas-map { position: absolute; inset: 0; width: 100%; height: 100%; display: block; padding: 0; margin: 0; overflow: hidden; background: transparent; }
   .goal-canvas-shell .goal-kanban { position: absolute; inset: 0; display: none; overflow-x: auto; overflow-y: hidden; overscroll-behavior: contain; background: var(--canvas); }
   /* Below the toolbar, not under it: no row scrolls through its buttons. */
-  .goal-canvas-shell .goal-stage-list { display: none; position: absolute; inset: calc(var(--control-h, 32px) + 20px) 0 0; z-index: 0; overflow: auto; overscroll-behavior: contain; padding: 0 24px 32px; background: var(--paper); }
+  .goal-canvas-shell .goal-stage-list { display: none; position: absolute; inset: calc(var(--goal-toolbar-h) + 20px) 0 0; z-index: 0; overflow: auto; overscroll-behavior: contain; padding: 0 var(--goal-axis, 24px) 32px; }
   .goal-canvas-shell[data-board-view="list"] .goal-stage-list { display: block; }
-  .goal-canvas-shell[data-board-view="list"] { background: var(--paper); }
-  .goal-canvas-shell[data-expanded="true"]:not([data-board-view="list"]) .goal-stage-list { display: none !important; }
-  @media (max-width: 760px) {
-    .goal-canvas-shell[data-board-view="list"][data-expanded="true"] .goal-stage-list { display: none !important; }
-  }
-  @media (min-width: 761px) {
-    .goal-canvas-shell[data-board-view="list"][data-expanded="true"] {
-      display: grid;
-      grid-template-columns: var(--tree-width) minmax(0, 1fr);
-      grid-template-rows: auto minmax(0, 1fr);
-    }
-    .goal-canvas-shell[data-board-view="list"][data-expanded="true"] .goal-stage-list {
-      display: block !important;
-      position: relative;
-      inset: auto;
-      z-index: 4;
-      min-width: 0;
-      min-height: 0;
-      width: auto;
-      height: auto;
-      overflow: auto;
-      border-right: 1px solid var(--line);
-      padding: 8px 8px 24px;
-      grid-column: 1;
-      grid-row: 2;
-    }
-    .goal-canvas-shell[data-board-view="list"][data-expanded="true"] .goal-node-workspace {
-      position: relative;
-      inset: auto;
-      z-index: 3;
-      min-width: 0;
-      min-height: 0;
-      width: auto;
-      height: auto;
-      grid-column: 2;
-      grid-row: 1 / -1;
-    }
-    .goal-canvas-shell[data-board-view="list"][data-expanded="true"] [data-goal-stage-chrome],
-    .goal-canvas-shell[data-board-view="list"][data-expanded="true"] .goal-board-switch { visibility: visible; }
-    .goal-canvas-shell[data-board-view="list"][data-expanded="true"] [data-goal-stage-chrome] {
-      position: relative; top: auto; left: auto; grid-column: 1; grid-row: 1;
-      margin: 16px 8px 8px; width: auto; max-width: none; flex-wrap: wrap; gap: 4px;
-    }
-    body.immersive-workbench .goal-canvas-shell[data-board-view="list"][data-expanded="true"] [data-goal-stage-chrome] :is(.tree-chrome, .tree-tools) { max-width: 100%; flex-wrap: wrap; }
-    /* Beside an open Goal the list is a narrow column: planning and rules keep their names for assistive
-       technology and the tooltip, and show as icons so the toolbar stays one tidy row. */
-    body.immersive-workbench .goal-canvas-shell[data-board-view="list"][data-expanded="true"] .goal-work-planning-toggle {
-      width: var(--control-h, 32px); min-width: var(--control-h, 32px); padding: 0;
-    }
-    body.immersive-workbench .goal-canvas-shell[data-board-view="list"][data-expanded="true"] .goal-work-planning-toggle > span {
-      position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap;
-    }
-    body.immersive-workbench .goal-canvas-shell[data-board-view="list"][data-expanded="true"] .tree-entry {
-      grid-template-columns: minmax(0, 1fr) auto;
-      column-gap: 8px;
-    }
-    body.immersive-workbench .goal-canvas-shell[data-board-view="list"][data-expanded="true"] .tree-copy { grid-template-columns: minmax(0, 1fr); }
-    body.immersive-workbench .goal-canvas-shell[data-board-view="list"][data-expanded="true"] .tree-created-meta,
-    .goal-canvas-shell[data-board-view="list"][data-expanded="true"] .tree-progress,
-    .goal-canvas-shell[data-board-view="list"][data-expanded="true"] .tree-relations { display: none !important; }
-    .goal-canvas-shell[data-board-view="list"][data-expanded="true"] .tree-title-line { grid-column: 1; }
-    /* Beside an open Goal the list reads like the design's goal list: a soft column of two-line entries —
-       the whole title, then its state — keeping the tree's nesting. */
-    .goal-canvas-shell[data-board-view="list"][data-expanded="true"] { --tree-width: 280px; }
-    body.immersive-workbench .goal-canvas-shell[data-board-view="list"][data-expanded="true"] .goal-stage-list { background: var(--surface-soft); border-right: 1px solid var(--line); padding: 8px 12px 24px; }
-    body.immersive-workbench .goal-canvas-shell[data-board-view="list"][data-expanded="true"] .goal-stage-list .tree-entry {
-      grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto; row-gap: 4px; align-items: start;
-      height: auto; min-height: 52px; padding: 8px 12px 8px 4px; border-radius: 10px;
-    }
-    body.immersive-workbench .goal-canvas-shell[data-board-view="list"][data-expanded="true"] .goal-stage-list .tree-leading { align-items: flex-start; }
-    body.immersive-workbench .goal-canvas-shell[data-board-view="list"][data-expanded="true"] .goal-stage-list :is(.tree-toggle, .tree-guide) { margin-top: 1px; }
-    body.immersive-workbench .goal-canvas-shell[data-board-view="list"][data-expanded="true"] .goal-stage-list .tree-node { height: auto; min-height: 20px; align-items: flex-start; }
-    body.immersive-workbench .goal-canvas-shell[data-board-view="list"][data-expanded="true"] .goal-stage-list .tree-title-line strong { display: -webkit-box; white-space: normal; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 20px; }
-    body.immersive-workbench .goal-canvas-shell[data-board-view="list"][data-expanded="true"] .goal-stage-list .directory-row-state { grid-column: 1; grid-row: 2; padding-left: calc((var(--tree-depth, 0) + 1) * 16px + 18px); font-size: 12px; }
-    /* A Goal drawn as its object (title and state ring together) needs one line there: the title takes the column and the ring
-       ends the row, so twice as many Goals stay in view and a title keeps more of its words. The state's words are the ring's name. */
-    body.immersive-workbench .goal-canvas-shell[data-board-view="list"][data-expanded="true"] .goal-stage-list .tree-entry:has(.tree-presentation-name) {
-      grid-template-rows: auto; row-gap: 0; align-items: center; min-height: 32px; padding: 0 8px 0 4px;
-    }
-    body.immersive-workbench .goal-canvas-shell[data-board-view="list"][data-expanded="true"] .goal-stage-list .tree-entry:has(.tree-presentation-name) .directory-row-state { display: none; }
-    body.immersive-workbench .goal-canvas-shell[data-board-view="list"][data-expanded="true"] .goal-stage-list .tree-entry:has(.tree-presentation-name) .tree-leading { align-items: center; padding-left: calc(var(--tree-depth, 0) * 12px + 4px); }
-    body.immersive-workbench .goal-canvas-shell[data-board-view="list"][data-expanded="true"] .goal-stage-list .tree-entry:has(.tree-presentation-name) :is(.tree-toggle, .tree-guide) { margin-top: 0; }
-    body.immersive-workbench .goal-canvas-shell[data-board-view="list"][data-expanded="true"] .goal-stage-list .tree-presentation-name .mw-presentation__tag > strong { flex: 1 1 auto; }
-    body.immersive-workbench .goal-canvas-shell[data-board-view="list"][data-expanded="true"] .goal-stage-list .tree-presentation-name .mw-status { display: inline-flex; }
-    body.immersive-workbench .goal-canvas-shell[data-board-view="list"][data-expanded="true"] .goal-stage-list .tree-columns { display: none; }
-  }
+  .goal-canvas-shell[data-board-view="list"] { background: none; }
   .goal-canvas-shell[data-board-view="list"] > [data-goal-momentum] { display: none !important; }
   .goal-canvas-shell[data-board-view="kanban"] > [data-goal-kanban] { display: flex; position: absolute; inset: 0; width: 100%; height: 100%; }
   .goal-canvas-shell[data-board-view="kanban"] > [data-goal-momentum] { display: none !important; }
@@ -150,7 +59,7 @@ export const GOAL_CANVAS_STYLES = `
   }
   /* A phone has room for the title and its status: the progress, relations and creator columns step aside instead of running off the screen.
      The title comes first: a long status gives way at 45% and is read whole from its tooltip. */
-  @media (max-width: 760px) {
+  @container plugin-stage (max-width: 760px) {
     body.immersive-workbench .goal-stage-list .tree-entry { grid-template-columns: minmax(0, 1fr) fit-content(45%); }
     body.immersive-workbench .goal-stage-list .tree-entry > :is(.tree-progress, .tree-relations, .tree-created-meta) { display: none !important; }
   }
@@ -174,15 +83,17 @@ export const GOAL_CANVAS_STYLES = `
   /* The two-column rows have no names to show. These rules follow the base one above because a media or container query adds no
      specificity: placed before it, they lost the cascade and the names stayed, wider than the narrow list (VUX-40). The names'
      own grid needs ~660px of list content, so 720px of container leaves the list's 48px padding room before showing them. */
-  @media (max-width: 760px) {
+  @container plugin-stage (max-width: 760px) {
     body.immersive-workbench .goal-stage-list .tree-columns { display: none; }
   }
   @container goal-board (max-width: 720px) {
     body.immersive-workbench .goal-stage-list .tree-columns { display: none; }
   }
   /* In its own list a Goal's name is plain words on the row: every row there is a Goal, so the owner's tile says nothing, the status
-     column already carries the state, and a capsule around each name made seventeen boxes of one list. */
-  body.immersive-workbench .goal-stage-list .tree-presentation-name .mw-presentation__tag { inline-size: 100%; gap: 8px; padding-inline: 0; background: none; box-shadow: none; font-size: 13px; white-space: nowrap; }
+     column already carries the state, and a capsule around each name made seventeen boxes of one list. The button that opens the
+     Goal lies over those words in the same cell, so the row is as tall as one line and the name sits on the state's line. */
+  .tree-presentation-name { display: grid; align-items: center; flex: 1; min-inline-size: 0; > * { grid-area: 1 / 1; min-inline-size: 0; } .mw-presentation { pointer-events: none; } }
+  body.immersive-workbench .goal-stage-list .tree-presentation-name .mw-presentation__tag { display: flex; align-items: center; inline-size: 100%; gap: 8px; padding-inline: 0; background: none; box-shadow: none; font-size: 13px; white-space: nowrap; }
   body.immersive-workbench .goal-stage-list .tree-presentation-name .mw-presentation__owner { display: none; }
   body.immersive-workbench .goal-stage-list .tree-presentation-name .mw-presentation__tag > strong { flex: 0 1 auto; min-inline-size: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   body.immersive-workbench .goal-stage-list .tree-presentation-name .mw-status { display: none; padding: 0; background: none; box-shadow: none; }
@@ -307,7 +218,8 @@ export const GOAL_CANVAS_STYLES = `
   .goal-stage-list .tree-relations > summary::-webkit-details-marker,
   .goal-stage-list .tree-relations > summary::marker { display: none; }
   .goal-stage-list .tree-relations-copy { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; font-variant-numeric: tabular-nums; }
-  .goal-stage-list .tree-relations.is-waiting .tree-relations-copy { color: var(--amber); }
+  /* A prerequisite still open is waiting, not the person's turn: neutral words. Amber stays for what waits on the person. */
+  .goal-stage-list .tree-relations.is-waiting .tree-relations-copy { color: var(--ink-soft); }
   .goal-stage-list .tree-relations.is-blocked .tree-relations-copy { color: var(--red); }
   .goal-stage-list .tree-relations.is-ready .tree-relations-copy { color: var(--green); }
   .goal-stage-list .tree-relations > summary:hover .tree-relations-copy { color: var(--ink); }
@@ -324,7 +236,7 @@ export const GOAL_CANVAS_STYLES = `
     background: var(--paper);
     box-shadow: var(--surface-shadow);
   }
-  .goal-kanban-board { display: flex; align-items: stretch; gap: 8px; box-sizing: border-box; min-width: 0; flex: 1; min-height: 0; height: 100%; width: 100%; padding: calc(var(--control-h, 32px) + 20px) 12px 12px; }
+  .goal-kanban-board { display: flex; align-items: stretch; gap: 8px; box-sizing: border-box; min-width: 0; flex: 1; min-height: 0; height: 100%; width: 100%; padding: calc(var(--goal-toolbar-h) + 20px) var(--goal-axis, 20px) 12px; }
   .goal-kanban-column { flex: 1 1 0; width: auto; min-width: 0; height: 100%; display: flex; flex-direction: column; min-height: 0; overflow: hidden; position: relative; background: transparent; border: 0; border-radius: 0; }
   .goal-kanban-column > details { display: block; height: 100%; min-height: 0; overflow: hidden; }
   .goal-kanban-column > details > summary { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; padding: 0 0 8px; border-bottom: 1px solid var(--line); font-size: 13px; font-weight: 400; letter-spacing: -.011em; color: var(--ink); list-style: none; cursor: default; pointer-events: none; user-select: none; }
@@ -347,7 +259,6 @@ export const GOAL_CANVAS_STYLES = `
   .goal-kanban-card { transition: border-color var(--dur-hover), background-color var(--dur-hover); flex: none; display: grid; gap: 4px; min-width: 0; padding: 8px 8px; background: var(--paper); color: var(--ink); border: 1px solid var(--line); border-radius: 6px; text-align: left; cursor: pointer; }
   .goal-kanban-card:hover { border-color: color-mix(in srgb, var(--ink) 22%, var(--line)); }
   .goal-kanban-card.is-selected { border-color: var(--ink); }
-  .goal-kanban-card.is-complete strong { color: color-mix(in srgb, var(--ink) 82%, var(--muted)); }
   .goal-kanban-card strong { font-size: 13px; line-height: 1.3; font-weight: var(--weight-control, 500); letter-spacing: -.012em; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .goal-kanban-card-outcome { color: color-mix(in srgb, var(--ink) 78%, var(--muted)); font-size: 12px; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .goal-kanban-card-meta { display: flex; align-items: center; gap: 8px; min-width: 0; }
@@ -355,8 +266,8 @@ export const GOAL_CANVAS_STYLES = `
   body.immersive-workbench .goal-kanban-card .goal-status { display: inline-flex; align-items: center; gap: 4px; width: max-content; max-width: 100%; min-height: 0; padding: 0; border: 0; border-radius: 0; background: transparent; font-size: 12px; font-weight: 400; color: var(--mw-object-status-tone); }
   .goal-kanban-card:focus-visible { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset); }
   @container goal-board (max-width: 839px) {
-    .goal-canvas-shell[data-board-view="kanban"] > [data-goal-kanban] { display: block; top: calc(var(--control-h, 32px) + 20px); height: auto; overflow-x: hidden; overflow-y: auto; background: var(--paper); min-width: 0; max-width: 100%; }
-    .goal-canvas-shell[data-board-view="kanban"] .goal-kanban-board { flex-direction: column; align-items: stretch; gap: 8px; box-sizing: border-box; min-width: 0; max-width: 100%; flex: none; width: 100%; height: auto; min-height: 100%; margin: 0; padding: 4px 12px 24px; background: transparent; border: 0; border-radius: 0; overflow-x: hidden; }
+    .goal-canvas-shell[data-board-view="kanban"] > [data-goal-kanban] { display: block; top: calc(var(--goal-toolbar-h) + 20px); height: auto; overflow-x: hidden; overflow-y: auto; background: var(--paper); min-width: 0; max-width: 100%; }
+    .goal-canvas-shell[data-board-view="kanban"] .goal-kanban-board { flex-direction: column; align-items: stretch; gap: 8px; box-sizing: border-box; min-width: 0; max-width: 100%; flex: none; width: 100%; height: auto; min-height: 100%; margin: 0; padding: 4px var(--goal-axis, 20px) 24px; background: transparent; border: 0; border-radius: 0; overflow-x: hidden; }
     .goal-canvas-shell[data-board-view="kanban"] .goal-kanban-column { flex: none; width: auto; min-width: 0; max-width: 100%; height: auto; overflow: visible; }
     .goal-canvas-shell[data-board-view="kanban"] .goal-kanban-card { max-width: 100%; }
     .goal-canvas-shell[data-board-view="kanban"] .goal-kanban-column > details { display: block; height: auto; overflow: visible; }
@@ -376,19 +287,18 @@ export const GOAL_CANVAS_STYLES = `
     .goal-canvas-shell[data-board-view="kanban"] .goal-kanban-card { display: grid; grid-template-columns: 16px minmax(0, 1fr); align-items: center; gap: 8px; height: 36px; min-height: 36px; padding: 0 12px 0 32px; background: transparent; border: 0; border-radius: 6px; }
     .goal-canvas-shell[data-board-view="kanban"] .goal-kanban-card:hover { background: color-mix(in srgb, var(--ink) 4.5%, transparent); border-color: transparent; }
     .goal-canvas-shell[data-board-view="kanban"] .goal-kanban-card.is-selected { background: var(--nav-active); border-color: transparent; }
-    .goal-canvas-shell[data-board-view="kanban"] .goal-kanban-card.is-complete strong { color: color-mix(in srgb, var(--ink) 48%, var(--muted)); }
     .goal-canvas-shell[data-board-view="kanban"] .goal-kanban-card-outcome,
     .goal-canvas-shell[data-board-view="kanban"] .goal-kanban-card-meta { display: none; }
     .goal-canvas-shell[data-board-view="kanban"] .goal-kanban-card strong { grid-column: 2; grid-row: 1; display: block; font-size: 13px; font-weight: var(--weight-control, 500); line-height: 20px; letter-spacing: -.011em; color: var(--ink); white-space: nowrap; text-overflow: ellipsis; -webkit-line-clamp: unset; -webkit-box-orient: unset; overflow: hidden; }
     .goal-canvas-shell[data-board-view="kanban"] .goal-kanban-card:focus-visible { outline-offset: var(--focus-stroke-inset); }
   }
-  @media (max-width: 760px) {
+  @container plugin-stage (max-width: 760px) {
     @container goal-board (max-width: 839px) {
-      .goal-canvas-shell[data-board-view="kanban"] .goal-kanban-board { padding: 4px 8px 16px; }
+      .goal-canvas-shell[data-board-view="kanban"] .goal-kanban-board { padding: 4px var(--goal-axis, 20px) 16px; }
       .goal-canvas-shell[data-board-view="kanban"] .goal-kanban-column > details > summary, .goal-canvas-shell[data-board-view="kanban"] .goal-kanban-card { height: 44px; min-height: 44px; }
     }
   }
-  .goal-canvas-viewport { position: absolute; inset: 0; overflow: hidden; touch-action: none; cursor: grab; background-image: radial-gradient(circle, color-mix(in srgb, var(--muted) 36%, transparent) .9px, transparent 1px); background-size: 22px 22px; }
+  .goal-canvas-viewport { position: absolute; inset: 0; overflow: clip; touch-action: none; cursor: grab; background-image: radial-gradient(circle, color-mix(in srgb, var(--muted) 36%, transparent) .9px, transparent 1px); background-size: 22px 22px; }
   .goal-canvas-viewport.is-panning { cursor: grabbing; user-select: none; }
   .goal-canvas-world { position: absolute; left: 0; top: 0; width: 0; height: 0; transform-origin: 0 0; }
   .goal-canvas-edges { position: absolute; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
@@ -407,11 +317,10 @@ export const GOAL_CANVAS_STYLES = `
   }
   .goal-canvas-node > .goal-status { display: inline-flex; align-items: center; gap: 4px; grid-row: 3; grid-column: 1; align-self: end; width: max-content; padding: 0; border: 0; background: transparent; max-width: none; font-size: 12px; font-weight: 400; color: var(--mw-object-status-tone); }
   .goal-canvas-node:focus-visible, .goal-canvas-open:focus-visible, .goal-canvas-frame:focus-visible { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset); }
-  .goal-canvas-viewport.is-reject { background-color: color-mix(in srgb, var(--amber) 8%, var(--canvas)); }
+  .goal-canvas-viewport.is-reject { background-color: color-mix(in srgb, var(--red) 6%, var(--canvas)); }
   .goal-canvas-node:hover { border-color: color-mix(in srgb, var(--ink) 22%, var(--line)); }
   .goal-canvas-node.is-selected { border-color: var(--ink); }
   .goal-canvas-node.is-complete { background: var(--paper); }
-  .goal-canvas-node.is-complete strong { color: color-mix(in srgb, var(--ink) 82%, var(--muted)); }
   .goal-canvas-node.is-expanded-node { visibility: hidden; }
   .goal-canvas-node strong { grid-column: 1 / -1; grid-row: 1; padding-right: 56px; font-size: 15px; line-height: 1.35; font-weight: var(--weight-control, 500); letter-spacing: -.018em; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
   .goal-canvas-node-outcome { grid-column: 1 / -1; grid-row: 2; color: color-mix(in srgb, var(--ink) 78%, var(--muted)); font-size: 13px; line-height: 1.5; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
@@ -423,7 +332,15 @@ export const GOAL_CANVAS_STYLES = `
   .goal-canvas-tools button:hover { background: var(--nav-hover); }
   .goal-canvas-tools output { min-width: 48px; text-align: center; font-size: 12px; font-variant-numeric: tabular-nums; }
   .goal-canvas-tools svg { width: 16px; height: 16px; }
-  [data-goal-stage-chrome] { position: absolute; top: 16px; left: 20px; z-index: 20; display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; width: max-content; max-width: calc(100% - 40px); background: transparent; isolation: isolate; pointer-events: auto; }
+  /* One axis per view (91B-2): in the list and on the canvas the toolbar and the list sit on the wide measure (1152px), centred,
+     so switching between them moves neither; 工作规则 and 帮助 keep to its right end. The canvas fills the pane beneath. */
+  :is(.goal-canvas-shell, .goal-collection-shell) { --goal-axis: max(20px, calc((100cqi - var(--measure-wide, 1152px)) / 2)); }
+  /* The board fills the pane (本人 12-18), so its toolbar does too: one start and end line for the toolbar and the columns, the
+     axis's 20px floor, which is also where the list and canvas sit on a pane narrower than the wide measure. */
+  .goal-canvas-shell[data-board-view="kanban"] { --goal-axis: 20px; }
+  [data-goal-stage-chrome] { position: absolute; top: 16px; left: var(--goal-axis, 20px); right: var(--goal-axis, 20px); z-index: 20; display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; width: auto; max-width: none; background: transparent; isolation: isolate; pointer-events: none; }
+  [data-goal-stage-chrome] > * { pointer-events: auto; }
+  [data-goal-stage-chrome] > .goal-work-planning-toggle:not(.goal-work-planning-toggle ~ .goal-work-planning-toggle) { margin-left: auto; }
   body.immersive-workbench [data-goal-stage-chrome] .tree-chrome,
   body.immersive-workbench [data-goal-stage-chrome] .tree-tools { width: max-content; min-width: 0; justify-content: flex-start; flex-wrap: nowrap; background: transparent; border: 0; padding: 0; }
   body.immersive-workbench [data-goal-stage-chrome] .tree-create,
@@ -447,14 +364,35 @@ export const GOAL_CANVAS_STYLES = `
     body.immersive-workbench [data-goal-stage-chrome] [data-tree-filter-trigger] > span { display: inline; font-size: 12px; }
   }
   /* A phone-width stage fits one row by giving way on the secondary controls, not on New Goal's words: the view switch
-     shows its state by the pressed fill alone, and the icon-only controls narrow to 38px (still 44px tall to touch). */
-  @container plugin-stage (max-width: 440px) {
-    body.immersive-workbench [data-goal-stage-chrome] { gap: 4px; }
+     shows its state by the pressed fill alone. Compact mouse controls give way to full touch targets below. */
+  @container plugin-stage (max-width: 520px) {
+    body.immersive-workbench [data-goal-stage-chrome] { inset-inline: 0; margin-inline: auto; max-width: 100%; gap: 4px; }
     body.immersive-workbench [data-goal-stage-chrome] .tree-create { padding: 0 10px 0 8px; gap: 4px; }
     body.immersive-workbench [data-goal-stage-chrome] :is(.tree-chrome, .tree-tools) { gap: 4px; }
     body.immersive-workbench .goal-board-switch > .mw-toggle[aria-pressed="true"] > .goal-board-switch-label { display: none; }
     body.immersive-workbench .goal-board-switch > .mw-toggle[aria-pressed="true"] { padding: 0; }
     body.immersive-workbench [data-goal-stage-chrome] :is([data-tree-filter-trigger], .goal-work-planning-toggle) { width: 38px; min-width: 38px; }
+  }
+  @media (pointer: coarse) {
+    /* The switch has 4px of padding above and below its 44px controls. */
+    .goal-canvas-shell { --goal-toolbar-h: 52px; }
+    body.immersive-workbench [data-goal-stage-chrome] .goal-board-switch { height: var(--goal-toolbar-h); }
+    body.immersive-workbench .goal-stage-list { --goal-row-h: 44px; }
+    /* Keep compact rows, but do not let their mouse-sized flex basis shrink the disclosure target. */
+    body.immersive-workbench .goal-stage-list .tree-leading :is(.tree-toggle, .tree-guide) { flex: none; width: 44px; height: 44px; }
+    body.immersive-workbench .goal-stage-list .tree-relations :is(summary, .tree-dep),
+    body.immersive-workbench [data-goal-stage-chrome] :is([data-clear-status-filter], .tree-filter-option) { min-height: 44px; min-width: 44px; }
+    .goal-stage-list .mw-collection-fold > summary { min-height: 44px; }
+    body.immersive-workbench [data-goal-stage-chrome] :is(.tree-create, [data-tree-filter-trigger], .goal-work-planning-toggle, .mw-toggle) { min-width: 44px; min-height: 44px; }
+    /* At 320px the seven targets and the switch padding consume 316px. */
+    @container plugin-stage (max-width: 340px) {
+      body.immersive-workbench [data-goal-stage-chrome],
+      body.immersive-workbench [data-goal-stage-chrome] :is(.tree-tools, .goal-board-switch) { gap: 0; }
+    }
+    @container plugin-stage (max-width: 420px) {
+      body.immersive-workbench [data-goal-stage-chrome] .tree-create { width: 44px; padding: 0; }
+      body.immersive-workbench [data-goal-stage-chrome] .tree-create span { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
+    }
   }
   [data-goal-stage-chrome] .tree-filter-control { position: relative; z-index: 1; }
   [data-goal-stage-chrome] [data-tree-filter-trigger] { position: relative; z-index: 1; pointer-events: auto; }
@@ -477,85 +415,20 @@ export const GOAL_CANVAS_STYLES = `
   .goal-canvas-empty.mw-empty p { margin: 0; max-width: 28ch; font-size: 13px; line-height: 1.5; color: var(--muted); }
   .goal-canvas-map [data-retry-goal-momentum] { position: absolute; bottom: 25px; left: 26px; }
   .goal-canvas-map [data-goal-momentum-status] { position: absolute; bottom: 74px; left: 26px; right: 26px; padding: 12px; background: var(--paper); color: var(--ink); font-size: 13px; }
-  .goal-node-workspace { position: absolute; inset: 0; z-index: 3; background: var(--paper); border-radius: 0; box-shadow: none; overflow: hidden; display: flex; flex-direction: column; min-width: 0; min-height: 0; container: goal-workspace / inline-size; }
   .goal-canvas-shell[data-expanded="true"]::before { content: none; }
-  .goal-node-toolbar { flex: none; min-height: 48px; display: flex; justify-content: flex-start; align-items: center; padding: 8px 16px 8px 24px; gap: 16px; border-bottom: 1px solid var(--line); }
-  .goal-node-heading { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; }
-  .goal-node-heading h1 { margin: 0; min-width: 0; font-size: 15px; line-height: 1.5; font-weight: var(--weight-title, 600); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .goal-node-heading > span { font-size: 11px; color: var(--muted); white-space: nowrap; flex: none; }
-  .goal-node-toolbar button { display: grid; place-items: center; height: 30px; width: 30px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--muted); cursor: pointer; }
-  .goal-node-toolbar button:hover { background: var(--nav-hover); color: var(--ink); }
-  .goal-node-toolbar svg { width: 16px; height: 16px; }
-  .goal-node-workbench { position: relative; flex: 1; min-height: 0; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
-  .goal-details-aside { grid-column: 1; grid-row: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; position: relative; border-left: 1px solid var(--line); background: color-mix(in srgb, var(--rail) 30%, var(--paper)); }
-  body.immersive-workbench .goal-details-aside > .document-pane { display: flex; flex: 1; padding: 0; margin: 0; border: 0; min-width: 0; min-height: 0; width: auto; overflow: hidden; position: static; background: transparent; }
-  body.immersive-workbench .goal-details-aside > .document-pane[hidden] { display: none !important; }
-  .goal-canvas-shell [data-goal-surface] { display: flex; width: 100%; min-width: 0; min-height: 0; padding: 0; }
-  .goal-canvas-shell .goal-event-document { display: flex; flex-direction: column; flex: 1; width: 100%; min-width: 0; min-height: 0; position: relative; container-type: normal; margin: 0; padding: 0; background: transparent; }
-  .goal-workspace-hero { min-width: 0; min-height: 0; padding: 16px; flex: none; }
-  .goal-info-popover { background: transparent; border-radius: 0; box-shadow: none; }
-  .goal-info-popover > summary { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 12px 12px; cursor: pointer; list-style: none; font-size: 12px; font-weight: 400; }
-  .goal-info-popover > summary::-webkit-details-marker, .timeline-compose > summary::-webkit-details-marker { display: none; }
-  .goal-info-popover .goal-info-collapsed-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .goal-info-popover:not([open]) .goal-info-label, .goal-info-popover[open] .goal-info-collapsed-title { display: none; }
-  .goal-info-popover > summary > .goal-status { margin-left: auto; font-size: 12px; }
-  .goal-info-popover > summary > svg { width: 14px; height: 14px; flex: none; color: var(--muted); transform: rotate(-90deg); }
-  .goal-info-popover[open] > summary > svg { transform: none; }
-  .goal-info-body { padding: 0 16px 8px; max-height: min(43vh, 365px); overflow: auto; overscroll-behavior: contain; }
-  .goal-info-body h1 { font-size: 15px; font-weight: var(--weight-title, 600); line-height: 1.5; letter-spacing: -.02em; margin: 4px 0 8px; overflow-wrap: anywhere; }
-  .goal-info-outcome { color: var(--muted); font-size: 12px; line-height: 1.65; margin: 0 0 12px; overflow-wrap: anywhere; }
-  .goal-info-status { font-size: 13px; line-height: 1.6; margin-bottom: 12px; }
-  .goal-info-status p { margin: 0; }
-  .goal-info-status .goal-current-fact { font-weight: 400; }
-  .goal-info-status .goal-progress-fact { color: var(--muted); margin-top: 12px; }
-  .goal-info-status .mw-btn--link { margin: 4px 0; }
-  .goal-info-status .overview-timestamp { color: var(--muted); font-size: 11px; }
-  .goal-info-requirements, .goal-info-attention { display: flex; align-items: center; gap: 4px; width: 100%; padding: 8px 0; border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
-  .goal-info-requirements > span:nth-child(2) { margin-left: auto; color: var(--muted); }
-  .goal-info-attention { color: var(--blue); }
-  .goal-info-attention > svg { margin-left: auto; }
-  .goal-info-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; border-top: 1px solid var(--line); margin-top: 4px; padding-top: 4px; }
-  .goal-info-actions > button { display: flex; align-items: center; gap: 4px; min-height: 34px; }
-  .goal-info-body svg { width: 14px; height: 14px; flex: none; }
-  .goal-info-actions .goal-more > div { top: auto; bottom: calc(100% + 4px); right: 0; }
-  .goal-info-requirements:hover, .goal-info-attention:hover { color: var(--blue); }
-  .timeline-compose { position: relative; }
-  .timeline-compose > summary { display: flex; align-items: center; gap: 4px; min-height: 32px; padding: 4px 8px; list-style: none; border-radius: 6px; cursor: pointer; font-size: 12px; color: var(--ink); }
-  .timeline-compose > summary:hover, .timeline-compose[open] > summary { background: var(--nav-hover); }
-  .timeline-compose > summary > svg { width: 14px; height: 14px; }
-  .goal-event-document .timeline-compose-options { position: absolute; right: 0; top: calc(100% + 5px); z-index: 6; width: 250px; max-width: calc(100vw - 56px); padding: 4px; border-radius: 12px; background: var(--paper); box-shadow: var(--lift-1); }
-  .goal-event-document .timeline-compose-options button { display: block; width: 100%; padding: 12px; border: 0; border-radius: 7px; background: transparent; color: var(--ink); text-align: left; cursor: pointer; }
-  .goal-event-document .timeline-compose-options button:hover { background: var(--nav-hover); }
-  .goal-event-document .timeline-compose-options strong { display: block; font-size: 12px; font-weight: var(--weight-control, 500); }
-  .goal-event-document .timeline-compose-options small { display: block; margin-top: 4px; font-size: 11px; color: var(--muted); line-height: 1.5; }
-  .goal-event-document .record-templates { margin-bottom: 16px; font-size: 12px; }
-  .goal-event-document .record-templates summary { cursor: pointer; padding: 8px 0; color: var(--muted); }
-  .goal-canvas-shell .timeline-pane [data-event-timeline] { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; }
   .goal-canvas-shell :focus-visible { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset); }
   .goal-canvas-shell ::selection { background: var(--blue-soft); color: var(--ink); }
   .goal-canvas-shell :is(input, textarea) { caret-color: var(--blue); }
-  @container goal-workspace (max-width: 839px) {
-    .goal-node-toolbar { min-height: 48px; padding: 8px 12px; gap: 8px; }
-    .goal-node-heading > span { display: none; }
-    .goal-node-heading h1 { font-size: 15px; }
-  }
-  /* Archive/read-only documents share the integrated timeline, outside the Goal frame. */
-  .document-pane:not(.goal-canvas-shell .document-pane) .goal-event-document { position: relative; container-type: normal; }
-  .document-pane:not(.goal-canvas-shell .document-pane) .goal-layout { display: flex; flex-direction: column; }
-  .document-pane:not(.goal-canvas-shell .document-pane) .goal-event-document .timeline-pane { flex: 1; border: 0; }
-  .document-pane:not(.goal-canvas-shell .document-pane) .goal-event-document.is-editing-goal .detail-pane { display: flex !important; position: absolute; inset: 0; z-index: 4; }
-  @media (max-width: 600px) {
-    .goal-node-workspace { inset: 0; border-radius: 0; }
+  @container plugin-stage (max-width: 600px) {
     .goal-canvas-tools { justify-content: flex-end; }
     .goal-canvas-node { width: 240px; }
-    .goal-node-toolbar button { min-height: 36px; }
     .goal-canvas-shell .event-form :is(input, textarea, select) { font-size: 16px; }
   }
   .goal-frame-surface { position: absolute; inset: 0; overflow: hidden; background: var(--canvas); }
   .goal-frame-canvas { position: absolute; inset: 0; overflow: hidden; touch-action: none; cursor: grab; background-color: var(--canvas); background-image: radial-gradient(circle, color-mix(in srgb, var(--muted) 36%, transparent) .9px, transparent 1px); background-size: 22px 22px; }
   .goal-frame-canvas.is-panning { cursor: grabbing; user-select: none; }
   .goal-frame-canvas.is-drop { background-color: color-mix(in srgb, var(--blue-soft) 42%, var(--canvas)); }
-  .goal-frame-canvas.is-reject { background-color: color-mix(in srgb, var(--amber) 8%, var(--canvas)); }
+  .goal-frame-canvas.is-reject { background-color: color-mix(in srgb, var(--red) 6%, var(--canvas)); }
   .goal-frame-world { position: absolute; left: 0; top: 0; width: 0; height: 0; transform-origin: 0 0; }
   .goal-frame-surface .frame-block { position: absolute; width: 232px; min-height: 0; padding: 16px 16px 12px; display: flex; flex-direction: column; gap: 12px; background: var(--paper); border: 1px solid var(--line); border-radius: 12px; text-align: left; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
   .goal-frame-surface .frame-block:hover { border-color: color-mix(in srgb, var(--ink) 20%, var(--line)); }
@@ -575,9 +448,6 @@ export const GOAL_CANVAS_STYLES = `
   .goal-frame-surface .frame-block-status, .goal-frame-surface .frame-block-note { margin: 0 0 12px; color: var(--muted); font-size: 12px; }
   .goal-frame-surface .frame-block-body button[data-frame-block-retry] { margin-top: 8px; }
   .goal-frame-tools { z-index: 6; }
-  @media (prefers-reduced-motion: no-preference) {
-    .goal-node-workspace:not([hidden]) { animation: craft-fade-in var(--dur-hover) var(--ease-quint); }
-  }
 
   .goal-frame-surface { display:flex; flex-direction:column; }
   .goal-frame-surface .frame-goal-summary { position:relative; z-index:2; flex:none; padding:16px 24px 16px; background:var(--paper); border-bottom:1px solid var(--line); }
@@ -591,8 +461,7 @@ export const GOAL_CANVAS_STYLES = `
   body.immersive-workbench .goal-frame-surface .frame-goal-heading h1 { font-size: 15px; line-height: 1.3; font-weight: var(--weight-title, 600); }
   body.immersive-workbench .goal-frame-surface .frame-goal-summary > p { margin: 4px 0 8px; font-size: 12px; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
   body.immersive-workbench .goal-frame-surface .frame-goal-actions { gap: 8px; }
-  .goal-frame-surface [data-frame-goal-status],
-  .goal-canvas-shell [data-workspace-goal-status] { display:inline-flex; gap:4px; align-items:center; min-height: 18px; padding: 1px 8px; border: 0; border-radius: 6px; background: color-mix(in srgb, var(--mw-object-status-tone, var(--muted)) 11%, transparent); color: var(--mw-object-status-tone, var(--ink-soft)); font-size: 12px; font-weight: 400; }
+  .goal-frame-surface [data-frame-goal-status] { display:inline-flex; gap:4px; align-items:center; min-height: 18px; padding: 1px 8px; border: 0; border-radius: 6px; background: color-mix(in srgb, var(--mw-object-status-tone, var(--muted)) 11%, transparent); color: var(--mw-object-status-tone, var(--ink-soft)); font-size: 12px; font-weight: 400; }
   .goal-frame-surface .frame-goal-actions svg { width:14px; height:14px; }
   .goal-frame-surface > .goal-frame-canvas { position:relative; inset:auto; flex:1; min-height:0; }
   .goal-frame-surface .frame-empty { position:absolute; inset:0; display:flex; flex-direction:column; justify-content:center; align-items:center; gap:12px; padding:32px; text-align:center; pointer-events:none; }
@@ -616,8 +485,13 @@ export const GOAL_CANVAS_STYLES = `
   .goal-frame-surface .frame-picker-list button > span { grid-column:2; grid-row:1 / 3; align-self:center; color:var(--muted); font-size:12px; }
   .goal-frame-surface .frame-picker > footer { border-top:1px solid var(--line); }
   .goal-frame-surface .frame-picker > footer > span { color:var(--muted); font-size:12px; line-height:1.5; }
-  @media (max-width:760px) { .goal-frame-surface .frame-picker > header button, .goal-frame-surface .frame-picker > footer button { min-width:44px; min-height:44px; } .goal-frame-surface .frame-picker-tools :is(input,select) { min-height:44px; font-size:16px; } }
-  @media (max-width:760px), (pointer: coarse) {
+  @container plugin-stage (max-width: 760px) { .goal-frame-surface .frame-picker > header button, .goal-frame-surface .frame-picker > footer button { min-width:44px; min-height:44px; } .goal-frame-surface .frame-picker-tools :is(input,select) { min-height:44px; font-size:16px; } }
+  @container plugin-stage (max-width: 760px) {
+    .goal-frame-surface :is(.frame-picker, .frame-goal-actions, .frame-empty) { --control-h: 44px; }
+    .goal-frame-surface .frame-goal-actions button, .goal-frame-surface .frame-empty button, .goal-frame-surface .frame-picker > header button { min-height: 44px; }
+    .goal-frame-surface .frame-picker > header button { min-width: 44px; }
+    .goal-frame-surface .frame-picker-tools :is(input, select) { font-size: 16px; }
+  } @media (pointer: coarse) {
     .goal-frame-surface :is(.frame-picker, .frame-goal-actions, .frame-empty) { --control-h: 44px; }
     .goal-frame-surface .frame-goal-actions button, .goal-frame-surface .frame-empty button, .goal-frame-surface .frame-picker > header button { min-height: 44px; }
     .goal-frame-surface .frame-picker > header button { min-width: 44px; }
@@ -625,66 +499,13 @@ export const GOAL_CANVAS_STYLES = `
   }
   .goal-frame-surface .frame-empty strong { font-size:15px; font-weight: var(--weight-title, 600); color:var(--ink); }
   .goal-frame-surface .frame-empty p { max-width:36ch; margin:0; color:var(--ink-soft); font-size:13px; line-height:1.6; }
-  @media(max-width:760px) { .goal-frame-surface .frame-goal-summary { padding:24px 16px; } .goal-frame-surface .frame-goal-heading { align-items:flex-start; flex-direction:column; gap:4px; } .goal-frame-surface .frame-goal-heading h1 { font-size:20px; } .goal-frame-surface .frame-goal-actions button { min-height:44px; } }
+  @container plugin-stage (max-width: 760px) { .goal-frame-surface .frame-goal-summary { padding:24px 16px; } .goal-frame-surface .frame-goal-heading { align-items:flex-start; flex-direction:column; gap:4px; } .goal-frame-surface .frame-goal-heading h1 { font-size:20px; } .goal-frame-surface .frame-goal-actions button { min-height:44px; } }
 
-  /* ─── Goal document (Soft Workbench): the open Goal reads as one document. The attribute pair keeps these rules above the
-     aside's base rules. */
-  .goal-doc-mark { display: none; }
-  .goal-node-workspace[data-goal-node-workspace] .goal-node-heading h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-  .goal-node-workspace[data-goal-node-workspace] .goal-details-aside { grid-column: 1; grid-row: 1; position: relative; inset: auto; width: auto; min-width: 0; max-width: none; border-left: 0; background: var(--paper); overflow: auto; overscroll-behavior: contain; }
-  body.immersive-workbench .goal-node-workspace[data-goal-node-workspace] .goal-details-aside > .document-pane { display: block; overflow: visible; }
-  .goal-node-workspace[data-goal-node-workspace] [data-goal-surface] { display: block; }
-  .goal-node-workspace[data-goal-node-workspace] .goal-event-document { display: block; height: auto; max-height: none; overflow: visible; max-width: 880px; margin: 0 auto; padding: 48px 48px 64px; }
-  /* The document scrolls as one page: the wrapper and the document take their content height. A form still fills the
-     frame when open. */
-  .goal-node-workspace[data-goal-node-workspace] .goal-details-aside > .document-pane > .desktop-work-surface:has(> .goal-event-document) { height: auto; max-height: none; min-height: 100%; overflow: visible; flex: none; }
-  .goal-canvas-shell .goal-node-workspace[data-goal-node-workspace] .goal-event-document:not(.is-editing-goal) { flex: none; }
-  .goal-node-workspace[data-goal-node-workspace] .goal-workspace-hero { padding: 0; background: transparent; }
-  .goal-node-workspace[data-goal-node-workspace] .goal-info-popover > summary { display: none; }
-  .goal-node-workspace[data-goal-node-workspace] .goal-info-body { max-height: none; overflow: visible; padding: 0; }
-  .goal-node-workspace[data-goal-node-workspace] .goal-doc-mark { display: grid; place-items: center; width: 44px; height: 44px; margin: 0 0 24px; border-radius: 12px; background: var(--accent-soft); color: var(--accent); }
-  .goal-node-workspace[data-goal-node-workspace] .goal-doc-mark svg { width: 20px; height: 20px; stroke-width: 1.6; }
-  .goal-node-workspace[data-goal-node-workspace] .goal-info-body h1 { display: block; margin: 0 0 12px; font-size: 30px; font-weight: var(--weight-title, 600); line-height: 1.35; letter-spacing: -.03em; text-wrap: balance; }
-  .goal-node-workspace[data-goal-node-workspace] .goal-info-outcome { max-width: 62ch; margin: 0 0 32px; color: var(--ink-soft); font-size: 13px; line-height: 1.85; }
-  .goal-node-workspace[data-goal-node-workspace] .goal-info-status { margin: 0 0 16px; padding: 16px 16px; border-radius: 12px; background: var(--surface-soft); font-size: 13px; line-height: 1.7; }
-  .goal-node-workspace[data-goal-node-workspace] .goal-info-status .mw-btn--link { margin-top: 8px; padding-inline: 0; color: var(--accent); font-size: 13px; }
-  .goal-node-workspace[data-goal-node-workspace] :is(.goal-info-requirements, .goal-info-attention) { min-height: 54px; padding: 16px 4px; border-bottom: 1px solid var(--line); font-size: 13px; }
-  .goal-node-workspace[data-goal-node-workspace] :is(.goal-info-requirements, .goal-info-attention) > span:nth-child(2) { font-size: 13px; }
-  .goal-node-workspace[data-goal-node-workspace] .goal-info-actions { margin-top: 8px; padding-top: 8px; border-top: 0; }
-  .goal-node-workspace[data-goal-node-workspace] .goal-info-actions > button { font-size: 13px; }
-  .goal-node-workspace[data-goal-node-workspace] .goal-info-actions .goal-more > div { top: calc(100% + 4px); bottom: auto; }
-  .goal-node-workspace[data-goal-node-workspace] .goal-pending-proposals { margin: 24px 0 0; }
-  /* The timeline reads as part of the document: events open in place; a form or reader takes its place while open. */
-  .goal-node-workspace[data-goal-node-workspace] .goal-event-document .goal-layout { display: block; margin: 32px 0 0; border: 0; border-radius: 14px; background: var(--paper); box-shadow: inset 0 0 0 1px var(--line); overflow: visible; }
-  .goal-node-workspace[data-goal-node-workspace] .goal-event-document .timeline-pane { display: block; border: 0; border-radius: 14px; background: transparent; }
-  .goal-node-workspace[data-goal-node-workspace] .goal-event-document .stream-toolbar { height: 56px; padding: 0 16px 0 24px; border-bottom: 1px solid var(--line); }
-  .goal-node-workspace[data-goal-node-workspace] .goal-event-document .stream-toolbar h2 { font-size: 13px; font-weight: var(--weight-title, 600); }
-  .goal-node-workspace[data-goal-node-workspace] .goal-event-document [data-event-timeline] { overflow: visible; padding: 8px 12px 12px; }
-  .goal-node-workspace[data-goal-node-workspace] .goal-event-document .timeline-entry { min-height: 60px; padding: 12px 12px; border-radius: 10px; grid-template-columns: 44px 18px minmax(0, 1fr); }
-  .goal-node-workspace[data-goal-node-workspace] .goal-event-document .timeline-copy strong { font-size: 13px; font-weight: var(--weight-title, 600); -webkit-line-clamp: 3; }
-  .goal-node-workspace[data-goal-node-workspace] .goal-event-document .timeline-copy small { font-size: 12px; }
-  .goal-node-workspace[data-goal-node-workspace] .goal-event-document .timeline-entry time { font-size: 12px; }
-  .goal-node-workspace[data-goal-node-workspace] .goal-event-document .timeline-footer { padding: 12px 24px; font-size: 12px; border-top: 1px solid var(--line); }
-  .goal-node-workspace[data-goal-node-workspace] .goal-event-document .detail-pane { display: none; }
-  .goal-node-workspace[data-goal-node-workspace] .goal-event-document.is-editing-goal .timeline-pane { display: none; }
-  /* A form or reader takes the whole document area, so its heading and actions stay in view. */
-  .goal-node-workspace[data-goal-node-workspace] .goal-details-aside:has(.is-editing-goal) { overflow: hidden; }
-  .goal-node-workspace[data-goal-node-workspace] .goal-event-document.is-editing-goal { position: absolute; inset: 0; display: flex; flex-direction: column; max-width: 880px; margin: 0 auto; padding: 24px 48px; }
-  .goal-node-workspace[data-goal-node-workspace] .goal-event-document.is-editing-goal > :not(.goal-layout) { display: none; }
-  .goal-node-workspace[data-goal-node-workspace] .goal-event-document.is-editing-goal .goal-layout { display: flex; flex: 1; min-height: 0; margin: 0; }
-  .goal-node-workspace[data-goal-node-workspace] .goal-event-document.is-editing-goal .detail-pane { display: flex; flex: 1; min-height: 0; border-radius: 14px; overflow: hidden; }
-  .goal-node-workspace[data-goal-node-workspace] .goal-event-document.is-editing-goal .detail-pane > .event-sheet { display: none; }
-  .goal-node-workspace[data-goal-node-workspace] .goal-event-document .detail-toolbar { height: 52px; }
-  .goal-node-workspace[data-goal-node-workspace] .goal-event-document .detail-toolbar [data-event-back] { visibility: visible; }
-  @container goal-workspace (max-width: 760px) {
-    .goal-node-workspace[data-goal-node-workspace] .goal-event-document { padding: 32px 24px 48px; }
-    .goal-node-workspace[data-goal-node-workspace] .goal-info-body h1 { font-size: 24px; }
-    .goal-node-workspace[data-goal-node-workspace] .goal-event-document.is-editing-goal { padding: 12px 12px; }
-  }
   html[data-craft-still] .goal-canvas-node *::after { animation: none !important; }
-  @media (max-width: 760px), (pointer: coarse) {
+  @container plugin-stage (max-width: 760px) {
+    body.immersive-workbench .goal-frame-surface .frame-goal-actions button { min-height: 44px; }
+  } @media (pointer: coarse) {
     body.immersive-workbench .goal-frame-surface .frame-goal-actions button { min-height: 44px; }
   }
-  @media (max-width: 600px) {
-  }
+
 `;

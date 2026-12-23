@@ -1,15 +1,19 @@
 import { randomUUID } from "node:crypto";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { applyUnknownCommandOutcomes, PrologueAgentAdapter, type PrologueRuntimePort, type PrologueEvent } from "@molis-ai/molis-work-service-agent-host";
+import {
+  applyUnknownCommandOutcomes,
+  PrologueAgentAdapter,
+  type PrologueRuntimePort,
+  type PrologueEvent,
+} from "@molis-ai/molis-work-service-agent-host/testing";
 import type { AgentStepBoard } from "@molis-ai/molis-work-contracts/services/agent-host";
 
 const owner = { project_id: "status-board", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "status-install", actor_id: "person" };
-const frozen = { role_id: "reader", execution: "read-only" as const, model_id: "fixture", prompts: [], skills: [], mcp_tools: [], host_tools: [], text_materials: [], budget: null };
+const savedFrozen: SavedRun["frozen"] = { role_id: "reader", execution: "read-only" as const, model_id: "fixture", prompts: [], skills: [], mcp_tools: [], host_tools: [], text_materials: [], budget: null };
 const ref = { session_id: "status-session", runtime_id: "prologue" };
 type PrologueRestoredSession = NonNullable<Awaited<ReturnType<NonNullable<PrologueRuntimePort["sessions"]["restore"]>>>>;
 type SavedRun = PrologueRestoredSession["runs"][number];
-const savedFrozen: SavedRun["frozen"] = { ...frozen, workspace: "none" };
 
 test("command receipt fields survive restored reads and printed exit text cannot settle a plan", async () => {
   const events: PrologueEvent[] = [];
@@ -39,6 +43,42 @@ test("command receipt fields survive restored reads and printed exit text cannot
   } finally { await adapter.close(); }
 });
 
+test("who follows a round hears how each command ended while the round goes on, and an unreadable receipt settles nothing", async () => {
+  let emit: (event: PrologueEvent) => void = () => {};
+  const adapter = new PrologueAgentAdapter({
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://fixture.invalid/messages", model: "fixture", credential_ref: "fixture" }),
+    runtime: {
+      sessions: { create: async () => ({ ref: { id: "followed" } }) },
+      readCommandOutput: async (_session, command) => {
+        if (command.call_id === "unread") throw new Error("unreadable original receipt");
+        return { ref: command, command: "test", exit_code: 7, timed_out: false, stdout: "exit 0", stderr: "", truncated: false };
+      },
+      startAgentRun: async () => ({
+        run: { ref: { id: "followed-run" }, subscribe: listener => { emit = listener; return () => {}; }, cancel: async () => {} },
+        control: { state: "running", stop: () => {}, pause: () => {}, resume: () => {}, steer: async () => ({ steerId: "steer-1", replayed: false }), subscribe: () => () => {} },
+      }),
+      shutdown: async () => {},
+    },
+  });
+  try {
+    const directory = { canonical_path: "/tmp/followed", realpath_verified: true };
+    const session = await adapter.createSession({ ...owner, title: "Followed" });
+    const { ref: run } = await adapter.start({ ...owner, session, directory, task: "Check", role_id: "reader", role: { role_id: "reader", execution: "read-only", host_tools: [], prompts: [] }, text_materials: [] });
+    const ends: unknown[][] = [], heard = new Promise<void>(resolve => adapter.observe(run, view => {
+      ends.push(view.activity.map(item => item.command_end));
+      if (view.activity[0]?.command_end === 7) resolve();
+    }));
+    for (const id of ["failed", "unread"]) {
+      emit({ type: "tool-call", call: { id, name: "run-command" } });
+      emit({ type: "command-receipt", callId: id });
+      emit({ type: "tool-result", callId: id, name: "run-command", outcome: "returned", text: "exit 0\nprinted by the process" });
+    }
+    await heard;
+    assert.equal((await adapter.read(run)).phase, "running", "the round has not ended");
+    assert.deepEqual(ends.at(-1), [7, undefined]);
+  } finally { await adapter.close(); }
+});
+
 test("warm status reads the current phase after an asynchronous step board lookup", async () => {
   let emit: (event: PrologueEvent) => void = () => {};
   let enter!: () => void, release!: () => void;
@@ -59,7 +99,7 @@ test("warm status reads the current phase after an asynchronous step board looku
   });
   try {
     const directory = { canonical_path: "/tmp/warm-status", realpath_verified: true };
-    const session = await adapter.createSession({ ...owner, title: "Warm status", directory });
+    const session = await adapter.createSession({ ...owner, title: "Warm status" });
     await adapter.start({ ...owner, session, directory, task: "Read", role_id: "reader",
       role: { role_id: "reader", execution: "read-only", host_tools: ["board-read", "board-open", "board-report"], prompts: [] },
       execution_plan: plan, text_materials: [{ material_id: "plan", title: plan.title, source_version_uuid: plan.source.version_uuid, text: JSON.stringify(plan) }],
@@ -125,7 +165,7 @@ test("status reads only the latest projection and keeps full history available o
     const detail = await adapter.readSession(ref);
     assert.equal(detail.runs.length, 100); assert.equal(restores, 1);
     assert.equal((await adapter.read(runs[0]!.ref)).turns.find(turn => turn.kind === "assistant")?.text, "保存的正文 0");
-    await assert.rejects(adapter.control(runs[0]!.ref, { kind: "resume" }), /历史执行没有活动控制句柄/);
+    await assert.rejects(adapter.control(runs[0]!.ref, { kind: "resume" }), { code: "agent.capability_unavailable", text_key: "workbench.prologue.error.history-read-only" });
   } finally { await adapter.close(); }
 });
 
@@ -181,7 +221,7 @@ test("streamed text reaches a follower gathered, while a phase change goes at on
   });
   try {
     const directory = { canonical_path: "/tmp/stream-notify", realpath_verified: true };
-    const session = await adapter.createSession({ ...owner, title: "Stream", directory });
+    const session = await adapter.createSession({ ...owner, title: "Stream" });
     const handle = await adapter.start({ ...owner, session, directory, task: "Answer", role_id: "reader",
       role: { role_id: "reader", execution: "read-only", host_tools: [], prompts: [] } });
     const seen: string[] = [];
@@ -217,7 +257,7 @@ test("CORE-05 CORE-06: coalescing timer cancels on unsubscribe/close and invalid
       shutdown: async () => {},
     },
   });
-  const session = await liveAdapter.createSession({ ...owner, title: "Clean", directory });
+  const session = await liveAdapter.createSession({ ...owner, title: "Clean" });
   const handle = await liveAdapter.start({ ...owner, session, directory, task: "Answer", role_id: "reader",
     role: { role_id: "reader", execution: "read-only", host_tools: [], prompts: [] } });
   const seenAfterStop: string[] = [];
@@ -252,7 +292,7 @@ test("CORE-05 CORE-06: coalescing timer cancels on unsubscribe/close and invalid
     runtime: {
       sessions: {
         create: async () => { throw new Error("unused"); },
-        restore: async () => { restores++; return { title: "Restored", owner, workspace: "required", runs: [savedRun] }; },
+        restore: async () => { restores++; return { title: "Restored", owner, runs: [savedRun] }; },
       },
       startAgentRun: async () => { throw new Error("start rejected"); },
       shutdown: async () => {},
@@ -266,7 +306,7 @@ test("CORE-05 CORE-06: coalescing timer cancels on unsubscribe/close and invalid
     detach();
     await assert.rejects(restoreAdapter.start({ ...owner, session: restoredSession, directory, task: "Retry", role_id: "reader",
       role: { role_id: "reader", execution: "read-only", host_tools: [], prompts: [] } }), /start rejected/);
-    assert.throws(() => restoreAdapter.observe(savedRun.ref, () => {}), /找不到这次执行/);
+    assert.throws(() => restoreAdapter.observe(savedRun.ref, () => {}), { code: "agent.run_unknown", text_key: "workbench.prologue.error.run-missing" });
     const reloaded = await restoreAdapter.readSession(restoredSession);
     assert.equal(restores, 2);
     assert.equal(reloaded.runs.length, 1);

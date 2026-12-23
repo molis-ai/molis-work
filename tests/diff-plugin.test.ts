@@ -4,6 +4,7 @@ import type { InvalidateTarget } from "@molis-ai/molis-work-contracts/platform/r
 import { actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
 import assert from "node:assert/strict";
 import test from "node:test";
+import { createContext, runInContext } from "node:vm";
 
 import {
   createDiffPlugin,
@@ -11,19 +12,24 @@ import {
   compareRunChangeSet,
   compareSnapshots,
   DIFF_LABELS,
+  DIFF_PLUGIN_ID,
   diffManifest,
   emptyDiff,
   recoveryMessage,
+  type DiffSource,
+  type DiffView,
 } from "@molis-ai/molis-work-plugin-diff";
-import { compareHunks, countChangedLines, parseUnifiedDiff, renderDiff } from "@molis-ai/molis-work-plugin-sdk/diff-view";
+import { pageClientScript } from "./fixtures/page-client-script.js";
+import { pageTextScript } from "./fixtures/page-text.js";
+import { compareHunks, compareTexts, countChangedLines, parseUnifiedDiff, renderDiff } from "@molis-ai/molis-work-plugin-sdk/diff-view";
 import {
   DIFF_STEP_BUDGET,
   alignSplitRows,
-  compareTexts,
   reconstructSides,
   splitLines,
   textDiffRow,
 } from "@molis-ai/molis-work-plugin-sdk";
+import { person } from "./fixtures/home-runtime.js";
 import { diffPageText } from "./fixtures/diff-page-text.js";
 
 const WS = { workspace_id: "ws-1", name: "项目" };
@@ -34,6 +40,9 @@ test("Diff refreshes its two comparison views when the bound input changes", asy
     deployment: "local", grants: diffManifest.permissions.map(item => item.permission), project_id: "project", actor_id: "web-user", requireGrant() {},
     services: { ui: { register() {}, unregister() {}, invalidate(target) { notices.push(target); } } } };
   const app = await createDiffPlugin().start(context), signal = new AbortController().signal;
+  const state = app.actions!.find(action => action.capability_id === "diff.state")!;
+  await assert.rejects(async () => state.handle({ ...person(["artifact:read"], "project"), async beforeEffect() {} },
+    { reference: { version_uuid: "a00f7285-2514-4321-ae88-e9e5647a0912" } }), { code: "diff.invalid", text_key: "diff.error.choose-change" });
   const revoked = new Error("input was revoked");
   await assert.rejects(async () => app.onUpstreamReady!({}, { signal, beforeEffect() { throw revoked; } }), error => error === revoked);
   assert.deepEqual(notices, []);
@@ -100,6 +109,25 @@ test("超出步数预算时退成整删整增，但一行都不丢", () => {
   const sides = reconstructSides(diff.ops);
   assert.equal(sides.before, before);
   assert.equal(sides.after, after);
+});
+
+test("长文本里零散改了几千行，仍逐行对齐，只列改动的行", () => {
+  const before = Array.from({ length: 20_000 }, (_, index) => `L${index}`);
+  const after = before.map((line, index) => index % 5 === 2 ? `new ${line}` : line);
+  const diff = compareTexts(before.join("\n"), after.join("\n"));
+  assert.equal(diff.coarse, false);
+  assert.equal(diff.ops.filter(op => op.kind === "equal").length, 16_000);
+  assert.deepEqual(reconstructSides(diff.ops), { before: before.join("\n"), after: after.join("\n") });
+});
+
+test("重复行和挪动的行也按最少改动对齐，两侧原文都能还原", () => {
+  const repeated = compareTexts("a\n\nb\n\nc\n", "b\n\nc\n\na\n");
+  assert.equal(repeated.ops.filter(op => op.kind === "equal").length, 3);
+  assert.deepEqual(reconstructSides(repeated.ops), { before: "a\n\nb\n\nc\n", after: "b\n\nc\n\na\n" });
+  // The two sides give the same number of changes whichever is the longer one.
+  for (const [before, after] of [["x\na\nb\nc\nd\n", "b\nd\n"], ["b\nd\n", "x\na\nb\nc\nd\n"]] as const) {
+    assert.deepEqual(compareTexts(before, after).ops.filter(op => op.kind === "equal").map(op => op.line.text), ["b", "d"]);
+  }
 });
 
 test("一段连续改动按整段对齐，而不是逐条配对", () => {
@@ -224,7 +252,8 @@ test("hunk 头声明的行数必须和实际行数对得上", () => {
       // DIFF-01: malformed hunks retain the precise reason and cannot be rendered as valid rows.
       assert.ok(error instanceof ActionError);
       assert.equal(error.code, "diff.unified.count_mismatch");
-      assert.equal(error.message, "hunk 行数与 @@ 头不一致：声明 5/5，实际 1/1");
+      assert.equal(error.text_key, "common.error.diff-incomplete");
+      assert.deepEqual(error.text_args, { expectedBefore: 5, expectedAfter: 5, sawBefore: 1, sawAfter: 1 });
       assert.equal(error.kind, "invalid");
       assert.equal(actionHttpStatus(error), 400);
       return true;
@@ -232,7 +261,7 @@ test("hunk 头声明的行数必须和实际行数对得上", () => {
   );
   assert.throws(
     () => parseUnifiedDiff("not a diff"),
-    (error: unknown) => error instanceof ActionError && error.code === "diff.unified.no_hunks",
+    (error: unknown) => error instanceof ActionError && error.code === "diff.unified.no_hunks" && error.text_key === "common.error.diff-unreadable",
   );
 });
 
@@ -330,8 +359,8 @@ test("没有可比的内容时是共用的空态块：标记、说了什么、�
   assert.doesNotMatch(waiting + gone + mismatch, /diff-empty|diff-recovery/);
 });
 
-// VUX-33: the Diff plugin draws plain rows on the server — it has no colouring of its own and no client script, so it has no
-// per-line cap either. Colouring (and the 40,000-character rule, one long line plain while the rest are coloured a slice a frame)
+// VUX-33: the Diff page uses the SDK’s plain rows, without colouring or a
+// per-line cap. Colouring (and the 40,000-character rule, one long line plain while the rest are coloured a slice a frame)
 // is the Coding change reader's: it paints the rows this HTML gives it (`createCodingCodePaint().paintRows`, tests/code-diff-scale.e2e.test.ts).
 // What the plugin owes that painter is a whole line: one 120,000-character line in an otherwise normal diff comes out whole, once,
 // beside normal rows, with nothing cut and no notice, and it costs no more than the same text in normal lines.
@@ -352,4 +381,153 @@ test("VUX-33: one 120,000-character line in a normal diff (under the line-pair b
   assert.equal(html.split(minified.replace(/"/g, "&quot;")).length - 1, 1, "and it is written whole, once");
   assert.doesNotMatch(html, /tok-/, "the plugin colours nothing: that is the reader's painter");
   assert.ok(spent < 1_000, `rendering ${html.length} characters took ${Math.round(spent)} ms`);
+});
+
+test("P1-9: Diff resets a stale chosen source to the remaining ready source and binds diff folds to lifetime.signal", async () => {
+  const lifetimeController = new AbortController();
+  const visibleController = new AbortController();
+  const bodyEvents = new EventTarget();
+  const bodyListeners: Array<{ type: string; signal?: AbortSignal }> = [];
+  const rootClickListeners: Array<(event: { target: unknown }) => void> = [];
+  const refreshes: Array<(event: { signal?: AbortSignal }) => Promise<void>> = [];
+  let lastHtml = "";
+  const note = { textContent: "", append() {} };
+  const refreshBtn = { disabled: false, matches: () => false };
+  const sourcesEl = { innerHTML: "", hidden: true };
+  const body = {
+    get innerHTML() { return lastHtml; },
+    set innerHTML(value: string) { lastHtml = value; },
+    setAttribute() {},
+    addEventListener(type: string, fn: EventListenerOrEventListenerObject, opts?: AddEventListenerOptions | boolean) {
+      bodyListeners.push({ type, signal: opts && typeof opts === "object" ? opts.signal : undefined });
+      bodyEvents.addEventListener(type, fn, opts);
+    },
+    dispatchEvent: (event: Event) => bodyEvents.dispatchEvent(event),
+    replaceChildren() { lastHtml = ""; },
+    querySelector: () => null,
+    querySelectorAll: () => [],
+  };
+  const root = {
+    dataset: {},
+    setAttribute() {},
+    innerHTML: "",
+    querySelector: (selector: string) =>
+      selector === "[data-companion-refresh]" ? refreshBtn
+        : selector === "[data-companion-content]" ? body
+          : selector === "[data-companion-status]" ? note
+            : selector === "[data-diff-sources]" ? sourcesEl
+              : null,
+  };
+
+  const snapView: DiffView = {
+    ...compareSnapshots([snapshotInput("old\n"), snapshotInput("new\n")]),
+    group: "snapshots",
+  };
+  const changeSetView: DiffView = {
+    ...compareRunChangeSet({
+      content: {
+        scope: "run-frozen", run_id: "r1", applied: true, coverage: "text-reviews",
+        origin: { session_id: "s1", runtime_session_id: "r1", workspace_id: "ws-1", workspace_name: "Shop" },
+        files: [
+          { path: "a.ts", kind: "modified", added_lines: 1, removed_lines: 1, review: { review_id: "v1", before_text: "a\n", after_text: "A\n", decision: "approved", execution: "applied" } },
+          { path: "b.ts", kind: "modified", added_lines: 1, removed_lines: 1, review: { review_id: "v2", before_text: "b\n", after_text: "B\n", decision: "approved", execution: "applied" } },
+        ],
+      },
+      source_plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", content_version: 1,
+    }, undefined, 0),
+    group: "change-set",
+  };
+
+  let changeSetReady = true;
+  const requests: string[] = [];
+  const sourcesNow = (): DiffSource[] => [
+    { group: "snapshots", ready: true, pinned: ["before", "after"], pinned_at: "2026-12-20T00:00:00.000Z" },
+    { group: "change-set", ready: changeSetReady, pinned: changeSetReady ? ["changeset"] : [], ...(changeSetReady ? { pinned_at: "2026-12-20T01:00:00.000Z" } : {}) },
+  ];
+  const request = Object.assign(async (url: string) => {
+    requests.push(url);
+    const parsed = new URL(url, "http://diff.test");
+    const group = parsed.searchParams.get("group");
+    if (group === "change-set") {
+      return JSON.parse(JSON.stringify({ view: changeSetReady ? changeSetView : emptyDiff("change-set"), sources: sourcesNow() }));
+    }
+    return JSON.parse(JSON.stringify({ view: snapView, sources: sourcesNow() }));
+  }, { show: (_node: unknown, error: unknown) => { throw error; } });
+
+  const settle = async () => { for (let i = 0; i < 12; i += 1) await new Promise(resolve => setImmediate(resolve)); };
+  const context = createContext({
+    window: { innerWidth: 1200 },
+    setTimeout, clearTimeout,
+    AbortSignal,
+    document: {
+      documentElement: { lang: "en" },
+      createElement: () => ({ className: "", innerHTML: "", querySelector: () => null, querySelectorAll: () => [] }),
+      createTextNode: (text: string) => text,
+    },
+    molisWorkRequest: request,
+  });
+  runInContext(pageTextScript("en", "diff"), context);
+  const factory = runInContext(pageClientScript("diff"), context);
+  try {
+    factory({
+      root,
+      pluginId: DIFF_PLUGIN_ID,
+      pluginRoute: (path: string) => path,
+      messages: { send() {} },
+      onRefresh(fn: (event: { signal?: AbortSignal }) => Promise<void>) { refreshes.push(fn); return () => {}; },
+      mountPluginClient: () => ({
+        alive: true,
+        visible: true,
+        signal: lifetimeController.signal,
+        own() { return () => {}; },
+        listen(target: unknown, type: string, cb: (event: { target: unknown }) => void) {
+          if (target === root && type === "click") rootClickListeners.push(cb);
+        },
+        assertCurrent() { visibleController.signal.throwIfAborted(); },
+        whenVisible(read: (signal: AbortSignal) => void) { read(visibleController.signal); return () => {}; },
+      }),
+    });
+    await settle();
+
+    assert.equal(bodyListeners.length, 1);
+    assert.equal(bodyListeners[0]?.type, "click");
+    assert.equal(bodyListeners[0]?.signal, lifetimeController.signal, "bindDiffFolds receives lifetime.signal");
+
+    // Initial load selects latest ready source (change-set); explicitly pick it and select file index 1.
+    assert.match(lastHtml, /data-group="change-set"/);
+    assert.equal(sourcesEl.hidden, false);
+    for (const click of rootClickListeners) {
+      click({ target: { closest: (sel: string) => sel === "[data-diff-source]" ? { dataset: { diffSource: "change-set" } } : null } });
+    }
+    await settle();
+    for (const click of rootClickListeners) {
+      click({ target: { closest: (sel: string) => sel === '[data-action="code.show-file"]' ? { dataset: { changeIndex: "1" } } : null } });
+    }
+    await settle();
+
+    // Now change-set becomes unavailable while snapshots stays ready. Refreshing must clear stale chosen and load snapshots at index 0.
+    changeSetReady = false;
+    requests.length = 0;
+    assert.equal(refreshes.length, 1);
+    await refreshes[0]!({ signal: new AbortController().signal });
+    await settle();
+
+    assert.deepEqual(requests, ["/state?change_index=1&group=change-set", "/state?change_index=0&group=snapshots"]);
+    assert.equal(sourcesEl.hidden, true, "single remaining ready source hides switcher");
+    assert.match(lastHtml, /data-group="snapshots"/, "falls back to remaining ready snapshots source");
+    assert.match(lastHtml, /data-phase="ready"/, "not trapped on empty waiting page");
+
+    // Aborting lifetime.signal removes the fold click listener on body.
+    lifetimeController.abort();
+    let foldQueried = false;
+    const unfoldEvent = new Event("click");
+    Object.defineProperty(unfoldEvent, "target", {
+      value: { closest: (sel: string) => { if (sel === "[data-diff-unfold]") foldQueried = true; return null; } },
+    });
+    body.dispatchEvent(unfoldEvent);
+    assert.equal(foldQueried, false, "aborted lifetime disconnects bindDiffFolds click handler");
+  } finally {
+    lifetimeController.abort();
+    visibleController.abort();
+  }
 });

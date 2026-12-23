@@ -1,8 +1,12 @@
+import { pagePluginDirectory } from "@molis-ai/molis-work-app-local-host";
+import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
+import { releasePage } from "./fixtures/release-pages.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
-import { createWorkbenchUiHost } from "@molis-ai/molis-work-app-workbench";
+import { createWorkbenchUiHost, pluginWorkbenchPacks, renderPluginRail } from "@molis-ai/molis-work-app-workbench";
+import { isDirectoryListSource } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import { goalsRenderers, testGoalUi as test, withGoalLocale } from "./goals-page-mount.js";
-import { buildGoalCollectionModel, GOALS_TREE_UI_CONTRIBUTION_ID, goalTreeCreatedLabel, goalTreeCreatorHue, goalTreeCreatorInitial, type GoalsTreeItem, type GoalsTreeView } from "@molis-ai/molis-work-plugin-goals";
+import { buildGoalCollectionModel, goalsManifest, goalTreeCreatedLabel, goalTreeCreatorHue, goalTreeCreatorInitial, type GoalsTreeItem, type GoalsTreeView } from "@molis-ai/molis-work-plugin-goals";
 import type { GoalRelationRecord } from "@molis-ai/molis-work-plugin-goals/contract";
 import { icon, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { GOAL_DISPLAY_STATUSES } from "@molis-ai/molis-work-plugin-goals";
@@ -19,16 +23,23 @@ const relation = (id: string, type: GoalRelationRecord["type"], from: string, to
   created_by: "user", created_at: "2026-09-05", deactivated_at: null });
 const view = (goals: GoalsTreeItem[], relations: GoalRelationRecord[] = []): GoalsTreeView => ({ goals, archived_goals: [], trashed_goals: [], snapshot: { relations } });
 
-test("Goals root directory contribution keeps its count, selection and navigation actions", () => {
-  const active = renderer.renderGoalRootEntry(3, true);
-  assert.match(active, /class="desktop-module-item is-current"/);
-  assert.match(active, new RegExp(String.raw`data-work-surface-open="${builtinPluginUuid("goals")}" aria-current="page"`));
-  assert.doesNotMatch(active, /data-directory-open/);
-  assert.match(active, /<strong>Goals<\/strong><small>3 个目标<\/small>/);
-  const inactive = renderer.renderGoalRootEntry(0, false);
-  assert.doesNotMatch(inactive, /is-current|aria-current|data-directory-open/);
-  assert.match(inactive, new RegExp(String.raw`data-work-surface-open="${builtinPluginUuid("goals")}"`));
-  assert.match(inactive, /<small>0 个目标<\/small>/);
+test("Goals opens its registered stage from the plugin panel and supplies the shared directory", () => {
+  const id = builtinPluginUuid("goals");
+  const stage = goalsManifest.ui.views?.find(view => view.slot === "stage");
+  assert.ok(stage?.contribution_id);
+  assert.equal(createWorkbenchUiHost().list().some(entry => entry.contribution_id === stage.contribution_id), false);
+  const registration = PAGE_REGISTRATIONS.find(entry => entry.manifest.plugin_uuid === id);
+  assert.ok(registration);
+  const host = createWorkbenchUiHost(pluginWorkbenchPacks([registration]));
+  assert.equal(host.list().find(entry => entry.contribution_id === stage.contribution_id)?.plugin_id, id);
+  assert.ok(releasePage(id).client, "the Goals stage has a page in its package");
+  const panel = renderPluginRail({ readText: t.text, escapeHtml, icon }, [id], pagePluginDirectory());
+  const entry = panel.match(new RegExp(`<button [^>]*data-plugin-id="${id}"[^>]*>`))?.[0];
+  assert.ok(entry);
+  assert.ok(entry.includes(`data-work-surface-open="${id}"`));
+  assert.match(entry, /title="Goals"/);
+  assert.doesNotMatch(entry, /is-current|aria-current|data-directory-open/);
+  assert.deepEqual(goalsManifest.actions?.filter(entry => isDirectoryListSource(entry.action)).map(entry => entry.capability_id), ["goals.directory.list"]);
 });
 
 test("collection selection preserves requested/active precedence without defaulting the current list to the first Goal", () => {
@@ -42,9 +53,11 @@ test("collection selection preserves requested/active precedence without default
   assert.equal(select("requested").selected, requested);
   assert.equal(select("missing").selected, active);
   assert.equal(select().selected, active);
-  assert.equal(select(undefined, true).selected, requested, "Archive does not use the current active Goal");
+  // 91B-2: the archive and trash pages open on their whole list; only an asked-for Goal of theirs is selected, never the current active one.
+  assert.equal(select(undefined, true).selected, undefined, "Archive does not use the current active Goal");
   assert.equal(select("active", true).selected, active);
-  assert.equal(select("active", false, true).selected, first);
+  assert.equal(select("first", false, true).selected, first);
+  assert.equal(select("active", false, true).selected, undefined, "Trash does not fall back to its first Goal");
   const noActive = { ...model, active_goal_id: null };
   const noDefault = buildGoalCollectionModel(noActive, undefined, false, false, t.text);
   assert.equal(noDefault.selected, undefined, "Current list does not open the first Goal by default");
@@ -56,14 +69,14 @@ test("collection selection preserves requested/active precedence without default
   // SYS-09: cancellation has its own count and cannot inflate the blocked count.
   assert.equal(current.collectionNote, "需要你决定 1 · 正在推进 2 · 可记录，尚不可完成 2 · 已取消 6");
   assert.match(withGoalLocale("en", () => select().collectionNote), /Can record; not ready to close 2 · Canceled 6$/);
-  const full = renderer.renderGoalDirectory(model, current, true);
   const compact = renderer.renderGoalRefreshDirectory(model, current);
   const stage = renderer.renderGoalStageList(model, current);
   const chrome = renderer.renderTreeChrome(model);
-  assert.equal(full, "");
+  assert.match(compact, /共 3 个目标/);
   assert.match(chrome, /tree-create[^>]*>[\s\S]*新建目标/);
   assert.match(chrome, /class="[^"]*tree-filter-trigger"[^>]*data-tree-filter-trigger/);
   assert.match(stage, /data-goal-stage-list/);
+  assert.doesNotMatch(stage, /data-directory-panel/);
   assert.match(stage, /data-goal-list-view/);
   assert.match(stage, /data-goal-collection-fold="current"[^>]*\sopen/);
   assert.match(stage, /class="mw-collection-mark"/);
@@ -81,16 +94,15 @@ test("collection selection preserves requested/active precedence without default
   const archive = withGoalLocale("en", () => {
     const collection = select(undefined, true);
     return {
-      directory: renderer.renderGoalDirectory(model, collection, false),
       stage: renderer.renderGoalStageList(model, collection),
       refresh: renderer.renderGoalRefreshDirectory(model, collection),
     };
   });
-  assert.equal(archive.directory, "");
   assert.match(archive.refresh, /Can be restored any time/);
   assert.doesNotMatch(archive.refresh, /data-global-search|tree-search|data-archive-link|data-trash-link|data-directory-panel/);
   assert.match(archive.stage, /data-goal-collection-fold="archive"[^>]*\sopen/);
   assert.match(archive.stage, /data-collection-open/);
+  assert.doesNotMatch(archive.stage, /data-directory-panel/);
   assert.match(archive.stage, /data-tree-root/);
   const empty = buildGoalCollectionModel({ ...model, goals: [] }, undefined, false, false, t.text);
   assert.equal(empty.selected, undefined);
@@ -100,8 +112,7 @@ test("collection selection preserves requested/active precedence without default
   assert.deepEqual(model, before);
 });
 
-test("tree contribution retains nesting, sibling order, selected row, progress, and cyclic leftovers once", () => {
-  assert.ok(createWorkbenchUiHost().list().some(entry => entry.contribution_id === GOALS_TREE_UI_CONTRIBUTION_ID));
+test("the stage tree retains nesting, sibling order, selected row, progress, and cyclic leftovers once", () => {
   const parent = item("parent", 'Parent "<title>');
   const ready = item("ready");
   const blocked = { ...item("blocked"), status: "execution_blocked" as const, display_status: "blocked" as const };
@@ -186,9 +197,8 @@ test("stage list keeps current, archive and trash collection folds", () => {
     ...view([]), active_goal_id: null, counts: { waiting_for_human: 0, executing: 0, execution_pending: 0, execution_blocked: 0, invalidated: 0 },
   };
   const emptyCollection = buildGoalCollectionModel(emptyModel, undefined, false, false, t.text);
-  const emptyDirectory = renderer.renderGoalDirectory(view([]), emptyCollection, true);
   const empty = renderer.renderGoalStageList(view([]), emptyCollection);
-  assert.doesNotMatch(emptyDirectory, /data-goal-collection-fold|data-select-goal|data-tree-root/);
+  assert.doesNotMatch(empty, /data-directory-panel|data-select-goal|data-tree-root/);
   assert.match(empty, /data-goal-collection-fold="current"[^>]*\sopen/);
   assert.match(empty, /还没有目标/);
   assert.match(empty, /data-goal-collection-fold="archive"/);

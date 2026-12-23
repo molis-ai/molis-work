@@ -11,6 +11,8 @@ import { createSqliteReplica, initializeReplica, readReplicaConflictPage, replic
 import { createSyncDocument } from '@molis-ai/molis-work-plugin-sdk';
 import { createAtomicFileDocument } from '@molis-ai/molis-work-storage';
 
+const KEY_UNAVAILABLE = { code: 'storage.local_payload_key_unavailable', text_key: 'workbench.sync-error.key-unavailable' };
+
 test('T6 protected SQLite checks the current key before returning cached rows or totals', t => {
   const home = mkdtempSync(join(tmpdir(), 'protected-sync-page-'));
   const db = new DatabaseSync(join(home, 'owner.db'));
@@ -38,13 +40,13 @@ test('T6 protected SQLite checks the current key before returning cached rows or
   assert.equal(tail.length, 12);
   assert.deepEqual(tail.slice(-2).map(row => row.key), ['😀', '\uE000']);
   secrets.delete(keyRef);
-  assert.throws(() => readReplicaConflictPage(replica, first.nextConflict!), /密钥/);
-  assert.throws(() => readReplicaConflictPage(replica), /密钥/);
+  assert.throws(() => readReplicaConflictPage(replica, first.nextConflict!), KEY_UNAVAILABLE);
+  assert.throws(() => readReplicaConflictPage(replica), KEY_UNAVAILABLE);
   assert.equal(replica.cursor(), cursor);
   secrets.put(keyRef, original);
   assert.equal(readReplicaConflictPage(replica, first.nextConflict!)!.decisionCount, 112);
   revokeAfterRead = true;
-  assert.throws(() => readReplicaConflictPage(replica, first.nextConflict!), /密钥/);
+  assert.throws(() => readReplicaConflictPage(replica, first.nextConflict!), KEY_UNAVAILABLE);
   assert.equal(fullRead.mock.callCount(), 0);
 });
 

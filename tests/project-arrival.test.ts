@@ -1,3 +1,4 @@
+import "./fixtures/host-provisions-source.js";
 import { PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -57,35 +58,38 @@ test("a reload of the project page is not a new visit", () => {
   });
 });
 
-test("the introduction a person accepted survives later visits and is cut to one chooser line", () => {
+test("the introduction a person accepted survives later visits whole without silent truncation", () => {
   withHome(home => {
     setProjectDescription(home, "a", "  把发布流程梳理清楚。  ");
     markProjectOpened(home, "a", at("2026-10-01T08:00:00Z"));
     assert.deepEqual(readProjectArrival(home).projects.a, { last_opened_at: "2026-10-01T08:00:00.000Z", description: "把发布流程梳理清楚。" });
-    setProjectDescription(home, "a", "长".repeat(400));
-    assert.equal(readProjectArrival(home).projects.a?.description?.length, 240);
+    const longDescription = "长".repeat(400);
+    setProjectDescription(home, "a", longDescription);
+    assert.equal(readProjectArrival(home).projects.a?.description, longDescription);
     assert.equal(readProjectArrival(home).projects.a?.last_opened_at, "2026-10-01T08:00:00.000Z", "setting a description keeps the visit");
     setProjectDescription(home, "a", "   ");
     assert.equal(readProjectArrival(home).projects.a?.description, null);
   });
 });
 
-test("RAC-2432 a summary cut for a chooser row never ends on half of a character", () => {
-  const sentence = descriptionFromSummary("x".repeat(238) + "🙂".repeat(3))!;
-  assert.equal(sentence, "x".repeat(238) + "…");
-  assert.equal(LONE_HALF.test(sentence), false, "no half of a character in the cut sentence");
+test("RAC-2432 a summary paragraph with astral characters is kept whole without truncation", () => {
+  const original = "x".repeat(238) + "🙂".repeat(3);
+  const sentence = descriptionFromSummary(original)!;
+  assert.equal(sentence, original);
+  assert.equal(LONE_HALF.test(sentence), false, "no half of a character in the stored sentence");
 });
 
-test("RAC-2433 the stored introduction is cut in whole characters, never keeping half of one", () => {
+test("RAC-2433 the stored introduction keeps astral characters whole without truncation", () => {
   withHome(home => {
-    setProjectDescription(home, "a", "x".repeat(239) + "🙂");
+    const original = "x".repeat(239) + "🙂";
+    setProjectDescription(home, "a", original);
     const description = readProjectArrival(home).projects.a?.description ?? "";
-    assert.equal(description, "x".repeat(239));
+    assert.equal(description, original);
     assert.equal(LONE_HALF.test(description), false, "no half of a character is stored");
   });
 });
 
-test("a summary becomes one sentence: its first paragraph, without headings or emphasis, kept to the length a row can carry", () => {
+test("a summary becomes one sentence: its first paragraph, without headings or emphasis, kept whole", () => {
   assert.equal(descriptionFromSummary("## 项目概览\n\n**核心**：整理发布清单，\n并核对版本。\n\n第二段不要。"), "核心：整理发布清单， 并核对版本。", "a heading is a title, not the description");
   assert.equal(descriptionFromSummary("# 背景\n本项目要把发布流程梳理清楚。"), "本项目要把发布流程梳理清楚。");
   assert.equal(descriptionFromSummary("# 只有标题\n\n## 另一个标题"), null);
@@ -93,9 +97,8 @@ test("a summary becomes one sentence: its first paragraph, without headings or e
   assert.equal(descriptionFromSummary("把 **发布** 流程\n梳理清楚。\n\n另一段"), "把 发布 流程 梳理清楚。");
   assert.equal(descriptionFromSummary("   \n\n  "), null);
   assert.equal(descriptionFromSummary(""), null);
-  const long = descriptionFromSummary("字".repeat(500))!;
-  assert.equal(long.length, 240);
-  assert.ok(long.endsWith("…"));
+  const longParagraph = "字".repeat(500);
+  assert.equal(descriptionFromSummary(longParagraph), longParagraph);
 });
 
 test("a project that is no longer in the catalog leaves no memory behind, not even the preselection", () => {
@@ -124,8 +127,8 @@ test("pruning leaves memory alone when every project is there, and never touches
   });
 });
 
-// UPG1-06 (upgrade-chain-design §2.6): this test used to have the next visit write over both. A file of a newer version or one that cannot be read is
-// not this build's to replace: the chooser still works, with an empty memory, and the file stays as it was.
+// UPG1-06 / C-11 (S-upgrade-too-new-untouched): a file of a newer version or one that cannot be read is not this build's to
+// replace; the chooser still works with an empty memory, and the file stays untouched on disk.
 test("a damaged or newer file reads as an empty memory, and no visit writes over it", () => {
   withHome(home => {
     const file = join(home, PROJECT_ARRIVAL_RELATIVE_PATH);

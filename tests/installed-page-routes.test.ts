@@ -11,9 +11,8 @@ import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/pl
 import { codeBundle, PACKAGE_PLUGIN_ID } from "./fixtures/code-package.js";
 import { installedPackageHost, sandboxTimeout } from "./fixtures/installed-package-host.js";
 import { serveTestHost } from "./fixtures/test-home.js";
-import { pluginDocuments } from "./fixtures/plugin-documents.js";
 
-test("a running project serves an external package's declared page, fragment and refresh only while enabled there", sandboxTimeout, async t => {
+test("a running project serves an external package's declared deep link and refresh data only while enabled there", sandboxTimeout, async t => {
   const h = await installedPackageHost({ catalog: true });
   t.after(() => h.close());
   const server = await serveTestHost(t, { home: h.home, host: h.host });
@@ -23,9 +22,8 @@ test("a running project serves an external package's declared page, fragment and
 
   const value = "海辺";
   const page = "/field-notes/" + encodeURIComponent(value);
-  const fragment = "/field-excerpt/" + encodeURIComponent(value);
+  const read = "/api/stage/" + PACKAGE_PLUGIN_ID + "?note=" + encodeURIComponent(value);
   const api = "/api/plugins/" + PACKAGE_PLUGIN_ID + "/edition";
-  const refresh = "/field-refresh/" + encodeURIComponent(value);
   assert.equal((await request(page)).status, 404);
 
   await h.install(codeBundle(undefined, (files, manifest) => {
@@ -33,7 +31,7 @@ test("a running project serves an external package's declared page, fragment and
     const read = manifest.actions![0]!;
     const source = defineFileEntriesAction("field.files", [{ kind: "field_note", title: "Notes", surface: manifest.plugin_uuid }], "Notes", []);
     const descriptor = { contribution_id: contribution, kind: "primary-page", label: manifest.name, slots: [],
-      surfaces: ["workbench", "excerpt", "refresh"].map(surface_id => ({ surface_id, target_slot_id: "workbench.main", format: "declarative-html" })) };
+      surfaces: [{ surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" }] };
     manifest.actions = [{ ...read, action: { ...read.action,
       input_schema: { type: "object", additionalProperties: false, properties: { note: { type: "string" } } },
       output_schema: { type: "string" } } }, source];
@@ -41,16 +39,15 @@ test("a running project serves an external package's declared page, fragment and
     manifest.routes = [{ route_id: "edition", method: "GET", path: "/edition", permission: "storage:private" }];
     manifest.ui = { contributions: [contribution], views: [{ slot: "stage", view_id: "notes", title: manifest.name,
       stage_data: { action: read.capability_id, input: ["note"] } }], page_routes: [
-      { route_id: "note", path: "/field-notes/:note" }, { route_id: "excerpt", path: "/field-excerpt/:note", kind: "fragment" },
-      { route_id: "refresh", path: "/field-refresh/:note", kind: "refresh_document" },
+      { route_id: "note", path: "/field-notes/:note" },
     ] };
     files[PLUGIN_PACKAGE_FILES.entry] = `export default { start() { return {
       actions: [{ capability_id: ${JSON.stringify(read.capability_id)}, version: 1, handle: (_caller, input) => input.note ?? "" },
         { capability_id: ${JSON.stringify(source.capability_id)}, version: 1, handle: () => ({ entries: [], next_cursor: null, collection_revision: "empty" }) }],
       routes: [{ route_id: "edition", handle: () => ({ status: 200, body: { plugin: ${JSON.stringify(PACKAGE_PLUGIN_ID)} } }) }],
-      views: [{ descriptor: ${JSON.stringify(descriptor)}, render: ({ surface, model }) =>
-        "<p>" + surface + " " + model.primitives.escape(model.data) + "</p>" }]
+      views: [{ descriptor: ${JSON.stringify(descriptor)} }]
     }; } };`;
+    files[PLUGIN_PACKAGE_FILES.client] = 'export default host => { host.root.textContent = host.view.initial.data; };';
   }));
 
   assert.deepEqual(await (await request(api)).json(), { plugin: PACKAGE_PLUGIN_ID });
@@ -59,18 +56,23 @@ test("a running project serves an external package's declared page, fragment and
   assert.equal(opened.headers.get(PLUGIN_ROUTE_OWNER_HEADER), PACKAGE_PLUGIN_ID);
   const html = await opened.text();
   assert.match(html, /<html\b[^>]*\blang="ja"/u);
-  assert.ok(pluginDocuments(html).some(doc => doc.includes("<p>workbench " + value + "</p>")));
-  const excerpt = await request(fragment + "?unrelated=hidden");
-  assert.equal(excerpt.status, 200);
-  assert.equal(await excerpt.text(), "<p>excerpt " + value + "</p>");
-  const refreshed = await request(refresh);
-  assert.equal(refreshed.status, 200);
-  assert.ok((await refreshed.text()).includes("<p>refresh " + value + "</p>"));
-  for (const response of [excerpt, refreshed]) {
-    assert.equal(response.headers.get(PLUGIN_ROUTE_OWNER_HEADER), PACKAGE_PLUGIN_ID);
-    assert.ok(response.headers.get("content-security-policy")?.split(";").some(directive => directive.trim() === "sandbox"));
-  }
-  assert.equal((await request(fragment, other.project_id)).status, 404);
+  assert.ok(html.includes('data-desktop-surface="' + PACKAGE_PLUGIN_ID + '"'));
+  assert.equal(html.includes("<p>workbench " + value), false);
+  const readNote = async () => {
+    const response = await request(read);
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get("content-type") ?? "", /^application\/json/u);
+    assert.equal(response.headers.get("x-content-type-options"), "nosniff");
+    const result = await response.json();
+    assert.deepEqual(result.page, { data: value, request: { note: value } });
+    return result.producer;
+  };
+  const producer = await readNote();
+  assert.ok(producer);
+  assert.equal(await readNote(), producer);
+  assert.equal((await request(read + "&unrelated=hidden")).status, 400);
+  assert.equal((await request(page, other.project_id)).status, 404);
+  assert.equal((await request(read, other.project_id)).status, 403);
 
   const listed = async () => {
     const response = await request("/api/side/files/sources?first_pages=1");
@@ -101,11 +103,14 @@ test("a running project serves an external package's declared page, fragment and
   assert.deepEqual(await directories(), before);
   assert.equal(await listed(), false);
   assert.equal((await (await request(api)).json()).code, "actions.plugin_disabled");
-  for (const path of [page, fragment, refresh]) assert.equal((await request(path)).status, 404);
+  assert.equal((await request(page)).status, 404);
+  assert.equal((await request(read)).status, 403);
   await h.control("enable", { plugin_id: PACKAGE_PLUGIN_ID });
-  assert.equal(await (await request(fragment)).text(), "<p>excerpt " + value + "</p>");
+  assert.equal((await request(page)).status, 200);
+  await readNote();
   assert.ok(await listed());
   await h.control("uninstall", { plugin_id: PACKAGE_PLUGIN_ID, keep_data: true });
-  assert.equal((await request(fragment)).status, 404);
+  assert.equal((await request(page)).status, 404);
+  assert.equal((await request(read)).status, 403);
   assert.equal((await request(api)).status, 404);
 });

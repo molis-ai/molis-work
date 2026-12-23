@@ -1,69 +1,199 @@
-import { api, sessionPath } from "./request.js";
+import type { AgentBoardTask } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { UI_ITEM_TITLE_LIMIT, type UiPageMessage, type UiSideContext } from "@molis-ai/molis-work-contracts/platform/ui";
+import { followConversationBoard, t as uiText, type ConversationBoardState } from "@molis-ai/molis-work-plugin-sdk/ui";
+import type { BoardAnswer, BoardAsk } from "../workbench.js";
+import { subtaskDescription } from "../subagents.js";
+import { sessionTitle } from "../dom.js";
+import { boardActions, boardHtml, childIdOf, glanceHtml, paintBoard, type OpenedStages } from "../task-lines.js";
+import { loadEarlier, readCurrent } from "./read.js";
 import type { Page } from "./page.js";
-import type { BoardData } from "../taskboard-types.js";
-import type { PlanEntry } from "../shapes.js";
-import type { SubagentGroup } from "../subagents.js";
-import type { RunView } from "./shapes.js";
+import { status } from "./helpers.js";
+import type { SessionData } from "./shapes.js";
 
-/** The session's whole read for the board (`/taskboard`): every round, its plans and its subagents. */
-export interface BoardRead {
-  readonly runs: RunView[];
-  readonly taskboard_plans: PlanEntry[];
-  readonly subagents: SubagentGroup[];
+/** The conversation's task board as the page follows it (91-2T), and the right column that shows it. */
+export interface BoardFollow {
+  readonly session: { readonly runtime_id: string; readonly session_id: string };
+  state: ConversationBoardState;
+  readonly opened: OpenedStages;
+  /** Nothing was being worked on when the page last looked: work seen now began while the person is here. */
+  quiet: boolean;
+  readAgain: () => void;
+  stop: () => void;
 }
 
-/** What the board draws: the window just read for its own rounds, the whole-session read for the others. */
-function mergedBoard(page: Page, id: string, data: BoardData & { readonly run_count?: number }): BoardData {
-  const { s } = page, all = s.boardAll.id === id ? s.boardAll.value : null;
-  if (!all) return { ...data, runs: s.allRuns };
-  const held = new Set((data.runs || []).map(run => run.ref.run_id));
-  // The window read just now is the freshest for its own rounds; every other round comes from the whole-session read.
-  return {
-    ...data,
-    runs: all.runs.map(run => s.allRuns.find(own => own.ref.run_id === run.ref.run_id && !own.light) || run),
-    taskboard_plans: [...all.taskboard_plans.filter(entry => !held.has(entry.run_id)), ...(data.taskboard_plans || [])],
-    subagents: [...all.subagents.filter(group => !held.has(group.run_id)), ...(data.subagents || [])],
-  };
+/** From this width on the board goes beside the conversation; below it, it opens in a tab of the conversation. */
+const ROOM_BESIDE = 720;
+
+export const tasksOf = (page: Page): readonly AgentBoardTask[] => { const state = page.s.board?.state; return state && state.kind !== "loading" ? state.view?.tasks ?? [] : []; };
+/** Whether the board on show is freshly read from the Host (neither loading, unreadable, nor kept from before a cut). */
+export const boardVerified = (page: Page): boolean => page.s.board?.state.kind === "board" && !page.s.board.state.offline;
+
+/** Answers what the column waits for once it is news: whose board, and whose record is open. */
+export function tellColumn(page: Page) {
+  const { host, s } = page, asked = s.boardAsk;
+  if (!asked) return;
+  const answer: BoardAnswer = { session: s.board?.session ?? null, current: s.records.find(tab => tab.key === s.record)?.task ?? null };
+  if (JSON.stringify(answer) === asked.known) return;
+  s.boardAsk = null;
+  host.messages.send({ type: "molis:side-context-result", object_id: s.current, request_id: asked.request_id, answer });
 }
 
-/**
- * The board shows every round of the session: the loaded window as it is, earlier rounds from one read of the whole session's
- * plans and subagents, fetched again only when the number of rounds changes.
- */
-export function boardUpdate(page: Page, id: string, data: BoardData & { readonly run_count?: number }) {
-  const { directory, root } = page, { taskboard } = page.refs, { s } = page;
-  taskboard.update(id, mergedBoard(page, id, data));
-  const key = id + ":" + (data.run_count ?? s.allRuns.length);
-  if ((root.dataset.codingBoardOpen === "true" || directory.dataset.codingCurrentFace === "taskboard") && s.boardAll.key !== key) {
-    s.boardAll.key = key;
-    void api<BoardRead>(page, sessionPath(id) + "/taskboard").then(value => {
-      if (s.current !== id || s.boardAll.key !== key) return;
-      s.boardAll = { key, id, value };
-      taskboard.update(id, mergedBoard(page, id, data));
-    }).catch(() => {
-      // The whole-session read failed: the board keeps what the window has, and asks again with the next read.
-      if (s.boardAll.key === key) s.boardAll.key = "";
-    });
+/** The line at the conversation's end while the board is not beside it; the board itself where it has the conversation's tab. */
+function drawBoard(page: Page) {
+  const { host, q, root, s } = page, state = s.board?.state, view = state && state.kind !== "loading" ? state.view : undefined, place = q("[data-coding-tasks-line]");
+  const html = !state || state.kind === "loading" || s.boardBeside ? "" : glanceHtml(state);
+  if (place.dataset.drawn !== html) {
+    const held = place.contains(document.activeElement);
+    place.dataset.drawn = html;
+    place.innerHTML = html;
+    place.hidden = !html;
+    if (held) place.querySelector("button")?.focus({ preventScroll: true });
   }
+  // Work that begins while the person is here shows itself beside the conversation, once; putting the column away is theirs.
+  if (view && s.board) {
+    const working = view.tasks.some(task => task.state === "running" || task.state === "waiting");
+    if (working && s.board.quiet && !s.boardOffered.has(s.current) && root.clientWidth >= ROOM_BESIDE) {
+      s.boardOffered.add(s.current);
+      host.messages.send({ type: "molis:side-open", tab: "plugin", view: host.pluginId + "/tasks" });
+    }
+    s.board.quiet = !working;
+  }
+  if (s.records.length) page.refs.hooks.drawRecords(page);
 }
 
-/** The main area shows the conversation or the TaskBoard; the header's switch and the board's "回到对话" both set it. */
-export function showBoard(page: Page, open: boolean) {
-  const { root } = page, { taskboard } = page.refs;
-  root.dataset.codingBoardOpen = String(open);
-  root.querySelectorAll<HTMLElement>("[data-coding-view]").forEach(button => {
-    const on = (button.dataset.codingView === "board") === open;
-    button.setAttribute("aria-pressed", String(on));
-    button.classList.toggle("is-current", on);
+/** The board where the conversation has no room beside it: in a tab of its own. */
+export function drawBoardTab(page: Page) {
+  const { board } = page.s, place = page.q("[data-coding-record-tasks]");
+  if (board) paintBoard(place, boardHtml(board.state, board.opened));
+}
+
+export function stopBoard(page: Page) {
+  const { s } = page;
+  s.board?.stop();
+  s.board = null;
+}
+
+/** After a reply ends its stream no longer carries child results. A handback can leave the task
+ * running under the parent, so compare the holder and generation too. Only a session read can
+ * confirm how the child ended. A title edit or another command receipt needs no such read. */
+function childSteps(state: ConversationBoardState) {
+  return state.kind === "loading" ? undefined : state.view?.tasks.flatMap(task => {
+    const child = childIdOf(task);
+    return child ? [[task.id, child, task.generation, task.state, task.attempt?.run_id, !!task.returned_by]] : [];
   });
-  if (open) taskboard.show();
-  else taskboard.hide();
+}
+
+/** Follows the board of the session on show; asked again for the same session it goes on as it is. */
+export function followBoard(page: Page, { runtime_id, runtime_session_id: session_id }: SessionData["session"]) {
+  const { host, lifetime, s } = page;
+  if (!lifetime.visible || !runtime_id || !session_id || s.board?.session.session_id === session_id) return;
+  stopBoard(page);
+  const board: BoardFollow = { session: { runtime_id, session_id }, state: { kind: "loading" }, opened: {}, quiet: false, readAgain: () => undefined, stop: () => undefined };
+  s.board = board;
+  const followed = followConversationBoard(host.boards, board.session, state => {
+    if (s.board !== board) return;
+    const before = board.state;
+    board.state = state;
+    drawBoard(page);
+    if (state.kind === "board" && !state.offline && s.subagentGroups.some(group => group.children.some(child => child.state === "running"))
+      && JSON.stringify(childSteps(before) ?? []) !== JSON.stringify(childSteps(state))) void readCurrent(page);
+  });
+  Object.assign(board, followed);
+  tellColumn(page);
+}
+
+/** The plan a task is a step of, and the step: its cell is named by the plan and the step (`AgentStepBoard.plan`, its nodes), and no other is. */
+function planOf(page: Page, id: string) {
+  for (const { run_id: run, board } of [...page.s.planEntries].reverse()) {
+    const step = board?.nodes.find(node => `plan-${board.plan}.${node.id}` === id);
+    if (step) return { run, step: step.id };
+  }
+  return undefined;
+}
+
+/** A round not loaded yet is brought in a page at a time, as scrolling back would, before its record takes the conversation's place. */
+async function loadRound(page: Page, run: string) {
+  const { s } = page, id = s.current;
+  for (let held = -1; s.current === id && s.allRuns.find(item => item.ref.run_id === run)?.light && held !== s.olderViews.size;) { held = s.olderViews.size; await loadEarlier(page); }
 }
 
 /**
- * A session is "on show" from the moment it is opened until its tab closes or it is archived. Going back to the directory on a
- * narrow screen does not end it: the faces there describe the session the person just left.
+ * Where a task's record is: its subtask's conversation, its card where it waits for the person, the plan it is a step of, the round doing
+ * it, or the other conversation it was handed to.
  */
-export function onShow(page: Page): boolean {
-  return page.s.sessionOnShow && Boolean(page.s.current);
+export async function openTask(page: Page, id: string): Promise<void> {
+  const { s } = page, task = tasksOf(page).find(one => one.id === id), session = s.current;
+  if (!task || !boardVerified(page)) return;
+  // A session of another tool is on the platform's page for those; the board only says where it stands.
+  // Neither is a plugin's background work: it opens in its own plugin.
+  const elsewhere = task.holder?.kind === "external" || task.holder?.kind === "job" ? task.holder.open : undefined;
+  if (elsewhere) { page.host.openItem(elsewhere.surface, elsewhere.id, task.title.length <= UI_ITEM_TITLE_LIMIT ? task.title : undefined); return; }
+  const { holder, attempt } = task, child = childIdOf(task);
+  const parentOf = () => s.subagentGroups.find(group => group.children.some(one => one.subagent_id === child))?.run_id;
+  if (child) {
+    // The board hears of a subtask before the page's last read of its session can: read again, then look in the rounds not loaded yet.
+    if (!parentOf()) await readCurrent(page);
+    // The subtasks of a round not loaded yet come with it.
+    for (let held = -1; !parentOf() && s.current === session && held !== s.olderViews.size;) { held = s.olderViews.size; await loadEarlier(page); }
+    const run = parentOf();
+    if (s.current !== session) return;
+    if (run) { await page.refs.hooks.openRecord(page, { kind: "child", run, child }, task.title, { task: id }); return; }
+  }
+  const run = attempt?.session_id === s.runtimeSessionId ? attempt.run_id : undefined;
+  if (run) await loadRound(page, run);
+  if (s.current !== session) return;
+  // What waits for the person is decided on its own card in the conversation.
+  if (task.state === "waiting" && run && toCard(page, run)) return;
+  const plan = planOf(page, id);
+  if (plan) { await page.refs.hooks.openRecord(page, { kind: "plan", run: plan.run }, task.title, { task: id, step: plan.step }); return; }
+  if (run) { await page.refs.hooks.openRecord(page, { kind: "round", run }, task.title, { task: id }); return; }
+  const other = holder?.kind === "session" ? s.state.sessions.find(item => item.runtime_session_id === holder.session_id) : undefined;
+  if (other) { page.host.openItem(page.host.pluginId, other.session_id, sessionTitle(other)); return; }
+  status(page, uiText.text("coding.records.unavailable"), true);
+}
+
+/** Brings the question or the approval a round waits on into view, in the conversation. */
+function toCard(page: Page, run: string): boolean {
+  const { s, turns } = page, card = turns.querySelector<HTMLElement>(`:scope > [data-run="${CSS.escape(run)}"] :is([data-coding-question], [data-coding-inline-review])`);
+  if (!card) return false;
+  page.refs.hooks.showRecord(page, "");
+  s.follow.release();
+  card.scrollIntoView({ block: "center" });
+  (card.querySelector<HTMLElement>("input,textarea,select,button") ?? card).focus({ preventScroll: true });
+  return true;
+}
+
+/** Opens a subtask's conversation from the round that handed it out. */
+export const openChild = (page: Page, run: string, child: string) => page.refs.hooks.openRecord(page, { kind: "child", run, child },
+  tasksOf(page).find(task => task.holder?.kind === "session" && task.holder.relation === "subtask" && task.holder.subagent_id === child)?.title
+    ?? subtaskDescription(page.s.subagentGroups.flatMap(group => group.children).find(one => one.subagent_id === child)?.task).trim().split("\n")[0]!);
+
+/** What the column asks, the line at the conversation's end, and the board in its tab. */
+export function mountBoard(page: Page) {
+  const { host, lifetime, q, s } = page, place = q("[data-coding-record-tasks]"), empty: OpenedStages = {};
+  const open = (task: string) => void openTask(page, task).catch(error => status(page, { error }));
+  // Hidden, the page cannot hear the column go; the column asks again when the two are side by side once more.
+  lifetime.whenVisible(() => () => { s.boardBeside = false; s.boardAsk = null; drawBoard(page); });
+  lifetime.own(host.messages.listen((message: UiPageMessage) => {
+    if (message.type !== "molis:side-context-command" || (message.context as UiSideContext).object_ref.id !== s.current) return;
+    const command = message.command as BoardAsk;
+    s.boardBeside = command.kind !== "away";
+    if (command.kind === "watch") { s.boardAsk = { request_id: command.request_id, known: JSON.stringify(command.known) }; tellColumn(page); }
+    else {
+      if (command.kind === "open") open(command.task);
+      host.messages.send({ type: "molis:side-context-result", object_id: s.current, request_id: command.request_id });
+    }
+    drawBoard(page);
+  }));
+  const actions = () => boardActions(place, s.board?.opened ?? empty, { open, redraw: () => drawBoardTab(page), readAgain: () => s.board?.readAgain() });
+  lifetime.listen(place, "click", event => actions().click(event));
+  lifetime.listen(place, "keydown", event => actions().keydown(event));
+  // How long a task has run is said in minutes.
+  lifetime.poll(() => { if (s.board) drawBoard(page); }, 30_000);
+}
+
+/** The line at the conversation's end: the board beside the conversation where there is room, else in a tab of it. */
+export function showBoard(page: Page) {
+  if (page.root.clientWidth >= ROOM_BESIDE) page.host.messages.send({ type: "molis:side-open", tab: "plugin", view: page.host.pluginId + "/tasks", focus: true });
+  else void page.refs.hooks.openRecord(page, { kind: "board" }, uiText.text("coding.tasks.label"));
 }

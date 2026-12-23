@@ -1,21 +1,22 @@
-# 设计系统组件板（开发态）
+# Design system component board (development only)
 
-承载开发期组件展板（`/__ui/catalog`，`BLIND-27`）的共享标本章节、示例区块与展板示范脚本。本包仅列为开发依赖（`devDependencies`），不进入产品运行时依赖树、桌面安装包载荷、Home 发行版或 npm 归档。
+Holds the shared specimen chapters, example blocks and board demo scripts of the development-time component board (`/__ui/catalog`, `BLIND-27`). This package is listed only as a development dependency (`devDependencies`), and it does not enter the product runtime dependency tree, the desktop installer payload, the Home distribution or the npm archive.
 
-包名：`@molis-ai/molis-work-design-board`。工作区开发工具包，只在 `MOLIS_WORK_DEVELOPER_MODE=1` 下由宿主（`apps/local-host/src/web-catalog-board.ts`）与工作台展板半边（`apps/workbench/src/board/`）按需加载。
+Package name: `@molis-ai/molis-work-design-board`. A workspace development tool package, loaded on demand only under `MOLIS_WORK_DEVELOPER_MODE=1`, by the Host (`apps/local-host/src/web-catalog-board.ts`) and by the board half of the workbench (`apps/workbench/src/board/`).
 
-通用界面、组件与交互要求见[设计指南](../../docs/design/DESIGN.md)。标本可以验证共享部件，组合示例可以尝试新的排法。正式页面的行为要从产品入口单独验证。
+For the general UI, component and interaction requirements see the [design guide](../../docs/design/DESIGN.md). A specimen can verify a shared part, and a composed example can try a new arrangement. The behavior of a real page must be verified separately from the product entry.
 
-## 本地开发
+## Local development
 
-在开发模式下打开 `/__ui/catalog` 即可操作示例。总览里的待办、附件和发送都只在当前页面演示，重置即可还原。按 `⌘ K`、`Ctrl K` 或 `/` 搜索全部章节。标注在总览显示实测尺寸，在章节中显示用法与可复制的类名。
+Open `/__ui/catalog` in development mode to operate the examples. The to-dos, attachments and send in the overview are demonstrated only in the current page and are restored by a reset. Press `⌘ K`, `Ctrl K` or `/` to search all chapters. In the overview, "Specs" shows measured sizes, and in a chapter it shows usage and copyable class names.
 
-每章按用途分组。点示例名可选择状态，也可用左右箭头逐个看。右上角「全部展开」恢复这一章的连续标本，`?chapter=all` 打开全目录。旧的 `#锚点` 和 `?section=锚点` 仍能定位。目录、标注和尺寸对照保留开发信息。
+Each chapter is grouped by purpose. Click an example name to choose a state, or step through them one by one with the left and right arrows. "Expand all" at the top right restores the continuous specimens of this chapter, and `?chapter=all` opens the whole catalog. The old `#anchor` and `?section=anchor` still locate. The catalog, the specs and the size comparison keep the development information.
 
-- 上手引导（`?chapter=patterns#arrival`）可选择材料、预览简报和重置。版本审阅（`?chapter=patterns#compare-adopt-bar`）可采用或放弃样稿，再撤销决定。
-- 外观设置（`?chapter=composition#composition-settings`）可试字体、间距和强调色。按钮（`?chapter=controls#button`）可调尺寸、圆角和强调色。调节只影响旁边的示例。展开可查看原有标本及对照。
-- 颜色板（`?chapter=language#palette`）按用途、色系和内容标记选色。选择 HEX 或 CSS 后点击色块可更新预览并复制当前值或变量引用。右上角的外观菜单可切换明暗，并在极净原生和当前工作台间对照。预览皮肤只在当前标签页记住，不写入工作台外观设置。
-- 事项线（`?chapter=shell#work-line`）使用工作台部件和开发页专用的预览样式。可以选中事件、切换卡叠、尝试确认与撤销、移除与恢复附件，或从底栏计数进入对话清单。「标注」显示说明，「全部展开」可对照各状态。每个示例独立，不连接实际任务。
+- Welcome (`?chapter=patterns#arrival`) can pick materials, preview the brief and reset. Review (`?chapter=patterns#compare-adopt-bar`) can adopt or drop a draft, and then undo the decision.
+- Appearance (`?chapter=composition#composition-settings`) can try fonts, spacing and the accent color. Buttons (`?chapter=controls#button`) can adjust size, corner radius and the accent color. An adjustment affects only the example beside it. Expanding shows the original specimens and the comparison.
+- Palette (`?chapter=language#palette`) picks colors by purpose, hue family and content mark. After choosing HEX or CSS, clicking a swatch updates the preview and copies the current value or the variable reference. The appearance menu at the top right switches light and dark, and compares the plain native look with the current workbench. The preview skin is remembered only in the current tab and is not written into the workbench appearance settings.
+- The workbench frame (`?chapter=workspace`) consists of workbench parts from decision 101 and 91-2T, using the same styles and implementation as the product: you can open the directory, split the screen, open several panes on the right, and click a task to see its progress. The section "Bottom bar and floating layers" is the whole product bottom bar, and the panels in the circles open the way the product opens them.
+- The work line (`?chapter=workspace#work-line`) uses the workbench parts and a preview style used only on the development page. You can select an event, switch the card stack, try confirming and undoing, remove and restore an attachment, or enter the conversation list from the bottom-bar count. "Specs" shows the notes, and "Expand all" compares the states. Every example is independent and not connected to a real task.
 
 ```bash
 pnpm --filter @molis-ai/molis-work-design-board build
@@ -24,15 +25,16 @@ node scripts/run-tests.mjs tests/design-system-giants.test.ts tests/primitives.t
 node scripts/run-tests.mjs tests/catalog-studio.e2e.test.ts tests/catalog-gallery.e2e.test.ts
 ```
 
-## 开发要求
+## Development requirements
 
-- 负责：开发期组件板（`/__ui/catalog`）的通用原语标本章节、示例区块、设计语言/对比度展板与展板浏览器演示脚本（`src/browser/catalog.ts`）。
-- 不负责：生产界面组件与样式（归 `packages/design-system` 与 `packages/plugin-sdk`）、产品路由或桌面打包载荷。
-- 公开入口：`@molis-ai/molis-work-design-board`（`src/index.ts`，经 `dist` 导出，不深入 `src/` 导入）；合同 `@molis-ai/molis-work-contracts/platform/ui`。
-- 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-design-system`、`@molis-ai/molis-work-module-shelf`、`@molis-ai/molis-work-plugin-coding`、`@molis-ai/molis-work-plugin-diff`、`@molis-ai/molis-work-plugin-sdk`。方向：开发工具包只消费合同、设计系统、SDK 及仅用于开发期展板标本的公开 `./board-specimens` 入口，不反向进入任何生产包的 `dependencies`（[包边界规则](../../docs/system/PACKAGE-BOUNDARIES.md)第 1 节）。
-- 不变量：
-  - 本包绝不加入根包、`apps/workbench` 或 `apps/local-host` 的 `dependencies`，从而从桌面载荷、Home 安装包与 npm 发行归档中彻底剥离（`BLIND-27`）。
-  - 标本复用 `packages/design-system` 与 `packages/plugin-sdk` 的真实生产原语、样式与浏览器辅助函数（`@molis-ai/molis-work-design-system/browser`），不在展板里维护第二套生产样式或颜色值（FSS-67）。
-  - 展板浏览器演示脚本由 `src/browser/catalog.ts` 编译为 `dist/catalog-client.js` 并由 `src/board-clients.ts` 读取。
-- 改动后必跑：`node scripts/run-tests.mjs tests/design-system-giants.test.ts tests/primitives.test.ts tests/design-language.test.ts tests/appearance-parts.test.ts tests/work-records-board.test.ts tests/capability-pack-board.test.ts`
-- 相关手册：[通用开发要求](../../docs/system/DEVELOPMENT-REQUIREMENTS.md)。
+- Owns: the specimen chapters for generic primitives, the example blocks, the design-language and contrast boards, and the board's browser demo script (`src/browser/catalog.ts`) of the development-time component board (`/__ui/catalog`).
+- Does not own: production UI components and styles (owned by `packages/design-system` and `packages/plugin-sdk`), product routes or the desktop packaging payload.
+- Public entry: `@molis-ai/molis-work-design-board` (`src/index.ts`, exported through `dist`; do not import deeply into `src/`); contract `@molis-ai/molis-work-contracts/platform/ui`.
+- Depends on: `@molis-ai/molis-work-contracts`, `@molis-ai/molis-work-design-system`, `@molis-ai/molis-work-module-shelf`, `@molis-ai/molis-work-plugin-coding`, `@molis-ai/molis-work-plugin-diff`, `@molis-ai/molis-work-plugin-sdk`. Direction: a development tool package consumes only the contracts, the design system, the SDK, and the public `./board-specimens` entry that exists only for development-time board specimens, and never goes back into the `dependencies` of any production package ([package boundary rules](../../docs/system/PACKAGE-BOUNDARIES.md) section 1).
+- Invariants:
+  - This package is never added to the `dependencies` of the root package, `apps/workbench` or `apps/local-host`, so that it is fully stripped from the desktop payload, the Home installer and the npm release archive (`BLIND-27`).
+  - Specimens reuse the real production primitives, styles and browser helper functions of `packages/design-system` and `packages/plugin-sdk` (`@molis-ai/molis-work-design-system/browser`), and the board does not maintain a second set of production styles or color values (FSS-67).
+  - The plugin-row view calls the drawing functions of fixed samples from the [browser script](src/browser/plugin-rows.ts). The Host provides only the identifier, name, styles and dictionary according to the [component board declaration](src/catalog-examples.ts). Opening other chapters does not load the sample modules in the Host.
+  - The board's browser demo script is compiled from `src/browser/catalog.ts` into `dist/catalog-client.js` and read by `src/catalog-examples.ts`.
+- Run after a change: `node scripts/run-tests.mjs tests/design-system-giants.test.ts tests/primitives.test.ts tests/design-language.test.ts tests/appearance-parts.test.ts tests/work-records-board.test.ts tests/capability-pack-board.test.ts`
+- Related handbooks: [general development requirements](../../docs/system/DEVELOPMENT-REQUIREMENTS.md).

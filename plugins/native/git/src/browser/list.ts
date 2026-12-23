@@ -1,153 +1,318 @@
-import { clearResultSelection, shownDiff } from "./result-selection.js";
+import { bindListboxSelection, escapeHtml, renderStateRing } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { changeGroups, changeId, sideOf } from "../changes.js";
 import { resetEditors } from "./form-drafts.js";
-import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { open } from "./diff.js";
-import { active, inFolder, reading, request, rowOf, showReviews } from "./page.js";
-import type { GitPage } from "./page.js";
-import { clearResults, loadResults } from "./results.js";
-import { loadSource } from "./source.js";
+import { drawRecent, openHistory } from "./history.js";
+import { active, begin, bindPopover, changeOf, clearResultSelection, openKey, reading, request, sayFailure, showPage, showReviews, tell, type GitPage, type Place, type Popover, type ShowOptions } from "./page.js";
 import type { ListItem, StateAnswer, View } from "./types.js";
 
 const uiText = globalThis.t;
 
-/** One row of the list: a button for a changed file, made once and kept while the file stays in the list. */
-function rowButton(page: GitPage, item: ListItem, side: string, key: string): HTMLElement {
-  const button = document.createElement("button"), copy = document.createElement("span"), headline = document.createElement("span");
-  button.type = "button";
-  button.className = "mw-dir-row mw-dir-row--compact";
-  button.dataset.gitPath = key;
-  copy.className = "mw-dir-row__copy";
-  headline.className = "mw-dir-row__headline";
-  headline.append(document.createElement("strong"));
-  copy.append(headline);
-  button.append(copy);
-  page.lifetime.listen(button, "click", () => void open(page, item.path, side, button));
-  return button;
+// --- Change list ---
+
+const drawn = new WeakMap<HTMLElement, string>();
+function drawRow(row: HTMLElement, item: ListItem, waits: boolean): void {
+  const { letter, sign, said } = changeOf(item), name = item.path.at(-1) ?? "", folder = item.path.slice(0, -1).join("/");
+  const html = `<span class="git-lead">${waits ? renderStateRing({ state: "approval", size: 14 }) : `<b data-change="${letter}" aria-hidden="true">${sign}</b>`}${
+    item.kind === "conflicts" || waits ? "" : '<input type="checkbox" class="mw-check" tabindex="-1" aria-hidden="true">'}</span><span class="git-name" translate="no"><strong>${escapeHtml(name)}</strong><small>${escapeHtml(folder)}</small></span><span class="mw-sr-only">${escapeHtml(said)}</span>`;
+  row.title = item.label;
+  if (drawn.get(row) === html) return;
+  drawn.set(row, html);
+  row.innerHTML = html;
 }
 
-/** Puts the three groups of changes in the list, keeping the rows and groups that are still there (and their focus). */
-function paint(page: GitPage, view: View): void {
-  const { list, result } = page;
-  const entries: [string, ListItem["kind"], string, string][] = [
-    [uiText.text("git.group.conflicts"), "conflicts", "worktree", "conflict"],
-    [uiText.text("git.group.staged"), "staged", "index", "staged"],
-    [uiText.text("git.group.unstaged"), "changes", "worktree", "unstaged"],
-  ];
-  const groups = new Map([...list.children].map((group): [string, HTMLElement] => [(group as HTMLElement).dataset.gitGroup ?? "", group as HTMLElement]));
-  const rows = new Map([...list.querySelectorAll<HTMLElement>("[data-git-path]")].map((row): [string, HTMLElement] => [row.dataset.gitPath ?? "", row]));
-  const wanted = new Set(page.changeRows.map(item => rowOf(item, item.kind === "staged" ? "index" : "worktree")));
-  for (const [key, row] of rows) if (!wanted.has(key)) { row.remove(); rows.delete(key); }
-  const ordered: HTMLElement[] = [];
-  for (const [label, kind, side, state] of entries) {
-    const items = page.changeRows.filter(row => row.kind === kind);
-    if (!items.length) continue;
-    let group = groups.get(state);
-    if (!group) { group = document.createElement("section"); group.dataset.gitGroup = state; group.append(document.createElement("h4")); }
-    groups.delete(state);
-    ordered.push(group);
-    const heading = group.querySelector<HTMLElement>("h4");
-    if (!heading) continue;
-    heading.textContent = `${label} · ${view.counts[kind]}`;
-    heading.dataset.mwState = state;
-    let previous: Element = heading;
-    for (const item of items) {
-      const key = rowOf(item, side), button = rows.get(key) ?? rowButton(page, item, side, key);
-      const name = button.querySelector("strong");
-      if (name) name.textContent = item.label;
-      button.title = `${label} · ${item.label}`;
-      button.setAttribute("aria-label", uiText.text("git.group.row-label", { group: label, name: item.label }));
-      const displayed = shownDiff(page);
-      const shown = displayed && displayed.workspace_id === page.workspace && displayed.side === side && JSON.stringify(displayed.path) === JSON.stringify(item.path);
-      button.classList.toggle("is-selected", Boolean(shown || (page.opener === button && result.getAttribute("aria-busy") === "true")));
-      if (previous.nextElementSibling !== button) group.insertBefore(button, previous.nextElementSibling);
-      previous = button;
-    }
+const refreshers = new WeakMap<GitPage, (() => void)[]>();
+
+/** Puts the three groups of changes in the list, keeping the rows that are still there (and their focus and picks). */
+export function paint(page: GitPage): void {
+  const view = page.view;
+  if (!view) return;
+  const wanted = new Map(page.changeRows.map(item => [changeId(item.path, sideOf(item.kind)), item]));
+  const asked = new Set(page.waiting && page.lastPrepared?.reviewId === page.waiting.reviewId ? page.lastPrepared.rows ?? [] : []);
+  for (const { kind } of changeGroups) {
+    const group = page.q(`[data-git-group="${kind}"]`), box = group.querySelector<HTMLElement>("[role=listbox]")!;
+    const items = [...wanted].filter(([, item]) => item.kind === kind);
+    group.hidden = !items.length;
+    group.querySelector("[data-git-count]")!.textContent = String(view.counts[kind]);
+    const rows = new Map([...box.children].map(row => [(row as HTMLElement).dataset.gitPath ?? "", row as HTMLElement]));
+    for (const [key, row] of rows) if (wanted.get(key)?.kind !== kind) { row.remove(); rows.delete(key); }
+    items.forEach(([key, item], index) => {
+      let row = rows.get(key);
+      if (!row) {
+        row = document.createElement("div");
+        row.className = "mw-stage-entry git-row";
+        row.setAttribute("role", "option");
+        row.setAttribute("aria-selected", "false");
+        row.tabIndex = -1;
+        row.dataset.gitPath = key;
+        row.classList.toggle("is-fresh", page.landed.has(key));
+      }
+      drawRow(row, item, asked.has(key));
+      if (box.children[index] !== row) box.insertBefore(row, box.children[index] ?? null);
+    });
   }
-  for (const group of groups.values()) group.remove();
-  ordered.forEach((group, index) => { if (list.children[index] !== group) list.insertBefore(group, list.children[index] || null); });
+  refreshers.get(page)?.forEach(run => run());
+  paintPager(page);
+  page.q("[data-git-changes-more]").hidden = page.changesCursor === null;
+  const clean = view.phase === "ready" && !page.changeRows.length;
+  page.q("[data-git-clean]").hidden = !clean;
+  page.q("[data-git-list]").hidden = clean;
+  page.home.toggleAttribute("data-empty", clean && !page.summary?.merging);
+  if (clean) drawRecent(page);
 }
 
-/** Files per page; a refresh asks for at least as many as are on show, so reading again never folds the list back. */
-const PAGE_SIZE = 30;
+/** The words on the two buttons that act on a whole side, or on the rows picked in it. */
+export function paintPicks(page: GitPage): void {
+  const { staged, changes } = page.picks, merging = Boolean(page.summary?.merging), held = page.busy || Boolean(page.waiting);
+  page.q("[data-git-list]").toggleAttribute("data-picking", staged.size + changes.size > 0);
+  const unstage = page.q<HTMLButtonElement>('[data-git-all="unstage"]'), stage = page.q<HTMLButtonElement>('[data-git-all="stage"]');
+  const say = (button: HTMLElement, text: string, picked: boolean) => { button.querySelector("span")!.textContent = text; button.classList.toggle("is-picked", picked); };
+  say(unstage, staged.size ? uiText.text("git.list.unstage-picked", { count: staged.size }) : uiText.text("git.list.unstage-all"), staged.size > 0);
+  say(stage, changes.size ? uiText.text("git.list.stage-picked", { count: changes.size }) : uiText.text("git.list.stage-all"), changes.size > 0);
+  unstage.hidden = merging;
+  unstage.disabled = stage.disabled = held;
+}
+
+export const rowOf = (page: GitPage, key: string): ListItem | undefined => page.changeRows.find(item => changeId(item.path, sideOf(item.kind)) === key);
+
+export async function openRowItem(page: GitPage, item: ListItem, options: ShowOptions = {}): Promise<void> {
+  if (!options.quiet && !page.waiting) tell(page, "");
+  if (item.kind === "conflicts") await page.hooks.openConflict(item.path.join("/"), options);
+  else await page.hooks.openDiff(item.path, sideOf(item.kind), options);
+}
+
+/** The rest of a file's group, from the one after it: what is left to go on to once that file is dealt with. */
+export function followingOf(page: GitPage, key: string): string[] {
+  const kind = rowOf(page, key)?.kind, group = page.changeRows.filter(item => item.kind === kind).map(item => changeId(item.path, sideOf(item.kind))), at = group.indexOf(key);
+  return [...group.slice(at + 1), ...group.slice(0, Math.max(at, 0))];
+}
+
+/** Opens the first of these files that is still listed and has something to compare. False when there is none. */
+export function openNext(page: GitPage, following: readonly string[]): boolean {
+  const item = following.filter(key => !page.unshown.has(key)).map(key => rowOf(page, key)).find(row => row !== undefined);
+  if (item) void openRowItem(page, item, { quiet: true, following });
+  return item !== undefined;
+}
+
+export function home(page: GitPage): void {
+  clearResultSelection(page);
+  paint(page);
+}
+
+export async function openPlace(page: GitPage, place: Place): Promise<void> {
+  if (place.kind === "history") return openHistory(page);
+  if (place.kind === "pr") return page.hooks.openPullRequest();
+  const item = place.kind === "list" ? undefined
+    : rowOf(page, place.kind === "diff" ? changeId(place.path, place.side) : changeId(place.path.split("/"), "worktree"));
+  if (item) await openRowItem(page, item, { quiet: true }); else home(page);
+}
+
+/** A selection can arrive before the first read, or point past the first page. */
+export function openDirectoryItem(page: GitPage): boolean {
+  const item = page.directoryItem;
+  if (!item || !page.lifetime.visible || !page.workspace || page.refreshButton.disabled) return false;
+  const row = rowOf(page, item.id);
+  if (!row && page.changesCursor) { void moreChanges(page); return true; }
+  page.directoryItem = undefined;
+  if (row) void openRowItem(page, row);
+  else if (page.reopen) { const place = page.reopen; page.reopen = null; void openPlace(page, place); }
+  return Boolean(row);
+}
+
+const PAGE_SIZE = 60;
 
 function readChanges(page: GitPage, size: number, cursor: string | null) {
   const query = new URLSearchParams({ page_size: String(size) });
   if (cursor !== null) query.set("cursor", cursor);
-  return request<StateAnswer>(page, inFolder("/state?" + query, page.folder));
+  return request<StateAnswer>(page, "/state?" + query);
 }
 
-export async function moreChanges(page: GitPage): Promise<void> {
-  const { generation: epoch, changesCursor: cursor, changesMore } = page;
-  if (cursor === null || changesMore.disabled || page.refreshButton.disabled) return;
-  changesMore.disabled = true;
+async function moreChanges(page: GitPage): Promise<void> {
+  const { generation: epoch, changesCursor: cursor } = page, more = page.q<HTMLButtonElement>("[data-git-changes-more]");
+  if (cursor === null || more.disabled || page.refreshButton.disabled) return;
+  more.disabled = true;
   try {
     const value = await readChanges(page, PAGE_SIZE, cursor);
     if (!active(page, epoch)) return;
     if (value.workspace.workspace_id !== page.workspace) { await refresh(page); return; }
     page.changeRows.push(...value.items);
     page.changesCursor = value.next_cursor;
-    changesMore.hidden = value.next_cursor === null;
-    paint(page, value.view);
+    paint(page);
   } catch (error) {
-    if (active(page, epoch)) page.notice.textContent = messageOf(error);
+    if (active(page, epoch)) {
+      page.directoryItem = undefined;
+      sayFailure(page, target => molisWorkRequest.show(target, error, uiText.text("git.error.read-failed"), { retry: () => void moreChanges(page) }));
+    }
   } finally {
-    if (active(page, epoch)) changesMore.disabled = false;
+    more.disabled = false;
+    if (active(page, epoch)) openDirectoryItem(page);
   }
 }
 
-/** Reads the workspace's changes and paints them, then the source-control block. */
-export async function refresh(page: GitPage): Promise<void> {
-  const { list, notice, reopen, history } = page;
+function quiet(page: GitPage, say: (status: HTMLElement) => void, help = "", folder = false): void {
+  clearResultSelection(page, true);
+  resetEditors(page);
+  page.changeRows = [];
+  page.changesCursor = null;
+  page.view = null;
+  showPage(page, "none");
+  page.q("[data-git-quiet]").hidden = false;
+  page.q("[data-git-quiet-mark]").hidden = !folder;
+  page.q("[data-git-quiet-folder]").hidden = !folder;
+  page.q("[data-git-quiet-help]").textContent = help;
+  say(page.status);
+}
+
+/** Reads the workspace's changes and where its branch stands, and draws both. `then` decides what to open after it. */
+export async function refresh(page: GitPage, then?: () => void): Promise<void> {
   if (!page.lifetime.visible) return;
-  const epoch = ++page.generation;
+  const epoch = ++page.generation, end = begin(page);
   reading(page, true);
-  notice.textContent = uiText.text("git.list.reading");
-  reopen.hidden = true;
-  history.disabled = true;
+  const slow = page.view ? 0 : setTimeout(() => { if (active(page, epoch)) page.status.textContent = uiText.text("git.list.reading"); }, 250);
   try {
     const value = await readChanges(page, Math.max(PAGE_SIZE, page.changeRows.length), null);
     if (!active(page, epoch)) return;
-    // The folder the page asked for left the project: it shows the output and follows it from now on.
-    if (page.folder && value.workspace.workspace_id !== page.folder) page.folder = "";
+    const view: View = value.view;
     if (page.workspace !== value.workspace.workspace_id) {
-      clearResultSelection(page);
+      clearResultSelection(page, true);
       resetEditors(page);
-      list.replaceChildren();
-      clearResults(page);
+      page.picks.staged.clear(); page.picks.changes.clear(); page.unshown.clear();
+      page.reopen = null;
     }
     page.workspace = value.workspace.workspace_id;
-    page.selected = value.selected ?? null;
-    reopen.hidden = !page.selected;
-    await showReviews(page);
-    if (!active(page, epoch)) return;
-    await loadSource(page);
-    if (!active(page, epoch)) return;
-    const view = value.view;
-    notice.textContent = view.phase === "ready" ? [view.head, page.U(view.upstream), view.message].filter(Boolean).join(" · ")
-      : view.phase === "not-a-repository" ? uiText.text(view.reason === "directory_not_created" ? "git.projection.directory-not-created" : "git.projection.not-repository")
-      : view.message;
+    page.workspaceName = value.workspace.name ?? "";
+    if (view.phase !== "ready") {
+      if (view.phase === "not-a-repository") quiet(page, status => {
+        status.textContent = view.reason === "directory_not_created" ? uiText.text("git.projection.directory-not-created") : uiText.text("git.stage.not-repository", { name: page.workspaceName });
+      }, uiText.text("git.projection.initialize"), true);
+      else quiet(page, status => molisWorkRequest.show(status, view, uiText.text("git.error.status-unreadable"), { retry: () => void refresh(page) }), uiText.text("git.projection.retry"));
+      return;
+    }
+    if (!await page.hooks.loadSource(epoch)) return;
+    page.view = view;
     page.changeRows = [...value.items];
     page.changesCursor = value.next_cursor;
-    page.changesMore.hidden = value.next_cursor === null;
-    page.changesMore.disabled = false;
-    paint(page, view);
-    history.disabled = false;
-    if (page.resultSelection?.kind === "history") await loadResults(page);
+    if (page.resultSelection.kind === "list" && !page.reopen) showPage(page, "list");
+    page.q("[data-git-quiet]").hidden = true;
+    page.status.textContent = "";
+    paint(page);
+    page.landed = new Set();
+    if (then) { page.reopen = null; then(); }
+    else settlePlace(page);
   } catch (error) {
     if (active(page, epoch)) {
-      clearResultSelection(page);
-      resetEditors(page);
-      list.replaceChildren();
-      page.changeRows = [];
-      page.changesCursor = null;
-      page.changesMore.hidden = true;
+      const place = page.reopen;
+      quiet(page, status => molisWorkRequest.show(status, error, uiText.text("git.error.read-failed"), { retry: () => void refresh(page) }));
       page.workspace = "";
-      page.selected = null;
-      clearResults(page);
-      history.disabled = true;
-      notice.textContent = (messageOf(error));
+      page.reopen = place;
     }
   } finally {
-    if (active(page, epoch)) reading(page, false);
+    clearTimeout(slow);
+    if (active(page, epoch)) { reading(page, false); openDirectoryItem(page); }
+    end();
   }
+}
+
+function settlePlace(page: GitPage): void {
+  if (page.directoryItem) return;
+  const { reopen, resultSelection: selection } = page;
+  page.reopen = null;
+  if (reopen) { void openPlace(page, reopen); return; }
+  if (selection.kind === "review") {
+    if (page.waiting) void showReviews(page).catch(() => undefined); else void openPlace(page, selection.back);
+    return;
+  }
+  const gone = selection.kind === "diff" && !rowOf(page, changeId(selection.path, selection.side)) && page.changesCursor === null
+    || selection.kind === "conflict" && !page.summary?.conflicted.includes(selection.path);
+  if (gone) home(page);
+}
+
+export function installList(page: GitPage): void {
+  const { lifetime } = page;
+  const pick = (kind: "staged" | "changes") => bindListboxSelection(page.q(`[data-git-group="${kind}"]`).querySelector<HTMLElement>("[role=listbox]")!, {
+    signal: lifetime.signal, selected: page.picks[kind], checkbox: ".mw-check",
+    keyOf: row => row.dataset.gitPath ?? "",
+    open: key => { const item = rowOf(page, key); if (item) void openRowItem(page, item, { source: rowElement(page, key) }); },
+    onChange: () => paintPicks(page),
+  });
+  refreshers.set(page, [pick("staged"), pick("changes")]);
+  const conflicts = page.q('[data-git-group="conflicts"]');
+  const openFrom = (event: Event) => {
+    const row = (event.target as Element | null)?.closest<HTMLElement>("[data-git-path]"), item = row && rowOf(page, row.dataset.gitPath ?? "");
+    if (item) void openRowItem(page, item, { source: row });
+  };
+  lifetime.listen(conflicts, "click", openFrom);
+  lifetime.listen(conflicts, "keydown", event => { if ((event as KeyboardEvent).key === "Enter") { event.preventDefault(); openFrom(event); } });
+  for (const [action, kind] of [["stage", "changes"], ["unstage", "staged"]] as const) lifetime.listen(page.q(`[data-git-all="${action}"]`), "click", () => {
+    const picked = [...page.picks[kind]].map(key => rowOf(page, key)).filter(item => item !== undefined);
+    if (page.picks[kind].size && !picked.length) return;
+    void page.hooks.stageFiles(action, picked.length ? picked.map(item => item.path) : null);
+  });
+  lifetime.listen(page.q("[data-git-changes-more]"), "click", () => void moreChanges(page));
+}
+
+export const rowElement = (page: GitPage, key: string): HTMLElement | null =>
+  [...page.q("[data-git-list]").querySelectorAll<HTMLElement>("[data-git-path]")].find(row => row.dataset.gitPath === key) ?? null;
+
+// --- Pager ---
+
+const pagerBoxes = new WeakMap<GitPage, Popover>();
+
+function batch(page: GitPage): { rows: ListItem[]; total: number } {
+  const counts = page.view?.counts, conflicts = page.resultSelection.kind === "conflict";
+  return {
+    rows: page.changeRows.filter(item => (item.kind === "conflicts") === conflicts),
+    total: !counts ? 0 : conflicts ? counts.conflicts : counts.staged + counts.changes,
+  };
+}
+const pagerKeyOf = (item: ListItem) => changeId(item.path, sideOf(item.kind));
+
+export function paintPager(page: GitPage): void {
+  const { rows, total } = batch(page), open = openKey(page), at = rows.findIndex(item => pagerKeyOf(item) === open), pager = page.q("[data-git-pager]");
+  pager.hidden = at < 0 || total < 2;
+  if (pager.hidden) { pagerBoxes.get(page)?.toggle(false, false); return; }
+  page.q("[data-git-position]").textContent = `${at + 1} / ${total}`;
+  page.q<HTMLButtonElement>('[data-git-step="-1"]').disabled = at === 0;
+  page.q<HTMLButtonElement>('[data-git-step="1"]').disabled = at + 1 >= total;
+  if (!page.q("[data-git-files]").hidden) drawFiles(page);
+}
+
+async function stepPager(page: GitPage, by: number): Promise<void> {
+  const open = openKey(page);
+  const beside = () => { const { rows } = batch(page), at = rows.findIndex(item => pagerKeyOf(item) === open); return at < 0 ? undefined : rows[at + by]; };
+  if (!beside() && page.changesCursor !== null) await moreChanges(page);
+  const next = openKey(page) === open ? beside() : undefined;
+  if (next) openRowItem(page, next, { quiet: true });
+}
+
+function drawFiles(page: GitPage): void {
+  const open = openKey(page), { rows, total } = batch(page), box = page.q("[data-git-files]"), choices = () => [...box.querySelectorAll<HTMLElement>("button")];
+  const held = choices().indexOf(document.activeElement as HTMLElement);
+  box.innerHTML = changeGroups.map(({ kind }) => {
+    const files = rows.filter(item => item.kind === kind);
+    return files.length ? `<h2>${kind === "conflicts" ? uiText("git.group.conflicts") : kind === "staged" ? uiText("git.group.staged") : uiText("git.group.unstaged")}</h2>${files.map(item => {
+      const key = pagerKeyOf(item), { letter, sign, said } = changeOf(item);
+      return `<button type="button" data-git-hop="${escapeHtml(key)}" title="${escapeHtml(item.label)}"${key === open ? ' aria-current="true"' : ""}><b data-change="${letter}" aria-hidden="true">${sign}</b><strong translate="no">${
+        escapeHtml(item.path.at(-1) ?? "")}</strong><small translate="no">${escapeHtml(item.path.slice(0, -1).join("/"))}</small><span class="mw-sr-only">${escapeHtml(said)}</span></button>`;
+    }).join("")}` : "";
+  }).join("") + (rows.length >= total ? "" : `<button type="button" data-git-hop-more>${uiText("git.list.more-changes")}</button>`);
+  if (held >= 0) (choices()[held] ?? choices().at(-1))?.focus({ preventScroll: true });
+}
+
+export function installPager(page: GitPage): void {
+  const { lifetime } = page, files = page.q("[data-git-files]");
+  const box = bindPopover(page, files, page.q("[data-git-position]"), "[data-git-hop], [data-git-hop-more]", () => {
+    drawFiles(page);
+    const here = files.querySelector<HTMLElement>("[aria-current]");
+    here?.scrollIntoView({ block: "nearest" });
+    here?.focus({ preventScroll: true });
+  });
+  pagerBoxes.set(page, box);
+  page.q("[data-git-pager]").querySelectorAll<HTMLElement>("[data-git-step]").forEach(button => lifetime.listen(button, "click", () => void stepPager(page, Number(button.dataset.gitStep))));
+  lifetime.listen(files, "click", event => {
+    const at = event.target as Element, row = at.closest<HTMLElement>("[data-git-hop]"), item = row && rowOf(page, row.dataset.gitHop ?? "");
+    if (at.closest("[data-git-hop-more]")) { void moreChanges(page); return; }
+    if (!item) return;
+    box.toggle(false);
+    openRowItem(page, item, { quiet: true });
+  });
 }

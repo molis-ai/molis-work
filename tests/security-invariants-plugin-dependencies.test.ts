@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
-import { registerHostCode } from "@molis-ai/molis-work-app-local-host";
+
 import type { ActionCallContext, ActionDefinition, ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { PluginActionDirectory, PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -9,6 +9,7 @@ import { PENDING, within } from "./fixtures/stopped-calls.js";
 import { openTestHome, type TestProject } from "./fixtures/test-home.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 import { switchServicesTo } from "./fixtures/runtime-grants.js";
+import { preinstalled } from "./fixtures/preinstalled-fixture.js";
 
 const target: ActionDefinition = { capability_id: "dependency.write", operation: "command", action: {
   title: "Write", description: "Write after checking current authority", kind: "operation", effect: "local_write", scope: "project", audiences: ["plugin"], permissions: ["dependency:write"],
@@ -25,7 +26,7 @@ function dependent(name: string, declare = true, write = true) {
   const grants = [...declare ? ["actions:invoke"] : [], ...write ? ["dependency:write"] : []];
   const contexts = new Map<string, PluginStartContext>(), borrowed = new Map<string, PluginActionDirectory>();
   const state: { work: (directory: PluginActionDirectory) => Promise<unknown> } = { work: async () => null };
-  const definition: PluginDefinition = registerHostCode({ manifest: { plugin_uuid: id, name,
+  const definition: PluginDefinition = preinstalled({ manifest: { plugin_uuid: id, name,
     publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: grants.map(permission => ({ permission, reason: "Call a public dependency" })),
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [command, read] },

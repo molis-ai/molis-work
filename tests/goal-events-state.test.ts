@@ -13,7 +13,8 @@ import type { GoalEventTypeDefinitionInput } from "@molis-ai/molis-work-plugin-g
 import { GoalProjectApplication, boardSnapshot } from "./fixtures/goal-application.js";
 import { readFileSync } from "node:fs";
 import { goalsManifest, mergeGoalHistoryItems } from "@molis-ai/molis-work-plugin-goals";
-import { installHostUiText, registeredBuiltinText, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, pluginPackageText } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-host-base";
 
 const packMessages = (locale: string): Record<string, string> =>
   (JSON.parse(readFileSync(join(import.meta.dirname, `../plugins/native/goals/locales/${locale}.json`), "utf8")) as { messages: Record<string, string> }).messages;
@@ -312,15 +313,23 @@ test("progress summary uses this Goal cursor, goes stale on new facts, and ignor
       (error: unknown) => error instanceof ActionError && error.code === "goals.request.idempotency_key_reused",
     );
     const beforeBad = data.app.goalEvents.listEvents(BOARD, combinedGoal, { limit: 100 }).events.length;
+    installHostUiText();
     assert.throws(
-      () => data.app.goalEvents.report({
+      () => runWithLocale("en", () => data.app.goalEvents.report({
         project_id: BOARD, goal_id: combinedGoal, actor_id: "runtime-1", actor_kind: "runtime", idempotency_key: "combo-bad",
         events: [{
           type_id: "delivery", type_version: 1, title: "应回滚", fields: { piece: "入口" },
         }],
-        progress: { summary: "坏字段", unexpected: true } as never,
-      }),
-      (error: unknown) => error instanceof ActionError && error.code === "goals.event_report.unknown_progress_field",
+        progress: { summary: "坏字段", unexpected: true, extra: false } as never,
+      })),
+      (error: unknown) => {
+        assert.ok(error instanceof ActionError);
+        assert.equal(error.code, "goals.event_report.unknown_progress_field");
+        assert.equal(error.text_key, "goals.error.event-report.unknown-progress-field");
+        assert.deepEqual(error.text_args, { fields: { kind: "list", items: ["unexpected", "extra"] } });
+        assert.deepEqual(error.details, { fields: ["unexpected", "extra"] });
+        return true;
+      },
     );
     assert.equal(data.app.goalEvents.listEvents(BOARD, combinedGoal, { limit: 100 }).events.length, beforeBad);
   } finally {
@@ -614,12 +623,12 @@ test("restarted Host reads the same owner, summary staleness and work status", (
   }
 });
 
-function attempt<T>(operation: () => T): { accepted: true; result: T } | { accepted: false; code: string; message: string } {
+function attempt<T>(operation: () => T): { accepted: true; result: T } | { accepted: false; code: string; text_key?: string } {
   try {
     return { accepted: true, result: operation() };
   } catch (error) {
-    const failure = error as { code?: string; message: string };
-    return { accepted: false, code: String(failure.code ?? ""), message: failure.message };
+    const failure = error as { code?: string; text_key?: string };
+    return { accepted: false, code: String(failure.code ?? ""), text_key: failure.text_key };
   }
 }
 
@@ -809,7 +818,7 @@ test("complete then cancel then resume stays consistent; invalid kind has no wri
 test("plugins-10 Goals' own records keep no sentence of Goals': they are named when read, in the reader's language, and its refusals name their words", () => {
   installHostUiText();
   const data = fixture();
-  const words = registeredBuiltinText(goalsManifest);
+  const words = pluginPackageText(goalsManifest);
   assert.ok(words);
   const read = <T>(locale: string, operation: () => T): T => runWithLocale(locale, () => runWithRegisteredText(words, operation));
   try {
@@ -1293,9 +1302,7 @@ test("stale agreement_change approval is rejected after the outcome it was shown
       conclusion: "批准之前展示的结果变化",
       effects: [{ kind: "authorize_agreement_change" }],
     }));
-    assert.equal(stale.accepted, false);
-    assert.equal((stale as { code: string }).code, "goals.event_decision.stale_commitment");
-    assert.match((stale as { message: string }).message, /变化|变更|匹配|过期|基线/);
+    assert.deepEqual(stale, { accepted: false, code: "goals.event_decision.stale_commitment", text_key: "goals.error.event-decision.stale-commitment" });
     const afterApprove = data.app.goalEvents.readState(BOARD, goalId);
     assert.equal(afterApprove.observed_event_cursor, beforeApprove.observed_event_cursor);
     assert.equal(afterApprove.agreement.outcome, "支持购买后退款并能查询进度");
@@ -2234,7 +2241,7 @@ test("D0193 decision JOIN and owner state remain isolated by project and Goal", 
   } finally { close(data); }
 });
 
-test("RISK-03 a concern cites other plugins' objects (at most eight, each once) and keeps them when read back", () => {
+test("RISK-03 a concern cites every object given, each once, and keeps them when read back", () => {
   const data = fixture();
   try {
     const created = data.app.goalEvents.createIntent({
@@ -2254,9 +2261,9 @@ test("RISK-03 a concern cites other plugins' objects (at most eight, each once) 
     const read = data.app.goalEvents.readState(BOARD, goalId).concerns;
     assert.deepEqual(read.map((concern) => concern.cited_subjects).sort((a, b) => b.length - a.length), [[{ kind: "risk", id: "r-1" }, { kind: "risk", id: "r-2" }], []]);
     const nine = Array.from({ length: 9 }, (_, at) => ({ kind: "risk", id: `r-${at}` }));
-    assert.equal((open("con-nine", nine) as { code?: string }).code, "goals.event_concern.cited_subject_invalid");
+    assert.deepEqual((open("con-nine", nine) as { result?: { concern: { cited_subjects: unknown } } }).result?.concern.cited_subjects, nine, "no count refuses a citation");
     assert.equal((open("con-blank", [{ kind: "risk", id: " " }]) as { code?: string }).code, "goals.event_concern.cited_subject_invalid");
-    assert.equal(data.app.goalEvents.readState(BOARD, goalId).concerns.length, 2, "a refused concern writes nothing");
+    assert.equal(data.app.goalEvents.readState(BOARD, goalId).concerns.length, 3, "a refused concern writes nothing");
   } finally {
     close(data);
   }

@@ -49,7 +49,7 @@ test("project folders are readable through one action id by the person and by ex
   assert.equal(listed.outcome, "directory"); assert.deepEqual(listed.entries.map(entry => entry.name), ["plan.md"]);
   const text = await client.invoke(user, file, { workspace_id: workspace.workspace_id, path: ["docs", "plan.md"], kind: "text" }) as { outcome: string; text: string };
   assert.equal(text.outcome, "text"); assert.match(text.text, /先修导出/);
-  await assert.rejects(client.invoke(user, file, { workspace_id: workspace.workspace_id, path: ["..", "outside.txt"], kind: "text" }), /无效/, "a path outside the folder is refused, never read");
+  await assert.rejects(client.invoke(user, file, { workspace_id: workspace.workspace_id, path: ["..", "outside.txt"], kind: "text" }), { code: "work.workspace.invalid_path", text_key: "common.error.invalid" }, "a path outside the folder is refused, never read");
   const other = await client.invoke(user, file, { workspace_id: "another-folder", path: ["docs", "plan.md"], kind: "text" }) as { outcome: string };
   assert.notEqual(other.outcome, "text", "a folder of another project is never read");
   const summary = await client.invoke(user, git, { workspace_id: workspace.workspace_id, kind: "summary" }) as { outcome: string; branch: string | null };

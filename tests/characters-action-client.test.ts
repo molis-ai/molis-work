@@ -4,6 +4,7 @@ import test from "node:test";
 import { characterActionClient } from "../apps/workbench/src/browser/characters/action-client.ts";
 import { format, installTextForTest, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { shippedPack } from "./fixtures/shipped-language-file.js";
+import { pageRequest } from "./fixtures/page-request.js";
 
 type ActionHost = Parameters<typeof characterActionClient>[0];
 
@@ -80,8 +81,11 @@ test("BCRC-02 current action controls keep the exact draft choice when the catal
   });
   const file = new URL("../apps/workbench/resources/locales/zh.json", import.meta.url);
   const restore = installTextForTest({ locale: "zh", packs: [shippedPack(file)] });
-  Object.assign(globalThis, { t: uiText, format });
-  t.after(() => { restore(); Reflect.deleteProperty(globalThis, "t"); Reflect.deleteProperty(globalThis, "format"); });
+  // The page's request helper with the shared failure view: a failed read shows in its words, here the read's own `Error`.
+  const molisWorkRequest = pageRequest({ fetch: async () => { throw new Error("no network in this test"); }, origin: "http://127.0.0.1:1",
+    token: () => "", newKey: () => "key", readText: uiText.text });
+  Object.assign(globalThis, { t: uiText, format, molisWorkRequest });
+  t.after(() => { restore(); for (const name of ["t", "format", "molisWorkRequest"]) Reflect.deleteProperty(globalThis, name); });
 
   const { q, inherit, field, list, status, refresh } = actionParts();
   const chosen = { capability_id: "generated.82933d7e.notes.add", provider_id: "plugin:x" };
@@ -123,7 +127,7 @@ test("BCRC-02 current action controls keep the exact draft choice when the catal
   assert.equal(unavailable.checked, true);
   assert.equal(unavailable.dataset.available, "false");
   assert.match(list.children.at(-1)?.children[1]?.textContent ?? "", /原能力、版本或授权不可用/);
-  assert.equal(view.describe([chosen]), chosen.capability_id + " · plugin:x");
+  assert.equal(view.describe([chosen]), "不可用能力");
 
   view.controls(true);
   assert.equal(inherit.disabled, true);

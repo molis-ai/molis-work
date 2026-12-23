@@ -82,16 +82,19 @@ test("UIC-03 UIC-12 UIV-17: delivery reaches the round as chosen, is refused whe
   assert.deepEqual(store.requests.read("web-user", pendingId), { state: "sent", result: started });
 
   await asked.promise;
-  await assert.rejects(service.send({ work_id: workId, text: "回答", request_id: id("answer"), target: "answer", delivery: "next-boundary" }, {}), code("assistant.invalid"), "UIC-12 an answer takes no delivery");
+  const invalid = { work_id: workId, text: "回答", request_id: id("answer"), target: "answer", delivery: "next-boundary" as const };
+  await assert.rejects(service.send(invalid, {}), code("assistant.invalid"), "UIC-12 an answer takes no delivery");
   // An HTTP body is not typed: a value outside the three is refused, not taken as the default.
   const unknownValue = JSON.parse('{"delivery":"now"}') as { delivery: "interrupt" };
   await assert.rejects(service.send({ work_id: workId, text: "现在", request_id: id("unknown"), ...unknownValue }, {}), code("assistant.invalid"), "UIC-12 an unknown value is refused");
+  await assert.rejects(service.send({ work_id: workId, text: "改方向", request_id: id("other-run"), delivery: "interrupt", steer_run_id: "previous-run" }, {}), code("assistant.stale"), "CUI-17 the wrong round cannot be interrupted");
+  await assert.rejects(service.send({ work_id: workId, text: "下一轮", request_id: id("targetless"), delivery: "after-run", steer_run_id: "" }, {}), code("assistant.invalid"));
   assert.equal(sent.length, 0, "UIC-12 nothing reached the round");
 
   // UIC-03: each choice reaches the runtime as made; absent stays 补充.
   assert.equal((await service.send({ work_id: workId, text: "顺便列出风险", request_id: id("plain") }, {})).outcome, "steered");
   assert.equal((await service.send({ work_id: workId, text: "做完再加一页总结", request_id: id("later"), delivery: "after-run" }, {})).outcome, "queued", "UIV-17 下一轮再做 waits in the session");
-  assert.equal((await service.send({ work_id: workId, text: "改成按项目分组", request_id: id("now"), delivery: "interrupt" }, {})).outcome, "steered");
+  assert.equal((await service.send({ work_id: workId, text: "改成按项目分组", request_id: id("now"), steer_run_id: started.run_id, delivery: "interrupt" }, {})).outcome, "steered");
   assert.deepEqual(sent.map(input => [input.text, input.mode]), [["顺便列出风险", undefined], ["做完再加一页总结", "after-run"], ["改成按项目分组", "interrupt"]], "UIC-03 the mode reaches the runtime as chosen");
 
   held.resolve();
@@ -111,14 +114,14 @@ test("UIC-03 UIC-12 UIV-17: delivery reaches the round as chosen, is refused whe
   const key = id("fixed"), inputs = new AssistantInputs();
   const replay = (text: string) => inputs.deliver(run, "use this reference", [
     { material_id: "page", kind: "object", title: "Original source", explicit: true, object: { kind: "note", id: "n1" }, text },
-  ], null, { answer: async () => assert.fail("no question"), send: input => send(run.ref, input) }, { id: key, delivery: "after-run" });
+  ], null, { send: input => send(run.ref, input) }, { id: key, delivery: "after-run" });
   const original = "evidence 🟢 END_MATERIALS_" + key;
   assert.equal(await replay(original), "queued");
   assert.equal(await replay(original), "queued");
   await assert.rejects(replay("replaced"), { code: "RUNTIME_IDEMPOTENCY_CONFLICT" });
   const queueBefore = (await service.read(workId)).queued_inputs!.filter(item => item.key === "send." + key);
   assert.equal(queueBefore.length, 1);
-  assert.ok(queueBefore[0]!.text.includes(original));
+  assert.equal(queueBefore[0]!.text, "use this reference", "what waits is shown in the words sent; the material goes to the model (below)");
   const noticeUses = () => homePrompts(home).uses("system:agent-host/untrusted-materials").length;
   const before = noticeUses();
   const wireCount = wires.length;

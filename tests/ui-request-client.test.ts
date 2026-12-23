@@ -1,14 +1,16 @@
 import { pageText } from "./fixtures/page-text.js";
+import { ACTION_RECOVERY_SETTINGS } from "@molis-ai/molis-work-contracts/platform/actions";
 import { UI_HOST_CLIENT_CODES } from "@molis-ai/molis-work-contracts/platform/ui";
 import assert from "node:assert/strict";
 import test from "node:test";
 import vm from "node:vm";
 import type { UiRequestFailure } from "@molis-ai/molis-work-contracts/platform/ui";
-import { pluginRequest } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { pluginRequest, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import {
   UI_REQUEST_CLIENT_SCRIPT,
   createUiFailureView,
   createUiRequest,
+  readRefusedResponse,
   type UiFailureViewPorts,
   type UiFetchInit,
   type UiRequestPorts,
@@ -102,6 +104,20 @@ test("BSH-09 the SDK keeps project request fields, refusal details and individua
   project = "";
   await assert.rejects(client("GET", "/records"), { message: "missing project" });
   assert.equal(seen.length, 4);
+  // 104-2: the same intent sent again carries its one key, so a write the Host already did is refused as done, not done twice.
+  project = "p/一";
+  await failureOf(client("POST", "/records", body, undefined, "same-intent-key"));
+  await failureOf(client("POST", "/records", body, undefined, "same-intent-key"));
+  await failureOf(client("POST", "/records", body));
+  const keys = seen.slice(4).map(one => new Headers(one.init.headers as HeadersInit).get("x-molis-work-idempotency-key"));
+  assert.deepEqual(keys.slice(0, 2), ["same-intent-key", "same-intent-key"]);
+  assert.ok(keys[2] && keys[2] !== "same-intent-key", "without one every request gets a new key");
+  // The step a failure names is read as a field, never from words; it is any string the failure names (the failure view offers only the
+  // steps it knows), and none is null.
+  assert.equal(stepOf(Object.assign(new Error("x"), { recovery: "open_model_settings" })), "open_model_settings");
+  assert.equal(stepOf(Object.assign(new Error("x"), { recovery: "reinstall" })), "reinstall");
+  assert.equal(stepOf(new Error("x")), null);
+  assert.equal(stepOf(null), null);
 });
 
 test("a read carries no control token and no one-time key, and is never cached", async () => {
@@ -215,6 +231,21 @@ test("an answer without an explanation uses the caller's fallback, then a neutra
   assert.equal(none.code, "ui_host.uncoded");
 });
 
+test("an interrupted error envelope cannot decide a write, while a named refusal keeps its own step", async () => {
+  for (const fragment of ["", '{"code":"things.pending"', "<html>Bad gateway</html>", "{}", "[]"]) {
+    const { request } = harness(() => new Response(fragment, { status: 409 }));
+    const broken = await failureOf(request("/api/things", { body: {} }));
+    assert.equal(broken.status, 409);
+    assert.equal(broken.recovery, "check_result");
+    assert.notEqual((await failureOf(request("/api/things", { body: {}, readOnly: true }))).recovery, "check_result");
+  }
+  const partial = harness(() => new Response(JSON.stringify({ error: "未能读取结果" }), { status: 409 }));
+  const answer = await failureOf(partial.request("/api/things", { body: {} }));
+  assert.deepEqual([answer.message, answer.code, answer.recovery], ["未能读取结果", "ui_host.uncoded", "check_result"]);
+  const { request } = harness(() => new Response(JSON.stringify({ code: "things.stale", error: "已变更" }), { status: 409 }));
+  assert.equal((await failureOf(request("/api/things", { body: {} }))).recovery, null);
+});
+
 test("accept lets a chosen non-2xx status be read as the answer, as JSON or as text", async () => {
   const { request } = harness(() => new Response(JSON.stringify({ fragment: "<p>gone</p>" }), { status: 404 }));
   assert.deepEqual(await request("/api/things/1", { accept: [404] }), { fragment: "<p>gone</p>" });
@@ -231,6 +262,38 @@ test("as: response returns any status untouched and never reads the body", async
   assert.equal(seen.length, 1);
 });
 
+test("readRefusedResponse preserves structured server JSON envelopes and falls back cleanly on non-JSON or empty error bodies", async () => {
+  const forbidden = await readRefusedResponse(
+    json(403, { error: "没有权限下载", code: "actions.forbidden", call_id: CALL_ID, recovery: "open_model_settings" }),
+    "兜底文案",
+  );
+  assert.equal(Object.getPrototypeOf(forbidden), Error.prototype);
+  assert.equal(forbidden.message, "没有权限下载");
+  assert.equal(forbidden.code, "actions.forbidden");
+  assert.equal(forbidden.status, 403);
+  assert.equal(forbidden.callId, CALL_ID);
+  assert.equal(forbidden.recovery, "open_model_settings");
+
+  const gateway = await readRefusedResponse(new Response("<html>502 Bad Gateway</html>", { status: 502 }), "兜底文案");
+  assert.equal(gateway.message, "兜底文案");
+  assert.equal(gateway.code, "ui_host.uncoded");
+  assert.equal(gateway.status, 502);
+  assert.equal(gateway.callId, null);
+  assert.equal(gateway.body, "<html>502 Bad Gateway</html>");
+  assert.equal(gateway.recovery, null);
+
+  const empty = await readRefusedResponse(new Response(null, { status: 500 }), "兜底文案");
+  assert.equal(empty.message, "兜底文案");
+  assert.equal(empty.code, "ui_host.uncoded");
+  assert.equal(empty.body, null);
+
+  const aborted = Object.assign(new Error("The operation was aborted."), { name: "AbortError" });
+  await assert.rejects(
+    readRefusedResponse({ status: 500, text: async () => { throw aborted; } }, "兜底文案"),
+    error => error === aborted,
+  );
+});
+
 test("a successful answer is read as JSON (empty is null), as text, or refused when it is not JSON", async () => {
   const empty = harness(() => new Response(null, { status: 204 }));
   assert.equal(await empty.request("/api/things", { method: "DELETE" }), null);
@@ -242,6 +305,13 @@ test("a successful answer is read as JSON (empty is null), as text, or refused w
   assert.equal(failure.status, 200);
   assert.equal(failure.message, "读取失败");
   assert.equal(failure.body, "not json");
+  const damaged = await failureOf(broken.request("/api/things", { body: {} }));
+  assert.equal(damaged.code, "ui_host.invalid_response");
+  assert.equal(damaged.recovery, "check_result", "a write may already have been committed before its answer was cut off");
+  const pending = await failureOf(broken.request("/api/things", { body: {}, fallback: "请重试" }));
+  assert.deepEqual([pending.message, pending.code, pending.status, pending.recovery, pending.body],
+    [fill("common.request-client.we-can-t-tell-whether-finished-refresh-page"), "ui_host.invalid_response", 200, "check_result", "not json"]);
+  assert.notEqual((await failureOf(broken.request("/api/things", { body: {}, readOnly: true }))).recovery, "check_result");
 });
 
 test("no answer: a read says the service cannot be reached, a write says the outcome is unknown; neither is retried", async () => {
@@ -258,6 +328,8 @@ test("no answer: a read says the service cannot be reached, a write says the out
   const removal = await failureOf(request("/api/things/1", { method: "DELETE" }));
   assert.equal(removal.code, "ui_host.outcome_unknown", "a delete is a write");
   assert.equal(calls, 3, "one try each, whatever went wrong");
+  // The step each names for the person: asking again is safe for a read, a write is checked before anything else.
+  assert.deepEqual([read.recovery, write.recovery, removal.recovery], ["retry", "check_result", "check_result"]);
   for (const message of [read.message, write.message]) assert.doesNotMatch(message, /Failed to fetch/, "no browser English");
 });
 
@@ -314,13 +386,16 @@ class FakeNode {
   readonly classList = { add: (name: string) => { this.classes.add(name); }, remove: (name: string) => { this.classes.delete(name); } };
   get textContent(): string { return this.own + this.children.map(child => child.textContent).join(""); }
   set textContent(value: string | null) { this.own = value ?? ""; for (const child of this.children) child.parent = null; this.children = []; }
-  append(node: FakeNode) { node.parent = this; this.children.push(node); }
+  append(node: FakeNode | string) { const child = typeof node === "string" ? Object.assign(new FakeNode(), { own: node }) : node; child.parent = this; this.children.push(child); }
   remove() { if (this.parent) this.parent.children = this.parent.children.filter(child => child !== this); this.parent = null; }
   setAttribute(name: string, value: string) { this.attributes.set(name, value); }
   getAttribute(name: string) { return this.attributes.get(name) ?? null; }
   addEventListener(type: string, listener: () => void) { this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]); }
   fire(type: string) { for (const listener of this.listeners.get(type) ?? []) listener(); }
-  closest(selector: string): FakeNode | null { return selector === "[data-molis-call-id]" && this.attributes.has("data-molis-call-id") ? this : null; }
+  closest(selector: string): FakeNode | null {
+    const attribute = selector.slice(1, -1);
+    return attribute.startsWith("data-molis-") && this.attributes.has(attribute) ? this : null;
+  }
   get button(): FakeNode | undefined { return this.children[0]; }
 }
 
@@ -362,6 +437,39 @@ test("show() writes the message and, when the Host gave a call ID, a diagnostic 
   view.show(box, new Error("换一条提示"));
   assert.equal(box.children.length, 0, "a new message replaces the old button");
   assert.equal(box.own, "换一条提示");
+});
+
+test("104-2 show() offers the one next step the failure names: the platform's settings as a link, the page's own steps only when given", () => {
+  const view = createUiFailureView(viewPorts().ports);
+  const document = { documentElement: { dataset: {} as Record<string, string | undefined> }, click: (_event: { target: unknown }) => {},
+    addEventListener(_type: "click", listener: (event: { target: unknown }) => void) { this.click = listener; } };
+  view.install(document);
+  const box = new FakeNode();
+  const failing = (recovery: string | null, callId: string | null = null) => Object.assign(new Error("没能完成"), { code: "x.y", status: 503, callId, body: null, recovery });
+  const actions = () => box.children[0]!.children.filter(child => child.attributes.size > 0);
+  view.show(box, failing("open_model_settings", CALL_ID));
+  assert.deepEqual(actions().map(child => [child.getAttribute("data-molis-failure-step"), child.getAttribute("href"), child.getAttribute("data-molis-call-id")]),
+    [["open_model_settings", ACTION_RECOVERY_SETTINGS.open_model_settings, null], [null, null, CALL_ID]], "the settings link, then the diagnostic ID");
+  assert.equal(actions()[0]!.textContent, fill("common.recovery.open-model-settings"));
+  assert.equal(box.textContent, `没能完成 ${fill("common.recovery.open-model-settings")} 诊断编号 ${CALL_ID.slice(0, 8)}`, "a word space parts each part from the next");
+  view.show(box, failing("reconnect"));
+  assert.equal(actions()[0]!.getAttribute("href"), ACTION_RECOVERY_SETTINGS.reconnect);
+  assert.equal(actions()[0]!.getAttribute("type"), null, "a link, not a button");
+  // A page's own step appears only when the failure names it and the page gives it, and a click runs exactly that.
+  const ran: string[] = [];
+  const steps = { retry: () => ran.push("retry"), retry_save: () => ran.push("retry_save"), check_result: () => ran.push("check_result") };
+  view.show(box, failing("retry_save"), undefined, steps);
+  assert.equal(actions()[0]!.getAttribute("data-molis-failure-step"), "retry_save");
+  assert.equal(actions()[0]!.getAttribute("type"), "button");
+  document.click({ target: actions()[0] });
+  assert.deepEqual(ran, ["retry_save"]);
+  view.show(box, failing("check_result"), undefined, { retry: () => ran.push("retry") });
+  assert.equal(box.children.length, 0, "an unknown outcome never gets the page's retry: only checking the result, which this page did not give");
+  view.show(box, failing(null), undefined, steps);
+  assert.equal(box.children.length, 0, "no step is offered that the failure did not name");
+  assert.equal(box.own, "没能完成", "and nothing follows the message");
+  view.show(box, failing("adjust_materials"), undefined, steps);
+  assert.equal(box.children.length, 0, "a step the page cannot carry out is not offered");
 });
 
 test("show() adds no button when there is no call ID: the page's own errors, browser errors and unlookable failures", () => {
@@ -448,6 +556,24 @@ test("toast(): an error toast with a diagnostic ID stays about eight seconds and
   assert.ok(!toast.classes.has("is-visible"));
   assert.equal(toast.style.pointerEvents, "", "gone, it no longer takes the pointer");
   assert.equal(toast.children.length, 0, "and its button can no longer be tabbed to");
+});
+
+test("104-2 toast(): a toast with a step and an ID is held like one with an ID, and hiding it takes both away", () => {
+  const { ports, clock } = viewPorts();
+  const view = createUiFailureView(ports);
+  const toast = new FakeNode();
+  view.toast(toast, Object.assign(new Error("没能完成"), { code: "x.y", status: 503, callId: CALL_ID, body: null, recovery: "open_model_settings" }), "兜底", { ms: 2200 });
+  assert.deepEqual(toast.children.filter(child => child.attributes.size > 0).map(child => child.getAttribute("data-molis-failure-step") ?? child.getAttribute("data-molis-call-id")),
+    ["open_model_settings", CALL_ID]);
+  assert.equal(toast.style.pointerEvents, "auto");
+  clock.tick(8100);
+  assert.ok(!toast.classes.has("is-visible"));
+  assert.equal(toast.children.filter(child => child.attributes.size > 0).length, 0, "nothing hidden stays reachable by keyboard or read aloud");
+  view.toast(toast, Object.assign(new Error("没能完成"), { code: "x.y", status: 503, callId: null, body: null, recovery: "reconnect" }), "兜底", { ms: 2200 });
+  clock.tick(2300);
+  assert.ok(toast.classes.has("is-visible"), "a step alone holds the toast as an ID does");
+  clock.tick(6000);
+  assert.equal(toast.children.length, 0);
 });
 
 test("toast(): an error without an ID keeps the page's own time and is never held", () => {
@@ -643,4 +769,56 @@ test("protected GET sends the page control token only to its own origin", async 
   assert.deepEqual(seen[0]!.init.headers, { "x-molis-work-page-session": "page-control" });
   await assert.rejects(request("https://outside.invalid/api/account/session", {control: true}), { code: "ui_host.cross_origin" });
   assert.equal(seen.length, 1);
+});
+
+test("UXP-12 Home, side and independent pages carry appearance, feedback and keyboard handling", async () => {
+  const { installHostUiText, createLocalHostWorkbenchRenderer, pagePluginDirectory, htmlLang } = await import("@molis-ai/molis-work-app-local-host");
+  const { runWithLocale, readText } = await import("@molis-ai/molis-work-host-base");
+  const { desktopWorkbenchRendererPorts } = await import("@molis-ai/molis-work-app-desktop");
+  const { renderHomePluginPage, renderPluginDocumentShell, renderPluginFrameClientScript } = await import("@molis-ai/molis-work-app-workbench");
+  const { SERVER_SNAPSHOT } = await import("./fixtures/ui-files-samples.js");
+  const { PAGE_REGISTRATIONS } = await import("./fixtures/shipped-registrations.js");
+  const { builtinPluginUuid } = await import("./fixtures/builtin-plugin-uuids.js");
+  const { MICRO_INTERACTION_CLIENT_SCRIPT, CRAFT_FINISH_CLIENT_SCRIPT, REFLOW_CLIENT_SCRIPT, STATE_RING_CLIENT_SCRIPT, COPY_FEEDBACK_CLIENT_SCRIPT, FEEDBACK_CLIENT_SCRIPT,
+    FIELD_FIT_CLIENT_SCRIPT, ROVING_FOCUS_CLIENT_SCRIPT, FLOATING_DETAILS_CLIENT_SCRIPT, TIP_CLIENT_SCRIPT } = await import("@molis-ai/molis-work-design-system");
+  installHostUiText();
+  runWithLocale("zh", () => {
+    const TOKEN = "page-control-token-0123456789abcdef";
+    const appearance = { snapshot: SERVER_SNAPSHOT, stylesheet: "/assets/ui-skin/soft-workbench-1.css",
+      selection: { skin: SERVER_SNAPSHOT.skin, font: { policy: "follow-skin" as const }, mono: null } };
+    const renderer = createLocalHostWorkbenchRenderer(desktopWorkbenchRendererPorts, false, {
+      current: () => appearance, choices: () => { throw new Error("no settings picker in a side panel"); },
+    });
+    const programs = [FIELD_FIT_CLIENT_SCRIPT, ROVING_FOCUS_CLIENT_SCRIPT, FLOATING_DETAILS_CLIENT_SCRIPT, TIP_CLIENT_SCRIPT];
+    const frameMarkers = ["textarea[data-fit]", "molisFit", "[role^=menuitem]", "^(absolute|fixed)$", ".mw-capsule__state"];
+    const entry = PAGE_REGISTRATIONS.find(candidate => candidate.manifest.plugin_uuid === builtinPluginUuid("todo"));
+    assert.ok(entry, "the Todo plugin is a Home plugin with a page of its own");
+    const home = renderHomePluginPage(entry, "<section data-work-surface></section>", null, TOKEN, { readText, htmlLang, appearance });
+    const side = renderer.renderSideViewDocument({ projectPluginId: builtinPluginUuid("lingguang"), viewId: "side", projectId: "p1", routePrefix: "/projects/p1", enabled: [builtinPluginUuid("lingguang")], directory: pagePluginDirectory(),
+        resolve: view => ({ projection: "/projects/p1/plugins/" + view.plugin_id + "?side=side",
+          mount: { contribution_id: view.contribution_id, surface: "side", target_slot_id: "workbench.side" } }), controlToken: TOKEN });
+    assert.ok(side, "the side view is served");
+    const standalone = renderPluginDocumentShell({ plugin_id: entry.manifest.plugin_uuid, title: "Tasks", lang: "zh", project_id: "p1",
+      route_prefix: "/projects/p1", page: {}, control_token: TOKEN, authorization: { page_id: "page", storage_scope: "project" }, appearance });
+    for (const [name, html] of Object.entries({ home, side, standalone })) {
+      const head = html.slice(0, html.indexOf("</head>"));
+      const scope = head.indexOf('id="ui-environment"');
+      assert.ok(scope > 0 && head.indexOf(appearance.stylesheet, scope) > scope, name);
+      assert.ok(head.includes(JSON.stringify(appearance.snapshot)), name);
+      assert.ok(head.includes('href="' + appearance.stylesheet + '"'), name);
+      if (name === "home") continue; // Installs the cached frame's shared controls below.
+      for (const program of [MICRO_INTERACTION_CLIENT_SCRIPT, COPY_FEEDBACK_CLIENT_SCRIPT, FEEDBACK_CLIENT_SCRIPT,
+        CRAFT_FINISH_CLIENT_SCRIPT, REFLOW_CLIENT_SCRIPT, STATE_RING_CLIENT_SCRIPT]) assert.ok(html.includes(program), name);
+    }
+    const frameScript = renderPluginFrameClientScript();
+    const framePos = home.indexOf('<script src="/assets/molis-work-plugin-frame.js"></script>');
+    assert.ok(framePos >= 0, "the Home plugin page loads the cached plugin frame runtime");
+    assert.ok(home.indexOf("globalThis.molisFrameUi()", framePos) > framePos, "the Home plugin page installs shared controls through molisFrameUi()");
+    for (const marker of frameMarkers) {
+      assert.ok(frameScript.includes(marker), `the cached plugin frame runtime carries ${marker}`);
+    }
+    for (const program of programs) {
+      assert.ok(side!.includes(program), "the side view carries every shared program");
+    }
+  });
 });

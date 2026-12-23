@@ -1,23 +1,23 @@
-import type {} from "@molis-ai/molis-work-plugin-sdk";
-import type { UiPageWorkspaces, UiPageReviews, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
-import type { CodingHost } from "./main/host.js";
-import { mountCodingDirectory } from "./main/directory-mount.js";
-import { mountCodingSubtask } from "./subtask-conversation.js";
+import type { UiPageNetwork, UiPageWorkspaces, UiPageReviews, UiPluginClientHost, UiPageMessage, UiSideContext } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { CodingHost } from "./main/helpers.js";
 import { mountCoding } from "./main/mount.js";
+import { renderCodingSettings } from "./settings/document.js";
 import { mountCodingSettings } from "./settings/mcp.js";
+import { followConversationBoard, t } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { boardActions, boardHtml, paintBoard, type OpenedStages } from "./task-lines.js";
 
 /**
  * What the workbench hands Coding's bundle when it mounts a root: the shell's ports and the Host's review actions (`reviews`).
  */
-export interface CodingWorkbenchHost extends Pick<UiPluginClientHost, "onRefresh" | "invalidate" | "showToast" | "scope"> {
-  readonly root: Element;
+export interface CodingWorkbenchHost extends Pick<UiPluginClientHost, "onRefresh" | "invalidate" | "showToast" | "scope" | "route" | "projectId" | "mount" | "runs" | "boards" | "messages" | "side"> {
+  readonly root: HTMLElement;
   readonly mountPluginClient: CodingHost["mountPluginClient"];
   /** What a page says when the router refused a read for who-may-read reasons; empty for any other failure. */
   readonly readRefusal?: CodingHost["readRefusal"];
   /** The Manifest identity this page runs under, and a path under it in the current project. */
   readonly pluginId: string;
   readonly pluginRoute: CodingHost["pluginRoute"];
-  readonly confirm: CodingHost["confirm"];
+  readonly confirm: UiPluginClientHost["confirm"];
   readonly interaction: CodingHost["interaction"];
   readonly receipts: CodingHost["receipts"];
   readonly openItem?: (plugin: string, id: string, title?: string) => void;
@@ -28,6 +28,7 @@ export interface CodingWorkbenchHost extends Pick<UiPluginClientHost, "onRefresh
   readonly workspaces: UiPageWorkspaces;
   readonly invokeAction: CodingHost["invokeAction"];
   readonly reviews: UiPageReviews<Element>;
+  readonly network: UiPageNetwork<Element>;
   readonly view: CodingHost["view"];
   readonly drafts: CodingHost["drafts"];
   readonly returns: CodingHost["returns"];
@@ -35,32 +36,108 @@ export interface CodingWorkbenchHost extends Pick<UiPluginClientHost, "onRefresh
 
 /**
  * Mounts Coding's isolated `srcdoc` page (`src/browser/main`); its files face is Coding's own (`main/files-face.ts`), and partner
- * plugins such as Git render strictly in their own isolated frames (`C-10`). Built with esbuild into `dist/workbench-bundle.js`.
+ * plugins such as Git render strictly in their own isolated frames (`C-10`). Built with esbuild into `dist/client.mjs`.
  */
 export function codingWorkbench(host: CodingWorkbenchHost): void {
-  const codingRoot = (host.root.matches("[data-coding-workbench]") ? host.root : host.root.querySelector("[data-coding-workbench]")) as HTMLElement | null;
-  if (!codingRoot) {
-    const settings = (host.root.matches("[data-coding-settings]") ? host.root : host.root.querySelector("[data-coding-settings]")) as HTMLElement | null;
-    if (settings) { mountCodingSettings(host, settings); return; }
-    const directory = host.root.matches("[data-coding-directory]") ? host.root : host.root.querySelector("[data-coding-directory]");
-    if (directory) mountCodingDirectory({ ...host, root: directory });
+  const { root } = host;
+  if (!(root instanceof HTMLElement)) return;
+  if (host.mount?.target_slot_id === "workbench.settings") {
+    root.innerHTML = renderCodingSettings(host.view.initial);
+    mountCodingSettings(host, root.querySelector<HTMLElement>("[data-coding-settings]")!);
     return;
   }
-  if (host.view.task) { mountCodingSubtask(host); return; }
+  if (host.side) { mountSideBoard(host); return; }
   const { mountPluginClient, readRefusal, pluginId, pluginRoute, confirm } = host;
   // What every client mounted here gets besides its own ports.
-  const lent = { mountPluginClient, readRefusal, pluginId, pluginRoute, confirm, showToast: host.showToast };
+  const lent = { root, projectId: host.projectId, route: host.route, mountPluginClient, readRefusal, pluginId, pluginRoute, confirm, showToast: host.showToast };
   const showReviews = (element: Element, refs: readonly { readonly run_id: string }[], sessionId?: string | null, workspaceId?: string | null,
     query?: { runSession?: string; limit?: number }, control?: { signal?: AbortSignal }) => host.reviews.show(element,
     { runIds: refs.map(ref => ref.run_id), sessionId, workspaceId, ...query }, { signal: control?.signal });
-  mountCoding({ ...lent, onRefresh: host.onRefresh, view: host.view, interaction: host.interaction, receipts: host.receipts, drafts: host.drafts, returns: host.returns,
+  mountCoding({ ...lent, onRefresh: host.onRefresh, runs: host.runs, boards: host.boards, messages: host.messages, view: host.view, interaction: host.interaction, receipts: host.receipts, drafts: host.drafts, returns: host.returns,
     revealTask: () => { if (matchMedia("(max-width: 600px)").matches) host.hideDirectory?.(); },
-    showReviews,
+    showReviews, showNetwork: (element, session) => host.network.show(element, session),
     addWorkspace: (workspacePath: string) => host.workspaces.add(workspacePath),
     readInstructions: () => host.workspaces.readInstructions(),
     selectWorkspace: async () => undefined, invokeAction: host.invokeAction,
     openItem: (plugin: string, id: string, title?: string) => host.openItem?.(plugin, id, title),
     openBeside: (plugin: string, id: string, title?: string) => host.openBeside?.(plugin, id, title),
     surfaceFor: host.surfaceFor,
+  });
+}
+
+// Merged from browser/side-board.ts
+/** What the conversation answers the column (main/board.ts): which runtime session its board belongs to, and the task whose record is open. */
+export interface BoardAnswer { readonly session: { readonly runtime_id: string; readonly session_id: string } | null; readonly current: string | null }
+/** What the column asks of the conversation: `watch` is answered once the answer differs from `known`; `away` says the column was put away. */
+export type BoardAsk = { readonly request_id: string } & ({ readonly kind: "watch"; readonly known: BoardAnswer | null } | { readonly kind: "open"; readonly task: string } | { readonly kind: "away" });
+
+/**
+ * The task board of the Coding conversation in front, in the workbench's right column. It follows the board itself, on its own page grant;
+ * the conversation tells it only whose board, and opens a task's record in its own tabs.
+ */
+export function mountSideBoard(host: CodingWorkbenchHost): void {
+  const { root, scope, messages } = host;
+  root.innerHTML = `<div class="coding-tasks" data-coding-tasks></div>`;
+  const place = root.querySelector<HTMLElement>("[data-coding-tasks]")!, opened: OpenedStages = {};
+  let context: UiSideContext | null = null, epoch = -1, answer: BoardAnswer | null = null, asked = "", shown = false, opening: { readonly request: string; readonly task: string } | undefined;
+  let board: ReturnType<typeof followConversationBoard> | undefined, state: Parameters<typeof boardHtml>[0] = { kind: "loading" };
+
+  const ask = (command: Omit<BoardAsk, "request_id"> & Record<string, unknown>, focus = false) => {
+    if (!context) return "";
+    const request_id = crypto.randomUUID();
+    messages.send({ type: "molis:side-context-command", context_epoch: epoch, ...(focus ? { focus } : {}), command: { request_id, ...command } });
+    return request_id;
+  };
+  const open = (task: string) => { opening = { request: ask({ kind: "open", task }, true), task }; };
+  const watch = () => { asked = ask({ kind: "watch", known: answer }); };
+  const draw = () => {
+    // Not answered yet is not "no tasks": nothing is said until the conversation says whose board it is.
+    if (context && !answer) { paintBoard(place, ""); return; }
+    const empty = !answer?.session || state.kind === "board" && !state.view.tasks.length;
+    paintBoard(place, empty ? `<p class="mw-tasks__notice">${t(context ? "coding.tasks.none" : "coding.tasks.no-conversation")}</p>` : boardHtml(state, opened, answer?.current ?? undefined));
+  };
+  const follow = () => {
+    board?.stop();
+    board = undefined;
+    state = { kind: "loading" };
+    if (shown && answer?.session) board = followConversationBoard(host.boards, answer.session, next => { state = next; draw(); });
+    draw();
+  };
+  const receive = (message: UiPageMessage) => {
+    if (message.type === "molis:side-context") {
+      const next = message.context as UiSideContext | null, at = Number(message.context_epoch);
+      if (at < epoch) return;
+      const same = Boolean(context && next?.object_ref.id === context.object_ref.id);
+      context = next; epoch = at;
+      if (!same) { answer = null; opening = undefined; for (const stage of Object.keys(opened)) delete opened[stage]; follow(); }
+      // The shell forgets an ask when the conversation moves (another object, tab or pane), without a word: asked again under each context.
+      if (shown) watch();
+    } else if (message.type === "molis:side-context-result" && message.request_id === asked) {
+      asked = "";
+      if (!message.stale && message.object_id === context?.object_ref.id) {
+        const next = message.answer as BoardAnswer, moved = JSON.stringify(next.session) !== JSON.stringify(answer?.session);
+        answer = next;
+        if (moved) follow(); else draw();
+      }
+      if (shown) watch();
+    } else if (message.type === "molis:side-context-result" && message.request_id === opening?.request) {
+      const { task } = opening!;
+      opening = undefined;
+      if (message.stale) open(task);
+    }
+  };
+  const actions = boardActions(place, opened, { redraw: draw, open, readAgain: () => board?.readAgain() });
+  place.addEventListener("click", actions.click, { signal: scope.signal });
+  place.addEventListener("keydown", actions.keydown, { signal: scope.signal });
+  scope.own(messages.listen(receive));
+  scope.whenVisible(signal => {
+    shown = true;
+    messages.send({ type: "molis:side-ready" });
+    follow();
+    if (context) watch();
+    // How long a task has run is said in minutes.
+    const clock = setInterval(draw, 30_000);
+    signal.addEventListener("abort", () => clearInterval(clock), { once: true });
+    return () => { shown = false; asked = ""; ask({ kind: "away" }); follow(); };
   });
 }

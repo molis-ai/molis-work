@@ -6,7 +6,8 @@ import {join} from 'node:path';
 import test from 'node:test';
 import {syncError} from '@molis-ai/molis-work-sync-journal';
 import {ActionError} from '@molis-ai/molis-work-contracts/platform/actions';
-import {createPersonalCatalogRegistration, createPersonalEnablementRegistration, LocalPersonalSync, runWithLocale, serveSpaceSync} from '@molis-ai/molis-work-app-local-host';
+import { createPersonalCatalogRegistration, createPersonalEnablementRegistration, LocalPersonalSync, serveSpaceSync } from '@molis-ai/molis-work-app-local-host';
+import { runWithLocale } from '@molis-ai/molis-work-host-base';
 import {withMolisWorkProjectCatalog} from '@molis-ai/molis-work-app-desktop';
 import {ensureStorageSpace, personalStorageSpace} from '@molis-ai/molis-work-storage';
 
@@ -27,10 +28,10 @@ test('the sync API presents catalog refusals in the request language', async () 
     ['catalog.sync_enablement_waiting','等待项目目录同步','Waiting for the project catalog','一覧の同期を待っています'],
     ['catalog.sync_enablement_unavailable','插件启用清单暂不可用','enabled plugin list is unavailable','プラグインの一覧を利用できません'],
     ['catalog.sync_catalog_unavailable','项目资料库暂不可用','project catalog is unavailable','プロジェクト一覧を利用できません'],
-    ['catalog.sync_project_scope','当前工作空间','this workspace','このワークスペース'],
+    ['catalog.sync_project_scope','当前个人空间','this personal space','この個人スペース'],
   ] as const) {
     for (const [lang, words] of [['zh',zh],['en',en],['ja',ja]] as const) {
-      const {status,data} = await settings(lang, async () => {throw new ActionError(code,'private diagnostic');});
+      const {status,data} = await settings(lang, async () => {throw new ActionError(code,'private diagnostic', { text_key: "" });});
       assert.equal(status,409);
       assert.equal(data.code,code);
       assert.ok(data.error.includes(words), data.error);
@@ -75,7 +76,7 @@ test('journal refusals expose a stable code with its own words in every settings
     assert.equal(refusal.details?.reason,'sync.apply_failed');
     for (const [lang,words] of [['zh',zh],['en',en],['ja',ja]] as const) {
       // A saved failure can carry just the journal code, without its more specific live reason.
-      const response=await settings(lang,async()=>{throw new ActionError(refusal.code,'private diagnostic');});
+      const response=await settings(lang,async()=>{throw new ActionError(refusal.code,'private diagnostic', { text_key: "" });});
       assert.equal(response.status,409);
       assert.equal(response.data.error,words);
     }

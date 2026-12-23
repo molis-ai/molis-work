@@ -6,7 +6,7 @@ import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  RETURN_TRIP_RULES, createReturnOwner, needOfAddress, placeOf, readReturnTrips, returnGo, returnLanding, returnLink, returnRelay, returnTrip, startReturnWindow,
+  RETURN_TRIP_RULES, createReturnOwner, needOfAddress, placeOf, readReturnTrips, returnGo, returnLanding, returnLink, returnTrip, startReturnWindow,
   type ReturnOwnerEnv, type ReturnPlaceRoot, type ReturnStorage, type ReturnTrip,
 } from "@molis-ai/molis-work-app-workbench";
 import { UI_RETURN_CARRY_LIMITS } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -73,30 +73,28 @@ test("S-return-trip-source a page's return-go carries only the need and its carr
 test("S-return-trip-source ④ a pane's request is put on the pane its frame is, never the one it names", () => {
   const asked = { type: "workbench-open-settings", paneId: "pane-9", href: "/settings/models", return_id: "r-1", carry: { step: "send" },
     from: { kind: "page", mount: "m", scope: SCOPE, plugin: CODING_PLUGIN_ID, surface: CODING_PLUGIN_ID, place: { pane: "pane-9", surface: CODING_PLUGIN_ID } } };
-  const relayed = returnRelay(asked, "pane-1", CODING_PLUGIN_ID);
-  assert.deepEqual(relayed.from.place, { pane: "pane-1", surface: CODING_PLUGIN_ID }, "the place is the frame's pane");
-  assert.deepEqual(Object.keys(relayed).sort(), ["carry", "from", "href", "return_id"], "nothing else the message holds is passed on");
-  // A request that names no page's source is a trip from under the cover, still on the frame's pane.
-  assert.deepEqual(returnRelay({ href: "/settings/models", from: { kind: "assistant", work_id: "w" } }, "pane-1", CODING_PLUGIN_ID).from, { kind: "under-cover", place: { pane: "pane-1", surface: CODING_PLUGIN_ID } });
-  // A frame that is no pane's puts no place at all.
-  assert.equal(returnRelay(asked, "", CODING_PLUGIN_ID).from.place, null);
-  // The need is a model or a connection with its slot; `setup` is the platform's alone and never comes through a pane.
-  assert.deepEqual(returnRelay({ ...asked, need: { kind: "model" } }, "pane-1", CODING_PLUGIN_ID).need, { kind: "model" });
-  assert.deepEqual(returnRelay({ ...asked, need: { kind: "connection", service_id: "github", slot: { slot_id: "repo", record_key: "r-1" } } }, "pane-1", CODING_PLUGIN_ID).need,
-    { kind: "connection", service_id: "github", slot: { slot_id: "repo", record_key: "r-1" } });
-  for (const need of [{ kind: "setup", authorization_id: "a-1" }, { kind: "connection", service_id: "../x" }, { kind: "model", href: "/x" }])
-    assert.equal(returnRelay({ ...asked, need }, "pane-1", CODING_PLUGIN_ID).need, undefined, JSON.stringify(need));
+  // A page only has its port. It cannot relay an address, a source, a requested place or the platform's needs.
+  assert.equal(returnGo(asked), null);
+  const go = { type: "return-go", id: 1, need: { kind: "model" }, carry: asked.carry };
+  assert.deepEqual(returnGo(go), { id: 1, need: go.need, carry: asked.carry });
+  for (const extra of [{ from: asked.from }, { paneId: asked.paneId }, { return_id: asked.return_id }, { href: asked.href },
+    { from: { kind: "assistant", work_id: "w" } }]) assert.equal(returnGo({ ...go, ...extra }), null);
+  for (const need of [{ kind: "connection", service_id: "github", slot: { slot_id: "repo", record_key: "r-1" } },
+    { kind: "setup", authorization_id: "a-1" }, { kind: "connection", service_id: "../x" }, { kind: "model", href: "/x" }])
+    assert.equal(returnGo({ ...go, need }), null, JSON.stringify(need));
 });
 
 test("S-return-trip-source the place is the pane the page is in, computed from the trusted DOM", () => {
-  const root = (pane: string | null, frame: Record<string, string> | null | "throws"): ReturnPlaceRoot => ({
-    closest: () => pane === null ? null : { getAttribute: (name: string) => name === "data-tab-pane" ? pane : null },
+  const root = (pane: string | null, frame: Record<string, string> | null | "throws", tab?: string): ReturnPlaceRoot => ({
+    closest: selector => selector === "[data-pane-tab]" && tab ? { getAttribute: () => tab } : pane === null ? null : { getAttribute: (name: string) => name === "data-tab-pane" ? pane : null },
     ownerDocument: { get defaultView() { return { get frameElement() { if (frame === "throws") throw new Error("cross-origin"); return frame ? { getAttribute: (name: string) => frame[name] ?? null } : null; } }; } },
   });
   // Single pane: the page hangs in the outer document under its pane element.
   assert.deepEqual(placeOf(root("pane-1", null), CODING_PLUGIN_ID), { pane: "pane-1", surface: CODING_PLUGIN_ID });
-  // Split: the page is in a pane frame's document, whose own [data-tab-pane] has a random id; the frame's pane wins.
-  assert.deepEqual(placeOf(root("random-7f3a", { "data-pane-owner": "pane-1" }), CODING_PLUGIN_ID), { pane: "pane-1", surface: CODING_PLUGIN_ID });
+  for (const pane of ["pane-1", "pane-2", null]) {
+    assert.deepEqual(placeOf(root(pane, null, "tab-a"), CODING_PLUGIN_ID), { pane: "tab-a", surface: CODING_PLUGIN_ID });
+  }
+  assert.equal(placeOf(root("random-7f3a", { "data-pane-owner": "pane-1" }, "tab-a"), CODING_PLUGIN_ID), null);
   // The side panel's frame and a page held in the pool have no place.
   assert.equal(placeOf(root("random-7f3a", {}), CODING_PLUGIN_ID), null);
   assert.equal(placeOf(root(null, null), CODING_PLUGIN_ID), null);

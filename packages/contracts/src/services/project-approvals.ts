@@ -1,11 +1,12 @@
-import type { ActionSubject } from "../platform/action-subjects.js";
-import { inputSchemaFor, type FlatUnion } from "../platform/action-input.js";
+import type { ActionSubject } from "../platform/action-presentation.js";
+import { inputSchemaFor, type FlatUnion } from "../platform/action-types-meta.js";
 import type { ActionReference, InferActionInput } from "../platform/actions.js";
-import type { ReviewOwner, ReviewReference, ReviewRequest, ReviewRequirement, ReviewTarget, TrustedReviewDecisionRecord } from "../platform/reviews.js";
+import type { ReviewOwner, ReviewReference, ReviewRequest, ReviewRequirement, ReviewTarget, TrustedReviewDecisionRecord } from "../platform/placement-review-types.js";
+import type { TextRef } from "../platform/ui-surface-types.js";
+
+// ── project-approvals.ts ──
 
 export type TrustedReviewReference = ReviewReference<Extract<ReviewOwner, { kind: "trusted-decision" }> & { readonly scope: "project" }>;
-
-export type { TrustedReviewRow } from "./trusted-review-row.js";
 
 /** Exact saved request and option. A request body cannot supply the decision's actor, provenance, or target. */
 export interface TrustedReviewCommand {
@@ -26,8 +27,17 @@ export interface TrustedReviewLookup {
 export type TrustedReviewRead = TrustedReviewLookup | { readonly reference: TrustedReviewReference };
 
 /** Output of the original command owner's declared review query. Option inputs remain within Host dispatch. */
+/**
+ * A choice as its owner offers it: plain text references, which the platform binds to that owner (`tryOwnedTextRef`) and refuses if they
+ * name an owner of their own. The request the platform keeps and shows has them owned (`ReviewRequest`).
+ */
+export type OfferedReviewChoice = Omit<ReviewRequest["choices"][number], "label" | "availability"> & {
+  readonly label: TextRef;
+  readonly availability: { readonly available: true } | { readonly available: false; readonly code: string; readonly reason: TextRef };
+};
+
 export interface TrustedReviewOffer {
-  readonly request: Omit<ReviewRequest, "reference" | "decision" | "target">;
+  readonly request: Omit<ReviewRequest, "reference" | "decision" | "target" | "choices"> & { readonly choices: readonly OfferedReviewChoice[] };
   readonly target: { readonly subject: ActionSubject; readonly version: string };
   readonly commands: Readonly<Record<string, unknown>>;
   /** For objects with several distinct decision rounds, the owner gives each round its own immutable request ID. */
@@ -35,6 +45,11 @@ export interface TrustedReviewOffer {
   /** Explicit whole-object choices shown by this offer. The Host pins the subject on the original person's entry. */
   readonly whole_choices?: readonly string[];
 }
+
+/** A request as the platform keeps, shows and hashes it: its text bound to its owner. */
+export type ReviewPresentation = Omit<ReviewRequest, "reference" | "decision" | "target">;
+/** An offer after the platform bound it (`projectReviewPresentation`). */
+export type BoundReviewOffer = Omit<TrustedReviewOffer, "request"> & { readonly request: ReviewPresentation };
 
 const id = { type: "string", minLength: 1, maxLength: 240, pattern: "\\S" } as const;
 const projectOwner = {
@@ -155,7 +170,7 @@ export type ProjectTrustedDecision = TrustedReviewDecisionRecord & {
   readonly outcome_digest?: string;
   readonly review: ProjectReviewCoverage;
   /** The reviewed facts and labels the person saw, for reopening the exact decision after the owner's current state moves. */
-  readonly presentation?: TrustedReviewOffer["request"];
+  readonly presentation?: ReviewPresentation;
 };
 
 /** The selected option's exact targets and evidence. Command payloads stay with the original business owner. */
@@ -163,4 +178,13 @@ export interface ProjectReviewCoverage {
   readonly target: ReviewTarget;
   readonly requirements: readonly (Pick<ReviewRequirement, "id" | "version" | "target" | "evidence"> &
     { readonly disposition: "accepted" | "returned" })[];
+}
+
+// ── trusted-review-row.ts ──
+
+/** The sandbox writer compares this declared owner row with the frozen review target at BEGIN IMMEDIATE. */
+export interface TrustedReviewRow {
+  readonly table: string;
+  readonly id_column: string;
+  readonly version_column: string;
 }

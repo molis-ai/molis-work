@@ -1,0 +1,104 @@
+interface SearchEngines {
+  engines: { name: string; id: string }[];
+  selected: string;
+}
+/** The sentences for web search are part of the connections page, which mounts them again each time it is read again. */
+export function mount(root: HTMLElement | null, connected: (id: string, service: string, message: string) => Promise<void>) {
+  if (!root || root.dataset.webSearchBound) return;
+  root.dataset.webSearchBound = "1";
+  const said = root.querySelector<HTMLElement>("[data-web-search-said]")!,
+    error = root.querySelector<HTMLElement>("[data-web-search-error]")!;
+  const select = root.querySelector<HTMLSelectElement>("[data-browser-search-engine]")!;
+  const engineError = root.querySelector<HTMLElement>("[data-search-engine-error]")!;
+  let savedEngine = "";
+  const engineFailed = (failure: unknown) => {
+    engineError.hidden = false;
+    molisWorkRequest.show(engineError, failure);
+  };
+  if (select) {
+    molisWorkRequest<SearchEngines>("/api/browser/search-engine")
+      .then((view) => {
+        for (const engine of view.engines) select.add(new Option(engine.name, engine.id));
+        savedEngine = view.selected || "";
+        select.value = savedEngine;
+        select.disabled = false;
+      })
+      .catch(engineFailed);
+    select.addEventListener("change", async () => {
+      select.disabled = true;
+      engineError.hidden = true;
+      try {
+        const view = await molisWorkRequest<SearchEngines>("/api/browser/search-engine", {
+          method: "POST",
+          body: { engine: select.value },
+        });
+        savedEngine = view.selected;
+      } catch (failure) {
+        engineFailed(failure);
+      } finally {
+        select.value = savedEngine;
+        select.disabled = false;
+      }
+    });
+  }
+  const pick = root.querySelector<HTMLSelectElement>("[data-web-search-pick]");
+  if (!pick) return;
+  let saved = pick.value;
+  const forms = [...root.querySelectorAll<HTMLFormElement>("[data-web-search-key]")];
+  const say = (message: string) => {
+    said.hidden = !message;
+    said.textContent = message;
+  };
+  const use = async (id: string, name: string) => {
+    const view = await molisWorkRequest<{ default_source: string }>("/api/settings/web-search/default", { method: "POST", body: { source_id: id } });
+    saved = view.default_source;
+    root.dataset.webSearchDefault = saved;
+    root.querySelector(".connection-say.is-needed")?.remove();
+    const message = globalThis.t.text("workbench.connection-lines.search-now", { source: name });
+    say(message);
+    return message;
+  };
+  const attempt = async (run: () => Promise<unknown>) => {
+    pick.disabled = true;
+    error.hidden = true;
+    say("");
+    try {
+      await run();
+    } catch (failure) {
+      error.hidden = false;
+      molisWorkRequest.show(error, failure);
+    } finally {
+      pick.value = saved;
+      pick.disabled = false;
+    }
+  };
+  pick.addEventListener("change", () => {
+    const option = pick.selectedOptions[0]!;
+    const form = option.dataset.state === "not_connected" ? forms.find((entry) => entry.dataset.webSearchKey === option.dataset.service) : undefined;
+    for (const entry of forms) entry.hidden = entry !== form;
+    if (!form) return void attempt(() => use(option.value, option.textContent!));
+    // Searches keep the source they have until this one has a key that works.
+    error.hidden = true;
+    say("");
+    form.querySelector("input")!.focus();
+  });
+  for (const form of forms)
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const key = form.querySelector("input")!, service = form.dataset.webSearchKey!, name = form.dataset.serviceTitle!;
+      void attempt(async () => {
+        const made = await molisWorkRequest<{ connection: { connection_id: string } }>("/api/settings/connectors/connections", {
+          method: "POST",
+          body: { service_id: service, generation: form.dataset.serviceGeneration, display_name: name, token: key.value.trim() },
+        });
+        key.value = "";
+        form.hidden = true;
+        const option = [...pick.options].find((entry) => entry.dataset.service === service && entry.dataset.state === "not_connected")!;
+        option.value = made.connection.connection_id;
+        option.dataset.state = "ready";
+        const message = await use(option.value, name);
+        // The key made a new account: the page is read again so that it has its line.
+        await connected(option.value, service, message);
+      });
+    });
+}

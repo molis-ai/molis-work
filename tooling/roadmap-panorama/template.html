@@ -611,7 +611,7 @@ function renderDetail(id){
     const body=el('div','it-b');body.append(...itemBody(i,free));
     d.append(su,body);its.append(d)});
   const iss=sec(`交付项 ${b.items.length}`,its);
-  if(b.merged+b.skipped<b.items.length)iss.append(el('p','d-note','合入前在交付 PR 里只更新交付状态表中本项的一行。三个视图自动同步。'));
+  if(b.merged+b.skipped<b.items.length)iss.append(el('p','d-note','开工先建 Draft PR 占位；合入前在 PR 正文末尾写交付回执块，合入 main 后自动同步三个视图（不再手改 delivery-status.json）。'));
   const ch=el('div','d-sec chain');
   const u=el('div'),d=el('div');const nu=reach(id,up).size,nd=reach(id,down).size;
   u.append(el('h4','u',id===D.final?'要先完成':`要先完成（上游共 ${nu} 批）`),id===D.final?el('div','none','本期纳入对账的本机交付，不含后续独立批次、服务端批和发行批'):chipList(sorted(up[id]),'没有前置'));
@@ -800,7 +800,7 @@ function showPop(a){
 }
 function itemBody(i,free,hasSource=false){
   const out=[];
-  if(i.unrecordedPrs.length)out.push(el('p','ib-n','合入前在交付 PR 中核对状态表。当前主干尚未登记 '+i.unrecordedPrs.map(n=>'#'+n).join('、')+'。'));
+  if(i.unrecordedPrs.length)out.push(el('p','ib-n','合入前请在 PR 正文补齐交付回执块（<!-- delivery ... -->），合入 main 后自动结算：'+i.unrecordedPrs.map(n=>'#'+n).join('、')+'。'));
   if(i.dependencyReview)out.push(el('p','ib-n',i.dependencyReview));
   for(const r of i.externalPrereqs||[]){
     const p=el('div','ib-n');

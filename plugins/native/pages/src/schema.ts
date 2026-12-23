@@ -1,10 +1,6 @@
 import { MarkSpec, Node, NodeSpec, Schema } from "prosemirror-model";
-import { EMPTY_PAGES_BODY } from "./empty.js";
-import { calloutIconFor, safePagesCalloutIcon, safePagesCalloutTone } from "./callout.js";
-import { safePagesLanguage } from "./code-language.js";
-import { bookmarkLabel, imageAlt, safePagesBookmarkTitle, safePagesHref, safePagesImageCaption, safePagesImageSrc, safePagesImageWidth } from "./link.js";
-import { safePagesTone } from "./tone.js";
-import { cardDom } from "./card-content.js";
+import { heldPictures, pictureAddress } from "./picture-refs.js";
+import { EMPTY_PAGES_BODY, bookmarkLabel, calloutIconFor, cardDom, imageAlt, readPagesText as localized, safePagesBookmarkTitle, safePagesCalloutIcon, safePagesCalloutTone, safePagesHref, safePagesImageCaption, safePagesImageSrc, safePagesImageWidth, safePagesLanguage, safePagesTone } from "./schema-attrs.js";
 
 const MIN_COLUMN_WIDTH = 80;
 const MAX_COLUMN_WIDTH = 640;
@@ -53,6 +49,8 @@ export function safePagesHeadingLevel(value: unknown): 1 | 2 | 3 {
   if (raw >= 3) return 3;
   return 2;
 }
+
+const pictureOf = (img: Element | null) => safePagesImageSrc(pictureAddress(img));
 
 const NOTE = { note: { default: "" } };
 
@@ -233,7 +231,7 @@ const nodes = {
       getAttrs: (dom) => {
         const el = dom as HTMLElement;
         const img = el.querySelector("img");
-        const src = safePagesImageSrc(img?.getAttribute("src"));
+        const src = pictureOf(img);
         return {
           src,
           alt: img?.getAttribute("alt") || imageAlt(src),
@@ -246,7 +244,7 @@ const nodes = {
       priority: 60,
       getAttrs: (dom) => {
         const el = dom as HTMLElement;
-        const src = safePagesImageSrc(el.getAttribute("src"));
+        const src = pictureOf(el);
         return {
           src,
           alt: el.getAttribute("alt") || imageAlt(src),
@@ -257,7 +255,7 @@ const nodes = {
     }],
     toDOM: (node) => {
       const src = safePagesImageSrc(node.attrs.src);
-      const alt = String(node.attrs.alt || imageAlt(src) || "图片");
+      const alt = String(node.attrs.alt || imageAlt(src) || localized("pages.media.image", "Image"));
       const width = safePagesImageWidth(node.attrs.width);
       const caption = safePagesImageCaption(node.attrs.caption);
       const sized: Record<string, string> = { class: "pages-image" };
@@ -268,7 +266,7 @@ const nodes = {
       if (caption) sized["data-pages-caption"] = caption;
       const media = !src
         ? ["div", domAttrs(node, { ...sized, class: "pages-image is-broken" }), alt] as const
-        : ["img", domAttrs(node, { ...sized, src, alt, "data-pages-image": "1" })] as const;
+        : ["img", domAttrs(node, { ...sized, ...(src.startsWith("picture:") ? { "data-pages-picture": src, ...(heldPictures.has(src) ? { src: heldPictures.get(src)! } : {}) } : { src }), alt, "data-pages-image": "1" })] as const;
       if (!caption) return media;
       return ["figure", domAttrs(node, { class: "pages-image-frame", "data-pages-image": "1" }), media, ["figcaption", { class: "pages-image-caption" }, caption]];
     },
@@ -289,7 +287,7 @@ const nodes = {
     }],
     toDOM: (node) => {
       const href = safePagesHref(node.attrs.href);
-      const title = safePagesBookmarkTitle(node.attrs.title) || bookmarkLabel(href) || "链接";
+      const title = safePagesBookmarkTitle(node.attrs.title) || bookmarkLabel(href) || localized("pages.media.link", "Link");
       if (!href) return ["div", domAttrs(node, { class: "pages-bookmark" }), title];
       return ["a", domAttrs(node, {
         class: "pages-bookmark",

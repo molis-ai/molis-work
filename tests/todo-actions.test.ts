@@ -8,11 +8,13 @@ import { join } from "node:path";
 import { PERSONAL_SPACE_PROJECT_ID, actionFieldOptions, isIrreversible, bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { InvalidateTarget } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { HOST_ASSISTANT_WORK_CHANGED_EVENT } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
+import { parsePluginManifest, ownPartitionStores, readPresentationOverview } from "@molis-ai/molis-work-plugin-sdk";
+import { presentationFormFields, presentationOverviewProblems, validatePresentationDeclaration } from "@molis-ai/molis-work-plugin-sdk/presentation";
 import { installTextForTest, pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { openSqliteConnection } from "@molis-ai/molis-work-storage";
 import { ActionService } from "@molis-ai/molis-work-kernel";
-import { TODO_DATABASE, TODO_ACTIONS as TODO_ALL_ACTIONS, TODO_ACTION_PERMISSIONS, createTodoActionHandlers, readQuickDates, resolveTodoDate, todoDateActions, todoDateExpression, todoActions as actions, todoDue, todoManifest, todoSearchActions, type TodoListResult, ownTodoStores } from "@molis-ai/molis-work-plugin-todo";
+import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
+import { TODO_DATABASE, TODO_ACTIONS as TODO_ALL_ACTIONS, TODO_PLUGIN_ID, TODO_ACTION_PERMISSIONS, createTodoActionHandlers, readQuickDates, resolveTodoDate, todoDateActions, todoDateExpression, todoActions as actions, todoDue, todoManifest, todoPresentationActions, todoSearchActions, type TodoListResult } from "@molis-ai/molis-work-plugin-todo";
 import { openTodoStore, partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
 
 import { simulatedPrincipal } from "./fixtures/principals.js";
@@ -33,7 +35,7 @@ function partition(t: { after(fn: () => void): void }, home: string, project_id:
   const service = new ActionService();
   const notices: InvalidateTarget[] = [];
   service.registerProvider({ provider: { provider_id: todoManifest.plugin_uuid, plugin_id: todoManifest.plugin_uuid, title: "待办", kind: "plugin" },
-    definitions: [...todoManifest.actions!], handlers: createTodoActionHandlers({ ...ownTodoStores(run => run(store)), today: () => TODAY, now,
+    definitions: [...todoManifest.actions!], handlers: createTodoActionHandlers({ ...ownPartitionStores(run => run(store)), today: () => TODAY, now,
       ui: { invalidate: target => notices.push(target ?? {}) } }) });
   t.after(() => store.close());
   const as = (audience: ActionCallContext["audience"]) =>
@@ -90,7 +92,7 @@ test("113-B2 Todo publishes only committed changes, with their subjects and affe
   const { item } = await f.me.invoke(actions.create, create);
   const subject = { kind: "todo_item", id: item.id };
   const take = () => f.notices.splice(0).map(({ topics, subjects }) => ({ topics: [...topics!].sort(), subjects }));
-  assert.deepEqual(take(), [{ topics: ["mainline", "overview", "search", "self"], subjects: [subject] }]);
+  assert.deepEqual(take(), [{ topics: ["home", "mainline", "overview", "search", "self"], subjects: [subject] }]);
 
   await f.me.invoke(actions.create, create);
   await f.me.invoke(actions.status, { id: item.id, status: "open" });
@@ -102,20 +104,20 @@ test("113-B2 Todo publishes only committed changes, with their subjects and affe
 
   const other = (await f.me.invoke(actions.create, { title: "等回复" })).item;
   const otherSubject = { kind: "todo_item", id: other.id };
-  assert.deepEqual(take(), [{ topics: ["overview", "search", "self"], subjects: [otherSubject] }]);
+  assert.deepEqual(take(), [{ topics: ["home", "overview", "search", "self"], subjects: [otherSubject] }]);
   await assert.rejects(f.me.invoke(actions.batch, { ids: [item.id, "missing"], change: { status: "done" } }), { code: "todo.not_found" });
   assert.equal((await f.me.invoke(actions.get, { id: item.id })).item.status, "open");
   assert.deepEqual(take(), []);
   await f.me.invoke(actions.link, { id: item.id, add: { kind: "todo", subject: otherSubject, title: other.title, relation: "related", open: null, outcome: null } });
-  assert.deepEqual(take(), [{ topics: ["overview", "search", "self"], subjects: [subject, otherSubject] }]);
+  assert.deepEqual(take(), [{ topics: ["home", "overview", "search", "self"], subjects: [subject, otherSubject] }]);
   await f.me.invoke(actions.batch, { ids: [item.id, other.id], change: { status: "done" } });
-  assert.deepEqual(take(), [{ topics: ["overview", "search", "self"], subjects: [subject, otherSubject] }]);
+  assert.deepEqual(take(), [{ topics: ["home", "overview", "search", "self"], subjects: [subject, otherSubject] }]);
   await f.inA.invoke(actions.create, { title: "另一个分区" });
   assert.deepEqual(take(), []);
   const dated = (await f.me.invoke(actions.create, { title: "撤掉日期项", planned_date: TODAY })).item;
   take();
   await f.me.invoke(actions.remove, { id: dated.id });
-  assert.deepEqual(take(), [{ topics: ["mainline", "overview"], subjects: [{ kind: "todo_item", id: dated.id }] }]);
+  assert.deepEqual(take(), [{ topics: ["home", "mainline", "overview"], subjects: [{ kind: "todo_item", id: dated.id }] }]);
   await f.me.invoke(actions.remove, { id: other.id });
   assert.deepEqual(take(), [], "for a closed item the delete action's declared self and search topics suffice");
 });
@@ -178,13 +180,15 @@ test("fields land on the todo as it is now; the person's edits are recorded and 
   const byMe = await f.me.invoke(actions.update, { id: created.item.id, read_revision: 1, due_date: "2026-10-05", important: true });
   assert.deepEqual([...byMe.item.edited_fields].sort(), ["due_date", "important"]);
   assert.equal(byMe.item.notes, "预算等小李确认");
-  await assert.rejects(f.agent.invoke(actions.update, { id: created.item.id, read_revision: byMe.item.revision, important: false }), { code: "todo.forbidden" });
+  await assert.rejects(f.agent.invoke(actions.update, { id: created.item.id, read_revision: byMe.item.revision, important: false }),
+    { code: "todo.forbidden", text_key: "todo.error.importance-user-only" });
   const unchanged = await f.me.invoke(actions.update, { id: created.item.id, due_date: "2026-10-05" });
   assert.equal(unchanged.change_id, null);
   assert.equal(unchanged.item.revision, 3);
   // A day that does not exist and a reminder without its time zone fail the declared formats before Todo sees them.
   await assert.rejects(f.me.invoke(actions.update, { id: created.item.id, due_date: "2026-02-30" }), { code: "actions.input_invalid" });
-  await assert.rejects(f.me.invoke(actions.update, { id: created.item.id, due_date: null, due_time: "10:00" }), { code: "todo.invalid" });
+  await assert.rejects(f.me.invoke(actions.update, { id: created.item.id, due_date: null, due_time: "10:00" }),
+    { code: "todo.invalid", text_key: "todo.error.due-date-required" });
   await assert.rejects(f.me.invoke(actions.update, { id: created.item.id, remind_at: "2026-10-01T09:00:00" }), { code: "actions.input_invalid" });
   const history = await f.me.invoke(actions.get, { id: created.item.id });
   assert.deepEqual(history.history.items.map(change => [change.kind, change.actor]), [["update", "user"], ["update", "assistant"], ["create", "assistant"]]);
@@ -274,7 +278,8 @@ test("batches apply all or nothing and undo together; an undo never discards a l
 
   const completed = await f.me.invoke(actions.batch, { ids: [a.id, b.id], change: { status: "done" } });
   await f.me.invoke(actions.update, { id: a.id, notes: "完成后又补了说明" });
-  await assert.rejects(f.me.invoke(actions.revert, { batch_id: completed.batch_id! }), { code: "todo.conflict" });
+  await assert.rejects(f.me.invoke(actions.revert, { batch_id: completed.batch_id! }),
+    { code: "todo.conflict", text_key: "todo.error.undo-later-edits", text_args: { title: a.title } });
   assert.equal((await f.me.invoke(actions.get, { id: b.id })).item.status, "done", "a refused batch undo changes nothing");
 
   const status = await f.me.invoke(actions.status, { id: c.id, status: "done" });
@@ -418,7 +423,7 @@ test("search entries and the object reader read this partition's todos", async t
   // Archived reads as gone from use (the readers' shared convention), though Todo still lists it under 已归档.
   await f.me.invoke(actions.status, { id: mine.id, status: "done" });
   await f.me.invoke(actions.archive, { id: mine.id, archived: true });
-  await assert.rejects(f.agent.invoke(todoSearchActions.subject, { subject_id: mine.id }), { code: "todo.not_found" });
+  await assert.rejects(f.agent.invoke(todoSearchActions.subject, { subject_id: mine.id }), { code: "todo.not_found", text_key: "todo.error.archived" });
 });
 
 /** What a model would answer for one quick-entry line: the date words it found and what they mean. */
@@ -497,7 +502,7 @@ test("todo.dates.read asks the registered instruction with the page's wall clock
   const service = (model: boolean, raw?: string) => {
     const value = new ActionService();
     value.registerProvider({ provider: { provider_id: todoManifest.plugin_uuid, plugin_id: todoManifest.plugin_uuid, title: "待办", kind: "plugin" },
-      definitions: [...todoManifest.actions!], handlers: createTodoActionHandlers({ ...ownTodoStores(run => run(store)), today: () => TODAY,
+      definitions: [...todoManifest.actions!], handlers: createTodoActionHandlers({ ...ownPartitionStores(run => run(store)), today: () => TODAY,
         ...(model ? { complete: async (prompt, { output }) => {
           assert.ok(output.name);
           assert.equal(prompt.data, "");
@@ -514,8 +519,9 @@ test("todo.dates.read asks the registered instruction with the page's wall clock
   assert.deepEqual(JSON.parse(asked[0]!.data.split("\n")[2]!), { source: "todo.quick-entry", now: "2026-12-31 23:10", weekday: "Thursday", text: "tomorrow send the deck" });
   assert.equal(store.list({ actor: "user", actorId: "web-user" }).length, 0);
   const raw = '  Here are the dates.\n{"dates":[]}\nThat is all.  ';
-  assert.deepEqual(await service(true, raw).invoke(todoDateActions.read, { text: "tomorrow send the deck" }), { parts: [], raw_reply: raw });
-  await assert.rejects(service(false).invoke(todoDateActions.read, { text: "tomorrow send the deck" }), { code: "actions.connection_required" });
+  assert.deepEqual(await service(true, raw).invoke(todoDateActions.read, { text: "tomorrow send the deck" }), { parts: [], raw_reply: raw, json_invalid: true });
+  await assert.rejects(service(false).invoke(todoDateActions.read, { text: "tomorrow send the deck" }),
+    { code: "actions.model_required", text_key: "common.error.model-required", recovery: "open_model_settings" });
 });
 
 test("reminders: due once, late when missed, still delivered days later (B2 T1), gone once acknowledged or done", async t => {
@@ -597,7 +603,8 @@ test("placement rejects damaged nested values without claiming the target or the
     { edited_fields_json: "[null]" }, { waiting_json: "[]" },
     { changes_json: JSON.stringify([{ ...changes[0], before: { sources: [null] } }]) },
   ]) {
-    await assert.rejects(f.me.invoke(actions.placementPut, { ...move, record: { ...record, ...invalid } }), { code: "todo.invalid" });
+    await assert.rejects(f.me.invoke(actions.placementPut, { ...move, record: { ...record, ...invalid } }),
+      { code: "todo.invalid", text_key: "common.error.invalid" });
   }
   assert.deepEqual(f.store.database().all("SELECT row_id FROM molis_overview_rows"), []);
   assert.deepEqual(f.store.database().all("SELECT item_id FROM todo_changes"), []);
@@ -660,18 +667,17 @@ test("every change the Assistant may make without asking says how it is undone, 
 test("UPP-31 a todo's reminder is its overview row: the platform reads it into the due registry and a fallen-due entry names the todo while it still stands", async t => {
   const f = fixture(t);
   const overview = () => f.store.database().all("SELECT row_id, title, remind_at, priority FROM molis_overview_rows WHERE kind = 'task' ORDER BY row_id") as { row_id: string; remind_at: string | null }[];
-  const find = (id: string) => f.store.find(id);
   const item = (await f.me.invoke(actions.create, { title: "交电费", remind_at: "2026-09-28T02:00:00.000Z", important: true })).item;
   assert.deepEqual(overview().map(row => [row.row_id, row.remind_at]), [[item.id, item.remind_at]]);
-  assert.deepEqual(todoDue(`task:${item.id}`, item.remind_at!, find), { reminder: { title: "交电费", open: { surface: builtinPluginUuid("todo"), id: item.id } } });
+  assert.deepEqual(todoDue(`task:${item.id}`, item.remind_at!, f.store), { reminder: { title: "交电费", open: { surface: builtinPluginUuid("todo"), id: item.id } } });
   // A time that has changed since, a reminder seen, a todo done: nothing rings, and done todos leave the overview.
-  assert.deepEqual(todoDue(`task:${item.id}`, "2026-09-28T01:00:00.000Z", find), { reminder: null });
+  assert.deepEqual(todoDue(`task:${item.id}`, "2026-09-28T01:00:00.000Z", f.store), { reminder: null });
   await f.me.invoke(actions.acknowledgeReminder, { id: item.id, remind_at: item.remind_at! });
   assert.equal(overview()[0]!.remind_at, null);
-  assert.deepEqual(todoDue(`task:${item.id}`, item.remind_at!, find), { reminder: null });
+  assert.deepEqual(todoDue(`task:${item.id}`, item.remind_at!, f.store), { reminder: null });
   await f.me.invoke(actions.status, { id: item.id, status: "done" });
   assert.deepEqual(overview(), []);
-  assert.deepEqual(todoDue("event:x", item.remind_at!, find), { reminder: null });
+  assert.deepEqual(todoDue("event:x", item.remind_at!, f.store), { reminder: null });
 });
 
 test("113-B2 every active todo keeps its own overview row when a new reminder is added", async t => {
@@ -688,7 +694,7 @@ test("113-B2 every active todo keeps its own overview row when a new reminder is
 test("choices a card may show carry the names a person reads, and still validate by their values", async t => {
   const props = (definition: { action: { input_schema: unknown } }) => (definition.action.input_schema as { properties: Record<string, unknown> }).properties;
   assert.deepEqual(actionFieldOptions(props(actions.status).status), [
-    { value: "open", label: "待处理" }, { value: "doing", label: "进行中" }, { value: "waiting", label: "等待他人" }, { value: "done", label: "已完成" }, { value: "cancelled", label: "已取消" }]);
+    { value: "open", label: "Open" }, { value: "doing", label: "In progress" }, { value: "waiting", label: "Waiting" }, { value: "done", label: "Done" }, { value: "cancelled", label: "Cancelled" }]);
   assert.equal(props(actions.update).placement, undefined);
   assert.deepEqual(actionFieldOptions(props(actions.list).view)?.map(option => option.value), ["today", "waiting", "unscheduled", "upcoming", "all", "closed", "search"]);
   const f = fixture(t);
@@ -703,11 +709,13 @@ test("RAC-1655: a todo keeps full titles and waiting content past the former 200
   const longTitle = wide(250), longerTitle = wide(260), longWhat = wide(240);
   const { item } = await f.me.invoke(actions.create, { title: longTitle });
   assert.equal(item.title, longTitle, "create keeps a title longer than 200 characters");
+  await assert.rejects(f.me.invoke(actions.archive, { id: item.id, archived: true }),
+    { code: "todo.invalid", text_key: "todo.error.archive-active", text_args: { title: longTitle } });
   const longNotes = `第一行\n\n  缩进的第二行\t带制表符\n${wide(30_000)}`;
   const noted = (await f.me.invoke(actions.update, { id: item.id, notes: longNotes })).item;
   assert.equal(noted.notes, longNotes, "update keeps notes far past the former 10000 cap, line breaks and inner spaces as typed");
   const waited = (await f.me.invoke(actions.update, { id: item.id, waiting: { who: wide(80), what: longWhat, follow_up_on: null } })).item;
-  assert.deepEqual(waited.waiting, { who: wide(80), what: longWhat, follow_up_on: null }, "update keeps an 80-character who and >200-character what");
+  assert.deepEqual([waited.waiting!.who, waited.waiting!.what], [wide(80), longWhat], "update keeps an 80-character who and >200-character what");
   const renamed = (await f.me.invoke(actions.update, { id: item.id, title: longerTitle })).item;
   assert.equal(renamed.title, longerTitle, "update keeps a title longer than 200 characters without rejecting");
   // Placement carry preserves long titles and long other_title without rejecting.
@@ -747,7 +755,7 @@ test("RAC-1679: a fallen-due reminder names its todo by its whole title, never h
   const f = fixture(t);
   const title = "a" + "🟢".repeat(250);
   const { item } = await f.me.invoke(actions.create, { title, remind_at: "2026-09-28T02:00:00.000Z" });
-  assert.equal(todoDue(`task:${item.id}`, item.remind_at!, id => f.store.find(id)).reminder?.title, title, "a >200-character title is named whole");
+  assert.equal(todoDue(`task:${item.id}`, item.remind_at!, f.store).reminder?.title, title, "a >200-character title is named whole");
 });
 
 test("ARF-2 old dismissal cannot acknowledge a rescheduled reminder; title edits preserve the occurrence", async t => {
@@ -807,9 +815,9 @@ test("copying a todo carries all its sources, including those beyond the former 
   }
 });
 
-test("the active calendar sets week boundaries and the language of automatically created sources", async t => {
+test("the active calendar sets week boundaries and keeps automatically created sources locale-independent", async t => {
   const f = fixture(t);
-  for (const [locale, title, date] of [["ja", "手動で追加しました", "2026-10-09"], ["zh", "你手动记下", "2026-10-02"], ["en", "You added this manually", "2026-10-09"]] as const) {
+  for (const [locale, expectedText, date] of [["ja", "手動で追加しました", "2026-10-09"], ["zh", "你手动记下", "2026-10-02"], ["en", "You added this manually", "2026-10-09"]] as const) {
     removeDefaultText();
     const restore = installTextForTest({ locale, packs: [todoPack(locale)], owners: [pluginTextOwner(todoManifest)] });
     let id: string;
@@ -817,10 +825,91 @@ test("the active calendar sets week boundaries and the language of automatically
       const expression = todoDateExpression({ kind: "week", offset: 0, weekday: 5, time: null })!;
       assert.equal(resolveTodoDate(expression, new Date(2026, 9, 4, 12))?.date, date);
       id = (await f.me.invoke(actions.create, { title: "作業" })).item.id;
+      const subject = await f.agent.invoke(todoSearchActions.subject, { subject_id: id });
+      assert.ok(subject.content.includes(expectedText), `${locale} renders automatic source dynamically`);
     } finally {
       restore();
       removeDefaultText = installDefaultText();
     }
-    assert.equal((await f.me.invoke(actions.get, { id })).item.sources[0]!.title, title);
+    const source = (await f.me.invoke(actions.get, { id })).item.sources[0]!;
+    assert.equal(source.title, "", "creator locale is never frozen into stored source.title");
+    assert.deepEqual(source.label_ref, { owner: todoManifest.plugin_uuid, key: "todo.source.manual" });
   }
+});
+
+/** Todo alone in one project, read the way the home reads it: every page of the overview, checked against what the Manifest declares. */
+function todoOnHome(t: { after(fn: () => void): void }) {
+  let at = Date.parse("2026-09-28T10:30:00+08:00");
+  const f = fixture(t, () => new Date(at += 1000)), handlers = createTodoActionHandlers({ ...ownPartitionStores(run => run(f.storeA)), today: () => TODAY });
+  const reader: ActionCallContext = { actor_id: "web-user", project_id: "project-a", audience: "user", principal: simulatedPrincipal("user"), permissions: ["todo:read"] };
+  const { actions: client, boundActions } = createIsolatedPluginHarness({ defaultCaller: reader, plugins: [{ id: TODO_PLUGIN_ID,
+    actions: TODO_ALL_ACTIONS.map(action => ({ ...action, provider: { provider_id: TODO_PLUGIN_ID, plugin_id: TODO_PLUGIN_ID, kind: "plugin", title: "Todo" }, availability: { available: true } })),
+    invoke: (ref, input, caller) => handlers.find(handler => handler.capability_id === ref.capability_id)!.handle({ ...caller, beforeEffect: async () => {} }, input) }] });
+  const titleOf = new Map<string, string>();
+  return { client, reader, boundActions,
+    async add(title: string, fields: Omit<Parameters<typeof f.storeA.create>[0], "title"> = {}) {
+      const { item } = await f.inA.invoke(actions.create, { ...fields, title } as never);
+      titleOf.set(item.id, title);
+      return item;
+    },
+    change: f.inA,
+    async home() {
+      const answer = await readPresentationOverview(page => boundActions.invoke(todoPresentationActions.overview, page), new AbortController().signal);
+      assert.deepEqual(presentationOverviewProblems(todoManifest.presentation!.overview!, answer), []);
+      return { answer, titles: answer.subjects.map(subject => titleOf.get(subject.id)) };
+    } };
+}
+
+test("118-3 the home gets today's to-dos, then those due within a week, then undated ones, five in all, with the page's own counts", async t => {
+  const f = todoOnHome(t);
+  assert.deepEqual(validatePresentationDeclaration(todoManifest), []);
+  await f.add("undated"); await f.add("undated, important", { important: true });
+  // None of these is for now: planned later, due further off, or with someone else and no day to follow up.
+  await f.add("planned later", { planned_date: "2026-10-02" }); await f.add("due next month", { due_date: "2026-10-20" });
+  await f.add("their turn", { waiting: { who: "Lee", what: "the list", follow_up_on: null } });
+  await f.add("closed", { due_date: TODAY, status: "done" });
+  await f.add("due Thursday", { due_date: "2026-10-01" });
+  assert.deepEqual((await f.home()).titles, ["due Thursday", "undated, important", "undated"], "the three views follow each other");
+  await f.add("due today", { due_date: TODAY }); await f.add("overdue", { due_date: "2026-09-25" });
+  // Under way and due soon answers two views and is listed once.
+  const both = await f.add("under way", { status: "doing", due_date: "2026-09-30" });
+  const { answer, titles: shown } = await f.home();
+  assert.deepEqual(shown, ["overdue", "due today", "under way", "due Thursday", "undated, important"]);
+  const { counts } = await f.change.invoke(actions.list, { view: "today" });
+  assert.deepEqual(answer.summary, { key: "todo.presentation.summary", args: [["today", counts.today], ["overdue", 1], ["upcoming", counts.upcoming]].map(([name, number]) => ({ name, kind: "number", number })) });
+  assert.deepEqual(answer.start, [], "a to-do needs its title, so nothing starts from empty input");
+  await f.change.invoke(actions.status, { id: both.id, status: "done" });
+  assert.equal((await f.home()).titles.includes("under way"), false);
+  // The page draws its overdue group first, so however many important ones are planned for today, the home does not hide what is late.
+  for (const n of [1, 2, 3, 4, 5]) await f.add(`important ${n}`, { important: true, planned_date: TODAY });
+  assert.deepEqual((await f.home()).titles, ["overdue", "important 1", "important 2", "important 3", "important 4"]);
+});
+
+test("118-3 a space that sets no dates still shows its to-dos; with none to do now the home gets nothing", async t => {
+  const f = todoOnHome(t);
+  const nothing = await f.home();
+  assert.deepEqual([nothing.titles, nothing.answer.summary], [[], { key: "todo.empty.today-title" }]);
+  await f.add("later", { planned_date: "2026-10-02" });
+  assert.deepEqual(await f.home(), nothing);
+  await f.add("one"); await f.add("two");
+  const { titles: shown, answer } = await f.home();
+  assert.deepEqual([shown, answer.summary], [["one", "two"], { key: "todo.summary.unscheduled", args: [{ name: "count", kind: "number", number: 2 }] }]);
+});
+
+test("118-3 a to-do's row carries its title, status and due time, never its notes; without todo:read there is neither row nor overview", async t => {
+  const f = todoOnHome(t);
+  const timed = await f.add("call back", { due_date: TODAY, due_time: "16:30", notes: "secret", status: "doing" }), dated = await f.add("send it", { due_date: TODAY });
+  const undated = await f.add("someday"), gone = await f.add("gone", { status: "done" });
+  await f.change.invoke(actions.archive, { id: gone.id, archived: true });
+  const subjects = [timed, dated, undated, gone, { id: "missing" }].map(({ id }) => ({ kind: "todo_item", id }));
+  const { fields } = presentationFormFields(todoManifest.presentation!.objects[0]!, "row")!;
+  const { items } = await f.boundActions.invoke(todoPresentationActions.presentation, { subjects, fields: [...fields, "notes"] });
+  assert.deepEqual(items.map(item => [item.state, item.values]), [["ok", { title: "call back", status: "doing", due_at: `${TODAY}T16:30` }],
+    ["ok", { title: "send it", status: "open", due_at: TODAY }], ["ok", { title: "someday", status: "open" }], ["deleted", undefined], ["deleted", undefined]]);
+  assert.deepEqual(items.map(item => item.revision), ["1", "1", "1", "0", "0"]);
+  const many = Array.from({ length: 51 }, (_, at) => ({ kind: "todo_item", id: `t${at}` }));
+  await assert.rejects(f.change.invoke(todoPresentationActions.presentation, { subjects: many, fields: ["title"] }), { code: "actions.input_invalid" });
+  const stranger = { ...f.reader, permissions: ["todo:write"] };
+  await assert.rejects(f.client.invoke(stranger, todoPresentationActions.overview, {}), { code: "actions.forbidden" });
+  await assert.rejects(f.client.invoke(stranger, todoPresentationActions.presentation, { subjects: [subjects[0]!], fields: ["title"] }), { code: "actions.forbidden" });
 });

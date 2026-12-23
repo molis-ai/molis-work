@@ -48,13 +48,14 @@ const SHARED_CORE = new Set([
 const ALSO_REVIEWED_BY_CODING_REVIEWER = new Set([
   "plugins/native/coding",
   "horizontal/agent-host",
+  "horizontal/code-intelligence",
   "plugins/native/jelly",
   "modules/shelf",
   "plugins/native/diff",
 ]);
 
 /**
- * A built-in plugin's src/registration.ts holds fields the Host trusts from it alone (the Home Runtime;
+ * A plugin's src/registration.ts identifies its build inputs (including factories for its Runtime;
  * W5-02, PG-065 in specs/archive/repository-anti-corruption/privileges.md), so the platform's reviewers are asked for it whoever
  * answers for the package. The last matching line wins: a package with reviewers of its own gets a line of its own after the
  * pattern, naming both.
@@ -104,7 +105,7 @@ export function renderCodeowners(packages) {
     "",
     "# A built-in plugin's registration holds trusted fields: the platform's reviewers as well (W5-02)",
     `/${REGISTRATION_PATTERN} ${PLATFORM_REVIEWERS.join(" ")}`,
-    ...reviewed.filter((item) => item.path.startsWith("plugins/native/"))
+    ...reviewed.filter((item) => item.kind === "plugin")
       .map((item) => `/${item.path}/src/registration.ts ${[...new Set([...ownerOf(item).handles, ...PLATFORM_REVIEWERS])].join(" ")}`),
     "",
     "# The gates and the CI workflow stay with the lead alone",

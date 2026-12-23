@@ -11,16 +11,19 @@ import { DatabaseSync } from "node:sqlite";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { AssistantService, AssistantStore, LocalHost, assistantRoundActions } from "@molis-ai/molis-work-app-local-host";
 import { reply } from "./fixture-replies.js";
-import { answeringEndingReviews } from "./ending-review.js";
+import { answeringTitles } from "./background-calls.js";
 import { sameProjectBoards } from "./board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService, withTestPermissions } from "./test-permissions.js";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 
 /**
  * One Home: a parent that delegates the given sub-tasks and ends its round, children held until released, and every
  * model request the parent's later rounds make. `authority` may refuse a start (a revoked scope, a Host gone away).
  */
-export async function handbackFixture(t: TestContext, name: string, children: string[], options: { refuse?: () => string | undefined; assertChildCurrent?: () => void } = {}) {
+export async function handbackFixture(t: TestContext, name: string, children: string[], options: { refuse?: () => string | undefined; assertChildCurrent?: () => void;
+  /** What a released child calls before its draft, one per model request; `said` is its whole context. */
+  childCalls?: Array<(said: string) => Parameters<typeof reply>[0]> } = {}) {
   const home = await mkdtemp(join(tmpdir(), `molis-handback-${name}-`));
   const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
   const project = { project_id: "board", storage_key: "memory:project" };
@@ -30,14 +33,15 @@ export async function handbackFixture(t: TestContext, name: string, children: st
   let parentStep = 0;
   const parentScript = [...children.map(title => () => reply({ name: "delegate-work", input: { title, brief: `起草「${title}」。`, acceptance: "一段话" } })),
     () => reply(undefined, "已交给子任务，它们还在做，做完我再汇总。")];
-  const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, answeringTitles(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
     const raw = typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array);
     const body = JSON.parse(raw), said = JSON.stringify(body.messages);
     if (roundEvent(said)?.source === "delegation") {
       const title = children.find(item => said.includes(`起草「${item}」`))!;
       running.get(title)!.resolve();
       await Promise.race([releases.get(title)!.promise, new Promise((_resolve, reject) => init.signal?.addEventListener("abort", () => reject(init.signal!.reason), { once: true }))]);
-      return reply(undefined, `「${title}」的草稿：三句话。`);
+      const call = options.childCalls?.shift();
+      return call ? reply(call(said)) : reply(undefined, `「${title}」的草稿：三句话。`);
     }
     if (parentStep < parentScript.length) return parentScript[parentStep++]!();
     later.push(raw);
@@ -58,7 +62,7 @@ export async function handbackFixture(t: TestContext, name: string, children: st
     const service: AssistantService = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host,
       authority: async work => {
         if (!work.delegated_by) await hooks.beforeAuthority?.();
-        const refused = options.refuse?.(); if (refused) throw new Error(refused); const authority = assistantRoundActions(local, work, () => new Set(), undefined, undefined, service.delegation(work));
+        const refused = options.refuse?.(); if (refused) throw new ActionError("actions.forbidden", refused, { text_key: "" }); const authority = assistantRoundActions(local, work, () => new Set(), undefined, undefined, service.delegation(work));
         const checkChild = options.assertChildCurrent;
         return work.delegated_by && checkChild ? { ...authority, assertBeforeDispatch() {
           authority.assertBeforeDispatch?.(); checkChild();

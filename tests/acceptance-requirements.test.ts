@@ -7,7 +7,8 @@ import test, { type TestContext } from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { acceptanceActions, type AcceptanceReportInput, type AcceptanceRequirementState, type AcceptanceView } from "@molis-ai/molis-work-contracts/modules/acceptance";
 import { compileActionSchema } from "@molis-ai/molis-work-kernel";
-import { installHostUiText, LocalProjectDatabase, runWithLocale } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { renderRequirementColumn } from "../apps/workbench/dist/work-acceptance-parts.js";
 import { openAcceptance, type AcceptanceCaller, type AcceptanceEvidencePorts, type AcceptanceService } from "@molis-ai/molis-work-module-acceptance";
 import { writeProjectRoot } from "@molis-ai/molis-work-module-projects";
@@ -22,7 +23,8 @@ const shot = randomUUID(), gone = randomUUID(), broken = randomUUID(), artC = ra
 const SUBJECT = { provider_id: "system.assistant.rules", subject: { kind: "assistant.work", id: "w1" } };
 const agent = (session: string | null = "s-maker", project = "p1"): AcceptanceCaller => ({ project_id: project, actor_id: "agent:assistant", person: false, session });
 const me = (project = "p1"): AcceptanceCaller => ({ project_id: project, actor_id: "person", person: true, session: null });
-const code = (expected: string) => (error: unknown) => error instanceof ActionError && error.code === expected;
+const code = (expected: string, key?: string) => (error: unknown) =>
+  error instanceof ActionError && error.code === expected && (key === undefined || error.text_key === key);
 const receipt = (call_id: string, run_id = "run-3") => ({ kind: "command_receipt" as const, run_id, call_id });
 const ok = { recorded: true, exit_code: 0, timed_out: false, cancelled: false, changed_after: false };
 
@@ -218,8 +220,8 @@ test("PWA-146 rework keeps every round: what was accepted and not touched stays 
 
   // A selection frozen before the change is not applied, whole: the delivered version or a requirement moved.
   const untouched = JSON.stringify(readOne(me(), SUBJECT));
-  assert.throws(() => service.decide(me(), { subject: SUBJECT, version: "v3", accepts: [{ id: "r1", version: 1 }, { id: "r5", version: 1 }], returns: [] }), code("acceptance.selection_changed"));
-  assert.throws(() => service.decide(me(), { subject: SUBJECT, version: "v2", accepts: [{ id: "r1", version: 1 }], returns: [] }), code("acceptance.selection_changed"));
+  assert.throws(() => service.decide(me(), { subject: SUBJECT, version: "v3", accepts: [{ id: "r1", version: 1 }, { id: "r5", version: 1 }], returns: [] }), code("acceptance.selection_changed", "workbench.acceptance.error.requirement-changed"));
+  assert.throws(() => service.decide(me(), { subject: SUBJECT, version: "v2", accepts: [{ id: "r1", version: 1 }], returns: [] }), code("acceptance.selection_changed", "workbench.acceptance.error.version-changed"));
   assert.equal(JSON.stringify(readOne(me(), SUBJECT)), untouched, "a refused selection writes nothing, not even its unaffected items");
 
   // Rework comes back as v4 and says what it touched. Delivering closes nothing.

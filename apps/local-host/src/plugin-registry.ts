@@ -1,35 +1,18 @@
 import type { ProjectPluginId, ProjectPluginRegistry } from "@molis-ai/molis-work-contracts/modules/projects";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { HostSurfaceRegistration, PluginWorkbenchRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
-import { readFileSync } from "node:fs";
-import { SHELF_SURFACE, type HostSurface } from "./host-surface-list.js";
+import type { HostSurfaceRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
+import { SHELF_SURFACE, type HostSurface } from "./platform-sync-catalog.js";
 import { defaultInitialProjectPluginIds } from "@molis-ai/molis-work-module-projects";
-import { freezeCatalogActions } from "@molis-ai/molis-work-kernel";
-import { freezeCatalogManifest, pluginManifestDigest } from "@molis-ai/molis-work-plugin-runtime";
 import { activeReleaseProfile } from "./active-release-profile.js";
 import { defaultProjectPluginUuids } from "./release-profile.js";
 import { platformSurface } from "@molis-ai/molis-work-ui-host";
+import { PREINSTALLED_LIST, type PreinstalledDeclaration } from "./preinstalled-packages.js";
 
-/** The build writes the declarations and assets beside the confined entrypoints. No plugin code runs to read them. */
-export interface ProjectRuntimeDeclaration {
-  readonly manifest: PluginManifest;
-  readonly package_name: string;
-  readonly localeDigests: Readonly<Record<string, string>>;
-  readonly iconDataUris: Readonly<Record<string, string>>;
-  readonly workbench?: Pick<PluginWorkbenchRegistration, "clientMounts"> & {
-    readonly hasClient: boolean;
-    readonly contributions: readonly Pick<PluginWorkbenchRegistration["contributions"][number], "descriptor">[];
-  };
-}
-
-const catalog: readonly (ProjectRuntimeDeclaration & { readonly checkedSchemas: string })[] =
-  JSON.parse(readFileSync(new URL("../dist/builtin-plugins/catalog.json", import.meta.url), "utf8"));
-export const PLATFORM_PLUGIN_REGISTRATIONS: readonly ProjectRuntimeDeclaration[] = catalog.map(({ checkedSchemas, ...entry }) => {
-  const { manifest } = entry;
-  freezeCatalogManifest(manifest);
-  if (manifest.actions) freezeCatalogActions(manifest.actions, checkedSchemas);
-  return entry;
-});
+/**
+ * A plugin the release preinstalls, as its list names it (`preinstalled-packages.ts`): its Manifest and the package it ships in. No plugin
+ * code runs to read it, and its words, icons and page come from the package.
+ */
+export type ProjectRuntimeDeclaration = PreinstalledDeclaration;
 
 /** A declaration the build ships: a catalog plugin's registration, or the platform part the Host mounts (Shelf, 44B, 113-4). */
 export type ShippedPart = ProjectRuntimeDeclaration | HostSurface;
@@ -40,7 +23,7 @@ export type ShippedPart = ProjectRuntimeDeclaration | HostSurface;
  * alone is for what a person chooses: membership, the market, the directory, enablement.
  */
 export function shippedParts(): readonly ShippedPart[] {
-  return [...PLATFORM_PLUGIN_REGISTRATIONS, SHELF_SURFACE];
+  return [...PREINSTALLED_LIST, SHELF_SURFACE];
 }
 
 /** The shipped part a Manifest id names: a catalog plugin or Shelf. */
@@ -70,26 +53,20 @@ export function catalogProblems(
   return problems;
 }
 
-const CATALOG_PROBLEMS = catalogProblems(PLATFORM_PLUGIN_REGISTRATIONS);
+const CATALOG_PROBLEMS = catalogProblems(PREINSTALLED_LIST);
 if (CATALOG_PROBLEMS.length > 0) throw new Error(`Built-in plugin catalog: ${CATALOG_PROBLEMS.join("; ")}`);
 
-const byManifestId = new Map(PLATFORM_PLUGIN_REGISTRATIONS.map(entry => [entry.manifest.plugin_uuid, entry]));
+const byManifestId = new Map(PREINSTALLED_LIST.map(entry => [entry.manifest.plugin_uuid, entry]));
 
 export function builtinPluginByManifestId(pluginId: string): ProjectRuntimeDeclaration | undefined {
   return byManifestId.get(pluginId);
 }
 
-/** R8, C-10: only the build's own declaration supplies a bundled client. */
-export function buildRegistration(manifest: PluginManifest): ProjectRuntimeDeclaration | undefined {
-  const entry = builtinPluginByManifestId(manifest.plugin_uuid);
-  return entry && (manifest === entry.manifest || pluginManifestDigest(manifest) === pluginManifestDigest(entry.manifest)) ? entry : undefined;
-}
-
 /** All build-owned UUIDs, independent of partition membership. */
-export const BUILTIN_PLUGIN_IDS: readonly ProjectPluginId[] = PLATFORM_PLUGIN_REGISTRATIONS.map(entry => entry.manifest.plugin_uuid);
+export const BUILTIN_PLUGIN_IDS: readonly ProjectPluginId[] = PREINSTALLED_LIST.map(entry => entry.manifest.plugin_uuid);
 
 export function projectRuntimeDeclarations(): readonly ProjectRuntimeDeclaration[] {
-  return PLATFORM_PLUGIN_REGISTRATIONS;
+  return PREINSTALLED_LIST;
 }
 
 /** The Projects registry reads membership and companion relationships from Manifest UUIDs. */
@@ -101,7 +78,7 @@ export type ProjectPluginDeclaration = { manifest: Pick<PluginManifest, "plugin_
  * computed here because the Projects service applies companions one level deep: it enables what this returns, not what that in
  * turn needs.
  */
-export function requiredCompanions(projectPluginId: ProjectPluginId, catalog: readonly ProjectPluginDeclaration[] = PLATFORM_PLUGIN_REGISTRATIONS): ProjectPluginId[] {
+export function requiredCompanions(projectPluginId: ProjectPluginId, catalog: readonly ProjectPluginDeclaration[] = PREINSTALLED_LIST): ProjectPluginId[] {
   const producers = new Map<string, ProjectPluginId>();
   const manifests = new Map(catalog.map(entry => [entry.manifest.plugin_uuid, entry.manifest]));
   for (const entry of catalog) {
@@ -132,7 +109,7 @@ export function requiredCompanions(projectPluginId: ProjectPluginId, catalog: re
  * The plugins a Manifest turns on with it (`dependencies` with `enable_with`, V9): the same declaration for every plugin, in place of the
  * registration's old hard-coded companions. Each names a plugin by its Manifest id; absent plugins are left out.
  */
-export function enabledWith(projectPluginId: ProjectPluginId, catalog: readonly ProjectPluginDeclaration[] = PLATFORM_PLUGIN_REGISTRATIONS,
+export function enabledWith(projectPluginId: ProjectPluginId, catalog: readonly ProjectPluginDeclaration[] = PREINSTALLED_LIST,
   only: "all" | "required" = "all"): ProjectPluginId[] {
   const manifest = catalog.find(entry => entry.manifest.plugin_uuid === projectPluginId)?.manifest;
   return (manifest?.dependencies ?? []).flatMap(dependency => {
@@ -155,8 +132,8 @@ export function projectCompanions(pluginId: string, catalog: readonly ProjectPlu
  */
 export const BUILTIN_PLUGIN_REGISTRY: ProjectPluginRegistry = {
   has: pluginId => BUILTIN_PLUGIN_IDS.includes(pluginId),
-  initial: () => defaultInitialProjectPluginIds(PLATFORM_PLUGIN_REGISTRATIONS, defaultProjectPluginUuids(activeReleaseProfile())),
-  companions: pluginId => projectCompanions(pluginId, PLATFORM_PLUGIN_REGISTRATIONS, "all"),
+  initial: () => defaultInitialProjectPluginIds(PREINSTALLED_LIST, defaultProjectPluginUuids(activeReleaseProfile())),
+  companions: pluginId => projectCompanions(pluginId, PREINSTALLED_LIST, "all"),
   // Removing an optional companion leaves the plugin enabled (V10: Git may be removed alone; Coding then writes in one workspace).
-  requires: pluginId => projectCompanions(pluginId, PLATFORM_PLUGIN_REGISTRATIONS, "required"),
+  requires: pluginId => projectCompanions(pluginId, PREINSTALLED_LIST, "required"),
 };

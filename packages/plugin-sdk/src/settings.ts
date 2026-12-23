@@ -1,17 +1,209 @@
-import {
-  ActionError, bindActionHandler, requireSynchronous, type ActionCallContext, type ActionExecutionContext,
-  type ActionHandlerBinding, type ActionMetadata, type ErrorCodeRaisers,
-} from "@molis-ai/molis-work-contracts/platform/actions";
-import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
-import {
-  SETTINGS_LAYERS, SETTINGS_SOURCES, type SettingLayerChange, type SettingLayerRevisions, type EffectiveSetting, type SettingEntryDeclaration, type SettingLayers,
-  type SettingsDeclaration, type SettingsValues, type SettingsWriteInput,
-} from "@molis-ai/molis-work-contracts/platform/settings";
-import { isText } from "./action-declarations.js";
+import { type ActionDefinition, type ActionMetadata, type EffectClass, ActionError, bindActionHandler, requireSynchronous, type ActionCallContext, type ActionExecutionContext, type ActionHandlerBinding, type ErrorCodeRaisers } from "@molis-ai/molis-work-contracts/platform/actions";
+import { pluginErrors, type PluginDeclarationProblem } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { SETTINGS_CONSEQUENCES, SETTINGS_LAYERS, SETTINGS_READ_INPUT_SCHEMA, SETTINGS_READ_INPUT_TYPE, SETTINGS_READ_OUTPUT_SCHEMA, SETTINGS_READ_OUTPUT_TYPE, SETTINGS_WRITE_INPUT_SCHEMA, SETTINGS_WRITE_INPUT_TYPE, type SettingsReadInput, type SettingsValues, type SettingsWriteInput, SETTINGS_SOURCES, type SettingLayerChange, type SettingLayerRevisions, type EffectiveSetting, type SettingEntryDeclaration, type SettingLayers, type SettingsDeclaration } from "@molis-ai/molis-work-contracts/platform/settings";
+import { isId, isText } from "./action-declarations.js";
+import { isBlueprintContentType } from "./blueprints.js";
+import { CONTENT_ADOPTION_RESULT_SCHEMA, CONTENT_ADOPTION_REVERT_INPUT_SCHEMA, CONTENT_ADOPTION_REVERT_RESULT_SCHEMA, contentAdoptionInputSchema, contentAdoptionReadInputSchema,
+  contentAdoptionReadOutputSchema } from "@molis-ai/molis-work-contracts/platform/blueprints";
+import { quoted } from "./declaration-problems.js";
 import { canonicalJsonText } from "./json-value.js";
+import { assertJson, assertJsonSchema, isJsonObject, type JsonSchemaFailure, assertJsonMatches } from "./json-schema.js";
+import { textRefProblems, tryOwnedTextRef, draftTextOwner, type TextOwner } from "./ui/text-lookup.js";
+import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { JsonValue } from "@molis-ai/molis-work-contracts/platform/json";
-import { assertJson, assertJsonMatches, isJsonObject, type JsonSchemaFailure } from "./json-schema.js";
-import { settingsActionProblems, type SettingsActions } from "./settings-declaration.js";
+
+interface SettingsActionOptions {
+  readonly capability_id: string;
+  readonly title: string;
+  readonly description: string;
+  readonly permissions: readonly string[];
+}
+
+/** Saving writes local data; `destructive` when a saved value also removes data on the spot (a shorter expiry that sweeps now). */
+export type SettingsWriteEffect = "local_write" | "destructive";
+
+const WRITE_EFFECTS: readonly unknown[] = ["local_write", "destructive"] satisfies readonly SettingsWriteEffect[];
+
+export interface SettingsActionsOptions {
+  readonly scope: ActionMetadata["scope"];
+  readonly read: SettingsActionOptions;
+  readonly write: SettingsActionOptions & { readonly effect: SettingsWriteEffect };
+}
+
+export interface SettingsActions {
+  readonly read: ActionDefinition<SettingsReadInput, SettingsValues>;
+  readonly write: ActionDefinition<SettingsWriteInput, SettingsValues>;
+}
+
+const endpoints = {
+  read: { operation: "query", kind: "query", audiences: ["user", "plugin", "agent"], input_type: SETTINGS_READ_INPUT_TYPE, input_schema: SETTINGS_READ_INPUT_SCHEMA },
+  write: { operation: "command", kind: "operation", audiences: ["user"], input_type: SETTINGS_WRITE_INPUT_TYPE, input_schema: SETTINGS_WRITE_INPUT_SCHEMA },
+} as const;
+
+type SettingsEndpoint = keyof typeof endpoints;
+
+export function defineSettingsActions(options: SettingsActionsOptions): SettingsActions {
+  return { read: settingsAction(options.read, options.scope, "read", "read"), write: settingsAction(options.write, options.scope, "write", options.write.effect) };
+}
+
+function settingsAction<Input>(options: SettingsActionOptions, scope: ActionMetadata["scope"], name: SettingsEndpoint, effect: EffectClass): ActionDefinition<Input, SettingsValues> {
+  const { operation, ...metadata } = endpoints[name];
+  const { capability_id, title, description, permissions } = options;
+  return { capability_id, operation, action: {
+    ...metadata, scope, effect, title, description, permissions: [...permissions], subject_kinds: [], audiences: [...metadata.audiences],
+    output_type: SETTINGS_READ_OUTPUT_TYPE, output_schema: SETTINGS_READ_OUTPUT_SCHEMA,
+  } };
+}
+
+const root = "settings_entries";
+
+const schemaFailure: JsonSchemaFailure = (_kind, reason) => { throw pluginErrors.declaration_invalid(reason, { key: "common.error.invalid" }); };
+
+/** The actions must be the declarations of the same owner that declares these setting entries. */
+export function validateSettingsDeclaration(manifest: {
+  readonly settings_entries?: unknown;
+  readonly actions?: unknown;
+  readonly plugin_uuid?: unknown;
+  readonly ui?: unknown;
+}): readonly PluginDeclarationProblem[] {
+  const declaration = manifest.settings_entries;
+  if (declaration === undefined) return [];
+  if (!isJsonObject(declaration)) return [{ path: root, reason: "设置声明必须是对象" }];
+  const definitions: readonly unknown[] = Array.isArray(manifest.actions) ? manifest.actions : [];
+  return [
+    ...extraFields(declaration, ["entries", "read", "write"], root),
+    ...entryProblems(declaration.entries, draftTextOwner(manifest)),
+    ...settingsActionProblems(declaration, definitions),
+  ];
+}
+
+export function settingsActionProblems(declaration: { readonly read?: unknown; readonly write?: unknown }, definitions: readonly unknown[]): PluginDeclarationProblem[] {
+  const problems: PluginDeclarationProblem[] = [];
+  const readScope = inspectEndpoint(declaration.read, definitions, "read", problems);
+  const writeScope = inspectEndpoint(declaration.write, definitions, "write", problems);
+  if (readScope && writeScope && readScope !== writeScope) problems.push({ path: `${root}.write`, reason: "设置读写动作必须使用同一个 scope" });
+  return problems;
+}
+
+function inspectEndpoint(ref: unknown, definitions: readonly unknown[], name: SettingsEndpoint, problems: PluginDeclarationProblem[]): ActionMetadata["scope"] | undefined {
+  const path = `${root}.${name}`;
+  if (!isJsonObject(ref) || !isId(ref.capability_id)) {
+    problems.push({ path, reason: "设置动作引用需要有效的 capability_id" });
+    return;
+  }
+  problems.push(...extraFields(ref, ["capability_id"], path));
+  const candidates = definitions.filter(isJsonObject).filter(row => row.capability_id === ref.capability_id);
+  const definition = candidates[0];
+  if (candidates.length !== 1 || !isJsonObject(definition?.action)) {
+    problems.push({ path, reason: "设置动作必须引用本主人唯一声明的动作" });
+    return;
+  }
+  const action = definition.action, expected = endpoints[name];
+  const effects: readonly unknown[] = name === "read" ? ["read"] : WRITE_EFFECTS;
+  if (definition.operation !== expected.operation || action.kind !== expected.kind || !effects.includes(action.effect)) {
+    problems.push({ path, reason: `设置动作必须是 ${expected.operation}，效果为 ${effects.join(" | ")}` });
+  }
+  const audiences: readonly unknown[] = Array.isArray(action.audiences) ? action.audiences : [];
+  if (audiences.length !== expected.audiences.length || !expected.audiences.every(audience => audiences.includes(audience))) {
+    problems.push({ path, reason: `设置动作受众必须是 ${expected.audiences.join("、")}` });
+  }
+  if (action.input_type !== expected.input_type || action.output_type !== SETTINGS_READ_OUTPUT_TYPE
+    || !sameSchema(action.input_schema, expected.input_schema) || !sameSchema(action.output_schema, SETTINGS_READ_OUTPUT_SCHEMA)) {
+    problems.push({ path, reason: "设置动作必须使用平台固定的输入输出类型及 schema" });
+  }
+  if (action.scope === "home" || action.scope === "project") return action.scope;
+  problems.push({ path, reason: "设置动作 scope 必须是 home 或 project" });
+}
+
+/**
+ * The scene content a plugin takes. Its actions are its own, reach the person, stay in one scope and carry the platform's fixed envelope around the
+ * declared body, so a scene is adopted, read back and undone the same way whoever the owner is.
+ */
+export function validateAdoptsDeclaration(manifest: { readonly adopts?: unknown; readonly actions?: unknown; readonly plugin_uuid?: unknown; readonly ui?: unknown }): readonly PluginDeclarationProblem[] {
+  if (manifest.adopts === undefined) return [];
+  if (!Array.isArray(manifest.adopts)) return [{ path: "adopts", reason: "adopts 必须是数组" }];
+  const definitions: readonly unknown[] = Array.isArray(manifest.actions) ? manifest.actions : [], owner = draftTextOwner(manifest);
+  const problems: PluginDeclarationProblem[] = [], types = new Set<string>();
+  for (const [index, entry] of (manifest.adopts as unknown[]).entries()) {
+    const at = `adopts[${index}]`;
+    if (!isJsonObject(entry)) { problems.push({ path: at, reason: "内容采用声明必须是对象" }); continue; }
+    problems.push(...extraFields(entry, ["type", "title", "schema", "adopt", "read", "revert"], at), ...wordProblems(entry.title, owner, `${at}.title`));
+    if (!isBlueprintContentType(entry.type)) problems.push({ path: `${at}.type`, reason: "内容类型必须是 <主人>.<名字>.v<正整数>" });
+    else if (types.has(entry.type)) problems.push({ path: `${at}.type`, reason: "同一种内容只能声明一次" });
+    else types.add(entry.type);
+    try { assertJsonSchema(entry.schema, schemaFailure); }
+    catch (error) { problems.push({ path: `${at}.schema`, reason: error instanceof Error ? error.message : "内容 schema 无效" }); continue; }
+    const body = entry.schema as Parameters<typeof contentAdoptionInputSchema>[0], scopes = new Set<unknown>();
+    const endpoint = (name: "adopt" | "read" | "revert", input: unknown, output: unknown) => {
+      const ref = entry[name], path = `${at}.${name}`;
+      if (name === "revert" && ref === undefined) return;
+      const found = isJsonObject(ref) && isId(ref.capability_id) ? definitions.filter(isJsonObject).filter(row => row.capability_id === ref.capability_id) : [];
+      const action = found.length === 1 ? found[0]!.action : undefined;
+      if (!isJsonObject(ref) || !isJsonObject(action)) { problems.push({ path, reason: "必须引用本插件唯一声明的动作" }); return; }
+      problems.push(...extraFields(ref, ["capability_id"], path));
+      scopes.add(action.scope);
+      const reads = name === "read", audiences: readonly unknown[] = Array.isArray(action.audiences) ? action.audiences : [];
+      if (found[0]!.operation !== (reads ? "query" : "command") || action.effect !== (reads ? "read" : "local_write")) problems.push({ path, reason: reads ? "读回动作必须是只读查询" : "采用与撤销动作只能写本机数据" });
+      if (!audiences.includes("user")) problems.push({ path, reason: "采用由本人发起，动作受众必须有 user" });
+      if (!sameSchema(action.input_schema, input) || !sameSchema(action.output_schema, output)) problems.push({ path, reason: "输入输出必须是平台固定的采用 schema，只有 body 用声明的 schema" });
+    };
+    endpoint("adopt", contentAdoptionInputSchema(body), CONTENT_ADOPTION_RESULT_SCHEMA);
+    endpoint("read", contentAdoptionReadInputSchema(body), contentAdoptionReadOutputSchema());
+    endpoint("revert", CONTENT_ADOPTION_REVERT_INPUT_SCHEMA, CONTENT_ADOPTION_REVERT_RESULT_SCHEMA);
+    if (scopes.size > 1) problems.push({ path: at, reason: "采用、读回与撤销动作必须使用同一个 scope" });
+  }
+  return problems;
+}
+
+function sameSchema(value: unknown, expected: unknown): boolean {
+  try { assertJson(value, schemaFailure); return canonicalJsonText(value) === canonicalJsonText(expected); }
+  catch { return false; }
+}
+
+function entryProblems(value: unknown, owner: TextOwner | null): PluginDeclarationProblem[] {
+  const path = `${root}.entries`;
+  if (!Array.isArray(value)) return [{ path, reason: "设置条目必须是数组" }];
+  const entries: readonly unknown[] = value;
+  const problems: PluginDeclarationProblem[] = [], seen = new Set<string>();
+  for (const [index, entry] of entries.entries()) {
+    const at = `${path}[${index}]`;
+    if (!isJsonObject(entry)) { problems.push({ path: at, reason: "设置条目必须是对象" }); continue; }
+    problems.push(...extraFields(entry, ["key", "title", "summary", "layers", "schema", "consequence", "device_only"], at));
+    if (!isText(entry.key)) problems.push({ path: `${at}.key`, reason: "设置 key 必须是非空字符串" });
+    else if (seen.has(entry.key)) problems.push({ path: `${at}.key`, reason: "设置 key 重复" });
+    else seen.add(entry.key);
+    if (!choiceList(entry.layers, SETTINGS_LAYERS) || entry.layers.length === 0) {
+      problems.push({ path: `${at}.layers`, reason: "设置必须声明不重复的 project 或 personal 写入层" });
+    }
+    if (entry.device_only !== undefined && (entry.device_only !== true || !Array.isArray(entry.layers) || entry.layers.length !== 1 || entry.layers[0] !== "personal"))
+      problems.push({ path: at + ".device_only", reason: "仅此设备的设置须使用个人层" });
+    if (entry.consequence !== undefined && !choiceList(entry.consequence, SETTINGS_CONSEQUENCES)) {
+      problems.push({ path: `${at}.consequence`, reason: `设置后果必须是 ${SETTINGS_CONSEQUENCES.join("、")} 中不重复的值` });
+    }
+    problems.push(...wordProblems(entry.title, owner, `${at}.title`));
+    if (entry.summary !== undefined) problems.push(...wordProblems(entry.summary, owner, `${at}.summary`));
+    try { assertJsonSchema(entry.schema, schemaFailure); }
+    catch (error) { problems.push({ path: `${at}.schema`, reason: error instanceof Error ? error.message : "设置值 schema 无效" }); }
+  }
+  return problems;
+}
+
+function choiceList(value: unknown, choices: readonly string[]): value is readonly string[] {
+  if (!Array.isArray(value)) return false;
+  const items = new Set<unknown>(value);
+  return items.size === value.length && [...items].every(item => typeof item === "string" && choices.includes(item));
+}
+
+function wordProblems(value: unknown, owner: TextOwner | null, path: string): PluginDeclarationProblem[] {
+  const problems = textRefProblems(value, { literal: false });
+  if (problems.length) return problems.map(reason => ({ path, reason }));
+  if (owner !== null && tryOwnedTextRef(value, owner) !== null) return [];
+  return [{ path, reason: "设置文字的键必须使用本主人的前缀或平台共有的 common." }];
+}
+
+function extraFields(value: Record<string, unknown>, keys: readonly string[], path: string): PluginDeclarationProblem[] {
+  return Object.keys(value).filter(key => !keys.includes(key)).map(key => ({ path: `${path}.${key}`, reason: `不认识字段 ${quoted(key)}` }));
+}
 
 export interface SettingsOwnerScope {
   readonly owner_id: string;
@@ -56,19 +248,21 @@ export interface SettingsFileOwner extends Omit<SettingsOwner, "transaction"> {
   withWriteTransaction<R>(scope: SettingsOwnerScope, run: (transaction: SettingsTransaction) => R): Promise<R>;
 }
 
-const invalidOutput = (reason: string) => new ActionError("actions.output_invalid", reason);
+const invalidOutput = (reason: string) => new ActionError("actions.output_invalid", reason, { text_key: "common.error.internal" });
+
 const invalidJsonOutput: JsonSchemaFailure = (_kind, reason) => { throw invalidOutput(reason); };
-const synchronous = "设置事务必须同步完成";
+
+const synchronous = "Settings transactions must run synchronously";
 
 /** Preserve false, zero and null, and keep an unavailable snapshot separate from a provider default. */
 export function resolveEffectiveSetting(snapshot: SettingSnapshot): EffectiveSetting {
   const { key, revision } = snapshot;
-  if (!isText(key) || !isText(revision)) throw invalidOutput("设置读回缺少 key 或 revision");
+  if (!isText(key) || !isText(revision)) throw invalidOutput("Setting snapshot lacks a key or revision");
   if (snapshot.state === "unavailable") {
-    if (!isText(snapshot.reason)) throw invalidOutput("不可用的设置必须说明原因");
+    if (!isText(snapshot.reason)) throw invalidOutput("Unavailable setting lacks a reason");
     return { key, revision, state: "unavailable", reason: snapshot.reason };
   }
-  if (snapshot.state !== "ok" || !isJsonObject(snapshot.layers)) throw invalidOutput("设置各层读回无效");
+  if (snapshot.state !== "ok" || !isJsonObject(snapshot.layers)) throw invalidOutput("Invalid setting layers");
   const layers: SettingLayers = {};
   for (const source of SETTINGS_SOURCES) {
     const value = snapshot.layers[source];
@@ -78,8 +272,8 @@ export function resolveEffectiveSetting(snapshot: SettingSnapshot): EffectiveSet
   }
   const revisions = snapshot.layer_revisions;
   if (revisions && (!isJsonObject(revisions) || Object.entries(revisions).some(([layer, token]) =>
-    !(SETTINGS_LAYERS as readonly string[]).includes(layer) || !isText(token)))) throw invalidOutput("设置层的修订无效");
-  if (snapshot.value_unavailable !== undefined && !isText(snapshot.value_unavailable)) throw invalidOutput("不可用的设置值必须说明原因");
+    !(SETTINGS_LAYERS as readonly string[]).includes(layer) || !isText(token)))) throw invalidOutput("Invalid setting layer revisions");
+  if (snapshot.value_unavailable !== undefined && !isText(snapshot.value_unavailable)) throw invalidOutput("Unavailable setting value lacks a reason");
   const proof = { ...(revisions && { layer_revisions: { ...revisions } }), ...(snapshot.value_unavailable && { value_unavailable: snapshot.value_unavailable }) };
   for (const source of SETTINGS_SOURCES) {
     const value = layers[source];
@@ -89,7 +283,7 @@ export function resolveEffectiveSetting(snapshot: SettingSnapshot): EffectiveSet
       return { key, revision, state: "ok", value: snapshot.effective_value, source, layers, ...proof };
     }
   }
-  return { key, revision, state: "unavailable", reason: "当前没有有效设置值" };
+  return { key, revision, state: "unavailable", reason: "actions.unavailable" };
 }
 
 /** Bind the fixed actions to the owner's storage ports. The dispatcher validates the input and supplies the caller. */
@@ -101,7 +295,7 @@ export function bindSettingsHandlers(actions: SettingsActions, declaration: Sett
   const entries = new Map(declaration.entries.map(entry => [entry.key, entry]));
   const actionProblems = settingsActionProblems(declaration, [actions.read, actions.write]);
   if (actionProblems.length || !isText(owner_id) || entries.size !== declaration.entries.length) {
-    throw new ActionError("actions.definition_invalid", actionProblems.map(problem => problem.reason).join("；") || "设置动作缺少主人或有重复的 key");
+    throw new ActionError("actions.definition_invalid", "Invalid settings actions, owner or duplicate key", { text_key: "common.error.invalid", cause: actionProblems });
   }
   const actionScope = actions.read.action.scope;
   return {
@@ -111,13 +305,13 @@ export function bindSettingsHandlers(actions: SettingsActions, declaration: Sett
 }
 
 function ownerScope(ownerId: string, actionScope: ActionMetadata["scope"], caller: ActionCallContext): SettingsOwnerScope {
-  if (!caller.actor_id) throw new ActionError("actions.unauthenticated", "设置动作需要可信调用身份");
-  if (actionScope === "project" && !caller.project_id) throw new ActionError("actions.project_required", "设置动作需要当前项目");
+  if (!caller.actor_id) throw new ActionError("actions.unauthenticated", "Settings require a trusted caller", { text_key: "common.error.forbidden" });
+  if (actionScope === "project" && !caller.project_id) throw new ActionError("actions.project_required", "Settings require the current project", { text_key: "common.error.project-required" });
   return { owner_id: ownerId, actor_id: caller.actor_id, project_id: caller.project_id };
 }
 
 function assertCurrent(caller: ActionExecutionContext): void {
-  requireSynchronous(caller.assert_authority_current?.(), "最终授权检查必须同步完成");
+  requireSynchronous(caller.assert_authority_current?.(), "Final authorization check must be synchronous");
   caller.signal?.throwIfAborted();
 }
 
@@ -125,12 +319,12 @@ async function readSettings(owner: SettingsOwner | SettingsFileOwner, scope: Set
   entries: ReadonlyMap<string, SettingEntryDeclaration>, requested: readonly string[]): Promise<SettingsValues> {
   const order = [...requested];
   const keys = [...new Set(order)];
-  if (keys.some(key => !entries.has(key))) throw owner.errors.setting_invalid("请求读取未声明的设置");
+  if (keys.some(key => !entries.has(key))) throw owner.errors.setting_invalid("Read of undeclared setting", { key: "common.error.invalid" });
   if (keys.length === 0) return { values: [] };
   const snapshots = await owner.read(scope, keys);
   assertCurrent(caller);
   const byKey = new Map(snapshots.map(snapshot => [snapshot.key, snapshot]));
-  if (snapshots.length !== keys.length || byKey.size !== keys.length) throw invalidOutput("设置主人必须返回每个请求 key 的一份读回");
+  if (snapshots.length !== keys.length || byKey.size !== keys.length) throw invalidOutput("Expected one snapshot per requested setting");
   return { values: order.map(key => resolveEffectiveSetting(currentSetting(byKey.get(key), key))) };
 }
 
@@ -138,35 +332,35 @@ async function readSettings(owner: SettingsOwner | SettingsFileOwner, scope: Set
 function verifyRecovery(owner: SettingsOwner | SettingsFileOwner, tx: SettingsTransaction, input: SettingsWriteInput, current: SettingSnapshot): boolean {
   const { recovery, key, layer } = input;
   if (!recovery) return false;
-  if (current.state !== "ok") throw owner.errors.setting_conflict("当前无法核对设置的原层");
+  if (current.state !== "ok") throw owner.errors.setting_conflict("Cannot verify the original setting layer", { key: "common.error.setting-unreadable" });
   if ("previous" in recovery) {
     const prior = Object.hasOwn(current.layers, layer) && current.layers[layer] !== undefined ? { set: current.layers[layer] } : { inherit: true };
-    if (canonicalJsonText(prior) !== canonicalJsonText(recovery.previous)) throw owner.errors.setting_conflict("原层与读取时不同");
+    if (canonicalJsonText(prior) !== canonicalJsonText(recovery.previous)) throw owner.errors.setting_conflict("Setting layer changed since read", { key: "common.error.setting-changed" });
     return false;
   }
   const original = requireSynchronous(tx.readReceipt({ key, layer, request_id: recovery.undo_of }), synchronous);
   if (!original) {
-    throw owner.errors.setting_conflict("原设置写入回执不存在", { reason: "receipt_missing", undo_of: recovery.undo_of });
+    throw owner.errors.setting_conflict("Original setting receipt not found", { key: "common.error.setting-undo-unavailable" }, { reason: "receipt_missing", undo_of: recovery.undo_of });
   }
   const proof = original.request.recovery;
   const written = original.result.values[0];
   if (original.request.key !== key || original.request.layer !== layer || original.request.request_id !== recovery.undo_of
     || !proof || !("previous" in proof) || canonicalJsonText(proof.previous) !== canonicalJsonText(input.change)
     || !written || written.key !== key || written.state !== "ok") {
-    throw owner.errors.setting_conflict("原设置写入回执与撤销不符");
+    throw owner.errors.setting_conflict("Setting receipt does not match undo", { key: "common.error.setting-undo-unavailable" });
   }
   const applied = written.layer_revisions?.[layer], now = current.layer_revisions?.[layer];
   if (applied !== undefined && now !== undefined ? applied !== now : written.revision !== current.revision)
-    throw owner.errors.setting_conflict("采用后这项设置已改变", { undo_of: recovery.undo_of, reason: "revision_changed" });
+    throw owner.errors.setting_conflict("Setting changed since adoption", { key: "common.error.setting-undo-changed" }, { undo_of: recovery.undo_of, reason: "revision_changed" });
   return true;
 }
 
 async function writeSetting(owner: SettingsOwner | SettingsFileOwner, scope: SettingsOwnerScope, caller: ActionExecutionContext,
   entries: ReadonlyMap<string, SettingEntryDeclaration>, input: SettingsWriteInput): Promise<SettingsValues> {
-  if (!isDirectHuman(caller) || caller.audience !== "user") throw new ActionError("actions.forbidden", "只有本人能写入设置");
-  if (input.layer === "project" && !scope.project_id) throw owner.errors.setting_invalid("写入项目设置需要可信项目上下文");
+  if (!isDirectHuman(caller) || caller.audience !== "user") throw new ActionError("actions.forbidden", "Only a direct human caller may change settings", { text_key: "common.error.setting-person-only" });
+  if (input.layer === "project" && !scope.project_id) throw owner.errors.setting_invalid("Project settings require a trusted project", { key: "common.error.project-required" });
   const { key, layer, expected_revision, request_id } = input;
-  const invalidJson: JsonSchemaFailure = (_kind, reason) => { throw owner.errors.setting_invalid(reason); };
+  const invalidJson: JsonSchemaFailure = (_kind, reason) => { throw owner.errors.setting_invalid(reason, { key: "common.error.invalid" }); };
   if ("set" in input.change) assertJson(input.change.set, invalidJson);
   const change = structuredClone(input.change);
   const request: SettingsWriteInput = {
@@ -180,11 +374,11 @@ async function writeSetting(owner: SettingsOwner | SettingsFileOwner, scope: Set
     assertCurrent(caller);
     const saved = requireSynchronous(transaction.readReceipt(identity), synchronous);
     if (saved) {
-      if (canonicalJsonText(saved.request) !== canonicalJsonText(request)) throw owner.errors.setting_conflict("同一个 request_id 已用于不同的设置请求");
+      if (canonicalJsonText(saved.request) !== canonicalJsonText(request)) throw owner.errors.setting_conflict("Setting request_id reused for a different request", { key: "common.error.conflict" });
       return saved.result;
     }
     const entry = entries.get(key);
-    if (!entry?.layers.includes(layer)) throw owner.errors.setting_invalid("设置没有声明此写入层");
+    if (!entry?.layers.includes(layer)) throw owner.errors.setting_invalid("Write to undeclared setting layer", { key: "common.error.invalid" });
     const current = currentSetting(requireSynchronous(transaction.readCurrent(key), synchronous), key);
     if ("set" in change) assertJsonMatches(entry.schema, change.set, invalidJson);
     const restoringOriginal = verifyRecovery(owner, transaction, request, current);
@@ -201,6 +395,6 @@ async function writeSetting(owner: SettingsOwner | SettingsFileOwner, scope: Set
 }
 
 function currentSetting(snapshot: SettingSnapshot | undefined, key: string): SettingSnapshot {
-  if (!snapshot || snapshot.key !== key || !isText(snapshot.revision)) throw invalidOutput("设置主人返回了错误的 key 或 revision");
+  if (!snapshot || snapshot.key !== key || !isText(snapshot.revision)) throw invalidOutput("Setting owner returned the wrong key or revision");
   return snapshot;
 }

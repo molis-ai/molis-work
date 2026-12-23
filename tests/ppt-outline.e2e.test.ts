@@ -4,7 +4,8 @@ import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { captureHostLog, homePrompts, molisWorkHostProjectReference, replyLanguage, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
+import { homePrompts, molisWorkHostProjectReference, replyLanguage } from "@molis-ai/molis-work-app-local-host";
+import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-host-base";
 import { composePrompt, replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
 import { allowedEditor } from "./fixtures/agent-prompts.js";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
@@ -63,6 +64,14 @@ test("PPT sends the chosen text or document to the configured model and opens it
     await waitFor(`document.querySelector('${row}')`);
     if (await evaluate("document.querySelector('[data-ppt-stage-workspace]').hidden")) await click(row);
     await waitFor(`document.querySelector('${row}[aria-selected="true"]') && !document.querySelector('[data-ppt-stage-workspace]').hidden`);
+    const words = pageTextForPacks(locale, [shippedPagePack("ppt", locale)]);
+    assert.equal(await evaluate("document.querySelector('.tree-create[data-ppt-new]').textContent.trim()"), words("ppt.action.new"));
+    assert.equal(await evaluate("document.querySelector('.ppt-meta [data-ppt-description]').placeholder"), words("ppt.field.description-placeholder"));
+    assert.equal(await evaluate("document.querySelector('[data-ppt-artifact-bar]').textContent.trim()"), words("ppt.fixed.save"));
+    assert.ok(await evaluate("document.querySelector('textarea.mw-textarea[data-ppt-slide-notes]').closest('label').textContent.includes(" + JSON.stringify(words("ppt.slide.notes")) + ")"));
+    assert.ok(await evaluate("document.querySelector('[data-ppt-editor-status]') && !!document.querySelector('dialog[data-ppt-confirm]')"));
+    assert.equal(await evaluate("!!document.querySelector('input[type=color]')"), false);
+    assert.ok(await evaluate("document.querySelectorAll('[role=radiogroup] button[data-ppt-swatch][role=radio][aria-label]').length > 1"));
     await click("[data-ppt-outline-open]");
     if (usePage) {
       await click('[data-ppt-outline-source="page"]');
@@ -80,7 +89,6 @@ test("PPT sends the chosen text or document to the configured model and opens it
     assert.deepEqual((await web.get<{ presentation: PptRecord }>(sheets + "/" + presentation.id)).presentation, before);
     assert.ok(await evaluate("document.querySelector('[data-ppt-outline-dialog]').open"));
     if (!usePage) assert.equal(await evaluate("document.querySelector('[data-ppt-outline-text]').value"), pasted);
-    const words = pageTextForPacks(locale, [shippedPagePack("ppt", locale)]);
     for (const theme of ["light", "dark"]) {
       await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: theme }] }, sessionId);
       await waitFor("document.documentElement.dataset.resolvedTheme === " + JSON.stringify(theme));
@@ -212,4 +220,76 @@ test("PPT keeps the selected reader when two sources share the same document ID,
   await waitFor("document.querySelector('[data-ppt-outline-error]').checkVisibility()");
   assert.equal(calls.length, 1);
   assert.deepEqual(await current(), generated);
+});
+
+test("91B-3 PPT: the deck stays open to typing during a write, a failed save is retried in place, and the slide being written keeps its place", { timeout: 100_000 }, async t => {
+  const browser = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { projectPlugins: ["ppt"] });
+  assert.ok(browser);
+  const { origin, projectId, web, command, sessionId, navigate } = browser;
+  const decks = `/projects/${projectId}/api/plugins/${PPT_PLUGIN_ID}/ppt`;
+  const { presentation } = await web.post<{ presentation: PptRecord }>(decks, { title: "Review" });
+  await web.post(`${decks}/${presentation.id}`, { slides: Array.from({ length: 8 }, (_, i) => ({ title: `Slide ${i + 1}`, bullets: ["One", "Two"], notes: "" })) });
+  const stored = async () => (await web.get<{ presentation: PptRecord }>(`${decks}/${presentation.id}`)).presentation;
+  const { click, waitFor, frameCommand, evaluate } = await pluginFrameBrowser(t, browser, PPT_PLUGIN_ID);
+  const status = "document.querySelector('[data-ppt-editor-status]')", title = "document.querySelector('[data-ppt-slide-title]')";
+  const slide = (n: number) => `[data-ppt-slide-list] > :nth-child(${n}) [data-slide-select]`;
+  await browser.setViewport(1440, 900);
+  await navigate(() => command("Page.navigate", { url: `${origin}/locale?lang=en&next=${encodeURIComponent(`/projects/${projectId}/?openPlugin=${PPT_PLUGIN_ID}`)}` }, sessionId));
+  await click(`[data-ppt-id="${presentation.id}"]`);
+  await waitFor(title + "?.checkVisibility()");
+  assert.equal(await evaluate(status + ".textContent"), "", "a deck at rest says nothing about saving");
+
+  // The slides, the fields and the preview stand beside each other on the page's one axis; choosing a slide brings its card into view.
+  const parts = await evaluate<number[][]>("['.ppt-slides', '.ppt-slide-editor', '.ppt-preview', '.ppt-split', '.ppt-workspace'].map(part => { const box = document.querySelector(part).getBoundingClientRect(); return [Math.round(box.left), Math.round(box.right), Math.round(box.top)]; })");
+  assert.ok(parts[0]![1]! <= parts[1]![0]! && parts[1]![1]! <= parts[2]![0]!, JSON.stringify(parts));
+  assert.ok(Math.abs((parts[3]![0]! - parts[4]![0]!) - (parts[4]![1]! - parts[3]![1]!)) <= 1, "centred: " + JSON.stringify(parts));
+  await click(slide(7));
+  await waitFor(title + ".value === 'Slide 7'");
+  await waitFor("(() => { const card = document.querySelector('.ppt-card.is-current').getBoundingClientRect(), view = document.querySelector('.ppt-preview').getBoundingClientRect(); return card.top >= view.top && card.bottom <= view.bottom; })()");
+  assert.equal(await evaluate(`document.activeElement === document.querySelector('${slide(7)}')`), true, "the row in use keeps the focus when the list is drawn again");
+
+  // A write that is still out holds nothing else up: what is typed meanwhile is stored.
+  await evaluate(`(() => { const original = window.molisWorkRequest;
+    window.molisWorkRequest = Object.assign(async (url, init) => {
+      const path = new URL(url, 'http://plugin.invalid').pathname;
+      if (window.failSaves && init?.method === 'POST' && path.endsWith('/ppt/${presentation.id}')) throw Object.assign(new Error('fixture save failed'), { code: 'fixture.failed' });
+      const answer = await original(url, init);
+      if (path.endsWith('/pin')) await new Promise(resolve => { window.releasePin = resolve; });
+      return answer;
+    }, original); })()`);
+  await click("[data-ppt-artifact-bar]");
+  await waitFor("typeof window.releasePin === 'function'");
+  assert.equal(await evaluate("document.querySelector('[data-ppt-stage-workspace]').inert"), false);
+  await click("[data-ppt-slide-title]");
+  await evaluate(title + ".select()");
+  // A space typed at the end is not taken back by the save that follows.
+  await frameCommand("Input.insertText", { text: "Costs and " });
+  await waitFor(status + ".dataset.mwState === 'saved'");
+  assert.equal(await evaluate(title + ".value"), "Costs and ");
+  assert.equal((await stored()).slides[6]!.title, "Costs and");
+  await evaluate("window.releasePin()");
+  await waitFor("document.querySelector('[data-ppt=workbench]').getAttribute('aria-busy') === 'false'");
+
+  // A save that failed says so beside the title and goes again from there.
+  await evaluate("window.failSaves = true");
+  await frameCommand("Input.insertText", { text: "dates" });
+  await waitFor(status + ".dataset.mwState === 'failed'");
+  await evaluate("window.failSaves = false");
+  await click("[data-save-retry]");
+  await waitFor(status + ".dataset.mwState === 'saved'");
+  assert.equal(await evaluate("document.querySelector('[data-ppt-note]').hidden"), true);
+  assert.equal((await stored()).slides[6]!.title, "Costs and dates");
+
+  // Removing another slide leaves the one being written open; the chosen color carries a tick.
+  await browser.setViewport(600, 860);
+  // Its tools show once the slide is pointed at or reached with the keyboard.
+  await evaluate(`document.querySelector('${slide(2)}').focus()`);
+  await click(slide(2).replace("[data-slide-select]", "[data-slide-remove]"));
+  await waitFor("document.querySelectorAll('[data-slide-select]').length === 7");
+  assert.equal(await evaluate(title + ".value"), "Costs and dates");
+  assert.equal(await evaluate("document.activeElement === document.querySelector('.ppt-slide-row.is-selected [data-slide-select]')"), true, "the focus goes to the slide being written");
+  await click("[data-ppt-color-primary] [data-ppt-swatch]:nth-child(3)");
+  assert.deepEqual(await evaluate("[...document.querySelectorAll('[data-ppt-color-primary] [data-ppt-swatch]')].map(swatch => getComputedStyle(swatch.querySelector('svg')).opacity)"), ["0", "0", "1", "0", "0"]);
+  const bar = await evaluate<number>("(bar => bar.scrollWidth - bar.clientWidth)(document.querySelector('[data-ppt-stage-workspace] > .plugin-stage-detail-bar'))");
+  assert.ok(bar <= 0, "nothing runs out of the bar beside another page");
 });

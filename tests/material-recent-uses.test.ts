@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
-import { MATERIAL_RECENT_USES_SCHEMA_SQL, MaterialRecentUses } from "@molis-ai/molis-work-module-projects";
+import { MATERIAL_RECENT_USES_SCHEMA_SQL, MaterialRecentUses } from "@molis-ai/molis-work-service-materials";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 
 const ref = (n: number): MaterialRef => ({ subject: { kind: "workspace_file", id: `workspace-a:notes/${n}.md` }, pin: { mode: "current", read_revision: `size:${n}` } });

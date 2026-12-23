@@ -15,6 +15,18 @@ import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService } from "./fixtures/test-permissions.js";
+import { DatabaseSync } from "node:sqlite";
+
+/** How many SQLite statements `work` runs: the SDK keeps its session and run ledgers in SQLite. */
+async function sqliteStatements(work: () => Promise<unknown>): Promise<number> {
+  const probe = new DatabaseSync(":memory:"), proto = Object.getPrototypeOf(probe.prepare("select 1"));
+  probe.close();
+  let count = 0;
+  const methods = ["all", "get", "iterate", "run"] as const, originals = methods.map(name => proto[name]);
+  methods.forEach((name, index) => { proto[name] = function (this: unknown, ...args: unknown[]) { count++; return originals[index].apply(this, args); }; });
+  try { await work(); } finally { methods.forEach((name, index) => { proto[name] = originals[index]; }); }
+  return count;
+}
 
 const response = (text: string, tool?: {name:string; input:unknown}) => {
   const events: string[] = [], emit=(type:string,value:any)=>events.push(`event: ${type}\ndata: ${JSON.stringify({type,...value})}\n\n`);
@@ -50,14 +62,16 @@ test('packed SDK child dispatch uses Host review, frozen roles, actual reads and
     assert.ok(messages.includes('REPORT_END'),'parent must read the terminal result beyond the bounded summary');
     return response('Parent received child report; acceptance pending.');
   });
-  let queue=new AgentReviewQueue({ permissions: testPermissionService() });
+  let queue=new AgentReviewQueue({ permissions: testPermissionService({ cautious: ["b", "p"] }) });
+  const released: string[] = [], release = queue.releaseRun.bind(queue);
+  queue.releaseRun = runId => { released.push(runId); release(runId); };
   const make=()=>createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards,app:{appId:'98181599-4bed-4249-83a5-9f3ac7b4f734',appVersion:'1.0.0'},storageRoot:join(root,'runtime'),reviewQueue:queue,
     modelConfiguration:async()=>({protocol:'anthropic-compatible',endpoint:modelEndpoint,model:'fixture',credential_ref:'fixture'}),resolveCredential:()=> 'test-only'});
   let adapter=await make();
   try{
     const host=new AgentHost({ prompts: declaredPrompts, reviews:queue});host.register(adapter);
     const owner={project_id:'b',plugin_id:'4195638c-0ef3-4d89-9f95-e97baad5e8c8',install_id:'i',actor_id:'user'},directory={canonical_path:root,realpath_verified:true};
-    const session=await adapter.createSession({...owner,directory,title:'Parent'});
+    const session=await adapter.createSession({...owner,title:'Parent'});
     const handle=await host.start('prologue',{...owner,session,directory,role_id:'coordinator',task:'Delegate one read-only inspection.'},
       {manifest:codingAgentManifest,prompts:codingPrompts,authorizedDirectories:[root]});
     // Nothing here is reviewed: dispatching is a read (upstream #168) and the child only reads.
@@ -73,12 +87,21 @@ test('packed SDK child dispatch uses Host review, frozen roles, actual reads and
       await new Promise(resolve=>setTimeout(resolve,10));
     }
     assert.equal(view.phase,'completed',view.stop_reason);assert.equal(childCalls,2);
-    const before=await adapter.subagents!.list(handle.ref);assert.equal(before.length,1);assert.equal(before[0].state,'completed');assert.match(before[0].result!,/ACTUAL CHILD FILE/);
+    const before=await adapter.subagents!.list(handle.ref);assert.equal(before.length,1);assert.equal(before[0].state,'completed');
+    assert.ok(released.includes(before[0].child_run!.run_id), "what the finished child was allowed is let go of");assert.match(before[0].result!,/ACTUAL CHILD FILE/);
     assert.match(before[0].task,/READ_CHILD_SAMPLE/);assert.ok(before[0].activity?.some(item=>item.name==='read'&&item.state==='completed'));
     assert.match(before[0].result!,/REPORT_END$/);assert.equal(parentCalls,4);assert.equal(before[0].usage?.tokens.input,60);
     assert.ok(before[0].host_tools?.includes('read-file'));assert.equal(before[0].host_tools?.includes('write'),false);
-    const foreign=await adapter.createSession({...owner,directory,title:'Other'});
-    await assert.rejects(adapter.subagents!.list({...handle.ref,session_id:foreign.session_id}),/不属于/);
+    // 105-2 ①: a settled child's ledger is final, so listing it again reopens nothing in the SDK store and says the same.
+    let again: unknown;
+    assert.equal(await sqliteStatements(async () => { again = await adapter.subagents!.list(handle.ref); }), 0);
+    assert.deepEqual(again, before);
+    // A caller that changes the list it got does not change the next one.
+    const [changed] = again as typeof before;
+    changed!.activity!.length = 0; changed!.usage!.tokens.input = 0;
+    assert.deepEqual(await adapter.subagents!.list(handle.ref), before);
+    const foreign=await adapter.createSession({...owner,title:'Other'});
+    await assert.rejects(adapter.subagents!.list({...handle.ref,session_id:foreign.session_id}),{ code: "agent.run_unknown", text_key: "common.error.invalid" });
     // MR19-05: empty historical runs require no read, and a different session cannot borrow this parent's children.
     const emptyHistory = Array.from({ length: 100 }, (_, n) => ({ ...handle.ref, run_id: `unused-${n}` }));
     const parentReads = t.mock.method(adapter, "read");
@@ -90,8 +113,8 @@ test('packed SDK child dispatch uses Host review, frozen roles, actual reads and
     const forbidden=structuredClone(codingAgentManifest);forbidden.subagents!.roles[0]!.host_tools!.push('write');
     await assert.rejects(host.start('prologue',{...owner,session,directory,role_id:'coordinator',task:'must not start'},
       {manifest:forbidden,prompts:codingPrompts,authorizedDirectories:[root]}),
-      (error: Error & {code?: string}) => error.code === "agent.role_execution_exceeded" && /子角色请求了当前父任务未开放的工具与目录/.test(error.message));
-    const callCount=calls;await adapter.close();queue=new AgentReviewQueue({ permissions: testPermissionService() });adapter=await make();
+      { code: "agent.role_execution_exceeded", text_key: "workbench.agent-host.error.child-tools" });
+    const callCount=calls;await adapter.close();queue=new AgentReviewQueue({ permissions: testPermissionService({ cautious: ["b", "p"] }) });adapter=await make();
     assert.deepEqual(await adapter.subagents!.list(handle.ref),before);assert.equal(calls,callCount,'restart never redispatches child');
     assert.equal((await adapter.readSession(session)).recovery,undefined);
   }finally{await adapter.close();await rm(root,{recursive:true,force:true});}
@@ -112,14 +135,14 @@ for (const outcome of ['cancelled','failed','refused','cancel-before-send','unkn
     afterRefusal = JSON.stringify(body.messages);
     return response('Observed child outcome, no acceptance claim.');
   });
-  const queue=new AgentReviewQueue({ permissions: testPermissionService() });const adapter=await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards,app:{appId:'d4068db1-11f9-4368-b4e4-e15ed63ac01c'+outcome,appVersion:'1.0.0'},storageRoot:join(root,'runtime'),reviewQueue:queue,
+  const queue=new AgentReviewQueue({ permissions: testPermissionService({ cautious: ["b", "p"] }) });const adapter=await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards,app:{appId:'d4068db1-11f9-4368-b4e4-e15ed63ac01c'+outcome,appVersion:'1.0.0'},storageRoot:join(root,'runtime'),reviewQueue:queue,
     modelConfiguration:async()=>({protocol:'anthropic-compatible',endpoint:modelEndpoint,model:'fixture',credential_ref:'fixture'}),resolveCredential:()=> 'fixture'});
   const release = Promise.withResolvers<void>();
   try{
     const uses: string[] = [];
     let atFence = false;
     const host=new AgentHost({reviews:queue, prompts:{ ...declaredPrompts, recordUse: use => uses.push(use.key) }});host.register(adapter);const owner={project_id:'b',plugin_id:'4195638c-0ef3-4d89-9f95-e97baad5e8c8',install_id:'i',actor_id:'user'},directory={canonical_path:root,realpath_verified:true};
-    const session=await adapter.createSession({...owner,directory,title:'Parent'});
+    const session=await adapter.createSession({...owner,title:'Parent'});
     const handle=await host.start('prologue',{...owner,session,directory,role_id:'coordinator',task:'Inspect through a child.'},{
       manifest:codingAgentManifest,prompts:codingPrompts,authorizedDirectories:[root],
       beforeDispatch: async () => {
@@ -198,14 +221,14 @@ test('a named child role brings its own tools: an empty tools list still gives t
     }
     return response('Both children reported.');
   });
-  const queue=new AgentReviewQueue({ permissions: testPermissionService() });
+  const queue=new AgentReviewQueue({ permissions: testPermissionService({ cautious: ["b", "p"] }) });
   const adapter=await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards,app:{appId:'98181599-4bed-4249-83a5-9f3ac7b4f734',appVersion:'1.0.0'},storageRoot:join(root,'runtime'),reviewQueue:queue,
     modelConfiguration:async()=>({protocol:'anthropic-compatible',endpoint:modelEndpoint,model:'fixture',credential_ref:'fixture'}),resolveCredential:()=> 'test-only'});
   try{
     const host=new AgentHost({reviews:queue, prompts: { inForce: (owner, id, declared) => ({ body: id === 'coding-reader' ? prefix + tail : declared!.body,
       use: { key: `${owner}/${id}`, hash: 'h', user_revision: id === 'coding-reader' ? 1 : null } }), recordUse: use => uses.push(use.key) } });host.register(adapter);
     const owner={project_id:'b',plugin_id:'4195638c-0ef3-4d89-9f95-e97baad5e8c8',install_id:'i',actor_id:'user'},directory={canonical_path:root,realpath_verified:true};
-    const session=await adapter.createSession({...owner,directory,title:'Parent'});
+    const session=await adapter.createSession({...owner,title:'Parent'});
     const handle=await host.start('prologue',{...owner,session,directory,role_id:'coordinator',task:'Delegate two inspections.'},
       {manifest:codingAgentManifest,prompts:codingPrompts,authorizedDirectories:[root]});
     const deadline=Date.now()+20_000;let view:AgentRunView;
@@ -262,7 +285,7 @@ for (const indexed of [false, true]) test(`C3 real Node child exact caller survi
   });
   await new Promise<void>(resolve => model.listen(0, "127.0.0.1", resolve));
   const address = model.address(); assert.ok(address && typeof address !== "string");
-  let queue = new AgentReviewQueue({ permissions: testPermissionService() });
+  let queue = new AgentReviewQueue({ permissions: testPermissionService({ cautious: ["b", "p"] }) });
   const make = () => createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "4cc75501-757a-436c-b6a9-ac9706659e39", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: `http://127.0.0.1:${address.port}/v1/messages`, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture" });
   let adapter = await make();
@@ -271,7 +294,7 @@ for (const indexed of [false, true]) test(`C3 real Node child exact caller survi
     const owner = { project_id: "p", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "person" }, directory = { canonical_path: root, realpath_verified: true };
     const manifest = structuredClone(codingAgentManifest);
     manifest.subagents!.roles = manifest.subagents!.roles.filter(role => role.role_id === (indexed ? "coding-reviewer" : "coding-reader"));
-    const session = await adapter.createSession({ ...owner, directory, title: "Parent" });
+    const session = await adapter.createSession({ ...owner, title: "Parent" });
     const parent = await host.start("prologue", { ...owner, session, directory, role_id: "coordinator", task: "Delegate one exact child." }, { manifest, prompts: codingPrompts, authorizedDirectories: [root] });
     const approved = new Set<string>();
     for (const deadline = Date.now() + 20000; ;) {
@@ -286,7 +309,7 @@ for (const indexed of [false, true]) test(`C3 real Node child exact caller survi
     assert.equal(child.continuation_task?.status, "available");
     assert.deepEqual(child.continuation_task, { status: "available", text: "EXACT_NEW_CHILD: inspect the source, no changes." });
     const before = requests.length;
-    await adapter.close(); queue = new AgentReviewQueue({ permissions: testPermissionService() }); adapter = await make();
+    await adapter.close(); queue = new AgentReviewQueue({ permissions: testPermissionService({ cautious: ["b", "p"] }) }); adapter = await make();
     assert.deepEqual(await adapter.subagents!.list(parent.ref), children, "the original parent's body-free generation fact restores the exact child task");
     assert.equal(requests.length, before);
     if (indexed) {
@@ -299,7 +322,7 @@ for (const indexed of [false, true]) test(`C3 real Node child exact caller survi
         assert.ok(Date.now() < deadline); await new Promise(resolve => setTimeout(resolve, 10));
       }
       assert.ok(JSON.stringify(requests.at(-1)).includes("NEXT_CHILD_TASK"));
-    } else await assert.rejects(adapter.readSession({ runtime_id: "prologue", session_id: child.child_run!.session_id }), /会话|session/);
+    } else await assert.rejects(adapter.readSession({ runtime_id: "prologue", session_id: child.child_run!.session_id }), { code: "agent.session_unknown", text_key: "workbench.prologue.error.session-missing" });
     // Exercise attribution through the public Adapter after altering only the persisted fixture's body-free proof.
     await adapter.close();
     const inspector = createC3Host({ storageRoot: join(root, "runtime") });
@@ -372,7 +395,7 @@ test("a dispatched subagent uses the configured turn budget", { timeout: 60_000 
     if (parentCalls === 2 && ref) return response("", { name: "await-subagents", input: { refs: [ref], mode: "all", timeoutMs: 0 } });
     return response("Child stopped at its turn limit.");
   });
-  const queue = new AgentReviewQueue({ permissions: testPermissionService() });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService({ cautious: ["b", "p"] }) });
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards,
     app: { appId: "d7ab8854-71da-490f-8461-21ad6c2eeb5f", appVersion: "1.0.0" },
     storageRoot: join(root, "runtime"),
@@ -385,7 +408,7 @@ test("a dispatched subagent uses the configured turn budget", { timeout: 60_000 
     host.register(adapter);
     const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" };
     const directory = { canonical_path: root, realpath_verified: true };
-    const session = await adapter.createSession({ ...owner, directory, title: "Parent" });
+    const session = await adapter.createSession({ ...owner, title: "Parent" });
     const max_turns = 123;
     const handle = await host.start("prologue", { ...owner, session, directory, role_id: "coordinator", task: "Delegate one long read.", budget: { max_turns } },
       { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root] });
@@ -417,10 +440,11 @@ test("a dispatched subagent uses the configured turn budget", { timeout: 60_000 
 test("P1-16 KV-cache stability: deterministic child role id across rounds/restarts and child reply-language in dynamic tail on initial dispatch and continuation", { timeout: 60_000 }, async t => {
   const root = await realpath(await mkdtemp(join(tmpdir(), "molis-subagent-kvcache-")));
   type SystemBlock = { type: string; text: string; cache_control?: unknown };
-  type WireBody = { system?: SystemBlock[]; messages: Array<{ role: string; content: string | Array<{ type: string; text?: string }> }> };
+  type WireBody = { max_tokens: number; system?: SystemBlock[]; messages: Array<{ role: string; content: string | Array<{ type: string; text?: string }> }> };
   const parentStatic: string[] = [];
   const parentDynamic: string[] = [];
   const childStatic: string[] = [];
+  const childLimits: number[] = [];
   const childDynamic: string[] = [];
   const childIds: string[] = [];
   let parentTurn = 0;
@@ -435,6 +459,7 @@ test("P1-16 KV-cache stability: deterministic child role id across rounds/restar
     const staticText = blocks.filter(b => b.cache_control !== undefined).map(b => b.text).join("\n");
     const dynamicText = blocks.filter(b => b.cache_control === undefined).map(b => b.text).join("\n");
     if (firstUserText(body).startsWith("KV_CHILD_TASK")) {
+      childLimits.push(body.max_tokens);
       childStatic.push(staticText);
       childDynamic.push(dynamicText);
       return response("Child inspected.");
@@ -451,7 +476,7 @@ test("P1-16 KV-cache stability: deterministic child role id across rounds/restar
     return response("Parent done.");
   });
   const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" };
-  let queue = new AgentReviewQueue({ permissions: testPermissionService() });
+  let queue = new AgentReviewQueue({ permissions: testPermissionService({ cautious: ["b", "p"] }) });
   const make = () => createPrologueNodeAdapter({
     permissions: queue.permissions,
     boardPermission: sameProjectBoards,
@@ -462,7 +487,7 @@ test("P1-16 KV-cache stability: deterministic child role id across rounds/restar
       holdWorkspaceDirectory: async (project, path) => project === owner.project_id && path === root
         ? { identity: "fixture", beforeEffect: async () => {}, assertCurrent() {} } : undefined,
     },
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture", prompt_cache: "best-effort" }),
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture", prompt_cache: "best-effort", context_tokens: 80_000 }),
     resolveCredential: () => "test-only",
   });
   let adapter = await make();
@@ -470,7 +495,7 @@ test("P1-16 KV-cache stability: deterministic child role id across rounds/restar
     const directory = { canonical_path: root, realpath_verified: true };
     const manifest = structuredClone(codingAgentManifest);
     manifest.subagents!.roles = manifest.subagents!.roles.filter(role => role.role_id === "coding-reader");
-    const session = await adapter.createSession({ ...owner, directory, title: "KV Parent" });
+    const session = await adapter.createSession({ ...owner, title: "KV Parent" });
     const waitSettled = async (ref: Parameters<typeof adapter.read>[0]) => {
       for (const deadline = Date.now() + 20_000; ;) {
         const view = await adapter.read(ref);
@@ -494,7 +519,7 @@ test("P1-16 KV-cache stability: deterministic child role id across rounds/restar
 
     // Reopen adapter (simulating restart) and run Round 2 with a different reply_language.
     await adapter.close();
-    queue = new AgentReviewQueue({ permissions: testPermissionService() });
+    queue = new AgentReviewQueue({ permissions: testPermissionService({ cautious: ["b", "p"] }) });
     adapter = await make();
     const host2 = new AgentHost({ prompts: declaredPrompts, reviews: queue }); host2.register(adapter);
     const run2 = await host2.start("prologue", { ...owner, session, directory, role_id: "coordinator", task: "Round 2" },
@@ -526,6 +551,7 @@ test("P1-16 KV-cache stability: deterministic child role id across rounds/restar
     assert.ok(parentDynamic[1]?.includes("日本語") && !parentStatic[1]?.includes("日本語"), "parent switched reply-language stays in dynamic block");
 
     assert.equal(childStatic.length, 3, "two initial child dispatches + one continuation");
+    assert.deepEqual(childLimits, [20_000, 20_000, 20_000], "the continuation uses the same frozen model window as initial dispatch");
     assert.equal(childStatic[0], childStatic[1], "child static system prefix stays byte-identical when reply_language changes");
     assert.equal(childStatic[0], childStatic[2], "continued child static system prefix stays byte-identical");
     assert.ok(!childStatic[0]?.includes("English") && !childStatic[0]?.includes("日本語"), "reply-language never enters child static cache prefix");

@@ -9,9 +9,9 @@ import { actionErrorFromResponse, actionErrorKind, actionErrorResponse, draftAct
 // specs/ai-interaction-experience D26: "the data moved on" is said once, by the declared kind. These owners' refusals say it, so
 // each is a conflict: 409 at the action gateway, still a conflict after the HTTP hop, and a stale card, never a plain failure.
 const MOVED_ON = [
-  [characterErrors.conflict("草稿已变化，请重新读取后发布"), "characters.conflict"],
-  [goalErrors["goals.event_decision.stale_commitment"]("原约定已经变化"), "goals.event_decision.stale_commitment"],
-  [attentionErrors.revision_conflict("这条 Inbox Entry 已经变化"), "attention.revision_conflict"],
+  [characterErrors.conflict("草稿已变化，请重新读取后发布", { key: "" }), "characters.conflict"],
+  [goalErrors["goals.event_decision.stale_commitment"]("Agreement changed after the decision", { key: "goals.error.event-decision.stale-commitment" }), "goals.event_decision.stale_commitment"],
+  [attentionErrors.revision_conflict("这条 Inbox Entry 已经变化", { key: "" }), "attention.revision_conflict"],
 ] as const;
 
 const reference = { capability_id: "fixture.items.update", provider_id: "98ad8919-eae1-4129-8894-3bfc9dcdb860" };

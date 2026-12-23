@@ -1,6 +1,13 @@
+import { readFileSync } from "node:fs";
+import type { ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { PromptDefinition } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import type { AgentManifest } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import type { AgentReasoningEffort, AgentRunControl, AgentSessionView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { withHomeDatabase } from "@molis-ai/molis-work-storage";
-import type { AgentReasoningEffort } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { PLUGIN_STUDIO_HOME_TABLES } from "./drafts.js";
+
+/** The Studio's owner id for its Agent declarations, prompts and sessions: its own UUID (the Studio manifest's `plugin_uuid`). */
+export { BUILDER_PLUGIN_ID as PLUGIN_STUDIO_AGENT_OWNER } from "./manifest.js";
 
 // Pillar two (spec §5.5): the development standards the Studio's Coding Agent works by. Every standard can be turned off, set to another
 // level or rewritten, and the person can add rules of their own. They are guidance for the model and nothing more: the Host never refuses
@@ -46,6 +53,8 @@ export const STUDIO_STANDARDS: readonly StudioStandard[] = [
     text: "Use real buttons, links and labels, keep keyboard focus visible, and give icons without text an accessible name." },
   { id: "own-visual-style", group: "interface", enabled: true,
     text: "The plugin may keep a visual style of its own (illustrations, canvas, its own type scale): fitting the workbench is a default, not a rule." },
+  { id: "shown-moves", group: "interface", enabled: true,
+    text: "The workbench shows things flying to where they went. Moves through the platform (placing, opening beside, the Shelf, the Assistant) need no code: mark each card with `data-mw-transfer-source`. For a move the plugin makes itself to another plugin or place, call `host.transfer.send` once the write succeeded. Do not draw flights inside the frame." },
   // ③ Language and wording.
   { id: "locales", group: "language", enabled: true, text: levels("current-only", {
     "current-only": "Write the interface in the person's current language only: one `locales/<lang>.json`, declared in `ui.locales`. Keep every visible string in it, never inline.",
@@ -59,12 +68,12 @@ export const STUDIO_STANDARDS: readonly StudioStandard[] = [
   { id: "core-path-tests", group: "sandbox", enabled: true,
     text: "Write `tests/*.test.ts` for the plugin's core actions, and use `plugin_builder.sandbox.invoke` to call them against the sandbox's own database; `plugin_builder.sandbox.reset` starts from an empty one." },
   { id: "preview-self-check", group: "sandbox", enabled: true,
-    text: "When the plugin has views, open them with `plugin_builder.sandbox.preview` and check them once yourself before handing over. A local browser is not required." },
+    text: "Open the draft with `plugin_builder.sandbox.preview` to check the client against sandbox data. The preview provides a root, sandbox actions and refresh events. Check page data, placement and visibility on an installed copy in an isolated Home. Report any checks you could not run." },
   // ⑥ Platform collaboration through the Manifest (`platformIntegration`, spec §5.7).
   { id: "manifest-capabilities", group: "platform", enabled: true,
     text: "Join the workbench's shared places (home cards, search, notifications, badges, quick create, settings…) only through the Manifest's opt-in blocks, and only those this plugin needs. Leaving a block out means the plugin takes no part in it." },
   { id: "refresh-discipline", group: "platform", enabled: true,
-    text: "Declare how each view refreshes (`manual`, `event`, `interval` or `push`) and implement the `refresh` action and `host.onRefresh`. After a write, invalidate only what changed with a scoped `services.ui.invalidate(target)`; commands list the topics they change in `invalidates`, queries list none. Subscribe to every event named in `refresh.triggers`, and keep intervals to a second or longer." },
+    text: "For a stage with `stage_data`, draw the first result from `host.view.initial` and use `host.view.readData({ signal })` on `host.onRefresh`. Declare extra refresh triggers or a refresh action only when needed. Commands list the topics they change in `invalidates`. Queries list none. Use `services.ui.invalidate(target)` for scoped changes outside a command." },
   { id: "pagination-and-streaming", group: "platform", enabled: true,
     text: "Page long lists with cursors, send large content as a stream or a `BlobHandle`, and clip long text visually with CSS instead of cutting the data." },
 ];
@@ -212,4 +221,81 @@ export class StudioSettingsStore {
   reset(): void {
     withHomeDatabase(this.home, PLUGIN_STUDIO_HOME_TABLES, db => db.writer.prepare("DELETE FROM plugin_studio_settings WHERE id = 1").run());
   }
+}
+
+// Pillar one (spec §5.5): the Studio is a Coding Agent on the Home's one Agent Host (horizontal/agent-host), with the same Prologue
+// loop and file tools as Coding, in the draft's own folder; this file declares what it is. The development standards are `internal`
+// because they are rendered per round from Advanced Settings instead of edited in Settings › Prompts.
+
+/** The install id a Studio session is owned under; the Studio is a platform entry, not an installation. */
+export const PLUGIN_STUDIO_INSTALL_ID = "plugin-studio";
+/** The one role the person talks to. */
+export const PLUGIN_STUDIO_ROLE_ID = "plugin-builder";
+/** A read-only member the builder may hand a review to: the first seat of a later Studio team (113 K look-ahead ①). */
+export const PLUGIN_STUDIO_REVIEWER_ROLE_ID = "plugin-reviewer";
+export const PLUGIN_STUDIO_STANDARDS_PROMPT_ID = "plugin-studio-standards";
+
+const PROMPT_TITLES = {
+  "plugin-studio-standards": "plugin-builder.agent-prompt.plugin-studio-standards.title",
+  "plugin-builder": "plugin-builder.agent-prompt.plugin-builder.title",
+  "plugin-reviewer": "plugin-builder.agent-prompt.plugin-reviewer.title",
+  "plugin-studio-compaction": "plugin-builder.agent-prompt.plugin-studio-compaction.title",
+} as const;
+
+const prompt = (prompt_id: keyof typeof PROMPT_TITLES, extra: Partial<PromptDefinition> = {}): PromptDefinition => ({
+  prompt_id, kind: "agent", class: "editable", reply_language: "follow", title: { key: PROMPT_TITLES[prompt_id] },
+  body: extra.body ?? readFileSync(new URL(`../prompts/${prompt_id}.md`, import.meta.url), "utf8").trimEnd(), ...extra });
+
+/** The Home always registers this default. A round freezes the standards chosen in Advanced Settings separately. */
+export const PLUGIN_STUDIO_STANDARDS = prompt(PLUGIN_STUDIO_STANDARDS_PROMPT_ID, { class: "internal", layer: "base", body: renderStudioStandardsPrompt() });
+export const PLUGIN_STUDIO_PROMPTS: readonly PromptDefinition[] = [
+  PLUGIN_STUDIO_STANDARDS,
+  prompt(PLUGIN_STUDIO_ROLE_ID),
+  prompt(PLUGIN_STUDIO_REVIEWER_ROLE_ID),
+  prompt("plugin-studio-compaction", { reply_language: "none", purpose: { key: "plugin-builder.agent-prompt.plugin-studio-compaction.purpose" } }),
+];
+
+const FILE_TOOLS = ["ask-user", "read-file", "list", "search", "write", "edit-file"];
+
+/**
+ * The builder writes in the draft's folder (`operate`) using the same file tools and Host permission checks as Coding.
+ * Its checks run through the Studio's own actions in the isolated sandbox. The role has no shell access.
+ */
+export const PLUGIN_STUDIO_AGENT: AgentManifest = {
+  compaction: { prompt_id: "plugin-studio-compaction", above_tokens: 48_000, window_ratio: 0.75 },
+  roles: [{
+    role_id: PLUGIN_STUDIO_ROLE_ID, name: "Plugin Builder", execution: "operate",
+    prompts: [PLUGIN_STUDIO_STANDARDS_PROMPT_ID, PLUGIN_STUDIO_ROLE_ID],
+    host_tools: [...FILE_TOOLS, "context-remaining", "dispatch-subagent", "await-subagents", "steer-subagent"],
+  }],
+  subagents: { parent_role_ids: [PLUGIN_STUDIO_ROLE_ID], roles: [
+    { role_id: PLUGIN_STUDIO_REVIEWER_ROLE_ID, name: "Plugin Reviewer", parent_role_ids: [PLUGIN_STUDIO_ROLE_ID], execution: "read-only",
+      host_tools: ["read-file", "list", "search"] },
+  ] },
+  characters: { selection: "optional-role", scope: "owner", role_ids: [PLUGIN_STUDIO_ROLE_ID] },
+};
+
+/** What the Studio asks of the Host's Agent service for one draft. The Host implements it on its Agent Host; nothing here runs a model. */
+export interface StudioAgentPort {
+  send(round: StudioRound): Promise<{ session_id: string; run_id: string }>;
+  read(sessionId: string): Promise<AgentSessionView>;
+  control(run: { session_id: string; run_id: string }, control: AgentRunControl,
+    call?: { readonly beforeEffect?: () => Promise<void>; readonly signal?: AbortSignal }): Promise<void>;
+  end(sessionId: string): Promise<void>;
+}
+
+export interface StudioRound {
+  readonly build_uuid: string;
+  readonly title: string;
+  readonly session_id: string | null;
+  readonly directory: string;
+  readonly task: string;
+  readonly actor_id: string;
+  readonly locale: string | null;
+  readonly call_id?: string;
+  readonly settings: EffectiveStudioSettings;
+  readonly action_tools: readonly ExactActionReference[];
+  readonly beforeEffect?: () => Promise<void>;
+  readonly signal?: AbortSignal;
+  readonly materials: readonly { material_id: string; title: string; text: string }[];
 }

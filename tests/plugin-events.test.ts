@@ -17,8 +17,8 @@ import type {
   PluginManifest,
   PluginStartContext,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { PluginEventError } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { UiContribution } from "@molis-ai/molis-work-contracts/platform/ui";
+import { isPluginEventError } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { UiPageContribution } from "@molis-ai/molis-work-contracts/platform/ui";
 import { buildEventContract, MemoryPluginEventsRepository, PluginEventBus, PluginRuntime, PluginSupervisor, SqlitePluginEventsRepository } from "@molis-ai/molis-work-plugin-runtime";
 import { installRecordsOf } from "./fixtures/plugin-installations.js";
 
@@ -36,7 +36,7 @@ interface SubscribeSpec {
   from: string[];
 }
 
-function view(pluginId: string): UiContribution {
+function view(pluginId: string): UiPageContribution {
   return {
     descriptor: {
       contribution_id: `${pluginId}.main`,
@@ -44,7 +44,6 @@ function view(pluginId: string): UiContribution {
       label: "main",
       slots: [],
     },
-    render: () => "<section></section>",
   };
 }
 
@@ -153,16 +152,18 @@ const CHANGED = `${CODING}.file-changed`;
 
 test("a shared plugin definition validates events with the publishing project's current worker", async t => {
   const { gitManifest, GIT_FILE_CHANGED_EVENT } = await import("@molis-ai/molis-work-plugin-git");
-  const { installHostUiText } = await import("@molis-ai/molis-work-app-local-host");
-  const { builtinCodeDefinition } = await import("../apps/local-host/dist/installed-code-definition.js");
-  const { standaloneExtensionHost, closeStandaloneExtensionHost } = await import("../apps/local-host/dist/extension-host/home-extension-host.js");
+  const { installHostUiText, PREINSTALLED_LIST } = await import("@molis-ai/molis-work-app-local-host");
+  const { codePackageDefinition } = await import("../apps/local-host/dist/installed-code-definition.js");
+  const { preinstalledRelease } = await import("../apps/local-host/dist/preinstalled-packages.js");
+  const { standaloneExtensionHost, closeStandaloneExtensionHost } = await import("../apps/local-host/dist/extension-host/extension-host.js");
   installHostUiText();
   const home = mkdtempSync(join(tmpdir(), "event-workers-"));
   t.after(async () => {
     await closeStandaloneExtensionHost(home);
     rmSync(home, { recursive: true, force: true });
   });
-  const definition = builtinCodeDefinition(gitManifest, { host: () => standaloneExtensionHost(home) });
+  const entry = PREINSTALLED_LIST.find(item => item.manifest.plugin_uuid === gitManifest.plugin_uuid)!;
+  const definition = codePackageDefinition(preinstalledRelease(entry), { host: () => standaloneExtensionHost(home) });
   const contract = buildEventContract(definition);
   const plugin_id = gitManifest.plugin_uuid;
   const installation = { install_id: crypto.randomUUID(), installation_generation: crypto.randomUUID(), manifest_digest: "test", holds: () => false };
@@ -428,7 +429,7 @@ test("publishing is refused outside the Plugin's own declared contract", async (
   for (const [label, run, code] of cases) {
     assert.throws(
       run,
-      (error: unknown) => error instanceof PluginEventError && error.code === code,
+      (error: unknown) => isPluginEventError(error) && error.code === code,
       label,
     );
   }
@@ -449,7 +450,8 @@ test("a Plugin whose event validators disagree with its Manifest never runs", as
 
   assert.deepEqual(report.running, []);
   assert.equal(report.failed[0]?.code, "plugin.event_type_missing");
-  assert.match(report.failed[0]?.message ?? "", /没有对应的类型校验器/u);
+  assert.equal(report.failed[0]?.plugin_id, CODING);
+  assert.equal(report.failed[0]?.text_key, "common.error.invalid");
 });
 
 test("revoking a Plugin drops what was queued for its old enablement", async () => {
@@ -675,4 +677,35 @@ test("PEV-X04: a listener on accepted events that throws never undoes the publis
   await rig.bus.drain();
   assert.deepEqual(received, [{ path: "src/a.ts" }]);
   assert.equal(rig.bus.log(BOARD).length, 1);
+});
+
+test("P1-10 PluginEventBus.close() waits for an active onEvent callback to settle after abort", async () => {
+  const entered = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  let handlerFinished = false;
+  const coding = eventPlugin({ id: CODING, publishes: [{ type: CHANGED, version: 1 }] });
+  const files = eventPlugin({
+    id: FILES,
+    subscribes: [{ type: CHANGED, version: 1, from: [CODING] }],
+    onEvent: async () => {
+      entered.resolve();
+      await release.promise;
+      handlerFinished = true;
+    },
+  });
+  const rig = harness([coding.definition, files.definition]);
+  await rig.start();
+  rig.publish(CODING, CHANGED, 1, { path: "src/slow.ts" });
+  await entered.promise;
+
+  let closeResolved = false;
+  const closing = rig.bus.close().then(() => { closeResolved = true; });
+  await new Promise(resolve => setTimeout(resolve, 25));
+  assert.equal(closeResolved, false, "close() must wait until the active onEvent callback finishes unwinding");
+  assert.equal(handlerFinished, false);
+
+  release.resolve();
+  await closing;
+  assert.equal(closeResolved, true);
+  assert.equal(handlerFinished, true);
 });

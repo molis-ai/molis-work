@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import net from "node:net";
 import { dirname } from "node:path";
 import test, { type TestContext } from "node:test";
-import { HelperConnection } from "@molis-ai/molis-work-app-local-host";
+import { HelperConnection } from "@molis-ai/molis-work-service-computer";
 import { helperTransport } from "./fixtures/surface-transport.js";
 
 function captureServer(t: TestContext) {
@@ -82,4 +82,11 @@ test("a failed helper listen removes its directory and the next start binds a ne
   await f.connected;
   f.hello();
   assert.equal((await starting).pid, process.pid);
+});
+
+test("a helper that cannot be used at all is a helper failure to the round that asked for it, and a plain reason to a page", async t => {
+  const helper = new HelperConnection({ appPath: null, platform: { os: "darwin", darwinMajor: 25 } });
+  t.after(() => helper.close());
+  await assert.rejects(helper.call("snapshot"), { name: "HelperError", code: "computer.missing" });
+  assert.notEqual(helper.unsupported()?.name, "HelperError");
 });

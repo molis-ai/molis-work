@@ -12,8 +12,9 @@ import type { AssistantSendResult } from "@molis-ai/molis-work-contracts/service
 import { testProjectReference, openTestHome } from "./fixtures/test-home.js";
 import { connectorAssistantModel } from "./fixtures/connector-assistant-model.js";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
-import { AssistantService, AssistantStore, ComputerDesk, ComputerRecords, ComputerSettings, LocalHost, assistantRoundActions, captureHostLog,
-  assistantServiceFor, ensureSystemAgentService, eachListener, homeAgentDefinitions, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
+import { AssistantService, AssistantStore, ComputerSettings, LocalHost, assistantRoundActions, assistantServiceFor, ensureSystemAgentService, homeAgentDefinitions } from "@molis-ai/molis-work-app-local-host";
+import { ComputerDesk, ComputerRecords } from "@molis-ai/molis-work-service-computer";
+import { captureHostLog, eachListener, type HostLogEntry } from "@molis-ai/molis-work-host-base";
 import { withTestPermissions } from "./fixtures/test-permissions.js";
 
 type StoredCardOf = ReturnType<AssistantStore["addCard"]>;
@@ -114,7 +115,7 @@ test("RAC-1111 W5-13-13 a record the main step does not wait for (a command's re
   const system = ensureSystemAgentService(assistant.host, assistant.home); await system.ready;
   const assistantStore = assistantServiceFor({ localHost: assistant.host, homeDirectory: assistant.home, projectReference: testProjectReference(assistant.host, assistant.home), agentHost: system.agentHost,
     agentReady: () => system.ready, projectTitle: async () => null, pages: async () => ["home"] }).store;
-  await connectorAssistantModel(t, assistant.home, () => "已收到。", undefined, assistant.host.configurePersonalPlanning(assistant.home, withMolisWorkProjectCatalog));
+  await connectorAssistantModel(t, assistant.home, () => "已收到。", assistant.host.configurePersonalPlanning(assistant.home, withMolisWorkProjectCatalog));
   const link = assistantStore.relations.link.bind(assistantStore.relations);
   t.mock.method(assistantStore.relations, "link", (...args: Parameters<typeof link>) => {
     if (args[1] === "material" && args[2].id === "n1") throw failure("fixture.relation_store");

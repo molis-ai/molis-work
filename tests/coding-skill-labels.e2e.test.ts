@@ -5,8 +5,10 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { build } from "esbuild";
 import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
-import { installHostUiText, pluginInteraction, registeredBuiltinText, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-app-local-host";
-import { codingInteractionHtml, codingManifest, CODING_STYLES } from "@molis-ai/molis-work-plugin-coding";
+import { UI_REQUEST_CLIENT_SCRIPT } from "@molis-ai/molis-work-ui-host";
+import { installHostUiText, pluginInteraction, pluginPackageText } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-host-base";
+import { codingInteractionData, codingManifest, CODING_STYLES } from "@molis-ai/molis-work-plugin-coding";
 import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
 import { serveNativeHttp } from "./fixtures/native-http.js";
 import { pageText } from "./fixtures/page-text.js";
@@ -14,7 +16,7 @@ import { shippedPagePack } from "./fixtures/page-text-packs.js";
 
 test("A Coding pick and the run details follow the exact installation's current name without changing recorded facts", async t => {
   installHostUiText();
-  const words = registeredBuiltinText(codingManifest);
+  const words = pluginPackageText(codingManifest);
   assert.ok(words);
   const folder = await mkdtemp(join(tmpdir(), "coding-pick-names-"));
   t.after(() => rm(folder, { recursive: true, force: true }));
@@ -33,6 +35,7 @@ test("A Coding pick and the run details follow the exact installation's current 
       import { inputReceipts } from "./plugins/native/coding/src/browser/input-receipts.ts";
       import { foldTurn } from "./plugins/native/coding/src/browser/main/run-folds.ts";
       import { visibleRun } from "./plugins/native/coding/src/rounds.ts";
+      import { skillLine } from "./plugins/native/coding/src/browser/run-parts.ts";
       import { renderFacts } from "./plugins/native/coding/src/browser/main/run-facts.ts";
       import { installTextForTest, t } from "@molis-ai/molis-work-plugin-sdk/ui";
       const holder = document.createElement("section"), details = document.createElement("section"), status = document.createElement("p");
@@ -73,7 +76,7 @@ test("A Coding pick and the run details follow the exact installation's current 
       globalThis.redraw = (locale, packs, skills, run) => {
         const restore = installTextForTest({ locale, packs });
         try {
-          holder.innerHTML = run.skills_html;
+          holder.innerHTML = skillLine(run.ref.run_id, run.skill_picks);
           state.state = { skills }; state.lastRun = run;
           renderFacts({ q: key => key === "[data-coding-result]" ? details : status, lifetime: { alive: true },
             s: state, readText: t.text }, [run]);
@@ -91,6 +94,8 @@ test("A Coding pick and the run details follow the exact installation's current 
         } finally { restore(); }
       };
     ` }, format: "iife", bundle: true, write: false, platform: "browser" });
+    // The page's shared failure view, as every plugin page has it: a refused redo says why there.
+    await page.evaluate(UI_REQUEST_CLIENT_SCRIPT);
     await page.evaluate(bundle.outputFiles[0]!.text);
     await page.evaluate(`{const style = document.createElement("style"); style.textContent = ${JSON.stringify(CODING_STYLES)}; document.head.append(style);}`);
     const ref = { source: { kind: "plugin" as const, plugin_id: "b74e75a3-04d1-43c9-a8d9-9a8a1cffee0a" }, skill_id: "notes", install_id: "in-use" };
@@ -112,7 +117,7 @@ test("A Coding pick and the run details follow the exact installation's current 
         { ref, name: title }, { ref: auto, name: other },
       ];
       const body = { runs: [structuredClone(run)] };
-      await runWithLocale(locale, () => runWithRegisteredText(words, () => codingInteractionHtml(body, pluginInteraction, locale, async () => catalog)));
+      await runWithLocale(locale, () => runWithRegisteredText(words, () => codingInteractionData(body, pluginInteraction, async () => catalog)));
       await page.viewport(width, 820);
       const [line, facts, wake, answered, missing] = await page.evaluate<[string, string, string[], string[], string[]]>(`redraw(...${JSON.stringify([locale,
         ["workbench", "coding"].map(prefix => shippedPagePack(prefix, locale)), catalog, body.runs[0]])})`);

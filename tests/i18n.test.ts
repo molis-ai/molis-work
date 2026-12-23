@@ -1,20 +1,26 @@
+import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import assert from "node:assert/strict";
+import { mkdtemp, rm } from "node:fs/promises";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
-import { htmlLang, installHostUiText, localeSetCookie, registeredBuiltinText, resolveWebLocale, runWithLocale, runWithRegisteredText, safeNextPath } from "@molis-ai/molis-work-app-local-host";
-import { BUILTIN_PLUGIN_CATALOG, createWorkbenchLocale } from "@molis-ai/molis-work-app-workbench";
-import { renderImagesWorkbench } from "@molis-ai/molis-work-plugin-images";
+import { htmlLang, installHostUiText, localeSetCookie, pluginPackageText, resolveWebLocale, safeNextPath } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-host-base";
+import { createWorkbenchLocale } from "@molis-ai/molis-work-app-workbench";
 import { createGoalStateExplainer, type GoalPresentationState } from "@molis-ai/molis-work-plugin-goals";
 import { format, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { isProductSource, scanTree, summarise, workingTreeSnapshot } from "../scripts/gates/translations.mjs";
 import { PLATFORM_PROJECT_SETTINGS_REGISTRY, PLATFORM_SETTINGS_REGISTRY, platformSettingsHelp, settingsSectionPage } from "../apps/workbench/dist/platform-settings-registry.js";
 import { settingsHelpDeclaration, workbenchSurfaceHelpDeclaration } from "../apps/workbench/dist/settings-help-topics.js";
+import { createSingleHomeTestWebServer } from "./fixtures/local-web-core.js";
 import { pagePack, pageTextScript } from "./fixtures/page-text.js";
 
 installHostUiText();
 const builtin = (id: string) => {
-  const reader = registeredBuiltinText(BUILTIN_PLUGIN_CATALOG.find(entry => entry.manifest.ui.locales!.text_prefix === id)!.manifest);
+  const reader = pluginPackageText(PAGE_REGISTRATIONS.find(entry => entry.manifest.ui.locales!.text_prefix === id)!.manifest);
   assert.ok(reader, id);
   return reader;
 };
@@ -67,6 +73,40 @@ test("safe next path only allows same-origin relative locations", () => {
   assert.equal(safeNextPath("https://evil.example"), "/");
   assert.equal(safeNextPath("/ok\nLocation: https://evil.example"), "/");
   assert.equal(safeNextPath(undefined), "/");
+  for (const hostile of ["/%2Fevil.example", "%2F%2Fevil.example", "/\\evil.example", "/%5Cevil.example", "%5C%5Cevil.example", "/ok%0ALocation:x", "/ok%0D%0ALocation:x", "/ok\r\nLocation:x", "/bad%"]) {
+    assert.equal(safeNextPath(hostile), "/", hostile);
+  }
+  // Browsers drop a raw tab from an address, which would turn this into `//evil.example`.
+  assert.equal(safeNextPath("/\t/evil.example"), "/%09/evil.example");
+});
+
+test("safe next path keeps the address's own encoding and encodes what a header cannot carry", () => {
+  for (const path of ["/projects/p/?openTitle=%E9%97%A8%E5%BA%97", "/projects/p/?q=a%26b%23c%2Bd+e&x=1#part", "/projects/p/?q=%2525"]) {
+    assert.equal(safeNextPath(path), path);
+  }
+  assert.equal(safeNextPath("/projects/p/?openTitle=门店 😀"), "/projects/p/?openTitle=%E9%97%A8%E5%BA%97%20%F0%9F%98%80");
+  assert.equal(safeNextPath("/projects/p/?q=\ud800"), "/", "text that cannot be encoded");
+});
+
+test("switching language lands on the address asked for, its query unchanged", async t => {
+  const home = await mkdtemp(join(tmpdir(), "locale-next-"));
+  const server = createSingleHomeTestWebServer({ homeDirectory: home, controlToken: "locale-next-control-token-0123456789" });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  t.after(async () => {
+    server.closeAllConnections();
+    await new Promise<void>(resolve => server.close(() => resolve()));
+    await rm(home, { recursive: true, force: true });
+  });
+  const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const landing = async (next: string) => {
+    const response = await fetch(`${origin}/locale?lang=zh&next=${encodeURIComponent(next)}`, { redirect: "manual" });
+    assert.equal(response.status, 302, next);
+    return response.headers.get("location");
+  };
+  const path = "/projects/p/?openPlugin=u&openTitle=%E9%97%A8%E5%BA%97&q=a%26b";
+  assert.equal(await landing(path), path);
+  assert.equal(await landing("/projects/p/?openTitle=门店"), "/projects/p/?openTitle=%E9%97%A8%E5%BA%97");
+  for (const hostile of ["//evil.example", "/%5Cevil.example", "/ok%0d%0aset-cookie:x"]) assert.equal(await landing(hostile), "/", hostile);
 });
 
 test("RAC-1317 market relationships format the actual plugin names", () => runWithLocale("en", () => {
@@ -174,9 +214,8 @@ test("SYS-48 clipboard Copy and Pages Duplicate stay distinct; their exact owner
   });
 });
 
-test("RAC-56 RAC-57 images words reach their renderer and browser reader in all three languages", () => {
+test("RAC-56 RAC-57 images words reach their host and browser readers in all three languages", () => {
   const expectedTitle = { zh: "生成结果", en: "Results", ja: "生成結果" } as const;
-  const expectedSnippet = { zh: "描述你想要的图片", en: "Describe your image", ja: "画像を生成" } as const;
   for (const locale of ["zh", "en", "ja"] as const) runWithLocale(locale, () => asOwner("images", () => {
     const shown = browserWords(locale, "images");
     const messages = pagePack("images", locale).messages;
@@ -185,9 +224,6 @@ test("RAC-56 RAC-57 images words reach their renderer and browser reader in all 
       assert.equal(shown(key), word, key);
     }
     assert.equal(t.text("images.result.title"), expectedTitle[locale]);
-    const page = renderImagesWorkbench({ primitives: { text: t.text, escape: String } });
-    assert.doesNotMatch(page, /images\.(?:compose|service|history|account|result)\./);
-    assert.ok(page.includes(expectedSnippet[locale]), locale);
   }));
 });
 

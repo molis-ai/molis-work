@@ -4,7 +4,7 @@ export const DEFAULT_ASSISTANT_BUDGETS = {
   childTurns: 20,
   planBaseTurns: 8,
   planTurnsPerStep: 3,
-  activeDelegations: 5,
+  activeDelegations: 999,
   followUps: 2,
   autoRounds: 8,
   materialsPerSend: 20,
@@ -13,7 +13,10 @@ export const DEFAULT_ASSISTANT_BUDGETS = {
   backgroundPerSession: 4,
   // OpenAI-style endpoints refuse a request with more than 128 tools; below that every tool goes out with its schema.
   eagerToolSchemas: 128,
-  observationLines: 1000,
+  // A tool's output shows this much in context; the rest stays whole in a resource the model reads on demand (as Claude Code, OpenCode, Gemini CLI do).
+  observationLines: 2000,
+  // The person's "30,000-50,000 characters or 2,000 lines" (2026-12-14): 64 KiB already holds 50,000 ASCII characters, so only the
+  // line count grows; going lower would cut what a person's long answer or a plugin's result sends whole today.
   observationBytes: 64 * 1024,
   imagesPerResponse: 4,
   untrustedChars: 20_000,

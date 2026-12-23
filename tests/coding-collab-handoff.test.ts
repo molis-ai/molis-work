@@ -134,7 +134,7 @@ test("sessions hand work over, tell everyone whose work overlaps, and are stoppe
   const priority = () => prompts.uses("system:agent-host/session-priority");
   const host = new AgentHost({ prompts, reviews: queue }); host.register(adapter);
   const run = async (title: string, input: Record<string, unknown>) => {
-    const session = await adapter.createSession({ ...owner, directory, title });
+    const session = await adapter.createSession({ ...owner, title });
     ids[title] = session.session_id;
     return { session, start: () => host.start("prologue", { ...owner, session, directory, role_id: "builder", session_title: title, ...input } as never, authority) };
   };
@@ -215,7 +215,7 @@ test("sessions hand work over, tell everyone whose work overlaps, and are stoppe
     const taken = await adapter.messages!.act!("b", asked.message_id, "record", { event: "started" }, "user");
     assert.deepEqual(taken.history!.map(entry => [entry.event, entry.state, entry.by, entry.note ?? null]),
       [["sent", "queued", "user", null], ["delivered", "delivered", "user", null], ["accepted", "accepted", "user", "发送第一轮即视为接受"], ["started", "accepted", "user", null]]);
-    await assert.rejects(adapter.messages!.sendForPeople!("another", { from_session: g.session.session_id, to_session: h.session.session_id, kind: "request", body: "x" }, "user"), /只能在这个项目的两个会话之间发信/);
+    await assert.rejects(adapter.messages!.sendForPeople!("another", { from_session: g.session.session_id, to_session: h.session.session_id, kind: "request", body: "x" }, "user"), { code: "agent.message_refused", text_key: "workbench.prologue.error.message-project" });
     // No handover without steps: another board, or no step, sends nothing and says how; a request asks for the work.
     const i = await run("I", { task: "I_TASK 把 b.ts 的一部分交给 B" });
     await ended((await i.start()).ref);
@@ -243,6 +243,6 @@ test("sessions hand work over, tell everyone whose work overlaps, and are stoppe
     t.mock.method(Date, "now", () => later);
     const stale = (await adapter.read(aRound.ref)).step_board!.nodes.find(step => step.id === "step-1")!;
     assert.deepEqual([stale.state, stale.owner?.kind, stale.owner?.expired], ["running", "session", true]);
-    assert.match(stale.owner!.label, /认领已过期，3 小时没有动静/);
+    assert.match(stale.owner!.label, /claim expired, no activity for 3 hours/);
   } finally { releaseHolders(); releaseK(); await adapter.close(); await rm(root, { recursive: true, force: true }); }
 });

@@ -1,64 +1,65 @@
-# 到点叫醒（Home 到期登记表）
+# Wake at the due time (the Home due registry)
 
-Home 级统一到期登记表（`DueRegistry`）与定时器（`DueTimer`）。保存分区插件通过 `services.due` 登记的到期项与总览表提醒，到点经按分区装配唤醒对应的（插件, 分区）实例。它不执行业务。
+The Home-level unified due registry (`DueRegistry`) and timer (`DueTimer`). It stores the due entries that partition plugins register through `services.due` and the reminders from the overview table. At the due time it wakes the matching (plugin, partition) instance through per-partition assembly. It runs no business logic.
 
-包名：`@molis-ai/molis-work-service-scheduler`。工作区内部包，通过仓库构建和 Host 装配使用。
+Package name: `@molis-ai/molis-work-service-scheduler`. It is an internal workspace package, used through the repository build and Host assembly.
 
-## 一次典型调用
+## A typical call
 
-插件通过 `services.due.register(entryKey, dueAt)` 在 Home 的 `due-registry` 库登记到期项（第 113 批 `113-4 ②` 删除旧的共享项目库 `ScheduleService` / `services.scheduler` / `background.wakeups`）。`DueTimer` 到点只经按分区装配唤醒对应的（插件, 分区）实例并调用其 `due` 回调，不唤醒休眠中的其他分区（`S-partition-wake-scope`）。超过宽限期（`RUN_MISSED_GRACE_MS`）错过的项一律不补跑，记为过期（用户 2026-12-06 §5.3）。
+A plugin registers a due entry in the Home's `due-registry` database with `services.due.register(entryKey, dueAt)` (batch 113, `113-4 ②` deleted the old shared project database `ScheduleService` / `services.scheduler` / `background.wakeups`). At the due time, `DueTimer` wakes only the matching (plugin, partition) instance through per-partition assembly and calls its `due` callback. It does not wake other partitions that are asleep (`S-partition-wake-scope`). An entry that is missed beyond the grace period (`RUN_MISSED_GRACE_MS`) is never run late; it is recorded as expired (user decision 2026-12-06 §5.3).
 
-## 从哪里读代码
+An entry that repeats is registered with `services.due.repeat(entryKey, timing)`. The registry keeps the rule or interval, works out the next time with the SDK's one calendar arithmetic, and advances the entry after each wake and past each missed time. Platform services register in the same way under their own owner: the assistant's follow-ups are entries of `system.assistant`.
 
-公开入口是 [src/index.ts](src/index.ts)。生产调用使用包名；下列链接用于定位实现，不是深层导入示例。
+## Where to read the code
 
-| 文件 | 用途 |
+The public entry is [src/index.ts](src/index.ts). Production callers use the package name; the links below are for locating the implementation and are not examples of deep imports.
+
+| File | Purpose |
 | --- | --- |
-| [src/index.ts](src/index.ts) | 包公开入口，导出 `DueRegistry`、`DueTimer`、`openDueRegistry`、`DUE_REGISTRY_STORE` |
-| [src/due-registry.ts](src/due-registry.ts) | Home 到期登记表、游标分页、总览提醒同步与 `DueTimer` |
+| [src/index.ts](src/index.ts) | The package's public entry, Home due registry, cursor paging, overview reminder sync and `DueTimer` |
 
-可对照现有调用方 [apps/local-host/src/partition-platform-services.ts](../../apps/local-host/src/partition-platform-services.ts)。
+To compare with an existing caller, read [apps/local-host/src/partition-platform-services.ts](../../apps/local-host/src/partition-platform-services.ts).
 
-## 接入与边界
+## Integration and boundaries
 
-不拥有 cron 表达式、Automation rule、Feed 来源意图或业务任务状态。任务状态、租约与幂等收据由各插件自己的分区独立库负责（如 `plugins/native/schedule`、`plugins/native/feed`）。
+It owns no cron expressions, Automation rules, Feed source intent or business task state. Task state, leases and idempotency receipts belong to each plugin's own partition database (for example `plugins/native/schedule` and `plugins/native/feed`).
 
-工作区依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-plugin-sdk`、`@molis-ai/molis-work-storage`。
+Workspace dependencies: `@molis-ai/molis-work-contracts`, `@molis-ai/molis-work-plugin-sdk`, `@molis-ai/molis-work-storage`.
 
-## 本地开发
+## Local development
 
-以下命令在**仓库根目录**执行，使用 Node.js 24+ 与仓库配置的 pnpm。首次准备运行 `pnpm install --frozen-lockfile` 和 `pnpm build`；之后可单独检查此包。
+Run the commands below in the **repository root**, with Node.js 24+ and the pnpm the repository configures. For first-time setup, run `pnpm install --frozen-lockfile` and `pnpm build`; after that you can check this package alone.
 
 ```bash
 pnpm --filter @molis-ai/molis-work-service-scheduler typecheck
 pnpm --filter @molis-ai/molis-work-service-scheduler build
 ```
 
-已有行为示例与回归：[scheduler.test.ts](../../tests/scheduler.test.ts)、[partition-platform-services.test.ts](../../tests/partition-platform-services.test.ts)。完成上述构建后运行：
+Examples of existing behavior and regressions: [scheduler.test.ts](../../tests/scheduler.test.ts), [partition-platform-services.test.ts](../../tests/partition-platform-services.test.ts). After the build above, run:
 
 ```bash
 node scripts/run-tests.mjs tests/scheduler.test.ts tests/partition-platform-services.test.ts
 ```
 
-## 开发要求
+## Development requirements
 
-到期列表按时间、安装、分区、条目键和来源稳定翻页。定时器使用本轮开始时的到期时刻，处理后续页时仍按原键和到期时间确认投递。
+The due list pages stably by time, install, partition, entry key and source. The timer uses the due time as of the start of the current pass, and when it handles later pages it still confirms delivery by the original key and due time.
 
-- 负责：Home 级到期登记表（`DueRegistry`）、`DueTimer` 单次叫醒、错过宽限期外标记过期与按分区/安装清理。
-- 不负责：cron 表达式、自动化规则、来源计划意图、业务任务状态与动作参数。
-- 公开入口：`@molis-ai/molis-work-service-scheduler`（`src/index.ts`，经 `dist` 导出，不深入 `src/` 导入）；合同 `@molis-ai/molis-work-contracts/services/scheduler`。
-- 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-plugin-sdk`、`@molis-ai/molis-work-storage`。方向：合同、公共工具与存储适配端口；不决定业务状态（[包边界规则](../../docs/system/PACKAGE-BOUNDARIES.md)第 1 节）。
-- 不变量：
-  - 到期登记表（`src/due-registry.ts`，统一工作分区 §6.1）：Home 一份 `due-registry` 库按（安装, 分区, 键）登记插件自己的到期项与从总览表提醒列读来的提醒；一个 `DueTimer` 到点只经按分区装配唤醒那一个（插件, 分区），不起别的分区（`S-partition-wake-scope`）；关机或休眠期间错过的项（超过宽限期 `RUN_MISSED_GRACE_MS`）一律不补跑，直接记为过期、不唤醒（用户 2026-12-06 §5.3 裁定）；总览提醒按键与时间只响一次；分区删除、插件在分区停用或卸载时这里的项一并清掉（`tests/partition-platform-services.test.ts`）。
-  - 不执行业务，只按登记唤醒对应插件实例。
-- 改动后必跑：`node scripts/run-tests.mjs tests/scheduler.test.ts tests/partition-platform-services.test.ts tests/schedule-conversation-tasks.test.ts`
-- 相关手册：[docs/horizontal/scheduler.md](../../docs/horizontal/scheduler.md)；通用要求见 [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../docs/system/DEVELOPMENT-REQUIREMENTS.md)。
+- Owns: the Home-level due registry (`DueRegistry`), the repeat rules and intervals of entries, the wake of `DueTimer`, marking entries missed beyond the grace period as expired, and cleanup by partition or install.
+- Does not own: cron expressions, automation rules, source plan intent, business task state and action parameters.
+- Public entry: `@molis-ai/molis-work-service-scheduler` (`src/index.ts`, exported through `dist`; do not import into `src/`); contract `@molis-ai/molis-work-contracts/services/scheduler`.
+- Depends on: `@molis-ai/molis-work-contracts`, `@molis-ai/molis-work-plugin-sdk`, `@molis-ai/molis-work-storage`. Direction: contracts, shared utilities and storage adapter ports; it decides no business state ([package boundary rules](../../docs/system/PACKAGE-BOUNDARIES.md) section 1).
+- Invariants:
+  - The due registry (`src/index.ts`, unified work partition §6.1): one `due-registry` database per Home registers plugins' own due entries and the reminders read from the overview table's reminder column, by (install, partition, key). One `DueTimer` wakes, at the due time, only that one (plugin, partition) through per-partition assembly and starts no other partition. Different owners are woken side by side, so a slow one holds up only itself, whenever the others fall due (`S-partition-wake-scope`); an entry waits for the one before it of its own owner, at most five minutes. An entry missed while the machine was off or asleep (beyond the grace period `RUN_MISSED_GRACE_MS`) is never run late; it is recorded as expired directly and nothing wakes (ruled by the user, 2026-12-06 §5.3). An overview reminder fires once per key and time. When a partition is deleted, or a plugin is disabled in a partition or uninstalled, its entries here are cleared with it (`tests/partition-platform-services.test.ts`).
+  - It runs no business logic; it only wakes the matching plugin instance as registered.
+- Run after a change: `node scripts/run-tests.mjs tests/scheduler.test.ts tests/recurrence.test.ts tests/partition-platform-services.test.ts`
+- Related handbooks: [docs/horizontal/scheduler.md](../../docs/horizontal/scheduler.md); for the general requirements see [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../docs/system/DEVELOPMENT-REQUIREMENTS.md).
 
-## 进一步阅读
+## Further reading
 
-- [架构与当前实现索引](../../docs/SSOT-MATRIX.md)
-- [Scheduler 服务说明](../../docs/horizontal/scheduler.md)
-- [定时任务插件需求](../../specs/archive/schedule-plugin/spec.md)
+- [Architecture and current implementation index](../../docs/SSOT-MATRIX.md)
+- [Scheduler service notes](../../docs/horizontal/scheduler.md)
+- [Architecture and current implementation index](../../docs/SSOT-MATRIX.md)
 
 - SSOT: `docs/SSOT-MATRIX.md`
 - Contract: `@molis-ai/molis-work-contracts/services/scheduler`

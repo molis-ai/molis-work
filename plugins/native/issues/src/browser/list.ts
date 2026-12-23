@@ -1,6 +1,6 @@
 import type { IssueListResult } from "../store.js";
+import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { dateArg, escapeHtml as esc } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { isAbort } from "./dom.js";
 import { issueNoteText } from "./note.js";
 import type { IssuesPage, IssueSummary, Pending } from "./types.js";
 
@@ -11,6 +11,15 @@ const KIND_KEYS: Record<string, string> = { bug: "issues.kind.bug", experience: 
 export const kindLabel = (type: string) => KIND_KEYS[type] ? t.text(KIND_KEYS[type]!) : type;
 
 const MINUTE_MS = 60_000;
+
+/**
+ * Where a capture that is not a record yet stands, as its row shows it: on its way, the person's turn (Issue asked a question or left
+ * the type to them) or held as a draft Issue could not name. Only the person's turn takes amber (DESIGN.md「Current」); a capture
+ * that could not be named is a draft waiting to be saved, said in the quiet ring.
+ */
+type Wait = "organizing" | "ask" | "held";
+const RINGS: Record<Wait, string> = { organizing: "running", ask: "answer", held: "unsaved" };
+const waitOf = (item: Pending): Wait => item.state !== "attention" ? "organizing" : item.kind === "question" || item.kind === "pick" ? "ask" : "held";
 
 /** The list: the person's captures that are still on their way, then their saved records, newest first. */
 export function installList(page: IssuesPage): void {
@@ -25,12 +34,17 @@ export function installList(page: IssuesPage): void {
       : t.text("issues.when.date", { date: dateArg(iso, "month-day") });
   };
   const excerpt = (item: Pending) => item.text.trim().split("\n", 1)[0] || t.text("issues.list.screenshots", { count: item.images.length });
-  const row = (id: string, title: string, meta: string, kind = "") =>
-    '<li><button type="button" class="issues-row"' + (id === state.fresh ? " data-craft-new" : "") + ' data-issue-id="' + esc(id) + '"'
-    + (kind ? ' data-state="' + kind + '"' : "") + ">" + (kind ? '<span data-mw-state="' + (kind === "organizing" ? "running" : "answer") + '" aria-hidden="true"></span>' : "")
-    + "<span><b>" + esc(title) + "</b><small>" + esc(meta) + "</small></span></button></li>";
+  // A saved row is a record that opens on its own (`ui.search_row`, the object tabs); a capture's row opens only here.
+  const row = (id: string, title: string, meta: string, wait?: Wait) =>
+    '<li><button type="button" class="issues-row" data-issue-id="' + esc(id) + '"' + (wait ? ' data-state="' + wait + '"' : " data-issue-saved")
+    + ">" + (wait ? '<span data-mw-state="' + RINGS[wait] + '" aria-hidden="true"></span>' : "")
+    + "<span><strong>" + esc(title) + "</strong><small>" + esc(meta) + "</small></span></button></li>";
   const savedRow = (issue: IssueSummary) => row(issue.id, issue.title, [kindLabel(issue.type), when(issue.created_at), issue.context?.page?.title?.split(" · ")[0],
     issue.image_count ? t.text("issues.list.shot-count", { count: issue.image_count }) : ""].filter(Boolean).join(" · "));
+  const pendingRow = (item: Pending) => {
+    const wait = waitOf(item);
+    return row(item.id, excerpt(item), wait === "organizing" ? t.text("issues.list.organizing") : issueNoteText(item.note, item.missingShots), wait);
+  };
 
   page.render = () => {
     // The shell marks this tool while a capture is on its way or needs the person, also when the panel is closed.
@@ -39,12 +53,24 @@ export function installList(page: IssuesPage): void {
     page.remember();
     const focused = el.list.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.issueId : undefined;
     el.list.removeAttribute("aria-busy");
-    el.list.innerHTML = state.pending.map((item) => row(item.id, excerpt(item), item.state === "organizing" ? t.text("issues.list.organizing") : issueNoteText(item.note, item.missingShots), item.state)).join("")
+    el.list.innerHTML = state.pending.map(pendingRow).join("")
       // Where it was written (the place before the project) tells two short titles apart at a glance.
       + state.rows.map(savedRow).join("")
       || '<li class="issues-empty">' + esc(t.text("issues.list.empty", { keys: mac ? "⌘⇧I" : "Ctrl+Shift+I" })) + "</li>";
+    // Keep interactive diagnostics outside the row button.
+    state.pending.forEach((item, index) => {
+      if (!item.failure) return;
+      const detail = document.createElement("small");
+      detail.className = "issues-meta";
+      molisWorkRequest.show(detail, item.failure, t.text("issues.error.failed"), {
+        check_result: () => page.run(() => page.refreshList(scope.signal)),
+      });
+      el.list.children[index]?.append(detail);
+    });
     page.$("more").hidden = !state.next;
     if (focused) (el.list.querySelector<HTMLElement>(`[data-issue-id="${CSS.escape(focused)}"]`) ?? el.desc).focus({ preventScroll: true });
+    // What was just written, or just became a record, lands once where it now is.
+    if (state.fresh) window.molisCraft?.land(el.list.querySelector(`[data-issue-id="${CSS.escape(state.fresh)}"]`));
     state.fresh = null;
   };
   const readPage = (cursor: string | null, signal: AbortSignal) =>
@@ -63,6 +89,9 @@ export function installList(page: IssuesPage): void {
         state.rows = [...result.items];
         state.next = result.next_cursor;
         state.pending = state.pending.filter(item => !item.restored || !state.rows.some(saved => saved.id === item.id));
+        const listError = page.$("list-error");
+        listError.hidden = true;
+        listError.replaceChildren();
         page.render();
         return;
       }
@@ -106,7 +135,19 @@ export function installList(page: IssuesPage): void {
   }).catch((error: unknown) => {
     if (signal.aborted || !scope.alive || isAbort(error)) return;
     el.list.removeAttribute("aria-busy");
-    el.list.innerHTML = '<li class="issues-empty">' + esc(t.text("issues.list.read-failed")) + ' <button type="button" class="mw-btn mw-btn--secondary mw-btn--sm" data-issue-reload>' + esc(t.text("issues.list.retry")) + "</button></li>";
+    const listError = page.$("list-error");
+    if (state.pending.length || state.rows.length) {
+      page.render();
+      molisWorkRequest.show(listError, error, t.text("issues.list.read-failed"), { retry: () => void page.refreshList(scope.signal) });
+      listError.hidden = false;
+      return;
+    }
+    listError.hidden = true;
+    listError.replaceChildren();
+    const line = document.createElement("li");
+    line.className = "issues-empty";
+    molisWorkRequest.show(line, error, t.text("issues.list.read-failed"), { retry: () => void page.refreshList(scope.signal) });
+    el.list.replaceChildren(line);
     page.$("more").hidden = true;
   });
 }

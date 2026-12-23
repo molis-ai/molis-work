@@ -2,17 +2,19 @@ import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { createServer } from "node:http";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { createDesktopWebCore, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { ASSISTANT_AGENT, MolisWorkLocalHost, resolveWebControlToken, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { ASSISTANT_AGENT, MolisWorkLocalHost, resolveWebControlToken } from "@molis-ai/molis-work-app-local-host";
+import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { runWithMolisWorkHome, resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import type { AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import { ISSUES_PLUGIN_ID, issuesActions, issuesSkills, type Issue, type IssueListResult } from "@molis-ai/molis-work-plugin-issues";
-import { asideReply } from "./fixtures/ending-review.js";
+import { compactionAnswer } from "./fixtures/compaction.js";
+import { asideReply } from "./fixtures/background-calls.js";
 import { addProjectPlugin, LocalHostHttpClient } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 
@@ -34,14 +36,12 @@ async function assistantHome(t: TestContext) {
   const previous = process.env.MOLIS_WORK_SECRET_BACKEND; process.env.MOLIS_WORK_SECRET_BACKEND = "file";
   t.after(() => { if (previous === undefined) delete process.env.MOLIS_WORK_SECRET_BACKEND; else process.env.MOLIS_WORK_SECRET_BACKEND = previous; resetSecretStoreCache(); });
   const replies: string[] = [], requests: unknown[] = [];
-  const compactionPrompt = (await readFile(new URL("../apps/local-host/prompts/assistant-compaction.md", import.meta.url), "utf8")).trim();
   const model = createServer(async (request, response) => {
     const chunks: Buffer[] = []; for await (const chunk of request) chunks.push(Buffer.from(chunk));
     const raw = Buffer.concat(chunks).toString("utf8");
     const body = JSON.parse(raw);
-    const system = typeof body.system === "string" ? [body.system] : (body.system ?? []).map((block: { text: string }) => block.text);
     // Browsing the capability catalog may compact history before the next business turn.
-    const ancillary = system.some((text: string) => text.includes(compactionPrompt)) ? '{"selections":[]}' : asideReply(raw);
+    const ancillary = compactionAnswer(body) ?? asideReply(raw);
     if (ancillary) { response.writeHead(200, { "content-type": "text/event-stream" }); response.end(reply(undefined, ancillary)); return; }
     requests.push(body);
     response.writeHead(200, { "content-type": "text/event-stream" }); response.end(replies.shift() ?? reply());

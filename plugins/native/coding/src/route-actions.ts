@@ -1,13 +1,15 @@
 import { MATERIAL_NOTICE_OFFSETS_SCHEMA } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { AGENT_TEXT_MATERIAL_ID_CHARS } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { CODING_PLUGIN_ID } from "./contract.js";
 import { ARTIFACT_REFERENCE_SCHEMA } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { objectSchema as closed, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import { SUBJECT_REFERENCE_TYPE, SUBJECT_STATE_TYPE, SUBJECT_STATE_INPUT_SCHEMA, SUBJECT_STATE_OUTPUT_SCHEMA, defineSearchEntriesAction, defineSubjectContextAction, type ActionAudience, type ActionDefinition, type ActionSchema, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MEMORY_SESSION_BINDING_INPUT_TYPE, MEMORY_SESSION_BINDING_OUTPUT_TYPE } from "@molis-ai/molis-work-contracts/services/memory";
+import { KNOWLEDGE_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { ONBOARDING_CODE_ROOT_TAKE_INPUT_SCHEMA, ONBOARDING_TAKE_RESULT_SCHEMA, type OnboardingTakeResult } from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
 import type { PluginRouteMethod, PluginRouteRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { codingRunControlInput, controlInput } from "./run-inputs.js";
-import { codingFailure } from "./words.js";
+import { codingErrors } from "./words.js";
 
 /**
  * Coding takes the person's code folder from onboarding (batch12-design §7.4, decision 43②): the platform finds it by
@@ -20,6 +22,31 @@ export const codingOnboardingTake = createActionDefinition<InferActionInput<type
   input_schema: ONBOARDING_CODE_ROOT_TAKE_INPUT_SCHEMA, output_schema: ONBOARDING_TAKE_RESULT_SCHEMA,
   // The platform finds the taker of a code folder by this (contract-design §2.3), naming no plugin.
   intake: { intake_id: "code_root", item_kind: "coding_session", accepts: [{ kind: "code_root" }] },
+});
+
+/** Coding's own drafts: the commit message, the digest of earlier rounds and the title of an untitled session (`drafts.ts`). */
+const DRAFT_INPUT = closed({ prompt: { type: "string", enum: ["coding.commit-draft", "coding.history-summary", "coding.session-title"] }, material: { type: "string", minLength: 1, pattern: "\\S" },
+  model_selection: closed({ provider_id: { type: "string", minLength: 1 }, model_id: { type: "string", minLength: 1 } }) } as const, ["prompt", "material"]);
+export type CodingDraftRequest = InferActionInput<typeof DRAFT_INPUT>;
+export interface CodingDraftResult {
+  text: string;
+  /** The model reached its output limit; what it wrote is kept. */
+  truncated: boolean;
+  /** For a draft with fields: the answer that fits them. One that does not is a paid answer all the same, kept in `text` (decision 70). */
+  value?: unknown;
+  json_invalid?: true;
+  /** Tokens the call used, when the provider reported them. */
+  usage: { input: number; output: number } | null;
+}
+export const codingWriteDraft = createActionDefinition<InferActionInput<typeof DRAFT_INPUT>, CodingDraftResult>("coding.drafts.write", "local_write", { owner_only: true,
+  title: "起草提交说明、历史摘要或会话标题", title_text: { key: "coding.action.drafts-write.title" },
+  description: "Draft a commit message, a digest of earlier rounds or a session title from the supplied material. No conversation or round is created.",
+  description_text: { key: "coding.action.drafts-write.description" },
+  // Asked for as the person whose page or call wants the draft, and as Coding itself from its background jobs.
+  audiences: ["user", "plugin"], permissions: ["model:invoke"], subject_kinds: [], scheduling: "concurrent", execution: { cost: "metered" }, invalidates: [],
+  input_schema: DRAFT_INPUT,
+  output_schema: { type: "object", required: ["text", "truncated", "usage"], properties: { text: { type: "string" }, truncated: { type: "boolean" }, value: {}, json_invalid: { const: true },
+    usage: { anyOf: [{ type: "null" }, closed({ input: { type: "integer", minimum: 0 }, output: { type: "integer", minimum: 0 } })] } } },
 });
 
 const id = { type: "string", minLength: 1, maxLength: 200 } as const;
@@ -61,6 +88,7 @@ const ACTION_TEXT = {
   "runs.start": ["coding.action.runs-start.title", "coding.action.runs-start.description"],
   "images.keep": ["coding.action.images-keep.title", "coding.action.images-keep.description"],
   "images.read": ["coding.action.images-read.title", "coding.action.images-read.description"],
+  "sources.read": ["coding.action.sources-read.title", "coding.action.sources-read.description"],
   "runs.control": ["coding.action.runs-control.title", "coding.action.runs-control.description"],
   "runs.queued": ["coding.action.runs-queued.title", "coding.action.runs-queued.description"],
   "reports.read": ["coding.action.reports-read.title", "coding.action.reports-read.description"],
@@ -204,7 +232,7 @@ export const codingRouteActions: Readonly<Record<string, { definition: ActionDef
     toInput: request => ({ ...body(request), session_id: request.params.sessionId }), toRequest: input => {
       // The WorkExecutor invokes the handler in-process. The page cannot claim its answer receipt or choose queue entries.
       const start = without(input, "session_id");
-      if (start.resume_answer !== undefined || start.queued !== undefined) throw codingFailure("coding.server.no-run-record");
+      if (start.resume_answer !== undefined || start.queued !== undefined) throw codingErrors.invalid("Session has no run to verify", { key: "coding.server.no-run-record" });
       return { method: "POST", params: params(input), query: {}, body: start };
     } }),
   // A picture pasted into the composer, kept by the platform as this session's attachment (A3); the material service reads only inside an action.
@@ -217,14 +245,19 @@ export const codingRouteActions: Readonly<Record<string, { definition: ActionDef
       roundInput, ["materials:read"], LOCAL, undefined, "concurrent"), {
     toInput: request => fromRequest(request),
     toRequest: input => ({ method: "GET", params: params(input), query: {}, body: {} }) }),
+  "coding.cited-source": entry(define<unknown>()("sources.read", "读取回答引用的原文", "Read the original of a material a turn's answer cites, at the revision that turn read, with current permission. Read-only.",
+      "query",
+      closed({ ...round, material: { type: "string", minLength: 1, maxLength: AGENT_TEXT_MATERIAL_ID_CHARS } }), ["artifact:read", "materials:read", KNOWLEDGE_READ_PERMISSION, "storage:private"], LOCAL, undefined, "concurrent"), {
+    toInput: request => fromRequest(request, ["material"]),
+    toRequest: input => ({ method: "GET", params: params(input), query: query(input, ["material"]), body: {} }) }),
   "coding.control-run": entry(define<unknown>()("runs.control", "控制编码轮次", "Answer a question, send a correction or follow-up, withdraw undelivered input, pause, resume, stop, or switch models for the next call.",
       "local_write",
       codingRunControlInput, [], LOCAL), {
     toInput: request => controlInput({ ...body(request), session_id: request.params.sessionId }), toRequest: input => ({ method: "POST", params: params(input), query: {}, body: without(input, "session_id") }) }),
   // Starting a parked round now keeps its follower, a job only a checked command may keep (PG-038).
-  "coding.queued-round": entry(define<unknown>()("runs.queued", "现在开始或放弃等待", "For a queued session, start the next turn right away under your control or cancel the queued wait.",
+  "coding.queued-round": entry(define<unknown>()("runs.queued", "现在开始或放弃等待", "For a queued session, start the next turn right away under your control or cancel the queued wait. For any session, stop every sub-task it left going.",
       "local_write",
-      closed({ ...session, wait_id: id, action: { enum: ["start", "cancel"] } }), ["artifact:read", "storage:private"], LOCAL, { cost: "metered" }, "concurrent"), {
+      closed({ ...session, wait_id: id, action: { enum: ["start", "cancel", "stop-subtasks"] } }, ["session_id", "action"]), ["artifact:read", "storage:private"], LOCAL, { cost: "metered" }, "concurrent"), {
     toInput: request => ({ ...body(request), session_id: request.params.sessionId }), toRequest: input => ({ method: "POST", params: params(input), query: {}, body: without(input, "session_id") }) }),
   "coding.read-report": entry(define<unknown>()("reports.read", "读取执行报告", "Read a turn's saved report, or generate a preview from its record if none has been saved.",
       "query",
@@ -232,7 +265,7 @@ export const codingRouteActions: Readonly<Record<string, { definition: ActionDef
     toInput: request => ({ ...fromRequest(request, ["version_uuid"]), ...(request.query.fixed === "1" ? { fixed: true } : {}) }),
     toRequest: input => ({ method: "GET", params: params(input), query: { ...query(input, ["version_uuid"]), ...(input.fixed ? { fixed: "1" } : {}) }, body: {} }) }),
   "coding.save-report": entry(define<unknown>()("reports.save", "保存执行报告", "Save a finished turn as a fixed report version. Saving again returns the existing version.",
-      "local_write", roundInput, ["artifact:read", "artifact:write"], LOCAL), {
+      "local_write", roundInput, ["artifact:read", "artifact:write"], LOCAL, undefined, "concurrent"), {
     toInput: request => fromRequest(request), toRequest: input => ({ method: "POST", params: params(input), query: {}, body: {} }) }),
   "coding.reports": entry(define<unknown>()("reports.list", "执行报告目录", "List saved run reports in this project. Use coding.reports.read for an unsaved preview.",
       "query", closed({}), ["artifact:read"], READS), {

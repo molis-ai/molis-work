@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { runtimeContextHostFromEnvironment, createMcpResidentStarter, homeHostUrl, resolveConfiguredHome } from "@molis-ai/molis-work-app-local-host";
+import { runtimeContextHostFromEnvironment, createMcpResidentStarter, homeHostUrl, installHostUiText, resolveConfiguredHome } from "@molis-ai/molis-work-app-local-host";
 import { serveMcpStdio } from "@molis-ai/molis-work-app-mcp";
 import { readProductEnv } from "@molis-ai/molis-work-storage";
 import { MolisWorkServer } from "@molis-ai/molis-work-app-desktop";
@@ -11,6 +11,8 @@ export { MCP_TOOLS as TOOLS } from "@molis-ai/molis-work-app-local-host";
 export { RUNTIME_MCP_TOOLS as RUNTIME_TOOLS, MCP_SERVER_INFO as SERVER_INFO } from "@molis-ai/molis-work-app-mcp";
 
 async function runStdio(): Promise<void> {
+  // The Host's dictionaries, as every other Host installs them as it starts: what a client reads is the person's words, never a key.
+  installHostUiText();
   const runtimeHost = runtimeContextHostFromEnvironment();
   const resident = createMcpResidentStarter();
   const server = new MolisWorkServer(undefined, undefined, runtimeHost, undefined,
@@ -25,6 +27,7 @@ async function runStdio(): Promise<void> {
   try {
     await serveMcpStdio({
       handleMessage: (message, signal) => server.handleMessage(message, signal),
+      onToolsChanged: listener => server.onToolsChanged(listener),
       signal: shutdown.signal,
     });
   } finally {

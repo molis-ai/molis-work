@@ -13,6 +13,7 @@ import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis
 import { LocalHost, MolisWorkLocalHost, molisWorkHostProjectReference, projectActionAvailability } from "@molis-ai/molis-work-app-local-host";
 import { openDatasetStore, openFormStore, openPagesStore, openPptStore } from "./fixtures/plugin-home-stores.js";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
+import { chinesePagePacks, pageTextForPacks } from "./fixtures/page-text-packs.js";
 
 // specs/archive/work-placement AC6 through the whole stack: where things are, how they relate, what was copied or moved, and a
 // failed move are all still true after the Host stops and starts again on the same Home; nothing depends on the page.
@@ -70,9 +71,10 @@ test("placement survives a restart: relations, a removed relation, a copy, a mov
   const brief = await created("发布简报");
   await before.call("/api/placement/move", { object: brief.object, to_project_id: q4.project_id });
   // W3-02-G1-03: the shared error exit preserves the current default for a code without a declared kind.
-  const refused = await before.call<{ error: string; code: string }>("/api/placement/move", { object: { ...brief.object, project_id: q4.project_id }, to_project_id: "project-that-does-not-exist" }, 400);
+  const refused = await before.call<{ error: string; code: string; text_key: string }>("/api/placement/move", { object: { ...brief.object, project_id: q4.project_id }, to_project_id: "project-that-does-not-exist" }, 400);
   assert.equal(refused.code, "placement.project_missing");
-  assert.equal(refused.error, "找不到要移到的位置");
+  assert.equal(refused.text_key, "workbench.index.couldn-t-find-where-move");
+  assert.equal(refused.error, pageTextForPacks("zh", chinesePagePacks())(refused.text_key));
   const unchanged = await before.call<Description>("/api/placement/describe", { object: brief.object });
   assert.deepEqual([unchanged.state, unchanged.location?.title, unchanged.moved_from?.title], ["ok", q4Title, "个人空间"], "the rejected move leaves the persisted placement unchanged before restart");
   const forms = openFormStore(home, q4.project_id);
@@ -164,7 +166,7 @@ for (const operation of ["link", "convert"] as const) for (const stop of ["cance
         return subjectContext({ subject: { kind: "fixture-clip", id: "original" }, revision: "1", title: "Fixed source", content: "original body" }); } }] });
     const controller = new AbortController(), definition = placementActions[operation];
     const caller: ActionCallContext = { actor_id: "web-user", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: null, permissions: [...definition.action.permissions], signal: controller.signal,
-      validate_authority: reference => { if (!valid && reference.capability_id === definition.capability_id) throw new ActionError("actions.forbidden", "fixture grant revoked"); } };
+      validate_authority: reference => { if (!valid && reference.capability_id === definition.capability_id) throw new ActionError("actions.forbidden", "fixture grant revoked", { text_key: "" }); } };
     const object = { kind: "fixture-clip", id: "original", project_id: source.project_id };
     const input = operation === "link" ? { object, project_id: project.project_id } : { source: object, to: { station: "pages" }, to_project_id: project.project_id, request_id: randomUUID() };
     const pending = host.homeActionClient().invoke(caller, definition, input), rejected = assert.rejects(pending, { code: "placement.unavailable" });

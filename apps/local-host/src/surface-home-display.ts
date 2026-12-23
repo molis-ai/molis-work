@@ -1,17 +1,73 @@
-import type { SurfaceHomeDisplay, SurfaceHomeRowDisplay } from "@molis-ai/molis-work-design-system";
-import { ActionError, findSubjectReader, isSubjectReader, type ActionSubject, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, READ_ONLY_EFFECTS, bindActionClient, findSubjectReader, isSubjectReader, narrowAllowedEffects, requireSynchronous, type ActionCallContext, type ActionClient, type ActionReference, type ActionSubject, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PresentationValues, PresentationValuesInput } from "@molis-ai/molis-work-contracts/platform/presentation";
-import type { SurfaceDescription, SurfaceGroup, SurfaceInstallationRef, SurfaceItem } from "@molis-ai/molis-work-contracts/services/surface-composition";
+import type { UiViewSelection } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { SurfaceDescription, SurfaceGroup, SurfaceInstallationRef, SurfaceItem, SurfacePluginCard } from "@molis-ai/molis-work-contracts/services/surface-composition";
+import type { SurfaceHomeDisplay, SurfaceHomeRowDisplay, SurfaceHomeText } from "@molis-ai/molis-work-design-system";
+import { actionErrorKind, canonicalJsonText, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { isPresentationOverviewReader, isPresentationValuesReader, presentationFormFields } from "@molis-ai/molis-work-plugin-sdk/presentation";
-import { readSurfaceValues } from "@molis-ai/molis-work-service-surfaces";
-import type { HomeDirectoryEntry } from "./surface-home-directory.js";
-import type { withSurfaceSample } from "./surface-read-sample.js";
+import { readSurfaceSubject, readSurfaceValues, type SurfaceSubjectSummary } from "@molis-ai/molis-work-service-surfaces";
+import { sameReference } from "./contextual/contextual-service.js";
+import { assertStageInstallation, installedStagePath, sameInstalledRelease } from "./installed-stage-identity.js";
+import { pluginPagesFor } from "./plugin-page-authority.js";
+import type { pluginRouteControl } from "./plugin-actions-client.js";
+import { objectStageLocation, type HomeDirectoryEntry, type withSurfaceSample } from "./surface-home-directory.js";
 
 export type HomeReadSample = Awaited<ReturnType<typeof withSurfaceSample<SurfaceDescription>>>;
 type ReadValues = (view: ActionView, input: PresentationValuesInput, signal: AbortSignal) => Promise<PresentationValues>;
 const key = ({ kind, id }: ActionSubject) => JSON.stringify([kind, id]);
 export const homeReference = (view: Pick<ActionView, "capability_id" | "provider">) => ({ capability_id: view.capability_id, provider_id: view.provider.provider_id });
-export const homeChanged = () => new ActionError("actions.provider_changed", "原首页内容已变化，请重新读取");
+export const homeChanged = () => new ActionError("actions.provider_changed", "Home content changed", { text_key: "workbench.surfaces.error.home-changed" });
+
+/** Dispatch asks once at admission; the original command asks again at beforeEffect. An allowed effect can outlive its reply. */
+export function observeSurfaceCommand(caller: ActionCallContext, reference: ActionReference) {
+  let admitted = false, effectChecked = false, effectAllowed = false;
+  const observed = {
+    ...caller,
+    async validate_authority(target: ActionReference) {
+      await caller.validate_authority?.(target);
+      if (sameReference(target, reference)) { effectChecked ||= admitted; admitted = true; }
+    },
+    assert_authority_current(target?: ActionReference, permissions?: readonly string[]) {
+      requireSynchronous(caller.assert_authority_current?.(target, permissions));
+      if (effectChecked && target && sameReference(target, reference)) effectAllowed = true;
+    },
+  };
+  return { caller: observed, mayHaveWritten(error: unknown) {
+    return effectAllowed || error instanceof ActionError && error.code === "actions.outcome_unknown";
+  } };
+}
+
+/** Shared command-delivery wrapper for surface controls and subject offers: converts post-effect failures into `actions.outcome_unknown`. */
+export async function invokeObservedSurfaceAction(
+  client: ActionClient,
+  caller: ActionCallContext,
+  action: ActionView,
+  input: unknown,
+  messageRef: string,
+  control: Parameters<ReturnType<typeof bindActionClient>["invoke"]>[2],
+  afterReturn: () => void,
+): Promise<unknown> {
+  let observed: ReturnType<typeof observeSurfaceCommand> | undefined, returned = false;
+  const click = bindActionClient({
+    ...client,
+    invoke(callContext, ref, args) {
+      if (action.operation !== "command") return client.invoke(callContext, ref, args);
+      observed = observeSurfaceCommand(callContext, ref);
+      return client.invoke(observed.caller, ref, args);
+    },
+  }, () => ({ ...caller, user_action: { source: "web", conversation_ref: `web:${caller.project_id}`, message_ref: messageRef } }));
+  try {
+    const result = await click.invoke({ ...action, ...homeReference(action) }, input, control);
+    returned = true;
+    afterReturn();
+    return result;
+  } catch (cause) {
+    if (action.operation !== "command" || !returned && !observed?.mayHaveWritten(cause)) throw cause;
+    if (cause instanceof ActionError && cause.code === "actions.outcome_unknown") throw cause;
+    throw new ActionError("actions.outcome_unknown", "Command outcome unknown", { cause, text_key: "workbench.surfaces.error.check-result" });
+  }
+}
 
 export function homeOwnsView(entry: HomeDirectoryEntry, view: ActionView) {
   return view.provider.kind === "plugin" && view.provider.plugin_id === entry.plugin.plugin_id
@@ -75,18 +131,23 @@ export function surfaceRow({ entry, subject, object, fields, form }: NonNullable
 }, read: PresentationValues["items"][number] | undefined): SurfaceHomeRowDisplay {
   const values = read?.values && (read.state === "ok" || read.state === "stale")
     ? Object.fromEntries(Object.entries(read.values).filter(([field]) => fields.includes(field))) : undefined;
-  return { owner: entry.plugin.plugin_id, subject, installation: entry.installation, declaration: { owner: entry.plugin.plugin_id, owner_prefix: entry.plugin.text_owner.prefix, kind: object.kind,
-    fields: object.fields.filter(field => fields.includes(field.key)), forms: { [form]: { fields } },
-    ...(object.status && fields.includes(object.status.field) ? { status: object.status } : {}) },
-    read: read ? { revision: read.revision, state: read.state, ...(values ? { values } : {}), ...(read.read_at ? { read_at: read.read_at } : {}) } : { state: "unreadable" } };
+  return {
+    owner: entry.plugin.plugin_id, subject, installation: entry.installation,
+    declaration: {
+      owner: entry.plugin.plugin_id, owner_prefix: entry.plugin.text_owner.prefix, kind: object.kind,
+      fields: object.fields.filter(field => fields.includes(field.key)), forms: { [form]: { fields } },
+      ...(object.status && fields.includes(object.status.field) ? { status: object.status } : {}),
+    },
+    read: read ? { revision: read.revision, state: read.state, ...(values ? { values } : {}), ...(read.read_at ? { read_at: read.read_at } : {}) } : { state: "unreadable" },
+  };
 }
 
 function fallbackRow(item: SurfaceItem, { entry, proof }: NonNullable<ReturnType<typeof displayedFallback>>): SurfaceHomeRowDisplay {
-  // Give the common form renderer only the current title and its real owner.
-  return { owner: entry.plugin.plugin_id, subject: item.subject, installation: entry.installation, fallback: true,
-    declaration: { owner: entry.plugin.plugin_id, owner_prefix: entry.plugin.text_owner.prefix, kind: item.subject.kind, fields: [{ key: "title", role: "title" }],
-      forms: { [item.form]: { fields: ["title"] } } },
-    read: { revision: proof.revision, state: "ok", values: { title: proof.title } } };
+  return {
+    owner: entry.plugin.plugin_id, subject: item.subject, installation: entry.installation, fallback: true,
+    declaration: { owner: entry.plugin.plugin_id, owner_prefix: entry.plugin.text_owner.prefix, kind: item.subject.kind, fields: [{ key: "title", role: "title" }], forms: { [item.form]: { fields: ["title"] } } },
+    read: { revision: proof.revision, state: "ok", values: { title: proof.title } },
+  };
 }
 
 async function displayRows(sample: HomeReadSample, items: readonly SurfaceItem[], signal: AbortSignal, invoke: ReadValues, peek = false) {
@@ -132,11 +193,8 @@ export async function projectHomeDisplay(sample: HomeReadSample, signal: AbortSi
   const { description, catalog } = sample;
   const ids = new Set(description.groups.flatMap(group => [...(group.owner_plugin_id ? [group.owner_plugin_id] : []),
     ...group.items.map(item => item.owner_plugin_id)]));
-  const owners = Object.fromEntries(catalog.entries.filter(entry => ids.has(entry.plugin.plugin_id))
-    .map(entry => [entry.plugin.plugin_id, entry.display]));
-  const shell_keys = Object.fromEntries(catalog.entries.filter(entry => ids.has(entry.plugin.plugin_id) && entry.route)
-    .map(entry => [entry.plugin.plugin_id, entry.route!.shell]));
-  // An object may stand in two groups (waiting, and in its owner's outline): it is read and listed once.
+  const owners = Object.fromEntries(catalog.entries.filter(entry => ids.has(entry.plugin.plugin_id)).map(entry => [entry.plugin.plugin_id, entry.display]));
+  const shell_keys = Object.fromEntries(catalog.entries.filter(entry => ids.has(entry.plugin.plugin_id) && entry.route).map(entry => [entry.plugin.plugin_id, entry.route!.shell]));
   const rows = await displayRows(sample, [...new Map(description.groups.flatMap(group => group.items).map(item => [key(item.subject), item])).values()], signal, invoke);
   const slice_partitions: Record<string, (string | null)[]> = {};
   for (const { plugin } of catalog.entries) if (ids.has(plugin.plugin_id)) {
@@ -147,8 +205,7 @@ export async function projectHomeDisplay(sample: HomeReadSample, signal: AbortSi
     const source = homeCardSource(sample, id);
     if (source) overview_partitions[id] = source.scope === "home" ? null : catalog.partition;
   }
-  return { ...description, slice_partitions, overview_partitions, groups: [...surfaceActionGroups(sample, description.groups)], ...(sample.position ? { position: sample.position } : {}),
-    display: { owners, shell_keys, rows } };
+  return { ...description, slice_partitions, overview_partitions, groups: [...surfaceActionGroups(sample, description.groups)], ...(sample.position ? { position: sample.position } : {}), display: { owners, shell_keys, rows } };
 }
 
 /** Keep private unreadable subjects out of the response, including disabled counts and stale handles. */
@@ -160,14 +217,149 @@ export async function projectPositionDisplay(sample: HomeReadSample, groups: rea
   const available = new Set(rows.map(row => key(row.subject)));
   const ids = new Set(shown.flatMap(group => group.items.filter(item => available.has(key(item.subject)))
     .flatMap(item => [item.owner_plugin_id, ...item.merged?.map(merge => merge.owner_plugin_id) ?? []])));
-  const owners = Object.fromEntries(sample.catalog.entries.filter(entry => ids.has(entry.plugin.plugin_id))
-    .map(entry => [entry.plugin.plugin_id, entry.display]));
-  return { ...sample.description, ...(sample.position ? { position: sample.position } : {}), groups: surfaceActionGroups(sample, shown).map(group => ({ ...group, items: group.items.filter(item => available.has(key(item.subject))) })),
-    display: { owners, rows } };
+  const owners = Object.fromEntries(sample.catalog.entries.filter(entry => ids.has(entry.plugin.plugin_id)).map(entry => [entry.plugin.plugin_id, entry.display]));
+  return { ...sample.description, ...(sample.position ? { position: sample.position } : {}), groups: surfaceActionGroups(sample, shown).map(group => ({ ...group, items: group.items.filter(item => available.has(key(item.subject))) })), display: { owners, rows } };
 }
 
 export async function projectHomePeek(sample: HomeReadSample, item: SurfaceItem, signal: AbortSignal, invoke: ReadValues) {
   const [row] = await displayRows(sample, [item], signal, invoke, true);
   if (!row) throw homeChanged();
   return row;
+}
+
+type StageTarget = NonNullable<SurfacePluginCard["open"]> | Extract<NonNullable<SurfacePluginCard["start"]>[number], { kind: "form" }>;
+type ObjectNavigation = { id: string; title: string; surface: string };
+const isPlacementRef = (kind: unknown): kind is "place" | "hand_off" => kind === "place" || kind === "hand_off";
+
+export function stageNavigation(entry: HomeDirectoryEntry, target: StageTarget, prefix: string, object?: ObjectNavigation) {
+  const route = entry.route;
+  if (!route || route.view_id !== target.view_id) throw homeChanged();
+  const selection: UiViewSelection = { surface: object?.surface ?? route.surface, id: route.view_id, intent: "open", ...(target.kind === "form" ? { panel: target.panel } : {}) };
+  return {
+    kind: "stage", owner_plugin_id: entry.plugin.plugin_id, shell_key: route.shell, installation: entry.installation, selection,
+    ...(object ? { item_id: object.id, title: object.title } : {}),
+    ...(route.kind === "native" ? { producer: route.owner.producer } : { frame_path: installedStagePath(prefix, entry.plugin.plugin_id, entry.installation) }),
+  };
+}
+
+/** A click can only name an object and the exact release shown on the page; never a reader, provider, surface or URL. */
+export function homeObjectClick(target: Record<string, unknown>, owner: string, sample: HomeReadSample, groups: readonly SurfaceGroup[] = sample.description.groups) {
+  const kind = target.kind;
+  const placement = isPlacementRef(kind);
+  if (!placement && kind !== "object" && kind !== "open_result" && kind !== "peek") return undefined;
+  const revision = typeof target.revision === "string" ? target.revision : undefined;
+  const subject = target.subject;
+  if (Object.keys(target).length !== (placement ? 4 : 3) || placement && (!revision || revision.length > 200)
+    || !placement && Object.hasOwn(target, "revision") || !isRecord(subject) || Object.keys(subject).length !== 2
+    || typeof subject.id !== "string" || !subject.id.length || subject.id.length > 1000
+    || typeof subject.kind !== "string" || !subject.kind.length || subject.kind.length > 200) throw new ActionError("actions.input_invalid", "Invalid home subject", { text_key: "common.error.invalid" });
+  const entry = sample.catalog.entries.find(entry => entry.plugin.plugin_id === owner && entry.record.state === "running"
+    && canonicalJsonText(entry.installation, "null") === canonicalJsonText(target.installation, "null"));
+  if (!entry) throw homeChanged();
+  const selected: ActionSubject = { kind: subject.kind, id: subject.id };
+  const item = groups.flatMap(group => group.items).find(item => item.owner_plugin_id === owner
+    && item.subject.kind === selected.kind && item.subject.id === selected.id && (item.state === "ok" || item.state === "stale")
+    && item.actions.some(action => action.ref === (placement || kind === "peek" ? kind : "open")));
+  if (target.kind !== "open_result" && !item) throw homeChanged();
+  return { kind, entry, subject: selected, item, revision };
+}
+
+export function assertHomeDisplayReader(sample: HomeReadSample, entry: HomeDirectoryEntry, item: SurfaceItem) {
+  const fallback = displayedFallback(sample, item);
+  if (fallback) {
+    if (fallback.entry !== entry) throw homeChanged();
+    return fallback.proof;
+  }
+  const view = ownerReader(sample, entry, item.subject);
+  if (!view || !sample.views.has(view) || !entry.plugin.presentation?.objects.some(object => object.kind === item.subject.kind)) throw homeChanged();
+}
+
+export async function openHomeObject(sample: Pick<HomeReadSample, "catalog" | "retain" | "assertCurrent">, entry: HomeDirectoryEntry, reader: ActionView, subject: ActionSubject,
+  client: ActionClient, caller: ActionCallContext, transport: ReturnType<typeof pluginRouteControl>, prefix: string) {
+  sample.retain([reader]);
+  const current = () => { requireSynchronous(transport.assert_authority_current?.()); sample.assertCurrent(); };
+  current();
+  const read = bindActionClient(client, () => ({ ...caller, query_only: true, allowed_effects: narrowAllowedEffects(caller.allowed_effects, READ_ONLY_EFFECTS) }));
+  const result = await read.invoke<{ subject_id: string }, ActionSubjectContext>({ ...reader, ...homeReference(reader) }, { subject_id: subject.id },
+    { ...transport, assert_authority_current: current });
+  current();
+  if (result.subject.kind !== subject.kind || result.subject.id !== subject.id) throw homeChanged();
+  return openProvedHomeObject(entry, result, prefix);
+}
+
+/** The protected click can use the current request's existing subject proof. */
+export function openProvedHomeObject(entry: HomeDirectoryEntry, proof: SurfaceSubjectSummary, prefix: string) {
+  const target = objectStageLocation(entry, proof.open);
+  if (!target) throw homeChanged();
+  const { stage, viewId, id, surface } = target;
+  assertStageInstallation(stage.installation.scope, stage.record, stage.installation);
+  return stageNavigation(stage, { kind: "stage", view_id: viewId, installation: stage.installation }, prefix, { id, title: proof.title, surface });
+}
+
+/** A retained slot control has no old title or open result; re-read with the same exact reader on its new request. */
+export async function rereadSurfaceFallback(reader: ActionView, subject: ActionSubject, client: ActionClient, caller: ActionCallContext,
+  control: ReturnType<typeof pluginRouteControl>, current: () => void) {
+  const read = bindActionClient(client, () => ({ ...caller, query_only: true, allowed_effects: narrowAllowedEffects(caller.allowed_effects, READ_ONLY_EFFECTS) }));
+  let proof: SurfaceSubjectSummary | undefined;
+  current();
+  try {
+    proof = await readSurfaceSubject(reader, subject, (view, input, signal, assertCurrent) =>
+      read.invoke({ ...view, ...homeReference(view) }, input, { ...control, signal, assert_authority_current: assertCurrent }), control.signal ?? new AbortController().signal, current);
+  } catch (error) {
+    current();
+    if (control.signal?.aborted || actionErrorKind(error) === "cancelled") throw new ActionError("actions.cancelled", "Read cancelled", { text_key: "common.error.cancelled" });
+    if (actionErrorKind(error) === "timeout") throw new ActionError("actions.timeout", "Read timed out", { text_key: "common.error.timeout" });
+    throw homeChanged();
+  }
+  current();
+  if (!proof) throw homeChanged();
+  return proof;
+}
+
+const KEYS_PER_SOURCE = 512;
+interface TextSource { owner: string; installation: SurfaceInstallationRef; positions: string[]; keys: Set<string> }
+
+function ownedKeys(value: unknown, owner: string, into: Set<string>) {
+  if (Array.isArray(value)) { for (const item of value) ownedKeys(item, owner, into); return; }
+  if (!value || typeof value !== "object") return;
+  const record = value as Record<string, unknown>;
+  if (record.owner === owner && typeof record.key === "string") into.add(record.key);
+  for (const child of Object.values(record)) ownedKeys(child, owner, into);
+}
+
+function shownSources(sample: HomeReadSample, display: SurfaceHomeDisplay): TextSource[] {
+  const sources = new Map<string, TextSource>();
+  const add = (owner: string, installation: SurfaceInstallationRef | undefined, position: string, shown: unknown) => {
+    if (!installation) return;
+    const id = JSON.stringify([owner, installation.scope, installation.install_id, installation.installation_generation, installation.manifest_digest]);
+    const source = sources.get(id) ?? { owner, installation, positions: [], keys: new Set<string>() };
+    sources.set(id, source);
+    source.positions.push(position);
+    ownedKeys(shown, owner, source.keys);
+  };
+  for (const group of display.groups) {
+    if ((group.kind === "plugin" || group.kind === "outline") && group.owner_plugin_id)
+      add(group.owner_plugin_id, homeCardSource(sample, group.owner_plugin_id), (group.kind === "outline" ? "outline:" : "group:") + group.owner_plugin_id, group);
+  }
+  for (const row of display.display.rows) add(row.owner, row.installation, "row:" + JSON.stringify([row.owner, row.subject.kind, row.subject.id]), row);
+  return [...sources.values()].filter(source => source.keys.size > 0 && source.keys.size <= KEYS_PER_SOURCE);
+}
+
+/** Word grants for what this home response shows (surface-composition §14.6), issued after its last check. */
+export function grantSurfaceHomeText(sample: HomeReadSample, display: SurfaceHomeDisplay, scope: {
+  home: string; project_id: string; actor_id: string; record(installation: SurfaceInstallationRef): PluginInstanceRecord | null | undefined;
+}): { text: SurfaceHomeText[]; release(): void } {
+  const pages = pluginPagesFor(scope.home), text: SurfaceHomeText[] = [];
+  for (const { owner, installation, positions, keys } of shownSources(sample, display)) {
+    const project_id = installation.scope === "home" ? null : scope.project_id;
+    const ref = pages.grantText(scope.project_id, {
+      plugin_id: owner, project_id, actor_id: scope.actor_id, install_id: installation.install_id, installation_generation: installation.installation_generation,
+    }, keys, () => {
+      const now = scope.record(installation);
+      if (now?.state !== "running" || now.plugin_id !== owner || !sameInstalledRelease(installation, now))
+        throw new ActionError("actions.forbidden", "Home text provider changed", { text_key: "workbench.surfaces.error.home-changed" });
+    });
+    if (ref) text.push({ ref, owner, positions, partition_id: project_id });
+  }
+  return { text, release: () => pages.releaseText(text.map(item => item.ref), scope.project_id) };
 }

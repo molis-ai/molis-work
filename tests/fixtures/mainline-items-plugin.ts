@@ -55,7 +55,7 @@ export function notesPlugin() {
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
     actions: [reader, memoReader, values, create, related, next], presentation },
   async start() {
-    const note = (id: string) => { const found = state.notes.get(id); if (!found) throw new ActionError("notes.missing", "没有这条笔记", { kind: "not_found" }); return found; };
+    const note = (id: string) => { const found = state.notes.get(id); if (!found) throw new ActionError("notes.missing", "没有这条笔记", { text_key: "", kind: "not_found" }); return found; };
     return { views: [], actions: [
       bindActionHandler(reader, (input, caller) => {
         const found = note(input.subject_id);
@@ -63,7 +63,7 @@ export function notesPlugin() {
       }),
       bindActionHandler(memoReader, (input, caller) => {
         const id = input.subject_id;
-        if (!state.memos.has(id)) throw new ActionError("notes.missing", "没有这条便签", { kind: "not_found" });
+        if (!state.memos.has(id)) throw new ActionError("notes.missing", "没有这条便签", { text_key: "", kind: "not_found" });
         return subjectContextPage({ subject: { kind: "memo", id }, revision: "1", title: `便签 ${id}`, content: "" }, input, caller);
       }),
       { ...values, handle: (_caller: ActionExecutionContext, input: unknown) => {
@@ -80,7 +80,7 @@ export function notesPlugin() {
         state.creates.push({ request_id, name, audience: caller.audience });
         let id = state.made.get(request_id);
         if (!id) { id = `note-${state.made.size + 1}`; state.made.set(request_id, id); state.notes.set(id, { id, title: name, status: "open" }); }
-        if (state.failAfterCreate) { state.failAfterCreate = false; throw new ActionError("notes.lost", "回答在路上丢了", { kind: "unavailable" }); }
+        if (state.failAfterCreate) { state.failAfterCreate = false; throw new ActionError("notes.lost", "回答在路上丢了", { text_key: "", kind: "unavailable" }); }
         if (state.afterCreate) await state.afterCreate();
         return { subject: { kind: "note", id } };
       } },

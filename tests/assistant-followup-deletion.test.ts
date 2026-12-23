@@ -1,3 +1,4 @@
+import { dueClock, minuteClock } from "./fixtures/due-clock.js";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { personalSpace } from "./fixtures/assistant-partition.js";
 import assert from "node:assert/strict";
@@ -13,11 +14,12 @@ import { DatabaseSync } from "node:sqlite";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { installHostUiText, AssistantService, AssistantStore, LocalHost, assistantRoundActions } from "@molis-ai/molis-work-app-local-host";
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
-import { answeringEndingReviews } from "./fixtures/ending-review.js";
+import { answeringTitles } from "./fixtures/background-calls.js";
 import { EXECUTOR_MODES, roleDefinitions, roleOfCapability } from "./fixtures/work-executor-fake.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 
 const PLUGIN = "6cf4632e-98e7-4733-8503-c8effcdc63f2", PREFIX = "fixture.agent";
 
@@ -36,70 +38,65 @@ function reply(): Response {
 
 async function until(read: () => boolean | Promise<boolean>): Promise<void> {
   for (let count = 0; count < 400; count++) { if (await read()) return; await new Promise(resolve => setTimeout(resolve, 20)); }
-  throw new Error("The expected production queue state was not reached");
+  throw new Error("The expected state was not reached");
 }
 
-for (const stage of ["state", "materials", "runtime", "enqueue"] as const) {
+for (const stage of ["state", "materials", "runtime", "started"] as const) {
   test(`W2-18-FOLLOWUP-DELETE-01 deletion during ${stage} stops future dispatch and cannot resurrect the row`, { timeout: 60_000 }, async t => {
     const directory = await mkdtemp(join(tmpdir(), "molis-followup-delete-"));
     const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
     const project = { project_id: "project", storage_key: "memory:followup-project" };
     let requests = 0;
     // Each round ends on "Done." having changed nothing, so its ending is reviewed; only the rounds are counted.
-    const modelEndpoint = await loopbackModel(t, answeringEndingReviews(() => reply(), async () => { requests++; return reply(); }));
+    const modelEndpoint = await loopbackModel(t, answeringTitles(() => reply(), async () => { requests++; return reply(); }));
     const reviews = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: declaredPrompts, reviews });
     const adapter = await createPrologueNodeAdapter({ permissions: reviews.permissions, boardPermission: sameProjectBoards, app: { appId: "2bfb56be-4f6f-4a3a-aad9-a503d96980cd", appVersion: "1.0.0" },
       storageRoot: join(directory, "sdk"), reviewQueue: reviews,
       modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
       resolveCredential: () => "fixture-only" });
     host.register(adapter);
-    const db = new DatabaseSync(":memory:"), store = new AssistantStore(db), schedule = adapter.schedule!;
+    const db = new DatabaseSync(":memory:"), store = new AssistantStore(db), time = minuteClock(), clock = dueClock({ live: true, now: time.now });
     const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
-    let barrierUsed = false, key = "";
-    const barrier = async () => { if (barrierUsed || !key || schedule.find(key)?.state !== "running") return;
+    let barrierUsed = false, dueAt = Infinity;
+    const barrier = async () => { if (barrierUsed || time.now().getTime() < dueAt) return;
       barrierUsed = true; entered.resolve(); await release.promise; };
     const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host,
       authority: async work => ({ ...assistantRoundActions(local, work, () => new Set()), ...(stage === "runtime" ? { beforeStart: barrier } : {}) }),
-      projectTitle: async () => { if (stage === "materials") await barrier(); return "Project"; }, timeZone: "UTC" }, "web-user");
-    t.after(async () => { release.resolve(); service.continuations.close(); await adapter.close(); await local.close(); db.close(); await rm(directory, { recursive: true, force: true }); });
+      projectTitle: async () => { if (stage === "materials") await barrier(); return "Project"; }, timeZone: "UTC", due: clock.port }, "web-user", time.now);
+    t.after(async () => { release.resolve(); service.continuations.close(); await clock.close(); await adapter.close(); await local.close(); db.close(); await rm(directory, { recursive: true, force: true }); });
     await service.notices.attachSchedule();
     const sent = await service.send({ text: "Begin this work", request_id: "followup-start-0001" }, { project_ref: project });
     await until(async () => (await service.read(sent.work.work_id)).work.state === "completed");
     assert.equal(requests, 1);
-    const due = new Date(Date.now() + 1200);
-    const standing = await service.followUps.save({ work_id: sent.work.work_id, text: "The scheduled round", at: due.toISOString(),
-      repeat: "daily", label: "Daily round", time_zone: "UTC" });
-    key = `fu-${standing.followup_id}-${due.getTime()}`;
     if (stage === "state") {
       const original = adapter.readSessionStatus!.bind(adapter);
       t.mock.method(adapter, "readSessionStatus", async (ref: Parameters<typeof original>[0]) => { await barrier(); return original(ref); });
     }
-    if (stage === "enqueue") {
-      const original = schedule.enqueue.bind(schedule);
-      t.mock.method(schedule, "enqueue", async (task: Parameters<typeof original>[0]) => {
-        if (task.payload.followup_id === standing.followup_id && task.key !== key) await barrier();
-        return original(task);
-      });
+    if (stage === "started") {
+      const original = service.send.bind(service);
+      t.mock.method(service, "send", async (...args: Parameters<typeof original>) => { const result = await original(...args); await barrier(); return result; });
     }
+    const due = time.toMinute();
+    const standing = await service.followUps.save({ work_id: sent.work.work_id, text: "The scheduled round", at: due.toISOString(),
+      repeat: { unit: "day", every: 1 }, label: "Daily round", time_zone: "UTC" });
+    dueAt = due.getTime();
     await entered.promise;
     assert.equal(await service.followUps.remove(standing.followup_id), true);
-    assert.deepEqual(service.followUps.list(sent.work.work_id), []);
+    assert.deepEqual([service.followUps.list(sent.work.work_id), clock.entries()], [[], []]);
     release.resolve();
-    await until(() => schedule.find(key)?.state !== "running");
-    if (stage === "enqueue") await until(() => requests === 2);
-    assert.equal(requests, stage === "enqueue" ? 2 : 1, "only a round dispatched before deletion may finish");
-    assert.deepEqual(service.followUps.list(sent.work.work_id), [], "no UPDATE may insert the removed standing request");
-    const next = schedule.find(`fu-${standing.followup_id}-${due.getTime() + 86_400_000}`);
-    assert.ok(!next || next.state === "cancelled", "a next task enqueued concurrently with deletion is withdrawn");
-    assert.equal(store.rounds(sent.work.work_id).length, stage === "enqueue" ? 2 : 1);
+    await clock.timer.drain();
+    if (stage === "started") await until(() => requests === 2);
+    assert.equal(requests, stage === "started" ? 2 : 1, "only a round dispatched before deletion may finish");
+    assert.deepEqual([service.followUps.list(sent.work.work_id), clock.entries()], [[], []], "neither the removed standing request nor its next time comes back");
+    assert.equal(store.rounds(sent.work.work_id).length, stage === "started" ? 2 : 1);
   });
 }
 
 test("W2-18-FOLLOWUP-DELETE-02 the store refuses a stale callback after deletion or a newer edit", () => {
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
   try {
-    const original = { followup_id: "followup", work_id: "work", label: "daily", text: "do it", repeat: "daily" as const,
-      first_at: "2026-10-13T12:00:00Z", next_at: "2026-10-13T12:00:00Z", time_zone: "UTC", enabled: true, created_at: "2026-10-12T12:00:00Z" };
+    const original = { followup_id: "followup", work_id: "work", label: "daily", text: "do it", repeat: null,
+      next_at: "2026-10-13T12:00:00Z", time_zone: "UTC", enabled: true, created_at: "2026-10-12T12:00:00Z" };
     store.followUps.save("web-user", original);
     const edited = { ...original, text: "new instructions" };
     store.followUps.save("web-user", edited);
@@ -125,13 +122,13 @@ for (const stage of ["session.read", "run.start"] as const) {
       modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
       resolveCredential: () => "fixture-only" });
     host.register(adapter);
-    const schedule = adapter.schedule!, entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
-    let key = "", held = false;
+    const time = minuteClock(), clock = dueClock({ live: true, now: time.now }), entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+    let dueAt = Infinity, held = false;
     const definitions = roleDefinitions(PREFIX, "fixture_session");
     local.actionRegistry(project).registerProvider({ provider: { provider_id: PREFIX, kind: "plugin", title: "Agent fixture", plugin_id: PLUGIN }, definitions,
       handlers: definitions.map(definition => ({ ...definition, async handle(context, raw) {
         const name = roleOfCapability(PREFIX, definition.capability_id), input = raw as Record<string, unknown>;
-        if (!held && key && name === stage && schedule.find(key)?.state === "running") { held = true; entered.resolve(); await release.promise; }
+        if (!held && name === stage && time.now().getTime() >= dueAt) { held = true; entered.resolve(); await release.promise; }
         if (definition.operation === "command") await context.beforeEffect();
         if (name === "state") return { modes: EXECUTOR_MODES, default_mode: "execute", images: false };
         if (name === "session.open") { executor.prepare("INSERT INTO sessions VALUES (?)").run("executor-session"); return { session_id: "executor-session" }; }
@@ -140,22 +137,22 @@ for (const stage of ["session.read", "run.start"] as const) {
         return { accepted: true };
       } })) });
     const client = local.actionClient(project), store = new AssistantStore(db);
-    const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host, projectTitle: async () => "Project", timeZone: "UTC",
+    const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host, projectTitle: async () => "Project", timeZone: "UTC", due: clock.port,
       // The person's client bound as the Host binds it: the follow-up's control joins its checks at each call (bindActionClient).
       authority: async work => assistantRoundActions(local, work, () => new Set()), personActions: async () => bindActionClient(client,
-        () => ({ actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] })) }, "web-user");
-    t.after(async () => { release.resolve(); service.continuations.close(); await adapter.close(); await local.close(); db.close(); executor.close(); await rm(directory, { recursive: true, force: true }); });
+        () => ({ actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] })) }, "web-user", time.now);
+    t.after(async () => { release.resolve(); service.continuations.close(); await clock.close(); await adapter.close(); await local.close(); db.close(); executor.close(); await rm(directory, { recursive: true, force: true }); });
     await service.notices.attachSchedule();
     const sent = await service.send({ text: "Start as Assistant", request_id: "executor-followup-0001" }, { project_ref: project });
     await until(async () => (await service.read(sent.work.work_id)).work.state === "completed");
     await service.dispatcher.handover(sent.work.work_id, { to: { kind: "plugin", plugin_id: PLUGIN } });
     assert.ok(store.get("web-user", sent.work.work_id).session_id, "the original Assistant session survives the handover");
-    const standing = await service.followUps.save({ work_id: sent.work.work_id, text: "Timed executor round", at: new Date(Date.now() + 1200).toISOString(),
-      repeat: "daily", label: "Executor daily", time_zone: "UTC" });
-    key = `fu-${standing.followup_id}-${Date.parse(standing.next_at!)}`;
+    const standing = await service.followUps.save({ work_id: sent.work.work_id, text: "Timed executor round", at: time.toMinute().toISOString(),
+      repeat: { unit: "day", every: 1 }, label: "Executor daily", time_zone: "UTC" });
+    dueAt = Date.parse(standing.next_at!);
     await entered.promise;
     await service.followUps.remove(standing.followup_id); release.resolve();
-    await until(() => schedule.find(key)?.state !== "running");
+    await clock.timer.drain();
     assert.equal(executor.prepare("SELECT COUNT(*) AS count FROM runs").get()!.count, 0, "the executor plugin started no new round");
     assert.deepEqual(service.followUps.list(sent.work.work_id), []);
     assert.equal(store.rounds(sent.work.work_id).length, 1, "the already completed Assistant round remains");
@@ -166,7 +163,7 @@ for (const stage of ["session.read", "run.start"] as const) {
 test("D0199 a second beforeStart refusal after Host acceptance adds no assistant round", { timeout: 60_000 }, async t => {
   const directory = await mkdtemp(join(tmpdir(), "molis-post-start-refusal-"));
   const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
-  const modelEndpoint = await loopbackModel(t, answeringEndingReviews(() => reply(), async () => reply()));
+  const modelEndpoint = await loopbackModel(t, answeringTitles(() => reply(), async () => reply()));
   const reviews = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: declaredPrompts, reviews });
   const adapter = await createPrologueNodeAdapter({ permissions: reviews.permissions, boardPermission: sameProjectBoards, app: { appId: "78b7805d-d296-47e4-bf1c-0a2554d0b010", appVersion: "1.0.0" },
     storageRoot: join(directory, "sdk"), reviewQueue: reviews,
@@ -181,8 +178,8 @@ test("D0199 a second beforeStart refusal after Host acceptance adds no assistant
   t.mock.method(host, "start", async (...args: Parameters<typeof start>) => { const handle = await start(...args); accepted = true; return handle; });
   await assert.rejects(service.send({ text: "Start once", request_id: "D0199-post-start" }, {
     project_ref: { project_id: "project", storage_key: "memory:post-start" },
-    beforeStart: async () => { if (accepted) { refused++; throw new Error("post-start authority refused"); } },
-  }), /post-start authority refused/);
+    beforeStart: async () => { if (accepted) { refused++; throw new ActionError("actions.forbidden", "post-start authority refused", { text_key: "" }); } },
+  }), { code: "assistant.pending_request", text_key: "workbench.assistant.error.pending-request" });
   assert.equal(accepted, true);
   assert.equal(refused, 1);
   const work = store.list("web-user")[0]!;

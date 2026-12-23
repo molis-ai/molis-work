@@ -3,7 +3,8 @@ import { declaredPrompts } from "./fixtures/agent-prompts.js";
 // `agent.collaboration.revise` (v1, v2 since receipts 3d-3 added `origin`), in place of the typed `agent.run.step-board.amend.v1`.
 import assert from "node:assert/strict";
 import test from "node:test";
-import { AgentHost, emptyCapabilityMatrix, registerAgentHostCapabilities } from "@molis-ai/molis-work-service-agent-host";
+import { AgentHost, registerAgentHostCapabilities } from "@molis-ai/molis-work-service-agent-host";
+import { emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host/testing";
 import { assertActionInput, compileActionSchema } from "@molis-ai/molis-work-kernel";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { agentCollaborationActions } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
@@ -11,11 +12,11 @@ import { agentHostCapabilities, type AgentRunRef, type AgentRuntimeAdapter, type
 import { testPermissionService } from "./fixtures/test-permissions.js";
 
 const owner = { project_id: "p", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "owner" };
-const input = { runtime_id: "fixture", session_id: "own-session", run_id: "own-run", amendment: { kind: "skip", node: "step-2", reason: "这次不做📝".repeat(100) + "\n原因的结尾" }, expected_version: 4 };
+const input = { runtime_id: "fixture", session_id: "own-session", run_id: "own-run", amendment: { kind: "skip", node: "step-2", reason: "这次不做📝".repeat(100) + "\n原因的结尾" } };
 
 function registered() {
   const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() }), handlers = new Map<string, Function>();
-  const revised: Array<{ run: unknown; amendment: AgentStepAmendment; version: number | undefined; actor: string }> = [];
+  const revised: Array<{ run: unknown; amendment: AgentStepAmendment; actor: string }> = [];
   // The round's own record: one supplement it read, one taken back, one it has received and not read yet.
   const turns = [{ turn_id: "t1", kind: "user", text: "顺便覆盖注册", steer: { id: "in-read", state: "read" } }, { turn_id: "t2", kind: "user", text: "算了", steer: { id: "in-withdrawn", state: "withdrawn" } },
     { turn_id: "t3", kind: "user", text: "再加个登出", steer: { id: "in-received", state: "received" } }];
@@ -24,7 +25,7 @@ function registered() {
     async read() { return { turns: structuredClone(turns) }; },
     collaboration: {
       async read() { return []; }, serveStarts() { return () => {}; }, async control() { throw new Error("not in this test"); },
-      async revise(run: AgentRunRef, amendment: AgentStepAmendment, version: number | undefined, actor: string) { revised.push({ run, amendment, version, actor }); return { taskboard_id: "p", plan: 1, version: (version ?? 0) + 1, terminal: false, nodes: [] }; },
+      async revise(run: AgentRunRef, amendment: AgentStepAmendment, actor: string) { revised.push({ run, amendment, actor }); return { taskboard_id: "p", plan: 1, version: 5, terminal: false, nodes: [] }; },
     },
   } as unknown as AgentRuntimeAdapter;
   host.register(adapter);
@@ -46,14 +47,12 @@ test("revise is a plugin's action, and its schema refuses a change of the wrong 
   refused({ ...input, amendment: { kind: "move", node: "step-2", direction: "left" } });
   refused({ ...input, amendment: { kind: "insert", after: "step-1", title: "t", acceptance: "a", mine: false } });
   refused({ ...input, amendment: { kind: "resolve", node: "user-1", state: "done", note: "x" } });
-  refused({ ...input, expected_version: 0 });
-  refused({ ...input, expected_version: 1.5 });
   // Who revises is the caller the Host passed: a name in the change or beside it is dropped (W1-b), and the change is the declared one.
   assert.deepEqual(assertActionInput(action.input_schema, { ...input, amendment: { kind: "skip", node: "step-2", reason: "x", by: "someone" } }),
     { ...input, amendment: { kind: "skip", node: "step-2", reason: "x" } });
   assert.deepEqual(assertActionInput(action.input_schema, { ...input, actor_id: "someone-else" }), input);
-  const { expected_version: _version, ...without } = input;
-  assert.deepEqual(assertActionInput(action.input_schema, without), without, "expected_version is optional (P1-06)");
+  // A change applies to the graph as it is now (decision 88 D6): a version beside it is dropped, not checked.
+  assert.deepEqual(assertActionInput(action.input_schema, { ...input, expected_version: 4 }), input);
   // RCPT-349: a new step may name one supplement, by its id only; nothing else takes one.
   refused({ ...input, amendment: { kind: "insert", after: "step-1", title: "t", acceptance: "a", origin: "" } });
   refused({ ...input, amendment: { kind: "insert", after: "step-1", title: "t", acceptance: "a", origin: ["in-read"] } });
@@ -71,10 +70,10 @@ test("the typed step-board amend is gone: the plan is changed only through revis
   assert.equal(registered().handlers.has("agent.run.step-board.amend.v1"), false);
 });
 
-test("a revise goes to the round with the person's change, the version they saw, and the calling plugin's actor", async () => {
+test("a revise goes to the round with the person's change and the calling plugin's actor", async () => {
   const { call, revised } = registered();
   assert.deepEqual(await call(input, live()), { board: { taskboard_id: "p", plan: 1, version: 5, terminal: false, nodes: [] } });
-  assert.deepEqual(revised, [{ run: { session_id: "own-session", run_id: "own-run" }, amendment: input.amendment, version: 4, actor: "owner" }]);
+  assert.deepEqual(revised, [{ run: { session_id: "own-session", run_id: "own-run" }, amendment: input.amendment, actor: "owner" }]);
 });
 
 test("a cancelled or revoked revise changes nothing, and another session's round is not reachable through it", async () => {
@@ -116,6 +115,6 @@ test("RCPT-357 the supplement is checked once the call is current: one taken bac
 
 test("agentCollaborationActions.revise schema allows skip and remove-scope without reason", () => {
   const validateRevise = compileActionSchema(agentCollaborationActions.revise.action.input_schema);
-  assert.equal(validateRevise({ runtime_id: "r1", session_id: "s1", run_id: "run1", expected_version: 1, amendment: { kind: "skip", node: "step-1" } }), true);
-  assert.equal(validateRevise({ runtime_id: "r1", session_id: "s1", run_id: "run1", expected_version: 1, amendment: { kind: "remove-scope", node: "step-2" } }), true);
+  assert.equal(validateRevise({ runtime_id: "r1", session_id: "s1", run_id: "run1", amendment: { kind: "skip", node: "step-1" } }), true);
+  assert.equal(validateRevise({ runtime_id: "r1", session_id: "s1", run_id: "run1", amendment: { kind: "remove-scope", node: "step-2" } }), true);
 });

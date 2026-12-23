@@ -1,6 +1,6 @@
 import { escapeHtml, preferredHttpLanguages, preferredUiLanguage, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { UiLanguageTag } from "@molis-ai/molis-work-contracts/platform/ui";
-import { WORKBENCH_LANGUAGES } from "./platform-languages.js";
+import { WORKBENCH_LANGUAGES } from "./language-resource.js";
 
 export type WebLocale = UiLanguageTag;
 export type WebLocalePreference = WebLocale | "system";
@@ -71,18 +71,21 @@ function resolveWebLocaleChoice(
 
 const resolveWebLocale = (...args: Parameters<typeof resolveWebLocaleChoice>): WebLocale => resolveWebLocaleChoice(...args).tag;
 
+/**
+ * Where a language switch lands: a path of this site, else `/`. The refusals read the decoded form, so an encoded `//`, backslash or
+ * line break is refused too; what is returned keeps the address's own encoding and is always a legal `location` header.
+ */
 function safeNextPath(raw: string | null | undefined): string {
   if (!raw) return "/";
-  let value = raw.trim();
+  const value = raw.trim();
   try {
-    value = decodeURIComponent(value);
+    const decoded = decodeURIComponent(value);
+    if (!decoded.startsWith("/") || decoded.startsWith("//") || decoded.includes("\\") || /[\r\n]/.test(decoded)) return "/";
+    // A path encoded as a whole (`%2Fprojects%2F`) is read decoded; one already starting with `/` keeps its escapes (`%26`, `%23`).
+    return (value.startsWith("/") ? value : decoded).replace(/[^\x21-\x7e]+/gu, encodeURIComponent);
   } catch {
     return "/";
   }
-  if (!value.startsWith("/") || value.startsWith("//") || value.includes("\\") || /[\r\n]/.test(value)) {
-    return "/";
-  }
-  return value;
 }
 
 function localePreference(cookieHeader?: string | null): WebLocalePreference {

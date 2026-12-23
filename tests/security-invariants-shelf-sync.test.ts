@@ -1,14 +1,15 @@
 import {SHELF_OWNER_FILES} from '@molis-ai/molis-work-module-shelf/surface';
 import { openTestShelfFiles, saveShelfSettings, testShelfRoot } from './shelf-direct-actions.js';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import test from 'node:test';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync, utimesSync, mkdirSync, symlinkSync, renameSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync, existsSync, utimesSync, mkdirSync, symlinkSync, renameSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setImmediate } from 'node:timers/promises';
 import { createAtomicFileDocument,ensureStorageSpace,personalStorageSpace } from '@molis-ai/molis-work-storage';
 import {syncDocumentFiles,personalDocumentRegistrations} from '@molis-ai/molis-work-app-local-host';
-import { openShelfStore, SHELF_DOCUMENT_PATH, hashBytes } from '@molis-ai/molis-work-module-shelf';
+import { openShelfService, SHELF_DOCUMENT_PATH, hashBytes } from '@molis-ai/molis-work-module-shelf';
 import { shelfTestAi,shelfTestReceipt } from './shelf-test-ai.js';
 
 function fixture(t:import('node:test').TestContext,bound=false){
@@ -17,12 +18,12 @@ function fixture(t:import('node:test').TestContext,bound=false){
   const spaceId=bound?ensureStorageSpace(home,personalStorageSpace('https://auth.example.test','work','alice')).spaceId:'personal:alice';
   const root=testShelfRoot(home);mkdirSync(root,{recursive:true});
   const options={spaceId,authorize,storage:{...createAtomicFileDocument(join(root,SHELF_DOCUMENT_PATH),authorize),files:syncDocumentFiles(root,SHELF_OWNER_FILES,authorize,authorize)}};
-  const open=()=>openShelfStore(testShelfRoot(home),openTestShelfFiles(home),{},undefined,options);
+  const open=()=>openShelfService(testShelfRoot(home),openTestShelfFiles(home),{},undefined,options);
   return {home,root,options,open,revoke(){active=false;},filename:join(root,SHELF_DOCUMENT_PATH)};
 }
 test('opening a local or personal Shelf again preserves an explicitly deleted sample',async t=>{
  const f=fixture(t);
- const local=()=>openShelfStore(testShelfRoot(f.home),openTestShelfFiles(f.home));
+ const local=()=>openShelfService(testShelfRoot(f.home),openTestShelfFiles(f.home));
  const personal=fixture(t);
  for(const open of [local,personal.open]){
   const store=open();await store.initialize();const item=(await store.snapshot()).materials[0]!;assert.ok(item);
@@ -46,7 +47,7 @@ test('S-139 PCSYNC-11/15/22 Shelf transfers full text, binary, nested folders an
   const bytes=Buffer.from('beyond preview\n'.repeat(15000)),text=(await source.admit({filename:'long.md',bytes,artifact_source:{project_id:'project',project_path:'/projects/project',reference,producer_plugin_id:'producer',content_hash:hashBytes(bytes)},origin_realpath:join(a.home,'original.md')} as Parameters<typeof source.admit>[0])),binary=(await source.admit({filename:'raw.bin',bytes:Buffer.from([255,0,254,128])}));
   const folder=(await source.admitFolder({name:'directory',entries:[{relative:'empty.txt',bytes:Buffer.alloc(0)},{relative:'z.txt',bytes:Buffer.from('last')},{relative:'nested/a.bin',bytes:Buffer.from([0,255])}]}));
   const origin=join(a.home,'original.md');writeFileSync(origin,bytes);
-  const jobStore=openShelfStore(testShelfRoot(a.home),openTestShelfFiles(a.home),{},shelfTestAi(),a.options),job=await jobStore.runJob({recipe:'summarize',item_id:text.item_id});
+  const jobStore=openShelfService(testShelfRoot(a.home),openTestShelfFiles(a.home),{},shelfTestAi(),a.options),job=await jobStore.runJob({recipe:'summarize',item_id:text.item_id});
   assert.equal(job.job.status,'succeeded');let rev=transfer(a,b);
   assert.deepEqual(target.readFile(text.item_id).bytes,bytes);assert.deepEqual(target.readFile(binary.item_id).bytes,Buffer.from([255,0,254,128]));
   assert.deepEqual(target.readFile(text.item_id).item.artifact_source?.reference,reference);
@@ -88,7 +89,7 @@ test('S-139 PCSYNC-06/15 Shelf rejects bad scope, body, paths, format and revoke
   (values[2] as {items:{record:{name:string}}[]}).items[0]!.record.name='../escape';
   values.forEach((value,index)=>{d.replica().receive({...op,operationId:'invalid-'+index,value,revision:index+1});assert.equal(d.replica().conflicts().length,1);assert.throws(()=>d.readFile(item.item_id), { code: "shelf.item_not_found" });});
   assert.equal(existsSync(join(b.home,'escape')),false);assert.equal(s.readFile(item.item_id).bytes.toString(),'unique original');
-  const prior=readFileSync(a.filename);assert.throws(()=>openShelfStore(testShelfRoot(a.home),openTestShelfFiles(a.home)).settings(),{code:'shelf.invalid_file'});assert.deepEqual(readFileSync(a.filename),prior);
+  const prior=readFileSync(a.filename);assert.throws(()=>openShelfService(testShelfRoot(a.home),openTestShelfFiles(a.home)).settings(),{code:'shelf.invalid_file'});assert.deepEqual(readFileSync(a.filename),prior);
   a.revoke();(await assert.rejects(async ()=>(await s.hide(item.item_id)),/REVOKED/));assert.deepEqual(readFileSync(a.filename),prior);
 });
 
@@ -102,7 +103,7 @@ test('S-139 PCSYNC-05/15 Shelf atomic CAS failure leaves the prior bytes reachab
   assert.equal(readFileSync(join(s.root,first.relative_path),'utf8'),'latest','previous versioned bytes remain reachable');
   const before=readFileSync(f.filename);
   // S-139 / C-12: storage/sync compareAndSet conflict MUST still refuse and leave catalog & bytes intact.
-  const loser=openShelfStore(testShelfRoot(f.home),openTestShelfFiles(f.home),{},undefined,{...f.options,storage:{files:port.files,read:port.read,compareAndSet:()=>false}});
+  const loser=openShelfService(testShelfRoot(f.home),openTestShelfFiles(f.home),{},undefined,{...f.options,storage:{files:port.files,read:port.read,compareAndSet:()=>false}});
   (await assert.rejects(async ()=>(await loser.writeCopy(item.item_id,'CAS lost',hashBytes(s.readFile(item.item_id).bytes))),{code:'plugin.sync_conflict'}));
   assert.deepEqual(readFileSync(f.filename),before);assert.equal(s.readFile(item.item_id).bytes.toString(),'second local edit');
 });
@@ -113,13 +114,13 @@ test('S-139 PCSYNC-12/15 Shelf unavailable original keeps its queue and identifi
   const key=JSON.stringify(['item',bad.item_id]);assert.throws(()=>s.replica().next(),{code:'plugin.sync_unavailable',kind:'unavailable',details:{sync_key:key,sync_waiting:false,reason:'sync.asset_unavailable'}});
   const healthy=s.replica().next({excludeKeys:[key]})!;assert.equal(healthy.key,JSON.stringify(['item',good.item_id]));s.replica().acknowledge(healthy.key,healthy.operationId,1);
   writeFileSync(filename,bytes);assert.equal(s.replica().next()!.key,key);assert.equal(s.replica().counts().pending,1);
-  const prior=readFileSync(f.filename);const other=openShelfStore(testShelfRoot(f.home),openTestShelfFiles(f.home),{},undefined,{...f.options,spaceId:'personal:bob'});assert.throws(()=>other.replica().cursor(), { code: "plugin.sync_scope" });assert.deepEqual(readFileSync(f.filename),prior);
+  const prior=readFileSync(f.filename);const other=openShelfService(testShelfRoot(f.home),openTestShelfFiles(f.home),{},undefined,{...f.options,spaceId:'personal:bob'});assert.throws(()=>other.replica().cursor(), { code: "plugin.sync_scope" });assert.deepEqual(readFileSync(f.filename),prior);
 });
 
 test('S-139 PCSYNC-12/15 Shelf live work waits on its own asset, while healthy items continue; receive never starts a job',async t=>{
   const a=fixture(t),b=fixture(t),s=a.open(),d=b.open(),item=(await s.admit({filename:'one.md',bytes:Buffer.from('working')})),healthy=(await s.admit({filename:'other.md',bytes:Buffer.from('healthy')}));let rev=transfer(a,b);
   let finish:((value:Awaited<ReturnType<ReturnType<typeof shelfTestAi>['generate']>>)=>void)|undefined;
-  const ai=shelfTestAi(()=>new Promise(resolve=>{finish=resolve;})),active=openShelfStore(testShelfRoot(b.home),openTestShelfFiles(b.home),{},ai,b.options),running=active.runJob({recipe:'summarize',item_id:item.item_id});
+  const ai=shelfTestAi(()=>new Promise(resolve=>{finish=resolve;})),active=openShelfService(testShelfRoot(b.home),openTestShelfFiles(b.home),{},ai,b.options),running=active.runJob({recipe:'summarize',item_id:item.item_id});
   for(let i=0;i<100&&!finish;i++)await setImmediate();assert.ok(finish);
   (await s.hide(item.item_id));(await s.hide(healthy.item_id));rev=transfer(a,b,rev);
   assert.equal((await d.snapshot()).materials.some(row=>row.item_id===item.item_id),true);assert.equal((await d.snapshot()).materials.some(row=>row.item_id===healthy.item_id),false);
@@ -129,13 +130,16 @@ test('S-139 PCSYNC-12/15 Shelf live work waits on its own asset, while healthy i
 });
 
 
-test('Shelf keeps complete never-uploaded binary and folder children in the deletion CAS, with offline undo',async t=>{
+test('Shelf deletes a never-uploaded binary, a folder and a copy whose stored file is already gone without keeping any of them on this device',async t=>{
  const f=fixture(t),s=f.open(),binary=(await s.admit({filename:'unique.bin',bytes:Buffer.from([255,0,17,128])})),folder=(await s.admitFolder({name:'folder',entries:[{relative:'nested/a.bin',bytes:Buffer.from([1,2,255])}]}));
- for(const id of [binary.item_id,folder.item_id])(await s.deleteCopy(id));
- const records=s.replica().recoveries!().filter(row=>row.choice==='local_delete');assert.equal(records.length,2);assert.equal(s.replica().cursor(),0);
- for(const row of records){assert.equal(row.revision,0);s.replica().restoreRecovery!(row.id,'local',0);}
- assert.deepEqual(s.readFile(binary.item_id).bytes,Buffer.from([255,0,17,128]));assert.deepEqual(s.readChild(folder.item_id,'nested/a.bin').bytes,Buffer.from([1,2,255]));assert.equal(s.replica().cursor(),0);
- const original=(await s.admit({filename:'reject.bin',bytes:Buffer.from([254,22])})),port=f.options.storage,loser=openShelfStore(testShelfRoot(f.home),openTestShelfFiles(f.home),{},undefined,{...f.options,storage:{files:port.files,read:port.read,compareAndSet:()=>false}});
+ const lost=(await s.admit({filename:'lost.bin',bytes:Buffer.from([7,7,7])})),changed=(await s.admit({filename:'changed.bin',bytes:Buffer.from([8,8,8])}));
+ rmSync(join(s.root,lost.relative_path));writeFileSync(join(s.root,changed.relative_path),'changed outside Shelf');
+ for(const id of [binary.item_id,folder.item_id,lost.item_id,changed.item_id])(await s.deleteCopy(id));
+ assert.deepEqual(s.replica().recoveries!(),[]);assert.equal(s.replica().cursor(),0);assert.deepEqual((await s.snapshot()).materials,[]);
+ const stored=readFileSync(f.filename,'utf8');for(const bytes of [[255,0,17,128],[1,2,255]])assert.equal(stored.includes(Buffer.from(bytes).toString('base64')),false);
+ const deleted=[];for(let next=s.replica().next();next;next=s.replica().next()){assert.equal(next.value,null);deleted.push(next.key);s.replica().acknowledge(next.key,next.operationId,deleted.length);}
+ assert.deepEqual(deleted,[binary,folder,lost,changed].map(item=>JSON.stringify(['item',item.item_id])),'every deletion still reaches the other devices');
+ const original=(await s.admit({filename:'reject.bin',bytes:Buffer.from([254,22])})),port=f.options.storage,loser=openShelfService(testShelfRoot(f.home),openTestShelfFiles(f.home),{},undefined,{...f.options,storage:{files:port.files,read:port.read,compareAndSet:()=>false}});
  (await assert.rejects(async ()=>(await loser.deleteCopy(original.item_id)),{code:'plugin.sync_conflict'}));assert.deepEqual(s.readFile(original.item_id).bytes,Buffer.from([254,22]),'CAS failure must not remove the only original file');
 });
 
@@ -146,11 +150,11 @@ test('Shelf bounded collection keeps current/shared paths, and checked CAS refus
  const aged=new Date(Date.now()-172800000);utimesSync(oldPath,aged,aged);const filename=join(s.root,'files','unknown-partition');mkdirSync(filename);writeFileSync(join(filename,'must-stay'),'unknown');utimesSync(join(filename,'must-stay'),aged,aged);
  const external=join(f.home,'external.txt');writeFileSync(external,'outside owner');symlinkSync(external,join(s.root,'files','external-link'));
  const port=f.options.storage;let competed=false;
- const racer=openShelfStore(testShelfRoot(f.home),openTestShelfFiles(f.home),{},undefined,{...f.options,storage:{...port,compareAndSetChecked(expected,next,verify){competed=true;s.replica().maintain!();return port.compareAndSetChecked!(expected,next,verify);}}});
+ const racer=openShelfService(testShelfRoot(f.home),openTestShelfFiles(f.home),{},undefined,{...f.options,storage:{...port,compareAndSetChecked(expected,next,verify){competed=true;s.replica().maintain!();return port.compareAndSetChecked!(expected,next,verify);}}});
  (await assert.rejects(async ()=>(await racer.writeCopy(item.item_id,'reusable old body',hashBytes(current))),{code:'shelf.sync_unavailable'}));assert.equal(competed,true);assert.equal(existsSync(oldPath),false);assert.deepEqual(s.readFile(item.item_id).bytes,current);
  assert.equal(readFileSync(join(filename,'must-stay'),'utf8'),'unknown');assert.equal(readFileSync(external,'utf8'),'outside owner');
  const lost=(await s.admit({filename:'old-delete.bin',bytes:Buffer.from([255,23])})),deletedPath=join(s.root,lost.relative_path);utimesSync(deletedPath,aged,aged);(await s.deleteCopy(lost.item_id));assert.equal(existsSync(deletedPath),false);
- const record=s.replica().recoveries!().find(row=>row.choice==='local_delete'&&JSON.stringify(s.replica().inspectRecovery!(row.id)).includes(lost.item_id))!;assert.ok(record);s.replica().restoreRecovery!(record.id,'local',0);assert.deepEqual(s.readFile(lost.item_id).bytes,Buffer.from([255,23]),'retained snapshot is self-contained after physical cleanup');
+ assert.deepEqual(s.replica().recoveries!(),[],'no copy of the deleted file stays behind its physical cleanup');
 });
 
 test('Shelf bounded collection advances beyond a large retained prefix across passes and restarts safely',async t=>{
@@ -191,10 +195,44 @@ test('sync file capability enforces declared paths, link refusal, separate grant
  assert.equal(readFileSync(join(f.root,'files/kept.txt'),'utf8'),'kept');
 });
 
-test('S-shelf-true-delete C-08 deleting an edited material removes all versions and frozen job inputs; sync and local GC reclaim orphaned jobs without following links or bypassing revocation',async t=>{
+test('S-shelf-true-delete a synced shelf keeps the version a run is reading, however old, and reclaims it once the run is over',async t=>{
+ const f=fixture(t),started=Promise.withResolvers<void>(),release=Promise.withResolvers<void>();
+ const ai=shelfTestAi(async()=>{started.resolve();await release.promise;return {text:'summary',execution:shelfTestReceipt};});
+ const s=openShelfService(testShelfRoot(f.home),openTestShelfFiles(f.home),{},ai,f.options);
+ const item=await s.admit({filename:'old.md',bytes:Buffer.from('as it was')}),first=join(s.root,item.relative_path);
+ const aged=new Date(Date.now()-172800000);utimesSync(first,aged,aged);
+ const running=s.runJob({recipe:'summarize',item_id:item.item_id});await started.promise;
+ await s.writeCopy(item.item_id,'edited meanwhile');
+ f.open().replica().maintain!();
+ assert.equal(existsSync(first),true,'another opening of the same shelf sees the run too');
+ release.resolve();assert.equal((await running).job.status,'succeeded');
+ f.open().replica().maintain!();
+ assert.equal(existsSync(first),false);
+});
+
+test('S-shelf-true-delete a material being tried cannot be deleted; once the try ends or is stopped it can',async t=>{
+ const f=fixture(t);let started=Promise.withResolvers<void>(),release=Promise.withResolvers<void>();
+ const ai=shelfTestAi(async(_input,control)=>{started.resolve();await Promise.race([release.promise,new Promise((_,reject)=>control.signal!.addEventListener('abort',()=>reject(control.signal!.reason),{once:true}))]);return {text:'tried',execution:shelfTestReceipt};});
+ const s=openShelfService(testShelfRoot(f.home),openTestShelfFiles(f.home),{},ai,f.options);
+ const item=await s.admit({filename:'note.md',bytes:Buffer.from('as it was')}),file=join(s.root,item.relative_path);
+ const input={prompt:'One line.',kinds:['markdown'] as const,item_ids:[item.item_id]};
+ const trial=s.tryRecipe({...input,kinds:[...input.kinds]});await started.promise;
+ await assert.rejects(s.deleteCopy(item.item_id),{code:'shelf.busy'});
+ await assert.rejects(f.open().deleteCopy(item.item_id),{code:'shelf.busy'},'another opening of the same shelf sees the try too');
+ // An upload freezes the copy it reads, so it waits as it does for a job: `canUpload` asks what a delete from another device is asked.
+ assert.equal(f.open().replica().next(),null,'sync waits for the try');
+ assert.equal(readFileSync(file,'utf8'),'as it was');
+ release.resolve();assert.equal((await trial).text,'tried');
+ started=Promise.withResolvers();release=Promise.withResolvers();
+ const left=new AbortController(),stopped=s.tryRecipe({...input,kinds:[...input.kinds]},{signal:left.signal});await started.promise;
+ left.abort(new Error('LEFT'));await assert.rejects(stopped,/LEFT/);
+ await s.deleteCopy(item.item_id);assert.equal(existsSync(file),false);
+});
+
+test('S-shelf-true-delete C-08 deleting an edited material removes all versions and leaves no copy a run made; sync GC reclaims orphaned files without following links or bypassing revocation',async t=>{
  const f=fixture(t);
  const ai=shelfTestAi();
- const s=openShelfStore(testShelfRoot(f.home),openTestShelfFiles(f.home),{},ai,f.options);
+ const s=openShelfService(testShelfRoot(f.home),openTestShelfFiles(f.home),{},ai,f.options);
  const item=await s.admit({filename:'note.md',bytes:Buffer.from('v1 body')});
  const origPath=join(s.root,item.relative_path);
  const v2=await s.writeCopy(item.item_id,'v2 body',hashBytes(s.readFile(item.item_id).bytes));
@@ -202,31 +240,118 @@ test('S-shelf-true-delete C-08 deleting an edited material removes all versions 
  const v3=await s.writeCopy(item.item_id,'v3 body',hashBytes(s.readFile(item.item_id).bytes));
  const v3Path=join(s.root,v3.relative_path);
  const outcome=await s.runJob({recipe:'summarize',item_id:item.item_id});
- const jobDir=join(s.root,'jobs',outcome.job.job_id);
+ const holding=(text:string)=>readdirSync(s.root,{recursive:true,withFileTypes:true}).filter(entry=>entry.isFile()).map(entry=>join(entry.parentPath,entry.name)).filter(file=>readFileSync(file,'utf8')===text);
  assert.equal(existsSync(origPath),true);assert.equal(existsSync(v2Path),true);assert.equal(existsSync(v3Path),true);
- assert.equal(existsSync(join(jobDir,'input',item.name)),true);
+ assert.deepEqual(holding('v3 body'),[v3Path],'the run read the shelf\'s own copy and made none');
 
  await s.deleteCopy(item.item_id);
  assert.equal(existsSync(join(s.root,'files',item.item_id)),false,'entire files/<item_id> directory must be removed');
- assert.equal(existsSync(jobDir),false,'associated frozen job input directory must be removed when deleting a material');
+ for(const text of ['v1 body','v2 body','v3 body'])assert.deepEqual(holding(text),[],'no copy of a deleted material is left anywhere');
  assert.ok(s.readFile(outcome.result!.item_id).bytes.byteLength>0,'result copy survives material deletion');
 
- // Aged orphaned job files are reclaimed by sync maintain(), while unknown directories and symlinks stay untouched.
+ // Aged orphaned files are reclaimed by sync maintain(), while unknown directories and symlinks stay untouched.
  const aged=new Date(Date.now()-172800000);
- const orphanJobInput=join(s.root,'jobs','job_orphan99_abcdef01','input');
- mkdirSync(orphanJobInput,{recursive:true});
- const orphanJobFile=join(orphanJobInput,'stale.md');
- writeFileSync(orphanJobFile,'orphaned frozen copy');utimesSync(orphanJobFile,aged,aged);
- const unknownJobDir=join(s.root,'jobs','unknown-owner');mkdirSync(unknownJobDir,{recursive:true});
- const unknownJobFile=join(unknownJobDir,'keep.txt');writeFileSync(unknownJobFile,'unknown-job');utimesSync(unknownJobFile,aged,aged);
+ const orphanDir=join(s.root,'files','item_orphan99_abcdef01');
+ mkdirSync(orphanDir,{recursive:true});
+ const orphanFile=join(orphanDir,'stale.md');
+ writeFileSync(orphanFile,'orphaned copy');utimesSync(orphanFile,aged,aged);
+ const unknownDir=join(s.root,'files','unknown-owner');mkdirSync(unknownDir,{recursive:true});
+ const unknownFile=join(unknownDir,'keep.txt');writeFileSync(unknownFile,'unknown-job');utimesSync(unknownFile,aged,aged);
  const external=join(f.home,'external-job.txt');writeFileSync(external,'outside');
- symlinkSync(external,join(s.root,'jobs','external-link'));
+ symlinkSync(external,join(s.root,'files','external-link'));
 
  s.replica().maintain!();
- assert.equal(existsSync(orphanJobFile),false,'sync maintain must reclaim aged orphaned job files');
- assert.equal(readFileSync(unknownJobFile,'utf8'),'unknown-job');
+ assert.equal(existsSync(orphanFile),false,'sync maintain must reclaim aged orphaned files');
+ assert.equal(readFileSync(unknownFile,'utf8'),'unknown-job');
  assert.equal(readFileSync(external,'utf8'),'outside');
 
  f.revoke();
  assert.throws(()=>s.replica().maintain!(),/REVOKED/);
+});
+
+test('PR-26 / P0-25 C-03 remote Shelf sync apply forces sensitive=true and clears preview_text for credential paths and nested .gnupg folders',async t=>{
+ const f=fixture(t),s=f.open();
+ const envText=Buffer.from('API_KEY=sk-secret-value-123');
+ const envId='item_remote_env_1';
+ const envKey=JSON.stringify(['item',envId]);
+ const envHash=hashBytes(envText);
+ s.replica().receive({
+  base:0,
+  key:envKey,
+  operationId:'op-remote-env',
+  revision:1,
+  value:{
+   format:1,
+   spaceId:f.options.spaceId,
+   jobs:[],
+   items:[{
+    record:{
+     item_id:envId,group:'material',kind:'text',name:'.env',mime:'text/plain',size_bytes:envText.byteLength,
+     origin_hash:envHash,copy_hash:envHash,hidden:false,created_at:'2026-12-10T00:00:00.000Z',
+     source_item_id:null,source_item_ids:[],job_id:null,preview_text:'API_KEY=sk-secret-value-123',status:'done',children:[],
+    },
+    files:[{relative:'.env',digest:envHash,size:envText.byteLength,data:envText.toString('base64')}],
+   }],
+  },
+ });
+ const envItem=s.findItem(envId)!;
+ assert.equal(envItem.sensitive,true);
+ assert.equal(envItem.preview_text,null);
+ assert.equal(s.replica().next(),null,'forced-sensitive remote item must not be re-observed for upload');
+
+ const gpgBytes=Buffer.from('gpg-secret-ring');
+ const gpgHash=hashBytes(gpgBytes);
+ const folderHash=createHash('sha256').update(`.gnupg/secring.gpg:${gpgHash}\n`).digest('hex');
+ const folderId='item_remote_gnupg_1';
+ const folderKey=JSON.stringify(['item',folderId]);
+ s.replica().receive({
+  base:0,
+  key:folderKey,
+  operationId:'op-remote-gnupg',
+  revision:2,
+  value:{
+   format:1,
+   spaceId:f.options.spaceId,
+   jobs:[],
+   items:[{
+    record:{
+     item_id:folderId,group:'material',kind:'folder',name:'backup',mime:'inode/directory',size_bytes:gpgBytes.byteLength,
+     origin_hash:folderHash,copy_hash:folderHash,hidden:false,created_at:'2026-12-10T00:00:00.000Z',
+     source_item_id:null,source_item_ids:[],job_id:null,preview_text:'leaked-preview',status:'done',
+     children:[{relative:'.gnupg/secring.gpg',name:'secring.gpg',kind:'file',size_bytes:gpgBytes.byteLength}],
+    },
+    files:[{relative:'.gnupg/secring.gpg',digest:gpgHash,size:gpgBytes.byteLength,data:gpgBytes.toString('base64')}],
+   }],
+  },
+ });
+ const folderItem=s.findItem(folderId)!;
+ assert.equal(folderItem.sensitive,true);
+ assert.equal(folderItem.preview_text,null);
+ assert.equal(s.replica().next(),null,'forced-sensitive remote folder must not be re-observed for upload');
+
+ // An entry of several segments can start at the folder's own name.
+ const tokenBytes=Buffer.from('token'),tokenHash=hashBytes(tokenBytes),configId='item_remote_gcloud_1';
+ const configHash=createHash('sha256').update(`gcloud/access_tokens.db:${tokenHash}\n`).digest('hex');
+ s.replica().receive({
+  base:0,
+  key:JSON.stringify(['item',configId]),
+  operationId:'op-remote-gcloud',
+  revision:3,
+  value:{
+   format:1,
+   spaceId:f.options.spaceId,
+   jobs:[],
+   items:[{
+    record:{
+     item_id:configId,group:'material',kind:'folder',name:'.config',mime:'inode/directory',size_bytes:tokenBytes.byteLength,
+     origin_hash:configHash,copy_hash:configHash,hidden:false,created_at:'2026-12-10T00:00:00.000Z',
+     source_item_id:null,source_item_ids:[],job_id:null,preview_text:'leaked-preview',status:'done',
+     children:[{relative:'gcloud/access_tokens.db',name:'access_tokens.db',kind:'file',size_bytes:tokenBytes.byteLength}],
+    },
+    files:[{relative:'gcloud/access_tokens.db',digest:tokenHash,size:tokenBytes.byteLength,data:tokenBytes.toString('base64')}],
+   }],
+  },
+ });
+ assert.equal(s.findItem(configId)!.sensitive,true);
+ assert.equal(s.findItem(configId)!.preview_text,null);
 });

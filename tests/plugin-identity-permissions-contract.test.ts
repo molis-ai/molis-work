@@ -1,7 +1,9 @@
 // Batch 113-3A (specs/slimming-and-unified-permissions/contract-identity-design §2): the identity, permission-key and principal helpers
 // every later step keys on, the caller the permission service judges "the person acting directly" from, and the C-03 credential list.
+import { declarationRefusal } from "./fixtures/declaration-manifest.js";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import test from "node:test";
 import { isPluginUuid, pluginLibraryPath, pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { isAssetUuid } from "@molis-ai/molis-work-contracts/platform/asset-ref";
@@ -11,6 +13,12 @@ import {
 } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { CREDENTIAL_PATH_NAMES, isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
 import { mintAssetUuid, mintPluginUuid, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
+
+// The vendored SDK resolves from the one package that depends on it.
+const requireSdk = createRequire(new URL("../horizontal/agent-host/package.json", import.meta.url));
+const { HARD_SENSITIVE, hitsHardSensitive } = await import(requireSdk.resolve("@prologue/sdk")) as {
+  HARD_SENSITIVE: readonly string[]; hitsHardSensitive(path: string): boolean;
+};
 
 test("a minted plugin or asset UUID is accepted; names, uppercase and other spellings are not", () => {
   const plugin = mintPluginUuid();
@@ -71,7 +79,7 @@ test("C-05 only a person's own call is direct: not one a plugin handed in, not o
   assert.equal(isDirectHuman({ principal: human, ...at, call_id: "call-1" }), true);
   assert.equal(isDirectHuman({ principal: human, project_id: "personal" }), true, "the personal space is a space like any other here");
   assert.equal(isDirectHuman({ principal: human, ...at, delegated_by: "notes" }), false, "handed in by a plugin");
-  assert.equal(isDirectHuman({ principal: human, ...at, scene_binding: { scene_id: "s", binding_id: "b" } }), false, "run by a scene");
+  assert.equal(isDirectHuman({ principal: human, ...at, judgment_use: { use_id: "s" } }), false, "run by a scene");
   for (const principal of principals) assert.equal(isDirectHuman({ principal, ...at }), false, principal.kind);
   assert.deepEqual(permissionSubjectOf({ kind: "human", entry: "cli" }), { kind: "human" });
   assert.equal(subjectKeyOf(permissionSubjectOf({ kind: "plugin", plugin_uuid: plugin })), `plugin:${plugin}`);
@@ -98,7 +106,7 @@ test("a Manifest keeps a well-formed local_access and refuses a malformed one", 
   const local_access = { files: true, reason_text: { key: "notes.local-access.reason" } };
   assert.deepEqual(parsePluginManifest({ ...manifest, local_access }).local_access, local_access);
   for (const bad of [{ ...local_access, files: "yes" }, { files: true }, { ...local_access, shell: true }, "files"]) {
-    assert.throws(() => parsePluginManifest({ ...manifest, local_access: bad }), /local_access/u);
+    assert.throws(() => parsePluginManifest({ ...manifest, local_access: bad }), declarationRefusal(/local_access/u, "plugin.manifest_invalid"));
   }
 });
 
@@ -143,22 +151,25 @@ test("C-05 every permission write takes the signed caller first, so the person's
   assert.equal(typeof unsignedWrites, "function");
 });
 
-// The Prologue SDK's hard-sensitive list as molis-prologue main has it (packages/sdk/src/kernel/core/hard-sensitive.ts at f040fbf83).
-// The vendored rc.4 still carries the older list; when the package swap brings this version in, this copy gives way to
-// `import { HARD_SENSITIVE } from "@prologue/sdk"` and the assertions below stay as they are.
-const SDK_HARD_SENSITIVE = [
-  ".env", ".npmrc", ".netrc", ".git-credentials", ".pypirc", ".pgpass", "id_rsa", "id_ed25519", "id_ecdsa", "id_dsa", ".pem", ".p12", ".pfx",
-  ".aws", ".ssh",
-] as const;
-
 test("C-03 T-04 the Work credential list preserves every SDK hard-sensitive denial", () => {
-  assert.deepEqual([...CREDENTIAL_PATH_NAMES], [...SDK_HARD_SENSITIVE, ".key"]);
-  // Each entry alone, and as a folder above a file, is a credential.
-  for (const entry of SDK_HARD_SENSITIVE) {
+  // The vendored SDK's own export, never a copy: an entry it adds fails here until Work's list, its Rust mirror and the fixture have it.
+  assert.deepEqual([...CREDENTIAL_PATH_NAMES].sort(), [...HARD_SENSITIVE, ".key"].sort());
+  // Whatever the SDK refuses, Work refuses: each entry alone, as a folder, in any case, with either separator, and beside look-alikes.
+  let refused = 0;
+  for (const entry of HARD_SENSITIVE) {
+    for (const name of [entry, `key${entry}`, `${entry}.local`, `${entry}.pub`, `${entry}.example`, `${entry}-notes.md`]) {
+      for (const path of [name, `project/${name}/inner.txt`, `/Users/someone/${name}`, `./${name}`, `  ${name}  `, name.toUpperCase(),
+        name.replace("/", "//"), name.replace("/", "/./"), `C:\\Users\\a\\${name.replaceAll("/", "\\")}`]) {
+        if (!hitsHardSensitive(path)) continue;
+        refused += 1;
+        assert.equal(isCredentialPath(path), true, path);
+      }
+    }
     const name = entry === ".pem" || entry === ".p12" || entry === ".pfx" ? `key${entry}` : entry;
-    assert.equal(isCredentialPath(name), true, name);
+    assert.equal(hitsHardSensitive(name) && isCredentialPath(name), true, name);
     assert.equal(isCredentialPath(`project/${name}/inner.txt`), true, `${name} as a folder`);
   }
+  assert.ok(refused >= HARD_SENSITIVE.length * 9, "the SDK's own judgment is exercised for every entry");
 });
 
 test("C-03 T-04 the credential list: any segment, any case, either separator; `.env` files and endings", () => {
@@ -189,4 +200,7 @@ test("C-03 P1-19 shared credential-paths.json fixture stays aligned between TS i
   assert.deepEqual([...CREDENTIAL_PATH_NAMES], fixture.credential_path_names);
   for (const path of fixture.sensitive) assert.equal(isCredentialPath(path), true, `shared fixture sensitive: ${path}`);
   for (const path of fixture.allowed) assert.equal(isCredentialPath(path), false, `shared fixture allowed: ${path}`);
+  for (const path of [...fixture.sensitive, ...fixture.allowed]) {
+    if (hitsHardSensitive(path)) assert.equal(isCredentialPath(path), true, `the SDK refuses it, so Work does: ${path}`);
+  }
 });

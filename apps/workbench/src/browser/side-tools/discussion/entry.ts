@@ -1,0 +1,285 @@
+import { createImeGuard } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { createReading, type Reading } from "./reading.js";
+import { createObjectPicker, type ObjectPicker } from "./objects.js";
+import { createDrafts, type Drafts } from "./drafts.js";
+import { createOutgoing, createSender, type Sender } from "./outgoing.js";
+import {
+  createRoom,
+  createState,
+  imApi,
+  projectId,
+  type DiscussionState,
+  type Room,
+} from "./room.js";
+import { createSteps, type Steps } from "./steps.js";
+import { sortDiscussionTopics as sortTopics } from "./topics.js";
+import { createTrail, type Trail } from "./trail.js";
+import {
+  createView,
+  type DiscussionObjects,
+  type DiscussionView,
+} from "./view.js";
+
+declare global {
+  var molisWorkDiscussion: ReturnType<typeof createDiscussion>["api"] | undefined;
+}
+
+function bindDockComposer(
+  state: DiscussionState,
+  { draftKey, writeText }: Drafts,
+  setError: DiscussionView["setError"],
+  sendMessage: Sender["sendMessage"],
+): void {
+  const dockForm = document.querySelector<HTMLFormElement>("[data-discussion-dock-form]");
+  const dockInput = document.querySelector<HTMLTextAreaElement>("[data-discussion-dock-input]");
+  if (!dockForm || !dockInput || dockForm.dataset.bound) return;
+  dockForm.dataset.bound = "1";
+  // The same rule as the bottom's box: the Enter that picks a word in an input method sends nothing.
+  const ime = createImeGuard();
+  ime.bind(dockInput);
+  const taking = new Set<string>();
+  dockInput.addEventListener("input", () => writeText(dockInput.value));
+  dockInput.addEventListener("keydown", (event) => {
+    if (ime.isActive(event)) return;
+    if (event.key === "Enter" && !event.shiftKey) {
+      event.preventDefault();
+      dockForm.requestSubmit();
+    }
+  });
+  dockForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const text = dockInput.value,
+      target = state.target,
+      key = draftKey();
+    // Pressed again before the room has opened: still the same message.
+    if (taking.has(key) || (!text.trim() && !state.subjects.length)) return;
+    taking.add(key);
+    let taken = false;
+    const out = await sendMessage(text, () => {
+      taken = true;
+      taking.delete(key);
+    });
+    if (taken) return;
+    taking.delete(key);
+    if (out.state === "failed" && !state.error && state.target === target && draftKey() === key) setError(out.message);
+  });
+}
+
+function createBindings(
+  state: DiscussionState,
+  drafts: Drafts,
+  view: DiscussionView,
+  room: Room,
+  reading: Reading,
+  { sendMessage }: Sender,
+  steps: Steps,
+  trail: Trail,
+  objects: ObjectPicker,
+) {
+  const { paintAll, setError, emitState } = view;
+  const { ensureReady } = room;
+
+  return function bindDom() {
+    for (const prefix of ["", "dock-"])
+      reading.watch(
+        document.querySelector<HTMLElement>("[data-discussion-" + prefix + "messages]"),
+        document.querySelector<HTMLElement>("[data-discussion-" + prefix + "latest]"),
+      );
+    for (const form of document.querySelectorAll<HTMLFormElement>(
+      "[data-discussion-name-form], [data-discussion-dock-name-form]",
+    )) {
+      if (form.dataset.bound) continue;
+      form.dataset.bound = "1";
+      form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const name = String(form.querySelector("input")?.value || "").trim();
+        if (!name) return;
+        try {
+          setError("");
+          await imApi("/session", { display_name: name, client_id: crypto.randomUUID() });
+          state.booted = false;
+          await ensureReady();
+          paintAll();
+        } catch (error) {
+          setError({ cause: error });
+        }
+      });
+    }
+    for (const btn of document.querySelectorAll<HTMLElement>(
+      "[data-discussion-quote-clear], [data-discussion-dock-quote-clear]",
+    )) {
+      if (btn.dataset.bound) continue;
+      btn.dataset.bound = "1";
+      btn.addEventListener("click", () => {
+        state.quote = null;
+        drafts.saveAttached();
+        paintAll();
+      });
+    }
+    for (const btn of document.querySelectorAll<HTMLElement>(
+      "[data-discussion-jump-source], [data-discussion-dock-jump-source]",
+    )) {
+      if (btn.dataset.bound) continue;
+      btn.dataset.bound = "1";
+      btn.addEventListener("click", () => {
+        if (state.sourceMessage?.id) trail.follow("", state.sourceMessage.id, { message: "", act: "source" });
+      });
+    }
+    for (const btn of document.querySelectorAll<HTMLElement>(
+      "[data-discussion-quote-copy], [data-discussion-dock-quote-copy]",
+    )) {
+      if (btn.dataset.bound) continue;
+      btn.dataset.bound = "1";
+      btn.addEventListener("click", () => {
+        if (state.quote) trail.follow(state.target.threadId, state.quote.id, { message: "", act: "draft-quote" });
+      });
+    }
+    for (const btn of document.querySelectorAll<HTMLElement>("[data-discussion-new-topic]")) {
+      if (btn.dataset.bound) continue;
+      btn.dataset.bound = "1";
+      btn.addEventListener("click", () => void steps.topic());
+    }
+    trail.bind();
+    const dockToggle = document.querySelector<HTMLElement>("[data-discussion-dock-topics-toggle]"),
+      dockDrawer = document.querySelector<HTMLElement>("[data-discussion-dock-drawer]");
+    if (dockToggle && dockDrawer && !dockToggle.dataset.bound) {
+      dockToggle.dataset.bound = "1";
+      dockToggle.addEventListener("click", () => {
+        dockDrawer.hidden = !dockDrawer.hidden;
+        dockToggle.setAttribute("aria-expanded", String(!dockDrawer.hidden));
+      });
+    }
+    const returnBtn = document.querySelector<HTMLElement>("[data-discussion-return-bottom]");
+    if (returnBtn && !returnBtn.dataset.bound) {
+      returnBtn.dataset.bound = "1";
+      returnBtn.addEventListener("click", () => {
+        state.dockedRight = false;
+        document.dispatchEvent(
+          new CustomEvent("molis:discussion-return-bottom", { detail: { threadId: state.target.threadId } }),
+        );
+        emitState();
+      });
+    }
+    bindDockComposer(state, drafts, setError, sendMessage);
+    objects.bind();
+  };
+}
+
+function createDiscussion(discussionObjects?: DiscussionObjects) {
+  const state = createState();
+  const drafts = createDrafts(state, () => view.paintNotices());
+  const reading = createReading(state, {
+    changed: () => {
+      view.paintTopics();
+      view.emitState();
+    },
+    loadOlder: () => room.loadOlder(),
+    loadNewer: () => room.loadNewer(),
+    openLatest: () => room.openLatest(),
+    ended: () => {
+      state.origin = null;
+    },
+  });
+  const view = createView(
+    state,
+    drafts,
+    {
+      selectTarget: (id) => room.selectTarget(id),
+      roomPath: () => room.roomPath(),
+      settle: () => sender.settle,
+      steps: () => steps,
+      trail: () => trail,
+    },
+    reading,
+    discussionObjects,
+  );
+  const room = createRoom(state, drafts, view, reading);
+  const sender = createSender(state, drafts, createOutgoing(state), view, reading, room);
+  const trail = createTrail(state, reading, room, () => steps);
+  const steps = createSteps(state, drafts, {
+    submit: sender.submit,
+    ensureReady: room.ensureReady,
+    selectTarget: room.selectTarget,
+    setError: view.setError,
+    paintNotices: () => view.paintNotices(),
+  });
+  const objects = createObjectPicker(state, drafts.saveAttached, view, room.ensureReady);
+  const bindDom = createBindings(state, drafts, view, room, reading, sender, steps, trail, objects);
+  const { draftKey, draftAdapter } = drafts;
+  const { ensureReady, selectTarget, refreshMessages, closeEvents } = room;
+  const { syncPrimaryYield, emitState, paintAll, activeTitle, totalUnreadCount } = view;
+  const show = async () => {
+    try {
+      if (await ensureReady()) await refreshMessages();
+      else paintAll();
+    } catch (error) {
+      room.readFailed(error);
+    }
+  };
+  const api = {
+    bind: () => {
+      bindDom();
+      syncPrimaryYield();
+    },
+    ensureReady,
+    openInBottom: async (threadId = "") => {
+      bindDom();
+      state.bottomActive = true;
+      state.dockedRight = false;
+      // One conversation, one place to write in it.
+      document.dispatchEvent(new CustomEvent("molis:side-open", { detail: { tab: "discussion", close: true } }));
+      await selectTarget(threadId);
+    },
+    leaveBottom: () => {
+      state.bottomActive = false;
+      emitState();
+    },
+    dockRight: async () => {
+      bindDom();
+      state.bottomActive = false;
+      state.dockedRight = true;
+      document.dispatchEvent(new CustomEvent("molis:side-open", { detail: { tab: "discussion" } }));
+      await show();
+    },
+    openInSide: async () => {
+      bindDom();
+      state.dockedRight = true;
+      if (state.bottomActive) {
+        // The bottom hears this and goes back to the assistant with its own draft.
+        state.bottomActive = false;
+        emitState();
+      }
+      await show();
+    },
+    closeEvents,
+    // The bottom's box stays in use beside a step; what is sent from it is seen among the messages.
+    send: (text: string, taken?: () => void) =>
+      sender.sendMessage(text, () => {
+        steps.leave();
+        taken?.();
+      }),
+    addObject: objects.open,
+    /** Something is attached that goes with the next message, with or without words. */
+    carrying: () => state.subjects.length > 0,
+    activeTitle,
+    memberCount: () => state.members.length,
+    topics: () => sortTopics(state.threads, state.unread),
+    unread: () => state.unread,
+    totalUnread: totalUnreadCount,
+    target: () => state.target,
+    draftKey,
+    draftAdapter,
+    syncPrimaryYield,
+  };
+  return { api, bindDom };
+}
+
+export function mountDiscussion(discussionObjects?: DiscussionObjects) {
+  if (!globalThis.molisWorkDiscussion) {
+    const { api, bindDom } = createDiscussion(discussionObjects);
+    globalThis.molisWorkDiscussion = api;
+    if (projectId()) {
+      bindDom();
+    }
+  }
+}

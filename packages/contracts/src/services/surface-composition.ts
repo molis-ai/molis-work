@@ -1,10 +1,10 @@
-import type { ActionDefinition } from "../platform/actions.js";
-import { inputSchemaFor } from "../platform/action-input.js";
-import { ACTION_SUBJECT_SCHEMA, type ActionSubject } from "../platform/action-subjects.js";
-import { PRESENTATION_FIELD_ROLES, PRESENTATION_FORM_KINDS, PRESENTATION_LEDE_SENTENCES_SCHEMA, PRESENTATION_OUTLINE_NODE_SCHEMA, PRESENTATION_VALUE_STATES, SURFACE_SLOT_KINDS, type FieldRole, type FormKind,
-  type PresentationLedeSentence, type PresentationStartForm, type PresentationValueState, type SurfaceSlotKind } from "../platform/presentation.js";
-import { OWNED_TEXT_REF_SCHEMA, type OwnedTextRef } from "../platform/ui-text.js";
+import { EFFECT_CLASSES, type ActionDefinition, type EffectClass } from "../platform/actions.js";
+import { ACTION_SUBJECT_SCHEMA, inputSchemaFor, type ActionSubject } from "../platform/action-types-meta.js";
+import { SKILL_APPLIES_TO_SCHEMA } from "../platform/plugin-agent.js";
+import { HOME_PLATFORM_BLOCKS, PRESENTATION_FIELD_ROLES, PRESENTATION_FORM_KINDS, PRESENTATION_LEDE_SENTENCES_SCHEMA, PRESENTATION_OUTLINE_NODE_SCHEMA, PRESENTATION_VALUE_STATES, SURFACE_SLOT_KINDS, type FieldRole, type FormKind, type HomePlatformBlock, type PresentationLedeSentence, type PresentationStartForm, type PresentationValueState, type SurfaceSlotKind } from "../platform/presentation.js";
+import { OWNED_TEXT_REF_SCHEMA, type OwnedTextRef } from "../platform/ui-surface-types.js";
 import { CONTEXT_RELATION_TYPES, type ContextRelationType } from "../modules/context-ledger.js";
+import { SKILL_SELECTION_SCHEMA, SKILLS_READ_PERMISSION, type SkillCatalogEntry } from "./skills.js";
 
 // The composition service's public contract (specs/shared-sources-and-surfaces §6; the service is batch 15's, specs/surface-composition).
 // Given who is looking, where and at what, it lays out what to show, in which form, with which fields and actions, from the plugins'
@@ -173,6 +173,31 @@ export interface SurfaceCorrectionInput {
 }
 export interface SurfaceCorrectionResult { corrections_revision: string }
 
+/**
+ * One thing a model may put on a surface for the person (IUI §3 principle 4): an action of the directory, which every connected MCP
+ * server's tools are too, or a Skill of the catalog. It names the thing and says what choosing it means; its input schema, its body and its
+ * connection stay with their owners, and it grants nothing: the click is checked like any other call.
+ */
+export type SurfaceCandidate = SurfaceActionCandidate | SurfaceSkillCandidate;
+interface SurfaceCandidateWords {
+  title: string;
+  description: string;
+  /** Whose it is: the plugin, the platform part, the MCP server or the Skill's pack. */
+  provider: string;
+}
+export interface SurfaceActionCandidate extends SurfaceCandidateWords, Pick<SurfaceCardAction, "ref" | "provider_id" | "consequence"> {
+  /** `mcp_tool`: its words come from an outside server. */
+  kind: "action" | "mcp_tool";
+  effect: EffectClass;
+  subject_kinds: string[];
+  /** Its declaration asks for input, which has to be prepared or filled in before it runs. */
+  needs_input: boolean;
+}
+export interface SurfaceSkillCandidate extends SurfaceCandidateWords, Pick<SkillCatalogEntry, "when_to_use" | "applies_to"> {
+  kind: "skill";
+  skill: SkillCatalogEntry["ref"];
+}
+
 const text = { type: "string", minLength: 1 } as const;
 const SLOT_SCHEMA = { type: "object", required: ["kind"],
   properties: { kind: { enum: SURFACE_SLOT_KINDS }, plugin_id: text, slot_id: text },
@@ -262,7 +287,16 @@ const CORRECTION_SCHEMA = { type: "object", required: ["slot", "correction"], pr
     { properties: { correction: { const: "reset" } }, not: { anyOf: [{ required: ["form"] }, { required: ["position"] }] } },
   ] } as const;
 
-/** Declared only: the composition service registers both (batch 15 S-1). The first slice is for the person and for plugins (§10 item 4). */
+const CANDIDATE_WORDS = { title: { type: "string" }, description: { type: "string" }, provider: { type: "string" } } as const;
+const CANDIDATE_SCHEMA = { oneOf: [
+  { type: "object", required: ["kind", "title", "description", "provider", "ref", "provider_id", "effect", "subject_kinds", "needs_input"],
+    properties: { kind: { enum: ["action", "mcp_tool"] }, ...CANDIDATE_WORDS, ref: text, provider_id: text, consequence: ACTION_SCHEMA.properties.consequence,
+      effect: { enum: EFFECT_CLASSES }, subject_kinds: { type: "array", items: text }, needs_input: { type: "boolean" } } },
+  { type: "object", required: ["kind", "title", "description", "provider", "skill", "applies_to"],
+    properties: { kind: { const: "skill" }, ...CANDIDATE_WORDS, skill: SKILL_SELECTION_SCHEMA, when_to_use: { type: "string" }, applies_to: SKILL_APPLIES_TO_SCHEMA } },
+] };
+
+/** Declared only: the composition service registers them (batch 15 S-1). The first slice is for the person and for plugins (§10 item 4). */
 export const surfaceCompositionActions = {
   /** Deterministic in the first slice: no model is called. Concurrent because it waits for each owner's values action. */
   compose: {
@@ -281,14 +315,22 @@ export const surfaceCompositionActions = {
       input_schema: inputSchemaFor<SurfaceCorrectionInput>()(CORRECTION_SCHEMA),
       output_schema: { type: "object", required: ["corrections_revision"], properties: { corrections_revision: REVISION } } },
   } as ActionDefinition<SurfaceCorrectionInput, SurfaceCorrectionResult>,
+  /** Read from the caller's own directory and Skill catalog on every call. The person's page asks; the model chooses from the answer (121-3). */
+  candidates: {
+    capability_id: "surfaces.candidates",
+    operation: "query",
+    action: { title: "List what a surface can be composed from", description: "List every action, connected MCP tool and enabled Skill this person can use here and an AI may propose, with its exact identity, purpose, owner, effect and whether it needs input. Return no input schemas or Skill bodies. Run nothing.",
+      kind: "query", scope: "project", effect: "read", scheduling: "concurrent", audiences: ["user"], permissions: [SKILLS_READ_PERMISSION], subject_kinds: [],
+      input_schema: inputSchemaFor<Record<string, never>>()({ type: "object", properties: {} }),
+      output_schema: { type: "object", required: ["candidates"], properties: { candidates: { type: "array", items: CANDIDATE_SCHEMA } } } },
+  } as ActionDefinition<Record<string, never>, { candidates: SurfaceCandidate[] }>,
 };
 
 // ---- the person's home layout (batch 113 home cut 1; user 12-06: one layout per person, a change takes effect at once, undo goes back one
 // step, and 「恢复默认」 brings the arrangement the plugins declare back) ----------------------------------------------------------------
 
 /** The page's own blocks: the sentences that open it, 「自你上次来」, the plugins' outlines and 「下一步」. */
-export const HOME_PLATFORM_BLOCKS = ["lede", "since", "outline", "next"] as const;
-export type HomePlatformBlock = (typeof HOME_PLATFORM_BLOCKS)[number];
+export { HOME_PLATFORM_BLOCKS, type HomePlatformBlock };
 /** How a plugin block draws its objects. */
 export const HOME_BLOCK_FORMS = ["row", "card"] as const;
 

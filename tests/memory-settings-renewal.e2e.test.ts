@@ -10,6 +10,9 @@ import { MemoryService } from "@molis-ai/molis-work-service-memory";
 import { ensureSystemAgentService, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { person } from "./fixtures/home-runtime.js";
 import { openTestHome, serveTestHost } from "./fixtures/test-home.js";
+import { readFileSync } from "node:fs";
+
+const ZH = (JSON.parse(readFileSync(new URL("../apps/workbench/resources/locales/zh.json", import.meta.url), "utf8")) as { messages: Record<string, string> }).messages;
 
 /** Native date segments receive pointer/key events; no assignment to the date value. */
 async function enterDeadline(page: ChromePage, selector: string, year: number) {
@@ -91,6 +94,9 @@ for (const laterEdit of [false, true]) test(laterEdit
   };
   await openRenewal();
   const input = row + " [data-memory-renew-expiry]";
+  await page.evaluate(`document.querySelector('${input}').focus()`);
+  await page.command("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+  assert.ok(await page.evaluate(`document.activeElement !== document.querySelector('${input}') && document.querySelector('${input}').checkVisibility()`), "Escape leaves the enhanced date field without losing the edit");
   assert.equal(await page.evaluate(`document.querySelector('${input}').value`), "", "no default expiry decision");
   await enterDeadline(page, input, new Date(start).getFullYear() + 1);
   const expiry = await page.evaluate<string>(`new Date(document.querySelector('${input}').value).toISOString()`);
@@ -114,7 +120,9 @@ for (const laterEdit of [false, true]) test(laterEdit
   const historyBeforeRetry = (await client.invoke(memoryActions.history, { memory_id: saved.memory_id })).revisions;
   await page.click(root + " [data-memory-retry]");
   if (laterEdit) {
-    await page.wait(`document.querySelector('${root} [data-memory-error]')?.checkVisibility() && document.querySelector('${root} [data-memory-error]').textContent.includes('记忆已变化')`);
+    // The stale retry is refused by the memory store's version check, in its dictionary words (decision 97), never a message.
+    await page.wait(`document.querySelector('${root} [data-memory-error]')?.checkVisibility()`);
+    assert.ok((await page.evaluate<string>(`document.querySelector('${root} [data-memory-error]').textContent`)).includes(ZH["workbench.agent-host.error.memory-changed"]!));
     assert.equal(await page.evaluate(`document.querySelector('${root} [data-memory-retry]')?.checkVisibility()`), true);
     await page.screenshot(join(tmpdir(), "molis-memory-renewal-conflict-20261104.png"));
   } else await page.wait(`!document.querySelector('${root} [data-memory-retry]') && document.querySelector('${root} [data-memory-list]')?.getAttribute('aria-busy') === 'false'`);
@@ -146,4 +154,131 @@ for (const laterEdit of [false, true]) test(laterEdit
       person: true, consumer: "ui", purpose: "management", current_scene: "common" }).list("project", project.project_id);
     assert.equal(raw[0]!.meta.expires_at_ms, Date.parse(expiry)); assert.ok(raw[0]!.disabled); assert.equal(raw[0]!.origin, saved.origin);
   } finally { await served?.close(); await reopened.close(); }
+});
+
+test("D-16 memory settings save on submit, read back after reopening and allow undo, delete, batch forget and clear directly", async t => {
+  const executable = locateTestChrome(); assert.ok(executable);
+  const browser = await getRenewalChrome(executable), context = await browser.context();
+  t.after(() => context.close());
+  const env = await openTestHome(t), project = await env.createProject("记忆设置");
+  const client = bindActionClient(env.host.actionClient(project.reference), () => person(MEMORY_PERMISSIONS, project.project_id));
+  const stored = async () => (await client.invoke(memoryActions.page, { scope: "project" })).items;
+  const page = await context.page(), url = env.origin + "/projects/" + project.project_id + "/settings/memory";
+  await page.viewport(1440, 1000);
+  const list = "[data-memory-list]", row = list + " [data-memory-id]";
+  const ready = `document.querySelector('${list}')?.getAttribute('aria-busy') === 'false' && !document.querySelector('${list}').inert`;
+  const waitForText = (text: string) => page.wait(`${ready} && document.querySelector('${row} .memory-text')?.textContent === ${JSON.stringify(text)}`);
+  const expectEmpty = async () => {
+    await page.wait(`${ready} && document.querySelector('${list} .memory-empty')`);
+    assert.deepEqual(await stored(), []);
+  };
+  const add = async (text: string) => {
+    await page.evaluate("document.querySelector('[data-memory-add]').focus()");
+    await page.command("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", text: "\r", windowsVirtualKeyCode: 13 });
+    await page.command("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
+    assert.ok(await page.evaluate("document.activeElement.matches('[data-memory-new] textarea')"));
+    await page.command("Input.insertText", { text });
+    await page.click("[data-memory-new] button[type=submit]");
+    await waitForText(text);
+  };
+  await page.command("Page.navigate", { url });
+  await expectEmpty();
+  assert.equal(await page.evaluate("document.querySelector('[data-memory-classes], [data-memory-class-form]') === null"), true);
+  await add("每次交付附复验步骤");
+  await page.click(".is-visible [data-toast-action]");
+  await expectEmpty();
+
+  const original = "项目文档写明变更原因", edited = "变更原因和复验步骤都写进 <说明> 文档";
+  await add(original);
+  const [before] = await stored();
+  const change = MemoryService.prototype.change;
+  let refuseUpdate = true;
+  t.mock.method(MemoryService.prototype, "change", async function(this: MemoryService, ...args: Parameters<MemoryService["change"]>) {
+    if (args[1].action === "update" && refuseUpdate) {
+      refuseUpdate = false;
+      throw new Error("Update unavailable");
+    }
+    return change.apply(this, args);
+  });
+  await page.click(row + " .memory-actions > button");
+  assert.equal(await page.evaluate("document.activeElement.value"), original);
+  await page.fill(row + " textarea", edited);
+  await page.click(row + " button[type=submit]");
+  await page.wait("document.querySelector('[data-memory-error]')?.checkVisibility() && document.querySelector('[data-memory-retry]')");
+  assert.equal(await page.evaluate(`document.querySelector('${row} textarea').value`), edited);
+  assert.deepEqual(await stored(), [before]);
+  await page.click(row + " button[type=submit]");
+  await waitForText(edited);
+  assert.equal(await page.evaluate("document.querySelector('[data-memory-retry]') === null"), true);
+  assert.deepEqual((await stored()).map(item => [item.memory_id, item.version, item.text]), [[before!.memory_id, before!.version + 1, edited]]);
+  await page.command("Page.navigate", { url: "about:blank" });
+  await page.wait("location.href === 'about:blank'");
+  await page.command("Page.navigate", { url });
+  await waitForText(edited);
+  await page.click(row + " .memory-more summary");
+  await page.click(row + " .mw-menu__item--danger");
+  await expectEmpty();
+  assert.ok(await page.evaluate("document.activeElement.matches('[data-memory-add]')"));
+
+  await add("项目里用统一的日期格式");
+  await page.click(row + " [data-memory-select]");
+  await page.click("[data-memory-batch-action=remove]");
+  await expectEmpty();
+  await add("周一整理本周需求");
+  await page.click("[data-memory-clear]");
+  await page.wait("Boolean(document.querySelector('[data-page-dialog=\"confirm\"]'))");
+  await page.click('[data-page-dialog="confirm"] button[type="submit"]');
+  await expectEmpty();
+});
+
+test("a memory being written survives searching, another row's action and a change made elsewhere; only its own save or cancel closes it", { timeout: 90_000 }, async t => {
+  const executable = locateTestChrome(); assert.ok(executable);
+  const browser = await getRenewalChrome(executable), context = await browser.context();
+  t.after(() => context.close());
+  const env = await openTestHome(t), project = await env.createProject("边写边查");
+  const client = bindActionClient(env.host.actionClient(project.reference), () => person(MEMORY_PERMISSIONS, project.project_id));
+  const write = async (text: string) => (await client.invoke(memoryActions.write, { scope: "project", text, kind: "convention" })).memory!;
+  const first = await write("周报按项目分段"), second = await write("数字保留两位小数");
+  const page = await context.page();
+  await page.viewport(1440, 1000);
+  await page.command("Page.navigate", { url: env.origin + "/projects/" + project.project_id + "/settings/memory" });
+  const idle = "document.querySelector('[data-memory-list]')?.getAttribute('aria-busy') === 'false'";
+  const row = (id: string) => `[data-memory-list] [data-memory-id="${id}"]`, fresh = "[data-memory-new] textarea", editing = row(first.memory_id) + " textarea";
+  await page.wait(`${idle} && document.querySelector('${row(second.memory_id)}')`);
+  await page.click("[data-memory-add]");
+  await page.command("Input.insertText", { text: "  新的约定\n写到一半" });
+  await page.click(row(first.memory_id) + " .memory-actions > button");
+  await page.fill(editing, "周报按项目分段，另附风险");
+  const written = () => page.evaluate(`[${JSON.stringify(fresh)}, ${JSON.stringify(editing)}].map(one => document.querySelector(one)?.checkVisibility() && document.querySelector(one).value)`);
+  const both = ["  新的约定\n写到一半", "周报按项目分段，另附风险"];
+
+  await page.click("[data-memory-add]");
+  assert.deepEqual(await written(), both, "adding again returns to the open editor");
+  await page.fill("[data-memory-filter=query]", "小数");
+  await page.wait(`${idle} && document.querySelectorAll('[data-memory-list] [data-memory-id]').length === 2 && document.querySelector('[data-memory-list] > :first-child').dataset.memoryId === ${JSON.stringify(first.memory_id)}`);
+  assert.deepEqual(await written(), both, "a search that leaves the row out");
+  await page.click(row(second.memory_id) + " .memory-actions > button:nth-of-type(2)");
+  await page.wait(`${idle} && document.querySelector('${row(second.memory_id)}').classList.contains('is-off')`);
+  assert.deepEqual(await written(), both, "another row switched off");
+  // The change elsewhere comes while the page is still reading an answer that does not have it, and nobody touches the page after.
+  await page.evaluate(`(() => { const send = window.fetch; window.fetch = async (...sent) => {
+    const answer = await send(...sent);
+    if (!window.releaseRead && String(sent[0]?.url ?? sent[0]).includes("/page?input=")) await new Promise(resolve => { window.releaseRead = resolve; });
+    return answer;
+  }; })()`);
+  await page.fill("[data-memory-filter=query]", "");
+  await page.wait("Boolean(window.releaseRead)");
+  await write("别处新加的一条");
+  await page.evaluate(`document.querySelector(${JSON.stringify(editing)}).focus(); document.dispatchEvent(new CustomEvent("molis-work:memory-changed")); window.releaseRead()`);
+  await page.wait(`${idle} && document.querySelectorAll('[data-memory-list] [data-memory-id]').length === 3`);
+  assert.deepEqual(await written(), both, "a change made elsewhere");
+  assert.equal(await page.evaluate(`document.activeElement === document.querySelector(${JSON.stringify(editing)})`), true, "the caret stays where the person writes");
+
+  await page.click(row(first.memory_id) + " button[type=submit]");
+  await page.wait(`${idle} && !document.querySelector(${JSON.stringify(editing)}) && document.querySelector('${row(first.memory_id)} .memory-text')?.textContent === ${JSON.stringify(both[1])}`);
+  assert.equal(await page.evaluate(`document.querySelector(${JSON.stringify(fresh)}).value`), both[0], "saving one editor leaves the other");
+  await page.click("[data-memory-new] .memory-editor-actions .mw-btn--ghost");
+  assert.equal(await page.evaluate("document.querySelector('[data-memory-new]').checkVisibility()"), false);
+  await page.click("[data-memory-add]");
+  assert.equal(await page.evaluate(`document.querySelector(${JSON.stringify(fresh)}).value`), "", "cancelled words are gone");
 });

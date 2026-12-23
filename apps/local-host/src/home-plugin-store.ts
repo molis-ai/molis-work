@@ -1,18 +1,122 @@
-import { existsSync, lstatSync, realpathSync } from "node:fs";
-import path from "node:path";
+import { lstatSync, readdirSync } from "node:fs";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { CONTEXT_LEDGER_SCHEMA } from "@molis-ai/molis-work-module-context-ledger";
+import { SERVER_DATABASE_BASELINE } from "@molis-ai/molis-work-module-local-collab";
 import {
-  PermissionConsentLedger,
+  PermissionConsentLedger, PLUGIN_PRIVATE_STORAGE_SCHEMA_SQL, PLUGIN_RUNTIME_INSTALLS_SCHEMA_SQL,
   SqlitePluginPrivateStorage, type PluginConsentLedger,
 } from "@molis-ai/molis-work-plugin-runtime";
 import { createPermissionService, PERMISSIONS_HOME_TABLES, type LocalPermissionService } from "@molis-ai/molis-work-service-permissions";
 import {
-  applySqliteBaseline, homeSqlitePath, onHeldHomeSqliteReleased, openExistingHomeBlockDatabase, openHomeBlockDatabase,
-  openSqliteConnection, readHomeSqliteSnapshot, withHomeDatabase, type SqliteDatabase,
+  applySqliteBaseline, homeKey, homeSqlitePath, idempotentSqliteSchema, onHeldHomeSqliteReleased,
+  openExistingHomeBlockDatabase, openHomeBlockDatabase, openSqliteConnection, readHomeSqliteSnapshot,
+  withHomeDatabase, type HomeStoreDeclaration, type HomeTables, type SqliteBaseline, type SqliteDatabase,
 } from "@molis-ai/molis-work-storage";
-import { HOME_PLUGIN_RUNTIME_BASELINE, HOME_PLUGIN_RUNTIME_HOME_TABLES } from "./home-table-schemas.js";
+import { SKILL_TABLES_SQL, SKILL_WORK_TABLES_SQL } from "./agent-definitions/skill-settings.js";
 
-export { HOME_PLUGIN_RUNTIME_HOME_TABLES };
+/**
+ * Pure leaf Home table/store declarations and Home plugin store helpers (`SLIM-05`).
+ * Kept free of runtime service imports so `home-stores.ts` never participates in an ESM circular TDZ.
+ */
+
+export const HOME_RESTORE_STAGE_PREFIX = "restore-stage-";
+export const HOME_RESTORE_ORIGINALS_PREFIX = "restore-originals-";
+const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+
+export function homeRestoreLeftovers(home: string): string[] {
+  let names: string[];
+  try { names = readdirSync(home); } catch { return []; }
+  return names.filter(name => new RegExp(`^(?:${escapeRegExp(HOME_RESTORE_STAGE_PREFIX)}|${escapeRegExp(HOME_RESTORE_ORIGINALS_PREFIX)})[0-9a-f-]+$`, "u").test(name)).sort();
+}
+
+export const DISCUSSION_HOME_STORE: HomeStoreDeclaration = {
+  path: "server",
+  library: { baseline: SERVER_DATABASE_BASELINE, file: "server.sqlite" },
+};
+
+const HOME_PLUGIN_RUNTIME_SCHEMA = PLUGIN_RUNTIME_INSTALLS_SCHEMA_SQL + PLUGIN_PRIVATE_STORAGE_SCHEMA_SQL;
+export const HOME_PLUGIN_RUNTIME_BASELINE: SqliteBaseline = { version: 1, schema: HOME_PLUGIN_RUNTIME_SCHEMA };
+export const HOME_PLUGIN_RUNTIME_HOME_TABLES: HomeTables = {
+  block: "home",
+  owner: "packages/plugin-runtime",
+  schema: HOME_PLUGIN_RUNTIME_SCHEMA,
+};
+
+const AGENT_DEFINITIONS_SCHEMA = idempotentSqliteSchema(`${SKILL_TABLES_SQL}${SKILL_WORK_TABLES_SQL}`);
+
+/** Skill settings and activity in `home/home.db` (`SLIM-05`). Prompts have their own tables (`PROMPT_HOME_TABLES`, horizontal/prompts). */
+export const AGENT_DEFINITIONS_BASELINE: SqliteBaseline = { version: 1, schema: AGENT_DEFINITIONS_SCHEMA };
+export const AGENT_DEFINITIONS_HOME_TABLES: HomeTables = {
+  block: "home",
+  owner: "apps/local-host",
+  schema: AGENT_DEFINITIONS_SCHEMA,
+};
+
+const ASSISTANT_TABLES_SCHEMA = `
+CREATE TABLE IF NOT EXISTS assistant_works (
+  work_id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, revision INTEGER NOT NULL, updated_at TEXT NOT NULL,
+  archived INTEGER NOT NULL DEFAULT 0, predecessor_id TEXT, body TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS assistant_works_by_actor ON assistant_works(actor_id, archived, updated_at);
+CREATE UNIQUE INDEX IF NOT EXISTS assistant_works_by_predecessor ON assistant_works(actor_id, predecessor_id) WHERE predecessor_id IS NOT NULL;
+CREATE TABLE IF NOT EXISTS assistant_rounds (
+  work_id TEXT NOT NULL, run_id TEXT NOT NULL, position INTEGER NOT NULL, body TEXT NOT NULL,
+  PRIMARY KEY(work_id, run_id)
+);
+CREATE TABLE IF NOT EXISTS assistant_cards (
+  card_id TEXT PRIMARY KEY, work_id TEXT NOT NULL, revision INTEGER NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL, body TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS assistant_cards_by_work ON assistant_cards(work_id, created_at);
+CREATE TABLE IF NOT EXISTS assistant_settings (
+  actor_id TEXT NOT NULL, key TEXT NOT NULL, revision INTEGER NOT NULL, value TEXT NOT NULL, PRIMARY KEY(actor_id, key)
+);
+CREATE TABLE IF NOT EXISTS assistant_notices (
+  notice_id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, work_id TEXT, kind TEXT NOT NULL, state TEXT NOT NULL,
+  dedupe TEXT NOT NULL, created_at TEXT NOT NULL, body TEXT NOT NULL, UNIQUE(actor_id, dedupe)
+);
+CREATE INDEX IF NOT EXISTS assistant_notices_open ON assistant_notices(actor_id, state, created_at);
+CREATE TABLE IF NOT EXISTS assistant_followups (
+  followup_id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, work_id TEXT NOT NULL, body TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS assistant_undos (
+  undo_id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, work_id TEXT NOT NULL, body TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS assistant_usage (
+  run_id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, work_id TEXT NOT NULL, ended_at TEXT NOT NULL, input INTEGER, output INTEGER, cached INTEGER,
+  input_source TEXT NOT NULL, output_source TEXT NOT NULL, cached_source TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS assistant_usage_by_day ON assistant_usage(actor_id, ended_at);
+CREATE TABLE IF NOT EXISTS assistant_unsettled (
+  change_id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, work_id TEXT NOT NULL, told INTEGER NOT NULL DEFAULT 0, body TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS assistant_observed (
+  actor_id TEXT NOT NULL, work_id TEXT NOT NULL, state TEXT NOT NULL, PRIMARY KEY(actor_id, work_id)
+);
+CREATE TABLE IF NOT EXISTS assistant_requests (
+  actor_id TEXT NOT NULL, request_id TEXT NOT NULL, work_id TEXT, state TEXT NOT NULL, result TEXT, created_at TEXT NOT NULL,
+  PRIMARY KEY(actor_id, request_id)
+);
+CREATE INDEX IF NOT EXISTS assistant_requests_by_work ON assistant_requests(actor_id, work_id, created_at, request_id);
+`;
+
+export const ASSISTANT_HOME_TABLES: HomeTables = {
+  block: "home",
+  owner: "apps/local-host",
+  schema: ASSISTANT_TABLES_SCHEMA,
+};
+
+/** Full standalone baseline (including `CONTEXT_LEDGER_SCHEMA`) for `:memory:` / direct-DB AssistantStore construction. */
+export const ASSISTANT_STORE_BASELINE: SqliteBaseline = { version: 1, schema: `${ASSISTANT_TABLES_SCHEMA}${CONTEXT_LEDGER_SCHEMA}` };
+
+const PLACEMENT_SCHEMA = `
+  CREATE TABLE IF NOT EXISTS placement_titles (kind TEXT NOT NULL, id TEXT NOT NULL, title TEXT NOT NULL, seen_at TEXT NOT NULL, PRIMARY KEY (kind, id));
+`;
+export const PLACEMENT_BASELINE: SqliteBaseline = { version: 1, schema: `${CONTEXT_LEDGER_SCHEMA}${PLACEMENT_SCHEMA}` };
+export const PLACEMENT_HOME_TABLES: HomeTables = {
+  block: "home",
+  owner: "apps/local-host",
+  schema: PLACEMENT_SCHEMA,
+};
 
 /**
  * The install table of a platform without a Home (a test's standalone library, a generated plugin's trial): in a file of its own
@@ -34,11 +138,10 @@ const homeStoreRefusal = Symbol("Home plugin store refusal");
 const refusedHomeStore = <T extends Error>(error: T): T => Object.assign(error, { [homeStoreRefusal]: true });
 export const isHomePluginStoreRefusal = (error: unknown): error is ActionError =>
   error instanceof Error && Reflect.get(error, homeStoreRefusal) === true;
-const foreignHomeStoreSpace = () => refusedHomeStore(new ActionError("actions.forbidden", "Home 插件运行库不属于当前空间"));
+const foreignHomeStoreSpace = () => refusedHomeStore(new ActionError("actions.forbidden", "Plugin store belongs to a different space", { text_key: "common.error.forbidden" }));
 
 function namedOpenRefusal(error: unknown): unknown {
-  if ((error instanceof ActionError && error.code === "storage.space_ownership_mismatch")
-    || (error instanceof Error && error.message === "SPACE_OWNERSHIP_MISMATCH")) {
+  if (error instanceof ActionError && error.code === "storage.space_ownership_mismatch") {
     return foreignHomeStoreSpace();
   }
   return error;
@@ -51,7 +154,14 @@ const hasInstallsTable = (db: { prepare(sql: string): { get(): unknown } }): boo
 export function openHomePluginStore(home: string) {
   let db: ReturnType<typeof openHomeBlockDatabase>;
   try { db = openHomeBlockDatabase(home, HOME_PLUGIN_RUNTIME_HOME_TABLES); }
-  catch (error) { throw namedOpenRefusal(error); }
+  catch (error) {
+    // Binding a writable store can fail without a code. Ask the read-only ownership check for its typed refusal.
+    if (error instanceof Error && !("code" in error)) {
+      try { openReadOnlyHomePluginStore(home)?.close(); }
+      catch (refusal) { if (isHomePluginStoreRefusal(refusal)) throw refusal; }
+    }
+    throw namedOpenRefusal(error);
+  }
   return { db, storage: new SqlitePluginPrivateStorage(db) };
 }
 
@@ -103,14 +213,8 @@ export function registerActivePermissionServiceReader(reader: (home: string) => 
   readActivePermissionService = reader;
 }
 
-function consentHomeKey(home: string): string {
-  const resolved = path.resolve(home);
-  if (!existsSync(resolved)) return resolved;
-  try { return realpathSync(resolved); } catch { return resolved; }
-}
-
 function resolveConsentPermissionService(home: string): LocalPermissionService {
-  const key = consentHomeKey(home);
+  const key = homeKey(home);
   const live = readActivePermissionService?.(home);
   if (live) {
     const stale = standaloneConsentServices.get(key);

@@ -66,9 +66,10 @@ test("连线指向不存在的节点会被指出来，而不是画出一张不�
   assert.equal(problems.length, 1);
   // R4C3-01: the production inspector still refuses an edge whose node is absent.
   assert.equal(problems[0]?.code, "coding.diagram.unknown_node");
-  // DIFF-02: inspect remains a list of actual common errors, with the original user message.
+  // DIFF-02: the diagnostic identifies the bad endpoint. The person gets the shared words.
   assert.ok(problems[0] instanceof ActionError);
-  assert.equal(problems[0].message, "连线指向不存在的节点：ghost");
+  assert.equal(problems[0].text_key, "common.error.invalid");
+  assert.ok(problems[0].message.includes(broken.edges[0]!.to));
   assert.equal(problems[0].kind, "invalid");
 });
 
@@ -82,7 +83,7 @@ test("节点 id 重复会被指出来", () => {
     ],
     edges: [],
   };
-  assert.deepEqual(inspectDiagram(dup).map((problem) => problem.code), ["coding.diagram.duplicate_node"]);
+  assert.deepEqual(inspectDiagram(dup).map(problem => [problem.code, problem.text_key]), [["coding.diagram.duplicate_node", "common.error.invalid"]]);
 });
 
 test("变更集默认没有落盘：批准与写入是两件事", () => {
@@ -99,21 +100,21 @@ test("变更集默认没有落盘：批准与写入是两件事", () => {
   assert.equal(changeset.scope, "run-frozen");
   // 路径是工作区相对的，不暴露授权根以外的事实
   assert.equal(changeset.files[0]!.path.startsWith("/"), false);
-  assert.equal(CODING_CHANGESET_TYPE, "coding.changeset.v1");
+  assert.equal(CODING_CHANGESET_TYPE, "workspace.run-changeset.v1");
   assert.deepEqual(parseCodingChangeSet(changeset), changeset);
-  assert.throws(() => parseCodingChangeSet({ ...changeset, scope: "workspace-current" }), /固定变更格式无效/, "没有写入方的取值被拒绝");
+  assert.throws(() => parseCodingChangeSet({ ...changeset, scope: "workspace-current" }), { code: "work.workspace.invalid_payload", text_key: "common.error.invalid", message: /frozen change set/ }, "没有写入方的取值被拒绝");
   const { review: _review, ...withoutReview } = changeset.files[0]!;
-  assert.throws(() => parseCodingChangeSet({ ...changeset, files: [withoutReview] }), /原审查内容无效/, "每个文件都带原审查，缺了就拒绝");
+  assert.throws(() => parseCodingChangeSet({ ...changeset, files: [withoutReview] }), { code: "work.workspace.invalid_payload", text_key: "common.error.invalid", message: /original file review/ }, "每个文件都带原审查，缺了就拒绝");
   const { origin: _origin, ...withoutOrigin } = changeset;
-  assert.throws(() => parseCodingChangeSet(withoutOrigin), /固定变更来源无效/);
+  assert.throws(() => parseCodingChangeSet(withoutOrigin), { code: "work.workspace.invalid_payload", text_key: "common.error.invalid", message: /origin/ });
   const { coverage: _coverage, ...withoutCoverage } = changeset;
-  assert.throws(() => parseCodingChangeSet(withoutCoverage), /变更覆盖范围无效/);
+  assert.throws(() => parseCodingChangeSet(withoutCoverage), { code: "work.workspace.invalid_payload", text_key: "common.error.invalid", message: /coverage/ });
 });
 
 test("只读角色拿不到改写者的 Prompt——角色各自声明自己的", async () => {
   const { codingAgentManifest } = await import("@molis-ai/molis-work-plugin-coding"), { codingPrompts } = await import("./fixtures/shipped-prompts.js");
   const { AgentHost, WORK_POLICIES } = await import("@molis-ai/molis-work-service-agent-host");
-  const { emptyCapabilityMatrix } = await import("@molis-ai/molis-work-service-agent-host");
+  const { emptyCapabilityMatrix } = await import("@molis-ai/molis-work-service-agent-host/testing");
 
   const seen: string[][] = [];
   const capabilities = emptyCapabilityMatrix();

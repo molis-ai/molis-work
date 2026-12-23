@@ -24,6 +24,8 @@ before(async () => {
   // Keep the real helper definitions and every production source; replace only the app/socket bootstrap with this entry.
   // Both event sinks are captured, so this executable never posts operating-system input or opens the real helper.
   await writeFile(join(home, "main.swift"), source.slice(0, start) + String.raw`
+import Carbon.HIToolbox
+
 func check(_ condition: @autoclosure () -> Bool, _ detail: String) {
     if !condition() { fatalError(detail) }
 }
@@ -168,18 +170,31 @@ do {
     }
 } catch let error as HelperError { check(error.code == "permission.input_monitoring" && error.partial == true, "permission loss after press remains partial") }
 check(environmentalEffects == 1 && environmentalReleases == 1, "cleanup of our original press survives revoked permissions")
+func keyUnits(_ event: CGEvent) -> [UniChar] {
+    var length = 0
+    var units = [UniChar](repeating: 0, count: 16)
+    event.keyboardGetUnicodeString(maxStringLength: units.count, actualStringLength: &length, unicodeString: &units)
+    return Array(units.prefix(length))
+}
+// A physical Return can report its default character (CR) even without an explicit Unicode payload.
+let returnKey = CGKeyCode(kVK_Return)
+let returnUnits = keyUnits(CGEvent(keyboardEventSource: nil, virtualKey: returnKey, keyDown: true)!)
 for count in [14, 15, 16] {
     let expected = String(repeating: "a", count: count) + "🙂!\n日本語🙂"
-    var typed = ""
+    var lines = [""]
     let keyboard = Input(postEvent: { event in
         if event.type != .keyDown { return }
-        var length = 0
-        var units = [UniChar](repeating: 0, count: 16)
-        event.keyboardGetUnicodeString(maxStringLength: 16, actualStringLength: &length, unicodeString: &units)
-        typed += length == 0 ? "\n" : String(decoding: units.prefix(length), as: UTF16.self)
+        let units = keyUnits(event)
+        if event.getIntegerValueField(.keyboardEventKeycode) == Int64(returnKey) {
+            check(units == returnUnits, "Return must match an unmodified physical key")
+            lines.append("")
+        } else {
+            check(!units.isEmpty, "a text event cannot stand in for Return")
+            lines[lines.count - 1] += String(decoding: units, as: UTF16.self)
+        }
     }, releaseEvent: { _, _ in }, validateEnvironment: {})
     try keyboard.perform(24685) { try keyboard.typeLines(expected, check: {}) }
-    check(typed == expected, "separately decoded key events must preserve each Unicode scalar and line")
+    check(lines == expected.components(separatedBy: "\n"), "separately decoded key events must preserve each Unicode scalar and line")
 }
 print("original-gesture-refusals-passed")
 `);

@@ -1,4 +1,5 @@
-import { runningProjectPlatforms } from "../apps/local-host/dist/running-project-platforms.js";
+import { declarationRefusal } from "./fixtures/declaration-manifest.js";
+import { runningProjectPlatforms } from "../apps/local-host/dist/periodic-tasks.js";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -11,7 +12,12 @@ import {
   type PluginDefinition, type PluginEventRecord, type PluginEventSubscribeDeclaration, type PluginManifest, type PluginPermissionDeclaration,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
-import { announceConnectionChanged, connectorManagementActions, createPluginPlatform, CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE, DEMO_PROJECT_ID, ensureProjectPlugins, LocalProjectDatabase, MolisWorkLocalHost, openProjectVersionStores, releaseProjectPlugins, seedDemoBoard, servicePermission, withConnectorConnections, registerHostCode } from "@molis-ai/molis-work-app-local-host";
+import {
+  announceConnectionChanged, createPluginPlatform, DEMO_PROJECT_ID, ensureProjectPlugins, LocalProjectDatabase, MolisWorkLocalHost, openProjectVersionStores,
+  releaseProjectPlugins, seedDemoBoard, servicePermission,
+} from "@molis-ai/molis-work-app-local-host";
+import { CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE, connectorManagementActions, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
+import { pluginBindingScope } from "@molis-ai/molis-work-service-connectors/testing";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { PluginHostEvents, SqlitePluginPrivateStorage } from "@molis-ai/molis-work-plugin-runtime";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
@@ -19,10 +25,10 @@ import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { partitionInstallation } from "./fixtures/home-runtime.js";
-import { pluginBindingScope } from "@molis-ai/molis-work-app-local-host";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 import { setServiceSwitch } from "./fixtures/runtime-grants.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
+import { preinstalledEntry } from "./fixtures/preinstalled-fixture.js";
 
 // FI-4 platform half, S-54: a connection of the Home changing is announced as `host.connection.changed@1` (broadcast, permission
 // `connections:observe`) to the installations of the projects whose platform runs now, with only the connection's id; what a subscriber
@@ -70,7 +76,7 @@ async function platform(t: TestContext) {
     } finally { store.close(); rmSync(home, { recursive: true, force: true }); }
   });
   const watcher = probe(S, [CHANGED], [OBSERVE]), switchedOff = probe(V, [CHANGED], [OBSERVE]), deaf = probe(D, [], []);
-  const report = await running.start([watcher, switchedOff, deaf].map(item => ({ definition: registerHostCode(item.definition) })));
+  const report = await running.start([watcher, switchedOff, deaf].map(item => (preinstalledEntry(running, item.definition))));
   assert.deepEqual(report.failed, [], JSON.stringify(report));
   const installOf = (pluginId: string) => running.runtime.list().find(install => install.plugin_id === pluginId)!;
   /** The person switching one permission of a plugin off in the permission service. */
@@ -105,11 +111,11 @@ test("RAC-493a S-54 the type table fixes a connection change as a broadcast with
   assert.deepEqual(type, { event_type_id: HOST_CONNECTION_CHANGED_EVENT, type_version: 1, delivery: "broadcast", permission: HOST_CONNECTIONS_OBSERVE_PERMISSION });
   const { running, installOf } = await platform(t);
   assert.throws(() => running.hostEvents.notify({ plugin_id: S, install_id: installOf(S).install_id }, { event_type_id: HOST_CONNECTION_CHANGED_EVENT, type_version: 1, payload: PAYLOAD }),
-    { code: "plugin.event_type_invalid", message: /host\.connection\.changed@1 是广播，不能定向发给一个安装/ });
+    { code: "plugin.event_type_invalid", text_key: "common.error.invalid", message: /host\.connection\.changed@1\b.*\bbroadcast\b/u });
   const parse = (permissions: PluginPermissionDeclaration[]) => parsePluginManifest(manifestFor(S, [CHANGED], permissions));
   assert.doesNotThrow(() => parse([OBSERVE]));
   for (const permissions of [[], [{ ...OBSERVE, permission: "workspace:read" }]]) {
-    assert.throws(() => parse(permissions), { code: "plugin.declaration_invalid", message: /订阅宿主事件 host\.connection\.changed@1 要声明权限 connections:observe/ });
+    assert.throws(() => parse(permissions), declarationRefusal(/订阅宿主事件 host\.connection\.changed@1 要声明权限 connections:observe/));
   }
   assert.notEqual(HOST_CONNECTION_CHANGED_EVENT, HOST_WORKSPACE_CHANGED_EVENT);
 });

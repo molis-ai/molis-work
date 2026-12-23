@@ -169,7 +169,7 @@ test("when every goal is done the focus says so, and a demo project says it can 
 
 test("the personal space reads as a place, with no progress drawn and no description to write", () => inChinese(() => {
   const html = renderer.renderProjectBrief(composeProjectBrief(input({ project_id: "personal", name: "personal", personal: true, progress: [goal("a", "open", 1)], events: [] })));
-  assert.match(html, /<h1 class="mw-brief__title"[^>]*>日常工作区<\/h1>/);
+  assert.match(html, /<h1 class="mw-brief__title"[^>]*>个人空间<\/h1>/);
   assert.match(html, /只有你能看到/);
   assert.match(html, /不属于任何项目的资料和工作/);
   assert.doesNotMatch(html, /正在进行|还没有项目描述|mw-progress-track/);

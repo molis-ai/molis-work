@@ -4,8 +4,8 @@ import { PRESENTATION_ATTENTION_STATES, PRESENTATION_FIELD_ROLES, PRESENTATION_F
 import { STATE_RING_FAMILIES, type TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { WORK_ITEM_PARTS, isItemPartAction, parseItemPartReference, type WorkItemPart } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isRecord } from "./json-value.js";
-import { textRefProblems, tryOwnedTextRef } from "./ui/text-ref.js";
-import { draftTextOwner, type TextOwner } from "./ui/text-owner.js";
+import { textRefProblems, tryOwnedTextRef } from "./ui/text-lookup.js";
+import { draftTextOwner, type TextOwner } from "./ui/text-lookup.js";
 
 // The one check of a Manifest's `presentation` (specs/shared-sources-and-surfaces §5, §7): `parsePluginManifest` runs it at install for
 // every plugin alike, and an author runs the same function on its own Manifest (SSC-06, IUI-01, IUI-22). Each problem names the part by
@@ -96,6 +96,10 @@ function wordProblems(declaration: Record<string, unknown>, owner: TextOwner | n
     (isRecord(object) && Array.isArray(object.fields) ? object.fields : []).forEach((field, at) => {
       if (isRecord(field) && isRecord(field.label)) words.push([`presentation.objects[${index}].fields[${at}].label`, field.label]);
     });
+    const map = isRecord(object) && isRecord(object.status) && isRecord(object.status.map) ? object.status.map : {};
+    for (const [state, mapping] of Object.entries(map)) {
+      if (isRecord(mapping) && isRecord(mapping.label)) words.push([`presentation.objects[${index}].status.map.${state}.label`, mapping.label]);
+    }
     (isRecord(object) && Array.isArray(object.actions) ? object.actions : []).forEach((action, at) => {
       if (isRecord(action) && isRecord(action.unavailable) && isRecord(action.unavailable.reason)) {
         words.push([`presentation.objects[${index}].actions[${at}].unavailable.reason`, action.unavailable.reason]);
@@ -258,9 +262,10 @@ function statusStates(value: unknown, at: string, fields: ReadonlyMap<string, st
     const path = `${at}.map.${state}`;
     if (state.length === 0) problems.push(`${at}.map 的状态名不能为空`);
     if (!isRecord(mapping)) { problems.push(`${path} 必须是对象`); continue; }
-    problems.push(...extraKeys(mapping, ["ring", "attention"], path));
+    problems.push(...extraKeys(mapping, ["ring", "attention", "label"], path));
     if (!member(RING_STATES, mapping.ring)) problems.push(`${path}.ring 不是状态环的状态`);
     if (mapping.attention !== undefined && !member(ATTENTION, mapping.attention)) problems.push(`${path}.attention 不是平台的提醒标记`);
+    if (mapping.label !== undefined) problems.push(...textProblems(mapping.label, `${path}.label`));
   }
   return new Set(entries.map(([state]) => state));
 }

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import vm from "node:vm";
-import { codingQuestionAnswered } from "@molis-ai/molis-work-plugin-coding";
+import { codingQuestionAnswered } from "../plugins/native/coding/dist/page/question-answered-client.js";
 
 // specs/ai-interaction-experience §15.10 (AC-10-3, AC-10-8): what Coding's question card becomes once the Host takes the answer.
 // The shipped script runs here against a small DOM port; the card in a real page is checked by coding-question-card.e2e.

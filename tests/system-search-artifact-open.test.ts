@@ -7,14 +7,17 @@ import test from "node:test";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { defineSearchEntriesAction, defineSubjectContextAction, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { ArtifactsModule, createArtifactsSchema, ARTIFACTS_PROVIDER_ID, ARTIFACTS_PROVIDER_TITLE, ARTIFACT_ACTIONS } from "@molis-ai/molis-work-module-artifacts";
+import { ArtifactsModule, createArtifactsSchema, libraryBodyUuid, ARTIFACTS_PROVIDER_ID, ARTIFACTS_PROVIDER_TITLE, ARTIFACT_ACTIONS } from "@molis-ai/molis-work-module-artifacts";
 import { createContextLedger, createContextLedgerSchema } from "@molis-ai/molis-work-module-context-ledger";
 import { createArtifactActionHandlers } from "@molis-ai/molis-work-module-artifacts";
 import { SearchService, openTextSearchIndex } from "@molis-ai/molis-work-service-search";
+import { versionBodyContent } from "@molis-ai/molis-work-app-local-host";
+import { createPermissionService, memoryPermissionDatabase } from "@molis-ai/molis-work-service-permissions";
 import { eventCursorOf, pinnedArtifact } from "./fixtures/artifacts.js";
+import { keepLibraryVersion } from "./fixtures/library-versions.js";
 
-// A version the owner lists in search but cannot hand over as text (it is kept only as a file reference): the artifacts
-// subject reader refuses it with `actions.subject_unavailable`, the same code it uses for a version that is gone.
+// A version the owner lists in search but cannot hand over as text (it names a body the store does not hold): the artifacts subject reader
+// refuses it with `actions.subject_unavailable`, the same code it uses for a version that is gone.
 const projectId = "artifact-search-project";
 const person: ActionCallContext = { actor_id: "web-user", project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["artifacts:read", "search:read"] };
 
@@ -28,28 +31,40 @@ async function fixture(t: test.TestContext) {
   const artifacts = new ArtifactsModule({ db, now: () => "2026-10-07T00:00:00.000Z",
     appendEvent: event => Number(db.prepare("INSERT INTO events (project_id) VALUES (?)").run(event.projectId).lastInsertRowid), eventCursor: eventCursorOf(db) });
   const ledger = createContextLedger(db, { authorize: () => true });
+  // The 成果库 keeps its bodies in the Home (batch 111-3b), read for the caller through the Host's one asset reader, as the Host wires it.
+  const { database, close } = memoryPermissionDatabase();
+  const permissions = createPermissionService({ database, invalidations: () => () => {}, callEnded: () => () => {},
+    host: { enabled: () => true, pathFloor: () => undefined, holdsPermission: () => false } });
+  const reader = { homeDirectory: home, permissions: () => permissions };
   const actions = new ActionService();
   actions.registerProvider({
     provider: { provider_id: ARTIFACTS_PROVIDER_ID, plugin_id: ARTIFACTS_PROVIDER_ID, title: ARTIFACTS_PROVIDER_TITLE, kind: "plugin", project_id: projectId },
     definitions: ARTIFACT_ACTIONS,
     handlers: createArtifactActionHandlers({ projectId, artifacts, ledger: ledger.query, importSources: () => ({}),
+      keptContent: (artifact, reading, read) => versionBodyContent(reader, reading, artifact, read),
       importDocument: async () => { throw new Error("read-only fixture"); }, openProjectReference: async () => { throw new Error("must not fetch a file"); } }),
   });
   let now = 1_000_000;
   const index = openTextSearchIndex({ homeDirectory: home });
   const search = new SearchService({ index, clock: () => now, budgetMs: 5_000, refreshDelayMs: 5, indexer: async () => ({ client: actions, caller: person }) });
-  t.after(async () => { await search.close(); index.close(); db.close(); await rm(home, { recursive: true, force: true }); });
-  const publish = (artifactId: string, title: string, content: Parameters<typeof artifacts.commands.registerVersion>[0]["content"]) => artifacts.commands.registerVersion({
+  t.after(async () => { await search.close(); index.close(); db.close(); close(); await rm(home, { recursive: true, force: true }); });
+  const line = (artifactId: string, title: string) => ({
     project_id: projectId, actor_id: person.actor_id, artifact_id: artifactId, version: 1, artifact_type_id: "d91a8c21-a846-4afb-8463-25cf375569c2", schema_version: 1,
-    producer: { plugin_id: "6585578e-2fe1-4d62-923e-0d5a179a6f5a", binding_signature: "binding" }, content, ...pinnedArtifact(title),
-  }).artifact;
-  return { actions, search, artifacts, publish, tick: (ms: number) => { now += ms; } };
+    producer: { plugin_id: "6585578e-2fe1-4d62-923e-0d5a179a6f5a", binding_signature: "binding" }, ...pinnedArtifact(title),
+  });
+  // A version whose body the 成果库 keeps in the Home.
+  const publish = async (artifactId: string, title: string, payload: unknown) => (await keepLibraryVersion(home, artifacts, { ...line(artifactId, title), payload })).artifact;
+  // A version that names its body as given, whether or not the store holds it.
+  const register = (artifactId: string, title: string, content: Parameters<typeof artifacts.commands.registerVersion>[0]["content"], version_uuid: string) =>
+    artifacts.commands.registerVersion({ ...line(artifactId, title), content, version_uuid }).artifact;
+  return { actions, search, artifacts, publish, register, tick: (ms: number) => { now += ms; } };
 }
 
-test("search.open on an Artifact version kept only as a file reference is unavailable, not deleted, and the version stays searchable", async t => {
+test("search.open on an Artifact version whose body cannot be read is unavailable, not deleted, and the version stays searchable", async t => {
   const f = await fixture(t);
-  f.publish("budget-text", "季度预算 正文", { kind: "inline", payload: { title: "季度预算 正文", content: "成本控制在六十万以内" } });
-  const file = f.publish("budget-file", "季度预算 文件", { kind: "reference", content_ref: "https://example.invalid/private", digest: `sha256:${"a".repeat(64)}`, size_bytes: 5 });
+  await f.publish("budget-text", "季度预算 正文", { title: "季度预算 正文", content: "成本控制在六十万以内" });
+  const kept = crypto.randomUUID();
+  const file = f.register("budget-file", "季度预算 文件", { kind: "reference", content_ref: libraryBodyUuid(projectId, kept), digest: `sha256:${"a".repeat(64)}`, size_bytes: 5 }, kept);
   const caller = { client: f.actions, caller: person };
   const first = await f.search.query(caller, { query: "季度预算" });
   assert.equal(first.hits.length, 2, "both versions are listed by the owner");
@@ -83,7 +98,7 @@ test("search pending-doc retry backs off within RETRY_MS and recovers full conte
   actions.registerProvider({
     provider: { provider_id: "notes", plugin_id: "notes", title: "Notes", kind: "plugin", project_id: projectId },
     definitions: [
-      { ...listDef, action: { ...listDef.action, search_source: { ...listDef.action.search_source!, refresh: { on_events: ["notes.changed"] } } } },
+      { ...listDef, action: { ...listDef.action, search_source: { ...listDef.action.search_source!, refresh: { triggers: ["notes.changed"] } } } },
       readDef,
     ],
     handlers: [

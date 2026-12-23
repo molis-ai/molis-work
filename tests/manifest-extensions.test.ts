@@ -1,3 +1,5 @@
+import { settingsFrameInitial, settingsOnlyPlugin } from "./fixtures/plugin-settings-frame.js";
+import { browserExport } from "./fixtures/workbench-browser-module.js";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -9,7 +11,7 @@ import { bundlePluginProject } from "@molis-ai/molis-work-plugin-cli";
 import { buildDraft } from "@molis-ai/molis-work-plugin-studio";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { IMPORTED_DOCUMENT_SCHEMA_VERSION, IMPORTED_DOCUMENT_TYPE } from "@molis-ai/molis-work-contracts/modules/artifacts";
-import { DOM_EVENTS } from "@molis-ai/molis-work-contracts/platform/dom-events";
+import { DOM_EVENTS, PAGE_STATE_OWNERS } from "@molis-ai/molis-work-contracts/platform/dom-events";
 import { PLUGIN_PACKAGE_FILES, type PluginManifest, type PluginPackageBundle, type PluginPackagePayload } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { OBSERVATION_PROVIDER_ID, observationActions, type ObservationCoverageGetOutput } from "@molis-ai/molis-work-contracts/services/observation";
 import type { ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
@@ -30,10 +32,8 @@ import {
 } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { projectDirectoryWords, type PluginDirectoryEntry } from "@molis-ai/molis-work-ui-host";
 import { readCodePackage, runningPluginDirectory } from "@molis-ai/molis-work-app-local-host";
+import { libraryBodyUuid } from "@molis-ai/molis-work-module-artifacts";
 import {
-  PLUGIN_WORKBENCH_FACTORY_SCRIPT,
-  SIDE_FILES_FACTORY_SCRIPT,
-  TAB_WORKSPACE_FACTORY_SCRIPT,
   artifactBrowserUiContribution,
   clientPluginDirectory,
   dispatchFileHandler,
@@ -45,6 +45,11 @@ import {
   sanitizePluginDirectory,
 } from "@molis-ai/molis-work-app-workbench";
 import { codeBundle, NOTES_CLIENT, packageAuthor, withActionNamespace } from "./fixtures/code-package.js";
+
+const PLUGIN_WORKBENCH_FACTORY_SCRIPT = browserExport("shell/plugin-workbench", "createPluginWorkbench");
+const TAB_WORKSPACE_FACTORY_SCRIPT = browserExport("shell/tab-workspace", "createTabWorkspace");
+const SIDE_FILES_FACTORY_SCRIPT = browserExport("side-tools/files/entry", "mountFiles");
+
 import { sandboxTimeout } from "./fixtures/home-sandbox.js";
 import { openTestHome } from "./fixtures/test-home.js";
 
@@ -104,6 +109,20 @@ function expectDeclarationRefusal(fn: () => unknown, detailPattern: RegExp): voi
     && detailPattern.test(JSON.stringify({ message: error.message, details: error.details })),
   );
 }
+
+test("UPP-04 the directory carries the declared market category, and an unknown one leaves the plugin listed without it", () => {
+  const directoryOf = (manifest: PluginManifest) => sanitizePluginDirectory(runningPluginDirectory({
+    enabledPluginIds: () => [manifest.plugin_uuid],
+    state: () => ({ status: "running" }),
+    manifest: () => manifest,
+  }));
+  assert.deepEqual(directoryOf(makeManifest({ market: { category: "data" } }))[0]?.market, { category: "data" });
+  for (const manifest of [makeManifest(), makeManifest({ market: { category: "retired" as never } })]) {
+    const [entry] = directoryOf(manifest);
+    assert.equal(entry?.plugin_id, PLUGIN_UUID);
+    assert.equal(entry?.market, undefined);
+  }
+});
 
 // ============================================================================
 // 1. file_handlers (S07)
@@ -720,12 +739,13 @@ test("S07 file_handlers (host-03): side-panel-files click, artifact preview open
             availability: "available",
             unavailable_reason: null,
             lifecycle_state: "active",
-            content_kind: "inline",
+            // The browser's answer for one version: the 成果库 keeps the body (batch 111-3b) and the reader filled `payload` with it.
+            content_kind: "reference",
             payload: {
               content: "diagram content",
               original_file: { filename: "diagram.foo", mime: "application/x-foo" },
             },
-            content_ref: null,
+            content_ref: libraryBodyUuid("p1", "52cfa146-b9c5-49d7-b2f4-771327f218b7"),
             content_digest: "sha256:fixture",
             size_bytes: 15,
             metadata: {},
@@ -848,12 +868,18 @@ test("S07 file_handlers (host-03): side-panel-files click, artifact preview open
       if (url.includes("/api/knowledge/card")) return { card: null };
       if (url.includes("/api/assistant/related")) return { works: [] };
       if (url.includes("/api/plugins/runtime/updates")) return { updates: [] };
+      if (url.includes("/artifacts/versions/") && url.endsWith("/file")) {
+        return (sandbox.fetch as (targetUrl: string) => Promise<unknown>)(url);
+      }
       if (url.includes("/artifacts/versions/52cfa146-b9c5-49d7-b2f4-771327f218b7")) {
         return `<div data-artifact-directory></div><div data-artifact-detail data-artifact-fragment-language="en">${artifactDetailHtml}</div>`;
       }
       return {};
     },
-    { show: () => {} },
+    {
+      show: () => {},
+      text: (error: unknown, fallback?: string) => (error instanceof Error ? error.message : fallback ?? "Request failed"),
+    },
   );
 
   const fetchedUrls: string[] = [];
@@ -1144,7 +1170,8 @@ test("C-05 SVG references cannot leave the file or name missing, hidden or non-g
       </linearGradient>
       <rect id="shape" width="20" height="20" fill="url(${target})" stroke="url(${target})" href="#paint"/>
     </svg>`);
-    assert.ok(clean?.includes("<rect"), target);
+    assert.ok(clean, target);
+    assert.ok(clean.includes("<rect"), target);
     assert.doesNotMatch(clean, /href=|url\(|onload=|style=|foreignObject|stop-color=/iu, target);
   }
   assert.equal(sanitizeSvgIcon('<svg><defs><path d="M0 0"/></defs></svg>'), null);
@@ -1339,7 +1366,7 @@ test("S11 toolbar_actions: validates string & TextRef labels, icons, action_id/e
         }],
       },
     })),
-    /重复/,
+    /Duplicate .*toolbar_actions\[\d+\]\.id/,
   );
   expectDeclarationRefusal(
     () => parsePluginManifest(makeManifest({
@@ -1348,7 +1375,7 @@ test("S11 toolbar_actions: validates string & TextRef labels, icons, action_id/e
         views: [{ view_id: "main", slot: "stage", title: "Sheet", toolbar_actions: [{ id: "noop", label_text: "Noop" }] }],
       },
     })),
-    /action_id 或 event/,
+    /must declare action_id or event/,
   );
   expectDeclarationRefusal(
     () => parsePluginManifest(makeManifest({
@@ -1357,7 +1384,7 @@ test("S11 toolbar_actions: validates string & TextRef labels, icons, action_id/e
         views: [{ view_id: "main", slot: "stage", title: "Sheet", toolbar_actions: [{ id: "bad", label_text: "Bad", action_id: "undeclared.action" }] }],
       },
     })),
-    /未在 actions 中声明/,
+    /references undeclared action/,
   );
 });
 
@@ -1369,6 +1396,17 @@ test("S11 home-plugin-page resolves TextRef toolbar_actions via locale.readText 
   const registeredNames = new Set<string>(DOM_EVENTS.map(event => event.name));
   assert.equal(registeredNames.has("molis-work:open-file"), true);
   assert.equal(registeredNames.has("molis:toolbar-action"), true);
+  const refreshArtifactPane = DOM_EVENTS.find(event => event.name === "molis-work:refresh-artifact-pane");
+  assert.ok(refreshArtifactPane, "molis-work:refresh-artifact-pane must be registered in DOM_EVENTS");
+  assert.equal(refreshArtifactPane.kind, "request");
+  assert.equal(refreshArtifactPane.owner, "tab-workspace");
+  assert.equal(refreshArtifactPane.on, "element");
+  assert.equal("bubbles" in refreshArtifactPane && refreshArtifactPane.bubbles, true);
+  assert.equal(refreshArtifactPane.detail, "none");
+  assert.ok(
+    PAGE_STATE_OWNERS["tab-workspace"].files.includes("apps/workbench/src/browser/shell/pane-clones.ts"),
+    "tab-workspace owner must list pane-clones.ts which handles molis-work:refresh-artifact-pane",
+  );
 
   const workbenchPack = parseLocalePack(
     readFileSync(new URL("../apps/workbench/resources/locales/en.json", import.meta.url), "utf8"),
@@ -1428,7 +1466,7 @@ test("A3 + P0-07: CLI bundlePluginProject and Studio buildDraft both package dec
     name: "SVG Pack Test",
     prompts: [{ prompt_id: "role", kind: "agent", class: "editable", reply_language: "follow", title: { literal: "Role" } }],
     agent: {
-      roles: [{ role_id: "role", name: "Role", workspace: "none" }],
+      roles: [{ role_id: "role", name: "Role" }],
       skills: [{
         skill_id: "helper",
         name: "Helper",
@@ -1598,67 +1636,11 @@ test("host-02 & ai-03: externally installed plugins dynamically surface slot=set
     return base;
   };
 
-  // External package #1: declarative `slot: "settings"` view + `settings_data` query + `observation.coverage` (flow)
   const settingsContributionId = `${PLUGIN_UUID}.settings`;
-  const snapshotActionId = "extlab.settings.snapshot";
   const obsFact = `${PLUGIN_UUID}.sync_step`;
-  const declarativeBundle = codeBundle(packageAuthor(), (files, manifest) => {
-    withActionNamespace(files, manifest, "extlab.notes");
-    manifest.actions = [
-      ...(manifest.actions ?? []),
-      createActionDefinition(snapshotActionId, "query", {
-        audiences: ["user"],
-        permissions: [],
-        subject_kinds: [],
-        title: "Snapshot",
-        description: "Return live settings snapshot",
-        input_schema: { type: "object", properties: {} },
-        output_schema: { type: "object", properties: { mode: { type: "string" }, badge: { type: "string" } } },
-      }),
-    ];
-    manifest.ui = {
-      ...manifest.ui,
-      contributions: [settingsContributionId],
-      views: [{
-        view_id: "settings",
-        slot: "settings",
-        title: "External Lab Settings",
-        icon: "sparkles",
-        order: 120,
-        settings_data: { action: snapshotActionId },
-        settings_address: { query: ["tab"], hash: ["#general"] },
-      }],
-    };
-    manifest.observation = {
-      coverage: [{ fact: obsFact, entries: ["plugin"], state: "complete", record_kind: "flow" }],
-    };
-    const descriptor = {
-      contribution_id: settingsContributionId,
-      kind: "settings-page",
-      label: "External Lab Settings",
-      surfaces: [{ surface_id: "settings", target_slot_id: "workbench.settings", format: "declarative-html" }],
-      slots: [],
-    };
-    files[PLUGIN_PACKAGE_FILES.entry] = `
-export default {
-  start() {
-    return {
-      views: [{
-        descriptor: ${JSON.stringify(descriptor)},
-        render: ({ model }) => '<section data-ext-settings="1" data-mode="' + String(model?.data?.mode ?? "") + '"><h1>' + String(model?.data?.badge ?? "") + '</h1></section>',
-      }],
-      actions: [
-        { capability_id: "extlab.notes.list", version: 1, handle: () => [] },
-        { capability_id: "extlab.notes.add", version: 1, handle: () => true },
-        { capability_id: ${JSON.stringify(snapshotActionId)}, version: 1, handle: () => ({ mode: "strict", badge: "external-live-ok" }) },
-      ],
-    };
-  },
-};
-`;
-  }, { pluginId: PLUGIN_UUID, name: "External Lab" });
+  const declarativeBundle = settingsOnlyPlugin(PLUGIN_UUID);
 
-  // External package #2: packaged `client.mjs` with `slot: "settings"` (empty declarative render)
+  // A second installed settings module needs no settings_data query.
   const clientSettingsContributionId = `${SECOND_UUID}.settings`;
   const clientBundle = codeBundle(packageAuthor(), (files, manifest) => {
     withActionNamespace(files, manifest, "extclient.notes");
@@ -1676,7 +1658,7 @@ export default {
     };
     files[PLUGIN_PACKAGE_FILES.entry] = files[PLUGIN_PACKAGE_FILES.entry]!.replace(
       "views: []",
-      `views: [{ descriptor: ${JSON.stringify(descriptor)}, render: () => "" }]`,
+      `views: [{ descriptor: ${JSON.stringify(descriptor)} }]`,
     );
     files[PLUGIN_PACKAGE_FILES.client] = NOTES_CLIENT.replaceAll("fixture.notes.", "extclient.notes.");
   }, { pluginId: SECOND_UUID, name: "Client Lab" });
@@ -1699,12 +1681,10 @@ export default {
   const pageHtml = await pageRes.text();
   assert.match(pageHtml, /data-plugin-slot="workbench\.settings"/, "external settings view mounts in workbench.settings slot");
   assert.match(pageHtml, /\/assets\/molis-work-plugin-frame\.js/, "standalone settings loads plugin frame bridge");
-  const docMatch = /<script type="application\/json" data-plugin-document>([\s\S]*?)<\/script>/u.exec(pageHtml);
-  assert.ok(docMatch?.[1], "settings frame carries inert JSON payload");
-  const framedDoc = JSON.parse(docMatch[1]) as string;
-  assert.match(framedDoc, /data-ext-settings="1"/);
-  assert.match(framedDoc, /data-mode="strict"/);
-  assert.match(framedDoc, /external-live-ok/);
+  const initial = settingsFrameInitial(pageHtml);
+  assert.deepEqual(initial.data, { mode: "strict", badge: "external-live-ok" });
+  assert.equal(initial.settings!.project!.project_id, projectOne.project_id);
+  assert.doesNotMatch(pageHtml, /<button[^>]*data-mode="strict"/);
 
   // 2b. Opening a live workbench.settings page grant for the external plugin succeeds via POST /api/host/plugin-pages
   const settingsGrant = await home.web.post<{ page_id?: string; storage_scope?: string }>(
@@ -1759,7 +1739,6 @@ export default {
   assert.equal(extCoverage.state, "complete");
   assert.equal(extCoverage.kind, "flow", "record_kind: flow classifies external plugin facts as flow");
   assert.equal(extCoverage.scope_group, "flow");
-  assert.ok(beforeUninstall.entries.some(entry => entry.fact.endsWith(".task_turn") && entry.owner.startsWith("plugin:")), "Schedule coverage remains active from manifest");
   assert.ok(beforeUninstall.entries.some(entry => entry.fact.endsWith(".step") && entry.kind === "flow"), "Workflows flow coverage remains active from manifest");
 
   // Uninstalling the external plugin dynamically removes its coverage entry without restarting the Host

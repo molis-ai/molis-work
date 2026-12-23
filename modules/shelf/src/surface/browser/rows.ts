@@ -1,42 +1,43 @@
-import { clipLabel } from "../../clip-label.js";
-import { escText, escapeAttr } from "./dom.js";
-import { batch, clockLabel, hasFile, isFailed, tone } from "./model.js";
-import type { Child, Clip, Item, ShelfPage } from "./types.js";
+import { clipLabel, splitDisplayFilename } from "../../action-schema.js";
+import { emptyMaterials, glyphForKind, SHELF_GLYPH, toneForKind } from "../glyphs.js";
+import { escText, escapeAttr, read } from "./dom.js";
+import { chordLabel } from "../../hotkeys.js";
+import { useNote } from "./material-use.js";
+import { batch, clipById, clockLabel, hasFile, isFailed, itemById, items, useOf, type Child, type Clip, type Item, type ShelfPage, type Snapshot } from "./model.js";
+import { paintPreview, syncShelfStage } from "./preview.js";
 
 const uiText = globalThis.t;
-
 const CLIP_PREVIEW = 3;
 
-const GLYPHS: Record<string, string> = {
-  image: '<svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="2"/><circle cx="9" cy="10" r="1.5"/><path d="m4 16 4-4 3 3 3-4 6 5"/></svg>',
-  url: '<svg viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7 0l2-2a5 5 0 0 0-7-7l-1 1"/><path d="M14 11a5 5 0 0 0-7 0l-2 2a5 5 0 0 0 7 7l1-1"/></svg>',
-  website: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>',
-  markdown: '<svg viewBox="0 0 24 24"><path d="M7 3h7l5 5v13a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M14 3v6h6M8 13h8M8 17h5"/></svg>',
-  text: '<svg viewBox="0 0 24 24"><rect x="7" y="4" width="10" height="16" rx="2"/><path d="M9 8h6M9 12h4"/></svg>',
-};
-const GLYPH_FILE = '<svg viewBox="0 0 24 24"><path d="M7 3h7l5 5v13a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M14 3v6h6"/></svg>';
-export const glyphSvg = (kind: string): string => GLYPHS[kind] ?? GLYPH_FILE;
+const op = (action: string, label: string, glyph: keyof typeof SHELF_GLYPH, extra = "", danger = false): string =>
+  '<button type="button" class="shelf-op' + (danger ? " is-danger" : "") + '" tabindex="-1" data-shelf-row-action="' + action + '" aria-label="' + escapeAttr(label) + '"' + (danger || action === "hide" ? ' title="' + escapeAttr(label) + '"' : "") + extra + ">" + SHELF_GLYPH[glyph] + "</button>";
 
-const OP_ICONS: Record<string, string> = { copy: "copy", hide: "x", down: "download", trash: "trash", alert: "alert" };
-export const opSvg = (name: string): string => '<svg aria-hidden="true"><use href="#icon-' + (OP_ICONS[name] || "file") + '"></use></svg>';
-
-const op = (action: string, label: string, icon: string, extra = "", danger = false): string =>
-  '<span class="shelf-op' + (danger ? " is-danger" : "") + '" role="button" tabindex="0" data-shelf-row-action="' + action + '" aria-label="' + label + '"' + (danger || action === "hide" ? ' title="' + label + '"' : "") + extra + ">" + opSvg(icon) + "</span>";
-
-/** A name with its extension set apart, unless it is a link or has no stem to speak of. */
-export function yieldName(name: string): string {
-  const match = String(name).includes("://") ? null : String(name).match(/^(.+?)(\.[A-Za-z0-9]{1,8})$/);
-  if (!match || match[1].length < 2) return '<span class="shelf-name">' + escText(name) + "</span>";
-  return '<span class="shelf-name"><span class="shelf-name__stem">' + escText(match[1]) + '</span><span class="shelf-name__ext">' + escText(match[2]) + "</span></span>";
+function yieldName(name: string): string {
+  const split = splitDisplayFilename(String(name));
+  if (!split) return '<span class="shelf-name">' + escText(name) + "</span>";
+  return '<span class="shelf-name"><span class="shelf-name__stem">' + escText(split[0]) + '</span><span class="shelf-name__ext">' + escText(split[1]) + "</span></span>";
 }
 
-function itemHtml(_page: ShelfPage, item: Item, on: boolean, locked: boolean): string {
+/** The ways in, while nothing is here yet. The keys belong to the desktop app, which is the one that hears them. */
+function waysIn(page: ShelfPage): string {
+  const keys = page.host.nativeFiles ? page.snapshot.settings?.hotkeys : undefined;
+  const ways: [string, string][] = [[uiText.text("shelf.rows.way-drag"), uiText.text("shelf.rows.way-drag-what")]];
+  if (keys) {
+    ways.push([uiText.text("shelf.rows.way-open"), chordLabel(keys.toggle)], [uiText.text("shelf.rows.way-page"), chordLabel(keys.capture)],
+      [uiText.text("shelf.rows.way-files"), chordLabel(keys.files)]);
+  }
+  return '<li><dl class="shelf-ways">' + ways.map(([way, how]) => "<div><dt>" + escText(way) + "</dt><dd>" + escText(how) + "</dd></div>").join("") + "</dl></li>";
+}
+
+function itemHtml(page: ShelfPage, item: Item, on: boolean, locked: boolean): string {
   const lock = locked ? ' aria-disabled="true"' : "";
   const failed = isFailed(item);
+  const line = item.group === "material" ? useOf(page, item) : undefined, note = line ? useNote(line) : "";
   const copyOp = hasFile(item) ? op("copy", uiText.text("shelf.rows.copy"), "copy") : "";
-  return '<li class="shelf-row' + (on ? " is-on" : "") + (failed ? " is-failed" : "") + '" data-shelf-item="' + escapeAttr(item.item_id) + '" data-shelf-kind="' + escapeAttr(item.kind) + '" data-shelf-group="' + escapeAttr(item.group) + '" data-shelf-name="' + escapeAttr(item.name) + '" role="option" aria-label="' + escapeAttr(item.name) + '" aria-selected="' + String(on) + '" draggable="' + String(hasFile(item)) + '">'
-    + '<span class="shelf-glyph tone-' + tone(item.kind, item.group) + '">' + glyphSvg(item.kind) + "</span>"
+  return '<li class="shelf-row' + (on ? " is-on" : "") + (failed ? " is-failed" : "") + '" data-shelf-item="' + escapeAttr(item.item_id) + '" data-shelf-kind="' + escapeAttr(item.kind) + '" data-shelf-group="' + escapeAttr(item.group) + '" data-shelf-name="' + escapeAttr(item.name) + '" role="option" tabindex="-1" aria-label="' + escapeAttr(item.name) + '"' + (note ? ' aria-description="' + escapeAttr(note) + '"' : "") + ' aria-selected="' + String(on) + '" draggable="' + String(hasFile(item)) + '">'
+    + '<span class="shelf-glyph tone-' + toneForKind(item.kind, item.group) + '">' + glyphForKind(item.kind) + "</span>"
     + yieldName(item.name)
+    + (note ? '<span class="shelf-use-note" data-shelf-use-note title="' + escapeAttr(note) + '">' + escText(note) + "</span>" : "")
     + (item.group === "result" && !failed ? '<span class="shelf-when">' + escText(clockLabel(item.created_at)) + "</span>" : "")
     + (failed ? '<span class="shelf-status" role="img" data-mw-state="failed" title="' + uiText.text("shelf.rows.failed") + '" aria-label="' + uiText.text("shelf.rows.failed") + '"></span>' : "")
     + '<span class="shelf-ops">' + copyOp + op("hide", uiText.text("shelf.rows.hide-from-list-keep-the"), "hide", lock) + op("delete", uiText.text("shelf.rows.delete-copy"), "trash", lock, true) + "</span></li>";
@@ -44,52 +45,22 @@ function itemHtml(_page: ShelfPage, item: Item, on: boolean, locked: boolean): s
 
 function childHtml(page: ShelfPage, folder: Item, child: Child): string {
   const on = page.selectedChild?.item_id === folder.item_id && page.selectedChild.relative === child.relative;
-  return '<li class="shelf-row is-child' + (on ? " is-on" : "") + '" data-shelf-item="' + escapeAttr(folder.item_id) + '" data-shelf-child="' + escapeAttr(child.relative) + '" data-shelf-kind="' + escapeAttr(child.kind) + '" data-shelf-group="material" data-shelf-name="' + escapeAttr(child.name) + '" role="option" aria-label="' + escapeAttr(child.name) + '" aria-selected="' + String(on) + '">'
-    + '<span class="shelf-glyph tone-' + tone(child.kind, "material") + '">' + glyphSvg(child.kind) + "</span>" + yieldName(child.name) + "</li>";
+  return '<li class="shelf-row is-child' + (on ? " is-on" : "") + '" data-shelf-item="' + escapeAttr(folder.item_id) + '" data-shelf-child="' + escapeAttr(child.relative) + '" data-shelf-kind="' + escapeAttr(child.kind) + '" data-shelf-group="material" data-shelf-name="' + escapeAttr(child.name) + '" role="option" tabindex="-1" aria-label="' + escapeAttr(child.name) + '" aria-selected="' + String(on) + '">'
+    + '<span class="shelf-glyph tone-' + toneForKind(child.kind, "material") + '">' + glyphForKind(child.kind) + "</span>" + yieldName(child.name) + "</li>";
 }
 
 function clipHtml(page: ShelfPage, clip: Clip): string {
   const kind = clip.kind === "url" ? "url" : "text";
   const on = page.clipSelection.has(clip.clip_id);
   const current = page.snapshot.current_clip_id === clip.clip_id, label = clipLabel(clip);
-  return '<li class="shelf-row' + (on ? " is-on" : "") + '" data-shelf-clip="' + escapeAttr(clip.clip_id) + '" data-shelf-kind="' + kind + '" data-shelf-group="clipboard" data-shelf-name="' + escapeAttr(label) + '" role="option" aria-label="' + escapeAttr(label) + '" aria-selected="' + String(on) + '">'
-    + '<span class="shelf-glyph tone-' + tone(kind, "clipboard") + '">' + glyphSvg(kind) + "</span>" + yieldName(label)
+  return '<li class="shelf-row' + (on ? " is-on" : "") + '" data-shelf-clip="' + escapeAttr(clip.clip_id) + '" data-shelf-kind="' + kind + '" data-shelf-group="clipboard" data-shelf-name="' + escapeAttr(label) + '" role="option" tabindex="-1" aria-label="' + escapeAttr(label) + '" aria-selected="' + String(on) + '">'
+    + '<span class="shelf-glyph tone-' + toneForKind(kind, "clipboard") + '">' + glyphForKind(kind) + "</span>" + yieldName(label)
     + (current ? '<span class="shelf-now" data-shelf-current>' + escText(uiText.text("shelf.rows.current")) + "</span>" : "")
-    + '<span class="shelf-ops">' + op("copy", uiText.text("shelf.rows.copy"), "copy") + op("join", uiText.text("shelf.bar.add-to-materials"), "down") + op("delete", uiText.text("shelf.rows.delete-entry"), "trash", "", true) + "</span></li>";
+    + '<span class="shelf-ops">' + op("copy", uiText.text("shelf.rows.copy"), "copy") + op("join", uiText.text("shelf.bar.add-to-materials"), "download") + op("delete", uiText.text("shelf.rows.delete-entry"), "trash", "", true) + "</span></li>";
 }
 
-type Row = { row: Item; child: Child | null };
-
-/** Fills one group's list from its entries; `total` is what the count shows when the list shows only some. */
-function fill(page: ShelfPage, group: "materials" | "results" | "clipboard", entries: readonly (Item | Clip)[], total: number): void {
-  const { directory } = page;
-  const list = directory.querySelector('[data-shelf-list="' + group + '"]');
-  if (!list) return;
-  const query = (page.search?.value || "").trim().toLowerCase();
-  const visible = entries.filter((entry) => !query || String("name" in entry ? entry.name : entry.body).toLowerCase().includes(query));
-  if (!visible.length) {
-    const empty = group === "clipboard" ? uiText.text("shelf.rows.clipboard-is-empty") : group === "results" ? uiText.text("shelf.rows.no-results-yet") : uiText.text("shelf.rows.no-materials-yet");
-    list.innerHTML = '<li class="shelf-empty-line" data-shelf-empty>' + escText(empty) + "</li>";
-  } else {
-    const busyId = page.selected && !page.selClip && ["is-confirm", "is-run", "is-fail"].some((name) => page.stage.classList.contains(name)) ? page.selected.item_id : "";
-    const html = group === "clipboard"
-      ? (visible as Clip[]).map((clip) => clipHtml(page, clip))
-      : withChildren(page, visible as Item[]).map(({ row, child }) => child
-        ? childHtml(page, row, child)
-        : itemHtml(page, row, page.selection.has(row.item_id) && !page.selectedChild, busyId === row.item_id));
-    list.replaceChildren(...html.map((markup) => {
-      const node = document.createElement("template");
-      node.innerHTML = markup;
-      return node.content.firstElementChild as Element;
-    }));
-  }
-  const count = directory.querySelector('[data-shelf-count="' + group + '"]');
-  if (count) count.textContent = String(total);
-}
-
-/** The rows in order, with an opened folder's files after it. */
-function withChildren(page: ShelfPage, visible: Item[]): Row[] {
-  const rows: Row[] = [];
+function withChildren(page: ShelfPage, visible: Item[]): { row: Item; child: Child | null }[] {
+  const rows: { row: Item; child: Child | null }[] = [];
   for (const entry of visible) {
     rows.push({ row: entry, child: null });
     if (entry.kind === "folder" && page.openFolders.has(entry.item_id)) for (const child of entry.children || []) rows.push({ row: entry, child });
@@ -97,32 +68,127 @@ function withChildren(page: ShelfPage, visible: Item[]): Row[] {
   return rows;
 }
 
+function fill(page: ShelfPage, group: "materials" | "results" | "clipboard", entries: readonly (Item | Clip)[], total: number): void {
+  const list = page.directory.querySelector('[data-shelf-list="' + group + '"]');
+  if (!list) return;
+  const query = (page.search?.value || "").trim().toLowerCase();
+  const visible = entries.filter((entry) => !query || String("name" in entry ? entry.name : entry.body).toLowerCase().includes(query));
+  if (!visible.length && group === "materials" && !query) {
+    list.innerHTML = emptyMaterials(uiText("shelf.ui.drop-files-here-or-press")) + waysIn(page);
+  } else if (!visible.length) {
+    const empty = query ? uiText.text("shelf.rows.no-match") : group === "clipboard" ? uiText.text("shelf.rows.clipboard-is-empty") : uiText.text("shelf.rows.no-results-yet");
+    list.innerHTML = '<li class="shelf-empty-line" data-shelf-empty>' + escText(empty) + "</li>";
+  } else {
+    const busyId = page.selected && !page.selClip && ["is-confirm", "is-run", "is-fail"].some((name) => page.stage.classList.contains(name)) ? page.selected.item_id : "";
+    const html = group === "clipboard"
+      ? (visible as Clip[]).map((clip) => clipHtml(page, clip))
+      : withChildren(page, visible as Item[]).map(({ row, child }) => child ? childHtml(page, row, child) : itemHtml(page, row, page.selection.has(row.item_id) && !page.selectedChild, busyId === row.item_id));
+    list.replaceChildren(...html.map((markup) => {
+      const node = document.createElement("template");
+      node.innerHTML = markup;
+      return node.content.firstElementChild as Element;
+    }));
+  }
+  const count = page.directory.querySelector('[data-shelf-count="' + group + '"]');
+  if (count) count.textContent = String(query ? visible.length : total);
+}
+
 export function paintLists(page: ShelfPage): void {
   const { directory, snapshot } = page;
+  if (page.selected?.group === "result") page.shownResult = page.selected.item_id;
   const clips = snapshot.clipboard || [];
-  const shown = page.clipExpanded || clips.length <= CLIP_PREVIEW ? clips : clips.slice(0, CLIP_PREVIEW);
+  const shown = page.search?.value.trim() || page.clipExpanded || clips.length <= CLIP_PREVIEW ? clips : clips.slice(0, CLIP_PREVIEW);
   fill(page, "materials", snapshot.materials || [], (snapshot.materials || []).length);
   fill(page, "results", snapshot.results || [], (snapshot.results || []).length);
   fill(page, "clipboard", shown, clips.length);
   const more = directory.querySelector<HTMLElement>("[data-shelf-clip-more]");
   if (more) {
-    more.hidden = clips.length <= CLIP_PREVIEW;
+    more.hidden = !!page.search?.value.trim() || clips.length <= CLIP_PREVIEW;
     more.textContent = page.clipExpanded ? uiText.text("shelf.rows.show-last-3") : uiText.text("shelf.rows.show-all");
   }
   const hint = directory.querySelector<HTMLElement>("[data-shelf-clip-hint]");
   if (hint) hint.hidden = clips.length === 0;
-  const foot = directory.querySelector("[data-shelf-foot-left]");
+  updateFoot(page);
+}
+
+export function updateFoot(page: ShelfPage): void {
+  const foot = page.directory.querySelector("[data-shelf-foot-left]");
   if (foot) {
-    const picked = batch(page).length;
+    const picked = page.clipSelection.size || batch(page).length;
     foot.textContent = picked > 1 ? uiText.text("shelf.rows.count-selected", { count: picked }) : uiText.text("shelf.rows.working-copies");
   }
 }
 
-/** DropAgent's 多选材料: plain clicks extend the selection until the mode is turned off. */
 export function setMultiMode(page: ShelfPage, on: boolean): void {
   page.multiMode = on;
   const entry = page.directory.querySelector("[data-shelf-multi]");
   if (!entry) return;
   entry.textContent = on ? uiText.text("shelf.rows.finish-selecting") : uiText.text("shelf.rows.select-multiple-files");
   entry.setAttribute("aria-pressed", String(on));
+}
+
+function followSelection(page: ShelfPage, selectId: string): void {
+  page.editing = false;
+  page.selected = itemById(page, selectId) || null;
+  page.selClip = page.selected ? null : clipById(page, selectId) || null;
+  page.clipSelection = new Set(page.selClip ? [page.selClip.clip_id] : []);
+  if (page.selClip) page.clipExpanded = true;
+  page.selection = page.selected ? new Set([page.selected.item_id]) : new Set();
+  if (selectId === page.wantedId) {
+    page.wantedId = null;
+    if (!page.selected && !page.selClip) page.stickyHint = uiText.text("shelf.snapshot.this-material-is-no-longer");
+  }
+  page.pending = null;
+  page.compare = false;
+  page.compareSourceId = null;
+}
+
+function keepSelection(page: ShelfPage): void {
+  const now = items(page);
+  if (page.selected) page.selected = itemById(page, page.selected.item_id) || null;
+  page.selection = new Set([...page.selection].filter((id) => now.some((item) => item.item_id === id)));
+  if (page.selected && !page.selection.has(page.selected.item_id)) page.selection.add(page.selected.item_id);
+  if (page.selClip) page.selClip = clipById(page, page.selClip.clip_id) || null;
+  page.clipSelection = new Set([...page.clipSelection].filter((id) => clipById(page, id)));
+  if (page.selClip && !page.clipSelection.has(page.selClip.clip_id)) page.clipSelection.add(page.selClip.clip_id);
+  if (!page.selected || page.selected.group !== "result") {
+    page.compare = false;
+    page.compareSourceId = null;
+  }
+}
+
+export function applySnapshot(page: ShelfPage, next: Snapshot, selectId?: string): void {
+  if (!page.lifetime.alive) return;
+  page.directory.querySelector<HTMLElement>("[data-shelf-read-error]")!.hidden = true;
+  page.loadVersion++;
+  page.textVersion++;
+  page.textCache.clear();
+  page.snapshot = next;
+  if (selectId) followSelection(page, selectId);
+  else keepSelection(page);
+  if (page.multiMode && !items(page).length) setMultiMode(page, false);
+  paintLists(page);
+  paintPreview(page);
+  if (selectId || page.bench.dataset.expanded === "true") syncShelfStage(page);
+}
+
+export async function load(page: ShelfPage, selectId?: string, signal?: AbortSignal): Promise<void> {
+  const version = ++page.loadVersion;
+  const message = uiText.text("shelf.directory.could-not-read-the-shelf");
+  try {
+    const next = await read<Snapshot>(page, "/", message, signal);
+    page.lifetime.assertCurrent(signal);
+    if (version === page.loadVersion) applySnapshot(page, next, selectId || page.wantedId || undefined);
+  } catch (error) {
+    if (!signal) throw error;
+    if (signal.aborted || version !== page.loadVersion || !page.lifetime.alive) return;
+    const box = page.directory.querySelector<HTMLElement>("[data-shelf-read-error]")!;
+    const retry = document.createElement("button");
+    retry.type = "button";
+    retry.className = "mw-btn mw-btn--secondary mw-btn--sm";
+    retry.textContent = uiText.text("common.control.retry");
+    retry.onclick = () => { retry.disabled = true; void load(page, selectId, signal); };
+    box.replaceChildren(message, " ", retry);
+    box.hidden = false;
+  }
 }

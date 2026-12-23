@@ -48,7 +48,7 @@ function probe() {
   const definition: PluginDefinition = { manifest, async start(context) {
     return { views: [], actions: [{ ...act, handle: async (_caller, raw) => {
       const { name, step } = raw as ProbeInput, database = context.services!.database!, none = async () => {};
-      await database.transaction(none, tx => {
+      await database.transaction(tx => {
         insert(tx, `${name}:outer`);
         switch (step) {
           case "keep": tx.savepoint(() => { insert(tx, `${name}:inner`); return { keep: true, value: null }; }); break;
@@ -87,7 +87,7 @@ function probe() {
             tx.savepoint(() => { event(tx, `${name}-undone`); insert(tx, `${name}:inner`); return { keep: false, value: null }; });
             break;
         }
-      });
+      }, { before: none });
       return true;
     } }] };
   } };
@@ -131,8 +131,8 @@ function caller(permission: string) {
   const context: ActionCallContext = { actor_id: OWNER, project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [permission], signal: abort.signal,
     assert_authority_current: () => { if (refusal) throw refusal; } };
   return { context, cancel: () => abort.abort(),
-    revoke: () => { refusal = new ActionError("actions.forbidden", "the caller was revoked"); },
-    replace: () => { refusal = new ActionError("actions.provider_changed", "the caller's provider changed"); } };
+    revoke: () => { refusal = new ActionError("actions.forbidden", "the caller was revoked", { text_key: "" }); },
+    replace: () => { refusal = new ActionError("actions.provider_changed", "the caller's provider changed", { text_key: "" }); } };
 }
 const codeOf = (failure: (typeof FAILURES)[number]) => failure === "revoke" ? "actions.forbidden" : "actions.provider_changed";
 

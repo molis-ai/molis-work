@@ -1,63 +1,17 @@
-import { t as uiText, escapeHtml, renderAttrs, renderButton, renderStatusMark } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { t as uiText, escapeHtml, renderStatusMark } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { naturalFold, renderSteps } from "@molis-ai/molis-work-design-system";
 
 /**
- * The three parts the service-connection decision (specs/assistant-service-connections §13.1, plan A of each block) adds to the
- * component board, written as the product will use them: a service row that opens in place, a step progress that says which
- * step it is, and the card that asks for a missing connection where it is missing and folds into one line once connected.
- * They only draw: what a step is, which account, and when a state changes are the caller's. The markup and the state names are
- * the contract (`data-open`, `data-state`); `SERVICE_CONNECTION_PART_STYLES` styles them, and the page program
- * (src/browser/service-connection-item.ts: `mountConnectionItems`, `updateConnectionProgress`, `startConnectionCard`,
- * `foldConnectionCard`) changes them in place. Every motion is on the shared durations and curve and stops under reduced motion.
+ * The two parts the service-connection decision (specs/assistant-service-connections §13.1) shares between pages: a step progress that says
+ * which step it is, and the card that asks for a missing connection where it is missing and folds into one line once connected. The lines of
+ * 设置 › 外部连接 are `settings-connection-lines.ts`. These only draw: what a step is, which account, and when a state changes are the
+ * caller's. The markup and the state names are the contract (`data-open`, `data-state`); `SERVICE_CONNECTION_PART_STYLES` styles them, and
+ * the page program (src/browser/service-connection-item.ts) changes them in place. Every motion is on the shared durations and curve and
+ * stops under reduced motion.
  */
 type Say = (text: string, values?: Record<string, string | number>) => string;
 
-export function connectorMarkFallback(id: string, kind?: string) {
-  const symbol = kind === "mcp" ? "network" : kind === "models" ? "sparkles" : undefined;
-  return symbol ? { symbol } as const : { letters: id.slice(0, 2).toUpperCase() };
-}
-
-/** What one service does for one use: works now with a connected account, works once connected, or not at all. */
-export type ConnectionUseCell = "ready" | "connect" | "none";
-
-export interface ConnectionUseMatrixView {
-  /** The table's name for assistive technology, such as 「按用途」. */
-  readonly label: string;
-  /** The uses, in column order; each id is the key of a row's `cells`. */
-  readonly uses: readonly { readonly id: string; readonly label: string }[];
-  readonly rows: readonly { readonly id: string; readonly mark: string; readonly name: string; readonly cells: Readonly<Record<string, ConnectionUseCell>> }[];
-  /** Where a 「要先连」 mark leads: the service's row on the same page. Absent leaves the mark as text. */
-  readonly connectHref?: (rowId: string) => string;
-}
-
-const USE_CELL_WORD = {
-  ready: "workbench.service-connection-parts.use-ready",
-  connect: "workbench.service-connection-parts.use-connect-first",
-  none: "workbench.service-connection-parts.use-none",
-} as const;
-
-/**
- * The use matrix (§13.7 ①B): a row per service, a column per use, each cell saying whether it works now, works once connected, or not.
- * At the page's own narrow width (<=720px) the same facts read as one short list per use, without the services that cannot do it; the
- * table and the lists are both drawn and CSS shows one, so nothing is read twice.
- */
-export function renderConnectionUseMatrix(view: ConnectionUseMatrixView): string {
-  const mark = (state: ConnectionUseCell, rowId: string) => {
-    if (state === "none") return `<span class="mw-sr-only">${escapeHtml(uiText.text(USE_CELL_WORD.none))}</span><span class="connection-uses__none" aria-hidden="true">·</span>`;
-    const drawn = renderStatusMark({ label: uiText.text(USE_CELL_WORD[state]), tone: state === "ready" ? "done" : "quiet", icon: state === "ready" ? "check" : "link", plain: state !== "ready" });
-    return state === "connect" && view.connectHref ? `<a class="connection-uses__go" href="${escapeHtml(view.connectHref(rowId))}">${drawn}</a>` : drawn;
-  };
-  const head = view.uses.map((use) => `<th scope="col">${escapeHtml(use.label)}</th>`).join("");
-  const body = view.rows.map((row) => `<tr data-connection-use-row="${escapeHtml(row.id)}"><th scope="row"><span class="connection-uses__service">${row.mark}<span>${escapeHtml(row.name)}</span></span></th>${view.uses.map((use) => `<td data-use="${escapeHtml(use.id)}" data-state="${row.cells[use.id] ?? "none"}">${mark(row.cells[use.id] ?? "none", row.id)}</td>`).join("")}</tr>`).join("");
-  const table = `<div class="connection-uses__table mw-table-wrap" role="region" aria-label="${escapeHtml(view.label)}" tabindex="0"><table class="mw-table"><thead><tr><th scope="col"><span class="mw-sr-only">${escapeHtml(uiText.text("workbench.service-connection-parts.use-service"))}</span></th>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
-  const lists = view.uses.map((use) => {
-    const rows = view.rows.filter((row) => (row.cells[use.id] ?? "none") !== "none");
-    const items = rows.length ? rows.map((row) => `<li class="connection-uses__item">${row.mark}<strong>${escapeHtml(row.name)}</strong><span class="connection-uses__end">${mark(row.cells[use.id]!, row.id)}</span></li>`).join("")
-      : `<li class="connection-uses__empty">${escapeHtml(uiText.text("workbench.service-connection-parts.use-no-service"))}</li>`;
-    return `<section class="connection-uses__group" aria-label="${escapeHtml(use.label)}"><h3>${escapeHtml(use.label)}</h3><ul>${items}</ul></section>`;
-  }).join("");
-  return `<div class="connection-uses" data-connection-uses>${table}<div class="connection-uses__lists">${lists}</div></div>`;
-}
+export { connectorMarkFallback } from "./browser/settings/plugins/connector-mark.js";
 
 /** Where a connection's steps stand: under way, waiting on the service, refused, given up by the person, or all done. */
 export type ConnectionProgressState = "running" | "hold" | "failed" | "cancelled" | "done";
@@ -93,35 +47,6 @@ export function renderConnectionProgress(view: ConnectionProgressView, _readText
   const data = `data-steps="${escapeHtml(JSON.stringify(view.steps))}" data-caption="${escapeHtml(uiText.text(PROGRESS_CAPTION))}" data-words="${escapeHtml(JSON.stringify(words))}"`;
   const caption = escapeHtml(uiText.text(PROGRESS_CAPTION, { n: at + 1, total, step: view.steps[at] ?? "" }));
   return `<div class="connection-progress" data-connection-progress data-state="${view.state}" ${data}>${marks}<p class="connection-progress__caption" tabindex="-1"${view.live === false ? "" : ' aria-live="polite"'}>${caption}${suffix ? ` <span class="connection-progress__state">· ${escapeHtml(suffix)}</span>` : ""}</p></div>`;
-}
-
-export interface ConnectionItemView {
-  /** A page-unique id for the row; the open part is `<id>-body`. */
-  readonly id: string;
-  /** The service's mark (`renderConnectorMark`). */
-  readonly mark: string;
-  readonly name: string;
-  readonly caption: string;
-  /** The row's state, already drawn (a `settings-state` word, or a running `mw-status`). */
-  readonly state: string;
-  /** What opens under the row: the connection's steps, its result, or what it can do now. */
-  readonly body: string;
-  readonly open?: boolean;
-  /** The page's own marks on the item (the connections page: which service it is, the words its search matches). */
-  readonly attrs?: Readonly<Record<string, string>>;
-}
-
-/**
- * A `settings-connection-row` that opens in place: the row is the one the connections page draws, with a toggle at its end
- * (`aria-expanded`, `aria-controls`); the part under it lines up with the row's name. A press anywhere on the row opens it too.
- */
-export function renderConnectionItem(view: ConnectionItemView, _L: Say): string {
-  const id = escapeHtml(view.id), open = view.open === true;
-  const toggle = renderButton({ label: uiText.text("workbench.service-connection-parts.name-details", { name: view.name }), variant: "ghost", icon: "chevron-down", iconOnly: true, className: "settings-connection-item__toggle", attrs: { "data-connection-toggle": "", "aria-expanded": String(open), "aria-controls": `${view.id}-body` } });
-  return `<div class="settings-connection-item" id="${id}" data-connection-item data-open="${open}"${renderAttrs(view.attrs)}>
-    <div class="settings-connection-row">${view.mark}<div class="settings-connection-row__identity"><strong id="${id}-name">${escapeHtml(view.name)}</strong><small>${escapeHtml(view.caption)}</small></div>${view.state}${toggle}</div>
-    <div class="settings-connection-item__fold" id="${id}-body"${open ? "" : " inert"} role="region" aria-labelledby="${id}-name"><div class="settings-connection-item__clip"><div class="settings-connection-item__body settings-connector-flow">${view.body}</div></div></div>
-  </div>`;
 }
 
 /**
@@ -165,7 +90,6 @@ export function renderConnectionCard(view: ConnectionCardView): string {
   </div>`;
 }
 
-const ROW = ".settings-connection-item > .settings-connection-row";
 /** A fold's clip lets focus rings and shadows out once it has opened; it clips only while closed or moving. */
 const CLIP_OPEN = "overflow:visible;transition:overflow 0s var(--dur-move) allow-discrete";
 const TONE = { hold: "var(--tone-attention)", failed: "var(--tone-blocked)", done: "var(--tone-done)" };
@@ -181,23 +105,6 @@ export const SERVICE_CONNECTION_PROGRESS_STYLES = ""
   + `.connection-progress[data-state=failed] li[aria-current] > span{background:${TONE.failed}}.connection-progress[data-state=failed] .connection-progress__state{color:${TONE.failed}}`
   + `.connection-progress[data-state=cancelled] li[aria-current] > span{background:var(--muted);transform:none}`
   + `.connection-progress[data-state=done] li > span{background:${TONE.done}}`;
-
-/** The row that opens in place, alone: what a page of rows (the connections page) takes, without the card it does not draw. */
-export const SERVICE_CONNECTION_ITEM_STYLES = ""
-  // The row opening in place: the connections page's row, a wash on hover, the toggle's chevron turning, and the part under it
-  // lined up with the row's name (40px mark + 12px gap); on a phone it takes the row's full width.
-  + `.settings-connection-item{border-bottom:1px solid var(--line)}`
-  + `${ROW},[data-connectors-settings] ${ROW}{grid-template-columns:40px minmax(0,1fr) auto auto;border-width:0;margin-inline:-8px;padding-inline:8px;border-radius:var(--r-row);cursor:pointer;transition:background-color var(--dur-press) var(--ease-quint)}`
-  + `${ROW}:hover{background:var(--nav-hover)}`
-  + `.settings-connection-item__toggle svg{transition:transform var(--dur-move) var(--ease-quint)}.settings-connection-item[data-open=true] .settings-connection-item__toggle svg{transform:rotate(180deg)}`
-  + `@media (pointer:coarse){.settings-connection-item__toggle.mw-btn{min-width:44px;min-height:44px}}`
-  + naturalFold(".settings-connection-item__fold", ".settings-connection-item:not([data-open=true])>.settings-connection-item__fold")
-  + `.settings-connection-item__clip{min-height:0;overflow:hidden;margin-inline:-4px;padding-inline:4px}.settings-connection-item[data-open=true] .settings-connection-item__clip{${CLIP_OPEN}}`
-  + `.settings-connection-item__body{padding:4px 0 24px 52px}`
-  + `@media (prefers-reduced-motion:reduce){.settings-connection-item__toggle svg{transition:none}}`
-  + `@media (max-width:760px){${ROW},[data-connectors-settings] ${ROW}{grid-template-columns:40px minmax(0,1fr) auto}`
-  + `${ROW}>.settings-connection-item__toggle{grid-column:3;grid-row:1}[data-connectors-settings] ${ROW}>.settings-state,${ROW}>.mw-status{grid-column:2;grid-row:2;justify-self:start}`
-  + `.settings-connection-item__body{padding-left:0}}`;
 
 /** The card where a connection is missing (a plugin's place in its page), and the line it folds into. */
 export const SERVICE_CONNECTION_CARD_STYLES = ""
@@ -220,21 +127,5 @@ export const SERVICE_CONNECTION_CARD_STYLES = ""
   + `.connection-card .mw-choice-group{display:grid}.connection-card .mw-choice{min-width:0;padding-block:10px}.connection-card .mw-choice__label{white-space:normal;align-items:start}`
   + `.connection-card .mw-card__footer{padding-top:16px}.connection-need[data-state=running] .connection-card .mw-card__footer{display:none}`;
 
-/** The use matrix: the shared `mw-table-wrap` frame (it scrolls sideways inside itself); at 720px and under, one list per use. */
-export const SERVICE_CONNECTION_USES_STYLES = ""
-  + `.connection-uses__table:focus-visible{outline:var(--focus-stroke);outline-offset:1px}`
-  + `.connection-uses .mw-table{min-width:100%}.connection-uses .mw-table :is(th,td){white-space:nowrap}`
-  + `.connection-uses .mw-table tbody th{font-weight:500;color:var(--ink)}`
-  + `.connection-uses__service{display:inline-flex;align-items:center;gap:10px}.connection-uses__service>.settings-connector-mark,.connection-uses__item>.settings-connector-mark{flex:none;width:28px;height:28px;padding:5px;border-radius:6px}`
-  + `.connection-uses__none{color:var(--faint)}`
-  + `.connection-uses__go{color:inherit;text-decoration:none;border-radius:var(--r-row)}.connection-uses__go:hover .mw-status{color:var(--ink)}.connection-uses__go:focus-visible{outline:var(--focus-stroke);outline-offset:1px}`
-  + `.connection-uses__lists{display:none}`
-  + `.connection-uses__group+.connection-uses__group{margin-top:24px}.connection-uses__group h3{margin:0 0 8px;font-size:13px;font-weight:600;color:var(--ink)}`
-  + `.connection-uses__group ul{margin:0;padding:0;list-style:none;border:1px solid var(--line);border-radius:var(--r-card);background:var(--paper)}`
-  + `.connection-uses__item{display:grid;grid-template-columns:28px minmax(0,1fr) auto;align-items:center;gap:10px;min-height:44px;padding:8px 12px}`
-  + `.connection-uses__item+.connection-uses__item{border-top:1px solid var(--line)}.connection-uses__item strong{min-width:0;overflow-wrap:anywhere;font-weight:500}`
-  + `.connection-uses__empty{padding:12px;color:var(--muted)}`
-  + `@media (max-width:720px){.connection-uses__table{display:none}.connection-uses__lists{display:block}}`;
-
 /** Every part: what the component board shows. */
-export const SERVICE_CONNECTION_PART_STYLES = SERVICE_CONNECTION_PROGRESS_STYLES + SERVICE_CONNECTION_ITEM_STYLES + SERVICE_CONNECTION_CARD_STYLES + SERVICE_CONNECTION_USES_STYLES;
+export const SERVICE_CONNECTION_PART_STYLES = SERVICE_CONNECTION_PROGRESS_STYLES + SERVICE_CONNECTION_CARD_STYLES;

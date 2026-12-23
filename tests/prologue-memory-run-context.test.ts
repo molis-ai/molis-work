@@ -7,7 +7,7 @@ import test from "node:test";
 import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentRunHandle, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { MemoryService, defaultPrefs, MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, initializeMemoryForgetting, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
+import { MemoryService, defaultPrefs, MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import { acquireStorageOwner } from "@molis-ai/molis-work-storage";
 import { memoryRuntimePolicy, type MemoryRuntimePolicyOwner } from "@molis-ai/molis-work-app-local-host";
 import { prologueMemoryBackend } from "@molis-ai/molis-work-app-local-host";
@@ -50,9 +50,6 @@ for (const strategy of ["keyword", "vector-fallback"] as const) test(`${strategy
   });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address(); assert.ok(address && typeof address !== "string");
-  const initialOwner = acquireStorageOwner(join(home, "agent-runtime"));
-  try { initializeMemoryForgetting({ homeDirectory: home, storageOwner: initialOwner, assertCurrent() {} }); }
-  finally { initialOwner.release(); }
   const ledger = openMemoryLedger({ homeDirectory: home });
   for (const key of ["personal", "project-default"]) ledger.savePrefs(caller.actor_id, key, defaultPrefs(key === "personal" ? "personal" : "project", "reviewed"));
   let alive = true, service!: MemoryService, failUsage = true;
@@ -86,14 +83,14 @@ for (const strategy of ["keyword", "vector-fallback"] as const) test(`${strategy
           applies_when: { plugins: [coding], objects: [{ plugin_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", kind: "goal", id: item.goal }], object_kinds: [item.object] } } }));
     }
     const sessionOwner = { project_id: project, plugin_id: coding, install_id: "coding", actor_id: caller.actor_id };
-    const session = await adapter.createSession({ ...sessionOwner, workspace: "none", role_id: "reader", title: "Memory context" });
+    const session = await adapter.createSession({ ...sessionOwner, role_id: "reader", title: "Memory context" });
     const run = async (goal: string, object: string) => {
       const associated = [{ plugin_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", kind: "goal", id: goal }];
       const recipe = await service.forRun({ ...caller, work: { work_id: "work-context", title: "Release preparation" } }, { query: "Release checklist", situation: { objects: associated, object_kind: object } });
       assert.ok(recipe); assert.equal(recipe.task, true); assert.equal(recipe.skip, false); assert.deepEqual(recipe.pinned, []);
       assert.deepEqual(recipe.facts, { plugins: [coding], objects: associated, object_kinds: [object] });
-      return finished(adapter, await adapter.start({ ...sessionOwner, session, workspace: "none", role_id: "reader", task: "Release checklist", history: "digest",
-        role: { role_id: "reader", workspace: "none", execution: "read-only", host_tools: [], prompts: [], memory: recipe } }));
+      return finished(adapter, await adapter.start({ ...sessionOwner, session, role_id: "reader", task: "Release checklist", history: "digest",
+        role: { role_id: "reader", execution: "read-only", host_tools: [], prompts: [], memory: recipe } }));
     };
     const first = await run("goal-a", "file");
     assert.equal(requests.length, 1); assert.match(requests[0]!, /ALPHA_ONLY/); assert.doesNotMatch(requests[0]!, /BETA_ONLY/);
@@ -160,8 +157,8 @@ for (const strategy of ["keyword", "vector-fallback"] as const) test(`${strategy
       { query: "Release checklist", situation: { objects: [{ plugin_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", kind: "goal", id: "goal-a" }], object_kind: "file" } });
     assert.ok(recipe);
     let finalFenceChecks = 0;
-    const refused = await finished(adapter, await adapter.start({ ...sessionOwner, session, workspace: "none", role_id: "reader", task: "Release checklist",
-      role: { role_id: "reader", workspace: "none", execution: "read-only", host_tools: [], prompts: [], memory: recipe } },
+    const refused = await finished(adapter, await adapter.start({ ...sessionOwner, session, role_id: "reader", task: "Release checklist",
+      role: { role_id: "reader", execution: "read-only", host_tools: [], prompts: [], memory: recipe } },
     { beforeDispatch: () => () => { finalFenceChecks++; throw new Error("current dispatch authorization withdrawn"); } }), "failed");
     assert.equal(requests.length, 2, "refusal after Context preparation makes no HTTP request");
     assert.ok(finalFenceChecks > 0, "the same-call closure reaches the final transport check before a not-dispatched receipt");
@@ -195,8 +192,7 @@ async function runRig(options: { read?: (read: Record<string, unknown>) => Recor
   const address = server.address(); assert.ok(address && typeof address !== "string");
   if (ownHome) {
     const initialOwner = acquireStorageOwner(join(home, "agent-runtime"));
-    try { initializeMemoryForgetting({ homeDirectory: home, storageOwner: initialOwner, assertCurrent() {} }); }
-    finally { initialOwner.release(); }
+  initialOwner.release();
   }
   const ledger = openMemoryLedger({ homeDirectory: home });
   if (ownHome) for (const key of ["personal", "project-default"]) ledger.savePrefs(caller.actor_id, key, defaultPrefs(key === "personal" ? "personal" : "project", "reviewed"));
@@ -221,13 +217,12 @@ async function runRig(options: { read?: (read: Record<string, unknown>) => Recor
   const backend = prologueMemoryBackend(async () => adapter.memory!);
   service = new MemoryService({ ledger, backend });
   const sessionOwner = { project_id: project, plugin_id: coding, install_id: "coding", actor_id: caller.actor_id };
-  const session = await adapter.createSession({ ...sessionOwner, workspace: "none", role_id: "reader", title: "Memory context" });
+  const session = await adapter.createSession({ ...sessionOwner, role_id: "reader", title: "Memory context" });
   return {
     home, requests, service, backend, ledger,
     save: (text: string, meta: Record<string, unknown>) => backend.withCaller(person).write({ scope: "project", owner: project, text, origin: "person", operation_id: text,
       meta: { kind: "convention", source: "manual", approved_by: { by: "person" }, ...meta } as never }),
-    start: async (recipe: NonNullable<Awaited<ReturnType<MemoryService["forRun"]>>>, expected = "completed") => finished(adapter, await adapter.start({ ...sessionOwner, session, workspace: "none",
-      role_id: "reader", task: "Release checklist", role: { role_id: "reader", workspace: "none", execution: "read-only", host_tools: [], prompts: [], memory: recipe } }), expected),
+    start: async (recipe: NonNullable<Awaited<ReturnType<MemoryService["forRun"]>>>, expected = "completed") => finished(adapter, await adapter.start({ ...sessionOwner, session, role_id: "reader", task: "Release checklist", role: { role_id: "reader", execution: "read-only", host_tools: [], prompts: [], memory: recipe } }), expected),
     close: async () => { try { await adapter.close(); } finally { await close(); } },
   };
 }
@@ -297,7 +292,7 @@ test("MEM-25 two scenes share one reference without copies, and Molis's authorit
   const home = await mkdtemp(join(tmpdir(), "molis-memory-two-apps-"));
   try {
     const owner = acquireStorageOwner(join(home, "agent-runtime"));
-    try { initializeMemoryForgetting({ homeDirectory: home, storageOwner: owner, assertCurrent() {} }); } finally { owner.release(); }
+  owner.release();
     const seed = openMemoryLedger({ homeDirectory: home });
     for (const key of ["personal", "project-default"]) seed.savePrefs(caller.actor_id, key, defaultPrefs(key === "personal" ? "personal" : "project", "reviewed"));
     seed.close();

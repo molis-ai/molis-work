@@ -92,29 +92,27 @@ const diagramErrors = defineErrorCodes("coding.diagram", { duplicate_node: "inva
  * would show a graph that is not the one the run meant.
  */
 export function inspectDiagram(diagram: CodingDiagram): ActionError[] {
-  const errors: ActionError[] = [];
+  const violations: ActionError[] = [];
   const seen = new Set<string>();
   for (const node of diagram.nodes) {
     if (seen.has(node.node_id)) {
-      errors.push(diagramErrors.duplicate_node(`节点 id 重复：${node.node_id}`,
-      ));
+      violations.push(diagramErrors.duplicate_node(`Duplicate diagram node: ${node.node_id}`, { key: "common.error.invalid" }));
     }
     seen.add(node.node_id);
   }
   for (const edge of diagram.edges) {
     for (const endpoint of [edge.from, edge.to]) {
       if (!seen.has(endpoint)) {
-        errors.push(diagramErrors.unknown_node(`连线指向不存在的节点：${endpoint}`,
-        ));
+        violations.push(diagramErrors.unknown_node(`Unknown diagram endpoint: ${endpoint}`, { key: "common.error.invalid" }));
       }
     }
   }
-  return errors;
+  return violations;
 }
 
 /** Coding consumes project artifacts; a Home activation must fail explicitly instead of borrowing a project. */
 export function codingArtifacts(context: import("@molis-ai/molis-work-contracts/platform/plugin").PluginStartContext) {
-  if (!context.services?.artifacts) throw new ActionError("actions.unredeemed", "Coding 需要项目成果服务");
+  if (!context.services?.artifacts) throw new ActionError("actions.unredeemed", "Artifact service is missing", { text_key: "common.error.unavailable" });
   return context.services.artifacts;
 }
 

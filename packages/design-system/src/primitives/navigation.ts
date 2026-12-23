@@ -1,6 +1,5 @@
-import { cx, escapeHtml, renderAttrs, renderCollapsible, t, type AttrValue } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { cx, escapeHtml, renderAttrs, renderCollapsible, t, uiTextOrFallback as uiDefault, type AttrValue } from "@molis-ai/molis-work-plugin-sdk/ui";
 
-import { uiTextOrFallback as uiDefault } from "../ui-text-safe.js";
 
 export { renderCollapsible };
 

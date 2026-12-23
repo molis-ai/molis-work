@@ -10,7 +10,7 @@ import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
  * that is inlined into the page.
  */
 
-interface Run { run_id: string; title: string; due_at: string; project_id: string | null; needs: string[]; waiting?: boolean;
+interface Run { run_id: string; title: string; due_at: string; project_id: string; needs: string[]; waiting?: boolean;
   missed_at?: string; source: { scope_project_id: string | null; provider_id: string; surface: string; title: string } }
 interface Gap { from: string; to: string; cause: "quit" | "crash" | "sleep" }
 interface Expired { count: number; through: string; sources: Array<{ title: string; count: number }> }
@@ -66,7 +66,25 @@ const root = document.querySelector<HTMLElement>("[data-runtime-panel]"), reques
 if (root && request) {
   const body = root.querySelector<HTMLElement>("[data-runtime-body]")!;
   let view: Overview | null = null, hadMissed = false, expiredUpdated = false;
-  let retry: number | undefined;
+  let stream: { close(): void } | undefined;
+  const stopStream = () => { stream?.close(); stream = undefined; };
+  const watchUpdate = () => {
+    if (stream) return;
+    const onFrame = (frame: { kind?: string; topic?: string }) => {
+      if (frame.kind === "reset" || (frame.kind === "platform" && frame.topic === "overview")) void load();
+    };
+    if (globalThis.molisWorkSubscribeShellEvents) {
+      stream = globalThis.molisWorkSubscribeShellEvents({ frame: onFrame });
+    } else if (typeof EventSource === "function") {
+      const source = new EventSource("/api/events");
+      const listener = (event: MessageEvent<string>) => {
+        try { onFrame(JSON.parse(event.data) as { kind?: string; topic?: string }); } catch { /* ignore malformed frame */ }
+      };
+      source.addEventListener("platform", listener);
+      source.addEventListener("reset", listener);
+      stream = { close: () => source.close() };
+    }
+  };
   const paint = () => {
     if (!view) return;
     body.innerHTML = renderHome(view, !view.updating && hadMissed && !view.missed.length, expiredUpdated);
@@ -89,8 +107,8 @@ if (root && request) {
       hadMissed ||= view.missed.length > 0;
       expiredUpdated = updated && view.expired.count > 0;
       paint();
-      window.clearTimeout(retry);
-      if (view.updating) retry = window.setTimeout(() => void load(), 750);
+      if (view.updating) watchUpdate();
+      else stopStream();
       return true;
     } catch {
       return false;
@@ -111,9 +129,14 @@ if (root && request) {
             || run.source.provider_id !== choice.dataset.provider || run.source.scope_project_id !== (choice.dataset.scope || null)) };
           paint();
         }
-      } catch {
+      } catch (error) {
         controls.forEach(control => { control.disabled = false; });
-        line?.insertAdjacentHTML("beforeend", `<small class="runtime-failed" role="alert" data-runtime-failed>${escapeHtml(globalThis.t.text("workbench.runtime-panel.decide-failed"))}</small>`);
+        const failed = document.createElement("small");
+        failed.className = "runtime-failed";
+        failed.setAttribute("role", "alert");
+        failed.dataset.runtimeFailed = "";
+        request.show(failed, error, globalThis.t.text("workbench.runtime-panel.decide-failed"));
+        line?.append(failed);
       }
       return;
     }
@@ -131,7 +154,12 @@ if (root && request) {
         if (result?.applied === false) {
           if (!(await load(true))) {
             seen.disabled = false;
-            line?.insertAdjacentHTML("beforeend", `<small class="runtime-failed" role="alert" data-runtime-failed>${escapeHtml(globalThis.t.text("workbench.runtime-panel.decide-failed"))}</small>`);
+            const failed = document.createElement("small");
+            failed.className = "runtime-failed";
+            failed.setAttribute("role", "alert");
+            failed.dataset.runtimeFailed = "";
+            failed.textContent = globalThis.t.text("workbench.runtime-panel.decide-failed");
+            line?.append(failed);
           }
           return;
         }
@@ -145,11 +173,17 @@ if (root && request) {
           if (await load(true)) return;
         }
         seen.disabled = false;
-        line?.insertAdjacentHTML("beforeend", `<small class="runtime-failed" role="alert" data-runtime-failed>${escapeHtml(globalThis.t.text("workbench.runtime-panel.decide-failed"))}</small>`);
+        const failed = document.createElement("small");
+        failed.className = "runtime-failed";
+        failed.setAttribute("role", "alert");
+        failed.dataset.runtimeFailed = "";
+        request.show(failed, error, globalThis.t.text("workbench.runtime-panel.decide-failed"));
+        line?.append(failed);
       }
     }
   });
-  window.addEventListener("pagehide", () => window.clearTimeout(retry));
+  window.addEventListener("pagehide", stopStream);
+  window.addEventListener("pageshow", event => { if (event.persisted && view?.updating) void load(); });
   void load();
 }
 

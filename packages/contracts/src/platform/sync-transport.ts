@@ -5,7 +5,11 @@ export interface SyncMutation {
   base: number;
   value: unknown | null;
 }
-export interface SyncEvent extends SyncMutation { revision: number }
+export interface SyncEvent extends SyncMutation {
+  revision: number;
+  /** Server-authoritative unix epoch (ms) when a tombstone head was permanently purged (>30d expiry or explicit trash purge). */
+  server_purged_at?: number;
+}
 /** Trusted comparison primitive supplied by composition; no dependency on a particular storage implementation. */
 export type SyncConflictState = (event: SyncEvent, local: unknown, localRevision: number) => string;
 /** Physical per-object limit of blob_store. */

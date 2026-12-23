@@ -5,10 +5,10 @@ import { DatabaseSync } from "node:sqlite";
 import { artifactsActions } from "@molis-ai/molis-work-module-artifacts";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { extractActionDelegation, inspectActionDeclarations, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
-import { actionDelegationMatches } from "@molis-ai/molis-work-service-agent-host";
+import { extractActionDelegation, inspectActionDeclarations, parsePluginManifest, ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
+import { actionDelegationMatches } from "@molis-ai/molis-work-service-agent-host/testing";
 import type { AgentActionDelegationScope } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { createPagesActionHandlers, ownPagesStores, pagesActions, pagesManifest, PagesStore, PAGES_DATABASE, PAGES_ACTIONS, PAGES_ACTION_PERMISSIONS, PAGES_SUBJECT_KIND, PAGES_FOLDER_KIND, type PagesSql } from "@molis-ai/molis-work-plugin-pages";
+import { createPagesActionHandlers, pagesActions, pagesManifest, PagesStore, PAGES_DATABASE, PAGES_ACTIONS, PAGES_ACTION_PERMISSIONS, PAGES_SUBJECT_KIND, PAGES_FOLDER_KIND, type PagesSql } from "@molis-ai/molis-work-plugin-pages";
 import { pagesBodyContent } from "@molis-ai/molis-work-plugin-pages/contract";
 import { goalsDeliverableActions, goalsArtifactInputActions } from "@molis-ai/molis-work-plugin-goals";
 import { openTestHome } from "./fixtures/test-home.js";
@@ -29,7 +29,7 @@ function fixture() {
   });
   const service = new ActionService(undefined, { pluginPermits: permitsInOneSpace });
   const dispose = service.registerProvider({ provider: { provider_id: pagesManifest.plugin_uuid, title: "Pages", kind: "plugin", project_id: "a" },
-    definitions: PAGES_ACTIONS, handlers: createPagesActionHandlers({ ...ownPagesStores(run => run(store)),
+    definitions: PAGES_ACTIONS, handlers: createPagesActionHandlers({ ...ownPartitionStores(run => run(store)),
       modelAvailability: () => ({ available: false, code: "actions.connection_required", reason: "fixture" }), prepareImport: async () => { throw new Error("unused"); } }) });
   return { store, reads, service, bound: bindActionClient(service, () => caller),
     close() { dispose(); store.close(); db.close(); } };
@@ -64,11 +64,8 @@ test("APR-07/08: Pages declares real effects; a content grant cannot acquire mov
   assert.equal(matches({ id: "doc", markdown: "Changed", folder_id: "" }), false);
   assert.equal(matches({ id: "doc", title: "Changed", goal_id: "" }), false);
   assert.deepEqual(extractActionDelegation(pagesActions.create.action, { title: "New" }), { state: "resolved", operations: [{ key: "create", targets: { folder: "", goal: "" } }] });
-  assert.deepEqual(extractActionDelegation(pagesActions.promote.action, { id: "doc" }), { state: "confirmation-required", reason: "target-missing" });
-  assert.deepEqual(extractActionDelegation(pagesActions.promote.action, { id: "doc", goal_id: "" }), { state: "resolved", operations: [
-    { key: "publish", targets: { document: "doc", goal: "" } }, { key: "associate", targets: { document: "doc", goal: "" } },
-  ] });
-  for (const definition of [pagesActions.create, pagesActions.update, pagesActions.promote]) {
+  // Publishing has one action, and it always asks (confirmation-only below).
+  for (const definition of [pagesActions.create, pagesActions.update]) {
     for (const goal_id of ["foreign-goal", "  ", null]) assert.deepEqual(extractActionDelegation(definition.action, { ...(definition === pagesActions.create ? { title: "New" } : { id: "doc" }), goal_id }),
       { state: "confirmation-required", reason: "target-unsupported" });
   }
@@ -77,7 +74,7 @@ test("APR-07/08: Pages declares real effects; a content grant cannot acquire mov
 });
 
 test("APR-08: delegation names use strict text references and never supply an omitted target", () => {
-  const definition = pagesActions.promote, declaration = definition.action.delegation!;
+  const definition = pagesActions.update, declaration = definition.action.delegation!;
   assert.notEqual(declaration, "confirmation-only");
   if (declaration === "confirmation-only") throw new Error("finite declaration required");
   for (const word of [{ literal: "Any Goal" }, { key: "pages.delegation.no-goal", owner: "forged" }, "Root", null]) {
@@ -92,7 +89,7 @@ test("APR-08: delegation names use strict text references and never supply an om
   }
   const withEmptyName = { ...definition.action, delegation: { ...declaration,
     targets: declaration.targets.map(target => ({ ...target, empty_title: { key: "pages.delegation.no-goal", fallback: "不关联 Goal" } })) } };
-  assert.deepEqual(extractActionDelegation(withEmptyName, { id: "doc" }), { state: "confirmation-required", reason: "target-missing" });
+  assert.deepEqual(extractActionDelegation(withEmptyName, { title: "Edited" }), { state: "confirmation-required", reason: "target-missing" });
 });
 
 test("APR-07/08: indirect publication and historical restoration require confirmation without disabling manual actions", async t => {
@@ -147,20 +144,19 @@ test("APR-08: Pages presentation reads names once, excludes bodies and other pro
   assert.equal(current.items[0]!.revision, "2"); assert.doesNotMatch(JSON.stringify(current), /Secret/);
 });
 
-test("APR-07/08: a pin preserves the current Goal unless explicitly cleared and keeps local IDs out of fixed content", async t => {
+test("APR-07/08: a pin never touches the document's Goal and keeps local IDs out of fixed content", async t => {
   const f = await publicationFixture(t);
   const { document: original } = await f.bound.invoke(pagesActions.create, { title: "Approved", goal_id: "original-goal", body: body("Approved text") });
   const { document: edited } = await f.bound.invoke(pagesActions.update, { id: original.id, goal_id: "other-goal" });
-  // A pin without a Goal takes the association the document has now, not the one it was created with.
-  const first = await f.bound.invoke(pagesActions.promote, { id: original.id });
-  assert.equal(first.ordinal, 1); assert.equal(first.document.goal_id, "other-goal");
-  assert.deepEqual(first.document, { ...edited, fixed_ordinal: 1 });
+  const first = await f.bound.invoke(pagesActions.artifactPin, { subject_id: original.id });
+  assert.equal(first.ordinal, 1);
+  assert.deepEqual((await f.bound.invoke(pagesActions.get, { id: original.id })).document, { ...edited, fixed_ordinal: 1 });
   const fixed = async () => (await f.bound.invoke(artifactsActions.read, { reference: first.artifact, with_content: true })).selected;
   assert.deepEqual((await fixed())?.payload, { title: edited.title, body: edited.body });
-  const { document: saved, artifact, ordinal, recovered } = await f.bound.invoke(pagesActions.promote, { id: original.id, goal_id: "" });
+  const { artifact, ordinal, recovered } = await f.bound.invoke(pagesActions.artifactPin, { subject_id: original.id });
   assert.deepEqual([artifact, ordinal, recovered], [first.artifact, 1, true]);
-  assert.equal(saved.goal_id, ""); assert.equal("publication_pending" in saved, false);
-  assert.deepEqual((await f.bound.invoke(pagesActions.get, { id: original.id })).document, saved);
+  const { document: saved } = await f.bound.invoke(pagesActions.get, { id: original.id });
+  assert.deepEqual(saved, { ...edited, fixed_ordinal: 1 }); assert.equal("publication_pending" in saved, false);
   assert.deepEqual((await f.artifacts(original.id)).map(version => version.version_uuid), [artifact.version_uuid]);
   assert.deepEqual((await fixed())?.payload, { title: edited.title, body: edited.body });
 });

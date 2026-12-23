@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { createPrologueNodeAdapter, AgentHost, AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
 import { AssistantService, AssistantStore, assistantBackgroundTasks, installHostUiText } from "@molis-ai/molis-work-app-local-host";
-import { ASSISTANT_NEXT_STEP_REVIEW, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
+import { ASSISTANT_NEXT_STEP_REVIEW, ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AgentContinuationStarter } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
@@ -45,7 +45,7 @@ async function rig(t: TestContext, name: string) {
   assert.ok(starter, "the Assistant serves the Home's starter");
   // The runtime's own record of the wait is not this fixture's to change: a stop's withdrawal is taken as done.
   t.mock.method(service.continuations, "withdraw", async () => true);
-  const ask = () => (ended = true, starter!)({ runtime_id: "prologue", project_id: PERSONAL_SPACE_PROJECT_ID, session_id: "owned-session", owner: { plugin_id: ASSISTANT_PLUGIN_ID, install_id: "assistant" },
+  const ask = () => (ended = true, starter!)({ runtime_id: "prologue", project_id: PERSONAL_SPACE_PROJECT_ID, session_id: "owned-session", owner: { plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID },
     request_key: key, wait_id: "w1", taskboard_id: "g", node_id: "n" });
   t.after(async () => { service.continuations.close(); await adapter.close(); db.close(); await rm(directory, { recursive: true, force: true }); });
   return { service, store, work, ask, starts: () => starts, next: (value: string) => { key = value; } };
@@ -55,7 +55,7 @@ const held = (review: { kind: string }) => review.kind === ASSISTANT_NEXT_STEP_R
 test("PWA-156 每步先问我: a continuation waits for the person's yes, asks once in the conversation and on the task, and a yes starts that one step", { timeout: 30_000 }, async t => {
   const { service, store, work, ask, starts } = await rig(t, "yes");
   // Off (the default), the continuation starts by itself.
-  assert.deepEqual(await ask(), { refused: { code: "fixture.no_round", note: "fixture: no round" } });
+  assert.deepEqual(await ask(), { refused: { code: "fixture.no_round" } });
   assert.equal(starts(), 1, "with the switch off the Host starts the step at once");
 
   const on = await service.continuations.stepGate.set(work.work_id, true);
@@ -125,9 +125,9 @@ test("PWA-156 每步先问我: the person's own word and a stop take the ask bac
 test("PWA-156 每步先问我 is refused where the Assistant does not carry the steps, and an answer for another id is not the ask's", { timeout: 30_000 }, async t => {
   const { service, store, work, ask } = await rig(t, "refused");
   const plugin = store.create({ actor_id: "user", title: "Coding 会话", scope: personalPartition.project_id, project_ref: personalPartition, origin: null, executor: { kind: "plugin", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", title: "Coding", session_id: "s" } });
-  await assert.rejects(service.continuations.stepGate.set(plugin.work_id, true), /别的执行方/, "a work a plugin carries has its own steps");
+  await assert.rejects(service.continuations.stepGate.set(plugin.work_id, true), { code: "assistant.invalid", text_key: "workbench.assistant.error.plugin-steps" }, "a work a plugin carries has its own steps");
   assert.equal(store.get("user", plugin.work_id).ask_each_step, undefined, "and nothing was written");
-  await assert.rejects(service.continuations.stepGate.set(work.work_id, "yes"), /开还是关/, "the switch is a yes or a no");
+  await assert.rejects(service.continuations.stepGate.set(work.work_id, "yes"), { code: "assistant.invalid", text_key: "common.error.invalid" }, "the switch is a yes or a no");
   await service.continuations.stepGate.set(work.work_id, true);
   await ask();
   const gate = store.get("user", work.work_id).step_gate!;
@@ -180,4 +180,157 @@ test("BL-b32 ③ AssistantStepGate.pass with stale StoredWork snapshots checks w
   store.update("user", work.work_id, null, { continuation_hold: "stopped" });
   assert.equal(stepGate.pass(beforeHold, "continuation", "k3", "run-3"), false, "held/stopped work refuses stale pass without writing step_gate");
   assert.equal(store.get("user", work.work_id).step_gate, undefined);
+});
+
+test("P2-08 AssistantStepGate.pass retries bounded CAS conflicts from unrelated concurrent updates without overwriting existing gate or answered steps", { timeout: 30_000 }, async t => {
+  const { service, store, work } = await rig(t, "cas-retry");
+  const stepGate = service.continuations.stepGate;
+
+  // 1. Unrelated concurrent updates (rename / saveDraft) advance work.revision: pass retries against latest revision and persists step_gate.
+  const stale = await stepGate.set(work.work_id, true);
+  await service.rename(work.work_id, "自动生成的标题");
+  service.saveDraft(work.work_id, "用户顺手存的草稿");
+  assert.ok(store.get("user", work.work_id).revision > stale.revision);
+
+  assert.equal(stepGate.pass(stale, "continuation", "k-cas-1", "run-1"), false);
+  const asked = store.get("user", work.work_id).step_gate;
+  assert.ok(asked, "pass retried on assistant.conflict and persisted step_gate");
+  assert.equal(asked.request_key, "k-cas-1");
+  const view = await service.read(work.work_id);
+  assert.equal(view.work.state, "waiting-review");
+  assert.deepEqual(view.reviews.filter(held).map(review => review.review_id), [asked.id]);
+
+  // 2. Existing step_gate is never overwritten even when another unrelated update also happened meanwhile.
+  await service.rename(work.work_id, "再次改名");
+  assert.equal(stepGate.pass(stale, "hand-back", "k-cas-1", "run-1"), false);
+  assert.deepEqual(store.get("user", work.work_id).step_gate, asked, "existing step_gate stays intact");
+
+  // 3. After k-cas-1 is approved, repeated concurrent unrelated updates during retries (2 conflicts in a row) still persist step_gate for k-cas-2.
+  assert.equal(await stepGate.answer(work.work_id, asked.id, "k-cas-1", "approve"), true);
+  const readyForSecond = store.get("user", work.work_id);
+  const origUpdate = store.update.bind(store);
+  let injectedConflicts = 0;
+  const conflictMock = t.mock.method(store, "update", (...args: Parameters<typeof origUpdate>) => {
+    const [, workId, expected, patch] = args;
+    if (workId === work.work_id && expected !== null && patch.step_gate && injectedConflicts < 2) {
+      injectedConflicts++;
+      origUpdate("user", work.work_id, null, { title: `并发标题-${injectedConflicts}` }, false);
+    }
+    return origUpdate(...args);
+  });
+  try {
+    assert.equal(stepGate.pass(readyForSecond, "continuation", "k-cas-2", "run-2"), false);
+  } finally {
+    conflictMock.mock.restore();
+  }
+  assert.equal(injectedConflicts, 2, "retried through two consecutive unrelated CAS conflicts");
+  const secondGate = store.get("user", work.work_id).step_gate;
+  assert.equal(secondGate?.request_key, "k-cas-2");
+
+  // 4. Already-answered k-cas-2 (rejected) is never overwritten, and a stale snapshot for older k-cas-1 cannot resurrect a gate after k-cas-2 was answered.
+  assert.equal(await stepGate.answer(work.work_id, secondGate!.id, "k-cas-2", "reject"), true);
+  await service.rename(work.work_id, "拒绝后改名");
+  assert.equal(stepGate.pass(readyForSecond, "continuation", "k-cas-2", "run-2"), false);
+  assert.equal(store.get("user", work.work_id).step_gate, undefined, "rejected step_answer is never overwritten");
+  assert.equal(stepGate.pass(stale, "continuation", "k-cas-1", "run-1"), false);
+  assert.equal(store.get("user", work.work_id).step_gate, undefined, "stale older step snapshot cannot resurrect a gate after a newer step was answered");
+
+  // 5. Persistent conflicts remain bounded and return false cleanly without hanging.
+  const beforeBounded = store.get("user", work.work_id);
+  let attempts = 0;
+  const endlessConflict = t.mock.method(store, "update", (...args: Parameters<typeof origUpdate>) => {
+    const [, workId, expected, patch] = args;
+    if (workId === work.work_id && expected !== null && patch.step_gate) {
+      attempts++;
+      origUpdate("user", work.work_id, null, { title: `持续冲突-${attempts}` }, false);
+    }
+    return origUpdate(...args);
+  });
+  try {
+    assert.equal(stepGate.pass(beforeBounded, "continuation", "k-cas-3", "run-3"), false);
+  } finally {
+    endlessConflict.mock.restore();
+  }
+  assert.equal(attempts, 4, "CAS retry loop is strictly bounded");
+  assert.equal(store.get("user", work.work_id).step_gate, undefined);
+});
+
+test("P2-08 startWork proceeds when ask_each_step is switched off or unrelated updates advance revision during async waits, and still holds on substantive changes", { timeout: 30_000 }, async t => {
+  const { service, store, work, ask, starts, next } = await rig(t, "start-work-race");
+  const host = await (Reflect.get(service.continuations, "ports") as { host(): Promise<AgentHost> }).host();
+  const adapter = host.adapter("prologue");
+
+  let pauseNext = false;
+  let entered = Promise.withResolvers<void>();
+  let release = Promise.withResolvers<void>();
+  const origReadSession = adapter.readSession.bind(adapter);
+  t.mock.method(adapter, "readSession", async (...args: Parameters<typeof origReadSession>) => {
+    if (pauseNext) {
+      pauseNext = false;
+      entered.resolve();
+      await release.promise;
+    }
+    return origReadSession(...args);
+  });
+  const armPause = () => {
+    entered = Promise.withResolvers<void>();
+    release = Promise.withResolvers<void>();
+    pauseNext = true;
+  };
+
+  // 1. ask_each_step turned OFF during startWork async wait (advancing revision): pass returns true and startWork starts instead of returning assistant.work_changed.
+  await service.continuations.stepGate.set(work.work_id, true);
+  armPause();
+  const turningOff = ask();
+  await entered.promise;
+  await service.continuations.stepGate.set(work.work_id, false);
+  release.resolve();
+  assert.deepEqual(await turningOff, { refused: { code: "fixture.no_round" } },
+    "switching ask_each_step off mid-flight lets startWork proceed instead of returning assistant.work_changed");
+  assert.equal(starts(), 1);
+
+  // 2. Unrelated title/draft updates during startWork async wait with ask_each_step ON: pass retries and persists step_gate (confirmation card appears).
+  await service.continuations.stepGate.set(work.work_id, true);
+  next("k2");
+  armPause();
+  const askingWithRace = ask();
+  await entered.promise;
+  await service.rename(work.work_id, "竞态期间自动标题");
+  service.saveDraft(work.work_id, "竞态期间保存草稿");
+  release.resolve();
+  assert.deepEqual(await askingWithRace, { later: { code: "assistant.step_asked" } });
+  const gate = store.get("user", work.work_id).step_gate;
+  assert.equal(gate?.request_key, "k2", "step_gate was persisted despite revision advancing during startWork");
+  assert.deepEqual((await service.read(work.work_id)).reviews.filter(held).map(review => review.review_id), [gate!.id]);
+
+  // 3. Approving k2 while unrelated title/draft updates advance revision mid-startWork still starts the approved continuation.
+  armPause();
+  const approvingWithRace = service.outcomes.decide(work.work_id, { review_id: gate!.id, version: gate!.request_key, decision: "approve" });
+  await entered.promise;
+  await service.rename(work.work_id, "批准后又改标题");
+  service.saveDraft(work.work_id, "批准后又存草稿");
+  release.resolve();
+  await approvingWithRace;
+  assert.equal(starts(), 2, "approved continuation proceeds even when unrelated fields advance revision");
+
+  // 4. Substantive precondition change (continuation_hold set or newer round added mid-wait) still stops startWork with assistant.work_changed.
+  await service.continuations.stepGate.set(work.work_id, false);
+  next("k3");
+  armPause();
+  const heldRace = ask();
+  await entered.promise;
+  store.update("user", work.work_id, null, { continuation_hold: "paused" }, false);
+  release.resolve();
+  assert.deepEqual(await heldRace, { later: { code: "assistant.work_changed" } });
+  assert.equal(starts(), 2, "paused work does not start");
+
+  store.update("user", work.work_id, null, { continuation_hold: undefined }, false);
+  next("k4");
+  armPause();
+  const supersededRace = ask();
+  await entered.promise;
+  store.addRound(work.work_id, { run_id: "newer-round", text: "新轮次", materials: [], context: null, started_at: new Date().toISOString() });
+  release.resolve();
+  assert.deepEqual(await supersededRace, { later: { code: "assistant.work_changed" } });
+  assert.equal(starts(), 2, "superseded work with newer round does not start");
 });

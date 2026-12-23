@@ -1,18 +1,121 @@
-import { workspaceLanguageHandlers } from "./workspace-languages.js";
+import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
+import { open, realpath, stat } from "node:fs/promises";
 import path from "node:path";
-import { ProjectRuntimeSettings } from "./project-runtime-settings.js";
-import { personalPromptCommandsCapability, projectPromptCommandsCapability } from "@molis-ai/molis-work-contracts/services/prompt-commands";
-import { personalPromptCommands, projectPromptCommands } from "./prompt-commands.js";
-import { ActionError, bindActionHandler, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
+import { fileURLToPath } from "node:url";
+import { ActionError, bindActionHandler, type ActionExecutionContext, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
 import { isDirectHuman, type PermissionCaller, type PermissionDecision } from "@molis-ai/molis-work-contracts/platform/permissions";
-import { projectSettingsCapabilities } from "@molis-ai/molis-work-contracts/modules/projects";
-import type { ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules/projects";
-import { parseFilePath, workspaceReadActions, type WorkspaceFileQuery, type WorkspaceFileResult } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
-import { readWorkspaceFile, readWorkspaceWindow, type WorkspaceWindowPosition, type WorkspaceWindowResult } from "./workspace-files.js";
+import { projectSettingsCapabilities, type ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules/projects";
+import { parseFilePath, workspaceReadActions, type WorkspaceFileQuery, type WorkspaceFileResult, type WorkspaceSymbols } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
+import { personalPromptCommandsCapability, projectPromptCommandsCapability } from "@molis-ai/molis-work-contracts/services/prompt-commands";
+import { codeIntelligenceReadiness, connectLanguageServer, documentSymbols, installedLanguageServer, serverFor, type LanguageServerSpec } from "@molis-ai/molis-work-service-code-intelligence";
+import { resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-host";
+import { seatbeltProfile } from "./extension-host/launch.js";
+import { codeIntelligenceConfig } from "./directory-picker.js";
 import type { LocalHost } from "./local-host.js";
 import { HOST_PROVIDER_ID } from "./local-provider-permissions.js";
-import type { MolisWorkProjectRuntime } from "./project-host.js";
+import { ProjectRuntimeSettings } from "./project-database-schema.js";
+import type { MolisWorkProjectRuntime } from "./project-host-options.js";
+import { personalPromptCommands, projectPromptCommands } from "./configured-text-port.js";
+import { credentialPathForbidden, workspacePathForbidden } from "./workspace-path-permission.js";
+import { readWorkspaceFile, readWorkspaceWindow, type WorkspaceWindowPosition, type WorkspaceWindowResult } from "./workspace-files.js";
+
+/** R8 C-03/C-04/C-06: only installed program code and OS libraries are mounted.
+ * The document crosses stdin after a workspace read. No workspace or Home is mounted. */
+export async function confinedLanguageServer(
+  command: string,
+  spec: LanguageServerSpec,
+  control: Pick<ActionExecutionContext, "signal" | "assert_authority_current">,
+): Promise<ReturnType<typeof connectLanguageServer>> {
+  let executable = await realpath(command);
+  const args = [...(spec.args ?? [])];
+  const files: string[] = [], packages: string[] = [];
+  // R8: the kernel shebang format. Run an installed Node entry point directly, without env or a shell.
+  const file = await open(executable, "r");
+  try {
+    const prefix = Buffer.alloc(256); // Linux BINPRM_BUF_SIZE, only the interpreter line is needed.
+    await file.read(prefix);
+    if (/^#!(?:\/usr\/bin\/env\s+node|[^\n ]*\/node)\r?\n/u.test(prefix.toString())) {
+      args.unshift(executable);
+      executable = await realpath(process.execPath);
+    }
+  } finally { await file.close(); }
+  // A Node server may be configured as "node /absolute/server.mjs ...".
+  // Only its entry point receives read access. Other argv values grant no filesystem access.
+  const entry = args[0];
+  if (entry && path.isAbsolute(entry) && executable === await realpath(process.execPath) && (await stat(entry)).isFile()) {
+    const code = await realpath(entry);
+    files.push(code);
+    // R8: npm's installed package layout, including scoped packages.
+    const match = /^(.*\/node_modules\/(?:@[^/]+\/)?[^/]+)\//u.exec(code);
+    if (match) packages.push(match[1]!);
+  }
+  let launcher: string, launchArgs: string[];
+  if (process.platform === "darwin") {
+    launcher = "/usr/bin/sandbox-exec";
+    launchArgs = ["-p", seatbeltProfile({ node: executable, roots: packages, libraries: files }), executable, ...args];
+  } else if (process.platform === "linux") {
+    // R8 C-03/C-04/C-06: empty read-only mount namespace, private network and PID namespaces,
+    // no capabilities, and a seccomp listener authorizes only the first exec.
+    launcher = "/usr/bin/bwrap";
+    const restrict = fileURLToPath(new URL("./language-server-sandbox", import.meta.url));
+    const mounts = [...new Set([executable, restrict, ...files, ...packages,
+      ...["/lib", "/lib64", "/usr/lib", "/etc/ld.so.cache", "/dev/urandom"].filter(p => existsSync(p))])];
+    // --unshare-all only tries a user namespace; --disable-userns requires the outer one explicitly.
+    launchArgs = ["--unshare-all", "--unshare-user", "--die-with-parent", "--new-session", "--disable-userns", "--cap-drop", "ALL",
+      ...mounts.flatMap(source => ["--ro-bind", source, source]), "--proc", "/proc", "--remount-ro", "/proc",
+      "--remount-ro", "/", "--", restrict, executable, ...args];
+  } else {
+    throw new Error("Read-only language services are unavailable on this platform");
+  }
+  const { signal } = control;
+  signal?.throwIfAborted();
+  control.assert_authority_current?.();
+  return connectLanguageServer(spawn(launcher, launchArgs, { cwd: "/", env: {}, stdio: ["pipe", "pipe", "pipe"], signal, killSignal: "SIGKILL" }));
+}
+
+export function workspaceLanguageHandlers(home: string | undefined, files: ProjectWorkspaceFiles) {
+  const config = () => codeIntelligenceConfig(home);
+  const findProgram = (name: string) => resolveLocalExecutable(name, process.env.PATH ?? "");
+  return [
+    bindActionHandler(workspaceReadActions.readiness, async ({ workspace_id }, caller) => {
+      const settings = config();
+      if (settings?.problem) throw new Error("Language readiness unavailable");
+      return codeIntelligenceReadiness({ servers: settings?.servers ?? [], findProgram,
+        tools: settings && { root: settings.toolsRoot, registry: settings.registry },
+        listFiles: async sub => {
+          const result = await files.read(caller.project_id!, { workspace_id, path: sub ? [sub] : [], kind: "directory" }, caller);
+          caller.assert_authority_current?.();
+          if (sub && (result.outcome === "missing" || result.outcome === "unsupported")) return [];
+          if (result.outcome !== "directory" || result.truncated) throw new Error("Language readiness unavailable");
+          return result.entries.filter(entry => entry.kind === "file").map(entry => entry.name);
+        },
+      });
+    }),
+    bindActionHandler(workspaceReadActions.symbols, async ({ workspace_id, path: segments }, caller): Promise<WorkspaceSymbols> => {
+      const file = await files.read(caller.project_id!, { workspace_id, path: segments, kind: "text" }, caller);
+      if (file.outcome !== "text") return { outcome: "unreadable" };
+      const settings = config();
+      if (settings?.problem) return { outcome: "service-unavailable" };
+      const document = path.join("/", ...segments);
+      const found = serverFor(settings?.servers ?? [], document);
+      if (!found || !settings) return { outcome: "no-service" };
+      const installed = await installedLanguageServer(found.spec, findProgram, { root: settings.toolsRoot, registry: settings.registry });
+      if (!installed) return { outcome: "no-service" };
+      caller.assert_authority_current?.();
+      try {
+        const client = await confinedLanguageServer(installed.command, found.spec, caller);
+        try {
+          const symbols = await documentSymbols(client, found.spec, { path: document, text: file.text, languageId: found.languageId });
+          return { outcome: "symbols", fingerprint: file.fingerprint, symbols };
+        } finally { await client.close(); }
+      } catch {
+        return { outcome: "service-unavailable" };
+      } finally { caller.signal?.throwIfAborted(); caller.assert_authority_current?.(); }
+    }),
+  ];
+}
 
 /** Whether a folder of the project is on disk yet, checked before it is read (§3 「碰磁盘之前」); a folder the person chose always is. */
 export type PrepareProjectDirectory = (projectId: string, workspaceId: string, mode: "read" | "write") => { exists: boolean } | Promise<{ exists: boolean }>;
@@ -39,20 +142,6 @@ export interface ProjectCapabilityPorts {
   checkWorkspacePath?: WorkspacePathCheck;
 }
 
-const c03Forbidden = () => new ActionError("actions.forbidden", "目标路径未通过 C-03 路径边界核验", { details: { floor: "C-03" } });
-
-const upsPathForbidden = (decision: PermissionDecision) => {
-  if (decision.verdict === "deny" && decision.floorId === "C-03") return c03Forbidden();
-  if (decision.verdict === "deny") {
-    return new ActionError("actions.forbidden", "当前调用方没有读取此工作区路径的权限", {
-      details: { floor: decision.floorId, reason: decision.reasonKey },
-    });
-  }
-  return new ActionError("actions.forbidden", "当前调用方没有读取此工作区路径的权限", {
-    details: { verdict: decision.verdict },
-  });
-};
-
 /**
  * Enforces UPS workspace read authorization (`C-03` credential & path floor, explicit `dir:read` denials, disabled subjects,
  * and cross-space isolation) for all non-`isDirectHuman` callers (assistant, workflow, plugin, external MCP, delegated/scene calls,
@@ -70,11 +159,11 @@ export function workspacePathAuthorizer(
     if (checkWorkspacePath) {
       const decision = checkWorkspacePath({ projectId, workspaceId, folders, caller: effectiveCaller, resourcePath });
       if (decision) {
-        if (decision.verdict !== "allow") throw upsPathForbidden(decision);
+        if (decision.verdict !== "allow") throw workspacePathForbidden(decision);
         return;
       }
     }
-    if (isCredentialPath(resourcePath)) throw c03Forbidden();
+    if (isCredentialPath(resourcePath)) throw credentialPathForbidden();
   };
 }
 
@@ -89,7 +178,7 @@ function assertUnmadePathAllowed(
   if (isDirectHuman(effectiveCaller)) return;
   const segments = parseFilePath(rawPath, allowEmpty);
   const candidate = segments.length === 0 ? folder.canonical_path : path.resolve(folder.canonical_path, ...segments);
-  if (isCredentialPath(candidate)) throw c03Forbidden();
+  if (isCredentialPath(candidate)) throw credentialPathForbidden();
 }
 
 /** Reads in the project's folders by the same folder authority the workspace read action uses: a whole file or directory, or one window of a long text file. */
@@ -145,7 +234,7 @@ export function registerProjectCapabilities(
   const made = async (projectId: string, workspaceId: string) => !ports.prepareDirectory || (await ports.prepareDirectory(projectId, workspaceId, "read")).exists;
   const readFile = bindActionHandler(workspaceReadActions.file, async (query, caller): Promise<WorkspaceFileResult> => {
     // Only the trusted plugin provenance can read a whole file for preview.
-    if (query.kind === "bytes" && !caller.host_plugin) throw new ActionError("actions.forbidden", "整份文件只供宿主运行的插件预览，请读取目录或文本");
+    if (query.kind === "bytes" && !caller.host_plugin) throw new ActionError("actions.forbidden", "Full file preview requires a host plugin", { text_key: "workbench.project.error.preview-denied" });
     const projectId = caller.project_id!;
     const selected = await current(projectId);
     const folder = selected.find(item => item.workspace_id === query.workspace_id);
@@ -161,7 +250,7 @@ export function registerProjectCapabilities(
     const projectId = caller.project_id!;
     const selected = await current(projectId);
     const folder = selected.find(item => item.workspace_id === query.workspace_id && item.realpath_verified);
-    if (!folder) throw new ActionError("actions.forbidden", "此工作区不属于当前项目或已取消授权");
+    if (!folder) throw new ActionError("actions.forbidden", "Workspace is outside the project or access was revoked", { text_key: "workbench.project.error.directory-revoked" });
     if (!await made(projectId, folder.workspace_id)) return { commands: [] };
     workspacePathAuthorizer(ports.checkWorkspacePath, projectId, selected, caller)(folder.canonical_path, folder.workspace_id);
     const commands = await projectPromptCommands(folder.canonical_path);
@@ -174,6 +263,9 @@ export function registerProjectCapabilities(
   host.registerAction(projectSettingsCapabilities.runtime, runtime => new ProjectRuntimeSettings(runtime.store.db).read(runtime.project_id));
   const files = projectWorkspaceFiles(ports);
   if (!files) return [];
-  return [{ provider: { provider_id: HOST_PROVIDER_ID, title: "Molis Work", title_text: { owner: "workbench", key: "workbench.provider.host" }, kind: "system" },
-    definitions: [...Object.values(workspaceReadActions), projectPromptCommandsCapability], handlers: [readFile, readCommands, ...workspaceLanguageHandlers(home, files)] }];
+  return [{
+    provider: { provider_id: HOST_PROVIDER_ID, title: "Molis Work", title_text: { owner: "workbench", key: "workbench.provider.host" }, kind: "system" },
+    definitions: [...Object.values(workspaceReadActions), projectPromptCommandsCapability],
+    handlers: [readFile, readCommands, ...workspaceLanguageHandlers(home, files)],
+  }];
 }

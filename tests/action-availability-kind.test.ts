@@ -10,10 +10,12 @@ const action: ActionDefinition<Record<string, never>, null> = { capability_id: "
   input_schema: { type: "object" }, output_schema: { type: "null" },
 } };
 const caller: ActionCallContext = { actor_id: "owner", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] };
-const unavailable: ActionAvailability = { available: false, code: "example.unavailable", reason: "当前环境不能发出成果", kind: "conflict" };
+const unavailable: ActionAvailability = { available: false, code: "example.unavailable", reason: "Cannot publish in this environment", kind: "conflict",
+  text_key: "common.error.conflict" };
 const rejected = (error: unknown) => {
   assert.ok(error instanceof ActionError);
-  assert.deepEqual([error.code, error.message, error.kind, actionHttpStatus(error)], ["example.unavailable", "当前环境不能发出成果", "conflict", 409]);
+  assert.deepEqual([error.code, error.message, error.kind, actionHttpStatus(error), error.text_key],
+    ["example.unavailable", unavailable.reason, "conflict", 409, "common.error.conflict"]);
   return true;
 };
 
@@ -28,10 +30,11 @@ test("W3-02-G1-02 registry and action dispatch preserve availability kind and re
   service.registerProvider({ provider: { provider_id: "example", title: "Example", kind: "plugin" }, definitions: [action],
     handlers: [{ ...action, availability: () => state, handle: () => { writes++; return null; } }] });
   await assert.rejects(service.invoke(caller, action, {}), rejected);
-  state = { available: false, code: "example.unclassified", reason: "尚未分类" };
+  state = { available: false, code: "example.unclassified", reason: "Unclassified" };
   await assert.rejects(service.invoke(caller, action, {}), (error: unknown) => {
     assert.ok(error instanceof ActionError);
-    assert.deepEqual([error.code, error.message, error.kind, actionHttpStatus(error)], ["example.unclassified", "尚未分类", undefined, 400]);
+    assert.deepEqual([error.code, error.message, error.kind, actionHttpStatus(error), error.text_key],
+      ["example.unclassified", "Unclassified", undefined, 400, "common.error.invalid"]);
     return true;
   });
   assert.equal(writes, 0);

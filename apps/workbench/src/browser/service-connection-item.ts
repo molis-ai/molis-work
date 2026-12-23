@@ -4,32 +4,6 @@
  */
 export type ConnectionProgressState = "running" | "hold" | "failed" | "cancelled" | "done";
 
-/**
- * The service row that opens in place (`renderConnectionItem`): a press on the toggle, or anywhere on the row that is not one of
- * the row's own controls, opens or closes the part under it. One delegated listener on `root`; call it once.
- */
-export function mountConnectionItems(root: Document | HTMLElement = document): void {
-  root.addEventListener("click", (event) => {
-    const target = event.target instanceof Element ? event.target : null;
-    const item = target?.closest<HTMLElement>("[data-connection-item]");
-    if (!target || !item) return;
-    const own = target.closest("[data-connection-toggle]");
-    const row = target.closest(".settings-connection-row");
-    if (!own && (!row || row.parentElement !== item || target.closest("a, button, input, select, textarea, summary, label"))) return;
-    setConnectionItemOpen(item, item.dataset.open !== "true");
-  });
-}
-
-/** Both a row press and a settings deep link update the region and its keyboard controls together. */
-export function setConnectionItemOpen(item: HTMLElement, open: boolean): void {
-  const fold = item.querySelector<HTMLElement>(".settings-connection-item__fold");
-  const toggle = item.querySelector<HTMLElement>("[data-connection-toggle]");
-  if (!open && fold?.contains(document.activeElement)) toggle?.focus({ preventScroll: true });
-  if (fold) fold.inert = !open;
-  item.dataset.open = String(open);
-  toggle?.setAttribute("aria-expanded", String(open));
-}
-
 function readJson<T>(text: string | undefined, fallback: T): T {
   try { return text ? JSON.parse(text) as T : fallback; } catch { return fallback; }
 }

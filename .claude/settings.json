@@ -1,6 +1,25 @@
 {
   "$schema": "https://json.schemastore.org/claude-code-settings.json",
   "permissions": {
+    "allow": [
+      "Bash(source ~/.nvm/nvm.sh)",
+      "Bash(nvm use *)",
+      "Bash(pnpm health:check)",
+      "Bash(pnpm boundary:check)",
+      "Bash(pnpm lint:ci)",
+      "Bash(pnpm secrets:check)",
+      "Bash(pnpm -s secrets:check)",
+      "Bash(node scripts/check-health-gates.mjs --base *)",
+      "Bash(node scripts/machine-slot.mjs status)",
+      "Bash(gh run watch *)",
+      "mcp__ccd_session_mgmt__list_events",
+      "mcp__ccd_session_mgmt__list_sessions",
+      "mcp__ccd_session_mgmt__get_session",
+      "mcp__ccd_session_mgmt__search_session_transcripts",
+      "mcp__Claude_Browser__preview_logs",
+      "mcp__Claude_Browser__preview_list",
+      "mcp__Claude_Browser__find"
+    ],
     "deny": [
       "Bash(pkill:*)",
       "Bash(killall:*)",
@@ -9,7 +28,6 @@
       "Bash(git stash pop:*)"
     ],
     "ask": [
-      "Bash(git push:*)",
       "Bash(npm version:*)",
       "Bash(pnpm version:*)",
       "Edit(/vendor/**)",

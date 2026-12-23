@@ -13,7 +13,6 @@
     "clickup.connection.token-label": "ClickUp API Token",
     "clickup.guide.mcp-connected-note": "ClickUp 官方 MCP 处于公开 Beta。",
     "clickup.guide.mcp-link": "查看 ClickUp 官方 MCP",
-    "clickup.guide.mcp-note": "ClickUp 官方 MCP 处于公开 Beta；Molis Work 暂未接入。",
     "clickup.guide.oauth-link": "查看 ClickUp OAuth",
     "clickup.setup.open-clickup-apps-settings": "打开 ClickUp Apps 设置",
     "clickup.permission.network.reason": "读取 ClickUp 任务，在已授权的工作区新建、修改任务和发表评论",
@@ -24,6 +23,9 @@
     "clickup.task.update": "ClickUp · 修改任务",
     "clickup.task.update.help": "修改标题、状态、负责人或到期时间。时间用 Unix 毫秒时间戳填写。",
     "clickup.task.comment": "ClickUp · 评论任务",
-    "clickup.task.comment.help": "发表纯文本评论，并选择是否通知任务创建者。"
+    "clickup.task.comment.help": "发表纯文本评论，并选择是否通知任务创建者。",
+    "clickup.does.things": "任务",
+    "clickup.does.writes": "建任务、修改、评论",
+    "clickup.does.watches": "任务更新"
   }
 }

@@ -10,7 +10,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionDefinition, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { ASSISTANT_STORE_NAME, AssistantStore, checkConnectorConnection, completeApiOAuth, connectorAccountActionProvider, createPluginConnectionsPort, declaredRequestService, listConnectorConnectionViews, pluginSlotScope, pollDeviceOAuth, resolveApiConnection, startApiOAuth, startDeviceOAuth, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { ASSISTANT_STORE_NAME, AssistantStore } from "@molis-ai/molis-work-app-local-host";
+import { checkConnectorConnection, pluginSlotScope } from "@molis-ai/molis-work-service-connectors/testing";
+import {
+  completeApiOAuth, connectorAccountActionProvider, createPluginConnectionsPort, declaredRequestService, listConnectorConnectionViews, pollDeviceOAuth,
+  resolveApiConnection, startApiOAuth, startDeviceOAuth, withConnectorConnections,
+} from "@molis-ai/molis-work-service-connectors";
 import { runInPluginAction, type PluginConnectionDispatch } from "@molis-ai/molis-work-plugin-runtime";
 import { createFileSecretStore, homeSqlitePath, openHomeSqliteDatabase, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { DatabaseSync } from "node:sqlite";
@@ -118,7 +123,7 @@ test("S-70 RAC-349 a call that ends before the resend sends nothing more, though
   const { seen, options } = await asana(t, ["stale-access"]);
   const accessRef = withConnectorConnections(home, store => store.binding(pluginSlotScope(target.install_id), target.plugin_id, target.slot_id)!.credential_ref!);
   const access = () => runWithMolisWorkHome(home, () => createFileSecretStore().get(accessRef));
-  const cancelled = new ActionError("actions.cancelled", "调用已取消");
+  const cancelled = new ActionError("actions.cancelled", "调用已取消", { text_key: "" });
   // Pin the real phase, not an authorization-check count: the refresh has committed, but the resend must not start.
   const ended = dispatch({ beforeEffect: async () => { if (access() === "fresh-access") throw cancelled; } });
   // The original cancellation identity/code is preserved rather than classified as authentication or transport failure.
@@ -177,7 +182,7 @@ test("S-70 RAC-349 GitHub device OAuth has an ordinary secret and no refresh mat
     [401, true, '{"errors":[{"message":"Not Authorized"}]}', "application/json"]);
   assert.deepEqual(seen, ["Bearer device-access"]);
   assert.equal(refreshes.length, 0);
-  assert.equal(port.describe(github).state, "connected");
+  assert.equal((await port.describe(github)).state, "connected");
   assert.doesNotMatch(JSON.stringify(answer), /device-access|credential_ref|refresh_ref/u);
 });
 
@@ -195,7 +200,7 @@ for (const missing of ["not-issued", "deleted"] as const) test(`S-70 RAC-349 API
   assert.deepEqual([answer.status, answer.authenticated, answer.body, answer.headers["content-type"]],
     [401, true, '{"errors":[{"message":"Not Authorized"}]}', "application/json"]);
   assert.deepEqual([seen, refreshes.length], [["Bearer stale-access"], 0]);
-  assert.equal(port.describe(target).state, "connected");
+  assert.equal((await port.describe(target)).state, "connected");
   assert.equal(listConnectorConnectionViews(home, "asana")[0]?.state, "connected");
   assert.doesNotMatch(JSON.stringify(answer), /stale-access|refresh-1|credential_ref|refresh_ref/u);
 });
@@ -235,7 +240,7 @@ test("S-70 RAC-349 a refresh the token endpoint refuses marks the account for re
   await assert.rejects(restarted.request(target, dispatch()), code("connector.plugin_requests.connection_unavailable"));
   assert.deepEqual([seen.length, refreshes.length], [1, 1], "after a restart it is still refused before anything is sent");
   // A check neither asks the service (the old access token could still pass and clear the mark) nor writes over the mark.
-  await assert.rejects(checkConnectorConnection(home, account!.connection_id, () => {}), /重新登录/);
+  await assert.rejects(checkConnectorConnection(home, account!.connection_id, () => {}), { code: "connector.connection.invalid", text_key: "workbench.connectors.error.login-expired" });
   assert.deepEqual([seen.length, refreshes.length], [1, 1], "the check sent nothing");
   assert.equal(listConnectorConnectionViews(home, "asana")[0]?.state, "reauth_required", "the mark is still there after the check");
   // Nor does the account read an Agent or MCP may call (`connectors.account.read@1`): no read with the old access token, nothing written over the mark.

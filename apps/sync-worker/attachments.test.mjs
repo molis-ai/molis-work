@@ -1,12 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
+import {buffer} from 'node:stream/consumers';
 import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {openTestSqlite} from '@molis-ai/molis-work-test-kit/sqlite';
-import {ArtifactsModule,createArtifactsSchema,createArtifactReplication,createArtifactSyncContent} from '@molis-ai/molis-work-module-artifacts';
-import { ensureStorageSpace, personalStorageSpace } from '@molis-ai/molis-work-storage';
+import {ARTIFACTS_PLUGIN_ID,ArtifactsModule,createArtifactsSchema,createArtifactReplication,createArtifactSyncContent,libraryOriginalAsset,libraryOriginalUuid} from '@molis-ai/molis-work-module-artifacts';
+import { ensureStorageSpace, openAssetBlobStore, personalStorageSpace } from '@molis-ai/molis-work-storage';
+import {keepLibraryVersion,libraryVersionUuidOf} from '../../tests/fixtures/library-versions.ts';
+import {withBody} from '../../tests/fixtures/artifacts.ts';
 import { createSqliteReplica, initializeReplica, replicaSchemaSql, queueReplicaChange } from '@molis-ai/molis-work-sync-journal';
 import {PersonalSync,syncNamespace} from '@molis-ai/molis-work-module-sync-replication';
 import {createProjectApprovalSyncRegistration,LocalProjectDatabase,projectApprovalSyncSelection} from '@molis-ai/molis-work-app-local-host';
@@ -184,35 +187,50 @@ function artifactDevice(t,f,name,fetcher=f.transport){
   db.exec('CREATE TABLE project_root(project_id TEXT PRIMARY KEY);CREATE TABLE events(seq INTEGER PRIMARY KEY AUTOINCREMENT,project_id TEXT);');db.prepare('INSERT INTO project_root VALUES (?)').run('project');createArtifactsSchema(db);db.exec(replicaSchemaSql());initializeReplica(db);
   const options={eventCursor:()=>0,appendEvent:()=>0,now:()=> '2026-10-17T00:00:00Z'};
   const owner=new ArtifactsModule({db,...options}),replication=createArtifactReplication(db,{spaceId:space.spaceId,projectId:'project',authorize(){}},options),key=JSON.stringify(['project','artifact','asset']);
+  // Every 成果 is a reference to the body the 成果库 keeps in this Home (batch 111-3b): the body travels as the line's attachment.
+  const assets=openAssetBlobStore(home);
+  const bodies={record:uuid=>assets.record(uuid),stream:uuid=>assets.stream(uuid),put:(input,write)=>assets.put(input,write),release:uuids=>{assets.release(ARTIFACTS_PLUGIN_ID,uuids);}};
   const replica=createSqliteReplica(db,{authorize(){},read:()=>{const artifact=replication.read('asset');return artifact?{project:{id:'project',title:'R2 fixture'},artifact}:null;},apply:(_,value)=>replication.apply(value.artifact)});
-  const registration={selection:f.selection,title:'Artifact',content:createArtifactSyncContent(space.spaceId),async refresh(){},async prepare(){},withReplica:run=>run(replica)};
+  const registration={selection:f.selection,title:'Artifact',content:createArtifactSyncContent(space.spaceId,{authorize(){},bodies}),async refresh(){},async prepare(){},withReplica:run=>run(replica)};
   const make=()=>new PersonalSync({home,spaceId:space.spaceId,endpoint:'https://sync.example.test',authority:{signal:new AbortController().signal,assertCurrent(){},async accessToken(){return 'alice';}},fetch:fetcher,registrations:[registration]});
-  const publish=(version,payload,type='io.molis.work.document')=>{const {artifact}=owner.commands.registerVersion({project_id:'project',artifact_id:'asset',version,actor_id:'alice',artifact_type_id:type,schema_version:1,origin:{kind:'imported',file_name:'file.bin'},title:'A saved file',media_type:'application/octet-stream',producer:{plugin_id:'c12b8e72-eaf4-48a7-9f77-6407e2a7b45a',plugin_version:'1.0.0',binding_signature:'synthetic'},content:{kind:'inline',payload},...(version>1?{supersedes_version:version-1}:{})});queueReplicaChange(db,key);return {version_uuid:artifact.version_uuid};};
-  return {home,owner,replication,publish,make,replica};
+  const publish=async(version,payload,type='io.molis.work.document')=>{const {artifact}=await keepLibraryVersion(home,owner,{project_id:'project',artifact_id:'asset',version,actor_id:'alice',artifact_type_id:type,schema_version:1,origin:{kind:'imported',file_name:'file.bin'},title:'A saved file',media_type:'application/octet-stream',producer:{plugin_id:'c12b8e72-eaf4-48a7-9f77-6407e2a7b45a',plugin_version:'1.0.0',binding_signature:'synthetic'},payload,...(version>1?{supersedes_version:version-1}:{})});queueReplicaChange(db,key);return {version_uuid:artifact.version_uuid};};
+  /** A version's body as this device keeps it. */
+  const body=reference=>withBody(home,owner.query.getArtifactVersion('project',reference)).payload;
+  return {home,owner,replication,publish,make,replica,body};
 }
 
 test('PCSYNC-11/12/13 Artifact original bytes and large immutable bodies round-trip through real WASM D1/R2',async t=>{
   const f=await cloudFixture(t);let fail=true,uploads=0;
   const transport=async(url,options)=>{const result=await f.transport(url,options);if(options?.method==='PUT'&&new URL(String(url)).pathname==='/v1/blobs/chunk'){uploads++;if(fail){fail=false;throw new Error('simulated lost upload response');}}return result;};
   const a=artifactDevice(t,f,'source',transport),b=artifactDevice(t,f,'target');
-  const file=Buffer.alloc(5*1024*1024,41),payload={original_file:{filename:'image.jpg',mime:'image/jpeg',data_base64:file.toString('base64')}};
-  const first=a.publish(1,payload);a.publish(2,{content:'大正文'.repeat(100000)},'d91a8c21-a846-4afb-8463-25cf375569c2');
+  // A large import keeps its original separately. Two chunks of that file and one per version body must arrive once each.
+  const file=Buffer.alloc(7*1024*1024,41),payload={original_file:{filename:'image.jpg',mime:'image/jpeg',sha256:hash(file),size_bytes:file.length}};
+  const version_uuid=libraryVersionUuidOf({artifact_id:'asset',version:1,payload});
+  const asset=libraryOriginalAsset({project_id:'project',artifact_id:'asset',version_uuid},payload.original_file.mime);
+  await openAssetBlobStore(a.home).put({...asset,content:file});
+  const original=device=>buffer(openAssetBlobStore(device.home).stream(libraryOriginalUuid('project',version_uuid)));
+  const first=await a.publish(1,payload);
+  assert.equal(first.version_uuid,version_uuid);
+  await a.publish(2,{content:'大正文'.repeat(100000)},'d91a8c21-a846-4afb-8463-25cf375569c2');
   let sender=a.make();await sender.save({spaceId:f.space('alice'),revision:0,selections:[f.selection]});await sender.run();assert.equal(sender.status().error?.[0]?.code,'sync.offline');assert.equal(a.replica.counts().pending,1);sender.close();
   sender=a.make();t.after(()=>sender.close());await sender.run();assert.equal(sender.status().error,null);assert.equal(a.replica.counts().pending,0);
   assert.equal(uploads,4,'lost reply resumes the stored first part rather than uploading it again');
   const receiver=b.make();t.after(()=>receiver.close());await receiver.run();assert.equal(receiver.status().error,null);
-  assert.deepEqual(b.replication.read('asset'),a.replication.read('asset'));assert.deepEqual(Buffer.from(b.owner.query.getArtifactVersion('project',first).payload.original_file.data_base64,'base64'),file);
+  assert.deepEqual(b.replication.read('asset'),a.replication.read('asset'));
+  assert.deepEqual(b.body(first).original_file,payload.original_file);
+  assert.deepEqual(await original(b),file);
   const rows=await f.db.prepare('SELECT value,attachments FROM sync_events').all();assert.equal(rows.results.length,1);assert.ok(Buffer.byteLength(rows.results[0].value)<512*1024);assert.ok(!rows.results[0].value.includes(file.toString('base64').slice(0,100)));
   const attachments=JSON.parse(rows.results[0].attachments);const bytes=attachments.reduce((sum,r)=>sum+r.size,0);assert.equal((await(await f.call('/v1/quota')).json()).usedBytes,bytes+Buffer.byteLength(rows.results[0].value));
   const objects=await f.bucket.list();const fileKey=objects.objects.find(o=>o.key.includes('/'+hash(file)+'/')).key;await f.bucket.put(fileKey,Buffer.alloc(4*1024*1024,99));
-  const c=artifactDevice(t,f,'damaged-target'),damaged=c.make();t.after(()=>damaged.close());await damaged.run();assert.notEqual(damaged.status().error,null);assert.equal(c.replication.read('asset'),null,'no partial business import');assert.deepEqual(Buffer.from(a.owner.query.getArtifactVersion('project',first).payload.original_file.data_base64,'base64'),file,'the unique original is unchanged');
+  const c=artifactDevice(t,f,'damaged-target'),damaged=c.make();t.after(()=>damaged.close());await damaged.run();assert.notEqual(damaged.status().error,null);assert.equal(c.replication.read('asset'),null,'no partial business import');
+  assert.deepEqual(await original(a),file,'the unique original is unchanged');
 });
 
 test('PCSYNC-04/12 bounded cycles resume past completed prefixes across coordinator restarts',async t=>{
   const f=await cloudFixture(t);let requests=0;
   const transport=async(url,options)=>{if(new URL(String(url)).pathname.startsWith('/v1/blobs/'))requests++;return f.transport(url,options);};
   const a=artifactDevice(t,f,'many-source',transport),b=artifactDevice(t,f,'many-target',transport);
-  for(let version=1;version<=40;version++)a.publish(version,{original_file:{filename:'file.bin',mime:'application/octet-stream',data_base64:Buffer.from('file-'+version).toString('base64')}});
+  for(let version=1;version<=40;version++)await a.publish(version,{original_file:{filename:'file.bin',mime:'application/octet-stream',data_base64:Buffer.from('file-'+version).toString('base64')}});
   let sender=a.make();await sender.save({spaceId:f.space('alice'),revision:0,selections:[f.selection]});let finished=false;
   for(let round=0;round<12;round++){requests=0;await sender.run();assert.ok(requests<=32,'one cycle obeys the attachment request budget');if(sender.status().error===null&&a.replica.counts().pending===0){finished=true;break;}sender.close();sender=a.make();}
   sender.close();assert.ok(finished,'a completed prefix cannot starve the remaining files');

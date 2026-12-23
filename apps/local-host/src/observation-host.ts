@@ -1,60 +1,54 @@
-import { resolveActionSubject } from "@molis-ai/molis-work-plugin-sdk";
-import { resolveActionProviderId } from "@molis-ai/molis-work-plugin-runtime";
-import { refusalExpected, type CallObserved } from "@molis-ai/molis-work-kernel";
 import {
-  findSubjectReader,
-  isSubjectReader,
-  retainActionAuthority,
-  type ActionClient,
-  type ActionExecutionContext,
-  type ActionProviderRegistration,
+  findSubjectReader, isSubjectReader, retainActionAuthority,
+  type ActionCallContext, type ActionClient, type ActionExecutionContext, type ActionProviderRegistration,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference, LocalHostStatus } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { OBSERVATION_PROVIDER_ID, observationActions, type ObservationService } from "@molis-ai/molis-work-contracts/services/observation";
-import { createLazyFileSecretStore } from "@molis-ai/molis-work-storage";
-import { OBSERVATION_HOME_TABLES, ObservationLayer, observationKeys, purgeObservationPluginFile, type CoveragePlanEntry, type ObservationEnvironment, type PluginPurge } from "@molis-ai/molis-work-service-observation";
 import type { PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import {
+  OBSERVATION_PROVIDER_ID, observationActions,
+  type ObservationDetail, type ObservationEvidenceInput, type ObservationService, type ObservationSubject,
+} from "@molis-ai/molis-work-contracts/services/observation";
+import { currentCallId, refusalExpected, type CallObserved } from "@molis-ai/molis-work-kernel";
+import { resolveActionProviderId } from "@molis-ai/molis-work-plugin-runtime";
+import { resolveActionSubject } from "@molis-ai/molis-work-plugin-sdk";
+import { forgetPluginQuestions } from "@molis-ai/molis-work-service-evaluation";
+import {
+  OBSERVATION_HOME_TABLES, ObservationLayer, observationKeys, purgeObservationPluginFile,
+  type CoveragePlanEntry, type ObservationEnvironment, type PluginPurge,
+} from "@molis-ai/molis-work-service-observation";
+import { createLazyFileSecretStore } from "@molis-ai/molis-work-storage";
+import { invalidateExecutorOffers } from "./assistant/assistant-executor.js";
 import { effectivePluginManifests } from "./effective-plugin-manifests.js";
-import { PRODUCT_VERSION } from "./product-version.js";
-import { WORK_RECORDS_PRIORITY, projectDeletedHooksFor } from "./project-deleted-hooks.js";
-import { observationShellDoor } from "./observation-shell-entry.js";
+import { hostLog } from "@molis-ai/molis-work-host-base";
+import { modelBillingLookup } from "./model-provider-setup.js";
+import { observationShellDoor } from "./observation-http.js";
 import { liveObservation, setLiveObservation } from "./observation-live.js";
+import { PRODUCT_VERSION } from "./product-version.js";
+import { WORK_RECORDS_PRIORITY, projectDeletedRegistrar } from "./project-deleted-hooks.js";
 import type { ProjectVersionStores } from "./project-version-stores.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 
-/**
- * The observation layer of the running Host (specs/observation-collection/contract-design.md §2): one per Home, in the process that runs the
- * actions. It records from the kernel's exit, gives each platform service a sink of its own, answers `observation.report@1`, and clears a
- * deleted project's records. Nothing here may fail or slow the work it records.
- */
+// ---- Observation host lifecycle & ports ----
+
 export interface HostObservation {
   readonly layer: ObservationLayer;
-  /** `system.observation` with `observation.report@1`, for the Host's one list of its own providers. */
   readonly provider: ActionProviderRegistration;
-  /** The kernel's collection exit, for `CallReports.observed`. */
   readonly observed: CallObserved;
   sink(service: ObservationService): ReturnType<ObservationLayer["sink"]>;
-  /** A project's runtime opened: record its data class (`"user"`). */
   projectOpened(projectId: string): Promise<void>;
-  /** The person cleared a plugin's data on uninstall (§6). Never throws: a failure is the plugin's data left, which the next purge retries. */
   pluginPurged(purge: PluginPurge): void;
   close(): void;
 }
 
-/**
- * The person removed a plugin and chose to delete its data (or later discarded data they had kept): its records go, and the content of the
- * calls it answered or made (§6). `project_id`: a project-level installation, only that project's. An installation is also named
- * by the provider it answers as (`resolveActionProviderId`). Propagate failure so uninstall retains its pending cleanup.
- */
 export function observationPluginDataCleared(home: string, record: Pick<PluginInstanceRecord, "plugin_id" | "install_id" | "execution">, projectId?: string): void {
   const purge: PluginPurge = { plugin_id: record.plugin_id, install_ids: [record.install_id],
     provider_ids: [...new Set([record.install_id, resolveActionProviderId(record)])], ...(projectId ? { project_id: projectId } : {}) };
   const live = liveObservation(home);
-  if (live) { live.pluginPurged(purge); return; }
-  purgeObservationPluginFile(home, purge, new Date().toISOString());
+  if (live) live.pluginPurged(purge);
+  else purgeObservationPluginFile(home, purge, new Date().toISOString());
+  forgetPluginQuestions(home, purge);
 }
 
-/** The entry of work a clock started (a fallen-due reminder or scheduled wakeup): the observation entry kind, not a plugin. */
 export const CLOCK_ENTRY = "schedule";
 
 export interface HostObservationPorts {
@@ -83,10 +77,6 @@ export function hostObservationPorts(
   };
 }
 
-/**
- * Collects runtime observation coverage declarations from shipped parts and all available installed plugins in this Home
- * (`PluginManifest.observation.coverage`, S22 / ai-03). Enforces per-plugin fact prefix isolation and deduplicates by `(owner, fact)`.
- */
 export function runtimeObservationCoverage(home: string): {
   readonly extraCoverage: readonly CoveragePlanEntry[];
   readonly flowOwners: ReadonlySet<string>;
@@ -105,10 +95,7 @@ export function runtimeObservationCoverage(home: string): {
       if (seenFacts.has(key)) continue;
       seenFacts.add(key);
       extraCoverage.push({
-        owner,
-        fact: entry.fact,
-        entries: entry.entries,
-        state: entry.state,
+        owner, fact: entry.fact, entries: entry.entries, state: entry.state,
         ...(entry.reason ? { reason: entry.reason } : {}),
         ...(entry.record_kind ? { record_kind: entry.record_kind } : {}),
       });
@@ -119,47 +106,28 @@ export function runtimeObservationCoverage(home: string): {
   return { extraCoverage, flowOwners };
 }
 
-export function createHostObservation(home: string, ports: HostObservationPorts = {}): HostObservation {
-  const projects = new Map<string, "user">();
-  let seenAnyProject = false;
-  const defaultReadableProjects: NonNullable<ObservationEnvironment["readableProjects"]> = async () => {
-    const open = ports.openProjects?.() ?? [];
-    const closing = new Set(open.filter(project => project.state === "closing").map(project => project.project_id));
-    const catalogIds = await ports.catalogProjects?.();
-    if (catalogIds !== undefined) {
-      return catalogIds.filter(id => !closing.has(id));
-    }
-    if (open.length > 0 || seenAnyProject) {
-      return open.filter(project => project.state !== "closing").map(project => project.project_id);
-    }
-    return undefined;
-  };
-  const readableProjects = ports.readableProjects ?? ((ports.catalogProjects || ports.openProjects) ? defaultReadableProjects : undefined);
-  const defaultResolveSubject: NonNullable<ObservationEnvironment["resolveSubject"]> = async (projectId, subject, caller) => {
+function createSubjectResolver(
+  ports: HostObservationPorts,
+  readableProjects: ObservationEnvironment["readableProjects"],
+): NonNullable<ObservationEnvironment["resolveSubject"]> {
+  return async (projectId, subject, caller) => {
     const live = readableProjects ? await readableProjects() : undefined;
     if (projectId !== null && live !== undefined && !live.includes(projectId)) return "missing";
     const openRef = projectId !== null
       ? (ports.openProjects?.() ?? []).find(project => project.project_id === projectId && project.state === "ready")
       : undefined;
-    if (
-      projectId !== null
-      && (subject.kind === "artifact" || subject.kind === "artifacts" || subject.kind === "process_item" || subject.kind === "process_items")
-    ) {
+    if (projectId !== null && (subject.kind === "artifact" || subject.kind === "artifacts" || subject.kind === "process_item" || subject.kind === "process_items")) {
       if (!openRef || !ports.withOpenProject) return "unverified";
       const parsedVersion = subject.version !== undefined ? Number(subject.version) : NaN;
       if (subject.version !== undefined && (!Number.isInteger(parsedVersion) || parsedVersion <= 0)) return "unverified";
       const found = await ports.withOpenProject(openRef, runtime => {
-        const store = subject.kind === "process_item" || subject.kind === "process_items"
-          ? runtime.processItems.query
-          : runtime.artifacts.query;
-        // A version is named by its UUID; a line and a number (what a run may report it made) are looked up on the line.
+        const store = subject.kind === "process_item" || subject.kind === "process_items" ? runtime.processItems.query : runtime.artifacts.query;
         const record = subject.version !== undefined
           ? store.getLineVersion(projectId, subject.id, parsedVersion)
           : store.getArtifactVersion(projectId, { version_uuid: subject.id }) ?? store.latestArtifactVersion(projectId, subject.id);
         return record !== null && record.availability === "available";
       });
-      if (found === null) return "unverified";
-      return found ? "resolved" : "missing";
+      return found === null ? "unverified" : found ? "resolved" : "missing";
     }
     if (!ports.actionClientFor || !caller) return "unverified";
     try {
@@ -195,8 +163,6 @@ export function createHostObservation(home: string, ports: HostObservationPorts 
       }
       if (resolvedContexts.length === 1) {
         const context = resolvedContexts[0]!;
-        // The owner reader returns its current revision. A recorded version that is not that revision
-        // can no longer be checked through this reader; never report the current object as the old version.
         if (subject.version !== undefined && String(context.revision) !== String(subject.version)) return "unverified";
         return "resolved";
       }
@@ -206,7 +172,21 @@ export function createHostObservation(home: string, ports: HostObservationPorts 
       return "unverified";
     }
   };
-  const resolveSubject = ports.resolveSubject ?? ((ports.actionClientFor || ports.withOpenProject) ? defaultResolveSubject : undefined);
+}
+
+export function createHostObservation(home: string, ports: HostObservationPorts = {}): HostObservation {
+  const projects = new Map<string, "user">();
+  let seenAnyProject = false;
+  const defaultReadableProjects: NonNullable<ObservationEnvironment["readableProjects"]> = async () => {
+    const catalogIds = await ports.catalogProjects?.();
+    const open = ports.openProjects?.() ?? [];
+    const closing = new Set(open.filter(project => project.state === "closing").map(project => project.project_id));
+    if (catalogIds !== undefined) return catalogIds.filter(id => !closing.has(id));
+    if (open.length > 0 || seenAnyProject) return open.filter(project => project.state !== "closing").map(project => project.project_id);
+    return undefined;
+  };
+  const readableProjects = ports.readableProjects ?? ((ports.catalogProjects || ports.openProjects) ? defaultReadableProjects : undefined);
+  const resolveSubject = ports.resolveSubject ?? ((ports.actionClientFor || ports.withOpenProject) ? createSubjectResolver(ports, readableProjects) : undefined);
 
   const env: ObservationEnvironment = {
     platformVersion: PRODUCT_VERSION,
@@ -214,6 +194,7 @@ export function createHostObservation(home: string, ports: HostObservationPorts 
     projectClass: id => projects.get(id),
     ...(readableProjects ? { readableProjects } : {}),
     ...(resolveSubject ? { resolveSubject } : {}),
+    modelBilling: () => modelBillingLookup(home),
   };
   const secrets = createLazyFileSecretStore(home);
   const automaticSecrets = createLazyFileSecretStore(home, { keychain: "cached" });
@@ -224,32 +205,24 @@ export function createHostObservation(home: string, ports: HostObservationPorts 
     flowOwners: () => runtimeObservationCoverage(home).flowOwners,
     keys: hasEvidence => {
       const automatic = observationKeys(automaticSecrets, hasEvidence), explicit = observationKeys(secrets, hasEvidence);
-      // Recording must not ask to unlock unrelated credentials. Explicit evidence reads retain the original access path.
       return { digest: automatic.digest, seal: automatic.seal, open: explicit.open };
     },
   });
   const bound = layer.actions(caller => { observationShellDoor.entryOf(caller); });
   let closed = false, stepDown = () => {};
-  // The block's deletion step for the work records (OBSERVATION_HOME_TABLES.forgetProject), taken over to drop what waits in the queue first.
   const { id, label } = OBSERVATION_HOME_TABLES.forgetProject!;
-  const disposeOwner = projectDeletedHooksFor(home).register({ id, label, priority: WORK_RECORDS_PRIORITY, survivesRebuild: false, alive: () => !closed,
+  const disposeOwner = projectDeletedRegistrar(home).register({ id, label, priority: WORK_RECORDS_PRIORITY, survivesRebuild: false, alive: () => !closed,
     clear: projectId => { seenAnyProject = true; projects.delete(projectId); layer.clearProject(projectId); } });
   const host: HostObservation = {
     layer,
     provider: { provider: { provider_id: OBSERVATION_PROVIDER_ID, title: "工作记录", title_text: { owner: "workbench", key: "workbench.provider.observation" }, kind: "system" }, definitions: bound.definitions, handlers: bound.handlers },
-    // A refusal its caller was looking for is not the person's work (the diagnostic log leaves it out the same way, §4).
     observed: (caller, action, observation) => {
       if (!observation.outcome.ok && observation.outcome.refused && refusalExpected(observation.outcome.code)) return;
       layer.observed(caller, action, observation);
     },
     sink: service => layer.sink(service),
-    projectOpened: async projectId => {
-      seenAnyProject = true;
-      projects.set(projectId, "user");
-    },
-    pluginPurged: purge => {
-      layer.purgePlugin(purge);
-    },
+    projectOpened: async projectId => { seenAnyProject = true; projects.set(projectId, "user"); },
+    pluginPurged: purge => { layer.purgePlugin(purge); },
     close: () => {
       if (closed) return;
       closed = true;
@@ -260,4 +233,40 @@ export function createHostObservation(home: string, ports: HostObservationPorts 
   };
   stepDown = setLiveObservation(home, host);
   return host;
+}
+
+// ---- Directory & MCP grant change observation records ----
+
+export type GrantChangedBy = ActionCallContext | { readonly host_reason: string };
+
+export interface GrantChange {
+  readonly fact: "grants.directory" | "grants.mcp";
+  readonly change: "granted" | "revoked" | "changed";
+  readonly project_id: string | null;
+  readonly subjects: readonly ObservationSubject[];
+  readonly detail: ObservationDetail;
+  readonly evidence?: readonly ObservationEvidenceInput[];
+}
+
+export function recordGrantChanges(home: string, by: GrantChangedBy, changes: readonly GrantChange[]): void {
+  if (!changes.length) return;
+  invalidateExecutorOffers(home);
+  const live = liveObservation(home);
+  const layer = live ? undefined : new ObservationLayer({
+    home,
+    env: { platformVersion: PRODUCT_VERSION, now: () => new Date(), projectClass: () => undefined },
+    keys: has => observationKeys(createLazyFileSecretStore(home), has),
+  });
+  try {
+    const sink = (live ?? layer!).sink("grants"), call_id = currentCallId();
+    for (const change of changes) {
+      const host = "host_reason" in by ? by.host_reason : undefined;
+      const context = by as ActionCallContext;
+      const recorder = host === undefined ? sink.bind({ ...context, project_id: change.project_id, ...(!context.call_id && call_id ? { call_id } : {}) })
+        : sink.bind({ kind: "background", entry: "host", actor_id: "host", project_id: change.project_id, ...(call_id ? { call_id } : {}) });
+      recorder.record({ fact: change.fact, outcome: "succeeded", stage: change.change, subjects: change.subjects,
+        ...(change.evidence ? { evidence: change.evidence } : {}), detail: host === undefined ? change.detail : { ...change.detail, reason: host } });
+    }
+  } catch (error) { hostLog.warn("observation", "grant_record_failed", error); }
+  finally { try { layer?.close(); } catch (error) { hostLog.warn("observation", "grant_store_close_failed", error); } }
 }

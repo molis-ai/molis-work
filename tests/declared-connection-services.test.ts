@@ -1,15 +1,19 @@
+import { declarationRefusal } from "./fixtures/declaration-manifest.js";
 import assert from "node:assert/strict";
+import { readdirSync } from "node:fs";
+import { join } from "node:path";
 import test from "node:test";
 import { randomUUID } from "node:crypto";
 import { startService } from "./fixtures/integration-plugins.js";
-import { connectorProtocolSecrets, withConnectorsStore, withConnectorConnections } from "../apps/local-host/dist/connectors/store.js";
-import { homeIntegrationRegistry, startApiOAuth } from "@molis-ai/molis-work-app-local-host";
+import {
+  activeMcpOperation, connectorProtocolSecrets, createConnectorMcpHost, type McpConfiguration, resolveMcpServer, withConnectorsStore,
+} from "@molis-ai/molis-work-service-connectors/testing";
+import { installedAuthPins, startApiOAuth, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
+import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
 import { PLUGIN_PACKAGE_FILES, type PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginAuthMethodDeclaration, PluginOAuthMethodDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { catalogIntegrationManifest } from "@molis-ai/molis-work-integration-catalog";
 import { parsePluginManifest, svgIconToDataUri } from "@molis-ai/molis-work-plugin-sdk";
-import { installedAuthPins } from "../apps/local-host/dist/connectors/install-auth.js";
-import { activeMcpOperation, createConnectorMcpHost, resolveMcpServer, type McpConfiguration } from "../apps/local-host/dist/connectors/mcp-transport.js";
 import { payloadOf } from "./fixtures/code-package.js";
 import { callbackEnding } from "./fixtures/connector-callback-page.js";
 import { integrationCode, integrationPackage } from "./fixtures/home-upgrade-source.js";
@@ -37,6 +41,7 @@ async function installSheet(h: TestHome) {
   const root = `/projects/${project.project_id}/api/plugin-trust/install`;
   return {
     preview: (bundle: PluginPackageBundle) => h.web.post<{ preview_id: string; auth_pins: { method: string; addresses: string[] }[] }>(root + "/preview", { bundle }),
+    installed: () => h.web.get<{ plugins: { plugin_id: string; mark_uri?: string }[] }>(`/projects/${project.project_id}/api/plugin-trust/overview`),
     confirm: (preview_id: string, consent: boolean) => h.web.post(root + "/confirm", { preview_id, consent }),
   };
 }
@@ -47,9 +52,7 @@ test("an installed service presents its packaged mark and accepts only the retur
   const preview = await sheet.preview(bundle(oauth));
   assert.ok(preview.auth_pins.some(pin => pin.addresses.includes("http://<local-host>:<port>" + path)));
   await sheet.confirm(preview.preview_id, true);
-  const page = await (await fetch(h.origin + "/settings/connectors")).text();
-  const badge = page.split('data-connector-mark="example-feed"')[1]?.split("</span>")[0];
-  assert.ok(badge?.includes(`<img src="${svgIconToDataUri(mark)}"`), badge ?? "missing installed service mark");
+  assert.ok((await sheet.installed()).plugins.some(plugin => plugin.mark_uri === svgIconToDataUri(mark)), "the plugin is shown with its service's own mark");
   const start = (redirectUri?: string) => startApiOAuth(h.home, {
     origin: h.origin, serviceId, displayName: "Feed account", clientId: "fixture-client", clientSecret: "fixture-secret", redirectUri,
   });
@@ -64,7 +67,7 @@ test("an installed service presents its packaged mark and accepts only the retur
     const response = await fetch(address + "?" + new URLSearchParams({ state, code: "fixture-code" }));
     return callbackEnding(await response.text());
   };
-  await assert.rejects(start(generic), /本机回调/u);
+  await assert.rejects(start(generic), { code: "connector.connection.invalid", text_key: "workbench.connectors.error.redirect-local" });
   const wrong = await start();
   assert.equal((await finish(generic, wrong.authorization_url))?.[0], "failed");
   assert.equal((await finish(h.origin + path, wrong.authorization_url))?.[0], "failed");
@@ -77,10 +80,10 @@ test("an installed service presents its packaged mark and accepts only the retur
 
 test("a package cannot claim a different service's callback, another route or another host", () => {
   const pins = (callback: object) => installedAuthPins(parsePluginManifest(bundle({ ...oauth, callback } as PluginOAuthMethodDeclaration).payload.manifest));
-  assert.throws(() => pins({ path: "/api/settings/connectors/notion/oauth/callback" }), /callback/u);
-  assert.throws(() => pins({ path: "/api/feed/connectors/example-feed/oauth/callback" }), /回调路径/u);
-  assert.throws(() => pins({ path, project: true }), /回调路径/u);
-  assert.throws(() => pins({ path, host: "example.com" }), /localhost/u);
+  assert.throws(() => pins({ path: "/api/settings/connectors/notion/oauth/callback" }), declarationRefusal(/callback/u));
+  assert.throws(() => pins({ path: "/api/feed/connectors/example-feed/oauth/callback" }), { code: "plugin.declaration_invalid", text_key: "common.error.invalid" });
+  assert.throws(() => pins({ path, project: true }), { code: "plugin.declaration_invalid", text_key: "common.error.invalid" });
+  assert.throws(() => pins({ path, host: "example.com" }), declarationRefusal(/localhost/u));
   assert.ok(pins({ path, host: "localhost" })[0]!.addresses.includes("http://localhost:<port>" + path));
 });
 
@@ -93,7 +96,7 @@ test("an installed local program requires consent to the Host's pinned launch, i
     await assert.rejects(sheet.preview(bundle({ ...method, stdio: { ...stdio, ...change } })), { code: "plugin.declaration_invalid" });
   }
   await assert.rejects(sheet.preview(bundle({ ...method, endpoint: provider + "/" })), { code: "plugin.declaration_invalid" });
-  assert.throws(() => parsePluginManifest(bundle({ ...method, stdio: { ...stdio, environment: { APP_ID: "{unknown}" } } }).payload.manifest), /stdio/u);
+  assert.throws(() => parsePluginManifest(bundle({ ...method, stdio: { ...stdio, environment: { APP_ID: "{unknown}" } } }).payload.manifest), declarationRefusal(/stdio/u));
   const preview = await sheet.preview(bundle(method));
   const program = preview.auth_pins.find(pin => pin.addresses.includes([`${stdio.package}/${stdio.entry}`, ...stdio.args].join(" ")));
   assert.ok(program?.method && program.addresses.includes(method.endpoint));
@@ -109,6 +112,7 @@ test("an installed local program requires consent to the Host's pinned launch, i
       serviceId, displayName: "Feed tools", clientId: "cli_test_app", clientSecret: "fixture-secret", origin: h.origin,
     });
     assert.ok("tools" in connected && connected.tools.length > 0);
+    assert.deepEqual(readdirSync(join(h.home, "mcp-programs", "own")), [connected.connectionId], "what it keeps goes with its connection");
   } finally { await client.closeMcpConnections(h.home); }
 });
 
@@ -116,7 +120,7 @@ test("an installed desktop MCP server can only use its declared loopback address
   const h = await openTestHome(t), sheet = await installSheet(h);
   const loopback = "http://127.0.0.1:3827/mcp";
   for (const address of ["http://example.com/mcp", "http://user@localhost/mcp", loopback + "?token=secret"]) {
-    assert.throws(() => parsePluginManifest(bundle({ kind: "mcp", loopback: address }).payload.manifest), /loopback/u);
+    assert.throws(() => parsePluginManifest(bundle({ kind: "mcp", loopback: address }).payload.manifest), declarationRefusal(/loopback/u));
   }
   const preview = await sheet.preview(bundle({ kind: "mcp", loopback }));
   assert.ok(preview.auth_pins.some(pin => pin.addresses.includes(loopback)));

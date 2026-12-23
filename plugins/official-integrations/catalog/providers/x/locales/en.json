@@ -19,11 +19,13 @@
     "x.guide.cli-link": "X xurl",
     "x.guide.mcp-link": "Official X MCP",
     "x.guide.oauth-link": "View X OAuth 2.0 PKCE",
-    "x.guide.oauth-note": "User context and tweet.read and users.read permissions are required. Molis Work doesn’t handle the callback yet.",
     "x.guide.token-note": "Use an OAuth user access token. An app-only bearer token can’t access the current identity endpoint.",
     "x.setup.open-x-developer-portal": "Open X Developer Portal",
     "x.permission.network.reason": "Search and read posts on X and, with your confirmation, publish posts and replies",
     "x.permission.connections.reason": "Use the account you choose to read source updates and run actions you request",
-    "x.permission.secret.reason": "Use your securely stored X connection credentials"
+    "x.permission.secret.reason": "Use your securely stored X connection credentials",
+    "x.does.things": "posts",
+    "x.does.writes": "posting",
+    "x.does.watches": "posts and account activity"
   }
 }

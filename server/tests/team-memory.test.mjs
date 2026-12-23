@@ -28,10 +28,25 @@ test('T6 team-memory requires an explicit publication, revalidates moderation, a
   await refusal(call('bob','/publish',{...publish,confirmed:false}),400,'TEAM_PUBLICATION_UNCONFIRMED');
   await refusal(call('bob','/publish',{...publish,teamId:'other'}),409,'TEAM_SPACE_CHANGED');
   for (const key of ['appearance','prompt_overrides','blueprints','judgment_rules','person_settings','Shelf',
-    'personalMemory','localDirectoryGrant','personalKey','externalSession']) {
+    'personalMemory','personal_memory','localDirectoryGrant','personalKey','externalSession','attachments',
+    'accessToken','apiKey','userId','secrets','tokens','cookies','authTokens','userSecrets','passcodes',
+    'proofs','jwt','sshKey','signingKey']) {
     await refusal(call('bob','/publish',{...publish,[key]:{value:'private'}}),400,'INVALID_FIELDS');
-    await refusal(call('bob','/publish',{...publish,text:'system.' + key + ':private'}),403,'TEAM_PERSONAL_ASSET');
-    await refusal(call('bob','/publish',{...publish,text:JSON.stringify({[key]:{value:'private'}})}),403,'TEAM_PERSONAL_ASSET');
+  }
+  await refusal(call('bob','/publish',{...publish,extra:{client_secret:'nope'}}),400,'INVALID_FIELDS');
+  await refusal(call('bob','/publish',{...publish,text:'   '}),400,'INVALID_FIELD');
+  // 3C #5: ordinary prefix, path, whitespace, and JSON text are no longer falsely rejected;
+  // ordinary forward-compatible unknown fields are tolerated.
+  for (const [suffix, text, extra] of [
+    ['prefix', 'system.personalMemory:private', {}],
+    ['path', '/Users/alice/notes/summary.md', {}],
+    ['json', JSON.stringify({appearance:{value:'private'}}), {}],
+    ['space', '  Keep leading and trailing whitespace  ', {futureFlag:'v2'}],
+  ]) {
+    const sample = await ok(call('bob','/publish',{...publish,clientId:'plain-' + suffix,text,...extra}));
+    const listed = (await ok(call('alice',''))).entries.find(entry => entry.id === sample.id);
+    assert.equal(listed?.text, text);
+    await ok(call('bob','/retract',sample));
   }
   assert.deepEqual((await ok(call('alice',''))).entries, []);
   const {id} = await ok(call('bob','/publish',publish));

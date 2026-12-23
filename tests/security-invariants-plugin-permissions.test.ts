@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { MemoryPluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
@@ -45,7 +45,7 @@ test("RAC-946 S-94 install means grant: no per-permission switch exists for a pr
         assert.deepEqual((await actions.discover(caller({ audience, project_id }))).filter(view => view.capability_id === capability_id), [], `${capability_id} is not listed for ${audience}`);
         for (const conversation_ref of doors) {
           await assert.rejects(actions.invoke(caller({ audience, project_id, user_action: { source: "web", conversation_ref, message_ref: "web:request:1" } }), { capability_id }, input),
-            error => error instanceof ActionError, `${capability_id} cannot be called by ${audience} through ${conversation_ref}`);
+            { code: "actions.missing" }, `${capability_id} cannot be called by ${audience} through ${conversation_ref}`);
         }
       }
     }

@@ -3,9 +3,11 @@ import fs, { chmodSync, existsSync, linkSync, mkdirSync, readFileSync, readdirSy
 import { syncBuiltinESMExports } from "node:module";
 import { execFileSync } from "node:child_process";
 import { dirname, join } from "node:path";
+import { buffer } from "node:stream/consumers";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { BlobSource } from "@molis-ai/molis-work-contracts/platform/asset-ref";
 import { PLUGIN_DATA_EXPORT_PERMISSION, PLUGIN_DATA_PROVIDER_ID, pluginDataActions, type PluginDatabaseDeclaration, type PluginDataExportResult, type PluginDataSectionDeclaration, type PluginInstanceRecord, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pluginManifestDigest, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
 import { openHomePluginStore } from "@molis-ai/molis-work-app-local-host";
@@ -57,8 +59,9 @@ test("SHF-IO-S03 SHF-IO-S06 owner files keep Unicode bytes, exclusive creates an
     writer.mkdir("documents/保留 空格"); writer.writeFile("documents/保留 空格/原件.txt", bytes, "create"); bytes.fill(0);
     assert.equal(Buffer.from(writer.read("documents/保留 空格/原件.txt")!).toString(), "中文\u0000original", "synchronous writes consume bytes before returning");
     writer.copyFile("documents/保留 空格/原件.txt", "documents/copy.txt");
-    assert.throws(() => writer.copyFile("documents/copy.txt", "documents/copy.txt"), { code: "host.owner_file_exists" });
-    assert.throws(() => writer.writeFile("documents/copy.txt", Buffer.from("overwrite"), "create"), { code: "host.owner_file_exists" });
+    const exists = { code: "host.owner_file_exists", text_key: "workbench.plugin-owner-files.error.exists" };
+    assert.throws(() => writer.copyFile("documents/copy.txt", "documents/copy.txt"), exists);
+    assert.throws(() => writer.writeFile("documents/copy.txt", Buffer.from("overwrite"), "create"), exists);
     assert.throws(() => writer.writeFile("documents/missing.txt", Buffer.from("missing"), "replace"), { code: "ENOENT" });
     writer.writeFile("documents/copy.txt", Buffer.from("short"), "replace");
     writer.replaceFileAtomic("catalog.json", Buffer.from("complete catalog"));
@@ -81,9 +84,11 @@ test("SHF-IO-S03 SHF-IO-S06 owner files keep Unicode bytes, exclusive creates an
 test("SHF-IO-S03 invalid paths fail before creating any parent and undeclared roots remain untouched", async t => {
   const probe = partitionOwnerFilesProbe(), f = await serveHomeRuntime(t, { pluginFixtures: { project: [probe.entry()] } });
   const { run, root } = await partitionOwnerFiles(f, probe);
+  const invalid = { code: "host.owner_file_invalid", text_key: "common.error.invalid" };
   for (const relative of ["", "/tmp/escape", "../escape", "documents/../escape", "documents//file", "documents/new/.", "documents/new/", "documents/new/../file", "documents/a\\b", "documents/a\u0000b", "C:/outside", "C:outside", "other/file", "catalog.json/child"]) {
-    await assert.rejects(run.write(writer => writer.writeFile(relative, Buffer.from("refused"), "create")), /路径|声明/u, relative);
-    await assert.rejects(run.read(client => client.stat(relative)), /路径|声明/u, relative);
+    await assert.rejects(run.write(writer => writer.writeFile(relative, Buffer.from("refused"), "create")), invalid, relative);
+    await assert.rejects(run.read(client => client.stat(relative)), invalid, relative);
+    await assert.rejects(run.read(client => client.open(relative)), invalid, relative);
     assert.equal(existsSync(root), false, relative);
   }
   await assert.rejects(run.write(writer => writer.mkdir("catalog.json")), { code: "host.owner_file_invalid" });
@@ -102,6 +107,7 @@ test("SHF-IO-S03 symlinks, special nodes, file parents and directory-as-file are
   execFileSync("mkfifo", [join(directory, "pipe")]);
   for (const relative of ["documents/linked", "documents/linked-parent/child", "documents/pipe", "documents/folder", "documents/file-parent/child"]) {
     await assert.rejects(run.read(client => client.read(relative)), { code: "host.owner_file_unsafe" }, relative);
+    await assert.rejects(run.read(client => client.open(relative)), { code: "host.owner_file_unsafe" }, relative);
     await assert.rejects(run.write(writer => writer.writeFile(relative, Buffer.from("refused"), "replace")), { code: "host.owner_file_unsafe" }, relative);
   }
   await assert.rejects(run.read(client => client.list("documents")), { code: "host.owner_file_unsafe" });
@@ -128,7 +134,7 @@ test("SHF-IO-S03 hard links are refused by every file primitive and unsafe remov
   await run.write(writer => { writer.mkdir("documents/tree"); writer.writeFile("documents/source", Buffer.from("source"), "create"); writer.writeFile("documents/tree/good", Buffer.from("keep"), "create"); });
   const outside = join(home, "hard-original"); writeFileSync(outside, "outside"); linkSync(outside, join(directory, "tree", "hard"));
   const outsideMode = statSync(outside).mode;
-  for (const read of [(client: ReturnType<typeof probe.client>) => client.stat("documents/tree/hard"), (client: ReturnType<typeof probe.client>) => client.read("documents/tree/hard"), (client: ReturnType<typeof probe.client>) => client.list("documents/tree")]) {
+  for (const read of [(client: ReturnType<typeof probe.client>) => client.stat("documents/tree/hard"), (client: ReturnType<typeof probe.client>) => client.read("documents/tree/hard"), (client: ReturnType<typeof probe.client>) => client.open("documents/tree/hard"), (client: ReturnType<typeof probe.client>) => client.list("documents/tree")]) {
     await assert.rejects(run.read(read), { code: "host.owner_file_unsafe" });
   }
   await assert.rejects(run.write(writer => writer.copyFile("documents/tree/hard", "documents/new")), { code: "host.owner_file_unsafe" });
@@ -142,6 +148,70 @@ test("SHF-IO-S03 hard links are refused by every file primitive and unsafe remov
   assert.equal(statSync(outside).mode, outsideMode);
   assert.equal(existsSync(join(directory, "new")), false);
   await run.write(writer => { writer.mkdir("documents/normal/child"); assert.equal(writer.stat("documents/normal")?.kind, "directory"); writer.setAccess("documents/normal", "readwrite"); writer.removeTree("documents/normal"); });
+});
+
+test("SHF-IO-S03 SHF-IO-S05 an opened file is one content read in parts by the call that opened it: a change, a link in its place, a withdrawn authority, a cancellation or the end of that call stops it", async t => {
+  const probe = partitionOwnerFilesProbe(), f = await serveHomeRuntime(t, { pluginFixtures: { project: [probe.entry()] } });
+  const { run, root, space } = await partitionOwnerFiles(f, probe), file = join(root, "documents/large"), path = "documents/large";
+  const bytes = Buffer.alloc(700_000, "0123456789"), changed = { code: "host.owner_file_changed" };
+  const restore = () => { rmSync(file, { force: true }); writeFileSync(file, bytes, { mode: 0o600 }); };
+  await run.write(writer => writer.writeFile(path, bytes, "create"));
+  assert.deepEqual(await run.read(async client => {
+    const opened = client.open(path)!, parts: Uint8Array[] = [];
+    for await (const part of opened.stream()) parts.push(part);
+    assert.deepEqual(await buffer(opened.stream()), bytes, "each stream starts from the beginning");
+    return [opened.info.size, parts.length > 1, Buffer.concat(parts).equals(bytes), client.open("documents/none")];
+  }), [bytes.length, true, true, null]);
+  /** Reads the first part, lets `meanwhile` act, then reads the rest. */
+  const interrupted = (meanwhile: () => unknown) => run.read(async client => {
+    const parts = client.open(path)!.stream()[Symbol.asyncIterator]();
+    assert.equal((await parts.next()).done, false);
+    await meanwhile();
+    for (;;) if ((await parts.next()).done) return "read whole";
+  });
+  await assert.rejects(interrupted(() => writeFileSync(file, Buffer.alloc(bytes.length, 7))), changed, "rewritten in place");
+  restore();
+  await assert.rejects(interrupted(() => fs.appendFileSync(file, "more")), changed, "grown while read");
+  restore();
+  // Between opening and streaming: gone, replaced by another file, or by a link to one outside.
+  const outside = join(f.home, "outside-content"); writeFileSync(outside, bytes);
+  for (const [swap, refusal] of [[() => rmSync(file), changed], [restore, changed], [() => { rmSync(file); symlinkSync(outside, file); }, { code: "host.owner_file_unsafe" }]] as const) {
+    await assert.rejects(run.read(async client => { const opened = client.open(path)!; swap(); return (await buffer(opened.stream())).length; }), refusal);
+    restore();
+  }
+  // Replaced as a whole while it is read: the reader keeps the content it opened, never a mixture.
+  assert.equal(await run.read(async client => {
+    const parts: Uint8Array[] = [];
+    for await (const part of client.open(path)!.stream()) {
+      if (!parts.length) { writeFileSync(`${file}.next`, "replacement", { mode: 0o600 }); fs.renameSync(`${file}.next`, file); }
+      parts.push(part);
+    }
+    return Buffer.concat(parts).equals(bytes);
+  }), true);
+  restore();
+  // The handle ends with the call that opened it, and an authority taken back or a cancellation stops it at its next part.
+  let kept!: BlobSource;
+  await run.read(client => { kept = client.open(path)!; return null; });
+  await assert.rejects(run.read(async () => (await buffer(kept.stream())).length), { code: "actions.forbidden" });
+  let allowed = true;
+  const controller = new AbortController(), actions = f.host.actionClient(space.reference);
+  const caller = { ...probe.caller(space.project_id), signal: controller.signal,
+    assert_authority_current: () => { if (!allowed) throw new ActionError("actions.forbidden", "caller revoked", { text_key: "" }); } };
+  const interruptedCall = async (end: () => void) => {
+    let failure: unknown;
+    probe.behavior.read = async client => {
+      const parts = client.open(path)!.stream()[Symbol.asyncIterator]();
+      assert.equal((await parts.next()).done, false);
+      end();
+      try { await parts.next(); } catch (error) { failure = error; }
+      return null;
+    };
+    await actions.invoke(caller, probe.readAction, {}).catch(() => {});
+    return failure as { code?: string; name?: string };
+  };
+  assert.equal((await interruptedCall(() => { allowed = false; })).code, "actions.forbidden");
+  allowed = true;
+  assert.equal((await interruptedCall(() => controller.abort())).name, "AbortError");
 });
 
 test("SHF-IO-S06 atomic rename failure keeps old bytes and removes only its temporary file; files over 32 MiB work", async t => {
@@ -546,7 +616,8 @@ m_plugin_owner_files_registration_test("SHF-IO-S07 actual project platform refus
   const home = mkdtempSync(m_plugin_owner_files_registration_join(tmpdir(), "owner-files-project-")), probe = ownerFilesProbe("project-owner", "project");
   const project = ownerFilesProject(home);
   t.after(async () => { await project.close(); m_plugin_owner_files_registration_rmSync(home, { recursive: true, force: true }); });
-  await m_plugin_owner_files_registration_assert.rejects(project.platform.start([probe.entry()]), /项目插件/u);
+  await m_plugin_owner_files_registration_assert.rejects(project.platform.start([probe.entry()]),
+    { code: "plugin.declaration_invalid", kind: "invalid", text_key: "common.error.invalid" });
   m_plugin_owner_files_registration_assert.equal(probe.contexts.length, 0); m_plugin_owner_files_registration_assert.equal(m_plugin_owner_files_registration_existsSync(m_plugin_owner_files_registration_join(home, "plugin-files")), false);
   const bare = ownerFilesProbe("project-owner", "project");
   m_plugin_owner_files_registration_assert.deepEqual((await project.platform.start([{ definition: bare.withoutFiles() }])).running, [bare.id]);

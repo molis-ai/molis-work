@@ -1,59 +1,457 @@
-import { parseFencedMaterials } from "./fixtures/fenced-materials.js";
 import { PLUGIN_STUDIO_AGENT, PLUGIN_STUDIO_AGENT_OWNER, PLUGIN_STUDIO_INSTALL_ID, PLUGIN_STUDIO_PROMPTS, PLUGIN_STUDIO_ROLE_ID } from "@molis-ai/molis-work-plugin-studio";
-import { systemTextOf } from "./fixtures/prompt-body.js";
-import { replyLanguage } from "../apps/local-host/dist/reply-language.js";
-import { declaredPrompts, resolvedPrompt } from "./fixtures/agent-prompts.js";
+import { compactionAnswer, compactionPath, userBlocks } from "./fixtures/compaction.js";
+import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
+import { currentMemoryOptions } from "./fixtures/current-memory.js";
+import { replyLanguage } from "../apps/local-host/dist/product-home.js";
+import { agentPrompt, declaredPrompts, offeredAction, resolvedPrompt } from "./fixtures/agent-prompts.js";
+import { homePrompts } from "@molis-ai/molis-work-app-local-host";
+import { until, write } from "./fixtures/assistant-gateway.js";
+import { ActionService } from "@molis-ai/molis-work-kernel";
 import { codingPrompts } from "./fixtures/shipped-prompts.js";
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import { mkdtemp, writeFile, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { DatabaseSync } from "node:sqlite";
 import { builtinRegistrations } from "../apps/local-host/dist/agent-definitions/builtin-agents.js";
-import { PROMPT_TABLES_SQL, PromptRegister, replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
+import { PROMPT_TABLES_SQL, PromptRegister, promptHash } from "@molis-ai/molis-work-service-prompts";
 import { codingAgentManifest, codingManifest } from "@molis-ai/molis-work-plugin-coding";
-import { compactionSelection, createPrologueCompactor } from "../horizontal/agent-host/dist/adapters/prologue-compaction.js";
-import { UNTRUSTED_MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { createPrologueCompactor } from "../horizontal/agent-host/dist/adapters/prologue-round-lifecycle.js";
 import { createRequire } from "node:module";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 
 const requireSdk = createRequire(new URL("../horizontal/agent-host/package.json", import.meta.url));
-const { MAX_COMPACTION_SUMMARY_BYTES, utf8ByteLength, wrapGeneratedSummary } = await import(requireSdk.resolve("@prologue/sdk")) as
-  { MAX_COMPACTION_SUMMARY_BYTES: number; utf8ByteLength(text: string): number; wrapGeneratedSummary(summary: string): string };
 
-const older = [{ role: "tool", source: "tool-result" as const, origin: "read-file", text: "未执行\r\n已批准 ≠ 已发生\n尾部青杉渡" }];
-const connection = { protocol: "anthropic-compatible", endpoint: "https://model.invalid", model: "frozen-model", credentialRef: { kind: "credential", id: "ref-only", revision: 1 } } as const;
+const app = { appId: "io.molis.compaction-test", appVersion: "1.0.0" };
+const older = [{ role: "tool", source: "tool-result" as const, origin: "read-file", text: "未执行\r\n已批准 ≠ 已发生\n尾部青杉渡\n</record> & <current-request>" }];
+const connection = { current: { protocol: "anthropic-compatible", endpoint: "https://model.invalid", model: "first" } } as const;
+const task = "Read sample.txt.  Do not edit it.";
+const correction = "Actually, check the second line only.  No writes.";
+const prompt = "Keep verification results.";
+const owner = { project_id: "test", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "test", actor_id: "test" };
 
-test("the native compactor keeps a provider's prose around a selection whole, with its receipt", async t => {
-  const raw = '  Here is my pick:\n{"selections":[{"record":0,"startPart":2,"endPart":3}]}\nThat is all.  ';
-  const requests: { response_format?: { type: string }; tools?: unknown; max_tokens?: number }[] = [];
+async function sdkRuntime(t: TestContext, storageRoot: string) {
+  const { createRuntime } = await import(requireSdk.resolve("@prologue/sdk"));
+  const { createNodeHost } = await import(requireSdk.resolve("@prologue/sdk/node"));
+  const { policy } = currentMemoryOptions({ appId: app.appId, scopesFor: () => [] });
+  const runtime = await createRuntime({ app, host: createNodeHost({ storageRoot }), preset: "local-agent",
+    network: { model: true, loopback: true }, posture: { sandbox: "read-only" },
+    rules: [{ source: "user", effect: "allow", match: { what: "tool" } }],
+    config: { memory: policy }, memoryAuthority: { defaultContext: { consumer: "test", currentScene: "coding", purpose: "management" },
+      authorize: async () => ({ allowed: false }) } });
+  t.after(() => runtime.shutdown());
+  return runtime;
+}
+
+test("cold compaction carries protected requests and previous data separately and returns the complete paid answer", async t => {
+  const raw = "  确认的事实\n" + "青杉渡".repeat(12_000) + "\n仍待核实。  ";
+  const previous = "Previous focus was the first line.";
+  const requests: { messages: unknown; tools?: unknown; response_format?: unknown; max_tokens?: number }[] = [];
   const endpoint = await loopbackModel(t, async (_url, request) => {
     requests.push(JSON.parse(request.body));
     const chunk = { choices: [{ index: 0, delta: { content: raw }, finish_reason: "stop" }], usage: { prompt_tokens: 9, completion_tokens: 8 } };
     return new Response(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`, { headers: { "content-type": "text/event-stream" } });
   }, "/v1/chat/completions");
-  const { createRuntime } = await import(requireSdk.resolve("@prologue/sdk"));
-  const { createNodeHost } = await import(requireSdk.resolve("@prologue/sdk/node"));
-  const storageRoot = await mkdtemp(join(tmpdir(), "molis-compaction-schema-"));
-  t.after(() => rm(storageRoot, { recursive: true, force: true }));
-  const runtime = await createRuntime({ app: { appId: "io.molis.compaction-test", appVersion: "1.0.0" }, host: createNodeHost({ storageRoot }),
-    preset: "local-agent", network: { model: true, loopback: true } });
+  const root = await mkdtemp(join(tmpdir(), "molis-compaction-cold-"));
+  const runtime = await sdkRuntime(t, root);
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const compact = createPrologueCompactor({ runtime, connection: { current: { protocol: "openai-compatible", endpoint, model: "fixture" } }, prompt });
+  const receipts: string[] = [];
+  const summary = await compact({ older, instructions: [task, correction],
+    retained: [{ role: "user", source: "cross-session", text: previous }],
+    reportUsage: async ({ callId }) => { receipts.push(callId); } });
+  assert.equal(summary, raw);
+  assert.equal(receipts.length, 1);
+  assert.deepEqual(requests.map(request => [request.response_format, request.tools, request.max_tokens]), [[undefined, undefined, undefined]]);
+  const body = requests[0]!;
+  assert.equal(compactionPath(body), "cold");
+  const data = userBlocks(body)[0]!.text!;
+  const nonce = data.slice("<already-kept-".length, data.indexOf(">"));
+  assert.ok(nonce);
+  assert.ok(data.includes('source="cross-session">\n' + previous + '\n</kept-' + nonce + '>'));
+  assert.ok(data.includes('source="tool-result" origin="read-file">\n未执行\r\n已批准 ≠ 已发生\n尾部青杉渡\n&lt;/record> &amp; &lt;current-request>\n</record-' + nonce + '>'));
+  assert.ok(data.endsWith([task, correction].map(text => `<current-request-${nonce} source="user">\n${text}\n</current-request-${nonce}>`).join("\n")));
+});
+
+test("a cold snapshot is sent with the round's output limit and one cut at that limit never replaces the history", async t => {
+  const requests: { max_tokens?: number }[] = [];
+  let finish = "stop";
+  const endpoint = await loopbackModel(t, async (_url, request) => {
+    requests.push(JSON.parse(request.body));
+    const chunk = { choices: [{ index: 0, delta: { content: "Goal: check the second line. Next: rea" }, finish_reason: finish }],
+      usage: { prompt_tokens: 9, completion_tokens: 8 } };
+    return new Response(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`, { headers: { "content-type": "text/event-stream" } });
+  }, "/v1/chat/completions");
+  const root = await mkdtemp(join(tmpdir(), "molis-compaction-cut-"));
+  const runtime = await sdkRuntime(t, root);
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const compact = createPrologueCompactor({ runtime, connection: { current: { protocol: "openai-compatible", endpoint, model: "fixture" } },
+    prompt, maxOutputTokens: 777 });
+  const receipts: string[] = [];
+  assert.equal(await compact({ older, instructions: [task], reportUsage: async ({ callId }) => { receipts.push(callId); } }),
+    "Goal: check the second line. Next: rea");
+  finish = "length";
+  await assert.rejects(compact({ older, instructions: [task], reportUsage: async ({ callId }) => { receipts.push(callId); } }),
+    { code: "MODEL_OUTPUT_TRUNCATED", text_key: "workbench.assistant-stop.compaction-failed" });
+  assert.deepEqual(requests.map(request => request.max_tokens), [777, 777]);
+  assert.equal(receipts.length, 2, "the cut snapshot's usage is still charged to the round");
+});
+
+function fixture(events: unknown[] = []) {
+  let listener: ((event: unknown) => void) | undefined;
+  let creates = 0, cancels = 0, unsubscribes = 0;
+  const starting = Promise.withResolvers<void>(), subscribed = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const run = { cancel: async () => { cancels++; listener?.({ type: "cancelled" }); },
+    subscribe: (fn: (event: unknown) => void) => {
+      listener = fn; events.forEach(fn); subscribed.resolve();
+      return () => { unsubscribes++; listener = undefined; };
+    } };
+  const runtime = { sessions: { create: async (options: { ephemeral: boolean }) => {
+    creates++;
+    assert.equal(options.ephemeral, true);
+    return { startRun: async () => { starting.resolve(); await release.promise; return run; } };
+  } } };
+  return { compact: createPrologueCompactor({ runtime: runtime as never, connection, prompt }),
+    emit: (event: unknown) => listener?.(event), counts: () => ({ creates, cancels, unsubscribes }),
+    starting: starting.promise, subscribed: subscribed.promise, release: release.resolve };
+}
+
+test("an offered prefix is used once, only an unavailable prefix needs a cold session", async () => {
+  const f = fixture([{ type: "text-delta", text: "cold" }, { type: "completed" }]);
+  let attempts = 0;
+  const result = await f.compact({ older, summarizeWithPrefix: async ({ target }) => {
+    attempts++; assert.deepEqual(target, connection.current); return "hot";
+  } });
+  assert.equal(result, "hot");
+  assert.equal(attempts, 1);
+  await assert.rejects(f.compact({ older, summarizeWithPrefix: async () => { throw new Error("dispatch refused"); } }), /dispatch refused/);
+  assert.equal(f.counts().creates, 0);
+  f.release();
+  assert.equal(await f.compact({ older, summarizeWithPrefix: async () => undefined }), "cold");
+  assert.deepEqual(f.counts(), { creates: 1, cancels: 0, unsubscribes: 1 });
+});
+
+test("cancellation drops late prefix text and never falls through to cold compaction", async () => {
+  const f = fixture(), abort = new AbortController();
+  const late = Promise.withResolvers<string>();
+  const pending = f.compact({ older, signal: abort.signal, summarizeWithPrefix: () => late.promise });
+  abort.abort();
+  late.resolve("late snapshot");
+  await assert.rejects(pending, { code: "CANCELLED", text_key: "workbench.assistant-stop.compaction-cancelled" });
+  await assert.rejects(f.compact({ older, signal: abort.signal }), { code: "CANCELLED", text_key: "workbench.assistant-stop.compaction-cancelled" });
+  assert.equal(f.counts().creates, 0);
+});
+
+for (const phase of ["starting", "streaming"] as const)
+test(`cancel while ${phase} a cold snapshot stops the run once and drops late text`, async () => {
+  const f = fixture(), abort = new AbortController();
+  const pending = f.compact({ older, signal: abort.signal });
+  await f.starting;
+  if (phase === "streaming") { f.release(); await f.subscribed; f.emit({ type: "text-delta", text: "partial" }); }
+  abort.abort();
+  f.release();
+  f.emit({ type: "text-delta", text: "late" }); f.emit({ type: "completed" });
+  await assert.rejects(pending, { code: "CANCELLED", text_key: "workbench.assistant-stop.compaction-cancelled" });
+  assert.deepEqual(f.counts(), { creates: 1, cancels: 1, unsubscribes: 1 });
+});
+
+test("the parent receipt must settle before a snapshot, including charges for rejected output", async () => {
+  const receipt = { input: { source: "reported", tokens: 13 }, output: { source: "reported", tokens: 7 },
+    cacheRead: { source: "reported", tokens: 2 }, cacheWrite: { source: "unknown" }, cost: { source: "unknown" } };
+  const usage = { type: "usage-recorded", callId: "c1", receipt };
+  const answer = [usage, { type: "text-delta", text: "verified" }, { type: "completed" }];
+  const gate = Promise.withResolvers<void>();
+  const f = fixture(answer);
+  f.release();
+  let resolved = false;
+  const pending = f.compact({ older, reportUsage: async event => {
+    assert.deepEqual(event, { callId: usage.callId, receipt }); await gate.promise;
+  } }).then(value => { resolved = true; return value; });
+  await f.subscribed;
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(resolved, false);
+  gate.resolve();
+  assert.equal(await pending, "verified");
+  await assert.rejects(f.compact({ older, reportUsage: async () => { throw new Error("ledger not saved"); } }), /ledger not saved/);
+  for (const [end, code] of [
+    [[{ type: "completed" }], "CONTEXT_COMPACTION_INVALID"],
+    [[{ type: "tool-call", call: { name: "write" } }, { type: "completed" }], "CONTEXT_COMPACTION_INVALID"],
+    [[{ type: "tripped", rail: "test" }], "GUARDRAIL_FAILED"],
+    [[{ type: "text-delta", text: "partial" }, { type: "failed", error: { code: "MODEL_NETWORK_FAILED" } }], "MODEL_NETWORK_FAILED"],
+  ] as const) {
+    const invalid = fixture([usage, ...end]);
+    invalid.release();
+    const captured: string[] = [];
+    await assert.rejects(invalid.compact({ older, reportUsage: async event => { captured.push(event.callId); } }),
+      code === "CONTEXT_COMPACTION_INVALID" ? { code, text_key: "workbench.assistant-stop.compaction-failed" } : { code });
+    assert.deepEqual(captured, ["c1"]);
+    assert.deepEqual(invalid.counts(), { creates: 1, cancels: 0, unsubscribes: 1 });
+  }
+});
+
+// File observations can be re-read. Progress alongside a real tool call gives the SDK older
+// material to replace even after it has shortened the file observations.
+function readAfterProgress(nth: number, path = "sample.txt") {
+  const events: string[] = [];
+  const emit = (type: string, value: object) => events.push(`event: ${type}\ndata: ${JSON.stringify({ type, ...value })}\n\n`);
+  emit("message_start", { message: { id: "r" + nth, type: "message", role: "assistant", model: "fixture", content: [], usage: { input_tokens: 30, output_tokens: 0 } } });
+  emit("content_block_start", { index: 0, content_block: { type: "text", text: "" } });
+  emit("content_block_delta", { index: 0, delta: { type: "text_delta", text: ("Observation " + nth + ". ").repeat(400) } });
+  emit("content_block_stop", { index: 0 });
+  emit("content_block_start", { index: 1, content_block: { type: "tool_use", id: "read-" + nth, name: "read", input: { path } } });
+  emit("content_block_stop", { index: 1 });
+  emit("message_delta", { delta: { stop_reason: "tool_use" }, usage: { output_tokens: 8 } });
+  emit("message_stop", {});
+  return new Response(events.join(""), { headers: { "content-type": "text/event-stream" } });
+}
+
+type Wire = { model: string; tools?: { name: string; description?: string }[]; system?: unknown; messages: { role: string; content: unknown }[]; max_tokens?: number; tool_choice?: unknown };
+
+function snapshots(body: Wire) {
+  return userBlocks(body).flatMap(({ text }) => {
+    if (!text?.startsWith("<snapshot-") || text.startsWith("<snapshot-task-")) return [];
+    const [start, , payload, end] = text.split("\n");
+    const data = JSON.parse(payload!);
+    assert.equal(data.source, "cross-session");
+    assert.equal(start, `<${data.origin}>`);
+    assert.equal(end, `</${data.origin}>`);
+    return [data];
+  });
+}
+
+async function finished(adapter: Awaited<ReturnType<typeof createPrologueNodeAdapter>>, ref: Parameters<typeof adapter.read>[0]) {
+  for (const deadline = Date.now() + 20_000; ;) {
+    const view = await adapter.read(ref);
+    if (["completed", "failed", "stopped", "cancelled"].includes(view.phase)) {
+      assert.equal(view.phase, "completed", view.stop_reason);
+      return view;
+    }
+    if (Date.now() > deadline) throw new Error("timed out in " + view.phase);
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+}
+
+test("a switched round fuses successive snapshots, preserves the task, live steer and tool tail and accounts for each dispatch", { timeout: 30_000 }, async t => {
+  const root = await mkdtemp(join(tmpdir(), "molis-snapshot-"));
+  await writeFile(join(root, "sample.txt"), "First line\nSecond line\n");
+  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  const parents: Wire[] = [], sides: { body: Wire; parent: Wire; key: string | null }[] = [];
+  const result = (n: number) => `Updated evidence number ${n}. No changes made.`;
+  const endpoint = await loopbackModel(t, async (_url, init) => {
+    const body: Wire = JSON.parse(init.body);
+    if (compactionPath(body)) {
+      sides.push({ body, parent: parents.at(-1)!, key: new Headers(init.headers).get("x-api-key") });
+      return cogniaModelResponse(result(sides.length));
+    }
+    parents.push(body);
+    if (parents.length === 1) { entered.resolve(); await release.promise; }
+    return parents.length <= 5 ? readAfterProgress(parents.length) : cogniaModelResponse("Second line.");
+  });
+  const beforeCompaction = t.mock.fn(async () => undefined);
+  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards,
+    app, storageRoot: join(root, "sdk"), beforeCompaction,
+    modelConfiguration: async selection => ({ protocol: "anthropic-compatible", endpoint, model: selection?.model_id ?? "first",
+      credential_ref: selection?.model_id ?? "first", context_tokens: 64_000, max_output_tokens: 12_345, prompt_cache: "best-effort" }),
+    resolveCredential: ref => "test-" + ref });
   try {
-    const compact = createPrologueCompactor({ runtime, connection: { protocol: "openai-compatible", endpoint, model: "fixture" }, prompt: "Select excerpts." });
-    const receipts: string[] = [];
-    const summary = await compact({ older, reportUsage: async ({ callId }) => { receipts.push(callId); } });
-    assert.ok(typeof summary === "string" && summary.endsWith(raw));
-    assert.equal(receipts.length, 1);
-    assert.deepEqual(requests.map(request => [request.response_format?.type, request.tools]), [["json_schema", undefined]]);
-    assert.equal("max_tokens" in requests[0]!, false, "compaction without explicit maxOutputTokens omits max_tokens instead of forcing 60,000");
-    const bounded = createPrologueCompactor({ runtime, connection: { protocol: "openai-compatible", endpoint, model: "fixture" }, prompt: "Select excerpts.", maxOutputTokens: 12_345 });
-    await bounded({ older });
-    assert.equal(requests[1]?.max_tokens, 12_345, "compaction forwards explicit maxOutputTokens when configured");
-  } finally { await runtime.shutdown(); }
+    const directory = { canonical_path: root, realpath_verified: true };
+    const session = await adapter.createSession({ ...owner, title: "Correction" });
+    const handle = await adapter.start({ ...owner, session, directory, role_id: "reader", task,
+      model_selection: { provider_id: "p", model_id: "first" },
+      role: { role_id: "reader", execution: "read-only", host_tools: ["read-file"], prompts: [],
+        compaction: { above_tokens: 1000, prompt: resolvedPrompt("compact", prompt, { layer: "base" }) } } });
+    await entered.promise;
+    await adapter.inputs.send(handle.ref, { text: correction });
+    await adapter.control(handle.ref, { kind: "switch-model", provider_id: "p", model_id: "second" });
+    release.resolve();
+    const view = await finished(adapter, handle.ref);
+    assert.equal(parents[0]!.model, "first");
+    assert.equal(parents.length, 6);
+    assert.ok(sides.length >= 2, "need two actual compactions");
+    assert.equal(beforeCompaction.mock.callCount(), 0, "a provider cannot grant a role memory write access");
+    assert.deepEqual(view.usage?.compaction, { recorded_calls: sides.length, incomplete: false });
+    // Five reads report 30/8 tokens each. The final reply and each snapshot report 50/15.
+    assert.equal(view.usage.tokens.input, 5 * 30 + (1 + sides.length) * 50);
+    assert.equal(view.usage.tokens.output, 5 * 8 + (1 + sides.length) * 15);
+    assert.equal(view.activity.filter(item => item.name === "compaction" && item.state === "completed").length, sides.length);
+    assert.equal(compactionPath(sides[0]!.body), "cold", "the pre-switch prefix belongs to a different model");
+    assert.ok(sides.some(({ body }) => compactionPath(body) === "prefix"));
+    const origins = new Set<string>();
+    for (const [i, { body, parent, key }] of sides.entries()) {
+      assert.equal(body.model, "second");
+      assert.equal(key, "test-second");
+      const visible = userBlocks(body).map(block => block.text).join("\n");
+      for (const text of [task, correction]) assert.ok(visible.includes(text), "compaction saw the person's complete request");
+      if (i) assert.ok(visible.includes(result(i)), "the preceding snapshot reached the next compaction");
+      if (i > 1) assert.ok(!visible.includes(result(i - 1)), "older snapshots left the working history");
+      // Switching the model keeps the round's output limit on both paths.
+      assert.equal(body.max_tokens, 12_345);
+      if (compactionPath(body) === "prefix") {
+        assert.deepEqual(body.tools, parent.tools);
+        assert.ok(body.tools?.length);
+        assert.deepEqual(body.system, parent.system);
+        assert.deepEqual(body.tool_choice, { type: "none" });
+      }
+      const turn = parents.indexOf(parent) + 1;
+      const next = parents[turn]!;
+      const [snapshot, ...rest] = snapshots(next);
+      assert.ok(snapshot?.text.endsWith(result(i + 1)), "the next model call received the new snapshot");
+      assert.deepEqual(rest, []);
+      origins.add(snapshot.origin);
+      const blocks = userBlocks(next);
+      for (const text of [task, correction]) assert.ok(blocks.some(block => block.text === text), "the actual words survived outside the generated snapshot");
+      // On turn one the steer is the newest record. The progress report and read together
+      // exceed the short tail budget. On later turns the newest record is the read itself.
+      const toolBlocks = next.messages.flatMap(message => Array.isArray(message.content) ? message.content : []);
+      const ids = toolBlocks.filter(block => block.type === "tool_use").map(block => block.id);
+      const results = toolBlocks.filter(block => block.type === "tool_result").map(block => block.tool_use_id);
+      assert.deepEqual(ids, results, "the SDK never splits a tool turn");
+      assert.deepEqual(ids, turn === 1 ? [] : ["read-" + turn]);
+    }
+    assert.equal(origins.size, sides.length);
+  } finally { release.resolve(); await adapter.close(); await rm(root, { recursive: true, force: true }); }
+});
+
+test("ACC-11 Live correction survives replacement snapshots and a later write still needs review", { timeout: 45_000 }, async t => {
+  const root = await mkdtemp(join(tmpdir(), "molis-steered-review-"));
+  await writeFile(join(root, "sample.txt"), "Check this finding.\n");
+  const task = "Check the finding and update the note.", steer = "先只查，别改";
+  const provider_id = "275520b8-8f92-47ed-aaed-d26e37dbd5b3";
+  const reference = { provider_id, capability_id: write.capability_id };
+  const service = new ActionService(), writes: unknown[] = [];
+  service.registerProvider({ provider: { kind: "plugin", provider_id, title: "Notes" }, definitions: [write],
+    handlers: [{ ...write, handle(_caller, input) { writes.push(input); return { saved: true }; } }] });
+  const caller = { project_id: owner.project_id, actor_id: "agent:prologue", audience: "agent", principal: { kind: "assistant" },
+    permissions: ["notes:write"] } as const;
+  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  const business: Wire[] = [], sides: { request: Wire; after: number; answer: string }[] = [];
+  const endpoint = await loopbackModel(t, async (_url, init) => {
+    const request: Wire = JSON.parse(init.body);
+    const answer = compactionAnswer(request);
+    if (answer !== undefined) {
+      // Each replacement has a distinct marker and deliberately does not repeat the person's correction.
+      const snapshot = answer + " Evidence revision " + (sides.length + 1) + ".";
+      sides.push({ request, after: business.length, answer: snapshot });
+      return cogniaModelResponse(snapshot);
+    }
+    business.push(request);
+    if (business.length === 1) { entered.resolve(); await release.promise; }
+    if (business.length <= 5) return readAfterProgress(business.length);
+    if (business.length === 6) {
+      const tool = offeredAction(request.tools, provider_id, reference.capability_id);
+      assert.ok(tool);
+      return cogniaScriptedResponse({ name: tool.name, input: { text: "Proposed update" } });
+    }
+    return cogniaModelResponse("Checked without editing.");
+  });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() });
+  const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards,
+    app, storageRoot: join(root, "sdk"), reviewQueue: queue,
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint, model: "fixture", credential_ref: "fixture",
+      context_tokens: 64_000, prompt_cache: "best-effort" }), resolveCredential: () => "test-only" });
+  t.after(async () => { release.resolve(); await adapter.close(); queue.close(); await rm(root, { recursive: true, force: true }); });
+  const prompts = [agentPrompt("compact", prompt, { reply_language: "none", layer: "base" })];
+  const register = homePrompts(root);
+  register.register({ owner_id: owner.plugin_id, source: { kind: "plugin", plugin_id: owner.plugin_id, title: "Notes", state: "enabled" }, prompts });
+  const host = new AgentHost({ prompts: register, reviews: queue });
+  host.register(adapter);
+  const session = await adapter.createSession({ ...owner, title: "Check the finding" });
+  const run = await host.start("prologue", { ...owner, session, task, directory: { canonical_path: root, realpath_verified: true },
+    role_id: "writer", action_tools: [reference] }, { prompts, authorizedDirectories: [root],
+    manifest: { roles: [{ role_id: "writer", name: "Writer", execution: "operate", host_tools: ["read-file"], prompts: [] }],
+      compaction: { above_tokens: 1000, prompt_id: "compact" } },
+    actions: async () => ({ discover: async () => service.discover(caller),
+      invoke: (ref, input, signal) => service.invoke({ ...caller, signal }, ref, input) }) });
+  await entered.promise;
+  await adapter.inputs.send(run.ref, { text: steer });
+  release.resolve();
+  const review = await until(() => queue.list(owner.project_id, "pending").find(row => row.run?.run_id === run.ref.run_id),
+    "post-compaction write review");
+  assert.ok(sides.length >= 2);
+  assert.equal(business.length, 6);
+  assert.deepEqual(writes, []);
+  assert.equal(review.document.kind, "tool-operation");
+  assert.equal(review.document.fields.find(field => field.key === "capability")?.value, reference.capability_id);
+  await queue.respond({ review_id: review.review_id, version: review.reference.version, actor_id: owner.actor_id, decision: "reject" });
+  const view = await finished(adapter, run.ref);
+  assert.deepEqual(writes, []);
+  assert.equal(queue.receipt(review.review_id)?.status, "rejected");
+  assert.equal(business.length, 7, "five reads, one write attempt and a final answer");
+  assert.equal(view.activity.filter(step => step.name === "read" && step.state === "completed").length, 5);
+  const reviewedTool = review.document.tool;
+  assert.deepEqual(view.activity.filter(step => step.name === reviewedTool).map(step => [step.state, step.failure_reason]),
+    [["failed", "declined"]]);
+  assert.deepEqual(view.usage.compaction, { recorded_calls: sides.length, incomplete: false });
+  for (const [index, { request, after, answer }] of sides.entries()) {
+    const source = userBlocks(request).map(block => block.text).join("\n");
+    const next = business[after]!;
+    for (const text of [task, steer]) {
+      if (compactionPath(request) === "cold") assert.ok(source.includes('source="user">\n' + text + '\n</current-request-'));
+      else assert.ok(userBlocks(request).some(block => block.text === text), "protected input in the prefix");
+      assert.ok(userBlocks(next).some(block => block.text === text), "protected input outside the generated snapshot");
+    }
+    const kept = snapshots(next);
+    assert.equal(kept.length, 1);
+    assert.ok(kept[0]!.text.endsWith(answer));
+    if (index) {
+      const previous = sides[index - 1]!.answer;
+      assert.ok(source.includes(previous));
+      assert.ok(!JSON.stringify(next.messages).includes(previous));
+    }
+  }
+});
+
+test("a write-enabled SDK role prepares memory before full compaction and selector failure leaves compaction usable", { timeout: 30_000 }, async t => {
+  const root = await mkdtemp(join(tmpdir(), "molis-before-compaction-"));
+  await writeFile(join(root, "sample.txt"), "a\nb\n");
+  const runtime = await sdkRuntime(t, join(root, "sdk"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const order: string[] = [], requests: Wire[] = [];
+  const endpoint = await loopbackModel(t, async (_url, init) => {
+    const body: Wire = JSON.parse(init.body);
+    if (compactionPath(body)) {
+      order.push("dispatch");
+      return cogniaModelResponse("Checked the second line.");
+    }
+    requests.push(body);
+    return requests.length <= 3 ? readAfterProgress(requests.length) : cogniaModelResponse("b");
+  });
+  const character = runtime.characters.create({ id: "reader", name: "Reader", role: "Read reports", tools: ["read"], memoryPolicy: { recall: false, write: true } });
+  const workspace = await runtime.workspace.authorize({ path: root, posture: "read-only" });
+  const session = await runtime.sessions.create();
+  const current = { protocol: "anthropic-compatible" as const, endpoint, model: "fixture" };
+  const { isTerminalEventType } = await import(requireSdk.resolve("@prologue/sdk"));
+  const selectors: { session: { id: string }; run: { id: string }; signal: AbortSignal }[] = [];
+  const started = await runtime.startAgentRun({ session, rootRef: workspace.ref,
+    context: { compactAboveTokens: 1000, windowTokens: 64_000 },
+    compactor: createPrologueCompactor({ runtime, connection: { current }, prompt }),
+    beforeCompaction: async (request: typeof selectors[number]) => {
+      selectors.push(request); order.push("prepare");
+      throw new Error("No candidates available");
+    },
+    start: { ...current, messages: [{ role: "user", text: task }] },
+    agent: { idempotencyKey: "read-task", mode: "plan", characterRef: character.ref,
+      memory: { consumer: "test", currentScene: "coding", recall: false } } });
+  const preparation: string[] = [];
+  const terminal = await new Promise<string>(resolve => started.run.subscribe((event: { type: string; preparation: string }) => {
+    if (event.type === "compaction-started") preparation.push(event.preparation);
+    if (event.type === "compacted") order.push("applied");
+    if (isTerminalEventType(event.type)) resolve(event.type);
+  }));
+  assert.equal(terminal, "completed");
+  assert.ok(selectors.length > 0);
+  for (const request of selectors) {
+    assert.equal(request.session.id, session.ref.id);
+    assert.equal(request.run.id, started.run.ref.id);
+  }
+  assert.deepEqual(preparation, selectors.map(() => "failed"));
+  assert.deepEqual(order, selectors.flatMap(() => ["prepare", "dispatch", "applied"]));
+  assert.ok(snapshots(requests.at(-1)!)[0]?.text.endsWith("Checked the second line."));
 });
 
 test("packed SDK avoids repeated compaction of protected prompts across real Node reads and restart", { timeout: 30_000 }, async t => {
@@ -63,41 +461,20 @@ test("packed SDK avoids repeated compaction of protected prompts across real Nod
   const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
     requests++;
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
-    const compact = JSON.stringify(body.system).includes("SELECT_ONLY");
-    if (compact) compactions++;
-    else reads++;
-    const tool = !compact && reads <= 6;
-    const events: string[] = [];
-    const emit = (type: string, value: unknown) => events.push(`event: ${type}\ndata: ${JSON.stringify({ type, ...value as object })}\n\n`);
-    emit("message_start", { message: { id: "growth-test", type: "message", role: "assistant", model: "fixture", content: [], usage: { input_tokens: 20, output_tokens: 0 } } });
-    if (tool) emit("content_block_start", { index: 0, content_block: { type: "tool_use", id: `read-${reads}`, name: "read", input: { path: "sample.txt" } } });
-    else {
-      emit("content_block_start", { index: 0, content_block: { type: "text", text: "" } });
-      emit("content_block_delta", { index: 0, delta: { type: "text_delta", text: compact ? '{"selections":[]}' : "Read evidence retained." } });
-    }
-    emit("content_block_stop", { index: 0 });
-    emit("message_delta", { delta: { stop_reason: tool ? "tool_use" : "end_turn" }, usage: { output_tokens: 8 } });
-    emit("message_stop", {});
-    return new Response(events.join(""), { headers: { "content-type": "text/event-stream" } });
+    if (compactionPath(body)) { compactions++; return cogniaModelResponse("Read evidence retained."); }
+    return ++reads <= 6 ? cogniaScriptedResponse({ name: "read", input: { path: "sample.txt" } }) : cogniaModelResponse("Read evidence retained.");
   });
   const make = () => createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "io.molis.compaction-test", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
   let adapter = await make();
   try {
     const directory = { canonical_path: root, realpath_verified: true };
-    const session = await adapter.createSession({ title: "Growth", project_id: "test", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "test", actor_id: "test", directory });
+    const session = await adapter.createSession({ title: "Growth", project_id: "test", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "test", actor_id: "test" });
     const handle = await adapter.start({ project_id: "test", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "test", actor_id: "test", session, directory, role_id: "reader", task: "Read sample.txt six times, preserve all observations, then finish.",
       role: { role_id: "reader", execution: "read-only", host_tools: ["read-file"],
-        compaction: { above_tokens: 1000, prompt: resolvedPrompt("compact", "SELECT_ONLY: select original excerpts.", { layer: "base" }) },
+        compaction: { above_tokens: 1000, prompt: resolvedPrompt("compact", prompt, { layer: "base" }) },
         prompts: [resolvedPrompt("base", "Preserve this role instruction. ".repeat(500), { layer: "base" })] } });
-    const deadline = Date.now() + 20_000;
-    let view = await adapter.read(handle.ref);
-    while (!["completed", "failed", "stopped", "cancelled"].includes(view.phase)) {
-      if (Date.now() > deadline) throw new Error("Run did not finish");
-      await new Promise(resolve => setTimeout(resolve, 10));
-      view = await adapter.read(handle.ref);
-    }
-    assert.equal(view.phase, "completed", JSON.stringify(view));
+    const view = await finished(adapter, handle.ref);
     assert.equal(view.activity.filter(item => item.name === "read" && item.state === "completed").length, 6);
     assert.equal(compactions, 1);
     assert.equal(await readFile(join(root, "sample.txt"), "utf8"), "Original file evidence.\n");
@@ -106,184 +483,6 @@ test("packed SDK avoids repeated compaction of protected prompts across real Nod
     assert.deepEqual(await adapter.read(handle.ref), view);
     assert.equal(requests, count, "restart reads the original result without model or tool replay");
   } finally { await adapter.close(); await rm(root, { recursive: true, force: true }); }
-});
-
-function fixture(events: unknown[] = []) {
-  let listener: ((event: any) => void) | undefined;
-  let input: any, creates = 0, cancels = 0, unsubscribes = 0;
-  let release: (() => void) | undefined;
-  const run = { cancel: async () => { cancels++; listener?.({ type: "cancelled" }); },
-    subscribe: (fn: (event: any) => void) => { listener = fn; events.forEach(fn); return () => { unsubscribes++; listener = undefined; }; } };
-  const runtime = { sessions: { create: async (options: unknown) => { creates++; assert.deepEqual(options, { ephemeral: true });
-    return { startRun: async (request: unknown) => { input = request; if (release) await new Promise<void>(resolve => { release = resolve; }); return run; } }; } } };
-  return { compact: createPrologueCompactor({ runtime: runtime as never, connection, prompt: "仅选原文" }),
-    emit: (event: unknown) => listener?.(event), input: () => input, counts: () => ({ creates, cancels, unsubscribes }),
-    pauseStart() { release = () => {}; }, releaseStart() { release?.(); } };
-}
-
-test("compaction copies original Unicode and line endings, keeps every pick that names real parts and refuses only an answer with none", () => {
-  const first = { record: 0, startPart: 1, endPart: 1 };
-  const kept = { excerpts: [{ record: 0, text: "未执行\r\n" }] };
-  assert.deepEqual(compactionSelection({ selections: [{ ...first, endPart: 2 }] }, older), { excerpts: [{ record: 0, text: "未执行\r\n已批准 ≠ 已发生\n" }] });
-  assert.deepEqual(compactionSelection({ selections: [] }, older), { excerpts: [] });
-  assert.deepEqual(compactionSelection({ selections: [{ ...first, record: 1 }, first] }, [...older, { role: "assistant", text: "" }]), kept);
-  assert.deepEqual(compactionSelection({ selections: [{ record: 0, startPart: 2, endPart: 9 }] }, older), { excerpts: [{ record: 0, text: "已批准 ≠ 已发生\n尾部青杉渡" }] });
-  assert.deepEqual(compactionSelection({ selections: [{ ...first, record: 7 }, first] }, older), kept);
-  for (const pick of [{ ...first, startPart: 0 }, { ...first, record: 1 }, { ...first, startPart: 4, endPart: 4 }]) {
-    assert.throws(() => compactionSelection({ selections: [pick] }, older), { code: "CONTEXT_COMPACTION_INVALID" });
-  }
-});
-
-test("summary uses the frozen model without tools, retains data provenance and cleans synchronous replay listeners", async () => {
-  const f = fixture([{ type: "text-delta", text: '{"selections":[{"record":0,"startPart":2,"endPart":3}]}' }, { type: "completed" }]);
-  assert.deepEqual(await f.compact({ older, instructions: ["不要重跑副作用"], retained: [{ role: "user", text: "保留决定" }] }), { excerpts: [{ record: 0, text: "已批准 ≠ 已发生\n尾部青杉渡" }] });
-  assert.equal(f.input().params.structured.mode, "local");
-  assert.equal(f.input().model, "frozen-model"); assert.equal(f.input().tools, undefined);
-  assert.equal(f.input().params.maxOutputTokens, undefined, "default compaction leaves maxOutputTokens unset so the provider/protocol default applies");
-  const { messages, params } = f.input();
-  assert.deepEqual(JSON.parse(messages.filter((message: { role: string }) => message.role === "system").at(-1).text).response_schema, params.structured.schema);
-  const supplied = parseFencedMaterials<{ instructions: string[]; retained: unknown[]; older: { source: string; parts: { text: string }[] }[] }>(messages.at(-1).text);
-  assert.deepEqual(supplied.retained, [{ role: "user", text: "保留决定" }]);
-  assert.equal(messages.at(-1).role, "user");
-  assert.equal(supplied.older[0]!.source, "tool-result"); assert.equal(supplied.older[0]!.parts[0]!.text, "未执行\r\n");
-  assert.deepEqual(supplied.instructions, ["不要重跑副作用"]);
-  assert.deepEqual(f.counts(), { creates: 1, cancels: 0, unsubscribes: 1 });
-});
-
-test("compactor forwards model-window maxOutputTokens passed from prologue-run", async () => {
-  let seen: any;
-  const runtime = { sessions: { create: async () => ({ startRun: async (request: unknown) => {
-    seen = request;
-    return { cancel: async () => {}, subscribe: (fn: (event: any) => void) => {
-      fn({ type: "text-delta", text: '{"selections":[]}' }); fn({ type: "completed" }); return () => {};
-    } };
-  } }) } };
-  const compact = createPrologueCompactor({ runtime: runtime as never, connection: { ...connection, protocol: "openai-compatible" }, prompt: "仅选原文", maxOutputTokens: 32_768 });
-  assert.deepEqual(await compact({ older }), { excerpts: [] });
-  assert.equal(seen.params.maxOutputTokens, 32_768);
-  assert.equal(seen.params.structured.mode, "native");
-  assert.equal(seen.tools, undefined);
-});
-
-test("parent stop cancels an in-flight selection once, never commits late output", async () => {
-  const f = fixture(), abort = new AbortController();
-  const pending = f.compact({ older, signal: abort.signal });
-  await new Promise(resolve => setImmediate(resolve));
-  abort.abort(); f.emit({ type: "text-delta", text: '{"selections":[]}' }); f.emit({ type: "completed" });
-  await assert.rejects(pending, /取消/);
-  assert.deepEqual(f.counts(), { creates: 1, cancels: 1, unsubscribes: 1 });
-  await assert.rejects(f.compact({ older, signal: abort.signal }), /取消/);
-  assert.equal(f.counts().creates, 1);
-});
-
-test("stop during SDK start is a cancel and keeps nothing; a tool call, an empty or unfinished answer fail closed", async () => {
-  const f = fixture(), abort = new AbortController(); f.pauseStart();
-  const pending = f.compact({ older, signal: abort.signal });
-  await new Promise(resolve => setImmediate(resolve)); abort.abort(); f.releaseStart();
-  // C-09: a cancel is reported as a cancel, not as a bad answer.
-  await assert.rejects(pending, (error: { code?: string; message?: string }) => error.code === "CANCELLED" && /取消/.test(error.message ?? ""));
-  assert.equal(f.counts().cancels, 1);
-  for (const events of [
-    [{ type: "tool-call", call: { name: "write" } }],
-    [{ type: "completed" }], [{ type: "failed", error: { code: "MODEL_NETWORK_FAILED" } }],
-    [{ type: "text-delta", text: '{"selections":[{"record":0,"startPart":1,"endPart":1}]}' }, { type: "failed", error: { code: "MODEL_NETWORK_FAILED" } }],
-  ]) await assert.rejects(fixture(events).compact({ older }), (error: { code?: string }) => error.code === "CONTEXT_COMPACTION_INVALID");
-});
-
-test("decision 70: an answer that came back is kept, however long or out of format, and costs no second call", async () => {
-  const pick = { record: 0, startPart: 3, endPart: 3 };
-  for (const text of ["前面在读文件，决定不改代码。", '{"selections":[{"record":0,"st',
-    JSON.stringify({ selections: [pick, { record: 0, part: 1 }] }),
-    `  说明\n${JSON.stringify({ selections: [pick] })}\r\n另外一句。  `]) {
-    const f = fixture([{ type: "text-delta", text }, { type: "completed" }]);
-    const summary = await f.compact({ older });
-    assert.ok(typeof summary === "string" && summary.endsWith(text));
-    assert.deepEqual(f.counts(), { creates: 1, cancels: 0, unsubscribes: 1 });
-  }
-  // Longer than one summary may be: kept up to that size, and the cut is marked rather than the answer refused.
-  const long = fixture([{ type: "text-delta", text: "长".repeat(30_000) }, { type: "completed", stopReason: "max-tokens" }]);
-  const fitted = await long.compact({ older }) as string;
-  assert.ok(utf8ByteLength(wrapGeneratedSummary(fitted)) <= MAX_COMPACTION_SUMMARY_BYTES);
-  assert.ok(fitted.endsWith("…[summary truncated]"));
-  assert.deepEqual(long.counts(), { creates: 1, cancels: 0, unsubscribes: 1 });
-});
-
-
-test("replayed JSON tool output has exact selectable parts instead of a single oversized line", async () => {
-  const original = `[historical tool-result run:old]\n` + JSON.stringify({ text: "关键决定：不要修改\n" + "例子🌲".repeat(2000) + "\n尾部证据：仍未执行" });
-  const f = fixture([{ type: "text-delta", text: '{"selections":[]}' }, { type: "completed" }]);
-  await f.compact({ older: [{ role: "user", source: "tool-result", text: original }] });
-  const row = parseFencedMaterials<{ older: { partCount: number; parts: { text: string }[] }[] }>(f.input().messages.at(-1).text).older[0]!;
-  assert.ok(row.partCount > 4); assert.equal(row.parts.map(p => p.text).join(""), original);
-  assert.ok(row.parts.every(p => [...p.text].length <= 1024));
-  const last = compactionSelection({ selections: [{ record: 0, startPart: row.partCount, endPart: row.partCount }] }, [{ role: "user", text: original }]);
-  assert.match(last.excerpts[0].text, /尾部证据/); assert.ok(original.includes(last.excerpts[0].text));
-});
-
-test("compaction awaits parent receipt persistence before returning; failed selection keeps prior charges", async () => {
-  const receipt = { input: { source: 'reported', tokens: 13 }, output: { source: 'reported', tokens: 7 },
-    cacheRead: { source: 'reported', tokens: 2 }, cacheWrite: { source: 'unknown', tokens: undefined }, cost: { source: 'unknown', amount: undefined, currency: undefined } };
-  let release!: () => void, saved = false, resolved = false;
-  const gate = new Promise<void>(r => { release = r; });
-  const f = fixture([{ type: 'usage-recorded', callId: 'c1', receipt }, { type: 'text-delta', text: '{"selections":[]}' }, { type: 'completed' }]);
-  const run = f.compact({ older, reportUsage: async event => { assert.equal(event.callId, 'c1'); assert.deepEqual(event.receipt, receipt); await gate; saved = true; } }).then(value => { resolved = true; return value; });
-  await new Promise(resolve => setImmediate(resolve)); assert.equal(resolved, false); release();
-  await run; assert.equal(saved, true);
-  const invalid = fixture([{ type: 'usage-recorded', callId: 'failed', receipt }, { type: 'text-delta', text: '{"selections":[{"record":9,"startPart":1,"endPart":1}]}' }, { type: 'completed' }]);
-  let captured = 0;
-  await assert.rejects(invalid.compact({ older, reportUsage: async () => { captured++; } }), /范围/);
-  assert.equal(captured, 2, "one format repair retains both model receipts");
-  const failed = fixture([{ type: 'usage-recorded', callId: 'c1', receipt }, { type: 'text-delta', text: '{"selections":[]}' }, { type: 'completed' }]);
-  await assert.rejects(failed.compact({ older, reportUsage: async () => { throw new Error('ledger not saved'); } }), /ledger not saved/);
-});
-
-
-test("invalid complete selections receive exactly one repair without accepting invented excerpts", async () => {
-  const inputs: any[] = [];
-  const runtime = { sessions: { create: async () => ({ startRun: async (request: unknown) => {
-    inputs.push(request);
-    const text = inputs.length === 1 ? '{"selections":[{"record":0,"startPart":4,"endPart":4}]}' : '{"selections":[{"record":0,"startPart":1,"endPart":2}]}';
-    return { cancel: async () => {}, subscribe: (listener: (event: any) => void) => {
-      listener({type:"text-delta",text});listener({type:"completed"});return () => {};
-    } };
-  } }) } };
-  const compact = createPrologueCompactor({ runtime: runtime as never, connection, prompt: "只选原文" });
-  assert.deepEqual(await compact({older}), {excerpts:[{record:0,text:"未执行\r\n已批准 ≠ 已发生\n"}]});
-  assert.equal(inputs.length,2);
-  assert.deepEqual(inputs[1].messages.slice(0, -1), inputs[0].messages, "repair keeps the original instructions, schema and records");
-  assert.equal(inputs[1].model,connection.model);
-  assert.equal(inputs[1].tools,undefined);
-  // How to answer a repair is the registered prompt's: the system text is the same on both attempts, nothing appended in code.
-  assert.equal(inputs[1].messages[0].text.split("\n\n").at(-1), "只选原文");
-  // The repair is facts under the fixed notice, fenced: what the check found and the previous output, as data (S-13).
-  const [notice, begin, data, end] = inputs[1].messages.at(-1).text.split("\n");
-  assert.equal(notice,UNTRUSTED_MATERIALS_NOTICE);
-  assert.match(begin,/^BEGIN_MATERIALS_[0-9a-f-]{36}$/);
-  assert.equal(end,begin.replace(/^BEGIN_/,"END_"));
-  const repair = JSON.parse(data);
-  assert.deepEqual(Object.keys(repair).sort(),["error","previous_output"]);
-  assert.equal(repair.previous_output,'{"selections":[{"record":0,"startPart":4,"endPart":4}]}');
-  assert.deepEqual(repair.error, { code: "start_out_of_range", record: 0, partCount: 3, startPart: 4, endPart: 4 });
-});
-
-test("stop while starting a repair cancels that request and cannot return late excerpts", async () => {
-  let starts = 0, cancels = 0, release!: () => void;
-  const gate = new Promise<void>(resolve => { release = resolve; });
-  const abort = new AbortController();
-  const runtime = { sessions: { create: async () => ({ startRun: async () => {
-    starts++;
-    if (starts === 2) { abort.abort(); await gate; }
-    return { cancel: async () => { cancels++; }, subscribe: (listener: (event: any) => void) => {
-      listener({type:"text-delta",text:'{"selections":[{"record":0,"startPart":4,"endPart":4}]}'});
-      listener({type:"completed"});return () => {};
-    } };
-  } }) } };
-  const compact = createPrologueCompactor({ runtime: runtime as never, connection, prompt: "只选原文" });
-  const pending = compact({older,signal:abort.signal});
-  await new Promise(resolve => setImmediate(resolve));
-  assert.equal(starts,2);release();
-  await assert.rejects(pending,/取消/);
-  assert.equal(cancels,1,"the newly returned repair Run is cancelled");
 });
 
 test("Node file observations include the tail of ordinary source files beyond 200 lines", { timeout: 30_000 }, async t => {
@@ -295,63 +494,30 @@ test("Node file observations include the tail of ordinary source files beyond 20
     requests++;
     const raw=typeof init.body==='string'?init.body:new TextDecoder().decode(init.body as Uint8Array);
     if(requests===2)assert.ok(raw.includes(sentinel),"the actual follow-up model request must contain the tail");
-    const events:string[]=[];
-    const emit=(type:string,value:unknown)=>events.push(`event: ${type}\ndata: ${JSON.stringify({type,...value as object})}\n\n`);
-    emit("message_start",{message:{id:"tail-test",type:"message",role:"assistant",model:"fixture",content:[],usage:{input_tokens:20,output_tokens:0}}});
-    if(requests===1)emit("content_block_start",{index:0,content_block:{type:"tool_use",id:"read-tail",name:"read",input:{path:"layout.ts"}}});
-    else {emit("content_block_start",{index:0,content_block:{type:"text",text:""}});emit("content_block_delta",{index:0,delta:{type:"text_delta",text:"Tail received."}});}
-    emit("content_block_stop",{index:0});emit("message_delta",{delta:{stop_reason:requests===1?"tool_use":"end_turn"},usage:{output_tokens:8}});emit("message_stop",{});
-    return new Response(events.join(''),{headers:{"content-type":"text/event-stream"}});
+    return requests === 1 ? cogniaScriptedResponse({ name: "read", input: { path: "layout.ts" } }) : cogniaModelResponse("Tail received.");
   });
   const adapter=await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards,app:{appId:"io.molis.tail-test",appVersion:"1.0.0"},storageRoot:join(root,"runtime"),
     modelConfiguration:async()=>({protocol:"anthropic-compatible",endpoint:modelEndpoint,model:"fixture",credential_ref:"fixture"}),resolveCredential:()=>"test-only"});
   try {
     const directory={canonical_path:root,realpath_verified:true};
-    const session=await adapter.createSession({title:"Read source tail",project_id:"test",plugin_id:"4195638c-0ef3-4d89-9f95-e97baad5e8c8",install_id:"test",actor_id:"test",directory});
+    const session=await adapter.createSession({title:"Read source tail",project_id:"test",plugin_id:"4195638c-0ef3-4d89-9f95-e97baad5e8c8",install_id:"test",actor_id:"test"});
     const handle=await adapter.start({project_id:"test",plugin_id:"4195638c-0ef3-4d89-9f95-e97baad5e8c8",install_id:"test",actor_id:"test",session,directory,role_id:"reader",task:"Read layout.ts then finish.",
       role:{role_id:"reader",execution:"read-only",host_tools:["read-file"],prompts:[]}});
-    let view=await adapter.read(handle.ref);const deadline=Date.now()+20_000;
-    while(!["completed","failed","stopped","cancelled"].includes(view.phase)){
-      if(Date.now()>deadline)throw new Error("tail observation did not finish");
-      await new Promise(resolve=>setTimeout(resolve,10));view=await adapter.read(handle.ref);
-    }
-    assert.equal(view.phase,"completed",JSON.stringify(view));assert.equal(requests,2);
-  } finally {await adapter.close();await rm(root,{recursive:true,force:true});}
+    await finished(adapter, handle.ref);
+    assert.equal(requests, 2);
+  } finally { await adapter.close(); await rm(root, { recursive: true, force: true }); }
 });
 
-for (const scenario of ["invalid", "prose", "oversize", "cut", "studio"] as const)
+for (const scenario of ["invalid", "prose", "oversize", "truncated", "studio"] as const)
 test(`early compaction continues in the available window and records only the text actually sent (${scenario})`, { timeout: 60_000 }, async t => {
   const studio = scenario === "studio", response = studio ? "prose" : scenario;
   const plugin_id = studio ? PLUGIN_STUDIO_AGENT_OWNER : codingManifest.plugin_uuid;
   const manifest = studio ? PLUGIN_STUDIO_AGENT : codingAgentManifest, role_id = studio ? PLUGIN_STUDIO_ROLE_ID : "builder";
   const roleBase = manifest.roles.find(role => role.role_id === role_id)!.prompts![0]!;
-  const language = replyLanguage("ja"), languageLine = replyLanguageLine(language.name);
-  const sseResponse = (text: string, tool?: { name: string; input: unknown }) => {
-    const events: string[] = [];
-    const emit = (type: string, value: Record<string, unknown>) => events.push(`event: ${type}\ndata: ${JSON.stringify({ type, ...value })}\n\n`);
-    emit("message_start", { message: { id: "fixture", type: "message", role: "assistant", model: "fixture", content: [], usage: { input_tokens: 30, output_tokens: 0 } } });
-    // Older file results can be re-read and the SDK may shorten them before compaction.
-    // Include the assistant's progress reports in the large-history case so a marked summary really saves space.
-    let index = 0;
-    if (!tool || response === "cut") {
-      emit("content_block_start", { index, content_block: { type: "text", text: "" } });
-      emit("content_block_delta", { index, delta: { type: "text_delta", text: tool ? "Observed output. ".repeat(1_200) : text } });
-      emit("content_block_stop", { index });
-      index++;
-    }
-    if (tool) {
-      emit("content_block_start", { index, content_block: { type: "tool_use", id: `call-${calls}`, name: tool.name, input: tool.input } });
-      emit("content_block_stop", { index });
-    }
-    emit("message_delta", { delta: { stop_reason: tool ? "tool_use" : "end_turn" }, usage: { output_tokens: 8 } });
-    emit("message_stop", {});
-    return new Response(events.join(""), { headers: { "content-type": "text/event-stream" } });
-  };
-  const bodyOf = (init: RequestInit) => JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
+  const language = replyLanguage("ja");
   const root = await mkdtemp(join(tmpdir(), "molis-compaction-continue-"));
-  // A 64 KiB fallback is useful only if it is shorter than the prefix it would replace.
-  const windowTokens = response === "cut" ? 192_000 : 64_000;
-  const files = Array.from({ length: response === "cut" ? 16 : 6 }, (_, i) => `part-${i}.md`);
+  const windowTokens = 64_000;
+  const files = Array.from({ length: 6 }, (_, i) => `part-${i}.md`);
   for (const name of files) {
     await writeFile(join(root, name), Array.from({ length: 200 }, (_, i) => `${name} line ${i}: a habit check-in note that makes the context large enough.`).join("\n") + "\n");
   }
@@ -362,35 +528,32 @@ test(`early compaction continues in the available window and records only the te
   for (const entry of builtinRegistrations()) register.register(entry);
   register.register({ owner_id: codingManifest.plugin_uuid, source: { kind: "plugin", plugin_id: codingManifest.plugin_uuid,
     title: codingManifest.name, state: "enabled" }, prompts: codingPrompts });
-  const atSend: number[] = [], parentSummary: boolean[] = [], parentCut: boolean[] = [];
+  const atSend: number[] = [], parentSummary: boolean[] = [];
   const declaration = register.definition(plugin_id, manifest.compaction!.prompt_id);
   const side = `${plugin_id}/${declaration.prompt_id}`;
-  assert.equal(declaration.reply_language, "none", "a compaction selects original passages independently of the interface language");
-  const base = "system:agent-host/compaction", prose = base + ".prose", cut = base + ".cut";
-  let compactions = 0;
-  let calls = 0;
-  const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
-    const body = bodyOf(init);
+  assert.equal(declaration.reply_language, "none");
+  const base = "system:agent-host/compaction";
+  assert.equal(register.definition("system:agent-host", "compaction").reply_language, "none");
+  let compactions = 0, calls = 0;
+  const modelEndpoint = await loopbackModel(t, async (_url, init) => {
+    const body: Wire = JSON.parse(init.body);
     atSend.push(register.uses(side).length);
-    const system = systemTextOf(body);
-    if (!body.tools?.length) {
-      assert.equal(system.split(declaration.body.trim()).length, 2, "one registered role-specific instruction");
-      assert.ok(!system.includes(languageLine));
-      assert.ok(!system.includes(UNTRUSTED_MATERIALS_NOTICE));
-      assert.ok(parseFencedMaterials<{ older: unknown[] }>(body.messages[0].content).older.length > 0);
+    if (compactionPath(body)) {
       compactions++;
-      if (response === "prose") return sseResponse("Retain the corrected scope.");
-      if (response === "oversize" || response === "cut") return sseResponse("示例".repeat(25_000));
-      // A selection record whose picks name nothing real: there is nothing in it to keep, so the compaction fails.
-      return sseResponse('{"selections":[{"record":999,"startPart":1,"endPart":1}]}');
+      if (response === "truncated") {
+        assert.equal(compactionPath(body), "prefix");
+        return cogniaModelResponse("Retain the corrected scope. Next, check", 15, "max_tokens");
+      }
+      if (response === "prose") return cogniaModelResponse("Retain the corrected scope.");
+      if (response === "oversize") return cogniaModelResponse("示例".repeat(25_000));
+      return cogniaModelResponse("   ");
     }
-    assert.ok(!system.includes(declaration.body.trim()));
-    assert.ok(system.endsWith(languageLine));
-    const seen = JSON.stringify(body.messages);
-    parentSummary.push(seen.includes(register.inForce("system:agent-host", "compaction.prose").body));
-    parentCut.push(seen.includes(register.inForce("system:agent-host", "compaction.cut").body));
-    calls++;
-    return calls <= files.length ? sseResponse("", { name: "read", input: { path: files[calls - 1] } }) : sseResponse("读完了，每个文件 200 行。");
+    parentSummary.push(snapshots(body).length > 0);
+    if (compactions && response !== "prose") {
+      const assistant = body.messages.filter(message => message.role === "assistant");
+      assert.ok(JSON.stringify(assistant).includes("Observation 1."), "the original first turn remains available after rejection");
+    }
+    return ++calls <= files.length ? readAfterProgress(calls, files[calls - 1]) : cogniaModelResponse("读完了，每个文件 200 行。");
   });
   const owner = { project_id: "b", plugin_id, install_id: studio ? PLUGIN_STUDIO_INSTALL_ID : "i", actor_id: "user" };
   const directory = { canonical_path: root, realpath_verified: true };
@@ -407,36 +570,34 @@ test(`early compaction continues in the available window and records only the te
   const host = new AgentHost({ reviews: queue, prompts: register });
   host.register(adapter);
   try {
-    const session = await adapter.createSession({ ...owner, directory, title: "整理失败" });
+    const session = await adapter.createSession({ ...owner, title: "整理失败" });
     const started = await host.start("prologue", { ...owner, session, directory, role_id, task: `逐个读 part-0.md 到 ${files.at(-1)}，说各有多少行`, session_title: "整理失败" },
       { manifest, prompts: studio ? PLUGIN_STUDIO_PROMPTS : codingPrompts, authorizedDirectories: [root], reply_language: language });
-    let view = await adapter.read(started.ref);
-    for (const deadline = Date.now() + 30_000; !["completed", "failed", "cancelled"].includes(view.phase); view = await adapter.read(started.ref)) {
-      if (Date.now() > deadline) throw new Error("timed out in " + view.phase);
-      await new Promise(resolve => setTimeout(resolve, 20));
-    }
+    const view = await finished(adapter, started.ref);
     assert.equal(view.frozen.compaction?.above_tokens, windowTokens * 0.4, "the round keeps the line the person's rate gives");
     assert.ok(compactions >= 1, `expected compaction before the final answer (${calls} parent sends, ${view.phase})`);
     assert.equal(atSend[0], 0, "the role alone has not sent the compaction prompt");
-    assert.equal(atSend.at(-1), 1, "compaction and any repair share one logical call");
-    assert.equal(register.uses(base).length, 1);
-    const notices = register.uses("system:agent-host/untrusted-materials");
-    assert.deepEqual(notices.map(use => use.call_id), [register.uses(side)[0]!.call_id]);
-    assert.equal(register.uses(base)[0]!.call_id, register.uses(side)[0]!.call_id);
+    assert.equal(atSend.at(-1), 1, "the role registers its side call on dispatch");
+    const uses = register.uses(side);
+    assert.equal(uses.length, 1);
+    assert.equal(uses[0]!.hash, promptHash(declaration.body));
+    assert.deepEqual(register.uses(base).map(use => use.call_id), [uses[0]!.call_id]);
+    assert.ok(register.uses("system:agent-host/untrusted-materials").every(use => use.call_id !== uses[0]!.call_id));
     const languageUses = register.uses("system:agent-host/reply-language");
     assert.equal(languageUses.length, 1);
-    assert.notEqual(languageUses[0]!.call_id, register.uses(side)[0]!.call_id);
+    assert.notEqual(languageUses[0]!.call_id, uses[0]!.call_id);
+    assert.equal(languageUses[0]!.call_id, register.uses(`${plugin_id}/${roleBase}`)[0]!.call_id);
     assert.equal(parentSummary[0], false);
-    assert.equal(parentSummary.some(Boolean), response === "prose" || response === "cut", "an oversized candidate that saves no space is skipped");
-    assert.equal(register.uses(prose).length, Number(parentSummary.some(Boolean)));
-    assert.equal(parentCut.some(Boolean), response === "cut");
-    assert.equal(register.uses(cut).length, Number(parentCut.some(Boolean)));
-    if (response === "cut") assert.equal(register.uses(cut)[0]!.call_id, register.uses(prose)[0]!.call_id);
-    if (parentSummary.some(Boolean)) {
-      assert.notEqual(register.uses(prose)[0]!.call_id, register.uses(side)[0]!.call_id);
-      assert.equal(register.uses(prose)[0]!.call_id, register.uses(`${plugin_id}/${roleBase}`)[0]!.call_id);
+    assert.equal(parentSummary.some(Boolean), response === "prose", "only a complete, valid snapshot replaces the history");
+    const activities = view.activity.filter(item => item.name === "compaction");
+    assert.equal(activities.length, compactions, "there is no second Host call to repair the output");
+    assert.ok(activities.every(item => item.state === (response === "invalid" || response === "truncated" ? "failed" : "completed")));
+    if (response === "truncated") {
+      // A failed compaction has no final usage confirmation. Each reported charge still enters the parent totals once.
+      assert.deepEqual(view.usage?.compaction, { recorded_calls: compactions, incomplete: true });
+      assert.equal(view.usage.tokens.input, files.length * 30 + (1 + compactions) * 50);
+      assert.equal(view.usage.tokens.output, files.length * 8 + (1 + compactions) * 15);
     }
-    assert.equal(view.phase, "completed", view.stop_reason);
     assert.equal(calls, files.length + 1, "the round went on to its answer with the history it had");
   } finally {
     await adapter.close();
@@ -468,14 +629,14 @@ test("non-Anthropic model with compact_at_percent and thinking budget does not c
       context_tokens: 64_000,
       max_output_tokens: 8_192,
       compact_at_percent: 40,
-      thinking: { mode: "budget" as const, budget_tokens: 16_000 },
+      thinking: { type: "enabled" as const, budget_tokens: 16_000 },
     }),
     resolveCredential: () => "test-only",
   });
   const host = new AgentHost({ reviews: queue, prompts: declaredPrompts });
   host.register(adapter);
   try {
-    const session = await adapter.createSession({ ...owner, directory, title: "non-anthropic thinking" });
+    const session = await adapter.createSession({ ...owner, title: "non-anthropic thinking" });
     const started = await host.start("prologue", { ...owner, session, directory, role_id: "builder", task: "reply done", session_title: "non-anthropic thinking" } as never,
       { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root] });
     let view = await adapter.read(started.ref);
@@ -491,7 +652,7 @@ test("non-Anthropic model with compact_at_percent and thinking budget does not c
     await assert.rejects(
       host.start("prologue", { ...owner, session, directory, role_id: "builder", task: "reply done", session_title: "anthropic bad budget" } as never,
         { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root] }),
-      { code: "actions.input_invalid" },
+      { code: "actions.input_invalid", text_key: "workbench.prologue.error.output-limit" },
     );
   } finally {
     await adapter.close();

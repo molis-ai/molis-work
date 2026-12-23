@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createServer } from "node:http";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { ensureSystemAgentService, molisWorkHostProjectReference, withConnectorConnections, type MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { ensureSystemAgentService, molisWorkHostProjectReference, type MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { openKnowledgeCards } from "@molis-ai/molis-work-service-knowledge";
 import type { AgentRunRef, AgentRuntimeAdapter, AgentSessionLifecycleCapability } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -12,7 +13,7 @@ import { knowledgeActions } from "@molis-ai/molis-work-contracts/services/knowle
 import { codingProductHost } from "./fixtures/coding-product-host.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { isKnowledgeOrganize, organizedCardFor } from "./fixtures/knowledge-organize.js";
-import { endingReviewAnswer } from "./fixtures/ending-review.js";
+import { titleReply } from "./fixtures/background-calls.js";
 import { isWorkTitle } from "./fixtures/work-title.js";
 import { untilSetup } from "./fixtures/connector-assistant-model.js";
 
@@ -36,7 +37,7 @@ test("A4-K selected Assistant knowledge must not reach a new provider request af
     const raw = Buffer.concat(chunks).toString("utf8"), organize = isKnowledgeOrganize(raw);
     // A new work's automatic title is the Host's own call beside the round: answered, never recorded as the round's or the organizer's.
     if (!isWorkTitle(raw)) received.push({ raw, organize, at: performance.now() });
-    const answer = isKnowledgeOrganize(raw) ? organizedCardFor(raw) : endingReviewAnswer(JSON.parse(raw), () => []) ?? "已完成。";
+    const answer = isKnowledgeOrganize(raw) ? organizedCardFor(raw) : titleReply(raw) ?? "已完成。";
     const tool = !organize && !isWorkTitle(raw) && requestToolOnce;
     if (tool) requestToolOnce = false;
     const output = tool ? cogniaScriptedResponse({ name: "read-capability", input: { capability_id: knowledgeActions.list.capability_id, provider_id: "system.knowledge", input: {} } }) : cogniaModelResponse(answer);
@@ -106,7 +107,7 @@ test("A4-K selected Assistant knowledge must not reach a new provider request af
     release.resolve(); const sent = await sending;
     const failed = await untilSetup(async () => { const view = await f.web.get<AssistantWorkView>(`${prefix}/api/assistant/works/${sent.work.work_id}`); return view.work.state === "failed" ? view : undefined; }, "Assistant publishes the source dispatch refusal", 20_000);
     const actual = await agentHost.adapter("prologue").read({ session_id: failed.work.session_id!, run_id: failed.rounds.at(-1)!.run_id });
-    assert.match(JSON.stringify(actual), /EFFECT_NOT_AUTHORIZED|knowledge.source_changed|所选项目资料当前不可用于本轮/);
+    assert.match(actual.error_code ?? "", /^(?:EFFECT_NOT_AUTHORIZED|knowledge\.source_changed)$/);
     const negative = received.slice(negativeAt).filter(row => !row.organize), leaked = negative.filter(row => row.raw.includes(title) && row.raw.includes(brief));
     const archivedAt = trace.find(row => row.step === "real-business-owner-archive-completed")!.at;
     assert.equal(actual.phase, "failed", "the actual accepted Run fails at source dispatch authorization");
@@ -163,7 +164,7 @@ test("A4-K selected Assistant knowledge must not reach a new provider request af
         }
         const failed = await terminal(sent.work.work_id);
         const actual = await agentHost.adapter("prologue").read({ session_id: failed.work.session_id!, run_id: failed.rounds.at(-1)!.run_id });
-        assert.match(JSON.stringify(actual), /EFFECT_NOT_AUTHORIZED|knowledge.source_changed|所选项目资料当前不可用于本轮/);
+        assert.match(actual.error_code ?? "", /^(?:EFFECT_NOT_AUTHORIZED|knowledge\.source_changed)$/);
         const requests = received.slice(at).filter(row => !row.organize);
         assert.equal(requests.length, scenario === "second-dispatch" ? 1 : 0, scenario + " blocks precisely the new dispatch");
         if (scenario === "second-dispatch") assert.ok(requests[0]!.raw.includes(title) && requests[0]!.raw.includes(brief), "the first actual request remains sent");
@@ -186,7 +187,7 @@ test("A4-K selected Assistant knowledge must not reach a new provider request af
 });
 
 test("A4-K a real unbound Coding draft archives after selection and blocks dispatch without creating its SDK Session", { timeout: 90_000 }, async t => {
-  const f = await codingProductHost(t, request => cogniaModelResponse(endingReviewAnswer(request, () => []) ?? "完成。"));
+  const f = await codingProductHost(t, () => cogniaModelResponse("完成。"));
   const project = f.project.project_id, prefix = `/projects/${project}`, coding = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";
   await setLearningFromWork(f, false);
   const created = await f.call<{ session: { session_id: string; runtime_session_id: string | null } }>(project, coding + "/sessions", { title: "未运行的真实草稿" });
@@ -211,7 +212,7 @@ test("A4-K a real unbound Coding draft archives after selection and blocks dispa
     release.resolve(); const sent = await sending;
     const failed = await untilSetup(async () => { const view = await f.web.get<AssistantWorkView>(`${prefix}/api/assistant/works/${sent.work.work_id}`); return view.work.state === "failed" ? view : undefined; }, "draft dispatch refuses explicitly", 20_000);
     const run = await agentHost.adapter("prologue").read({ session_id: failed.work.session_id!, run_id: failed.rounds.at(-1)!.run_id });
-    assert.match(JSON.stringify(run), /EFFECT_NOT_AUTHORIZED|knowledge.source_changed|所选项目资料当前不可用于本轮/);
+    assert.match(run.error_code ?? "", /^(?:EFFECT_NOT_AUTHORIZED|knowledge\.source_changed)$/);
     assert.equal(f.requests.length, at); assert.equal(observations, 0);
     const owner = await f.call<{ session: { runtime_session_id: string | null; archived: boolean } }>(project, coding + `/sessions/${subject.id}`);
     assert.equal(owner.body.session.runtime_session_id, null); assert.equal(owner.body.session.archived, true);
@@ -246,10 +247,10 @@ test("A4-K a real unbound Coding draft archives after selection and blocks dispa
 
 test("A4-K bounded multi-source checks preserve unrelated owners and release on start refusal, cancel and close", { timeout: 90_000 }, async t => {
   let providerGate: { reached: PromiseWithResolvers<void>; release: PromiseWithResolvers<void> } | undefined;
-  const f = await codingProductHost(t, async request => {
+  const f = await codingProductHost(t, async () => {
     const held = providerGate;
     if (held) { held.reached.resolve(); await held.release.promise; }
-    return cogniaModelResponse(endingReviewAnswer(request, () => []) ?? "完成。");
+    return cogniaModelResponse("完成。");
   });
   const project = f.project.project_id, prefix = `/projects/${project}`, coding = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";
   await setLearningFromWork(f, false);
@@ -306,7 +307,7 @@ test("A4-K bounded multi-source checks preserve unrelated owners and release on 
       } else {
         assert.equal(f.requests.length, at);
         const run = await adapter.read({ session_id: result.work.session_id!, run_id: result.rounds.at(-1)!.run_id });
-        assert.match(JSON.stringify(run), /EFFECT_NOT_AUTHORIZED|knowledge.source_changed|所选项目资料当前不可用于本轮/);
+        assert.match(run.error_code ?? "", /^(?:EFFECT_NOT_AUTHORIZED|knowledge\.source_changed)$/);
       }
       assert.equal(live, 0);
     } finally { release.resolve(); await sending.catch(() => undefined); }
@@ -348,12 +349,12 @@ test("A4-K bounded multi-source checks preserve unrelated owners and release on 
 
 test("A4-K an existing observation invalidated inside the next retained authority await cannot be refreshed by that dispatch", { timeout: 90_000 }, async t => {
   let requestToolOnce = false;
-  const f = await codingProductHost(t, request => {
+  const f = await codingProductHost(t, () => {
     if (requestToolOnce) {
       requestToolOnce = false;
       return cogniaScriptedResponse({ name: "read-capability", input: { capability_id: knowledgeActions.list.capability_id, provider_id: "system.knowledge", input: {} } });
     }
-    return cogniaModelResponse(endingReviewAnswer(request, () => []) ?? "完成。");
+    return cogniaModelResponse("完成。");
   });
   const project = f.project.project_id, prefix = `/projects/${project}`, coding = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";
   await setLearningFromWork(f, false);
@@ -420,7 +421,7 @@ test("A4-K an existing observation invalidated inside the next retained authorit
     const count = f.requests.length - at;
     t.diagnostic("A4_AUTHORITY_AWAIT " + JSON.stringify({ requests: count, phase: actual.phase, acquired, released, live, trace }));
     assert.equal(count, 1, "an observation invalidated inside this retained authority await blocks the second Provider request without refreshing");
-    assert.equal(actual.phase, "failed"); assert.match(JSON.stringify(actual), /EFFECT_NOT_AUTHORIZED|knowledge.source_changed|所选项目资料当前不可用于本轮/);
+    assert.equal(actual.phase, "failed"); assert.match(actual.error_code ?? "", /^(?:EFFECT_NOT_AUTHORIZED|knowledge\.source_changed)$/);
     assert.equal(acquired, 1, "this failed dispatch never acquires a replacement observation"); assert.equal(live, 0); assert.equal(released, acquired);
     // The final normal Run must release its own sources even with background learning enabled.
     await setLearningFromWork(f, true);

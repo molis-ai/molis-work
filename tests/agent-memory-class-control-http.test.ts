@@ -8,14 +8,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { MolisWorkLocalHost, ModelProviderStore, ensureSystemAgentService, withConnectorConnections, workspaceRefFor } from "@molis-ai/molis-work-app-local-host";
+import { ensureSystemAgentService, ModelProviderStore, MolisWorkLocalHost, workspaceRefFor } from "@molis-ai/molis-work-app-local-host";
+import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { LocalSqliteStorage, createFileSecretStore, resetSecretStoreCache, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentRunRef, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { MEMORY_PERMISSIONS, MEMORY_PROVIDER_ID, memoryActions, type MemoryClassRestriction } from "@molis-ai/molis-work-contracts/services/memory";
 import { grantMcpAction } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
-import { asideReply } from "./fixtures/ending-review.js";
+import { asideReply } from "./fixtures/background-calls.js";
 import { memorySelectionAnswer } from "./fixtures/memory-selection-answer.js";
 import { serveTestHost } from "./fixtures/test-home.js";
 
@@ -136,7 +137,7 @@ for (const readAction of [memoryActions.list, memoryActions.recall]) test(`produ
     intent: "discuss", task: "请调用所选能力查看项目记忆。", workspace_id: output.workspace_id,
     action_tools: [action], provider_id: "fixture", model_id: "fixture-model",
   })).run;
-  // Coding's real routes call the plugin-only readSession/readRun/wait Actions, including their strict output schemas.
+  // Coding's real routes call the plugin-only readSession/readRun Actions, including their strict output schemas.
   const read = async (ref: AgentRunRef) => {
     const timeline = await web.get<{ runs: AgentRunView[] }>(`${coding}/sessions/${session.session_id}`);
     const view = timeline.runs.find(item => item.ref.run_id === ref.run_id);
@@ -144,10 +145,7 @@ for (const readAction of [memoryActions.list, memoryActions.recall]) test(`produ
     return view;
   };
   const finish = (ref: AgentRunRef): Promise<AgentRunView> => until(async () => {
-    const result = await web.get<{ version: string; runs: AgentRunView[] }>(`${coding}/sessions/${session.session_id}/runs/${ref.run_id}/live?timeout=0`);
-    assert.ok(result.version, "the public wait returns its original observation version");
-    const view = result.runs.find(item => item.ref.run_id === ref.run_id);
-    assert.ok(view, "the public wait must return the requested Run");
+    const view = await read(ref);
     return ["completed", "failed", "stopped", "cancelled"].includes(view.phase) ? view : undefined;
   });
   const old = await start();
@@ -160,7 +158,7 @@ for (const readAction of [memoryActions.list, memoryActions.recall]) test(`produ
   releaseFirst.resolve();
   const oldView = await finish(old.ref);
   assert.equal(oldView.phase, "completed", oldView.stop_reason ?? undefined);
-  assert.deepEqual(oldView.class_restrictions?.project, [restriction], "the public wait keeps the original Run policy after settings reopen");
+  assert.deepEqual(oldView.class_restrictions?.project, [restriction], "the round keeps its original policy after settings reopen");
   assert.equal(oldView.memory_scene, "coding");
   assert.ok(oldView.activity.some(item => item.name === toolNames[0]), "the old Run really invoked its selected action");
   const toolResults = (index: number) => requests[index]!.flatMap(request => request.messages.flatMap(message =>

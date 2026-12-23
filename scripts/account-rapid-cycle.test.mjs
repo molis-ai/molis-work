@@ -45,7 +45,7 @@ async function verified(phone){
  await browserCookie();await readControl();let state=await json('/api/personal/status');assert.ok(state.identity);assert.equal(state.ready,true);assert.equal(state.preparation,null);assert.equal(state.loginPending,false);
  const view=(await json('/api/account/session')).data;assert.equal(view.state,'AUTHENTICATED');assert.equal(view.user.userId,state.identity.userId);
  if(users.has(phone))assert.equal(state.identity.userId,users.get(phone));else users.set(phone,state.identity.userId);
- if(await page.evaluate("location.pathname==='/onboarding'")){await json('/api/onboarding/dismiss',{kind:'first_run',user_confirmed:true});const arrived=navigation(page,url=>url.origin===origin);await page.command('Page.navigate',{url:origin});await arrived;}
+ if(await page.evaluate("location.pathname==='/projects/personal/'")){await json('/api/onboarding/dismiss',{kind:'first_run',user_confirmed:true});const arrived=navigation(page,url=>url.origin===origin);await page.command('Page.navigate',{url:origin});await arrived;}
  await ready();
  if(!projects.has(phone)){const created=(await json('/api/settings/projects',{display_name:'rapid-'+users.size,user_confirmed:true},201)).project;projects.set(phone,created.project_id);}
  const visible=(await json('/api/settings/projects')).projects.map(p=>p.project_id);assert.ok(visible.includes(projects.get(phone)));for(const [other,id]of projects)if(other!==phone)assert.ok(!visible.includes(id),'another account project leaked');
@@ -67,7 +67,7 @@ try{
  const boot=()=>createDesktopWebHost({ptyClientFilePath:()=>resolve('dist/web/pty-client.js')})({homeDirectory:home,controlToken:rootToken});server=boot();server.prependListener('request',(req,res)=>{if(req.url?.startsWith('/api/personal/events')){streams.add(res);res.once('close',()=>streams.delete(res));}});await listen(server,Number(new URL(origin).port));
  browser=await ChromeHarness.start(join(home,'chrome'));assert.ok(browser);page=await browser.page();await page.command('Page.enable');await page.command('Network.enable');await page.command('Page.addScriptToEvaluateOnNewDocument',{source:`(()=>{const original=fetch;window.fetch=async(...args)=>{if(String(args[0]).includes('action=cancel')||String(args[0]).includes('login-cancel'))(window.rapidCancels??=[]).push(new Error('cancel request').stack);const r=await original(...args);if(!r.ok)window.qaFailure={path:new URL(args[0],location.href).pathname,status:r.status,step:args[1]?.body?JSON.parse(args[1].body).step:undefined,body:await r.clone().json().catch(()=>null)};return r;};})()`});await page.viewport(1440,900);
 
- // WAS-11: a real cross-site hyperlink must reach the same login form without a 403 or exposing credentials on the first navigation.
+ // unified-account v2 regression 11: a real cross-site hyperlink must reach the same login form without a 403 or exposing credentials on the first navigation.
  externalServer=http.createServer((_req,res)=>res.end('<!doctype html><a id="work" href="'+origin+'/">Open Work</a>'));
  const externalOrigin=(await listen(externalServer)).replace('127.0.0.1','localhost');
  let externalEntry=false;

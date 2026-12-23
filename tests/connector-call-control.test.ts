@@ -2,18 +2,20 @@ import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test, { type TestContext } from "node:test";
-import { completeApiOAuth, connectorProtocolSecrets, createPluginPlatform, homeIntegrationRegistry, recordInstallConsent, servicePermission, startApiOAuth, withConnectorConnections, registerHostCode } from "@molis-ai/molis-work-app-local-host";
+import { createPluginPlatform, homeIntegrationRegistry, recordInstallConsent, servicePermission } from "@molis-ai/molis-work-app-local-host";
+import { completeApiOAuth, startApiOAuth, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
+import { connectorProtocolSecrets, pluginBindingScope } from "@molis-ai/molis-work-service-connectors/testing";
 import type { ActionCallContext, ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ConnectorPullReceipt } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
-import { pluginBindingScope } from "@molis-ai/molis-work-app-local-host";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { pluginHomeFor } from "../apps/local-host/dist/home-side.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { oauthNetwork, type OAuthNetworkAnswer } from "./fixtures/oauth-network.js";
 import { setServiceSwitch } from "./fixtures/runtime-grants.js";
 import { runsOutsideSupervisors } from "./fixtures/outside-supervisors.js";
+import { preinstalled } from "./fixtures/preinstalled-fixture.js";
 
 // FI-C-01/02, S-97: actual Runtime -> sourcePull -> default registry -> SDK -> production Gmail -> controlled HTTP.
 // Only HTTP responses wait here. No port, provider, token resolver or owner is replaced.
@@ -28,7 +30,14 @@ function barrier() {
   };
 }
 const PERMISSIONS = ["connections:use", "sources:pull_connector"];
-const refused = /cancel|abort|withdrawn|ended|stopped|forbidden|取消|已结束|授权|撤权|撤销|停止|当前|调用|失效|改变/iu;
+/** The call's own caller withdrew it: the abort reason the test gave is what ends the call. */
+const cancelled = /call withdrawn/u;
+/**
+ * What ends a plugin's call when the Host withdraws what it stood on arrives with the Host's code and kind: the plugin's refusal door passes
+ * only words the plugin may name, so the Host's own dictionary key (which the Host attached) does not reach the plugin's caller.
+ */
+const revoked = { code: "plugin.grant_denied", kind: "forbidden" };
+const bindingChanged = { code: "connector.request.changed", kind: "conflict" };
 const profile = () => Response.json({ historyId: "1001", emailAddress: "account@example.test", messagesTotal: 0, threadsTotal: 0 });
 const emptyList = () => Response.json({ messages: [], resultSizeEstimate: 0 });
 
@@ -79,7 +88,7 @@ async function gmailRuntime(t: TestContext, transport: OAuthNetworkAnswer) {
     } }] }; } };
   // The person's agreement on the install sheet to the held services it declares (sending out), kept in the permission service.
   await recordInstallConsent(fixture.host.permissions!.service, definition.manifest, reference.project_id, { principal: { kind: "human", entry: "workbench" }, project_id: reference.project_id });
-  const started = await platform.start([{ definition: registerHostCode(definition), grants: PERMISSIONS }]);
+  const started = await platform.start([{ definition: preinstalled(definition), grants: PERMISSIONS }]);
   assert.deepEqual(started.failed, []);
   await fixture.withCatalog({ homeDirectory: fixture.home }, catalog =>
     catalog.addProjectPlugin({ project_id: reference.project_id, plugin_id: id, actor_id: "fixture-person" }));
@@ -110,7 +119,7 @@ test("S-97 FI-C-02: cancellation and grant withdrawal stop Gmail after its real 
       if (fault === "cancel") abort.abort(new Error("call withdrawn"));
       else await f.setService("sources:pull_connector", false);
     } finally { gate.release(); }
-    await assert.rejects(old, refused);
+    await assert.rejects(old, fault === "cancel" ? cancelled : revoked);
     await f.settled();
     assert.deepEqual(calls, ["/gmail/v1/users/me/profile"], "no list/history/detail request after authority ended");
     assert.equal(signals[0]!.aborted, true);
@@ -139,7 +148,7 @@ test("S-97 FI-C-01/02: a Gmail binding ABA stops the old HTTP continuation and l
     f.bind(b.connection_id, "source-a", a.connection_id);
     f.bind(a.connection_id, "source-a", b.connection_id);
   } finally { first.release(); other.release(); }
-  await assert.rejects(old, refused);
+  await assert.rejects(old, bindingChanged);
   await f.settled();
   assert.equal((await kept).result.ok, true, "the already-running other slot was not invalidated");
   assert.equal(f.delivered(), 1);
@@ -169,7 +178,7 @@ test("S-97 FI-C-02: a withdrawn connection-scoped Gmail refresh cannot persist a
   });
   const abort = new AbortController(), old = f.pull("source-a", abort.signal);
   try { await gate.reachedDuring(old); abort.abort(new Error("call withdrawn")); } finally { gate.release(); }
-  await assert.rejects(old, refused);
+  await assert.rejects(old, cancelled);
   await f.settled();
   assert.deepEqual(Object.fromEntries(keys.map(key => [key, secrets.get(key)])), values);
   assert.deepEqual(requests, ["oauth2.googleapis.com/token"]);

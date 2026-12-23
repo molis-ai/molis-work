@@ -1,5 +1,4 @@
 import { oauthNetwork } from "./fixtures/oauth-network.js";
-import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { connectorControl } from "./fixtures/connector-control.js";
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
@@ -9,6 +8,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
+import { pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { PluginConnectionWord } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import {
   githubIntegrationManifest,
@@ -20,18 +20,20 @@ import {
   catalogWhoami,
 } from "@molis-ai/molis-work-integration-catalog";
 import { startService, tokenCard } from "./fixtures/integration-plugins.js";
-import { feedManifest, feedUiContribution, FEED_PLUGIN_ID, type FeedUiModel } from "@molis-ai/molis-work-plugin-feed";
-import { ownedContribution } from "@molis-ai/molis-work-contracts/platform/ui";
-import { DEMO_PROJECT_ID, PLATFORM_PLUGIN_REGISTRATIONS, LocalProjectDatabase, liveHostJudgmentRuleAuthoringCatalog, registeredBuiltinText, runWithLocale, runWithRegisteredText, seedDemoBoard, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { feedManifest, FEED_PLUGIN_ID, type FeedUiModel } from "@molis-ai/molis-work-plugin-feed";
+import { renderFeedWorkbench } from "../plugins/native/feed/dist/browser/workbench.js";
+import {
+  DEMO_PROJECT_ID, liveHostJudgmentRuleAuthoringCatalog, LocalProjectDatabase, pagePluginDirectory, pluginPackageText, PREINSTALLED_LIST, seedDemoBoard,
+} from "@molis-ai/molis-work-app-local-host";
+import { connectorDirectory, listConnectorSettingsCards, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
+import { connectorAccountActions, readConnectorAccount } from "@molis-ai/molis-work-service-connectors/testing";
+import { runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-host-base";
 import { createFileSecretStore, resetSecretStoreCache } from "@molis-ai/molis-work-storage";
-import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
-import { connectorAccountActions, readConnectorAccount } from "../apps/local-host/dist/connectors/actions.js";
-import { connectorDirectory, listConnectorSettingsCards } from "../apps/local-host/dist/connectors/directory.js";
 import { builtinIntegrationDeclarations } from "../apps/local-host/dist/integration-registry.js";
 import { renderConnectorsSettings } from "../apps/workbench/dist/settings-connectors.js";
-import { renderConnectorRequest } from "../apps/workbench/dist/settings-connector-request.js";
-import { renderConnectionAccount } from "../apps/workbench/dist/settings-connector-account.js";
+import { renderConnectorRequest } from "../apps/workbench/dist/settings-connector-guide.js";
+import { renderConnectionAccount } from "../apps/workbench/dist/settings-connectors.js";
 import { bindLocalFeedSourceAccount, createLocalFeedApplication } from "./fixtures/feed-library.js";
 import { pageText } from "./fixtures/page-text.js";
 import { PLUGIN_SOURCE_PULL_CONNECTOR_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
@@ -39,7 +41,7 @@ import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 // What a Home with no installed integration package lists, without the flags a listing adds from this machine's own settings.
 const HOST_CONNECTOR_DIRECTORY = await withIsolatedHome(async home => {
-  for (const { manifest } of PLATFORM_PLUGIN_REGISTRATIONS) {
+  for (const { manifest } of PREINSTALLED_LIST) {
     for (const service of manifest.connection_services ?? []) await startService(home, service.service_id);
   }
   return listConnectorSettingsCards(home);
@@ -120,7 +122,7 @@ test("connector directory covers common Codex/Claude/Grok accounts without empty
   const github = HOST_CONNECTOR_DIRECTORY.find((row) => row.connector_id === "github");
   const gmail = HOST_CONNECTOR_DIRECTORY.find((row) => row.connector_id === "gmail");
   assert.equal(github?.availability, "live");
-  assert.match(github?.outbound_note ?? "", /连接设置.*检查当前 GitHub 账号/);
+  assert.match(github?.outbound_note ?? "", /外部连接.*检查当前 GitHub 账号/);
   assert.doesNotMatch(github?.outbound_note ?? "", /Functions|可勾/);
   assert.ok(gmail && gmail.availability === "live");
   const sendMail = builtinIntegrationDeclarations().connectionService("gmail")!.word({ key: "gmail.connection.send-mail" });
@@ -193,23 +195,17 @@ test("Connectors settings cards distinguish account states and never echo the se
     icon: () => "",
   });
   assert.match(html, /data-connectors-settings/);
-  // ASC-73: one column grouped by use; each service is a row that opens in place.
-  assert.match(html, /class="settings-connection-item" id="connector-github" data-connection-item data-open="false" data-connector-item="github"/);
-  assert.match(html, /data-connector-subgroup="code"><h3>代码与项目<\/h3>/);
-  assert.match(html, /data-connector-subgroup="mail"><h3>邮件与日程<\/h3>/);
-  assert.match(html, /data-connectors-search/);
-  assert.match(html, /octocat/);
-  assert.match(html, /me@example.com/);
-  assert.match(html, /settings-state--success[^>]*>已连接 · octocat/);
-  assert.match(html, /settings-state--warning[^>]*>需重新授权/);
-  assert.match(html, /data-connector-item="wechat"/);
-  assert.match(html, /data-connector-mark="github"/);
-  assert.match(html, /data-connector-mark="wechat"/);
-  assert.match(html, /<img src="data:image\/svg\+xml;charset=utf-8,/);
+  // A connection is a line, what needs the person first; its service's own part is a dialog. A service with no account waits under the box.
+  assert.deepEqual([...html.matchAll(/<li class="(connection-line[^"]*)" data-connection-line="[^"]*" data-line-service="([^"]*)"/g)].map(([, name, service]) => [service, name]),
+    [["gmail", "connection-line is-needed"], ["github", "connection-line"]]);
+  assert.match(html, /<strong>GitHub<\/strong><span>octocat<\/span>/);
+  assert.match(html, /<strong>Gmail<\/strong><span>me@example.com<\/span>/);
+  assert.match(html, /data-line-words>授权过期，用到它的地方停着；重新登录后接着跑/);
+  assert.match(html, /<dialog class="mw-dialog connection-detail"[^>]*data-connector-item="github"/);
+  assert.match(html, /<section class="connection-flow" data-connector-item="wechat" hidden>/);
   assert.match(html, /data-fulfillment="live"/);
   assert.match(html, /data-fulfillment="unfulfilled"/);
   assert.match(html, /Feed 拉未读通知/);
-  assert.match(html, /data-connector-subgroup="chat"/);
   assert.match(html, /企业微信自建应用/);
   assert.match(html, /type="password"[^>]*data-connector-token="gmail"/);
   assert.match(html, /data-connector-auth="wechat" data-credential-separator=":"/);
@@ -226,22 +222,20 @@ test("RAC-2418: a package's long connector name and summary are cut to whole cha
   const name = `${wide(119)}…`, summary = `${wide(399)}…`;
   assert.equal([...name].length, 120, "the name limit is 120 characters, the last one 「…」");
   assert.equal([...summary].length, 400, "the summary limit is 400 characters, the last one 「…」");
-  const cardName = /<strong id="connector-example-name">([^<]*)<\/strong>/.exec(html)?.[1];
-  const cardSummary = /<strong id="connector-example-name">[^<]*<\/strong><small>([^<]*)<\/small>/.exec(html)?.[1];
-  assert.equal(cardName, name, "the row shows the name cut to whole characters");
-  assert.equal(cardSummary, summary, "the row shows the summary cut to whole characters");
-  assert.equal(html.includes('aria-labelledby="connector-example-name"'), true, "the open part is named by the same cut name");
-  // The page's filter searches the card's own attribute: cutting what it shows must not hide the words past the limit.
+  const [, cardName, cardSummary] = /data-connector-item="example" hidden><h2 tabindex="-1">([^<]*)<\/h2><p>([^<]*)<\/p>/.exec(html) ?? [];
+  assert.equal(cardName, name, "the service is named with the name cut to whole characters");
+  assert.equal(cardSummary, summary, "and says its summary cut to whole characters");
+  // The box finds a service by the button's own words: cutting what it shows must not hide the words past the limit.
   const filtered = renderConnectorsSettings({ connectors: [{
     connector_id: "example", title: `${wide(120)}tail-name`, summary: "Short, but the name goes on past its limit.", availability: "live", auth_kind: "token", group_id: "work", capabilities: [],
   }] }, { readText: (text) => text, escapeHtml: (value) => String(value ?? ""), icon: () => "" });
-  const search = /data-connector-search="([^"]*)"/.exec(filtered)?.[1] ?? "";
+  const search = /data-box-words="([^"]*)"/.exec(filtered)?.[1] ?? "";
   assert.equal(search.includes("tail-name"), true, "the search attribute keeps the name past the 120th character");
   // The description's own tail stays searchable as well: the filter reads the full text, not the cut the card shows.
   const searchedSummary = renderConnectorsSettings({ connectors: [{
     connector_id: "example", title: "Short name.", summary: `${wide(420)}tail-summary`, availability: "live", auth_kind: "token", group_id: "work", capabilities: [],
   }] }, { readText: (text) => text, escapeHtml: (value) => String(value ?? ""), icon: () => "" });
-  const summarySearch = /data-connector-search="([^"]*)"/.exec(searchedSummary)?.[1] ?? "";
+  const summarySearch = /data-box-words="([^"]*)"/.exec(searchedSummary)?.[1] ?? "";
   assert.equal(summarySearch.includes("tail-summary"), true, "the search attribute keeps the description past the 400th character");
   assert.doesNotMatch(html, /[\ud800-\udfff]/u, "with the u flag only a lone half of a pair matches");
 });
@@ -351,8 +345,8 @@ test("RAC-2441: a card without a declaring package shows no source line, while n
   // The directory's own fallback, exercised through the production function: a package whose Manifest gives it no name shows its owner id,
   // so the source line still says where the card comes from instead of reading as the platform's own.
   const declarations = {
-    connectionServices: () => [{ declaration: { service_id: "unnamed", title: "Unnamed", group_id: "work" as const, summary: "Short.", auth_kind: "token" as const, auth: { methods: [] }, capabilities: [] }, owner: "54485002-17ff-4c9c-8c04-b7719f9c898a",
-      word: (value: PluginConnectionWord) => { assert.ok(typeof value === "string"); return value; }, guides: [] }],
+    connectionServices: () => [{ sendRequests: [], verbs: [], declaration: { service_id: "unnamed", title: "Unnamed", group_id: "work" as const, summary: "Short.", auth_kind: "token" as const, auth: { methods: [] }, capabilities: [] }, owner: "54485002-17ff-4c9c-8c04-b7719f9c898a",
+      word: (value: PluginConnectionWord) => { assert.ok(typeof value === "string"); return value; }, textOwner: pluginTextOwner({ plugin_uuid: "54485002-17ff-4c9c-8c04-b7719f9c898a" }) }],
     hasSource: () => false,
     integration: () => undefined,
     listIntegrations: () => [],
@@ -462,14 +456,9 @@ test("the next step names the plugin that takes the account's sources by its cur
 });
 
 test("Feed add-source panel sends GitHub and Gmail to project-scoped Connectors", () => {
-  const host = new UiHost();
-  host.register(ownedContribution(feedUiContribution, FEED_PLUGIN_ID));
-  const words = registeredBuiltinText(feedManifest);
+  const words = pluginPackageText(feedManifest);
   assert.ok(words);
-  const panel = runWithLocale("zh", () => runWithRegisteredText(words, () => host.render({
-    contribution_id: feedUiContribution.descriptor.contribution_id,
-    surface: "workbench",
-    model: {
+  const panel = runWithLocale("zh", () => runWithRegisteredText(words, () => renderFeedWorkbench({
       route_prefix: "/projects/project-test",
       preset: "feed",
       entries: [],
@@ -478,11 +467,9 @@ test("Feed add-source panel sends GitHub and Gmail to project-scoped Connectors"
       source_catalog: [],
       connector_auth: { github: { bound: false }, gmail: { bound: true } },
       primitives: { ...feedPrimitives, text: pageText("zh", "feed") },
-      demo: false,
       active: true,
-    },
   })));
-  assert.match(panel, /打开服务连接/);
+  assert.match(panel, /打开外部连接/);
   assert.match(panel, /href="\/settings\/connectors\?connector=github&amp;project=project-test"/);
   assert.match(panel, /href="\/settings\/connectors\?connector=gmail&amp;project=project-test"/);
   assert.match(panel, /凭据已保存/);
@@ -493,11 +480,10 @@ test("Feed add-source panel sends GitHub and Gmail to project-scoped Connectors"
 test("Functions and judgment sources do not talk to GitHub", async () => {
   const files = [
     "modules/judgment-rules/src/service.ts",
-    "apps/local-host/src/judgment-rules-http/route-handlers.ts",
+    "apps/local-host/src/judgment-rules-http/routes.ts",
     "apps/workbench/src/judgment-rules/client.ts",
-    "apps/workbench/src/judgment-rules/client-render.ts",
-    "apps/workbench/src/judgment-rules/client-records.ts",
-    "apps/workbench/src/judgment-rules/client-events.ts",
+    ...["entry", "bootstrap", "context", "view"]
+      .map(name => `apps/workbench/src/browser/settings/judgment/${name}.ts`),
   ];
   for (const relative of files) {
     const source = await readFile(join(ROOT, "..", relative), "utf8");
@@ -569,7 +555,7 @@ test("Connectors HTTP saves a GitHub connection, hides plaintext, and gates the 
       });
       const disconnectedPage = await (await fetch(`${origin}/settings/connectors`)).text();
       assert.match(disconnectedPage, /data-connectors-settings/);
-      assert.match(disconnectedPage, /class="settings-connection-item" id="connector-github" data-connection-item data-open="false" data-connector-item="github"/);
+      assert.match(disconnectedPage, /<section class="connection-flow" data-connector-item="github" hidden>/);
       assert.match(disconnectedPage, /type="password"[^>]*data-connector-token="github"/);
       assert.doesNotMatch(disconnectedPage, new RegExp(TOKEN));
       const mcp = await (await fetch(`${origin}/settings/runtimes`)).text();
@@ -710,15 +696,18 @@ test("SCAF-06 Connector next steps follow the active connection method and Feed 
     source: "managed" as const, state: "connected" as const, auth_method: "mcp" as const, enabled: true };
   const p = { readText: (value: string) => value, escapeHtml: (value: unknown) => String(value ?? ""), icon: () => "" };
   // Next steps are shown once there is an account to use; before that the row says what the service can do.
-  const render = (connections: NonNullable<Parameters<typeof renderConnectorsSettings>[0]["connector_connections"]>, hasFeedSlot = true) =>
-    renderConnectorsSettings({ connectors: [{ ...entry, source_available: true, uses: hasFeedSlot ? ["source_pull"] : [] }], connector_connections: connections }, p)
+  const directory = pagePluginDirectory();
+  const render = (connections: NonNullable<Parameters<typeof renderConnectorsSettings>[0]["connector_connections"]>, hasFeedSlot = true, plugin_directory = directory) =>
+    renderConnectorsSettings({ connectors: [{ ...entry, source_available: true, uses: hasFeedSlot ? ["source_pull"] : [] }], connector_connections: connections, plugin_directory }, p)
       .split('data-connector-next>')[1]?.split('</section>')[0] ?? "";
   const feedLink = new RegExp(`data-connector-next-link="${FEED_PLUGIN_ID}"`);
   assert.doesNotMatch(render([]), /data-connector-next-link/);
-  assert.match(render([row]), new RegExp(String.raw`settings\/${builtinPluginUuid("coding")}`));
+  assert.ok(render([row]).includes('href="/settings/runtimes"'));
   assert.doesNotMatch(render([row]), feedLink);
   assert.match(render([{ ...row, auth_method: "oauth" }]), feedLink);
   assert.doesNotMatch(render([{ ...row, auth_method: "oauth" }], false), feedLink);
+  assert.ok(render([row], true, []).includes('href="/settings/runtimes"'));
+  assert.doesNotMatch(render([{ ...row, auth_method: "oauth" }], true, []), feedLink);
   assert.doesNotMatch(render([{ ...row, state: "disconnected" }]), /data-connector-next-link/);
-  assert.doesNotMatch(render([{ ...row, agent_available: false }]), new RegExp(String.raw`settings\/${builtinPluginUuid("coding")}`));
+  assert.doesNotMatch(render([{ ...row, agent_available: false }]), /href="\/settings\/runtimes"/);
 });

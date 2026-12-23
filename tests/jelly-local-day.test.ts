@@ -3,7 +3,12 @@ import test from "node:test";
 import { OVERVIEW_REFRESH_ENTRY_KEY } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { createJellyPlugin } from "../plugins/native/jelly/src/plugin.js";
-import { weekdaysInOrder, weekStart } from "../plugins/native/jelly/src/browser/util.js";
+import { weekStart } from "../plugins/native/jelly/src/browser/util.js";
+
+test("Jelly refuses to start without its database", async () => {
+  await assert.rejects(async () => createJellyPlugin().start!({} as never),
+    { code: "actions.unredeemed", text_key: "common.error.unavailable" });
+});
 
 function inZone(t: test.TestContext, zone: string): void {
   const was = process.env.TZ;
@@ -18,10 +23,18 @@ async function startJelly(t: test.TestContext, nowIso: string) {
   const database = {
     get: (_sql: string, parameters: unknown[] = []) => { askedDays.push(...parameters); return { found: 1 }; },
     all: () => [],
-    transaction: async (check: () => unknown, run: (transaction: unknown) => unknown) => { await check(); return run({ all: () => [], get: () => undefined, run: () => undefined }); },
+    transaction: async (run: (transaction: unknown) => unknown) => { return run({ all: () => [], get: () => undefined, run: () => undefined }); },
   };
   const due = { list: () => ({ items: [], next_cursor: null }), register: (entry: { entry_key: string; due_at: string }) => { armed.push(entry); }, cancel: () => undefined };
-  const context = { services: { database, due, ui: { invalidate: () => undefined } }, requireGrant: () => undefined };
+  const fixedVersions = {
+    get: () => null,
+    list: () => [],
+    fix: async () => { throw new Error("unexpected fix"); },
+    open: () => { throw new Error("unexpected open"); },
+    readJson: async () => { throw new Error("unexpected readJson"); },
+    matchesJson: () => false,
+  };
+  const context = { services: { database, due, fixedVersions, ui: { invalidate: () => undefined } }, requireGrant: () => undefined };
   await createJellyPlugin().start!(context as never);
   return { askedDays, armed };
 }
@@ -45,14 +58,11 @@ for (const scene of [
 test("the calendar week starts on the UI language's first day: Sunday for en-US and ja, Monday for zh-CN", t => {
   inZone(t, "America/Los_Angeles");
   // 2026-09-30 is a Wednesday.
-  for (const [locale, start, first] of [["en-US", "2026-09-27", 7], ["ja", "2026-09-27", 7], ["zh-CN", "2026-09-28", 1]] as const) {
+  for (const [locale, start] of [["en-US", "2026-09-27"], ["ja", "2026-09-27"], ["zh-CN", "2026-09-28"]] as const) {
     const restore = installTextForTest({ locale, packs: [] });
     try {
       assert.equal(weekStart("2026-09-30"), start, locale);
       assert.equal(weekStart(start), start, `${locale}: the first day is its own week's start`);
-      const order = weekdaysInOrder();
-      assert.equal(order[0], first, locale);
-      assert.deepEqual([...order].sort(), [1, 2, 3, 4, 5, 6, 7], `${locale}: every weekday once`);
     } finally {
       restore();
     }

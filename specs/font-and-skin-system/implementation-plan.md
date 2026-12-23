@@ -407,13 +407,13 @@ Host 尚未启动时，原生启动/恢复提示读取随发行物从同一 owne
 
 ### 12.2 已确认的资源与装配约束
 
-[当前预算表](../../docs/cli-and-development.md#页面资源体积)冻结的是服务器实际响应字节（以下是 2026-10-12 的记录，已过时；2026-11-04 的值见[第 14 批核账](../post-anticorruption-roadmap/reference/batches/14.md#batch-14-audit)），当时记录工作台 CSS 1,870,521、设置 CSS 1,321,957、到达 CSS 1,006,082、工作台 JS 1,349,868；不是本轮重新构建实测。它按每个资源只许减小，新增资源也会被拒绝。
+[当前预算表](../../docs/cli-and-development.md#page-asset-sizes)冻结的是服务器实际响应字节（以下是 2026-10-12 的记录，已过时；2026-11-04 的值见[第 14 批核账](../post-anticorruption-roadmap/reference/batches/14.md#batch-14-audit)），当时记录工作台 CSS 1,870,521、设置 CSS 1,321,957、到达 CSS 1,006,082、工作台 JS 1,349,868；不是本轮重新构建实测。它按每个资源只许减小，新增资源也会被拒绝。
 
 本案删除旧叠层/大词典有节省空间，但 JSON 资源、动态字体和新客户端仍需测实际预算。不能把原来 CSS 的体积搬进 HTML 内联或 `/api` 响应，利用门禁暂未量到就宣称通过；方案要同时报告基础 CSS/JS、启动 JSON、语言请求、导入字体和首屏总传输/时间。
 
 具体决定点：
 
-- 新增可加载的资源/字体路径按[页面资源体积](../../docs/cli-and-development.md#页面资源体积)的现行规则：对照 `origin/main` 的 merge-base 只许变小，必要增长的许可按任务放在 `tooling/gates/page-asset-allowances/`，新增资源或一次涨超过 10 KB 先问用户（2026-11-07 改：原文的「决定 #17」和 `page-assets.json` 都已过时）。第 16 批已获准把首屏总量检查与原资源检查同批接入，具体范围见 [开工前检查](bc-preflight.md)；其余门禁变更和未获批的资源仍先给实际差异，由用户决定。
+- 新增可加载的资源/字体路径按[页面资源体积](../../docs/cli-and-development.md#page-asset-sizes)的现行规则：对照 `origin/main` 的 merge-base 只许变小，必要增长的许可按任务放在 `tooling/gates/page-asset-allowances/`，新增资源或一次涨超过 10 KB 先问用户（2026-11-07 改：原文的「决定 #17」和 `page-assets.json` 都已过时）。第 16 批已获准把首屏总量检查与原资源检查同批接入，具体范围见 [开工前检查](bc-preflight.md)；其余门禁变更和未获批的资源仍先给实际差异，由用户决定。
 - 新的系统动作 provider、资源声明、JSON 词典根与原生文字绑定可能触及注册/依赖/静态门禁。沿真实接点登记并验证，不能通过别名调用、分散文件或隐藏路由绕过计数，也不能塞进现存巨大类以求数字不增长。必要门禁调整单列评审决定。
 - 真实 Home 的现行生成插件发布文案转换仍需要维护授权。Folio 已选「杏纸与常青」、Resource Han Rounded 与 Nunito，列明字体、分发名及 B2 额外资源已按 [资源预算](resource-budget.md) §6.5、§6.6 获批；C 段语言目录及其他增量按最终实测另核。原发布物的候选转换、实际发布者采用和真实 Home 维护分别留证，不互相替代。
 

@@ -1,21 +1,14 @@
-/**
- * Bounded line comparison, shared by the platform and by authors.
- *
- * The result and row types (DiffLine, DiffOp, TextDiff, TextDiffRow, SplitPair) are declared in the contracts
- * (modules/workspace-text-diff); this file holds the code that produces them, so the contracts stay types.
- *
- * Line endings are preserved exactly: no trimming, no CRLF normalisation. A
- * comparison that silently agreed CRLF and LF were the same line would hide
- * precisely the change some diffs exist to show.
- *
- * The middle region runs an LCS within a step budget. Past the budget it
- * degrades to a whole delete plus a whole insert — coarse, but still complete.
- * Losing lines would be worse than showing a blunt answer, and the view says
- * which one it gave.
- */
 import type { DiffLine, DiffOp, TextDiff, TextDiffRow, SplitPair } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
+import type { AgentTextReviewDocument } from "@molis-ai/molis-work-contracts/services/agent-host";
 
+/**
+ * How much work one comparison may do (L5-08). Two middles whose line counts multiply to `DIFF_STEP_BUDGET` or less are
+ * always lined up exactly. Larger ones may take a number of steps that grows with their length, up to a ceiling: enough
+ * for long texts that differ in a few thousand lines, while an unrelated pair stops early.
+ */
 export const DIFF_STEP_BUDGET = 200_000;
+const DIFF_STEPS_PER_LINE = 100;
+const DIFF_STEP_CEILING = 4_000_000;
 
 export function splitLines(text: string): DiffLine[] {
   if (text.length === 0) return [];
@@ -132,54 +125,99 @@ function diffMiddle(
   const m = b1 - b0;
   if (n === 0) return { coarse: false, ops: insertRange(b, b0, b1) };
   if (m === 0) return { coarse: false, ops: deleteRange(a, a0, a1) };
-  if (n * m > DIFF_STEP_BUDGET) {
-    return { coarse: true, ops: [...deleteRange(a, a0, a1), ...insertRange(b, b0, b1)] };
-  }
+  const matches = matchLines(keysA.slice(a0, a1), keysB.slice(b0, b1));
+  if (!matches) return { coarse: true, ops: [...deleteRange(a, a0, a1), ...insertRange(b, b0, b1)] };
 
-  const stride = m + 1;
-  const dp = new Int32Array((n + 1) * stride);
-  for (let i = 1; i <= n; i += 1) {
-    const row = i * stride;
-    const prev = (i - 1) * stride;
-    const ak = keysA[a0 + i - 1];
-    for (let j = 1; j <= m; j += 1) {
-      if (ak === keysB[b0 + j - 1]) dp[row + j] = dp[prev + j - 1]! + 1;
-      else {
-        const up = dp[prev + j]!;
-        const left = dp[row + j - 1]!;
-        dp[row + j] = up >= left ? up : left;
-      }
-    }
+  const ops: DiffOp[] = [];
+  let i = a0;
+  let j = b0;
+  for (const [x, y] of matches) {
+    for (; i < a0 + x; i += 1) ops.push({ kind: "delete", line: a[i]!, before: i + 1 });
+    for (; j < b0 + y; j += 1) ops.push({ kind: "insert", line: b[j]!, after: j + 1 });
+    ops.push({ kind: "equal", line: a[i]!, before: i + 1, after: j + 1 });
+    i += 1;
+    j += 1;
   }
+  return { coarse: false, ops: [...ops, ...deleteRange(a, i, a1), ...insertRange(b, j, b1)] };
+}
 
-  const reversed: DiffOp[] = [];
-  let i = n;
-  let j = m;
-  while (i > 0 && j > 0) {
-    if (keysA[a0 + i - 1] === keysB[b0 + j - 1]) {
-      reversed.push({ kind: "equal", line: a[a0 + i - 1]!, before: a0 + i, after: b0 + j });
-      i -= 1;
-      j -= 1;
-      continue;
+/** The longest sequence of lines both sides hold in the same order, as index pairs; null when lining them up is past the budget. */
+function matchLines(a: readonly string[], b: readonly string[]): Array<readonly [number, number]> | null {
+  const small = a.length * b.length <= DIFF_STEP_BUDGET;
+  // A line only one side holds matches nothing. Leaving it out keeps the cost to the lines that could.
+  const ids = new Map<string, number>();
+  for (const key of b) if (!ids.has(key)) ids.set(key, ids.size);
+  const inA = new Set(a);
+  const atA = a.flatMap((key, index) => ids.has(key) ? [index] : []);
+  const atB = b.flatMap((key, index) => inA.has(key) ? [index] : []);
+  if (atA.length === 0) return small ? [] : null;
+
+  const swap = atA.length > atB.length;
+  const [short, long] = swap ? [atB, atA] : [atA, atB];
+  const s = Int32Array.from(short, index => ids.get((swap ? b : a)[index]!)!);
+  const l = Int32Array.from(long, index => ids.get((swap ? a : b)[index]!)!);
+  const budget = small ? Infinity : Math.max(DIFF_STEP_BUDGET, Math.min(DIFF_STEP_CEILING, DIFF_STEPS_PER_LINE * (a.length + b.length)));
+  const runs = matchingRuns(s, l, budget);
+  if (!runs) return null;
+  const matches: Array<readonly [number, number]> = [];
+  for (const [x, y, length] of runs) {
+    for (let at = 0; at < length; at += 1) {
+      const [i, j] = [short[x + at]!, long[y + at]!];
+      matches.push(swap ? [j, i] : [i, j]);
     }
-    if (dp[(i - 1) * stride + j]! > dp[i * stride + (j - 1)]!) {
-      reversed.push({ kind: "delete", line: a[a0 + i - 1]!, before: a0 + i });
-      i -= 1;
-    } else {
-      reversed.push({ kind: "insert", line: b[b0 + j - 1]!, after: b0 + j });
-      j -= 1;
+  }
+  return matches;
+}
+
+/**
+ * Wu, Manber, Myers and Miller's O(NP) comparison: `p` is how many lines of the shorter side stay unmatched, and for each
+ * `p` every diagonal `k = y - x` in reach goes as far as it can. The cost follows the number of differences rather than
+ * the product of the lengths. Only runs of equal lines are kept, each as four numbers (`y`, `k`, its length, the run before it)
+ * in one array of integers: a hard pair of texts can leave a million of them. Null when `budget` runs out.
+ */
+function matchingRuns(short: Int32Array, long: Int32Array, budget: number): Array<readonly [x: number, y: number, length: number]> | null {
+  const delta = long.length - short.length;
+  const origin = short.length + 1;
+  const furthest = new Int32Array(short.length + long.length + 3).fill(-1);
+  const lastRun = new Int32Array(furthest.length).fill(-1);
+  let runs = new Int32Array(4096);
+  let used = 0;
+  let steps = 0;
+  const advance = (k: number) => {
+    const at = origin + k;
+    const fromLong = furthest[at - 1]! + 1 > furthest[at + 1]!;
+    const start = fromLong ? furthest[at - 1]! + 1 : furthest[at + 1]!;
+    let y = start;
+    while (y < long.length && y - k < short.length && short[y - k] === long[y]) y += 1;
+    const previous = lastRun[fromLong ? at - 1 : at + 1]!;
+    furthest[at] = y;
+    lastRun[at] = previous;
+    steps += 1 + y - start;
+    if (y === start) return;
+    if (used === runs.length) {
+      const grown = new Int32Array(runs.length * 2);
+      grown.set(runs);
+      runs = grown;
     }
+    runs[used] = start;
+    runs[used + 1] = k;
+    runs[used + 2] = y - start;
+    runs[used + 3] = previous;
+    lastRun[at] = used;
+    used += 4;
+  };
+  for (let p = 0; furthest[origin + delta] !== long.length; p += 1) {
+    for (let k = -p; k < delta && steps <= budget; k += 1) advance(k);
+    for (let k = delta + p; k > delta && steps <= budget; k -= 1) advance(k);
+    if (steps > budget) return null;
+    advance(delta);
   }
-  while (i > 0) {
-    reversed.push({ kind: "delete", line: a[a0 + i - 1]!, before: a0 + i });
-    i -= 1;
+  const path: Array<readonly [number, number, number]> = [];
+  for (let at = lastRun[origin + delta]!; at >= 0; at = runs[at + 3]!) {
+    const y = runs[at]!;
+    path.push([y - runs[at + 1]!, y, runs[at + 2]!]);
   }
-  while (j > 0) {
-    reversed.push({ kind: "insert", line: b[b0 + j - 1]!, after: b0 + j });
-    j -= 1;
-  }
-  reversed.reverse();
-  return { coarse: false, ops: reversed };
+  return path.reverse();
 }
 
 function deleteRange(lines: readonly DiffLine[], start: number, end: number): DiffOp[] {
@@ -239,4 +277,25 @@ export function alignSplitRows(rows: readonly TextDiffRow[]): SplitPair[] {
     }
   }
   return pairs;
+}
+
+export interface ReviewTextChange {
+  readonly proposed: TextDiff;
+  readonly asWritten?: TextDiff;
+}
+
+/** C-08: both the card and the approval owner must be able to produce the change from the original proposal. */
+export function reviewTextChange(document: AgentTextReviewDocument): ReviewTextChange | null {
+  if (typeof document.target_path !== "string" || typeof document.exists !== "boolean" || typeof document.after_text !== "string"
+    || (document.workspace_path !== undefined && typeof document.workspace_path !== "string")
+    || (document.exists ? typeof document.before_text !== "string" : document.before_text !== null)) return null;
+  const before = document.before_text ?? "";
+  const formatting = document.checks?.formatting;
+  try {
+    if (formatting?.state === "formatted" && typeof formatting.as_written !== "string") return null;
+    return { proposed: compareTexts(before, document.after_text),
+      ...(formatting?.state === "formatted" ? { asWritten: compareTexts(before, formatting.as_written) } : {}) };
+  } catch {
+    return null;
+  }
 }

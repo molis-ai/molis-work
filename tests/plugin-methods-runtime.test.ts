@@ -7,7 +7,7 @@ import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { packageMethod, methodBundle, codeBundle, packageAuthor, PACKAGE_PLUGIN_ID } from "./fixtures/code-package.js";
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { person } from "./fixtures/home-sandbox.js";
-import { MolisWorkLocalHost, pluginInstallActions, pluginControlActions, PluginPackageStore, registerHostCode } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, pluginInstallActions, pluginControlActions, PluginPackageStore } from "@molis-ai/molis-work-app-local-host";
 import assert from "node:assert/strict";
 import { cpSync, mkdtempSync, rmSync, chmodSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -22,6 +22,7 @@ import { DEMO_PROJECT_ID, LocalProjectDatabase, createPluginPlatform, homeAgentD
 import { pagesManifest, pagesSkills } from "@molis-ai/molis-work-plugin-pages";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { MemoryPluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
+import { preinstalledEntry } from "./fixtures/preinstalled-fixture.js";
 
 /**
  * W4-02 (decision #18): the methods a Runtime or installed plugin's Manifest declares take effect as a built-in Plugin's do. The Host
@@ -87,7 +88,7 @@ test("W4-02-01 a Runtime plugin's methods are registered when it starts, exactly
       assert.equal(registeredBody(home, PLUGIN_ID, first.installId(), "handoff"), undefined);
       const owner = registry.diagnostics().owners.find(row => row.owner_id === PLUGIN_ID);
       assert.equal(owner?.methods, 1);
-      assert.ok(owner?.issues.some(issue => issue.text === "方法 handoff 声明了但包里没有正文，未登记"));
+      assert.ok(owner?.issues.some(issue => issue.text === "Method handoff is declared without a body in the package and was not registered"));
       const [view] = registry.methods().filter(method => method.owner_id === PLUGIN_ID);
       assert.deepEqual(view?.source, { kind: "plugin", plugin_id: PLUGIN_ID, title: "方法探针", state: "enabled" });
       // The same installation in a second project: still one registration; one project stopping leaves it with the other.
@@ -141,7 +142,7 @@ test("W4-02-04 RAC-192 RAC-194 a built-in plugin's methods come with its running
     assert.deepEqual(listed(home, "94020ba8-1177-4976-a21a-f2ee58b702e2"), [], "not running: no method for other Agents");
     const pages = platformIn(home), own = probe({ pluginId: "94020ba8-1177-4976-a21a-f2ee58b702e2", methods: [...pagesManifest.methods ?? []], bodies: [...pagesSkills] });
     try {
-      assert.deepEqual((await pages.platform.start([{ definition: registerHostCode(own.definition) }])).running, ["94020ba8-1177-4976-a21a-f2ee58b702e2"]);
+      assert.deepEqual((await pages.platform.start([preinstalledEntry(pages.platform, own.definition)])).running, ["94020ba8-1177-4976-a21a-f2ee58b702e2"]);
       assert.equal(own.started(), 1);
       const meetingNotes = pagesManifest.methods?.find(method => method.skill_id === "meeting-notes");
       assert.ok(meetingNotes);
@@ -172,7 +173,7 @@ test("RAC-191 PG-051 V-05 a running definition's Agent block registers its roles
     const text = agentPrompt("probe-role", "按清单逐项核对");
     const plugin = probe({ pluginId: AGENT_ID, methods: [], bodies: [] });
     const definition: PluginDefinition = { ...plugin.definition, prompt_bodies: bodiesOf([text]),
-      manifest: { prompts: declarationsOf([text]), ...plugin.definition.manifest, agent: { roles: [{ role_id: "checker", name: "核对员", workspace: "none", prompts: ["probe-role"] }] } } };
+      manifest: { prompts: declarationsOf([text]), ...plugin.definition.manifest, agent: { roles: [{ role_id: "checker", name: "核对员", prompts: ["probe-role"] }] } } };
     const first = platformIn(home);
     try {
       const started = await first.platform.start([{ definition }]);
@@ -199,7 +200,7 @@ function agentProbe(options: { version?: string; prompt?: string; author?: strin
   const { version = "1.0.0", prompt = "probe-role", author } = options;
   const plugin = probe({ pluginId: AGENT_PROBE, version, ...(author ? { author } : {}) });
   const definition: PluginDefinition = { ...plugin.definition, prompt_bodies: bodiesOf([agentPrompt(prompt, `${prompt} 的默认做法`)]),
-    manifest: { prompts: declarationsOf([agentPrompt(prompt, `${prompt} 的默认做法`)]), ...plugin.definition.manifest, agent: { roles: [{ role_id: "checker", name: "核对员", workspace: "none", prompts: [prompt] }] } } };
+    manifest: { prompts: declarationsOf([agentPrompt(prompt, `${prompt} 的默认做法`)]), ...plugin.definition.manifest, agent: { roles: [{ role_id: "checker", name: "核对员", prompts: [prompt] }] } } };
   return definition;
 }
 const AGENT_PROBE = "05e18120-be75-4bdc-b6cb-f4b939f26c24";

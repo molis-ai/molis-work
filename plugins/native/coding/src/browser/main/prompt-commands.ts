@@ -2,12 +2,11 @@ import { format } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { PromptCommandFile } from "@molis-ai/molis-work-contracts/services/prompt-commands";
 import { fillPromptCommand } from "@molis-ai/molis-work-plugin-sdk/prompt-commands";
 import type { ComposerChip, ComposerCommandMenu } from "@molis-ai/molis-work-plugin-sdk/page-globals";
-import type { Command as CommandItem } from "../commands.js";
+import type { Command as CommandItem } from "../draft.js";
 import { chooseIntent } from "./configuration.js";
-import { roundActive } from "./composer-mount.js";
-import { shut } from "./composer-state.js";
+import { roundActive, shut } from "./helpers.js";
 import type { Page } from "./page.js";
-import { api, status } from "./request.js";
+import { api, status } from "./helpers.js";
 
 /**
  * Prompt commands in Coding's `/` menu and palette (A2, docs/design/coding-daily-basics scheme A): the project's (`.molis/commands`,
@@ -39,15 +38,19 @@ export interface PromptCommands {
   readonly menu: () => ComposerCommandMenu;
   /** The chip for the command chosen for the next send, with the prompt it makes from what is typed now. */
   chip(): ComposerChip | null;
-  /** The task the next send carries: the chosen command filled with `words`, or null when none is chosen. */
-  task(words: string): string | null;
-  /** The chosen command was sent: the chip goes. */
-  sent(): void;
+  /**
+   * The task this send carries, the chosen command filled with `words`; null when none is chosen. `sent`: it was taken, so its chip goes, but
+   * not one chosen meanwhile for the next.
+   */
+  take(words: string): { readonly task: string; sent(): void } | null;
 }
 
 export function promptCommands(page: Page): PromptCommands {
   const { readText, refs, s, input } = page;
-  let list: Listed[] = [], read = { workspace: "\u0000", at: 0 }, loading: Promise<void> | null = null, queuedWait: number | null = null, chosen: Chosen | null = null, pendingWhileHidden = false;
+  let list: Listed[] = [], read = { workspace: "\u0000", at: 0 }, loading: Promise<void> | null = null, queuedWait: number | null = null, pendingWhileHidden = false;
+  // Each session's own, like its words: chosen in one, it is never sent with another's.
+  const chosen = new Map<string, Chosen>(), now = () => chosen.get(s.current);
+  const choose = (one: Chosen | undefined) => { if (one) chosen.set(s.current, one); else chosen.delete(s.current); };
   const groupLabel = (kind: "builtin" | "project" | "mine") => readText(kind === "builtin" ? "coding.commands.builtin" : kind === "project" ? "coding.commands.project" : "coding.commands.mine");
   const originLabel = (origin: "builtin" | "project" | "mine") => readText(origin === "builtin" ? "coding.commands.from-builtin" : origin === "project" ? "coding.commands.from-project" : "coding.commands.from-mine");
   const load = (wait = AGAIN_MS) => {
@@ -62,9 +65,10 @@ export function promptCommands(page: Page): PromptCommands {
         read = { workspace, at: Date.now() };
         const before = JSON.stringify(list);
         list = found.commands;
-        if (chosen?.listed) {
-          const again = list.find((one): one is Readable => one.name === chosen!.name && "text" in one);
-          chosen = again ? listed(again) : null;
+        const one = now();
+        if (one?.listed) {
+          const again = list.find((file): file is Readable => file.name === one.name && "text" in file);
+          if (again) Object.assign(one, listed(again)); else choose(undefined);
         }
         if (JSON.stringify(list) !== before) refs.composer?.refresh();
       }, () => undefined)
@@ -78,7 +82,7 @@ export function promptCommands(page: Page): PromptCommands {
   };
   page.lifetime.whenVisible(() => { if (pendingWhileHidden) load(0); });
   // What is typed after the chip is its argument: the prompt under the box follows it.
-  page.lifetime.listen(input, "input", () => { if (chosen) refs.composer?.refresh("lines"); else if (input.value === "/") load(SLASH_MS); });
+  page.lifetime.listen(input, "input", () => { if (now()) refs.composer?.refresh("lines"); else if (input.value === "/") load(SLASH_MS); });
   const words = () => input.value;
   const source = (one: Listed) => originLabel(one.origin);
   const listed = (one: Readable): Chosen => ({ name: one.name, text: one.text, takes_arguments: one.takes_arguments, origin: one.origin, listed: true });
@@ -96,7 +100,7 @@ export function promptCommands(page: Page): PromptCommands {
         const hints = [...(one.argument_hint || one.takes_arguments ? [readText("coding.commands.takes", { hint: one.argument_hint || readText("coding.commands.argument") })] : []),
           ...(one.location === ".claude/commands" ? [readText("coding.commands.also-claude")] : [])];
         return { slash: one.name, label: one.description, ...(hints.length ? { hint: format.list.text(hints) } : {}), group, source: source(one), keywords: [one.path],
-          run: () => { chosen = listed(one); refs.composer?.refresh("lines"); refs.composer?.focus(); } };
+          run: () => { choose(listed(one)); refs.composer?.refresh("lines"); refs.composer?.focus(); } };
       });
     },
     init() {
@@ -104,19 +108,21 @@ export function promptCommands(page: Page): PromptCommands {
       return { slash: "init", label: readText("coding.commands.init"), hint: readText(intent ? "coding.commands.init-hint" : "coding.commands.init-no-write"), keywords: ["AGENTS.md", "CLAUDE.md", "说明", "instructions"],
         enabled: Boolean(intent) && !shut(page) && !roundActive(page),
         run: () => {
-          chosen = { name: "init", text: readText("coding.commands.init-prompt"), takes_arguments: false, origin: "builtin", listed: false };
+          choose({ name: "init", text: readText("coding.commands.init-prompt"), takes_arguments: false, origin: "builtin", listed: false });
           if (intent) chooseIntent(page, intent);
           refs.composer?.refresh("lines"); refs.composer?.focus();
         } };
     },
     menu: () => ({ groups: [{ label: groupLabel("builtin") }, { label: groupLabel("project"), empty: readText("coding.commands.project-empty") }, { label: groupLabel("mine") }], note: readText("coding.commands.note") }),
     chip() {
-      if (!chosen) return null;
-      const one = chosen;
-      return { name: one.name, source: originLabel(one.origin), remove: { label: readText("coding.commands.remove", { name: one.name }), run: () => { chosen = null; } },
+      const one = now();
+      if (!one) return null;
+      return { name: one.name, source: originLabel(one.origin), remove: { label: readText("coding.commands.remove", { name: one.name }), run: () => choose(undefined) },
         prompt: { label: readText("coding.commands.prompt"), text: fillPromptCommand(one, words()) } };
     },
-    task: typed => chosen ? fillPromptCommand(chosen, typed) : null,
-    sent() { if (!chosen) return; chosen = null; refs.composer?.refresh("lines"); },
+    take(typed) {
+      const one = now(), id = s.current;
+      return one ? { task: fillPromptCommand(one, typed), sent() { if (chosen.get(id) !== one) return; chosen.delete(id); if (id === s.current) refs.composer?.refresh("lines"); } } : null;
+    },
   };
 }

@@ -1,4 +1,4 @@
-import { openAccountManagement } from "./account-management.js";
+import { openAccountManagement } from "./account-tenants.js";
 import { accountReloadHref } from "./account-desktop-nav.js";
 import { openAccountTenants } from "./account-tenants.js";
 import type { AccountView, LoginCapabilities } from "@molis-ai/molis-work-contracts/services/account";
@@ -265,7 +265,7 @@ export function mountAccount(client: ReturnType<typeof accountRequests>, trigger
     help.hidden = false;
     form.append(node("p", account.user?.displayName || readText("workbench.account.signed")));
     if (account.state === "AUTHENTICATED") {
-      const ui = { form, dialog, message, readText, node, field, button, request, perform },
+      const ui = [form, dialog, message, node, field, button, request, perform] as const,
         back = async () => {
           const view = await request<AccountView>("/session");
           if (isOpen() && (view.state === "AUTHENTICATED" || view.state === "OFFLINE_CACHED")) showAccount(view);

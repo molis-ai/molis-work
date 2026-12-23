@@ -9,8 +9,10 @@ import test from "node:test";
 import ts from "typescript";
 import * as workbench from "@molis-ai/molis-work-app-workbench";
 import * as uiHost from "@molis-ai/molis-work-ui-host";
+import { WORKSPACE_PACKAGES } from "../scripts/workspace-packages.mjs";
 
 const PLUGIN_PACKAGE = /^@molis-ai\/molis-work-plugin-/u;
+const plugins = new Set<string>(WORKSPACE_PACKAGES.filter(pkg => pkg.kind === "plugin").map(pkg => pkg.name));
 const root = new URL("../", import.meta.url);
 const read = (path: string) => readFileSync(fileURLToPath(new URL(path, root)), "utf8");
 const entry = ts.createSourceFile("index.ts", read("apps/workbench/src/index.ts"), ts.ScriptTarget.Latest, true);
@@ -18,7 +20,7 @@ const exportDeclarations = entry.statements.filter(ts.isExportDeclaration);
 
 /** What `./ui-composition.js` gives out: the names that have a user outside it, each named here. */
 const UI_COMPOSITION_NAMES = [
-  "artifactWorkbench", "createArtifactReferenceRenderer", "createWorkbenchUiHost", "mountContributionsOf", "renderPluginSettingsContribution",
+  "artifactWorkbench", "createWorkbenchUiHost", "renderPlatformSettingsContribution",
   "renderWorkbenchDocument", "WORKBENCH_UI_SLOTS",
 ];
 
@@ -34,17 +36,19 @@ const TEXT_USERS: Readonly<Record<string, readonly string[]>> = {
 const LOCALE_NAMES = ["LOCALE_COOKIE", "LOCALE_SWITCH_STYLES", "WEB_LOCALES", "WebLocale", "WebLocalePreference", "DEFAULT_WEB_LOCALE", "webLanguage", "createWorkbenchLocale"];
 
 test("RAC-710 the workbench entry has no export from a plugin package", () => {
-  const relayed = exportDeclarations.flatMap(node => node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier) && PLUGIN_PACKAGE.test(node.moduleSpecifier.text)
+  const relayed = exportDeclarations.flatMap(node => node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)
+    && (PLUGIN_PACKAGE.test(node.moduleSpecifier.text) || plugins.has(node.moduleSpecifier.text.split("/").slice(0, 2).join("/")))
     ? [node.moduleSpecifier.text] : []);
   assert.deepEqual(relayed, [], "take these from the plugin's own entry");
 });
 
 test("RAC-710 no name of a plugin package's entry leaves the workbench entry as the same value", async () => {
   const dependencies = Object.keys((JSON.parse(read("apps/workbench/package.json")) as { dependencies: Record<string, string> }).dependencies).filter(name => PLUGIN_PACKAGE.test(name));
-  assert.ok(dependencies.length > 10, "the workbench's plugin packages are read from its package.json");
+  assert.ok(plugins.size > 10, "read every plugin from the workspace, even when the shell has no dependencies on them");
+  assert.deepEqual(dependencies.filter(name => plugins.has(name)), [], "only platform dependencies belong in the shell");
   const given = new Map(Object.entries(workbench));
   const relayed: string[] = [];
-  for (const name of dependencies) {
+  for (const name of new Set([...plugins, ...dependencies])) {
     const plugin = await import(name) as Record<string, unknown>;
     for (const [key, value] of Object.entries(plugin)) if (given.has(key) && Object.is(given.get(key), value)) relayed.push(`${key} (from ${name})`);
   }

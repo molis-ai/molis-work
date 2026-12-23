@@ -1,22 +1,42 @@
-import { inboxContentActions, inboxSearchEntriesAction, inboxSubjectAction } from "./content-actions.js";
-import { inboxWorkEventsAction } from "./work-events.js";
-import { inboxNextScene } from "./scenes.js";
+import { localizeManifestActions } from "@molis-ai/molis-work-plugin-sdk";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { INBOX_PLUGIN_ID, INBOX_TEXT_PREFIX } from "./identity.js";
 import { INBOX_UI_CONTRIBUTION_ID, inboxPresentation } from "./ui.js";
 import { INBOX_ACTIONS, INBOX_ACTION_PERMISSIONS, inboxActions } from "./actions.js";
-import { INBOX_DATABASE } from "./database.js";
-
-import { INBOX_PLUGIN_ID, INBOX_TEXT_PREFIX } from "./identity.js";
-import { localizeManifestActions } from "@molis-ai/molis-work-plugin-sdk";
-import { ACTION_TEXT } from "./manifest-action-text.js";
-import { inboxPresentationActions } from "./presentation.js";
+import { inboxCaptureActions, inboxContentActions, inboxDirectoryListAction, inboxPresentationActions, inboxSearchEntriesAction, inboxSubjectAction, inboxWorkEventsAction } from "./content-actions.js";
+import { INBOX_DATABASE, inboxNextUse } from "./judgments.js";
 export { INBOX_PLUGIN_ID } from "./identity.js";
 
-/** What Inbox needs of the platform to run: its entries are Attention's, its scene and its judgments are its own, and Feed and Pages answer for their part. */
+const ACTION_TEXT = {
+  "inbox.stage.read": ["inbox.actions.stage-read.title", "inbox.actions.stage-read.description"],
+  "inbox.actions.prepare": ["inbox.actions.actions-prepare.title", "inbox.actions.actions-prepare.description"],
+  "inbox.list": ["inbox.actions.list.title", "inbox.actions.list.description"],
+  "inbox.entry.status": ["inbox.actions.entry-status.title", "inbox.actions.entry-status.description"],
+  "inbox.pages.results": ["inbox.actions.pages-results.title", "inbox.actions.pages-results.description"],
+  "inbox.pages.generate": ["inbox.actions.pages-generate.title", "inbox.actions.pages-generate.description"],
+  "inbox.judgment.read": ["inbox.actions.judgment-read.title", "inbox.actions.judgment-read.description"],
+  "inbox.judgment.recommendations": ["inbox.actions.judgment-recommendations.title", "inbox.actions.judgment-recommendations.description"],
+  "inbox.judgment.write": ["inbox.actions.judgment-write.title", "inbox.actions.judgment-write.description"],
+  "inbox.judgment.slots": ["inbox.actions.judgment-slots.title", "inbox.actions.judgment-slots.description"],
+  "inbox.judgment.slots.change": ["inbox.actions.judgment-slots-change.title", "inbox.actions.judgment-slots-change.description"],
+  "inbox.judgment.evaluate": ["inbox.actions.judgment-evaluate.title", "inbox.actions.judgment-evaluate.description"],
+  "inbox.presentation.values": ["inbox.actions.presentation-values.title", "inbox.actions.presentation-values.description"],
+  "inbox.presentation.overview": ["inbox.actions.presentation-overview.title", "inbox.actions.presentation-overview.description"],
+  "inbox.content.list": ["inbox.actions.content-list.title", "inbox.actions.content-list.description"],
+  "inbox.content.read": ["inbox.actions.content-read.title", "inbox.actions.content-read.description"],
+  "inbox.content.receive": ["inbox.actions.content-receive.title", "inbox.actions.content-receive.description"],
+  "inbox.capture": ["inbox.actions.capture.title", "inbox.actions.capture.description"],
+  "inbox.intake.offers": ["inbox.actions.intake-offers.title", "inbox.actions.intake-offers.description"],
+  "inbox.subject.read": ["inbox.actions.subject-read.title", "inbox.actions.subject-read.description"],
+  "inbox.search.entries": ["inbox.actions.search-entries.title", "inbox.actions.search-entries.description"],
+  "inbox.events": ["inbox.actions.events.title", "inbox.actions.events.description"],
+} as const;
+
+/** What Inbox needs of the platform to run: its entries are Attention's, where it uses a judgment is its own, and Feed and Pages answer for their part. */
 const PLATFORM_PERMISSIONS = [
   { permission: "attention:read", reason: "读取这个项目里的 Inbox 事项", reason_text: { key: "inbox.permission.attention-read.reason" } },
   { permission: "attention:write", reason: "更新这个项目里 Inbox 事项的处理状态", reason_text: { key: "inbox.permission.attention-write.reason" } },
-  { permission: "scenes:use", reason: "绑定并运行 Inbox 的下一步判断", reason_text: { key: "inbox.permission.scenes-use.reason" } },
+  { permission: "judgments:use", reason: "用你选的判断规则推荐 Inbox 事项的下一步", reason_text: { key: "inbox.permission.judgments-use.reason" } },
   { permission: "judgments:read", reason: "读取 Inbox 的下一步判断记录", reason_text: { key: "inbox.permission.judgments-read.reason" } },
   { permission: "judgments:write", reason: "保存 Inbox 的下一步判断结果", reason_text: { key: "inbox.permission.judgments-write.reason" } },
   { permission: "journal:project", reason: "把判断结果记进事项的处理历史", reason_text: { key: "inbox.permission.journal-project.reason" } },
@@ -37,19 +57,20 @@ export const inboxManifest: PluginManifest = {
   plugin_uuid: INBOX_PLUGIN_ID,
   name: "Inbox", name_text: { key: "inbox.directory.name" },
   summary: "Review items needing attention, update their status, suggest next steps and draft documents from selected items.", summary_text: { key: "inbox.directory.summary" },
+  market: { category: "inform" },
   publisher: { publisher_id: "molis" },
-  entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+  entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
   permissions: [...[...new Set([...INBOX_ACTION_PERMISSIONS, ...Object.values(inboxContentActions).flatMap(d => d.action.permissions)])]
     .filter(permission => !PLATFORM_PERMISSIONS.some(platform => platform.permission === permission))
     .map(permission => ({ permission, reason: "使用 Inbox 里对应的阅读与处理功能", reason_text: { key: "inbox.permission.action.reason" } })),
     { permission: "goals:read", reason: "可选：显示来自目标的待决定事项标题", reason_text: { key: "inbox.permission.goals-read.reason" } },
-    { permission: "storage:private", reason: "保存这个项目里 Inbox 的下一步规则绑定", reason_text: { key: "inbox.permission.storage-private.reason" } },
+    { permission: "storage:private", reason: "保存这个项目里 Inbox 用哪条判断规则", reason_text: { key: "inbox.permission.storage-private.reason" } },
     ...PLATFORM_PERMISSIONS],
   presentation: inboxPresentation,
   home: { refresh: { revalidate_on_visible: true } },
   mainline: { refresh: { revalidate_on_visible: true } },
-  actions: localizeManifestActions([...INBOX_ACTIONS, ...inboxPresentationActions, ...Object.values(inboxContentActions), inboxSubjectAction, inboxSearchEntriesAction, inboxWorkEventsAction], ACTION_TEXT),
-  action_scenes: [inboxNextScene],
+  actions: localizeManifestActions([...INBOX_ACTIONS, ...inboxPresentationActions, ...Object.values(inboxContentActions), ...Object.values(inboxCaptureActions), inboxSubjectAction, inboxSearchEntriesAction, inboxDirectoryListAction, inboxWorkEventsAction], ACTION_TEXT),
+  judgment_uses: [inboxNextUse],
   // What another plugin's background task may be let read, one switch per group (specs/proactive-assistant/schedule-task-reads.md §3.2).
   read_groups: [{ group_id: "inbox", title: "来信", title_text: { key: "inbox.read-group.inbox.title" },
     description: "Inbox 里待处理的事项与它们的内容", description_text: { key: "inbox.read-group.inbox.description" },
@@ -85,8 +106,8 @@ export const inboxManifest: PluginManifest = {
     style_features: ["presentation-form", "detail-reading"],
     record_row: { selector: "[data-inbox-row][data-inbox-entry-key]", id_dataset: "inboxEntryKey" },
     views: [
-      { view_id: "directory", slot: "navigator", title: "Inbox", contribution_id: INBOX_UI_CONTRIBUTION_ID, icon: "inbox", hue: "mint", order: 30, group: "advance", rail: "core", pinned_default: true, accepts_objects: true,
-        stage_data: { action: inboxActions.stage.capability_id }, refresh: { revalidate_on_visible: true } },
+      { view_id: "directory", slot: "navigator", title: "Inbox", contribution_id: INBOX_UI_CONTRIBUTION_ID, icon: "inbox", order: 30, group: "advance", rail: "core", pinned_default: true, accepts_objects: true,
+        stage_data: { action: inboxActions.stage.capability_id, frame_assets: {} }, refresh: { revalidate_on_visible: true } },
     ],
   },
 };

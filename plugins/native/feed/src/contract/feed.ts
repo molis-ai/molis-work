@@ -1,9 +1,26 @@
-import type { FeedItemPage } from "./feed-page.js";
 import type { AttentionApi } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 
 export type FeedItemDisposition = "inbox" | "saved" | "promoted" | "archived";
-export const FEED_CONTENT_REPLICA_ID = 'feed_content';
+export const FEED_CONTENT_REPLICA_ID = "feed_content";
+
+/** Owner-side selection. Every field is data, never SQL supplied by a caller. */
+export interface FeedItemPage {
+  limit: number;
+  offset: number;
+  /** Exclusive stable sort key of the previous page, independent of its row's continued existence. */
+  cursor?: string | null;
+  source_id?: string;
+  item_id?: string;
+  after_id?: string;
+  search?: string;
+  status?: FeedItemDisposition | "active" | "all";
+  unread?: boolean;
+  since?: string;
+  provider?: string;
+  source_label?: string;
+  sort?: "newest" | "oldest" | "title" | "source" | "id";
+}
 
 export interface FeedMaterialRecord {
   project_id: string;
@@ -96,7 +113,8 @@ export interface FeedQuery {
   get(projectId: string, itemId: string, materials?: { cursor?: string | null; limit: number }): FeedItemRecord;
   materials(projectId: string, itemId: string, cursor: string | null, limit: number): FeedMaterialRecord[];
   hasVersion(sourceId: string, externalId: string, hash: string): boolean;
-  facets(): { source_id: string; label: string; count: number }[];
+  /** Messages per source and label, `ignored` of them ignored. */
+  facets(): { source_id: string; label: string; count: number; ignored: number }[];
   exists(itemId: string): boolean;
   countBySource(sourceId: string): number;
   findByLinkedGoal(projectId: string, goalId: string, itemId?: string): FeedItemRecord | null;
@@ -110,7 +128,10 @@ export interface FeedCommands {
     itemId: string,
     disposition: FeedItemDisposition,
   ): FeedItemRecord;
+  /** Back to Feed, whatever the item was before it was ignored. */
   restore(projectId: string, itemId: string): FeedItemRecord;
+  /** Back to where the item was when it was ignored, with the Inbox entries the ignoring closed open again. */
+  undoIgnore(projectId: string, itemId: string): FeedItemRecord;
   markRead(projectId: string, itemId: string): FeedItemRecord;
   linkGoal(
     projectId: string,
@@ -158,8 +179,6 @@ export interface FeedModuleDependencies {
 /**
  * Feed's own error codes, every one `feed.<reason>`. The kind is the sort of failure; the Host's edge turns it into the status
  * (plugin SDK `actionHttpStatus`), so Feed keeps no status table of its own.
- * Every status is the one the Feed route answered for the code's old name: the missing things 404, the changed-under-you things 409,
- * caller refusals 400; an internal deletion-contract violation remains 500.
  */
 export const feedErrors = defineErrorCodes("feed", {
   contract_source_history_decision_required: "internal",
@@ -190,4 +209,4 @@ export const feedErrors = defineErrorCodes("feed", {
   connector_needs_auth: "invalid",
   /** The provider reported a failed pull. Its own code (what a run and a source fault store, e.g. `connector.rate_limited`) is `details.error_code`. */
   connector_failed: "invalid",
-});
+}, { connector_needs_auth: "reconnect" });

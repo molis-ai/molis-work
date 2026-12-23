@@ -183,7 +183,8 @@ test("FSS-34 the same Workbench build discovers and serves a language added only
       import { runInNewContext } from "node:vm";
       import { WEB_LOCALES, createWorkbenchLocale, renderWorkbenchDocument, workbenchLanguageResource, workbenchPlatformText } from "./dist/index.js";
       const word = "workbench.language.retry", escapedWord = process.argv[1];
-      const keyFragment = "repeatedkeyfragment1234567890";
+      // Only the best-saving fragments of the whole pack get a marker (there are 47), so this one is long enough to stay among them as the shared dictionary grows.
+      const keyFragment = "repeatedkeyfragment1234567890abcdefghij";
       const fragmentWords = Object.fromEntries(["language", "settings-appearance", "client-render", "context-onboarding", "fixture-one", "fixture-two"].map((group, index) => [
         "workbench." + group + "." + keyFragment + "_" + keyFragment + "-" + keyFragment, "Fragment example " + index,
       ]));
@@ -255,7 +256,7 @@ test("FSS-34 the same Workbench build discovers and serves a language added only
     const workbench = path.join(host, "node_modules/@molis-ai/molis-work-app-workbench");
     rmSync(workbench); symlinkSync(scratch, workbench);
     const authority = () => JSON.parse(execFileSync(process.execPath, ["--input-type=module", "-e", `
-      import { replyLanguage } from "./host/dist/reply-language.js";
+      import { replyLanguage } from "./host/dist/product-home.js";
       process.stdout.write(JSON.stringify(replyLanguage("en-GB")));
     `], { cwd: scratch, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }));
     assert.deepEqual(authority(), { locale: "en-GB", name: "British English" }, "a registered language is one to reply in, by its own name, with no text of its own to write");

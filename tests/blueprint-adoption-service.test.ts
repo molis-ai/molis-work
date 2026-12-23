@@ -69,7 +69,9 @@ test("SPC-02/03/07, ONB-22/28/30: preview, adopt, reopen and undo through the Ho
     const savedIncomplete = await user.invoke(a.draftSave, { blueprint: incompleteBody });
     assert.ok(savedIncomplete.warnings && savedIncomplete.warnings.length > 0, "incomplete draft returns check warnings instead of refusing save");
     assert.deepEqual((await user.invoke(a.draftRead, { draft_id: savedIncomplete.draft.source.draft_id })).draft, savedIncomplete.draft);
-    await assert.rejects(user.invoke(a.preview, { source: savedIncomplete.draft.source, target: { kind: "current_project" }, part_ids: ["engine"] }), { code: "blueprints.part_unsupported" });
+    await assert.rejects(user.invoke(a.preview, { source: savedIncomplete.draft.source, target: { kind: "current_project" }, part_ids: ["engine"] }), {
+      code: "blueprints.part_unsupported", text_key: "workbench.blueprints.error.draft-invalid",
+    });
     const unfinished = await user.invoke(a.draftSave, { blueprint: { title: "写了一半" } as unknown as Blueprint });
     assert.deepEqual((await user.invoke(a.library, {})).drafts[0], { title: { literal: "写了一半" }, source: unfinished.draft.source });
     await assert.rejects(user.invoke(a.preview, { source: unfinished.draft.source, target: { kind: "current_project" }, part_ids: ["engine"] }), { code: "blueprints.part_unsupported" });
@@ -236,7 +238,7 @@ test("SPC-07, ONB-30: removing the original scene retains a setting that a secon
       const cutoff = bindActionClient(running.host.actionClient(project.reference), () => ({
         ...person, assert_authority_current(ref, permissions) {
           person.assert_authority_current?.(ref, permissions);
-          if (watched.get(interrupted.adoption_id)?.state === "pending_verification") throw new ActionError("actions.cancelled", "页面已关闭");
+          if (watched.get(interrupted.adoption_id)?.state === "pending_verification") throw new ActionError("actions.cancelled", "页面已关闭", { text_key: "" });
         },
       }));
       await assert.rejects(cutoff.invoke(a.revert, undo), { code: "actions.cancelled" });
@@ -269,7 +271,7 @@ test("SPC-05/ONB-29: cancel after the owner commits, reopen, and reconcile the o
       const interrupted = bindActionClient(client, () => ({
         ...person, signal: stop.signal, assert_authority_current(ref, permissions) {
           original?.(ref, permissions);
-          if (committed.get()!.n === 1) stop.abort(new ActionError("actions.cancelled", "关闭了采用页面"));
+          if (committed.get()!.n === 1) stop.abort(new ActionError("actions.cancelled", "关闭了采用页面", { text_key: "" }));
           stop.signal.throwIfAborted();
         },
       }));
@@ -432,7 +434,7 @@ test("P1-10: the scene library pages drafts and adoptions by cursor, so every re
       const add = db.prepare(`INSERT INTO adoptions (preview_id, actor_id, origin_project, project_id, preview_json, title_json, adoption_id, apply_request, selection_json)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`);
       for (let index = 0; index < count; index++) {
-        add.run("preview-" + index, caller.actor_id, caller.project_id, caller.project_id, JSON.stringify({ target: { kind: "current_project" } }),
+        add.run("preview-" + index, caller.actor_id, caller.project_id, caller.project_id, JSON.stringify({ target: { kind: "current_project" }, parts: [] }),
           JSON.stringify({ literal: "Adoption " + index }), "adoption-" + index, "request-" + index, "[]");
       }
     } finally { db.close(); }
@@ -443,13 +445,13 @@ test("P1-10: the scene library pages drafts and adoptions by cursor, so every re
     assert.equal(first.drafts[0]!.source.draft_id, saved.at(-1), "newest first");
     assert.ok(first.drafts_next_cursor && first.adoptions_next_cursor, "more follow on both lists");
     const drafts = [...first.drafts.map(item => item.source.draft_id)], adoptions = [...first.adoptions.map(item => item.adoption_id)];
-    for (let cursor = first.drafts_next_cursor; cursor;) {
-      const page = await user.invoke(a.library, { drafts_cursor: cursor, page_size: 3 });
+    for (let cursor: string | null = first.drafts_next_cursor; cursor;) {
+      const page: typeof first = await user.invoke(a.library, { drafts_cursor: cursor, page_size: 3 });
       drafts.push(...page.drafts.map(item => item.source.draft_id));
       cursor = page.drafts_next_cursor;
     }
-    for (let cursor = first.adoptions_next_cursor; cursor;) {
-      const page = await user.invoke(a.library, { adoptions_cursor: cursor });
+    for (let cursor: string | null = first.adoptions_next_cursor; cursor;) {
+      const page: typeof first = await user.invoke(a.library, { adoptions_cursor: cursor });
       adoptions.push(...page.adoptions.map(item => item.adoption_id));
       cursor = page.adoptions_next_cursor;
     }

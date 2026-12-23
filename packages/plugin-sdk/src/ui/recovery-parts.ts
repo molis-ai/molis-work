@@ -1,9 +1,9 @@
-import { renderButton, type MwButtonOptions } from "./button.js";
+import { renderButton, type MwButtonOptions } from "./state-ring.js";
 import { renderAlert, renderBadge, renderStatusMark, type MwStatusTone, type MwTone } from "./feedback.js";
 import { cx, escapeHtml, renderAttrs, type AttrValue } from "./html.js";
-import { icon, type PluginIconName } from "./icon.js";
+import { icon, type PluginIconName } from "./state-ring.js";
 import { renderStateRing } from "./state-ring.js";
-import type { StateRingState } from "./state-ring-states.js";
+import type { StateRingState } from "./state-ring.js";
 
 export type MwBadgeTone = MwTone;
 
@@ -137,13 +137,14 @@ export function renderRoundReportCard(options: MwRoundReportCardOptions): string
     const act = row.action ? renderButton({ ...row.action, size: row.action.size ?? "sm" }) : "";
     return `<div class="${cx("mw-report-card__chk", row.quiet && "is-quiet")}">${renderStateRing({ state: row.state })}<span class="mw-rec-grow">${escapeHtml(row.text)}</span>${rev}${end}${act}</div>`;
   };
+  const remainingSec = options.remaining.length ? `<section><h3>${escapeHtml(options.headings.remaining)}</h3>${options.remaining.map(renderRow).join("")}</section>` : "";
   const cleanupSec = options.cleanup?.length && options.headings.cleanup
     ? `<section><h3>${escapeHtml(options.headings.cleanup)}</h3>${options.cleanup.map(renderRow).join("")}</section>`
     : "";
   const acts = options.actions?.length
     ? `<div class="mw-report-card__acts">${options.actions.map((act) => renderButton(act)).join("")}</div>`
     : "";
-  return `<div class="${cx("mw-report-card", options.accepted && "is-accepted")}" data-slot="round-report-card"${renderAttrs(options.attrs)}><div class="mw-report-card__head"><span class="mw-rec-grow">${renderStatusMark({ label: options.statusLabel, tone: options.statusTone, icon: options.statusIcon })}</span><span>${escapeHtml(options.finishedAtLabel)}</span></div><section><h3>${escapeHtml(options.headings.delivered)}</h3>${options.delivered.map(renderRow).join("")}</section><section><h3>${escapeHtml(options.headings.verified)}</h3>${options.verified.map(renderRow).join("")}</section><section><h3>${escapeHtml(options.headings.remaining)}</h3>${options.remaining.map(renderRow).join("")}</section>${cleanupSec}${acts}</div>`;
+  return `<div class="${cx("mw-report-card", options.accepted && "is-accepted")}" data-slot="round-report-card"${renderAttrs(options.attrs)}><div class="mw-report-card__head"><span class="mw-rec-grow">${renderStatusMark({ label: options.statusLabel, tone: options.statusTone, icon: options.statusIcon })}</span><span>${escapeHtml(options.finishedAtLabel)}</span></div><section><h3>${escapeHtml(options.headings.delivered)}</h3>${options.delivered.map(renderRow).join("")}</section><section><h3>${escapeHtml(options.headings.verified)}</h3>${options.verified.map(renderRow).join("")}</section>${remainingSec}${cleanupSec}${acts}</div>`;
 }
 
 export function renderMaterialsFunnel(

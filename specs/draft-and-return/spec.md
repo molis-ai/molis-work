@@ -1,6 +1,38 @@
 # 草稿与返回：从哪里来、回到哪里、接着做什么（路线书 12 第三项）
 
-状态：R0～R4 已实现，并随 #1952 合入 main（2026-11-08，`ad25b414e0`）；DRT-21 的实操与本人验收两级未做（第 13 节）。设计稿经评审台三轮（[#1928 评论][REVIEW1]、[REVIEW2]、[REVIEW3]）改进，第 11.1 节四项用户 11-07 已定，第 11.2 节由统筹定。本稿由 Claude（第 13 批统筹派的写手）维护。
+## 2026-12-19 更新 · 设置回程移到底栏
+
+组件看板「事项线」的页面接管样例也展示这一状态。用看板的虚构页面名，复用底栏的会话、缺模型提示和圆形模式选择。保留模式全称和只读说明，演示操作不修改真实配置。通过 `node scripts/run-tests.mjs tests/work-line-specimens.test.ts` 和隔离浏览器核对桌面及窄屏的同排、等高、图标和点击。
+
+同排时以会话胶囊的高度为准，模型提示的外框与它上下边缘对齐。常规桌面高度 32 像素，窄屏和触屏至少 44 像素。长提示优先省略，悬停或读屏仍能得到全文。按钮译文或大字号换行时两者一起增高。模式选择的图标和历史键同尺寸、同中线。
+
+**编码会话的收件人与模式。** 截图里的「新编码会话」和「讨论」占用了正文输入的位置。页面接管工作台输入时，会话名作为虚线胶囊放在输入框上方，和模型提示同行并共用输入框宽度。窄屏先收短模型提示，保留提醒图标、设置按钮和读屏说明，长会话名让出空间。点击会话名，仍能打开「发给」菜单，长标题省略但能查看全名。模式在历史键右侧使用等大的圆形按钮，讨论用对话气泡，其他模式显示对应图标。悬停和读屏能知道当前选择，菜单里保留全称、不可选项和原有选择行为，运行中不可切换。页面提供图标名，宿主按图标库校验，保持原有选择控件和只读提示语义。普通助理、子任务和其他不带图标的选择控件保留原交互。桌面、窄屏、多行、切换会话和设置往返都保留原文、光标和独立草稿。用 `node scripts/run-tests.mjs tests/coding-workbench.e2e.test.ts tests/composer.e2e.test.ts` 检查位置、点击、切换和发送。
+
+**工作流、定时任务和项目知识设置中的配置入口。** 实测原来的入口贴着上一句，间距仅约 3–4 像素，工作流弹层在窄屏换行时警告图标随按钮下沉。三个场景复用错误操作行，把模型设置主按钮放在说明下方，与文字左边对齐，间距 10 像素。工作流图标对齐说明首行。定时任务同组的文件夹入口使用相同间距和次按钮。触屏操作高度至少 44 像素，点击范围只覆盖按钮，长文案可换行。保留工作流的当前步骤、定时任务的创建和草稿、项目知识的待整理内容和各自原有设置地址。不改变模型判断和配置流程。在隔离浏览器里检查桌面与窄屏下的间距、图标、点击及返回，运行 `node scripts/run-tests.mjs tests/schedule-readiness.test.ts tests/model-settings-actions.e2e.test.ts`。
+
+**Coding 缺少可用模型。** 当前会话取得底部输入框，且已读完配置、下一轮缺模型时，在输入框外的正上方显示同宽的一行，会话胶囊在左，模型提示在右。提示和「打开模型设置」主按钮垂直居中，桌面和窄屏都能直接点。移除会话正文中可能与帮助重叠的旧按钮，发送受阻时不在输入框里重复写提示。页面通过共享输入框的必填检查同时提供原因和操作，工作台只接收文字，操作由当前页面执行。保留其他必填提示、图片和只读说明。
+
+沿用本节的回程和草稿机制。未配置就返回、再次发送都保留原文和一条提示，不启动新一轮。切换收件人或模型可用时收起，配好后仍需本人确认才能发送。用 `node scripts/run-tests.mjs tests/coding-workbench.e2e.test.ts tests/composer.e2e.test.ts` 走桌面和窄屏，检查输入框外的位置、宽度、点击范围、往返和重试。
+
+工作台测量输入区域占用的高度时包括新提示，避免遮住会话末尾。窄屏新会话先从欢迎语开头读，内容放不下时允许滚动，底部给帮助按钮留位。已有会话仍跟随新消息。刷新后在模型列表读完之前按发送，原文仍先出现在会话里。若确认缺少模型，等本次发送结束、草稿恢复再给出去设置的入口，避免把临时清空的输入带过去。用 `tests/coding-send.e2e.test.ts` 复核有模型时首轮仍能发送一次。
+
+**助理从模型设置提前返回。** 用户截图中，未配置模型发送「你好」后进入设置，原样返回再发，发送状态消失后会话留白。每次明确拒绝后，当前会话都应直接显示一条带可点击配置入口的错误，保留原文和会话，不能依赖之后的流事件。切到其他会话不带入错误，配置成功清除已解决的提示，不自动重发。沿用现有发送、草稿与回程机制，不修改模型或重试策略。
+
+对话标题、状态说明、发送过程和错误行的图标与单行文字垂直居中，标题行与发送状态的图标和文字分别对齐。用独立浏览器在桌面与窄屏验证，覆盖首次发送、未配置就返回、再次发送和成功配置。运行 `node scripts/run-tests.mjs tests/model-first-setup.e2e.test.ts`，并在 `tests/assistant-send-intent.e2e.test.ts` 复核切换会话时的迟到拒绝。
+
+**操作和说明要分得开。** 助理与页面内的报错，说明下方单列操作行，主操作与诊断编号之间留出间距，窄处可以换行且点击范围互不遮挡。打开模型设置、重新连接这类能解除阻塞的入口采用随主题切换的主按钮。诊断编号保留复制链接，已有主动作的页面、轻提示和普通工具键不一律加深。检查共享的错误展示、输入框内的紧凑状态和首页「再试一次」，保留真实链接、重试及键盘操作。验证 `tests/ui-request-client.test.ts`、`tests/issue-page.e2e.test.ts` 以及上述模型设置路径的深浅色、桌面和窄屏效果。
+
+**个人空间和项目首页。** 截图中首页读取失败，空白的来源栏仍将正文推到左边。工作台的单页首页标题、首次引导、记录框与下方助理输入框共用同一列。无论载入、失败还是重试后有来源，正文两侧都应稳定。右侧空间足够才并排放来源，否则排到正文下方。目录、侧栏挤占空间时优先避让，分屏在自己的窗格内阅读。保留插件首屏的独立布局。用 `tests/personal-space-jot.e2e.test.ts` 和 `tests/home-recent.e2e.test.ts` 核对个人空间、项目首页和窄屏，核对首页失败后可点「再试一次」并恢复内容。
+
+一骏已确认带独立「×」的滑动高保真，取代原 U4 顶部提示。模型和服务连接共用同一处入口。设置正文不再为回程留位置，普通进入设置、无项目的 Home 和回调落地页不显示按钮。
+
+- 有回程时，工作栏原对话框的左侧滑出「← 返回 Coding ｜ ×」。来处名称取自当前工作台，没有名称用「现在回去」。悬停、键盘聚焦或长按可知配好后会发生什么。只有带草稿标识才提示草稿已保留。已经满足、只查看、原页面已关的提示反映各自状态，原页面已关只提供「关闭设置」。
+- 返回、间距与输入框共用原输入框的宽度，最右端和发送键不横移。展开和收起只移动内部分界，窄处依次省略来处名称、仅留图标，需要时将输入文字和工具键分行，保持可访问名称和触控范围。减少动态效果时直接切换。输入、焦点和上下文不因重建输入框丢失。点「×」后焦点交给工作栏状态键，个人助理会话隐藏状态键时交给展开键。保留提问让输入框增高时，全局和项目设置的滚动区域随底栏实际高度收缩，滚到表单末尾也能点到保存按钮。
+- 主按钮沿用既有返回路径。「×」只结束当次回程，不关闭设置，不丢表单、草稿或取消已提交的验证。移除窗口中的记录，等待中的 go 得到 not_ready 及原 carry，arrived 不再认领。验证在途、再次保存、切换设置或刷新都不因已取消的回程返回或续做。下一次从原处重新进入可以重新开回程。普通关闭设置与原有成功返回规则不变。
+- 收放沿用工作台的移动时长和曲线。布局一次到位，只对底色和左侧控件做合成动画，文字、发送键不拉伸。与助理输入栏的单行对齐、工具菜单和送达操作共用时，返回入口不改变中间文字、收件人或「＋」菜单。极窄处返回与关闭上下排列，各自保持触控范围。连接页根据当前回程状态决定是否显示「连好以后」，不查找整页的后代节点。
+- 覆盖工作栏、设置回程主人、共享按钮、组件板和三语字典，不改变插件信任边界、模型保存或连接授权合同。验收用 `node scripts/run-tests.mjs tests/settings-return-trips.e2e.test.ts tests/security-invariants-connection-card.e2e.test.ts` 及 `node scripts/run-tests.mjs tests/soft-workbench-refinement.test.ts tests/style-has-scope.test.ts`，另核对组件板、窄屏与减少动态效果。
+
+原版状态（2026-11-08）：R0～R4 已实现，并随 #1952 合入 main（2026-11-08，`ad25b414e0`）；DRT-21 的实操与本人验收两级未做（第 13 节）。设计稿经评审台三轮（[#1928 评论][REVIEW1]、[REVIEW2]、[REVIEW3]）改进，第 11.1 节四项用户 11-07 已定，第 11.2 节由统筹定。本稿由 Claude（第 13 批统筹派的写手）维护。
 
 - **档位**：大需求。新的平台能力，改 `UiPluginClientHost` 合同，跨工作台外壳、设置页与多个插件。
 - **类型**：横向能力（主）；产品线（工作台、服务连接、模型设置、各插件）；体验与效果。
@@ -31,7 +63,7 @@
 1. 配好以后都回去。只有插件明说「这一步缺模型」的，才自动把刚才那一下做掉。
 2. 刷新以后先问一句。
 3. 只记在当前窗口。
-4. 设置页顶上用 11-04 方案 B 那条顶条，做成组件板的标准件。
+4. 11-07 选定的设置页顶部方案 B 已由 12-19 的 U4 替代，组件板标本同步移到底部输入框左侧。
 
 ## 1. 要解决的问题与范围
 
@@ -349,12 +381,12 @@ export interface UiPageReturns {
    - 向模型设置的主人读一次当前是否已有能跑的模型，记下 `met_at_open`；
    - 写回程（`claim: true`，带本窗口号）。
 
-   设置盖上来，顶上出返回条「从 Coding 来 · 配好后自动回去 · 现在回去」（U4）。
+   设置盖上来，底部输入框左侧滑出返回按钮，可提前回去，也可点「×」留在设置（U4）。
 4. **在设置里**：人填好、保存。模型设置页报告保存结果，就是现在给 `ready` 回调的那一处（`settings-directory.ts` 的 `bindEmbed`）。
 5. **读回事实**：回程主人再向主人读一次「有没有能跑的文字模型」。有，结算为 `ready`；没有，留在设置里，返回条照旧。
 6. **回去**：
    - 覆盖层还显示着回程打开的那一处：先关覆盖层，提示「模型已连接，回到 Coding 接着做」（现有 toast），再按 2.5 发 `molis-work:model-ready`。
-   - 人在设置里已经走到别的页（比如去看了外观）：不关，返回条改成「已经好了 · 回去」。
+   - 人在设置里已经走到别的页（比如去看了外观）：保留当前页，返回按钮提示改为「已经好了，可以回去了。」
 7. **来处不在眼前时**：
    - 来处页面在别的栏、右侧，或页面已经重建：用 2.3 的对象链接入口回到它。
    - 页面已经关了，又没有 `object`：只关覆盖层，提示「原来的页面已经关了，配好的设置都在」。
@@ -371,11 +403,12 @@ export interface UiPageReturns {
 | 情况 | 设置里 | 回程 | 来处拿到 |
 | --- | --- | --- | --- |
 | 配好（需要从没有变成有） | 自动关覆盖层、提示 | `ready`；`go` 开的认领即删，普通链接开的结算即删 | `go()` 答 `ready` 带 `carry`；普通链接不交结果 |
-| 打开时就已满足（`met_at_open: true`，比如已有模型还点了「打开模型设置」） | 不自动关，返回条写「回去」 | 人回去时读一次 | `ready` |
-| 需要是 `none`（地址里看不出要补什么） | 永远不自动关，返回条写「回去」 | 人回去时结算，不读事实 | 普通链接不交结果 |
+| 打开时就已满足（`met_at_open: true`，比如已有模型还点了「打开模型设置」） | 不自动关，保留手动返回按钮 | 人回去时读一次 | `ready` |
+| 需要是 `none`（地址里看不出要补什么） | 永远不自动关，保留手动返回按钮 | 人回去时结算，不读事实 | 普通链接不交结果 |
 | 出错（密钥被拒、登录失败、限流、检查没通过） | 留在设置，错误就地写，填的还在（#1903 的先查后存）；返回条照旧 | 不结算 | 还在等 |
-| 人点「现在回去」 | 关覆盖层 | 读一次：满足就 `ready`，不满足 `not_ready` | 对应结果；`not_ready` 时什么都不重做 |
-| 人自己关设置（Esc、返回、标题栏、Dock、历史），或换成了别的覆盖层、换到项目设置 | 主人经 `molis-work:place-changed` 的 `cover` 得知 | 同上，读一次再结算 | 同上 |
+| 人点返回主按钮 | 关覆盖层 | 读一次：满足就 `ready`，不满足 `not_ready` | 对应结果；`not_ready` 时什么都不重做 |
+| 人点返回按钮旁的「×」 | 留在当前设置，收起按钮 | 立即删除本次回程，晚到的读取结果失效 | 等待者拿到 `not_ready`，不再自动返回 |
+| 人自己关设置（Esc、返回、标题栏、Dock、历史），或换成了别的覆盖层、换到项目设置 | 主人经 `molis-work:place-changed` 的 `cover` 得知 | 读一次再结算 | 与手动返回相同 |
 | 登录中途取消（连接页「取消这次接入」） | 连接页照 §4.6.1 处理 | 不结算，人回去时读一次 | 多半 `not_ready` |
 | 页面自己中止 `signal`，或来处在同一文档里卸载（插件停用、卸载、重启，页面授权撤了） | 设置照常 | 框架宿主发 `drop`，按 `not_ready` 删除 | `go()` 以 `AbortError` 拒绝；以后什么都拿不到 |
 | 来处的窗格或标签已经不在布局里（人关了它、同一窗格换了插件、换了项目） | 设置照常 | 结算时主人问 `layout-holds` 得「不在」，按 `not_ready` 删除；配好的只留在设置的主人那里 | 什么都拿不到，下次挂上也拿不到 |
@@ -426,14 +459,14 @@ export interface UiPageReturns {
 
 | 消费者 | 现在 | 要改什么 | 片 |
 | --- | --- | --- | --- |
-| **模型设置**（落点） | 第一个模型保存时，`sentFromPage` 关覆盖层 | 保存结果交给回程主人结算；删掉 `sentFromPage`；顶上出返回条 | R1a（结算）、R2（返回条） |
+| **模型设置**（落点） | 第一个模型保存时，`sentFromPage` 关覆盖层 | 保存结果交给回程主人结算；删掉 `sentFromPage`；在底部对话框左侧显示返回按钮 | R1a（结算）、R2（返回条） |
 | **服务连接页**（落点） | 回调写「请回到原来的应用窗口继续」；「连好以后」是往前走的链接 | • 授权监视得知完成、保存密钥通过后，交回程结算。<br>• 有回程时，「连好以后」那段让位给返回条：配好就回去，属于 U1 已定的行为，不另问。<br>• 回调落地页改文案（C8），启动时换号清回程。<br>• `setup` 需要按 3.4 的路由读 | R4（13⑤） |
 | **助理对话**（来处） | 「继续接入」去连接页，工作会续，人不回 | • 「继续接入」以 `from: assistant`、`need: setup` 开回程（`claim: false`）。<br>• 连好后关覆盖层，发 `molis:assistant-open { work_id }`；在等的工作照 §4.7 只续一次（宿主一侧不改）。<br>• ④c-2 之后，多数情况在原处出卡，链接只剩卡画不出的情况 | R4（13⑤） |
 | **连接提醒**（来处） | 去设置，不回 | 普通链接即可（`under-cover`）；提醒照原规则消掉，不改提醒合同 | R4（只验收） |
 | **原处连接卡的「还不能一键连接」**（来处） | 卡里给去连接页的入口，人离开原处 | 卡以来处页面开回程（`need: connection` 带槽，框架宿主的 `return_id`，可认领），落点是 `/settings/connectors?connector=<服务>`。不论怎样结束（配好、没配好、结束），卡在原处、看得见时只再读一次（C2 的 `read`），接着走它自己的流程。实现：`plugin-frame/returns.ts` 的 `connection`，`connection-need.ts` 的 `settings` 一步 | R4（④c-2 已先合） |
 | **Feed** | `connectorSettingsHref` 链到连接页，回来靠人 | ④c-2 改成原处连接卡；剩下的「还不能一键连接」走上一行。`connectorSettingsHref` 若还留着，普通链接按 `connection` 推断，配好自动回来 | 随④c-2，本项只验收 |
 | **Images** | 自己的 `resumeConnection` | 缺的是图像服务，不在 `UiReturnNeed` 里，**不用 `host.returns.go`**。④c-2 的卡取代缺密钥那一处后，删 `resumeConnection`。对话框里若还留着去设置的链接，保留普通链接（地址推断为 `none`，只回来、不判断） | 随④c-2 |
-| **Cognia** | 「模型设置」普通链接，加上听 `model-ready` 重读 | 页面上「模型设置」那个普通入口（一个按钮，不是被某一问挡住）带着要问的话去设置：入口调 `host.returns.go`，`step: "query"`，问题仍在输入框里。配好回来后重读，用平台的「接着做」共用件问一句「接着问」，人点了才问，从不自动问（U1 第二种入口，实现时定（统筹 11-07））。没配好、取消都只回来。`model-ready` 监听保留 | R3 |
+| **Cognia** | 「模型设置」普通链接，加上听 `model-ready` 重读 | 页面上「模型设置」那个普通入口（一个按钮，不是被某一问挡住）带着要问的话去设置：入口调 `host.returns.go`，`step: "query"`，问题仍在搜索框里，去设置这段时间另存一份在 `host.drafts`（`draft_key: "question"`），中途刷新也能放回来，回来后就删。配好回来后重读，读到模型可用，搜索框下那一行就说「刚才去配的模型已经准备好了，可以接着问」，人点了才问，从不自动问（U1 第二种入口；第 91B-3 批把搜索和提问合成一个框后，这一行取代了「接着做」共用件）。没配好、取消都只回来。`model-ready` 监听保留 | R3 |
 | **工作流程** | 连接浮层里的「打开模型设置」是普通链接；`ui.returnTo` 是它自己的返回 | 浮层里的「打开模型设置」改成按钮，调 `host.returns.go`：`carry.object` 是 `{ kind: "workflow", id: <流程> }`，`step` 是 `link:<连接序号>`。回来（`go()` 的答复，或重建后 `arrived()`）后打开那条流程、重读模型，再打开那个连接的浮层，重读能不能交接；不替人做交接。`returnTo` 不动 | R3 |
 | **Coding** | `data-coding-model-setup` 与设置页的模型链接；输入草稿存在转存的 `sessionStorage` | 「模型设置」那个普通入口（改成按钮）先把输入框的草稿写进 `host.drafts`（键 `composer:<会话>`），再调 `host.returns.go`，`step: "send"`。配好回来后，在输入框上方用平台的「接着做」共用件问一句「发送」，人点了才把草稿填回、发出，从不自动发（U1 第二种入口，实现时定（统筹 11-07））。工作目录（「角色执行另选工作目录」）第一版不在 `UiReturnNeed` 里，走普通链接 | R3 |
 | **Onboarding** | 已经就地连模型（#1310）；Gmail OAuth 有自己的回程 | **不改**。跨标签的 `BroadcastChannel` 是独立清理项（C7） | 不改 |
@@ -465,7 +498,7 @@ export interface UiPageReturns {
 - **从用户的结果倒推**：用户在原处按下一步 → 发现缺配置 → 进设置补上 → 自动回到原处 → 那一步接着做完。中途被打断（出错、改主意、刷新、关掉应用）后，原处的输入都在，配置都在，最多再点一次。
 - **每一步都要站得住**：
   - 返回条回答「我从哪来、配好会怎样」，它不是新的确认。
-  - 「现在回去」让人随时退出。
+  - 「返回」让人随时回去，「×」让人继续留在设置。
   - 人自己离开了来处，平台不在之后替他接着做（④c 第 3 项）。
   - 刷新以后先问一句（U2）。
 - **已有的授权和选择接着用**：回程不带授权；插件那一步原有的确认照问，不新加。
@@ -496,8 +529,8 @@ export interface UiPageReturns {
 
 1. **DRT-01** 从插件页面的普通链接进模型设置，配好第一个能跑的模型（需要从没有变成有）：覆盖层先关，回到来处，提示一句，之后才发 `molis-work:model-ready`。来处的输入、选中、滚动位置不变，页面没有重建。
 2. **DRT-02** 从齿轮、菜单或地址直接进设置：不开回程，不出返回条，保存后不自动关。
-3. **DRT-03** 打开时需要已经满足（已有模型还点了模型设置），或地址里看不出要补什么（`none`）：保存后不自动关，返回条写「回去」；点了就回到来处。
-4. **DRT-04** 设置里出错（密钥被拒、登录失败、限流、检查没通过）：留在设置，填的还在，返回条还在。人点「现在回去」，来处拿到 `not_ready`，什么都不重做。
+3. **DRT-03** 打开时需要已经满足（已有模型还点了模型设置），或地址里看不出要补什么（`none`）：保存后不自动关，保留手动返回按钮；点了就回到来处。
+4. **DRT-04** 设置里出错（密钥被拒、登录失败、限流、检查没通过）：留在设置，填的还在，返回条还在。人点返回主按钮，来处拿到 `not_ready`，什么都不重做。
 5. **DRT-05** `host.returns.go` 带 `draft_key`、`step`：配好回来时，Promise 答 `ready`，并原样带回 `carry`。插件只把那一步做一次（同一幂等键），原有的确认照问。答 `not_ready` 时不做。
 6. **DRT-06** 在设置里刷新：
    - 覆盖层重开后，返回条还在；
@@ -528,7 +561,7 @@ export interface UiPageReturns {
 20. **DRT-20** 返回条、回来后的提示和「接着做」共用件：
     - 在中英文、浅深色、1440／1024／390 三种宽度下都成立；
     - 读屏能听到「从哪里来」和状态变化；
-    - 键盘能走到「现在回去」。
+    - 键盘能分别触达返回和取消。验证中取消后仍能保存，保留原输入，不跳回，不产生可认领的结果。展开与收起全过程核对总宽和发送键位置。`tests/model-first-setup.e2e.test.ts` 从助理保留提问进入设置，验证检查失败后可更正、再次保存并返回。
 21. **DRT-21** [人工] PF-A07 的退出证据：
     - 第 4 节每个要改的消费者各走一遍：进入设置、失败返回、取消返回、成功返回、重开后继续；
     - 工程、实操、本人验收三级分开，记在本 spec 的证据节；
@@ -561,7 +594,7 @@ export interface UiPageReturns {
 | **R0 合同** | • 加 `UiReturnNeed`、`UiReturnCarry`、`UiReturnOutcome`、`UiPageReturns` 与 `UiPluginClientHost.returns`（2.4 的说明原样进合同）。<br>• `child.ts` 的固定拒绝占位。<br>• SDK 再导出类型名。<br>• 改两处过时说明（`docs/platform/PROLOGUE-AI.md:204`、`dom-events.ts:262`）。<br>• `pnpm api:update` | `packages/contracts/src/platform/ui.ts`；`packages/contracts/src/platform/dom-events.ts`（只改 `model-ready` 的说明）；`packages/plugin-sdk/src/`（类型再导出处）；`apps/workbench/src/browser/plugin-frame/child.ts`；`docs/platform/PROLOGUE-AI.md`；`tooling/gates/api/` | ④c-2 合入 | `pnpm health:check`（API 快照、文档引用、页面事件）；`tests/plugin-sample.e2e.test.ts` 的类型检查那一半（SDK 只依赖 contracts） |
 | **R1a 回程主人、普通链接与模型结算** | • 逻辑都写在 `return-trips.ts`：存取、形状检查、窗口号与离开记号（外层脚本最早时同步读；从往返缓存回来时重读回程）、回调落地页换号、期限、上限与到期计时、`placeOf`、布局判断。`settings-return.ts` 只接线；主人同步初始化。<br>• 普通链接与平台界面开回程（2.3 的推断表，`claim: false`）。<br>• 模型设置的保存结算、人回去、经 `place-changed` 的 `cover` 得知关掉或换掉设置、刷新与启动时补读。<br>• 回去：关覆盖层、对象链接入口、`molis:assistant-open`。<br>• `sentFromPage` 挪进回程。<br>• `open-settings-path` 载荷扩展；外层转发带上 `need`、`from`、`carry` 并补 `place`；`announcePlace` 发 `cover`（去重算上 `cover`）并登记字段；`layout-holds { pane, surface }` 的回答。<br>• 框架宿主一侧给普通链接补来处：新模块 `plugin-frame/returns.ts`，`mountFrame` 接一行。<br>• 独立 Home 对话框忽略新字段。<br>• `S-return-trip-destination`；页面资源许可文件 | 新：`apps/workbench/src/browser/settings-return.ts`、`apps/workbench/src/browser/return-trips.ts`、`apps/workbench/src/browser/plugin-frame/returns.ts`。<br>改：`apps/workbench/src/browser/plugin-frame/parent.ts`（`mountFrame` 一行）、`tooling/gates/giant-exceptions/apps/workbench/src/browser/plugin-frame/parent.ts.json`（新的 `size`）、`settings-directory.ts`、`tab-workspace.ts`（外层转发）、`tab-workspace-places.ts`（`announcePlace` 与 `layout-holds`）、`packages/contracts/src/platform/dom-events.ts`、`apps/workbench/src/i18n/en.ts`（提示语）、`docs/platform/UI-PLATFORM.md`、`docs/system/security-invariants/S-return-trip-destination.md`、`tooling/gates/page-asset-allowances/12-draft-and-return-r1a.json`。<br>新测试 | R0；先于 07-S1、S2；`dom-events.ts`、`en.ts` 与 07 排时段 | `tests/model-first-setup.e2e.test.ts`、`tests/model-ready-surfaces.e2e.test.ts`、`tests/model-ready-cross-tab.e2e.test.ts`、`tests/cognia-embedded-settings.e2e.test.ts`、`tests/security-invariants-pane-messages.test.ts`（S-30）；新 `tests/settings-return-trips.e2e.test.ts`（DRT-01～04、07～09、16～18、23、24）；新 `tests/security-invariants-return-trips.test.ts` 的 destination 一半、窗口归属一半与布局判断（⑫、⑭、⑮，单栏与分屏）；`pnpm health:check`（页面事件、页面资源、巨大单元） |
 | **R1b 插件页的 `go`、认领与交还** | • 认领比对、`{ open }` 与等待的逻辑写在 `return-trips.ts`（单元测试落在这里）；`host.returns.go`／`arrived()` 的接线在 `plugin-frame/returns.ts`：生成 `return_id` 与挂载随机号、看不见的页拒绝、`carry` 检查、在 `window.top.document` 上听 `return-settled` 与认领、`arrived()` 等开着的回程。<br>• `molis-work:return-claim`、`molis-work:return-settled`；主人启动完成后补发。<br>• 按布局判断重建与离开（2.4 的表）；同一文档清理时发 `drop`。<br>• 嵌套派发与快照（3.1 第 8 步）。<br>• `S-return-trip-source`、`S-return-trip-delivery`，以及它们的单元、浏览器测试。<br>• Skill 与文档：`skills/molis-plugin-dev`、`skills/molis-prologue-ai` 步骤 6、`apps/workbench/README.md` | `apps/workbench/src/browser/plugin-frame/returns.ts`、`child.ts`、`types.ts`；`parent.ts` 与它的巨大单元登记（若 `mountFrame` 的大小又变）；`settings-return.ts`；`dom-events.ts`；`docs/system/security-invariants/S-return-trip-source.md`、`S-return-trip-delivery.md`；`tooling/gates/page-asset-allowances/12-draft-and-return-r1b.json`；新测试 | R1a（因而在④c-2 之后） | `tests/security-invariants-plugin-pages.test.ts`、`tests/security-invariants-plugin-pages.e2e.test.ts`；新 `tests/settings-return-trips.e2e.test.ts`（DRT-05、06 的单栏与分屏、15、22、25）；新 `tests/security-invariants-return-trips.test.ts` 与 `.e2e.test.ts`（DRT-19） |
-| **R2 返回条与「接着做」共用件（界面）** | 先定样（U4、U2），做成组件板标本：<br>• 设置顶上的返回条；<br>• 插件页面里「刚才去配了〈什么〉，已经好了 · 接着〈那一步〉 · 不用了」的共用件（第 9 节）。<br>然后进设置的两处落点；回来后的提示用现有的 toast | 组件板与设置外壳的样式和渲染；共用件放在设计系统，由平台提供，插件只放位置（具体文件随定样定）；`DESIGN.md` 的设置一节 | 定样；R1a | 新用例里的 DRT-20 部分；`tests/connections-page.e2e.test.ts`（ASC-76 的「接着改」不受影响）；组件板快照 |
+| **R2 返回条与「接着做」共用件（界面）** | 先定样（U4、U2），做成组件板标本：<br>• 底部对话框左侧的返回按钮；<br>• 插件页面里「刚才去配了〈什么〉，已经好了 · 接着〈那一步〉 · 不用了」的共用件（第 9 节）。<br>然后进设置的两处落点；回来后的提示用现有的 toast | 组件板与设置外壳的样式和渲染；共用件放在设计系统，由平台提供，插件只放位置（具体文件随定样定）；`DESIGN.md` 的设置一节 | 定样；R1a | 新用例里的 DRT-20 部分；`tests/connections-page.e2e.test.ts`（ASC-76 的「接着改」不受影响）；组件板快照 |
 | **R3 模型消费者** | Cognia、工作流程、Coding 改用 `host.returns.go`，并用共用件接 `arrived()`（第 4 节）；Coding 的输入草稿改存 `host.drafts`；各插件 README 的「改动后必跑」补用例 | `plugins/native/cognia/src/`、`plugins/native/workflows/src/browser/`、`plugins/native/coding/src/browser/`，以及各自的 README 与测试；`skills/molis-plugin-dev` 的例子 | R1b、R2 | `tests/cognia-embedded-settings.e2e.test.ts`、`tests/workflows-plugin.test.ts`、`tests/coding-model-controls.e2e.test.ts`、`tests/model-ready-surfaces.e2e.test.ts`，以及各插件新增的 DRT-05 用例 |
 | **R4 13⑤ 接入** | • 连接页作为落点：授权监视与保存结算；「连好以后」让位；回调落地页改文案、启动时换号；`setup` 需要按 3.4 的路由读。<br>• 助理「继续接入」与提醒作为来处。<br>• 原处连接卡的「还不能一键连接」开回程 | `apps/workbench/src/scripts/connectors-settings.ts`、`apps/workbench/src/settings-connectors.ts`、助理画「继续接入」的地方、`apps/workbench/src/browser/plugin-frame/` 里卡的那部分 | R1a、R2；④c-2 已先合 | `tests/connections-page.e2e.test.ts`、`tests/security-invariants-connection-card.test.ts`，以及新用例里的 DRT-10～13 |
 | ~~R5 Onboarding~~ | 已取消：引导已经就地连模型（#1310） | — | — | — |
@@ -574,7 +607,7 @@ export interface UiPageReturns {
 | 界面 | 组件板现有的能不能覆盖 | 结论 |
 | --- | --- | --- |
 | 回来后的一句提示（「模型已连接，回到 Coding 接着做」） | 能：用现有的 toast（`host.showToast`，`settings-directory.ts` 已经在用） | 不定样，只加文案 |
-| 设置顶上的返回条「从 Feed 来 · 连好后自动回去 · 现在回去」，三种状态：等着、已经好了、原来的页面已关 | 不能：组件板没有这一条。最接近的是 13 定样原型里块 ③ 方案 B 的顶条（`docs/design/archive/service-connections/`）；用户 11-04 选了 A（原处就地连），B 没有进组件板 | **要定样**，方向用户 11-07 已定（U4）：照 B 的顶条，用 `mw-alert` 的信息档（配好后成功档）加一个带返回图标的 `mw-btn` 次要按钮，按钮在文字**下面**一行（与原型方案 B 一致，任何宽度都一样，窄屏不另排），做成组件板标本后进设置。放在设置正文那一栏的顶上、与正文同宽、同底色，随正文滚动，下面留 24px 再接标题。原处已关时按钮叫「关闭设置」；只有回程带了 `draft_key` 才说「你写的都还在」；来处没有名字时标题写「从原来的页面来」 |
+| 设置回程 | 工作台底部输入框和组件板共用 `renderReturnBar` | 见本文开头 2026-12-19 定样，返回、取消是两个独立按钮，提示随状态更新。 |
 | 刷新后在原处问一句：「刚才去配了模型，已经好了 · 接着发送 ／ 不用了」 | 部分能：样子照连接页「高级」的「接着改／放弃改动」（`settings-connector-draft`，`mw-alert` 加两个按钮） | **要定样，做成共用件**（用户 11-07 定 U2，统筹定由平台提供）：放在设计系统里，插件只在自己页面里放位置、给「接着〈那一步〉」的文字，不各画一份。R2 做成组件板标本。与「接着改／放弃改动」一致：信息档提示框，下面两个次要按钮，「接着〈那一步〉」在前，没有主按钮。插件把它放在被挡住的那一步旁边、与它同宽（Coding 是输入表单的第一行，Cognia 与列表同样内缩） |
 | 原处连接卡「还不能一键连接」的去连接页入口 | 能：#1862 的卡标本已经有这一种 | 不定样 |
 | 回调落地页文案 | 能：用现有连接页的反馈行 | 不定样，只改文案（C8） |
@@ -585,7 +618,7 @@ export interface UiPageReturns {
 
 | 07 管 | 本项管 | 交界怎么处理 |
 | --- | --- | --- |
-| 窗格、标签、右侧、独看、跨栏召回（`openSurfaceEntry` → `recall`）、「返回」历史、工作区状态 `molis-work-tab-workspace:<项目>`、覆盖层的 `closeCover`／`noteCover` | 回程：来处、需要、认领；设置覆盖层上的返回条；什么时候关覆盖层 | 本项只调已有的 `host.closeCover()`、`host.noteCover` 和对象链接入口（`?openPlugin=`），关覆盖层沿用 `closeCover` 的历史语义。S2 合入后，对象链接入口自动经召回 |
+| 窗格、标签、右侧、独看、跨栏召回（`openSurfaceEntry` → `recall`）、「返回」历史、工作区状态 `molis-work-tab-workspace:<项目>`、覆盖层的 `closeCover`／`noteCover` | 回程：来处、需要、认领；工作栏输入框左侧的返回与取消按钮；什么时候关覆盖层 | 本项只调已有的 `host.closeCover()`、`host.noteCover` 和对象链接入口（`?openPlugin=`），关覆盖层沿用 `closeCover` 的历史语义。S2 合入后，对象链接入口自动经召回 |
 | `tab-workspace.ts` 的窗格转发 | 转发要多带 `need`、`from`、`carry`，`from.place.pane` 由外层按窗格框的 `dataset.paneOwner` 改写（与 `placeOf` 同一算法） | **最小改动一处**：外层那段（main `:487-490`）改成转发三项，并改写 `from.place.pane`。这段原文是：<br>`if (frame && event.data.type === "workbench-open-settings") { document.dispatchEvent(new CustomEvent("molis-work:open-settings-path", { detail: { href: event.data.href \|\| "" } })); return; }`<br>窗格文档拦 `/settings` 点击那段（main `:64-71`）内容不变；窗格页的框架宿主在 `returns.ts` 里多带三项。<br>**与 S2 冲突**：S2 的 `@@ -519,7 +529,18 @@` 一块（按 S1 头计行）以这段 `dispatchEvent` 为上下文，紧接着把下一行的消息类型名单加上 `workbench-pane-solo`，并插入右侧窗格一支。R1a 改的正是它的上下文行，S2 变基时要手工合这一块。<br>**与 S1**：S1 的 `@@ -70` 一块拿窗格拦链接那几行当上下文，R1a 不改那几行的内容，不冲突，但 S1 也要在 R1a 之上变基 |
 | 位置宣告（`tab-workspace-places.ts` 的 `announcePlace`）与布局状态 | 回程要知道设置被关掉或换掉，并在结算时问来处还在不在布局里 | **最小改动一处**：`announcePlace`（main `:206-214`）的 `next` 多带 `cover: state.exclusive \|\| null`，去重时算上 `cover`；紧接着加 `molis-work:layout-holds { pane, surface }` 的同步回答：`paneById(pane)` 还在，并且 `pane.viewPlugin === surface \|\| pane.tabs.some((tab) => tab.plugin === surface)`，不依赖框的键名；嵌入的窗格文档不答。<br>**语义交界（统筹定）**：S1 把右侧并成 `paneOwner === "side"` 的窗格，S2 改了 `paneFrameKey` 和首页的 `viewPlugin`。S1、S2 变基时，由 07 的写手把 `layout-holds` 扩到 `state.side.tabs`，并按第 07 批新的布局重核一次 `placeOf` 与 `layout-holds`。这条请求以后归 07 维护<br>**与 S2 的交界**：S2 在这个文件有 `@@ -17`（`keptPlace`、`pruneHistory`、`rememberTab`）、`@@ -58`、`@@ -97`、`@@ -115`、`@@ -190`（`goHistory` 里的 `showPage`，到 main `:197` 为止）几块。R1a 改的 `:206` 以后不在其中任何一块里，变基时多半自动合上，要核一次。S1 不改这个文件 |
 | `tab-workspace-panes.ts`（S1 `@@ -259`，S2 `@@ -105`、`@@ -157`） | 不改 | 无交界 |
@@ -600,7 +633,7 @@ export interface UiPageReturns {
 - 两者串行：**④c-2 先合，R0、R1a、R1b 在它之上变基**。两边都改 `apps/workbench/src/browser/plugin-frame/parent.ts`、`child.ts`、`types.ts` 和 `mountFrame` 的巨大单元登记（6.2 第 14 项）。
 - 本项不碰 `framed-area.ts`、`over-frame.ts`、`connection-slot.ts`。卡内的流程不改，R4 只加「还不能一键连接」去连接页那一下的回程。
 
-**第 18 批 P3**：防遮盖模块（`framed-area.ts`）只与④c-2 有关。返回条在设置覆盖层里，属于可信文档，不贴在插件框外，所以不用它。
+**第 18 批 P3**：防遮盖模块（`framed-area.ts`）只与④c-2 有关。返回按钮位于工作台底栏，属于可信文档，无需与插件框的内容对齐。
 
 ## 11. 待决
 
@@ -610,10 +643,10 @@ export interface UiPageReturns {
 
 | # | 问的事 | 已定（用户 2026-11-07） | 为什么 |
 | --- | --- | --- | --- |
-| U1 | **配好以后，要不要自动关掉设置、回到原来的地方；回去以后，要不要把刚才被挡住的那一下自动做掉？**<br>入口分两种：<br>• 插件明确说了「我这一步缺模型」，比如 Coding 你按了发送才发现没模型；<br>• 插件页面上只是一个普通的「打开模型设置」或「去连接」链接，没说是为了哪一步 | **两种入口都回去；只有第一种自动把那一下做掉。**<br>• 第一种：配好就回去，把你刚才按的那一下做一次；要花钱或不能撤回的，照它原来的样子先问你。<br>• 第二种：配好也回去，但不替你做任何事。现在只有「第一个模型配好」时才回去，以后换模型、修好模型也回去。<br>• 你本来就配好了、只是进去看看的，不自动关。<br>• 链接里看不出要配什么的（比如只是打开设置首页），永远不自动关，顶上留一个「回去」。<br>• 连接页「连好以后」那段往前走的链接，有来处时让位给回去，同属本条，不另问 | 你 11-06 对原处连接卡定过「连上后把刚才在等的事做一次」，这里用同一条，就不用记哪种会接着做。普通链接没说是为了哪一步，平台猜不出该做什么，所以只带你回去 |
+| U1 | **配好以后，要不要自动关掉设置、回到原来的地方；回去以后，要不要把刚才被挡住的那一下自动做掉？**<br>入口分两种：<br>• 插件明确说了「我这一步缺模型」，比如 Coding 你按了发送才发现没模型；<br>• 插件页面上只是一个普通的「打开模型设置」或「去连接」链接，没说是为了哪一步 | **未点「×」取消时，两种入口都回去，只有第一种自动把那一下做掉。**<br>• 第一种：配好就回去，把你刚才按的那一下做一次；要花钱或不能撤回的，照它原来的样子先问你。<br>• 第二种：配好也回去，但不替你做任何事。现在只有「第一个模型配好」时才回去，以后换模型、修好模型也回去。<br>• 你本来就配好了、只是进去看看的，不自动关。<br>• 链接里看不出要配什么的（比如只是打开设置首页），不自动关闭，在底部输入框左侧保留返回按钮（U4）。<br>• 连接页「连好以后」那段往前走的链接，有来处时让位给回去，同属本条，不另问 | 你 11-06 对原处连接卡定过「连上后把刚才在等的事做一次」，这里用同一条，就不用记哪种会接着做。普通链接没说是为了哪一步，平台猜不出该做什么，所以只带你回去 |
 | U2 | **在设置里刷新了页面，配好以后回到原处，那一下是直接做，还是先问你一句？** | **先问一句**。原处出一行「刚才去配了模型，已经好了」和两个按钮「接着发送」「不用了」，样子照连接页的「接着改／放弃改动」。<br>这一行**由平台做成共用件**，放在设计系统里，插件只放位置、给「接着〈那一步〉」的文字，不各画一份（统筹 11-07 定）；R2 做成组件板标本。<br>没刷新的常见情况，仍按 U1 直接做 | 刷新可能隔了一会儿，你未必还记得刚才按了什么；直接做一件可能花钱的事会吓人 |
 | U3 | **关掉 Molis Work 再打开以后怎么接？**<br>A：只记在当前这个窗口里，刷新还在，关掉就没了；重开后，你写的东西和配好的设置都在，自己再点一次。<br>B：记在这台电脑的浏览器里，重开后在原处问你一句「接着做吗」。<br>C：记在本机的后台服务里，效果同 B | **A** | 重开以后最要紧的是东西不丢，A 已经做到：草稿和配置本来就各自保存着。B 要额外判断「这是哪个窗口的」，还会被登录时弹出的那一页看到；C 要新加数据库表和升级步骤，只为多问一句。浏览器崩溃后恢复的标签页，也按「关掉了」算 |
-| U4 | **设置页顶上那条「从哪里来」的提示条长什么样？** | **照 11-04 你看过的服务连接原型里「方案 B」顶上那一条，做成组件板的标准件。**<br>• 写「从〈原来的地方〉来 · 配好后自动回去」，右边一个「现在回去」按钮；<br>• 配好了但没自动回去时，写「已经好了 · 回去」；<br>• 原来的页面已经关了时，写明 | 这条你 11-04 已经看过。当时选的是「在原处就地连」，那个照样是首选；这条只在真的进了设置页时才出现，两者不冲突 |
+| U4 | **设置的回程入口放在哪里？** | **2026-12-19 一骏确认**底部输入框左侧的滑动返回按钮和独立「×」，去掉顶部提示。详见本文开头。 | 替代 11-07 选定的顶部返回条。就地连接优先的规则不变。 |
 
 ### 11.2 统筹可以定
 

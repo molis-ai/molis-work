@@ -1,12 +1,15 @@
 import { stateFromStatus } from "./projection.js";
-import { codingBackgroundState } from "./background-state.js";
+import { rethrowIfCancelledOrDenied } from "./errors.js";
 import { type CodingActivation, priorityOf } from "./route-activation.js";
 import { codingActions, type CodingBeforeWrite } from "./route-entry.js";
 import type { CodingExecution } from "./routes.js";
-import type { CodingSessionRecord } from "./store.js";
+import type { CodingSessionRecord, CodingBeforeEffect, CodingSessionStore } from "./store.js";
 import type { CodingWaitView } from "./waits.js";
-import { codingText } from "./words.js";
+import { codingRefusalText } from "./words.js";
 import { agentHostCapabilities as agent, isTerminalAgentPhase, type AgentSessionStatus } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { PluginActionClient } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
+import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 
 /** Queries return current projections. Only the activation's observation job persists them (SYS-15-Q1/Q2). */
 export async function readCodingSessions(a: CodingActivation, execution: CodingExecution, beforeWrite: CodingBeforeWrite, persist = false) {
@@ -20,12 +23,16 @@ export async function readCodingSessions(a: CodingActivation, execution: CodingE
   for (const runtimeId of new Set(records.filter(record => record.runtime_session_id).map(record => record.runtime_id))) {
     const ids = records.filter(record => record.runtime_id === runtimeId && record.runtime_session_id).map(record => record.runtime_session_id!);
     try { for (const status of await actions.invoke(agent.readSessionStatuses, [runtimeId, ids])) statuses.set(`${runtimeId}:${status.session_id}`, status); }
-    catch (error) { for (const id of ids) statuses.set(`${runtimeId}:${id}`, { session_id: id, error: error instanceof Error ? error.message : codingText("coding.server.session-unreadable") }); }
+    catch (error) {
+      rethrowIfCancelledOrDenied(error);
+      for (const id of ids) statuses.set(`${runtimeId}:${id}`, { session_id: id, error: codingRefusalText(error, "coding.server.session-unreadable") });
+    }
   }
   // Parked sessions are read without starting their consumer; the activation job owns its recovery.
   const parked = new Map<string, CodingWaitView>(), backgroundUnreadable = await codingBackgroundState(actions, records, execution.sessions, projectId, persist ? beforeWrite : undefined);
   for (const runtimeId of new Set(records.filter(record => record.runtime_session_id).map(record => record.runtime_id))) {
-    try { for (const [session, wait] of await a.waits.openWaits(runtimeId)) parked.set(`${runtimeId}:${session}`, wait); } catch { /* shown as not waiting */ }
+    try { for (const [session, wait] of await a.waits.openWaits(runtimeId)) parked.set(`${runtimeId}:${session}`, wait); }
+    catch (error) { rethrowIfCancelledOrDenied(error); /* shown as not waiting */ }
   }
   // One session after the other: each recorded state is its own write, and the writes keep the order the sessions are listed in.
   const describe = async (record: CodingSessionRecord) => {
@@ -50,18 +57,57 @@ export async function readCodingSessions(a: CodingActivation, execution: CodingE
       return { ...record, background_unreadable, checkpoint_busy: false, ...(steps ? { steps } : {}), queued: a.waits.waitView(wait),
         goal_title: record.goal_id ? execution.goalTitles.known(record.goal_id) ?? null : null };
     }
+    let status_unreadable = false;
     if (record.runtime_session_id) {
       if (status && !("error" in status)) {
         checkpointBusy = status.checkpoint_busy;
         const read = status.steps ?? null;
         if (JSON.stringify(read) !== JSON.stringify(steps)) { if (persist) await execution.sessions.setSteps(write, record.session_id, read); steps = read; }
+        const next = stateFromStatus(status);
+        if (next !== record.state) record = persist ? await execution.sessions.setState(write, projectId, record.session_id, next, record.updated_at, guard) : { ...record, state: next };
+      } else {
+        // A transient read-only status failure never rewrites persisted session state to reconcile-required.
+        status_unreadable = true;
+        if (!persist) record = { ...record, state: stateFromStatus(status) };
       }
-      const next = stateFromStatus(status);
-      if (next !== record.state) record = persist ? await execution.sessions.setState(write, projectId, record.session_id, next, record.updated_at, guard) : { ...record, state: next };
     }
-    return { ...record, background_unreadable, checkpoint_busy: checkpointBusy, ...(steps ? { steps } : {}), ...(priorityOf(a, record.session_id) ? { priority: true } : {}), goal_title: record.goal_id ? execution.goalTitles.known(record.goal_id) ?? null : null };
+    return { ...record, background_unreadable, ...(status_unreadable ? { status_unreadable: true } : {}), checkpoint_busy: checkpointBusy, ...(steps ? { steps } : {}), ...(priorityOf(a, record.session_id) ? { priority: true } : {}), goal_title: record.goal_id ? execution.goalTitles.known(record.goal_id) ?? null : null };
   };
   const sessions = [];
   for (const record of records) sessions.push(await describe(record));
   return sessions;
+}
+
+// Merged from background-state.ts
+/** A failed observation never means the last observed commands stopped. */
+export async function codingBackgroundState(actions: PluginActionClient, records: CodingSessionRecord[], sessions: CodingSessionStore, projectId: string, beforeEffect?: CodingBeforeEffect): Promise<Set<string>> {
+  const unreadable = new Set<string>();
+  for (const runtimeId of new Set(records.filter(record => record.runtime_session_id).map(record => record.runtime_id))) {
+    let tasks;
+    try { tasks = await actions.invoke(agent.readBackground, [runtimeId]); }
+    catch (error) { rethrowIfCancelledOrDenied(error); unreadable.add(runtimeId); continue; }
+    for (const record of records.filter(record => record.runtime_id === runtimeId && record.runtime_session_id)) {
+      const running = tasks.filter(task => task.session_id === record.runtime_session_id && task.state === "running")
+        .map(({ task_id, summary, started_at_ms }) => ({ task_id, summary, started_at_ms }));
+      const now = running.length ? running : null;
+      if (beforeEffect && JSON.stringify(now) !== JSON.stringify(sessions.backgroundOf(record.session_id))) {
+        await sessions.setBackground(async () => {
+          await beforeEffect();
+          const current = sessions.get(projectId, record.session_id);
+          if (current.runtime_session_id !== record.runtime_session_id || current.updated_at !== record.updated_at) throw new Error("Session changed during observation");
+        }, record.session_id, now);
+      }
+    }
+  }
+  return unreadable;
+}
+
+// Merged from saved-history-view.ts
+const errors=defineErrorCodes('coding',{history_unavailable:'unavailable'});
+/** Complete saved event records remain in SQL; this is a passive, bounded page of original rounds. */
+export function codingSavedHistoryPage(execution:CodingExecution,projectId:string,sessionId:string,before?:string,limit=20){
+ const archives=execution.sessions.savedHistory(projectId,sessionId);if(archives.length&&!execution.savedHistoryView)throw errors.history_unavailable("Saved history reader is missing", { key: "common.error.unavailable" });
+ const runs=archives.flatMap(json=>execution.savedHistoryView!(json).runs),end=before===undefined?runs.length:before===''?Number.NaN:Number(before);
+ if(!Number.isSafeInteger(end)||end<0||end>runs.length||!Number.isSafeInteger(limit)||limit<1||limit>50)throw errors.history_unavailable("Invalid saved history range", { key: "common.error.unavailable" });
+ return {state:sha256Json(archives),runs:runs.slice(Math.max(0,end-limit),end),offset:Math.max(0,end-limit),total:runs.length};
 }

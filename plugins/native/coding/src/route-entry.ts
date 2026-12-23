@@ -1,12 +1,16 @@
-import { ActionError, requireSynchronous, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionLocale, type HostOfferedOriginalInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, requireSynchronous, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionLocale, type HostOfferedOriginalInput, parseExactActionReferences } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginActionClient, PluginJobControl, PluginRouteBinding, PluginRouteRequest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pageCaller, bindOwnerPluginAction } from "@molis-ai/molis-work-plugin-sdk";
-import { displayCatalog } from "./skill-choices.js";
-import { codingInteractionHtml } from "./interaction-html.js";
-import { codingPageHtml } from "./rich-html.js";
+import { displayCatalog } from "./skills.js";
+import { codingInteractionData } from "./interaction-data.js";
 import { codingRouteActions } from "./route-actions.js";
 import type { CodingExecution } from "./routes.js";
-import { codingError, codingErrorIn } from "./words.js";
+import type { AgentMcpToolRef, AgentMcpSourceRef } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { text } from "./run-inputs.js";
+import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
+import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
+import { codingErrors } from "./words.js";
+import { projectDirectoryActions, type ProjectDirectories, type ProjectDirectory } from "@molis-ai/molis-work-contracts/modules/projects";
 
 export type CodingBeforeWrite = (() => Promise<void>) & { assert_current(): void; signal?: AbortSignal; original_input?: HostOfferedOriginalInput };
 type Control = Pick<ActionExecutionContext, "signal" | "beforeEffect" | "assert_authority_current" | "original_input">;
@@ -21,7 +25,7 @@ export function codingActions(context: PluginStartContext, beforeWrite: CodingBe
     signal: beforeWrite.signal && control?.signal ? AbortSignal.any([beforeWrite.signal, control.signal]) : beforeWrite.signal ?? control?.signal,
     beforeEffect: async () => { await control?.beforeEffect(); await beforeWrite(); },
     assert_authority_current: () => {
-      requireSynchronous(control?.assert_authority_current?.(), "最终授权检查必须同步完成");
+      requireSynchronous(control?.assert_authority_current?.(), "Final authority check must be synchronous");
       beforeWrite.assert_current();
     },
   }, transport) };
@@ -50,20 +54,19 @@ export function codingRouteEntry(context: PluginStartContext, execution: CodingE
     const assert_current = () => {
       control?.signal?.throwIfAborted();
       for (const permission of permissions) context.requireGrant(permission);
-      requireSynchronous(control?.assert_authority_current?.(), "最终授权检查必须同步完成");
+      requireSynchronous(control?.assert_authority_current?.(), "Final authority check must be synchronous");
     };
     return Object.assign(async () => { if (ownerCheck) await ownerCheck(); else await control?.beforeEffect(); assert_current(); }, { assert_current, signal: control?.signal, original_input: control?.original_input });
   };
   const execute = async (request: PluginRouteRequest, beforeWrite: CodingBeforeWrite, locale: ActionLocale | undefined) => {
-    if (!context.services?.actions || !context.project_id) throw codingError(message => new ActionError("actions.unredeemed", message), "coding.server.entry-unassembled");
+    if (!context.services?.actions || !context.project_id) throw new ActionError("actions.unredeemed", "Coding entry requires actions and a project", { text_key: "common.error.unavailable" });
     if (request.method !== "GET") await beforeWrite();
     beforeWrite.assert_current();
     return { api: codingActions(context, beforeWrite), execution: { ...execution, locale } };
   };
-  /** What a route answers Coding's own page: the words and the change drawn (`rich-html.ts`), the cards and the next-step row (`interaction-html.ts`). */
-  const page = (body: unknown, request: PluginRouteRequest, route_id: string, locale: ActionLocale | undefined) =>
-    codingInteractionHtml(codingPageHtml(body, { route_id, query: request.query }), context.services?.interaction, locale,
-      () => displayCatalog(context.services?.actions, request.execution));
+  const page = (body: unknown, request: PluginRouteRequest) => {
+    return codingInteractionData(body, context.services?.interaction, () => displayCatalog(context.services?.actions, request.execution));
+  };
   const routeReader = JSON.stringify([context.project_id, context.actor_id, context.install_id]);
   const handlers = new Map<string, Handler>();
   const route = (route_id: string, handle: Handler): PluginRouteBinding => {
@@ -71,24 +74,23 @@ export function codingRouteEntry(context: PluginStartContext, execution: CodingE
     const action = codingRouteActions[route_id];
     if (action) {
       const binding = bindOwnerPluginAction(context, action.definition, async () => {});
-      // What the route says goes back in its caller's language (the page's, which the Host put on the call).
-      actions.push({ ...binding, handle: async (caller, input) => { try { return await bindOwnerPluginAction(context, action.definition, async (value, ownerCheck) => {
+      actions.push({ ...binding, handle: (caller, input) => bindOwnerPluginAction(context, action.definition, async (value, ownerCheck) => {
         const request = { ...action.toRequest(value), pathname: "", actor_id: context.actor_id! };
         const beforeWrite = check(caller, ownerCheck, action.definition.action.permissions), { api, execution } = await execute(request, beforeWrite, caller.locale);
         return handle(request, api, execution, beforeWrite, { provideSubjectState: caller.provideSubjectState, reader: pageCaller(caller) });
-      }).handle(caller, input); } catch (error) { throw codingErrorIn(error); } } });
+      }).handle(caller, input) });
     }
     return { route_id, async handle(request) {
       try {
-        if (!context.actor_id || request.actor_id !== context.actor_id) throw codingError(message => new ActionError("actions.forbidden", message), "coding.server.caller-mismatch");
+        if (!context.actor_id || request.actor_id !== context.actor_id) throw new ActionError("actions.forbidden", "Route actor does not match the activation", { text_key: "common.error.forbidden" });
         if (action) {
-          if (!context.services?.actions) throw codingError(message => new ActionError("actions.unredeemed", message), "coding.server.no-actions");
-          // A route answers Coding's own page: what it shows travels drawn, which a call of the action alone does not get.
-          return { status: 200, body: await page(await context.services.actions.invoke(action.definition, action.toInput(request), request.execution), request, route_id, request.execution?.locale) };
+          if (!context.services?.actions) throw new ActionError("actions.unredeemed", "Action service is missing", { text_key: "common.error.unavailable" });
+          // Only the page requests localized interaction data. Direct action callers keep the original facts.
+          return { status: 200, body: await page(await context.services.actions.invoke(action.definition, action.toInput(request), request.execution), request) };
         }
         const beforeWrite = check(request.execution), { api, execution } = await execute(request, beforeWrite, request.execution?.locale);
-        return { status: 200, body: await page(await handle(request, api, execution, beforeWrite, { reader: routeReader }), request, route_id, execution.locale) };
-      } catch (error) { return failure(codingErrorIn(error)); }
+        return { status: 200, body: await page(await handle(request, api, execution, beforeWrite, { reader: routeReader }), request) };
+      } catch (error) { return failure(error); }
     } };
   };
   /**
@@ -101,7 +103,7 @@ export function codingRouteEntry(context: PluginStartContext, execution: CodingE
       const { api, execution } = await execute({ method: definition.operation === "query" ? "GET" : "POST", pathname: "", params: {}, query: {}, body: {}, actor_id: context.actor_id! }, beforeWrite, caller?.locale);
       const routed: CodingActionCall["routed"] = (route_id, request) => {
         const handler = handlers.get(route_id);
-        if (!handler) throw new ActionError("actions.unredeemed", `Coding 没有 ${route_id} 的处理`);
+        if (!handler) throw new ActionError("actions.unredeemed", `Missing Coding handler for ${route_id}`, { text_key: "common.error.unavailable" });
         return handler({ ...request, pathname: "", actor_id: context.actor_id! }, api, execution, beforeWrite, { reader: caller ? pageCaller(caller) : routeReader });
       };
       return handle(value, { api, execution, beforeWrite, routed });
@@ -109,4 +111,82 @@ export function codingRouteEntry(context: PluginStartContext, execution: CodingE
     actions.push({ ...bound(), handle: (caller, input) => bound(caller).handle(caller, input) });
   };
   return Object.assign(route, { action });
+}
+
+// Merged from route-selections.ts
+/** What Coding's routes read from a request and from the session's saved choices, checked before it reaches the Host. */
+export function bodyOf(request: PluginRouteRequest): Record<string, unknown> {
+  if (!request.body || typeof request.body !== "object" || Array.isArray(request.body)) return {};
+  return request.body as Record<string, unknown>;
+}
+export function savedActions(context: PluginStartContext, id: string) {
+  const value = context.services?.storage?.get(`actions:${id}`);
+  return typeof value === "string" ? parseExactActionReferences(JSON.parse(value)) : [];
+}
+const token = (value: unknown): value is string => typeof value === "string" && value.length > 0 && value.length <= 256;
+/** One exact Skill reference as the shared catalog gives it (`skills.catalog.list@1`); the Host checks that it is current when the round starts. */
+function skillRef(item: unknown): SkillSelection {
+  const { source, skill_id, install_id } = (item && typeof item === "object" ? item : {}) as Record<string, unknown>;
+  const { kind, plugin_id } = (source && typeof source === "object" ? source : {}) as Record<string, unknown>;
+  if (kind !== "plugin" || !token(plugin_id) || !token(skill_id) || !token(install_id)) throw codingErrors.invalid("Invalid skill reference", { key: "common.error.invalid" });
+  return { source: { kind, plugin_id }, skill_id, install_id };
+}
+/** The Skills a round or a session names: each exact selection once. */
+export function skillSelection(value: unknown): SkillSelection[] {
+  if (!Array.isArray(value)) throw codingErrors.invalid("Invalid skill selection list", { key: "common.error.invalid" });
+  const refs = value.map(skillRef);
+  if (new Set(refs.map(skillSelectionKey)).size !== refs.length) throw codingErrors.invalid("Duplicate skill selection", { key: "coding.server.skill-repeat" });
+  return refs;
+}
+/** The session's own choice of Skills (`skills:<session>`), none when it has made none. */
+export function savedSkills(context: PluginStartContext, id: string): SkillSelection[] {
+  const value = context.services?.storage?.get(`skills:${id}`);
+  return typeof value === "string" ? skillSelection(JSON.parse(value)) : [];
+}
+/**
+ * A round's Skills (specs/capability-pack/contract-design.md §2.3): what the delegating round hands over, then the session's own choice,
+ * each whole reference once. Neither replaces the other; more than the limit is refused where the round starts (`skillSelection`).
+ */
+export function mergedSkills(delegated: readonly SkillSelection[], saved: readonly SkillSelection[]): SkillSelection[] {
+  const seen = new Set<string>(), merged: SkillSelection[] = [];
+  for (const ref of [...delegated, ...saved]) {
+    if (seen.has(skillSelectionKey(ref))) continue;
+    seen.add(skillSelectionKey(ref));
+    merged.push(ref);
+  }
+  return merged;
+}
+export function mcpSelection(value: unknown): AgentMcpToolRef[] {
+  if (!Array.isArray(value)) throw codingErrors.invalid("Invalid MCP tool list", { key: "common.error.invalid" });
+  const refs = value.map(item => {
+    if (!item || typeof item !== "object") throw codingErrors.invalid("Invalid MCP tool reference", { key: "common.error.invalid" });
+    const entry = item as Record<string, unknown>;
+    if (!Number.isInteger(entry.configuration_version) || Number(entry.configuration_version) < 1) throw codingErrors.invalid("Invalid MCP configuration version", { key: "common.error.invalid" });
+    return { configuration_version: entry.configuration_version as number, server: text(entry.server, "coding.field.mcp-server"), tool: text(entry.tool, "coding.field.mcp-tool"), version: text(entry.version, "coding.field.mcp-version") };
+  });
+  if (new Set(refs.map(ref=>JSON.stringify([ref.server,ref.tool]))).size !== refs.length) throw codingErrors.invalid("Duplicate MCP tool", { key: "coding.server.mcp-tool-repeat" });
+  return refs;
+}
+export function mcpSources(value: unknown): AgentMcpSourceRef[] {
+  if(!Array.isArray(value)) throw codingErrors.invalid("Invalid MCP source list", { key: "common.error.invalid" });
+  const refs=value.map(item=>{
+    if(!item || typeof item!=="object" || !Number.isInteger(item.configuration_version) || item.configuration_version<1) throw codingErrors.invalid("Invalid MCP source version", { key: "common.error.invalid" });
+    return {server:text(item.server,"coding.field.mcp-source"),configuration_version:item.configuration_version as number};
+  });
+  if(new Set(refs.map(ref=>ref.server)).size!==refs.length) throw codingErrors.invalid("Duplicate MCP source", { key: "coding.server.mcp-source-repeat" });
+  return refs;
+}
+/** A capability this host does not offer reads as nothing chosen; any other failure is still a failure. */
+export const unlessMissing = <T>(call: Promise<T>, fallback: T): Promise<T> =>
+  call.catch((error: unknown) => { if ((error as { code?: unknown })?.code === "actions.dependency_missing") return fallback; throw error; });
+
+// Merged from project-folders.ts
+/** The project's folders and whether its rounds read the default directory's instruction files, in one read (`projects.directories.get@1`). */
+export function projectDirectories(api: PluginActionClient): Promise<ProjectDirectories> {
+  return api.invoke(projectDirectoryActions.get, {});
+}
+
+/** The project's folders with their access, read now through `projects.directories.get@1` (specs/shared-sources-and-surfaces §3). */
+export async function projectFolders(api: PluginActionClient): Promise<ProjectDirectory[]> {
+  return (await api.invoke(projectDirectoryActions.get, {})).directories;
 }

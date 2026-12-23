@@ -1,6 +1,9 @@
+// The bar's circles disclose non-modal regions. Exercise them in both walks, including when the list is empty.
+export const OVERLAY_TRIGGER_SELECTOR = "[aria-haspopup]:not([aria-haspopup=false]), [popovertarget], [data-bar-menu], [data-work-state]";
+
 /**
  * The overlay audit (specs/visual-ui-experience §adaptive-focus, VUX-29), run with real clicks and keys.
- * `OVERLAY_TRIGGERS` tags each shown control that opens a layer (`aria-haspopup`, `popovertarget`) with `data-ov-trigger`
+ * `OVERLAY_TRIGGERS` tags each shown control that opens a layer (the bar's circles, `aria-haspopup`, `popovertarget`) with `data-ov-trigger`
  * (a closed `<details>` whose content floats counts too). `OVERLAY_BEFORE` marks what is on screen, the test presses the
  * trigger, `OVERLAY_OPEN` finds the layer that came up and its box against the screen, and `OVERLAY_AFTER` reads it again after Escape.
  */
@@ -12,7 +15,7 @@ export const OVERLAY_TRIGGERS = `(() => {
   const triggers = [];
   const floats = (el) => { const pos = getComputedStyle(el).position; return pos === 'absolute' || pos === 'fixed'; };
   const summaries = [...document.querySelectorAll('details:not([open]) > summary')].filter(summary => [...summary.parentElement.children].some(child => child !== summary && floats(child)));
-  for (const el of [...document.querySelectorAll('[aria-haspopup]:not([aria-haspopup=false]), [popovertarget]'), ...summaries]) {
+  for (const el of [...document.querySelectorAll('${OVERLAY_TRIGGER_SELECTOR}'), ...summaries]) {
     if (el.dataset.ovTrigger) continue;
     if (!shown(el) || el.matches(':disabled, [aria-disabled=true]')) continue;
     const index = triggers.length; el.dataset.ovTrigger = String(index);

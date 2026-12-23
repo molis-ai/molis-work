@@ -1,42 +1,42 @@
-# 路线书全景图
+# Roadmap panorama
 
-[首页](https://molis-ai.github.io/molis-work/#order)按交付项展示近期安排。正在推进的工作带有指向 main 的开放 PR。只有未完成的硬前置都在做且没有其他等待时，才列入「紧接着做」。默认等整项合入，原表明确只需部分分片的交付按下文核对。定样与实现分开，部分能做的交付保留剩余条件。未关联的 PR 单独列在近期安排下方。
+The [home page](https://molis-ai.github.io/molis-work/#order) shows the near-term plan by delivery item. Work in progress carries an open PR that points to main. An item is listed under "紧接着做" (Next up) only when its unfinished hard prerequisites are all in progress and nothing else is being waited for. By default the whole item must merge first; a delivery whose original table clearly needs only some slices is checked as described below. Settling a design and the implementation are kept apart, and a delivery that can be partly done keeps its remaining conditions. PRs that are not linked to an item are listed separately below the near-term plan.
 
-后续按 57 个人工作、76 主动协助、90 本机验收、M1 发行和服务端阅读。先取 57、76 的硬前置及关口点名的部分交付，再按各自前置排序。跨目标共用项只列一次，分组不增加串行条件。数字是该组的交付行数。搜索覆盖原编号、名称、切片编号和 PR。历史交付仍可打开。
+What follows is ordered by 57 personal work, 76 proactive assistance, 90 local acceptance, M1 release and server reading. It first takes the hard prerequisites of 57 and 76 and the partial deliveries named by the checkpoints, then orders by each item's own prerequisites. An item shared by several goals is listed only once, and grouping adds no serial condition. The number is the count of delivery rows in the group. Search covers the original number, the name, the slice number and the PR. Past deliveries can still be opened.
 
-打开交付项可查看上下游、核对原文，未完成的项可展开并复制「本项 Goal Prompt」。原批次提示可能覆盖多项，单项提示将范围限定在选中的锚点，并要求执行前重新核实当前进展。原有[依赖图](https://molis-ai.github.io/molis-work/#deps)、[轨道表](https://molis-ai.github.io/molis-work/#tracks)和批次链接保留。
+Open a delivery item to see what is upstream and downstream and to check the original text. An unfinished item can be expanded to copy "本项 Goal Prompt" (this item's Goal Prompt). The original batch prompt may cover several items; the single-item prompt limits the scope to the selected anchor and requires re-checking the current progress before work starts. The original [dependency graph](https://molis-ai.github.io/molis-work/#deps), [track table](https://molis-ai.github.io/molis-work/#tracks) and batch links are kept.
 
-[批次目标](batch-goals.json)写明每批要解决的问题。[短标题表](delivery-titles.json)按交付锚点给出编号、标题、范围和本项验收与交接要求（`verify`）。提示保留原表的整段产出、前置及原需求去向，放入已合入和在途的证据。交付行或分工变化时一起复核目标与验收。新项未配置时沿用原表标题、批次简介和交付原文。
+[Batch goals](batch-goals.json) states the problem each batch solves. The [short title table](delivery-titles.json) gives, by delivery anchor, the number, the title, the scope, and the acceptance and handoff requirements of this item (`verify`). The prompt keeps the full output, the prerequisites and where the original requirements went, from the evidence of merged and in-flight work. When delivery rows or the division of work change, review the goals and the acceptance together. A new item that is not configured keeps the title, the batch summary and the delivery original text of the original table.
 
-[负责人事项](owner-actions.json)按批号记录现行状态、范围和原文锚点。只有标为 `pending` 的事项显示为待负责人处理。已批准和已豁免均只限注明的范围，豁免不代表已实测。批次开头的原始请求折叠保留，未登记时请核对原文。变更状态需有对应决定或本人记录。页面不授予执行权限。
+[Owner actions](owner-actions.json) records, by batch number, the current status, the scope and the anchor to the original text. Only an item marked `pending` is shown as waiting for the owner. Approved and waived both apply only within the scope stated, and a waiver does not mean it was tested in practice. The original request at the start of a batch is kept folded; when it is not registered, check the original text. A status change needs a matching decision or a record by the person. The page grants no permission to execute.
 
-[工作类别](work-kinds.json)说明交付内容，是否占轨由[轨道表](../../specs/post-anticorruption-roadmap/reference/tracks.md)的逐项记录优先确定。例如 56-3 要改动作输入类型和编译检查，属于实现，轨道表仍指定不占轨。统一工作分区专题按 106 至 111 的批号归组，修改标题不会改变阅读目录。
+[Work kinds](work-kinds.json) describes what a delivery contains. Whether it takes a track is decided first by the item-by-item record in the [track table](../../specs/post-anticorruption-roadmap/reference/tracks.md). For example, 56-3 changes action input types and the compile check, which is implementation, and the track table still says it takes no track. The topics of the unified work partition are grouped by the batch numbers 106 to 111, and changing a title does not change the reading directory.
 
-上游的 `aliases` 只登记明确归属此行的分片。以后独立成行时，独立编号优先。下游的 `requires` 只列原表明确指定的分片。比如 127-3 等 127-2a 和 127-2c。两片都在 127-2 同一行的 `parts` 数组列出、且该行 PR 均核实已合入 main 后，127-3 可接续。等整个 127-2 的其他项仍等待。普通「部分合入」、开放 PR 或备注不能解除该条件。详见[收尾登记](../../specs/post-anticorruption-roadmap/reference/batch-runbook.md#delivery-status)和[依赖读取与复核](DEPENDENCIES.md)。
+The upstream `aliases` registers only the slices that clearly belong to this row. When a slice later becomes its own row, the independent number takes precedence. The downstream `requires` lists only the slices that the original table names explicitly. For example, 127-3 waits for 127-2a and 127-2c. When both slices are listed in the `parts` array of the same 127-2 row, and the PRs of that row are all verified as merged into main, 127-3 can follow. Waiting for the rest of the whole 127-2 still applies. An ordinary "partly merged" state, an open PR or a note cannot lift that condition. For details see the [close-out registry](../../specs/post-anticorruption-roadmap/reference/batch-runbook.md#delivery-status) and [dependency reading and review](DEPENDENCIES.md).
 
-桌面依赖图沿用 12 月 9 日的排法。每个阶段按同阶段的整批前置从左到右分列，同一列的卡片从上往下排，相连的卡片尽量靠近。已完成和无需处理的批次排在本列末尾。选中卡片可查看上下游。手机按同样的列内顺序铺成适合屏宽的卡片网格。[12 月 9 日的发布版](https://github.com/molis-ai/molis-work/blob/e0b56011022f0699bbaf903de9d55a6f06ebb498/index.html)
+The desktop dependency graph keeps the layout of 9 December. Each stage is split into columns by the whole-batch prerequisites of the same stage, from left to right; cards in the same column go from top to bottom, and connected cards are kept close. Completed batches and batches that need no action go at the end of their column. Select a card to see what is upstream and downstream. On a phone the cards are laid out as a grid that fits the screen width, in the same order within a column. [The release of 9 December](https://github.com/molis-ai/molis-work/blob/e0b56011022f0699bbaf903de9d55a6f06ebb498/index.html)
 
-页头提交号指向生成页面的 main 版本，展开交付项可看开工条件和进展出处。[打开需求全景图](https://molis-ai.github.io/molis-work/)
+The commit number in the page header points to the main version that generated the page. Expand a delivery item to see its start conditions and where its progress comes from. [Open the requirements panorama](https://molis-ai.github.io/molis-work/)
 
-## 发布
+## Publishing
 
-路线书、生成器或本工作流的改动合入 main 后，GitHub Actions 读取同一提交的批次与依赖，取得开放 PR，生成并测试 HTML，更新 gh-pages 上的 index.html，再请求并核对 Pages 构建。开放 PR 证据另按小时刷新。需要重试时，在 [Roadmap panorama](https://github.com/molis-ai/molis-work/actions/workflows/roadmap-board-sync.yml) 的 main 分支选择 Run workflow。生成失败会保留上次成功发布的页面。
+GitHub Actions run on any commit merged into main (`push`), and also when a PR that points to main is opened, closed, set to Ready or has its receipt edited and the [Roadmap PR check](https://github.com/molis-ai/molis-work/actions/workflows/roadmap-pr-check.yml) finishes (notified through `workflow_run`, so the public repository's `pull_request_target` limit need not be relaxed). They read the latest roadmap from the trusted main branch, fetch the open PRs and the receipts of merged PRs after the cutoff (`receipt-cutoff.json`), and generate and test `index.html` and `status.json`. When something substantial changed, they update `gh-pages` and request a Pages build. A refresh every hour is the fallback. To retry, choose Run workflow on the main branch of [Roadmap panorama](https://github.com/molis-ai/molis-work/actions/workflows/roadmap-board-sync.yml). If generation fails, the last page that was published successfully is kept.
 
-交付结果只在[交付状态表](../../specs/post-anticorruption-roadmap/reference/delivery-status.json)登记一次。生成器用 GitHub 核实各行的 PR 已合入 main，并根据开放 PR 标识在途工作。交付顺序、依赖图和轨道表直接显示同一项的进度、开工条件与 PR。批次卡汇总已合入数量。未登记的开放 PR 在对应项提醒，表中声称合入但未经 GitHub 核实的显示“待核实”。批次正文不作进度输入。[历史认领板](https://github.com/molis-ai/molis-work/issues/1743)已关闭。
+The historical baseline and the manual statuses (`暂停`, `无需处理`) stay in the [delivery status table](../../specs/post-anticorruption-roadmap/reference/delivery-status.json). Daily delivery PRs no longer edit that file by hand. Instead they fill in a structured `<!-- delivery ... -->` receipt at the end of the PR body; the PR gate (`pr_gate.py`) validates it and it is settled automatically after merge into main, and a later correction is simply `gh pr edit`. For a live local query run `pnpm roadmap:status [delivery number]` (or read `status.json` on `gh-pages`). Batch text is not a progress input. The [historical claim board](https://github.com/molis-ai/molis-work/issues/1743) is closed.
 
-批次文件与逐项表中的明确前置随源码更新。展开交付项可查看外部前置已经具备的部分、还要等的条件和对应证据。[外部前置逐项核对](../../specs/post-anticorruption-roadmap/reference/external-prerequisites.md) · [依赖读取与复核](./DEPENDENCIES.md)
+The explicit prerequisites in the batch files and the item-by-item table follow the source as it is updated. Expand a delivery item to see which external prerequisites are already in place, what is still awaited, and the matching evidence. [Item-by-item check of external prerequisites](../../specs/post-anticorruption-roadmap/reference/external-prerequisites.md) · [Dependency reading and review](./DEPENDENCIES.md)
 
-## 本地复核
+## Local check
 
-在目标提交的仓库根目录运行。命令读取 GitHub 数据，输出放在临时目录。
+Run in the repository root at the target commit. The commands read GitHub data and put their output in a temporary folder.
 
 ```sh
 out=$(mktemp -d)
-gh api --paginate 'repos/molis-ai/molis-work/pulls?state=open&base=main&per_page=100' \
-  --jq '.[] | {number,title,branch:.head.ref,login:.user.login,isDraft:.draft}' > "$out/open-prs.jsonl"
-gh api --paginate 'repos/molis-ai/molis-work/pulls?state=closed&base=main&per_page=100' \
-  --jq '.[] | select(.merged_at) | {number}' > "$out/merged-prs.jsonl"
-sh tooling/roadmap-panorama/render.sh "$out/open-prs.jsonl" "$out/site" "$out/merged-prs.jsonl"
+python3 -IB tooling/roadmap-panorama/fetch_prs.py \
+  --open "$out/open-prs.jsonl" \
+  --merged-numbers "$out/merged-prs.jsonl" \
+  --merged-receipts "$out/merged-receipts.jsonl"
+sh tooling/roadmap-panorama/render.sh "$out/open-prs.jsonl" "$out/site" "$out/merged-prs.jsonl" "$out/merged-receipts.jsonl"
 python3 -B -m unittest discover -s tooling/roadmap-panorama -p 'test_*.py'
-PANORAMA_HTML="$out/site/index.html" node --test tooling/roadmap-panorama/status.test.cjs
+PANORAMA_HTML="$out/site/index.html" PANORAMA_STATUS_JSON="$out/site/status.json" node --test tooling/roadmap-panorama/status.test.cjs
 ```

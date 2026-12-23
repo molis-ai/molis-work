@@ -1,3 +1,5 @@
+import { inAssistantPage } from "./fixtures/assistant-saved-text.js";
+import { pageText } from "./fixtures/page-text.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -124,16 +126,31 @@ test("official MCP connection summaries obey live action grants, preserve bindin
   }
 });
 
+test("a bound MCP connection keeps optional refusals in the reader's language", async () => {
+  const connection = new RuntimeProjectConnection();
+  const host = { homeDirectory: "/test-home", runtimeContext: { runtime_id: "fixture", stable_work_context_id: "session", host_declares_stable: true } };
+  const key = "workbench.cli.protocol-scope-mismatch";
+  const present = createMcpContextPresenter({ homeHostUrl, connection, createError: (code, message) => new ActionError(code, message, { text_key: "common.error.invalid" }),
+    readGuidance: async () => { throw new ActionError("actions.forbidden", "Private guidance diagnostic", { text_key: key }); },
+    readResumeSections: async () => [] });
+  const text = await inAssistantPage("ja", () => present({ connection: { project_id: "first", database_path: "/first.db" } } as never, host));
+  const result = JSON.parse(text);
+  assert.equal(result.connection.project_id, "first");
+  assert.equal(result.project_guidance, null);
+  assert.deepEqual(result.project_guidance_error, { code: "actions.forbidden", message: pageText("ja")(key) });
+  assert.deepEqual(result.resume, { sections: [] });
+});
+
 for (const changed of ["project", "client"]) test(`context presentation rejects a replaced ${changed} instead of returning mixed context`, async () => {
   const connection = new RuntimeProjectConnection();
   const lifetime = new AbortController();
   const host = { homeDirectory: "/test-home", runtimeContext: { runtime_id: "fixture", stable_work_context_id: "session", host_declares_stable: true } };
   let resumeRead = false;
-  const present = createMcpContextPresenter({ homeHostUrl, connection, contextSignal: () => lifetime.signal, createError: (code, message) => new ActionError(code, message),
+  const present = createMcpContextPresenter({ homeHostUrl, connection, contextSignal: () => lifetime.signal, createError: (code, message) => new ActionError(code, message, { text_key: "" }),
     readGuidance: async () => {
       if (changed === "project") connection.accept({ projectId: "other", databasePath: "/other.db", webBaseUrl: "http://127.0.0.1:4173" }, host.runtimeContext);
       else lifetime.abort();
-      throw new ActionError("actions.forbidden", "Not granted");
+      throw new ActionError("actions.forbidden", "Not granted", { text_key: "" });
     }, readResumeSections: async () => { resumeRead = true; return []; } });
   // The Catalog shape is irrelevant to this race; presentation reads only its resolved connection.
   await assert.rejects(present({ connection: { project_id: "first", database_path: "/first.db" } } as never, host), { code: "mcp.context_changed" });

@@ -1,6 +1,6 @@
-/** Shared wire shapes for workspace plugin actions; authority stays outside business input. */
-import { objectSchema } from "../platform/object-schema.js";
-import { ARTIFACT_REFERENCE_SCHEMA } from "./artifact-reference.js";
+import { objectSchema } from "../platform/shared-helpers.js";
+import { ARTIFACT_REFERENCE_SCHEMA } from "./artifacts.js";
+
 export { objectSchema as object };
 export const text = { type: "string" } as const, id = { type: "string", minLength: 1 } as const, integer = { type: "integer", minimum: 0 } as const,
   version = { type: "integer", minimum: 1 } as const, boolean = { type: "boolean" } as const;

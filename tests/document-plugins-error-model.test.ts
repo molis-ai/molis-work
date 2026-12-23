@@ -6,15 +6,16 @@ import { join } from "node:path";
 import test from "node:test";
 
 import { actionMcpToolName, createActionMcpPorts, handleMcpMessage } from "@molis-ai/molis-work-app-mcp";
-import { ActionError, bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionClient, platformErrorRecovery, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { datasetActions } from "@molis-ai/molis-work-plugin-dataset";
 import { openDatasetStore, openPagesStore } from "./fixtures/plugin-home-stores.js";
 import { formActions } from "@molis-ai/molis-work-plugin-form";
 import { openFormStore } from "./fixtures/plugin-home-stores.js";
-import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
+import { actionErrorResponse, ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
 import { serveLingguang } from "./fixtures/lingguang-runtime.js";
-import { PAGES_ACTION_PERMISSIONS, createPagesActionHandlers, createPagesContentHandlers, ownPagesStores, pagesActions, pagesManifest } from "@molis-ai/molis-work-plugin-pages";
+import { pageText } from "./fixtures/page-text.js";
+import { PAGES_ACTION_PERMISSIONS, createPagesActionHandlers, createPagesContentHandlers, pagesActions, pagesManifest } from "@molis-ai/molis-work-plugin-pages";
 import { pptActions } from "@molis-ai/molis-work-plugin-ppt";
 import { openPptStore } from "./fixtures/plugin-home-stores.js";
 import { datasetTestPorts } from "./fixtures/dataset-actions.js";
@@ -55,29 +56,33 @@ const SPECS: Readonly<Record<Owner, OwnerSpec>> = {
   pages: { pkg: "@molis-ai/molis-work-plugin-pages", declarations: "pagesErrors", removed: ["PagesError", "pagesRouteErrorResponse"],
     status: { invalid: 400, body_too_large: 400, not_found: 404, conflict: 409, unavailable: 409, unsupported: 400 } },
   ppt: { pkg: "@molis-ai/molis-work-plugin-ppt", declarations: "pptErrors", removed: ["PptError", "pptRouteErrorResponse"],
-    status: { invalid: 400, not_found: 404, conflict: 409, unavailable: 409 } },
+    status: { invalid: 400, not_found: 404, conflict: 409, unavailable: 409, seen_changed: 409, chart_source_missing: 409, chart_source_stopped: 409 } },
   dataset: { pkg: "@molis-ai/molis-work-plugin-dataset", declarations: "datasetErrors", removed: ["DatasetError", "datasetRouteErrorResponse"],
-    status: { invalid: 400, not_found: 404, conflict: 409, too_large: 413, unavailable: 409 } },
+    status: { invalid: 400, not_found: 404, conflict: 409, unavailable: 409 } },
   form: { pkg: "@molis-ai/molis-work-plugin-form", declarations: "formErrors", removed: ["FormError", "formRouteErrorResponse"],
-    status: { invalid: 400, not_found: 404, conflict: 409, unavailable: 409, closed: 409, request_conflict: 409, answer_invalid: 400 } },
+    status: { invalid: 400, not_found: 404, conflict: 409, unavailable: 409, closed: 409, request_conflict: 409, answer_invalid: 400, table_unavailable: 409 } },
   lingguang: { pkg: "@molis-ai/molis-work-plugin-lingguang", declarations: "lingguangErrors", removed: ["LingguangError", "lingguangRouteErrorResponse"],
     status: { invalid: 400, not_found: 404, conflict: 409, request_conflict: 409, empty_reply: 400 } },
   workflows: { pkg: "@molis-ai/molis-work-plugin-workflows", declarations: "workflowsErrors", removed: ["WorkflowError", "workflowsRouteErrorResponse"],
-    status: { invalid: 400, not_found: 404, conflict: 409, unavailable: 400, not_ready: 400, missing: 400, uncertain: 400, ambiguous: 400, invalid_result: 400 } },
+    status: { invalid: 400, not_found: 404, conflict: 409, unavailable: 400, not_ready: 400, uncertain: 400 } },
 };
+
+// 104-2: the codes whose owners declare the next step they imply (an empty reply asks again; an unconfirmed handoff is checked).
+const DECLARED_STEPS: Readonly<Record<string, string>> = { "lingguang.empty_reply": "retry", "workflows.uncertain": "check_result" };
 
 test("each document plugin declares its codes, and every code answers the status its deleted mapper gave it", async () => {
   for (const owner of OWNERS) {
     const spec = SPECS[owner];
     const module = await import(spec.pkg) as Record<string, unknown>;
-    const declared = module[spec.declarations] as Record<string, (message: string, details?: Record<string, unknown>) => ActionError> | undefined;
+    const declared = module[spec.declarations] as Record<string, (message: string, text?: { key: string }, details?: Record<string, unknown>) => ActionError> | undefined;
     assert.ok(declared, `${spec.pkg} exports ${spec.declarations}`);
     assert.deepEqual(Object.keys(declared).sort(), Object.keys(spec.status).sort(), `${spec.declarations} declares exactly the codes ${owner} raises`);
     for (const [reason, status] of Object.entries(spec.status)) {
       const error = declared[reason]!(`${owner} ${reason}`);
       assert.ok(error instanceof ActionError && error.code === `${owner}.${reason}`, `${spec.declarations}.${reason} raises ${owner}.${reason}`);
       const answer = actionErrorResponse(error);
-      assert.deepEqual([answer.status, answer.body], [status, { error: `${owner} ${reason}`, code: `${owner}.${reason}` }], `${owner}.${reason}`);
+      const step = DECLARED_STEPS[`${owner}.${reason}`], recovery = step ? { recovery: step } : {};
+      assert.deepEqual([answer.status, answer.body], [status, { error: `${owner} ${reason}`, code: `${owner}.${reason}`, ...recovery }], `${owner}.${reason}`);
     }
   }
 });
@@ -86,20 +91,24 @@ test("each document plugin declares its codes, and every code answers the status
 const PLATFORM_STATUS: Readonly<Record<string, number>> = {
   "actions.input_invalid": 400, "actions.forbidden": 403, "actions.scope_mismatch": 403, "actions.owner_mismatch": 403, "actions.plugin_disabled": 403,
   "actions.missing": 404, "actions.subject_changed": 409, "actions.input_too_large": 413, "actions.cancelled": 499, "actions.execution_failed": 500,
-  "actions.connection_required": 503, "actions.unredeemed": 503,
+  "actions.connection_required": 503, "actions.model_required": 503, "actions.unredeemed": 503,
 };
 
-test("a platform code answers one status at all six document plugins, with the one body { error, code }", () => {
+test("a platform code answers the same status, error and recovery at all six document plugins", () => {
   for (const owner of OWNERS) {
     for (const [code, status] of Object.entries(PLATFORM_STATUS)) {
-      const answer = actionErrorResponse(new ActionError(code, "测试消息"));
-      assert.deepEqual([owner, code, answer.status, answer.body], [owner, code, status, { error: "测试消息", code }]);
+      const answer = actionErrorResponse(new ActionError(code, "测试消息", { text_key: "" }));
+      // A code whose meaning implies the person's next step carries it in the body (`platformErrorRecovery`).
+      const recovery = platformErrorRecovery(code);
+      assert.deepEqual([owner, code, answer.status, answer.body], [owner, code, status, { error: "测试消息", code, ...(recovery ? { recovery } : {}) }]);
     }
   }
 });
 
 test("a failure with no code of ours is a bug or an outage: 500 actions.execution_failed with common.error.internal and never leaks raw Error.message (Ruling A6 / C-02)", () => {
-  const hidden = { status: 500, body: { error: "能力执行失败", code: "actions.execution_failed", text_key: "common.error.internal" } };
+  const error = actionErrorResponse(null).body.error;
+  assert.match(error, /^Action .*fail[a-z]*$/i);
+  const hidden = { status: 500, body: { error, code: "actions.execution_failed", text_key: "common.error.internal" } };
   for (const owner of OWNERS) {
     assert.deepEqual(actionErrorResponse(new Error("boom")), hidden, `${owner}: a plain Error`);
     assert.deepEqual(actionErrorResponse(Object.assign(new Error("磁盘上没有这个文件"), { code: "ENOENT" })), hidden, `${owner}: a system error code`);
@@ -123,12 +132,12 @@ test("a request body that is too large answers 413 and one that is not JSON answ
     const large = await raw(JSON.stringify({ padding: " ".repeat(BODY_LIMIT[owner] + 100_000) }));
     assert.deepEqual([owner, large.status, large.body.code, large.body.details], [owner, 413, "actions.input_too_large", { max_bytes: BODY_LIMIT[owner] }]);
     const broken = await raw("{not json");
-    assert.deepEqual([owner, broken.status, broken.body], [owner, 400, { error: "请求不是有效 JSON", code: "actions.input_invalid" }]);
+    assert.deepEqual([owner, broken.status, broken.body], [owner, 400, { error: pageText("zh")("common.error.invalid"), code: "actions.input_invalid", text_key: "common.error.invalid" }]);
   }
 });
 
 test("owner details travel in details and nowhere else", () => {
-  const answer = actionErrorResponse(new ActionError("actions.forbidden", "不可以", { details: { reason: "stale", version: 3 } }));
+  const answer = actionErrorResponse(new ActionError("actions.forbidden", "不可以", { text_key: "", details: { reason: "stale", version: 3 } }));
   assert.deepEqual(answer, { status: 403, body: { error: "不可以", code: "actions.forbidden", details: { reason: "stale", version: 3 } } });
 });
 
@@ -138,13 +147,17 @@ test("RAC-31 RAC-33 Lingguang Runtime stream keeps failure code/details; rejecte
   const { spark } = await f.http<{ spark: { id: string } }>("", { title: "Error test" });
   const { conversation } = await f.http<{ conversation: { id: string } }>("/conversations", { spark_ids: [spark.id] });
   const reply = `/conversations/${conversation.id}/messages`;
-  for (const error of [new ActionError("material.output_too_large", "提取正文超过容量上限", { kind: "invalid", details: { max_characters: 2_000_000, unit: "characters" } }),
-    new ActionError("actions.connection_required", "请先配置文字模型")]) {
+  // The raise's message is for developers; the stream line carries the dictionary words for the code (its own sentence, else its kind's).
+  for (const [error, words] of [
+    [new ActionError("material.output_too_large", "Extracted text is over the size limit", { text_key: "", kind: "invalid", details: { max_characters: 2_000_000, unit: "characters" } }), pageText("zh")("common.error.invalid")],
+    [new ActionError("actions.connection_required", "No text model is configured", { text_key: "" }), pageText("zh")("common.error.connection-required")],
+  ] as const) {
     failure = error;
     const response = await f.request(reply, { body: "继续" });
     const last = lines(await response.text()).at(-1)!;
     const expected = actionErrorResponse(error);
-    assert.deepEqual([last.type, last.status, last.error, last.code, last.details], ["error", expected.status, expected.body.error, expected.body.code, expected.body.details]);
+    assert.notEqual(words, expected.body.error, "the words are not the raise's message");
+    assert.deepEqual([last.type, last.status, last.error, last.code, last.details], ["error", expected.status, words, expected.body.code, expected.body.details]);
     assert.equal(typeof last.call_id, "string", "a dispatched failure carries its diagnostic id");
   }
   for (const suffix of ["", "/material", "/source", reply]) {
@@ -233,7 +246,7 @@ async function pagesRoutes(t: test.TestContext) {
 
 test("real routes: a record that is not there is 404 <owner>.not_found at Pages, PPT, Dataset, Form and Workflows", async t => {
   const workflows = await (await workflowsRoutes(t)).post(`/${MISSING}/delete`, {});
-  assert.deepEqual([workflows.status, workflows.body.code], [404, "workflows.not_found"], JSON.stringify(workflows.body));
+  assert.deepEqual([workflows.status, workflows.body.code, workflows.body.text_key], [404, "workflows.not_found", "workflows.error.not-found"], JSON.stringify(workflows.body));
   const page = await (await pagesRoutes(t)).post(`/${MISSING}/delete`, {});
   assert.deepEqual([page.status, page.body.code], [404, "pages.not_found"], JSON.stringify(page.body));
   const ppt = await (await pptRoutes(t)).post(`/${MISSING}/delete`, {});
@@ -251,14 +264,12 @@ test("BSH-09 Runtime document routes reject mismatching query or body project fi
   const home = await openTestHome(t);
   const project = await home.createProject("Document request project", ["pages", "ppt", "dataset", "form", "workflows", "lingguang"].map(builtinPluginUuid));
   const other = await home.createProject("Other document project", ["pages", "ppt", "dataset", "form", "workflows", "lingguang"].map(builtinPluginUuid));
-  const owners = [
-    ["dataset", "datasets", "数据表"], ["form", "forms", "问卷"], ["pages", "pages", "文档"],
-    ["ppt", "ppt", "演示稿"], ["lingguang", "sparks", "请求"],
-  ];
-  for (const [owner, route, label] of owners) {
+  const owners = [["dataset", "datasets"], ["form", "forms"], ["pages", "pages"], ["ppt", "ppt"], ["lingguang", "sparks"]];
+  // Every plugin's route refuses another project with the SDK's one shared sentence, in the page's language.
+  const refusal = { status: 403, code: "actions.scope_mismatch", message: pageText("zh")("common.error.project-mismatch") };
+  for (const [owner, route] of owners) {
     const path = `/projects/${project.project_id}/api/plugins/${builtinPluginUuid(owner)}/${route}`;
     const otherPath = `/projects/${other.project_id}/api/plugins/${builtinPluginUuid(owner)}/${route}`;
-    const refusal = { status: 403, code: "actions.scope_mismatch", message: `${label}项目与当前项目不一致` };
     const before = await home.web.get(path);
     const beforeOther = await home.web.get(otherPath);
     await assert.rejects(home.web.post(`${path}?project_id=${encodeURIComponent(other.project_id)}`, { title: "Forbidden query", project_id: project.project_id }), refusal);
@@ -303,22 +314,22 @@ test("real routes: a publish in an environment with no publisher is refused by t
   t.after(async () => { pages.close(); ppt.close(); dataset.close(); form.close(); await rm(home, { recursive: true, force: true }); });
   const pagesPorts = pagesTestPorts(pages, "a");
   const { document: draftPage } = await pagesPorts.actions.invoke(pagesActions.create, { title: "原稿" });
-  const pageAnswer = await pagesPorts.actions.invoke(pagesActions.promote, { id: draftPage.id, goal_id: "CORE" }).then(() => null, (error: unknown) => actionErrorResponse(error));
+  const pageAnswer = await pagesPorts.actions.invoke(pagesActions.artifactPin, { subject_id: draftPage.id }).then(() => null, (error: unknown) => actionErrorResponse(error));
   assert.deepEqual([pageAnswer?.status, pageAnswer?.body.code], [409, "pages.unavailable"], JSON.stringify(pageAnswer?.body));
   assert.deepEqual(pages.get(draftPage.id), draftPage, "pages: the refusal keeps the persisted draft unchanged");
   const datasetPorts = datasetTestPorts(dataset, "a");
   const { dataset: draftTable } = await datasetPorts.actions.invoke(datasetActions.create, { title: "原稿" });
-  const tableAnswer = await datasetPorts.actions.invoke(datasetActions.promote, { id: draftTable.id }).then(() => null, (error: unknown) => actionErrorResponse(error));
+  const tableAnswer = await datasetPorts.actions.invoke(datasetActions.artifactPin, { subject_id: draftTable.id }).then(() => null, (error: unknown) => actionErrorResponse(error));
   assert.deepEqual([tableAnswer?.status, tableAnswer?.body.code], [409, "dataset.unavailable"], JSON.stringify(tableAnswer?.body));
   assert.deepEqual(dataset.get(draftTable.id), draftTable, "dataset: the refusal keeps the persisted draft unchanged");
   const pptPorts = pptTestPorts(ppt, "a");
   const { presentation: draftDeck } = await pptPorts.actions.invoke(pptActions.create, { title: "原稿" });
-  const deckAnswer = await pptPorts.actions.invoke(pptActions.promote, { id: draftDeck.id }).then(() => null, (error: unknown) => actionErrorResponse(error));
+  const deckAnswer = await pptPorts.actions.invoke(pptActions.artifactPin, { subject_id: draftDeck.id }).then(() => null, (error: unknown) => actionErrorResponse(error));
   assert.deepEqual([deckAnswer?.status, deckAnswer?.body.code], [409, "ppt.unavailable"], JSON.stringify(deckAnswer?.body));
   assert.deepEqual(ppt.get(draftDeck.id), draftDeck, "ppt: the refusal keeps the persisted draft unchanged");
   const { form: draft } = await formPorts.actions.invoke(formActions.create, { title: "原稿" });
-  const answer = await formPorts.actions.invoke(formActions.promote, { id: draft.id }).then(() => null, (error: unknown) => actionErrorResponse(error));
-  assert.deepEqual([answer?.status, answer?.body.code], [409, "form.unavailable"], JSON.stringify(answer?.body));
+  const answer = await formPorts.actions.invoke(formActions.artifactPin, { subject_id: draft.id }).then(() => null, (error: unknown) => actionErrorResponse(error));
+  assert.deepEqual([answer?.status, answer?.body.code, answer?.body.text_key], [409, "form.unavailable", "form.error.fixed-unavailable"], JSON.stringify(answer?.body));
   assert.deepEqual(form.get(draft.id), draft, "form: the refusal keeps the persisted draft unchanged");
 });
 
@@ -388,25 +399,25 @@ test("real routes: Dataset's Runtime edge reads up to the 8 MB its table routes 
   assert.equal(imported.status, 200, JSON.stringify(imported.body));
 });
 
-test("MCP action port: a Pages failure comes out as its own code and message, not as the generic 能力执行失败", async t => {
-  // merge-base: PagesError was not an ActionError, so the port (apps/mcp action-tools.ts, which tells an ActionError's code and message and nothing else) answered
-  // { code: "actions.execution_failed", message: "能力执行失败" } for every Pages failure; Form's `refusal()` wrapper existed to get one failure across it.
+test("MCP action port preserves the Pages refusal code and the key for the missing document", async t => {
   const home = await mkdtemp(join(tmpdir(), "document-error-model-mcp-"));
   const store = openPagesStore(home, "a");
   t.after(async () => { store.close(); await rm(home, { recursive: true, force: true }); });
   const service = new ActionService();
   service.registerProvider({ provider: { provider_id: pagesManifest.plugin_uuid, title: "Pages", kind: "plugin", project_id: "a" }, definitions: pagesManifest.actions!,
-    handlers: [...createPagesActionHandlers({ ...ownPagesStores(run => run(store)), prepareImport: async () => { throw new Error("Import is not used by this fixture"); },
-      modelAvailability: () => ({ available: false, code: "actions.connection_required", reason: "请先配置文字模型" }) }),
+    handlers: [...createPagesActionHandlers({ ...ownPartitionStores(run => run(store)), prepareImport: async () => { throw new Error("Import is not used by this fixture"); },
+      modelAvailability: () => ({ available: false, code: "actions.model_required", reason: "No text model", text_key: "common.error.model-required" }) }),
       ...createPagesContentHandlers(bindActionClient(service, () => ({ actor_id: "mcp-client", project_id: "a", audience: "mcp", principal: { kind: "mcp_client", client_id: "mcp-client" }, permissions: PAGES_ACTION_PERMISSIONS })))] });
   const caller = (): ActionCallContext => ({ actor_id: "mcp-client", project_id: "a", audience: "mcp", principal: { kind: "mcp_client", client_id: "mcp-client" }, permissions: PAGES_ACTION_PERMISSIONS });
   const ports = createActionMcpPorts({ service, context: caller, serverInfo: { name: "pages-edge", version: "1" } });
   const call = async (action: Parameters<typeof actionMcpToolName>[0], args: Record<string, unknown>) => {
     const reply = await handleMcpMessage({ id: 1, method: "tools/call", params: { name: actionMcpToolName(action), arguments: args } }, ports);
     const result = reply!.result as { isError: boolean; content: Array<{ text: string }> };
-    return { isError: result.isError, ...(result.isError ? JSON.parse(result.content[0]!.text) as { code: string; error: string } : {}) };
+    return { isError: result.isError, ...(result.isError ? JSON.parse(result.content[0]!.text) as { code: string; error: string; text_key: string } : {}) };
   };
-  assert.deepEqual(await call(pagesActions.get, { id: "no-such-document" }), { isError: true, code: "pages.not_found", error: "找不到这篇文档" });
+  const { error, ...refusal } = await call(pagesActions.get, { id: "no-such-document" });
+  assert.deepEqual(refusal, { isError: true, code: "pages.not_found", text_key: "pages.error.not-found" });
+  assert.ok(error?.trim());
 });
 
 test("no document plugin exports its old error class or route-error mapper", async () => {

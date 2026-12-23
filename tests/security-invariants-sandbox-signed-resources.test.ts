@@ -1,3 +1,4 @@
+import { declarationRefusal } from "./fixtures/declaration-manifest.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -16,7 +17,9 @@ import { PLUGIN_PACKAGE_FILES, type PluginManifest } from "@molis-ai/molis-work-
 import type { ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { pluginPackageDigest, PluginSupervisor } from "@molis-ai/molis-work-plugin-runtime";
-import { PluginPackageStore, createConnectorSourcePort, homeIntegrationRegistry, connectorPluginSlotActions, CONNECTOR_MANAGEMENT_WRITE, pluginInstallActions, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { createConnectorSourcePort, homeIntegrationRegistry, pluginInstallActions, PluginPackageStore } from "@molis-ai/molis-work-app-local-host";
+import { CONNECTOR_MANAGEMENT_WRITE, connectorPluginSlotActions, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
+import { pluginBindingScope } from "@molis-ai/molis-work-service-connectors/testing";
 import { packageAuthor, packageFiles, payloadOf, codeBundle } from "./fixtures/code-package.js";
 import { fixture, sandboxTimeout, operationsOf, person, ref } from "./fixtures/home-sandbox.js";
 import { projectInstallation } from "./fixtures/installed-package-host.js";
@@ -24,7 +27,6 @@ import type { SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/serv
 import { serveTestHost } from "./fixtures/test-home.js";
 import { signedResourceHttps } from "./fixtures/signed-resource-https.js";
 import { integrationPackage } from "./fixtures/home-upgrade-source.js";
-import { pluginBindingScope } from "@molis-ai/molis-work-app-local-host";
 
 // A signed code package (`manifest.json` + `index.mjs`) installed into a project's partition, run in the Home's ExtensionHost like every
 // plugin, with the Host's own resources: its library in the partition (`databases.partition`), its declared files (`owner_files`), a
@@ -51,7 +53,7 @@ async function execute(cmd, services, caller) {
   try {
     const db = services.database, files = services.ownerFiles, materials = services.materials;
     if (cmd.op === 'db.read') return db.all('SELECT text FROM notes ORDER BY id');
-    if (cmd.op === 'db.write') return await db.transaction(() => caller.beforeEffect(), tx =>
+    if (cmd.op === 'db.write') return await db.transaction(tx =>
       (cmd.statements ?? [{ sql: 'INSERT INTO notes(text) VALUES (?)', parameters: [cmd.text] }]).map(s => ({ changes: Number(tx.run(s.sql, s.parameters).changes) })));
     if (cmd.op === 'files.read') { const bytes = files.read(cmd.path ?? 'notes.txt'); return bytes && { data_base64: Buffer.from(bytes).toString('base64') }; }
     if (cmd.op === 'files.write') {
@@ -66,7 +68,7 @@ async function execute(cmd, services, caller) {
     if (cmd.op === 'material.claim') { await materials.claimOriginal(cmd.key); return 'claimed'; }
     if (cmd.op === 'material.original') return Array.from((await materials.readOriginal(cmd.key)).bytes);
     return 'unknown command';
-  } catch (error) { return { code: error.code ?? 'error', message: error.message }; }
+  } catch (error) { return { code: error.code, message: error.message }; }
 }
 export default {
   start(context) {
@@ -235,7 +237,7 @@ test("RAC2866 RAC2870 real installed partition libraries persist and remain isol
   assert.equal(existsSync(libraryUnder(r.h.home, idFor("homelib"))), false, "a refused Home library leaves no file");
   // DDL that reaches outside its own file is refused at preview, before any record of the package exists: the preview's Manifest parse
   // reads the DDL, so the package never gets as far as a library.
-  await assert.rejects(r.install(unsignedPartitionBundle(publisher, { id: idFor("bad"), schema: "CREATE TABLE own(id); ATTACH DATABASE '/tmp/forbidden' AS other;" })), { code: "plugin.manifest_invalid", message: /ATTACH DATABASE/u });
+  await assert.rejects(r.install(unsignedPartitionBundle(publisher, { id: idFor("bad"), schema: "CREATE TABLE own(id); ATTACH DATABASE '/tmp/forbidden' AS other;" })), declarationRefusal(/ATTACH DATABASE/u, "plugin.manifest_invalid"));
   assert.equal(existsSync("/tmp/forbidden"), false);
   await assert.rejects(r.install(partitionBundle(publisher, { id: idFor("foreign"), schema: "CREATE TABLE own(id REFERENCES project_root(project_id));" })), { code: "plugin.project_database.declaration_invalid" });
   for (const id of [idFor("bad"), idFor("foreign")]) assert.equal(existsSync(r.library(id)), false, `${id} left no library`);
@@ -488,7 +490,7 @@ test("RAC2868 true signed slots use the person's existing service binding over c
   // A source is read from any public address (decision 70: no list of domains); one that does not answer, or a redirect to one, fails and hands back nothing.
   for (const url of ["https://outside.t397.example/", "https://docs.t397.example/redirect"]) {
     const failed = await r.call({ op: "material.fetch", url });
-    assert.ok(failed.code, url + ": " + JSON.stringify(failed)); assert.doesNotMatch(JSON.stringify(failed), /real article served through TLS/u);
+    assert.ok(failed.code === "material.source.private_address" || failed.code === "material.source.dns_unavailable" || failed.code === "ENOTFOUND", url + ": " + JSON.stringify(failed)); assert.doesNotMatch(JSON.stringify(failed), /real article served through TLS/u);
   }
   const local = createServer((_request, response) => response.end(`<article>${tls.article}</article>`));
   await new Promise<void>(resolve => local.listen(0, "127.0.0.1", resolve));

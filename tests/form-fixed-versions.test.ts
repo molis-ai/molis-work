@@ -4,8 +4,12 @@ import test, { type TestContext } from "node:test";
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
+import { ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
+import { callStores } from "./fixtures/call-stores.js";
+import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
-import { createFormActionHandlers, FORM_ACTION_PERMISSIONS, FORM_DATABASE, FORM_PLUGIN_ID, formActions, formManifest, FormStore, ownFormStores } from "@molis-ai/molis-work-plugin-form";
+import { shippedPack } from "./fixtures/shipped-language-file.js";
+import { createFormActionHandlers, FORM_ACTION_PERMISSIONS, FORM_DATABASE, FORM_PLUGIN_ID, formActions, formManifest, FormStore } from "@molis-ai/molis-work-plugin-form";
 import { FORM_ARTIFACT_TYPE_ID, formContent } from "@molis-ai/molis-work-plugin-form/contract";
 
 const form = { title: "问卷", description: "  原文\n", status: "published", share_id: "private-share", source_text: "private-material",
@@ -26,11 +30,12 @@ function fixture(t: TestContext, readJson: (uuid: string) => Promise<unknown>) {
   const notices: unknown[] = [];
   const action = formActions.artifactContinue;
   const service = new ActionService();
-  const handlers = createFormActionHandlers({ ...ownFormStores(run => run(store)), modelAvailability: () => ({ available: true }),
+  const { stores, within } = callStores<FormStore>(run => run(store));
+  const handlers = createFormActionHandlers({ ...stores, modelAvailability: () => ({ available: true }),
     ui: { invalidate(target) { notices.push(target); } },
     fixed: { readJson, latest: () => new Map(), fix: async () => assert.fail("a copy never pins") } });
   service.registerProvider({ provider: { provider_id: FORM_PLUGIN_ID, title: "Form", kind: "plugin", project_id: "project" },
-    definitions: [action], handlers: handlers.filter(h => h.capability_id === action.capability_id) });
+    definitions: [action], handlers: handlers.filter(h => h.capability_id === action.capability_id).map(within) });
   const caller: ActionCallContext = { actor_id: "reader", project_id: "project", audience: "user",
     principal: { kind: "human", entry: "workbench" }, permissions: FORM_ACTION_PERMISSIONS };
   const harness = createIsolatedPluginHarness({ plugins: [{ id: FORM_PLUGIN_ID, actions: service.discover(caller),
@@ -76,7 +81,7 @@ test("Form checks authority again after reading the fixed version and before cre
   const { store, copy, caller, version_uuid, notices } = fixture(t, async uuid => { started.resolve(uuid); return result.promise; });
   let allowed = true;
   const waiting = copy({ ...caller, assert_authority_current() {
-    if (!allowed) throw new ActionError("actions.forbidden", "revoked");
+    if (!allowed) throw new ActionError("actions.forbidden", "revoked", { text_key: "" });
   } });
   assert.equal(await started.promise, version_uuid);
   allowed = false;
@@ -110,7 +115,7 @@ test("Form keeps handoff text and answers on the collecting original, even after
   assert.deepEqual(store.listSubmissions(fresh.id).map(s => s.answers), [{ [fresh.questions[0]!.id]: "另一答案" }]);
 });
 
-test("Form promote keeps empty title in fixed version when form is untitled", async t => {
+test("a pin keeps the empty title of an untitled form", async t => {
   const db = openTestSqlite(":memory:");
   t.after(() => { db.close(); });
   db.exec(FORM_DATABASE.schema);
@@ -123,25 +128,100 @@ test("Form promote keeps empty title in fixed version when form is untitled", as
   let fixedTitle: string | undefined;
   const service = new ActionService();
   const handlers = createFormActionHandlers({
-    ...ownFormStores(run => run(store)),
+    ...ownPartitionStores(run => run(store)),
     modelAvailability: () => ({ available: true }),
     ui: { invalidate() {} },
     fixed: {
-      readJson: async () => assert.fail("promote does not read"),
+      readJson: async () => assert.fail("a pin does not read"),
       latest: () => new Map(),
       fix: async input => {
         fixedTitle = input.title;
-        return { version_uuid: randomUUID(), version: 1, digest: "sha256:0", created_at: "2026-12-13T00:00:00.000Z", content_ref: "ref:0", size_bytes: 2 };
+        const version_uuid = randomUUID();
+        const sha256 = "0".repeat(64);
+        const fixed_at = "2026-12-13T00:00:00.000Z";
+        return {
+          version: {
+            version_uuid, object_kind: input.object_kind, object_id: input.object_id, ordinal: 1,
+            source_revision: input.source_revision ?? null, artifact_type_id: input.artifact_type_id,
+            schema_version: input.schema_version, title: input.title, media_type: "application/json",
+            sha256, size: 2, fixed_at, fixed_by: "reader", withdrawn_at: null, local_refs_json: null,
+          },
+          ref: {
+            owner: FORM_PLUGIN_ID, asset_uuid: version_uuid,
+            snapshot: { title: input.title, type: input.artifact_type_id, at: fixed_at, ordinal: 1, sha256, schema_version: input.schema_version, media_type: "application/json", size: 2 },
+          },
+          created: true,
+        };
       },
     },
   });
   service.registerProvider({
     provider: { provider_id: FORM_PLUGIN_ID, title: "Form", kind: "plugin", project_id: "project" },
-    definitions: [formActions.promote],
-    handlers: handlers.filter(h => h.capability_id === formActions.promote.capability_id),
+    definitions: [formActions.artifactPin],
+    handlers: handlers.filter(h => h.capability_id === formActions.artifactPin.capability_id),
   });
   const caller: ActionCallContext = { actor_id: "reader", project_id: "project", audience: "user",
     principal: { kind: "human", entry: "workbench" }, permissions: FORM_ACTION_PERMISSIONS };
-  await service.invoke(caller, formActions.promote, { id: created.id });
-  assert.equal(fixedTitle, "", "untitled form promotes with empty title rather than localized fallback text");
+  await service.invoke(caller, formActions.artifactPin, { subject_id: created.id });
+  assert.equal(fixedTitle, "", "an untitled form is pinned with an empty title rather than localized fallback text");
+});
+
+test("Form allows preview, compare, and continue on a fixed untitled form", async t => {
+  t.after(installTextForTest({ locale: "en", packs: [shippedPack(new URL("../plugins/native/form/locales/en.json", import.meta.url))] }));
+  const db = openTestSqlite(":memory:");
+  t.after(() => { db.close(); });
+  db.exec(FORM_DATABASE.schema);
+  const store = new FormStore({
+    get: (sql, params = []) => db.prepare<unknown[], Record<string, unknown>>(sql).get(...params),
+    all: (sql, params = []) => db.prepare<unknown[], Record<string, unknown>>(sql).all(...params),
+    run: (sql, params = []) => db.prepare(sql).run(...params),
+  }, "project", run => db.transaction(run).immediate());
+  const created = store.update(store.create({ title: "" }).id, {
+    questions: [{ type: "text", title: "Note", required: false }],
+  });
+  const versionUuid = randomUUID();
+  const pinned: Array<{ title: string; content: unknown }> = [];
+  const service = new ActionService();
+  const defs = [formActions.artifactPin, formActions.artifactPreview, formActions.artifactCompare, formActions.artifactContinue];
+  const handlers = createFormActionHandlers({
+    ...ownPartitionStores(run => run(store)),
+    modelAvailability: () => ({ available: true }),
+    ui: { invalidate() {} },
+    fixed: {
+      readJson: async () => pinned.at(-1)!.content,
+      latest: () => new Map(),
+      fix: async input => {
+        pinned.push({ title: input.title, content: "json" in input.content ? input.content.json : null });
+        return { version: { version_uuid: versionUuid, ordinal: 1 }, created: true } as never;
+      },
+    },
+  });
+  service.registerProvider({
+    provider: { provider_id: FORM_PLUGIN_ID, title: "Form", kind: "plugin", project_id: "project" },
+    definitions: defs,
+    handlers: handlers.filter(h => defs.some(d => d.capability_id === h.capability_id)),
+  });
+  const caller: ActionCallContext = { actor_id: "reader", project_id: "project", audience: "user",
+    principal: { kind: "human", entry: "workbench" }, permissions: FORM_ACTION_PERMISSIONS };
+  const kept = await service.invoke(caller, formActions.artifactPin, { subject_id: created.id }) as { artifact: { version_uuid: string } };
+  assert.equal(pinned[0]!.title, "");
+  const artifact = {
+    version_uuid: kept.artifact.version_uuid,
+    artifact_type_id: FORM_ARTIFACT_TYPE_ID,
+    availability: "available" as const,
+    content_kind: "reference" as const,
+    content_ref: kept.artifact.version_uuid,
+    title: "",
+    origin: { kind: "pinned" as const, subject: { kind: "form", id: created.id } },
+  };
+  const preview = await service.invoke(caller, formActions.artifactPreview, { artifact }) as { data: string };
+  assert.equal(preview.data, "# Untitled form\n\n1. Note\n");
+  assert.deepEqual(await service.invoke(caller, formActions.artifactCompare, { artifact }), { state: "same" });
+  store.update(created.id, { description: "Edited" });
+  assert.deepEqual(await service.invoke(caller, formActions.artifactCompare, { artifact }), { state: "changed" });
+  const copied = await service.invoke(caller, formActions.artifactContinue, { request_id: "untitled-copy", artifact }) as { open: { id: string; title: string } };
+  const copy = store.get(copied.open.id);
+  assert.equal(copy.title, "");
+  assert.deepEqual(copy.questions.map(q => q.title), ["Note"]);
+  assert.equal(copied.open.title, "Untitled form", "continue returns fallback display title");
 });

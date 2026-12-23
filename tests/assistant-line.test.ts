@@ -1,8 +1,10 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ASSISTANT_LINE_ACTIONS, ASSISTANT_TASK_TABLE_ACTION, ASSISTANT_WORK_KIND, assistantLineRegistration, installHostUiText, runWithLocale, type AssistantLineSource } from "@molis-ai/molis-work-app-local-host";
+import { ASSISTANT_LINE_ACTIONS, ASSISTANT_TASK_TABLE_ACTION, ASSISTANT_WORK_KIND, assistantLineRegistration, installHostUiText, type AssistantLineSource } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { BACKGROUND_TASKS_OUTPUT_TYPE, WORK_EVENTS_OUTPUT_TYPE, TASK_SERVES_RELATION, type ActionCallContext, type BackgroundTaskCollection, type TaskServesResult, type WorkEventCollection } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionService } from "@molis-ai/molis-work-kernel";
 import { isWorkEventSource } from "@molis-ai/molis-work-service-mainline";
 import { isProjectReadQuery } from "@molis-ai/molis-work-plugin-sdk";
 
@@ -62,12 +64,16 @@ function harness() {
   };
   const registration = assistantLineRegistration(() => source);
   let effects = 0;
+  const actions = new ActionService(undefined, { beforeEffect: async () => { effects++; } });
+  actions.registerProvider({
+    provider: { provider_id: "system.assistant.rules", title: "Assistant", kind: "system" },
+    definitions: registration.definitions,
+    handlers: registration.handlers,
+  });
   const person: ActionCallContext = { actor_id: "local-person", project_id: "p1", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] };
-  const invoke = <T>(capability: string, input: unknown, caller: ActionCallContext = person) => {
-    const handler = registration.handlers.find(one => one.capability_id === capability)!;
-    return handler.handle({ ...caller, beforeEffect: async () => { effects++; } } as Parameters<typeof handler.handle>[0], input) as Promise<T>;
-  };
-  return { registration, invoke, works, placed, stopped, asked, decided, tables, effects: () => effects };
+  const invoke = <T>(capability: string, input: unknown, caller: ActionCallContext = person) =>
+    actions.invoke(caller, { capability_id: capability, provider_id: "system.assistant.rules" }, input) as Promise<T>;
+  return { registration, actions, invoke, works, placed, stopped, asked, decided, tables, effects: () => effects };
 }
 const subject = (id: string) => ({ kind: ASSISTANT_WORK_KIND, id });
 installHostUiText();
@@ -150,7 +156,9 @@ test("WLN-34 WLN-38: which event a task is done for is kept on the task; a work 
   await assert.rejects(invoke("assistant.serves.list", { task: { kind: "coding_session", id: "errand" } }), (error: unknown) => (error as { code?: string }).code === "assistant.not_found");
   const elsewhere: ActionCallContext = { actor_id: "local-person", project_id: "p2", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] };
   await assert.rejects(invoke("assistant.serves.release", { task: subject("errand") }, elsewhere), (error: unknown) => (error as { code?: string }).code === "assistant.not_found");
-  await assert.rejects(invoke("assistant.events", WINDOW, { ...elsewhere, project_id: null }), (error: unknown) => (error as { code?: string }).code === "assistant.scope");
+  await assert.rejects(invoke("assistant.events", WINDOW, { ...elsewhere, project_id: null }), { code: "actions.project_required" });
+  await assert.rejects(invoke("assistant.background.tasks", {}, { ...elsewhere, project_id: "p1", audience: "mcp", principal: { kind: "mcp_client", client_id: "test-client" } }), { code: "actions.forbidden" });
+  await assert.rejects(invoke("assistant.background.decide", { work_id: "tracked", review_id: "r1", version: "v-r1", decision: "approve" }, { ...elsewhere, project_id: "p1", audience: "agent", principal: { kind: "assistant" } }), { code: "actions.forbidden" });
   assert.equal(placed.length, 5, "a refused call keeps nothing");
   assert.equal(effects(), before, "and passes no effect gate");
 });
@@ -221,27 +229,27 @@ test("S-49 WLN-39: the Assistant's own round reads its project's task table as a
   for (const kept of ["commands", "decisions", "answers", "coding.background.stop", "assistant.background.decide", "review_id", "task_id", "broken.secret_detail", "source"]) assert.ok(!copy.includes(kept), `the copy carries no ${kept}`);
   assert.deepEqual(tables, ["p1"], "read once, in the round's own project");
 
-  const refused = (error: unknown) => ["assistant.scope"].includes((error as { code?: string }).code ?? "");
-  for (const [why, caller] of [
-    ["another plugin's Agent", round({ skill_round: { consumer: "coding", named: [] } })], ["an Agent that is not the Assistant's round", round({ skill_round: { consumer: "agent", named: [] } })],
-    ["an Agent call with no round", round({ skill_round: undefined })], ["a call a plugin handed on", round({ host_plugin: { plugin_id: "x", install_id: "i", project_id: "p1" } as never })],
-    ["a delegated call", round({ delegated_by: "someone" as never })], ["a workflow", round({ audience: "workflow", principal: { kind: "workflow", workflow_id: "test-workflow" } })], ["an MCP client", round({ audience: "mcp", principal: { kind: "mcp_client", client_id: "test-client" } })], ["the page", round({ audience: "user", principal: { kind: "human", entry: "workbench" } })],
-    ["a personal round, which has no project", round({ project_id: null })]] as const) await assert.rejects(invoke(T.capability_id, {}, caller as ActionCallContext), refused, why);
+  const refused = (expected: string) => (error: unknown) => (error as { code?: string }).code === expected;
+  for (const [why, caller, expected] of [
+    ["another plugin's Agent", round({ skill_round: { consumer: "coding", named: [] } }), "assistant.scope"], ["an Agent that is not the Assistant's round", round({ skill_round: { consumer: "agent", named: [] } }), "assistant.scope"],
+    ["an Agent call with no round", round({ skill_round: undefined }), "assistant.scope"], ["a call a plugin handed on", round({ host_plugin: { plugin_id: "x", install_id: "i", project_id: "p1" } as never }), "assistant.scope"],
+    ["a delegated call", round({ delegated_by: "someone" as never }), "actions.forbidden"], ["a workflow", round({ audience: "workflow", principal: { kind: "workflow", workflow_id: "test-workflow" } }), "actions.forbidden"], ["an MCP client", round({ audience: "mcp", principal: { kind: "mcp_client", client_id: "test-client" } }), "actions.forbidden"], ["the page", round({ audience: "user", principal: { kind: "human", entry: "workbench" } }), "actions.forbidden"],
+    ["a personal round, which has no project", round({ project_id: null }), "actions.project_required"]] as const) await assert.rejects(invoke(T.capability_id, {}, caller as ActionCallContext), refused(expected), why);
   assert.deepEqual(tables, ["p1"], "no refused call read the table");
 });
 
-test("the Host's entries read one state table: resume, hand over, follow up, archive, notify and count a work agree for all ten states", async () => {
+test("the Host's entries read one state table: resume, hand over, follow up, archive, notify and count a work agree for every work state", async () => {
   const { ASSISTANT_WORK_STATE_TRAITS, assistantAsksPerson, assistantRoundOpen, assistantStateResumes, assistantStateUnknown, assistantUnderWay, assistantWaitsOnPerson } = await import("@molis-ai/molis-work-contracts/services/assistant");
   const states = Object.keys(ASSISTANT_WORK_STATE_TRAITS);
-  assert.deepEqual(states.toSorted(), ["completed", "failed", "idle", "needs-check", "paused", "running", "stopped", "unreadable", "waiting-input", "waiting-review"]);
+  assert.deepEqual(states.toSorted(), ["completed", "failed", "idle", "needs-check", "paused", "queued", "running", "stopped", "unreadable", "waiting-input", "waiting-review"]);
   const which = (predicate: (state: string) => boolean) => states.filter(predicate).toSorted();
-  // Restart takes up a round that was running or stopped on the person (continuations), not a paused or unchecked one.
-  assert.deepEqual(which(assistantStateResumes), ["running", "waiting-input", "waiting-review"]);
+  // Restart recovers the original queued assignment, which still needs a slot before it may run.
+  assert.deepEqual(which(assistantStateResumes), ["queued", "running", "waiting-input", "waiting-review"]);
   // A scheduled follow-up is skipped as busy, a hand-over refused and a 「completed」 notice raised from, an open round.
-  assert.deepEqual(which(assistantRoundOpen), ["paused", "running", "waiting-input", "waiting-review"]);
+  assert.deepEqual(which(assistantRoundOpen), ["paused", "queued", "running", "waiting-input", "waiting-review"]);
   // Archive refuses, the line shows active and the task table lists what is under way; the person still owes a check of needs-check,
   // and a state that could not be read is not taken for settled.
-  assert.deepEqual(which(assistantUnderWay), ["needs-check", "paused", "running", "unreadable", "waiting-input", "waiting-review"]);
+  assert.deepEqual(which(assistantUnderWay), ["needs-check", "paused", "queued", "running", "unreadable", "waiting-input", "waiting-review"]);
   // Only a failed read is unknown: it is no check the person owes, and a follow-up, a hand-over and archive wait for a real state.
   assert.deepEqual(which(assistantStateUnknown), ["unreadable"]);
   assert.deepEqual(which(assistantWaitsOnPerson), ["needs-check", "waiting-input", "waiting-review"]);

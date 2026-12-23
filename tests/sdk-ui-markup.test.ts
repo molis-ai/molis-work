@@ -3,7 +3,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 
-import { runWithLocale } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { codeLanguage, codeTokens } from "@molis-ai/molis-work-plugin-sdk/highlight";
 import * as sdkUi from "@molis-ai/molis-work-plugin-sdk/ui";
 import * as diffView from "@molis-ai/molis-work-plugin-sdk/diff-view";
@@ -27,7 +27,6 @@ import {
   renderKept,
   renderNumberField,
   renderOtpField,
-  renderPluginStageShell,
   renderProgress,
   renderSheet,
   renderSidebar,
@@ -83,7 +82,6 @@ function samples(): readonly string[] {
     renderButton({ label: "保存", loading: true }),
     renderButton({ label: "打开", iconOnly: true, icon: "plus" }),
     renderButton({ label: "进入", href: "/projects" }),
-    renderPluginStageShell({ surface: "demo", label: "Demo", dataset: "demo", body: "<p>x</p>" }),
     ...TONES.map((tone) => renderBadge({ label: "新", tone })),
     ...TONES.map((tone) => renderAlert({ title: "提示", body: "正文", tone })),
     renderAlert({ title: "已载入", body: "正文", tone: "success", state: "done", rise: true, actions: [{ label: "收起" }, { label: "载入最新版", variant: "primary" }] }),
@@ -140,7 +138,7 @@ function composerSamples(): readonly string[] {
   const controls = [{ kind: "select" as const, id: "mode", label: "方式", value: "a", options: [{ value: "a", label: "甲" }] }, { kind: "toggle" as const, id: "web", label: "联网", on: true }];
   const yes = { available: true } as const;
   return [
-    renderComposer({ kind: "ai", labels: ai, receiver: { label: "Coding", resetLabel: "改回发给助理" }, state: "running", text: "补一句", controls, voice: "语音", status: { caption: "运行中", text: "正在做这一轮", action: "查看" } }),
+    renderComposer({ kind: "ai", labels: ai, receiver: { label: "Coding", resetLabel: "改回发给助理" }, state: "running", text: "补一句", controls, status: { caption: "运行中", text: "正在做这一轮", action: "查看" } }),
     renderComposer({ kind: "plain", labels: plain, placeholder: "写评论", disabled: { caption: "不可用", reason: "这条已关闭" } }),
     renderComposer({ kind: "plain", labels: plain, state: "sending", text: "好的", status: { caption: "发送中", text: "正在发送…" } }),
     renderComposerDeliveryMenu("c1", ai, { "next-boundary": yes, interrupt: { available: false, reason: "不收" }, "after-run": yes }, true),
@@ -201,11 +199,12 @@ test("icon() writes a reference into the page sprite, and the design system draw
   assert.equal(icon("folder"), icon("folder", ""));
   assert.match(icon("folder", "x"), /class="[^"]*\bx\b[^"]*"/u);
   assert.match(icon("folder"), /<use href="#icon-folder"><\/use>/u);
-  // The names are one list, the `PluginIconName` type in the SDK (`ui/icon-names`, which `ui/icon` re-exports); the design system's
+  // The names are one list, `PLUGIN_ICON_NAMES` / `PluginIconName` in the SDK (`ui/html`, which `ui` re-exports); the design system's
   // drawing table is typed `Record<PluginIconName, IconNode>`, so a name without a drawing, or a drawing without a name, does not
   // compile. This holds the built declaration of that list against what the page sprite actually carries.
-  const declaration = readFileSync(new URL("../packages/plugin-sdk/dist/ui/icon-names.d.ts", import.meta.url), "utf8");
-  const listed = [...new Set([...declaration.matchAll(/"([a-z0-9-]+)"/gu)].map((match) => match[1]!))].sort();
+  const declaration = readFileSync(new URL("../packages/plugin-sdk/dist/ui/html.d.ts", import.meta.url), "utf8");
+  const iconDecl = declaration.match(/export declare const PLUGIN_ICON_NAMES: readonly \[([^\]]+)\];/u)?.[1] ?? "";
+  const listed = [...new Set([...iconDecl.matchAll(/"([a-z0-9-]+)"/gu)].map((match) => match[1]!))].sort();
   assert.ok(listed.length > 100, `read ${listed.length} names from the declaration`);
   assert.deepEqual([...registeredIconNames()].sort(), listed);
   assert.ok(listedIconNames().every((name) => listed.includes(name)));
@@ -239,17 +238,23 @@ test("no plugin but Plugin Studio depends on the design system in its package.js
   assert.deepEqual(offenders, []);
 });
 
-test("the resume prompt's buttons are renderButton's secondary text buttons, and the return bar puts its one button under the words", () => {
+test("the resume prompt's buttons are renderButton's secondary text buttons, and the return control offers two distinct actions", () => {
   // resume-prompt.ts writes its two buttons out (a page that uses only the prompt takes no icon set); they stay what renderButton draws.
   const prompt = sdkUi.renderResumePrompt({ title: "The model is ready", body: "Kept", resume: "Send <it>", dismiss: "Not now" });
   assert.ok(prompt.includes(renderButton({ label: "Send <it>", variant: "secondary", attrs: { "data-resume-prompt": "resume" } })), prompt);
   assert.ok(prompt.includes(renderButton({ label: "Not now", variant: "secondary", attrs: { "data-resume-prompt": "dismiss" } })), prompt);
   assert.match(prompt, /class="mw-alert mw-alert--info"/u, "an info alert, as the connections page's 接着改／放弃改动");
-  const bar = sdkUi.renderReturnBar({ title: "From Coding", body: "Goes back", back: "Go back now", label: "Where you came from" });
-  assert.match(bar, /<p data-return-bar-body aria-live="polite">Goes back<\/p><div class="mw-return-bar__actions"><button [^>]*mw-btn--secondary[^>]*data-return-bar-back/u);
-  assert.match(bar, /data-return-bar-back[^>]*><svg aria-hidden="true"><use href="#icon-back">/u, "going back has the back arrow");
-  const gone = sdkUi.renderReturnBar({ title: "From Images", body: "The page is closed", back: "Close settings", label: "Where you came from", state: "gone" });
-  assert.match(gone, /data-return-bar-back[^>]*><span data-slot="button-label">Close settings<\/span><\/button>/u, "closing the settings has no back arrow");
+  const labels = { body: "Ready & waiting", back: "Back to <Coding>", label: "Return", stay: "Stay in settings" };
+  const bar = sdkUi.renderReturnBar(labels);
+  assert.equal((bar.match(/<button /gu) ?? []).length, 2);
+  assert.match(bar, /data-return-bar-back[^>]*><svg aria-hidden="true"><use href="#icon-back">/u);
+  assert.match(bar, /data-return-bar-body aria-live="polite">Ready &amp; waiting</u);
+  assert.match(bar, /data-return-bar-back[^>]*aria-label="Back to &lt;Coding&gt;"[^>]*aria-description="Ready &amp; waiting"/u);
+  assert.match(bar, /aria-label="Stay in settings"[^>]*data-return-bar-stay/u);
+  assert.doesNotMatch(bar, /<Coding>/u);
+  const gone = sdkUi.renderReturnBar({ ...labels, back: "Close settings", state: "gone" });
+  assert.match(gone, /data-return-bar-back[^>]*><svg aria-hidden="true"><use href="#icon-x">/u);
+  assert.match(gone, /data-return-bar-stay[^>]*hidden/u);
 });
 
 // SKL-11: the line a round's page draws and the panel the shell opens from it are the SDK's markup, for the Assistant and any plugin.

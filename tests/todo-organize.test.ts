@@ -10,7 +10,8 @@ import type { PluginModelRequest } from "@molis-ai/molis-work-contracts/platform
 import type { InvalidateTarget } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { checkPrologueLocalStructure } from "@molis-ai/molis-work-service-agent-host";
 import { ActionService } from "@molis-ai/molis-work-kernel";
-import { TodoOrganizer, TODO_BATCH_SUBJECT_KIND, type TodoCandidateDecision, TODO_ACTION_PERMISSIONS, createTodoActionHandlers, organizeParts, passageFound, todoActions, todoManifest, todoOrganizeActions as organize, ownTodoStores } from "@molis-ai/molis-work-plugin-todo";
+import { ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
+import { TodoOrganizer, TODO_BATCH_SUBJECT_KIND, type TodoCandidateDecision, TODO_ACTION_PERMISSIONS, createTodoActionHandlers, organizeParts, passageFound, todoActions, todoManifest, todoOrganizeActions as organize } from "@molis-ai/molis-work-plugin-todo";
 import { openTodoStore } from "./fixtures/plugin-home-stores.js";
 
 import { simulatedPrincipal } from "./fixtures/principals.js";
@@ -37,7 +38,7 @@ function fixture(t: { after(fn: () => void): void }, model: Model | null, invali
     if (!partition) {
       const store = openTodoStore(home, undefined, project_id), service = new ActionService();
       service.registerProvider({ provider: { provider_id: todoManifest.plugin_uuid, plugin_id: todoManifest.plugin_uuid, title: "待办", kind: "plugin" },
-        definitions: [...todoManifest.actions!], handlers: createTodoActionHandlers({ ...ownTodoStores(run => run(store)), today: () => TODAY, ...(invalidate ? { ui: { invalidate } } : {}),
+        definitions: [...todoManifest.actions!], handlers: createTodoActionHandlers({ ...ownPartitionStores(run => run(store)), today: () => TODAY, ...(invalidate ? { ui: { invalidate } } : {}),
           ...(model ? { complete: async (prompt, { output, text_materials }) => {
             const wire = { prompt_id: prompt.prompt_id, data: promptCallData(prompt).text };
             prompts.push(wire); deliveries.push(text_materials);
@@ -180,6 +181,7 @@ test("organizing the spec example: BP todo unverified candidates listed and unse
 });
 
 test("applying choices: added with sources and waiting state, linked by dependency, ignored remembered; the same mail again brings nothing back; undo removes it all", async t => {
+  t.after(inChinese());
   const f = fixture(t, () => exampleAnswer());
   const { batch } = await f.me.invoke(organize.extract, { materials: [MAIL] });
   const [send, wait, nudge, unverified] = batch.candidates;
@@ -198,10 +200,16 @@ test("applying choices: added with sources and waiting state, linked by dependen
   assert.equal(sent.sources[0]!.excerpt, "请周五前发新版方案");
   assert.equal(sent.sources[0]!.subject?.id, "mail-1");
   assert.deepEqual(sent.links.map(link => [link.relation, link.subject.id]), [["blocked_by", waiting.id]]);
-  await assert.rejects(f.me.invoke(organize.apply, { id: batch.batch_id, decisions: [{ candidate_id: send!.candidate_id, action: "add" }] }), { code: "todo.conflict" });
+  await assert.rejects(f.me.invoke(organize.apply, { id: batch.batch_id, decisions: [{ candidate_id: send!.candidate_id, action: "add" }] }),
+    { code: "todo.conflict", text_key: "todo.error.candidate-decided", text_args: { title: send!.title } });
 
   const again = await f.me.invoke(organize.extract, { materials: [MAIL] });
   assert.deepEqual(again.batch.candidates, [], "处理过和忽略过的不再列出");
+  assert.equal(again.batch.title, "", "unnamed batch stores empty title instead of baked locale text");
+  assert.deepEqual(again.batch.note_entries, [
+    { kind: "ignored_again", count: 2 },
+    { kind: "handled_again", count: 2 },
+  ]);
   assert.ok(again.batch.notes.includes("你之前忽略过的 2 条没有再列出"));
   assert.ok(again.batch.notes.includes("已经在待办里的 2 条没有再列出"));
 
@@ -302,12 +310,12 @@ test("concurrent organizer retries check their own cancellation, permissions and
   const cancelled = await joinExtraction(f, request_id, { signal: stop.signal });
   let revoked = false, recheck = false;
   const denied = await joinExtraction(f, request_id, { validate_authority: () => {
-    if (revoked) throw new ActionError("actions.forbidden", "revoked while waiting");
+    if (revoked) throw new ActionError("actions.forbidden", "revoked while waiting", { text_key: "" });
   } });
   const retry = await joinExtraction(f, request_id, { validate_authority: async () => {
     if (recheck) { checking.resolve(); await checked.promise; }
   } });
-  stop.abort(new ActionError("actions.cancelled", "cancel this retry alone"));
+  stop.abort(new ActionError("actions.cancelled", "cancel this retry alone", { text_key: "" }));
   await assert.rejects(cancelled.result, { code: "actions.cancelled" });
   assert.equal(f.prompts.length, 1);
   assert.deepEqual((await f.inA.invoke(organize.list, { status: "all" })).items, []);
@@ -343,7 +351,8 @@ test("a failed organizer call releases retries without another model call until 
   await entered.promise;
   const waiting = await joinExtraction(f, input.request_id);
   release.resolve();
-  await Promise.all([assert.rejects(first, /first model unavailable/u), assert.rejects(waiting.result, { code: "todo.not_found" })]);
+  await Promise.all([assert.rejects(first, /first model unavailable/u),
+    assert.rejects(waiting.result, { code: "todo.not_found", text_key: "todo.review.result-unavailable" })]);
   assert.equal(calls, 1);
   assert.deepEqual((await f.inA.invoke(organize.list, { status: "all" })).items, []);
   const saved = await f.inA.invoke(organize.extract, input);
@@ -395,6 +404,7 @@ test("a batch saved before request ids were kept per caller holds the raw id: it
 });
 
 test("organizing needs a model, replays a request, and keeps a project's batches in that project", async t => {
+  t.after(inChinese());
   const none = fixture(t, null);
   const directory = await none.me.discover();
   assert.equal(directory.find(view => view.capability_id === "todo.organize.extract")!.availability.available, false);
@@ -423,12 +433,12 @@ test("B2 T3 (Q4): when one part's replies stay unusable or its model call fails,
     "the unorganized material stores why as a code, no wording: the page says it, and that it can be organized again, in the person's language");
   assert.deepEqual(batch.reference_only.map(entry => entry.summary), ["甲只是参考"], "the part that worked is kept");
   // BP todo raw reply kept: the answer that could not be read is kept for the person to read, next to the mark.
-  assert.deepEqual(batch.raw_replies, [{ materials: [2], text: "没有 JSON" }]);
+  assert.deepEqual(batch.raw_replies, [{ materials: [2], text: "没有 JSON", json_invalid: true }]);
   const wrongShape = JSON.stringify({ candidates: [{ title: "missing the kind" }], reference_only: [] });
   const none = fixture(t, () => wrongShape);
   const unread = (await none.me.invoke(organize.extract, { materials })).batch;
   assert.deepEqual(unread.materials.map(material => material.read), ["failed", "failed"], "no part could be read: every material is marked");
-  assert.deepEqual(unread.raw_replies, [{ materials: [1], text: wrongShape }, { materials: [2], text: wrongShape }], "and every answer is still there to read");
+  assert.deepEqual(unread.raw_replies, [{ materials: [1], text: wrongShape, json_invalid: true }, { materials: [2], text: wrongShape, json_invalid: true }], "and every answer is still there to read");
   assert.equal((await none.me.invoke(organize.list, {})).items.length, 1);
   const empty = fixture(t, () => "  ");
   const blank = (await empty.me.invoke(organize.extract, { materials })).batch;
@@ -444,7 +454,7 @@ test("B2 T3 (Q4): when one part's replies stay unusable or its model call fails,
   // The page can say why: a used-up model quota and a model the caller may not use are told apart from the rest.
   for (const [kind, failure] of [["rate_limited", "quota"], ["forbidden", "permission"]] as const) {
     let attempts = 0;
-    const refused = fixture(t, () => { if (++attempts > 1) throw new ActionError("agent_host.refused", "refused", { kind }); return JSON.stringify({ candidates: [], reference_only: [] }); });
+    const refused = fixture(t, () => { if (++attempts > 1) throw new ActionError("agent_host.refused", "refused", { text_key: "", kind }); return JSON.stringify({ candidates: [], reference_only: [] }); });
     assert.deepEqual((await refused.me.invoke(organize.extract, { materials })).batch.materials.map(material => material.failure), [null, failure]);
   }
   // Every part failing that way reports the model's own error, with no batch.
@@ -457,13 +467,14 @@ test("one long material keeps the candidates from its successful part when the n
   let calls = 0;
   const f = fixture(t, () => {
     if (++calls === 1) return exampleAnswer();
-    throw new ActionError("agent_host.refused", "quota", { kind: "rate_limited" });
+    throw new ActionError("agent_host.refused", "quota", { text_key: "", kind: "rate_limited" });
   });
   const material = { ...MAIL, text: MAIL.text + "附".repeat(40_000) };
   const { batch } = await f.me.invoke(organize.extract, { materials: [material] });
   const saved = (await f.me.invoke(organize.get, { id: batch.batch_id })).batch;
   assert.equal(calls, 2);
   assert.deepEqual(saved.materials.map(m => [m.read, m.failure]), [["truncated", "quota"]]);
+  assert.equal(saved.truncated, undefined, "partial material coverage is not a model output limit");
   assert.equal(saved.candidates[0]!.title, "发送新版方案");
   assert.deepEqual(saved.candidates[0]!.evidence, [{ material: 1, excerpt: "请周五前发新版方案" }]);
 });
@@ -474,7 +485,7 @@ test("organizing keeps a prose-wrapped answer whole in the saved review batch", 
   const { batch } = await f.me.invoke(organize.extract, { materials: [MAIL] });
   const saved = (await f.me.invoke(organize.get, { id: batch.batch_id })).batch;
   assert.deepEqual(saved.candidates, []);
-  assert.deepEqual(saved.raw_replies, [{ materials: [1], text: raw }]);
+  assert.deepEqual(saved.raw_replies, [{ materials: [1], text: raw, json_invalid: true }]);
   assert.equal(saved.materials[0]?.read, "failed");
 });
 
@@ -918,7 +929,7 @@ test("batch subject preserves storage and decode failures and hides inaccessible
   const f = fixture(t, () => exampleAnswer());
   const { batch } = await f.inA.invoke(organize.extract, { materials: [MAIL] });
   const read = (client: typeof f.inA, id: string) => client.invoke(organize.subject, { subject_id: id });
-  const missing = { code: "todo.not_found", message: "找不到这份整理结果" };
+  const missing = { code: "todo.not_found", text_key: "todo.error.batch-not-found" };
   await assert.rejects(read(f.inA, "missing"), missing);
   const db = f.storeOf("project-a").database();
   db.run("UPDATE todo_batches SET body_json = ? WHERE batch_id = ?", ["private damaged body", batch.batch_id]);
@@ -1016,4 +1027,67 @@ test("multi-step folding preserves long ids, dependencies, all evidence, and no 
     const { batch: arrived } = await f.inA.invoke(organize.get, { id: subject.id });
     assert.deepEqual(arrived.candidates.map(c => [c.existing, c.selected]), [[null, false], [null, true]]);
   }
+});
+
+test("PR-41 / P0-31: Todo organize propagates reply.validateResult failure immediately and rechecks all validators inside write", async t => {
+  const home = mkdtempSync(join(tmpdir(), "todo-pr41-"));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const store = openTodoStore(home, undefined, "personal");
+  t.after(() => store.close());
+  let calls = 0;
+  let failImmediately = true;
+  const service = new ActionService();
+  service.registerProvider({
+    provider: { provider_id: todoManifest.plugin_uuid, plugin_id: todoManifest.plugin_uuid, title: "待办", kind: "plugin" },
+    definitions: [...todoManifest.actions!],
+    handlers: createTodoActionHandlers({
+      ...ownPartitionStores(run => run(store)),
+      today: () => TODAY,
+      complete: async () => {
+        calls += 1;
+        const callIndex = calls;
+        return {
+          value: { candidates: [{ ref: "c1", kind: "request", title: "Follow up", owner: { who: "你", stated: true }, evidence: [{ material: 1, excerpt: "Please follow up" }] }], reference_only: [] },
+          text: "",
+          validateResult: () => {
+            if (failImmediately && callIndex === 1) throw new ActionError("actions.configuration_changed", "model revoked", { text_key: "common.error.conflict" });
+          },
+        };
+      },
+    }),
+  });
+  const me = bindActionClient(service, () => ({ actor_id: "web-user", project_id: "personal", audience: "user", principal: simulatedPrincipal("user"), permissions: [...TODO_ACTION_PERMISSIONS] }));
+  const materials = [
+    { title: "One", text: "Please follow up" },
+    { title: "Two", text: "Please follow up" },
+  ];
+  // Failure inside validateResult escapes try/catch immediately (never folded into unorganized).
+  await assert.rejects(() => me.invoke(organize.extract, { materials }), { code: "actions.configuration_changed" });
+  assert.equal(calls, 1);
+  assert.deepEqual(new TodoOrganizer(store).list({ actor: "user", actorId: "web-user" }, "all").items, []);
+
+  // Pass per-part checks, then turn stale before writing: writing() rechecks every collected validator and saves 0 batches.
+  failImmediately = false;
+  let partCheckCalls = 0;
+  const service2 = new ActionService();
+  service2.registerProvider({
+    provider: { provider_id: todoManifest.plugin_uuid, plugin_id: todoManifest.plugin_uuid, title: "待办", kind: "plugin" },
+    definitions: [...todoManifest.actions!],
+    handlers: createTodoActionHandlers({
+      ...ownPartitionStores(run => run(store)),
+      today: () => TODAY,
+      complete: async () => ({
+        value: { candidates: [{ ref: "c1", kind: "request", title: "Check", owner: { who: "你", stated: true }, evidence: [{ material: 1, excerpt: "Please follow up" }] }], reference_only: [] },
+        text: "",
+        validateResult: () => {
+          partCheckCalls += 1;
+          if (partCheckCalls >= 2) throw new ActionError("actions.configuration_changed", "stale on commit", { text_key: "common.error.conflict" });
+        },
+      }),
+    }),
+  });
+  const me2 = bindActionClient(service2, () => ({ actor_id: "web-user", project_id: "personal", audience: "user", principal: simulatedPrincipal("user"), permissions: [...TODO_ACTION_PERMISSIONS] }));
+  await assert.rejects(() => me2.invoke(organize.extract, { materials: [materials[0]!] }), { code: "actions.configuration_changed" });
+  assert.equal(partCheckCalls, 2);
+  assert.deepEqual(new TodoOrganizer(store).list({ actor: "user", actorId: "web-user" }, "all").items, []);
 });

@@ -1,3 +1,4 @@
+import { platformRefusal } from "./lifecycle.js";
 import { isDeepStrictEqual } from "node:util";
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import { ActionError, defineErrorCodes, requireSynchronous, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -47,7 +48,7 @@ export interface PluginModelDispatch extends MaterialNotices {
   readonly structured?: PluginModelSchemaOutput;
   /** As the plugin gave it (at most the 32-bit timer clamp); absent, the call has no clock of its own and `signal` ends it. */
   readonly timeout_ms?: number;
-  /** As the plugin gave it; absent, the Host sizes the reply from the selected model's context window. */
+  /** As the plugin gave it; absent, the Host uses the selected model's configured `max_output_tokens` (or leaves it unset for the provider/protocol default). */
   readonly max_output_tokens?: number;
 }
 
@@ -94,10 +95,10 @@ export function createPluginModelClient(manifest: PluginManifest, port: PluginMo
   };
   const modelAction = () => {
     const scope = currentPluginAction();
-    if (!scope || !inPluginInstance(scope, gate)) throw pluginModelErrors.model_action_required("模型只能在本插件自己的动作里调用，不能在启动、路由、定时器或别的插件的动作里调用");
+    if (!scope || !inPluginInstance(scope, gate)) throw pluginModelErrors.model_action_required("Model calls require an action of this plugin", { key: "common.error.forbidden" });
     const { definition } = scope;
-    if (!definition.action.permissions.includes(MODEL_INVOKE)) throw pluginModelErrors.model_permission_undeclared(`动作 ${definition.capability_id} 没有声明 ${MODEL_INVOKE}`);
-    if (definition.action.scheduling !== "concurrent") throw pluginModelErrors.model_action_not_concurrent(`动作 ${definition.capability_id} 要等模型，必须声明 scheduling: "concurrent"`);
+    if (!definition.action.permissions.includes(MODEL_INVOKE)) throw pluginModelErrors.model_permission_undeclared(`Action ${definition.capability_id} does not declare ${MODEL_INVOKE}`, { key: "common.error.forbidden" });
+    if (definition.action.scheduling !== "concurrent") throw pluginModelErrors.model_action_not_concurrent(`Action ${definition.capability_id} must be concurrent to call a model`, { key: "common.error.forbidden" });
     return scope;
   };
   function protections(scope: PluginActionScope, requestSignal?: AbortSignal) {
@@ -107,10 +108,10 @@ export function createPluginModelClient(manifest: PluginManifest, port: PluginMo
       if (activeScope === scope) signal.throwIfAborted();
       else { (activeScope.signal ?? activeScope.caller.signal)?.throwIfAborted(); requestSignal?.throwIfAborted(); }
       gate.assertActive(); gate.requireGrant(MODEL_INVOKE);
-      requireSynchronous(activeScope.caller.assert_authority_current?.(), "最终模型授权检查必须同步完成");
+      requireSynchronous(activeScope.caller.assert_authority_current?.(), "Final model authority check must be synchronous");
     };
     const validateCall = () => {
-      if (currentPluginAction() !== scope) throw pluginModelErrors.model_action_required("结果只能由原模型调用提交");
+      if (currentPluginAction() !== scope) throw pluginModelErrors.model_action_required("Only the originating model call can commit this result", { key: "common.error.forbidden" });
       validateAuthority();
     };
     const guarded = (validateHost: () => void) => () => { validateCall(); validateHost(); };
@@ -130,7 +131,7 @@ export function createPluginModelClient(manifest: PluginManifest, port: PluginMo
     for (const permission of [MODEL_READ, MODEL_INVOKE]) {
       try { gate.requireGrant(permission); return; } catch (error) { refusal = error; }
     }
-    throw refusal ?? pluginErrors.grant_denied(`Plugin 没有 ${MODEL_READ} 或 ${MODEL_INVOKE} grant`);
+    throw refusal ?? platformRefusal(pluginErrors.grant_denied(`Plugin lacks both ${MODEL_READ} and ${MODEL_INVOKE} grants`, { key: "workbench.plugin-runtime.error.permission-required" }));
   };
   // Retain only the Host binding and the trusted identity, never the original action, prompt, answer or its authority.
   function retryFor(activation: PluginInstance | undefined, identity: ReturnType<typeof retryIdentity>, validateHost: () => void,
@@ -141,11 +142,11 @@ export function createPluginModelClient(manifest: PluginManifest, port: PluginMo
       async recheck() {
         const next = modelAction();
         if (next.activation !== activation || !isDeepStrictEqual(retryIdentity(next), identity)) {
-          throw pluginModelErrors.model_action_required("只能在原插件、项目和操作人的同一动作中重试保存");
+          throw platformRefusal(pluginModelErrors.model_action_required("Save retry does not match the original action, plugin, project or actor", { key: "workbench.plugin-runtime.error.retry-owner-changed" }));
         }
         const check = protections(next);
         const current = () => {
-          if (!close) throw new ActionError("actions.expired", "本次保存重试已结束");
+          if (!close) throw platformRefusal(new ActionError("actions.expired", "Model save retry has ended", { text_key: "workbench.plugin-runtime.error.save-retry-ended" }));
           check.validateCall();
         };
         current();
@@ -167,13 +168,13 @@ export function createPluginModelClient(manifest: PluginManifest, port: PluginMo
     choices(): readonly PluginModelChoice[] {
       gate.assertActive(); requireRead();
       const scope = currentPluginAction();
-      if (scope && !inPluginInstance(scope, gate)) throw pluginModelErrors.model_action_required("不能读取另一插件的模型服务");
+      if (scope && !inPluginInstance(scope, gate)) throw pluginModelErrors.model_action_required("Cannot read another plugin's model service", { key: "common.error.forbidden" });
       scope?.signal?.throwIfAborted();
       return port.choices().map(row => ({ ...row }));
     },
     availability(selection?: PluginModelSelection): PluginModelAvailability {
-      try { gate.assertActive(); } catch { return { available: false, code: "actions.provider_stopped", reason: "此插件实例已停止" }; }
-      try { requireRead(); } catch { return { available: false, code: "actions.plugin_permission", reason: "插件缺少模型授权" }; }
+      try { gate.assertActive(); } catch { return { available: false, code: "actions.provider_stopped", reason: "Plugin instance stopped", text_key: "common.error.unavailable" }; }
+      try { requireRead(); } catch { return { available: false, code: "actions.plugin_permission", reason: "Plugin lacks model access", text_key: "common.error.forbidden" }; }
       return port.availability(selectedModel(selection));
     },
     async complete(prompt: PromptCall, request: PluginModelRequest = {}): Promise<PluginModelResult> {
@@ -185,7 +186,7 @@ export function createPluginModelClient(manifest: PluginManifest, port: PluginMo
       // Copied before the first wait, as the rest of the request is.
       let data: MaterialText;
       try { data = promptCallData(input); }
-      catch { throw pluginModelErrors.model_request_invalid("模型资料必须能写成 JSON"); }
+      catch { throw pluginModelErrors.model_request_invalid("Model data is not JSON serializable", { key: "common.error.invalid" }); }
       const call: PromptCall = { prompt_id: input.prompt_id, data: data.text };
       // The running action's own signal: its caller's and its activation's, so a revocation of the plugin (C-09, the person turning model use
       // off included) ends the model call under way at once instead of letting it run to its answer (统筹 12-05 security review).
@@ -201,10 +202,10 @@ export function createPluginModelClient(manifest: PluginManifest, port: PluginMo
         ...(checked.timeout_ms === undefined ? {} : { timeout_ms: checked.timeout_ms }),
         ...(checked.max_output_tokens === undefined ? {} : { max_output_tokens: checked.max_output_tokens }),
         ...(onText ? { onText: (delta: string) => {
-          if (!receiving) throw new ActionError("actions.expired", "这次模型请求已结束，不能继续发送文字");
+          if (!receiving) throw new ActionError("actions.expired", "Cannot stream text after the model request ended", { text_key: "common.error.conflict" });
           signal.throwIfAborted();
           gate.assertActive(); gate.requireGrant(MODEL_INVOKE);
-          requireSynchronous(caller.assert_authority_current?.(), "模型进度授权检查必须同步完成");
+          requireSynchronous(caller.assert_authority_current?.(), "Model progress authority check must be synchronous");
           onText(delta);
         } } : {}),
         ...(checked.system.length ? { system: checked.system } : {}),
@@ -218,7 +219,7 @@ export function createPluginModelClient(manifest: PluginManifest, port: PluginMo
         if (error instanceof ActionError && error.code === "actions.configuration_changed") throw error;
         await authority(caller);
         validateCall();
-        const failure: PluginModelFailure = error instanceof ActionError ? error : pluginModelErrors.model_failed("模型请求失败，请重试");
+        const failure = (error instanceof ActionError ? error : platformRefusal(pluginModelErrors.model_failed("Model request failed", { key: "common.error.model-failed" }))) as PluginModelFailure;
         const source = error instanceof Error ? error as PluginModelFailure : undefined;
         const validateResult = guarded(source?.validateResult ?? (() => {}));
         validateResult();
@@ -246,8 +247,8 @@ export function createPluginModelClient(manifest: PluginManifest, port: PluginMo
 
 /** Two equal installation ids alone do not identify the same project, principal or delegation. */
 function retryIdentity({ caller, definition }: PluginActionScope) {
-  const { actor_id, project_id, audience, principal, delegated_by, scene_binding, parent_action, host_plugin, runtime_session_id } = caller;
-  return { capability_id: definition.capability_id, actor_id, project_id, audience, principal, delegated_by, scene_binding,
+  const { actor_id, project_id, audience, principal, delegated_by, judgment_use, parent_action, host_plugin, runtime_session_id } = caller;
+  return { capability_id: definition.capability_id, actor_id, project_id, audience, principal, delegated_by, judgment_use,
     parent_action, runtime_session_id, calling_installation: host_plugin?.install_id };
 }
 
@@ -257,25 +258,25 @@ function selectedModel(selection: PluginModelSelection | undefined): PluginModel
   if (!selection || typeof selection !== "object" || Array.isArray(selection)
     || typeof selection.provider_id !== "string" || !selection.provider_id.trim()
     || typeof selection.model_id !== "string" || !selection.model_id.trim()) {
-    throw pluginModelErrors.model_selection_invalid("模型选择必须同时提供供应商 ID 和模型 ID");
+    throw pluginModelErrors.model_selection_invalid("Model selection requires both provider and model IDs", { key: "common.error.invalid" });
   }
   return { provider_id: selection.provider_id, model_id: selection.model_id };
 }
 
 /** The call's request before anything is sent: whose instructions, and in what form. How long and how much is the plugin's to say. */
 function checkRequest(manifest: PluginManifest, prompt: PromptCall, request: PluginModelRequest) {
-  if (!isPromptCall(prompt)) throw pluginModelErrors.model_instruction_refused("模型只收声明过的指令：给 { prompt_id, data }，不能直接给一段文字");
+  if (!isPromptCall(prompt)) throw pluginModelErrors.model_instruction_refused("Model call requires a declared prompt with data", { key: "common.error.invalid" });
   const own = (id: unknown) => manifest.prompts?.some(declared => declared.prompt_id === id && declared.kind === "instruction") === true;
-  if (!own(prompt.prompt_id)) throw pluginModelErrors.model_instruction_refused(`指令 ${prompt.prompt_id} 不在本插件 Manifest 的 prompts 里，只能发送自己声明的指令`);
+  if (!own(prompt.prompt_id)) throw pluginModelErrors.model_instruction_refused("Model prompt is not declared by this plugin", { key: "common.error.invalid" });
   const system = typeof request.system === "string" ? [request.system] : Array.isArray(request.system) ? [...request.system] : [];
   if (request.system !== undefined && (!system.length || system.some(id => !own(id)) || new Set([...system, prompt.prompt_id]).size !== system.length + 1)) {
-    throw pluginModelErrors.model_instruction_refused("System instructions must each name a different instruction declared in this Manifest");
+    throw pluginModelErrors.model_instruction_refused("Each system instruction must name a distinct declared prompt", { key: "common.error.invalid" });
   }
   const output = schemaOutput(request.output ?? "text");
   const text_materials = copyTextMaterials(request.text_materials);
   const positive = (value: number | undefined) => value === undefined || Number.isSafeInteger(value) && value > 0;
-  if (!positive(request.timeout_ms)) throw pluginModelErrors.model_request_invalid("timeout_ms 要是正整数");
-  if (!positive(request.max_output_tokens)) throw pluginModelErrors.model_request_invalid("max_output_tokens 要是正整数");
+  if (!positive(request.timeout_ms)) throw pluginModelErrors.model_request_invalid("timeout_ms must be a positive integer", { key: "common.error.invalid" });
+  if (!positive(request.max_output_tokens)) throw pluginModelErrors.model_request_invalid("max_output_tokens must be a positive integer", { key: "common.error.invalid" });
   // The one bound left is physical: a JavaScript timer waits at most 2^31-1 ms.
   const timeout_ms = request.timeout_ms === undefined ? undefined : Math.min(request.timeout_ms, MAX_TIMER_MS);
   return { output, system, text_materials, retain_for_retry: request.retain_for_retry === true, timeout_ms, max_output_tokens: request.max_output_tokens } as const;
@@ -283,16 +284,16 @@ function checkRequest(manifest: PluginManifest, prompt: PromptCall, request: Plu
 
 function copyTextMaterials(materials: PluginModelRequest["text_materials"]): PluginModelRequest["text_materials"] {
   if (materials === undefined) return undefined;
-  if (!Array.isArray(materials)) throw pluginModelErrors.model_request_invalid("按需材料须是列表");
+  if (!Array.isArray(materials)) throw pluginModelErrors.model_request_invalid("On-demand materials must be an array", { key: "common.error.invalid" });
   const ids = new Set<string>();
   return materials.map(item => {
     const { material_id, delivery, title, text, material_notice_offsets: positions } = item ?? {};
     if (delivery !== "on-demand" || typeof material_id !== "string" || !material_id.trim()
       || ids.has(material_id) || typeof title !== "string" || typeof text !== "string") {
-      throw pluginModelErrors.model_request_invalid("按需材料需要唯一的标识、标题和完整正文");
+      throw pluginModelErrors.model_request_invalid("On-demand material requires a unique ID, title and full text", { key: "common.error.invalid" });
     }
     const offsets = Array.isArray(positions) ? [...positions] : positions;
-    if (!validMaterialNotices(text, offsets)) throw pluginModelErrors.model_request_invalid("按需材料标注的位置与资料提示不一致");
+    if (!validMaterialNotices(text, offsets)) throw pluginModelErrors.model_request_invalid("Material notice offsets do not match the supplied text", { key: "common.error.invalid" });
     ids.add(material_id);
     return { material_id, title, text, delivery: "on-demand", ...(offsets?.length ? { material_notice_offsets: offsets } : {}) };
   });
@@ -301,7 +302,7 @@ function copyTextMaterials(materials: PluginModelRequest["text_materials"]): Plu
 /** The plugin's schema is copied as data before any authority wait. */
 function schemaOutput(output: PluginModelRequest["output"]): "text" | PluginModelSchemaOutput {
   if (output === "text") return output;
-  const invalid = () => pluginModelErrors.model_request_invalid(`output 只能是 "text" 或 { schema, name? }`);
+  const invalid = () => pluginModelErrors.model_request_invalid("Invalid model output specification", { key: "common.error.invalid" });
   const plain = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
   if (!plain(output) || !plain(output.schema) || (output.name !== undefined && (typeof output.name !== "string" || !output.name.trim()))) throw invalid();
   let schema: PluginModelSchemaOutput["schema"];
@@ -312,10 +313,10 @@ function schemaOutput(output: PluginModelRequest["output"]): "text" | PluginMode
 /** Freeze the original input before any authority wait; labels never become paths. */
 function copiedImages(images: readonly PluginModelImage[] | undefined): readonly PluginModelImage[] | undefined {
   if (images === undefined) return undefined;
-  if (!Array.isArray(images)) throw pluginModelErrors.model_request_invalid("images 要是图片列表");
+  if (!Array.isArray(images)) throw pluginModelErrors.model_request_invalid("Model images must be an array", { key: "common.error.invalid" });
   return images.map(image => {
     if (!image || !(image.bytes instanceof Uint8Array) || !image.bytes.byteLength
-      || (image.label !== undefined && typeof image.label !== "string")) throw pluginModelErrors.model_request_invalid("图片必须提供有效字节和可选名称");
+      || (image.label !== undefined && typeof image.label !== "string")) throw pluginModelErrors.model_request_invalid("Invalid model image bytes or label", { key: "common.error.invalid" });
     return { bytes: new Uint8Array(image.bytes), ...(image.label === undefined ? {} : { label: image.label }) };
   });
 }

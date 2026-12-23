@@ -3,8 +3,9 @@ import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { codeIntelligenceReadiness, createCodeIntelligence, type LanguageServerSpec } from "@molis-ai/molis-work-service-agent-host";
-import { buildCodeIntelligenceHtml } from "@molis-ai/molis-work-plugin-coding";
+import { codeIntelligenceReadiness, type LanguageServerSpec, createCodeIntelligence } from "@molis-ai/molis-work-service-code-intelligence";
+import { symbolReplies, isProtectedWorkspacePath } from "@molis-ai/molis-work-service-agent-host/testing";
+import { buildCodeIntelligenceHtml, missingLanguages } from "../plugins/native/coding/dist/page/code-intelligence-parts.js";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pagePack } from "./fixtures/page-text.js";
 import { resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-host";
@@ -60,14 +61,14 @@ test("B35-R8 a directory and a non-executable file are missing; an executable th
     assert.equal(languages[0]?.state, "missing");
   }
   const command = await program(root, "exits-on-start");
-  const intelligence = createCodeIntelligence({ findProgram, rootPath: root, servers: [{ command, extensions: [".ts"] }] });
+  const intelligence = createCodeIntelligence({ protectedPath: isProtectedWorkspacePath, say: symbolReplies(), findProgram, rootPath: root, servers: [{ command, extensions: [".ts"] }] });
   t.after(() => intelligence.close());
   assert.equal((await intelligence.readiness()).languages[0]?.state, "ready", "discovery found the executable");
   const checked = await intelligence.checkWrite({ path: "main.ts", before: "const a = 1;\n", after: "const a = 2;\n" });
   assert.equal(checked.checks.diagnostics.state, "unchecked");
   if (checked.checks.diagnostics.state === "unchecked") {
     assert.equal(checked.checks.diagnostics.cause, "failed");
-    assert.match(checked.checks.diagnostics.reason, /failed to start/);
+    assert.equal(checked.checks.diagnostics.reason, `${path.basename(command)}: initialize`);
   }
 });
 
@@ -88,7 +89,7 @@ test("CLS-03 A4: after a restart a complete tool in the Home's tools folder is u
     [{ language: "python", command: "molis-no-such-pyright", state: "ready", source: "tools" }]);
 });
 
-test("CLS-03 A4 scheme A: the process line folds when every language is ready and opens with a recovery block when one is not", (t) => {
+test("CLS-03 A4 scheme A: what each language uses is among what the round was prepared with, and one that is not ready says what is not checked", (t) => {
   t.after(installTextForTest({ locale: "zh", packs: [pagePack("coding", "zh")] }));
   assert.equal(buildCodeIntelligenceHtml(undefined), "", "a round without code understanding shows nothing");
   assert.equal(buildCodeIntelligenceHtml({ languages: [] }), "");
@@ -97,7 +98,7 @@ test("CLS-03 A4 scheme A: the process line folds when every language is ready an
     { language: "rust", command: "rust-analyzer", state: "ready", source: "tools" },
   ] });
   assert.match(ready, /代码理解 · 已找到 2 种语言的工具/);
-  assert.doesNotMatch(ready, /<details[^>]* open/, "all ready: the line stays folded");
+  assert.deepEqual(missingLanguages({ languages: [{ language: "rust", command: "rust-analyzer", state: "ready", source: "tools" }] }), []);
   assert.match(ready, /TypeScript<\/b><span[^>]*>在本机找到 typescript-language-server/);
   assert.match(ready, /Rust<\/b><span[^>]*>在 Molis 工具目录找到 rust-analyzer/);
 
@@ -105,7 +106,8 @@ test("CLS-03 A4 scheme A: the process line folds when every language is ready an
     { language: "typescript", command: "typescript-language-server", state: "ready", source: "this_machine" },
     { language: "python", command: "pyright-langserver", state: "missing" },
   ] });
-  assert.match(missing, /<details[^>]* open/, "a language not ready opens the line");
+  // The round's one line of preparation names it without being opened (prep-fold.ts; conversation-execution-ui 91-4).
+  assert.deepEqual(missingLanguages({ languages: [{ language: "python", command: "pyright-langserver", state: "missing" }, { language: "elixir", command: "x", state: "missing" }] }), ["Python", "elixir"]);
   assert.match(missing, /代码理解 · Python 没准备好/);
   assert.match(missing, /本机没有 pyright-langserver/);
   assert.match(missing, /这轮不查/);
@@ -113,7 +115,6 @@ test("CLS-03 A4 scheme A: the process line folds when every language is ready an
   assert.match(missing, /写完不会说成「没有错误」/, "not checked is never said as no errors");
 
   const broken = buildCodeIntelligenceHtml({ problem: "language-servers.json 读不了：Unexpected token", languages: [] });
-  assert.match(broken, /<details[^>]* open/);
   assert.match(broken, /语言服务器设置读不了/);
   assert.match(broken, /Unexpected token/);
 });

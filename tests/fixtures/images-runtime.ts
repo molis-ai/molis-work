@@ -8,8 +8,12 @@ import type { TestContext } from "node:test";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginStartContext, PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { installHostUiText, pluginImageNamespace, registeredBuiltinText, withConnectorConnections, LocalProjectDatabase, MolisWorkLocalHost, openHomePluginStore, openProjectVersionStores, partitionPluginScope, startPartitionPluginInstance,
-  type PartitionPluginInstance, type PartitionPluginScope, recordInstallConsent, registerHostCode, servicePermission } from "@molis-ai/molis-work-app-local-host";
+import {
+  installHostUiText, LocalProjectDatabase, MolisWorkLocalHost, openHomePluginStore, openProjectVersionStores, type PartitionPluginInstance,
+  partitionPluginScope, type PartitionPluginScope, pluginImageNamespace, pluginPackageText, recordInstallConsent, servicePermission,
+  startPartitionPluginInstance,
+} from "@molis-ai/molis-work-app-local-host";
+import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { installIdentity } from "@molis-ai/molis-work-plugin-runtime";
 import { pluginActions } from "./plugin-actions.js";
@@ -66,7 +70,7 @@ export async function imageRuntimeFixture(t: TestContext, options: {
         // The person's agreement on the install sheet to the held services Images declares (sending out), kept in the permission service.
         const permissions = inferenceOwner?.permissions?.service;
         if (permissions) await recordInstallConsent(permissions, imagesManifest, id, { principal: { kind: "human", entry: "workbench" }, project_id: id });
-        const instance = await startPartitionPluginInstance(ports, scope, [{ definition: registerHostCode(definition), localePacks: () => registeredBuiltinText(imagesManifest) }], installs.db);
+        const instance = await startPartitionPluginInstance(ports, scope, [{ ...preinstalledEntry(installs.db, definition), localePacks: () => pluginPackageText(imagesManifest) }], installs.db);
         if (inferenceOwner) beside.push(runsOutsideSupervisors(inferenceOwner, id, instance.platform.runtime));
         return { store, registry: actions.registry, instance, scope };
       })();
@@ -189,6 +193,7 @@ export async function imageSyncFixture(runtime:Awaited<ReturnType<typeof imageRu
 }
 import {withPluginSyncAuthority,openRuntimeProjectCopyDirectory} from '@molis-ai/molis-work-app-local-host';
 import type {AggregateReplicaContext,AggregateCopyContext} from '@molis-ai/molis-work-contracts/platform/plugin-registration';
+import { preinstalledEntry } from "./preinstalled-fixture.js";
 /** The copy owner of one partition's Images instance: the source project's partition, or the copy's own. */
 export async function imageCopyFixture(runtime:Awaited<ReturnType<typeof imageRuntimeFixture>>,context:AggregateCopyContext,projectId:string){
  const {instance}=await runtime.start(projectId);

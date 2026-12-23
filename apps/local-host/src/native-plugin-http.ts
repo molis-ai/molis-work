@@ -1,9 +1,37 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
-import { withRecordedCallId } from "./call-id-response.js";
-import { withPluginInteraction } from "./plugin-interaction-answer.js";
-import { sharedRefusalWords } from "./ui-error-words.js";
+import { localizeActionErrorResponse } from "@molis-ai/molis-work-host-base";
+import { recordedCallId } from "@molis-ai/molis-work-kernel";
+import { withPluginInteraction } from "./plugin-callers.js";
+
+/** The header that carries the number of the operation an answer belongs to. */
+const CALL_ID_HEADER = "x-molis-work-call-id";
+
+const isErrorBody = (body: unknown): body is Record<string, unknown> =>
+  typeof body === "object" && body !== null && !Array.isArray(body) && ("error" in body || "code" in body);
+
+/**
+ * What a JSON answer says of the operation it answers: its number, but only when the call log holds a row for the operation, so the number a
+ * person copies from an error can always be looked up. The header goes on every such answer; the number joins the body only of an error
+ * (status 400 or more, an object with `error` or `code`), where `call_id` is the name reserved for it. An answer to an operation that left
+ * no row (refused at the door, a read that worked and then a 404 the route judged) carries nothing: a `call_id` the error body already
+ * had (a plugin route's own) is dropped, not passed on.
+ */
+export function withRecordedCallId(status: number, body: unknown): { headers: Record<string, string>; body: unknown } {
+  const id = recordedCallId();
+  if (!(status >= 400 && isErrorBody(body))) return { headers: id ? { [CALL_ID_HEADER]: id } : {}, body };
+  const { call_id: _named, ...error } = body;
+  return id ? { headers: { [CALL_ID_HEADER]: id }, body: { ...error, call_id: id } } : { headers: {}, body: error };
+}
+
+/**
+ * For an answer that is not an error but must still tell the process that asked which operation it was (the gateway to a forwarding MCP
+ * process, which has no response headers to read): `{ call_id }` when the operation has a row in the call log, else nothing.
+ */
+export function recordedCallIdField(): { call_id?: string } {
+  const id = recordedCallId();
+  return id ? { call_id: id } : {};
+}
 
 /** L5-16. Admission budget for local routes that buffer and parse a complete JSON body. */
 export const LOCAL_JSON_CONTROL_BYTES = 256 * 1024;
@@ -13,6 +41,8 @@ export interface NativePluginJsonResult {
   readonly body?: unknown;
   readonly headers?: Readonly<Record<string, string>>;
   readonly bytes?: Uint8Array;
+  /** A file on this device the Host sends as it reads it, instead of `bytes`. */
+  readonly file?: string;
   readonly filename?: string;
   readonly mime?: string;
 }
@@ -21,17 +51,11 @@ export function matchesNativePluginPrefix(pathname: string, prefix: string): boo
   return pathname === prefix || pathname.startsWith(`${prefix}/`);
 }
 
-export function readNativePluginJsonBody(
+export function readRequestBytes(
   request: IncomingMessage,
-  maxBytes = 1_000_000,
-): Promise<Record<string, unknown>> {
-  return readNativePluginBytes(request, maxBytes).then(bytes => {
-    try { return bytes.length ? JSON.parse(bytes.toString("utf8")) as Record<string, unknown> : {}; }
-    catch { throw new ActionError("actions.input_invalid", "请求不是有效 JSON"); }
-  });
-}
-
-export function readNativePluginBytes(request: IncomingMessage, maxBytes: number): Promise<Buffer> {
+  maxBytes: number,
+  tooLargeError: () => ActionError = () => new ActionError("actions.input_too_large", "Plugin request body exceeds limit", { text_key: "common.error.too-large" }),
+): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
     let bytes = 0, settled = false;
@@ -40,11 +64,12 @@ export function readNativePluginBytes(request: IncomingMessage, maxBytes: number
       settled = true; chunks.length = 0; reject(error);
     };
     // Keep draining after a refusal so the edge can answer 413, without retaining or decoding later bytes.
-    request.on("data", (chunk: Buffer) => {
+    request.on("data", (chunk: Buffer | string) => {
       if (settled) return;
-      bytes += chunk.length;
-      if (bytes > maxBytes) fail(new ActionError("actions.input_too_large", "请求内容过大"));
-      else chunks.push(chunk);
+      const buffer = typeof chunk === "string" ? Buffer.from(chunk, "utf8") : chunk;
+      bytes += buffer.length;
+      if (bytes > maxBytes) fail(tooLargeError());
+      else chunks.push(buffer);
     });
     request.on("end", () => {
       if (settled) return;
@@ -53,8 +78,30 @@ export function readNativePluginBytes(request: IncomingMessage, maxBytes: number
       chunks.length = 0;
     });
     request.on("error", fail);
-    request.on("aborted", () => fail(new ActionError("actions.cancelled", "请求已取消")));
+    request.on("aborted", () => fail(new ActionError("actions.cancelled", "Plugin request cancelled", { text_key: "common.error.cancelled" })));
   });
+}
+
+export function readRequestJson(
+  request: IncomingMessage,
+  maxBytes: number,
+  tooLargeError?: () => ActionError,
+): Promise<unknown> {
+  return readRequestBytes(request, maxBytes, tooLargeError).then(bytes => {
+    try { return bytes.length ? JSON.parse(bytes.toString("utf8")) as unknown : {}; }
+    catch { throw new ActionError("actions.input_invalid", "Malformed JSON request", { kind: "invalid", text_key: "common.error.invalid" }); }
+  });
+}
+
+export async function readNativePluginJsonBody(
+  request: IncomingMessage,
+  maxBytes = 1_000_000,
+): Promise<Record<string, unknown>> {
+  const body = await readRequestJson(request, maxBytes);
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    throw new ActionError("actions.input_invalid", "Expected a JSON object", { kind: "invalid", text_key: "common.error.invalid" });
+  }
+  return body as Record<string, unknown>;
 }
 
 export function writeNativePluginJsonResponse(response: ServerResponse, result: NativePluginJsonResult): void {
@@ -101,10 +148,8 @@ export async function dispatchNativePluginJsonHttp(
     write(response, { ...result, body: withPluginInteraction(result.body) });
     return true;
   } catch (error) {
-    const refusal = actionErrorResponse(error);
-    // A refusal that names shared words (a scene mismatch does) answers with them, as the plugin-route exit does (`localizeWebErrorBody`).
-    const words = sharedRefusalWords(refusal.body);
-    write(response, { ...refusal, body: withPluginInteraction(words === null ? refusal.body : { ...refusal.body, error: words }) });
+    const refusal = localizeActionErrorResponse(error);
+    write(response, { ...refusal, body: withPluginInteraction(refusal.body) });
     return true;
   }
 }

@@ -123,11 +123,12 @@ test("an independent attachment edits its project metadata without a text body o
   const { waitFor, click, evaluate } = page.frame;
   await waitFor("document.querySelector('[data-cognia-action=edit-material]')?.getClientRects().length");
   await click("[data-cognia-action=edit-material]");
-  await waitFor("document.querySelector('[data-cognia-dialog]').open");
-  assert.equal(await evaluate("document.querySelector('[data-cognia-form] [name=body]')"), null);
-  await evaluate(`document.querySelector('[data-cognia-form] [name=title]').value = 'Invoice';
-    document.querySelector('[data-cognia-form] [name=domain_id]').value = '${domain.id}'`);
-  await click("[data-cognia-submit]");
+  await waitFor("document.querySelector('[data-cognia-editor] [name=title]')?.checkVisibility()");
+  assert.equal(await evaluate("document.querySelector('[data-cognia-editor] [name=body]')"), null);
+  await evaluate(`{ const title = document.querySelector('[data-cognia-editor] [name=title]'), filed = document.querySelector('[data-cognia-editor] [name=domain_id]');
+    title.value = 'Invoice'; filed.value = '${domain.id}';
+    for (const field of [title, filed]) field.dispatchEvent(new Event('input', { bubbles: true })); }`);
+  await click("[data-cognia-save]");
   await waitFor("document.querySelector('[data-cognia-heading]').textContent === 'Invoice'");
   assert.equal(store.read(copy.id).domain_id, domain.id);
   assert.deepEqual(store.download(copy.id).bytes, bytes);

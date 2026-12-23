@@ -30,8 +30,8 @@ test("deleting a project purges its conversations for good and leaves other proj
     const lifecycle = adapter.sessionLifecycle!;
     const directory = { canonical_path: root, realpath_verified: true }, authority = { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root] };
     const owner = (project_id: string) => ({ project_id, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" });
-    const [ran, idle] = await Promise.all(["跑过一轮", "没跑过"].map(title => adapter.createSession({ ...owner("gone"), directory, title })));
-    const [kept, removed] = await Promise.all(["别的项目", "单独删掉"].map(title => adapter.createSession({ ...owner("kept"), directory, title })));
+    const [ran, idle] = await Promise.all(["跑过一轮", "没跑过"].map(title => adapter.createSession({ ...owner("gone"), title })));
+    const [kept, removed] = await Promise.all(["别的项目", "单独删掉"].map(title => adapter.createSession({ ...owner("kept"), title })));
     const run = await host.start("prologue", { ...owner("gone"), session: ran, directory, role_id: "reader", task: "看看这个目录" } as never, authority);
     for (const deadline = Date.now() + 10_000; (await adapter.projectBoard!.read("gone")).items.some(item => item.state === "running");) {
       if (Date.now() > deadline) throw new Error("the round never ended"); await new Promise(resolve => setTimeout(resolve, 20));

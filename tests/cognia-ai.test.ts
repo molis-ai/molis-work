@@ -2,7 +2,9 @@ import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { rankTextCandidates } from "@molis-ai/molis-work-storage";
-import { COGNIA_DATABASE, COGNIA_PLUGIN_ID, CogniaStore, cogniaActions as actions, createCogniaActionHandlers, generateCogniaDraft, ownCogniaStores, type CogniaAiPorts } from "@molis-ai/molis-work-plugin-cognia";
+import { ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
+import { COGNIA_DATABASE, COGNIA_PLUGIN_ID, CogniaStore, cogniaActions as actions, createCogniaActionHandlers, generateCogniaDraft, type CogniaAiPorts } from "@molis-ai/molis-work-plugin-cognia";
+import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
 import { emptyFixedVersions } from "./fixtures/published-object.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -18,7 +20,7 @@ function fixture(t: TestContext) {
     all: (sql, args = []) => db.prepare<unknown[], Record<string, unknown>>(sql).all(...args),
     run: (sql, args = []) => db.prepare(sql).run(...args),
   }, run => db.inTransaction ? run() : db.transaction(run).immediate());
-  return { store, stores: ownCogniaStores(run => run(store)) };
+  return { store, stores: ownPartitionStores<CogniaStore>(run => run(store)) };
 }
 
 test("a schema answer supplies the title, verbatim body and only the fixed sources it cites", async t => {
@@ -54,7 +56,8 @@ test("a schema answer supplies the title, verbatim body and only the fixed sourc
   assert.equal(store.saveDraft(draft.id).id, saved.id);
   assert.equal(store.materials().length, 4);
   assert.equal(saved.body, answer.body);
-  assert.deepEqual(store.detail(saved.id).references, draft.references);
+  // The cited source was imported again while the answer was being written: the citation keeps its version and says there is a later one.
+  assert.deepEqual(store.detail(saved.id).references, draft.references.map(reference => ({ ...reference, changed: true })));
 });
 
 test("a query uses only the materials picked from its domain, in the model's order", async t => {
@@ -99,19 +102,29 @@ test("a query uses only the materials picked from its domain, in the model's ord
     await assert.rejects(generateCogniaDraft(stores, input, { retrieval: { rank: rankTextCandidates }, complete: async prompt => {
       assert.equal(prompt.prompt_id, "cognia.pick", "an empty selection never pays for an answer");
       return { value: { labels }, text: "" };
-    } }), { code: "cognia.invalid" });
+    } }), { code: "cognia.invalid", text_key: "cognia.error.no-relevant-materials" });
   }
 });
 
 test("an unavailable model, an empty reply and cancellation leave the library alone", async t => {
   const { store, stores } = fixture(t);
   const source = store.createMaterial({ title: "source", body: "evidence" }), input = { mode: "synthesize" as const, material_ids: [source.id] };
-  await assert.rejects(generateCogniaDraft(stores, input, {}), { code: "cognia.model_unavailable" });
-  await assert.rejects(generateCogniaDraft(stores, input, { complete: async () => ({ text: "", json_invalid: true }) }), { code: "cognia.model_invalid" });
+  await assert.rejects(generateCogniaDraft(stores, input, {}),
+    { code: "actions.model_required", text_key: "common.error.model-required", recovery: "open_model_settings" });
+  const missing = { available: false, code: "actions.model_required", reason: "No usable text model",
+    text_key: "workbench.host-complete-text.connect-text-model-settings-models-first-then-purpose", text_args: { page: "Models", purpose: "drafting" } } as const;
+  await assert.rejects(generateCogniaDraft(stores, input, { availability: missing }),
+    { code: missing.code, text_key: missing.text_key, text_args: missing.text_args, recovery: "open_model_settings" });
+  const unreadable = { available: false, code: "actions.configuration_unavailable", reason: "Model settings are unreadable",
+    kind: "unavailable", text_key: "common.error.unavailable" } as const;
+  await assert.rejects(generateCogniaDraft(stores, input, { availability: unreadable }),
+    { code: unreadable.code, kind: unreadable.kind, text_key: unreadable.text_key });
+  await assert.rejects(generateCogniaDraft(stores, input, { complete: async () => ({ text: "", json_invalid: true }) }),
+    { code: "cognia.model_invalid", text_key: "cognia.error.model-empty-reply" });
   const abort = new AbortController();
   await assert.rejects(generateCogniaDraft(stores, input, { signal: abort.signal, complete: async () => {
     abort.abort(); return { value: { title: "Cancelled", body: "Evidence", cited: [] }, text: "" };
-  } }), { code: "cognia.cancelled" });
+  } }), { code: "cognia.cancelled", text_key: "cognia.error.draft-cancelled" });
   assert.deepEqual(store.drafts(), []);
   assert.equal(store.materials().length, 1);
 });
@@ -158,7 +171,7 @@ test("P1-20 json_invalid paid outputs preserve raw text on invalid pick refusal 
   const answerOutcome = await generateCogniaDraft(stores, { mode: "synthesize", material_ids: [material.id] }, {
     complete: async () => ({ text: rawAnswer, json_invalid: true }),
   });
-  assert.equal(answerOutcome.kept, "structure_invalid");
+  assert.equal(answerOutcome.json_invalid, true);
   assert.equal(answerOutcome.raw_text, rawAnswer);
   assert.ok("draft" in answerOutcome && answerOutcome.draft.body === rawAnswer);
 });
@@ -181,17 +194,21 @@ test("Cognia stops after a cancelled selection and checks authority before stori
     },
   };
   const id = COGNIA_PLUGIN_ID;
-  const { boundActions } = createIsolatedPluginHarness({ plugins: [{
+  const { boundActions } = createIsolatedPluginHarness({
+    defaultCaller: { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "isolated-test-project", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: actions.query.action.permissions },
+    plugins: [{
     id, actions: [{ ...actions.query, provider: { provider_id: id, kind: "plugin", title: "Cognia" }, availability: { available: true } }],
     invoke: (reference, input, caller, runtime) => {
-      const handlers = createCogniaActionHandlers({ ...stores, fixedVersions: emptyFixedVersions, actions: runtime.actions, model: () => ai,
+      const handlers = createCogniaActionHandlers({ ...stores, write: run => stores.write(run, { before: async () => { throw new Error("grant revoked"); } }),
+        fixedVersions: emptyFixedVersions, actions: runtime.actions, model: () => ai,
         ai: () => ({ ...ai, signal: cancelled ? controller.signal : undefined }),
         scan: async () => assert.fail("question answering has no directory access"),
       });
       const query = handlers.find(item => item.capability_id === reference.capability_id)!;
-      return query.handle({ ...caller, beforeEffect: async () => { throw new Error("grant revoked"); } }, input);
+      return query.handle({ ...caller, beforeEffect: async () => {} }, input);
     },
-  }] });
+  }],
+  });
   const ask = () => boundActions.invoke(actions.query, { question: "Where is the evidence?" });
   await assert.rejects(ask(), { code: "cognia.cancelled" });
   assert.deepEqual(asked, ["cognia.pick"]);
@@ -200,4 +217,50 @@ test("Cognia stops after a cancelled selection and checks authority before stori
   assert.deepEqual(asked, ["cognia.pick", "cognia.pick", "cognia.answer"]);
   assert.deepEqual(store.drafts(), []);
   assert.deepEqual(store.materials(), [source]);
+});
+
+test("PR-41 / P0-31: Cognia rechecks reply.validateResult before writing drafts or selecting sources, and guards null pick reply.value", async t => {
+  const { store, stores } = fixture(t);
+  const source = store.createMaterial({ title: "Guide", body: "Evidence text" });
+  const staleError = new ActionError("actions.configuration_changed", "model changed", { text_key: "common.error.conflict" });
+  let stale = false;
+
+  // Draft synthesis rechecks validateResult inside stores.write, after the wait for the call, before inserting.
+  await assert.rejects(
+    generateCogniaDraft({ ...stores, write: run => stores.write(run, { before: async () => { stale = true; } }) }, { mode: "synthesize", material_ids: [source.id] }, {
+      complete: async () => ({
+        value: { title: "Draft", body: "Body [S1]", cited: ["S1"] },
+        text: "",
+        validateResult: () => { if (stale) throw staleError; },
+      }),
+    }),
+    { code: "actions.configuration_changed" },
+  );
+  assert.deepEqual(store.drafts(), []);
+
+  // Query pick rechecks validateResult right after pick completes.
+  await assert.rejects(
+    generateCogniaDraft(stores, { mode: "query", question: "Guide" }, {
+      retrieval: { rank: rankTextCandidates },
+      complete: async () => ({
+        value: { labels: ["M1"] },
+        text: "",
+        validateResult: () => { throw staleError; },
+      }),
+    }),
+    { code: "actions.configuration_changed" },
+  );
+  assert.deepEqual(store.drafts(), []);
+
+  // Query pick guards null / non-array reply.value cleanly with cognia.model_invalid.
+  for (const value of [null, undefined, {}, { labels: "M1" }, { labels: [123] }]) {
+    await assert.rejects(
+      generateCogniaDraft(stores, { mode: "query", question: "Guide" }, {
+        retrieval: { rank: rankTextCandidates },
+        complete: async () => ({ value, text: "bad-pick" }),
+      }),
+      { code: "cognia.model_invalid", text_key: "cognia.ai.invalid-selection" },
+    );
+  }
+  assert.deepEqual(store.drafts(), []);
 });

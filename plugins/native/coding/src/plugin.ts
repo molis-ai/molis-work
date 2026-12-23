@@ -1,5 +1,5 @@
-import { codingSyncProjection } from "./session-replication.js";
-import { tellSessionChanged } from "./session-notice.js";
+import { codingSyncProjection } from "./events.js";
+import { tellSessionChanged } from "./store.js";
 import { HOST_AGENT_CONTINUATION_READY_EVENT, type HostAgentContinuationReadyPayload } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type {
   PluginContribution,
@@ -8,16 +8,18 @@ import type {
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 
 import { codingEventTypes } from "./events.js";
-import { createCodingPresentationHandlers } from "./presentation.js";
+import { createCodingPresentationHandlers } from "./manifest.js";
 import { codingManifest } from "./manifest.js";
 import { codingMethods, codingSkills } from "./skills.js";
-import { codingSettingsContribution, codingUiView } from "./ui.js";
-import { CodingSessionStore, toDirectoryEntries } from "./store.js";
+import { codingSettingsContribution, codingUiContribution } from "./skills.js";
+import { CodingSessionStore } from "./store.js";
 import { codingSurface } from "./routes.js";
 import { codingGoalTitles } from "./goal-titles.js";
-import { codingArtifactPreviewHandler } from "./artifact-preview.js";
-import { codingResultDocumentHandler } from "./results-document.js";
-import { codingBackgroundTasksHandler } from "./home-background.js";
+import { codingArtifactPreviewHandler } from "./report.js";
+import { CODING_REPORT_TYPE } from "./artifacts.js";
+import { codingFixedVersions } from "./report.js";
+import { codingResultDocumentHandler } from "./report.js";
+import { codingBackgroundTasksHandler } from "./store.js";
 import { codingWorkEventsHandler } from "./work-events.js";
 import { promptBodies } from "./native-markdown.js";
 
@@ -48,9 +50,8 @@ export function createCodingPlugin(ports: CodingPluginPorts = {}): PluginDefinit
       // The session tables are Coding's own library in this partition (`databases.partition`), lent as `services.database`.
       // Without it nothing here can keep a session, so the plugin does not start.
       const database = context.services?.database;
-      if (!database) throw new Error("宿主没有提供插件库（services.database），Coding 无法保存会话，不能启动");
-      // The directory draws at once and cannot wait for an action, so the titles it shows are the ones the routes last read from Goals
-      // (goal-titles.ts); the routes and the directory share this one cache.
+      if (!database) throw new Error("Coding requires a database to store sessions");
+      // The initial directory and later route reads share the last titles read from Goals.
       // A session row changed, by a page's command or a background job (a round followed, a wake, an observation): open Coding pages,
       // the background-work overview and, when its time or state moved, search read that session again.
       const sessionChanged = (id: string, indexed: boolean) => tellSessionChanged(context, id, indexed ? ["self", "overview", "search"] : ["self", "overview"]);
@@ -60,13 +61,12 @@ export function createCodingPlugin(ports: CodingPluginPorts = {}): PluginDefinit
       // (home-background.ts). Stopping and starting Coding again is not a restart: it stops only this activation's background jobs
       // (the follower and the wake loop, PG-038, S-52), while the round itself stays in the Home-level agent host. The platform stamps
       // `host_started_at` from the Home Host instance (BL-540), so Coding never reads `process`.
-      if (!context.host_started_at) throw new Error("宿主没有提供启动时刻（host_started_at），Coding 无法判断后台中断边界");
+      if (!context.host_started_at) throw new Error("Coding requires host_started_at to detect interrupted jobs");
       const startedAt = context.host_started_at;
       return {
-        // The page's session directory is read from this store at render, not by the Host from Coding's tables.
-        views: [codingUiView(() => toDirectoryEntries(sessions.list(context.project_id ?? ""), goalTitles.known)), codingSettingsContribution],
+        views: [codingUiContribution, codingSettingsContribution],
         routes: surface.routes,
-        actions: [...surface.actions, ...createCodingPresentationHandlers(context.project_id ?? "", sessions, context.actor_id), codingArtifactPreviewHandler, codingResultDocumentHandler(context), codingBackgroundTasksHandler(context, sessions, startedAt), codingWorkEventsHandler(context, sessions)],
+        actions: [...surface.actions, ...createCodingPresentationHandlers(context.project_id ?? "", sessions, context.actor_id, goalTitles.known), codingArtifactPreviewHandler(versionUuid => codingFixedVersions(context).readJson(versionUuid, CODING_REPORT_TYPE)), codingResultDocumentHandler(context), codingBackgroundTasksHandler(context, sessions, startedAt), codingWorkEventsHandler(context, sessions)],
         // A wait one of this installation's sessions was waiting on is over and it may go on: the Host tells only this
         // installation (`host.agent.continuation.ready@1`), and Coding starts the session's next round itself (wake-loop.ts).
         onEvent: (event, delivery) => {
@@ -79,13 +79,6 @@ export function createCodingPlugin(ports: CodingPluginPorts = {}): PluginDefinit
     // The rounds' followers and the wake loop are the activation's jobs: the platform stops them before this runs (PG-038).
     async stop(context: PluginStartContext): Promise<void> {
       await ports.onStop?.(context);
-    },
-    async health(context: PluginStartContext): Promise<{ ok: boolean; message: string }> {
-      // Honest about the one thing that decides whether a Run can start at all.
-      const capabilities = context.services?.actions;
-      return capabilities === undefined
-        ? { ok: false, message: "宿主没有提供能力入口，起不了 Run" }
-        : { ok: true, message: "就绪" };
     },
   };
 }

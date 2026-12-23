@@ -1,3 +1,4 @@
+import { releasePage } from "./fixtures/release-pages.js";
 import { pageTextForPacks } from "./fixtures/page-text-packs.js";
 import { runInNewContext } from "node:vm";
 import { buildSync } from "esbuild";
@@ -5,7 +6,6 @@ import { publishingProject } from "./fixtures/published-object.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { assertPageWords, pagePack, pageText, promptPlaceKeys } from "./fixtures/page-text.js";
 import { scanTree, workingTreeSnapshot, isProductSource } from "../scripts/gates/translations.mjs";
-import { pluginDocuments } from "./fixtures/plugin-documents.js";
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -15,13 +15,15 @@ import test from "node:test";
 import { deferredSurfaceClients, pluginMarketCards, pluginWorkbenchClientAsset, railEntries } from "@molis-ai/molis-work-app-workbench";
 import {
   TODO_ACTION_PERMISSIONS,
-  TODO_CLIENT_FACTORY_SCRIPT,
+  addDays,
   createTodoPlugin,
+  localDate,
   todoManifest,
   todoActions as actions,
   todoOrganizeActions,
 } from "@molis-ai/molis-work-plugin-todo";
-import { runWithLocale, homeAgentDefinitions, homeStores, type HostCompleteText, builtinMarketDirectory } from "@molis-ai/molis-work-app-local-host";
+import { homeAgentDefinitions, homeStores, type HostCompleteText, pagePluginDirectory } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { SKILLS_PERMISSIONS, skillCatalogActions, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import { person, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { addProjectPlugin, LocalHostHttpClient, projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
@@ -30,36 +32,27 @@ import { manifestProblems } from "./fixtures/declaration-manifest.js";
 import { testPluginPlatformHome } from "./fixtures/plugin-home.js";
 
 test("UPP-04 Todo is a plugin of each partition like any other: on the rail after Goals, listed in the market, its library in the partition and none in the Home", () => runWithLocale("zh", () => {
-  assert.deepEqual(railEntries(["goals", "todo", "inbox"].map(builtinPluginUuid)).map(entry => [entry.surface, entry.label, entry.glyph]),
+  assert.deepEqual(railEntries(["goals", "todo", "inbox"].map(builtinPluginUuid), pagePluginDirectory()).map(entry => [entry.surface, entry.label, entry.glyph]),
     [[builtinPluginUuid("goals"), "Goals", "target"], [builtinPluginUuid("todo"), "待办", "list"], [builtinPluginUuid("inbox"), "Inbox", "inbox"], ["artifacts", "成果", "package"], ["sessions", "外部会话", "history"]]);
-  assert.ok(pluginMarketCards(builtinMarketDirectory()).some(entry => entry.id === todoManifest.plugin_uuid));
+  assert.ok(pluginMarketCards(pagePluginDirectory()).some(entry => entry.id === todoManifest.plugin_uuid));
   assert.equal(typeof todoManifest.databases?.partition?.schema, "string");
   assert.equal(homeStores().get("todo"), undefined, "Todo keeps nothing in the Home");
 }));
 
-test("RAC-131 a project's page mounts the Todo stage once, from the Home runtime, and the client bundle still parses", { timeout: 60_000 }, async t => {
+test("RAC-131 the shell defers Todo to its own browser module", { timeout: 60_000 }, async t => {
   const { request, project } = await serveHomeRuntime(t);
   const here = await project("待办页面", [builtinPluginUuid("todo")]);
   const page = await request(`/projects/${encodeURIComponent(here.project_id)}/`);
   assert.equal(page.status, 200);
-  const html = pluginDocuments(await page.text()).join("\n");
-  assert.equal(html.match(/data-todo="workbench"/g)?.length, 1, "the Home runtime draws Todo's stage, and nothing else draws it again");
-  assert.match(html, /data-todo-quick-input/);
-  assert.match(html, /data-todo-confirm/);
   const script = renderMolisWorkWorkbenchClientScript();
   assert.doesNotThrow(() => new Function(script));
-  assert.doesNotThrow(() => new Function("return " + TODO_CLIENT_FACTORY_SCRIPT));
   // The page's script only knows Todo is there; Todo's own client loads when its surface opens (#150).
   const registration = deferredSurfaceClients().find(row => row.id === todoManifest.plugin_uuid);
-  assert.equal(registration?.plugin_id, todoManifest.plugin_uuid);
-  assert.equal(registration.bundle, todoManifest.plugin_uuid);
-  const client = pluginWorkbenchClientAsset(builtinPluginUuid("todo"));
-  assert.ok(client, "Todo's client is served on its own");
-  assert.doesNotThrow(() => new Function(client));
-  assert.match(client, /data-todo=workbench/);
-  assert.doesNotMatch(TODO_CLIENT_FACTORY_SCRIPT, /window\.confirm|window\.alert|window\.prompt/);
-  assert.match(TODO_CLIENT_FACTORY_SCRIPT, /data-assistant-context/);
-  assert.match(TODO_CLIENT_FACTORY_SCRIPT, /isComposing/, "输入法确认候选词时按回车不提交");
+  assert.equal(registration, undefined);
+  assert.equal(pluginWorkbenchClientAsset(todoManifest.plugin_uuid), null);
+  const client = releasePage(todoManifest.plugin_uuid).client;
+  assert.ok(client, "Todo ships its own page client");
+  assert.doesNotMatch(client, /window\.confirm|window\.alert|window\.prompt/);
 });
 
 test("RAC-130 every word the Todo page says has a stable key with both languages, and none is a Chinese key", () => {
@@ -92,7 +85,7 @@ test("Todo status history and notifications use the actor, title and status in t
       statusName: (value: string) => value === "doing" ? status : value, timeLabel: (value: string) => value,
     };
     const detail = runInNewContext(script + "\ndetail", {
-      t: { text: word }, window: { addEventListener() {}, setTimeout() {} }, document: { createElement: node }, clearTimeout,
+      t: { text: word }, window: { addEventListener() {}, setTimeout() {} }, document: { createElement: node }, CSS: { escape: (v: string) => v }, clearTimeout,
     });
     detail.installDetail(page);
     await page.setStatus("a", "doing");
@@ -115,7 +108,7 @@ test("Wave 2C Todo page.flush commits confirmed save and does not re-dirty when 
   const word = pageText("zh", "todo");
   const node = (value = "") => {
     const el = {
-      value, textContent: "", innerHTML: "", className: "", hidden: false, checked: false,
+      value, textContent: "", innerHTML: "", className: "", hidden: false, checked: false, validity: { valid: true },
       dataset: {} as Record<string, string>, style: {} as Record<string, string>, selectionStart: 0, selectionEnd: 0,
       ownerDocument: { createElement: () => node() },
       setSelectionRange() {}, setAttribute() {}, removeAttribute() {}, toggleAttribute() {},
@@ -225,6 +218,13 @@ test("HTTP routes map to the same actions; fixed paths are not read as ids; each
     "where a todo is comes from the page's path; the request's project_id is dropped");
   assert.deepEqual(((await call("personal", "GET", "/items?view=all")).body as { items: { title: string }[] }).items.map(item => item.title), ["个人的事"]);
   assert.equal((await call("project", "GET", `/items/${mine.item.id}`)).status, 404, "the personal todo is not in the project");
+  for (const locale of ["zh", "en", "ja"] as const) {
+    const response = await request(`/projects/${here.project_id}${base}/items/${ours.item.id}/archive`,
+      { method: "POST", body: { archived: true }, headers: { "accept-language": locale } });
+    const refusal = await response.json() as { code: string; text_key: string; error: string };
+    assert.deepEqual([response.status, refusal.code, refusal.text_key], [400, "todo.invalid", "todo.error.archive-active"]);
+    assert.equal(refusal.error, pageText(locale, "todo")("todo.error.archive-active", { title: "项目的事" }));
+  }
 
   const second = (await call("project", "POST", "/items", { title: "项目的另一件事" })).body as { item: { id: string } };
   const batch = await call("project", "POST", "/batch", { ids: [ours.item.id, second.item.id], change: { status: "done" } });
@@ -237,8 +237,52 @@ test("HTTP routes map to the same actions; fixed paths are not read as ids; each
   assert.equal(current.status, 200, "a write lands on the todo as it is now");
   const invalid = await call("personal", "POST", "/items", { title: "" });
   assert.equal(invalid.status, 400);
+  // 104-2: a title of only zero-width and format marks shows nothing, so it is no title either, when written and when changed.
+  for (const title of ["\u200b", " \u200b\u2060\ufeff "]) {
+    const blank = await call("personal", "POST", "/items", { title });
+    assert.equal(blank.status, 400, JSON.stringify(title));
+    assert.equal((blank.body as { text_key?: string }).text_key, "todo.error.title-empty");
+    assert.equal((await call("personal", "POST", `/items/${mine.item.id}`, { title })).status, 400, JSON.stringify(title));
+  }
+  assert.equal((await call("personal", "POST", "/items", { title: "\u200b周报" })).status, 200, "a title that shows something is kept as typed");
   const gone = await call("personal", "POST", `/items/${mine.item.id}/delete`, {});
   assert.equal(gone.status, 200, JSON.stringify(gone.body));
+});
+
+test("118-3 a to-do's row on the project home and on the personal home shows it and leads to it, and an empty Todo puts nothing there", { timeout: 60_000 }, async t => {
+  const { request, project, personal } = await serveHomeRuntime(t), today = localDate();
+  const spaces = [await project("待办首页", [builtinPluginUuid("todo")]), await personal([builtinPluginUuid("todo")])];
+  type Row = { subject: { kind: string; id: string }; installation: unknown; read: { values?: Record<string, unknown> } };
+  type Home = { groups: Array<{ owner_plugin_id?: string; state: string; items: Array<{ subject: Row["subject"]; form: string }>; plugin_card?: { summary?: { key: string } } }>; display: { rows: Row[] } };
+  for (const { project_id } of spaces) {
+    const post = async <T>(path: string, body: unknown): Promise<T> => {
+      const response = await request(`/projects/${encodeURIComponent(project_id)}${path}`, { method: "POST", body });
+      assert.equal(response.status, 200, await response.clone().text());
+      return response.json() as Promise<T>;
+    };
+    const items = `/api/plugins/${todoManifest.plugin_uuid}/items`, home = "/api/host/surface-home";
+    const read = async () => {
+      const answer = await post<Home>(home, {}), group = answer.groups.find(entry => entry.owner_plugin_id === todoManifest.plugin_uuid)!;
+      return { group, rows: answer.display.rows.filter(row => row.subject.kind === "todo_item") };
+    };
+    const later = (await post<{ item: { id: string } }>(items, { title: "还没到时候", planned_date: addDays(today, 3) })).item;
+    const before = await read();
+    assert.deepEqual([before.group.state, before.group.items], ["ok", []], "a section without rows is not drawn");
+    const soon = (await post<{ item: { id: string } }>(items, { title: "快到期", due_date: addDays(today, 2) })).item;
+    const now = (await post<{ item: { id: string } }>(items, { title: "今天到期", due_date: today, due_time: "18:00", status: "doing" })).item;
+    const { group, rows } = await read();
+    assert.deepEqual(group.items.map(item => [item.subject.id, item.form]), [[now.id, "row"], [soon.id, "row"]]);
+    assert.deepEqual(rows.map(row => row.read.values), [{ title: "今天到期", status: "doing", due_at: `${today}T18:00` }, { title: "快到期", status: "open", due_at: addDays(today, 2) }]);
+    const click = (kind: "peek" | "object") => post<{ kind: string; owner_plugin_id: string; item_id: string }>(home + "/click",
+      { owner_plugin_id: todoManifest.plugin_uuid, target: { kind, subject: rows[1]!.subject, installation: rows[1]!.installation } });
+    assert.equal((await click("peek")).kind, "peek");
+    const opened = await click("object");
+    assert.deepEqual([opened.kind, opened.owner_plugin_id, opened.item_id], ["stage", todoManifest.plugin_uuid, soon.id]);
+    await post(`${items}/${later.id}/delete`, {});
+    await post(`${items}/${soon.id}/status`, { status: "done" });
+    await post(`${items}/${now.id}/status`, { status: "cancelled" });
+    assert.deepEqual((await read()).group.items, []);
+  }
 });
 
 test("待办整理师 and both organizing methods are registered with the Host while Todo runs, so they show in “Prompt 与 Character” and can be edited", async t => {
@@ -249,8 +293,8 @@ test("待办整理师 and both organizing methods are registered with the Host w
   registerPluginAgentDefinitions(testPluginPlatformHome(home, () => undefined), createTodoPlugin(), "todo-install");
   const todo = homeAgentDefinitions(home).registrations().filter(entry => entry.owner_id === "e09bb1cc-e709-492a-a1f8-b27ed89514c8");
   assert.equal(todo.length, 1);
-  assert.deepEqual(todo[0]!.roles!.map(role => [role.name, role.workspace, role.execution]), [["待办整理师", "business", "operate"]]);
-  assert.deepEqual(todo[0]!.prompts!.map(prompt => prompt.prompt_id).sort(), ["todo-organizer", "todo.dates.read", "todo.organize.basic", "todo.organize.organizer"]);
+  assert.deepEqual(todo[0]!.roles!.map(role => [role.name, role.execution]), [["待办整理师", "operate"]]);
+  assert.deepEqual(todo[0]!.prompts!.map(prompt => prompt.prompt_id).sort(), ["todo-organizer", "todo.dates.read", "todo.nudge.draft", "todo.organize.basic", "todo.organize.organizer"]);
   // “整理待办” is offered to other Agents (the Assistant, 待办整理师 as a Character) with business tools only (Decision 70: versionless Skills).
   assert.deepEqual(todo[0]!.methods!.map(method => [method.skill_id, method.tools]), [
     ["todo-organize", ["find-capabilities", "read-capability", "change-capability", "ask-user"]],
@@ -310,4 +354,441 @@ test("publishing a todo leaves its local links, reminder and history behind", as
   assert.deepEqual(copy.links, []);
   assert.equal(copy.remind_at, null);
   assert.equal((await personal.invoke(actions.get, { id: item.id })).item.links[0]?.subject.id, peer.id);
+});
+
+test("Todo browser client guards AbortError, cleans up scope listeners/timers, escapes dynamic selectors, and blocks IME Enter in quick-add", async () => {
+  const script = buildSync({
+    stdin: {
+      resolveDir: join(process.cwd(), "plugins/native/todo/src/browser"),
+      contents: `
+        export { todoPage } from "./page.ts";
+        export { listen } from "./events.ts";
+        export { installDetail } from "./detail.ts";
+        export { installQuick } from "./quick.ts";
+        export { installReview } from "./review.ts";
+        export { runCommand } from "./commands.ts";
+      `,
+    },
+    bundle: true, platform: "browser", format: "iife", globalName: "todoBrowser", write: false,
+  }).outputFiles[0]!.text;
+
+  const word = pageText("zh", "todo");
+  const queried: string[] = [];
+  const winListeners: Array<{ type: string; signal?: AbortSignal }> = [];
+  const timers = new Map<number, () => void>();
+  let nextTimer = 1;
+  const fakeSetTimeout = (fn: () => void) => { const id = nextTimer++; timers.set(id, fn); return id; };
+  const fakeClearTimeout = (id?: number) => { if (id !== undefined) timers.delete(id); };
+  const shownFailures: unknown[] = [];
+
+  class NodeStub {
+    value = ""; textContent = ""; innerHTML = ""; className = ""; hidden = true; disabled = false; checked = false;
+    dataset: Record<string, string> = {};
+    attrs: Record<string, string> = {};
+    style: Record<string, string> = {};
+    readonly classes = new Set<string>();
+    readonly classList = {
+      add: (c: string) => this.classes.add(c),
+      remove: (c: string) => this.classes.delete(c),
+      toggle: (c: string, force?: boolean) => { const on = force ?? !this.classes.has(c); if (on) this.classes.add(c); else this.classes.delete(c); return on; },
+    };
+    readonly listeners = new Map<string, Array<(event: unknown) => void>>();
+    readonly nodes = new Map<string, NodeStub>();
+    firstElementChild: NodeStub | null = null;
+    setAttribute(k: string, v: string) { this.attrs[k] = v; }
+    removeAttribute(k: string) { delete this.attrs[k]; }
+    toggleAttribute() {}
+    append() {} replaceChildren() {} focus() {} blur() {} scrollIntoView() {}
+    getBoundingClientRect() { return { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 }; }
+    matches(sel: string) { return sel.split(",").some((part) => this.matchedSelectors.has(part.trim())); }
+    closest() { return null; }
+    contains() { return false; }
+    matchedSelectors = new Set<string>();
+    querySelector(sel: string): NodeStub {
+      queried.push(sel);
+      if (!this.nodes.has(sel)) this.nodes.set(sel, new NodeStub());
+      return this.nodes.get(sel)!;
+    }
+    querySelectorAll() { return []; }
+    addEventListener(type: string, fn: (event: unknown) => void) {
+      (this.listeners.get(type) ?? this.listeners.set(type, []).get(type)!).push(fn);
+    }
+  }
+
+  const bench = new NodeStub();
+  const controller = new AbortController();
+  const cleanups: Array<() => void> = [];
+  const cssEscape = (v: string) => v.replace(/[^a-zA-Z0-9_-]/g, (c) => `\\${c}`);
+  const todoBrowser = runInNewContext(script + "\ntodoBrowser", {
+    t: { text: word },
+    format: { list: { text: (parts: string[]) => parts.join(", ") } },
+    CSS: { escape: cssEscape },
+    AbortController, CustomEvent, Event, crypto, URLSearchParams,
+    clearTimeout: fakeClearTimeout,
+    document: { createElement: () => new NodeStub() },
+    window: {
+      setTimeout: fakeSetTimeout,
+      clearTimeout: fakeClearTimeout,
+      dispatchEvent() {},
+      addEventListener(type: string, _fn: unknown, opts?: { signal?: AbortSignal }) {
+        winListeners.push({ type, signal: opts?.signal });
+      },
+    },
+    molisWorkRequest: {
+      show(_el: unknown, error: unknown) { shownFailures.push(error); },
+      toast(_el: unknown, error: unknown) { shownFailures.push(error); },
+    },
+  }) as {
+    todoPage: (host: unknown, bench: NodeStub) => Record<string, unknown>;
+    listen: (page: Record<string, unknown>) => void;
+    installDetail: (page: Record<string, unknown>) => void;
+    installQuick: (page: Record<string, unknown>) => void;
+    installReview: (page: Record<string, unknown>) => void;
+    runCommand: (page: Record<string, unknown>, button: NodeStub) => Promise<void>;
+  };
+
+  const host = {
+    root: bench, pluginId: "todo", projectId: () => "proj-1", projectTitle: () => "Proj",
+    route: (p: string) => p, pluginRoute: (p: string) => p, readRefusal: () => null,
+    confirmBox: async () => true, surfaceFor: () => null, invokeAction: async () => ({}),
+    scope: { signal: controller.signal, own: (fn: () => void) => cleanups.push(fn) },
+    onRefresh: () => () => {}, onOpenRecord: () => () => {},
+  };
+  const page = todoBrowser.todoPage(host, bench);
+  let loads = 0;
+  page.load = async () => { loads += 1; };
+  page.loadList = async () => {};
+  page.renderList = () => {};
+  page.renderBatch = () => {};
+  page.renderReminders = () => {};
+  page.loadReminders = async () => {};
+  page.loadWorks = async () => {};
+  todoBrowser.installReview(page);
+  todoBrowser.installDetail(page);
+  todoBrowser.installQuick(page);
+  todoBrowser.listen(page);
+
+  // 1. AbortError must never reveal note / detailNote or add .is-error.
+  const el = page.el as Record<string, NodeStub>;
+  const abortError = new DOMException("aborted", "AbortError");
+  (page.showFailure as (err: unknown) => void)(abortError);
+  (page.detailFailure as (err: unknown) => void)(abortError);
+  assert.equal(el.note.hidden, true, "AbortError must leave note bar hidden");
+  assert.equal(el.note.classes.has("is-error"), false, "AbortError must not add .is-error to note bar");
+  assert.equal(el.detailNote.hidden, true, "AbortError must leave detailNote hidden");
+  assert.equal(el.detailNote.classes.has("is-error"), false, "AbortError must not add .is-error to detailNote");
+  assert.equal(shownFailures.length, 0, "AbortError must not invoke molisWorkRequest.show");
+
+  // Non-abort error DOES show failure and adds .is-error.
+  const realError = new Error("network failed");
+  (page.showFailure as (err: unknown) => void)(realError);
+  assert.equal(el.note.hidden, false);
+  assert.equal(el.note.classes.has("is-error"), true);
+  assert.equal(shownFailures.length, 1);
+
+  // 2. Quick-add IME composition guard: Enter while composing (isComposing or WebKit keyCode 229) calls preventDefault; normal Enter does not.
+  const quickKeydown = el.quickInput.listeners.get("keydown") ?? [];
+  assert.ok(quickKeydown.length > 0, "quickInput listens for keydown");
+  const fireKey = (event: { key: string; isComposing?: boolean; keyCode?: number }) => {
+    let prevented = false;
+    for (const fn of quickKeydown) fn({ ...event, preventDefault: () => { prevented = true; } });
+    return prevented;
+  };
+  assert.equal(fireKey({ key: "Enter", isComposing: true, keyCode: 13 }), true, "Enter during IME composition must not submit");
+  assert.equal(fireKey({ key: "Enter", isComposing: false, keyCode: 229 }), true, "WebKit keyCode 229 Enter ending IME composition must not submit");
+  assert.equal(fireKey({ key: "Enter", isComposing: false, keyCode: 13 }), false, "plain Enter submits normally");
+
+  // 3. CSS.escape on dynamic selectors in commands.ts, detail.ts, quick.ts and review.ts.
+  const trickyId = 'item"1]';
+  const trickyBatch = 'batch"9]';
+  const state = page.state as Record<string, unknown>;
+  state.focusBatch = trickyBatch;
+  state.batches = [{ batch_id: trickyBatch, title: "Batch", notes: [], materials: [], candidates: [], created_at: "2026-01-01T00:00:00Z", status: "pending", reference_only: [] }];
+  queried.length = 0;
+  (page.renderReview as () => void)();
+  assert.equal(queried.includes(`[data-todo-batch-review="${cssEscape(trickyBatch)}"]`), true, "review.ts must CSS.escape focusBatch");
+
+  queried.length = 0;
+  page.request = async () => ({ item: { id: trickyId, title: "T", status: "done" }, change_id: null });
+  await (page.setStatus as (id: string, status: string) => Promise<void>)(trickyId, "done");
+  assert.equal(queried.includes(`[data-todo-row="${cssEscape(trickyId)}"]`), true, "detail.ts must CSS.escape row id");
+
+  queried.length = 0;
+  state.noteView = { key: "today", id: trickyId };
+  state.items = [{ id: trickyId }];
+  const viewBtn = new NodeStub();
+  viewBtn.matchedSelectors.add("[data-todo-note-view]");
+  await todoBrowser.runCommand(page, viewBtn);
+  assert.equal(queried.includes(`[data-todo-row="${cssEscape(trickyId)}"]`), true, "commands.ts must CSS.escape target.id");
+
+  // 4. Lifecycle cleanup: window resize (events + detail-pops) and beforeunload bind with scope.signal; scope.own clears noteTimer and searchTimer.
+  const resizeBound = winListeners.filter((l) => l.type === "resize");
+  assert.equal(resizeBound.length >= 2 && resizeBound.every((l) => l.signal === controller.signal), true,
+    "all window resize listeners must bind with host.scope.signal");
+  assert.equal(winListeners.some((l) => l.type === "beforeunload" && l.signal === controller.signal), true,
+    "window beforeunload listener must bind with host.scope.signal");
+
+  // Trigger noteTimer + searchTimer, then abort & run scope.own cleanups.
+  (page.showNote as (text: string) => void)("saved");
+  el.search.value = "find-me";
+  for (const fn of el.search.listeners.get("input") ?? []) fn({});
+  assert.ok(timers.size >= 2, "noteTimer and searchTimer were scheduled");
+  const loadsBefore = loads;
+  controller.abort();
+  for (const fn of cleanups) fn();
+  assert.equal(timers.size, 0, "scope.own cleanup must clear active noteTimer, toastTimer and searchTimer");
+  assert.equal(loads, loadsBefore);
+});
+
+test("P2-5 Todo completeRow/stepOut guard host.scope.alive across pause/waitForMotion/load and selection bar clears with focus return", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const script = buildSync({
+    stdin: {
+      contents: 'export { installComplete } from "./complete.ts"; export { installSelect } from "./select.ts";',
+      resolveDir: join(process.cwd(), "plugins/native/todo/src/browser"),
+    },
+    bundle: true,
+    platform: "browser",
+    format: "iife",
+    globalName: "todoComplete",
+    write: false,
+  }).outputFiles[0]!.text;
+  const word = pageText("zh", "todo");
+
+  class MiniEl extends EventTarget {
+    hidden = false;
+    disabled = false;
+    isConnected = true;
+    innerHTML = "";
+    textContent = "";
+    focused = 0;
+    dataset: Record<string, string> = {};
+    attrs = new Map<string, string>();
+    classes = new Set<string>();
+    children: MiniEl[] = [];
+    parent: MiniEl | null = null;
+    animations: Array<{ finished: Promise<void> }> = [];
+    classList = {
+      add: (...names: string[]) => { for (const n of names) this.classes.add(n); },
+      remove: (...names: string[]) => { for (const n of names) this.classes.delete(n); },
+      toggle: (name: string, force?: boolean) => { const on = force ?? !this.classes.has(name); if (on) this.classes.add(name); else this.classes.delete(name); return on; },
+      contains: (name: string) => this.classes.has(name),
+    };
+    constructor(readonly role?: string) {
+      super();
+      if (role) this.attrs.set("role", role);
+    }
+    appendChild(child: MiniEl) { child.parent = this; this.children.push(child); return child; }
+    remove() {
+      this.isConnected = false;
+      if (this.parent) this.parent.children = this.parent.children.filter(c => c !== this);
+      this.parent = null;
+    }
+    getAttribute(name: string) { return this.attrs.get(name) ?? null; }
+    setAttribute(name: string, value: string) { this.attrs.set(name, value); }
+    removeAttribute(name: string) { this.attrs.delete(name); }
+    hasAttribute(name: string) { return this.attrs.has(name); }
+    focus() { this.focused += 1; }
+    getAnimations() { return this.animations; }
+    contains(other: unknown): boolean {
+      let cur = other as MiniEl | null;
+      while (cur) { if (cur === this) return true; cur = cur.parent; }
+      return false;
+    }
+    matches(selector: string): boolean {
+      return selector.split(",").map(s => s.trim()).some(part => {
+        if (part === ":disabled") return this.disabled;
+        if (part === "[aria-disabled=true]") return this.attrs.get("aria-disabled") === "true";
+        if (part === "[hidden]") return this.hidden;
+        if (part === "[inert]") return this.attrs.has("inert");
+        if (part === '[role="listbox"]') return this.attrs.get("role") === "listbox";
+        if (part === '[role="option"]') return this.attrs.get("role") === "option";
+        if (part === "[data-todo-row]") return "todoRow" in this.dataset;
+        if (part === "[data-todo-done]") return "todoDone" in this.dataset;
+        if (part === '[data-todo-batch-action="clear"]') return this.dataset.todoBatchAction === "clear";
+        const rowMatch = /^\[data-todo-row="([^"]+)"\]$/u.exec(part);
+        if (rowMatch) return this.dataset.todoRow === rowMatch[1];
+        return false;
+      });
+    }
+    closest(selector: string): MiniEl | null {
+      let cur: MiniEl | null = this;
+      while (cur) { if (cur.matches(selector)) return cur; cur = cur.parent; }
+      return null;
+    }
+    querySelector(selector: string): MiniEl | null { return this.querySelectorAll(selector)[0] ?? null; }
+    querySelectorAll(selector: string): MiniEl[] {
+      const out: MiniEl[] = [];
+      const walk = (node: MiniEl) => {
+        for (const child of node.children) {
+          if (child.matches(selector)) out.push(child);
+          walk(child);
+        }
+      };
+      walk(this);
+      return out;
+    }
+  }
+
+  const setup = (opts: { still?: boolean; onLoad?: () => Promise<void> } = {}) => {
+    let alive = true;
+    const controller = new AbortController();
+    const rowsEl = new MiniEl("listbox");
+    const row1 = new MiniEl("option");
+    row1.dataset = { todoRow: "t1", todoStatus: "open" };
+    const done1 = new MiniEl();
+    done1.dataset = { todoDone: "t1" };
+    row1.appendChild(done1);
+    const row2 = new MiniEl("option");
+    row2.dataset = { todoRow: "t2", todoStatus: "open" };
+    const done2 = new MiniEl();
+    done2.dataset = { todoDone: "t2" };
+    row2.appendChild(done2);
+    rowsEl.appendChild(row1);
+    rowsEl.appendChild(row2);
+
+    const batchBar = new MiniEl();
+    batchBar.hidden = true;
+    const clearBtn = new MiniEl();
+    clearBtn.dataset = { todoBatchAction: "clear" };
+    batchBar.appendChild(clearBtn);
+    const bench = new MiniEl();
+    bench.appendChild(rowsEl);
+    bench.appendChild(batchBar);
+
+    const reflowCalls: unknown[] = [];
+    const notes: string[] = [];
+    const failures: unknown[] = [];
+    let loads = 0;
+    let detailOpens = 0;
+
+    const page: Record<string, unknown> = {
+      host: { scope: { get alive() { return alive; }, signal: controller.signal } },
+      el: { bench, rowsEl, batchBar },
+      state: {
+        view: "today",
+        query: "",
+        items: [
+          { id: "t1", title: "Task 1", status: "open", archived_at: null },
+          { id: "t2", title: "Task 2", status: "open", archived_at: null },
+        ],
+        counts: { today: 2 },
+        listTotal: 2,
+        picked: new Set<string>(),
+        selected: { id: "t1" },
+      },
+      request: async () => ({ item: { id: "t1", title: "Task 1", status: "done" }, change_id: "c1" }),
+      load: async () => { loads += 1; if (opts.onLoad) await opts.onLoad(); },
+      rowOf: (id: string) => (page.state as { items: { id: string }[] }).items.find(item => item.id === id),
+      openDetail: async () => { detailOpens += 1; },
+      showNote: (text: string) => { notes.push(text); },
+      showFailure: (err: unknown) => { failures.push(err); },
+      paintListChrome: () => {},
+      paintPicks: () => {},
+      renderBatch: () => { batchBar.hidden = (page.state as { picked: Set<string> }).picked.size === 0; },
+      flush: async () => {},
+      closePop: () => {},
+    };
+
+    const mod = runInNewContext(script + "\ntodoComplete", {
+      t: { text: word },
+      Element: MiniEl,
+      HTMLElement: MiniEl,
+      HTMLButtonElement: MiniEl,
+      window: {
+        molisReflow: (box: unknown, change: () => void) => { reflowCalls.push(box); change(); },
+      },
+      document: {
+        documentElement: { hasAttribute: (name: string) => name === "data-craft-still" && Boolean(opts.still) },
+        activeElement: null,
+      },
+      matchMedia: () => ({ matches: false }),
+      getComputedStyle: () => ({ getPropertyValue: () => "320ms" }),
+      CSS: { escape: (v: string) => v },
+      setTimeout,
+      clearTimeout,
+    });
+    mod.installComplete(page);
+    mod.installSelect(page);
+
+    return {
+      page, rowsEl, row1, row2, batchBar, clearBtn, reflowCalls, notes, failures,
+      loads: () => loads,
+      detailOpens: () => detailOpens,
+      unmount() { alive = false; controller.abort(); },
+    };
+  };
+
+  const drain = async () => { for (let i = 0; i < 8; i += 1) await new Promise<void>(resolve => setImmediate(resolve)); };
+
+  // 1. Aborting during stepOut's 320ms pause causes zero reflow, zero load, zero openDetail, and zero toast/note.
+  {
+    const s = setup({ still: false });
+    const run = (s.page.completeRow as (id: string) => Promise<void>)("t1");
+    await drain();
+    assert.equal(s.reflowCalls.length, 0);
+    s.unmount();
+    t.mock.timers.tick(320);
+    await run;
+    assert.equal(s.reflowCalls.length, 0, "aborted during pause must not reflow");
+    assert.equal(s.loads(), 0, "aborted during pause must not call page.load");
+    assert.equal(s.detailOpens(), 0, "aborted during pause must not call page.openDetail");
+    assert.equal(s.notes.length, 0, "aborted during pause must not show completion note");
+  }
+
+  // 2. Aborting during waitForMotion stops before page.load / openDetail / showNote.
+  {
+    const motion = Promise.withResolvers<void>();
+    const s = setup({ still: false });
+    s.rowsEl.animations = [{ finished: motion.promise }];
+    const run = (s.page.completeRow as (id: string) => Promise<void>)("t1");
+    await drain();
+    t.mock.timers.tick(320);
+    await drain();
+    assert.equal(s.reflowCalls.length, 1);
+    s.unmount();
+    motion.resolve();
+    await run;
+    assert.equal(s.loads(), 0, "aborted during waitForMotion must not call page.load");
+    assert.equal(s.detailOpens(), 0, "aborted during waitForMotion must not call page.openDetail");
+    assert.equal(s.notes.length, 0, "aborted during waitForMotion must not show completion note");
+  }
+
+  // 3. Aborting during page.load stops before openDetail / showNote.
+  {
+    const loadGate = Promise.withResolvers<void>();
+    const s = setup({ still: true, onLoad: () => loadGate.promise });
+    const run = (s.page.completeRow as (id: string) => Promise<void>)("t1");
+    await drain();
+    assert.equal(s.loads(), 1);
+    s.unmount();
+    loadGate.resolve();
+    await run;
+    assert.equal(s.detailOpens(), 0, "aborted during load must not openDetail");
+    assert.equal(s.notes.length, 0, "aborted during load must not show completion note");
+  }
+
+  // 4. Selection bar Escape and clear button click clear picks and restore focus to first picked row.
+  {
+    const s = setup({ still: true });
+    const picked = (s.page.state as { picked: Set<string> }).picked;
+    picked.add("t2");
+    (s.page.paintPicks as () => void)();
+    assert.equal(s.batchBar.hidden, false);
+    const esc = Object.assign(new Event("keydown", { cancelable: true }), { key: "Escape", isComposing: false, keyCode: 0, altKey: false, ctrlKey: false, metaKey: false, shiftKey: false });
+    Object.defineProperty(esc, "target", { value: s.clearBtn });
+    s.batchBar.dispatchEvent(esc);
+    assert.equal(picked.size, 0);
+    assert.equal(s.batchBar.hidden, true);
+    assert.equal(s.row2.focused, 1, "Escape on Todo batch bar restores focus to first picked row");
+
+    picked.add("t1");
+    (s.page.paintPicks as () => void)();
+    const click = Object.assign(new Event("click", { cancelable: true }), { button: 0 });
+    Object.defineProperty(click, "target", { value: s.clearBtn });
+    s.batchBar.dispatchEvent(click);
+    assert.equal(picked.size, 0);
+    assert.equal(s.batchBar.hidden, true);
+    assert.equal(s.row1.focused, 1, "Clear button click on Todo batch bar restores focus to first picked row");
+  }
 });

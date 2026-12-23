@@ -35,8 +35,7 @@ function probe(manifestTweak?: (manifest: PluginManifest) => void) {
     async start() {
       // A method runs with `this` as the object it was defined on, as when the Runtime called it on that object directly.
       seen.self = this; seen.starts++;
-      return { views: [{ descriptor: { contribution_id: ID + ".main", kind: "primary-page", label: "m", slots: [] },
-        render: () => "<p>stage</p>" }] };
+      return { views: [{ descriptor: { contribution_id: ID + ".main", kind: "primary-page", label: "m", slots: [] } }] };
     },
     async stop() {},
   } as PluginDefinition;
@@ -70,7 +69,8 @@ test("T402 the platform reads a deep-frozen copy of the Manifest: changing it is
   assert.ok(owner, "the running instance owns its stage");
   assert.equal(owner.entry.manifest, platform, "the owner is judged on the platform's copy");
   const record = runtime.get(owner.install_id);
-  const rendered = owner.view.render({} as never);
+  const descriptor = structuredClone(owner.view.descriptor);
+  assert.equal(descriptor.contribution_id, ID + ".main");
 
   // The caller that handed the definition over changes its declaration in place, and then replaces it outright.
   Object.assign(manifest, { name: "Changed by the caller", version: "9.9.9" });
@@ -85,7 +85,8 @@ test("T402 the platform reads a deep-frozen copy of the Manifest: changing it is
   assert.equal(again.install_id, owner.install_id);
   assert.equal(again.producer, owner.producer, "the same owner is judged");
   assert.deepEqual(runtime.get(owner.install_id), record, "the install record is unchanged");
-  assert.equal(owner.view.render({} as never), rendered, "the stage reads the same");
+  assert.deepEqual(owner.view.descriptor, descriptor, "the original stage declaration is unchanged");
+  assert.deepEqual(again.view.descriptor, descriptor, "the same stage is selected again");
 
   // Every other part of the fence is still checked: a stopped instance is refused.
   supervisor.revoke(ID);

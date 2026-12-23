@@ -1,8 +1,10 @@
+import { isIP } from 'node:net';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { id, loadProperties, oneOf } from './environment-properties.mjs';
 import { isMainScript } from './script-paths.mjs';
-import { DEFAULT_HOST_PORT, isLocalServiceOrigin, isLoopbackHostname, loopbackOrigin } from '@molis-ai/molis-work-contracts/platform/loopback';
+import { DEFAULT_HOST_PORT, isLocalOnlyHostname, isLocalServiceOrigin, loopbackOrigin } from '@molis-ai/molis-work-contracts/platform/loopback';
+import { isPublicAddress } from '@molis-ai/molis-work-contracts/platform/public-address';
 
 const root = new URL('../', import.meta.url);
 export const port = 4207;
@@ -21,10 +23,12 @@ export function workSettings(name, configRoot = root, { publicOnly = false, inst
       if (value === '') return true;
       try {
         const url = new URL(value);
+        const bareHost = url.hostname.replace(/^\[|\]$/gu, '').replace(/\.+$/u, '');
+        const nonPublicIp = isIP(bareHost) !== 0 && !isPublicAddress(bareHost);
         const testDomain = url.hostname === 'test.molis.ai' || url.hostname.endsWith('.test.molis.ai');
         return url.origin === value && url.protocol === 'https:' &&
           !Object.values(authOrigins).includes(url.origin) && testDomain === (name === 'test') &&
-          !isLoopbackHostname(url.hostname) && !url.hostname.endsWith('.localhost');
+          !isLocalOnlyHostname(url.hostname) && !nonPublicIp;
       } catch { return false; }
     },
   }, publicOnly ? null : {});

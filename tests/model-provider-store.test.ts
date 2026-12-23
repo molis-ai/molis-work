@@ -1,3 +1,5 @@
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
+import { resolveModelPrice } from "../apps/local-host/dist/model-provider-setup.js";
 import { UNMARKED_IMAGES } from "@molis-ai/molis-work-service-agent-host";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { ActionError, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -34,6 +36,23 @@ async function fixture() {
   const secrets = secretsDouble();
   return { directory, db, secrets, store: new ModelProviderStore({ db, secrets }) };
 }
+
+test("补单价与打开的模型表单相隔不到一毫秒也会改变版本", async () => {
+  const item = await fixture();
+  try {
+    const store = new ModelProviderStore({ db: item.db, secrets: item.secrets, now: () => new Date("2026-12-19T10:00:00Z") });
+    const model = { model_id: "example", enabled: true };
+    const initial = store.upsert({ provider_id: "fast", display_name: "Fast", base_url: "https://example.com",
+      api_format: "anthropic-messages", models: [model] });
+    const priced = store.upsert({ ...initial, models: [{ ...model, price: { currency: "USD", input: 1, output: 2 } }] });
+    assert.equal(priced.created_at, initial.created_at);
+    assert.ok(priced.updated_at > initial.updated_at);
+    assert.equal(store.get("fast")?.updated_at, priced.updated_at);
+  } finally {
+    item.db.close();
+    await rm(item.directory, { recursive: true, force: true });
+  }
+});
 
 test("密钥从不进表：行里只有一个指向密钥库的引用", async () => {
   const item = await fixture();
@@ -140,11 +159,11 @@ test("不合法的 id、格式和空 Base URL 都被挡住", async () => {
     // SYSERR-01: invalid provider configuration does not save or alter a provider.
     const before = item.store.list();
     assert.throws(() => item.store.upsert({ ...base, provider_id: "Bad Id" }),
-      (error: unknown) => (error instanceof ActionError && ["model_provider.invalid"].includes(error.code)) && error.code === "model_provider.invalid");
+      (error: unknown) => error instanceof ActionError && error.code === "model_provider.invalid" && error.text_key === "common.error.invalid");
     assert.throws(() => item.store.upsert({ ...base, provider_id: "ok", api_format: "grpc" as never }),
-      (error: unknown) => (error instanceof ActionError && ["model_provider.invalid"].includes(error.code)));
+      (error: unknown) => error instanceof ActionError && error.code === "model_provider.invalid" && error.text_key === "common.error.invalid");
     assert.throws(() => item.store.upsert({ ...base, provider_id: "ok", base_url: "   " }),
-      (error: unknown) => (error instanceof ActionError && ["model_provider.invalid"].includes(error.code)));
+      (error: unknown) => error instanceof ActionError && error.code === "model_provider.invalid" && error.text_key === "workbench.model-provider-list.base-url-must-be-full-address");
     assert.deepEqual(item.store.list(), before);
     const model_id = "namespace/".repeat(32) + "モデル";
     const saved = item.store.upsert({ ...base, provider_id: "long-id", models: [{ model_id, enabled: true }] });
@@ -168,6 +187,37 @@ test("BLIND-16 D-30 没有密钥也能保存；免密钥的供应商不留任何
     assert.equal(local.auth_mode, "none");
     assert.equal(local.credential_ref, "", "免密钥的供应商不保存递来的密钥引用");
     assert.equal(item.store.resolveConfiguration({ provider_id: "ollama" })?.api_key, "");
+  } finally {
+    item.db.close();
+    await rm(item.directory, { recursive: true, force: true });
+  }
+});
+
+// 75-A (decision 99 ⑥): the product's one price table is the person's model settings. A price is kept only whole, and a lookup never picks
+// one of two prices or charges for a model on this machine.
+test("75-A 单价只存完整的；查价只认设置里对得上且唯一的那个，本机免密钥的算免费", async () => {
+  const item = await fixture();
+  try {
+    const base = { display_name: "x", api_format: "anthropic-messages", credential_ref: REF } as const;
+    const price = { currency: "USD", input: 3, output: 15, cache_read: 0.3 };
+    for (const bad of [{ ...price, currency: "usd" }, { ...price, input: -1 }, { currency: "USD", input: 3 }, { ...price, output: Number.NaN }, { ...price, note: "x" }]) {
+      assert.throws(() => item.store.upsert({ ...base, provider_id: "bad", base_url: "https://a.test", models: [{ model_id: "m", enabled: true, price: bad as never }] }),
+        (error: unknown) => error instanceof ActionError && error.code === "model_provider.invalid" && error.text_key === "workbench.model-provider-setup.error.model-price");
+    }
+    item.store.upsert({ ...base, provider_id: "a", base_url: "https://a.test/v1", models: [{ model_id: "m", enabled: true, price }, { model_id: "plain", enabled: true }] });
+    item.store.upsert({ ...base, provider_id: "b", base_url: "https://b.test/v1", models: [{ model_id: "m", enabled: true, price: { ...price, input: 4 } }] });
+    item.store.upsert({ display_name: "local", provider_id: "ollama", base_url: "http://127.0.0.1:11434/v1", api_format: "openai-chat-completions", auth_mode: "none",
+      models: [{ model_id: "qwen3", enabled: true, price }] });
+    item.store.upsert({ display_name: "remote", provider_id: "remote", base_url: "https://remote.test", api_format: "openai-chat-completions", auth_mode: "none",
+      models: [{ model_id: "external", enabled: true }] });
+    const providers = item.store.list(), anthropic = "anthropic-compatible";
+    assert.deepEqual(item.store.get("a")?.models[0]?.price, price, "kept as written");
+    assert.deepEqual(resolveModelPrice(providers, { protocol: anthropic, model: "m", origin: "https://a.test" }), { kind: "priced", price });
+    assert.deepEqual(resolveModelPrice(providers, { protocol: anthropic, model: "m" }), { kind: "unknown" }, "two services, two prices: neither is picked");
+    assert.deepEqual(resolveModelPrice(providers, { protocol: anthropic, model: "plain", origin: "https://a.test" }), { kind: "unpriced" });
+    assert.deepEqual(resolveModelPrice(providers, { protocol: "openai-compatible", model: "external" }), { kind: "unpriced" });
+    assert.deepEqual(resolveModelPrice(providers, { protocol: "openai-compatible", model: "qwen3" }), { kind: "local" }, "on this machine with no key: free, whatever was typed");
+    assert.deepEqual(resolveModelPrice(providers, { protocol: "openai-compatible", model: "m" }), { kind: "unknown" }, "the same name in another protocol is another service");
   } finally {
     item.db.close();
     await rm(item.directory, { recursive: true, force: true });
@@ -199,8 +249,8 @@ test("重开数据库后供应商还在，Base URL 末尾斜杠已归一", async
 });
 
 test("设置里配好的模型，能变成 Runtime 的启动配置", async () => {
-  const { createModelConfigurationPort, prologueModelConfiguration } =
-    await import("@molis-ai/molis-work-service-agent-host");
+  const { prologueModelConfiguration } = await import("@molis-ai/molis-work-service-agent-host");
+  const { createModelConfigurationPort } = await import("@molis-ai/molis-work-service-agent-host/testing");
   const item = await fixture();
   try {
     // 什么都没配时，端口返回 null —— adapter 会据此报 needs_setup，而不是拿空密钥去撞供应商
@@ -244,7 +294,7 @@ test("密钥库不可访问时保留供应商并明确不可用；移除供应�
     assert.equal(unavailable.get("locked")?.display_name, "Locked provider");
     const stopped = new ModelProviderStore({ db: item.db, secrets: { get() { throw new KeychainUnavailableError(); } } });
     assert.equal(stopped.health()[0]?.status, "credential-unavailable");
-    assert.match(stopped.health()[0]!.detail, /已停止自动重试.*重启 Molis Work/u);
+    assert.equal(stopped.health()[0]!.detail, readWorkbenchText("workbench.model-provider-setup.error.keychain-stopped"));
     assert.equal(stopped.get("locked")?.credential_ref, REF);
     assert.equal(unavailable.remove("locked"), true, "密钥属于连接，移除供应商不用解锁密钥库");
     assert.equal(item.store.get("locked"), null);

@@ -15,15 +15,16 @@ test("project result references are read from the project's workspace through th
     const input = { reference: "project://result.txt", projectRoot: directory };
     assert.equal(Buffer.from(openArtifactProjectReference({ readProjectReference }, input).content).toString("utf8"), "Ordinary output\n");
     assert.throws(() => openArtifactProjectReference({ readProjectReference }, { ...input, reference: "project://../outside.txt" }),
-      (error: unknown) => error instanceof ActionError && error.code === "host.project_reference_invalid" && actionHttpStatus(error) === 400);
+      (error: unknown) => error instanceof ActionError && error.code === "host.project_reference_invalid" && error.text_key === "workbench.project.error.relative-path" && actionHttpStatus(error) === 400);
     await writeFile(join(directory, "result.txt"), new Uint8Array([0, 1]));
     assert.throws(() => openArtifactProjectReference({ readProjectReference }, input),
-      (error: unknown) => error instanceof ActionError && error.code === "host.project_reference_invalid" && actionHttpStatus(error) === 400);
+      (error: unknown) => error instanceof ActionError && error.code === "host.project_reference_invalid" && error.text_key === "workbench.project.error.text-only" && actionHttpStatus(error) === 400);
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
 
 test("a project without a known workspace opens no reference", () => {
   const ports = { readProjectReference: () => assert.fail("Nothing is read without a workspace") };
   assert.throws(() => openArtifactProjectReference(ports, { reference: "project://result.txt" }),
-    (error: unknown) => error instanceof ActionError && error.code === "artifacts.workspace_unconfirmed" && actionHttpStatus(error) === 409);
+    (error: unknown) => error instanceof ActionError && error.code === "artifacts.workspace_unconfirmed"
+      && error.text_key === "workbench.artifacts.error.workspace-missing" && actionHttpStatus(error) === 409);
 });

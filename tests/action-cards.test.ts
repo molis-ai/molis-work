@@ -42,7 +42,7 @@ test("ASC-08 ASC-24 ASC-36: successful cards keep the complete declared result a
     const unsafe = await k.draft({ title: "Unsafe destination" });
     assert.equal((await runActionCard(unsafe, { revision: 1, values: {} }, k.ports)).presentation?.link, undefined);
   }
-  for (const error of [new Error("Refused"), new ActionError("actions.outcome_unknown", "Unknown")]) {
+  for (const error of [new Error("Refused"), new ActionError("actions.outcome_unknown", "Unknown", { text_key: "" })]) {
     const failed = await k.draft({ title: "Failed" });
     k.reply = async () => { throw error; };
     const result = await runActionCard(failed, { revision: 1, values: {} }, k.ports);
@@ -141,23 +141,23 @@ test("D27: a card whose object moved on, whose moment passed, or whose action is
   assert.match(chinese((await runActionCard(due, { revision: 1, values: {} }, late.ports)).outcome!), /已经过去/);
   const off = keeper();
   const offered = await off.draft({ todo_item_id: "t1", title: "写周报" });
-  off.view = view({ availability: { available: false, reason: "已对助理关闭" } } as Partial<ActionView>);
+  off.view = view({ availability: { available: false, code: "actions.plugin_disabled", reason: "Plugin disabled" } } as Partial<ActionView>);
   const stale = await runActionCard(offered, { revision: 1, values: {} }, off.ports);
-  assert.deepEqual([stale.status, stale.outcome], ["stale", { literal: "已对助理关闭" }]);
+  assert.deepEqual([stale.status, stale.failure_code, stale.outcome], ["stale", "actions.plugin_disabled", { owner: "workbench", key: "common.action-card.unavailable" }]);
   for (const k of [moved, changedSince, late, off]) assert.equal(k.invoked.length, 0, "nothing ran");
 });
 
 test("D26: how a run that threw reads — by its code and kind, never its wording: unknown is never a plain retry, data that moved on is stale, the rest failed", async () => {
   const cases = [
-    [new ActionError("actions.outcome_unknown", "送达未确认"), "unknown"],
-    [new ActionError("actions.delivery_unknown", "连接中断"), "unknown"],
-    [new ActionError("actions.host_replaced", "系统服务已更换，不会重发原调用"), "unknown", "a conflict-kind code that may have landed is still unknown"],
-    [new ActionError("todo.conflict", "版本已变化", { kind: "conflict" }), "stale"],
-    [new ActionError("actions.subject_changed", "对象已变化"), "stale", "a platform code of kind conflict"],
+    [new ActionError("actions.outcome_unknown", "送达未确认", { text_key: "" }), "unknown"],
+    [new ActionError("actions.delivery_unknown", "连接中断", { text_key: "" }), "unknown"],
+    [new ActionError("actions.host_replaced", "系统服务已更换，不会重发原调用", { text_key: "" }), "unknown", "a conflict-kind code that may have landed is still unknown"],
+    [new ActionError("todo.conflict", "版本已变化", { text_key: "", kind: "conflict" }), "stale"],
+    [new ActionError("actions.subject_changed", "对象已变化", { text_key: "" }), "stale", "a platform code of kind conflict"],
     [actionErrorFromResponse(409, { error: "已在其他窗口修改", code: "pages.conflict" }), "stale", "an owner's conflict that crossed HTTP keeps its kind"],
     [new Error("版本已变化"), "failed", "wording alone says nothing: no code, no kind"],
     [Object.assign(new Error("草稿已变化"), { code: "notes.conflict" }), "failed", "nor does a code's name"],
-    [new ActionError("actions.input_invalid", "版本格式不对"), "failed", "an input mistake about a version is not data that moved on"],
+    [new ActionError("actions.input_invalid", "版本格式不对", { text_key: "" }), "failed", "an input mistake about a version is not data that moved on"],
     [new Error("磁盘满"), "failed"],
   ] as const;
   for (const [error, status, why] of cases) {
@@ -183,7 +183,7 @@ test("D26: a dismissed card stays put; a sweep marks a suggestion whose object c
 // C-09: a cancelled or revoked call writes nothing after its claim. The claim stays `running` in the store, and once this process runs
 // nothing under it, the card reads as `unknown` (never a plain retry); the person, having checked at the owner's, can put it away.
 test("C-09: a card claimed and then cancelled or revoked writes nothing more, reads running while it runs and unknown after, and can be put away", async () => {
-  const stops = [new ActionError("actions.cancelled", "已取消"), new ActionError("actions.forbidden", "权限已撤销"), Object.assign(new Error("aborted"), { name: "AbortError" })];
+  const stops = [new ActionError("actions.cancelled", "已取消", { text_key: "" }), new ActionError("actions.forbidden", "权限已撤销", { text_key: "" }), Object.assign(new Error("aborted"), { name: "AbortError" })];
   for (const stop of stops) {
     const k = keeper();
     const card = await k.draft({ todo_item_id: "t1", title: "写周报" });

@@ -1,7 +1,6 @@
-import { inputSchemaFor } from "../platform/action-input.js";
+import { inputSchemaFor } from "../platform/action-types-meta.js";
 import type { ActionDefinition, ExactActionReference } from "../platform/actions.js";
-import type { AgentRunRef } from "./agent-host-runtime.js";
-import type { AgentStepAmendment, AgentStepBoard } from "./agent-host-session.js";
+import type { AgentRunRef, AgentStepAmendment, AgentStepBoard } from "./agent-host-runtime.js";
 
 /** What was last seen of one condition: not yet, yes (with grounds), it failed, or it could not be told. */
 export type AgentCollaborationObservation = "pending" | "satisfied" | "failed" | "unknown";
@@ -17,10 +16,23 @@ export interface AgentCollaborationCondition {
 
 export type AgentCollaborationWaitState = "waiting" | "satisfied" | "failed" | "expired" | "cancelled" | "needs-reconciliation";
 
+/** The attempt that actually satisfied the wait. A child session can be retried under a different grant. */
+export interface AgentSubagentReturn {
+  parent_run: AgentRunRef;
+  subagent_id: string;
+  child_run: AgentRunRef;
+}
+
+export interface AgentConversationReady {
+  taskboard_id: string;
+  request_key: string;
+  native?: readonly AgentSubagentReturn[];
+}
+
 export interface AgentCollaborationWait {
   wait_id: string;
   session_id: string;
-  /** The round that registered it; none when the Host did, for the person. */
+  /** The round that registered it, or whose stopped reply left the sub-tasks it waits for; none when the Host did, for the person. */
   run_id?: string;
   /** The conversation board the waiting cell is on, and the cell. */
   taskboard_id: string;
@@ -29,6 +41,10 @@ export interface AgentCollaborationWait {
   by: "agent" | "app";
   /** What it waits for, in the words of whoever registered it. */
   reason: string;
+  /** The runtime armed this wait for a delegated task to finish or ask a question. Its reason contains internal references. */
+  background_subtasks?: readonly AgentSubagentReturn[];
+  /** Every sub-task it waited for was stopped: nothing came back, so going on claims no result and needs no proof of one. */
+  background_stopped?: true;
   mode: "all" | "any";
   until: "success" | "settled";
   on_failure: "block" | "continue";
@@ -102,14 +118,15 @@ export interface AgentContinuationStartRequest {
  */
 export type AgentContinuationStartAnswer =
   | { run: AgentRunRef }
-  | { refused: { code: string; note?: string } }
-  | { later: { code: string; note?: string } };
+  | { refused: { code: string } }
+  | { later: { code: string } };
 
 export type AgentContinuationStarter = (request: AgentContinuationStartRequest) => Promise<AgentContinuationStartAnswer>;
 
 /** The Agent Host runtime's side: the project's waits and continuations, read and controlled; the views are always read anew. */
 export interface AgentCollaborationPort {
-  read(project: string, sessionId?: string): Promise<AgentCollaborationSessionView[]>;
+  /** With `waitId`, the session as that one of its waits stands, while it is open: it may have another. */
+  read(project: string, sessionId?: string, waitId?: string): Promise<AgentCollaborationSessionView[]>;
   /**
    * Who starts a continuation once it may go on by itself (specs/work-line/spec.md, result return): the runtime asks
    * `starter` each time, and only when the session has no round going or starting. One starter at a time; the returned
@@ -117,8 +134,8 @@ export interface AgentCollaborationPort {
    */
   serveStarts(starter: AgentContinuationStarter): () => void;
   control(project: string, control: AgentCollaborationControl, actorId: string): Promise<AgentCollaborationSessionView>;
-  /** A person changes a round's plan on the board; `expectedVersion` is the board version they saw. */
-  revise(run: AgentRunRef, amendment: AgentStepAmendment, expectedVersion: number | undefined, actorId: string): Promise<AgentStepBoard>;
+  /** A person changes a round's plan on the board. It applies to the graph as it is now; the step's own state guards it (decision 88 D6). */
+  revise(run: AgentRunRef, amendment: AgentStepAmendment, actorId: string): Promise<AgentStepBoard>;
   /** The Host's own works on their conversations' boards (an Assistant Work and the parts it hands out); absent where the runtime keeps none. */
   boards?: AgentConversationBoardPort;
 }
@@ -126,6 +143,12 @@ export interface AgentCollaborationPort {
 /** A cell of a work's conversation board as the work's owner reads it: the SDK's state, who holds it, and whether a person ended it. */
 export interface AgentBoardCell {
   node_id: string;
+  /** The authority and attempts on this exact step, including attempts interrupted at dispatch. */
+  generation?: number;
+  attempted?: true;
+  attempt_run?: string;
+  /** A settled attempt can be returned to the assigning session on restart. */
+  settled_session?: string;
   /** The step it hangs under; the work's root has none. */
   parent?: string;
   title: string;
@@ -192,10 +215,14 @@ export interface AgentConversationBoardPort {
    * the board, so a step a round took up in between is left to that round, and a change in between fails the end.
    */
   end(input: { taskboard_id: string; node_id: string; note: string; actor_id?: string; if_ready?: true }): Promise<void>;
+  /** Only the owner can revalidate a settled cross-session assignment on restart. No proof leaves the step untouched. */
+  reconcileDelegations?(verify: (board: string, owner: string, step: AgentBoardCell, run: AgentRunRef) => Promise<(() => void) | undefined>): Promise<void>;
+  /** Invite the waiting parent to take up a factual question on an assigned step. */
+  question?(taskboard_id: string, node_id: string, check: () => void): Promise<void>;
   /** The person stopped the work: the wait the Host armed ends, and its continuation, if it may go on, is held for the person. */
   hold(input: { taskboard_id: string; note: string }): Promise<void>;
   /** Each time a work's root may go on (the wait on it is over), and at once for each that may go on now. */
-  onReady(listener: (ready: { taskboard_id: string; request_key: string }) => void): () => void;
+  onReady(listener: (ready: AgentConversationReady) => void, taskboard_id?: string): () => void;
   /**
    * Follow a job the work started (§6.0o): a step `job.<key>` under the root that no session holds and no round runs,
    * ended by the Host's wait on `query` the way the job ended: done → succeeded; failed, or not done within
@@ -215,7 +242,7 @@ const SESSION_VIEWS_OUTPUT = {
 
 export interface AgentCollaborationReadInput { runtime_id: string; session_id?: string }
 export type AgentCollaborationControlInput = AgentCollaborationControl & { runtime_id: string };
-export interface AgentCollaborationReviseInput { runtime_id: string; session_id: string; run_id: string; amendment: AgentStepAmendment; expected_version?: number }
+export interface AgentCollaborationReviseInput { runtime_id: string; session_id: string; run_id: string; amendment: AgentStepAmendment }
 
 /** A step of the round's plan: a confirmed step (`step-N`) or one a person inserted (`user-N`). */
 const STEP = { type: "string", pattern: "^(step|user)-\\d{1,3}$" } as const;
@@ -262,11 +289,11 @@ export const agentCollaborationActions = {
   /** The person changes a round's plan: the change is a report on the board itself; the confirmed plan is never rewritten. */
   revise: {
     capability_id: "agent.collaboration.revise", operation: "command",
-    action: { title: "Revise a turn's plan", description: "Let the person skip, insert, reorder or reassign steps, decide blocked steps and report their own results on the task graph. Local edits use the latest graph. An optional expected_version is informational only.", kind: "operation", scope: "project", effect: "local_write", scheduling: "concurrent",
+    action: { title: "Revise a turn's plan", description: "Let the person skip, insert, reorder or reassign steps, decide blocked steps and report their own results on the task graph. The change applies to the latest graph; the step's own state decides whether it is allowed.", kind: "operation", scope: "project", effect: "local_write", scheduling: "concurrent",
       audiences: ["plugin"], permissions: [], subject_kinds: [],
       input_schema: inputSchemaFor<AgentCollaborationReviseInput>()({ type: "object", required: ["runtime_id", "session_id", "run_id", "amendment"], properties: {
         runtime_id: { type: "string", minLength: 1 }, session_id: { type: "string", minLength: 1 }, run_id: { type: "string", minLength: 1 },
-        amendment: AMENDMENT, expected_version: { type: "integer", minimum: 1 } } }),
+        amendment: AMENDMENT } }),
       output_schema: { type: "object", required: ["board"], properties: { board: { type: "object", required: ["version", "nodes"] } } } },
   } as ActionDefinition<AgentCollaborationReviseInput, { board: AgentStepBoard }>,
 } as const;

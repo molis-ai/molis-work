@@ -15,7 +15,6 @@
     "onedrive.connection.summary": "個人ファイルと共有ファイル。",
     "onedrive.connection.token-label": "Microsoft Graph アクセストークン（Files.Read）",
     "onedrive.guide.cli-link": "Microsoft Graph PowerShell を見る",
-    "onedrive.guide.cli-note": "Connect-MgGraph でログインして Graph を呼び出せますが、Molis Work は PowerShell セッションを読み取りません。",
     "onedrive.guide.mcp-link": "Microsoft Work IQ MCP",
     "onedrive.guide.mcp-note": "テナント管理者が Work IQ プレビュー、Copilot ライセンス、Entra アプリ権限を有効にする必要があります。",
     "onedrive.guide.oauth-link": "Microsoft Entra アプリを登録",
@@ -25,6 +24,9 @@
     "onedrive.setup.register-azure-app": "Azure アプリを登録",
     "onedrive.permission.network.reason": "OneDrive のファイルを読み取り、許可を得てアップロードと名前の変更を行います",
     "onedrive.permission.connections.reason": "選択したアカウントでソースの更新を読み取り、リクエストした操作を実行します",
-    "onedrive.permission.secret.reason": "安全に保存された OneDrive の接続資格情報を使用します"
+    "onedrive.permission.secret.reason": "安全に保存された OneDrive の接続資格情報を使用します",
+    "onedrive.does.things": "ファイル",
+    "onedrive.does.writes": "アップロードと名前変更",
+    "onedrive.does.watches": "変更されたファイル"
   }
 }

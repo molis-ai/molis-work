@@ -1,10 +1,15 @@
-import { formationInput, formationView } from "./prologue-memory-formation.js";
-import { candidateView, fromSdkMemoryMeta, memoryView, memoryPageView, toSdkMemoryMeta } from "./prologue-memory-values.js";
+import { formationInput, formationView, candidateView, fromSdkMemoryMeta, memoryView, memoryPageView, toSdkMemoryMeta } from "./prologue-memory-values.js";
 import { randomUUID } from "node:crypto";
 import type { PrologueEffects } from "./prologue-effects.js";
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { agentErrors } from "../errors.js";
-import { HARD_SECRET_PATTERNS, redactText, screenInbound, createPrologueError, isPrologueError, type ExactRef, type Runtime, type MemoryCallerContext } from "@prologue/sdk";
-import type { AgentMemoryCaller, AgentMemoryFormationContext, AgentMemoryMutation, AgentMemoryChange, AgentMemoryExecutionControl, AgentMemoryCapability, AgentMemoryEntry, AgentMemoryMeta } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { HARD_SECRET_PATTERNS, redactText, screenInbound, createPrologueError, isPrologueError, type ExactRef, type Runtime, type MemoryCallerContext, type AgentMemoryControl, type MemoryRecallReference } from "@prologue/sdk";
+import { type AgentMemoryCaller, type AgentMemoryFormationContext, type AgentMemoryMutation, type AgentMemoryChange, type AgentMemoryExecutionControl, type AgentMemoryCapability, type AgentMemoryEntry, type AgentMemoryMeta, isTerminalAgentPhase, type AgentActionClient, type AgentFrozenRole, type AgentRecalledMemory, type AgentStartExecution } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { isDeepStrictEqual } from "node:util";
+import { ActionError, exactBoundActionView, requireSynchronous, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { MEMORY_PROVIDER_ID, memoryActions, type MemoryScope, type MemoryWriteResult } from "@molis-ai/molis-work-contracts/services/memory";
+import { prologuePhaseOf } from "./prologue-stream.js";
+import type { RunRecord } from "./prologue-run-store.js";
 
 /**
  * The platform memory port over the runtime's memory and candidate stores, and the exact references of the memories the
@@ -14,17 +19,20 @@ export interface PrologueMemoryBinding {
   context(caller: AgentMemoryCaller): MemoryCallerContext;
   run<T>(caller: AgentMemoryCaller, work: () => Promise<T>, call?: PrologueMemoryCallFrame): Promise<T>;
 }
+
 /**
  * What a direct write or class change is about to store, as the platform port handed it over. The SDK's question names no
  * entry, so only this adapter knows the class a write lands in; the Host's class switches are judged against it.
  */
 export interface PrologueMemoryWriteTarget { meta: AgentMemoryMeta }
+
 /** What one platform call carries beside its caller: a formation's plan and recheck, or the class a write stores. */
 export interface PrologueMemoryCallFrame {
   formation?: AgentMemoryFormationContext;
   validateContext?: (answered?: boolean) => Promise<void>;
   target?: PrologueMemoryWriteTarget;
 }
+
 /** The public SDK Session inspection and fixed-purge bridge share the facade's same controlled call. */
 function sessionPurgeCapability(call: <T>(work: (bound: ReturnType<Runtime["bindMemory"]>) => Promise<T>) => Promise<T>):
   Pick<AgentMemoryCapability, "previewSessionPurge" | "purgeSessionTarget"> {
@@ -46,26 +54,32 @@ function sessionPurgeCapability(call: <T>(work: (bound: ReturnType<Runtime["bind
 }
 
 type Bound = ReturnType<Runtime["bindMemory"]>;
+
 type Entry = AgentMemoryEntry;
+
 const ref = (kind: "memory", id: string): ExactRef<"memory"> => ({ kind, id, revision: 1 });
+
 const mutation = (input: AgentMemoryMutation) => ({ expectedVersion: input.expected_version, operationId: input.operation_id,
   ...(input.signal ? { signal: input.signal } : {}) });
+
 const change = (input: AgentMemoryChange) => ({ text: input.text, ...(input.origin === undefined ? {} : { origin: input.origin }),
   ...(input.meta === undefined ? {} : { meta: toSdkMemoryMeta(input.meta) }) });
+
+// Cold reads need the owner as well as the reference. A bare reference sees only records already loaded in this runtime.
 const formal = async (bound: Bound, input: { scope: Entry["scope"]; owner: string; memory_id: string }, explicit = false) => {
-  await bound.memory.hydrate([{ scope: input.scope, owner: input.owner }]);
-  const reference = ref("memory", input.memory_id), found = await bound.memory.get(reference, explicit ? { readMode: "explicit" } : {});
-  if (found && (found.scope !== input.scope || found.owner !== input.owner)) throw agentErrors.capability_unavailable("记忆不属于指定范围");
+  const reference = ref("memory", input.memory_id), found = await bound.memory.get(reference, { scope: input.scope, owner: input.owner, ...(explicit ? { readMode: "explicit" as const } : {}) });
+  if (found && (found.scope !== input.scope || found.owner !== input.owner)) throw agentErrors.capability_unavailable("Memory does not belong to the requested scope", { key: "common.error.invalid" });
   return reference;
 };
+
 const candidate = async (bound: Bound, input: { scope: Entry["scope"]; owner: string; candidate_id: string }) => {
-  await bound.memory.hydrate([{ scope: input.scope, owner: input.owner }]);
-  const reference = ref("memory", input.candidate_id), found = await bound.candidates.get(reference);
-  if (found && (found.scope !== input.scope || found.owner !== input.owner)) throw agentErrors.capability_unavailable("候选不属于指定范围");
+  const reference = ref("memory", input.candidate_id), found = await bound.candidates.get(reference, { scope: input.scope, owner: input.owner });
+  if (found && (found.scope !== input.scope || found.owner !== input.owner)) throw agentErrors.capability_unavailable("Candidate does not belong to the requested scope", { key: "common.error.invalid" });
   return reference;
 };
+
 const mapPrunedError = (error: unknown): never => {
-  if (isPrologueError(error) && error.code === "MEMORY_REVISION_PRUNED") throw agentErrors.memory_conflict("这一版历史已超出保留窗口，不能恢复");
+  if (isPrologueError(error) && error.code === "MEMORY_REVISION_PRUNED") throw agentErrors.memory_conflict("The memory revision was pruned", { key: "workbench.agent-host.error.memory-history-expired" });
   throw error;
 };
 
@@ -74,10 +88,10 @@ function historyAndPortabilityCapability(call: <T>(work: (bound: Bound) => Promi
   return {
     history: input => call(async bound => {
       const { limit, before_version: beforeVersion } = input;
-      if (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 0)) throw agentErrors.history_invalid("历史条数必须是非负整数");
-      if (beforeVersion !== undefined && (!Number.isSafeInteger(beforeVersion) || beforeVersion < 1)) throw agentErrors.history_invalid("历史版本必须是正整数");
+      if (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 0)) throw agentErrors.history_invalid("History limit must be a nonnegative integer", { key: "common.error.invalid" });
+      if (beforeVersion !== undefined && (!Number.isSafeInteger(beforeVersion) || beforeVersion < 1)) throw agentErrors.history_invalid("History version must be a positive integer", { key: "common.error.invalid" });
       const page = await bound.memory.history(await formal(bound, input), { scope: input.scope, owner: input.owner, ...(input.signal ? { signal: input.signal } : {}) });
-      if (!page) throw agentErrors.capability_unavailable("没有找到这条记忆");
+      if (!page) throw agentErrors.memory_missing("Memory not found", { key: "workbench.agent-host.error.memory-missing" });
       const all = page.revisions.map(rev => ({ version: rev.version, text: rev.text, origin: rev.origin, tags: [...rev.tags], meta: fromSdkMemoryMeta(rev.meta ?? {}),
         ...(page.key ? { key: { ...page.key } } : {}), created_at_ms: rev.updatedAtMs, updated_at_ms: rev.updatedAtMs, ...(rev.note === undefined ? {} : { note: rev.note }) }));
       // The SDK keeps the bounded window; the public page contract still offers an exact version window and a tail limit.
@@ -92,7 +106,7 @@ function historyAndPortabilityCapability(call: <T>(work: (bound: Bound) => Promi
       const items = [];
       for (const item of input.items) items.push({ ref: await formal(bound, { ...input, memory_id: item.memory_id }),
         expectedVersion: item.version, operationId: `${input.operation_id}:${item.memory_id}`,
-        mutation: input.action === "remove" ? { kind: "purge" as const } : { kind: "disable" as const, reason: "你停用了" } });
+        mutation: input.action === "remove" ? { kind: "purge" as const } : { kind: "disable" as const, reason: tryUiText("workbench.agent-host.memory.disabled-by-person") ?? "Paused by you" } });
       const decision = await bound.memory.preview({ scope: input.scope, owner: input.owner, items, ...(input.signal ? { signal: input.signal } : {}) });
       return { operation_id: input.operation_id, items: input.items.map(item => ({ ...item })),
         decision: { ...decision, scope: input.scope, items: items.map(item => ({ ...item, ref: { ...item.ref, revision: 1 as const } })) } };
@@ -108,13 +122,13 @@ function historyAndPortabilityCapability(call: <T>(work: (bound: Bound) => Promi
       return { count: preview.count, fingerprint: preview.fingerprint, operation_id,
         items: preview.entries.map(entry => ({ memory_id: entry.ref.id, version: entry.version })),
         decision: { ...decision, scope, items: decision.items.map(item => {
-          if (item.ref.revision !== 1 || item.mutation.kind !== "purge") throw agentErrors.capability_unavailable("清空预览的操作形状不匹配");
+          if (item.ref.revision !== 1 || item.mutation.kind !== "purge") throw agentErrors.capability_unavailable("Unexpected mutation in memory purge preview", { key: "common.error.invalid" });
           return { ...item, ref: { ...item.ref, revision: 1 as const }, mutation: { kind: "purge" as const } };
         }) } };
     }),
     clearScope: input => call(async bound => {
       if (input.operation_id !== input.preview.operation_id || input.scope !== input.preview.decision.scope || input.owner !== input.preview.decision.owner) {
-        throw agentErrors.capability_unavailable("清空确认不属于原来的范围和操作");
+        throw agentErrors.capability_unavailable("Purge approval does not match the original scope and operation", { key: "workbench.agent-host.error.memory-clear-changed" });
       }
       const result = await bound.memory.mutateBatch({ preview: input.preview.decision, ...(input.signal ? { signal: input.signal } : {}) });
       return { items: result.results.map(item => ({ memory_id: item.ref.id, outcome: item.status, ...(item.status === "completed" ? { version: item.version } : {}) })) };
@@ -128,6 +142,7 @@ function historyAndPortabilityCapability(call: <T>(work: (bound: Bound) => Promi
  */
 const readableNamespaces = (caller: AgentMemoryCaller | undefined): readonly (string | null)[] | undefined =>
   !caller || caller.person === true ? undefined : caller.plugin_id ? [caller.plugin_id, null] : [null];
+
 const visibleTo = (namespaces: readonly (string | null)[] | undefined) => (entry: { meta: { namespace?: string } }) =>
   !namespaces || namespaces.includes(entry.meta.namespace ?? null);
 
@@ -147,9 +162,9 @@ function candidatesCapability(
       : call(async bound => (await bound.candidates.list({ scope, owner })).filter(visibleTo(readableNamespaces(caller))).map(candidateView)),
     get: input => call(async bound => {
       input.signal?.throwIfAborted();
-      const found = await bound.candidates.get(ref("memory", input.candidate_id));
+      const found = await bound.candidates.get(ref("memory", input.candidate_id), { scope: input.scope, owner: input.owner });
       input.signal?.throwIfAborted();
-      if (found && (found.scope !== input.scope || found.owner !== input.owner)) throw agentErrors.capability_unavailable("候选不属于指定范围");
+      if (found && (found.scope !== input.scope || found.owner !== input.owner)) throw agentErrors.capability_unavailable("Candidate does not belong to the requested scope", { key: "common.error.invalid" });
       // The Authority's question names the suggestion, not its version: the receipt's version is held to here.
       const receipt = caller?.candidate_access?.purpose === "formation-receipt" ? caller.candidate_access : undefined;
       if (found && receipt && found.version !== receipt.version) throw createPrologueError("MEMORY_SCOPE_DENIED", "A formation receipt reads only the version it names.");
@@ -160,7 +175,7 @@ function candidatesCapability(
       ...(input.meta ? { meta: toSdkMemoryMeta(input.meta) } : {}) }))),
     promote: input => call(async bound => memoryView(await bound.candidates.promote(await candidate(bound, input), { policy: input.policy, version: input.version }, mutation(input), {
       ...(input.origin !== undefined ? { origin: input.origin } : {}), ...(input.meta ? { meta: toSdkMemoryMeta(input.meta) } : {}) }))),
-    settleInto: input => call(async bound => memoryView(await bound.candidates.settleInto(await candidate(bound, input), {
+    settleInto: input => call(async bound => memoryView(await bound.candidates.merge({ scope: input.scope, owner: input.owner, ref: await candidate(bound, input) }, {
       ref: await formal(bound, { ...input, memory_id: input.target.memory_id }), expectedVersion: input.target.expected_version, change: change(input.target.change),
     }, input.by, mutation({ ...input, expected_version: input.candidate_expected_version })))),
     // Giving a suggestion up, or letting it lapse, leaves a tombstone with no body; the App's own ledger says which it was.
@@ -174,7 +189,7 @@ export function createPrologueMemory(runtime: Runtime, effects: Pick<PrologueEff
   const withoutReceipt = ({ candidate_access: _receipt, ...caller }: AgentMemoryCaller): AgentMemoryCaller => caller;
   const facade = (caller?: AgentMemoryCaller, control?: AgentMemoryExecutionControl): AgentMemoryCapability => {
     const call = <T>(work: (bound: Bound) => Promise<T>, frame?: PrologueMemoryCallFrame, who = caller): Promise<T> => {
-      if (!who) return Promise.reject(agentErrors.capability_unavailable("记忆调用缺少可信身份绑定"));
+      if (!who) return Promise.reject(agentErrors.capability_unavailable("Memory call lacks a trusted caller binding", { key: "common.error.invalid" }));
       return binding.run(who, () => {
         const operation = () => work(runtime.bindMemory(binding.context(who)));
         return effects.memory(control, operation);
@@ -208,7 +223,7 @@ export function createPrologueMemory(runtime: Runtime, effects: Pick<PrologueEff
       update: input => call(async bound => memoryView(await bound.memory.update(await formal(bound, input, caller?.run_explicit), change(input.change), mutation(input))),
         storing(input.change.meta)),
       renew: input => call(async bound => memoryView(await bound.memory.renew(await formal(bound, input), input.expires_at_ms, mutation(input)))).catch(error => {
-        if (isPrologueError(error) && error.code === "STORAGE_CONFLICT") throw agentErrors.memory_conflict("记忆已变化，请重新查看后再决定");
+        if (isPrologueError(error) && error.code === "STORAGE_CONFLICT") throw agentErrors.memory_conflict("Memory changed before the update", { key: "workbench.agent-host.error.memory-changed" });
         throw error;
       }),
       setMeta: input => call(async bound => memoryView(await bound.memory.setMeta(await formal(bound, input), toSdkMemoryMeta(input.meta), mutation(input))), storing(input.meta)),
@@ -228,7 +243,7 @@ export function createPrologueMemory(runtime: Runtime, effects: Pick<PrologueEff
         const result = await bound.memory.recall({ receiptId: randomUUID(), scopes: [{ scope: input.scope, owner: input.owner }],
           readMode: caller?.run_explicit ? "explicit" : "task", ...(input.keywords ? { keywords: input.keywords } : {}), ...(input.text !== undefined ? { text: input.text } : {}),
           ...(input.kinds || namespaces ? { filter: { ...(input.kinds ? { kinds: input.kinds } : {}), ...(namespaces ? { namespace: namespaces } : {}) } } : {}), ...(input.limit !== undefined ? { limits: { maxItems: input.limit } } : {}) });
-        if (!["ready", "none"].includes(result.outcome)) throw agentErrors.capability_unavailable("记忆召回尚未完成");
+        if (!["ready", "none"].includes(result.outcome)) throw agentErrors.capability_unavailable("Memory recall did not finish", { key: "workbench.agent-host.error.memory-pending" });
         return result.hits.map(hit => ({ entry: memoryView(hit.entry), score: hit.score }));
       }),
       screen: async text => {
@@ -241,4 +256,98 @@ export function createPrologueMemory(runtime: Runtime, effects: Pick<PrologueEff
     };
   };
   return { capability: facade() };
+}
+
+type Identity = { memory_id: string; version: number; scope: MemoryScope };
+
+/** A single live Run's selection bridge. It owns no memory contents, permissions, budget or model loop. */
+export type RunMemoryBinding = {
+  bind(record: RunRecord, memory: AgentMemoryControl | undefined): void;
+  close(): void;
+  assertCurrent(): void;
+  client(client: AgentActionClient, frozen?: readonly ActionView[]): AgentActionClient;
+  role(role: AgentFrozenRole): AgentFrozenRole;
+};
+
+async function waitWithAbort<T>(work: Promise<T>, signal?: AbortSignal): Promise<T> {
+  signal?.throwIfAborted();
+  if (!signal) return work;
+  let cancel: (() => void) | undefined;
+  try {
+    return await Promise.race([work, new Promise<never>((_resolve, reject) => {
+      cancel = () => reject(signal.reason); signal.addEventListener("abort", cancel, { once: true });
+      if (signal.aborted) cancel();
+    })]);
+  } finally { if (cancel) signal.removeEventListener("abort", cancel); }
+}
+
+export function createRunMemoryBinding(recipe: AgentRecalledMemory | undefined, beforeDispatch?: AgentStartExecution["beforeDispatch"]): RunMemoryBinding {
+  let resolveReady!: (held: { record: RunRecord; memory: AgentMemoryControl } | undefined) => void;
+  const ready = new Promise<{ record: RunRecord; memory: AgentMemoryControl } | undefined>(resolve => { resolveReady = resolve; });
+  let held: { record: RunRecord; memory: AgentMemoryControl } | undefined;
+  let closed = false;
+  const close = () => { closed = true; held = undefined; resolveReady(undefined); };
+  const assertCurrent = () => {
+    const record = held?.record;
+    if (closed || !record || isTerminalAgentPhase(record.view.phase) || isTerminalAgentPhase(prologuePhaseOf(record.control.state)))
+      throw new ActionError("actions.unavailable", "Memory expansion unavailable or run ended", { text_key: "common.error.unavailable" });
+  };
+  const current = async (signal?: AbortSignal) => {
+    const active = await waitWithAbort(ready, signal);
+    if (!active) throw new ActionError("actions.unavailable", "No memory expansion for this run", { text_key: "common.error.unavailable" });
+    const fence = await waitWithAbort(Promise.resolve().then(() => beforeDispatch?.()), signal);
+    requireSynchronous(fence?.(), "Final dispatch check must be synchronous");
+    signal?.throwIfAborted(); assertCurrent(); return active;
+  };
+  const expand = async (items: readonly Identity[], signal?: AbortSignal) => {
+    const { memory } = await current(signal);
+    const references: MemoryRecallReference[] = items.map(item => {
+      const scope = item.scope === "personal" ? "user" : item.scope;
+      const slots = recipe?.scopes.filter(one => one.scope === scope) ?? [];
+      if (slots.length !== 1) throw new ActionError("actions.unavailable", "Memory outside the authorized scope", { text_key: "common.error.unavailable" });
+      return { scope, owner: slots[0]!.owner, ref: { kind: "memory", id: item.memory_id, revision: 1 }, version: item.version };
+    });
+    assertCurrent();
+    const receipt = await memory.expand({ references, ...(signal ? { signal } : {}) });
+    signal?.throwIfAborted(); assertCurrent();
+    return { receiptId: receipt.receiptId, outcome: receipt.outcome, tokens: receipt.tokens, basis: receipt.basis, remainingTokens: receipt.remainingTokens,
+      ...(receipt.errorCode ? { errorCode: receipt.errorCode } : {}) };
+  };
+  const wrapClient = (base: AgentActionClient, frozen?: readonly ActionView[]): AgentActionClient => ({
+    ...base,
+    invoke: async (reference, input, signal, memorySelection, review, holdRead) => {
+      if (reference.provider_id === MEMORY_PROVIDER_ID && reference.capability_id === memoryActions.write.capability_id) {
+        // The service validates the full receipt. The model needs the decision and identity, never UI explanations or a second copy of the text.
+        const { outcome, memory, candidate, change_id } = await base.invoke(reference, input, signal, memorySelection, review, holdRead) as MemoryWriteResult;
+        return { outcome, change_id,
+          memory: memory && { memory_id: memory.memory_id, scope: memory.scope, version: memory.version },
+          candidate: candidate && { candidate_id: candidate.candidate_id, scope: candidate.scope, version: candidate.version, basis: candidate.basis } };
+      }
+      const definition = reference.provider_id === MEMORY_PROVIDER_ID
+        ? [memoryActions.list, memoryActions.recall].find(one => one.capability_id === reference.capability_id) : undefined;
+      if (!definition) return base.invoke(reference, input, signal, memorySelection, review, holdRead);
+      await current(signal);
+      const live = await exactBoundActionView(base, reference);
+      const original = frozen?.find(view => sameIdentity(view, reference)) ?? live;
+      if (!live || !original || !live.availability.available || live.operation !== "query"
+        || !isDeepStrictEqual(live.action, definition.action) || !isDeepStrictEqual(live.action, original.action))
+        throw new ActionError("actions.unavailable", "Memory capability unavailable or changed", { text_key: "common.error.unavailable" });
+      assertCurrent();
+      // The ActionService still validates its original body-bearing output before this tool-only projection.
+      const result = await base.invoke(reference, input, signal, { assert_current: assertCurrent }) as { items: Identity[] };
+      return expand(result.items, signal);
+    },
+  });
+  return {
+    bind(record, memory) { if (closed || !memory) { close(); return; } held = { record, memory }; resolveReady(held); },
+    close,
+    assertCurrent,
+    client: wrapClient,
+    role: role => ({ ...role, ...(role.actions ? { actions: { ...role.actions, client: wrapClient(role.actions.client, role.actions.tools) } } : {}),
+      ...(role.action_gateway ? { action_gateway: { ...role.action_gateway, client: wrapClient(role.action_gateway.client) } } : {}) }),
+  };
+}
+
+function sameIdentity(view: ActionView, reference: ExactActionReference): boolean {
+  return view.provider.provider_id === reference.provider_id && view.capability_id === reference.capability_id;
 }

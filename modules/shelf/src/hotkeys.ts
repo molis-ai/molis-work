@@ -1,3 +1,4 @@
+import { shelfErrors, type ShelfFailure } from "./errors.js";
 import type {
   ShelfHotKeyChord,
   ShelfHotKeys,
@@ -9,13 +10,10 @@ export const CARBON_SHIFT_KEY = 1 << 9;
 export const CARBON_OPTION_KEY = 1 << 11;
 export const CARBON_CONTROL_KEY = 1 << 12;
 
-export const HOTKEY_MODIFIER_REQUIRED = "全局快捷键必须带 ⌃ ⌥ ⇧ 或 ⌘。";
 export const HOTKEY_OCCUPIED = "这个组合被占用。";
 export const HOTKEY_RECORDING = "按下…";
 export const HOTKEY_RESET = "默认";
 export const HOTKEY_GUIDE = "点右边的键再按下新组合。全局快捷键必须带 ⌃ ⌥ ⇧ 或 ⌘。";
-export const HOTKEY_SETTINGS_EMPTY = "请提供要保存的设置";
-export const HOTKEY_INVALID = "快捷键无效";
 
 export const SHELF_HOTKEY_SLOTS = ["toggle", "capture", "files"] as const satisfies readonly ShelfHotKeySlot[];
 
@@ -156,10 +154,10 @@ export function parseChord(raw: unknown): ShelfHotKeyChord | null {
   return { key_code, carbon_modifiers };
 }
 
-export function parseGlobalChord(raw: unknown): { ok: ShelfHotKeyChord } | { error: string } {
+export function parseGlobalChord(raw: unknown): { ok: ShelfHotKeyChord } | { error: ShelfFailure } {
   const chord = parseChord(raw);
-  if (!chord) return { error: HOTKEY_INVALID };
-  if (!hasHotKeyModifier(chord)) return { error: HOTKEY_MODIFIER_REQUIRED };
+  if (!chord) return { error: shelfErrors.invalid("Invalid global shortcut", { key: "workbench.shelf.error.hotkey-invalid" }) };
+  if (!hasHotKeyModifier(chord)) return { error: shelfErrors.invalid("Global shortcut needs a modifier", { key: "shelf.settings-ui.global-shortcut-guide" }) };
   return { ok: chord };
 }
 
@@ -179,9 +177,9 @@ export function normalizeHotKeys(raw: unknown): ShelfHotKeys {
   };
 }
 
-export function parseHotkeysPatch(raw: unknown): { ok: Partial<ShelfHotKeys> } | { error: string } {
+export function parseHotkeysPatch(raw: unknown): { ok: Partial<ShelfHotKeys> } | { error: ShelfFailure } {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
-    return { error: "hotkeys 无效" };
+    return { error: shelfErrors.invalid("Invalid hotkey map", { key: "common.error.invalid" }) };
   }
   const record = raw as Record<string, unknown>;
   const patch: {

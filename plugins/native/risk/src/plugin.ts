@@ -1,14 +1,10 @@
-import { RISK_PLUGIN_ID } from "./identity.js";
-import { riskPublication } from "./publication.js";
-import { riskCollection } from "./replication.js";
-import { resolveActionSubject } from "@molis-ai/molis-work-plugin-sdk";
+import { readOnlyPluginDatabase, resolveActionSubject } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, type ActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { createRiskActionHandlers, type RiskActionPorts } from "./actions.js";
-import { riskManifest } from "./manifest.js";
-import { riskMethods } from "./methods.js";
-import { createRiskPresentationHandlers } from "./presentation.js";
-import { createRiskSearchHandlers } from "./search.js";
+import { createRiskActionHandlers, createRiskPresentationHandlers, createRiskSearchHandlers, type RiskActionPorts } from "./actions.js";
+import { riskManifest, riskMethods, riskPublication } from "./manifest.js";
+import { RISK_PLUGIN_ID } from "./model.js";
+import { riskCollection } from "./replication.js";
 import { RiskStore } from "./store.js";
 import { riskUiContribution } from "./ui.js";
 
@@ -22,14 +18,14 @@ export function createRiskPlugin(): PluginDefinition {
     methods: riskMethods, async start(context) {
     // Permissions are checked lazily by each platform service on use (P1-34 / Decision 70 & 87).
     const projectId = context.project_id, database = context.services?.database, directory = context.services?.actions?.directory;
-    if (!projectId) throw new ActionError("actions.scope_mismatch", "风险只属于一个项目");
-    if (!database || !directory) throw new ActionError("actions.unredeemed", "风险需要插件库与动作目录服务");
-    const reader = new RiskStore({ get: (sql, parameters) => database.get(sql, parameters), all: (sql, parameters) => database.all(sql, parameters) });
+    if (!projectId) throw new ActionError("actions.scope_mismatch", "Risk runs only inside a project", { text_key: "common.error.forbidden" });
+    if (!database || !directory) throw new ActionError("actions.unredeemed", "Risk needs its plugin database and the action directory", { text_key: "common.error.unavailable" });
+    const reader = new RiskStore(readOnlyPluginDatabase(database, "Risk"));
     const subjects: ActionClient = { discover: () => directory.discover(), discoverOne: (_caller, reference) => directory.discoverOne(reference), invoke: (_caller, reference, input) => directory.invoke(reference, input) };
     const read: RiskActionPorts["read"] = run => run(reader);
     const ports: RiskActionPorts = {
       read,
-      write: (caller, run) => database.transaction(() => caller.beforeEffect(), tx => run(new RiskStore(tx), tx)),
+      write: run => database.transaction(tx => run(new RiskStore(tx), tx)),
       readSubject: async (subject, caller) => (await resolveActionSubject(subjects, caller, subject)).context,
       schedule: (reference, input) => directory.invoke(reference, input),
       now: () => new Date().toISOString(),
@@ -44,7 +40,7 @@ export function createRiskPlugin(): PluginDefinition {
       },
       preview: risk => ({ media_type: "text/plain", text: [risk.title, risk.statement, risk.status,
         risk.impact, risk.likelihood, risk.owner_name, risk.treatment, ...risk.notes].filter(Boolean).join("\n") }),
-      save: (snapshot, caller, copyId) => ports.write(caller, (store, tx) => {
+      save: (snapshot, caller, copyId) => ports.write((store, tx) => {
         const id = `risk-${copyId}`;
         let risk = store.find(id, tx);
         if (!risk) {

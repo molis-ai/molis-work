@@ -12,7 +12,7 @@ export const DECLARATION_TEXT_OWNER = pluginTextOwner({ plugin_uuid: DECLARATION
 /**
  * The smallest Manifest that parses, with `parts` laid over it field by field (a part replaces the field it names,
  * it is not merged into it). A test names exactly the declarations it wants checked: `agent`, `methods`, `actions`,
- * `action_scenes`, `ports`, `events`, `routes`, `requires`, `ui`, `permissions`, `artifacts`, `capabilities`.
+ * `judgment_uses`, `ports`, `events`, `routes`, `requires`, `ui`, `permissions`, `artifacts`, `capabilities`.
  */
 export function declarationManifest(parts: Readonly<Record<string, unknown>> = {}): Record<string, unknown> {
   return {
@@ -28,17 +28,26 @@ export function declarationManifest(parts: Readonly<Record<string, unknown>> = {
   };
 }
 
-/**
- * What the author is told about a Manifest: "" when it parses, the whole message of the Manifest error when it does not
- * (every declaration problem, in the order the checks ran, joined by the Manifest's own separator). Any other error is
- * not a verdict about the Manifest and propagates.
- */
+/** Compare the ordered validator findings independently of the diagnostic and of the reader's language. */
+export function declarationIssues(error: ActionError): string {
+  if (error.kind !== "invalid" || error.text_key !== "common.error.invalid") throw error;
+  const problems = error.details?.problems;
+  if (Array.isArray(problems)) return problems.map(({ path, reason }) => path === undefined ? reason : `${JSON.stringify(path)}：${reason}`).join("；");
+  if (Array.isArray(error.cause)) return error.cause.join("；");
+  return error.message;
+}
+
+export function declarationRefusal(pattern: RegExp, code = "plugin.declaration_invalid") {
+  return (error: unknown) => error instanceof ActionError && error.code === code && pattern.test(declarationIssues(error));
+}
+
+/** No findings on success. Other failures propagate. */
 export function manifestProblems(input: unknown): string {
   try {
     parsePluginManifest(input);
     return "";
   } catch (error) {
-    if ((error instanceof ActionError && ["plugin.manifest_invalid","plugin.entrypoint_missing","plugin.permission_invalid","plugin.declaration_invalid"].includes(error.code) && error.kind === "invalid")) return error.message;
+    if (error instanceof ActionError && ["plugin.manifest_invalid", "plugin.entrypoint_missing", "plugin.permission_invalid", "plugin.declaration_invalid"].includes(error.code)) return declarationIssues(error);
     throw error;
   }
 }

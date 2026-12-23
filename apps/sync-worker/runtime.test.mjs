@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ensureStorageSpace, personalStorageSpace } from '@molis-ai/molis-work-storage';
 import { openMolisWorkProjectCatalog } from '@molis-ai/molis-work-app-desktop';
-import { MolisWorkLocalHost, createPersonalSync, discoverRuntimeSyncCollections, molisWorkHostProjectReference, runningPluginPlatform } from '@molis-ai/molis-work-app-local-host';
+import { MolisWorkLocalHost, bindPersonalSpaceAuthority, createPersonalSync, discoverRuntimeSyncCollections, molisWorkHostProjectReference, runningPluginPlatform } from '@molis-ai/molis-work-app-local-host';
 import { PERSONAL_SPACE_PROJECT_ID } from '@molis-ai/molis-work-contracts/platform/actions';
 import { syncNamespace } from '@molis-ai/molis-work-module-sync-replication';
 import { createPersonalNotesSample } from '../../examples/personal-sync-plugin/plugin.ts';
@@ -15,6 +15,8 @@ test('PCSYNC-01/11/15/25 independent public-SDK owner is discovered by actual Ho
   const cloud = await cloudFixture(t), root = mkdtempSync(join(tmpdir(), 'molis-runtime-cloud-'));
   const space = personalStorageSpace('https://auth.example.test', 'work', 'alice'), homes = ['a', 'b', 'c'].map(name => join(root, name));
   homes.forEach(home => ensureStorageSpace(home, space));
+  const check = () => {};
+  const releases = homes.map(home => bindPersonalSpaceAuthority(home, space.spaceId, check));
   const samples = homes.map(() => createPersonalNotesSample()), hosts = homes.map((home, i) => new MolisWorkLocalHost({ homeDirectory: home, completeText: null, pluginFixtures: { project: [samples[i].definition] } }));
   const catalogs=hosts.map((host,i)=>host.ensureWebCatalog(homes[i],openMolisWorkProjectCatalog));
   const readers=hosts.map((host,i)=>host.configurePersonalPlanning(homes[i],catalogs[i].withCatalog));
@@ -30,12 +32,13 @@ test('PCSYNC-01/11/15/25 independent public-SDK owner is discovered by actual Ho
   t.after(async () => {
     try { for (const host of hosts) await host.close(); }
     finally {
+      for (const release of releases) release();
       rmSync(root, { recursive: true, force: true });
       for (const [key, value] of [['MOLIS_WORK_SYNC_ORIGIN', previous.origin], ['MOLIS_WORK_SYNC_LOCAL', previous.local]]) if (value === undefined) delete process.env[key]; else process.env[key] = value;
     }
   });
   t.mock.method(globalThis, 'fetch', cloud.transport);
-  const check = () => {}, lease = { userId: 'alice', applicationId: 'work', authOrigin: 'https://auth.example.test', signal: new AbortController().signal, assertCurrent: check, accessToken: async () => 'alice' };
+  const lease = { userId: 'alice', applicationId: 'work', authOrigin: 'https://auth.example.test', signal: new AbortController().signal, assertCurrent: check, accessToken: async () => 'alice' };
   const clients = await Promise.all(homes.map((home, i) => createPersonalSync(home, space, lease, readers[i], check,
     authorize => discoverRuntimeSyncCollections(home, space.spaceId, hosts[i], readers[i], authorize),undefined,catalogs[i].read)));
   t.after(() => clients.forEach(client => client.close()));

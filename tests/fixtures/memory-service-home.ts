@@ -4,8 +4,9 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { createPrologueNodeAdapter, type PrologueNodeAdapterOptions, type PrologueRunRef } from "@molis-ai/molis-work-service-agent-host";
-import { MemoryService, type MemoryBackendPort, type MemoryCaller, type MemoryProposal, initializeMemoryForgetting, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
+import { createPrologueNodeAdapter, type PrologueNodeAdapterOptions } from "@molis-ai/molis-work-service-agent-host";
+import { type PrologueRunRef } from "@molis-ai/molis-work-service-agent-host/testing";
+import { MemoryService, type MemoryBackendPort, type MemoryCaller, type MemoryProposal, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentMemoryCaller, AgentMemorySourceSnapshot, AgentMemorySourceRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { MemoryLedgerPort } from "@molis-ai/molis-work-contracts/services/memory";
@@ -14,6 +15,7 @@ import { memoryExtractor, memoryRuntimePolicy, prologueMemoryBackend, type Memor
 import { parseFencedMaterials } from "./fenced-materials.js";
 import { sameProjectBoards } from "./board-permission.js";
 import { testPermissionService } from "./test-permissions.js";
+import { appStore, memoryRowId } from "./sdk-app-store.js";
 
 type Generation = NonNullable<ReturnType<NonNullable<Parameters<typeof memoryExtractor>[1]>>>;
 /** A bounded model response, passed through the production registered prompt, schema and extractor before the real SDK. */
@@ -42,7 +44,7 @@ export function scriptedMemoryExtraction() {
         evidence: (quoted.length ? quoted : data.sources.slice(0, 1)).map(source => ({ source_id: source.id, quote: proposal.quote })) };
     });
     return { value: "{}", structured: { drafts }, run_ref: { kind: "run", id: "memory-extractor-fixture", revision: 1 } as PrologueRunRef,
-      state: "completed", configuredModel: "bounded-fixture", reportedModels: [], usage: reply.usage, validateResult() {},
+      state: "completed", configuredModel: "bounded-fixture", reportedModels: [], usage: reply.usage, attempts: [], validateResult() {},
       ...(reply.promptIncludesCache === undefined ? {} : { prompt_includes_cache: reply.promptIncludesCache }) };
   };
   return { generate, set(next: typeof proposals) { proposals = next; }, reply(next: Partial<typeof reply>) { reply = { ...reply, ...next }; } };
@@ -80,9 +82,6 @@ export async function memoryServiceHome(t: Pick<TestContext, "after" | "mock">, 
   sourceSession?: (ref: { event_id: string; version: string }) => string | undefined;
 }) {
   const home = await realpath(await mkdtemp(join(tmpdir(), "molis-memory-service-")));
-  const initialOwner = acquireStorageOwner(join(home, "agent-runtime"));
-  try { initializeMemoryForgetting({ homeDirectory: home, storageOwner: initialOwner, assertCurrent() {} }); }
-  finally { initialOwner.release(); }
   const projects = new Set(options.projects);
   // NodeHost.readClock uses Date.now; the Service and its real storage owner must share this test's clock.
   if (options.now) t.mock.method(Date, "now", () => options.now!().getTime());
@@ -117,37 +116,32 @@ export async function memoryServiceHome(t: Pick<TestContext, "after" | "mock">, 
   const seedUnclassified = async (scope: "user" | "project", ownerId: string, id: string, text: string) => {
     await close();
     const requireSdk = createRequire(new URL("../../horizontal/agent-host/package.json", import.meta.url));
-    const { createRuntime } = await import(requireSdk.resolve("@prologue/sdk"));
     const { createNodeHost } = await import(requireSdk.resolve("@prologue/sdk/node"));
     const seedOwner = acquireStorageOwner(join(home, "agent-runtime"));
     let host: ReturnType<typeof createNodeHost> | undefined;
-    let runtime: Awaited<ReturnType<typeof createRuntime>> | undefined;
     const memoryOwner = `${scope}-${encodeURIComponent(ownerId).replaceAll("%", "_")}`;
     try {
       host = createNodeHost({ storageRoot: join(home, "agent-runtime") });
-      runtime = await createRuntime({ app: { appId: "io.molis.work", appVersion: "1.0.0" }, host });
-      await runtime.store.commit({ kind: "memories", id: `owner.${memoryOwner}.${id}.v1`, expectedVersion: 0,
+      await appStore(host, "io.molis.work").commit({ kind: "memories", id: memoryRowId(memoryOwner, id), expectedVersion: 0,
         metadata: { scope: `owner.${memoryOwner}`, rowId: id, version: 1, state: "active", shape: 2 },
         secureBody: new TextEncoder().encode(JSON.stringify({ id, scope, owner: ownerId, version: 1, text, origin: "别处写入", tags: [],
           status: "active", tombstoned: false, meta: {}, createdAtMs: 100, updatedAtMs: 100 })) });
-    } finally { await runtime?.shutdown(); await host?.closeStorage(); seedOwner.release(); }
+    } finally { await host?.closeStorage(); seedOwner.release(); }
     return open();
   };
   /** Every stored row of one memory, its sealed body opened, read through the runtime's own store while the Service is closed. */
   const storedBodies = async (rowId: string): Promise<string[]> => {
     await close();
     const requireSdk = createRequire(new URL("../../horizontal/agent-host/package.json", import.meta.url));
-    const { createRuntime } = await import(requireSdk.resolve("@prologue/sdk"));
     const { createNodeHost } = await import(requireSdk.resolve("@prologue/sdk/node"));
     const readOwner = acquireStorageOwner(join(home, "agent-runtime"));
     let host: ReturnType<typeof createNodeHost> | undefined;
-    let runtime: Awaited<ReturnType<typeof createRuntime>> | undefined;
     try {
       host = createNodeHost({ storageRoot: join(home, "agent-runtime") });
-      runtime = await createRuntime({ app: { appId: "io.molis.work", appVersion: "1.0.0" }, host });
-      const rows = (await runtime.store.list({ kind: "memories" })).records.filter((record: { tombstoned?: boolean; metadata?: { rowId?: string } }) => !record.tombstoned && record.metadata?.rowId === rowId);
-      return await Promise.all(rows.map(async (record: { id: string }) => new TextDecoder().decode(await runtime!.store.readSecure({ kind: "memories", id: record.id }))));
-    } finally { await runtime?.shutdown(); await host?.closeStorage(); readOwner.release(); }
+      const store = appStore(host, "io.molis.work");
+      const rows = (await store.list({ kind: "memories" })).records.filter((record: { tombstoned?: boolean; metadata?: { rowId?: string } }) => !record.tombstoned && record.metadata?.rowId === rowId);
+      return await Promise.all(rows.map(async (record: { id: string }) => new TextDecoder().decode(await store.readSecure({ kind: "memories", id: record.id }))));
+    } finally { await host?.closeStorage(); readOwner.release(); }
   };
   return { home, open, close, seedUnclassified, storedBodies, ledger: () => ledger!, adapter: () => adapter!, memory: () => adapter!.memory!, raw: (caller = person) => backend().withCaller(caller) };
 }

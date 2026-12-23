@@ -17,7 +17,7 @@ test("PAS-10: retained background authority outlives the start handler but rejec
   let dispose = register();let allowed = true;
   const signal = new AbortController();
   try {
-    await service.invoke({ ...caller, signal: signal.signal, validate_authority: () => { if (!allowed) throw new ActionError("actions.revoked", "Revoked"); } }, action, {});
+    await service.invoke({ ...caller, signal: signal.signal, validate_authority: () => { if (!allowed) throw new ActionError("actions.revoked", "Revoked", { text_key: "" }); } }, action, {});
     assert.equal(execution.signal?.aborted, true, "the start action's execution lifetime ended");
     await assert.rejects(execution.beforeEffect(), { code: "actions.expired" });
     await guard();
@@ -118,7 +118,7 @@ test("PAS-10 S-18-102-01: retained authority rechecks the original synchronous c
     handlers: [{ ...action, handle: context => { guard = context.retainAuthority!([action]); return null; } }] });
   try {
     await service.invoke({ ...caller, validate_permissions: async () => { if (held) { entered.resolve(); await release.promise; } },
-      assert_authority_current: () => { if (!current) throw new ActionError("actions.revoked", "Original authority revoked"); } }, action, {});
+      assert_authority_current: () => { if (!current) throw new ActionError("actions.revoked", "Original authority revoked", { text_key: "" }); } }, action, {});
     held = true; const rejected = assert.rejects(guard(), { code: "actions.revoked" });
     await entered.promise; current = false; release.resolve(); await rejected;
     assert.throws(() => guard.assertCurrent(), { code: "actions.revoked" });

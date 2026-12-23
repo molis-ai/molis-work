@@ -377,6 +377,7 @@ test("SRB-01 SRB-07 SRB-12 SRB-13 command/protocol/cloud adapters (Codex + subag
       projects: { read: async op => op(EMPTY_SNAPSHOT) },
       directories: { identify: p => identifySessionDirectory(p, { homeDir: userHome }) },
       protocols: {
+        codexThreadMessageIds: async () => new Set<string>(),
         codexThreadList: async () => ({
           threads: [
             { id: "codex-parent-1", title: "Parent Codex", cwd: repoDir, updated_at: "2026-11-10T08:00:00Z", activity: "idle", parent_thread_id: null },
@@ -727,6 +728,7 @@ test("S-sessions-untrusted-text 3 F-horiz-runtime-46: codexAdapter preserves ups
       projects: { read: async op => op(EMPTY_SNAPSHOT) },
       directories: { identify: () => null },
       protocols: {
+        codexThreadMessageIds: async () => new Set<string>(),
         codexThreadList: async () => ({
           threads: [{ id: "codex-trunc-1", title: "Truncated Codex", cwd: repoDir, updated_at: "2026-11-10T08:00:00Z", activity: "idle", parent_thread_id: null }],
           next_cursor: null,
@@ -862,7 +864,9 @@ test("SRB-13 F-horiz-runtime-50: Claude Code auxiliary and unknown record types 
     await writeFile(
       path.join(claudeDir, "aux-mid.jsonl"),
       [
-        JSON.stringify({ sessionId: "aux-mid", timestamp: "2026-11-10T01:00:00Z", message: { role: "user", content: "First turn" } }),
+        JSON.stringify({ sessionId: "aux-mid", timestamp: "2026-11-10T01:00:00Z", message: { role: "user", content: "First turn\n\nwith the details below" } }),
+        JSON.stringify({ sessionId: "aux-mid", timestamp: "2026-11-10T01:01:00Z", message: { role: "user", content: [{ type: "text", text: "[Request interrupted by user]" }] } }),
+        JSON.stringify({ sessionId: "aux-mid", timestamp: "2026-11-10T01:01:30Z", message: { role: "user", content: [{ type: "text", text: "What does [Request interrupted by user] mean?" }] } }),
         JSON.stringify({ type: "progress", data: { step: 1 } }),
         JSON.stringify({ type: "custom-title", customTitle: "Custom title" }),
         JSON.stringify({ type: "pr-link", url: "https://example.com/pr/1" }),
@@ -891,7 +895,9 @@ test("SRB-13 F-horiz-runtime-50: Claude Code auxiliary and unknown record types 
       const auxHist = await svc.historyRead({ session_key: auxRow.session_key }, PERSON);
       assert.equal(auxHist.read_state, "complete");
       assert.equal(auxHist.stopped, null);
-      assert.deepEqual(auxHist.entries.map(e => e.text), ["First turn", "Second turn after aux events"]);
+      // Claude Code writes a stop as a message of the person's: shown as a note, while the same words inside a message stay theirs.
+      assert.deepEqual(auxHist.entries.map(e => [e.role, e.text]), [["you", "First turn\n\nwith the details below"], ["note", "[Request interrupted by user]"],
+        ["you", "What does [Request interrupted by user] mean?"], ["tool", "Second turn after aux events"]]);
 
       // A file containing solely unknown record types (0 readable messages) still reports `sessions.version_unreadable`.
       await writeFile(
@@ -1016,7 +1022,9 @@ test("M8 外部会话只读命令：移除固定 15s 墙钟、保持关闭 stdin
         const failure = readSessionSourceFailure(err);
         assert.equal(failure?.kind, "read_error");
         assert.equal(failure?.retryable, false);
-        assert.match(failure?.message ?? "", /输出超出大小上限/u);
+        assert.ok(err instanceof ActionError);
+        assert.equal(err.code, "sessions.read_failed");
+        assert.equal(err.text_key, "workbench.sessions.error.command-output-limit");
         return true;
       },
     );

@@ -30,6 +30,9 @@
     "jira.task.transition": "Jira · タスクの状態を変更",
     "jira.task.transition.help": "トランジション ID を指定して Jira 課題の状態を変更します。",
     "jira.task.comment": "Jira · タスクにコメント",
-    "jira.task.comment.help": "キーまたは ID で指定した Jira 課題にコメントを投稿します。"
+    "jira.task.comment.help": "キーまたは ID で指定した Jira 課題にコメントを投稿します。",
+    "jira.does.things": "タスク",
+    "jira.does.writes": "作成・変更・ステータス移動・コメント",
+    "jira.does.watches": "タスクの更新"
   }
 }

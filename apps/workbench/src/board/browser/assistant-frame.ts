@@ -1,7 +1,11 @@
+import { createAssistant } from "../../browser/assistant/island.js";
+import { mountAttention } from "../../browser/shell/attention.js";
+import { subscribeShellEvents } from "../../browser/shell-event-stream.js";
+import type { ShellUi } from "../../browser/shell/ports.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { accountTransition } from "../../browser/account-transition.js";
-import { installTaskFloatShell } from "../../browser/task-float-shell.js";
-import type { AssistantBoardSamples } from "../assistant-board-samples.js";
+import { installTaskFloatShell } from "../../browser/work-line-layout.js";
+import type { AssistantBoardSamples } from "../assistant-board-frame.js";
 /**
  * The component board's Assistant frame (apps/workbench/src/assistant-board-frame.ts, specs/visual-ui-experience VUX-39): a
  * stand-in for the Host that answers the shipped island from fixed works, and the frame's two simulated actions.
@@ -78,6 +82,24 @@ function openStream(signal?: AbortSignal | null) {
     },
   });
 }
+const readers = new Set<(id: string, next: View) => void>();
+function openWork(id: string, initial: View, signal?: AbortSignal | null) {
+  let sequence = 0;
+  let reader: (id: string, next: View) => void;
+  const channel = new ReadableStream<Uint8Array>({
+    start(controller) {
+      const write = (event: object) => controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify({ ...event, sequence: ++sequence })}\n\n`));
+      if (signal?.aborted) return controller.close();
+      reader = (key, view) => { if (key === id) write({ type: "snapshot", view }); };
+      readers.add(reader);
+      signal?.addEventListener("abort", () => { if (readers.delete(reader)) controller.close(); }, { once: true });
+      reader(id, initial);
+      write({ type: "board", board: { type: "view", view: { version: 0, session_id: initial.work.session_id, tasks: [] } } });
+    },
+    cancel() { readers.delete(reader); },
+  });
+  return new Response(channel, { headers: { "content-type": "text/event-stream" } });
+}
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 const refuse = () => json({ error: simulated(), code: "workbench.board_sample" }, 409);
 const copy = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
@@ -88,6 +110,7 @@ const moveOn = (id: string, next: View) => {
   S.works = S.works.map((work) => work.work_id === id ? next.work : work);
   const frame = encodeFrame({ seq: ++sequence, kind: "platform", partition_id: null, topic: "assistant" });
   for (const stream of streams) stream.enqueue(frame);
+  for (const reader of readers) reader(id, next);
   return json(copy(next));
 };
 
@@ -103,16 +126,17 @@ const answerQuestion = (id: string, body: string | null) => new Promise<Response
 }, ANSWER_MS));
 
 const READS: Record<string, () => unknown> = {
-  works: () => ({ works: copy(S.works) }), notices: () => ({ notices: copy(S.notices) }), characters: () => ({ characters: [] }),
+  works: () => ({ items: copy(S.works), next_cursor: null }), notices: () => ({ notices: copy(S.notices) }), characters: () => ({ characters: [] }),
   executors: () => ({ executors: S.executors.map(offer => ({ ...offer, modes: offer.modes.map(mode => ({
     ...mode, title: document.querySelector(`[data-asst-mode-word="${CSS.escape(offer.plugin_id + "/" + mode.id)}"]`)?.textContent ?? mode.title,
   })) })) }),
   capabilities: () => ({ capabilities: [] }), methods: () => ({ methods: [] }), "surface-kinds": () => ({ kinds: [] }),
 };
-function answer(url: URL, method: string, body: string | null): Response | Promise<Response> {
+function answer(url: URL, method: string, body: string | null, signal?: AbortSignal | null): Response | Promise<Response> {
   const parts = url.pathname.slice((PREFIX + "/api/assistant/").length).split("/").map(decodeURIComponent);
   const id = parts[0] === "works" ? parts[1] ?? "" : "", view = S.views[id];
   if (method === "GET" && parts.length === 1 && READS[parts[0]!]) return json(READS[parts[0]!]!());
+  if (method === "GET" && view && parts[2] === "stream") return openWork(id, view, signal);
   if (method === "GET" && view && parts.length === 2) return json(copy(view));
   if (method === "GET" && parts.length === 3 && parts[2] === "subtask" && view?.work.delegated_by) {
     return json({ view: copy(view), binding: null, parent_subtask: false, input_unavailable: simulated() });
@@ -143,7 +167,7 @@ window.molisWorkUiTransport = (input, init) => {
   if (url.origin === location.origin && url.pathname === "/api/events" && method === "GET") {
     return Promise.resolve(new Response(openStream(init.signal), { status: 200, headers: { "content-type": "text/event-stream" } }));
   }
-  if (url.origin === location.origin && url.pathname.startsWith(PREFIX + "/api/assistant/")) return Promise.resolve(answer(url, method, typeof init?.body === "string" ? init.body : null));
+  if (url.origin === location.origin && url.pathname.startsWith(PREFIX + "/api/assistant/")) return Promise.resolve(answer(url, method, typeof init?.body === "string" ? init.body : null, init.signal));
   return Promise.resolve(refuse());
 };
 
@@ -175,14 +199,26 @@ one("[data-asst-attach]").addEventListener("click", () => {
   box.dispatchEvent(new DragEvent("drop", { dataTransfer: picked, bubbles: true, cancelable: true }));
 });
 
-(window as Window & { molisBoardAssistant?: unknown }).molisBoardAssistant = {
+const board = {
   project: S.project,
   route: (path: string) => PREFIX + path,
   toast,
-  openItem: (_surface: string, _id: string, title: string) => toast(uiText.text("workbench.assistant-frame.sample-does-not-open-title-simulated", { title })),
+  openItem: (_surface: string, _id: string, title = "") => toast(uiText.text("workbench.assistant-frame.sample-does-not-open-title-simulated", { title })),
   /** Opens the panel on the starting work (or a new one) the way a page asks the Assistant to open. */
   start(island: unknown) {
     document.dispatchEvent(new CustomEvent("molis:assistant-open", { detail: data.current ? { work_id: data.current } : { new: true } }));
     return island;
   },
 };
+
+export function startBoard(ui: Pick<ShellUi, "interaction" | "receipts">) {
+  // This standalone frame only loads the request client. Give the island the same stream as its attention reader.
+  globalThis.molisWorkSubscribeShellEvents = subscribeShellEvents;
+  board.start(createAssistant({
+    translate: globalThis.t.text, route: board.route, headers: () => ({}), project: board.project,
+    showToast: board.toast, openItem: board.openItem, pluginTitle: plugin => plugin,
+    receipts: ui.receipts(globalThis.t.text),
+    interaction: (root, host) => ui.interaction(root, { references: () => Promise.resolve({ items: [] }), ...host }),
+  }));
+  mountAttention({ translate: globalThis.t.text, projectId: board.project.id, openItem: board.openItem, route: board.route });
+}

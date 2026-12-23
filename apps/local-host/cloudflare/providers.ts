@@ -66,21 +66,21 @@ export const API_OAUTH_PROVIDERS: Readonly<Record<string, ApiOAuthProvider>> = {
 
 export function apiOAuthProvider(service: string, settings: Record<string, string> = {}): ApiOAuthProvider {
   const base = API_OAUTH_PROVIDERS[service];
-  if (!base) throw new Error("此服务没有已核实的 API OAuth 流程");
+  if (!base) throw new Error("No verified API OAuth flow for this service");
   const provider = { ...base };
   if (service === "cloudflare") {
-    if (!settings.api_scopes?.trim() || !settings.api_scopes.trim().split(/\s+/u).every(scope => /^[a-z][a-z0-9_.-]*\.read$/u.test(scope))) throw new Error("请填写应用已批准的点号格式只读 OAuth scopes");
+    if (!settings.api_scopes?.trim() || !settings.api_scopes.trim().split(/\s+/u).every(scope => /^[a-z][a-z0-9_.-]*\.read$/u.test(scope))) throw new Error("Cloudflare requires approved OAuth scopes ending in .read");
     provider.scope += ` ${settings.api_scopes.trim()}`;
-    if (settings.client_auth && !["basic", "post", "none"].includes(settings.client_auth)) throw new Error("Client 认证方式应为 basic、post 或 none");
+    if (settings.client_auth && !["basic", "post", "none"].includes(settings.client_auth)) throw new Error("Client authentication must be basic, post or none");
     provider.auth = settings.client_auth === "post" ? "post" : "basic";
     provider.optionalSecret = settings.client_auth === "none";
   }
   if (service === "stripe" && settings.stripe_scope) {
-    if (!["read_only", "read_write"].includes(settings.stripe_scope)) throw new Error("Stripe 授权范围应为 read_only 或 read_write");
+    if (!["read_only", "read_write"].includes(settings.stripe_scope)) throw new Error("Stripe scope must be read_only or read_write");
     provider.scope = settings.stripe_scope;
   }
   if (settings.tenant) {
-    if (!/^(common|organizations|consumers|[0-9a-f-]{36})$/iu.test(settings.tenant)) throw new Error("Microsoft 租户 ID 无效");
+    if (!/^(common|organizations|consumers|[0-9a-f-]{36})$/iu.test(settings.tenant)) throw new Error("Invalid Microsoft tenant ID");
     provider.authorize = provider.authorize.replace("/common/", `/${settings.tenant}/`);
     provider.token = provider.token.replace("/common/", `/${settings.tenant}/`);
   }
@@ -90,13 +90,13 @@ export function apiOAuthProvider(service: string, settings: Record<string, strin
     provider.token = `${origin}/services/oauth2/token`;
   }
   if (service === "vercel") {
-    if (!/^[a-z0-9][a-z0-9-]{0,100}$/u.test(settings.integration_slug ?? "")) throw new Error("请填写 Vercel Integration slug");
+    if (!/^[a-z0-9][a-z0-9-]{0,100}$/u.test(settings.integration_slug ?? "")) throw new Error("Missing or invalid Vercel integration slug");
     provider.authorize += `${settings.integration_slug}/new`;
   }
   return provider;
 }
 export function salesforceOrigin(raw: string): string {
   const url = new URL(raw);
-  if (url.protocol !== "https:" || url.username || url.password || url.port || !/(^|\.)salesforce\.com$/u.test(url.hostname)) throw new Error("Salesforce 地址必须是官方 Salesforce HTTPS 域名");
+  if (url.protocol !== "https:" || url.username || url.password || url.port || !/(^|\.)salesforce\.com$/u.test(url.hostname)) throw new Error("Expected an official Salesforce HTTPS origin");
   return url.origin;
 }

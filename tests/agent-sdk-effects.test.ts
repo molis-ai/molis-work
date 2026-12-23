@@ -24,6 +24,7 @@ import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { hostPluginPermits } from "./fixtures/plugin-permits.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
+import { appStore } from "./fixtures/sdk-app-store.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 
 /** A call made for the plugin the Host issued `caller` to, with the original call's own fence: what the plugin's SDK presents. */
@@ -62,9 +63,9 @@ test("I6-02: a real Node questionnaire refusal preserves each problem and the pe
   });
   t.after(async () => { await adapter.close(); await rm(home, { recursive: true, force: true }); });
   const owner = { project_id: "questions", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", install_id: "test", actor_id: "person" };
-  const session = await adapter.createSession({ ...owner, workspace: "business", role_id: "helper", title: "Questions" });
-  const role = { role_id: "helper", workspace: "business" as const, execution: "operate" as const, prompts: [], host_tools: ["ask-user"] };
-  const handle = await adapter.start({ ...owner, session, workspace: "business", role_id: "helper", role, task: "确认安排" });
+  const session = await adapter.createSession({ ...owner, role_id: "helper", title: "Questions" });
+  const role = { role_id: "helper", execution: "operate" as const, prompts: [], host_tools: ["ask-user"] };
+  const handle = await adapter.start({ ...owner, session, role_id: "helper", role, task: "确认安排" });
   const deadline = Date.now() + 20_000;
   let question;
   for (;;) {
@@ -81,7 +82,8 @@ test("I6-02: a real Node questionnaire refusal preserves each problem and the pe
   }), (error: unknown) => {
     assert.ok(error instanceof ActionError);
     assert.equal(error.code, "agent.answer_invalid");
-    assert.equal(error.message, "有 2 道题的回答不能提交");
+    assert.equal(error.text_key, "workbench.prologue.error.answers-invalid");
+    assert.deepEqual(error.text_args, { count: 2 });
     assert.equal(actionHttpStatus(error), 400);
     assert.deepEqual((error as ActionError & { problems?: unknown }).problems, expected);
     assert.deepEqual(error.details?.problems, expected);
@@ -109,10 +111,16 @@ test("I6-02: a real Node questionnaire refusal preserves each problem and the pe
   assert.equal(requests, 2);
   // Read the original settlement after restart, independent of the model's inline tool-result budget.
   await adapter.close();
-  const reopened = await createRuntime({ app, host: createNodeHost({ storageRoot }) });
+  const host = createNodeHost({ storageRoot });
+  const reopened = await createRuntime({ app, host });
   try {
-    const settled = await reopened.effects.pendings.readSettlement({ kind: "pending", id: question.pending_id, revision: question.pending_revision! });
-    assert.ok(settled?.picked?.[2]?.value === notes, "the entire long text answer survives restart");
+    const pending = await reopened.effects.pendings.read({ kind: "pending", id: question.pending_id, revision: question.pending_revision! });
+    assert.equal(pending?.state, "settled");
+    const bytes = await appStore(host, app.appId).readSecure({ kind: "pendings", id: question.pending_id });
+    try {
+      const settled = JSON.parse(new TextDecoder().decode(bytes));
+      assert.equal(settled.picked[2].value, notes, "the entire long text answer survives restart");
+    } finally { bytes.fill(0); }
   } finally { await reopened.shutdown(); }
 });
 
@@ -160,14 +168,14 @@ test("plugin start revocation at SDK commit rejects only its invocation; accepte
     return { client: typedActionClient(local.actionClient(reference)), plugin_caller: await issuedCaller(probe, starter, project_id) };
   };
   const { client, plugin_caller } = await callerIn("project");
-  const session = await client.invoke(as(plugin_caller), agent.createSession, ["prologue", { directory, title: "Revoked" }]);
+  const session = await client.invoke(as(plugin_caller), agent.createSession, ["prologue", { title: "Revoked" }]);
   originalSession = session.session_id;
   const { client: peerClient, plugin_caller: peerCaller } = await callerIn("peer-project");
-  const peer = await peerClient.invoke(as(peerCaller), agent.createSession, ["prologue", { directory, title: "Peer" }]);
+  const peer = await peerClient.invoke(as(peerCaller), agent.createSession, ["prologue", { title: "Peer" }]);
   const inspector = createNodeHost({ storageRoot }), indexKind = `molis-agent-index-${createHash("sha256").update(appId).digest("hex").slice(0, 24)}`;
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(), network = Promise.withResolvers<void>(), response = Promise.withResolvers<void>();
   let current = true, holding = true, providerCalls = 0;
-  const controller = new AbortController(), assertCurrent = () => { controller.signal.throwIfAborted(); if (!current) throw new ActionError("actions.forbidden", "original caller revoked"); };
+  const controller = new AbortController(), assertCurrent = () => { controller.signal.throwIfAborted(); if (!current) throw new ActionError("actions.forbidden", "original caller revoked", { text_key: "" }); };
   const beforeEffect = async () => {
     assertCurrent();
     // The actual intent is already committed: this wait is at a subsequent SDK storage commit, before Run acceptance.
@@ -187,8 +195,8 @@ test("plugin start revocation at SDK commit rejects only its invocation; accepte
   assert.deepEqual((await adapter.readSession(session)).runs, []);
   assert.equal((await adapter.readSession(session)).recovery, undefined, "the rejected prepared intent is removed, not accepted as unknown work");
   const detached = new AbortController(); let detachedCurrent = true;
-  const guard = () => { detached.signal.throwIfAborted(); if (!detachedCurrent) throw new ActionError("actions.forbidden", "foreground ended"); };
-  const third = await client.invoke(as(plugin_caller), agent.createSession, ["prologue", { directory, title: "Accepted" }]);
+  const guard = () => { detached.signal.throwIfAborted(); if (!detachedCurrent) throw new ActionError("actions.forbidden", "foreground ended", { text_key: "" }); };
+  const third = await client.invoke(as(plugin_caller), agent.createSession, ["prologue", { title: "Accepted" }]);
   const background = await client.invoke(as(plugin_caller, { signal: detached.signal, beforeEffect: async () => guard(), current: guard }), agent.startRun, request(third));
   detachedCurrent = false; detached.abort(); response.resolve();
   const settle = (ref: AgentRunRef) => new Promise<void>((resolve, reject) => {
@@ -213,7 +221,7 @@ for (const phase of ["sdk-session", "owner-index"] as const) test(`new Session r
     const written = (await inspector.storage.list({ kind: appId + "~sessions" })).records;
     if (phase === "sdk-session" || written.length) { entered.resolve(); await release.promise; }
   }, assert_current: () => { if (!current) throw new Error("original session guard revoked"); } },
-    () => adapter.createSession({ project_id: "project", plugin_id: builtinPluginUuid("coding"), install_id: "install", actor_id: "person", title: "Held", directory: { canonical_path: home, realpath_verified: true } }));
+    () => adapter.createSession({ project_id: "project", plugin_id: builtinPluginUuid("coding"), install_id: "install", actor_id: "person", title: "Held" }));
   const rejected = assert.rejects(pending, { message: "original session guard revoked" }); await entered.promise;
   const before = (await inspector.storage.list({ kind: appId + "~sessions" })).records;
   assert.equal(before.length, phase === "owner-index" ? 1 : 0, "the second barrier is after the SDK's actual Session commit");
@@ -231,7 +239,7 @@ for (const phase of ["sdk-session", "owner-index"] as const) test(`new Session r
   }
   const indexKind = `molis-agent-index-${createHash("sha256").update(appId).digest("hex").slice(0, 24)}`;
   assert.deepEqual((await inspector.storage.list({ kind: indexKind })).records, []);
-  const fresh = await adapter.createSession({ project_id: "project", plugin_id: builtinPluginUuid("coding"), install_id: "install", actor_id: "person", title: "Fresh", directory: { canonical_path: home, realpath_verified: true } });
+  const fresh = await adapter.createSession({ project_id: "project", plugin_id: builtinPluginUuid("coding"), install_id: "install", actor_id: "person", title: "Fresh" });
   assert.equal((await adapter.readSession(fresh)).title, "Fresh");
   await adapter.close();
   const reopened = await createRuntime({ app: { appId, appVersion: "1.0.0" }, host: createNodeHost({ storageRoot: home }) });
@@ -287,7 +295,7 @@ for (const stage of ["configuration", "credential", "sdk-acceptance"] as const) 
         // leaves this checkpoint unreachable and permits C, which the outcomes below reject.
         held = true; entered.resolve(); invalidate();
       }
-      controller.signal.throwIfAborted(); if (!current) throw new ActionError("actions.forbidden", "original switch revoked");
+      controller.signal.throwIfAborted(); if (!current) throw new ActionError("actions.forbidden", "original switch revoked", { text_key: "" });
     };
     const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
       const payload = typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array);
@@ -296,8 +304,9 @@ for (const stage of ["configuration", "credential", "sdk-acceptance"] as const) 
       return cogniaModelResponse("Finished with the accepted model B.");
     });
     t.after(async () => { release.resolve(); response.resolve(); await local.close(); permits.close(); await adapter.close(); store.close(); await rm(home, { recursive: true, force: true }); });
-    const session = await client.invoke(as(plugin_caller), agent.createSession, ["prologue", { directory, title: "One running session" }]);
-    const handle = await client.invoke(as(plugin_caller), agent.startRun, ["prologue", { session, directory, role_id: "reader", task: "Read note.txt, then answer." }]);
+    const session = await client.invoke(as(plugin_caller), agent.createSession, ["prologue", { title: "One running session" }]);
+    const startArgs: [string, AgentStartInput] = ["prologue", { session, directory, role_id: "reader", task: "Read note.txt, then answer." }];
+    const handle = await client.invoke(as(plugin_caller), agent.startRun, startArgs);
     await network.promise;
     const requested = (id: string): [AgentSessionRef, AgentRunRef, AgentRunControl] => [session, handle.ref, { kind: "switch-model", provider_id: "fixture", model_id: id }];
     await client.invoke(as(plugin_caller), agent.controlRun, requested("peer"));
@@ -348,6 +357,14 @@ for (const invalidation of ["plugin-stopped", "character-removed"] as const)
     const resolveCharacter = () => { if (!characterAvailable) throw new Error("Character removed"); return structuredClone(character); };
     const readCharacter = () => { if (!characterAvailable) throw new Error("Character removed"); return structuredClone(character); };
     const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() }); host.register(adapter);
+    // Keep the original refusal at the dispatch boundary. The SDK exposes only its own stop reason.
+    let refusal: unknown;
+    const start = adapter.start.bind(adapter);
+    t.mock.method(adapter, "start", (...[request, execution]: Parameters<typeof start>) => start(request, {
+      ...execution, assertBeforeDispatch() {
+        try { execution?.assertBeforeDispatch?.(); } catch (error) { refusal = error; throw error; }
+      },
+    }));
     const permits = hostPluginPermits(testPluginUuid("com.example.switcher"));
     const local = new LocalHost<null>({ runtimeFactory: { open: () => null, close: () => {} }, pluginPermits: permits.pluginPermits });
     registerAgentHostCapabilities<null>({ register: (definition, handler) => local.registerAction(definition, handler) }, { agentHost: () => host, projectId: () => "project",
@@ -359,9 +376,10 @@ for (const invalidation of ["plugin-stopped", "character-removed"] as const)
     const starter = callerPlugin("switcher"), started = await startPlugin(local, reference, store, starter, { actorId: "person" });
     const plugin_caller = await issuedCaller(probe, starter, reference.project_id);
     t.after(async () => { response.resolve(); await local.close(); permits.close(); await adapter.close(); store.close(); await rm(home, { recursive: true, force: true }); });
-    const session = await client.invoke(as(plugin_caller), agent.createSession, ["prologue", { directory, title: "Switch then revoke" }]);
-    const handle = await client.invoke(as(plugin_caller), agent.startRun, ["prologue", { session, directory, role_id: "reader", task: "Read note.txt, then answer.",
-      ...(invalidation === "character-removed" ? { character: { kind: "personal" as const, character_id: "verifier" } } : {}) }]);
+    const session = await client.invoke(as(plugin_caller), agent.createSession, ["prologue", { title: "Switch then revoke" }]);
+    const startArgs: [string, AgentStartInput] = ["prologue", { session, directory, role_id: "reader", task: "Read note.txt, then answer.",
+      ...(invalidation === "character-removed" ? { character: { kind: "personal" as const, character_id: "verifier" } } : {}) }];
+    const handle = await client.invoke(as(plugin_caller), agent.startRun, startArgs);
     await network.promise;
     await client.invoke(as(plugin_caller), agent.controlRun, [session, handle.ref, { kind: "switch-model", provider_id: "fixture", model_id: "peer" }]);
     assert.equal((await adapter.read(handle.ref)).model_switch?.requested, "B", "the SDK accepted the switch for the next model call");
@@ -378,9 +396,11 @@ for (const invalidation of ["plugin-stopped", "character-removed"] as const)
       assert.equal(view.phase, "cancelled");
       assert.notEqual(view.model_switch?.now, "B");
     } else {
-      const reason = "这一轮所用的角色已移出或删除，请另选角色后继续";
+      assert.ok(refusal instanceof ActionError);
+      assert.equal(refusal.code, "agent.capability_unavailable");
+      assert.equal(refusal.text_key, "common.error.character-removed");
       assert.equal(view.phase, "failed");
-      assert.equal(view.stop_reason, `EFFECT_NOT_AUTHORIZED: The App refused this network dispatch before sending: ${reason}`, "the round says why it ended");
+      assert.equal(view.stop_reason, `EFFECT_NOT_AUTHORIZED: The App refused this network dispatch before sending: ${refusal.message}`, "the round says why it ended");
       // The switch took effect at that call boundary (the SDK's model-switched), and the call it took effect for was refused before
       // sending: the view shows the switch, no request left over, and usage from the first model only.
       assert.deepEqual(view.model_switch, { now: "B", now_provider_id: "fixture" });

@@ -9,13 +9,13 @@ import {
   MODIFIER_EVENT_CODES,
   defaultShelfHotKeys,
 } from "../../../hotkeys.js";
-import type { ShelfHost } from "../types.js";
-import { bindActionRows, bindSample, bindShortcutForm, showPermissions } from "./bind-actions.js";
-import { bindModel, bindPanelKeys } from "./bind-basic.js";
-import { bindDropWheel, bindHotkeys, installRecorder } from "./bind-hotkeys.js";
-import { reloadPage } from "./reload.js";
-import { markOccupied, refreshSettings } from "./save.js";
-import type { SettingsPage } from "./types.js";
+import type { ShelfHost } from "../model.js";
+import { bindActionRows, bindSample, showPermissions } from "./bind-actions.js";
+import { installRecipeEditor } from "./editor.js";
+import {
+  bindDropWheel, bindHotkeys, bindModel, bindPanelKeys, installRecorder,
+  markOccupied, refreshSettings, reloadPage, showSettingsLoadError, type SettingsPage,
+} from "./save.js";
 
 /** Mounts Shelf's device settings page inside its opaque srcdoc settings frame. */
 export function shelfSettingsClient(host: ShelfHost): void {
@@ -23,6 +23,7 @@ export function shelfSettingsClient(host: ShelfHost): void {
   if (!root) return;
   const page: SettingsPage = {
     api: host.pluginRoute(""),
+    scope: host.scope,
     tables: {
       codes: KEYBOARD_CODE_TO_CARBON,
       names: CARBON_KEY_NAME,
@@ -37,11 +38,11 @@ export function shelfSettingsClient(host: ShelfHost): void {
     preferences: new Map(),
     recording: null,
   };
+  const reload = (): Promise<void> => reloadPage(page, bind, editor.rows);
+  const editor = installRecipeEditor(page, root, host, reload);
   const bind = (scope: ParentNode): void => {
-    const reload = () => reloadPage(page, bind);
     bindPanelKeys(page, scope);
     bindModel(page, scope, reload);
-    bindShortcutForm(page, scope, reload);
     bindActionRows(page, scope, reload);
     bindSample(page, scope);
     showPermissions(page, scope);
@@ -51,5 +52,8 @@ export function shelfSettingsClient(host: ShelfHost): void {
   };
   installRecorder(page, cleanup => host.scope.own(cleanup));
   bind(root);
-  void refreshSettings(page, root);
+  const loadSettings = (): void => {
+    refreshSettings(page, root).catch((error) => { showSettingsLoadError(root, error, loadSettings); });
+  };
+  loadSettings();
 }

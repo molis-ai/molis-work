@@ -9,7 +9,6 @@
     "teams.connection.summary": "メッセージ、チャンネル、チャット。",
     "teams.connection.token-label": "Microsoft Graph アクセストークン（Chat.Read）",
     "teams.guide.cli-link": "Microsoft Graph PowerShell を見る",
-    "teams.guide.cli-note": "Connect-MgGraph でログインして Graph を呼び出せますが、Molis Work は PowerShell セッションを読み取りません。",
     "teams.guide.mcp-link": "Microsoft Work IQ MCP",
     "teams.guide.mcp-note": "テナント管理者が Work IQ プレビュー、Copilot ライセンス、Entra アプリ権限を有効にする必要があります。",
     "teams.guide.oauth-link": "Microsoft Entra アプリを登録",
@@ -33,6 +32,9 @@
     "teams.channel.send": "Teams チャンネルに投稿",
     "teams.channel.send.help": "指定した Teams チャンネルでテキストの投稿から会話を始めます。",
     "teams.channel.reply": "Teams チャンネルで返信",
-    "teams.channel.reply.help": "指定した Teams チャンネルの投稿にテキストで返信します。"
+    "teams.channel.reply.help": "指定した Teams チャンネルの投稿にテキストで返信します。",
+    "teams.does.things": "チャンネル・チャット・メッセージ",
+    "teams.does.writes": "送信と返信",
+    "teams.does.watches": "チャット一覧"
   }
 }

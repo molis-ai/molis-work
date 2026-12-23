@@ -1,6 +1,52 @@
-import { compactScript } from "./compact-script.js";
-import { sanitizeContextTools } from "./context-tools.js";
-import { FLOATING_CLIENT_SOURCE } from "./floating-source.js";
+import { clampTo, FLOATING_GAP, FLOATING_MARGIN, pickSide, pinAt, placeStacked } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { compactScript } from "./micro-rules.js";
+
+/**
+ * What a plugin may publish as its tools (`molis:context-tools`, context-toolbar §5.2): plain data with named fields. Whatever
+ * does not fit the shape is dropped, not repaired. No import and nothing outside its own body: the toolbar program
+ * carries this function as source text (`.toString()`), so the page and the unit tests run one and the same function.
+ */
+export function sanitizeContextTools(
+  raw: unknown,
+): { context_id: string; groups: Array<{ id: string; collapse?: string; items: Array<Record<string, unknown>> }> } | null {
+  type Loose = Record<string, unknown>;
+  const id = (value: unknown, pattern = /^[A-Za-z0-9_.-]+$/): string => (typeof value === "string" && pattern.test(value) ? value : "");
+  const text = (value: unknown): string => (typeof value === "string" ? value.trim() : "");
+  const offer = raw as Loose | null;
+  const context_id = offer && text(offer.context_id);
+  if (!offer || !context_id || !Array.isArray(offer.groups)) return null;
+  const groups: Array<{ id: string; collapse?: string; items: Array<Record<string, unknown>> }> = [];
+  const seen = new Set<string>();
+  for (const group of offer.groups as Loose[]) {
+    const gid = group && Array.isArray(group.items) && id(group.id);
+    if (!gid || seen.has(gid)) continue;
+    const items: Array<Record<string, unknown>> = [];
+    const ids = new Set<string>();
+    for (const item of group.items as Loose[]) {
+      const iid = item && id(item.id), label = item && text(item.label);
+      if (!iid || !label || ids.has(iid)) continue;
+      ids.add(iid);
+      const icon = id(item.icon, /^[a-z0-9-]+$/), shortcut = text(item.shortcut);
+      items.push({
+        id: iid, label, ...(icon && { icon }), ...(["B", "I", "U", "S", "H1", "H2", "H3", "A"].includes(item.glyph as string) && { glyph: item.glyph }),
+        ...(typeof item.pressed === "boolean" && { pressed: item.pressed }), ...(typeof item.disabled === "boolean" && { disabled: item.disabled }),
+        ...(shortcut && { shortcut }), ...(item.opens === "panel" && { opens: "panel" }),
+      });
+    }
+    if (!items.length) continue;
+    seen.add(gid);
+    groups.push({ id: gid, items, ...((group.collapse === "never" || group.collapse === "overflow") && { collapse: group.collapse }) });
+  }
+  return { context_id, groups };
+}
+
+/**
+ * The placement as source text, for the page programs that are strings (the toolbar next to a selection): the same functions the Pages
+ * editor imports, so there is one way to place a layer. Kept out of `floating.ts` so a bundle that takes that leaf does not also take this
+ * text. `placeStacked` (above or below, the part a toolbar needs) closes over `pick`, `clampTo`, the margin and the gap, so they come along under the names it uses.
+ */
+export const FLOATING_CLIENT_SOURCE = [`const MARGIN = ${FLOATING_MARGIN}, GAP = ${FLOATING_GAP};`, pickSide, clampTo, placeStacked, pinAt]
+  .map(part => (typeof part === "string" ? part : part.toString().replace(/^[ \t]+/gm, ""))).join("\n");
 
 /**
  * The context toolbar (context-toolbar §2, §4): one bar that sits next to what the person has in hand, in the document that owns
@@ -41,7 +87,7 @@ export const CONTEXT_TOOLBAR_STYLES = `
 .mw-ctx .mw-btn[data-emphasis=true] { color: var(--accent-strong); }
 .mw-ctx[data-tight] [data-key] { flex-shrink: 1; min-width: 44px; }
 .mw-ctx[data-tight] [data-key] > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.mw-ctx-menu, .mw-ctx-panel { overflow: auto; border: 1px solid var(--control-border); border-radius: var(--r-card, 12px); box-shadow: var(--shadow), inset 0 1px 0 var(--edge-highlight, transparent); }
+.mw-ctx-menu, .mw-ctx-panel { overflow: auto; border: 0; border-radius: var(--r-card, 12px); box-shadow: var(--shadow), inset 0 1px 0 var(--edge-highlight, transparent); }
 .mw-ctx-menu { z-index: 52; min-width: 200px; max-height: 45dvh; padding: 6px; }
 .mw-ctx-menu__item { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; width: 100%; min-height: 34px; padding: 6px 10px; border: 0; border-radius: var(--r-control, 8px); background: transparent; color: var(--ink); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
 .mw-ctx-menu__item:hover:not(:disabled), .mw-ctx-menu__item:focus-visible { background: var(--nav-hover); outline: none; }
@@ -132,20 +178,22 @@ return out;
 };
 const menuButton = (label, items, props) => { const n = btn(label + " ▾", () => open(n, items()), { "aria-haspopup": "menu", "aria-expanded": "false", ...props }); return n; };
 // cut: the steps given up to fit the room (§6; QA-014). Each below base moves one more recommended action into 更多, one always
-// staying; base takes ✦ away (更多 has the assistant too); one past it lets the action left shorten its label and badge.
+// staying (the emphasised one, if any); base takes ✦ away (更多 has the assistant too); one past it lets the action left shorten its label and badge.
 // mark: the key the focus was on, carried through the redraws that replaced it.
 const draw = (fold, cut = 0, mark) => {
 const focused = doc.activeElement, keep = opener ? (opener.hasAttribute("data-fold") ? "[data-fold]" : "[data-more]") : "";
 if (root.contains(focused)) mark = focused.getAttribute("data-id") || focused.getAttribute("data-key");
 const base = room() <= 480 ? 2 : 3, slots = Math.max(1, base - cut), mine = tools && tools.context_id === view.context_id ? tools.groups : [], kids = [], actions = view.actions || [];
+// The recommended one is on the bar whatever its place: past the last slot, it takes that slot.
+const top = actions.findIndex((a) => a.emphasis), shown = top < slots ? actions.slice(0, slots) : [...actions.slice(0, slots - 1), actions[top]];
 if (mine.length) {
 const wrap = h("div", { class: "mw-ctx__tools", role: "group", "aria-label": readText("workbench.context-toolbar.tools") }), folded = [];
 for (const g of mine) { if (fold && g.collapse === "overflow") folded.push(...g.items.map((i) => { const n = tool(g, i, true); n.setAttribute("role", "menuitem"); return n; })); else wrap.append(...g.items.map((i) => tool(g, i))); }
 if (folded.length) wrap.append(menuButton(readText("workbench.context-toolbar.format"), () => folded, { "data-fold": "" }));
 kids.push(wrap);
 }
-for (const a of actions.slice(0, slots)) { const n = btn(a.label, () => host.choose(a.key), { "data-key": a.key, "data-emphasis": String(!!a.emphasis), title: a.hint || "" }); if (a.badge) n.append(h("small", { class: "mw-ctx__badge", text: a.badge })); kids.push(n); }
-const extra = actions.slice(slots);
+for (const a of shown) { const n = btn(a.label, () => host.choose(a.key), { "data-key": a.key, "data-emphasis": String(!!a.emphasis), title: a.hint || "" }); if (a.badge) n.append(h("small", { class: "mw-ctx__badge", text: a.badge })); kids.push(n); }
+const extra = actions.filter((a) => !shown.includes(a));
 if (extra.length || view.more?.length || view.assistant) kids.push(menuButton(readText("workbench.context-toolbar.more"), () => more(extra), { "data-more": "" }));
 if (view.assistant && cut < base) {
 const label = readText("workbench.context-toolbar.assistant");

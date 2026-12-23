@@ -1,85 +1,86 @@
-# 交付物身份与版本
+# Artifact identity and versions
 
-保存两套固定版本：成果库（人要留存、引用的版本）与过程项（插件之间交接的数据），各自带身份、版本、内容引用、隐私范围与生产者信息，让它们能被精确引用和读取。
+Stores two sets of fixed versions: the Artifacts library (versions that people want to keep and reference) and process items (data handed over between plugins). Each carries an identity, a version, a content reference, a privacy scope and producer information, so that they can be referenced and read precisely.
 
-包名：`@molis-ai/molis-work-module-artifacts`。工作区内部包，通过仓库构建和 Host 装配使用。
+Package name: `@molis-ai/molis-work-module-artifacts`. It is an internal workspace package, used through the repository build and Host assembly.
 
-## 一次典型调用
+## A typical call
 
-ArtifactsModule（成果库）与 ProcessItemsModule（过程项）通过 query/commands 发布和读取；每一版有自己的 `version_uuid`，成果库以外一律用它引用；`artifact_id`（成果线）和 `version`（第几版）只用于显示和分组。插件自己存的版本在这里只有索引行，从主人重建。内容服务保存规范化的 opaque JSON 或经存储端口验证的外部内容引用。
+ArtifactsModule (the Artifacts library) and ProcessItemsModule (process items) publish and read through query/commands. Every version has its own `version_uuid`, and everything outside the Artifacts library references it by that. `artifact_id` (the artifact line) and `version` (which version number) are used only for display and grouping. Every version in the Artifacts library is a reference to a body: a version a plugin stores itself has only an index row here and is rebuilt from its owner. For a file the person imported and a version restored from a work asset package, the Artifacts library itself puts the body in the Home's blob store. Only process items store normalized opaque JSON in the row.
 
-## 从哪里读代码
+## Where to read the code
 
-公开入口是 [src/index.ts](src/index.ts)。生产调用使用包名或 package.json 声明的子路径；下列链接用于定位实现，不是深层导入示例。
+The public entry is [src/index.ts](src/index.ts). Production callers use the package name or the subpaths declared in package.json; the links below are for locating the implementation and are not examples of deep imports.
 
-| 文件 | 用途 |
+| File | Purpose |
 | --- | --- |
-| [src/index.ts](src/index.ts) | ArtifactsModule、ProcessItemsModule |
-| [src/service.ts](src/service.ts) | 身份与版本写入规则 |
-| [src/content.ts](src/content.ts) | opaque 内容处理 |
-| [src/repository.ts](src/repository.ts) | 记录与查询 |
-| [src/replication.ts](src/replication.ts) | 个人空间内嵌固定版本的可移植协议、校验与原子恢复 |
-| [src/replication-journal.ts](src/replication-journal.ts) | owner 选择业务表与稳定标识，Host 注入通用事务队列操作 |
+| [src/index.ts](src/index.ts) | ArtifactsModule, ProcessItemsModule |
+| [src/service.ts](src/service.ts) | Identity and version write rules |
+| [src/repository.ts](src/repository.ts) | Records, queries, and in-process commit notifications (`onVersionStoreWrite`) |
+| [src/replication.ts](src/replication.ts) | Portable protocol, validation, atomic restore, and transactional sync journal triggers for fixed versions embedded in the personal space |
+| [src/library-bodies.ts](src/library-bodies.ts) | Opaque content normalization, digests, domain UUIDs, library-kept bodies and large originals (>6 MB), asset registration, and per-line write serialization |
+| [src/registration.ts](src/registration.ts) | Input validation, registration normalization, consumption compatibility, and index rows for owner-kept versions |
+| [src/sync-content.ts](src/sync-content.ts) | Encoding for Artifacts library sync: an artifact line carries the bodies and large originals the library stores itself as attachments; on read it checks the digest and size, and on receipt it stores the body first and then writes the row |
 
-可对照现有调用方 [plugins/native/goals/src/plugin.ts](../../plugins/native/goals/src/plugin.ts) 阅读装配方式。
+To see how it is assembled, read the existing caller [plugins/native/goals/src/plugin.ts](../../plugins/native/goals/src/plugin.ts).
 
-## 接入与边界
+## Integration and boundaries
 
-导入回执的 `text_available` 只由本次固定版本的正文推导。原件保存成功可以没有正文（音视频只保存原件，不转写正文）；消费者必须据此判断是否读到正文。失败后重试仍走同一导入、同正文版本复用（QEA-27/28）。
+The `text_available` of an import receipt is derived only from the body of this fixed version. A saved original may have no body (audio and video save only the original and are not transcribed into a body); consumers must use it to judge whether they got a body. A retry after a failure still goes through the same import, and the same body version is reused (QEA-27/28).
 
-`artifacts.import.file/external` 的 `warnings` 为绑定了 Workbench 词包的 `OwnedTextRef[]`，页面在显示时翻译。导入的固定成果现在写 schema 2，payload 只存键与参数。已有 schema 1 保留原 payload 和内容摘要，可继续预览、下载及交给声明支持的插件。本人重导旧来源会追加 schema 2，随后相同的当前格式可复用。验收见 [QEA-79/80](../../specs/quality-experience-audit/spec.md#第三十四批导入警告按显示语言呈现固定版本保留原文qf-15)。
+The `warnings` of `artifacts.import.file/external` are `OwnedTextRef[]` bound to the Workbench dictionary, and the page translates them when it shows them. An imported fixed artifact writes `IMPORTED_DOCUMENT_SCHEMA_VERSION` (1), and warnings in the body store only keys and arguments. Before 1.0 there is no old format to support. For acceptance see [QEA-79/80](../../specs/quality-experience-audit/spec.md#第三十四批导入警告按显示语言呈现固定版本保留原文qf-15).
 
-平台不解释 Plugin 自定义 payload，也不凭旧字符串虚构 Artifact。个人范围是默认路径，Team 共享需要授权；缺少兼容消费者时仍可作为 opaque 数据读取。
+The platform does not interpret a plugin's custom payload, and it does not invent an Artifact from an old string. The personal scope is the default path, and Team sharing needs authorization. Without a compatible consumer, the data can still be read as opaque data.
 
-个人同步按身份打包全部固定 inline 版本。`createArtifactReplication` 与 `createProcessItemReplication` 复用同一个私有版本引擎，按 `visibility`（`'library'` / `'internal'`）读写合一的 `artifacts` / `artifact_versions` 表（D2-01）；过程项不因同步进入成果库。`validateArtifactReplication` / `validateProcessItemReplication` 为可信 Host 在创建目标项目之前校验完整内容，校验本身不写库。两集合各自选择、各有日志和游标，不使用生产者名单猜测覆盖。
+Personal sync packs all fixed versions by identity: process items carry their content, and the Artifacts library carries only the versions with a body it stores itself (references), with the body as an attachment. `createArtifactReplication` and `createProcessItemReplication` reuse the same private version engine and read and write the combined `artifacts` / `artifact_versions` tables by `visibility` (`'library'` / `'internal'`) (D2-01). Process items do not enter the Artifacts library through sync. `validateArtifactReplication` / `validateProcessItemReplication` let the trusted Host validate the full content before it creates the target project; validation itself writes no database. The two collections each choose, each have their own log and cursor, and do not guess an overwrite from a list of producers.
 
-成果的 `createArtifactSyncContent` 把导入文件原始字节和较大正文投影为私有 R2 引用；过程项经共同 JSON/R2 codec 携带完整正文，最终均交回本 owner 事务恢复。同版本正文、来源身份和历史时间不能覆盖，归档/不可用变更经过 owner 命令并记录事件。外部内容引用和设备 file/blob 链接仍拒绝；完整聚合最多 100000000 字节，网络元信息仍受 512 KiB 限制。恢复不安装或启动生产者，不为固定计划补审批。数据库收发游标与队列仍归通用同步层；本 Module 不发网络请求，也不解释插件私有草稿。
+For artifacts, `createArtifactSyncContent` makes the bodies the Artifacts library stores itself and the imported originals over 6 MB into attachments of this sync event (private R2 references). An artifact line always travels this way; a row without a body it stores itself does not travel. Process items carry the whole body through the shared JSON/R2 codec. In the end everything goes back to this owner's transaction to be restored. The body of the same version, the source identity and the history time cannot be overwritten. An archive or unavailable change goes through an owner command and records an event. External content references and device file/blob links are still refused. A complete aggregate is at most 100000000 bytes, and network metadata is still limited to 512 KiB. A restore does not install or start the producer and does not add approval for a fixed plan. The database send/receive cursors and the queue still belong to the generic sync layer. This Module sends no network requests and does not interpret a plugin's private drafts.
 
-由 Local Host 装配数据库与协作端口；跨 Module 协作使用公开 Contract，不从另一 Module 深层导入实现。完整依赖见 [package.json](package.json)。
+The Local Host assembles the database and the collaboration ports. Cross-Module collaboration uses public Contracts and does not deep-import an implementation from another Module. For the full dependencies see [package.json](package.json).
 
-## 本地开发
+## Local development
 
-以下命令在**仓库根目录**执行，使用 Node.js 24+ 与仓库配置的 pnpm。首次准备运行 `pnpm install --frozen-lockfile` 和 `pnpm build`；之后可单独检查此包。
+Run the commands below in the **repository root**, with Node.js 24+ and the pnpm the repository configures. For first-time setup, run `pnpm install --frozen-lockfile` and `pnpm build`; after that you can check this package alone.
 
 ```bash
 pnpm --filter @molis-ai/molis-work-module-artifacts typecheck
 pnpm --filter @molis-ai/molis-work-module-artifacts build
 ```
 
-已有行为示例与回归：[artifacts-module.test.ts](../../tests/artifacts-module.test.ts)。完成上述构建后运行：
+Examples of existing behavior and regressions: [artifacts-module.test.ts](../../tests/artifacts-module.test.ts). After the build above, run:
 
 ```bash
 node scripts/run-tests.mjs tests/artifacts-module.test.ts
 ```
 
-阅读测试中的输入与断言，可以看到接入方式、结果和错误分支。
+Read the inputs and assertions in the test to see how to attach, what results come back and the error branches.
 
-## 开发要求
+## Development requirements
 
-- 负责：成果库与过程项的身份、版本、类型、内容引用、范围与来源。
-- 不负责：插件实现、跨对象关系、传输回执、插件私有草稿。
-- 公开入口：`@molis-ai/molis-work-module-artifacts`（`src/index.ts`，经 `dist` 导出，不深入 `src/` 导入）；合同 `@molis-ai/molis-work-contracts/modules/artifacts`。
-- 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-plugin-sdk`（只取 `whole-units` 的整字截，与其它层同一份规则）。方向：只依赖 contracts/modules、contracts/services、kernel 与公开 SDK；不导入另一个 Module 的实现或 Store（[包边界规则](../../docs/system/PACKAGE-BOUNDARIES.md)第 1 节）。
-- 不变量：
-  - Repository 只由包内装配；成果与过程项的 Module、service/query/commands 不提供 `repository` 成员，调用方通过业务服务发布和读取固定版本。
-  - 错误由本包声明并抛出共同 `ActionError`，Host 不注入错误工厂；现行码、消息、详情与响应分类随 owner 保持。
-  - 同一成果线、同一版号的相同重放幂等，不同内容不能覆盖；不维护 canonical head。
-  - 没有兼容消费者时仍能保存、同步和重放。
-  - 版本的生产者（`actor_id`，记为 `created_by`）与归属（`owner_actor_id`，缺省为生产者）分开。装配时给了 `homeOwner` 的 Home 里，个人成果一律归这个人：已存的、归在某个行为者名下的身份读作这个人的，不迁移；给个人成果写别的 owner 报 `artifacts.artifact.owner_invalid`。`team_project` 与过程项不适用。
-  - 只有用户在插件里明确共享，或 Team 插件已获授权，才能注册 `team_project` 版本。
-  - 事件日志（`events` 表）是 storage 的：事件追加和读游标都经装配时传入的 `appendEvent`、`eventCursor`（宿主传 storage 的日志函数），包内不写 `events` 的 SQL，`pnpm health:check` 的 `table-owners` 门禁守着。
-  - 写入一个成果或过程项版本后，本进程里看同一个库文件的观察者会被告知（`committed.ts` 的 `onVersionStoreWrite`，W4-09）；写在别人开的事务里时，等那个事务结束（提交或回滚）再告知，观察者自己读日志判断有没有新东西。别的进程写的不告知，由观察者的低频兜底读到。
-  - 一个项目库只有一份成果服务：`projectVersionStores(options)` 按项目库缓存一对 `ArtifactsModule` 与 `ProcessItemsModule`，Host 里要成果服务的地方（项目 Runtime、已装插件的宿主、Feed）都取它，事件追加、`homeOwner`、已声明类型的检查只接一次，先到的调用方的端口为准，后来的只补它没给的。源码里 `new ArtifactsModule(` 只在这个工厂和恢复用的 `restoreVersionStores`（单独一对，不进共享缓存，其 `declared` 检查是唯一允许收下本项目没装的产出者的，S-81）里出现（`tests/project-version-stores.test.ts`）。
-  - 插件读自己的成果线（`head`、`readOwn`）与过程项同一条身份口径（`plugin-operations.ts` 的 `ownsRecord`）：记录的 `producer_plugin_id` 与 `producer_binding_signature` 必须同时等于调用方 Manifest 的插件 UUID（平台给每个版本盖的绑定就是生产者的 UUID，决定 70），绑定不是这个 UUID 的记录读不到，拒 `artifacts.plugin_denied`；成果库的类型名称同样只向绑定是生产者 UUID 的版本借（`apps/local-host/src/artifact-display-words.ts`）；过程项的个人版本另比 owner（记录它的行为人），成果的个人版本归 Home 的人，不比记录者。身份取自调用上下文，不取输入。
-- 改动后必跑：`node scripts/run-tests.mjs tests/artifacts-module.test.ts tests/artifacts-actions.test.ts tests/plugin-artifact-client.test.ts tests/personal-artifact-owner.test.ts tests/plugin-platform-composition.test.ts tests/security-invariants-process-items-sync.test.ts`
-- 相关手册：[docs/modules/artifacts.md](../../docs/modules/artifacts.md)；通用要求见 [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../docs/system/DEVELOPMENT-REQUIREMENTS.md)。
+- Owns: the identity, version, type, content reference, scope and source of the Artifacts library and process items.
+- Does not own: plugin implementations, cross-object relations, transport receipts, plugin private drafts.
+- Public entry: `@molis-ai/molis-work-module-artifacts` (`src/index.ts`, exported through `dist`; do not import into `src/`); contract `@molis-ai/molis-work-contracts/modules/artifacts`.
+- Depends on: `@molis-ai/molis-work-contracts`, `@molis-ai/molis-work-plugin-sdk` (takes only the whole-character truncation of `whole-units`, the same rule as other layers). Direction: it depends only on contracts/modules, contracts/services, the kernel and the public SDK, and imports no other Module's implementation or Store ([package boundary rules](../../docs/system/PACKAGE-BOUNDARIES.md) section 1).
+- Invariants:
+  - The Repository is assembled only inside the package. The Modules, service/query/commands of artifacts and process items offer no `repository` member; callers publish and read fixed versions through the business services.
+  - Errors are declared and thrown by this package as the shared `ActionError`, and the Host injects no error factory. The current codes, messages, details and response classes stay with the owner.
+  - Replaying the same thing for the same artifact line and the same version number is idempotent, and different content cannot overwrite it. No canonical head is kept.
+  - Every version in the Artifacts library is a reference (batch 111-3b): either a version the owner stores itself or a body the Artifacts library stores itself. The create-table constraint of `artifact_versions` lets only process items (`visibility = 'internal'`) store content in the row, and an artifact registered with inline content is refused with `artifacts.artifact.content_invalid`.
+  - Without a compatible consumer, it can still save, sync and replay.
+  - A version's producer (`actor_id`, recorded as `created_by`) and its ownership (`owner_actor_id`, defaulting to the producer) are separate. In a Home assembled with `homeOwner`, personal artifacts always belong to that person: an identity that was stored under some actor is read as the person's, with no migration. Writing a different owner on a personal artifact fails with `artifacts.artifact.owner_invalid`. `team_project` and process items do not apply.
+  - A `team_project` version can be registered only when the person explicitly shares it in a plugin or a Team plugin has been authorized.
+  - The event log (the `events` table) belongs to storage. Event appends and read cursors both go through `appendEvent` and `eventCursor` passed in at assembly (the Host passes storage's log functions). The package has no SQL for `events`, and the `table-owners` guardrail of `pnpm health:check` guards this.
+  - After an artifact or process item version is written, observers in this process that watch the same database file are notified (`onVersionStoreWrite` in `repository.ts`, W4-09). When the write happens inside a transaction someone else opened, the notification waits until that transaction ends (commit or rollback), and the observer reads the log itself to judge whether anything is new. Writes by other processes are not notified; the observer's low-frequency fallback read picks them up.
+  - An open project database has only one artifact service. When the project Runtime opens a database, it opens a pair of `ArtifactsModule` and `ProcessItemsModule` with `projectVersionStores(options)`. The Host's actions, the plugin platform and the hosts of installed plugins all take writes from the Runtime through this pair, and the event append, `homeOwner` and the check of declared types are wired once. This package does not cache per database. A caller that opens a database of its own to read or restore opens a pair of its own with it. The `declared` check passed in at restore is the only one allowed to accept a producer that this project has not installed (S-81). `new ArtifactsModule(` appears in the source only in this factory (`tests/project-version-stores.test.ts`).
+  - A plugin reading artifacts it produced itself (`content` on a version it produced) uses the same identity rule as process items (`ownsRecord` in `plugin-client.ts`). The record's `producer_plugin_id` and `producer_binding_signature` must both equal the plugin UUID in the caller's Manifest (the binding the platform stamps on every version is the producer's UUID, decision 70). A record whose binding is not this UUID cannot be read and is refused with `artifacts.plugin_denied`. The type names of the Artifacts library are likewise borrowed only from versions whose binding is the producer's UUID (`apps/local-host/src/artifact-type-registry.ts`). A personal version of a process item also compares the owner (the actor who recorded it), while a personal version of an artifact belongs to the Home's person and does not compare the recorder. The identity comes from the call context, not from the input.
+- Run after a change: `node scripts/run-tests.mjs tests/artifacts-module.test.ts tests/artifacts-actions.test.ts tests/plugin-artifact-client.test.ts tests/personal-artifact-owner.test.ts tests/plugin-platform-composition.test.ts tests/security-invariants-process-items-sync.test.ts`
+- Related handbooks: [docs/modules/artifacts.md](../../docs/modules/artifacts.md); for the general requirements see [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../docs/system/DEVELOPMENT-REQUIREMENTS.md).
 
-## 进一步阅读
+## Further reading
 
-- [职责与接入说明](../../docs/modules/artifacts.md)
-- [架构与当前实现索引](../../docs/SSOT-MATRIX.md)
+- [Responsibilities and integration notes](../../docs/modules/artifacts.md)
+- [Architecture and current implementation index](../../docs/SSOT-MATRIX.md)
 
+The notes above track the scope of the architecture implementation. Current behavior is defined by this package's public entry, its callers and the matching tests.
 
-上述状态用于追踪架构实现范围；当前行为以本包公开入口、调用方和对应测试为准。
-
-“被谁引用”按声明链接种类（Manifest `artifacts.links`）的插件分组，输入、产出及提议均由声明方的 `link_subjects` 动作以当前调用者身份给出名称和打开位置；答不出名称时只显示对象id，未识别的其他引用仍计数。平台成果界面消费这个模型，事实与权限仍由各自owner管理。
+"Referenced by" groups the plugins that declare link kinds (Manifest `artifacts.links`). For inputs, outputs and proposals, the declaring plugin's `link_subjects` action gives the name and the open location under the current caller's identity. When it cannot give a name, only the object id is shown, and other references that are not recognized are still counted. The platform artifact UI consumes this model, while the facts and permissions are still managed by their own owners.

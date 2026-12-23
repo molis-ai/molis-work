@@ -11,7 +11,8 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { ensureStorageSpace, personalStorageSpace } from '@molis-ai/molis-work-storage';
-import { runWithLocale, pluginInstallActions, pluginSyncDatabaseDeclaration, MolisWorkLocalHost, discoverRuntimeSyncCollections, molisWorkHostProjectReference } from '@molis-ai/molis-work-app-local-host';
+import { pluginInstallActions, pluginSyncDatabaseDeclaration, MolisWorkLocalHost, discoverRuntimeSyncCollections, molisWorkHostProjectReference } from '@molis-ai/molis-work-app-local-host';
+import { runWithLocale } from '@molis-ai/molis-work-host-base';
 import { withMolisWorkProjectCatalog } from '@molis-ai/molis-work-app-desktop';
 import { LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from '@molis-ai/molis-work-contracts/platform/actions';
 import { createPersonalNotesSample } from '../examples/personal-sync-plugin/plugin.js';
@@ -123,13 +124,13 @@ test('S-136 PCSYNC-01/25 project instances keep identical local keys separate th
 
 // PCSYNC-25: the same author source runs with only packed public packages, outside the workspace resolver.
 test('an independently packed SDK sample installs in clean developer folders and keeps real Home activations separate',{timeout:90000},async t=>{
- const {execFileSync}=await import('node:child_process'),{copyFileSync,mkdirSync,readFileSync}=await import('node:fs'),{pathToFileURL,fileURLToPath}=await import('node:url');
+ const {execFileSync}=await import('node:child_process'),{cpSync,mkdirSync,readFileSync}=await import('node:fs'),{pathToFileURL,fileURLToPath}=await import('node:url');
  const root=mkdtempSync(join(tmpdir(),'sync-public-distribution-')),activeHosts:MolisWorkLocalHost[]=[];t.after(async()=>{try{for(const host of activeHosts)await host.close();}finally{rmSync(root,{recursive:true,force:true});}});const source=fileURLToPath(new URL('../',import.meta.url)),project=join(root,'author');mkdirSync(project);
- for(const file of ['plugin.ts','build.mjs','package.json','README.md'])copyFileSync(join(source,'examples/personal-sync-plugin',file),join(project,file));
+ for(const file of ['plugin.ts','build.mjs','package.json','README.md','locales'])cpSync(join(source,'examples/personal-sync-plugin',file),join(project,file),{recursive:true});
  for(const name of ['contracts','plugin-sdk'])execFileSync('pnpm',['--dir',join(source,'packages',name),'pack','--pack-destination',root,'--json'],{stdio:'pipe'});
  execFileSync('npm',['install','--offline','--ignore-scripts','--no-audit','--no-fund','--cache',join(root,'cache'),join(root,'molis-ai-molis-work-contracts-0.0.0.tgz'),join(root,'molis-ai-molis-work-plugin-sdk-0.0.0.tgz')],{cwd:project,stdio:'pipe'});
  execFileSync(process.execPath,['build.mjs'],{cwd:project,stdio:'pipe'});const packed=JSON.parse(execFileSync('npm',['pack','--ignore-scripts','--json','--pack-destination',root],{cwd:project,encoding:'utf8'}));
- assert.deepEqual(packed[0].files.map((file:{path:string})=>file.path).sort(),['README.md','manifest.json','package.json','plugin.js']);
+ assert.deepEqual(packed[0].files.map((file:{path:string})=>file.path).sort(),['README.md','locales/en.json','locales/ja.json','locales/zh.json','manifest.json','package.json','plugin.js']);
  const module=await import(pathToFileURL(join(project,'plugin.js')).href),definition=module.default as PluginDefinition;
  assert.deepEqual(JSON.parse(readFileSync(join(project,'manifest.json'),'utf8')),definition.manifest);assert.doesNotMatch(readFileSync(join(project,'plugin.js'),'utf8'),/from ['"](?:@molis-ai\/molis-work-(?:storage|app|service|plugin-runtime)|@prologue)/);
  const space=personalStorageSpace('https://auth.example.test','work','distribution-user'),homes=['a','b'].map(name=>join(root,name));homes.forEach(home=>ensureStorageSpace(home,space));
@@ -166,7 +167,7 @@ test('S-136 A6 a newly installed declaration replicates between two databases an
       return { actions: [
         { capability_id: ${JSON.stringify(PACKAGE_ACTIONS.list)}, handle: () => database.all('SELECT id,text FROM notes ORDER BY id') },
         { capability_id: ${JSON.stringify(PACKAGE_ACTIONS.add)}, async handle(caller, {id, text}) {
-          await database.transaction(() => caller.beforeEffect(), tx => text === null
+          await database.transaction(tx => text === null
             ? tx.run('DELETE FROM notes WHERE id=?', [id])
             : tx.run('INSERT INTO notes(id,text,project_id) VALUES (?,?,?) ON CONFLICT(id) DO UPDATE SET text=excluded.text', [id,text,project_id]));
           return true;
@@ -308,4 +309,65 @@ test('S-136 A6 a declaration cannot claim the platform journal as a business col
     aggregates:[{kind:'entry', table:'events', columns:['id','payload'], children:[]}],
   }]}};
   assert.throws(() => pluginSyncDatabaseDeclaration(manifest, partition), {code:'actions.forbidden'});
+});
+
+test('PR-42 / P0-32: bindRuntimeSyncCollection forwards binding.locate and scopeRuntimeReplica prefixes project links', async t => {
+  const { bindRuntimeSyncCollection } = await import('@molis-ai/molis-work-module-sync-replication');
+  const { runtimeSyncRegistration } = await import('@molis-ai/molis-work-app-local-host');
+  const { pluginManifestDigest } = await import('@molis-ai/molis-work-plugin-runtime');
+  const root = mkdtempSync(join(tmpdir(), 'sync-locate-pr42-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const space = personalStorageSpace('https://auth.example.test', 'work', 'alice');
+  ensureStorageSpace(root, space);
+
+  const pluginId = '00000000-0000-4000-8000-000000000042';
+  const manifest = {
+    plugin_uuid: pluginId, name: 'Locate Probe',
+    publisher: { publisher_id: 'molis' }, entrypoints: [{ deployment: 'local' as const, entrypoint: './index.js' }],
+    permissions: [{ permission: 'storage:private', reason: 'sync' }],
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+    sync: { protocol_version: 1 as const, collections: [{ id: 'notes', title: 'Notes', schema_version: 1, requires: [] }] },
+  };
+  const digest = pluginManifestDigest(manifest);
+  const installRecord = {
+    install_id: 'inst-42', plugin_id: pluginId, deployment: 'local' as const, state: 'running' as const,
+    installation_generation: 1, package_digest: digest, grants: ['storage:private'],
+    installed_at: '2026-12-19T00:00:00.000Z', updated_at: '2026-12-19T00:00:00.000Z',
+    recovery_count: 0, last_error_code: null, execution: 'sandbox' as const,
+  };
+  const makeReplica = (locateFn?: (key: string) => string | null) => ({
+    authorizeKey() {}, next: () => null, acknowledge() {}, receive() {}, cursor: () => 0,
+    counts: () => ({ pending: 0, conflicts: 0, waiting: 0 }), conflicts: () => [], resolve() {},
+    ...(locateFn ? { locate: locateFn } : {}),
+  });
+  const bindingLocate = (key: string) => key === 'abs' ? '/projects/already/?openPlugin=other' : `/?openPlugin=${pluginId}&openRecord=${encodeURIComponent(key)}`;
+  const instance = {
+    install_id: 'inst-42', active: () => true,
+    contribution: { sync: [{ collection_id: 'notes', replica: makeReplica(), locate: bindingLocate }] },
+  };
+  const bound = await bindRuntimeSyncCollection(
+    {
+      manifest: (id: string) => id === pluginId ? manifest : undefined,
+      enabledPluginIds: () => [pluginId],
+      ensureStarted: async () => instance as never,
+    } as never,
+    pluginId,
+    'notes',
+    { authorize() {}, record: () => installRecord as never },
+  );
+  assert.ok(bound);
+  assert.equal(bound.replica.locate?.('n1'), `/?openPlugin=${pluginId}&openRecord=n1`);
+
+  // Non-null projectId prefixes /?... links with /projects/<encoded>; leaves /projects/... untouched.
+  const projectReg = runtimeSyncRegistration(root, space.spaceId, [{ projectId: 'proj/1', binding: bound }], () => {});
+  projectReg.withReplica(replica => {
+    assert.equal(replica.locate?.(JSON.stringify(['proj/1', 'n1'])), `/projects/proj%2F1/?openPlugin=${pluginId}&openRecord=n1`);
+    assert.equal(replica.locate?.(JSON.stringify(['proj/1', 'abs'])), '/projects/already/?openPlugin=other');
+  });
+
+  // Null projectId leaves /?... links untouched.
+  const homeReg = runtimeSyncRegistration(root, space.spaceId, [{ projectId: null, binding: bound }], () => {});
+  homeReg.withReplica(replica => {
+    assert.equal(replica.locate?.(JSON.stringify([null, 'n1'])), `/?openPlugin=${pluginId}&openRecord=n1`);
+  });
 });

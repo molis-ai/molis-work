@@ -19,7 +19,7 @@
 | [Design System](../../packages/design-system/README.md)、[字体](../../packages/design-system/src/typeface.ts)、[偏好](../../packages/design-system/src/preferences.ts) | 生产基线为 Soft Workbench，已有系统字体/离线后备和设备侧明暗、密度、终端明暗；尚无可选字体方案及 Home 自定义皮肤库 |
 | 组件目录（`packages/design-system/src/plugin-components.ts`，已删除）、生成插件渲染器（`packages/design-system/src/plugin-component-client.ts`，已删除） | 标准板与 Builder 已共享组件能力；现存局部样式尚不能据此视为已完整适配，生成插件仍有固定中文 |
 | [语言入口](../../apps/workbench/src/i18n.ts)、[切换路由](../../apps/local-host/src/web-server.ts)、[起草时的词典](https://github.com/molis-ai/molis-work/blob/9da1808334da/apps/workbench/src/i18n/en.ts) | 当时仅中英文，Cookie/浏览器语言/中文默认值决定语言；中文原文作键，词典在代码中合并，切换跳转重绘，缺词回退中文 |
-| [稳定翻译键约定](../../apps/workbench/README.md#界面文字稳定键和翻译检查)、[BL-125](../BACKLOG.md) | 按文案主人组织稳定键已是既定方向；当时主翻译运行时尚未接通对应能力，部分 Builder、目录和嵌入文案未完整覆盖 |
+| [稳定翻译键约定](../../apps/workbench/README.md#integration-and-boundaries)、[BL-125](../BACKLOG.md) | 按文案主人组织稳定键已是既定方向；当时主翻译运行时尚未接通对应能力，部分 Builder、目录和嵌入文案未完整覆盖 |
 | [个人助理](../../apps/local-host/src/assistant/assistant-service.ts) | 已有 Skill 发现与按需读取机制；需要内置外观制作 Skill 及真实文件/校验/应用能力 |
 | Folio 原型（原会话的设计材料，尚未入库） | 已有独立可交互试样，尚非正式皮肤或完整系统；用户的方向是丰富协调的色彩、圆润字体和活泼感，最终视觉仍待判断 |
 
@@ -52,6 +52,16 @@
 换肤不换语言，换语言不覆盖皮肤或明确选定的字体，只按文字覆盖需要使用后备。用户界面显示具体方案、实际加载状态与后备情况，不要求用户理解内部标识。
 
 设置提供字体、皮肤、语言、明暗/密度、我的方案和预览，支持复制内置版、命名、编辑、另存、导入、导出和移除自定义方案。内置原版不可覆盖，在用或被方案引用的资源不能直接删除。没有模型时已有方案、手动编辑和确定操作仍可使用。
+
+#### 设置 › 界面与语言的选择顺序
+
+现有页面反复标出「内置」和「在用」，常驻样张里的红色报错和保存按钮容易被当作设置本身的反馈。独立页和工作台共用同一份布局。先比较皮肤，再选字体，最后调整主题、语言、密度和终端外观。
+
+- 按一骏选定的样式，宽处并排比较四款皮肤，窄处两列。用各自的配色画工作台缩略图，下沿裁切，名称在图下左对齐。整块可点，选中项用强调色描边，名称右侧打勾。推荐字体在选择字体时可见。
+- 字体沿用设置行和分段选择。保留跟随推荐、固定界面字体、单独选择等宽字体和一键恢复。点选立即应用到此 Home 的所有窗口，仍可撤销。设备偏好和语言的作用范围不变。
+- 默认显示当前组合，完整样张就地展开。列表、表单报错、按钮、正文和代码仅供查看。展开或收起不改设置，换外观时已展开的样张随之更新。
+
+只调整 Workbench 设置页的展示和措辞，沿用宿主的选择清单与实际生效的快照。保存、同步、失败恢复、字体资源和自定义方案能力不在本次调整内。构建工作台后运行 `node scripts/run-tests.mjs tests/appearance-settings.e2e.test.ts`，检查中英日、深浅色、键盘和窄屏，确认选项及样张不被裁切，恢复和撤销后的选择与实际界面一致。
 
 ### 2.3 范围边界与待明确项
 
@@ -213,7 +223,7 @@ Skill 指导助理读取规格/文件、保留约束、选择真实字体、输�
 
 | 资料 | 必须说明的影响 |
 | --- | --- |
-| [DESIGN](../../DESIGN.md)、[界面设计规范](../craft-finish/spec.md) | 区分共同质量/交互/布局要求与单个皮肤的颜色、圆角、阴影和装饰；字体选择归字体方案，语言不强迫风格改变 |
+| [DESIGN](../../DESIGN.md)、[界面设计规范](../archive/craft-finish/spec.md) | 区分共同质量/交互/布局要求与单个皮肤的颜色、圆角、阴影和装饰；字体选择归字体方案，语言不强迫风格改变 |
 | [UI Platform](../../docs/platform/UI-PLATFORM.md)、[Design System](../../packages/design-system/README.md)、[Plugin SDK](../../packages/plugin-sdk/README.md) | 文件格式的权威入口、身份/引用、视觉与字体角色、稳定文案键、加载/更新、嵌入、后备、校验和错误；内置/外部公开使用方式 |
 | [插件开发手册](../../docs/platform/PLUGIN-DEVELOPMENT.md)、[molis-plugin-dev](../../skills/molis-plugin-dev/SKILL.md) 的 [UI](../../skills/molis-plugin-dev/ui.md)、生成界面（已移除路径 `skills/molis-plugin-dev/generated-ui.md`） 等相关章节 | 现存与新增插件适配、组件/变体/状态、文案归属与参数、地区格式、内容边界、禁止硬编码及可运行的三项切换示例 |
 | Builder 实际挂载章节 | 设计、体验、代码、界面与复查阶段真正收到适用规则及版本，生成/修订/验证符合当前文件合同，不能只改未进入上下文的正文 |

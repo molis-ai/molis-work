@@ -36,7 +36,7 @@
 | **`subjects`** | `{ kind, id, version? }[]`，见[现行上报合同](../../packages/contracts/src/services/observation.ts) | [工作台搜索](../../docs/horizontal/observation.md#integration)目前只列前 16 个对象，这是该入口的限制。读取时核对对象及版本 |
 | **`occurred_at`** | 真实发生时间；缺省为收到时间；晚于收到时间按收到时间记并标 `clock_adjusted` | 写入方 |
 | `received_at` | 收到时间 | 采集层 |
-| `work` | `call_id`（同一次操作共用）、`invocation_id`（每次动作调用一个）、`parent_invocation_id`（发起这次调用的那次）、`runtime_session_id`；**`run_id`、`work_ref`** 由写入方给，不知道就不填，记录即「未关联」 | 前四项来自调用上下文与 kernel 的调用范围 |
+| `work` | `call_id`（同一次操作共用）、`invocation_id`（每次动作调用一个）、`parent_invocation_id`（发起这次调用的那次）、`runtime_session_id`；**`run_id`、`work_ref`** 由写入方给，不知道就不填，记录即「未关联」 | 前四项来自调用上下文与 kernel 的调用范围。63-1 起，AI 工具尝试期间产生的记录由采集层自动带上该轮 `run_id` 与 `detail.tool_call_id`；自己另有运行的记 `detail.parent_run_id`。`confirmed_by` 说明交付由别人确认，存成 `detail.confirmed_by_owner`／`confirmed_by_work_ref` |
 | **`stage`**、**`outcome`** | 阶段；结果九种：`succeeded`、`failed`、`refused`、`cancelled`、`waiting`、`no_action`、`no_response`、`taken_over`、`unknown` | 写入方 |
 | `source_class` | §5 的八类 | §5 |
 | **`conditions`** | 插件、提示词、Skill、模型的版本引用；`platform_version` 采集层盖 | 写入方给引用 |
@@ -226,7 +226,7 @@
 ### 16.1 五类记录与用途分类
 
 - **五类记录**（`OBSERVATION_RECORD_KINDS`）：`"user"`（你的操作）、`"ai"`（AI 做的事）、`"content"`（内容的变化）、`"flow"`（工作流与后台任务）、`"present"`（呈现与反馈）。每条存储记录通过纯函数映射为唯一一类（`ui.candidates*` 或 `owner.id === "assistant"`／`assistant.*` 为 `"present"`；`entry` 为 `workflow`／`schedule`／`background` 或 `owner.id` 为 `workflows`／`scheduler`／`schedule`／`connections` 为 `"flow"`；`owner.id === "agent"`／`agent.*` 或受众／入口为 `agent`／`mcp` 为 `"ai"`；插件或首次读取／补读／导入变化及插件写命令为 `"content"`；`ui.open`／`ui.dwell*`／`ui.locate` 与其余本人操作和授权为 `"user"`），保证占用按种类分色与手动清理按种类筛选完全一致。
-- **用途分类**（`OBSERVATION_USES`）：`"lookback"`（本机回看，始终 `true`）、`"assistant"`（主动助理与报告，默认 `true`）、`"evaluation"`（效果评测，默认 `true`）、`"export"`（导出与诊断包，默认 `false`）、`"upload"`（上传，本版不开放，恒为 `false`）。
+- **用途分类**（`OBSERVATION_USES`）：`"lookback"`（本机回看，始终 `true`）、`"assistant"`（主动助理与报告，默认 `true`）、`"evaluation"`（效果评测，默认 `true`）、`"export"`（导出与诊断包，默认 `false`）、`"upload"`（上传，本版不开放，恒为 `false`）、`"statistics"`（本人的「用量与费用」，75-A，默认 `false`，只有本人明确开启才算，其他用途开着不代表同意）。
 
 ### 16.2 公开动作清单（`system.observation`）
 
@@ -235,11 +235,12 @@
 | 动作 | 方向与效果 | 受众 | 输入要点 | 输出要点 |
 | --- | --- | --- | --- | --- |
 | `observation.records.query@1` | `query` / `read` | `user,agent,workflow,plugin,mcp` | `use?`、`project_id?`、`all_projects?`、`work_ref?`、`call_id?`、`invocation_id?`、`runtime_session_id?`、`run_id?`、`subject?`、`fact?`、`owner_kind?`、`owner_id?`、`entry?`、`actor_id?`、`outcomes?`、`source_classes?`、`include_simulated?`、`kinds?`、`since?`、`until?`、`platform_version?`、`after_seq?`、`limit?`、`resolve_subjects?` | `records`（含 `kind`、`late`、`subject_status?`）、`next_seq`、`has_more`、`recording`（含 `state`、`paused_at?`、`complete_since`） |
+| `observation.records.summarize`（63-1） | `query` / `read` | `user,agent,workflow,plugin,mcp` | 同 `records.query` 的筛选条件，另有 `tool_call_id?`、`group_by?`、`time_zone?`、`record_sets?` | `totals`、`groups`（工具尝试、动作、模型请求、Skill 阶段、业务成果）、`gaps`、`recording`。规则见[统一汇总](../../docs/horizontal/observation.md#summarize)；默认不含模拟来源 |
 | `observation.evidence.get@1` | `query` / `read` | `user,agent,workflow,plugin,mcp` | `record_id`、`role?`、`use?` | `record_id`、`items`（每项 `status: "available" \| "owner_ref" \| "missing"`，快照解封后给 `text`、`media_type`、`bytes`、`redacted`；主人引用给 `owner_resolvable`；缺失给七种 `reason` 之一） |
 | `observation.evidence.list@1` | `query` / `read` | `user,agent,workflow,plugin,mcp` | `record_ids`（1～100 条）、`role?`、`use?` | `records`（按请求顺序、去重，每项同 `evidence.get` 的输出；每条记录照 `evidence.get` 核对用途、项目与模拟来源，任一条被拒整次拒绝，见 [#2934](https://github.com/molis-ai/molis-work/pull/2934)） |
 | `observation.coverage.get@1` | `query` / `read` | `user,agent,workflow,plugin,mcp` | `use?`、`project_id?`、`all_projects?`、`scope_filter?`、`platform_version?`、`since?`、`until?` | `recording`、`entries`（合并 `OBSERVATION_COVERAGE_PLAN` 与库内 `coverage`）、`gaps`、`versions`、`activity_summary`（区分「无活动」与「缺数据」） |
 | `observation.settings.get@1` | `query` / `read` | `user` | 无 | `recording`、`uses`、`retention`（含 `mode`、三项 `requirements`、`shortfall`、上次清理摘要）、`space_reminder_bytes`、`evaluation_holds` |
-| `observation.settings.set@1` | `command` / `write` | `user` | `paused?`、`uses?`（`assistant?`、`evaluation?`、`export?`）、`retention_mode?`、`space_reminder_bytes?` | 更新后的 `ObservationSettingsView` |
+| `observation.settings.set@1` | `command` / `write` | `user` | `paused?`、`uses?`（`assistant?`、`evaluation?`、`export?`、`statistics?`）、`retention_mode?`、`space_reminder_bytes?` | 更新后的 `ObservationSettingsView` |
 | `observation.space.get@1` | `query` / `read` | `user` | 无 | `total_bytes`、`total_records`、`total_snapshots`、`by_kind`（五类记录＋`files`）、`reminder_bytes`、`reminder_status`（`none \| ok \| near \| exceeded`）、`write_failure` |
 | `observation.cleanup.preview@1` | `query` / `read` | `user` | `time_range`（`before_90d \| before_30d \| before_7d \| custom`）、`before?`、`since?`、`until?`、`project_id?`、`kinds?` | `scope`、`matching_records`、`estimated_freed_bytes`、`unreferenced_snapshots`、`preserved`、`impacts` |
 | `observation.cleanup.apply@1` | `command` / `write` | `user` | 同 `cleanup.preview@1` | `deleted_records`、`deleted_snapshots`、`freed_bytes`、`gap_recorded`、`cleaned_at` |
@@ -250,8 +251,8 @@
    - 在项目上下文调用时，非 `user` 受众只能读当前 `context.project_id` 的记录；请求 `all_projects: true` 或其他 `project_id` 一律拒 `observation.forbidden`。
    - `all_projects: true`（或跨项目列表）仅对 `user` 受众开放，可访问的项目集合由宿主在每次调用时根据当前项目目录现算（排除正在关闭或已删除的项目），不信调用方传入的名单。
 2. **用途开关即时阻断（OCL-11）**：
-   - 非 `user` 受众默认 `use = "assistant"`，且不得传 `use: "lookback"`（传 `"lookback"` 拒 `observation.forbidden`）。
-   - 当某项用途为 `false`（如关掉 `assistant`、`evaluation`、`export`，或任何调用方传 `upload`）时，`observation.records.query@1`、`observation.evidence.get@1`、`observation.coverage.get@1` 对该 `use` 立即拒 `observation.use_disabled`。即使消费者此前缓存了 `record_id` 或 `digest`，关掉开关后调 `observation.evidence.get@1` 同样被拒。
+   - 非 `user` 受众默认 `use = "assistant"`，且不得传 `use: "lookback"` 或 `"statistics"`（这两项是本人自己的视图，传了拒 `observation.forbidden`）。
+   - 当某项用途为 `false`（如关掉 `assistant`、`evaluation`、`export`、`statistics`，或任何调用方传 `upload`）时，`observation.records.query@1`、`observation.records.summarize@1`、`observation.evidence.get@1`、`observation.coverage.get@1` 对该 `use` 立即拒 `observation.use_disabled`。即使消费者此前缓存了 `record_id` 或 `digest`，关掉开关后调 `observation.evidence.get@1` 同样被拒。
 3. **暂停记录（OCL-09、design §6）**：
    - 本人调 `observation.settings.set@1({ paused: true })` 时，先刷完队列中暂停前已发生的记录，记下 `paused_at`；暂停期间新的写入不再落库，所有读取动作返回的 `recording` 状态均带 `state: "paused"` 与 `paused_at`（消费者可见「记录截至何时」）；恢复记录时写入一段 `state: "by_rule", reason: "recording_paused"` 的覆盖缺口。
 4. **保留期限、手动清理与容量提醒（OCL-12、PWA-111、PWA-112）**：

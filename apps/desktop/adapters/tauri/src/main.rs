@@ -8,11 +8,17 @@ mod context_directory_files;
 mod desktop_config;
 mod drop_wheel;
 #[cfg(target_os = "macos")]
+mod drop_wheel_drawing_macos;
+#[cfg(target_os = "macos")]
 mod drop_wheel_macos;
 mod external_links;
+#[cfg(target_os = "macos")]
+mod hand_over;
 mod host_log;
 mod host_port;
 mod loopback_http;
+#[cfg(target_os = "macos")]
+mod native_card_macos;
 mod native_language;
 mod page_files;
 mod personal_session;
@@ -96,15 +102,16 @@ const MANAGED_WEB_FAILURES_BEFORE_FALLBACK: u8 = 10;
 const HEALTH_POLL_BASE_SECS: u64 = 2;
 const HEALTH_RECOVERY_BACKOFF_MAX_SECS: u64 = 60;
 
-/// The menu-bar icon, a template image so it follows the menu bar's light or dark.
+/// The menu-bar icon, a template image so it follows the menu bar's light or dark. The menu bar draws an image taller than
+/// 22 pt at 22 pt, so 44 rows are two pixels a point and the 36 pixel wide drawing keeps its 18 pt.
 fn menu_bar_icon() -> Image<'static> {
-    const SIZE: u32 = 36;
-    let center = (SIZE as f32 - 1.0) / 2.0;
-    let mut rgba = Vec::with_capacity((SIZE * SIZE * 4) as usize);
-    for y in 0..SIZE {
-        for x in 0..SIZE {
-            let dx = x as f32 - center;
-            let dy = y as f32 - center;
+    const WIDTH: u32 = 36;
+    const HEIGHT: u32 = 44;
+    let mut rgba = Vec::with_capacity((WIDTH * HEIGHT * 4) as usize);
+    for y in 0..HEIGHT {
+        for x in 0..WIDTH {
+            let dx = x as f32 - (WIDTH as f32 - 1.0) / 2.0;
+            let dy = y as f32 - (HEIGHT as f32 - 1.0) / 2.0;
             let distance = (dx * dx + dy * dy).sqrt();
             let ring_distance = (distance - 10.5).abs();
             let ring_alpha = ((1.75 - ring_distance) / 0.85).clamp(0.0, 1.0);
@@ -113,7 +120,7 @@ fn menu_bar_icon() -> Image<'static> {
             rgba.extend_from_slice(&[0, 0, 0, alpha]);
         }
     }
-    Image::new_owned(rgba, SIZE, SIZE)
+    Image::new_owned(rgba, WIDTH, HEIGHT)
 }
 
 fn current_tray_locale(state: &TrayState) -> Result<NativeLanguage, String> {
@@ -121,7 +128,10 @@ fn current_tray_locale(state: &TrayState) -> Result<NativeLanguage, String> {
         .locale
         .lock()
         .map(|locale| locale.displayed.clone())
-        .map_err(|error| error.to_string())
+        .map_err(|error| {
+            eprintln!("main::current_tray_locale lock error: {error}");
+            text(words::APP_MOLIS_WORK_MENU_BAR_ITEM).to_string()
+        })
 }
 
 fn update_tray_menu(
@@ -129,7 +139,10 @@ fn update_tray_menu(
     state: &TrayState,
     locale: &NativeLanguage,
 ) -> Result<(), String> {
-    let items = state.menu_items.lock().map_err(|error| error.to_string())?;
+    let items = state.menu_items.lock().map_err(|error| {
+        eprintln!("main::update_tray_menu lock error: {error}");
+        text(words::APP_MOLIS_WORK_MENU_BAR_ITEM).to_string()
+    })?;
     let Some(items) = items.as_ref() else {
         return Ok(());
     };
@@ -138,29 +151,42 @@ fn update_tray_menu(
     items
         .open_molis_work
         .set_text(open_current)
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| {
+            eprintln!("main::update_tray_menu open_molis_work error: {error}");
+            text(words::APP_MOLIS_WORK_MENU_BAR_ITEM).to_string()
+        })?;
     items
         .restore_appearance
         .set_text(locale.restore_appearance_label())
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| {
+            eprintln!("main::update_tray_menu restore_appearance error: {error}");
+            text(words::APP_MOLIS_WORK_MENU_BAR_ITEM).to_string()
+        })?;
     items
         .open_logs
         .set_text(locale.open_logs_label())
-        .map_err(|error| error.to_string())?;
-    items
-        .quit_molis_work
-        .set_text(quit)
-        .map_err(|error| error.to_string())
+        .map_err(|error| {
+            eprintln!("main::update_tray_menu open_logs error: {error}");
+            text(words::APP_MOLIS_WORK_MENU_BAR_ITEM).to_string()
+        })?;
+    items.quit_molis_work.set_text(quit).map_err(|error| {
+        eprintln!("main::update_tray_menu quit_molis_work error: {error}");
+        text(words::APP_MOLIS_WORK_MENU_BAR_ITEM).to_string()
+    })
 }
 
 fn set_tray_status(app: &tauri::AppHandle, title: &str, tooltip: &str) -> Result<(), String> {
     let tray = app
         .tray_by_id("molis-work-status")
         .ok_or_else(|| text(words::APP_MOLIS_WORK_MENU_BAR_ITEM).to_string())?;
-    tray.set_title(Some(title))
-        .map_err(|error| error.to_string())?;
-    tray.set_tooltip(Some(tooltip))
-        .map_err(|error| error.to_string())
+    tray.set_title(Some(title)).map_err(|error| {
+        eprintln!("main::set_tray_status title error: {error}");
+        text(words::APP_MOLIS_WORK_MENU_BAR_ITEM).to_string()
+    })?;
+    tray.set_tooltip(Some(tooltip)).map_err(|error| {
+        eprintln!("main::set_tray_status tooltip error: {error}");
+        text(words::APP_MOLIS_WORK_MENU_BAR_ITEM).to_string()
+    })
 }
 
 fn set_tray_status_kind(app: &tauri::AppHandle, kind: TrayStatusKind) {
@@ -237,7 +263,7 @@ fn host_running_again(app: &tauri::AppHandle) {
     app.state::<WebServiceState>().record_startup_failure(None);
     let runtime = app.state::<runtime::RuntimeState>();
     runtime.host_stopped.store(false, Ordering::Release);
-    set_tray_status_kind(app, TrayStatusKind::Synced);
+    set_tray_status_kind(app, TrayStatusKind::Running);
     let origin = host_port::origin();
     let loaded_pid = match runtime.loaded_host_pid.load(Ordering::Acquire) {
         0 => None,
@@ -363,6 +389,20 @@ fn should_keep_window_on_close(label: &str) -> bool {
     label == "main"
 }
 
+const WINDOW_FOCUS_EVENT: &str = "molis:window-focus";
+
+/// Decision 63 ①: forward only the main window's real OS focus state through Tauri's
+/// capability-gated event channel (no inline script evaluation).
+fn window_focus_event_for(label: &str, event: &WindowEvent) -> Option<serde_json::Value> {
+    if label != "main" {
+        return None;
+    }
+    match event {
+        WindowEvent::Focused(focused) => Some(serde_json::json!({ "focused": focused })),
+        _ => None,
+    }
+}
+
 fn refresh_tray_quit_item(app: &tauri::AppHandle) {
     let state = app.state::<TrayState>();
     let locale = current_tray_locale(state.inner()).unwrap_or_default();
@@ -486,6 +526,9 @@ fn next_zoom(current: f64, larger: bool) -> f64 {
 fn apply_zoom(app: &tauri::AppHandle, zoom: f64) {
     if let Some(main) = app.get_webview_window("main") {
         let _ = main.set_zoom(zoom);
+        #[cfg(target_os = "macos")]
+        drop_wheel_macos::note_page_zoom(zoom);
+        traffic_lights::pin_main_traffic_lights(&main, Some(zoom));
     }
 }
 
@@ -867,7 +910,10 @@ fn native_set_locale(
     if !native_language_source(window.label(), window.url().ok().as_ref()) {
         return Err(text(words::APP_INVALID_INTERFACE_LANGUAGE_SOURCE).into());
     }
-    let mut language = state.locale.lock().map_err(|error| error.to_string())?;
+    let mut language = state.locale.lock().map_err(|error| {
+        eprintln!("main::native_set_locale lock error: {error}");
+        text(words::APP_MOLIS_WORK_MENU_BAR_ITEM).to_string()
+    })?;
     let status_kind = state.current_status();
     let revision = language.revision;
     let result = language.accept(document, sequence, projection, |locale| {
@@ -1066,11 +1112,20 @@ fn shelf_notice(
     delay_ms: u64,
 ) {
     if let Some(window) = app.get_webview_window("main") {
+        if !window
+            .url()
+            .is_ok_and(|url| crate::host_port::is_host_url(&url))
+        {
+            return;
+        }
+        let origin =
+            serde_json::to_string(&crate::host_port::origin()).unwrap_or_else(|_| "\"\"".into());
         let encoded = serde_json::to_string(message).unwrap_or_else(|_| "\"\"".into());
         let warning = serde_json::to_string(&original_warning).unwrap_or_else(|_| "null".into());
         let coded = serde_json::to_string(&notice).unwrap_or_else(|_| "null".into());
-        let call =
-            format!("globalThis.molisWorkShelfNotice?.({encoded},{partial},{warning},{coded});");
+        let call = format!(
+            "if(location.origin==={origin})globalThis.molisWorkShelfNotice?.({encoded},{partial},{warning},{coded});"
+        );
         let script = if delay_ms == 0 {
             call
         } else {
@@ -1093,7 +1148,8 @@ async fn files_open(endpoint: String, page_id: String, paths: Vec<String>) -> Re
 }
 
 fn files_open_blocking(endpoint: &str, page_id: &str, paths: &[String]) -> Result<(), String> {
-    let files = page_files::plugin_page_files(endpoint, page_id, paths)?;
+    let files =
+        page_files::plugin_page_files(page_files::Operation::Open, endpoint, page_id, paths)?;
     let [path] = files.as_slice() else {
         return Err(text(words::APP_SELECT_ONE_FILE_OPEN).into());
     };
@@ -1152,7 +1208,8 @@ async fn files_copy(endpoint: String, page_id: String, paths: Vec<String>) -> Re
 }
 
 fn files_copy_blocking(endpoint: &str, page_id: &str, paths: &[String]) -> Result<(), String> {
-    let files = page_files::plugin_page_files(endpoint, page_id, paths)?;
+    let files =
+        page_files::plugin_page_files(page_files::Operation::Copy, endpoint, page_id, paths)?;
     #[cfg(target_os = "macos")]
     {
         shelf_drag_macos::copy_files(&files)
@@ -1201,7 +1258,8 @@ fn files_drag_out_blocking(
     paths: &[String],
     begin: impl FnOnce(&[String]) -> Result<(), String>,
 ) -> Result<(), String> {
-    let files = page_files::plugin_page_files(endpoint, page_id, paths)?;
+    let files =
+        page_files::plugin_page_files(page_files::Operation::Drag, endpoint, page_id, paths)?;
     begin(&files)
 }
 
@@ -1296,8 +1354,7 @@ fn install_molis_work_tray(app: &tauri::App) -> tauri::Result<()> {
     )?;
     let (title, tooltip) = locale.default_status();
     TrayIconBuilder::with_id("molis-work-status")
-        .icon(menu_bar_icon())
-        .icon_as_template(true)
+        .icon_templated(menu_bar_icon())
         .title(title)
         .tooltip(tooltip)
         .menu(&menu)
@@ -1330,14 +1387,6 @@ fn bootstrap_view_for_home(failure: Option<&str>, home: &std::path::Path) -> Str
             map.insert(
                 "log_path".to_string(),
                 serde_json::Value::String(host_log::path(home).display().to_string()),
-            );
-            map.insert(
-                "log_label".to_string(),
-                serde_json::Value::String(
-                    native_language::NativeLanguage::for_home(home)
-                        .open_logs_label()
-                        .to_string(),
-                ),
             );
         }
     }
@@ -1380,8 +1429,8 @@ fn bootstrap_view_for_home(failure: Option<&str>, home: &std::path::Path) -> Str
                     logLine.id = 'molis-work-bootstrap-log';
                     (detail.parentElement || host).appendChild(logLine);
                 }}
-                const prefix = typeof data.log_label === 'string' && data.log_label ? data.log_label + ': ' : '';
-                logLine.textContent = prefix + data.log_path;
+                const template = typeof language.log_file === 'string' ? language.log_file : '';
+                logLine.textContent = template.includes('{{path}}') ? template.replace('{{path}}', () => data.log_path) : data.log_path;
                 logLine.hidden = false;
             }} else if (logLine) {{
                 logLine.hidden = true;
@@ -1425,6 +1474,9 @@ fn placeholder_finished_script(state: &WebServiceState, home: &std::path::Path) 
 fn show_molis_work_web(app: &tauri::AppHandle, result: Result<(), String>) {
     let home = web_service::molis_work_home();
     let script = apply_startup_result(app.state::<WebServiceState>().inner(), &home, &result);
+    if result.is_ok() {
+        set_tray_status_kind(app, TrayStatusKind::Running);
+    }
     let Some(window) = app.get_webview_window("main") else {
         if let Err(error) = result {
             eprintln!("{error}");
@@ -1437,7 +1489,6 @@ fn show_molis_work_web(app: &tauri::AppHandle, result: Result<(), String>) {
             if let Ok(url) = Url::parse(&format!("{}/", host_port::origin())) {
                 let _ = window.navigate(url);
             }
-            traffic_lights::pin_main_traffic_lights(&window);
         }
         Err(error) => {
             eprintln!("{error}");
@@ -1461,7 +1512,11 @@ fn build_main_window(app: &tauri::App) -> tauri::Result<()> {
     else {
         return Ok(());
     };
-    let mut builder = tauri::WebviewWindowBuilder::from_config(app.handle(), config)?
+    // Tao reapplies a configured inset on every draw, overwriting the live
+    // header measurement. Only the initial layout uses that inset.
+    let mut runtime_config = config.clone();
+    runtime_config.traffic_light_position = None;
+    let mut builder = tauri::WebviewWindowBuilder::from_config(app.handle(), &runtime_config)?
         .initialization_script(NATIVE_WINDOW_MARK)
         .on_new_window(|url, _features| {
             external_links::handle_new_window_request(&url);
@@ -1481,7 +1536,12 @@ fn build_main_window(app: &tauri::App) -> tauri::Result<()> {
             .maximized(placement.maximized);
     }
     let window = builder.build()?;
-    let _ = window.set_zoom(desktop_config::zoom(&home));
+    #[cfg(target_os = "macos")]
+    traffic_lights::install(&window);
+    let zoom = desktop_config::zoom(&home);
+    let _ = window.set_zoom(zoom);
+    #[cfg(target_os = "macos")]
+    drop_wheel_macos::note_page_zoom(zoom);
     Ok(())
 }
 
@@ -1613,7 +1673,6 @@ fn main() {
             if let Ok(mut language) = state.locale.lock() { language.navigated(); }
           }
           PageLoadEvent::Finished => {
-            traffic_lights::pin_from_handle(app);
             let home = web_service::molis_work_home();
             apply_zoom(app, desktop_config::zoom(&home));
             let _ = window.eval(placeholder_finished_script(
@@ -1635,6 +1694,9 @@ fn main() {
       }
     })
     .on_window_event(|window, event| {
+      if let Some(payload) = window_focus_event_for(window.label(), event) {
+        let _ = window.emit_to("main", WINDOW_FOCUS_EVENT, payload);
+      }
       if window.label() == "main"
         && matches!(
           event,
@@ -1734,8 +1796,13 @@ mod tests {
             ("/api/host/plugin-page-files", "short", files.clone()),
             ("/api/host/plugin-page-files", page, Vec::new()),
         ] {
-            let refused =
-                crate::page_files::plugin_page_files(endpoint, page_id, &paths).unwrap_err();
+            let refused = crate::page_files::plugin_page_files(
+                crate::page_files::Operation::Open,
+                endpoint,
+                page_id,
+                &paths,
+            )
+            .unwrap_err();
             assert_eq!(
                 files_open_blocking(endpoint, page_id, &paths),
                 Err(refused.clone())
@@ -1782,11 +1849,11 @@ mod tests {
     #[test]
     fn menu_bar_icon_is_a_transparent_retina_template() {
         let icon = menu_bar_icon();
-        assert_eq!((icon.width(), icon.height()), (36, 36));
+        assert_eq!((icon.width(), icon.height()), (36, 44));
         let alpha = |x: usize, y: usize| icon.rgba()[(y * 36 + x) * 4 + 3];
         assert_eq!(alpha(0, 0), 0);
-        assert!(alpha(18, 18) > 220);
-        assert!(alpha(28, 18) > 150);
+        assert!(alpha(18, 22) > 220);
+        assert!(alpha(28, 22) > 150);
         let transparent = icon
             .rgba()
             .as_chunks::<4>()
@@ -2221,7 +2288,6 @@ mod tests {
         for kind in [
             super::TrayStatusKind::Loading,
             super::TrayStatusKind::Recovering,
-            super::TrayStatusKind::Synced,
             super::TrayStatusKind::Stopped,
         ] {
             tray.set_status_kind(kind);
@@ -2236,6 +2302,34 @@ mod tests {
             assert_ne!(zh.0, ja.0);
             assert_ne!(en.0, ja.0);
         }
+        // Running has nothing to tell: no word stays beside the icon after a start or a recovery, only a tooltip.
+        tray.set_status_kind(super::TrayStatusKind::Running);
+        assert_eq!(tray.current_status(), super::TrayStatusKind::Running);
+        for language in [zh_lang, en_lang, ja_lang] {
+            let (title, tooltip) = language.status(super::TrayStatusKind::Running);
+            assert_eq!(title, "");
+            assert!(!tooltip.is_empty());
+        }
+    }
+
+    #[test]
+    fn decision_63_window_focus_event_forwards_only_main_window_focus_changes() {
+        assert_eq!(
+            super::window_focus_event_for("main", &tauri::WindowEvent::Focused(true)),
+            Some(serde_json::json!({ "focused": true }))
+        );
+        assert_eq!(
+            super::window_focus_event_for("main", &tauri::WindowEvent::Focused(false)),
+            Some(serde_json::json!({ "focused": false }))
+        );
+        assert_eq!(
+            super::window_focus_event_for("drop-wheel", &tauri::WindowEvent::Focused(false)),
+            None
+        );
+        assert_eq!(
+            super::window_focus_event_for("main", &tauri::WindowEvent::Destroyed),
+            None
+        );
     }
 
     #[test]
@@ -2261,6 +2355,13 @@ mod tests {
         assert_eq!(state.startup_failure().as_deref(), Some(failure));
         assert!(initial_script.contains(failure));
         assert!(initial_script.contains("molis-work-bootstrap-log"));
+        assert!(!initial_script.contains(r#""log_label""#));
+        assert!(!initial_script.contains("打开日志文件夹"));
+        assert!(initial_script.contains("language.log_file"));
+        assert!(initial_script.contains("'{path}'"));
+        assert!(initial_script.contains("日志文件：{path}"));
+        assert!(initial_script.contains("Log file: {path}"));
+        assert!(initial_script.contains("ログファイル：{path}"));
 
         // Failure was also recorded to `logs/desktop-host.log`.
         let log_path = crate::host_log::path(&home);

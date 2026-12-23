@@ -7,8 +7,8 @@ import '@molis-ai/molis-work-app-local-host';
 import {LOCAL_PERSON_ACTOR_ID} from '@molis-ai/molis-work-contracts/platform/actions';
 import {ensureStorageSpace, homeSqlitePath, readSqliteStore, releaseHeldHomeSqlite, teamStorageSpace} from '@molis-ai/molis-work-storage';
 import {teamPageDraft, recoverPageDrafts} from '../apps/local-host/dist/team-page-drafts.js';
-import {pendingTeamDrafts} from '../apps/local-host/dist/team-recovery-drafts.js';
-import {insertedText} from '../apps/local-host/dist/team-draft-text.js';
+import {pendingTeamDrafts} from '../apps/local-host/dist/team-spaces.js';
+import {insertedText} from '../apps/local-host/dist/team-page-drafts.js';
 
 test('T2 page drafts CAS within the authorized installation, recover only authored text, and disappear on submission',t=>{
   const home=mkdtempSync(join(tmpdir(),'team-page-drafts-'));
@@ -20,7 +20,7 @@ test('T2 page drafts CAS within the authorized installation, recover only author
   assert.deepEqual(teamPageDraft(home,owner,{key,expected:null,value:'clobber'}),{swapped:false});
   assert.deepEqual(teamPageDraft(home,owner,{key}),{value});
   assert.deepEqual(teamPageDraft(home,{...owner,install_id:'other'},{key}),{value:null});
-  assert.throws(()=>teamPageDraft(home,{...owner,actor_id:'agent'},{key}),/当前团队页面/);
+  assert.throws(()=>teamPageDraft(home,{...owner,actor_id:'agent'},{key}),{code:'actions.forbidden',text_key:'common.error.forbidden'});
   teamPageDraft(home,owner,{key:'opaque',value:JSON.stringify({fromTeam:'no data copied'})});
   teamPageDraft(home,owner,{key:'raw',value:'new original',typedBase:'original'});
   const recovery=()=>readSqliteStore(homeSqlitePath(home,'home'), db=>recoverPageDrafts(db).map(draft=>draft.text).sort());
@@ -58,6 +58,18 @@ test('T7 recovery refuses a Home or database owned by another tenant', t => {
   copyFileSync(homeSqlitePath(foreign, 'home'), homeSqlitePath(recipient, 'home'));
   assert.throws(() => [...pendingTeamDrafts(recipient, tenant.spaceId)], /SPACE_OWNERSHIP_MISMATCH/);
   assert.deepEqual([...pendingTeamDrafts(foreign, otherTenant.spaceId)].map(draft => draft.text), ['other tenant pending draft']);
+});
+
+test("a new conversation's held messages are recovered whole beside its draft", t => {
+  const home = mkdtempSync(join(tmpdir(), 'team-held-drafts-'));
+  t.after(() => { releaseHeldHomeSqlite(home); rmSync(home, { recursive: true, force: true }); });
+  ensureStorageSpace(home, teamStorageSpace('https://auth.test', 'work', 'held'));
+  const owner = { actor_id: LOCAL_PERSON_ACTOR_ID, plugin_id: 'assistant', install_id: 'install', project_id: 'p' };
+  teamPageDraft(home, owner, { key: 'molis.assistant.new-draft', value: 'next words', typedBase: '' });
+  teamPageDraft(home, owner, { key: 'molis.assistant.new-draft:held', value: JSON.stringify([{ id: 'one', text: '  first\n\nkept ' }, { id: 'two', text: 'second' }]) });
+  const recovered = readSqliteStore(homeSqlitePath(home, 'home'), db => recoverPageDrafts(db));
+  assert.deepEqual(recovered.map(draft => draft.text), ['next words', '  first\n\nkept ', 'second']);
+  assert.equal(new Set(recovered.map(draft => draft.key)).size, 3);
 });
 
 test('recovered text keeps a mid-sentence edit whole, in any language, never a few of its letters', () => {
@@ -104,11 +116,15 @@ test('room drafts isolate opaque operations, update only surviving author spans 
   save({append:operation(first),edits:[edits(first,3,'甲撤销')]});
   save({append:operation(second),edits:[edits(first,3,'甲'),edits(second,4,'乙')]});
   assert.deepEqual(recovery(),['甲乙']);
-  assert.deepEqual(JSON.parse(String(teamPageDraft(home,{...owner,install_id:'v2'},read).value)),[]);
+  const readValue = (answer: ReturnType<typeof teamPageDraft>) => {
+    assert.ok("value" in answer);
+    return answer.value;
+  };
+  assert.deepEqual(JSON.parse(String(readValue(teamPageDraft(home,{...owner,install_id:'v2'},read)))),[]);
   save({ack:first});
   save({ack:first});
   assert.deepEqual(recovery(),['乙']);
-  assert.deepEqual(JSON.parse(String(teamPageDraft(home,owner,read).value)).map((row:{op:{id:string}})=>row.op.id),[second]);
+  assert.deepEqual(JSON.parse(String(readValue(teamPageDraft(home,owner,read)))).map((row:{op:{id:string}})=>row.op.id),[second]);
   const bot=crypto.randomUUID();
   assert.throws(()=>save({append:{...operation(bot),ai:true},edits:[edits(bot,3,'AI')]}), {code:'actions.input_invalid'});
   save({ack:second});

@@ -1,25 +1,15 @@
-import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { SIDE_CONTEXT_FACTORY } from "./side-panel-context.js";
-import { SIDE_FORWARD_SCRIPT } from "./scripts/client/pane-messages.js";
-import { renderSideBrowser } from "./side-panel-browser.js";
-import { renderSideComputer } from "./side-panel-computer.js";
-import { renderSideFiles } from "./side-panel-files.js";
-import { renderSideHelp } from "./side-panel-help.js";
-import { withSidePane } from "./tab-workspace-ops.js";
-import { BACKGROUND_TASKS_STYLES } from "./styles/background-tasks.js";
-import { DISCUSSION_UNIFIED_CLIENT_SCRIPT, DISCUSSION_UNIFIED_STYLES, renderDiscussionDockedPane } from "./discussion-unified.js";
+import { readFileSync } from "node:fs";
+import { t as uiText, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { renderBarTools, renderSideBlock, renderSideColumn } from "@molis-ai/molis-work-design-system";
+import { BACKGROUND_TASKS_STYLES } from "./styles/workbench-frame.js";
+import { DISCUSSION_UNIFIED_STYLES, renderDiscussionDockedPane } from "./discussion-unified.js";
 
 /**
- * The right side of the workbench (specs/archive/side-panel; specs/product-flow-governance §4.6.2 口径 1). Host layout only:
- * which view shows, how wide, open or collapsed — and those are kept in the tab workspace's state (`state.side`, the rules
- * in tab-workspace-ops.ts `withSidePane`), not here. What a view shows belongs to its owner — discussion to `discussion-unified.ts` and the
- * shared server, the browser to the local browser service, files to the plugins that declare file sources, the background
- * tasks to the plugins that report them, a plugin view to that plugin.
- *
- * Its tabs are glyphs at the right end of the title bar, where they stay when the side collapses; one view shows at a time.
- * Every view keeps its own document once opened (hidden, never torn down), so switching, collapsing and closing lose no
- * draft, page or reading position. Other surfaces open it with `molis:side-open`.
+ * The right side of the workbench (decision 101; docs/design/whole-product): the tools at the right end of the bottom bar and the
+ * column of blocks they open beside the work. Host layout only: which blocks are open, in what order, which are folded and how
+ * wide the column is are kept in the tab workspace's state (`state.side`, the rules in tab-workspace-ops.ts `withSidePane`). What a
+ * block shows belongs to its owner: the discussion to `discussion-unified.ts` and the shared server, the browser to the local
+ * browser service, 资料 to the plugins that declare file sources, a plugin view to that plugin.
  */
 export interface SidePanelPrimitives {
   readText(value: string): string;
@@ -27,39 +17,28 @@ export interface SidePanelPrimitives {
   icon(name: PluginIconName): string;
 }
 
-/** A tab a plugin declared for the side slot; its document is served by the Host, never positioned by the plugin. */
-export interface SidePanelPluginTab {
-  /** `<plugin_id>/<view_id>`: the tab's identity in `molis:side-open`. */
+/** A page of the platform's own that the Host draws in the column. */
+type SidePage = "item-contents" | "files" | "browser" | "computer" | "discussion" | "conversation" | "help" | "tasks";
+
+export interface SideTab {
   readonly key: string;
   readonly title: string;
   readonly icon: PluginIconName;
-  readonly src: string;
-  /** A Home tool's summon chord (`Mod+Shift+I`): opens and focuses the tab from anywhere, again closes it. */
+  readonly order: number;
   readonly keys?: string;
-  readonly contextOwner?: string;
-  readonly contextSurface?: string;
-  /** Its place among the tabs (Manifest `order`); the panel's own tabs have places too, so no tab is first by being the Host's. */
-  readonly order?: number;
+  readonly onRequest?: true;
+  readonly follows?: string;
+  readonly mount: { readonly page: SidePage } | { readonly src: string };
 }
 
-/** Which of the side's own views a page offers: a project's tools, and the background tasks where the page reads them. */
 export interface SideViews {
   readonly projectTools?: boolean;
   readonly tasks?: boolean;
 }
 
-/** 「这件事的东西」: what belongs to the current work item (specs/work-mainline §4.3, Batch 37-2); right-sidebar IM (`discussion`) stays alongside it (Decision 66 R21). */
-const ITEM_CONTENTS_TAB = ["item-contents", "folder-tree", 52] as const;
-/** The panel's own tabs, in the places they take among the plugins' (side-shelf §3.1: Shelf · 灵光 · 资料 · 浏览器 · 电脑 · 讨论; 资料 was 文件, specs/project-knowledge §8.1). */
-const OWN_TABS = [["files", "file", 20], ["browser", "globe", 30], ["computer", "system", 40], ["discussion", "message", 50]] as const;
-/** 「对话」: the event cards parked beside the work (specs/work-line §4.4, WLN-14). Offered only while one is parked there. */
-const PARKED_TAB = ["conversation", "panel", 55] as const;
-/** 「帮助」: on-demand help moved to the side pane ("在右栏继续看", Batch 03/40 VUX-55). Hidden until requested. */
-const HELP_TAB = ["help", "question", 58] as const;
-/** The background tasks, after them: what was the title bar's button (workbench-navigation「三个方案共用的部分」3). */
-const TASKS_TAB = ["tasks", "activity", 60] as const;
+interface PlatformPage { readonly page: SidePage; readonly icon: PluginIconName; readonly order: number; readonly onRequest?: true }
 
-const TAB_LABEL = {
+const PAGE_LABEL = {
   "item-contents": "workbench.side-panel-tab.item-contents",
   files: "workbench.side-panel-tab.materials",
   browser: "workbench.side-panel-tab.browser",
@@ -68,543 +47,525 @@ const TAB_LABEL = {
   conversation: "workbench.side-panel-tab.conversation",
   help: "workbench.side-panel-tab.help",
   tasks: "workbench.side-panel-tab.background-tasks",
-} as const;
+} as const satisfies Record<SidePage, string>;
 
-interface SideEntry { id: string; order: number; label: string; glyph: PluginIconName; attrs: string; plugin?: SidePanelPluginTab }
+const PROJECT_PAGES: readonly PlatformPage[] = [
+  { page: "files", icon: "folder", order: 20 },
+  { page: "browser", icon: "globe", order: 30 },
+  { page: "computer", icon: "system", order: 40 },
+  { page: "discussion", icon: "message", order: 50 },
+  { page: "item-contents", icon: "folder-tree", order: 52, onRequest: true },
+  { page: "conversation", icon: "panel", order: 55, onRequest: true },
+  { page: "help", icon: "question", order: 58, onRequest: true },
+];
+const TASKS_PAGE: PlatformPage = { page: "tasks", icon: "activity", order: 60 };
 
-function sideEntries(primitives: SidePanelPrimitives, pluginTabs: readonly SidePanelPluginTab[], views: SideViews): SideEntry[] {
-  const { escapeHtml } = primitives;
-  // A plugin's side view names itself in its Manifest; the side shows that name in the interface language.
-  const plugins = pluginTabs.map(entry => ({ id: `plugin:${entry.key}`, order: entry.order ?? 100, label: entry.title, glyph: entry.icon, plugin: entry,
-    attrs: ` data-side-plugin="${escapeHtml(entry.key)}"${entry.contextOwner ? ` data-side-context-owner="${escapeHtml(entry.contextOwner)}" data-side-context-surface="${escapeHtml(entry.contextSurface)}" hidden` : ""}${entry.keys ? ` data-side-keys="${escapeHtml(entry.keys)}"` : ""}` }));
-  const own = [...views.projectTools === false ? [] : [ITEM_CONTENTS_TAB, ...OWN_TABS, PARKED_TAB, HELP_TAB], ...views.tasks ? [TASKS_TAB] : []]
-    .map(([id, glyph, order]) => ({ id, order, label: uiText.text(TAB_LABEL[id]), glyph, attrs: id === "tasks" ? " data-side-tasks" : id === "conversation" || id === "help" || id === "item-contents" ? " hidden" : "" }));
-  return [...own, ...plugins].sort((a, b) => a.order - b.order);
+/** The reader toolbar for the project's folders (design A「就地预览」), in the side panel and in the main area. */
+export function renderMaterialsTools(name: "side-materials" | "stage-materials"): string {
+  return `<div class="side-materials-tools" data-${name}-tools role="toolbar" aria-label="${uiText("workbench.picker.use-material")}" hidden>
+          <button class="mw-btn mw-btn--ghost mw-btn--sm" type="button" data-${name}="quote">${uiText("workbench.picker.quote-selection")}</button>
+          <button class="mw-btn mw-btn--ghost mw-btn--sm" type="button" data-${name}="pin" aria-haspopup="menu" aria-expanded="false">${uiText("workbench.picker.pin-snapshot")}</button>
+          <span class="side-materials-held" data-${name}-held hidden></span>
+          <button class="mw-btn mw-btn--secondary mw-btn--sm side-materials-add" type="button" data-${name}="add">${uiText("workbench.materials-reader.add-task")}</button>
+          <p class="side-materials-problem" data-${name}-problem role="status" hidden></p>
+        </div>`;
 }
 
-/**
- * The side's tabs, for the right end of the title bar: one glyph each, its name written out beside it while it is rested on or
- * focused. The background tasks' glyph carries how many are not done.
- */
-export function renderSideStrip(primitives: SidePanelPrimitives, pluginTabs: readonly SidePanelPluginTab[] = [], views: SideViews = {}, options: { menu?: boolean } = {}): string {
-  const { icon, escapeHtml } = primitives;
-  // A Home tool with a chord says it where it is named, as its titlebar button did before 07-1 S4b moved it here: ⌘⇧I in the
-  // name a pointer rests on (rewritten to Ctrl+Shift+I off a Mac in the page), and the chord for a screen reader.
-  const keyed = (entry: SideEntry) => entry.plugin?.keys
-    ? { title: `${entry.label} ${entry.plugin.keys.replace("Mod+", "⌘").replace("Shift+", "⇧").replace("Alt+", "⌥")}`, attrs: ` aria-keyshortcuts="${escapeHtml(entry.plugin.keys.replace("Mod+", "Meta+"))}"` }
-    : { title: entry.label, attrs: "" };
-  const tab = (entry: SideEntry, { title, attrs } = keyed(entry)) => `<div class="tab-item" data-glyph-only title="${escapeHtml(title)}"><button class="tab-item-trigger" type="button" role="tab" id="side-tab-${escapeHtml(entry.id)}" aria-controls="side-body-${escapeHtml(entry.id)}" aria-selected="false" tabindex="-1" data-side-tab="${escapeHtml(entry.id)}" aria-label="${escapeHtml(entry.label)}"${attrs}${entry.attrs}>${icon(entry.glyph).replace("<svg", '<svg class="tab-item-icon"')}<span class="tab-item-name" aria-hidden="true">${escapeHtml(entry.label)}</span></button>${entry.id === "tasks" ? `<span class="tab-count-badge" data-background-tasks-count aria-hidden="true" hidden>0</span>` : ""}</div>`;
-  // The workbench's strip (specs/screen-polish §3 方案 C): the views are a list that opens from the name on the side sheet, every one with its name.
-  if (options.menu) return `<div class="side-strip side-views" id="side-views" role="tablist" aria-orientation="vertical" aria-label="${uiText("workbench.side-panel.right")}" data-side-tabs data-side-menu hidden>${sideEntries(primitives, pluginTabs, views).map(entry => tab(entry)).join("")}</div>`;
-  return `<div class="side-strip tab-glyph-row" role="tablist" aria-label="${uiText("workbench.side-panel.right")}" data-side-tabs data-overflow-fade>${sideEntries(primitives, pluginTabs, views).map(entry => tab(entry)).join("")}</div>`;
-}
-
-export function renderSidePanel(primitives: SidePanelPrimitives, pluginTabs: readonly SidePanelPluginTab[] = [], views: SideViews = {}): string {
-  const { escapeHtml } = primitives;
-  const body = (id: string, label: string, inner: string, extra = "") =>
-    `<div class="side-panel-body" id="side-body-${escapeHtml(id)}" role="tabpanel" aria-labelledby="side-tab-${escapeHtml(id)}" aria-label="${escapeHtml(label)}" data-side-body="${escapeHtml(id)}"${extra} hidden>${inner}</div>`;
-  const inner: Record<string, () => string> = {
-    "item-contents": () => body("item-contents", uiText.text("workbench.side-panel-tab.item-contents"), `<div class="side-item-contents" data-side-item-contents></div>`),
-    conversation: () => body("conversation", uiText.text("workbench.side-panel-tab.conversation"), `<div class="side-parked" data-side-parked data-empty="true"><p class="side-parked-empty mw-empty">${uiText("workbench.work-line.nothing-parked")}</p></div>`),
-    help: () => body("help", uiText.text("workbench.side-panel-tab.help"), renderSideHelp(primitives)),
-    discussion: () => body("discussion", uiText.text("workbench.side-panel.project-discussion"), renderDiscussionDockedPane(primitives.icon)),
-    browser: () => body("browser", uiText.text("workbench.side-panel.browser"), renderSideBrowser(primitives), " data-side-browser"),
-    computer: () => body("computer", uiText.text("workbench.side-panel.computer"), renderSideComputer(primitives), " data-side-computer"),
-    files: () => body("files", uiText.text("workbench.side-panel.project-knowledge"), renderSideFiles(primitives), " data-side-files"),
-    tasks: () => body("tasks", uiText.text("workbench.side-panel.background-job"), `<div class="side-tasks"><strong class="side-tasks-title">${uiText("workbench.side-panel.background-job")}</strong><div class="side-tasks-list" data-background-tasks-list><p class="side-tasks-empty">${uiText("workbench.attention.loading-background-tasks")}</p></div></div>`),
-  };
-  return `<section class="side-panel" id="side-panel" role="region" aria-label="${uiText("workbench.side-panel.right")}" data-side-panel hidden>
-        ${sideEntries(primitives, pluginTabs, views).map(entry => entry.plugin
-          ? body(entry.id, entry.label, `<iframe title="${escapeHtml(entry.label)}" data-side-frame></iframe>`, ` data-side-src="${escapeHtml(entry.plugin.src)}"`)
-          : inner[entry.id]!()).join("")}
+/** The main area's reader of the project's folders (design A「展开到主区」). */
+export function renderMaterialsStage(): string {
+  return `<section class="desktop-work-surface materials-stage" data-work-surface="materials" data-work-surface-label="${uiText("workbench.settings-agent-diagnostics.materials")}" hidden>
+        <header class="materials-stage-head"><div class="side-files-preview-title"><strong data-materials-stage-title></strong><small data-materials-stage-meta></small></div></header>
+        ${renderMaterialsTools("stage-materials")}
+        <div class="side-files-body materials-stage-body" data-materials-stage-body tabindex="0"></div>
       </section>`;
 }
 
-// Both surfaces are already mounted. The current browser and a drawn, floating Assistant share the available width: the Assistant's
-// layout script marks it on the root (data-side-shared, assistant-layout.ts), so no rule here re-checks the whole page (VUX-36).
-const SHARED_BROWSER = "html body.immersive-workbench[data-side-shared]";
+export const MATERIALS_STAGE_STYLES = String.raw`
+.materials-stage{display:flex;flex-direction:column;min-height:0;min-width:0;background:var(--paper)}
+.materials-stage[hidden]{display:none}
+.materials-stage-head{display:flex;align-items:center;gap:8px;flex:none;padding:10px 20px;border-bottom:1px solid var(--line)}
+.materials-stage .side-materials-tools{padding:6px 20px}
+.materials-stage-body{width:100%;max-width:960px;margin:0 auto}
+`;
 
-/* 760 and under (--side-sheet-h below) the sheet stands over the lower half of the work. In a short window, with the title bar
- * above and the line below, half the window would leave the work no height at all (700×420), so the sheet takes the
- * smaller of 52dvh and what is left over 160px for the work, but never less than half of the room between the title bar and the line. */
+export function renderSideBrowser({ icon }: SidePanelPrimitives): string {
+  const tool = (action: string, label: string, glyph: Parameters<SidePanelPrimitives["icon"]>[0], extra = "") =>
+    `<button class="side-browser-tool" type="button" data-browser-action="${action}" aria-label="${label}" title="${label}"${extra}>${icon(glyph)}</button>`;
+  return `<div class="side-browser" data-browser>
+      <form class="side-browser-bar" data-browser-bar role="toolbar" aria-label="${uiText("workbench.side-panel-browser.browser-address-navigation")}">
+        ${tool("back", uiText.text("workbench.side-panel-browser.back"), "back", " disabled")}${tool("forward", uiText.text("workbench.side-panel-browser.forward"), "arrow", " disabled")}${tool("reload", uiText.text("workbench.side-panel-browser.refresh"), "refresh")}${tool("stop", uiText.text("workbench.side-panel-browser.stop-loading"), "x", " hidden")}
+        <label class="side-browser-address" data-browser-address-field>
+          <span class="side-browser-identity" data-browser-identity aria-hidden="true">${icon("globe")}</span>
+          <span class="side-browser-lock" data-browser-lock hidden aria-hidden="true">${icon("lock")}</span>
+          <input type="text" inputmode="url" data-mw-plain-input data-browser-address placeholder="${uiText("workbench.side-panel-browser.enter-address-search")}" aria-label="${uiText("workbench.side-panel-browser.address")}" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go">
+        </label>
+        ${tool("sites", uiText.text("workbench.side-panel-browser.what-assistant-may-do-sites"), "shield", ' aria-haspopup="true" aria-expanded="false"')}${tool("give", uiText.text("workbench.side-panel-browser.hand-page-assistant"), "sparkles")}
+      </form>
+      <div class="side-browser-search" data-search-picker hidden role="group" aria-labelledby="browser-search-prompt">
+        <strong id="browser-search-prompt">${uiText("workbench.side-panel-browser.choose-engine")}</strong>
+        <div class="side-browser-actions-row" data-search-choices></div>
+      </div>
+      <div class="side-browser-sites" data-browser-sites hidden role="dialog" aria-label="${uiText("workbench.side-panel-browser.what-assistant-may-do-sites")}"></div>
+      <div class="side-browser-approval" data-browser-approval hidden role="alertdialog" aria-live="assertive" aria-label="${uiText("workbench.side-panel-browser.assistant-asks-confirm")}"></div>
+      <div class="side-browser-strip" data-browser-strip hidden></div>
+      <div class="side-browser-view" data-browser-view role="application" aria-roledescription="${uiText("workbench.side-panel-browser.web-page")}" aria-label="${uiText("workbench.side-panel-browser.web-page")}">
+        <canvas data-browser-canvas aria-hidden="true"></canvas>
+        <textarea class="side-browser-keys-textarea" data-browser-keys aria-label="${uiText("workbench.side-panel-browser.type-into-page")}" autocomplete="off" autocapitalize="off" spellcheck="false" tabindex="-1"></textarea>
+        <span class="side-browser-marker" data-browser-marker hidden aria-hidden="true"></span>
+        <div class="side-browser-cover" data-browser-cover>
+          <div class="side-browser-cover-copy" data-browser-cover-copy>
+            <p class="side-browser-cover-title">${uiText("workbench.side-panel-browser.enter-address-above-start-browsing")}</p>
+            <p>${uiText("workbench.side-panel-browser.sign-ins-here-separate-own-browser-site-sign")}</p>
+          </div>
+        </div>
+        <div class="side-browser-sheet" data-browser-sheet hidden role="dialog" aria-modal="false" aria-labelledby="side-browser-sheet-title"></div>
+      </div>
+      <div class="side-browser-control" data-browser-control hidden role="status" aria-live="polite"></div>
+      <p class="side-browser-live" data-browser-live role="alert" hidden></p>
+      <input type="file" data-browser-file hidden tabindex="-1">
+    </div>`;
+}
+
+export const SIDE_BROWSER_STYLES = String.raw`
+.side-browser{position:relative;display:flex;flex-direction:column;flex:1;min-width:0;min-height:0}
+.side-browser-search{padding:8px;border-bottom:1px solid var(--line)}
+.side-browser-search[hidden]{display:none}
+.side-browser-bar{display:flex;align-items:center;gap:2px;flex:none;padding:6px 8px;border-bottom:1px solid var(--line)}
+.side-browser-tool{display:inline-grid;place-items:center;flex:none;width:30px;height:30px;border:0;border-radius:8px;background:transparent;color:var(--muted);cursor:pointer;transition:background-color var(--dur-hover) var(--ease-quint),color var(--dur-hover) var(--ease-quint)}
+.side-browser-tool svg{width:16px;height:16px}
+.side-browser-tool:hover:not(:disabled){background:var(--nav-hover);color:var(--ink)}
+.side-browser-tool:disabled{opacity:.4;cursor:default}
+.side-browser-tool[hidden]{display:none}
+.side-browser-tool:focus-visible,.side-browser-address:focus-within{outline:2px solid var(--focus,var(--accent));outline-offset:-2px}
+.side-browser-address{display:flex;align-items:center;gap:6px;flex:1;min-width:0;height:32px;margin:0 4px;padding:0 10px;border-radius:8px;background:var(--wash,var(--nav-hover));color:var(--ink)}
+.side-browser-address svg{width:14px;height:14px;flex:none;color:var(--muted)}
+.side-browser-address [hidden]{display:none}
+.side-browser-address input{flex:1;min-width:0;border:0;padding:0;background:transparent;color:inherit;font:inherit;font-size:13px;outline:none}
+.side-browser-address input::placeholder{color:var(--faint,var(--muted))}
+.side-browser-strip{display:flex;align-items:center;gap:8px;flex:none;padding:8px 12px;border-bottom:1px solid var(--line);font-size:12px;color:var(--ink-soft,var(--ink))}
+.side-browser-strip[hidden]{display:none}
+.side-browser-strip p{flex:1;min-width:0;margin:0;line-height:1.5}
+.side-browser-strip[data-tone=problem]{background:color-mix(in srgb,var(--red) 8%,var(--paper))}
+.side-browser-view{position:relative;flex:1;min-height:0;overflow:hidden;background:var(--paper);outline:none;cursor:default}
+.side-browser-view:focus-within{box-shadow:inset 0 0 0 2px color-mix(in srgb,var(--accent) 40%,transparent)}
+.side-browser-view canvas{position:absolute;inset:0;display:block;width:100%;height:100%}
+.side-browser-keys-textarea{position:absolute;left:0;top:0;width:1px;height:1px;padding:0;border:0;opacity:0;resize:none;overflow:hidden;font-size:16px;pointer-events:none}
+.side-browser-marker{position:absolute;width:22px;height:22px;margin:-11px 0 0 -11px;border-radius:50%;border:2px solid var(--accent);background:color-mix(in srgb,var(--accent) 18%,transparent);pointer-events:none;transition:transform var(--dur-move) var(--ease-quint),opacity var(--dur-move) var(--ease-quint)}
+.side-browser-marker[hidden]{display:none}
+.side-browser-cover{position:absolute;inset:0;display:grid;place-items:center;padding:24px;background:var(--paper);color:var(--muted);font-size:13px;line-height:1.7;text-align:center}
+.side-browser-cover[hidden]{display:none}
+.side-browser-cover-copy{max-width:340px}
+.side-browser-cover-copy p{margin:0 0 8px}
+.side-browser-cover-title{color:var(--ink);font-size:15px;font-weight:500}
+.side-browser-cover .mw-btn{margin-top:8px}
+.side-browser-sheet{position:absolute;left:12px;right:12px;top:12px;display:grid;gap:10px;padding:16px;border:0;border-radius:12px;background:var(--paper);box-shadow:var(--lift-3);font-size:13px;line-height:1.6}
+.side-browser-sheet[hidden]{display:none}
+.side-browser-sheet h2{margin:0;font-size:13px;font-weight:600}
+.side-browser-sheet p{margin:0;overflow-wrap:anywhere;white-space:pre-wrap;max-height:40vh;overflow:auto}
+.side-browser-sheet input[type=text]{height:32px;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:var(--paper);color:var(--ink);font:inherit;font-size:13px}
+.side-browser-sheet .side-browser-actions{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
+.side-browser-control{display:flex;align-items:center;gap:8px;flex:none;padding:8px 12px;border-top:1px solid var(--line);font-size:12px}
+.side-browser-control[hidden]{display:none}
+.side-browser-control p{flex:1;min-width:0;margin:0;line-height:1.5;overflow-wrap:anywhere}
+.side-browser-control[data-mode=assistant]{background:var(--surface-soft)}
+.side-browser-live{flex:none;margin:0;padding:6px 10px;border-top:1px solid var(--line);font:12px/1.4 var(--font);color:var(--red);overflow-wrap:anywhere}
+.side-browser-live[hidden]{display:none}
+.side-browser-approval,.side-browser-sites{display:grid;gap:8px;flex:none;padding:12px;border-bottom:1px solid var(--line);font-size:13px;line-height:1.6}
+.side-browser-approval{grid-template-columns:minmax(0,1fr);background:var(--amber-soft);max-height:100%;overflow:auto;overflow-wrap:anywhere}
+.side-browser-approval .side-browser-actions-row{justify-content:flex-end}
+.side-browser :is(.side-browser-approval,.side-browser-control,.side-browser-strip) .mw-btn{max-width:100%;white-space:normal;height:auto}
+@media(pointer:coarse){
+  .side-browser :is(.mw-btn,.side-browser-tool,.side-browser-address,.side-browser-address input){min-width:44px;min-height:44px}
+  .side-browser-address{margin:0;padding-inline:6px}
+  @container side-panel (max-width:400px){
+    .side-browser-bar{flex-wrap:wrap}
+    .side-browser-address{order:-1;flex-basis:100%}
+    .side-browser-tool[data-browser-action=sites]{margin-inline-start:auto}
+    .side-browser-approval{flex-shrink:1;min-height:0}
+  }
+}
+.side-browser-approval[hidden],.side-browser-sites[hidden]{display:none}
+.side-browser-approval-note{margin:0;color:var(--muted)}
+.side-browser-approval h2,.side-browser-sites h2{margin:0;font-size:13px;font-weight:600}
+.side-browser-approval p,.side-browser-sites p{margin:0;overflow-wrap:anywhere}
+.side-browser-approval-copy{display:contents}
+.side-browser-approval dl{display:grid;grid-template-columns:fit-content(40%) minmax(0,1fr);gap:2px 12px;margin:0;font-size:12px}
+.side-browser-approval dt{color:var(--muted)}.side-browser-approval dd{margin:0;overflow-wrap:anywhere}
+.side-browser-actions-row{display:flex;flex-wrap:wrap;gap:8px}
+.side-browser-sites ul{display:grid;gap:4px;margin:0;padding:0;list-style:none}
+.side-browser-sites li{display:flex;align-items:center;gap:8px;font-size:12px}
+.side-browser-toggle{display:flex;align-items:center;gap:8px;font-size:12px}
+.side-browser-sites li span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media(pointer:coarse), (min-width:601px) and (max-width:760px){
+  @container side-panel (max-width:420px){
+    .side-browser-approval{gap:6px;padding-block:8px}
+    .side-browser-approval .side-browser-actions-row{flex-wrap:nowrap;gap:6px}
+    .side-browser-approval .mw-btn{flex:1 1 0;min-width:0;padding-inline:6px;white-space:normal;overflow-wrap:anywhere;line-height:1.2;text-align:center}
+    .side-browser-approval [data-browser-action=approve-site]{flex-grow:1.6}
+  }
+}
+@media(min-width:601px) and (max-width:760px){
+  @container side-panel (max-width:420px){
+    .side-browser-approval-copy{display:block;max-height:clamp(26px,calc(33dvh - 159px),120px);overflow:auto}
+    .side-browser-approval-copy:focus-visible{outline:var(--focus-stroke);outline-offset:var(--focus-stroke-inset,-1px)}
+    .side-browser-approval-copy dl{margin-block-start:4px}
+    .side-browser:has(.side-browser-sites:not([hidden])){display:grid;grid-template:min-content min-content min-content minmax(0,1fr) min-content/minmax(0,1fr)}
+    .side-browser>*{grid-column:1}
+    .side-browser-bar{grid-row:1}
+    .side-browser-approval{grid-row:2}
+    .side-browser-strip{grid-row:3}
+    .side-browser-view,.side-browser-sites{grid-row:4}
+    .side-browser-control{grid-row:5}
+    .side-browser-sites{z-index:1;align-self:start;min-height:0;max-height:100%;grid-template-columns:minmax(0,1fr);overflow:auto;background:var(--paper)}
+    .side-browser-sites ul{grid-template-columns:minmax(0,1fr)}
+    @media(max-height:750px){
+      .side-browser-bar,.side-browser-control{padding-block:4px}
+      .side-browser-control p{line-height:1.35;max-height:3lh;overflow:auto;overflow-wrap:anywhere}
+      .side-browser-control .mw-btn{flex:none;max-width:52%;white-space:normal;line-height:1.25;text-align:center}
+    }
+  }
+}
+@media(prefers-reduced-motion:reduce){.side-browser-marker{transition:none}}
+`;
+
+/** Runs once per workbench document; connects the first time the browser tab shows. */
+export const SIDE_BROWSER_SCRIPT = readFileSync(new URL("../dist/side-browser-client.js", import.meta.url), "utf8");
+
+export function renderSideComputer({ icon }: SidePanelPrimitives): string {
+  const control = (action: string, label: string, glyph: Parameters<SidePanelPrimitives["icon"]>[0]) =>
+    `<button class="side-computer-btn" type="button" data-computer-action="${action}" hidden>${icon(glyph)}<span>${label}</span></button>`;
+  return `<div class="side-computer" data-computer>
+      <div class="side-computer-approval" data-computer-approval hidden role="alertdialog" aria-live="assertive" aria-label="${uiText("workbench.side-panel-computer.assistant-asks-confirm")}"></div>
+      <div class="side-computer-view" data-computer-view role="application" aria-roledescription="${uiText("workbench.side-panel-computer.computer-screen")}" aria-label="${uiText("workbench.side-panel-computer.computer-screen")}">
+        <canvas data-computer-canvas aria-hidden="true"></canvas>
+        <span class="side-computer-marker" data-computer-marker hidden aria-hidden="true"></span>
+        <div class="side-computer-cover" data-computer-cover>
+          <div class="side-computer-cover-copy" data-computer-cover-copy>
+            <p class="side-computer-cover-title">${uiText("workbench.side-panel-computer.assistant-has-not-started-using-computer-yet")}</p>
+            <p>${uiText("workbench.side-panel-computer.when-ask-assistant-use-app-computer-shows-app")}</p>
+          </div>
+        </div>
+      </div>
+      <div class="side-computer-strip" data-computer-strip hidden role="status" aria-live="polite">
+        <div class="side-computer-doing"><span class="side-computer-app" data-computer-app></span><span class="side-computer-activity" data-computer-activity></span></div>
+        <div class="side-computer-controls">
+          ${control("pause", uiText.text("workbench.side-panel-computer.pause"), "pause")}${control("handback", uiText.text("workbench.side-panel-computer.hand-back-assistant"), "play")}${control("takeover", uiText.text("workbench.side-panel-computer.take-over"), "switch")}${control("shelf", uiText.text("workbench.side-panel-computer.add-shelf"), "archive")}${control("stop", uiText.text("workbench.side-panel-computer.stop"), "x")}
+        </div>
+      </div>
+      <div class="side-computer-status" data-computer-status hidden></div>
+      <p class="side-computer-live" data-computer-live role="status" aria-live="polite"></p>
+    </div>`;
+}
+
+export const SIDE_COMPUTER_STYLES = String.raw`
+.side-computer{position:relative;display:flex;flex-direction:column;flex:1;min-height:0;min-width:0;overflow-wrap:anywhere}
+.side-computer-view{position:relative;flex:1;min-height:0;display:grid;place-items:center;background:var(--terminal);overflow:hidden}
+.side-computer-view canvas{max-width:100%;max-height:100%;object-fit:contain;image-rendering:auto}
+.side-computer-marker{position:absolute;width:22px;height:22px;margin:-11px 0 0 -11px;border-radius:50%;border:2px solid var(--accent);background:color-mix(in srgb,var(--accent) 25%,transparent);pointer-events:none;animation:side-computer-ping var(--dur-move) var(--ease-quint)}
+@keyframes side-computer-ping{from{transform:scale(1.8);opacity:0}to{transform:scale(1);opacity:1}}
+@media (prefers-reduced-motion: reduce){.side-computer-marker{animation:none}}
+.side-computer-cover{position:absolute;inset:0;display:grid;place-items:center;padding:24px;text-align:center;background:var(--paper);color:var(--muted)}
+.side-computer-cover[hidden]{display:none}
+.side-computer-cover-title{font:var(--weight-title,600) 15px/1.3 var(--font);color:var(--ink);margin:0 0 6px}
+.side-computer-strip{flex:none;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border-top:1px solid var(--line)}
+.side-computer-doing{display:flex;flex-direction:column;gap:2px;min-width:0}
+.side-computer-app{font:var(--weight-title,600) 12px/1.2 var(--font);color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.side-computer-activity{font:13px/1.3 var(--font);color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.side-computer-activity[data-repeating]{white-space:normal;overflow-wrap:anywhere}
+.side-computer-controls{display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end;max-width:100%}
+.side-computer-btn{display:inline-flex;align-items:center;gap:4px;min-height:30px;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:var(--paper);color:var(--ink);cursor:pointer;font:var(--weight-title,600) 12px/1 var(--font)}
+.side-computer-btn[hidden]{display:none}
+.side-computer-btn[data-computer-action="stop"]{color:var(--red)}
+.side-computer-status{flex:0 1 auto;min-height:0;overflow-wrap:anywhere;padding:12px 14px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:10px;font:13px/1.45 var(--font);color:var(--ink);overflow:auto}
+.side-computer-status[hidden]{display:none}
+.side-computer-status h3{font:var(--weight-title,600) 14px/1.3 var(--font);margin:0}
+.side-computer-status .side-computer-perm{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.side-computer-approval{position:absolute;left:10px;right:10px;top:10px;z-index:3;padding:12px 14px;max-height:calc(100% - 20px);overflow:auto;overflow-wrap:anywhere;border-radius:var(--r-card);background:var(--amber-soft);box-shadow:var(--lift-2);display:flex;flex-direction:column;gap:10px}
+.side-computer-approval[hidden]{display:none}
+.side-computer-approval-row{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.side-computer :is(.side-computer-approval,.side-computer-status) .mw-btn{max-width:100%;white-space:normal;height:auto}
+@media(pointer:coarse){.side-computer .side-computer-btn,.side-computer .mw-btn{min-height:44px;min-width:44px}}
+.side-computer-live{flex:none;margin:0;padding:6px 10px;font:12px/1.3 var(--font);color:var(--muted);min-height:1.3em}
+`;
+
+export const SIDE_COMPUTER_SCRIPT = readFileSync(new URL("../dist/side-computer-client.js", import.meta.url), "utf8");
+
+function renderKnowledgeImportDialog(_L: SidePanelPrimitives["readText"]): string {
+  return `<dialog class="mw-dialog mw-dialog--form knowledge-import" data-knowledge-import-dialog aria-labelledby="knowledge-import-title">
+        <form method="dialog" class="knowledge-import-form" data-knowledge-import-form>
+          <header><h2 id="knowledge-import-title">${uiText("workbench.side-panel-files.import")}</h2><button class="mw-btn mw-btn--ghost mw-btn--sm" type="button" data-knowledge-import-close>${uiText("common.control.close")}</button></header>
+          <p class="knowledge-import-intro">${uiText("workbench.side-panel-files.imported-files-documents-saved-project-where-its-agents")}</p>
+          <div class="knowledge-import-kinds" role="radiogroup" aria-label="${uiText("workbench.side-panel-files.sources")}">
+            <label><input type="radio" name="kind" value="files" checked> ${uiText("workbench.side-panel-files.local-file")}</label>
+            <label><input type="radio" name="kind" value="online"> ${uiText("workbench.side-panel-files.online-document")}</label>
+          </div>
+          <div class="knowledge-import-files" data-knowledge-import-local>
+            <div class="knowledge-import-drop" data-knowledge-import-drop>
+              <span>${uiText("workbench.side-panel-files.drop-files-folders-here")}</span>
+              <label class="mw-btn mw-btn--secondary mw-btn--sm">${uiText("workbench.side-panel-files.choose-file")}<input type="file" multiple hidden data-knowledge-import-pick></label>
+              <label class="mw-btn mw-btn--secondary mw-btn--sm">${uiText("workbench.side-panel-files.choose-folder")}<input type="file" multiple webkitdirectory hidden data-knowledge-import-folder></label>
+            </div>
+            <p class="knowledge-import-help">${uiText("workbench.side-panel-files.import-help")}</p>
+            <ul class="knowledge-import-picked" data-knowledge-import-picked></ul>
+          </div>
+          <div class="knowledge-import-online" data-knowledge-import-online hidden>
+            <label>${uiText("workbench.side-panel-files.document-source")}<select class="mw-select" name="source" data-knowledge-import-source></select></label>
+            <label>${uiText("workbench.side-panel-files.account-connection")}<select class="mw-select" name="connection_id" data-knowledge-import-connection></select></label>
+            <p class="knowledge-import-help" data-knowledge-import-connection-note></p>
+            <label>${uiText("workbench.side-panel-files.document-url")}<input class="mw-input" name="url" type="url" autocomplete="off" spellcheck="false" placeholder="https://" data-knowledge-import-url></label>
+          </div>
+          <p class="knowledge-import-status" data-knowledge-import-status role="status" aria-live="polite"></p>
+          <footer><button class="mw-btn mw-btn--secondary mw-btn--md" type="button" data-knowledge-import-close>${uiText("common.control.cancel")}</button>
+            <button class="mw-btn mw-btn--primary mw-btn--md" type="button" data-knowledge-import-submit>${uiText("workbench.side-panel-files.imported")}</button></footer>
+        </form>
+      </dialog>`;
+}
+
+export function renderSideFiles({ readText, icon }: SidePanelPrimitives): string {
+  return `<div class="side-files" data-side-files-root>
+      <section class="side-files-browse" data-side-files-browse aria-label="${uiText("workbench.side-panel-files.file-list")}">
+        <div class="side-files-head">
+          <label class="side-files-filter">${icon("search")}<input type="search" data-mw-plain-input data-side-files-filter placeholder="${uiText("workbench.side-panel-files.find-knowledge")}" aria-label="${uiText("workbench.side-panel-files.find-knowledge")}" autocomplete="off"></label>
+          <button class="side-files-tool" type="button" data-knowledge-import-open aria-label="${uiText("workbench.side-panel-files.import")}" title="${uiText("workbench.side-panel-files.import")}">${icon("upload")}</button>
+          <button class="side-files-tool" type="button" data-side-files-action="refresh" aria-label="${uiText("workbench.side-panel-files.refresh-list")}" title="${uiText("workbench.side-panel-files.refresh-list")}">${icon("refresh")}</button>
+        </div>
+        <div class="side-files-list" data-side-files-list aria-busy="true"><p class="side-files-note">${uiText("workbench.side-panel-files.loading-materials")}</p></div>
+      </section>
+      ${renderKnowledgeImportDialog(readText)}
+      <template data-side-files-icon>${icon("file")}</template>
+      <section class="side-files-preview" data-side-files-preview aria-label="${uiText("workbench.side-panel-files.file-preview")}" hidden>
+        <header class="side-files-preview-head">
+          <button class="side-files-tool side-files-back" type="button" data-side-files-action="back" aria-label="${uiText("workbench.side-panel-files.back-files")}" title="${uiText("workbench.side-panel-files.back-files")}">${icon("chevron-left")}</button>
+          <div class="side-files-preview-title"><strong data-side-files-title></strong><small data-side-files-meta></small></div>
+          <span class="side-files-handlers" data-side-files-handlers hidden></span>
+          <button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-side-files-action="open" hidden>${icon("external")}<span>${uiText("workbench.side-panel-files.open-its-plugin")}</span></button>
+        </header>
+        <section class="side-files-card" data-side-files-card aria-label="${uiText("workbench.side-panel-files.card")}" hidden></section>
+        ${renderMaterialsTools("side-materials")}
+        <div class="side-files-body" data-side-files-body tabindex="0"></div>
+      </section>
+    </div>`;
+}
+
+export const SIDE_FILES_STYLES = String.raw`
+.side-files{display:grid;grid-template-columns:minmax(0,1fr);flex:1;min-height:0}
+.side-files-browse,.side-files-preview{display:flex;flex-direction:column;min-height:0;min-width:0}
+.side-files-browse.is-over{outline:var(--focus-stroke);outline-offset:-2px;background:var(--accent-soft)}
+.side-files-browse[hidden],.side-files-preview[hidden]{display:none}
+.side-files-head{display:flex;align-items:center;gap:4px;flex:none;padding:8px;border-bottom:1px solid var(--line)}
+.side-files-filter{display:flex;align-items:center;gap:6px;flex:1;min-width:0;height:32px;padding:0 10px;border-radius:8px;background:var(--wash,var(--nav-hover));color:var(--muted)}
+.side-files-filter svg{width:14px;height:14px;flex:none}
+.side-files-filter input{flex:1;min-width:0;border:0;background:transparent;color:var(--ink);font:inherit;font-size:13px;outline:none}
+.side-files-filter:focus-within{outline:2px solid var(--focus,var(--accent));outline-offset:-2px}
+.side-files-tool{display:inline-grid;place-items:center;flex:none;width:30px;height:30px;border:0;border-radius:8px;background:transparent;color:var(--muted);cursor:pointer;transition:background-color var(--dur-hover) var(--ease-quint),color var(--dur-hover) var(--ease-quint)}
+.side-files-tool svg{width:16px;height:16px}
+.side-files-tool:hover{background:var(--nav-hover);color:var(--ink)}
+.side-files-tool:focus-visible,.side-files-row:focus-visible,.side-files-body:focus-visible{outline:2px solid var(--focus,var(--accent));outline-offset:-2px}
+.side-files-list{flex:1;min-height:0;overflow:auto;padding:4px 0 12px}
+.side-files-note{margin:16px;color:var(--muted);font-size:13px;line-height:1.6}
+.side-files-group{margin:8px 0 0}
+.side-files-group>h3{display:flex;align-items:center;gap:6px;margin:0;padding:8px 14px 4px;color:var(--muted);font-size:12px;font-weight:500}
+.side-files-folder{margin:0;padding:6px 14px 2px 22px;color:var(--faint,var(--muted));font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.side-files-row{display:flex;align-items:center;gap:8px;width:100%;min-height:32px;padding:4px 14px 4px 22px;border:0;background:transparent;color:var(--ink);font:inherit;font-size:13px;text-align:left;cursor:pointer;transition:background-color var(--dur-hover) var(--ease-quint)}
+.side-files-row:hover{background:var(--nav-hover)}
+.side-files-row[aria-current=true]{background:var(--nav-active)}
+.side-files-row svg{width:15px;height:15px;flex:none;color:var(--muted)}
+.side-files-row span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.side-files-row small{flex:none;color:var(--faint,var(--muted));font-size:11px}
+.side-files-more{margin:4px 14px;font-size:12px}
+.side-files-preview-head{display:flex;flex-wrap:wrap;align-items:center;gap:6px;flex:none;padding:6px 8px;border-bottom:1px solid var(--line)}
+.side-files-preview-title{display:grid;flex:1;min-width:4em}
+.side-files-preview-title strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;font-weight:500}
+.side-files-preview-title small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:11px}
+.side-files-preview-head .mw-btn[hidden]{display:none}
+.side-files-handlers{display:inline-flex;align-items:center;gap:4px;flex-wrap:wrap;max-width:100%}
+.side-files-handlers[hidden]{display:none}
+.side-files-body{position:relative;flex:1;min-height:0;overflow:auto;padding:16px 20px 32px;font-size:13px;line-height:1.7;color:var(--ink)}
+.side-files-body pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.6 var(--font-mono,ui-monospace,SFMono-Regular,Menlo,monospace)}
+.side-files-preview[data-returnable] .file-preview-text{background:transparent;font:inherit}
+.side-files-preview[data-returnable] mark{background:var(--accent-soft);color:var(--ink);box-shadow:0 0 0 2px var(--accent-soft);border-radius:var(--r-xs,4px)}
+.side-files-image{height:100%;min-height:96px;border-radius:var(--r-row)}
+.side-files-body iframe{display:block;width:100%;height:100%;min-height:480px;border:0;border-radius:8px}
+.side-files-body.is-frame{padding:0;overflow:hidden}
+.side-files-body.is-frame iframe{border-radius:0;min-height:0}
+.side-files-body h1,.side-files-body h2,.side-files-body h3{margin:1.2em 0 .5em;line-height:1.35;font-weight:600}
+.side-files-body h1{font-size:20px}.side-files-body h2{font-size:17px}.side-files-body h3{font-size:15px}
+.side-files-body :is(p,ul,ol,blockquote){margin:0 0 .8em}
+.side-files-body blockquote{padding-left:12px;border-left:3px solid var(--line);color:var(--ink-soft,var(--ink))}
+.side-files-body code{padding:1px 4px;border-radius:4px;background:var(--wash,var(--nav-hover));font:12px var(--font-mono,ui-monospace,monospace)}
+.side-files-body a{color:var(--accent)}
+.side-files-body .file-preview-table{overflow:auto;border:1px solid var(--line);border-radius:8px}
+.side-files-body .file-preview-table table{border-collapse:collapse;min-width:100%;font-size:12px}
+.side-files-body .file-preview-table :is(th,td){border-width:0 0 1px;padding:6px 10px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap;max-width:320px;overflow:hidden;text-overflow:ellipsis}
+.side-files-body .file-preview-table th{position:sticky;top:0;background:var(--paper);font-weight:600}
+.side-files-truncated,.side-files-problem{margin:0 0 12px;padding:8px 12px;border-radius:8px;background:var(--wash,var(--nav-hover));color:var(--ink-soft,var(--ink));font-size:12px}
+.side-files-source{margin:0 0 12px;color:var(--muted);font-size:12px;overflow-wrap:anywhere}
+.side-files-link{padding:0;border:0;background:none;color:var(--accent);font:inherit;text-align:left;cursor:pointer;text-decoration:underline;text-underline-offset:2px}
+.side-files-link:focus-visible{outline:2px solid var(--focus,var(--accent));outline-offset:2px}
+.side-files-state{max-width:42%;overflow-wrap:anywhere}
+.side-files-state[data-tone=problem]{color:var(--red)}
+.side-files-state[data-tone=attention]{color:var(--amber)}
+.side-files-hit span{display:grid;gap:1px}
+.side-files-hit strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}
+.side-files-hit em{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:12px;font-style:normal}
+.side-files-card{flex:none;display:grid;gap:6px;padding:10px 20px;border-bottom:1px solid var(--line);font-size:12px}
+.side-files-card[hidden]{display:none}
+.side-files-card p{margin:0;overflow-wrap:anywhere}
+.side-files-card-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.side-files-card-error{color:var(--tone-blocked,var(--red))}
+.side-files-card-error[hidden]{display:none}
+.side-files-card-brief{color:var(--ink);line-height:1.6}
+.side-files-card-words{color:var(--muted)}
+.side-files-card-actions{display:flex;flex-wrap:wrap;align-items:center;gap:4px}
+.side-files-card-keep{display:inline-flex;align-items:center;gap:6px;margin-left:auto;color:var(--ink-soft,var(--ink))}
+.side-files-card-form{display:grid;gap:8px}
+.side-files-card-form label{display:grid;gap:4px;color:var(--ink-soft,var(--ink))}
+.side-files-card-form :is(.mw-input,.mw-textarea){width:100%;font-size:13px}
+.side-materials-tools{position:relative;display:flex;flex-wrap:wrap;align-items:center;gap:4px;flex:none;padding:6px 12px;border-bottom:1px solid var(--line)}
+.side-materials-tools[hidden],.side-materials-held[hidden]{display:none}
+.side-materials-menu:popover-open{position:fixed;inset:auto;margin:0}
+.side-materials-held{display:inline-flex;align-items:center;gap:2px;min-width:0;max-width:100%;padding-left:8px;border-radius:6px;background:var(--wash,var(--nav-hover));color:var(--ink-soft,var(--ink));font-size:12px}
+.side-materials-held>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media(pointer:coarse){.side-files :is(.side-files-tool,.side-files-row,.side-files-filter,.side-files-filter input,.mw-btn){min-height:44px;min-width:44px}}
+.side-materials-add{margin-left:auto}
+.side-materials-problem{flex-basis:100%;margin:2px 0 0;color:var(--tone-blocked,var(--red));font-size:12px}
+.side-materials-problem[hidden]{display:none}
+.side-materials-passages{position:absolute;z-index:2;top:100%;left:8px;right:8px;max-height:260px;margin:4px 0 0;padding:4px;overflow:auto;list-style:none;border:0;border-radius:8px;background:var(--paper);box-shadow:var(--lift-3);font-size:12px}
+.side-materials-passages:focus-visible{outline:2px solid var(--focus,var(--accent));outline-offset:-2px}
+.side-materials-passages li{padding:6px 8px;border-radius:6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}
+.side-materials-passages li:is([aria-selected="true"],:hover){background:var(--nav-hover)}
+.side-files-body .side-materials-text+.side-materials-text{margin-top:0}
+.side-materials-more{margin:12px 0 0}
+dialog.mw-dialog.knowledge-import{width:min(520px,calc(100vw - 32px));max-height:calc(100dvh - 32px);overflow:auto;padding:20px}
+.knowledge-import-form{display:grid;gap:14px}
+.knowledge-import-form header{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.knowledge-import-form h2{margin:0;font-size:15px;font-weight:var(--weight-title,600)}
+.knowledge-import-intro,.knowledge-import-help{margin:0;color:var(--muted);font-size:12px;line-height:1.6}
+.knowledge-import-kinds{display:flex;gap:16px;font-size:13px}
+.knowledge-import-files,.knowledge-import-online{display:grid;gap:10px}
+.knowledge-import-files[hidden],.knowledge-import-online[hidden]{display:none}
+.knowledge-import-drop{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px;padding:20px 12px;border:1px dashed var(--line);border-radius:10px;color:var(--muted);font-size:13px;text-align:center}
+.knowledge-import-drop.is-over{border-color:var(--action,var(--accent));background:var(--nav-hover)}
+.knowledge-import-picked{display:grid;gap:2px;max-height:180px;margin:0;padding:0;overflow:auto;list-style:none;font-size:12px}
+.knowledge-import-picked li{display:flex;justify-content:space-between;gap:8px;padding:3px 0}
+.knowledge-import-picked li span{flex:none;max-width:60%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.knowledge-import-picked li small{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted)}
+.knowledge-import-picked li.is-failed small{color:var(--tone-blocked,var(--red))}
+.knowledge-import-picked li.is-done small{color:var(--tone-done,var(--green))}
+.knowledge-import-online label{display:grid;gap:6px;font-size:13px}
+.knowledge-import-online :is(.mw-select,.mw-input){width:100%}
+.knowledge-import-status{margin:0;min-height:1em;color:var(--muted);font-size:12px}
+.knowledge-import-form footer{display:flex;justify-content:flex-end;gap:8px}
+@container side-panel (min-width:720px){
+ .side-files{grid-template-columns:minmax(220px,300px) minmax(0,1fr)}
+ .side-files-browse{border-right:1px solid var(--line)}
+ .side-files-browse[hidden]{display:flex}
+ [data-side-files-preview]:not([data-returnable]) .side-files-back{display:none}
+}
+`;
+
+export function renderSideHelp(): string {
+  return `<div class="mw-help-side" data-side-help tabindex="-1" role="region" aria-label="${uiText("workbench.side-panel-tab.help")}">
+    <strong class="mw-help-side__title" data-side-help-title hidden></strong>
+    <div class="mw-help-side__ctx" data-side-help-ctx hidden></div>
+    <div class="mw-help-side__body" data-side-help-body></div>
+  </div>`;
+}
+
+export const SIDE_HELP_SCRIPT = readFileSync(new URL("../dist/side-help-client.js", import.meta.url), "utf8");
+
+/** A plugin's declared side view as a tab; `src` is where the Host serves its document. */
+export function pluginSideTab(view: { readonly plugin_id: string; readonly view_id: string; readonly title: string; readonly icon?: string | null;
+  readonly order?: number; readonly keys?: string; readonly context_binding?: "focused-object" }, src: string): SideTab {
+  return {
+    key: `${view.plugin_id}/${view.view_id}`, title: view.title, icon: (view.icon ?? "package") as PluginIconName, order: view.order ?? 100,
+    ...(view.keys ? { keys: view.keys } : {}), ...(view.context_binding ? { follows: view.plugin_id } : {}), mount: { src },
+  };
+}
+
+function sideTabs(pluginTabs: readonly SideTab[], views: SideViews): SideTab[] {
+  const pages = [...views.projectTools === false ? [] : PROJECT_PAGES, ...views.tasks ? [TASKS_PAGE] : []]
+    .map(({ page, icon, order, onRequest }): SideTab => ({ key: page, title: uiText.text(PAGE_LABEL[page]), icon, order, ...(onRequest ? { onRequest } : {}), mount: { page } }));
+  return [...pages, ...pluginTabs].sort((a, b) => a.order - b.order);
+}
+
+const domId = (tab: SideTab) => "page" in tab.mount ? tab.key : `plugin:${tab.key}`;
+
+export function renderSideTools(pluginTabs: readonly SideTab[] = [], views: SideViews = {}): string {
+  const tools = sideTabs(pluginTabs, views).map(entry => {
+    const id = domId(entry), page = "page" in entry.mount ? entry.mount.page : null;
+    const keys = entry.keys ? {
+      title: `${entry.title} ${entry.keys.replace("Mod+", "⌘").replace("Shift+", "⇧").replace("Alt+", "⌥")}`,
+      "aria-keyshortcuts": entry.keys.replace("Mod+", "Meta+"), "data-side-keys": entry.keys,
+    } : {};
+    return {
+      icon: entry.icon, label: entry.title, attrs: {
+        "data-side-tool": id, ...keys, ...(page ? {} : { "data-side-plugin": entry.key }),
+        ...(entry.follows ? { "data-side-context-owner": entry.follows, "data-side-context-surface": entry.follows } : {}),
+        ...(entry.onRequest ? { "data-side-on-request": "" } : {}), ...(entry.onRequest || entry.follows ? { hidden: true } : {}),
+      },
+    };
+  });
+  const more = { icon: "more" as const, label: uiText.text("workbench.side-panel.more-tools"), attrs: { "data-side-more": "", "aria-haspopup": "menu", "aria-expanded": "false", hidden: true } };
+  return renderBarTools({ label: uiText.text("workbench.side-panel.tools"), items: [...tools, more] }).replace("<div ", "<div data-side-tools ");
+}
+
+export function renderSidePanel(primitives: SidePanelPrimitives, pluginTabs: readonly SideTab[] = [], views: SideViews = {}): string {
+  const pages: Record<SidePage, { body: () => string; attrs?: Record<string, string>; fill?: boolean; flush?: boolean }> = {
+    "item-contents": { body: () => `<div class="side-item-contents" data-side-item-contents></div>` },
+    conversation: { body: () => `<div class="side-parked" data-side-parked data-empty="true"><p class="side-parked-empty mw-empty">${uiText("workbench.work-line.nothing-parked")}</p></div>` },
+    help: { body: () => renderSideHelp() },
+    discussion: { body: () => renderDiscussionDockedPane(primitives.icon), fill: true, flush: true },
+    browser: { body: () => renderSideBrowser(primitives), attrs: { "data-side-browser": "" }, fill: true, flush: true },
+    computer: { body: () => renderSideComputer(primitives), attrs: { "data-side-computer": "" }, fill: true, flush: true },
+    files: { body: () => renderSideFiles(primitives), attrs: { "data-side-files": "" }, fill: true, flush: true },
+    tasks: { body: () => `<div class="side-tasks-list" data-background-tasks-list><p class="side-tasks-empty">${uiText("workbench.attention.loading-background-tasks")}</p></div>` },
+  };
+  const blocks = sideTabs(pluginTabs, views).map(entry => {
+    const id = domId(entry), page = "page" in entry.mount ? pages[entry.mount.page] : null;
+    const frame = "src" in entry.mount ? `<iframe title="${primitives.escapeHtml(entry.title)}" data-src="${primitives.escapeHtml(entry.mount.src)}" data-side-frame></iframe>` : "";
+    return renderSideBlock({
+      id, title: entry.title, closeLabel: uiText.text("common.control.close"), fill: page ? page.fill === true : true, flush: page ? page.flush === true : true,
+      body: page ? page.body() : frame, attrs: { hidden: true }, bodyAttrs: { "data-side-body": id, ...page?.attrs },
+    });
+  });
+  return renderSideColumn({ label: uiText.text("workbench.side-panel.right"), blocks, attrs: { id: "side-panel", "data-side-panel": "", hidden: true } });
+}
+
 export const SIDE_PANEL_STYLES = String.raw`
-html body.immersive-workbench{--side-gap:8px}
-html body.immersive-workbench[data-side-open=true] [data-plugin-stage]{margin-right:calc(var(--side-panel-width,35vw) + var(--side-gap) + var(--sheet-inset,14px))}
-html body.immersive-workbench .side-panel{position:fixed;display:flex;flex-direction:column;inset:var(--desktop-titlebar-height,32px) var(--sheet-inset,14px) var(--dock-h,48px) auto;width:var(--side-panel-width,35vw);z-index:10;overflow:hidden;border:0;border-radius:var(--r-sheet,14px);background:var(--paper);box-shadow:var(--sheet-shadow);animation:none;opacity:0;transform:translateX(24px);transition:opacity var(--dur-move) var(--ease-quint),transform var(--dur-arrive) var(--ease-quint);pointer-events:none;container:side-panel/inline-size}
-html body.immersive-workbench .side-panel[hidden]{display:none}
-html body.immersive-workbench[data-side-open=true] .side-panel{opacity:1;transform:none;pointer-events:auto}
-.side-strip{order:6;display:flex;align-items:center;justify-content:flex-end;gap:2px;flex:none;min-width:0;padding-right:calc(var(--sheet-inset,14px) - 8px)}
-body[data-side-open=true] .side-strip{min-width:calc(var(--side-panel-width,35vw) + var(--sheet-inset,14px) - 8px)}
-.side-strip>.tab-item:has(>[role=tab]:is([hidden],[data-side-closed])){display:none}
-.side-strip .tab-item[data-tab-state="gone"] .tab-item-name{color:var(--muted);text-decoration:line-through;text-decoration-color:var(--ink-soft)}
-.side-strip .tab-item[data-tab-state="gone"] .tab-item-icon{color:var(--muted)}
-.immersive-titlebar>.titlebar-layout{order:7;padding-right:calc(var(--sheet-inset,14px) - 8px)}
-.immersive-titlebar:has(>.titlebar-layout)>.side-strip{padding-right:0}
-@media(max-width:760px),(pointer:coarse){.immersive-titlebar>.titlebar-layout>.mw-btn{width:44px;min-width:44px;height:44px;min-height:44px}}
-.side-undo-chip{order:5;flex:none;max-width:220px}
-.side-undo-chip span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.side-busy-mark{display:inline-flex;flex:none;width:16px;height:16px}
-.side-panel-body{position:relative;flex:1;min-height:0;display:flex;flex-direction:column;animation:craft-fade-in var(--dur-move) var(--ease-quint)}
-.side-panel-body[hidden]{display:none}
-.side-panel-body>iframe{border:0;display:block;flex:1;width:100%;min-height:0}
-[data-side-body=discussion]{display:flex;flex-direction:column;height:100%;min-height:0}
+html body.immersive-workbench .mw-side-column{position:fixed;z-index:10;top:var(--side-top);right:var(--frame-gap);bottom:var(--side-bottom);width:var(--side-panel-width,320px)}
+html body.immersive-workbench .mw-side-column[hidden]{display:none}
+.mw-side-column .mw-side-block{min-height:230px}
+.mw-side-column .mw-side-block[data-folded]{min-height:46px}
+.mw-side-column .mw-side-block[hidden]{display:none}
+.mw-side-block__body{position:relative;container:side-panel/inline-size}
+[data-side-pane-tab]>[data-work-surface]{position:absolute;inset:0}
+.mw-side-block__body>iframe{border:0;display:block;flex:1;width:100%;min-height:0}
+.mw-bar-tool{position:relative}
+.side-busy-mark{position:absolute;right:1px;top:1px;width:12px;height:12px}
+[data-side-body=discussion]{min-height:0}
 ${DISCUSSION_UNIFIED_STYLES}
-.side-tasks{display:flex;flex-direction:column;gap:4px;flex:1;min-height:0;overflow:auto;padding:12px 8px}
-.side-tasks-title{padding:4px 12px 8px;font-size:12px;font-weight:var(--weight-control,500);color:var(--muted)}
+.side-tasks-list{display:flex;flex-direction:column;gap:4px;margin-inline:-10px}
 .side-tasks-empty{margin:0;padding:8px 12px;color:var(--muted);font-size:13px}
 ${BACKGROUND_TASKS_STYLES}
-.side-panel-divider{position:fixed;right:calc(var(--side-panel-width,35vw) + var(--sheet-inset,14px) + var(--side-gap)/2 - 6px);top:var(--desktop-titlebar-height,32px);bottom:var(--dock-h,48px);width:12px;z-index:11;cursor:col-resize;touch-action:none;border:0;padding:0;background:transparent}
-.side-panel-divider:after{content:"";position:absolute;top:calc(50% - 14px);left:calc(50% - 1.5px);width:3px;height:28px;border-radius:4px;background:var(--line-strong,var(--line));opacity:0;transition:opacity var(--dur-hover) var(--ease-quint),background-color var(--dur-hover) var(--ease-quint)}
-.side-panel-divider:hover:after,.side-panel-divider:focus-visible:after,body.is-side-resizing .side-panel-divider:after{opacity:1}
-.side-panel-divider:hover:after,.side-panel-divider:focus-visible:after{background:var(--ink)}
-.side-panel-divider:focus-visible{outline:1px solid var(--ink);outline-offset:-2px}
+.side-panel-divider{position:fixed;z-index:11;top:calc(var(--side-top) + 16px);bottom:calc(var(--side-bottom) + 16px);right:calc(var(--side-panel-width,320px) + var(--frame-gap) - 1px);width:12px;margin:0;padding:0;border:0;background:transparent;cursor:col-resize;touch-action:none}
+.side-panel-divider::after{content:"";position:absolute;top:calc(50% - 14px);left:calc(50% - 1.5px);width:3px;height:28px;border-radius:4px;background:var(--line-strong,var(--line));opacity:0;transition:opacity var(--dur-hover) var(--ease-quint)}
+.side-panel-divider:is(:hover,:focus-visible)::after,body.is-side-resizing .side-panel-divider::after{opacity:1}
+.side-panel-divider:focus-visible{outline:none}
+.side-panel-divider:focus-visible::after{background:var(--accent)}
 body:not([data-side-open=true]) .side-panel-divider{display:none}
-html body.is-side-resizing :is([data-plugin-stage],.side-panel){transition:none!important}
-body.is-side-resizing iframe,body.is-side-resizing [data-side-browser] canvas{pointer-events:none!important}
+body.is-side-resizing :is(iframe,canvas){pointer-events:none!important}
 body.is-side-resizing{cursor:col-resize;user-select:none}
 @media(max-width:760px){
- html body.immersive-workbench{--side-room:calc(100dvh - var(--workbench-titlebar-bottom,var(--desktop-titlebar-height,48px)) - var(--dock-h,48px) - 24px);--side-sheet-h:min(52dvh,max(calc(var(--side-room)*.5),calc(var(--side-room) - 160px)))}
- html body.immersive-workbench[data-side-open=true] [data-plugin-stage]{margin-right:8px;margin-bottom:calc(var(--side-sheet-h) + var(--side-gap) + var(--sheet-inset,14px))}
- html body.immersive-workbench .side-panel{inset:auto 8px calc(var(--dock-h,48px) + 8px) 8px;width:auto;height:var(--side-sheet-h);transform:translateY(12px)}
- body[data-side-open=true] .side-strip{min-width:0}
- .side-strip{max-width:100%;padding-block:2px;overflow-x:auto;justify-content:safe flex-end}
- .arrival-page .side-strip{flex:0 1 auto}
- .side-panel-divider{display:none!important}
+ html body.immersive-workbench .mw-side-column{top:auto;left:var(--frame-gap);width:auto;height:var(--side-sheet-h)}
+ html body[data-side-lifted].immersive-workbench .mw-side-column{top:calc(var(--desktop-titlebar-height,48px) + 4px);bottom:var(--side-lift);height:auto}
+ /* A citation opens in place of the conversation until the reader goes back. */
+ html body[data-side-reading].immersive-workbench .assistant-panel{visibility:hidden}
+ html body[data-side-reading][data-side-open=true].immersive-workbench .mw-side-column{top:var(--desktop-titlebar-height,48px);bottom:calc(var(--dock-h) + var(--frame-gap));height:auto}
+ .mw-side-column .mw-side-block{flex:1 1 auto}
+ .side-panel-divider{display:none}
 }
-/* On a phone the way in draws its row of glyphs with a Home tool with a chord (Issue) leading it: the always-there entry the
-   person keeps at the top right (ISSUE-30, decided 10-12); the arrow keys walk the glyphs in the order they are drawn. The
-   workbench's strip has no such row: its views are the list that opens from the side's name (styles/top-strip.ts). */
-@media(max-width:600px){
- .side-strip.tab-glyph-row>.tab-item:has(>[data-side-keys]){order:-1}
-}
-/* Between 601 and 760 the title bar's row takes the height of its one 44px row (over craft-finish's fixed titlebar row, which
-   names the directory states), and the work and the side sheet start below it. The sheet keeps 28px clear: 8px over the foot,
-   and the rest as air under the title bar. */
-@media(min-width:601px) and (max-width:760px){
- html body.immersive-workbench:not([data-pane-embedded]) .immersive-workspace:is(*,.is-plugin-directory-empty){grid-template-rows:auto minmax(0,1fr) minmax(var(--dock-min),auto)}
- html body.immersive-workbench .immersive-titlebar{height:auto}
- html body.immersive-workbench .side-panel{max-height:calc(100dvh - var(--desktop-titlebar-height) - var(--tab-strip-h) - var(--dock-h,48px) - 28px)}
- ${SHARED_BROWSER}{
-   --assistant-float-width:calc((100% - 24px)*.44);
-   --float-top:var(--workbench-titlebar-bottom,var(--desktop-titlebar-height,0px))
- }
- ${SHARED_BROWSER} .side-panel{
-   left:calc(var(--assistant-float-width) + 16px);
-   height:max(52dvh,350px);
-   max-height:calc(100dvh - var(--float-top) - var(--dock-h,48px) - 16px)
- }
- ${SHARED_BROWSER} .workbench-bar .assistant-panel{
-   --float-bottom:calc(var(--dock-h,76px) + 8px + var(--next-row,0px) + var(--context-row,0px));
-   position:fixed;left:8px;right:auto;width:var(--assistant-float-width);bottom:var(--float-bottom);
-   height:min(620px,calc(100dvh - max(var(--float-top),var(--return-bar-bottom,0px)) - var(--float-bottom) - 8px))
- }
-}
-@media(prefers-reduced-motion:reduce){html body.immersive-workbench :is([data-plugin-stage],.side-panel,.side-panel-body){transition:none!important;animation:none!important}.side-panel-divider:after{transition:none!important}}
+@media(prefers-reduced-motion:reduce){.side-panel-divider::after{transition:none}}
 `.replace(/\n\s*/g, "");
 
-/**
- * (Shipped without its full-line comments; they stay here in the source.)
- * Opens, sizes and switches the right side; `ops` are the side's rules (`withSidePane`) and `getState()` the state that holds
- * `side` — the tab workspace's own on a project page, so `save` is its persist, and the page's alone where there is no tab
- * workspace (the way in). `remember(record, reopen)` hands a closed tab's way back to the workspace's list of closed things
- * (⌘⇧T / Ctrl+Shift+T reopens whichever closed last), `undoChip("side")` draws that way back while the last thing closed is
- * the side's, and `menu(tab, entries)` opens a tab's menu ({ key, icon, label, run } rows): the workspace's own, one for both
- * columns (07-S2). The way in, with no workspace, lends the side small ones of its own (SIDE_PANEL_SCRIPT).
- * Public, same-document interface (spec 3.1), as before the side joined the workspace:
- * A Home tool (a tab with `data-side-keys`) is a switch: its chord, here or handed up
- * by a frame as `{ type: "molis:side-key", keys }`, opens it with the keyboard inside its document; pressed again from
- * inside, it closes. ⌘\ / Ctrl+\ (also handed up as `Mod+Backslash`) collapses or opens the side. All view documents load when first shown. A tab's own document may report
- * `{ type: "molis:side-status", status: "busy" | "attention" | "" }`: its tab carries a shared state ring.
- * `molis:side-open` { tab, view?, target?, focus? }. Same-origin frames post the same
- * `{ type: "molis:side-open", ... }`, and `{ type: "molis:side-close" }` to collapse it (the page collapses it from the layout menu). Tab owners hear `molis:side-shown` { tab, target } when their tab shows; a plugin tab's
- * document gets the target as it is (`{ type: "molis:side-target", target }`, to that frame and this origin only), and its
- * page events in `SIDE_FORWARD_SCRIPT` reach this page (`molis:side-forward`), both through the S-30 checks.
- * Answers `{ open(key, target), restore(), toggle(), isOpen() }`: open (or recall) a view, draw the side again from a state the
- * workspace replaced, and collapse or open it as ⌘\ does. On a project page the workspace also hands in `paneSrc(tab)`, the
- * address of the pane page that shows a main tab moved here, `glyph(plugin)`, its tab's glyph, and `toMain(tabId)`, which
- * moves such a tab back (the menu of its tab offers it).
- * A reopened tab takes the focus when the strip had it, so Delete and ⌘⇧T go back and forth on one tab.
- * A tab widens after a rest or on keyboard focus; a press never moves the tabs under the pointer (it cancels a pending widening,
- * and focus from a click leaves the widths as they are).
- */
-export const SIDE_PANE_FACTORY = String.raw`({ops,getState,save=()=>{},remember=null,undoChip=()=>null,menu=null,removed=()=>false,gone=()=>false,readText=globalThis.t.text,paneSrc=null,glyph=()=>'',toMain=null,discussionObjects=null})=>{
-  const panel=document.querySelector('[data-side-panel]'),strip=document.querySelector('[data-side-tabs]'),stage=document.querySelector('[data-plugin-stage],.arrival-stage');
-  if(!panel||!strip||!stage)return null;
-  stage.setAttribute('data-plugin-stage','');
-  document.querySelector('[data-workspace]').append(panel);
-  ${DISCUSSION_UNIFIED_CLIENT_SCRIPT}
-  const projectId=document.body.dataset.projectId;
-  const forwarded=${SIDE_FORWARD_SCRIPT};
-  const MAC=/Mac|iP/.test(navigator.platform);
-  const side=()=>getState().side;
-  const buttons=()=>[...strip.querySelectorAll('[data-side-tab]')];
-  const views=()=>buttons().filter(button=>!button.hasAttribute('data-side-pane')&&!button.hasAttribute('data-side-removed')&&!(button.dataset.sideTab==='help'&&button.hidden)).map(button=>({key:button.dataset.sideTab,plugin:(button.dataset.sidePlugin||'').split('/')[0],title:button.querySelector('.tab-item-name')?.textContent||button.dataset.sideTab}));
-  const tabOf=key=>side().tabs.find(tab=>tab.itemId===key);
-  const offered=id=>!!id&&buttons().some(button=>button.dataset.sideTab===id&&!button.hidden);
-  const tabs=()=>buttons().filter(button=>!button.hidden&&tabOf(button.dataset.sideTab));
-  const current=()=>{const key=ops.sideActive(getState())?.itemId;const shown=tabs();return shown.some(button=>button.dataset.sideTab===key)?key:shown[0]?.dataset.sideTab||null;};
-  const divider=document.createElement('div');divider.className='side-panel-divider';divider.tabIndex=0;
-  divider.setAttribute('role','separator');divider.setAttribute('aria-orientation','vertical');divider.setAttribute('aria-label',globalThis.t.text("workbench.side-panel.resize-side-panel"));divider.setAttribute('aria-controls',panel.id);
-  panel.after(divider);
-  let open=false,closing=null,trigger=null;
-  // The workbench's top strip (specs/screen-polish §3 方案 C): the side's switch at the right end, and over the side sheet the name
-  // of the view it shows, which opens the list of views (the strip itself, drawn as a list). The way in has neither and keeps its row of glyphs.
-  const ear=strip.hasAttribute('data-side-menu')?document.querySelector('[data-side-ear]'):null,switchButton=document.querySelector('[data-side-toggle]');
-  const setMenu=(next,focus)=>{
-    if(!ear)return;const on=Boolean(next)&&open;strip.hidden=!on;ear.setAttribute('aria-expanded',on);
-    if(on){strip.style.left=Math.max(8,Math.min(ear.getBoundingClientRect().left-ear.parentElement.getBoundingClientRect().left,innerWidth-strip.offsetWidth-8))+'px';if(focus!==false)(strip.querySelector('[data-side-tab][aria-selected="true"]')??strip.querySelector('[data-side-tab]'))?.focus({preventScroll:true});}
-    else if(focus===true)ear.focus({preventScroll:true});
-  };
-  // Where the focus goes when the side is named: the name on its sheet, or (the way in) the current glyph.
-  const focusTab=()=>(ear&&strip.hidden?ear:strip.querySelector('[data-side-tab][aria-selected="true"]:not([data-side-closed])'))?.focus({preventScroll:true});
-  const drawEar=()=>{
-    switchButton?.setAttribute('aria-pressed',open);
-    if(!ear)return;const button=buttons().find(node=>node.getAttribute('aria-selected')==='true');
-    ear.hidden=!open||!button;if(ear.hidden){if(!strip.hidden)setMenu(false);return;}
-    const name=button.querySelector('.tab-item-name')?.textContent||'',id=button.dataset.sideTab,icon=button.querySelector('svg');
-    if(ear.dataset.sideEar!==id){ear.dataset.sideEar=id;ear.querySelector('[data-side-ear-glyph]').replaceChildren(...(icon?[icon.cloneNode(true)]:[]));}
-    const words=ear.querySelector('[data-side-ear-name]');if(words.textContent!==name)words.textContent=name;
-    const label=globalThis.t.text("workbench.side-panel.side-view-name",{name});if(ear.title!==label){ear.title=label;ear.setAttribute('aria-label',label);}
-  };
-  const size=()=>Math.min(Math.max(innerWidth*side().ratio,360),innerWidth*.55);
-  const paint=()=>{const width=Math.round(size());document.body.style.setProperty('--side-panel-width',width+'px');divider.setAttribute('aria-valuenow',String(width));divider.setAttribute('aria-valuemin','360');divider.setAttribute('aria-valuemax',String(Math.floor(innerWidth*.55)));};
-  const imVisible=()=>{if(open&&current()==='discussion'){void globalThis.molisWorkDiscussion?.openInSide?.();}};
-  const load=(body)=>{
-    if(body.dataset.sideBody==='discussion'&&projectId){void globalThis.molisWorkDiscussion?.openInSide?.();}
-    const src=body.dataset.sideSrc,inner=body.querySelector('[data-side-frame]');
-    if(src&&inner&&!inner.getAttribute('src')){inner.onload=()=>{inner.dataset.loaded='';};inner.onerror=()=>{inner.removeAttribute('src');delete inner.dataset.loaded;};inner.src=src;}
-    const pane=body.querySelector('iframe[data-side-pane-src]');if(pane&&!pane.getAttribute('src'))pane.src=pane.dataset.sidePaneSrc;
-  };
-  // A main tab moved here (kind "pane", 07-S2) has no tab the server drew: its glyph tab leads the strip and its body holds the
-  // workbench's own pane page (paneSrc), loaded the first time it shows; moved back or closed, both go.
-  const drawPanes=()=>{
-    const moved=side().tabs.filter(tab=>tab.kind==='pane'),keys=new Set(moved.map(tab=>tab.itemId));
-    strip.querySelectorAll('[data-side-pane]').forEach(button=>{if(keys.has(button.dataset.sideTab))return;button.parentElement.remove();panel.querySelector('[data-side-body="'+CSS.escape(button.dataset.sideTab)+'"]')?.remove();});
-    // A record the pane page reported gone (07-AUDIT) is struck through and says so where its tab is drawn; the pane page
-    // itself shows the reason. The report crosses documents as a pane message (S-30); the page checks it before marking.
-    const markGone=(item,tab)=>{const isGone=gone(tab);if(isGone){item.dataset.tabState='gone';item.title=tab.title+' · '+readText("workbench.side-panel.record-gone");}else{item.removeAttribute('data-tab-state');item.title=tab.title;}item.querySelector('[role=tab]')?.setAttribute('aria-label',item.title);};
-    for(const tab of moved.slice().reverse()){
-      const existing=strip.querySelector('[data-side-tab="'+CSS.escape(tab.itemId)+'"]');
-      if(!paneSrc)continue;
-      if(existing){markGone(existing.parentElement,tab);continue;}
-      const item=document.createElement('div'),button=document.createElement('button'),name=document.createElement('span'),body=document.createElement('div'),inner=document.createElement('iframe');
-      item.className='tab-item';item.dataset.glyphOnly='';item.title=tab.title;
-      button.type='button';button.className='tab-item-trigger';button.role='tab';button.tabIndex=-1;button.dataset.sideTab=tab.itemId;button.dataset.sidePane='';button.dataset.sidePlugin=tab.plugin;button.ariaLabel=tab.title;
-      button.innerHTML=glyph(tab.plugin);name.className='tab-item-name';name.ariaHidden='true';name.textContent=tab.title;button.append(name);item.append(button);strip.prepend(item);
-      markGone(item,tab);
-      body.className='side-panel-body';body.role='tabpanel';body.ariaLabel=tab.title;body.dataset.sideBody=tab.itemId;body.hidden=true;
-      inner.className='side-pane-frame';inner.title=tab.title;inner.dataset.paneOwner='side';inner.dataset.sidePaneSrc=paneSrc(tab);body.append(inner);
-      (panel.querySelector('[data-side-body]')?.parentElement||panel).append(body);
-    }
-  };
-  const expanded=()=>{
-    for(const button of buttons()){const item=button.parentElement;if(open&&button.getAttribute('aria-selected')==='true')item.setAttribute('aria-current','page');else item.removeAttribute('aria-current');}
-    drawEar();
-  };
-  // A strip narrower than its tabs (a phone) scrolls by itself; the current tab is kept in view.
-  const reveal=()=>{const item=strip.querySelector('[data-side-tab][aria-selected="true"]')?.parentElement;if(!item||strip.scrollWidth<=strip.clientWidth)return;
-    const box=strip.getBoundingClientRect(),at=item.getBoundingClientRect();if(at.left<box.left)strip.scrollLeft-=box.left-at.left;else if(at.right>box.right)strip.scrollLeft+=at.right-box.right;};
-  let selectionRevision=0;
-  const ready=(inner,run)=>'loaded' in inner.dataset?run():inner.addEventListener('load',run,{once:true});
-  let undoTimer=0;
-  const undoLabel=record=>globalThis.t.text("workbench.side-panel.reopen-plugin",{plugin:record.title});
-  const drawUndo=()=>{
-    document.querySelector('[data-side-undo]')?.remove();
-    const chip=undoChip('side');if(!chip)return;
-    chip.dataset.sideUndo='';chip.classList.add('side-undo-chip');strip.before(chip);
-  };
-  // A tab of a plugin taken out of the project stays where it was, marked removed; its view says how to bring the plugin back.
-  let removedIds=0;
-  const marks=()=>{
-    const live=new Set(views().map(view=>view.key));
-    for(const button of strip.querySelectorAll('[data-side-removed]'))if(live.has(button.dataset.sideTab)||!tabOf(button.dataset.sideTab)){button.parentElement.remove();document.getElementById(button.getAttribute('aria-controls'))?.remove();}
-    side().tabs.forEach((tab,index)=>{
-      if(buttons().some(button=>button.dataset.sideTab===tab.itemId))return;
-      const item=document.createElement('div'),body=document.createElement('div'),id='removed-'+ ++removedIds;
-      item.className='tab-item';item.dataset.glyphOnly='';item.title=tab.title+' · '+globalThis.t.text("workbench.side-panel.removed");
-      item.innerHTML='<button type="button" class="tab-item-trigger" role="tab" aria-selected="false" tabindex="-1" data-side-removed><svg class="tab-item-icon" aria-hidden="true"><use href="#icon-package"></use></svg><span class="tab-item-name" aria-hidden="true"></span></button>';
-      const button=item.firstChild;button.id='side-tab-'+id;button.setAttribute('aria-controls','side-body-'+id);button.setAttribute('aria-label',item.title);
-      Object.assign(button.dataset,{sideTab:tab.itemId,sidePlugin:tab.plugin+'/'});button.lastChild.textContent=tab.title;
-      body.className='side-panel-body';body.id='side-body-'+id;body.hidden=true;body.setAttribute('role','tabpanel');Object.assign(body.dataset,{sideBody:tab.itemId,sideRemovedBody:''});
-      body.innerHTML='<div class="mw-empty tab-removed-stage" role="status"><h2></h2><p></p></div>';
-      body.querySelector('h2').textContent=globalThis.t.text("workbench.side-panel.plugin-was-removed-project",{plugin:tab.title});body.querySelector('p').textContent=globalThis.t.text("workbench.side-panel.its-tabs-content-still-here-add-back-project");
-      const next=side().tabs.slice(index+1).map(other=>buttons().find(node=>node.dataset.sideTab===other.itemId)).find(Boolean);
-      strip.insertBefore(item,next?next.parentElement:null);panel.append(body);
-    });
-  };
-  const draw=(target)=>{
-    drawPanes();marks();
-    const id=current();
-    for(const button of buttons()){const on=button.dataset.sideTab===id;button.toggleAttribute('data-side-closed',!tabOf(button.dataset.sideTab));button.setAttribute('aria-selected',String(on));button.tabIndex=on?0:-1;}
-    for(const body of panel.querySelectorAll('[data-side-body]')){
-      body.hidden=body.dataset.sideBody!==id;
-      if(body.hidden||!open)continue;
-      load(body);
-      const inner=target&&body.querySelector('[data-side-frame]'),revision=selectionRevision;
-      if(inner)ready(inner,()=>{
-        if(open&&current()===id&&selectionRevision===revision&&inner.isConnected)inner.contentWindow?.postMessage({type:'molis:side-target',target},location.origin);
-      });
-    }
-    expanded();imVisible();drawUndo();reveal();
-  };
-  const dropHelpTab=()=>{const helpBtn=buttons().find(button=>button.dataset.sideTab==='help');if(helpBtn)helpBtn.hidden=true;const helpRec=tabOf('help');if(helpRec)ops.closeSideTab(getState(),helpRec.id);};
-  const choose=id=>{if(!offered(id))return;const state=getState();if(tabOf(id))ops.selectSide(state,id);else{ops.openSide(state,id,views());ops.setSideOpen(state,open);}};
-  const select=(id,target,restore=false)=>{
-    if(!restore){selectionRevision++;choose(id);}
-    if(id&&id!=='help')dropHelpTab();draw(target);
-    document.dispatchEvent(new CustomEvent('molis:side-shown',{detail:{tab:current(),target:target??null,open}}));
-  };
-  const setOpen=(next,options={})=>{
-    clearTimeout(closing);
-    const was=open;open=Boolean(next)&&(tabs().length>0||offered(options.tab));
-    ops.setSideOpen(getState(),open);
-    if(open){
-      if(!was)trigger=document.activeElement;
-      panel.hidden=false;panel.inert=false;paint();void panel.offsetWidth;document.body.dataset.sideOpen='true';
-      select(options.tab??current(),options.target,options.restore);
-      if(options.focus===true)focusTab();
-      const inner=options.focus==='content'&&panel.querySelector('[data-side-body="'+current()+'"] iframe');
-      if(inner)ready(inner,()=>{if(open&&!inner.closest('[hidden],[inert]')){inner.focus();inner.contentWindow?.focus();}});
-    }else if(was){
-      selectionRevision++;
-      document.body.dataset.sideOpen='false';panel.inert=true;
-      dropHelpTab();
-      closing=setTimeout(()=>{if(!open)panel.hidden=true;},matchMedia('(prefers-reduced-motion:reduce)').matches?0:420);
-      if(panel.contains(document.activeElement)){const back=trigger?.isConnected&&trigger.getClientRects().length?trigger:switchButton??strip.querySelector('[data-side-tab][aria-selected="true"]');back?.focus({preventScroll:true});if(panel.contains(document.activeElement))document.activeElement.blur();}
-      // The side's name and its list go with it: a focus there goes to the switch that opens it again.
-      else if(ear&&[ear,strip].some(node=>node.contains(document.activeElement)))switchButton?.focus({preventScroll:true});
-      imVisible();document.dispatchEvent(new CustomEvent('molis:side-shown',{detail:{tab:current(),target:null,open:false}}));
-    }
-    expanded();
-  };
-  const request=(detail={})=>{
-    const tab=detail.tab==='plugin'&&detail.view?'plugin:'+detail.view:detail.tab;
-    if(tab==='help'){
-      const helpBtn=buttons().find(button=>button.dataset.sideTab==='help');
-      if(detail.close===true){dropHelpTab();setOpen(false);save();return true;}
-      if(helpBtn)helpBtn.hidden=false;
-    }
-    if(tab!==undefined&&!offered(tab))return false;
-    setOpen(true,{tab,target:detail.target,focus:detail.focus===true});save();
-    return true;
-  };
-  const toggle=()=>{setOpen(!open,{focus:true});save();};
-  const reopen=record=>{
-    const before=side().open;
-    if(!ops.reopenSideTab(getState(),record))return false;
-    if(side().open&&!before&&!open)setOpen(true,{tab:record.tab.itemId});else if(record.active&&open)select(record.tab.itemId);else draw();
-    if(strip.contains(document.activeElement))buttons().find(button=>button.dataset.sideTab===record.tab.itemId)?.focus({preventScroll:true});
-    save();return true;
-  };
-  const close=button=>{
-    const tab=tabOf(button?.dataset.sideTab);if(!tab)return;
-    const record=ops.closeSideTab(getState(),tab.id);if(!record)return;
-    clearTimeout(undoTimer);undoTimer=setTimeout(drawUndo,6020);
-    window.molisAnnounce?.(globalThis.t.text("workbench.side-panel.closed-plugin",{plugin:record.title})+' · '+undoLabel(record));
-    remember?.(record,()=>reopen(record));
-    if(open&&!side().open)setOpen(false);else if(record.active&&open)select(current());else draw();
-    save();
-    focusTab();
-  };
-  const summon=(id,toggle)=>offered(id)&&(open&&current()===id&&toggle?setOpen(false):setOpen(true,{tab:id,focus:'content'}),save(),1);
-  const keyed=keys=>{const matches=[...strip.querySelectorAll('[data-side-keys]')].filter(button=>button.dataset.sideKeys===keys&&offered(button.dataset.sideTab));const tab=matches.length===1&&matches[0];return tab&&summon(tab.dataset.sideTab,panel.contains(document.activeElement));};
-  // ⌘\ / Ctrl+\ by the character typed (on a German or JIS layout that key types something else), heard last: a key an editor
-  // took (Pages clears formatting with it) is the editor's, and a terminal keeps Ctrl+\ for itself.
-  addEventListener('keydown',e=>{
-    if(e.repeat||e.isComposing||e.defaultPrevented||e.key!=='\\'||!(MAC?e.metaKey:e.ctrlKey)||e.shiftKey||e.altKey)return;
-    if(e.target?.closest?.('.xterm'))return;
-    e.preventDefault();toggle();
-  });
-  addEventListener('keydown',e=>{
-    if(e.repeat||e.isComposing)return;
-    if(keyed((e.metaKey||e.ctrlKey?'Mod+':'')+(e.shiftKey?'Shift+':'')+(e.altKey?'Alt+':'')+String(e.code).replace(/^Key/,'')))e.preventDefault();
-  },true);
-  if(!MAC)strip.querySelectorAll('[data-side-keys]').forEach(tab=>{const item=tab.parentElement;item.title=item.title.replace('⌘⇧','Ctrl+Shift+');});
-  document.addEventListener('molis:side-open',event=>{if(request(event.detail||{}))event.preventDefault();});
-  strip.addEventListener('click',event=>{
-    const button=event.target?.nodeType===1?event.target.closest('[data-side-tab]'):null;if(!button)return;
-    // A Home tool's glyph, pressed, opens it ready to use, as its titlebar button did before 07-1 S4b moved it here; arrow keys
-    // and Enter on the strip keep the focus where it is.
-    if(button.hasAttribute('data-side-keys')&&event.detail>0)setOpen(true,{tab:button.dataset.sideTab,focus:'content'});
-    else if(open)select(button.dataset.sideTab);else setOpen(true,{tab:button.dataset.sideTab});
-    // Chosen from the list, a view closes it; the name on the sheet says which one shows.
-    if(ear&&!strip.hidden)setMenu(false,!(button.hasAttribute('data-side-keys')&&event.detail>0));
-    save();
-  });
-  ear?.addEventListener('click',()=>setMenu(strip.hidden));
-  ear?.addEventListener('keydown',event=>{if(event.key==='ArrowDown'&&strip.hidden){event.preventDefault();setMenu(true);}});
-  switchButton?.addEventListener('click',()=>toggle());
-  if(ear){
-    addEventListener('pointerdown',event=>{if(!strip.hidden&&!strip.contains(event.target)&&!ear.contains(event.target))setMenu(false,false);},true);
-    addEventListener('blur',()=>setMenu(false,false));
-  }
-  strip.addEventListener('keydown',event=>{
-    // In the order the glyphs are drawn: a phone draws a Home tool with a chord first (the styles above). That is their flex order,
-    // then the document's: on a phone the Home tool sticks to the row's start while the rest scroll under it, so where they stand
-    // on screen is not their order.
-    const list=tabs().sort((a,b)=>(+getComputedStyle(a.parentElement).order)-(+getComputedStyle(b.parentElement).order)||(a.compareDocumentPosition(b)&Node.DOCUMENT_POSITION_FOLLOWING?-1:1)),at=list.findIndex(button=>button===document.activeElement);if(at<0)return;
-    if(ear&&event.key==='Escape'){event.preventDefault();event.stopPropagation();setMenu(false,true);return;}
-    if(ear&&event.key==='Tab'){setMenu(false,false);return;}
-    if(event.key==='Delete'){event.preventDefault();close(list[at]);return;}
-    if(event.key==='ContextMenu'||event.shiftKey&&event.key==='F10'){event.preventDefault();menuFor(list[at]);return;}
-    const next=event.key==='ArrowRight'||ear&&event.key==='ArrowDown'?list[(at+1)%list.length]:event.key==='ArrowLeft'||ear&&event.key==='ArrowUp'?list[(at-1+list.length)%list.length]:event.key==='Home'?list[0]:event.key==='End'?list.at(-1):null;
-    // In the list the keys only move the focus; Enter, Space or a click chooses (a view that loads a page is not opened on the way past).
-    if(!next)return;event.preventDefault();next.focus();if(open&&!ear){select(next.dataset.sideTab);save();}
-  });
-  let growTimer=0;
-  // A tab widens in place (VUX-07): where the strip runs short, by as little as a fraction of a pixel (which already turns its
-  // safe end alignment to the start), it scrolls by what the glyph moved, so the glyph stays put, and
-  // keeps it there while the strip is resized around it (the tabs before it share their widths again on the next frame).
-  const grown=button=>button.parentElement.classList.contains('is-grown');
-  let anchor=null;
-  const iconLeft=button=>(button.querySelector('.tab-item-icon')??button).getBoundingClientRect().left;
-  // A scroll range stops at a whole pixel, so the last fraction (a glyph that widens at the strip's far end) is drawn back by
-  // the glyph itself; a transform, so nothing is laid out again.
-  const nudge=(button,by)=>{const icon=button.querySelector('.tab-item-icon');if(icon)icon.style.translate=by?(-by)+'px 0':'';};
-  const keep=()=>{if(!anchor||!anchor.button.isConnected||!grown(anchor.button))return;nudge(anchor.button,0);const moved=iconLeft(anchor.button)-anchor.at;if(Math.abs(moved)>0.01)strip.scrollLeft+=moved;
-    const rest=iconLeft(anchor.button)-anchor.at;if(Math.abs(rest)>0.01&&Math.abs(rest)<1)nudge(anchor.button,rest);};
-  const grow=button=>{
-    if(ear)return; // the list names every view
-    anchor=button&&!grown(button)?{button,at:iconLeft(button)}:button?anchor:null;
-    strip.querySelectorAll('[data-side-tab]').forEach(node=>{node.parentElement.classList.toggle('is-grown',node===button);if(node!==button)nudge(node,0);});
-    keep();
-  };
-  if('ResizeObserver' in window)new ResizeObserver(keep).observe(strip);
-  strip.addEventListener('pointerover',event=>{
-    const button=event.target.closest?.('[data-side-tab]');if(!button||grown(button))return;
-    clearTimeout(growTimer);growTimer=setTimeout(()=>grow(button),strip.querySelector('.is-grown')?0:140);
-  });
-  strip.addEventListener('pointerout',event=>{
-    const button=event.target.closest?.('[data-side-tab]');if(!button||button.contains(event.relatedTarget))return;
-    clearTimeout(growTimer);if(!event.relatedTarget?.closest?.('[data-side-tab]')&&!button.matches(':focus-visible'))button.parentElement.classList.remove('is-grown');
-  });
-  strip.addEventListener('pointerdown',()=>clearTimeout(growTimer));
-  strip.addEventListener('focusin',event=>{const button=event.target.closest('[data-side-tab]');if(button?.matches(':focus-visible'))grow(button);});
-  strip.addEventListener('focusout',event=>{if(!strip.contains(event.relatedTarget))grow(null);});
-  const menuFor=button=>menu?.(button,[
-    // A tab moved here from the main area goes back the same way it came (07-S2).
-    toMain&&button.hasAttribute('data-side-pane')&&{key:'to-main',icon:'arrow',label:globalThis.t.text("workbench.side-panel.move-main-area"),run:()=>toMain(tabOf(button.dataset.sideTab)?.id)},
-    {key:'close',icon:'x',label:globalThis.t.text("workbench.side-panel.close-tab"),run:()=>close(button)},
-  ].filter(Boolean));
-  strip.addEventListener('contextmenu',event=>{const button=event.target.closest?.('[data-side-tab]');if(!button||!menu)return;event.preventDefault();menuFor(button);});
-  // A dialog opened from the panel (the import dialog) closes on its own Escape; the panel stays.
-  panel.addEventListener('keydown',event=>{if(event.key==='Escape'&&!event.defaultPrevented&&open&&!event.target.closest?.('dialog')){event.preventDefault();setOpen(false);save();}});
-  // Native discussion mounts directly in the workbench document (BLIND-25).
-  addEventListener('message',async event=>{
-    if(event.origin!==location.origin)return;
-    if(event.data?.type==='molis:side-forward'){const made=forwarded.from(event)&&forwarded.event(event.data.name,event.data.detail);made&&window.dispatchEvent(made);return;}
-    if(event.data?.type==='molis:side-open'&&event.source&&event.source!==window){document.dispatchEvent(new CustomEvent('molis:side-open',{detail:event.data,cancelable:true}));return;}
-    if(event.data?.type==='molis:side-close'&&event.source&&event.source!==window){setOpen(false);save();return;}
-    if(event.data?.type==='molis:side-key'&&event.source!==window){
-      const keys=event.data.keys;
-      if(keys==='Mod+Backslash')toggle();
-      else if(keys==='Mod+K'||keys==='Mod+F'){
-        const source=forwarded.from(event),body=source?.closest('[data-side-body]');
-        if(open&&source&&body?.dataset.sideBody===current()&&!source.closest('[hidden],[inert]')&&source.checkVisibility({checkVisibilityCSS:true})){
-          const mac=navigator.userAgentData?.platform?navigator.userAgentData.platform==='macOS':/Mac|iPhone|iPad|iPod/.test(navigator.platform||'');
-          window.dispatchEvent(new KeyboardEvent('keydown',{key:keys.slice(-1),metaKey:mac,ctrlKey:!mac,bubbles:true}));
-        }
-      }else keyed(keys);
-      return;
-    }
-    if(event.data?.type==='molis:side-status'){const body=[...panel.querySelectorAll('[data-side-body]')].find(body=>body.querySelector('iframe')?.contentWindow===event.source);
-      if(body)for(const mark of document.querySelectorAll('[data-side-tab="'+body.dataset.sideBody+'"]')){let ring=mark.querySelector('.side-busy-mark');if(event.data.status){mark.dataset.sideBusy=event.data.status;if(!ring){ring=document.createElement('i');ring.className='side-busy-mark';mark.append(ring);}ring.dataset.mwState=event.data.status==='attention'?'answer':'running';}else{delete mark.dataset.sideBusy;ring?.remove();}}return;}
-    if(event.data?.type==='molis:im-close'){setOpen(false);save();}
-  });
-  let drag=null;
-  divider.addEventListener('pointerdown',event=>{if(event.button!==0)return;drag={id:event.pointerId};divider.setPointerCapture(event.pointerId);document.body.classList.add('is-side-resizing');event.preventDefault();});
-  divider.addEventListener('pointermove',event=>{if(!drag)return;ops.setSideRatio(getState(),(innerWidth-event.clientX-8)/innerWidth);paint();});
-  const end=()=>{if(!drag)return;drag=null;document.body.classList.remove('is-side-resizing');save();};
-  divider.addEventListener('pointerup',end);divider.addEventListener('lostpointercapture',end);divider.addEventListener('pointercancel',end);
-  divider.addEventListener('keydown',event=>{if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;event.preventDefault();const [min,max]=ops.SIDE_RATIO;ops.setSideRatio(getState(),event.key==='Home'?min:event.key==='End'?max:side().ratio+(event.key==='ArrowLeft'?24:-24)/innerWidth);paint();save();});
-  divider.addEventListener('dblclick',()=>{ops.setSideRatio(getState(),.35);paint();save();});
-  addEventListener('resize',()=>{paint();reveal();});
-  document.body.dataset.sideOpen='false';
-  // The views the page offers settle the side's tabs; a view it offers later (a plugin added) joins, and one the person closed stays
-  // closed, across a reload too: the state remembers it (side.closed). A plugin taken out keeps its tabs, marked removed.
-  const settle=()=>{ops.syncSide(getState(),views(),null,tab=>tab.kind==='side'&&Boolean(tab.plugin)&&removed(tab.plugin));drawPanes();};
-  settle();
-  (${SIDE_CONTEXT_FACTORY})({panel,strip,select,current});
-  document.addEventListener('molis-work:plugins-changed',()=>{settle();draw();save();});
-  // A view that comes or goes (its tab's hidden) is drawn again; the list itself opening or closing is not, so the undo chip a
-  // press lands on is still the one that takes the click.
-  new MutationObserver(records=>{if(records.some(record=>record.target!==strip))draw();}).observe(strip,{subtree:true,attributes:true,attributeFilter:['hidden']});
-  paint();select(current(),undefined,true);
-  // The workspace read another state (a reload's, a reset): the side shows what that one says, without saving it again. A
-  // narrow window (760 and under, where only the focused pane shows: the side is a sheet over half the work) loads with the
-  // side collapsed, its tabs, current tab and width as kept; the saved open stays, so a wide window opens it again.
-  const restore=(changedItem=false)=>{if(changedItem)selectionRevision++;settle();paint();const show=side().open&&!matchMedia('(max-width:760px)').matches;if(show!==open)setOpen(show,{restore:true});else draw();};
-  return {open:(key,target)=>request({tab:key,target}),restore,toggle,isOpen:()=>open};
-}`.replace(/^[ \t]*\/\/.*\n/gm, "");
-
-/** The side on a page without a tab workspace (the way in): the same rules and the same pane, held by the page alone. */
-export const SIDE_PANEL_SCRIPT = String.raw`(() => {
-  if(document.body.hasAttribute('data-pane-embedded')||document.querySelector('[data-tab-workspace]'))return;
-  const ops=(${withSidePane.toString()})({create:()=>({})}),state=ops.create(),readText=globalThis.t.text;
-  // No tab workspace here to lend the side its tab menu and its way back (the workbench's are tab-workspace-menus.ts and
-  // plugin-tab-groups.ts), so the side has small ones of its own: one closed tab to bring back, by its chip or ⌘⇧T.
-  let last=null;
-  const menu=document.createElement('div');menu.className='mw-menu mw-menu--context side-tab-menu';menu.setAttribute('popover','auto');menu.setAttribute('role','menu');document.body.append(menu);
-  menu.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();menu.hidePopover();menu.anchor?.focus({preventScroll:true});}});
-  const openMenu=(button,entries)=>{
-    menu.anchor=button;
-    menu.replaceChildren(...entries.map(({key,icon,label,run})=>{const item=document.createElement('button');item.type='button';item.className='mw-menu__item';item.setAttribute('role','menuitem');item.dataset.sideMenu=key;
-      item.innerHTML='<svg aria-hidden="true"><use href="#icon-'+icon+'"></use></svg><span></span>';item.lastChild.textContent=label;item.addEventListener('click',()=>{menu.hidePopover();run();});return item;}));
-    menu.showPopover();const box=button.getBoundingClientRect();
-    menu.style.left=Math.max(8,Math.min(box.right-menu.offsetWidth,innerWidth-menu.offsetWidth-8))+'px';menu.style.top=Math.round(box.bottom+6)+'px';menu.querySelector('button')?.focus();
-  };
-  const back=()=>{const entry=last;last=null;return entry?.reopen();};
-  const undoChip=()=>{
-    if(!last||last.until<Date.now())return null;
-    const chip=document.createElement('button');chip.type='button';chip.className='mw-btn mw-btn--ghost mw-btn--sm';
-    chip.innerHTML='<svg aria-hidden="true"><use href="#icon-undo"></use></svg><span></span>';chip.lastChild.textContent=chip.title=globalThis.t.text("workbench.side-panel.reopen-plugin",{plugin:last.record.title});
-    chip.addEventListener('click',back);return chip;
-  };
-  addEventListener('keydown',e=>{if(last&&!e.repeat&&e.key?.toLowerCase()==='t'&&e.shiftKey&&!e.altKey&&(e.metaKey||e.ctrlKey)){e.preventDefault();back();}},true);
-  (${SIDE_PANE_FACTORY})({ops,getState:()=>state,remember:(record,reopen)=>{last={record,reopen,until:Date.now()+6000};},undoChip,menu:openMenu});
-})();`;
-
-/**
- * Links that leave Molis Work open in the side panel's browser (specs/archive/side-panel, 存量接入): every plugin's
- * `target="_blank"` link and `window.open` of a web address, without each plugin knowing about the panel. The person
- * keeps the system browser with ⌘/Ctrl/Shift. Same-origin addresses, downloads, `javascript:`/`mailto:` and
- * `window.open("")` (sign-in popups a page fills itself) are left alone. Runs in the workbench, in its embedded panes
- * and in plugin side views; a frame hands the address to the panel in the window above it.
- * Molis Work's own pages never open a second browser tab (specs/artifact-positioning §4): in the workbench a new-tab
- * link or `window.open` of one opens here, as a plain click on it would.
- */
-export const SIDE_LINKS_SCRIPT = String.raw`(() => {
-  if(globalThis.__molisSideLinks)return;globalThis.__molisSideLinks=true;
-  const external=(value)=>{try{const url=new URL(String(value),location.href);return /^https?:$/.test(url.protocol)&&url.origin!==location.origin?url.href:'';}catch{return '';}};
-  const hasPanel=()=>!!document.querySelector('[data-side-panel]')&&!document.body?.hasAttribute('data-pane-embedded');
-  const own=(value)=>{try{const url=new URL(String(value),location.href);return window.parent===window&&hasPanel()&&url.origin===location.origin&&!/^\/(api|assets)\//.test(url.pathname)&&!/\/api\//.test(url.pathname)?url.href:'';}catch{return '';}};
-  const openHere=(href)=>{const link=document.createElement('a');link.href=href;link.hidden=true;document.body.append(link);link.click();link.remove();};
-  const open=(url)=>{
-    if(hasPanel()){const event=new CustomEvent('molis:side-open',{detail:{tab:'browser',target:{url}},cancelable:true});document.dispatchEvent(event);return event.defaultPrevented;}
-    if(window.parent!==window){try{window.parent.postMessage({type:'molis:side-open',tab:'browser',target:{url}},location.origin);return true;}catch{return false;}}
-    return false;
-  };
-  document.addEventListener('click',event=>{
-    if(event.defaultPrevented||event.button!==0)return;
-    const link=event.target?.nodeType===1?event.target.closest('a[href]'):null;
-    if(!link||link.hasAttribute('download')||link.closest('[data-side-links=off]'))return;
-    const here=link.target==='_blank'&&!event.metaKey&&!event.ctrlKey&&!event.shiftKey?own(link.getAttribute('href')):'';
-    if(here){event.preventDefault();openHere(here);return;}
-    const url=external(link.getAttribute('href'));
-    if(!url||(link.target!=='_blank'&&!link.closest('[data-side-links=on]')))return;
-    if(event.metaKey||event.ctrlKey||event.shiftKey){
-      // The system browser, on purpose. The desktop shell has its own way out; the web keeps the browser's default.
-      if(globalThis.molisWorkOpenExternalUrl){event.preventDefault();void globalThis.molisWorkOpenExternalUrl(url);}
-      return;
-    }
-    if(open(url))event.preventDefault();
-  });
-  const nativeOpen=window.open.bind(window);
-  window.open=(value,target,features)=>{
-    const url=value?external(value):'';
-    if(url&&open(url))return null;
-    const here=value?own(value):'';
-    if(here){openHere(here);return null;}
-    return nativeOpen(value,target,features);
-  };
-})();`.replace(/^[ \t]*\/\/.*\n/gm, "");
+export const SIDE_PANEL_SCRIPT = readFileSync(new URL("./side-arrival.js", import.meta.url), "utf8").trim();

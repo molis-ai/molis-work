@@ -1,22 +1,19 @@
-import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { renderBar } from "./bar.js";
-import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { bufferToBase64 } from "./dom.js";
-import { expandShelfStage } from "./preview.js";
-import { showProblem } from "./panes.js";
-import { post } from "./request.js";
-import { applySnapshot } from "./snapshot.js";
-import type { Item, ShelfFailure, ShelfPage, SnapshotAnswer } from "./types.js";
+import type { SettingsValues } from "@molis-ai/molis-work-contracts/platform/settings";
+import { MATERIAL_FILE_MAX_BYTES } from "@molis-ai/molis-work-contracts/services/conversation-attachments";
+import { isAbort, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import type { ShelfDeviceSettings } from "../../contract.js";
+import { applyDeviceValues, batchFailure, bufferToBase64, deviceChange, post } from "./dom.js";
+import { batch, clipById, hasFile, itemById, renderBar, type Item, type SettingsPatch, type ShelfPage, type SnapshotAnswer } from "./model.js";
+import { download, expandShelfStage, flushEdit, showProblem } from "./preview.js";
+import { applySnapshot } from "./rows.js";
 
 const uiText = globalThis.t;
 
-const FOLDER_LIMIT = 32 * 1024 * 1024;
-
 const readEntries = (reader: FileSystemDirectoryReader): Promise<FileSystemEntry[]> => new Promise((resolve, reject) => {
   const found: FileSystemEntry[] = [];
-  const step = () => reader.readEntries((batch) => {
-    if (!batch.length) { resolve(found); return; }
-    found.push(...batch);
+  const step = () => reader.readEntries((batchEntries) => {
+    if (!batchEntries.length) { resolve(found); return; }
+    found.push(...batchEntries);
     step();
   }, reject);
   step();
@@ -24,60 +21,179 @@ const readEntries = (reader: FileSystemDirectoryReader): Promise<FileSystemEntry
 
 const fileOf = (entry: FileSystemFileEntry): Promise<File> => new Promise((resolve, reject) => entry.file(resolve, reject));
 
-interface Found { relative: string; file: File }
-
-async function walkEntry(entry: FileSystemEntry, prefix: string, into: Found[]): Promise<void> {
-  if (entry.isFile) {
-    into.push({ relative: prefix + entry.name, file: await fileOf(entry as FileSystemFileEntry) });
-    return;
-  }
+async function walkEntry(entry: FileSystemEntry, prefix: string, into: { relative: string; file: File }[]): Promise<void> {
+  if (entry.isFile) { into.push({ relative: prefix + entry.name, file: await fileOf(entry as FileSystemFileEntry) }); return; }
   if (!entry.isDirectory) return;
   for (const child of await readEntries((entry as FileSystemDirectoryEntry).createReader())) await walkEntry(child, prefix + entry.name + "/", into);
 }
 
-export async function admitFolderEntry(page: ShelfPage, entry: FileSystemDirectoryEntry): Promise<Item | null> {
-  const found: Found[] = [];
+async function admitFolder(page: ShelfPage, entry: FileSystemDirectoryEntry): Promise<SnapshotAnswer> {
+  const found: { relative: string; file: File }[] = [];
   for (const child of await readEntries(entry.createReader())) await walkEntry(child, "", found);
-  if (!found.length) return null;
-  if (found.reduce((total, file) => total + file.file.size, 0) > FOLDER_LIMIT) throw new Error(uiText.text("shelf.admit.this-folder-is-over-32"));
+  if (!found.length) throw new Error(uiText.text("shelf.admit.empty-folder"));
+  if (found.reduce((total, file) => total + file.file.size, 0) > MATERIAL_FILE_MAX_BYTES) throw new Error(uiText.text("shelf.admit.this-folder-is-over-32"));
   const entries = [];
   for (const file of found) entries.push({ relative: file.relative, bytes_base64: bufferToBase64(new Uint8Array(await file.file.arrayBuffer())), mime: file.file.type || "" });
-  const payload = await post<SnapshotAnswer>(page, "/folders", { name: entry.name, entries });
-  applySnapshot(page, payload.snapshot, payload.item?.item_id);
-  return payload.item ?? null;
+  return post(page, "/folders", { name: entry.name, entries });
 }
 
-/** Every file is tried; a partial add says how many went in, which did not and why, and carries the others for one retry button. */
-export async function admitFiles(page: ShelfPage, files: readonly File[]): Promise<void> {
-  let lastId = "";
-  let added = 0;
-  const refused: { file: File; reason: string }[] = [];
-  try {
-    for (const file of files) {
+type Source = File | FileSystemEntry;
+async function admitSource(page: ShelfPage, source: Source): Promise<SnapshotAnswer> {
+  if ("isDirectory" in source && source.isDirectory) return admitFolder(page, source as FileSystemDirectoryEntry);
+  const file = source instanceof File ? source : await fileOf(source as FileSystemFileEntry);
+  return post(page, "/items", { filename: file.name, mime: file.type, bytes_base64: bufferToBase64(new Uint8Array(await file.arrayBuffer())) });
+}
+
+/** One line per drop target. Successful files take their place in the list. Only a failed line keeps its original file for retry. */
+export async function admitFiles(page: ShelfPage, files: readonly Source[]): Promise<void> {
+  const container = page.bench.querySelector<HTMLElement>("[data-shelf-admissions]")!;
+  const single = files.length === 1;
+  const tasks = files.map(source => {
+    const row = document.createElement("div");
+    const name = document.createElement("span");
+    name.textContent = source.name;
+    name.translate = false;
+    const status = document.createElement("span");
+    row.append(name, status);
+    container.append(row);
+    async function run() {
+      status.className = "mw-loading";
+      status.textContent = uiText.text("shelf.panes.reading-this-file");
       try {
-        const payload = await post<SnapshotAnswer>(page, "/items", { filename: file.name, mime: file.type, bytes_base64: bufferToBase64(new Uint8Array(await file.arrayBuffer())) });
-        lastId = payload.item?.item_id || lastId;
-        page.snapshot = payload.snapshot;
-        added += 1;
+        const payload = await admitSource(page, source);
+        if (!page.lifetime.alive) return;
+        row.remove();
+        applySnapshot(page, payload.snapshot, single ? payload.item?.item_id : undefined);
       } catch (error) {
-        if (!page.lifetime.alive || files.length === 1) throw error;
-        refused.push({ file, reason: messageOf(error) });
+        if (!page.lifetime.alive) return;
+        if (isAbort(error)) { row.remove(); return; }
+        status.className = "shelf-read-error";
+        molisWorkRequest.show(status, error, uiText.text("shelf.admit.could-not-add-material"), { retry: run });
+        if (stepOf(error) === "retry") return;
+        const retry = document.createElement("button");
+        retry.type = "button";
+        retry.className = "mw-btn mw-btn--ghost mw-btn--sm";
+        retry.textContent = uiText.text("common.control.retry");
+        retry.onclick = run;
+        status.append(" ", retry);
       }
     }
-  } finally {
-    if (lastId) applySnapshot(page, page.snapshot, lastId);
+    return run;
+  });
+  for (const run of tasks) {
+    if (!page.lifetime.alive) return;
+    await run();
   }
-  if (!refused.length) return;
-  const list = listArg(refused.map((entry) => uiText.text("shelf.admit.file-reason", { name: entry.file.name, reason: entry.reason })));
-  throw Object.assign(new Error(uiText.text("shelf.admit.done-added-count-could-not", { done: added, count: refused.length, list })), { retryFiles: refused.map((entry) => entry.file) });
 }
 
 export function showAdmissionError(page: ShelfPage, error: unknown): void {
-  const message = messageOf(error);
-  const retryFiles = (error as ShelfFailure).retryFiles;
-  page.admitRetry = retryFiles ? { files: retryFiles, hint: message } : null;
+  if (!page.lifetime.alive || isAbort(error)) return;
   expandShelfStage(page, true);
-  if (!page.selected) showProblem(page, uiText.text("shelf.admit.could-not-add-material"), message);
-  page.stickyHint = message;
+  if (!page.selected) {
+    showProblem(page, uiText.text("shelf.admit.could-not-add-material"), error);
+    page.stickyHint = molisWorkRequest.text(error, uiText.text("shelf.admit.could-not-add-material"));
+  } else page.stickyHint = { error };
   renderBar(page, page.lastBarKind);
+}
+
+function sayHint(page: ShelfPage, text: string, ms?: number): void {
+  page.stickyHint = text;
+  renderBar(page, page.lastBarKind);
+  if (!ms) return;
+  page.lifetime.timeout(() => {
+    if (page.stickyHint !== text) return;
+    page.stickyHint = "";
+    renderBar(page, page.lastBarKind);
+  }, ms);
+}
+
+const clipButton = (page: ShelfPage, id: string): HTMLElement | null =>
+  page.directory.querySelector(`[data-shelf-clip="${CSS.escape(id)}"] [data-shelf-row-action=copy]`);
+const copyClip = (button: HTMLElement, text: string): Promise<boolean> =>
+  window.molisCopy!(button, text, { done: uiText.text("shelf.clips.copied"), failed: uiText.text("shelf.clips.could-not-copy") });
+
+export async function makeClipCurrent(page: ShelfPage, clipId: string, button: HTMLElement): Promise<void> {
+  const clip = clipById(page, clipId);
+  if (!clip || !await copyClip(button, clip.body)) return;
+  const payload = await post<SnapshotAnswer>(page, "/clipboard", { text: clip.body });
+  page.selected = null;
+  page.selection.clear();
+  page.selClip = payload.clip || (payload.snapshot.clipboard || []).find((item) => item.clip_id === clipId) || clip;
+  page.clipSelection = new Set([page.selClip.clip_id]);
+  const focused = document.activeElement === button;
+  applySnapshot(page, payload.snapshot);
+  clipButton(page, clipId)?.replaceWith(button);
+  if (focused) button.focus({ preventScroll: true });
+}
+
+export async function copyFiles(page: ShelfPage, picked: readonly Item[]): Promise<void> {
+  await flushEdit(page);
+  const files = picked.map(item => itemById(page, item.item_id)).filter(hasFile);
+  const native = page.host.nativeFiles?.copy(files.map((item) => item.relative_path));
+  if (native) { await native; sayHint(page, uiText.text("shelf.clips.copied"), 2500); return; }
+  for (const item of files) download(page, item);
+  sayHint(page, uiText.text("shelf.clips.copy-downloaded-the-desktop-app"));
+}
+
+export async function copyShelfItem(page: ShelfPage, id: string): Promise<void> {
+  const item = itemById(page, id);
+  if (item) await copyFiles(page, [item]);
+}
+
+export async function joinClips(page: ShelfPage, ids: readonly string[]): Promise<void> {
+  let lastId = "", done = 0, next = page.snapshot;
+  try {
+    for (const id of ids) {
+      const payload = await post<SnapshotAnswer>(page, "/clipboard/" + encodeURIComponent(id) + "/material");
+      lastId = payload.item?.item_id || lastId;
+      next = payload.snapshot;
+      done += 1;
+    }
+  } catch (error) {
+    if (done && !isAbort(error)) throw batchFailure(done, error);
+    throw error;
+  } finally {
+    if (done) { page.selClip = null; page.clipSelection = new Set(); applySnapshot(page, next, lastId); }
+  }
+}
+
+export async function shelveClipboard(page: ShelfPage): Promise<void> {
+  const pasted = (await (page.host.pickMaterialText ? page.host.pickMaterialText() : navigator.clipboard.readText().catch(() => "")))?.trim();
+  if (!pasted || /^file:/i.test(pasted)) return;
+  const recorded = await post<SnapshotAnswer>(page, "/clipboard", { text: pasted });
+  page.snapshot = recorded.snapshot;
+  const admitted = await post<SnapshotAnswer>(page, "/items", { text: pasted }, "text");
+  applySnapshot(page, admitted.snapshot, admitted.item?.item_id);
+}
+
+export async function copySelection(page: ShelfPage): Promise<void> {
+  if (page.selClip) {
+    const button = clipButton(page, page.selClip.clip_id);
+    if (button) await copyClip(button, page.selClip.body);
+    return;
+  }
+  const picked = batch(page).filter(hasFile);
+  if (picked.length) await copyFiles(page, picked);
+}
+
+const BAR = "shelf.action_bar";
+const barFailed = () => uiText.text("shelf.settings.save-failed");
+
+function rememberBar(page: ShelfPage, response: SettingsValues): ShelfDeviceSettings {
+  const item = response.values[0], { settings } = page.snapshot;
+  if (!settings || item?.state !== "ok" || item.key !== BAR) throw new Error(barFailed());
+  const current = applyDeviceValues(settings, response);
+  page.snapshot = { ...page.snapshot, settings: current, action_bar_revision: item.revision };
+  return current;
+}
+
+/** The bar as it is kept now. Another page may have changed it, Settings › Shelf most of all. */
+export const readBar = async (page: ShelfPage): Promise<ShelfDeviceSettings> => rememberBar(page, await post<SettingsValues>(page, "/preferences/read", { keys: [BAR] }));
+
+/** Changes one thing on the bar as it is kept now: the last write wins, so one made from what this page once read would undo another page's. */
+export async function saveSettings(page: ShelfPage, change: (now: ShelfDeviceSettings) => SettingsPatch): Promise<ShelfDeviceSettings> {
+  const now = await readBar(page);
+  return rememberBar(page, await post<SettingsValues>(page, "/preferences/write", {
+    key: BAR, layer: "personal", expected_revision: page.snapshot.action_bar_revision, request_id: crypto.randomUUID(), change: deviceChange(now, BAR, change(now)),
+  }));
 }

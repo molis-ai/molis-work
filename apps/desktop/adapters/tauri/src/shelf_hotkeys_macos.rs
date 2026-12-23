@@ -1,23 +1,25 @@
 //! Carbon global hotkeys for Shelf: toggle, capture front page, admit front files.
 
 use crate::drop_wheel_macos;
+use crate::native_card_macos::{self, Button, Card};
 use crate::native_language::{text, words, ShelfNoticeCode};
 use crate::shelf_hotkeys::{
-    self, capture_decision, capture_failure, capture_hotkey_notice, classify_front, decide_front,
-    no_browser_hotkey_notice, paths_from_text, BrowserKind, CaptureDecision, FrontFileFailure,
+    self, capture_failure, classify_front, decide_front, files_permission,
+    no_browser_hotkey_notice, paths_from_text, BrowserKind, FilesPermission, FrontFileFailure,
     FrontFileKind, HotKeyAvailability, HotKeyChord, ToggleAction, FINDER_BUNDLE, HOTKEY_CAPTURE,
     HOTKEY_FILES, HOTKEY_TOGGLE,
 };
-use crate::{shelf_clipboard_macos, shelf_http};
+use crate::{desktop_config, shelf_clipboard_macos, shelf_http};
 use objc2::msg_send;
+use objc2::rc::Retained;
 use objc2_app_kit::NSWorkspace;
-use objc2_foundation::MainThreadMarker;
+use objc2_foundation::{ns_string, MainThreadMarker, NSDictionary, NSNumber, NSString, NSURL};
 use std::ffi::c_void;
 use std::path::PathBuf;
 use std::process::Command;
 use std::ptr;
-use std::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
-use std::sync::mpsc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{mpsc, Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager, WebviewWindow};
@@ -26,11 +28,18 @@ const EVENT_CLASS_KEYBOARD: u32 = 0x6B657962;
 const EVENT_HOT_KEY_PRESSED: u32 = 5;
 const EVENT_PARAM_DIRECT_OBJECT: u32 = 0x2D2D2D2D;
 const TYPE_EVENT_HOT_KEY_ID: u32 = 0x686B6964;
-const OPEN_SHELF_JS: &str = r#"(() => {
+
+fn open_shelf_script(origin: &str) -> String {
+    let encoded = serde_json::to_string(origin).unwrap_or_else(|_| "\"\"".into());
+    format!(
+        r#"(() => {{
+  if (location.origin !== {encoded}) return;
   globalThis.molisWorkOpenShelf?.();
   const refresh = globalThis.molisWorkShelfRefresh;
-  if (typeof refresh === "function") setTimeout(() => refresh(), 40);
-})();"#;
+  if (typeof refresh === "function") setTimeout(() => {{ if (location.origin === {encoded}) refresh(); }}, 40);
+}})();"#
+    )
+}
 
 #[repr(C)]
 struct EventHotKeyID {
@@ -83,7 +92,9 @@ extern "C" {
 
 #[link(name = "ApplicationServices", kind = "framework")]
 extern "C" {
+    static kAXTrustedCheckOptionPrompt: *const c_void;
     fn AXIsProcessTrusted() -> u8;
+    fn AXIsProcessTrustedWithOptions(options: *const c_void) -> u8;
 }
 
 #[link(name = "CoreGraphics", kind = "framework")]
@@ -103,16 +114,20 @@ extern "C" {
     fn CFRelease(cf: *const c_void);
 }
 
-#[allow(dead_code)]
-struct Host {
-    app: AppHandle,
-    handler: EventHandlerRef,
-    toggle_ref: EventHotKeyRef,
-    capture_ref: EventHotKeyRef,
-    files_ref: EventHotKeyRef,
+struct HotKeyHandles {
+    handler: usize,
+    toggle_ref: usize,
+    capture_ref: usize,
+    files_ref: usize,
 }
 
-static HOST: AtomicPtr<Host> = AtomicPtr::new(ptr::null_mut());
+static APP: OnceLock<AppHandle> = OnceLock::new();
+static HANDLES: Mutex<HotKeyHandles> = Mutex::new(HotKeyHandles {
+    handler: 0,
+    toggle_ref: 0,
+    capture_ref: 0,
+    files_ref: 0,
+});
 
 pub fn install(app: &AppHandle) -> Result<(), String> {
     let _ = MainThreadMarker::new()
@@ -121,28 +136,35 @@ pub fn install(app: &AppHandle) -> Result<(), String> {
     if target.is_null() {
         return Err(text(words::SHELF_COULDNT_REGISTER_GLOBAL_SHORTCUTS_RIGHT).into());
     }
-    let host = Box::leak(Box::new(Host {
-        app: app.clone(),
-        handler: ptr::null_mut(),
-        toggle_ref: ptr::null_mut(),
-        capture_ref: ptr::null_mut(),
-        files_ref: ptr::null_mut(),
-    }));
-    let user = host as *mut Host as *mut c_void;
+    if APP.get().is_some() {
+        return Ok(());
+    }
     let spec = EventTypeSpec {
         event_class: EVENT_CLASS_KEYBOARD,
         event_kind: EVENT_HOT_KEY_PRESSED,
     };
-    let status =
-        unsafe { InstallEventHandler(target, hotkey_handler, 1, &spec, user, &mut host.handler) };
+    let mut handler: EventHandlerRef = ptr::null_mut();
+    let status = unsafe {
+        InstallEventHandler(
+            target,
+            hotkey_handler,
+            1,
+            &spec,
+            ptr::null_mut(),
+            &mut handler,
+        )
+    };
     if status != 0 {
         eprintln!("InstallEventHandler failed with status {status}");
         return Err(text(words::SHELF_COULDNT_REGISTER_GLOBAL_SHORTCUTS_RIGHT).into());
     }
+    let _ = APP.set(app.clone());
     let (toggle, capture, files) = shelf_hotkeys::default_chords();
-    reregister(host, toggle, capture, files)?;
-    HOST.store(host as *mut Host, Ordering::SeqCst);
-    Ok(())
+    let mut handles = HANDLES
+        .lock()
+        .map_err(|_| text(words::SHELF_COULDNT_REGISTER_GLOBAL_SHORTCUTS_RIGHT).to_string())?;
+    handles.handler = handler as usize;
+    reregister(&mut handles, toggle, capture, files)
 }
 
 fn register_chord(
@@ -171,13 +193,17 @@ fn register_chord(
 pub fn apply(toggle: HotKeyChord, capture: HotKeyChord, files: HotKeyChord) -> Result<(), String> {
     let _ = MainThreadMarker::new()
         .ok_or_else(|| text(words::SHELF_SHELF_SHORTCUTS_MUST_UPDATED_ON).to_string())?;
-    let host = host_mut()
-        .ok_or_else(|| text(words::SHELF_GLOBAL_SHORTCUTS_ARENT_INITIALIZED_YET).to_string())?;
-    reregister(host, toggle, capture, files)
+    if APP.get().is_none() {
+        return Err(text(words::SHELF_GLOBAL_SHORTCUTS_ARENT_INITIALIZED_YET).to_string());
+    }
+    let mut handles = HANDLES
+        .lock()
+        .map_err(|_| text(words::SHELF_GLOBAL_SHORTCUTS_ARENT_INITIALIZED_YET).to_string())?;
+    reregister(&mut handles, toggle, capture, files)
 }
 
 fn reregister(
-    host: &mut Host,
+    handles: &mut HotKeyHandles,
     toggle: HotKeyChord,
     capture: HotKeyChord,
     files: HotKeyChord,
@@ -186,17 +212,17 @@ fn reregister(
         return Err(text(words::APP_GLOBAL_SHORTCUTS_MUST_INCLUDE_OR).into());
     }
     unsafe {
-        if !host.toggle_ref.is_null() {
-            let _ = UnregisterEventHotKey(host.toggle_ref);
-            host.toggle_ref = ptr::null_mut();
+        if handles.toggle_ref != 0 {
+            let _ = UnregisterEventHotKey(handles.toggle_ref as EventHotKeyRef);
+            handles.toggle_ref = 0;
         }
-        if !host.capture_ref.is_null() {
-            let _ = UnregisterEventHotKey(host.capture_ref);
-            host.capture_ref = ptr::null_mut();
+        if handles.capture_ref != 0 {
+            let _ = UnregisterEventHotKey(handles.capture_ref as EventHotKeyRef);
+            handles.capture_ref = 0;
         }
-        if !host.files_ref.is_null() {
-            let _ = UnregisterEventHotKey(host.files_ref);
-            host.files_ref = ptr::null_mut();
+        if handles.files_ref != 0 {
+            let _ = UnregisterEventHotKey(handles.files_ref as EventHotKeyRef);
+            handles.files_ref = 0;
         }
     }
     let target = unsafe { GetApplicationEventTarget() };
@@ -206,9 +232,9 @@ fn reregister(
     let toggle_reg = register_chord(target, toggle, 0x4D4C5331, HOTKEY_TOGGLE);
     let capture_reg = register_chord(target, capture, 0x4D4C5332, HOTKEY_CAPTURE);
     let files_reg = register_chord(target, files, 0x4D4C5333, HOTKEY_FILES);
-    host.toggle_ref = toggle_reg.1;
-    host.capture_ref = capture_reg.1;
-    host.files_ref = files_reg.1;
+    handles.toggle_ref = toggle_reg.1 as usize;
+    handles.capture_ref = capture_reg.1 as usize;
+    handles.files_ref = files_reg.1 as usize;
     shelf_hotkeys::adopt_chords(toggle, capture, files);
     shelf_hotkeys::set_availability(HotKeyAvailability {
         toggle: toggle_reg.0,
@@ -230,9 +256,9 @@ fn reregister(
 unsafe extern "C" fn hotkey_handler(
     _next: EventHandlerCallRef,
     event: EventRef,
-    user_data: *mut c_void,
+    _user_data: *mut c_void,
 ) -> i32 {
-    if event.is_null() || user_data.is_null() {
+    if event.is_null() {
         return 0;
     }
     let mut hot_key = EventHotKeyID {
@@ -251,10 +277,8 @@ unsafe extern "C" fn hotkey_handler(
     let id = hot_key.id;
     if MainThreadMarker::new().is_some() {
         dispatch(id);
-    } else {
-        let host = unsafe { &*(user_data as *const Host) };
-        let app = host.app.clone();
-        let _ = app.run_on_main_thread(move || dispatch(id));
+    } else if let Some(app) = APP.get() {
+        let _ = app.clone().run_on_main_thread(move || dispatch(id));
     }
     0
 }
@@ -269,10 +293,10 @@ fn dispatch(id: u32) {
 }
 
 fn on_toggle() {
-    let Some(host) = host() else {
+    let Some(app) = APP.get() else {
         return;
     };
-    let Some(window) = host.app.get_webview_window("main") else {
+    let Some(window) = app.get_webview_window("main") else {
         return;
     };
     let visible = window.is_visible().unwrap_or(false);
@@ -305,7 +329,7 @@ fn start_io(
         + Send
         + 'static,
 ) {
-    let Some(host) = host() else {
+    let Some(app) = APP.get() else {
         return;
     };
     if IO_RUNNING.swap(true, Ordering::AcqRel) {
@@ -316,7 +340,7 @@ fn start_io(
         );
         return;
     }
-    let app = host.app.clone();
+    let app = app.clone();
     thread::spawn(move || {
         let _job = IoJob;
         let result = work(&app);
@@ -333,35 +357,23 @@ fn start_io(
 }
 
 fn on_capture() {
-    let front = front_app();
-    let kind = front
-        .as_ref()
-        .and_then(|(bundle, _)| BrowserKind::from_bundle(bundle));
-    let ax = ax_trusted();
-    match capture_decision(kind, ax, kind.is_some_and(BrowserKind::uses_apple_script)) {
-        CaptureDecision::Stop { message, code, .. } => {
-            let (text, coded) = capture_hotkey_notice(&message, code);
-            notice_coded(&text, Some(&coded));
-            return;
-        }
-        CaptureDecision::Proceed => {}
-    }
-    let (Some(kind), Some((bundle, _))) = (kind, front) else {
+    let front =
+        front_app().and_then(|(bundle, _)| Some((BrowserKind::from_bundle(&bundle)?, bundle)));
+    let Some((kind, bundle)) = front else {
         let (text, coded) = no_browser_hotkey_notice(&shelf_hotkeys::current_capture().label());
         notice_coded(&text, Some(&coded));
         return;
     };
     if !kind.uses_apple_script() {
-        let (message, _, code) = capture_failure(Some(kind), ax, true);
+        let (message, code) = capture_failure(kind, true);
         notice_coded(&message, Some(&code));
         return;
     }
     // Browser kind was selected before yielding; never re-read the new front app on the worker.
     start_io(move |_| {
         let (url, _title) = browser_page(kind, &bundle).map_err(|denied| {
-            let (message, _, code) = capture_failure(Some(kind), ax, !denied);
-            let (text, coded) = capture_hotkey_notice(&message, code);
-            (text, Some(coded))
+            let (message, code) = capture_failure(kind, !denied);
+            (message, Some(code))
         })?;
         admit_page(&url)
             .map(|_| None)
@@ -369,18 +381,74 @@ fn on_capture() {
     });
 }
 
+/// Whether the files shortcut may go on. Without Accessibility it says so once, on a card of its own: the main window stays
+/// where it is and the other shortcuts are untouched. Once allowed, a later loss (macOS drops it when the app is replaced) is
+/// told again, because by then a silent shortcut would look broken.
+fn files_allowed(kind: FrontFileKind) -> bool {
+    let home = crate::web_service::molis_work_home();
+    let trusted = ax_trusted();
+    let told = desktop_config::files_permission_told(&home);
+    let next = files_permission(kind, trusted, told);
+    let telling = next == FilesPermission::Tell;
+    if telling || (told && trusted) {
+        if let Err(error) = desktop_config::set_files_permission_told(&home, telling) {
+            eprintln!("files shortcut permission notice: {error}");
+        }
+    }
+    if telling {
+        show_permission_card();
+    }
+    next == FilesPermission::Go
+}
+
+fn show_permission_card() {
+    let word = |word| text(word).to_string();
+    native_card_macos::show(Card {
+        title: word(words::SHELF_PERMISSION_CARD_TITLE),
+        body: word(words::SHELF_PERMISSION_CARD_BODY),
+        buttons: vec![
+            Button {
+                title: word(words::SHELF_PERMISSION_CARD_OPEN_SETTINGS),
+                press: Box::new(ask_for_accessibility),
+            },
+            Button {
+                title: word(words::SHELF_PERMISSION_CARD_DISMISS),
+                press: Box::new(|| {}),
+            },
+        ],
+        passing: false,
+    });
+}
+
+/// The system's own question puts Molis on the Accessibility list, which is what the opened pane then shows.
+fn ask_for_accessibility() {
+    unsafe {
+        let prompt = &*kAXTrustedCheckOptionPrompt.cast::<NSString>();
+        let options = NSDictionary::from_slices(&[prompt], &[&*NSNumber::new_bool(true)]);
+        AXIsProcessTrustedWithOptions(Retained::as_ptr(&options).cast());
+    }
+    if let Some(url) = NSURL::URLWithString(ns_string!(
+        "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
+    )) {
+        NSWorkspace::sharedWorkspace().openURL(&url);
+    }
+}
+
 fn on_files() {
     let front = front_app();
     let bundle = front.as_ref().map(|(bundle, _)| bundle.as_str());
     let pid = front.as_ref().map(|(_, pid)| *pid).unwrap_or(0);
-    let Some(host) = host() else {
+    let Some(app) = APP.get() else {
         return;
     };
-    let kind = classify_front(bundle, &host.app.config().identifier);
+    let kind = classify_front(bundle, &app.config().identifier);
     let capture_label = shelf_hotkeys::current_capture().label();
-    if let Err(fail) = decide_front(kind, ax_trusted(), true) {
+    if let Err(fail) = decide_front(kind, true) {
         let code = fail.notice_code(&capture_label);
         notice_coded(&fail.message(&capture_label), Some(&code));
+        return;
+    }
+    if !files_allowed(kind) {
         return;
     }
     start_io(move |app| {
@@ -525,14 +593,22 @@ fn on_main<T: Send + 'static>(
     app.run_on_main_thread(move || {
         let _ = tx.send(call());
     })
-    .map_err(|error| error.to_string())?;
-    rx.recv().map_err(|error| error.to_string())
+    .map_err(|error| {
+        eprintln!("shelf_hotkeys_macos::on_main dispatch error: {error}");
+        text(words::SHELF_COULDNT_COMPLETE_ACTION_RIGHT_NOW).to_string()
+    })?;
+    rx.recv().map_err(|error| {
+        eprintln!("shelf_hotkeys_macos::on_main receive error: {error}");
+        text(words::SHELF_COULDNT_COMPLETE_ACTION_RIGHT_NOW).to_string()
+    })
 }
 
 fn copy_file_urls(app: &AppHandle, pid: i32) -> Result<Vec<PathBuf>, String> {
     if pid <= 0 {
         return Ok(Vec::new());
     }
+    // Hold watch suppression from snapshot through restore so neither Cmd+C nor restore races the poll loop.
+    let _pause = crate::clipboard_watch_macos::pause_scope();
     let snapshot = on_main(app, move || {
         let snapshot = shelf_clipboard_macos::Snapshot::take(
             &objc2_app_kit::NSPasteboard::generalPasteboard(),
@@ -577,10 +653,13 @@ fn copy_file_urls(app: &AppHandle, pid: i32) -> Result<Vec<PathBuf>, String> {
             }
             let files = paths.into_iter().filter(|path| path.exists()).collect();
             on_main(app, move || {
-                snapshot.restore(
-                    &objc2_app_kit::NSPasteboard::generalPasteboard(),
-                    copied_count,
-                )
+                let board = objc2_app_kit::NSPasteboard::generalPasteboard();
+                let restored = snapshot.restore(&board, copied_count)?;
+                let current = board.changeCount();
+                if restored || current == copied_count {
+                    crate::clipboard_watch_macos::acknowledge_change_count(current);
+                }
+                Ok::<_, String>(())
             })??;
             return Ok(files);
         }
@@ -631,36 +710,27 @@ pub fn accessibility_trusted() -> bool {
     ax_trusted()
 }
 
-fn host() -> Option<&'static Host> {
-    let ptr = HOST.load(Ordering::SeqCst);
-    if ptr.is_null() {
-        None
-    } else {
-        Some(unsafe { &*ptr })
-    }
-}
-
-fn host_mut() -> Option<&'static mut Host> {
-    let ptr = HOST.load(Ordering::SeqCst);
-    if ptr.is_null() {
-        None
-    } else {
-        Some(unsafe { &mut *ptr })
-    }
-}
-
-fn show_shelf(window: &WebviewWindow) {
+pub(crate) fn bring_forward(window: &WebviewWindow) {
     let _ = window.show();
     let _ = window.unminimize();
     let _ = window.set_focus();
-    let _ = window.eval(OPEN_SHELF_JS);
+}
+
+pub(crate) fn show_shelf(window: &WebviewWindow) {
+    bring_forward(window);
+    if window
+        .url()
+        .is_ok_and(|url| crate::host_port::is_host_url(&url))
+    {
+        let _ = window.eval(open_shelf_script(&crate::host_port::origin()));
+    }
 }
 
 fn show_shelf_refresh() {
-    let Some(host) = host() else {
+    let Some(app) = APP.get() else {
         return;
     };
-    if let Some(window) = host.app.get_webview_window("main") {
+    if let Some(window) = app.get_webview_window("main") {
         show_shelf(&window);
     }
 }
@@ -680,33 +750,33 @@ fn show_notice(
     warning: Option<&str>,
     code: Option<&ShelfNoticeCode>,
 ) {
-    let Some(host) = host() else {
+    let Some(app) = APP.get() else {
         return;
     };
-    let Some(window) = host.app.get_webview_window("main") else {
+    let Some(window) = app.get_webview_window("main") else {
         return;
     };
     show_shelf(&window);
-    crate::shelf_notice(&host.app, message, partial, warning, code, 80);
+    crate::shelf_notice(app, message, partial, warning, code, 80);
 }
 
 #[allow(dead_code)]
 fn unregister() {
-    let Some(host) = host_mut() else {
+    let Ok(mut handles) = HANDLES.lock() else {
         return;
     };
     unsafe {
-        if !host.toggle_ref.is_null() {
-            let _ = UnregisterEventHotKey(host.toggle_ref);
-            host.toggle_ref = ptr::null_mut();
+        if handles.toggle_ref != 0 {
+            let _ = UnregisterEventHotKey(handles.toggle_ref as EventHotKeyRef);
+            handles.toggle_ref = 0;
         }
-        if !host.capture_ref.is_null() {
-            let _ = UnregisterEventHotKey(host.capture_ref);
-            host.capture_ref = ptr::null_mut();
+        if handles.capture_ref != 0 {
+            let _ = UnregisterEventHotKey(handles.capture_ref as EventHotKeyRef);
+            handles.capture_ref = 0;
         }
-        if !host.files_ref.is_null() {
-            let _ = UnregisterEventHotKey(host.files_ref);
-            host.files_ref = ptr::null_mut();
+        if handles.files_ref != 0 {
+            let _ = UnregisterEventHotKey(handles.files_ref as EventHotKeyRef);
+            handles.files_ref = 0;
         }
     }
 }
@@ -763,5 +833,22 @@ mod tests {
         })
         .expect_err("Host SSRF refusal must propagate");
         assert_eq!(refusal, "不能读取本机或内网地址");
+    }
+
+    #[test]
+    fn p2_20_open_shelf_script_checks_origin_before_and_after_timer() {
+        let script = super::open_shelf_script("http://127.0.0.1:4173");
+        assert_eq!(
+            script
+                .matches(r#"location.origin !== "http://127.0.0.1:4173""#)
+                .count(),
+            1
+        );
+        assert_eq!(
+            script
+                .matches(r#"location.origin === "http://127.0.0.1:4173""#)
+                .count(),
+            1
+        );
     }
 }

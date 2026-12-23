@@ -7,15 +7,20 @@ export const agentErrors = defineErrorCodes("agent", {
   material_too_large: "too_large",
   material_batch_too_large: "too_large",
   material_capacity_full: "too_large",
+  /** A pick the person brought could not be read as the round started: `details.failed_materials` lists each (`AgentUnreadableMaterial`). */
+  material_unreadable: "invalid",
   image_over_runtime_size: "too_large",
   images_over_runtime_total: "too_large",
   answer_invalid: "invalid",
   capability_unavailable: "invalid",
+  checkpoint_unknown: "not_found",
   collaboration_check_not_read: "forbidden",
   collaboration_check_refused: "forbidden",
   collaboration_conflict: "conflict",
   collaboration_unknown: "invalid",
+  command_receipt_unknown: "not_found",
   control_failed: "internal",
+  directory_busy: "conflict",
   directory_unauthorized: "invalid",
   delegation_invalid: "invalid",
   delegation_unreadable: "unavailable",
@@ -23,17 +28,35 @@ export const agentErrors = defineErrorCodes("agent", {
   delegation_ended: "forbidden",
   delegation_cancellation_pending: "conflict",
   input_applied: "conflict",
+  /** The page sent a supplement again under a key that already carries another content. */
+  input_key_reused: "invalid",
   input_not_queued: "conflict",
   input_not_origin: "invalid",
-  model_not_configured: "invalid",
+  /** The key a model or connection call uses changed under it, or cannot be read: the person reconnects it. */
+  model_credential_changed: "conflict",
+  model_credential_unavailable: "unavailable",
+  /** An external MCP server the person named cannot be saved, connected or used as asked: the message says why. */
+  mcp_refused: "invalid",
   memory_conflict: "conflict",
+  memory_missing: "not_found",
   memory_read_changed: "conflict",
+  message_closed: "conflict",
+  message_refused: "invalid",
+  message_unknown: "not_found",
   offer_mismatch: "forbidden",
   offer_unknown: "not_found",
   pending_not_open: "invalid",
   pending_unknown: "invalid",
+  plan_input_invalid: "invalid",
   plan_not_admitted: "invalid",
+  /** A change to a confirmed plan's step the step's current state does not allow: the message says why. */
+  plan_step_refused: "conflict",
+  plan_step_unknown: "not_found",
   pinned_revision_mismatch: "conflict",
+  /** The person cannot settle this unfinished operation the way they asked: the message says why. */
+  recovery_refused: "conflict",
+  /** The queued round asked to start is no longer in the queue: the person gave it up, or a round already started for it. */
+  queue_given_up: "conflict",
   review_already_decided: "invalid",
   review_not_approved: "invalid",
   review_not_permitted: "forbidden",
@@ -46,6 +69,7 @@ export const agentErrors = defineErrorCodes("agent", {
   role_not_declared: "invalid",
   role_not_frozen: "invalid",
   run_unknown: "invalid",
+  runtime_closed: "unavailable",
   runtime_duplicate: "invalid",
   runtime_unknown: "invalid",
   session_busy: "conflict",
@@ -55,4 +79,4 @@ export const agentErrors = defineErrorCodes("agent", {
   write_checker_invalid: "invalid",
   /** A stored write-checker record has another shape than this build reads: a Host-side record, not the caller's input. */
   write_checker_unreadable: "internal",
-});
+}, { command_receipt_unknown: "check_result" });

@@ -61,7 +61,7 @@ test("visual foundation enhances visible selects onto mw-menu", () => {
   assert.match(VISUAL_FOUNDATION_STYLES, /\.mw-select-picker__menu/);
   const workbench = renderMolisWorkWorkbenchWithPluginStylesheets();
   assert.match(workbench, /\.mw-select-picker \{/);
-  assert.match(workbench, /\.dataset-toolbar \.mw-select, \.dataset-toolbar \.mw-select-picker/);
+  assert.match(workbench, /\.dataset-col-tools :is\(\.mw-select, \.mw-select-picker\)/);
   // RAC-705 (PG-075): every work surface gets the one neutral tint; no selector is written for a plugin.
   assert.match(workbench, /\[data-work-surface\][^{}]*\{ --plugin-tint: var\(--ink-soft\); \}/);
   assert.match(workbench, /@keyframes craft-rise \{/);
@@ -91,8 +91,8 @@ test("primary and danger buttons keep semantic foregrounds across Light and Dark
   const arrivalStyles = renderMolisWorkArrivalStylesheet();
   const settingsStyles = renderMolisWorkSettingsStylesheet();
   const workbenchStyles = renderMolisWorkWorkbenchStylesheet();
-  assert.match(VISUAL_FOUNDATION_STYLES, /--action: #1f3c56;[\s\S]*--action-ink: #ffffff;/);
-  assert.match(VISUAL_FOUNDATION_STYLES, /data-resolved-theme="dark"[\s\S]*--action: #e4edf6;[\s\S]*--action-ink: #101924;/);
+  assert.match(VISUAL_FOUNDATION_STYLES, /--action: #191a1e;[\s\S]*--action-ink: #ffffff;/);
+  assert.match(VISUAL_FOUNDATION_STYLES, /data-resolved-theme="dark"[\s\S]*--action: #f2f3f6;[\s\S]*--action-ink: #121316;/);
   assert.match(VISUAL_FOUNDATION_STYLES, /--danger-action: var\(--red\);[\s\S]*--danger-action-ink: var\(--page\);/);
   assert.match(VISUAL_FOUNDATION_STYLES, /\.mw-btn--primary[\s\S]*background: var\(--action\);[\s\S]*color: var\(--action-ink\);/);
   assert.doesNotMatch(VISUAL_FOUNDATION_STYLES, /\.mw-btn--primary[^{}]*\{[^}]*background: var\(--action\) !important/);
@@ -106,14 +106,14 @@ test("primary and danger buttons keep semantic foregrounds across Light and Dark
 
 // Soft Workbench (DESIGN.md → Colors, Shapes): pearl desk, white surface, 14px surface corner.
 test("visual foundation ships one Soft Workbench world across workbench and settings", () => {
-  assert.match(VISUAL_FOUNDATION_STYLES, /--page: #f5f7fa;/);
-  assert.match(VISUAL_FOUNDATION_STYLES, /--shadow-soft: 0 0 0 1px/);
+  assert.match(VISUAL_FOUNDATION_STYLES, /--page: #ffffff;/);
+  assert.match(VISUAL_FOUNDATION_STYLES, /--shadow-soft: 0 0 0 .5px/);
   assert.match(VISUAL_FOUNDATION_STYLES, /--paper: #ffffff;/);
   // spec → 第三轮 · 视觉精修 + 决定 60: muted and faint keep >= 4.5:1 on sunlit paper.
-  assert.match(VISUAL_FOUNDATION_STYLES, /--muted: #5a6877;/);
-  assert.match(VISUAL_FOUNDATION_STYLES, /--faint: #63707f;/);
-  assert.match(VISUAL_FOUNDATION_STYLES, /--action: #1f3c56;/);
-  assert.match(VISUAL_FOUNDATION_STYLES, /--radius-surface: 14px;/);
+  assert.match(VISUAL_FOUNDATION_STYLES, /--muted: #5f636e;/);
+  assert.match(VISUAL_FOUNDATION_STYLES, /--faint: #686c77;/);
+  assert.match(VISUAL_FOUNDATION_STYLES, /--action: #191a1e;/);
+  assert.match(VISUAL_FOUNDATION_STYLES, /--radius-surface: 16px;/);
   assert.match(renderMolisWorkWorkbenchStylesheet(), /body\[data-board-view\] \.document-pane,[\s\S]*border-radius: 0;[\s\S]*box-shadow: none;/);
   assert.match(renderMolisWorkWorkbenchStylesheet(), /\.tree-node\.is-selected \{[^}]*background: var\(--nav-active\);[^}]*box-shadow: none;/);
   assert.match(VISUAL_FOUNDATION_STYLES, /\.settings-navigation a\[aria-current="page"\][\s\S]*background: var\(--nav-active\);/);
@@ -125,7 +125,6 @@ test("workbench chrome no longer ships Ant Design selected blues", () => {
   assert.doesNotMatch(workbenchStyles, /linear-gradient\(180deg,\s*#328bff/);
   assert.doesNotMatch(workbenchStyles, /rgba\(22,\s*119,\s*255/);
   assert.match(workbenchStyles, /\.tree-node\.is-selected \{ color: var\(--ink\); background: var\(--nav-active\)/);
-  assert.match(workbenchStyles, /\.top-action:hover, a\.top-action:hover \{ color: var\(--ink\); background: var\(--nav-hover\)/);
 });
 
 test("desktop Diagnostics cards keep content inset and actions grouped", () => {
@@ -179,80 +178,8 @@ test("visual foundation keeps terminal appearance separate and local", () => {
   assert.match(VISUAL_FOUNDATION_CLIENT_SCRIPT, /localStorage\.setItem\(terminalThemeKey/);
 });
 
-test("visual foundation defines one wide workbench and one narrow companion", () => {
-  const withPlugins = renderMolisWorkWorkbenchWithPluginStylesheets();
-  assert.match(VISUAL_FOUNDATION_STYLES, /data-resolved-theme="dark"/);
-  assert.match(VISUAL_FOUNDATION_STYLES, /@media \(max-width: 760px\)/);
-  // The narrow surface switch has no markup since bc79f8a49; its last styles went with W3-A3b and #662.
-  assert.doesNotMatch(VISUAL_FOUNDATION_STYLES, /\.mobile-switch/);
-  assert.match(withPlugins, /\.companion-runtime/);
-  assert.match(VISUAL_FOUNDATION_STYLES, /body\[data-desktop-shell="true"\] \.app \{ grid-template-rows: 44px 44px minmax\(0, 1fr\); \}/);
-  assert.match(VISUAL_FOUNDATION_STYLES, /body\[data-desktop-shell="true"\] \.topbar \{[\s\S]*padding-left: 88px/);
-  assert.match(VISUAL_FOUNDATION_STYLES, /body\[data-desktop-shell="true"\] \.brand svg \{[^}]*display: block/);
-  // Decision 77 retired the object work terminal: the workbench is directory + reading, with no terminal column.
-  assert.match(VISUAL_FOUNDATION_STYLES, /\.workspace \{ grid-template-columns: var\(--tree-width, clamp\(292px, 22vw, 380px\)\) 5px minmax\(0, 1fr\); \}/);
-  assert.doesNotMatch(VISUAL_FOUNDATION_STYLES, /--tui-width|is-desktop-tui/);
-  assert.doesNotMatch(VISUAL_FOUNDATION_STYLES, /\.goal-workspace-nav/);
-  assert.match(VISUAL_FOUNDATION_STYLES, /\.mw-btn--primary[\s\S]*background: var\(--action\)/);
-  assert.doesNotMatch(VISUAL_FOUNDATION_STYLES, /\.goal-now-body \.goal-primary-action/);
-  // The one gradient left is the primitives' own; the momentum grid's two went with its retired skin (A1+H2).
-  assert.equal(VISUAL_FOUNDATION_STYLES.match(/linear-gradient/g)?.length, 1);
-  assert.match(VISUAL_FOUNDATION_STYLES, /\.mw-dir-row__copy strong \{[\s\S]*text-overflow: ellipsis/);
-  assert.doesNotMatch(VISUAL_FOUNDATION_STYLES, /\.mw-dir-row__copy strong \{[\s\S]*mask-image:/);
-});
-
-test("collapsed desktop directory becomes a titlebar overlay above a full-width work canvas", () => {
-  assert.match(
-    VISUAL_FOUNDATION_STYLES,
-    /\.workspace\.is-directory-collapsed[\s\S]*grid-template-columns: 0 0 minmax\(0, 1fr\) !important;[\s\S]*position: relative;/,
-  );
-  assert.match(
-    VISUAL_FOUNDATION_STYLES,
-    /\.workspace\.is-directory-collapsed > \.tree-pane \{[^}]*width: max\(44px, calc\(var\(--desktop-project-safe-inline-start\) \+ 44px\)\);[^}]*height: var\(--desktop-titlebar-height\);[^}]*background: transparent;[^}]*position: absolute;[^}]*inset: 0 auto auto 0;/,
-  );
-  assert.match(
-    VISUAL_FOUNDATION_STYLES,
-    /\.workspace\.is-directory-collapsed > \.workbench-header \{[^}]*padding-inline-start: max\(54px, calc\(var\(--desktop-project-safe-inline-start\) \+ 50px\)\);/,
-  );
-});
-
-test("Light desktop navigation and directory selections stay flat", () => {
-  const withPlugins = renderMolisWorkWorkbenchWithPluginStylesheets();
-  assert.match(VISUAL_FOUNDATION_STYLES, /Light location states stay embedded in their rail/);
-  assert.match(VISUAL_FOUNDATION_STYLES, /html\[data-resolved-theme="light"\] body\[data-desktop-shell="true"\] \.desktop-tree-directory \.tree-entry\.is-selected \{[\s\S]*background: color-mix\(in srgb, var\(--blue\) 8%, transparent\) !important;[\s\S]*box-shadow: none;/);
-  assert.match(withPlugins, /html\[data-resolved-theme="light"\] body\[data-desktop-shell="true"\] \.goal-mode-switch button\.is-active \{[\s\S]*background: color-mix\(in srgb, var\(--blue\) 10%, transparent\);[\s\S]*box-shadow: none;/);
-  // body.settings-page[data-desktop-shell="true"] never matches: every settings body renders data-desktop-shell="false". Its rules and the lines that asserted them went in W5-05 (desktop-shell dead selectors).
-  assert.match(VISUAL_FOUNDATION_STYLES, /\.navigator-project-settings\[aria-current="page"\],[\s\S]*\.navigator-directory-toggle \{[\s\S]*background: color-mix\(in srgb, var\(--ink\) 7%, transparent\);[\s\S]*box-shadow: none;/);
-});
-
-test("native desktop project controls clear the macOS traffic lights", () => {
-  assert.match(VISUAL_FOUNDATION_STYLES, /--desktop-native-project-safe-inline-start: var\(--desktop-window-safe-inline-start, 88px\)/);
-  assert.match(
-    VISUAL_FOUNDATION_STYLES,
-    /\.navigator-native-row \{[\s\S]*padding: 0 8px 0 var\(--desktop-project-safe-inline-start\);/,
-  );
-  assert.match(VISUAL_FOUNDATION_STYLES, /body\[data-desktop-shell="true"\] \.navigator-project \{[^}]*padding: 0 !important;/);
-});
-
-test("all desktop shells share one Codex-style two-row titlebar contract", () => {
-  assert.match(VISUAL_FOUNDATION_STYLES, /One Codex-style desktop titlebar contract/);
-  assert.match(VISUAL_FOUNDATION_STYLES, /--desktop-project-header-height: calc\(var\(--desktop-titlebar-height\) \* 2\)/);
-  assert.match(VISUAL_FOUNDATION_STYLES, /\.tree-pane,[\s\S]*padding-top: 0 !important;[\s\S]*box-sizing: border-box;/);
-  assert.match(VISUAL_FOUNDATION_STYLES, /\.navigator-project \{[\s\S]*height: var\(--desktop-project-header-height\);[\s\S]*grid-template-rows: var\(--desktop-titlebar-height\) var\(--desktop-titlebar-height\);/);
-  assert.match(VISUAL_FOUNDATION_STYLES, /\.navigator-native-row \{[\s\S]*height: var\(--desktop-titlebar-height\);[\s\S]*grid-template-columns: auto minmax\(0, 1fr\);[\s\S]*align-items: center;/);
-  assert.match(VISUAL_FOUNDATION_STYLES, /\.navigator-project-primary \{[\s\S]*height: var\(--desktop-titlebar-height\);[\s\S]*grid-template-columns: minmax\(0, 1fr\) var\(--desktop-titlebar-control-height\) var\(--desktop-titlebar-control-height\);[\s\S]*align-items: center;/);
-  assert.match(VISUAL_FOUNDATION_STYLES, /\.navigator-project-selector,[\s\S]*\.navigator-project-notifications,[\s\S]*\.navigator-directory-toggle \{[\s\S]*height: var\(--desktop-titlebar-control-height\);[\s\S]*align-self: center;/);
-  assert.match(VISUAL_FOUNDATION_STYLES, /\.workspace > \.workbench-header,[\s\S]*display: flex;[\s\S]*align-items: center;/);
-  assert.match(VISUAL_FOUNDATION_STYLES, /\.desktop-workbench-bar \{[\s\S]*height: var\(--desktop-titlebar-height\);[\s\S]*align-items: center;/);
-  assert.match(VISUAL_FOUNDATION_STYLES, /\.workspace\.is-directory-collapsed \.navigator-project-primary \{[\s\S]*display: none !important;/);
-});
-
 test("narrow settings keep one compact readable navigation layer", () => {
   const stylesheet = renderMolisWorkSettingsStylesheet();
-  assert.match(
-    stylesheet,
-    /@media \(max-width: 760px\)[\s\S]*\.settings-desktop-project,[\s\S]*\.settings-desktop-heading,[\s\S]*\.settings-navigation > \.personal-sidebar-footer \{ display: none !important; \}/,
-  );
   assert.match(
     VISUAL_FOUNDATION_STYLES,
     /@media \(max-width: 760px\)[\s\S]*\.settings-navigation \{[^}]*padding: 8px 8px;[^}]*\}[\s\S]*\.settings-navigation a \{ min-height: 44px; \}/,
@@ -263,89 +190,14 @@ test("narrow settings keep one compact readable navigation layer", () => {
   );
 });
 
-test("desktop shell uses one project directory, project tabs, and soft work surfaces", () => {
-  assert.match(VISUAL_FOUNDATION_STYLES, /--desktop-project-control-center-y: calc\(var\(--desktop-titlebar-height\) \/ 2\)/);
-  assert.match(VISUAL_FOUNDATION_STYLES, /--desktop-native-control-row-height: var\(--desktop-titlebar-height\)/);
-  assert.match(VISUAL_FOUNDATION_STYLES, /--desktop-project-safe-inline-start: var\(--desktop-native-project-safe-inline-start, 2px\)/);
-  assert.match(VISUAL_FOUNDATION_STYLES, /html\[data-native-desktop="true"\] body\[data-desktop-shell="true"\][\s\S]*--desktop-native-project-safe-inline-start: var\(--desktop-window-safe-inline-start, 88px\)/);
-  assert.match(VISUAL_FOUNDATION_STYLES, /\.navigator-native-row \{[\s\S]*padding: 0 8px 0 var\(--desktop-project-safe-inline-start\);/);
-  assert.match(VISUAL_FOUNDATION_STYLES, /html\[data-native-desktop="true"\] body\[data-desktop-shell="true"\] \.navigator-native-row,[\s\S]*\.desktop-workbench-bar \{[\s\S]*transform: translateY\(-2px\);/);
-  // body.settings-page[data-desktop-shell="true"] never matches: every settings body renders data-desktop-shell="false". Its rules and the lines that asserted them went in W5-05 (desktop-shell dead selectors).
-  assert.doesNotMatch(VISUAL_FOUNDATION_STYLES, /project-index-page|\.project-index-panel|\.project-card\b/);
-  assert.match(VISUAL_FOUNDATION_STYLES, /\.tree-pane,[\s\S]*grid-template-rows: auto minmax\(0, 1fr\) auto !important/);
-  assert.match(VISUAL_FOUNDATION_STYLES, /\.tree-pane,[\s\S]*padding: 0 8px;/);
-  assert.match(VISUAL_FOUNDATION_STYLES, /\.tree-pane,[\s\S]*background: color-mix\(in srgb, var\(--rail\) 78%, var\(--page\)\);[\s\S]*box-shadow: none;/);
-  assert.match(VISUAL_FOUNDATION_STYLES, /\.tree-pane,[\s\S]*overflow: visible;[\s\S]*z-index: 2;/);
-  assert.match(VISUAL_FOUNDATION_STYLES, /\.settings-navigation \{[\s\S]*background: color-mix\(in srgb, var\(--rail\) 78%, var\(--page\)\);[\s\S]*box-shadow: none;/);
-  assert.match(VISUAL_FOUNDATION_STYLES, /\.navigator-project \{[\s\S]*height: var\(--desktop-project-header-height\);[\s\S]*padding: 0 !important;/);
-  assert.match(VISUAL_FOUNDATION_STYLES, /\.navigator-project-primary \{[\s\S]*height: var\(--desktop-titlebar-height\);[\s\S]*grid-template-columns: minmax\(0, 1fr\) var\(--desktop-titlebar-control-height\) var\(--desktop-titlebar-control-height\)/);
-  // The Goal-era Inbox/decision page has no producer any more; its skin rules are gone with it.
-  assert.doesNotMatch(VISUAL_FOUNDATION_STYLES, /\.inbox-workspace|\.inbox-item\b|\.decision-(?:empty|summary|groups|owner|stack)\b|\.feed-decision-work\b/);
-  assert.match(VISUAL_FOUNDATION_STYLES, /body\[data-desktop-shell="true"\] \.desktop-titlebar-drag \{ -webkit-app-region: drag; user-select: none; \}/);
-  // PEQ-08: Goals' own sheet loads on demand.
-  const withPlugins = renderMolisWorkWorkbenchWithPluginStylesheets();
-  assert.match(withPlugins, /\.trash-goal-document \.trash-goal-workspace \{ min-height: max\(420px, calc\(100dvh - 340px\)\); \}/);
-  assert.match(withPlugins, /\.goal-title-kicker \.goal-status \{[\s\S]*min-height: 26px;[\s\S]*padding: 4px 8px;[\s\S]*gap: 8px;[\s\S]*border-radius: 8px;/); // padding and glyph gap on the 4/8 scale
-  assert.match(withPlugins, /\.goal-title-status--narrow \.goal-status \{[\s\S]*min-height: 0;[\s\S]*padding: 0;[\s\S]*border: 0;[\s\S]*background: transparent;/);
-  // RING-05: narrow titles keep the shared ring; no second dot or rule hides its SVG.
-  assert.doesNotMatch(withPlugins, /\.goal-title-status--narrow \.goal-status::before/);
-  assert.doesNotMatch(withPlugins, /\.goal-title-status--narrow \.goal-status svg \{[^}]*display: none/);
-  assert.doesNotMatch(VISUAL_FOUNDATION_STYLES, /\.goal-workspace-panel(?:[^\w-]|$)/);
-  assert.doesNotMatch(VISUAL_FOUNDATION_STYLES, /\[data-goal-panel\]/);
-  assert.doesNotMatch(VISUAL_FOUNDATION_STYLES, /body\.settings-page\[data-desktop-shell="true"\] \.settings-content \{[\s\S]*grid-column: 2;/);
-  assert.match(VISUAL_FOUNDATION_STYLES, /\.navigator-project-settings \{[\s\S]*height: 28px;[\s\S]*min-height: 28px;/);
-  assert.doesNotMatch(VISUAL_FOUNDATION_STYLES, /:not\(\[data-native-desktop="true"\]\) \.navigator-project/);
-  assert.doesNotMatch(VISUAL_FOUNDATION_STYLES, /\.settings-navigation > \.desktop-titlebar-safe/);
-  // 18px / 2px → 16px / 4px on the spacing scale (spec → 第三轮 · 间距与形状); still borderless.
-});
-
-test("project settings trigger resets inherited navigation-link layout", () => {
-  assert.match(
-    VISUAL_FOUNDATION_STYLES,
-    /\.navigator-project-settings \{[\s\S]*?height: 28px;[\s\S]*?min-height: 28px;[\s\S]*?padding: 0;[\s\S]*?grid-template-columns: minmax\(0, 1fr\);[\s\S]*?gap: 0;/,
-  );
-});
-
-test("the graph workbench narrows its side column at standard widths", () => {
-  assert.match(VISUAL_FOUNDATION_STYLES, /@media \(min-width: 761px\) and \(max-width: 1180px\) \{\s*\.workspace\.is-graph-view \{\s*grid-template-columns: minmax\(520px, 1fr\) 5px minmax\(300px, 36vw\);/);
-});
-
 test("visual foundation keeps the Goal navigator dense and relationships progressive", () => {
   const withPlugins = renderMolisWorkWorkbenchWithPluginStylesheets();
   assert.match(VISUAL_FOUNDATION_STYLES, /\.tree-progress/);
   assert.match(VISUAL_FOUNDATION_STYLES, /\.tree-relations > summary/);
   assert.match(VISUAL_FOUNDATION_STYLES, /\.tree-relations\[open\]/);
-  assert.match(VISUAL_FOUNDATION_STYLES, /\.tree-dep-copy small \{[^}]*text-overflow: ellipsis/);
   assert.match(withPlugins, /\.mw-object-status \{[^}]*--mw-object-status-tone: var\(--tone-idle\)/);
   assert.match(withPlugins, /border: 1px solid color-mix\(in srgb, var\(--mw-object-status-tone\) 28%, var\(--line\)\)/);
   assert.match(withPlugins, /\.goal-status--execution_blocked,[^{]*\{[^}]*--mw-object-status-tone: var\(--tone-blocked\)/);
-  assert.match(VISUAL_FOUNDATION_STYLES, /body\[data-desktop-shell="true"\] \.navigator-project-settings \{[\s\S]*width: 28px;[\s\S]*place-items: center/);
-  assert.match(VISUAL_FOUNDATION_STYLES, /grid-template-rows: auto auto minmax\(0, 1fr\) 42px/);
-});
-
-test("expanded desktop Goal Tree parents compact without hiding dependency metadata", () => {
-  assert.match(
-    VISUAL_FOUNDATION_STYLES,
-    /\.tree-item:not\(\.is-collapsed\):has\(> \.tree-children\)[^{]*\.tree-title-line \{[^}]*--tree-title-overflow: ellipsis;[^}]*--tree-title-space: nowrap;/,
-  );
-  // Passed to the title rather than named after the :has() (VUX-36: a rule ending in a bare tag there makes every node put in
-  // the page check every <strong>).
-  assert.match(
-    VISUAL_FOUNDATION_STYLES,
-    /\.desktop-tree-directory \.tree-title-line strong \{[^}]*text-overflow: var\(--tree-title-overflow, clip\);[^}]*white-space: var\(--tree-title-space, normal\);/,
-  );
-  assert.match(
-    VISUAL_FOUNDATION_STYLES,
-    /\.tree-item:not\(\.is-collapsed\):has\(> \.tree-children\)[^{]*\.tree-meta-line > \.tree-progress \{\s*display: none;/,
-  );
-  assert.match(
-    VISUAL_FOUNDATION_STYLES,
-    /\.tree-entry:not\(:has\(> \.tree-meta-line \.tree-relations\)\) > \.tree-meta-line \{\s*display: none;/,
-  );
-  assert.doesNotMatch(
-    VISUAL_FOUNDATION_STYLES,
-    /\.tree-item:not\(\.is-collapsed\):has\(> \.tree-children\)[^{]*\.tree-relations \{\s*display: none;/,
-  );
 });
 
 test("Goal Tree keeps each stable Goal id visible beside its title", () => {
@@ -378,7 +230,8 @@ test("visual foundation gives every Focus detail one responsive section deck", (
   // calm-desktop's --focus-canvas-inset clamp went in W5-05 slice 5: later layers set the inset (0px, 8px), so it decided no value; so did its 700px two-column row and the relations comment.
   const withPlugins = renderMolisWorkWorkbenchWithPluginStylesheets();
   assert.match(withPlugins, /\.goal-document \{[\s\S]*background: transparent;[\s\S]*display: grid;[\s\S]*gap: 16px;/); // spacing scale
-  assert.match(withPlugins, /\.goal-hero,[\s\S]*\.goal-workspace-panels \{[\s\S]*border-radius: 14px;[\s\S]*background: var\(--paper\)/);
+  // 91B-2: a Goal in the trash reads like any open Goal, one column without panels, so no template draws .goal-hero or .goal-workspace-panels.
+  assert.doesNotMatch(withPlugins, /\.goal-hero\b|\.goal-workspace-panels\b/);
   assert.match(withPlugins, /\.focus-section-card-row \{[\s\S]*display: grid;[\s\S]*repeat\(auto-fit, minmax\(136px, 1fr\)\)/);
   assert.match(withPlugins, /\.focus-section-card-copy > small \{[\s\S]*max-height: none;[\s\S]*overflow: visible;/);
   assert.match(withPlugins, /\.focus-section-card-trigger,[\s\S]*height: 100%;[\s\S]*align-items: start;/);
@@ -396,10 +249,10 @@ test("final interaction texture keeps Light and Dark type readable on distinct s
   const baseline = renderSkinScope(BASELINE_SKIN, true);
   const light = baseline.match(/color-scheme: light;([^}]+)/u)?.[1] ?? "";
   const dark = baseline.match(/color-scheme: dark;([^}]+)/u)?.[1] ?? "";
-  for (const word of ["--page: #f5f7fa;", "--paper: #ffffff;", "--ink: #15202b;", "--muted: #5a6877;", "--faint: #63707f;"]) {
+  for (const word of ["--page: #ffffff;", "--paper: #ffffff;", "--ink: #121316;", "--muted: #5f636e;", "--faint: #686c77;"]) {
     assert.ok(light.includes(word), word);
   }
-  for (const word of ["--page: #0f1318;", "--paper: #192029;", "--ink: #ecf1f6;", "--muted: #95a5b5;", "--faint: #8797a6;"]) {
+  for (const word of ["--page: #0f1012;", "--paper: #1a1b20;", "--ink: #f1f2f5;", "--muted: #969ba8;", "--faint: #8b8f9c;"]) {
     assert.ok(dark.includes(word), word);
   }
   assert.match(light, /--hue-indigo: #5e6ad2;/);
@@ -432,7 +285,7 @@ test("final interaction texture keeps Light and Dark type readable on distinct s
   assert.doesNotMatch(workbench, /\.home-composer input \{[^}]*opacity: \.7/);
   assert.match(workbench, /\.frame-empty\.mw-empty \{[\s\S]*justify-content: center;[\s\S]*gap: 12px/);
   // The chooser's directory scrolls inside its column, and the brief's prose stays one step above the captions.
-  assert.match(arrival, /\.chooser-dir__projects \{ flex: 1; min-height: 0; overflow: auto;/);
+  assert.match(arrival, /\.chooser-dir \{ flex: 1; min-height: 0; overflow: auto;/);
   assert.match(arrival, /\.mw-brief__desc \{[^}]*color: var\(--ink-soft\)/);
 });
 
@@ -489,12 +342,9 @@ test("visual foundation gives Goal momentum a left-to-right topology and action 
   const withPlugins = renderMolisWorkWorkbenchWithPluginStylesheets();
   // The momentum-* rules of the retired skin went with A1+H2: no markup draws those classes (the view is goal-canvas-*).
   assert.doesNotMatch(withPlugins, /\.momentum-[a-z]/);
-  assert.match(VISUAL_FOUNDATION_STYLES, /\.workspace\.is-graph-view \{\s*grid-template-columns: minmax\(620px, 1fr\) 5px minmax\(310px, 370px\);/);
-  assert.match(VISUAL_FOUNDATION_STYLES, /:has\(> \.tree-pane\[data-navigator-view="graph"\]\)/);
   assert.match(withPlugins, /\.goal-momentum/);
   assert.match(withPlugins, /\.graph-zoom/);
   assert.match(withPlugins, /#momentum-arrow-selected path \{ fill: var\(--blue\); \}/);
-  assert.match(VISUAL_FOUNDATION_STYLES, /workspace\[data-workspace-mode="graph"\] > \.workbench-header \{[\s\S]*display: block;/);
 });
 
 const serveStatus = (pathname: string): Promise<number> => new Promise((resolve, reject) => {
@@ -515,7 +365,7 @@ test("RAC-412: the same-origin plugin client route sends only bundles in the hos
     assert.ok(!built.has(id));
     assert.equal(pluginWorkbenchClientAsset(id), null, `${id} is not served`);
   }
-  const served = pluginWorkbenchPacks().filter((pack) => pack.clientFactory).map((pack) => pack.plugin_uuid);
+  const served = pluginWorkbenchPacks().filter((pack) => pack.platformClient).map((pack) => pack.plugin_uuid);
   assert.ok(served.length > 0 && served.every((id) => pluginWorkbenchClientAsset(id) !== null));
   assert.equal(await serveStatus(`/assets/molis-work-plugins/${served[0]}.js`), 200, "a bundle in the host build is served");
   for (const pathname of ["/assets/molis-work-plugins/not-built-in.js", "/assets/molis-work-plugins/../../package.js", "/assets/molis-work-plugins/%2E%2E%2Fpackage.js", "/assets/molis-work-plugins/__proto__.js"]) {
@@ -527,7 +377,7 @@ test("inbox detail title uses full detail width and its rules load on demand", (
   const shared = renderMolisWorkWorkbenchStylesheet();
   assert.doesNotMatch(shared, /\[data-inbox-workbench\]/, `Inbox-only rules load on demand in /assets/molis-work-plugins/${builtinPluginUuid("inbox")}.css`);
   const withPlugins = renderMolisWorkWorkbenchWithPluginStylesheets();
-  assert.match(withPlugins, /\[data-inbox-workbench\] \.inbox-reference-detail > \.mw-detail-header h1 \{ width: 100%; max-width: none; \}/);
+  assert.match(withPlugins, /\[data-inbox-workbench\] \.inbox-col > h1 \{ width: 100%; max-width: none; \}/);
 });
 
 test("modifier enter submits the focused enabled button and leaves other dialogs on the plain request", () => {

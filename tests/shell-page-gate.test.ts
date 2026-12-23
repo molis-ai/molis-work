@@ -1,5 +1,8 @@
+import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import assert from "node:assert/strict";
+import { projectFrameContent } from "./fixtures/project-frame-content.js";
+import { platformDocuments } from "./fixtures/frame-documents.js";
 import { mkdtemp, rm } from "node:fs/promises";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
@@ -7,7 +10,6 @@ import { join } from "node:path";
 import test from "node:test";
 import { LocalProjectDatabase, BUILTIN_PLUGIN_IDS } from "@molis-ai/molis-work-app-local-host";
 import { seedDemoGoals } from "./fixtures/demo-seed.js";
-import { BUILTIN_PLUGIN_CATALOG } from "@molis-ai/molis-work-app-workbench";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { createLocalFeedSourceService } from "./fixtures/feed-library.js";
 
@@ -18,8 +20,7 @@ const EXCEPTIONS: readonly (readonly [RegExp, string])[] = [
   [/^\/$/, "进入页：项目选择"],
   [/^\/onboarding(?:[/?]|$)/, "进入页：Onboarding"],
   [/^\/__ui\/catalog(?:[/?]|$)/, "开发规格板"],
-  [/^\/projects\/[^/]+\/side\//, "宿主排版的侧栏文档"],
-  [/^\/(?:continuity|im)(?:[/?]|$)/, "协作服务"],
+  [/^\/im(?:[/?]|$)/, "协作服务"],
   [/[?&]frame=workbench(?:&|$)/, "沙箱框里的文档"],
 ];
 const NAVIGATION = { "sec-fetch-mode": "navigate", "sec-fetch-dest": "document", accept: "text/html" };
@@ -66,11 +67,8 @@ const exceptionOf = (address: string) => EXCEPTIONS.find(([pattern]) => pattern.
 /** The local addresses a page links to: href attributes and GET forms, without fragments and data or file endpoints. */
 function localLinks(html: string, base: string, origin: string): string[] {
   const found = new Set<string>();
-  // Isolated content is serialized, inert markup until the Host mounts its frame. Crawl those same links too.
-  for (const match of html.matchAll(/<script\b[^>]*\bdata-plugin-document(?:="[^"]*")?[^>]*>([\s\S]*?)<\/script>/g)) {
-    const content: unknown = JSON.parse(match[1]!);
-    assert.equal(typeof content, "string");
-    for (const link of localLinks(content as string, base, origin)) found.add(link);
+  for (const content of platformDocuments(html)) {
+    for (const link of localLinks(content, base, origin)) found.add(link);
   }
   const add = (raw: string) => {
     if (!raw || raw.startsWith("#") || raw.startsWith("__") || /^(?:javascript|data|blob|mailto):/i.test(raw) || raw.includes("${") || raw.includes("' +")) return;
@@ -88,7 +86,8 @@ function localLinks(html: string, base: string, origin: string): string[] {
 
 test("every local address a seeded workbench links to is the workbench, leads into it, or is on the exception list", { timeout: 300_000 }, async t => {
   const { origin, prefix } = await seededHome(t);
-  const queue = ["/", `${prefix}/`], seen = new Set(queue), violations: string[] = [];
+  // The model settings are walked from here: the last plugin that linked to them by address, Schedule, goes there through `host.returns`.
+  const queue = ["/", `${prefix}/`, "/settings/models"], seen = new Set(queue), violations: string[] = [];
   const visit = async (address: string) => {
     let response = await open(origin, address);
     let landed = address;
@@ -101,7 +100,11 @@ test("every local address a seeded workbench links to is the workbench, leads in
     if (!/text\/html/.test(type)) return [];
     const page = /<!doctype html>/i.test(body.slice(0, 2000)) || /<html[\s>]/i.test(body.slice(0, 2000));
     if (!page) return [];
-    if (isWorkbench(body) || exceptionOf(landed)) return localLinks(body, landed, origin);
+    if (isWorkbench(body) || exceptionOf(landed)) {
+      const project = /^(\/projects\/[^/]+)\/(?:goals\/[^/?]+)?$/u.exec(landed)?.[1];
+      const frames = project && isWorkbench(body) ? await projectFrameContent(origin, project, body, landed) : "";
+      return localLinks(body + frames, landed, origin);
+    }
     violations.push(`${address}${landed === address ? "" : ` → ${landed}`} (${response.status}) is a page of its own`);
     return [];
   };
@@ -114,13 +117,16 @@ test("every local address a seeded workbench links to is the workbench, leads in
   // link in the relation editor opened, was removed (specs/archive/repository-anti-corruption, W2-02): that link is `/` now. It was 40
   // until the Experiments plugin was deleted (2026-10-10): its page linked to `/settings/connectors?connector=typesafe`, one address
   // fewer to follow.
+  assert.ok(seen.has(prefix + "/settings/workspaces"));
+  assert.ok([...seen].some(address => address.startsWith("/settings/runtimes?") && address.endsWith("project=" + prefix.split("/").at(-1))));
+  assert.ok(![...seen].some(address => address.startsWith("/projects/settings/")), "settings remain global from a deep link");
   assert.ok(seen.size >= 39, `the crawl reached only ${seen.size} addresses`);
   assert.deepEqual(violations, []);
 });
 
 test("the workbench is one page: plugin content brings no page shell of its own", async t => {
   const { origin, prefix } = await seededHome(t);
-  const homePages = BUILTIN_PLUGIN_CATALOG.filter(entry => entry.manifest.runtime?.scope === "home").map(entry => `/plugins/${entry.manifest.plugin_uuid}`);
+  const homePages = PAGE_REGISTRATIONS.filter(entry => entry.manifest.runtime?.scope === "home").map(entry => `/plugins/${entry.manifest.plugin_uuid}`);
   for (const address of [prefix + "/", ...homePages]) {
     const html = (await open(origin, address)).body;
     assert.ok(isWorkbench(html), address);

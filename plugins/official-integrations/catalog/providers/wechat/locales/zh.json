@@ -20,6 +20,8 @@
     "wechat.member.read": "查询企业微信成员",
     "wechat.member.read.help": "按用户 ID 查询企业微信应用可见的成员。",
     "wechat.message.send": "发送企业微信应用消息",
-    "wechat.message.send.help": "按成员 ID 发送应用文字消息。未送达的成员见 invaliduser 和 unlicenseduser。"
+    "wechat.message.send.help": "按成员 ID 发送应用文字消息。未送达的成员见 invaliduser 和 unlicenseduser。",
+    "wechat.does.things": "成员资料",
+    "wechat.does.writes": "发消息"
   }
 }

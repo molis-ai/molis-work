@@ -9,14 +9,16 @@ import type { ShellEventFrame } from "@molis-ai/molis-work-contracts/platform/sh
 test("Assistant board advances the live work through one shell event and one follow read", { timeout: 5000 }, async t => {
   const bundle = buildSync({
     stdin: { resolveDir: process.cwd(), contents: `
-      import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
-      import { subscribeShellEvents } from "./apps/workbench/src/browser/shell-event-stream";
-      import { ASSISTANT_FOLLOW_FACTORY_SCRIPT } from "./apps/workbench/src/scripts/client/assistant-follow";
-      require("./apps/workbench/src/board/browser/assistant-frame");
+      import { installTextForTest, t } from "@molis-ai/molis-work-plugin-sdk/ui";
+      import { createFollower } from "./apps/workbench/src/browser/assistant/follow";
+      import { startBoard } from "./apps/workbench/src/board/browser/assistant-frame";
       installTextForTest({ locale: "zh", packs: [globalThis.words] });
-      globalThis.molisWorkSubscribeShellEvents = subscribeShellEvents;
-      globalThis.followScript = ASSISTANT_FOLLOW_FACTORY_SCRIPT;
+      globalThis.t = t;
+      startBoard({ receipts() {} });
+      globalThis.createFollower = createFollower;
     ` },
+    // Capture the host passed to the island. Leave the board transport, stream and follower intact.
+    external: ["*/assistant/island.js", "*/shell/attention.js"],
     bundle: true, write: false, platform: "browser", format: "iife",
   }).outputFiles[0]!.text;
   const work = { work_id: "w", title: "一" };
@@ -29,13 +31,15 @@ test("Assistant board advances the live work through one shell event and one fol
   const document = Object.assign(new EventTarget(), { body: { dataset: { projectId: "p" } }, querySelector: (key: string) => nodes.get(key) });
   const window = new EventTarget() as EventTarget & {
     molisWorkUiTransport(path: string, init: RequestInit): Promise<Response>;
-    molisBoardAssistant: { route(path: string): string };
   };
+  type BoardHost = { route(path: string): string };
+  let board: BoardHost | undefined;
   const reads: string[] = [];
   const context = createContext({
-    window, document, HTMLElement: class {}, location: new URL("https://board.invalid/"), molisWorkAccountTransition: {},
+    require: () => ({ createAssistant(host: BoardHost) { board = host; }, mountAttention() {} }),
+    window: Object.assign(window, { setTimeout }), document, HTMLElement: class {}, location: new URL("https://board.invalid/"), molisWorkAccountTransition: {},
     words: JSON.parse(readFileSync("apps/workbench/resources/locales/zh.json", "utf8")),
-    crypto, atob, URL, TextEncoder, TextDecoder, Response, ReadableStream, AbortController, AbortSignal, setTimeout, clearTimeout,
+    crypto, atob, URL, TextEncoder, TextDecoder, Response, ReadableStream, AbortController, AbortSignal, CustomEvent, setTimeout, clearTimeout,
     async molisWorkRequest(path: string, init: RequestInit & { as?: string }) {
       const response = await window.molisWorkUiTransport(path, init);
       if (init.as === "response") return response;
@@ -44,13 +48,17 @@ test("Assistant board advances the live work through one shell event and one fol
     },
   });
   runInContext(bundle, context);
+  assert.ok(board);
+  const worksPath = board.route("/api/assistant/works");
+  const list = () => window.molisWorkUiTransport(worksPath, {}).then(response => response.json());
+  assert.deepEqual(await list(), { items: [work], next_cursor: null });
   const ready = Promise.withResolvers<void>(), shown = Promise.withResolvers<string>();
   const events: ShellEventFrame[] = [];
   const reader = context.molisWorkSubscribeShellEvents({ frame(frame: ShellEventFrame) { events.push(frame); ready.resolve(); } });
   t.after(() => reader.close());
-  const watcher = runInContext("(" + context.followScript + ")", context)({
-    route: window.molisBoardAssistant.route, current: () => "w", followed: () => true,
-    show: (next: { work: typeof work }) => shown.resolve(next.work.title),
+  const watcher = context.createFollower({
+    read: (id: string, signal: AbortSignal) => context.molisWorkRequest(board!.route("/api/assistant/works/" + encodeURIComponent(id)), { signal }), current: () => "w", followed: () => true,
+    show: (next: { work: typeof work }) => { shown.resolve(next.work.title); return true; },
   });
   t.after(() => watcher.stop());
   watcher.follow("w");
@@ -64,4 +72,5 @@ test("Assistant board advances the live work through one shell event and one fol
     [1, "attention", ""], [2, "platform", "assistant"],
   ]);
   assert.deepEqual(reads, ["/projects/p/api/assistant/works/w"]);
+  assert.deepEqual(await list(), { items: [{ ...work, title: "二" }], next_cursor: null });
 });

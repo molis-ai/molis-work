@@ -22,7 +22,7 @@ const CLIENT = "runtime:codex";
 
 const PREPARE = "molis_work_v1_action_home.actions.prepare";
 const EXECUTE = "molis_work_v1_action_home.actions.execute";
-const refusedWithoutSession = (error: unknown) => error instanceof ActionError && error.code === "kernel.runtime_identity_missing" && error.kind === "invalid" && /稳定 Session/.test(error.message);
+const refusedWithoutSession = (error: unknown) => error instanceof ActionError && error.code === "kernel.runtime_identity_missing" && error.kind === "invalid" && error.text_key === "workbench.kernel.error.session-required";
 
 /** A project with one Feed item, every Goals action granted to the client, and the promotion and the Home's offers granted besides. */
 async function fixture() {

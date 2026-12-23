@@ -4,9 +4,9 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:http";
-import { LocalProjectDatabase, DEMO_PROJECT_ID, seedDemoBoard, handleProjectPluginHttp, runWithLocale, openProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase, DEMO_PROJECT_ID, seedDemoBoard, handleProjectPluginHttp, openProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { agentHostCapabilities as agent } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { type CodingChangeSet } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { gitActions, type WriterIntegrationResult } from "@molis-ai/molis-work-plugin-git";
 import type { ActionLocale } from "@molis-ai/molis-work-contracts/platform/actions";
 import { compareRunChangeSet, DIFF_LABELS } from "@molis-ai/molis-work-plugin-diff";
@@ -17,14 +17,14 @@ import { seedConfiguredModels } from "./fixtures/configured-models.js";
 import { fakeIntegrationResults, fakeWriterActions, pluginActions, withFakeAgentHost } from "./fixtures/plugin-actions.js";
 import { diffPageText } from "./fixtures/diff-page-text.js";
 
-// specs/archive/repository-anti-corruption PG-062 (C7, plugin half), slice 3: Coding draws its change reader and a child's integration
-// preview itself, with the plugin SDK's `/diff-view`; the server here runs no Coding route hooks, so nothing else could have.
+import { changeView, integrationView } from "./fixtures/coding-change.js";
+
 const CODING = "4195638c-0ef3-4d89-9f95-e97baad5e8c8", HAN = /[一-鿿]/u;
 /** What the Host drew with before: the page's translator as Diff's renderer used it, the design system's escape and icons. */
 const pagePrimitives = (locale: ActionLocale) => ({ escape: (value: unknown) => escapeHtml(String(value)), text: diffPageText(locale, "coding"), icon: (name: string) => icon(name as Parameters<typeof icon>[0]) });
 
-type ChangeBody = { change: CodingChangeSet; reference: { version_uuid: string } | null; version?: number; html: string; patch: string; view_mode: string; net_groups: unknown[] };
-type IntegrationBody = { files: Array<{ path: string[]; before_text?: string | null; after_text?: string | null; diff_html?: string }> };
+type ChangeBody = ReturnType<typeof changeView>;
+type IntegrationBody = { files: Array<{ path: string[]; before_text?: string | null; after_text?: string | null }> };
 
 /** The reader's markup as the Host drew it after the route answered: one write, or the net change across the round. */
 function hostReader(body: ChangeBody, query: URLSearchParams, locale: ActionLocale) {
@@ -94,22 +94,24 @@ test("SCC-04 PG062-09: Coding's change reader and integration preview draw their
     const changeset = "/runs/r/changeset";
     await read(changeset, "zh", "POST");
     for (const locale of ["zh", "en"] as const) {
-      for (const query of ["change_index=0", "change_index=1", "change_index=1&layout=split", "change_index=1&layout=columns"]) {
-        const body = await read<ChangeBody>(`${changeset}?${query}`, locale), drawn = hostReader(body, new URLSearchParams(query), locale);
+      const data = await read<Parameters<typeof changeView>[0]>(changeset, locale);
+      for (const [index, layout] of [[0, "unified"], [1, "unified"], [1, "split"], [1, "columns"]] as const) {
+        const query = `change_index=${index}&layout=${layout}`;
+        const body = changeView(data, index, false, layout, locale), drawn = hostReader(body, new URLSearchParams(query), locale);
         assert.equal(body.html, drawn.html, `${query} draws what the Host drew (${locale})`);
         assert.equal(body.patch, drawn.patch, `${query} copies the patch the Host wrote (${locale})`);
         assert.equal(body.view_mode, "write");
         if (locale === "en") assert.doesNotMatch(body.html.replace(/<[^>]*>/g, ""), HAN, `${query}: the English page gets English words`);
       }
       for (const index of [9, -1]) {
-        const body = await read<ChangeBody>(`${changeset}?change_index=${index}`, locale);
+        const body = changeView(data, index, false, "unified", locale);
         assert.match(body.html, /data-phase="unavailable"/);
         assert.match(body.html, locale === "en" ? /This change is missing from the turn/ : /这一轮找不到这条改动/);
         assert.match(body.html, locale === "en" ? /Have Coding run another turn/ : /让 Coding 再跑一轮/);
         assert.equal(body.patch, "");
         assert.equal(body.view_mode, "write");
       }
-      const write = await read<ChangeBody>(`${changeset}?change_index=1`, locale);
+      const write = changeView(data, 1, false, "unified", locale);
       assert.match(write.html, /latest &lt;script&gt;/); assert.doesNotMatch(write.html, /latest <script>/, "a line's text is escaped");
       assert.match(write.html, /data-line-side="before"/, "a saved change takes line feedback");
       assert.equal(write.patch, "--- a/cart.mjs\n+++ b/cart.mjs\n@@ -1 +1 @@\n-new\r\n+latest <script>\n");
@@ -117,7 +119,7 @@ test("SCC-04 PG062-09: Coding's change reader and integration preview draw their
       // Expected change (screen-polish POLISH-24): an available net change also says its lines (one line replaced here), so
       // a round's 「+a −b」 counts what the file ended up with instead of adding up its writes.
       assert.deepEqual(write.net_groups, [{ path: "cart.mjs", indices: [0, 1], available: true, added_lines: 1, removed_lines: 1 }]);
-      const net = await read<ChangeBody>(`${changeset}?change_index=1&net=1`, locale);
+      const net = changeView(data, 1, true, "unified", locale);
       assert.equal(net.view_mode, "net");
       const merged = { ...net.change, files: [{ ...net.change.files[1]!, kind: net.change.files[0]!.kind, review: { ...net.change.files[1]!.review!, before_text: "old\n" } }] };
       assert.equal(net.html, hostReader({ ...net, change: merged }, new URLSearchParams("change_index=0"), locale).html, `the net change is drawn as the Host drew it (${locale})`);
@@ -126,11 +128,12 @@ test("SCC-04 PG062-09: Coding's change reader and integration preview draw their
       const integration = await read<IntegrationBody>("/runs/r/subagents/c1/integration", locale);
       assert.equal(integration.files.length, files.length);
       for (const file of integration.files) {
-        if (file.before_text === undefined) { assert.equal(file.diff_html, undefined, file.path.join("/")); continue; }
-        assert.equal(file.diff_html, hostIntegration(file, locale), `${file.path.join("/")} is drawn as the Host drew it (${locale})`);
-        if (locale === "en") assert.doesNotMatch(file.diff_html!.replace(/<[^>]*>/g, ""), HAN);
+        const html = integrationView(file, locale);
+        if (file.before_text === undefined) { assert.equal(html, undefined, file.path.join("/")); continue; }
+        assert.equal(html, hostIntegration(file, locale), `${file.path.join("/")} is drawn as the Host drew it (${locale})`);
+        if (locale === "en") assert.doesNotMatch(html!.replace(/<[^>]*>/g, ""), HAN);
       }
-      assert.match(integration.files[0]!.diff_html!, /new &lt;b&gt;/);
+      assert.match(integrationView(integration.files[0]!, locale)!, /new &lt;b&gt;/);
     }
   } finally {
     await closeCodingProject(server, store, root, library, DEMO_PROJECT_ID);
@@ -175,22 +178,24 @@ test("SCC-04 DEL-06: multi-step net change handles delete-then-recreate as modif
   });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address(); assert.ok(address && typeof address !== "string");
-  const read = async (query: string): Promise<ChangeBody> => {
-    const response = await fetch(`http://127.0.0.1:${address.port}/api/plugins/${CODING}/sessions/app/runs/r/changeset?${query}`);
-    const body = await response.json() as ChangeBody; assert.equal(response.status, 200, JSON.stringify(body)); return body;
+  const read = async (index: number): Promise<ChangeBody> => {
+    const response = await fetch(`http://127.0.0.1:${address.port}/api/plugins/${CODING}/sessions/app/runs/r/changeset`);
+    const body = await response.json() as Parameters<typeof changeView>[0];
+    assert.equal(response.status, 200, JSON.stringify(body));
+    return changeView(body, index, true);
   };
   try {
-    const reborn = await read("change_index=0&net=1");
+    const reborn = await read(0);
     assert.equal(reborn.view_mode, "net");
     assert.doesNotMatch(reborn.html, /这个文件被删除了|这个文件是新建的/);
     assert.equal(reborn.patch, "--- a/reborn.ts\n+++ b/reborn.ts\n@@ -1 +1 @@\n-old\n+new\n");
 
-    const ephemeral = await read("change_index=3&net=1");
+    const ephemeral = await read(3);
     assert.equal(ephemeral.view_mode, "write");
     assert.match(ephemeral.html, /这个文件被删除了/);
     assert.doesNotMatch(ephemeral.html, /这个文件是新建的/);
 
-    const gone = await read("change_index=5&net=1");
+    const gone = await read(5);
     assert.equal(gone.view_mode, "net");
     assert.match(gone.html, /这个文件被删除了/);
     assert.doesNotMatch(gone.html, /这个文件是新建的/);

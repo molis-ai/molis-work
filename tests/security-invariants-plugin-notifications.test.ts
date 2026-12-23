@@ -4,7 +4,8 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { createHostPermissions, createPluginPlatform, DEMO_PROJECT_ID, hostEnabledPlugins, LocalProjectDatabase, partitionPluginScope, seedDemoBoard, registerHostCode, servicePermission } from "@molis-ai/molis-work-app-local-host";
+import { createHostPermissions, createPluginPlatform, DEMO_PROJECT_ID, hostEnabledPlugins, LocalProjectDatabase, partitionPluginScope, seedDemoBoard, servicePermission } from "@molis-ai/molis-work-app-local-host";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { PluginNotificationQueue } from "@molis-ai/molis-work-plugin-runtime";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
@@ -15,6 +16,7 @@ import type { PluginDefinition, PluginHostServices } from "@molis-ai/molis-work-
 import type { ActionCallContext, ActionDefinition, ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
+import { preinstalledEntry } from "./fixtures/preinstalled-fixture.js";
 
 const notice = { key: "one", title: "A reminder", summary: "Read the result", body: "The result is ready." };
 
@@ -62,7 +64,7 @@ function fixture(t: TestContext, projectId = DEMO_PROJECT_ID, options: { readonl
       capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [command, query, serial],
       databases: { partition: { version: 1, read_permission: "example:read", write_permission: "example:write", schema: `CREATE TABLE ${name}_notes (text TEXT NOT NULL);` } } },
       async start(context) { services = context.services!; return { actions: [command, query, serial].map(action => ({ ...action, handle: async caller => { await work(caller); return {}; } })) }; } };
-    const report = await platform.start([{ definition: registerHostCode(definition) }]); assert.deepEqual(report.failed, []);
+    const report = await platform.start([preinstalledEntry(platform, definition)]); assert.deepEqual(report.failed, []);
     const installation = () => platform.runtime.list().find(record => record.plugin_id === id)!;
     return { id, installation, get database() { return services.database!; }, get notifications() { return services.notifications; },
       invoke: (execute: typeof work, caller: Partial<ActionCallContext> = {}, mode: "command" | "query" | "serial" = "command") => {
@@ -103,8 +105,8 @@ test("SLIM-20-L1o the real sender preserves plugin-owned notification fields and
 test("SYS-15-N1: a Runtime notification commits after its business record and deduplicates by sender key", async t => {
   const f = fixture(t), a = await f.start("notifier");
   let first: Awaited<ReturnType<NonNullable<typeof a.notifications>["send"]>> | undefined, second: Awaited<ReturnType<NonNullable<typeof a.notifications>["send"]>> | undefined;
-  await a.invoke(async caller => {
-    await a.database.transaction(caller.beforeEffect, tx => { tx.run("INSERT INTO notifier_notes VALUES ('kept')"); });
+  await a.invoke(async () => {
+    await a.database.transaction(tx => { tx.run("INSERT INTO notifier_notes VALUES ('kept')"); });
     first = await a.notifications!.send(notice);
     second = await a.notifications!.send(notice);
   });
@@ -119,17 +121,17 @@ test("SYS-15-N1: a Runtime notification commits after its business record and de
 
 test("SYS-15-N1: rollback, async writes and cancellation leave neither notification nor business record", async t => {
   const f = fixture(t), a = await f.start("notifier");
-  await a.invoke(async caller => {
-    await assert.rejects(a.database.transaction(caller.beforeEffect, tx => {
+  await a.invoke(async () => {
+    await assert.rejects(a.database.transaction(tx => {
       tx.run("INSERT INTO notifier_notes VALUES ('rollback')"); throw new Error("rollback");
     }), /rollback/);
-    await assert.rejects(a.database.transaction(caller.beforeEffect, async tx => {
+    await assert.rejects(a.database.transaction(async tx => {
       tx.run("INSERT INTO notifier_notes VALUES ('async')");
-    }), /同步/);
+    }), { code: "actions.async_required", message: "Plugin database transactions must be synchronous" });
   });
   const controller = new AbortController();
-  await assert.rejects(a.invoke(async caller => {
-    await a.database.transaction(caller.beforeEffect, tx => {
+  await assert.rejects(a.invoke(async () => {
+    await a.database.transaction(tx => {
       tx.run("INSERT INTO notifier_notes VALUES ('cancelled')"); controller.abort();
     });
     await a.notifications!.send(notice);
@@ -165,4 +167,74 @@ test("SYS-15-N2: turned off by the person, unauthorized, query and serial notifi
   await assert.rejects(a.invoke(send, {}, "query"), { code: "actions.forbidden" });
   await assert.rejects(a.invoke(send, {}, "serial"), { code: "actions.forbidden" });
   assert.deepEqual(f.queued(), []);
+});
+
+test("PR-09 / P1-09: notifications.send awaits scope.caller.beforeEffect() and queues nothing when revoked", async t => {
+  const { pluginNotificationsFor } = await import("../apps/local-host/dist/plugin-notification-service.js");
+  const { runInPluginAction } = await import("@molis-ai/molis-work-plugin-runtime");
+  const directory = mkdtempSync(join(tmpdir(), "plugin-notifications-pr09-"));
+  const file = partitionDatabasePath(directory, DEMO_PROJECT_ID);
+  mkdirSync(dirname(file), { recursive: true });
+  ensureStorageSpace(directory);
+  seedDemoBoard(file);
+  const store = new LocalProjectDatabase(file);
+  t.after(() => { store.close(); rmSync(directory, { recursive: true, force: true }); });
+
+  const id = testPluginUuid("pr09-notifier");
+  const manifest = {
+    plugin_uuid: id, name: "pr09-notifier", publisher: { publisher_id: "example" },
+    entrypoints: [{ deployment: "local" as const, entrypoint: "./index.js" }],
+    permissions: [{ permission: "notifications:write", reason: "notify" }],
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+  };
+  const context = {
+    install_id: "pr09-install", plugin_id: id, installation_generation: "1",
+    grants: ["notifications:write"], requireGrant: () => {},
+  } as never;
+  const record = { install_id: "pr09-install", plugin_id: id, installation_generation: "1", state: "running" } as never;
+  const client = pluginNotificationsFor(manifest, context, store.db, DEMO_PROJECT_ID, () => {}, () => record)!;
+
+  let beforeEffectCalls = 0;
+  const definition: ActionDefinition = {
+    capability_id: "pr09-notifier.deliver", operation: "command",
+    action: {
+      title: "Deliver", description: "Deliver", kind: "operation", effect: "local_write",
+      scope: "project", audiences: ["user"], permissions: ["notifications:write"], scheduling: "concurrent",
+      subject_kinds: [], input_schema: { type: "object" }, output_schema: { type: "object" },
+    },
+  };
+  const caller = {
+    actor_id: "tester", project_id: DEMO_PROJECT_ID, audience: "user" as const,
+    principal: { kind: "human" as const, entry: "workbench" as const }, permissions: ["notifications:write"],
+    signal: new AbortController().signal,
+    beforeEffect: async () => {
+      beforeEffectCalls += 1;
+      await new Promise<void>(resolve => queueMicrotask(resolve));
+      throw new Error("REVOKED_BEFORE_NOTIFY");
+    },
+  };
+  await assert.rejects(
+    runInPluginAction({ install_id: "pr09-install", installation_generation: "1", definition, caller }, () => client.send(notice)),
+    /REVOKED_BEFORE_NOTIFY/,
+  );
+  assert.equal(beforeEffectCalls, 1);
+  assert.deepEqual(new PluginNotificationQueue(store.db).pending(DEMO_PROJECT_ID), []);
+});
+
+test("P1-09 notifications.send awaits caller.beforeEffect before writing or flushing", async t => {
+  const f = fixture(t), a = await f.start("notifier");
+  const events: string[] = [];
+  await assert.rejects(
+    a.invoke(async () => {
+      await a.notifications!.send(notice);
+    }, {
+      validate_authority: async () => {
+        events.push("beforeEffect");
+        throw new ActionError("actions.forbidden", "revoked during beforeEffect", { text_key: "common.error.forbidden" });
+      },
+    }),
+    { code: "actions.forbidden" },
+  );
+  assert.deepEqual(events, ["beforeEffect"], "send() must await beforeEffect()");
+  assert.deepEqual(f.queued(), [], "refused beforeEffect() writes zero notifications");
 });

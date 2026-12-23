@@ -1,3 +1,4 @@
+import { compactionAnswer } from "./compaction.js";
 import { codingPrompts, registeredCodingPrompts } from "./shipped-prompts.js";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -40,12 +41,12 @@ export interface ToolUse { readonly name: string; readonly input: unknown }
 export interface OfferedTool { readonly name: string; readonly description: string; readonly schema?: unknown }
 export function offeredTools(tools: readonly { name: string; description?: string; input_schema?: unknown }[]): OfferedTool[] {
   // Tools whose shapes were left out are listed by name in find-tools' description: "- <name>: <effect> [<provider id> / <capability id>] <description> …".
-  const deferred = [...(tools.find(tool => tool.name === "find-tools")?.description ?? "").matchAll(/^- (molis-action-[\w-]+): (.*)$/gm)];
+  const deferred = [...(tools.find(tool => tool.name === "find-tools")?.description ?? "").matchAll(/^- (act__[\w-]+): (.*)$/gm)];
   return [...tools.map(tool => ({ name: tool.name, description: tool.description ?? "", schema: tool.input_schema })), ...deferred.map(row => ({ name: row[1]!, description: row[2]! }))];
 }
 
 /** These fixture descriptions use the English job names. Match what the model actually sees, including the deferred roster. */
-export const toolTitled = (tools: readonly OfferedTool[], title: string) => tools.find(tool => tool.name.startsWith("molis-action-") && tool.description.includes("[b3596e29-a4af-47c7-be6f-c26022b0e278 / fixture.jobs.") && tool.description.split("]").at(1)?.trim() === title)?.name ?? `no tool titled ${title}`;
+export const toolTitled = (tools: readonly OfferedTool[], title: string) => tools.find(tool => tool.name.startsWith("act__") && tool.description.includes("[b3596e29-a4af-47c7-be6f-c26022b0e278 / fixture.jobs.") && tool.description.split("]").at(1)?.trim() === title)?.name ?? `no tool titled ${title}`;
 
 /** What a streamed Anthropic-compatible reply said, as text. */
 const textOf = (stream: string) => stream.split("\n").filter(line => line.startsWith("data:")).map(line => {
@@ -124,7 +125,10 @@ export async function externalChecks(t: TestContext, script: (turn: number, mess
     requests.push(messages);
     const tools: { name: string; description?: string; input_schema?: unknown }[] = body.tools ?? [];
     const offered = offeredTools(tools);
-    if (!live) return sse(script(requests.length, messages, offered));
+    if (!live) {
+      const snapshot = compactionAnswer(body);
+      return sse(snapshot === undefined ? script(requests.length, messages, offered) : { text: snapshot });
+    }
     // Only the request's messages and the reply's tool calls are kept; headers (the key) are not.
     const passed = Object.fromEntries(Object.entries(init.headers).filter(([name]) => !["host", "connection", "content-length", "transfer-encoding"].includes(name)));
     const response = await fetch(live.endpoint, { method: init.method, headers: passed, body: init.body });
@@ -140,8 +144,8 @@ export async function externalChecks(t: TestContext, script: (turn: number, mess
   const project = { project_id: "p", storage_key: "memory:p" };
   const provider = { provider_id: "b3596e29-a4af-47c7-be6f-c26022b0e278", kind: "plugin" as const, title: "Jobs" };
   const status = definition("fixture.jobs.status", "query", "query", "Job status"), cancel = definition("fixture.jobs.cancel", "command", "operation", "Cancel job", more.cancelEffect),
-    // A judgment asks a model; it is declared a command, even one that only reads.
-    judge = definition("fixture.jobs.judge", "command", "judgment", "Judge job", "read"),
+    // A judgment asks a model; it is declared a command (Decision 107 #26 forbids command with effect: "read").
+    judge = definition("fixture.jobs.judge", "command", "judgment", "Judge job", "local_write"),
     // A query that only reads but asks a model for its answer: it declares model:invoke.
     summary = definition("fixture.jobs.summary", "query", "query", "Summarize job", "read", ["model:invoke"]);
   const lookups = LOOKUPS.slice(0, more.lookups ?? 0).map(word => definition(`fixture.jobs.lookup-${word}`, "query", "query", `Lookup ${word}`));
@@ -168,24 +172,32 @@ export async function externalChecks(t: TestContext, script: (turn: number, mess
   const authority: AgentStartAuthority = { manifest: codingAgentManifest, prompts: [...codingPrompts], authorizedDirectories: [root],
     ...(skills ? { roleSkills: async (_consumer: string, refs: readonly SkillRef[]) => refs.flatMap(ref => {
       const found = skills.get(ref.skill_id);
-      return found ? [{ ref: { ...ref, install_id: "i" }, name: found.name, description: found.description, resources: [], availability: { available: true }, assembled: true } as unknown as SkillCatalogEntry] : [];
+      if (!found) return [];
+      const entry: SkillCatalogEntry = {
+        ref: { ...ref, install_id: "i" }, name: found.name, description: found.description,
+        applies_to: ref.skill_id === "project-materials" ? "both" : "coding", user_invocable: true,
+        tools: [], resources: [], connector_categories: [], runs_scripts: false, excerpt: "",
+        pack: { plugin_id: ref.source.plugin_id, title: "Test methods", publisher_label: "Fixture", scope: "project" },
+        state: "manual", settings_revision: 0, availability: { available: true }, assembled: true,
+      };
+      return [entry];
     }) } : {}),
     worktrees: async () => [{ worktree_id: "writer-0", canonical_path: writer }],
     // The plugin instance that started the round: the real one throws this once the instance stops (apps/local-host/src/plugin-host-services.ts).
-    beforeDispatch: async () => { calls.roundChecks++; if (!switches.pluginActive) throw new ActionError("actions.forbidden", "此插件实例已停止，请重新打开"); },
-    actions: async (_runtime, validate) => {
+    beforeDispatch: async () => { calls.roundChecks++; if (!switches.pluginActive) throw new ActionError("actions.forbidden", "此插件实例已停止，请重新打开", { text_key: "" }); },
+    actions: async (_runtime, { validate } = {}) => {
       const client = local.actionClient(project);
-      const current = async () => { if (!switches.actionsGranted) throw new ActionError("actions.forbidden", "动作授权已收回"); await validate?.(); };
+      const current = async () => { if (!switches.actionsGranted) throw new ActionError("actions.forbidden", "动作授权已收回", { text_key: "" }); await validate?.(); };
       return { discover: async () => { calls.discovers++; await current(); return client.discover(caller); },
         invoke: async (reference, input) => { await current(); return client.invoke(caller, reference, input); } };
     } };
-  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), reviewed: { kind: string; approved: boolean; what: string }[] = [];
+  const queue = new AgentReviewQueue({ permissions: testPermissionService({ cautious: ["p"] }) }), reviewed: { kind: string; approved: boolean; what: string }[] = [];
   // With a real model: a file it writes in the sandbox and a call of one of the round's action tools are approved (the eval counts which
   // actions ran); any command and any other tool operation is turned down (nothing runs on this machine).
   if (live) queue.observe(request => {
     const document = request.document;
     if (document.kind !== "text-edit" && document.kind !== "command" && document.kind !== "tool-operation") return;
-    const approved = document.kind === "text-edit" || document.kind === "tool-operation" && document.tool.startsWith("molis-action-");
+    const approved = document.kind === "text-edit" || document.kind === "tool-operation" && document.tool.startsWith("act__");
     reviewed.push({ kind: document.kind, approved, what: document.kind === "text-edit" ? document.target_path : document.kind === "command" ? [document.command, ...document.args].join(" ") : document.tool });
     queueMicrotask(() => void queue.respond({ review_id: request.review_id, version: request.reference.version, decision: approved ? "approve" : "reject", actor_id: "user" }).catch(() => undefined));
   });
@@ -201,7 +213,7 @@ export async function externalChecks(t: TestContext, script: (turn: number, mess
   t.after(() => rm(home, { recursive: true, force: true }));
   const prompts = await registeredCodingPrompts(home, owner.plugin_id);
   const host = new AgentHost({ prompts, reviews: queue }); host.register(adapter);
-  const session = await adapter.createSession({ ...owner, directory, title: "Waits outside" });
+  const session = await adapter.createSession({ ...owner, title: "Waits outside" });
   const start = async (task: string, extra: object = {}, roundMs = live ? 300_000 : 30_000) => {
     const started = await host.start("prologue", { ...owner, session, directory, role_id: "builder", task, session_title: "Waits outside", ...extra } as never, authority);
     await until("the round ends", async () => ["completed", "failed", "cancelled", "stopped"].includes((await adapter.read(started.ref)).phase), roundMs);

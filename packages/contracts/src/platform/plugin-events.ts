@@ -1,3 +1,4 @@
+import { ActionError, defineErrorCodes } from "./action-errors-and-client.js";
 
 /** Namespaces the Host owns. A Plugin can never declare or publish into them. */
 export const RESERVED_EVENT_NAMESPACES = ["molis.", "host."] as const;
@@ -89,27 +90,29 @@ export interface HostWorkspaceChangedPayload {
   cause: "plugin-operation" | "agent-change" | "workspace-settings" | "project-opened";
 }
 
-export type PluginEventErrorCode =
-  | "plugin.event_type_invalid"
-  | "plugin.event_type_reserved"
-  | "plugin.event_type_not_owned"
-  | "plugin.event_not_declared"
-  | "plugin.event_payload_invalid"
-  | "plugin.event_identity_invalid"
-  | "plugin.event_delivery_revoked"
-  | "plugin.event_recovery_changed"
-  | "plugin.event_recovery_invalid"
-  | "plugin.event_subscription_invalid";
+/**
+ * The event bus's refusals, one `ActionError` each (the platform's one error model): a publisher outside its namespace or no longer the
+ * current installation is refused (403), a delivery whose recipient stopped is unavailable (503), a recovery decision on an event that
+ * changed under the reviewer is a conflict (409), and a malformed declaration, payload or decision is invalid (400).
+ */
+export const pluginEventErrors = /* @__PURE__ */ defineErrorCodes("plugin", {
+  event_type_invalid: "invalid",
+  event_type_reserved: "invalid",
+  event_type_not_owned: "forbidden",
+  event_not_declared: "invalid",
+  event_payload_invalid: "invalid",
+  event_identity_invalid: "forbidden",
+  event_delivery_revoked: "unavailable",
+  event_recovery_changed: "conflict",
+  event_recovery_invalid: "invalid",
+  event_subscription_invalid: "invalid",
+});
 
-export class PluginEventError extends Error {
-  constructor(
-    readonly code: PluginEventErrorCode,
-    message: string,
-    readonly detail?: Readonly<Record<string, string | number>>,
-  ) {
-    super(message);
-    this.name = "PluginEventError";
-  }
+export type PluginEventErrorCode = `plugin.${keyof typeof pluginEventErrors & string}`;
+
+/** Whether a failure is one of the event bus's own refusals, read by its code. */
+export function isPluginEventError(error: unknown): error is ActionError & { readonly code: PluginEventErrorCode } {
+  return error instanceof ActionError && error.code.startsWith("plugin.") && Object.hasOwn(pluginEventErrors, error.code.slice("plugin.".length));
 }
 
 export interface PluginEventTypeDeclaration {

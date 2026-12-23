@@ -1,28 +1,50 @@
+import { objectSchema } from "../platform/shared-helpers.js";
+import { defineErrorCodes } from "../platform/action-errors-and-client.js";
 import type { PluginUuid } from "../platform/plugin-identity.js";
 import { UUID_PATTERN } from "../platform/uuid.js";
 import { NEXT_CURSOR_SCHEMA, PAGE_REQUEST_PROPERTIES, type Page, type PageRequest } from "../platform/refresh.js";
 import type { TextRef } from "../platform/ui.js";
-import { defineErrorCodes, inputSchemaFor, type ActionDefinition, type ActionMetadata, type ActionSchema, type FlatUnion } from "../platform/actions.js";
-import { objectSchema } from "../platform/object-schema.js";
-import {
-  MATERIAL_ORIGIN_ANSWER_SCHEMA, MATERIAL_ORIGIN_QUERY_SCHEMA, MATERIAL_ORIGIN_SCHEMA, MATERIAL_REF_SCHEMA,
-  type MaterialOriginAnswer, type MaterialOriginQuery, type MaterialRef, type RecentMaterial,
-} from "../platform/project-materials.js";
+import { inputSchemaFor, type ActionDefinition, type ActionMetadata, type ActionSchema, type FlatUnion } from "../platform/actions.js";
+import { MATERIAL_ORIGIN_ANSWER_SCHEMA, MATERIAL_ORIGIN_QUERY_SCHEMA, MATERIAL_ORIGIN_SCHEMA, MATERIAL_REF_SCHEMA, type MaterialOriginAnswer, type MaterialOriginQuery, type MaterialRef, type RecentMaterial } from "../platform/project-materials.js";
 
-export { directoryReadOnly, projectDirectoryErrors } from "./projects-errors.js";
+// ── projects-errors.ts ──
 
-// Keep the Catalog's current transport classification; project absence is a 404.
-const projectErrors = defineErrorCodes("catalog", {
+/** Why a project directory was refused (specs/shared-sources-and-surfaces §3, §4). */
+export const projectDirectoryErrors = /* @__PURE__ */ defineErrorCodes("projects", {
+  /** The folder could not be verified by realpath (it is gone or unreadable), or it has stopped being there. */
+  directory_missing: "not_found",
+  /** The folder is no longer granted to this project. */
+  directory_revoked: "forbidden",
+  /** The path is already another folder's row; two rows are never merged. */
+  directory_duplicate: "conflict",
+  /** The id is not a directory of this project, and no folder has been named for it here (specs/shared-sources-and-surfaces §3). details: source_workspace_id, path. */
+  directory_unmapped: "not_found",
+  /**
+   * The person set the folder to read-only in this project: nothing writes in it and nothing runs in it — no terminal, no Character, no
+   * Agent write, no Git stage or commit (batch 113 D-10: each folder of a project is 「只读」 or 「可读写」, the person's switch, kept in the
+   * unified permission service). details: workspace_id.
+   */
+  directory_read_only: "forbidden",
+});
+
+/** `directory_read_only` with the same words and details wherever a write or a run in a read-only folder is refused. */
+export const directoryReadOnly = (workspaceId: string) =>
+  projectDirectoryErrors.directory_read_only("Workspace directory is read-only", { key: "workbench.projects.error.directory-read-only" }, { workspace_id: workspaceId });
+
+// ── projects.ts ──
+
+// A project, plugin or folder membership that is not there is a 404; other refusals are the caller's mistake (400).
+const projectErrors = /* @__PURE__ */ defineErrorCodes("catalog", {
   invalid_name: "invalid",
-  plugin_not_found: "invalid",
+  plugin_not_found: "not_found",
   project_not_found: "not_found",
   project_storage_invalid: "invalid",
   /** `personal` is the reserved personal-space partition (S-personal-partition-reserved): no entry may create, take, rename, recycle or delete it. */
   personal_space: "invalid",
 });
-const workspaceErrors = defineErrorCodes("catalog.context", {
+const workspaceErrors = /* @__PURE__ */ defineErrorCodes("catalog.context", {
   user_confirmation_required: "invalid",
-  workspace_membership_not_found: "invalid",
+  workspace_membership_not_found: "not_found",
   workspace_required: "invalid",
 });
 
@@ -244,6 +266,8 @@ export interface ProjectDirectoryPage {
  * access and grants, so a folder set read-only, revoked or removed is refused at once. Not `placement`, which names the partition an object is in.
  */
 export interface RunDirectories {
+  /** A writable folder in this round still requires a fresh approval for each file change. */
+  review_each_change?: true;
   /** The `ProjectDirectories.revision` read when the run started. */
   directories_revision: string;
   /** The default directory's `workspace_id`. */
@@ -326,7 +350,8 @@ export interface ProjectDeletionResult {
 }
 
 export interface ProjectsQueryApi {
-  wasProjectPluginRemoved(projectId:string,pluginId:ProjectPluginId):boolean;
+  /** Plugins explicitly removed here at least once. Consult membership separately for later additions. */
+  projectPluginRemovals(projectId: string): readonly ProjectPluginId[];
   /** Stored display facts only, without derived membership or any assertion of plugin availability. Never use for authorization. */
   storedProjectPluginMembership(projectId: string): ProjectPluginMembership;
   /** Current membership, from one synchronous read. Later execution must read current state again. */

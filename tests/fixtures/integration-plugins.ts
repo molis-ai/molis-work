@@ -3,25 +3,34 @@ import type { IntegrationBinding } from "@molis-ai/molis-work-contracts/platform
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { registration } from "@molis-ai/molis-work-integration-catalog/registration";
 import { pollingSource } from "@molis-ai/molis-work-plugin-sdk";
-import { installHostUiText, homeConnectorDirectory, homeIntegrationRegistry, IntegrationRegistry, PLATFORM_PLUGIN_REGISTRATIONS, registeredBuiltinText, registerHostCode } from "@molis-ai/molis-work-app-local-host";
+import {
+  homeIntegrationRegistry, installHostUiText, IntegrationRegistry, pluginPackageText, PREINSTALLED_LIST, preinstalledIcons,
+} from "@molis-ai/molis-work-app-local-host";
+import { homeConnectorDirectory } from "@molis-ai/molis-work-service-connectors";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
 import { ownersOf } from "./isolated-host.js";
+import { preinstalled } from "./preinstalled-fixture.js";
 
 export type FixtureProvider = (id: string, binding: IntegrationBinding) => IntegrationProviderPort;
 
-/** A test's own build admits a definition by object identity. Use the Runtime for installation, redemption and live grants. */
-export async function startFixture(registry: IntegrationRegistry, definition: PluginDefinition, partition: string = PERSONAL_SPACE_PROJECT_ID) {
+/**
+ * Starts a definition on a Runtime of its own: a stand-in for a plugin the release preinstalls runs as that package (`preinstalled`), any
+ * other as an ordinary installation. Use the Runtime for installation, redemption and live grants.
+ */
+export async function startFixture(registry: IntegrationRegistry, given: PluginDefinition, partition: string = PERSONAL_SPACE_PROJECT_ID) {
+  const marked = preinstalled(given);
+  // A personal-space plugin runs in the extension process (C-10, S-80): a fixture's code still runs here, the Runtime only asks where.
+  const definition: PluginDefinition = marked.execution === undefined && marked.manifest.runtime?.scope === "home" ? { ...marked, execution: "sandbox" } : marked;
   const { manifest } = definition, id = manifest.plugin_uuid;
-  const entry = PLATFORM_PLUGIN_REGISTRATIONS.find(item => item.manifest.plugin_uuid === id);
-  registerHostCode(definition);
-  const runtime = new PluginRuntime(undefined, undefined, { owners: ownersOf([definition]), actions: { registry: new ActionService(), project_id: partition } });
+  const entry = PREINSTALLED_LIST.find(item => item.manifest.plugin_uuid === id);
+  const runtime = new PluginRuntime(undefined, undefined, { owners: ownersOf(entry ? [definition] : []), actions: { registry: new ActionService(), project_id: partition } });
   runtime.install({ definition, deployment: "local", grants: manifest.permissions.map(item => item.permission) });
-  const reader = entry ? registeredBuiltinText(entry.manifest) : null;
+  const reader = entry ? pluginPackageText(entry.manifest) : null;
   const instance = { definition, installId: id, partitionId: partition,
     contribution: () => runtime.contribution(id), current: () => runtime.get(id).state !== "uninstalled", live: () => runtime.get(id).state === "running",
     granted: (permission: string) => runtime.holds(id, permission) };
-  registry.attach(instance, reader, entry?.iconDataUris);
+  registry.attach(instance, reader, entry && preinstalledIcons(entry));
   try { await runtime.start(id); }
   catch (error) { registry.detach(id, instance); throw error; }
   return runtime;

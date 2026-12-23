@@ -11,7 +11,7 @@ import { packageAuthor } from "./fixtures/code-package.js";
 import { attachAutomationWorkspace } from "./fixtures/automation-workspace.js";
 import { automationFitModel } from "./fixtures/automation-fit-model.js";
 import { contentBundle } from "./fixtures/content-package.js";
-import { homeConnectorDirectory } from "@molis-ai/molis-work-app-local-host";
+import { homeConnectorDirectory } from "@molis-ai/molis-work-service-connectors";
 import { openTestHome, type TestProject } from "./fixtures/test-home.js";
 
 /**
@@ -67,7 +67,14 @@ test("S-automation-adoption SCAF-01: only the person's current Host card can tur
   await refused({ ...person, delegated_by: "e09bb1cc-e709-492a-a1f8-b27ed89514c8" }, input, "*", "a delegated call");
   await refused({ ...person, actor_id: "someone-else" }, input, "actions.forbidden", "another actor");
   await refused(person, input, "actions.forbidden", "a person action without the original card decision");
-  await assert.rejects(run(other, input), /请在建议所属的项目里本人确认操作/u);
+  const outside = await fetch(fixture.origin + base(other) + `/api/assistant/works/${offered.work_id}/cards/${card.card_id}/run`, {
+    method: "POST", headers: { origin: fixture.origin, "content-type": "application/json", "x-molis-work-control-token": fixture.controlToken, "x-molis-work-idempotency-key": crypto.randomUUID() },
+    body: JSON.stringify({ revision: card.revision, values: input }),
+  });
+  assert.equal(outside.status, 403);
+  const denial = await outside.json() as { code: string; text_key: string };
+  assert.deepEqual([denial.code, denial.text_key], ["assistant.scope", "workbench.assistant.error.confirm-in-project"]);
+  assert.deepEqual(await skills(), ["off", "off"], "another project cannot confirm this suggestion");
   await assert.rejects(run(project, { ...input, adopt: ["f".repeat(64)] }), { code: "assistant.invalid" });
   assert.deepEqual(await skills(), ["off", "off"]);
   // Undo only for this project's own adoptions.

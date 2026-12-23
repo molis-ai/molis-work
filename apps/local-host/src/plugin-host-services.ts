@@ -1,23 +1,25 @@
 import { rankTextCandidates } from "@molis-ai/molis-work-storage";
-import { givenService } from "./plugin-declared-services.js";
-import { pluginEvidenceFor } from "./plugin-evidence-service.js";
-import { installHostUiText } from "./ui-text-provider.js";
-import { savedHistoryFor } from "./saved-history-host.js";
+import { givenService } from "./plugin-local-tools-service.js";
+import { pluginEvidenceFor } from "./plugin-attention-service.js";
+import { installHostUiText, pluginDisplayName } from "./ui-text-provider.js";
+import { savedHistoryFor } from "./configured-text-port.js";
 import { PROLOGUE_RUNTIME_ID, savedAgentHistoryView, readSavedAgentHistory } from "@molis-ai/molis-work-service-agent-host";
-import { pluginInteraction } from "./plugin-interaction.js";
+import { pluginInteraction } from "./plugin-agent-service.js";
 import { pluginNotificationsFor } from "./plugin-notification-service.js";
-import { pluginInstallationsFor } from "./plugin-installation-directory.js";
-import { pluginProjectsFor } from "./plugin-projects-service.js";
+import { pluginInstallationsFor } from "./installed-stage-identity.js";
+import { pluginProjectsFor } from "./plugin-local-tools-service.js";
 import { pluginAgentsFor } from "./plugin-agent-service.js";
 import { installedPageRelease, pluginPagesFor } from "./plugin-page-authority.js";
-import { pluginPageActions } from "./plugin-page-actions.js";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { pluginPageActions } from "./plugin-actions-client.js";
+import { ActionError, type ActionInvokeTransport, type RetainedActionAuthority } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { declaresOnly, pluginErrors, type PluginDatabase, type PluginDefinition, type PluginManifest, type PluginModelClient, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { BlobSource } from "@molis-ai/molis-work-contracts/platform/asset-ref";
+import { declaresOnly, pluginErrors, type PluginActionClient, type PluginActionDirectory, type PluginContextLedgerClient, type PluginDatabase, type PluginDefinition, type PluginExecutionControl, type PluginManifest, type PluginModelClient, type PluginOwnerFilesClient, type PluginOwnerFilesReader, type PluginOwnerFilesWriter, type PluginPredecessorClient, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginSourcePullClient } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
 import type { PluginDirectoryService } from "@molis-ai/molis-work-contracts/platform/plugin-directory";
 import { assertActionInput } from "@molis-ai/molis-work-kernel";
 import { createPluginArtifactClient, ownerVersionRegistration } from "@molis-ai/molis-work-module-artifacts";
-import { pluginFixedVersionsFor } from "./plugin-fixed-versions.js";
+import { pluginFixedVersionsFor, pluginKeptContentFor } from "./plugin-fixed-versions.js";
 import {
   assertPluginActionCurrent,
   createPluginInputsClient,
@@ -28,37 +30,35 @@ import {
   type StoppedServiceCalls,
 } from "@molis-ai/molis-work-plugin-runtime";
 import { createPluginUiClient } from "@molis-ai/molis-work-ui-host";
-import { commandFromPluginPage, pluginHostActions } from "./plugin-actions-client.js";
+import { commandFromPluginPage, isRoutedControl, pluginHostActions } from "./plugin-actions-client.js";
 import { heldPermissions, issuePluginCaller } from "./plugin-callers.js";
-import { outsidePluginAction, pluginActivationOpen, type PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
+import { isPluginRaised, outsidePluginAction, platformClient, platformRefusal, type PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
 import { openPartitionPluginDatabase, type OpenedPluginDatabase } from "./plugin-home-database-client.js";
 import { pluginAttentionFor, pluginContextLedgerFor } from "./plugin-attention-service.js";
 import { homePermissionServiceNow, pluginAgentRuntime } from "./home-side.js";
 import { pluginPredecessorFor } from "./plugin-predecessor.js";
 import { pluginReviewsFor, pluginSourceRunResolver } from "./plugin-reviews-service.js";
-import { pluginScenesFor } from "./plugin-scene-service.js";
-import { pluginJudgmentsFor } from "./plugin-judgments-service.js";
+import { pluginJudgmentsFor } from "./plugin-attention-service.js";
 import type { PluginHostExecutorOptions } from "./plugin-executor.js";
 import { registerPluginAgentDefinitions } from "./plugin-instructions.js";
 import { pluginModelFor } from "./plugin-model-service.js";
-import { pluginDueFor, pluginPersonSettingsFor } from "./plugin-partition-services.js";
+import { startPartitionPeer } from "./partition-plugin-hosts.js";
+import { pluginDueFor, pluginPersonSettingsFor } from "./partition-platform-services.js";
 import { pluginImageGenerationFor } from "./plugin-image-generation-service.js";
-import { pluginPageFiles } from "./plugin-page-files.js";
-import { pluginOwnerFilesFor } from "./plugin-sandbox-owner-files.js";
-import { pluginMaterialsFor } from "./plugin-materials-service.js";
+import { pluginPageFiles } from "./plugin-owner-files.js";
+import { pluginOwnerFilesFor } from "./plugin-owner-files.js";
+import { pluginMaterialsFor } from "./plugin-local-tools-service.js";
 import { pluginLocalToolsFor } from "./plugin-local-tools-service.js";
-import { pluginConnectionsFor } from "./plugin-connections-service.js";
+import { pluginConnectionsFor } from "./plugin-local-tools-service.js";
 import { pluginSourcePullFor } from "./plugin-source-pull-service.js";
-import { pluginBackgroundFor } from "./plugin-background-service.js";
+import { pluginBackgroundFor } from "./plugin-agent-service.js";
 import { syncActivation, copyActivation } from "./sync-activation.js";
 import { directoryForHome, type DirectoryGrantService } from "./plugin-directory-service.js";
-import { DIRECTORY_READ_PERMISSION } from "./plugin-service-permissions.js";
-import { servicesUntilStopped } from "./plugin-stopped-services.js";
+import { DIRECTORY_READ_PERMISSION } from "./plugin-callers.js";
+import { servicesUntilStopped } from "./plugin-database-client.js";
 import { pluginTerminalFor } from "./plugin-terminal-service.js";
 import { createVcsWriteClient, pluginVcsFor, pluginVcsInstall } from "./plugin-vcs-service.js";
-import { pluginTextReader, registerPluginText } from "@molis-ai/molis-work-ui-host";
-import type { PluginContribution } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { runWithPluginText } from "./web-locale.js";
+import { registerPluginText } from "@molis-ai/molis-work-ui-host";
 import { installedLocalePacks } from "./installed-code-definition.js";
 
 /** What the executor keeps of one started Plugin until it stops. */
@@ -67,6 +67,7 @@ export interface HostSession {
   readonly context: PluginStartContext;
   /** Runs the Plugin's `start()`: until it settles, the activation may keep its jobs outside every action (PG-038). */
   starting<T>(run: () => T): T;
+  recoverSubagents(): void;
   stopProjectJobs(projectId: string): Promise<void>;
   /** Whether work this instance runs in the project would end if the project closed: a background execution or job, or a terminal. */
   hasProjectWork(projectId: string): boolean;
@@ -100,7 +101,7 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
         const live = pages.refreshOwner(context.plugin_id, options.project_id);
         if (live) pages.events.invalidate(live.owner, target, commandFromPluginPage(currentPluginInvocation()?.caller ?? {}, context.plugin_id)?.origin_page);
       }
-    }, active: () => active, draw: draw => runWithPluginText(context, draw) });
+    }, active: () => active });
   let disposeArtifacts = () => {};
   let library: OpenedPluginDatabase | undefined;
   let background: ReturnType<typeof pluginBackgroundFor>, agents: ReturnType<typeof pluginAgentsFor>;
@@ -129,7 +130,7 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
       }
     }
   };
-  const assertActive = () => { if (!active) throw new ActionError("actions.forbidden", "此插件实例已停止，请重新打开"); };
+  const assertActive = () => { if (!active) throw platformRefusal(new ActionError("actions.forbidden", "Plugin instance stopped", { text_key: "common.error.plugin-unavailable" })); };
   try {
     // What a plugin is given follows only from its Manifest and what the person granted, never from where its code runs or where it came from (§7.1).
     const manifest = definition.manifest, readRecord = () => options.record?.(context.install_id);
@@ -142,12 +143,14 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
     const artifactService = createPluginArtifactClient({ assertInput: assertActionInput, api: options.artifacts, process: options.processItems, manifest, context, actions: options.actions, plugin_caller: pluginCaller,
       project_id: options.project_id, actor_id: options.actor_id, assertCallerCurrent: () => assertPluginActionCurrent(context),
       // A version pinned inside one of this installation's actions is the caller's (an Agent, a workflow, an MCP client, the person).
-      author: () => fixedVersionAuthor(context) });
+      author: () => fixedVersionAuthor(context),
+      ...(options.home && options.project_id ? { keptContent: pluginKeptContentFor({ homeDirectory: options.home.directory, partitionId: options.project_id, manifest, context,
+        permissions: () => homePermissionServiceNow(options.home!.directory), assertActive, record: () => options.record?.(context.install_id) ?? null }) } : {}) });
     disposeArtifacts = artifactService.dispose;
     library = openDeclaredLibrary(options, definition, context, assertActive);
     const ownerFiles = pluginOwnerFilesFor(options, definition, context, assertActive);
     // A plugin that declares files and is given none does not start without them (RAC-308).
-    givenService(definition, manifest.owner_files, ownerFiles, "主人文件");
+    givenService(definition, manifest.owner_files, ownerFiles, "owner_files");
     predecessor = options.home
       ? pluginPredecessorFor({
           home: options.home.directory,
@@ -162,7 +165,7 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
     background = pluginBackgroundFor(definition, context, assertActive, { actor_id: options.actor_id, home: options.home?.directory, project_id: options.project_id,
       ...(options.record ? { record: () => options.record!(context.install_id) } : {}) });
     directory = options.home
-      ? directoryForHome(options.home.directory).connect({ plugin_id: manifest.plugin_uuid, install_id: context.install_id, installation_generation: context.installation_generation, name: manifest.name,
+      ? directoryForHome(options.home.directory).connect({ plugin_id: manifest.plugin_uuid, install_id: context.install_id, installation_generation: context.installation_generation, name: pluginDisplayName(manifest, null),
         project_id: options.project_id, actor_id: options.actor_id, person_level: manifest.databases?.partition !== undefined,
         assertCurrent: () => { assertActive(); context.requireGrant(DIRECTORY_READ_PERMISSION); } }) : undefined;
     agents = pluginAgentsFor(options.home, manifest, context, pluginCaller, () => options.record?.(context.install_id) ?? null);
@@ -172,40 +175,15 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
     // review's `source_run` (the reviews service's resolver over the agent host's run places).
     vcs = options.home ? pluginVcsFor({ home: options.home.directory, manifest, context, project_id: options.project_id ?? null,
       assertActive, storedAllows: () => options.home?.storedServiceAllows(), sourceRuns: pluginSourceRunResolver(reviewPorts) }) : undefined;
-    const images = projectImageGenerationFor(options, definition, context, assertActive);
-    const imageGeneration = images?.client;
-    const syncLibrary = library?.sync;
-    const hosted = hostedContext(options, manifest, context, { pluginCaller, artifactService, ui, assertActive, settingsLifetime: settingsLifetime.signal, isActive: () => active,
-      agents: agents?.client, sync: syncLibrary && { retain: syncLibrary.retain },
-      database: library?.client, contextLedger: library?.contextLedger,
-      fixedVersions: options.home && options.project_id && library?.fixedVersions && library.client ? pluginFixedVersionsFor({ homeDirectory: options.home.directory,
-        partitionId: options.project_id, manifest, context, connections: library.fixedVersions, database: library.client,
-        permissions: () => homePermissionServiceNow(options.home!.directory), assertActive, record: () => options.record?.(context.install_id) ?? null,
-        // The 成果库 indexes the version right away; one it misses it picks up from this library when it next rebuilds.
-        registered: (partitionId, _ref, version) => { if (partitionId === options.project_id) options.artifacts.commands.registerVersion(ownerVersionRegistration({ project_id: partitionId,
-          owner_plugin_id: manifest.plugin_uuid, owner_binding_signature: manifest.plugin_uuid, version })); } }) : undefined,
-      ownerFiles: ownerFiles?.client, predecessor: predecessor?.client, model: pluginModelFor(options.home, definition, context, assertActive),
-      imageGeneration,
-      // This machine's tools, by declaration and grant, in whatever partition the instance runs (spec §4.2③).
-      localTools: pluginLocalToolsFor(definition, context, assertActive),
-      materials: pluginMaterialsFor(options.home, definition, context, assertActive, options.project_id), connections: pluginConnectionsFor(options.home, definition, context, assertActive),
-      sourcePull: pluginSourcePullFor(definition, context, assertActive, options.projectLibrary?.db,
-        { partitionId: options.project_id, ...(options.sourcePullFetch ? { fetch: options.sourcePullFetch } : {}), ...(options.sourcePullGit ? { git: options.sourcePullGit } : {}), ...(options.sourcePullIntegrations ? { integrations: options.sourcePullIntegrations } : {}), ...(options.home ? { home: options.home.directory } : {}) }),
-      evidence: pluginEvidenceFor(context, options.project_id, options.home?.directory, assertActive),
-      background: background?.client, directory: directory?.client, terminal: terminal?.client, vcs: vcs?.client,
-      // Person-reviewed operations of the plugin's own declared kinds (batch 109-2, S-50). An approved execution gets the writing executor
-      // bound to that one execution (S-git-plugin-command-scope ⑩); the service closes it when it settles.
-      reviews: !options.home && !options.reviewPorts ? undefined : pluginReviewsFor({ manifest, context, caller: pluginCaller, project_id: options.project_id,
-        home: options.home?.directory, assertActive, ports: reviewPorts,
-        vcsWriteClientFor: execution => {
-          const install = vcs ? pluginVcsInstall(context) : undefined;
-          return install ? createVcsWriteClient({ install, signal: execution.signal, beforeEffect: () => execution.beforeEffect(), check: () => execution.check(), calling: execution.calling,
-            review: { workspace_id: execution.review.workspace_id, paths: execution.review.paths, document: execution.review.document, remove_derived: execution.review.remove_derived } }) : undefined;
-        } })?.client,
-      projects: pluginProjectsFor(context, options.home?.directory, assertActive, options.projects) });
+    const hosted = hostedContext(options, manifest, context, buildSessionParts({
+      options, definition, manifest, context, pluginCaller, artifactService, ui, assertActive,
+      settingsLifetime: settingsLifetime.signal, isActive: () => active, library, ownerFiles, predecessor,
+      agents, background, directory, terminal, vcs, reviewPorts,
+    }));
     const record = readRecord();
     // The page's connection card keys this instance's image connections (ASC-70, §13.5): the namespace its own image service binds under.
     const authorizePage = (permission?: string) => { assertActive(); if (permission) pageGrant(context, permission); };
+    const images = projectImageGenerationFor(options, definition, context, assertActive);
     withdrawPages = options.home ? pluginPagesFor(options.home.directory).connect({ manifest, provider_id: providerId, install_id: context.install_id, instance: context, project_id: options.project_id, actor_id: options.actor_id,
       ...(images ? { image_generation: images.declaration } : {}),
       release: record && definition.package_digest !== undefined ? installedPageRelease(record) : undefined,
@@ -213,7 +191,12 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
       // A page whose installation does not hold the permission it uses has lost its authority: the same 403 a Home instance's page answers.
       resolveFiles: ownerFiles && manifest.owner_files ? pluginPageFiles(ownerFiles.base, manifest.owner_files, authorizePage) : undefined,
       assertCurrent: authorizePage }) : undefined;
+    const syncLibrary = library?.sync;
     return { syncLibrary, context: servicesUntilStopped(hosted, () => stopped, stoppedCalls), starting: run => background ? background.starting(run) : run(),
+      recoverSubagents: () => {
+        if (options.home && manifest.agent?.subagents && pluginCaller.project_id)
+          pluginAgentRuntime(options.home)?.recoverSubagents(pluginCaller);
+      },
       stopProjectJobs: async projectId => { await background?.stopProjectJobs(projectId); },
       hasProjectWork: projectId => !!background?.hasProjectWork(projectId) || !!terminal?.live(),
       activeWorkCount: () => background?.activeWorkCount() ?? 0,
@@ -226,18 +209,69 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
           terminal?.dispose();
           void vcs?.dispose();
         } finally {
-          withdrawPages?.();
-          predecessor?.dispose();
-          directory?.dispose();
-          agents?.dispose();
-          background?.close();
-          withdrawCaller?.();
+          withdrawPages?.(); predecessor?.dispose(); directory?.dispose(); agents?.dispose(); background?.close(); withdrawCaller?.();
         }
       }, dispose };
   } catch (error) {
     await dispose();
     throw error;
   }
+}
+
+function buildSessionParts(input: {
+  options: PluginHostExecutorOptions;
+  definition: PluginDefinition;
+  manifest: PluginManifest;
+  context: PluginStartContext;
+  pluginCaller: HostPluginCaller;
+  artifactService: ArtifactService;
+  ui: PluginUi;
+  assertActive: () => void;
+  settingsLifetime: AbortSignal;
+  isActive: () => boolean;
+  library: OpenedPluginDatabase | undefined;
+  ownerFiles: ReturnType<typeof pluginOwnerFilesFor>;
+  predecessor: ReturnType<typeof pluginPredecessorFor>;
+  agents: ReturnType<typeof pluginAgentsFor>;
+  background: ReturnType<typeof pluginBackgroundFor>;
+  directory: ReturnType<DirectoryGrantService["connect"]> | undefined;
+  terminal: ReturnType<typeof pluginTerminalFor>;
+  vcs: ReturnType<typeof pluginVcsFor>;
+  reviewPorts: NonNullable<PluginHostExecutorOptions["reviewPorts"]>;
+}): SessionParts {
+  const { options, definition, manifest, context, pluginCaller, artifactService, ui, assertActive, settingsLifetime, isActive, library, ownerFiles, predecessor, agents, background, directory, terminal, vcs, reviewPorts } = input;
+  const images = projectImageGenerationFor(options, definition, context, assertActive);
+  const syncLibrary = library?.sync;
+  return {
+    pluginCaller, artifactService, ui, assertActive, settingsLifetime, isActive,
+    agents: agents?.client, sync: syncLibrary && { retain: syncLibrary.retain },
+    database: library?.client, contextLedger: library?.contextLedger,
+    fixedVersions: options.home && options.project_id && library?.fixedVersions && library.client ? pluginFixedVersionsFor({ homeDirectory: options.home.directory,
+      partitionId: options.project_id, manifest, context, connections: library.fixedVersions, database: library.client,
+      permissions: () => homePermissionServiceNow(options.home!.directory), assertActive, record: () => options.record?.(context.install_id) ?? null,
+      // The 成果库 indexes the version right away; one it misses it picks up from this library when it next rebuilds.
+      registered: (partitionId, _ref, version) => { if (partitionId === options.project_id) options.artifacts.commands.registerVersion(ownerVersionRegistration({ project_id: partitionId,
+        owner_plugin_id: manifest.plugin_uuid, owner_binding_signature: manifest.plugin_uuid, version })); } }) : undefined,
+    ownerFiles: ownerFiles?.client, predecessor: predecessor?.client, model: pluginModelFor(options.home, definition, context, assertActive),
+    imageGeneration: images?.client,
+    // This machine's tools, by declaration and grant, in whatever partition the instance runs (spec §4.2③).
+    localTools: pluginLocalToolsFor(definition, context, assertActive),
+    materials: pluginMaterialsFor(options.home, definition, context, assertActive, options.project_id), connections: pluginConnectionsFor(options.home, definition, context, assertActive),
+    sourcePull: pluginSourcePullFor(definition, context, assertActive, options.projectLibrary?.db,
+      { partitionId: options.project_id, ...(options.sourcePullFetch ? { fetch: options.sourcePullFetch } : {}), ...(options.sourcePullGit ? { git: options.sourcePullGit } : {}), ...(options.sourcePullIntegrations ? { integrations: options.sourcePullIntegrations } : {}), ...(options.home ? { home: options.home.directory } : {}) }),
+    evidence: pluginEvidenceFor(context, options.project_id, options.home?.directory, assertActive),
+    background: background?.client, directory: directory?.client, terminal: terminal?.client, vcs: vcs?.client,
+    // Person-reviewed operations of the plugin's own declared kinds (batch 109-2, S-50). An approved execution gets the writing executor
+    // bound to that one execution (S-git-plugin-command-scope ⑩); the service closes it when it settles.
+    reviews: !options.home && !options.reviewPorts ? undefined : pluginReviewsFor({ manifest, context, caller: pluginCaller, project_id: options.project_id,
+      home: options.home?.directory, assertActive, ports: reviewPorts,
+      vcsWriteClientFor: execution => {
+        const install = vcs ? pluginVcsInstall(context) : undefined;
+        return install ? platformClient(createVcsWriteClient({ install, signal: execution.signal, beforeEffect: () => execution.beforeEffect(), check: () => execution.check(), calling: execution.calling,
+          review: { workspace_id: execution.review.workspace_id, paths: execution.review.paths, document: execution.review.document, remove_derived: execution.review.remove_derived } })) : undefined;
+      } })?.client,
+    projects: pluginProjectsFor(context, options.home?.directory, assertActive, options.projects),
+  };
 }
 
 /**
@@ -248,29 +282,8 @@ export function pluginTextFor(options: Pick<PluginHostExecutorOptions, "localePa
   const reader = options.localePacks?.(definition) ?? installedLocalePacks(definition);
   if (reader === null) return undefined;
   installHostUiText();
-  if (reader.owner !== definition.manifest.plugin_uuid) throw new Error("语言文件的主人与运行的插件声明不符");
+  if (reader.owner !== definition.manifest.plugin_uuid) throw new Error("Locale owner does not match the running plugin");
   return registerPluginText(reader, { activation, t: !declaresOnly(definition.manifest) });
-}
-
-const producingView = new WeakMap<import("@molis-ai/molis-work-contracts/platform/ui").UiContribution, PluginInstance>();
-
-/** A platform page drawing one of these views uses the very same activation as render. */
-export function pluginViewText(view: import("@molis-ai/molis-work-contracts/platform/ui").UiContribution) {
-  const activation = producingView.get(view);
-  return activation && pluginActivationOpen(activation) ? pluginTextReader(activation) : null;
-}
-
-/** Views returned by start() have the same activation boundary as those registered through services.ui. */
-export function pluginTextViews(contribution: PluginContribution, activation: PluginInstance): PluginContribution {
-  if (!contribution.views?.length) return contribution;
-  return { ...contribution, views: contribution.views.map(view => {
-    const bound = { ...view, render(request: Parameters<typeof view.render>[0]) {
-      if (!pluginActivationOpen(activation)) throw new ActionError("actions.forbidden", "此插件实例已停止，请重新打开");
-      return runWithPluginText(activation, () => view.render(request));
-    } };
-    producingView.set(bound, activation);
-    return bound;
-  }) };
 }
 
 /**
@@ -284,7 +297,7 @@ function openDeclaredLibrary(options: PluginHostExecutorOptions, definition: Plu
   // (§4.2 第 2 条): the partition is the one the assembly's scope names, never a value from the plugin, and a project platform refuses it.
   const scope = options.partitionScope;
   if (!scope || scope.plugin_id !== definition.manifest.plugin_uuid || scope.install_id !== context.install_id || scope.partition_id !== options.project_id) {
-    throw pluginErrors.declaration_invalid(`插件 ${definition.manifest.plugin_uuid} 在每个分区有自己的库，只能由分区装配按分区启动`);
+    throw pluginErrors.declaration_invalid(`Plugin ${definition.manifest.plugin_uuid} requires per-partition startup`, { key: "common.error.invalid" });
   }
   const authorize = (permission: string) => {
     assertActive();
@@ -302,15 +315,14 @@ function projectServices(options: PluginHostExecutorOptions, manifest: PluginMan
   const home = options.home?.directory;
   const attention = pluginAttentionFor(manifest, context, ports, home, assertActive, record);
   const contextLedger = pluginContextLedgerFor(manifest, context, ownContextLedger ? ownDatabase : undefined, ports, assertActive, record);
-  return { ...(attention ? { attention } : {}), ...(contextLedger ? { contextLedger } : {}) };
+  return { ...(attention ? { attention: platformClient(attention) } : {}), ...(contextLedger ? { contextLedger: vouchContextLedger(contextLedger) } : {}) };
 }
 
-/** `services.scenes` (PG-032 P1, S-89) and `services.judgments` (P2, S-90): the plugin's own consumption scenes and their judgment ledger, in the project the activation runs in. */
-function sceneServices(options: PluginHostExecutorOptions, manifest: PluginManifest, context: PluginStartContext, assertActive: () => void) {
+/** `services.judgments` (S-89, S-90): the judgments of the plugin's own declared uses and their ledger, in the project the activation runs in. */
+function judgmentServices(options: PluginHostExecutorOptions, manifest: PluginManifest, context: PluginStartContext, assertActive: () => void) {
   const record = () => options.record?.(context.install_id) ?? null;
-  const scenes = pluginScenesFor(manifest, context, { scenes: options.actions.scenes, project_id: options.project_id, assertActive, record });
-  const judgments = options.home ? pluginJudgmentsFor(manifest, context, { home_directory: options.home.directory, project_id: options.project_id, assertActive, record }) : undefined;
-  return { ...(scenes ? { scenes } : {}), ...(judgments ? { judgments } : {}) };
+  const judgments = options.home ? pluginJudgmentsFor(manifest, context, { judgments: options.actions.judgments, home_directory: options.home.directory, project_id: options.project_id, assertActive, record }) : undefined;
+  return judgments ? { judgments: platformClient(judgments) } : {};
 }
 
 function hostPluginCaller(options: PluginHostExecutorOptions, definition: PluginDefinition, context: PluginStartContext, assertActive: () => void, signal: AbortSignal): HostPluginCaller {
@@ -325,7 +337,7 @@ function hostPluginCaller(options: PluginHostExecutorOptions, definition: Plugin
     signal,
     assertActive: () => {
       assertActive();
-      if (options.record && options.record(context.install_id)?.plugin_id !== manifest.plugin_uuid) throw new ActionError("actions.forbidden", "插件安装身份已变化");
+      if (options.record && options.record(context.install_id)?.plugin_id !== manifest.plugin_uuid) throw platformRefusal(new ActionError("actions.forbidden", "Plugin installation identity changed", { text_key: "workbench.plugins.error.installation-changed" }));
     },
   });
 }
@@ -374,13 +386,265 @@ interface SessionParts {
   readonly reviews: import("@molis-ai/molis-work-contracts/platform/plugin-reviews").PluginReviewsClient | undefined;
 }
 
+/** Vouch a Host-generated `ActionError` (`!isPluginRaised`) while never vouching a delegated plugin's error. */
+function vouchHostRefusal<T>(run: () => T): T {
+  const vouch = (error: unknown): unknown => error instanceof ActionError && !isPluginRaised(error) ? platformRefusal(error) : error;
+  try {
+    const result = run();
+    return result instanceof Promise ? result.catch((error: unknown) => { throw vouch(error); }) as T : result;
+  } catch (error) { throw vouch(error); }
+}
+
+function guardCallback<Args extends unknown[], R>(
+  noteFailure: (error: unknown) => void,
+  fn: (...args: Args) => R,
+): (...args: Args) => R {
+  return (...args) => {
+    try {
+      const result = fn(...args);
+      if (result && (typeof result === "object" || typeof result === "function") && typeof (result as { readonly then?: unknown }).then === "function") {
+        return Promise.resolve(result).catch((error: unknown) => { noteFailure(error); throw error; }) as R;
+      }
+      return result;
+    } catch (error) {
+      noteFailure(error);
+      throw error;
+    }
+  };
+}
+
+/**
+ * Wrap a non-routed plugin-supplied `PluginExecutionControl` so errors thrown by its own callbacks, property getters, or
+ * abort reason are tracked and never vouched as Host refusals, while genuine Host refusals remain vouched.
+ * Never call on a Host-issued routed control (`isRoutedControl(control)`), which must retain its exact WeakMap identity.
+ */
+function guardPluginControl(
+  control: PluginExecutionControl,
+  noteFailure: (error: unknown) => void,
+  signals: AbortSignal[],
+): PluginExecutionControl {
+  const wrap = <Args extends unknown[], R>(fn: (...args: Args) => R): ((...args: Args) => R) => guardCallback(noteFailure, fn);
+  // Bridge plugin-supplied signals onto a fresh native AbortSignal so fake signal objects or monkey-patched
+  // `throwIfAborted`/`reason` own properties cannot throw forged ActionErrors inside Host code.
+  const bridgeSignal = (raw: AbortSignal): AbortSignal => {
+    const safe = AbortSignal.any([raw]);
+    signals.push(safe);
+    return safe;
+  };
+  /** An authority the plugin's control handed over, and any it reaches from it. */
+  const guardRetained = (retained: RetainedActionAuthority): RetainedActionAuthority => {
+    if (typeof retained !== "function") return retained;
+    const { assertCurrent, signal: retainedSignal, dispose, forTargets } = retained;
+    const guardedRetainedSignal = retainedSignal !== undefined ? bridgeSignal(retainedSignal) : undefined;
+    return Object.assign(wrap(() => retained()), {
+      assertCurrent: typeof assertCurrent === "function" ? wrap(() => assertCurrent.call(retained)) : assertCurrent,
+      ...(guardedRetainedSignal !== undefined ? { signal: guardedRetainedSignal } : {}),
+      ...(typeof dispose === "function" ? { dispose: wrap(() => dispose.call(retained)) } : dispose !== undefined ? { dispose } : {}),
+      ...(typeof forTargets === "function" ? { forTargets: wrap((...asked: Parameters<NonNullable<RetainedActionAuthority["forTargets"]>>) => guardRetained(forTargets.call(retained, ...asked))) } : {}),
+    });
+  };
+  try {
+    const {
+      signal, beforeEffect, locale, assert_authority_current,
+      retainBackgroundAuthority, query_only, assert_memory_sources_current,
+      project_id, project_title,
+    } = control;
+    const guardedSignal = signal !== undefined ? bridgeSignal(signal) : undefined;
+    return {
+      ...(guardedSignal !== undefined ? { signal: guardedSignal } : {}),
+      ...(locale !== undefined ? { locale } : {}),
+      ...(query_only !== undefined ? { query_only } : {}),
+      ...(project_id !== undefined ? { project_id } : {}),
+      ...(project_title !== undefined ? { project_title } : {}),
+      beforeEffect: typeof beforeEffect === "function" ? wrap(() => beforeEffect.call(control)) : beforeEffect,
+      ...(typeof assert_authority_current === "function"
+        ? { assert_authority_current: wrap(() => assert_authority_current.call(control)) }
+        : assert_authority_current !== undefined ? { assert_authority_current } : {}),
+      ...(typeof assert_memory_sources_current === "function"
+        ? { assert_memory_sources_current: wrap(sources => assert_memory_sources_current.call(control, sources)) }
+        : assert_memory_sources_current !== undefined ? { assert_memory_sources_current } : {}),
+      ...(typeof retainBackgroundAuthority === "function"
+        ? {
+          retainBackgroundAuthority: wrap(() => guardRetained(retainBackgroundAuthority.call(control))),
+        }
+        : retainBackgroundAuthority !== undefined ? { retainBackgroundAuthority } : {}),
+    };
+  } catch (error) {
+    noteFailure(error);
+    throw error;
+  }
+}
+
+function guardPluginTransport(
+  transport: ActionInvokeTransport | undefined,
+  noteFailure: (error: unknown) => void,
+): ActionInvokeTransport | undefined {
+  if (!transport || typeof transport !== "object") return transport;
+  try {
+    const { on_progress } = transport;
+    if (typeof on_progress !== "function") return transport;
+    return { on_progress: guardCallback(noteFailure, event => on_progress.call(transport, event)) };
+  } catch (error) {
+    noteFailure(error);
+    throw error;
+  }
+}
+
+function vouchControlledInvoke<T>(
+  control: PluginExecutionControl | undefined,
+  transport: ActionInvokeTransport | undefined,
+  run: (control: PluginExecutionControl | undefined, transport: ActionInvokeTransport | undefined) => T,
+): T {
+  const callbackFailures = new WeakSet<object>();
+  const signals: AbortSignal[] = [];
+  const noteFailure = (error: unknown) => { if (error && typeof error === "object") callbackFailures.add(error); };
+  const fromPluginControl = (error: unknown): boolean =>
+    Boolean(error && typeof error === "object" && callbackFailures.has(error))
+    || signals.some(signal => {
+      try { return Boolean(signal.aborted && error === signal.reason); }
+      catch { return true; }
+    });
+  const vouch = (error: unknown): unknown =>
+    error instanceof ActionError && !isPluginRaised(error) && !fromPluginControl(error) ? platformRefusal(error) : error;
+  try {
+    const guardedControl = control !== undefined && control !== null && typeof control === "object" && !isRoutedControl(control)
+      ? guardPluginControl(control, noteFailure, signals)
+      : control;
+    const guardedTransport = guardPluginTransport(transport, noteFailure);
+    const result = run(guardedControl, guardedTransport);
+    return result instanceof Promise ? result.catch((error: unknown) => { throw vouch(error); }) as T : result;
+  } catch (error) {
+    throw vouch(error);
+  }
+}
+
+function vouchActionDirectory(directory: PluginActionDirectory): PluginActionDirectory {
+  return Object.freeze<PluginActionDirectory>({
+    discover: of => vouchHostRefusal(() => directory.discover(of)),
+    discoverOne: reference => vouchHostRefusal(() => directory.discoverOne(reference)),
+    check: (reference, input) => vouchHostRefusal(() => directory.check(reference, input)),
+    invoke: (reference, input, control) => vouchControlledInvoke(control, undefined, guarded => directory.invoke(reference, input, guarded)),
+  });
+}
+
+function vouchActionClient(actions: PluginActionClient): PluginActionClient {
+  // Never replace Host-issued `routedControls` (WeakMap identity); isolate non-routed plugin controls so plugin callback/abort errors stay unvouched while Host refusals remain vouched.
+  return Object.freeze<PluginActionClient>({
+    availability: actions.availability,
+    discover: () => vouchHostRefusal(() => actions.discover()),
+    discoverOne: reference => vouchHostRefusal(() => actions.discoverOne(reference)),
+    invokeQuery: (reference, input) => vouchHostRefusal(() => actions.invokeQuery(reference, input)),
+    invoke: (definition, input, control, transport) => vouchControlledInvoke(control, transport, (guardedControl, guardedTransport) =>
+      actions.invoke(definition, input, guardedControl, guardedTransport)),
+    ...(actions.directory ? { directory: vouchActionDirectory(actions.directory) } : {}),
+    ...(actions.dependencies ? { dependencies: vouchActionDirectory(actions.dependencies) } : {}),
+  });
+}
+
+function vouchContextLedger(ledger: PluginContextLedgerClient): PluginContextLedgerClient {
+  // Vouch Host refusals from `get`/`list`/`history`/`join` and `writer.*`, while never vouching raw errors thrown by the plugin's `write` callback.
+  return Object.freeze<PluginContextLedgerClient>({
+    get: key => vouchHostRefusal(() => ledger.get(key)),
+    list: query => vouchHostRefusal(() => ledger.list(query)),
+    history: key => vouchHostRefusal(() => ledger.history(key)),
+    join: (transaction, write) => {
+      let callbackFailure: { error: unknown } | undefined;
+      try {
+        return ledger.join(transaction, writer => {
+          const vouchedWriter = platformClient(writer);
+          try {
+            return write(vouchedWriter);
+          } catch (error) {
+            callbackFailure = { error };
+            throw error;
+          }
+        });
+      } catch (error) {
+        if (callbackFailure && error === callbackFailure.error) throw error;
+        throw error instanceof ActionError && !isPluginRaised(error) ? platformRefusal(error) : error;
+      }
+    },
+  });
+}
+
+/** An opened file answers the Host's refusals while it is streamed too, long after `open` returned. */
+function vouchedOpen(files: PluginOwnerFilesReader): PluginOwnerFilesReader["open"] {
+  return relative => {
+    const blob = vouchHostRefusal(() => files.open(relative));
+    return blob && Object.freeze<BlobSource>({
+      info: blob.info,
+      async *stream() {
+        const parts = blob.stream()[Symbol.asyncIterator]();
+        try {
+          for (;;) {
+            const part = await vouchHostRefusal(() => parts.next());
+            if (part.done) return;
+            yield part.value;
+          }
+        } finally { await parts.return?.(); }
+      },
+    });
+  };
+}
+
+function vouchOwnerFiles(ownerFiles: PluginOwnerFilesClient): PluginOwnerFilesClient {
+  // Vouch Host refusals from `rootPath`/`stat`/`read`/`list`/`write` and `writer.*`, while never vouching raw errors thrown by the plugin's `run` callback.
+  return Object.freeze<PluginOwnerFilesClient>({
+    rootPath: () => vouchHostRefusal(() => ownerFiles.rootPath()),
+    stat: relative => vouchHostRefusal(() => ownerFiles.stat(relative)),
+    read: relative => vouchHostRefusal(() => ownerFiles.read(relative)),
+    open: vouchedOpen(ownerFiles),
+    list: relative => vouchHostRefusal(() => ownerFiles.list(relative)),
+    write: async run => {
+      let callbackFailure: { error: unknown } | undefined;
+      try {
+        return await ownerFiles.write(async writer => {
+          const vouchedWriter: PluginOwnerFilesWriter = Object.freeze({ ...platformClient(writer), open: vouchedOpen(writer) });
+          try {
+            return await run(vouchedWriter);
+          } catch (error) {
+            callbackFailure = { error };
+            throw error;
+          }
+        });
+      } catch (error) {
+        if (callbackFailure && error === callbackFailure.error) throw error;
+        throw error instanceof ActionError && !isPluginRaised(error) ? platformRefusal(error) : error;
+      }
+    },
+  });
+}
+
+function vouchPredecessor(predecessor: PluginPredecessorClient): PluginPredecessorClient {
+  return Object.freeze<PluginPredecessorClient>({
+    plugin_uuid: predecessor.plugin_uuid,
+    database: () => {
+      const reader = vouchHostRefusal(() => predecessor.database());
+      return reader ? platformClient(reader) : null;
+    },
+    files: predecessor.files ? Object.freeze({ ...platformClient(predecessor.files), open: vouchedOpen(predecessor.files) }) : null,
+  });
+}
+
+function vouchSourcePull(sourcePull: PluginSourcePullClient): PluginSourcePullClient {
+  // Keep `pull`, `vocabulary`, and `connector` unwrapped so third-party callbacks / source plugins are never vouched as Host refusals.
+  return Object.freeze<PluginSourcePullClient>({
+    ...sourcePull,
+    ...(sourcePull.plan ? { plan: request => vouchHostRefusal(() => sourcePull.plan!(request)) } : {}),
+    ...(sourcePull.evidence ? { evidence: platformClient(sourcePull.evidence) } : {}),
+  });
+}
+
 /** The context the Plugin's `start` receives: its identity plus the services below. */
 function hostedContext(options: PluginHostExecutorOptions, manifest: PluginManifest, context: PluginStartContext, parts: SessionParts): PluginStartContext {
   const { pluginCaller, artifactService, ui, assertActive, database } = parts;
-  const actions = pluginHostActions(context, manifest, { ...options.actions, actor_id: options.actor_id, assertActive, pluginCaller,
-    ...(options.dependencyCheck ? { dependencyCheck: options.dependencyCheck } : {}) });
+  const actions = vouchActionClient(pluginHostActions(context, manifest, { ...options.actions, actor_id: options.actor_id, assertActive, pluginCaller,
+    ...(options.partitionScope ? { startPeer: (pluginId: string) => outsidePluginAction(() => startPartitionPeer(options.home?.directory, options.partitionScope!.partition_id, pluginId)) } : {}),
+    ...(options.dependencyCheck ? { dependencyCheck: options.dependencyCheck } : {}) }));
   const wiring = options.wiring;
-  const artifacts = artifactService.client;
+  const artifacts = platformClient(artifactService.client);
+  const notifications = pluginNotificationsFor(manifest, context, options.projectLibrary?.db, options.project_id, assertActive, () => options.record?.(context.install_id) ?? null, options.installations);
+  const installations = pluginInstallationsFor(context, options.project_id, options.installations, assertActive);
   return Object.freeze({ ...context,
     ...(options.home?.startedAt ? { host_started_at: options.home.startedAt } : {}),
     project_id: options.project_id,
@@ -390,46 +654,49 @@ function hostedContext(options: PluginHostExecutorOptions, manifest: PluginManif
     ...(wiring === undefined ? {} : { input_group: wiring.selectedGroup(manifest.plugin_uuid) }),
     services: Object.freeze({
       ...(actions ? { actions } : {}),
-      ...(manifest.agent ? { savedHistory: {
+      ...(manifest.agent ? { savedHistory: platformClient({
         view(json: string) { assertActive(); return savedAgentHistoryView(json); },
         validate(json:string) { assertActive(); return {sessionId:readSavedAgentHistory(json).sessionId}; },
         async read(runtimeId:string,id:string) {
           const check=()=>{assertActive();context.requireGrant("storage:private");};check();
-          if(runtimeId!==PROLOGUE_RUNTIME_ID)throw new ActionError("actions.unavailable","当前 Runtime 不支持可携带历史");
-          if(!options.home?.directory)throw new ActionError("actions.unavailable","会话历史 Home 未装配");
+          if(runtimeId!==PROLOGUE_RUNTIME_ID)throw new ActionError("actions.unavailable","Runtime does not support portable history", { text_key: "common.error.unavailable" });
+          if(!options.home?.directory)throw new ActionError("actions.unavailable","Session history has no Home", { text_key: "common.error.unavailable" });
           const result=await savedHistoryFor(options.home.directory).read(id,{project_id:options.project_id,plugin_id:manifest.plugin_uuid,actor_id:options.actor_id},check);
           check();return result;
         }
-      } } : {}),
+      }) } : {}),
 
-      notifications: pluginNotificationsFor(manifest, context, options.projectLibrary?.db, options.project_id, assertActive, () => options.record?.(context.install_id) ?? null, options.installations),
-      installations: pluginInstallationsFor(manifest, context, options.project_id, options.installations, assertActive),
+      ...(notifications ? { notifications: platformClient(notifications) } : {}),
+      ...(installations ? { installations: platformClient(installations) } : {}),
       ...projectServices(options, manifest, context, database, parts.contextLedger, assertActive),
-      ...sceneServices(options, manifest, context, assertActive),
-      storage: options.privateStorageFor(context, manifest),
+      ...judgmentServices(options, manifest, context, assertActive),
+      storage: platformClient(options.privateStorageFor(context, manifest)),
       artifacts,
-      ...((manifest.process_items?.produces ?? []).length > 0 ? { processItems: artifactService.process } : {}),
-      ...(parts.fixedVersions === undefined ? {} : { fixedVersions: parts.fixedVersions }),
-      ui: ui.client,
+      ...((manifest.process_items?.produces ?? []).length > 0 ? { processItems: platformClient(artifactService.process) } : {}),
+      ...(parts.fixedVersions === undefined ? {} : { fixedVersions: platformClient(parts.fixedVersions) }),
+      ui: platformClient(ui.client),
       interaction: pluginInteraction,
-      retrieval: { rank(query: string, candidates: readonly string[]) { assertActive(); return rankTextCandidates(query, candidates); } },
-      ...(parts.sync === undefined ? {} : {sync: parts.sync}),
+      retrieval: platformClient({ rank(query: string, candidates: readonly string[]) { assertActive(); return rankTextCandidates(query, candidates); } }),
+      ...(parts.sync === undefined ? {} : { sync: platformClient(parts.sync) }),
+      // `database` keeps object identity for `databaseWrites`/`joinPluginTransaction` WeakMaps and executes plugin `transaction` callbacks.
       ...(database === undefined ? {} : { database }),
-      ...(parts.ownerFiles === undefined ? {} : { ownerFiles: parts.ownerFiles }),
-      ...(parts.predecessor === undefined ? {} : { predecessor: parts.predecessor }),
-      ...(parts.agents === undefined ? {} : { agents: parts.agents }),
+      ...(parts.ownerFiles === undefined ? {} : { ownerFiles: vouchOwnerFiles(parts.ownerFiles) }),
+      ...(parts.predecessor === undefined ? {} : { predecessor: vouchPredecessor(parts.predecessor) }),
+      ...(parts.agents === undefined ? {} : { agents: platformClient(parts.agents) }),
+      // `model` vouches its own Host refusals in `plugin-model-service.ts` while leaving plugin `onText` callbacks unvouched.
       ...(parts.model === undefined ? {} : { model: parts.model }),
-      ...(parts.imageGeneration === undefined ? {} : { imageGeneration: parts.imageGeneration }),
-      ...(parts.localTools === undefined ? {} : { localTools: parts.localTools }),
-      ...(parts.materials === undefined ? {} : { materials: parts.materials }),
-      ...(parts.connections === undefined ? {} : { connections: parts.connections }),
-      ...(parts.sourcePull === undefined ? {} : { sourcePull: parts.sourcePull }),
-      ...(parts.evidence === undefined ? {} : { evidence: parts.evidence }),
-      ...(parts.background === undefined ? {} : { background: parts.background }),
-      ...(parts.directory === undefined ? {} : { directory: parts.directory }),
-      ...(parts.terminal === undefined ? {} : { terminal: parts.terminal }),
-      ...(parts.vcs === undefined ? {} : { vcs: parts.vcs }),
-      ...(parts.projects === undefined ? {} : { projects: parts.projects }),
+      ...(parts.imageGeneration === undefined ? {} : { imageGeneration: platformClient(parts.imageGeneration) }),
+      ...(parts.localTools === undefined ? {} : { localTools: platformClient(parts.localTools) }),
+      ...(parts.materials === undefined ? {} : { materials: platformClient(parts.materials) }),
+      ...(parts.connections === undefined ? {} : { connections: platformClient(parts.connections) }),
+      ...(parts.sourcePull === undefined ? {} : { sourcePull: vouchSourcePull(parts.sourcePull) }),
+      ...(parts.evidence === undefined ? {} : { evidence: platformClient(parts.evidence) }),
+      ...(parts.background === undefined ? {} : { background: platformClient(parts.background) }),
+      ...(parts.directory === undefined ? {} : { directory: platformClient(parts.directory) }),
+      ...(parts.terminal === undefined ? {} : { terminal: platformClient(parts.terminal) }),
+      ...(parts.vcs === undefined ? {} : { vcs: platformClient(parts.vcs) }),
+      ...(parts.projects === undefined ? {} : { projects: platformClient(parts.projects) }),
+      // `reviews` vouches its own Host refusals in `plugin-reviews-service.ts` while leaving plugin `check`/`execute` callbacks unvouched.
       ...(parts.reviews === undefined ? {} : { reviews: parts.reviews }),
       ...partitionServices(options, manifest, context, parts.assertActive, parts.settingsLifetime),
       ...coordinationServices(options, manifest, context, parts),
@@ -452,7 +719,7 @@ function projectImageGenerationFor(options: PluginHostExecutorOptions, definitio
 /** The page's check of a permission, the Host's permission service's (batch 113 P3): a refusal is the page's authority gone (`actions.forbidden`), not a bad request. */
 function pageGrant(context: PluginStartContext, permission: string): void {
   try { context.requireGrant(permission); } catch (error) {
-    throw (error as { code?: unknown }).code === "plugin.grant_denied" ? new ActionError("actions.forbidden", "插件安装已变化或授权已撤销") : error;
+    throw (error as { code?: unknown }).code === "plugin.grant_denied" ? platformRefusal(new ActionError("actions.forbidden", "Plugin installation changed or lost its grant", { text_key: "workbench.plugins.error.access-lost" })) : error;
   }
 }
 
@@ -460,7 +727,7 @@ function pageGrant(context: PluginStartContext, permission: string): void {
 function partitionServices(options: PluginHostExecutorOptions, manifest: PluginManifest, context: PluginStartContext, assertActive: () => void, lifetime: AbortSignal) {
   const personSettings = pluginPersonSettingsFor(options.home?.directory, manifest, context, assertActive, lifetime);
   const due = pluginDueFor(options.home?.directory, options.partitionScope, manifest, context, assertActive);
-  return { ...(personSettings ? { personSettings } : {}), ...(due ? { due } : {}) };
+  return { ...(personSettings ? { personSettings: platformClient(personSettings) } : {}), ...(due ? { due: platformClient(due) } : {}) };
 }
 
 // Each coordination service appears only when the Manifest declared it, so the Manifest stays a complete account of what
@@ -478,17 +745,17 @@ function coordinationServices(options: PluginHostExecutorOptions, manifest: Plug
         latestVersion: (artifactId: string) => options.processItems.query.latestArtifactVersion(options.project_id, artifactId)?.version ?? 0 };
   return {
     ...(declaresEvents && options.events !== undefined
-      ? { events: options.events.clientFor({
+      ? { events: platformClient(options.events.clientFor({
         project_id: options.project_id,
         plugin_id: manifest.plugin_uuid,
         install_id: context.install_id,
-      }, pluginCaller.assertActive) }
+      }, pluginCaller.assertActive)) }
       : {}),
     ...(declaresInputs && wiringInput !== undefined
-      ? { inputs: createPluginInputsClient(wiringInput) }
+      ? { inputs: platformClient(createPluginInputsClient(wiringInput)) }
       : {}),
     ...(declaresOutputs && wiringInput !== undefined
-      ? { outputs: createPluginOutputsClient(wiringInput, pluginCaller.assertActive) }
+      ? { outputs: platformClient(createPluginOutputsClient(wiringInput, pluginCaller.assertActive)) }
       : {}),
   };
 }

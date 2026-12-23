@@ -14,17 +14,16 @@
  * or sits inside a place the Home keeps data or secrets in.
  */
 import { execFile } from "node:child_process";
-import { existsSync, lstatSync, promises as fs, readdirSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync, promises as fs, readdirSync, readlinkSync, realpathSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { basename, dirname, extname, isAbsolute, join, normalize, relative, sep } from "node:path";
+import { basename, dirname, extname, isAbsolute, join, normalize, parse, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
+import { CREDENTIAL_PATH_RULES, isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
 import { resolveHomeDirectory } from "@molis-ai/molis-work-storage";
 import { installationDataRoot } from "../product-home.js";
 import { FORWARDER_SOCKET_ROOT_PREFIX, forwarderSocketRoot } from "./network-forwarder.js";
-import { seatbeltCredentialDenials } from "./seatbelt-credentials.js";
 
 const execFileAsync = promisify(execFile);
 const systemLibraryDirectories = ["/System/Library", "/usr/lib"];
@@ -33,8 +32,11 @@ const homebrewCellars = ["/opt/homebrew/Cellar", "/usr/local/Cellar"];
 /** The bundled ExtensionHost (`extension-host.js`, `worker.js`), alone in its own directory: the build puts nothing else there. */
 export const EXTENSION_HOST_DIRECTORY = fileURLToPath(new URL("../../dist/extension-host-process/", import.meta.url));
 
-/** The bundled built-in plugins (`<plugin_uuid>/index.mjs`), alone in their own directory: the build puts nothing else there. */
-export const BUILTIN_PLUGINS_DIRECTORY = fileURLToPath(new URL("../../dist/builtin-plugins/", import.meta.url));
+/**
+ * The packages the release preinstalls (`preinstalled-packages.ts`: `<plugin_uuid>/<package_digest>/` and their list), alone in their own
+ * directory: the build puts nothing else there.
+ */
+export const PREINSTALLED_PLUGINS_DIRECTORY = fileURLToPath(new URL("../../dist/preinstalled-plugins/", import.meta.url));
 
 /**
  * `cwd` is the ExtensionHost's own directory, a code root: Node lets a worker read under the process's working directory whatever
@@ -70,15 +72,15 @@ export interface LinuxNetworkSandbox {
 
 const unavailable = (reason: string) => new ActionError("extension_host.runtime_unavailable",
   `Plugins cannot start with this Node.js installation. ${reason} Use the official Node.js build from nodejs.org and restart Molis Work.`,
-  { kind: "unavailable" });
+  { kind: "unavailable", text_key: "workbench.extension-host.error.node-unavailable" });
 
 const linuxSandboxUnavailable = (reason: string) => new ActionError("extension_host.runtime_unavailable",
   `Plugins cannot start on Linux without OS isolation. ${reason}`,
-  { kind: "unavailable" });
+  { kind: "unavailable", text_key: "common.error.unavailable" });
 
-/** The code roots of a Home: the ExtensionHost itself, the shipped built-in plugin bundles, and the plugin packages the Home installed. */
-export function extensionHostCodeRoots(home: string, directory = EXTENSION_HOST_DIRECTORY, builtins = BUILTIN_PLUGINS_DIRECTORY): string[] {
-  return [directory, builtins, join(home, "plugin-packages")];
+/** The code roots of a Home: the ExtensionHost itself, the release's preinstalled packages, and the plugin packages the Home installed. */
+export function extensionHostCodeRoots(home: string, directory = EXTENSION_HOST_DIRECTORY, preinstalled = PREINSTALLED_PLUGINS_DIRECTORY): string[] {
+  return [directory, preinstalled, join(home, "plugin-packages")];
 }
 
 const within = (path: string, root: string) => {
@@ -90,12 +92,18 @@ function canonicalRoot(target: string): string {
   try { return realpathSync(target); } catch { return normalize(target); }
 }
 
+/** Where each named entry of the C-03 list lives under the user's home, whether or not it exists yet. */
+function homeCredentialPaths(userHome: string): string[] {
+  return [...CREDENTIAL_PATH_RULES.exact, ...CREDENTIAL_PATH_RULES.nested].map(entry => join(userHome, entry));
+}
+
 /**
- * Directories and top-level credential files (including real `.env` files, excluding `.env.example`/`.sample`/`.template`
- * templates per C-03 `isCredentialPath`) that remain denied even when a plugin has approved `local:files` (C-03 hard floor).
+ * Every named credential path of the user's home and its other top-level credential files (including real `.env` files, excluding
+ * `.env.example`/`.sample`/`.template` templates per C-03 `isCredentialPath`) that remain denied even when a plugin has approved
+ * `local:files` (C-03 hard floor).
  */
 export function protectedLocalRoots(installationRoot?: string, userHome = homedir()): string[] {
-  const roots = [join(userHome, ".ssh"), join(userHome, ".aws"), join(userHome, ".gnupg")];
+  const roots = homeCredentialPaths(userHome);
   if (installationRoot) roots.push(installationRoot);
   try {
     for (const entry of readdirSync(userHome)) {
@@ -103,6 +111,45 @@ export function protectedLocalRoots(installationRoot?: string, userHome = homedi
     }
   } catch { /* unreadable userHome keeps static protected roots */ }
   return [...new Set(roots.map(canonicalRoot))];
+}
+
+/**
+ * What a protected path leads to on disk, at its real path, with every link on the way followed here (bwrap cannot mount over a link, and
+ * would refuse to start). Nothing when the path leads nowhere (no such file, a link to one, a circle): there is nothing to hide, like a
+ * credential file made after the launch. Below a folder this Host may not enter (a `~/.config` left to root), nothing can be seen, so that
+ * folder answers for it and is masked whole, as `linuxProtectedPaths` does: the person's own folder could be opened again by the plugin.
+ */
+function reachableProtected(path: string): { path: string; directory: boolean } | undefined {
+  const root = parse(path).root;
+  const names = (value: string) => value.split(sep).filter(name => name !== "" && name !== ".");
+  const pending = names(path);
+  let at = root, directory = true, links = 0;
+  for (let name = pending.shift(); name !== undefined; name = pending.shift()) {
+    if (!directory) return undefined;
+    if (name === "..") { at = dirname(at); continue; }
+    const next = join(at, name);
+    let stat: ReturnType<typeof lstatSync>;
+    try { stat = lstatSync(next, { throwIfNoEntry: false }); } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code === "EACCES" || code === "EPERM") return { path: at, directory: true };
+      // A link to a name no file system keeps leads nowhere.
+      if (code === "ENAMETOOLONG") return undefined;
+      throw new ActionError("extension_host.runtime_unavailable", `Plugins cannot start: a protected path could not be checked (${code ?? "unknown"}).`,
+        { kind: "unavailable", text_key: "common.error.unavailable" });
+    }
+    if (!stat) return undefined;
+    if (stat.isSymbolicLink()) {
+      // The number of links Linux itself follows in one path.
+      if (++links > 40) return undefined;
+      const target = readlinkSync(next);
+      if (isAbsolute(target)) at = root;
+      pending.unshift(...names(target));
+      continue;
+    }
+    at = next;
+    directory = stat.isDirectory();
+  }
+  return { path: at, directory };
 }
 
 /** Snapshot existing credential names in linked projects and in the code roots re-exposed by bwrap. Do not follow directory links. */
@@ -131,7 +178,8 @@ export async function linuxProtectedPaths(roots: readonly string[], protectedPat
 
 /**
  * Refuse code roots the plugin code must not read: one that is, or holds, or lies inside a place of secrets or data (the user's
- * `~/.ssh`, `~/.aws`, `~/.gnupg`, the Home itself and its stores), other than the plugin packages directory the Home gives for code;
+ * credential paths such as `~/.ssh` or `~/.config/gcloud`, the Home itself and its stores), other than the plugin packages directory the
+ * Home gives for code;
  * and one that is or holds a temporary directory, where every program leaves its scratch files. A root inside a temporary
  * directory stays allowed: that is where a Home made for a test or a preview keeps its plugin packages.
  *
@@ -142,13 +190,13 @@ export function assertCodeRoots(roots: readonly string[], forbidden: { readonly 
   const home = forbidden.home ? installationDataRoot(forbidden.home) : undefined;
   const packages = forbidden.home && join(resolveHomeDirectory(forbidden.home), "plugin-packages");
   const allowed = (forbidden.allowedInHome ?? []).map(root => join(resolveHomeDirectory(dirname(root)), basename(root)));
-  const shipped = [EXTENSION_HOST_DIRECTORY, BUILTIN_PLUGINS_DIRECTORY].map(root => resolveHomeDirectory(root));
-  const refused = () => new ActionError("extension_host.code_root_refused", "A code root reaches a place of data or secrets", { kind: "forbidden" });
+  const shipped = [EXTENSION_HOST_DIRECTORY, PREINSTALLED_PLUGINS_DIRECTORY].map(root => resolveHomeDirectory(root));
+  const refused = () => new ActionError("extension_host.code_root_refused", "A code root reaches a place of data or secrets", { text_key: "common.error.forbidden", kind: "forbidden" });
   if (allowed.some(root => !packages || !within(root, packages) || resolveHomeDirectory(root) !== root)) throw refused();
-  const secrets = [join(homedir(), ".ssh"), join(homedir(), ".aws"), join(homedir(), ".gnupg")].map(canonicalRoot);
+  const secrets = homeCredentialPaths(homedir()).map(canonicalRoot);
   const temporary = [...new Set([tmpdir(), "/tmp"].map(canonicalRoot))];
   return roots.map(root => {
-    if (!isAbsolute(root)) throw new ActionError("extension_host.code_root_refused", "A code root must be an absolute path", { kind: "invalid" });
+    if (!isAbsolute(root)) throw new ActionError("extension_host.code_root_refused", "A code root must be an absolute path", { text_key: "common.error.invalid", kind: "invalid" });
     const path = resolveHomeDirectory(root);
     const refusal = secrets.find(secret => within(path, secret) || within(secret, path))
       ?? temporary.find(place => within(place, path))
@@ -207,6 +255,72 @@ async function inspectNodeRuntime(executable: string): Promise<{ node: string; l
   return { node, libraries: await resolveNodeLibraries(node, images) };
 }
 
+/**
+ * A class of every byte except `chars`. Seatbelt mis-compiles a negated class that lists neighbouring bytes one by one: after a repeated
+ * prefix `[^./]` also matches `.`. Neighbours are therefore written as a range (`[^.-/]`), which it compiles correctly.
+ */
+function notIn(chars: string): string {
+  const codes = [...new Set(Array.from(chars, char => char.codePointAt(0)!))].sort((a, b) => a - b);
+  const write = (code: number) => (code === 0x5c ? "\\\\" : String.fromCodePoint(code));
+  const parts: string[] = [];
+  for (let start = 0, end = 0; start < codes.length; start = ++end) {
+    while (codes[end + 1] === codes[end]! + 1) end += 1;
+    parts.push(end === start ? write(codes[start]!) : `${write(codes[start]!)}-${write(codes[end]!)}`);
+  }
+  return `[^${parts.join("")}]`;
+}
+
+const separator = String.raw`[/\\]`;
+// isCredentialPath drops empty and `.` segments, which a name holding backslashes can still spell out.
+const between = `${separator}(\\.?${separator})*`;
+const segment = `${notIn("/\\")}*`;
+// isCredentialPath trims the whole path. Seatbelt matches UTF-8 bytes, so multi-byte whitespace characters are alternatives.
+const space = `([ \t-\r]|${Array.from("\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff").join("|")})`;
+const letterCases = (letter: string) => `${letter}${letter.toUpperCase()}`;
+const fold = (word: string) => Array.from(word, letter => {
+  if (letter === ".") return "\\.";
+  if (letter === "k") return "([kK]|K)"; // Unicode lower-casing maps the Kelvin sign to k.
+  return letter === letter.toUpperCase() ? letter : `[${letterCases(letter)}]`;
+}).join("");
+
+/** Match a segment that lacks a fixed prefix or suffix, using ERE constructs supported by Seatbelt. */
+function withoutEdge(word: string, edge: "prefix" | "suffix"): string {
+  const letters = Array.from(word);
+  if (edge === "prefix") letters.reverse();
+  let pattern = "";
+  for (const letter of letters) {
+    const mismatch = notIn(`/\\${letter === "." ? "." : letterCases(letter)}`);
+    const alternatives = edge === "prefix"
+      ? [mismatch + segment, fold(letter) + pattern]
+      : [segment + mismatch, pattern + fold(letter)];
+    pattern = `(${(pattern ? alternatives : alternatives.slice(0, 1)).join("|")})?`;
+  }
+  return pattern;
+}
+
+const regex = (pattern: string) => `(regex #"${pattern}")`;
+const allSegments = (allowed: string[], last = "") => regex(`^(${separator}(${allowed.join("|")}))*${last}$`);
+
+/** C-03 applies to every path segment. An allowed template or certificate in one segment cannot exempt a credential in another. */
+export function seatbeltCredentialDenials(): string {
+  const { exact, nested, suffixes, env, pem } = CREDENTIAL_PATH_RULES;
+  const names = [...exact.map(fold), ...nested.map(entry => entry.split("/").map(fold).join(between)), ...suffixes.map(suffix => segment + fold(suffix))];
+  // Renaming a folder above an entry of several segments (`.config` to `c`) would take what is in it off the list: those folders stay put; a plain file of that name does not.
+  const holders = [...new Set(nested.flatMap(entry => entry.split("/").map((_, index, parts) => parts.slice(0, index).map(fold).join(between))))].filter(Boolean);
+  const envTemplates = segment + `(${env.templateSuffixes.map(fold).join("|")})`;
+  const publicPem = `(${[...pem.publicNames.map(fold), segment + fold(pem.publicMarker) + segment + fold(pem.suffix)].join("|")})`;
+  const envAllowed = allSegments([withoutEdge(env.prefix, "prefix"), envTemplates], `(${separator}${envTemplates}${space}+)?`);
+  const pemAllowed = allSegments([withoutEdge(pem.suffix, "suffix"), publicPem]);
+  return [
+    "(deny file-read* file-write*",
+    `  ${regex(`${separator}(${names.join("|")})(${separator}|${space}*$)`)}`,
+    `  (require-all ${regex(separator + fold(env.prefix))} (require-not ${envAllowed}))`,
+    `  (require-all ${regex(fold(pem.suffix) + `(${separator}|$)`)} (require-not ${pemAllowed}))`,
+    `  (require-all ${regex(fold(pem.suffix) + space + "+$")} (require-not ${regex(separator + publicPem + space + "+$")})))`,
+    `(deny file-write-unlink (require-all (vnode-type DIRECTORY) ${regex(`${separator}(${holders.join("|")})$`)}))`,
+  ].join("\n");
+}
+
 /** The Seatbelt profile. Every value is a Host-resolved absolute path; none comes from a plugin. */
 export function seatbeltProfile(paths: {
   readonly node: string;
@@ -219,7 +333,13 @@ export function seatbeltProfile(paths: {
   const literals = [paths.node, ...paths.libraries].map(file => `(literal ${JSON.stringify(file)})`).join(" ");
   const canonicalRoots = [...new Set(paths.roots.map(canonicalRoot))];
   const roots = canonicalRoots.map(root => `(subpath ${JSON.stringify(root)})`).join(" ");
-  const protectedCanonical = paths.protectedPaths?.length ? [...new Set(paths.protectedPaths.map(canonicalRoot))] : undefined;
+  // A link into a folder the Host may not enter resolves to nothing here, yet the plugin, running as the person, could open that folder.
+  const protectedCanonical = paths.protectedPaths?.length
+    ? [...new Set(paths.protectedPaths.flatMap(path => {
+      // One that cannot be checked (a network folder that went away) is denied where it stands; nothing is mounted here, so the start goes on.
+      try { return [canonicalRoot(path), reachableProtected(path)?.path ?? canonicalRoot(path)]; } catch { return [canonicalRoot(path)]; }
+    }))]
+    : undefined;
   // Node's ESM loader `lstat`s ancestor directories along a code root (e.g. `<home>` on the way to `<home>/plugin-packages/...`).
   // Allow only `file-read-metadata` on those exact ancestor directories while keeping directory listings, file reads, stats of
   // sibling entries, and all writes inside protected roots denied (`C-03`).
@@ -258,7 +378,7 @@ export function seatbeltProfile(paths: {
   if (paths.localAccess?.network) {
     const port = paths.forwarderPort;
     if (port === undefined || !Number.isInteger(port) || port < 1 || port > 65_535) {
-      throw new ActionError("extension_host.runtime_unavailable", "The network tier requires a listening Host forwarder", { kind: "unavailable" });
+      throw new ActionError("extension_host.runtime_unavailable", "The network tier requires a listening Host forwarder", { text_key: "common.error.unavailable", kind: "unavailable" });
     }
     networkRules += `\n(allow network-outbound (remote ip "localhost:${port}"))\n(deny network-inbound)`;
   }
@@ -331,14 +451,13 @@ export function linuxIsolatedLaunch(
   const maskArgs: string[] = [];
   if (needFsMask) {
     const rawProtected = options?.protectedPaths?.length ? options.protectedPaths : protectedLocalRoots();
-    const protectedCanonical = [...new Set(rawProtected.map(canonicalRoot))];
-    const maskedDirs: string[] = [];
-    const maskedFiles: string[] = [];
-    for (const protectedPath of protectedCanonical) {
-      const stat = lstatSync(protectedPath, { throwIfNoEntry: false });
-      if (stat?.isDirectory()) maskedDirs.push(protectedPath);
-      else if (stat) maskedFiles.push(protectedPath);
+    const masked = new Map<string, boolean>();
+    for (const protectedPath of rawProtected) {
+      const found = reachableProtected(protectedPath);
+      if (found) masked.set(found.path, found.directory);
     }
+    const maskedDirs = [...masked].filter(([, isDir]) => isDir).map(([path]) => path);
+    const maskedFiles = [...masked].filter(([, isDir]) => !isDir).map(([path]) => path);
     const exposedRoots = [...new Set((options?.roots ?? []).map(canonicalRoot))].filter(existsSync);
     const inCode = (path: string) => exposedRoots.some(root => within(path, root));
     for (const dir of maskedDirs.filter(dir => !inCode(dir))) maskArgs.push("--tmpfs", dir);
@@ -471,7 +590,7 @@ export async function extensionHostLaunch(
 ): Promise<ExtensionHostLaunch> {
   const localAccess = options.localAccess?.files || options.localAccess?.network ? options.localAccess : undefined;
   if (localAccess?.files && !options.home) {
-    throw new ActionError("extension_host.code_root_refused", "Local file access requires the Home whose installation the sandbox protects", { kind: "forbidden" });
+    throw new ActionError("extension_host.code_root_refused", "Local file access requires the Home whose installation the sandbox protects", { text_key: "common.error.forbidden", kind: "forbidden" });
   }
   const forbidden = options.home ? { home: options.home, allowedInHome: [join(options.home, "plugin-packages")] } : {};
   // Node permits reads from the working directory independently of --allow-fs-read.
@@ -502,5 +621,5 @@ export async function extensionHostLaunch(
       ...(localAccess?.files ? { forwarderSocketRoot: forwarderSocketRoot() } : {}),
     });
   }
-  throw new ActionError("extension_host.unsupported_platform", "Plugins outside the Host need macOS or Linux", { kind: "unavailable" });
+  throw new ActionError("extension_host.unsupported_platform", "Plugins outside the Host need macOS or Linux", { text_key: "workbench.extension-host.error.platform", kind: "unavailable" });
 }

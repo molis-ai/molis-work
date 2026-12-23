@@ -5,7 +5,7 @@
 // loading line, button, Who); the rules only place them, on tokens only. The permit row and its card (`mw-permits`) carry their
 // own height, padding and lines: they are not a settings page's rows (styles/settings-rows.ts), which hold one control each.
 import { cx, escapeHtml, icon, renderAttrs, renderButton, renderStatusMark, type AttrValue, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { renderProjectMonogram } from "../monogram.js";
+import { renderProjectMonogram } from "../micro-rules.js";
 
 /** Who face (`mw-who`): round for a person, square for an AI, shared by the board's collaboration parts and external transcripts. */
 export const WHO_STYLES = `

@@ -1,6 +1,6 @@
-import { inputSchemaFor } from "../platform/action-input.js";
+import { objectSchema as object } from "../platform/shared-helpers.js";
+import { inputSchemaFor } from "../platform/action-types-meta.js";
 import { defineErrorCodes, type ActionDefinition } from "../platform/actions.js";
-import { objectSchema as object } from "../platform/object-schema.js";
 
 /*
  * A project's confirmed guidance (specs/plugin-equal-standing/contract-design.md §9, batch 44 item 2): what the person told this project
@@ -24,6 +24,8 @@ export interface ProjectGuidanceEntryRecord {
   content: string;
   content_hash: string;
   source_refs: string[];
+  /** Set when the stored sources cannot be read back: `source_refs` is then empty because they are unreadable, not because there are none. */
+  sources_unreadable?: true;
   created_by: string;
   confirmation_summary: string;
   reason: string;
@@ -43,6 +45,7 @@ export interface ProjectGuidanceRevisionRecord {
   content: string;
   content_hash: string;
   source_refs: string[];
+  sources_unreadable?: true;
   active: boolean;
   changed_by: string;
   change_kind: ProjectGuidanceChangeKind;
@@ -64,19 +67,18 @@ export interface ProjectGuidanceProposalRecord {
   kind: ProjectGuidanceKind | null;
   content: string | null;
   source_refs: string[];
+  sources_unreadable?: true;
   reason: string;
   proposed_by: string;
   created_at: string;
 }
 
-/** The project's guidance: active entries in order, the inactive ones, every revision, the proposals waiting, and the text a Run starts with. */
+/** The project's guidance: active entries in order, the inactive ones, every revision and the proposals waiting. A round's project layer is rendered from `entries` by the prompt register's `projectGuidancePrompt`. */
 export interface ProjectGuidanceView {
   entries: ProjectGuidanceEntryRecord[];
   inactive_entries: ProjectGuidanceEntryRecord[];
   revisions: ProjectGuidanceRevisionRecord[];
   proposals: ProjectGuidanceProposalRecord[];
-  virtual_document: string;
-  runtime_prompt_prefix: string;
 }
 
 /**
@@ -97,15 +99,17 @@ export interface AddProjectGuidanceInput extends ProjectGuidanceWrite {
 
 export interface AddProjectGuidanceResult {
   entry: ProjectGuidanceEntryRecord;
-  /** False when an active entry of the same kind and text was there already: that one is returned. */
+  /** False when an entry of the same kind and text was there already: that one is returned, back in force if it was switched off. */
   created: boolean;
+  /** False when that entry was in force already, so nothing was written. */
+  changed: boolean;
   observed_event_cursor: number;
   replayed: boolean;
 }
 
 export interface UpdateProjectGuidanceInput extends ProjectGuidanceWrite {
   guidance_id: string;
-  /** `edit` needs `kind` and `content`. */
+  /** `edit` needs `kind` and `content`, and puts a switched-off entry back in force. */
   action: "edit" | "deactivate" | "restore";
   kind?: ProjectGuidanceKind;
   content?: string;
@@ -114,7 +118,10 @@ export interface UpdateProjectGuidanceInput extends ProjectGuidanceWrite {
 
 export interface UpdateProjectGuidanceResult {
   entry: ProjectGuidanceEntryRecord;
+  /** The entry's latest revision: this write's when it changed something. */
   revision: ProjectGuidanceRevisionRecord;
+  /** False when the entry was already as asked: no revision is written. */
+  changed: boolean;
   observed_event_cursor: number;
   replayed: boolean;
 }
@@ -150,7 +157,7 @@ export interface DecideProjectGuidanceProposalResult {
   decision: "accept" | "dismiss";
   /** The entry as written; null when dismissed. */
   entry: ProjectGuidanceEntryRecord | null;
-  /** What the accepted change did to the entry, for the page's undo; null when dismissed. */
+  /** What the accepted change did to the entry, for the page's undo; null when dismissed or when the entry was already as proposed. */
   applied: ProjectGuidanceProposalAction | null;
 }
 
@@ -165,8 +172,11 @@ export const PROJECT_GUIDANCE_READ_PERMISSION = "projects:guidance-read";
 /** What a write asks for. */
 export const PROJECT_GUIDANCE_WRITE_PERMISSION = "projects:guidance";
 
-/** The project guidance refusals, under the platform's name `projects.guidance.*`. */
-export const projectGuidanceErrors = defineErrorCodes("projects.guidance", {
+/**
+ * The project guidance refusals, under the platform's name `projects.guidance.*`. `already_active`, `already_inactive` and `inactive`
+ * refuse only a proposal that would do nothing; the person's own write succeeds.
+ */
+export const projectGuidanceErrors = /* @__PURE__ */ defineErrorCodes("projects.guidance", {
   action_invalid: "invalid",
   already_active: "invalid",
   already_inactive: "invalid",
@@ -174,28 +184,28 @@ export const projectGuidanceErrors = defineErrorCodes("projects.guidance", {
   inactive: "invalid",
   invalid: "invalid",
   kind_invalid: "invalid",
-  no_changes: "invalid",
-  not_found: "invalid",
-  proposal_not_found: "invalid",
+  not_found: "not_found",
+  proposal_not_found: "not_found",
   idempotency_key_reused: "invalid",
-  /** A stored row that cannot be read back (broken JSON): the read stops, pointing at the row, rather than reading it as empty. */
-  record_unreadable: "internal",
 });
 
 const text = { type: "string" } as const;
 const identifier = { type: "string", minLength: 1 } as const;
 const count = { type: "integer", minimum: 0 } as const;
 const boolean = { type: "boolean" } as const;
+const unreadable = { sources_unreadable: { const: true } } as const;
 const strings = { type: "array", items: text } as const;
 const kind = { enum: [...PROJECT_GUIDANCE_KINDS] } as const;
 const common = { guidance_id: text, project_id: text, revision: count, active: boolean, kind, content: text, content_hash: text,
   source_refs: strings, confirmation_summary: text, reason: text, created_at: text };
 const proposalAction = { enum: ["add", "edit", "deactivate", "restore"] } as const;
 const nullable = (schema: object) => ({ anyOf: [schema, { type: "null" }] });
-export const PROJECT_GUIDANCE_PROPOSAL_SCHEMA = object({ proposal_id: text, project_id: text, action: proposalAction, guidance_id: nullable(text),
+/** A stored record: every field is there, and `sources_unreadable` only when its sources cannot be read back. */
+const record = <const P extends Readonly<Record<string, unknown>>>(properties: P) => ({ ...object(properties), properties: { ...properties, ...unreadable } } as const);
+export const PROJECT_GUIDANCE_PROPOSAL_SCHEMA = record({ proposal_id: text, project_id: text, action: proposalAction, guidance_id: nullable(text),
   kind: nullable(kind), content: nullable(text), source_refs: strings, reason: text, proposed_by: text, created_at: text });
-export const PROJECT_GUIDANCE_ENTRY_SCHEMA = object({ ...common, position: count, created_by: text, updated_by: text, updated_at: text });
-export const PROJECT_GUIDANCE_REVISION_SCHEMA = object({ ...common, revision_id: text, changed_by: text,
+export const PROJECT_GUIDANCE_ENTRY_SCHEMA = record({ ...common, position: count, created_by: text, updated_by: text, updated_at: text });
+export const PROJECT_GUIDANCE_REVISION_SCHEMA = record({ ...common, revision_id: text, changed_by: text,
   change_kind: { enum: ["created", "edited", "deactivated", "restored"] } });
 const write = { reason: text, confirmation_summary: text, idempotency_key: identifier } as const;
 const writeRequired = ["idempotency_key"] as const;
@@ -212,25 +222,25 @@ export const projectGuidanceActions = {
       audiences: ["user", "agent", "mcp", "workflow", "plugin"], permissions: [PROJECT_GUIDANCE_READ_PERMISSION], subject_kinds: ["project"],
       input_schema: inputSchemaFor<Record<string, never>>()(object({})), output_schema: object({ entries: { type: "array", items: PROJECT_GUIDANCE_ENTRY_SCHEMA },
         inactive_entries: { type: "array", items: PROJECT_GUIDANCE_ENTRY_SCHEMA }, revisions: { type: "array", items: PROJECT_GUIDANCE_REVISION_SCHEMA },
-        proposals: { type: "array", items: PROJECT_GUIDANCE_PROPOSAL_SCHEMA }, virtual_document: text, runtime_prompt_prefix: text }) },
+        proposals: { type: "array", items: PROJECT_GUIDANCE_PROPOSAL_SCHEMA } }) },
   } as ActionDefinition<Record<string, never>, ProjectGuidanceView>,
   add: {
     capability_id: "projects.guidance.add", operation: "command",
-    action: { title: "Add project guidance", description: "Add guidance as the person, optionally with a reason. Return an existing entry of the same kind and text. Keep the same idempotency_key on retries.",
+    action: { title: "Add project guidance", description: "Add guidance as the person, optionally with a reason. An existing entry of the same kind and text is returned, back in force if it was disabled. Keep the same idempotency_key on retries.",
       kind: "operation", scope: "project", effect: "local_write", audiences: ["user"], authorship: "session", permissions: [PROJECT_GUIDANCE_WRITE_PERMISSION],
       subject_kinds: ["project"],
       input_schema: inputSchemaFor<AddProjectGuidanceInput>()(object({ ...write, kind, content: identifier, source_refs: strings }, [...writeRequired, "kind", "content"])),
-      output_schema: object({ entry: PROJECT_GUIDANCE_ENTRY_SCHEMA, created: boolean, observed_event_cursor: count, replayed: boolean }),
+      output_schema: object({ entry: PROJECT_GUIDANCE_ENTRY_SCHEMA, created: boolean, changed: boolean, observed_event_cursor: count, replayed: boolean }),
       result_view: { summary: "项目长期说明已保存", text_pointer: "/entry/content", link } },
   } as ActionDefinition<AddProjectGuidanceInput, AddProjectGuidanceResult>,
   update: {
     capability_id: "projects.guidance.update", operation: "command",
-    action: { title: "Update project guidance", description: "Let the person edit, disable or restore an entry with revision history. Editing requires kind and content. Keep the original idempotency key on retries.",
+    action: { title: "Update project guidance", description: "Let the person edit, disable or restore an entry with revision history. Editing requires kind and content and puts a disabled entry back in force. A write that changes nothing succeeds without a new revision. Keep the original idempotency key on retries.",
       kind: "operation", scope: "project", effect: "local_write", audiences: ["user"], authorship: "session", permissions: [PROJECT_GUIDANCE_WRITE_PERMISSION],
       subject_kinds: ["project"],
       input_schema: inputSchemaFor<UpdateProjectGuidanceInput>()(object({ ...write, guidance_id: identifier, action: { enum: ["edit", "deactivate", "restore"] }, kind, content: text, source_refs: strings },
         [...writeRequired, "guidance_id", "action"])),
-      output_schema: object({ entry: PROJECT_GUIDANCE_ENTRY_SCHEMA, revision: PROJECT_GUIDANCE_REVISION_SCHEMA, observed_event_cursor: count, replayed: boolean }),
+      output_schema: object({ entry: PROJECT_GUIDANCE_ENTRY_SCHEMA, revision: PROJECT_GUIDANCE_REVISION_SCHEMA, changed: boolean, observed_event_cursor: count, replayed: boolean }),
       result_view: { summary: "项目长期说明变更已保存", text_pointer: "/entry/content", link } },
   } as ActionDefinition<UpdateProjectGuidanceInput, UpdateProjectGuidanceResult>,
   propose: {

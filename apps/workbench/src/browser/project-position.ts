@@ -1,11 +1,475 @@
-import type { SurfaceHomeDisplay } from "@molis-ai/molis-work-design-system";
-import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { homeButton, isPlacementControl, renderPositionGroup, type HomeControl } from "./project-home-render.js";
-import { reconcileSurfaceRows } from "./project-home-rows.js";
-import { mountDiscussionObjects } from "./project-position-discussion.js";
-import { createPositionPeek } from "./project-position-peek.js";
-import { createPositionCorrections } from "./project-position-corrections.js";
-import { positionMenuKey } from "./project-position-menu.js";
+import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { SurfaceDisplayCorrection, SurfaceHomeDisplay, SurfaceHomeRowDisplay } from "@molis-ai/molis-work-design-system";
+import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { escapeHtml as e, renderButton, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { positionMenuKey, unsettledSurfaceActions } from "./browser-utils.js";
+import {
+  hasCorrectionScope, homeButton, isPlacementControl, presentationWord, renderHomePeek, renderPositionGroup,
+  restoreObject, restorePosition, surfaceCorrectionWord,
+  type CorrectionControls, type CorrectionRender, type HomeControl,
+} from "./project-home-render.js";
+
+// ---- DOM reconciliation for surface rows -------------------------------------------------------------------------------------------
+
+export function reconcileSurfaceRows(root: HTMLElement, html: string, retainedMarkup: WeakMap<Element, string>) {
+  const doc = root.ownerDocument, focus = doc.activeElement;
+  const focused = focus && root.contains(focus) ? focus.closest("[data-home-row]") : null;
+  const rowKey = focused?.getAttribute("data-home-row");
+  const action = focus?.getAttribute("data-presentation-action");
+  const title = focus?.matches(".mw-presentation__row-title");
+  const menu = focus?.matches(".mw-presentation__more summary");
+  const template = doc.createElement("template");
+  template.innerHTML = html;
+  template.content.querySelectorAll("[data-home-row-peek] .mw-presentation__row-title").forEach(node => {
+    node.setAttribute("aria-haspopup", "dialog"); node.setAttribute("role", "button");
+  });
+  template.content.querySelectorAll("[data-home-row-open] .mw-presentation__row-title").forEach(node => node.setAttribute("role", "button"));
+  const retained = "[data-home-row], [data-surface-correction-reason], .surface-correction-default";
+  template.content.querySelectorAll(retained).forEach(node => retainedMarkup.set(node, node.outerHTML));
+  const branch = "[data-home-group], .home-rows";
+  const key = (node: Element) => node.getAttribute("data-home-row") ?? node.getAttribute("data-home-group") ?? (node.matches(branch) ? node.className + " " + (node.getAttribute("data-home-rows") ?? "") : null);
+  function patch(parent: Element, incoming: HTMLCollection) {
+    const current = new Map([...parent.children].map(node => [key(node), node]));
+    let next = parent.firstElementChild;
+    for (const candidate of [...incoming]) {
+      const id = key(candidate), old = id === null ? next : current.get(id);
+      let node = candidate;
+      if (candidate.matches(retained)) {
+        if (old && retainedMarkup.get(old) === retainedMarkup.get(candidate)) node = old;
+      } else if (old && candidate.matches("[data-home-custom-slot]") && old.matches("[data-home-custom-slot]")
+        && old.getAttribute("data-home-custom-slot") === candidate.getAttribute("data-home-custom-slot")) {
+        node = old;
+      } else if (old?.isEqualNode(candidate)) node = old;
+      else if (old && id !== null && candidate.matches(branch)) {
+        for (const attr of [...old.attributes]) if (!candidate.hasAttribute(attr.name)) old.removeAttribute(attr.name);
+        for (const attr of [...candidate.attributes]) if (old.getAttribute(attr.name) !== attr.value) old.setAttribute(attr.name, attr.value);
+        patch(old, candidate.children); node = old;
+      }
+      if (node !== next) parent.insertBefore(node, next);
+      next = node.nextElementSibling;
+    }
+    while (next) { const stale = next; next = next.nextElementSibling; stale.remove(); }
+  }
+  patch(root, template.content.children);
+  if (rowKey && doc.activeElement === doc.body) {
+    if (focus?.isConnected && "focus" in focus) (focus as HTMLElement).focus({ preventScroll: true });
+    else {
+      const row = root.querySelector<HTMLElement>('[data-home-row="' + CSS.escape(rowKey) + '"]');
+      const replacement = action ? row?.querySelector<HTMLElement>('[data-presentation-action="' + CSS.escape(action) + '"]')
+        : title ? row?.querySelector<HTMLElement>(".mw-presentation__row-title") : menu ? row?.querySelector<HTMLElement>(".mw-presentation__more summary") : undefined;
+      (replacement ?? row?.querySelector<HTMLElement>("button,summary,[tabindex]"))?.focus({ preventScroll: true });
+    }
+  }
+}
+
+// ---- position display corrections --------------------------------------------------------------------------------------------------
+
+export function createPositionCorrections(root: HTMLElement, ports: {
+  send(input: SurfaceDisplayCorrection, signal: AbortSignal): Promise<unknown>;
+  changed(): void;
+  note(message: string): void;
+  defaults?: boolean;
+  headerOnly?: boolean;
+}) {
+  const doc = root.ownerDocument, controls: CorrectionControls = new Map();
+  let recovery: SurfaceDisplayCorrection["subject"], position: SurfaceHomeDisplay["position"];
+  let task: AbortController | undefined, valid = false;
+  let prompt: { dialog: HTMLDialogElement; revision: string; anchor: HTMLElement } | undefined;
+  let focusAfter: { anchor: HTMLElement; selector: string } | undefined;
+  const resetFocus = ".surface-correction-default summary";
+  function dismiss() { const current = prompt; prompt = undefined; current?.dialog.close(); current?.dialog.remove(); }
+  function suspend() { valid = false; task?.abort(); task = undefined; dismiss(); }
+  function clear() { suspend(); controls.clear(); recovery = position = focusAfter = undefined; }
+  function rendering(data: SurfaceHomeDisplay): CorrectionRender {
+    if (prompt && (!data.position?.forms.length || data.position.kind !== position?.kind || data.corrections_revision !== prompt.revision)) {
+      focusAfter = { anchor: prompt.anchor, selector: resetFocus }; dismiss();
+    }
+    position = data.position; valid = true;
+    return { controls, recovery: data.object_restore_available ? recovery : undefined, defaults: ports.defaults, headerOnly: ports.headerOnly };
+  }
+  function afterPaint() {
+    const focus = focusAfter;
+    if (!focus) return;
+    const next = root.querySelector<HTMLElement>(focus.selector) ?? root.querySelector<HTMLElement>(resetFocus);
+    if (!next && recovery) return;
+    focusAfter = undefined;
+    if (doc.activeElement === focus.anchor || doc.activeElement === doc.body) next?.focus({ preventScroll: true });
+  }
+  async function apply(input: SurfaceDisplayCorrection, anchor: HTMLElement, row: string | null) {
+    if (!valid || task) return;
+    const work = task = new AbortController();
+    try {
+      await ports.send(input, work.signal);
+      if (work.signal.aborted || task !== work) return;
+      if (input.correction === "remove" && position?.kind !== "home") recovery = input.subject;
+      else if (input.correction === "reset") recovery = undefined;
+      const selector = input.correction === "remove" && recovery ? '[data-presentation-action="' + restoreObject + '"]'
+        : row ? '[data-home-row="' + CSS.escape(row) + '"] .mw-presentation__more summary' : resetFocus;
+      focusAfter = { anchor, selector }; ports.note(surfaceCorrectionWord("saved"));
+    } catch {
+      if (work.signal.aborted || task !== work) return;
+      recovery = undefined; ports.note(surfaceCorrectionWord("failed"));
+    } finally {
+      if (task === work) { task = undefined; valid = false; ports.changed(); }
+    }
+  }
+  function confirm(input: SurfaceDisplayCorrection, anchor: HTMLElement) {
+    if (!hasCorrectionScope(position)) return;
+    dismiss();
+    const dialog = doc.createElement("dialog"), current = prompt = { dialog, revision: input.expected_revision ?? "", anchor };
+    dialog.className = "mw-dialog home-peek"; dialog.dataset.positionDialog = "";
+    const label = surfaceCorrectionWord("confirm-reset");
+    dialog.setAttribute("aria-label", label);
+    dialog.innerHTML = '<div class="mw-dialog__shell"><h2>' + e(label) + "</h2><p>" + e(surfaceCorrectionWord(position.kind)) + "</p>"
+      + renderButton({ label: uiText.text("common.control.cancel"), variant: "secondary", attrs: { "data-position-reset": "cancel" } })
+      + renderButton({ label: uiText.text("workbench.position.confirm"), variant: "primary", attrs: { "data-position-reset": "confirm" } }) + "</div>";
+    (root.parentElement ?? doc.body).append(dialog);
+    dialog.addEventListener("close", () => {
+      dialog.remove(); if (prompt === current) prompt = undefined;
+      if (valid && anchor.checkVisibility() && (doc.activeElement === doc.body || doc.activeElement === anchor)) anchor.focus({ preventScroll: true });
+    });
+    dialog.addEventListener("click", event => {
+      const choice = (event.target as Element)?.closest<HTMLElement>("[data-position-reset]")?.dataset.positionReset;
+      if (!event.isTrusted || !choice || prompt !== current) return;
+      dismiss(); if (choice === "confirm") void apply(input, anchor, null);
+    });
+    dialog.showModal();
+    dialog.querySelector("button")?.focus({ preventScroll: true });
+  }
+  return { rendering, afterPaint, clear, suspend, recovery: () => recovery,
+    handle(key: string, hit: HTMLElement, event: Event) {
+      const input = controls.get(key);
+      if (!input) return false;
+      if (!event.isTrusted || !valid || task) return true;
+      const menu = hit.closest<HTMLDetailsElement>("details"), anchor = menu?.querySelector<HTMLElement>("summary") ?? hit;
+      if (menu) { menu.open = false; anchor.focus({ preventScroll: true }); }
+      if (key === restorePosition) confirm(input, anchor);
+      else void apply(input, anchor, hit.closest<HTMLElement>("[data-home-row]")?.dataset.homeRow ?? null);
+      return true;
+    },
+  };
+}
+
+// ---- position peek & placement offers ----------------------------------------------------------------------------------------------
+
+type Choice = { key: string; label: string; consequence: string[] };
+type Prepared = { prepared: string; choices: Choice[] };
+type PeekResult = { kind: "peek"; row: SurfaceHomeRowDisplay; offers?: Prepared } | { kind: "placement"; title: string; description: string; offers?: Prepared };
+type Selection = { key: string; original: HTMLElement; source: Record<string, unknown> };
+
+function choicesHtml(offers: Prepared | undefined, choice: Choice | undefined) {
+  if (!offers) return "";
+  if (choice) return '<div class="home-offers-controls"><strong>' + e(choice.label) + "</strong>"
+    + choice.consequence.map(word => "<small>" + e(presentationWord(word)) + "</small>").join("")
+    + renderButton({ label: uiText.text("common.control.cancel"), variant: "secondary", attrs: { "data-position-offer": "cancel" } })
+    + renderButton({ label: uiText.text("workbench.position.confirm"), variant: "primary", attrs: { "data-position-offer": "confirm" } }) + "</div>";
+  return '<div class="home-offers-controls">' + offers.choices.map(item => renderButton({ label: item.label, variant: "secondary",
+    attrs: { "data-position-offer": item.key } }) + item.consequence.map(word => "<small>" + e(presentationWord(word)) + "</small>").join("")).join("") + "</div>";
+}
+
+/** An open peek is only the current position's selected row, read again after each list generation. */
+export function createPositionPeek(root: HTMLElement, read: ReadPosition, host: PositionHost, ports: {
+  source(): Record<string, unknown>; expanded(): boolean; visible(): boolean;
+  displayed(): SurfaceHomeDisplay | undefined;
+  lookup(key: string): HomeControl | undefined;
+  navigate(click: HomeControl, trigger: HTMLElement): Promise<void>;
+}) {
+  const doc = root.ownerDocument;
+  let dialog: HTMLDialogElement | undefined, content: HTMLElement | undefined, footer: HTMLElement | undefined;
+  let selection: Selection | undefined, pending: AbortController | undefined, prepared: Prepared | undefined, confirming: Choice | undefined;
+  const peekControls = new Map<string, HomeControl>(), unsettled = unsettledSurfaceActions(doc.location.pathname + doc.location.search);
+  let refocusOpen = false, executing = false;
+  const button = () => dialog?.querySelector<HTMLElement>('[data-home-control="close"]');
+  const cancel = (source: Selection["source"], id: string) => {
+    void read({ ...source, offer: { intent: "cancel", prepared: id } }, new AbortController().signal).catch(() => {});
+  };
+  const release = () => { if (prepared && selection) cancel(selection.source, prepared.prepared); prepared = confirming = undefined; };
+  const scrub = () => {
+    if (dialog?.open) {
+      refocusOpen ||= peekControls.has(doc.activeElement?.getAttribute("data-presentation-action") ?? "");
+      button()?.focus({ preventScroll: true });
+    }
+    pending?.abort(); pending = undefined; executing = false;
+    release(); peekControls.clear(); content?.replaceChildren(); footer?.replaceChildren();
+  };
+  function close(restore = true) {
+    const before = selection, opened = dialog?.open;
+    scrub(); selection = undefined; refocusOpen = false;
+    if (!opened) return;
+    dialog!.close();
+    if (!restore) return;
+    if (before?.original.isConnected && before.original.checkVisibility()) before.original.focus({ preventScroll: true });
+    else if (root.isConnected && ports.visible()) [...root.querySelectorAll<HTMLElement>("button,summary,[tabindex='0']")]
+      .find(control => control.checkVisibility() && !control.matches(":disabled"))?.focus({ preventScroll: true });
+  }
+  function setup() {
+    if (dialog) return;
+    dialog = doc.createElement("dialog");
+    dialog.className = "mw-dialog home-peek"; dialog.dataset.positionDialog = ""; dialog.setAttribute("aria-label", presentationWord("peek"));
+    dialog.innerHTML = '<div class="mw-dialog__shell">' + homeButton("close", uiText.text("common.control.close")) + "<div data-position-peek></div><div data-position-offers></div></div>";
+    content = dialog.querySelector<HTMLElement>("[data-position-peek]")!; footer = dialog.querySelector<HTMLElement>("[data-position-offers]")!;
+    (root.parentElement ?? doc.body).append(dialog);
+    dialog.addEventListener("cancel", event => { event.preventDefault(); close(); });
+    dialog.addEventListener("close", () => { if (!dialog?.open) close(); });
+    dialog.addEventListener("click", event => {
+      const hit = (event.target as Element)?.closest<HTMLElement>("button");
+      if (!hit || !event.isTrusted) return;
+      if (hit.dataset.homeControl === "close") { close(); return; }
+      if (hit.dataset.positionRetry !== undefined) { if (!pending) void refresh(true); return; }
+      const target = peekControls.get(hit.dataset.presentationAction ?? "");
+      if (target) { void ports.navigate(target, hit); return; }
+      const id = hit.dataset.positionOffer;
+      if (!id || pending || !prepared || !selection) return;
+      if (id === "confirm" && confirming) { void execute(selection, prepared, confirming); return; }
+      if (id === "cancel") { release(); drawChoices(); button()?.focus(); void refresh(); return; }
+      confirming = prepared.choices.find(choice => choice.key === id);
+      drawChoices(); footer?.querySelector<HTMLElement>('[data-position-offer="cancel"]')?.focus();
+    });
+  }
+  function drawChoices() {
+    if (!footer) return;
+    footer.innerHTML = executing || selection && unsettled.has(selection.key) ? '<p role="status">' + e(uiText.text(executing ? "workbench.position.running" : "workbench.position.unknown")) + "</p>"
+      : choicesHtml(prepared, confirming);
+  }
+  async function execute(open: Selection, offer: Prepared, choice: Choice) {
+    const task = pending = new AbortController();
+    executing = true; unsettled.keep(open.key, offer.prepared); drawChoices(); button()?.focus();
+    try {
+      const result = await read<{ title: string }>({ ...open.source, offer: { intent: "confirm", prepared: offer.prepared, choice: choice.key } }, task.signal);
+      if (pending !== task || task.signal.aborted) return;
+      unsettled.clear(open.key); prepared = confirming = undefined; close();
+      const control = ports.lookup(open.key);
+      host.receipt(control && isPlacementControl(control.target.kind) ? result.title : uiText.text("common.presentation.done") + " · " + result.title);
+      host.changed();
+    } catch (error) {
+      if (pending !== task || task.signal.aborted) return;
+      executing = false; prepared = confirming = undefined;
+      const code = (error as { code?: string } | null)?.code;
+      if (code && code !== "actions.outcome_unknown" && code !== "actions.cancelled") {
+        unsettled.clear(open.key); host.receipt(uiText.text("workbench.position.changed")); host.changed();
+      }
+      drawChoices();
+    } finally { if (pending === task) pending = undefined; }
+  }
+  async function refresh(retry = false) {
+    if (!selection) return;
+    const open = selection, click = ports.lookup(open.key), data = ports.displayed();
+    if (!click || !data || !ports.visible()) { close(); return; }
+    if (isPlacementControl(click.target.kind) && dialog?.open && !retry) { close(); return; }
+    const task = pending = new AbortController();
+    try {
+      const result = await read<PeekResult>({ ...open.source, click, ...(ports.expanded() ? { expanded: true } : {}) }, task.signal);
+      if (pending !== task || task.signal.aborted || !ports.visible()) { if (result.offers) cancel(open.source, result.offers.prepared); return; }
+      setup();
+      if (unsettled.has(open.key) && result.offers) cancel(open.source, result.offers.prepared); else prepared = result.offers;
+      dialog!.setAttribute("aria-label", result.kind === "placement" ? result.title : presentationWord("peek"));
+      content!.innerHTML = result.kind === "peek" ? renderHomePeek(data, result.row, peekControls)
+        : "<h2>" + e(result.title) + "</h2><p>" + e(result.description) + "</p>"
+          + (!result.offers ? '<p role="status">' + e(uiText.text("workbench.position.no-actions")) + "</p>" : "");
+      drawChoices();
+      if (!dialog!.open) dialog!.showModal();
+      (refocusOpen ? content!.querySelector<HTMLElement>("[data-presentation-action]") : button())?.focus({ preventScroll: true });
+      refocusOpen = false;
+    } catch (error) {
+      if (pending !== task || task.signal.aborted || !ports.visible()) return;
+      setup(); dialog!.setAttribute("aria-label", presentationWord("peek"));
+      content!.innerHTML = '<p role="alert" data-position-error></p>'
+        + renderButton({ label: uiText.text("common.control.retry"), variant: "secondary", attrs: { "data-position-retry": "" } });
+      molisWorkRequest.show(content!.querySelector<HTMLElement>("[data-position-error]")!, error, uiText.text("workbench.position.could-not-read"));
+      drawChoices(); if (!dialog!.open) dialog!.showModal();
+      content!.querySelector<HTMLElement>("[data-position-retry]")?.focus();
+    } finally { if (pending === task) pending = undefined; }
+  }
+  return { scrub, refresh, close,
+    open(key: string, original: HTMLElement) { close(); selection = { key, original, source: ports.source() }; void refresh(); },
+    destroy() { close(); dialog?.remove(); },
+  };
+}
+
+// ---- shared error banner helper ----------------------------------------------------------------------------------------------------
+
+function paintPositionError(
+  root: HTMLElement, error: unknown, hasData: boolean, errorAttr: string, retryAttr: string, retryClass: string,
+  retry: () => void, bindRetryClick = false,
+): HTMLElement {
+  const doc = root.ownerDocument;
+  root.querySelector(`[${errorAttr}]`)?.remove();
+  const box = doc.createElement("div");
+  box.className = "mw-empty mw-empty--error"; box.setAttribute(errorAttr, ""); box.setAttribute("role", "alert");
+  const msg = doc.createElement("p");
+  molisWorkRequest.show(msg, error, uiText.text("workbench.position.could-not-read"), { retry });
+  box.append(msg);
+  if (!stepOf(error)) {
+    const btn = doc.createElement("button");
+    btn.type = "button"; btn.className = retryClass; btn.setAttribute(retryAttr, "");
+    btn.textContent = uiText.text("common.control.retry");
+    if (bindRetryClick) btn.addEventListener("click", retry);
+    box.append(btn);
+  }
+  if (hasData) root.prepend(box); else root.replaceChildren(box);
+  return box;
+}
+
+// ---- discussion object-chip bridge (BLIND-25) --------------------------------------------------------------------------------------
+
+export interface DiscussionObjectBridge {
+  send<T>(path: string, body: unknown): Promise<T>;
+  search(room: string, query: string, signal: AbortSignal): Promise<{ items: Array<ActionSubject & { label: string; owner?: string }> }>;
+  update(room: string, stream: HTMLElement, shown: boolean): void;
+  clear(): void;
+}
+
+type DiscussionPart = "message" | "quote" | "share";
+type DiscussionPartEntry = [DiscussionPart, string, HTMLElement, PositionView, boolean, boolean, boolean];
+type DiscussionDefaults = [HTMLElement, PositionView, [string, DiscussionPart]?];
+type DiscussionState = [string, HTMLElement | null, AbortController | undefined, DiscussionDefaults | undefined];
+type DiscussionApi = <Result>(path: string, body: unknown, signal?: AbortSignal) => Promise<Result>;
+
+const discussionSurfacePath = (id: string) => "/im/api/rooms/" + encodeURIComponent(id) + "/surfaces";
+
+function ensureDiscussionParts(row: HTMLElement, room: string, api: DiscussionApi, mount: PositionMount): DiscussionPartEntry[] {
+  const id = row.dataset.message!, copy = row.querySelector(".im-message-copy") ?? row;
+  if (!id) return [];
+  const parts: DiscussionPartEntry[] = [];
+  for (const [part, selectors] of [
+    ["message", [".mw-disc-msg-body", ".im-message-body"]],
+    ["quote", [".mw-disc-msg-quote", ".im-quoted-message"]],
+    ["share", [".mw-disc-msg-share", ".im-shared-reply"]],
+  ] as const) {
+    const anchor = selectors.map(sel => copy.querySelector(sel)).find(Boolean);
+    if (!anchor) continue;
+    const root = row.ownerDocument.createElement("div"); root.dataset.imObjectPart = part; anchor.after(root);
+    const view = mount(root, ({ expanded, ...input }, signal) => api(discussionSurfacePath(room),
+      { ...input, views: [{ message_id: id, part, ...(expanded ? { expanded: true } : {}) }] }, signal),
+      { source: () => ({}), batched: true, defaults: false });
+    parts.push([part, id, root, view, false, false, false]);
+  }
+  return parts;
+}
+
+async function runDiscussionBatches(
+  waiting: Array<[HTMLElement, DiscussionPartEntry]>, room: string, request: AbortController, st: DiscussionState,
+  inViewport: (row: HTMLElement) => boolean, visible: (root: HTMLElement) => boolean,
+  api: DiscussionApi, mount: PositionMount, refresh: () => void,
+): Promise<void> {
+  const active = () => st[2] === request && st[0] === room;
+  for (let offset = 0; offset < waiting.length; offset += 6) {
+    const batch = waiting.slice(offset, offset + 6).filter(([row]) => inViewport(row));
+    if (!batch.length) continue;
+    try {
+      const data = await api<SurfaceHomeDisplay>(discussionSurfacePath(room), { views: batch.map(([, entry]) =>
+        ({ message_id: entry[1], part: entry[0], ...(entry[3].expanded() ? { expanded: true } : {}) })) }, request.signal);
+      if (!active() || request.signal.aborted) return;
+      const stream = st[1];
+      if (offset === 0 && stream) {
+        let defs = st[3];
+        if (!defs) {
+          const root = stream.ownerDocument.createElement("div");
+          root.className = "discussion-display-defaults";
+          (stream.closest("[data-scroll]") ?? stream).before(root);
+          const entry: DiscussionDefaults = [root, mount(root, (input, signal) => {
+            const source = entry[2];
+            return source ? api(discussionSurfacePath(room), { ...input, views: [{ message_id: source[0], part: source[1] }] }, signal)
+              : Promise.reject(new DOMException("Message changed", "AbortError"));
+          }, { source: () => ({}), batched: true, headerOnly: true })];
+          st[3] = defs = entry;
+        }
+        defs[2] = [batch[0]![1][1], batch[0]![1][0]];
+        defs[1].paint(data, 0);
+      }
+      const viewport = stream?.closest<HTMLElement>("[data-scroll]") ?? stream;
+      const focusedRow = viewport?.ownerDocument.activeElement?.closest<HTMLElement>("[data-message]");
+      const anchor = focusedRow && inViewport(focusedRow) ? focusedRow : null;
+      const anchorTop = anchor?.getBoundingClientRect().top;
+      const painting = batch.flatMap(([row, entry], index) => visible(entry[2]) && inViewport(row) ? [[entry, index] as const] : []);
+      for (const [entry, index] of painting) {
+        entry[2].querySelector("[data-im-object-error]")?.remove();
+        entry[3].paint(data, index); entry[4] = true; entry[5] = true; entry[6] = false;
+        if (entry[3].recovery()) void entry[3].update();
+      }
+      if (viewport && anchor?.isConnected && anchorTop !== undefined) viewport.scrollTop += anchor.getBoundingClientRect().top - anchorTop;
+    } catch (error) {
+      if (request.signal.aborted || !active()) return;
+      for (const [, entry] of batch) {
+        entry[6] = true;
+        const box = paintPositionError(entry[2], error, entry[5], "data-im-object-error", "data-im-object-retry", "mw-btn mw-btn--ghost mw-btn--sm",
+          () => { entry[6] = false; entry[4] = false; box.remove(); refresh(); }, true);
+      }
+      return;
+    }
+  }
+}
+
+/** Translate visible, actual message parts into bounded reads; the shared view owns rendering and navigation. */
+export function mountDiscussionObjects(container: HTMLElement, api: DiscussionApi, mount: PositionMount, visible: (root: HTMLElement) => boolean) {
+  const entries = new Map<HTMLElement, DiscussionPartEntry[]>();
+  const st: DiscussionState = ["", null, undefined, undefined];
+  let frameId = 0, scroller: HTMLElement | null = null;
+  const docOf = () => container instanceof HTMLIFrameElement ? container.contentDocument : container.ownerDocument;
+  const schedule = () => { if (!frameId) frameId = requestAnimationFrame(() => { frameId = 0; refresh(); }); };
+  const clear = () => {
+    st[2]?.abort(); cancelAnimationFrame(frameId); frameId = 0;
+    scroller?.removeEventListener("scroll", schedule); scroller = null;
+    for (const parts of entries.values()) for (const entry of parts) { entry[3].destroy(); entry[2].remove(); }
+    st[3]?.[1].destroy(); st[3]?.[0].remove(); st[3] = undefined;
+    entries.clear(); st[1] = null;
+  };
+  const inViewport = (row: HTMLElement) => {
+    if (!st[1]?.contains(row)) return false;
+    const bounds = (st[1].closest("[data-scroll]") ?? st[1]).getBoundingClientRect(), box = row.getBoundingClientRect();
+    return box.bottom > bounds.top && box.top < bounds.bottom && box.width > 0;
+  };
+  const refresh = () => {
+    if (!st[1]?.isConnected || docOf() !== st[1].ownerDocument || container.closest("[hidden]")) { clear(); return; }
+    const rows = [...st[1].querySelectorAll<HTMLElement>("[data-message]")];
+    for (const [row, parts] of entries) if (!rows.includes(row)) {
+      for (const entry of parts) entry[3].destroy();
+      entries.delete(row);
+    }
+    const waiting: Array<[HTMLElement, DiscussionPartEntry]> = [];
+    for (const row of rows) {
+      if (!inViewport(row)) continue;
+      let parts = entries.get(row);
+      if (!parts) {
+        if (!row.dataset.message) continue;
+        parts = ensureDiscussionParts(row, st[0], api, mount);
+        entries.set(row, parts);
+      }
+      waiting.push(...parts.filter(entry => !entry[4] && !entry[6]).map(entry => [row, entry] as [HTMLElement, DiscussionPartEntry]));
+    }
+    if (!waiting.length) return;
+    st[2]?.abort(); const request = st[2] = new AbortController();
+    void runDiscussionBatches(waiting, st[0], request, st, inViewport, visible, api, mount, refresh);
+  };
+  if (container instanceof HTMLIFrameElement) container.contentWindow?.addEventListener("pagehide", clear, { once: true });
+  const bridge: DiscussionObjectBridge = {
+    send(path, body) {
+      if (!/^\/rooms\/[A-Za-z0-9_-]+\/(?:messages|threads(?:\/[A-Za-z0-9_-]+\/messages)?)$/u.test(path) || container.closest("[hidden]"))
+        return Promise.reject(new Error(uiText.text("workbench.position.send-in-discussion")));
+      return api("/im/api" + path, body);
+    },
+    search(roomId, query, signal) { return api(discussionSurfacePath(roomId), { query }, signal); },
+    update(id, node, shown) {
+      if (!shown || docOf() !== node.ownerDocument) { clear(); return; }
+      if (st[0] !== id || st[1] !== node) {
+        clear(); st[0] = id; st[1] = node;
+        scroller = node.closest<HTMLElement>("[data-scroll]") ?? node; scroller.addEventListener("scroll", schedule, { passive: true });
+      }
+      schedule();
+    },
+    clear,
+  };
+  return { bridge, clear, invalidate() {
+    st[3]?.[1].suspend();
+    for (const [row, parts] of entries) for (const entry of parts) {
+      if (inViewport(row)) entry[3].suspend(); else { entry[3].clear(); entry[5] = false; }
+      entry[4] = false; entry[6] = false;
+    }
+    refresh();
+  } };
+}
+
+// ---- shared position views controller ----------------------------------------------------------------------------------------------
 
 export type PositionView = {
   paint(data: SurfaceHomeDisplay, index?: number): void; clear(): void; destroy(): void; expanded(): boolean; suspend(): void;
@@ -20,9 +484,9 @@ export interface PositionHost {
   receipt(message: string): void;
 }
 
-export function createPositionViews(host: PositionHost) {
-  const visible = (root: HTMLElement) => root.isConnected && !root.ownerDocument.hidden && !root.closest("[hidden]")
-    && (!root.ownerDocument.defaultView?.frameElement || !root.ownerDocument.defaultView.frameElement.closest("[hidden]"));
+/** `shown`: whether the page holding the positions is shown, as its own lifetime says, so nothing here reads the page around it. */
+export function createPositionViews(host: PositionHost & { shown(): boolean }) {
+  const visible = (root: HTMLElement) => root.isConnected && !root.closest("[hidden]") && host.shown();
   const mounts = new Set<ReturnType<typeof mount>>();
   const discussionObjects = new Map<HTMLElement, ReturnType<typeof mountDiscussionObjects>>();
   function mount(root: HTMLElement, read: ReadPosition, options: PositionOptions) {
@@ -36,14 +500,18 @@ export function createPositionViews(host: PositionHost) {
     const corrections = createPositionCorrections(root, { defaults: options.defaults, headerOnly: options.headerOnly,
       send: (correct, signal) => read({ ...source(), correct, ...(expanded ? { expanded: true } : {}) }, signal), changed: host.changed, note: host.receipt });
     const suspend = () => { peek.scrub(); corrections.suspend(); };
+    const clearStateNodes = () => { root.querySelector("[data-home-position-loading]")?.remove(); root.querySelector("[data-home-position-error]")?.remove(); };
+    const paintLoading = () => {
+      if (data || root.querySelector("[data-home-position-error]") || root.querySelector("[data-home-position-loading]")) return;
+      const note = doc.createElement("p");
+      note.className = "mw-loading"; note.dataset.homePositionLoading = ""; note.setAttribute("role", "status");
+      note.textContent = uiText.text("workbench.assistant-tabs.loading"); root.replaceChildren(note);
+    };
     const paint = (value: SurfaceHomeDisplay, index = group) => {
-      peek.scrub();
-      data = value; controls.clear();
+      peek.scrub(); clearStateNodes(); data = value; controls.clear();
       const { html, overflow } = renderPositionGroup(value, index, controls, undefined, corrections.rendering(value));
       reconcileSurfaceRows(root, html + (overflow ? homeButton("expand", uiText.text("workbench.position.more", { count: overflow })) : ""), markup);
-      corrections.afterPaint();
-      options.onPaint?.();
-      void peek.refresh();
+      corrections.afterPaint(); options.onPaint?.(); void peek.refresh();
     };
     const clear = () => {
       reading?.abort(); clicking?.abort(); reading = clicking = undefined;
@@ -53,6 +521,7 @@ export function createPositionViews(host: PositionHost) {
       if (destroyed || !onShow() || (!force && (!dirty || reading))) return;
       reading?.abort(); peek.scrub();
       const task = reading = new AbortController();
+      if (!data) paintLoading();
       try {
         const recovery = corrections.recovery();
         const value = await read<SurfaceHomeDisplay>({ ...source(), ...(expanded ? { expanded: true } : {}), ...(recovery ? { recovery } : {}) }, task.signal);
@@ -61,9 +530,10 @@ export function createPositionViews(host: PositionHost) {
         const following = expand === doc.activeElement ? root.querySelectorAll("[data-home-row]").length : -1;
         paint(value); dirty = false;
         if (following >= 0 && doc.activeElement === doc.body) root.querySelectorAll("[data-home-row]")[following]?.querySelector<HTMLElement>("button,summary")?.focus();
-      } catch {
+      } catch (error) {
         if (task.signal.aborted || reading !== task) return;
-        clear();
+        dirty = true; clearStateNodes();
+        paintPositionError(root, error, Boolean(data), "data-home-position-error", "data-home-position-retry", "mw-btn mw-btn--secondary mw-btn--sm", () => void update(true));
       } finally { if (reading === task) reading = undefined; }
     };
     async function open(click: HomeControl, focus: HTMLElement) {
@@ -74,12 +544,13 @@ export function createPositionViews(host: PositionHost) {
         const result = await read({ ...source(), click, ...(expanded ? { expanded: true } : {}) }, task.signal);
         if (task.signal.aborted || clicking !== task || !visible(root)) return;
         if (navigate(result)) { peek.close(false); options.onNavigate?.(); }
-      } catch {
-        if (!task.signal.aborted && clicking === task) await update();
-      } finally { focus.removeAttribute("aria-busy"); if (clicking === task) clicking = undefined; }
+      } catch { if (!task.signal.aborted && clicking === task) await update(); }
+      finally { focus.removeAttribute("aria-busy"); if (clicking === task) clicking = undefined; }
     }
     const onClick = (event: Event) => {
-      const hit = (event.target as Element)?.closest<HTMLElement>("[data-home-control],[data-presentation-action],.mw-presentation__row-title[aria-haspopup]");
+      const target = event.target instanceof Element ? event.target : null;
+      if (target?.closest("[data-home-position-retry]") && root.contains(target)) { void update(true); return; }
+      const hit = target?.closest<HTMLElement>("[data-home-control],[data-presentation-action],.mw-presentation__row-title[aria-haspopup]");
       if (!hit || !root.contains(hit)) return;
       const key = hit.dataset.homeControl ?? hit.dataset.presentationAction ?? hit.closest<HTMLElement>("[data-home-row-peek]")?.dataset.homeRowPeek;
       if (!key) return;
@@ -103,9 +574,8 @@ export function createPositionViews(host: PositionHost) {
     if (!options.batched) mounts.add(entry);
     return entry;
   }
-  function discussion(container: HTMLElement, api: Parameters<typeof mountDiscussionObjects>[1]) {
-    const previous = discussionObjects.get(container);
-    previous?.clear();
+  function discussion(container: HTMLElement, api: DiscussionApi) {
+    discussionObjects.get(container)?.clear();
     const mounted = mountDiscussionObjects(container, api, mount, visible);
     discussionObjects.set(container, mounted);
     return mounted.bridge;

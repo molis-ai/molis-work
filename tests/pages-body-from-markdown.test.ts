@@ -7,7 +7,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { bindActionClient, type ActionAudience, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { pagesActions, PAGES_ACTION_PERMISSIONS, PAGES_PLUGIN_ID, blocksFromMarkdown, pagesNodeJSON } from "@molis-ai/molis-work-plugin-pages";
+import { pagesActions, PAGES_ACTION_PERMISSIONS, PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
 import { MolisWorkLocalHost, molisWorkHostProjectReference, initializeProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
@@ -26,18 +26,23 @@ async function fixture(run: (f: { as(audience: ActionAudience): ReturnType<typeo
   } finally { await host.close(); await rm(home, { recursive: true, force: true }); }
 }
 
-test("RAC-615 the body the action returns is the one Pages' own Markdown reader makes; text it cannot read as structure becomes paragraphs", async () => {
+test("RAC-615 the action returns the document a Markdown text describes; text without structure becomes one paragraph", async () => {
   await fixture(async ({ as }) => {
+    type Block = { type: string; text?: string; content?: Block[] };
+    const seen = (block: Block): unknown => block.type === "text" ? block.text : [block.type, ...(block.content ?? []).map(seen)];
+    const p = (text: string) => ["paragraph", text];
     const markdown = "# Title\n\n- one\n- two\n\n| a | b |\n| - | - |\n| 1 | 2 |\n\nplain closing line\n";
-    const blocks = blocksFromMarkdown(markdown);
-    assert.ok(blocks, "the sample is structured text");
     const { body } = await as("user").invoke(pagesActions.bodyFromMarkdown, { markdown });
-    assert.deepEqual(body, { type: "doc", content: blocks.map(pagesNodeJSON) });
+    assert.deepEqual((body.content as Block[]).map(seen), [
+      ["heading", "Title"],
+      ["bullet_list", ["list_item", p("one")], ["list_item", p("two")]],
+      ["table", ["table_row", ["table_header", p("a")], ["table_header", p("b")]], ["table_row", ["table_cell", p("1")], ["table_cell", p("2")]]],
+      p("plain closing line"),
+    ]);
     // A body with the document shape the importer takes, so the first-run flow can hand it straight to `importDocuments`.
     const plain = "no structure here, just a sentence";
-    const expected = blocksFromMarkdown(plain);
     const converted = (await as("user").invoke(pagesActions.bodyFromMarkdown, { markdown: plain })).body;
-    assert.deepEqual(converted, { type: "doc", content: expected ? expected.map(pagesNodeJSON) : [{ type: "paragraph", content: [{ type: "text", text: plain }] }] });
+    assert.deepEqual(converted, { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: plain }] }] });
   });
 });
 
@@ -84,12 +89,12 @@ test("RAC-617 a text that converts to more than one document holds gets pages.bo
     // Twenty-five thousand one-letter headings: a short text whose body is far over a document's 1,500,000 characters.
     const markdown = "# a\n\n".repeat(25_000);
     assert.ok(markdown.length < 1_000_000, "within what the action reads");
-    await assert.rejects(as("user").invoke(pagesActions.bodyFromMarkdown, { markdown }), { code: "pages.body_too_large" });
+    await assert.rejects(as("user").invoke(pagesActions.bodyFromMarkdown, { markdown }), { code: "pages.body_too_large", text_key: "pages.error.body-too-large", text_args: { limit: 1_500_000 } });
     // Under the limit it converts, and the result never passes it.
     const { body } = await as("user").invoke(pagesActions.bodyFromMarkdown, { markdown: "# a\n\n".repeat(5_000) });
     assert.ok(JSON.stringify(body).length <= 1_500_000);
     // Over what the action reads at all, the input is refused before anything is converted.
-    await assert.rejects(as("user").invoke(pagesActions.bodyFromMarkdown, { markdown: "a".repeat(1_000_001) }), { code: "pages.body_too_large", message: /Markdown.*1,000,000/ });
+    await assert.rejects(as("user").invoke(pagesActions.bodyFromMarkdown, { markdown: "a".repeat(1_000_001) }), { code: "pages.body_too_large", text_key: "pages.error.markdown-too-large", text_args: { limit: 1_000_000 } });
     await assert.rejects(as("user").invoke(pagesActions.bodyFromMarkdown, { markdown: "" }), { code: "actions.input_invalid" });
   });
 });

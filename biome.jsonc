@@ -19,9 +19,9 @@
     // .claude/worktrees/, and `pnpm lint` there would check 0 files (Biome 2.5.14).
     // "!!tooling/gates/lint/ci" is there for the same reason: the blocking rules keep their own root configuration.
     "includes": [
-      "apps/**/*.{ts,mts,mjs}", "horizontal/**/*.{ts,mts,mjs}", "modules/**/*.{ts,mts,mjs}", "packages/**/*.{ts,mts,mjs}",
-      "plugins/**/*.{ts,mts,mjs}", "server/**/*.{ts,mts,mjs}", "tooling/**/*.{ts,mts,mjs}", "tests/**/*.{ts,mts,mjs}",
-      "scripts/**/*.{ts,mts,mjs}", "examples/**/*.{ts,mts,mjs}",
+      "apps/**/*.{ts,mts,mjs,js,cjs}", "horizontal/**/*.{ts,mts,mjs,js,cjs}", "modules/**/*.{ts,mts,mjs,js,cjs}", "packages/**/*.{ts,mts,mjs,js,cjs}",
+      "plugins/**/*.{ts,mts,mjs,js,cjs}", "server/**/*.{ts,mts,mjs,js,cjs}", "tooling/**/*.{ts,mts,mjs,js,cjs}", "tests/**/*.{ts,mts,mjs,js,cjs}",
+      "scripts/**/*.{ts,mts,mjs,js,cjs}", "examples/**/*.{ts,mts,mjs,js,cjs}",
       "!**/*.d.ts", "!**/node_modules", "!**/dist", "!!.claude", "!!tooling/gates/lint/ci"
     ],
     "maxSize": 4000000
@@ -50,7 +50,8 @@
         "noExplicitAny": "error",
         // Leftover debug output. Programs whose job is to print are switched off below, by directory.
         "noConsole": "error",
-        "noDebugger": "error"
+        "noDebugger": "error",
+        "noAlert": "error"
       }
     }
   },
@@ -58,7 +59,7 @@
   "overrides": [
     {
       // Command-line programs and repository scripts: printing is what they do.
-      "includes": ["scripts/**", "apps/cli/**", "apps/desktop/launchers/**", "tooling/plugin-cli/**"],
+      "includes": ["scripts/**", "apps/local-host/src/cli-protocol.ts", "apps/desktop/launchers/**", "tooling/plugin-cli/**"],
       "linter": { "rules": { "suspicious": { "noConsole": "off" } } }
     }
   ]

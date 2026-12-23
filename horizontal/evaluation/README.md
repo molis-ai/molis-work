@@ -1,40 +1,54 @@
-# 基于真实工作记录的端到端评测
+# End-to-end evaluation based on real work records
 
-评测服务（`system.evaluation`）：基于采集层（`system.observation`）公开动作读取真实工作记录、证据快照、覆盖登记与样本留存，执行冻结样本判定、六阶段跨版本对比、隔离回放、人工复查追加与按用途分桶的指标汇总。
+The evaluation service (`system.evaluation`). It reads real work records, evidence snapshots, coverage registrations and sample holds through the public actions of the collection layer (`system.observation`). It runs frozen-sample verdicts, six-stage cross-version comparison, isolated replay, appended human review, and metric summaries bucketed by purpose.
 
-包名：`@molis-ai/molis-work-service-evaluation`。工作区内部包，供开发与 CI 评测用：Host 默认不装配（`BLIND-26`），只在评测脚本（`MolisWorkLocalHost` 的 `evaluation: true`）或环境变量 `MOLIS_WORK_ENABLE_EVALUATION=1` 时才挂上服务与 `evaluation.*` 动作。
+Package name: `@molis-ai/molis-work-service-evaluation`. A workspace-internal package, used for development and CI evaluation: the Host does not assemble it by default (`BLIND-26`). It mounts the service and the `evaluation.*` actions only when an evaluation script sets `evaluation: true` on `MolisWorkLocalHost` or the environment variable `MOLIS_WORK_ENABLE_EVALUATION=1` is set.
 
-## 从哪里读代码
+## Where to read the code
 
-公开入口是 [src/index.ts](src/index.ts)。
+The public entry is [src/index.ts](src/index.ts).
 
-| 文件 | 用途 |
+| File | Purpose |
 | --- | --- |
-| [src/service.ts](src/service.ts) | `EvaluationService`：全部 `evaluation.*@1` 公开动作、懒打开与项目删除清理入口 |
-| [src/run-executor.ts](src/run-executor.ts) | 单次评测运行编排：读取／回放采集、规则判定、未知原因归拢与留存衔接 |
-| [src/observation-bridge.ts](src/observation-bridge.ts) | 经 `ActionClient` 调用 `system.observation`（`use: "evaluation"`）读取记录、证据、覆盖与管理留存 |
-| [src/store.ts](src/store.ts) | 评测的表在 Home 块 `observation`（`<Home>/observation/observation.db`）里的读写，每次调用借用一次：样本版本冻结校验、运行入库、人工复查追加 |
-| [src/rules.ts](src/rules.ts) | 三类判定规则引擎（确定性检查、带标识与版本的评估器、人工对照标准）及证据追溯指针 |
-| [src/unknown-and-funnel.ts](src/unknown-and-funnel.ts) | 覆盖缺口与窗口未完转化为 `unknown`、呈现→查看→采用→返工分阶段漏斗计数与运行条件提取 |
-| [src/comparison-and-metrics.ts](src/comparison-and-metrics.ts) | 跨版本六阶段对比（`understanding`～`delivery`）与按 `tuning`／`validation` 分桶的群体指标汇总 |
-| [src/replay.ts](src/replay.ts) | 隔离回放执行器：进入 `replay` 来源作用域并阻断外部发送与连接器副作用 |
-| [src/errors.ts](src/errors.ts) | `evaluation.*` 动作错误码工厂 |
-| [src/schema.ts](src/schema.ts) | 评测的表 `EVALUATION_HOME_TABLES`（块 `observation`，可重复执行的建表语句，无版本）与删项目时删的行（`forgetProject`） |
+| [src/service.ts](src/service.ts) | `EvaluationService`: all `evaluation.*@1` public actions, lazy open, and the project-deletion cleanup entry |
+| [src/run-executor.ts](src/run-executor.ts) | Orchestrates one evaluation run: reading or isolated replay (`externalEffectOf`, `replay` source scope blocking outbound sends and connector side effects), live bench execution (`EvaluationBench`, `EvaluationBenchFailure`), rule verdicts, gathering unknown reasons, and handing over to retention |
+| [src/observation-bridge.ts](src/observation-bridge.ts) | Calls `system.observation` through `ActionClient` (`use: "evaluation"`) to read records, evidence and coverage, manage holds, and draft samples from finished rounds (`draftSample`) |
+| [src/store.ts](src/store.ts) | Reads and writes the evaluation tables in the Home block `observation` (`<Home>/observation/observation.db`), borrowed once per call: sample-version freeze check, shared cursor pagination, storing runs, appended human review, and `forgetPluginQuestions` |
+| [src/rounds.ts](src/rounds.ts) | `EvaluationRounds`: background question rounds and their SQLite persistence helpers (`evaluation_rounds`) |
+| [src/rules.ts](src/rules.ts) | The rule engine for three kinds of verdict (deterministic checks, evaluators with an id and version, human reference standards), model judge trial execution, and evidence trace pointers |
+| [src/unknown-and-funnel.ts](src/unknown-and-funnel.ts) | Turns coverage gaps and unfinished windows into `unknown`, reads the uniformly summarized result as a funnel, sums run cost/usage, and extracts run conditions |
+| [src/comparison-and-metrics.ts](src/comparison-and-metrics.ts) | Six-stage cross-version comparison (`understanding` to `delivery`), population metric summaries bucketed by `tuning` and `validation`, and improvement experiment scoring (`scoreExperiment`) |
+| [src/schema.ts](src/schema.ts) | The evaluation tables `EVALUATION_HOME_TABLES` (block `observation`, re-runnable create-table statements, no version), `forgetProject`, and the `evaluationErrors` factory for `evaluation.*` actions |
+| [src/harness/index.ts](src/harness/index.ts) | Isolated evaluation Home guard (`isolatedEvalHome`, `refuseProductHome`, `EvaluationHomeRefused`) and local loopback stand-in model server (`startStandInModelServer`, `standInRequest`, `judgedIn`, `judgeAnswer`) |
+| [src/bank/index.ts](src/bank/index.ts) | Shipped evaluation question sets (`board`, `report`, `tool`, `proof`, and pending stubs) exporting `EVALUATION_BANK` and `EVALUATION_BANK_TITLES`, plus re-exports for the frozen regression banks and readiness gate |
+| [src/bank/skl17-regression.ts](src/bank/skl17-regression.ts) | Frozen `SKL-17` (0/10 skill-routing baseline) regression bank and deterministic scorer (`SKL17_FROZEN_SAMPLES`, `scoreSkl17Case`, `scoreSkl17Bank`) |
+| [src/bank/cui91-3-regression.ts](src/bank/cui91-3-regression.ts) | Frozen `91-3` (10/27 = 37.0% conversation-execution baseline) regression bank and deterministic scorer (`CUI91_3_FROZEN_SAMPLES`, `scoreCui91_3Case`, `scoreCui91_3Bank`) |
+| [src/bank/readiness-gate.ts](src/bank/readiness-gate.ts) | Hard pre-`115`/`117` readiness gate (`PRE_115_117_GATE_THRESHOLDS`, `PRE_115_117_LIVE_MODEL_STATUS`, `PRE_115_117_BASELINE_GATE_RECORD`, `evaluatePre115117ReadinessGate`) |
 
-设计与取舍见 [specs/observation-collection/evaluation-path-design.md](../../specs/observation-collection/evaluation-path-design.md)。
+For the design and trade-offs, see [specs/observation-collection/evaluation-path-design.md](../../specs/observation-collection/evaluation-path-design.md).
 
-交付判定可以用 `evidence_source` 固定事实及正文角色。模型回复只在 `agent.reply` 的 `reply` 正文里核对词语。运行的执行和完成数按项目、安装、事实主人和工作引用去重。定时会话的工作引用来自 Schedule 保存的结果轮次。同一件交付被不同样本引用或重复评测，在汇总漏斗中只计一次。呈现和选择按工作与候选分开统计，采用和撤回按主人回执识别。`excluded_execution_runs` 统计缺少执行与完成身份依据的运行。汇总经工作记录的评测用途重读本轮回放回执或逐项预期所引的记录。六个互动阶段分别按已查实的身份去重。某阶段的原次数超过能查实的身份数时，汇总保留剩余次数，并在 `funnel_totals.unattributed_interactions` 单列这部分。各阶段的总数减去这部分，就是有身份依据且已跨运行去重的数量。
+## Frozen pre-`115`/`117` regression banks and readiness gate (`3C #24`)
 
-指标中的 `selected_sample_count` 包含窗口结束前已登记、目前仍可用的样本以及窗口内评过、之后移除的样本。`sample_count` 是该窗评过的不同样本数，`denominator`、`evaluable_count` 和 `verdict_counts` 按评测尝试计，`work_outcome_counts` 汇总各次运行读到的原始记录结局。
+To prevent batches `115` and `117` from advancing on unverified or stubbed baselines, the two historical failure sets are frozen beside `EVALUATION_BANK` (kept separate from the four UI-selectable sets `board`, `report`, `tool`, and `proof` so `EVALUATION_SETS` and `EVALUATION_BANK` stay unchanged):
 
-## 当前限制
+- **`SKL-17` skill-routing bank** (`SKL17_FROZEN_SAMPLES`, 10 cases from [specs/prologue-strategies/evidence/skl17-2026-12-14-minimax-m3.json](../../specs/prologue-strategies/evidence/skl17-2026-12-14-minimax-m3.json), MiniMax-M3): `0/10` recorded overall pass (`7/10` completed, `2` failed, `1` stuck in `waiting-review`, `5/10` invalid receipts, `7/8` positive target reads by full ref, `1/2` unsigned NDA avoided, `1` English reply to a Chinese prompt on `unsigned@pos2`).
+- **`91-3` conversation-execution bank** (`CUI91_3_FROZEN_SAMPLES`, 12 cases / 30 trials from [specs/conversation-execution-ui/spec.md](../../specs/conversation-execution-ui/spec.md#L286-L315), local commit `7a43ae99d7`, `minimax-m4`): `10/27` (`37.0%`) core usable (`10` partial, `0` wrong, `7` undelivered), `0/12` weekly-report usable (`5` partial, `7` undelivered), `0/1` `600px` split-pane weekly-report usable, `15` non-informative paragraphs; never rerun after `62-1A`.
+- **Hard readiness gate** (`evaluatePre115117ReadinessGate`, `PRE_115_117_BASELINE_GATE_RECORD`): requires `execution_kind: "live_model"`, `10/10` SKL-17 pass with valid receipts and zero language mismatches, `>= 27` 91-3 core trials with `>= 80%` usable rate, `>= 75%` weekly-report usable rate, usable `600px` weekly-report draft, `0` wrong outputs, and `0` non-informative paragraphs. Simulated/stub runs and missing observations always remain `blocked` (missing observations score as `unknown`, never `passed`).
 
-- 证据快照按每页 100 条记录调用 `observation.evidence.list` 批量解封（BL-evaluation-read-cost）；记录查询本身按 500 条分页，默认读完整个样本。
-- 隔离回放严格按动作声明的 `effect`／`external`／MCP 写／网络或连接器写权限阻断外部副作用，并对未声明动作 fail-closed 拒绝（不靠能力名正则猜测）；场景内的本地业务写按设计要在隔离临时项目里做，不能把“外部无副作用”理解成“任何写都不发生”。
+**Live-model `HEAD` rerun status**: **Not run (no live model API key is configured in the environment, and reading `~/.molis-work` is forbidden)**. The checked environment variables (`LIVE_KEY`, `LIVE_BASE_URL`, `LIVE_MODEL`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `MINIMAX_API_KEY`, `GEMINI_API_KEY`, `DEEPSEEK_API_KEY`) are all unset, so `PRE_115_117_BASELINE_GATE_RECORD.status` remains `"blocked"` (`live_model_status.status: "unrun"`).
 
-## 本地开发
+A delivery verdict can pin facts and body roles with `evidence_source`. A model reply is checked for words only in the `reply` body of `agent.reply`. Every funnel stage is counted by the collection layer's `observation.records.summarize`; this package does not list its own stages, owners or dedup rules. Execution and completion counts are deduplicated by project, install, fact owner and work reference. The work reference of a scheduled session comes from the result turn saved by Schedule. The same delivery, cited by different samples or evaluated repeatedly, counts once in the summarized funnel. Presentation and selection are counted separately by work and candidate; adoption and withdrawal are identified by the owner's receipt. `excluded_execution_runs` counts runs that lack the identity evidence for execution and completion. The summary rereads, through the work records' evaluation use, the records cited by this turn's replay receipts or by item-by-item expectations. Each of the six interaction stages is deduplicated by verified identity. When a stage's raw count is larger than the number of identities that can be verified, the summary keeps the remaining count and lists it separately in `funnel_totals.unattributed_interactions`. A stage's total minus that part is the number that has identity evidence and is already deduplicated across runs.
 
-以下命令在**仓库根目录**执行，使用 Node.js 24.15+ 与仓库配置的 pnpm。
+In the metrics, `selected_sample_count` includes samples that were registered before the window ended and are still available, and samples that were evaluated inside the window and removed afterwards. `sample_count` is the number of distinct samples evaluated in that window. `denominator`, `evaluable_count` and `verdict_counts` count evaluation attempts. `work_outcome_counts` sums the raw record outcomes read in each run.
+
+## Current limits
+
+- Evidence snapshots are unsealed in batches by calling `observation.evidence.list` at 100 records per page (BL-evaluation-read-cost); the record query itself pages at 500 records and by default reads the whole sample.
+- Isolated replay blocks external side effects strictly by each action's declared `effect`, `external`, MCP write, and network or connector write permission, and refuses actions that declare none (fail-closed; it does not guess from action-name regexes). By design, local business writes inside a scene happen in an isolated temporary project; "no external side effects" must not be read as "no write of any kind happens".
+
+## Local development
+
+Run these commands from the **repository root**, with Node.js 24.15+ and the pnpm the repository configures.
 
 ```bash
 pnpm --filter @molis-ai/molis-work-service-evaluation run build
@@ -44,20 +58,20 @@ pnpm --filter @molis-ai/molis-work-service-evaluation run build
 node scripts/run-tests.mjs tests/evaluation-service.test.ts tests/security-invariants-evaluation.test.ts
 ```
 
-## 开发要求
+## Development requirements
 
-- 负责：Home 块 `observation` 里的 `evaluation_samples`、`evaluation_runs`、`evaluation_reviews`（由宿主名单 `HOME_DATABASE_TABLES` 登记；不开自己的库，宿主启动时不为评测开库，存储按调用借用），以及 `evaluation.samples.{put,list,remove}@1`、`evaluation.runs.{execute,get,list,compare}@1`、`evaluation.reviews.record`、`evaluation.metrics.summarize` 九个动作、隔离回放外部副作用门卫与删项目时的评测记录清理。
-- 不负责：原始工作记录、证据密文、覆盖登记与样本留存本身（归 `horizontal/observation`）；任何插件业务事实与成果库（归各自事实主人）；模型执行核（归 `horizontal/agent-host`）。
-- 公开入口：`@molis-ai/molis-work-service-evaluation`（`src/index.ts`）；合同 `@molis-ai/molis-work-contracts/services/evaluation`。
-- 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-plugin-sdk`、`@molis-ai/molis-work-storage`。依赖方向只向下：不 import `apps/`、任何插件包或另一个横向服务的实现（隔离回放作用域由宿主通过 `runInReplayScope` 端口注入）。
-- 不变量：
-  - 只经公开动作读取采集层：读取记录、证据、覆盖与管理样本留存一律经注入的 `ActionClient` 调用 `observation.records.query`、`observation.evidence.list`、`observation.coverage.get`、`observation.holds.{put,release}@1` 并传 `use: "evaluation"`，绝不直连 `observation/observation.db`（安全不变量 `S-evaluation-isolation`）。
-  - 样本版本冻结不可变（`PWA-54`）：同一 `(sample_id, version)` 写入不同预期、窗口或基线条件拒 `evaluation.sample_version_immutable`；调优（`tuning`）与独立验证（`validation`）分开汇总与对比，不得混算。
-  - 未知与失败严格区分（`OCL-08`、`OCL-14`、`PWA-55`、`PWA-56`）：到期清理、暂停记录、插件清除、记录丢失、证据缺失、观察窗口未结束、未向用户曝光及待人工复查一律报 `verdict: "unknown"` 与结构化 `unknown_reasons`，不归入 `failed` 或 `passed`。
-  - 人工复查追加不覆盖自动结论、不回写历史事实（`PWA-52`、`OCL-17`）：`evaluation.reviews.record` 只向 `evaluation_reviews` 追加记录并更新 `effective_verdict`（保留 `automated_verdict`），绝不改动采集层记录或插件业务表。
-  - 隔离回放阻断外部副作用（`PWA-53`、`OCL-13`、`EC-18`）：`isolated_replay` 运行在 `source_class: "replay"` 作用域内，严格按声明效果拒绝 `effect: "external_send"`、`external: true` 非只读、外部 MCP 写、网络／连接器写动作，以及未声明／无法核验效果的动作（`evaluation.replay_external_effect_blocked`），不混入真实工作查询与统计。
-  - 普通 Home 不装配评测（`BLIND-26`）：没有 `system.evaluation` 提供方、不列 `evaluation.*` 动作、不为评测建任何东西；装配后存储也只在首次调用 `evaluation.*@1` 时借用 `observation` 块。删除项目时清除该项目关联的样本、运行与人工复查记录（没装配时由 `observation` 块的通用删项目步骤清）。
-- 改动后必跑：`node scripts/run-tests.mjs tests/evaluation-service.test.ts tests/security-invariants-evaluation.test.ts`
-- 相关手册：[docs/horizontal/evaluation.md](../../docs/horizontal/evaluation.md)；通用要求见 [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../docs/system/DEVELOPMENT-REQUIREMENTS.md)。
+- Owns: offline evaluation based on the collection layer's public actions, independent question-setting and answering rounds, human review, metric summaries, the guard against external side effects in isolated replay, and cleaning up evaluation records when a project is deleted (the evaluation tables are registered in the `observation` block of the Host's `HOME_DATABASE_TABLES` and borrowed per call; the full table structure and the list of `evaluation.*` public actions are defined by [evaluation.ts](../../packages/contracts/src/services/evaluation.ts) and [docs/horizontal/evaluation.md](../../docs/horizontal/evaluation.md)).
+- Does not own: raw work records, evidence ciphertext, coverage registrations and sample holds themselves (they belong to `horizontal/observation`); any plugin's business facts and the Artifacts library (they belong to their own fact owners); the model execution core (it belongs to `horizontal/agent-host`).
+- Public entry: `@molis-ai/molis-work-service-evaluation` (`src/index.ts`); contract `@molis-ai/molis-work-contracts/services/evaluation`.
+- Depends on: `@molis-ai/molis-work-contracts`, `@molis-ai/molis-work-plugin-sdk`, `@molis-ai/molis-work-storage`. Dependencies point only downward: it does not import `apps/`, any plugin package or the implementation of another horizontal service (the Host injects the isolated replay scope through the `runInReplayScope` port).
+- Invariants:
+  - It reads the collection layer only through public actions: reading records, evidence and coverage and managing sample holds always go through the injected `ActionClient`, calling `observation.records.query`, `observation.evidence.list`, `observation.coverage.get` and `observation.holds.{put,release}@1` with `use: "evaluation"`. It never connects directly to `observation/observation.db` (security invariant `S-evaluation-isolation`).
+  - A frozen sample version is immutable (`PWA-54`): writing a different expectation, window or baseline condition under the same `(sample_id, version)` is refused with `evaluation.sample_version_immutable`. Tuning (`tuning`) and independent validation (`validation`) are summarized and compared separately and must not be mixed.
+  - Unknown and failed are kept strictly apart (`OCL-08`, `OCL-14`, `PWA-55`, `PWA-56`): expired cleanup, paused recording, plugin purge, lost records, missing evidence, an observation window that has not ended, not shown to the person, and awaiting human review are always reported as `verdict: "unknown"` with structured `unknown_reasons`, and never counted as `failed` or `passed`.
+  - An appended human review does not overwrite the automated result and does not write back to historical facts (`PWA-52`, `OCL-17`): `evaluation.reviews.record` only appends a record to `evaluation_reviews` and updates `effective_verdict` (keeping `automated_verdict`). It never changes collection-layer records or plugin business tables.
+  - Isolated replay blocks external side effects (`PWA-53`, `OCL-13`, `EC-18`): an `isolated_replay` run executes inside the `source_class: "replay"` scope. By declared effect, it strictly refuses `effect: "external_send"`, non-read-only `external: true`, external MCP writes, network or connector write actions, and actions whose effect is undeclared or cannot be verified (`evaluation.replay_external_effect_blocked`). It does not mix into real-work queries and statistics.
+  - An ordinary Home does not assemble evaluation (`BLIND-26`): there is no `system.evaluation` provider, no `evaluation.*` actions are listed, and nothing is built for evaluation. Once assembled, storage also borrows the `observation` block only on the first call to `evaluation.*@1`. When a project is deleted, the samples, runs and human review records tied to that project are cleared (when evaluation is not assembled, the `observation` block's generic project-deletion step clears them).
+- Run after a change: `node scripts/run-tests.mjs tests/evaluation-service.test.ts tests/security-invariants-evaluation.test.ts`
+- Related handbooks: [docs/horizontal/evaluation.md](../../docs/horizontal/evaluation.md); for the general requirements see [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../docs/system/DEVELOPMENT-REQUIREMENTS.md).
 
 Evaluation samples retain the complete expectations, variations, candidate references and pinned record IDs supplied by the caller. Observation reads follow their continuation until the requested window is complete.

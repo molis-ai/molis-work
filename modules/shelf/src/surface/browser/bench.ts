@@ -1,30 +1,12 @@
-import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { renderBar } from "./bar.js";
+import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { joinClips, saveSettings, showAdmissionError } from "./admit.js";
 import { fillConfirm } from "./confirm.js";
-import { closest } from "./dom.js";
-import { showActionComposer, saveSettings } from "./composer.js";
-import { flushEdit, stopEdit } from "./edit.js";
-import { joinClips } from "./clips.js";
-import { chosenOption, hiddenActions, items, recipeForAct, shortcutFor } from "./model.js";
-import { expandShelfStage, paintPreview, syncShelfStage } from "./preview.js";
-import { paintLists } from "./rows.js";
-import { post } from "./request.js";
-import { applySnapshot } from "./snapshot.js";
-import type { ShelfPage, SnapshotAnswer } from "./types.js";
+import { closest, post } from "./dom.js";
+import { chosenOption, items, recipeForAct, renderBar, shortcutFor, type ShelfPage, type SnapshotAnswer } from "./model.js";
+import { expandShelfStage, flushEdit, paintPreview, stopEdit, syncShelfStage } from "./preview.js";
+import { applySnapshot, paintLists } from "./rows.js";
 
 type Handler = (page: ShelfPage, event: Event) => boolean | Promise<boolean>;
-
-/** Opening or closing the dialog for a new action. */
-const composerClick: Handler = async (page, event) => {
-  if (closest(event, "[data-shelf-new-action]")) { await showActionComposer(page); return true; }
-  if (closest(event, "[data-shelf-create-cancel]")) {
-    page.composingAction = false;
-    paintPreview(page);
-    syncShelfStage(page);
-    return true;
-  }
-  return false;
-};
 
 /** Back to the lists: nothing is chosen, the stage folds. */
 const collapseClick: Handler = async (page, event) => {
@@ -44,10 +26,15 @@ const collapseClick: Handler = async (page, event) => {
     back.disabled = false;
     if (editor) editor.readOnly = false;
   }
-  Object.assign(page, { composingAction: false, selected: null, selection: new Set(), selClip: null, clipSelection: new Set(), selectedChild: null, pending: null, compare: false, editing: false });
+  const current = page.selected?.item_id ?? page.selClip?.clip_id;
+  const child = page.selectedChild?.relative;
+  Object.assign(page, { selected: null, selection: new Set(), selClip: null, clipSelection: new Set(), selectedChild: null, pending: null, compare: false, editing: false });
   expandShelfStage(page, false);
   paintLists(page);
   paintPreview(page);
+  const previous = [...page.directory.querySelectorAll<HTMLElement>("[role=option]")].find(row =>
+    (row.dataset.shelfItem ?? row.dataset.shelfClip) === current && row.dataset.shelfChild === child);
+  (previous ?? page.search)?.focus({ preventScroll: true });
   return true;
 };
 
@@ -94,20 +81,22 @@ const hiddenActionClick: Handler = async (page, event) => {
   const restore = closest(event, "[data-shelf-restore-act]")?.dataset.shelfRestoreAct;
   const slot = hide || restore;
   if (!slot) return false;
-  const next = new Set(hiddenActions(page));
-  if (hide) next.add(slot);
-  else next.delete(slot);
-  try { await saveSettings(page, { hidden_actions: [...next] }); }
-  catch (error) { if (page.lifetime.alive) page.stickyHint = messageOf(error); }
+  try { await saveSettings(page, now => ({ hidden_actions: [...now.hidden_actions.filter(entry => entry !== slot), ...(hide ? [slot] : [])] })); }
+  catch (error) { if (page.lifetime.alive && !isAbort(error)) page.stickyHint = { error }; }
   renderBar(page, page.lastBarKind);
   return true;
 };
 
 const pickClick: Handler = async (page, event) => {
+  if (closest(event, "[data-shelf=directory]")) return false;
   if (closest(event, "[data-shelf-pick]") || closest(event, "[data-shelf-act=pick]")) { page.fileInput?.click(); return true; }
   if (!closest(event, "[data-shelf-sample]")) return false;
-  const payload = await post<SnapshotAnswer>(page, "/sample");
-  applySnapshot(page, payload.snapshot, payload.item?.item_id);
+  try {
+    const payload = await post<SnapshotAnswer>(page, "/sample");
+    applySnapshot(page, payload.snapshot, payload.item?.item_id);
+  } catch (error) {
+    showAdmissionError(page, error);
+  }
   return true;
 };
 
@@ -128,7 +117,10 @@ const actClick: Handler = async (page, event) => {
   const shortcut = slot.startsWith("shortcut:") ? shortcutFor(page, slot) : null;
   const recipe = !shortcut && act ? recipeForAct(page, slot) : null;
   if ((shortcut || recipe) && page.selected && !page.selClip) {
-    if (page.editing) await stopEdit(page);
+    if (page.editing) {
+      try { await stopEdit(page); }
+      catch { page.preview.querySelector<HTMLTextAreaElement>("[data-shelf-editor]")?.focus(); return true; }
+    }
     page.pending = recipe ? { recipe: recipe.recipe, option: chosenOption(page, recipe), shortcut: null } : { recipe: "shortcut", option: null, shortcut };
     page.stage.classList.add("is-confirm");
     fillConfirm(page);
@@ -136,17 +128,24 @@ const actClick: Handler = async (page, event) => {
     renderBar(page, page.lastBarKind);
     return true;
   }
-  if (slot === "use" && page.selected) {
-    const payload = await post<SnapshotAnswer>(page, "/items/" + encodeURIComponent(page.selected.item_id) + "/use-material");
-    applySnapshot(page, payload.snapshot, payload.item?.item_id);
-  } else if (slot === "join") {
-    const ids = page.clipSelection.size ? [...page.clipSelection] : (page.selClip ? [page.selClip.clip_id] : []);
-    if (ids.length) await joinClips(page, ids);
+  try {
+    if (slot === "use" && page.selected) {
+      const payload = await post<SnapshotAnswer>(page, "/items/" + encodeURIComponent(page.selected.item_id) + "/use-material");
+      applySnapshot(page, payload.snapshot, payload.item?.item_id);
+    } else if (slot === "join") {
+      const ids = page.clipSelection.size ? [...page.clipSelection] : (page.selClip ? [page.selClip.clip_id] : []);
+      if (ids.length) await joinClips(page, ids);
+    }
+  } catch (error) {
+    if (page.lifetime.alive && !isAbort(error)) {
+      page.stickyHint = { error };
+      renderBar(page, page.lastBarKind);
+    }
   }
   return true;
 };
 
-const HANDLERS: readonly Handler[] = [composerClick, collapseClick, retryClick, sourceClick, moreClick, hiddenActionClick, pickClick, choiceClick, actClick];
+const HANDLERS: readonly Handler[] = [collapseClick, retryClick, sourceClick, moreClick, hiddenActionClick, pickClick, choiceClick, actClick];
 
 /** Clicks outside the directory run through the handlers in turn; the first that takes it ends the turn. */
 export async function benchClick(page: ShelfPage, event: Event): Promise<void> {

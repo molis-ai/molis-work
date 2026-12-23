@@ -9,16 +9,20 @@
  *
  * The policy is `network-forwarder-core.ts`. This process gives it the system resolver and plain TCP connects, listens on numeric
  * loopback (S-01) and, on request, on a private Unix socket. It answers the Host's `issue` and `revoke` over IPC. Its environment
- * is empty, and the credentials it issues go only to the Host that asked. When the Host goes away, so does it.
+ * carries only the Host's allowlisted proxy and CA variables, and the credentials it issues go only to the Host that asked. When the Host goes away, so does it.
  */
 import { lookup, resolve4, resolve6 } from "node:dns/promises";
 import { once } from "node:events";
 import { chmodSync, mkdtempSync, rmSync } from "node:fs";
-import { connect, type AddressInfo } from "node:net";
+import { connect, isIP, type AddressInfo } from "node:net";
 import { join } from "node:path";
+import { connect as tlsConnect } from "node:tls";
 import { LOOPBACK_BIND_HOST } from "@molis-ai/molis-work-contracts/platform/loopback";
-import { createNetworkForwarderCore, type ForwarderAddress, type ForwarderPorts } from "./network-forwarder-core.js";
-import type { ForwarderReply, ForwarderRequest, ForwarderStart } from "./network-forwarder.js";
+import { selectSystemProxy } from "@molis-ai/molis-work-host-base/pinned-http";
+import {
+  createNetworkForwarderCore,
+  type ForwarderAddress, type ForwarderPorts, type ForwarderReply, type ForwarderRequest, type ForwarderStart,
+} from "./network-forwarder.js";
 
 const noRecords = (error: NodeJS.ErrnoException): string[] => {
   if (error.code === "ENODATA" || error.code === "ENOTFOUND") return [];
@@ -42,6 +46,15 @@ const ports: ForwarderPorts = {
   dial: (target: ForwarderAddress & { readonly testPort?: number }, port) => target.testPort === undefined
     ? connect({ host: target.address, family: target.family, port })
     : connect(target.testPort, LOOPBACK_BIND_HOST),
+  proxy: (url, target: ForwarderAddress & { readonly testPort?: number }) =>
+    target.testPort !== undefined ? { kind: "direct" } : selectSystemProxy(url, target.address),
+  dialProxy: proxy => {
+    const host = proxy.hostname.replace(/^\[|\]$/gu, "");
+    const port = proxy.port ? Number(proxy.port) : proxy.protocol === "https:" ? 443 : 80;
+    return proxy.protocol === "https:"
+      ? tlsConnect({ host, port, servername: isIP(host) ? undefined : host, rejectUnauthorized: true })
+      : connect({ host, port });
+  },
 };
 
 const core = createNetworkForwarderCore(ports);

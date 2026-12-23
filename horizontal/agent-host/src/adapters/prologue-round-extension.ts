@@ -1,7 +1,9 @@
-import type { Runtime, ScenarioPack, ToolRunner } from "@prologue/sdk";
+import type { Runtime, ToolRunner } from "@prologue/sdk";
+import type { RoundTool } from "./prologue-action-tools.js";
 import type { AgentFrozenStart } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { createCodeIntelligence } from "../code-intelligence/index.js";
-import { FIND_SYMBOL_HOST_TOOL, SYMBOL_TOOL_PREFIX, unavailableSymbolIndex, withSymbolTool } from "../code-intelligence/symbol-tools.js";
+import { createCodeIntelligence } from "@molis-ai/molis-work-service-code-intelligence";
+import { isProtectedWorkspacePath } from "./prologue-common.js";
+import { FIND_SYMBOL_HOST_TOOL, SYMBOL_TOOL_PREFIX, symbolReplies, unavailableSymbolIndex, withSymbolTool } from "./prologue-symbol-tools.js";
 import type { PrologueNodeAdapterOptions, RoundState } from "./prologue-node-kit.js";
 import type { PrologueStartInput } from "./prologue.js";
 import { registerWriteChecks } from "./prologue-write-checks.js";
@@ -13,9 +15,11 @@ export interface RoundExtensionPrepareContext {
   readonly options: PrologueNodeAdapterOptions;
   readonly input: Pick<PrologueStartInput, "action_gateway" | "actions" | "root_path" | "session_id" | "selectPrompt">
     & { character: Pick<PrologueStartInput["character"], "tools"> };
-  readonly none: boolean;
-  readonly hasGateway: boolean;
+  /** The round was given nothing to act on (pure inference): no extension adds a tool to it. */
+  readonly bare: boolean;
   readonly packScope: string | undefined;
+  /** Whether the conversation's work may reach the network now. */
+  readonly networkOpen: () => boolean;
   readonly signal?: AbortSignal;
 }
 
@@ -23,8 +27,8 @@ export interface RoundExtensionPrepareContext {
 export interface RoundExtensionToolAugmentation {
   readonly hostTool?: string;
   readonly name: string;
-  apply(target: { readonly pack: ScenarioPack; readonly executors: Readonly<Record<string, ToolRunner>> }): {
-    readonly pack: ScenarioPack;
+  apply(target: { readonly tools: readonly RoundTool[]; readonly executors: Readonly<Record<string, ToolRunner>> }): {
+    readonly tools: readonly RoundTool[];
     readonly executors: Record<string, ToolRunner>;
   };
 }
@@ -51,15 +55,14 @@ export interface RoundExtension {
 /**
  * Workspace code intelligence + pre-review write-check hook extension.
  *
- * The symbol tool is always declared to a role that names `find-symbol` in a workspace round (without a gateway):
+ * The symbol tool is always declared to a role that names `find-symbol` in a round given a folder, whatever else it holds:
  * a person with no language server configured gets an explicit error rather than a silently vanishing tool.
  * Servers start on first use and are closed idempotently when the round ends or fails setup.
  */
-export const codeIntelligenceRoundExtension: RoundExtension = {
+const codeIntelligenceRoundExtension: RoundExtension = {
   id: "code-intelligence",
   contributesTools(context) {
-    return !context.none
-      && !context.hasGateway
+    return !context.bare
       && context.input.root_path !== undefined
       && context.input.character.tools.includes(FIND_SYMBOL_HOST_TOOL);
   },
@@ -79,14 +82,15 @@ export const codeIntelligenceRoundExtension: RoundExtension = {
     const codeIntelligence = codeServers !== undefined
       ? createCodeIntelligence({
         servers: codeServers.servers,
-        selectPrompt: input.selectPrompt,
+        say: symbolReplies(input.selectPrompt),
+        protectedPath: isProtectedWorkspacePath,
         rootPath: input.root_path!,
         findProgram: codeServers.findProgram,
         // Q5: a server that is not installed is fetched into this Home's isolated tools root, only if the person allowed it.
         ...(codeServers.toolsRoot === undefined ? {} : {
           tools: {
             root: codeServers.toolsRoot,
-            allow: () => codeServers.downloadsAllowed === true,
+            allow: () => codeServers.downloadsAllowed === true && context.networkOpen(),
             ...(codeServers.registry === undefined ? {} : { registry: codeServers.registry }),
           },
         }),
@@ -122,7 +126,7 @@ export const codeIntelligenceRoundExtension: RoundExtension = {
       hostTool: FIND_SYMBOL_HOST_TOOL,
       name: symbolToolName,
       apply: target => withSymbolTool({
-        pack: target.pack,
+        tools: target.tools,
         executors: target.executors,
         symbolIndex,
         name: symbolToolName,
@@ -172,16 +176,16 @@ export function prepareRoundExtensions(
     async close() {
       if (closed) return;
       closed = true;
-      const failures: unknown[] = [];
+      const cleanupFailures: unknown[] = [];
       for (const item of [...prepared].reverse()) {
         try {
           await item.close();
         } catch (failure) {
-          failures.push(failure);
+          cleanupFailures.push(failure);
         }
       }
-      if (failures.length === 1) throw failures[0];
-      if (failures.length > 1) throw new AggregateError(failures, "关闭本轮扩展资源失败");
+      if (cleanupFailures.length === 1) throw cleanupFailures[0];
+      if (cleanupFailures.length > 1) throw new AggregateError(cleanupFailures, "Round extension cleanup failed");
     },
   };
 }

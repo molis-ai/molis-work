@@ -1,19 +1,24 @@
-import type { AgentMemoryTools } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { findSubjectReader } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { AssistantMemory, AssistantMemoryCandidate, AssistantMemoryPrefs, AssistantContextSnapshot, AssistantRound } from "@molis-ai/molis-work-contracts/services/assistant";
-import type { AssistantStore, StoredRound, StoredWork } from "./assistant-store.js";
+import type { AgentMemoryTools, AgentMemoryExecutionControl, AgentMemorySourceSnapshot, AgentMemoryRecallFact, AgentRuntimeAdapter, AgentRunView, AgentScheduledTask } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { findSubjectReader, ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type AssistantMemory, type AssistantMemoryCandidate, type AssistantMemoryPrefs, type AssistantContextSnapshot, type AssistantRound, type AssistantRoundMemory, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
+import { AssistantStore, type StoredRound, type StoredWork, ASSISTANT_STORE_NAME, assistantWorkForSession } from "./assistant-store.js";
 import { assistantErrors, whenThere } from "./assistant-errors.js";
-import { assistantCandidate, assistantMemoryTools } from "./assistant-memory-tools.js";
 import { assistantActionContext } from "./assistant-round-actions.js";
-import type { MemoryChange, MemoryItem } from "@molis-ai/molis-work-contracts/services/memory";
-import type { MemoryCaller, MemoryService } from "@molis-ai/molis-work-service-memory";
-import { memoryInputSnapshots } from "../memory/memory-source-identity.js";
-import { assistantMemoryTrail } from "./assistant-memory-trail.js";
-import { repeatingFailure } from "../host-log.js";
+import type { MemoryChange, MemoryItem, MemoryCandidate, MemoryScope } from "@molis-ai/molis-work-contracts/services/memory";
+import { type MemoryCaller, type MemoryService, characterOwner, consumerAccess, formationAllowed, memoryDuplicateState, memoryErrors, theirMessage, type MemoryServicePorts } from "@molis-ai/molis-work-service-memory";
+import { memoryInputSnapshots, memoryInputSource } from "../memory/memory-plugin-scene.js";
+import { repeatingFailure } from "@molis-ai/molis-work-host-base";
 import { hasExternalSessionContext } from "./assistant-external-sessions.js";
 import type { AssistantContinuations } from "./assistant-continuations.js";
 import { workPartition, type AssistantServicePorts } from "./assistant-service-shared.js";
 import type { AssistantWorkReads } from "./assistant-work-reads.js";
+import { PROLOGUE_APP_ID } from "../product-version.js";
+import { isDeepStrictEqual } from "node:util";
+import type { memorySources } from "../memory/memory-runtime-policy.js";
+import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
+import { openReadOnlyHomeSqlite } from "@molis-ai/molis-work-storage";
+import type { MemoryLearningRequest } from "../memory/memory-learning.js";
+import { typedMemorySources, memorySourceIdentity, type AssistantMemorySourceRef } from "./assistant-inputs.js";
 
 export type AssistantMemoryBridgeLinks = Pick<AssistantWorkReads, "assistantPart"> & { continuations: Pick<AssistantContinuations, "currentInput"> };
 
@@ -29,7 +34,7 @@ export class AssistantMemoryBridge {
   /** The platform memory (specs/archive/memory-system): the Assistant reads and writes it like every other consumer. */
   private memory(): MemoryService {
     const memory = this.ports.memory?.();
-    if (!memory) throw assistantErrors.unsupported("当前没有记忆服务");
+    if (!memory) throw assistantErrors.unsupported("Memory service missing", { key: "common.error.invalid" });
     return memory;
   }
 
@@ -76,7 +81,7 @@ export class AssistantMemoryBridge {
   /** The round's memory tools (see assistant-memory-tools.ts), or none when forming memories is off. */
   /** `hostStarted`: a round the Host started itself, not on the person's words; it is given nothing that rests on their asking (erase). */
   memoryTools(work: StoredWork, hostStarted = false): AgentMemoryTools | undefined {
-    const memory = this.ports.memory?.();
+    const memory = work.arrangement ? undefined : this.ports.memory?.();
     if (!memory) return undefined;
     const projectId = workPartition(work), recipe = this.chosenMemory.get(work.work_id);
     if (!recipe) return undefined;
@@ -107,7 +112,7 @@ export class AssistantMemoryBridge {
     const owner = !external && context.object ? await this.objectOwner(work, context.object.kind, context.source.plugin_id) ?? context.source.plugin_id : undefined;
     const situation = context && !external ? { ...(context.source.plugin_id ? { plugin_id: context.source.plugin_id } : {}), ...(context.object ? { object_kind: context.object.kind } : {}),
       ...(context.object && owner ? { objects: [{ plugin_id: owner, kind: context.object.kind, id: context.object.id }] } : {}) } : {};
-    const chosen = await memory.forRun(this.memoryCaller(work, null), { query: `${task} ${work.title}`,
+    const chosen = await memory.forRun(this.memoryCaller(work, null), { query: task === work.title ? task : `${task} ${work.title}`,
       ...(Object.keys(situation).length ? { situation } : {}) }).catch(() => null);
     if (chosen) this.recalled.set(work.work_id, chosen.receipt_id);
     this.chosenMemory.set(work.work_id, chosen);
@@ -150,4 +155,338 @@ export class AssistantMemoryBridge {
     }
     return { changes: (await memory.changes(caller, { scope: "all", work_id: work.work_id, limit: 20 })) };
   }
+}
+
+interface AssistantMemoryToolsInput {
+  memory: MemoryService;
+  /** `checked`: every edit is asked of the permission service for the Assistant's own call, as the directory's memory actions are. */
+  controlled(control: AgentMemoryExecutionControl, bindChangeTarget: NonNullable<MemoryServicePorts["bindChangeTarget"]>, checked?: true): MemoryService | undefined;
+  sources?: Pick<ReturnType<typeof memorySources>, "check">;
+  currentWork(): StoredWork;
+  currentInput(): boolean;
+  onSourceWithdrawal(listener: (eventId: string) => void): () => void;
+  actorId: string;
+  work: StoredWork;
+  /** The work's project, when it has one. */
+  projectId: string;
+  /** The round was started by the Host itself (a continuation, a follow-up, a report, a sub-task's next step), not by the person's input. */
+  hostStarted?: boolean;
+  caller: MemoryCaller;
+  /** What the person typed in this work, one message each: the Runtime-owned originals and the supplements they sent them (`typedWords`), including the accepted Run before its display round exists. Words the Host, the Assistant or a page wrote are not among them. */
+  spoken(): Promise<readonly AgentMemorySourceSnapshot[]>;
+}
+
+type ToolControl = Parameters<NonNullable<AgentMemoryTools["remember"]>>[1];
+
+/** One tool invocation retains its authority through every SDK commit and synchronous ledger operation. */
+async function memoryInvocation(input: AssistantMemoryToolsInput, call: ToolControl, scope?: MemoryScope,
+  selectSources?: (available: readonly AgentMemorySourceSnapshot[]) => readonly AgentMemorySourceSnapshot[], suggesting = false, checked = false) {
+  if (!call?.signal || !call.operation_id) throw memoryErrors.forbidden("Missing execution control for memory tool", { key: "common.error.forbidden" });
+  const invocation = new AbortController(), signal = invocation.signal;
+  const stop = () => invocation.abort(call.signal.reason);
+  if (call.signal.aborted) stop(); else call.signal.addEventListener("abort", stop, { once: true });
+  const sourceIds = new Set<string>(), withdrawals = new Set<string>();
+  let bound = false, sources: readonly AgentMemorySourceSnapshot[] = [], originals: string[] = [];
+  const cancelSource = () => invocation.abort(memoryErrors.forbidden("Original input withdrawn or inaccessible", { key: "workbench.assistant.error.memory-withdrawn" }));
+  const unbindSource = selectSources ? input.onSourceWithdrawal(eventId => {
+    if (!bound) withdrawals.add(eventId); else if (sourceIds.has(eventId)) cancelSource();
+  }) : () => {};
+  const dispose = () => { call.signal.removeEventListener("abort", stop); unbindSource(); };
+  const work = input.work, projectId = input.projectId;
+  let changeTarget: Parameters<NonNullable<MemoryServicePorts["bindChangeTarget"]>>[0] | undefined;
+  const owner = scope === "personal" ? input.actorId : scope === "character" && input.caller.character && projectId
+    ? characterOwner(projectId, input.caller.character.id) : projectId;
+  const assertCurrent = () => {
+    signal.throwIfAborted();
+    const current = input.currentWork();
+    if (current.archived || ["paused", "stopped"].includes(current.continuation_hold ?? "") || current.session_id !== work.session_id
+      || current.continuation_hold === "input" && !input.currentInput()
+      || !isDeepStrictEqual(current.delegated_by, input.work.delegated_by) || workPartition(current) !== input.projectId
+      || current.character?.character_id !== work.character?.character_id || JSON.stringify(current.character?.ref ?? null) !== JSON.stringify(work.character?.ref ?? null))
+      throw memoryErrors.forbidden("Work or authority changed during memory write", { key: "workbench.assistant.error.memory-stopped" });
+    if (scope) {
+      const permitted = (target: "personal" | "project") => {
+        const prefs = input.memory.prefsFor(input.actorId, target, target === "personal" ? null : projectId);
+        if (!prefs.enabled) throw memoryErrors.off("Memory disabled in this scope", { key: "workbench.assistant.error.memory-off" });
+        if (!formationAllowed(input.memory.prefsFor(input.actorId, "personal", null), prefs)) {
+          if (suggesting) throw memoryErrors.off("Memory suggestions disabled", { key: "workbench.assistant.error.memory-suggestions-off" });
+          throw assistantErrors.invalid("Memory formation disabled", { key: "workbench.assistant.error.memory-formation-off" }, { reason: "formation-off" });
+        }
+        return consumerAccess(prefs, "assistant", undefined, "explicit").allowed;
+      };
+      if (!permitted(scope === "personal" ? "personal" : "project") || projectId && !permitted("project"))
+        throw memoryErrors.forbidden("Memory write not permitted", { key: "workbench.assistant.error.memory-write-denied" });
+      if (suggesting && !input.memory.prefsFor(input.actorId, scope === "personal" ? "personal" : "project", scope === "personal" ? null : projectId).learn_from_work)
+        throw memoryErrors.forbidden("Learning from work disabled", { key: scope === "project" ? "workbench.assistant.error.project-learning-off" : "workbench.assistant.error.personal-learning-off" }, { reason: "suggestion-off", scope });
+    }
+    if (scope && owner && !input.memory.sourceAllowed(input.actorId, scope, owner, sources))
+      throw memoryErrors.forbidden("Memory source forgotten", { key: "workbench.assistant.error.memory-forgotten" });
+    if (changeTarget && !consumerAccess(input.memory.prefsFor(input.actorId, changeTarget.scope, changeTarget.project), "assistant", undefined, "explicit").allowed)
+      throw memoryErrors.forbidden("Assistant cannot edit this memory", { key: "workbench.assistant.error.memory-edit-denied" });
+  };
+  const bindChangeTarget: NonNullable<MemoryServicePorts["bindChangeTarget"]> = target => {
+    const expectedOwner = target.scope === "personal" ? input.actorId : target.scope === "character" && input.caller.character && projectId
+      ? characterOwner(projectId, input.caller.character.id) : target.scope === "project" ? projectId : null;
+    if (!expectedOwner || target.owner !== expectedOwner || target.project !== (target.scope === "personal" ? null : projectId)
+      || changeTarget && !isDeepStrictEqual(changeTarget, target)) throw memoryErrors.forbidden("Memory target outside this work", { key: "common.error.forbidden" });
+    changeTarget = { ...target };
+    assertCurrent();
+  };
+  const beforeEffect = async () => {
+    assertCurrent();
+    if (sources.length && (!scope || !owner || !input.sources || !await input.sources.check({
+      actor_id: input.actorId, project_id: projectId, consumer: "assistant", current_scene: "assistant", source_use: "explicit", purpose: "management",
+      ...(work.session_id ? { session_id: work.session_id } : {}), ...(input.caller.character ? { character_id: input.caller.character.id } : {}),
+    }, { app_id: PROLOGUE_APP_ID, target: { scope: scope === "personal" ? "user" : scope, owner }, signal,
+      identities: sources.map(({ text: _text, ...identity }) => identity) }))) throw memoryErrors.forbidden("Original input withdrawn or inaccessible", { key: "workbench.assistant.error.memory-withdrawn" });
+    assertCurrent();
+  };
+  try {
+    signal.throwIfAborted();
+    if (selectSources) {
+      const available = await input.spoken();
+      originals = [...available].reverse().map(source => source.text);
+      sources = selectSources(available);
+      for (const source of sources) sourceIds.add(source.event_id);
+      bound = true;
+      if ([...withdrawals].some(eventId => sourceIds.has(eventId))) cancelSource();
+      withdrawals.clear();
+    }
+    await beforeEffect();
+    const memory = checked ? input.controlled({ beforeEffect, assert_current: assertCurrent }, bindChangeTarget, true)
+      : input.controlled({ beforeEffect, assert_current: assertCurrent }, bindChangeTarget);
+    if (!memory) throw memoryErrors.unavailable("Controlled memory service missing", { key: "common.error.unavailable" });
+    return { memory, dispose, sources, originals, caller: { ...input.caller, operation_id: call.operation_id, signal,
+      ...(work.session_id ? { session_id: work.session_id } : {}) } };
+  } catch (error) { dispose(); throw error; }
+}
+
+/**
+ * The round's memory tools follow the current read and formation permissions. Keeping and forgetting rest on the person's
+ * own words and wishes. A delegated sub-task can read what is kept and suggest under the same permissions.
+ */
+export function assistantMemoryTools(input: AssistantMemoryToolsInput): AgentMemoryTools | undefined {
+  const { memory, work, projectId, caller } = input;
+  const personal = memory.prefsFor(input.actorId, "personal", null), project = projectId ? memory.prefsFor(input.actorId, "project", projectId) : null;
+  // 允许记住 is set on the personal page and holds everywhere: off there, no project of theirs forms anything either.
+  const formsPersonal = formationAllowed(personal, personal), formsProject = !!project?.enabled && formationAllowed(personal, project);
+  const mayRead = consumerAccess(personal, "assistant", undefined, "explicit").allowed
+    || !!project && consumerAccess(project, "assistant", undefined, "explicit").allowed;
+  if (!mayRead && !formsPersonal && !formsProject) return undefined;
+  // Suggesting is its own switch per scope: a project's work suggests for that project only where the person allows it.
+  const mayPropose = (formsPersonal && personal.learn_from_work) || (formsProject && project!.learn_from_work);
+  const propose: AgentMemoryTools["propose"] = async (request, call) => {
+    const invocation = await memoryInvocation(input, call, request.scope, sources => sources, true), { sources } = invocation;
+    try {
+      const candidate = await invocation.memory.propose({ ...invocation.caller, source_use: "explicit" }, { scope: request.scope, text: request.text, kind: request.scope === "project" ? "convention" : "preference", applies: request.applies.trim() ? { task: cutHead(request.applies.trim(), 200) } : {},
+        basis: "inferred", why: request.why, from: "work" }, sources.length ? { sources: sources.map(({ event_id, version }) => ({ event_id, version })) } : {});
+      return { candidate_id: candidate.candidate_id, note: "memorySuggested" };
+    } finally { invocation.dispose(); }
+  };
+  return {
+    ...(mayPropose ? { propose } : {}),
+    ...(work.delegated_by || !formsPersonal && !formsProject ? {} : { remember: async (request: Parameters<NonNullable<AgentMemoryTools["remember"]>>[0], call: ToolControl) => {
+      if (request.scope === "character" && !caller.character) throw assistantErrors.scope("Character memory requires a character", { key: "workbench.assistant.error.no-character" }, { reason: "no-character" });
+      // Calling remember is the model's judgment that the person asked to keep this. “You said” is the person's only when the text is found word for word in one message they typed
+      // in this work: the gate judges it against these saved messages (not against the quote the model gives), and what is kept is that whole message as they wrote it.
+      // A paraphrase or anything not in their messages is the Assistant's own suggestion, which waits for the person.
+      const invocation = await memoryInvocation(input, call, request.scope, sources => {
+        const latest = [...sources].reverse(), said = theirMessage(request.text, latest.map(source => source.text));
+        // A later explicit request is a new authorization: unrelated historical inputs do not become this memory's sources.
+        return said === null ? sources : latest.filter(source => theirMessage(request.text, [source.text]) !== null).slice(0, 1);
+      }), { sources: selected, originals } = invocation;
+      try {
+        const result = await invocation.memory.write({ ...invocation.caller, ...(request.replaces ? { context_selection: true } : {}) }, { scope: request.scope, text: request.text, said: request.said, ...(request.kind ? { kind: request.kind } : {}), ...(request.replaces ? { replaces: request.replaces } : {}),
+          ...(request.expires_at ? { expires_at: request.expires_at } : {}) },
+          { originals, ...(selected.length ? { sources: selected.map(({ event_id, version }) => ({ event_id, version })) } : {}) });
+        // Only what really went into memory counts as kept; the reply must say what happened instead.
+        if (result.outcome === "refused") throw assistantErrors.invalid("Memory service refused the write", { key: "workbench.assistant.error.memory-refused" });
+        // Only the outcome: why the gate held it is the person's to read on the card, not a rule for the model to repeat (specs/ai-input-receipts D32).
+        // A suggestion means 允许记住 is on for this scope (the memory service refuses outright when it is off), so the model is told that too, rather than guessing a reason (D32-b).
+        // BL-323: the card from this controlled write is the outcome; no second list read or unrelated card can replace it.
+        if (result.outcome === "candidate") return { memory_id: "", scope: request.scope,
+          candidate_id: result.candidate!.candidate_id, note: "memoryCandidate" as const };
+        const memory = result.memory!;
+        const kept = { memory_id: memory.memory_id, scope: request.scope };
+        if (result.outcome !== "duplicate") return kept;
+        const note = { expired: "memoryExpired", disabled: "memoryDisabled", active: "memoryDuplicate" } as const;
+        return { ...kept, note: note[memoryDuplicateState(memory, new Date())] };
+      } finally { invocation.dispose(); }
+    } }),
+    list: async call => {
+      const invocation = await memoryInvocation(input, call);
+      try {
+        const items = (await invocation.memory.list({ ...invocation.caller, context_selection: true }, { scope: "all" })).items;
+        call.signal.throwIfAborted();
+        return items.filter(item => item.state === "active").map(item => ({ memory_id: item.memory_id, scope: item.scope, text: item.text }));
+      } finally { invocation.dispose(); }
+    },
+    ...(work.delegated_by || !mayRead ? {} : { forget: async (memoryId: string, call: ToolControl) => {
+      // Forgetting is switching off, in the Assistant's name: it is no longer used, stays the person's to switch back on or delete in settings.
+      const invocation = await memoryInvocation(input, call);
+      try { await invocation.memory.change({ ...invocation.caller, context_selection: true }, { memory_id: memoryId, action: "disable" }); return { forgotten: true, note: "memoryForgotten" as const }; }
+      catch (error) { if (error instanceof ActionError && error.code === "memory.not_found") return { forgotten: false }; throw error; }
+      finally { invocation.dispose(); }
+    } }),
+    // The person asking is the consent (user decision 61, their answer of 2026-12-05 「助理直接抹」), so only a round their own input started
+    // has it: not a delegated work, and not one the Host started itself, whose words may be anyone's. The same erase as the directory's
+    // memory.erase, and the same one permission check (`memoryEditCheck` for the Assistant's own call): only their own space, nothing else.
+    ...(work.delegated_by || !mayRead || input.hostStarted ? {} : { erase: async (request: { memory_id: string; passage: string }, call: ToolControl) => {
+      const invocation = await memoryInvocation(input, call, undefined, undefined, false, true);
+      try {
+        const result = await invocation.memory.change({ ...invocation.caller, context_selection: true }, { memory_id: request.memory_id, action: "erase", passage: request.passage });
+        return { erased: true, ...(result.memory ? { memory_id: result.memory.memory_id, text: result.memory.text } : {}),
+          note: "memoryErased" as const };
+      } catch (error) {
+        if (error instanceof ActionError && error.code === "memory.not_found") return { erased: false };
+        if (error instanceof ActionError && error.details?.erase === "done-unrecorded")
+          return { erased: true, memory_id: String(error.details.memory_id), note: "memoryErasedUnrecorded" as const };
+        throw error;
+      } finally { invocation.dispose(); }
+    } }),
+  };
+}
+
+/** A platform memory candidate as the Assistant's work view has always shown it. */
+export function assistantCandidate(candidate: MemoryCandidate): AssistantMemoryCandidate {
+  return { candidate_id: candidate.candidate_id, work_id: candidate.work?.work_id ?? "", work_title: candidate.work?.title ?? "", scope: candidate.scope,
+    ...(candidate.project_id ? { project_id: candidate.project_id } : {}), text: candidate.text, why: candidate.why, applies: candidate.applies.task ?? "",
+    state: candidate.state, version: candidate.version, created_at: candidate.created_at, ...(candidate.memory_id ? { memory_id: candidate.memory_id } : {}),
+    ...(candidate.from === "gate" && candidate.hold_reason ? { held: candidate.hold_reason } : {}) };
+}
+
+/** Display only visible identities; current text must never impersonate an earlier injected version. */
+export function assistantMemoryTrail(fact: AgentMemoryRecallFact, items: ReadonlyMap<string, MemoryItem>): AssistantRound["memories_used"] {
+  const view = (ref: { memory_id: string; version: number }): AssistantRoundMemory | null => {
+    const item = items.get(ref.memory_id);
+    if (!item) return null;
+    return { memory_id: item.memory_id, version: ref.version, scope: item.scope,
+      text: item.version === ref.version ? item.text : "", origin: item.version === ref.version ? item.origin : "",
+      ...(item.version === ref.version ? {} : { content_changed: true }) };
+  };
+  const used = new Map<string, AssistantRoundMemory>(), uncertain = new Map<string, AssistantRoundMemory>();
+  for (const context of fact.contexts) {
+    if (context.status !== "response-observed" && context.status !== "dispatched-or-unknown") continue;
+    for (const ref of context.references) {
+      const item = view(ref), key = JSON.stringify([ref.memory_id, ref.version]);
+      if (item) (context.status === "response-observed" ? used : uncertain).set(key, item);
+    }
+  }
+  for (const key of used.keys()) uncertain.delete(key);
+  const omitted = fact.omitted.flatMap(ref => { const item = view(ref); return item ? [{ ...item, reason: "budget" as const }] : []; });
+  // Memories were chosen but no model call was ever prepared with them: nothing says the model saw them.
+  const unverified = !fact.contexts.length && (fact.injected.length > 0 || fact.selected.length > 0);
+  if (!used.size && !uncertain.size && !omitted.length && !unverified && !fact.recording_error) return undefined;
+  return { used: [...used.values()], omitted, ...(uncertain.size ? { uncertain: [...uncertain.values()] } : {}),
+    ...(unverified ? { unverified: true } : {}), ...(fact.recording_error ? { recording_error: fact.recording_error } : {}) };
+}
+
+/** Only references cross the durable learning queue. Their bodies stay with the original owners. */
+export interface AssistantMemoryLearningRequest {
+  actor_id: string;
+  work_id: string;
+  session_id: string;
+  run_id: string;
+  sources: AssistantMemorySourceRef[];
+}
+
+type LearningTask = Pick<AgentScheduledTask, "key" | "session_id" | "payload">;
+
+const object = (value: unknown): Record<string, unknown> | null => value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
+
+const nonempty = (value: unknown): value is string => typeof value === "string" && value.length > 0;
+
+const identity = memorySourceIdentity;
+
+/** Current work owner of a canonical Session; no display round or recent-work scan can stand in for it. */
+export function assistantMemorySourceWork(home: string, actorId: string, sessionId: string, explicit = false): { project_id: string } | undefined {
+  const db = openReadOnlyHomeSqlite(home, ASSISTANT_STORE_NAME);
+  try {
+    const work = assistantWorkForSession(db, actorId, sessionId);
+    return work && !work.archived && !work.delegated_by && (!work.continuation_hold || explicit && work.continuation_hold === "input")
+      ? { project_id: workPartition(work) } : undefined;
+  } finally { db.close(); }
+}
+
+const sessionGone = (error: unknown) => (error as { code?: unknown } | null)?.code === "agent.session_unknown";
+
+/** Re-read one work's originals, including current withdrawal receipts; absence never authorizes learning. */
+async function readSources(home: string, adapter: AgentRuntimeAdapter, task: LearningTask): Promise<{ source: AssistantMemoryLearningRequest; request: MemoryLearningRequest } | null> {
+  const body = object(task.payload);
+  if (!body) return null;
+  const actor = body.actor_id, workId = body.work_id;
+  if (!nonempty(actor) || !nonempty(workId) || !nonempty(task.session_id)) return null;
+  const db = openReadOnlyHomeSqlite(home, ASSISTANT_STORE_NAME);
+  try {
+    const store = new AssistantStore(db), work = store.get(actor, workId), rounds = store.rounds(workId);
+    if (work.archived || work.delegated_by || work.continuation_hold || work.session_id !== task.session_id) return null;
+    const trigger = rounds.find(round => task.key === `memory-learn:${workId}:${round.run_id}`);
+    if (!trigger || body.run_id !== trigger.run_id || body.session_id !== task.session_id) return null;
+    const projectId = workPartition(work);
+    // A conversation deleted since (by its owner, or with its project) has nothing left to learn from.
+    const lifecycle = await adapter.sessionLifecycle?.read({ session_id: task.session_id, runtime_id: adapter.descriptor.runtime_id })
+      .catch((error: unknown) => { if (sessionGone(error)) return undefined; throw error; });
+    if (lifecycle?.view.state !== "active") return null;
+    const session = await adapter.readSession({ session_id: task.session_id, runtime_id: adapter.descriptor.runtime_id });
+    if (session.owner.actor_id !== actor || session.owner.plugin_id !== ASSISTANT_PLUGIN_ID
+      || session.owner.project_id !== projectId || session.recovery?.required) return null;
+    const views = new Map<string, AgentRunView>();
+    const readRun = async (id: string): Promise<AgentRunView | null> => {
+      if (views.has(id)) return views.get(id)!;
+      const stored = rounds.find(round => round.run_id === id);
+      // The executor plugin owns its own session. An Assistant session reference cannot stand in for it.
+      if (!stored || stored.executor === "plugin") return null;
+      const run = await adapter.read({ session_id: task.session_id, run_id: id });
+      if (run.ref.session_id !== task.session_id || run.ref.run_id !== id || run.phase !== "completed") return null;
+      views.set(id, run); return run;
+    };
+    const originalRun = await readRun(trigger.run_id), policy = originalRun?.class_restrictions;
+    if (!policy || originalRun.memory_scene !== "assistant") return null;
+    if (!Array.isArray(body.sources) || !body.sources.length || body.sources.length > 6) return null;
+    const refs: AssistantMemorySourceRef[] = [];
+    for (const raw of body.sources) {
+      const ref = object(raw);
+      if (!ref || Object.keys(ref).some(key => !["run_id", "input_id", "version", "original"].includes(key)) || !nonempty(ref.run_id)
+        || (ref.input_id !== null && !nonempty(ref.input_id)) || ref.version !== "1") return null;
+      const original = ref.original === undefined ? null : object(ref.original);
+      if (ref.input_id === null ? !original || Object.keys(original).some(key => !["session_id", "input_id", "version"].includes(key))
+        || original.session_id !== task.session_id || !nonempty(original.input_id) || original.version !== 1 : ref.original !== undefined) return null;
+      refs.push({ run_id: ref.run_id, input_id: ref.input_id, version: "1", ...(original ? { original: { session_id: original.session_id as string, input_id: original.input_id as string, version: 1 as const } } : {}) });
+    }
+    if (new Set(refs.map(identity)).size !== refs.length) return null;
+    const said: string[] = [], snapshots = [];
+    for (const ref of refs) {
+      const run = await readRun(ref.run_id);
+      if (!run) return null;
+      const source = typedMemorySources([run]).find(one => identity(one) === identity(ref));
+      if (!source || !source.text.trim()) return null;
+      const event = memoryInputSource({ actor_id: actor, session_id: task.session_id, kind: ref.original ? "original" : "supplement", input_id: ref.original?.input_id ?? ref.input_id! });
+      const snapshot = memoryInputSnapshots(actor, [run]).find(item => item.event_id === event.event_id);
+      if (!snapshot) return null;
+      said.push(source.text); snapshots.push(snapshot);
+    }
+    if ((await adapter.sessionLifecycle?.read({ session_id: task.session_id, runtime_id: adapter.descriptor.runtime_id }))?.view.state !== "active") return null;
+    const current = store.get(actor, workId);
+    if (current.archived || current.delegated_by || current.continuation_hold || current.session_id !== task.session_id
+      || workPartition(current) !== projectId) return null;
+    return { source: { actor_id: actor, work_id: workId, session_id: task.session_id, run_id: trigger.run_id, sources: refs },
+      request: { caller: { current_scene: "assistant", class_restrictions: structuredClone(policy), actor_id: actor, project_id: projectId, consumer: "assistant", session_id: task.session_id, operation_id: task.key,
+        work: { work_id: workId, title: current.title } }, said, sources: snapshots } };
+  } finally { db.close(); }
+}
+
+/** The queue and its final write guard share this same owner lookup, including after a restart. */
+export async function assistantMemorySources(home: string, adapter: AgentRuntimeAdapter, task: LearningTask): Promise<{
+  source: AssistantMemoryLearningRequest; request: MemoryLearningRequest; current(): Promise<boolean>;
+} | null> {
+  const first = await readSources(home, adapter, task).catch(() => null);
+  if (!first) return null;
+  const fixed = { ...task, payload: { ...first.source } };
+  return { ...first, current: async () => {
+    const now = await readSources(home, adapter, fixed).catch(() => null);
+    return now !== null && now.request.caller.project_id === first.request.caller.project_id
+      && now.request.said.length === first.request.said.length && now.request.said.every((text, index) => text === first.request.said[index])
+      && JSON.stringify(now.request.caller.class_restrictions) === JSON.stringify(first.request.caller.class_restrictions)
+      && JSON.stringify(now.request.sources) === JSON.stringify(first.request.sources);
+  } };
 }

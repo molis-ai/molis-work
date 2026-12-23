@@ -1,6 +1,8 @@
+import "./fixtures/host-provisions.js";
+import { openSideTool } from "./fixtures/workbench-bar.js";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { BrowserHost } from "@molis-ai/molis-work-app-local-host";
+import { BrowserHost } from "@molis-ai/molis-work-service-browser";
 import { browserTransport } from "./fixtures/surface-transport.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 
@@ -23,17 +25,19 @@ test("the address bar waits for the person's choice, remembers it and follows ch
       address.value = ${JSON.stringify(query)}; address.dispatchEvent(new Event('input', {bubbles:true})); address.form.requestSubmit(); })()`);
   };
   const openBrowser = async () => {
-    await ui.click('[data-side-tab="browser"]');
-    await ui.waitFor("document.querySelector('[data-browser-address]')?.getClientRects().length");
+    const visible = "document.querySelector('[data-browser-address]')?.getClientRects().length";
+    await ui.waitFor("document.readyState === 'complete' && document.querySelector('.side-tools-menu')");
+    await openSideTool(ui, "browser");
+    await ui.waitFor(visible);
   };
   await visit("/locale?lang=ja&next=" + encodeURIComponent(project));
   await openBrowser();
   const query = "東京  & = # $' 💡";
   await submit(query);
   await ui.waitFor("document.querySelector('[data-search-picker]')?.hidden === false");
-  assert.deepEqual(destinations, []);
+  assert.deepEqual<URL[]>(destinations, []);
   await ui.click('[data-browser-action="cancel-search"]');
-  assert.deepEqual(destinations, []);
+  assert.deepEqual<URL[]>(destinations, []);
   await submit(query);
   await ui.waitFor("document.querySelector('[data-search-picker]')?.hidden === false");
   await ui.click('[data-browser-action="choose-engine"][data-scope="duckduckgo"]');

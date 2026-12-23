@@ -1,27 +1,30 @@
+import { NO_JUDGE } from "./fixtures/judgment-provider.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { HOME_CONTINUE_OPTION_ID, HOME_DOCK_SCENE_ID, SYSTEM_HOME_DOCK_FUNCTION_KEY, filterSuggestedOptionIds, mapJudgmentChoice } from "@molis-ai/molis-work-contracts/modules/functions";
-import { FEED_ARCHIVE_OPTION_ID, FEED_CAPTURE_SCENE_ID, FEED_OPEN_OPTION_ID, FEED_PROMOTE_OPTION_ID, FEED_SAVE_OPTION_ID, INBOX_ADMIT_OPTION_ID, SYSTEM_INBOX_ADMIT_FUNCTION_KEY, defaultFeedCaptureOptionIds, visibleFeedDispositionIds } from "@molis-ai/molis-work-plugin-feed";
-import { INBOX_DONE_OPTION_ID, INBOX_DISMISS_OPTION_ID, INBOX_NEXT_SCENE_ID, SYSTEM_INBOX_NEXT_FUNCTION_KEY } from "@molis-ai/molis-work-plugin-inbox";
+import { HOME_CONTINUE_OPTION_ID, HOME_DOCK_USE_ID, SYSTEM_HOME_DOCK_FUNCTION_KEY, filterSuggestedOptionIds, mapJudgmentChoice } from "@molis-ai/molis-work-contracts/modules/functions";
+import { FEED_ARCHIVE_OPTION_ID, FEED_CAPTURE_USE_ID, FEED_OPEN_OPTION_ID, FEED_PROMOTE_OPTION_ID, FEED_SAVE_OPTION_ID, INBOX_ADMIT_OPTION_ID, SYSTEM_INBOX_ADMIT_FUNCTION_KEY, defaultFeedCaptureOptionIds, visibleFeedDispositionIds } from "@molis-ai/molis-work-plugin-feed";
+import { INBOX_DONE_OPTION_ID, INBOX_DISMISS_OPTION_ID, INBOX_NEXT_USE_ID, SYSTEM_INBOX_NEXT_FUNCTION_KEY } from "@molis-ai/molis-work-plugin-inbox";
 import {
   functionsErrors,
   createFunctionsService,
   ruleFunctionAction,
   ruleFunctionReference,
   ruleFunctionKey,
-  type TypeSafeProvider,
+  type JudgmentProvider,
 } from "@molis-ai/molis-work-module-judgment-rules";
 import { feedManifest } from "@molis-ai/molis-work-plugin-feed";
 import { inboxManifest } from "@molis-ai/molis-work-plugin-inbox";
-import { installHostUiText, liveHostJudgmentRuleAuthoringCatalog, recordProjectEnabledConsentAtHome, runWithLocale } from "@molis-ai/molis-work-app-local-host";
-import { defineSubjectOffersAction, type ActionProvider, type ActionSceneView, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { installHostUiText, liveHostJudgmentRuleAuthoringCatalog, recordProjectEnabledConsentAtHome } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
+import { defineJudgmentSlotActions, defineSubjectOffersAction, type ActionProvider, type ActionView, type JudgmentUse } from "@molis-ai/molis-work-contracts/platform/actions";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { judgeWith } from "./fixtures/judgment-provider.js";
 import { openTestHome } from "./fixtures/test-home.js";
 
 
@@ -32,22 +35,7 @@ test("FI-1 RAC-482 rule references keep their owner and key without a full defin
   assert.equal(ruleFunctionKey(reference), "next_step_v7");
 });
 
-function fixtureProvider(choice: string | null): TypeSafeProvider {
-  return {
-    async evaluate(_apiKey, record) {
-      return {
-        primitive: record.primitive,
-        choice: record.primitive === "choice" ? choice : null,
-        noul: null,
-        score: null,
-        legend: null,
-        probabilities: choice ? { [choice]: 1 } : {},
-        confidence: 1,
-        model: "jev-1.13.0",
-      };
-    },
-  };
-}
+const fixtureProvider = (choice: string | null): JudgmentProvider => judgeWith(() => ({ choice, probabilities: choice ? { [choice]: 1 } : {}, confidence: 1 }));
 
 async function withHome<T>(run: (home: string) => Promise<T>): Promise<T> {
   const home = await mkdtemp(join(tmpdir(), "molis-work-functions-system-"));
@@ -61,11 +49,10 @@ async function withHome<T>(run: (home: string) => Promise<T>): Promise<T> {
 void publishChoice;
 async function publishChoice(
   home: string,
-  input: { name: string; function_key: string; keys: readonly string[]; provider?: TypeSafeProvider },
+  input: { name: string; function_key: string; keys: readonly string[]; provider?: JudgmentProvider },
 ) {
   const service = createFunctionsService({
     home,
-    credential: () => "sk-test",
     provider: input.provider ?? fixtureProvider(input.keys[0] ?? null),
   });
   const created = service.createChoice({ name: input.name, function_key: input.function_key });
@@ -127,19 +114,19 @@ test("Feed disposition defaults are offered until a valid choice selects them", 
   ]);
 });
 
-test("historical judgments retain original object, project and scene scope", async () => {
+test("historical judgments retain original object, project and use", async () => {
   await withHome(async home => {
-    const functions = createFunctionsService({ home, credential: () => null });
+    const functions = createFunctionsService({ home, provider: NO_JUDGE });
     try {
-      const write = (scene: string, project: string, result: string) => functions.recordSceneJudgment({ function_key: "old-rule",
-        subject: { kind: "inbox_entry", id: "same-object", project_id: project }, scene_id: scene, outcome: "ok", suggested_behavior_ids: [result], error_code: null });
-      const inbox = write(INBOX_NEXT_SCENE_ID, "first", INBOX_DONE_OPTION_ID);
-      const home = write(HOME_DOCK_SCENE_ID, "first", HOME_CONTINUE_OPTION_ID);
-      const foreign = write(INBOX_NEXT_SCENE_ID, "other", INBOX_DISMISS_OPTION_ID);
-      assert.deepEqual(functions.latestJudgment("inbox_entry", "same-object", "first", INBOX_NEXT_SCENE_ID), inbox);
-      assert.deepEqual(functions.latestJudgment("inbox_entry", "same-object", "first", HOME_DOCK_SCENE_ID), home);
-      assert.deepEqual(functions.latestJudgment("inbox_entry", "same-object", "other", INBOX_NEXT_SCENE_ID), foreign);
-      assert.deepEqual(functions.latestSceneJudgments("first", INBOX_NEXT_SCENE_ID, null), [inbox]);
+      const write = (useId: string, project: string, result: string) => functions.recordUseJudgment({ function_key: "old-rule",
+        subject: { kind: "inbox_entry", id: "same-object", project_id: project }, use_id: useId, outcome: "ok", suggested_behavior_ids: [result], error_code: null });
+      const inbox = write(INBOX_NEXT_USE_ID, "first", INBOX_DONE_OPTION_ID);
+      const home = write(HOME_DOCK_USE_ID, "first", HOME_CONTINUE_OPTION_ID);
+      const foreign = write(INBOX_NEXT_USE_ID, "other", INBOX_DISMISS_OPTION_ID);
+      assert.deepEqual(functions.latestJudgment("inbox_entry", "same-object", "first", INBOX_NEXT_USE_ID), inbox);
+      assert.deepEqual(functions.latestJudgment("inbox_entry", "same-object", "first", HOME_DOCK_USE_ID), home);
+      assert.deepEqual(functions.latestJudgment("inbox_entry", "same-object", "other", INBOX_NEXT_USE_ID), foreign);
+      assert.deepEqual(functions.latestUseJudgments("first", INBOX_NEXT_USE_ID, null), [inbox]);
     } finally { functions.close(); }
   });
 });
@@ -148,8 +135,7 @@ test("system module offers a saved rule from the existing rule store, tried or n
   await withHome(async (home) => {
     const service = createFunctionsService({
       home,
-      credential: () => "sk-test",
-      provider: fixtureProvider("yes"),
+        provider: fixtureProvider("yes"),
     });
     try {
       const created = service.createChoice({ name: "账单", function_key: "billing_route" });
@@ -203,14 +189,16 @@ test("authoring names the owning plugin by its plugin id, never by the installat
   const offers: ActionView = { capability_id: offerDefinition.capability_id, operation: "query", provider: notes,
     availability: { available: true }, action: { ...offerDefinition.action, audiences: ["user"] } };
   const system: ActionView = catalogAction("system.read", "system-host");
-  const scene = (provider: ActionProvider, definition: Partial<ActionSceneView["definition"]>): ActionSceneView => ({
-    configuration_availability: { available: true }, availability: { available: true }, compatible: true, provider,
-    definition: { scene_id: "example.scene", version: 1, title: "Scene", description: "Picks a next step", trigger: "when it fires", scope: "project", subject_kinds: ["note"],
-      permissions: [], input_schema: { type: "object" }, result_schema: { type: "object" }, result_type: "molis.behavior-recommendation.v1", ...definition },
-  });
-  const offered = scene(host, { scene_id: "example.offered", recommendation_source: "subject-offers" });
-  const finite = scene(consumer, { scene_id: "example.finite", result_schema: { type: "object", properties: { suggested_behavior_ids: { type: "array", items: { enum: ["example.one"] } } } } });
-  const catalog = liveHostJudgmentRuleAuthoringCatalog([read, finish, offers, system], [offered, finite]);
+  const words = { title: "Places", description: "Places", permissions: [] };
+  const using = (provider: ActionProvider, over: Partial<JudgmentUse> & Pick<JudgmentUse, "use_id">) => {
+    const use: JudgmentUse = { title: "Use", description: "Picks a next step", trigger: "when it fires", subject_kinds: ["note"], ...over };
+    const { slots } = defineJudgmentSlotActions(use, { ...words, capability_id: `${use.use_id}.slots` }, { ...words, capability_id: `${use.use_id}.change` });
+    const listing: ActionView = { capability_id: slots.capability_id, operation: "query", provider, availability: { available: true }, action: { ...slots.action, audiences: ["user"] } };
+    return { listing, registered: { provider, uses: [use] } };
+  };
+  const offered = using(host, { use_id: "example.offered", option_source: "subject-offers" });
+  const finite = using(consumer, { use_id: "example.finite", options: [{ key: "example.one", title: "One" }, { key: "example.two", title: "Two" }] });
+  const catalog = liveHostJudgmentRuleAuthoringCatalog([read, finish, offers, system, offered.listing, finite.listing], [offered.registered, finite.registered]);
   const option = (match: (row: (typeof catalog.options)[number]) => boolean) => catalog.options.find(match)!;
 
   const agentRead = option(row => row.action_ref?.capability_id === "notes.read");
@@ -220,19 +208,19 @@ test("authoring names the owning plugin by its plugin id, never by the installat
 
   const offer = option(row => row.destination_id === "example.offered");
   assert.equal(offer.title, "Finish note");
-  assert.equal(offer.plugin_id, "36c0caec-8f06-4e7a-b6a8-e3842d06334e", "a subject offer names the plugin that offers it, not the scene's provider or the installation");
-  assert.equal(offer.provider_id, "home-host", "the scene's provider id still says who owns the consumer scene");
+  assert.equal(offer.plugin_id, "36c0caec-8f06-4e7a-b6a8-e3842d06334e", "a subject offer names the plugin that offers it, not the use's provider or the installation");
+  assert.equal(offer.provider_id, "home-host", "the use's provider id still says who judges there");
   assert.equal(offer.effect, "local_write");
 
   const fixed = option(row => row.option_id === "example.one");
-  assert.equal(fixed.plugin_id, "79358437-bd71-4e35-985d-61ec223aee98", "a scene's finite recommendation names the consuming plugin");
-  assert.equal(fixed.provider_id, "plugin-install-def", "the scene registration stays in provider_id");
+  assert.equal(fixed.plugin_id, "79358437-bd71-4e35-985d-61ec223aee98", "an option of a use names the plugin that uses it");
+  assert.equal(fixed.provider_id, "plugin-install-def", "the registration stays in provider_id");
   assert.ok(catalog.options.every(row => !/^plugin-install-/.test(row.plugin_id)), "no installation id is presented as a plugin id");
 });
 
-/** A Home whose project has opened, so the shipped scenes have registered and written the rules they declare (RAC-484). */
+/** A Home whose project has opened, so the shipped judgment uses have registered and written the rules they declare (RAC-484). */
 async function openHomeWithRules(t: TestContext) {
-  const home = await openTestHome(t, { host: { functions: { env: {}, credential: () => null } } });
+  const home = await openTestHome(t, { host: { functions: { provider: NO_JUDGE } } });
   const project = await home.createProject("规则", ["feed", "inbox"].map(builtinPluginUuid));
   await home.inspect("owner", project.project_id);
   return home.home;
@@ -249,9 +237,9 @@ test("F-hc2-27: the judgment rule authoring catalog's destinations localize in e
   assert.notEqual(enDest.configure_at, jaDest.configure_at);
 });
 
-test("built-in function keys exist in the Module store once the scenes that declare them have registered", async (t) => {
+test("built-in function keys exist in the Module store once the uses that declare them have registered", async (t) => {
   const home = await openHomeWithRules(t);
-  const functions = createFunctionsService({ home, credential: () => null });
+  const functions = createFunctionsService({ home, provider: NO_JUDGE });
   try {
     const keys = functions.list().map((row) => row.function_key);
     assert.ok(keys.includes(SYSTEM_HOME_DOCK_FUNCTION_KEY));
@@ -268,39 +256,38 @@ test("built-in function keys exist in the Module store once the scenes that decl
   }
 });
 
-test("the built-in Home rule is seeded for the Home scene and Inbox entries", async (t) => {
+test("the built-in Home rule is seeded for the Home use and Inbox entries", async (t) => {
   const home = await openHomeWithRules(t);
-  const functions = createFunctionsService({ home, credential: () => null });
+  const functions = createFunctionsService({ home, provider: NO_JUDGE });
   try {
-    assert.equal(functions.getByKey(SYSTEM_HOME_DOCK_FUNCTION_KEY)?.scene_id, HOME_DOCK_SCENE_ID);
+    assert.equal(functions.getByKey(SYSTEM_HOME_DOCK_FUNCTION_KEY)?.use_id, HOME_DOCK_USE_ID);
     assert.deepEqual(functions.getByKey(SYSTEM_HOME_DOCK_FUNCTION_KEY)?.subject_kinds, ["inbox_entry"]);
   } finally {
     functions.close();
   }
 });
 
-test("a judgment's choice follows the rule's scene map", () => {
+test("a judgment's choice follows the rule's option map", () => {
   assert.equal(mapJudgmentChoice({
     primitive: "choice",
     criteria: [
       { key: "urgent", description: "急" },
       { key: "later", description: "不急" },
     ],
-    scene_map: { urgent: INBOX_DONE_OPTION_ID, later: INBOX_DISMISS_OPTION_ID },
+    option_map: { urgent: INBOX_DONE_OPTION_ID, later: INBOX_DISMISS_OPTION_ID },
   }, { choice: "urgent" }), INBOX_DONE_OPTION_ID);
   assert.equal(mapJudgmentChoice({
     primitive: "noul",
     criteria: { true_description: "够", false_description: "不够" },
-    scene_map: { true: INBOX_DONE_OPTION_ID, false: INBOX_DISMISS_OPTION_ID },
-  }, { noul: 0.8 }), INBOX_DONE_OPTION_ID);
+    option_map: { true: INBOX_DONE_OPTION_ID, false: INBOX_DISMISS_OPTION_ID },
+  }, { holds: true }), INBOX_DONE_OPTION_ID);
 });
 
-test("agent.mcp functions are plain judgments, never a site scene's recommendation", async () => {
+test("agent.mcp functions are plain judgments, never a page's recommendation", async () => {
   await withHome(async (home) => {
     const service = createFunctionsService({
       home,
-      credential: () => "sk-test",
-      provider: fixtureProvider("molis_work_v1_form_create"),
+        provider: fixtureProvider("molis_work_v1_form_create"),
     });
     try {
       const created = service.createChoice({ name: "挑工具", function_key: "pick_tool" });
@@ -310,7 +297,7 @@ test("agent.mcp functions are plain judgments, never a site scene's recommendati
           { key: "molis_work_v1_form_create", description: "建问卷" },
           { key: "molis_work_v1_dataset_create", description: "建表" },
         ],
-        scene_id: "agent.mcp",
+        use_id: "agent.mcp",
         subject_kinds: ["mcp_invoke"],
       });
       await service.preview(created.id, "样例");
@@ -322,25 +309,25 @@ test("agent.mcp functions are plain judgments, never a site scene's recommendati
   });
 });
 
-test("Agent suggestions respect subject contracts and exclude other scenes", () => {
+test("Agent suggestions respect subject contracts and exclude other uses", () => {
   const generic = catalogAction("generic.read");
   const note = { ...catalogAction("note.read"), action: { ...generic.action, subject_kinds: ["note"] } };
   const feed = { ...catalogAction("feed.read"), action: { ...generic.action, subject_kinds: ["feed_item"] } };
   const base = liveHostJudgmentRuleAuthoringCatalog([generic, note, feed]);
-  const catalog = { ...base, options: [...base.options, { ...base.options[0]!, option_id: "other-scene-symbol", destination_id: "other.scene", action_ref: undefined }] };
+  const catalog = { ...base, options: [...base.options, { ...base.options[0]!, option_id: "other-use-symbol", destination_id: "other.use", action_ref: undefined }] };
   // The page filters these rows by the chosen subject kinds (tests/functions-plugin.test.ts runs that rule); the catalog carries each
-  // suggestion with its own subject kinds, hangs only Agent capabilities under agent.mcp, and keeps another scene's symbol out.
+  // suggestion with its own subject kinds, hangs only Agent capabilities under agent.mcp, and keeps another use's symbol out.
   const agent = catalog.options.filter(row => row.destination_id === "agent.mcp");
   assert.deepEqual(agent.map(row => [row.action_ref?.capability_id, row.subject_kinds]), [["generic.read", []], ["note.read", ["note"]], ["feed.read", ["feed_item"]]]);
   assert.deepEqual(catalog.destinations.find(row => row.destination_id === "agent.mcp")?.option_ids, agent.map(row => row.option_id));
-  assert.equal(catalog.options.find(row => row.option_id === "other-scene-symbol")?.destination_id, "other.scene");
-  assert.ok(!agent.some(row => row.option_id === "other-scene-symbol"));
-  assert.deepEqual(catalog.options.filter(row => !row.destination_id), [], "no scene-less suggestion exists to offer without a destination");
-  assert.equal(catalog.destinations.some(row => row.destination_id === "unregistered.scene"), false);
+  assert.equal(catalog.options.find(row => row.option_id === "other-use-symbol")?.destination_id, "other.use");
+  assert.ok(!agent.some(row => row.option_id === "other-use-symbol"));
+  assert.deepEqual(catalog.options.filter(row => !row.destination_id), [], "no suggestion without a use exists to offer without a destination");
+  assert.equal(catalog.destinations.some(row => row.destination_id === "unregistered.use"), false);
 });
 
-test("Feed and Inbox declare scenes without naming the Functions plugin implementation", () => {
-  assert.equal(feedManifest.action_scenes?.[0]?.scene_id, FEED_CAPTURE_SCENE_ID);
+test("Feed and Inbox declare judgment uses without naming the Functions plugin implementation", () => {
+  assert.equal(feedManifest.judgment_uses?.[0]?.use_id, FEED_CAPTURE_USE_ID);
   assert.ok(!feedManifest.requires?.some((row) => row.capability_id === "functions.evaluate"));
   // Saving, promoting and ignoring are real registered actions offered for a Feed item, not a separate behavior list.
   const offered = feedManifest.actions?.find((row) => row.capability_id === "feed.items.offers")?.action.subject_offer_choices ?? [];
@@ -348,11 +335,11 @@ test("Feed and Inbox declare scenes without naming the Functions plugin implemen
     assert.equal(offered.find((row) => row.offer_id === offer)?.action.capability_id, capability);
     assert.ok(feedManifest.actions?.some((row) => row.capability_id === capability));
   }
-  assert.equal(inboxManifest.action_scenes?.[0]?.scene_id, "inbox.next");
+  assert.equal(inboxManifest.judgment_uses?.[0]?.use_id, "inbox.next");
   assert.equal(inboxManifest.plugin_uuid.includes("functions"), false);
 });
 
-test("home dock HTTP binds a published function at the scene without executing writes", async (t) => {
+test("home dock HTTP puts a rule to use without executing writes", async (t) => {
   const homeDirectory = await mkdtemp(join(tmpdir(), "molis-work-home-dock-"));
   const catalog = await openMolisWorkProjectCatalog({ homeDirectory });
   const created = await catalog.createProject({ display_name: "卡底绑定", actor_id: "test" });
@@ -364,7 +351,7 @@ test("home dock HTTP binds a published function at the scene without executing w
   // The person turned these plugins on (batch 113 P3): what they use of the person's accounts (Inbox's connections:use) is agreed as that
   // enable records it, which writing the catalog directly does not, or the plugin does not start.
   await recordProjectEnabledConsentAtHome(homeDirectory, created.project_id, ["feed", "inbox"].map(builtinPluginUuid));
-  const localHost = new MolisWorkLocalHost({ homeDirectory, functions: { env: { TYPESAFE_API_KEY: "fixture-only" } } });
+  const localHost = new MolisWorkLocalHost({ homeDirectory, functions: { provider: fixtureProvider(null) } });
   const server = createMolisWorkWebServer({ homeDirectory, localHost, controlToken: token });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const address = server.address();
@@ -401,10 +388,9 @@ test("home dock HTTP binds a published function at the scene without executing w
   assert.ok(listedBody.functions.some((row) => row.function_key === SYSTEM_HOME_DOCK_FUNCTION_KEY));
   assert.equal(listedBody.functions.some((row) => row.function_key === SYSTEM_INBOX_ADMIT_FUNCTION_KEY), false);
   assert.equal(listedBody.functions.some((row) => row.function_key === SYSTEM_INBOX_NEXT_FUNCTION_KEY), false,
-    "Inbox scene result symbols are not canonical declared Home offer references");
+    "Inbox result symbols are not canonical declared Home offer references");
 
   const page = await (await webFetch(`${origin}${prefix}/`)).text();
-  assert.doesNotMatch(page, /"function_scenes"/);
   assert.doesNotMatch(page, /"inbox_judgment"/, "QEA-94 Goals bootstrap does not carry an unused Inbox summary");
   assert.doesNotMatch(page, /"home_dock_functions"/);
   const now = new Date();
@@ -457,14 +443,14 @@ test("home dock HTTP binds a published function at the scene without executing w
 });
 
 test("Functions' declared failures surface from the Module with their code and kind", () => {
-  const error = functionsErrors.invalid("x");
+  const error = functionsErrors.invalid("x", { key: "" });
   assert.deepEqual([error.code, error.kind], ["functions.invalid", "invalid"]);
 });
 
 
 test("all builtin action declarations feed the Agent palette without maintaining a second tool list", async () => {
-  const { BUILTIN_PLUGIN_CATALOG } = await import("@molis-ai/molis-work-app-workbench");
-  const directory = BUILTIN_PLUGIN_CATALOG.flatMap(entry => (entry.manifest.actions ?? []).map(definition => ({ ...definition,
+  const { PAGE_REGISTRATIONS } = await import("./fixtures/shipped-registrations.js");
+  const directory = PAGE_REGISTRATIONS.flatMap(entry => (entry.manifest.actions ?? []).map(definition => ({ ...definition,
     provider: { provider_id: entry.manifest.plugin_uuid, title: entry.manifest.name, kind: "plugin" as const }, availability: { available: true as const },
   })));
   const actual = liveHostJudgmentRuleAuthoringCatalog(directory);
@@ -476,8 +462,9 @@ test("all builtin action declarations feed the Agent palette without maintaining
 
 // D-16 (12 assets): a judgment rule change offers Undo instead of asking first.
 test("D-16 judgment rule settings: the client offers undo", async () => {
-  const fnEvents = await readFile(new URL("../apps/workbench/dist/judgment-rules/client-events.js", import.meta.url), "utf8");
-  const fnRecords = await readFile(new URL("../apps/workbench/dist/judgment-rules/client-records.js", import.meta.url), "utf8");
-  assert.match(fnEvents, /const offerUndoAction/);
+  const fnEvents = await readFile(new URL("../apps/workbench/src/browser/settings/judgment/entry.ts", import.meta.url), "utf8");
+  const fnRecords = await readFile(new URL("../apps/workbench/src/browser/settings/judgment/entry.ts", import.meta.url), "utf8");
+  assert.match(fnRecords, /const offerUndoAction/);
+  assert.match(fnEvents, /offerUndoAction\(/);
   assert.match(fnRecords, /offerUndoAction\(/);
 });

@@ -1,22 +1,23 @@
-# 确定组合
+# Deterministic composition
 
-按插件声明与调用方授权组合项目中的挂载位、对话、讨论、「等你」和本人的首页。项目中的位置可以记住当前用户对形态、移走和固定的选择。需求见[确定组合平台服务](../../specs/surface-composition/spec.md)。
+Composes the surface slots, conversations, discussions, “Needs you” and the person's own home page in a project from plugin declarations and the caller's grants. It also lists what an action surface can use (`surfaces.candidates`), for the model to choose from. A position in a project can remember the current person's choices about form, moving and pinning. For requirements see [the deterministic composition platform service](../../specs/surface-composition/spec.md).
 
-## 开发要求
+## Development requirements
 
 - The project home returns the slices available in three seconds. Up to four provider reads continue under the original reader and installation authority. Late results notify only their home slice. A result without a revision is handed off once.
 
-- 负责：确定组合规则、用户对位置的纠正，以及每人一份的首页排法（`home_layouts`，第 113 批首页第一刀）。
-- 不负责：插件对象的值和正文、动作授权、「等你」条目、对象关系与页面绘制。
-- 公开入口：`@molis-ai/molis-work-service-surfaces`（`src/index.ts` 经 `dist` 导出），合同 `@molis-ai/molis-work-contracts/services/surface-composition`。
-- 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-plugin-sdk`。由宿主传入现有项目库连接和调用控制。
-- 不变量：
-  - 纠正记录只保存对象引用和选择，按项目、调用方及位置隔离；只有当前调用能按位置的最新版本提交。由项目库的建库和升级流程创建纠正表。
-  - 一次组合使用同一份动作发现结果和当次登记的授权证明。组合只复核实际读取的路由和最终显示的操作。规则读取每批最多 50 个对象、32 个字段；概况、对象规则取值和受保护首页的显示投影共用四个真实读取槽与三秒截止；已超时、未停下的调用不释放新槽。结果保留对象引用、形态、字段位置和动作引用，首页卡片可带本轮概况与静态说明的文字引用。
-  - 首页只消费宿主给当前项目本人的可见目录和路由。开始动作校验实际空输入或绑定的表单，恢复入口保留读到的安装和成员 revision，服务不执行操作。跨概况和对象读取复查原目录与已采用的动作授权。概况可读但对象首次读取失败时，该卡标为读不到，保留本轮成功的概况和可用的独立开始入口。
-  - 首页排法每人一行，存在项目库：块的顺序、隐藏、行或卡片、先显示几条、文字块（纯文本，C-05）。本人或为本人工作的助理保存即生效，不比对版本（D-16）；撤销对调当前与上一份，再撤销回到刚才那份；「恢复默认」存成默认排法，也能撤销一次。同步只读写本人那一行、只到本人自己的设备，冲突走个人配置复制的现成出口（C-12）。平台不限块数与「显示几条」（决定 70）。
-- 改动后必跑：`node scripts/run-tests.mjs tests/home-layout.test.ts tests/surface-corrections.test.ts tests/surface-composition.test.ts tests/security-invariants-surface-composition.test.ts tests/project-database-baseline.test.ts tests/surface-home-composition.test.ts tests/surface-home-contracts.test.ts`
-- 相关手册：[确定组合平台服务](../../specs/surface-composition/spec.md)、[包的开发要求](../../docs/system/DEVELOPMENT-REQUIREMENTS.md)。
+- Owns: the deterministic composition rules, classifying and filtering action surface candidates, the person's corrections of positions, and the per-person home page layout (`home_layouts`, the first cut of the home page in batch 113).
+- Does not own: the values and bodies of plugin objects, action grants, the “Needs you” entries, object relations and page drawing.
+- Public entry: `@molis-ai/molis-work-service-surfaces` (`src/index.ts`, exported through `dist`), contract `@molis-ai/molis-work-contracts/services/surface-composition`.
+- Depends on: `@molis-ai/molis-work-contracts`, `@molis-ai/molis-work-plugin-sdk`. The Host passes in the existing project database connection and call control.
+- Invariants:
+  - A correction record stores only object references and choices, isolated by project, caller and position. Only the current call can submit, by the latest version of the position. The project database's create and upgrade flow creates the corrections table.
+  - One composition uses the same action discovery result and the grant proof registered for that call. The composition rechecks only the routes it actually read and the actions it finally shows. Rule reads take at most 50 objects and 32 fields per batch. The overview, the object rule values and the display projection of the protected home page share four real read slots and a three-second deadline; a call that has timed out but has not stopped does not release a new slot. The result keeps object references, forms, field positions and action references, and a home card may carry text references for this turn's overview and a static description.
+  - The home page consumes only the directory and routes the Host gives it as visible to the person of the current project. A start action checks the actual empty input or the bound form. A resume entry keeps the install and member revision it read. The service does not perform operations. Reads across the overview and objects recheck the original directory and the action grants already adopted. When the overview is readable but the first read of an object fails, that card is marked unreadable, and the overview that succeeded this turn and any independent start entry that is available are kept.
+  - The home page layout is one row per person, stored in the project database: the order of blocks, hiding, row or card, how many to show first, and text blocks (plain text, C-05). A save by the person or by an assistant working for the person takes effect at once and does not compare versions (D-16). Undo swaps the current and the previous copy, and undoing again returns to the one just before. “Restore default” is stored as the default layout and can be undone once. Sync reads and writes only the person's own row and only goes to the person's own devices; conflicts go through the existing exit of personal settings replication (C-12). The platform does not limit the number of blocks or "how many to show" (decision 70).
+  - Candidates come only from the caller's own action catalog (connected MCP tools are registered there too) and the Skill catalog. They are read fresh each time, not stored, and not added or removed by name. What can be chosen are actions that are available now, that the AI may propose and that the person can also use, and Skills that are enabled. If the Skill catalog cannot be read, the whole result fails and no half-empty list is handed over.
+- Run after a change: `node scripts/run-tests.mjs tests/surface-candidates.test.ts tests/home-layout.test.ts tests/surface-corrections.test.ts tests/surface-composition.test.ts tests/security-invariants-surface-composition.test.ts tests/project-database-baseline.test.ts tests/surface-home-composition.test.ts tests/surface-home-contracts.test.ts`
+- Related handbooks: [the deterministic composition platform service](../../specs/surface-composition/spec.md), [package development requirements](../../docs/system/DEVELOPMENT-REQUIREMENTS.md).
 
 ## Home composition reads
 

@@ -1,9 +1,148 @@
-import { renderInteractionOptions } from "@molis-ai/molis-work-design-system";
-import { format, t as uiText, icon as uiIcon, renderAlert, renderButton, renderSettingRow, renderSettingsSection, renderStatusMark } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { t as uiText, escapeHtml, renderButton, renderField, renderInput, renderSettingRow, renderSettingsSection, icon, renderStatusMark, renderSwitch, format, icon as uiIcon, renderAlert, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { renderAlertDialog, renderDialog, renderInteractionOptions } from "@molis-ai/molis-work-design-system";
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { renderPersonalCrossSpaceSection } from "./settings-authorizations.js";
+import type { ProjectSettingsPage as ProjectSettingsFoldId } from "./platform-settings-registry.js";
+
+/**
+ * The after-write checkers below the workspaces (specs/prologue-adoption §6.0p.13): the host writes every sentence of this part of
+ * the page, in the page's language, so the page program (src/browser/write-checkers.ts) carries none. What it shows more than once
+ * is a `<template>` with `{name}` slots: it clones one and fills the slots with `textContent`, and a part that only applies
+ * sometimes has `data-if`. The two dialogs are the catalog's own (`renderDialog`, `renderAlertDialog`); deleting asks in the
+ * alert dialog, never the browser's `confirm()`.
+ */
+export function renderWriteCheckersSection(_L: Say): string {
+  // Short sentences the program says about the whole part: reading, saved, nothing to show, stale, and the dialog titles.
+  const say = JSON.stringify({
+    loading: uiText.text("workbench.write-checkers-section.loading-after-write-checkers"), saved: uiText.text("workbench.write-checkers-section.after-write-checkers-saved"), none: uiText.text("workbench.write-checkers-section.link-folder-above-then-add-after-write-checks"),
+    stale: uiText.text("workbench.write-checkers-section.these-checkers-were-changed-elsewhere-have-been-reloaded"), failed: uiText.text("workbench.write-checkers-section.after-write-checker-operation-failed"), gone: uiText.text("workbench.write-checkers-section.folder-no-longer-authorized"),
+    add: uiText.text("workbench.write-checkers-section.add-checker"), edit: uiText.text("workbench.write-checkers-section.edit-checker"),
+  });
+  // A button of a group or a row: the visible word, and the name it is read out with (its checker or folder, by the slot).
+  const act = (name: string, label: string, named: string, kind = "secondary", only = "") =>
+    `<button class="mw-btn mw-btn--${kind}" type="button" data-act="${name}"${only} aria-label="${escapeHtml(named)}">${label}</button>`;
+  const field = (label: string, hint: string | undefined, options: Parameters<typeof renderInput>[0]) => renderField({ label, hint, control: renderInput(options) });
+  const cancel = (more: Record<string, boolean> = {}) => renderButton({ variant: "secondary", size: "md", label: uiText.text("common.control.cancel"), attrs: { "data-dialog-close": true, ...more } });
+  const text = { autocomplete: "off", spellcheck: "false" };
+
+  const group = `<template data-wc="group"><div>
+      ${renderSettingRow({ name: "{folder}", nameAttrs: { role: "heading", "aria-level": 3 }, detail: `<span data-if="saved">${uiText("workbench.write-checkers-section.version-version")}</span><span data-if="unsaved">${uiText("workbench.write-checkers-section.not-saved-yet")}</span>`,
+        control: act("add", uiText.text("workbench.write-checkers-section.add-checker"), uiText.text("workbench.write-checkers-section.add-checker-folder")) })}
+      <p class="mw-field__hint" data-if="empty">${uiText("workbench.write-checkers-section.folder-has-no-after-write-checkers-configured-yet")}</p>
+    </div></template>`;
+  const row = `<template data-wc="row">${renderSettingRow({ name: "{name}", detail: `<code>{command}</code><span>${uiText("workbench.write-checkers-section.extensions-folder")}</span><span data-if="timed">${uiText("workbench.write-checkers-section.seconds-limit")}</span>`,
+      control: `${act("edit", uiText.text("workbench.write-checkers-section.change"), uiText.text("workbench.write-checkers-section.edit-name"))}${act("up", uiText.text("workbench.write-checkers-section.move-up"), uiText.text("workbench.write-checkers-section.move-name-up"), "secondary", ' data-if="movable"')}${act("remove", uiText.text("common.control.delete"), uiText.text("workbench.write-checkers-section.delete-name"), "danger-outline")}` })}</template>`;
+  const remove = `<template data-wc="remove">${renderAlertDialog({
+    labelledBy: "write-checkers-remove-title", title: uiText.text("workbench.write-checkers-section.delete-checker-name"), closeLabel: uiText.text("common.control.close"),
+    body: `<p>${escapeHtml(uiText.text("workbench.write-checkers-section.after-written-files-no-longer-checked"))}</p>`,
+    footer: `${cancel({ autofocus: true })}${renderButton({ variant: "danger", size: "md", type: "submit", label: uiText.text("common.control.delete"), attrs: { value: "remove" } })}`,
+  })}</template>`;
+  const editor = renderDialog({
+    labelledBy: "write-checkers-title", title: uiText.text("workbench.write-checkers-section.add-checker"), closeLabel: uiText.text("common.control.close"), className: "mw-dialog--form", attrs: { "data-wc": "dialog" },
+    body: [
+      field(uiText.text("workbench.write-checkers-section.name"), undefined, { name: "display_name", required: true, attrs: { autocomplete: "off", autofocus: true } }),
+      field(uiText.text("workbench.write-checkers-section.program"), uiText.text("workbench.write-checkers-section.program-name-only-without-path"), { name: "executable", required: true, placeholder: "node", attrs: text }),
+      field(uiText.text("workbench.write-checkers-section.arguments"), uiText.text("workbench.write-checkers-section.separate-spaces-quote-arguments-containing-spaces-inside-quotes"), { name: "args", required: true, placeholder: "--check {file}", attrs: text }),
+      field(uiText.text("workbench.write-checkers-section.file-extensions"), uiText.text("workbench.write-checkers-section.separate-spaces-commas"), { name: "applies_to", required: true, placeholder: ".js .mjs", attrs: text }),
+      field(uiText.text("workbench.write-checkers-section.run-folder"), uiText.text("workbench.write-checkers-section.path-relative-workspace-root-leave-empty-root"), { name: "cwd", placeholder: ".", attrs: text }),
+      field(uiText.text("workbench.write-checkers-section.time-limit-seconds"), uiText.text("workbench.write-checkers-section.runner-default-deadline"), { name: "timeout_seconds", type: "number", attrs: { min: 0.001, step: "0.001" } }),
+    ].join(""),
+    footer: `<p class="form-error" data-wc="error" role="alert" hidden></p>${cancel()}${renderButton({ variant: "primary", size: "md", type: "submit", label: uiText.text("common.control.save") })}`,
+  });
+  // The dialog and the templates come first, so the status line stays the card's last child and the card's edge closes it.
+  return renderSettingsSection({
+    title: uiText.text("workbench.write-checkers-section.after-write-checks"), className: "settings-section", attrs: { "data-say": say, "data-write-checkers": true },
+    body: `${editor}${group}${row}${remove}<p class="mw-settings-section__note">${uiText("workbench.write-checkers-section.after-agent-writes-file-first-checker-here-that")}</p><div data-wc="list"></div><p data-wc="status" role="status" aria-live="polite"></p>`,
+  });
+}
+
+type Say = (text: string, values?: Record<string, string | number>) => string;
+
+/**
+ * A project's 「目录」 in its settings (batch 113 D-10, the two-layer directory model): the folders linked to the project, as many as the
+ * person likes, each one read-only or read-write by one switch, removable, or made the default working directory; the one default working
+ * directory, where a task, a terminal or a write that names no folder goes (the default location until another is chosen, and made only
+ * when it is first used); and under a folder, which folder of another device it is read for, to change or unlink. The host writes every
+ * sentence here, in the page's language, as `data-say` and as `<template>`s whose `[data-text]` parts the page program
+ * (src/browser/project-directories.ts) fills with `textContent`, so a folder's name is never read as markup. The same section draws on
+ * its own settings page and in the workbench's settings, which loads it from that page.
+ */
+export function renderProjectDirectoriesSection(readText: Say, prefix: string): string {
+  const say = escapeHtml(JSON.stringify({
+    loading: uiText.text("workbench.project-directories-section.reading-folders"),
+    failed: uiText.text("workbench.project-directories-section.couldn-t-change-folders"),
+    stale: uiText.text("workbench.project-directories-section.folders-were-just-changed-elsewhere"),
+    added: uiText.text("workbench.project-directories-section.name-added"),
+    removed: uiText.text("workbench.project-directories-section.name-removed-nothing-disk-changes"),
+    read_write: uiText.text("workbench.project-directories-section.name-now-read-write"),
+    read_only: uiText.text("workbench.project-directories-section.name-now-read-only"),
+    default_now: uiText.text("workbench.project-directories-section.default-now-name"),
+    repaired: uiText.text("workbench.project-directories-section.found-name-again"),
+    mapped: uiText.text("workbench.project-directories-section.now-read-name-references-read-there-their-paths"),
+    unmapped: uiText.text("workbench.project-directories-section.unlinked-these-references-back-folder-not-chosen-name"),
+    remove_named: uiText.text("workbench.project-directories-section.remove-name"),
+    access_named: uiText.text("workbench.project-directories-section.read-write-name"),
+    default_named: uiText.text("workbench.project-directories-section.set-default-name"),
+    change_named: uiText.text("workbench.project-directories-section.choose-another-folder-name"),
+    unmap_named: uiText.text("workbench.project-directories-section.unlink-name"),
+    default_name: uiText.text("workbench.project-directories-section.default-location"),
+    source_folder: uiText.text("workbench.project-directories-section.folder-another-device"),
+    source_former_default: uiText.text("workbench.project-directories-section.project-s-earlier-default-location"),
+    stands: uiText.text("workbench.project-directories-section.stands-source"),
+    instructions_on: uiText.text("workbench.project-directories-section.instructions-on"),
+    instructions_off: uiText.text("workbench.project-directories-section.instructions-off"),
+    instructions_default: uiText.text("workbench.project-directories-section.instructions-default"),
+    instructions_unconfirmed: uiText.text("workbench.project-directories-section.instructions-unconfirmed"),
+    confirmed: uiText.text("workbench.project-directories-section.confirmed-name-now-person-linked"),
+    confirm_named: uiText.text("workbench.project-directories-section.confirm-link-name"),
+    undo: uiText.text("workbench.project-directories-section.undo"),
+  }));
+  const button = (label: string, act: string, variant: "secondary" | "ghost" = "secondary", extra: Record<string, string | boolean> = {}) =>
+    renderButton({ label, variant, size: "sm", attrs: { "data-act": act, ...extra } });
+  // One folder: its glyph, name, marks, full path (cut, never wrapped; the whole path is its title), what is true of it now, its read-write
+  // switch and its buttons. Not a setting row (a name, a sentence, one control): it is this page's own part (styles/project-directories.ts).
+  const row = `<template data-pd="row"><div class="project-directory" data-directory-row>
+      <span class="project-directory__glyph">${icon("folder")}</span>
+      <span class="project-directory__copy">
+        <strong class="project-directory__head"><span class="project-directory__name" data-text="name"></span><span class="project-directory__roles"><span class="mw-badge mw-badge--info" data-slot="badge" data-if="default">${uiText("workbench.project-directories-section.default-folder")}</span><span class="mw-badge mw-badge--neutral" data-slot="badge" data-if="read-only">${uiText("workbench.project-directories-section.read-only")}</span><span data-if="tool-brought">${renderStatusMark({ label: uiText.text("workbench.project-directories-section.tool-brought-pending"), tone: "attention" })}</span></span></strong>
+        <span class="project-directory__path" data-text="path"></span>
+        <span class="project-directory__note" data-if="tool-brought-note">${icon("circle-alert")}<span>${uiText("workbench.project-directories-section.tool-brought-consequence")}</span></span>
+        <span class="project-directory__note is-warning" data-if="missing">${icon("circle-alert")}<span>${uiText("workbench.project-directories-section.can-t-find-folder-earlier-references-kept-read")}</span></span>
+        <span class="project-directory__note" data-if="unmade">${icon("clock")}<span>${uiText("workbench.project-directories-section.not-made-yet-made-first-time-used-reads")}</span></span>
+      </span>
+      <div class="project-directory__acts">${button(uiText.text("workbench.project-directories-section.confirm-link"), "confirm-input", "secondary", { "data-if": "confirm-input" })}${button(uiText.text("workbench.project-directories-section.find-again"), "repair", "secondary", { "data-if": "repair" })}${button(uiText.text("workbench.project-directories-section.set-default"), "set-default", "secondary", { "data-if": "set-default" })}${renderSwitch({ label: uiText.text("workbench.project-directories-section.read-write"), className: "project-directory__access", attrs: { "data-act": "access" } })}${renderButton({ label: uiText.text("workbench.project-directories-section.remove"), variant: "ghost", size: "sm", icon: "trash", iconOnly: true, attrs: { "data-act": "remove", "data-if": "remove" } })}</div>
+    </div></template>`;
+  // Which folder of another device this one is read for (B1 ④): another folder picked in the system window, or unlink it.
+  const link = `<template data-pd="link"><div class="project-directory-link" data-directory-link>
+      ${icon("link")}<span class="project-directory-link__copy"><span data-text="stands"></span><small>${uiText("workbench.project-directories-section.every-reference-that-folder-read-here-its-path")}</small></span>
+      <span class="project-directory-link__acts">${button(uiText.text("workbench.project-directories-section.use-another"), "map")}${button(uiText.text("workbench.project-directories-section.unlink"), "unmap", "ghost")}</span>
+    </div></template>`;
+  return `<section class="project-settings-page project-directories" data-project-directories data-directories-prefix="${escapeHtml(prefix)}" data-say="${say}">
+      <header class="settings-page-heading"><h1>${uiText("workbench.project-directories-section.folders")}</h1><p>${uiText("workbench.project-directories-section.folders-intro")}</p></header>
+      ${renderSettingsSection({ title: uiText.text("workbench.project-directories-section.linked-folders"), id: "project-directories-list", className: "settings-section", body: `
+        <div data-directories-list></div>
+        <form class="project-directories-add" data-directories-add>${renderSettingRow({
+          name: uiText.text("workbench.project-directories-section.add-folder"), nameAttrs: { id: "project-directories-path-label" }, hint: uiText.text("workbench.project-directories-section.pick-folder-computer-enter-its-full-path"),
+          control: `<input id="project-directories-path" name="path" required autocomplete="off" spellcheck="false" placeholder="/path/to/folder" aria-labelledby="project-directories-path-label">${button(uiText.text("workbench.project-directories-section.choose"), "pick")}${renderButton({ label: uiText.text("workbench.project-directories-section.add"), variant: "primary", size: "sm", type: "submit" })}`,
+        })}</form>` })}
+      ${renderSettingsSection({ title: uiText.text("workbench.project-directories-section.default-folder"), id: "project-directories-default", className: "settings-section", body: `
+        ${renderSettingRow({
+          name: uiText.text("workbench.project-directories-section.default-folder"), hint: uiText.text("workbench.project-directories-section.default-hint"), attrs: { "data-directories-default": true },
+          detail: `<span class="project-directory__path" data-text="default"></span>`,
+          control: button(uiText.text("workbench.project-directories-section.use-default-location"), "use-default-location", "secondary", { hidden: true }),
+        })}
+        ${renderSettingRow({
+          name: uiText.text("workbench.project-directories-section.instructions"), hint: uiText.text("workbench.project-directories-section.instructions-help"), label: true, attrs: { "data-directories-instructions": true },
+          detail: `<span class="project-directory__note" data-instructions-note hidden>${icon("circle-alert")}<span data-text="note"></span></span>`,
+          control: renderSwitch({ attrs: { id: "project-directories-instructions", "data-directories-read-instructions": "" } }),
+        })}` })}
+      <p class="project-directories__status" data-directories-status role="status" aria-live="polite"></p>
+      ${row}${link}
+      ${renderWriteCheckersSection(readText)}
+    </section>`;
+}
 
 /** Standalone hub / embed fold stack. */
-import type { ProjectSettingsPage as ProjectSettingsFoldId } from "./platform-settings-registry.js";
 export type { ProjectSettingsFoldId };
 
 export interface ProjectSettingsFoldProject {
@@ -110,7 +249,7 @@ export function createProjectSettingsFolds(primitives: ProjectSettingsFoldsPrimi
     </section>`;
   }
 
-  function renderGeneralPage(project: ProjectSettingsFoldProject): string {
+  function renderGeneralPage(project: ProjectSettingsFoldProject, extra = ""): string {
     const safe = escapeHtml(project.project_id);
     return `<section class="project-settings-page" data-project-pane="${safe}" data-settings-panel="general">
       <header class="settings-page-heading"><h1>${uiText("workbench.project-settings-folds.general")}</h1><p>${uiText("workbench.project-settings-folds.manage-project-name-data-stored-device")}</p></header>
@@ -120,15 +259,18 @@ export function createProjectSettingsFolds(primitives: ProjectSettingsFoldsPrimi
           detail: `<small class="settings-form-error" role="alert" hidden></small>`,
           control: `<input id="project-display-name" name="display_name" type="text" value="${escapeHtml(project.display_name)}" required aria-labelledby="project-display-name-label"><button class="mw-btn mw-btn--secondary" type="submit">${uiText("workbench.project-settings-folds.save-name")}</button>`,
         })}</form>
-        <details class="settings-data-disclosure"><summary><span class="setting-copy"><strong>${uiText("workbench.project-settings-folds.local-data")}</strong><span>${uiText("workbench.project-settings-folds.view-project-id-database-location")}</span></span>${icon("chevron-down")}</summary><dl class="settings-data-list"><div><dt>${uiText("workbench.project-settings-folds.project-id")}</dt><dd>${safe}</dd></div>${project.database_path ? `<div><dt>${uiText("workbench.project-settings-folds.data-file")}</dt><dd>${escapeHtml(project.database_path)}</dd></div>` : ""}</dl></details>` })}
+        <details class="settings-data-disclosure"><summary><span class="setting-copy"><strong>${uiText("workbench.project-settings-folds.local-data")}</strong><span>${uiText("workbench.project-settings-folds.view-project-id-database-location")}</span></span>${icon("chevron-down")}</summary><dl class="settings-data-list"><div><dt>${uiText("workbench.project-settings-folds.project-id")}</dt><dd>${safe}</dd></div>${project.database_path ? `<div><dt>${uiText("workbench.project-settings-folds.data-file")}</dt><dd>${escapeHtml(project.database_path)}</dd></div>` : ""}</dl></details>
+        <a class="project-scene-link" href="${escapeHtml("/projects/" + encodeURIComponent(project.project_id) + "/onboarding?scene")}">${renderSettingRow({
+          name: uiText.text("workbench.scene.title"), control: icon("chevron-right"),
+        })}</a>` })}
       ${renderMissingPlugins(project)}
       ${renderSettingsSection({ className: "settings-section", attrs: { "data-project-runtime": true, "data-runtime-prefix": `/projects/${encodeURIComponent(project.project_id)}`, hidden: true }, body: renderSettingRow({
         name: uiText.text("workbench.project-settings-folds.agent-runtime"), nameAttrs: { id: "project-runtime-label" }, hint: uiText.text("workbench.project-settings-folds.which-runtime-project-s-new-sessions-run-default"),
         detail: `<small class="settings-form-error" role="alert" hidden></small>`, control: `<select id="project-runtime" aria-labelledby="project-runtime-label"></select>`,
       }) })}
-      <section class="settings-section"><a class="mw-btn mw-btn--ghost" href="${escapeHtml("/projects/" + encodeURIComponent(project.project_id) + "/onboarding?scene")}">${uiText("workbench.scene.title")}</a></section>
       ${renderSettingsSection({ title: uiText.text("workbench.project-settings-folds.project-management"), className: "settings-section settings-project-maintenance", body: renderDanger(project.can_delete) })}
       ${renderProjectDeleteDialog(project, primitives)}
+      ${extra}
     </section>`;
   }
 
@@ -193,4 +335,15 @@ export function createProjectSettingsFolds(primitives: ProjectSettingsFoldsPrimi
     renderProjectSettingsHero,
     renderProjectSettingsStack,
   };
+}
+
+/** Shared General page body for both standalone/embed project settings and the workbench shell preset. */
+export function renderProjectGeneralSection(
+  folds: { renderGeneralPage(project: ProjectSettingsFoldProject, extra?: string): string },
+  project: ProjectSettingsFoldProject,
+): string {
+  return folds.renderGeneralPage(
+    project,
+    project.project_id === PERSONAL_SPACE_PROJECT_ID ? renderPersonalCrossSpaceSection() : "",
+  );
 }

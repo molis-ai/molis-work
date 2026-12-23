@@ -11,7 +11,6 @@
     "slack.connection.token-label": "Slack token",
     "slack.guide.mcp-connected-note": "The Slack app and workspace must meet the requirements.",
     "slack.guide.mcp-link": "View the official Slack MCP",
-    "slack.guide.mcp-note": "The Slack app and workspace must meet the requirements. Molis Work hasn’t integrated this service yet.",
     "slack.guide.oauth-link": "Create a Slack app and install it in the workspace",
     "slack.guide.token-note": "Install the app in the workspace to get the corresponding bot or user token.",
     "slack.oauth.note": "Use the bot authorization of an installed app. Reading chats still depends on workspace and channel membership.",
@@ -24,6 +23,9 @@
     "slack.channel.list": "List Slack channels",
     "slack.channel.list.description": "List visible public and private Slack channels.",
     "slack.channel.messages": "Read Slack channel messages",
-    "slack.channel.messages.description": "Read the message history of a Slack channel."
+    "slack.channel.messages.description": "Read the message history of a Slack channel.",
+    "slack.does.things": "channels and messages",
+    "slack.does.writes": "sending messages",
+    "slack.does.watches": "the channel list"
   }
 }

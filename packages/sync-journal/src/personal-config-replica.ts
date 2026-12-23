@@ -1,6 +1,5 @@
-import { syncActionError } from './project-replica-sync-errors.js';
 import { createSyncConflictState, isRecord, splitFields, SECRET_TOKEN_PATTERNS } from '@molis-ai/molis-work-plugin-sdk';
-import { createSqliteReplica, namespacedReplicaDatabase, readReplicaExtras, replicaMarkSql, replicaSchemaSql, writeReplicaExtras, type ReplicaDatabase } from './replica.js';
+import { createSqliteReplica, namespacedReplicaDatabase, readReplicaExtras, replicaMarkSql, replicaSchemaSql, syncActionError, writeReplicaExtras, type ReplicaDatabase } from './replica.js';
 
 const invalid = () => syncActionError('actions.input_invalid', 'sync.config_content_invalid');
 const refuse = (): never => { throw invalid(); };
@@ -94,6 +93,14 @@ export function personalConfigReplica(db: ReplicaDatabase, namespace: string, co
     owner.apply(key, parsed === null ? null : parsed.data);
     writeReplicaExtras(replicaDb, envelopeKey(key), parsed && Object.keys(parsed.rest).length > 0 ? parsed.rest : undefined);
   };
+  const readEnvelope = (key: string) => {
+    const data = owner.read(key);
+    if (data === null) return null;
+    const envelope = readReplicaExtras(replicaDb, envelopeKey(key));
+    const value = envelope ? { ...envelope, space_id: context.spaceId, data } : { space_id: context.spaceId, data };
+    envelopeOf(value);
+    return value;
+  };
   return createSqliteReplica(replicaDb, {
     authorize: context.authorize, conflictState: createSyncConflictState,
     authorizeKey(key, value) {
@@ -104,19 +111,24 @@ export function personalConfigReplica(db: ReplicaDatabase, namespace: string, co
       owner.key(key);
       envelopeOf(value);
     },
-    ...(owner.canUpload ? { canUpload: owner.canUpload } : {}),
+    // Skip values that may not leave this device (C-02) before the outbox tries them: a tried-and-refused upload lands in permanent
+    // `sync_failures` and stays parked after the person removes the path/secret or shortens it. Deletions (`null`) carry nothing
+    // non-portable and still upload; read/envelope failures are left to `read()` so `next()` reports them with `sync_key`.
+    canUpload(key) {
+      if (owner.canUpload && !owner.canUpload(key)) return false;
+      let value: unknown;
+      try {
+        value = readEnvelope(key);
+      } catch {
+        return true;
+      }
+      return value === null || portableConfigProblem(value, owner.maximumBytes) === null;
+    },
     belongsToProject: owner.belongsToProject ?? (() => false),
     onDeleteSettled(key) {
       writeReplicaExtras(replicaDb, envelopeKey(key), undefined);
     },
-    read(key) {
-      const data = owner.read(key);
-      if (data === null) return null;
-      const envelope = readReplicaExtras(replicaDb, envelopeKey(key));
-      const value = envelope ? { ...envelope, space_id: context.spaceId, data } : { space_id: context.spaceId, data };
-      envelopeOf(value);
-      return value;
-    },
+    read: readEnvelope,
     readReceived(key, value) {
       owner.key(key);
       const parsed = unseal(value);

@@ -79,7 +79,8 @@ test('PCSYNC-20 an abandoned mutation admission cannot invoke its saved commit a
  let saved:(()=>unknown)|undefined;
  const f=fixture(t,async(_scope,commit)=>{saved=commit;return undefined as never;});f.repair();
  f.events.push({operationId:'remote',key:'healthy',base:0,revision:1,value:'must not apply'});
- await f.client.run();assert.ok(saved);assert.throws(()=>saved!(),/SCOPE_CLOSED/);
+ await f.client.run();assert.ok(saved);
+ assert.throws(()=>saved!(), {code:'sync.mutation_scope_closed', kind:'internal', text_key:'common.error.internal'});
  assert.equal(f.replica.cursor(),0);assert.equal(f.db.prepare('SELECT COUNT(*) AS n FROM items').get()!.n,0);
  assert.ok(f.client.status().error,'not committing must not be reported as successful synchronization');
 });

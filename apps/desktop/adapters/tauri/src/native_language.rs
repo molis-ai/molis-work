@@ -1,4 +1,4 @@
-use crate::drop_wheel::WheelAction;
+use crate::drop_wheel::Destination;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 use std::sync::{OnceLock, RwLock};
@@ -23,8 +23,7 @@ struct TrayWords {
     loading_tip: String,
     disconnected: String,
     disconnected_tip: String,
-    syncing: String,
-    syncing_tip: String,
+    running_tip: String,
     open: String,
     open_logs: String,
     quit: String,
@@ -40,32 +39,34 @@ struct TrayWords {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
 pub(crate) struct WheelWords {
     pub shelf: String,
-    pub summarize: String,
-    pub extract: String,
-    pub translate: String,
-    pub to_markdown: String,
+    pub shelf_hint: String,
+    pub assistant: String,
+    pub assistant_hint: String,
+    pub more: String,
+    pub more_hint: String,
 }
 
 impl WheelWords {
     fn valid(&self) -> bool {
         [
-            &self.shelf,
-            &self.summarize,
-            &self.extract,
-            &self.translate,
-            &self.to_markdown,
+            Destination::Shelf,
+            Destination::Assistant,
+            Destination::More,
         ]
-        .iter()
-        .all(|word| valid_word(word, 32))
+        .into_iter()
+        .all(|destination| {
+            let (name, hint) = self.of(&destination);
+            valid_word(name, 32) && valid_word(hint, 120)
+        })
     }
 
-    fn label(&self, action: WheelAction) -> &str {
-        match action {
-            WheelAction::Shelf => &self.shelf,
-            WheelAction::Summarize => &self.summarize,
-            WheelAction::Extract => &self.extract,
-            WheelAction::Translate => &self.translate,
-            WheelAction::ToMarkdown => &self.to_markdown,
+    /// A place's name and what letting go there does.
+    fn of<'a>(&'a self, destination: &'a Destination) -> (&'a str, &'a str) {
+        match destination {
+            Destination::Shelf => (&self.shelf, &self.shelf_hint),
+            Destination::Assistant => (&self.assistant, &self.assistant_hint),
+            Destination::Plugin(place) => (&place.title, &place.hint),
+            Destination::More => (&self.more, &self.more_hint),
         }
     }
 }
@@ -110,7 +111,7 @@ pub(crate) enum TrayStatusKind {
     #[default]
     Loading = 0,
     Recovering = 1,
-    Synced = 2,
+    Running = 2,
     Stopped = 3,
 }
 
@@ -118,7 +119,7 @@ impl TrayStatusKind {
     pub(crate) fn from_u8(value: u8) -> Self {
         match value {
             1 => Self::Recovering,
-            2 => Self::Synced,
+            2 => Self::Running,
             3 => Self::Stopped,
             _ => Self::Loading,
         }
@@ -227,18 +228,13 @@ impl NativeLanguage {
         let words = &self.words;
         valid_tag(&self.language.tag)
             && valid_tag(&self.language.html_lang)
-            && [
-                &words.loading,
-                &words.disconnected,
-                &words.syncing,
-                &words.stopped,
-            ]
-            .iter()
-            .all(|word| valid_word(word, 24))
+            && [&words.loading, &words.disconnected, &words.stopped]
+                .iter()
+                .all(|word| valid_word(word, 24))
             && [
                 &words.loading_tip,
                 &words.disconnected_tip,
-                &words.syncing_tip,
+                &words.running_tip,
                 &words.stopped_tip,
                 &words.quit_confirm_active_body,
             ]
@@ -273,8 +269,9 @@ impl NativeLanguage {
         (&self.words.disconnected, &self.words.disconnected_tip)
     }
 
-    pub(crate) fn synced_status(&self) -> (&str, &str) {
-        (&self.words.syncing, &self.words.syncing_tip)
+    /// Nothing to tell: the icon stands alone, without a word beside it.
+    pub(crate) fn running_status(&self) -> (&str, &str) {
+        ("", &self.words.running_tip)
     }
 
     /// The Host is not running and the desktop could not bring it back (resident-runtime-design §4).
@@ -286,7 +283,7 @@ impl NativeLanguage {
         match kind {
             TrayStatusKind::Loading => self.default_status(),
             TrayStatusKind::Recovering => self.recovering_status(),
-            TrayStatusKind::Synced => self.synced_status(),
+            TrayStatusKind::Running => self.running_status(),
             TrayStatusKind::Stopped => self.stopped_status(),
         }
     }
@@ -320,8 +317,9 @@ impl NativeLanguage {
         )
     }
 
-    pub(crate) fn wheel_label(&self, action: WheelAction) -> String {
-        self.wheel
+    fn wheel_words(&self, destination: &Destination) -> (String, String) {
+        let (name, hint) = self
+            .wheel
             .as_ref()
             .or_else(|| {
                 builtin_for_locale(BuiltinLocale::from_tag(&self.language.tag))
@@ -329,8 +327,8 @@ impl NativeLanguage {
                     .as_ref()
             })
             .expect("compiled wheel words")
-            .label(action)
-            .to_string()
+            .of(destination);
+        (name.to_string(), hint.to_string())
     }
 
     pub(crate) fn folder_name(&self, id: &str) -> String {
@@ -430,11 +428,21 @@ impl ActiveLocale {
         self.home_fallback
     }
 
-    fn wheel_label(&self, action: WheelAction) -> String {
-        if let Some(projected) = self.projected_matches_surface() {
-            return projected.wheel_label(action);
+    fn tag(&self) -> String {
+        match self.projected_matches_surface() {
+            Some(projected) => projected.language.tag.clone(),
+            None => builtin_for_locale(self.effective_builtin())
+                .language
+                .tag
+                .clone(),
         }
-        builtin_for_locale(self.effective_builtin()).wheel_label(action)
+    }
+
+    fn wheel_words(&self, destination: &Destination) -> (String, String) {
+        if let Some(projected) = self.projected_matches_surface() {
+            return projected.wheel_words(destination);
+        }
+        builtin_for_locale(self.effective_builtin()).wheel_words(destination)
     }
 
     fn folder_name(&self, id: &str) -> String {
@@ -504,6 +512,19 @@ pub(crate) fn note_surface_language(tag: &str) {
     }
 }
 
+/// The language the app shows, for what the Host answers the shell with.
+pub(crate) fn active_tag() -> String {
+    active_store()
+        .read()
+        .map(|active| active.tag())
+        .unwrap_or_else(|_| {
+            builtin_for_locale(BuiltinLocale::default())
+                .language
+                .tag
+                .clone()
+        })
+}
+
 pub(crate) fn active_builtin() -> BuiltinLocale {
     active_store()
         .read()
@@ -556,12 +577,30 @@ pub(crate) fn texts(word: Word) -> impl Iterator<Item = &'static str> {
     NATIVE_WORDS.iter().map(move |row| row[word.0])
 }
 
+/// The default skin's colours, as `0xRRGGBB`, for what the shell draws itself.
 #[cfg(target_os = "macos")]
-pub(crate) fn wheel_label(action: WheelAction) -> String {
+pub(crate) struct Tones {
+    pub paper: u32,
+    pub ink: u32,
+    pub ink_soft: u32,
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn tones(dark: bool) -> &'static Tones {
+    if dark {
+        &DARK_TONES
+    } else {
+        &LIGHT_TONES
+    }
+}
+
+/// A place's name on the edge wheel, and what letting go there does.
+#[cfg(target_os = "macos")]
+pub(crate) fn wheel_words(destination: &Destination) -> (String, String) {
     active_store()
         .read()
-        .map(|active| active.wheel_label(action))
-        .unwrap_or_else(|_| builtin_for_locale(BuiltinLocale::default()).wheel_label(action))
+        .map(|active| active.wheel_words(destination))
+        .unwrap_or_else(|_| builtin_for_locale(BuiltinLocale::default()).wheel_words(destination))
 }
 
 pub(crate) fn folder_name(id: &str) -> String {
@@ -714,7 +753,7 @@ mod tests {
         BuiltinLocale, DialogWords, NativeLanguage, NativeLanguageState, TrayStatusKind,
         WheelWords,
     };
-    use crate::drop_wheel::WheelAction;
+    use crate::drop_wheel::Destination;
     use std::fs;
     use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -765,7 +804,7 @@ mod tests {
             );
             assert_ne!(
                 stopped,
-                language.synced_status(),
+                language.running_status(),
                 "{tag}: stopped is not running"
             );
             assert_ne!(
@@ -815,10 +854,7 @@ mod tests {
         let mut invalid_wheel = english.clone();
         invalid_wheel.wheel = Some(WheelWords {
             shelf: "<b>bad</b>".into(),
-            summarize: "Summarize".into(),
-            extract: "Extract".into(),
-            translate: "Translate".into(),
-            to_markdown: "To MD".into(),
+            ..english.wheel.clone().unwrap()
         });
         assert!(state
             .accept(current, 2, invalid_wheel, |_| panic!("bad wheel markup"))
@@ -865,22 +901,25 @@ mod tests {
     #[test]
     fn drop_wheel_and_folder_dialog_support_trilingual_defaults_and_projected_n_languages() {
         let zh = builtin_language("zh").unwrap();
-        assert_eq!(zh.wheel_label(WheelAction::Shelf), "加入材料");
+        assert_eq!(zh.wheel_words(&Destination::Shelf).0, "置物架");
+        assert_eq!(
+            zh.wheel_words(&Destination::Assistant).1,
+            "放进输入框，你说了要做什么才动手"
+        );
         assert_eq!(zh.folder_name("downloads"), "下载");
         let zh_msg = zh.choose_folder_message("downloads");
         assert!(zh_msg.contains("「下载」"));
         assert!(!zh_msg.contains('“') && !zh_msg.contains('”'));
 
         let en = builtin_language("en").unwrap();
-        assert_eq!(en.wheel_label(WheelAction::Shelf), "Add files");
+        assert_eq!(en.wheel_words(&Destination::Shelf).0, "Shelf");
         assert_eq!(en.folder_name("downloads"), "Downloads");
         assert!(en
             .choose_folder_message("downloads")
             .contains("“Downloads”"));
 
         let ja = builtin_language("ja").unwrap();
-        assert_eq!(ja.wheel_label(WheelAction::Shelf), "資料に追加");
-        assert_eq!(ja.wheel_label(WheelAction::ToMarkdown), "MDに変換");
+        assert_eq!(ja.wheel_words(&Destination::Shelf).0, "シェルフ");
         assert_eq!(ja.folder_name("documents"), "書類");
         assert!(ja.choose_folder_message("documents").contains("「書類」"));
         assert_eq!(ja.status(TrayStatusKind::Loading).0, "読み込み中");
@@ -892,7 +931,8 @@ mod tests {
             surface_hint: Some("ja".into()),
             home_fallback: BuiltinLocale::default(),
         };
-        assert_eq!(switched.wheel_label(WheelAction::Shelf), "資料に追加");
+        assert_eq!(switched.wheel_words(&Destination::Shelf).0, "シェルフ");
+        assert_eq!(switched.tag(), "ja", "and the Host is asked in it");
         assert_eq!(switched.folder_name("documents"), "書類");
         assert_eq!(switched.choose_folder_prompt(), "アクセスを許可");
         assert!(switched
@@ -904,11 +944,9 @@ mod tests {
         french.language.tag = "fr".into();
         french.language.html_lang = "fr".into();
         french.wheel = Some(WheelWords {
-            shelf: "Ajouter".into(),
-            summarize: "Résumer".into(),
-            extract: "Extraire".into(),
-            translate: "Traduire".into(),
-            to_markdown: "En MD".into(),
+            shelf: "Étagère".into(),
+            more_hint: "Ouvrir Molis".into(),
+            ..en.wheel.clone().unwrap()
         });
         french.dialogs = Some(DialogWords {
             choose_folder_prompt: "Autoriser".into(),
@@ -924,8 +962,8 @@ mod tests {
             surface_hint: None,
             home_fallback: BuiltinLocale::default(),
         };
-        assert_eq!(active.wheel_label(WheelAction::Shelf), "Ajouter");
-        assert_eq!(active.wheel_label(WheelAction::ToMarkdown), "En MD");
+        assert_eq!(active.wheel_words(&Destination::Shelf).0, "Étagère");
+        assert_eq!(active.wheel_words(&Destination::More).1, "Ouvrir Molis");
         assert_eq!(active.choose_folder_prompt(), "Autoriser");
         assert_eq!(
             active.choose_folder_message("downloads"),
@@ -954,11 +992,29 @@ mod tests {
 
         let view = bootstrap_view_values(Some("failure"), Some("ja"));
         assert_eq!(view["preferred_locale"], "ja");
-        assert!(view["catalog"]["locales"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|row| row["tag"] == "ja"));
+        let locales = view["catalog"]["locales"].as_array().unwrap();
+        assert!(locales.iter().any(|row| row["tag"] == "ja"));
+        for row in locales {
+            let tag = row["tag"].as_str().unwrap();
+            let log_file = row["log_file"].as_str().unwrap();
+            assert!(
+                log_file.contains("{path}"),
+                "{tag}: bootstrap log_file template must carry {{path}}"
+            );
+            assert_ne!(
+                log_file,
+                builtin_language(tag).unwrap().open_logs_label(),
+                "{tag}: bootstrap log_file must not reuse the tray open-logs verb"
+            );
+        }
+        for (tag, expected) in [
+            ("zh", "日志文件：{path}"),
+            ("en", "Log file: {path}"),
+            ("ja", "ログファイル：{path}"),
+        ] {
+            let row = locales.iter().find(|row| row["tag"] == tag).unwrap();
+            assert_eq!(row["log_file"], expected);
+        }
 
         fs::write(
             home.join("config").join("ui-locale.json"),

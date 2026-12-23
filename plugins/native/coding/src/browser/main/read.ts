@@ -1,24 +1,15 @@
-import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { sessionTitle } from "../session-title.js";
-import { mountCodingComposer } from "./composer-mount.js";
-import { showSavedHistory, type SavedHistory } from "../saved-history.js";
-import { SESSION_WINDOW } from "../../session-window-sizes.js";
-import { errorMessage } from "../dom.js";
-import { boardUpdate } from "./board.js";
+import { isTerminalOrReconcilingAgentPhase, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { t as uiText, icon } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { sessionTitle, showFailure, el } from "../dom.js";
+import { SESSION_WINDOW, SESSION_PAGE } from "../../words.js";
 import { jsonComparisonText } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { applyConfiguration, refreshState, retitle } from "./configuration.js";
-import { controls } from "./controls.js";
-import { renderDirectory } from "./directory.js";
-import { showReviews } from "./helpers.js";
-import { followLive, renderEarlier } from "./live.js";
+import { controls, showReviews, api, sessionPath, status, holdPlace, roundActive } from "./helpers.js";
+import { renderDirectory, followWorkspace } from "./workspace.js";
 import type { Page } from "./page.js";
-import { renderPriority, renderQueued } from "./queued.js";
-import { readCheckpoints, readRecovery } from "./recovery.js";
-import { api, sessionPath, status } from "./request.js";
-import { renderRuns } from "./runs.js";
-import type { SessionData } from "./shapes.js";
-import { followWorkspace } from "./workspace.js";
+import { readCheckpoints, readRecovery } from "./goals.js";
+import type { SessionData, RunView, QueuedRound } from "./shapes.js";
+import { liveRound } from "../live-round.js";
+import { shows } from "../input-receipts.js";
 
 /** Reads the open session: the newest rounds in full, unchanged ones by their fingerprint. Null when the page moved on meanwhile. */
 async function readSession(page: Page, id: string, ticket: number, fresh: boolean): Promise<SessionData | null> {
@@ -63,66 +54,54 @@ function adoptHeader(page: Page, id: string, data: SessionData) {
   // What the person is on, for the bottom Assistant: this session, at its round count. Data about the screen only.
   root.setAttribute("data-assistant-context", JSON.stringify({ plugin_id: host.pluginId, surface_title: "Coding", object: { kind: "coding_session", id, title: sessionTitle(data.session) || uiText.text("coding.session.untitled"), version: String(data.run_count ?? data.runs.length) } }));
   q("[data-coding-goal-label]").textContent = data.session.goal_id ? uiText.text("coding.goal.next", { title: data.session.goal_title || data.session.goal_id }) : uiText.text("coding.goal.none-next-label");
-  retitle(page, id, s.state.sessions.find(record => record.session_id === id)?.title, data.session.title);
+  const beforeRecord = s.state.sessions.find(record => record.session_id === id);
+  page.refs.hooks.retitle(page, id, beforeRecord ? sessionTitle(beforeRecord) : undefined, sessionTitle(data.session));
   // The same current state response owns SDK lifecycle; a detail's business record cannot replace that field.
   s.state.sessions = s.state.sessions.map(record => record.session_id === id ? { ...data.session, execution_state: record.execution_state } : record);
 }
 
 /**
- * Settings saved elsewhere (the bottom Assistant, another window) are taken over unless this page holds a change of its own
- * not saved yet; otherwise its next save would quietly put the old choice back.
+ * What the session has saved for its next round (settings, tools, methods, materials, character) is taken over but for this page's own
+ * unsaved changes (browser/draft.ts, `nextRoundChoices`); the first read puts the settings on the composer.
  */
-function adoptConfiguration(page: Page, id: string, data: SessionData, fresh: boolean) {
-  const { s } = page, saved = jsonComparisonText(data.configuration ?? null), adopted = s.adoptedConfigurations.get(id);
-  if (!s.configurations.has(id)) {
-    s.configurations.set(id, data.configuration ?? undefined);
-  } else if (adopted !== undefined && saved !== adopted && jsonComparisonText(s.configurations.get(id) ?? null) === adopted) {
-    s.configurations.set(id, data.configuration ?? undefined);
-    if (!fresh) {
-      applyConfiguration(page);
+function adoptChoices(page: Page, id: string, data: SessionData, fresh: boolean, asOf: number) {
+  const { s } = page, before = s.configurations.get(id);
+  const taken = page.refs.draft.adoptChoices(id, {
+    action_tools: data.action_tools || [], character: data.character ?? null, character_skill_ids: data.character_skill_ids, configuration: data.configuration ?? undefined,
+    materials: data.materials || [], mcp_sources: data.mcp_sources || [], mcp_tools: data.mcp_tools || [], skills: data.skills || [],
+  }, asOf);
+  // Older than a save of this page's: read once more, so nothing changed elsewhere meanwhile is missed.
+  if (!taken) s.readAgain = true;
+  if (jsonComparisonText(s.characterSelections.get(id) ?? null) === jsonComparisonText(data.character ?? null)) s.characterTitles.set(id, data.character_title || "");
+  page.refs.inputEditor.observe(id, data);
+  if (!fresh) {
+    if (s.configurations.get(id) !== before) {
+      page.refs.hooks.applyConfiguration(page);
       controls(page);
     }
+    return;
   }
-  // In step with what is saved: from here a difference is someone else's change. Out of step: this page's own change is still on its way.
-  if (adopted === undefined || jsonComparisonText(s.configurations.get(id) ?? null) === saved) s.adoptedConfigurations.set(id, saved);
-  if (!fresh) return;
   if (!s.configurations.get(id)) {
     const first = s.state.models[0];
     s.intent = "discuss";
     page.refs.composerModels.choose(first ? JSON.stringify([first.provider_id, first.model_id]) : "");
     s.workspaceId = s.state.workspace?.workspace_id || (s.state.workspaces?.length === 1 ? s.state.workspaces[0]!.workspace_id : "");
   }
-  applyConfiguration(page);
+  page.refs.hooks.applyConfiguration(page);
   void followWorkspace(page);
   if (s.workspaceId && s.stateLoaded && s.state.environment_readiness?.workspace_id !== s.workspaceId) {
-    void refreshState(page);
+    void page.refs.hooks.refreshState(page);
   }
-}
-
-/** The session's own choices (tools, methods, materials, character) are taken from the first read and kept by the page after. */
-function adoptSelections(page: Page, id: string, data: SessionData) {
-  const { s } = page;
-  if (!s.mcpSourceSelections.has(id)) s.mcpSourceSelections.set(id, data.mcp_sources || []);
-  if (!s.mcpSelections.has(id)) s.mcpSelections.set(id, data.mcp_tools || []);
-  if (!s.actionSelections.has(id)) s.actionSelections.set(id, data.action_tools || []);
-  if (!s.materialSelections.has(id)) s.materialSelections.set(id, data.materials || []);
-  if (!s.characterSelections.has(id)) {
-    s.characterSelections.set(id, data.character ?? null);
-    s.characterTitles.set(id, data.character_title || "");
-    if (data.character_skill_ids !== undefined) s.characterSkills.set(id, data.character_skill_ids);
-  }
-  if (!s.methodSelections.has(id)) s.methodSelections.set(id, data.skills || []);
-  page.refs.inputEditor.observe(id, data);
 }
 
 /** The composer's draft belongs to the session on show; a fresh read of another session starts its conversation over. */
 function claimDraft(page: Page, id: string, data: SessionData, fresh: boolean) {
   const { s, turns } = page, { draft } = page.refs;
   if (!fresh && draft.owns(id)) return;
-  draft.claim(id, data.draft);
+  draft.claim(id, data.draft, data.held_drafts, input => shows(input, data.runs, data.session.queued_inputs));
   // The composer is this session's from here (until then it held the words of the one before, closed): what the last one's
   // send or draft read brings back later lands only on that one.
-  mountCodingComposer(page, id);
+  page.refs.hooks.mountComposer(page, id);
   turns.replaceChildren();
   if (!s.offsets.has(id)) s.follow.resume();
 }
@@ -131,9 +110,11 @@ function claimDraft(page: Page, id: string, data: SessionData, fresh: boolean) {
 function drawSession(page: Page, id: string, data: SessionData, fresh: boolean) {
   const { q, root, s } = page, { cooperationUi, plans, stepReports, subagents, usageMeter } = page.refs;
   s.runtimeSessionId = data.session.runtime_session_id;
+  const { runtime_id, runtime_session_id } = data.session;
+  page.host.showNetwork(q("[data-coding-network]"), runtime_id && runtime_session_id ? { runtime_id, session_id: runtime_session_id } : null);
   s.queuedInputs = data.session.queued_inputs;
   page.refs.inputReceipts.observe(id, (s.queuedInputs ?? []).map(input => input.key));
-  s.planEntries = [...s.olderPlanEntries, ...(data.taskboard_plans || [])];
+  s.planEntries = [...s.olderPlanEntries, ...(data.round_plans || [])];
   s.subagentGroups = [...s.olderSubagents, ...(data.subagents || [])];
   const loadHistory = async (before: number) => {
     const found = await api<{ saved_history: SavedHistory }>(page, sessionPath(id) + "/runs?history_before=" + before + "&limit=20");
@@ -141,17 +122,18 @@ function drawSession(page: Page, id: string, data: SessionData, fresh: boolean) 
   };
   showSavedHistory(page.turns, data.saved_history, loadHistory);
   if (data.saved_history?.total && !s.allRuns.length) s.follow.release();
-  renderRuns(page, data.runs, s.allRuns);
-  renderEarlier(page);
+  s.reviewsOf = "";
   s.lastData = data;
+  page.refs.hooks.renderRuns(page, data.runs, s.allRuns);
+  renderEarlier(page);
   usageMeter.render(data, s.lastRun);
   void cooperationUi.refresh();
-  if (s.lastRun && !isTerminalOrReconcilingAgentPhase(s.lastRun.phase)) void followLive(page, id, s.lastRun.ref.run_id);
+  if (s.lastRun && !isTerminalOrReconcilingAgentPhase(s.lastRun.phase)) followLive(page, data.session, s.lastRun);
   renderQueued(page, id, data.session.queued);
   renderPriority(page, id, data.session.priority === true);
   plans.update(id, data.plan ?? null, s.allRuns, data.plan_revision);
   subagents.update(id, s.subagentGroups);
-  boardUpdate(page, id, data);
+  page.refs.hooks.followBoard(page, data.session);
   stepReports.sync(id);
   if (s.checkpointBusy) {
     s.statusKey = "checkpoint";
@@ -171,44 +153,328 @@ function drawSession(page: Page, id: string, data: SessionData, fresh: boolean) 
   if (data.error) status(page, data.error, true);
   const top = s.offsets.get(id);
   if (fresh && top !== undefined) s.follow.restore(top);
+  s.drawn = id;
   renderDirectory(page);
   controls(page);
 }
 
+/** How a read of the open session came out: `gone` when asking again would be refused again, or the page has moved on. */
+export type ReadEnd = "read" | "failed" | "gone";
+
 /** A read that failed: the Host's refusal reaches the person, and an item that can no longer be read is announced to the workbench. */
-function failRead(page: Page, id: string, error: unknown) {
-  const { root } = page, { taskboard } = page.refs;
+function failRead(page: Page, id: string, error: unknown): ReadEnd {
+  const { root } = page;
   const refused = error as { name?: string; code?: string; status?: number };
-  if (refused.name === "AbortError") return;
-  if (refused.code === "coding.session_unknown" || refused.status === 403) root.dispatchEvent(new CustomEvent("molis-work:item-unreadable", { bubbles: true, detail: { itemId: id } }));
-  status(page, errorMessage(error), true);
-  taskboard.fail(id, errorMessage(error));
+  if (refused.name === "AbortError") return "gone";
+  const gone = refused.code === "coding.session_unknown" || refused.status === 403;
+  if (gone) root.dispatchEvent(new CustomEvent("molis-work:item-unreadable", { bubbles: true, detail: { itemId: id } }));
+  status(page, { error, steps: { retry: () => { if (page.s.current === id) void readCurrent(page); } } });
+  return gone ? "gone" : "failed";
 }
 
 /**
  * Reads the open session again and draws it; `fresh` is the first read after the session was chosen. Asked while a read is under way,
- * it reads once more after that one, so a change told during it is not lost.
+ * it reads once more after that one, so a change told during it is not lost; whoever asked waits for that last read.
  */
-export async function readCurrent(page: Page, fresh = false) {
+export async function readCurrent(page: Page, fresh = false): Promise<ReadEnd> {
+  const { s } = page;
+  if (!s.current) return "gone";
+  if (s.loading && !fresh) s.readAgain = true;
+  else s.reading = readOpen(page, fresh);
+  return s.reading;
+}
+
+async function readOpen(page: Page, fresh: boolean): Promise<ReadEnd> {
   const { lifetime, s } = page;
-  if (!s.current) return;
-  if (s.loading && !fresh) { s.readAgain = true; return; }
-  const id = s.current, ticket = s.generation;
+  const id = s.current, ticket = s.generation, asOf = page.refs.draft.choicesAsOf(id);
   s.loading = true; s.readAgain = false;
+  let end: ReadEnd = "gone";
   try {
-    const data = await readSession(page, id, ticket, fresh);
-    if (!data) return;
+    const read = await readSession(page, id, ticket, fresh);
+    if (!read) return end;
+    const data = { ...read, runs: withLive(page, read.runs) };
     adoptRuns(page, id, data);
     adoptHeader(page, id, data);
-    adoptConfiguration(page, id, data, fresh);
-    adoptSelections(page, id, data);
+    adoptChoices(page, id, data, fresh, asOf);
     claimDraft(page, id, data, fresh);
     drawSession(page, id, data, fresh);
+    // The session came, its rounds could not be read: that is a read to try again, never a session without them.
+    end = data.unreadable ? "failed" : "read";
+    // Back on a conversation left with words in doubt: this read is the check.
+    if (fresh && end === "read" && page.refs.inputReceipts.reconcile(id, Boolean(data.session.submitting)) === "not-sent") {
+      // Hand "not-sent" back to the composer so it restores unsent words and attachments instead of stranding "查一下".
+      const box = page.q("[data-coding-input]");
+      if (box.hasAttribute("data-composer-remote")) box.dispatchEvent(new CustomEvent("molis-work:composer-check"));
+      else void page.refs.composer.ready().then(() => { if (page.s.current === id) box.dispatchEvent(new CustomEvent("molis-work:composer-check")); }, () => undefined);
+    }
   } catch (error) {
-    if (!lifetime.alive) return;
-    if (s.current === id && ticket === s.generation) failRead(page, id, error);
+    if (!lifetime.alive) return end;
+    if (s.current === id && ticket === s.generation) end = failRead(page, id, error);
   } finally {
     if (ticket === s.generation) s.loading = false;
   }
-  if (s.readAgain && lifetime.alive && s.current === id && ticket === s.generation) await readCurrent(page);
+  return s.readAgain && lifetime.alive && s.current === id && ticket === s.generation ? readCurrent(page) : end;
+}
+
+// Merged from browser/saved-history.ts
+export interface SavedHistory {
+  readonly total: number;
+  readonly state?: string;
+  readonly offset: number;
+  readonly runs: readonly { readonly run_id: string; readonly outcome: string; readonly messages: readonly { readonly role: string; readonly text: string }[] }[];
+}
+/** Imported history is a transcript; original approval controls never become live. */
+export function showSavedHistory(turns: HTMLElement, history: SavedHistory | undefined, load: (before: number) => Promise<void>, force = false) {
+  let section = turns.querySelector<HTMLElement>("[data-coding-saved-history]");
+  if (!history?.total) {
+    section?.remove();
+    return;
+  }
+  turns.querySelector("[data-coding-welcome]")?.remove();
+  if (section && history.state && section.dataset.historyState === history.state && !force) return;
+  if (!section) {
+    section = document.createElement("section");
+    section.dataset.codingSavedHistory = "";
+    turns.prepend(section);
+  }
+  section.dataset.historyState = history.state || "";
+  section.dataset.historyTotal = String(history.total);
+  section.replaceChildren();
+  const title = document.createElement("p");
+  title.dataset.codingSavedHistoryTitle = "";
+  title.textContent = uiText.text("coding.saved-history.title", { count: history.total });
+  section.append(title);
+  if (history.offset) {
+    const earlier = document.createElement("button");
+    earlier.type = "button";
+    earlier.className = "mw-btn mw-btn--ghost";
+    earlier.dataset.codingSavedHistoryEarlier = "";
+    earlier.textContent = uiText.text("coding.saved-history.earlier");
+    earlier.onclick = async () => {
+      earlier.disabled = true;
+      section?.querySelector("[role=status]")?.remove();
+      try {
+        await load(history.offset);
+      } catch (error) {
+        const note = document.createElement("p");
+        note.role = "status";
+        showFailure(note, error, uiText.text("coding.saved-history.load-failed"));
+        section?.append(note);
+      } finally {
+        earlier.disabled = false;
+      }
+    };
+    section.append(earlier);
+  }
+  for (const run of history.runs) {
+    const item = document.createElement("details");
+    const label = document.createElement("summary");
+    label.textContent = `${run.run_id} · ${run.outcome}`;
+    item.append(label);
+    item.open = true;
+    for (const message of run.messages) {
+      const line = document.createElement("pre");
+      line.style.whiteSpace = "pre-wrap";
+      line.style.overflowWrap = "anywhere";
+      line.textContent = `${message.role} · ${message.text}`;
+      item.append(line);
+    }
+    section.append(item);
+  }
+}
+
+// Merged from browser/main/live.ts
+/** The round being followed: the stream's latest view of it, how it is drawn, and what ends the following. */
+export interface LiveRound {
+  readonly run_id: string;
+  view?: AgentRunView;
+  readonly draw: ReturnType<typeof liveRound>;
+  stop: () => void;
+}
+
+/** Stops following; the conversation stays as it was last drawn. */
+export function stopLive(page: Page) {
+  const { s } = page;
+  s.live?.stop();
+  s.live = null;
+}
+
+/** The rounds just read, the followed one as the stream last had it: a read that set out earlier never takes the conversation back. */
+export function withLive(page: Page, runs: RunView[]): RunView[] {
+  const { live } = page.s, view = live?.view;
+  return view ? runs.map(run => run.ref.run_id === live!.run_id ? live!.draw(view, run) : run) : runs;
+}
+
+/** Draws the followed round as it is now. */
+function drawLive(page: Page, live: LiveRound, view: AgentRunView) {
+  const { s } = page, { usageMeter } = page.refs, at = s.windowRuns.findIndex(held => held.ref.run_id === live.run_id);
+  if (s.live !== live || at < 0) return;
+  const run = live.draw(view, s.windowRuns[at]!);
+  s.windowRuns[at] = run;
+  s.allRuns = s.allRuns.map(held => held.ref.run_id === live.run_id ? run : held);
+  page.refs.hooks.renderRuns(page, [run], s.allRuns);
+  if (s.lastData) usageMeter.render(s.lastData, s.lastRun);
+}
+
+/**
+ * Follows the session's running round over the Host's stream (`host.runs`), which checks the page's access before every frame, and draws it
+ * at most once a frame. The round is read again when it ends; a stream that is cut reads it too, and that read follows it again while it
+ * still runs, sooner at first and then less often. So does a read that fails: the round goes on whether the page hears of it or not.
+ */
+export function followLive(page: Page, { session_id: id, runtime_id, runtime_session_id: session_id }: SessionData["session"], run: RunView) {
+  const { host, lifetime, s } = page;
+  if (!lifetime.visible || !runtime_id || s.live?.run_id === run.ref.run_id) return;
+  stopLive(page);
+  const live: LiveRound = { run_id: run.ref.run_id, draw: liveRound(), stop: () => undefined }, signal = s.viewSignal;
+  let frame = 0;
+  s.live = live;
+  const unfollow = host.runs.follow({ runtime_id, session_id }, { session_id, run_id: live.run_id }, view => {
+    live.view = view;
+    s.liveCuts = 0;
+    frame ||= lifetime.frame(() => { frame = 0; drawLive(page, live, live.view!); });
+  }, ended => {
+    if (s.live !== live) return;
+    stopLive(page);
+    const later = () => void lifetime.delay(Math.min(30_000, 1_000 * 2 ** s.liveCuts++), signal).then(again, () => { /* The page moved on: what it shows next reads for itself. */ });
+    const again = async () => { if (s.current === id && !s.live && await readCurrent(page) === "failed" && s.current === id && !s.live) later(); };
+    if (ended) void again(); else later();
+  });
+  live.stop = () => { unfollow(); lifetime.cancelFrame(frame); };
+}
+
+/** The bar above the first loaded round: it names how many earlier rounds there are and loads them. */
+export function renderEarlier(page: Page) {
+  const { lifetime, s, turns } = page, hidden = s.allRuns.findIndex(run => !run.light);
+  let bar = turns.querySelector<HTMLButtonElement>(":scope > [data-coding-earlier]");
+  if (hidden <= 0) {
+    if (bar) {
+      const gone = bar;
+      s.earlierWatch.unobserve(gone);
+      holdPlace(page, () => gone.remove());
+    }
+    return;
+  }
+  if (!bar) {
+    bar = document.createElement("button");
+    bar.type = "button";
+    bar.className = "coding-earlier";
+    bar.dataset.codingEarlier = "";
+    lifetime.listen(bar, "click", () => void loadEarlier(page));
+    s.earlierWatch.observe(bar);
+  }
+  if (turns.firstElementChild !== bar) turns.prepend(bar);
+  bar.disabled = s.pageLoading;
+  bar.textContent = s.pageLoading ? uiText.text("coding.turns.loading-earlier") : uiText.text("coding.turns.show-earlier", { count: hidden });
+}
+
+/** Earlier rounds come back a page at a time as the reader scrolls up; what they were reading stays where it was. */
+export async function loadEarlier(page: Page) {
+  const { lifetime, s } = page, { subagents } = page.refs, start = s.allRuns.findIndex(run => !run.light);
+  if (s.pageLoading || !s.current || start <= 0) return;
+  const id = s.current, ticket = s.generation;
+  s.pageLoading = true;
+  renderEarlier(page);
+  try {
+    const older = await api<{ runs: readonly RunView[]; round_plans?: typeof s.planEntries; subagents?: typeof s.subagentGroups }>(page, sessionPath(id) + "/runs?before=" + start + "&limit=" + SESSION_PAGE);
+    if (s.current !== id || ticket !== s.generation) return;
+    older.runs.forEach(run => s.olderViews.set(run.ref.run_id, run));
+    s.olderPlanEntries.push(...(older.round_plans || []));
+    s.olderSubagents.push(...(older.subagents || []));
+    s.allRuns = s.allRuns.map(run => run.light && s.olderViews.get(run.ref.run_id) || run);
+    s.planEntries = [...s.olderPlanEntries, ...s.planEntries.filter(entry => !s.olderPlanEntries.includes(entry))];
+    s.subagentGroups = [...s.olderSubagents, ...s.subagentGroups.filter(group => !s.olderSubagents.includes(group))];
+    // The results panel lists every loaded round's subtasks, so an earlier round's "评价并整合成果" finds its row.
+    subagents.update(id, s.subagentGroups);
+    // Drawn two rounds a frame, nearest first, so scrolling never waits on a whole page; renderRuns keeps the part being read put.
+    const pending = older.runs.map(run => s.olderViews.get(run.ref.run_id)!).reverse();
+    while (pending.length) {
+      if (s.current !== id || ticket !== s.generation) return;
+      page.refs.hooks.renderRuns(page, pending.splice(0, 2).reverse(), s.allRuns);
+      if (pending.length) await lifetime.nextFrame();
+    }
+  } catch (error) {
+    if (s.current === id) status(page, { error });
+  } finally {
+    if (ticket === s.generation) {
+      s.pageLoading = false;
+      if (s.current === id) renderEarlier(page);
+    }
+  }
+}
+
+// Merged from browser/main/queued.ts
+/** Marked the priority: others whose work overlaps it are asked to make way; nothing is paused. */
+export function renderPriority(page: Page, id: string, on: boolean) {
+  const { q } = page, button = q("[data-coding-priority]");
+  // It is the one thing in the header's ⋯ menu (screen-polish §6.4): with no session to mark, the menu has nothing to offer.
+  q("[data-coding-head-more]").hidden = !id;
+  button.dataset.session = id || "";
+  // The item keeps its words; the tick in its leading slot says whether the session is marked.
+  button.setAttribute("aria-checked", String(on));
+  const tick = button.querySelector(".mw-menu__check");
+  if (tick) tick.innerHTML = on ? icon("check") : "";
+}
+
+/** The sub-tasks on show that still run or wait for a slot. */
+const goingSubtasks = (page: Page): number => page.s.subagentGroups.flatMap(group => group.children)
+  .filter(child => child.state === "running" || child.queue_unconfirmed).length;
+
+/** What a queued round waits for, in words; `going` counts the sub-tasks that go on without a reply under way. */
+function waitingNote(queued: QueuedRound | null, going: number): string {
+  if (!queued) return uiText.text("coding.queued.subtasks-next", { count: going });
+  if (queued.note) return queued.note;
+  if (queued.waiting_for === "subtasks") return going ? uiText.text("coding.queued.subtasks", { count: going }) : uiText.text("coding.queued.subtasks-result");
+  return queued.waiting_for === "reply" ? uiText.text("coding.queued.reply", { title: queued.after_title }) : queued.waiting_for === "command" ? uiText.text("coding.queued.command", { title: queued.after_title }) : uiText.text("coding.queued.run", { title: queued.after_title });
+}
+
+type QueuedAction = "start" | "cancel" | "stop-subtasks";
+
+/** What was said after the person started the round now, gave the wait up or stopped the sub-tasks. */
+function doneNote(queued: QueuedRound | null, action: QueuedAction): string {
+  if (action === "start") return uiText.text("coding.queued.started");
+  if (action === "stop-subtasks") return uiText.text("coding.queued.subtasks-stopped");
+  return queued?.waiting_for === "reply" ? uiText.text("coding.queued.reply-cancelled") : queued?.waiting_for === "command" ? uiText.text("coding.queued.command-cancelled") : uiText.text("coding.queued.cancelled");
+}
+
+/** One button of the line: it starts the queued round now, gives up the wait, or stops the sub-tasks. */
+function queuedAction(page: Page, id: string, queued: QueuedRound | null, label: string, action: QueuedAction, look = ""): HTMLButtonElement {
+  const { lifetime, s } = page, button = el("button", label, "mw-btn" + look);
+  button.type = "button";
+  lifetime.listen(button, "click", async () => {
+    button.disabled = true;
+    try {
+      await api(page, sessionPath(id) + "/queued", "POST", { action, ...(queued ? { wait_id: queued.wait_id } : {}) });
+      status(page, doneNote(queued, action));
+      s.queuedKey = "";
+      await page.refs.hooks.refreshState(page);
+      await readCurrent(page);
+    } catch (error) {
+      status(page, { error });
+      // Some may have stopped: what is left is read again, and each keeps its own stop button.
+      if (action === "stop-subtasks") await readCurrent(page);
+    } finally {
+      button.disabled = false;
+    }
+  });
+  return button;
+}
+
+/**
+ * A round waiting for another session, a command or its own sub-tasks: what it waits for, and starting it now or giving the wait up.
+ * Sub-tasks go on after the person stops the reply: while any does, this says so, waited for or not, and stops them. Beside a round
+ * under way they have their own line, and nothing here would start.
+ */
+export function renderQueued(page: Page, id: string, waiting: QueuedRound | null | undefined) {
+  const { q, s } = page, box = q("[data-coding-queued]"), active = roundActive(page);
+  const queued = waiting && !(active && waiting.waiting_for === "subtasks") ? waiting : null;
+  const going = active || queued && queued.waiting_for !== "subtasks" ? 0 : goingSubtasks(page), next = JSON.stringify([id, queued, going]);
+  if (next === s.queuedKey) return;
+  s.queuedKey = next;
+  box.hidden = !queued && !going;
+  box.replaceChildren();
+  if (box.hidden) return;
+  const actions = el("div", "", "coding-queued-actions");
+  if (queued && !going) actions.append(queuedAction(page, id, queued, uiText.text("coding.queued.cancel"), "cancel", " mw-btn--ghost"), queuedAction(page, id, queued, uiText.text("coding.queued.start"), "start", " mw-btn--primary"));
+  else actions.append(...(queued ? [queuedAction(page, id, queued, uiText.text("coding.queued.go-on"), "start", " mw-btn--ghost")] : []), queuedAction(page, id, queued, uiText.text("coding.queued.stop-subtasks"), "stop-subtasks"));
+  box.append(el("p", waitingNote(queued, going)), actions);
 }

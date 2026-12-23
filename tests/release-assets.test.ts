@@ -3,9 +3,7 @@ import { access, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promise
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { releaseAssetPaths } from "../apps/local-host/src/installer/release-assets.js";
-import { copyReleaseEntries, declaredReleaseFileEntries, runtimeDependencyReleaseEntries } from "../apps/local-host/src/installer/package-release-files.js";
-import { computeSourceContentDigest } from "../apps/local-host/src/installer/home-source.js";
+import { releaseAssetPaths, copyReleaseEntries, declaredReleaseFileEntries, runtimeDependencyReleaseEntries, computeSourceContentDigest } from "@molis-ai/molis-work-service-installer/testing";
 
 test("release file errors retain the code from their source even when a package name imitates an error", async () => {
   const directory = await mkdtemp(path.join(tmpdir(), "molis-release-codes-"));

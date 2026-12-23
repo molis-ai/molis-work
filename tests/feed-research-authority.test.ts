@@ -63,7 +63,7 @@ const fs = require('node:fs'), cp = require('node:child_process');
     const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin" }), controller = new AbortController();
     let allowed = true;
     const context: ActionCallContext = { actor_id: "owner", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: DEMO_PROJECT_ID, permissions: [...FEED_ACTION_PERMISSIONS], validate_authority: () => {
-      if (!allowed) throw new ActionError("actions.revoked", "Revoked");
+      if (!allowed) throw new ActionError("actions.revoked", "Revoked", { text_key: "" });
     } };
     const reference = molisWorkHostProjectReference({ databasePath: database, projectId: DEMO_PROJECT_ID });
     const abort = () => { controller.abort(); void writeFile(release, "").catch(() => undefined); };

@@ -103,9 +103,9 @@ test("FAS-01: rejected Signal drafts leave records, revisions and events unchang
     const records = signals.query.list(DEMO_PROJECT_ID), events = signals.events.list(DEMO_PROJECT_ID);
     const revisions = store.db.prepare("SELECT * FROM signal_revisions ORDER BY signal_id, revision").all();
     assert.throws(() => signals.query.get(DEMO_PROJECT_ID, "missing-fas-signal"), (error: unknown) => error instanceof ActionError
-      && error.code === "signals.not_found" && error.message === "找不到这个 Signal" && actionHttpStatus(error) === 400);
+      && error.code === "signals.not_found" && error.text_key === "common.error.invalid" && actionHttpStatus(error) === 400);
     assert.throws(() => signals.commands.submitDraft({ ...draft, kind: "" }), (error: unknown) => error instanceof ActionError
-      && error.code === "feed.signal_invalid_draft" && error.message === "Signal Draft 缺少可信身份、时间或结构化内容" && actionHttpStatus(error) === 400);
+      && error.code === "feed.signal_invalid_draft" && error.text_key === "common.error.invalid" && actionHttpStatus(error) === 400);
     assert.deepEqual(signals.query.list(DEMO_PROJECT_ID), records);
     assert.deepEqual(signals.events.list(DEMO_PROJECT_ID), events);
     assert.deepEqual(store.db.prepare("SELECT * FROM signal_revisions ORDER BY signal_id, revision").all(), revisions);
@@ -120,8 +120,8 @@ test("J3A-01: Sources owner refusals leave both the source and its durable event
   try {
     const sourceId = createSource(store), sources = new SourcesModule(fromProjectConnection(store.db));
     const before = sources.query.get(DEMO_PROJECT_ID, sourceId), events = sources.events.list(DEMO_PROJECT_ID, sourceId);
-    assert.throws(() => sources.query.get(DEMO_PROJECT_ID, "missing-source"), { code: "sources.not_found", message: /找不到/ });
-    assert.throws(() => sources.commands.save({ ...before, schedule: { mode: "interval", enabled: true, interval_minutes: 0, next_pull_at: null } }), { code: "sources.invalid_schedule", message: /来源计划/ });
+    assert.throws(() => sources.query.get(DEMO_PROJECT_ID, "missing-source"), { code: "sources.not_found", text_key: "feed.error.source-not-found" });
+    assert.throws(() => sources.commands.save({ ...before, schedule: { mode: "interval", enabled: true, interval_minutes: 0, next_pull_at: null } }), { code: "sources.invalid_schedule", text_key: "feed.error.source-schedule" });
     assert.deepEqual(sources.query.get(DEMO_PROJECT_ID, sourceId), before);
     assert.deepEqual(sources.events.list(DEMO_PROJECT_ID, sourceId), events);
     sources.commands.retire(DEMO_PROJECT_ID, sourceId, "retain_history");
@@ -191,7 +191,7 @@ test("RAC-129-LISTENER: refusal after accepting a Signal preserves the receipt a
     };
     const listener = new ListenerHost(fromProjectConnection(store.db), connectorWith(driver), signals.commands, controls);
     const input = { project_id: DEMO_PROJECT_ID, source_id: sourceId, connection_id: "fixture-connection", operation_id: "listener-authority-1", adapter: adapter(),
-      beforeEffect: async () => { if (!allowed) throw new ActionError("actions.revoked", "Revoked"); } };
+      beforeEffect: async () => { if (!allowed) throw new ActionError("actions.revoked", "Revoked", { text_key: "" }); } };
     const pending = listener.run(input), rejected = assert.rejects(pending, { code: "actions.revoked" });
     await entered.promise;
     assert.equal(controls.accepted, 1);
@@ -373,7 +373,7 @@ test("Listener lease prevents two callers from consuming one Source concurrently
           // SOURCE-01: the second real poll cannot take an existing Listener lease.
           assert.ok(error instanceof ActionError);
           assert.equal(error.code, "listener.lease_busy");
-          assert.equal(error.message, "这个 Source 已有 Listener 正在处理");
+          assert.equal(error.text_key, "feed.error.pull-busy");
           assert.equal(error.kind, "invalid");
           assert.equal(actionHttpStatus(error), 400);
           return true;
@@ -390,56 +390,69 @@ test("Listener lease prevents two callers from consuming one Source concurrently
   }
 });
 
-// J3B-01/J3B-03: repeated delivery failure preserves the cursor and blocks further polling.
-test("repeated Adapter failure quarantines the Raw Event without polling past it", async () => {
+// J3B-01/J3B-03: a message that cannot be read in is set aside after its attempts. It never stops the source, and a retry can read it in.
+test("a message that keeps failing is set aside, the source goes on, and only a retry tries it again", async () => {
   const directory = mkdtempSync(join(tmpdir(), "molis-work-fd1-quarantine-"));
   try {
     const databasePath = join(directory, "molis-work.sqlite");
     seedDemoBoard(databasePath);
     const store = openFeedStore(databasePath);
     try {
-      const sourceId = createSource(store);
-      let polls = 0;
+      const sourceId = createSource(store), signals = new SignalsModule(fromProjectConnection(store.db));
+      let polls = 0, broken = true, quiet = false;
+      // The provider offers the failing message on every pull, as a list of unread mail does, with a newer one behind it from the second on.
       const driver: ConnectorDriver = {
         driver_id: "quarantine-driver",
         async health() { return { ok: true, status: "connected", message: "ready" }; },
-        async poll() {
+        async poll(input) {
           polls += 1;
-          return {
-            ok: true as const,
-            mode: "live" as const,
-            events: [rawEvent("poison", { page: 2 })],
-            cursor_after: { page: 2 },
-          };
+          if (quiet) return { ok: true as const, mode: "live" as const, events: [], cursor_after: input.cursor };
+          const later = polls > 1 ? [rawEvent("later-" + polls, { page: polls + 1 })] : [];
+          return { ok: true as const, mode: "live" as const, events: [rawEvent("poison", { page: 1 }), ...later], cursor_after: { page: polls + 1 } };
         },
       };
-      const listener = new ListenerHost(
-        fromProjectConnection(store.db),
-        connectorWith(driver),
-        new SignalsModule(fromProjectConnection(store.db)).commands,
-        { maxDeliveryAttempts: 2 },
-      );
-      const failingAdapter: RawEventAdapter = {
-        adapter: { plugin_id: "1b5668e8-9149-497e-8583-b11106759740", },
-        toSignalDraft() { throw new Error("poison event"); },
+      const listener = new ListenerHost(fromProjectConnection(store.db), connectorWith(driver), signals.commands, { maxDeliveryAttempts: 2 });
+      const poison: RawEventAdapter = {
+        adapter: { plugin_id: "1b5668e8-9149-497e-8583-b11106759740" },
+        toSignalDraft(event) {
+          if (broken && event.provider_dedupe_id === "poison") throw new Error("poison event");
+          return adapter().toSignalDraft(event, { project_id: DEMO_PROJECT_ID, source_id: sourceId });
+        },
       };
-      const run = () => listener.run({
-        project_id: DEMO_PROJECT_ID,
-        source_id: sourceId,
-        connection_id: "fixture-connection",
-        operation_id: "fd1-operation-quarantine",
-        adapter: failingAdapter,
-      });
+      const run = (operation: string, retry = false) => listener.run({ project_id: DEMO_PROJECT_ID, source_id: sourceId, connection_id: "fixture-connection",
+        operation_id: "fd1-" + operation, adapter: poison, ...(retry ? { retry_set_aside: true } : {}) });
+      const taken = () => signals.query.list(DEMO_PROJECT_ID, sourceId).map(signal => signal.provider_dedupe_id).sort();
+      const held = () => store.db.prepare("SELECT state, attempt, raw_event_json FROM listener_deliveries WHERE source_id = ? AND raw_event_id = 'raw-poison'")
+        .get(sourceId) as { state: string; attempt: number; raw_event_json: string };
+      const cursor = () => listener.checkpoint(DEMO_PROJECT_ID, sourceId).cursor;
 
-      await assert.rejects(run(), (error: unknown) => error instanceof ActionError
-        && error.code === "listener.delivery_failed");
-      await assert.rejects(run(), (error: unknown) => error instanceof ActionError
-        && error.code === "listener.delivery_quarantined");
-      assert.equal(listener.checkpoint(DEMO_PROJECT_ID, sourceId).state, "quarantined");
-      assert.deepEqual(listener.checkpoint(DEMO_PROJECT_ID, sourceId).cursor, {});
-      await assert.rejects(run(), (error: unknown) => error instanceof ActionError
-        && error.code === "listener.delivery_quarantined");
-      assert.equal(polls, 1, "quarantined delivery must block further Provider polling");
+      // Short of the last attempt nothing passes it: the same message is offered again.
+      await assert.rejects(run("first"), (error: unknown) => error instanceof ActionError && error.code === "listener.delivery_failed");
+      assert.deepEqual(cursor(), {});
+
+      const setting = await run("second");
+      assert.equal(setting.outcome, "completed");
+      assert.deepEqual(taken(), ["later-2"], "the message behind it comes in on the same pull");
+      assert.deepEqual(cursor(), { page: 3 });
+      assert.deepEqual([held().state, held().attempt], ["quarantined", 2]);
+      assert.equal(listener.checkpoint(DEMO_PROJECT_ID, sourceId).state, "idle");
+
+      assert.equal((await run("third")).outcome, "completed");
+      assert.deepEqual([held().state, held().attempt], ["quarantined", 2], "a pull does not try the set-aside message again");
+      assert.deepEqual(taken(), ["later-2", "later-3"]);
+
+      assert.equal((await run("retry-still-broken", true)).outcome, "completed", "a retry that fails leaves it set aside and the pull goes on");
+      assert.deepEqual([held().state, held().attempt], ["quarantined", 3]);
+      assert.deepEqual(cursor(), { page: 5 });
+
+      broken = false;
+      quiet = true;
+      const retried = await run("retry", true);
+      assert.equal(retried.outcome, "completed");
+      assert.deepEqual(taken(), ["later-2", "later-3", "later-4", "poison"]);
+      assert.equal(held().state, "accepted");
+      assert.equal(JSON.parse(held().raw_event_json).provider_dedupe_id, "poison", "the raw event stays as it came");
+      assert.deepEqual(cursor(), { page: 5 }, "reading an old message in does not take the cursor back");
     } finally {
       store.close();
     }

@@ -64,6 +64,10 @@ test('S-125 PCSYNC-01/26 malformed round hints never become an empty success or 
   const bad=[{}, {...wire,format:'bad'}, {...wire,format:0}, {...wire,heads:[]}, {...wire,heads:[...wire.heads,...wire.heads]},
     {...wire,heads:[{namespace:'another-account',revision:1}]}, {...wire,heads:[{...wire.heads[0],revision:-1}]},
     {...wire,heads:[{...wire.heads[0],revision:2**53}]},
+    {...wire,heads:[{...wire.heads[0],purgedCount:-1}]},
+    {...wire,heads:[{...wire.heads[0],purgedCount:1.5}]},
+    {...wire,heads:[{...wire.heads[0],purgedCount:'1'}]},
+    {...wire,heads:[{...wire.heads[0],purgedCount:2**53}]},
     {...wire,policy:{...wire.policy,spaceId:'another-account'}},
     // BLIND-11: any non-negative safe-integer capacity is the server's to set; malformed capacities still refuse.
     {...wire,quota:{limitBytes:-1,usedBytes:0}}, {...wire,quota:{limitBytes:'100000000',usedBytes:0}}, {...wire,quota:{limitBytes:2**53,usedBytes:0}}];
@@ -339,9 +343,10 @@ m_cognia_sync_test('S-129 PCSYNC-01/11/22 knowledge refuses a local scanner path
  const homes=['a','b'].map(n=>m_cognia_sync_join(root,n));homes.forEach(h=>m_cognia_sync_ensureStorageSpace(h,space));
  const owner=openCogniaStore(homes[0]),target=openCogniaStore(homes[1]);t.after(()=>{owner.close();target.close();});
  const m=owner.createMaterial({title:'Safe',body:'Unique original'}),source=openCogniaSyncStore(homes[0]),destination=openCogniaSyncStore(homes[1]);t.after(()=>{source.close();destination.close();});
- const context={spaceId:space.spaceId,authorize(){},canUploadProject:()=>false,project:()=>({title:'not used'}),hasArtifact:()=>false};
+ const context={spaceId:space.spaceId,authorize(){},canUploadProject:(id:string)=>id==='personal',project:(id:string)=>({title:id}),hasArtifact:()=>false};
  const a=source.replica(context),b=destination.replica(context),next=a.next()!;const original=structuredClone(next.value) as {spaceId:string;graph:{sources:{locator:string}[];versions:{data:string}[];materials:{body:string}[];drafts:unknown[]}};
- m_cognia_sync_assert.equal(a.hasProjectChanges!('unrelated-project'),false,'global knowledge ownership is independent of project references');
+ m_cognia_sync_assert.equal(a.hasProjectChanges!('personal'),true,'pending knowledge rows belong to their own partition');
+ m_cognia_sync_assert.equal(a.hasProjectChanges!('unrelated-project'),false,'unrelated projects see no pending knowledge rows');
  const bads=[()=>{const v=structuredClone(original);v.spaceId='foreign';return v;},()=>{const v=structuredClone(original);v.graph.sources[0]!.locator='local:/private';return v;},()=>{const v=structuredClone(original);v.graph.versions[0]!.data=Buffer.from('changed').toString('base64');return v;},()=>{const v=structuredClone(original);v.graph.materials[0]!.body='not matching fixed version';return v;},()=>{const v=structuredClone(original);v.graph.drafts=[{draft:{id:'d',title:'Bad',body:'[S1]',domain_id:null,mode:'query',saved_id:null,created_at:'2026-10-18T00:00:00Z',references:[{label:'S1',material_id:'missing',revision:1,title:'T',path:'x.md',body:'X'}]},archived:0}];return v;}];
  let revision=0;for(const make of bads){b.receive({...next,operationId:'bad:'+revision,revision:++revision,value:make()});m_cognia_sync_assert.equal(b.conflicts().length,1);m_cognia_sync_assert.throws(()=>b.resolve(next.key,'remote',revision), { code: "cognia.invalid" });m_cognia_sync_assert.deepEqual(target.materials(),[]);m_cognia_sync_assert.equal(owner.read(m.id).body,'Unique original');}
  b.receive({...next,operationId:'good',revision:++revision});b.resolve(next.key,'remote',revision);m_cognia_sync_assert.equal(target.read(m.id).body,'Unique original');m_cognia_sync_assert.equal(b.next(),null,'applying content has no new work or replication echo');
@@ -385,6 +390,21 @@ m_cognia_sync_test('S-129 PCSYNC-14 malformed knowledge projections are permanen
  await m_cognia_sync_assert.rejects(codec.decode(key,transport.value,async ref=>{reads++;const block=transport.blobs.find(row=>row.digest===ref.digest);m_cognia_sync_assert.ok(block,'owner cannot request a raw version after seeing a null entry');return block.bytes;}),{code:'cognia.invalid',kind:'invalid'});
  m_cognia_sync_assert.equal(reads,transport.blobs.length,'only declared JSON blocks are read; malformed original bytes are never requested');
 });
+m_cognia_sync_test('PR-42 / P0-32: Cognia project partition attributes pending rows, blocks recycled upload, and rejects unauthorized project access',t=>{
+ const root=m_cognia_sync_mkdtempSync(m_cognia_sync_join(m_cognia_sync_tmpdir(),'cognia-pr42-'));t.after(()=>m_cognia_sync_rmSync(root,{recursive:true,force:true}));
+ const space=m_cognia_sync_personalStorageSpace('https://auth.example.test','work','alice');
+ const home=m_cognia_sync_join(root,'a');m_cognia_sync_ensureStorageSpace(home,space);
+ const store=openCogniaStore(home,'project-cognia');t.after(()=>store.close());
+ store.createMaterial({title:'Project Note',body:'Scoped body'});
+ const replica=store.replica({spaceId:space.spaceId,authorize(){},canUploadProject:id=>id==='project-cognia',project:id=>({title:id}),hasArtifact:()=>false});
+ m_cognia_sync_assert.equal(replica.hasProjectChanges!('project-cognia'),true);
+ m_cognia_sync_assert.equal(replica.hasProjectChanges!('other-project'),false);
+ const recycled=store.replica({spaceId:space.spaceId,authorize(){},canUploadProject:()=>false,project:id=>({title:id}),hasArtifact:()=>false});
+ m_cognia_sync_assert.equal(recycled.next(),null,'recycled partition must not upload queued Cognia graph');
+ m_cognia_sync_assert.equal(recycled.hasProjectChanges!('project-cognia'),true);
+ const denied=store.replica({spaceId:space.spaceId,authorize(){},canUploadProject:()=>true,project:()=>{throw new Error('PROJECT_FORBIDDEN');},hasArtifact:()=>false});
+ m_cognia_sync_assert.throws(()=>denied.authorizeKey!(JSON.stringify(['cognia','knowledge'])),/PROJECT_FORBIDDEN/);
+});
 }
 
 
@@ -392,7 +412,7 @@ m_cognia_sync_test('S-129 PCSYNC-14 malformed knowledge projections are permanen
 {
 const source=(label:string):SourceRecord=>({project_id:'project',source_id:'source',kind:'github',definition_id:'github.notifications',sync_kind:'github',name:label,description:label+' description',status:'active',enabled:true,origin:'molis_work',config:{connection_id:label+'-connection',repository:'owner/repository'},schedule:{mode:'interval',enabled:true,interval_minutes:30,next_pull_at:'2026-10-19T00:00:00.000Z'},connection_ref:label+'-reference',account_label:label,last_sync_at:'2026-10-18T00:00:00.000Z',last_outcome:'saved',last_error_code:null,imported_at:'2026-10-18T00:00:00.000Z',updated_at:'2026-10-18T00:00:00.000Z'});
 // Feed's tables name no partition since batch 109-1 (its library holds one project); the platform reads them under the library's bound
-// `sync_context` (`apps/local-host/src/plugin-sync-sections.ts`), and so does this section.
+// `sync_context` (`apps/local-host/src/plugin-sync-database.ts`), and so does this section.
 const LIBRARY_PROJECT_SQL=`(SELECT project_id FROM ${pluginSyncNamespace(feedManifest,'source_descriptions')}_context WHERE id=1)`;
 const underRoot=(definition:ProjectReplicaDefinition):ProjectReplicaDefinition=>({...definition,tables:definition.tables.map(table=>({...table,where:`? = ${LIBRARY_PROJECT_SQL}`}))});
 function fixture(){
@@ -496,16 +516,19 @@ m_context_history_replication_test('S-111 PCSYNC-23 the reference owner restores
   }finally{a.db.close();b.db.close();}
 });
 
-m_context_history_replication_test('S-111 PCSYNC-01 foreign scope, unknown fields, broken history and undeclared machine-local relations are refused unchanged',()=>{
+m_context_history_replication_test('S-111 PCSYNC-01 foreign scope, broken history and undeclared machine-local relations are refused unchanged; extra fields are tolerated',()=>{
   const f=fixture();try{
     f.put('existing','kept');const before=f.ports().read(source());
     const changes=[(e:ContextEdge)=>{e.source.scope={kind:'personal',id:'other'};},
       (e:ContextEdge)=>{e.target.scope={kind:'team_project',id:scope.id};},
       (e:ContextEdge)=>{e.type='work.workspace';},(e:ContextEdge)=>{e.revision=2;},
-      (e:ContextEdge)=>{Object.assign(e,{machine_path:'/synthetic/local-only'});},
       (e:ContextEdge)=>{e.source=source('another');}];
     for(const change of changes){const edge=structuredClone(before[0]!);change(edge);m_context_history_replication_assert.throws(()=>f.ports().replace(source(),[edge]), { code: "context_ledger.invalid_reference" });m_context_history_replication_assert.deepEqual(f.ports().read(source()),before);}
     m_context_history_replication_assert.throws(()=>f.ports().replace({...source(),scope:{kind:'personal',id:'other'}},[]), { code: "context_ledger.invalid_reference" });
+    m_context_history_replication_assert.deepEqual(f.ports().read(source()),before);
+    // M-P1-03 / Decision 105: unknown future fields on a valid edge do not reject sync.
+    const extended=structuredClone(before[0]!);Object.assign(extended,{future_note:'kept-or-ignored'});
+    f.ports().replace(source(),[extended]);
     m_context_history_replication_assert.deepEqual(f.ports().read(source()),before);
   }finally{f.db.close();}
 });

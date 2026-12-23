@@ -1,19 +1,19 @@
-import type { GatewayFeedback } from "../gateway-feedback.js";
+import type { GatewayFeedback } from "../gateway-prompts.js";
 import type { HookContext, HookVerdict, Run } from "@prologue/sdk";
 import { LOCAL_PERSON_ACTOR_ID, requireSynchronous, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { permissionScopeKey, subjectKeyOf, type PermissionGrantRecord, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
-import type { WorkDelegationPermission } from "../delegation-permissions.js";
+import type { WorkDelegationPermission } from "../delegations.js";
 import {
   DELEGATION_CAPABILITY_PREFIX, WorkDelegationStore, delegationCapability, delegationPermissionSubject, delegationScopeOf, workDelegationKey,
   type WorkDelegationStorage,
 } from "../delegations.js";
-import { currentDelegation, readDelegationState, type StoredDelegationState } from "../delegation-state.js";
+import { currentDelegation, readDelegationState, type StoredDelegationState } from "../delegations.js";
 import { agentErrors } from "../errors.js";
 import { AGENT_TOOLS } from "../tool-catalog.js";
 import { GATEWAY_TOOLS, MEMORY_TOOLS, SUGGEST_TOOL_PREFIX } from "../gateway-prompts.js";
-import type { PrologueStartInput } from "./prologue-ports.js";
+import type { PrologueStartInput } from "./prologue-node-kit.js";
 import type { SessionIndex } from "./prologue-session-index.js";
-import { stopSdkRun } from "./prologue-stop-run.js";
+import { stopSdkRun } from "./prologue-common.js";
 
 const WRITING_TOOLS = new Set(AGENT_TOOLS.filter(tool => tool.writes).map(tool => tool.runtime_name ?? tool.name));
 
@@ -46,7 +46,7 @@ function exactGrantFor(rows: readonly PermissionGrantRecord[], cap: string): Per
 function readStoredFromGrant(grant: PermissionGrantRecord, expectedKey: string): StoredDelegationState {
   const raw = grant.coverage && typeof grant.coverage === "object" && "state" in grant.coverage ? grant.coverage.state : undefined;
   const value = readDelegationState(raw);
-  if (workDelegationKey(value.subject) !== expectedKey) throw agentErrors.delegation_unreadable("授权存储版本或主体不一致");
+  if (workDelegationKey(value.subject) !== expectedKey) throw agentErrors.delegation_unreadable("Stored delegation version or subject does not match", { key: "common.error.unavailable" });
   return value;
 }
 
@@ -61,7 +61,7 @@ function isAutomaticGrant(state: StoredDelegationState): boolean {
  * permanent by default, with immediate `onRevoked` / `revocationSignal` notification (`C-09`).
  */
 export function createPrologueDelegations(permissions: UnifiedPermissionService): WorkDelegationStore {
-  if (!permissions) throw agentErrors.delegation_invalid("工作授权存储需要 UnifiedPermissionService，不能回退到私有内存副本");
+  if (!permissions) throw agentErrors.delegation_invalid("Delegation storage requires the permission service", { key: "common.error.invalid" });
 
   const storage: WorkDelegationStorage = {
     async read(id) {
@@ -72,7 +72,7 @@ export function createPrologueDelegations(permissions: UnifiedPermissionService)
     },
     async compareAndSet(id, expectedVersion, value, control) {
       const next = readDelegationState(value);
-      if (workDelegationKey(next.subject) !== id) throw agentErrors.delegation_unreadable("授权存储键与主体不一致");
+      if (workDelegationKey(next.subject) !== id) throw agentErrors.delegation_unreadable("Delegation key does not match the subject", { key: "common.error.unavailable" });
       const cap = delegationCapability(id);
       const scope = delegationScopeOf(next.subject);
       const subjectKey = subjectKeyOf(delegationPermissionSubject(next.subject));
@@ -85,7 +85,7 @@ export function createPrologueDelegations(permissions: UnifiedPermissionService)
       }, existing => {
         control.assertCurrent();
         const currentVersion = existing ? readStoredFromGrant(existing, id).storage_version : 0;
-        if (currentVersion !== expectedVersion) throw agentErrors.delegation_changed("授权已变化，请按当前范围重新决定");
+        if (currentVersion !== expectedVersion) throw agentErrors.delegation_changed("Delegation version changed", { key: "workbench.agent-host.error.permission-changed" });
       });
     },
     async list() {
@@ -116,7 +116,7 @@ function assertWorkOwner(delegation: NonNullable<PrologueStartInput["delegation"
   if (subject.kind !== "work" || subject.actor_id !== owner.actor_id || sessionOwner !== owner.project_id
     || subject.project_id !== null && subject.project_id !== sessionOwner
     || executor.plugin_id !== owner.plugin_id || executor.install_id !== owner.install_id || executor.role_id !== roleId) {
-    throw agentErrors.delegation_invalid("工作授权与原会话及角色不一致");
+    throw agentErrors.delegation_invalid("Delegation does not match the original session and role", { key: "common.error.invalid" });
   }
   return subject;
 }
@@ -139,7 +139,7 @@ function createWorkDelegation(store: WorkDelegationStore, permission: WorkDelega
   let active: Run | undefined, invalidated = false, ended = false, withdrawn = false;
   const done = new AbortController();
   const assertCurrent = () => {
-    if (invalidated) throw agentErrors.delegation_changed("原工作的权限已变化，请按当前范围重新开始");
+    if (invalidated) throw agentErrors.delegation_changed("Work permissions changed after delegation", { key: "workbench.agent-host.error.restart-permission-changed" });
     permission.assertCurrent();
   };
   const release = store.subscribe(change => {
@@ -180,7 +180,7 @@ export function actionWorkVerdict(work: PrologueWorkDelegation | undefined, feed
   return work.permission.mode === "read-only" ? { kind: "deny", why: feedback("workReadOnly") } : { kind: "ask" };
 }
 
-export function workToolVerdict(work: PrologueWorkDelegation | undefined, { toolName, input }: HookContext, feedback: GatewayFeedback): HookVerdict | undefined {
+export function workToolVerdict(work: PrologueWorkDelegation | undefined, { toolName, input }: HookContext, feedback: GatewayFeedback, trustedMcpRead = false): HookVerdict | undefined {
   if (!work || work.permission.mode === "original" || !toolName) return;
   work.assertCurrent();
   if (work.permission.mode === "read-only" && (toolName === "board-wait" || toolName === GATEWAY_TOOLS.suggest || toolName === MEMORY_TOOLS.propose || toolName.startsWith(SUGGEST_TOOL_PREFIX))) {
@@ -191,7 +191,7 @@ export function workToolVerdict(work: PrologueWorkDelegation | undefined, { tool
     return { kind: "deny", why: feedback("nonInteractive") };
   }
   if (toolName === "surface-act" && typeof input === "object" && input !== null && "do" in input && input.do === "wait") return;
-  const writes = toolName === "surface-act" || toolName.startsWith("mcp:") || WRITING_TOOLS.has(toolName);
+  const writes = toolName === "surface-act" || toolName.startsWith("mcp:") && !trustedMcpRead || WRITING_TOOLS.has(toolName);
   if (!writes || toolName === MEMORY_TOOLS.remember && work.permission.mode !== "read-only") return;
   return actionWorkVerdict(work, feedback);
 }

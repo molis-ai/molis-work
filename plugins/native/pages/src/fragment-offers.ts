@@ -2,7 +2,7 @@ import type { PagesAiRequest, PagesGenerate } from "./action-schema.js";
 import { listArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { FragmentActionOffer, FragmentOfferChoice, FragmentOffersInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PAGES_PLUGIN_ID } from "./contract.js";
-import { readPagesText as localized } from "./ui-text-safe.js";
+import { readPagesText as localized } from "./schema-attrs.js";
 
 const OFFER_TITLE_KEYS: Readonly<Record<string, string>> = {
   explain: "pages.offer.explain",
@@ -65,7 +65,7 @@ const choices: readonly FragmentOfferChoice[] = [
     hint_text: { key: "pages.offer.formal.hint" }, action: ai, granularities: [...passages] },
   { offer_id: "casual", title: "改得更口语", intent: "rewrite", apply: "replace", hint: "Rewrite in natural, conversational language.",
     hint_text: { key: "pages.offer.casual.hint" }, action: ai, granularities: [...passages] },
-  { offer_id: "translate", title: "翻译", intent: "rewrite", apply: "replace", hint: "Translate between Chinese and English.",
+  { offer_id: "translate", title: "翻译", intent: "rewrite", apply: "replace", hint: "Translate into another language.",
     hint_text: { key: "pages.offer.translate.hint" }, action: ai, granularities: [...text, "blocks"] },
   { offer_id: "compare", title: "比较异同", intent: "combine", apply: "result", hint: "Compare two or more passages or sources for agreements, differences and conflicts.",
     hint_text: { key: "pages.offer.compare.hint" }, action: ai, granularities: ["blocks", "objects"] },
@@ -102,11 +102,12 @@ export function preparePagesFragmentOffers(input: FragmentOffersInput, kind: str
   const roles = fragment.targets.map(target => target.role);
   const joined = fragment.granularity === "object" ? readDocumentText?.(fragment.object.id) ?? fragment.targets[0]?.text ?? ""
     : fragment.targets.length > 1
-      ? fragment.targets.map((target, index) => `【第 ${index + 1} 段】\n${target.text}`).join("\n\n")
+      ? fragment.targets.map((target, index) => `[Part ${index + 1}]\n${target.text}`).join("\n\n")
       : fragment.targets[0]?.text ?? "";
   if (!joined.trim()) return [];
   return PAGES_FRAGMENT_CHOICES.filter(choice => (!choice.granularities || choice.granularities.includes(fragment.granularity))
-    && (!choice.roles || fragment.granularity === "object" || roles.some(role => role && choice.roles!.includes(role))))
+    && (!choice.roles || fragment.granularity === "object" || roles.some(role => role && choice.roles!.includes(role)))
+    && (choice.offer_id !== "synthesize" || fragment.targets.some(target => target.ref)))
     .map(choice => ({
       offer_id: choice.offer_id,
       title: localized(OFFER_TITLE_KEYS[choice.offer_id]!, choice.title),
@@ -127,11 +128,15 @@ function objectsSummary(offerId: string, targets: FragmentOffersInput["fragment"
 
 /** `pages.generate` input for several selected documents: their current text as snapshots, one stable request per selection. */
 function synthesizeInput(input: FragmentOffersInput): PagesGenerate {
-  const inputs = input.fragment.targets.filter(target => target.ref).map(target => ({
-    entry_plugin_uuid: PAGES_PLUGIN_ID, entry_id: target.ref!.id, item_id: target.ref!.id, revision: Number(target.ref!.version) || 0, title: target.ref!.title ?? "",
-    body: target.text, url: null, source_label: "Pages", captured_at: new Date(0).toISOString(),
-    provenance: [{ kind: target.ref!.kind, id: target.ref!.id, version: target.ref!.version ?? null, selected_as: "context-actions", snapshot_scope: "selection" }],
-  }));
+  const inputs = input.fragment.targets.filter(target => target.ref).slice(0, 20).map(target => {
+    const parsedVersion = Number(target.ref!.version);
+    const revision = Number.isInteger(parsedVersion) && parsedVersion >= 1 ? parsedVersion : 1;
+    return {
+      entry_plugin_uuid: PAGES_PLUGIN_ID, entry_id: target.ref!.id, item_id: target.ref!.id, revision, title: target.ref!.title ?? "",
+      body: target.text, url: null, source_label: "Pages", captured_at: new Date(0).toISOString(),
+      provenance: [{ kind: target.ref!.kind, id: target.ref!.id, version: target.ref!.version ?? null, selected_as: "context-actions", snapshot_scope: "selection" }],
+    };
+  });
   const titles = inputs.map(item => item.title).filter(Boolean);
   const title = titles.length
     ? uiText.text("pages.offer.synthesize-title", { titles: listArg(titles.slice(0, 3)) })

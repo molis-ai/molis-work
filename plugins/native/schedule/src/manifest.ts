@@ -1,84 +1,52 @@
-import { schedulePrompts } from "./prompts.js";
-
 import { scheduleTracking } from "./replication.js";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 
-import { scheduleAgentManifest } from "./roles.js";
-import { SCHEDULE_UI_CONTRIBUTION_ID } from "./ui.js";
+import { ACTION_TEXT, SCHEDULE_UI_CONTRIBUTION_ID } from "./manifest-metadata.js";
 import { SCHEDULE_ACTIONS, scheduleActions } from "./actions.js";
 import { SCHEDULE_DATABASE } from "./database.js";
-import { REMINDER_ACTIONS } from "./reminder-actions.js";
-import { SCHEDULE_OPERATION_ACTIONS } from "./operation-actions.js";
-import { SCHEDULE_RECONCILE_JOB, scheduleRoundReport, scheduleRunsActions, scheduleWakeupActions } from "./background-actions.js";
+import { SCHEDULE_RECONCILE_JOB, scheduleRunsActions } from "./action-schema.js";
 
 import { localizeManifestActions } from "@molis-ai/molis-work-plugin-sdk";
-import { ACTION_TEXT } from "./manifest-action-text.js";
-export { SCHEDULE_TASK_WAKEUP_CAPABILITY } from "./background-actions.js";
 
-export { SCHEDULE_PLUGIN_ID } from "./plugin-id.js";
-import { SCHEDULE_PLUGIN_ID } from "./plugin-id.js";
-const SCHEDULE_PAGE_INPUTS = ["cursor", "page_size"];
+export { SCHEDULE_PLUGIN_ID } from "./shared.js";
+import { SCHEDULE_PLUGIN_ID } from "./shared.js";
 
 export const scheduleManifest: PluginManifest = {
-  prompts: schedulePrompts,
   plugin_uuid: SCHEDULE_PLUGIN_ID,
   name: "Schedule", name_text: { key: "schedule.directory.name" },
-  summary: "Schedule one-time or daily conversation tasks, reminders and plugin operations.", summary_text: { key: "schedule.directory.summary" },
+  summary: "Have the Assistant or a plugin do something at a set time, once or repeating.", summary_text: { key: "schedule.directory.summary" },
+  market: { category: "automate" },
   publisher: { publisher_id: "molis" },
-  entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+  entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
   permissions: [
-    { permission: "storage:private", reason: "保存这个项目里的定时任务与提醒排期", reason_text: { key: "schedule.permission.storage-private.reason" } },
-    { permission: "schedule:read", reason: "读取这个项目的定时任务与提醒", reason_text: { key: "schedule.permission.schedule-read.reason" } },
-    { permission: "schedule:write", reason: "新建、修改、暂停和删除定时任务，给已跳过的提醒重新定时或删除", reason_text: { key: "schedule.permission.schedule-write.reason" } },
-    { permission: "agent:run", reason: "到点按只读权限运行这个项目的定时对话任务", reason_text: { key: "schedule.permission.agent-run.reason" } },
-    { permission: "model:read", reason: "检查定时任务是否已配好可用模型", reason_text: { key: "schedule.permission.model-read.reason" } },
-    { permission: "plugins:read", reason: "核对提醒和定时操作所属的插件安装", reason_text: { key: "schedule.permission.plugins-read.reason" } },
+    { permission: "storage:private", reason: "保存这个项目里定好要办的事和每次的结果", reason_text: { key: "schedule.permission.storage-private.reason" } },
+    { permission: "schedule:read", reason: "读取这个项目的定时", reason_text: { key: "schedule.permission.schedule-read.reason" } },
+    { permission: "schedule:write", reason: "新建、修改、停用和删除定时", reason_text: { key: "schedule.permission.schedule-write.reason" } },
+    { permission: "agent:run", reason: "到点请助理新开一段对话，按你写的原话办一次（只读）", reason_text: { key: "schedule.permission.agent-run.reason" } },
+    { permission: "model:read", reason: "检查有没有选好能用的模型", reason_text: { key: "schedule.permission.model-read.reason" } },
+    { permission: "plugins:read", reason: "核对定时操作所属的插件还在不在", reason_text: { key: "schedule.permission.plugins-read.reason" } },
     { permission: "actions:invoke", reason: "在当前项目里运行插件登记好的定时操作", reason_text: { key: "schedule.permission.actions-invoke.reason" } },
-    { permission: "notifications:write", reason: "把到点的提醒和任务结果放进收件箱", reason_text: { key: "schedule.permission.notifications-write.reason" } },
+    { permission: "notifications:write", reason: "把定时操作的结果放进收件箱", reason_text: { key: "schedule.permission.notifications-write.reason" } },
   ],
   capabilities: {
     provides: [],
   },
-  actions: localizeManifestActions([...SCHEDULE_ACTIONS, ...REMINDER_ACTIONS, ...SCHEDULE_OPERATION_ACTIONS, scheduleRoundReport, ...Object.values(scheduleWakeupActions), ...Object.values(scheduleRunsActions)], ACTION_TEXT),
+  actions: localizeManifestActions([...SCHEDULE_ACTIONS, ...Object.values(scheduleRunsActions)], ACTION_TEXT),
   // What another plugin's background task may be let read, one switch per group (specs/proactive-assistant/schedule-task-reads.md §3.2).
-  // Reminders alone are one group (日程 = Jelly's calendar and these, user decision); the task list carries them together with other
-  // plugins' scheduled operations and their original input, so it is a group of its own, off unless the person turns it on.
   read_groups: [
-    { group_id: "reminders", title: "提醒", title_text: { key: "schedule.read-group.reminders.title" },
-      description: "本项目的提醒：内容（含其他插件登记的提醒的文字）、来自哪个插件和下一次时间", description_text: { key: "schedule.read-group.reminders.description" },
-      actions: [scheduleActions.reminders.capability_id] },
-    { group_id: "operations", title: "定时操作", title_text: { key: "schedule.read-group.operations.title" },
-      description: "本项目的定时任务、提醒，以及其他插件登记的定时操作和它们的原输入", description_text: { key: "schedule.read-group.operations.description" },
-      actions: [scheduleActions.list.capability_id, scheduleActions.searchEntries.capability_id, scheduleActions.subject.capability_id] },
+    { group_id: "tasks", title: "定时", title_text: { key: "schedule.read-group.tasks.title" },
+      description: "本项目定好要办的事、写给助理的原话，以及其他插件登记的定时操作和它们的输入", description_text: { key: "schedule.read-group.tasks.description" },
+      actions: [scheduleActions.list.capability_id, scheduleActions.get.capability_id, scheduleActions.entries.capability_id, scheduleActions.subject.capability_id] },
   ],
-  background: { jobs: [{ job_id: SCHEDULE_RECONCILE_JOB, reason: "恢复未完成的排期并标记中断的执行", permissions: ["storage:private", "schedule:read", "schedule:write", "plugins:read", "notifications:write"] }] },
-  routes: [
-    { route_id: "schedule.list", method: "GET", path: "/list", permission: "schedule:read" },
-    { route_id: "schedule.readiness", method: "GET", path: "/readiness", permission: "schedule:read" },
-    { route_id: "schedule.task.create", method: "POST", path: "/tasks", permission: "schedule:write" },
-    { route_id: "schedule.task.update", method: "POST", path: "/tasks/:task_id/update", permission: "schedule:write" },
-    { route_id: "schedule.task.delete", method: "POST", path: "/tasks/:task_id/delete", permission: "schedule:write" },
-    { route_id: "schedule.task.enabled", method: "POST", path: "/tasks/:task_id/enabled", permission: "schedule:write" },
-    { route_id: "schedule.task.open", method: "POST", path: "/tasks/:task_id/open", permission: "schedule:write" },
-    { route_id: "schedule.job.enabled", method: "POST", path: "/jobs/:job_id/enabled", permission: "schedule:write" },
-    { route_id: "schedule.reminder.reschedule", method: "POST", path: "/jobs/:job_id/reschedule-reminder", permission: "schedule:write" },
-    { route_id: "schedule.reminder.delete", method: "POST", path: "/jobs/:job_id/delete-reminder", permission: "schedule:write" },
-    { route_id: "schedule.operation.recover", method: "POST", path: "/operations/:operation_id/recover", permission: "schedule:write" },
-  ],
+  background: { jobs: [{ job_id: SCHEDULE_RECONCILE_JOB, reason: "启动时核对上次中断的执行", permissions: ["storage:private", "schedule:read", "schedule:write", "plugins:read", "notifications:write"] }] },
   artifacts: { produces: [], consumes: [] },
-  agent: scheduleAgentManifest,
   // R8 owner catalog. The collection declares its keys, conflict rule and supported activation here.
   sync: { protocol_version: 1, collections: [{ id: "conversation_tasks",
       adapter: { projection: "owner", conflict: "keep-both", location: { surface: SCHEDULE_PLUGIN_ID, project: true, record: 2 } },
-      tracking: scheduleTracking, title: "定时对话任务", schema_version: 1, requires: [] }] },
+      tracking: scheduleTracking, title: "定时", schema_version: 1, requires: [] }] },
   databases: { partition: SCHEDULE_DATABASE },
   // Its upcoming runs, written to `molis_overview_rows` inside Schedule's own WAL partition DB.
   overview_projection: { kinds: ["scheduled_run"] },
-  observation: {
-    coverage: [
-      { fact: `${SCHEDULE_PLUGIN_ID}.task_turn`, entries: ["plugin"], state: "complete" },
-    ],
-  },
   ui: { locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "schedule" },
     help: {
       default_topic: "page",
@@ -93,15 +61,10 @@ export const scheduleManifest: PluginManifest = {
         ],
       }],
     },
-    // The stage's own read of one page (`host.view.readDocument({ input })`), with the parameters its `stage_data` names.
-    page_routes: [{ route_id: "schedule-stage", path: `/api/stage/${SCHEDULE_PLUGIN_ID}`, query: SCHEDULE_PAGE_INPUTS }],
-    style_features: ["detail-reading"],
-    search_row: { selector: "[data-schedule-row][data-schedule-task-id]", id_dataset: "scheduleTaskId" },
+    search_row: { selector: "[data-schedule-row]", id_dataset: "scheduleRow" },
     contributions: [SCHEDULE_UI_CONTRIBUTION_ID],
     views: [
-      { view_id: "directory", slot: "navigator", title: "Schedule", contribution_id: SCHEDULE_UI_CONTRIBUTION_ID, icon: "timer", hue: "yellow", order: 35, group: "advance",
-        // The page reads its next page by `cursor`, and as many rows as it shows by `page_size` when it refreshes.
-        stage_data: { action: scheduleActions.list.capability_id, input: SCHEDULE_PAGE_INPUTS } },
+      { view_id: "directory", slot: "navigator", title: "Schedule", contribution_id: SCHEDULE_UI_CONTRIBUTION_ID, icon: "timer", order: 35, group: "advance", stage_data: { action: scheduleActions.list.capability_id, read_input: ["cursor"] }, refresh: { revalidate_on_visible: true } },
     ],
   },
 };

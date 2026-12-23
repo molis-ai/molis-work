@@ -1,6 +1,6 @@
-import { builtinMarketDirectory, defaultProjectPluginUuids, mergePluginDirectories, releaseProfile } from "@molis-ai/molis-work-app-local-host";
+import { PAGE_REGISTRATIONS } from "./shipped-registrations.js";
+import { pagePluginDirectory, defaultProjectPluginUuids, mergePluginDirectories, releaseProfile } from "@molis-ai/molis-work-app-local-host";
 import type { PluginDirectory } from "@molis-ai/molis-work-ui-host";
-import { BUILTIN_PLUGIN_CATALOG } from "@molis-ai/molis-work-app-workbench";
 import { defaultInitialProjectPluginIds } from "@molis-ai/molis-work-module-projects";
 
 /**
@@ -11,6 +11,6 @@ import { defaultInitialProjectPluginIds } from "@molis-ai/molis-work-module-proj
 export function withHostPluginFacts<V extends {
   readonly enabled_plugins?: readonly string[]; readonly plugin_directory?: PluginDirectory;
 }>(view: V): V & { shown_plugins: string[]; plugin_directory: PluginDirectory } {
-  return { ...view, shown_plugins: [...(view.enabled_plugins ?? defaultInitialProjectPluginIds(BUILTIN_PLUGIN_CATALOG, defaultProjectPluginUuids(releaseProfile("dev"))))],
-    plugin_directory: mergePluginDirectories(view.plugin_directory ?? [], builtinMarketDirectory()) };
+  return { ...view, shown_plugins: [...(view.enabled_plugins ?? defaultInitialProjectPluginIds(PAGE_REGISTRATIONS, defaultProjectPluginUuids(releaseProfile("dev"))))],
+    plugin_directory: mergePluginDirectories(view.plugin_directory ?? [], pagePluginDirectory()) };
 }

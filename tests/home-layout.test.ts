@@ -3,9 +3,11 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
+import { setImmediate } from "node:timers/promises";
+import { LocalProjectDatabase, pluginPagesFor } from "@molis-ai/molis-work-app-local-host";
 import type { ReplicaDatabase } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
-import type { HomeLayout, HomeLayoutState } from "@molis-ai/molis-work-contracts/services/surface-composition";
+import type { ShellEventFrame } from "@molis-ai/molis-work-contracts/platform/shell-events";
+import { SURFACES_PROVIDER_ID, type HomeLayout, type HomeLayoutState } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import {
   createHomeCustomPages, createHomeLayouts, HOME_CUSTOM_PAGES_JOURNAL, HOME_CUSTOM_PAGES_SCHEMA_SQL, HOME_LAYOUT_JOURNAL,
   homeCustomPageOwner, homeLayoutOwner, homeLayoutRowOverridesAsCorrections,
@@ -56,8 +58,10 @@ test("HOME-L2 a layout is checked for its shape only: a block named twice or a c
   const { first, close } = databases();
   try {
     const mine = createHomeLayouts(first.db, { actor_id: "first" });
+    await assert.rejects(mine.save({ blocks: [
+      { kind: "platform", block: "next" }, { kind: "platform", block: "next", hidden: true },
+    ] }, active, now), { code: "actions.input_invalid", text_key: "workbench.surfaces.error.duplicate-block" });
     for (const layout of [
-      { blocks: [{ kind: "platform", block: "next" }, { kind: "platform", block: "next", hidden: true }] },
       { blocks: [{ kind: "plugin", plugin_id: "p", count: 0 }] },
       { blocks: [{ kind: "text", block_id: "t", title: "x" }] },
     ]) await assert.rejects(mine.save(layout as HomeLayout, active, now), { code: "actions.input_invalid" });
@@ -97,13 +101,21 @@ test("HOME-L4 the home read carries the person's layout, and the page saves, und
     assert.equal(response.status, status, JSON.stringify(value));
     return value;
   };
+  const events = pluginPagesFor(f.home).events, told: ShellEventFrame[] = [];
+  t.after(events.subscribe(events.cursor, frame => { if (frame.kind === "invalidate" && frame.plugin_uuid === SURFACES_PROVIDER_ID && frame.partition_id === project.project_id) told.push(frame); }));
   assert.deepEqual((await post<{ layout?: HomeLayoutState }>({})).layout, { layout: null, can_undo: false });
   assert.deepEqual(await post({ layout: { change: "save", layout: arranged } }), { layout: arranged, can_undo: true });
   assert.deepEqual((await post<{ layout?: HomeLayoutState }>({})).layout, { layout: arranged, can_undo: true }, "the next read draws the saved layout");
   assert.deepEqual(await post({ layout: { change: "reset" } }), { layout: null, can_undo: true });
   assert.deepEqual(await post({ layout: { change: "undo" } }), { layout: arranged, can_undo: true });
+  assert.deepEqual(await post({ layout: { change: "read" } }), { layout: arranged, can_undo: true });
+  await setImmediate();
+  const before = told.length;
   await post({ layout: { change: "save", layout: { blocks: [{ kind: "plugin", plugin_id: "p", count: 0 }] } } }, 400);
   await post({ layout: { change: "move" } }, 400);
+  await setImmediate();
+  assert.ok(before > 0, "a home open elsewhere is told that the arrangement was written");
+  assert.equal(told.length, before, "reading it, or a refused change, tells nobody");
   assert.deepEqual((await post<{ layout?: HomeLayoutState }>({})).layout, { layout: arranged, can_undo: true }, "a refused change leaves the layout as it was");
 });
 

@@ -1,5 +1,6 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
+import { judgeWith } from "./fixtures/judgment-provider.js";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -78,15 +79,14 @@ test("OPTAREA-02 a person's own call to a plugin the project does not have is st
   await withProject([], async ({ base, host, projectId, reference }) => {
     await get(`${base}/projects/${projectId}/`);
     const caller = { actor_id: "web-user", project_id: projectId, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: ["feed:read"] };
-    // Feed is a partition plugin (BL-088, registerPluginOffHere): where the project lacks it, its Runtime is not started and
-    // calling it by name is refused as plugin_disabled, and still recorded as not run.
-    await assert.rejects(bindActionClient(host.actionClient(reference), () => caller).invoke(feedQueryActions.snapshot, {}), { code: "actions.plugin_disabled" });
-    assert.deepEqual(rowsOf(host, projectId), [[feedQueryActions.snapshot.capability_id, "actions.plugin_disabled", true]]);
+    // Feed has never joined this project. Reject the unknown action and still record the attempted call.
+    await assert.rejects(bindActionClient(host.actionClient(reference), () => caller).invoke(feedQueryActions.snapshot, {}), { code: "actions.missing" });
+    assert.deepEqual(rowsOf(host, projectId), [[feedQueryActions.snapshot.capability_id, "actions.missing", true]]);
     // The page of an area the person asks for by name, Feed's stage in a project without Feed, is refused before any call (FI-7: the
     // stage is the shell's), so the log keeps only the call above.
     assert.equal((await get(`${base}/projects/${projectId}/api/stage/${builtinPluginUuid("feed")}`)).status, 403);
     assert.deepEqual([...new Set(rowsOf(host, projectId).map(row => row[0]))], [feedQueryActions.snapshot.capability_id]);
-    assert.ok(rowsOf(host, projectId).every(row => row[1] === "actions.plugin_disabled" && row[2]));
+    assert.ok(rowsOf(host, projectId).every(row => row[1] === "actions.missing" && row[2]));
   });
 });
 
@@ -94,7 +94,9 @@ test("OPTAREA-03 a project that has the optional plugins still shows them on its
   await withProject(["feed", "inbox", "schedule"].map(builtinPluginUuid), async ({ base, host, projectId }) => {
     const { status } = await get(`${base}/projects/${projectId}/`);
     assert.equal(status, 200);
-    assert.equal(((await (await fetch(`${base}/projects/${projectId}/api/board`)).json()) as { stage_data: { [id: string]: { source_catalog: unknown[] } } }).stage_data[builtinPluginUuid("feed")].source_catalog.length > 0, true, "Feed is asked for and answers its own stage");
+    const feed = await fetch(`${base}/projects/${projectId}/api/stage/${builtinPluginUuid("feed")}`);
+    assert.equal(feed.status, 200);
+    assert.ok((await feed.json()).page.data.source_catalog.length, "Feed is asked for and answers its own stage");
     assert.deepEqual(host.callLog!.recent(50, { failedOnly: true }), []);
     assert.deepEqual(host.callLog!.list(projectId).filter(row => row.operation !== "command"), []);
   });
@@ -102,12 +104,18 @@ test("OPTAREA-03 a project that has the optional plugins still shows them on its
 
 test("OPTAREA-04 the page follows the project's plugins as they change: enabling Feed makes its area appear without a restart, and removing it makes it go, with no row either way", { timeout: 60_000 }, async () => {
   await withProject([], async ({ base, host, catalog, projectId }) => {
-    const board = async () => (await (await fetch(`${base}/projects/${projectId}/api/board`)).json()) as { stage_data: { [id: string]: { source_catalog: unknown[] } } };
-    assert.equal((await board()).stage_data[builtinPluginUuid("feed")], undefined);
-    catalog.addProjectPlugin({ project_id: projectId, plugin_id: builtinPluginUuid("feed"), actor_id: "test" });
-    assert.equal((await board()).stage_data[builtinPluginUuid("feed")]!.source_catalog.length > 0, true);
-    catalog.removeProjectPlugin({ project_id: projectId, plugin_id: builtinPluginUuid("feed"), actor_id: "test" });
-    assert.equal((await board()).stage_data[builtinPluginUuid("feed")], undefined);
+    const project = `${base}/projects/${projectId}`;
+    const feedId = builtinPluginUuid("feed");
+    const mounted = async () => (await get(project + "/")).text.includes(`data-work-surface="${feedId}"`);
+    assert.equal(await mounted(), false);
+    catalog.addProjectPlugin({ project_id: projectId, plugin_id: feedId, actor_id: "test" });
+    assert.equal(await mounted(), true);
+    const feed = await fetch(project + "/api/stage/" + feedId);
+    assert.equal(feed.status, 200);
+    assert.ok((await feed.json()).page.data.source_catalog.length);
+    catalog.removeProjectPlugin({ project_id: projectId, plugin_id: feedId, actor_id: "test" });
+    assert.equal(await mounted(), false);
+    assert.equal((await fetch(project + "/api/stage/" + feedId)).status, 403);
     assert.deepEqual(host.callLog!.recent(50, { failedOnly: true }), []);
   });
 });
@@ -145,13 +153,11 @@ test("OPTAREA-06 reading a Goal's kept source text in a project without Feed lea
 });
 
 test("RAC-483 a project whose Feed went after Inbox judged one of its items still opens; while Feed is there, a caller that cannot read the item is told so", { timeout: 90_000 }, async () => {
-  const functions: NonNullable<HostOptions["functions"]> = { env: { TYPESAFE_API_KEY: "fixture-only" }, provider: { async evaluate(_key, record) {
-    return { primitive: "choice", choice: "inbox.done", probabilities: { "inbox.done": 1 }, confidence: null, model: record.model, noul: null, score: null, legend: null };
-  } } };
+  const functions: NonNullable<HostOptions["functions"]> = { provider: judgeWith(() => ({ choice: "inbox.done" })) };
   await withProject(["feed", "inbox"].map(builtinPluginUuid), async ({ home, base, host, catalog, projectId, reference }) => {
     const caller: ActionCallContext = { actor_id: "owner", project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...INBOX_ACTION_PERMISSIONS, "evidence:read"] };
     const actions = host.actionClient(reference);
-    await actions.discover(caller); // the project's plugins start, and the Inbox scene's rule is written when its scene registers
+    await actions.discover(caller); // the project's plugins start, and the Inbox's own rule is written when its judgment use registers
     const entry = await host.withProject(reference, async runtime => {
       const feed = createLocalFeedApplication(runtime.store.db);
       const source = (await createLocalFeedSourceService(runtime.store.db, runtime.project_id).register({ kind: "configured", integration_id: "research-library", values: { repository: "molis-ai/research-library", research_source: "feed-absent" } })).source;

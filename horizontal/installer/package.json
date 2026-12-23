@@ -1,0 +1,40 @@
+{
+  "name": "@molis-ai/molis-work-service-installer",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Puts Molis Work on this machine and takes it off again: installing and refreshing a Home's program, connecting the coding tools installed here, the background service of the web entry, uninstalling, and the packages it is distributed as.",
+  "type": "module",
+  "license": "SEE LICENSE IN LICENSE",
+  "engines": {
+    "node": ">=24"
+  },
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./testing": {
+      "types": "./dist/testing.d.ts",
+      "import": "./dist/testing.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\"",
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@molis-ai/molis-work-contracts": "workspace:*",
+    "@molis-ai/molis-work-host-base": "workspace:*",
+    "@molis-ai/molis-work-plugin-sdk": "workspace:*",
+    "@molis-ai/molis-work-service-account": "workspace:*",
+    "@molis-ai/molis-work-service-memory": "workspace:*",
+    "@molis-ai/molis-work-service-runtime-host": "workspace:*",
+    "@molis-ai/molis-work-storage": "workspace:*"
+  }
+}

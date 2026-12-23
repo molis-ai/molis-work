@@ -1,3 +1,5 @@
+import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
+import { declarationRefusal } from "./fixtures/declaration-manifest.js";
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -8,11 +10,10 @@ import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { IMAGES_OWNER_FILES, imagesActions, imagesManifest } from "@molis-ai/molis-work-plugin-images";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginOwnerFilesClient, PluginOwnerFilesWriter } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { openShelfStore } from "@molis-ai/molis-work-module-shelf";
+import { openShelfService } from "@molis-ai/molis-work-module-shelf";
 import { SHELF_OWNER_FILES, shelfSurface } from "@molis-ai/molis-work-module-shelf/surface";
 import { openTestShelfFiles } from "./shelf-direct-actions.js";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
-import { BUILTIN_PLUGIN_CATALOG } from "@molis-ai/molis-work-app-workbench";
 import { DEMO_PROJECT_ID, LocalProjectDatabase, createPluginPlatform, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
@@ -48,7 +49,7 @@ test("RAC-309 the Manifest's owner_files declare top-level entries that are sing
     [{ ...FILES, read_permission: "notes:elsewhere" }, /owner_files\.read_permission/u],
     [{ ...FILES, write_permission: undefined }, /owner_files\.write_permission/u],
     [FILES, /需要这份 Manifest 在 permissions 里声明 storage:private/u, ["notes:read", "notes:write"]],
-  ] as const) assert.throws(() => parsePluginManifest(manifest(declared, permissions as string[] | undefined)), mentions, JSON.stringify(declared));
+  ] as const) assert.throws(() => parsePluginManifest(manifest(declared, permissions as string[] | undefined)), declarationRefusal(mentions, "plugin.manifest_invalid"), JSON.stringify(declared));
 });
 
 test("RAC-310 Shelf's and Images' files are their Manifests' owner_files: their registrations name none, and Images is the only catalog plugin that declares any", () => {
@@ -56,10 +57,10 @@ test("RAC-310 Shelf's and Images' files are their Manifests' owner_files: their 
   const shelf = shelfSurface;
   assert.equal(shelf.manifest.owner_files, SHELF_OWNER_FILES);
   assert.equal("owner_files" in shelf, false, "the registration carries no files of its own");
-  const images = BUILTIN_PLUGIN_CATALOG.find(entry => entry.manifest.plugin_uuid === "9be7b865-e8f0-45b5-9a69-56d79237ad94")!;
+  const images = PAGE_REGISTRATIONS.find(entry => entry.manifest.plugin_uuid === "9be7b865-e8f0-45b5-9a69-56d79237ad94")!;
   assert.equal(images.manifest.owner_files, IMAGES_OWNER_FILES);
   assert.equal("files" in images, false, "and no start entry of its own either");
-  assert.deepEqual(BUILTIN_PLUGIN_CATALOG.filter(entry => entry.manifest.owner_files).map(entry => entry.manifest.plugin_uuid).sort(), ["9be7b865-e8f0-45b5-9a69-56d79237ad94"]);
+  assert.deepEqual(PAGE_REGISTRATIONS.filter(entry => entry.manifest.owner_files).map(entry => entry.manifest.plugin_uuid).sort(), ["9be7b865-e8f0-45b5-9a69-56d79237ad94"]);
 });
 
 test("RAC-308 a definition that declares owner_files and is not on the Host's start list is refused to start with its own code, and reads and writes nothing", async t => {
@@ -88,13 +89,14 @@ test("RAC-322 on a project's platform with no Home, a project plugin that declar
     ui: new UiHost(), privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }), home: null });
   try {
     const imposter = ownerFilesProbe("noHomeOwner");
-    await assert.rejects(platformWithoutHome().start([{ definition: imposter.definition }]), /不能声明.*主人文件服务/u);
+    await assert.rejects(platformWithoutHome().start([{ definition: imposter.definition }]), (error: unknown) =>
+      error instanceof ActionError && error.code === "plugin.declaration_invalid" && error.text_key === "common.error.invalid" && /cannot declare owner_files/u.test(error.message));
     assert.equal(imposter.contexts.length, 0, "it never ran");
   } finally { store.close(); rmSync(directory, { recursive: true, force: true }); }
 });
 
 test("RAC-327 there is no host start hook for initial files: Shelf puts its sample on a new shelf in its own start", async () => {
-  // Behavioral proof: `ShelfStore.initialize()` writes the initial sample and catalog strictly through `files.write(...)` and refuses when unauthorized.
+  // Behavioral proof: `ShelfService.initialize()` writes the initial sample and catalog strictly through `files.write(...)` and refuses when unauthorized.
   const directory = mkdtempSync(join(tmpdir(), "shelf-init-owner-files-"));
   try {
     const base = openTestShelfFiles(directory);
@@ -104,14 +106,15 @@ test("RAC-327 there is no host start hook for initial files: Shelf puts its samp
       rootPath: () => base.rootPath(),
       stat: (relative) => base.stat(relative),
       read: (relative) => base.read(relative),
+      open: (relative) => base.open(relative),
       list: (relative) => base.list(relative),
       write: <Result>(run: (writer: PluginOwnerFilesWriter) => Result | PromiseLike<Result>) => {
         writeCalls += 1;
-        if (!authorized) return Promise.reject(new ActionError("actions.forbidden", "ungranted ownerFiles.write"));
+        if (!authorized) return Promise.reject(new ActionError("actions.forbidden", "ungranted ownerFiles.write", { text_key: "" }));
         return base.write(run);
       },
     };
-    const store = openShelfStore(base.rootPath(), tracked);
+    const store = openShelfService(base.rootPath(), tracked);
     await assert.rejects(() => store.initialize(), { code: "actions.forbidden" });
     assert.equal(writeCalls, 1);
     assert.equal(existsSync(join(base.rootPath(), "catalog.json")), false, "unauthorized initialize must not write");

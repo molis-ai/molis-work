@@ -4,11 +4,13 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { openProjectVersionStores, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { openProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
+import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 
 const chrome = sharedGoalChrome();
 import { seedBoard } from "./fixtures/goal-application.js";
+import { withBody } from "./fixtures/artifacts.js";
 import { REVIEW_EVIDENCE, shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
 
 async function openImport(t: Parameters<typeof openGoalBrowser>[0], language: "zh" | "en" = "zh") {
@@ -28,7 +30,8 @@ async function openImport(t: Parameters<typeof openGoalBrowser>[0], language: "z
     pick: (files: string[]) => b.command("DOM.setFileInputFiles", { nodeId: input.nodeId, files }, b.sessionId),
     idle: () => b.waitFor("!document.querySelector('[data-knowledge-import-dialog]').hasAttribute('aria-busy')", 240_000),
     rows: () => b.evaluate<Array<{ name: string; failed: boolean; done: boolean }>>("[...document.querySelectorAll('[data-knowledge-import-picked] li')].map(row => ({ name: row.querySelector('span').textContent, failed: row.classList.contains('is-failed'), done: row.classList.contains('is-done') }))"),
-    records: () => openProjectVersionStores(b.store).artifacts.query.listArtifacts(b.projectId!),
+    // Each saved version with its body, which the 成果库 keeps in the Home's asset store (batch 111-3b).
+    records: () => openProjectVersionStores(b.store).artifacts.query.listArtifacts(b.projectId!).map(row => withBody(b.homeDirectory, row)),
   });
 }
 
@@ -360,7 +363,7 @@ test("QEA-25 online import offers Hide while waiting and retains the result on r
 
 test("knowledge editing retains newer drafts, punctuation in a keyword and the external reader identity", async t => {
   const b = await openImport(t, "en"); if (!b) return;
-  const entry = fileURLToPath(new URL("../apps/workbench/src/browser/knowledge/detail.ts", import.meta.url));
+  const entry = fileURLToPath(new URL("../apps/workbench/src/browser/knowledge/settings-page.ts", import.meta.url));
   const bundle = buildSync({ entryPoints: [entry], bundle: true, write: false, platform: "browser", format: "iife", globalName: "editor" }).outputFiles[0]!.text;
   const result = await b.evaluate<{ sent: unknown[]; title: string; brief: string; readers: string }>(`(async () => {
     ${bundle}
@@ -416,4 +419,49 @@ test("a one-character content search reports failure separately and can be retri
   await b.click("[data-side-files-action=retry-search]");
   await b.waitFor("window.__searches.length === 2 && !document.querySelector('[data-side-files-action=retry-search]')");
   assert.deepEqual(await b.evaluate("window.__searches"), ["税", "税"]);
+});
+
+test("file drops mark the receiving area and a failed binary preview can be retried in place", { timeout: 120_000 }, async t => {
+  const b = await openImport(t);
+  if (!b) return;
+  const drag = (selector: string) => b.evaluate<boolean[]>(`(() => {
+    const target = document.querySelector('${selector}');
+    const dataTransfer = new DataTransfer();
+    dataTransfer.items.add(new File(['hi'], 'sample.txt'));
+    target.dispatchEvent(new DragEvent('dragenter', { bubbles: true, dataTransfer }));
+    const areas = ['[data-side-files-browse]', '[data-knowledge-import-drop]'].map(s => document.querySelector(s));
+    const marked = areas.map(n => n.classList.contains('is-over'));
+    target.dispatchEvent(new DragEvent('dragleave', { bubbles: true, dataTransfer }));
+    return marked.concat(areas.some(n => n.classList.contains('is-over')));
+  })()`);
+  assert.deepEqual(await drag("[data-knowledge-import-drop]"), [false, true, false]);
+  await b.click("[data-knowledge-import-dialog] footer [data-knowledge-import-close]");
+  await b.waitFor("!document.querySelector('[data-knowledge-import-dialog]').open");
+  assert.deepEqual(await drag("[data-side-files-list]"), [true, false, false]);
+  await b.waitFor("document.querySelector('[data-side-files-list]').getAttribute('aria-busy') !== 'true'");
+  await b.evaluate(`{
+    const request = molisWorkRequest;
+    const states = ['pending', 'failed', 'ready'].map((state, i) => ({ state, id:String(i), kind:'attachment', changed: i===2 }));
+    const entries = states.map(({id, kind}) => ({ title:'report-' + id + '.bin', folder:[], subject:{id,kind}, media_type:'application/octet-stream' }));
+    let attempts = 0;
+    globalThis.molisWorkRequest = Object.assign(async (path, options) => {
+      if (path.includes('/api/side/files/sources')) return {sources:[{id:'reports', state:'ready', title:'Reports', page:{entries, next_cursor:null}}]};
+      if (path.includes('/api/knowledge/states')) return {states,model_ready:true};
+      if (path.includes('/api/knowledge/card')) return {card:null};
+      if (path.includes('/api/side/files/content')) {
+        if (!attempts++) throw Error("offline");
+        return {content:{title:'report-0.bin',media_type:'application/octet-stream',encoding:'base64',data:'AP8B',truncated:false}};
+      }
+      return request(path, options);
+    }, request);
+  }`);
+  await b.click("[data-side-files-action=refresh]");
+  await b.waitFor("document.querySelectorAll('[data-side-file][data-source=reports]').length === 3");
+  assert.deepEqual(await b.evaluate(`[...document.querySelectorAll('[data-side-file] [data-tone]')].map(n => n.dataset.tone)`),
+    ["muted", "problem", "attention"]);
+  await b.click("[data-side-file][data-source=reports]");
+  await b.waitFor("document.querySelector('[data-side-files-body] [role=alert]')");
+  await b.click("[data-side-files-body] button");
+  // A file the reader cannot show says so in place, once the retry has read it.
+  await b.waitFor("document.querySelector('[data-side-files-body] .side-files-note')");
 });

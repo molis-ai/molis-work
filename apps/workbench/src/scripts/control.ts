@@ -1,40 +1,22 @@
-import { subscribeShellEvents } from "../browser/shell-event-stream.js";
+import { readFileSync } from "node:fs";
 import { UI_REQUEST_CLIENT_SCRIPT } from "@molis-ai/molis-work-ui-host";
-import { PERSONAL_ACCOUNT_CLIENT_SCRIPT } from "./personal-account.js";
 
-// Compose the shared request client with account/space isolation for every workbench page.
-export const CONTROL_CLIENT_SCRIPT = UI_REQUEST_CLIENT_SCRIPT + PERSONAL_ACCOUNT_CLIENT_SCRIPT + `\n;globalThis.molisWorkSubscribeShellEvents = (${subscribeShellEvents.toString()});`;
+const readDist = (file: string, trim = false): string => {
+  const text = readFileSync(new URL("../../dist/" + file, import.meta.url), "utf8");
+  return trim ? text.trim() : text;
+};
 
-/**
- * The update page's only program: the button that records the update notice as seen. The first-run and new-project
- * journey is `context-onboarding.ts`.
- */
-export const ONBOARDING_DISMISS_CLIENT_SCRIPT = `
-  (() => {
-    const readText = globalThis.t.text;
-    const globalError = document.querySelector("[data-onboarding-error]");
-    const dismissButtons = [...document.querySelectorAll("[data-onboarding-dismiss]")];
-    const setGlobalError = (message) => {
-      if (!globalError) return;
-      if(message && typeof message === "object") molisWorkRequest.show(globalError,message); else globalError.textContent = message || "";
-      globalError.hidden = !globalError.textContent;
-    };
-    const dismiss = async (kind) => {
-      const mode = document.body.dataset.onboardingMode || "update";
-      if (mode === "new_project") {
-        location.assign("/");
-        return;
-      }
-      dismissButtons.forEach((button) => { button.disabled = true; });
-      setGlobalError("");
-      try {
-        await molisWorkRequest("/api/onboarding/dismiss", {body:{kind},fallback:globalThis.t.text("workbench.control.could-not-save-onboarding-progress")});
-        location.assign("/");
-      } catch (error) {
-        setGlobalError(error);
-        dismissButtons.forEach((button) => { button.disabled = false; });
-      }
-    };
-    dismissButtons.forEach((button) => button.addEventListener("click", () => void dismiss(button.dataset.onboardingDismiss || "first_run")));
-  })();
-`;
+/** Built from the type-checked browser entry, before the workbench client is assembled. */
+export const PERSONAL_ACCOUNT_CLIENT_SCRIPT = readDist("scripts/personal-account-client.js");
+
+export const SESSION_CLIENT_SCRIPT = PERSONAL_ACCOUNT_CLIENT_SCRIPT + readDist("shell-subscribe.js");
+
+export const CONTROL_CLIENT_SCRIPT = UI_REQUEST_CLIENT_SCRIPT + SESSION_CLIENT_SCRIPT;
+
+export const ONBOARDING_DISMISS_CLIENT_SCRIPT = readDist("onboarding-dismiss.js");
+
+/** Bundled browser programs for owner-unavailable copy, runtime panel, and automation/capability loaders. */
+export const OWNER_UNAVAILABLE_COPY_CLIENT_SCRIPT = readDist("owner-unavailable-copy-client.js");
+export const RUNTIME_PANEL_CLIENT_SCRIPT = readDist("runtime-panel-client.js");
+export const AUTOMATION_RECOMMENDATIONS_LOADER = readDist("automation-open.js", true);
+export const CAPABILITY_ASSET_LOADER = readDist("capabilities-loader.js", true);

@@ -1,10 +1,7 @@
 import type { PluginWorkbenchRegistration, PluginRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
-import { createCodingPlugin, CODING_STYLES, CODING_WORKBENCH_CLIENT_FACTORY_SCRIPT, codingManifest, codingSettingsContribution, codingUiView } from "./index.js";
+import { createCodingPlugin, CODING_STYLES, codingManifest, codingSettingsContribution, codingUiContribution } from "./index.js";
 
-/**
- * This plugin's entry in the built-in catalog (W5-02). `node scripts/generate-plugin-registry.mjs` lists it in
- * apps/workbench/src/builtin-plugins.ts; change the entry here, then regenerate.
- */
+/** Build input for this package. The application loads its installed files. */
 export const registration: PluginRegistration = {
   manifest: codingManifest,
   create: createCodingPlugin,
@@ -15,9 +12,7 @@ export const registration: PluginRegistration = {
 /** This plugin's own workbench entry: its stage contributions, frame stylesheet and page client. */
 export const workbench: PluginWorkbenchRegistration = {
   order: 20,
-  // The stage as the shell draws it when no instance runs (no session directory); a running instance draws its own (plugin.ts).
-  contributions: [codingUiView(() => []), codingSettingsContribution],
-  clientFactory: CODING_WORKBENCH_CLIENT_FACTORY_SCRIPT,
-  clientMounts: "surfaces",
+  contributions: [codingUiContribution, codingSettingsContribution],
+  clientFactory: new URL("./client.mjs", import.meta.url),
   stylesheet: CODING_STYLES,
 };

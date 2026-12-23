@@ -11,9 +11,18 @@ import type { ShellEventFrame } from "@molis-ai/molis-work-contracts/platform/sh
 import { COGNIA_PLUGIN_ID, COGNIA_ACTIONS, COGNIA_ACTION_PERMISSIONS, cogniaActions as actions, createCogniaPlugin } from "@molis-ai/molis-work-plugin-cognia";
 import { catalogPorts, catalogProject } from "./fixtures/catalog-host.js";
 import { organizedCard } from "./fixtures/knowledge-organize.js";
-import { openCogniaStore } from "./fixtures/plugin-home-stores.js";
-import { MolisWorkLocalHost, directoryForHome, pluginPagesFor } from "@molis-ai/molis-work-app-local-host";
+import { openCogniaStore, openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
+import { directoryForHome, MolisWorkLocalHost, pluginPagesFor } from "@molis-ai/molis-work-app-local-host";
+import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import type { HostCompleteText } from "@molis-ai/molis-work-app-local-host";
+import { validateKnowledgeGraph } from "../plugins/native/cognia/dist/sync-validation.js";
+import { currentPluginAction } from "@molis-ai/molis-work-plugin-runtime";
+import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
+import { recordingTextModel, wireText } from "./fixtures/recording-text-model.js";
+import { parseFencedMaterials } from "./fixtures/fenced-materials.js";
+import { partitionInstallation } from "./fixtures/home-runtime.js";
+import { setServiceSwitch } from "./fixtures/runtime-grants.js";
+import { openTestHome } from "./fixtures/test-home.js";
 // These calls exercise the real project binder, grants, refresh topics and partition store.
 function projectHost(home: string, model: HostCompleteText | null) {
   const catalog = catalogPorts(home);
@@ -47,6 +56,21 @@ test("D6 Cognia local edits save over the latest and return previous for undo", 
   assert.equal(second.material.revision, 3);
   const current = await f.bound.invoke(actions.read, { id: material.id });
   assert.equal(current.material.body, "Second edit body"); assert.equal(current.material.revision, 3);
+});
+
+test("D6 Cognia merges what was saved since the writer read it, and keeps both sides of a line both changed", async t => {
+  const f = await fixture(t), update = (input: Record<string, unknown>) => f.bound.invoke(actions.updateMaterial, input as never);
+  const { domain } = await f.bound.invoke(actions.createDomain, { name: "Shared" });
+  const { material } = await f.bound.invoke(actions.createMaterial, { title: "Plan", body: "one\r\ntwo\r\n" });
+  const read = { title: material.title, body: material.body, domain_id: null };
+  await update({ id: material.id, title: "Plan B", body: "one\r\ntwo\r\nfrom elsewhere\r\n", domain_id: domain.id });
+  // The sheet holds "\n" for every line break; the title and the domain were not touched there.
+  const merged = await update({ id: material.id, title: "Plan", body: "one mine\ntwo\n", domain_id: null, read });
+  assert.deepEqual([merged.material.title, merged.material.body, merged.material.domain_id], ["Plan B", "one mine\ntwo\nfrom elsewhere\n", domain.id]);
+  assert.equal(merged.previous.title, "Plan B");
+  const both = await update({ id: material.id, title: "Mine", body: "one again\ntwo\n", domain_id: null, read });
+  assert.equal(both.material.title, "Mine");
+  assert.equal(both.material.body, "one again\none mine\ntwo\nfrom elsewhere\n");
 });
 
 test("BCDR-01 Cognia publishes the material to the view and search, and a domain change only to the view", async t => {
@@ -100,7 +124,7 @@ test("BCDR-02 Cognia pages every Unicode match and keeps paging directories when
     assert.equal(page.context_complete, cursor === null);
   } while (cursor !== null);
   assert.deepEqual(domains, ["A", "B", "C"]);
-  await assert.rejects(f.bound.invoke(actions.search, { ...query, cursor: "invalid" }), { code: "cognia.invalid" });
+  await assert.rejects(f.bound.invoke(actions.search, { ...query, cursor: "invalid" }), { code: "cognia.invalid", text_key: "common.error.invalid" });
 });
 
 test("PRR-02 the Cognia directory actions stay user-only with the platform directory service", () => {
@@ -168,7 +192,8 @@ test("uploaded and directory imports use original preview receipts, bytes and fi
   const again = await f.bound.invoke(actions.previewDirectory, { grant_id: secondGrant.grant_id, path: ".", kind: "markdown", locator: vaultLocator });
   assert.equal(again.preview.source.id, committed.receipt.source_id, "a new grant for the same directory keeps the same source identity");
   assert.equal(again.preview.entries.find(entry => entry.path === "local.md")!.status, "unchanged", "and the same file is unchanged, not imported again");
-  await assert.rejects(f.bound.invoke(actions.scan, { grant_id: "missing", path: "." }), /授权|目录/);
+  await assert.rejects(f.bound.invoke(actions.scan, { grant_id: "missing", path: "." }),
+    { code: "cognia.directory_unavailable", text_key: "cognia.error.directory-unreadable" });
   await f.bound.invoke(actions.deleteSource, { id: a.receipt.source_id });
   assert.ok(!(await f.read()).items.some(m => m.id === material.id));
   assert.equal((await f.bound.invoke(actions.read, { id: material.id, revision: 2 })).material.body, "Changed");
@@ -188,7 +213,8 @@ test("conflicting previews roll back all files, cancellation removes preview, an
   const stale = await f.bound.invoke(actions.preview, { ...importInput, files: [file("new.md", "must roll back"), file("a.md", "stale")] });
   const next = await f.bound.invoke(actions.preview, { ...importInput, files: [file("a.md", "latest")] });
   await f.bound.invoke(actions.commit, { preview_id: next.preview.id });
-  await assert.rejects(f.bound.invoke(actions.commit, { preview_id: stale.preview.id }), { code: "cognia.conflict" });
+  await assert.rejects(f.bound.invoke(actions.commit, { preview_id: stale.preview.id }),
+    { code: "cognia.conflict", text_key: "cognia.error.preview-changed", text_args: { path: "a.md" } });
   assert.equal((await f.read()).items.length, 1);
   await f.bound.invoke(actions.cancel, { preview_id: stale.preview.id });
   await assert.rejects(f.bound.invoke(actions.commit, { preview_id: stale.preview.id }), { code: "cognia.not_found" });
@@ -263,6 +289,206 @@ test("query filters evidence by domain; failure and cancellation never persist a
 });
 
 
+function cut(text: string): Response {
+  const events = [
+    { type: "message_start", message: { id: "cut", type: "message", role: "assistant", model: "fixture-model", content: [], usage: { input_tokens: 20, output_tokens: 0 } } },
+    { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
+    { type: "content_block_delta", index: 0, delta: { type: "text_delta", text } },
+    { type: "content_block_stop", index: 0 },
+    { type: "message_delta", delta: { stop_reason: "max_tokens" }, usage: { output_tokens: 10 } },
+    { type: "message_stop" },
+  ];
+  return new Response(events.map(event => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(""),
+    { headers: { "content-type": "text/event-stream" } });
+}
+
+async function modelLibrary(t: test.TestContext, answer: Parameters<typeof recordingTextModel>[2]) {
+  const env = await openTestHome(t, { host: { completeText: undefined } });
+  const { requests } = await recordingTextModel(t, env.home, answer, env.withCatalog);
+  const { reference, project_id } = await env.createProject("Cognia answers", [COGNIA_PLUGIN_ID]);
+  const caller: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id, audience: "user",
+    principal: { kind: "human", entry: "workbench" }, permissions: COGNIA_ACTION_PERMISSIONS };
+  const client = env.host.actionClient(reference), bound = bindActionClient(client, () => caller);
+  const { material } = await bound.invoke(actions.createMaterial, { title: "Source", body: "Evidence" });
+  // Read all rows, including any archived draft which the workspace would hide.
+  const storedDraftIds = () => {
+    const db = openPartitionLibraryDatabase(env.home, project_id, COGNIA_PLUGIN_ID);
+    try { return db.prepare<[], { id: string }>("SELECT id FROM cognia_drafts").all().map(row => row.id); }
+    finally { db.close(); }
+  };
+  return { bound, client, caller, requests, material, storedDraftIds, home: env.home, host: env.host, space: { reference, project_id } };
+}
+
+test("Cognia stops at a truncated selection and returns the entire reply without drafting", async t => {
+  const raw = '  資料 🟢\n{"labels":["M1",  ';
+  const { bound, requests } = await modelLibrary(t, () => cut(raw));
+  await assert.rejects(bound.invoke(actions.query, { question: "Which sources?" }), (error: unknown) => {
+    assert.ok(error instanceof ActionError);
+    assert.equal(error.code, "cognia.model_invalid");
+    assert.deepEqual(error.details, { json_invalid: true, truncated: true, text: raw });
+    assert.equal(error.text_key, "common.error.model-output-truncated", "cut short, not an invalid selection");
+    return true;
+  });
+  assert.deepEqual((await bound.invoke(actions.workspace, {})).drafts, []);
+  assert.equal(requests.length, 1);
+});
+
+for (const mode of ["query", "synthesize"] as const) test(`Cognia ${mode} replays a truncated answer through review and adoption without generating again`, async t => {
+  const raw = '  {"title":"Draft","body":"First  line\n# <未完> 🟢\n';
+  let pick = mode === "query";
+  const expected = pick ? 2 : 1;
+  const { bound, requests, material: source } = await modelLibrary(t, () => {
+    if (!pick) return cut(raw);
+    pick = false;
+    return cogniaScriptedResponse({ name: "submit_answer", input: { labels: ["M1"] } });
+  });
+  const result = mode === "query"
+    ? await bound.invoke(actions.query, { question: "What does the source say?" })
+    : await bound.invoke(actions.synthesize, { material_ids: [source.id] });
+  assert.equal(requests.length, expected);
+  assert.equal(result.raw_text, raw);
+  assert.equal(result.truncated, true);
+  assert.equal(result.json_invalid, true);
+  const { id } = result.draft;
+  const workspace = await bound.invoke(actions.workspace, {});
+  assert.deepEqual(workspace.drafts.map(d => [d.id, d.truncated, d.json_invalid]), [[id, true, true]]);
+  const reopened = await bound.invoke(actions.draft, { id });
+  for (const draft of [result.draft, reopened.draft]) {
+    assert.equal(draft.body, raw);
+    assert.equal(draft.truncated, true);
+    assert.equal(draft.json_invalid, true);
+    assert.deepEqual(draft.references, []);
+  }
+  const graph = { domains: [], sources: [], materials: [], versions: [], drafts: [{ draft: reopened.draft, archived: 0 }] };
+  assert.deepEqual(validateKnowledgeGraph(graph).drafts[0]!.draft, result.draft);
+  const bad = { ...reopened.draft, truncated: "true" };
+  assert.throws(() => validateKnowledgeGraph({ ...graph, drafts: [{ draft: bad, archived: 0 }] }), { code: "cognia.invalid", text_key: "common.error.invalid" });
+  const { material } = await bound.invoke(actions.saveDraft, { id });
+  const saved = await bound.invoke(actions.read, { id: material.id });
+  assert.equal(saved.material.body, raw);
+  assert.equal(saved.truncated, true);
+  assert.equal(saved.json_invalid, true);
+  await bound.invoke(actions.updateMaterial, { id: material.id, title: material.title, body: "My completed text" });
+  const edited = await bound.invoke(actions.read, { id: material.id });
+  assert.equal(edited.truncated, undefined);
+  assert.equal(edited.json_invalid, undefined);
+  assert.equal((await bound.invoke(actions.read, { id: material.id, revision: 1 })).truncated, true);
+  assert.equal(requests.length, expected);
+});
+
+const sourceQuery = { question: "What does the source say?" };
+const pickSource = () => cogniaScriptedResponse({ name: "submit_answer", input: { labels: ["M1"] } });
+const citedAnswer = (body: string) => cogniaScriptedResponse({ name: "submit_answer", input: { title: "Finding", body, cited: ["S1"] } });
+
+async function draftAtCommit(t: test.TestContext, mode: "query" | "synthesize", answer: () => Response) {
+  let pick = mode === "query";
+  const { home, bound, requests, material, storedDraftIds } = await modelLibrary(t, () => {
+    if (!pick) return answer();
+    pick = false;
+    return pickSource();
+  });
+  const ready = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  const control = { async beforeEffect() {
+    // Only the draft transaction's write check sets checked.passed here. Neither model call
+    // sets it during dispatch or delivery, and SQLite waits for this check before BEGIN.
+    if (!currentPluginAction()?.checked?.passed) return;
+    ready.resolve();
+    await release.promise;
+  } };
+  const pending = mode === "query" ? bound.invoke(actions.query, sourceQuery, control)
+    : bound.invoke(actions.synthesize, { material_ids: [material.id] }, control);
+  await Promise.race([ready.promise, pending.then(() => assert.fail("Draft committed before the edit window"))]);
+  return { home, bound, requests, material, storedDraftIds, pending, resume: release.resolve };
+}
+
+for (const mode of ["query", "synthesize"] as const) test(`104-1b T1 Cognia ${mode} cites the fixed source after a post-answer edit`, { timeout: 30_000 }, async t => {
+  const { bound, requests, material, storedDraftIds, pending, resume } = await draftAtCommit(t, mode, () => citedAnswer("Original finding [S1]"));
+  const reference = { label: "S1", material_id: material.id, revision: 1, title: "Source", path: material.path, body: "Evidence" };
+  const expected = mode === "query" ? 2 : 1;
+  try {
+    assert.equal(requests.length, expected);
+    assert.deepEqual(parseFencedMaterials(wireText(requests.at(-1)!)), [reference]);
+    const edited = await bound.invoke(actions.updateMaterial, { id: material.id, title: "Revised source", body: "New evidence" });
+    assert.equal(edited.material.revision, 2);
+    assert.deepEqual(storedDraftIds(), []);
+  } finally { resume(); }
+  const { draft } = await pending;
+  const current = (await bound.invoke(actions.read, { id: material.id })).material;
+  assert.deepEqual([current.revision, current.title, current.body], [2, "Revised source", "New evidence"]);
+  const reopened = (await bound.invoke(actions.draft, { id: draft.id })).draft;
+  assert.deepEqual(draft.references, [reference]);
+  // Reading the draft says the cited source has a later version; the citation itself stays at the one it used.
+  assert.deepEqual(reopened, { ...draft, references: [{ ...reference, changed: true }] });
+  assert.equal(reopened.body, "Original finding [S1]");
+  assert.deepEqual(storedDraftIds(), [draft.id]);
+  assert.equal(requests.length, expected);
+});
+
+for (const [stage, change] of [["selection", "stop"], ["answer", "cancel"], ["answer", "revoke"]] as const) {
+  test(`104-1b T2 Cognia query: ${change} during ${stage} leaves only a fresh query's draft after recovery`, { timeout: 30_000 }, async t => {
+    const waiting = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+    t.signal.addEventListener("abort", () => release.resolve(), { once: true });
+    const paused = stage === "selection" ? 1 : 2;
+    let calls = 0;
+    const { host, space, bound, client, caller, requests, material, storedDraftIds } = await modelLibrary(t, async () => {
+      const call = ++calls;
+      if (call === paused) { waiting.resolve(); await release.promise; }
+      if (call === 1 || call === paused + 1) return pickSource();
+      return citedAnswer(call === paused ? "Late answer [S1]" : "Fresh answer [S1]");
+    });
+    const { platform, install } = await partitionInstallation(host, space, COGNIA_PLUGIN_ID);
+    const grant = (enabled: boolean) => setServiceSwitch(host.permissions!.service, COGNIA_PLUGIN_ID, space.project_id, "model:invoke", enabled);
+    const controller = new AbortController();
+    const pending = client.invoke({ ...caller, signal: controller.signal }, actions.query, sourceQuery);
+    const refused = assert.rejects(pending, change === "cancel" ? { name: "AbortError" }
+      : { code: change === "revoke" ? "plugin.grant_denied" : "extension_host.plugin_stopped" });
+    try {
+      await Promise.race([waiting.promise, refused.then(() => assert.fail("Query refused before the requested stage"))]);
+      assert.equal(requests.length, paused);
+      const labels = requests.map(request => parseFencedMaterials<{ label: string }[]>(wireText(request)).map(item => item.label));
+      assert.deepEqual(labels, stage === "selection" ? [["M1"]] : [["M1"], ["S1"]]);
+      if (change === "stop") await platform.runtime.stop(install.install_id);
+      else if (change === "revoke") await grant(false);
+      else controller.abort();
+      await refused;
+      assert.deepEqual(storedDraftIds(), []);
+      // Restore access while the old request is still held at the model.
+      if (change === "stop") assert.equal((await platform.supervisor.restart(COGNIA_PLUGIN_ID)).status, "running");
+      if (change === "revoke") await grant(true);
+    } finally { release.resolve(); }
+    assert.deepEqual((await bound.invoke(actions.read, { id: material.id })).material, material);
+    assert.deepEqual(storedDraftIds(), []);
+    assert.equal(requests.length, paused);
+    const { draft } = await bound.invoke(actions.query, sourceQuery);
+    assert.equal(draft.body, "Fresh answer [S1]");
+    assert.deepEqual((await bound.invoke(actions.draft, { id: draft.id })).draft, draft);
+    assert.deepEqual(storedDraftIds(), [draft.id]);
+    assert.equal(requests.length, paused + 2);
+  });
+}
+
+for (const [mode, reply] of [["query", "complete"], ["synthesize", "complete"], ["synthesize", "truncated"]] as const) {
+  test(`104-1b T3 Cognia ${mode} refuses a ${reply} draft when the model binding changes at commit`, { timeout: 30_000 }, async t => {
+    const { home, bound, requests, storedDraftIds, pending, resume } = await draftAtCommit(t, mode,
+      () => reply === "truncated" ? cut("Partial answer") : citedAnswer("Old answer [S1]"));
+    const expected = mode === "query" ? 2 : 1;
+    try {
+      assert.equal(requests.length, expected);
+      withConnectorConnections(home, store => {
+        const connection = store.list("model-api")[0]!;
+        store.setEnabled(connection.connection_id, false);
+        store.setEnabled(connection.connection_id, true);
+      });
+    } finally { resume(); }
+    await assert.rejects(pending, { code: "actions.configuration_changed" });
+    const workspace = await bound.invoke(actions.workspace, {});
+    assert.equal(workspace.ai_available, true);
+    assert.deepEqual(workspace.drafts, []);
+    assert.deepEqual(storedDraftIds(), []);
+    assert.equal(requests.length, expected);
+  });
+}
+
 test("schema failures keep the complete paid reply in the review draft, including prose around otherwise valid JSON", async t => {
   const value = { title: "Model title", body: "From the source [S1]", cited: ["S1"] };
   const replies = [
@@ -276,15 +502,20 @@ test("schema failures keep the complete paid reply in the review draft, includin
   for (const raw of replies) {
     const outcome = await f.bound.invoke(actions.synthesize, { material_ids: [material.id] });
     assert.ok("draft" in outcome);
-    assert.equal(outcome.kept, "structure_invalid");
     assert.equal(outcome.raw_text, raw);
+    assert.equal(outcome.json_invalid, true);
+    assert.equal(outcome.truncated, undefined);
     const { draft } = outcome;
     assert.equal(draft.title, material.title);
     assert.equal(draft.body, raw);
     assert.equal(draft.uncited, true);
     assert.deepEqual(draft.references, []);
-    assert.equal((await f.bound.invoke(actions.draft, { id: draft.id })).draft.body, raw);
+    const reopened = (await f.bound.invoke(actions.draft, { id: draft.id })).draft;
+    assert.equal(reopened.body, raw);
+    assert.equal(reopened.json_invalid, true);
+    assert.equal(reopened.truncated, undefined);
   }
+  assert.equal(next, replies.length);
 });
 
 test("prose around a catalog selection preserves the full paid reply structurally and stops before answering", async t => {
@@ -322,6 +553,18 @@ test("prose around a catalog selection preserves the full paid reply structurall
   });
   assert.equal(calls, 3);
   assert.deepEqual((await f.read()).drafts, []);
+});
+
+test("a synthesis takes every material the person selected", async t => {
+  const f = await fixture(t, async prompt => {
+    for (let at = 1; at <= 6; at++) assert.ok(prompt.includes(`Evidence ${at}`));
+    return JSON.stringify({ title: "Six sources", body: "Together [S6]", cited: ["S6"] });
+  });
+  const material_ids: string[] = [];
+  for (let at = 1; at <= 6; at++) material_ids.push((await f.bound.invoke(actions.createMaterial, { title: `Source ${at}`, body: `Evidence ${at}` })).material.id);
+  const outcome = await f.bound.invoke(actions.synthesize, { material_ids });
+  assert.ok("draft" in outcome);
+  assert.deepEqual(outcome.draft.references.map(reference => reference.material_id), [material_ids[5]]);
 });
 
 test("explicit material versions select what the user saw, including deleted current records, and reject ambiguous selections", async t => {
@@ -385,8 +628,10 @@ test("published Cognia domains, upload sources, text and attachment bytes remain
   const before = (await project.invoke(actions.read, { id: pdfId })).material;
   assert.equal((await project.invoke(actions.download, { id: pdfId })).data, pdf.data);
   const edit = { id: pdfId, title: "Invoice", domain_id: domainId, body: before.body };
-  await assert.rejects(project.invoke(actions.updateMaterial, { ...edit, body: "overwrite" }), { code: "cognia.invalid" });
-  await assert.rejects(personal.invoke(actions.updateMaterial, { ...edit, id: original.id, domain_id: domain.id }), { code: "cognia.invalid" });
+  await assert.rejects(project.invoke(actions.updateMaterial, { ...edit, body: "overwrite" }),
+    { code: "cognia.invalid", text_key: "cognia.error.attachment-fields-only" });
+  await assert.rejects(personal.invoke(actions.updateMaterial, { ...edit, id: original.id, domain_id: domain.id }),
+    { code: "cognia.invalid", text_key: "cognia.error.attachment-edit-source" });
   const updated = await project.invoke(actions.updateMaterial, edit);
   assert.deepEqual(updated.previous, before);
   assert.equal((await me.invoke(publishingActions.saveCopy, request)).object.id, pdfId);

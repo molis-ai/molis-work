@@ -4,7 +4,9 @@ import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import {
+  actionHttpStatus,
   definePublishedKind,
+  publishedCopyId,
   assertJsonMatches,
   collectPagesSync,
   finishCursorPage,
@@ -12,6 +14,7 @@ import {
   pageByKey,
   parsePluginManifest,
 } from "@molis-ai/molis-work-plugin-sdk";
+import { actionResultSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 
 // specs/archive/repository-anti-corruption W2-03 (§4.10): a plugin author builds with the helpers the contracts define (`define…Action`,
 // `bind…Handler`, `with…`), and gets them from the plugin SDK. The reminders, fragment offers and 成果库 helpers were
@@ -73,7 +76,7 @@ test("every helper the platform contracts define for plugin authors is exported 
 test("the SDK exports are working functions, among them the ones W2-03 added", () => {
   for (const name of [
     "defineDueRemindersAction", "assertDueReminderWindow", "withinDueReminderWindow", "defineFragmentOffersAction",
-    "defineArtifactPreviewAction", "bindArtifactPreview", "defineArtifactPinAction", "nextPinnedVersion", "defineArtifactCompareAction", "bindArtifactCompare",
+    "defineArtifactPreviewAction", "bindArtifactPreview", "defineArtifactPinAction", "defineArtifactCompareAction", "bindArtifactCompare",
     "sameArtifactFields", "objectOrMissing", "defineArtifactContinueAction", "bindArtifactContinue", "defineArtifactReferrersAction", "linkedArtifactVersion",
     "linksToArtifactVersion",
     // BL-646 (T-113): a plugin that declares link kinds names its own objects with this.
@@ -82,6 +85,8 @@ test("the SDK exports are working functions, among them the ones W2-03 added", (
   assert.equal(sdk.FRAGMENT_ANY_OBJECT, "molis.any-object");
   assert.ok(sdk.FRAGMENT_INTENTS.length > 0 && sdk.FRAGMENT_GRANULARITIES.length > 0 && sdk.FRAGMENT_ROLES.length > 0);
   assert.equal("defineSearchQueryAction" in sdk, false, "decision 19 removed the on-demand search source");
+  // Batch 111-3b: a plugin fixes its 成果 with `services.fixedVersions`, which numbers the versions itself; the old pin helpers went with the old writer.
+  for (const name of ["nextPinnedVersion", "artifactLineHeadOf"]) assert.equal(name in sdk, false, name);
 
   // What an author gets from the helpers is the same declaration the Host registers.
   const reminders = sdk.defineDueRemindersAction("notes.reminders.window", ["note"], "到期提醒", ["notes:read"]);
@@ -132,13 +137,13 @@ test("R2-01/02/03: an author builds a closed action input and keeps its scope an
   assert.deepEqual(command.action.audiences, ["user"]);
 });
 
-test("R2-04: the public browser formatter keeps both Error messages and thrown values", async () => {
-  const { messageOf } = await import("@molis-ai/molis-work-plugin-sdk/browser");
-  assert.equal(messageOf(new Error("refused")), "refused");
-  assert.equal(messageOf("cancelled"), "cancelled");
-  assert.equal(messageOf(null), "null");
+test("R2-04: the browser exposes recovery from a failure, never from thrown words", async () => {
+  const browser = await import("@molis-ai/molis-work-plugin-sdk/browser");
+  assert.equal("messageOf" in browser, false);
+  assert.equal(browser.stepOf(Object.assign(new Error(), { recovery: "open_model_settings" })), "open_model_settings");
+  assert.equal(browser.stepOf("retry"), null);
+  assert.equal(browser.stepOf(null), null);
 });
-
 
 test("R2-04: shared HTML escaping preserves text, attributes and existing entities", async () => {
   const { escapeHtml } = await import("@molis-ai/molis-work-plugin-sdk/ui");
@@ -228,8 +233,12 @@ test("an author's published kind compares kept content and only continues from t
   const note = definePublishedKind<{ title: string; body: string }>({ kind: "note", title: "Note", title_text: { key: "notes.name" },
     artifact_type_id: "notes.note", read: ["notes:read"], write: ["notes:write"] });
   const uuid = "4147ed23-bb9f-409a-bf50-c42a2f99809f";
+  const uuid2 = "9c4a12de-6b20-4810-9a7d-2f6c1e4b8a02";
   const artifact = { version_uuid: uuid, artifact_type_id: "notes.note", content_kind: "reference", content_ref: uuid,
     availability: "available", version: 1, title: "Original", origin: { kind: "pinned", subject: { kind: "note", id: "a" } } };
+  const artifact2 = { ...artifact, version_uuid: uuid2, content_ref: uuid2 };
+  const stored = new Map<string, { title: string; body: string }>();
+  let failSave = false;
   let body = "first", kept: unknown;
   const copies: string[] = [];
   const handlers = note.bind({
@@ -238,6 +247,7 @@ test("an author's published kind compares kept content and only continues from t
       assert.equal(input.object_kind, "note");
       assert.ok("json" in input.content);
       kept = structuredClone(input.content.json);
+      stored.set(uuid, kept as { title: string; body: string });
       return { ref: { asset_uuid: uuid, owner: "system.notes", snapshot: { at: "2026-01-01T00:00:00Z", type: input.artifact_type_id, title: input.title } },
         version: { ...input, version_uuid: uuid, ordinal: 1, source_revision: null, local_refs_json: null, fixed_by: "owner", withdrawn_at: null,
           media_type: "application/json", sha256: "a".repeat(64), size: 1, fixed_at: "2026-01-01T00:00:00Z" }, created: true };
@@ -247,30 +257,69 @@ test("an author's published kind compares kept content and only continues from t
       assert.equal(type, "notes.note");
       return (current as { body: string }).body === (kept as { body: string }).body;
     },
-    async readJson(id) { assert.equal(id, uuid); return kept; },
+    async readJson(id) {
+      const found = stored.get(id);
+      assert.ok(found, `unexpected version uuid ${id}`);
+      return found;
+    },
   }, {
     snapshot: () => ({ title: "Original", body }),
     preview: note => ({ text: note.body, media_type: "text/plain" }),
     async save(note, _caller, copyId) {
+      if (failSave) throw new Error("save failed");
       copies.push(note.body);
       return { surface: id, title: note.title, id: copyId };
     },
   });
   const id = "8e43f990-97be-478e-ad91-6fb430fba3e1";
-  const { boundActions } = createIsolatedPluginHarness({ plugins: [{ id,
+  const { boundActions } = createIsolatedPluginHarness({
+    defaultCaller: { actor_id: "local-person", project_id: "isolated-test-project", audience: "user", principal: { kind: "human", entry: "workbench" },
+      permissions: [...new Set(note.actions.flatMap(action => action.action.permissions))] },
+    plugins: [{ id,
     actions: note.actions.map(action => ({ ...action, provider_id: id, provider: { provider_id: id, kind: "plugin", title: "Notes" }, availability: { available: true } })),
     invoke: (ref, input, caller) => handlers.find(h => h.capability_id === ref.capability_id)!.handle({ ...caller, async beforeEffect() {} }, input),
-  }] });
+  }],
+  });
   const call = (capability_id: string, input: unknown) => boundActions.invoke(note.actions.find(action => action.capability_id === capability_id)!, input);
-  assert.deepEqual(await call(note.push.pin_action, { subject_id: "a" }), { artifact: { version_uuid: uuid }, recovered: false });
+  const pinned = await call(note.push.pin_action, { subject_id: "a" });
+  assert.deepEqual(pinned, { artifact: { version_uuid: uuid }, ordinal: 1, recovered: false });
+  const { action: pin } = note.actions.find(action => action.capability_id === note.push.pin_action)!;
+  assert.deepEqual(actionResultSubject(pin, { subject_id: "a" }, pinned), { subject: { kind: pin.subject_kinds[0], id: "a" }, revision: null },
+    "a caller that keeps what its work produced learns which object was saved");
   assert.deepEqual(await call(note.produces.compare.capability_id, { artifact }), { state: "same" });
   body = "second";
   assert.deepEqual(await call(note.produces.compare.capability_id, { artifact }), { state: "changed" });
   assert.partialDeepStrictEqual(await call(note.push.preview_action, { artifact }), { data: "first" });
   await assert.rejects(call(note.push.continue_action, { artifact: { ...artifact, content_kind: "inline", payload: { body: "forged" } } }), { code: "actions.input_invalid" });
-  const save = (request_id: string) => call(note.push.continue_action, { artifact, request_id });
+  const save = (request_id: string, target = artifact) => call(note.push.continue_action, { artifact: target, request_id });
   const first = await save("copy");
   assert.deepEqual(await save("copy"), first);
   assert.notDeepEqual(await save("a different copy"), first);
   assert.deepEqual(copies, ["first", "first", "first"]);
+  // 3C #38: reusing the same request_id with a different version_uuid must conflict with HTTP 409 (matching dataset/form).
+  stored.set(uuid2, { title: "Second", body: "second" });
+  await assert.rejects(
+    save("copy", artifact2),
+    (error: unknown) => {
+      assert.equal((error as { code?: string }).code, "actions.conflict");
+      assert.equal((error as { text_key?: string }).text_key, "common.error.conflict");
+      assert.equal(actionHttpStatus(error), 409);
+      return true;
+    },
+  );
+  assert.equal(publishedCopyId("p1", uuid, "copy"), publishedCopyId("p1", uuid2, "copy"));
+  assert.notEqual(publishedCopyId("p1", uuid, "copy"), publishedCopyId("p1", uuid, "other"));
+  // A failed first save releases the claim so a subsequent call with another version_uuid succeeds.
+  failSave = true;
+  await assert.rejects(save("retry-after-fail", artifact), { message: "save failed" });
+  failSave = false;
+  const second = await save("retry-after-fail", artifact2) as { open: { surface: string; title: string; id: string } };
+  assert.equal(second.open.surface, id);
+  assert.equal(second.open.title, "Second");
+  assert.deepEqual(await save("retry-after-fail", artifact2), second);
+  // Project-scoped: reusing the same request_id in another project succeeds with a distinct copy id.
+  const otherCaller = { actor_id: "u", project_id: "other-project", audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: ["notes:read", "notes:write"], async beforeEffect() {} };
+  const continueHandler = handlers.find(h => h.capability_id === note.push.continue_action)!;
+  const otherProject = await continueHandler.handle(otherCaller, { artifact: artifact2, request_id: "copy" }) as { open: { id: string } };
+  assert.notEqual(otherProject.open.id, (first as { open: { id: string } }).open.id);
 });

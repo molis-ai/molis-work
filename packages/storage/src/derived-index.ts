@@ -1,4 +1,4 @@
-import type { LibraryTransactionHooks } from "./library-commit.js";
+import type { LibraryTransactionHooks } from "./partition-library.js";
 
 /** What deriving one owner did: read and replaced, or failed (what the index held of it stays, and it stays stale). */
 export type DerivedResult = "derived" | "failed" | "pending";
@@ -66,7 +66,24 @@ export function derivedIndex<Owner>(registration: DerivedIndexRegistration<Owner
   const failed = new Map<string, { readonly owner: Owner; readonly at: number }>();
   const joined = new Map<string, { owner: Owner; readonly mark: () => void; readonly derive: () => void }>();
   const backlog = new Map<string, Owner>();
-  let turn: NodeJS.Immediate | undefined, derivedCount = 0, failedCount = 0;
+  let turn: NodeJS.Immediate | undefined, markRetry: NodeJS.Immediate | undefined, derivedCount = 0, failedCount = 0;
+
+  const scheduleSuspectMarks = () => {
+    if (markRetry || !suspect.size) return;
+    markRetry = setImmediate(() => {
+      markRetry = undefined;
+      for (const [key, owner] of [...suspect]) {
+        try {
+          registration.mark(owner);
+          suspect.delete(key);
+          marked.add(key);
+        } catch {
+          // Remains suspect in memory for the next refresh or retry.
+        }
+      }
+    });
+    markRetry.unref();
+  };
 
   const stale = (key: string, owner: Owner) => {
     if (suspect.has(key)) return true;
@@ -79,7 +96,13 @@ export function derivedIndex<Owner>(registration: DerivedIndexRegistration<Owner
     if (job) {
       jobs.delete(key);
       backlog.delete(key);
-      try { job.steps.return(false); } finally { job.finish("failed"); }
+      try {
+        job.steps.return(false);
+      } catch {
+        // Cancelling a stale generator must never fail or roll back the owner's write transaction.
+      } finally {
+        job.finish("failed");
+      }
     }
   };
   const derive = (owner: Owner): DerivedResult => {
@@ -107,6 +130,7 @@ export function derivedIndex<Owner>(registration: DerivedIndexRegistration<Owner
     jobs.delete(key);
     job?.finish(read ? "derived" : "failed");
     if (!read) {
+      if (suspect.has(key)) scheduleSuspectMarks();
       failed.set(key, { owner, at: now() });
       return "failed";
     }
@@ -146,14 +170,17 @@ export function derivedIndex<Owner>(registration: DerivedIndexRegistration<Owner
         const made = {
           owner,
           mark: () => {
-            cancel(key);
+            try { cancel(key); } catch { /* never roll back the owner's write */ }
             failed.delete(key);
             // Already marked, or known stale here after a mark that did not go in: the write does not wait on the index again.
             if (marked.has(key) || suspect.has(key)) return;
             try {
               registration.mark(made.owner);
               marked.add(key);
-            } catch { suspect.set(key, made.owner); }
+            } catch {
+              suspect.set(key, made.owner);
+              scheduleSuspectMarks();
+            }
           },
           derive: () => { derive(made.owner); },
         };
@@ -206,6 +233,8 @@ export function derivedIndex<Owner>(registration: DerivedIndexRegistration<Owner
     close() {
       if (turn) clearImmediate(turn);
       turn = undefined;
+      if (markRetry) clearImmediate(markRetry);
+      markRetry = undefined;
       for (const key of jobs.keys()) cancel(key);
       for (const held of [backlog, failed, suspect, joined, marked]) held.clear();
     },

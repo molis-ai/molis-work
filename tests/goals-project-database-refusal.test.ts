@@ -7,13 +7,13 @@ import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { LocalProjectDatabase, MolisWorkLocalHost, runLocalPluginDevelopment, molisWorkHostProjectReference, openPartitionPluginLibrary, partitionPluginScope, pluginSyncDatabaseDeclaration, releaseProjectPlugins, openProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase, MolisWorkLocalHost, runLocalPluginDevelopment, molisWorkHostProjectReference, partitionPluginScope, pluginSyncDatabaseDeclaration, releaseProjectPlugins, openProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { CODING_ACTIONS, CODING_PLUGIN_ID } from "@molis-ai/molis-work-plugin-coding";
 import { FEED_ITEM_ACTIONS, FEED_PLUGIN_ID, FEED_SOURCE_ACTIONS } from "@molis-ai/molis-work-plugin-feed";
 import { GOALS_DATABASE, GOALS_PLUGIN_ID, goalsActions, goalsManifest } from "@molis-ai/molis-work-plugin-goals";
 import { SCHEDULE_ACTIONS, SCHEDULE_PLUGIN_ID } from "@molis-ai/molis-work-plugin-schedule";
-import { bindDatabaseSpace, ensureStorageSpace, personalStorageSpace } from "@molis-ai/molis-work-storage";
+import { applySqliteBaseline, bindDatabaseSpace, ensureStorageSpace, openPartitionLibrary, personalStorageSpace } from "@molis-ai/molis-work-storage";
 import { CODING_OPENED, CODING_UNAVAILABLE, codingView } from "./fixtures/coding-view.js";
 
 /**
@@ -51,7 +51,13 @@ async function project(directory: string, personal = false) {
     const made = await catalog.createProject({ display_name: "拒绝只停 Goals", actor_id: "test-user" });
     if(personal)new LocalProjectDatabase(made.database_path).close();
     const scope = partitionPluginScope(home, made.project_id, GOALS_PLUGIN_ID, `${GOALS_PLUGIN_ID}-init`);
-    openPartitionPluginLibrary(scope, home, pluginSyncDatabaseDeclaration(goalsManifest, GOALS_DATABASE)).close();
+    const compiled = pluginSyncDatabaseDeclaration(goalsManifest, GOALS_DATABASE);
+    openPartitionLibrary({
+      homeDirectory: home,
+      partitionRoot: scope.root,
+      pluginUuid: scope.plugin_id,
+      initialize: db => applySqliteBaseline(db, scope.libraryPath(), compiled),
+    }).close();
     return { home, projectId: made.project_id, databasePath: made.database_path, goalsPath: scope.libraryPath() };
   } finally { catalog.close(); }
 }

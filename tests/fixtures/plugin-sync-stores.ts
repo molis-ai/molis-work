@@ -1,4 +1,4 @@
-import {existsSync} from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { DatabaseSync } from 'node:sqlite';
 import { readStorageSpace, ensureStorageSpace } from '@molis-ai/molis-work-storage';
 import type { AggregateReplicaContext, AggregateCopyContext } from '@molis-ai/molis-work-contracts/platform/plugin-registration';
@@ -28,6 +28,7 @@ export function ownerSyncFixture(home:string,definition:PluginDefinition,partiti
  let closed=false;const check=()=>{if(closed)throw new Error('原复制接口已关闭');};
  const instance={install_id:manifest.plugin_uuid+'-test',installation_generation:'one'};
  const scope=partitionPluginScope(home,partition,manifest.plugin_uuid,instance.install_id);
+ mkdirSync(scope.root,{recursive:true});
  const connection=openPartitionPluginDatabase(scope,home,manifest,check,instance);
  const db=new DatabaseSync(scope.libraryPath());db.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=1000;');
  const sql={get:(query:string,parameters:readonly unknown[]=[])=>db.prepare(query).get(...parameters as never[]),all:(query:string,parameters:readonly unknown[]=[])=>db.prepare(query).all(...parameters as never[]),run:(query:string,parameters:readonly unknown[]=[])=>db.prepare(query).run(...parameters as never[])};
@@ -58,7 +59,7 @@ export function openJellyStore(home:string,partition="personal"){const o=ownerSy
 export function openCogniaStore(home:string,partition="personal"){const o=ownerSyncFixture(home,createCogniaPlugin(),partition);return attached(o,new CogniaStore(o.sql,o.atomically,o.close));}
 export const openCogniaSyncStore=(home:string,partition="personal")=>openCogniaStore(home,partition);
 export function openPagesStore(home:string,partition:string){const o=ownerSyncFixture(home,createPagesPlugin(),partition);return attached(o,new PagesStore(o.sql,partition,new Map(),o.atomically,o.close));}
-export function openWorkflowsStore(home:string,partition:string){const o=ownerSyncFixture(home,createWorkflowsPlugin(),partition);return attached(o,new WorkflowsStore(o.sql,partition,o.close));}
+export function openWorkflowsStore(home:string,partition:string){const o=ownerSyncFixture(home,createWorkflowsPlugin(),partition);return attached(o,new WorkflowsStore(o.sql,o.close));}
 export function openIssuesSyncStore(home:string,owner:string,partition="personal"){const o=ownerSyncFixture(home,createIssuesPlugin(),partition);return {...o,store:new IssueStore(o.client,owner)};}
 export const openFormCopyOwner=(home:string,partition:string,scope:AggregateCopyContext)=>{if(scope.direction==='source'&&!existsSync(partitionPluginScope(home,partition,formManifest.plugin_uuid,formManifest.plugin_uuid+'-test').libraryPath()))return null;const store=openFormStore(home,partition);return {owner:store.copy(scope),close:()=>store.close()};};
 export const openDatasetCopyOwner=(home:string,partition:string,scope:AggregateCopyContext)=>{if(scope.direction==='source'&&!existsSync(partitionPluginScope(home,partition,datasetManifest.plugin_uuid,datasetManifest.plugin_uuid+'-test').libraryPath()))return null;const store=openDatasetStore(home,partition);return {owner:store.copy(scope),close:()=>store.close()};};

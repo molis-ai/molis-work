@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
-import { createWorkbenchUiHost } from "@molis-ai/molis-work-app-workbench";
 import { goalsRenderers, testGoalUi as test, withGoalLocale } from "./goals-page-mount.js";
-import { GOALS_RELATION_UI_CONTRIBUTION_ID, type GoalsRelationItem } from "@molis-ai/molis-work-plugin-goals";
+import { type GoalsRelationItem } from "@molis-ai/molis-work-plugin-goals";
 import type { GoalRelationRecord } from "@molis-ai/molis-work-plugin-goals/contract";
 import { icon, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 
@@ -13,8 +12,7 @@ const relation = (id: string, type: GoalRelationRecord["type"], from: string, to
   relation_id: id, project_id: "board", type, from_goal_id: from, to_goal_id: to, state: "active", reason: 'Keep "direction" <safe>',
   created_by: "user", created_at: "2026-09-05", deactivated_at: null });
 
-test("relation contribution preserves all nine types, direction, target ordering, and separate Decision history", () => {
-  assert.ok(createWorkbenchUiHost().list().some(entry => entry.contribution_id === GOALS_RELATION_UI_CONTRIBUTION_ID));
+test("relation preserves all nine types, direction, target ordering, and separate Decision history", () => {
   const current = item("current", 'Current "<goal>');
   const target = item("target", "Target");
   const later = { ...item("later"), display_status: "completed" as const };

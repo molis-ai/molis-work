@@ -1,0 +1,366 @@
+import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ImMessage, ImThread } from "@molis-ai/molis-work-contracts/services/im";
+import { createStore, type Draft, type Drafts, type TopicDraft } from "./drafts.js";
+import type { Reading } from "./reading.js";
+import { accessEnded, errorText, imApi, projectId, type DiscussionState, type Room } from "./room.js";
+import type { DiscussionView } from "./view.js";
+
+/** What is asked of the service. Someone else's words are kept by identity only. */
+export type Ask =
+  | { kind: "message"; draft: Pick<Draft, "text" | "quote" | "subjects"> }
+  | { kind: "topic"; topic: Pick<TopicDraft, "title" | "text"> & { source: string } }
+  | { kind: "share"; reply: string };
+type Kind = Ask["kind"];
+
+/** One of them on its way: exactly what was sent, where, and the receipt it went under. */
+export interface Outgoing {
+  id: string;
+  path: string;
+  ask: Ask;
+  /**
+   * `unsure`: it may or may not have arrived, and only its own receipt can tell. `refused`: it did not.
+   * `confirmed`: a check found it had arrived; shown for a moment.
+   */
+  state: "sending" | "unsure" | "refused" | "confirmed";
+  /** Asked again now. */
+  asking?: boolean;
+  /** Long enough on its way to be worth a line. */
+  slow?: boolean;
+  cause?: unknown;
+  /** The page it was asked from still shows how it goes. */
+  watched?(): boolean;
+  /** Where the topic or the shared reply it made can be seen. */
+  made?: { threadId: string; messageId: string };
+}
+/** The service's answer: the message it wrote, or the topic. */
+type Answer = { message?: ImMessage; thread?: ImThread };
+
+export type SendResult = { state: "sent" } | { state: "failed"; message: string };
+
+/** The service answered that it did not take the message. Anything else, no answer included, leaves it open. */
+const isRefusal = (error: unknown) => {
+  const status = (error as { status?: number } | null)?.status ?? 0;
+  return status >= 400 && status < 500 && status !== 408 && status !== 429;
+};
+
+const isSubject = (value: unknown): value is ActionSubject & { label: string } =>
+  ["kind", "id", "label"].every((key) => typeof (value as Record<string, unknown> | null)?.[key] === "string");
+
+const isAsk = (ask: Ask | undefined) => {
+  if (ask?.kind === "message")
+    return typeof ask.draft?.text === "string" && Array.isArray(ask.draft.subjects) && ask.draft.subjects.every(isSubject);
+  if (ask?.kind === "topic")
+    return [ask.topic?.title, ask.topic?.text, ask.topic?.source].every((part) => typeof part === "string");
+  return ask?.kind === "share" && typeof ask.reply === "string";
+};
+/** The same request every time it is asked, so the service can tell it by its receipt. */
+function requestOf(ask: Ask): Record<string, unknown> {
+  if (ask.kind === "share") return { message_id: ask.reply };
+  if (ask.kind === "topic") {
+    const { title, text, source } = ask.topic;
+    return { title: title.trim(), ...(source ? { source_message_id: source } : { body: text.trim() }) };
+  }
+  const { text, quote, subjects } = ask.draft;
+  return {
+    body: text.trim(),
+    ...(quote ? { quote_id: quote.id } : {}),
+    ...(subjects.length ? { subjects: subjects.map(({ kind, id }) => ({ kind, id })) } : {}),
+  };
+}
+
+function parse(raw: string | null): Outgoing | null {
+  try {
+    const value = JSON.parse(raw ?? "null") as Outgoing | null;
+    if (typeof value?.id !== "string" || typeof value.path !== "string" || !isAsk(value.ask)) return null;
+    // The window closed before an answer came.
+    return { ...value, state: value.state === "refused" ? "refused" : "unsure" };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A message, a new topic or a shared reply leaves the box at once and is kept here, whole, until the service has said what
+ * became of it. Each conversation has one of each at a time: the next one waits until the last is settled, so nothing goes out
+ * twice or out of order.
+ */
+export function createOutgoing(state: DiscussionState) {
+  const store = createStore(),
+    here = new Map<string, Outgoing>();
+  const keyOf = (draftKey: string, kind: Kind) => draftKey + ":sent:" + kind + ":" + (state.member?.id ?? "");
+  return {
+    keyOf,
+    get(key: string): Outgoing | null {
+      if (!state.member) return null;
+      const known = here.get(key) ?? parse(store.read(key));
+      if (known) here.set(key, known);
+      return known;
+    },
+    put(key: string, entry: Outgoing) {
+      here.set(key, entry);
+      const { id, path, ask, state } = entry;
+      store.write(key, JSON.stringify({ id, path, ask, state }));
+    },
+    onlyHere: store.onlyHere,
+    drop(key: string, entry: Outgoing) {
+      if (here.get(key) === entry) here.delete(key);
+      if (parse(store.read(key))?.id === entry.id) store.write(key, "");
+    },
+  };
+}
+export type OutgoingStore = ReturnType<typeof createOutgoing>;
+
+const SLOW_MS = 400,
+  CONFIRMED_MS = 4_000;
+
+/** What the one who asked does with the answer. True means nothing more needs saying about it. */
+interface Asker {
+  watched?(): boolean;
+  refused?(error: unknown): boolean;
+  landed?(answer: Answer, made: Outgoing["made"]): boolean;
+}
+
+export function createSender(
+  state: DiscussionState,
+  drafts: Drafts,
+  outgoing: OutgoingStore,
+  view: DiscussionView,
+  reading: Reading,
+  room: Room,
+) {
+  const failed = (message: string): SendResult => ({ state: "failed", message });
+  const settled = new Map<string, Outgoing>(),
+    /** Why a message came back to the box, by the receipt its draft still carries. */
+    reasons = new Map<string, unknown>();
+  /** A topic belongs to the project's discussion, the others to the conversation they were written in. */
+  const homeOf = (kind: Kind) => (kind === "topic" ? drafts.draftKey("") : drafts.draftKey());
+  const keyOf = (kind: Kind) => outgoing.keyOf(homeOf(kind), kind);
+  /** The bottom's messages can be folded away while its box is in use: what became of a message brings them back. */
+  const bringBack = () => {
+    if (!state.dockedRight && !state.bottomActive && drafts.atBottom())
+      document.dispatchEvent(
+        new CustomEvent("molis:discussion-return-bottom", { detail: { threadId: state.target.threadId } }),
+      );
+  };
+  /** The next one no longer waits for this one; the row above the box says what became of it. */
+  const stopWaiting = () => {
+    const { t } = globalThis;
+    if ([t.text("workbench.discussion.wait-last"), t.text("workbench.discussion.check-first")].includes(String(state.error)))
+      view.setError("");
+  };
+  /** Says it arrived. A message is there to be seen, so that line leaves by itself; the others lead to what they made. */
+  const say = (key: string, entry: Outgoing) => {
+    entry.state = "confirmed";
+    settled.set(key, entry);
+    if (entry.ask.kind !== "message") return;
+    setTimeout(() => {
+      if (settled.get(key) === entry) settled.delete(key);
+      view.paintNotices();
+    }, CONFIRMED_MS);
+  };
+
+  /** Asks the service to take it under its receipt; what it has already taken is not written again. */
+  const deliver = async (key: string, entry: Outgoing, asker: Asker = {}): Promise<SendResult> => {
+    // Once an answer went missing, a later refusal says nothing about that first attempt.
+    const open = entry.state === "unsure",
+      member = state.member?.id,
+      { kind } = entry.ask,
+      home = homeOf(kind);
+    const shown = () => home === homeOf(kind) && member === state.member?.id;
+    entry.asking = true;
+    entry.cause = undefined;
+    const slow = setTimeout(() => {
+      entry.slow = true;
+      view.paintNotices();
+    }, SLOW_MS);
+    view.paintNotices();
+    let answer: Answer;
+    try {
+      answer = await imApi<Answer>(entry.path, { ...requestOf(entry.ask), client_id: entry.id });
+    } catch (error) {
+      entry.cause = error;
+      entry.state = isRefusal(error) && !open ? "refused" : "unsure";
+      if (entry.state === "refused" && asker.refused?.(error)) outgoing.drop(key, entry);
+      else outgoing.put(key, entry);
+      if (shown()) {
+        stopWaiting();
+        bringBack();
+      }
+      // The refusal may be about this message alone. Reading the room says whether access itself has ended.
+      if (shown() && accessEnded(error)) void room.reread();
+      return failed(errorText(error));
+    } finally {
+      clearTimeout(slow);
+      entry.asking = entry.slow = false;
+      view.paintNotices();
+    }
+    outgoing.drop(key, entry);
+    if (shown()) stopWaiting();
+    const { thread, message } = answer;
+    if (shown() && thread && !state.threads.some(({ id }) => id === thread.id)) state.threads = [...state.threads, thread];
+    if (kind === "topic" && thread) entry.made = { threadId: thread.id, messageId: "" };
+    if (kind === "share" && message) entry.made = { threadId: "", messageId: message.id };
+    if (!asker.landed?.(answer, entry.made)) {
+      say(key, entry);
+      view.paintNotices();
+      if (shown() && kind !== "message") void room.reread();
+    }
+    return { state: "sent" };
+  };
+  /** The last one of its kind is not settled yet: it is shown, and the next waits. */
+  const waitFor = (last: Outgoing): SendResult => {
+    last.slow = true;
+    view.paintNotices();
+    bringBack();
+    return failed(
+      last.asking
+        ? globalThis.t.text("workbench.discussion.wait-last")
+        : globalThis.t.text("workbench.discussion.check-first"),
+    );
+  };
+
+  /** What the open conversation does once its message has an answer. */
+  const messageAsker = (draftKey: string, entry: Outgoing, draft: Extract<Ask, { kind: "message" }>["draft"]): Asker => {
+    const open = entry.state === "unsure",
+      member = state.member?.id,
+      { target } = state,
+      staying = reading.staying();
+    const shown = () => draftKey === drafts.draftKey() && member === state.member?.id;
+    return {
+      refused: (error) => {
+        if (!drafts.giveBack(draftKey, { ...draft, range: null, sent: entry.id })) return false;
+        reasons.set(entry.id, error);
+        if (shown()) {
+          view.paintAll();
+          view.checkAttached();
+        }
+        return true;
+      },
+      landed: () => {
+        if (shown()) {
+          view.setError("");
+          // Their message is in: take them to it, unless they have gone on reading somewhere else meanwhile, or are only checking on it.
+          if (!open && target === state.target && staying()) {
+            state.locate = "";
+            reading.end();
+            state.stale ||= state.back.length > 0;
+            state.back = [];
+          }
+          view.paintAll();
+          if (!state.locate) room.reloadAfterSend();
+        }
+        return !open;
+      },
+    };
+  };
+  /** Sends the open conversation's draft. `taken` says it has left the box and is kept until the service has answered. */
+  const sendMessage = async (messageText: string, taken?: () => void): Promise<SendResult> => {
+    const text = String(messageText || ""),
+      { target } = state,
+      project = projectId();
+    // Opening the room takes up what was saved with the draft; from there on this message is what it is now.
+    const opening = room.ensureReady(),
+      { quote } = state,
+      subjects = state.subjects.slice();
+    if (!text.trim() && !subjects.length) return failed(globalThis.t.text("workbench.discussion.write-placeholder"));
+    if (!(await opening) || !state.room)
+      return failed(
+        typeof state.error === "object"
+          ? errorText(state.error.cause)
+          : state.error || globalThis.t.text("workbench.discussion.request-failed"),
+      );
+    if (project !== projectId() || target.threadId !== state.target.threadId)
+      return failed(globalThis.t.text("workbench.discussion.request-failed"));
+    const draftKey = drafts.draftKey(),
+      key = keyOf("message"),
+      last = outgoing.get(key);
+    if (last) return waitFor(last);
+    const before = drafts.readDraft(draftKey),
+      draft = { text, quote: quote && { id: quote.id, sequence: quote.sequence }, subjects };
+    const entry: Outgoing = {
+      id: (before.text === text && before.sent) || crypto.randomUUID(),
+      path: room.roomPath() + "/messages",
+      ask: { kind: "message", draft },
+      state: "sending",
+    };
+    outgoing.put(key, entry);
+    drafts.clear(draftKey, text);
+    taken?.();
+    view.setError("");
+    view.paintAll();
+    return deliver(key, entry, messageAsker(draftKey, entry, draft));
+  };
+  /** Starts a topic or shares a reply of the open one, under the same rules as a message. `taken` says it is kept from here on. */
+  const submit = async (
+    ask: Exclude<Ask, { kind: "message" }>,
+    id: string,
+    asker: Asker & { taken(): void },
+  ): Promise<SendResult> => {
+    if (!state.room || state.projectId !== projectId())
+      return failed(globalThis.t.text("workbench.discussion.request-failed"));
+    const key = keyOf(ask.kind),
+      last = outgoing.get(key);
+    if (last) return waitFor(last);
+    settled.delete(key);
+    const path = ask.kind === "topic" ? room.roomPath("") + "/threads" : room.roomPath() + "/share",
+      entry: Outgoing = { id: id || crypto.randomUUID(), path, ask, state: "sending", watched: asker.watched };
+    outgoing.put(key, entry);
+    asker.taken();
+    return deliver(key, entry, asker);
+  };
+
+  const kinds = (): Kind[] => (state.target.threadId ? ["message", "topic", "share"] : ["message", "topic"]);
+  /** What the page offers for what is not settled in the open conversation. */
+  const settle = {
+    entries: (): Outgoing[] =>
+      kinds().flatMap((kind) => {
+        const key = keyOf(kind);
+        return outgoing.get(key) ?? (state.member && settled.get(key)) ?? [];
+      }),
+    again: async (entry: Outgoing) => {
+      const { ask } = entry,
+        key = keyOf(ask.kind),
+        draftKey = drafts.draftKey();
+      if (!(await room.ensureReady())) return;
+      if (outgoing.get(key) !== entry || entry.asking || key !== keyOf(ask.kind)) return;
+      if (entry.state === "refused") {
+        // On its way again: closing the window now leaves it open whether this attempt arrived.
+        entry.state = "sending";
+        outgoing.put(key, entry);
+      }
+      entry.slow = true;
+      await deliver(key, entry, ask.kind === "message" ? messageAsker(draftKey, entry, ask.draft) : {});
+    },
+    /** Goes to what a topic or a shared reply became. */
+    visit: (entry: Outgoing) => {
+      const { made } = entry;
+      settle.dismiss(entry);
+      if (made) void room.selectTarget(made.threadId, made.messageId);
+    },
+    /** The open draft is a message that was refused and has not been changed since. */
+    returned: (): { cause?: unknown } | null => {
+      const { sent } = drafts.readDraft();
+      return sent ? { cause: reasons.get(sent) } : null;
+    },
+    /** Neither what is on its way nor its receipt will outlive this window. */
+    onlyHere: () => kinds().some((kind) => outgoing.onlyHere(keyOf(kind))),
+    saveAgain: () => {
+      for (const kind of kinds()) {
+        const key = keyOf(kind),
+          entry = outgoing.get(key);
+        if (entry) outgoing.put(key, entry);
+      }
+      drafts.saveAgain();
+    },
+    /** The person lets go of it here. It says nothing about whether an unsure one arrived. */
+    dismiss: (entry: Outgoing) => {
+      const key = keyOf(entry.ask.kind);
+      if (settled.get(key) === entry) settled.delete(key);
+      if (!entry.asking) outgoing.drop(key, entry);
+      stopWaiting();
+      view.paintNotices();
+    },
+  };
+  return { sendMessage, submit, settle };
+}
+export type Sender = ReturnType<typeof createSender>;

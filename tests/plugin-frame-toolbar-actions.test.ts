@@ -2,12 +2,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { ToolbarActionEvent } from "@molis-ai/molis-work-contracts/platform/ui";
 import { svgIconToDataUri } from "@molis-ai/molis-work-plugin-sdk";
-import { childToolbarActions, pageToolbarActions } from "../apps/workbench/src/browser/plugin-frame/toolbar-actions.js";
+import { childToolbarActions, pageToolbarActions } from "../apps/workbench/src/browser/plugin-frame/parent-shell.js";
 import { childReviews } from "../apps/workbench/src/browser/plugin-frame/review-slots.js";
-import { pageMaterialsPicker } from "../apps/workbench/src/browser/plugin-frame/materials-picker.js";
+import { pageMaterialsPicker } from "../apps/workbench/src/browser/plugin-frame/pickers.js";
 import type { FrameDown, FrameScope, FrameUp } from "../apps/workbench/src/browser/plugin-frame/types.js";
 
-const PLUGIN_UUID = "9a4b7c1d-2e3f-4a5b-8c6d-1e2f3a4b5c6d";
 const CLEAN_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24"><path d="M3 12 L21 12" stroke="#1a2b3c" stroke-width="2" fill="none"/><circle cx="12" cy="12" r="4" fill="currentColor"/></svg>`;
 
 class FakeEventTarget {
@@ -172,7 +171,6 @@ test("S11 plugin-frame bridge: pageToolbarActions renders header buttons with <i
       port: fakePort,
       scope: parentScope,
       pack: {
-        plugin_id: PLUGIN_UUID,
         toolbarActions: [
           { id: "toggle-grid", label_text: "Toggle Grid", icon_svg_data_uri: gridUri, event: "sheet:toggle-grid" },
           { id: "run-export", label_text: "Export", icon: "download", action_id: "sheet.export" },
@@ -247,15 +245,23 @@ test("S11 plugin-frame bridge: pageToolbarActions renders header buttons with <i
 // BL-1016: two shows of the same slot in a row are answered one by one. The Host's answer to the first (its `review-shown` names the
 // first show's nonce) settles only the first; the second waits until the Host has shown the second query.
 test("BL-1016 an earlier review-shown does not settle a later show of the same slot", async t => {
-  const frames = globalThis as unknown as { requestAnimationFrame?: unknown; cancelAnimationFrame?: unknown };
-  const saved = { request: frames.requestAnimationFrame, cancel: frames.cancelAnimationFrame };
-  frames.requestAnimationFrame = () => 1; frames.cancelAnimationFrame = () => {};
-  t.after(() => { frames.requestAnimationFrame = saved.request; frames.cancelAnimationFrame = saved.cancel; });
+  // Leave layout idle while the two acknowledgements arrive on the same slot.
+  const globals = globalThis as Record<string, unknown>;
+  const stubs = { ResizeObserver: class {}, MutationObserver: class {}, requestAnimationFrame: () => 1, cancelAnimationFrame: () => {} };
+  for (const [key, stub] of Object.entries(stubs)) {
+    const saved = Object.getOwnPropertyDescriptor(globals, key);
+    globals[key] = stub;
+    t.after(() => {
+      if (saved) Object.defineProperty(globals, key, saved);
+      else delete globals[key];
+    });
+  }
   const sent: FrameUp[] = [];
   let deliver: (message: FrameDown) => void = () => {};
   const port = { postMessage: (message: FrameUp) => { sent.push(message); },
     addEventListener: (_type: string, listener: (event: { data: FrameDown }) => void) => { deliver = data => listener({ data }); } };
-  const scope = { alive: true, own: () => {} } as unknown as FrameScope;
+  const scope = makeFakeScope();
+  t.after(() => scope.dispose());
   const element = { hidden: true, style: { height: "", removeProperty: () => "" } } as unknown as HTMLElement;
   const reviews = childReviews(port as unknown as MessagePort, scope);
   const settled: string[] = [];

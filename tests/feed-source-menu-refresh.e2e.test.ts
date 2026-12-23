@@ -1,4 +1,7 @@
+import { copyTabBeside, openGlobalSearch } from "./fixtures/workbench-bar.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { searchActions } from "@molis-ai/molis-work-contracts/services/search";
 import { observePageRefresh } from "./fixtures/plugin-frame-browser.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import assert from 'node:assert/strict';
@@ -10,7 +13,7 @@ import { openGoalBrowser, sharedGoalChrome } from './fixtures/goal-browser.js';
 
 const chrome = sharedGoalChrome();
 import { seedBoard } from './fixtures/goal-application.js';
-import { createLocalFeedSourceService } from './fixtures/feed-library.js';
+import { createLocalFeedApplication, createLocalFeedSourceService } from './fixtures/feed-library.js';
 import { feedDatabaseOf } from './fixtures/feed-assembly.js';
 import { reviewEvidenceUrl, shouldSaveReviewScreenshots } from './fixtures/review-evidence.js';
 
@@ -30,19 +33,19 @@ function http(b: Browser) {
 type Child = Awaited<ReturnType<typeof pluginFrameBrowser>>;
 const children = new WeakMap<Browser, Child>();
 const child = (b: Browser) => { const value = children.get(b); assert.ok(value); return value; };
-async function page(b: Browser, t: TestContext) {
+async function page(b: Browser, t: TestContext, width = 390, height = 640) {
   const view = await pluginFrameBrowser(t, b, builtinPluginUuid("feed"));
   children.set(b, view);
-  await b.setViewport(390, 640, false);
+  await b.setViewport(width, height, false);
   await b.command('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] }, b.sessionId);
-  b.setFrameInitScript(`window.t403Reads={total:0,pending:0,holdNext:false,held:false};
-    window.molisWorkbenchPluginFactories=new Proxy({}, {set(target,key,value){target[key]=key==='${builtinPluginUuid("feed")}'?host=>{${observePageRefresh}
-      const read=host.view.readDocument;host.view.readDocument=async(...args)=>{
+  b.observePageClient(builtinPluginUuid("feed"), `window.t403Reads={total:0,pending:0,holdNext:false,held:false};
+    ${observePageRefresh}
+      t403Reads.host=host;const read=host.view.readData;host.view.readData=async(...args)=>{
         const hold=t403Reads.holdNext;t403Reads.holdNext=false;t403Reads.total++;t403Reads.pending++;
         const released=hold?new Promise(resolve=>t403Reads.release=resolve):null;
-        try{const html=await read(...args);if(hold){t403Reads.held=true;await released;}return html;}
+        try{const page=await read(...args);if(hold){t403Reads.held=true;await released;}return page;}
         finally{t403Reads.pending--;if(hold){t403Reads.held=false;t403Reads.release=null;}}
-      };return value(host)}:value;return true}});`);
+      };`);
   await b.navigate(() => b.command('Page.navigate', { url: `${b.origin}/projects/${b.projectId}/?openPlugin=${builtinPluginUuid("feed")}` }, b.sessionId));
   await b.waitFor(`document.body.dataset.desktopSurface==='${builtinPluginUuid("feed")}' && document.querySelector('[data-work-surface="${builtinPluginUuid("feed")}"]')?.dataset.uiClientState==='ready'`);
   await view.waitFor("document.querySelector('[data-feed-workbench]')?.dataset.selectedSource==='all' && t403Reads.pending===0");
@@ -57,12 +60,12 @@ async function page(b: Browser, t: TestContext) {
   })()`);
   await view.evaluate(`(() => {
     const root=document.querySelector('[data-feed-workbench]'),menu=root.querySelector('[data-feed-source-menu]'),summary=menu.querySelector('summary'),add=root.querySelector(${JSON.stringify(railAdd)}),dialog=root.querySelector('[data-feed-sources-dialog]');
-    let previousColumn=null,readAt=0;
+    let previousRows=null,readAt=0;
     window.__feedMenuTest={snapshot(){return {same:root===document.querySelector('[data-feed-workbench]')&&menu===root.querySelector('[data-feed-source-menu]')&&add===root.querySelector(${JSON.stringify(railAdd)})&&dialog===root.querySelector('[data-feed-sources-dialog]')&&[root,menu,add,dialog].every(x=>x.isConnected),
       task:root.dataset.selectedSource,menuOpen:menu.open,expanded:menu.querySelector('summary').getAttribute('aria-expanded'),railOpen:root.dataset.railOpen,dialogHidden:dialog.hidden,choicesHidden:dialog.querySelector('[data-feed-source-choices]').hidden,setupHidden:dialog.querySelector('[data-feed-source-setup]').hidden};},
       selectedTask(id){return root.querySelector('[data-feed-task-toggle="'+CSS.escape(id)+'"]').getAttribute('aria-current');},
-      refresh(){if(t403Reads.pending)throw Error('A Feed read is already pending');previousColumn=root.querySelector('[data-feed-column]');readAt=t403Reads.total;t403Reads.holdNext=true;window.notifyPageRefresh();},
-      refreshState(){return {reads:t403Reads.total-readAt,pending:t403Reads.pending,held:t403Reads.held,replaced:!!previousColumn&&!previousColumn.isConnected&&previousColumn!==root.querySelector('[data-feed-column]'),documentFocused:document.hasFocus(),control:document.activeElement===summary?'summary':document.activeElement===add?'add':null};},
+      refresh(){if(t403Reads.pending)throw Error('A Feed read is already pending');previousRows=root.querySelector('[data-feed-rows]');readAt=t403Reads.total;t403Reads.holdNext=true;window.notifyPageRefresh();},
+      refreshState(){return {reads:t403Reads.total-readAt,pending:t403Reads.pending,held:t403Reads.held,replaced:!!previousRows&&!previousRows.isConnected&&previousRows!==root.querySelector('[data-feed-rows]'),documentFocused:document.hasFocus(),control:document.activeElement===summary?'summary':document.activeElement===add?'add':null};},
       stop(){t403Reads.holdNext=false;t403Reads.release?.();delete window.__feedMenuTest;}};
   })()`);
 }
@@ -76,38 +79,26 @@ async function shot(b: Browser, name: string) {
   await writeFile(new URL(name + '.png', dir), Buffer.from(image.data, 'base64'));
 }
 
-/** One real Response gate; callbacks fail the case, and cleanup attempts every remaining resource. */
+/** Observe all stage reads, including the first one. Only the visible Feed may refresh here. */
 function refreshGate(b: Browser) {
-  const errors: unknown[] = [], tasks = new Set<Promise<void>>(), pending = new Set<string>(), requests = new Map<string, string>();
-  let active = false, armed = false, refreshes = 0, initializedAt = 0, held: { id: string; networkId: string; at: number; status: number } | undefined;
-  let timer: ReturnType<typeof setTimeout> | undefined, releasing: Promise<void> | undefined;
-  let resolve!: () => void; const paused = new Promise<void>(r => { resolve = r; });
-  const command = <T,>(method: string, params: Record<string, unknown> = {}) => b.command<T>(method, params, b.sessionId, 1000);
-  const track = (work: Promise<void>) => { tasks.add(work); void work.catch(error => { errors.push(error); }).finally(() => tasks.delete(work)); };
+  const errors: unknown[] = [], requests = new Set<string>();
+  let active = false, refreshes = 0, initializedAt = 0;
+  const command = (method: string) => b.command(method, {}, b.sessionId, 1000);
   const fail = (message: string) => { errors.push(new Error(message)); };
   const route = (url: string) => {
     const value = new URL(url); if (value.origin !== b.origin) return null;
     const prefix = `/projects/${b.projectId}`;
-    if (value.pathname === prefix + '/api/board/refresh') return { kind: 'refresh', exact: value.searchParams.get('view') === 'current' && !value.searchParams.has('goal_id') };
-    if (value.pathname === prefix + '/api/attention') return { kind: 'attention', exact: true };
-    if (value.pathname === prefix + '/api/board/cursor') return { kind: 'cursor', exact: true };
-    if (value.pathname === prefix + '/' || value.pathname.startsWith(prefix + '/goals/')) return { kind: 'fallback', exact: true };
+    if (value.pathname === prefix + '/api/stage/' + builtinPluginUuid('goals')) return 'goals';
+    if (value.pathname === prefix + '/api/attention' || value.pathname === prefix + '/api/board/cursor') return 'event';
+    if (value.pathname === prefix + '/' || value.pathname.startsWith(prefix + '/goals/')) return 'fallback';
     return null;
-  };
-  const release = () => {
-    if (!held) return Promise.reject(new Error('No held response'));
-    if (!releasing) {
-      clearTimeout(timer);
-      releasing = command('Fetch.continueRequest', { requestId: held.id }).then(() => { pending.delete(held!.id); });
-    }
-    return releasing;
   };
   const stops = [
     b.on('Network.requestWillBeSent', (event, session) => {
       if (session !== b.sessionId) return; const request = event.request as { url: string; method: string }; const kind = route(request.url); if (!kind) return;
-      requests.set(String(event.requestId), kind.kind);
-      if (kind.kind === 'refresh') { refreshes++; if (active && (!armed || refreshes !== 1 || !kind.exact || request.method !== 'GET')) fail('Unexpected refresh request'); }
-      if (active && kind.kind === 'fallback') fail('Refresh fallback/navigation polluted the case');
+      requests.add(String(event.requestId));
+      if (kind === 'goals') refreshes++;
+      if (active && kind === 'fallback') fail('Refresh fallback/navigation polluted the case');
     }),
     b.on('Network.loadingFailed', (event, session) => { if (active && session === b.sessionId && requests.has(String(event.requestId))) fail('A required network read failed'); }),
     b.on('Runtime.consoleAPICalled', (event, session) => { if (active && session === b.sessionId && ['warning', 'warn', 'error'].includes(String(event.type))) fail('Browser warning/error during refresh'); }),
@@ -115,42 +106,15 @@ function refreshGate(b: Browser) {
     b.on('Page.frameNavigated', (event, session) => { if (active && session === b.sessionId && !(event.frame as { parentId?: string }).parentId) fail('Navigation during refresh'); }),
     b.on('Runtime.executionContextsCleared', (_event, session) => { if (active && session === b.sessionId) fail('Page context destroyed'); }),
     b.on('Target.detachedFromTarget', event => { if (active && event.sessionId === b.sessionId) fail('Page session detached'); }),
-    b.on('Fetch.requestPaused', (event, session) => {
-      const id = String(event.requestId); pending.add(id); const request = event.request as { url: string; method: string }; const kind = route(request.url);
-      if (session !== b.sessionId || !armed || held || kind?.kind !== 'refresh' || !kind.exact || request.method !== 'GET') {
-        fail('Unexpected paused response'); track(command('Fetch.continueRequest', { requestId: id }).then(() => { pending.delete(id); })); return;
-      }
-      held = { id, networkId: String(event.networkId), at: performance.now(), status: Number(event.responseStatusCode) };
-      timer = setTimeout(() => { fail('Response hold exceeded its budget'); track(release()); }, 4000); resolve();
-    }),
   ];
   return {
     check() { if (initializedAt) assert.ok(performance.now() - initializedAt < 90_000, 'Initialized experiment exceeded its overall budget'); if (errors.length) throw new AggregateError(errors, 'Refresh observations failed: ' + errors.map(String).join(', ')); },
     async start() { await command('Network.enable'); await command('Runtime.enable'); },
     control() { initializedAt = performance.now(); active = true; assert.equal(refreshes, 0, 'No refresh may predate the control'); },
-    async arm() { armed = true; await command('Fetch.enable', { patterns: [{ urlPattern: `${b.origin}/projects/${b.projectId}/api/board/refresh*`, requestStage: 'Response' }] }); },
-    async response(goalId: string) {
-      let deadline: ReturnType<typeof setTimeout> | undefined;
-      try { await Promise.race([paused, new Promise<never>((_, reject) => { deadline = setTimeout(() => reject(new Error('Natural refresh response was not observed')), limits.natural); })]); }
-      finally { clearTimeout(deadline); }
-      this.check(); assert.ok(held); assert.equal(held.status, 200); assert.equal(refreshes, 1); assert.equal(requests.get(held.networkId), 'refresh');
-      const raw = await command<{ body: string; base64Encoded: boolean }>('Fetch.getResponseBody', { requestId: held.id });
-      const html = raw.base64Encoded ? Buffer.from(raw.body, 'base64').toString() : raw.body;
-      const match = /<script\b[^>]*id=["']molis-work-data["'][^>]*>([\s\S]*?)<\/script>/.exec(html); assert.ok(match);
-      const state = JSON.parse(match[1]!) as PublicState;
-      assert.equal(state.project?.project_id || state.snapshot.board.project_id, b.projectId); assert.ok(state.goals.some(row => row.goal.goal_id === goalId));
-      return state.snapshot.cursor;
-    },
-    async release() { assert.ok(held); assert.ok(performance.now() - held.at < 3000, 'Leave margin before the hold deadline'); await release(); assert.ok(performance.now() - held.at < limits.hold); this.check(); },
     count() { return refreshes; },
     async close() {
-      clearTimeout(timer); active = false;
-      for (const id of [...pending]) { try { await command('Fetch.continueRequest', { requestId: id }); pending.delete(id); } catch (error) { errors.push(error); } }
-      try { await command('Fetch.disable'); } catch (error) { errors.push(error); }
+      active = false;
       for (const stop of stops) { try { stop(); } catch (error) { errors.push(error); } }
-      let deadline: ReturnType<typeof setTimeout> | undefined;
-      try { await Promise.race([Promise.allSettled([...tasks]), new Promise<never>((_, reject) => { deadline = setTimeout(() => reject(new Error('Callback cleanup exceeded its budget')), 1000); })]); }
-      catch (error) { errors.push(error); } finally { clearTimeout(deadline); }
       try { await stopPage(b); } catch (error) { errors.push(error); }
       this.check();
     },
@@ -165,7 +129,7 @@ async function cursorAfter(client: LocalHostHttpClient, prefix: string, before: 
     assert.ok(performance.now() < deadline, 'Public cursor did not catch up'); await new Promise(resolve => setTimeout(resolve, 100));
   }
 }
-async function browser(t: TestContext) { const b = await openGoalBrowser(t, 'seeded', seedBoard, null, undefined, undefined, { chrome }); assert.ok(b, 'A dedicated Chrome is required'); return b; }
+async function browser(t: TestContext) { const b = await openGoalBrowser(t, 'seeded', seedBoard, null, undefined, undefined, { chrome, requireChrome: true }); assert.ok(b, 'A dedicated Chrome is required'); return b; }
 
 test('RAC-2840: an unrelated Goal write advances cursor with zero host refresh bleed, preserves the current source menu, and appears when Goals opens', { timeout: 120_000 }, async t => {
   const b = await browser(t), client = http(b), prefix = `/projects/${b.projectId}`;
@@ -194,7 +158,7 @@ test('RAC-2840: an unrelated Goal write advances cursor with zero host refresh b
     assert.equal(after.surface, builtinPluginUuid("feed")); assert.equal(after.mobile, 'document'); assert.equal(after.graphPresent, false); assert.notEqual(after.graphLoaded, 'true');
     assert.equal(after.task, 'all'); assert.equal(after.source, open.source);
     assert.equal(after.membership, open.membership, 'writing the Goal preserves the membership state observed immediately before the write');
-    assert.equal(gate.count(), 0, 'Hidden/unmounted Goals iframe must not bleed host /api/board/refresh calls');
+    assert.equal(gate.count(), 0, 'A hidden Goals frame cannot trigger a page read');
     assert.equal(after.dialogHidden, true);
     assert.equal(after.menuOpen, true, 'RAC-2840: unrelated Goal write must preserve the current source menu');
     assert.equal(after.expanded, 'true'); assert.equal(after.railOpen, 'true');
@@ -206,7 +170,7 @@ test('RAC-2840: an unrelated Goal write advances cursor with zero host refresh b
   finally { try { await gate.close(); } catch (error) { failures.push(error); } }
   if (!failures.length) {
     // Opening Goals afterward mounts its srcdoc iframe and shows the new Goal in #molis-work-data.
-    await b.evaluate(`document.querySelector('[data-plugin-strip] [data-work-surface-open="${builtinPluginUuid("goals")}"]')?.click()`);
+    await b.click(`[data-plugin-strip] [data-work-surface-open="${builtinPluginUuid("goals")}"]`);
     await b.goals.clientReady();
     await b.goals.waitFor(`(()=>{const el=document.querySelector('#molis-work-data');if(!el)return false;const state=JSON.parse(el.textContent||'null');return state&&state.snapshot?.cursor>=${targetCursor}&&state.goals.some(x=>x.goal.goal_id===${JSON.stringify(createdGoalId)});})()`, limits.natural);
     const goalState = await b.goals.evaluate<PublicState>("JSON.parse(document.querySelector('#molis-work-data').textContent)");
@@ -232,6 +196,229 @@ test('RAC-2841: explicitly reselecting all, selecting a source and reselecting t
   } catch (error) { failures.push(error); try { await shot(b, 'selection-failed'); } catch (captureError) { failures.push(captureError); } }
   finally { try { await stopPage(b); } catch (error) { failures.push(error); } }
   if (failures.length) throw new AggregateError(failures, 'RAC-2841 explicit source selection failed');
+});
+
+for (const plugin of ['feed', 'inbox'] as const) {
+  test(`${plugin} keeps its list after a failed refresh, reports the error and can refresh again`, async t => {
+    const b = await browser(t), id = builtinPluginUuid(plugin);
+    const frame = await pluginFrameBrowser(t, b, id);
+    const selector = plugin === 'feed' ? '[data-feed-column]' : '[data-inbox-list]';
+    b.observePageClient(id, `${observePageRefresh}
+      const read = host.view.readData;
+      window.failRead = false;
+      window.successfulReads = 0;
+      host.view.readData = async query => {
+        if (window.failRead) throw new Error('Unable to refresh');
+        const page = await read(query);
+        window.successfulReads++;
+        return page;
+      };`);
+    await b.navigate(() => b.command('Page.navigate', { url: `${b.origin}/projects/${b.projectId}/?openPlugin=${id}` }, b.sessionId));
+    await frame.waitFor(`document.querySelector('${selector}') && window.notifyPageRefresh`);
+    await b.evaluate('window.ownerBeforeRefresh = document.body');
+    await frame.evaluate(`(async () => {
+      window.retainedList = document.querySelector('${selector}');
+      window.failRead = true;
+      await window.notifyPageRefresh();
+    })()`);
+    await b.waitFor("document.querySelector('[data-toast].is-error[data-mw-state=failed]')?.textContent.trim().length > 0");
+    assert.equal(await frame.evaluate(`document.querySelector('${selector}') === window.retainedList && window.retainedList.isConnected`), true);
+    assert.equal(await frame.evaluate(`(async () => {
+      window.failRead = false;
+      const before = window.successfulReads;
+      await window.notifyPageRefresh();
+      return window.successfulReads > before && !!document.querySelector('${selector}');
+    })()`), true);
+    assert.equal(await b.evaluate('document.body === window.ownerBeforeRefresh'), true);
+  });
+}
+
+test('129-2 Feed keeps the next Tab stop when a source selection finishes after the key press', async t => {
+  const b = await browser(t);
+  const { source } = await http(b).post<{ source: { source_id: string } }>(`/projects/${b.projectId}/api/plugins/${builtinPluginUuid("feed")}/sources`,
+    { kind: 'configured', integration_id: 'custom-rss', values: { feed_url: 'https://example.com/feed.xml' }, name: 'Review source' });
+  await page(b, t);
+  const frame = child(b);
+  try {
+    await b.setViewport(1024, 780);
+    await native(b, 'summary');
+    await frame.waitFor('window.__feedMenuTest.snapshot().menuOpen && !t403Reads.pending');
+    await frame.evaluate('t403Reads.holdNext=true');
+    await native(b, `[data-feed-source-menu] [data-feed-task-toggle=${JSON.stringify(source.source_id)}]`);
+    await frame.waitFor('t403Reads.held && !window.__feedMenuTest.snapshot().menuOpen', limits.hold);
+    for (const type of ['rawKeyDown', 'keyUp']) await b.command('Input.dispatchKeyEvent', {
+      type, key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9, nativeVirtualKeyCode: 9,
+    }, b.sessionId);
+    const control = await frame.evaluate<string>(`(() => {
+      window.beforeTabRefresh = document.activeElement; window.rowsBeforeRefresh = document.querySelector('[data-feed-rows]');
+      return document.activeElement.matches('[data-feed-current-sync]') ? 'sync' : document.activeElement.dataset.feedView;
+    })()`);
+    assert.ok(control);
+    await frame.evaluate('t403Reads.release()');
+    await frame.waitFor('!t403Reads.pending && !window.rowsBeforeRefresh.isConnected', limits.commit);
+    assert.equal(await frame.evaluate(`document.hasFocus() && document.activeElement === window.beforeTabRefresh && document.activeElement.getClientRects().length > 0 &&
+      (document.activeElement.matches('[data-feed-current-sync]') ? 'sync' : document.activeElement.dataset.feedView)`), control);
+    assert.equal((await snapshot(b)).task, source.source_id);
+  } finally { await stopPage(b); }
+});
+
+test('91B-0b Feed restores each tab’s filters through frame reuse, split and reload', async t => {
+  const b = await browser(t), plugin = builtinPluginUuid("feed");
+  const feed = createLocalFeedApplication(b.store.db, undefined, b.projectId!);
+  const { source } = await createLocalFeedSourceService(b.store.db, b.projectId!).register({ kind: 'web_query', query: 'fruit' });
+  const [orange, lemon] = ['oranges', 'lemons'].map(title => feed.ingestItem({
+    source, externalId: title, title, summary: title, body: title, occurredAt: new Date().toISOString(), attention: false,
+  }).item.item_id);
+  await page(b, t);
+  await b.setViewport(1680, 960, false);
+  const pane = (index: number) => pluginFrameBrowser(t, b, plugin, undefined,
+    `[data-tab-pane]:nth-of-type(${index}) [data-work-surface]:not([hidden]) > iframe[data-plugin-frame="${plugin}"]`);
+  const left = await pane(1), right = await pane(2);
+  // 91B-2: search reads the list once typing pauses, so the helper waits for that read rather than for the keystroke.
+  const search = async (view: Child, text: string) => {
+    const reads = await view.evaluate<number>('t403Reads.total');
+    await view.click('[data-feed-search]');
+    await view.evaluate("document.querySelector('[data-feed-search]').select()");
+    await b.command('Input.insertText', { text }, b.sessionId);
+    await view.waitFor(`t403Reads.total > ${reads} && t403Reads.pending === 0`);
+  };
+  const expectList = async (view: Child, text: string, item: string, quick: string) => {
+    await view.waitFor(`document.querySelector('[data-feed-search]')?.value === '${text}' && t403Reads.pending === 0
+      && document.querySelector('[data-feed-quick="${quick}"]')?.getAttribute('aria-pressed') === 'true'
+      && document.querySelector('[data-feed-item-id="${item}"][data-feed-entry-id]')?.checkVisibility()`);
+    assert.equal(await view.evaluate("document.querySelectorAll('[data-feed-list] > [data-feed-rows]').length"), 1);
+    assert.equal(await view.evaluate("[...document.querySelectorAll('[data-feed-entry-id]')].every(row => row.closest('[data-feed-rows]') && !row.closest('[data-feed-source-menu]'))"), true);
+    assert.deepEqual(await view.evaluate(`[...document.querySelectorAll('[data-feed-entry-id]')].filter(row => row.checkVisibility()).map(row => row.dataset.feedItemId)`), [item]);
+  };
+  // A short pane must keep the chosen sort option visible across the list redraw.
+  await b.setViewport(1680, 420, false);
+  await left.click('[data-feed-filter-trigger]');
+  const byTitle = '[data-feed-filter-option=sort][data-feed-filter-value=title]';
+  await left.evaluate(`document.querySelector('${byTitle}').scrollIntoView({ block: 'nearest' })`);
+  const readsBeforeSort = await left.evaluate<number>("t403Reads.total");
+  await left.click(byTitle);
+  await left.waitFor(`t403Reads.total > ${readsBeforeSort} && document.querySelector('${byTitle}')?.ariaChecked === 'true' && t403Reads.pending === 0`);
+  assert.equal(await left.evaluate(`(() => {
+    const option = document.querySelector('${byTitle}'), r = option.getBoundingClientRect();
+    return option === document.activeElement && option.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+  })()`), true);
+  await b.setViewport(1680, 960, false);
+  // Reset disables itself. After the asynchronous redraw the open panel must still handle Escape.
+  await left.click('[data-feed-filter-value=github]');
+  await left.waitFor("document.querySelector('[data-feed-filter-value=github]')?.ariaChecked === 'true' && t403Reads.pending === 0");
+  const readsBeforeReset = await left.evaluate<number>("t403Reads.total");
+  await left.click('[data-feed-filter-reset]');
+  await left.waitFor(`t403Reads.total > ${readsBeforeReset} && t403Reads.pending === 0 && document.querySelector('[data-feed-filter-reset]').disabled`);
+  for (const type of ['rawKeyDown', 'keyUp']) await b.command('Input.dispatchKeyEvent', {
+    type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27, nativeVirtualKeyCode: 27,
+  }, b.sessionId);
+  await left.waitFor("document.querySelector('[data-feed-filter-panel]').hidden && document.activeElement.matches('[data-feed-filter-trigger]')");
+  assert.equal(await left.evaluate("document.activeElement.getAttribute('aria-expanded')"), 'false');
+  await search(left, 'oranges');
+  await expectList(left, 'oranges', orange!, 'all');
+  const original = await left.evaluate<string>('t403Reads.host.placeKey');
+  await left.evaluate(`t403Reads.host.openItem("${plugin}", "${lemon}", "lemons")`);
+  await left.waitFor(`t403Reads.host.placeKey !== '${original}' && document.querySelector('[data-feed-detail="${lemon}"]')?.checkVisibility()`);
+  assert.equal(await left.evaluate("document.querySelector('[data-feed-search]').value"), '');
+  await b.click(`[data-titlebar-tabs] [data-tab-id="${original}"] .tab-item-trigger`);
+  await expectList(left, 'oranges', orange!, 'all');
+
+  await copyTabBeside(b);
+  await right.clientReady();
+  await right.click('[data-feed-quick=unread]');
+  await right.waitFor("t403Reads.pending === 0 && document.querySelector('[data-feed-quick=unread]').getAttribute('aria-pressed') === 'true'");
+  await search(right, 'oranges');
+  await expectList(right, 'oranges', orange!, 'unread');
+  await search(left, 'lemons');
+  await expectList(left, 'lemons', lemon!, 'all');
+  await expectList(right, 'oranges', orange!, 'unread');
+  await b.reloadPage();
+  await expectList(left, 'lemons', lemon!, 'all');
+  await expectList(right, 'oranges', orange!, 'unread');
+});
+
+test('91B-0b a Goal opened from Feed keeps its work view, an empty copy keeps its board and a late read cannot change the new choice', async t => {
+  const b = await openGoalBrowser(t, 'user', undefined, null, undefined, undefined, { chrome, requireChrome: true, projectPlugins: ['feed', 'goals'] });
+  assert.ok(b, 'A dedicated Chrome is required');
+  const plugin = builtinPluginUuid('goals'), prefix = `/projects/${b.projectId}`;
+  // Observe the first load: the browser can reuse Goals' immutable client module on reload.
+  b.observePageClient(plugin, 'window.pageHost = host;');
+  await page(b, t);
+  await b.setViewport(1680, 960);
+  const left = b.goals, right = await pluginFrameBrowser(t, b, plugin, undefined,
+    `[data-tab-pane]:nth-of-type(2) [data-work-surface]:not([hidden]) > iframe[data-plugin-frame="${plugin}"]`);
+  const work = (id: string) => `document.querySelector('[data-goal-node-workspace]')?.dataset.expandedGoal === '${id}'
+    && document.querySelector('[data-document-pane] [data-goal-view="${id}"]')?.checkVisibility()`;
+  const board = (view: string) => `document.querySelector('[data-goal-canvas-shell]')?.dataset.boardView === '${view}'
+    && document.querySelector('[data-goal-node-workspace]')?.hidden && document.querySelector('[data-goal-frame-surface]')?.hidden`;
+  await child(b).evaluate(`t403Reads.host.openItem('${plugin}', 'CORE', 'Core', 'work')`);
+  await left.waitFor(work('CORE'));
+  await b.reloadPage();
+  await left.waitFor(work('CORE'));
+  await b.showGoalStageList();
+  await left.click('[data-goal-stage-list] [data-select-goal=CORE]');
+  await left.waitFor(work('CORE'));
+  // Open the plugin itself beside CORE so the new view starts without a selected goal.
+  await b.click('[data-titlebar-tabs] .tab-add-button');
+  await b.click(`[data-plus-open="${plugin}"] + .tab-menu-beside`);
+  await right.waitFor(board('list'));
+  await right.click('[data-board-view-tab=kanban]');
+  await right.waitFor(board('kanban'));
+  await b.reloadPage();
+  await left.waitFor(work('CORE'));
+  await right.waitFor(board('kanban'));
+
+  // Hold a real document reply while a new frame is selected without a replacement document read.
+  const prior = await right.evaluate<string>("document.querySelector('[data-document-pane] [data-goal-view]')?.dataset.goalView");
+  const delayed = prior === 'V1' ? 'WEB' : 'V1';
+  await right.evaluate(`(() => {
+    const read = pageHost.view.readData;
+    pageHost.view.readData = async query => {
+      const reply = await read(query);
+      if (query.input?.route_kind === 'document' && query.input.goal_id === '${delayed}') await new Promise(resolve => { window.finishSearch = resolve; });
+      return reply;
+    };
+  })()`);
+  await b.evaluate(`document.dispatchEvent(new CustomEvent('molis-work:open-record', { cancelable: true,
+    detail: { surface: '${plugin}', request: { reason: 'search', kind: 'goal', id: '${delayed}', text: 'absent phrase' },
+      reply: shown => window.searchShown = shown } }))`);
+  await right.waitFor("window.finishSearch");
+  await b.evaluate(`document.querySelector('[data-tab-pane]:nth-of-type(2) [data-work-surface="${plugin}"]:not([hidden])')
+    .dispatchEvent(new CustomEvent('molis-work:select-item', { detail: { itemId: 'CORE', view: 'frame', intent: 'open' } }))`);
+  const frame = "document.querySelector('[data-goal-frame-surface][data-frame-goal=CORE]')?.checkVisibility()";
+  await right.waitFor(frame);
+  await right.evaluate('finishSearch()');
+  await b.waitFor('window.searchShown !== undefined');
+  assert.equal(await b.evaluate('searchShown'), false);
+  assert.equal(await right.evaluate(frame), true);
+  assert.equal(await right.evaluate("document.querySelector('[data-document-pane] [data-goal-view]')?.dataset.goalView"), prior);
+  assert.equal(await left.evaluate(work('CORE')), true);
+
+  await http(b).post(`${prefix}/api/plugins/${plugin}/goals/CORE/archive`, { archived: true, reason: 'Check the collection link' });
+  await b.navigate(() => b.command('Page.navigate', { url: `${b.origin}${prefix}/archive/goals/CORE` }, b.sessionId));
+  // The address opens in the focused pane. The restored split can have two Goals frames.
+  const archive = await pluginFrameBrowser(t, b, plugin, undefined,
+    `[data-tab-pane].is-focused [data-work-surface]:not([hidden]) > iframe[data-plugin-frame="${plugin}"]`);
+  await archive.waitFor(`document.body.dataset.boardView === 'archive' && document.querySelector('[data-goal-view=CORE]')?.checkVisibility()`);
+});
+
+test('91B-0b a spark opened beside Feed shows the requested body on first mount and reload', async t => {
+  const b = await openGoalBrowser(t, 'user', undefined, null, undefined, undefined, { chrome, requireChrome: true, projectPlugins: ['feed', 'lingguang'] });
+  assert.ok(b, 'A dedicated Chrome is required');
+  const plugin = builtinPluginUuid('lingguang'), path = `/projects/${b.projectId}/api/plugins/${plugin}/sparks`;
+  const { spark } = await http(b).post<{ spark: { id: string } }>(path, { title: 'Morning', body: 'Light on the sill' });
+  await http(b).post(path, { title: 'Evening', body: 'The other note' });
+  await page(b, t);
+  await b.setViewport(1680, 960);
+  const right = await pluginFrameBrowser(t, b, plugin, undefined,
+    `[data-tab-pane]:nth-of-type(2) [data-work-surface]:not([hidden]) > iframe[data-plugin-frame="${plugin}"]`);
+  const editor = `document.querySelector('[data-lingguang-body]')?.checkVisibility()
+    && document.querySelector('[data-lingguang-body]').value === 'Light on the sill'`;
+  await child(b).evaluate(`t403Reads.host.openBeside('${plugin}', '${spark.id}', 'Morning')`);
+  await right.waitFor(editor);
+  await b.reloadPage();
+  await right.waitFor(editor);
+  assert.equal(await child(b).evaluate("document.querySelector('[data-feed-search]')?.checkVisibility()"), true);
 });
 
 test('T405-17B5-UI-01: a real Feed refresh preserves retained menu focus and never takes focus back from the owner', { timeout: 120_000 }, async t => {
@@ -274,22 +461,46 @@ test('T405-17B5-UI-01: a real Feed refresh preserves retained menu focus and nev
     await native(b, 'summary'); await child(b).waitFor('window.__feedMenuTest.snapshot().menuOpen');
     assert.equal((await state()).control, 'summary');
     await refresh(async () => {
-      // At 390×640 the project's mark is still shown at the strip's right end (<960px, POLISH-05 as rewritten, POLISH-71) and keeps focus on press.
-      await b.click('.navigator-project-selector');
-      assert.equal(await b.evaluate("document.hasFocus()&&document.activeElement===document.querySelector('.navigator-project-selector')"), true);
+      await b.click('[data-bar-menu=projects]');
+      assert.equal(await b.evaluate("document.hasFocus() && document.querySelector('[data-project-panel]').contains(document.activeElement)"), true);
+      await b.evaluate("window.projectFocus = document.activeElement");
       assert.equal((await state()).documentFocused, false, 'The user moved focus out of the pending Feed document');
     });
-    assert.equal(await b.evaluate("document.hasFocus()&&document.activeElement===document.querySelector('.navigator-project-selector')"), true, 'The resolved read must not steal focus from the owner');
+    assert.equal(await b.evaluate("document.hasFocus()&&document.activeElement===window.projectFocus"), true, 'The resolved read must not steal focus from the owner');
     assert.equal((await state()).documentFocused, false); assert.equal((await snapshot(b)).menuOpen, true);
   } catch (error) { failures.push(error); try { await shot(b, 'focus-refresh-failed'); } catch (captureError) { failures.push(captureError); } }
   finally { try { await stopPage(b); } catch (error) { failures.push(error); } }
   if (failures.length) throw new AggregateError(failures, 'T405-17B5-UI-01 Feed refresh focus failed');
 });
 
+test('a Feed refresh that lands during a press on Help or while Help is open leaves its button in place', { timeout: 120_000 }, async t => {
+  const b = await browser(t), help = '[data-feed-source-header] [data-mw-help-trigger]', dialog = "document.querySelector('[role=dialog].mw-help-card')";
+  const redraw = async () => {
+    await createLocalFeedSourceService(b.store.db, b.projectId!).register({ kind: 'web_query', query: 'refresh ' + randomUUID() });
+    await child(b).evaluate('window.__feedMenuTest.refresh()');
+    await child(b).waitFor('window.__feedMenuTest.refreshState().held', limits.hold);
+    await child(b).evaluate('t403Reads.release()');
+    await child(b).waitFor('(()=>{const s=window.__feedMenuTest.refreshState();return s.replaced&&s.pending===0;})()', limits.commit);
+  };
+  try {
+    await page(b, t, 1440, 900);
+    const at = { ...await child(b).point(help), button: 'left', clickCount: 1 };
+    await b.command('Input.dispatchMouseEvent', { type: 'mousePressed', ...at }, b.sessionId);
+    try { await redraw(); }
+    finally { await b.command('Input.dispatchMouseEvent', { type: 'mouseReleased', ...at }, b.sessionId); }
+    await child(b).waitFor(`${dialog}?.checkVisibility()`);
+    await redraw();
+    for (const type of ['rawKeyDown', 'keyUp']) await b.command('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }, b.sessionId);
+    await child(b).waitFor(`!${dialog} && document.activeElement?.matches(${JSON.stringify(help)})`);
+    assert.equal((await snapshot(b)).same, true);
+  } finally { await stopPage(b); }
+});
+
 // #2475 M2 C-08: on the source's own page, deleting it together with its local history asks first, and the person's cancel sends no
 // DELETE; keeping the history deletes at once, with no question, and says what was kept.
 test('#2475 M2 C-08 a source page asks before deleting local history, a cancel deletes nothing, and keeping history deletes at once', { timeout: 120_000 }, async t => {
-  const b = await openGoalBrowser(t, 'seeded', seedBoard, null, undefined, undefined, { chrome }); if (!b) return;
+  const b = await openGoalBrowser(t, 'seeded', seedBoard, null, undefined, undefined, { chrome, requireChrome: true });
+  assert.ok(b, 'A dedicated Chrome is required');
   const projectId = b.projectId; assert.ok(projectId);
   const sources = createLocalFeedSourceService(b.store.db, projectId);
   const kept = (await sources.register({ kind: 'web_query', query: 'm2-keep-history', name: 'M2 keep history' })).source;
@@ -298,26 +509,21 @@ test('#2475 M2 C-08 a source page asks before deleting local history, a cancel d
     const row = feedDatabaseOf(b.store.db, projectId).prepare('SELECT status, config_json FROM feed_sources WHERE source_id = ?').get(id) as { status: string; config_json: string } | undefined;
     return row && { status: row.status, decision: (JSON.parse(row.config_json) as { _molis_work_lifecycle?: { history_decision?: string } })._molis_work_lifecycle?.history_decision ?? null };
   };
-  const directory = await pluginFrameBrowser(t, b, `${builtinPluginUuid("feed")}:source-directory`), preview = await pluginFrameBrowser(t, b, 'sources');
+  const feed = builtinPluginUuid("feed");
+  const main = await pluginFrameBrowser(t, b, feed);
+  const preview = await pluginFrameBrowser(t, b, `${feed}:source-workbench`);
+  b.observePageClient(feed, "window.feedHost = host;");
   await b.setViewport(1440, 960, false);
   await b.command('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] }, b.sessionId);
   await b.navigate(() => b.command('Page.navigate', { url: `${b.origin}/projects/${projectId}/?openPlugin=${builtinPluginUuid("feed")}` }, b.sessionId));
   await b.waitFor(`document.body.dataset.desktopSurface==='${builtinPluginUuid("feed")}' && document.querySelector('[data-work-surface="${builtinPluginUuid("feed")}"]')?.dataset.uiClientState==='ready'`);
-  // Feed's product entry opens its main surface; its separately declared source directory is shown in the real Host slot.
-  await b.evaluate(`(() => {
-    const workspace=document.querySelector('[data-workspace]');
-    workspace.classList.remove('is-plugin-directory-empty','is-directory-collapsed');
-    workspace.style.setProperty('--tree-width','240px');
-    document.querySelector('#shell-directory-pane').dataset.desktopDirectory='sources';
-    for(const section of document.querySelectorAll('[data-plugin-section]'))section.hidden=section.dataset.pluginSection!=='${builtinPluginUuid("feed")}';
-    for(const panel of document.querySelectorAll('[data-directory-panel]'))panel.hidden=panel.dataset.directoryPanel!=='sources';
-  })()`);
+  await main.waitFor("window.feedHost && document.querySelector('[data-feed-workbench]')?.checkVisibility()");
   const detail = (id: string) => `[data-source-detail="${id}"]`;
+  let current = main;
   const open = async (id: string) => {
-    await directory.waitFor(`document.querySelector('[data-source-entry-id="${id}"]')?.getClientRects().length>0`);
-    await directory.click(`[data-source-entry-id="${id}"]`);
-    await preview.waitFor(`document.querySelector('${detail(id)}')?.hidden===false`);
-    await preview.click(`${detail(id)} .source-runtime-actions summary`);
+    await current.evaluate(`feedHost.openView({ surface: "source-workbench", id: ${JSON.stringify(id)} })`);
+    await preview.waitFor(`document.querySelector('${detail(id)}')?.checkVisibility()`);
+    current = preview;
     await preview.waitFor(`document.querySelector('${detail(id)} [data-source-delete=delete_local_history]')?.getClientRects().length>0`);
   };
   const dialog = "document.querySelector('dialog[data-page-dialog=confirm]')";
@@ -347,4 +553,262 @@ test('#2475 M2 C-08 a source page asks before deleting local history, a cancel d
   // The DELETE is in flight once the question closes; wait for Feed's own record rather than for a fixed time.
   for (const deadline = Date.now() + limits.commit; lifecycle(dropped.source_id)?.decision === null && Date.now() < deadline;) await new Promise(resolve => setTimeout(resolve, 50));
   assert.deepEqual(lifecycle(dropped.source_id), { status: 'disconnected', decision: 'delete_local_history' }, 'the confirmed question deletes with the local history');
+});
+
+async function sourceArticle(b: Browser, name: string, title = name) {
+  const service = createLocalFeedSourceService(b.store.db, b.projectId!);
+  const { source } = await service.register({ kind: "web_query", query: name, name });
+  const { item } = service.feed.ingestItem({ source, externalId: name, title, summary: name, body: name,
+    occurredAt: new Date().toISOString(), attention: false });
+  return { name, source: source.source_id, item: item.item_id };
+}
+
+test("Feed reads the directory's article outside the current source and keeps it open when the directory closes", async t => {
+  const b = await browser(t), plugin = builtinPluginUuid("feed");
+  const first = await sourceArticle(b, "North"), other = await sourceArticle(b, "South");
+  await page(b, t, 1440, 900);
+  const view = child(b);
+  await view.click("[data-feed-rail-toggle]");
+  await view.click(`[data-feed-source-menu][open] [data-feed-task-toggle="${first.source}"]`);
+  await view.waitFor(`document.querySelector('[data-feed-item-id="${first.item}"]')?.checkVisibility()
+    && !document.querySelector('[data-feed-item-id="${other.item}"]')?.checkVisibility()`);
+  const row = `[data-directory-list] [data-directory-plugin="${plugin}"][data-directory-row="${other.item}"]`;
+  await b.setViewport(390, 800);
+  await b.click("[data-directory-toggle]");
+  await b.waitFor("document.querySelector('[data-workspace]').dataset.directory === 'over'");
+  await b.waitFor(`document.querySelector('${row}')?.checkVisibility()`);
+  await b.click(row);
+  await b.waitFor("document.querySelector('[data-workspace]').dataset.directory === 'closed'");
+  const detail = `document.querySelector('[data-feed-detail="${other.item}"]')`;
+  await view.waitFor(`${detail}?.checkVisibility()`);
+  assert.ok(await view.evaluate(`${detail}.innerText.includes('South')`));
+});
+
+test("Global search opens the selected source in its owner's declared record view", { timeout: 90_000 }, async t => {
+  const b = await browser(t), plugin = builtinPluginUuid("feed"), projectId = b.projectId!;
+  const first = await sourceArticle(b, "AlmanacOrion", "Article"), other = await sourceArticle(b, "IndigoShore", "Article");
+  // Fixtures wrote directly to the provider. Rebuild the index through the running project before opening the palette.
+  const host = b.localHost;
+  assert.ok(host);
+  const reference = molisWorkHostProjectReference({ databasePath: b.databasePath, projectId });
+  await host.actionClient(reference).invoke(await host.localPersonContext(reference), searchActions.rebuild, { scope: "project" });
+  await page(b, t, 1440, 900);
+  const view = child(b);
+  const expectSource = async (row: typeof first, previous: typeof first) => {
+    // The menu changes before the reply with the new list arrives.
+    await view.waitFor(`document.querySelector('[data-feed-task-toggle="${row.source}"]')?.getAttribute('aria-current') === 'page'
+      && document.querySelector('[data-feed-entry-id][data-feed-item-id="${row.item}"]')?.checkVisibility()
+      && !document.querySelector('[data-feed-item-id="${previous.item}"]')?.checkVisibility()`, 15_000);
+    assert.deepEqual(await view.evaluate(`[...document.querySelectorAll('[data-feed-entry-id]')]
+      .filter(entry => entry.checkVisibility()).map(entry => entry.dataset.feedItemId)`), [row.item]);
+  };
+  await view.click("[data-feed-rail-toggle]");
+  await view.click(`[data-feed-source-menu][open] [data-feed-task-toggle="${other.source}"]`);
+  await expectSource(other, first);
+  const search = async (row: typeof first) => {
+    await b.evaluate(openGlobalSearch);
+    await b.waitFor("document.activeElement === document.querySelector('[data-global-search]')");
+    await b.command("Input.insertText", { text: row.name }, b.sessionId);
+    const hit = `[data-global-search-hit][data-global-search-kind="source"][data-global-search-id="${row.source}"]`;
+    await b.waitFor(`document.querySelector('${hit}')?.checkVisibility()`, 15_000);
+    await b.click(hit);
+  };
+  await search(first);
+  await expectSource(first, other);
+  assert.equal(await b.evaluate("document.body.dataset.desktopSurface"), plugin);
+
+  // The live page refuses one request, then leaves the next in flight until its tab is closed.
+  const notice = `[...document.querySelectorAll('.mw-toast.is-visible')].some(node =>
+    node.checkVisibility() && node.innerText.includes(window.t.text('workbench.global-search.record-not-shown')))`;
+  await view.evaluate(`t403Reads.host.onOpenRecord(() => false); true`);
+  await search(other);
+  await b.waitFor(notice);
+  await b.waitFor(`!(${notice})`);
+  await view.evaluate(`t403Reads.host.onOpenRecord(request => new Promise(() => { window.waitingFor = request.id; })); true`);
+  await search(other);
+  await view.waitFor("window.waitingFor === " + JSON.stringify(other.source));
+  const tab = `[data-tab-kind="plugin"][data-plugin="${plugin}"]`;
+  await b.click(tab + " [data-tab-close]");
+  await b.waitFor(`!document.querySelector('${tab}') && !document.querySelector('[data-work-surface="${plugin}"] iframe[data-plugin-frame]')`);
+  assert.equal(await b.evaluate(notice), false);
+});
+
+test("91B-2 Feed: the list stays beside the article, opening turns the row's ring to read, and 忽略 steps the row out and is undone from the workbench's toast", { timeout: 120_000 }, async t => {
+  const b = await browser(t);
+  const service = createLocalFeedSourceService(b.store.db, b.projectId!);
+  const { source } = await service.register({ kind: "web_query", query: "reading", name: "Reading" });
+  const at = Date.now();
+  const [first, second, third] = ["Alpha note", "Bravo note", "Charlie note"].map((title, index) => service.feed.ingestItem({
+    source, externalId: title, title, summary: "", body: title, occurredAt: new Date(at - index * 60_000).toISOString(), attention: false,
+  }).item.item_id);
+  await page(b, t, 1440, 900);
+  const view = child(b);
+  const row = (id: string) => `[data-feed-item-id="${id}"][data-feed-entry-id]`;
+  await view.waitFor(`document.querySelector('${row(second!)}')?.checkVisibility()`);
+  assert.equal(await view.evaluate(`document.querySelector('${row(second!)} svg.mw-state-ring').dataset.mwState`), "unread");
+
+  // Opening marks the article read, and the row's ring says so in place; the list and its search stay beside the article.
+  await view.click(row(second!));
+  await view.waitFor(`document.querySelector('[data-feed-detail="${second}"]')?.checkVisibility()
+    && document.querySelector('${row(second!)} svg.mw-state-ring')?.dataset.mwState === 'read'`);
+  assert.equal(await view.evaluate(`[document.querySelector('[data-feed-search]'), document.querySelector('${row(first!)}'), document.querySelector('${row(third!)}')].every(node => node.checkVisibility())`), true,
+    "the column keeps its search and rows while an article is open");
+
+  // 忽略 asks nothing: the row leaves where it stood, the count follows and the keyboard lands on the row that took its place.
+  await view.click(`[data-feed-detail="${second}"] [data-feed-action=archive]`);
+  await view.waitFor(`!document.querySelector('${row(second!)}') && document.activeElement?.matches('${row(third!)}') && document.querySelector('[data-feed-detail="${second}"]')?.checkVisibility() === false`);
+  assert.equal(await view.evaluate("[...document.querySelectorAll('[data-feed-entry-id]')].filter(node => node.checkVisibility()).length"), 2);
+  const toast = "document.querySelector('[data-toast]')";
+  await b.waitFor(`${toast}?.textContent.includes('已忽略「Bravo note」') && ${toast}.querySelector('[data-toast-action]')`, 10_000);
+  const ignored = feedDatabaseOf(b.store.db, b.projectId!).prepare("SELECT disposition FROM feed_items WHERE item_id = ?").get(second) as { disposition: string };
+  assert.equal(ignored.disposition, "archived");
+
+  // 撤销 brings it back to Feed, in its place, with the keyboard on it.
+  await b.click("[data-toast-action]");
+  await view.waitFor(`document.activeElement?.matches('${row(second!)}')`);
+  assert.deepEqual(await view.evaluate("[...document.querySelectorAll('[data-feed-entry-id]')].filter(node => node.checkVisibility()).map(node => node.dataset.feedEntryTitle)"),
+    ["Alpha note", "Bravo note", "Charlie note"]);
+  const restored = feedDatabaseOf(b.store.db, b.projectId!).prepare("SELECT disposition FROM feed_items WHERE item_id = ?").get(second) as { disposition: string };
+  assert.equal(restored.disposition, "inbox", "restored to Feed, where it was");
+});
+
+test("91B-2 Feed: a saved message that is ignored and then undone from the toast is saved again, not put back in Feed", { timeout: 120_000 }, async t => {
+  const b = await browser(t);
+  const service = createLocalFeedSourceService(b.store.db, b.projectId!);
+  const { source } = await service.register({ kind: "web_query", query: "keeping", name: "Keeping" });
+  const kept = service.feed.ingestItem({ source, externalId: "kept", title: "Kept note", summary: "", body: "Kept note", occurredAt: new Date().toISOString(), attention: false }).item.item_id;
+  service.feed.setDisposition(b.projectId!, kept, "saved");
+  const disposition = () => (feedDatabaseOf(b.store.db, b.projectId!).prepare("SELECT disposition FROM feed_items WHERE item_id = ?").get(kept) as { disposition: string }).disposition;
+  await page(b, t, 1440, 900);
+  const view = child(b);
+  const row = `[data-feed-item-id="${kept}"][data-feed-entry-id]`;
+  await view.waitFor(`document.querySelector('${row}')?.dataset.feedEntryStatus === 'saved'`);
+  await view.click(row);
+  const ignore = `[data-feed-detail="${kept}"] [data-feed-action=archive]`;
+  // Opening also writes the read mark. Check that it kept the saved disposition before exercising the separate ignore/undo operation.
+  await view.waitFor(`document.querySelector('${ignore}')?.checkVisibility()
+    && document.querySelector('${row}')?.dataset.feedEntryRead === 'read'
+    && document.querySelector('${row}')?.dataset.feedEntryStatus === 'saved'`);
+  assert.equal(disposition(), "saved");
+  await view.click(ignore);
+  const toast = "document.querySelector('[data-toast]')";
+  await b.waitFor(`${toast}?.textContent.includes('已忽略「Kept note」') && ${toast}.querySelector('[data-toast-action]')`, 10_000);
+  assert.equal(disposition(), "archived");
+  await b.click("[data-toast-action]");
+  await view.waitFor(`document.activeElement?.matches('${row}') && document.querySelector('${row}')?.dataset.feedEntryStatus === 'saved'`);
+  assert.equal(disposition(), "saved", "back where it was");
+});
+
+test("P1-9 Feed runs native reportValidity before locking source forms inert on Save Settings and Add Source", { timeout: 120_000 }, async t => {
+  const b = await browser(t);
+  const service = createLocalFeedSourceService(b.store.db, b.projectId!);
+  const { source } = await service.register({ kind: "web_query", query: "initial-query", name: "Valid source" });
+  await page(b, t, 1440, 900);
+  const view = child(b);
+
+  // 1. Save Source Settings: clearing required name and clicking Save validates while non-inert and focuses the invalid input.
+  await view.click("[data-feed-rail-toggle]");
+  await view.click(`[data-feed-source-menu][open] [data-feed-task-toggle="${source.source_id}"]`);
+  await view.waitFor(`document.querySelector('[data-feed-workbench]')?.dataset.selectedSource === ${JSON.stringify(source.source_id)}`);
+  await view.click('button[data-feed-view="settings"]');
+  const configPanel = `[data-feed-task-config="${source.source_id}"]:not([hidden])`;
+  const nameField = `${configPanel} [data-source-config-field="name"]`;
+  const saveButton = `${configPanel} [data-source-config-save]`;
+  await view.waitFor(`document.querySelector('${nameField}')?.checkVisibility()`);
+  // Selecting the source reads the page again, and that read draws the settings anew: listen on the field that stays.
+  await view.waitFor("t403Reads.pending === 0");
+  await view.evaluate(`(() => {
+    const dialog = document.querySelector('[data-feed-sources-dialog]');
+    const panel = document.querySelector('${configPanel}');
+    const settings = panel.querySelector('[data-source-settings]');
+    const input = document.querySelector('${nameField}');
+    window.__p19Settings = { invalid: [], inertMutations: 0 };
+    input.addEventListener('invalid', () => {
+      window.__p19Settings.invalid.push({
+        inert: Boolean(input.closest('[inert]')),
+        busy: dialog.hasAttribute('aria-busy'),
+      });
+    });
+    const observer = new MutationObserver(() => { window.__p19Settings.inertMutations += 1; });
+    for (const node of [dialog, panel, settings]) observer.observe(node, { attributes: true, attributeFilter: ['inert', 'aria-busy'] });
+    window.__p19StopSettings = () => observer.disconnect();
+    input.value = '';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  })()`);
+  await view.waitFor(`document.querySelector('${saveButton}')?.disabled === false`);
+  await view.click(saveButton);
+  await view.waitFor("window.__p19Settings.invalid.length === 1");
+  const settingsResult = await view.evaluate<{ invalid: Array<{ inert: boolean; busy: boolean }>; inertMutations: number; valid: boolean; focused: boolean; stillInert: boolean }>(`(() => {
+    window.__p19StopSettings();
+    const input = document.querySelector('${nameField}');
+    const invalid = [...window.__p19Settings.invalid];
+    return {
+      invalid,
+      inertMutations: window.__p19Settings.inertMutations,
+      valid: input.checkValidity(),
+      focused: document.activeElement === input,
+      stillInert: Boolean(input.closest('[inert]')),
+    };
+  })()`);
+  assert.deepEqual(settingsResult.invalid, [{ inert: false, busy: false }], "reportValidity must fire before inert/aria-busy");
+  assert.equal(settingsResult.inertMutations, 0, "invalid Save Settings click must not toggle inert or aria-busy");
+  assert.equal(settingsResult.valid, false);
+  assert.equal(settingsResult.focused, true, "Chromium must focus the invalid required field");
+  assert.equal(settingsResult.stillInert, false);
+
+  // 2. Add Source: both clicking Add Source and dispatching submit validate while non-inert and focus the required URL input.
+  await view.click("[data-feed-sources-close]");
+  await view.waitFor("document.querySelector('[data-feed-sources-dialog]')?.hidden === true");
+  await view.click("[data-feed-rail-toggle]");
+  await view.click(railAdd);
+  await view.waitFor("document.querySelector('[data-feed-choose-kind=\"source:custom-rss\"]')?.checkVisibility()");
+  await view.click('[data-feed-choose-kind="source:custom-rss"]');
+  const urlField = '[data-feed-add-form] [data-feed-setup-kind="source:custom-rss"] [data-feed-field="feed_url"]';
+  await view.waitFor(`document.querySelector('${urlField}')?.checkVisibility()`);
+  await view.evaluate(`(() => {
+    const dialog = document.querySelector('[data-feed-sources-dialog]');
+    const form = document.querySelector('[data-feed-add-form]');
+    const input = document.querySelector('${urlField}');
+    window.__p19Add = { invalid: [], inertMutations: 0 };
+    input.addEventListener('invalid', () => {
+      window.__p19Add.invalid.push({
+        inert: Boolean(input.closest('[inert]')),
+        busy: dialog.hasAttribute('aria-busy'),
+      });
+    });
+    const observer = new MutationObserver(() => { window.__p19Add.inertMutations += 1; });
+    for (const node of [dialog, form]) observer.observe(node, { attributes: true, attributeFilter: ['inert', 'aria-busy'] });
+    window.__p19StopAdd = () => observer.disconnect();
+  })()`);
+  await view.click("[data-feed-source-register]");
+  await view.waitFor("window.__p19Add.invalid.length === 1");
+  assert.equal(await view.evaluate(`document.activeElement === document.querySelector('${urlField}')`), true);
+
+  // Direct submit event exercises the submit handler's own reportValidity() path before beginSourceOperation.
+  await view.evaluate(`(() => {
+    document.querySelector('[data-feed-source-register]').focus();
+    document.querySelector('[data-feed-add-form]').dispatchEvent(new SubmitEvent('submit', { bubbles: true, cancelable: true }));
+  })()`);
+  await view.waitFor("window.__p19Add.invalid.length === 2");
+  const addResult = await view.evaluate<{ invalid: Array<{ inert: boolean; busy: boolean }>; inertMutations: number; valid: boolean; focused: boolean; stillInert: boolean }>(`(() => {
+    window.__p19StopAdd();
+    const input = document.querySelector('${urlField}');
+    const invalid = [...window.__p19Add.invalid];
+    return {
+      invalid,
+      inertMutations: window.__p19Add.inertMutations,
+      valid: input.checkValidity(),
+      focused: document.activeElement === input,
+      stillInert: Boolean(input.closest('[inert]')),
+    };
+  })()`);
+  assert.deepEqual(addResult.invalid, [{ inert: false, busy: false }, { inert: false, busy: false }]);
+  assert.equal(addResult.inertMutations, 0, "invalid Add Source submission must not toggle inert or aria-busy");
+  assert.equal(addResult.valid, false);
+  assert.equal(addResult.focused, true, "submit handler must focus the invalid required URL input");
+  assert.equal(addResult.stillInert, false);
+
+  // Confirm no server-side mutation occurred from either invalid submission.
+  const rows = feedDatabaseOf(b.store.db, b.projectId!).prepare("SELECT source_id, name FROM feed_sources").all() as Array<{ source_id: string; name: string }>;
+  assert.deepEqual(rows, [{ source_id: source.source_id, name: "Valid source" }]);
 });

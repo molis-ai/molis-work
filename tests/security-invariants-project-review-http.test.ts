@@ -38,10 +38,10 @@ function notePlugin() {
       input_schema: { type: "object", properties: { id: { type: "string" }, version: { type: "number" }, text: { type: "string" } },
         required: ["id", "version", "text"] } } }, async (caller, input: { id: string; version: number; text: string }) => {
     await wait?.();
-    return ports(caller.project_id).transaction(() => caller.beforeEffect(), tx => {
+    return ports(caller.project_id).transaction(tx => {
       const changes = tx.run("UPDATE review_notes SET accepted=? WHERE id=? AND revision=? AND accepted IS NULL",
         [input.text, input.id, input.version]).changes;
-      if (changes !== 1 && changes !== 1n) throw new ActionError("actions.conflict", "Original note changed");
+      if (changes !== 1 && changes !== 1n) throw new ActionError("actions.conflict", "Original note changed", { text_key: "" });
       return { id: input.id, text: input.text };
     });
   });
@@ -53,7 +53,7 @@ function notePlugin() {
     holdNextRead = undefined;
     await pending?.();
     const row = ports(caller.project_id).get("SELECT id, body, revision, accepted FROM review_notes WHERE id=?", [request_id]);
-    if (!row) throw new ActionError("actions.missing", "Missing note");
+    if (!row) throw new ActionError("actions.missing", "Missing note", { text_key: "" });
     const offer = { target: { subject: { kind: "note", id: String(row.id) }, version: String(row.revision) },
       request: { summary: String(row.body), requirements: [], approver: { kind: "person" },
         choices: [{ id: "accept", label: { literal: "Approve note" }, availability: row.accepted === null ? { available: true }
@@ -188,7 +188,7 @@ test("APR-17/18 S-17 the real Web and management MCP reach one original review i
   fixture.nextRead(async () => {
     readStarted();
     await resumeOriginalRead;
-    throw new ActionError("actions.missing", "The original pending request is closed");
+    throw new ActionError("actions.missing", "The original pending request is closed", { text_key: "" });
   });
   const originalRead = env.web.post<ReviewRequest>(prefix() + "/request", { reference: webReview.reference });
   const completed = Promise.allSettled([originalRead]);
@@ -308,7 +308,7 @@ function signedNotesReview() {
   view.request.summary = row.body;
   view.commands.accept = { id: row.id, revision: row.revision, accepted: row.body };
   return view;`,
-      "fixture.notes.accept": `await services.database.transaction(() => caller.beforeEffect(), tx => {
+      "fixture.notes.accept": `await services.database.transaction(tx => {
     tx.run("INSERT INTO fixture_review_audit VALUES (?)", [input.id]);
     const { changes } = tx.run("UPDATE fixture_review_notes SET accepted=? WHERE id=? AND revision=? AND accepted IS NULL", [input.accepted, input.id, input.revision]);
     if (Number(changes) !== 1) throw new Error("The note changed");
@@ -355,7 +355,7 @@ test("APR-17/18 S-17 an installed code package commits its review and project wr
 }, async t => {
   let authorized = true;
   const env = await openTestHome(t, { assertAccountCurrent() {
-    if (!authorized) throw new ActionError("actions.forbidden", "The original person lost access");
+    if (!authorized) throw new ActionError("actions.forbidden", "The original person lost access", { text_key: "" });
   } }), project = await env.createProject("Signed review");
   const pid = project.project_id, reference = project.reference, caller = person(pid), client = env.host.actionClient(reference);
   await removeGoals(env, pid);

@@ -22,7 +22,7 @@ const sectionOf = (html: string, id: string) => {
 
 test("UIC-04: the board has a composer section with every state on one attribute", () => {
   const composer = sectionOf(board(), "composer");
-  assert.equal(composer.match(/class="mw-composer" data-slot="composer"/g)?.length, 18, "ten states, the two at rest in one row and the six lines above the box");
+  assert.equal(composer.match(/class="mw-composer" data-slot="composer"/g)?.length, 19, "eleven states (one carrying a one-round folder), the two at rest in one row and the six lines above the box");
   // BCD-01 BCD-11: the line above the box sits before the box, read-only marks the shell, and the narrow and at-rest boxes carry it too.
   const notices = composer.match(/data-notice="(readonly|info)"[^]*?<div class="mw-composer__notice"[^>]*data-tone="\1"[^]*?<div class="mw-composer__box">/g) ?? [];
   assert.equal(notices.length, 6);
@@ -56,9 +56,7 @@ test("UIC-04: the board has a composer section with every state on one attribute
   const english = withPageText("en", [], renderPrimitiveCatalog);
   const text = sectionOf(english, "composer").replace(/访谈记录\.docx|首页草图\.png|年度报告\.pdf/g, "");
   assert.doesNotMatch(text, /\p{Script=Han}/u);
-  // The board still shows the microphone (a product page draws it only once it takes voice, user 11-08): first in the end group,
-  // aria-disabled so it keeps its focus stop and says why, never `disabled`.
-  assert.match(composer, /<div class="mw-composer__end"><button(?![^>]* disabled\b)(?=[^>]*aria-disabled="true")[^>]*aria-label="语音输入（还没有接上）"[^>]*>(?:(?!<\/button>).)*href="#icon-mic"/s, "the microphone holds its place first in the end group, unavailable and saying why");
+  assert.match(composer, /<div class="mw-composer__end"><button(?![^>]*(?: disabled\b|aria-disabled))[^>]*aria-label="语音输入"[^>]*>(?:(?!<\/button>).)*href="#icon-mic"/s, "the microphone is the first of the end group and can be pressed (120-2)");
   assert.match(sectionOf(english, "composer"), /<h2>Composer<\/h2>/);
 });
 

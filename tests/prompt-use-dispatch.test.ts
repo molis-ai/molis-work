@@ -1,6 +1,6 @@
 import { newCallId } from "@molis-ai/molis-work-kernel";
 import { promptDispatch } from "../horizontal/agent-host/dist/model-dispatch.js";
-import { TOOL_PROMPTS, toolReply } from "../horizontal/agent-host/dist/tool-prompts.js";
+import { TOOL_PROMPTS, toolReply } from "../horizontal/agent-host/dist/gateway-prompts.js";
 import { fencedMaterialText, joinMaterialText, MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, TASK_POINTER } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -10,12 +10,13 @@ import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import assert from "node:assert/strict";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { draftText, homeAgentDefinitions, homePrompts, preparePrompt, type HostTextRequestOptions } from "@molis-ai/molis-work-app-local-host";
+import { homeAgentDefinitions, homePrompts, preparePrompt, type HostTextRequestOptions } from "@molis-ai/molis-work-app-local-host";
 import { createPluginModelPort } from "../apps/local-host/dist/plugin-model-service.js";
 import { pluginPrompts, registerPluginAgentDefinitions } from "../apps/local-host/dist/plugin-instructions.js";
 import { createHostSessionsSuggester } from "../apps/local-host/dist/sessions-ports.js";
@@ -80,7 +81,7 @@ for (const entry of ["plugin model", "Host session suggestion"]) test(`${entry} 
   t.after(stop);
   const port = createPluginModelPort(platform, () => pluginPrompts(probe.definition));
   const suggest = createHostSessionsSuggester(home, () => async (data, options) => ({
-    value: await send(data, options), configuredModel: "test", state: "completed", reportedModels: [], usage: [],
+    value: await send(data, options), configuredModel: "test", state: "completed", reportedModels: [], usage: [], attempts: [],
     run_ref: { kind: "run", id: "fixture", revision: 1 }, validateResult() {},
   }))()!;
   const call = () => {
@@ -107,11 +108,10 @@ for (const entry of ["plugin model", "Host session suggestion"]) test(`${entry} 
   assert.deepEqual([checks, sent, uses()], [2, 3, 3]);
 });
 
-test("a draft counts at the last check before HTTP, including a failed answer, never during earlier checks", async t => {
+test("a plugin's model call counts at the last check before HTTP, including a failed answer, never during earlier checks", async t => {
   const f = await modelRuntimeFixture(t);
-  const plugin = { plugin_id: f.probe.id, declaration: f.probe.definition };
-  const input = { purpose: "Summarize", material: "Draft material", prompt: f.probe.instruction.prompt_id, model_selection: f.selection };
-  const uses = () => homePrompts(f.home).uses(`${plugin.plugin_id}/${input.prompt}`).length;
+  const prompt = f.probe.instruction, model = createPluginModelPort(testPluginPlatformHome(f.home, () => undefined), () => [prompt]);
+  const uses = () => homePrompts(f.home).uses(`${f.probe.id}/${prompt.prompt_id}`).length;
   let checks = 0, atSend = 0, refuse = -1, failed = false;
   const seen: number[] = [];
   f.answer(async () => {
@@ -121,18 +121,17 @@ test("a draft counts at the last check before HTTP, including a failed answer, n
   });
   const ask = () => {
     checks = 0;
-    return draftText({ homeDirectory: f.home }, input, { plugin, beforeDispatch: () => {
-      if (++checks === refuse) throw new Error("revoked");
-    } });
+    return model.complete(f.probe.id, { prompt_id: prompt.prompt_id, data: "Draft material" }, { origin: person(f.probe.permissions, f.project.project_id), selection: f.selection, signal: new AbortController().signal,
+      beforeDispatch: async () => { if (++checks === refuse) throw new ActionError("actions.forbidden", "revoked", { text_key: "common.error.forbidden" }); } });
   };
   assert.equal((await ask()).text, "sent");
   assert.ok(atSend >= 2, "the real Host rechecks this request");
   assert.deepEqual([seen, uses()], [[1], 1]);
   refuse = atSend;
-  await assert.rejects(ask(), /revoked/);
+  await assert.rejects(ask(), { code: "actions.forbidden" });
   assert.deepEqual([f.requests.length, uses()], [1, 1]);
   refuse = -1; failed = true;
-  await assert.rejects(ask(), { status: 400 });
+  await assert.rejects(ask(), { code: "plugin.model_failed" });
   assert.deepEqual([seen, uses()], [[1, 2], 2]);
 });
 
@@ -172,13 +171,13 @@ test(`a paged instruction is used only when its own text reaches a model request
   t.after(async () => { await adapter.close(); await rm(home, { recursive: true, force: true }); });
   const owner = { project_id: "notes", plugin_id, install_id: "fixture", actor_id: "person" };
   const directory = { canonical_path: home, realpath_verified: true };
-  const session = await adapter.createSession({ ...owner, directory, title: "Read a source" });
+  const session = await adapter.createSession({ ...owner, title: "Read a source" });
   const run = await host.start("prologue", { ...owner, directory, session, role_id: "reader", task: "Read notes. Quoted text: " + MATERIALS_NOTICE.body,
     text_materials: [
       { material_id: id, title, ...evidence, instruction_prompt_id: guide.prompt_id, ...(mode === "explicit" ? { read_by_range: true as const } : {}) },
       { material_id: mode === "sibling id" ? "notes.1" : "extra", title, ...evidence, instruction_prompt_id: unused.prompt_id, read_by_range: true },
     ] },
-    { authorizedDirectories: [home], prompts, manifest: { directory_input_port: "project", roles: [{ role_id: "reader", name: "Read", prompts: ["reader"] }] } });
+    { authorizedDirectories: [home], prompts, manifest: { directory_input_port: "project", roles: [{ role_id: "reader", name: "Read", prompts: ["reader"], host_tools: ["read-file"] }] } });
   const view = await new Promise<AgentRunView>(resolve => {
     const off = adapter.observe(run.ref, value => {
       if (["completed", "failed", "cancelled", "stopped"].includes(value.phase)) { queueMicrotask(() => off()); resolve(value); }
@@ -225,11 +224,11 @@ test("a paged task keeps exact attribution when the next run first reads its not
   t.after(async () => { await runtime.adapter.close(); await rm(home, { recursive: true, force: true }); });
   const owner = { project_id: "notes", plugin_id, install_id: "fixture", actor_id: "person" };
   const directory = { canonical_path: home, realpath_verified: true };
-  const session = await runtime.adapter.createSession({ ...owner, directory, title: "Read from an earlier task" });
+  const session = await runtime.adapter.createSession({ ...owner, title: "Read from an earlier task" });
   const start = async ({ text, ...marks }: typeof request) => {
     const call_id = newCallId();
     const run = await runtime.host.start("prologue", { ...owner, directory, session, role_id: "reader", task: text, ...marks },
-      { call_id, authorizedDirectories: [home], prompts, manifest: { directory_input_port: "project", roles: [{ role_id: "reader", name: "Read", prompts: ["reader"] }] } });
+      { call_id, authorizedDirectories: [home], prompts, manifest: { directory_input_port: "project", roles: [{ role_id: "reader", name: "Read", prompts: ["reader"], host_tools: ["read-file"] }] } });
     assert.equal(run.frozen.call_id, call_id);
     const view = await new Promise<AgentRunView>(resolve => {
       const off = runtime.adapter.observe(run.ref, value => {

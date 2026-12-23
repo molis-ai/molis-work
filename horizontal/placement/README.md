@@ -1,75 +1,73 @@
-# 放置服务
+# Placement service
 
-对象放在哪里（个人空间或某个项目）、谁能看到、和哪些工作有关，以及怎样移动、复制、转成别的内容。需求与语义见 [specs/archive/work-placement/spec.md](../../specs/archive/work-placement/spec.md)。
+Where an object lives (the personal space or a project), who can see it, which work it relates to, and how to move it, copy it or turn it into other content.
 
-包名：`@molis-ai/molis-work-service-placement`。工作区内部包，通过仓库构建和 Host 装配使用。
+Package name: `@molis-ai/molis-work-service-placement`. A workspace-internal package, used through the repository build and Host assembly.
 
-## 一次典型调用
+## A typical call
 
-用户在项目 Q4 里把个人空间的一篇文档“用于项目”：Host 的 `placement.link` 系统动作交给 `PlacementService.link`。服务按位置索引找到文档现在在哪个分区，用本机用户在那个分区的权限向 Pages 的对象读取器（`pages.subject.read`）确认它存在，再在自己的 Context Ledger 分区记一条 `placement.used_in` 关系。项目首页经 `placement.related` 列出它；读取时总是回到 Pages，文档删除后显示“原对象已删除”。
+The person publishes a document in the personal space to project Q4. The Host's `placement.publish` hands over to `PublishingService`. The service calls Pages' fixed action to get one version, records in the personal space's `push_targets` who it was sent to, gives Q4 the grant to read this version, and then registers a reference in Q4. Q4's directory lists it through `placement.references`, and opening it reads only this version. If the original is later changed or deleted, this version still opens as before, until the person withdraws it.
 
-## 从哪里读代码
+## Where to read the code
 
-公开入口是 [src/index.ts](src/index.ts)。生产调用使用包名；下列链接用于定位实现，不是深层导入示例。
+The public entry is [src/index.ts](src/index.ts). Production calls use the package name; the links below locate the implementation and are not examples of deep imports.
 
-| 文件 | 用途 |
+| File | Purpose |
 | --- | --- |
-| [src/index.ts](src/index.ts) | `PlacementService` 保留描述、关联、移动恢复与位置索引；同文件函数处理 Goal 查询、复制/转成与位置显示，操作仍绑定原实例的读取与提交 |
+| [src/index.ts](src/index.ts) | `PlacementService`, carry/move settlement (`CarrySettling`, `CARRY_RETRY_MS`), and `placementRelationsFor` |
+| [src/operations.ts](src/operations.ts) | `PlacementScope` / `PlacementPorts`, `readPlacementIn`, attachment relations, `describePlacement`, `copyPlacement`, `convertPlacement`, `discoverConvertTargets`, `listConvertTargets`, `prepareCarriedKeptVersions`, `carryObjectKeptVersions`, and location display helpers |
+| [src/publishing.ts](src/publishing.ts) | `PublishingService` (batch 111) and the four publishing tables (`PUBLISHING_SCHEMA_SQL`, `publishingTargets`, `publishingReferences`, `publishingRows`, `publishedVersionUuids`) |
+| [src/project-copy.ts](src/project-copy.ts) | `projectCopyIdentities`, `createProjectCopyJournal`, `previewProjectCopy`, and `executeProjectCopy` |
 
-| [src/publishing.ts](src/publishing.ts) | `PublishingService`（第 111 批）：把个人空间的一版发布给项目、发新版、换版、只读打开、另存、撤回，以及中途退出或别的设备记下后的续做 |
-| [src/publishing-store.ts](src/publishing-store.ts) | 发布的四张表：个人空间记「发给了谁」，项目记「引用和可选的各版」；在本人设备之间的同步由 Host 接（`apps/local-host/src/publishing-replica.ts`） |
-| [src/project-copy-preview.ts](src/project-copy-preview.ts) | `previewProjectCopy`：从公开 owner 端口读取已选择项目及明确依赖，给出无正文预览和确认指纹 |
-| [src/project-copy-identity.ts](src/project-copy-identity.ts) | `projectCopyIdentities`：从持久操作身份确定独立的新项目及对象身份 |
+The contracts are in `@molis-ai/molis-work-contracts/services/placement` (system actions) and `@molis-ai/molis-work-contracts/platform/actions` (the placement protocol that plugins implement: it discovers move and copy actions by input type; the type ids are `molis.placement.move.input.v1`, `molis.placement.move.output.v1`, `molis.placement.copy.input.v1` and `molis.placement.copy.output.v1`, and the constants are in `packages/contracts/src/platform/placement-review-types.ts`). The Host wiring is in [apps/local-host/src/placement-actions.ts](../../apps/local-host/src/placement-actions.ts). Plugins declare placement actions by `input_type`; there is no action named `molis.placement.move/copy.v1`, and the action names look like `pages.placement.move` and `pages.placement.copy` (see the action declarations in each plugin's Manifest).
 
-合同在 `@molis-ai/molis-work-contracts/services/placement`（系统动作）和 `@molis-ai/molis-work-contracts/platform/actions`（插件实现的放置协议：按输入类型发现移动、复制动作，类型 id 是 `molis.placement.move.input.v1`、`molis.placement.move.output.v1`、`molis.placement.copy.input.v1`、`molis.placement.copy.output.v1`，常量在 `packages/contracts/src/platform/placement.ts:11-14`）。Host 装配在 [apps/local-host/src/placement-actions.ts](../../apps/local-host/src/placement-actions.ts)。（2026-11-08 审计更正：原写作「插件实现的放置协议 `molis.placement.move/copy.v1`」；现行没有名为 `molis.placement.move/copy.v1` 的动作——插件按 `input_type` 声明放置动作，动作名形如 `pages.placement.move`、`pages.placement.copy`（见各插件 Manifest 的动作声明）。）
+## Wiring and boundaries
 
-## 接入与边界
+A plugin that declares an object reader can be described and linked. A plugin that declares the move and copy protocol actions can move and copy. A plugin that declares a workflow content station `receive` can be a destination for "convert". Neither the Host nor this service needs to change.
 
-插件声明对象读取器即可被描述和关联；声明移动、复制协议动作即可移动、复制；声明工作流内容站 `receive` 即可作为“转成”的去处。Host 与本服务都不改。
+Workspace dependencies: `@molis-ai/molis-work-contracts` and `@molis-ai/molis-work-plugin-sdk` (only `canonicalJsonText` and `compareCodeUnits`).
 
-工作区依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-plugin-sdk`（只取 `canonicalJsonText`、`compareCodeUnits`）。
+## Local development
 
-## 本地开发
-
-以下命令在**仓库根目录**执行，使用 Node.js 24+ 与仓库配置的 pnpm。首次准备运行 `pnpm install --frozen-lockfile` 和 `pnpm build`；之后可单独检查此包。
+Run these commands from the **repository root**, with Node.js 24+ and the pnpm the repository configures. For first-time setup run `pnpm install --frozen-lockfile` and `pnpm build`; after that you can check this package on its own.
 
 ```bash
 pnpm --filter @molis-ai/molis-work-service-placement typecheck
 pnpm --filter @molis-ai/molis-work-service-placement build
 ```
 
-## 开发要求
+## Development requirements
 
-- 负责：按对象身份说明位置、访问范围、关联和打开位置；用于项目（关联）与移除；移动后的位置索引；复制与转成的来源记录；经协议调用插件的移动、复制与接收。
-- 不负责：插件的存储与业务规则、对象正文（永远向所有者读取）、Goal 事实、权限的授予、可信身份的来源。
-- 公开入口：`@molis-ai/molis-work-service-placement`（`src/index.ts`，经 `dist` 导出，不深入 `src/` 导入）；合同 `@molis-ai/molis-work-contracts/services/placement`。
-- 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-plugin-sdk`（只取复制预览指纹用的 `canonicalJsonText` 和排序用的 `compareCodeUnits`）。方向：只依赖合同和公开 SDK；关系存储、位置列表与按位置打开的动作客户端由 Host 注入（[包边界规则](../../docs/system/PACKAGE-BOUNDARIES.md)第 1 节）。
-- 不变量：
-  - Host 每次调用创建保留原信号和同步授权检查的服务端口；关系、标题缓存与跨 owner 目标提交在各自实际写点复查。共享服务不保存可覆盖的当前 caller，已知部分提交保留供人核对。
-  - 对象正文与是否存在只向所有者读取；本服务只保存自己记下的关系与最近见过的标题（缓存）。
-  - 工作台卡片准备借同一描述动作，只用准确原读者，不跟随已移动的源分区，也不记读取标题和 Home 归属。确认仍经 `placement.link` 或 `placement.convert`；交给只使用已核对的当前项目接收方，产物由同提供方的读者核实后才记派生关系。已知接收方可能已提交但回执丢失时，用户需要先核对。
-  - 「挂到…」这类由目标的主人保存的对象—目标关系，按各动作的 `placement_relation` 声明在目录里找（列出、挂上、取下、候选、建成五个角色），只认平台形状的部分（`definePlacementRelationAction`，类型 `molis.placement.relation.v1.<角色>`），可挂的种类是 `list` 角色写的 `target.kind`，不按能力 id、不点插件名；没有可用的 `list` 就没有这个关联，缺别的角色那个操作就是 `placement.target_unavailable`；一个关联被不止一个可用的提供方声明、或两个关联落在同一种类上时，所有操作都是 `placement.relation_ambiguous`（PG-032，第 44 批 C1）。挂上与建成带上本人读到的标题与版本（`read`），由主人决定记不记；建成的目标在结果的第一个。
-  - 移动保持对象身份，旧引用经位置索引找到新位置；移入某项目时，指向该项目的“用于项目”关系自动去掉。
-  - 移动、复制与移回原处只选择唯一可用的匹配动作；多个匹配时报 `placement.target_unavailable`，`kind: conflict`，`details.actions` 列出冲突动作，不调用任一方或写放置账本。只执行移动/复制时不解析另一协议；描述会检查两者。payload 转换只在目标创建成功且原调用控制允许后缓存源标题。
-  - 删除与读不到分开：所有者报 `not_found` 才是“原对象已删除”，其余是“暂时读不到”并带原因。
-  - 改变位置与访问范围的动作只对本机用户开放；助理和工作流只能读取描述。
-- 改动后必跑：`node scripts/run-tests.mjs tests/work-placement-restart.test.ts tests/work-placement.test.ts tests/placement-relation.test.ts tests/placement-relation-declarations.test.ts tests/placement-provider-ambiguity.test.ts`
+- Owns: describing location, access scope, links and open location by object identity; "used for a project" (links) and removing it; the location index after a move; the source records of copy and convert; calling plugins' move, copy and receive through the protocol.
+- Does not own: plugin storage and business rules, object body text (always read from the owner), Goal facts, granting permissions, and the source of trusted identity.
+- Public entry: `@molis-ai/molis-work-service-placement` (`src/index.ts`, exported through `dist`; do not deep-import into `src/`); contract `@molis-ai/molis-work-contracts/services/placement`.
+- Depends on: `@molis-ai/molis-work-contracts`, `@molis-ai/molis-work-plugin-sdk` (only `canonicalJsonText`, used for the copy preview fingerprint, and `compareCodeUnits`, used for sorting). Direction: depends only on the contracts and the public SDK; the relation store, the location list and the action client that opens by location are injected by the Host ([package boundary rules](../../docs/system/PACKAGE-BOUNDARIES.md) section 1).
+- Invariants:
+  - On every call the Host creates a service port that keeps the original signal and the synchronous grant check. Relations, the title cache and cross-owner target commits are rechecked at their own actual write points. A shared service does not keep an overwritable current caller, and a known partial commit is kept for a person to check.
+  - Object body text and whether it exists are read only from the owner; this service stores only the relations it records itself and the titles it saw most recently (a cache).
+  - The workbench card preparation borrows the same describe action, uses only the exact original reader, does not follow a source partition that has been moved, and does not record the read title or the Home ownership. Confirmation still goes through `placement.link` or `placement.convert`. A handover uses only the receiver of the current project that was checked, and the derived relation is recorded only after a reader from the same provider verifies the product. When a known receiver may have committed but its receipt was lost, the person needs to check first.
+  - An object-to-target relation such as "attach to..." that the target's owner stores is found in the catalog by each action's `placement_relation` declaration (five roles: list, attach, detach, candidates, create). It accepts only the platform-shaped part (`definePlacementRelationAction`, type `molis.placement.relation.v1.<role>`). The kinds that can be attached are the `target.kind` written by the `list` role. It does not go by action id and does not name a plugin. Without a usable `list` there is no such relation, and when another role is missing that operation is `placement.target_unavailable`. When a relation is declared by more than one usable provider, or two relations land on the same kind, every operation is `placement.relation_ambiguous` (PG-032, batch 44 C1). Attach and create carry the title and version the person read (`read`), and the owner decides whether to record them. The created target comes first in the result.
+  - A move keeps the object identity, and an old reference finds the new location through the location index. When an object moves into a project, the "used for a project" relation pointing to that project is removed automatically.
+  - Move, copy and move back to the original place select only the single usable matching action. When more than one matches, it reports `placement.target_unavailable` with `kind: conflict` and `details.actions` listing the conflicting actions, and calls neither and writes no placement ledger. When it runs only a move or copy, it does not resolve the other protocol; describe checks both. A payload conversion caches the source title only after the target is created successfully and the original call control allows it.
+  - Deleted and unreadable are kept apart: only when the owner reports `not_found` is it "the original object has been deleted"; anything else is "temporarily unreadable" and carries the reason.
+  - Actions that change location and access scope are open only to the local person; the assistant and workflows may read the description only.
+- Run after a change: `node scripts/run-tests.mjs tests/work-placement-restart.test.ts tests/work-placement.test.ts tests/placement-relation.test.ts tests/placement-relation-declarations.test.ts tests/placement-provider-ambiguity.test.ts tests/call-budget.test.ts tests/security-invariants-sync-outbound-scan.test.ts`
 
-- 项目复制预览改动另跑：`node scripts/run-tests.mjs tests/security-invariants-project-copy-preview.test.ts tests/security-invariants-project-copy.test.ts`。
-- 相关手册：[specs/archive/work-placement/spec.md](../../specs/archive/work-placement/spec.md)；通用要求见 [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../docs/system/DEVELOPMENT-REQUIREMENTS.md)。
+- Run separately for project copy preview changes: `node scripts/run-tests.mjs tests/security-invariants-project-copy-preview.test.ts tests/security-invariants-project-copy.test.ts`.
+- Related handbooks: [docs/SSOT-MATRIX.md](../../docs/SSOT-MATRIX.md); for the general requirements see [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../docs/system/DEVELOPMENT-REQUIREMENTS.md).
 
-## 进一步阅读
+## Further reading
 
-- [职责与接入说明](../../docs/SSOT-MATRIX.md)
+- [Responsibilities and wiring](../../docs/SSOT-MATRIX.md)
 
 
-上述状态用于追踪架构实现范围；当前行为以本包公开入口、调用方和对应测试为准。
+The status above tracks the architecture implementation scope; the current behavior is defined by this package's public entry, its callers and the matching tests.
 
-项目复制预览只证明传入的 owner 端口：不把缺失端口当成没有数据，不替 Host 宣称整项目覆盖。明确依赖缺失、owner 不可用或指向未勾选项目时保留阻塞原因，确认拒绝；有环的已读依赖去重。确认重新读取全部根记录（包括原本为空的项目）及依赖，原件新增、删除或修改均要求重新预览。正文保持在服务端，不进入预览视图；`savedBytes` 仅为保存图的 JSON 字节，不冒充附件总量或云端容量。资产与依赖的条数、字节数不设上限（第 113 批删去 50,000 条 / 512 MiB）；只保留嵌套深度 100 的栈深底线，超深拒绝而不截断。
+Project copy preview proves only the owner ports passed in: a missing port is not treated as no data, and it does not claim whole-project coverage on the Host's behalf. When an explicit dependency is missing, an owner is unavailable, or a dependency points to a project that was not selected, the blocking reason is kept and confirmation is refused; dependencies already read that form a cycle are deduplicated. Confirmation rereads all root records (including projects that were empty) and their dependencies, and any addition, deletion or change in the original requires a new preview. Body text stays on the server and does not enter the preview view; `savedBytes` is only the JSON bytes of the saved graph, and does not stand in for the total attachment size or cloud capacity. There is no upper limit on the number of assets and dependencies or on bytes (batch 113 removed 50,000 items / 512 MiB); only a stack-depth floor of nesting depth 100 stays, and anything deeper is refused rather than truncated.
 
-映射由可信源空间、目标空间和持久操作身份共同确定，重试相同，不同账号、项目、操作或 kind 隔离。生成映射不代表操作已持久化，也不授予同步、运行或审批权限；持久回执、全部 owner、提交编排与用户入口仍须另行接通。
+The mapping is determined jointly by the trusted source space, the target space and the durable operation identity. A retry gives the same result, and a different account, project, operation or kind is isolated. Generating the mapping does not mean the operation has been persisted, and it grants no sync, run or approval permission; the durable receipt, all the owners, commit orchestration and the entry for people still have to be wired up separately.
 
-`createProjectCopyJournal` 通过注入的原子条件文档保存格式 v1 的本机回执：确认指纹、稳定身份、目标内容摘要、owner 提交及项目发布阶段，不保存源正文或授权。旧格式、错空间和同操作不同计划拒绝，不作转换。`executeProjectCopy` 先保存完整计划，再调用目标 owner；迟到 ACK 可沿同一身份幂等重放。新尝试令牌立即使旧尝试失效，目标工厂必须把检查接入 owner 的最终事务，异步准备/发布必须在等待后重检。准备阶段不可创建可见项目，全部内容提交前不能发布。已完成请求直接返回原回执，不覆盖后来独立编辑。当前 Host 仅提供个人 Home 回执适配器；实际项目文件暂存、全部 owner 与 HTTP/UI 装配尚未完成。
+`createProjectCopyJournal` saves a format v1 local receipt through an injected atomic conditional document: the confirmation fingerprint, stable identities, the target content digest, the owner commit and the project publish stage. It saves no source body text or grants. An old format, a wrong space, and a different plan for the same operation are refused and never converted. `executeProjectCopy` first saves the complete plan and then calls the target owner; a late ACK can be replayed idempotently along the same identity. A new attempt token at once invalidates the old attempt, the target factory must wire the check into the owner's final transaction, and asynchronous prepare / publish must recheck after waiting. The prepare stage cannot create a visible project, and nothing can be published before all content is committed. A completed request returns the original receipt directly and does not overwrite a later independent edit. At present the Host provides only the personal Home receipt adapter; the actual project file staging, all the owners and the HTTP/UI assembly are not finished.
 
 ## Candidate lookup
 

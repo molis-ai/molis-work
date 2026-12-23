@@ -10,8 +10,8 @@ const chrome = sharedGoalChrome();
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { CODING_COMPOSER, CODING_READONLY_READY, CODING_SEND_READY, CODING_TAKEN, CODING_MODEL, CODING_MODELS_LISTED, codingSetting } from "./fixtures/coding-composer.js";
 import { reviewEvidenceUrl, shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
-import { withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
-import { asideReply } from "./fixtures/ending-review.js";
+import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
+import { asideReply } from "./fixtures/background-calls.js";
 
 /** One streamed Anthropic-format model turn: text, or one tool call. */
 function turn(text: string, tool?: { name: string; input: object }): string {
@@ -76,7 +76,7 @@ async function openCoding(t: TestContext, ask: object) {
   const barFill = (selector: string, value: string) => b.evaluate(setValue(selector, value));
   await command("Emulation.setDeviceMetricsOverride", { width: 1360, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
   await b.navigate(() => command("Page.navigate", { url: `${b.origin}/projects/${b.projectId}/` }, sessionId));
-  await b.click('.navigator-project-settings');
+  await b.click('[data-project-panel] [data-directory-open=project-settings]');
   await b.waitFor("!!document.querySelector('[data-directory-panel=project-settings] [data-settings-section=workspaces]')");
   await b.click('[data-directory-panel=project-settings] [data-settings-section=workspaces]');
   await b.waitFor("!!document.querySelector('[data-directories-add]') && document.querySelector('[data-project-directories]')?.dataset.state==='ready'");
@@ -442,18 +442,25 @@ test("AC-10-6: while Coding waits, the page reads the run again and the card, th
   await waitFor(`Boolean(document.querySelector(${JSON.stringify(card)}))`, 60_000);
   await waitFor(`document.querySelector(${JSON.stringify(card)})?.dataset.answerable === 'true' && document.querySelector(${JSON.stringify(field)})?.matches(':enabled') && Boolean(document.querySelector('${coding} [data-coding-steps]:not([hidden])')) && document.getAnimations().every(animation => animation.playState !== 'running' || animation.effect?.getTiming().iterations === Infinity)`, 30_000);
   await owner.waitFor(`!document.querySelector('${CODING_COMPOSER} .mw-composer__box')?.hasAttribute('data-settling') && document.getAnimations().every(animation => animation.playState !== 'running' || animation.effect?.getTiming().iterations === Infinity)`, 10_000);
+  // The frame click centres its target. While still following, a run read can pin the thread back to the end
+  // between the hit check and the press. Scroll into the long question first, as a reader would.
+  const lane = await evaluate<{ x: number; y: number; room: number }>(`(() => { const node = document.querySelector(${JSON.stringify(turns)}), r = node.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, room: node.scrollHeight - node.clientHeight }; })()`);
+  assert.ok(lane.room > 200, `the thread has something above the card to scroll back to (${lane.room} px)`);
+  const offset = await opened.owner.evaluate<{ x: number; y: number }>(`(() => { const r = document.querySelector('iframe[data-plugin-frame="${builtinPluginUuid("coding")}"]').getBoundingClientRect(); return { x: r.x, y: r.y }; })()`);
+  const scrollUp = async (pixels: number) => {
+    const top = await evaluate<number>(`document.querySelector(${JSON.stringify(turns)}).scrollTop`);
+    await command("Input.dispatchMouseEvent", { type: "mouseWheel", x: offset.x + lane.x, y: offset.y + lane.y, deltaX: 0, deltaY: -pixels }, sessionId);
+    await waitFor(`(() => { const node = document.querySelector(${JSON.stringify(turns)}); return node.dataset.follow === "detached" && node.scrollTop <= ${Math.max(0, top - pixels) + 1}; })()`);
+  };
+  await scrollUp(80);
   await click(field);
   await waitFor(`document.hasFocus() && document.activeElement === document.querySelector(${JSON.stringify(field)})`);
   await evaluate(`window.__card = document.querySelector(${JSON.stringify(card)}); true`);
   await command("Input.insertText", { text: "写到一半的话" }, sessionId);
   assert.equal(await evaluate(`document.querySelector(${JSON.stringify(field)}).value`), "写到一半的话", "the typed text reached the question before the page reads again");
   await evaluate(`document.querySelector(${JSON.stringify(field)}).setSelectionRange(3, 3)`);
-  // Scrolled up with the wheel, as a person reading back does.
-  const lane = await evaluate<{ x: number; y: number; room: number }>(`(() => { const node = document.querySelector(${JSON.stringify(turns)}), r = node.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, room: node.scrollHeight - node.clientHeight }; })()`);
-  assert.ok(lane.room > 200, `the thread has something above the card to scroll back to (${lane.room} px)`);
-  const offset = await opened.owner.evaluate<{ x: number; y: number }>(`(() => { const r = document.querySelector('iframe[data-plugin-frame="${builtinPluginUuid("coding")}"]').getBoundingClientRect(); return { x: r.x, y: r.y }; })()`);
-  await command("Input.dispatchMouseEvent", { type: "mouseWheel", x: offset.x + lane.x, y: offset.y + lane.y, deltaX: 0, deltaY: -200 }, sessionId);
-  await new Promise(resolve => setTimeout(resolve, 400));
+  // Read farther back with the caret still in the answer.
+  await scrollUp(200);
   const position = `(() => { const node = document.querySelector(${JSON.stringify(turns)}); return { top: Math.round(node.scrollTop), latest: node.scrollHeight - node.clientHeight - node.scrollTop < 8 }; })()`;
   const before = await evaluate<{ top: number; latest: boolean }>(position);
   assert.equal(before.latest, false, "the person has scrolled up from the latest");
@@ -477,7 +484,9 @@ test("AC-10-6: while Coding waits, the page reads the run again and the card, th
     const above = [...node.querySelectorAll('[data-turn]')].find(turn => turn.getBoundingClientRect().bottom < top && turn.textContent.trim());
     const seen = [...node.querySelectorAll(':scope > [data-run] > *')].find(part => part.getBoundingClientRect().bottom > top);
     if (!above || !seen) return null; seen.dataset.probeSeen = ''; window.__grow = above.dataset.turn;
-    const original = window.fetch, longer = (value) => { if (Array.isArray(value)) value.forEach(longer); else if (value && typeof value === 'object') { if (value.turn_id === window.__grow && typeof value.text === 'string') { value.text += ' 更正：补上的一段。'.repeat(6); if (typeof value.html === 'string') value.html += '<p>更正：补上的一段。</p>'.repeat(6); window.__grown = true; } Object.values(value).forEach(longer); } };
+    const original = window.fetch, longer = (value) => { if (Array.isArray(value)) value.forEach(longer); else if (value && typeof value === 'object') { if (value.turn_id === window.__grow && typeof value.text === 'string') { value.text += ' 更正：补上的一段。'.repeat(6); if ('html' in value) throw new Error('A turn carried markup'); window.__grown = true; }
+      // A round under way is drawn from its stream; of its words a read brings only the person's request, as the round recorded it.
+      if (typeof value.round?.request === 'string') value.round.request += ' 更正：补上的一段。'.repeat(6); Object.values(value).forEach(longer); } };
     // The read names the runs it already has; asking without that brings the whole run back, with the corrected turn in it.
     window.fetch = async (...args) => { const asked = String(args[0]), read = asked.includes('?window=') && window.__grow; if (read) args[0] = asked.replace(/&known=[^&]*/, '');
       const response = await original(...args); if (!read) return response; const data = await response.clone().json(); longer(data); return new Response(JSON.stringify(data), { status: response.status, headers: response.headers }); };

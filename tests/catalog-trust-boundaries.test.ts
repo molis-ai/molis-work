@@ -5,10 +5,10 @@ import { readFileSync } from "node:fs";
 import { createServer } from "node:https";
 import { join } from "node:path";
 import test from "node:test";
-import { checkCandidateKey } from "../apps/local-host/dist/connectors/access.js";
-import { connectionTenantOrigin } from "../apps/local-host/dist/connectors/oauth.js";
+import { checkCandidateKey, resolveApiConnection, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
+import { connectionTenantOrigin, sourceAccountClientFor } from "@molis-ai/molis-work-service-connectors/testing";
 import { oauthNetwork } from "./fixtures/oauth-network.js";
-import { DEMO_PROJECT_ID, homeIntegrationRegistry, resolveApiConnection, sourceAccountClientFor, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
 import { catalogWhoami, createCatalogProvider } from "@molis-ai/molis-work-integration-catalog";
 import { accountSourceRecord } from "./fixtures/feed-account-source.js";
 import { bindLocalFeedSourceAccount } from "./fixtures/feed-library.js";
@@ -34,7 +34,8 @@ test("W2-18-CATALOG-01 + W2-18-CATALOG-02: Host-managed token connections reject
         `https://cloud.${suffix}\\@evil.example`, `https://cloud.${suffix}.`, `https://-cloud.${suffix}`]) {
         let dispatched = 0;
         await assert.rejects(checkCandidateKey(home.directory, { serviceId: service, token: tokenFor(service, origin) }),
-          error => error.code === "connector.connection.invalid" && !JSON.stringify([error.message, error.details]).includes(FIXTURE), `${service}: ${origin}`);
+          error => error instanceof Error && "code" in error && error.code === "connector.connection.invalid"
+            && !JSON.stringify([error.message, "details" in error ? error.details : undefined]).includes(FIXTURE), `${service}: ${origin}`);
         assert.deepEqual(sent, []);
         // The worker also refuses a malformed site, even if a handle describes one.
         const fetchImpl = async () => { dispatched++; return json({ displayName: "Should not dispatch", preferred_username: "fixture" }); };
@@ -160,7 +161,10 @@ test("W2-18-CATALOG-ERROR-01: every business-error family produces a closed fail
       bindLocalFeedSourceAccount(home.directory, source, connection.connection_id);
       const before = source.cursor;
       let publicFailure: unknown;
-      await assert.rejects(chain.sync.sync(source.source_id, { idempotencyKey: `catalog-closed-${index}` }), error => { publicFailure = error; return true; });
+      await assert.rejects(chain.sync.sync(source.source_id, { idempotencyKey: `catalog-closed-${index}` }), error => {
+        publicFailure = error;
+        return error instanceof Error && (error as { code?: string }).code === "feed.connector_failed";
+      });
       const durable = chain.feed.sources.get(DEMO_PROJECT_ID, source.source_id), snapshot = chain.feed.snapshot(DEMO_PROJECT_ID);
       assert.deepEqual(durable.cursor, before); assert.equal(durable.last_error_code, fixture.auth ? "connector.needs_auth" : "connector.provider");
       assert.equal(snapshot.feed_items.some(item => item.source_id === source.source_id), false);

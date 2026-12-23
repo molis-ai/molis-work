@@ -8,9 +8,9 @@ import type {
   AgentRuntimeDescriptor,
   AgentSubagentsCapability,
 } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { emptyCapabilityMatrix } from "../capabilities.js";
+import { emptyCapabilityMatrix } from "../tool-catalog.js";
 import { AGENT_RUNTIME } from "../tool-catalog.js";
-import type { PrologueAdapterOptions, PrologueRuntimePort } from "./prologue-ports.js";
+import type { PrologueAdapterOptions, PrologueRuntimePort } from "./prologue-node-kit.js";
 import type { PrologueRunStore } from "./prologue-run-store.js";
 
 export const PROLOGUE_RUNTIME_ID = "prologue";
@@ -49,8 +49,6 @@ export function prologueDescriptor(options: PrologueAdapterOptions): AgentRuntim
   }
   return {
     runtime_id: PROLOGUE_RUNTIME_ID,
-    ...(options.runtime.workspaceNone ? { supports_workspace_none: true } : {}),
-    ...(options.runtime.workspaceBusiness && options.runtime.actionTools ? { supports_workspace_business: true } : {}),
     ...(options.runtime.actionTools ? { supports_action_tools: true } : {}), supports_character_limits: true,
     display_name: "Prologue",
     provider_version: options.providerVersion ?? AGENT_RUNTIME.version,
@@ -61,17 +59,26 @@ export function prologueDescriptor(options: PrologueAdapterOptions): AgentRuntim
 /** A round's children, read only after the round itself is read (and so held to its session). */
 export function guardedSubagents(subagents: NonNullable<PrologueRuntimePort["subagents"]>, read: (run: AgentRunRef) => Promise<unknown>, store: PrologueRunStore): AgentSubagentsCapability {
   const hold = async <T>(sessionId: string, work: () => Promise<T>) => {
-    if (store.startingSessions.has(sessionId)) throw agentErrors.session_busy("子任务正在准备执行，请核对原请求");
+    if (store.startingSessions.has(sessionId)) throw agentErrors.session_busy("The subtask session is starting", { key: "workbench.agent-host.error.subtask-starting" });
     return store.withSessionHeld(sessionId, work);
   };
   return {
     ...(subagents.workspaces ? { workspaces: true as const } : {}),
     list: async run => { await read(run); return subagents.list(run); },
     ...(subagents.listForRuns ? { listForRuns: parents => subagents.listForRuns!(parents, read) } : {}),
+    ...(subagents.admission ? { admission: async (parent, child) => { await read(parent); return subagents.admission!(parent, child); } } : {}),
+    ...(subagents.questionCandidates ? { questionCandidates: session => subagents.questionCandidates!(session) } : {}),
+    ...(subagents.queuedParents ? { queuedParents: owner => subagents.queuedParents!(owner) } : {}),
+    ...(subagents.queueCandidates ? { queueCandidates: sessions => subagents.queueCandidates!(sessions) } : {}),
+    ...(subagents.queueUnconfirmed ? { queueUnconfirmed: subagents.queueUnconfirmed } : {}),
+    ...(subagents.resumeQueued ? { resumeQueued: async (parent, id, attempt, control) => {
+      await read(parent);
+      return hold(subagents.sessionOf(parent, id), () => subagents.resumeQueued!(parent, id, attempt, control));
+    } } : {}),
     ...(subagents.resultCandidates ? { resultCandidates: sessions => subagents.resultCandidates!(sessions) } : {}),
     ...(subagents.subscribe ? { subscribe: async (run, changed) => { await read(run); return subagents.subscribe!(run, changed); } } : {}),
     ...(subagents.conversation ? { conversation: async (run, id) => { await read(run); return subagents.conversation!(run, id); } } : {}),
-    ...(subagents.assertCurrent ? { assertCurrent: (run, id, childRun) => subagents.assertCurrent!(run, id, childRun) } : {}),
+    ...(subagents.assertCurrent ? { assertCurrent: (...args) => subagents.assertCurrent!(...args) } : {}),
     ...(subagents.command ? { command: async (run, id, input, control) => {
       await read(run);
       if (input.kind !== "continue" && input.kind !== "retry" && input.kind !== "resume-answer") return subagents.command!(run, id, input, control);
@@ -91,12 +98,14 @@ export function guardedRecovery(store: PrologueRunStore, runtime: PrologueRuntim
       // One of this session's rounds, or a subtask's interrupted round that this session's recovery lists as its own.
       if (!held.runs.some(run => run.run_id === runId)
         && !(await recovery.inspect(session)).runs.some(run => run.run_id === runId && run.subagent)) {
-        throw agentErrors.run_unknown("这轮执行不属于当前会话");
+        throw agentErrors.run_unknown("Run does not belong to this session", { key: "workbench.agent-host.error.round-wrong-session" });
       }
       const latest = held.runs.at(-1);
       const phase = latest && store.requireRun(latest.run_id).view.phase;
+      // A cleanly parked pure Q&A round restores as awaiting-input while session.recovery remains set (S2C-09); recovery.close still verifies can_close.
+      const parked = Boolean(held.recovery && phase === "awaiting-input");
       if (store.startingSessions.has(session.session_id) || runtime.checkpoints?.busy?.(session)
-        || phase && !isTerminalOrReconcilingAgentPhase(phase)) throw agentErrors.session_busy("会话仍在执行或回退，不能关闭中断轮次");
+        || phase && !isTerminalOrReconcilingAgentPhase(phase) && !parked) throw agentErrors.session_busy("Cannot close an interrupted run while the session is busy", { key: "workbench.agent-host.error.round-still-busy" });
       return store.withSessionHeld(session.session_id, async () => {
         const report = await recovery.close(session, runId, expectedVersion);
         await store.reloadSession(session.session_id);
@@ -114,7 +123,7 @@ export function guardedCheckpoints(store: PrologueRunStore, checkpoints: AgentCh
     prepareRewind: async (session, checkpointId) => {
       const held = await store.loadSession(session.session_id);
       if (held.recovery || store.startingSessions.has(session.session_id) || checkpoints.busy?.(session)
-        || !store.latestEnded(held)) throw agentErrors.session_busy("会话仍有执行、回退或待核对结果，不能回退文件");
+        || !store.latestEnded(held)) throw agentErrors.session_busy("Rewind blocked by an active or unreconciled operation", { key: "workbench.agent-host.error.rewind-busy" });
       return store.withSessionHeld(session.session_id, () => checkpoints.prepareRewind(session, checkpointId));
     },
   };

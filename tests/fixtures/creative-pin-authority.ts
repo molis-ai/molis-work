@@ -17,10 +17,10 @@ interface PinOwner {
   field: string;
   manifest: PluginManifest;
   kept?: { kind: string; update: ActionReference };
-  actions: { create: ActionReference; get: ActionReference; promote: ActionReference; artifactPin: ActionReference };
+  actions: { create: ActionReference; get: ActionReference; artifactPin: ActionReference };
 }
 
-/** Interrupt the actual writes of each pin path, before its commit. */
+/** Interrupt the actual writes of a pin, before its commit. */
 export async function checkCreativePinAuthority(t: TestContext, owner: PinOwner): Promise<void> {
   // A5 keys project membership by the plugin's manifest UUID.
   const h = await openTestHome(t), project = await h.createProject("Pin authority", [owner.manifest.plugin_uuid]);
@@ -69,7 +69,7 @@ export async function checkCreativePinAuthority(t: TestContext, owner: PinOwner)
     let stale = false;
     const caller: ActionCallContext = { ...person, signal: controller.signal, assert_authority_current() {
       person.assert_authority_current?.();
-      if (stale) throw new ActionError(change === "replace" ? "actions.provider_changed" : "actions.forbidden", label);
+      if (stale) throw new ActionError(change === "replace" ? "actions.provider_changed" : "actions.forbidden", label, { text_key: "" });
     } };
     afterWrite = statement => {
       if (!sql.test(statement) || stage === "associated" && !owner.kept && !statement.includes(owner.table)) return;
@@ -77,9 +77,7 @@ export async function checkCreativePinAuthority(t: TestContext, owner: PinOwner)
       if (change === "cancel") controller.abort();
       else stale = true;
     };
-    const action = stage === "pinned" ? owner.actions.promote : owner.actions.artifactPin;
-    const input = stage === "pinned" ? { id } : { subject_id: id };
-    await assert.rejects(client.invoke(caller, action, input),
+    await assert.rejects(client.invoke(caller, owner.actions.artifactPin, { subject_id: id }),
       change === "cancel" ? { name: "AbortError" } : { code: change === "replace" ? "actions.provider_changed" : "actions.forbidden" });
     assert.equal(afterWrite, undefined, label + " hit the real SQLite write");
     assert.deepEqual(await read(id), before, label);
@@ -93,11 +91,11 @@ export async function checkCreativePinAuthority(t: TestContext, owner: PinOwner)
   const artifact = await client.invoke(person, owner.actions.artifactPin, { subject_id: id });
   const first = await versions();
   assert.deepEqual(first.map(row => row.version), [1]);
-  assert.deepEqual(artifact, { artifact: { version_uuid: first[0]!.version_uuid }, recovered: false });
+  assert.deepEqual(artifact, { artifact: { version_uuid: first[0]!.version_uuid }, ordinal: 1, recovered: false });
   // On Pages both calls see the same edit and must agree on a single new version.
   if (owner.kept) await client.invoke(person, owner.kept.update, { id, title: "Edited" });
   const results = await Promise.all([
-    client.invoke(person, owner.actions.promote, { id }), client.invoke(person, owner.actions.promote, { id }),
+    client.invoke(person, owner.actions.artifactPin, { subject_id: id }), client.invoke(person, owner.actions.artifactPin, { subject_id: id }),
   ]);
   const indexed = await versions();
   if (owner.kept) {
@@ -107,7 +105,7 @@ export async function checkCreativePinAuthority(t: TestContext, owner: PinOwner)
     assert.deepEqual(pins.map(pin => [pin.ordinal, pin.artifact.version_uuid]), [[2, indexed[1]!.version_uuid], [2, indexed[1]!.version_uuid]]);
     assert.deepEqual(pins.map(pin => pin.recovered).sort(), [false, true]);
     await client.invoke(person, owner.kept.update, { id, title: "Edited again" });
-    const third = await client.invoke(person, owner.actions.promote, { id }) as typeof pins[number];
+    const third = await client.invoke(person, owner.actions.artifactPin, { subject_id: id }) as typeof pins[number];
     const all = await versions();
     assert.deepEqual(all.map(row => row.version), [1, 2, 3]);
     assert.deepEqual([third.ordinal, third.artifact.version_uuid, third.recovered], [3, all[2]!.version_uuid, false]);

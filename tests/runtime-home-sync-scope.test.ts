@@ -55,8 +55,13 @@ test('the Pages collection has stable scope across two project instances, stoppi
  f.withStore(0,store=>store.update(pages[0]!.id,{title:'Still reachable'}),projects[0]!.project_id);f.withStore(0,store=>store.update(pages[1]!.id,{title:'Hidden project change'}),projects[1]!.project_id);
  await source.sync.run();await target.sync.run();assert.equal(source.sync.status().error,null);assert.equal(f.events.length,5,'the other active instance cannot upload a hidden project');
  assert.equal(f.withStore(1,store=>store.get(pages[1]!.id).title,projects[1]!.project_id),'After Runtime replacement');
+ // These catalog writes skip the membership action's refresh. Finish stopping the hidden instance before enabling it again.
+ await reopen(projects[1]!);
+ assert.equal((await discover()).coversProject!(projects[1]!.project_id),false,'the hidden partition has no active Pages owner');
  await source.withCatalog({homeDirectory:f.homes[0]},catalog=>catalog.addProjectPlugin({project_id:projects[1]!.project_id,plugin_id:builtinPluginUuid('pages'),actor_id:'alice'}));
+ await reopen(projects[1]!);
  await source.sync.run();await target.sync.run();assert.equal(f.events.length,6,'explicitly restoring reach releases the existing local queue');
+ assert.equal(f.withStore(1,store=>store.get(pages[1]!.id).title,projects[1]!.project_id),'Hidden project change');
 
  const bind=async(runtime:typeof source,home:string)=>{
   const authority=personalRuntimeSyncAuthority({home,spaceId:f.space.spaceId,authorize(){},withCatalog:runtime.withCatalog,readCatalog:runtime.readCatalog,policy:()=>({revision:1,selections:[pagesSyncSelection]}),hasArtifact:()=>false,hasReference:()=>false});
@@ -70,7 +75,9 @@ test('the Pages collection has stable scope across two project instances, stoppi
  let started!:()=>void,release!:()=>void;const reading=new Promise<void>(resolve=>{started=resolve;}),blocked=new Promise<void>(resolve=>{release=resolve;});
  const pending=download.content!.decode(mutation.key,encoded.value,async ref=>{started();await blocked;const blob=encoded.blobs.find(blob=>blob.digest===ref.digest)!;return blob.bytes;});
  await reading;await target.withCatalog({homeDirectory:f.homes[1]},catalog=>catalog.removeProjectPlugin({project_id:first.project_id,plugin_id:builtinPluginUuid('pages'),actor_id:'alice'}));
- release();await assert.rejects(pending,/未授权/,'a retained codec cannot return bytes after live project reach is revoked');
+ // Withdrawing reach also stops the instance serving the codec: whichever lands first answers, and each of the three refuses.
+ const refused=(error:{code?:string})=>['actions.forbidden','actions.plugin_unavailable','extension_host.plugin_stopped'].includes(error.code!);
+ release();await assert.rejects(pending,refused,'a retained codec cannot return bytes after live project reach is revoked');
  assert.equal(f.withStore(1,store=>store.list().some(page=>page.id===large.id),first.project_id),false,'late content cannot create a business record');
- let reads=0;await assert.rejects(()=>download.content!.decode(mutation.key,encoded.value,async()=>{reads++;return new Uint8Array();}),/未授权/);assert.equal(reads,0,'an already hidden project is rejected before any blob read');
+ let reads=0;await assert.rejects(()=>download.content!.decode(mutation.key,encoded.value,async()=>{reads++;return new Uint8Array();}),refused);assert.equal(reads,0,'an already hidden project is rejected before any blob read');
 });

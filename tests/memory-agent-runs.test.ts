@@ -13,11 +13,13 @@ import { ASSISTANT_PLUGIN_ID, ASSISTANT_INSTALL_ID } from "@molis-ai/molis-work-
 import type { AgentRunView, AgentMemoryUseReceipt } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { AgentHost, PrologueAgentAdapter, emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host";
+import { AgentHost } from "@molis-ai/molis-work-service-agent-host";
+import { PrologueAgentAdapter, emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host/testing";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MEMORY_PERMISSIONS, memoryActions } from "@molis-ai/molis-work-contracts/services/memory";
 import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
-import { MolisWorkLocalHost, ensureSystemAgentService, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { ensureSystemAgentService, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { memoryForAgentRun, memoryHostFor, recordMemoryUsage } from "../apps/local-host/dist/memory/memory-host.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { memorySelectionAnswer } from "./fixtures/memory-selection-answer.js";
@@ -82,7 +84,7 @@ test("MEM-14 Assistant and Agent recipes retain their own switches without claim
     { query: "帮我评审这次改动" })).items.map(item => item.memory_id), [kept.memory!.memory_id]);
   assert.equal((await asPerson.invoke(memoryActions.list, {})).items[0]!.last_used, null, "MEM-30 an explicit recall is returned data, not a confirmed model dispatch");
   assert.deepEqual(service.uses({ work_id: "w-1" }).map(use => ({ memory_id: use.memory_id, title: use.title, source: use.source, state: use.state })),
-    [{ memory_id: kept.memory!.memory_id, title: "工作「评审」", source: "recall", state: "returned" }]);
+    [{ memory_id: kept.memory!.memory_id, title: 'Work "评审"', source: "recall", state: "returned" }]);
 
   const prefs = service.prefs({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, consumer: "ui", person: true }, "personal").prefs;
   await asPerson.invoke(memoryActions.savePrefs, { scope: "personal", prefs: { consumers: { ...prefs.consumers, agent: false } } });
@@ -154,12 +156,12 @@ test("SystemAgentService drains late SDK memory usage on its original ledger aft
   assert.ok(saved.memory && forgotten.memory);
   const adapter = system.agentHost.adapter("prologue");
   assert.ok(adapter instanceof PrologueAgentAdapter); tracked = adapter;
-  const session = await adapter.createSession({ ...owner, workspace: "none", role_id: "reader", title: "Usage drain" });
+  const session = await adapter.createSession({ ...owner, role_id: "reader", title: "Usage drain" });
   const recipe = await memory.service.forRun({ ...caller, consumer: "assistant", person: false, plugin_id: ASSISTANT_PLUGIN_ID,
     work: { work_id: "drain-work", title: "Release checklist" } }, { query: "Release checklist" });
   assert.ok(recipe);
-  const handle = await adapter.start({ ...owner, session, workspace: "none", role_id: "reader", task: "Release checklist",
-    role: { role_id: "reader", workspace: "none", execution: "read-only", host_tools: [], prompts: [], memory: recipe } });
+  const handle = await adapter.start({ ...owner, session, role_id: "reader", task: "Release checklist",
+    role: { role_id: "reader", execution: "read-only", host_tools: [], prompts: [], memory: recipe } });
   const terminal = await new Promise<AgentRunView>(resolve => {
     adapter.observe(handle.ref, view => { if (["completed", "failed", "cancelled", "stopped"].includes(view.phase)) resolve(view); });
   });
@@ -195,14 +197,13 @@ test("SystemAgentService drains late SDK memory usage on its original ledger aft
 });
 
 
-test("a real pending read failure during SDK shutdown keeps late memory receipts subscribed until close retry", { timeout: 60_000 }, async t => {
+test("a damaged pending record does not stop closing, and a memory request cut off by the close is recorded as sent, not answered", { timeout: 60_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "memory-shutdown-pending-"));
   const previousBackend = process.env.MOLIS_WORK_SECRET_BACKEND;
   process.env.MOLIS_WORK_SECRET_BACKEND = "file";
-  let release!: () => void, entered!: () => void, finished!: () => void;
+  let release!: () => void, entered!: () => void;
   const gate = new Promise<void>(resolve => { release = resolve; });
   const waiting = new Promise<void>(resolve => { entered = resolve; });
-  const sent = new Promise<void>(resolve => { finished = resolve; });
   let requests = 0, memoryRequest = "", pendingId: string | undefined, pendingBytes: Buffer | undefined;
   // The runtime keeps each record as one row of its own SQLite library (`agent-runtime/records.sqlite`): (kind, id, envelope).
   const records = () => join(home, "agent-runtime", "records.sqlite");
@@ -226,7 +227,7 @@ test("a real pending read failure during SDK shutdown keeps late memory receipts
       response.writeHead(200, { "content-type": "text/event-stream" }); response.end(await reply.text()); return;
     }
     const question = ++requests === 1;
-    if (!question) { memoryRequest = Buffer.concat(chunks).toString(); entered(); await gate; response.once("finish", finished); }
+    if (!question) { memoryRequest = Buffer.concat(chunks).toString(); entered(); await gate; }
     const reply = question ? cogniaScriptedResponse({ name: "ask-user", input: { why: "确认安排", questions: [
       { id: "when", prompt: "什么时候发布", options: [{ label: "今天" }, { label: "明天" }] }] } }) : cogniaModelResponse("Ready.");
     response.writeHead(200, { "content-type": "text/event-stream" }); response.end(await reply.text());
@@ -263,18 +264,18 @@ test("a real pending read failure during SDK shutdown keeps late memory receipts
       assert.ok(Date.now() < deadline, message);
     }
   };
-  const asking = await adapter.createSession({ ...owner, workspace: "business", role_id: "helper", title: "Waiting for the person" });
-  const asked = await adapter.start({ ...owner, session: asking, workspace: "business", role_id: "helper", task: "确认发布安排",
-    role: { role_id: "helper", workspace: "business", execution: "operate", prompts: [], host_tools: ["ask-user"] } });
+  const asking = await adapter.createSession({ ...owner, role_id: "helper", title: "Waiting for the person" });
+  const asked = await adapter.start({ ...owner, session: asking, role_id: "helper", task: "确认发布安排",
+    role: { role_id: "helper", execution: "operate", prompts: [], host_tools: ["ask-user"] } });
   const question = await until(async () => (await adapter.read(asked.ref)).awaiting_input.find(item => item.answerable && item.kind === "questionnaire"), "A did not reach its real pending question");
   const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, consumer: "ui", current_scene: "assistant", person: true } as const;
   const text = "Release checklist: keep the change summary concise";
   const saved = await memory.service.write(caller, { scope: "project", text, kind: "convention" }); assert.ok(saved.memory);
   const recipe = await memory.service.forRun({ ...caller, consumer: "assistant", person: false, plugin_id: ASSISTANT_PLUGIN_ID,
     work: { work_id: "pending-close-work", title: "Release checklist" } }, { query: "Release checklist" }); assert.ok(recipe);
-  const session = await adapter.createSession({ ...owner, workspace: "none", role_id: "reader", title: "Late memory response" });
-  const handle = await adapter.start({ ...owner, session, workspace: "none", role_id: "reader", task: "Release checklist",
-    role: { role_id: "reader", workspace: "none", execution: "read-only", prompts: [], host_tools: [], memory: recipe } });
+  const session = await adapter.createSession({ ...owner, role_id: "reader", title: "Late memory response" });
+  const handle = await adapter.start({ ...owner, session, role_id: "reader", task: "Release checklist",
+    role: { role_id: "reader", execution: "read-only", prompts: [], host_tools: [], memory: recipe } });
   await waiting; assert.match(memoryRequest, /Release checklist: keep the change summary concise/);
   assert.ok((await adapter.recovery!.inspect(session)).runs.some(run => run.run_id === handle.ref.run_id && run.live));
   pendingId = question.pending_id;
@@ -282,34 +283,23 @@ test("a real pending read failure during SDK shutdown keeps late memory receipts
   const envelope = JSON.parse(pendingBytes.toString()), tag = Buffer.from(envelope.secure.tag, "base64");
   tag[0] = tag[0]! ^ 1; envelope.secure.tag = tag.toString("base64");
   putEnvelope("io.molis.work~pendings", pendingId, Buffer.from(JSON.stringify(envelope)));
-  // A pending record whose sealed body no longer authenticates: the SDK refuses that one read (S-12) and the close fails on it.
-  await assert.rejects(local.close(), { code: "STORAGE_ENCRYPTION_UNAVAILABLE" });
-  assert.equal(memoryHostFor(local), memory); assert.equal(memory.policy.alive(), false);
-  assert.throws(() => new MolisWorkLocalHost({ homeDirectory: home, completeText: null }), { code: "storage.owner.busy" });
-  await assert.rejects(adapter.recovery!.inspect(session), { code: "RUNTIME_NOT_READY" });
-  putEnvelope("io.molis.work~pendings", pendingId, pendingBytes); pendingBytes = undefined;
-  // Observe the actual response without adapter.read(), which could repair a missed receipt.
-  let responseObserved = false;
-  const stopObserving = adapter.observe(handle.ref, view => {
-    responseObserved ||= view.memory_recalled?.contexts?.some(call => call.status === "response-observed") ?? false;
-  });
-  try {
-    assert.equal(responseObserved, false, "the model has not replied yet");
-    release(); await sent;
-    await until(async () => responseObserved ? true : undefined, "B did not emit a late response receipt");
-  } finally { stopObserving(); }
-  const closing = local.close(); assert.equal(local.close(), closing); await closing;
-  const run = JSON.parse(envelopeOf("io.molis.work~runs", `${session.session_id}.${handle.ref.run_id}`).toString());
-  assert.equal(run.metadata.state, "failed", "the shutdown guard prevents the interrupted run from completing");
+  // A pending record whose sealed body no longer authenticates is refused only where it is read (S-12): the SDK's shutdown records what
+  // it cannot settle instead of failing, so the close completes. It ends the run still waiting on the model before it reports.
+  await local.close();
   assert.equal(memoryHostFor(local), undefined);
+  release();
+  const run = JSON.parse(envelopeOf("io.molis.work~runs", `${session.session_id}.${handle.ref.run_id}`).toString());
+  assert.equal(run.metadata.state, "cancelled", "the close ends the run in flight; it never completes");
   const reopened = openMemoryLedger({ homeDirectory: home });
   try {
-    const use = reopened.lastUse(saved.memory.memory_id);
-    assert.equal(use?.state, "response-observed"); assert.equal(use?.run?.run_id, handle.ref.run_id);
-    assert.equal(reopened.uses({ work_id: "pending-close-work" }).filter(use => use.memory_id === saved.memory!.memory_id).length, 1);
+    const uses = reopened.uses({ work_id: "pending-close-work" }).filter(use => use.memory_id === saved.memory!.memory_id);
+    assert.deepEqual(uses.map(use => [use.state, use.run?.run_id]), [["dispatched-or-unknown", handle.ref.run_id]],
+      "the memory reached the model, so the use is kept: sent, with no answer seen");
+    assert.equal(reopened.lastUse(saved.memory.memory_id), null, "only an answered request counts as the memory's last use");
   } finally { reopened.close(); }
+  // The Home opens again with the damaged record still there.
   const next = new MolisWorkLocalHost({ homeDirectory: home, completeText: null }); await next.close();
-  assert.equal(requests, 2, "one real question and one memory request; close and retry dispatch nothing");
+  assert.equal(requests, 2, "one real question and one memory request; closing and reopening dispatch nothing");
 });
 
 test("the original Host usage sink rejects foreign actors, skips a deleted project and rechecks its identity after Catalog awaits", { timeout: 60_000 }, async t => {

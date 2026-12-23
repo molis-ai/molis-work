@@ -14,13 +14,13 @@ import { codingAgentManifest, codingManifest } from "@molis-ai/molis-work-plugin
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { ASSISTANT_AGENT, ASSISTANT_PROMPTS, ASSISTANT_ROLE_ID } from "../apps/local-host/dist/assistant/assistant-agent.js";
 import { builtinRegistrations } from "../apps/local-host/dist/agent-definitions/builtin-agents.js";
-import { replyLanguage } from "../apps/local-host/dist/reply-language.js";
+import { replyLanguage } from "../apps/local-host/dist/product-home.js";
 import { codingPrompts } from "./fixtures/shipped-prompts.js";
-import { pointerFromNode } from "../apps/local-host/dist/computer/computer-act.js";
+import { pointerFromNode } from "@molis-ai/molis-work-service-computer/testing";
 import { roundSourceTexts } from "./fixtures/round-parts.js";
 import { parseFencedMaterials } from "./fixtures/fenced-materials.js";
 import { allowedEditor } from "./fixtures/agent-prompts.js";
-import { answeringEndingReviews } from "./fixtures/ending-review.js";
+import { answeringTitles } from "./fixtures/background-calls.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
@@ -41,7 +41,7 @@ async function policyRuntime(t: TestContext, answer: (wire: Dispatch) => Respons
     title: codingManifest.name, state: "enabled" }, prompts: codingPrompts });
   const editor = allowedEditor("owner");
   const requests: Dispatch[] = [];
-  const endpoint = await loopbackModel(t, answeringEndingReviews(text => cogniaModelResponse(text), async (_url: unknown, init: RequestInit) => {
+  const endpoint = await loopbackModel(t, answeringTitles(text => cogniaModelResponse(text), async (_url: unknown, init: RequestInit) => {
     requests.push(JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array)));
     return answer(requests.at(-1)!);
   }));
@@ -83,13 +83,13 @@ test("both work agents resolve the same independently editable policies at dispa
     { plugin_id: codingManifest.plugin_uuid, manifest: codingAgentManifest, prompts: codingPrompts, role_id: "builder",
       place: { directory: { canonical_path: home, realpath_verified: true } } },
     { plugin_id: ASSISTANT_PLUGIN_ID, manifest: ASSISTANT_AGENT, prompts: ASSISTANT_PROMPTS, role_id: ASSISTANT_ROLE_ID,
-      place: { workspace: "business" as const } },
+      place: {} },
   ];
   const run = async (which: number, index: number, changed?: string) => {
     const { plugin_id, manifest, prompts, role_id, place } = fixtures[which]!;
     const owner = { project_id: "policy", plugin_id, install_id: "fixture", actor_id: editor.actor_id };
     const task = scenarios[index % scenarios.length]!, lang = replyLanguage(languages[index % languages.length]!);
-    const session = await adapter.createSession({ ...owner, ...place, role_id, title: "Policy replay" });
+    const session = await adapter.createSession({ ...owner, role_id, title: "Policy replay" });
     const before = requests.length;
     const handle = await host.start("prologue", { ...owner, ...place, session, role_id, task }, {
       manifest, prompts, authorizedDirectories: [home], reply_language: lang,
@@ -130,7 +130,9 @@ test("both work agents resolve the same independently editable policies at dispa
     for (const which of fixtures.keys()) {
       const wire = await run(which, index + which, changed);
       assert.deepEqual(wire.tools, initial[which]!.tools);
-      assert.equal(wire.prefix.replace(`Personal rule — ${changed}`, part.body), initial[which]!.prefix);
+      // A child role's id is derived from what it was given (so it stays in the cached prefix): an edited rule names another one.
+      const steady = (text: string) => text.replace(/molis-child-[0-9a-f-]{36}/g, "molis-child");
+      assert.equal(steady(wire.prefix.replace(`Personal rule — ${changed}`, part.body)), steady(initial[which]!.prefix));
     }
     register.reset(changed, editor);
     for (const which of fixtures.keys()) assert.deepEqual(await run(which, index + which + 1), initial[which]);
@@ -164,7 +166,7 @@ test("AEG-02 Coding replays optional expense, diagnosis, changed evidence and a 
     await writeFile(join(root, target), "2\n");
     const owner = { project_id: "policy", plugin_id: codingManifest.plugin_uuid, install_id: "fixture", actor_id: "owner" };
     const directory = { canonical_path: root, realpath_verified: true };
-    const session = await adapter.createSession({ ...owner, directory, title: "Slow export" });
+    const session = await adapter.createSession({ ...owner, title: "Slow export" });
     const reviews: string[] = [];
     const pending = Promise.withResolvers<AgentReviewRequest>();
     let edit = false;
@@ -286,13 +288,14 @@ test("surface access and notices follow this round's actual attachment on the SD
   const run = async (locale: "zh" | "en" | "ja", expected: string[], access: "operate" | "read-only" | "off" = "operate") => {
     // A read-only fixture exercises the public business-role contract. Actual thread replies disable surfaces entirely.
     const role_id = access === "off" ? "thread-reply" : access === "read-only" ? "observer" : ASSISTANT_ROLE_ID;
-    const manifest = access === "read-only" ? { roles: [{ role_id, name: "Observation fixture", workspace: "business" as const, execution: access,
+    const manifest = access === "read-only" ? { roles: [{ role_id, name: "Observation fixture", execution: access,
       prompts: ["assistant-base"], host_tools: [] }] } : ASSISTANT_AGENT;
-    const owner = { project_id: "policy", plugin_id: ASSISTANT_PLUGIN_ID, install_id: "fixture", actor_id: "owner", workspace: "business" as const, role_id };
+    const owner = { project_id: "policy", plugin_id: ASSISTANT_PLUGIN_ID, install_id: "fixture", actor_id: "owner", role_id };
     const session = await adapter.createSession({ ...owner, title: "Surface" });
     const before = requests.length;
-    const handle = await host.start("prologue", { ...owner, session, task: "Describe the available controls.",
-      ...(access === "off" ? { browser: false as const } : {}) }, {
+    const handle = await host.start("prologue", { ...owner, session, task: "Describe the available controls." }, {
+      // The Assistant's own conversation is given the side panel by its trusted Host caller; a reply in a thread is not.
+      ...(access === "off" ? {} : { sidePanel: true as const }),
       manifest, prompts: ASSISTANT_PROMPTS, authorizedDirectories: [], reply_language: replyLanguage(locale),
       actions: async () => ({ discover: async () => [], invoke: async () => assert.fail("unexpected action") }),
     });
@@ -306,7 +309,8 @@ test("surface access and notices follow this round's actual attachment on the SD
       assert.equal(system.split(prompt.body).length - 1, Number(expected.includes(id)), id);
     }
     const attached = expected.includes("browser") || expected.includes("desktop");
-    const tools = wire.tools.map(tool => tool.name);
+    // A thread reply is given nothing to act on: it sends the model no tools at all.
+    const tools = (wire.tools ?? []).map(tool => tool.name);
     assert.equal(tools.includes("surface-act"), attached && access === "operate");
     assert.equal(tools.includes("surface-observe"), attached);
     assert.ok(system.endsWith(replyLanguageLine(replyLanguage(locale).name)));
@@ -349,7 +353,7 @@ test(`desktop ${outcome} keeps the original outcome and no diagnostic in the SDK
     async identity() { if (outcome === "identity") throw new Error(detail); return "window"; },
     async scope() { if (outcome === "scope") throw new Error(detail); return "io.fixture.app"; },
     async observe() {
-      if (outcome === "denied") throw new ActionError("actions.forbidden", detail);
+      if (outcome === "denied") throw new ActionError("actions.forbidden", detail, { text_key: "" });
       if (outcome === "observation") throw new Error(detail);
       return new TextEncoder().encode(nodes.map(({ role, name }, i) => `[${i + 1}] ${role} ${JSON.stringify(name)}`).join("\n"));
     },
@@ -383,12 +387,12 @@ test(`desktop ${outcome} keeps the original outcome and no diagnostic in the SDK
       default: return cogniaModelResponse("I could not confirm the action.");
     }
   }, { driverFor: () => null, desktop: () => desktop, siteDecisions: () => [] });
-  const owner = { project_id: "policy", plugin_id: ASSISTANT_PLUGIN_ID, install_id: "fixture", actor_id: "owner", workspace: "business" as const, role_id: ASSISTANT_ROLE_ID };
+  const owner = { project_id: "policy", plugin_id: ASSISTANT_PLUGIN_ID, install_id: "fixture", actor_id: "owner", role_id: ASSISTANT_ROLE_ID };
   const session = await adapter.createSession({ ...owner, title: "Desktop" });
   const pending = Promise.withResolvers<AgentReviewRequest>();
   t.after(queue.observe(review => pending.resolve(review)));
   const handle = await host.start("prologue", { ...owner, session, task: "Use the Save As menu item in this app." }, {
-    manifest: ASSISTANT_AGENT, prompts: ASSISTANT_PROMPTS, authorizedDirectories: [], reply_language: replyLanguage("ja"),
+    sidePanel: true, manifest: ASSISTANT_AGENT, prompts: ASSISTANT_PROMPTS, authorizedDirectories: [], reply_language: replyLanguage("ja"),
   });
   const terminal = completed(adapter, handle.ref);
   const review = await Promise.race([pending.promise, terminal.then(() => null)]);

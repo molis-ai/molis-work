@@ -6,13 +6,14 @@ import test from "node:test";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { WORK_EXECUTOR_ROLES, workExecutorRoleOf, type ActionCallContext, type ActionDefinition, type WorkExecutorRole } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, WORK_EXECUTOR_ROLES, workExecutorRoleOf, type ActionCallContext, type ActionDefinition, type WorkExecutorRole } from "@molis-ai/molis-work-contracts/platform/actions";
 import { projectDirectoryActions, type ProjectDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
 import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { inspectActionCrossReferences, inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
-import { codingManifest, codingRouteActions, codingRetryRequest, DEFAULT_SESSION_TITLE } from "@molis-ai/molis-work-plugin-coding";
+import { codingManifest, codingRouteActions, codingRetryRequest } from "@molis-ai/molis-work-plugin-coding";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { MolisWorkLocalHost, homeAgentDefinitions, molisWorkHostProjectReference, ensureSystemAgentService, workspaceRefFor, recordProjectEnabledConsentAtHome } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, homeAgentDefinitions, molisWorkHostProjectReference, ensureSystemAgentService, workspaceRefFor, recordProjectEnabledConsentAtHome, runningProjectPluginState } from "@molis-ai/molis-work-app-local-host";
+import { setServiceSwitch } from "./fixtures/runtime-grants.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
 import { goalApplicationOf } from "./fixtures/goal-application.js";
 import { pageText } from "./fixtures/page-text.js";
@@ -51,6 +52,8 @@ test("W5-01-CODING-70 Coding publishes the protocol's six roles once each, for t
   for (const role of WORK_EXECUTOR_ROLES) {
     assert.equal(roles[role].capability_id, `coding.executor.${role}`);
     assert.deepEqual(roles[role].action.audiences, ["user"], `${role}: no Agent or MCP client reaches a role`);
+    // The Host compares the owner itself; undeclared, each authority check of a running call blocks it on Coding's worker.
+    assert.equal(roles[role].action.owner_only, true, `${role}: the Host answers who may call it`);
   }
   assert.deepEqual(inspectActionDeclarations(Object.values(roles), undefined), []);
   assert.deepEqual(inspectActionCrossReferences(codingManifest.actions!), []);
@@ -74,7 +77,7 @@ test("W5-01-CODING-71..76 the roles open, read and set a Coding session the page
   const workspace = folders.directories.find(row => row.default)!;
   assert.equal(workspace.canonical_path, await realpath(join(home, "fixture")));
   const invoke = <Output>(role: WorkExecutorRole, input: unknown) => client.invoke(owner, roles[role], input) as Promise<Output>;
-  const own = (session_id: string) => client.invoke(owner, find("coding.read-session"), { session_id }) as Promise<{ session: { title: string }; configuration: unknown }>;
+  const own = (session_id: string) => client.invoke(owner, find("coding.read-session"), { session_id }) as Promise<{ session: { title: string; untitled?: boolean }; configuration: unknown }>;
   const sessions = async () => ((await client.invoke(owner, find("coding.state"), {})) as { sessions: unknown[] }).sessions.length;
   try {
     // W5-01-CODING-71: found by their types under one provider; a client that is not the person sees none of them.
@@ -87,7 +90,7 @@ test("W5-01-CODING-71..76 the roles open, read and set a Coding session the page
 
     // W5-01-CODING-72: a mode needs a model to run with; refused before the session exists, so nothing is left behind.
     const before = await sessions();
-    await assert.rejects(invoke("session.open", { title: "先选模型", mode: "plan" }), (error: { code?: string }) => error.code === "coding.executor_unprepared");
+    await assert.rejects(invoke("session.open", { title: "先选模型", mode: "plan" }), { code: "actions.model_required", text_key: "common.error.model-required", recovery: "open_model_settings" });
     assert.equal(await sessions(), before);
     await seedConfiguredModels(home, undefined, undefined, withCatalog);
 
@@ -103,9 +106,10 @@ test("W5-01-CODING-71..76 the roles open, read and set a Coding session the page
     // W5-01-CODING-74: a session opened in a mode keeps the settings the page's own read shows; its next round runs with them.
     const planned = await invoke<{ session_id: string }>("session.open", { title: "", mode: "plan" });
     const page = await own(planned.session_id);
-    assert.equal(page.session.title, DEFAULT_SESSION_TITLE);
+    assert.equal(page.session.title, "");
+    assert.equal(page.session.untitled, true);
     assert.deepEqual(page.configuration, { intent: "plan", provider_id: "p", model_id: "m", workspace_id: workspace.workspace_id });
-    assert.deepEqual(await invoke<Session>("session.read", { session_id: planned.session_id }), { session_id: planned.session_id, title: DEFAULT_SESSION_TITLE,
+    assert.deepEqual(await invoke<Session>("session.read", { session_id: planned.session_id }), { session_id: planned.session_id, title: "",
       mode: "plan", runs: [], runtime_session_id: null, recovery: null, workspace_id: workspace.workspace_id, mcp_tools: [] });
     const plain = await invoke<{ session_id: string }>("session.open", { title: "修复登录" });
     assert.equal((await own(plain.session_id)).session.title, "修复登录");
@@ -125,12 +129,64 @@ test("W5-01-CODING-71..76 the roles open, read and set a Coding session the page
     assert.equal(await sessions(), count);
     await assert.rejects(invoke("session.update", { session_id: plain.session_id, mode: "collaborate" }), (error: { code?: string }) => error.code === "coding.executor_mode_unknown");
     assert.equal((await invoke<Session>("session.read", { session_id: plain.session_id })).mode, "review");
-    await assert.rejects(invoke("session.read", { session_id: "missing" }), (error: { code?: string }) => error.code === "coding.session_unknown");
-    await assert.rejects(invoke("run.control", { session_id: plain.session_id, run_id: "run-1", kind: "stop" }), /这个会话还没有执行过/);
+    await assert.rejects(invoke("session.read", { session_id: "missing" }), { code: "coding.session_unknown", text_key: "coding.error.session-missing" });
+    await assert.rejects(invoke("run.control", { session_id: plain.session_id, run_id: "run-1", kind: "stop" }), { code: "coding.never_run", text_key: "coding.server.session-no-run" });
   } finally {
     await host.close();
     await rm(home, { recursive: true, force: true });
   }
+});
+
+// The Host answers whether a role may run without asking Coding's worker. What it answers with is still what holds at that moment (C-09).
+test("C-09 a role under way writes nothing once Coding loses its grant, leaves the project or its caller is withdrawn before the write, and later calls are refused", { timeout: 60_000 }, async t => {
+  const home = await mkdtemp(join(tmpdir(), "coding-executor-revoked-"));
+  const catalog = await openMolisWorkProjectCatalog({ homeDirectory: home });
+  const project = await catalog.createProject({ display_name: "执行方撤权", actor_id: "web-user" });
+  catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: CODING, actor_id: "web-user" });
+  catalog.close();
+  await recordProjectEnabledConsentAtHome(home, project.project_id, [CODING]);
+  const { host, withCatalog } = catalogHost(home);
+  t.after(async () => { await host.close(); await rm(home, { recursive: true, force: true }); });
+  const owner: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["artifact:read", "artifact:write", "storage:private"] };
+  const reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
+  const client = host.actionClient(reference);
+  const titles = async () => ((await client.invoke(owner, find("coding.state"), {})) as { sessions: { title: string }[] }).sessions.map(session => session.title);
+  const open = (caller: ActionCallContext, title: string) => client.invoke(caller, roles["session.open"], { title });
+  /** The call is admitted first; `revoke` runs while the running role waits for the check before its write. */
+  const interrupted = async (title: string, revoke: () => void | Promise<void>, more: Partial<ActionCallContext> = {}) => {
+    let asked = 0, revoking: Promise<void> | undefined;
+    const refused = await open({ ...owner, ...more, validate_authority: async () => { if (++asked === 2) await (revoking = Promise.resolve(revoke())); } }, title)
+      .then(() => null, (error: { code?: string }) => error);
+    assert.ok(revoking, `${title}: taken away while the role was running`);
+    // Stopping a plugin ends its calls at once, so the refusal may come before the stop itself is done.
+    await revoking;
+    assert.ok(refused, `${title}: the role is refused`);
+  };
+  await open(owner, "留下的会话");
+
+  await assert.rejects(open({ ...owner, actor_id: "someone-else" }, "别人的会话"), { code: "actions.owner_mismatch", text_key: "common.error.owner-only" });
+
+  let current = true;
+  await interrupted("换了账号", () => { current = false; }, { assert_authority_current: () => { if (!current) throw new ActionError("actions.forbidden", "signed out", { text_key: "common.error.forbidden" }); } });
+  assert.deepEqual(await titles(), ["留下的会话"]);
+
+  const permissions = host.permissions!.service;
+  await interrupted("撤了授权", () => setServiceSwitch(permissions, CODING, project.project_id, "storage:private", false));
+  await assert.rejects(open(owner, "撤权之后"), { code: "actions.plugin_permission" });
+  await setServiceSwitch(permissions, CODING, project.project_id, "storage:private", true);
+  assert.deepEqual(await titles(), ["留下的会话"]);
+
+  /** As the product does: the project's plugin list is saved, then the running plugins follow it. */
+  const enable = async (change: "addProjectPlugin" | "removeProjectPlugin") => {
+    await withCatalog({ homeDirectory: home }, row => { row[change]({ project_id: project.project_id, plugin_id: CODING, actor_id: "web-user" }); });
+    const state = await host.withProject(reference, runtime => runningProjectPluginState(runtime.store, project.project_id));
+    assert.ok(state?.refreshEnablement);
+    await state.refreshEnablement();
+  };
+  await interrupted("停用了插件", () => enable("removeProjectPlugin"));
+  await assert.rejects(open(owner, "停用之后"), { code: "actions.plugin_disabled" });
+  await enable("addProjectPlugin");
+  assert.deepEqual(await titles(), ["留下的会话"]);
 });
 
 // Covers only the executor's default directory part of CHO-37; telling the two directories apart on the page, "back to the work
@@ -235,7 +291,8 @@ test("W5-01-CODING-77..81 a round the Assistant starts is the page's round: same
   // W5-01-CODING-81: a start that is refused leaves the session as it was: nothing chosen, so the page still asks.
   const unread = await invoke<{ session_id: string }>("session.open", { title: "材料读不到" });
   await client.invoke(owner, find("coding.update-session"), { session_id: unread.session_id, materials: [{ ref: { subject: { kind: "note", id: "missing" }, pin: { mode: "current", read_revision: "picked" } }, title: "不存在的材料" }] });
-  await assert.rejects(invoke("run.start", { session_id: unread.session_id, task: "按材料修改" }), /不存在的材料/);
+  await assert.rejects(invoke("run.start", { session_id: unread.session_id, task: "按材料修改" }), (error: { code?: string; text_key?: string; text_args?: { title?: string } }) =>
+    error.code === "agent.material_unreadable" && error.text_key === "workbench.agent-host.error.material-unreadable" && error.text_args?.title === "不存在的材料");
   const asked = await page(unread.session_id);
   assert.equal(asked.status, 200, JSON.stringify(asked.body));
   assert.equal(asked.body.configuration, null);
@@ -333,12 +390,21 @@ test("Coding receipts follow the delivered task, handover and queued supplement 
   assert.equal((await invoke<{ queued_inputs?: unknown[] }>("session.read", { session_id })).queued_inputs?.length ?? 0, 0, "no invalid supplement is queued");
   assert.equal(f.requests.length, beforeRefusal);
   assert.equal(notices().length, beforeUses, "a rejected coordinate consumes neither a request nor a notice");
+  // 62-4B-1a: what the person types is words, never read back for references (decision 91): an `@` is a pick the person chose, sent
+  // as its exact reference, so an `@other.ts` typed in the words reads nothing.
   const manual = joinMaterialText("Read @other.ts 📖\n\n", fencedMaterialText({ source: "supplement", selection: "private note" }));
-  const picked = await start(await open(), { task: manual.text, material_notice_offsets: manual.material_notice_offsets }, true);
-  assert.ok(picked.messages[0]!.includes("unselected-file-body"), "a manual reference before the attachment still reads the file");
-  assert.equal(picked.messages[0]!.split(MATERIALS_NOTICE.body).length, 3, "both the selection and the file are evidenced");
-  const absent = await start(await open(), { task: "Check @absent.ts" }, true);
-  assert.ok(absent.messages[0]!.includes("workspace_mentions") && absent.messages[0]!.includes("missing"));
+  const typedName = await start(await open(), { task: manual.text, material_notice_offsets: manual.material_notice_offsets }, true);
+  assert.ok(!typedName.messages[0]!.includes("unselected-file-body"), "a typed @name reads no file");
+  assert.equal(typedName.messages[0]!.split(MATERIALS_NOTICE.body).length, 2, "only the selection is evidenced");
+  // A file picked with @ that is gone refuses the round before it starts, named by the platform as not found.
+  const beforeAbsent = f.requests.length, absentSession = await open();
+  const absent = await f.call<{ code: string; details: { failed_materials: Array<{ index: number; title: string; failure_kind: string }> } }>(f.project.project_id,
+    `/api/plugins/${CODING}/sessions/${absentSession}/runs`, { task: "Check absent.ts", intent: "discuss", workspace_id: f.workspaceId, provider_id: "fixture", model_id: "fixture-model",
+      materials: [{ ref: { subject: { kind: "workspace_file", id: `${f.workspaceId}:absent.ts` }, pin: { mode: "current", read_revision: "0".repeat(64) } }, title: "absent.ts", changed: "read-latest" }] });
+  assert.equal(absent.status, 400, JSON.stringify(absent.body));
+  assert.equal(absent.body.code, "agent.material_unreadable");
+  assert.deepEqual(absent.body.details.failed_materials.map(item => [item.index, item.title, item.failure_kind]), [[0, "absent.ts", "not_found"]]);
+  assert.equal(f.requests.length, beforeAbsent, "nothing is sent for a round refused before it starts");
 
   const unrequested = await start(await open(), { task: "Summarize the title.", material }, false);
   assert.ok(!unrequested.messages[0]!.includes("handover-last-line"));
@@ -350,10 +416,11 @@ test("Coding receipts follow the delivered task, handover and queued supplement 
   assert.equal(requested.messages.at(-1)!.split(MATERIALS_NOTICE.body).length, 2, "a handover arrives with just its own fence");
   const beforeRedo = f.requests.length;
   for (const locale of ["zh", "en", "ja"] as const) {
-    const refusal = await f.call<{ error: string }>(f.project.project_id, `/api/plugins/${CODING}/sessions/${separate}/runs`,
+    const refusal = await f.call<{ error: string; code: string; text_key: string }>(f.project.project_id, `/api/plugins/${CODING}/sessions/${separate}/runs`,
       { repeat_run_id: requested.run_id, auto_skills: false, intent: "discuss", workspace_id: f.workspaceId, provider_id: "fixture", model_id: "fixture-model" }, locale);
     assert.equal(refusal.status, 400);
-    assert.equal(refusal.body.error, pageText(locale, "coding")("coding.turn.redo-unavailable"));
+    assert.deepEqual([refusal.body.code, refusal.body.text_key], ["coding.invalid", "coding.turn.redo-unavailable"]);
+    assert.equal(refusal.body.error, pageText(locale, "coding")(refusal.body.text_key));
   }
   assert.equal(f.requests.length, beforeRedo, "a separate handover cannot be skipped or silently reused by run id");
 });

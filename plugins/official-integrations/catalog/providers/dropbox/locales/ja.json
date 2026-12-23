@@ -11,7 +11,6 @@
     "dropbox.connection.token-label": "Dropbox アクセストークン",
     "dropbox.guide.mcp-connected-note": "Dropbox 公式リモート MCP はベータ版です。",
     "dropbox.guide.mcp-link": "Dropbox 公式 MCP を見る（ベータ）",
-    "dropbox.guide.mcp-note": "Dropbox 公式リモート MCP はベータ版です。Molis Work ではまだ接続していません。",
     "dropbox.guide.oauth-link": "Dropbox OAuth ガイドを見る",
     "dropbox.guide.token-note": "Dropbox App Console でアプリを作成し、アクセストークンを取得して貼り付けてください。",
     "dropbox.setup.open-dropbox-app-console": "Dropbox App Console を開く",
@@ -23,6 +22,9 @@
     "dropbox.file.read": "Dropbox ファイルを読み取る",
     "dropbox.file.read.description": "パスまたはファイル ID で Dropbox ファイルを取得し、資料として保存します。",
     "dropbox.file.upload": "Dropbox にアップロード",
-    "dropbox.file.upload.description": "ファイル名を含む新しいパスを指定して、選択したファイルを Dropbox にアップロードします。"
+    "dropbox.file.upload.description": "ファイル名を含む新しいパスを指定して、選択したファイルを Dropbox にアップロードします。",
+    "dropbox.does.things": "ファイル",
+    "dropbox.does.writes": "アップロードと名前変更",
+    "dropbox.does.watches": "変更されたファイル"
   }
 }

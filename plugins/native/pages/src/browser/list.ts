@@ -1,9 +1,9 @@
+import { composing, fixedVersionCell, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { formatDirectoryDate } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { chosen, paintPicked, reportFocus, togglePicked } from "./context.js";
+import { chosen, closeMove, openMove, paintPicked, reportFocus, togglePicked } from "./context.js";
 import { ICON, make } from "./dom.js";
-import { closeMove, openMove } from "./menus.js";
+import type { PagesRecord } from "./dom.js";
 import type { PagesPage } from "./page.js";
-import type { PagesRecord } from "./types.js";
 
 const uiText = globalThis.t;
 
@@ -16,13 +16,10 @@ type ActiveCell = {
 };
 const activeCells = new WeakMap<PagesPage, ActiveCell>();
 
-const fixedCell = (_page: PagesPage, record: PagesRecord) => {
-  if (!(record.fixed_ordinal > 0)) return null;
-  const node = make("span", "mw-status mw-status--plain mw-entry-status mw-status--done");
-  node.dataset.mwState = "saved";
-  node.textContent = uiText.text("pages.version.pinned-number", { version: record.fixed_ordinal });
-  return node;
-};
+const fixedCell = (record: PagesRecord) =>
+  record.fixed_ordinal > 0
+    ? fixedVersionCell(record.fixed_ordinal, uiText.text("pages.version.pinned-number", { version: record.fixed_ordinal }), { tone: "quiet" })
+    : null;
 
 const actionCell = (button: HTMLButtonElement) => {
   const cell = make("span", "pages-row-act-cell");
@@ -32,8 +29,9 @@ const actionCell = (button: HTMLButtonElement) => {
 };
 
 const renderRow = (page: PagesPage, record: PagesRecord, level: 1 | 2) => {
-  const { folders } = page;
-  const item = make("article", "mw-stage-item pages-doc-row creative-artifact-row");
+  // A template stands in its own group whichever folder it was made in, so it is not dragged between them.
+  const folders = record.template_key ? [] : page.folders;
+  const item = make("article", "mw-stage-item pages-doc-row");
   item.setAttribute("role", "row");
   item.setAttribute("aria-level", String(level));
   item.setAttribute("aria-selected", String(chosen(page, record.id)));
@@ -58,9 +56,8 @@ const renderRow = (page: PagesPage, record: PagesRecord, level: 1 | 2) => {
   leading.append(mark, title);
   const meta = make("span", "plugin-stage-meta");
   meta.textContent = formatDirectoryDate(record.updated_at, uiText);
-  row.append(leading, meta);
-  const fixed = fixedCell(page, record);
-  if (fixed) row.append(fixed);
+  const fixed = fixedCell(record);
+  row.append(leading, ...(fixed ? [fixed] : []), meta);
   primaryCell.append(row);
   const actions = make("span", "pages-row-actions");
   actions.setAttribute("role", "none");
@@ -89,12 +86,15 @@ const renderRow = (page: PagesPage, record: PagesRecord, level: 1 | 2) => {
   return item;
 };
 
+/** The key of the group the templates stand in; a folder's is its id. */
+const TEMPLATES = "templates";
+
 const renderFold = (page: PagesPage, key: string, label: string, items: readonly PagesRecord[], open: boolean, actions?: HTMLElement) => {
   const fold = make("div", "pages-folder-group");
   fold.setAttribute("role", "rowgroup");
   fold.dataset.folderId = key;
   fold.dataset.folderOpen = String(open);
-  if (key !== "starred") fold.dataset.pagesDrop = "folder";
+  if (key !== "starred" && key !== TEMPLATES) fold.dataset.pagesDrop = "folder";
   const header = make("div", "pages-folder-row");
   header.setAttribute("role", "row");
   header.setAttribute("aria-level", "1");
@@ -152,7 +152,7 @@ const folderActions = (_page: PagesPage, folder: { readonly id: string }) => {
     node.innerHTML = ICON(icon);
     return actionCell(node);
   };
-  wrap.append(button("pagesFolderNew", uiText.text("pages.folder.new-here"), "plus"), button("pagesFolderRename", uiText.text("pages.folder.rename"), "edit"), button("pagesFolderDelete", uiText.text("pages.folder.delete"), "x"));
+  wrap.append(button("pagesFolderNew", uiText.text("pages.folder.new-here"), "plus"), button("pagesFolderRename", uiText.text("pages.folder.rename"), "edit"), button("pagesFolderDelete", uiText.text("pages.folder.delete"), "trash"));
   return wrap;
 };
 
@@ -202,6 +202,12 @@ const restoreTabStop = (page: PagesPage): HTMLButtonElement | undefined => {
   return button;
 };
 
+/** What a search or a folded folder takes out of sight is no longer in hand: nothing is done to a document that cannot be seen. */
+const dropUnseen = (page: PagesPage) => {
+  const seen = new Set(visibleRows(page.rowsEl).map((row) => row.dataset.pageId));
+  for (const id of page.picked) if (!seen.has(id)) page.picked.delete(id);
+};
+
 const setFolderOpen = (page: PagesPage, fold: HTMLElement, open: boolean) => {
   const key = fold.dataset.folderId ?? "";
   if (open) page.closedFolders.delete(key); else page.closedFolders.add(key);
@@ -216,7 +222,11 @@ const setFolderOpen = (page: PagesPage, fold: HTMLElement, open: boolean) => {
   header?.setAttribute("aria-expanded", String(open));
   toggle?.setAttribute("aria-expanded", String(open));
   fold.querySelectorAll<HTMLElement>('[role="row"][aria-level="2"]').forEach((child) => { child.hidden = !open; });
-  if (page.picked.size > 1) reportFocus(page);
+  const held = page.picked.size;
+  if (!held) return;
+  dropUnseen(page);
+  paintPicked(page);
+  if (held > 1) reportFocus(page);
 };
 
 export const toggleFolder = (page: PagesPage, key: string) => {
@@ -225,14 +235,26 @@ export const toggleFolder = (page: PagesPage, key: string) => {
   setFolderOpen(page, fold, fold.dataset.folderOpen !== "true");
 };
 
-/** Composite treegrid keyboard navigation: arrows move across rows/cells and expand/collapse folders; Space picks documents; Tab enters and leaves once. */
+/** Shift: the documents from the last one picked by itself (or from `from`) to this one, and no others. */
+export const pickTo = (page: PagesPage, to: HTMLElement, from = to) => {
+  const rows = visibleRows(page.rowsEl).filter((row) => row.dataset.pageId);
+  const last = page.picked.has(page.pickAnchor) ? rows.find((row) => row.dataset.pageId === page.pickAnchor) : undefined;
+  const start = rows.indexOf(last ?? from), end = rows.indexOf(to);
+  page.pickAnchor = rows[start]!.dataset.pageId!;
+  page.picked.clear();
+  for (const row of rows.slice(Math.min(start, end), Math.max(start, end) + 1)) page.picked.add(row.dataset.pageId!);
+  paintPicked(page);
+  reportFocus(page);
+};
+
+/** Composite treegrid keyboard navigation: arrows move across rows/cells and expand/collapse folders; Space picks documents, Shift with the arrows picks a range; Tab enters and leaves once. */
 export const bindListKeyboard = (page: PagesPage) => {
   page.rowsEl.addEventListener("focusin", (event) => {
     const button = (event.target as Element | null)?.closest<HTMLButtonElement>("button");
     if (button?.closest('[role="row"]')) setTabStop(page, button);
   });
   page.rowsEl.addEventListener("keydown", (event) => {
-    if (event.defaultPrevented || event.isComposing || event.altKey) return;
+    if (event.defaultPrevented || composing(event) || event.altKey) return;
     const button = (event.target as Element | null)?.closest<HTMLButtonElement>("button");
     const row = button?.closest<HTMLElement>('[role="row"]');
     if (!button || !row) return;
@@ -259,7 +281,15 @@ export const bindListKeyboard = (page: PagesPage) => {
     if (rowIndex < 0 || column < 0) return;
     event.preventDefault();
     if (key === "ArrowDown" || key === "ArrowUp") {
-      const next = rows[rowIndex + (key === "ArrowDown" ? 1 : -1)];
+      const step = key === "ArrowDown" ? 1 : -1;
+      if (event.shiftKey && row.dataset.pageId) {
+        let at = rowIndex + step;
+        while (rows[at] && !rows[at]!.dataset.pageId) at += step;
+        pickTo(page, rows[at] ?? row, row);
+        buttonInColumn(rows[at], 0)?.focus();
+        return;
+      }
+      const next = rows[rowIndex + step];
       buttonInColumn(next, column)?.focus();
       return;
     }
@@ -311,14 +341,15 @@ export const visibleRecords = (page: PagesPage) => {
 
 export const renderList = (page: PagesPage) => {
   const top = page.list?.scrollTop || 0;
-  const moving = page.movingId;
-  const group = moving && page.rowsEl.querySelector('[data-pages-move][aria-expanded="true"]')?.closest<HTMLElement>("[data-folder-id]")?.dataset.folderId;
-  const destination = moving && page.moveMenu?.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.pagesMoveTo : undefined;
+  const moving = page.movingIds, choosing = moving.length > 0;
+  const group = choosing && page.rowsEl.querySelector('[data-pages-move][aria-expanded="true"]')?.closest<HTMLElement>("[data-folder-id]")?.dataset.folderId;
+  const destination = choosing && page.moveMenu?.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.pagesMoveTo : undefined;
   const focus = paintList(page);
   if (page.list) page.list.scrollTop = top;
   focus?.focus({ preventScroll: true });
-  if (moving) {
-    const triggers = [...page.els("[data-pages-move]")].filter(node => node.dataset.pagesMove === moving && !node.closest("[hidden]"));
+  if (choosing) {
+    const triggers = [...page.els('[data-pages-move-picked][aria-expanded="true"], [data-pages-move]')]
+      .filter(node => ("pagesMovePicked" in node.dataset || node.dataset.pagesMove === moving[0]) && !node.closest("[hidden]"));
     const trigger = triggers.find(node => node.closest<HTMLElement>("[data-folder-id]")?.dataset.folderId === group) ?? triggers[0];
     if (trigger) {
       openMove(page, trigger, moving, false);
@@ -339,25 +370,31 @@ const paintList = (page: PagesPage) => {
   searchEmpty.hidden = !(searching && shown.length === 0);
   const closed = page.closedFolders;
   rowsEl.replaceChildren();
-  const grouped = page.folders.length > 0 || page.records.some((record) => record.starred);
+  const grouped = page.folders.length > 0 || page.records.some((record) => record.starred || record.template_key);
   if (searching || !grouped) {
     shown.forEach((record) => rowsEl.append(renderRow(page, record, 1)));
   } else {
     const starred = shown.filter((record) => record.starred);
     if (starred.length) rowsEl.append(renderFold(page, "starred", uiText.text("pages.star.add"), starred, !closed.has("starred")));
+    const documents = shown.filter((record) => !record.template_key), templates = shown.filter((record) => record.template_key);
     page.folders.forEach((folder) => {
-      const items = shown.filter((record) => record.folder_id === folder.id);
+      const items = documents.filter((record) => record.folder_id === folder.id);
       rowsEl.append(renderFold(page, folder.id, folder.title || uiText.text("pages.folder.untitled"), items, !closed.has(folder.id), folderActions(page, folder)));
     });
-    const unfiled = shown.filter((record) => !record.folder_id);
+    const unfiled = documents.filter((record) => !record.folder_id);
     if (unfiled.length) rowsEl.append(renderFold(page, "", uiText.text("pages.folder.unfiled"), unfiled, !closed.has("")));
+    if (templates.length) rowsEl.append(renderFold(page, TEMPLATES, uiText.text("pages.template.group"), templates, !closed.has(TEMPLATES)));
   }
   const button = restoreTabStop(page);
+  dropUnseen(page);
+  paintPicked(page);
+  // The picked rows may have moved, or gone: the workbench's bar for them follows.
+  if (page.picked.size || page.focusShown?.granularity === "objects") reportFocus(page);
   return hadFocus ? button : undefined;
 };
 
 /** The list could not be read: an error box with a retry in its place. */
-export function listFailed(page: PagesPage, error: { message?: string } | null | undefined, loadList: () => Promise<void>): void {
+export function listFailed(page: PagesPage, error: unknown, loadList: () => Promise<void>): void {
   const { empty, rowsEl } = page;
   empty.hidden = true;
   const box = document.createElement("div");
@@ -366,14 +403,18 @@ export function listFailed(page: PagesPage, error: { message?: string } | null |
   box.innerHTML = `<span class="mw-empty__mark">${ICON("circle-alert")}</span><strong></strong><p></p><button class="mw-btn mw-btn--secondary" type="button"></button>`;
   const text = box.querySelector("p")!, retry = box.querySelector("button")!;
   box.querySelector("strong")!.textContent = uiText.text("pages.list.unreadable");
-  text.textContent = error?.message || uiText.text("pages.list.try-later");
-  retry.textContent = uiText.text("pages.action.retry");
-  retry.addEventListener("click", () => {
+  const show = (failure: unknown) => {
+    molisWorkRequest.show(text, failure, uiText.text("pages.list.try-later"), { retry: reload });
+    retry.hidden = Boolean(stepOf(failure));
+    retry.disabled = false;
+  };
+  const reload = async () => {
     retry.disabled = true;
-    void loadList().then(() => box.remove(), (next: { message?: string } | null) => {
-      retry.disabled = false;
-      text.textContent = next?.message || uiText.text("pages.list.try-later");
-    });
-  });
+    try { await loadList(); box.remove(); }
+    catch (next) { show(next); }
+  };
+  retry.textContent = uiText.text("pages.action.retry");
+  retry.addEventListener("click", reload);
+  show(error);
   rowsEl.replaceChildren(box);
 }

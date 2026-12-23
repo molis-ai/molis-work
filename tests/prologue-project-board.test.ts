@@ -109,8 +109,8 @@ test("PA-03: two conversations report at once on their own boards and both land;
     }
   };
   try {
-    const one = await adapter.createSession({ ...owner, directory, title: "一号" }), two = await adapter.createSession({ ...owner, directory, title: "二号" });
-    const out = await adapter.createSession({ ...owner, project_id: "other", directory, title: "隔壁" });
+    const one = await adapter.createSession({ ...owner, title: "一号" }), two = await adapter.createSession({ ...owner, title: "二号" });
+    const out = await adapter.createSession({ ...owner, project_id: "other", title: "隔壁" });
     ids = { ONE: one.session_id, TWO: two.session_id, OUT: out.session_id };
     const start = (session: typeof one, task: string, file?: string) => {
       const execution_plan = file ? plan(task, file) : undefined;
@@ -129,8 +129,7 @@ test("PA-03: two conversations report at once on their own boards and both land;
     for (const who of ["ONE", "TWO"]) assert.doesNotMatch(seen[who]![3]!, /TASKBOARD_|TOOL_DENIED|blocked/, `${who}'s report landed`);
     assert.ok(used.ONE! < used.ONE_AFTER! && used.TWO! < used.TWO_AFTER!, JSON.stringify(used));
     // The person inserts a step before TWO's step-2: that step changed after the version TWO knows.
-    const before = (await adapter.read(twoRound.ref)).step_board!;
-    await adapter.collaboration!.revise(twoRound.ref, { kind: "insert", after: "step-1", title: "先补类型", acceptance: "类型检查通过" }, before.version, "user");
+    await adapter.collaboration!.revise(twoRound.ref, { kind: "insert", after: "step-1", title: "先补类型", acceptance: "类型检查通过" }, "user");
     releaseAmended();
     const [oneDone, twoDone] = await Promise.all([ended(oneRound.ref), ended(twoRound.ref)]);
     assert.equal(oneDone.phase, "completed", oneDone.stop_reason ?? "");

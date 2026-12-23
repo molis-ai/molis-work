@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import test, { type TestContext } from "node:test";
 import ts from "typescript";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { pagePack } from "./fixtures/page-text.js";
 
 import { PluginHostExecutor } from "@molis-ai/molis-work-app-local-host";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -30,7 +31,7 @@ import type { ShelfActionPorts } from "@molis-ai/molis-work-module-shelf/surface
 //   2. each owner code, raised through a real Host edge, answers that status with the one body { error, code, details? } (same reason);
 //   3. a platform code answers the same status at all four edges (FAILS on the merge-base: the mappers disagreed, and most gave 400);
 //   4. a body that is too large answers 413 and one that is not JSON 400, a failure with no code of ours 500 `actions.execution_failed`, except Images, whose
-//      edge keeps its own generic sentence for the unexpected (`images.internal`); Images used to answer its own codes for the body (FAILS there);
+//      edge keeps its own code (`images.internal`) with the shared generic sentence; Images used to answer its own codes for the body (FAILS there);
 //   5. the failed Shelf job still comes back with the shelf beside the error (Jelly's streamed model errors went with its model in batch 112-2)
 //      (a model download is asked for by code, its size from the details) with the status of the kind (FAILS there: 400);
 //   6. nothing of the old shape is left: no error class, no mapper, no `mapError`, no `readBody`, no owner code raised without its declaration, and no bare
@@ -39,7 +40,7 @@ import type { ShelfActionPorts } from "@molis-ai/molis-work-module-shelf/surface
 const REPOSITORY = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 type Owner = "shelf" | "jelly" | "cognia" | "images";
-type Raiser = (message: string, details?: Record<string, unknown>) => ActionError;
+type Raiser = (message: string, text?: { key: string }, details?: Record<string, unknown>) => ActionError;
 
 interface OwnerSpec {
   /** The module that holds `<owner>Errors`. */
@@ -51,15 +52,15 @@ interface OwnerSpec {
 const SPECS: Readonly<Record<Owner, OwnerSpec>> = {
   shelf: { holder: shelfModule, status: {
     busy: 400, cancelled: 400, conflict: 409, empty_file: 400, empty_selection: 400, extraction_unavailable: 400, forbidden: 403, hash_changed: 400,
-    image_unsupported: 400, invalid: 400, invalid_file: 400, item_not_found: 404, job_failed: 400, missing_output: 400,
-    no_model: 409, no_ocr: 400, no_text: 400, not_found: 404, not_result: 400, not_text: 400, origin_changed: 400, path_invalid: 400, recipe_unavailable: 409,
+    image_unsupported: 400, invalid: 400, invalid_file: 400, item_not_found: 404, job_failed: 400, materials_unusable: 400, missing_output: 400,
+    no_ocr: 400, no_text: 400, not_found: 404, not_result: 400, not_text: 400, origin_changed: 400, path_invalid: 400, recipe_unavailable: 409,
     source_conflict: 400, sync_unavailable: 503, too_large: 400, unavailable: 400,
   } },
   jelly: { holder: jellyPlugin, status: {
     conflict: 409, corrupt: 500, invalid: 400, not_found: 404,
   } },
   cognia: { holder: cogniaPlugin, status: {
-    cancelled: 499, conflict: 409, directory_unavailable: 503, invalid: 400, model_invalid: 502, model_unavailable: 503, not_found: 404, too_large: 413,
+    cancelled: 499, conflict: 409, directory_unavailable: 503, invalid: 400, model_invalid: 502, not_found: 404, too_large: 413,
   } },
   images: { holder: imagesPlugin, status: {
     // address_person_only: only the person changes a saved address (user decision 108; batch 113 P3).
@@ -86,6 +87,27 @@ const PLATFORM: ReadonlyArray<readonly [string, number]> = [
   ["actions.cancelled", 499], ["actions.execution_failed", 500], ["actions.connection_required", 503], ["actions.unredeemed", 503],
 ];
 
+/** The shared words the Host's edge gives a refusal that names none of its own: the dictionary sentence of its code or, for an owner's code, of its status. */
+const words = (key: string): string => {
+  const message = pagePack("workbench", "zh").messages[key];
+  assert.ok(typeof message === "string", key);
+  return message;
+};
+const STATUS_WORDS: Readonly<Record<number, string>> = {
+  400: "common.error.invalid", 403: "common.error.forbidden", 404: "common.error.not-found", 409: "common.error.conflict", 413: "common.error.too-large",
+  429: "common.error.rate-limited", 499: "common.error.cancelled", 502: "common.error.upstream", 503: "common.error.unavailable", 500: "common.error.internal",
+};
+const PLATFORM_WORDS: Readonly<Record<string, string>> = {
+  "actions.input_invalid": "common.error.invalid", "actions.forbidden": "common.error.forbidden", "actions.scope_mismatch": "common.error.forbidden",
+  "actions.owner_mismatch": "common.error.forbidden", "actions.plugin_disabled": "common.error.plugin-disabled", "actions.missing": "common.error.not-found",
+  "actions.subject_changed": "common.error.conflict", "actions.binding_changed": "common.error.conflict", "actions.provider_changed": "common.error.conflict",
+  "actions.input_too_large": "common.error.too-large", "actions.cancelled": "common.error.cancelled", "actions.execution_failed": "common.error.internal",
+  "actions.connection_required": "common.error.connection-required", "actions.unredeemed": "common.error.unavailable",
+};
+
+/** What a plugin's own refusal with these platform codes reads as: its kind's sentence (the platform says more only for its own). */
+const PLUGIN_WORDS: Readonly<Record<string, string>> = { "actions.plugin_disabled": "common.error.forbidden", "actions.connection_required": "common.error.unavailable" };
+
 // ---- a loopback server around one Host edge, failing with whatever the test sets ---------------------------------------------------------------------------
 interface Answer { readonly status: number; readonly body: Record<string, unknown>; readonly text: string }
 
@@ -98,8 +120,8 @@ async function failingEdge(owner: EdgeOwner, t: TestContext) {
 /** Shelf S3: the shelf's routes are its Home instance's, so its failures cross the actual Runtime action and route too. */
 async function failingShelfRuntime(t: TestContext) {
   let failure: unknown;
-  const methods = [t.mock.method(shelfModule.ShelfStore.prototype, "seedSample", async () => { throw failure; }),
-    t.mock.method(shelfModule.ShelfStore.prototype, "runJob", async () => { throw failure; })];
+  const methods = [t.mock.method(shelfModule.ShelfService.prototype, "seedSample", async () => { throw failure; }),
+    t.mock.method(shelfModule.ShelfService.prototype, "runJob", async () => { throw failure; })];
   const f = await serveHomeRuntime(t);
   // A route of the plugin whose handler calls one action first, so the failure comes out of the action and goes through the edge.
   const root = "/api/platform/shelf/sample";
@@ -188,7 +210,7 @@ test("each owner declares its codes, every one <owner>.<reason> with the kind th
     const spec = SPECS[owner];
     assert.deepEqual(Object.keys(declared).sort(), Object.keys(spec.status).sort(), `${owner}Errors declares exactly the codes ${owner} raises`);
     for (const [reason, status] of Object.entries(spec.status)) {
-      const error = declared[reason]!(`${owner} ${reason}`, { n: 1 });
+      const error = declared[reason]!(`${owner} ${reason}`, undefined, { n: 1 });
       assert.ok(error instanceof ActionError, `${owner}Errors.${reason} raises an ActionError`);
       assert.deepEqual([error.code, error.message, error.details, actionHttpStatus(error)], [`${owner}.${reason}`, `${owner} ${reason}`, { n: 1 }, status], `${owner}.${reason}`);
     }
@@ -207,10 +229,11 @@ test("every owner code answers, through the Host's real edge, its status with th
     const edge = await failingEdge(owner, t);
     try {
       for (const [reason, status] of Object.entries(SPECS[owner].status)) {
-        const answer = await edge.fail(declared[reason]!(`${owner} ${reason}`, { n: 1 }));
+        const answer = await edge.fail(declared[reason]!(`${owner} ${reason}`, undefined, { n: 1 }));
         assert.equal(answer.status, status, `${owner}.${reason}`);
         assert.equal(answer.body.code, `${owner}.${reason}`, `${owner}.${reason} keeps its code`);
-        assert.equal(answer.body.error, `${owner} ${reason}`);
+        // The raise's message ("shelf busy") is for developers: the person reads the sentence the dictionary gives that status.
+        assert.equal(answer.body.error, words(STATUS_WORDS[status]!), `${owner}.${reason} is read in the shared words, not its message`);
         assert.deepEqual(answer.body.details, { n: 1 }, `${owner}.${reason} keeps its details`);
       }
     } finally { await edge.close(); }
@@ -224,8 +247,11 @@ test("a platform code answers the status of its kind at every owner's edge", asy
     const edge = await failingEdge(owner, t);
     try {
       for (const [code, status] of PLATFORM) {
-        const answer = await edge.fail(new ActionError(code, `平台 ${code}`));
-        if (answer.status !== status || answer.body.code !== code || answer.body.error !== `平台 ${code}`) disagreements.push(`${owner}: ${code} answered ${answer.status} ${String(answer.body.code)}, not ${status}`);
+        const answer = await edge.fail(new ActionError(code, `平台 ${code}`, { text_key: "" }));
+        // 104-2 SEC: an owner's own refusal reads as its kind, never the platform's sentence for its code (Shelf too: its own refusals pass
+        // its door like any plugin's; a refusal it passes on from the platform keeps the platform's words).
+        const key = PLUGIN_WORDS[code] ?? PLATFORM_WORDS[code]!;
+        if (answer.status !== status || answer.body.code !== code || answer.body.error !== words(key)) disagreements.push(`${owner}: ${code} answered ${answer.status} ${String(answer.body.code)} "${String(answer.body.error)}", not ${status} ${key}`);
       }
     } finally { await edge.close(); }
   }
@@ -251,12 +277,13 @@ test("Images reads its body with the shared reader: too large is 413 actions.inp
     assert.deepEqual([large.status, large.body.code, large.body.details], [413, "actions.input_too_large", { max_bytes: 160_000 }]);
     for (const text of ["[]", "null", "7"]) {
       const answer = await edge.rawBody(text);
-      assert.deepEqual([answer.status, answer.body.code, answer.body.error], [400, "images.invalid", "请求必须是 JSON 对象"], text);
+      assert.deepEqual([answer.status, answer.body.code, answer.body.text_key], [400, "images.invalid", "common.error.invalid"], text);
+      assert.equal(answer.body.error, pagePack("workbench", "zh").messages["common.error.invalid"], text);
     }
   } finally { await edge.close(); }
 });
 
-test("unknown failures keep each owner contract: Shelf uses the Host generic sentence and Images its own", async t => {
+test("unknown failures use the shared generic sentence and Images keeps its own code", async t => {
   for (const owner of ["shelf", "cognia"] as const) {
     const edge = await failingEdge(owner, t);
     try {
@@ -270,8 +297,11 @@ test("unknown failures keep each owner contract: Shelf uses the Host generic sen
   }
   const images = await failingEdge("images", t);
   try {
-    const answer = await images.fail(new Error("SQLITE_CORRUPT: /secret/path"));
-    assert.deepEqual([answer.status, answer.body.code, answer.body.error], [500, "images.internal", "图片操作失败，请稍后重试"], "the unexpected failure of Images does not show its message");
+    const failure = new Error("SQLITE_CORRUPT: /secret/path");
+    const answer = await images.fail(failure);
+    assert.deepEqual([answer.status, answer.body.code, answer.body.text_key], [500, "images.internal", "common.error.internal"]);
+    assert.equal(answer.body.error, pagePack("workbench", "zh").messages["common.error.internal"]);
+    assert.ok(!answer.text.includes(failure.message), "the unexpected failure of Images does not show its message");
   } finally { await images.close(); }
 });
 
@@ -282,8 +312,9 @@ test("a failed Shelf job comes back with the shelf beside the error, and the sta
   const edge = await failingEdge("shelf", t);
   try {
     const cases: Array<[unknown, number, string]> = [
-      [shelfErrors.no_model("请先配置模型"), 409, "shelf.no_model"], [shelfErrors.no_text("没有正文"), 400, "shelf.no_text"],
-      [new ActionError("actions.plugin_disabled", "此项目未启用该插件"), 403, "actions.plugin_disabled"],
+      [new ActionError("actions.model_required", "No usable text model", { text_key: "common.error.model-required" }), 503, "actions.model_required"],
+      [shelfErrors.no_text("No PDF text", { key: "shelf.use.no-text" }), 400, "shelf.no_text"],
+      [new ActionError("actions.plugin_disabled", "此项目未启用该插件", { text_key: "" }), 403, "actions.plugin_disabled"],
     ];
     for (const [error, status, code] of cases) {
       edge.setFailure(error);
@@ -310,7 +341,7 @@ test("the Shelf subject and file readers answer a code that ends in .not_found f
     assert.ok(handler, `${capability} has a handler`);
     const failure = await Promise.resolve().then(() => handler.handle(caller, input)).then(() => undefined, (error: unknown) => error);
     assert.ok(failure instanceof ActionError, `${capability} fails with an ActionError`);
-    assert.deepEqual([failure.code, actionHttpStatus(failure)], ["shelf.not_found", 404], capability);
+    assert.deepEqual([failure.code, failure.text_key, actionHttpStatus(failure)], ["shelf.not_found", "shelf.snapshot.this-material-is-no-longer", 404], capability);
     assert.ok(failure.code.endsWith(".not_found"), `${capability}: ${failure.code} is read by the placement service as the object being gone`);
   }
 });
@@ -330,8 +361,8 @@ const read = (path: string): string => readFileSync(join(REPOSITORY, path), "utf
 
 /** The owners' server-side sources: their plugin, module and the Host files that serve them (the browser programs, strings inside `*client*.ts` or typed files under `src/browser/`, are not read). */
 function ownerSources(): string[] {
-  const hostFiles = readdirSync(join(REPOSITORY, "apps/local-host/src")).filter(name => /^(?:shelf|jelly|cognia|images|material)-.*\.ts$/u.test(name))
-    .map(name => `apps/local-host/src/${name}`);
+  const hostFiles = ["apps/local-host/src", "horizontal/materials/src"].flatMap(directory => readdirSync(join(REPOSITORY, directory))
+    .filter(name => /^(?:shelf|jelly|cognia|images|material)-.*\.ts$/u.test(name)).map(name => `${directory}/${name}`));
   return [...["modules/shelf/src", "plugins/native/jelly/src", "plugins/native/cognia/src", "plugins/native/images/src"]
     .flatMap(directory => sourceFiles(join(REPOSITORY, directory)).map(path => relative(REPOSITORY, path))).filter(path => !/client/u.test(path.split("/").at(-1)!) && !/^(?:plugins\/native\/[^/]+\/src|modules\/shelf\/src\/surface)\/browser\//u.test(path)), ...hostFiles];
 }
@@ -386,7 +417,7 @@ test("a caller's mistake in the owners' server sources has a code: the bare new 
   const kept = [
     "modules/shelf/src/surface/plugin.ts", "modules/shelf/src/surface/routes.ts", "modules/shelf/src/surface/settings-ui.ts", "modules/shelf/src/surface/ui.ts", "modules/shelf/src/surface/prompts.ts",
     "plugins/native/jelly/src/ui.ts", "plugins/native/images/src/ui.ts", "plugins/native/images/src/store.ts",
-    "apps/local-host/src/material-source-reader.ts",
+    "horizontal/materials/src/material-source-reader.ts",
   ];
   for (const path of ownerSources()) {
     const matches = [...read(path).matchAll(/new (?:Error|TypeError|RangeError)\(/gu)];

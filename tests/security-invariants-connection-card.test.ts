@@ -4,8 +4,9 @@ import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
 import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_PACKAGE_FILES, type PluginDefinition, type PluginManifest, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { activateConnectorConnection, connectorManagementActions, pluginImageNamespace, pluginInstallActions, pluginPagesFor, pluginSlotScope, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
-import { pluginBindingScope } from "@molis-ai/molis-work-app-local-host";
+import { pluginImageNamespace, pluginInstallActions, pluginPagesFor } from "@molis-ai/molis-work-app-local-host";
+import { activateConnectorConnection, connectorManagementActions, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
+import { pluginBindingScope, pluginSlotScope } from "@molis-ai/molis-work-service-connectors/testing";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
 import { connectionsProbe } from "./fixtures/connections-runtime.js";
 import { partitionInstallation, person, serveHomeRuntime } from "./fixtures/home-runtime.js";
@@ -441,7 +442,7 @@ m_connection_login_url_test("S-plugin-connection-card B1 the card opens only an 
 m_connection_login_url_test("S-plugin-connection-card B1 the shell's card checks the login address before it opens the browser or the window it reserved", () => {
   const source = readFileSync(new URL("../apps/workbench/src/browser/plugin-frame/connection-need.ts", import.meta.url), "utf8");
   const { opens, unchecked } = loginOpens(source);
-  m_connection_login_url_assert.equal(opens, 2, "the card opens the login in the system browser or in the window it reserved");
+  m_connection_login_url_assert.equal(opens, 4, "the card checks login opens in connect (external/popup) and steps.reopen (openExternal/window.open)");
   m_connection_login_url_assert.deepEqual(unchecked, [], "each open comes after isConnectionLoginUrl");
 });
 }

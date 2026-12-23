@@ -1,16 +1,17 @@
-import { pageCaller, subjectContextPage, pageByKey, defineErrorCodes, definePlugin, pollingSource, defineAction, bindActionHandler, bindOwnerPluginAction, bindArtifactPreview } from "@molis-ai/molis-work-plugin-sdk";
-import { format, listArg, t } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { blobFromBytes, pageCaller, subjectContextPage, pageByKey, defineErrorCodes, definePlugin, pollingSource, defineAction, bindActionHandler, bindOwnerPluginAction, bindArtifactPreview, directoryList } from "@molis-ai/molis-work-plugin-sdk";
+import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { defineStateMachine } from "@molis-ai/molis-work-plugin-sdk/state-machine";
 import manifest from "./manifest.json" with { type: "json" };
 
+const GREETING_LIMIT = 80;
 const noteErrors = defineErrorCodes("notes", {
+  file_empty: "invalid",
+  file_unsupported: "invalid",
   not_found: "not_found",
   result_missing: "not_found",
   setting_invalid: "invalid",
 });
 
-/** Where the sample says its results come from. */
-const SAMPLE_SOURCES = ["Tom's R&D notes", "Team digest"];
 const resultMachine = defineStateMachine({
   ...manifest.state_machines[0],
   transitions: { save: { from: ["empty", "saved"], to: "saved" } },
@@ -22,7 +23,12 @@ export default definePlugin({
     const services = context.services;
     if (!services?.storage || !services.actions) throw new Error("This sample requires the Molis Work application Host");
     const storage = services.storage;
-    const artifactId = context.install_id + ":sample-result";
+    // A result is one fixed version of the sample's counter: the plugin keeps it itself (`services.fixedVersions`), and the 成果库 lists it.
+    const RESULT_TYPE = "com.example.note", COUNTER = { object_kind: "counter", object_id: "sample" };
+    function fixedVersions() {
+      if (!services.fixedVersions) throw new Error("Saving a result requires a Molis Work Home partition");
+      return services.fixedVersions;
+    }
     // Action names are the sample's own words, not derived from its UUID.
     const definition = name => manifest.actions.find(action => action.capability_id === "com.example.notes." + name);
     const healthAction = definition("health"), readAction = definition("results.read"), publishAction = definition("results.publish"), previewAction = definition("results.preview");
@@ -32,48 +38,42 @@ export default definePlugin({
       if (!Number.isSafeInteger(count) || count < 0) throw new Error("Invalid saved counter");
       return count;
     }
-    // A version is named by its UUID; the line (`artifactId`) and the number are the sample's own way to find its latest one.
-    function resultAt(version_uuid) {
-      const result = services.artifacts.read({ version_uuid });
+    // A version is named by its UUID; its ordinal is the number the sample shows.
+    async function resultAt(version_uuid) {
+      const fixed = fixedVersions(), result = fixed.get(version_uuid);
       // A refusal a person may see names its words; the message is English, for developers to debug.
-      if (!result) throw noteErrors.result_missing("Published result could not be read", undefined, { key: "notes.error.result-missing" });
-      return { version_uuid, version: result.version, payload: result.payload };
+      if (!result) throw noteErrors.result_missing("Published result could not be read", { key: "notes.error.result-missing" });
+      return { version_uuid, version: result.ordinal, payload: await fixed.readJson(version_uuid, RESULT_TYPE) };
     }
-    function publishResult() {
+    async function publishResult(caller) {
       const count = savedCount();
       resultMachine.assert(count === 0 ? "empty" : "saved", "save");
-      const version = count + 1;
-      const { artifact } = services.artifacts.publish({
-        artifact_id: artifactId, version, artifact_type_id: "com.example.note", schema_version: 1,
-        content: { kind: "inline", payload: { title: "Local sample result", sequence: version } },
-        // A 成果 says what it pins, what it is called and what its content is.
-        origin: { kind: "pinned", subject: { kind: "counter", id: "sample" }, revision: String(version) },
-        title: "Local sample result", media_type: "application/json",
-      });
-      // Publish first: if interrupted before this write, the same version/content can replay safely.
-      storage.set("saved-count", String(version));
-      return resultAt(artifact.version_uuid);
+      const sequence = count + 1, payload = { title: "Local sample result", sequence };
+      // The platform keeps the bytes first and the record second; the same content fixed again answers the version it already has.
+      const { version } = await fixedVersions().fix({ ...COUNTER, artifact_type_id: RESULT_TYPE, schema_version: 1, title: payload.title,
+        content: { json: payload }, source_revision: String(sequence) });
+      // Recheck cancel/revocation before updating the private counter after the async fix() call.
+      await caller.beforeEffect();
+      storage.set("saved-count", String(sequence));
+      return { version_uuid: version.version_uuid, version: version.ordinal, payload };
     }
-    services.ui.register({
-      descriptor: {
-        contribution_id: manifest.ui.contributions[0],
-        kind: "primary-page", label: "Local Plugin Sample", slots: [],
-        surfaces: [{ surface_id: "main", target_slot_id: "plugin.main", format: "html" }],
-      },
-      render() {
-        // The words are in locales/<language>.json; `t` takes the language from the page. A name may hold ' and &: `t` escapes it for HTML.
-        const count = savedCount();
-        return "<section><h2>" + t("notes.main.title") + "</h2><p>" + t("notes.main.saved", { count }) + "</p><p>" + t("notes.main.saved-count", { count })
-          + "</p><p>" + t("notes.main.source", { names: listArg(SAMPLE_SOURCES) })
-          + "</p><p>" + format.list(manifest.ui.locales.available) + "</p></section>";
-      },
-    });
     const health = async () => ({ ok: true, status: "connected", message: "Local sample is ready" });
     // The declarations every plugin can make, the same as the built-in ones (batch 44 PEQ-05): a blank starting point, 「挂到…」 on its own
     // notes, a resume summary for outside Agents, a write the person confirms in the platform's decision, and a settings section.
-    const notes = sampleNotes(storage, services.database, manifest.plugin_uuid);
+    const notes = sampleNotes(storage, services.database, manifest.plugin_uuid, services.materials);
     // The machines this code runs; the platform checks them against the Manifest's state_machines before the plugin starts.
     return {
+      views: [{
+        descriptor: {
+          contribution_id: manifest.ui.contributions[0],
+          kind: "primary-page", label: manifest.name, slots: [],
+          surfaces: [
+            { surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" },
+            { surface_id: "checklist", target_slot_id: "workbench.side", format: "declarative-html" },
+            { surface_id: "detail", target_slot_id: "workbench.side", format: "declarative-html" },
+          ],
+        },
+      }],
       sources: {
         "sample-results": pollingSource({ manifest, createProvider: () => ({
           type: "notes", health,
@@ -88,14 +88,22 @@ export default definePlugin({
       state_machines: [resultMachine.describe()],
       actions: [
         defineAction(healthAction, () => health()).handler,
-        bindOwnerPluginAction(context, readAction, () => { const count = savedCount(), head = count ? services.artifacts.head(artifactId) : null; return { count, latest: head ? resultAt(head.version_uuid) : null }; }),
-        bindOwnerPluginAction(context, publishAction, () => publishResult()),
-        // The owner's half of the preview the 成果库 and the side panel show: this plugin's own type, as text.
-        bindArtifactPreview(previewAction, "com.example.note", artifact => ({
-          media_type: "text/markdown", text: "# " + artifact.payload.title + "\n\nResult " + artifact.payload.sequence + "\n",
-        })),
+        bindOwnerPluginAction(context, readAction, async () => {
+          const count = savedCount(), latest = count ? fixedVersions().latest(COUNTER.object_kind, [COUNTER.object_id]).get(COUNTER.object_id) : undefined;
+          return { count, latest: latest ? await resultAt(latest.version_uuid) : null };
+        }),
+        bindOwnerPluginAction(context, publishAction, (_input, _beforeWrite, caller) => publishResult(caller)),
+        // The owner's half of the preview the 成果库 and the side panel show: this plugin's own type, as text, read from the version it keeps.
+        bindArtifactPreview(previewAction, RESULT_TYPE, (_artifact, result) => ({
+          media_type: "text/markdown", text: "# " + result.title + "\n\nResult " + result.sequence + "\n",
+        }), version_uuid => fixedVersions().readJson(version_uuid, RESULT_TYPE)),
         // The Manifest was checked whole when the plugin was parsed: the 「挂到…」 parts name each other, so each is bound as declared.
         ...Object.entries(notes).map(([name, handle]) => bindActionHandler(definition(name), (input, context) => handle(context, input))),
+        // The helper's run has a goal, so it goes on until `helper.check` says it is reached: a reply that only claims the note is sent back.
+        bindActionHandler(definition("helper.run"), async ({ request }) => {
+          const { session, phase } = await services.agents.run({ role_id: "helper", title: t.text("notes.helper.title"), task: request, goal: request, report_action: definition("helper.write").capability_id });
+          return { session, phase };
+        }),
       ],
       async onDue(delivery, dueContext) {
         dueContext.beforeEffect();
@@ -108,7 +116,7 @@ export default definePlugin({
 const NOTE = "sample_note";
 
 /** The sample's notes, kept in its project database (or private KV fallback): `{ id, title, bindings }`, with a revision that moves on every write. */
-function sampleNotes(storage, projectDatabase, pluginId) {
+function sampleNotes(storage, projectDatabase, pluginId, materials) {
   const read = () => {
     if (projectDatabase) {
       const row = projectDatabase.get("SELECT revision, notes_json FROM sample_notes_state WHERE id = 1");
@@ -119,7 +127,7 @@ function sampleNotes(storage, projectDatabase, pluginId) {
   };
   const write = async (context, mutate) => {
     if (projectDatabase) {
-      return await projectDatabase.transaction(() => context?.beforeEffect?.() ?? Promise.resolve(), tx => {
+      return await projectDatabase.transaction(tx => {
         const row = tx.get("SELECT revision, notes_json FROM sample_notes_state WHERE id = 1");
         const state = row ? { revision: Number(row.revision ?? 0), notes: JSON.parse(String(row.notes_json ?? "[]")) } : { revision: 0, notes: [] };
         const outcome = mutate(state);
@@ -138,12 +146,20 @@ function sampleNotes(storage, projectDatabase, pluginId) {
     storage.set("notes", JSON.stringify(state));
     return outcome;
   };
+  const add = async (context, titleOf, text) => {
+    const note = await write(context, state => {
+      const created = { id: "note-" + (state.revision + 1), title: titleOf(state), bindings: [], ...(text ? { text } : {}) };
+      state.notes.push(created);
+      return created;
+    });
+    return { note: { id: note.id, title: note.title } };
+  };
   const find = (state, id) => {
     const note = state.notes.find(item => item.id === id);
-    if (!note) throw noteErrors.not_found("No such sample note");
+    if (!note) throw noteErrors.not_found("Sample note not found", { key: "notes.error.note-missing" });
     return note;
   };
-  const item = note => ({ subject: { kind: NOTE, id: note.id }, title: note.title, next_hint: "", status_label: note.bindings.length ? "attached" : "blank",
+  const item = note => ({ subject: { kind: NOTE, id: note.id }, title: note.title, next_hint: "", status_label: t.text(note.bindings.length ? "notes.status.attached" : "notes.status.blank"),
     open: { surface: pluginId, id: note.id } });
   const attachedTo = (state, key) => ({ targets: state.notes.filter(note => note.bindings.some(binding => binding.key === key)).map(note => ({ kind: NOTE, id: note.id })) });
   const setting = layer => storage.get("setting:greeting:" + layer);
@@ -153,18 +169,30 @@ function sampleNotes(storage, projectDatabase, pluginId) {
     return { values: [{ key: "greeting", revision, state: "ok", value, source, layers: { provider_default: "Hello", ...(project !== null ? { project } : {}), ...(personal !== null ? { personal } : {}) } }] };
   };
   return {
+    "notes.list": (caller, input) => pageByKey(read().notes.map(({ id, title }) => ({ id, title })),
+      input, 50, note => note.id, pageCaller(caller), ["sample-notes"]),
+    // What the workbench's one directory lists while this plugin's page is in front: names only, in the plugin's own order.
+    "directory.list": (_caller, input) => directoryList([{ rows: read().notes.map(({ id, title }) => ({ id, title })) }], input.limit),
     "notes.read": (caller, input) => {
       const state = read(), note = find(state, input.subject_id);
-      return subjectContextPage({ subject: { kind: NOTE, id: note.id }, revision: String(state.revision), title: note.title, content: "", open: { surface: pluginId, id: note.id } }, input, caller);
+      return subjectContextPage({ subject: { kind: NOTE, id: note.id }, revision: String(state.revision), title: note.title, content: note.text ?? "", open: { surface: pluginId, id: note.id } }, input, caller);
     },
-    "notes.create": async context => {
-      const note = await write(context, state => {
-        const created = { id: "note-" + (state.revision + 1), title: "Sample note " + (state.notes.length + 1), bindings: [] };
-        state.notes.push(created);
-        return created;
-      });
-      return { note: { id: note.id, title: note.title } };
+    "notes.create": context => add(context, state => t.text("notes.note.title", { number: state.notes.length + 1 })),
+    // The platform picks the reader by the file name's suffix, on this machine. `reads` says beforehand whether there is one: the platform's
+    // own readers have no `plugin_uuid`, and `documents` is what `readDocuments` takes. A picture also needs a machine that recognizes text. The bytes are in memory here, so the SDK makes the
+    // handle; a fixed version or an own file has one already (`fixedVersions.open`, `ownerFiles.open`), passed on without reading it.
+    "notes.from-file": async (context, { file_name, data_base64 }) => {
+      const reads = materials.extractors({ path: file_name }).some(reader => reader.plugin_uuid === null && reader.extractor !== "documents"
+        && (reader.extractor !== "image" || materials.imageTextAvailable?.()));
+      if (!reads) throw noteErrors.file_unsupported("No platform reader takes this file format", { key: "notes.error.file-unsupported", args: { name: file_name } });
+      const { text, coverage } = await materials.extract({ file_name, blob: blobFromBytes(Buffer.from(data_base64, "base64")) }, { signal: context.signal, textFormat: "markdown" });
+      if (!text.trim()) throw noteErrors.file_empty("The file has no text to read", { key: "notes.error.file-empty", args: { name: file_name } });
+      // Say so when only part of it was read (`coverage`); never pass a part off as the whole.
+      return { ...await add(context, () => file_name, text), partial: coverage.truncated || coverage.processed_pages < coverage.total_pages };
     },
+    "helper.write": (context, input) => add(context, () => input.title),
+    // The plugin's own say on the helper's goal (`agent.conversation_board`), from what it keeps, never from what the model said.
+    "helper.check": () => ({ status: read().notes.length ? "met" : "continue" }),
     // 「挂到…」: another object hung on one of the sample's notes, in the platform's relation shape (`definePlacementRelationAction`):
     // both ends are subjects, and each part answers what the object is attached to after the call. Nothing of that object is copied.
     "attach.bind": async (context, input) => {
@@ -203,14 +231,14 @@ function sampleNotes(storage, projectDatabase, pluginId) {
       const after = attachedTo(read(), key).targets.filter(target => target.id !== note.id);
       return { targets: [{ kind: NOTE, id: note.id }, ...after] };
     },
-    "resume.summary": (_context, input) => {
-      const all = read().notes, focused = input.focus?.kind === NOTE ? all.find(note => note.id === input.focus.id) : undefined, first = focused ?? all[0];
-      return { title: "Sample notes", focus: first ? item(first) : null, next: all.filter(note => note !== first).slice(0, 5).map(item) };
+    "resume.summary": () => {
+      const all = read().notes, first = all[0];
+      return { title: t.text("notes.main.title"), focus: first ? item(first) : null, next: all.slice(1, 6).map(item) };
     },
     // What the person confirms before a clear: every note it removes, at the revision they saw. The platform holds the decision.
     "notes.clear.review": () => {
       const state = read();
-      return { request: { summary: "Clear " + state.notes.length + " sample notes", requirements: [], approver: { kind: "person" }, expires_at: null,
+      return { request: { summary: t.text("notes.clear.summary", { count: state.notes.length }), requirements: [], approver: { kind: "person" }, expires_at: null,
         choices: [{ id: "clear", label: { key: "notes.clear.choice" }, availability: { available: true }, accepts: [], returns: [] }] },
         target: { subject: { kind: NOTE, id: "all" }, version: String(state.revision) }, commands: { clear: {} } };
     },
@@ -222,11 +250,18 @@ function sampleNotes(storage, projectDatabase, pluginId) {
       });
       return { cleared };
     },
-    "settings.read": () => values(),
+    "settings.read": (_caller, input) => {
+      const requested = input?.keys;
+      if (requested === undefined) return values();
+      if (requested.some(key => key !== "greeting")) throw noteErrors.setting_invalid("Read of undeclared sample setting", { key: "common.error.invalid" });
+      if (requested.length === 0) return { values: [] };
+      const [entry] = values().values;
+      return { values: requested.map(() => entry) };
+    },
     "settings.write": async (context, input) => {
-      if (input.key !== "greeting") throw noteErrors.setting_invalid("No such setting");
-      if ("set" in input.change && (typeof input.change.set !== "string" || input.change.set.length > 80)) {
-        throw noteErrors.setting_invalid("A greeting is text of at most 80");
+      if (input.key !== "greeting") throw noteErrors.setting_invalid("Unknown sample setting", { key: "common.error.invalid" });
+      if ("set" in input.change && (typeof input.change.set !== "string" || input.change.set.length > GREETING_LIMIT)) {
+        throw noteErrors.setting_invalid("Invalid greeting type or length", { key: "notes.error.greeting-invalid", args: { limit: GREETING_LIMIT } });
       }
       await context?.beforeEffect?.();
       const prior = setting(input.layer);

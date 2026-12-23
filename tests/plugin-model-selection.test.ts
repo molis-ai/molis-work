@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import test, { type TestContext } from "node:test";
 
 import type { PluginModelFailure, PluginModelRequest, PluginModelSelection } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { homeProbe, person } from "./fixtures/home-runtime.js";
 import { servePartition } from "./fixtures/partition-plugin-fixture-b.js";
 import { startModelStandIn } from "./fixtures/model-stand-in.js";
@@ -63,7 +63,7 @@ test("W5-01-SEL-02 malformed, missing, disabled and disconnected selections send
   }
   const refused = async (selection: PluginModelSelection) => {
     assert.equal(model.availability(selection).available, false);
-    await assert.rejects(call({ selection }), { code: "actions.connection_required" });
+    await assert.rejects(call({ selection }), { code: "actions.model_required" });
     assert.equal(model.availability().available, true);
     assert.equal(first.server.requests.length + second.server.requests.length, 0);
   };

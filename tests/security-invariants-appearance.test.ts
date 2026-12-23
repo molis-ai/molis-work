@@ -89,7 +89,7 @@ test("FSS-08 FSS-19 FSS-20 FSS-27 FSS-28 B-09 the real Host binds appearance rea
     await forgedApply.text();
   }
   const untouched = await fetch(fixture.origin + endpoint, { headers: second });
-  assert.equal((await untouched.json()).current.selection.skin.id, "soft-workbench", "a refused frame wrote nothing");
+  assert.equal((await untouched.json()).current.selection.skin.id, "pure-studio", "a refused frame wrote nothing");
   // The server-side undo is gone; no route may pick its old path up, even from the original page: it gets the same refusal as a path
   // that never existed (the Host answers an unrouted Home path by asking for a project) and the choice stays as it was.
   const unrouted = async (path: string) => {
@@ -99,10 +99,18 @@ test("FSS-08 FSS-19 FSS-20 FSS-27 FSS-28 B-09 the real Host binds appearance rea
   const undo = await unrouted(endpoint + "/undo");
   assert.ok(undo[0] >= 400 && undo[0] < 500, `the old undo path answers ${undo[0]}`);
   assert.deepEqual(undo, await unrouted(endpoint + "/never-a-route"));
-  assert.equal((await (await fetch(fixture.origin + endpoint, { headers: first })).json()).current.selection.skin.id, "soft-workbench");
+  assert.equal((await (await fetch(fixture.origin + endpoint, { headers: first })).json()).current.selection.skin.id, "pure-studio");
   const apply = await command(endpoint, { choice: { kind: "selection", selection } });
   assert.equal(apply.status, 200, (await apply.clone().text()).slice(0, 500));
-  assert.deepEqual((await apply.json()).current.selection, selection);
+  const { current } = await apply.json();
+  assert.deepEqual(current.selection, selection);
+  // The host supplies the current appearance to a newly opened plugin document without
+  // granting that document access to the appearance endpoint.
+  const document = await fetch(fixture.origin + `/projects/${space.project_id}/plugins/${builtinPluginUuid("issues")}?frame=workbench`);
+  assert.equal(document.status, 200);
+  const head = (await document.text()).split("</head>")[0]!;
+  assert.ok(head.includes('id="ui-environment"') && head.includes(JSON.stringify(current.snapshot)));
+  assert.ok(current.stylesheet && head.includes('href="' + current.stylesheet + '"'));
   // The stream says only which state changed; the page rereads through its own authorized request.
   assert.deepEqual(await next(), { event: "platform", data: { kind: "platform", partition_id: null, topic: "appearance" } });
   const db = new DatabaseSync(join(fixture.home, "home", "home.db"), { readOnly: true });
@@ -122,5 +130,5 @@ test("FSS-08 FSS-19 FSS-20 FSS-27 FSS-28 B-09 the real Host binds appearance rea
   // The page that still holds a current proof puts the earlier look back by setting it again.
   const back = await command(endpoint, { choice: { kind: "restore" } });
   assert.equal(back.status, 200);
-  assert.equal((await back.json()).current.selection.skin.id, "soft-workbench");
+  assert.equal((await back.json()).current.selection.skin.id, "pure-studio");
 });

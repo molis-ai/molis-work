@@ -6,12 +6,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { ActionError, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { JudgmentRuleRecord, TypeSafeProvider } from "@molis-ai/molis-work-contracts/modules/functions";
+import type { JudgmentRuleRecord, JudgmentProvider } from "@molis-ai/molis-work-contracts/modules/functions";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
 import { createFunctionsService, functionAuthoringActions as authoring, functionsActionProvider, type FunctionsService } from "@molis-ai/molis-work-module-judgment-rules";
 
 import { simulatedPrincipal, UNNAMED_TEST_PLUGIN } from "./fixtures/principals.js";
+import { undoInput } from "./fixtures/declared-undo.js";
 import { hostPluginPermits } from "./fixtures/plugin-permits.js";
 const criteria = { true_description: "Yes", false_description: "No" };
 type Audience = ActionCallContext["audience"];
@@ -24,21 +25,21 @@ const AI = ["agent", "mcp"] as const;
 async function fixture(t: TestContext, name: string, evaluate?: (record: JudgmentRuleRecord) => Promise<void>) {
   const home = await mkdtemp(join(tmpdir(), `functions-contract-${name}-`));
   let trials = 0;
-  const provider: TypeSafeProvider = { async evaluate(_key, record) { trials++; await evaluate?.(record);
-    return { primitive: record.primitive, noul: .8, choice: null, score: null, legend: null, probabilities: {}, confidence: null, model: record.model }; } };
-  const rules: FunctionsService = createFunctionsService({ home, credential: () => "fixture-only", provider });
+  const provider: JudgmentProvider = { available: () => true, async evaluate(record) { trials++; await evaluate?.(record);
+    return { primitive: record.primitive, holds: true, probability: .8, choice: null, score: null, legend: null, probabilities: {}, confidence: null, model: "fixture-model" }; } };
+  const rules: FunctionsService = createFunctionsService({ home, provider });
   // A plugin's call is answered by the Host's own chain (batch 113 P 0a): rule editing is the person's own, asked in the personal space
   // (`space: "personal"`, 统筹 12-05 ruling 2). A plugin the personal space enabled is answered by that space's default; any other is refused there.
   const permits = hostPluginPermits(UNNAMED_TEST_PLUGIN);
   const service = new ActionService(undefined, { pluginPermits: permits.pluginPermits });
   // Who may change a saved rule is the Host's permission service (`hostJudgmentRuleEditPermission`, tested in functions-authoring-actions);
   // these tests are about what each audience is offered, so every caller here is one the person allowed.
-  service.registerProvider(functionsActionProvider({ read: operation => operation(rules), run: operation => operation(rules), credentialAvailable: () => true, holdEdit: () => () => true }));
+  service.registerProvider(functionsActionProvider({ read: operation => operation(rules), run: operation => operation(rules), modelAvailable: () => true, holdEdit: () => () => true }));
   t.after(async () => { rules.close(); await permits.close(); await rm(home, { recursive: true, force: true }); });
   const invoke = async (action: ActionDefinition, input: unknown, audience: Audience = "user", actor?: string, project?: string | null, permissions?: string[]) =>
     (await service.invoke(caller(audience, actor, project === undefined && audience === "plugin" ? PERSONAL_SPACE_PROJECT_ID : project, permissions), action, input) as { function: JudgmentRuleRecord }).function;
   const rule = (name = "Rule") => { const created = rules.create({ primitive: "noul", name }); return rules.update(created.id, { instructions: "Decide", criteria }); };
-  return { rules, invoke, rule, trials: () => trials };
+  return { rules, invoke, rule, service, trials: () => trials };
 }
 
 /** Each editing action of a rule, with an input it accepts. */
@@ -61,9 +62,9 @@ test("D-16 the callers of rule editing are the ones that could save and publish 
     "functions.authoring.create": ["user,agent,workflow,mcp,plugin", "functions:manage", "local_write"],
     "functions.authoring.update": ["user,agent,workflow,mcp,plugin", "functions:manage", "local_write"],
     "functions.authoring.preview": ["user,agent,workflow,mcp,plugin", "functions:manage,functions:invoke", "local_write"],
-    "functions.authoring.delete": ["user,agent,workflow,mcp", "functions:manage", "destructive"],
+    "functions.authoring.delete": ["user,agent,mcp", "functions:manage", "local_write"],
     "functions.authoring.sample.add": ["user,agent,workflow,mcp", "functions:manage", "local_write"],
-    "functions.authoring.sample.remove": ["user,agent,workflow,mcp", "functions:manage", "destructive"],
+    "functions.authoring.sample.remove": ["user,agent,mcp", "functions:manage", "local_write"],
   });
 });
 
@@ -115,19 +116,27 @@ test("D-16 a workflow does not reach delete or sample removal; a rule that is go
   const { rules, invoke, rule } = await fixture(t, "unreachable");
   const record = rules.addSample(rule().id, { input: "Kept" }), before = rules.get(record.id);
   for (const action of [authoring.delete, authoring.removeSample])
-    await assert.rejects(invoke(action, { id: record.id, sample_id: record.samples[0]!.id }, "workflow"), { code: "actions.unavailable" }, action.capability_id);
+    await assert.rejects(invoke(action, { id: record.id, sample_id: record.samples[0]!.id }, "workflow"), { code: "actions.forbidden" }, action.capability_id);
   assert.deepEqual(rules.get(record.id), before);
   for (const [action, input] of editingActions({ ...record, id: "no-such-rule" }))
     await assert.rejects(invoke(action, input), { code: "functions.not_found" }, action.capability_id);
 });
 
-// Coordinator ruling on undo (2026-12-04): actions and scene bindings find a rule by its key, so undoing a delete is saving the same
+// Coordinator ruling on undo (2026-12-04): actions and the places a rule is used find a rule by its key, so undoing a delete is saving the same
 // content again under the same key. Create takes no id from outside; judgment history links by key and content hash, not by rule id.
 test("D-16 undo is create with the deleted rule's content: same key, new id, samples kept, no trial; a key in use is refused", async t => {
-  const { rules, invoke, rule } = await fixture(t, "undo");
+  const { rules, invoke, rule, service } = await fixture(t, "undo");
   const record = rules.addSample(rule().id, { input: "Kept" });
   const gone = await invoke(authoring.delete, { id: record.id });
   assert.deepEqual(gone, record, "the delete returns the whole rule");
+  // The undo each command declares, read from its own answer, takes it back.
+  const undone = await invoke(authoring.create, undoInput(authoring.delete, authoring.create, { function: gone }));
+  assert.deepEqual([undone.function_key, undone.samples], [record.function_key, record.samples]);
+  const sample = undone.samples[0]!, without = await service.invoke(caller("user"), authoring.removeSample, { id: undone.id, sample_id: sample.id }) as { function: JudgmentRuleRecord; removed: { input: string; label: string } };
+  assert.deepEqual(without.function.samples, []);
+  const kept = await invoke(authoring.addSample, undoInput(authoring.removeSample, authoring.addSample, without));
+  assert.deepEqual(kept.samples.map(({ input, label }) => ({ input, label })), [{ input: sample.input, label: sample.label }]);
+  rules.delete(undone.id);
   const { id: _id, config_hash: _hash, last_preview: _trial, updated_at: _at, created_at: _created, samples, ...definition } = gone;
   for (const audience of [...AI, "user"] as const) {
     const again = await invoke(authoring.create, { definition, samples }, audience);

@@ -1,6 +1,6 @@
 # 空间传递动效平台能力（Spatial Transfer · `molisCraft.transfer`）
 
-状态：已定方向，待实施（2026-12-03；需求口径与排期由用户在同日确认，见[决定 80](../post-anticorruption-roadmap/reference/decisions.md#decision-80)）。只落方案与排期，未开工。实施排为路线书[第 128 批](../post-anticorruption-roadmap/reference/batches/128.md)（共 3 个递进 PR：`128-1` → `128-2` → `128-3`）：`128-1` 在 [`91B-1`](../post-anticorruption-roadmap/reference/batches/91b.md#batch-91b-item-1)（含 [`91B-0`](../post-anticorruption-roadmap/reference/batches/91b.md#batch-91b-item-0)、[`113`](../post-anticorruption-roadmap/reference/batches/113.md) 全部、[`111`](../post-anticorruption-roadmap/reference/batches/111.md) 与 [`91`](../post-anticorruption-roadmap/reference/batches/91.md)）合入后开工，先出合同、内核与 `/__ui/catalog` 可交互标本供用户亲自调完手感定样；`128-2` 落外壳锚点引擎、`srcdoc` `MessagePort` 安全快照桥接与全平台既有枢纽自动接管；`128-3` 在 `128-2` 与 [`62-1A`](../post-anticorruption-roadmap/reference/batches/62.md#batch-62-item-1) 合入后接通 AI 跨插件协作与端口联动 SSE `transfer_hint` 投影、同步文档与开发 Skill 并完成验收。改合同与新增页面资源须按 `AGENTS.md` 红线核对精确变更与预算。
+状态：`128-1`（`#3351`、`#3358`）、`128-2`（`#3386`）、`128-3`（`#3412`）均已合入 `main`，`STF-15` 真页验收待本人（2026-12-19 状态校准；方向定于 2026-12-03，需求口径与排期由用户在同日确认，见[决定 80](../post-anticorruption-roadmap/reference/decisions.md#decision-80)）。实施排为路线书[第 128 批](../post-anticorruption-roadmap/reference/batches/128.md)（共 3 个递进 PR：`128-1` → `128-2` → `128-3`）：`128-1` 在 [`91B-1`](../post-anticorruption-roadmap/reference/batches/91b.md#batch-91b-item-1)（含 [`91B-0`](../post-anticorruption-roadmap/reference/batches/91b.md#batch-91b-item-0)、[`113`](../post-anticorruption-roadmap/reference/batches/113.md) 全部、[`111`](../post-anticorruption-roadmap/reference/batches/111.md) 与 [`91`](../post-anticorruption-roadmap/reference/batches/91.md)）合入后开工，先出合同、内核与 `/__ui/catalog` 可交互标本供用户亲自调完手感定样；`128-2` 落外壳锚点引擎、`srcdoc` `MessagePort` 安全快照桥接与全平台既有枢纽自动接管；`128-3` 在 `128-2` 与 [`62-1A`](../post-anticorruption-roadmap/reference/batches/62.md#batch-62-item-1) 合入后接通 AI 跨插件协作与端口联动 SSE `transfer_hint` 投影、同步文档与开发 Skill 并完成验收。改合同与新增页面资源须按 `AGENTS.md` 红线核对精确变更与预算。
 
 ---
 
@@ -53,7 +53,7 @@
 
 | 编号 | 场景 | 起点 | 终点（含自动降级） | 接入层 | 关联协议 / 入口 |
 | :---: | --- | --- | --- | --- | --- |
-| **T-06** | 对话产物 / 附件 / 网页点击到**右侧栏阅览**，含在句尾来源预览中选择「打开原件」 | 对话流中产物卡 / 附件卡 / 链接 / 当前句的来源预览卡 | 右侧栏同步展开，卡片飞入内容顶区 / 标题区。句级引用定位到对应原文段落 | 平台自动 | `molis:side-open`（消费 [`91B-0`](../post-anticorruption-roadmap/reference/batches/91b.md#batch-91b-item-0) 统一 `SidePanelContribution`） |
+| **T-06** | 对话产物 / 附件 / 网页点击到**右侧栏阅览**，含在句尾来源预览中选择「打开原件」 | 对话流中产物卡 / 附件卡 / 链接 / 当前句的来源预览卡 | 右侧栏同步展开，卡片飞入内容顶区 / 标题区。句级引用定位到对应原文段落 | 平台自动 | `molis:side-open`（消费 [`91B-0`](../post-anticorruption-roadmap/reference/batches/91b.md#batch-91b-item-0) 统一的右侧栏声明 `ui.views[slot="side"]`） |
 | **T-07** | 对话中事件卡 / 后台任务**「停到侧边」** | 底栏信息列事件卡 | 对话栏收起同时，卡片收拢飞入右侧栏「对话」停靠区（`conversation`） | 平台自动（稳态事件/语义锚点，决定 84） | `work-event-card.ts` `[data-event-park]` |
 | **T-08** | 浮层按需帮助点击**「在右栏继续看」** | 当前按需帮助浮卡 | 右侧栏 `help` 视图内容顶区 | 平台自动 | `on-demand-help` → `molis:side-open` |
 | **T-09** | 侧栏「项目资料 / 讨论 IM / 浏览器」摘录回流主区或助理 | 侧栏选区 / 文件项 / IM 消息卡 | 左侧可见文档落点（`surface-landing`）或底部输入框材料条 | 平台自动 | `molis:assistant-open` / `molis:surface-landing` |
@@ -64,7 +64,7 @@
 | :---: | --- | --- | --- | --- | --- |
 | **T-10** | 对象**转换 / 送去另一插件**（「转成…」「放到…」） | 源对象卡片 / 放置栏 | 目标插件可见分屏 → 顶栏对应页签 → 顶栏 `＋` | 平台自动 | `molis:placement-convert` / `molis:context-intake` |
 | **T-11** | 对象**挂接关系**（「挂到…」某对象或文档光标处） | 源对象卡片 / 选区 | 目标对象可见分屏精确落点（`surface-landing`）→ 目标页签 | 平台自动 | `molis:placement-convert` (`attach_kind`) / `surface-landing` |
-| **T-12** | 对象**移动 / 复制 / 跨分区发布与引用**（个人空间 ↔ 项目） | 移动、复制取源对象或放置栏。发布取[个人空间右栏](../product-experience-polish/spec.md#workbench-directory)的确认区 | 跨空间成功时落到[工作台空间切换入口](../work-line/spec.md#workbench-entry-layout)（对齐[决定 72](../post-anticorruption-roadmap/reference/decisions.md#decision-72)发布 + 引用） | 平台自动 | `molis:placement-request` / `S13` `push` |
+| **T-12** | 对象**移动 / 复制 / 跨分区发布与引用**（个人空间 ↔ 项目） | 移动、复制取源对象或放置栏。发布取[个人空间的「待发布」圆圈](../product-experience-polish/spec.md#workbench-directory)的确认区 | 跨空间成功时落到[工作台空间切换入口](../work-line/spec.md#workbench-entry-layout)（对齐[决定 72](../post-anticorruption-roadmap/reference/decisions.md#decision-72)发布 + 引用） | 平台自动 | `molis:placement-request` / `S13` `push` |
 | **T-13** | 工作对象**「存为成果」**固定入成果库 | 当前工作对象卡片 / 顶部动作条 | 成果库可见页签 / 右侧「项目资料」→ 顶栏 `＋` | 平台自动 | `S07` `artifacts.produces.pin` |
 | **T-14** | 成果库某版本**绑定给下游插件输入口**或**基于成果新建** | 成果卡片 | 目标下游插件可见分屏 → 目标页签 → 顶栏 `＋` | 平台自动 | `artifacts.plugin_inputs.bind` / `intake` |
 | **T-15** | 拖放文本 / 链接 / 文件 / 卡片到插件或快捷捕获入口 | 释放位置缩略卡 | 目标插件捕获区 / 顶栏对应页签 | 归属 [`119-4`](../post-anticorruption-roadmap/reference/batches/119.md#batch-119-item-4)（决定 84 R-10，`128-2` 不提前挂桩） | `S05` `capture.drop_targets` |
@@ -103,7 +103,7 @@
 | **T-28** | **`⌘/Ctrl`+点击或中键后台新开标签（`openBehind`）** | 列表中被点击的条目行 / 卡片 | 顶栏页签条新生成的标签耳标（超宽折叠时飞入 `全部标签 N`） | 平台自动 | `host.openBehind`（用户 D-4 拍板默认纳入） |
 | **T-29** | **在旁边分屏打开（`openBeside`）**（`character-run-open` 已随决定 84 R-10 退役） | 源条目卡片 | 新展开的相邻分屏纸页顶区 | 平台自动（`openBeside` 留在 `128-2`；旧角色直启事件已退役） | `host.openBeside` |
 | **T-30** | **从市场 / 创作台安装或启用插件** | 市场卡片 / 安装单卡片 | 顶栏 `＋` 起始页（仅声明 `side` 视图的插件指向侧栏开关） | 平台自动 | `host.packageInstall` / `molis-work:plugins-changed` |
-| **T-31** | **上下文带入个人助理工作终端 / 插件内自定义跨区收纳**（如看板跨列、插件内收藏夹） | 源对象卡片 / 选区 | 助理工作终端面板顶区（对齐[决定 77](../post-anticorruption-roadmap/reference/decisions.md#decision-77) [`117-10`](../post-anticorruption-roadmap/reference/batches/117.md#batch-117-item-10)）/ 插件通过 `registerAnchor` 注册的自定义落点 | SDK 显式（`registerAnchor` 留在 `128-2`；统一终端落点归 [`117-10`](../post-anticorruption-roadmap/reference/batches/117.md#batch-117-item-10)，决定 84 R-10） | `117-10` 统一终端 / `host.transfer` |
+| **T-31** | ~~上下文带入个人助理工作终端~~ / **插件内自定义跨区收纳**（如看板跨列、插件内收藏夹） | 源对象卡片 / 选区 | 插件通过 `registerAnchor` 注册的自定义落点 | SDK 显式（`registerAnchor` 留在 `128-2`；终端部分不做，[决定 111](../post-anticorruption-roadmap/reference/decisions.md#decision-111)） | `host.transfer` |
 
 ### 明确「不触发」的 4 条克制边界
 
@@ -216,7 +216,7 @@ export type UiTransferAnchor =
 | 11 | 成果与过程项 | 不涉及：不改变成果库与过程项归属，仅消费其公开动作触发动效 |
 | 12 | 页面、外壳与文字 | 仅挂一层顶层 `.mw-transfer-stage`；`dom-events.ts` 同步登记；客户端增量脚本控制在 `≤ 5 KB`（不突破 `10 KB` 红线与 `page-asset-budgets.json`）；色彩、圆角、时长、曲线 100% 走语义令牌 |
 | 13 | 错误 | 不新增业务错误码；非法载荷静默忽略（开发态记轻量诊断警告，不炸页面） |
-| 14 | 冲突面 | `128-1` 排在 `91B-1` 之后（避开 `91B-0` 工作台管道大改与 `91B-1` `packages/design-system` 共享令牌修改）；`128-2` 依赖 `91B-0` 的最终 `MessagePort` 与 `SidePanelContribution`；`128-3` 等 `62-1A` 的稳定工具流 |
+| 14 | 冲突面 | `128-1` 排在 `91B-1` 之后（避开 `91B-0` 工作台管道大改与 `91B-1` `packages/design-system` 共享令牌修改）；`128-2` 依赖 `91B-0` 的最终 `MessagePort` 与统一右侧栏声明；`128-3` 等 `62-1A` 的稳定工具流 |
 | 15 | 全局最优 | 插件侧零代码自动覆盖 80%+ 既有场景、未来插件一行 API 或属性即可接入；平台侧复用到既有 `molisCraft` + `plugin-frame` + 单复用 SSE，不另造第二套动效框架或 IPC；助理侧通过 `transfer_hint` 在无手动点击时也能清晰投影来源与去向；后续 `114`/`117`/`119`～`122` 专项零返工直接复用 |
 
 ### 6.3 平台能力检查结论（§4.1）
@@ -253,3 +253,6 @@ export type UiTransferAnchor =
 
 - **2026-12-03**（用户拍板，记为[决定 80](../post-anticorruption-roadmap/reference/decisions.md#decision-80)）：确立「空间传递动效（Spatial Transfer）」为全平台统一能力而非局部特效；定死三阶段「原样卡片/缩略图 → 软夹紧（`280–300px`）→ 收拢成小胶囊 → 吸入落点」物理方向；默认纳入后台新开标签（T-28）；确立 AI 跨插件飞行的克制触发规则（仅活跃对话/明确写入切换时飞，纯后台静默只微亮落点）；批准单独建立路线书[第 128 批](../post-anticorruption-roadmap/reference/batches/128.md)（3 个递进 PR，排在 `91B-1` 之后，先出 `/__ui/catalog` 交互定样再接线全工作台与 AI 协作）。
 - **2026-12-05**（用户拍板，记为[决定 84](../post-anticorruption-roadmap/reference/decisions.md#decision-84) R-10）：为消除 `128-2/3` 提前绑定尚未落地/即将拆旧的表面：`T-03`（旧 TUI）与 `T-29` `character-run-open` 退役（保留 `openBeside`）；`T-05`/`T-15` 归属 `119-3/4/6`，`T-31` 统一终端落点归 `117-10`，`T-27` 审批卡验证归 `121-2`（消费 `128-3` `transfer_hint`）；`T-02`/`T-07`/`T-22` 改绑稳态事件与语义锚点；`STF-13` 删除已退役的 `scripts/gates/first-screen.mjs` 门禁引用。
+- **2026-12-17**（用户定样，[128.md「128-1 定样」](../post-anticorruption-roadmap/reference/batches/128.md#batch-128-1-specimen)）：在组件板试过后按推荐值定样：420ms（`--dur-arrive`，远距离加长不超过 `--dur-moment`）、弧度 20%、收成约 32px、落点弹性 1.07 倍。横向走 `--ease-quint`，纵向走抛物线；弹簧只用于不超过 32px 的件，稍大的控件只弹图标，页签等更大的落点洗底。
+- **2026-12-18**（`128-2` 开工时按推荐定下，见[128.md「128-2 接线的做法」](../post-anticorruption-roadmap/reference/batches/128.md#batch-128-2-wiring)）：成功那一刻才飞，慢的写入从按下时记下的位置起飞；不指定来源时用人最近一次按下的卡，插件框里由框自己记、外壳成功时再问，插件不写代码；右栏只在带着内容打开时飞；`plugin-launcher` 先落左下「插件」圆钮。
+- **2026-12-18**（`128-3` 开工时按推荐定下，见[128.md「没人按下的飞行」](../post-anticorruption-roadmap/reference/batches/128.md#batch-128-3-hints)）：助理的读写提示放在对话步骤上，端口流转在外壳同一条事件流上加一种只带插件编号、不重放的帧；读取一轮里每个插件只飞一次且对话要开着，写入每次都飞；端口流转两头都不在眼前时只亮落点；T-27 只定格式，由 121-2 发出并接上。

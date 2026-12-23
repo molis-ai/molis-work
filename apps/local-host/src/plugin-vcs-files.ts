@@ -1,10 +1,11 @@
-import { createHash, randomBytes } from "node:crypto";
 import { constants as bufferConstants } from "node:buffer";
-import { constants } from "node:fs";
+import { createHash, randomBytes } from "node:crypto";
+import { constants, lstatSync, readdirSync, realpathSync } from "node:fs";
 import { lstat, mkdir, open, readFile, realpath, rename, unlink } from "node:fs/promises";
 import path from "node:path";
-import { validRepoPath } from "./plugin-vcs-arguments.js";
-import { vcsErrors } from "./plugin-vcs-errors.js";
+import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
+import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { validRepoPath, vcsErrors } from "./plugin-vcs-arguments.js";
 
 /**
  * The file-system side of `services.vcs` (S-git-plugin-command-scope ④⑤⑨, S-11): which repository a directory is, the derived area of an
@@ -61,6 +62,13 @@ export interface VcsPlace {
 }
 
 /**
+ * Whether a file of this place is on the credential list (C-03). Judged by the linked folder's own path: a derived work tree lies beside that
+ * folder under a hashed name, so neither its path nor the repository-relative one says that the repository is `~/.ssh` or `~/.config`.
+ */
+export const isCredentialPlaceFile = (place: Pick<VcsPlace, "root" | "output">, file: string): boolean =>
+  isCredentialPath(file) || isCredentialPath(path.join(place.output ?? place.root, file));
+
+/**
  * The `.git` of a directory, read as files: a directory for the folder itself; for a derived work tree, a `gitdir:` file naming
  * `<folder>/.git/worktrees/<n>` whose own `gitdir` file names this directory's `.git` back and whose `commondir` names the folder's `.git`.
  * Anything else, a link included, is another repository and refused. A directory without `.git` is not a repository.
@@ -71,39 +79,39 @@ export async function repositoryOf(root: string, expect: { readonly kind: VcsPla
     if (code(error) === "ENOENT" || code(error) === "ENOTDIR") return null;
     throw error;
   });
-  if (!found) throw vcsErrors.not_a_repository("这个目录不是 Git 仓库");
-  if (found.isSymbolicLink()) throw vcsErrors.parent_repository("这个目录的 .git 指向别处");
+  if (!found) throw vcsErrors.not_a_repository("No repository at the folder root", { key: "workbench.plugin-vcs.error.not-repository" });
+  if (found.isSymbolicLink()) throw vcsErrors.parent_repository("Repository metadata is a symlink", { key: "workbench.plugin-vcs.error.repository-location" });
   if (found.isDirectory()) {
-    if (expect.kind === "derived") throw vcsErrors.parent_repository("派生目录不是这个仓库的工作树");
+    if (expect.kind === "derived") throw vcsErrors.parent_repository("Expected a linked worktree in the derived directory", { key: "workbench.plugin-vcs.error.worktree-repository" });
     return { gitdir: dotGit, output: expect.kind === "workspace" ? root : null };
   }
-  if (!found.isFile() || expect.kind === "workspace") throw vcsErrors.parent_repository("这个目录的 .git 指向别处");
+  if (!found.isFile() || expect.kind === "workspace") throw vcsErrors.parent_repository("Unexpected repository pointer or file type", { key: "workbench.plugin-vcs.error.repository-location" });
   const target = /^gitdir:\s*(.+)$/u.exec(oneLine(await pointer(dotGit)) ?? "")?.[1];
   const gitdir = target ? await realOrNull(path.resolve(root, target)) : null;
   if (!gitdir || path.basename(path.dirname(gitdir)) !== "worktrees" || path.basename(path.dirname(path.dirname(gitdir))) !== ".git") {
-    throw vcsErrors.parent_repository("这个目录的 .git 指向别处");
+    throw vcsErrors.parent_repository("Repository pointer does not resolve to a worktree", { key: "workbench.plugin-vcs.error.repository-location" });
   }
   const main = path.dirname(path.dirname(path.dirname(gitdir)));
-  if (expect.kind === "derived" && main !== expect.output) throw vcsErrors.parent_repository("派生目录不属于这个目录的仓库");
+  if (expect.kind === "derived" && main !== expect.output) throw vcsErrors.parent_repository("Derived worktree belongs to another repository", { key: "workbench.plugin-vcs.error.worktree-repository" });
   // A run's frozen place reads either the Host's earlier writers' folder of that repository or an installation's derived area under it.
   if (expect.kind === "source_run" && !inside(path.join(path.dirname(main), WRITERS, shortHash(main)), root)) {
-    throw vcsErrors.parent_repository("运行位置的 .git 指向别处");
+    throw vcsErrors.parent_repository("Source worktree is outside the repository's writer area", { key: "workbench.plugin-vcs.error.worktree-repository" });
   }
   const back = oneLine(await pointer(path.join(gitdir, "gitdir")));
   const common = oneLine(await pointer(path.join(gitdir, "commondir")));
   const backReal = back ? await realOrNull(path.resolve(gitdir, back)) : null;
   const commonReal = common ? await realOrNull(path.resolve(gitdir, common)) : null;
   const mainGit = await realOrNull(path.join(main, ".git"));
-  if (backReal !== dotGit || !commonReal || commonReal !== mainGit) throw vcsErrors.parent_repository("工作树与仓库的互相指向对不上");
+  if (backReal !== dotGit || !commonReal || commonReal !== mainGit) throw vcsErrors.parent_repository("Worktree and repository pointers disagree", { key: "workbench.plugin-vcs.error.worktree-repository" });
   return { gitdir, output: main };
 }
 
 /** The directory itself, at its real path, a directory: a replaced folder or a link is not the folder the library verified. */
 export async function sameRealDirectory(value: string): Promise<string> {
-  if (!path.isAbsolute(value)) throw vcsErrors.directory_denied("目录已变化，请重新关联");
+  if (!path.isAbsolute(value)) throw vcsErrors.directory_denied("Verified directory path is no longer absolute", { key: "workbench.plugin-vcs.error.folder-changed" });
   const real = await realOrNull(value);
   const found = real === value ? await lstat(value).catch(() => null) : null;
-  if (!found?.isDirectory()) throw vcsErrors.directory_denied("目录已变化，请重新关联");
+  if (!found?.isDirectory()) throw vcsErrors.directory_denied("Directory no longer resolves to its verified path", { key: "workbench.plugin-vcs.error.folder-changed" });
   return real!;
 }
 
@@ -114,9 +122,9 @@ export async function derivedDirectory(output: string, installId: string, name: 
   for (const segment of path.relative(at, target).split(path.sep)) {
     at = path.join(at, segment);
     const found = await lstat(at).catch(() => null);
-    if (!found || found.isSymbolicLink() || !found.isDirectory()) throw vcsErrors.directory_denied("派生目录不存在或已被替换");
+    if (!found || found.isSymbolicLink() || !found.isDirectory()) throw vcsErrors.directory_denied("Derived directory is missing or was replaced", { key: "workbench.plugin-vcs.error.worktree-missing" });
   }
-  if (await realOrNull(target) !== target) throw vcsErrors.directory_denied("派生目录已被替换");
+  if (await realOrNull(target) !== target) throw vcsErrors.directory_denied("Derived directory resolves to a different path", { key: "workbench.plugin-vcs.error.worktree-missing" });
   return target;
 }
 
@@ -132,11 +140,11 @@ export async function allocateDerived(output: string, installId: string, name: s
     assertCurrent();
     await mkdir(at).catch(error => { if (code(error) !== "EEXIST") throw error; });
     const found = await lstat(at);
-    if (found.isSymbolicLink() || !found.isDirectory() || await realOrNull(at) !== at) throw vcsErrors.link_refused("派生目录的上级不是普通目录");
+    if (found.isSymbolicLink() || !found.isDirectory() || await realOrNull(at) !== at) throw vcsErrors.link_refused("Worktree parent is not a real directory", { key: "workbench.plugin-vcs.error.worktree-parent" });
   }
   const target = path.join(namespace, name);
   const existing = await lstat(target).catch(() => null);
-  if (existing && (existing.isSymbolicLink() || !existing.isDirectory())) throw vcsErrors.link_refused("派生目录名已被别的东西占用");
+  if (existing && (existing.isSymbolicLink() || !existing.isDirectory())) throw vcsErrors.link_refused("Worktree name is taken by a non-directory or a link", { key: "workbench.plugin-vcs.error.worktree-name-taken" });
   return target;
 }
 
@@ -154,22 +162,22 @@ async function walk(root: string, segments: readonly string[], create: boolean):
       found = await lstat(at);
     }
     if (!found) return { target: path.join(root, ...segments), entry: null };
-    if (found.isSymbolicLink()) throw vcsErrors.link_refused("路径上有符号链接");
-    if (!found.isDirectory()) throw vcsErrors.file_invalid("路径上有一段不是目录");
-    if (!inside(root, await realpath(at))) throw vcsErrors.link_refused("路径离开了这个目录");
+    if (found.isSymbolicLink()) throw vcsErrors.link_refused("Path traverses a symbolic link", { key: "workbench.plugin-vcs.error.symlink" });
+    if (!found.isDirectory()) throw vcsErrors.file_invalid("Path component is not a directory", { key: "workbench.plugin-vcs.error.not-folder" });
+    if (!inside(root, await realpath(at))) throw vcsErrors.link_refused("Path resolves outside the working directory", { key: "workbench.plugin-vcs.error.outside-folder" });
   }
   const target = path.join(root, ...segments);
   const entry = await lstat(target).catch(error => {
     if (code(error) === "ENOENT") return null;
     throw error;
   });
-  if (entry?.isSymbolicLink()) throw vcsErrors.link_refused("路径上有符号链接");
+  if (entry?.isSymbolicLink()) throw vcsErrors.link_refused("Target is a symbolic link", { key: "workbench.plugin-vcs.error.symlink" });
   return { target, entry };
 }
 
 /** Git's --force skips its populated-submodule check. Keep it for reviewed discards without opening the nested repository. */
 export async function assertNoPopulatedSubmodules(root: string, gitdir: string, staged: string): Promise<void> {
-  const refused = () => vcsErrors.directory_denied("worktrees containing submodules cannot be moved or removed");
+  const refused = () => vcsErrors.directory_denied("Cannot move or remove a worktree with submodules", { key: "workbench.plugin-vcs.error.worktree-submodules" });
   if ((await walk(gitdir, ["modules"], false)).entry) throw refused();
   for (const row of staged.split("\0")) {
     // Git's index format: mode 160000 is a gitlink; the path follows the first tab.
@@ -180,33 +188,33 @@ export async function assertNoPopulatedSubmodules(root: string, gitdir: string, 
   }
 }
 
-/** A regular UTF-8 file of a derived directory or a run's frozen place, decoded in bounded reads within the caller's byte budget. */
+/** A regular UTF-8 file (the caller has judged it: `isCredentialPlaceFile`) of a derived directory or a run's frozen place, decoded in bounded reads within the caller's byte budget. */
 export async function readPlaceFile(root: string, file: string, maxBytes: number): Promise<{ text: string; fingerprint: string; mode: "100644" | "100755" }> {
-  if (!validRepoPath(file)) throw vcsErrors.path_invalid("路径要在仓库里，不能是绝对路径、带 .. 或 .git");
+  if (!validRepoPath(file)) throw vcsErrors.path_invalid("Invalid repository-relative path", { key: "workbench.plugin-vcs.error.repository-path" });
   const { target, entry } = await walk(root, file.split("/"), false);
-  if (!entry) throw vcsErrors.file_invalid("文件不存在");
-  if (!entry.isFile()) throw vcsErrors.file_invalid("不是可读的普通文本文件");
+  if (!entry) throw vcsErrors.file_invalid("Requested file does not exist", { key: "workbench.agent-review.file-missing" });
+  if (!entry.isFile()) throw vcsErrors.file_invalid("Read target is not a regular file", { key: "workbench.project.error.text-only" });
   const handle = await open(target, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
     const opened = await handle.stat();
-    if (!opened.isFile()) throw vcsErrors.file_invalid("不是可读的普通文本文件");
+    if (!opened.isFile()) throw vcsErrors.file_invalid("Opened file is not a regular file", { key: "workbench.project.error.text-only" });
     const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
     const hash = createHash("sha256"), parts: string[] = [];
-    const tooLarge = () => vcsErrors.output_too_large(`文件超过本次读取的 ${maxBytes} 字节预算`, { max_bytes: maxBytes });
+    const tooLarge = () => vcsErrors.output_too_large("File exceeds the requested byte limit", { key: "workbench.plugin-vcs.error.file-too-large", args: { limit: maxBytes } }, { max_bytes: maxBytes });
     if (opened.size > maxBytes) throw tooLarge();
     let total = 0, units = 0;
     const append = (bytes?: Buffer) => {
       let text: string;
       try { text = utf8.decode(bytes, { stream: bytes !== undefined }); }
-      catch { throw vcsErrors.file_invalid("内容不是 UTF-8 文本"); }
+      catch { throw vcsErrors.file_invalid("File is not valid UTF-8", { key: "workbench.import.file-cannot-be-read-save-text-files-utf" }); }
       units += text.length;
-      if (units > bufferConstants.MAX_STRING_LENGTH) throw vcsErrors.output_too_large("文件超出本机可装入编辑器的字符串大小");
+      if (units > bufferConstants.MAX_STRING_LENGTH) throw vcsErrors.output_too_large("File exceeds the maximum string length", { key: "workbench.plugin-owner-files.error.too-large" });
       parts.push(text);
     };
     for await (const bytes of handle.createReadStream({ autoClose: false })) {
       total += bytes.length;
       if (total > maxBytes) throw tooLarge();
-      if (bytes.includes(0)) throw vcsErrors.file_invalid("不是文本文件");
+      if (bytes.includes(0)) throw vcsErrors.file_invalid("Text file contains a NUL byte", { key: "workbench.project.error.text-only" });
       hash.update(bytes);
       append(bytes);
     }
@@ -214,7 +222,7 @@ export async function readPlaceFile(root: string, file: string, maxBytes: number
     const after = await handle.stat();
     const named = (await walk(root, file.split("/"), false)).entry;
     if (!named || after.ino !== named.ino || after.dev !== named.dev || opened.size !== after.size || opened.mtimeMs !== after.mtimeMs || opened.ctimeMs !== after.ctimeMs) {
-      throw vcsErrors.file_invalid("读取时文件发生变化，请重新打开");
+      throw vcsErrors.file_invalid("File changed during the read", { key: "workbench.plugin-vcs.error.file-changed" });
     }
     return { text: parts.join(""), fingerprint: hash.digest("hex"), mode: after.mode & 0o100 ? "100755" : "100644" };
   } finally { await handle.close().catch(() => undefined); }
@@ -227,7 +235,7 @@ export async function indexBytes(file: string): Promise<Buffer | null> {
     throw error;
   });
   if (!found) return null;
-  if (!found.isFile()) throw vcsErrors.file_invalid("暂存区不是普通文件");
+  if (!found.isFile()) throw vcsErrors.file_invalid("Index is not a regular file", { key: "workbench.plugin-vcs.error.index-unreadable" });
   return readFile(file);
 }
 
@@ -255,9 +263,9 @@ export interface VcsReviewedWrite {
 export async function writeReviewedFiles(root: string, files: readonly VcsReviewedWrite[], assertCurrent: () => Promise<void>): Promise<void> {
   const current = async (file: VcsReviewedWrite) => {
     const { target, entry } = await walk(root, file.path.split("/"), false);
-    if (entry && !entry.isFile()) throw vcsErrors.file_invalid("只写普通文件，不写目录或特殊文件");
+    if (entry && !entry.isFile()) throw vcsErrors.file_invalid("Reviewed write target is not a regular file", { key: "workbench.plugin-vcs.error.regular-file-only" });
     const fingerprint = entry ? vcsFingerprint(await readFile(target)) : null;
-    if (fingerprint !== file.before_fingerprint) throw vcsErrors.fingerprint_mismatch("文件在审查后变了，没有写入");
+    if (fingerprint !== file.before_fingerprint) throw vcsErrors.fingerprint_mismatch("File fingerprint changed after review", { key: "workbench.plugin-vcs.error.file-changed-after-review" });
     return target;
   };
   for (const file of files) await current(file);
@@ -291,7 +299,7 @@ export async function writeReviewedFiles(root: string, files: readonly VcsReview
       written++;
     }
   } catch (error) {
-    if (written > 0) throw vcsErrors.uncertain("部分文件已经写入，请核对后再继续", { written });
+    if (written > 0) throw vcsErrors.uncertain("Reviewed file changes were only partially applied", { key: "workbench.plugin-vcs.error.partial-write" }, { written });
     throw error;
   }
 }
@@ -313,10 +321,10 @@ export async function replaceIndex(indexFile: string, bytes: Buffer, expected: s
       created = true;
     }
     catch (error) {
-      if (code(error) === "EEXIST") throw vcsErrors.index_locked("暂存区正被别的 Git 操作使用，没有覆盖它");
+      if (code(error) === "EEXIST") throw vcsErrors.index_locked("Index lock already exists", { key: "workbench.prologue.error.index-busy" });
       throw error;
     }
-    if (await checksum() !== expected) throw vcsErrors.index_changed("暂存区在审查后变了，没有覆盖它");
+    if (await checksum() !== expected) throw vcsErrors.index_changed("Index checksum changed after review", { key: "workbench.plugin-vcs.error.index-changed" });
     await lock.writeFile(bytes);
     await lock.sync();
     await lock.close();
@@ -327,11 +335,59 @@ export async function replaceIndex(indexFile: string, bytes: Buffer, expected: s
     const directory = await open(path.dirname(indexFile), constants.O_RDONLY);
     try { await directory.sync(); } finally { await directory.close(); }
   } catch (error) {
-    if (renamed) throw vcsErrors.uncertain("暂存区已经替换，但没能确认写好，请核对后再继续");
+    if (renamed) throw vcsErrors.uncertain("Index was replaced but directory sync was not confirmed", { key: "workbench.plugin-vcs.error.index-uncertain" });
     throw error;
   } finally {
     if (lock) await lock.close().catch(() => undefined);
     // Only a lock this call made is removed: another process's lock stays where it is.
     if (created && !renamed) await unlink(lockPath).catch(() => undefined);
   }
+}
+
+/**
+ * The derived directories plugins allocated under an output (git-plugin-contract-design §2(c) 「派生目录」), as the Agent Host reads them:
+ * where a round may run besides the output itself, replacing the Host's own Git worktree listing (batch 109-2).
+ *
+ * There is no table: the registry is the directory tree `<output parent>/.molis-work-writers/<hash(root)>/<install-key>/<name>`. An
+ * installation that is stopped or removed keeps its directories (UPP-03, S-82) but none of them is a place to run until it is added back;
+ * a directory of an installation no longer on record is never claimed. `vcs.allocate` (`plugin-vcs-service.ts`) makes them with the same
+ * names: both take them from `derivedNamespace` in `plugin-vcs-files.ts`.
+ */
+
+/** Installation states whose derived directories are not places to run: stopped, removed, or held back by the platform. */
+const NOT_RUNNABLE: ReadonlySet<PluginInstanceRecord["state"]> = new Set(["disabled", "uninstalled", "quarantined"]);
+
+export interface DerivedDirectory {
+  readonly install_id: string;
+  /** The name the installation allocated it under; what a round names as its worktree. */
+  readonly worktree_id: string;
+  readonly canonical_path: string;
+}
+
+/**
+ * The derived directories of this output that are places to run now: each a real directory (no link anywhere on the way) of an
+ * installation on record and not stopped or removed. Unreadable folders answer none, never an error: no directory is a place to run.
+ */
+export function readDerivedDirectories(outputPath: string, installs: readonly Pick<PluginInstanceRecord, "install_id" | "state">[]): readonly DerivedDirectory[] {
+  const found: DerivedDirectory[] = [];
+  for (const install of installs) {
+    if (NOT_RUNNABLE.has(install.state)) continue;
+    const own = derivedNamespace(path.resolve(outputPath), install.install_id);
+    if (!plainDirectory(own)) continue;
+    let names: string[];
+    try { names = readdirSync(own); } catch { continue; }
+    for (const name of names.sort()) {
+      const directory = path.join(own, name);
+      if (plainDirectory(directory)) found.push({ install_id: install.install_id, worktree_id: name, canonical_path: directory });
+    }
+  }
+  return found;
+}
+
+/** A directory reached without following any link: its real path is the path itself. */
+function plainDirectory(directory: string): boolean {
+  try {
+    if (!lstatSync(directory).isDirectory()) return false;
+    return realpathSync.native(directory) === directory;
+  } catch { return false; }
 }

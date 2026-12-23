@@ -196,8 +196,8 @@ test("a correction cancelled after its real SDK lookup leaves no new operation m
   } }));
   const service = new MemoryService({ ledger: f.ledger(), backend });
   await assert.rejects(service.change(caller("late-cancel", { signal: control.signal }), target(saved.memory_id, saved.version)), { name: "AbortError" });
-  assert.equal(f.ledger().marker(LOCAL_PERSON_ACTOR_ID, "memory-operation:late-cancel:change-request"), null);
-  assert.equal(f.ledger().marker(LOCAL_PERSON_ACTOR_ID, `memory-operation:late-cancel:change:${saved.memory_id}`), null);
+  assert.equal(f.ledger().task("operation", LOCAL_PERSON_ACTOR_ID, "late-cancel:change-request"), null);
+  assert.equal(f.ledger().task("operation", LOCAL_PERSON_ACTOR_ID, `late-cancel:change:${saved.memory_id}`), null);
   assert.equal((await f.raw().list("project", "project-a"))[0]!.version, saved.version);
   assert.equal(f.ledger().changesOf(saved.memory_id).filter(item => item.kind === "edited").length, 0);
 });
@@ -219,7 +219,7 @@ test("stale versions, expired or Session targets, invalid classes, off and cance
   service.savePrefs(caller("off"), "project", "off"); await assert.rejects(service.change(caller("off-change"), target(current.memory_id, current.version)), { code: "memory.off" });
   service.savePrefs(caller("on"), "project", "reviewed"); now = START;
   const session = await f.adapter().createSession({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8",
-    install_id: "coding", workspace: "none", role_id: "coding", title: "Session classification boundary" });
+    install_id: "coding", role_id: "coding", title: "Session classification boundary" });
   const who = caller("session", { session_id: session.session_id, current_scene: "coding" });
   const original = await f.raw(who).write({ scope: "personal", owner: who.actor_id, text: "Session-only assumption", origin: "Session", operation_id: "session-original",
     meta: { kind: "convention", source: "manual", classification: { scenes: ["coding"], lifecycle: "session" }, session_ref: { kind: "session", id: session.session_id, revision: 1 } } });
@@ -232,7 +232,7 @@ for (const lifecycle of ["long-term", "short-term"] as const)
 test(`Session to ${lifecycle} repairs only the original canonical CAS after post-commit control failure and reopen`, async t => {
   const f = await memoryServiceHome(t, { projects: ["project-a"] }); const base = await f.open();
   const session = await f.adapter().createSession({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8",
-    install_id: "coding", workspace: "none", role_id: "coding", title: "Original Session classification" });
+    install_id: "coding", role_id: "coding", title: "Original Session classification" });
   const who = caller("original-classify", { current_scene: "coding", session_id: session.session_id, memory_session: {
     session, current_scene: "coding", target: { kind: "coding", id: "business", project_id: "project-a", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", provider_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" } } });
   const saved = (await base.write({ ...who, operation_id: "seed-session" }, { scope: "project", text: `Original ${lifecycle} retention body`, kind: "preference",

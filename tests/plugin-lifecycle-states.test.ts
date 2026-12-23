@@ -1,4 +1,4 @@
-import { registerHostCode, HOST_CODE_OWNERS } from "@molis-ai/molis-work-app-local-host";
+import { HOST_CODE_OWNERS } from "@molis-ai/molis-work-app-local-host";
 import assert from "node:assert/strict";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import test from "node:test";
@@ -14,6 +14,7 @@ import {
   pluginManifestDigest,
 } from "@molis-ai/molis-work-plugin-runtime";
 import { servicePlugin } from "./fixtures/integration-plugins.js";
+import { listedPackage, ownersOf } from "./fixtures/isolated-host.js";
 
 /**
  * Lifecycle states are facts of Plugin Runtime: a switched-off install can be replaced by other content and stays switched off (also
@@ -95,7 +96,7 @@ test("RAC-357-U1 reinstall requires a synchronous cleanup capability, also after
 });
 
 test("RAC-357-U1 reinstall validates grants before cleaning, preserves ActionError and maps an ordinary Host cleanup failure", async t => {
-  for (const failure of [new ActionError("plugin.declaration_invalid", "unsafe owner-files path"), new Error("KV deletion unavailable")])
+  for (const failure of [new ActionError("plugin.declaration_invalid", "unsafe owner-files path", { text_key: "" }), new Error("KV deletion unavailable")])
   await t.test(failure.name + ": " + failure.message, async () => {
     const stored = new MemoryPluginRuntimeRepository();
     let writes = 0, cleanups = 0;
@@ -208,7 +209,7 @@ function probe(version: string, options: ProbeOptions = {}): PluginDefinition {
     async start() {
       options.starts?.push(version);
       if (options.failStart) throw new Error(version + " cannot start");
-      return { views: [{ descriptor: { contribution_id: ID + ".main", kind: "primary-page", label: "m", slots: [] }, render: () => "<p></p>" }] };
+      return { views: [{ descriptor: { contribution_id: ID + ".main", kind: "primary-page", label: "m", slots: [] } }] };
     },
     async stop() {},
   } as PluginDefinition;
@@ -492,15 +493,17 @@ test("after an uninstall, other content under the same UUID installs as that UUI
   assert.equal(runtime.get(id).manifest_digest, pluginManifestDigest(changed.manifest));
 });
 
-test("a Host start follows a bundled upgrade and holds every permission its Manifest declares", async () => {
+test("129-6 an update moves a preinstalled plugin onto the release's new package with every permission it declares, and each start replays the row", async () => {
   const original = servicePlugin("github");
-  const v1: PluginDefinition = { ...original, manifest: { ...original.manifest} };
-  const v2: PluginDefinition = { ...original, manifest: { ...original.manifest, summary: "Updated GitHub integration" } };
+  const v1 = listedPackage<PluginDefinition>({ ...original, manifest: { ...original.manifest } }, "a".repeat(64));
+  const v2 = listedPackage<PluginDefinition>({ ...original, manifest: { ...original.manifest, summary: "Updated GitHub integration" } }, "b".repeat(64));
   assert.notEqual(pluginManifestDigest(v1.manifest), pluginManifestDigest(v2.manifest));
   const repository = new MemoryPluginRuntimeRepository();
+  // Each launch: the Home is reconciled with the release's list (`ensurePreinstalled`), then the partition starts the row's package.
   const boot = async (definition: PluginDefinition) => {
-    const runtime = new PluginRuntime(repository, undefined, { owners: HOST_CODE_OWNERS, actions: { registry: new ActionService() } });
-    const report = await new PluginSupervisor(runtime).start([{ definition: registerHostCode(definition) }]);
+    const runtime = new PluginRuntime(repository, undefined, { owners: ownersOf([definition]), actions: { registry: new ActionService() } });
+    const { install } = runtime.installPreinstalled(definition);
+    const report = await new PluginSupervisor(runtime).start([{ definition, grants: install.grants }]);
     for (const record of runtime.list()) if (record.state === "running") await runtime.stop(record.install_id, { preserve_enabled: true });
     return { report, runtime };
   };
@@ -509,12 +512,13 @@ test("a Host start follows a bundled upgrade and holds every permission its Mani
   const initial = first.runtime.list()[0]!;
   assert.equal(initial.manifest_digest, pluginManifestDigest(v1.manifest));
   const second = await boot(v2);
-  assert.deepEqual(second.report.running, [v2.manifest.plugin_uuid], "the Host moves the install up with itself");
+  assert.deepEqual(second.report.running, [v2.manifest.plugin_uuid], "the update moves the install onto the new package");
   assert.equal(second.runtime.list()[0]!.install_id, initial.install_id);
+  assert.equal(second.runtime.list()[0]!.package_digest, v2.package_digest);
   assert.equal(second.runtime.list()[0]!.manifest_digest, pluginManifestDigest(v2.manifest));
-  assert.deepEqual(second.runtime.list()[0]!.grants, v1.manifest.permissions.map(permission => permission.permission).sort(), "the Host build holds every declared permission");
+  assert.deepEqual(second.runtime.list()[0]!.grants, v2.manifest.permissions.map(permission => permission.permission).sort(), "the new package holds every permission it declares");
   const third = await boot(v2);
-  assert.deepEqual(third.report.failed, [], "the next start of the same Host version is not a silent grant change");
+  assert.deepEqual(third.report.failed, [], "the next launch of the same release changes nothing");
   assert.deepEqual(third.report.running, [v2.manifest.plugin_uuid]);
   assert.equal(third.runtime.list()[0]!.manifest_digest, pluginManifestDigest(v2.manifest));
 });
@@ -1040,7 +1044,7 @@ test("a start the runtime committed stays supervised when its caller turned stal
   const { executor, stops } = countingExecutor();
   const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), executor, { owners: HOST_CODE_OWNERS }), supervisor = new PluginSupervisor(runtime);
   // The caller turns stale right after the runtime committed the start (its record reads running).
-  const stale = () => { if (runtime.list().some(record => record.plugin_id === ID && record.state === "running")) throw new ActionError("actions.provider_replaced", "stale"); };
+  const stale = () => { if (runtime.list().some(record => record.plugin_id === ID && record.state === "running")) throw new ActionError("actions.provider_replaced", "stale", { text_key: "" }); };
   let announced = 0;
   supervisor.observeActivation(() => { announced += 1; });
   await assert.rejects(supervisor.start([{ definition: probe("1.0.0"), grants: [] }], { assertCurrent: stale }), { code: "actions.provider_replaced" });
@@ -1051,4 +1055,237 @@ test("a start the runtime committed stays supervised when its caller turned stal
   await supervisor.settle(ID);
   assert.notEqual(runtime.get(installId).state, "running");
   assert.deepEqual(stops, ["1.0.0"]);
+});
+
+test("P1-14 assertCurrent-only last-waiter revocation preserves the refusal without recording crashed, and callers arriving during stopActivation queue a clean new start", async () => {
+  const repository = new MemoryPluginRuntimeRepository(), writes: string[] = [], save = repository.save.bind(repository);
+  repository.save = (record, manifest) => { writes.push(record.state); save(record, manifest); };
+  const start1Entered = Promise.withResolvers<void>(), start1Release = Promise.withResolvers<void>();
+  const stop1Entered = Promise.withResolvers<void>(), stop1Release = Promise.withResolvers<void>();
+  const events: string[] = [];
+  let starts = 0, active = 0, maxActive = 0;
+  const native = new NativePluginExecutor();
+  const executor: PluginExecutor = {
+    async start(definition, context) {
+      starts += 1;
+      const run = starts;
+      active += 1;
+      maxActive = Math.max(maxActive, active);
+      events.push(`start:${run}`);
+      try {
+        if (run === 1) { start1Entered.resolve(); await start1Release.promise; }
+        return await native.start(definition, context);
+      } finally {
+        active -= 1;
+      }
+    },
+    async stop(definition, context) {
+      const stopRun = starts;
+      active += 1;
+      maxActive = Math.max(maxActive, active);
+      events.push(`stop:${stopRun}:enter`);
+      try {
+        if (stopRun === 1) { stop1Entered.resolve(); await stop1Release.promise; }
+        await native.stop(definition, context);
+      } finally {
+        events.push(`stop:${stopRun}:exit`);
+        active -= 1;
+      }
+    },
+  };
+
+  const runtime = new PluginRuntime(repository, executor, { owners: HOST_CODE_OWNERS });
+  const id = runtime.install({ definition: probe("1.0.0"), deployment: "local", grants: [] }).install.install_id;
+  writes.length = 0;
+
+  const errA = new ActionError("actions.cancelled", "caller A revoked before assertCurrent", { text_key: "" });
+  const errB = new ActionError("actions.cancelled", "caller B revoked in beforeEffect", { text_key: "" });
+  let aRevoked = false, pauseB = false, bAssertCalls = 0;
+  const bJoining = Promise.withResolvers<void>(), bInBeforeEffect = Promise.withResolvers<void>(), bRelease = Promise.withResolvers<void>();
+
+  // Caller A has only assertCurrent (no beforeEffect); Caller B joins the same in-flight start.
+  const startA = runtime.start(id, { assertCurrent: () => { if (aRevoked) throw errA; } });
+  await start1Entered.promise;
+  const startB = runtime.start(id, {
+    assertCurrent: () => { bAssertCalls += 1; if (bAssertCalls === 2) bJoining.resolve(); },
+    beforeEffect: async () => {
+      if (!pauseB) return;
+      bInBeforeEffect.resolve();
+      await bRelease.promise;
+      throw errB;
+    },
+  });
+  await bJoining.promise;
+  assert.equal(starts, 1, "callers A and B share one in-flight start");
+
+  // After executor.start returns, sharedControl.beforeEffect checks A (still valid), then pauses in B's beforeEffect.
+  // Revoking A while B fails removes B first so beforeEffect completes with A still waiting, and ONLY assertCurrent()
+  // throws A's last-waiter refusal (leaving waiters empty before catch runs stopActivation).
+  pauseB = true;
+  start1Release.resolve();
+  await bInBeforeEffect.promise;
+  aRevoked = true;
+  bRelease.resolve();
+
+  // Catch detaches the doomed shared entry before awaiting stopActivation.
+  await stop1Entered.promise;
+  assert.equal(starts, 1);
+
+  // Authorized callers C and D arrive DURING stopActivation: they must not hitchhike on A/B's doomed teardown,
+  // must stay serialized behind stopActivation via InstallLocks, and must deduplicate onto one clean start #2.
+  const startC = runtime.start(id, { assertCurrent: () => {} });
+  const startD = runtime.start(id, { assertCurrent: () => {} });
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.equal(starts, 1, "new start must wait for stopActivation to finish before invoking executor.start");
+  assert.deepEqual(events, ["start:1", "stop:1:enter"]);
+
+  stop1Release.resolve();
+  await assert.rejects(startA, error => error === errA);
+  await assert.rejects(startB, error => error === errB);
+  const [receiptC, receiptD] = await Promise.all([startC, startD]);
+  assert.equal(receiptC.install.state, "running");
+  assert.equal(receiptD.install.state, "running");
+  assert.equal(receiptC.replayed, false);
+  assert.equal(starts, 2, "callers C and D shared one clean start after cleanup finished");
+  assert.equal(maxActive, 1, "stopActivation and the replacement start never overlapped");
+  assert.deepEqual(events, ["start:1", "stop:1:enter", "stop:1:exit", "start:2"]);
+  assert.deepEqual(writes.filter(state => state === "crashed"), [], "assertCurrent revocation never writes crashed");
+  assert.equal(runtime.get(id).state, "running");
+  assert.equal(runtime.get(id).last_error_code, null);
+  await runtime.stop(id);
+});
+
+test("P1-14 captureStartControl caches an assertCurrent-only refusal without beforeEffect so upgrade cleanup never records crashed", async () => {
+  const repository = new MemoryPluginRuntimeRepository(), writes: string[] = [], save = repository.save.bind(repository);
+  repository.save = (record, manifest) => { writes.push(record.state); save(record, manifest); };
+  const stops: string[] = [];
+  let v2Started = false;
+  const makeDef = (version: string): PluginDefinition => {
+    const base = probe(version);
+    return {
+      ...base,
+      async start(context) {
+        const contribution = await base.start(context);
+        if (version === "2.0.0") v2Started = true;
+        return contribution;
+      },
+      async stop() { stops.push(version); },
+    };
+  };
+  const runtime = new PluginRuntime(repository, undefined, { owners: HOST_CODE_OWNERS });
+  const id = runtime.install({ definition: makeDef("1.0.0"), deployment: "local", grants: [] }).install.install_id;
+  await runtime.start(id);
+  writes.length = 0;
+
+  const revoked = new ActionError("actions.cancelled", "upgrade caller revoked once", { text_key: "" });
+  let threwOnce = false, callsAfterThrow = 0;
+  // One-shot assertCurrent (no beforeEffect): throws once after candidate start and would succeed if called again after stopActivation.
+  const assertCurrent = () => {
+    if (threwOnce) { callsAfterThrow += 1; return; }
+    if (v2Started) { threwOnce = true; throw revoked; }
+  };
+
+  await assert.rejects(
+    runtime.upgrade({ install_id: id, definition: makeDef("2.0.0"), assertCurrent }),
+    error => error === revoked,
+  );
+  assert.equal(callsAfterThrow, 0, "cached refusal must replay through cleanup without re-invoking assertCurrent");
+  assert.deepEqual(stops, ["1.0.0", "2.0.0"]);
+  assert.deepEqual(writes.filter(state => state === "crashed"), [], "refused upgrade never writes crashed");
+  assert.equal(runtime.get(id).state, "installed");
+  assert.equal(runtime.get(id).last_error_code, null);
+  assert.equal(runtime.contribution(id), null);
+});
+
+test("P0-05: startOnce and recoverOnce stop activation without publishing running or crashed when revoked while executor.start resolves normally", async () => {
+  for (const mode of ["start", "recover"] as const) {
+    const repository = new MemoryPluginRuntimeRepository();
+    const writes: string[] = [];
+    const save = repository.save.bind(repository);
+    repository.save = (record, manifest) => { writes.push(record.state); save(record, manifest); };
+    let stops = 0;
+    let armStop = mode === "start";
+    let activeContext: PluginStartContext | undefined;
+    let stopPromise: Promise<unknown> | undefined;
+    const base = probe("1.0.0");
+    const definition: PluginDefinition = { ...base, manifest: { ...base.manifest, permissions: [] } };
+    const executor: PluginExecutor = {
+      async start(def, context) {
+        activeContext = context;
+        const handle = await new NativePluginExecutor().start(def, context);
+        if (armStop && !stopPromise) {
+          // Concurrent user stop revokes authority synchronously while executor.start is about to resolve normally.
+          stopPromise = runtime.stop(id);
+        }
+        return handle;
+      },
+      async stop() { stops += 1; },
+    };
+    const runtime = new PluginRuntime(repository, executor, { owners: HOST_CODE_OWNERS });
+    const id = runtime.install({ definition, deployment: "local", grants: [] }).install.install_id;
+    if (mode === "recover") {
+      await runtime.start(id);
+      await runtime.reportCrash(id, "boom");
+      armStop = true;
+    }
+    stops = 0;
+    writes.length = 0;
+
+    await assert.rejects(
+      mode === "start" ? runtime.start(id) : runtime.recover(id),
+      { code: "plugin.state_invalid" },
+    );
+    await stopPromise;
+    assert.ok(activeContext);
+    assert.equal(stops, 1, `${mode}: started activation must be stopped on revocation`);
+    assert.equal(runtime.contribution(id), null, `${mode}: revoked activation must not publish`);
+    assert.deepEqual(writes.filter(state => state === "running" || state === "crashed"), [], `${mode}: revoked activation must write neither running nor crashed`);
+  }
+});
+
+test("P1-10 upgrade allows shrinking undeclared permissions without grants, rejects omitting declared grants when passed explicitly, and exposes new grants during start", async () => {
+  const repository = new MemoryPluginRuntimeRepository();
+  const withPerms = (summary: string, perms: string[], onStart?: () => void): PluginDefinition => ({
+    manifest: {
+      plugin_uuid: ID,
+      name: "Probe",
+      summary,
+      publisher: { publisher_id: "example" },
+      entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+      permissions: perms.map(permission => ({ permission, reason: "test" })),
+      capabilities: { provides: [] },
+      artifacts: { produces: [], consumes: [] },
+      ui: { contributions: [] },
+    },
+    async start() { onStart?.(); return {}; },
+  });
+  const runtime = new PluginRuntime(repository, undefined, { owners: HOST_CODE_OWNERS });
+  const supervisor = new PluginSupervisor(runtime);
+  await supervisor.start([{ definition: withPerms("v1", ["alpha:read", "beta:write"]), grants: ["alpha:read", "beta:write"] }]);
+  const id = runtime.list()[0]!.install_id;
+
+  // Implicit upgrade to a smaller permission set drops the removed permission instead of refusing.
+  const shrunk = await supervisor.upgrade(ID, withPerms("v2-shrunk", ["alpha:read"]));
+  assert.equal(shrunk.status, "running");
+  assert.deepEqual(runtime.get(id).grants, ["alpha:read"]);
+
+  // Explicit grants that omit a permission still declared by the manifest remain refused.
+  await runtime.upgrade({ install_id: id, definition: withPerms("v3-both", ["alpha:read", "beta:write"]) });
+  assert.deepEqual(runtime.get(id).grants, ["alpha:read", "beta:write"]);
+  await assert.rejects(
+    runtime.upgrade({ install_id: id, definition: withPerms("v4-still-both", ["alpha:read", "beta:write"]), grants: ["alpha:read"] }),
+    { code: "plugin.grant_denied", text_key: "workbench.plugin-runtime.error.upgrade-permissions" },
+  );
+
+  // Expanding permissions exposes the new grant to supervisor.grantsOf() during candidate start().
+  let grantsDuringStart: readonly string[] | undefined;
+  const expanded = await supervisor.upgrade(
+    ID,
+    withPerms("v5-expanded", ["alpha:read", "beta:write", "gamma:use"], () => {
+      grantsDuringStart = supervisor.grantsOf(ID);
+    }),
+  );
+  assert.equal(expanded.status, "running");
+  assert.deepEqual([...(grantsDuringStart ?? [])].sort(), ["alpha:read", "beta:write", "gamma:use"]);
+  await runtime.stop(id);
 });

@@ -9,7 +9,9 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { BrowserSiteDecisions, COMPUTER_RECORD_FILE, ComputerRecords, ComputerSettings, dismissMolisWorkOnboarding, fileAccountSecrets, acquireHomeOwner, markProjectOpened, ONBOARDING_FILE, PersonalAuth, PROJECT_ARRIVAL_FILE, readMolisWorkOnboardingState, readProjectArrival, setProjectDescription } from "@molis-ai/molis-work-app-local-host";
+import { BrowserSiteDecisions, ComputerSettings, dismissMolisWorkOnboarding, fileAccountSecrets, acquireHomeOwner, markProjectOpened, ONBOARDING_FILE, PersonalAuth, PROJECT_ARRIVAL_FILE, readMolisWorkOnboardingState, readProjectArrival, setProjectDescription } from "@molis-ai/molis-work-app-local-host";
+import { ComputerRecords } from "@molis-ai/molis-work-service-computer";
+import { COMPUTER_RECORD_FILE } from "@molis-ai/molis-work-service-computer/testing";
 import { acquireStorageOwner, ensureStorageSpace, homeSqlitePath, openBaselineHomeSqlite, openHomeSqliteDatabase, releaseHeldHomeSqlite, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 
@@ -99,12 +101,9 @@ test("S-upgrade-too-new-untouched: `config/onboarding.json` one version ahead or
     const before = sha256(file);
     // The context journey's adoption: refused before the accepted text is kept, so the journey is where it was.
     const adopted = await post(`/api/onboarding/context/${journey}/adopt`, { title: "不会建的项目", blank: true });
-    assert.equal(adopted.status, 400, label);
+    assert.deepEqual([adopted.status, adopted.body.code], [400, code], label);
     assert.match(adopted.body.error ?? "", /config\/onboarding\.json/u, `${label}: the person is told which record stopped it`);
     assert.deepEqual(await (await request(`/api/onboarding/context/${journey}`)).json(), untouchedJourney, `${label}: the journey is as it was`);
-    // The blank start (the personal space).
-    const personal = await post("/api/onboarding/personal", {});
-    assert.deepEqual([personal.status, personal.body.code], [400, code], `${label}: personal`);
     assert.equal(sha256(file), before, label);
     assert.deepEqual(temporaryFiles(file), [], `${label}: and no temporary file`);
   }

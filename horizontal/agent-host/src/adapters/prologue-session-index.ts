@@ -1,24 +1,28 @@
-import type { SupplementContext } from "../supplement-context.js";
+import type { SupplementContext } from "../material-instructions.js";
+import { isIsoTimestamp } from "@molis-ai/molis-work-plugin-sdk";
 import { createHash } from "node:crypto";
-import type { ExactRef, PurgePreview } from "@prologue/sdk";
-import type { AgentReviewReceipt, AgentRunRef, AgentWriteCheckNote } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { ExactRef, PurgePreview, ModelEvent, SessionOpeningReader } from "@prologue/sdk";
+import type { AgentRunRef, AgentWriteCheckNote } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { PrologueModelConfiguration, PrologueRestoredSession, PrologueRunTiming, PrologueStartInput } from "./prologue.js";
 import type { PrologueRewindIntent } from "./prologue-checkpoints.js";
 import type { PrologueSubagentRoot } from "./prologue-subagents.js";
 import type { NodeHost } from "./prologue-node-kit.js";
 import { agentErrors } from "../errors.js";
+import type { PrologueEvent } from "./prologue-stream.js";
 
 /** The one number the index is written and read at: every writer takes it from here. */
 export const SESSION_INDEX_SCHEMA = 1;
 
 /**
- * Each session's Host record beside the SDK's ledger: who owns it, its workspace mode, and the frozen intent of every
+ * Each session's Host record beside the SDK's ledger: who owns it and the frozen intent of every
  * start (with display times). App provenance is encrypted in the existing Host store; model events and conversation stay
  * solely in Prologue's session ledger.
  */
 /** A generation fact from the SDK's new-child observer; no text or extra owner. */
 export interface ChildOpeningFact {
   parent_run: string;
+  /** Stamp of the original Work grant, retained even after the SDK starts the child. */
+  reservation?: string;
   session: ExactRef<"session">;
   run: ExactRef<"run">;
   format: "caller-only-v2";
@@ -27,9 +31,10 @@ export interface ChildOpeningFact {
 /** One attested opening for a continued child. The exact SDK input and its evidence stay together.
  * A request source never proves personal authorship. */
 export interface ChildAttemptOpening {
-  kind: "retry" | "continue" | "resume-answer";
+  reservation?: string;
+  kind: "retry" | "continue" | "resume-answer" | "dispatch";
   text: string;
-  source: import("@molis-ai/molis-work-contracts/services/agent-host").AgentSubagentRetrySource;
+  source?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentSubagentRetrySource;
   reason?: string;
   task_spans?: readonly import("../model-dispatch.js").MaterialSpan[];
 }
@@ -37,14 +42,30 @@ export interface ChildAttemptOpening {
 export interface SessionIndex {
   schema: typeof SESSION_INDEX_SCHEMA;
   /** Rooted child sessions may omit this; their frozen intent carries the authorized directory. */
-  workspace?: "required" | "none" | "business";
   parent_run?: AgentRunRef;
   ref: ExactRef<"session">;
   title: string;
   owner: PrologueRestoredSession["owner"];
+  /** A conversation that went on in a fresh session: the session it began in (its board's key names that one), and those before and after this one. */
+  conversation?: string;
+  continues?: string;
+  continued_by?: string;
+  /**
+   * The conversation this one branched off, the finished round it branched after (absent: after all of them), and the rounds the runtime
+   * carried over with it: those are its history, not rounds this session started.
+   */
+  forked_from?: { session: string; run?: string; inherited: string[] };
+  /** The latest plan those earlier sessions put on the conversation's board: this session numbers its own after it. */
+  earlier_plan?: number;
+  /** The person asked to approve each next step of this conversation. Absent: rounds go from step to step. */
+  step_pause_mode?: "ask_before_next_step";
+  /** The person turned the network off for this conversation (115-2). Absent: only the project's switch says. Its sub-tasks and branches follow it. */
+  network_off?: true;
+  /** Exact effect identities from this successor's SDK receipt, including any inherited from earlier sessions. */
+  handoff_effects?: string[];
   /** Frozen intent and display times only; streamed output stays in the SDK ledger. */
-  attempts: Array<PrologueStartInput["provenance"] & { action_tool_scope?: string; refused?: { code: string; at: string }; /** The revision of the confirmed plan this round admitted or continued: its cells' ids carry it (prologue-confirmed-plan.ts). */
-    plan_revision?: number; task: string; subagent_errors?: Record<string, string>; subagent_roots?: PrologueSubagentRoot[]; subagent_roles?: Array<[string, NonNullable<PrologueStartInput["subagents"]>[number]]>; run_id?: string; stop_intent?: "stopped" | "cancelled"; stop_reason?: string; stop_category?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentStopCategory; root_ref?: ExactRef<"authorized-root">; timing?: PrologueRunTiming; desktop_target?: string;
+  attempts: Array<PrologueStartInput["provenance"] & { refused?: { code: string; at: string }; /** The revision of the confirmed plan this round admitted or continued: its cells' ids carry it (prologue-confirmed-plan.ts). */
+    plan_revision?: number; /** A wait that ended started this round, not the person. */ by_itself?: true; task: string; subagent_errors?: Record<string, string>; subagent_roots?: PrologueSubagentRoot[]; subagent_roles?: Array<[string, NonNullable<PrologueStartInput["subagents"]>[number]]>; run_id?: string; stop_intent?: "stopped" | "cancelled"; stop_reason?: string; stop_category?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentStopCategory; root_ref?: ExactRef<"authorized-root">; timing?: PrologueRunTiming; desktop_target?: string;
     /** The first occurrence owns text; later attempts refer to that immutable input in this same Session. */
     original_input?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentOriginalInput;
     original_input_ref?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentOriginalInputRef;
@@ -61,19 +82,21 @@ export interface SessionIndex {
     frozen_model?: PrologueModelConfiguration;
     /** What the person decided about this round's plan steps (skip, scope, estimate, progress, reconcile; BL-222), by step id. */
     step_facts?: import("./prologue-plan-progress.js").StepFactLog;
-    /** Host gateway refusals by SDK call id; null is an input/tool mismatch, with no permission label. */
-    tool_refusals?: Record<string, import("@molis-ai/molis-work-contracts/services/agent-host").AgentToolActivity["failure_reason"] | null>;
-    /** The platform or owner code of each Host refusal, by SDK call id, stored when the Host refused (never read back from its words). */
-    tool_refusal_codes?: Record<string, string>;
-    skill_read_pages?: import("./prologue-skill-reads.js").SkillReadPages;
+    /** The owner's structured refusal, recorded before the runtime converts it to words. */
+    tool_refusals?: import("./prologue-stream-helpers.js").ToolFailureRecords;
+    skill_read_pages?: import("./prologue-action-tools.js").SkillReadPages;
     /** Trusted applicability facts for this attempt; body-free and never inferred from the model's query. */
     memory_context?: { class_restrictions?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentMemoryClassPolicy; consumer: string; current_scene: string; facts?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory["facts"]; usage?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory["usage"] };
-    /** The round's after-write checks, by the SDK's key for each: which checker answered (prologue-after-write.ts). */
+    /** The round's after-write checks, by the SDK's key for each: which checker answered (prologue-write-checks.ts). */
     write_checks?: Record<string, AgentWriteCheckNote> }>;
-  /** Host context only, without a second copy of the person's input, credentials or account labels. */
+  /** Host context only, without credentials, account labels or a second copy of what the person sent; `relayed` is what a page wrote for them. */
   supplements?: Record<string, SupplementContext>;
+  /**
+   * Each file this session's rounds wrote, by its path in the round's directory, as the last write left it: its length and SHA-256,
+   * and how many writes in a row only appended to it (62-4B-1f living-document reminder). Sizes and digests only, never contents.
+   */
+  living_documents?: Record<string, { bytes: number; digest: string; appends: number }>;
   rewinds?: PrologueRewindIntent[];
-  review_decisions?: Record<string, Pick<AgentReviewReceipt, "status" | "decided_by" | "decided_at" | "note"> & { requested_at?: string }>;
   /** The SDK purge decision, kept before the purge starts so a purge cut short is finished with the same one (prologue-session-purge.ts). */
   purge_preview?: PurgePreview;
   /** Purge decisions for the sub-tasks this conversation opened that keep no index of their own, by session id; they go with it. */
@@ -88,7 +111,7 @@ export interface SessionIndexStore {
   /** Already loaded Host metadata, joined to the SDK event without a second store read. */
   supplement(id: string, identity: string): SupplementContext | undefined;
   /** Synchronous only (a board rule asks in a synchronous step); not loaded → undefined. */
-  peek(id: string): Pick<SessionIndex, "ref" | "owner" | "title" | "parent_run"> | undefined;
+  peek(id: string): Pick<SessionIndex, "ref" | "owner" | "title" | "parent_run" | "network_off"> | undefined;
   /**
    * Every index a project's sessions keep, children with an index of their own included: a deleted project's are purged.
    * An index that cannot be read fails the call, unless it still plainly names another project.
@@ -97,6 +120,13 @@ export interface SessionIndexStore {
   /** The session was purged: its index goes too. One already gone is fine. */
   remove(id: string): Promise<void>;
 }
+
+/** A round of this session the Host accounts for: one it started, or one carried over when the conversation branched off another. */
+export const claimsRun = (index: Pick<SessionIndex, "attempts" | "forked_from">, runId: string) =>
+  index.attempts.some(attempt => attempt.run_id === runId) || Boolean(index.forked_from?.inherited.includes(runId));
+
+export const latestPlan = (index: Pick<SessionIndex, "attempts" | "earlier_plan">) =>
+  index.attempts.reduce((top, attempt) => Math.max(top, attempt.plan_revision ?? 0), index.earlier_plan ?? 0);
 
 /** Two sessions have one owner: the same project, plugin, installation and person. */
 export function sameSessionOwner(a: SessionIndex["owner"], b: SessionIndex["owner"]): boolean {
@@ -116,7 +146,7 @@ export function createSessionIndexStore(host: NodeHost, appId: string): SessionI
     } catch (error) {
       // The local store did not take this write (it was closed under it, or could not complete it): nothing was written, and
       // the caller hears the Host's own word for it rather than the SDK's.
-      if ((error as { code?: string }).code === "STORAGE_UNAVAILABLE") throw agentErrors.capability_unavailable("本机存储没有完成这次写入，会话记录没有写入");
+      if ((error as { code?: string }).code === "STORAGE_UNAVAILABLE") throw agentErrors.capability_unavailable("Local storage did not commit the session record", { key: "workbench.prologue.error.session-unsaved" });
       throw error;
     } finally { bytes.fill(0); }
   };
@@ -131,15 +161,14 @@ export function createSessionIndexStore(host: NodeHost, appId: string): SessionI
       if (value.schema !== SESSION_INDEX_SCHEMA || value.ref?.id !== id || value.ref?.kind !== "session"
         || typeof value.title !== "string" || !Array.isArray(value.attempts)
         || ![value.owner?.project_id, value.owner?.plugin_id, value.owner?.install_id].every(v => typeof v === "string" && v.length > 0)) {
-        throw new Error("会话归属索引损坏，不能当作空会话继续");
+        throw new Error("Corrupt session ownership index");
       }
-      if (value.workspace !== undefined && value.workspace !== "required" && value.workspace !== "none" && value.workspace !== "business"
-        || value.attempts.some(attempt => (attempt.frozen.workspace ?? "required") !== (value.workspace ?? "required")
-          || (value.workspace === "none" || value.workspace === "business") && (attempt.root_ref !== undefined || attempt.frozen.directory !== undefined))) {
-        throw new Error("会话工作区模式索引不一致，不能猜测执行授权");
+      // A root the runtime authorized is one the Host froze: a round recorded with a root but no frozen folder cannot be trusted.
+      if (value.attempts.some(attempt => attempt.root_ref !== undefined && attempt.frozen.directory === undefined)) {
+        throw new Error("Session index contains a root without a frozen directory");
       }
       if (value.attempts.some(attempt => attempt.timing !== undefined && !validRunTiming(attempt.timing))) {
-        throw new Error("会话显示时间索引损坏，不能猜测历史时间");
+        throw new Error("Invalid session display timestamps");
       }
       indexes.set(id, { value, version: record.version });
       return structuredClone(value);
@@ -152,7 +181,7 @@ export function createSessionIndexStore(host: NodeHost, appId: string): SessionI
     const previous = indexUpdates.get(id) ?? Promise.resolve();
     const next = previous.catch(() => {}).then(async () => {
       const index = await read(id);
-      if (!index) throw new Error("会话归属索引不可用，不能改变执行记录");
+      if (!index) throw new Error("Cannot update a missing session index");
       change(index);
       await save(index);
     });
@@ -162,7 +191,7 @@ export function createSessionIndexStore(host: NodeHost, appId: string): SessionI
   };
   const peek = (id: string) => {
     const held = indexes.get(id)?.value;
-    if (held) return structuredClone({ ref: held.ref, owner: held.owner, title: held.title, ...(held.parent_run ? { parent_run: held.parent_run } : {}) });
+    if (held) return structuredClone({ ref: held.ref, owner: held.owner, title: held.title, ...(held.parent_run ? { parent_run: held.parent_run } : {}), ...(held.network_off ? { network_off: true as const } : {}) });
     // A sub-task with nothing for the Host to review has no index of its own: it is its parent's, as the parent's
     // attempt recorded when the SDK opened it, and it stays a child (no letters, its parent's owner).
     for (const { value: parent } of indexes.values()) for (const attempt of parent.attempts) {
@@ -196,7 +225,7 @@ export function createSessionIndexStore(host: NodeHost, appId: string): SessionI
           // would leave its conversation behind and say it is cleared.
           const named = await projectNamedBy(record.id);
           if (named !== undefined && named !== projectId) continue;
-          throw new Error(`会话记录 ${record.id} 读不出来，不能确定它是不是这个项目的对话；修好或删掉这条记录前，这一步留着`, { cause: error });
+          throw Object.assign(agentErrors.history_invalid(`Cannot verify project for session record ${record.id}`, { key: "workbench.prologue.error.purge-unreadable" }), { cause: error });
         }
         if (index?.owner.project_id === projectId) owned.push(index);
       }
@@ -217,7 +246,7 @@ export function createSessionIndexStore(host: NodeHost, appId: string): SessionI
 function validRunTiming(value: unknown): value is PrologueRunTiming {
   if (!value || typeof value !== "object") return false;
   const timing = value as PrologueRunTiming;
-  const at = (value: unknown) => value === null || typeof value === "string" && Number.isFinite(Date.parse(value));
+  const at = (value: unknown) => value === null || isIsoTimestamp(value);
   const rows = (value: unknown, key: "turn_id" | "call_id") => {
     if (!Array.isArray(value)) return false;
     const ids = new Set<string>();
@@ -227,4 +256,97 @@ function validRunTiming(value: unknown): value is PrologueRunTiming {
     });
   };
   return at(timing.ended_at) && rows(timing.turns, "turn_id") && rows(timing.activity, "call_id");
+}
+
+/** The Host has already rendered the full submitted task. Its SDK slot may instead contain the registered
+ * range-reader instruction. Suppress that one caller slot in the opening prefix, keeping injections, steering,
+ * carried inputs, peer notices and subsequent messages even when they have exactly the same text. */
+export function submittedOpening(opening: string) {
+  let pending = Boolean(opening);
+  return (event: PrologueEvent) => {
+    if (!pending) return false;
+    if (event.type !== "prompt") { pending = false; return false; }
+    if (event.role !== "user" || event.text !== opening || event.source !== undefined || event.steerId !== undefined
+      || event.carried !== undefined || event.injection !== undefined) return false;
+    pending = false;
+    return true;
+  };
+}
+
+/** Only the caller-only creator contract makes this raw prefix an attestation; callers must first prove that generation. */
+export function canonicalCallerOpening(events: readonly ModelEvent[]): string | undefined {
+  const callers: string[] = [];
+  for (const event of events) {
+    if (event.type !== "prompt") break;
+    if (event.role === "user" && event.source === undefined && event.steerId === undefined && event.carried === undefined) callers.push(event.text);
+  }
+  return callers.length === 1 && callers[0]!.trim() ? callers[0] : undefined;
+}
+
+const sameRef = (left: ExactRef<string> | null | undefined, right: ExactRef<string>) => !!left && left.kind === right.kind && left.id === right.id && left.revision === right.revision;
+
+/** Optional authorship evidence cannot outlive the unique accepted parent attempt that wrote it. */
+export function personalContinuationOpenings(attempts: SessionIndex["attempts"]): Record<string, string> | undefined {
+  if (attempts.length !== 1 || attempts[0]!.refused) return undefined;
+  const attempt = attempts[0]!, ids = attempt.subagent_person_continuations;
+  if (!Array.isArray(ids) || ids.some(id => typeof id !== "string" || !id) || new Set(ids).size !== ids.length) return undefined;
+  return Object.fromEntries(ids.flatMap(id => {
+    const opening = attempt.subagent_retry_tasks?.[id];
+    return opening?.kind === "continue" && typeof opening.text === "string" && opening.text.trim() ? [[id, opening.text]] : [];
+  }));
+}
+
+/** Whether the parent's persisted fact proves this child attempt was opened with its caller-only task, so `canonicalCallerOpening` may show as the task. */
+export function childGeneration(facts: unknown, parentRun: string, session: ExactRef<"session">, run: ExactRef<"run">): boolean {
+  // This optional persisted proof cannot make the original raw history unreadable.
+  if (!Array.isArray(facts) || !facts.every((fact: Partial<ChildOpeningFact> | null) => fact && typeof fact === "object"
+    && typeof fact.parent_run === "string" && fact.format === "caller-only-v2"
+    && fact.session?.kind === "session" && typeof fact.session.id === "string" && Number.isInteger(fact.session.revision) && fact.session.revision > 0
+    && fact.run?.kind === "run" && typeof fact.run.id === "string" && Number.isInteger(fact.run.revision) && fact.run.revision > 0)) return false;
+  const matching = facts.filter(fact => fact.parent_run === parentRun && sameRef(fact.session, session) && sameRef(fact.run, run));
+  return matching.length === 1 && matching[0]!.format === "caller-only-v2";
+}
+
+/**
+ * The session whose start record a round of this one has: its own, or for a round carried over when the conversation branched off,
+ * the conversation it came from (and so on up), only while they have the same owner.
+ */
+async function startedIn(saved: SessionIndex, store: SessionIndexStore, runId: string): Promise<SessionIndex | undefined> {
+  const seen = new Set<string>();
+  let at: SessionIndex | undefined = saved;
+  while (at && !at.attempts.some(attempt => attempt.run_id === runId)) {
+    const from: SessionIndex["forked_from"] = at.forked_from;
+    if (!from?.inherited.includes(runId) || seen.has(from.session)) return undefined;
+    seen.add(at.ref.id);
+    const parent = await store.read(from.session);
+    at = parent && sameSessionOwner(parent.owner, saved.owner) ? parent : undefined;
+  }
+  return at;
+}
+
+/** Freeze this Session's accepted caller intents. Raw reading remains independent from model-history attribution. */
+export function sessionOpeningReader(index: SessionIndex, store: SessionIndexStore,
+  bindTask: (attempt: SessionIndex["attempts"][number]) => boolean): SessionOpeningReader {
+  const saved = structuredClone(index);
+  return async ({ sessionRef, runRef }) => {
+    if (!sameRef(sessionRef, saved.ref) || runRef.kind !== "run" || runRef.revision !== 1) return { status: "unavailable" };
+    const started = await startedIn(saved, store, runRef.id);
+    if (!started) return { status: "unavailable" };
+    const matches = started.attempts.filter(attempt => attempt.run_id === runRef.id);
+    if (matches.length !== 1) return { status: "unavailable" };
+    const attempt = matches[0]!;
+    if (attempt.refused || typeof attempt.task !== "string" || !attempt.task.trim()) return { status: "unavailable" };
+    if (saved.parent_run && saved.attempts[0] === attempt) {
+      // Old child task was filled from an untyped prompt; only its original parent's new-creation fact can attest it.
+      const parent = await store.read(saved.parent_run.session_id);
+      const parents = parent?.attempts.filter(item => item.run_id === saved.parent_run!.run_id) ?? [];
+      if (!parent || parents.length !== 1 || parents[0]!.refused
+        || ["project_id", "plugin_id", "install_id", "actor_id"].some(key => parent.owner[key as keyof typeof parent.owner] !== saved.owner[key as keyof typeof saved.owner])
+        || !childGeneration(parents[0]!.child_openings ?? [], saved.parent_run.run_id, sessionRef, runRef)) return { status: "unavailable" };
+    }
+    // Only now may this exact attempt contribute a task or its original prompt-use spans. The SDK verifies
+    // the recorded opening against its own ledger. Re-rendering it from a current template would lose attribution.
+    if (!bindTask(attempt)) return { status: "unavailable" };
+    return { status: "original", user: [attempt.paged_task?.opening ?? attempt.task] };
+  };
 }

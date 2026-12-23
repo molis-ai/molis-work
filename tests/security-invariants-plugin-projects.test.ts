@@ -7,7 +7,8 @@ import { join } from "node:path";
 import test from "node:test";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionClient, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
-import { captureHostLog, createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard, servicePermission, type HostLogEntry, registerHostCode } from "@molis-ai/molis-work-app-local-host";
+import { createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard, servicePermission } from "@molis-ai/molis-work-app-local-host";
+import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-host-base";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { PLUGIN_PACKAGE_FILES, PLUGIN_PROJECTS_EXIST_PERMISSION, type PluginDefinition, type PluginManifest, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -25,6 +26,7 @@ import { projectsProbe } from "./fixtures/plugin-projects.js";
 import { grantPartitionFixture } from "./fixtures/partition-plugin-fixture-b.js";
 import { openTestHome, serveTestHost } from "./fixtures/test-home.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
+import { preinstalledEntry } from "./fixtures/preinstalled-fixture.js";
 
 /** An offered action by the last part of its id (`notes.list` for `<plugin>.notes.list`): a code package's actions carry no `local_id`. */
 const operate = (client: ActionClient, caller: ActionCallContext, views: readonly ActionView[], name: string, input: unknown) => {
@@ -86,7 +88,7 @@ test("S-96 RAC-1060 a plugin that does not declare projects:exist is answered on
   assert.deepEqual(await none.client().exist([space.project_id]), { [space.project_id]: true });
   const port = { existing: async () => new Set(["kept"]) };
   assert.deepEqual(await createPluginProjectsClient(port, gate).exist(["kept"]), { kept: true });
-  const refused = { assertActive() {}, requireGrant() { throw new ActionError("actions.forbidden", "refused", { kind: "forbidden" }); } };
+  const refused = { assertActive() {}, requireGrant() { throw new ActionError("actions.forbidden", "refused", { text_key: "", kind: "forbidden" }); } };
   await assert.rejects(createPluginProjectsClient(port, refused).exist(["kept"]), { code: "actions.forbidden" });
 });
 
@@ -100,7 +102,7 @@ test("S-96 RAC-1060 the person turning projects:exist off still refuses, and a p
   assert.deepEqual(await asking.client().exist([space.project_id]), { [space.project_id]: true }, "the space's default answers first");
   await served.host.permissions!.service.patchToggle({ principal: { kind: "human", entry: "workbench" }, project_id: space.project_id },
     { scope: { kind: "partition", partitionId: space.project_id }, subjectKey: pluginSubjectKey(asking.id), capability: capability.service(PLUGIN_PROJECTS_EXIST_PERMISSION), enabled: false });
-  await assert.rejects(asking.client().exist([space.project_id]), (error: { code?: string }) => typeof error.code === "string",
+  await assert.rejects(asking.client().exist([space.project_id]), (error: { code?: string }) => error.code === "plugin.grant_denied" || error.code === "actions.plugin_permission" || error.code === "actions.forbidden",
     "the person's narrowing refuses with no answer");
   const outsider = projectsProbe("projectselsewhere", false), elsewhere = await serveHomeRuntime(t, { pluginFixtures: { project: [outsider.entry()] } });
   const theirs = await elsewhere.project("S-96 another Home");
@@ -186,9 +188,11 @@ test("S-96 RAC-2735 a project catalog that cannot be read is answered as actions
       await assert.rejects(f.probe.client().exist([project.project_id]), (error: unknown) => {
         assert.ok(error instanceof ActionError, "the plugin sees an ActionError, not the raw SQLite error");
         assert.equal(error.code, "actions.unavailable");
-        assert.equal(error.message, "项目目录暂时读不到");
+        assert.equal(error.text_key, "workbench.chooser.can-t-read-project-list-right-now");
+        assert.equal(error.text_args, undefined);
+        assert.equal(error.cause, undefined);
         assert.equal(error.details, undefined, "catalog diagnostics stay with the Host");
-        assert.doesNotMatch(error.message, /catalog\.db|home-runtime-|\/(?:Users|private|var)\//u, "no local path reaches the plugin");
+        assert.doesNotMatch(error.message + JSON.stringify(error), /catalog\.db|home-runtime-|\/(?:Users|private|var)\/|SQLITE|projects_hidden|catalog\.database_invalid/u, "no path or schema diagnostic reaches the plugin");
         return true;
       });
     } finally { stopCapturing(); }
@@ -319,7 +323,7 @@ test("S-96 RAC-1067 a project instance is given the service by the same rule, an
     let context: PluginStartContext | undefined;
     const definition: PluginDefinition = { manifest: { ...manifestWithout(declare), plugin_uuid: testPluginUuid(`com.example.${name}`), name, publisher: { publisher_id: "example" } },
       async start(value) { context = value; return { actions: [] }; } };
-    const report = await platform.start([{ definition: registerHostCode(definition) }]);
+    const report = await platform.start([preinstalledEntry(platform, definition)]);
     assert.deepEqual(report.failed, []);
     return { platform, services: () => context!.services!, install: () => platform.runtime.list().find(record => record.plugin_id === definition.manifest.plugin_uuid)! };
   };

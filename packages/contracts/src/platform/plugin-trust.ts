@@ -80,18 +80,32 @@ export interface PluginInstalledView {
   readonly jobs: readonly PluginJobView[];
   readonly consents: readonly PluginConsentRecord[];
   /**
-   * The platform default sources this bundled plugin's Manifest declares that the person has not agreed to now (BSH-06): the Host never
-   * agrees to these on an upgrade, so the settings page offers the person's own agreement for each. Empty for any other install.
+   * The platform default sources this installed plugin's Manifest declares that the person has not agreed to now (BSH-06): the Host never
+   * agrees to these on an upgrade, so the settings page offers the person's own agreement for each.
    */
   readonly pending_defaults: readonly PluginPendingDefaultSource[];
   /** Why the Host's plugin host could not start this installation when it last tried (its kept package missing, its start failing); null when nothing is wrong with it. The `state` is the record's own. */
   readonly recovery_error: string | null;
-  /** An installed package's installation the person can take off in the settings (BL-915), even when its package is gone or altered: the exact installation
-   * an uninstall made from this row names, so it reaches this generation and content and nothing installed after it. Absent on every other row. */
+  /** The name of the plugin that holds a service or integration ID this one also declares; only while that is why it could not start. */
+  readonly recovery_holder?: string;
+  /** An installation that runs a package, preinstalled or installed by the person, which the person can take off in the settings (BL-915), even when its
+   * package is gone, altered or withdrawn: the exact installation an uninstall made from this row names, so it reaches this generation and content and
+   * nothing installed after it. Absent on a platform part's row. */
   readonly uninstall_target?: PluginUninstallTarget;
   /** Present while an uninstall of this installation has not finished its cleanup (`plugin.uninstall_cleanup_pending`): the data choice it was
    * made with, which a retry keeps. The row stays listed, stopped, until the cleanup finishes. */
   readonly pending_keep_data?: boolean;
+}
+
+/** A completed uninstall and the current application package the person can restore in settings. */
+export interface RestorablePlugin {
+  readonly plugin_id: string;
+  readonly target: PluginUninstallTarget;
+  readonly package_digest: string;
+  readonly name: string;
+  readonly runtime_scope: "project" | "home";
+  readonly data_kept: boolean;
+  readonly damaged: boolean;
 }
 
 /** The installation an uninstall from the settings names (BL-915); the Host checks every field against the trusted row, under the installation's lock. */

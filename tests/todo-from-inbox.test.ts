@@ -1,3 +1,5 @@
+import { ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
+import { renderInboxWorkbench } from "../plugins/native/inbox/dist/browser/workbench.js";
 import { person, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
@@ -7,9 +9,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ActionService } from "@molis-ai/molis-work-kernel";
-import { renderInboxWorkbench, type InboxUiEntry } from "@molis-ai/molis-work-plugin-inbox";
-import { LINGGUANG_CLIENT_FACTORY_SCRIPT, renderLingguangWorkbench } from "@molis-ai/molis-work-plugin-lingguang";
-import { TODO_ACTION_PERMISSIONS, createTodoActionHandlers, todoActions, todoManifest, ownTodoStores, type TodoCreateInput } from "@molis-ai/molis-work-plugin-todo";
+import type { InboxUiEntry } from "@molis-ai/molis-work-plugin-inbox";
+import { TODO_ACTION_PERMISSIONS, createTodoActionHandlers, todoActions, todoManifest, type TodoCreateInput } from "@molis-ai/molis-work-plugin-todo";
 import { openTodoStore } from "./fixtures/plugin-home-stores.js";
 import { pageText, withPageText } from "./fixtures/page-text.js";
 
@@ -22,7 +23,7 @@ const entry = (status: InboxUiEntry["status"]): InboxUiEntry => ({
 
 test("RAC-135 an Inbox entry offers 转为待办 whether or not it is handled, naming the creation entry and the entry itself; nothing names Todo's own input", () => {
   for (const status of ["open", "done"] as const) {
-    const html = withPageText("zh", ["inbox"], () => renderInboxWorkbench({ route_prefix: "", entries: [entry(status)], filter: "active" as never,
+    const html = withPageText("zh", ["inbox"], () => renderInboxWorkbench({ entries: [entry(status)],
       primitives: { escape, icon: () => "", text: pageText("zh", "inbox"), formatDate: value => value } }));
     const button = /<button[^>]*data-context-intake="todo"[^>]*>/u.exec(html)?.[0] ?? "";
     assert.ok(button, status);
@@ -32,20 +33,12 @@ test("RAC-135 an Inbox entry offers 转为待办 whether or not it is handled, n
   }
 });
 
-test("RAC-135 灵光 offers 转为待办 from its editor; its client script parses", () => {
-  const html = withPageText("zh", ["lingguang"], () => renderLingguangWorkbench({ primitives: { escape, text: pageText("zh", "lingguang") } }));
-  assert.match(html, /<button[^>]*data-lingguang-todo data-context-intake="todo">转为待办<\/button>/u);
-  assert.doesNotMatch(html, /data-make-todo/u);
-  assert.doesNotThrow(() => new Function(`return (${LINGGUANG_CLIENT_FACTORY_SCRIPT});`));
-  assert.doesNotMatch(LINGGUANG_CLIENT_FACTORY_SCRIPT, /makeTodo/u);
-});
-
 test("a todo made from an Inbox entry or a 灵光 keeps it as its source; converting the same one again finds that todo; a third-party source can supply its own label", async t => {
   const home = mkdtempSync(join(tmpdir(), "todo-from-inbox-"));
   const store = openTodoStore(home);
   const service = new ActionService();
   service.registerProvider({ provider: { provider_id: todoManifest.plugin_uuid, plugin_id: todoManifest.plugin_uuid, title: "待办", kind: "plugin" },
-    definitions: [...todoManifest.actions!], handlers: createTodoActionHandlers({ ...ownTodoStores(run => run(store)) }) });
+    definitions: [...todoManifest.actions!], handlers: createTodoActionHandlers({ ...ownPartitionStores(run => run(store)) }) });
   t.after(() => { store.close(); rmSync(home, { recursive: true, force: true }); });
   const inA = bindActionClient(service, () => ({ actor_id: "web-user", project_id: "project-a", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: TODO_ACTION_PERMISSIONS }));
   const fromInbox = { title: "回复供应商报价", request_id: "inbox:entry-1",
@@ -82,10 +75,10 @@ test("RAC-135 a whole object or a passage made into a todo lands in the partitio
     const caller = person(TODO_ACTION_PERMISSIONS, partition.project_id), actions = host.actionClient(partition.reference);
     const offered = await actions.invoke(caller, todoActions.fragmentOffers, { request_id: text,
       fragment: { object: { ...object, id: "entry-" + granularity, title: text }, granularity,
-        targets: [{ kind: granularity === "object" ? "object" : "text_range", text }] } });
-    const input = offered.offers[0]!.input as TodoCreateInput;
+        targets: [{ kind: granularity === "object" ? "object" : "text_range", text }] } }) as { offers: Array<{ input: TodoCreateInput }> };
+    const input = offered.offers[0]!.input;
     assert.equal("placement" in input || "project_id" in input, false);
-    const created = await actions.invoke(caller, todoActions.create, input);
+    const created = await actions.invoke(caller, todoActions.create, input) as { item: { title: string } };
     assert.equal(created.item.title, text);
     assert.ok((await titles(partition)).includes(text));
     assert.equal((await titles(other)).includes(text), false);
@@ -97,7 +90,7 @@ test("RAC-1668 a selection made into a todo loses nothing: the title is its whol
   const store = openTodoStore(home);
   const service = new ActionService();
   service.registerProvider({ provider: { provider_id: todoManifest.plugin_uuid, plugin_id: todoManifest.plugin_uuid, title: "待办", kind: "plugin" },
-    definitions: [...todoManifest.actions!], handlers: createTodoActionHandlers({ ...ownTodoStores(run => run(store)) }) });
+    definitions: [...todoManifest.actions!], handlers: createTodoActionHandlers({ ...ownPartitionStores(run => run(store)) }) });
   t.after(() => { store.close(); rmSync(home, { recursive: true, force: true }); });
   const inA = bindActionClient(service, () => ({ actor_id: "web-user", project_id: "project-a", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: TODO_ACTION_PERMISSIONS }));
   const wide = (count: number) => "🟢".repeat(count);

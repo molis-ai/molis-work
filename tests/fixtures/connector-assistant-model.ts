@@ -1,36 +1,22 @@
-import { parseFencedMaterials } from "./fenced-materials.js";
+import { compactionAnswer } from "./compaction.js";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import type { TestContext } from "node:test";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { withConnectorConnections, type MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import type { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { cogniaScriptedResponse } from "./cognia-model-response.js";
-import { endingReviewAnswer } from "./ending-review.js";
 import { isKnowledgeOrganize, organizedCardFor } from "./knowledge-organize.js";
 import { isMemoryExtract, MEMORY_EXTRACT_EMPTY } from "./memory-extract.js";
-import { platformPromptBody } from "./prompt-body.js";
 import { memorySelectionAnswer } from "./memory-selection-answer.js";
 import { isWorkTitle, WORK_TITLE_ANSWER } from "./work-title.js";
 
 export type ScriptedCall = { name: string; input: unknown };
 type ScriptedModelOptions = { includeMemoryExtract?: boolean; retainToolText?: string };
 
-const compactionPrompt = platformPromptBody("assistant-compaction");
+export { compactionAnswer };
 
-export function compactionAnswer({ system, messages }: { system?: unknown; messages?: unknown }, retainToolText?: string, { context = false }: { context?: boolean } = {}): string | undefined {
-  const texts = typeof system === "string" ? [system] : Array.isArray(system) ? system.map(block => block?.text) : [];
-  if (!texts.some(text => typeof text === "string" && text.includes(compactionPrompt))) return undefined;
-  const content = Array.isArray(messages) ? messages.find(message => message.role === "user")?.content : undefined;
-  const input = Array.isArray(content) ? content.find(block => block.type === "text")?.text : content;
-  assert.equal(typeof input, "string", "the compactor receives its history as JSON");
-  const { older } = parseFencedMaterials(input) as { older: Array<{ record: number; source: string; partCount: number; parts: { text: string }[] }> };
-  // The model can retain the requested passage only if a real tool returned it, or, when asked (`context`), the round's own context data
-  // holds it. It submits coordinates in the original history.
-  return JSON.stringify({ selections: older.filter(row => row.partCount > 0 && (row.source === "user" || ((row.source === "tool-result" || context && row.source === "context-data")
-      && retainToolText && row.parts.map(part => part.text).join("").includes(retainToolText))))
-    .map(row => ({ record: row.record, startPart: 1, endPart: row.partCount })) });
-}
 /**
  * A wait belongs to a step the round holds, and a round binds only its conversation's board: `steps` are board-open calls the model makes
  * right before the reply turn each is keyed by. `reply` keeps counting as if they were not there.
@@ -44,7 +30,7 @@ export function takingUpSteps<T>(reply: (body: Record<string, unknown>, turn: nu
   };
 }
 /** A real loopback model transport with deterministic replies; no external account or model is used. */
-export async function scriptedModelServer(t: TestContext, script: (body: Record<string, unknown>, turn: number) => ScriptedCall | string | Promise<ScriptedCall | string>, review: (given: string) => string[] = () => [], options: ScriptedModelOptions = {}) {
+export async function scriptedModelServer(t: TestContext, script: (body: Record<string, unknown>, turn: number) => ScriptedCall | string | Promise<ScriptedCall | string>, options: ScriptedModelOptions = {}) {
   const requests: Record<string, unknown>[] = [], allRequests: Record<string, unknown>[] = [];
   const server = createServer(async (request, response) => {
     const chunks: Buffer[] = []; for await (const chunk of request) chunks.push(Buffer.from(chunk));
@@ -55,9 +41,9 @@ export async function scriptedModelServer(t: TestContext, script: (body: Record<
       : !options.includeMemoryExtract && isMemoryExtract(raw) ? MEMORY_EXTRACT_EMPTY : isWorkTitle(raw) ? WORK_TITLE_ANSWER : undefined;
     if (background === undefined) allRequests.push(body);
     // History compaction can run between two tool calls. A scripted business turn is consumed only by the foreground model.
-    const reviewed = background ?? compactionAnswer(body, options.retainToolText) ?? endingReviewAnswer(body, review);
-    if (reviewed === undefined) requests.push(body);
-    const next = reviewed ?? await script(body, requests.length);
+    const aside = background ?? compactionAnswer(body, options.retainToolText);
+    if (aside === undefined) requests.push(body);
+    const next = aside ?? await script(body, requests.length);
     response.writeHead(200, { "content-type": "text/event-stream" });
     response.end(await cogniaScriptedResponse(typeof next === "string" ? undefined : next, typeof next === "string" ? next : "").text());
   });
@@ -68,8 +54,8 @@ export async function scriptedModelServer(t: TestContext, script: (body: Record<
   return { requests, allRequests, base };
 }
 
-export async function connectorAssistantModel(t: TestContext, home: string, script: (body: Record<string, unknown>, turn: number) => ScriptedCall | string | Promise<ScriptedCall | string>, review: (given: string) => string[] = () => [], withCatalog: ReturnType<MolisWorkLocalHost["configurePersonalPlanning"]> = withMolisWorkProjectCatalog, options: ScriptedModelOptions = {}) {
-  const { requests, allRequests, base } = await scriptedModelServer(t, script, review, options);
+export async function connectorAssistantModel(t: TestContext, home: string, script: (body: Record<string, unknown>, turn: number) => ScriptedCall | string | Promise<ScriptedCall | string>, withCatalog: ReturnType<MolisWorkLocalHost["configurePersonalPlanning"]> = withMolisWorkProjectCatalog, options: ScriptedModelOptions = {}) {
+  const { requests, allRequests, base } = await scriptedModelServer(t, script, options);
   await runWithMolisWorkHome(home, () => withCatalog({ homeDirectory: home }, catalog => {
     const connection = withConnectorConnections(home, store => {
       const row = store.createToken({ serviceId: "model-api", displayName: "Scripted model", token: "fixture-loopback-model" });

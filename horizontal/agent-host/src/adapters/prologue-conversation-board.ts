@@ -1,26 +1,40 @@
 import { randomUUID } from "node:crypto";
 import type { ExactRef, Runtime } from "@prologue/sdk";
-import type { AgentProjectConversation, AgentProjectConversationOverlap } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentProjectConversation, AgentProjectConversationOverlap, AgentRunRef, AgentStepContinuationReviewDocument } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { agentErrors } from "../errors.js";
 import { hostStarting } from "./prologue-collaboration.js";
+import { followedOf, followedRef } from "./prologue-followed-cell.js";
 import type { SessionIndex, SessionIndexStore } from "./prologue-session-index.js";
+import { REJECTED_EDIT, hostNote } from "../run-prompts.js";
+import { reviewProposalVersion } from "../review-decisions.js";
+import type { AgentReviewQueue } from "../reviews.js";
+import { TOOL_PROMPTS, toolReply } from "../gateway-prompts.js";
+import type { RoundState } from "./prologue-node-kit.js";
 
 type Board = ReturnType<Runtime["boards"]["get"]>;
+
 type Node = Board["nodes"][number];
 
-/** One board per conversation, one per project, opened by key: the same key opens the same board, across restarts. */
-export const conversationBoardKey = (session: string) => `molis-conversation:${session}`;
-export const projectBoardKey = (project: string) => `molis-project:${project}`;
+/** One board per conversation, one per project, opened by key: the same key opens the same board, across restarts. The session is the conversation's first. */
+const conversationBoardKey = (session: string) => `molis-conversation:${session}`;
+
+const projectBoardKey = (project: string) => `molis-project:${project}`;
+
 const CONVERSATION = "molis-conversation:", PROJECT = "molis-project:";
+
 /** Finished cells a conversation's board keeps for the person to look back on; the project board keeps none. */
 const CONVERSATION_KEEP_FINISHED = 64;
+
 export const ENDED_CELL: readonly Node["state"][] = ["succeeded", "failed", "cancelled"];
+
 const NOT_OURS: readonly unknown[] = ["TASKBOARD_CONFLICT", "TASKBOARD_STALE_GENERATION"];
-export const boardRef = (id: string) => ({ kind: "task-board", id, revision: 1 }) as ExactRef<"task-board">;
+
+
 const codeOf = (error: unknown) => (error as { code?: unknown } | undefined)?.code;
 
 /** What a conversation's latest main round covers: the directory it runs in, the files it named or wrote. */
-export interface ConversationScope {
+interface ConversationScope {
   run_id?: string;
   /** The name the latest round gave the conversation (a conversation made under a placeholder is shown by it). */
   title?: string;
@@ -31,13 +45,15 @@ export interface ConversationScope {
   /** While its next round waits for another conversation: the cell that waits, whom it waits for, and the wait. */
   queue?: { cell: string; after: string; wait_id?: string };
 }
+
 /** Where the scopes live: one record per project, by conversation, beside the Host's other records. */
-export interface ConversationScopeStore {
+interface ConversationScopeStore {
   load(project: string): Promise<Record<string, ConversationScope>>;
   save(project: string, scopes: Record<string, ConversationScope>): Promise<void>;
 }
 
 const FILE = /(?:^|[\s`'"(（「【：:，,；;@])((?:[\p{L}\p{M}\p{N}_.@-]+\/)*[\p{L}\p{M}\p{N}_@-][\p{L}\p{M}\p{N}_.@-]*\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs|json|md|mdx|css|scss|html|vue|svelte|py|rs|go|java|kt|swift|rb|php|c|cc|cpp|h|hpp|yml|yaml|toml|sh|sql|txt|csv))(?=$|[\s`'")）」】：:，,。；;!?！？]|#)/gu;
+
 const FOLDER = /(?:^|[\s`'"(（「【：:，,；;@])((?:[\p{L}\p{M}\p{N}_.@-]+\/)+)(?=$|[\s`'")）」】：:，,。；;])/gu;
 
 /** The files and folders a task or plan names, as relative paths (a folder ends with "/"). */
@@ -64,17 +80,18 @@ function overlapping(a: readonly string[], b: readonly string[]): string[] {
 }
 
 /** Whose a board is, as its key says. Kept for every board this process opened or found again after a restart. */
-export type BoardOwner = { kind: "conversation"; session: string; project: string } | { kind: "project"; project: string };
+type BoardOwner = { kind: "conversation"; session: string; project: string } | { kind: "project"; project: string };
 
 /**
  * The one permission question a board rule asks the Host: may the calling conversation read or write a board of this
  * project. The Host answers it with its unified permission check; this module never decides it itself.
  */
-export interface BoardPermissionRequest {
+interface BoardPermissionRequest {
   readonly caller: SessionIndex["owner"];
   readonly target: { readonly kind: BoardOwner["kind"]; readonly project: string };
   readonly action: "read" | "write";
 }
+
 export type BoardPermission = (request: BoardPermissionRequest) => boolean;
 
 /**
@@ -126,15 +143,40 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
   };
   const indexOf = async (session: string) => {
     const saved = await index.read(session);
-    if (!saved) throw agentErrors.session_unknown("这段对话读不到，不能打开它的任务板");
+    if (!saved) throw agentErrors.session_unknown("Cannot load the session for its task board", { key: "workbench.agent-host.error.board-unavailable" });
     return saved;
   };
-  const conversation = async (session: string) => open(conversationBoardKey(session), CONVERSATION_KEEP_FINISHED,
-    { kind: "conversation", session, project: (await indexOf(session)).owner.project_id });
+  const conversation = async (session: string) => {
+    const saved = await indexOf(session);
+    return open(conversationBoardKey(saved.conversation ?? session), CONVERSATION_KEEP_FINISHED, { kind: "conversation", session, project: saved.owner.project_id });
+  };
   const projectBoard = (project: string) => open(projectBoardKey(project), 0, { kind: "project", project });
-  const unfinished = (board: Board) => board.nodes.some(node => !ENDED_CELL.includes(node.state));
+  /** A session of another tool ends no work of the conversation's: whoever waits for the conversation does not wait for it. */
+  const unfinished = (board: Board) => board.nodes.some(node => !ENDED_CELL.includes(node.state) && !followedOf(node));
+  /** The project's board has a cell of its own for each followed session, for as long as a conversation there follows it. */
+  const mirror = async (ref: ExactRef<"task-board">, board: Board) => {
+    for (const node of board.nodes) {
+      const session = followedOf(node);
+      if (!session) continue;
+      const followed = runtime.boards.assignedTo(followedRef(session)).some(held => owners.get(held.ref.id)?.kind === "conversation"), there = runtime.boards.get(ref).nodes.some(one => one.id === node.id);
+      if (!followed && there) await settleCell(ref, node.id, "cancelled", "No longer followed");
+      else if (followed && !there) await addCell(ref, { id: node.id, title: node.title, dependsOn: [], onFailure: "block-for-human", assignee: followedRef(session) });
+    }
+  };
+  /** One cell, through the board's own version races; one that is there by now is fine. */
+  const addCell = async (ref: ExactRef<"task-board">, cell: Parameters<Runtime["boards"]["add"]>[0]["nodes"][number]) => {
+    for (let tries = 0; ; tries++) {
+      try { await runtime.boards.add({ ref, expectedVersion: runtime.boards.get(ref).version, nodes: [cell] }); return; }
+      catch (error) {
+        if (runtime.boards.get(ref).nodes.some(node => node.id === cell.id)) return;
+        if (codeOf(error) !== "TASKBOARD_CONFLICT" || tries >= 2) throw error;
+      }
+    }
+  };
   /** Conversations being ended: what they had in hand is dropped, not done, whoever syncs their project cell meanwhile. */
   const closing = new Set<string>();
+  /** The queued round a conversation's start took out of the queue, by its wait, until a round of it is accepted. */
+  const taken = new Map<string, string>();
 
   /**
    * End a cell the App keeps (a conversation's cell on the project board), retrying the board's own version races. One that
@@ -170,6 +212,7 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
     async sync(projectId: string, session: string, reserveWait = false): Promise<void> {
       const saved = await indexOf(session), mine = await conversation(session), board = runtime.boards.get(mine);
       const ref = await projectBoard(projectId), cell = runtime.boards.get(ref).nodes.find(node => node.id === mine.id);
+      await mirror(ref, board);
       const title = await project.title(projectId, session) ?? saved.title;
       const neededForWait = live(session) && (reserveWait || Object.values(await scopesOf(projectId)).some(scope => scope.queue?.after === session));
       if (!closing.has(session) && (neededForWait || unfinished(board))) {
@@ -177,13 +220,16 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
         for (let tries = 0; ; tries++) {
           try {
             await runtime.boards.add({ ref, expectedVersion: runtime.boards.get(ref).version, nodes: [{ id: mine.id,
-              title: title || "对话", dependsOn: [], onFailure: "block-for-human", assignee: saved.ref }] });
+              title: title || (tryUiText("workbench.agent-host.board.conversation") ?? "Conversation"), dependsOn: [], onFailure: "block-for-human", assignee: saved.ref }] });
             return;
           } catch (error) { if (codeOf(error) !== "TASKBOARD_CONFLICT" || tries >= 2) throw error; }
         }
       }
       // A conversation ended with work in hand did not finish it: a round queued behind it is held for the person.
-      if (cell) await settleCell(ref, cell.id, closing.has(session) ? "cancelled" : "succeeded", closing.has(session) ? "这段对话已结束，没办完的事已取消" : "这段对话手上的事都办完了");
+      if (cell) await settleCell(ref, cell.id, closing.has(session) ? "cancelled" : "succeeded",
+        closing.has(session)
+          ? tryUiText("workbench.agent-host.board.closed-cancelled") ?? "This conversation ended and unfinished work was cancelled"
+          : tryUiText("workbench.agent-host.board.closed-done") ?? "All work in this conversation finished");
     },
     /**
      * The project's conversations, newest first: running while a main round runs, waiting for another conversation while
@@ -195,8 +241,10 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
         const saved = await index.read(session).catch(() => undefined);
         if (!saved) continue;
         const mine = await conversation(session), cell = cells.find(node => node.id === mine.id);
-        const queued = scope.queue && runtime.boards.get(mine).nodes.find(node => node.id === scope.queue!.cell && !ENDED_CELL.includes(node.state));
-        const state = live(session) ? "running" : queued ? "waiting-conversation" : cell && !ENDED_CELL.includes(cell.state) ? "waiting-person" : "idle";
+        const { nodes } = runtime.boards.get(mine), queued = scope.queue && nodes.find(node => node.id === scope.queue!.cell && !ENDED_CELL.includes(node.state));
+        // A session of another tool goes on by itself: only one that asks is the person's.
+        const inHand = cell && !ENDED_CELL.includes(cell.state) || nodes.some(node => followedOf(node) && node.state === "blocked");
+        const state = live(session) ? "running" : queued ? "waiting-conversation" : inHand ? "waiting-person" : "idle";
         items.push({ session_id: session, title: scope.title ?? saved.title, doing: scope.task, state, directory: scope.directory,
           paths: [...new Set([...scope.paths, ...scope.touched])], updated_at_ms: cell?.reports.at(-1)?.atMs ?? 0,
           ...(queued ? { waits_for: [scope.queue!.after], ...(scope.queue!.wait_id ? { wait_id: scope.queue!.wait_id } : {}) } : {}) });
@@ -208,6 +256,19 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
         return paths.length ? [{ conversation, paths }] : [];
       }) : [];
       return { items, overlaps };
+    },
+    /** Among these plugins' conversations here that are still open, the one a round last started in. */
+    async latest(projectId: string, plugins: readonly string[]): Promise<string | undefined> {
+      const found: SessionIndex[] = [];
+      for (const session of Object.keys(await scopesOf(projectId))) {
+        const saved = await index.read(session).catch(() => undefined);
+        if (saved && !saved.continued_by && plugins.includes(saved.owner.plugin_id)) found.push(saved);
+      }
+      const startedAt = ({ attempts }: SessionIndex) => Date.parse(attempts.at(-1)?.started_at ?? "") || 0;
+      for (const saved of found.sort((a, b) => startedAt(b) - startedAt(a))) {
+        if ((await runtime.sessions.open(saved.ref))?.state === "active") return saved.ref.id;
+      }
+      return undefined;
     },
     /**
      * A main round begins: what it covers becomes its conversation's scope, and the conversation has something in hand.
@@ -247,15 +308,15 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
     async queueCell(session: string, input: { after: string; task: string; directory: string; paths: string[]; person: string }): Promise<{ board: ExactRef<"task-board">; cell: string; target: { board: string; node: string; title: string } }> {
       const saved = await indexOf(session), projectId = saved.owner.project_id, projectRef = await projectBoard(projectId);
       const other = await index.read(input.after).catch(() => undefined);
-      if (!other || other.owner.project_id !== projectId || input.after === session) throw agentErrors.session_unknown("要等的那段对话不在这个项目里");
+      if (!other || other.owner.project_id !== projectId || input.after === session) throw agentErrors.session_unknown("Wait target is not another session in this project", { key: "workbench.agent-host.error.wait-other-session" });
       await project.sync(projectId, input.after, true);
       const theirs = await conversation(input.after), target = runtime.boards.get(projectRef).nodes.find(node => node.id === theirs.id);
-      if (!target || ENDED_CELL.includes(target.state)) throw agentErrors.collaboration_conflict("要等待的那段对话手上的事已经办完，可以直接开始");
+      if (!target || ENDED_CELL.includes(target.state)) throw agentErrors.collaboration_conflict("Wait target has no active work", { key: "workbench.agent-host.error.wait-finished" });
       const ref = await conversation(session), cell = `queue-${randomUUID().slice(0, 12)}`;
       await runtime.boards.add({ ref, expectedVersion: runtime.boards.get(ref).version, nodes: [{ id: cell,
-        title: `等「${target.title}」办完后再开始`, dependsOn: [], onFailure: "block-for-human", assignee: saved.ref }] });
+        title: tryUiText("workbench.agent-host.board.wait-title", { title: target.title }) ?? `Wait for "${target.title}" to finish first`, dependsOn: [], onFailure: "block-for-human", assignee: saved.ref }] });
       await runtime.boards.report({ ref, expectedVersion: runtime.boards.get(ref).version, nodeId: cell, by: undefined, human: { kind: "human", id: input.person }, override: true,
-        note: `你决定等「${target.title}」办完后再开始`, atMs: Date.now() });
+        note: tryUiText("workbench.agent-host.board.wait-note", { title: target.title }) ?? `You chose to wait for "${target.title}" to finish first`, atMs: Date.now() });
       await serial(projectId, async () => {
         const held = await scopesOf(projectId);
         held[session] = { task: input.task, directory: input.directory, paths: [...input.paths], touched: held[session]?.touched ?? [],
@@ -265,11 +326,19 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
       await project.sync(projectId, session);
       return { board: ref, cell, target: { board: projectRef.id, node: target.id, title: target.title } };
     },
-    /** The cell a queued round waits in, by its wait; none once given up or for another conversation. */
-    async queuedCell(session: string, waitId: string): Promise<string | undefined> {
-      const scope = (await scopesOf((await indexOf(session)).owner.project_id))[session];
-      return scope?.queue?.wait_id === waitId ? scope.queue.cell : undefined;
+    /**
+     * A start takes the round the person queued out of the queue (its cell is settled, its wait goes with it), so nothing starts it a
+     * second time. False when it is not there to take: given up, already started, or another conversation's. The same start may ask
+     * again after the runtime refused it before a run existed; `queueStarted` ends that.
+     */
+    async takeQueued(session: string, waitId: string, person: string, note: string): Promise<boolean> {
+      if (taken.get(session) === waitId) return true;
+      if (!await project.release((await indexOf(session)).owner.project_id, { wait_id: waitId, session }, person, note)) return false;
+      taken.set(session, waitId);
+      return true;
     },
+    /** A round of this conversation was accepted: what a start took out of the queue is used up. */
+    queueStarted(session: string): void { taken.delete(session); },
     /** The queue's wait is armed: it is what the person gives up later. */
     async armed(session: string, waitId: string): Promise<AgentProjectConversation | undefined> {
       const projectId = (await indexOf(session)).owner.project_id;
@@ -281,22 +350,35 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
       });
       return (await project.read(projectId)).items.find(item => item.session_id === session);
     },
-    /** A queued round given up (by its wait, or by its cell before the wait was armed): its cell is cancelled, and the wait on it with it. */
-    async release(projectId: string, by: { wait_id: string } | { session: string; cell: string }, person: string, note: string): Promise<void> {
-      const held = await scopesOf(projectId);
-      const session = "wait_id" in by ? Object.keys(held).find(one => held[one]!.queue?.wait_id === by.wait_id) : by.session;
-      const cell = session && ("wait_id" in by ? held[session]!.queue!.cell : by.cell);
-      if (!session || !cell) return;
-      const ref = await conversation(session), node = runtime.boards.get(ref).nodes.find(one => one.id === cell);
-      if (node && !ENDED_CELL.includes(node.state)) await runtime.boards.report({ ref, expectedVersion: runtime.boards.get(ref).version, nodeId: cell, by: undefined,
-        human: { kind: "human", id: person }, override: true, note, atMs: Date.now(), to: "cancelled" });
-      await serial(projectId, async () => {
-        const now = await scopesOf(projectId), scope = now[session];
-        if (scope?.queue?.cell !== cell) return;
-        delete scope.queue;
+    /**
+     * A queued round leaves the queue, given up or taken by its start (by its wait, or by its cell before the wait was armed): its cell
+     * is cancelled, and the wait on it with it. One after another in the project, so of two who want it only the first has it: false
+     * when it was not in the queue any more, or its conversation had ended.
+     */
+    async release(projectId: string, by: { wait_id: string; session?: string } | { session: string; cell: string }, person: string, note: string): Promise<boolean> {
+      const left = await serial(projectId, async () => {
+        const held = await scopesOf(projectId);
+        const session = by.session ?? Object.keys(held).find(one => held[one]!.queue?.wait_id === (by as { wait_id: string }).wait_id);
+        const queue = session === undefined ? undefined : held[session]?.queue;
+        if (!session || !queue || ("cell" in by ? queue.cell !== by.cell : queue.wait_id !== by.wait_id)) return undefined;
+        const ref = await conversation(session);
+        let open = false;
+        for (let tries = 0; ; tries++) {
+          const board = runtime.boards.get(ref), node = board.nodes.find(one => one.id === queue.cell);
+          if (!node || ENDED_CELL.includes(node.state)) break;
+          try {
+            await runtime.boards.report({ ref, expectedVersion: board.version, nodeId: queue.cell, by: undefined, human: { kind: "human", id: person }, override: true, note, atMs: Date.now(), to: "cancelled" });
+            open = true;
+            break;
+          } catch (error) { if (codeOf(error) !== "TASKBOARD_CONFLICT" || tries >= 2) throw error; }
+        }
+        const now = await scopesOf(projectId);
+        delete now[session]?.queue;
         await persist(projectId, now);
+        return { session, open };
       });
-      await project.sync(projectId, session);
+      if (left) await project.sync(projectId, left.session);
+      return left?.open ?? false;
     },
   };
 
@@ -310,9 +392,10 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
      * Where a round of this conversation stands: on a cell whose wait is over (its continuation, or one the runtime claimed
      * to ask the Host to start it while that ask lasts), under its request key; else on a cell it holds on another
      * conversation's board (a part of a work handed to it), whose round ends with it; else on its own board alone. The runtime claims
-     * the continuation as the round starts and gives it back if the start fails.
+     * the continuation as the round starts and gives it back if the start fails. `wait` names the one the round takes up when it was
+     * started for it: another cell's may be over too.
      */
-    async bindingFor(session: string): Promise<{ board: string; node?: string; requestKey?: string }> {
+    async bindingFor(session: string, wait?: string): Promise<{ board: string; node?: string; requestKey?: string }> {
       const saved = await indexOf(session), ref = await conversation(session);
       // Cells this conversation holds on another conversation's board (a part of a work handed to it), latest last.
       const elsewhere = runtime.boards.assignedTo(saved.ref).filter(held => held.ref.id !== ref.id && owners.get(held.ref.id)?.kind === "conversation");
@@ -320,13 +403,13 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
         for (const node of board.nodes) {
           const continuation = node.continuation;
           const asked = continuation?.state === "claimed" && continuation.claim?.mode === "start" && hostStarting(runtime, continuation.requestKey);
-          if (!(continuation?.state === "eligible" || asked) || continuation!.target.session.id !== session) continue;
+          if (!(continuation?.state === "eligible" || asked) || continuation!.target.session.id !== session || wait !== undefined && continuation!.wait.ref.id !== wait) continue;
           // A key a refused start already used starts nothing else under it (the SDK takes the same key only for the same
           // start): that continuation is set aside — handed to its own holder, which cancels it — and the round goes on
           // without it; what the wait brought is already in the session.
           if (!asked && await runtime.findAgentStart(continuation!.requestKey).then(found => found !== undefined, () => true)) {
             await runtime.boards.handOver({ ref: board.ref, nodeId: node.id, from: node.assignee, to: node.assignee, scope: { node: node.id, generation: node.generation },
-              note: "接着做的那一轮没能开始；这一轮不带它接着做", atMs: Date.now() }).catch(() => undefined);
+              note: tryUiText("workbench.agent-host.board.continuation-skipped") ?? "The follow-up turn could not start; continuing without it", atMs: Date.now() }).catch(() => undefined);
             continue;
           }
           return { board: board.ref.id, node: node.id, requestKey: continuation!.requestKey };
@@ -336,6 +419,19 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
       return handed ?? { board: ref.id };
     },
     async read(session: string): Promise<Board> { return runtime.boards.get(await conversation(session)); },
+    /** The conversation goes on in `to`: from now its board, what its rounds cover and who queued behind it are that session's. */
+    async moved(from: string, to: string): Promise<void> {
+      const saved = await indexOf(to), ref = await conversation(to), project = saved.owner.project_id;
+      owners.set(ref.id, { kind: "conversation", session: to, project });
+      await serial(project, async () => {
+        const held = await scopesOf(project), scope = held[from];
+        if (!scope) return;
+        held[to] = scope;
+        delete held[from];
+        for (const other of Object.values(held)) if (other.queue?.after === from) other.queue.after = to;
+        await persist(project, held);
+      });
+    },
     /** This conversation's board and its project's board, by id (opaque), for the round's dynamic context. */
     async ids(session: string): Promise<{ conversation: string; project: string }> {
       const saved = await indexOf(session);
@@ -372,7 +468,7 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
       const saved = await indexOf(session), ref = await conversation(session);
       await runtime.boards.remove(ref);
       owners.delete(ref.id);
-      opening.delete(conversationBoardKey(session));
+      opening.delete(conversationBoardKey(saved.conversation ?? session));
       await serial(saved.owner.project_id, async () => {
         const held = await scopesOf(saved.owner.project_id);
         if (held[session]) {
@@ -397,7 +493,7 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
      * project cell again. Boards are found by their keys; a conversation the index no longer has is left alone.
      */
     async resync(): Promise<Array<{ board: string; error: string }>> {
-      const failures: Array<{ board: string; error: string }> = [];
+      const resyncFailures: Array<{ board: string; error: string }> = [];
       for (const ref of runtime.boards.refs()) {
         const key = runtime.boards.get(ref).key;
         if (key.startsWith(PROJECT)) {
@@ -405,14 +501,18 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
           continue;
         }
         if (!key.startsWith(CONVERSATION)) continue;
-        const session = key.slice(CONVERSATION.length), saved = await index.read(session).catch(() => undefined);
+        let saved = await index.read(key.slice(CONVERSATION.length)).catch(() => undefined);
+        while (saved?.continued_by) saved = await index.read(saved.continued_by).catch(() => undefined);
         if (!saved) continue;
-        owners.set(ref.id, { kind: "conversation", session, project: saved.owner.project_id });
+        owners.set(ref.id, { kind: "conversation", session: saved.ref.id, project: saved.owner.project_id });
         opening.set(key, Promise.resolve(ref));
-        try { await project.sync(saved.owner.project_id, session); }
-        catch (error) { failures.push({ board: ref.id, error: error instanceof Error ? error.message : String(error) }); }
+        try { await project.sync(saved.owner.project_id, saved.ref.id); }
+        catch (error) {
+          const code = codeOf(error);
+          resyncFailures.push({ board: ref.id, error: typeof code === "string" ? code : "Board resync failed" });
+        }
       }
-      return failures;
+      return resyncFailures;
     },
     project,
     /**
@@ -446,4 +546,110 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
     },
   };
 }
+
 export type ConversationBoards = ReturnType<typeof createConversationBoards>;
+
+/** How a round begins a step of its board: it takes one up itself, or hands a new or ready one to a sub-task. */
+const TAKE_UP_STEP = "board-open", HAND_OUT_STEP = "dispatch-subagent";
+
+/** When the person last started a round here: steps finished after that were not followed by their word. A round that went on by itself is not one. */
+const personSpoke = (index: SessionIndex) => Date.parse([...index.attempts].reverse().find(attempt => attempt.run_id && !attempt.by_itself)?.started_at ?? "") || 0;
+
+/** This conversation's own session and the sub-tasks it handed steps to: a step any of them finished was this conversation's. */
+const ownSessions = (index: SessionIndex) => new Set([index.ref.id,
+  ...index.attempts.flatMap(attempt => [...(attempt.child_openings ?? []).map(opening => opening.session.id), ...Object.keys(attempt.subagent_nodes ?? {})])]);
+
+/**
+ * The step a `board-open` or a sub-task's dispatch would begin and the one finished before it, or undefined when nothing was finished since
+ * the person spoke. A dispatch names a step only when it hands over a ready one; otherwise its instruction says what the new step is.
+ */
+async function nextStep(boards: ConversationBoards, index: SessionIndex, input: { node?: string; id?: string; title?: string; idempotencyKey?: string; instruction?: string }): Promise<AgentStepContinuationReviewDocument | undefined> {
+  const { nodes } = await boards.read(index.ref.id), since = personSpoke(index), own = ownSessions(index);
+  const [finished] = nodes.filter(node => ENDED_CELL.includes(node.state) && (node.endedAtMs ?? 0) > since && node.assignee?.kind === "session" && own.has(node.assignee.id))
+    .sort((a, b) => b.endedAtMs! - a.endedAtMs!);
+  const cell_id = input.node ?? input.id ?? input.idempotencyKey, title = input.title ?? nodes.find(node => node.id === cell_id)?.title ?? input.instruction;
+  return finished && cell_id && title ? { kind: "step-continuation", finished: { cell_id: finished.id, title: finished.title }, next: { cell_id, title } } : undefined;
+}
+
+/**
+ * A conversation set to ask before each next step (`step_pause_mode`): once a step is finished, the round stands still at the next one until
+ * the person answers in the review queue. A yes lets it continue subsequent steps after that finished step until a newer step finishes;
+ * a no, a stopped round or a closed queue does not, and the round takes up none.
+ */
+export function registerStepPause(deps: { readonly runtime: Runtime; readonly index: Pick<SessionIndexStore, "read">; readonly conversationBoards: ConversationBoards;
+  readonly state: Pick<RoundState, "heldSteps" | "activeRuns">; readonly queue: AgentReviewQueue }): void {
+  const { runtime, index, conversationBoards, state, queue } = deps;
+  // Per round, the finished step the person said yes after: what the round takes up next under that yes is not asked again.
+  const approved = new Map<string, string>();
+  // In-flight review per (run, finished step) so concurrent board-open / dispatch-subagent calls share one card.
+  const pending = new Map<string, Promise<boolean>>();
+  const ask = async (saved: SessionIndex, run: AgentRunRef, document: AgentStepContinuationReviewDocument) => {
+    const active = state.activeRuns.get(run.run_id), signal = active?.signal;
+    if (!active || !signal || signal.aborted) return false;
+    try { active.assertAuthority(); } catch { return false; }
+    const review_id = `step:${randomUUID()}`, owner = { kind: "agent-review" as const, project_id: saved.owner.project_id, plugin_id: saved.owner.plugin_id, install_id: saved.owner.install_id };
+    let answer!: (yes: boolean) => void;
+    const answered = new Promise<boolean>(resolve => { answer = resolve; });
+    const ended = () => { queue.cancel(review_id, { code: "agent.pending_not_open", text_key: "workbench.agent-review.no-waiter" }); answer(false); };
+    queue.request({ review_id, reference: { owner, id: review_id, version: reviewProposalVersion({ owner, id: review_id, run, document }) }, run, project_id: owner.project_id, plugin_id: owner.plugin_id,
+      kind: document.kind, document, requested_at: new Date().toISOString() });
+    try {
+      queue.registerDecisionHandler(review_id, async (decision, commit) => {
+        const receipt = await commit(), yes = decision.decision === "approve";
+        if (yes) {
+          queue.consumeApproval(review_id);
+          answer(true);
+          return queue.settle(review_id, { ok: true });
+        }
+        try {
+          if (decision.note?.trim()) await active.steer(hostNote(REJECTED_EDIT, { source: "review-rejected", review_id, target: document.next.title, reason: decision.note }), REJECTED_EDIT, { note: { notice: "review-declined" } });
+        } finally {
+          answer(false);
+        }
+        return receipt;
+      }, { available: async () => () => !signal.aborted, assertApprovalCurrent: active.assertAuthority });
+    } catch (error) {
+      queue.cancel(review_id, { code: "agent.pending_not_open", text_key: "workbench.agent-review.no-waiter" });
+      throw error;
+    }
+    if (signal.aborted) ended(); else signal.addEventListener("abort", ended, { once: true });
+    try { return await answered; } finally { signal.removeEventListener("abort", ended); }
+  };
+  runtime.hooks.register({ id: "molis-step-pause", event: "tool-before", toolFilter: [TAKE_UP_STEP, HAND_OUT_STEP], timeoutMs: Infinity, handler: async ({ origin, input }) => {
+    const saved = origin?.session && origin.run ? await index.read(origin.session) : undefined;
+    if (!saved || saved.parent_run || saved.step_pause_mode !== "ask_before_next_step") return { kind: "allow" };
+    const run = { session_id: saved.ref.id, run_id: origin!.run! }, held = () => ({ kind: "deny" as const, why: toolReply(TOOL_PROMPTS.stepHeld, state.activeRuns.get(run.run_id)?.selectPrompt) });
+    if (state.heldSteps.has(run.run_id)) return held();
+    const step = await nextStep(conversationBoards, saved, input as Parameters<typeof nextStep>[2]);
+    if (state.heldSteps.has(run.run_id)) return held();
+    const after = step?.finished?.cell_id;
+    if (!step || !after || approved.get(run.run_id) === after) return { kind: "allow" };
+    const key = `${run.run_id}\0${after}`;
+    let waiting = pending.get(key);
+    if (!waiting) {
+      waiting = (async () => {
+        try {
+          const yes = await ask(saved, run, step);
+          const current = state.activeRuns.get(run.run_id);
+          if (yes && current?.signal && !current.signal.aborted) {
+            try { current.assertAuthority(); } catch {
+              if (state.activeRuns.has(run.run_id)) state.heldSteps.add(run.run_id);
+              return false;
+            }
+            if (current.signal.aborted) return false;
+            const hadApproved = approved.has(run.run_id);
+            approved.set(run.run_id, after);
+            if (!hadApproved) current.signal.addEventListener("abort", () => approved.delete(run.run_id), { once: true });
+            return true;
+          }
+          if (state.activeRuns.has(run.run_id)) state.heldSteps.add(run.run_id);
+          return false;
+        } finally {
+          if (pending.get(key) === waiting) pending.delete(key);
+        }
+      })();
+      pending.set(key, waiting);
+    }
+    return (await waiting) ? { kind: "allow" } : held();
+  } });
+}

@@ -1,4 +1,8 @@
-import { uninstallConnectionServices } from "../apps/local-host/dist/connectors/oauth.js";
+import {
+  completeApiOAuth, type ConnectorProtocolConfiguration, createPluginConnectionsPort, listConnectorConnectionViews, startApiOAuth,
+  uninstallConnectionServices, withConnectorConnections, withConnectorProtocols,
+} from "@molis-ai/molis-work-service-connectors";
+import { connectorProtocolSecrets, pluginSlotScope, sourceAccountRequests, startSharedRefresh } from "@molis-ai/molis-work-service-connectors/testing";
 import { startFixture, startService } from "./fixtures/integration-plugins.js";
 import { connectorControl } from "./fixtures/connector-control.js";
 import assert from "node:assert/strict";
@@ -10,8 +14,7 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { completeApiOAuth, connectorProtocolSecrets, createPluginConnectionsPort, homeIntegrationRegistry, listConnectorConnectionViews, pluginPageRequest, pluginPagesFor,
-  pluginSlotScope, sourceAccountRequests, startApiOAuth, startSharedRefresh, withConnectorConnections, withConnectorProtocols, type ConnectorProtocolConfiguration } from "@molis-ai/molis-work-app-local-host";
+import { homeIntegrationRegistry, pluginPageRequest, pluginPagesFor } from "@molis-ai/molis-work-app-local-host";
 import { createPluginConnectionsClient, createSourceAccountClient, type PluginConnectionDispatch, type PluginConnectionsPort } from "@molis-ai/molis-work-plugin-runtime";
 import { connectionsProbe, grantConnections } from "./fixtures/connections-runtime.js";
 import { person, serveHomeRuntime } from "./fixtures/home-runtime.js";
@@ -103,7 +106,8 @@ function network(t: TestContext, refused?: string) {
 function call(url = ASANA_ME) {
   const abort = new AbortController();
   let withdrawn = false, gate: { reached: () => void; open: Promise<void> } | undefined;
-  const current = () => { if (withdrawn) throw new Error("调用已失去授权"); };
+  const withdrawal = new Error("Call authority withdrawn");
+  const current = () => { if (withdrawn) throw withdrawal; };
   // `hold` keeps the call's next `beforeEffect` waiting until the test releases it, and says when it is reached.
   const beforeEffect = async () => { const held = gate; gate = undefined; if (held) { held.reached(); await held.open; } };
   const dispatch: PluginConnectionDispatch = { ...connectorControl({ signal: abort.signal, current, beforeEffect }), url: new URL(url), method: "GET", headers: {}, signal: abort.signal };
@@ -113,7 +117,7 @@ function call(url = ASANA_ME) {
     gate = { reached, open: new Promise<void>(resolve => { release = resolve; }) };
     return { reached: at, release };
   };
-  return { dispatch, hold, cancel: (reason: unknown = new ActionError("actions.cancelled", "调用连接已断开")) => abort.abort(reason), withdraw: () => { withdrawn = true; } };
+  return { dispatch, hold, withdrawal, cancel: (reason: unknown = new ActionError("actions.cancelled", "Caller disconnected", { text_key: "common.error.cancelled" })) => abort.abort(reason), withdraw: () => { withdrawn = true; } };
 }
 const turn = () => new Promise<void>(resolve => setImmediate(resolve));
 
@@ -127,7 +131,7 @@ test("RAC-1085 calls that need a refresh share one token request, and one of the
     const answered = port.request(target, staying.dispatch);
     await turn();
     assert.equal(net.refreshes.length, 1, "the second call joined the refresh in flight");
-    const rejected = assert.rejects(left, /调用连接已断开/u);
+    const rejected = assert.rejects(left, { code: "actions.cancelled", text_key: "common.error.cancelled" });
     leaving.cancel();
     net.refreshes[0]!.release();
     await rejected;
@@ -180,7 +184,7 @@ test("RAC-1085 RAC-2420 a call that lost its authority while its refresh was out
       net.refreshes[0]!.release();
       const [result] = await settled;
       assert.equal(result!.status, "rejected");
-      if (result!.status === "rejected") assert.match((result!.reason as Error).message, /失去授权/u);
+      if (result!.status === "rejected") assert.equal(result!.reason, lost.withdrawal);
       assert.deepEqual(stored(), before.stored, "no credential of the answer is written");
       assert.equal(protocol(), before.protocol);
       assert.deepEqual(net.reads, []);
@@ -195,13 +199,13 @@ test("S-95 C7 RAC-2463: a source call's account whose pull is stopped while its 
   const { home, id, stored, protocol } = await connected(t), net = network(t);
   const before = { stored: stored(), protocol: protocol() }, stopped = call();
   const registry = await homeIntegrationRegistry(home);
-  const account = createSourceAccountClient(sourceAccountRequests(home, { connection_id: id, service_id: "asana", requestService: registry.requestService("asana"), install_id: undefined, granted: () => true }), stopped.dispatch);
+  const account = createSourceAccountClient(sourceAccountRequests(home, { connection_id: id, service_id: "asana", requestService: registry.requestService("asana"), install_id: target.install_id, granted: () => true }), stopped.dispatch);
   try {
     const sent = net.next(), pending = account.request({ url: ASANA_ME });
     await sent;
     stopped.withdraw();
     net.refreshes[0]!.release();
-    await assert.rejects(pending, /失去授权/u);
+    await assert.rejects(pending, error => error === stopped.withdrawal);
     assert.deepEqual(stored(), before.stored, "no credential of the answer is written");
     assert.equal(protocol(), before.protocol);
     assert.deepEqual(net.reads, [], "the read never left");
@@ -213,7 +217,7 @@ test("S-95 C7 RAC-2463: a source call's account whose integration no longer hold
   const before = { stored: stored(), protocol: protocol() }, pull = call();
   let live = true;
   const registry = await homeIntegrationRegistry(home);
-  const account = createSourceAccountClient(sourceAccountRequests(home, { connection_id: id, service_id: "asana", requestService: registry.requestService("asana"), install_id: undefined, granted: () => live }), pull.dispatch);
+  const account = createSourceAccountClient(sourceAccountRequests(home, { connection_id: id, service_id: "asana", requestService: registry.requestService("asana"), install_id: target.install_id, granted: () => live }), pull.dispatch);
   try {
     const sent = net.next(), pending = account.request({ url: ASANA_ME });
     // The pull itself still holds; only the grant the registry answers with goes, as it does once the instance is let go. The real
@@ -329,13 +333,13 @@ test("S-95 RAC-1085 calls that lost their authority in the microtask after the r
 // None of these is the caller leaving, so none may write; an abort is a cancellation only for `cancelled` or `timeout`, or an `AbortError`.
 test("RAC-1085 a call the platform withdrew by aborting it keeps nothing of the answer: only a cancellation is the caller leaving", { timeout: 30_000 }, async t => {
   const withdrawals: Record<string, unknown> = {
-    "a stopped plugin instance": new ActionError("actions.plugin_unavailable", "插件实例已停止"),
+    "a stopped plugin instance": new ActionError("actions.plugin_unavailable", "插件实例已停止", { text_key: "" }),
     "an authority its monitor saw lost": new Error("调用已失去授权"),
-    "a connection changed under it": new ActionError("connector.request.changed", "连接已改变，请重新执行", { kind: "conflict" }),
+    "a connection changed under it": new ActionError("connector.request.changed", "连接已改变，请重新执行", { text_key: "", kind: "conflict" }),
   };
   const cancellations: Record<string, unknown> = {
-    "a cancelled action call": new ActionError("actions.cancelled", "调用连接已断开"),
-    "the call's own time limit": new ActionError("actions.timeout", "执行超时"),
+    "a cancelled action call": new ActionError("actions.cancelled", "调用连接已断开", { text_key: "" }),
+    "the call's own time limit": new ActionError("actions.timeout", "执行超时", { text_key: "" }),
     "an abort with no reason": undefined,
   };
   for (const [why, reason, withdrawn] of [...Object.entries(withdrawals).map(([why, reason]) => [why, reason, true] as const),
@@ -485,7 +489,7 @@ function pageRequest(t: TestContext, home: string) {
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } } as PluginManifest;
   const pages = pluginPagesFor(home);
   const withdraw = pages.connect({ manifest, install_id: target.install_id, project_id: null, actor_id: "web-user",
-    assertCurrent: () => { if (lost) throw new ActionError("actions.forbidden", "插件授权已收回"); } });
+    assertCurrent: () => { if (lost) throw new ActionError("actions.forbidden", "插件授权已收回", { text_key: "" }); } });
   t.after(withdraw);
   const { page_id } = pages.open(target.plugin_id, null, "web-user");
   return {
@@ -559,7 +563,7 @@ test("S-95 RAC-2460 RAC-2461 a plugin aborting its own request is a cancellation
     };
     probe.behavior.send = async context => createPluginConnectionsClient(probe.definition.manifest, forwarded, { install_id: context.install_id,
       installation_generation: context.installation_generation, assertActive() {},
-      requireGrant: permission => { if (!granted) throw new ActionError("actions.forbidden", `没有 ${permission}`); } }).request("github", { url: ASANA_ME, signal: own.signal });
+      requireGrant: permission => { if (!granted) throw new ActionError("actions.forbidden", `没有 ${permission}`, { text_key: "" }); } }).request("github", { url: ASANA_ME, signal: own.signal });
     try {
       const sent = net.next();
       const settled = Promise.allSettled([host.actionClient(space.reference).invoke(person(probe.permissions, space.project_id), probe.send, {})]);

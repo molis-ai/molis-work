@@ -97,7 +97,7 @@ test("a failed later Gmail page leaves the watermark uncommitted and a retry inc
   const retry = await provider.sync({ cursor: null }, connectorControl());
   assert.ok(retry.ok);
   assert.deepEqual(retry.items.map(item => item.externalId), ["gmail-msg-last"]);
-  assert.equal(retry.cursor?.historyId, "301");
+  assert.equal((retry.cursor as { historyId?: string } | null)?.historyId, "301");
 });
 
 test("P1-27 C-04 all Gmail fetch calls set redirect: 'error' across health, full sync, and history sync", async () => {

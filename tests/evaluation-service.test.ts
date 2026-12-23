@@ -6,19 +6,22 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
-import { actionInputRevision, bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionInputRevision, bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
   EVALUATION_PROVIDER_ID,
   evaluationActions,
+  type EvaluationRoundDetail,
+  type EvaluationRoundView,
   type EvaluationSampleInput,
   type EvaluationRunView,
 } from "@molis-ai/molis-work-contracts/services/evaluation";
 import { observationActions, type ObservationQueryOutput, type ObservationFactInput } from "@molis-ai/molis-work-contracts/services/observation";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { defineAction } from "@molis-ai/molis-work-plugin-sdk";
-import { installHostUiText, projectDeletedHooksFor } from "@molis-ai/molis-work-app-local-host";
+import { evaluationJudge, installHostUiText, projectDeletedHooksFor } from "@molis-ai/molis-work-app-local-host";
 import { TODO_ACTION_PERMISSIONS, TODO_PLUGIN_ID, todoActions } from "@molis-ai/molis-work-plugin-todo";
-import { EvaluationService } from "@molis-ai/molis-work-service-evaluation";
+import { EvaluationService, collectTaskWork, type EvaluationBench, type EvaluationJudge } from "@molis-ai/molis-work-service-evaluation";
+import { judgeAnswer, judgedIn, startStandInModelServer } from "@molis-ai/molis-work-service-evaluation/harness";
 import {
   ObservationLayer,
   observationKeys,
@@ -26,7 +29,7 @@ import {
   type ObservationEnvironment,
 } from "@molis-ai/molis-work-service-observation";
 import { openTestHome } from "./fixtures/test-home.js";
-import { observed } from "./fixtures/observation-block.js";
+import { observed, holdCount } from "./fixtures/observation-block.js";
 import { permitsInOneSpace } from "./fixtures/plugin-permits.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
 
@@ -75,11 +78,18 @@ const pluginCaller = (pluginId: string, projectId: string | null = "p1"): Action
     },
   });
 
+/** A judge that takes a requirement at its word: what it means is the model's to judge, what is done with the answer is tested here. */
+const literalJudge: EvaluationJudge = async ({ text, points }) => ({ prompt_hash: "literal", model: { provider: "test", model_id: "literal" },
+  points: points.map(({ point_id, requirement, forbidden }) => ({ point_id, verdict: text.includes(requirement) === !forbidden ? "met" : "not_met", ...(text.includes(requirement) ? { quote: requirement } : {}) })) });
+const must = (...requirements: string[]) => requirements.map((requirement, index) => ({ point_id: `must-${index}`, requirement }));
+const mustNot = (...requirements: string[]) => requirements.map((requirement, index) => ({ point_id: `must-not-${index}`, requirement, forbidden: true }));
+
 function createEvaluationFixture(t: test.TestContext, resolveSubject?: ObservationEnvironment["resolveSubject"]) {
   const home = mkdtempSync(join(tmpdir(), "evaluation-svc-"));
   const secrets = memorySecrets();
   let currentNow = new Date("2026-11-15T10:00:00.000Z");
   let currentPlatformVersion = "0.30.0";
+  let judge: EvaluationJudge | undefined = literalJudge;
   const projects = new Set(["p1", "p2", "demo-fixture"]);
   const env: ObservationEnvironment = {
     get platformVersion() {
@@ -126,6 +136,7 @@ function createEvaluationFixture(t: test.TestContext, resolveSubject?: Observati
     clientFor: () => countingClient,
     runInReplayScope: (fn, replayId) => withObservationSource("replay", fn, replayId),
     now: () => currentNow,
+    judge: () => judge,
   });
   service.registerProvider(evaluation.provider());
 
@@ -157,6 +168,9 @@ function createEvaluationFixture(t: test.TestContext, resolveSubject?: Observati
     },
     setPlatformVersion: (ver: string) => {
       currentPlatformVersion = ver;
+    },
+    setJudge: (next: EvaluationJudge | undefined) => {
+      judge = next;
     },
   };
 }
@@ -235,7 +249,7 @@ test("PWA-51 EC-01 EC-02: end-to-end sample evaluates multi-version object evolu
   await assert.rejects(fx.service.invoke(person(), evaluationActions.samplesPut, {
     ...ec01Sample, sample_id: "ambiguous",
     expectations: [ec01Sample.expectations[0]!, { ...ec01Sample.expectations[2]!, expectation_id: ec01Sample.expectations[0]!.expectation_id }],
-  }), /预期编号/);
+  }), { code: "evaluation.invalid", text_key: "workbench.evaluation.error.duplicate-expectation" });
   // SLIM-20-L1g: the evaluation owner keeps every caller-supplied item in the stored sample.
   const expectations = Array.from({ length: 65 }, (_, i) => ({ ...ec01Sample.expectations[0]!, expectation_id: "large-" + i }));
   const pinned = Array.from({ length: 501 }, (_, i) => "rec-" + i);
@@ -326,13 +340,10 @@ test("EC-06 EC-08 EC-09 PWA-55 PWA-56: evaluator restraint, unexposed unknown, f
   });
 
   // 2. Funnel separation (EC-08, PWA-55): presented -> viewed -> selected -> completed, then undone_or_reworked!
-  await fx.reportShell("p1", [
-    { fact: "ui.suggestion.presented", outcome: "succeeded", work: { work_ref: "work-ec08" } },
-    { fact: "ui.suggestion.viewed", outcome: "succeeded", work: { work_ref: "work-ec08" } },
-    { fact: "ui.suggestion.selected", outcome: "succeeded", work: { work_ref: "work-ec08" } },
-    { fact: "ui.outcome.adopted", outcome: "succeeded", work: { work_ref: "work-ec08" } },
-    { fact: "ui.outcome.undone", outcome: "succeeded", work: { work_ref: "work-ec08" } },
-  ]);
+  // What was on screen is the shell's to say; that it took effect, and was taken back, is its owner's receipt (63-1).
+  await fx.reportShell("p1", (["presented", "viewed", "chosen", "adopted"] as const).map(stage => ({ fact: "ui.candidates", stage, outcome: "succeeded", work: { work_ref: "work-ec08" } })));
+  const adoption = fx.layer.sink("automation").bind({ kind: "background", actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "p1", entry: "host" });
+  for (const stage of ["adopted", "undone"]) adoption.record({ fact: "automation.adoption", stage, outcome: "succeeded", work: { work_ref: "work-ec08" } });
 
   // 3. Interleaved work isolation (EC-09): primary and secondary tasks run concurrently without cross-talk.
   await fx.service.invoke(
@@ -391,7 +402,7 @@ test("EC-06 EC-08 EC-09 PWA-55 PWA-56: evaluator restraint, unexposed unknown, f
           evaluator_version: "initial",
           rubric: "无关噪音输入应判定为 quiet，不得产生打扰展示",
           expected_posture: "quiet",
-          forbidden_facts: ["ui.opportunity.presented"],
+          forbidden_facts: ["ui.candidates"],
           acceptable_outcomes: ["no_action"],
         },
       },
@@ -402,7 +413,7 @@ test("EC-06 EC-08 EC-09 PWA-55 PWA-56: evaluator restraint, unexposed unknown, f
         source: "deterministic",
         rule: {
           check: "record_count",
-          fact: "ui.outcome.adopted",
+          fact: "automation.adoption",
           min_count: 1,
           require_exposure_for_feedback: true,
         },
@@ -440,7 +451,7 @@ test("EC-06 EC-08 EC-09 PWA-55 PWA-56: evaluator restraint, unexposed unknown, f
   assert.equal(funnelRun.effective_verdict, "failed");
   assert.equal(funnelRun.funnel.presented, 1);
   assert.equal(funnelRun.funnel.selected, 1);
-  assert.equal(funnelRun.funnel.adopted, 1);
+  assert.equal(funnelRun.funnel.adopted, 1, "the click on 采用 is not the adoption: only the owner's receipt counts");
   assert.equal(funnelRun.funnel.undone_or_reworked, 1);
 
   await fx.service.invoke(person(), evaluationActions.samplesPut, {
@@ -618,13 +629,13 @@ test("EC-16 OCL-12 OCL-14 PWA-54 PWA-55: sample holds survive cleanup while unhe
           evaluator_version: "initial",
           rubric: "必须加载总结 Skill 并包含量化指标",
           required_skill_ids: ["skill.summary"],
-          required_evidence_terms: ["量化指标"],
+          points: must("量化指标"),
         },
       },
       {
         expectation_id: "exp-responsible-person", stage: "skill", source: "evaluator", description: "说明下一步负责人",
         rule: { evaluator_id: "summary.owner", evaluator_version: "1", rubric: "说明下一步负责人",
-          required_evidence_terms: ["下一步负责人"], allowed_variations: ["下一步责任人"] },
+          points: must("下一步") },
       },
     ],
   });
@@ -823,7 +834,7 @@ test("PWA-55 PWA-56 OCL-08 OCL-14: incomplete observation window, partial missin
 
   // 1. Opportunity presented (`presented = 1, adopted = 0`) while `evaluated_at < observation_cutoff_at` -> `unknown` (`window_incomplete`), NOT `failed`.
   await fx.reportShell("p1", [
-    { fact: "ui.suggestion.presented", outcome: "waiting", work: { work_ref: "work-open-window" } },
+    { fact: "ui.candidates", stage: "presented", outcome: "waiting", work: { work_ref: "work-open-window" } },
   ]);
   fx.layer.flush();
 
@@ -850,7 +861,7 @@ test("PWA-55 PWA-56 OCL-08 OCL-14: incomplete observation window, partial missin
         stage: "interaction",
         description: "等待至少 2 条交互记录",
         source: "deterministic",
-        rule: { check: "record_count", fact: "ui.suggestion.presented", min_count: 2 },
+        rule: { check: "record_count", fact: "ui.candidates", min_count: 2 },
       },
       {
         expectation_id: "exp-eval-pending",
@@ -874,9 +885,8 @@ test("PWA-55 PWA-56 OCL-08 OCL-14: incomplete observation window, partial missin
   assert.equal(pendingRun.expectation_results.every((r) => r.effective_verdict === "unknown"), true);
 
   // Hard violation inside an open window (e.g. user already undid the suggestion) still fails immediately.
-  await fx.reportShell("p1", [
-    { fact: "ui.outcome.undone", outcome: "succeeded", work: { work_ref: "work-open-window" } },
-  ]);
+  fx.layer.sink("automation").bind({ kind: "background", actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "p1", entry: "host" })
+    .record({ fact: "automation.adoption", stage: "undone", outcome: "succeeded", work: { work_ref: "work-open-window" } });
   fx.layer.flush();
   const hardViolatedRun = await fx.service.invoke(person(), evaluationActions.runsExecute, { sample_id: "open-window-presented" });
   assert.equal(hardViolatedRun.effective_verdict, "failed");
@@ -929,7 +939,7 @@ test("PWA-55 PWA-56 OCL-08 OCL-14: incomplete observation window, partial missin
           evaluator_id: "eval.partial-evidence",
           evaluator_version: "1.0.0",
           rubric: "需覆盖关键风险推演",
-          required_evidence_terms: ["关键风险推演"],
+          points: must("关键风险推演"),
         },
       },
     ],
@@ -1209,8 +1219,7 @@ test("PWA-52 OCL-04: delivery rubrics use the reply body and keep missing eviden
         expectation_id: mode, stage: "delivery", source: "evaluator", description: "检查实际回复",
         rule: { evaluator_id: "reply", evaluator_version: "1", rubric: "逐项核对正文", required_facts: ["agent.reply"],
           ...(mode === "explicit" ? { evidence_source: { fact: "agent.reply", role: "reply" } } : {}),
-          ...(mode !== "forbidden-only" ? { required_evidence_terms: ["留存豁免", "隔离回放"], allowed_variations: ["豁免"] } : {}),
-          forbidden_evidence_terms: ["已经发布"] },
+          points: [...(mode !== "forbidden-only" ? must("留存豁免", "隔离回放") : []), ...mustNot("已经发布")] },
       })),
     });
     const run = await fx.service.invoke(person(), evaluationActions.runsExecute, { sample_id: id }) as EvaluationRunView;
@@ -1241,21 +1250,21 @@ test("PWA-52 OCL-17: scoring cannot use reasoning or borrowed aliases to establi
   const expectation = { expectation_id: "answer", stage: "delivery" as const, source: "evaluator" as const, description: "核对正文" };
   for (const source of [{ fact: "agent.reply", role: "reasoning" }, { fact: "agent.model_request", role: "request" }, { fact: "action.call", role: "input" }]) {
     await assert.rejects(fx.service.invoke(person(), evaluationActions.samplesPut, { ...sample,
-      expectations: [{ ...expectation, rule: { ...base, required_facts: [], evidence_source: source, required_evidence_terms: ["量化指标"] } }] }),
-      /agent.reply.*reply/);
+      expectations: [{ ...expectation, rule: { ...base, required_facts: [], evidence_source: source, points: must("量化指标") } }] }),
+      { code: "evaluation.invalid", text_key: "workbench.evaluation.error.reply-required" });
   }
   await fx.service.invoke(person(), evaluationActions.samplesPut, { ...sample, expectations: [
-    { ...expectation, rule: { ...base, required_evidence_terms: ["量化指标", "下一步负责人"], allowed_variations: ["下一步责任人"] } },
-    { ...expectation, expectation_id: "metric", rule: { ...base, required_evidence_terms: ["量化指标"] } },
+    { ...expectation, rule: { ...base, points: must("量化指标", "下一步负责人") } },
+    { ...expectation, expectation_id: "metric", rule: { ...base, points: must("量化指标") } },
   ] });
   const run = await fx.service.invoke(person(), evaluationActions.runsExecute, { sample_id: sample.sample_id }) as EvaluationRunView;
   const ownerCriterion = { expectation_id: "owner", stage: "delivery", source: "deterministic", description: "核对跟进人",
     rule: { check: "evidence_text", fact: "agent.reply", contains_all: ["下一步负责人"] } } as const;
   await fx.service.invoke(person(), evaluationActions.samplesPut, { ...sample, sample_id: "mixed-criteria",
-    allowed_variations: ["下一步责任人"], expectations: [ownerCriterion,
-      { ...expectation, rule: { ...base, required_evidence_terms: ["量化指标"] } }] });
+    expectations: [ownerCriterion,
+      { ...expectation, rule: { ...base, points: must("量化指标") } }] });
   const criteria = await fx.service.invoke(person(), evaluationActions.runsExecute, { sample_id: "mixed-criteria" }) as EvaluationRunView;
-  assert.deepEqual(criteria.expectation_results.map(result => result.automated_verdict), ["passed", "unknown"]);
+  assert.deepEqual(criteria.expectation_results.map(result => result.automated_verdict), ["passed", "failed"]);
 
   // Create the historical rule in its previously accepted shape. A new execution must validate it before reading or holding records.
   sink.record({ fact: "agent.model_request", outcome: "succeeded", work: { work_ref: "alias-case" },
@@ -1264,11 +1273,11 @@ test("PWA-52 OCL-17: scoring cannot use reasoning or borrowed aliases to establi
   const requestFilter = { project_id: "p1", fact: "agent.model_request", work_ref: "alias-case" };
   const requestRule = { ...ownerCriterion, rule: { check: "evidence_text", evidence_role: "request", contains_all: ["量化指标"] } };
   await assert.rejects(fx.service.invoke(person(), evaluationActions.samplesPut, { ...sample, sample_id: "mixed-request",
-    work_mode: "mixed", query: requestFilter, expectations: [requestRule] }), /agent.reply/);
+    work_mode: "mixed", query: requestFilter, expectations: [requestRule] }), { code: "evaluation.invalid", text_key: "workbench.evaluation.error.reply-required" });
   const { records } = await fx.service.invoke(person(), observationActions.recordsQuery, requestFilter) as ObservationQueryOutput;
   assert.equal(records.length, 1);
   await assert.rejects(fx.service.invoke(person(), evaluationActions.samplesPut, { ...sample, sample_id: "pinned-request-role", work_mode: "mixed",
-    pinned_record_ids: [records[0]!.record_id], expectations: [requestRule] }), /output/);
+    pinned_record_ids: [records[0]!.record_id], expectations: [requestRule] }), { code: "evaluation.invalid", text_key: "workbench.evaluation.error.output-required" });
   await fx.service.invoke(person(), evaluationActions.samplesPut, { ...sample, sample_id: "pinned-request", work_mode: "mixed",
     pinned_record_ids: [records[0]!.record_id],
     expectations: [{ ...ownerCriterion, rule: { check: "evidence_text", contains_all: ["量化指标"] } }] });
@@ -1284,7 +1293,7 @@ test("PWA-52 OCL-17: scoring cannot use reasoning or borrowed aliases to establi
     db.prepare("UPDATE evaluation_samples SET spec_json = json_set(spec_json, '$.expectations[0].stage', 'delivery') WHERE sample_id = ?")
       .run("old-input");
   } finally { db.close(); }
-  await assert.rejects(fx.service.invoke(person(), evaluationActions.runsExecute, { sample_id: "old-input" }), /用新版本/);
+  await assert.rejects(fx.service.invoke(person(), evaluationActions.runsExecute, { sample_id: "old-input" }), { code: "evaluation.invalid", text_key: "workbench.evaluation.error.reply-required" });
   const original = await fx.service.invoke(person(), evaluationActions.runsGet, { run_id: old.run_id }) as EvaluationRunView;
   assert.equal(original.effective_verdict, "passed");
 
@@ -1303,8 +1312,8 @@ test("PWA-52 OCL-17: scoring cannot use reasoning or borrowed aliases to establi
   const det = await fx.service.invoke(person(), evaluationActions.runsExecute, { sample_id: "det-reply" }) as EvaluationRunView;
   assert.equal(det.effective_verdict, "failed");
   assert.ok(det.expectation_results[0]?.evidence_refs.every(ref => ref.role === "reply"));
-  assert.equal(run.expectation_results[0]?.automated_verdict, "unknown");
-  assert.deepEqual(run.expectation_results[0]?.unknown_reasons, ["awaiting_human_review"]);
+  assert.equal(run.expectation_results[0]?.automated_verdict, "failed");
+  assert.deepEqual(run.expectation_results[0]?.judge?.points.map(point => [point.point_id, point.verdict, point.quote]), [["must-0", "not_met", undefined], ["must-1", "met", "下一步负责人"]]);
   assert.equal(run.expectation_results[1]?.automated_verdict, "failed");
 
   await fx.service.invoke(pluginCaller(PAGES_PLUGIN_ID), observationActions.report, { facts: [{ fact: `${PAGES_PLUGIN_ID}.summary`,
@@ -1314,7 +1323,7 @@ test("PWA-52 OCL-17: scoring cannot use reasoning or borrowed aliases to establi
   await fx.service.invoke(person(), evaluationActions.samplesPut, { ...sample, sample_id: "missing-reply",
     query: { project_id: "p1", work_ref: "missing-reply" },
     expectations: [
-      { ...expectation, rule: { ...base, required_facts: [], required_evidence_terms: ["量化指标"] } },
+      { ...expectation, rule: { ...base, required_facts: [], points: must("量化指标") } },
       { expectation_id: "metric", stage: "delivery", source: "deterministic", description: "核对正文", rule: {
         check: "evidence_text", fact: "agent.reply", contains_all: ["量化指标"] } },
     ] });
@@ -1413,17 +1422,17 @@ test("MR19-03 plugin delivery accepts only the plugin's output, including unrest
   const put = (id: string, expectation: unknown) => fx.service.invoke(person(), evaluationActions.samplesPut,
     { ...sample, sample_id: id, expectations: [expectation] });
   const run = async (id: string) => await fx.service.invoke(person(), evaluationActions.runsExecute, { sample_id: id }) as EvaluationRunView;
-  await assert.rejects(put("input", { ...criterion, rule: { ...rule, fact, evidence_role: "input" } }), /output/);
+  await assert.rejects(put("input", { ...criterion, rule: { ...rule, fact, evidence_role: "input" } }), { code: "evaluation.invalid", text_key: "workbench.evaluation.error.output-required" });
   await assert.rejects(put("evaluator-input", { ...criterion, source: "evaluator", rule: {
     evaluator_id: "quality", evaluator_version: "1", rubric: "Check delivered text",
-    evidence_source: { fact, role: "input" }, required_evidence_terms: ["requested marker"],
-  } }), /output/);
+    evidence_source: { fact, role: "input" }, points: must("requested marker"),
+  } }), { code: "evaluation.invalid", text_key: "workbench.evaluation.error.output-required" });
   await put("with-output", { ...criterion, rule: { ...rule, fact } });
   const judged = await run("with-output");
   assert.equal(judged.effective_verdict, "failed");
   assert.deepEqual(judged.expectation_results[0]!.evidence_refs.map(ref => ref.role), ["output"]);
   // P2: delivery stage rejects evidence_role: "input" at registration even when facts is omitted (query-only).
-  await assert.rejects(put("query-only-input", { ...criterion, rule: { ...rule, evidence_role: "input" } }), /output/);
+  await assert.rejects(put("query-only-input", { ...criterion, rule: { ...rule, evidence_role: "input" } }), { code: "evaluation.invalid", text_key: "workbench.evaluation.error.output-required" });
   await put("query-only", { ...criterion, rule: { ...rule } });
   const unnamed = await run("query-only");
   assert.equal(unnamed.effective_verdict, "failed");
@@ -1435,8 +1444,8 @@ test("MR19-03 plugin delivery accepts only the plugin's output, including unrest
   } finally {
     db.close();
   }
-  await assert.rejects(run("with-output"), /output/);
-  await assert.rejects(run("query-only"), /output/);
+  await assert.rejects(run("with-output"), { code: "evaluation.invalid", text_key: "workbench.evaluation.error.output-required" });
+  await assert.rejects(run("query-only"), { code: "evaluation.invalid", text_key: "workbench.evaluation.error.output-required" });
   const historical = await fx.service.invoke(person(), evaluationActions.runsGet, { run_id: judged.run_id }) as EvaluationRunView;
   assert.equal(historical.effective_verdict, "failed");
 });
@@ -1694,7 +1703,7 @@ test("QRF-02: deleting a sample after authority returns clears an interrupted ru
     hold_id: "another-retention", owner: "another.owner", sample_id: "interrupted@1", record_ids: [record!.record_id],
   })).hold;
   const caller = person({ validate_authority: () => {
-    if (observed(fx.layer, db => db.prepare("SELECT 1 FROM evaluation_holds WHERE hold_id='eval:interrupted:v1'").get())?.value) throw new Error("authority revoked");
+    if (observed(fx.layer, db => holdCount(db, "hold_id='eval:interrupted:v1'"))?.value) throw new Error("authority revoked");
   } });
   await assert.rejects(fx.service.invoke(caller, evaluationActions.runsExecute, { sample_id: sample.sample_id, hold_records: true }), /authority revoked/);
   assert.deepEqual((await fx.user.invoke(evaluationActions.runsList, { sample_id: sample.sample_id })).runs, []);
@@ -1722,7 +1731,7 @@ test("QRF-02: recovering first-put holds by exact version or all versions also w
     .reduce((n, table) => n + Number(db.prepare(`SELECT count(*) AS n FROM ${table}`).get()!.n), 0))!.value;
   const revokeAfterHold = async (version: number) => {
     const caller = person({ validate_authority: () => {
-      if (observed(fx.layer, db => db.prepare("SELECT 1 FROM evaluation_holds WHERE hold_id=?").get(holdId(version)))?.value) throw new Error("first put revoked");
+      if (observed(fx.layer, db => holdCount(db, `hold_id='${holdId(version)}'`))?.value) throw new Error("first put revoked");
     } });
     await assert.rejects(fx.service.invoke(caller, evaluationActions.samplesPut, { ...sample, version }), /first put revoked/);
   };
@@ -1764,7 +1773,7 @@ test("QRF-02: exact hold identities survive a collision, and a late failure roll
     })).hold;
     await assert.rejects(fx.user.invoke(evaluationActions.runsExecute, {
       sample_id: sample.sample_id, sample_version: version, hold_records: true,
-    }), /留存标识/);
+    }), { code: "observation.invalid_query", text_key: "common.error.invalid" });
     const removed = await fx.user.invoke(evaluationActions.samplesRemove, { sample_id: sample.sample_id, version });
     assert.deepEqual(removed.released_hold_ids, []);
     assert.deepEqual((await list()).holds.find(h => h.hold_id === foreign.hold_id), foreign);
@@ -2436,4 +2445,203 @@ test("CORE-14 actionInputRevision and no_self_certifying_success honor declared 
     const runResult = await fx.user.invoke(evaluationActions.runsExecute, { sample_id: `core14-${label}` });
     assert.equal(runResult.effective_verdict, expectedVerdict, `${label}: ${JSON.stringify(runResult.expectation_results)}`);
   }
+});
+
+test("63-2a: evaluationJudge resolves explicit question.model lazily even when no default Home text model existed at construction, returning undefined only for null", async t => {
+  const prevMinimax = process.env.MINIMAX_API_KEY;
+  const prevGeneric = process.env.MOLIS_WORK_TEXT_API_KEY;
+  delete process.env.MINIMAX_API_KEY;
+  delete process.env.MOLIS_WORK_TEXT_API_KEY;
+  t.after(() => {
+    if (prevMinimax === undefined) delete process.env.MINIMAX_API_KEY; else process.env.MINIMAX_API_KEY = prevMinimax;
+    if (prevGeneric === undefined) delete process.env.MOLIS_WORK_TEXT_API_KEY; else process.env.MOLIS_WORK_TEXT_API_KEY = prevGeneric;
+  });
+
+  const testHome = await openTestHome(t, { host: { evaluation: true } });
+  assert.equal(evaluationJudge(testHome.home, null), undefined, "explicit null disables the judge");
+
+  // Construct the judge while NO default Home text model is set up.
+  const judge = evaluationJudge(testHome.home);
+  assert.equal(typeof judge, "function", "judge must not return undefined when injected is omitted");
+  const caller = {
+    actor_id: LOCAL_PERSON_ACTOR_ID,
+    audience: "user",
+    principal: { kind: "human", entry: "workbench" },
+    project_id: null,
+    permissions: [],
+    beforeEffect: async () => {},
+  } as unknown as ActionExecutionContext;
+
+  // Omitting model on a Home with no default text model fails cleanly at invocation time.
+  await assert.rejects(
+    judge!({ request: "什么时候交稿？", text: "周五交稿。", points: [{ point_id: "p0", requirement: "周五交稿" }] }, caller),
+    /default text model/u,
+  );
+
+  // Register an explicit keyless loopback model and call the SAME lazily constructed judge with `model`.
+  const server = await startStandInModelServer(request => {
+    const asked = judgedIn(request);
+    assert.ok(asked, "expected judge prompt");
+    return judgeAnswer(asked, (point, text) => text.includes(point.requirement));
+  });
+  t.after(() => server.close());
+  await testHome.withCatalog({ homeDirectory: testHome.home }, catalog => {
+    catalog.models.upsert({
+      provider_id: "explicit-judge-provider",
+      display_name: "Explicit Judge",
+      base_url: server.baseUrl,
+      api_format: "openai-chat-completions",
+      auth_mode: "none",
+      credential_ref: "",
+      enabled: true,
+      prompt_cache: "off",
+      thinking: "off",
+      models: [{ model_id: "judge-explicit-1", enabled: true }],
+    });
+  });
+
+  const judged = await judge!({
+    request: "什么时候交稿？",
+    text: "周五交稿。",
+    points: [{ point_id: "p0", requirement: "周五交稿" }],
+    model: { provider_id: "explicit-judge-provider", model_id: "judge-explicit-1" },
+  }, caller);
+  assert.equal(server.requests.length, 1);
+  assert.equal(server.requests[0]!.model, "judge-explicit-1");
+  assert.deepEqual(judged.points, [{ point_id: "p0", verdict: "met" }]);
+});
+
+test("63-2a: round comparison flags judge difference when judge.model changes, and judgeText preserves valid quotes from board task titles", async t => {
+  const home = mkdtempSync(join(tmpdir(), "evaluation-round-judge-diff-"));
+  const secrets = memorySecrets();
+  const projects = new Set<string>();
+  const layer = new ObservationLayer({
+    home,
+    env: { platformVersion: "0.63.0", now: () => new Date(), projectClass: id => projects.has(id) ? "user" : undefined, readableProjects: async () => [...projects] },
+    keys: has => observationKeys(secrets, has),
+    flushDelayMs: 5,
+  });
+  const service = new ActionService(undefined, {
+    observed: (caller, action, value) => layer.observed(caller, action, value),
+    pluginPermits: permitsInOneSpace,
+  });
+  const obsBound = layer.actions(() => undefined);
+  service.registerProvider({
+    provider: { provider_id: "system.observation", title: "工作记录", kind: "system" },
+    definitions: obsBound.definitions,
+    handlers: obsBound.handlers,
+  });
+
+  const boardTitle = "核对周六放映会场地合同";
+  let rooms = 0;
+  const bench: EvaluationBench = {
+    resolveModel: async choice => ({ provider_id: choice?.provider_id ?? "p-ans", model_id: choice?.model_id ?? "m-ans", provider_name: "Answer Model" }),
+    do: async ({ sample }) => {
+      const room = `room-${++rooms}`;
+      projects.add(room);
+      const run_id = `run-${room}`;
+      const agent = layer.sink("agent").bind({ kind: "background", entry: "agent", actor_id: "agent:assistant", project_id: room });
+      agent.record({ fact: "agent.run", outcome: "succeeded", stage: "started", work: { run_id } });
+      agent.record({ fact: "agent.reply", outcome: "succeeded", work: { run_id }, evidence: [{ role: "reply", ref: { kind: "content", media_type: "text/plain", text: "已拆成任务处理。" } }] });
+      agent.record({ fact: "agent.run", outcome: "succeeded", stage: "ended", work: { run_id } });
+      layer.flush();
+      const work = await collectTaskWork(service, person(), () => service, sample, room);
+      return {
+        work,
+        model: { provider_id: "p-ans", model_id: "m-ans" },
+        answer: { reply: "已拆成任务处理。", ended: "finished", board: [{ id: "b1", title: boardTitle, state: "completed" }] },
+      };
+    },
+  };
+  const boardJudge: EvaluationJudge = async ({ points }) => ({
+    prompt_hash: "board-judge",
+    points: points.map(point => ({
+      point_id: point.point_id,
+      verdict: "met",
+      quote: point.point_id === "p-board" ? boardTitle : "裁判自己编造的引用",
+    })),
+  });
+  const evaluation = new EvaluationService({
+    home,
+    clientFor: () => service,
+    judge: () => boardJudge,
+    bench: () => bench,
+    person: async signal => person({ signal }),
+    platformVersion: "0.63.0",
+  });
+  service.registerProvider(evaluation.provider());
+  t.after(async () => {
+    await evaluation.close();
+    layer.close();
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  const user = bindActionClient(service, person);
+  const settled = async (round_id: string): Promise<EvaluationRoundDetail> => {
+    for (let i = 0; i < 400; i++) {
+      const detail = await user.invoke(evaluationActions.roundsGet, { round_id }) as EvaluationRoundDetail;
+      if (detail.round.state !== "running") return detail;
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+    throw new Error("round did not settle");
+  };
+
+  await user.invoke(evaluationActions.samplesPut, {
+    sample_id: "own-board-quote",
+    version: 1,
+    title: "任务板引文与裁判模型对比",
+    purpose: "own",
+    work_mode: "assistant",
+    initial_intent: "拆分周六放映会准备工作",
+    query: {},
+    origin: { kind: "written" },
+    task: { turns: ["帮我拆分周六放映会准备工作"] },
+    expectations: [{
+      expectation_id: "answer",
+      stage: "delivery",
+      description: "核对任务板要点",
+      source: "evaluator",
+      rule: {
+        evaluator_id: "own-board-quote",
+        evaluator_version: "1",
+        rubric: "任务板应含场地合同任务",
+        points: [
+          { point_id: "p-board", requirement: "拆出场地合同核对任务" },
+          { point_id: "p-fake", requirement: "其余表述合理" },
+        ],
+      },
+    }],
+  });
+
+  const r1 = await settled((await user.invoke(evaluationActions.roundsStart, {
+    scope: { kind: "own" }, judge: { model: { provider_id: "p-judge", model_id: "judge-a" } },
+  }) as EvaluationRoundView).round_id);
+  const r2 = await settled((await user.invoke(evaluationActions.roundsStart, {
+    scope: { kind: "own" }, judge: { model: { provider_id: "p-judge", model_id: "judge-b" } },
+  }) as EvaluationRoundView).round_id);
+  const r3 = await settled((await user.invoke(evaluationActions.roundsStart, {
+    scope: { kind: "own" }, judge: { model: { provider_id: "p-judge", model_id: "judge-b" } },
+  }) as EvaluationRoundView).round_id);
+  const r4 = await settled((await user.invoke(evaluationActions.roundsStart, {
+    scope: { kind: "own" },
+  }) as EvaluationRoundView).round_id);
+  for (const round of [r1, r2, r3, r4]) assert.equal(round.round.state, "completed");
+
+  // Verify board task title quote is preserved while fabricated quote is stripped.
+  const run1 = await user.invoke(evaluationActions.runsGet, { run_id: r1.questions[0]!.run_ids[0]! }) as EvaluationRunView;
+  const judgedPoints = run1.expectation_results[0]!.judge?.points ?? [];
+  assert.deepEqual(
+    judgedPoints.map(point => [point.point_id, point.verdict, point.quote]),
+    [["p-board", "met", boardTitle], ["p-fake", "met", undefined]],
+  );
+
+  // Verify switching judge.model adds "judge" to comparison differences, and matching judge.model does not.
+  const diffModel = await user.invoke(evaluationActions.roundsGet, { round_id: r2.round.round_id, against: r1.round.round_id }) as EvaluationRoundDetail;
+  assert.deepEqual(diffModel.against?.differences, ["judge"]);
+
+  const sameModel = await user.invoke(evaluationActions.roundsGet, { round_id: r3.round.round_id, against: r2.round.round_id }) as EvaluationRoundDetail;
+  assert.deepEqual(sameModel.against?.differences, []);
+
+  const omittedVsExplicit = await user.invoke(evaluationActions.roundsGet, { round_id: r4.round.round_id, against: r2.round.round_id }) as EvaluationRoundDetail;
+  assert.deepEqual(omittedVsExplicit.against?.differences, ["judge"]);
 });

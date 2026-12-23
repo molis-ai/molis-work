@@ -28,8 +28,6 @@ const html = (one: AssistantWorkView) => { const note = deliveryNote(one); retur
 /** The note's groups by their heading: the part of the html under each, with the title under the empty one. */
 const groups = (text: string) => Object.fromEntries(text.split('<p class="mw-receipt__who">').slice(1).map(part => [part.slice(0, part.indexOf("</p>")), part.slice(part.indexOf("</p>") + 4)]));
 
-const steps = [{ id: "1", text: "整理数据", state: "done" as const }, { id: "2", text: "画图表", state: "in-progress" as const }, { id: "3", text: "写结论", state: "pending" as const }, { id: "4", text: "查旧稿", state: "abandoned" as const }];
-
 /** The record the page puts in the conversation as it is: its key is the one the outcome slot's steps name. */
 const WRAP = '<div class="mw-receipt" data-ix-record="delivery:w1" aria-live="off">';
 
@@ -45,7 +43,7 @@ const full = (end: "completed" | "failed" | "stopped" | "cancelled" = "completed
 ], {
   objects: [result("a", "周报"), result("b", "纪要", { state: "missing" }), result("c", "附件", { open: undefined }), { ...result("d", "来源页"), relation: "origin" }, { ...result("e", "素材"), relation: "material" }],
   delegated: [{ work_id: "c1", title: "查数据", state: "completed", follow_ups: 0, created_at: "2026-10-02T09:00:00.000Z" }, { work_id: "c2", title: "排版", state: "running", follow_ups: 0, created_at: "2026-10-02T09:00:00.000Z" }, { work_id: "c3", title: "被收回的", state: "running", follow_ups: 0, taken_back: true, created_at: "2026-10-02T09:00:00.000Z" }],
-  queued_inputs: [{ input_id: "q1", text: "顺便发给团队", source: "person" }, { input_id: "q2", text: "Molis 补的一句", source: "host" }, { input_id: "q3", text: "另一个会话说的", source: "peer" }] satisfies AgentQueuedInput[],
+  queued_inputs: [{ input_id: "q1", text: "顺便发给团队", source: "person" }, { input_id: "q2", text: "Molis 补的一句", source: "host" }, { input_id: "q3", text: "", source: "peer" }, { input_id: "q4", text: "", source: "host" }] satisfies AgentQueuedInput[],
 });
 
 test("RCPT-369: the note exists only after the work's rounds have ended, and only when the person added something", () => {
@@ -104,24 +102,12 @@ test("RCPT-369: the title is the latest round's, even when a continuation leaves
   for (const phase of ["failed", "stopped", "cancelled"]) assert.equal(deliveryNote(view(phase, undefined, checking))?.end, phase === "failed" ? "failed" : "stopped", `${phase}: from the round, not the work`);
 });
 
-test("RCPT-370: the ledger's facts and the AI's own reports are two groups, each supplement's line a button to its receipt", () => {
+test("RCPT-370: the ledger's facts come first, each supplement's line a button to its receipt", () => {
   const parts = groups(html(full()));
   assert.match(parts["记录里的"]!, /data-input="s1"[^>]*>「再加上第三季度的数字」<\/button> · AI 已读到/);
   assert.match(parts["记录里的"]!, /data-input="s3"[^>]*>「附上图表」<\/button> · 这一轮结束时 AI 没读到，留给下一轮 · 为它问的问题：等你回答 · 为它问的问题：这一轮结束时还没回答/, "the ledger's state and its questions");
   assert.deepEqual(Object.keys(parts).slice(0, 2), ["截至最近一轮：最近一轮已结束", "记录里的"], "the records first");
-  assert.equal(parts["AI 自己说的，Molis 没有核对"], undefined, "no step reported: nothing the AI said of itself");
   assert.deepEqual(deliveryNote(full())?.supplements.map(one => one.id), ["s1", "s2", "s3"], "send order");
-  const planned = full();
-  planned.rounds[0]!.steps = steps;
-  const stated = groups(html(planned));
-  assert.deepEqual(Object.keys(stated).slice(0, 3), ["截至最近一轮：最近一轮已结束", "记录里的", "AI 自己说的，Molis 没有核对"], "the records first, then what the AI says of itself");
-  assert.match(stated["AI 自己说的，Molis 没有核对"]!, /<li>AI 报告的步骤：整理数据 · 模型报告完成<\/li>/, "the AI's list of its own steps: its report of done, not a check");
-  assert.match(stated["AI 自己说的，Molis 没有核对"]!, /AI 报告的步骤：画图表 · 进行中.*AI 报告的步骤：写结论 · 还没开始.*AI 报告的步骤：查旧稿 · 已取消/);
-  for (const [heading, content] of Object.entries(stated)) if (heading !== "AI 自己说的，Molis 没有核对") assert.doesNotMatch(content, /AI 报告的步骤/, `${heading}: the AI's steps are in its own group only`);
-  assert.doesNotMatch(Object.values(stated).join(""), FORBIDDEN);
-  const only = view("completed", [turn("t1", "补充", steer("s1", "unread"))]);
-  only.rounds[0]!.steps = steps;
-  assert.match(groups(html(only))["AI 自己说的，Molis 没有核对"]!, /AI 报告的步骤：整理数据/, "the AI's steps need no statement about a supplement");
 });
 
 test("RCPT-370: a correction points back to its original, a notice is not listed, and a line the Host or another session wrote is marked", () => {
@@ -134,8 +120,7 @@ test("RCPT-370: a correction points back to its original, a notice is not listed
   const queue = groups(whole)["还差什么"]!;
   assert.match(queue, /排在队里：「顺便发给团队」<\/li>/, "the person's own: no mark");
   assert.match(queue, /排在队里：「Molis 补的一句」 · Molis 写的/);
-  assert.match(queue, /排在队里：「另一个会话说的」 · 别的会话写的/);
-  assert.equal(groups(html(view("completed", [turn("t1", "补充", steer("s1", "withdrawn"))])))["AI 自己说的，Molis 没有核对"], undefined, "no step reported: that group is not drawn");
+  assert.match(queue, /<li>排在队里：别的会话发来的更新<\/li>/);
 });
 
 test("RCPT-371: the results are the work's result edges only, in their place in the view, and openable by the test the round outcome uses", () => {
@@ -244,7 +229,6 @@ test("RCPT-374: the person's words and every title stay text, however they are w
 test("RCPT-374: every line of the note has its English, and what is new is written as whole sentences", () => {
   const asked: string[] = [], recording = (text: string, values?: Record<string, string | number>) => (asked.push(text), say(text, values));
   const wide = full("failed");
-  wide.rounds[0]!.steps = steps;
   wide.rounds[0]!.activity = [{ call_id: "k1", verb: "change", target: "周报", state: "completed" }, { call_id: "k2", verb: "change", target: "预算", state: "unknown" }, { call_id: "k3", verb: "change", target: "表", state: "failed" }];
   wide.objects.push(result("m", "移走的", { state: "moved", open: undefined, moved_to: { title: "别处", kind: "project" } }), result("n", "挪去别处", { state: "moved", open: undefined }), result("u", "读不到", { state: "unavailable", open: undefined }), result("g", "改过", { state: "changed" }));
   wide.delegated = ["idle", "running", "waiting-input", "waiting-review", "paused", "completed", "failed", "stopped", "needs-check"].map((state, index) => ({ work_id: `c${index}`, title: state, state: state as "idle", follow_ups: 0, created_at: "2026-10-02T09:00:00.000Z" }));
@@ -255,8 +239,8 @@ test("RCPT-374: every line of the note has its English, and what is new is writt
   const words = pagePack("workbench", "en").messages;
   const missing = [...new Set(asked)].filter(key => !Object.hasOwn(words, key));
   assert.deepEqual(missing, [], "each Chinese line has an English one");
-  const written = ["workbench.assistant-delivery.latest-turn-has-ended", "workbench.assistant-delivery.latest-turn-failed", "workbench.assistant-delivery.latest-turn-was-stopped", "workbench.assistant-delivery.what-was-done", "workbench.assistant-delivery.what-work-made", "workbench.assistant-delivery.what-still-missing", "workbench.assistant-delivery.question-about", "workbench.assistant-delivery.step-ai-reports", "workbench.assistant-delivery.change", "workbench.assistant-delivery.sub-task", "workbench.assistant-delivery.result-that-can-t-be-read", "workbench.assistant-delivery.waiting-queue",
-    "workbench.assistant-delivery.nothing-waiting-queue", "workbench.assistant-delivery.written-molis", "workbench.assistant-delivery.written-another-session", "workbench.assistant-delivery.see-delivery-note", "workbench.assistant-delivery.what-was-added-work-what-came"];
+  const written = ["workbench.assistant-delivery.latest-turn-has-ended", "workbench.assistant-delivery.latest-turn-failed", "workbench.assistant-delivery.latest-turn-was-stopped", "workbench.assistant-delivery.what-was-done", "workbench.assistant-delivery.what-work-made", "workbench.assistant-delivery.what-still-missing", "workbench.assistant-delivery.question-about", "workbench.assistant-delivery.change", "workbench.assistant-delivery.sub-task", "workbench.assistant-delivery.result-that-can-t-be-read", "workbench.assistant-delivery.waiting-queue",
+    "workbench.assistant-delivery.nothing-waiting-queue", "workbench.assistant-delivery.written-molis", "common.input-receipts.another-session", "workbench.assistant-delivery.see-delivery-note", "workbench.assistant-delivery.what-was-added-work-what-came"];
   for (const key of written) {
     assert.ok(asked.includes(key), `the note uses ${key}`);
     assert.match(String(words[key]), /^[A-Z]/, `${key}: starts a sentence`);

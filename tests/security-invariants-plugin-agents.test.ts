@@ -10,7 +10,7 @@ import { agentHostCapabilities, isTerminalAgentPhase, type AgentRunView } from "
 import { openTestHome } from "./fixtures/test-home.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
-import { asideReply } from "./fixtures/ending-review.js";
+import { asideReply } from "./fixtures/background-calls.js";
 import { grantPartitionFixture } from "./fixtures/home-runtime.js";
 
 const id = "6d47ad8f-c975-455a-82f8-b75ec5f5c264", grant = "agent:run";
@@ -33,15 +33,15 @@ async function fixture(t: TestContext, hold = false, interaction: "input" | "rev
     permissions: [grant, "storage:private"].map(permission => ({ permission, reason: "Run the declared role and store its answer" })),
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [run, serial, denied, query],
     agent: { roles: [{ role_id: "reader", name: "Reader", prompts: ["reader"], ...(interaction === "review"
-      ? { workspace: "required", execution: "text-edit", host_tools: ["write"] } : interaction === "input"
-      ? { workspace: "business", execution: "operate", host_tools: ["ask-user"] } : { workspace: "none", execution: "read-only", host_tools: [] }) }] },
+      ? { execution: "text-edit", host_tools: ["write"] } : interaction === "input"
+      ? { execution: "operate", host_tools: ["ask-user"] } : { execution: "read-only", host_tools: [] }) }] },
     databases: { partition: { version: 1, read_permission: "storage:private", write_permission: "storage:private", schema: "CREATE TABLE awaited_agent_results (text TEXT NOT NULL);" } } },
     prompt_bodies: bodiesOf([agentPrompt("reader", "Return only a concise answer from the supplied task.", { layer: "role" })]),
     async start(value) {
       contexts.set(value.project_id!, value);
-      return { actions: [run, serial, denied, query].map(action => ({ ...action, async handle(caller, given) {
+      return { actions: [run, serial, denied, query].map(action => ({ ...action, async handle(_caller, given) {
         const result = await (borrowed ?? value.services!.agents!).run(given as PluginAgentRunInput);
-        if (result.phase === "completed") await value.services!.database!.transaction(caller.beforeEffect, tx => tx.run("INSERT INTO awaited_agent_results VALUES (?)", [result.text]));
+        if (result.phase === "completed") await value.services!.database!.transaction(tx => tx.run("INSERT INTO awaited_agent_results VALUES (?)", [result.text]));
         return result;
       } })) };
     },
@@ -201,6 +201,7 @@ test("SYS-15-A3: a long plugin task reaches even a root-free role as its own ran
   assert.equal(result.phase, "completed");
   assert.ok(units && units >= task.length);
   assert.equal(JSON.stringify(sent[0]?.messages).includes(tail), false);
-  assert.deepEqual(sent[0]?.tools?.map(item => item.name), ["read-round-text"]);
+  // A root-free read-only role gets the reader for its long task and, as a reader of the project, the read gateway; no folder tool.
+  assert.deepEqual(sent[0]?.tools?.map(item => item.name).sort(), ["find-capabilities", "read-capability", "read-round-text"]);
   assert.ok(JSON.stringify(sent[1]?.messages).includes(tail), "the round read the exact tail including internal whitespace");
 });

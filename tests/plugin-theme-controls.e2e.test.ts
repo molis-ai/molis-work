@@ -7,6 +7,30 @@ import { openPagesStore, openPptStore } from "./fixtures/plugin-home-stores.js";
 
 const chrome = sharedGoalChrome();
 
+test("a framed copy button reports its result through the workbench announcer", async t => {
+  const b = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome });
+  if (!b) return;
+  const { goals } = b;
+  await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/projects/" + b.projectId + `/?openPlugin=${builtinPluginUuid("goals")}` }, b.sessionId));
+  await goals.clientReady();
+  // Keep the real clipboard untouched. Only the workbench may receive a write.
+  await b.evaluate(`Object.defineProperty(navigator, "clipboard", { value: {
+    async writeText(text) { window.copied = text; }
+  } }); true`);
+  await goals.evaluate(`(() => {
+    const button = document.createElement('button');
+    button.id = 'copy-notes';
+    button.textContent = 'Copy';
+    button.style.cssText = 'position:fixed;top:60px;left:60px;z-index:10000';
+    button.onclick = () => molisBusy(button, () => molisCopy(button, 'Notes', { done: 'Notes copied' }));
+    document.body.append(button);
+  })()`);
+  await goals.click("#copy-notes");
+  await goals.waitFor("document.querySelector('#copy-notes').dataset.copy === 'done'");
+  assert.equal(await b.evaluate("window.copied"), "Notes");
+  await b.waitFor("[...document.querySelectorAll('[data-mw-announce]')].some(region => region.textContent.includes('Notes copied'))");
+});
+
 test("the open Goals filter follows the skin's popover surface in both themes", async t => {
   const b = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome });
   if (!b) return;
@@ -32,7 +56,7 @@ test("the open Goals filter follows the skin's popover surface in both themes", 
   }
 });
 
-test("a Japanese Pages title keeps its text and shows keyboard focus after a theme change", async t => {
+test("a Japanese Pages title keeps its text and visible caret without a frame after a theme change", async t => {
   const b = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome });
   if (!b) return;
   const store = openPagesStore(b.homeDirectory, b.projectId!);
@@ -44,17 +68,27 @@ test("a Japanese Pages title keeps its text and shows keyboard focus after a the
   await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/locale?lang=ja&next=" + encodeURIComponent(path) }, b.sessionId));
   const title = "document.querySelector('[data-pages-title]')";
   await pages.waitFor(`${title}?.value === ${JSON.stringify(record.title)} && document.documentElement.lang === 'ja'`);
+  const modules = await pages.evaluate<string[]>("performance.getEntriesByType('resource').map(r => new URL(r.name).pathname).filter(p => /\\.m?js$/.test(p))");
+  // Pages' page code is its package's `client.mjs`, from the project's keyed route (129-6 ④a); no other plugin code loads.
+  assert.deepEqual(modules.filter(p => p.startsWith("/assets/molis-work-plugins/") || /\/plugins\/[^/]+\/client\.mjs$/u.test(p)),
+    [`/projects/${b.projectId}/plugins/${builtinPluginUuid("pages")}/client.mjs`]);
+  assert.ok(!modules.includes("/assets/molis-work-pages-editor.js"), "the editor ships inside the Pages module");
   await pages.click("[data-pages-title]");
   await pages.waitFor(`document.activeElement === ${title}`);
   for (const theme of ["light", "dark"]) {
     await b.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: theme }] }, b.sessionId);
     await pages.waitFor(`document.documentElement.dataset.resolvedTheme === '${theme}'`);
     assert.equal(await pages.evaluate(`${title}.value`), record.title);
-    const focus = await pages.evaluate<{ visible: boolean; outline: string; shadow: string }>(`(() => {
+    const focus = await pages.evaluate(`(() => {
       const el = ${title}, style = getComputedStyle(el);
-      return { visible: el.matches(':focus-visible'), outline: style.outlineStyle, shadow: style.boxShadow };
+      const paper = getComputedStyle(el.parentElement).backgroundColor;
+      return {
+        focused: el.matches(':focus-visible'),
+        caret: el.selectionStart === el.selectionEnd && style.caretColor === style.color && style.caretColor !== paper,
+        outline: style.outlineStyle, shadow: style.boxShadow,
+      };
     })()`);
-    assert.ok(focus.visible && (focus.outline !== "none" || focus.shadow !== "none"), `${theme}: ${JSON.stringify(focus)}`);
+    assert.deepEqual(focus, { focused: true, caret: true, outline: "none", shadow: "none" }, theme);
   }
 });
 

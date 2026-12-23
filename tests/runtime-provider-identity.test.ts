@@ -10,11 +10,12 @@ import type { PluginDefinition, PluginManifest } from "@molis-ai/molis-work-cont
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { MemoryPluginRuntimeRepository, PluginRuntime, resolveActionProviderId } from "@molis-ai/molis-work-plugin-runtime";
-import { DEMO_PROJECT_ID, LocalProjectDatabase, createPluginPlatform, installHostUiText, runPluginDevelopment, seedDemoBoard, registerHostCode, HOST_CODE_OWNERS } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, LocalProjectDatabase, createPluginPlatform, installHostUiText, runPluginDevelopment, seedDemoBoard, HOST_CODE_OWNERS } from "@molis-ai/molis-work-app-local-host";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { PENDING, within } from "./fixtures/stopped-calls.js";
 import { permitsInOneSpace } from "./fixtures/plugin-permits.js";
+import { preinstalled, preinstalledEntry } from "./fixtures/preinstalled-fixture.js";
 
 // A plugin that ships with the Host registers its actions under its plugin_id; every other plugin (generated, developed, third
 // party, a test fixture) under the id of its installation (user decision 2026-10-10, W3-06 Q1), or as its bare plugin UUID when it runs in
@@ -101,7 +102,7 @@ test("a bundled entry registers under its plugin_id and names the installation w
   withDirectory(async directory => {
     const shipped = hostProcess(directory);
     try {
-      assert.deepEqual((await shipped.platform.start([{ definition: registerHostCode(plugin()) }])).running, [BUILT_IN]);
+      assert.deepEqual((await shipped.platform.start([preinstalledEntry(shipped.platform, plugin())])).running, [BUILT_IN]);
       const installId = shipped.installOf(BUILT_IN).install_id;
       assert.equal(installId, BUILT_IN, "an installation is its plugin UUID (decision 70)");
       assert.equal(shipped.registered.length, 1);
@@ -152,7 +153,7 @@ test("a PluginRuntime works a provider id out from the install record alone: cod
 
   const hosted = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined,
     { owners: HOST_CODE_OWNERS, actions: { registry, project_id: "p"} });
-  const second = hosted.install({ definition: registerHostCode(plugin({ pluginId: "6ef7a3d7-6aa5-48e2-96c0-8a8b628e8d22", author: "hosted" })), deployment: "local", grants: [WRITE] }).install.install_id;
+  const second = hosted.install({ definition: preinstalled(plugin({ pluginId: "6ef7a3d7-6aa5-48e2-96c0-8a8b628e8d22", author: "hosted" })), deployment: "local", grants: [WRITE] }).install.install_id;
   await hosted.start(second);
   assert.deepEqual([providers[1]!.provider_id, providers[1]!.plugin_install_id], ["6ef7a3d7-6aa5-48e2-96c0-8a8b628e8d22", second]);
 });
@@ -162,7 +163,7 @@ test("the nested check of an owner action asks the caller's authority about the 
     const saved: number[] = [];
     const shipped = hostProcess(directory);
     try {
-      await shipped.platform.start([{ definition: registerHostCode(plugin({ saved })) }]);
+      await shipped.platform.start([preinstalledEntry(shipped.platform, plugin({ saved }))]);
       const asked: ActionReference[] = [];
       assert.equal(await shipped.actions.client.invoke(shipped.caller(reference => { asked.push(reference); }), SAVE, {}), 1);
       assert.deepEqual(saved, [1]);
@@ -185,7 +186,7 @@ test("a plugin's own action client lists its own installation's actions under th
       const hostRead: ActionDefinition<Record<string, never>, string[]> = { ...READ, capability_id: "shipped.host-read" };
       shipped.actions.registry.registerProvider({ provider: { provider_id: BUILT_IN, plugin_id: BUILT_IN, title: "Host", kind: "plugin", project_id: DEMO_PROJECT_ID },
         definitions: [hostRead], handlers: [{ ...hostRead, handle: () => [] }] });
-      await shipped.platform.start([{ definition: registerHostCode(plugin()) }]);
+      await shipped.platform.start([preinstalledEntry(shipped.platform, plugin())]);
       assert.deepEqual(await shipped.actions.client.invoke(shipped.caller(), READ, {}), [`shipped.read@${BUILT_IN}`, `shipped.save@${BUILT_IN}`],
         "its own two actions, both under the plugin id; neither the Host's dependency nor the Host-assembled provider's action");
     } finally { shipped.store.close(); }
@@ -202,7 +203,7 @@ test("plugin dev runs a developed plugin under its plugin_id and names its own i
     const sample = join(directory, "sample");
     mkdirSync(sample);
     // The sample declares ui.locales since batch 14 (T8), so its language files come along: dev refuses a declared file that is missing.
-    for (const name of ["index.mjs", "manifest.json", "package.json", "locales"]) cpSync(join(root, "examples/plugin-sample", name), join(sample, name), { recursive: true });
+    for (const name of ["index.mjs", "manifest.json", "package.json", "locales", "prompts"]) cpSync(join(root, "examples/plugin-sample", name), join(sample, name), { recursive: true });
     mkdirSync(join(sample, "node_modules/@molis-ai"), { recursive: true });
     symlinkSync(join(root, "packages/plugin-sdk"), join(sample, "node_modules/@molis-ai/molis-work-plugin-sdk"), "dir");
     const manifest = JSON.parse(readFileSync(join(sample, "manifest.json"), "utf8")) as { permissions: Array<{ permission: string }> };
@@ -232,7 +233,7 @@ test("W3-07-8-01 plugin dependencies resolve their actual provider and retain de
   const originalStart = definition.start;
   definition.start = async context => { client = context.services!.actions; return originalStart(context); };
   try {
-    assert.deepEqual((await host.platform.start([{ definition: registerHostCode(definition) }])).running, [BUILT_IN]);
+    assert.deepEqual((await host.platform.start([preinstalledEntry(host.platform, definition)])).running, [BUILT_IN]);
     assert.ok(client);
     assert.equal(await client.invoke(DEPENDENCY, {}), "dependency", "a real non-host provider owns this declared dependency");
     assert.equal(await client.invoke({ ...DEPENDENCY, provider_id: DEPENDENCY_PROVIDER }, {}), "dependency", "an exact owner pin stays usable");

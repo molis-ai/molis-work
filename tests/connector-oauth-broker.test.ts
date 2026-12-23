@@ -1,3 +1,4 @@
+import "./fixtures/host-provisions-source.js";
 import { oauthHost } from "./fixtures/connector-oauth-home.js";
 import { connectorControl } from "./fixtures/connector-control.js";
 import assert from "node:assert/strict";
@@ -8,9 +9,8 @@ import { join } from "node:path";
 import test from "node:test";
 import ts from "typescript";
 import { createOAuthBroker, type BrokerEnv } from "../apps/local-host/cloudflare/worker.ts";
-import { startApiOAuth, completeApiOAuth, resolveApiOAuthToken } from "../apps/local-host/src/connectors/oauth.ts";
-import { connectorProtocolSecrets } from "../apps/local-host/src/connectors/store.ts";
-import { connectorMethodsOf } from "../apps/local-host/src/host-connector-methods.ts";
+import { completeApiOAuth, connectorMethodsOf, startApiOAuth } from "@molis-ai/molis-work-service-connectors";
+import { connectorProtocolSecrets, resolveApiOAuthToken } from "@molis-ai/molis-work-service-connectors/testing";
 import { builtinIntegrationDeclarations } from "../apps/local-host/src/integration-registry.ts";
 import { installHostUiText } from "../apps/local-host/src/ui-text-provider.ts";
 
@@ -104,7 +104,7 @@ test("broker binds loopback callback and host PKCE, exchanges once, and wraps re
 test("broker rejects unsafe callbacks, expiry, tampering and hides provider failures", async () => {
   const f = setup();
   for (const url of ["https://attacker.test/callback", "http://127.0.0.1:4257/other", "http://localhost:80" + new URL(returnUri).pathname, returnUri + "?next=evil", "http://user@127.0.0.1:4257" + new URL(returnUri).pathname]) {
-    assert.equal((await f.start({ return_uri: url })).error, "authorization_unavailable");
+    assert.deepEqual(await f.start({ return_uri: url }), { error: "authorization_unavailable", text_key: "workbench.connectors.error.authorization-incomplete" });
   }
   const { code, authorize } = await f.ticket();
   const bad = await f.request("/callback?state=invalid&code=provider-code");
@@ -113,7 +113,10 @@ test("broker rejects unsafe callbacks, expiry, tampering and hides provider fail
   assert.equal(new URL(denied.headers.get("location")!).searchParams.get("error"), "access_denied");
   f.reject();
   const failure = await f.request("/token", { service_id: "asana", grant_type: "authorization_code", code, code_verifier: verifier });
-  assert.equal(failure.status, 400); assert.doesNotMatch(await failure.text(), /SECRET-UPSTREAM-BODY|server-only-secret/);
+  assert.equal(failure.status, 400);
+  const body = await failure.text();
+  assert.doesNotMatch(body, /SECRET-UPSTREAM-BODY|server-only-secret/);
+  assert.deepEqual(JSON.parse(body), { error: "provider_rejected", text_key: "workbench.connectors.error.token-refused" });
   f.advance(121_000);
   assert.equal((await f.request("/token", { service_id: "asana", grant_type: "authorization_code", code, code_verifier: verifier })).status, 400);
   assert.equal(f.calls.length, 1);
@@ -129,7 +132,7 @@ test("R7 a broker deployed without a known release profile serves nothing and na
     for (const path of ["/health", "/providers"]) {
       const response = await f.request(path);
       assert.equal(response.status, 503, `${path} ${profile}`);
-      assert.deepEqual(await response.json(), { error: "not_configured", missing: "MOLIS_WORK_RELEASE_PROFILE" });
+      assert.deepEqual(await response.json(), { error: "not_configured", missing: "MOLIS_WORK_RELEASE_PROFILE", text_key: "common.error.unavailable" });
     }
     const started = await f.request("/start", { service_id: "asana", return_uri: returnUri, state: localState, code_challenge: challenge });
     assert.equal(started.status, 503);
@@ -141,6 +144,7 @@ test("broker enforces request limits before any upstream authorization exchange"
   const f = setup(); f.env.AUTH_RATE_LIMITER = { limit: async () => ({ success: false }) };
   const denied = await f.request("/start", { service_id: "asana", return_uri: returnUri, state: localState, code_challenge: challenge });
   assert.equal(denied.status, 429); assert.equal(denied.headers.get("retry-after"), "60");
+  assert.deepEqual(await denied.json(), { error: "rate_limited", text_key: "common.error.rate-limited" });
   assert.equal(f.calls.length, 0);
 });
 

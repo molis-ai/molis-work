@@ -1,38 +1,20 @@
-import { CATALOG_DIRECTORY, catalogTitleKey } from "./catalog-directory.js";
-import { colorSample, paletteIntro, studioLinks, studioOverview } from "./catalog-studio.js";
-import { chapterIcons, stylePreview, topicNav, welcomeSteps } from "./catalog-gallery.js";
-import { GALLERY_STYLES } from "./catalog-gallery-styles.js";
-import { STUDIO_STYLES } from "./catalog-studio-styles.js";
-import { renderCatalogExamples } from "./catalog-examples.js";
-import { escapeHtml, icon, renderButton, renderDirectoryRow, renderStatusMark, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { CATALOG_PRIMITIVE_STYLES, ICON_LIBRARY, SKILL_PACK_STYLES, BASELINE_SPEC, baselineToken, renderProjectMonogram, MW_ACTION_TONES, MW_CONTENT_MARKS, MW_CONTENT_SURFACES, MW_HUES, MW_STATUS_TONES, MW_SURFACES, MW_TYPE_TONES, type MwContentMarkId, type MwHueId, renderBarContext, renderBarStatus, renderBrief, renderBriefFocus, renderBriefRecent, renderBriefSection, renderBriefStatus, renderCaption, renderFileGroup, renderFileRow, renderProgressTrack, renderSteps, renderWordmark, COMPOSER_STYLES, PRESENTATION_FORM_STYLES, DIFF_VIEW_STYLES, LIST_STAGE_STYLES, RESTING_STATE_STYLES, STAGE_DETAIL_BAR_STYLES, NOTICE_STYLES, CHART_STYLES, COMPOSITION_STYLES } from "@molis-ai/molis-work-design-system";
-import { renderStateRingCatalog } from "./status-ring-catalog.js";
-import { mark, resolveCatalogSay, section, specimen, type CatalogSay } from "./catalog-parts.js";
-import { CATALOG_CLIENT_SCRIPT } from "./board-clients.js";
-import { choiceSection, composeSection } from "./catalog-compose.js";
-import { advancedFieldSection, badgeSection, buttonSection, severityGridSection, calendarSection, feedbackSection, fieldSection, formSection, groupsSection, menuSection, overlaySection, separatorSection, tabsSection } from "./catalog-controls.js";
-import { directorySection, layoutSection } from "./catalog-layout.js";
-import { COMPOSER_BOARD_STYLES, commandsSection, composerSection, menuDescSection, micSection } from "./catalog-composer.js";
-import { fieldWashSection, keepEditsSections, KEEP_EDITS_BOARD_STYLES } from "./catalog-keep-edits.js";
-import { noteSection, sourceLadderSection } from "./catalog-source-ladder.js";
-import { buttonGroupSection, CATALOG_PATTERN_STYLES, dataTableSection, dropZoneSection, rowsSection, statSection, tagInputSection } from "./catalog-patterns.js";
-import { lookSections } from "./catalog-appearance.js";
-import { APPEARANCE_BOARD_STYLES } from "./catalog-appearance-styles.js";
-import { PRESENTATION_BOARD_STYLES, presentationSection, type CatalogPresentationPlugin } from "./catalog-presentation.js";
+import { CATALOG_DIRECTORY, catalogTitleKey, mark, resolveCatalogSay, section, specimen, type CatalogSay } from "./catalog-parts.js";
+import { colorSample, paletteIntro, studioLinks, studioOverview, STUDIO_STYLES } from "./catalog-studio.js";
+import { chapterIcons, stylePreview, topicNav, welcomeSteps, GALLERY_STYLES } from "./catalog-gallery.js";
+import { renderCatalogExamples, CATALOG_CLIENT_SCRIPT } from "./catalog-examples.js";
+import { RECURRENCE_EDITOR_STYLES, escapeHtml, icon, renderButton, renderDirectoryRow, renderStatusMark, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { CATALOG_PRIMITIVE_STYLES } from "./catalog-primitives.js";
+import { TASK_BOARD_STYLES, WORKSPACE_FRAME_STYLES, ICON_LIBRARY, SKILL_PACK_STYLES, BASELINE_SPEC, baselineToken, renderProjectMonogram, MW_ACTION_TONES, MW_CONTENT_MARKS, MW_CONTENT_SURFACES, MW_HUES, MW_STATUS_TONES, MW_SURFACES, MW_TYPE_TONES, type MwContentMarkId, type MwHueId, renderBarContext, renderBarStatus, renderBrief, renderBriefFocus, renderBriefRecent, renderBriefSection, renderBriefStatus, renderCaption, renderFileGroup, renderFileRow, renderProgressTrack, renderSteps, renderWordmark, CAPSULE_COMPOSER_STYLES, COMPOSER_STYLES, PRESENTATION_FORM_STYLES, DIFF_VIEW_STYLES, LIST_STAGE_STYLES, RESTING_STATE_STYLES, STAGE_DETAIL_BAR_STYLES, NOTICE_STYLES, CHART_STYLES, COMPOSITION_STYLES } from "@molis-ai/molis-work-design-system";
+import { renderStateRingCatalog, RING_STATE_KEY } from "./status-ring-catalog.js";
+import { choiceSection, composeSection, advancedFieldSection, badgeSection, buttonSection, severityGridSection, calendarSection, feedbackSection, fieldSection, formSection, groupsSection, menuSection, overlaySection, separatorSection, tabsSection, noteSection, sourceLadderSection, CATALOG_USAGE } from "./catalog-controls.js";
+import { directorySection, layoutSection, COMPOSITION_BOARD_STYLES, compositionBudgetSection, compositionLevelsSection, compositionSection, compositionSettingsSection, detailBarSection, dimmedRowsSection, listStageSection, reflowSection, selectionBarSection, STAGE_BOARD_STYLES, widthsSection, windowBlurSection } from "./catalog-layout.js";
+import { COMPOSER_BOARD_STYLES, commandsSection, composerSection, menuDescSection, micSection, LANGUAGE_BOARD_STYLES, languageSection, motionGrammarSpecimens, pairingSection, zonesSection, CODING_BASICS_BOARD_STYLES, codingBasicsSection } from "./catalog-language.js";
+import { fieldWashSection, keepEditsSections, KEEP_EDITS_BOARD_STYLES, SKILL_SELECTION_BOARD_STYLES, skillLineSection, skillWhySection, itemChoiceSection, itemDetailsSection, listDetailSection, statusLinkSection, CAPABILITY_PACK_BOARD_STYLES, askRowSection, cellGridSection, detailTrailSection, iconCountsSection, itemGroupSection, leaveBarSection, nowBlockSection, placeholderListSection, replayGridSection, saveBarSection, stateRowsSection, stickyDetailSection, textCountSection, usageSection } from "./catalog-skill-packs.js";
+import { buttonGroupSection, CATALOG_PATTERN_STYLES, dataTableSection, dropZoneSection, rowsSection, statSection, tagInputSection, WORK_RECORDS_BOARD_STYLES, categoryBarSection, kindMarkSection, HOME_PAGE_ADOPTION_BOARD_STYLES, homePageAdoptionSections } from "./catalog-patterns.js";
+import { lookSections, APPEARANCE_BOARD_STYLES } from "./catalog-appearance.js";
+import { PRESENTATION_BOARD_STYLES, presentationSection, type CatalogPresentationPlugin, RECOVERY_BOARD_STYLES, recoverySections, contentStatesSection, diffSection, DISPLAY_BOARD_STYLES, overflowSection, chartsSection, NOTICE_BOARD_STYLES, notificationsSection } from "./catalog-display.js";
 import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
-import { SKILL_SELECTION_BOARD_STYLES, skillLineSection, skillWhySection } from "./catalog-skill-selection.js";
-import { itemChoiceSection, itemDetailsSection, listDetailSection, statusLinkSection } from "./catalog-skill-packs.js";
-import { CAPABILITY_PACK_BOARD_STYLES, askRowSection, cellGridSection, detailTrailSection, iconCountsSection, itemGroupSection, leaveBarSection, nowBlockSection, placeholderListSection, replayGridSection, saveBarSection, stateRowsSection, stickyDetailSection, textCountSection, usageSection } from "./catalog-capability-packs.js";
-import { WORK_RECORDS_BOARD_STYLES, categoryBarSection, kindMarkSection } from "./catalog-work-records.js";
-import { LANGUAGE_BOARD_STYLES, languageSection, motionGrammarSpecimens, pairingSection, zonesSection } from "./catalog-language.js";
-import { RECOVERY_BOARD_STYLES, recoverySections } from "./catalog-recovery.js";
-import { CODING_BASICS_BOARD_STYLES, codingBasicsSection } from "./catalog-coding-basics.js";
-import { HOME_PAGE_ADOPTION_BOARD_STYLES, homePageAdoptionSections } from "./catalog-home-page-adoption.js";
-import { CATALOG_USAGE } from "./catalog-usage.js";
-import { contentStatesSection, diffSection, DISPLAY_BOARD_STYLES, overflowSection } from "./catalog-display.js";
-import { chartsSection, NOTICE_BOARD_STYLES, notificationsSection } from "./catalog-notices.js";
-import { COMPOSITION_BOARD_STYLES, compositionBudgetSection, compositionLevelsSection, compositionSection, compositionSettingsSection } from "./catalog-composition.js";
-import { detailBarSection, dimmedRowsSection, listStageSection, reflowSection, selectionBarSection, STAGE_BOARD_STYLES, widthsSection, windowBlurSection } from "./catalog-stage.js";
+import { TRANSFER_BOARD_STYLES, transferSection, recordTabsSection, residentBarSection, sideColumnSection, taskBoardSection, textDirectorySection, WORKSPACE_BOARD_STYLES, workspaceFrameSection } from "./catalog-workspace.js";
 
 /** The baseline's UI catalog components (`BASELINE_SPEC.components`): the board lists one entry per kind. */
 const CATALOG_COMPONENTS = BASELINE_SPEC.components;
@@ -125,7 +107,7 @@ const ICON_GROUP_KEY = {
 
 
 /** The board's chapters, in the order a designer reads it: the language, what it is made of, how it moves and shows, then what is built from it. */
-export const CATALOG_CHAPTER_IDS = ["language", "composition", "icons", "controls", "feedback", "lists", "motion", "display", "patterns", "platform", "shell"] as const;
+export const CATALOG_CHAPTER_IDS = ["language", "composition", "icons", "controls", "feedback", "lists", "motion", "display", "patterns", "platform", "workspace"] as const;
 export type CatalogChapterId = typeof CATALOG_CHAPTER_IDS[number];
 const CHAPTER_TITLES = {
   language: "workbench.catalog-board.ds.chapter-language",
@@ -138,7 +120,7 @@ const CHAPTER_TITLES = {
   display: "workbench.catalog-board.ds.chapter-display",
   patterns: "workbench.catalog-board.ds.chapter-patterns",
   platform: "workbench.catalog-board.ds.chapter-platform",
-  shell: "workbench.catalog-board.ds.chapter-shell",
+  workspace: "workbench.catalog-board.ds.chapter-workspace",
 } as const;
 const CHAPTER_SUMMARIES = {
   language: "workbench.catalog-board.ds.chapter-language-summary",
@@ -151,7 +133,7 @@ const CHAPTER_SUMMARIES = {
   display: "workbench.catalog-board.ds.chapter-display-summary",
   patterns: "workbench.catalog-board.ds.chapter-patterns-summary",
   platform: "workbench.catalog-board.ds.chapter-platform-summary",
-  shell: "workbench.catalog-board.ds.chapter-shell-summary",
+  workspace: "workbench.catalog-board.ds.chapter-workspace-summary",
 } as const;
 /** Which page of the board is drawn: the overview, one chapter, or every chapter on one page. */
 export type CatalogPage = CatalogChapterId | "overview" | "all";
@@ -178,7 +160,7 @@ function catalogEntries(html: string): CatalogEntry[] {
   return starts.map((match, at) => {
     const part = html.slice(match.index, starts[at + 1]?.index ?? html.length).trimEnd();
     const heading = /<h2[^>]*>([\s\S]*?)<\/h2>/u.exec(part)?.[1]?.replace(/<[^>]+>/gu, "").trim();
-    if (!heading) throw new Error(`组件板的 ${match[1]} 一节没有标题。`);
+    if (!heading) throw new Error(`Board section ${match[1]} has no heading`);
     return { id: match[1]!, title: heading, html: part };
   });
 }
@@ -294,7 +276,7 @@ function typefaceSection(say: CatalogSay): string {
   </div>`);
 }
 
-/** Soft Workbench space, depth, corners, motion and the few moments that get one. */
+/** Pure Studio (`pure-studio@1`) space, depth, corners, motion and the few moments that get one. */
 function craftSection(say: CatalogSay): string {
   const lifts = [
     ["--sheet-shadow", say("workbench.catalog-board.ds.craft-lift-sheet")],
@@ -525,7 +507,7 @@ function platformFeedbackSection(say: CatalogSay): string {
       <label class="mw-check-row" style="min-height:44px;align-items:center"><span class="mw-switch"><input type="checkbox" data-fb-opt-fail><span class="mw-switch__track"></span></span><span>${escapeHtml(say("workbench.catalog-board.ds.pfb-opt-fail"))}</span></label>
     </div>`)}
     ${specimen(escapeHtml(say("workbench.catalog-board.ds.pfb-spec-ring-danger")), `<div class="mw-catalog__row">
-      <span class="mw-catalog__row" style="gap:6px"><svg class="mw-state-ring" data-mw-state="running" data-fb-ring-demo aria-hidden="true"></svg><span data-fb-ring-label>running</span></span>
+      <span class="mw-catalog__row" style="gap:6px"><svg class="mw-state-ring" data-mw-state="running" data-fb-ring-demo aria-hidden="true"></svg><span data-fb-ring-label>${escapeHtml(say(RING_STATE_KEY.running))}</span></span>
       ${renderButton({ label: say("workbench.catalog-board.ds.pfb-ring-next"), variant: "secondary", size: "sm", attrs: { "data-fb-ring-next": "" } })}
       ${renderButton({ label: say("workbench.catalog-board.ds.pfb-confirm-danger"), variant: "danger", size: "sm", attrs: { "data-fb-confirm-danger": "" } })}
       <input type="date" data-mw-date value="2026-11-21" style="width:156px" aria-label="${escapeHtml(say("workbench.catalog-board.ds.pfb-date-aria"))}">
@@ -541,10 +523,11 @@ function platformFeedbackSection(say: CatalogSay): string {
         </footer>
       </form>
     </dialog>`)}
+    ${specimen(escapeHtml(say("workbench.catalog-board.ds.pfb-spec-repeat")), `<div style="width:min(360px,100%)" data-catalog-recurrence></div>`)}
   </div>`);
 }
 
-const CATALOG_EXTRA_STYLES = `
+const CATALOG_EXTRA_STYLES = `${RECURRENCE_EDITOR_STYLES}
   .mw-catalog { grid-template-columns: 200px minmax(0, 1fr); }
   .mw-catalog > .mw-catalog__chapter, .mw-catalog > .mw-catalog__overview { grid-column: 2; min-width: 0; max-width: 1040px; }
   .mw-catalog > .mw-catalog__chapter { scroll-margin-top: 24px; }
@@ -609,7 +592,7 @@ export function renderPrimitiveCatalog(options: CatalogOptions = {}): string {
     : drawn.map(chapter => `${chapterHead(chapter, say, page !== "all")}\n${chapter.entries.map(entry => page === "all" ? drawEntry(entry, say) : galleryEntry(entry, say)).join("\n")}`).join("\n");
   return `<div class="mw-catalog" data-catalog-page="${page}">
     ${catalogIndex(chapters, page, say, href)}
-    <style>${CATALOG_PRIMITIVE_STYLES}${CATALOG_EXTRA_STYLES}${COMPOSER_STYLES}${CATALOG_PATTERN_STYLES}${COMPOSER_BOARD_STYLES}${KEEP_EDITS_BOARD_STYLES}${APPEARANCE_BOARD_STYLES}${SKILL_PACK_STYLES}${SKILL_SELECTION_BOARD_STYLES}${CAPABILITY_PACK_BOARD_STYLES}${WORK_RECORDS_BOARD_STYLES}${LANGUAGE_BOARD_STYLES}${RECOVERY_BOARD_STYLES}${CODING_BASICS_BOARD_STYLES}${HOME_PAGE_ADOPTION_BOARD_STYLES}${DISPLAY_BOARD_STYLES}${DIFF_VIEW_STYLES}${STAGE_DETAIL_BAR_STYLES}${LIST_STAGE_STYLES}${RESTING_STATE_STYLES}${STAGE_BOARD_STYLES}${NOTICE_STYLES}${CHART_STYLES}${NOTICE_BOARD_STYLES}${COMPOSITION_STYLES}${COMPOSITION_BOARD_STYLES}${options.presentationLocale ? PRESENTATION_FORM_STYLES + PRESENTATION_BOARD_STYLES : ""}${STUDIO_STYLES}${GALLERY_STYLES}</style>
+    <style>${CATALOG_PRIMITIVE_STYLES}${CATALOG_EXTRA_STYLES}${COMPOSER_STYLES}${CAPSULE_COMPOSER_STYLES}${CATALOG_PATTERN_STYLES}${COMPOSER_BOARD_STYLES}${KEEP_EDITS_BOARD_STYLES}${APPEARANCE_BOARD_STYLES}${SKILL_PACK_STYLES}${SKILL_SELECTION_BOARD_STYLES}${CAPABILITY_PACK_BOARD_STYLES}${WORK_RECORDS_BOARD_STYLES}${LANGUAGE_BOARD_STYLES}${RECOVERY_BOARD_STYLES}${CODING_BASICS_BOARD_STYLES}${HOME_PAGE_ADOPTION_BOARD_STYLES}${DISPLAY_BOARD_STYLES}${DIFF_VIEW_STYLES}${STAGE_DETAIL_BAR_STYLES}${LIST_STAGE_STYLES}${RESTING_STATE_STYLES}${STAGE_BOARD_STYLES}${NOTICE_STYLES}${CHART_STYLES}${NOTICE_BOARD_STYLES}${COMPOSITION_STYLES}${COMPOSITION_BOARD_STYLES}${TASK_BOARD_STYLES}${WORKSPACE_FRAME_STYLES}${WORKSPACE_BOARD_STYLES}${TRANSFER_BOARD_STYLES}${options.presentationLocale ? PRESENTATION_FORM_STYLES + PRESENTATION_BOARD_STYLES : ""}${STUDIO_STYLES}${GALLERY_STYLES}</style>
     ${body}
   </div>
   <script>${CATALOG_CLIENT_SCRIPT}</script>`;
@@ -634,11 +617,11 @@ function catalogChapters(options: CatalogOptions, say: CatalogSay): { chapters: 
     controls: () => [buttonSection(say), buttonGroupSection(say), choiceSection(say), fieldSection(say), groupsSection(say), advancedFieldSection(say), tagInputSection(say), formSection(say), dropZoneSection(say), composerSection(say, options.delivery), commandsSection(say, options.delivery), calendarSection(say), tabsSection(say), separatorSection(say)],
     feedback: () => [feedbackSection(say), platformFeedbackSection(say), keepEditsSections(say), noteSection(say), sourceLadderSection(say), overlaySection(say), menuSection(say), menuDescSection(say, options.delivery), leaveBarSection(say), notificationsSection(say)],
     lists: () => [directorySection(say), rowsSection(say), itemChoiceSection(say), itemDetailsSection(say), listDetailSection(say), listStageSection(say), selectionBarSection(say), detailBarSection(say), dimmedRowsSection(say), statusLinkSection(say), nowBlockSection(say), itemGroupSection(say), cellGridSection(say), detailTrailSection(say), stateRowsSection(say), stickyDetailSection(say), categoryBarSection(say), dataTableSection(say), layoutSection(say)],
-    motion: () => [motionSection(say), reflowSection(say), fieldWashSection(say)],
-    display: () => [contentStatesSection(say), overflowSection(say), widthsSection(say), windowBlurSection(say), statSection(say), usageSection(say), chartsSection(say), textCountSection(say), diffSection(say), options.presentationLocale ? presentationSection(options.presentationLocale, options.presentationPlugins) : ""],
+    motion: () => [motionSection(say), transferSection(say), reflowSection(say), fieldWashSection(say)],
+    display: () => [contentStatesSection(say), overflowSection(say), widthsSection(say), windowBlurSection(say), statSection(say), usageSection(say), chartsSection(say), textCountSection(say), diffSection(say), options.presentationLocale ? presentationSection(options.presentationLocale, say, options.presentationPlugins) : ""],
     patterns: () => [arrivalSection(say), composeSection(say), recoverySections(say), codingBasicsSection(say), homePageAdoptionSections(say), saveBarSection(say), replayGridSection(say), askRowSection(say), placeholderListSection(say), skillLineSection(say), skillWhySection(say)],
     platform: () => [renderCatalogExamples(section, say), connectionCardLink()],
-    shell: () => [],
+    workspace: () => [workspaceFrameSection(say), taskBoardSection(say), recordTabsSection(say), textDirectorySection(say), sideColumnSection(say), residentBarSection(say)],
   };
   const directory = CATALOG_CHAPTER_IDS.map(id => {
     const extras = host.filter(part => part.chapter === id);
@@ -654,14 +637,14 @@ function catalogChapters(options: CatalogOptions, say: CatalogSay): { chapters: 
     const entries = selected ? catalogEntries([...core[id](), ...extras.map(part => part.render())].join("\n"))
       : labels.map(label => ({ id: label.id, title: escapeHtml(label.title), html: "" }));
     if (page === "all" && (entries.length !== labels.length || entries.some((entry, i) => entry.id !== labels[i]!.id))) {
-      throw new Error(`组件板 ${id} 目录与正文不一致。`);
+      throw new Error(`Board contents do not match section ${id}`);
     }
     return { id, title: say(CHAPTER_TITLES[id]), summary: say(CHAPTER_SUMMARIES[id]), entries };
   });
   if (page === "all") {
     const specimens = new Set(chapters.flatMap(chapter => chapter.entries).flatMap(entry => [...entry.html.matchAll(/data-primitive="([^"]+)"/gu)].map(([, id]) => id)));
     for (const kind of PRIMITIVE_CATALOG_IDS) {
-      if (!specimens.has(kind)) throw new Error(`组件板缺少 ${kind} 的标本。`);
+      if (!specimens.has(kind)) throw new Error(`Missing board specimen for ${kind}`);
     }
   }
   return { chapters, page };

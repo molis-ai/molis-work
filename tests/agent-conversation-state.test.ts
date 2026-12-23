@@ -1,0 +1,694 @@
+import { createHash, randomUUID } from "node:crypto";
+import { createRequire } from "node:module";
+import assert from "node:assert/strict";
+import test, { type TestContext } from "node:test";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
+import { DEFAULT_AGENT_EXECUTION_REMINDERS } from "@molis-ai/molis-work-contracts/services/agent-execution-reminders";
+import { AgentHost, AgentReviewQueue, COORDINATION_PROMPTS, createPrologueNodeAdapter, modelDispatch } from "@molis-ai/molis-work-service-agent-host";
+import type { AgentRunRef, AgentSessionRef, AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
+import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { reviewDecisionStorage } from "./fixtures/review-decision-storage.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
+import { codingPrompts, registeredCodingPrompts } from "./fixtures/shipped-prompts.js";
+import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
+import { resolvedPrompt } from "./fixtures/agent-prompts.js";
+import { until } from "./fixtures/prologue-reviewed-tool.js";
+
+const requireSdk = createRequire(new URL("../horizontal/agent-host/package.json", import.meta.url));
+const { createNodeHost } = await import(requireSdk.resolve("@prologue/sdk/node"));
+const { createRuntime } = await import(requireSdk.resolve("@prologue/sdk"));
+
+type Adapter = Awaited<ReturnType<typeof createPrologueNodeAdapter>>;
+type Call = { name: string; input: Record<string, unknown> };
+/** What the model sees and answers: a tool call, or the round's reply. */
+type Turn = (seen: string, at: { board: string; version: number }) => Call | string | Promise<Call | string>;
+
+const response = (answer: Call | string) => {
+  const events: string[] = [], emit = (type: string, value: object) => events.push(`event: ${type}\ndata: ${JSON.stringify({ type, ...value })}\n\n`);
+  const tool = typeof answer === "string" ? undefined : answer;
+  emit("message_start", { message: { id: "fixture", type: "message", role: "assistant", model: "fixture", content: [], usage: { input_tokens: 30, output_tokens: 0 } } });
+  if (tool) emit("content_block_start", { index: 0, content_block: { type: "tool_use", id: "call-" + randomUUID(), name: tool.name, input: tool.input } });
+  else { emit("content_block_start", { index: 0, content_block: { type: "text", text: "" } }); emit("content_block_delta", { index: 0, delta: { type: "text_delta", text: answer } }); }
+  emit("content_block_stop", { index: 0 }); emit("message_delta", { delta: { stop_reason: tool ? "tool_use" : "end_turn" }, usage: { output_tokens: 8 } }); emit("message_stop", {});
+  return new Response(events.join(""), { headers: { "content-type": "text/event-stream" } });
+};
+
+/** A conversation of some plugin with the board's tools, whose model answers from `script`, one entry per model call. */
+async function conversation(t: TestContext, script: Turn[], manifest = codingAgentManifest) {
+  const root = await mkdtemp(join(tmpdir(), "molis-conversation-state-")), home = await mkdtemp(join(tmpdir(), "molis-conversation-state-home-"));
+  const seen: string[] = [];
+  const endpoint = await loopbackModel(t, async (_url, init) => {
+    const body = init.body, text = JSON.stringify(JSON.parse(body));
+    seen.push(text);
+    const at = [...text.matchAll(/board ([\w-]+) at version (\d+)/g)].sort((a, b) => Number(a[2]) - Number(b[2])).at(-1);
+    const turn = script.shift();
+    assert.ok(turn, "the model was asked more often than the script answers");
+    return response(await turn(text, { board: at?.[1] ?? "", version: Number(at?.[2] ?? 0) }));
+  });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() });
+  const open = () => createPrologueNodeAdapter({
+    budgets: DEFAULT_ASSISTANT_BUDGETS, permissions: testPermissionService(), boardPermission: sameProjectBoards,
+    app: { appId: "0f5d2b0e-6f0c-4c53-9c0b-7d2f5c0a4a11", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint, model: "fixture", credential_ref: "fixture" }),
+    resolveCredential: () => "test-only",
+  });
+  const owner = { project_id: "project", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" };
+  const prompts = await registeredCodingPrompts(home, owner.plugin_id);
+  const at = { adapter: await open(), host: new AgentHost({ prompts, permissions: testPermissionService() }) };
+  at.host.register(at.adapter);
+  t.after(async () => { await at.adapter.close(); await Promise.all([rm(root, { recursive: true, force: true }), rm(home, { recursive: true, force: true })]); });
+  const session = await at.adapter.createSession({ ...owner, title: "志愿者提醒" });
+  return { at, queue, session, seen, owner,
+    async restart() {
+      await at.adapter.close();
+      at.adapter = await open();
+      at.host = new AgentHost({ prompts, permissions: testPermissionService() });
+      at.host.register(at.adapter);
+    },
+    start: async (task: string, where: AgentSessionRef = session, extra: object = {}, authority: object = {}) => (await at.host.start("prologue",
+      { ...owner, session: where, directory: { canonical_path: root, realpath_verified: true }, role_id: "builder", task, ...extra },
+      { manifest, prompts: codingPrompts, authorizedDirectories: [root], ...authority })).ref };
+}
+const ended = (adapter: Adapter, run: AgentRunRef) => until(async () => {
+  const view = await adapter.read(run);
+  return ["completed", "failed", "stopped", "cancelled"].includes(view.phase) ? view : undefined;
+});
+const openTask = (id: string, title: string): Call => ({ name: "board-open", input: { id, title, onFailure: "block-for-human" } });
+const finish = (node: string): Turn => (_seen, at) => ({ name: "board-report", input: { ...at, node, state: "succeeded", note: "核对过" } });
+
+test("a goal keeps the round going until the tasks opened for it are finished, whatever the model says and whatever else is on the board", { timeout: 60_000 }, async t => {
+  const c = await conversation(t, [
+    // A task from before the goal stays unfinished: it must not hold the goal back.
+    () => openTask("old", "以前没做完的事"), () => "先放着。",
+    () => openTask("draft", "写提醒"), () => "已经全部完成！", finish("draft"), () => "写好了。",
+  ]);
+  await ended(c.at.adapter, await c.start("先开个头"));
+  await c.at.adapter.conversation!.setGoal(c.session, { description: "  写好志愿者提醒\n发给全部人  " });
+  assert.deepEqual((await c.at.adapter.conversation!.read(c.session)).goal, { description: "  写好志愿者提醒\n发给全部人  ", state: "open" });
+
+  const done = await ended(c.at.adapter, await c.start("开始吧"));
+  assert.equal(done.phase, "completed", done.stop_reason);
+  assert.match(c.seen[2]!, /写好志愿者提醒\\+n发给全部人/, "the round is told the goal in the person's words");
+  assert.match(c.seen[4]!, /Not done yet/, "saying it is finished does not end the round while its task is open");
+  assert.equal((await c.at.adapter.conversation!.read(c.session)).goal?.state, "met");
+  assert.equal((await c.at.adapter.conversationBoard!.read(c.session)).tasks.find(task => task.id === "old")?.state, "running");
+});
+
+test("tasks that wait for the person let the round end while the goal stays open, and ending the conversation puts it down", { timeout: 60_000 }, async t => {
+  const c = await conversation(t, [
+    () => openTask("ask", "定发送名单"), (_seen, at) => ({ name: "board-report", input: { ...at, node: "ask", state: "blocked", note: "要你定名单" } }), () => "等你定名单。",
+  ]);
+  await c.at.adapter.conversation!.setGoal(c.session, { description: "发出提醒" });
+  const done = await ended(c.at.adapter, await c.start("开始吧"));
+  assert.equal(done.phase, "completed", done.stop_reason);
+  assert.equal((await c.at.adapter.conversation!.read(c.session)).goal?.state, "open");
+  // Ending the conversation puts the goal down with its tasks.
+  await c.at.adapter.sessionLifecycle!.end(c.session);
+  assert.equal((await c.at.adapter.conversation!.read(c.session)).goal, undefined);
+});
+
+test("a plugin's own check is asked only once the goal's tasks are finished, and its answer decides", { timeout: 60_000 }, async t => {
+  const asked: Array<{ reference: unknown; input: { goal: unknown; board: { tasks: unknown[] } } }> = [], answers = ["continue", "met"];
+  const manifest = { ...codingAgentManifest, conversation_board: { goal_verifier_action: "fixture.verify-goal" } };
+  const c = await conversation(t, [
+    () => openTask("draft", "写提醒"), () => "写完了。", finish("draft"), () => "好了。", () => "补上了电话。",
+  ], manifest);
+  await c.at.adapter.conversation!.setGoal(c.session, { description: "写好提醒，要有电话" });
+  const actions = async () => ({ discover: async () => [], discoverOne: async () => undefined,
+    invoke: async (reference: unknown, input: never) => { asked.push({ reference, input }); return { status: answers.shift() }; } });
+  const done = await ended(c.at.adapter, await c.start("开始吧", c.session, {}, { actions }));
+  assert.equal(done.phase, "completed", done.stop_reason);
+  assert.equal(asked.length, 2, "not asked while the task was open");
+  assert.deepEqual(asked[0]!.reference, { capability_id: "fixture.verify-goal", provider_id: c.owner.plugin_id });
+  assert.deepEqual(asked[0]!.input.goal, { description: "写好提醒，要有电话" });
+  assert.equal(asked[0]!.input.board.tasks.length, 1);
+  assert.deepEqual(done.turns.filter(turn => turn.kind === "assistant").map(turn => turn.text), ["写完了。", "好了。", "补上了电话。"], "each reply stands by itself");
+  assert.equal((await c.at.adapter.conversation!.read(c.session)).goal?.state, "met");
+});
+
+const plan = { source: { version_uuid: randomUUID() }, title: "写志愿者提醒",
+  steps: [{ id: "step-1", title: "写提醒", acceptance: "提醒写好" }, { id: "step-2", title: "发出去", acceptance: "发给全部志愿者" }] };
+const withPlan = { execution_plan: plan, text_materials: [{ material_id: "plan", source_version_uuid: plan.source.version_uuid, title: plan.title, text: JSON.stringify(plan) }] };
+
+test("a conversation goes on in a fresh session with its board, goal, pause and history, and keeps them across a restart", { timeout: 90_000 }, async t => {
+  const c = await conversation(t, [
+    () => ({ name: "board-open", input: { node: "plan-1.step-1" } }), finish("plan-1.step-1"), () => ({ name: "board-open", input: { node: "plan-1.step-2" } }),
+    (_seen, at) => ({ name: "board-report", input: { ...at, node: "plan-1.step-2", state: "blocked", note: "等名单" } }), () => "第一步好了，第二步等名单。",
+    () => "接着看。",
+  ]);
+  const { adapter } = c.at;
+  await adapter.conversation!.setGoal(c.session, { description: "发出提醒" });
+  await adapter.conversation!.setStepPause(c.session, "ask_before_next_step");
+  const first = await c.start("志愿者提醒要写得短", c.session, withPlan);
+  const review = await until(() => c.queue.list("project", "pending")[0]);
+  await c.queue.respond({ review_id: review.review_id, version: review.reference.version, decision: "approve", actor_id: "user" });
+  await ended(adapter, first);
+
+  const next = await adapter.conversation!.continue(c.session);
+  assert.notEqual(next.session_id, c.session.session_id);
+  assert.deepEqual(await adapter.conversation!.continue(c.session), next, "asked again, it is the same session");
+  assert.equal((await adapter.sessionLifecycle!.read(c.session)).view.state, "archived");
+  await c.restart();
+  const state = await c.at.adapter.conversation!.read(next);
+  assert.deepEqual(state, { session: next, continues: c.session, step_pause_mode: "ask_before_next_step", network: "on", goal: { description: "发出提醒", state: "open" } });
+  assert.deepEqual((await c.at.adapter.conversation!.read(c.session)).continued_by, next);
+
+  const board = await c.at.adapter.conversationBoard!.read(next);
+  assert.deepEqual(board.tasks.map(task => [task.title, task.state, task.holder?.kind === "session" && task.holder.relation]), [["写提醒", "done", "self"], ["发出去", "waiting", "self"]]);
+  // The session it went on from holds nothing any more: ending or deleting it leaves the conversation's board as it is, and it is not reopened.
+  const lifecycle = c.at.adapter.sessionLifecycle!;
+  assert.deepEqual(await lifecycle.end(c.session), { cancelled: [] });
+  assert.deepEqual(await lifecycle.remove(c.session), { cancelled: [] });
+  assert.deepEqual((await c.at.adapter.conversationBoard!.read(next)).tasks, board.tasks);
+  await assert.rejects(lifecycle.unarchive(c.session), { code: "agent.session_busy", text_key: "workbench.handoff.closed" });
+  await c.at.adapter.conversation!.closeGoal(next);
+  // The next plan is numbered after the one the earlier session left on the same board.
+  const run = await ended(c.at.adapter, await c.start("名单有了，重新列一下", next, withPlan));
+  assert.equal(run.phase, "completed", run.stop_reason);
+  assert.equal((await c.at.adapter.conversationBoard!.read(next)).tasks.length, 4);
+  assert.match(c.seen.at(-1)!, /Earlier in this conversation/);
+  // A project deleted later takes both sessions and the board with it.
+  await c.at.adapter.sessionLifecycle!.removeProject("project");
+  await assert.rejects(c.at.adapter.conversation!.read(next), { code: "agent.session_unknown" });
+});
+
+test("a conversation set to ask before each next step starts it only after the person's yes", { timeout: 90_000 }, async t => {
+  const second = () => ({ name: "board-open", input: { node: "plan-1.step-2" } });
+  const c = await conversation(t, [
+    // The first step follows from the person's own words, so nothing is asked; the second waits for them.
+    () => ({ name: "board-open", input: { node: "plan-1.step-1" } }), finish("plan-1.step-1"), second, second, () => "先停在这里。",
+    // The person starts a round: the step goes on without another question.
+    second, finish("plan-1.step-2"), () => "发好了。",
+  ]);
+  const { adapter } = c.at;
+  await adapter.conversation!.setGoal(c.session, { description: "发出提醒" });
+  await adapter.conversation!.setStepPause(c.session, "ask_before_next_step");
+  const run = await c.start("开始吧", c.session, withPlan);
+  const review = await until(() => c.queue.list("project", "pending")[0]);
+  assert.deepEqual(review.document, { kind: "step-continuation", finished: { cell_id: "plan-1.step-1", title: "写提醒" }, next: { cell_id: "plan-1.step-2", title: "发出去" } });
+  assert.equal((await adapter.conversationBoard!.read(c.session)).tasks[1]!.state, "queued", "nothing started while it asks");
+  await c.queue.respond({ review_id: review.review_id, version: review.reference.version, decision: "reject", actor_id: "user" });
+  const held = await ended(adapter, run);
+  assert.equal(held.phase, "completed", held.stop_reason);
+  assert.equal(c.queue.list("project", "pending").length, 0, "a no is not asked again in the same round");
+  assert.equal((await adapter.conversation!.read(c.session)).goal?.state, "open");
+
+  const done = await ended(adapter, await c.start("可以了，发吧", c.session, { continue_plan_of: run.run_id, ...withPlan }));
+  assert.equal(done.phase, "completed", done.stop_reason);
+  assert.equal((await adapter.conversation!.read(c.session)).goal?.state, "met");
+});
+
+test("one yes covers what the round takes up after that finished step: it is not asked again for the same one", { timeout: 60_000 }, async t => {
+  const c = await conversation(t, [() => openTask("draft", "写提醒"), finish("draft"), () => openTask("send", "发出去"), () => openTask("check", "核对名单"), () => "都开好了。"]);
+  await c.at.adapter.conversation!.setStepPause(c.session, "ask_before_next_step");
+  const run = await c.start("开始吧");
+  const review = await until(() => c.queue.list("project", "pending")[0]);
+  await c.queue.respond({ review_id: review.review_id, version: review.reference.version, decision: "approve", actor_id: "user" });
+  assert.equal((await ended(c.at.adapter, run)).phase, "completed");
+  assert.equal(c.queue.list("project").filter(row => row.document.kind === "step-continuation").length, 1, "asked once");
+});
+
+test("after a yes, a step finished later is asked about again before the round takes up the next one", { timeout: 60_000 }, async t => {
+  const c = await conversation(t, [
+    () => openTask("draft", "写提醒"), finish("draft"), () => openTask("send", "发出去"), finish("send"), () => openTask("check", "核对名单"), () => "先停在这里。",
+  ]);
+  await c.at.adapter.conversation!.setStepPause(c.session, "ask_before_next_step");
+  const run = await c.start("开始吧");
+  const first = await until(() => c.queue.list("project", "pending")[0]);
+  await c.queue.respond({ review_id: first.review_id, version: first.reference.version, decision: "approve", actor_id: "user" });
+  const second = await until(() => c.queue.list("project", "pending").find(row => row.review_id !== first.review_id));
+  assert.deepEqual(second.document, { kind: "step-continuation", finished: { cell_id: "send", title: "发出去" }, next: { cell_id: "check", title: "核对名单" } });
+  await c.queue.respond({ review_id: second.review_id, version: second.reference.version, decision: "reject", actor_id: "user" });
+  assert.equal((await ended(c.at.adapter, run)).phase, "completed");
+});
+
+test("a conversation branches off after a finished round: the branch sees its history up to there, says where it came from, and the original goes on", { timeout: 60_000 }, async t => {
+  const c = await conversation(t, [() => "第一轮答完。", () => "第二轮答完。", () => "从分叉接着答。", () => "原对话接着答。"]);
+  const { adapter } = c.at;
+  const one = await ended(adapter, await c.start("第一问：提醒发给谁"));
+  await ended(adapter, await c.start("第二问：什么时候发"));
+  await assert.rejects(adapter.conversation!.fork(c.session, "not-a-round"), { code: "agent.session_unknown" });
+  const branch = await adapter.conversation!.fork(c.session, one.ref.run_id);
+  const origin = { session: c.session, run: { session_id: c.session.session_id, run_id: one.ref.run_id } };
+  assert.deepEqual((await adapter.conversation!.read(branch)).forked_from, origin);
+  assert.deepEqual((await adapter.readSession(branch)).forked_from, origin);
+  assert.equal((await adapter.readSession(c.session)).forked_from, undefined);
+  // After a restart the branch still says where it came from, and its carried-over rounds need no checking before it goes on.
+  await c.restart();
+  assert.deepEqual((await c.at.adapter.readSession(branch)).forked_from, origin);
+  assert.equal((await ended(c.at.adapter, await c.start("接着第一问说", branch))).phase, "completed");
+  assert.match(c.seen.at(-1)!, /第一问/, "the branch carries the history up to the round it branched after");
+  assert.doesNotMatch(c.seen.at(-1)!, /第二问/, "and nothing after it");
+  assert.equal((await ended(c.at.adapter, await c.start("第三问"))).phase, "completed");
+  assert.match(c.seen.at(-1)!, /第二问/, "the original goes on with its own history");
+  assert.doesNotMatch(c.seen.at(-1)!, /接着第一问说/);
+  // Removing the branch leaves the original and the rounds it shared as they were; deleting the project takes every branch with it.
+  await c.at.adapter.sessionLifecycle!.remove(branch);
+  assert.equal((await c.at.adapter.readSession(c.session)).runs.length, 3);
+  assert.match(JSON.stringify(await c.at.adapter.read(one.ref)), /第一问/);
+  const another = await c.at.adapter.conversation!.fork(c.session);
+  assert.deepEqual((await c.at.adapter.conversation!.read(another)).forked_from?.run, (await c.at.adapter.readSession(c.session)).runs.at(-1), "without a round named, it branches after the last one");
+  await c.at.adapter.sessionLifecycle!.removeProject("project");
+  for (const gone of [c.session, another]) await assert.rejects(c.at.adapter.conversation!.read(gone), { code: "agent.session_unknown" });
+});
+
+test("handing the next step to a sub-task waits for the person's yes too", { timeout: 60_000 }, async t => {
+  // The coordinator hands its second step to a child role, whose character is offered to it by id.
+  const handOut = (seen: string) => ({ name: "dispatch-subagent", input: { idempotencyKey: "send", instruction: "发出去", character: /molis-child-[0-9a-f-]{36}/.exec(seen)![0] } });
+  const c = await conversation(t, [() => openTask("draft", "写提醒"), finish("draft"), handOut, () => "先停在这里。"]);
+  await c.at.adapter.conversation!.setStepPause(c.session, "ask_before_next_step");
+  const run = await c.start("开始吧", c.session, { role_id: "coordinator" });
+  const review = await until(() => c.queue.list("project", "pending")[0]);
+  assert.deepEqual(review.document, { kind: "step-continuation", finished: { cell_id: "draft", title: "写提醒" }, next: { cell_id: "send", title: "发出去" } });
+  await c.queue.respond({ review_id: review.review_id, version: review.reference.version, decision: "reject", actor_id: "user" });
+  assert.equal((await ended(c.at.adapter, run)).phase, "completed");
+  assert.equal(c.seen.length, 4, "no sub-task started");
+});
+
+test("a round that cannot use the board ends with its reply while the goal waits, unless the plugin checks it", { timeout: 60_000 }, async t => {
+  const c = await conversation(t, [() => "看完了。"]);
+  await c.at.adapter.conversation!.setGoal(c.session, { description: "看一遍提醒" });
+  const done = await ended(c.at.adapter, await c.start("看一遍", c.session, { role_id: "reader" }));
+  assert.equal(done.phase, "completed", done.stop_reason);
+  assert.equal(c.seen.length, 1, "the round was not sent on");
+  assert.equal((await c.at.adapter.conversation!.read(c.session)).goal?.state, "open");
+});
+
+test("stopping a round that asks for its next step takes the question away and leaves the goal open", { timeout: 60_000 }, async t => {
+  const c = await conversation(t, [
+    () => openTask("draft", "写提醒"), finish("draft"), () => openTask("send", "发出去"), () => "不该问到这里。",
+  ]);
+  const { adapter } = c.at;
+  await adapter.conversation!.setGoal(c.session, { description: "发出提醒" });
+  await adapter.conversation!.setStepPause(c.session, "ask_before_next_step");
+  const run = await c.start("开始吧");
+  const review = await until(() => c.queue.list("project", "pending")[0]);
+  await adapter.control(run, { kind: "stop" });
+  assert.equal((await ended(adapter, run)).phase, "stopped");
+  assert.equal(c.queue.receipt(review.review_id)?.status, "cancelled");
+  assert.deepEqual((await adapter.conversationBoard!.read(c.session)).tasks.map(task => task.id), ["draft"], "the step never started");
+  assert.equal((await adapter.conversation!.read(c.session)).goal?.state, "open");
+});
+
+/** Leaves an unread platform execution reminder in `session`'s SDK queue (via crash/reopen before call #7 answers). */
+async function sessionWithUnreadReminder(t: TestContext) {
+  const home = await mkdtemp(join(tmpdir(), "molis-conv-reminder-")), project = join(home, "project");
+  await mkdir(project);
+  const bodies: string[] = [];
+  const state = { calls: 0, ref: undefined as AgentRunRef | undefined, carrying: Promise.withResolvers<void>() };
+  const write = (text: string) => cogniaScriptedResponse({ name: "write", input: { path: "notes.md", text } });
+  const read = () => cogniaScriptedResponse({ name: "read", input: { path: "notes.md" } });
+  const endpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
+    bodies.push(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
+    switch (++state.calls) {
+      case 1: return write("one\n");
+      case 2: case 4: return read();
+      case 3: return write("one\ntwo\n");
+      case 5: return write("one\ntwo\nthree\n");
+      case 6: {
+        await until(async () => (await adapter.read(state.ref!)).turns.some(turn => turn.notice === "execution-reminder") || undefined);
+        return read();
+      }
+      case 7: {
+        state.carrying.resolve();
+        await new Promise<void>(resolve => { if (init.signal?.aborted) resolve(); else init.signal?.addEventListener("abort", () => resolve(), { once: true }); });
+        return cogniaModelResponse("Too late.");
+      }
+      default: return cogniaModelResponse("Done.");
+    }
+  });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() });
+  const open = () => createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, reviewQueue: queue,
+    app: { appId: "0b7c5f0e-9a43-4d55-a3d1-6f0f6c8e2a92", appVersion: "1.0.0" }, storageRoot: join(home, "runtime"),
+    executionReminders: () => ({ ...DEFAULT_AGENT_EXECUTION_REMINDERS, living_document: { enabled: true, appends: 2, min_bytes: 1 } }),
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
+  let adapter = await open();
+  t.after(async () => { await adapter.close(); await rm(home, { recursive: true, force: true }); });
+  let approving = true;
+  void (async () => {
+    while (approving) {
+      for (const review of queue.list("board", "pending")) await queue.respond({ review_id: review.review_id, version: review.reference.version, decision: "approve", actor_id: "owner" }).catch(() => undefined);
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+  })();
+  t.after(() => { approving = false; });
+  const owner = { project_id: "board", plugin_id: "fixture", install_id: "install", actor_id: "owner", directory: { canonical_path: project, realpath_verified: true } };
+  const session = await adapter.createSession({ ...owner, title: "Notes" });
+  const role: NonNullable<AgentStartRequest["role"]> = { role_id: "writer", execution: "text-edit", host_tools: ["read-file", "write"],
+    prompts: [resolvedPrompt("base", "You keep the notes the person asks for.", { layer: "base" })] };
+  const start = async (task: string, where: AgentSessionRef = session, queued?: "carry") => {
+    const handle = await adapter.start({ ...owner, session: where, role_id: "writer", task, role, ...(queued ? { queued } : {}) },
+      { beforeDispatch: modelDispatch(() => undefined, () => undefined, () => undefined) });
+    state.ref = handle.ref;
+    return handle.ref;
+  };
+  const first = await start("Keep notes.md", session, "carry");
+  await state.carrying.promise;
+  const noteId = (await adapter.read(first)).turns.find(turn => turn.notice === "execution-reminder")!.steer!.id;
+  await adapter.close();
+  adapter = await open();
+  // Close the interrupted run without calling `readSession` first so the unread reminder stays in the SDK queue.
+  const { runs } = await adapter.recovery!.inspect(session);
+  const cut = runs.find(run => run.run_id === first.run_id);
+  if (cut) await adapter.recovery!.close(session, first.run_id, cut.version);
+  const living = COORDINATION_PROMPTS.find(prompt => prompt.prompt_id === "reminder.living-document")!.body.slice(0, 40);
+  return { get adapter() { return adapter; }, session, start, bodies, living, noteId };
+}
+
+test("P1-3: continue, handoff, and non-queued start strip unread platform execution reminders without leaking to successor sessions", { timeout: 90_000 }, async t => {
+  // 1. conversation.continue(S1) -> S2 strips queued reminder before handoffSession.
+  {
+    const r = await sessionWithUnreadReminder(t);
+    const next = await r.adapter.conversation!.continue(r.session);
+    assert.deepEqual((await r.adapter.readSession(next)).queued_inputs ?? [], [], "successor queue must not inherit unread platform reminders");
+    const from = r.bodies.length;
+    const second = await r.start("Continue notes.md", next, "carry");
+    const view = await ended(r.adapter, second);
+    assert.equal(view.phase, "completed", view.stop_reason);
+    assert.ok(r.bodies.slice(from).every(body => !body.includes(r.living) && !body.includes("Platform notice")), "successor model requests must not carry leaked reminder");
+    assert.ok(!view.turns.some(turn => turn.text.includes("Platform notice") || turn.notice === "execution-reminder"), "successor run view must not leak platform reminder");
+  }
+  // 2. sessionLifecycle.handoff(S1) -> S2 also strips queued reminder before handoffSession.
+  {
+    const r = await sessionWithUnreadReminder(t);
+    const next = await r.adapter.sessionLifecycle!.handoff!(r.session, "handoff-strip-reminder", "Notes continued");
+    assert.deepEqual((await r.adapter.readSession(next)).queued_inputs ?? [], [], "handoff successor queue must not inherit unread platform reminders");
+    const from = r.bodies.length;
+    const second = await r.start("Continue after handoff", next, "carry");
+    const view = await ended(r.adapter, second);
+    assert.equal(view.phase, "completed", view.stop_reason);
+    assert.ok(r.bodies.slice(from).every(body => !body.includes(r.living) && !body.includes("Platform notice")), "handoff successor requests must not carry leaked reminder");
+  }
+  // 3. Starting a round without `queued` (Coding / external plugin path) still strips stale reminders from the queue.
+  {
+    const r = await sessionWithUnreadReminder(t);
+    const from = r.bodies.length;
+    const second = await r.start("Fresh turn without queued option");
+    const view = await ended(r.adapter, second);
+    assert.equal(view.phase, "completed", view.stop_reason);
+    assert.deepEqual(await r.adapter.inputs!.read!({ session_id: r.session.session_id, input_id: r.noteId }),
+      { state: "withdrawn", ref: { session_id: r.session.session_id, input_id: r.noteId } });
+    assert.ok(r.bodies.slice(from).every(body => !body.includes(r.living) && !body.includes("Platform notice")));
+  }
+});
+
+test("2A-2: conversation end cancels S1..Sk waits synchronously and remove keeps sessions until removeProject purges them", { timeout: 90_000 }, async t => {
+  const root = await mkdtemp(join(tmpdir(), "molis-conv-end-remove-")), home = await mkdtemp(join(tmpdir(), "molis-conv-end-remove-home-"));
+  const appId = "0f5d2b0e-6f0c-4c53-9c0b-7d2f5c0a4a12", storageRoot = join(root, "runtime");
+  const script: Turn[] = [() => openTask("hold", "还在办"), () => "还在办。"];
+  const endpoint = await loopbackModel(t, async (_url, init) => {
+    const body = JSON.stringify(JSON.parse(init.body));
+    const at = [...body.matchAll(/board ([\w-]+) at version (\d+)/g)].sort((a, b) => Number(a[2]) - Number(b[2])).at(-1);
+    const turn = script.shift();
+    assert.ok(turn);
+    return response(await turn(body, { board: at?.[1] ?? "", version: Number(at?.[2] ?? 0) }));
+  });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() });
+  const open = () => createPrologueNodeAdapter({
+    budgets: DEFAULT_ASSISTANT_BUDGETS, permissions: testPermissionService(), boardPermission: sameProjectBoards,
+    app: { appId, appVersion: "1.0.0" }, storageRoot, reviewQueue: queue,
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint, model: "fixture", credential_ref: "fixture" }),
+    resolveCredential: () => "test-only",
+  });
+  const owner = { project_id: "project", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" };
+  const prompts = await registeredCodingPrompts(home, owner.plugin_id);
+  let adapter = await open(), host = new AgentHost({ prompts, permissions: testPermissionService() });
+  host.register(adapter);
+  t.after(async () => { await adapter.close(); await Promise.all([rm(root, { recursive: true, force: true }), rm(home, { recursive: true, force: true })]); });
+
+  const s1 = await adapter.createSession({ ...owner, title: "原会话" });
+  const other = await adapter.createSession({ ...owner, title: "另一对话" });
+  const otherRun = (await host.start("prologue", { ...owner, session: other, directory: { canonical_path: root, realpath_verified: true }, role_id: "builder", task: "开个任务" },
+    { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root] })).ref;
+  await ended(adapter, otherRun);
+
+  // Arm a session-scoped wait directly on S1 (handoffSession allows session-scoped waits to remain on archived S1).
+  await adapter.close();
+  let raw = await createRuntime({ app: { appId, appVersion: "1.0.0" }, host: createNodeHost({ storageRoot }) });
+  const otherBoard = raw.boards.refs().find((ref: { id: string }) => raw.boards.get(ref).nodes.some((node: { id: string }) => node.id === "hold"));
+  assert.ok(otherBoard, "other conversation opened a task on its board");
+  const { wait: sessionWait } = await raw.waits.arm({
+    session: { kind: "session", id: s1.session_id, revision: 1 },
+    reason: "watch other session", by: "app",
+    arrangement: { scope: { kind: "session", session: { kind: "session", id: s1.session_id, revision: 1 } }, mode: "all", until: "success",
+      on: [{ kind: "node", board: otherBoard.id, node: "hold" }] },
+  });
+  assert.equal(raw.waits.get(sessionWait.ref.id)?.state, "waiting");
+  await raw.shutdown();
+
+  adapter = await open(); host = new AgentHost({ prompts, permissions: testPermissionService() }); host.register(adapter);
+  const s2 = await adapter.conversation!.continue(s1);
+  // Arm a board-step wait on S2 queued behind `other`.
+  const queued = await adapter.projectBoard!.queue("project", { session: s2, directory: root, task: "等另一对话结束", after: other.session_id }, "user");
+  assert.ok(queued.wait_id);
+  assert.equal((await adapter.collaboration!.read("project", s2.session_id))[0]?.wait?.state, "waiting");
+
+  // Ending S2 must cancel BOTH S2's board-step wait AND S1's session-scoped wait synchronously before returning.
+  await adapter.sessionLifecycle!.end(s2);
+  assert.equal((await adapter.collaboration!.read("project", s2.session_id)).some(item => item.wait?.state === "waiting"), false,
+    "no waiting wait remains on S2 when end() resolves");
+  await adapter.close();
+  raw = await createRuntime({ app: { appId, appVersion: "1.0.0" }, host: createNodeHost({ storageRoot }) });
+  assert.equal(raw.waits.get(sessionWait.ref.id)?.state, "cancelled", "S1 session-scoped wait is cancelled by end(S2)");
+  assert.equal(raw.waits.get(queued.wait_id!)?.state, "cancelled", "S2 board-step wait is persisted as cancelled");
+  await raw.shutdown();
+
+  // Per #2573 / Ruling A1, removing head S2 takes it off its board without purging S1, S2, or their SessionIndex records.
+  adapter = await open(); host = new AgentHost({ prompts, permissions: testPermissionService() }); host.register(adapter);
+  await adapter.sessionLifecycle!.remove(s2);
+  assert.equal((await adapter.conversation!.read(s2)).session.session_id, s2.session_id);
+  assert.equal((await adapter.conversation!.read(s1)).session.session_id, s1.session_id);
+  assert.equal((await adapter.conversation!.read(other)).session.session_id, other.session_id);
+
+  const indexKind = `molis-agent-index-${createHash("sha256").update(appId).digest("hex").slice(0, 24)}`;
+  const liveIndexesAfterRemove = (await createNodeHost({ storageRoot }).storage.list({ kind: indexKind })).records
+    .filter((record: { tombstoned?: boolean }) => !record.tombstoned).map((record: { id: string }) => record.id).sort();
+  assert.deepEqual(liveIndexesAfterRemove, [s1.session_id, s2.session_id, other.session_id].sort(),
+    "remove() keeps S1, S2, and unrelated indexes until the project is deleted");
+
+  await adapter.close();
+  raw = await createRuntime({ app: { appId, appVersion: "1.0.0" }, host: createNodeHost({ storageRoot }) });
+  assert.equal((await raw.sessions.open({ kind: "session", id: s1.session_id, revision: 1 }))?.state, "archived", "S1 stays in SDK storage until removeProject");
+  assert.equal((await raw.sessions.open({ kind: "session", id: s2.session_id, revision: 1 }))?.state, "active", "S2 stays in SDK storage until removeProject");
+  assert.equal((await raw.sessions.open({ kind: "session", id: other.session_id, revision: 1 }))?.state, "active");
+  await raw.shutdown();
+
+  // Deleting the project purges S1, S2, and other along with their SessionIndex records.
+  adapter = await open(); host = new AgentHost({ prompts, permissions: testPermissionService() }); host.register(adapter);
+  await adapter.sessionLifecycle!.removeProject("project");
+  const liveIndexesAfterProjectDelete = (await createNodeHost({ storageRoot }).storage.list({ kind: indexKind })).records
+    .filter((record: { tombstoned?: boolean }) => !record.tombstoned).map((record: { id: string }) => record.id);
+  assert.deepEqual(liveIndexesAfterProjectDelete, [], "removeProject() removes S1, S2, and other indexes");
+  await adapter.close();
+  raw = await createRuntime({ app: { appId, appVersion: "1.0.0" }, host: createNodeHost({ storageRoot }) });
+  assert.equal(await raw.sessions.open({ kind: "session", id: s1.session_id, revision: 1 }), undefined, "S1 is purged by removeProject");
+  assert.equal(await raw.sessions.open({ kind: "session", id: s2.session_id, revision: 1 }), undefined, "S2 is purged by removeProject");
+  assert.equal(await raw.sessions.open({ kind: "session", id: other.session_id, revision: 1 }), undefined, "other is purged by removeProject");
+  await raw.shutdown();
+  adapter = await open();
+});
+
+test("P2-2a: a failed run start after stageMaterials and roundFocus revokes every staged textResource", { timeout: 60_000 }, async t => {
+  const root = await mkdtemp(join(tmpdir(), "molis-conv-revoke-")), home = await mkdtemp(join(tmpdir(), "molis-conv-revoke-home-"));
+  const appId = "0f5d2b0e-6f0c-4c53-9c0b-7d2f5c0a4a13", storageRoot = join(root, "runtime");
+  const script: Turn[] = [() => openTask("step-1", "先开一个任务"), () => "开好了。"];
+  const endpoint = await loopbackModel(t, async (_url, init) => {
+    const body = JSON.stringify(JSON.parse(init.body));
+    const at = [...body.matchAll(/board ([\w-]+) at version (\d+)/g)].sort((a, b) => Number(a[2]) - Number(b[2])).at(-1);
+    const turn = script.shift();
+    assert.ok(turn);
+    return response(await turn(body, { board: at?.[1] ?? "", version: Number(at?.[2] ?? 0) }));
+  });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() });
+  const adapter = await createPrologueNodeAdapter({
+    budgets: DEFAULT_ASSISTANT_BUDGETS, permissions: testPermissionService(), boardPermission: sameProjectBoards,
+    app: { appId, appVersion: "1.0.0" }, storageRoot, reviewQueue: queue,
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint, model: "fixture", credential_ref: "fixture" }),
+    resolveCredential: () => "test-only",
+  });
+  t.after(async () => { await adapter.close(); await Promise.all([rm(root, { recursive: true, force: true }), rm(home, { recursive: true, force: true })]); });
+  const owner = { project_id: "project", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" };
+  const prompts = await registeredCodingPrompts(home, owner.plugin_id);
+  const host = new AgentHost({ prompts, permissions: testPermissionService() });
+  host.register(adapter);
+  const session = await adapter.createSession({ ...owner, title: "资源撤销" });
+  const role: NonNullable<AgentStartRequest["role"]> = {
+    role_id: "builder", execution: "text-edit", host_tools: ["read-file", "board-open", "board-read", "board-report"],
+    prompts: [resolvedPrompt("base", "Work on the task board.", { layer: "base" })],
+  };
+  // Open a board task so the next start stages BOTH `agent-material` and `agent-board-focus`.
+  const first = (await adapter.start({ ...owner, session, directory: { canonical_path: root, realpath_verified: true }, role_id: "builder", role, task: "开个任务" })).ref;
+  await ended(adapter, first);
+
+  const storage = createNodeHost({ storageRoot }).storage;
+  const activeResources = async () => (await storage.list({ kind: `${appId}~published-resource` })).records
+    .filter((record: { tombstoned?: boolean }) => !record.tombstoned);
+  const beforeIds = new Set((await activeResources()).map((record: { id: string }) => record.id));
+  let sawBothStaged = false;
+  await assert.rejects(adapter.start({
+    ...owner, session, directory: { canonical_path: root, realpath_verified: true }, role_id: "builder", role, task: "这轮会在启动阶段被拒",
+    queued: "carry",
+    text_materials: [{ material_id: "m1", title: "需求材料", text: "必须在启动失败时撤销的材料正文" }],
+  }, {
+    async beforeStart() {
+      const freshLabels = (await activeResources()).filter((record: { id: string }) => !beforeIds.has(record.id))
+        .map((record: { metadata?: { label?: string } }) => record.metadata?.label);
+      if (freshLabels.includes("agent-material") && freshLabels.includes("agent-boards") && freshLabels.includes("agent-board-focus")) {
+        sawBothStaged = true;
+        throw Object.assign(new Error("start refused after staging"), { code: "actions.revoked" });
+      }
+    },
+  }), /start refused after staging/);
+
+  assert.equal(sawBothStaged, true, "both roundMaterials and roundFocus staged resources before start failed");
+  const leaked = (await activeResources()).filter((record: { id: string }) => !beforeIds.has(record.id));
+  assert.deepEqual(leaked, [], "every textResource staged by a failed start must be revoked");
+});
+
+test("R-2B: parallel board-open/dispatch-subagent calls after the same finished step emit one card and share its outcome cleanly", async () => {
+  const { registerStepPause } = await import("../horizontal/agent-host/dist/adapters/prologue-conversation-board.js");
+  type Hook = (context: { origin?: { session?: string; run?: string }; input?: unknown }) => Promise<{ kind: string; why?: string }>;
+  let hook!: Hook;
+  const runtime = { hooks: { register(reg: { handler: Hook }) { hook = reg.handler; } } } as never;
+  const owner = { project_id: "project", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i" };
+  const startedAt = new Date(1_000).toISOString();
+  const savedSession = {
+    ref: { id: "session-1" },
+    owner,
+    step_pause_mode: "ask_before_next_step" as const,
+    attempts: [{ run_id: "run-0", started_at: startedAt }],
+  };
+  let nodes = [{ id: "draft", title: "写提醒", state: "succeeded", endedAtMs: 2_000, assignee: { kind: "session", id: "session-1" } }];
+  const conversationBoards = { read: async () => ({ nodes }) } as never;
+  const index = { read: async (id: string) => (id === "session-1" ? savedSession : undefined) } as never;
+  const state = { heldSteps: new Set<string>(), activeRuns: new Map<string, { signal: AbortSignal; assertAuthority(): void; steer(): Promise<void> }>() };
+  const queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store });
+  try {
+    registerStepPause({ runtime, index, conversationBoards, state: state as never, queue });
+
+    // 1. Concurrent board-open + dispatch-subagent after the same finished cell -> only 1 card; approving allows both.
+    const approveCtrl = new AbortController();
+    state.activeRuns.set("run-approve", { signal: approveCtrl.signal, assertAuthority() {}, steer: async () => {} });
+    const parallelApprove = Promise.all([
+      hook({ origin: { session: "session-1", run: "run-approve" }, input: { id: "send", title: "发出去" } }),
+      hook({ origin: { session: "session-1", run: "run-approve" }, input: { idempotencyKey: "check", instruction: "核对名单" } }),
+    ]);
+    const card = await until(() => queue.list("project", "pending")[0]);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(queue.list("project", "pending").length, 1, "concurrent calls share a single pending review card");
+    await queue.respond({ review_id: card.review_id, version: card.reference.version, decision: "approve", actor_id: "user" });
+    assert.deepEqual(await parallelApprove, [{ kind: "allow" }, { kind: "allow" }]);
+    assert.equal(queue.list("project").filter(row => row.document.kind === "step-continuation").length, 1);
+
+    // Subsequent call after the same finished step passes without asking; a newer finished step asks again.
+    assert.deepEqual(await hook({ origin: { session: "session-1", run: "run-approve" }, input: { id: "extra", title: "补发" } }), { kind: "allow" });
+    nodes = [...nodes, { id: "send", title: "发出去", state: "succeeded", endedAtMs: 3_000, assignee: { kind: "session", id: "session-1" } }];
+    const afterNewFinish = hook({ origin: { session: "session-1", run: "run-approve" }, input: { id: "close", title: "收尾" } });
+    const nextCard = await until(() => queue.list("project", "pending")[0]);
+    assert.equal(nextCard.document.kind, "step-continuation");
+    if (nextCard.document.kind === "step-continuation") assert.equal(nextCard.document.finished?.cell_id, "send");
+    await queue.respond({ review_id: nextCard.review_id, version: nextCard.reference.version, decision: "approve", actor_id: "user" });
+    assert.deepEqual(await afterNewFinish, { kind: "allow" });
+    approveCtrl.abort();
+    state.activeRuns.delete("run-approve");
+
+    // 2. Concurrent calls after the same finished cell -> only 1 card; rejecting denies both and holds the run.
+    const rejectCtrl = new AbortController();
+    state.activeRuns.set("run-reject", { signal: rejectCtrl.signal, assertAuthority() {}, steer: async () => {} });
+    const parallelReject = Promise.all([
+      hook({ origin: { session: "session-1", run: "run-reject" }, input: { id: "a", title: "步骤 A" } }),
+      hook({ origin: { session: "session-1", run: "run-reject" }, input: { idempotencyKey: "b", instruction: "步骤 B" } }),
+    ]);
+    const rejectCard = await until(() => queue.list("project", "pending")[0]);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(queue.list("project", "pending").length, 1, "concurrent calls emit only one card before rejection");
+    await queue.respond({ review_id: rejectCard.review_id, version: rejectCard.reference.version, decision: "reject", actor_id: "user" });
+    const rejectedVerdicts = await parallelReject;
+    assert.deepEqual(rejectedVerdicts.map(v => v.kind), ["deny", "deny"]);
+    assert.equal(state.heldSteps.has("run-reject"), true);
+    assert.equal((await hook({ origin: { session: "session-1", run: "run-reject" }, input: { id: "c", title: "步骤 C" } })).kind, "deny");
+    assert.equal(queue.list("project", "pending").length, 0, "rejected run does not emit another card");
+    rejectCtrl.abort();
+    state.activeRuns.delete("run-reject");
+    state.heldSteps.delete("run-reject");
+
+    // 3. Aborting/stopping an in-flight run cleans up pending without leaking heldSteps or poisoning unrelated runs.
+    const abortCtrl = new AbortController();
+    const otherCtrl = new AbortController();
+    state.activeRuns.set("run-abort", { signal: abortCtrl.signal, assertAuthority() {}, steer: async () => {} });
+    state.activeRuns.set("run-other", { signal: otherCtrl.signal, assertAuthority() {}, steer: async () => {} });
+    const abortedCalls = Promise.all([
+      hook({ origin: { session: "session-1", run: "run-abort" }, input: { id: "x1", title: "中断 1" } }),
+      hook({ origin: { session: "session-1", run: "run-abort" }, input: { id: "x2", title: "中断 2" } }),
+    ]);
+    const abortCard = await until(() => queue.list("project", "pending")[0]);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(queue.list("project", "pending").length, 1);
+    state.activeRuns.delete("run-abort");
+    abortCtrl.abort();
+    assert.deepEqual((await abortedCalls).map(v => v.kind), ["deny", "deny"]);
+    assert.equal(queue.receipt(abortCard.review_id)?.status, "cancelled");
+    assert.equal(state.heldSteps.has("run-abort"), false, "ended run does not leak into heldSteps");
+
+    const otherCall = hook({ origin: { session: "session-1", run: "run-other" }, input: { id: "y1", title: "另一轮" } });
+    const otherCard = await until(() => queue.list("project", "pending")[0]);
+    await queue.respond({ review_id: otherCard.review_id, version: otherCard.reference.version, decision: "approve", actor_id: "user" });
+    assert.deepEqual(await otherCall, { kind: "allow" });
+    otherCtrl.abort();
+    state.activeRuns.delete("run-other");
+
+    // 4. Error in queue.request cleans up pending in finally (no poisoned promise) and C-09 revocation blocks approval.
+    const retryCtrl = new AbortController();
+    let revoked = false;
+    state.activeRuns.set("run-retry", {
+      signal: retryCtrl.signal,
+      assertAuthority() { if (revoked) throw new Error("revoked"); },
+      steer: async () => {},
+    });
+    const origRequest = queue.request.bind(queue);
+    let failOnce = true;
+    queue.request = ((...args: Parameters<typeof origRequest>) => {
+      if (failOnce) {
+        failOnce = false;
+        throw new Error("transient queue failure");
+      }
+      return origRequest(...args);
+    }) as typeof queue.request;
+    try {
+      await assert.rejects(Promise.all([
+        hook({ origin: { session: "session-1", run: "run-retry" }, input: { id: "r1", title: "重试 1" } }),
+        hook({ origin: { session: "session-1", run: "run-retry" }, input: { id: "r2", title: "重试 2" } }),
+      ]), /transient queue failure/);
+    } finally {
+      queue.request = origRequest;
+    }
+    // After the failure is cleaned up from pending, a fresh call asks cleanly and approves.
+    const recoveredCall = hook({ origin: { session: "session-1", run: "run-retry" }, input: { id: "r3", title: "恢复后" } });
+    const recoveredCard = await until(() => queue.list("project", "pending")[0]);
+    await queue.respond({ review_id: recoveredCard.review_id, version: recoveredCard.reference.version, decision: "approve", actor_id: "user" });
+    assert.deepEqual(await recoveredCall, { kind: "allow" });
+    retryCtrl.abort();
+    state.activeRuns.delete("run-retry");
+
+    // 5. C-09 revocation refuses without emitting a review card and does not record approval.
+    const revokedCtrl = new AbortController();
+    revoked = true;
+    state.activeRuns.set("run-revoked", {
+      signal: revokedCtrl.signal,
+      assertAuthority() { if (revoked) throw new Error("revoked"); },
+      steer: async () => {},
+    });
+    assert.equal((await hook({ origin: { session: "session-1", run: "run-revoked" }, input: { id: "r4", title: "撤权后" } })).kind, "deny");
+    assert.equal(queue.list("project", "pending").length, 0, "revoked run emits no review card (C-09)");
+    revokedCtrl.abort();
+    state.activeRuns.delete("run-revoked");
+    state.heldSteps.delete("run-revoked");
+  } finally {
+    queue.close();
+  }
+});

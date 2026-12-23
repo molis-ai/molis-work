@@ -2,9 +2,9 @@ import { DEFAULT_CONNECTION_SERVICE_CATEGORY, type ConnectionServiceCategory } f
 import { objectSchema as closed, createActionDefinition } from "@molis-ai/molis-work-plugin-sdk";
 import { bindActionHandler, retainActionAuthority, ActionError, type ActionAudience, type ActionDefinition, type ActionHandlerBinding, type InferActionInput, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { FeedApplication } from "./application.js";
-import { admitToInbox, isIgnored } from "./inbox-admission.js";
+import { admitToInbox, isIgnored } from "./application-support.js";
 import type { FeedItemRecord, FeedSourceRecord } from "./projection.js";
-import { feedItemBody, type FeedHydrate } from "./item-hydration.js";
+import { feedItemBody, type FeedHydrate } from "./helpers.js";
 
 /**
  * What the Inbox plugin asks of Feed (FI-6, specs/archive/repository-anti-corruption/slices/feed-inbox-runtime-plugins.md §1.2.6): Feed's own facts
@@ -13,6 +13,7 @@ import { feedItemBody, type FeedHydrate } from "./item-hydration.js";
  * `services.actions`; the platform adds nothing for them.
  */
 const id = { type: "string", minLength: 1, maxLength: 200 } as const;
+// R8 single-batch lookup RPC parameter bound for Inbox brief hydration (matches security-invariants-plugin-projects.test.ts).
 const ids = { type: "array", items: id, maxItems: 200 } as const;
 /** Reads reach whoever Inbox's own actions reach (a plugin calling reaches an agent action); the admitting command is the person's own add-to-Inbox and the workflow's hand-in, as delegated: a plugin run for the person reaches only what the person's own catalog lists, so a workflow-only audience would never be reachable from Inbox. */
 const READERS: readonly ActionAudience[] = ["user", "agent", "workflow", "mcp"];
@@ -68,7 +69,7 @@ export interface FeedInboxActionPorts {
   /** The bodies of retained materials, decrypted. */
   hydrate: FeedHydrate;
   /** Whether the source's connection can still be used, as its owner checks it. */
-  authorize(source: FeedSourceRecord): Promise<{ authorized: boolean; reason?: string }>;
+  authorize(source: FeedSourceRecord): Promise<{ authorized: true } | { authorized: false; reason: string; text_key: string }>;
   /** Optional batched SQL reader for `feed.briefs.read` (avoids per-item material & ledger IPCs). */
   briefs?(ids: { item_ids: readonly string[]; source_ids: readonly string[] }): Promise<FeedBriefs> | FeedBriefs;
   /** Optional direct content reader for `feed.items.content` (skips unused goal-link ledger lookup). */
@@ -93,19 +94,19 @@ export function createFeedInboxHandlers(feed: FeedApplication, board: string, po
       const original = feed.getFeedItem(board, item_id);
       // The source is answered for before the item: whoever rechecks a source before keeping a paid result (C-09) learns that it is gone
       // or no longer allowed even when the item was ignored meanwhile. Only then is an ignored item, or one with no body, not available.
-      if (!original.source_id) throw new ActionError("actions.subject_unavailable", "原材料已归档或移除");
+      if (!original.source_id) throw new ActionError("actions.subject_unavailable", "Original material is archived or missing", { text_key: "feed.error.material-removed" });
       const source = feed.sources.get(board, original.source_id);
       const authorization = await ports.authorize(source);
-      if (!authorization.authorized) throw new ActionError("actions.source_unavailable", authorization.reason ?? "原材料来源已不可用");
+      if (!authorization.authorized) throw new ActionError("actions.source_unavailable", authorization.reason, { text_key: authorization.text_key });
       const current = feed.getFeedItem(board, item_id), latest = feed.sources.get(board, original.source_id);
       // The source changed while it was checked (paused, disconnected, reconfigured): what it allowed may no longer hold, so read again. The
       // item itself being edited meanwhile is no reason to refuse: the material returned is the item as it is now (spec slimming §5.8).
-      if (sourceState(latest) !== sourceState(source)) throw new ActionError("actions.offer_changed", "检查期间来源已变化，请重新载入");
-      if (isIgnored(current)) throw new ActionError("actions.subject_unavailable", "原材料已归档或移除");
+      if (sourceState(latest) !== sourceState(source)) throw new ActionError("actions.offer_changed", "Source changed during authorization", { text_key: "feed.error.source-changed" });
+      if (isIgnored(current)) throw new ActionError("actions.subject_unavailable", "Original material is archived or missing", { text_key: "feed.error.material-removed" });
       caller.signal?.throwIfAborted();
       const item = await ports.hydrate(current);
       const body = feedItemBody(item);
-      if (!body.trim()) throw new ActionError("actions.subject_unavailable", "所选材料没有可读取的正文");
+      if (!body.trim()) throw new ActionError("actions.subject_unavailable", "Selected material has no readable body", { text_key: "feed.ui.message-has-no-displayable-body" });
       return { item_id: item.item_id, revision: item.revision, title: item.title, body, url: item.url ?? null, source_label: item.source_label ?? null,
         provenance: item.materials.map(material => material.provenance) };
     }),
@@ -126,7 +127,7 @@ export function createFeedInboxHandlers(feed: FeedApplication, board: string, po
       const { entry, created } = admitToInbox(feed, board, item_id, caller.delegated_audience ?? caller.audience);
       // Admission starts the Inbox next-step judgment with the handing-in caller's authority, and judges only the entry it admitted: the
       // action runs beside the project's queue while the model answers.
-      return feed.flushPendingInboxJudgments(retainActionAuthority(caller, feedInboxActions.admit), [entry.entry_id])
+      return feed.flushPendingInboxJudgments([entry.entry_id], retainActionAuthority(caller, feedInboxActions.admit))
         .then(() => ({ owner_plugin_uuid: entry.owner_plugin_uuid, entry_id: entry.entry_id, status: entry.status, revision: entry.revision, created }));
     }),
   ];

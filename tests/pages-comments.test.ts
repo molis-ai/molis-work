@@ -8,9 +8,9 @@ import { ActionService, CapabilityRegistry } from "@molis-ai/molis-work-kernel";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pagesBodyContent, type PagesBody, type PagesCommentThread } from "@molis-ai/molis-work-plugin-pages/contract";
 import type { AssistantThreadContext } from "@molis-ai/molis-work-contracts/services/assistant";
-import { createPagesCommentHandlers, ownPagesStores, pageAnnotations, pagesCommentActions } from "@molis-ai/molis-work-plugin-pages";
+import { createPagesCommentHandlers, pageAnnotations, pagesCommentActions } from "@molis-ai/molis-work-plugin-pages";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
-import { inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
+import { inspectActionDeclarations, ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
 
 const body = (marked: boolean): PagesBody => ({ type: "doc", content: [{ type: "paragraph", attrs: { note: "保留块备注" }, content: [{ type: "text", text: "可定位的原文", ...(marked ? { marks: [{ type: "comment", attrs: { id: "mark-1", text: "保留原批注" } }] } : {}) }] }] });
 
@@ -22,7 +22,7 @@ test("PAS-02 PAS-09: Pages persists scoped threads, preserves annotations and no
     const id = tracked.document.id;
     store.comments.append({ page_id: id, thread_id: "discussion", request_id: "send", body: "别删这条评论", anchor: { kind: "document" } });
     assert.equal(store.get(id).version, tracked.document.version);
-    assert.throws(() => store.discard(id, tracked.creation_token), { code: "pages.conflict" });
+    assert.throws(() => store.discard(id, tracked.creation_token), { code: "pages.conflict", text_key: "pages.error.discard-comments" });
     assert.equal(store.comments.get(id, "discussion").messages[0]!.body, "别删这条评论");
     store.delete(id);
     assert.throws(() => store.get(id), { code: "pages.not_found" });
@@ -33,9 +33,9 @@ test("PAS-02 PAS-09: Pages persists scoped threads, preserves annotations and no
     assert.equal(first.messages[0]!.body, "保留原批注");assert.equal(first.anchor.excerpt, "可定位的原文");
     assert.deepEqual(pagesBodyContent(store.get(page.id).body), body(true));
     assert.deepEqual(store.comments.append(input), first);
-    assert.throws(() => store.comments.append({ ...input, body: "不同内容" }), /内容已改变/);
+    assert.throws(() => store.comments.append({ ...input, body: "不同内容" }), { code: "pages.invalid", text_key: "pages.error.comment-changed" });
     const elsewhere = openPagesStore(home, "b");
-    try { assert.throws(() => elsewhere.comments.list(page.id), /不存在|找不到/, "another partition's library has no such document"); } finally { elsewhere.close(); }
+    try { assert.throws(() => elsewhere.comments.list(page.id), { code: "pages.not_found", text_key: "pages.error.not-found" }, "another partition's library has no such document"); } finally { elsewhere.close(); }
     // The paragraph went away before the comment landed: it is kept on the words the person picked, shown as 「原文已不在」.
     const late = store.comments.append({ ...input, thread_id: "missing-mark", anchor: { kind: "text", mark_id: "absent", excerpt: "选中时的原文" } });
     assert.deepEqual([late.anchor.excerpt, late.detached, late.messages.at(-1)!.body], ["选中时的原文", true, "请比较这段"]);
@@ -54,7 +54,7 @@ test("PAS-02 PAS-09: Pages persists scoped threads, preserves annotations and no
 test("PAS-08 PAS-10: real action dispatcher refuses forged authorship, wrong target, revoked permissions and expired delivery", async () => {
   const home = await mkdtemp(join(tmpdir(), "pages-comments-actions-")), store = openPagesStore(home, "a");
   const service = new ActionService(new CapabilityRegistry<ActionCallContext>());
-  service.registerProvider({ provider: { provider_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", kind: "plugin", title: "Pages" }, definitions: Object.values(pagesCommentActions), handlers: createPagesCommentHandlers(ownPagesStores(run => run(store))) });
+  service.registerProvider({ provider: { provider_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", kind: "plugin", title: "Pages" }, definitions: Object.values(pagesCommentActions), handlers: createPagesCommentHandlers(ownPartitionStores(run => run(store))) });
   const caller: ActionCallContext = { actor_id: "owner", project_id: "a", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["pages:read", "pages:write"] };
   try {
     assert.deepEqual(inspectActionDeclarations(Object.values(pagesCommentActions), undefined), []);
@@ -66,17 +66,18 @@ test("PAS-08 PAS-10: real action dispatcher refuses forged authorship, wrong tar
     const target = { subject_id: page.id, thread_id: thread.thread_id };
     const contextInput = { ...target, message_id: thread.messages[0]!.message_id, draft: { text: "用户明确附上的未保存内容", revision: String(page.version) } };
     const context = await service.invoke(caller, pagesCommentActions.context, contextInput) as AssistantThreadContext;
-    assert.match(context.text, /用户明确附上的未保存草稿/);assert.match(context.text, /未保存内容/);
+    assert.match(context.text, /\(unsaved draft explicitly attached by the user\)/);assert.match(context.text, /未保存内容/);
     assert.doesNotMatch(context.text, /可定位的原文/);assert.deepEqual(pagesBodyContent(store.get(page.id).body), body(true));
-    await assert.rejects(service.invoke(caller, pagesCommentActions.context, { ...contextInput, draft: { ...contextInput.draft, revision: "99" } }), /正文已改变/);
+    await assert.rejects(service.invoke(caller, pagesCommentActions.context, { ...contextInput, draft: { ...contextInput.draft, revision: "99" } }), { code: "pages.conflict", text_key: "pages.comments.doc-changed" });
     // Another partition is another library (batch 107): the host hands partition b its own store, where this thread does not exist.
     const other = openPagesStore(home, "b"), elsewhere = new ActionService(new CapabilityRegistry<ActionCallContext>());
-    elsewhere.registerProvider({ provider: { provider_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", kind: "plugin", title: "Pages" }, definitions: Object.values(pagesCommentActions), handlers: createPagesCommentHandlers(ownPagesStores(run => run(other))) });
-    try { await assert.rejects(elsewhere.invoke({ ...caller, project_id: "b" }, pagesCommentActions.context, contextInput), /不存在|找不到/); } finally { other.close(); }
-    await assert.rejects(service.invoke(caller, pagesCommentActions.reply, target), /只能由宿主/);
+    elsewhere.registerProvider({ provider: { provider_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", kind: "plugin", title: "Pages" }, definitions: Object.values(pagesCommentActions), handlers: createPagesCommentHandlers(ownPartitionStores(run => run(other))) });
+    try { await assert.rejects(elsewhere.invoke({ ...caller, project_id: "b" }, pagesCommentActions.context, contextInput), { code: "pages.not_found", text_key: "pages.error.not-found" }); } finally { other.close(); }
+    await assert.rejects(service.invoke(caller, pagesCommentActions.reply, target), { code: "actions.forbidden", text_key: "common.error.forbidden" });
     const delivery = { target: { provider_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", subject_kind: "pages_document", ...target, title: "原评论" }, message_id: thread.messages[0]!.message_id, request_id: "send", work_id: "work", run_id: "run", body: "助理回答" };
-    await assert.rejects(service.invoke({ ...caller, assistant_reply: { ...delivery, target: { ...delivery.target, thread_id: "wrong" } } }, pagesCommentActions.reply, target), /只能由宿主/);
-    await assert.rejects(service.invoke({ ...caller, assistant_reply: delivery, permissions: ["pages:read"] }, pagesCommentActions.reply, target), /权限|不可|需要/);
+    await assert.rejects(service.invoke({ ...caller, assistant_reply: { ...delivery, target: { ...delivery.target, thread_id: "wrong" } } }, pagesCommentActions.reply, target), { code: "actions.forbidden", text_key: "common.error.forbidden" });
+    await assert.rejects(service.invoke({ ...caller, assistant_reply: delivery, permissions: ["pages:read"] }, pagesCommentActions.reply, target),
+      { code: "actions.forbidden", text_key: "common.error.forbidden" });
     const abort = new AbortController();
     await assert.rejects(service.invoke({ ...caller, assistant_reply: delivery, signal: abort.signal, validate_authority: async () => { abort.abort(new Error("revoked")); } }, pagesCommentActions.reply, target), /revoked/);
     assert.equal(store.comments.get(page.id, thread.thread_id).messages.length, 1);
@@ -92,24 +93,24 @@ test("PAS-08: generic thread declarations refuse agent audience, Home scope, wro
     { ...context.action, scope: "home" },
     { ...context.action, thread_source: { role: "context", subject_kind: "unrelated" } },
     { ...context.action, thread_source: { role: "reply", subject_kind: "pages_document" } },
-  ]) assert.ok(inspectActionDeclarations([{ ...context, action }], undefined).some(problem => problem.includes("评论协议")));
+  ]) assert.ok(inspectActionDeclarations([{ ...context, action }], undefined).some(problem => problem.includes("thread_source")));
 });
 test("RAC-1632: a comment, its quote and a block note are kept as typed, however long, through the action, the store and a reread", async () => {
   // Far beyond any old cap, with emoji (two UTF-16 units each) and several lines: nothing is cut, collapsed or rewritten.
   const home = await mkdtemp(join(tmpdir(), "pages-comments-unicode-")), store = openPagesStore(home, "a");
   const service = new ActionService(new CapabilityRegistry<ActionCallContext>());
-  service.registerProvider({ provider: { provider_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", kind: "plugin", title: "Pages" }, definitions: Object.values(pagesCommentActions), handlers: createPagesCommentHandlers(ownPagesStores(run => run(store))) });
+  service.registerProvider({ provider: { provider_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", kind: "plugin", title: "Pages" }, definitions: Object.values(pagesCommentActions), handlers: createPagesCommentHandlers(ownPartitionStores(run => run(store))) });
   const caller: ActionCallContext = { actor_id: "owner", project_id: "a", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["pages:read", "pages:write"] };
   const long = `第一行  两个空格\n\n${"🟢评".repeat(30000)}\n最后一行`;
   try {
     const page = store.create({ title: "长评论", body: body(false) });
-    const input = { page_id: page.id, thread_id: "wide", request_id: "send-1", body: "  " + long + "\n", anchor: { kind: "text", mark_id: "gone", excerpt: long } };
+    const input = { page_id: page.id, thread_id: "wide", request_id: "send-1", body: "  " + long + "\n", anchor: { kind: "text" as const, mark_id: "gone", excerpt: long } };
     const { thread } = await service.invoke(caller, pagesCommentActions.append, input) as { thread: PagesCommentThread };
     assert.equal(thread.messages.at(-1)!.body, long, "only the blank ends are dropped");
     assert.equal(thread.anchor.excerpt, long, "the quoted words are kept whole");
     const reread = store.comments.get(page.id, "wide");
     assert.deepEqual([reread.messages.map(message => message.body), reread.anchor.excerpt], [[long], long], "the stored thread reads back whole");
-    assert.throws(() => store.comments.append({ ...input, thread_id: "blank", request_id: "send-2", body: " \n " }), /评论不能是空的/, "a blank comment is still refused");
+    assert.throws(() => store.comments.append({ ...input, thread_id: "blank", request_id: "send-2", body: " \n " }), { code: "pages.invalid", text_key: "pages.error.comment-empty" }, "a blank comment is still refused");
   } finally { store.close();await rm(home, { recursive: true, force: true }); }
 });
 
@@ -135,7 +136,7 @@ const shape = (value: string) => `${value.length} units, starts ${JSON.stringify
 const same = (actual: string, expected: string, what: string) => assert.ok(actual === expected, `${what}: got ${shape(actual)}, wanted ${shape(expected)}`);
 /** The two parts of a context text. */
 function contextParts(text: string) {
-  const match = /\n正文:\n([\s\S]*?)\n\n本评论线程:\n([\s\S]*)$/.exec(text);
+  const match = /\nBody:\n([\s\S]*?)\n\nComment thread:\n([\s\S]*)$/.exec(text);
   assert.ok(match, "the context text has a document part and a thread part");
   return { document: match[1]!, thread: match[2]! };
 }
@@ -144,7 +145,7 @@ async function withThread<T>(options: { comments: string[]; body?: PagesBody; an
   use: (context: (draft: string) => Promise<AssistantThreadContext>, messageId: string) => Promise<T>): Promise<T> {
   const home = await mkdtemp(join(tmpdir(), "pages-comments-context-")), store = openPagesStore(home, "a");
   const service = new ActionService(new CapabilityRegistry<ActionCallContext>());
-  service.registerProvider({ provider: { provider_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", kind: "plugin", title: "Pages" }, definitions: Object.values(pagesCommentActions), handlers: createPagesCommentHandlers(ownPagesStores(run => run(store))) });
+  service.registerProvider({ provider: { provider_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", kind: "plugin", title: "Pages" }, definitions: Object.values(pagesCommentActions), handlers: createPagesCommentHandlers(ownPartitionStores(run => run(store))) });
   const caller: ActionCallContext = { actor_id: "owner", project_id: "a", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["pages:read", "pages:write"] };
   try {
     const page = store.create({ title: "长文档", body: options.body ?? body(false) });
@@ -178,18 +179,18 @@ test("RAC-1971 decision 91: a long thread is the thread part whole, its first co
 test("RAC-1972: a short context reads exactly as written; without a draft the saved document is the document part (not a draft)", async () => {
   await withThread({ comments: ["请看"] }, async (context, messageId) => {
     const plain = await context("短草稿");
-    assert.equal(plain.text, `Page: 长文档\n版本: ${plain.revision}（用户明确附上的未保存草稿）\n引用: 长文档\n正文:\n短草稿\n\n本评论线程:\nuser [${messageId}]: 请看`);
+    assert.equal(plain.text, `Page: 长文档\nVersion: ${plain.revision} (unsaved draft explicitly attached by the user)\nQuote: 长文档\nBody:\n短草稿\n\nComment thread:\nuser [${messageId}]: 请看`);
   });
   // Looks like a draft but is not one: no draft given, so the saved body is read and nothing claims an unsaved draft.
   const home = await mkdtemp(join(tmpdir(), "pages-comments-saved-")), store = openPagesStore(home, "a");
   const service = new ActionService(new CapabilityRegistry<ActionCallContext>());
-  service.registerProvider({ provider: { provider_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", kind: "plugin", title: "Pages" }, definitions: Object.values(pagesCommentActions), handlers: createPagesCommentHandlers(ownPagesStores(run => run(store))) });
+  service.registerProvider({ provider: { provider_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", kind: "plugin", title: "Pages" }, definitions: Object.values(pagesCommentActions), handlers: createPagesCommentHandlers(ownPartitionStores(run => run(store))) });
   const caller: ActionCallContext = { actor_id: "owner", project_id: "a", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["pages:read", "pages:write"] };
   try {
     const page = store.create({ title: "已保存", body: body(false) });
     const thread = (await service.invoke(caller, pagesCommentActions.append, { page_id: page.id, thread_id: "saved", request_id: "send-1", body: "看看", anchor: { kind: "document" } }) as { thread: PagesCommentThread }).thread;
     const saved = await service.invoke(caller, pagesCommentActions.context, { subject_id: page.id, thread_id: "saved", message_id: thread.messages.at(-1)!.message_id }) as AssistantThreadContext;
-    assert.ok(!saved.text.includes("未保存草稿"), "no unsaved draft is claimed");
+    assert.ok(!saved.text.includes("unsaved draft"), "no unsaved draft is claimed");
     assert.match(contextParts(saved.text).document, /可定位的原文/u, "the saved document is the document part");
   } finally { store.close();await rm(home, { recursive: true, force: true }); }
 });
@@ -200,7 +201,7 @@ test("RAC-1973 decision 91: a long quote with a long draft and thread is handed 
   await withThread({ body: marked, anchor: { kind: "text", mark_id: "m1" }, comments: [emoji(20000), emoji(20000)] }, async context => {
     const draft = emoji(40000);
     const handed = await context(draft);
-    assert.ok(handed.text.includes("引用: " + quote + "\n"), "the quoted words are whole");
+    assert.ok(handed.text.includes("Quote: " + quote + "\n"), "the quoted words are whole");
     same(contextParts(handed.text).document, draft, "the draft is whole");
     assert.ok(handed.text.length > 200000, `past what the Host once refused: ${handed.text.length} units`);
   });

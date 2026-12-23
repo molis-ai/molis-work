@@ -1,10 +1,14 @@
 import assert from "node:assert/strict";
 import { mkdir, writeFile, readFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import os from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { setImmediate } from "node:timers/promises";
-import { ComputerDesk, ComputerRecords, ComputerSettings } from "@molis-ai/molis-work-app-local-host";
+import { ComputerSettings, handleComputerHttp } from "@molis-ai/molis-work-app-local-host";
+import { ComputerDesk, ComputerRecords } from "@molis-ai/molis-work-service-computer";
+import { capability, type PermissionRevokedEvent } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { isHostSurfaceRefusal, type HostSurfaceContext } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
 import { helperTransport } from "./fixtures/surface-transport.js";
 import { desktopState, observeSurface, performSurface, surfaceTarget } from "./fixtures/surface-target.js";
@@ -20,7 +24,8 @@ function context() {
 async function fixture(t: TestContext, document?: (home: string) => string) {
   const f = await helperTransport(t), started = f.helper.ensure(); await f.connected; f.hello(); await started;
   const settings = new ComputerSettings(f.home); settings.setEnabled(true);
-  const records = new ComputerRecords(f.home), desk = new ComputerDesk({ helper: f.helper, settings, records });
+  const records = new ComputerRecords(f.home), revocations = new Set<(event: PermissionRevokedEvent) => void>();
+  const desk = new ComputerDesk({ helper: f.helper, settings, records, onRevoked: listener => { revocations.add(listener); return () => { revocations.delete(listener); }; } });
   const surface = desk.driver(); t.after(async () => { await surface.close(); desk.close(); });
   const app = desktopState({ bundle_id: "com.apple.TextEdit", name: "TextEdit", pid: 42, front_pid: 42, active: true, hidden: false,
     window: { title: "Original document", frame: [100, 100, 500, 400], window_id: 7, document: document?.(f.home) ?? "/private/Original.txt" }, windows: [] });
@@ -41,7 +46,7 @@ async function fixture(t: TestContext, document?: (home: string) => string) {
     await performSurface(surface, { what: "app", app: app.bundle_id }, original.control);
     const id = desk.state().record_id; assert.ok(id); return id;
   };
-  return { ...f, desk, records, surface, settings, app, open,
+  return { ...f, desk, revocations, records, surface, settings, app, open,
     inputs: () => f.frames.filter(frame => frame.op.startsWith("input.") || frame.op === "app.open" || frame.op === "file.give") };
 }
 
@@ -67,7 +72,7 @@ test("APR-11: desktop drivers are stable but records and targets belong to the e
   const newId = await f.open(next); assert.notEqual(newId, oldId);
   await f.surface.release!(old.control, "failed");
   assert.equal(f.desk.state().record_id, newId); assert.equal(f.desk.state().target?.bundle_id, f.app.bundle_id);
-  await assert.rejects(observeSurface(f.surface, "screenshot", old.control), /已释放/u);
+  await assert.rejects(observeSurface(f.surface, "screenshot", old.control), { code: "computer.driver_unavailable", text_key: "workbench.computer.error.release" });
   assert.equal(f.records.get(newId)?.outcome, null); assert.equal(f.records.get(newId)?.ended_at, null);
   assert.ok(f.records.get(oldId)?.ended_at);
 });
@@ -75,7 +80,7 @@ test("APR-11: desktop drivers are stable but records and targets belong to the e
 test("APR-11: an old desktop observation cannot record or deliver into the replacement round", { timeout: 15_000 }, async t => {
   const f = await fixture(t), old = context(), next = context(), oldId = await f.open(old);
   const barrier = f.holdNext("observe.screenshot");
-  const rejected = assert.rejects(observeSurface(f.surface, "screenshot", old.control), /已释放/u);
+  const rejected = assert.rejects(observeSurface(f.surface, "screenshot", old.control), { code: "computer.driver_unavailable", text_key: "workbench.computer.error.release" });
   await barrier.reached; await f.surface.release!(old.control, "stopped");
   const oldSaved = f.records.get(oldId), newId = await f.open(next), newSaved = f.records.get(newId);
   let delivered = 0; const off = f.desk.onFrame(() => { delivered++; });
@@ -100,7 +105,7 @@ test("APR-11: an exited app never silently retargets the approved action to a ne
   const f = await fixture(t), original = context(); await f.open(original);
   const expected = await surfaceTarget(f.surface, original.control);
   const before = f.frames.length, barrier = f.holdNext("app.state");
-  const rejected = assert.rejects(performSurface(f.surface, { what: "key", keys: ["Enter"] }, original.control, expected), /exited/u);
+  const rejected = assert.rejects(performSurface(f.surface, { what: "key", keys: ["Enter"] }, original.control, expected), { name: "HelperError", code: "app.gone" });
   await barrier.reached; barrier.reject("app.gone", "original app exited"); await rejected;
   assert.equal(f.frames.slice(before).some(frame => frame.op === "apps.running" || frame.op.startsWith("input.")), false);
   assert.equal(f.desk.target()?.pid, 42);
@@ -108,9 +113,9 @@ test("APR-11: an exited app never silently retargets the approved action to a ne
 
 test("APR-13: desktop focus failures and malformed replies refuse instead of approving a blank field", { timeout: 15_000 }, async t => {
   const f = await fixture(t), original = context(); await f.open(original);
-  const fail = f.holdNext("focused.field"), rejected = assert.rejects(surfaceTarget(f.surface, original.control).then(expected => f.surface.focusedField!(original.control, expected)), /unreadable/u);
+  const fail = f.holdNext("focused.field"), rejected = assert.rejects(surfaceTarget(f.surface, original.control).then(expected => f.surface.focusedField!(original.control, expected)), { code: "computer.outside_target", text_key: "workbench.computer.error.field" });
   await fail.reached; fail.reject("field.none", "original field unreadable"); await rejected;
-  const invalid = f.holdNext("focused.field"), malformed = assert.rejects(surfaceTarget(f.surface, original.control).then(expected => f.surface.focusedField!(original.control, expected)), /无法核对/u);
+  const invalid = f.holdNext("focused.field"), malformed = assert.rejects(surfaceTarget(f.surface, original.control).then(expected => f.surface.focusedField!(original.control, expected)), { code: "computer.driver_unavailable", text_key: "workbench.computer.error.field" });
   await invalid.reached; invalid.release({}); await malformed;
   assert.equal(f.inputs().filter(frame => frame.op.startsWith("input.")).length, 0);
 });
@@ -147,9 +152,9 @@ test("APR-11: naming another desktop round never takes the lease or prevents the
 
 test("APR-11: concurrent same-round use waits for actual monitor confirmation and retries a refused installation", { timeout: 15_000 }, async t => {
   const f = await fixture(t), original = context(), monitor = f.holdNext("monitor");
-  const one = assert.rejects(performSurface(f.surface, { what: "app", app: f.app.bundle_id }, original.control), /未能启用/u);
+  const one = assert.rejects(performSurface(f.surface, { what: "app", app: f.app.bundle_id }, original.control), { code: "computer.driver_unavailable", text_key: "workbench.computer.error.monitor" });
   await monitor.reached;
-  const two = assert.rejects(observeSurface(f.surface, "accessibility-tree", original.control), /未能启用/u);
+  const two = assert.rejects(observeSurface(f.surface, "accessibility-tree", original.control), { code: "computer.driver_unavailable", text_key: "workbench.computer.error.monitor" });
   await new Promise(resolve => setTimeout(resolve, 20)); assert.deepEqual(f.inputs(), []);
   assert.equal(f.frames.filter(frame => frame.op === "monitor").length, 1);
   monitor.release({ watching: false }); await one; await two; assert.deepEqual(f.inputs(), []);
@@ -159,14 +164,14 @@ test("APR-11: concurrent same-round use waits for actual monitor confirmation an
 
 test("APR-11: a pause and hand-back during a focused-field read cannot revive the original text operation", { timeout: 15_000 }, async t => {
   const f = await fixture(t), original = context(), id = await f.open(original), saved = f.records.get(id), field = f.holdNext("focused.field");
-  const rejected = assert.rejects(performSurface(f.surface, { what: "text", text: "old text" }, original.control), /交还状态/u);
+  const rejected = assert.rejects(performSurface(f.surface, { what: "text", text: "old text" }, original.control), { code: "computer.outside_target", text_key: "workbench.computer.error.observation-expired" });
   await field.reached; f.desk.pause(); f.desk.handBack(); field.release(); await rejected;
   assert.equal(f.inputs().filter(frame => frame.op === "input.text").length, 0); assert.deepEqual(f.records.get(id), saved);
 });
 
 test("APR-11: forbidding the original app during a focused-field read rejects the final input frame", { timeout: 15_000 }, async t => {
   const f = await fixture(t), original = context(); await f.open(original);
-  const field = f.holdNext("focused.field"), rejected = assert.rejects(performSurface(f.surface, { what: "text", text: "old text" }, original.control), /禁止/u);
+  const field = f.holdNext("focused.field"), rejected = assert.rejects(performSurface(f.surface, { what: "text", text: "old text" }, original.control), { code: "computer.outside_target", text_key: "workbench.computer.error.blocked" });
   await field.reached; f.settings.forbid(f.app); field.release(); await rejected;
   assert.equal(f.inputs().filter(frame => frame.op === "input.text").length, 0);
 });
@@ -174,7 +179,7 @@ test("APR-11: forbidding the original app during a focused-field read rejects th
 
 test("APR-11: switching the same app during a focused-field read invalidates only the original operation", { timeout: 15_000 }, async t => {
   const f = await fixture(t), original = context(); await f.open(original);
-  const field = f.holdNext("focused.field"), rejected = assert.rejects(performSurface(f.surface, { what: "text", text: "old text" }, original.control), /原桌面目标/u);
+  const field = f.holdNext("focused.field"), rejected = assert.rejects(performSurface(f.surface, { what: "text", text: "old text" }, original.control), { code: "computer.outside_target", text_key: "workbench.computer.error.observation-expired" });
   await field.reached;
   await performSurface(f.surface, { what: "app", app: f.app.bundle_id }, original.control);
   const saved = f.records.get(f.desk.state().record_id!);
@@ -188,7 +193,7 @@ test("APR-11: a reconnected helper requires a new confirmed monitor before anoth
   const generation = f.helper.generation, before = f.inputs().length, beforeFrames = f.frames.length;
   await f.disconnect();
   const next = f.nextConnection(), monitor = f.holdNext("monitor");
-  const rejected = assert.rejects(performSurface(f.surface, { what: "key", keys: ["Enter"] }, original.control), /未能启用/u);
+  const rejected = assert.rejects(performSurface(f.surface, { what: "key", keys: ["Enter"] }, original.control), { code: "computer.driver_unavailable", text_key: "workbench.computer.error.monitor" });
   await next; f.hello(); await monitor.reached;
   assert.equal(f.helper.generation, generation + 1); assert.equal(f.inputs().length, before);
   assert.deepEqual(f.frames.slice(beforeFrames).map(frame => frame.op), ["monitor"]);
@@ -213,7 +218,7 @@ test("APR-11: a helper's explicit zero-effect refusal differs from an unknown di
 
 test("APR-11: revoking input-monitoring permission during a field read refuses the final frame even with watching true", { timeout: 15_000 }, async t => {
   const f = await fixture(t), original = context(), id = await f.open(original), saved = f.records.get(id);
-  const field = f.holdNext("focused.field"), rejected = assert.rejects(performSurface(f.surface, { what: "text", text: "revoked text" }, original.control), /权限已被收回/u);
+  const field = f.holdNext("focused.field"), rejected = assert.rejects(performSurface(f.surface, { what: "text", text: "revoked text" }, original.control), { code: "computer.driver_unavailable", text_key: "workbench.computer.error.permissions" });
   await field.reached;
   const status = f.helper.status()!;
   f.event({ ...status, event: "status", watching: true, permissions: { ...status.permissions, input_monitoring: false } });
@@ -270,4 +275,68 @@ test("the native partial flag takes precedence over a generic presence refusal",
     held.reject("presence.unavailable", "availability changed", partial);
     await refused;
   }
+});
+
+test("a round the Host was closed on, or a process that went away under, ends its record as stopped, so its pictures go after the usual time", { timeout: 15_000 }, async t => {
+  const f = await fixture(t), closing = context(), id = await f.open(closing);
+  await observeSurface(f.surface, "screenshot", closing.control);
+  const shot = f.records.get(id)!.steps.find(step => step.shot)!.shot!;
+  f.desk.close();
+  const closed = f.records.get(id)!;
+  assert.equal(closed.outcome, "stopped"); assert.ok(closed.ended_at);
+  await f.surface.release!(closing.control, "completed");
+  assert.deepEqual(f.records.get(id), closed, "the round letting go afterwards changes nothing");
+
+  // A crash leaves the record open; the Host that starts next ends it at its last step, not at the time it noticed.
+  const crashed = f.records.start({ session_id: "crashed", run_id: null, project_id: null, goal: "Edit" });
+  const file = join(f.home, "computer", "records", crashed.id, "record.json"), at = "2026-01-02T03:04:05.000Z";
+  f.records.step(crashed.id, { kind: "look", app: null, summary: "Looked" }, new Uint8Array([1]));
+  f.records.step(crashed.id, { kind: "refused", app: null, summary: "Refused" });
+  const open = JSON.parse(await readFile(file, "utf8")) as { steps: Array<Record<string, unknown>> };
+  await writeFile(file, JSON.stringify({ ...open, steps: open.steps.map(step => ({ ...step, at })) }));
+  assert.equal(f.records.sweep(Date.parse(at) + 365 * 86_400_000), 0, "a round that may still run keeps its pictures");
+  f.records.endInterrupted();
+  const ended = f.records.get(crashed.id)!;
+  assert.deepEqual([ended.outcome, ended.ended_at, ended.unfinished], ["stopped", at, [1]]);
+  assert.deepEqual(f.records.get(id), closed, "a record that had ended stays as it was");
+  assert.equal(f.records.sweep(Date.parse(at) + 31 * 86_400_000), 1);
+  assert.equal(f.records.shot(crashed.id, "001.png"), null);
+  assert.ok(f.records.shot(id, shot), "the round closed today keeps its own for its own time");
+});
+
+for (const withdrawal of ["switch", "grant"] as const) test(`turning computer use off by its ${withdrawal} while no round holds the computer leaves nothing to hand back`, { timeout: 15_000 }, async t => {
+  const f = await fixture(t), first = context(), second = context();
+  const server = createServer((request, response) => { void handleComputerHttp(request, response, new URL(request.url!, "http://127.0.0.1"),
+    { settings: f.settings, helper: f.helper, desk: f.desk, records: f.records, shelf: () => { throw new Error("not used"); }, endRound: async () => {} }); });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve)); t.after(() => { server.close(); });
+  const off = async () => {
+    if (withdrawal === "grant") {
+      f.settings.setEnabled(false);
+      for (const listener of f.revocations) listener({ capability: capability.operateComputer, subjectKey: "assistant", scopeKey: "home", grantId: "grant" });
+      return;
+    }
+    const response = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/api/computer/settings`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ enabled: false }) });
+    assert.deepEqual([response.status, await response.json()], [200, { enabled: false }]);
+  };
+  await off();
+  assert.equal(f.desk.state().control.mode, "idle");
+  await assert.rejects(f.open(first), error => isHostSurfaceRefusal(error) && error.refusal === "driver-unavailable", "off is still refused");
+  f.settings.setEnabled(true);
+  await f.open(first);
+  assert.equal(f.desk.state().control.mode, "assistant", "the next round simply starts");
+
+  // With a round on the computer it stops at once and waits for the person (C-07, C-09).
+  await off();
+  assert.notEqual(f.desk.state().control.mode, "assistant");
+  f.settings.setEnabled(true);
+  await assert.rejects(performSurface(f.surface, { what: "key", keys: ["Enter"] }, first.control), error => isHostSurfaceRefusal(error) && error.refusal === "person-present");
+  await f.surface.release!(first.control, "stopped");
+  await assert.rejects(f.open(second), error => isHostSurfaceRefusal(error) && error.refusal === "person-present");
+  f.desk.handBack();
+  await f.open(second);
+
+  // The person's own emergency stop waits for them even when nothing runs (C-07).
+  await f.surface.release!(second.control, "completed");
+  f.desk.panicStop();
+  await assert.rejects(f.open(context()), error => isHostSurfaceRefusal(error) && error.refusal === "person-present");
 });

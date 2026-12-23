@@ -3,7 +3,7 @@ import test from "node:test";
 import { setImmediate } from "node:timers/promises";
 import { runInNewContext } from "node:vm";
 import { AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
-import { SIDE_BROWSER_SCRIPT } from "../apps/workbench/dist/side-panel-browser.js";
+import { SIDE_BROWSER_SCRIPT } from "../apps/workbench/dist/side-panel.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 
 test("BL-360: a visible browser review loses its choices even when the waiter goes away in silence", async t => {
@@ -15,9 +15,9 @@ test("BL-360: a visible browser review loses its choices even when the waiter go
     reference: { owner: { kind: "agent-review", project_id: "p", plugin_id: "plugin", install_id: "i" }, id: "r", version: "1" },
     review_id: "r", project_id: "p", plugin_id: "plugin", run: { session_id: "s", run_id: "run" },
     requested_at: new Date().toISOString(), kind: "tool-operation",
-    document: { kind: "tool-operation", tool: "surface-act", summary: "Original step", fields: [{ key: "site", label: "Site", value: "https://example.org" }] },
+    document: { kind: "tool-operation", tool: "surface-act", summary_text: ["Original step"], fields: [{ key: "site", label_text: [{ owner: "workbench", key: "workbench.assistant-review.field.site" }], value: "https://example.org" }] },
   });
-  queue.registerDecisionHandler("r", async () => assert.fail("a read cannot decide"), async () => () => live);
+  queue.registerDecisionHandler("r", async () => assert.fail("a read cannot decide"), { available: async () => () => live });
 
   // Run the shipped panel. Only the approval has content, and its desktop copy has no focusable box.
   const reject = { dataset: { browserAction: "reject" } };
@@ -39,9 +39,10 @@ test("BL-360: a visible browser review loses its choices even when the waiter go
       return root;
     },
   });
+  let asks = 0;
   let reads = 0, hold: Promise<void> | undefined;
   runInNewContext(SIDE_BROWSER_SCRIPT, {
-    document, window: {}, location: {}, CustomEvent, setTimeout, clearTimeout,
+    document, window: { molisCraft: { ask(node: unknown) { assert.equal(node, approval); asks++; } } }, location: {}, CustomEvent, setTimeout, clearTimeout, TextEncoder,
     WebSocket: EventTarget, ResizeObserver: class { observe() {} },
     t: { text: (key: string) => key }, say: { text: () => "Unavailable" },
     async molisWorkRequest(path: string) {
@@ -53,12 +54,13 @@ test("BL-360: a visible browser review loses its choices even when the waiter go
     },
   });
   const shown = (open: boolean) => document.dispatchEvent(new CustomEvent("molis:side-shown", { detail: { tab: "browser", open } }));
-  const choices = () => ["approve-once", "approve-site", "reject"].filter(name => approval.innerHTML.includes(`data-browser-action="${name}"`));
+  const choices = () => [...approval.innerHTML.matchAll(/data-browser-action="([^"]+)"/g)].map(match => match[1]);
   const advance = async () => { t.mock.timers.tick(10_000); await setImmediate(); };
   shown(true);
   document.dispatchEvent(new Event("molis-work:attention"));
   await setImmediate();
-  assert.deepEqual(choices(), ["approve-once", "approve-site", "reject"]);
+  assert.deepEqual(choices(), ["reject", "approve-once", "approve-site"]);
+  assert.equal(asks, 1);
   shown(false);
   await advance();
   assert.equal(reads, 1, "a closed panel does no background checks");
@@ -74,6 +76,7 @@ test("BL-360: a visible browser review loses its choices even when the waiter go
   slow.resolve();
   await setImmediate();
   assert.equal(document.activeElement, reject);
+  assert.equal(asks, 1, "polling the same request does not call for attention again");
   live = false;
   await advance();
   assert.deepEqual(choices(), []);

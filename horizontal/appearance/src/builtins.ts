@@ -1,9 +1,15 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { UiAppearanceSelection, UiAppearanceView, UiDefinitionRef, UiEnvironmentProblem, UiFileResult, UiResourceRow, UiSkinFile } from "@molis-ai/molis-work-contracts/platform/ui";
 import { BASELINE_DEFINITIONS, BASELINE_FONT, BASELINE_REGISTRY, BASELINE_SKIN, BASELINE_SPEC, baselinePackageFile } from "@molis-ai/molis-work-design-system";
 import { fontFaceRules, parseFontScheme, parseSkinFile, resolveFontScheme, resolveSkin, type UiResolvedFont, type UiResolvedSkin } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { appearanceErrors } from "./errors.js";
+
+export const appearanceErrors = defineErrorCodes("appearance", {
+  baseline_unavailable: "internal",
+  selection_unavailable: "unavailable",
+  write_failed: "internal",
+});
 
 const refOf = ({ id, revision }: UiDefinitionRef): UiDefinitionRef => ({ id, revision });
 const identity = ({ id, revision }: UiDefinitionRef): string => `${id}@${revision}`;
@@ -74,7 +80,7 @@ function loadBuiltins() {
   const skinFiles = readRegisteredDefinitions("skin", BASELINE_DEFINITIONS.skin, (source, row) => parseSkinFile(source, BASELINE_SPEC, { file: row.path }), problems);
   const fontFiles = readRegisteredDefinitions("font-scheme", BASELINE_DEFINITIONS.font, (source, row) => parseFontScheme(source, { file: row.path }), problems);
   const baselineSkin = skinFiles.get(identity(BASELINE_SKIN.ref)), baselineFont = fontFiles.get(identity(BASELINE_FONT.ref));
-  if (!baselineSkin || !baselineFont) throw appearanceErrors.baseline_unavailable("发行物的外观基线无法读取。", { problems });
+  if (!baselineSkin || !baselineFont) throw appearanceErrors.baseline_unavailable("Appearance baseline unavailable", { key: "common.error.internal" }, { problems });
 
   const verified = new Map<string, boolean>();
   const fonts = new Map([...fontFiles].flatMap(([key, file]) => {

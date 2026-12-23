@@ -182,6 +182,10 @@ jobs:
       - name: Guardrails
         run: node scripts/check-health-gates.mjs
 
+      # Decision 107 #57: tiered acceptance-id gate blocking stale-reference and duplicate-id while uncovered stays report-only.
+      - name: Spec acceptance references
+        run: node scripts/check-spec-coverage.mjs --strict-refs
+
       # The syntax-tree rules in tooling/gates/lint/ci/biome.jsonc (no window dialogs, no legacy/compat/backfill names in shipping
       # code). Each is absolute: no baseline, no count. The other Biome rules in the root biome.jsonc stay editor reminders.
       - name: Lint rules that block
@@ -220,6 +224,10 @@ jobs:
       - name: Typecheck product launchers
         if: ${{ needs.build.result == 'success' }}
         run: pnpm exec tsc --noEmit -p tsconfig.json
+
+      - name: Typecheck tests
+        if: ${{ needs.build.result == 'success' }}
+        run: pnpm typecheck:tests
 
       # What the built product does: store baselines, release assets, the installer's dependencies, the one-page workbench, 成果
       # declarations and the secret scan's rules. A test that scans source text or counts occurrences is not run here; its rule is

@@ -1,13 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { feedQueryActions, feedSourceActions } from "@molis-ai/molis-work-plugin-feed";
-import { homeConnectorDirectory, homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
+import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
+import { homeConnectorDirectory } from "@molis-ai/molis-work-service-connectors";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { rssIntegrationManifest } from "@molis-ai/molis-work-integration-catalog";
 import { installedPackageHost, sandboxTimeout } from "./fixtures/installed-package-host.js";
 import { integrationPackage } from "./fixtures/home-upgrade-source.js";
 import { payloadOf } from "./fixtures/code-package.js";
 import { createTestSourcePull } from "./fixtures/source-pull.js";
+import { endedFeedRuns, storedFeedRuns } from "./fixtures/feed-library.js";
 import { createEvidenceContentStore, createLazyFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -85,7 +87,7 @@ test("Feed uses a newly installed anonymous service, RSS and a video channel acr
   let owner = await home.host.localPersonContext(home.reference);
   const stage = () => client().invoke(owner, feedQueryActions.stage, {});
   const catalog = (await stage()).source_catalog.find(row => row.id === "field-notes");
-  assert.equal(catalog?.setup.presets?.[0]?.label, "Field notes");
+  assert.equal(catalog?.setup?.presets?.[0]?.label, "Field notes");
   assert.ok(!(await homeConnectorDirectory(home.home)).some(row => row.connector_id === "field-notes"));
   const sync = (source_id: string) => client().invoke(owner, feedSourceActions.sync, { source_id });
   const ids: string[] = [];
@@ -116,7 +118,7 @@ test("Feed uses a newly installed anonymous service, RSS and a video channel acr
       refused: assert.rejects(pull, { code: "host.source.unavailable" }) };
   });
   await Promise.all(pending.map(item => item.reached));
-  const before = (await stage()).snapshot;
+  const before = (await stage()).snapshot, stored = storedFeedRuns(home.home, home.reference.project_id);
   try {
     await home.control("disable", { plugin_id: bundle.payload.manifest.plugin_uuid });
     (await homeIntegrationRegistry(home.home)).detach(rssIntegrationManifest.plugin_uuid);
@@ -125,7 +127,8 @@ test("Feed uses a newly installed anonymous service, RSS and a video channel acr
   owner = await home.host.localPersonContext(home.reference);
   const after = (await stage()).snapshot;
   assert.deepEqual(after.items, before.items);
-  assert.deepEqual(after.runs, before.runs);
+  assert.deepEqual(storedFeedRuns(home.home, home.reference.project_id), stored, "a pull without its authority writes nothing, not even its own end");
+  assert.deepEqual(endedFeedRuns(after.runs), endedFeedRuns(before.runs));
   assert.deepEqual(after.sources, before.sources);
   for (const source_id of ids) await client().invoke(owner, feedSourceActions.delete, { source_id, history_decision: "delete_local_history" });
   assert.ok((await stage()).snapshot.items.every(item => !item.source_id || !ids.includes(item.source_id)));
@@ -140,7 +143,7 @@ test("a full capped RSS batch keeps usable evidence without claiming the feed en
     `<item><guid>https://example.com/posts/${index}</guid><title>Story ${index}</title><link>https://example.com/posts/${index}</link><description>Read the whole story numbered ${index}.</description></item>`).join("");
   const { connector } = createTestSourcePull({ home, content, fetch: async () =>
     new Response(`<rss version="2.0"><channel><title>Research</title><link>https://example.com/</link>${items}</channel></rss>`, { headers: { "content-type": "application/rss+xml" } }) });
-  const pull = async (limits?: { max_items: number; deadline_ms: number }) => {
+  const pull = async (limits?: { max_items: number }) => {
     const { result } = await connector.pull({ integration_id: "custom-rss", record_key: "research", operation_id: crypto.randomUUID(),
       preset_id: rss.id, values: rss.values, cursor: {}, limits });
     assert.ok(result.ok);
@@ -148,13 +151,13 @@ test("a full capped RSS batch keeps usable evidence without claiming the feed en
     assert.match(content.read(result.events.at(-1)!.evidence!.content_ref), /Read the whole story/);
     return result;
   };
-  for (const limits of [undefined, { max_items: ceiling.max_items + 1, deadline_ms: ceiling.deadline_ms + 1 }]) {
+  for (const limits of [undefined, { max_items: ceiling.max_items + 1 }]) {
     const result = await pull(limits);
     assert.equal(result.details?.outcome, "partial");
     assert.ok(result.details.warnings.includes("provider_limit_applied"));
     assert.equal(result.events.length, result.details.budget.max_items);
   }
-  const smaller = await pull({ max_items: 1, deadline_ms: ceiling.deadline_ms });
+  const smaller = await pull({ max_items: 1 });
   assert.equal(smaller.details?.outcome, "partial");
   assert.deepEqual(smaller.details.warnings, ["budget_exhausted"]);
 });

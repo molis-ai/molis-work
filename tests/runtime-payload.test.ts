@@ -7,7 +7,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import test from "node:test";
-import { createMolisWorkRuntimePayload, exists, releaseProfile } from "@molis-ai/molis-work-app-local-host";
+import { exists } from "@molis-ai/molis-work-host-base";
+import { hostInstaller, releaseProfile } from "@molis-ai/molis-work-app-local-host";
 import { parsePluginPackage } from "@molis-ai/molis-work-plugin-runtime";
 import { checkNativePtyPrereqs, checkNodeVersion, runPreflight } from "../scripts/preflight-env.mjs";
 import { workSettings } from "../scripts/account-environments.mjs";
@@ -36,11 +37,11 @@ test("ARCV-03 payload creation preserves a dangling destination link and propaga
   const target = join(root, "target");
   const link = join(root, "destination");
   await symlink(target, link);
-  const prepare = (destinationDirectory: string) => createMolisWorkRuntimePayload({
+  const prepare = (destinationDirectory: string) => hostInstaller.runtimePayload({
     sourceDirectory: root, destinationDirectory, nodeExecutablePath: process.execPath, desktopDistribution: devDistribution,
   });
   assert.equal(await exists(link), false);
-  await assert.rejects(prepare(link), { code: "installer.source.invalid", message: /输出已存在/ });
+  await assert.rejects(prepare(link), { code: "installer.source.invalid", text_key: "workbench.installer.error.output-exists", text_args: { path: link } });
   assert.ok((await lstat(link)).isSymbolicLink());
   assert.equal(await exists(target), false);
 
@@ -79,6 +80,26 @@ test("desktop packaging through a temporary directory link keeps resource URLs v
   assert.equal((await server.load()).asset, "module");
 });
 
+// The bundler drops an import that is only there for what it does, unless the package says it does something (`sideEffects`). The Host hands
+// itself over to the service connections in such an import; without it the app starts, and fails at the first connection.
+test("62-4B-2f the desktop bundle keeps what the Host hands over when it loads", async t => {
+  const runtime = await mkdtemp(join(tmpdir(), "molis-bundle-handover-"));
+  t.after(() => rm(runtime, { recursive: true, force: true }));
+  await mkdir(join(runtime, "dist", "web"), { recursive: true });
+  await symlink(join(process.cwd(), "node_modules"), join(runtime, "node_modules"), "dir");
+  await writeFile(join(runtime, "package.json"), JSON.stringify({ type: "module" }));
+  const entry = join(runtime, "dist", "web", "server.js");
+  await writeFile(entry, `
+    export { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+    export { declaredRequestService } from "@molis-ai/molis-work-service-connectors";
+  `);
+  await bundleDesktopWeb(runtime);
+  const { stdout } = await exec(process.execPath, ["--input-type=module", "-e",
+    `const { declaredRequestService } = await import(${JSON.stringify(pathToFileURL(entry).href)}); process.stdout.write(typeof declaredRequestService("github"));`],
+  { env: { ...process.env, MOLIS_WORK_HOME: join(runtime, "home") } });
+  assert.equal(stdout, "object");
+});
+
 test("real release payload installs offline, preserves vendor sources and ignores developer model credentials", async () => {
   const directory = await mkdtemp(join(tmpdir(), "molis-work-runtime-payload-"));
   try {
@@ -108,7 +129,7 @@ test("real release payload installs offline, preserves vendor sources and ignore
     assert.equal(extractedPackage.version, origin.package.version);
     const marker = await readFile(join(payload, "release.json"));
     await assertLicenseMaterials(payload);
-    await assert.rejects(createMolisWorkRuntimePayload({ sourceDirectory: process.cwd(), destinationDirectory: payload, nodeExecutablePath: process.execPath, desktopDistribution: devDistribution }), /输出已存在/);
+    await assert.rejects(hostInstaller.runtimePayload({ sourceDirectory: process.cwd(), destinationDirectory: payload, nodeExecutablePath: process.execPath, desktopDistribution: devDistribution }), { code: "installer.source.invalid", text_key: "workbench.installer.error.output-exists", text_args: { path: payload } });
     assert.deepEqual(await readFile(join(payload, "release.json")), marker);
     const home = join(directory, "home");
     const node = join(payload, "runtime", "node");
@@ -134,13 +155,13 @@ test("real release payload installs offline, preserves vendor sources and ignore
       await import('node-pty');
       const { ProjectsModule } = await import('@molis-ai/molis-work-module-projects');
       const { hostCompleteText } = await import('@molis-ai/molis-work-app-local-host');
-      const { functionsConnectionStatus } = await import('./node_modules/@molis-ai/molis-work-app-local-host/dist/judgment-rules-host.js');
+      const { functionsModelAvailable } = await import('./node_modules/@molis-ai/molis-work-app-local-host/dist/judgment-rules-host.js');
       const home = process.env.MOLIS_WORK_HOME;
       console.log(JSON.stringify({ projectType: typeof ProjectsModule, text: Boolean(hostCompleteText({ homeDirectory: home })),
-        judgment: functionsConnectionStatus(home) }));
+        judgment: functionsModelAvailable(home) }));
     `], { cwd: installed.release_directory, env: { ...process.env, NODE_PATH: "", MOLIS_WORK_HOME: home,
       MOLIS_WORK_RELEASE_PROFILE: "dev", MINIMAX_API_KEY: "fixture-minimax", TYPESAFE_API_KEY: "fixture-typesafe" } });
-    assert.deepEqual(JSON.parse(moduleResult.stdout), { projectType: "function", text: false, judgment: { has_credential: false, source: "none" } });
+    assert.deepEqual(JSON.parse(moduleResult.stdout), { projectType: "function", text: false, judgment: false });
     // Start the relocated server after its source has gone. This exercises the same
     // import.meta URLs, login page and prebuilt assets as the packaged desktop.
     await exec(join(installed.release_directory, "runtime", "node"), ["--input-type=module", "-e", `
@@ -270,7 +291,7 @@ async function fixtureScopedRuntimeSource(root: string, version: string): Promis
 test("the dev desktop requires local sign-in and rejects a different environment before staging", async t => {
   const directory = await mkdtemp(join(tmpdir(), "payload-dev-"));
   t.after(() => rm(directory, { recursive: true, force: true }));
-  const create = (account?: unknown, syncOrigin?: string) => createMolisWorkRuntimePayload({
+  const create = (account?: unknown, syncOrigin?: string) => hostInstaller.runtimePayload({
     sourceDirectory: join(directory, "unread-source"), destinationDirectory: join(directory, "payload"),
     nodeExecutablePath: process.execPath, desktopDistribution: { profile: "dev", account, syncOrigin },
   });
@@ -279,6 +300,26 @@ test("the dev desktop requires local sign-in and rejects a different environment
   await assert.rejects(create(workSettings("test", undefined, { publicOnly: true, installed: true }).account), /account configuration does not match/u);
   for (const sync of ["https://sync.molis.example", devDistribution.account.authOrigin])
     await assert.rejects(create(devDistribution.account, sync), /sync origin does not match/u);
+  for (const [env, profile] of [["prod", "release"], ["test", "test"]] as const) {
+    const account = workSettings(env, undefined, { publicOnly: true, installed: true }).account;
+    for (const sync of [
+      "https://10.0.0.1",
+      "https://192.168.1.1",
+      "https://172.16.0.1",
+      "https://169.254.169.254",
+      "https://0.0.0.0",
+      "https://127.0.0.2",
+      "https://100.64.0.1",
+      "https://[fd00::1]",
+      "https://[fe80::1]",
+      "https://[::ffff:169.254.169.254]",
+    ]) {
+      await assert.rejects(hostInstaller.runtimePayload({
+        sourceDirectory: join(directory, "unread-source"), destinationDirectory: join(directory, "payload"),
+        nodeExecutablePath: process.execPath, desktopDistribution: { profile, account, syncOrigin: sync },
+      }), /sync origin does not match/u, `${profile} must refuse non-public IP syncOrigin ${sync}`);
+    }
+  }
   assert.equal(await exists(join(directory, "payload")), false);
 });
 
@@ -287,7 +328,7 @@ test("runtime payload keeps declared workspace assets and native files, not desk
   try {
     const fixture = await fixtureScopedRuntimeSource(directory, "1.0.0");
     const payload = join(directory, "payload");
-    const created = await createMolisWorkRuntimePayload({
+    const created = await hostInstaller.runtimePayload({
       sourceDirectory: fixture.source,
       destinationDirectory: payload,
       nodeExecutablePath: process.execPath,
@@ -322,10 +363,10 @@ test("R7 a payload without a release profile is refused before anything is writt
     const fixture = await fixtureScopedRuntimeSource(directory, "1.0.0");
     const payload = join(directory, "payload");
     for (const desktopDistribution of [undefined, { profile: "" }]) {
-      await assert.rejects(createMolisWorkRuntimePayload({
+      await assert.rejects(hostInstaller.runtimePayload({
         sourceDirectory: fixture.source, destinationDirectory: payload, nodeExecutablePath: process.execPath,
         desktopDistribution: desktopDistribution as unknown as { profile: string; account: unknown },
-      }), { code: "installer.source.invalid", message: /desktopDistribution\.profile/u });
+      }), { code: "installer.source.invalid", text_key: "common.error.invalid", message: /desktopDistribution\.profile/u });
       assert.equal(await exists(payload), false);
     }
     // A source checkout carries no packaged profile: the environment variable or the developer default applies there.
@@ -430,25 +471,32 @@ test("AC-T1-03 and AC-T1-04 load without node-pty and report its absence at term
       const { isPtyNativeAvailable } = await import("./horizontal/runtime-host/dist/adapters/terminal-pty.js");
       const terminal = new MolisWorkPtyHost({ onData() {}, onExit() {} });
       assert.equal(terminal.alive("demo"), false);
-      assert.throws(() => terminal.spawn({ panelId: "demo" }), /缺少启动命令/);
+      assert.throws(() => terminal.spawn({ panelId: "demo" }), { code: "actions.input_invalid", text_key: "workbench.runtime-host.error.command-required" });
       assert.equal(loaded, 0);
+      let failure;
       assert.throws(() => terminal.spawn({
         panelId: "demo",
         command: process.execPath,
         cwd: process.env.MOLIS_WORK_HOME,
-      }), /缺少终端原生组件/);
+      }), error => {
+        failure = error;
+        return error.code === "actions.unavailable" && error.text_key === "workbench.runtime-host.error.terminal-unavailable";
+      });
       assert.deepEqual(isPtyNativeAvailable(), {
         available: false,
-        reason: "当前环境缺少终端原生组件，工作台的其他功能仍可使用。如需打开终端，请安装编译工具后重新构建，或使用预构建安装包。",
+        code: failure.code,
+        text_key: failure.text_key,
+        reason: failure.message,
       });
       assert.equal(loaded, 1);
 
-      const { ConnectorCliError, startCliLogin } = await import("./apps/local-host/dist/connectors/cli.js");
+      const { ConnectorCliError, startCliLogin } = await import("@molis-ai/molis-work-service-connectors");
       const { startService } = await import("./tests/fixtures/integration-plugins.ts");
       await startService(process.env.MOLIS_WORK_HOME, "github");
       await assert.rejects(startCliLogin(process.env.MOLIS_WORK_HOME, "github"), error => {
         assert.ok(error instanceof ConnectorCliError);
-        assert.match(error.message, /缺少终端原生组件.*交互式 CLI 登录/);
+        assert.equal(error.code, "connector.connection.invalid");
+        assert.equal(error.text_key, "workbench.connectors.error.cli-terminal");
         return true;
       });
       // CLI login goes through the Home's one node-pty loader, so it reuses that loader's result instead of resolving again;

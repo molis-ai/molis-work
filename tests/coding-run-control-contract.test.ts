@@ -1,4 +1,4 @@
-import { pagePack, pageText, withPageText } from "./fixtures/page-text.js";
+import { pageText } from "./fixtures/page-text.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -6,7 +6,6 @@ import type { PluginRouteRequest } from "@molis-ai/molis-work-contracts/platform
 import { assertActionInput } from "@molis-ai/molis-work-kernel";
 import { codingRouteActions, runControl, type CodingModelChoice } from "@molis-ai/molis-work-plugin-coding";
 import { questionAnswer } from "@molis-ai/molis-work-plugin-sdk";
-import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 const control = codingRouteActions["coding.control-run"]!;
 const schema = control.definition.action.input_schema;
@@ -92,6 +91,8 @@ test("RCPT-368: a supplement says who wrote it, the person or the Host relaying 
 test("a complete control passes the published schema and the handler does not fail for a missing field", async () => {
   const switched = { ...base, kind: "switch-model", provider_id: "anthropic", model_id: "claude" };
   assertActionInput(schema, switched);
+  await assert.rejects(runControl(switched, async () => []),
+    { code: "actions.model_required", text_key: "common.error.model-required", recovery: "open_model_settings" });
   assert.deepEqual(await runControl(switched, async () => [offered]), { kind: "switch-model", provider_id: "anthropic", model_id: "claude" });
   assert.deepEqual(await runControl(control.toInput(request({ kind: "switch-model", run_id: "run-1", provider_id: "anthropic", model_id: "claude" })), async () => [offered]),
     { kind: "switch-model", provider_id: "anthropic", model_id: "claude" });
@@ -114,7 +115,7 @@ test("a complete control passes the published schema and the handler does not fa
   for (const kind of ["stop", "pause", "resume"] as const) {
     const input = { ...base, kind };
     assertActionInput(schema, input);
-    assert.deepEqual(await runControl(input, async () => []), { kind });
+    assert.deepEqual(await runControl(input, async () => []), kind === "stop" ? { kind, reply_only: true } : { kind }, "a stop ends the reply, not the sub-tasks it left going");
     assertActionInput(schema, control.toInput(request({ kind, run_id: "run-1" })));
   }
 });
@@ -136,9 +137,8 @@ test("AC-27-4 AC-28-5: the route reads the card's fields into values the publish
   const longInput = checkedUnchanged({ ...base, ...asked, answers: longAnswers });
   assert.deepEqual((await runControl(longInput, async () => []) as { answers: unknown }).answers, longAnswers);
   rejected({ ...base, ...asked, answers: [{ question: 0, indexes: [1], value: 1 }] });
-  withPageText("zh", ["coding"], () => {
-    assert.throws(() => control.toInput(request({ ...asked, values: {} })), /请回答每一道问题后再提交/, "a card with nothing in it is not sent");
-  });
+  assert.throws(() => control.toInput(request({ ...asked, values: {} })),
+    { code: "coding.invalid", text_key: "coding.server.answer-every" }, "a card with nothing in it is not sent");
   // AC-28-5: a reference question's picks go as objects (version 5); their labels are the Host's to replace with the owner's.
   const picked = control.toInput(request({ ...asked, values: { r0: [{ value: "goal g1", label: "内部试用" }] } }));
   assertActionInput(schema, picked);
@@ -152,9 +152,7 @@ test("AC-27-4 AC-28-5: the route reads the card's fields into values the publish
 // AC-05 (specs/ai-interaction-experience): a reference question answered on Coding's page reached the schema as picked objects
 // and then was refused by the handler, which took only words, numbers or nothing. Coding checks the shape and selection count.
 // Whether the picks fit their question is the Runtime's to judge, and whether the person may hand them over the Host's (S-26).
-test("AC-05: picks keep long fields intact and reject more than 20 objects or missing, empty or non-text fields", async t => {
-  t.after(installTextForTest({ locale: "zh", packs: [pagePack("coding", "zh")] }));
-  const word = pageText("zh", "coding");
+test("AC-05: picks keep every object and long fields intact, and reject missing, empty or non-text fields", async () => {
   const asked = { kind: "answer", pending_id: "question-1", pending_revision: 3 };
   const answer = (value: unknown) => ({ ...asked, answers: [{ question: 0, value }] });
   const with_ = (value: unknown) => runControl(answer(value), async () => []);
@@ -162,17 +160,18 @@ test("AC-05: picks keep long fields intact and reject more than 20 objects or mi
   assert.deepEqual(await with_([goal, { kind: "page", id: "p2", label: "发布笔记" }]), { ...asked, answers: [{ question: 0, value: [goal, { kind: "page", id: "p2", label: "发布笔记" }] }] });
   assert.deepEqual(await with_([]), { ...asked, answers: [{ question: 0, value: [] }] }, "an empty pick goes on for the Runtime to judge against its question");
   const many = Array.from({ length: 21 }, (_, index) => ({ kind: "goal", id: `g${index}`, label: "x" }));
-  rejected({ ...base, ...answer(many) });
-  await assert.rejects(with_(many), { message: word("coding.server.pick-limit", { count: 20 }) });
   const long = { kind: "k".repeat(201), id: "i".repeat(201), label: "x".repeat(200) + "尾" };
-  const atLimit = [long, ...many.slice(2)];
-  const checked = checkedUnchanged({ ...base, ...answer(atLimit) });
-  assert.deepEqual(await runControl(checked, async () => []), answer(atLimit));
+  // How many questions and choices there are is the question card's to say, never the form's.
+  const wide = { ...asked, answers: Array.from({ length: 11 }, (_, question) => ({ question, indexes: Array.from({ length: 21 }, (_, index) => index) })) };
+  assert.deepEqual(await runControl(checkedUnchanged({ ...base, ...wide }), async () => []), wide);
+  const picks = [long, ...many];
+  const checked = checkedUnchanged({ ...base, ...answer(picks) });
+  assert.deepEqual(await runControl(checked, async () => []), answer(picks));
   for (const pick of [{ kind: "goal", id: "g1" }, { ...goal, id: 1 }, "goal g1", { ...goal, kind: "" }, { ...goal, id: "" }, { ...goal, label: "" }]) {
     rejected({ ...base, ...answer([pick]) });
-    await assert.rejects(with_([pick]), { message: word("coding.server.pick-shape") });
+    await assert.rejects(with_([pick]), { code: "coding.invalid", text_key: "coding.server.pick-shape" });
   }
-  await assert.rejects(runControl({ ...asked, answers: [{ question: 0, value: [goal], other: "x" }] }, async () => []), { message: word("coding.server.answer-shape") });
+  await assert.rejects(runControl({ ...asked, answers: [{ question: 0, value: [goal], other: "x" }] }, async () => []), { code: "coding.invalid", text_key: "coding.server.answer-shape" });
 });
 
 test("AC-05: the card's reference field, read by the SDK's questionAnswer, is a shape the handler takes: the page and the action send the same", async () => {

@@ -1,18 +1,11 @@
 import { activeUiIntlLocale } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { shortcutOutputName } from "../../action-schema.js";
 import { escText, escapeAttr, setText } from "./dom.js";
-import { ai, aiLabel, batch, confirmRecipe, isLocalRecipe } from "./model.js";
-import type { ConfirmRecipe, ShelfPage } from "./types.js";
+import { ai, aiLabel, batch, confirmRecipe, isLocalRecipe, wordsFor, type ConfirmRecipe, type ShelfPage } from "./model.js";
 
 const uiText = globalThis.t;
 
-/** The name a shortcut action's result gets: the source's name, a dash and the action's name. */
-const shortcutOutput = (sourceName: string, actionName: string): string => {
-  const base = String(sourceName || "").replace(/.[^.]+$/, "") || "output";
-  const action = String(actionName || "").replace(/[/:*?"<>|]/g, "").trim() || "动作";
-  return base + "-" + action + ".md";
-};
-
-function facts(_page: ShelfPage, recipe: ConfirmRecipe, count: number) {
+function facts(recipe: ConfirmRecipe, count: number) {
   const local = isLocalRecipe(recipe);
   return {
     read: uiText.text("shelf.confirm.copies-of-count", { count: String(count) }),
@@ -24,7 +17,7 @@ function facts(_page: ShelfPage, recipe: ConfirmRecipe, count: number) {
 
 function actorLine(page: ShelfPage, recipe: ConfirmRecipe): string {
   if (isLocalRecipe(recipe)) return page.selected?.kind === "image" ? uiText.text("shelf.confirm.on-device-recognition-not-sent") : uiText.text("shelf.confirm.on-device-extraction-not-sent-2");
-  if (ai(page).available) return uiText.text("shelf.confirm.model-processes-the-selected-materials", { model: aiLabel(page) });
+  if (ai(page).available) return uiText.text("shelf.confirm.model-processes-the-selected-materials", { model: aiLabel(page) }) + (wordsFor(page, recipe.recipe) ? " " + uiText.text("shelf.confirm.your-words") : "");
   const reason = ai(page).reason;
   return reason || uiText.text("shelf.bar.configure-an-ai-model-first");
 }
@@ -73,14 +66,41 @@ function paintChoices(page: ShelfPage, recipe: ConfirmRecipe): void {
     };
     return;
   }
+  if (!seg.dataset.shelfSegKeys) {
+    seg.dataset.shelfSegKeys = "1";
+    page.lifetime.listen(seg, "keydown", (event) => {
+      const key = event as KeyboardEvent;
+      if (key.isComposing || key.altKey || key.ctrlKey || key.metaKey || key.shiftKey || !page.pending) return;
+      const radios = [...seg.querySelectorAll<HTMLButtonElement>('button[role="radio"][data-shelf-choice-id]')];
+      if (!radios.length) return;
+      const currentIdx = Math.max(0, radios.indexOf(key.target as HTMLButtonElement));
+      let nextIdx = -1;
+      if (key.key === "ArrowRight" || key.key === "ArrowDown") nextIdx = (currentIdx + 1) % radios.length;
+      else if (key.key === "ArrowLeft" || key.key === "ArrowUp") nextIdx = (currentIdx - 1 + radios.length) % radios.length;
+      else if (key.key === "Home") nextIdx = 0;
+      else if (key.key === "End") nextIdx = radios.length - 1;
+      if (nextIdx < 0) return;
+      key.preventDefault();
+      const target = radios[nextIdx]!;
+      const option = target.dataset.shelfChoiceId ?? null;
+      page.pending = { ...page.pending, option };
+      page.choices[page.pending.recipe] = option ?? "";
+      fillConfirm(page);
+      target.focus();
+    });
+  }
   const rebuild = seg.dataset.shelfRecipe !== recipe.recipe;
   if (rebuild) {
     seg.dataset.shelfRecipe = recipe.recipe;
     seg.innerHTML = '<span class="shelf-seg-plate" data-shelf-seg-plate aria-hidden="true"></span>' + list.map((choice) =>
-      '<span class="shelf-seg-item" role="radio" tabindex="0" data-shelf-choice-id="' + escapeAttr(choice.id) + '">' + escText(choice.title) + "</span>").join("");
+      '<button type="button" class="shelf-seg-item" role="radio" tabindex="-1" data-shelf-choice-id="' + escapeAttr(choice.id) + '">' + escText(choice.title) + "</button>").join("");
   }
-  seg.querySelectorAll<HTMLElement>("[data-shelf-choice-id]").forEach((item) => {
-    item.setAttribute("aria-checked", String(item.dataset.shelfChoiceId === current));
+  const items = [...seg.querySelectorAll<HTMLButtonElement>("[data-shelf-choice-id]")];
+  const hasChecked = items.some((item) => item.dataset.shelfChoiceId === current);
+  items.forEach((item, index) => {
+    const checked = item.dataset.shelfChoiceId === current;
+    item.setAttribute("aria-checked", String(checked));
+    item.tabIndex = checked || (!hasChecked && index === 0) ? 0 : -1;
   });
   movePlate(page, seg, rebuild);
 }
@@ -89,7 +109,7 @@ function paintChoices(page: ShelfPage, recipe: ConfirmRecipe): void {
 function outputName(page: ShelfPage, recipe: ConfirmRecipe): string {
   const { selected, pending } = page;
   if (!selected) return "";
-  if (recipe.recipe === "shortcut") return shortcutOutput(selected.name, recipe.label);
+  if (recipe.recipe === "shortcut") return shortcutOutputName(selected.name, recipe.label, uiText.text("shelf.settings.default-action-name"));
   if (recipe.recipe === "extract_text") return selected.kind === "pdf" ? "pdf.md" : selected.kind === "image" ? "ocr.md" : "extract.md";
   return recipe.recipe === "extract_structure" && pending?.option !== "json" ? "extracted.md" : recipe.output_file;
 }
@@ -110,10 +130,11 @@ export function fillConfirm(page: ShelfPage): void {
   setText(bench, "[data-shelf-confirm-title]", option ? title + " · " + option.title : title);
   setText(bench, "[data-shelf-confirm-count]", uiText.text("shelf.confirm.count", { count: String(picked.length) }));
   setText(bench, "[data-shelf-confirm-out]", uiText.text("shelf.confirm.creates-name-your-original-file", { name: outputName(page, recipe) }));
-  const fact = facts(page, recipe, picked.length);
+  const fact = facts(recipe, picked.length);
   for (const key of ["read", "write", "network", "isolation"] as const) setText(bench, '[data-shelf-fact="' + key + '"]', fact[key]);
   setText(bench, "[data-shelf-actor]", actorLine(page, recipe));
   setText(bench, "[data-shelf-run]", isLocalRecipe(recipe) ? uiText.text("shelf.confirm.start-extraction") : uiText.text("shelf.confirm.start-processing"));
+  bench.querySelector("[data-shelf-back]")?.removeAttribute("hidden");
   setText(bench, "[data-shelf-back]", uiText.text("shelf.confirm.back"));
   paintChoices(page, recipe);
 }

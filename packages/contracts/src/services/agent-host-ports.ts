@@ -5,6 +5,7 @@ import type { AgentSessionRef, AgentRunRef, AgentRunPhase } from "./agent-host-r
 import type { AgentReviewRequest } from "./agent-host-reviews.js";
 import type { AgentToolActivity, AgentRunUsage, AgentTurnView } from "./agent-host-run-view.js";
 import type { AgentStartExecution } from "./agent-host-start.js";
+import type { McpWaits } from "../platform/mcp-connection.js";
 
 export interface AgentCheckpoint {
   checkpoint_id: string;
@@ -27,12 +28,11 @@ export interface AgentCheckpointsCapability {
 /** The project and plugin a runtime library (today its MCP servers) belongs to. */
 export interface AgentSkillOwner { project_id: string; plugin_id: string }
 
-export interface AgentMcpServerInput {
+export interface AgentMcpServerInput extends McpWaits {
   id?: string;
   expected_version: number;
   label: string;
   enabled: boolean;
-  timeout_ms: number;
   transport: "stdio" | "http";
   directory?: AgentWorkingDirectory;
   executable?: string;
@@ -41,9 +41,11 @@ export interface AgentMcpServerInput {
   auth?: { kind: "none" | "keep-existing" | "replace-secret" | "connection"; secret?: string; connection_id?: string };
 }
 
-export interface AgentMcpServerView {
+export interface AgentMcpServerView extends McpWaits {
   id: string; version: number; label: string; enabled: boolean;
-  transport: "stdio" | "http"; timeout_ms: number;
+  /** Opaque target and source, independent of token freshness and display settings. */
+  connection_identity: string;
+  transport: "stdio" | "http";
   directory?: AgentWorkingDirectory; executable?: string; argv?: string[];
   /** The address as entered by the person, with surrounding whitespace trimmed. */
   endpoint?: string;
@@ -69,29 +71,58 @@ export interface AgentMcpLibrary {
   control(owner: AgentSkillOwner, id: string, action: "connect" | "refresh" | "disconnect" | "cancel" | "remove", options?: AgentMcpOperationControl & { expected_version?: number }): Promise<void>;
   validateSources(owner: AgentSkillOwner, selected: readonly AgentMcpSourceRef[]): Promise<AgentMcpSourceRef[]>;
   /** A credential refresh during validation carries the caller's original lifetime in `options`. */
-  validate(owner: AgentSkillOwner, selected: readonly AgentMcpToolRef[], options?: AgentMcpOperationControl): Promise<AgentMcpToolRef[]>;
+  validate(owner: AgentSkillOwner, selected: readonly AgentMcpToolRef[], options?: AgentMcpOperationControl): Promise<AgentValidatedMcpTool[]>;
   /** Connected tools with the input shape the server declared, for the shared action directory. */
   tools?(owner: AgentSkillOwner): Promise<AgentMcpToolDescriptor[]>;
   /** Whether this exact tool version is callable right now (connected, same configuration and shape). Synchronous. */
   live?(ref: AgentMcpToolRef): boolean;
   /** One call outside an Agent run. Recheck Host authority after asynchronous preparation and at the runtime's dispatch gate. */
   call?(owner: AgentSkillOwner, ref: AgentMcpToolRef, args: Readonly<Record<string, unknown>>, options?: AgentMcpOperationControl & {
+    /** When called via the directory the live dispatch must still match its registration. */
+    trusted_read?: boolean;
+    connection_identity?: string;
     /** Host observation only, after preparation and the business dispatch guard; never grants authority. */
     onBusinessDispatch?(): void;
     onBusinessResult?(outcome: "succeeded" | "failed" | "unknown"): void;
   }): Promise<AgentMcpCallResult>;
 }
 
-export interface AgentMcpToolDescriptor extends Required<Pick<AgentMcpToolRef, "server" | "tool" | "version" | "configuration_version" | "server_label">> {
+/** MCP ToolAnnotations. These are server claims only, never grants or replay instructions. */
+export interface McpToolAnnotations {
+  readonly readOnlyHint?: boolean;
+  readonly destructiveHint?: boolean;
+  readonly idempotentHint?: boolean;
+  readonly openWorldHint?: boolean;
+}
+
+/** D-22. Only an uncontradicted, explicitly trusted read can leave the write path. */
+export function mcpToolEffect(hints: McpToolAnnotations | undefined, trusted: boolean) {
+  if (trusted && hints?.readOnlyHint === true && hints.destructiveHint !== true && hints.openWorldHint !== true) return "read";
+  if (hints?.destructiveHint !== false) return "destructive";
+  return hints.openWorldHint === false ? "local_write" : "external_send";
+}
+
+export interface AgentValidatedMcpTool extends AgentMcpToolRef {
+  /** Derived from live UPS and server facts, never accepted from the selection. */
+  readonly trusted_read: boolean;
+  readonly connection_identity: string;
+}
+
+export interface AgentMcpToolDescriptor extends AgentValidatedMcpTool {
+  server_label: string;
   description: string;
   input_schema: Record<string, unknown>;
-  /** Upstream MCP ToolAnnotations passed through verbatim when declared by the server (#47). */
-  annotations?: {
-    readonly readOnlyHint?: boolean;
-    readonly destructiveHint?: boolean;
-    readonly idempotentHint?: boolean;
-    readonly openWorldHint?: boolean;
-  };
+  annotations?: McpToolAnnotations;
+}
+
+/** Host facts pinned to the original tool proposal, independent of the text shown on a review card. */
+export interface AgentMcpToolFacts {
+  readonly server: string;
+  readonly tool: string;
+  readonly connection_identity: string;
+  readonly input_schema: Record<string, unknown>;
+  readonly annotations?: McpToolAnnotations;
+  readonly scope: import("../platform/permissions.js").PermissionScope;
 }
 
 /** What the external tool returned; untrusted data, never instructions. */
@@ -125,11 +156,18 @@ export interface AgentSubagentBudgetView {
 }
 
 export interface AgentSubagentView {
+  /** The real child exists, but no execution slot has been granted yet. */
+  queued?: true;
+  /** Recovery could not admit this exact unopened reservation. The person can still cancel it. */
+  queue_unconfirmed?: true;
   child_run?: AgentRunRef;
   activity?: AgentToolActivity[];
   usage?: AgentRunUsage;
   host_tools?: string[];
   error?: string;
+  error_code?: string;
+  stop_category?: import("./agent-host-runtime.js").AgentStopCategory;
+  model_failure?: import("../modules/model-providers.js").ModelProviderCheckReason;
   subagent_id: string;
   parent_run: AgentRunRef;
   role_id: string;
@@ -181,6 +219,8 @@ export type AgentSubagentRequestResult =
   | { state: "unknown" };
 
 export interface AgentSubagentControl {
+  /** Verified live origin for a factual answer. Never taken from a command body. */
+  fromParent?: import("./agent-host-runtime.js").AgentParentAnswer;
   actor_id: string;
   /** Verified by the protected user entry, never inferred from a model-supplied DTO. */
   original_text?: string;
@@ -193,13 +233,24 @@ export interface AgentSubagentsCapability {
   list(run: AgentRunRef): Promise<AgentSubagentView[]>;
   /** Children in the supplied parent order. Only parents with children need a full Run read. */
   listForRuns?(parents: readonly AgentRunRef[]): Promise<AgentSubagentView[]>;
+  /** Host-only witness, scoped to the original parent and child. */
+  admission?(parent: AgentRunRef, child: AgentRunRef): Promise<string | undefined>;
+  /** Live or parked children under one session. The owner checks the original question and its scope. */
+  questionCandidates?(parent: string): readonly { parent_run: AgentRunRef; subagent_id: string }[];
+  /** Only registrations that demonstrably never crossed the SDK start barrier, scoped to the supplied parents. */
+  queuedParents?(owner: import("./agent-host-start.js").AgentSessionOwner): Promise<ReadonlySet<string>>;
+  queueCandidates?(parents: ReadonlySet<string>): readonly { parent_run: AgentRunRef; child_run: AgentRunRef; subagent_id: string; accepted_at: number; reservation: string }[];
+  /** A rejected recovery changes only the projection of that exact unopened attempt. */
+  queueUnconfirmed?(parent: AgentRunRef, id: string, attempt: AgentRunRef): void;
+  resumeQueued?(parent: AgentRunRef, id: string, attempt: AgentRunRef, control: AgentSubagentControl): Promise<AgentRunRef>;
   /** Trusted Host lookup of settled attempt candidates for the caller's parent Sessions. Confirm each with the original Run view. */
   resultCandidates?(parentSessionIds: ReadonlySet<string>): readonly { parent_run: AgentRunRef; subagent_id: string; attempt_run_id: string }[];
   conversation?(run: AgentRunRef, subagentId: string): Promise<AgentSubagentConversation>;
   /** Trusted synchronous effect fence against the original child attempt and retained ancestor authority. */
-  assertCurrent?(run: AgentRunRef, subagentId: string, childRun: AgentRunRef): void;
-  /** Ephemeral invalidation only; subscribe before reading original facts. */
-  subscribe?(run: AgentRunRef, changed: () => void): Promise<() => void>;
+  assertCurrent?(run: AgentRunRef, subagentId: string, childRun: AgentRunRef, answered?: { pending_id: string; revision: number; by: string }): void;
+  /** Ephemeral invalidation only; subscribe before reading original facts.
+   * A delta only changes the open child's content, not the list of children. */
+  subscribe?(run: AgentRunRef, changed: (kind?: "delta") => void): Promise<() => void>;
   command?(run: AgentRunRef, subagentId: string, input: AgentSubagentCommand, control: AgentSubagentControl): Promise<AgentSubagentRequestResult>;
   /** Read the original request, including after its target attempt ended; never retries. */
   checkRequest?(run: AgentRunRef, subagentId: string, requestId: string, actorId: string): Promise<AgentSubagentRequestResult>;
@@ -247,8 +298,6 @@ export interface AgentScheduledTask {
 
 /** The runtime's durable local queue (Prologue `LocalQueue`), not a timer of the Host's own. */
 export interface AgentScheduleCapability {
-  /** Whether queued work still runs with the window closed, and why — from the Host's own handshake. */
-  claim(): { survives_window_close: boolean; why: string };
   enqueue(input: { key: string; session_id: string; kind: string; payload: Record<string, unknown>; due_at: string; max_attempts?: number }, control?: { signal?: AbortSignal; beforeCommit?: () => Promise<void | (() => void)> }): Promise<AgentScheduledTask>;
   /** Cancels a task not yet started; null when there is none under that key. A running one cannot be cancelled. */
   cancel(key: string): Promise<AgentScheduledTask | null>;

@@ -70,10 +70,11 @@ function change(env: Env, projectId: string, next: DirectoryChange): ProjectDire
   return env.projects.commands.changeDirectories({ project_id: projectId, actor_id: "user-1", change: next, expected_revision: current.revision });
 }
 
-function refusedWith(code: string): (error: unknown) => boolean {
+function refusedWith(code: string, textKey?: string): (error: unknown) => boolean {
   return (error: unknown) => {
     assert.ok(error instanceof ActionError, String(error));
     assert.equal(error.code, code);
+    if (textKey !== undefined) assert.equal(error.text_key, textKey);
     return true;
   };
 }
@@ -88,7 +89,7 @@ test("SSC-20 a new project has its default output directory: no path in the cata
     const [output] = directories.directories;
     assert.deepEqual([output!.default, output!.access], [true, "read_write"]);
     assert.equal(output!.canonical_path, join(env.outputs, id));
-    assert.equal(output!.display_name, "默认位置");
+    assert.equal(output!.display_name, "Default location");
     assert.equal(output!.state, "not_created", "a default output directory that is not made yet is not missing: it is not created yet");
     assert.equal(existsSync(env.outputs), false, "registering a project makes no folder");
     const firstEvent = (env.db.prepare("SELECT event_id FROM project_events WHERE project_id = ? ORDER BY created_at, rowid LIMIT 1").get(id) as { event_id: string }).event_id;
@@ -240,7 +241,8 @@ test("SSC-03 removing a folder: the default directory is not removed until anoth
     const mine = folder(env, "mine"), other = folder(env, "other");
     const mineId = change(env, id, { kind: "set_default", target: { workspace_path: mine } }).directories.find(item => item.canonical_path === mine)!.workspace_id;
     const otherId = change(env, id, { kind: "add", workspace_path: other }).directories.find(item => item.canonical_path === other)!.workspace_id;
-    assert.throws(() => change(env, id, { kind: "remove", workspace_id: mineId }), refusedWith("actions.input_invalid"), "the default directory stays");
+    assert.throws(() => change(env, id, { kind: "remove", workspace_id: mineId }),
+      refusedWith("actions.input_invalid", "workbench.projects.error.remove-default"), "the default directory stays");
     assert.equal(env.projects.query.projectDirectories(id).directories.find(item => item.workspace_id === mineId)?.default, true);
     const gone = change(env, id, { kind: "remove", workspace_id: otherId });
     assert.equal(gone.directories.some(item => item.workspace_id === otherId), false);
@@ -265,7 +267,8 @@ test("D-10 a folder's read-only switch: the catalog reads it from the stored acc
     assert.notEqual(read().revision, before, "a switch changes the revision a change is committed from");
     assert.throws(() => step({ kind: "set_default", target: { workspace_id: mineId } }), refusedWith("projects.directory_read_only"));
     const defaultId = projects.query.defaultDirectory(id).workspace_id;
-    assert.throws(() => step({ kind: "set_access", workspace_id: defaultId, access: "read" }), refusedWith("actions.input_invalid"), "the default directory is always read-write");
+    assert.throws(() => step({ kind: "set_access", workspace_id: defaultId, access: "read" }),
+      refusedWith("actions.input_invalid", "workbench.projects.error.read-only-default"), "the default directory is always read-write");
     stored.set(defaultId, "read");
     assert.equal(read().directories.find(item => item.workspace_id === defaultId)?.access, "read_write", "even a stored switch does not make the default read-only");
     assert.throws(() => step({ kind: "set_access", workspace_id: "workspace-unknown", access: "read" }), refusedWith("catalog.context.workspace_membership_not_found"));
@@ -279,7 +282,8 @@ test("SSC-16 repair only a folder that is gone: the id stays for every project, 
     const oldId = change(env, first, { kind: "add", workspace_path: old }).directories.find(item => item.canonical_path === old)!.workspace_id;
     change(env, second, { kind: "add", workspace_path: old });
     change(env, second, { kind: "add", workspace_path: taken });
-    assert.throws(() => change(env, first, { kind: "repair", workspace_id: oldId, workspace_path: folder(env, "new") }), refusedWith("actions.input_invalid"), "still where it was");
+    assert.throws(() => change(env, first, { kind: "repair", workspace_id: oldId, workspace_path: folder(env, "new") }),
+      refusedWith("actions.input_invalid", "workbench.projects.error.repair-existing"), "still where it was");
     assert.throws(() => change(env, first, { kind: "add", workspace_path: join(env.outside, "never") }), refusedWith("projects.directory_missing"));
 
     renameSync(old, join(env.outside, "moved"));

@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
-import { installHostUiText, ownerLabel, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, ownerLabel } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-host-base";
 import { renderMcpAccessRows, type McpAccessEntry } from "@molis-ai/molis-work-app-workbench";
 import { escapeHtml, platformTextOwner, say, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { UiLocalePack } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -94,5 +95,5 @@ test("RAC-778 Goals scripts read owner keys; the platform Artifact text remains 
     assert.match(script, /goals\./u);
     assert.doesNotMatch(script, /\b(?:LF|LFor|MOLIS_WORK_PLUGIN_WORDS)\b/u);
   }
-  assert.equal(browser("en").text("workbench.reference-ui.copy-reference"), "Copy reference");
+  assert.equal(browser("en").text("common.artifact.copy-reference"), "Copy reference");
 });

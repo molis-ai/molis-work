@@ -7,7 +7,7 @@ import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { personalStorageSpace, ensureStorageSpace } from '@molis-ai/molis-work-storage';
-import { LocalProjectDatabase, openProjectVersionStores, partitionPluginScope } from '@molis-ai/molis-work-app-local-host';
+import { bindProjectArtifacts, LocalProjectDatabase, openProjectVersionStores, partitionPluginScope } from '@molis-ai/molis-work-app-local-host';
 import { withMolisWorkProjectCatalog } from '@molis-ai/molis-work-app-desktop';
 import { CODING_PLAN_TYPE, codingManifest } from '@molis-ai/molis-work-plugin-coding';
 import { cloudFixture } from './testing.mjs';
@@ -25,6 +25,8 @@ test('PCSYNC-11/13/22/23 complete process versions use the actual Host collectio
   t.mock.method(globalThis, 'fetch', cloud.transport);
   const project = await withMolisWorkProjectCatalog({ homeDirectory: homes[0] }, catalog => catalog.createProject({ display_name: 'Saved process versions', actor_id: 'alice' }));
   const source = new LocalProjectDatabase(project.database_path); t.after(() => source.close());
+  // The writing device runs Coding, so its project answers for it (S-81); the receiving device below never does.
+  t.after(bindProjectArtifacts(source.db, { alive: () => true, effectiveManifests: () => [codingManifest], knownPluginIds: () => [codingManifest.plugin_uuid] }));
   const app = openProjectVersionStores(source), text = '完整固定计划🙂\n'.repeat(75000), id = 'portable-coding-plan';
   const planSchema = codingManifest.process_items.produces.find(type => type.artifact_type_id === CODING_PLAN_TYPE).schema_version;
   const publish = version => app.processItems.commands.registerVersion({ project_id: project.project_id,

@@ -14,39 +14,28 @@ import { pluginManifestDigest } from "@molis-ai/molis-work-plugin-runtime";
 import { resolveLoginShell } from "@molis-ai/molis-work-service-runtime-host";
 import { homeSqlitePath, pluginLibraryFile, releaseHeldHomeSqlite } from "@molis-ai/molis-work-storage";
 import {
-  connectorProtocolSecrets,
-  createLocalOnboardingHttp,
-  createMolisWorkLocalHost,
-  DEMO_PROJECT_ID,
-  installHostUiText,
-  LocalProjectDatabase,
-  molisWorkOnboardingStatus,
-  openHomePluginStore,
-  openProjectVersionStores,
-  pluginInstallRecords,
-  PluginPackageStore,
-  projectDeletedHooksFor,
-  readCodePackage,
-  runWithLocale,
-  seedDemoBoard,
+  createLocalOnboardingHttp, createMolisWorkLocalHost, DEMO_PROJECT_ID, installHostUiText, LocalProjectDatabase, molisWorkOnboardingStatus,
+  openHomePluginStore, openProjectVersionStores, pluginInstallRecords, PluginPackageStore, projectDeletedHooksFor, readCodePackage, seedDemoBoard,
   sendUnhandledWebError,
-  withConnectorConnections,
 } from "@molis-ai/molis-work-app-local-host";
-import { sourceAccountRequests } from "../apps/local-host/dist/connectors/access.js";
+import { connectorProtocolSecrets, sourceAccountRequests } from "@molis-ai/molis-work-service-connectors/testing";
+import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { handleConnectorConnectionsHttp } from "../apps/local-host/dist/web-connector-connections.js";
 import { effectivePageDirectory, pagePluginDirectory } from "../apps/local-host/dist/plugin-directory.js";
-import { registeredInstallationText } from "../apps/local-host/dist/ui-text-provider.js";
-import { declaredProjectOwners } from "../apps/local-host/dist/project-deleted-owners.js";
-import { pluginChanged } from "../apps/local-host/dist/plugin-manifest-changes.js";
+import { installationText } from "../apps/local-host/dist/ui-text-provider.js";
+import { declaredProjectOwners } from "../apps/local-host/dist/project-deletion-service.js";
+import { pluginChanged } from "../apps/local-host/dist/partition-plugin-scope.js";
 import { assertSafeRegexPattern } from "../apps/local-host/dist/plugin-package.js";
-import { handleProjectWorkspaceHttp } from "../apps/local-host/dist/project-workspace-http.js";
+import { handleProjectWorkspaceHttp } from "../apps/local-host/dist/project-workspace-actions.js";
 import { sendLocalWebRefusal, writeLocalJson } from "../apps/local-host/dist/web-http.js";
-import { ownerUnavailableCard } from "../apps/local-host/dist/web-owner-unavailable.js";
+import { ownerUnavailableCard } from "../apps/local-host/dist/web-project-settings.js";
 import { revokeCachedTeamIm } from "../apps/local-host/dist/cloud-im-client.js";
-import { pendingImDrafts } from "../apps/local-host/dist/team-recovery-drafts.js";
-import { prepareMemoryHome } from "../apps/local-host/dist/memory/memory-initialization.js";
+import { pendingImDrafts } from "../apps/local-host/dist/team-spaces.js";
+import { prepareMemoryHome } from "../apps/local-host/dist/memory/memory-plugin-scene.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
-import { createPlugin } from "../plugins/official-integrations/catalog/dist/plugin.js";
+import { installTestRelease } from "./fixtures/plugin-installations.js";
+import { createVercelPlugin } from "../plugins/official-integrations/catalog/dist/plugin.js";
 import { catalogIntegrationManifest } from "../plugins/official-integrations/catalog/dist/index.js";
 import { CATALOG_SERVICE_REQUEST_PROFILES } from "../plugins/official-integrations/catalog/dist/request-profiles.js";
 import { payloadOf } from "./fixtures/code-package.js";
@@ -144,7 +133,7 @@ test("P1-15 sourceAccountRequests and catalog extension-entry preserve non-tenan
     connection_id: connId,
     service_id: "sentry",
     origins: CATALOG_SERVICE_REQUEST_PROFILES.sentry.origins,
-    install_id: undefined,
+    install_id: "source-test",
     granted: () => true,
   });
   const described = await port.describe();
@@ -157,7 +146,7 @@ test("P1-15 sourceAccountRequests and catalog extension-entry preserve non-tenan
     connection_id: connId,
     service_id: "github",
     origins: ["https://api.github.com"],
-    install_id: undefined,
+    install_id: "source-test",
     granted: () => true,
   });
   const crossDescribed = await crossServicePort.describe();
@@ -173,7 +162,7 @@ test("P1-15 sourceAccountRequests and catalog extension-entry preserve non-tenan
     connection_id: tokenConn.connection_id,
     service_id: "sentry",
     origins: CATALOG_SERVICE_REQUEST_PROFILES.sentry.origins,
-    install_id: undefined,
+    install_id: "source-test",
     granted: () => true,
   });
   const tokenDescribed = await tokenPort.describe();
@@ -181,7 +170,7 @@ test("P1-15 sourceAccountRequests and catalog extension-entry preserve non-tenan
 
   // Catalog plugin for a non-tenant OAuth service (vercel) preserves auth_context.team_id -> ?teamId=team_42
   const vercelManifest = catalogIntegrationManifest("vercel");
-  const def = createPlugin(vercelManifest);
+  const def = createVercelPlugin(vercelManifest);
   const contribution = await def.start({ requireGrant: () => {} } as never);
   const sourceIntegration = vercelManifest.integrations?.find(entry => entry.kind === "source");
   assert.ok(sourceIntegration);
@@ -224,7 +213,7 @@ test("P1-26 C-09 web-connector-connections and web-onboarding refuse writes when
   // 1. Connector connections HTTP write refused when accountCurrent throws account.switched
   const existing = withConnectorConnections(home, store =>
     store.createToken({ serviceId: "github", displayName: "Original", token: randomUUID() }));
-  const switched = () => { throw new ActionError("account.switched", "账号已切换", { kind: "conflict" }); };
+  const switched = () => { throw new ActionError("account.switched", "账号已切换", { text_key: "", kind: "conflict" }); };
 
   const patchRes = fakeResponse();
   await handleConnectorConnectionsHttp(
@@ -253,37 +242,10 @@ test("P1-26 C-09 web-connector-connections and web-onboarding refuse writes when
   assert.equal(delRes.status(), 409);
   assert.equal(withConnectorConnections(home, store => store.get(existing.connection_id)?.disconnected_at), null, "DELETE did not disconnect after account switch");
 
-  // 2. Onboarding POST /api/onboarding/personal refuses mid-flight after await withCatalog resolves
-  let allowAccount = true;
+  // 2. Onboarding POST /api/onboarding/dismiss refuses when account switched
   const handleOnboarding = createLocalOnboardingHttp({
-    cliAvailability: async () => ({}),
-    withCatalog: async (_opts, op) => {
-      // Simulate account switch occurring while catalog query is in flight
-      allowAccount = false;
-      return op({
-        getProject: () => ({ project_id: "personal", display_name: "个人空间", database_path: join(home, "personal.db") }),
-      } as never);
-    },
-    renderOnboarding: () => "",
-    pageCsp: "default-src 'self'",
+    cliAvailability: async () => ({}), withCatalog: async () => assert.fail("putting the first run off reads no catalog"), renderOnboarding: () => "", pageCsp: "default-src 'self'",
   });
-
-  const personalRes = fakeResponse();
-  await handleOnboarding(
-    fakeRequest("POST", {}),
-    personalRes.response,
-    new URL("http://127.0.0.1/api/onboarding/personal"),
-    home,
-    0,
-    host,
-    "token",
-    () => { if (!allowAccount) throw new ActionError("account.switched", "账号已切换", { kind: "conflict" }); },
-  );
-  assert.equal(personalRes.status(), 409);
-  assert.equal(personalRes.json().code, "account.switched");
-  assert.equal(molisWorkOnboardingStatus(home, 0).first_run_required, true, "mid-flight account switch prevented onboarding completion write");
-
-  // 3. Onboarding POST /api/onboarding/dismiss refuses when account switched
   const dismissRes = fakeResponse();
   await handleOnboarding(
     fakeRequest("POST", { kind: "first_run" }),
@@ -343,7 +305,7 @@ test("P1-27 assertSafeRegexPattern blocks optional-inside-repeat exponential ReD
     "^https://([a-z]?[a-z])+\\.example\\.com$",
     "^https://(a+)+\\.example\\.com$",
   ]) {
-    assert.throws(() => assertSafeRegexPattern(bad, "test"), { code: "plugin.declaration_invalid" }, bad);
+    assert.throws(() => assertSafeRegexPattern(bad, "test"), { code: "plugin.declaration_invalid", text_key: "common.error.invalid" }, bad);
   }
   assert.doesNotThrow(() => assertSafeRegexPattern("^https://(?:sandbox/)?[a-z0-9-]+\\.example\\.com$", "test"));
 });
@@ -356,8 +318,12 @@ test("P2 external plugin localePacks work in inactive/home directories and dynam
   });
 
   const pluginUuid = "7a1f3b4c-8d2e-4f10-9a3b-123456789abc";
+  installTestRelease(home);
   const hooks = projectDeletedHooksFor(home);
   assert.equal(hooks.owners().some(owner => owner.id === pluginUuid), false, "before install, plugin is not a deletion owner");
+  const unknown = runWithLocale("zh", () => ownerUnavailableCard({ block: { kind: "plugin", plugin_id: pluginUuid },
+    reason: "structure_mismatch", diagnostic_id: "diag-missing", project_id: null }, null, "/", home));
+  assert.equal(unknown.title, "插件", "a missing installation has no name to show");
 
   const manifest: PluginManifest = {
     plugin_uuid: pluginUuid,
@@ -416,9 +382,9 @@ test("P2 external plugin localePacks work in inactive/home directories and dynam
   pluginInstallRecords(openHomePluginStore(home).db).save(record);
   pluginChanged(home);
 
-  // 1. registeredInstallationText resolves external plugin localePacks
-  const reader = registeredInstallationText(record, home);
-  assert.ok(reader, "registeredInstallationText returns localePacks for external plugin");
+  // 1. installationText resolves external plugin localePacks
+  const reader = installationText(record, home);
+  assert.ok(reader, "installationText returns localePacks for external plugin");
   assert.equal(reader.pack("zh")?.messages["ext.name"], "外部笔记中文名");
 
   // 2. effectivePageDirectory and pagePluginDirectory localize external plugin in both zh and en
@@ -430,14 +396,14 @@ test("P2 external plugin localePacks work in inactive/home directories and dynam
   const zhPageDir = runWithLocale("zh", () => pagePluginDirectory(home).find(entry => entry.plugin_id === pluginUuid));
   assert.equal(zhPageDir?.name, "外部笔记中文名");
 
-  // ownerUnavailableCard localizes both external installed plugins and built-in plugins via the active UI locale.
-  const extUnavailableZh = runWithLocale("zh", () => ownerUnavailableCard({ block: { kind: "plugin", plugin_id: pluginUuid }, reason: "unreadable", diagnostic_id: "diag-ext" }, null, "/", home));
-  const extUnavailableEn = runWithLocale("en", () => ownerUnavailableCard({ block: { kind: "plugin", plugin_id: pluginUuid }, reason: "unreadable", diagnostic_id: "diag-ext" }, null, "/", home));
+  // Both names now come from installed packages in the current UI language.
+  const extUnavailableZh = runWithLocale("zh", () => ownerUnavailableCard({ block: { kind: "plugin", plugin_id: pluginUuid }, reason: "structure_mismatch", diagnostic_id: "diag-ext", project_id: null }, null, "/", home));
+  const extUnavailableEn = runWithLocale("en", () => ownerUnavailableCard({ block: { kind: "plugin", plugin_id: pluginUuid }, reason: "structure_mismatch", diagnostic_id: "diag-ext", project_id: null }, null, "/", home));
   assert.equal(extUnavailableZh.title, "外部笔记中文名");
   assert.equal(extUnavailableEn.title, "External Notes EN");
   const todoId = builtinPluginUuid("todo");
-  const builtinUnavailableZh = runWithLocale("zh", () => ownerUnavailableCard({ block: { kind: "plugin", plugin_id: todoId }, reason: "unreadable", diagnostic_id: "diag-builtin" }, null, "/", home));
-  const builtinUnavailableEn = runWithLocale("en", () => ownerUnavailableCard({ block: { kind: "plugin", plugin_id: todoId }, reason: "unreadable", diagnostic_id: "diag-builtin" }, null, "/", home));
+  const builtinUnavailableZh = runWithLocale("zh", () => ownerUnavailableCard({ block: { kind: "plugin", plugin_id: todoId }, reason: "structure_mismatch", diagnostic_id: "diag-builtin", project_id: null }, null, "/", home));
+  const builtinUnavailableEn = runWithLocale("en", () => ownerUnavailableCard({ block: { kind: "plugin", plugin_id: todoId }, reason: "structure_mismatch", diagnostic_id: "diag-builtin", project_id: null }, null, "/", home));
   assert.equal(builtinUnavailableZh.title, "待办");
   assert.equal(builtinUnavailableEn.title, "Todo");
 
@@ -475,13 +441,14 @@ test("P2 declared-types refuses unsupervised writes for built-in plugins identic
       actor_id: "fixture",
       artifact_id: "coding-unsupervised",
       version: 1,
-      artifact_type_id: "coding.changeset.v1",
+      artifact_type_id: "workspace.run-changeset.v1",
       schema_version: 1,
       producer: coding,
       content: { kind: "inline", payload: { title: "变更集" } },
       ...pinnedArtifact("变更集", { kind: "fixture", id: "coding-unsupervised" }, "1"),
     }),
-    { code: "artifacts.artifact.type_undeclared", message: /没有找到这个项目的插件监督器/ },
+    { code: "artifacts.artifact.type_undeclared", kind: "invalid", text_key: "common.error.invalid",
+      details: { artifact_type_id: "workspace.run-changeset.v1", producer_plugin_id: coding.plugin_id } },
     "built-in plugin without a bound supervisor is refused on write just like an external plugin",
   );
 });

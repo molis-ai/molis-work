@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import http from "node:http";
 import test from "node:test";
+import { pageText } from "./fixtures/page-text.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { projectCatalogErrors } from "@molis-ai/molis-work-contracts/modules/projects";
-import { captureHostLog, createProjectArrivalHttp, handleBrowserHttp, installHostUiText, logPreviewFailure, projectOrNull, repeatingFailure, runWithLocale, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
+import { createProjectArrivalHttp, handleBrowserHttp, installHostUiText, projectOrNull } from "@molis-ai/molis-work-app-local-host";
+import { captureHostLog, logPreviewFailure, repeatingFailure, runWithLocale, type HostLogEntry } from "@molis-ai/molis-work-host-base";
 
 /**
  * W5-13 second slice: a catch in the Host that answered every failure as "absent" now tells the answer it means (the project
@@ -20,18 +22,18 @@ test("W5-13-04 a project looked up by id is null only when the catalog says it i
   const found = { project_id: "p1", display_name: "One" };
   const catalog = (failure?: unknown) => ({ getProject: (id: string) => { if (failure) throw failure; return { ...found, project_id: id }; } });
   assert.deepEqual(projectOrNull(catalog(), "p1"), found);
-  assert.equal(projectOrNull(catalog(projectCatalogErrors.project_not_found("找不到")), "p1"), null);
+  assert.equal(projectOrNull(catalog(projectCatalogErrors.project_not_found("找不到", { key: "" })), "p1"), null);
   const broken = Object.assign(new Error("database disk image is malformed"), { code: "ERR_SQLITE_ERROR" });
   assert.throws(() => projectOrNull(catalog(broken), "p1"), error => error === broken, "a catalog that cannot be read is not a deleted project");
-  const other = projectCatalogErrors.project_storage_invalid("坏了");
+  const other = projectCatalogErrors.project_storage_invalid("坏了", { key: "" });
   assert.throws(() => projectOrNull(catalog(other), "p1"), error => error === other);
 });
 
 test("W5-13-05 an owner's failed preview is written by its type; \"you may not read it\" and \"it is not there\" are answers, not failures", () => {
   const { entries } = captured(() => {
-    logPreviewFailure(new ActionError("actions.forbidden", "不能读"), "pages.document.v1");
-    logPreviewFailure(new ActionError("files.missing", "没有了", { kind: "not_found" }), "pages.document.v1");
-    logPreviewFailure(new ActionError("pages.timeout", "超时", { kind: "timeout" }), "pages.document.v1");
+    logPreviewFailure(new ActionError("actions.forbidden", "不能读", { text_key: "" }), "pages.document.v1");
+    logPreviewFailure(new ActionError("files.missing", "没有了", { text_key: "", kind: "not_found" }), "pages.document.v1");
+    logPreviewFailure(new ActionError("pages.timeout", "超时", { text_key: "", kind: "timeout" }), "pages.document.v1");
     logPreviewFailure(new Error("/Users/someone/notes.md 读不了"), "files.snapshot.v1");
   });
   assert.deepEqual(entries.map(({ at: _at, ...rest }) => rest), [
@@ -42,8 +44,8 @@ test("W5-13-05 an owner's failed preview is written by its type; \"you may not r
 
 test("RAC-2494 an owner's preview refused to an MCP client is an answer, told by its kind; the same code without a kind is written", () => {
   const { entries } = captured(() => {
-    logPreviewFailure(new ActionError("mcp.action_revoked", "没有授权", { kind: "forbidden" }), "pages.document.v1");
-    logPreviewFailure(new ActionError("mcp.action_revoked", "没有授权"), "pages.document.v1");
+    logPreviewFailure(new ActionError("mcp.action_revoked", "没有授权", { text_key: "", kind: "forbidden" }), "pages.document.v1");
+    logPreviewFailure(new ActionError("mcp.action_revoked", "没有授权", { text_key: "" }), "pages.document.v1");
   });
   assert.deepEqual(entries.map(({ at: _at, ...rest }) => rest), [
     { level: "warn", area: "artifacts", event: "preview_failed", error: { name: "ActionError", code: "mcp.action_revoked" }, fields: { artifact_type_id: "pages.document.v1" } },
@@ -82,7 +84,7 @@ async function serve(handle: (request: http.IncomingMessage, response: http.Serv
 }
 
 test("D0070 W5-13-11 the project brief: a project the catalog does not have is still a 404; a catalog that cannot be read is a 500 and one record, and the next request is served", async () => {
-  let catalog: { getProject(id: string): never } = failingCatalog(projectCatalogErrors.project_not_found("找不到"));
+  let catalog: { getProject(id: string): never } = failingCatalog(projectCatalogErrors.project_not_found("找不到", { key: "" }));
   const handle = createProjectArrivalHttp({ localHost: {} as never, renderBrief: () => "", withCatalog: (async (_options: unknown, operation: (c: never) => unknown) => operation(catalog as never)) as never });
   installHostUiText();
   const site = await serve((request, response, url) => runWithLocale("zh", () => handle(request, response, url, undefined)));
@@ -94,15 +96,15 @@ test("D0070 W5-13-11 the project brief: a project the catalog does not have is s
     catalog = failingCatalog(unreadable());
     const broken = await fetch(`${site.origin}/api/projects/p-broken/brief`);
     assert.equal(broken.status, 500);
-    assert.deepEqual(await broken.json(), { error: "项目简介暂时读不到" }, "the 500 body is the fixed wording, not the internal error");
+    assert.deepEqual(await broken.json(), { error: pageText("zh")("workbench.project-arrival-http.can-t-read-project-summary-right-now"), code: "actions.execution_failed", text_key: "workbench.project-arrival-http.can-t-read-project-summary-right-now" }, "the 500 body is the fixed dictionary wording, not the internal error");
     assert.deepEqual(entries.map(entry => [entry.level, entry.area, entry.event, entry.error]), [["error", "projects", "catalog_lookup_failed", { name: "Error", code: "ERR_SQLITE_CORRUPT" }]]);
-    catalog = failingCatalog(projectCatalogErrors.project_not_found("找不到"));
+    catalog = failingCatalog(projectCatalogErrors.project_not_found("找不到", { key: "" }));
     assert.equal((await fetch(`${site.origin}/api/projects/p-other/brief`)).status, 404, "the service still answers");
   } finally { restore(); await site.close(); }
 });
 
 test("W5-13-11 the side panel browser's project check: absent is a 404; a catalog that cannot be read reaches the server's 500 with one record, not a 404", async () => {
-  let catalog: { getProject(id: string): never } = failingCatalog(projectCatalogErrors.project_not_found("找不到"));
+  let catalog: { getProject(id: string): never } = failingCatalog(projectCatalogErrors.project_not_found("找不到", { key: "" }));
   // As the Web server wires it (web-server.ts `projectExists`).
   const projectExists = async (projectId: string) => projectOrNull(catalog, projectId) !== null;
   const site = await serve((request, response, url) => handleBrowserHttp(request, response, url, { browsers: () => { throw new Error("not reached"); }, projectExists }));

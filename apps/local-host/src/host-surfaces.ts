@@ -1,10 +1,11 @@
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { HOST_SURFACE_REGISTRATIONS, type HostSurface } from "./host-surface-list.js";
-import { PLATFORM_PLUGIN_REGISTRATIONS, catalogProblems } from "./plugin-registry.js";
+import { HOST_SURFACE_REGISTRATIONS, type HostSurface } from "./platform-sync-catalog.js";
+import { PREINSTALLED_LIST } from "./preinstalled-packages.js";
+import { catalogProblems } from "./plugin-registry.js";
 
 export { HOST_SURFACE_REGISTRATIONS };
 
-const SURFACE_PROBLEMS = catalogProblems(PLATFORM_PLUGIN_REGISTRATIONS, HOST_SURFACE_REGISTRATIONS);
+const SURFACE_PROBLEMS = catalogProblems(PREINSTALLED_LIST, HOST_SURFACE_REGISTRATIONS);
 if (SURFACE_PROBLEMS.length > 0) throw new Error(`Platform surfaces beside the plugin catalog: ${SURFACE_PROBLEMS.join("; ")}`);
 
 export function hostSurfaceByManifestId(pluginId: string): HostSurface | undefined {
@@ -13,5 +14,5 @@ export function hostSurfaceByManifestId(pluginId: string): HostSurface | undefin
 
 /** The shipped declaration an owner id names: a built-in plugin's, or one of the platform's own surfaces'. */
 export function shippedOwnerManifest(ownerId: string): PluginManifest | undefined {
-  return [...PLATFORM_PLUGIN_REGISTRATIONS, ...HOST_SURFACE_REGISTRATIONS].find(entry => entry.manifest.plugin_uuid === ownerId)?.manifest;
+  return [...PREINSTALLED_LIST, ...HOST_SURFACE_REGISTRATIONS].find(entry => entry.manifest.plugin_uuid === ownerId)?.manifest;
 }

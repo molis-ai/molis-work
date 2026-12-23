@@ -19,7 +19,14 @@ const CALLBACK = "/api/settings/connectors/methods/oauth/callback";
 const headers = { "cache-control": "no-store", "referrer-policy": "no-referrer", "x-content-type-options": "nosniff" };
 const object = (value: unknown): Record<string, unknown> => value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
 const text = (value: unknown): string => typeof value === "string" ? value : "";
-const json = (value: unknown, status = 200) => Response.json(value, { status, headers });
+const json = (value: unknown) => Response.json(value, { headers });
+
+// The separately deployed Worker speaks OAuth: the code stays in `error`. Only the caller has a dictionary and a page language.
+function refusal(status: number, error: string, text_key: string, missing?: string): Response {
+  return Response.json({ error, text_key, ...(missing ? { missing } : {}) }, {
+    status, headers: status === 429 ? { ...headers, "retry-after": "60" } : headers,
+  });
+}
 function bytes(value: string): Uint8Array<ArrayBuffer> { return Uint8Array.from(atob(value.replaceAll("-", "+").replaceAll("_", "/")), c => c.charCodeAt(0)); }
 function base64(value: Uint8Array): string { return btoa(String.fromCharCode(...value)).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/u, ""); }
 async function digest(value: string) { return base64(new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(value)))); }
@@ -93,21 +100,19 @@ export function createOAuthBroker(fetchImpl: typeof fetch = fetch, clock: () => 
     try {
       // A Worker deployed without its profile serves nothing, health included, so the post-deploy check fails at once.
       const profile = deployedProfile(env);
-      if (!profile) return json({ error: "not_configured", missing: "MOLIS_WORK_RELEASE_PROFILE" }, 503);
+      if (!profile) return refusal(503, "not_configured", "common.error.unavailable", "MOLIS_WORK_RELEASE_PROFILE");
       const url = new URL(request.url); const now = clock(); const base = origin(env);
-      if (url.origin !== base) return json({ error: "invalid_origin" }, 400);
+      if (url.origin !== base) return refusal(400, "invalid_origin", "common.error.invalid");
       if (request.method === "GET" && url.pathname === "/health") return json({ service: "Molis OAuth", status: "ok" });
       if (request.method === "GET" && url.pathname === "/providers") {
         const services = Object.keys(API_OAUTH_PROVIDERS).filter(service => { try { application(env, profile, service); return true; } catch { return false; } });
         return json({ services });
       }
       if (["/start", "/token"].includes(url.pathname)) {
-        if (!env.AUTH_RATE_LIMITER) return json({ error: "not_configured" }, 503);
+        if (!env.AUTH_RATE_LIMITER) return refusal(503, "not_configured", "common.error.unavailable");
         const actor = request.headers.get("cf-connecting-ip") || "local-development";
         if (!(await env.AUTH_RATE_LIMITER.limit({ key: `${url.pathname}:${await digest(actor)}` })).success) {
-          return new Response(JSON.stringify({ error: "rate_limited", message: "登录请求过于频繁，请稍后重试。" }), {
-            status: 429, headers: { ...headers, "content-type": "application/json", "retry-after": "60" },
-          });
+          return refusal(429, "rate_limited", "common.error.rate-limited");
         }
       }
       if (request.method === "POST" && url.pathname === "/start") {
@@ -166,7 +171,8 @@ export function createOAuthBroker(fetchImpl: typeof fetch = fetch, clock: () => 
           redirect: "error", signal: request.signal,
         });
         const result = object(await response.json());
-        if (!response.ok || result.error || result.ok === false || (typeof result.code === "number" && result.code !== 0) || !text(result.access_token)) return json({ error: "provider_rejected", message: "授权服务拒绝请求，请重新登录。" }, 400);
+        if (!response.ok || result.error || result.ok === false || (typeof result.code === "number" && result.code !== 0) || !text(result.access_token))
+          return refusal(400, "provider_rejected", "workbench.connectors.error.token-refused");
         // Provider account/context fields are retained; client secrets and unknown
         // error bodies never pass through. Refresh tokens remain opaque to clients.
         const safe: Record<string, unknown> = {};
@@ -177,9 +183,9 @@ export function createOAuthBroker(fetchImpl: typeof fetch = fetch, clock: () => 
         if (refresh) safe.refresh_token = await seal(env, { kind: "refresh", service, clientId: app.clientId, exp: now + 365 * 86400_000, refreshToken: refresh });
         return json(safe);
       }
-      return json({ error: "not_found" }, 404);
+      return refusal(404, "not_found", "common.error.not-found");
     } catch {
-      return json({ error: "authorization_unavailable", message: "授权无效、已过期或服务尚未配置，请重新开始登录。" }, 400);
+      return refusal(400, "authorization_unavailable", "workbench.connectors.error.authorization-incomplete");
     }
   } };
 }

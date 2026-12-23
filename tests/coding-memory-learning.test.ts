@@ -217,8 +217,6 @@ test("MEM-V0-C2 a failed Run with a protected original never starts automatic le
 });
 
 test("MEM-V0-C2 Coding retains a matching Assistant pending source and the original SourcePort refuses the whole mixed-owner formation", { timeout: 60_000 }, async t => {
-  const { endingReviewAnswer } = await import("./fixtures/ending-review.js");
-  const { cogniaScriptedResponse } = await import("./fixtures/cognia-model-response.js");
   let extracted = 0;
   const text = "本项目以后统一用 pnpm 安装依赖";
   const f = await codingProductHost(t, request => {
@@ -227,8 +225,7 @@ test("MEM-V0-C2 Coding retains a matching Assistant pending source and the origi
       extracted++; const slot = data.destinations.find(item => item.scope === "project" && !item.replacement)?.slots.convention; assert.ok(slot);
       return cogniaModelResponse(JSON.stringify({ drafts: [{ slot_id: slot, text, suggested_basis: "explicit", evidence: data.sources.map(source => ({ source_id: source.id, quote: source.text })) }] }));
     }
-    const review = endingReviewAnswer(request, () => []);
-    return review === undefined ? cogniaModelResponse("已读。") : cogniaScriptedResponse(undefined, review);
+    return cogniaModelResponse("已读。");
   });
   const sent = await f.web.post<{ work: { work_id: string; session_id: string }; run_id: string }>(`/projects/${f.project.project_id}/api/assistant/send`, {
     text, scope: f.project.project_id, request_id: randomUUID(),
@@ -372,7 +369,7 @@ test("MEM-V0-A4-L an unrelated canonical Session archive leaves the real two-sou
   const a = await round(f, text); assert.equal((await settled(f, (await queued(f, a.ref)).key)).state, "done");
   const b = await round(f, text), task = await queued(f, b.ref); await entered.promise;
   const adapter = ensureSystemAgentService(f.host, f.home).agentHost.adapter("prologue"), original = await adapter.readSession({ runtime_id: "prologue", session_id: a.ref.session_id });
-  const c = await adapter.createSession({ ...original.owner, title: "Unrelated Session", workspace: "none", role_id: "unrelated" });
+  const c = await adapter.createSession({ ...original.owner, title: "Unrelated Session", role_id: "unrelated" });
   assert.equal((await adapter.sessionLifecycle!.archive(c)).state, "archived"); release.resolve();
   assert.equal((await settled(f, task.key)).state, "done"); assert.equal(extracted, 2);
   const entries = await adapter.memory!.withCaller({ actor_id: LOCAL_PERSON_ACTOR_ID, consumer: "ui", project_id: f.project.project_id, person: true, current_scene: "coding", purpose: "management" }).candidates.list("project", f.project.project_id);

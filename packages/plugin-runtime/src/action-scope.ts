@@ -1,6 +1,26 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import {
+  ActionError,
+  defineErrorCodes,
+  isReadOnlyEffects,
+  requireSynchronous,
+  type ActionCallContext,
+  type ActionDefinition,
+  type ActionExecutionContext,
+  type ExactActionReference,
+} from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PermissionRevokedEvent } from "@molis-ai/molis-work-contracts/platform/permissions";
-import { ActionError, isReadOnlyEffects, requireSynchronous, type ActionDefinition, type ActionExecutionContext, type ActionCallContext, type ActionSceneDefinition, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import {
+  PLUGIN_PROJECTS_EXIST_LIMITS,
+  PLUGIN_PROJECTS_EXIST_PERMISSION,
+  type PluginContribution,
+  type PluginProjectsClient,
+} from "@molis-ai/molis-work-contracts/platform/plugin";
+import {
+  platformRefusal,
+  type PluginActiveInstance,
+  type PluginContributionSource,
+} from "./lifecycle.js";
 
 /**
  * One running instance of a Plugin: a service compares both `install_id` and `installation_generation`, so a handle an earlier activation
@@ -31,7 +51,7 @@ export interface PluginActionScope extends PluginInstance {
    */
   readonly caller: ActionExecutionContext;
   /**
-   * The signal this call runs with, taken when it begins: its caller's and, for an action handler or a writable scene callback, its
+   * The signal this call runs with, taken when it begins: its caller's and, for an action handler, its
    * activation's too (`pluginCallSignal`, C-09). Every service and nested call asks this one, never `caller.signal`.
    */
   readonly signal: AbortSignal | undefined;
@@ -50,22 +70,6 @@ export interface PluginActionScope extends PluginInstance {
   readonly source?: Readonly<ExactActionReference & { readonly direct_person_entry?: true }>;
 }
 
-interface PluginSceneScope extends PluginInstance {
-  readonly activation: PluginInstance;
-  readonly scene: ActionSceneDefinition;
-  readonly read_only: boolean;
-  readonly caller: ActionCallContext;
-  /** As `PluginActionScope.signal`; a read-only callback runs with its caller's alone. */
-  readonly signal: AbortSignal | undefined;
-  readonly begun: number;
-  /**
-   * Set only when the `beforeEffect` the callback was handed returned (`pluginSceneBeforeEffect`), never by a service's own check: a
-   * writable scene callback writes through a platform service only after the plugin waited for the kernel's recheck of the binding,
-   * the judgment and the caller (PG-032 P4, user decision 2026-10-26). Read-only callbacks have none.
-   */
-  readonly effect?: { passed: boolean };
-}
-
 /**
  * A job an activation keeps (`services.background.keep`, PG-038). Its caller is the installation itself in the job's project, with the
  * job's own lifetime and checks: it names neither the call that kept the job nor that call's audience.
@@ -80,13 +84,13 @@ interface PluginJobScope extends PluginInstance {
   readonly permission_checks?: object;
 }
 
-type PluginInvocationScope = PluginActionScope | PluginSceneScope | PluginJobScope;
+type PluginInvocationScope = PluginActionScope | PluginJobScope;
 const running = new AsyncLocalStorage<PluginInvocationScope>();
 let lastBegun = 0;
 
 /**
  * The place of the last call begun so far: every call begun later has a greater `begun`. A background job keeps the place of the
- * action that accepted it, and a call made inside another one (a nested action, a scene its handler asks for) the place of the call
+ * action that accepted it, and a call made inside another one (a nested action) the place of the call
  * it is part of. A service that must refuse whatever was already under way at some moment (the library of a project being deleted)
  * takes this then and refuses every scope whose `begun` is not greater.
  */
@@ -104,7 +108,7 @@ const place = (begun: number | undefined) => begun ?? running.getStore()?.begun 
 export interface PluginRouteCall {
   readonly route_id: string;
   readonly instance?: PluginInstance;
-  readonly caller?: { readonly locale?: string; readonly signal?: AbortSignal };
+  readonly caller?: { readonly locale?: string; readonly signal?: AbortSignal; readonly beforeEffect?: () => Promise<void> };
   readonly parent?: PluginInvocationScope;
 }
 const routes = new AsyncLocalStorage<PluginRouteCall>();
@@ -149,13 +153,14 @@ export function onPluginActivationRevoked(activation: PluginInstance | undefined
 /** Ends the activation, and with it every call of it still under way: they hear `actions.plugin_unavailable`, the same as its background work. */
 export function endPluginActivation(activation: PluginInstance): void {
   ended.add(activation);
+  advanceReadCheckGeneration();
   const pluginId = activationPlugins.get(activation), open = pluginId === undefined ? undefined : openActivations.get(pluginId);
   if (open?.delete(activation) && open.size === 0) openActivations.delete(pluginId!);
   const calls = activationCalls.get(activation);
   activationCalls.delete(activation);
   // A listener that throws is reported by the event target itself and does not stop the abort or the end.
   if (calls) {
-    const reason = new ActionError("actions.plugin_unavailable", "插件实例已停止");
+    const reason = platformRefusal(new ActionError("actions.plugin_unavailable", "The plugin instance stopped", { text_key: "common.error.plugin-unavailable" }));
     calls.current.abort(reason);
     for (const grant of calls.grants.values()) grant.abort(reason);
     for (const listener of [...calls.listeners]) try { listener(); } catch { /* Each listener isolates its own refusal. */ }
@@ -168,6 +173,7 @@ export function endPluginActivation(activation: PluginInstance): void {
  * running, and a call begun after this is checked against the grants as they now are.
  */
 export function abortPluginActivationCalls(pluginId: string, reason: unknown, revoked: ActivationGrant): void {
+  advanceReadCheckGeneration();
   const key = grantKey(revoked);
   for (const activation of [...openActivations.get(pluginId) ?? []]) {
     const calls = activationCalls.get(activation);
@@ -247,7 +253,7 @@ export function endPluginRoute(route: PluginRouteCall): void {
 }
 
 /**
- * Whether the calling code runs for a call still under way: an action, scene or job whose handler has not yet settled
+ * Whether the calling code runs for a call still under way: an action or job whose handler has not yet settled
  * (`pluginInvocationOpen`), or a route that is still open (`PluginRouteCall`), whichever instance's it is.
  */
 export function insideOpenPluginCall(): boolean {
@@ -255,33 +261,14 @@ export function insideOpenPluginCall(): boolean {
   return (!!scope && !ended.has(scope)) || (!!route && !ended.has(route));
 }
 
-/**
- * The `beforeEffect` a writable scene callback is given: the kernel's own, and once it returns the callback has passed the recheck
- * its scene's writes need (`pluginSceneEffectPassed`). `signal` is the one the callback runs with (`pluginCallSignal`): its caller's and
- * its activation's, so a callback whose plugin was stopped or had a grant revoked does not pass (C-09).
- */
-export function pluginSceneBeforeEffect(before: () => Promise<void>, effect: { passed: boolean }, signal: AbortSignal | undefined): () => Promise<void> {
-  return async () => { signal?.throwIfAborted(); await before(); signal?.throwIfAborted(); assertHeldPluginResults(effect); effect.passed = true; };
-}
-
-/** Whether the callback `scope` runs for is a scene callback whose `beforeEffect` already returned. */
-export function pluginSceneEffectPassed(scope: PluginInvocationScope): boolean {
-  return "scene" in scope && scope.effect?.passed === true;
-}
-
-/** Scene callbacks retain their real declaration and control, never an invented action. */
-export function runInPluginScene<T>(scope: Omit<PluginSceneScope, "begun" | "signal"> & { readonly signal?: AbortSignal }, handle: () => T): T {
-  return runOpen(running, { ...scope, signal: scope.signal ?? scope.caller.signal, begun: place(undefined) }, handle);
-}
-
-/** Common authority for services and nested calls, whether the caller is an action or a scene callback. */
+/** Common authority for services and nested calls, whether the caller is an action or a job. */
 export function currentPluginInvocation(): PluginInvocationScope | undefined {
   return running.getStore();
 }
 
 /** Only the captured Runtime context and declared callback purpose determine this narrowing. */
 export function pluginInvocationReadOnly(scope: PluginInvocationScope | undefined): true | undefined {
-  return scope && (scope.caller.query_only || isReadOnlyEffects(scope.caller.allowed_effects) || ("scene" in scope && scope.read_only)
+  return scope && (scope.caller.query_only || isReadOnlyEffects(scope.caller.allowed_effects)
     || ("definition" in scope && scope.definition.operation === "query")) ? true : undefined;
 }
 
@@ -327,7 +314,7 @@ export function currentPluginAction(): PluginActionScope | undefined {
 /**
  * Asked by a service right before it writes for a Plugin: the original caller of the action that code runs for must still be
  * current, its call not cancelled and its authority not revoked or moved to another provider. The answer is synchronous, so
- * nothing runs between it and the write; a `beforeEffect` the Plugin hands the service only waits, and the Plugin passes no
+ * nothing runs between it and the write; what may take time was waited for before it (`awaitPluginEffect`), and the Plugin passes no
  * caller of its own. `instance` is the instance the service writes for: inside another installation's action, that action's caller
  * never asked this one to write, so the write is refused. Inside a job
  * (`runInPluginJob`) the job's own checks are asked. Outside every action and job (`start`, a route, a timer set up there) there is
@@ -339,9 +326,21 @@ export function assertPluginActionCurrent(instance: PluginInstance, destination?
   const report = scope.caller.plugin_round_report;
   const reportStorage = destination === "private-storage" && report && "definition" in scope && scope.definition.operation === "command"
     && scope.definition.capability_id === report.capability_id && scope.caller.current_action?.provider_id === report.provider_id;
-  if (!reportStorage && pluginInvocationReadOnly(scope)) throw new ActionError("actions.forbidden", "只读场景不能写入业务记录");
+  if (!reportStorage && pluginInvocationReadOnly(scope)) throw new ActionError("actions.forbidden", "A read-only call cannot write business records", { text_key: "common.error.forbidden" });
   assertCapturedPluginActionCurrent(scope, instance);
   markPluginActionChecked(scope);
+}
+
+/**
+ * Waited by a service right before it writes for a Plugin, ahead of `assertPluginActionCurrent`: the running call's own `beforeEffect`,
+ * which may ask what only an asynchronous check can (a remote grant, a discussion's members). Inside an action it is the action's; on a
+ * page's route outside every action, the request's. A job's checks are
+ * all synchronous, and elsewhere there is no caller to ask.
+ */
+export async function awaitPluginEffect(): Promise<void> {
+  const scope = running.getStore(), route = routes.getStore();
+  if (scope) { if ("definition" in scope) await scope.caller.beforeEffect(); }
+  else if (route && !ended.has(route)) await route.caller?.beforeEffect?.();
 }
 
 /**
@@ -358,7 +357,7 @@ export function assertPluginReadCurrent(instance: PluginInstance): void {
   if (scope && checked?.turn === turn && checked.generation === readCheckGeneration && inPluginInstance(scope, instance)) {
     scope.signal?.throwIfAborted(); return;
   }
-  assertCapturedPluginActionCurrent(scope, instance);
+  assertCapturedPluginActionCurrent(scope, instance, { includeHeldResults: false });
   if (scope) readCheckedIn.set(scope, { turn, generation: readCheckGeneration });
 }
 
@@ -386,13 +385,18 @@ export function currentTurn(): object {
  * A nested call retains the original invocation's authority; query-only narrowing travels separately to its dispatcher. The
  * provider outcomes this call uses are checked again here too (`holdPluginResult`), before anything based on them is committed.
  */
-export function assertCapturedPluginActionCurrent(scope: PluginInvocationScope | undefined, instance: PluginInstance): void {
+export function assertCapturedPluginActionCurrent(
+  scope: PluginInvocationScope | undefined,
+  instance: PluginInstance,
+  options?: { readonly includeHeldResults?: boolean },
+): void {
   if (!scope) return;
-  if (!inPluginInstance(scope, instance)) throw new ActionError("actions.forbidden", "这次写入属于另一个插件实例，不属于正在运行的动作");
+  if (!inPluginInstance(scope, instance)) throw new ActionError("actions.forbidden", "The write belongs to another plugin instance", { text_key: "common.error.forbidden" });
   scope.signal?.throwIfAborted();
-  requireSynchronous(scope.caller.assert_authority_current?.(), "最终授权检查必须同步完成");
+  requireSynchronous(scope.caller.assert_authority_current?.(), "Final authority check must be synchronous");
   scope.signal?.throwIfAborted();
-  assertHeldPluginResults(heldKey(scope));
+  if (options?.includeHeldResults === false) assertPluginPermissionChecks(heldKey(scope));
+  else assertHeldPluginResults(heldKey(scope));
 }
 
 /**
@@ -459,7 +463,7 @@ function checkedPermissionResult(scope: object, result: unknown): unknown {
   check(); return result;
 }
 
-/** An SDK consume call outside an action/scene/job/route still owns a request-local permission fence. */
+/** An SDK consume call outside an action/job/route still owns a request-local permission fence. */
 export function withPluginPermissionChecks<T>(instance: PluginInstance, run: () => T): T {
   const scope = permissionScope(instance);
   if (scope) return checkedPermissionResult(scope, run()) as T;
@@ -514,8 +518,149 @@ export function pluginActionChecked(scope: PluginActionScope): boolean {
 export function enterPluginRead(gate: PluginInstance & { assertActive(): void; requireGrant(permission: string): void; requireRead?(permission: string): void },
   permission: string, refused: (message: string) => Error): () => void {
   const scope = currentPluginInvocation();
-  if (!scope || !inPluginInstance(scope, gate) || "scene" in scope) throw refused("只能在本插件自己的动作或后台作业里读");
+  if (!scope || !inPluginInstance(scope, gate)) throw refused("Read requires an action or job of this plugin");
   const current = () => { gate.assertActive(); if (gate.requireRead) gate.requireRead(permission); else gate.requireGrant(permission); assertCapturedPluginActionCurrent(scope, gate); };
   current();
   return current;
+}
+
+// ── Non-blocking IPC dispatch slots (formerly non-blocking.ts) ────────────
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type AnyFn = (...args: any[]) => any;
+
+export interface NonBlockingCallOptions {
+  /** Reject when the remote function returns a Promise/thenable, preserving sync-only contracts (e.g. `availability`). */
+  readonly requireSynchronous?: boolean;
+}
+
+type NonBlockingCaller = (args: readonly unknown[], options?: NonBlockingCallOptions) => Promise<unknown>;
+
+const NON_BLOCKING_SLOT = Symbol.for("molis.work.non-blocking-calls.v1");
+
+function registry(): WeakMap<AnyFn, NonBlockingCaller> {
+  const existing = Reflect.get(globalThis, NON_BLOCKING_SLOT) as WeakMap<AnyFn, NonBlockingCaller> | undefined;
+  if (existing) return existing;
+  const created = new WeakMap<AnyFn, NonBlockingCaller>();
+  Object.defineProperty(globalThis, NON_BLOCKING_SLOT, { value: created, enumerable: false, writable: false, configurable: false });
+  return created;
+}
+
+/** Attach a non-blocking async counterpart to a function that would otherwise block synchronously across IPC. */
+export function attachNonBlockingCall<T extends AnyFn>(
+  fn: T,
+  callAsync: (args: Parameters<T>, options?: NonBlockingCallOptions) => Promise<Awaited<ReturnType<T>>>,
+): T {
+  registry().set(fn, callAsync as NonBlockingCaller);
+  return fn;
+}
+
+/** Invoke `fn` via its non-blocking counterpart when present; otherwise returns `undefined`. */
+export function tryNonBlockingCall<T extends AnyFn>(
+  fn: T,
+  args: Parameters<T>,
+  options?: NonBlockingCallOptions,
+): Promise<Awaited<ReturnType<T>>> | undefined {
+  const callAsync = registry().get(fn);
+  return callAsync ? callAsync(args, options) as Promise<Awaited<ReturnType<T>>> : undefined;
+}
+
+/** True when `fn` has an attached non-blocking counterpart. */
+export function hasNonBlockingCall(fn: unknown): boolean {
+  return typeof fn === "function" && registry().has(fn as AnyFn);
+}
+
+// ── Projects existence service (formerly projects.ts) ──────────────────────
+
+const errors = defineErrorCodes("plugin", { projects_input_invalid: "invalid" });
+
+/** What the Host answers with: which of these ids are projects of the Home right now. It is asked nothing else. */
+export interface PluginProjectsPort {
+  existing(ids: readonly string[], options: { readonly signal?: AbortSignal }): Promise<ReadonlySet<string>>;
+}
+export interface PluginProjectsGate {
+  assertActive(): void;
+  requireGrant(permission: string): void;
+}
+
+/**
+ * `services.projects` (BL-680, S-96): whether project ids the plugin already holds still exist. Every call checks that the instance is
+ * still the one running and that the permission service still lets it use `projects:exist`, before it asks and again before
+ * it answers. The answer is built here from the ids that were passed in, one boolean each: what the Host's port returns beyond
+ * membership of those ids never reaches the plugin.
+ */
+export function createPluginProjectsClient(port: PluginProjectsPort, gate: PluginProjectsGate): PluginProjectsClient {
+  const permit = () => {
+    gate.assertActive();
+    gate.requireGrant(PLUGIN_PROJECTS_EXIST_PERMISSION);
+  };
+  return Object.freeze({
+    async exist(ids: readonly string[], options: { readonly signal?: AbortSignal } = {}) {
+      permit();
+      const asked = projectIdsAsked(ids);
+      options.signal?.throwIfAborted();
+      const entries: [string, boolean][] = [];
+      const size = PLUGIN_PROJECTS_EXIST_LIMITS.ids;
+      for (let offset = 0; offset < asked.length; offset += size) {
+        const page = asked.slice(offset, offset + size);
+        const found = await port.existing(page, options.signal ? { signal: options.signal } : {});
+        permit();
+        options.signal?.throwIfAborted();
+        for (const id of page) entries.push([id, found.has(id)]);
+      }
+      return Object.freeze(Object.fromEntries(entries));
+    },
+  });
+}
+
+function projectIdsAsked(ids: readonly string[]): readonly string[] {
+  if (!Array.isArray(ids)) throw errors.projects_input_invalid("Expected an array of project IDs", { key: "common.error.invalid" });
+  const unique = new Set<string>();
+  for (const id of ids) {
+    if (typeof id !== "string" || id.length === 0 || id.includes("\0")) throw errors.projects_input_invalid("Project ID must be a nonempty string without NUL", { key: "common.error.invalid" });
+    unique.add(id);
+  }
+  return [...unique];
+}
+
+// ── Supervisor active-instance view (formerly supervisor-instance.ts) ──────
+
+/** A passive view of the current activation, sharing the same token used by active lifecycle admission. */
+export function currentPluginInstance(input: {
+  pluginId: string;
+  enabled(): boolean;
+  state(): { status: string; install_id: string | null } | undefined;
+  tokens: Map<string, symbol>;
+  contribution(installId: string, source?: (source: PluginContributionSource) => void): PluginContribution | null | undefined;
+  /** Subscribes to the Supervisor's changes for this Plugin (revoked, failed, blocked, replaced); returns the unsubscribe. */
+  changes(listener: () => void): () => void;
+}): PluginActiveInstance | undefined {
+  if (!input.enabled()) return undefined;
+  const state = input.state();
+  if (!state || state.status !== "running" || state.install_id === null) return undefined;
+  let origin: PluginContributionSource | undefined;
+  const installId = state.install_id, contribution = input.contribution(installId, source => { origin = source; });
+  if (!contribution) return undefined;
+  let token = input.tokens.get(input.pluginId);
+  if (token === undefined) { token = Symbol(input.pluginId); input.tokens.set(input.pluginId, token); }
+  const active = () => input.tokens.get(input.pluginId) === token && input.enabled()
+    && input.contribution(installId) === contribution && input.state()?.status === "running";
+  // Told on the Supervisor's own changes and on the end of the activation that offered it (stopped, uninstalled, replaced), never by a timer.
+  const watch = (stopped: () => void) => {
+    let open = true;
+    const check = () => {
+      if (!open || active() && (!origin || pluginActivationOpen(origin.activation))) return;
+      end();
+      stopped();
+    };
+    const stopChanges = input.changes(check), stopActivation = onPluginActivationRevoked(origin?.activation, check);
+    function end(): void {
+      if (!open) return;
+      open = false;
+      stopChanges();
+      stopActivation();
+    }
+    return end;
+  };
+  return { install_id: installId, contribution, active, watch, source: () => origin && active() && pluginActivationOpen(origin.activation) ? origin : undefined };
 }

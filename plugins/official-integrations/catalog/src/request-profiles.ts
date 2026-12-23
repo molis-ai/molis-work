@@ -4,6 +4,7 @@ import type {
   IntegrationSourceReadMethod,
   PluginConnectionServiceDeclaration,
 } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
+import { ATLASSIAN_GATEWAY } from "./catalog-entry.js";
 
 export type CatalogServiceRequestProfile = Pick<
   PluginConnectionServiceDeclaration,
@@ -14,9 +15,6 @@ const BEARER: { readonly token: ConnectorRequestCredential; readonly oauth: Conn
   token: "bearer",
   oauth: "bearer",
 };
-
-/** Where an Atlassian OAuth token is sent for a site (`ConnectorRequestTenant.gateway`). */
-export const ATLASSIAN_GATEWAY: NonNullable<ConnectorRequestTenant["gateway"]> = { origin: "https://api.atlassian.com", path: "/ex/{service}/{cloud_id}" };
 
 const ATLASSIAN_SITE: ConnectorRequestTenant = {
   domain: "atlassian.net",
@@ -113,8 +111,8 @@ export const CATALOG_SERVICE_REQUEST_PROFILES: Readonly<Record<string, CatalogSe
     request_credential: { token: "bare", oauth: "bare" },
     refresh: "host",
   },
-  feishu: { origins: ["https://open.feishu.cn"], request_credential: BEARER },
-  lark: { origins: ["https://open.larksuite.com"], request_credential: BEARER },
+  feishu: bearerHost(["https://open.feishu.cn"]),
+  lark: bearerHost(["https://open.larksuite.com"]),
   wechat: { origins: ["https://qyapi.weixin.qq.com"], request_credential: { token: "bearer" } },
   bitbucket: { origins: ["https://api.bitbucket.org"], request_credential: { token: "basic", oauth: "bearer" }, refresh: "host" },
   adobe: { account_origins: ["https://ims-na1.adobelogin.com"] },
@@ -125,5 +123,6 @@ export const CATALOG_SOURCE_READ_METHODS: Readonly<Record<string, readonly Integ
   dropbox: ["GET", "HEAD", "POST"],
   notion: ["GET", "HEAD", "POST"],
   linear: ["GET", "HEAD", "POST"],
+  hubspot: ["GET", "HEAD", "POST"],
   monday: ["GET", "HEAD", "POST"],
 };

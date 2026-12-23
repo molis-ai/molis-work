@@ -1,21 +1,19 @@
 import { existsSync, lstatSync } from "node:fs";
-import { ActionError, bindActionHandler, defineErrorCodes, requireSynchronous, type ActionCallContext, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type ActionCallContext, ActionError, type ActionProviderRegistration, bindActionHandler, defineErrorCodes, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
-import {
-  PLUGIN_DATA_EXPORT_FORMAT, PLUGIN_DATA_EXPORT_VERSION, PLUGIN_DATA_PROVIDER_ID, pluginDataActions, pluginDataSectionsFromManifest,
-  type PluginDataExportResult, type PluginDataFileSnapshot, type PluginDataSectionDeclaration,
-  type PluginDataSectionSnapshot, type PluginDatabaseDeclaration, type PluginManifest,
-} from "@molis-ai/molis-work-contracts/platform/plugin";
-import { installIdentity } from "@molis-ai/molis-work-plugin-runtime";
+import { isDirectPerson } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { PLUGIN_DATA_EXPORT_FORMAT, PLUGIN_DATA_EXPORT_VERSION, PLUGIN_DATA_PROVIDER_ID, type PluginArtifactClient, pluginDataActions, type PluginDatabaseDeclaration, type PluginDataExportResult, type PluginDataFileSnapshot, type PluginDataSectionDeclaration, pluginDataSectionsFromManifest, type PluginDataSectionSnapshot, type PluginManifest, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { assertActionInput } from "@molis-ai/molis-work-kernel";
+import { createPluginArtifactOperations, type PluginArtifactOperationsInput } from "@molis-ai/molis-work-module-artifacts";
+import { assertPluginActionCurrent, currentPluginInvocation, inPluginInstance, installIdentity, platformClient } from "@molis-ai/molis-work-plugin-runtime";
+import { checkedOwnerFilesBase, openHomeSqliteFile, readDatabaseSpace, readStorageSpace, type SqliteDatabase } from "@molis-ai/molis-work-storage";
+import type { CopyOutTypes } from "./artifact-type-registry.js";
 import { exportablePluginDeclarations, type PluginDeclaration } from "./effective-plugin-manifests.js";
+import { HOST_SURFACE_REGISTRATIONS } from "./platform-sync-catalog.js";
+import { partitionPluginScope } from "./partition-plugin-scope.js";
+import { openPluginOwnerFiles, ownerFilesRoot } from "./plugin-owner-files.js";
 import { pluginSyncBusinessTables } from "./plugin-sync-database.js";
-import { openHomeSqliteFile, readDatabaseSpace, readStorageSpace, type SqliteDatabase } from "@molis-ai/molis-work-storage";
-import { openPluginOwnerFiles } from "./plugin-owner-files.js";
-import { checkedOwnerFilesBase } from "@molis-ai/molis-work-storage";
-import { ownerFilesRoot } from "./plugin-sandbox-owner-files.js";
-import { HOST_SURFACE_REGISTRATIONS } from "./host-surface-list.js";
-import { LocalProjectDatabase } from "./project-database.js";
-import { partitionPluginScope } from "./partition-plugin-assembly.js";
+import { LocalProjectDatabase } from "./project-database-schema.js";
 
 const exportErrors = defineErrorCodes("host", {
   plugin_data_not_found: "not_found",
@@ -75,7 +73,8 @@ function readTableItems(
     if (options?.requireProjectColumn && projectId !== undefined && !hasProjectCol) {
       throw new ActionError(
         "actions.scope_mismatch",
-        `插件 ${options.pluginId ?? ""} 的非分区 Home 表 ${table} 不按项目隔离，不能在项目范围内导出`,
+        `Plugin ${options.pluginId ?? ""} table ${table} is not project-scoped`,
+        { text_key: "workbench.plugin-data.error.shared-data" },
       );
     }
     const orderClause = tableOrderClause(db, table, cols);
@@ -109,12 +108,12 @@ function readOwnerFileSnapshots(
 ): PluginDataFileSnapshot[] {
   const declaration = manifest.owner_files;
   if (!declaration || section.files.length === 0) return [];
-  // C-03: only host-owned code or an isolated installation can own this file tree.
-  if (discovered.source !== "builtin" && discovered.record?.execution !== "sandbox") {
-    throw new ActionError("actions.forbidden", `插件 ${manifest.plugin_uuid} 不能直接读取主人文件`);
+  // C-03: only a platform part or an isolated installation (every installed plugin runs in the extension process) can own this file tree.
+  if (discovered.source !== "platform" && discovered.record?.execution !== "sandbox") {
+    throw new ActionError("actions.forbidden", `Plugin ${manifest.plugin_uuid} cannot read owner files directly`, { text_key: "common.error.forbidden" });
   }
   if (projectId !== null && section.scope === "home") {
-    throw new ActionError("actions.scope_mismatch", `插件 ${manifest.plugin_uuid} 的 Home 级文件不按项目隔离，不能在项目范围内导出`);
+    throw new ActionError("actions.scope_mismatch", `Plugin ${manifest.plugin_uuid} owner files are not project-scoped`, { text_key: "workbench.plugin-data.error.shared-data" });
   }
   // A root holds one installation per UUID, so its files are the UUID's folder (`pluginOwnerFilesFor`), shipped or installed alike.
   const base = checkedOwnerFilesBase(ownerFilesRoot(homeDirectory, section.scope === "project" ? projectId : null), manifest.plugin_uuid);
@@ -151,7 +150,7 @@ function readPartitionLibraryItems(homeDirectory: string, manifest: PluginManife
   const stat = lstatSync(rawPath, { throwIfNoEntry: false });
   if (!stat) return [];
   if (stat.isSymbolicLink() || !stat.isFile() || stat.nlink > 1) {
-    throw new ActionError("actions.forbidden", "插件分区库文件不是受信任的普通文件", { kind: "forbidden" });
+    throw new ActionError("actions.forbidden", "Untrusted plugin partition database file", { kind: "forbidden", text_key: "common.error.forbidden" });
   }
   const file = scope.assertOwnPath(rawPath);
   const db = openHomeSqliteFile(file, { readOnly: true });
@@ -159,7 +158,7 @@ function readPartitionLibraryItems(homeDirectory: string, manifest: PluginManife
     const expected = readStorageSpace(homeDirectory), actual = readDatabaseSpace(db);
     if ((actual !== null && (!expected || JSON.stringify(actual) !== JSON.stringify(expected)))
       || (expected !== null && actual === null)) {
-      throw new ActionError("actions.forbidden", "插件分区库不属于当前空间", { kind: "forbidden" });
+      throw new ActionError("actions.forbidden", "Plugin partition database belongs to another space", { kind: "forbidden", text_key: "common.error.forbidden" });
     }
     return readTableItems(db, tables);
   } finally { db.close(); }
@@ -185,7 +184,7 @@ function readSectionSnapshot(
   }
   const permitted = new Set(allowedTables(dbDecl));
   const tables = (section.tables.length > 0 ? section.tables : [...permitted]).filter(table => permitted.has(table));
-  if (!projectDb || !projectId) throw exportErrors.plugin_data_project_required("导出项目级插件数据需要指定 project_id");
+  if (!projectDb || !projectId) throw exportErrors.plugin_data_project_required("Project plugin export requires a project", { key: "workbench.plugin-data.error.project-required" });
   const items = readPartitionLibraryItems(homeDirectory, manifest, tables, projectId);
   return {
     plugin_id: section.plugin_id, section_id: section.section_id, schema_version: section.schema_version, title: section.title,
@@ -205,14 +204,14 @@ export async function exportPluginData(
   const projectRef = input.project_id ? await ports.resolveProject(input.project_id) : null;
   signal?.throwIfAborted();
   assertCurrent?.();
-  if (input.project_id && !projectRef) throw exportErrors.plugin_data_not_found("项目不存在");
+  if (input.project_id && !projectRef) throw exportErrors.plugin_data_not_found("Export project not found", { key: "workbench.plugin-slots.error.project-not-found" });
   const projectStore = projectRef ? new LocalProjectDatabase(projectRef.storage_key, { existingOnly: true }) : undefined;
   try {
     const discovered = exportablePluginDeclarations(ports.homeDirectory).get(input.plugin_id);
-    if (!discovered) throw exportErrors.plugin_data_not_found(`找不到插件 ${input.plugin_id}`);
+    if (!discovered) throw exportErrors.plugin_data_not_found(`Plugin ${input.plugin_id} not found for export`, { key: "workbench.plugin-data.error.plugin-not-found" });
     const declared = discoveredSections(discovered);
     if (declared.length > 0 && !projectStore && declared.every(({ section }) => section.scope === "project")) {
-      throw exportErrors.plugin_data_project_required("导出项目级插件数据需要指定 project_id");
+      throw exportErrors.plugin_data_project_required("Project plugin export requires a project", { key: "workbench.plugin-data.error.project-required" });
     }
     const eligible = declared.filter(({ section }) => section.scope === "home" || projectStore !== undefined);
     // Owner files are the plugin's, listed on every section; they are exported once per scope (the first section of that scope carries
@@ -231,14 +230,14 @@ export async function exportPluginData(
 
 /** Only the person acting directly may inspect or export plugin data; an Agent, plugin, or delegated call is refused. */
 function assertPersonCaller(caller: ActionCallContext): void {
-  if (caller.audience !== "user" || caller.host_plugin || caller.delegated_by || caller.calling_plugin_uuid) {
-    throw new ActionError("actions.forbidden", "插件数据分段与导出只能由本人操作");
+  if (!isDirectPerson(caller)) {
+    throw new ActionError("actions.forbidden", "Only the person can list or export plugin data", { text_key: "workbench.plugin-data.error.person-required" });
   }
 }
 
 function resolveRequestedProjectId(caller: ActionCallContext, requested?: string): string | undefined {
   if (caller.project_id && requested && requested !== caller.project_id) {
-    throw new ActionError("actions.scope_mismatch", "请求与当前项目不一致");
+    throw new ActionError("actions.scope_mismatch", "Export request does not match the current project", { text_key: "common.error.project-mismatch" });
   }
   return requested ?? caller.project_id ?? undefined;
 }
@@ -248,8 +247,8 @@ export function pluginDataActionProvider(ports: PluginDataExportPorts): ActionPr
     provider: { provider_id: PLUGIN_DATA_PROVIDER_ID, title: "插件数据分段与导出", title_text: { owner: "workbench", key: "workbench.provider.plugin-data" }, kind: "system" },
     definitions: [pluginDataActions.sections, pluginDataActions.export],
     availability: caller => {
-      if (caller.audience !== "user" || caller.host_plugin || caller.delegated_by || caller.calling_plugin_uuid) {
-        return { available: false, code: "actions.forbidden", kind: "forbidden", reason: "插件数据分段与导出只能由本人操作" };
+      if (!isDirectPerson(caller)) {
+        return { available: false, code: "actions.forbidden", kind: "forbidden", reason: "Only the person can list or export plugin data", text_key: "workbench.plugin-data.error.person-required" };
       }
       return { available: true };
     },
@@ -288,4 +287,49 @@ export function pluginDataActionProvider(ports: PluginDataExportPorts): ActionPr
       }),
     ],
   };
+}
+
+/** The 成果库 and process items of one open project, as the Host holds them; undefined while that project is not open. */
+export type HomeProjectArtifactStores = (projectId: string) => Pick<PluginArtifactOperationsInput, "api" | "process"> | undefined;
+
+/**
+ * What a Home instance reads of the 成果 and process items it consumes (44B): those of the project the running action was called for,
+ * resolved on each call, so the Home instance holds no project of its own. Only `read` and `listConsumable`, under the same rules as a
+ * project instance (the Manifest's `artifacts.consumes` / `process_items.consumes`, `artifact:read`, the caller still current). A Home
+ * instance pins nothing into a project: what it produces is its own Home store's. Undefined when the Manifest consumes nothing.
+ * A platform part that takes text out of projects (`copyOut`, Shelf) consumes, on each call, the types their producers mark `copy_out`,
+ * and sees a version only when its own producer marked the type (another producer of the same process item type did not consent).
+ */
+export function homePluginArtifactsFor(declared: PluginManifest, context: PluginStartContext, stores: HomeProjectArtifactStores | undefined,
+  assertActive: () => void, copyOut?: () => CopyOutTypes): PluginArtifactClient | undefined {
+  if (!stores || !copyOut && !declared.artifacts.consumes.length && !declared.process_items?.consumes.length) return undefined;
+  const forCall = () => {
+    assertActive();
+    const scope = currentPluginInvocation();
+    if (!inPluginInstance(scope, context)) throw new ActionError("actions.forbidden", "Project artifacts require an active call from this plugin", { text_key: "common.error.forbidden" });
+    const projectId = scope!.caller.project_id;
+    if (!projectId) throw new ActionError("actions.scope_mismatch", "Project artifact read requires a caller project", { text_key: "common.error.forbidden" });
+    const open = stores(projectId);
+    if (!open) throw new ActionError("actions.unavailable", "Artifact project is not open", { text_key: "workbench.plugin-artifacts.error.project-closed" });
+    const copy = copyOut?.();
+    const manifest: PluginManifest = copy ? { ...declared, artifacts: { ...declared.artifacts, consumes: copy.artifacts },
+      process_items: { produces: declared.process_items?.produces ?? [], consumes: copy.process_items } } : declared;
+    const client = createPluginArtifactOperations({ ...open, manifest, project_id: projectId, actor_id: scope!.caller.actor_id, assertInput: assertActionInput,
+      authorize: permission => context.requireGrant(permission), assertCallerCurrent: () => assertPluginActionCurrent(context) }).client;
+    return { client, allows: copy ? copy.allows : () => true };
+  };
+  return platformClient<PluginArtifactClient>({
+    // A version its producer did not mark reads as absent, as one of another project would.
+    read: reference => {
+      const { client, allows } = forCall(), record = client.read(reference);
+      return record && allows(record) ? record : null;
+    },
+    async content(reference) {
+      const { client, allows } = forCall(), record = client.read(reference);
+      return record && allows(record) ? await client.content(reference) : null;
+    },
+    listConsumable: filter => {
+      const { client, allows } = forCall();
+      return client.listConsumable(filter).filter(allows);
+    } });
 }

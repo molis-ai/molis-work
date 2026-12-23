@@ -1,9 +1,10 @@
 import { objectSchema as closed, createActionDefinition } from "@molis-ai/molis-work-plugin-sdk";
-import { FEED_PLUGIN_ID } from "./identity.js";
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { FEED_PLUGIN_ID } from "./constants.js";
 import { modelReadsAction, bindActionHandler, retainActionAuthority, ActionError, WORK_ITEM_PROMOTION_PROTOCOL, defineSubjectOffersAction, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionReference, type InferActionInput, type ActionSchema, type ActionView, type SubjectActionOffer } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { FeedApplication } from "./application.js";
 import { findGoalPromotionProvider, type FeedGoalPromotionInput, type promoteFeedItemToGoal } from "./goal-promotion.js";
-import { admitToInbox } from "./inbox-admission.js";
+import { admitToInbox } from "./application-support.js";
 import type { FeedItemRecord } from "./projection.js";
 
 const id = { type: "string", minLength: 1, maxLength: 200 } as const;
@@ -36,6 +37,8 @@ export const feedItemActions = {
     closed({ item_id: id, disposition: { enum: ["saved", "archived"] } }, ["item_id", "disposition"]), itemResult, ["feed:read", "feed:write"]),
   restore: define<FeedItemResult>()("restore", "恢复到 Feed", "Return an ignored or processed item to Feed.",
     closed({ item_id: id }, ["item_id"]), itemResult, ["feed:read", "feed:write"]),
+  undoIgnore: define<FeedItemResult>()("undo_ignore", "撤销忽略", "Undo ignoring an item: put it back where it was when it was ignored (in Feed, saved, or made a goal) and reopen the Inbox entries ignoring closed. An item that is not ignored is left as it is.",
+    closed({ item_id: id }, ["item_id"]), itemResult, ["feed:read", "feed:write"]),
   promote: define<FeedPromoteResult>()("promote", "转为目标", "Create a goal with this item as reference input or reuse a valid linked goal. Only direct action by the person confirms a new goal. Requests by assistants, AI, workflows or external tools await that person's confirmation.",
     closed({ item_id: id }, ["item_id"]),
     { type: "object", properties: { item, goal_id: { type: "string" }, created: { type: "boolean" } }, required: ["item", "goal_id", "created"] },
@@ -62,17 +65,17 @@ export function createFeedItemHandlers(feed: FeedApplication, board: string, por
   return [
     bindActionHandler(feedItemActions.offers, async (input, caller) => {
       const model = modelReadsAction(caller);
-      if (input.subject.kind !== "feed_item") throw new ActionError("actions.subject_mismatch", "此查询只接受 Feed 消息", { text_key: "common.error.invalid" });
+      if (input.subject.kind !== "feed_item") throw new ActionError("actions.subject_mismatch", "Feed offers require a feed_item subject", { text_key: "common.error.invalid" });
       let current: FeedItemRecord;
-      try { current = feed.getFeedItem(board, input.subject.id); } catch { throw new ActionError("actions.subject_unavailable", "Feed 消息已不存在", { text_key: "common.error.not-found" }); }
+      try { current = feed.getFeedItem(board, input.subject.id); } catch { throw new ActionError("actions.subject_unavailable", "Feed item not found", { text_key: "feed.error.item-not-found" }); }
       const at = { item_id: current.item_id };
-      if (current.disposition === "archived") return { offers: [{ offer_id: "feed.restore", title: model ? "Restore to Feed" : "恢复到 Feed", action: ref(feedItemActions.restore), input: at }] };
+      if (current.disposition === "archived") return { offers: [{ offer_id: "feed.restore", title: model ? "Restore to Feed" : (tryUiText("feed.item.offer.restore") ?? "Restore to Feed"), action: ref(feedItemActions.restore), input: at }] };
       const offers: SubjectActionOffer[] = [];
-      if (!ports.inboxActive(current.item_id)) offers.push({ offer_id: "feed.inbox", title: model ? "Add to Inbox" : "加入 Inbox", action: ref(feedItemActions.inbox), input: at });
-      if (current.disposition !== "saved") offers.push({ offer_id: "feed.save", title: model ? "Save as material" : "保存为资料", action: ref(feedItemActions.disposition), input: { ...at, disposition: "saved" } });
+      if (!ports.inboxActive(current.item_id)) offers.push({ offer_id: "feed.inbox", title: model ? "Add to Inbox" : (tryUiText("feed.item.offer.inbox") ?? "Add to Inbox"), action: ref(feedItemActions.inbox), input: at });
+      if (current.disposition !== "saved") offers.push({ offer_id: "feed.save", title: model ? "Save as material" : (tryUiText("feed.item.offer.save") ?? "Save as material"), action: ref(feedItemActions.disposition), input: { ...at, disposition: "saved" } });
       // The entry follows the action behind it: where Goals cannot be written through for this caller, promotion is not offered.
-      if (!current.linked_goal_id && ports.promote && await ports.promoteAvailable?.(caller) !== false) offers.push({ offer_id: "feed.promote", title: model ? "Create a goal" : "转为目标", action: ref(feedItemActions.promote), input: at });
-      offers.push({ offer_id: "feed.archive", title: model ? "Dismiss" : "忽略", action: ref(feedItemActions.disposition), input: { ...at, disposition: "archived" } });
+      if (!current.linked_goal_id && ports.promote && await ports.promoteAvailable?.(caller) !== false) offers.push({ offer_id: "feed.promote", title: model ? "Create a goal" : (tryUiText("feed.item.offer.promote") ?? "Create a goal"), action: ref(feedItemActions.promote), input: at });
+      offers.push({ offer_id: "feed.archive", title: model ? "Dismiss" : (tryUiText("feed.item.offer.archive") ?? "Dismiss"), action: ref(feedItemActions.disposition), input: { ...at, disposition: "archived" } });
       return { offers };
     }),
     bindActionHandler(feedItemActions.read, input => ({ item: feed.markRead(board, input.item_id) })),
@@ -82,14 +85,15 @@ export function createFeedItemHandlers(feed: FeedApplication, board: string, por
       const { entry } = admitToInbox(feed, board, item.item_id, caller.delegated_audience ?? caller.audience);
       // Admission starts the Inbox next-step judgment with this caller's authority, as the Workbench route always did. The
       // action runs beside the project's queue while the model answers, so it judges the exact entry it admitted and no other's.
-      return feed.flushPendingInboxJudgments(retainActionAuthority(caller, feedItemActions.inbox), [entry.entry_id])
+      return feed.flushPendingInboxJudgments([entry.entry_id], retainActionAuthority(caller, feedItemActions.inbox))
         .then(() => ({ item }));
     }),
     bindActionHandler(feedItemActions.disposition, input => ({ item: feed.setDisposition(board, input.item_id, input.disposition) })),
     bindActionHandler(feedItemActions.restore, input => ({ item: feed.restoreToFeed(board, input.item_id) })),
+    bindActionHandler(feedItemActions.undoIgnore, input => ({ item: feed.undoIgnore(board, input.item_id) })),
     bindActionHandler(feedItemActions.promote, async (input, caller) => {
       const { item, goal_id, created } = await ports.promote!({ projectId: board, routePrefix: "", itemId: input.item_id }, caller);
       return { item, goal_id, created };
-    }, ports.promote ? undefined : { availability: () => ({ available: false, code: "actions.connection_required", reason: "此项目尚未接通 Goal 服务" }) }),
+    }, ports.promote ? undefined : { availability: () => ({ available: false, code: "actions.plugin_unavailable", reason: "Goal promotion is unavailable in the project", text_key: "feed.error.goals-unavailable" }) }),
   ];
 }

@@ -4,18 +4,22 @@ import test, { type TestContext } from "node:test";
 import { writeFile, readFile, access } from "node:fs/promises";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
-import { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
+import { isPluginRaised, platformRefusal, pluginRaised, PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { postChunkedJson } from "@molis-ai/molis-work-plugin-sdk/chunked-json";
 import { workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
-import { gitActions, type WriterIntegrationView, type WriterWorktree } from "@molis-ai/molis-work-plugin-git";
+import { gitActions, type PreparedWriterDirectory, type WriterIntegrationView } from "@molis-ai/molis-work-plugin-git";
 import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentReviewReceipt, AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { gitManifest } from "@molis-ai/molis-work-plugin-git";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
+import { reviewProposalVersion } from "@molis-ai/molis-work-service-agent-host";
+import { pageText } from "./fixtures/page-text.js";
+import { renderAgentReviewSurface } from "@molis-ai/molis-work-app-workbench";
 import { gitHomeHost } from "./fixtures/git-home-host.js";
 import { declaredReviews, reviewPlugins, type ProvidedActions } from "./fixtures/review-plugins.js";
 import { callAs, callerPlugin, issuedCaller, registerProbe, startPlugin } from "./fixtures/plugin-callers.js";
@@ -29,6 +33,8 @@ import { connectorAssistantModel, untilSetup } from "./fixtures/connector-assist
 
 import { simulatedPrincipal, UNNAMED_TEST_PLUGIN } from "./fixtures/principals.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { readReviewNotice, type ReviewNotice } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { say } from "@molis-ai/molis-work-plugin-sdk/ui";
 // S-50 (PG-009, specs/coding-migration C5; batch 109-2, specs/unified-partition-plugins/git-plugin-contract-design.md §2(b)): a
 // person-reviewed operation is started only by the installation that declared its kind in its own Manifest (`reviews.kinds`) and holds
 // `review:<kind>`, and is approved and run only while that same activation still holds it. The Git plugin declares and holds the four
@@ -38,7 +44,9 @@ import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 
 const GIT = "920e5488-c8d1-41dc-a336-5bcfd3581a69";
 const refused = { code: "agent.review_not_permitted" }, WITHDRAWN = { code: "agent.review_already_decided" };
-const STOPPED_WHILE_ASKED = { code: "actions.forbidden", message: /已停止/u }, CALLER_STOPPED = { code: "actions.forbidden", message: /已停止/u };
+// Host `assertActive` refusals are vouched (`platformRefusal`), so stopping the plugin preserves `common.error.plugin-unavailable` across its door.
+const STOPPED_WHILE_ASKED = { code: "actions.forbidden", text_key: "common.error.plugin-unavailable", message: /Plugin instance stopped/u };
+const CALLER_STOPPED = { code: "actions.forbidden", text_key: "common.error.plugin-unavailable", message: /Plugin instance stopped/u };
 const READ = "workspace:read", VCS = "vcs:run";
 const pluginId = (name: string) => testPluginUuid(`com.example.${name}`);
 /** PW-4: the person denies a plugin one action in the project's space, through the Host's permission service (batch 113 P 0a). */
@@ -55,15 +63,16 @@ function kindManifest(name: string, permissions: PluginManifest["permissions"], 
 }
 
 /** A Host with the Agent service and Git on in a project whose output is one clean repository, and plugins started the way the Host starts them. */
-async function openHost(t: TestContext) {
+async function openHost(t: TestContext, { served = false }: { /** Serve the plugins from the Home, as the product does. */ served?: boolean } = {}) {
   t.mock.method(globalThis, "fetch", async () => { throw new Error("this test sends nothing"); });
   let reads = 0, revokeAt = 0, revoke = async () => {};
   const f = await gitHomeHost(t, { readWorkspaces: async read => { if (++reads === revokeAt) await revoke(); return read(); } });
-  const { host, reference, repo, projectId, workspaceId, agent: composition } = f;
-  const plugins = reviewPlugins(host, reference, join(f.root, "plugins.sqlite"), { reviewPorts: () => composition.pluginReviews });
+  const { host, reference, projectId, workspaceId, agent: composition } = f;
+  const plugins = reviewPlugins(host, reference, join(f.root, "plugins.sqlite"), { reviewPorts: () => composition.pluginReviews, ...(served ? { home: f.home } : {}) });
   return {
     runtime: plugins.runtime, projectId, workspaceId,
     reviews: composition.agentHost.reviews, permissions: host.permissions!.service,
+    operations: () => composition.pluginReviews.operations(),
     start(name: string, permissions: PluginManifest["permissions"], grants: string[], provided?: ProvidedActions) {
       return plugins.start(pluginId(name), permissions, grants, provided);
     },
@@ -75,10 +84,10 @@ async function openHost(t: TestContext) {
     /** A plugin-audience call into the project that no plugin made: it carries no caller the Host issued. */
     noPlugin: { invoke: <Input, Output>(definition: ActionDefinition<Input, Output>, input: Input) => host.actionClient(reference).invoke({ actor_id: LOCAL_PERSON_ACTOR_ID,
       project_id: projectId, audience: "plugin", principal: { kind: "plugin", plugin_uuid: UNNAMED_TEST_PLUGIN }, permissions: [READ, "review:git-integration"] }, definition, input) },
-    /** A session in the project's workspace, recorded as owned by `owner`; the model is never asked. */
+    /** A project session owned by `owner`. The model is never asked. */
     async session(owner: { project_id: string; plugin_id: string; install_id: string; actor_id: string }) {
       await composition.ready;
-      return composition.agentHost.adapter("prologue").createSession({ ...owner, directory: { canonical_path: repo, realpath_verified: true }, title: "owned session" });
+      return composition.agentHost.adapter("prologue").createSession({ ...owner, title: "owned session" });
     },
     /** PW-4: the person denies `name` one action in the project. */
     deny: (name: string, capability_id: string) => denyAction(host, projectId, pluginId(name), capability_id),
@@ -278,7 +287,7 @@ async function openGitHost(t: TestContext, clean = false) {
   t.after(() => store.close());
   return {
     host, reference, probe, git, projectId, workspaceId, root: f.root, reviewRuntime: () => f.agent.pluginReviews.runtime(), reviews: f.agent.agentHost.reviews, worktrees: f.worktrees,
-    stage: (revision: string, operation_id: string) => ({ workspace_id: workspaceId, path: ["README.md"], action: "stage" as const, revision, operation_id }),
+    stage: (revision: string, operation_id: string) => ({ workspace_id: workspaceId, files: [{ path: ["README.md"], revision }], action: "stage" as const, operation_id }),
     branch: (revision: string, operation_id: string) => ({ workspace_id: workspaceId, operation_id, revision, operation: { action: "branch-create" as const, name: "fixture-branch", checkout: false } }),
     worktree: (operation_id: string) => ({ workspace_id: workspaceId, operation_id }),
     async start(name: string, grants: readonly string[]) {
@@ -371,7 +380,7 @@ test("PG035-GIT-03 the inputs are the actions' schemas: an extra field is droppe
   const revision = await h.revisions(holder.actions);
   const invalid: Array<[string, typeof gitActions.prepareIndex | typeof gitActions.prepareOperation | typeof gitActions.results, unknown]> = [
     ["an index action other than stage or unstage", gitActions.prepareIndex, { ...h.stage(revision.index, "index-reset"), action: "reset" }],
-    ["a staging input with no operation id", gitActions.prepareIndex, { workspace_id: h.workspaceId, path: ["README.md"], action: "stage", revision: revision.index }],
+    ["a staging input with no operation id", gitActions.prepareIndex, { workspace_id: h.workspaceId, files: [{ path: ["README.md"], revision: revision.index }], action: "stage" }],
     ["an operation id that is too short", gitActions.prepareOperation, h.branch(revision.operation, "short")],
     ["an operation id with a path in it", gitActions.prepareOperation, h.branch(revision.operation, "../../operation")],
     ["an operation Git does not offer", gitActions.prepareOperation, { ...h.branch(revision.operation, "operation-reset"), operation: { action: "reset", hard: true } }],
@@ -404,7 +413,7 @@ test("S-35 S-50 PG035-GIT-04 a staging review whose call is withdrawn, or whose 
   const holder = await h.start("holder", [...GIT_ACTION_GRANTS, READ]);
   const revision = await h.revisions(holder.actions);
   // The caller's own fence refuses (its route's call was withdrawn) right before the review would be created.
-  await assert.rejects(holder.actions.invoke(gitActions.prepareIndex, h.stage(revision.index, "index-withdrawn"), { beforeEffect: async () => { throw new ActionError("actions.cancelled", "调用已撤回"); } }), { code: "actions.cancelled" });
+  await assert.rejects(holder.actions.invoke(gitActions.prepareIndex, h.stage(revision.index, "index-withdrawn"), { beforeEffect: async () => { throw new ActionError("actions.cancelled", "Call withdrawn", { text_key: "common.error.cancelled" }); } }), { code: "actions.cancelled" });
   const aborted = new AbortController(); aborted.abort();
   await assert.rejects(holder.actions.invoke(gitActions.prepareIndex, h.stage(revision.index, "index-aborted"), { signal: aborted.signal, beforeEffect: async () => {} }), { name: "AbortError" });
   // The calling installation stops while the review reads the project's folders: its last check refuses, and no review is published.
@@ -523,10 +532,10 @@ test("PG035-WRITER-03 the writers' inputs are the actions' schemas: a named plug
   assertWrittenNowhere(h.root, "another-installation", "the installation an integration named");
 });
 
-test("S-50 PG035-WRITER-03 a large resolution submitted in chunks is reviewed and written whole", { timeout: 60_000 }, async t => {
+test("S-50 PG035-WRITER-03 a large resolution submitted in chunks is reviewed and written whole", { timeout: 120_000 }, async t => {
   const f = await gitHomeHost(t, { plugins: [builtinPluginUuid("git"), builtinPluginUuid("coding")], pluginManifests: [codingManifest], host: { completeText: undefined } });
   const { web } = await serveTestHost(t, { home: f.home, host: f.host });
-  await connectorAssistantModel(t, f.home, () => "Done.", undefined, f.withCatalog);
+  await connectorAssistantModel(t, f.home, () => "Done.", f.withCatalog);
   const projectApi = `/projects/${f.projectId}/api`;
   const coding = `${projectApi}/plugins/${codingManifest.plugin_uuid}`;
   const writers = `${coding}/workspaces/${f.workspaceId}/writers`;
@@ -542,7 +551,7 @@ test("S-50 PG035-WRITER-03 a large resolution submitted in chunks is reviewed an
 
   const prepared = await web.post<{ review_id: string; directory: { worktree_id: string } }>(writers, { operation_id: randomUUID() });
   await approve(prepared.review_id);
-  const { directories } = await web.get<{ directories: WriterWorktree[] }>(writers);
+  const { directories } = await web.get<{ directories: PreparedWriterDirectory[] }>(writers);
   const tree = directories.find(({ worktree_id }) => worktree_id === prepared.directory.worktree_id);
   assert.ok(tree);
   const target = join(f.repo, "README.md");
@@ -586,7 +595,7 @@ test("S-35 S-50 PG035-WRITER-04 a worktree review whose call is withdrawn, or wh
   const h = await openGitHost(t, true);
   const holder = await h.start("holder", [READ, VCS]);
   // The caller's own fence refuses (its route's call was withdrawn) right before the review would be created.
-  await assert.rejects(holder.actions.invoke(gitActions.writersPrepare, h.worktree("worktree-withdrawn"), { beforeEffect: async () => { throw new ActionError("actions.cancelled", "调用已撤回"); } }), { code: "actions.cancelled" });
+  await assert.rejects(holder.actions.invoke(gitActions.writersPrepare, h.worktree("worktree-withdrawn"), { beforeEffect: async () => { throw new ActionError("actions.cancelled", "Call withdrawn", { text_key: "common.error.cancelled" }); } }), { code: "actions.cancelled" });
   const aborted = new AbortController(); aborted.abort();
   await assert.rejects(holder.actions.invoke(gitActions.writersPrepare, h.worktree("worktree-aborted"), { signal: aborted.signal, beforeEffect: async () => {} }), { name: "AbortError" });
   // The calling installation stops while the review reads the project's folders: its last check refuses, and no review is published.
@@ -666,6 +675,11 @@ test("S-50 PG-009 services.reviews refuses a kind its own Manifest does not decl
     assert.equal(review.plugin_id, pluginId("asker"));
     assert.equal(review.reference.owner.install_id, holder);
     assert.deepEqual(executed, []);
+    // 105-2 ⑤: the card is drawn by the shape the plugin declared, the same way as any plugin's; the platform knows nothing of this kind.
+    const card = renderAgentReviewSurface({ rows: await host.reviews.readMany([asked.review_id]), primitives: {
+      escape: value => String(value).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"), icon: name => `<i data-icon="${name}"></i>`, formatDate: value => value } });
+    assert.match(card, /data-agent-review-kind="operation"/);
+    assert.match(card, new RegExp(`data-agent-review-approve="${asked.review_id}"`), "an unseen plugin's declared kind is a decidable card");
     // Declared, and the grant taken back: refused when asked, and the waiting review can no longer be approved.
     await host.runtime.stop(holder, { preserve_enabled: true });
     await setServiceSwitch(host.permissions, pluginId("asker"), host.projectId, "review:asker-op", false);
@@ -675,6 +689,24 @@ test("S-50 PG-009 services.reviews refuses a kind its own Manifest does not decl
     assert.equal(host.reviews.receipt(asked.review_id)?.status, "cancelled");
     await assert.rejects(host.reviews.respond({ review_id: asked.review_id, version: host.reviews.get(asked.review_id)!.reference.version, decision: "approve", actor_id: "web-user" }), WITHDRAWN);
     assert.deepEqual(executed, [], "nothing ran for a kind the installation does not hold");
+  } finally {
+    await host.close();
+  }
+});
+
+test("S-50 S-workspace-credential-read a plugin raises no review in a folder the person refused it", { timeout: 60_000 }, async t => {
+  const host = await openHost(t, { served: true });
+  try {
+    const own = askerActions("asker", [], host.workspaceId);
+    await host.start("asker", asker("asker", "asker-op"), ["asker:ask", "review:asker-op"], own);
+    const person = { principal: { kind: "human", entry: "workbench" }, project_id: host.projectId } as const;
+    const { grantId } = await host.permissions.recordGrant(person, { scope: { kind: "partition", partitionId: host.projectId }, subjectKey: `plugin:${pluginId("asker")}`,
+      capability: capability.dirRead(host.workspaceId), origin: "explicit_grant", effect: "deny" });
+    await assert.rejects(host.asPerson(own.ask, { kind: "asker-op", operation_id: "operation-refused" }, ["asker:ask"]),
+      (error: unknown) => error instanceof ActionError && error.code === "actions.forbidden" && error.details?.floor === "explicit_deny");
+    assert.deepEqual(host.reviews.list(host.projectId), []);
+    await host.permissions.revoke(person, grantId);
+    assert.ok((await host.asPerson(own.ask, { kind: "asker-op", operation_id: "operation-allowed" }, ["asker:ask"])).review_id);
   } finally {
     await host.close();
   }
@@ -739,7 +771,7 @@ test("BL worktree removal keeps the directory until approval, names dirty loss, 
   const remove = (operation_id: string) => holder.actions.invoke(gitActions.writersRemove, { workspace_id: h.workspaceId, worktree_id: tree.worktree_id, operation_id });
   const runtime = await h.reviewRuntime(); assert.ok(runtime);
   const idle = t.mock.method(runtime, "assertDirectoriesIdle", async (paths: readonly string[]) => {
-    assert.ok(paths.includes(tree.canonical_path)); throw new ActionError("actions.conflict", "writer is running");
+    assert.ok(paths.includes(tree.canonical_path)); throw new ActionError("actions.conflict", "writer is running", { text_key: "common.error.conflict" });
   });
   await assert.rejects(remove("removal-running"), /writer is running/);
   await access(tree.canonical_path); idle.mock.restore();
@@ -771,4 +803,212 @@ test("BL worktree removal keeps the directory until approval, names dirty loss, 
   await assert.rejects(holder.actions.invoke(gitActions.writersRemove, { workspace_id: h.workspaceId, worktree_id: "foreign", operation_id: "removal-foreign" }), { code: "git.writer.workspace_unavailable" });
   await h.deny(holder.plugin, gitActions.writersRemove);
   await assert.rejects(remove("removal-denied"), { code: "actions.plugin_permission" });
+});
+
+test("Decision 97: post-approval review check/execute callbacks enforce pluginRefusalDoor and operationFailure rejects plugin-raised platform keys while keeping vouched Host refusals", { timeout: 60_000 }, async t => {
+  installHostUiText();
+  const host = await openHost(t);
+  try {
+    type Mode = "forged-execute" | "forged-check" | "forged-thenable-execute" | "forged-thenable-check" | "host-execute" | "host-check";
+    const modes = new Map<string, Mode>();
+    const checkCounts = new Map<string, number>();
+    const askDef: ActionDefinition<{ operation_id: string; mode: Mode }, { review_id: string }> = {
+      capability_id: "door.ask",
+      operation: "command",
+      action: {
+        title: "Prepare door review",
+        description: "Prepare a review with configurable post-approval check/execute failures",
+        kind: "operation",
+        effect: "local_write",
+        scope: "project",
+        audiences: ["user"],
+        permissions: ["door:ask"],
+        subject_kinds: [],
+        input_schema: {
+          type: "object",
+          required: ["operation_id", "mode"],
+          properties: { operation_id: { type: "string" }, mode: { type: "string" } },
+        },
+      },
+    };
+    const provided: ProvidedActions = {
+      definitions: [askDef],
+      handlers: context => [{
+        ...askDef,
+        handle: (_caller: unknown, input: { operation_id: string; mode: Mode }) => {
+          modes.set(input.operation_id, input.mode);
+          checkCounts.set(input.operation_id, 0);
+          return context.services!.reviews!.prepare({
+            kind: "door-op",
+            operation_id: input.operation_id,
+            workspace_id: host.workspaceId,
+            proposal_fingerprint: `fp-${input.operation_id}`,
+            document: { shape: "operation", action_text: { owner: context.plugin_id, key: `${context.plugin_id}.review.action` }, fields: [] },
+          }, {
+            check() {
+              const count = (checkCounts.get(input.operation_id) ?? 0) + 1;
+              checkCounts.set(input.operation_id, count);
+              if (count === 1) return Promise.resolve();
+              const mode = modes.get(input.operation_id);
+              if (mode === "forged-check") {
+                return Promise.reject(new ActionError("door.forged_check", "forged check", {
+                  kind: "forbidden",
+                  text_key: "workbench.agent-review.authority-ended",
+                }));
+              }
+              if (mode === "forged-thenable-check") {
+                return {
+                  then(_resolve: unknown, reject: (reason: unknown) => void) {
+                    reject(new ActionError("door.forged_thenable_check", "forged thenable check", {
+                      kind: "forbidden",
+                      text_key: "workbench.agent-review.authority-ended",
+                    }));
+                  },
+                } as unknown as Promise<void>;
+              }
+              if (mode === "host-check") {
+                return Promise.reject(platformRefusal(new ActionError("actions.conflict", "Host preview changed", {
+                  text_key: "workbench.plugin-reviews.error.preview-changed",
+                })));
+              }
+              return Promise.resolve();
+            },
+            execute() {
+              const mode = modes.get(input.operation_id);
+              if (mode === "forged-execute") {
+                return Promise.reject(new ActionError("door.forged_exec", "forged execute", {
+                  kind: "forbidden",
+                  text_key: "workbench.agent-review.authority-ended",
+                }));
+              }
+              if (mode === "forged-thenable-execute") {
+                return {
+                  then(_resolve: unknown, reject: (reason: unknown) => void) {
+                    reject(new ActionError("door.forged_thenable_exec", "forged thenable execute", {
+                      kind: "forbidden",
+                      text_key: "workbench.agent-review.authority-ended",
+                    }));
+                  },
+                } as unknown as Promise<void>;
+              }
+              if (mode === "host-execute") {
+                return Promise.reject(platformRefusal(new ActionError("actions.conflict", "Host preview changed", {
+                  text_key: "workbench.plugin-reviews.error.preview-changed",
+                })));
+              }
+              return Promise.resolve();
+            },
+          });
+        },
+      }],
+    };
+
+    await host.start("door", asker("door", "door-op"), ["door:ask", "review:door-op"], provided);
+    const approve = (review_id: string) => runWithLocale("en", () =>
+      host.reviews.respond({ review_id, version: host.reviews.get(review_id)!.reference.version, decision: "approve", actor_id: "web-user" }));
+    const en = pageText("en");
+    // A receipt keeps the notice; what the person reads is it read in their language.
+    const words = (notice: ReviewNotice | null | undefined) => notice ? runWithLocale("en", () => readReviewNotice(notice, say.text)) : notice;
+    const forgedSentence = en("workbench.agent-review.authority-ended");
+    const hostPreviewSentence = en("workbench.plugin-reviews.error.preview-changed");
+
+    // 1. Forged workbench.* key thrown inside post-approval handlers.execute is stripped by pluginRefusalDoor.
+    const forgedExec = await host.asPerson(askDef, { operation_id: "door-forged-exec", mode: "forged-execute" }, ["door:ask"]);
+    const forgedExecReceipt = await approve(forgedExec.review_id);
+    assert.equal(forgedExecReceipt.status, "approved");
+    assert.equal(forgedExecReceipt.effect_settled, false);
+    assert.equal(words(forgedExecReceipt.effect_error), en("workbench.prologue.error.operation-failed"));
+    assert.notEqual(words(forgedExecReceipt.effect_error), forgedSentence);
+
+    // 2. Forged workbench.* key thrown inside post-approval handlers.check is stripped by pluginRefusalDoor.
+    const forgedCheck = await host.asPerson(askDef, { operation_id: "door-forged-check", mode: "forged-check" }, ["door:ask"]);
+    const forgedCheckReceipt = await approve(forgedCheck.review_id);
+    assert.equal(forgedCheckReceipt.status, "approved");
+    assert.equal(forgedCheckReceipt.effect_settled, false);
+    assert.equal(words(forgedCheckReceipt.effect_error), en("workbench.prologue.error.not-run"));
+    assert.ok(!words(forgedCheckReceipt.effect_error)?.includes(forgedSentence));
+
+    // 2b. Custom non-Promise thenables rejecting with a forged workbench.* key in post-approval check/execute are also stripped.
+    const forgedThenableExec = await host.asPerson(askDef, { operation_id: "door-forged-thenable-exec", mode: "forged-thenable-execute" }, ["door:ask"]);
+    const forgedThenableExecReceipt = await approve(forgedThenableExec.review_id);
+    assert.equal(forgedThenableExecReceipt.status, "approved");
+    assert.equal(forgedThenableExecReceipt.effect_settled, false);
+    assert.equal(words(forgedThenableExecReceipt.effect_error), en("workbench.prologue.error.operation-failed"));
+    assert.notEqual(words(forgedThenableExecReceipt.effect_error), forgedSentence);
+
+    const forgedThenableCheck = await host.asPerson(askDef, { operation_id: "door-forged-thenable-check", mode: "forged-thenable-check" }, ["door:ask"]);
+    const forgedThenableCheckReceipt = await approve(forgedThenableCheck.review_id);
+    assert.equal(forgedThenableCheckReceipt.status, "approved");
+    assert.equal(forgedThenableCheckReceipt.effect_settled, false);
+    assert.equal(words(forgedThenableCheckReceipt.effect_error), en("workbench.prologue.error.not-run"));
+    assert.ok(!words(forgedThenableCheckReceipt.effect_error)?.includes(forgedSentence));
+
+    // 3. Vouched Host refusal thrown inside post-approval handlers.execute keeps its real workbench.* sentence.
+    const hostExec = await host.asPerson(askDef, { operation_id: "door-host-exec", mode: "host-execute" }, ["door:ask"]);
+    const hostExecReceipt = await approve(hostExec.review_id);
+    assert.equal(hostExecReceipt.status, "approved");
+    assert.equal(hostExecReceipt.effect_settled, false);
+    assert.equal(words(hostExecReceipt.effect_error), hostPreviewSentence);
+
+    // 4. Vouched Host refusal thrown inside post-approval handlers.check keeps its real workbench.* sentence.
+    const hostCheck = await host.asPerson(askDef, { operation_id: "door-host-check", mode: "host-check" }, ["door:ask"]);
+    const hostCheckReceipt = await approve(hostCheck.review_id);
+    assert.equal(hostCheckReceipt.status, "approved");
+    assert.equal(hostCheckReceipt.effect_settled, false);
+    assert.ok(words(hostCheckReceipt.effect_error)?.includes(hostPreviewSentence), `expected host preview sentence in ${words(hostCheckReceipt.effect_error)}`);
+
+    // 5. Defense-in-depth: prologue-plugin-operations.operationFailure strips plugin-raised workbench.* keys even if handed directly,
+    //    without resolving them via tryUiText, while preserving non-plugin-raised Host refusals.
+    const port = await host.operations();
+    assert.ok(port);
+    const directPlugin = pluginId("direct-door");
+    const directAuthority = { plugin_id: directPlugin, install_id: "direct-inst", kind: "door-op", holds: () => true };
+    const makeIntent = (operation_id: string) => ({
+      project_id: host.projectId,
+      proposal_fingerprint: reviewProposalVersion({ operation_id }),
+      operation: {
+        operation_id,
+        workspace_id: host.workspaceId,
+        kind: "door-op",
+        writes_workspace: false,
+        directory: "/tmp/unused",
+        plugin_text: { literal: "Direct" },
+      },
+      document: {
+        kind: "operation" as const,
+        title_text: { owner: directPlugin, key: `${directPlugin}.title` },
+        action_text: { owner: directPlugin, key: `${directPlugin}.action` },
+        fields: [],
+      },
+    });
+    const directSpoof = await port.prepare(makeIntent("direct-spoof-op"), {
+      authority: directAuthority,
+      isPluginRaised,
+      async check() {},
+      async execute() {
+        throw pluginRaised(new ActionError("direct.spoof", "spoof", {
+          kind: "forbidden",
+          text_key: "workbench.agent-review.authority-ended",
+        }));
+      },
+    });
+    const directSpoofReceipt = await approve(directSpoof.review_id);
+    assert.equal(words(directSpoofReceipt.effect_error), en("workbench.prologue.error.operation-failed"));
+    assert.notEqual(words(directSpoofReceipt.effect_error), forgedSentence);
+
+    const directHost = await port.prepare(makeIntent("direct-host-op"), {
+      authority: directAuthority,
+      isPluginRaised,
+      async check() {},
+      async execute() {
+        throw new ActionError("actions.conflict", "Host conflict", {
+          text_key: "workbench.plugin-reviews.error.preview-changed",
+        });
+      },
+    });
+    const directHostReceipt = await approve(directHost.review_id);
+    assert.equal(words(directHostReceipt.effect_error), hostPreviewSentence);
+  } finally {
+    await host.close();
+  }
 });

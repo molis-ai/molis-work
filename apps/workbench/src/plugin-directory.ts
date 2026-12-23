@@ -1,6 +1,6 @@
-import { stageOpeningView, type PluginFileHandlerDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { sanitizePluginFrameStyleFeatures, sanitizeUiRecordRow, UI_VIEW_GROUPS, UI_VIEW_HUES, UI_VIEW_RAILS, UI_VIEW_SLOTS, type PluginFrameStyleFeature, type UiRecordRowDeclaration } from "@molis-ai/molis-work-contracts/platform/ui";
-import { platformSurface, type DirectoryView, type DirectoryViewToolbarAction, type PluginDirectory, type PluginDirectoryEntry } from "@molis-ai/molis-work-ui-host";
+import { PLUGIN_MARKET_CATEGORIES, stageOpeningView, type PluginFileHandlerDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { sanitizePluginFrameStyleFeatures, sanitizeUiRecordRow, UI_VIEW_GROUPS, UI_VIEW_RAILS, UI_VIEW_SLOTS, type PluginFrameStyleFeature, type UiRecordRowDeclaration } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { DirectoryView, DirectoryViewToolbarAction, PluginDirectory, PluginDirectoryEntry } from "@molis-ai/molis-work-ui-host";
 import { registeredIconNames } from "@molis-ai/molis-work-design-system";
 import { isValidFileHandlerExtension, isValidFileHandlerMimeType } from "@molis-ai/molis-work-plugin-sdk";
 import { sanitizeSvgDataUri, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -103,6 +103,7 @@ function sanitizeView(view: DirectoryView): DirectoryView | null {
   const toolbarActions = sanitizeToolbarActions(view.toolbar_actions);
   return {
     view_id: viewId, slot: view.slot, title,
+    ...(view.slot === "settings" && view.settings_mcp_connections === true ? { settings_mcp_connections: true } : {}),
     ...(spriteIcon ? { icon: spriteIcon } : {}),
     ...(svgIcon ? { icon_svg_data_uri: svgIcon } : {}),
     ...(toolbarActions ? { toolbar_actions: toolbarActions } : {}),
@@ -115,7 +116,6 @@ function sanitizeView(view: DirectoryView): DirectoryView | null {
     ...(view.slot === "side" && view.opens_items === true ? { opens_items: true } : {}),
     ...(typeof view.order === "number" && Number.isFinite(view.order) ? { order: view.order } : {}),
     ...(view.group && (UI_VIEW_GROUPS as readonly string[]).includes(view.group) ? { group: view.group } : {}),
-    ...(view.hue && (UI_VIEW_HUES as readonly string[]).includes(view.hue) ? { hue: view.hue } : {}),
     // Every plugin's navigator view may declare a rail placement equally (zero built-in runtime privilege).
     // A view's `pinned_default` is not carried: the top strip keeps no plugins of its own (specs/screen-polish §3 方案 C).
     ...(view.slot === "navigator" && view.rail && (UI_VIEW_RAILS as readonly string[]).includes(view.rail) ? { rail: view.rail } : {}),
@@ -126,8 +126,8 @@ function sanitizeView(view: DirectoryView): DirectoryView | null {
 /**
  * The directory as the shell may draw it. What a Manifest declares is text from whoever published the plugin: keys are held to a
  * plain pattern (they sit in attributes and selectors), control characters in text become spaces, an icon the design system does not
- * know is dropped (the shell falls back to its default; a plugin never names a URL or artwork), and a group, slot or view that
- * is not one the Host defines is dropped. Escaping for HTML is the writer's, at each place the text is written.
+ * know is dropped (the shell falls back to its default; a plugin never names a URL or artwork), and a group, slot, view or market
+ * category that is not one the Host defines is dropped. Escaping for HTML is the writer's, at each place the text is written.
  */
 export function sanitizePluginDirectory(directory: PluginDirectory): PluginDirectory {
   const seen = new Set<string>();
@@ -142,10 +142,14 @@ export function sanitizePluginDirectory(directory: PluginDirectory): PluginDirec
     const style_features = sanitizePluginFrameStyleFeatures(entry.ui.style_features);
     const uiIcon = knownIcon(entry.ui.icon) ? entry.ui.icon : undefined;
     const uiSvgIcon = uiIcon ? null : sanitizeSvgDataUri(entry.ui.icon_svg_data_uri);
+    const sentence = key(entry.sentence_intake);
     const file_handlers = sanitizeFileHandlers(entry.file_handlers);
     const browser_sites = sanitizeBrowserSites(entry.browser_sites);
     const uses = [...new Set((Array.isArray(entry.uses) ? entry.uses : []).flatMap(value => { const clean = key(value); return clean ? [clean] : []; }))];
-    entries.push({ plugin_id: pluginId, name, ...(summary ? { summary } : {}), ...(uses.length ? { uses } : {}),
+    const publishes = (Array.isArray(entry.publishes) ? entry.publishes : []).filter(kind => key(kind) !== null);
+    entries.push({ plugin_id: pluginId, name, ...(summary ? { summary } : {}), ...(uses.length ? { uses } : {}), ...(publishes.length ? { publishes } : {}),
+      ...(entry.market && PLUGIN_MARKET_CATEGORIES.includes(entry.market.category) ? { market: { category: entry.market.category } } : {}),
+      ...(sentence ? { sentence_intake: sentence } : {}),
       ...(file_handlers ? { file_handlers } : {}),
       ...(browser_sites ? { browser_sites } : {}),
       ...directoryMarks(entry),
@@ -211,11 +215,14 @@ export interface ClientDirectoryEntry {
   readonly record_views?: Readonly<Record<string, string>>;
   /** Other deep-link surface aliases declared by this plugin's views (`deep_link_aliases`). */
   readonly deep_link_aliases?: readonly string[];
+  /** The entry that keeps a sentence at once (`sentence_intake`), for 「记一句」. */
+  readonly sentence_intake?: string;
+  /** The kinds of its objects the personal space can publish to projects (`push.kinds`). */
+  readonly publishes?: readonly string[];
   /** Projected file open / import / export handlers (`manifest.file_handlers`, S07). */
   readonly file_handlers?: readonly PluginFileHandlerDeclaration[];
   /** View-level toolbar actions keyed by `view_id` (`manifest.ui.views[].toolbar_actions`, S11). */
   readonly view_toolbar_actions?: Readonly<Record<string, readonly DirectoryViewToolbarAction[]>>;
-  readonly hue: string | null;
   readonly order?: number;
   /** The side tab (`plugin:<id>/<view>`) opening this plugin lands in, when its only place is a side view. */
   readonly side?: string;
@@ -243,16 +250,13 @@ export function clientPluginDirectory(directory: PluginDirectory, offered: reado
     return { ...(tab ? { side: tab } : {}), ...(item ? { side_item: item } : {}) };
   };
   return [
-    { id: "home", icon: "home", keep_alive_views: [], accepts_objects: false, hue: null, ...place("home") },
-    { id: "market", icon: "grid", keep_alive_views: [], accepts_objects: false, hue: null, ...place("market") },
-    ...PLATFORM_NAVIGATION.map(({ id, glyph, accepts_objects, hue }): ClientDirectoryEntry => {
-      const row = platformSurface(id)?.search_row;
-      return {
-        id, icon: glyph, keep_alive_views: [], accepts_objects, hue,
-        ...(row ? { search_row: { selector: row.selector, id_dataset: row.attribute } } : {}),
-        ...place(id),
-      };
-    }),
+    { id: "home", icon: "home", keep_alive_views: [], accepts_objects: false, ...place("home") },
+    { id: "market", icon: "grid", keep_alive_views: [], accepts_objects: false, ...place("market") },
+    ...PLATFORM_NAVIGATION.map(({ id, glyph, accepts_objects, search_row }): ClientDirectoryEntry => ({
+      id, icon: glyph, keep_alive_views: [], accepts_objects,
+      ...(search_row ? { search_row: { selector: search_row.selector, id_dataset: search_row.attribute } } : {}),
+      ...place(id),
+    })),
     ...directory.map((entry): ClientDirectoryEntry => {
       const views = entry.ui.views;
       const openingId = stageOpeningView(entry)?.view_id;
@@ -282,13 +286,14 @@ export function clientPluginDirectory(directory: PluginDirectory, offered: reado
         accepts_objects: views.some(view => view.accepts_objects === true),
         ...(Object.keys(records).length ? { record_views: records } : {}),
         ...(aliases.length ? { deep_link_aliases: aliases } : {}),
+        ...(entry.sentence_intake ? { sentence_intake: entry.sentence_intake } : {}),
+        ...(entry.publishes?.length ? { publishes: entry.publishes } : {}),
         ...(entry.file_handlers?.length ? { file_handlers: entry.file_handlers } : {}),
         ...(Object.keys(toolbarByView).length ? { view_toolbar_actions: toolbarByView } : {}),
         ...(entry.ui.page_routes?.length ? { page_routes: entry.ui.page_routes } : {}),
         ...(entry.ui.search_row ? { search_row: entry.ui.search_row } : {}),
         ...(entry.ui.record_row ? { record_row: entry.ui.record_row } : {}),
         ...(entry.ui.style_features?.length ? { style_features: entry.ui.style_features } : {}),
-        hue: views.find(view => view.hue !== undefined)?.hue ?? null,
         ...place(entry.plugin_id),
         ...side(entry.plugin_id),
       };
@@ -296,30 +301,7 @@ export function clientPluginDirectory(directory: PluginDirectory, offered: reado
   ];
 }
 
-/** Frame presentation comes from the directory entry for the mounted owner. Serializable for the deferred client. */
-export function pluginFrameDeclarations(ui?: Pick<ClientDirectoryEntry, "page_routes" | "search_row" | "record_row" | "style_features">) {
-  const routes = ui?.page_routes ?? [];
-  const pageRoutes = routes.filter(route => !route.kind || route.kind === "page").map(route => route.path);
-  const fragmentRoutes = routes.filter(route => route.kind === "fragment" || route.kind === "refresh_document").map(route => route.path);
-  const row = (spec: UiRecordRowDeclaration) => ({ selector: spec.selector, idDataset: spec.id_dataset });
-  return {
-    ...(ui?.search_row ? { searchRow: row(ui.search_row) } : {}),
-    ...(ui?.record_row ? { recordRow: row(ui.record_row) } : {}),
-    ...(ui?.style_features?.length ? { styleFeatures: ui.style_features } : {}),
-    ...(pageRoutes.length ? { pageRoutes } : {}),
-    ...(fragmentRoutes.length ? { fragmentRoutes } : {}),
-  };
-}
-
-/** Resolve an offered surface from this page. An exact identity takes precedence over an alias. */
-export function directorySurface(entries: readonly ClientDirectoryEntry[], surface: string): string {
-  const exact = entries.find(entry => entry.id === surface);
-  if (exact) return exact.id;
-  // R8, directory data: the shell owns its root and settings panels even without a plugin entry.
-  if (surface === "root" || surface === "settings" || surface === "project-settings") return surface;
-  const owners = entries.filter(entry => entry.order !== undefined && entry.deep_link_aliases?.includes(surface));
-  return owners.length === 1 ? owners[0]!.id : surface;
-}
+export { pluginFrameDeclarations, directorySurface, readClientPluginDirectory, readClientPluginTitles } from "./client-directory.js";
 
 /** Placement facts are separate from the publisher's display words. */
 export function renderPluginDirectoryData(directory: PluginDirectory, offered: readonly string[] = [], places?: ClientSidePlaces): string {
@@ -329,15 +311,4 @@ export function renderPluginDirectoryData(directory: PluginDirectory, offered: r
 /** The shell's selected display words are data, never executable script or a reader selector. */
 export function renderPluginTabTitlesData(titles: Readonly<Record<string, string>>): string {
   return `<script type="application/json" id="workbench-plugin-titles" data-ui-language-model>${scriptJson(titles)}</script>`;
-}
-
-type ScriptDocument = { querySelector(selector: string): { textContent: string | null } | null };
-
-/** Deliberately serializable with the browser script factories. */
-export function readClientPluginDirectory(doc: ScriptDocument | null): ClientDirectoryEntry[] {
-  return JSON.parse(doc?.querySelector("script[data-plugin-directory]")?.textContent || "[]");
-}
-
-export function readClientPluginTitles(doc: ScriptDocument): Record<string, string> {
-  return JSON.parse(doc.querySelector("#workbench-plugin-titles")?.textContent || "{}");
 }

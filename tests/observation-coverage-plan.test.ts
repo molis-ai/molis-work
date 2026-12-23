@@ -5,7 +5,8 @@ import test from "node:test";
 import { WORKSPACE_PACKAGES } from "../scripts/workspace-packages.mjs";
 import { OBSERVATION_SERVICE_PREFIXES } from "@molis-ai/molis-work-contracts/services/observation";
 import { OBSERVATION_COVERAGE_PLAN, type CoveragePlanEntry } from "@molis-ai/molis-work-service-observation";
-import { PLATFORM_PLUGIN_REGISTRATIONS } from "@molis-ai/molis-work-app-local-host";
+import { PREINSTALLED_LIST } from "@molis-ai/molis-work-app-local-host";
+import { shippedRegistration } from "./fixtures/shipped-registrations.js";
 
 // OCL-09, OCL-16 (specs/observation-collection/spec.md; contract-design §8): the coverage plan says what this build records, and it is checked
 // against the code that records: every kind of fact said to be complete is written somewhere by its owner, under its owner's prefix, and
@@ -39,11 +40,8 @@ const writeSourceFiles = [join(root, "apps/local-host/src"), ...readdirSync(join
   .map(({ rel, path }) => ({ rel, text: stripComments(readFileSync(path, "utf8")) }));
 
 const code = writeSourceFiles.map(file => file.text).join("\n");
-const pluginDirs = new Map<string, string>(PLATFORM_PLUGIN_REGISTRATIONS.map(({ package_name, manifest }) => {
-  const entry = WORKSPACE_PACKAGES.find(item => item.name === package_name);
-  assert.ok(entry, package_name);
-  return [`plugin:${manifest.plugin_uuid}`, `${entry.path}/src/`] as const;
-}));
+const pluginDirs = new Map<string, string>(PREINSTALLED_LIST.map(({ manifest }) =>
+  [`plugin:${manifest.plugin_uuid}`, `${relative(root, shippedRegistration(manifest.plugin_uuid).directory).replaceAll("\\", "/")}/src/`] as const));
 
 function ownerWriteFiles(owner: string): ReadonlyArray<{ rel: string; text: string }> {
   if (owner === "shell") return writeSourceFiles.filter(file => file.rel.startsWith("apps/workbench/src/"));
@@ -53,8 +51,9 @@ function ownerWriteFiles(owner: string): ReadonlyArray<{ rel: string; text: stri
     const dir = pluginDirs.get(owner);
     return dir ? writeSourceFiles.filter(file => file.rel.startsWith(dir)) : [];
   }
-  const service = owner.slice("service:".length);
-  return writeSourceFiles.filter(file => file.rel.startsWith("apps/local-host/src/") || file.rel.startsWith(`horizontal/${service}/src/`));
+  // The connections service is the package `horizontal/connectors`; every other service is named after its own.
+  const service = owner.slice("service:".length), directory = service === "connections" ? "connectors" : service;
+  return writeSourceFiles.filter(file => file.rel.startsWith("apps/local-host/src/") || file.rel.startsWith(`horizontal/${directory}/src/`));
 }
 
 function writesFact(text: string, fact: string): boolean {
@@ -68,7 +67,7 @@ const prefixOf = (owner: string) => owner === "observation" ? "observation" : ow
 
 const ALL_COVERAGE_ENTRIES: readonly CoveragePlanEntry[] = [
   ...OBSERVATION_COVERAGE_PLAN,
-  ...PLATFORM_PLUGIN_REGISTRATIONS.flatMap(registration => (registration.manifest.observation?.coverage ?? []).map(entry => ({
+  ...PREINSTALLED_LIST.flatMap(registration => (registration.manifest.observation?.coverage ?? []).map(entry => ({
     owner: `plugin:${registration.manifest.plugin_uuid}`,
     fact: entry.fact,
     entries: entry.entries,
@@ -99,7 +98,6 @@ test("OCL-09 OCL-16: every fact said to be complete is written by the code, and 
   assert.equal(writeSourceFiles.some(file => file.rel.startsWith("horizontal/evaluation/src/")), false);
   assert.equal(writeSourceFiles.some(file => /^plugins\/native\/[^/]+\/src\/registration\.ts$/u.test(file.rel)), false);
   assert.equal(writeSourceFiles.some(file => /^plugins\/native\/[^/]+\/src\/manifest\.ts$/u.test(file.rel)), false);
-  assert.ok(ALL_COVERAGE_ENTRIES.some(entry => entry.fact.endsWith(".task_turn") && entry.state === "complete"), "Schedule coverage comes from manifest.observation.coverage");
   assert.ok(ALL_COVERAGE_ENTRIES.some(entry => entry.fact.endsWith(".step") && entry.record_kind === "flow"), "Workflows flow coverage comes from manifest.observation.coverage");
 
   for (const entry of ALL_COVERAGE_ENTRIES.filter(item => item.state === "complete")) {

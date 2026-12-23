@@ -18,13 +18,13 @@ test("a finished login reloads a native window with its flag and a browser witho
 });
 
 test("both consumers read the native mark from <html>, never from <body>", () => {
-  for (const file of ["account-menu.ts", "account-login-controller.ts"]) {
+  for (const file of ["team-space-switcher.ts", "account-login-controller.ts"]) {
     const source = browserSource(file);
     assert.doesNotMatch(source, /document\.body\.dataset\.nativeDesktop/, `${file} must not read the mark from <body>`);
     assert.match(source, /document\.documentElement\.dataset\.nativeDesktop/, `${file} reads the mark the native window sets`);
   }
-  assert.match(browserSource("account-menu.ts"),
-    /syncDetailsHref\(location\.origin, document\.documentElement\.dataset\.nativeDesktop === 'true'\)/);
+  assert.match(browserSource("team-space-switcher.ts"),
+    /syncDetailsHref\(location\.origin, document\.documentElement\.dataset\.nativeDesktop === "true"\)/);
   assert.match(browserSource("account-login-controller.ts"),
     /accountReloadHref\(location\.origin, location\.search, document\.documentElement\.dataset\.nativeDesktop === "true"\)/);
 });

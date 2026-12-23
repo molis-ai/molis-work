@@ -1,0 +1,1203 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+
+// Minimal in-memory DOM + globalThis stubs installed before importing browser modules
+// (several modules capture `globalThis.t` at module-evaluation time).
+
+type EventListenerFn = (event: FakeEvent) => void;
+
+class FakeEvent {
+  readonly type: string;
+  target: FakeElement | null = null;
+  defaultPrevented = false;
+  stopped = false;
+  readonly detail?: unknown;
+  constructor(type: string, init?: { detail?: unknown; bubbles?: boolean }) {
+    this.type = type;
+    this.detail = init?.detail;
+  }
+  preventDefault() { this.defaultPrevented = true; }
+  stopPropagation() { this.stopped = true; }
+}
+
+class FakeClassList {
+  private readonly items = new Set<string>();
+  constructor(private readonly owner: FakeElement) {}
+  syncFromString(value: string) {
+    this.items.clear();
+    for (const part of value.split(/\s+/u).filter(Boolean)) this.items.add(part);
+  }
+  toString() { return [...this.items].join(" "); }
+  add(...names: string[]) { for (const n of names) if (n) this.items.add(n); this.owner._className = this.toString(); }
+  remove(...names: string[]) { for (const n of names) this.items.delete(n); this.owner._className = this.toString(); }
+  contains(name: string) { return this.items.has(name); }
+  toggle(name: string, force?: boolean) {
+    const on = force === undefined ? !this.items.has(name) : Boolean(force);
+    if (on) this.items.add(name); else this.items.delete(name);
+    this.owner._className = this.toString();
+    return on;
+  }
+}
+
+const VOID_TAGS = new Set(["input", "br", "hr", "img", "meta", "link", "source"]);
+
+function decodeEntities(raw: string): string {
+  return raw
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&amp;/g, "&");
+}
+
+function kebabToCamel(kebab: string): string {
+  return kebab.replace(/-([a-z])/g, (_, ch: string) => ch.toUpperCase());
+}
+
+function camelToKebab(camel: string): string {
+  return camel.replace(/[A-Z]/g, (ch) => `-${ch.toLowerCase()}`);
+}
+
+function parseSimpleHtml(doc: FakeDocument, html: string): FakeElement[] {
+  const roots: FakeElement[] = [];
+  const stack: FakeElement[] = [];
+  const tokenRe = /<\/([a-zA-Z0-9-]+)\s*>|<([a-zA-Z0-9-]+)([^>]*?)(\/?)>|([^<]+)/gu;
+  let match: RegExpExecArray | null;
+  while ((match = tokenRe.exec(html)) !== null) {
+    const [, closeTag, openTag, attrText, selfClose, text] = match;
+    if (closeTag) {
+      const lowered = closeTag.toLowerCase();
+      while (stack.length && stack.at(-1)!.tagName.toLowerCase() !== lowered) stack.pop();
+      stack.pop();
+      continue;
+    }
+    if (openTag) {
+      const el = doc.createElement(openTag);
+      const attrRe = /([a-zA-Z0-9_:-]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/gu;
+      let am: RegExpExecArray | null;
+      while ((am = attrRe.exec(attrText || "")) !== null) {
+        const name = am[1]!;
+        const val = am[2] !== undefined ? decodeEntities(am[2]) : am[3] !== undefined ? decodeEntities(am[3]) : am[4] !== undefined ? decodeEntities(am[4]) : "";
+        el.setAttribute(name, val);
+      }
+      if (stack.length) stack.at(-1)!.append(el);
+      else roots.push(el);
+      if (!selfClose && !VOID_TAGS.has(openTag.toLowerCase())) stack.push(el);
+      continue;
+    }
+    if (text && stack.length) {
+      const parent = stack.at(-1)!;
+      parent._text += decodeEntities(text);
+    }
+  }
+  return roots;
+}
+
+function matchSingleSelector(el: FakeElement, sel: string): boolean {
+  let rest = sel.trim();
+  if (!rest) return false;
+  const tagMatch = /^([a-zA-Z][a-zA-Z0-9-]*)/u.exec(rest);
+  if (tagMatch) {
+    if (el.tagName.toLowerCase() !== tagMatch[1]!.toLowerCase()) return false;
+    rest = rest.slice(tagMatch[0].length);
+  }
+  while (rest.length) {
+    if (rest.startsWith(".")) {
+      const m = /^\.([a-zA-Z0-9_-]+)/u.exec(rest)!;
+      if (!el.classList.contains(m[1]!)) return false;
+      rest = rest.slice(m[0].length);
+    } else if (rest.startsWith("#")) {
+      const m = /^#([a-zA-Z0-9_-]+)/u.exec(rest)!;
+      if (el.getAttribute("id") !== m[1]) return false;
+      rest = rest.slice(m[0].length);
+    } else if (rest.startsWith("[")) {
+      const m = /^\[([a-zA-Z0-9_:-]+)(?:=(?:"([^"]*)"|'([^']*)'|([^\]]*)))?\]/u.exec(rest);
+      if (!m) return false;
+      const attrName = m[1]!;
+      const expected = m[2] ?? m[3] ?? m[4];
+      const actual = el.getAttribute(attrName);
+      if (expected === undefined) {
+        if (actual === null) return false;
+      } else if (actual !== expected) return false;
+      rest = rest.slice(m[0].length);
+    } else if (rest.startsWith(":not(")) {
+      const end = rest.indexOf(")");
+      const inner = rest.slice(5, end);
+      if (matchSingleSelector(el, inner)) return false;
+      rest = rest.slice(end + 1);
+    } else {
+      return false;
+    }
+  }
+  return true;
+}
+
+function matchCompound(el: FakeElement, selector: string): boolean {
+  const parts = selector.trim().split(/\s+/u).filter(Boolean);
+  if (!parts.length) return false;
+  if (!matchSingleSelector(el, parts.at(-1)!)) return false;
+  let curr = el.parentElement;
+  for (let i = parts.length - 2; i >= 0; i--) {
+    const needed = parts[i]!;
+    while (curr && !matchSingleSelector(curr, needed)) curr = curr.parentElement;
+    if (!curr) return false;
+    curr = curr.parentElement;
+  }
+  return true;
+}
+
+function matchesSelectorList(el: FakeElement, selectorList: string): boolean {
+  return selectorList.split(",").some((part) => matchCompound(el, part));
+}
+
+class FakeElement {
+  readonly tagName: string;
+  readonly ownerDocument: FakeDocument;
+  readonly attributes = new Map<string, string>();
+  readonly children: FakeElement[] = [];
+  readonly classList: FakeClassList;
+  readonly listeners = new Map<string, EventListenerFn[]>();
+  parentElement: FakeElement | null = null;
+  _className = "";
+  _text = "";
+  _value = "";
+  _defaultValue = "";
+  _checked = false;
+  _defaultChecked = false;
+  _selected = false;
+  _defaultSelected = false;
+  _open = false;
+  tabIndex = 0;
+  type = "";
+  style: Record<string, string> = {};
+  scrollTop = 0;
+  onclick: ((ev: unknown) => unknown) | null = null;
+  readonly options: FakeElement[] = [];
+
+  readonly dataset: Record<string, string>;
+
+  constructor(tagName: string, ownerDocument: FakeDocument) {
+    this.tagName = tagName.toUpperCase();
+    this.ownerDocument = ownerDocument;
+    this.classList = new FakeClassList(this);
+    const self = this;
+    this.dataset = new Proxy({} as Record<string, string>, {
+      get(_, prop) {
+        if (typeof prop !== "string") return undefined;
+        return self.attributes.get(`data-${camelToKebab(prop)}`);
+      },
+      set(_, prop, val) {
+        if (typeof prop === "string") self.setAttribute(`data-${camelToKebab(prop)}`, String(val));
+        return true;
+      },
+      deleteProperty(_, prop) {
+        if (typeof prop === "string") self.removeAttribute(`data-${camelToKebab(prop)}`);
+        return true;
+      },
+    });
+  }
+
+  get className() { return this._className; }
+  set className(val: string) { this._className = val; this.classList.syncFromString(val); this.attributes.set("class", val); }
+
+  get id() { return this.getAttribute("id") ?? ""; }
+  set id(val: string) { this.setAttribute("id", val); }
+
+  get name() { return this.getAttribute("name") ?? ""; }
+  set name(val: string) { this.setAttribute("name", val); }
+
+  get role() { return this.getAttribute("role") ?? ""; }
+  set role(val: string) { this.setAttribute("role", val); }
+
+  get title() { return this.getAttribute("title") ?? ""; }
+  set title(val: string) { this.setAttribute("title", val); }
+
+  get ariaLabel() { return this.getAttribute("aria-label") ?? ""; }
+  set ariaLabel(val: string) { this.setAttribute("aria-label", val); }
+
+  get hidden() { return this.attributes.has("hidden"); }
+  set hidden(val: boolean) { if (val) this.attributes.set("hidden", ""); else this.attributes.delete("hidden"); }
+
+  get disabled() { return this.attributes.has("disabled"); }
+  set disabled(val: boolean) { if (val) this.attributes.set("disabled", ""); else this.attributes.delete("disabled"); }
+
+  get required() { return this.attributes.has("required"); }
+  set required(val: boolean) { if (val) this.attributes.set("required", ""); else this.attributes.delete("required"); }
+
+  get checked() { return this._checked; }
+  set checked(val: boolean) { this._checked = Boolean(val); }
+
+  get defaultChecked() { return this._defaultChecked; }
+  set defaultChecked(val: boolean) { this._defaultChecked = Boolean(val); }
+
+  get value() {
+    if (this.tagName === "SELECT") {
+      const sel = this.options.find((o) => o._selected) ?? this.options[0];
+      return sel ? sel.value : this._value;
+    }
+    return this._value;
+  }
+  set value(val: string) {
+    this._value = String(val);
+    if (this.tagName === "SELECT") {
+      for (const o of this.options) o._selected = o.value === this._value;
+    }
+  }
+
+  get valueAsNumber() { return Number(this.value); }
+
+  get defaultValue() { return this._defaultValue; }
+  set defaultValue(val: string) { this._defaultValue = String(val); }
+
+  get selected() { return this._selected; }
+  set selected(val: boolean) { this._selected = Boolean(val); }
+
+  get defaultSelected() { return this._defaultSelected; }
+  set defaultSelected(val: boolean) { this._defaultSelected = Boolean(val); }
+
+  get open() { return this._open; }
+  set open(val: boolean) { this._open = Boolean(val); }
+
+  get isConnected() {
+    let curr: FakeElement | null = this;
+    while (curr.parentElement) curr = curr.parentElement;
+    return curr === this.ownerDocument.documentElement;
+  }
+
+  get firstElementChild() { return this.children[0] ?? null; }
+  get nextElementSibling(): FakeElement | null {
+    if (!this.parentElement) return null;
+    const idx = this.parentElement.children.indexOf(this);
+    return idx >= 0 ? (this.parentElement.children[idx + 1] ?? null) : null;
+  }
+  get childElementCount() { return this.children.length; }
+
+  get textContent(): string {
+    return this._text + this.children.map((c) => c.textContent).join("");
+  }
+  set textContent(val: string) {
+    for (const c of this.children) c.parentElement = null;
+    this.children.length = 0;
+    this._text = String(val ?? "");
+  }
+
+  get innerHTML(): string { return this.textContent; }
+  set innerHTML(html: string) {
+    for (const c of this.children) c.parentElement = null;
+    this.children.length = 0;
+    this.options.length = 0;
+    this._text = "";
+    const nodes = parseSimpleHtml(this.ownerDocument, String(html ?? ""));
+    for (const node of nodes) this.append(node);
+  }
+
+  get outerHTML(): string {
+    const attrs = [...this.attributes.entries()].map(([k, v]) => v === "" ? ` ${k}` : ` ${k}="${v}"`).join("");
+    return `<${this.tagName.toLowerCase()}${attrs}>${this.textContent}</${this.tagName.toLowerCase()}>`;
+  }
+
+  get content() {
+    const frag = this.ownerDocument.createElement("#fragment");
+    for (const c of this.children) frag.children.push(c);
+    return frag;
+  }
+
+  get elements() {
+    const byName = new Map<string, FakeElement>();
+    for (const node of this.querySelectorAll("input, select, textarea")) {
+      const name = node.getAttribute("name");
+      if (name) byName.set(name, node);
+    }
+    return new Proxy({ namedItem: (name: string) => byName.get(name) ?? null } as Record<string, unknown>, {
+      get(target, prop) {
+        if (prop === "namedItem") return target.namedItem;
+        if (typeof prop === "string" && byName.has(prop)) return byName.get(prop);
+        return undefined;
+      },
+    });
+  }
+
+  add(option: FakeElement) {
+    this.append(option);
+  }
+
+  setAttribute(name: string, value: string) {
+    const lowered = name.toLowerCase();
+    this.attributes.set(lowered, String(value));
+    if (lowered === "class") { this._className = String(value); this.classList.syncFromString(this._className); }
+    if (lowered === "type") this.type = String(value);
+    if (lowered === "value") { this._value = String(value); this._defaultValue = String(value); }
+    if (lowered === "checked") { this._checked = true; this._defaultChecked = true; }
+    if (lowered === "selected") { this._selected = true; this._defaultSelected = true; }
+    if (lowered.startsWith("data-")) {
+      // Proxy reads attributes directly.
+      void kebabToCamel(lowered.slice(5));
+    }
+  }
+  getAttribute(name: string): string | null {
+    const lowered = name.toLowerCase();
+    return this.attributes.has(lowered) ? this.attributes.get(lowered)! : null;
+  }
+  hasAttribute(name: string) { return this.attributes.has(name.toLowerCase()); }
+  removeAttribute(name: string) {
+    const lowered = name.toLowerCase();
+    this.attributes.delete(lowered);
+    if (lowered === "class") { this._className = ""; this.classList.syncFromString(""); }
+  }
+  toggleAttribute(name: string, force?: boolean) {
+    const on = force === undefined ? !this.hasAttribute(name) : Boolean(force);
+    if (on) this.setAttribute(name, ""); else this.removeAttribute(name);
+    return on;
+  }
+
+  append(...nodes: Array<FakeElement | string>) {
+    for (const node of nodes) {
+      if (typeof node === "string") { this._text += node; continue; }
+      node.remove();
+      node.parentElement = this;
+      this.children.push(node);
+      if (this.tagName === "SELECT" && node.tagName === "OPTION") {
+        this.options.push(node);
+        if (this.options.length === 1 && !node._selected) { node._selected = true; node._defaultSelected = true; }
+      }
+    }
+  }
+  prepend(...nodes: Array<FakeElement | string>) {
+    for (const node of nodes.reverse()) {
+      if (typeof node === "string") { this._text = node + this._text; continue; }
+      node.remove();
+      node.parentElement = this;
+      this.children.unshift(node);
+    }
+  }
+  before(node: FakeElement) {
+    if (!this.parentElement) return;
+    const idx = this.parentElement.children.indexOf(this);
+    if (idx >= 0) {
+      node.remove();
+      node.parentElement = this.parentElement;
+      this.parentElement.children.splice(idx, 0, node);
+    }
+  }
+  after(node: FakeElement) {
+    if (!this.parentElement) return;
+    const idx = this.parentElement.children.indexOf(this);
+    if (idx >= 0) {
+      node.remove();
+      node.parentElement = this.parentElement;
+      this.parentElement.children.splice(idx + 1, 0, node);
+    }
+  }
+  insertBefore(node: FakeElement, ref: FakeElement | null) {
+    node.remove();
+    node.parentElement = this;
+    const idx = ref ? this.children.indexOf(ref) : -1;
+    if (idx >= 0) this.children.splice(idx, 0, node);
+    else this.children.push(node);
+    return node;
+  }
+  insertAdjacentHTML(_pos: string, html: string) {
+    for (const node of parseSimpleHtml(this.ownerDocument, html)) this.append(node);
+  }
+  replaceChildren(...nodes: Array<FakeElement | string>) {
+    for (const c of this.children) c.parentElement = null;
+    this.children.length = 0;
+    this.options.length = 0;
+    this._text = "";
+    this.append(...nodes);
+  }
+  remove() {
+    if (!this.parentElement) return;
+    const idx = this.parentElement.children.indexOf(this);
+    if (idx >= 0) this.parentElement.children.splice(idx, 1);
+    this.parentElement = null;
+  }
+
+  contains(other: FakeElement | null): boolean {
+    let curr: FakeElement | null = other;
+    while (curr) {
+      if (curr === this) return true;
+      curr = curr.parentElement;
+    }
+    return false;
+  }
+  matches(selector: string) { return matchesSelectorList(this, selector); }
+  closest(selector: string): FakeElement | null {
+    let curr: FakeElement | null = this;
+    while (curr) {
+      if (matchesSelectorList(curr, selector)) return curr;
+      curr = curr.parentElement;
+    }
+    return null;
+  }
+  querySelectorAll(selector: string): FakeElement[] {
+    const out: FakeElement[] = [];
+    const walk = (node: FakeElement) => {
+      for (const child of node.children) {
+        if (matchesSelectorList(child, selector)) out.push(child);
+        walk(child);
+      }
+    };
+    walk(this);
+    return out;
+  }
+  querySelector(selector: string): FakeElement | null {
+    return this.querySelectorAll(selector)[0] ?? null;
+  }
+
+  addEventListener(type: string, fn: EventListenerFn) {
+    const list = this.listeners.get(type) ?? [];
+    list.push(fn);
+    this.listeners.set(type, list);
+  }
+  removeEventListener(type: string, fn: EventListenerFn) {
+    const list = this.listeners.get(type);
+    if (!list) return;
+    const idx = list.indexOf(fn);
+    if (idx >= 0) list.splice(idx, 1);
+  }
+  dispatchEvent(event: FakeEvent) {
+    if (!event.target) event.target = this;
+    let curr: FakeElement | null = this;
+    while (curr && !event.stopped) {
+      for (const fn of [...(curr.listeners.get(event.type) ?? [])]) fn(event);
+      curr = curr.parentElement;
+    }
+    return !event.defaultPrevented;
+  }
+  click() {
+    const ev = new FakeEvent("click");
+    this.dispatchEvent(ev);
+    if (this.onclick) this.onclick(ev);
+  }
+  focus() { this.ownerDocument.activeElement = this; }
+  showModal() { this._open = true; }
+  close() { this._open = false; this.dispatchEvent(new FakeEvent("close")); }
+  checkVisibility() { return !this.hidden; }
+  getBoundingClientRect() { return { top: 10, bottom: 50, left: 0, right: 100, width: 100, height: 40 }; }
+  isEqualNode(other: FakeElement) { return this.outerHTML === other.outerHTML; }
+  cloneNode() { return this; }
+}
+
+class FakeDocument {
+  readonly documentElement: FakeElement;
+  readonly body: FakeElement;
+  readonly location = { pathname: "/projects/p-1", search: "" };
+  activeElement: FakeElement;
+  readonly listeners = new Map<string, EventListenerFn[]>();
+  constructor() {
+    this.documentElement = new FakeElement("html", this);
+    this.documentElement.setAttribute("lang", "en");
+    this.body = new FakeElement("body", this);
+    this.documentElement.append(this.body);
+    this.activeElement = this.body;
+  }
+  createElement(tag: string) { return new FakeElement(tag, this); }
+  createTextNode(text: string) { const el = new FakeElement("#text", this); el._text = text; return el; }
+  querySelector(sel: string) { return this.documentElement.querySelector(sel); }
+  querySelectorAll(sel: string) { return this.documentElement.querySelectorAll(sel); }
+  getElementById(id: string) { return this.querySelector(`#${id}`); }
+  addEventListener(type: string, fn: EventListenerFn) {
+    const list = this.listeners.get(type) ?? [];
+    list.push(fn);
+    this.listeners.set(type, list);
+  }
+  removeEventListener(type: string, fn: EventListenerFn) {
+    const list = this.listeners.get(type);
+    if (!list) return;
+    const idx = list.indexOf(fn);
+    if (idx >= 0) list.splice(idx, 1);
+  }
+  dispatchEvent(event: FakeEvent) {
+    for (const fn of [...(this.listeners.get(event.type) ?? [])]) fn(event);
+    return !event.defaultPrevented;
+  }
+}
+
+class FakeOption extends FakeElement {
+  constructor(text: string, value?: string) {
+    super("option", doc);
+    this._text = text;
+    this._value = value ?? text;
+    this._defaultValue = this._value;
+  }
+}
+
+const doc = new FakeDocument();
+const winListeners = new Map<string, EventListenerFn[]>();
+
+interface ShownCall { target: FakeElement; error: unknown; fallback?: string; steps?: Record<string, unknown> }
+const shownCalls: ShownCall[] = [];
+let requestHandler: (url: string, init?: { method?: string; body?: unknown }) => Promise<unknown> = async () => ({});
+
+const tFn = Object.assign(
+  (key: string, values?: Record<string, unknown>) =>
+    values ? `${key}(${JSON.stringify(values)})` : key,
+  {
+    text: (key: string, values?: Record<string, unknown>) =>
+      values ? `${key}(${JSON.stringify(values)})` : key,
+  },
+);
+
+const molisWorkRequestMock = Object.assign(
+  (url: string, init?: { method?: string; body?: unknown }) => requestHandler(url, init),
+  {
+    text: (err: unknown, fallback?: string) => (err instanceof Error && err.message ? err.message : fallback ?? "common.request-client.can-t-do-that-right-now-try-again"),
+    show: (target: FakeElement, error: unknown, fallback?: string, steps?: Record<string, unknown>) => {
+      shownCalls.push({ target, error, fallback, steps });
+      const msg = error instanceof Error && error.message ? error.message : fallback ?? "common.request-client.can-t-do-that-right-now-try-again";
+      const callId = error && typeof error === "object" && "callId" in error ? String((error as { callId: unknown }).callId) : "";
+      target.textContent = callId ? `${msg} [${callId}]` : msg;
+    },
+    toast: () => {},
+  },
+);
+
+Object.assign(globalThis, {
+  document: doc,
+  window: {
+    setTimeout: globalThis.setTimeout.bind(globalThis),
+    clearTimeout: globalThis.clearTimeout.bind(globalThis),
+    dispatchEvent: (ev: FakeEvent) => {
+      for (const fn of [...(winListeners.get(ev.type) ?? [])]) fn(ev);
+    },
+    addEventListener: (type: string, fn: EventListenerFn) => {
+      const list = winListeners.get(type) ?? [];
+      list.push(fn);
+      winListeners.set(type, list);
+    },
+    molisToast: () => {},
+    molisCopy: async () => {},
+  },
+  Option: FakeOption,
+  Element: FakeElement,
+  HTMLElement: FakeElement,
+  HTMLIFrameElement: class FakeIframe extends FakeElement {},
+  Node: FakeElement,
+  CustomEvent: FakeEvent,
+  CSS: { escape: (v: string) => v },
+  requestAnimationFrame: (cb: () => void) => { cb(); return 1; },
+  cancelAnimationFrame: () => {},
+  localStorage: { getItem: () => null, setItem: () => {} },
+  location: { pathname: "/projects/p-1" },
+  t: tFn,
+  molisWorkRequest: molisWorkRequestMock,
+});
+
+const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
+
+function resetEnv() {
+  doc.body.replaceChildren();
+  doc.listeners.clear();
+  winListeners.clear();
+  delete doc.documentElement.dataset.knowledgePicker;
+  shownCalls.length = 0;
+  requestHandler = async () => ({});
+}
+
+function makeError(message: string, extra?: Record<string, unknown>) {
+  return Object.assign(new Error(message), extra);
+}
+
+// Dynamic imports after globals are installed.
+const sdkUi = await import("@molis-ai/molis-work-plugin-sdk/ui");
+const enPack = JSON.parse(readFileSync(new URL("../apps/workbench/resources/locales/en.json", import.meta.url), "utf8"));
+sdkUi.installTextForTest({ locale: "en", packs: [enPack] });
+const { installRenderers } = await import("../apps/workbench/src/browser/mainline-ui.js");
+installRenderers({
+  escapeHtml: sdkUi.escapeHtml,
+  icon: sdkUi.icon,
+  renderAlert: sdkUi.renderAlert,
+  renderBadge: sdkUi.renderBadge,
+  renderButton: sdkUi.renderButton,
+  renderPopover: sdkUi.renderPopover,
+  renderStatusMark: sdkUi.renderStatusMark,
+  t: sdkUi.t,
+});
+const { createSurroundings } = await import("../apps/workbench/src/browser/assistant/surroundings.js");
+const { createSessionsScopeSheet } = await import("../apps/workbench/src/browser/sessions/scope-sheet.js");
+const { materialsReader } = await import("../apps/workbench/src/browser/materials/reader.js");
+const { bindPreferences, readMemorySummary } = await import("../apps/workbench/src/browser/settings/assistant/sections.js");
+const { mount: mountCrossSpace } = await import("../apps/workbench/src/browser/settings/cross-space.js");
+const { bindKnowledgePicker } = await import("../apps/workbench/src/browser/knowledge/picker.js");
+const { mountMainlineSwitcher } = await import("../apps/workbench/src/browser/mainline-switcher.js");
+const { mountWorkItemContents } = await import("../apps/workbench/src/browser/work-item-page.js");
+const { createPositionViews } = await import("../apps/workbench/src/browser/project-position.js");
+const { mountDiscussionObjects } = await import("../apps/workbench/src/browser/project-position.js");
+
+const SAMPLE_WORK = {
+  work_id: "w-1",
+  revision: 1,
+  state: "open",
+  executor: { kind: "assistant" },
+} as unknown as Parameters<ReturnType<typeof createSurroundings>["paint"]>[0];
+
+const SAMPLE_SURROUNDINGS = {
+  read_at: "2026-12-19T00:00:00Z",
+  environment: { scope: { kind: "project", project_id: "p-1", title: "Demo" } },
+  connections: [{ title: "GitHub", state: "connected", tools: "callable", account: "octo" }],
+  connections_problem: null,
+  tools: { executor: "assistant", callable: [{ provider: "Pages", count: 2 }], unavailable: { items: [], total: 0, next_cursor: null }, problem: null },
+};
+
+test("surroundings shows loading/error blocks instead of hiding them, preserves last good data on refresh failure, and retries cleanly", async () => {
+  resetEnv();
+  const side = doc.createElement("div");
+  const envBlock = doc.createElement("div");
+  envBlock.dataset.assistantBlock = "environment";
+  const toolsBlock = doc.createElement("div");
+  toolsBlock.dataset.assistantBlock = "tools";
+  side.append(envBlock, toolsBlock);
+  doc.body.append(side);
+
+  let mode: "fail" | "ok" = "fail";
+  const surroundings = createSurroundings({
+    signal: new AbortController().signal,
+    el: ((tag: string, cls?: string, text?: string) => {
+      const node = doc.createElement(tag);
+      if (cls) node.className = cls;
+      if (text !== undefined) node.textContent = text;
+      return node as unknown as HTMLElement;
+    }) as never,
+    card: (({ title, sub }: { title: string; sub?: string }) => {
+      const node = doc.createElement("div");
+      node.textContent = `${title}:${sub ?? ""}`;
+      return node as unknown as HTMLElement;
+    }) as never,
+    group: ((label: string, ...children: Node[]) => {
+      const box = doc.createElement("div");
+      box.textContent = label;
+      box.append(...(children as unknown as FakeElement[]));
+      return box as unknown as HTMLElement;
+    }) as never,
+    stack: ((cards: Node[]) => {
+      const box = doc.createElement("div");
+      box.append(...(cards as unknown as FakeElement[]));
+      return box as unknown as HTMLElement;
+    }) as never,
+    paintBlock: (node, title, _icon, content) => {
+      const target = node as unknown as FakeElement;
+      target.hidden = !content;
+      target.replaceChildren();
+      if (content) {
+        const heading = doc.createElement("h4");
+        heading.textContent = title;
+        target.append(heading, content as unknown as FakeElement);
+      }
+    },
+    keepFocus: (_node, build) => build(),
+    api: (async () => {
+      if (mode === "fail") throw makeError("surroundings offline", { callId: "call-sur-1" });
+      return SAMPLE_SURROUNDINGS;
+    }) as never,
+    environmentBlock: () => envBlock as unknown as HTMLElement,
+    toolsBlock: () => toolsBlock as unknown as HTMLElement,
+  });
+
+  surroundings.paint(SAMPLE_WORK);
+  assert.equal(envBlock.hidden, false, "loading state keeps environment block visible");
+  assert.equal(toolsBlock.hidden, false, "loading state keeps tools block visible");
+  await flush();
+  assert.equal(envBlock.hidden, false, "error state keeps environment block visible");
+  assert.equal(toolsBlock.hidden, false, "error state keeps tools block visible");
+  assert.ok(toolsBlock.querySelector('[role="alert"]'), "tools block displays alert on failure");
+  assert.ok(shownCalls.some((c) => c.error instanceof Error && c.error.message === "surroundings offline"));
+
+  // Retry succeeds -> shows data.
+  mode = "ok";
+  toolsBlock.querySelector("button")!.click();
+  await flush();
+  assert.equal(toolsBlock.querySelector('[role="alert"]'), null);
+  assert.ok(toolsBlock.textContent.includes("GitHub"));
+
+  // Revision bump refresh failure keeps last good data and surfaces alert.
+  mode = "fail";
+  surroundings.paint({ ...SAMPLE_WORK!, revision: 2 });
+  await flush();
+  assert.ok(toolsBlock.textContent.includes("GitHub"), "last good connections stay visible");
+  assert.ok(toolsBlock.querySelector('[role="alert"]'), "refresh failure alert is displayed");
+});
+
+test("sessions scope sheet handles initial read failure and conflict-reload failure inline without throwing", async () => {
+  resetEnv();
+  doc.body.dataset.projectId = "p-1";
+  doc.body.dataset.routePrefix = "/projects/p-1";
+  const dlg = doc.createElement("dialog");
+  dlg.dataset.sessionsScopeSheet = "";
+  dlg.innerHTML = [
+    '<button data-sessions-scope-tab="tools">Tools</button>',
+    '<button data-sessions-scope-tab="project_ai_read">AI</button>',
+    '<div data-sessions-scope-panel="tools"></div>',
+    '<div data-sessions-scope-panel="project_ai_read" hidden></div>',
+    '<p data-sessions-scope-notice role="status"></p>',
+    '<button data-sessions-scope-return hidden>Return</button>',
+    '<button data-sessions-scope-save>Save</button>',
+  ].join("");
+  doc.body.append(dlg);
+
+  const sampleScope = {
+    sources: [{ entry_id: "claude", adapter: "available", allowed: true, connections: [], directories: { mode: "linked_projects" } }],
+    tool_meta: [{ id: "claude", display_name: "Claude", vendor: "Anthropic", surface: "cli", group: "connected", unsupported_kind: null, gap: null, can_tool_search: false, export_command: null }],
+    project_ai_reads: [{ project: { project_id: "p-1", display_name: "Demo" }, current: true, allowed: false, counts: null }],
+  };
+  let readFails = true;
+  let saveConflict = false;
+  let postCount = 0;
+  requestHandler = async (_url, init) => {
+    if (init?.method === "POST") {
+      postCount++;
+      if (saveConflict) throw makeError("scope conflict", { code: "sessions.scope_conflict" });
+      return sampleScope;
+    }
+    if (readFails) throw makeError("scope read failed", { callId: "call-scope-1" });
+    return sampleScope;
+  };
+
+  const sheet = createSessionsScopeSheet();
+  await sheet.open("tools");
+  const notice = dlg.querySelector("[data-sessions-scope-notice]")!;
+  const saveBtn = dlg.querySelector("[data-sessions-scope-save]")!;
+  assert.equal(dlg.open, true, "dialog opens so failure is visible");
+  assert.equal(saveBtn.disabled, true, "save stays disabled when scope failed to load");
+  assert.equal(notice.getAttribute("role"), "alert");
+  assert.ok(notice.textContent.includes("scope read failed"));
+
+  // Retry succeeds -> loads scope and enables Save.
+  readFails = false;
+  notice.querySelector("button")!.click();
+  await flush();
+  assert.equal(saveBtn.disabled, false);
+  assert.equal(dlg.querySelector('[data-sessions-scope-panel="tools"]')!.textContent.includes("Claude"), true);
+
+  // Conflict reload failure disables Save and retries reload (not stale POST).
+  saveConflict = true;
+  readFails = true;
+  saveBtn.click();
+  await flush();
+  assert.equal(postCount, 1);
+  assert.equal(saveBtn.disabled, true);
+  assert.equal(notice.getAttribute("role"), "alert");
+
+  readFails = false;
+  notice.querySelector("button")!.click();
+  await flush();
+  assert.equal(postCount, 1, "retry button reloads scope instead of re-posting stale conflict");
+  assert.equal(saveBtn.disabled, false);
+});
+
+test("materials reader shows error with retry on first-window failure and returns true so callers do not paint placeholder", async () => {
+  resetEnv();
+  const body = doc.createElement("div");
+  const tools = doc.createElement("div");
+  const held = doc.createElement("div");
+  const problem = doc.createElement("p");
+  doc.body.append(body, tools, held, problem);
+
+  let fails = true;
+  const reader = materialsReader({
+    name: "stage-materials",
+    esc: (v) => v,
+    body: body as unknown as HTMLElement,
+    tools: tools as unknown as HTMLElement,
+    held: held as unknown as HTMLElement,
+    problem: problem as unknown as HTMLElement,
+    post: async () => {
+      if (fails) throw makeError("window read boom", { callId: "call-mat-1" });
+      return { text: "real file body", read_revision: "rev-2", window: { start: 0, cursor: "c1", next_cursor: null } } as never;
+    },
+    renderFile: () => { assert.fail("placeholder renderFile must not be used on window failure"); },
+  });
+
+  const handled = await reader.open({
+    item: { subject: { kind: "workspace_file", id: "ws:notes.md" }, title: "notes.md" },
+    file: { subject: { kind: "workspace_file", id: "ws:notes.md" }, title: "notes.md", media_type: "text/plain", encoding: "utf8", revision: "size:5000", data: "placeholder sentence", truncated: true } as never,
+    isCurrent: () => true,
+  });
+  assert.equal(handled, true, "open returns true on failure so caller does not show placeholder");
+  assert.equal(tools.hidden, true);
+  assert.ok(body.querySelector('[role="alert"]'));
+  assert.ok(body.textContent.includes("window read boom"));
+  assert.equal(body.textContent.includes("placeholder sentence"), false);
+
+  fails = false;
+  body.querySelector("button")!.click();
+  await flush();
+  assert.equal(tools.hidden, false);
+  assert.ok(body.textContent.includes("real file body"));
+});
+
+test("settings assistant preferences preserves user draft on save failure and conflict reload", async () => {
+  resetEnv();
+  const root = doc.createElement("div");
+  root.innerHTML = [
+    '<p data-assistant-memory-summary></p>',
+    '<form data-assistant-lookback><input name="count" data-lookback-count value="1" /><select data-lookback-unit><option value="days">days</option><option value="weeks">weeks</option></select><button type="submit">Save</button><button type="button" data-inherit>Reset</button></form>',
+    '<span data-lookback-source></span><p data-lookback-error hidden></p>',
+    '<form data-assistant-model-idle><input name="minutes" value="10" /><span data-model-idle-source></span><p data-model-idle-error hidden></p><button type="submit">Save</button><button type="button" data-inherit>Reset</button></form>',
+    '<form data-assistant-budgets><input name="max_rounds" value="10" /><input name="max_tokens" value="1000" /><input name="max_cost_usd" value="1" /><input name="max_runtime_seconds" value="60" /><span data-budgets-source></span><p data-budgets-error hidden></p><button type="submit">Save</button><button type="button" data-inherit>Reset</button></form>',
+    '<form data-assistant-report><input type="checkbox" name="enabled" /><select name="frequency"><option value="daily">daily</option><option value="weekly">weekly</option><option value="monthly">monthly</option></select><input name="time" value="09:00" /><input name="time_zone" value="UTC" /><div data-report-week hidden><select name="weekday"></select></div><div data-report-month hidden><input name="month_day" value="1" /></div><datalist></datalist><button type="submit">Save</button><button type="button" data-inherit>Reset</button></form>',
+    '<span data-report-source></span><p data-report-error hidden></p>',
+  ].join("");
+  doc.body.append(root);
+
+  let serverRev = "rev-1";
+  let saveError: Error | null = makeError("network down", { callId: "call-pref-1" });
+  const sentRevs: string[] = [];
+  requestHandler = async (url, init) => {
+    if (url.includes("/api/memory/overview")) throw makeError("memory down", { callId: "call-mem-1" });
+    if (init?.body) {
+      const body = init.body as { expected_revision: string; change: { set?: { count: number; unit: string } } };
+      sentRevs.push(body.expected_revision);
+      if (saveError) throw saveError;
+      serverRev = "rev-3";
+      return { values: [{ key: "assistant.lookback", revision: serverRev, state: "ok", source: "personal", value: body.change.set }] };
+    }
+    return {
+      values: [
+        { key: "assistant.lookback", revision: serverRev, state: "ok", source: "provider_default", value: { count: 7, unit: "days" } },
+      ],
+    };
+  };
+
+  readMemorySummary(root as unknown as HTMLElement, "");
+  bindPreferences(root as unknown as HTMLElement);
+  await flush();
+
+  const mem = root.querySelector("[data-assistant-memory-summary]")!;
+  assert.equal(mem.getAttribute("role"), "alert");
+  assert.ok(mem.textContent.includes("memory down"));
+
+  const countInput = root.querySelector("[data-lookback-count]")!;
+  const lookbackForm = root.querySelector("[data-assistant-lookback]")!;
+  const lookbackErr = root.querySelector("[data-lookback-error]")!;
+  assert.equal(countInput.value, "7");
+
+  // User edits draft -> save fails -> draft MUST stay "42".
+  countInput.value = "42";
+  lookbackForm.dispatchEvent(new FakeEvent("submit"));
+  await flush();
+  assert.equal(countInput.value, "42", "save failure must not overwrite draft with latest server value");
+  assert.equal(lookbackErr.hidden, false);
+  assert.equal(lookbackErr.getAttribute("role"), "alert");
+
+  // Conflict reload updates latest revision while keeping draft "42".
+  saveError = makeError("setting conflict", { code: "assistant.setting_conflict" });
+  serverRev = "rev-2";
+  lookbackForm.dispatchEvent(new FakeEvent("submit"));
+  await flush();
+  assert.equal(countInput.value, "42", "conflict reload must keep dirty user draft");
+
+  // Next submit uses fresh rev-2 and saves draft "42".
+  saveError = null;
+  lookbackForm.dispatchEvent(new FakeEvent("submit"));
+  await flush();
+  assert.deepEqual(sentRevs, ["rev-1", "rev-1", "rev-2"]);
+  assert.equal(countInput.value, "42");
+});
+
+test("cross-space keeps master locked and hides empty state on load failure, unlocks after retry", async () => {
+  resetEnv();
+  const root = doc.createElement("section");
+  root.innerHTML = [
+    '<p data-cross-space-error role="alert" hidden></p>',
+    '<input type="checkbox" data-cross-space-master />',
+    '<span data-cross-space-switch-hint></span>',
+    '<div data-cross-space-ways data-off></div>',
+    '<div data-cross-space-toolbar></div>',
+    '<input type="search" data-cross-space-search />',
+    '<button data-cross-space-select-all></button>',
+    '<span data-cross-space-count></span>',
+    '<div data-cross-space-projects></div>',
+    '<div data-cross-space-empty hidden></div>',
+    '<div data-cross-space-auto-wrap></div>',
+    '<input type="checkbox" data-cross-space-all-projects />',
+  ].join("");
+  doc.body.append(root);
+
+  let failLoad = true;
+  let postCount = 0;
+  requestHandler = async (_url, init) => {
+    if (init?.method === "POST") { postCount++; throw makeError("save failed"); }
+    if (failLoad) throw makeError("cross space unavailable", { callId: "call-cs-1" });
+    return { enabled: false, all_projects: false, project_ids: [], projects: [] };
+  };
+
+  mountCrossSpace(root as unknown as HTMLElement);
+  await flush();
+
+  const master = root.querySelector("[data-cross-space-master]")!;
+  const emptyEl = root.querySelector("[data-cross-space-empty]")!;
+  const errorEl = root.querySelector("[data-cross-space-error]")!;
+  assert.equal(master.disabled, true, "master switch stays locked when initial load failed");
+  assert.equal(emptyEl.hidden, true, "empty state is not faked on load failure");
+  assert.equal(errorEl.hidden, false);
+  assert.ok(errorEl.textContent.includes("cross space unavailable"));
+
+  // Programmatic change while in error state must not POST.
+  master.checked = true;
+  master.dispatchEvent(new FakeEvent("change"));
+  await flush();
+  assert.equal(postCount, 0);
+
+  // Retry succeeds with genuine empty projects list -> unlocks master and shows empty state.
+  failLoad = false;
+  errorEl.querySelector("button")!.click();
+  await flush();
+  assert.equal(master.disabled, false);
+  assert.equal(emptyEl.hidden, false);
+  assert.equal(errorEl.hidden, true);
+});
+
+test("knowledge picker does not fake 'nothing found' on load failure and preserves last good rows on same-query refresh error", async () => {
+  resetEnv();
+  doc.body.dataset.routePrefix = "/projects/p-1";
+  let mode: "fail" | "empty" | "items" = "fail";
+  requestHandler = async () => {
+    if (mode === "fail") throw makeError("search failed", { callId: "call-kp-1" });
+    if (mode === "empty") return { cards: [] };
+    return { cards: [{ subject: { kind: "doc", id: "d1" }, title: "Spec", plugin_title: "Pages", revision: "r1", brief: "b", excluded: false, state: "ready" }] };
+  };
+
+  bindKnowledgePicker();
+  doc.dispatchEvent(new FakeEvent("molis-work:knowledge-pick", { detail: { request_id: "req-1" } }));
+  await flush();
+
+  const status = doc.querySelector("[data-knowledge-picker-status]")!;
+  const list = doc.querySelector("[data-knowledge-picker-list]")!;
+  const source = doc.querySelector("[data-knowledge-picker-source]")!;
+  assert.equal(status.getAttribute("role"), "alert");
+  assert.equal(list.querySelector(".knowledge-picker-empty"), null, "load failure must not render 'nothing found'");
+
+  // Changing source filter while in error state must still not render 'nothing found'.
+  source.dispatchEvent(new FakeEvent("change"));
+  assert.equal(list.querySelector(".knowledge-picker-empty"), null);
+
+  // Retry succeeds with genuine items.
+  mode = "items";
+  status.querySelector("button")!.click();
+  await flush();
+  assert.ok(list.textContent.includes("Spec"));
+
+  // Refresh failure for same query keeps last good rows.
+  mode = "fail";
+  doc.querySelector("[data-knowledge-picker-kind]")!.dispatchEvent(new FakeEvent("change"));
+  await flush();
+  assert.ok(list.textContent.includes("Spec"), "last good rows stay visible on refresh failure");
+  assert.equal(status.getAttribute("role"), "alert");
+
+  // Genuine empty result DOES show 'nothing found'.
+  mode = "empty";
+  status.querySelector("button")!.click();
+  await flush();
+  assert.ok(list.querySelector(".knowledge-picker-empty"));
+});
+
+test("mainline switcher surfaces refresh error without wiping hydrated items", async () => {
+  resetEnv();
+  const panel = doc.createElement("div");
+  panel.dataset.projectPanel = "";
+  const slot = doc.createElement("div");
+  slot.dataset.projectMatters = "";
+  panel.append(slot);
+  doc.body.append(panel);
+
+  let mode: "fail" | "ok" = "fail";
+  requestHandler = async () => {
+    if (mode === "fail") throw makeError("mainline offline", { callId: "call-ml-1" });
+    return {
+      mainline: { revision: "1", current: null, items: [{ item_id: "i1", name: "Launch", source: null }], groups: [{ group_id: "g1", name: "Now", items: [{ item_id: "i1", pinned: false }] }], recent: [], completed: [], completed_total: 0 },
+      resolved: { i1: { state: "ok", title: "Launch" } },
+      counts: { items: {}, groups: {} },
+      sources: [],
+      task_items: {},
+    };
+  };
+
+  const switcher = mountMainlineSwitcher({
+    projectId: "p-1",
+    route: (p) => p,
+    showToast: () => {},
+    openHome: () => {},
+    menus: { close: () => {}, open: () => {}, on: () => {} } as never,
+    openObject: async () => true,
+  })!;
+
+  const first = await switcher.refresh(false);
+  assert.equal(first, null, "failed refresh returns null instead of faking success");
+  const loadEl = slot.querySelector("[data-ml-load-state]")!;
+  assert.equal(loadEl.hidden, false);
+  assert.equal(loadEl.getAttribute("role"), "alert");
+  assert.ok(loadEl.textContent.includes("mainline offline"));
+
+  mode = "ok";
+  loadEl.querySelector("[data-ml-retry]")!.click();
+  await flush();
+  assert.equal(loadEl.hidden, true);
+  assert.ok(slot.textContent.includes("Launch"));
+
+  mode = "fail";
+  const second = await switcher.refresh(false);
+  assert.equal(second, null);
+  assert.equal(loadEl.hidden, false);
+  assert.ok(slot.textContent.includes("Launch"), "hydrated items remain visible when refresh fails");
+});
+
+test("work-item contents keeps last good list on refresh failure and never fakes empty on initial failure", async () => {
+  resetEnv();
+  const root = doc.createElement("div");
+  root.dataset.sideItemContents = "";
+  doc.body.append(root);
+
+  let mode: "fail" | "ok" = "fail";
+  requestHandler = async () => {
+    if (mode === "fail") throw makeError("contents offline", { callId: "call-ic-1" });
+    return {
+      entries: [{ state: "ok", origin: "held", kind_label: "Docs", title: "Roadmap", removable: false, subject: { kind: "doc", id: "d1" } }],
+    };
+  };
+
+  mountWorkItemContents({
+    route: (p) => p,
+    showToast: () => {},
+    openItem: () => {},
+    openBeside: () => {},
+    openObject: async () => true,
+    refreshMainline: async () => {},
+  });
+
+  doc.dispatchEvent(new FakeEvent("molis-work:work-item-changed", { detail: { item_id: "i1", item_name: "Launch", items: [] } }));
+  await flush();
+  assert.equal(root.querySelector("[data-side-ic-empty]"), null, "initial failure must not render empty copy");
+  assert.ok(root.querySelector("[data-ic-error]"));
+
+  mode = "ok";
+  root.querySelector("[data-ic-retry]")!.click();
+  await flush();
+  assert.ok(root.textContent.includes("Roadmap"));
+
+  mode = "fail";
+  doc.dispatchEvent(new FakeEvent("molis:side-shown", { detail: { tab: "item-contents", open: true } }));
+  await flush();
+  assert.ok(root.textContent.includes("Roadmap"), "refresh failure must preserve existing entries");
+  assert.equal(root.querySelector("[data-side-ic-empty]"), null);
+  assert.ok(root.querySelector("[data-ic-error]"));
+});
+
+test("project-position shows error with retry on failure and keeps last good rows on refresh failure", async () => {
+  resetEnv();
+  const root = doc.createElement("div");
+  doc.body.append(root);
+
+  let mode: "fail" | "ok" = "fail";
+  const sampleDisplay = {
+    groups: [{
+      kind: "plugin",
+      owner_plugin_id: "pages",
+      items: [{
+        owner_plugin_id: "pages",
+        subject: { kind: "doc", id: "r1" },
+        form: "row",
+        actions: [],
+      }],
+    }],
+    display: {
+      owners: [{ plugin_id: "pages", name: "Pages" }],
+      rows: [{
+        owner: "pages",
+        subject: { kind: "doc", id: "r1" },
+        declaration: {
+          version: 1,
+          fields: [{ key: "title", role: "title", label: "Title" }],
+          forms: { row: { fields: ["title"] } },
+        },
+        read: { state: "ok", values: { title: "Ship PR" } },
+      }],
+    },
+  };
+  const positions = createPositionViews({
+    shown: () => true,
+    navigationFrom: () => () => true,
+    changed: () => {},
+    receipt: () => {},
+  });
+  const view = positions.mount(
+    root as unknown as HTMLElement,
+    async () => {
+      if (mode === "fail") throw makeError("position read error", { callId: "call-pos-1" });
+      return sampleDisplay as never;
+    },
+    { source: () => ({ id: "p1" }) },
+  );
+
+  await view.update();
+  assert.ok(root.querySelector("[data-home-position-error]"), "initial error is shown instead of blank");
+  assert.ok(root.textContent.includes("position read error"));
+
+  mode = "ok";
+  root.querySelector("[data-home-position-retry]")!.click();
+  await flush();
+  assert.equal(root.querySelector("[data-home-position-error]"), null);
+  assert.ok(root.textContent.includes("Ship PR"));
+
+  mode = "fail";
+  await view.update();
+  assert.ok(root.textContent.includes("Ship PR"), "refresh failure keeps previously painted rows");
+  assert.ok(root.querySelector("[data-home-position-error]"));
+});
+
+test("project-position-discussion shows per-part error with retry without clearing defaults or previously rendered views", async () => {
+  resetEnv();
+  const container = doc.createElement("div");
+  const stream = doc.createElement("div");
+  const row = doc.createElement("div");
+  row.dataset.message = "m1";
+  const msgBody = doc.createElement("p");
+  msgBody.className = "mw-disc-msg-body";
+  row.append(msgBody);
+  stream.append(row);
+  container.append(stream);
+  doc.body.append(container);
+
+  let mode: "fail" | "ok" = "fail";
+  let clearCount = 0;
+  const paintedRoots: FakeElement[] = [];
+  const mounted = mountDiscussionObjects(
+    container as unknown as HTMLElement,
+    async () => {
+      if (mode === "fail") throw makeError("surfaces down", { callId: "call-disc-1" });
+      return { groups: [] } as never;
+    },
+    ((root: FakeElement) => ({
+      paint: () => { paintedRoots.push(root); root.textContent = "CHIP_OK"; },
+      clear: () => { clearCount++; root.replaceChildren(); },
+      destroy: () => {},
+      expanded: () => false,
+      suspend: () => {},
+      recovery: () => undefined,
+      update: async () => {},
+    })) as never,
+    () => true,
+  );
+
+  mounted.bridge.update("r1", stream as unknown as HTMLElement, true);
+  await flush();
+  const errBox = row.querySelector("[data-im-object-error]")!;
+  assert.ok(errBox, "failed batch renders error inside message part");
+  assert.ok(errBox.textContent.includes("surfaces down"));
+  assert.equal(clearCount, 0, "failed batch must not call clear()");
+
+  mode = "ok";
+  errBox.querySelector("[data-im-object-retry]")!.click();
+  await flush();
+  assert.ok(row.textContent.includes("CHIP_OK"));
+  assert.equal(row.querySelector("[data-im-object-error]"), null);
+
+  // Invalidate + refresh failure keeps rendered CHIP_OK intact and prepends alert.
+  mode = "fail";
+  mounted.invalidate();
+  await flush();
+  assert.ok(row.textContent.includes("CHIP_OK"), "previously rendered view survives refresh failure");
+  assert.ok(row.querySelector("[data-im-object-error]"));
+  assert.equal(clearCount, 0, "in-viewport failure must not clear defaults or rendered views");
+});

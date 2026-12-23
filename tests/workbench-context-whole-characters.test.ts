@@ -1,3 +1,5 @@
+import { CONTEXT_TOOLBAR_CLIENT_SCRIPT } from "@molis-ai/molis-work-design-system";
+import { browserExport } from "./fixtures/workbench-browser-module.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { personalSpace } from "./fixtures/assistant-partition.js";
@@ -10,7 +12,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import vm from "node:vm";
 import { transformSync } from "esbuild";
-import { CLIENT_SCRIPT, CONTEXT_ACTIONS_FACTORY_SCRIPT, PANE_MESSAGES_SCRIPT, renderPluginFrameClientScript } from "@molis-ai/molis-work-app-workbench";
+import { assistantModule } from "./fixtures/assistant-browser-module.js";
 import { pageText } from "./fixtures/page-text.js";
 import { DatabaseSync } from "node:sqlite";
 import { AgentHost } from "@molis-ai/molis-work-service-agent-host";
@@ -19,6 +21,10 @@ import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/servic
 import { CONVERSATION_ATTACHMENT_LIMITS } from "@molis-ai/molis-work-contracts/services/materials";
 import { AssistantService, AssistantStore, LocalHost, assistantRoundActions, installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
+
+const PANE_MESSAGES_SCRIPT = browserExport("shell/pane-messages", "paneMessages");
+const CONTEXT_ACTIONS_FACTORY_SCRIPT = `(host) => ${browserExport("contextual/entry", "mount")}(host, (${CONTEXT_TOOLBAR_CLIENT_SCRIPT}), ${browserExport("shell/pane-messages", "sideFrameFrom")})`;
+const CONTEXT_PANE_FACTORY_SCRIPT = `(host) => ${browserExport("contextual/pane", "mount")}(host, (${CONTEXT_TOOLBAR_CLIENT_SCRIPT}))`;
 
 // The Host marks a passage it brings only the beginning of in its own words.
 installHostUiText();
@@ -35,13 +41,13 @@ interface Request { path: string; body: Record<string, unknown> }
 /** A script as the host sends it: the same whitespace and syntax pass as `tightenServedJs` (apps/local-host/src/served-page-text.ts). */
 const served = (script: string): string => transformSync(`globalThis.factory = ${script};`, { loader: "js", minifyWhitespace: true, minifySyntax: true, legalComments: "none", charset: "utf8" }).code;
 
-/** The copy of the part that a plugin's frame runs, cut out of the script the host sends to frames (apps/workbench/src/plugin-frame.ts). */
-const frameCopy = (): string => {
-  const sent = renderPluginFrameClientScript(), open = "return {surfaceFocus:(", close = "),mountPluginClient:(";
-  const from = sent.indexOf(open), to = sent.indexOf(close, from);
-  assert.ok(from >= 0 && to > from, "the frame script still hands out the selection reader as surfaceFocus");
-  return sent.slice(from + open.length, to);
-};
+/** Use the plugin frame's own UI port with its real selection reader and toolbar. */
+const frameCopy = () => `(() => {
+  (${browserExport("plugin-frame/entry", "startFrame")})({
+    toolbar: (${CONTEXT_TOOLBAR_CLIENT_SCRIPT}), installControls() {}, lifecycle() {}, receipts() {}
+  });
+  return globalThis.molisFrameUi().surfaceFocus;
+})()`;
 
 /**
  * The page's context script on a small port: what the shipped factory asks the Host (copied out of the vm as JSON), what a surface reports
@@ -90,7 +96,7 @@ function page(script: string, mode: "frame" | "full") {
   const action = { capability_id: "pages.docs.update", provider_id: "94020ba8-1177-4976-a21a-f2ee58b702e2" };
   const plan = { context_id: "ctx-1", primary: ["k"], more: [], candidates: [{ key: "k", title: "记下这段", hint: "", available: true, apply: "record", action, source: { provider_id: "94020ba8-1177-4976-a21a-f2ee58b702e2" } }] };
   const context = vm.createContext({
-    window: top, document, location: { origin: ORIGIN, href: ORIGIN + "/projects/p/" }, innerWidth: 1440, innerHeight: 900, Node: { DOCUMENT_POSITION_FOLLOWING: 4 },
+    window: top, parent: top, TextEncoder, TextDecoder, document, location: { origin: ORIGIN, href: ORIGIN + "/projects/p/" }, innerWidth: 1440, innerHeight: 900, Node: { DOCUMENT_POSITION_FOLLOWING: 4 },
     matchMedia: () => ({ matches: false }), getSelection: () => passage ? selection : null, addEventListener() {}, MutationObserver: class { observe() {} },
     setTimeout: (fn: () => void) => { timers.push(fn); return timers.length; }, clearTimeout() {}, setInterval: () => 0, clearInterval() {},
     CustomEvent: class { type: string; init: unknown; constructor(type: string, init: unknown) { this.type = type; this.init = init; } },
@@ -245,11 +251,10 @@ for (const { name, title, expected } of HEADINGS.slice(0, 2)) {
 }
 
 // BL-976: the person selects a passage in an object with a long title and hands it to the Assistant. The workbench names the material
-// 「选中的内容 · <object title>」. Follow the complete title on the workbench page and from a side pane's own document: the card the
+// 「选中的内容 · <object title>」. Follow the complete title on the workbench page and from a side view's own document: the card the
 // page places goes to the real AssistantService (offerFromPage), what is in hand goes through the Assistant's own page-message script. What
 // the Assistant then holds is read back: the title shown, the passage, and the object the entry named.
-/** The workbench page's script as it is served; the Assistant's page-message part is joined into it. */
-const ISLAND = CLIENT_SCRIPT;
+
 const PREFIX = "选中的内容 · ";
 const TITLES = [
   { name: "a short title", title: "计划" },
@@ -257,7 +262,7 @@ const TITLES = [
   // Prefix (8 units) + 191 units, then a two-unit character across unit 200 of the material's title.
   { name: "a title whose emoji sits across unit 200 of the material's title", title: "题".repeat(191) + PAIR + "题".repeat(5) },
 ];
-const PANE_SELECTOR = '#side-panel iframe[data-pane-owner="side"]';
+const SIDE_FRAME_SELECTOR = '#side-panel iframe[data-side-frame]';
 const pagesAction = { capability_id: "pages.docs.update", provider_id: "94020ba8-1177-4976-a21a-f2ee58b702e2" };
 const pagesDefinition: ActionDefinition = { capability_id: pagesAction.capability_id, operation: "command", action: {
   title: "Update document", description: "Write into a document", kind: "operation", effect: "local_write", scope: "project", audiences: ["agent"], permissions: ["pages:write"], subject_kinds: [],
@@ -280,45 +285,56 @@ async function assistantHost(t: { after(fn: () => unknown): void }) {
   };
 }
 
-/** The Assistant's own handling of `molis:assistant-open` (assistant-page-messages.ts, as it is joined into the island): the strip's items. */
+/** Deliver a real open event and read the resulting material strip across the browser realm. */
 function assistantStrip() {
-  const begin = ISLAND.indexOf("  const heard = new Set();"), end = ISLAND.indexOf('  window.addEventListener("molis:assistant-message"', begin);
-  assert.ok(begin > 0 && end > begin, "the island still joins in the page-message part");
-  // A message that asks for a new conversation goes through the island's own `startNew` (assistant-head.ts), taken as it is joined in.
-  const fresh = ISLAND.indexOf("  function startNew() {"), freshEnd = ISLAND.indexOf("\n", fresh);
-  assert.ok(fresh > 0 && freshEnd > fresh, "the island still joins in the new-conversation part");
   const listeners: Record<string, (event: unknown) => Promise<void>> = {};
   const files: Array<Record<string, unknown>> = [], begun: string[] = [];
-  // The brought-text rule reads the page's own words (globalThis.t), as the island does in a browser.
-  const run = new Function("document", "files", "begun", "globalThis", `let works=[],curId=null,curEvent=null,nextChar,talkDraft="",sel=null,background=null,view=null,materialRevision=0;
-    const crypto=globalThis.crypto,paintMats=()=>{},setPanel=()=>{},input={focus(){}},loadWorks=async()=>{},switchTo=async()=>{},
-      reload=async()=>{},poll=()=>{},stepRow=null,detailsPane=null,api=async()=>({}),aboutObject=async()=>{},ensureExecutors=async()=>{},
-      askAssistant=()=>{},leaveDiscussion=()=>{},showWork=()=>{ begun.push("left the work in front"); },drawHead=()=>{},render=()=>{ begun.push("a new conversation"); };
-    ${ISLAND.slice(fresh, freshEnd)}
-    ${ISLAND.slice(begin, end)}
-    globalThis.tidyMessage = tidyMessage;
-    globalThis.pageRequestKey = pageRequestKey;
-    globalThis.bring = bring;`);
-  const scope: { t: unknown; crypto: Crypto; tidyMessage?: (raw: unknown) => { text: string } | null;
-    pageRequestKey?: (id: string) => Promise<string>; bring?: (message: unknown) => void } = { t: { text: pageText("zh") }, crypto: globalThis.crypto };
-  run({ addEventListener: (type: string, fn: (event: unknown) => Promise<void>) => { listeners[type] = fn; } }, files, begun, scope);
-  return { files, begun, open: (detail: unknown) => listeners["molis:assistant-open"]!({ detail: JSON.parse(JSON.stringify(detail)) }),
-    /** What the Assistant keeps of a page's `molis:assistant-message` before it sends its words. */
-    tidy: scope.tidyMessage!, request: scope.pageRequestKey!, bring: scope.bring! };
+  const noop = () => {};
+  const readText = pageText("zh");
+  // Flights the strip asks the shell for (spatial transfer): what was brought flies into it.
+  const flights: Array<{ type: string; detail: unknown }> = [];
+  const document = {
+    addEventListener(type: string, fn: (event: unknown) => Promise<void>) { listeners[type] = fn; },
+    dispatchEvent(event: { type: string; detail: unknown }) { flights.push({ type: event.type, detail: JSON.parse(JSON.stringify(event.detail)) }); return true; },
+  };
+  const CustomEvent = class { type: string; detail: unknown; constructor(type: string, init: { detail?: unknown }) { this.type = type; this.detail = init?.detail; } };
+  const globals = { document, window: { addEventListener: noop }, t: { text: readText }, crypto, TextEncoder, CustomEvent };
+  const session = { signal: new AbortController().signal, works: [], eventTabs: [], curId: null, curEvent: null };
+  const heading = assistantModule("head", globals).createHead({
+    session, readText, display: {}, host: {}, targeting: {}, thread: { addEventListener: noop },
+    island: { dataset: {}, querySelector: () => null }, leaveDiscussion: noop, askAssistant: noop,
+    showWork: () => begun.push("left the work in front"), render: () => begun.push("a new conversation"),
+  });
+  const threadReply = assistantModule("thread-reply", globals).createThreadReply({});
+  const { createPageMessages, pageRequestKey } = assistantModule("page-messages", globals);
+  const { tidyMessage, take } = createPageMessages({
+    session, heading, threadReply, info: {}, tray: { files, materialRevision: 0, delegatedMaterials: new WeakSet() },
+    materials: { paintMats: noop }, composer: { toAssistant: noop }, editorState: {}, setPanel: noop, input: { focus: noop },
+  });
+  return { get files() { return structuredClone(files); }, begun, flights,
+    open: (detail: unknown) => listeners["molis:assistant-open"]!({ detail: structuredClone(detail), preventDefault() {} }),
+    tidy: tidyMessage, request: pageRequestKey, take };
 }
 
-/** The Assistant's own reading of a selection on the page (assistant-materials.ts, as it is joined into the island): what it holds to send. */
-function assistantSelection(text: string) {
-  const begin = ISLAND.indexOf('  document.addEventListener("selectionchange", () => {\n    const cur = getSelection();'), end = ISLAND.indexOf("  const declaredKinds = {};", begin);
-  assert.ok(begin > 0 && end > begin, "the island still reads the selection on the page");
-  let listener: () => void = () => undefined;
-  const node = { nodeType: 1, closest: () => null };
-  const read = new Function("document", "getSelection", "island", "joined", "removed", "paintMats", `let sel = null;
-    ${ISLAND.slice(begin, end)}
-    return () => sel;`)({ addEventListener: (_type: string, fn: () => void) => { listener = fn; } }, () => ({ isCollapsed: false, anchorNode: node, toString: () => text }),
-    { contains: () => false }, new Set(), new Set(), () => undefined) as () => { text: string } | null;
-  listener();
-  return read();
+/** Give the materials controller a page with a selection or an explicitly included document. */
+function assistantMaterials(text: string, context?: { object: { kind: string; id: string } }) {
+  let select = () => {};
+  const surface = { isConnected: true, getClientRects: () => [{}], closest: () => null, getAttribute: () => JSON.stringify(context) };
+  const document = {
+    querySelector: () => null, querySelectorAll: () => context ? [surface] : [],
+    addEventListener(type: string, fn: () => void) { if (type === "selectionchange") select = fn; },
+  };
+  const getSelection = () => ({ isCollapsed: false, anchorNode: { nodeType: 1, closest: () => null }, toString: () => text });
+  const joined = new Set(context ? [context.object.kind + ":" + context.object.id] : []);
+  const tray = { joined, removed: new Set(), files: [], sel: null as { text: string } | null };
+  const readText = pageText("zh");
+  const materials = assistantModule("materials", { document, getSelection, AbortController, t: { text: readText } }).createMaterials({
+    tray, readText, session: { signal: new AbortController().signal }, kit: { kindGlyphs: {} }, blocks: {},
+    api: async (path: string) => path === "/surface-kinds" ? { kinds: {}, glyphs: {} } : { works: [] },
+    island: { dataset: {}, contains: () => false, querySelector: () => null, addEventListener() {} },
+    conversation: { sidePanelHere: () => false }, heading: { paintEmpty() {} }, externalMentions: () => [], stripPending: () => [],
+  });
+  return { selection() { select(); return tray.sel; }, sendMaterials: materials.sendMaterials };
 }
 
 // 决定 91: what the person selects, and the words a page hands the Assistant to send for them, go whole, however long.
@@ -328,11 +344,11 @@ test("决定 91 the words a page hands the Assistant to send go whole, however l
   assert.equal(message?.text, LONG_WORDS, "only the spaces around it go");
 });
 test("决定 91 a selection the Assistant takes along is kept whole, however long", () => {
-  assert.equal(assistantSelection(LONG_WORDS)?.text, LONG_WORDS);
+  assert.equal(assistantMaterials(LONG_WORDS).selection()?.text, LONG_WORDS);
 });
 
 /**
- * The workbench page and, beside it, a side pane's own document, each running the shipped context script. A surface on the left (`main`)
+ * The workbench page and, beside it, a side view's own document, each running the shipped context script. A surface on the left (`main`)
  * or in the pane reports the passage in an object titled `title`; the person picks the bar's one choice (a write the page turns into a
  * card, `record`, or one the page around the surface may take, `deliver`), or brings what is in hand to the Assistant. `/api/assistant/cards`
  * goes to `host`; `prepare` fails when `prepareFails` (no card can be made: the Assistant then gets what is in hand).
@@ -372,24 +388,24 @@ function workbench(title: string, host: (body: Record<string, unknown>) => Promi
     parent: win.parent, crypto: { randomUUID: () => "11111111-2222-4333-8444-555555555555" }, AbortController, URL, queueMicrotask, HTMLIFrameElement: class {}, Element: class {}, t: { text: pageText("zh") },
     molisWorkRequest: (path: string, init: { body?: Record<string, unknown> } = {}) => request(path, JSON.parse(JSON.stringify(init.body ?? {})) as Record<string, unknown>),
   });
-  // The workbench page, with the side pane's frame in its side panel.
+  // The workbench page, with the tool frame in its side panel.
   const mainDoc: Record<string, Array<(event: unknown) => void>> = {}, mainWin: Array<(event: unknown) => void> = [];
   const paneWin: Array<(event: unknown) => void> = [], paneDoc: Record<string, Array<(event: unknown) => void>> = {};
   const top: Record<string, unknown> = { addEventListener: (type: string, fn: (event: unknown) => void) => { if (type === "message") mainWin.push(fn); }, dispatchEvent: () => true };
   top.parent = top;
   const paneParent = { postMessage: (data: unknown) => queueMicrotask(() => mainWin.forEach(fn => fn({ origin: ORIGIN, source: frame.contentWindow, data: JSON.parse(JSON.stringify(data)) }))) };
-  const frame: Record<string, unknown> & { contentWindow: unknown } = element({ dataset: { paneOwner: "side" },
+  const frame: Record<string, unknown> & { contentWindow: unknown } = element({ dataset: { sideFrame: "" },
     contentWindow: { postMessage: (data: unknown) => queueMicrotask(() => paneWin.forEach(fn => fn({ origin: ORIGIN, source: paneParent, data: JSON.parse(JSON.stringify(data)) }))) },
-    closest: (selector: string) => selector === "[data-side-panel] [data-side-body]" ? { dataset: { sideBody: "pane-1" } } : null }) as never;
-  const mainDocument = { ...doc(mainDoc, {}), querySelectorAll: (selector: string) => selector === PANE_SELECTOR ? [frame] : [] };
+    closest: (selector: string) => selector === "[data-side-panel] [data-side-body]" ? { dataset: { sideBody: "plugin:notes/list" } } : null }) as never;
+  const mainDocument = { ...doc(mainDoc, {}), querySelectorAll: (selector: string) => selector === SIDE_FRAME_SELECTOR ? [frame] : [] };
   const mainRealm = realm(top, mainDocument, ORIGIN + "/projects/p/");
   (vm.runInContext(`${served(CONTEXT_ACTIONS_FACTORY_SCRIPT)}\nglobalThis.factory`, mainRealm) as (host: unknown) => unknown)(
-    { translate: (text: string) => text, route: (path: string) => path, showToast() {}, paneMessages: vm.runInContext(PANE_MESSAGES_SCRIPT, mainRealm) });
-  // The side pane's own document: embedded, its parent is the page.
+    { translate: (text: string) => text, route: (path: string) => path, showToast() {} });
+  // The tool runs the side view script in its own document.
   const paneWindow: Record<string, unknown> = { parent: paneParent, addEventListener: (type: string, fn: (event: unknown) => void) => { if (type === "message") paneWin.push(fn); }, dispatchEvent: () => true };
-  const paneDocument = { ...doc(paneDoc, { matches: (selector: string) => selector === "[data-pane-embedded],[data-side-view]" }), querySelectorAll: () => [] };
-  const paneRealm = realm(paneWindow, paneDocument, ORIGIN + "/projects/p/?workbenchPane=pane-1");
-  (vm.runInContext(`${served(CONTEXT_ACTIONS_FACTORY_SCRIPT)}\nglobalThis.factory`, paneRealm) as (host: unknown) => unknown)(
+  const paneDocument = { ...doc(paneDoc, { matches: (selector: string) => selector === "[data-side-view]" }), querySelectorAll: () => [] };
+  const paneRealm = realm(paneWindow, paneDocument, ORIGIN + "/projects/p/side/notes/list");
+  (vm.runInContext(`${served(CONTEXT_PANE_FACTORY_SCRIPT)}\nglobalThis.factory`, paneRealm) as (host: unknown) => unknown)(
     { translate: (text: string) => text, route: (path: string) => path, showToast() {}, paneMessages: vm.runInContext(PANE_MESSAGES_SCRIPT, paneRealm) });
   const settle = async () => { for (let round = 0; round < 10; round += 1) { await new Promise(resolve => setImmediate(resolve)); timers.splice(0).forEach(fn => fn()); } };
   const focus = { context_id: "ctx-1", plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", activity: "selecting", granularity: "range",
@@ -449,6 +465,8 @@ for (const { name, title } of TITLES) {
       const held = strip.files[0] as { title: string; text: string; object?: Record<string, unknown>; source?: Record<string, unknown> };
       checkMaterial(held, title);
       assert.deepEqual(held.object, { kind: "pages_document", id: "doc-1", title }, "the object the entry named stays");
+      assert.deepEqual(strip.flights, [{ type: "molis-work:transfer-animate", detail: { to: { kind: "assistant-composer" }, count: 1 } }],
+        "what was brought flies into the composer");
     });
   }
   test(`BL-976 the pane's 「交给助理」 brings the selection in with a readable title, ${name}`, async t => {
@@ -475,7 +493,9 @@ test("BL-976 two pages and objects with identical long prefixes keep their names
     const message_id = "page-message-".repeat(19) + (suffix === "甲" ? "a" : "b");
     const message = strip.tidy({ message_id, source, object, materials, purpose: "delegate", text: "send" });
     assert.ok(message);
-    strip.bring(message);
+    let filled: string | undefined;
+    await strip.take(message, (text: string) => { filled = text; });
+    assert.equal(filled, message.text);
     const file = strip.files.at(-1)!;
     assert.deepEqual(file.source, source);
     assert.deepEqual(file.object, object);
@@ -523,22 +543,20 @@ test("U-LIM a card with more passages than one Send carries, or an empty one, is
   await assert.rejects(place({ ...body, card: { ...card, materials: many } }), (error: unknown) => (error as { code?: string }).code === "assistant.invalid");
   const { card: placed } = await place({ ...body, card: { ...card, materials: many.slice(0, most) } }) as PlacedCard;
   assert.equal(placed.materials?.length, most, "exactly one Send's worth is placed");
-  await assert.rejects(place({ ...body, card: { ...card, materials: [{ title: "空", text: " \n\t " }] } }), (error: unknown) => (error as { code?: string }).code === "assistant.invalid" && /选中的内容是空的/.test(String((error as Error).message)));
+  await assert.rejects(place({ ...body, card: { ...card, materials: [{ title: "空", text: " \n\t " }] } }), { code: "assistant.invalid", text_key: "workbench.assistant.error.card-selection" });
 });
 
-/** The composer's upload as the workbench page serves it (assistant-attachments.ts, joined into the island), on a stub Host. */
+/** The composer's upload with a stub Host. */
 function composerUpload(host: (path: string, body: Record<string, unknown>) => unknown) {
-  const open = "const upload = (", close = ")({ readText, api });";
-  const from = ISLAND.indexOf(open), to = ISLAND.indexOf(close, from);
-  assert.ok(from > 0 && to > from, "the island still joins in the composer's upload");
   const asked: Array<{ path: string; body: Record<string, unknown> }> = [];
   let ids = 0;
   class FileReader { result = ""; onload = () => {}; onerror = () => {}; error = null;
     readAsDataURL(file: Blob) { void file.arrayBuffer().then(bytes => { this.result = "data:;base64," + Buffer.from(bytes).toString("base64"); this.onload(); }); } }
-  const factory = new Function("FileReader", "crypto", "globalThis", `return (${ISLAND.slice(from + open.length, to)});`)(FileReader, { randomUUID: () => `u${(ids += 1)}` }, { t: { text: pageText("zh") } });
+  const { createAttachments } = assistantModule("attachments", { FileReader, crypto: { randomUUID: () => `u${++ids}` }, t: { text: pageText("zh") } });
   const readText = (key: string, params?: Record<string, { number?: number }>) => key + (params?.count ? `:${params.count.number}` : "");
   const api = async (path: string, _method: string, body: Record<string, unknown>) => { asked.push({ path, body }); return host(path, body); };
-  return { asked, upload: factory({ readText, api }) as { upload(file: File, beside?: unknown[]): Promise<{ state: string; reason?: string; ref?: string; title?: string }>; material(ref: string): { title: string; text: string } | null } };
+  const client = createAttachments({ readText, api });
+  return { asked, upload: { upload: (file: File) => client.upload(file, new AbortController().signal), material: client.material } };
 }
 
 test("the composer validates file types and image byte capacity", async () => {
@@ -547,18 +565,19 @@ test("the composer validates file types and image byte capacity", async () => {
   // Seven pictures and more go with one Send: how many a round takes is the model runtime's to say.
   const pictures: string[] = [];
   for (let index = 0; index < 8; index += 1) {
-    const added = await upload.upload(new File([new Uint8Array(4)], `${index}.png`, { type: "image/png" }), pictures.map(ref => ({ ref })));
+    const added = await upload.upload(new File([new Uint8Array(4)], `${index}.png`, { type: "image/png" }));
     assert.equal(added.state, "attached", `picture ${index + 1} goes`);
     pictures.push(added.ref!);
   }
-  // BLIND-20: OOXML spreadsheets (.xlsx) and presentations (.pptx) go through the Host attachment reader; legacy binary sheets/slides and RTF still guide the user to export.
+  assert.equal(new Set(pictures).size, 8, "every attachment keeps its own reference");
+  // Office files old and new and RTF go through the Host attachment reader; the ones no reader takes still guide the user to export.
   assert.equal((await upload.upload(new File([new Uint8Array(4)], "plan.xlsx", { type: "" }))).state, "attached");
   assert.equal((await upload.upload(new File([new Uint8Array(4)], "deck.pptx", { type: "" }))).state, "attached");
-  assert.deepEqual(await upload.upload(new File([new Uint8Array(4)], "plan.xls", { type: "" })), { state: "failed", reason: "workbench.assistant-attachments.sheet-save-as-csv-or-pdf" });
-  assert.deepEqual(await upload.upload(new File([new Uint8Array(4)], "deck.ppt", { type: "" })), { state: "failed", reason: "workbench.assistant-attachments.document-save-as-pdf-or-text" });
-  assert.deepEqual(await upload.upload(new File([new Uint8Array(4)], "notes.rtf", { type: "" })), { state: "failed", reason: "workbench.assistant-attachments.document-save-as-pdf-or-text" });
-  assert.deepEqual(await upload.upload(new File([new Uint8Array(limits.image_bytes + 1)], "big.png", { type: "image/png" })), { state: "failed", reason: "workbench.assistant-attachments.image-still-over-5-mb" });
-  assert.deepEqual(await upload.upload(new File([new Uint8Array(4)], "photo.heic", { type: "" })), { state: "failed", reason: "workbench.assistant-attachments.only-png-jpeg-gif-web-p-images-can" });
+  for (const name of ["plan.xls", "deck.ppt", "notes.rtf"]) assert.equal((await upload.upload(new File([new Uint8Array(4)], name, { type: "" }))).state, "attached", name);
+  assert.deepEqual(structuredClone(await upload.upload(new File([new Uint8Array(4)], "plan.xlsm", { type: "" }))), { state: "failed", reason: "workbench.assistant-attachments.sheet-save-as-csv-or-pdf" });
+  assert.deepEqual(structuredClone(await upload.upload(new File([new Uint8Array(4)], "deck.key", { type: "" }))), { state: "failed", reason: "workbench.assistant-attachments.document-save-as-pdf-or-text" });
+  assert.deepEqual(structuredClone(await upload.upload(new File([new Uint8Array(limits.image_bytes + 1)], "big.png", { type: "image/png" }))), { state: "failed", reason: "workbench.assistant-attachments.image-still-over-5-mb" });
+  assert.deepEqual(structuredClone(await upload.upload(new File([new Uint8Array(4)], "photo.heic", { type: "" }))), { state: "failed", reason: "workbench.assistant-attachments.only-png-jpeg-gif-web-p-images-can" });
   // A picture the system names no type for is known by its name and goes.
   assert.equal((await upload.upload(new File([new Uint8Array(4)], "shot.png", { type: "" }))).state, "attached");
 });
@@ -575,12 +594,8 @@ test("a file on the composer retains the full filename, Unicode and final paragr
 
 // 决定 91: a page's unsaved draft goes with a Send whole, however long (the frame no longer drops a long page context either).
 test("决定 91 a 100,000-character unsaved draft goes with the Send whole", () => {
-  const begin = ISLAND.indexOf("  const sendMaterials = () => {"), end = ISLAND.indexOf("  const takeMaterials = ", begin);
-  assert.ok(begin > 0 && end > begin, "the island still gathers what a Send carries in sendMaterials");
   const draft = "草稿正文".repeat(25_000);
   const ctx = { plugin_id: "p", unsaved: true, draft_text: draft, object: { kind: "doc", id: "d1", title: "计划" } };
-  const gather = new Function("pageCtx", "pageObject", "files", "curId", "joined", "removed", "readText", "objectKey",
-    `${ISLAND.slice(begin, end)}\nreturn sendMaterials;`)(() => ctx, () => ({ object: ctx.object, included: true }), [], null, new Set(), new Set(),
-    (key: string) => key, () => "doc:d1") as () => Array<{ material_id: string; text?: string }>;
+  const gather: () => Array<{ material_id: string; text?: string }> = assistantMaterials("", ctx).sendMaterials;
   assert.equal(gather().find(item => item.material_id === "draft")?.text, draft);
 });

@@ -1,9 +1,10 @@
 import {ensureStorageSpace,personalStorageSpace} from '@molis-ai/molis-work-storage';
+import { pageText } from "./fixtures/page-text.js";
 import assert from "node:assert/strict";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { once } from "node:events";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve as resolvePath } from "node:path";
 import test, { after, type TestContext } from "node:test";
@@ -14,8 +15,9 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { RuntimeProjectApplicationApi } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { createMcpRuntimeContextHandlers } from "@molis-ai/molis-work-app-mcp";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { LocalMcpServer, LocalProjectDatabase, ProjectDeletionService, createWebCatalogAccess, createMolisWorkLocalHost, installHostUiText, molisWorkHostProjectReference, runWithLocale, type ProjectDeletionPorts } from "@molis-ai/molis-work-app-local-host";
+import { LocalMcpServer, LocalProjectDatabase, ProjectDeletionService, createWebCatalogAccess, createMolisWorkLocalHost, installHostUiText, molisWorkHostProjectReference, type ProjectDeletionPorts } from "@molis-ai/molis-work-app-local-host";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
+import { reserveLoopbackPort } from "../scripts/account-test-port.mjs";
 import { grantProjectTerminal, linkOutputFolder, projectTerminalProbe, startProjectTerminal, type ProjectTerminalProbe } from "./fixtures/project-terminal.js";
 
 /**
@@ -64,7 +66,7 @@ test("the service stops while a terminal of the project is alive, and changes no
   const service = new ProjectDeletionService(withCatalog, ports);
 
   installHostUiText();
-  await assert.rejects(runWithLocale("zh", () => service.deleteProject(home, deletion(project.project_id))), { code: "catalog.project_terminal_live", message: /关闭.*终端/ });
+  await assert.rejects(runWithLocale("zh", () => service.deleteProject(home, deletion(project.project_id))), { code: "catalog.project_terminal_live", text_key: "workbench.project-deletion-service.close-running-terminals-project-before-deleting" });
   assert.deepEqual(ports.released, [], "the runtime is not let go of for a deletion that does not happen");
   assert.equal(existsSync(project.database_path), true);
   assert.equal((await withCatalog({ homeDirectory: home }, catalog => catalog.listProjectDeletions())).length, 0, "no receipt is written");
@@ -300,7 +302,7 @@ test("the MCP tool asks the resident Host: a live terminal stops it (409), and o
   const aliases = () => {
     // The catalog's own connection, as the Host in this process opens it.
     const db = openTestSqlite(join(home, "projects", "catalog.db"), { readonly: true });
-    try { return Number((db.prepare("SELECT COUNT(*) AS count FROM plugin_terminal_panel_aliases WHERE panel_id = ?").get(panelId) as { count: number }).count); }
+    try { return Number((db.prepare("SELECT COUNT(*) AS count FROM terminal_panel_aliases WHERE panel_id = ?").get(panelId) as { count: number }).count); }
     finally { db.close(); }
   };
   assert.equal(aliases(), 2);
@@ -324,7 +326,7 @@ test("the MCP tool asks the resident Host: a live terminal stops it (409), and o
 
   const blocked = await callTool(mcp, "molis_work_v1_project_delete", request);
   assert.equal(blocked.isError, true);
-  assert.match(blocked.content[0]?.text ?? "", /关闭.*终端/);
+  assert.match(blocked.content[0]?.text ?? "", /终端在运行：deletion/);
   assert.match(blocked.content[0]?.text ?? "", /catalog\.project_terminal_live/);
   assert.equal(existsSync(project.database_path), true);
   assert.equal(isOpen(localHost), true, "a refused deletion leaves the resident Host's runtime open");
@@ -368,7 +370,10 @@ test("the settings page and the MCP tool refuse the same live terminal with the 
   const mcpBlocked = await callTool(mcp, "molis_work_v1_project_delete", { project_id: project.project_id, delete_confirmed: true, idempotency_key: "mcp-live-terminal" });
   assert.equal(mcpBlocked.isError, true);
   assert.match(mcpBlocked.content[0]?.text ?? "", /catalog\.project_terminal_live/);
-  assert.match(((await page.json()) as { error: string }).error, /关闭.*终端/);
+  const blocked = await page.json() as { code: string; text_key: string; error: string };
+  assert.equal(blocked.code, "catalog.project_terminal_live");
+  assert.equal(blocked.text_key, "workbench.project-deletion-service.close-running-terminals-project-before-deleting");
+  assert.ok(blocked.error.length > 0 && !blocked.error.includes("{terminals}"), blocked.error);
 
   await closeTerminal();
   assert.equal((await web("page-live-terminal")).status, 200);
@@ -397,11 +402,6 @@ test("RAC-105-A-09: without a resident the forwarding MCP refuses deletion and p
 
 // ---- When the resident Host does not answer, and when its answer is a failure ---------------------------------------------
 
-const freePort = (): Promise<number> => new Promise((resolve, reject) => {
-  const probe = createServer();
-  probe.once("error", reject);
-  probe.listen(0, "127.0.0.1", () => { const { port } = probe.address() as { port: number }; probe.close(() => resolve(port)); });
-});
 /** What a Home keeps once a Host has run in it: the control token stays after the Host has stopped. */
 async function leaveTokenBehind(home: string): Promise<void> {
   await mkdir(join(home, "config"), { recursive: true });
@@ -418,7 +418,8 @@ test("RAC-105-A-09: a stopped Host's token does not permit the forwarding MCP to
   await localHost.withProject(molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id }), () => undefined);
   // The normal state of a Home after Molis Work has run and stopped: the token file is there, nothing listens at the address.
   await leaveTokenBehind(home);
-  const mcp = new LocalMcpServer(withMolisWorkProjectCatalog, "runtime", null, runtimeHost(home), localHost, `http://127.0.0.1:${await freePort()}`);
+  const stopped = await reserveLoopbackPort(); await stopped.release();
+  const mcp = new LocalMcpServer(withMolisWorkProjectCatalog, "runtime", null, runtimeHost(home), localHost, stopped.origin);
   t.after(() => mcp.close());
 
   const deleted = await callTool(mcp, "molis_work_v1_project_delete", { project_id: project.project_id, delete_confirmed: true, idempotency_key: "mcp-stale-token" });
@@ -441,7 +442,7 @@ test("W3-02-G1-01 RAC-105-A-GW-01 real context deletion HTTP and its forwarding 
   const mcp = new LocalMcpServer(withMolisWorkProjectCatalog, "runtime", null, runtimeHost(home), localHost, origin);
   t.after(() => mcp.close());
   try {
-    localHost.closeProject = async () => { throw new ActionError("example.runtime_busy", "运行环境尚未释放", { kind: "conflict", details }); };
+    localHost.closeProject = async () => { throw new ActionError("example.runtime_busy", "运行环境尚未释放", { text_key: "", kind: "conflict", details }); };
     const reply = await fetch(origin + "/api/internal/action-service", { method: "POST", headers: {
       origin, "content-type": "application/json", "x-molis-work-control-token": token, "x-molis-work-idempotency-key": randomUUID(), "x-molis-work-operation": "context.tool",
     }, body: JSON.stringify({ operation: "context.tool", home_id: createHash("sha256").update(resolvePath(home)).digest("hex"), instance_id: localHost.instanceId,
@@ -449,13 +450,15 @@ test("W3-02-G1-01 RAC-105-A-GW-01 real context deletion HTTP and its forwarding 
       protocol: { runtimeSessionId: null, runtimeSessionIdSource: null }, call_id: randomUUID(),
       tool: { name: "molis_work_v1_project_delete", arguments: { project_id: project.project_id, delete_confirmed: true, idempotency_key: "owner-refusal-http" } } }) });
     assert.equal(reply.status, 409);
-    assert.deepEqual(await reply.json(), { error: "运行环境尚未释放", code: "example.runtime_busy", details, instance_id: localHost.instanceId, cache: { kind: "none" } });
+    // The raise's message never reaches the person: the answer carries the shared words for the refusal's kind (conflict).
+    const conflictWords = pageText("zh")("common.error.conflict");
+    assert.deepEqual(await reply.json(), { error: conflictWords, code: "example.runtime_busy", details, instance_id: localHost.instanceId, cache: { kind: "none" } });
     const forwarded = await callTool(mcp, "molis_work_v1_project_delete", {
       project_id: project.project_id, delete_confirmed: true, idempotency_key: "owner-refusal-mcp",
     });
     assert.equal(forwarded.isError, true);
     const text = forwarded.content[0]!.text;
-    assert.deepEqual(JSON.parse(text), { error: "运行环境尚未释放", code: "example.runtime_busy", details });
+    assert.deepEqual(JSON.parse(text), { error: conflictWords, code: "example.runtime_busy", text_key: "common.error.conflict", details });
     assert.deepEqual((await withCatalog({ homeDirectory: home }, catalog => catalog.listProjectDeletions())), []);
     assert.equal(existsSync(project.database_path), true);
   } finally { localHost.closeProject = original; }
@@ -501,7 +504,7 @@ test("a Host of another Home refuses the MCP tool at the control-token gate with
   assert.equal(refused.isError, true, refused.content[0]?.text);
   // The call meets the gate while the MCP lists its tools (the action gateway's client), so it never reaches the deletion request.
   assert.match(refused.content[0]?.text ?? "", /"code":"host\.request_refused"/, "the gate's 403 carries the one opaque refusal code, which the gateway passes on as it is");
-  assert.match(refused.content[0]?.text ?? "", /本地控制请求校验失败/);
+  assert.equal(JSON.parse(refused.content[0]?.text ?? "{}").error, pageText("zh")("common.error.forbidden"), "the gate's refusal reads as the shared forbidden words");
   assert.doesNotMatch(refused.content[0]?.text ?? "", /home_mismatch/, "that code is only reached by a Host whose token matches");
   assert.equal(existsSync(project.database_path), true);
   assert.equal((await withCatalog({ homeDirectory: home }, catalog => catalog.listProjectDeletions())).length, 0, "the MCP process did not go on to delete in its own process");
@@ -571,12 +574,12 @@ test("SSC-23 deleting the default output directory's files with the project wait
   await writeFile(draft, "still being written\n");
   const request = { ...deletion(project.project_id), output_files: "delete" as const };
   const unanswered = recordingPorts();
-  await assert.rejects(new ProjectDeletionService(withCatalog, unanswered).deleteProject(home, request), { code: "catalog.project_storage_invalid", message: /运行状态尚未接入/ });
+  await assert.rejects(new ProjectDeletionService(withCatalog, unanswered).deleteProject(home, request), { code: "catalog.project_storage_invalid", text_key: "workbench.project.error.deletion-pending" });
   let busy = true;
   const asked: string[] = [];
   const ports = { ...recordingPorts(), isProjectBusy(databasePath: string) { asked.push(databasePath); return busy; } };
   const service = new ProjectDeletionService(withCatalog, ports);
-  await assert.rejects(service.deleteProject(home, request), { code: "catalog.project_task_live" });
+  await assert.rejects(service.deleteProject(home, request), { code: "catalog.project_task_live", text_key: "workbench.project-settings-folds.project-still-has-tasks-running-queued-they-may" });
   assert.deepEqual(asked, [project.database_path]);
   assert.deepEqual([...unanswered.released, ...ports.released], [], "the runtime is not let go of for a deletion that does not happen");
   assert.equal(existsSync(project.database_path), true);
@@ -655,6 +658,121 @@ test("P2-6 finalizeExpiredPersonalProject replays committed deletion receipts by
   );
 });
 
+test("BL-mr21 finalizeExpiredPersonalProject rejects active/staged/invalid-proof calls, suppresses sync echo, and enforces authorize fence", async t => {
+  const directory = await mkdtemp(join(tmpdir(), "molis-expired-guards-"));
+  const home = join(directory, "personal");
+  scratchDirectories.push(directory);
+  ensureStorageSpace(home, personalStorageSpace("https://auth.example.test", "work", "alice"));
+  const { catalog, withCatalog } = await deletionCatalog(t, home);
+  const active = await catalog.createProject({ display_name: "活动项目", actor_id: "alice" });
+  const recycled = await catalog.createProject({ display_name: "回收待清理项目", actor_id: "alice" });
+  const staged = await catalog.stageHiddenProject({
+    project_id: `project-${randomUUID()}`,
+    display_name: "复制暂存项目",
+    actor_id: "alice",
+    plugins: [],
+  }, () => {});
+  let released = 0;
+  let revokeOnRelease = false;
+  let current = true;
+  const authorize = () => { if (!current) throw new Error("ACCOUNT_REVOKED"); };
+  const service = new ProjectDeletionService(withCatalog, {
+    isPanelAlive: () => false,
+    isProjectBusy: () => false,
+    async releaseProject() {
+      released++;
+      if (revokeOnRelease) current = false;
+    },
+  });
+
+  // Active (non-recycled) and staged-copy projects must be refused before releasing runtime.
+  await assert.rejects(
+    service.finalizeExpiredPersonalProject(home, {
+      project_id: active.project_id,
+      actor_id: "alice",
+      idempotency_key: "fin-active",
+      server_purged_at: Date.now(),
+    }, { authorize, assertChildrenSettled() {} }),
+    { code: "catalog.project_storage_invalid" },
+  );
+  await assert.rejects(
+    service.finalizeExpiredPersonalProject(home, {
+      project_id: staged.project_id,
+      actor_id: "alice",
+      idempotency_key: "fin-staged",
+      server_purged_at: Date.now(),
+    }, { authorize, assertChildrenSettled() {} }),
+    { code: "catalog.project_storage_invalid" },
+  );
+  assert.equal(released, 0);
+
+  await service.changeRecycled(home, {
+    project_id: recycled.project_id,
+    actor_id: "alice",
+    operation_id: "rec-for-finalize",
+    recycled: true,
+  }, authorize);
+
+  // Invalid server_purged_at values must be refused without releasing runtime.
+  for (const badTs of [0, -1, 1.5, Number.NaN, Number.MAX_SAFE_INTEGER + 1]) {
+    await assert.rejects(
+      service.finalizeExpiredPersonalProject(home, {
+        project_id: recycled.project_id,
+        actor_id: "alice",
+        idempotency_key: `fin-bad-${String(badTs)}`,
+        server_purged_at: badTs,
+      }, { authorize, assertChildrenSettled() {} }),
+      { code: "catalog.project_storage_invalid" },
+    );
+  }
+  assert.equal(released, 1, "only changeRecycled released runtime");
+
+  // Account revocation mid-release must abort before commit and leave project recycled with zero project.restored.
+  revokeOnRelease = true;
+  await assert.rejects(
+    service.finalizeExpiredPersonalProject(home, {
+      project_id: recycled.project_id,
+      actor_id: "alice",
+      idempotency_key: "fin-revoked",
+      server_purged_at: Date.now(),
+    }, { authorize, assertChildrenSettled() {} }),
+    /ACCOUNT_REVOKED/,
+  );
+  revokeOnRelease = false;
+  current = true;
+  assert.equal(catalog.recycle.isRecycled(recycled.project_id), true);
+  assert.equal(existsSync(recycled.database_path), true);
+
+  // Clear pre-existing local catalog change marks so we can verify finalize emits zero sync echo on DELETE FROM projects.
+  const preDb = openTestSqlite(join(home, "projects", "catalog.db"));
+  try {
+    preDb.prepare("DELETE FROM project_catalog_replica_changes WHERE key = ?").run(recycled.project_id);
+  } finally {
+    preDb.close();
+  }
+
+  const finalized = await service.finalizeExpiredPersonalProject(home, {
+    project_id: ` ${recycled.project_id} `,
+    actor_id: "alice",
+    idempotency_key: "fin-valid",
+    server_purged_at: 1_766_000_000_000,
+  }, { authorize, assertChildrenSettled() {} });
+  assert.equal(finalized.replayed, false);
+  assert.equal(finalized.deletion.cleanup_state, "complete");
+  assert.equal(existsSync(recycled.database_path), false);
+  assert.equal(catalog.getProject(active.project_id).display_name, "活动项目");
+
+  const postDb = openTestSqlite(join(home, "projects", "catalog.db"), { readonly: true });
+  try {
+    const echo = postDb.prepare("SELECT COUNT(*) AS n FROM project_catalog_replica_changes WHERE key = ?").get(recycled.project_id) as { n: number };
+    assert.equal(echo.n, 0, "finalizing a server-purged recycled project must not enqueue a catalog delete upload echo");
+    const restored = postDb.prepare("SELECT COUNT(*) AS n FROM project_events WHERE project_id = ? AND type = 'project.restored'").get(recycled.project_id) as { n: number };
+    assert.equal(restored.n, 0, "finalizing must never emit project.restored");
+  } finally {
+    postDb.close();
+  }
+});
+
 test("localhost-10 Decision 88 D2 RuntimeProjectApplicationApi omits deleteProject so MCP deletion goes solely through ProjectDeletionService", async () => {
   type RuntimeCatalogHasDeleteProject = "deleteProject" extends keyof RuntimeProjectApplicationApi ? true : false;
   const hasDeleteProject: RuntimeCatalogHasDeleteProject = false;
@@ -680,12 +798,13 @@ test("localhost-10 Decision 88 D2 RuntimeProjectApplicationApi omits deleteProje
     connection: { connection: null, explicit: false, observe: () => "current", clear: () => { cleared++; }, accept: () => undefined },
     requireHost: () => runtimeHost,
     actorFor: () => "runtime:codex",
+    authorizeBinding: () => {},
     presentResolution: async () => "{}",
     deleteProject: async (input) => {
       deletedInputs.push(input);
       return { replayed: false, deletion: { deletion_id: "del-d2", project_id: input.project_id, cleanup_state: "complete" } } as never;
     },
-    createError: (code, message) => new ActionError(code, message),
+    createError: (code, message) => new ActionError(code, message, { text_key: "" }),
   });
 
   const reply = JSON.parse(await handlers.molis_work_v1_project_delete(

@@ -1,15 +1,19 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
-import { homeIntegrationRegistry, withConnectorConnections, createPluginConnectionsPort, pluginSlotScope } from "@molis-ai/molis-work-app-local-host";
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { libraryOriginalUuid } from "@molis-ai/molis-work-module-artifacts";
+import { openAssetBlobStore } from "@molis-ai/molis-work-storage";
+import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
+import {
+  createPluginConnectionsPort, inspectApiConnection, resolveActionAccount, withConnectorConnections, withConnectorProtocols,
+} from "@molis-ai/molis-work-service-connectors";
+import { materialOwner, pluginSlotScope, sourceAccountRequests } from "@molis-ai/molis-work-service-connectors/testing";
 import type { ActionAccount, ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { objectSchema, parsePluginManifest, serviceAction } from "@molis-ai/molis-work-plugin-sdk";
-import { inspectApiConnection, sourceAccountRequests } from "../apps/local-host/dist/connectors/access.js";
-import { resolveActionAccount } from "../apps/local-host/dist/connectors/action-account.js";
-import { materialOwner } from "../apps/local-host/dist/connectors/action-files.js";
-import { withConnectorProtocols } from "../apps/local-host/dist/connectors/store.js";
-import { attachConversationFile, readConversationAttachment } from "../apps/local-host/dist/material-attachments.js";
-import { actionToolReview } from "../horizontal/agent-host/dist/adapters/prologue-action-gateway.js";
+import { attachConversationFile, readConversationAttachment } from "@molis-ai/molis-work-service-materials";
+import { actionToolReview } from "../horizontal/agent-host/dist/adapters/prologue-gateway-review.js";
 import { integrationPackage } from "./fixtures/home-upgrade-source.js";
 import { oauthNetwork } from "./fixtures/oauth-network.js";
 import { connectorControl } from "./fixtures/connector-control.js";
@@ -128,8 +132,10 @@ test("the saved identity reader can still query a shared GraphQL endpoint withou
 });
 
 test("workers read a fixed Linear query, preserve README text and close exactly the GitHub issue reviewed", async t => {
-  const { call, token, host, project, agent, view } = await setup(t);
-  token("linear"); token("huggingface"); token("github"); token("slack");
+  const { home, call, token, host, project, agent, view } = await setup(t);
+  token("linear"); token("huggingface"); token("github");
+  const slack = token("slack");
+  withConnectorProtocols(home, store => store.save({ connectionId: slack, protocol: "token", serviceId: "slack", grantedScopes: ["channels:read"] }));
   const issue = { id: "item", identifier: "DOC-4", title: "Review", url: "https://example.org/issue" };
   const readme = "# Hello\n\n  文本\n";
   let challenge: string | undefined;
@@ -157,8 +163,8 @@ test("workers read a fixed Linear query, preserve README text and close exactly 
   const held = host.prepareActionReview(agent, view(id), input, project.reference);
   const card = actionToolReview(view(id), id, input, held.accountSelection);
   const address = "https://api.github.com/repos/a%20b/project/issues/4";
-  assert.ok(card.summary.includes("Chosen github"));
-  assert.ok(card.fields.some(row => row.value.includes(address)));
+  assert.ok(card.summary_text.some(word => typeof word === "string" && word.includes("Chosen github")));
+  assert.ok(card.fields.some(row => row.value?.includes(address)));
   assert.ok(card.fields.some(row => row.value === '{"state":"closed"}'));
   const reviewed = { ...agent, reviewed_account: held.reviewedAccount };
   await assert.rejects(call(id, { ...input, number: 5 }, reviewed), { code: "actions.offer_changed" });
@@ -222,6 +228,24 @@ test("a person uploads the imported Artifact original, without substituting extr
   assert.deepEqual(sent, []);
   await call("google-drive.file.upload", { file: { version_uuid } });
   assert.deepEqual(sent, ["https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart"]);
+});
+
+test("a person uploads an imported original over 6 MB from the 成果库's own asset of that version, and nothing when it is missing", async t => {
+  const { home, token, call, person, project } = await setup(t);
+  token("google-drive");
+  // The person's own import of a file the Host was given (S-55): over 6 MB, it is kept as the version's own asset (batch 111-3b).
+  const original = "x".repeat(6_000_001), path = join(home, "big.bin");
+  await writeFile(path, original);
+  const { version_uuid, artifact_id } = await call("artifacts.import.file", { source: "file", filename: "big.bin", original_file: { filename: "big.bin", mime: "application/octet-stream" } },
+    { ...person, original_file: { path, install_id: "system.artifacts" } }) as { version_uuid: string; artifact_id: string };
+  const asset = libraryOriginalUuid(project.project_id, version_uuid), kept = openAssetBlobStore(home).record(asset);
+  assert.deepEqual(kept && [kept.owner, kept.object_id, kept.size], ["system.artifacts", artifact_id, original.length]);
+  const sent = oauthNetwork(t, (_url, init) => driveUpload(init, "big.bin", original));
+  await call("google-drive.file.upload", { file: { version_uuid } });
+  assert.deepEqual(sent, ["https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart"]);
+  openAssetBlobStore(home).release("system.artifacts", [asset]);
+  await assert.rejects(call("google-drive.file.upload", { file: { version_uuid } }), { code: "actions.subject_unavailable" });
+  assert.equal(sent.length, 1, "a missing original sends nothing");
 });
 
 test("application tokens stay at the Host, including query credentials, scope refusals and reflected answers", async t => {
@@ -416,8 +440,8 @@ test("upload review binds the selected original and destination metadata to the 
   });
   const held = host.prepareActionReview(caller, view(id), input, project.reference);
   const card = actionToolReview(view(id), id, input, held.accountSelection);
-  assert.ok(card.fields.some(row => row.value.includes(target)));
-  assert.ok(card.fields.some(row => row.value.includes("original.txt") && row.value.includes(metadata.name) && row.value.includes("32")));
+  assert.ok(card.fields.some(row => row.value?.includes(target)));
+  assert.ok(card.fields.some(row => row.value?.includes("original.txt") && row.value?.includes(metadata.name) && row.value?.includes("32")));
   const reviewed = { ...caller, reviewed_account: held.reviewedAccount };
   await assert.rejects(call(id, { ...input, parent: { id: "44" } }, reviewed), { code: "actions.offer_changed" });
   assert.deepEqual(sent, []);
@@ -450,7 +474,7 @@ test("an upgraded JSON POST holds the exact target, static headers, body and pag
   const held = prepare(input);
   const card = actionToolReview(view(id), id, input, held.accountSelection);
   const address = "https://api.notion.com/v1/search";
-  assert.ok(card.fields.some(field => field.value.includes(address) && field.value.includes("notion-version: 2026-12-01")));
+  assert.ok(card.fields.some(field => field.value?.includes(address) && field.value?.includes("notion-version: 2026-12-01")));
   assert.ok(card.fields.some(field => field.value === JSON.stringify(input)));
   await assert.rejects(call(id, input, agent), { code: "service.review_required", text_key: "common.service.review-required" });
   const reviewed = { ...agent, reviewed_account: held.reviewedAccount };
@@ -468,7 +492,7 @@ test("an upgraded JSON POST holds the exact target, static headers, body and pag
   const create = { parent: { page_id: "parent" }, properties: { title: { title: [{ type: "text", text: { content: "Plan" } }] } } };
   const offer = host.prepareActionReview(agent, view(write), create, project.reference);
   const writeCard = actionToolReview(view(write), write, create, offer.accountSelection);
-  assert.ok(writeCard.fields.some(field => field.value.includes("https://api.notion.com/v1/pages") && field.value.includes("notion-version: 2026-12-01")));
+  assert.ok(writeCard.fields.some(field => field.value?.includes("https://api.notion.com/v1/pages") && field.value?.includes("notion-version: 2026-12-01")));
   await call(write, create, { ...agent, reviewed_account: offer.reviewedAccount });
   assert.deepEqual(sent.at(-1), { url: "https://api.notion.com/v1/pages", body: JSON.stringify(create), version: "2026-12-01" });
 });
@@ -487,7 +511,7 @@ test("the same upgraded account requires the exact JSON POST but runs a fixed Gr
   const input = { term: "project" };
   const authority = resolveActionAccount(home, agent, definition, ref, input, host.permissions?.service, () => undefined);
   t.after(() => authority.dispose?.());
-  assert.throws(() => authority.open!({ ...agent, assert_authority_current: authority.assertCurrent }), { code: "service.review_required" });
+  assert.throws(() => authority.open!({ ...agent, beforeEffect: async () => {}, assert_authority_current: authority.assertCurrent }), { code: "service.review_required" });
   const direct = resolveActionAccount(home, person, definition, ref, input, host.permissions?.service, () => undefined);
   t.after(() => direct.dispose?.());
   const port = direct.open!({ ...person, beforeEffect: async () => {}, assert_authority_current: direct.assertCurrent });
@@ -522,7 +546,7 @@ test("Dropbox parameter headers on read and upload are exactly those approved, i
     const card = actionToolReview(view(id), id, input, held.accountSelection);
     const header = held.accountSelection!.delivery!.headers!["Dropbox-API-Arg"]!;
     assert.deepEqual(JSON.parse(header), { path });
-    assert.ok(card.fields.some(field => field.value.includes("Dropbox-API-Arg: " + header)));
+    assert.ok(card.fields.some(field => field.value?.includes("Dropbox-API-Arg: " + header)));
     await assert.rejects(call(id, input, caller), { code: id === "dropbox.file.read" ? "service.review_required" : "service.forbidden" });
     await call(id, input, { ...caller, reviewed_account: held.reviewedAccount });
     assert.deepEqual(argumentsSent.splice(0), [header]);
@@ -532,7 +556,7 @@ test("Dropbox parameter headers on read and upload are exactly those approved, i
 test("S-69 Bitbucket uses only the declared origin and a comment needs its own approval", async t => {
   const { home, token, host, agent, project, view, call } = await setup(t);
   const account = token("bitbucket", "reader@example.org:fixture-secret");
-  withConnectorProtocols(home, store => store.save({ connectionId: account, protocol: "token", serviceId: "bitbucket", grantedScopes: ["pullrequest"] }));
+  withConnectorProtocols(home, store => store.save({ connectionId: account, protocol: "token", serviceId: "bitbucket", grantedScopes: ["pullrequest", "pullrequest:write"] }));
   const id = "bitbucket.pull.comment", input = { workspace: "team", repository: "repo", id: 3, content: { raw: "Reviewed" } };
   const url = "https://api.bitbucket.org/2.0/repositories/team/repo/pullrequests/3/comments";
   const sent = oauthNetwork(t, (_url, init) => {

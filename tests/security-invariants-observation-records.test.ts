@@ -47,7 +47,7 @@ test("S-observation-records 1: only the person and plugins see the report action
   for (const audience of ["agent", "mcp", "workflow"] as const) {
     const caller = person({ audience, principal: simulatedPrincipal(audience, "runtime-1"), actor_id: "runtime-1" });
     assert.deepEqual((await service.discover(caller)).filter(view => view.capability_id === "observation.report"), [], `${audience} does not see it`);
-    await assert.rejects(service.invoke(caller, observationActions.report, facts("agent.x")), (error: unknown) => error instanceof ActionError, `${audience} cannot call it`);
+    await assert.rejects(service.invoke(caller, observationActions.report, facts("agent.x")), { code: "actions.forbidden" }, `${audience} cannot call it`);
   }
 });
 
@@ -60,7 +60,7 @@ test("S-observation-records 2: a person's report without the shell route's crede
   }
   const request = { headers: { "x-molis-work-idempotency-key": "request-1" } };
   // Another page's door issues a real credential for its own request; it is still not the shell's.
-  const pluginPage = webEntryDoor<null>("plugin-page:notes", () => "notes page only");
+  const pluginPage = webEntryDoor<null>("plugin-page:notes");
   await assert.rejects(pluginPage.invoke({ host, request, entry: null }, observationActions.report, facts("ui.stage")),
     refused("actions.forbidden"), "another page's credential");
   assert.deepEqual(await observationShellDoor.invoke({ host, request, entry: null }, observationActions.report, facts("ui.stage", "notes.made_up")),
@@ -85,7 +85,7 @@ test("S-observation-records 4: a call refused before its handler, or failing onc
     kind: "operation" as const, scope: "home" as const, effect: "local_write" as const, audiences: ["agent" as const], permissions: [], subject_kinds: [], input_schema: schema, output_schema: { type: "object" } } });
   const failing = definition("test.fails"), personOnly = { ...definition("test.person_only"), action: { ...definition("test.person_only").action, audiences: ["user" as const] } };
   service.registerProvider({ provider: { provider_id: "system.test", title: "Test", kind: "system" }, definitions: [failing, personOnly], handlers: [
-    { capability_id: "test.fails", handle: () => { throw new ActionError("actions.forbidden", "revoked mid-way"); } },
+    { capability_id: "test.fails", handle: () => { throw new ActionError("actions.forbidden", "revoked mid-way", { text_key: "" }); } },
     { capability_id: "test.person_only", handle: () => ({}) },
   ] });
   const agent = person({ audience: "agent", principal: { kind: "assistant" }, actor_id: "agent-1" });
@@ -267,11 +267,13 @@ test("S-observation-records 9: disabled or disallowed observation uses immediate
 
   await assert.rejects(service.invoke(agentInA, observationActions.recordsQuery, { use: "lookback" }), refused("observation.forbidden"), "non-person lookback");
   await assert.rejects(service.invoke(agentInA, observationActions.coverageGet, { use: "lookback" }), refused("observation.forbidden"), "non-person lookback coverage");
-  for (const disabledUse of ["upload", "export"] as const) {
-    await assert.rejects(service.invoke(person({ project_id: "proj-a" }), observationActions.recordsQuery, { use: disabledUse }), refused("observation.use_disabled"), `person ${disabledUse}`);
-    await assert.rejects(service.invoke(agentInA, observationActions.recordsQuery, { use: disabledUse }), refused("observation.use_disabled"), `agent ${disabledUse}`);
-    await assert.rejects(service.invoke(agentInA, observationActions.coverageGet, { use: disabledUse }), refused("observation.use_disabled"), `agent ${disabledUse} coverage`);
-  }
+  await assert.rejects(service.invoke(person({ project_id: "proj-a" }), observationActions.recordsQuery, { use: "export" }), refused("observation.use_disabled"), "person export");
+  await assert.rejects(service.invoke(agentInA, observationActions.recordsQuery, { use: "export" }), refused("observation.use_disabled"), "agent export");
+  await assert.rejects(service.invoke(agentInA, observationActions.coverageGet, { use: "export" }), refused("observation.use_disabled"), "agent export coverage");
+  // The removed "upload" use is rejected at schema validation for every caller.
+  await assert.rejects(service.invoke(person({ project_id: "proj-a" }), observationActions.recordsQuery, { use: "upload" as never }), refused("actions.input_invalid"), "person upload");
+  await assert.rejects(service.invoke(agentInA, observationActions.recordsQuery, { use: "upload" as never }), refused("actions.input_invalid"), "agent upload");
+  await assert.rejects(service.invoke(agentInA, observationActions.coverageGet, { use: "upload" as never }), refused("actions.input_invalid"), "agent upload coverage");
 
   const assistantList = await service.invoke(agentInA, observationActions.recordsQuery, { use: "assistant" });
   assert.ok(assistantList.records.every(record => record.source_class === "real"), "assistant sees real records only");
@@ -314,7 +316,9 @@ test("S-observation-records 10: management actions and /api/observation routes r
     const discovered = new Set((await service.discover(caller)).map(view => view.capability_id));
     for (const [action, input] of management) {
       assert.ok(!discovered.has(action.capability_id), `${audience} does not discover ${action.capability_id}`);
-      await assert.rejects(service.invoke(caller, action as never, input as never), (error: unknown) => error instanceof ActionError, `${audience} refused ${action.capability_id}`);
+      await assert.rejects(service.invoke(caller, action as never, input as never),
+        (error: unknown) => error instanceof ActionError && (error.code === "actions.forbidden" || error.code === "observation.forbidden"),
+        `${audience} refused ${action.capability_id}`);
     }
   }
   const delegated = person({ delegated_by: "7dbf91a7-59c1-407d-97e9-67ad0b76db20" });
@@ -333,7 +337,9 @@ test("S-observation-records 10: management actions and /api/observation routes r
     for (const [action, input] of prefCalls) {
       const view = discovered.find(entry => entry.capability_id === action.capability_id);
       assert.ok(!view || !view.availability.available, `${audience} does not see ${action.capability_id} as available`);
-      await assert.rejects(service.invoke(caller, action as never, input as never), (error: unknown) => error instanceof ActionError, `${audience} refused ${action.capability_id}`);
+      await assert.rejects(service.invoke(caller, action as never, input as never),
+        (error: unknown) => error instanceof ActionError && (error.code === "actions.forbidden" || error.code === "observation.forbidden"),
+        `${audience} refused ${action.capability_id}`);
     }
   }
   for (const [label, badUser] of [
@@ -401,7 +407,9 @@ test("S-observation-records 11: evaluation hold actions enforce person-only acce
     const discovered = new Set((await service.discover(caller)).map(view => view.capability_id));
     for (const [action, input] of holdCalls) {
       assert.ok(!discovered.has(action.capability_id), `${audience} does not discover ${action.capability_id}`);
-      await assert.rejects(service.invoke(caller, action as never, input as never), (error: unknown) => error instanceof ActionError, `${audience} refused ${action.capability_id}`);
+      await assert.rejects(service.invoke(caller, action as never, input as never),
+        (error: unknown) => error instanceof ActionError && (error.code === "actions.forbidden" || error.code === "observation.forbidden"),
+        `${audience} refused ${action.capability_id}`);
     }
   }
   const delegated = person({ delegated_by: "7dbf91a7-59c1-407d-97e9-67ad0b76db20" });
@@ -601,10 +609,10 @@ test("P0-03 observation access enforces isDirectHuman across management, use, sc
   const recHome = all.find(r => r.project_id === null)!.record_id;
 
   for (const [label, indirect] of [
-    ["scene_binding", person({ project_id: "proj-a", scene_binding: { scene_id: "s1", binding_id: "b1" } })],
+    ["judgment_use", person({ project_id: "proj-a", judgment_use: { use_id: "s1" } })],
     ["plugin principal on user audience", person({ project_id: "proj-a", principal: { kind: "plugin", plugin_uuid: UNNAMED_TEST_PLUGIN } })],
     ["calling_plugin_uuid", person({ project_id: "proj-a", calling_plugin_uuid: UNNAMED_TEST_PLUGIN })],
-    ["host_plugin", person({ project_id: "proj-a", host_plugin: { plugin_id: UNNAMED_TEST_PLUGIN, install_id: "inst-1" } })],
+    ["host_plugin", person({ project_id: "proj-a", host_plugin: { plugin_id: UNNAMED_TEST_PLUGIN, install_id: "inst-1", actor_id: `plugin:${UNNAMED_TEST_PLUGIN}`, project_id: "proj-a", declaration: { manifest: {} as never }, assertActive: () => {} } })],
     ["delegated_by", person({ project_id: "proj-a", delegated_by: UNNAMED_TEST_PLUGIN })],
   ] as const) {
     // Management actions require direct human.
@@ -644,7 +652,7 @@ test("P1-25 observation records redact secrets in subjects, conditions, stage, a
         platform_version: "forged-9.9.9",
         model: { provider: "custom", model_id: `model-${stripeSecret}` },
         tools: [`tool-${ghSecret}`],
-        prompts: [{ key: `prompt-${npmSecret}`, version: `ver-${stripeSecret}` }],
+        prompts: [{ key: `prompt-${npmSecret}`, hash: `ver-${stripeSecret}` }],
         plugin: { id: `plug-${hfSecret}` },
       } as never,
     }],

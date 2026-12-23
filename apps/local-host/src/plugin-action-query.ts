@@ -1,12 +1,31 @@
-import { artifactReadCallers } from "./plugin-callers.js";
+import { AsyncResource } from "node:async_hooks";
+import { type ActionCallContext, type ActionClient, ActionError, type ActionReference, type ActionView, delegationPersonEntry, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { ActionError, delegationPersonEntry, requireSynchronous, type ActionCallContext, type ActionClient, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { pluginPrincipalCall } from "@molis-ai/molis-work-kernel";
-import { currentPluginAction, inPluginInstance, enclosingPluginsOf, pluginHoldsNow } from "@molis-ai/molis-work-plugin-runtime";
-import { carries } from "./plugin-service-permissions.js";
-import { pluginActionProvider } from "./plugin-action-provider.js";
-import { activeLocale } from "./web-locale.js";
+import { callFieldsFor } from "@molis-ai/molis-work-contracts/platform/action-call-fields";
+import type { PluginActionDirectory, PluginExecutionControl, PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { activeLocale } from "@molis-ai/molis-work-host-base";
+import { assertActionInput, pluginPrincipalCall } from "@molis-ai/molis-work-kernel";
+import { assertCapturedPluginActionCurrent, currentPluginAction, currentPluginInvocation, enclosingPluginsOf, inPluginInstance, pluginHoldsNow, pluginInvocationReadOnly } from "@molis-ai/molis-work-plugin-runtime";
+import { assertPluginConsentActionEntry } from "./installed-plugin-consent-actions.js";
+import { type HostActionClient, resolveForCall } from "./local-host-project-line.js";
+import { artifactReadCallers, carriedPermissions, carries, routedPluginCaller } from "./plugin-callers.js";
+
+/** Resolve the provider from this caller's real project directory, then pin that exact owner for the invocation. */
+export async function pluginActionProvider(client: HostActionClient, caller: ActionCallContext, reference: ActionReference): Promise<string> {
+  return (await pluginActionView(client, caller, reference)).provider.provider_id;
+}
+
+/** Resolve this call's target so a disabled installation can give its refusal even after its offer is withdrawn. */
+export async function pluginActionView(client: HostActionClient, caller: ActionCallContext, reference: ActionReference): Promise<ActionView> {
+  caller.signal?.throwIfAborted();
+  assertPluginConsentActionEntry(caller, reference);
+  const view = await resolveForCall(client, caller, reference);
+  caller.signal?.throwIfAborted();
+  if (!view || (reference.provider_id && view.provider.provider_id !== reference.provider_id)) {
+    throw new ActionError("actions.dependency_missing", "Action or version not registered in the project", { text_key: "workbench.capabilities.capability-selection-unavailable" });
+  }
+  return view;
+}
 
 /**
  * A provider id is only ever matched exactly against the directory, so every id the platform makes must pass here, and none follows one
@@ -21,48 +40,9 @@ export function checkedReference(reference: ActionReference): ActionReference {
   const ref = { capability_id: reference?.capability_id, ...(reference?.provider_id !== undefined ? { provider_id: reference.provider_id } : {}) };
   if (typeof ref.capability_id !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9_.:-]*$/u.test(ref.capability_id)
     || ref.provider_id !== undefined && !providerId(ref.provider_id)) {
-    throw new ActionError("actions.reference_invalid", "查询引用需要有效的动作和提供方");
+    throw new ActionError("actions.reference_invalid", "Query reference lacks a valid action or provider", { text_key: "common.error.invalid" });
   }
   return ref;
-}
-
-/**
- * Hop-scoped Host-issued trust fields that belong solely to the outer call and must never ride along into
- * a plugin's nested query or delegated action call (F-hc2-10).
- */
-const HOP_SCOPED_CALLER_FIELDS = [
-  "acting_for",
-  "memory_session",
-  "memory_operation_id",
-  "memory_read_mode",
-  "memory_context_selection",
-  "assert_memory_sources_current",
-  "runtime_memory",
-  "original_file",
-  "original_input",
-  "named_skills",
-  "skill_round",
-  "stage_scene_metadata",
-  "subject_state_capture",
-  "calling_plugin_uuid",
-  "calling_install_id",
-  "direct_person_entry",
-  "assistant_reply",
-  "delegated_action",
-  "retain_background_authority",
-  "on_progress",
-  "scene_binding",
-  "provideSubjectState",
-  "current_action",
-  "parent_action",
-  "beforeEffect",
-  "retainAuthority",
-  "retainBackgroundAuthority",
-] as const;
-
-export function stripPluginDelegatedFields<T extends object>(caller: T): T {
-  for (const key of HOP_SCOPED_CALLER_FIELDS) Reflect.deleteProperty(caller, key);
-  return caller;
 }
 
 /** Delegate a query under the active caller, with the source installation's additional restrictions. */
@@ -70,8 +50,8 @@ export async function invokePluginQuery<Output>(context: PluginStartContext, man
   options: { client: ActionClient; project_id?: string; assertActive(): void; pluginCaller: HostPluginCaller }, reference: ActionReference, input: unknown): Promise<Output> {
   const ref = checkedReference(reference);
   const scope = currentPluginAction();
-  if (!scope || !inPluginInstance(scope, context) || !scope.caller.retainAuthority) throw new ActionError("actions.forbidden", "查询委托只能由本插件正在执行的动作发起");
-  if (options.project_id !== undefined && scope.caller.project_id !== options.project_id) throw new ActionError("actions.scope_mismatch", "查询所在的项目与插件实例不一致");
+  if (!scope || !inPluginInstance(scope, context) || !scope.caller.retainAuthority) throw new ActionError("actions.forbidden", "Query delegation requires an active call from this instance", { text_key: "common.error.forbidden" });
+  if (options.project_id !== undefined && scope.caller.project_id !== options.project_id) throw new ActionError("actions.scope_mismatch", "Query project does not match the plugin instance", { text_key: "common.error.forbidden" });
   const original = scope.caller, declared = new Set(manifest.permissions.map(item => item.permission));
   // A plugin calling as itself makes the query as a new call of its own (113 P 0a): to the exact provider pinned below and decided by the Host's
   // permission service, as its direct call is, not by the outer call's list or the permission strings the target lists.
@@ -82,13 +62,13 @@ export async function invokePluginQuery<Output>(context: PluginStartContext, man
     options.assertActive();
     if (!own) for (const permission of permissions) used.add(permission);
     for (const permission of used) {
-      if (!declared.has(permission)) throw new ActionError("actions.forbidden", "插件没有声明查询所需权限");
+      if (!declared.has(permission)) throw new ActionError("actions.forbidden", "Plugin did not declare the required query permission", { text_key: "common.error.forbidden" });
       context.requireGrant(permission);
     }
     requireSynchronous(original.assert_authority_current?.());
   };
   const check = async () => { source(); await original.beforeEffect(); source(); };
-  const inherited: ActionCallContext = stripPluginDelegatedFields({ ...original });
+  const inherited: ActionCallContext = callFieldsFor<ActionCallContext>(original, "nested");
   if (own) Reflect.deleteProperty(inherited, "allowed_actions");
   if (original.audience !== "plugin") {
     Reflect.deleteProperty(inherited, "plugin_install_id");
@@ -110,4 +90,72 @@ export async function invokePluginQuery<Output>(context: PluginStartContext, man
   const result = await options.client.invoke(caller, pinned, input);
   await retained(); await check(); retained.assertCurrent(); source();
   return result as Output;
+}
+
+/** Dynamic discovery never borrows the user's permissions or widens the plugin audience. */
+export function pluginActionDependencies(context: PluginStartContext, manifest: PluginManifest,
+  options: { client: ActionClient; project_id?: string; assertActive(): void; pluginCaller: HostPluginCaller;
+    /** Keeps another plugin of this partition running until released, starting it when it is asleep. */
+    startPeer?(pluginId: string): Promise<{ release(): void } | undefined> }): PluginActionDirectory | undefined {
+  const permission = "actions:invoke";
+  if (!manifest.permissions.some(item => item.permission === permission)) return undefined;
+  const invocation = (control?: PluginExecutionControl) => {
+    const scope = currentPluginInvocation();
+    // A nested target runs under its own installation. The originating plugin's checks still use its own services.
+    // What the target needs of this plugin is the Host's permission service, asked by the ActionService (batch 113 P 0a); this
+    // checks only that the installation still holds this service and that the call it is made in is still current.
+    const check = AsyncResource.bind((_reference?: ActionReference) => {
+      options.assertActive(); context.requireGrant(permission);
+      if (!scope || !inPluginInstance(scope, context) || options.project_id !== undefined && scope.caller.project_id !== options.project_id) {
+        throw new ActionError("actions.forbidden", "Dynamic actions require an action or job of this installation", { text_key: "common.error.forbidden" });
+      }
+      assertCapturedPluginActionCurrent(scope, context);
+      control?.signal?.throwIfAborted(); requireSynchronous(control?.assert_authority_current?.());
+    });
+    check();
+    const caller: ActionCallContext = { actor_id: options.pluginCaller.actor_id, project_id: scope!.caller.project_id,
+      audience: "plugin", principal: { kind: "plugin", plugin_uuid: options.pluginCaller.plugin_id }, permissions: carriedPermissions(context.grants, permission => pluginHoldsNow(context, permission)), plugin_install_id: context.install_id, locale: activeLocale() ?? undefined,
+      // The plugins the call it is made in passes through are asked too (C-11, 统筹 12-05 security review): a dependency does not lend this
+      // plugin's holding, or what the person left on for it, to the plugin that called it.
+      ...enclosingPluginsOf(scope!.caller, options.pluginCaller.plugin_id), ...artifactReadCallers(scope!.caller, options.pluginCaller),
+      host_plugin: routedPluginCaller(options.pluginCaller, scope!.caller.project_id), context_reader: scope!.caller.context_reader,
+      signal: scope!.signal && control?.signal ? AbortSignal.any([scope!.signal, control.signal]) : control?.signal ?? scope!.signal,
+      query_only: pluginInvocationReadOnly(scope) || control?.query_only,
+      validate_authority: AsyncResource.bind(async (reference) => { check(reference); await control?.beforeEffect(); check(reference); }),
+      validate_permissions: async () => { check(); }, assert_authority_current: check };
+    return { caller, check };
+  };
+  return Object.freeze({
+    discover: async (of?: { readonly plugin_id: string }) => {
+      const { caller, check } = invocation();
+      const peer = of && await options.startPeer?.(of.plugin_id);
+      // Reading an installation's callable contracts does not execute them. A query may show a future
+      // command in a schedule; invoke below still preserves the original read-only restriction.
+      try {
+        const views = await options.client.discover({ ...caller, query_only: undefined }); check();
+        return of ? views.filter(view => view.provider.plugin_id === of.plugin_id) : views;
+      } finally { peer?.release(); }
+    },
+    discoverOne: async (reference: ActionReference) => {
+      const { caller, check } = invocation(), ref = checkedReference(reference);
+      const view = await options.client.discoverOne({ ...caller, query_only: undefined }, ref);
+      check();
+      return view;
+    },
+    invoke: async <Output>(reference: ActionReference, input: unknown, control?: PluginExecutionControl) => {
+      const { caller, check } = invocation(control), referenceValue = checkedReference(reference);
+      const view = await pluginActionView(options.client, caller, referenceValue); check(referenceValue);
+      // It stays up for as long as this call runs, whoever else uses it.
+      const peer = view.provider.plugin_id && view.provider.plugin_id !== manifest.plugin_uuid ? await options.startPeer?.(view.provider.plugin_id) : undefined;
+      try {
+        const result = await options.client.invoke(caller, { ...referenceValue, provider_id: view.provider.provider_id }, input);
+        check(referenceValue); return result as Output;
+      } finally { peer?.release(); }
+    },
+    check: async (reference: ActionReference, input: unknown) => {
+      const { caller, check } = invocation(), ref = checkedReference(reference);
+      const view = await pluginActionView(options.client, caller, ref); check(ref);
+      assertActionInput(view.action.input_schema, input);
+    },
+  });
 }

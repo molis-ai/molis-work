@@ -290,7 +290,7 @@ test("S-18 C-09 on the Runtime's own write path (the adapter's own Runtime, over
   // The Runtime the adapter builds (`createNodeRuntime`, prologue-node.ts): given the effects, it runs on their `runtimeHost` and `storageGuard`.
   const none = () => undefined;
   const runtime: TestRuntime = await createNodeRuntime({ app } as never, effects, async () => {}, none, { forRun: none, onAdmitted: async () => {} } as never, {} as never, { authority: undefined } as never,
-    new Set() as never, { current: none } as never, () => false, () => false) as never;
+    new Set() as never, { current: none } as never, () => false, () => false, async () => ({ status: "met" as const })) as never;
   const stored = async () => {
     const records = (await nodeHost.storage.list({ kind: `${app.appId}~taskboards` })).records.filter((record: { tombstoned?: boolean; hasSecureBody?: boolean }) => !record.tombstoned && record.hasSecureBody);
     return (await Promise.all(records.map((record: { kind: string; id: string }) => nodeHost.storage.readSecure(record)))).map(bytes => new TextDecoder().decode(bytes));
@@ -327,8 +327,20 @@ test("S-18 C-09 the Runtime is given only the effects' own host: the bare Node h
   const spread: RuntimeEffects = { ...effects, runtimeHost: realHost };
   // @ts-expect-error the effects' own host with the bare host's storage put back in
   const swapped: RuntimeEffects = { ...effects, runtimeHost: { ...effects.runtimeHost, storage: realHost.storage } };
+  // A shallow copy keeps the compile-time symbol mark; the runtime WeakSet brand check still refuses it.
+  const copied: RuntimeEffects = { ...effects, runtimeHost: { ...effects.runtimeHost, storage: { ...effects.runtimeHost.storage } } };
   // What the types keep apart is real: the effects' host judges its writes in its own storage, not the bare host's.
   assert.notEqual(effects.runtimeHost.storage, realHost.storage);
   for (const wrong of [byHand, spread, swapped]) assert.equal(wrong.runtimeHost.storage, realHost.storage);
+  assert.notEqual(copied.runtimeHost.storage, effects.runtimeHost.storage);
+  const none = () => undefined;
+  const app = { appId: "5b2f0f53-3d5e-4f0e-9c55-0d7b6a8e2c11", appVersion: "1.0.0" };
+  for (const wrong of [byHand, spread, swapped, copied]) {
+    assert.throws(
+      () => createNodeRuntime({ app } as never, wrong, async () => {}, none, { forRun: none, onAdmitted: async () => {} } as never, {} as never, { authority: undefined } as never,
+        new Set() as never, { current: none } as never, () => false, () => false, async () => ({ status: "met" as const })),
+      { code: "agent.delegation_invalid", message: /prologueEffects/ },
+    );
+  }
   effects.close();
 });

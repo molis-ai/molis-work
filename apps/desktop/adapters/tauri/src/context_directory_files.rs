@@ -118,6 +118,13 @@ fn file_skip_reason(name: &str) -> Option<&'static str> {
 fn skipped_file(name: &str) -> bool {
     file_skip_reason(name).is_some()
 }
+/// Whether an open folder or file lies at a C-03 credential path. A name alone cannot tell for an entry of several segments, such as
+/// `credentials` in a granted `~/.config/git`.
+fn at_credential_path(folder: Option<&Path>, name: &str) -> bool {
+    folder.is_some_and(|folder| {
+        crate::sensitive_path::is_credential_path(&folder.join(name).to_string_lossy())
+    })
+}
 fn modified_ms(seconds: i64, nanos: i64) -> u64 {
     (i128::from(seconds) * 1000 + i128::from(nanos) / 1_000_000).max(0) as u64
 }
@@ -394,6 +401,7 @@ fn scan(directory: &File, prefix: &str, depth: usize, output: &mut Scan<'_>) -> 
         }
     }
     raw_entries.sort_unstable_by(|left, right| left.0.cmp(&right.0));
+    let folder = fd_canonical_path(directory);
     for (raw_name, d_type) in raw_entries {
         if output.cancel.load(Ordering::Relaxed) {
             output.cancelled = true;
@@ -519,7 +527,9 @@ fn scan(directory: &File, prefix: &str, depth: usize, output: &mut Scan<'_>) -> 
             }
             libc::S_IFREG => {
                 if !skipping_prior {
-                    match file_skip_reason(name) {
+                    match file_skip_reason(name)
+                        .or_else(|| at_credential_path(folder.as_deref(), name).then_some("secret"))
+                    {
                         Some(reason) => output.record_skipped_file(name, reason),
                         None => {
                             let modified_ms = modified_ms(info.st_mtime, info.st_mtime_nsec);
@@ -702,7 +712,11 @@ fn open_checked_with_homes(
             return Err(text(words::FOLDER_FILES_HIDDEN_FOLDERS_ARENT_INCLUDED).into());
         }
     }
-    let file = open_child(&parent, components[components.len() - 1], false)?;
+    let name = components[components.len() - 1];
+    if at_credential_path(fd_canonical_path(&parent).as_deref(), name) {
+        return Err(text(words::FOLDER_FILES_SAFETY_APP_DATA_SENSITIVE_KEY).into());
+    }
+    let file = open_child(&parent, name, false)?;
     let before = file
         .metadata()
         .map_err(|_| text(words::FOLDER_FILES_COULDNT_CHECK_FILE_STATUS))?;
@@ -725,6 +739,40 @@ fn open_checked_with_homes(
         return Err(text(words::FOLDER_FILES_FILE_CHANGED_AFTER_PREVIEW_REFRESH).into());
     }
     Ok((file, before))
+}
+
+/// Encodes a streaming upload as HTTP/1.1 chunks so the terminal `0\r\n\r\n` chunk is emitted only
+/// when `finish()` is called after post-read metadata verification succeeds.
+pub(crate) struct ChunkedSink<'a, W: Write> {
+    inner: &'a mut W,
+}
+
+impl<'a, W: Write> ChunkedSink<'a, W> {
+    pub(crate) fn new(inner: &'a mut W) -> Self {
+        Self { inner }
+    }
+
+    pub(crate) fn finish(self) -> std::io::Result<()> {
+        self.inner.write_all(b"0\r\n\r\n")?;
+        self.inner.flush()
+    }
+}
+
+impl<W: Write> Write for ChunkedSink<'_, W> {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        if buf.is_empty() {
+            return Ok(0);
+        }
+        let header = format!("{:x}\r\n", buf.len());
+        self.inner.write_all(header.as_bytes())?;
+        self.inner.write_all(buf)?;
+        self.inner.write_all(b"\r\n")?;
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.inner.flush()
+    }
 }
 
 /// One chosen file, checked against its preview, written to `sink` piece by piece as it is read (any size, never whole in memory;
@@ -874,7 +922,7 @@ mod tests {
             "demo.mp4",
             "bundle.zip",
             "app.wasm",
-            "old.xls",
+            "budget.numbers",
             "credentials.json",
             "service-account-prod.json",
             "service_account.json",
@@ -1281,6 +1329,43 @@ mod tests {
     }
 
     #[test]
+    fn c03_granted_folder_leaves_out_credential_entries_of_several_segments() {
+        let fixture = Fixture::new();
+        // The grant is `.config/git` itself: not hidden by its own name, and the file inside is named only `credentials`.
+        let git = fixture.0.join(".config").join("git");
+        std::fs::create_dir_all(&git).unwrap();
+        std::fs::write(git.join("credentials"), "https://me:password@host").unwrap();
+        std::fs::write(git.join("attributes"), "*.md text").unwrap();
+        let root = open_root(&git).unwrap();
+        let listed = preview(&root, 0).unwrap();
+        let paths: Vec<&str> = listed.files.iter().map(|f| f.path.as_str()).collect();
+        assert_eq!(paths, ["attributes"]);
+        assert_eq!(listed.skipped_reasons.unwrap().secret, 1);
+        // A preview made up for the file is refused too.
+        let info = std::fs::metadata(git.join("credentials")).unwrap();
+        let crafted = FilePreview {
+            path: "credentials".into(),
+            size: info.len(),
+            modified_ms: modified_ms(info.mtime(), info.mtime_nsec()),
+            identity: format!(
+                "{}:{}:{}:{}:{}:{}",
+                info.dev(),
+                info.ino(),
+                info.mtime(),
+                info.mtime_nsec(),
+                info.ctime(),
+                info.ctime_nsec()
+            ),
+        };
+        let mut sent = Vec::new();
+        assert!(matches!(
+            stream_one(&root, &crafted, &mut sent),
+            Err(StreamFailure::File(_))
+        ));
+        assert!(sent.is_empty());
+    }
+
+    #[test]
     fn p1_27_subdirectory_scan_and_stream_exclude_non_hidden_molis_home_and_dot_molis_work() {
         let fixture = Fixture::new();
         // Non-hidden active MOLIS_WORK_HOME placed directly inside the scanned folder.
@@ -1399,5 +1484,24 @@ mod tests {
                 .all(|f| !f.path.starts_with("molis-data-home/")),
             "case-variant MOLIS_WORK_HOME must also be excluded on macOS"
         );
+    }
+
+    #[test]
+    fn p2_28_chunked_sink_omits_terminal_chunk_until_finish() {
+        let mut wire = Vec::new();
+        {
+            let mut sink = ChunkedSink::new(&mut wire);
+            sink.write_all(b"hello").unwrap();
+            sink.write_all(b"").unwrap();
+            sink.write_all(b"world!").unwrap();
+        }
+        assert_eq!(wire, b"5\r\nhello\r\n6\r\nworld!\r\n");
+        assert!(!wire.ends_with(b"0\r\n\r\n"));
+
+        let mut finished = Vec::new();
+        let mut sink = ChunkedSink::new(&mut finished);
+        sink.write_all(b"abc").unwrap();
+        sink.finish().unwrap();
+        assert_eq!(finished, b"3\r\nabc\r\n0\r\n\r\n");
     }
 }

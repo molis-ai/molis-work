@@ -6,7 +6,9 @@ import test, { type TestContext } from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ProjectRecord } from "@molis-ai/molis-work-contracts/modules/projects";
 import { withCallId } from "@molis-ai/molis-work-kernel";
-import { captureHostLog, MolisWorkUninstallService, MolisWorkWebServiceManager, RuntimeIntegrationService, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
+import type { MolisWorkUninstallService } from "@molis-ai/molis-work-service-installer";
+import { hostInstaller } from "@molis-ai/molis-work-app-local-host";
+import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-host-base";
 
 async function fixture(t: TestContext) {
   const directory = await fs.mkdtemp(join(tmpdir(), "molis-work-uninstall-receipt-"));
@@ -18,7 +20,7 @@ async function fixture(t: TestContext) {
   const projects: ProjectRecord[] = [
     { project_id: "user", display_name: "User", database_path: userFile, source: "created", data_class: "user", created_at: "2026-10-24", updated_at: "2026-10-24" },
   ];
-  const primary = new Error("常驻服务停止失败");
+  const primary = new Error("Private service stop failure");
   const privateValue = "private-receipt-material-do-not-log";
   const receiptFailure = Object.assign(new Error(`${privateValue} ${home}/config/uninstall.json`), {
     name: "ReceiptWriteError", code: "EACCES", path: join(home, "config", "uninstall.json"),
@@ -26,15 +28,15 @@ async function fixture(t: TestContext) {
   const state: { deniedWrite: "none" | "initial" | "failed"; removals: number; writes: string[]; beforeRefusal?: string } = {
     deniedWrite: "none", removals: 0, writes: [],
   };
-  const webServiceManager = new MolisWorkWebServiceManager({ homeDirectory: home, userHomeDirectory: directory, platform: "linux" });
+  const webServiceManager = hostInstaller.webService({ homeDirectory: home, userHomeDirectory: directory, platform: "linux" });
   t.mock.method(webServiceManager, "prepare", async () => ({ status: "ready", plan_id: "web-plan-1", detection: { plist_path: join(home, "web.plist"), running: false } }) as never);
   t.mock.method(webServiceManager, "confirm", async () => { state.removals++; throw primary; });
-  const service = new MolisWorkUninstallService({
+  const service = hostInstaller.uninstall({
     homeDirectory: home,
     projects: {
       inspect: async () => ({ projects, conflict: null }),
     },
-    runtimeIntegrationService: new RuntimeIntegrationService({
+    runtimeIntegrationService: hostInstaller.runtimeIntegrations({
       homeDirectory: home, userHomeDirectory: directory,
       runtimeExecutables: { codex: null, "claude-code": null, opencode: null, "pi-agent": null, "grok-build": null },
     }),
@@ -80,10 +82,11 @@ async function logged<T>(run: () => Promise<T>) {
 test("RAC-114: a failed uninstall step still saves its failed receipt and preserves the original reply", async t => {
   const item = await fixture(t);
   const { value: error, entries } = await logged(() => failedStep(item.service));
-  assert.equal(error.message, `卸载未完成，进度收据已保留：${item.primary.message}`);
-  const receipt = JSON.parse(await fs.readFile(item.service.receiptPath, "utf8")) as { state: string; error: string; preserved_projects: { project_id: string }[] };
+  assert.equal(error.cause, item.primary);
+  assert.equal(error.text_key, "workbench.installer.error.uninstall-progress-saved");
+  const receipt = JSON.parse(await fs.readFile(item.service.receiptPath, "utf8")) as { state: string; error: unknown; preserved_projects: { project_id: string }[] };
   assert.equal(receipt.state, "failed");
-  assert.equal(receipt.error, item.primary.message);
+  assert.deepEqual(receipt.error, { code: "actions.execution_failed", text_key: "common.error.internal" });
   assert.deepEqual(receipt.preserved_projects.map(project => project.project_id), ["user"]);
   assert.deepEqual(item.state.writes, ["in_progress", "failed"]);
   assert.equal(item.state.removals, 1);
@@ -95,7 +98,8 @@ test("RAC-114: a failed receipt write keeps the uninstall error primary, tells t
   const item = await fixture(t);
   item.state.deniedWrite = "failed";
   const { value: error } = await logged(() => failedStep(item.service));
-  assert.equal(error.message, `卸载未完成，失败进度未能写入收据：${item.primary.message}`);
+  assert.equal(error.cause, item.primary);
+  assert.equal(error.text_key, "workbench.installer.error.uninstall-progress-unsaved");
   assert.ok(!error.message.includes(item.privateValue));
   assert.ok(!error.message.includes(item.home));
   assert.deepEqual(item.state.writes, ["in_progress", "failed"]);
@@ -107,10 +111,11 @@ test("RAC-114: a failed receipt write keeps the uninstall error primary, tells t
 
   item.state.deniedWrite = "none";
   const { value: next, entries } = await logged(() => failedStep(item.service));
-  assert.equal(next.message, `卸载未完成，进度收据已保留：${item.primary.message}`);
-  const receipt = JSON.parse(await fs.readFile(item.service.receiptPath, "utf8")) as { state: string; error: string };
+  assert.equal(next.cause, item.primary);
+  assert.equal(next.text_key, "workbench.installer.error.uninstall-progress-saved");
+  const receipt = JSON.parse(await fs.readFile(item.service.receiptPath, "utf8")) as { state: string; error: unknown };
   assert.equal(receipt.state, "failed");
-  assert.equal(receipt.error, item.primary.message);
+  assert.deepEqual(receipt.error, { code: "actions.execution_failed", text_key: "common.error.internal" });
   assert.deepEqual(item.state.writes, ["in_progress", "failed", "in_progress", "failed"]);
   assert.equal(item.state.removals, 2);
   assert.deepEqual(entries, []);
@@ -122,7 +127,8 @@ test("RAC-114: a refused failure receipt writes one correlated diagnostic withou
   item.state.deniedWrite = "failed";
   const callId = "a53ac674-5ad6-4f40-8719-42de096858bf";
   const { value: error, entries } = await logged(() => withCallId(callId, () => failedStep(item.service)));
-  assert.ok(error.message.includes(item.primary.message));
+  assert.equal(error.cause, item.primary);
+  assert.equal(error.text_key, "workbench.installer.error.uninstall-progress-unsaved");
   assert.deepEqual(entries.map(({ at, ...entry }) => { assert.ok(!Number.isNaN(Date.parse(at))); return entry; }), [{
     level: "warn", area: "installer", event: "uninstall_receipt_write_failed", call_id: callId,
     error: { name: "ReceiptWriteError", code: "EACCES" }, fields: { completed_steps: 0, purge_user_data: false },

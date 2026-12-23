@@ -1,5 +1,6 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { createHash } from "node:crypto";
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import {
   goalEventWorkStatuses,
   type ApplyGoalConcernInput,
@@ -66,29 +67,36 @@ export interface GoalEventApplicationPorts {
 type IntentDefinition = Pick<CreateGoalInput, "in_scope" | "out_of_scope" | "constraints" | "required_inputs" | "promised_outputs" | "acceptance_criteria">;
 
 /** Compose intent, event facts and typed state effects without a second state machine. */
-export class GoalEventApplication {
-  constructor(private readonly ports: GoalEventApplicationPorts) {}
-
-  createIntent(input: CreateGoalIntentInput, options?: { hangRequirements?: boolean; definition?: IntentDefinition }): CreateGoalIntentResult {
+export function createGoalEventApplication(ports: GoalEventApplicationPorts) {
+  function notifyHung(projectId: string, goalId: string, requirements: GoalHungRequirement[]): void {
+    if (requirements.length) ports.requirementsHung?.({ project_id: projectId, goal_id: goalId }, requirements);
+  }
+  function requireGoal(projectId: string, goalId: string): GoalRecord {
+    const goal = ports.query.getGoal(projectId, goalId);
+    if (!goal) throw new ActionError("goals.not_found", "Goal not found", { kind: "not_found", text_key: "goals.error.not-found" });
+    return goal;
+  }
+  const self = {
+    createIntent(input: CreateGoalIntentInput, options?: { hangRequirements?: boolean; definition?: IntentDefinition }): CreateGoalIntentResult {
     const title = input.title?.trim();
-    if (!title) throw new ActionError("goals.goal.title_required", "意图创建只需要能辨认的标题");
+    if (!title) throw new ActionError("goals.goal.title_required", "A goal needs a title", { text_key: "goals.error.goal.title-required" });
     const outcome = input.outcome?.trim() ?? "";
     const why = input.why?.trim() ?? "";
     const businessLogic = input.business_logic?.trim() ?? "";
     const priority = input.priority;
     if (priority != null && (!Number.isFinite(priority) || priority < 0 || priority > 100)) {
-      throw new ActionError("goals.goal.priority_invalid", "priority 必须是 0 到 100 的数字");
+      throw new ActionError("goals.goal.priority_invalid", "Goal priority must be a number from 0 to 100", { text_key: "goals.error.priority-invalid" });
     }
     const hangRequirements = options?.hangRequirements !== false;
     const hash = intentHash(input, options?.definition);
-    return this.ports.events.runImmediate(() => {
-      const replay = this.ports.events.intent.replay(input.project_id, input.actor_id, input.idempotency_key, hash);
+    return ports.events.runImmediate(() => {
+      const replay = ports.events.intent.replay(input.project_id, input.actor_id, input.idempotency_key, hash);
       if (replay) {
         // The ids are worked out from the request again, so a replay hangs exactly what the first call hung.
-        if (hangRequirements) this.hung(replay.goal.project_id, replay.goal.goal_id, goalIntentRequirements(replay.goal.goal_id, input.requirements));
+        if (hangRequirements) notifyHung(replay.goal.project_id, replay.goal.goal_id, goalIntentRequirements(replay.goal.goal_id, input.requirements));
         return { ...replay, replayed: true };
       }
-      const result = this.ports.commands.createGoal(input.project_id, {
+      const result = ports.commands.createGoal(input.project_id, {
         goal_id: input.goal_id?.trim() || undefined,
         title,
         outcome,
@@ -103,7 +111,7 @@ export class GoalEventApplication {
         actor_kind: input.actor_kind,
         idempotency_key: `${input.idempotency_key}::identity`,
       });
-      const hung = this.ports.events.intent.recordArtifacts({
+      const hung = ports.events.intent.recordArtifacts({
         project_id: result.goal.project_id,
         goal_id: result.goal.goal_id,
         actor_id: input.actor_id,
@@ -112,10 +120,10 @@ export class GoalEventApplication {
         outcome,
         requirements: input.requirements,
       });
-      if (hangRequirements) this.hung(result.goal.project_id, result.goal.goal_id, hung);
+      if (hangRequirements) notifyHung(result.goal.project_id, result.goal.goal_id, hung);
       const parentGoalId = input.parent_goal_id?.trim();
       if (parentGoalId) {
-        this.ports.commands.addRelation(input.project_id, {
+        ports.commands.addRelation(input.project_id, {
           from_goal_id: result.goal.goal_id,
           to_goal_id: parentGoalId,
           type: "part_of",
@@ -126,7 +134,7 @@ export class GoalEventApplication {
         });
       }
       for (const dependencyGoalId of uniqueIds(input.dependency_goal_ids)) {
-        this.ports.commands.addRelation(input.project_id, {
+        ports.commands.addRelation(input.project_id, {
           from_goal_id: result.goal.goal_id,
           to_goal_id: dependencyGoalId,
           type: "depends_on",
@@ -144,32 +152,28 @@ export class GoalEventApplication {
           outcome: result.goal.outcome,
         },
         replayed: false,
-        observed_event_cursor: this.ports.events.readObservedEventCursor(result.goal.project_id),
+        observed_event_cursor: ports.events.readObservedEventCursor(result.goal.project_id),
         recorded: true,
         completion_effect: false,
       };
-      this.ports.events.intent.remember(
+      ports.events.intent.remember(
         input.project_id, input.actor_id, input.idempotency_key, hash, created, new Date().toISOString(),
       );
       return created;
     });
-  }
-
-  adoptOwner(input: Parameters<GoalEventStateApi["adoptOwner"]>[0]): void {
-    this.ports.events.state.adoptOwner(input);
-  }
-
-  /** Open, completed or cancelled, and nothing else of the Goal's state: what a list of many Goals asks for each. */
-  readWorkStatus(projectId: string, goalId: string): GoalEventStateView["work_status"] {
-    return this.ports.events.state.readWorkStatus(projectId, goalId);
-  }
-
-  readState(projectId: string, goalId: string): GoalEventStateView {
-    const goal = this.requireGoal(projectId, goalId);
-    const config = this.ports.events.readConfig(projectId, goalId);
-    const requirements = this.ports.events.readRequirementLinks(projectId, goalId);
-    const work = this.ports.events.state.readWorkState(projectId, goalId);
-    const latest = this.ports.events.listLatestReports(projectId, goalId, { limit: STATE_REPORT_LIMIT });
+  },
+    adoptOwner(input: Parameters<GoalEventStateApi["adoptOwner"]>[0]): void {
+    ports.events.state.adoptOwner(input);
+  },
+    readWorkStatus(projectId: string, goalId: string): GoalEventStateView["work_status"] {
+    return ports.events.state.readWorkStatus(projectId, goalId);
+  },
+    readState(projectId: string, goalId: string): GoalEventStateView {
+    const goal = requireGoal(projectId, goalId);
+    const config = ports.events.readConfig(projectId, goalId);
+    const requirements = ports.events.readRequirementLinks(projectId, goalId);
+    const work = ports.events.state.readWorkState(projectId, goalId);
+    const latest = ports.events.listLatestReports(projectId, goalId, { limit: STATE_REPORT_LIMIT });
     const latestReports = latest.reports.map(reportSummary);
     return {
       project_id: projectId,
@@ -178,14 +182,14 @@ export class GoalEventApplication {
         title: goal.title,
         why: goal.why,
         business_logic: goal.business_logic,
-        source_kind: this.ports.events.readIntentSourceKind(projectId, goalId),
+        source_kind: ports.events.readIntentSourceKind(projectId, goalId),
       },
       config,
       requirements,
       acceptance_subject: goalAcceptanceSubject(goal.goal_id),
       latest_reports: latestReports,
       observed_event_cursor: latest.observed_event_cursor,
-      goal_event_cursor: this.ports.events.listLatestTimeline(projectId, goalId, { limit: 1 }).items[0]?.journal_seq ?? 0,
+      goal_event_cursor: ports.events.listLatestTimeline(projectId, goalId, { limit: 1 }).items[0]?.journal_seq ?? 0,
       event_list_next_cursor: null,
       owner: work.owner,
       work_status: work.work_status,
@@ -200,61 +204,55 @@ export class GoalEventApplication {
       recorded_not_completed: work.work_status !== "completed",
       completion_effect: work.work_status === "completed" && goal.fulfillment_state === "satisfied",
     };
-  }
-
-  listGoals(query: GoalEventDirectoryQuery): GoalEventDirectoryPage {
+  },
+    listGoals(query: GoalEventDirectoryQuery): GoalEventDirectoryPage {
     const limit = query.limit ?? 20;
     const workStatus = query.work_status;
     if (workStatus != null && !goalEventWorkStatuses.includes(workStatus)) {
-      throw new ActionError("goals.goal_list.invalid_status", "不支持的工作状态");
+      throw new ActionError("goals.goal_list.invalid_status", "Unsupported goal work status", { text_key: "goals.error.status-invalid" });
     }
     let cursor = query.after_cursor === undefined ? null : parseDirectoryCursor(query.after_cursor);
     const items: GoalEventDirectoryItem[] = [];
     let observed = 0;
     for (;;) {
-      const rows = this.ports.query.directoryWindow(query.project_id, cursor, limit + 1);
+      const rows = ports.query.directoryWindow(query.project_id, cursor, limit + 1);
       for (const row of rows) {
-        if (workStatus && this.readWorkStatus(query.project_id, row.goal_id) !== workStatus) continue;
+        if (workStatus && self.readWorkStatus(query.project_id, row.goal_id) !== workStatus) continue;
         if (items.length === limit) {
           const last = items[items.length - 1]!;
           return { goals: items, next_cursor: last.updated_at + "|" + last.goal_id, observed_event_cursor: observed };
         }
-        const state = this.readState(query.project_id, row.goal_id);
+        const state = self.readState(query.project_id, row.goal_id);
         if (!items.length) observed = state.observed_event_cursor;
         items.push(directoryItem(row, state));
       }
       if (rows.length <= limit) return { goals: items, next_cursor: null, observed_event_cursor: observed };
       cursor = rows[rows.length - 1]!;
     }
-  }
-
-  /** Every current Goal in directory order, read page by page. */
-  directoryItems(projectId: string): GoalEventDirectoryItem[] {
+  },
+    directoryItems(projectId: string): GoalEventDirectoryItem[] {
     const items: GoalEventDirectoryItem[] = [];
     let cursor: string | undefined;
     do {
-      const page = this.listGoals({ project_id: projectId, limit: 100, ...(cursor ? { after_cursor: cursor } : {}) });
+      const page = self.listGoals({ project_id: projectId, limit: 100, ...(cursor ? { after_cursor: cursor } : {}) });
       items.push(...page.goals);
       cursor = page.next_cursor ?? undefined;
     } while (cursor);
     return items;
-  }
-
-  readDirectoryItem(projectId: string, goalId: string): GoalEventDirectoryItem | null {
+  },
+    readDirectoryItem(projectId: string, goalId: string): GoalEventDirectoryItem | null {
     const id = goalId.trim();
     if (!id) return null;
-    const goal = this.ports.query.getGoal(projectId, id);
+    const goal = ports.query.getGoal(projectId, id);
     if (!goal || goal.trashed_at || goal.archived_at) return null;
-    return directoryItem(goal, this.readState(projectId, goal.goal_id));
-  }
-
-  configure(input: ConfigureGoalEventsApplicationInput): ConfigureGoalEventsResult {
-    return this.ports.events.configure(input);
-  }
-
-  report(input: ReportGoalEventsInput): ReportGoalEventsResult {
-    const result = this.ports.events.report(input);
-    const state = this.readState(input.project_id, input.goal_id);
+    return directoryItem(goal, self.readState(projectId, goal.goal_id));
+  },
+    configure(input: ConfigureGoalEventsApplicationInput): ConfigureGoalEventsResult {
+    return ports.events.configure(input);
+  },
+    report(input: ReportGoalEventsInput): ReportGoalEventsResult {
+    const result = ports.events.report(input);
+    const state = self.readState(input.project_id, input.goal_id);
     return {
       events: result.events,
       replayed: result.replayed,
@@ -265,85 +263,63 @@ export class GoalEventApplication {
       completion_effect: state.completion_effect,
       can_record: state.can_record,
     };
-  }
-
-  listEvents(projectId: string, goalId: string, query?: GoalEventListQuery): GoalEventListPage {
-    return this.ports.events.listEvents(projectId, goalId, query);
-  }
-
-  listLatestEvents(projectId: string, goalId: string, query?: GoalEventHistoryQuery): GoalEventHistoryPage {
-    return this.ports.events.listLatestEvents(projectId, goalId, query);
-  }
-
-  listLatestTimeline(projectId: string, goalId: string, query?: GoalEventHistoryQuery): GoalEventTimelinePage {
-    return this.ports.events.listLatestTimeline(projectId, goalId, query);
-  }
-
-  readEvent(projectId: string, goalId: string, eventId: string): GoalWorkEventRecord {
-    return this.ports.events.readEvent(projectId, goalId, eventId);
-  }
-
-  isEventStateOwner(projectId: string, goalId: string): boolean {
-    return this.ports.events.isEventStateOwner(projectId, goalId);
-  }
-
-  readProgressReceipt(projectId: string, goalId: string, actorId: string, key: string): GoalEventProgressResult | null {
-    return this.ports.events.state.readProgressReceipt(projectId, goalId, actorId, key);
-  }
-
-  recordProgress(input: RecordGoalProgressSummaryInput): GoalEventProgressResult {
-    return this.ports.events.state.recordProgress(input);
-  }
-
-  applyConcern(input: ApplyGoalConcernInput): GoalEventConcernResult {
-    return this.ports.events.state.applyConcern(input);
-  }
-
-  requestDecision(input: RequestGoalDecisionInput): GoalEventDecisionRequestResult {
-    return this.ports.events.state.requestDecision(input);
-  }
-
-  citeDecision(input: CiteGoalDecisionInput): GoalEventDecisionResult {
-    return this.ports.events.state.citeDecision(input);
-  }
-
-  recordTrustedDecision(input: RecordGoalUserDecisionInput): GoalEventDecisionResult {
-    const persist = this.ports.recordTrustedDecision;
+  },
+    listEvents(projectId: string, goalId: string, query?: GoalEventListQuery): GoalEventListPage {
+    return ports.events.listEvents(projectId, goalId, query);
+  },
+    listLatestEvents(projectId: string, goalId: string, query?: GoalEventHistoryQuery): GoalEventHistoryPage {
+    return ports.events.listLatestEvents(projectId, goalId, query);
+  },
+    listLatestTimeline(projectId: string, goalId: string, query?: GoalEventHistoryQuery): GoalEventTimelinePage {
+    return ports.events.listLatestTimeline(projectId, goalId, query);
+  },
+    readEvent(projectId: string, goalId: string, eventId: string): GoalWorkEventRecord {
+    return ports.events.readEvent(projectId, goalId, eventId);
+  },
+    isEventStateOwner(projectId: string, goalId: string): boolean {
+    return ports.events.isEventStateOwner(projectId, goalId);
+  },
+    readProgressReceipt(projectId: string, goalId: string, actorId: string, key: string): GoalEventProgressResult | null {
+    return ports.events.state.readProgressReceipt(projectId, goalId, actorId, key);
+  },
+    recordProgress(input: RecordGoalProgressSummaryInput): GoalEventProgressResult {
+    return ports.events.state.recordProgress(input);
+  },
+    applyConcern(input: ApplyGoalConcernInput): GoalEventConcernResult {
+    return ports.events.state.applyConcern(input);
+  },
+    requestDecision(input: RequestGoalDecisionInput): GoalEventDecisionRequestResult {
+    return ports.events.state.requestDecision(input);
+  },
+    citeDecision(input: CiteGoalDecisionInput): GoalEventDecisionResult {
+    return ports.events.state.citeDecision(input);
+  },
+    recordTrustedDecision(input: RecordGoalUserDecisionInput): GoalEventDecisionResult {
+    const persist = ports.recordTrustedDecision;
     if (!persist) {
       throw new ActionError(
         "goals.event_decision.untrusted_actor",
-        "用户决定必须经 Host 受保护入口与 Governance 来源校验，不能由 Runtime 自填",
+        "Missing trusted decision recorder", { text_key: "common.error.invalid" },
       );
     }
-    return this.ports.events.state.recordTrustedDecision(input, (normalized) => persist(normalized));
-  }
-
-  setAgreement(input: SetGoalEventAgreementInput): GoalEventAgreementResult {
-    return this.ports.events.state.setAgreement(input);
-  }
-
-  submitClosure(input: SubmitGoalEventClosureInput): GoalEventClosureResult {
-    return this.ports.events.state.submitClosure(input);
-  }
-
-  resumeWork(input: ResumeGoalEventWorkInput): GoalEventResumeResult {
-    return this.ports.events.state.resumeWork(input);
-  }
-
-  recordNote(input: RecordGoalNoteInput) {
-    return this.ports.events.state.recordNote(input);
-  }
-
-  private hung(projectId: string, goalId: string, requirements: GoalHungRequirement[]): void {
-    if (requirements.length) this.ports.requirementsHung?.({ project_id: projectId, goal_id: goalId }, requirements);
-  }
-
-  private requireGoal(projectId: string, goalId: string): GoalRecord {
-    const goal = this.ports.query.getGoal(projectId, goalId);
-    if (!goal) throw new ActionError("goals.not_found", `找不到这个 Goal: ${goalId}`, { kind: "not_found" });
-    return goal;
-  }
+    return ports.events.state.recordTrustedDecision(input, (normalized) => persist(normalized));
+  },
+    setAgreement(input: SetGoalEventAgreementInput): GoalEventAgreementResult {
+    return ports.events.state.setAgreement(input);
+  },
+    submitClosure(input: SubmitGoalEventClosureInput): GoalEventClosureResult {
+    return ports.events.state.submitClosure(input);
+  },
+    resumeWork(input: ResumeGoalEventWorkInput): GoalEventResumeResult {
+    return ports.events.state.resumeWork(input);
+  },
+    recordNote(input: RecordGoalNoteInput) {
+    return ports.events.state.recordNote(input);
+  },
+  };
+  return self;
 }
+export type GoalEventApplication = ReturnType<typeof createGoalEventApplication>;
 
 export function hostEventDecisionAuthority(
   source: GoalEventTrustedAuthority["authority_source"],
@@ -376,7 +352,7 @@ function uniqueIds(values: string[] | undefined): string[] {
 }
 
 function intentHash(input: CreateGoalIntentInput, definition?: IntentDefinition): string {
-  return createHash("sha256").update(JSON.stringify({
+  return sha256Json({
     project_id: input.project_id,
     title: input.title,
     outcome: input.outcome ?? "",
@@ -389,7 +365,7 @@ function intentHash(input: CreateGoalIntentInput, definition?: IntentDefinition)
     definition,
     requirements: input.requirements ?? [],
     source_kind: input.source_kind ?? "web",
-  })).digest("hex");
+  });
 }
 
 function canRecord(goal: GoalRecord, owned: boolean): boolean {
@@ -398,13 +374,13 @@ function canRecord(goal: GoalRecord, owned: boolean): boolean {
 
 
 export function nextHint(state: GoalEventStateView): string {
-  if (state.work_status === "completed") return "已完成，明确继续后开启新一轮";
-  if (state.work_status === "cancelled") return "已取消，普通记录不会重开";
-  if (state.pending_decisions.length) return "可记录，待用户决定";
+  if (state.work_status === "completed") return tryUiText("goals.hint.completed-reopen") ?? "Completed; explicitly continue to start a new round";
+  if (state.work_status === "cancelled") return tryUiText("goals.hint.cancelled-no-reopen") ?? "Cancelled; ordinary records do not reopen it";
+  if (state.pending_decisions.length) return tryUiText("goals.hint.pending-decision") ?? "Can record; awaiting user decision";
   if (state.concerns.some((item) => item.status === "open" && item.blocks_closure)) {
-    return "可记录，尚不可完成";
+    return tryUiText("goals.hint.blocked-closure") ?? "Can record; cannot be completed yet";
   }
-  return "可记录";
+  return tryUiText("goals.hint.recordable") ?? "Can record";
 }
 
 function directoryItem(goal: Pick<GoalRecord, "goal_id" | "title" | "updated_at">, state: GoalEventStateView): GoalEventDirectoryItem {
@@ -428,7 +404,7 @@ function parseDirectoryCursor(cursor: string): { updated_at: string; goal_id: st
   const updated_at = separator >= 0 ? cursor.slice(0, separator) : "";
   const goal_id = separator >= 0 ? cursor.slice(separator + 1) : "";
   if (!DIRECTORY_CURSOR_TIME.test(updated_at) || !goal_id || !Number.isFinite(Date.parse(updated_at))) {
-    throw new ActionError("goals.goal_list.invalid_cursor", "列表游标无效");
+    throw new ActionError("goals.goal_list.invalid_cursor", "Invalid goal list cursor", { text_key: "common.error.invalid" });
   }
   return { updated_at, goal_id };
 }

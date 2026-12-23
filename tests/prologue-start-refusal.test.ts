@@ -1,10 +1,10 @@
-import { resolvedPrompt } from "./fixtures/agent-prompts.js";
+import { declaredPrompts, resolvedPrompt } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
+import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
@@ -24,8 +24,8 @@ test("a round the runtime refuses while packing its context leaves the session u
     emit("message_stop", {});
     return new Response(events.join(""), { headers: { "content-type": "text/event-stream" } });
   });
-  let window: number | undefined = 200;
-  const make = () => createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "io.molis.refusal-test", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"),
+  let window: number | undefined = 64;
+  const make = () => createPrologueNodeAdapter({ permissions: testPermissionService({ cautious: ["parked", "project", "test"] }), boardPermission: sameProjectBoards, app: { appId: "io.molis.refusal-test", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture", ...(window ? { context_tokens: window } : {}) }),
     resolveCredential: () => "test-only" });
   let adapter = await make();
@@ -40,9 +40,9 @@ test("a round the runtime refuses while packing its context leaves the session u
       if (Date.now() > until) throw new Error("run did not finish");
     }
   };
-  const session = await adapter.createSession({ title: "Refusal", project_id: "test", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "test", actor_id: "test", directory });
+  const session = await adapter.createSession({ title: "Refusal", project_id: "test", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "test", actor_id: "test" });
   try {
-    // A 200-token window cannot hold the role's instructions: refused before any run exists.
+    // A 64-token window cannot hold even the pointer to the role's instructions beside room for a reply: refused before any run exists.
     await assert.rejects(start(), (error: { code?: string }) => error.code === "CONTEXT_BUDGET_EXCEEDED");
     assert.equal(sent, 0, "a reference without room to read it cannot start a model request");
     assert.equal((await adapter.readSession(session)).recovery, undefined, "a refusal is not an unknown outcome");
@@ -81,14 +81,14 @@ test("BL-1002: existing history can require paging a second instruction before t
     }
     return cogniaModelResponse("Done.");
   });
-  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards,
+  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService({ cautious: ["parked", "project", "test"] }), boardPermission: sameProjectBoards,
     app: { appId: "io.molis.role-repack", appVersion: "1.0.0" }, storageRoot: join(root, "sdk"),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint, model: "fixture", credential_ref: "fixture", context_tokens: 16_384 }),
     resolveCredential: () => "test-only" });
   t.after(async () => { await adapter.close(); await rm(root, { recursive: true, force: true }); });
   const directory = { canonical_path: root, realpath_verified: true };
   const owner = { project_id: "test", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "test", actor_id: "test" };
-  const session = await adapter.createSession({ ...owner, directory, title: "Role repack" });
+  const session = await adapter.createSession({ ...owner, title: "Role repack" });
   const run = async (task: string, prompts: ReturnType<typeof resolvedPrompt>[]) => {
     const started = await adapter.start({ ...owner, session, directory, role_id: "reader", task,
       role: { role_id: "reader", execution: "read-only", host_tools: [], prompts } });
@@ -124,15 +124,15 @@ test("AC-07 AC-11 a round parked on its question at shutdown comes back with tha
   const modelEndpoint = await loopbackModel(t, async (input: string | URL | Request, init?: RequestInit) => (bodies.push(await new Request(input, init).text()), ++requests === 1)
     ? cogniaScriptedResponse({ name: "ask-user", input: { why: "确认安排", questions: [{ id: "when", prompt: "什么时候开会", options: [{ label: "今天" }, { label: "明天" }] }] } })
     : cogniaModelResponse("好的。"));
-  const make = () => createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "io.molis.parked-test", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), questionTypes: ["choice"], reviewQueue: new AgentReviewQueue({ permissions: testPermissionService() }),
+  const make = () => createPrologueNodeAdapter({ permissions: testPermissionService({ cautious: ["parked", "project", "test"] }), boardPermission: sameProjectBoards, app: { appId: "io.molis.parked-test", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), questionTypes: ["choice"], reviewQueue: new AgentReviewQueue({ permissions: testPermissionService({ cautious: ["parked", "project", "test"] }) }),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "test-only" });
   let adapter = await make();
   t.after(async () => { await adapter.close(); await rm(root, { recursive: true, force: true }); });
   const owner = { project_id: "parked", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", install_id: "test", actor_id: "person" };
-  const session = await adapter.createSession({ ...owner, workspace: "business", role_id: "helper", title: "Parked" });
-  const role = { role_id: "helper", workspace: "business" as const, execution: "operate" as const, prompts: [], host_tools: ["ask-user"] };
-  const start = () => adapter.start({ ...owner, session, workspace: "business", role_id: "helper", role, task: "安排会议" });
+  const session = await adapter.createSession({ ...owner, role_id: "helper", title: "Parked" });
+  const role = { role_id: "helper", execution: "operate" as const, prompts: [], host_tools: ["ask-user"] };
+  const start = () => adapter.start({ ...owner, session, role_id: "helper", role, task: "安排会议" });
   const until = async <T>(read: () => Promise<T | undefined>, what: string) => {
     for (const deadline = Date.now() + 20_000; ; await new Promise(resolve => setTimeout(resolve, 10))) {
       const found = await read();
@@ -147,7 +147,7 @@ test("AC-07 AC-11 a round parked on its question at shutdown comes back with tha
   const restored = await adapter.readSession(session);
   assert.equal(restored.recovery?.required, true, "the parked round is not taken for a finished one");
   const view = await adapter.read(asked.ref);
-  assert.equal(view.phase, "reconcile-required");
+  assert.equal(view.phase, "awaiting-input");
   assert.deepEqual(view.awaiting_input.map(item => item.pending_id), [question.pending_id], "its question is still the one it asked");
   await assert.rejects(start(), (error: { code?: string }) => error.code === "agent.session_busy", "no new round before it is answered or closed: the Host refuses it, the runtime is not asked");
 
@@ -171,24 +171,42 @@ test("AC-07 AC-11 a round parked on its question at shutdown comes back with tha
   assert.match(bodies[heard]!, /明天/, "and gets the answer");
 });
 
-// A business role naming a tool that touches a directory or runs a command is refused before any run exists, and the model
-// is never asked; one naming only business tools starts.
-test("RCPT-363, 3e-0: a business role still gets no directory or command tool; a business tool alone starts", { timeout: 30_000 }, async t => {
-  const root = await mkdtemp(join(tmpdir(), "molis-business-tools-"));
-  let requests = 0;
-  const modelEndpoint = await loopbackModel(t, async () => (requests++, cogniaModelResponse("好的。")));
-  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "io.molis.business-tools-test", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: new AgentReviewQueue({ permissions: testPermissionService() }),
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
+test("RCPT-363, 3e-0: the same session gets file and command tools only in the round given a folder", { timeout: 30_000 }, async t => {
+  const root = await mkdtemp(join(tmpdir(), "molis-round-tools-"));
+  const offered: string[][] = [];
+  const endpoint = await loopbackModel(t, async (_url, init) => {
+    const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
+    offered.push(body.tools.map((tool: { name: string }) => tool.name));
+    return cogniaModelResponse("Done.");
+  });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService({ cautious: ["parked", "project", "test"] }) });
+  const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards,
+    app: { appId: "io.molis.round-tools-test", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint, model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "test-only" });
   t.after(async () => { await adapter.close(); await rm(root, { recursive: true, force: true }); });
-  const owner = { project_id: "business", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", install_id: "test", actor_id: "person" };
-  const session = await adapter.createSession({ ...owner, workspace: "business", role_id: "helper", title: "Business tools" });
-  const start = (host_tools: string[]) => adapter.start({ ...owner, session, workspace: "business", role_id: "helper", task: "安排会议",
-    role: { role_id: "helper", workspace: "business" as const, execution: "operate" as const, prompts: [], host_tools } });
-  for (const tool of ["read-file", "list", "search", "write", "edit-file", "run-command"]) {
-    await assert.rejects(start(["ask-user", tool]), (error: { code?: string }) => error.code === "agent.capability_unavailable", `RCPT-363 ${tool} is refused`);
+  const host = new AgentHost({ reviews: queue, prompts: declaredPrompts });
+  host.register(adapter);
+  const owner = { project_id: "project", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", install_id: "test", actor_id: "person" };
+  const role = { role_id: "helper", name: "Helper", execution: "operate" as const, prompts: [],
+    host_tools: ["ask-user", "read-file", "list", "search", "write", "edit-file", "run-command"] };
+  const authority = { manifest: { roles: [role] }, authorizedDirectories: [root] };
+  const session = await host.createSession("prologue", { ...owner, role_id: role.role_id, title: "Round tools" }, authority);
+  const directory = { canonical_path: root, realpath_verified: true };
+  for (const folder of [false, true, false]) {
+    const started = await host.start("prologue", { ...owner, session, role_id: role.role_id, task: "Report your tools.", ...(folder ? { directory } : {}) }, authority);
+    assert.deepEqual(started.frozen.directory, folder ? directory : undefined);
+    await new Promise<void>((resolve, reject) => {
+      adapter.observe(started.ref, view => {
+        if (view.phase === "completed") resolve();
+        if (["failed", "stopped", "cancelled"].includes(view.phase)) reject(new Error(view.stop_reason ?? view.phase));
+      });
+    });
+    const names = offered.at(-1)!;
+    assert.ok(names.includes("ask-user"));
+    for (const tool of ["read", "list", "search", "write", "edit", "run-command"]) {
+      assert.equal(names.includes(tool), folder, `${tool}, folder=${folder}: ${names}`);
+    }
   }
-  assert.equal(requests, 0, "RCPT-363 refused before the model is asked");
-  const started = await start(["ask-user"]);
-  assert.ok(started.ref.run_id, "RCPT-363 the business set itself starts");
+  assert.equal(offered.length, 3);
 });

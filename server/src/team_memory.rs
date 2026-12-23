@@ -50,43 +50,17 @@ async fn changes(db: &D1Database, space: &str, url: &Url) -> ApiResult<Value> {
     Ok(json!({"entries": entries, "removed": removed, "cursor": cursor, "hasMore":more}))
 }
 
-// A publication accepts plain text and has no source handle, attachment,
-// asset serializer or lookup in a personal repository.
+// Plain text publication: preserve user text verbatim (Dec 91); only refuse empty/whitespace-only
+// or payloads over the physical L5 byte cap. No 15-word prefix, path regex, or JSON heuristics (3C #5).
 fn publication_text(input: &Value) -> ApiResult<&str> {
-    let text = string(input, "text", 16_000)?;
-    let value = text.to_ascii_lowercase();
-    let private_handle = value.split_once(':').is_some_and(|(kind, _)| {
-        matches!(
-            kind.trim_start_matches("system.")
-                .replace(['-', '_'], "")
-                .as_str(),
-            "appearance"
-                | "promptoverrides"
-                | "blueprints"
-                | "judgmentrules"
-                | "personsettings"
-                | "shelf"
-                | "memory"
-                | "personalmemory"
-                | "directorygrant"
-                | "localdirectorygrant"
-                | "personalkey"
-                | "apikey"
-                | "credential"
-                | "externalsession"
-                | "file"
-        )
-    });
-    let private_path = ["/users/", "/home/", "~/", "/projects/personal/"]
-        .iter()
-        .any(|prefix| value.starts_with(prefix))
-        || value.as_bytes().get(1..3) == Some(b":\\");
-    let encoded_asset =
-        serde_json::from_str::<Value>(text).is_ok_and(|v| v.is_object() || v.is_array());
+    // R8: L5 physical per-publication payload cap (16 KB UTF-8; HTTP envelope cap is 128 KiB).
+    let text = input["text"]
+        .as_str()
+        .ok_or(Failure(400, "INVALID_FIELD"))?;
     require(
-        !private_handle && !private_path && !encoded_asset,
-        403,
-        "TEAM_PERSONAL_ASSET",
+        !text.trim().is_empty() && text.len() <= 16_000,
+        400,
+        "INVALID_FIELD",
     )?;
     Ok(text)
 }
@@ -106,14 +80,9 @@ async fn mutate(
         _ => return Err(Failure(404, "NOT_FOUND")),
     };
     fields(input, expected)?;
-    // This boundary only admits an explicitly chosen publication, never attached owner data.
-    require(
-        input
-            .as_object()
-            .is_some_and(|row| row.len() == expected.len()),
-        400,
-        "INVALID_FIELDS",
-    )?;
+    // Admit only explicitly confirmed publications; tolerate ordinary future keys while blocking
+    // personal-memory references, credential keys, and identity/authority spoofing keys (3C #5 / 3C #15).
+    crate::validation::reject_sensitive_fields(input, expected)?;
     require(
         input["teamId"].as_str() == Some(team.id.as_str()),
         409,

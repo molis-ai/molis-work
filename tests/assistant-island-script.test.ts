@@ -1,52 +1,88 @@
 import assert from "node:assert/strict";
+import { showFailureWords } from "./fixtures/page-request.js";
 import test from "node:test";
-import { pageText } from "./fixtures/page-text.js";
-import { ASSISTANT_ISLAND_FACTORY_SCRIPT } from "../apps/workbench/dist/scripts/client/assistant-island.js";
-import { ASSISTANT_PAGE_MESSAGES_PART } from "../apps/workbench/dist/scripts/client/assistant-page-messages.js";
+import { pageText, pageTextScript } from "./fixtures/page-text.js";
+import { assistantModule } from "./fixtures/assistant-browser-module.js";
+import { runInNewContext } from "node:vm";
+import { isConnectionLoginUrl } from "../apps/workbench/dist/connection-need-card.js";
 import { assistantWorkFixture } from "./fixtures/assistant-browser-contract.js";
-import { LOGIN_URLS_OPENED, LOGIN_URLS_REFUSED, loginOpens } from "./fixtures/connection-login-urls.js";
+import type { AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
+import { LOGIN_URLS_OPENED, LOGIN_URLS_REFUSED } from "./fixtures/connection-login-urls.js";
 
-// The bottom bar's client script is one template string: a single slip (a name declared twice, an unescaped newline)
-// stops the whole Assistant, search and plugin switching with it, and only a browser run would show it otherwise.
-test("the Assistant's bottom-bar script parses as one function", () => {
-  assert.doesNotThrow(() => new Function(`return (${ASSISTANT_ISLAND_FACTORY_SCRIPT});`));
+const noop = () => {};
+const listener = { addEventListener: noop, removeEventListener: noop };
+const t = { text: pageText("en") };
+
+test("the Assistant module exports one factory and tolerates a page without a dock", () => {
+  const realm = { document: { querySelector: () => null } };
+  const entry = assistantModule("island", realm);
+  assert.deepEqual(Object.keys(entry), ["createAssistant"]);
+  assert.equal(entry.createAssistant({ translate: t.text }), null);
 });
 
-// What the person did not write must not reach the Host as something they typed (memory's 「你说过」 rests on it): the Send the bottom bar composes itself
-// carries the page's mark, and so does a plugin's hand-over that goes out on a click. A Send added later without the mark fails here.
-test("every Send the bottom bar writes itself is marked as the page's; only the composer's own Send can carry the person's words", async () => {
-  const script = ASSISTANT_ISLAND_FACTORY_SCRIPT;
-  // The argument of each api("/send", "POST", …) call: up to the parenthesis that closes it, skipping what is inside quotes.
-  const calls = [...script.matchAll(/api\("\/send", "POST", /g)].map(found => {
-    const start = found.index! + found[0].length;
-    let depth = 1, quote = "", index = start;
-    for (; index < script.length && depth > 0; index += 1) {
-      const char = script[index]!;
-      if (quote) { if (char === "\\") index += 1; else if (char === quote) quote = ""; }
-      else if (char === '"' || char === "'") quote = char;
-      else if (char === "(") depth += 1;
-      else if (char === ")") depth -= 1;
-    }
-    return script.slice(start, index - 1).trim();
+test("the browser hand-back, re-ask and skill redo are page sends, while the input preserves its author", async () => {
+  const sent: Array<{ written_by?: string; text?: string; submission_id?: string; steer_run_id?: string; materials?: unknown[]; context?: unknown }> = [];
+  const work = { ...assistantWorkFixture, session_id: "held" };
+  const rounds: Array<{ run_id: string; phase: string }> = [];
+  const session = { signal: new AbortController().signal, works: [work], curId: work.work_id, view: { work, rounds } };
+  const api = async (path: string, method: string, body: typeof sent[number]) => {
+    assert.deepEqual([path, method], ["/send", "POST"]);
+    sent.push(body);
+    return { work, submission_id: body.submission_id };
+  };
+  const doc = new EventTarget();
+  const globals = { t, crypto, document: doc, window: listener };
+  const shared = { api, session, reload: async () => {}, poll: noop, getWork: () => work, host: { route: (path: string) => path } };
+  assistantModule("browser-handback", globals).createBrowserHandback({ ...shared, paintSum: noop });
+  doc.dispatchEvent(new CustomEvent("molis:side-browser-control", { detail: { session_id: "held", action: "handback" } }));
+  const sender = assistantModule("send", globals).createSend({ ...shared, said: noop, inPartition: (_: string, path: string) => path, readText: t.text, remember: noop, paintList: noop, setPanel: noop,
+    drafts: { writing: new Map() }, heading: { drawHead: noop }, scoped: String, store: { get: () => null, set: noop },
+    targeting: {}, choices: {}, materials: { pageContext: () => ({ selection: { text: "not for the page" } }), sendMaterials: () => [], takeMaterials: noop },
+    tray: { files: [], joined: new Set(), removed: new Set() }, conversation: { scrollOwner: noop, pending: { settle: noop, draw: noop } },
   });
-  assert.equal(calls.length, 5, "the bottom bar sends from five places: the browser hand-back, asking a closed question again (D5), doing a round again with other Skills (SKL-11), the one Send (`post`) and a receipt's correction");
-  assert.equal(calls.filter(call => call === "intent.body, intent.route").length, 1, "the composer sends the frozen body and trusted route it captured");
-  // RCPT-326: a correction is what the person typed in the receipt's form, so it is theirs, with the input it corrects.
-  const correction = "{ work_id: work(), text, about, request_id: key }";
-  assert.equal(calls.filter(call => call === correction).length, 1, "a receipt's correction sends the person's words, the input it corrects and the receipt's key");
-  for (const call of calls.filter(call => call !== "intent.body, intent.route" && call !== correction)) assert.match(call, /written_by: "page"/, call.slice(0, 100));
-  // K3: the one Send carries the mark it is given; the composer gives none (the words are the person's), a page's hand-over gives the page's.
-  assert.match(script, /const body = \{[^\n]*\n[^\n]*\.\.\.\(extra\.written_by \? \{ written_by: extra\.written_by \} : \{\}\)/, "the one Send marks what it is told is the page's");
-  assert.ok(script.includes(ASSISTANT_PAGE_MESSAGES_PART), "the island uses the page hand-over under test");
+  await sender.reaskQuestion(work, { run_id: "r" }, { pending_id: "q" });
+  await sender.redoWithSkills(work, { text: "redo" }, []);
+  rounds.push({ run_id: "held", phase: "awaiting-input" });
+  await sender.post("person", { delivery: "next-boundary" });
+  await sender.post("page", { written_by: "page" });
+  assert.deepEqual(sent.map(body => body.written_by), ["page", "page", "page", undefined, "page"]);
+  assert.equal(sent[3]!.text, "person");
+  assert.equal(sent[3]!.steer_run_id, "held");
+  assert.equal(sent[4]!.steer_run_id, undefined);
+  for (const body of sent) assert.ok(!("target" in body || "answer_to" in body), "messages never answer a waiting question");
+  assert.equal(sent[4]!.context, undefined);
+});
+
+test("CUI-18: a read-only check after refresh unlocks the draft only while this page owns the checked attempt", async () => {
+  const work = assistantWorkFixture.work_id, id = crypto.randomUUID();
+  const record = { id, submission_id: crypto.randomUUID(), work, target: work, partition: assistantWorkFixture.scope.project_id, route: "/api/assistant/send", page: "prior" };
+  let stored = JSON.stringify(record);
+  const reads: string[] = [];
+  const sender = assistantModule("send", { crypto, encodeURIComponent }).createSend({
+    scoped: String, host: { route: String }, readText: t.text, editorState: {}, session: { curId: work, signal: new AbortController().signal },
+    store: { get: () => stored, set: (_key: string, value: string) => { stored = value; } },
+    inPartition: (_: string, path: string) => path, api: (_: string, method: string, _body: unknown, route: string) => {
+      reads.push(method + " " + route); return { state: "not-sent" };
+    },
+  });
+  const previous = sender.previousReceipt(noop, noop);
+  assert.equal(sender.checkingReceipt(), true);
+  await previous().action.run();
+  assert.deepEqual(reads, ["GET /api/assistant/requests/" + id]);
+  assert.equal(JSON.parse(stored).id, id, "a delayed original still shares the same idempotency key");
+  assert.equal(sender.checkingReceipt(), false);
+  assert.equal(previous(), null);
+  stored = JSON.stringify({ ...record, page: "a different window retrying with the same key" });
+  assert.equal(sender.checkingReceipt(), true, "the other attempt has no receipt yet");
+  assert.ok(previous().action);
+});
+
+test("a page handover sends directly with stable keys without touching the person's input", async () => {
   const sent: Array<[string, { named: string; written_by: string }]> = [];
-  const delegate = new Function("say", `
-    const document = { addEventListener() {} }, window = document;
-    const materialRevision = 0, sending = false, files = [], paintMats = () => {};
-    const aboutObject = async () => {}, ensureExecutors = async () => {};
-    ${ASSISTANT_PAGE_MESSAGES_PART}
-    return delegate;
-  `)((...args: typeof sent[number]) => sent.push(args));
-  assert.doesNotMatch(delegate.toString(), /input\.value =|setWords\(/, "the page's words never go through the person's input");
+  const { delegate } = assistantModule("page-messages", { document: listener, window: listener, crypto, TextEncoder }).createPageMessages({
+    session: { signal: new AbortController().signal }, tray: { files: [], materialRevision: 0 }, editorState: { sending: 0 }, choices: { ensureExecutors: async () => {} }, heading: { aboutObject: async () => {} },
+    composer: { toAssistant: noop, checkingReceipt: () => false, say: (...args: typeof sent[number]) => sent.push(args) }, materials: { paintMats: noop }, targeting: {},
+  });
   const text = "from the page", long = "page-message-".repeat(8);
   for (const message_id of ["handover", long + "a", long + "a", long + "b"]) {
     await delegate({ message_id, text, materials: [] });
@@ -63,68 +99,110 @@ test("every Send the bottom bar writes itself is marked as the page's; only the 
   assert.notEqual(keys[1], keys[3], "the last character of a long message id still counts");
 });
 
-// A sentence the person reads is one translated text with its own punctuation: gluing a translated word to a Chinese colon
-// ("Viewing：Notes") puts a full-width colon in English. The object the bottom bar says it is looking at is such a sentence.
-test("what the bottom bar is looking at is one translated sentence, with the object's name as a parameter", () => {
-  assert.doesNotMatch(ASSISTANT_ISLAND_FACTORY_SCRIPT, /L\("正在看"\)/, "no word-plus-colon glue for the page's object");
-  assert.match(ASSISTANT_ISLAND_FACTORY_SCRIPT, /readText\("workbench\.assistant-materials\.viewing-title", \{ title: name \}\)/);
-  assert.equal(pageText("zh")("workbench.assistant-materials.viewing-title", { title: "需求说明" }), "正在看：需求说明");
-  assert.equal(pageText("en")("workbench.assistant-materials.viewing-title", { title: "Notes" }), "Viewing: Notes", "English keeps its own colon");
-  // The strip names it with that sentence, never with its prefix cut off by a pattern. (The 「材料」 button's short name is gone with
-  // the button: the strip took its place, context-program §21.2 point 1.)
-  assert.doesNotMatch(ASSISTANT_ISLAND_FACTORY_SCRIPT, /replace\(\/\^正在看/);
-  assert.match(ASSISTANT_ISLAND_FACTORY_SCRIPT, /el\("span", "assistant-strip-label", item\.label\)/);
+test("a late handover cannot send or attach to the next draft, even on returning to the same work", async () => {
+  const opened = Promise.withResolvers<void>();
+  const tray = { files: [], materialRevision: 0 };
+  const sent: string[] = [];
+  const { delegate } = assistantModule("page-messages", { document: listener, window: listener, crypto, TextEncoder }).createPageMessages({
+    session: { signal: new AbortController().signal }, tray, editorState: { sending: 0 },
+    choices: { ensureExecutors: async () => {} }, heading: { aboutObject: () => { tray.materialRevision++; return opened.promise; } },
+    composer: { toAssistant: noop, checkingReceipt: () => false, say: (text: string) => sent.push(text) }, materials: { paintMats: noop }, targeting: {},
+  });
+  const first = delegate({ message_id:"handover", text:"from the page", materials:[{ title:"first", text:"original" }] });
+  tray.materialRevision += 2; // Leave and reopen the original conversation.
+  opened.resolve();
+  await first;
+  assert.deepEqual(sent, []);
+  assert.deepEqual(tray.files, []);
 });
 
-// Where an object lives is named by the plugin catalog (the host passes the tab workspace's names, which hold the catalog and
-// the plugins installed at run time), not by whatever the plugin switcher's list shows in the page (specs/BACKLOG BL-086).
-test("a plugin's name in the bottom bar comes from the catalog, not from the plugin list in the page", async () => {
-  const body = ASSISTANT_ISLAND_FACTORY_SCRIPT.match(/const surfaceName = \(surf\) => [^\n]*\n/)?.[0] ?? "";
-  assert.match(body, /host\.pluginTitle/);
-  assert.doesNotMatch(body, /plugin-rail-items|querySelector/);
-  const { renderMolisWorkWorkbenchClientScript } = await import("./workbench-renderer-fixture.js");
-  // The served build shortens local bindings; the forwarding relation must remain unchanged.
-  assert.match(renderMolisWorkWorkbenchClientScript(), /pluginTitle:\s*\(?([\w$]+)\)?\s*=>\s*[\w$]+\?\.pluginTitle\(\1\)/);
-  assert.match(renderMolisWorkWorkbenchClientScript(), /pluginTitle:\s*[\w$]+\.pluginTitle/);
+test("a suggestion taken from the discussion waits for a draft that could not be read, and then joins it", async () => {
+  const notes: string[] = [], offers: Array<[{ message_id: string }, boolean]> = [], filled: string[] = [];
+  let discussing = true, reads = 0;
+  const { take } = assistantModule("page-messages", { document: listener, window: listener, crypto, TextEncoder }).createPageMessages({
+    session: { signal: new AbortController().signal }, tray: { files: [], materialRevision: 0 }, editorState: { sending: 0 }, readText: t.text,
+    display: { stepRow: { offer: (...args: typeof offers[number]) => offers.push(args) } }, host: { showToast: (text: string) => notes.push(text) },
+    composer: { toAssistant: () => { const left = discussing; discussing = false; return left; }, checkingReceipt: () => false, unsent: async () => ++reads === 1 ? null : "my own words" },
+    materials: { paintMats: noop }, setPanel: noop, input: { value: "", focus: noop },
+  });
+  const suggestion = { message_id: "suggested", text: "from the page", materials: [] };
+  await take(suggestion, (text: string) => filled.push(text), true);
+  assert.deepEqual([filled, notes], [[], [t.text("workbench.assistant-send.draft-unread")]]);
+  assert.deepEqual(offers, [[suggestion, true]], "it is offered again as it was");
+  await take(offers[0]![0], (text: string) => filled.push(text), true);
+  assert.deepEqual(filled, ["my own words\nfrom the page"]);
 });
 
-// K3: the bar's line is the platform composer now, which folds its controls behind 更多 on a narrow box by its own sheet: the island
-// measures nothing and takes no parts off. What it still does is tell the sheets above the bar how tall the bar is (one variable).
-test("the bottom bar measures no line of its own and gives the bar's height to the sheets above it through --dock-h", () => {
-  assert.doesNotMatch(ASSISTANT_ISLAND_FACTORY_SCRIPT, /const fitInput = |dataset\.crowded|dataset\.measuring/, "no line fitting left in the island");
-  assert.match(ASSISTANT_ISLAND_FACTORY_SCRIPT, /new ResizeObserver\(\(\) => \{\s*const height = bar\.offsetHeight;\s*if \(height\) document\.body\.style\.setProperty\("--dock-h", height \+ "px"\); else document\.body\.style\.removeProperty\("--dock-h"\);/, "the bar's measured height is --dock-h");
-  // BL-102: a bar that is not drawn says so, so the side panel's narrow-window rule does not make room for it.
-  assert.match(ASSISTANT_ISLAND_FACTORY_SCRIPT, /bar\.toggleAttribute\("data-dock-hidden", !height\);/, "an undrawn bar is marked for the side panel");
+test("the viewing label is translated as one sentence for each language", () => {
+  for (const [locale, title, expected] of [["zh", "需求说明", "正在看：需求说明"], ["en", "Notes", "Viewing: Notes"]] as const) {
+    const read = pageText(locale);
+    assert.equal(read("workbench.assistant-materials.viewing-title", { title }), expected);
+  }
 });
 
-// S-plugin-connection-card B1: the Assistant's connection card checks the login address with the card's own function, written into
-// the script from it (on the one loopback spelling); the same addresses are opened and refused as by the shell's card.
-test("S-plugin-connection-card B1 the Assistant's card opens only an https login or one on this computer, never one with a user name in it", () => {
-  const script = ASSISTANT_ISLAND_FACTORY_SCRIPT, start = script.indexOf("const isLoopbackHostname = "), end = script.indexOf("let state = null", start);
-  assert.ok(start > 0 && end > start, "the card writes the check in");
-  assert.equal(/127\\\.0\\\.0\\\.1\|localhost\)\[:\/\]/u.test(script), false, "no second spelling of this computer is left");
-  const check = new Function(`${script.slice(start, end)}; return isConnectionLoginUrl;`)() as (value: string) => boolean;
-  for (const url of LOGIN_URLS_OPENED) assert.equal(check(url), true, url);
-  for (const url of LOGIN_URLS_REFUSED) assert.equal(check(url), false, url);
+test("surface names come from the plugin catalog", () => {
+  const kit = assistantModule("side-kit", { t }).createSideKit({
+    island: { querySelector: () => null }, host: { pluginTitle: (name: string) => "catalog-" + name }, store: { get: () => null },
+  });
+  assert.equal(kit.surfaceName("notes"), "catalog-notes");
+  assert.equal(kit.surfaceName(null), "");
 });
 
-test("S-plugin-connection-card B1 the Assistant's card checks the login address before it opens the browser or the window it reserved", () => {
-  const { opens, unchecked } = loginOpens(ASSISTANT_ISLAND_FACTORY_SCRIPT);
-  assert.equal(opens, 2, "the card opens the login in the system browser or in the window it reserved");
-  assert.deepEqual(unchecked, [], "each open comes after isConnectionLoginUrl");
+test("the bar shares its height with sheets and removes it while hidden", () => {
+  const style = new Map<string, string>();
+  const measure = assistantModule("stage", { document: { body: { style: {
+    setProperty: (name: string, value: string) => style.set(name, value), removeProperty: (name: string) => style.delete(name),
+  } } }, getComputedStyle: () => ({ paddingTop: "2px" }) }).measureDock;
+  const bar = { offsetHeight: 94, getBoundingClientRect: () => ({ top: 12 }) };
+  const island = { style: { setProperty: noop }, getBoundingClientRect: () => ({ top: 17 }) };
+  measure(bar, island);
+  assert.equal(style.get("--dock-h"), "94px");
+  bar.offsetHeight = 0;
+  measure(bar, island);
+  assert.equal(style.has("--dock-h"), false);
+});
+
+test("S-plugin-connection-card B1 only supported login addresses pass the shared check", () => {
+  for (const url of LOGIN_URLS_OPENED) assert.equal(isConnectionLoginUrl(url), true, url);
+  for (const url of LOGIN_URLS_REFUSED) assert.equal(isConnectionLoginUrl(url), false, url);
+});
+
+test("S-plugin-connection-card B1 the mounted card checks every address before either browser handoff", async () => {
+  for (const external of [true, false]) {
+    const opened: string[] = [], denied: string[] = [];
+    const open = (url: string) => { opened.push(url); };
+    let url = "", click!: (event: unknown) => Promise<void>;
+    const globals = { URL, t, clearTimeout, document: listener, window: { ...listener, open: () => ({ close: noop, location: { replace: open } }) },
+      molisWorkRequest: Object.assign(async () => ({ authorization_url: url }), { show: showFailureWords }),
+      molisWorkOpenExternalUrl: external ? open : undefined };
+    const card = assistantModule("connection", globals).createConnection({ session: { signal: new AbortController().signal }, thread: listener, api: async () => ({ state: "ask", html: "login", setup: {} }) });
+    const note = { set textContent(value: string) { denied.push(value); }, classList: { add: noop } };
+    const root = { dataset: {}, isConnected: true, contains: () => false, setAttribute: noop, removeAttribute: noop,
+      querySelector: (selector: string) => selector === ".connection-need-area__note" ? note : null,
+      addEventListener: (_type: string, handler: typeof click) => { click = handler; } };
+    card.connectionCard(root, { work_id: "w" }, { card_id: "c" });
+    await new Promise<void>(resolve => setImmediate(resolve));
+    for (url of [...LOGIN_URLS_OPENED, ...LOGIN_URLS_REFUSED]) {
+      await click({ isTrusted: true, target: { closest: () => ({ dataset: { framedControl: "connect" } }) } });
+    }
+    assert.deepEqual(opened, LOGIN_URLS_OPENED);
+    assert.deepEqual(denied, LOGIN_URLS_REFUSED.map(() => t.text("workbench.assistant-connection.service-returned-invalid-authorization-address-please-retry")));
+  }
 });
 
 test("D0007 D0337 actual list script rejects late A/B/A responses and preserves current drafts", async () => {
-  const begin = ASSISTANT_ISLAND_FACTORY_SCRIPT.indexOf("  let worksRead = ");
-  const end = ASSISTANT_ISLAND_FACTORY_SCRIPT.indexOf("  const reload = ", begin);
-  assert.ok(begin > 0 && end > begin);
   const pending: Array<{ route: string; resolve(value: { items: Array<{ work_id: string; draft: string; draft_revision?: number }>; next_cursor?: string | null }): void }> = [];
   let route = "A";
-  const script = new Function("host", "api", `let works=[],curId=null,tabs=[],view=null;
-    const island={isConnected:true}, remember=()=>{},saveTabs=()=>{},openTab=()=>{},paintList=()=>{},paintAim=()=>{},paintSum=()=>{},drawTabs=()=>{};
-    ${ASSISTANT_ISLAND_FACTORY_SCRIPT.slice(begin,end)}
-    return {loadWorks,read:()=>works,edit:(id,text,revision)=>{curId=id;works=works.map(work=>work.work_id===id?{...work,draft:text,draft_revision:revision}:work);}};`);
-  const list = script({ route: () => route }, (_path: string, _method: string, _body: unknown, at: string) => new Promise(resolve => pending.push({ route: at, resolve })));
+  const session = { works: [] as typeof assistantWorkFixture[], curId: null as string | null };
+  const removed: string[] = [], released: string[] = [];
+  const { loadWorks } = assistantModule("works", { document: new EventTarget(), CustomEvent }).createWorks({
+    host: { route: () => route }, api: (_path: string, _method: string, _body: unknown, at: string) => new Promise(resolve => pending.push({ route: at, resolve })),
+    session, streaming: () => false, removed: (id: string) => removed.push(id), release: (id: string) => released.push(id), island: { isConnected: true }, paintList: noop, paintAim: noop, info: { paintSum: noop }, heading: { drawHead: noop },
+  });
+  const list = { loadWorks, read: () => structuredClone(session.works), edit: (id: string, draft: string, draft_revision: number) => {
+    session.curId = id;
+    session.works = session.works.map(work => work.work_id === id ? { ...work, draft, draft_revision } : work);
+  } };
   const a = list.loadWorks(); route = "B"; const b = list.loadWorks(); route = "A"; const again = list.loadWorks();
   assert.deepEqual(pending.map(item => item.route), ["A", "B", "A"]);
   const work = assistantWorkFixture;
@@ -141,30 +219,57 @@ test("D0007 D0337 actual list script rejects late A/B/A responses and preserves 
   pending[4]!.resolve({ items: [{ ...work, draft: "older server text", draft_revision: 2 }] }); await refresh;
   assert.equal(list.read()[0].draft, "new local text", "refresh preserves the person's current draft");
   assert.equal(list.read()[0].draft_revision, 7, "the draft and its revision remain one observation");
+  const pendingList = list.loadWorks();
+  list.edit(work.work_id, "saved while looking away", 8);
+  session.curId = null;
+  pending.at(-1)!.resolve({ items: [{ ...work, draft: "new local text", draft_revision: 7 }] }); await pendingList;
+  assert.deepEqual([list.read()[0].draft, list.read()[0].draft_revision], ["saved while looking away", 8],
+    "a list read before saving and switching cannot roll back a background draft");
+  const foreignEdit = list.loadWorks();
+  pending.at(-1)!.resolve({ items: [{ ...work, draft: "confirmed in another window", draft_revision: 9 }] }); await foreignEdit;
+  assert.deepEqual([list.read()[0].draft, list.read()[0].draft_revision], ["confirmed in another window", 9]);
+  const old = list.loadWorks();
+  session.curId = "just-receipted";
+  pending[7]!.resolve({ items: [] }); await old;
+  assert.deepEqual(released, ["older-work"], "only a confirmed removal releases a background editor");
+  assert.deepEqual(removed, [], "an older listing cannot revoke a just-opened work");
+  await new Promise<void>(resolve => setImmediate(resolve));
+  pending[8]!.resolve({ items: [{ ...work, work_id: "just-receipted" }] });
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.equal(list.read()[0].work_id, "just-receipted");
+  const closed = list.loadWorks();
+  pending[9]!.resolve({ items: [] }); await closed;
+  assert.deepEqual(removed, ["just-receipted"], "confirmed removal uses the stream's own teardown");
 });
 
 test("a work in front takes the new conversation's starting points out of its details, so they never show its state as it was", () => {
-  const begin = ASSISTANT_ISLAND_FACTORY_SCRIPT.indexOf("  const emptyList = ");
-  const end = ASSISTANT_ISLAND_FACTORY_SCRIPT.indexOf("  /* ─── The event the conversation is about", begin);
-  assert.ok(begin > 0 && end > begin);
-  type Node = { cls: string; text?: string; kids: Node[]; dataset: Record<string, string> };
-  const list = { dataset: {} as Record<string, string>, kids: [] as Node[], replaceChildren(...kids: Node[]) { this.kids = kids; } };
-  const script = new Function("list", `let curId=null,curEvent=null,works=[],project=null;
-    const island={querySelector:()=>list}, readText=(key)=>key, input={focus(){}}, startersFor=()=>[], useStarter=()=>false, switchTo=()=>{};
-    const stateLabel=(state)=>"state:"+state, markOf=()=>"";
-    const el=(tag,cls,text)=>({cls,text,kids:[],dataset:{},type:"",append(...kids){this.kids.push(...kids);},addEventListener(){}});
-    ${ASSISTANT_ISLAND_FACTORY_SCRIPT.slice(begin, end)}
-    return {paintEmpty,set:(next)=>{({curId=curId,curEvent=curEvent,works=works}=next);}};`);
-  const island = script(list) as { paintEmpty(): void; set(next: { curId?: string | null; curEvent?: string | null; works?: unknown[] }): void };
-  const states = () => list.kids.flatMap(node => node.kids).filter(node => node.cls === "assistant-start-state").map(node => node.text);
+
+  class Node {
+    dataset = {}; children: Node[] = []; className = ""; textContent = "";
+    append(...kids: Node[]) { this.children.push(...kids); }
+    replaceChildren(...kids: Node[]) { this.children = kids; }
+    addEventListener() {}
+  }
+  const list = new Node();
+  const session = { works: [], curId: null, urgentWorks: new Set(), unreadWorks: new Set() };
+  const { paintEmpty } = assistantModule("head", { location: { pathname: "/projects/demo/" }, document: { ...listener, createElement: () => new Node() } }).createHead({
+    session, thread: listener, WAITING: new Set(), island: { querySelector: (selector: string) => selector === "[data-assistant-empty-list]" ? list : null },
+    readText: String, workLabel: (work: AssistantWork) => "state:" + (work.pending_control ?? work.state), startersFor: () => [], display: {},
+  });
+  const island = { paintEmpty, set: (next: object) => Object.assign(session, next) };
+  const states = () => list.children.flatMap(node => node.children).filter(node => node.className === "assistant-start-state").map(node => node.textContent);
   // A new conversation offers the recent works to go back to, each with its state.
   island.set({ works: [{ work_id: "w1", title: "Draft the plan", state: "running", updated_at: "2026-12-03T01:00:00Z" }] });
   island.paintEmpty();
   assert.deepEqual(states(), ["state:running"]);
+  assert.equal((list.children.find(node => node.className.includes("assistant-start--work")) as Node & { href: string }).href, "/projects/demo/#assistant-work=w1");
+  island.set({ works: [{ work_id: "w1", title: "Draft the plan", state: "running", pending_control: "stopping", updated_at: "2026-12-03T01:01:00Z" }] });
+  island.paintEmpty();
+  assert.deepEqual(states(), ["state:stopping"]);
   // That work is opened and finishes: its details no longer carry the list, nor a 「进行中」 for it.
   island.set({ curId: "w1", works: [{ work_id: "w1", title: "Draft the plan", state: "completed", updated_at: "2026-12-03T01:05:00Z" }] });
   island.paintEmpty();
-  assert.deepEqual(list.kids, [], "the starting points are gone while a work is in front");
+  assert.deepEqual(list.children, [], "the starting points are gone while a work is in front");
   // Back to a new conversation, the list is painted afresh with the state as it is now.
   island.set({ curId: null });
   island.paintEmpty();
@@ -181,7 +286,6 @@ test("D0007: served Assistant response fixtures compile against the owning publi
 
 test("D0007 D0009: the served usage client reads empty, running and failed responses and never reuses an older round's model or tokens", async () => {
   const { assistantViewFixtures } = await import("./fixtures/assistant-browser-contract.js");
-  const { ASSISTANT_SIDE_USAGE_FACTORY_SCRIPT } = await import("../apps/workbench/dist/scripts/client/assistant-side-context.js");
   class Node {
     children: Array<Node | string> = []; hidden = false; dataset: Record<string, string> = {};
     querySelector() { return null; }
@@ -189,7 +293,7 @@ test("D0007 D0009: the served usage client reads empty, running and failed respo
     replaceChildren(...values: Array<Node | string>) { this.children = values; }
     text(): string { return this.children.map(value => typeof value === "string" ? value : value.text()).join(" "); }
   }
-  const create = new Function("globalThis", `return (${ASSISTANT_SIDE_USAGE_FACTORY_SCRIPT});`)({ t: { text: pageText("zh") } });
+  const create = assistantModule("usage", { t: { text: pageText("zh") } }).createUsagePane;
   for (const [name, view] of Object.entries(assistantViewFixtures)) {
     const box = new Node();
     const client = create({ el: (_tag: string, _class: string, text?: string) => { const node = new Node(); if (text) node.append(text); return node; },
@@ -202,79 +306,86 @@ test("D0007 D0009: the served usage client reads empty, running and failed respo
   }
 });
 
-// E3 (2026-11-11 review): the page's glyph in 「发给」 comes from the island's own rendered platform glyphs, not from the
-// composer's DOM: reaching into `.mw-composer__to svg` made the bottom bar depend on the component's internals.
-test("the page's glyph in 「发给」 is drawn from the assistant's own rendered glyphs, not read out of the composer", () => {
-  const script = ASSISTANT_ISLAND_FACTORY_SCRIPT;
-  assert.doesNotMatch(script, /keepGlyph|pageGlyphs|\.mw-composer__to svg/, "no composer DOM is read for a glyph");
-  assert.match(script, /const glyphSprite = island\.querySelector\("\[data-assistant-glyphs\]"\)/);
-  assert.match(script, /const pageGlyph = \(name\) => \{/);
-  assert.match(script, /mark = named \? pageGlyph\(named\.icon\) : null/, "the 「发给」 row's mark comes from the receiver's icon name");
+test("the recipient uses a clone of the named page glyph from its own sprite", () => {
+  const children: unknown[] = [];
+  const holder = { setAttribute: noop, append: (child: unknown) => children.push(child), get childElementCount() { return children.length; } };
+  const { pageGlyph } = assistantModule("recipients", { document: { createElement: () => holder } });
+  const sprite = { content: { querySelector(selector: string) {
+    assert.equal(selector, '[data-glyph="note"]');
+    return { firstElementChild: { cloneNode: (deep: boolean) => ({ deep }) } };
+  } } };
+  assert.equal(pageGlyph(sprite, "invalid name"), null);
+  assert.equal(pageGlyph(sprite, "note"), holder);
+  assert.deepEqual(children, [{ deep: true }]);
 });
 
-// E8 (2026-11-11 review): files the side pane takes are dropped silently when a page in front has the bar. The path is
-// defensive today (the panel is the Assistant's, so that page does not take the bar then), but a silent drop is the wrong
-// failure: say why, so a later path that does reach it cannot lose the person's files without a word.
-test("files the side pane takes say why they were not added while a page has the bar", () => {
-  const script = ASSISTANT_ISLAND_FACTORY_SCRIPT;
-  const addFiles = script.match(/function addFiles\(chosen\) \{[\s\S]*?\n  \}/)?.[0] ?? "";
-  assert.ok(addFiles, "addFiles is found");
-  assert.match(addFiles, /if \(boundPage\) \{ host\.showToast\?\.\(/);
-  assert.match(addFiles, /composer\?\.attach\(chosen\)/);
-  assert.doesNotMatch(addFiles, /^\s*if \(!boundPage\) composer\?\.attach\(chosen\);\s*$/m, "the old silent guard is gone");
+test("files from the side pane explain why a page receiver cannot accept them", () => {
+  const notes: string[] = [];
+  const composer = assistantModule("composer", { document: listener, navigator: { platform: "Mac" } }).createComposer({
+    session: { signal: new AbortController().signal }, readText: t.text, island: { ...listener, dataset: {} }, input: listener, compose: listener, sender: { checkingReceipt: () => false }, display: {}, editorState: { boundPage: {} }, host: { showToast: (text: string) => notes.push(text) },
+  });
+  composer.addFiles([new File(["draft"], "draft.txt")]);
+  assert.deepEqual(notes, [t.text("workbench.side-panel-browser.files-were-not-given-page")]);
 });
 
-// Batch 101-1: Assistant problem action routing and material/group labels must not match Chinese text.
-test("101-1: assistant-island routes problem actions by action_kind and translates material kinds and work groups", () => {
-  const script = ASSISTANT_ISLAND_FACTORY_SCRIPT;
-  assert.doesNotMatch(script, /\/模型\/\.test|shown\.action === "打开设置"/, "no Chinese regex or literal action routing");
-  assert.match(script, /shown\.action_kind === "open_model_settings"/);
-  assert.match(script, /problem\.action_kind === "open_model_settings"/);
-  assert.match(script, /const problemOf = \(next\) =>/);
-  assert.match(script, /workbench\.assistant-island\.material-kind-image/);
-  assert.match(script, /workbench\.assistant-island\.group-waiting/);
-  assert.equal(pageText("en")("workbench.assistant-island.open-model-settings"), "Open model settings");
+test("101-1 problem actions follow the failure's recovery even when the developer message looks like a setting", () => {
+  const nodes: { href?: string }[] = [];
+  const { problemAction, problemOf } = assistantModule("render", { document: { createElement: () => ({ ...listener }) } });
+  const box = { append: (node: object) => nodes.push(node) };
+  problemAction(box, { action: "打开设置" });
+  assert.equal(nodes.length, 1); assert.equal(nodes[0]?.href, undefined);
+  // The failure's recovery stays on the problem for the shared failure view, which draws its one settings link; the island adds none.
+  for (const recovery of ["open_model_settings", "reconnect"]) {
+    const shown = problemOf({ body: { recovery } });
+    assert.equal(shown.recovery, recovery);
+    problemAction(box, shown);
+  }
+  assert.equal(nodes.length, 1, "no second link beside the failure view's own");
+  assert.equal(assistantModule("side-context", { t }).materialKindLabel("image"), t.text("workbench.assistant-island.material-kind-image"));
+  assert.equal(pageText("en")("common.recovery.open-model-settings"), "Open model settings");
   assert.equal(pageText("zh")("workbench.assistant-island.group-waiting"), "等你");
   assert.equal(pageText("en")("workbench.assistant-island.group-waiting"), "Waiting on you");
 });
 
 test("slash catalogs follow the new work selection or saved work and discard replies from the previous partition", async () => {
-  const script = ASSISTANT_ISLAND_FACTORY_SCRIPT;
-  const selection = script.slice(script.indexOf("  const personalSpaceId ="), script.indexOf("  const executorOffer ="));
-  const catalog = script.slice(script.indexOf("  let catalog ="), script.indexOf('  compose.addEventListener("focusin"'));
+
   const pending: Array<{ route: string; resolve(value: unknown): void }> = [];
-  const menu = new Function("api", `let project = null, nextScope = "personal", curEvent = null, work = null;
-    const getWork = () => work, input = { value: "" }, document = {}, json = JSON.stringify;
-    ${selection}
-    ${catalog}
-    return { readCatalog, rows: () => catalogReady() ? rows : null, page: id => project = { id }, select: id => nextScope = id,
-      openWork: id => work = { scope: { kind: "project", project_id: id } } };`)(
-    (_path: string, _method: string, _body: unknown, route: string) => new Promise(resolve => pending.push({ route, resolve })));
+  const session = { project: null as { id: string } | null };
+  const targeting = { nextScope: "personal" };
+  let work: { scope: { project_id: string } } | null = null;
+  const document = { ...listener, querySelectorAll: () => [], documentElement: { dataset: {} } };
+  const choices = assistantModule("choosers", { document }).createChoosers({ session, targeting, getWork: () => work, island: listener,
+    api: (_path: string, _method: string, _body: unknown, route: string) => new Promise(resolve => pending.push({ route, resolve })) });
+  const menu = assistantModule("catalog", { document }).createCatalog({
+    choices, compose: listener, session, input: { value: "" }, readText: t.text, starters: { startersFor: () => [] },
+  });
   const checkRequests = (partition: string) => {
     const pair = pending.splice(0);
     assert.deepEqual(pair.map(request => request.route), ["capabilities", "methods"].map(name => `/projects/${partition}/api/assistant/${name}`));
     return () => { pair[0]!.resolve({ capabilities: [{ title: partition, enabled: true }] }); pair[1]!.resolve({ methods: [{ name: partition }] }); };
   };
   const home = menu.readCatalog(); checkRequests("personal")(); await home;
-  menu.page("board");
-  assert.equal(menu.rows().methods[0].name, "personal");
-  menu.select("project");
-  assert.equal(menu.rows(), null);
+  session.project = { id: "board" };
+  assert.ok(menu.commands()[0].label.includes("personal"));
+
+  targeting.nextScope = "project";
+  assert.equal(menu.commands().length, 0);
   const board = menu.readCatalog(), finishBoard = checkRequests("board");
-  menu.openWork("saved");
+  work = { scope: { project_id: "saved" } };
   const saved = menu.readCatalog(); checkRequests("saved")(); await saved;
   finishBoard(); await board;
-  assert.deepEqual(menu.rows(), { capabilities: [{ title: "saved", enabled: true }], methods: [{ name: "saved" }] });
+  const commands = menu.commands();
+  assert.equal(commands.length, 2);
+  assert.ok(commands.every((row: { label: string }) => row.label.includes("saved")));
 });
 
 test("the context pane keeps both previews for identically named files and lists a reused file only once", async () => {
-  const { ASSISTANT_SIDE_CONTEXT_FACTORY_SCRIPT } = await import("../apps/workbench/dist/scripts/client/assistant-side-context.js");
-  const create = new Function("globalThis", "window", `return (${ASSISTANT_SIDE_CONTEXT_FACTORY_SCRIPT});`)({ t: { text: pageText("zh") } }, {});
+  const create = assistantModule("side-context", { t: { text: pageText("zh") }, window: {} }).createSideContext;
   const previews: string[] = [], node = { dataset: {} };
   const file = (material_id: string) => ({ kind: "text", material_id, title: "budget.txt" });
   const rounds = [{ run_id: "r1", materials: [file("a")] }, { run_id: "r2", materials: [file("b"), file("a")] }];
   const el = () => ({ append() {}, addEventListener() {} });
-  const client = create({ el, group: el, tile: el, glyph: el, sideAct: el, kinds: {}, paintBlock() {},
+  const client = create({ readText: pageText("zh"), el, group: el, tile: el, glyph: el, sideAct: el, kinds: {}, paintBlock() {},
     block: () => node, keepFocus: (_: unknown, paint: () => void) => paint(), sidePanelHere: () => true,
     current: () => ({ work: { work_id: "w1" }, rounds }), pending: () => [],
     readBack: (material: { material_id: string }) => { previews.push(material.material_id); } });
@@ -286,13 +397,17 @@ test("the context pane keeps both previews for identically named files and lists
 });
 
 test("the sidebar starts reading a new work or revision immediately and ignores old surroundings", async () => {
-  const { ASSISTANT_SIDE_SURROUNDINGS_FACTORY_SCRIPT } = await import("../apps/workbench/dist/scripts/client/assistant-side-context.js");
-  const factory = new Function("globalThis", "return (" + ASSISTANT_SIDE_SURROUNDINGS_FACTORY_SCRIPT + ");")({ t: { text: pageText("zh") } });
+  const factory = assistantModule("surroundings", { t: { text: pageText("zh") } }).createSurroundings;
   const env = { dataset: {} }, tools = {}, reads: Array<{ url: string; answer: (title: string) => void }> = [];
   const shown: string[] = [];
-  const sidebar = factory({ environmentBlock: () => env, toolsBlock: () => tools, el: () => ({ children: [], append() {} }),
+  const sidebar = factory({ environmentBlock: () => env, toolsBlock: () => tools,
+    el: () => ({ children: [], append() {}, role: "", setAttribute(key: string, value: string) { if (key === "role") this.role = value; } }),
     keepFocus: (_node: unknown, fn: () => void) => fn(), card: (value: unknown) => value, stack: (values: unknown[]) => values, group: () => null,
-    paintBlock(node: unknown, _label: string, _icon: string, rows: Array<{ title: string }> | null) { if (node === env && rows) shown.push(rows[0]!.title); },
+    paintBlock(node: unknown, _label: string, _icon: string, rows: Array<{ title: string }> | { role: string } | null) {
+      if (node !== env || !rows) return;
+      if (Array.isArray(rows)) shown.push(rows[0]!.title);
+      else assert.equal(rows.role, "status");
+    },
     api: (url: string) => new Promise(resolve => reads.push({ url, answer: title => resolve({ environment: { scope: { project_id: "sample", title } },
       connections: [], tools: { callable: [], unavailable: { items: [], next_cursor: null } } }) })),
   });
@@ -306,4 +421,540 @@ test("the sidebar starts reading a new work or revision immediately and ignores 
   reads[0]!.answer("older");
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(shown, ["latest"]);
+});
+
+test("the subtask record submits Work and SDK decisions against the original child and binding", async () => {
+  class Trigger {}
+  const focus = new Trigger(), document = new EventTarget();
+  const decisions: unknown[] = [];
+  let opened: { reviews: unknown; focus: unknown; signal: AbortSignal; work_id: string; parent_run_id?: string; child_id?: string };
+  let click: (event: unknown) => void;
+  const actions = { addEventListener(_type: string, fn: typeof click) { click = fn; }, querySelectorAll: () => [] };
+  Object.assign(document, {
+    documentElement: {}, activeElement: focus, querySelector: () => ({ dataset: { loaded: "true" } }),
+    createElement: () => ({ dataset: {}, isConnected: true, querySelectorAll: () => [], querySelector: () => actions }),
+  });
+  document.addEventListener("molis:assistant-subtask-open", event => { opened = (event as CustomEvent).detail; });
+  const globals = { document, HTMLElement: Trigger, t, AbortController, CustomEvent, molisWorkAccountTransition: { page: () => noop } };
+  runInNewContext(pageTextScript("en"), globals);
+  const reviews = assistantModule("review", globals).createReview({ kit: {}, bindReviewCode: noop });
+  const entry = assistantModule("subtask-entry", globals).createSubtaskEntry({
+    host: { route: (path: string) => "/projects/p" + path }, base: () => "/projects/p/api/assistant", island: { isConnected: true }, reviews, permissions: {},
+    showError: (error: unknown) => { throw error; },
+  });
+  await entry.openSubtask("child-work");
+  assert.equal(opened!.focus, focus);
+  assert.equal(opened!.work_id, "child-work");
+  const lifetime = { visible: true, alive: true, signal: opened!.signal, own: noop };
+  let refreshes = 0;
+  const { assistantSubtaskReviews } = assistantModule("../assistant-subtasks", globals);
+  const panel = assistantSubtaskReviews({
+    mountPluginClient: () => lifetime, work: opened!.reviews, refresh: () => ++refreshes,
+    api: async (path: string, body: unknown) => { decisions.push(structuredClone([path, body])); },
+    sdkPath: (target: string) => "/sdk/" + target,
+    reviews: (host: { route(path: string): string; decide(input: unknown, signal: AbortSignal): Promise<void> }) => {
+      assert.equal(host.route("/read"), "/projects/p/read");
+      return async () => host.decide({ review_id: "sdk-review", decision: "reject", version: "v2" }, lifetime.signal);
+    },
+  });
+  const root = { replaceChildren: noop }, binding = { run: { run_id: "work-run" } };
+  const view = { target: opened!.work_id, binding: JSON.stringify(binding) };
+  const [detail] = panel.rememberWork(view.target, view.binding, {
+    work: { work_id: view.target },
+    reviews: [{ review_id: "work-review", run_id: "work-run", version: "v1", decisions: ["approve"], html: "<div></div>" }],
+  });
+  assert.equal(panel.mount(root, { ...view, binding: "changed" }, detail), undefined);
+  panel.mount(root, view, detail);
+  const press = { isTrusted: true, target: { closest: (selector: string) => selector === "[data-assistant-decision]" ? { dataset: { assistantDecision: "approve" } } : null } };
+  click!(press);
+  click!(press);
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.equal(refreshes, 1);
+  await entry.openSubtask("parent", "parent-run", "agent");
+  assert.deepEqual([opened!.work_id, opened!.parent_run_id, opened!.child_id], ["parent", "parent-run", "agent"]);
+  const childRun = { run_id: "agent-run", session_id: "original" };
+  const [sdkDetail] = panel.rememberSdk(opened!.child_id, { project_id: "p" }, { child: { child_run: childRun } }, true);
+  panel.mount(root, { target: "agent", binding: JSON.stringify(childRun) }, sdkDetail).update();
+  assert.deepEqual(decisions, [
+    ["/works/child-work/reviews/work-review", { decision: "approve", version: "v1", subtask: binding }],
+    ["/sdk/agent/reviews/sdk-review", { review_id: "sdk-review", decision: "reject", version: "v2", child_run: childRun }],
+  ]);
+  entry.closeSubtask();
+  assert.equal(opened!.signal.aborted, true);
+});
+
+test("losing a chosen executor during drafting cannot redirect the next message or change its selected mode", async () => {
+  const events = new EventTarget();
+  const session = { signal: new AbortController().signal, project: { id: "one" }, curId: null, works: [] };
+  const targeting = { nextScope: "project", nextExec: "reports", nextMode: "review" };
+  const host = { route: (path: string) => path };
+  const shared = { session, targeting, host, getWork: () => null, readText: t.text };
+  const globals = { document: events, crypto, window: listener };
+  const offer = { plugin_id: "reports", title: "Reports", modes: [{ id: "review", title: "Review" }] };
+  let entries = [offer];
+  const choices = assistantModule("choosers", globals).createChoosers({
+    ...shared, island: listener, api: async () => ({ executors: entries }), paintAim: noop, paintSum: noop,
+  });
+  await choices.ensureExecutors();
+  assert.equal(choices.executorOffer("reports")?.title, "Reports");
+  entries = [];
+  events.dispatchEvent(new CustomEvent("molis-work:plugins-changed", { detail: { gone: ["reports"] } }));
+  await choices.ensureExecutors();
+  assert.equal(choices.executorOffer("reports"), null);
+  const failure = new Error("unavailable");
+  const bodies: Array<{ executor?: { plugin_id?: string }; mode?: string }> = [];
+  const sender = assistantModule("send", globals).createSend({
+    ...shared, choices, api: async (_: string, method: string, body: typeof bodies[number]) => { assert.equal(method, "POST"); bodies.push(body); throw failure; },
+    materials: { pageContext: noop, sendMaterials: () => [], executorSession: noop },
+    store: { get: noop, set: noop }, scoped: String, setPanel: noop, tray: { files: [], removed: new Set(), joined: new Set() },
+    conversation: { pending: { settle: noop } }, renderer: { render: noop }, poll: noop,
+  });
+  await assert.rejects(sender.post("keep this private"), failure);
+  assert.deepEqual(bodies.map(body => [body.executor?.plugin_id, body.mode]), [["reports", "review"]]);
+  assert.ok(choices.executorChoices().some((one: { id: string }) => one.id === "reports"));
+  entries = [offer];
+  await choices.ensureExecutors(true);
+  assert.equal(choices.executorOffer(targeting.nextExec)?.title, "Reports");
+  choices.disposeChoosers();
+});
+
+test("CUI-19: the assistant page cursor keeps opened history alongside a refreshed executor window", () => {
+  const { replaceWindow } = assistantModule("work-stream");
+  const work = assistantWorkFixture;
+  const own = (run_id: string, started_at: string) => ({ run_id, started_at, executor: "assistant" });
+  const plugin = (run_id: string, started_at: string) => ({ run_id, started_at, executor: "plugin" });
+  const pinned = own("opened-early", "01"), boundary = own("boundary", "03"), current = own("latest", "05");
+  const previous = { work, rounds: [pinned, plugin("before", "02"), boundary, plugin("retired", "04"), current], earlier_rounds: pinned.run_id };
+  const refreshed = { work, rounds: [plugin("before", "02"), boundary, plugin("new", "04"), current], earlier_rounds: boundary.run_id };
+  const shown = replaceWindow(previous, refreshed);
+  assert.deepEqual(Array.from(shown.rounds, (row: { run_id: string }) => row.run_id), ["opened-early", "before", "boundary", "new", "latest"]);
+  assert.equal(shown.earlier_rounds, pinned.run_id);
+  const latest = { work, rounds: [current], earlier_rounds: current.run_id };
+  const reduced = replaceWindow(shown, latest);
+  assert.deepEqual(Array.from(reduced.rounds, (row: { run_id: string }) => row.run_id), ["opened-early", "boundary", "latest"],
+    "only the page before the assistant cursor survives, never an old plugin session");
+  const inserted = { ...refreshed, rounds: [plugin("older-than-opened", "00"), ...refreshed.rounds] };
+  const combined = replaceWindow(previous, inserted);
+  assert.deepEqual(Array.from(combined.rounds, (row: { run_id: string }) => row.run_id),
+    ["older-than-opened", "opened-early", "before", "boundary", "new", "latest"]);
+  assert.equal(replaceWindow(null, inserted), inserted);
+  assert.equal(replaceWindow(previous, { ...latest, work: { ...work, work_id: "other" } }).rounds.length, 1);
+});
+
+class MiniElement {
+  tagName: string;
+  className = "";
+  dataset: Record<string, string> = {};
+  attributes = new Map<string, string>();
+  children: MiniElement[] = [];
+  parentElement: MiniElement | null = null;
+  hidden = false;
+  disabled = false;
+  type = "";
+  ariaDisabled: string | null = null;
+  textContent = "";
+  innerHTML = "";
+  onclick: ((event?: unknown) => unknown) | null = null;
+  listeners = new Map<string, Array<(event: unknown) => unknown>>();
+  constructor(tag = "div") { this.tagName = tag.toUpperCase(); }
+  get isConnected() { return this.parentElement !== null; }
+  get firstElementChild() { return this.children[0] ?? null; }
+  get lastElementChild(): MiniElement | null { return this.children.at(-1) ?? null; }
+  get childElementCount() { return this.children.length; }
+  get nextElementSibling(): MiniElement | null {
+    if (!this.parentElement) return null;
+    const index = this.parentElement.children.indexOf(this);
+    return index >= 0 ? (this.parentElement.children[index + 1] ?? null) : null;
+  }
+  get previousElementSibling(): MiniElement | null {
+    if (!this.parentElement) return null;
+    const index = this.parentElement.children.indexOf(this);
+    return index > 0 ? (this.parentElement.children[index - 1] ?? null) : null;
+  }
+  setAttribute(name: string, value: string) {
+    this.attributes.set(name, String(value));
+    if (name.startsWith("data-")) {
+      const key = name.slice(5).replace(/-([a-z])/g, (_, ch: string) => ch.toUpperCase());
+      this.dataset[key] = String(value);
+    }
+  }
+  getAttribute(name: string) {
+    if (name.startsWith("data-")) {
+      const key = name.slice(5).replace(/-([a-z])/g, (_, ch: string) => ch.toUpperCase());
+      if (key in this.dataset) return this.dataset[key]!;
+    }
+    return this.attributes.get(name) ?? null;
+  }
+  hasAttribute(name: string) { return this.getAttribute(name) !== null; }
+  removeAttribute(name: string) {
+    this.attributes.delete(name);
+    if (name.startsWith("data-")) {
+      const key = name.slice(5).replace(/-([a-z])/g, (_, ch: string) => ch.toUpperCase());
+      delete this.dataset[key];
+    }
+  }
+  toggleAttribute(name: string, force?: boolean) {
+    const on = force ?? !this.hasAttribute(name);
+    if (on) this.setAttribute(name, ""); else this.removeAttribute(name);
+    return on;
+  }
+  append(...items: Array<MiniElement | string>) {
+    for (const item of items) {
+      if (typeof item === "string") { this.textContent += item; continue; }
+      item.remove();
+      item.parentElement = this;
+      this.children.push(item);
+    }
+  }
+  prepend(...items: Array<MiniElement | string>) {
+    for (const item of [...items].reverse()) {
+      if (typeof item === "string") { this.textContent = item + this.textContent; continue; }
+      item.remove();
+      item.parentElement = this;
+      this.children.unshift(item);
+    }
+  }
+  insertBefore(child: MiniElement, before: MiniElement | null) {
+    child.remove();
+    child.parentElement = this;
+    const index = before ? this.children.indexOf(before) : -1;
+    if (index >= 0) this.children.splice(index, 0, child);
+    else this.children.push(child);
+    return child;
+  }
+  after(sibling: MiniElement) {
+    if (!this.parentElement) return;
+    this.parentElement.insertBefore(sibling, this.nextElementSibling);
+  }
+  remove() {
+    if (!this.parentElement) return;
+    const index = this.parentElement.children.indexOf(this);
+    if (index >= 0) this.parentElement.children.splice(index, 1);
+    this.parentElement = null;
+  }
+  replaceChildren(...items: Array<MiniElement | string>) {
+    for (const child of [...this.children]) child.parentElement = null;
+    this.children = [];
+    this.textContent = "";
+    this.append(...items);
+  }
+  contains(node: unknown) {
+    let cur = node as MiniElement | null;
+    while (cur) { if (cur === this) return true; cur = cur.parentElement; }
+    return false;
+  }
+  querySelector(selector: string): MiniElement | null { return this.querySelectorAll(selector)[0] ?? null; }
+  querySelectorAll(selector: string): MiniElement[] {
+    const parts = selector.split(",").map(part => part.trim());
+    const matchesPart = (node: MiniElement, part: string): boolean => {
+      const direct = part.startsWith(":scope > ");
+      const raw = direct ? part.slice(":scope > ".length).trim() : part;
+      if (direct && node.parentElement !== this) return false;
+      if (raw === ".assistant-problem") return node.className.split(/\s+/).includes("assistant-problem");
+      if (raw.startsWith("[") && raw.endsWith("]")) {
+        const inner = raw.slice(1, -1);
+        const eq = inner.indexOf("=");
+        if (eq < 0) return node.hasAttribute(inner);
+        const attr = inner.slice(0, eq), value = inner.slice(eq + 1).replace(/^"|"$/g, "");
+        return node.getAttribute(attr) === value;
+      }
+      return false;
+    };
+    const found: MiniElement[] = [];
+    const walk = (root: MiniElement) => {
+      for (const child of root.children) {
+        if (parts.some(part => matchesPart(child, part))) found.push(child);
+        walk(child);
+      }
+    };
+    walk(this);
+    return found;
+  }
+  addEventListener(type: string, fn: (event: unknown) => unknown) {
+    const list = this.listeners.get(type) ?? [];
+    list.push(fn);
+    this.listeners.set(type, list);
+  }
+  removeEventListener(type: string, fn: (event: unknown) => unknown) {
+    const list = this.listeners.get(type);
+    if (!list) return;
+    const index = list.indexOf(fn);
+    if (index >= 0) list.splice(index, 1);
+  }
+  focus() {}
+  getClientRects() { return []; }
+}
+
+test("91-3: conversation re-render keeps the fold button right after its user supplement bubble, before the receipt", () => {
+  const doc = Object.assign(new EventTarget(), {
+    activeElement: null,
+    body: new MiniElement("body"),
+    createElement: (tag: string) => new MiniElement(tag),
+    createTextNode: (value: string) => value,
+  });
+  const thread = new MiniElement("div");
+  const root = new MiniElement("div");
+  root.append(thread);
+  const receiptNode = new MiniElement("div");
+  receiptNode.className = "mw-receipt";
+  const observed: MiniElement[] = [];
+  class FakeResizeObserver {
+    observe(target: MiniElement) { observed.push(target); }
+    unobserve() {}
+    disconnect() {}
+  }
+  const work = { ...assistantWorkFixture, work_id: "w-fold" };
+  const round = {
+    run_id: "r-fold", text: "opening", materials: [], context: null, started_at: "2026-12-17T00:00:00Z", phase: "completed",
+    turns: [
+      { turn_id: "u1", kind: "user", text: "A".repeat(400), sequence: 1, steer: { key: "send.1", state: "read" } },
+      { turn_id: "a1", kind: "assistant", text: "reply", html: "<p>reply</p>", sequence: 2 },
+    ],
+    activity: [], awaiting_input: [],
+  };
+  const session = { signal: new AbortController().signal, works: [work], curId: work.work_id, view: { work, rounds: [round], objects: [], cards: [], reviews: [] } };
+  const globals = {
+    document: doc, window: { addEventListener: noop, removeEventListener: noop }, HTMLElement: MiniElement, Element: MiniElement,
+    ResizeObserver: FakeResizeObserver, AbortController, CustomEvent, crypto, location: new URL("http://localhost/"), t,
+  };
+  const conv = assistantModule("conversation", globals).createConversation({
+    paintJump: noop, reaskQuestion: async () => {}, showError: noop, reviews: { mountWorkReview: noop },
+    adoptView: () => true, poll: noop, render: noop, reload: async () => {}, input: new MiniElement("textarea"),
+    showWorkError: noop, connection: { reset: noop, connectionCard: noop }, api: async () => ({}), readText: t.text,
+    redoWithSkills: noop, when: () => "now", getWork: () => work, host: { route: String, interaction: () => ({ read: () => ({}), destroy: noop }) },
+    receipts: {
+      line(_thread: unknown, _node: MiniElement, put: (el: MiniElement) => void, turn: { turn_id: string; steer?: unknown }) {
+        if (!turn.steer) return;
+        receiptNode.dataset.entry = "receipt:" + turn.turn_id;
+        put(receiptNode);
+      },
+      release: noop,
+    },
+    thread,
+    kit: {
+      glyph: () => new MiniElement("svg"),
+      proc: { place: () => ({ box: new MiniElement("div") }), sweep: noop, memory: noop },
+      retries: { mark: noop, line: () => "" },
+    },
+    session,
+  });
+
+  const section = conv.renderRound(work, round) as MiniElement;
+  const bubble = section.children.find(child => child.dataset.entry === "t:u1")!;
+  assert.ok(bubble, "user supplement bubble rendered");
+  assert.ok(observed.includes(bubble), "historical user bubble registered for folding");
+
+  // Simulate folds.ts:55 inserting the fold button directly after the user bubble.
+  const more = new MiniElement("button");
+  more.className = "assistant-msg-more";
+  more.dataset.entry = "fold:t:u1";
+  bubble.after(more);
+  assert.equal(bubble.nextElementSibling, more);
+  assert.equal(more.nextElementSibling, receiptNode);
+
+  // Re-render the round (e.g. snapshot update): fold button must stay immediately after bubble, before receipt and assistant reply.
+  conv.renderRound(work, round);
+  const order = section.children.map(child => child.dataset.entry);
+  assert.deepEqual(order.slice(0, 4), ["t:u1", "fold:t:u1", "receipt:u1", "t:a1"]);
+  assert.equal(bubble.nextElementSibling, more, "fold button must not be detached to the bottom of the round");
+});
+
+test("91-3: render cleans up stale data-withdrawn cards when withdrawn_reviews clears or switching to an empty work", () => {
+  const doc = Object.assign(new EventTarget(), {
+    activeElement: null,
+    createElement: (tag: string) => new MiniElement(tag),
+    createTextNode: (value: string) => value,
+  });
+  const thread = new MiniElement("div"), panel = new MiniElement("div"), island = new MiniElement("div");
+  const root = new MiniElement("div");
+  root.append(island, panel, thread);
+  const workA = { ...assistantWorkFixture, work_id: "w-withdrawn" };
+  const viewA = {
+    work: workA, rounds: [], objects: [], cards: [], reviews: [],
+    withdrawn_reviews: [{ review_id: "rev-old", version: "1", run_id: "r1", summary: "Write file.txt" }],
+  };
+  const session: Record<string, unknown> = {
+    signal: new AbortController().signal, works: [workA], curId: workA.work_id, view: viewA, problem: null, curEvent: null,
+  };
+  const globals = {
+    document: doc, window: listener, HTMLElement: MiniElement, Element: MiniElement, AbortController, t,
+    molisWorkRequest: { show(node: MiniElement, shown: { message?: string }) { node.textContent = shown.message ?? ""; } },
+  };
+  const renderer = assistantModule("render", globals).createRender({
+    panel, host: { route: String }, island,
+    pathPanel: { renderAttention: noop, renderPath: noop },
+    surroundings: { paint: noop }, sideContext: { paint: noop },
+    results: { renderResults: noop }, usagePane: { paint: noop },
+    announceEffects: noop, empty: null, showError: noop, eventHint: null,
+    receipts: { paint: noop, after: noop },
+    kit: { spinner: () => new MiniElement("span") },
+    api: async () => ({}), adoptView: () => true, showWorkError: noop, readText: t.text,
+    setPanel: noop, paintAim: noop, paintList: noop,
+    info: { paintSum: noop, paintSideDot: noop },
+    handoff: { before: noop, after: noop },
+    conversation: {
+      releaseQuestions: noop, pageCard: () => false, placeCard: noop, renderRound: () => new MiniElement("section"),
+      refreshSources: noop, forgetQuestions: noop, removeReview: (card: MiniElement) => card.remove(), renderReview: noop,
+      pending: { draw: noop }, nearBottom: () => false, scrollOwner: () => null,
+    },
+    thread, session,
+    heading: { paintEmpty: noop, eventSurface: noop, eventOf: () => null, placedRows: noop, waitingRows: noop, drawHead: noop, paintJump: noop },
+    reading: { show: () => true }, besideInput: () => false,
+  });
+
+  renderer.render();
+  assert.deepEqual(thread.querySelectorAll(":scope > [data-withdrawn]").map(node => node.dataset.withdrawn), ["rev-old"]);
+
+  // Updating the same work without withdrawn_reviews must remove the old withdrawn card.
+  session.view = { ...viewA, withdrawn_reviews: [] };
+  renderer.render();
+  assert.deepEqual(thread.querySelectorAll(":scope > [data-withdrawn]"), []);
+
+  // Re-add withdrawn card, then switch to an empty conversation (curId = null): withdrawn card must also be removed.
+  session.view = viewA;
+  renderer.render();
+  assert.equal(thread.querySelectorAll(":scope > [data-withdrawn]").length, 1);
+  session.curId = null;
+  session.view = null;
+  renderer.render();
+  assert.deepEqual(thread.querySelectorAll(":scope > [data-withdrawn]"), []);
+});
+
+test("91-3: question-editors passes surfaceProblem to adoptView so transient parked-answer problems surface while streaming", async () => {
+  const work = { ...assistantWorkFixture, work_id: "w-parked", session_id: "s-parked" };
+  const round = { run_id: "r-parked", started_at: "2026-12-17T00:00:00Z", phase: "stopped", turns: [], activity: [], awaiting_input: [] };
+  const question = { pending_id: "q-parked", pending_revision: 1, parked: true, answerable: true, html: "<form></form>" };
+  const transientView = {
+    work, rounds: [round], objects: [], cards: [], reviews: [],
+    queued_inputs: [{ input_id: "in-1", key: "answer.q-parked", text: "45" }],
+    problem: { message: "Answered, but next turn could not start: no model", action: "Send continue" },
+  };
+  const adopted: Array<[string, unknown, boolean | undefined]> = [];
+  let submitHandler!: () => Promise<void>;
+  const submitButton = new MiniElement("button");
+  const note = new MiniElement("p");
+  const card = Object.assign(new MiniElement("div"), {
+    ix: undefined as unknown, ixKey: undefined as unknown,
+    querySelector(selector: string) {
+      if (selector === "[type=submit]") return submitButton;
+      if (selector === "[data-ix-note]") return note;
+      return null;
+    },
+    querySelectorAll() { return []; },
+  });
+  const parent = new MiniElement("section");
+  parent.append(card);
+  const doc = Object.assign(new EventTarget(), { createElement: (tag: string) => new MiniElement(tag) });
+  const editors = assistantModule("question-editors", {
+    document: doc, window: new EventTarget(), HTMLElement: MiniElement, Element: MiniElement,
+    setTimeout, clearTimeout,
+  }).questionEditors({
+    session: { signal: new AbortController().signal, curId: work.work_id, works: [work], project: null },
+    api: async () => transientView,
+    host: { route: String },
+    readText: t.text,
+    drawn(_node: MiniElement, _html: string, handlers: { onSubmit: () => Promise<void> }, key: string) {
+      submitHandler = handlers.onSubmit;
+      const client = { read: () => ({ minutes: 45 }), write: noop, destroy: noop, showErrors: noop, composing: false };
+      card.ix = client;
+      card.ixKey = key;
+      return client;
+    },
+    reaskQuestion: async () => {},
+    showError: noop,
+    adoptView: (id: string, view: unknown, surfaceProblem?: boolean) => { adopted.push([id, view, surfaceProblem]); return true; },
+    poll: noop,
+  });
+
+  editors.renderQuestion(card, work, round, question);
+  await submitHandler();
+  assert.equal(adopted.length, 1);
+  assert.deepEqual(adopted[0], [work.work_id, transientView, true]);
+});
+
+test("91-3: handoff disconnects its layout MutationObserver on abort and follower treats HTTP 401 as missing", async () => {
+  let observed = 0, disconnected = 0;
+  class TrackingObserver {
+    observe() { observed++; }
+    disconnect() { disconnected++; }
+  }
+  const doc = Object.assign(new EventTarget(), {
+    createElement: (tag: string) => new MiniElement(tag),
+    createTextNode: (value: string) => value,
+  });
+  const lifetime = new AbortController();
+  const panel = new MiniElement("div"), side = new MiniElement("div");
+  assistantModule("handoff", {
+    document: doc, MutationObserver: TrackingObserver, HTMLElement: MiniElement,
+  }).createHandoff(async () => ({}), t.text, side, panel, async () => {}, async () => {}, noop, lifetime.signal);
+  assert.equal(observed, 1);
+  assert.equal(disconnected, 0);
+  lifetime.abort();
+  assert.equal(disconnected, 1, "MutationObserver disconnects when the lifetime signal aborts");
+
+  // Follower must treat 401 the same as 403/404: invoke onMissing and stop following.
+  let frameHandler: ((frame: { kind: string }) => void) | undefined;
+  let streamClosed = 0;
+  const missing: Array<[string, number]> = [];
+  const docFollow = Object.assign(new EventTarget(), { hidden: false });
+  const follower = assistantModule("follow", {
+    document: docFollow,
+    window: { setTimeout: (fn: () => void) => { queueMicrotask(fn); return 1; } },
+    clearTimeout, AbortController,
+    molisWorkSubscribeShellEvents: ({ frame }: { frame: (frame: { kind: string }) => void }) => {
+      frameHandler = frame;
+      return { close() { streamClosed++; } };
+    },
+  }).createFollower({
+    read: async () => { throw Object.assign(new Error("Unauthorized"), { status: 401 }); },
+    current: () => "w-401",
+    show: () => true,
+    followed: () => true,
+    onMissing: (id: string, err: { status?: number }) => { missing.push([id, err.status ?? 0]); },
+  });
+  follower.follow("w-401");
+  frameHandler!({ kind: "reset" });
+  await new Promise<void>(resolve => setImmediate(resolve));
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.deepEqual(missing, [["w-401", 401]]);
+  assert.equal(streamClosed, 1, "follower stops its subscription on 401");
+});
+
+test("messages displaced from a new conversation's draft stay whole beside it, and move with it to the work it becomes", async () => {
+  const kept = new Map<string, string>(), input = Object.assign(new EventTarget(), { value: "" });
+  const store = { get: (key: string) => kept.get(key) ?? null, set: (key: string, value: string | null) => { if (value === null) kept.delete(key); else kept.set(key, value); } };
+  const works: AssistantWork[] = [];
+  const posted: Array<{ keep?: { id: string; text: string }; drop?: string }> = [];
+  const work = { ...assistantWorkFixture, work_id: "work-1", draft: "" };
+  const open = () => {
+    let here: unknown;
+    const drafts = assistantModule("drafts", { crypto }).createDrafts({
+      newDraftKey: () => "new-draft", store, session: { works, signal: new AbortController().signal }, input, getDraft: () => here,
+      host: { translate: String }, workAddress: String,
+      api: async (_path: string, _method: string, body: { draft?: string; held?: typeof posted[number] }) => {
+        if (body.held) posted.push(body.held);
+        return { work };
+      },
+    });
+    drafts.worksArrived();
+    return { drafts, mount: (id: string | null) => here = drafts.draftFor(id) };
+  };
+  const refused = { id: "send-1", text: "  第一段\n\n原样 " }, older = { id: "send-0", text: "更早的一条" };
+  let { drafts, mount } = open(), draft = mount(null) as ReturnType<typeof drafts.draftFor>;
+  await draft.write("接着写的");
+  await draft.held.keep(older); await draft.held.keep(refused); await draft.held.keep(refused);
+  await draft.write("接着写的，改过");
+  ({ drafts, mount } = open()); draft = mount(null);
+  assert.equal(await draft.read(), "接着写的，改过");
+  assert.deepEqual(structuredClone(await draft.held.read()), [older, refused], "a new page finds both, exactly as written and once each");
+  await draft.held.drop(older.id);
+  await draft.sent();
+  assert.equal(await draft.read(), "");
+  assert.deepEqual(structuredClone(await draft.held.read()), [refused], "sending the draft keeps what was held beside it");
+
+  works.push(work as AssistantWork); input.value = "";
+  drafts.promote("work-1", assert.fail);
+  await draft.held.drop(refused.id);
+  assert.deepEqual(structuredClone(posted), [{ keep: refused }, { drop: refused.id }], "the work keeps it before the answer lets it go");
+  assert.equal(kept.size, 0, "the next new conversation starts empty");
 });

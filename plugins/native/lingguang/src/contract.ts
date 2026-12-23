@@ -2,7 +2,7 @@ export const LINGGUANG_PLUGIN_ID = "1664eed4-14e6-4a1d-816d-0583cff24bab";
 
 export type LingguangSourceKind = "manual";
 export type LingguangStatus = "inbox" | "discarded";
-export type LingguangMessageRole = "user" | "assistant" | "stub";
+export type LingguangMessageRole = "user" | "assistant";
 
 export interface LingguangSource {
   readonly kind: string;
@@ -49,5 +49,6 @@ export interface LingguangMessage {
   readonly conversation_id: string;
   readonly role: LingguangMessageRole;
   readonly body: string;
+  readonly truncated?: true;
   readonly created_at: string;
 }

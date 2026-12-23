@@ -20,7 +20,7 @@ const reader = (locale: "zh" | "en", ...plugins: string[]) => createTextReader({
 const zh = reader("zh"), en = reader("en");
 
 const reference = { capability_id: "todo.items.update", provider_id: "e09bb1cc-e709-492a-a1f8-b27ed89514c8" };
-const view = (extra: Partial<ActionView> = {}): ActionView => ({ ...reference, operation: "command", provider: { provider_id: reference.provider_id, title: "Todo" },
+const view = (extra: Partial<ActionView> = {}): ActionView => ({ ...reference, operation: "command", provider: { provider_id: reference.provider_id, title: "Todo", kind: "plugin", plugin_id: reference.provider_id, text_prefix: "todo" },
   action: { title: "改待办", description: "", subject_kinds: ["todo_item"], permissions: [], audiences: ["agent"],
     input_schema: { type: "object", properties: { todo_item_id: { type: "string" }, title: { type: "string" }, due: { type: "string", format: "date" }, at: { type: "string", format: "date-time" } } } },
   availability: { available: true }, ...extra }) as never;
@@ -61,11 +61,27 @@ test("BL-action-card-outcome-text: a card keeps its outcome as a platform key wi
   deleted.target = { kind: "todo_item", id: "gone", revision: "3", title: "写周报" };
   assert.deepEqual((await run(k, deleted)).outcome, { owner: "workbench", key: "common.action-card.target-deleted", args: [{ name: "title", kind: "text", text: "写周报" }] });
 
-  k.reply = async () => { throw new ActionError("actions.outcome_unknown", "The owner has no receipt"); };
-  assert.deepEqual((await run(k, await k.draft({ todo_item_id: "x", title: "a" }))).outcome,
-    { owner: "workbench", key: "common.action-card.unknown", args: [{ name: "message", kind: "text", text: "The owner has no receipt" }] });
-  k.reply = async () => { throw new ActionError("todo.invalid", "标题太长"); };
-  assert.deepEqual((await run(k, await k.draft({ todo_item_id: "x", title: "a" }))).outcome, { literal: "标题太长" }, "the owner's own message is its words");
+  k.reply = async () => { throw new ActionError("actions.outcome_unknown", "The owner has no receipt", { text_key: "" }); };
+  const unknown = await run(k, await k.draft({ todo_item_id: "x", title: "a" }));
+  assert.equal(unknown.failure_code, "actions.outcome_unknown");
+  assert.deepEqual(unknown.outcome, { owner: "workbench", key: "common.action-card.unknown" });
+  const title = "  标题 {one}  ";
+  k.reply = async () => { throw new ActionError("todo.invalid", "Invalid title", { text_key: "todo.error.title", text_args: { title, limit: 10 } }); };
+  const failed = await run(k, await k.draft({ todo_item_id: "x", title: "a" }));
+  assert.equal(failed.failure_code, "todo.invalid");
+  assert.deepEqual(failed.outcome, { owner: reference.provider_id, key: "todo.error.title", args: [
+    { name: "title", kind: "text", text: title }, { name: "limit", kind: "number", number: 10 },
+  ] });
+  k.reply = async () => { throw new ActionError("todo.conflict", "Stale item", { kind: "conflict", text_key: "todo.error.updated", text_args: { title } }); };
+  const changed = await run(k, await k.draft({ todo_item_id: "x", title: "a" }));
+  assert.deepEqual([changed.status, changed.failure_code, changed.outcome], ["stale", "todo.conflict",
+    { owner: reference.provider_id, key: "todo.error.updated", args: [{ name: "title", kind: "text", text: title }] }]);
+  for (const text_key of [undefined, "other.error.title", "workbench.settings.title", "common.presentation.done"]) {
+    k.reply = async () => { throw new ActionError("todo.invalid", "Diagnostic only", { text_key: text_key as string }); };
+    const refused = await run(k, await k.draft({ todo_item_id: "x", title: "a" }));
+    assert.deepEqual(refused.outcome, { owner: "workbench", key: "common.error.invalid" });
+    assert.doesNotMatch(JSON.stringify(refused), /Diagnostic only/);
+  }
   k.reply = async () => ({ item: { title: "写周报" } });
   assert.deepEqual((await run(k, await k.draft({ todo_item_id: "x", title: "a" }))).outcome,
     { owner: "workbench", key: "common.punctuation.quoted", args: [{ name: "value", kind: "text", text: "写周报" }] });
@@ -74,23 +90,29 @@ test("BL-action-card-outcome-text: a card keeps its outcome as a platform key wi
   k.view = view({ action: { ...view().action, result_view: { summary: "接入方案已准备" } } });
   assert.deepEqual((await run(k, await k.draft({ todo_item_id: "x", title: "a" }))).outcome, { literal: "接入方案已准备" }, "a declared summary is the owner's words");
   const offered = await k.draft({ todo_item_id: "x", title: "a" });
-  k.view = view({ availability: { available: false, code: "x", reason: "已对助理关闭" } } as Partial<ActionView>);
-  assert.deepEqual((await run(k, offered)).outcome, { literal: "已对助理关闭" }, "the owner's reason is its words");
+  k.view = view({ availability: { available: false, code: "actions.forbidden", reason: "Disabled for this assistant", text_key: "common.error.forbidden" } } as Partial<ActionView>);
+  const blocked = await run(k, offered);
+  assert.equal(blocked.failure_code, "actions.forbidden");
+  assert.deepEqual(blocked.outcome, { owner: "workbench", key: "common.error.forbidden" });
 });
 
 test("BL-action-card-outcome-text: the same stored card reads in the language shown, on the Host's card too", async () => {
   const k = keeper("2026-10-20T09:00:00Z");
-  k.reply = async () => { throw new ActionError("todo.conflict", "version moved", { kind: "conflict" }); };
+  k.reply = async () => { throw new ActionError("todo.conflict", "version moved", { text_key: "", kind: "conflict" }); };
   const stale = await run(k, await k.draft({ todo_item_id: "x", title: "a" }));
   assert.equal(stale.status, "stale");
-  assert.equal(zh(stale.outcome!), "数据在建议之后变化了，这张卡没有执行（version moved）");
-  assert.equal(en(stale.outcome!), "The data changed after this was suggested, so the card didn’t run (version moved).");
+  assert.equal(stale.failure_code, "todo.conflict");
+  assert.deepEqual(stale.outcome, { owner: "workbench", key: "common.action-card.data-changed" });
+  assert.doesNotMatch(JSON.stringify(stale), /version moved/);
+  assert.equal(zh(stale.outcome!), pageText("zh")("common.action-card.data-changed"));
+  assert.equal(en(stale.outcome!), pageText("en")("common.action-card.data-changed"));
+  assert.notEqual(en(stale.outcome!), zh(stale.outcome!));
   const late = await run(k, await k.draft({ todo_item_id: "x", title: "写周报", due: "2026-10-18" }, "2026-10-15T09:00:00Z"));
   assert.match(en(late.outcome!), /^The date on the card \(.*2026.*\) has passed/);
   assert.doesNotMatch(en(late.outcome!), /2026-10-18/, "the date is formatted when shown, in that language");
   const drawn = withPageText("en", [], () => assistantCardHtml({ ...actionCardView(stale), run_id: null }, pageText("en")));
-  assert.match(drawn, /The data changed after this was suggested/);
-  assert.doesNotMatch(drawn, /数据在建议之后/, "no Chinese sentence on an English page");
+  assert.ok(drawn.includes(en(stale.outcome!)));
+  assert.ok(!drawn.includes(zh(stale.outcome!)), "no Chinese sentence on an English page");
 });
 
 test("BL-work-brief-source-name-text: a source's name is kept as its Manifest's name_text and reads in the language shown", { timeout: 90_000 }, async t => {

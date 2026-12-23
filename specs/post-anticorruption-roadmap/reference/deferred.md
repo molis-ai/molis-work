@@ -6,9 +6,10 @@
 
 <a id="later-industry-planning"></a>
 
-## 已编号的后续独立批次
+## 已编号、本期暂停
 
 - [130-1 · 行业规划技能与工具、插件协作](batches/130.md#batch-130-item-1)（原 `70-10`，[BL-056](../../backlog/BL-056.md)）。[2026-12-13 调整](decisions.md#policy-industry-planning)后本期暂停，不随技术前置自动开工。现有行业方法继续可用。新增内容随本批做评测和三语验收。
+- [123-5 · 生成内容出处追溯与反查](batches/123.md#batch-123-5)（原 `70-7`，仍编在第 123 批）。[2026-12-22 调整](decisions.md#decision-115)后本期暂停，前置齐了也不自动开工，不计入第 90 批。[方案和样稿](../../content-origins/spec.md)已备好；文稿、演示和待办照常使用，只是没有 AI 标记和统一出处。
 
 ## 不排进本路径的
 
@@ -42,13 +43,13 @@
 
 ## 第 109 批留下的 Git、Diff、Coding 共用代码（已于第 113 批结清）
 
-原 `109` 批暂留的 8 个文件／26 处插件名例外（原记于已随 `113-2` 退役的 `tooling/gates/plugin-name-exceptions.json`）已于第 `113` 批完成解耦收口：`coding-companions.ts` 等样式与硬编码已迁清，`scripts/gates/platform-plugin-names.mjs` 仅余 8 份显式登记的协议常量文件（`tooling/gates/platform-plugin-names.json`），后续残余清理统一挂在 [`BL-post113-platform-plugin-names-and-reload-cleanup.md`](../../backlog/BL-post113-platform-plugin-names-and-reload-cleanup.md)。
+原 `109` 批暂留的 8 个文件／26 处插件名例外（原记于已随 `113-2` 退役的 `tooling/gates/plugin-name-exceptions.json`）已于第 `113` 批完成解耦收口：`coding-companions.ts` 等样式与硬编码已迁清，`scripts/gates/platform-plugin-names.mjs` 已收敛至仅 5 份显式登记的协议常量文件（`tooling/gates/platform-plugin-names.json`），原后续跟踪条目 `BL-post113-platform-plugin-names-and-reload-cleanup` 经实测满足后已移入[移除记录](../../../docs/backlog-removed.md)。
 
 <a id="wave-4-ecosystem-extensibility"></a>
 
 ## 开放生态、架构扩展性与热路径性能预留（113.1 独立审查 Wave 4 记账）
 
-第 `113.1` 批已完成 Wave 0–3 全部整改，对外文档黑话净化与三层拆分已落进 [`127-5`](batches/127.md#batch-127-item-5)，桌面拖拽转盘接第三方插件与 `modules/shelf` 单一 CAS 合一已落进 [`119-3`](batches/119.md#batch-119-item-3) / [`119-5`](batches/119.md#batch-119-item-5)。其余属于开放生态发包前或中远期演进触发的扩展性条目集中记账于此，按触发时机承接、不丢项：
+第 `113.1` 批已完成 Wave 0–3 全部整改，对外文档黑话净化与三层拆分已落进 [`127-5`](batches/127.md#batch-127-item-5)，桌面拖拽转盘接第三方插件已落进 [`119-3`](batches/119.md#batch-119-item-3)；`modules/shelf` 单一 CAS 合一不做（用户 2026-12-22 定，[理由](batches/119.md#batch-119-5-plan)）。其余属于开放生态发包前或中远期演进触发的扩展性条目集中记账于此，按触发时机承接、不丢项：
 
 | 类别 / 触发时机 | 具体架构演进与接口预留项 | 现状锚点 / 关联 Backlog |
 | --- | --- | --- |

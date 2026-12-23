@@ -19,7 +19,7 @@ test('Runtime contributions prepare only selected installed owners and lose auth
  const idle:SyncReplicaAdapter={next:()=>null,receive(){throw new Error('unexpected incoming');},acknowledge(){},cursor:()=>0,counts:()=>({pending:0,conflicts:0}),conflicts:()=>[],resolve(){throw new Error('unexpected resolve');}};
  const definition:PluginDefinition={manifest:{plugin_uuid:'b38361b7-2ef5-4856-804b-6b9129adfea0',name:'Fixture',publisher:{publisher_id:'example'},entrypoints:[{deployment:'local',entrypoint:'./index.js'}],permissions:[{permission:'storage:private',reason:'Owner records'}],capabilities:{provides:[]},artifacts:{produces:[],consumes:[]},ui:{contributions:[]},sync:{protocol_version:1,collections:[{id:'content',title:'Content',schema_version:1,requires:[]},{id:'journal',title:'Journal',schema_version:1,requires:[]}]}},
   async start(){return {sync:[{collection_id:'content',replica:idle,async prepareUploads(){preparations++;await readHistory();completed++;return [];}},{collection_id:'journal',replica:{...idle,next(){throw new Error('Unselected owner must not be read');}}}]};}};
- const runtime=new PluginRuntime(undefined,undefined,{owners:ownersOf([definition]),actions:{registry:new ActionService()}}),supervisor=new PluginSupervisor(runtime);
+ const runtime=new PluginRuntime(undefined,undefined,{owners:ownersOf(),actions:{registry:new ActionService()}}),supervisor=new PluginSupervisor(runtime);
  await supervisor.start([{definition,grants:['storage:private']}]);
  f.closeWith(async()=>{for(const record of runtime.list())if(record.state==='running')await runtime.stop(record.install_id);});
  const registrations: Array<ReturnType<typeof runtimeSyncRegistration>>=[];
@@ -31,7 +31,7 @@ test('Runtime contributions prepare only selected installed owners and lose auth
  f.closeWith(async()=>client.close());
  client.status();await client.run();assert.equal(preparations,0,'passive discovery and unselected rounds do not read history');
  await client.save({...client.policy(),selections:[registrations[0]!.selection]});await client.run();assert.equal(client.status().error,null);assert.ok(preparations>0);assert.equal(reads,preparations);
- await assert.rejects(()=>registrations[0]!.prepare({key:JSON.stringify(['foreign-project','item']),value:{},revision:1,base:0,operationId:'foreign'}),/尚未安装/);
+ await assert.rejects(()=>registrations[0]!.prepare({key:JSON.stringify(['foreign-project','item']),value:{},revision:1,base:0,operationId:'foreign'}),{code:'actions.plugin_unavailable',text_key:'common.error.plugin-unavailable'});
  const before=completed;revokeOnRead=true;await client.run();assert.equal(completed,before,'a revoked awaited read cannot continue preparing its owner');assert.throws(()=>client.status(),/REVOKED/);
  active=true;revokeOnRead=false;supervisor.revoke(definition.manifest.plugin_uuid);const prepared=preparations;await client.run();assert.equal(preparations,prepared,'a revoked installation is not revived by discovery');
 });
@@ -62,7 +62,7 @@ test('AP-09 runtimeSyncRegistration read-only polls do not dirty overview_librar
   },
   async start() { return { sync: [{ collection_id: 'content', replica }] }; },
  };
- const runtime = new PluginRuntime(undefined, undefined, { owners: ownersOf([definition]), actions: { registry: new ActionService() } });
+ const runtime = new PluginRuntime(undefined, undefined, { owners: ownersOf(), actions: { registry: new ActionService() } });
  const supervisor = new PluginSupervisor(runtime);
  await supervisor.start([{ definition, grants: ['storage:private'] }]);
  f.closeWith(async () => { for (const record of runtime.list()) if (record.state === 'running') await runtime.stop(record.install_id); });

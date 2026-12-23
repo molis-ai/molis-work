@@ -9,10 +9,11 @@ import { Socket } from "node:net";
 import test, { type TestContext } from "node:test";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { setTimeout as pause } from "node:timers/promises";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { attentionChanged, captureHostLog, DEMO_PROJECT_ID, handleAttentionHttp, serveShellEvents, pluginPagesFor, onAttentionChange, openPartitionPluginDatabase, partitionPluginScope, type AttentionSources, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
+import { attentionChanged, DEMO_PROJECT_ID, handleAttentionHttp, serveShellEvents, pluginPagesFor, onAttentionChange, openPartitionPluginDatabase, partitionPluginScope, type AttentionSources } from "@molis-ai/molis-work-app-local-host";
+import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-host-base";
 import { CODING_FILE_CHANGED_EVENT } from "@molis-ai/molis-work-plugin-coding";
 import { pagesActions, PAGES_PLUGIN_ID, PAGES_SUBJECT_KIND } from "@molis-ai/molis-work-plugin-pages";
 import { scheduleManifest } from "@molis-ai/molis-work-plugin-schedule";
@@ -236,27 +237,79 @@ test("WLN-27 the attention stream says changed once on opening and on each chang
   assert.equal(listening, 0, "a page that goes stops hearing");
 });
 
-// WLN-27: a plugin's transaction that changes no row is no change (Schedule reconciles every five seconds; each word was one
-// more read of every open page). A transaction that writes a row is one.
+// WLN-27: a plugin's transaction that changes no row is no change (each word is one more read of every open page). A transaction that writes a row is one.
 test("WLN-27 a plugin library transaction says changed only when it changed a row", async t => {
   const root = await mkdtemp(join(tmpdir(), "wln27-library-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   const scope = partitionPluginScope(root, DEMO_PROJECT_ID, scheduleManifest.plugin_uuid, "wln27");
+  await mkdir(scope.root, { recursive: true });
   const library = openPartitionPluginDatabase(scope, root, scheduleManifest, () => {}, { install_id: "wln27", installation_generation: "1" });
   t.after(() => { library.close(); });
   let heard = 0;
   const stop = onAttentionChange(DEMO_PROJECT_ID, () => { heard++; });
   t.after(stop);
   const settle = () => new Promise<void>(resolve => setImmediate(resolve));
-  await library.client.transaction(async () => {}, tx => tx.run("UPDATE schedule_operations SET record_json=record_json WHERE id=?", ["no-such-operation"]));
+  await library.client.transaction(tx => tx.run("UPDATE schedule_tasks SET title=title WHERE task_id=?", ["no-such-task"]));
   await settle();
   assert.equal(heard, 0, "a transaction that touched no row");
-  await library.client.transaction(async () => {}, tx => tx.run("INSERT INTO schedule_operations(id, job_id, record_json) VALUES (?, ?, ?)", ["wln27", "wln27-job", "{}"]));
+  await library.client.transaction(tx => tx.run("INSERT INTO schedule_tasks(task_id, title, instructions, run_at, enabled, created_at, updated_at) VALUES (?, 't', 'i', '2027-01-01T00:00:00.000Z', 0, '', '')", ["wln27"]));
   await settle();
   assert.equal(heard, 1, "a transaction that wrote a row");
 });
 
 /** The stream route alone over loopback: `open` reads its `changed` words as they come. */
+test("91-2: hints for a page that is not reading are not queued; once it reads it gets one reset in their place", () => {
+  const request = new IncomingMessage(new Socket()), response = new ServerResponse(request);
+  const written: string[] = [];
+  let full = false;
+  Object.defineProperty(response, "writableNeedDrain", { get: () => full });
+  response.write = ((data: string) => { written.push(data); return true; }) as typeof response.write;
+  response.flushHeaders = () => {};
+  let send!: (seq: number) => void;
+  serveShellEvents(request, response, { subscribe(_cursor, listener) {
+    send = seq => listener({ seq, kind: "attention", partition_id: null }, () => true, "fixture:" + seq);
+    return () => {};
+  } }, () => true);
+  send(1);
+  full = true;
+  send(2); send(3);
+  assert.equal(written.length, 1, "nothing is written while the page's buffer is full");
+  full = false;
+  response.emit("drain");
+  assert.deepEqual(written.map(data => /^event: (.+)$/m.exec(data)?.[1]), ["attention", "reset"]);
+  assert.match(written[1]!, /^id: fixture:3$/m, "the reset takes the place of the last hint dropped");
+  send(4);
+  assert.equal(written.length, 3, "after the reset, hints flow again");
+});
+
+test("STF-10 C-11 a transfer hint reaches only readable partitions, is never replayed, and one dropped for a slow page asks for no reading again", { timeout: 60_000 }, async t => {
+  const home = await openTestHome(t, { host: { overviewProjectAccess: (caller, id) => caller.actor_id === LOCAL_PERSON_ACTOR_ID && id === first } });
+  const first: string = (await home.createProject("First")).project_id, second = (await home.createProject("Second")).project_id;
+  const bus = pluginPagesFor(home.home).events, hint = { from: { kind: "plugin", plugin_id: PAGES_PLUGIN_ID }, to: { kind: "plugin", plugin_id: builtinPluginUuid("todo") } } as const;
+  const cursor = bus.cursor;
+  bus.transferHint(first, hint); bus.directory(first);
+  const control = new AbortController(); t.after(() => control.abort());
+  const response = await fetch(home.origin + "/api/events", { signal: control.signal,
+    headers: { origin: home.origin, "x-molis-work-control-token": home.controlToken, "last-event-id": cursor } });
+  bus.transferHint(second, hint); bus.transferHint(first, hint); bus.directory(first);
+  const frames = await shellFramesThrough(response, Number(bus.cursor.split(":")[1]));
+  assert.deepEqual(frames.filter(frame => frame.kind !== "attention").map(frame => [frame.kind, "partition_id" in frame ? frame.partition_id : null]),
+    [["directory", first], ["transfer_hint", first], ["directory", first]], "the one before the page came is not shown late, the other project's is not sent");
+  const sent = frames.find(frame => frame.kind === "transfer_hint")!;
+  assert.deepEqual(Object.keys(sent).sort(), ["hint", "kind", "partition_id", "seq"], "ids only: nothing of what moved");
+
+  const request = new IncomingMessage(new Socket()), slow = new ServerResponse(request), written: string[] = [];
+  let full = false, push!: (frame: ShellEventFrame) => void;
+  Object.defineProperty(slow, "writableNeedDrain", { get: () => full });
+  slow.write = ((data: string) => { written.push(data); return true; }) as typeof slow.write;
+  slow.flushHeaders = () => {};
+  serveShellEvents(request, slow, { subscribe(_cursor, listener) { push = frame => listener(frame, () => true, "fixture:" + frame.seq); return () => {}; } }, () => true);
+  full = true;
+  push({ seq: 1, kind: "transfer_hint", partition_id: first, hint });
+  full = false; slow.emit("drain");
+  assert.deepEqual(written, [], "no reset for a picture");
+});
+
 async function serveAttentionStream(t: TestContext, events: Parameters<typeof serveShellEvents>[2]) {
   const server = createServer((request, response) => serveShellEvents(request, response, events, () => true));
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));

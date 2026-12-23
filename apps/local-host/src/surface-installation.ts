@@ -1,14 +1,18 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import { ActionError, type ActionReference, type ActionRegistryPort } from "@molis-ai/molis-work-contracts/platform/actions";
+import { randomUUID } from "node:crypto";
+import { ActionError, type ActionReference, type ActionRegistryPort, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import { declaresOnly, pluginErrors, type PluginInstanceRecord, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { UiSlotDescriptor } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { pluginManifestDigest, readInstalledManifest, type PluginRuntimeDatabase } from "@molis-ai/molis-work-plugin-runtime";
 import { presentationCatalog, validatePresentationDeclaration } from "@molis-ai/molis-work-plugin-sdk/presentation";
 import { fixtureDeclarationsFor } from "./home-side.js";
-import { hasStoredPackage } from "./installed-release.js";
+import { hasPackage } from "./installed-release.js";
 import { installedManifestMatches } from "./installed-stage-identity.js";
-import { installedPluginEntries } from "./plugin-installation-directory.js";
-import { shippedPartByManifestId, PLATFORM_PLUGIN_REGISTRATIONS } from "./plugin-registry.js";
+import { installedPluginEntries } from "./installed-stage-identity.js";
 import { PluginPackageStore } from "./plugin-package-store.js";
+import { PREINSTALLED_LIST } from "./preinstalled-packages.js";
+import type { RenderedSurfaceSlot } from "./surface-home-http.js";
 
 /** Composition-only read of the system registry. No caller, availability test, or plugin startup. */
 export interface SurfaceInstallRegistry extends ActionRegistryPort {
@@ -37,7 +41,7 @@ async function scopedCheck<Result>(check: ScopedCheck, operation: () => Promise<
 /** What starts from a declaration in the scope: each partition's shipped instances and the Host's fixtures; nothing starts in the Home (113-4). */
 function startingManifests(catalog: SurfaceInstallCatalog, scope: "home" | "project"): readonly PluginManifest[] {
   return [
-    ...(scope === "project" ? PLATFORM_PLUGIN_REGISTRATIONS.map(entry => entry.manifest) : []),
+    ...(scope === "project" ? PREINSTALLED_LIST.map(entry => entry.manifest) : []),
     ...fixtureDeclarationsFor(catalog.home, scope).map(entry => entry.definition.manifest),
   ];
 }
@@ -45,9 +49,9 @@ function startingManifests(catalog: SurfaceInstallCatalog, scope: "home" | "proj
 /** The kept package of a sandboxed installation, or `null` when it is not on disk; a package that is there but does not read refuses. */
 function keptPackage(packages: PluginPackageStore | undefined, record: PluginInstanceRecord) {
   try {
-    return packages?.load(record.plugin_id, record.package_digest);
+    return packages?.installed(record);
   } catch (error) {
-    if (error instanceof ActionError && error.code === "plugin.package_missing") return null;
+    if (error instanceof ActionError && (error.code === "plugin.package_missing" || error.code === "plugin.package_withdrawn")) return null;
     throw error;
   }
 }
@@ -61,24 +65,17 @@ function installedActions(catalog: SurfaceInstallCatalog, candidate: PluginManif
     pending.delete(record.plugin_id);
     if (record.plugin_id === candidate.plugin_uuid) return [];
     const archived = manifest && hasRelease(manifest, record) ? manifest : readInstalledManifest(db, record);
-    // A plugin of the Host's build runs over its record at the build's Manifest whatever release the record holds (followHostBuild,
-    // docs/releases/POLICY.md §7), so its declared actions are the build's; a built-in release left by an earlier build is not refused.
-    const storedPackage = hasStoredPackage(record);
-    const followed = !storedPackage && shippedPartByManifestId(record.plugin_id) ? planned : undefined;
-    const source = followed ?? (archived && hasRelease(archived, record) ? archived : planned && hasRelease(planned, record) ? planned : undefined);
-    if (source && (declaresOnly(source) || source.actions?.length || !storedPackage)) {
+    const packaged = hasPackage(record);
+    const source = archived && hasRelease(archived, record) ? archived : planned && hasRelease(planned, record) ? planned : undefined;
+    if (source && (declaresOnly(source) || source.actions?.length || !packaged)) {
       return (source.actions ?? []).filter(action => action.action.scope === scope);
     }
-    // A retained installation may precede its declaration reader during restart, and a stored package may not be on disk.
-    // Either contributes no provable actions; the complete catalog still refuses actual references to them, and its pending edition
-    // was already removed above. A package that is there but does not read still refuses.
-    if (!source && !storedPackage) return [];
-    const kept = storedPackage && keptPackage(packages, record);
+    if (!source && !packaged) return [];
+    const kept = packaged && keptPackage(packages, record);
     if (kept === null) return [];
     if (!kept || !hasRelease(kept.packaged.manifest, record)) {
-      throw pluginErrors.declaration_invalid(`读不到已装插件 ${record.plugin_id} 的呈现动作声明`);
+      throw pluginErrors.declaration_invalid(`Cannot read presentation declarations for plugin ${record.plugin_id}`, { key: "common.error.invalid" });
     }
-    // A code package's actions are the ones its Manifest declares, as any plugin's.
     return (kept.packaged.manifest.actions ?? []).filter(action => action.action.scope === scope);
   });
 }
@@ -95,7 +92,7 @@ export function assertSurfacePresentation(candidate: PluginManifest, catalog: Su
   pending.delete(candidate.plugin_uuid);
   const declared = [...pending.values()].flatMap(manifest => (manifest.actions ?? []).filter(action => action.action.scope === scope));
   const problems = validatePresentationDeclaration(candidate, presentationCatalog([...system, ...installed, ...declared, ...(candidate.actions ?? [])], true));
-  if (problems.length) throw pluginErrors.declaration_invalid(problems.join("\n"));
+  if (problems.length) throw pluginErrors.declaration_invalid("Invalid installed presentation declarations", { key: "common.error.invalid" });
 }
 
 export function withSurfacePresentationCheck<Result>(candidate: PluginManifest, catalog: SurfaceInstallCatalog, operation: () => Promise<Result>): Promise<Result> {
@@ -104,4 +101,66 @@ export function withSurfacePresentationCheck<Result>(candidate: PluginManifest, 
     assertSurfacePresentation(candidate, catalog);
     return operation();
   });
+}
+
+export interface SurfaceSlotSource {
+  readonly contribution_id: string;
+  readonly surface: string;
+  readonly target_slot_id: string;
+  readonly producer: string;
+  readonly slots: readonly UiSlotDescriptor[];
+  readonly installation: SurfaceInstallationRef;
+}
+
+export interface SurfaceSlotRecord {
+  readonly id: string;
+  readonly pluginId: string;
+  readonly source: SurfaceSlotSource;
+  readonly slot: UiSlotDescriptor;
+  readonly subjects: readonly ActionSubject[];
+  readonly signal: AbortSignal;
+  assertCurrent(): void;
+  read?: AbortController;
+  render?: RenderedSurfaceSlot;
+}
+
+const slotDenied = () => new ActionError("actions.forbidden", "Slot does not belong to this page", { text_key: "common.error.forbidden" });
+
+export function pageSurfaceSlotState() {
+  let lastMount = 0;
+  const slots = new Map<string, { slot: SurfaceSlotRecord; lifetime: AbortController }>();
+  const close = (id: string) => {
+    const entry = slots.get(id);
+    if (!entry) return;
+    slots.delete(id);
+    entry.lifetime.abort(slotDenied());
+    entry.slot.read?.abort(slotDenied());
+    entry.slot.render = undefined;
+  };
+  return {
+    reserve(mount: number, pluginId: string, source: SurfaceSlotSource, slotId: string, subjects: readonly ActionSubject[], current: () => void) {
+      current();
+      const declared = source.slots.filter(slot => slot.slot_id === slotId && slot.accepts_forms?.length);
+      if (mount <= lastMount || declared.length !== 1) throw slotDenied();
+      lastMount = mount;
+      const id = randomUUID(), lifetime = new AbortController();
+      const slot: SurfaceSlotRecord = {
+        id, pluginId, source, slot: declared[0]!, subjects, signal: lifetime.signal,
+        assertCurrent() {
+          current(); lifetime.signal.throwIfAborted();
+          if (slots.get(id)?.slot !== slot) throw slotDenied();
+        },
+      };
+      slots.set(id, { slot, lifetime });
+      return slot;
+    },
+    require(id: string) {
+      const slot = slots.get(id)?.slot;
+      if (!slot) throw slotDenied();
+      slot.assertCurrent();
+      return slot;
+    },
+    close,
+    dispose() { for (const id of slots.keys()) close(id); },
+  };
 }

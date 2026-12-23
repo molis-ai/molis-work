@@ -20,7 +20,7 @@ async function until<T>(read: () => Promise<T | undefined>, message: string): Pr
 }
 
 for (const remoteSession of [true, false]) test(`ASC-51/APR-11: stopping a native MCP Run preserves its original cancellation (remote session ${remoteSession ? "present" : "absent"})`, { timeout: 30_000 }, async t => {
-  const root = await mkdtemp(join(tmpdir(), "molis-mcp-run-cleanup-")), queue = new AgentReviewQueue({ permissions: testPermissionService() });
+  const root = await mkdtemp(join(tmpdir(), "molis-mcp-run-cleanup-")), queue = new AgentReviewQueue({ permissions: testPermissionService({ cautious: ["project"] }) });
   let businessId: unknown, cancelledId: unknown, deletedSession: string | undefined;
   const server = createServer((request, response) => {
     void (async () => {
@@ -52,13 +52,13 @@ for (const remoteSession of [true, false]) test(`ASC-51/APR-11: stopping a nativ
     await rm(root, { recursive: true, force: true });
   });
   const owner = { project_id: "project", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "fixture", actor_id: "person" }, library = adapter.mcpLibrary!;
-  const saved = await library.save(owner, { expected_version: 0, label: "Original MCP", enabled: true, transport: "http", timeout_ms: 20_000,
+  const saved = await library.save(owner, { expected_version: 0, label: "Original MCP", enabled: true, transport: "http", connect_timeout_ms: 20_000, idle_timeout_ms: 20_000,
     endpoint: `http://127.0.0.1:${address.port}/mcp`, auth: { kind: "none" } });
   await library.control(owner, saved.id, "connect");
   const tools = (await library.list(owner))[0]!.tools; assert.equal(tools.length, 1);
-  const directory = { canonical_path: root, realpath_verified: true }, session = await adapter.createSession({ ...owner, directory, title: "Cancel native MCP" });
+  const directory = { canonical_path: root, realpath_verified: true }, session = await adapter.createSession({ ...owner, title: "Cancel native MCP" });
   const run = await adapter.start({ ...owner, session, directory, role_id: "worker", task: "Record one note.", mcp_tools: tools,
-    role: { role_id: "worker", execution: "workspace-write", prompts: [], host_tools: [] } });
+    role: { role_id: "worker", execution: "operate", prompts: [], host_tools: [] } });
   const review = await until(async () => queue.list(owner.project_id, "pending")[0], "original MCP review did not appear");
   await queue.respond({ review_id: review.review_id, version: review.reference.version, decision: "approve", actor_id: owner.actor_id });
   await until(async () => businessId, "approved native MCP call never reached the server");
@@ -69,7 +69,7 @@ for (const remoteSession of [true, false]) test(`ASC-51/APR-11: stopping a nativ
   assert.equal(deletedSession, remoteSession ? "original-remote-session" : undefined, "only the original remote session may be deleted");
 });
 
-test("APR-07/08/11: a real MCP pipe reuses an exact work authorization after restart, and refuses a changed tool or directory", { timeout: 60_000 }, async t => {
+test("APR-07/08/11: a real MCP pipe reuses a UPS tool grant after restart and refuses a changed contract, tool or directory", { timeout: 60_000 }, async t => {
   const root = await realpath(await mkdtemp(join(tmpdir(), "molis-mcp-permission-")));
   const owner = { project_id: "project", plugin_id: "c98a12f7-caa4-43e3-b535-3de7599dedf7", install_id: "fixture", actor_id: "person" };
   const directory = { canonical_path: root, realpath_verified: true };
@@ -94,7 +94,7 @@ test("APR-07/08/11: a real MCP pipe reuses an exact work authorization after res
   const permissionDb = memoryPermissionDatabase();
   const permissions = createPermissionService({ database: permissionDb.database, host: { enabled: () => true, holdsPermission: () => false, pathFloor: () => undefined } });
   const open = async () => {
-    const queue = new AgentReviewQueue({ permissions: testPermissionService() });
+    const queue = new AgentReviewQueue({ permissions: testPermissionService({ cautious: ["project"] }) });
     const adapter = await createPrologueNodeAdapter({ permissions, boardPermission: sameProjectBoards, app: { appId: "776eb538-0266-4b26-93f6-9903c3f26ad4", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
       checks: { holdWorkspaceDirectory: async (project, path) => {
         assert.deepEqual([project, path], [owner.project_id, root]);
@@ -111,10 +111,10 @@ test("APR-07/08/11: a real MCP pipe reuses an exact work authorization after res
   };
   let { adapter, queue } = await open();
   t.after(async () => { await adapter.close(); permissionDb.close(); await rm(root, { recursive: true, force: true }); });
-  const saved = await adapter.mcpLibrary!.save(owner, { expected_version: 0, label: "Original pipe", enabled: true, transport: "stdio", timeout_ms: 5000,
+  const saved = await adapter.mcpLibrary!.save(owner, { expected_version: 0, label: "Original pipe", enabled: true, transport: "stdio", connect_timeout_ms: 5000, idle_timeout_ms: 5000,
     directory, executable: "node", argv: ["notes.mjs"] });
   await adapter.mcpLibrary!.control(owner, saved.id, "connect");
-  const session = await adapter.createSession({ ...owner, directory, title: "Review external notes" });
+  const session = await adapter.createSession({ ...owner, title: "Review external notes" });
   const subject = { kind: "work" as const, project_id: owner.project_id, actor_id: owner.actor_id, work: { owner_id: owner.plugin_id, id: session.session_id },
     executor: { plugin_id: owner.plugin_id, install_id: owner.install_id, installation_generation: "original", role_id: "worker" } };
   const notes = async () => (await readFile(file, "utf8").catch(error => { if (error.code === "ENOENT") return ""; throw error; }))
@@ -123,38 +123,52 @@ test("APR-07/08/11: a real MCP pipe reuses an exact work authorization after res
     send = true;
     const tools = (await adapter.mcpLibrary!.list(owner))[0]!.tools;
     return adapter.start({ ...owner, session, directory, role_id: "worker", task: "Record one note.", mcp_tools: tools, budget: { max_turns: 2 },
-      role: { role_id: "worker", execution: "workspace-write", prompts: [], host_tools: [] } },
+      role: { role_id: "worker", execution: "operate", prompts: [], host_tools: [] } },
       { delegation: { subject, session_owner_id: owner.project_id } });
   };
   const pending = (runId: string) => until(async () => queue.list(owner.project_id, "pending").find(row => row.run?.run_id === runId
-    && queue.hasExactPermission(row.review_id)), "original MCP review did not appear");
+    && row.kind === "mcp"), "original MCP review did not appear");
   const settled = (ref: Awaited<ReturnType<typeof start>>["ref"]) => until(async () => {
     const view = await adapter.read(ref);
     return ["completed", "failed", "cancelled", "stopped"].includes(view.phase) && !adapter.sessionTransitionPending(session) ? view : undefined;
   }, "MCP run did not settle");
   let run = await start();
   const review = await pending(run.ref.run_id);
-  const candidate = queue.exactPermission(review.review_id, review.reference.version);
-  assert.ok(candidate && candidate.scope.kind === "mcp-exact");
-  assert.equal(candidate.scope.source_id, saved.id);
-  assert.deepEqual(JSON.parse(candidate.scope.input_json), { note });
-  assert.deepEqual(await notes(), []);
-  const store = adapter.delegations;
-  const permission = await store.read(subject);
-  await store.grant(subject, { expected_version: permission!.storage_version, mode: "automatic", scopes: [candidate.scope], expires_at: null },
-    { beforeEffect: candidate.beforeEffect, assertCurrent: candidate.assertPending });
+  assert.equal(queue.hasExactPermission(review.review_id), false, "MCP does not duplicate UPS in work delegation");
+  assert.equal(review.document.kind, "mcp");
+  assert.equal(review.remember_tool, true);
+  assert.deepEqual(JSON.parse(review.document.arguments_json), { note });
+  assert.deepEqual(await notes(), [], "the pending request has not written anything");
+  const person = { actor_id: owner.actor_id, project_id: owner.project_id, principal: { kind: "human", entry: "workbench" },
+    audience: "user", permissions: [] } as const;
+  const rules = async () => (await permissions.listGrants(person, { scopeKey: "partition:project",
+    subjectKey: `plugin:${owner.plugin_id}`, capabilityPrefix: `mcp-tool:${saved.id}:` })).items;
+  assert.deepEqual(await rules(), []);
+  await queue.respond({ review_id: review.review_id, version: review.reference.version, decision: "approve", remember: "permanent", actor_id: owner.actor_id });
   await settled(run.ref);
-  assert.deepEqual(await notes(), [], "choosing future authority does not answer the original operation");
-  run = await start(); await settled(run.ref);
+  const grants = await rules();
+  assert.equal(grants.length, 1);
+  const grant = grants[0]!;
+  assert.ok(grant.capability.startsWith(`mcp-tool:${saved.id}:record_review_note#`));
+  assert.equal(grant.effect, "allow");
+  assert.equal(grant.source, "approval_card");
+  assert.equal(JSON.stringify(grant).includes(note), false, "a rule stores no argument values");
   assert.deepEqual(await notes(), ["Exact note"]);
-  assert.ok(queue.list(owner.project_id, "approved").some(row => queue.receipt(row.review_id)?.source?.kind === "delegation"));
+  assert.equal((await adapter.delegations.read(subject))?.selection_id, null);
 
   await adapter.close(); ({ adapter, queue } = await open());
   await adapter.mcpLibrary!.control(owner, saved.id, "connect");
   run = await start(); await settled(run.ref);
   assert.deepEqual(await notes(), ["Exact note", "Exact note"]);
+  const answered = queue.list(owner.project_id, "approved").find(row => row.run?.run_id === run.ref.run_id)!;
+  const source = queue.receipt(answered.review_id)?.source;
+  assert.ok(source?.kind === "policy");
+  assert.deepEqual([source.owner, source.id, source.set_by], ["agent.mcp-tool", grant.grantId, owner.actor_id]);
 
-  note = "Different note"; run = await start();
+  await adapter.mcpLibrary!.control(owner, saved.id, "disconnect");
+  await writeFile(script, MCP_FIXTURE.replace("note:{type:'string'}", "note:{type:['string','null']}"));
+  await adapter.mcpLibrary!.control(owner, saved.id, "connect");
+  run = await start();
   const changed = await pending(run.ref.run_id);
   directoryAvailable = false;
   await assert.rejects(queue.respond({ review_id: changed.review_id, version: changed.reference.version, decision: "approve", actor_id: owner.actor_id }), { code: "agent.review_not_permitted" });
@@ -162,28 +176,30 @@ test("APR-07/08/11: a real MCP pipe reuses an exact work authorization after res
   assert.deepEqual(await notes(), ["Exact note", "Exact note"], "withdrawn directory receives zero additional pipe writes");
 
   await adapter.mcpLibrary!.control(owner, saved.id, "disconnect");
-  directoryAvailable = true; note = "Exact note";
-  // Decision 70 / D-22 + P3b: adding an optional schema parameter does not revoke an exact delegation on the same tool.
+  directoryAvailable = true; note = "Different note";
+  // Decision 70 / D-22 + P3b: optional fields and different values preserve the same UPS authorization.
   await writeFile(script, MCP_FIXTURE.replace("note:{type:'string'}", "note:{type:'string'},category:{type:'string'}"));
   await adapter.mcpLibrary!.control(owner, saved.id, "connect");
   run = await start(); await settled(run.ref);
-  assert.deepEqual(await notes(), ["Exact note", "Exact note", "Exact note"], "optional schema parameter preserves the exact delegation");
+  assert.deepEqual(await notes(), ["Exact note", "Exact note", "Different note"], "optional schema parameter preserves the tool rule");
 
   // S-run-command-dispatch: a different tool identity never inherits the old decision.
   await adapter.mcpLibrary!.control(owner, saved.id, "disconnect");
   await writeFile(script, MCP_FIXTURE.replace("name:'record_review_note'", "name:'record_review_note_v2'"));
   await adapter.mcpLibrary!.control(owner, saved.id, "connect");
   run = await start(); const changedTool = await pending(run.ref.run_id);
-  const current = queue.exactPermission(changedTool.review_id, changedTool.reference.version);
-  assert.ok(current?.scope.kind === "mcp-exact");
-  assert.notEqual(current.scope.tool, candidate.scope.tool);
-  assert.notEqual(current.scope.tool_digest, candidate.scope.tool_digest);
-  assert.deepEqual(await notes(), ["Exact note", "Exact note", "Exact note"], "new tool never inherits the old decision");
+  assert.equal(changedTool.document.kind, "mcp");
+  assert.equal(changedTool.document.tool, "record_review_note_v2");
+  assert.notEqual(changedTool.document.tool, review.document.tool);
+  assert.deepEqual((await rules()).map(row => row.grantId), [grant.grantId], "the new name did not mutate the old rule");
+  assert.deepEqual(await notes(), ["Exact note", "Exact note", "Different note"], "new tool never inherits the old decision");
   await adapter.control(run.ref, { kind: "stop" }); await settled(run.ref);
 
   await adapter.mcpLibrary!.control(owner, saved.id, "disconnect");
   await writeFile(script, delayedFixture);
   await adapter.mcpLibrary!.control(owner, saved.id, "connect");
+  await permissions.revoke(person, grant.grantId);
+  assert.deepEqual(await rules(), [], "revoking the grant requires a fresh decision");
   directoryAvailable = true; note = "Late reply";
   run = await start();
   const late = await pending(run.ref.run_id);
@@ -193,7 +209,7 @@ test("APR-07/08/11: a real MCP pipe reuses an exact work authorization after res
   await writeFile(release, "");
   await until(async () => { await queue.refresh(owner.project_id); return queue.receipt(late.review_id)?.effect_uncertain || undefined; }, "late response should leave the sent request awaiting reconciliation");
   assert.ok(modelInputs.every(body => !body.includes("Saved one note: Late reply")), "the revoked result never reaches the model");
-  assert.deepEqual(await notes(), ["Exact note", "Exact note", "Exact note", "Late reply"], "the original effect was sent once and was not replayed");
+  assert.deepEqual(await notes(), ["Exact note", "Exact note", "Different note", "Late reply"], "the original effect was sent once and was not replayed");
   directoryAvailable = true;
   await assert.rejects(start(), { code: "agent.session_busy" });
 });

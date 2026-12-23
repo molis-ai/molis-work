@@ -1,16 +1,16 @@
 /**
  * Return trips (specs/draft-and-return/spec.md §2): where the person went into the settings from, what the settings had to make true,
- * and what goes back. The one writer is the outer document's `settings-return` owner (settings-return.ts, bundled with these
- * functions); the frame host (plugin-frame/returns.ts) uses `placeOf` and `returnGo` from the same source. Everything here is plain
- * functions over small structural types, with no DOM library, so the unit tests import them through the package entry.
+ * and what goes back. The pure functions here run with no DOM library (imported by unit tests through the package entry); the outer
+ * document's `settings-return` owner (`createSettingsReturn`) is tree-shaken away when only the pure helpers are used.
  */
-import { UI_RETURN_CARRY_LIMITS as CARRY } from "@molis-ai/molis-work-contracts/platform/ui";
 import { objectLinkAt, WORK_SURFACE } from "@molis-ai/molis-work-contracts/platform/object-link";
+import { UI_RETURN_CARRY_LIMITS as CARRY, type UiTextTool } from "@molis-ai/molis-work-contracts/platform/ui";
+import { motionCurve, motionDuration } from "@molis-ai/molis-work-plugin-sdk/browser";
 
 export const RETURN_TRIP_RULES = {
   keys: { trips: "molis-work:return-trips", window: "molis-work:return-window", handoff: "molis-work:return-window-handoff" },
   openMs: 24 * 60 * 60 * 1000, settledMs: 60 * 60 * 1000, perProject: 8, handoffMs: 10 * 1000,
-  surface: WORK_SURFACE, step: new RegExp(`^[A-Za-z0-9._:-]{1,${CARRY.step}}$`, "u"), id: /^[A-Za-z0-9-]{1,64}$/u,
+  surface: WORK_SURFACE, step: /* @__PURE__ */ new RegExp(`^[A-Za-z0-9._:-]{1,${CARRY.step}}$`, "u"), id: /^[A-Za-z0-9-]{1,64}$/u,
   service: /^[a-z0-9][a-z0-9._-]{0,127}$/u, slot: /^[a-z][a-z0-9-]{0,63}$/u, record: /^[A-Za-z0-9._:-]{1,200}$/u,
   draftKey: CARRY.draft_key, objectId: CARRY.object_id, objectKind: CARRY.object_kind, text: 300, cover: 2000,
 } as const;
@@ -40,14 +40,12 @@ export interface ReturnStorage { getItem(key: string): string | null; setItem(ke
  * document's objects come from another realm, so the test is the object's tag, never its prototype.
  */
 export function returnRecord(value: unknown, shape: string): Record<string, unknown> | null {
-  // The tag alone rules out null, arrays, functions and every primitive, from any realm.
   if (Object.prototype.toString.call(value) !== "[object Object]") return null;
   const names = shape.split(" "), keys = Object.keys(value as object);
   return keys.every(key => names.includes(key) || names.includes(key + "?")) && names.every(name => name.endsWith("?") || keys.includes(name))
     ? value as Record<string, unknown> : null;
 }
 
-/** The `kind` of an object (what to check it as), before its shape is checked. */
 const kindOf = (value: unknown): unknown => value && typeof value === "object" ? (value as { kind?: unknown }).kind : undefined;
 
 /** Non-empty text of at most `max` characters (code points, as the contract counts them) with no control characters. */
@@ -139,7 +137,6 @@ export function returnTrip(value: unknown): ReturnTrip | null {
     || !fits(trip.id, id) || !fits(trip.window, id) || !returnText(trip.project, 200)
     || typeof trip.claim !== "boolean" || typeof trip.met_at_open !== "boolean" && trip.met_at_open !== null || typeof trip.cover !== "string" || trip.cover.length > RETURN_TRIP_RULES.cover
     || !Number.isFinite(trip.opened_at) || !Number.isFinite(trip.expires_at) || trip.claim && from.kind !== "page") return null;
-  // Every name is checked above; what came from another document (the source, the need, the carry) is the checked copy.
   const out = { ...trip, from, need, carry } as ReturnTrip;
   if (!Object.keys(carry).length) delete out.carry;
   return out;
@@ -150,15 +147,12 @@ export interface ReturnPlaceRoot {
   readonly ownerDocument: { readonly defaultView: { readonly frameElement: { getAttribute(name: string): string | null } | null } | null } | null;
 }
 
-/**
- * The pane a page is in (§2.3), computed each time it is asked: the pane frame around this document first (a pane document holds
- * `[data-tab-pane]` elements of its own, with random ids), then the pane element around the page in the outer document. A page in
- * neither (the side panel's frame) has no place.
- */
+/** An object keeps its host-assigned tab id when it changes columns. A tool in
+ * its own document cannot claim a place by drawing a pane or tab inside it. */
 export function placeOf(root: ReturnPlaceRoot, surface: string): ReturnPlace | null {
-  let frame: { getAttribute(name: string): string | null } | null = null;
-  try { frame = root.ownerDocument?.defaultView?.frameElement ?? null; } catch { return null; }
-  const pane = frame ? frame.getAttribute("data-pane-owner") : root.closest("[data-tab-pane]")?.getAttribute("data-tab-pane") ?? null;
+  try { if (root.ownerDocument?.defaultView?.frameElement) return null; } catch { return null; }
+  const pane = root.closest("[data-pane-tab]")?.getAttribute("data-pane-tab")
+    ?? root.closest("[data-tab-pane]")?.getAttribute("data-tab-pane");
   return pane && returnText(pane, 100) && RETURN_TRIP_RULES.surface.test(surface) ? { pane, surface } : null;
 }
 
@@ -183,23 +177,6 @@ export function needOfAddress(href: string, origin: string, prefix: string): Ret
   const service = url.searchParams.get("connector") ?? "";
   if ((path === "/settings/connectors" || path === "/settings/connections") && RETURN_TRIP_RULES.service.test(service)) return { kind: "connection", service_id: service };
   return { kind: "none" };
-}
-
-/**
- * A pane frame's `workbench-open-settings` as the outer document passes it on (§2.3, S-return-trip-source). The source is put on
- * `pane`, the pane the frame is (its `dataset`), never the one the message names; a source that is not a page's is a trip from
- * under the cover. The need may be a model or a connection with its slot, never `setup` (only the platform asks for that, in the
- * outer document). Every other name the message holds is left behind.
- */
-export function returnRelay(data: unknown, pane: string, surface: string): { href: string; from: Record<string, unknown>; return_id?: string; need?: ReturnNeed; carry?: unknown } {
-  const asked = (data && typeof data === "object" ? data : {}) as Record<string, unknown>, from = asked.from as Record<string, unknown> | null | undefined;
-  const place = !pane ? null : from && typeof from.place === "object" && from.place ? { ...from.place, pane } : surface ? { pane, surface } : null;
-  const need = returnNeed(asked.need);
-  return { href: typeof asked.href === "string" ? asked.href : "",
-    from: from && typeof from === "object" && from.kind === "page" ? { ...from, place } : { kind: "under-cover", place },
-    ...(typeof asked.return_id === "string" ? { return_id: asked.return_id } : {}),
-    ...(need?.kind === "model" || need?.kind === "connection" ? { need } : {}),
-    ...(asked.carry && typeof asked.carry === "object" ? { carry: asked.carry } : {}) };
 }
 
 /** A sign-in landing page: the boot address's `settingsPath` names the answer of an authorization (§2.2, a new window number at once). */
@@ -233,7 +210,6 @@ export function leaveReturnWindow(storage: ReturnStorage, id: string, now: numbe
   try { storage.setItem(RETURN_TRIP_RULES.keys.handoff, JSON.stringify({ id, at: now })); } catch { /* No storage, no trips to keep. */ }
 }
 
-/** Every project's stored entries; nothing readable is none. */
 function readAll(storage: ReturnStorage): Record<string, unknown> {
   try { const all: unknown = JSON.parse(storage.getItem(RETURN_TRIP_RULES.keys.trips) || "null"); return Object.prototype.toString.call(all) === "[object Object]" ? all as Record<string, unknown> : {}; }
   catch { return {}; }
@@ -270,23 +246,15 @@ export function returnMatches(trip: ReturnTrip, origin: unknown): boolean {
     && trip.from.surface === asked.surface && samePlace(trip.from.place, place));
 }
 
-/**
- * A trip `host.returns.go` opened, the only kind `arrived()` may get: `go` asks for a text model alone (`returnGo`), while the
- * in-place connection card's trip asks for its connection and is handed back only by its id, to the card that waits on it.
- */
 const byGo = (trip: ReturnTrip) => trip.claim && trip.need.kind === "model";
 
 export interface ReturnOwnerEnv {
   storage: ReturnStorage; window: string; project: string;
   now(): number; newId(): string;
   setTimer(run: () => void, ms: number): unknown; clearTimer(handle: unknown): void;
-  /** Reads the need back from its owner; true when it is met. A read that fails is not met. */
   read(need: ReturnNeed): Promise<boolean>;
-  /** The layout's answer for a place (`molis-work:layout-holds`); undefined when nobody answered. */
   holds(place: ReturnPlace): boolean | undefined;
-  /** Announces `molis-work:return-settled`, synchronously: a frame host waiting on the trip claims it inside the dispatch. */
   settled(id: string, status: ReturnStatus | "ended"): void;
-  /** The trips changed; the return bar repaints. */
   changed(): void;
 }
 
@@ -311,11 +279,9 @@ export function createReturnOwner(env: ReturnOwnerEnv) {
     const trips = list(), at = trips.findIndex(trip => trip.id === id);
     if (at < 0) return null;
     const next = change(trips[at] as ReturnTrip);
-    trips[at] = next;
-    write(trips);
+    trips[at] = next; write(trips);
     return next;
   };
-  /** Removes a trip; one a page could still be waiting on is announced as ended, so its wait answers null. */
   const drop = (id: string, announce: boolean) => {
     const trips = list(), trip = trips.find(entry => entry.id === id);
     if (!trip) return null;
@@ -324,7 +290,6 @@ export function createReturnOwner(env: ReturnOwnerEnv) {
     return trip;
   };
   const met = (need: ReturnNeed) => need.kind === "none" ? Promise.resolve(false) : env.read(need).then(Boolean, () => false);
-  /** Opens a trip, replacing one from the same place; the ninth of a project pushes out the oldest. */
   const open = (input: { id?: string; from: unknown; need: unknown; carry?: unknown; claim: boolean; cover: string }): ReturnTrip | null => {
     const now = env.now();
     const trip = returnTrip({ v: 1, id: input.id ?? env.newId(), window: env.window, project: env.project, from: input.from, claim: input.claim,
@@ -340,10 +305,6 @@ export function createReturnOwner(env: ReturnOwnerEnv) {
     void met(trip.need).then(yes => { if (find(trip.id)?.met_at_open === null) update(trip.id, entry => ({ ...entry, met_at_open: yes })); });
     return trip;
   };
-  /**
-   * Settles a trip. One opened by an ordinary link goes at once; one a page opened is announced, and when no page claimed it inside the
-   * announcement it stays for `arrived()` only while the layout still holds its place (the person did not leave it, §2.4).
-   */
   const settle = (id: string, status: ReturnStatus) => {
     const trip = find(id);
     if (!trip || trip.outcome) return null;
@@ -355,14 +316,12 @@ export function createReturnOwner(env: ReturnOwnerEnv) {
     if (find(id) && (!byGo(trip) || (place ? env.holds(place) : false) === false)) drop(id, true);
     return trip;
   };
-  /** Reads the need once and settles by what the owner says: `ready` only when it is met. */
   const check = async (id: string): Promise<ReturnStatus | null> => {
     const trip = find(id);
     if (!trip || trip.outcome) return null;
     const status: ReturnStatus = await met(trip.need) ? "ready" : "not_ready";
     return settle(id, status) ? status : null;
   };
-  /** `molis-work:return-claim`: hands a settled trip to the page it came from, once, and removes it (§2.6 ⑤). */
   const claim = (detail: unknown): ReturnClaimAnswer => {
     const ask = returnRecord(detail, "return_id? origin? drop? answer?");
     if (!ask) return null;
@@ -375,18 +334,276 @@ export function createReturnOwner(env: ReturnOwnerEnv) {
     const waiting = matching.find(trip => !trip.outcome);
     return waiting ? { open: waiting.id } : null;
   };
-  /**
-   * After a reload or a start: a trip whose settings are open again stays with its bar; any other open one is read once and settled
-   * (kept for `arrived()` when met, removed when not). Then each settled trip is announced once more, for a frame host that asked
-   * before the reads were done.
-   */
   const boot = async (cover: string | null) => {
     arm(list());
     await Promise.all(list().filter(trip => !trip.outcome && trip.cover.split(" ")[0] !== cover)
       .map(async trip => { if (await met(trip.need)) settle(trip.id, "ready"); else drop(trip.id, true); }));
     for (const trip of list()) if (trip.outcome) env.settled(trip.id, trip.outcome.status);
   };
-  /** The open trip the settings shown now belong to: the latest one opened onto this kind of cover. */
   const current = (cover: string | null) => list().filter(trip => !trip.outcome && Boolean(cover) && trip.cover.split(" ")[0] === cover).at(-1) ?? null;
   return { open, settle, check, claim, boot, current, find, list, met, drop, reload: () => arm(list()) };
+}
+
+/** The parts of the tab workspace (browser/shell/tab-workspace.ts) the owner uses; every one may be missing. */
+export interface SettingsReturnWorkspace {
+  exclusive?(): string | null;
+  coverPlace?(kind: string | null): string | null | undefined;
+  pluginTitle?(surface: string): string | undefined;
+  closeCover?(): boolean;
+  setExclusive?(kind: string | null): void;
+  returnToTab?(id: string, surface: string): boolean;
+  shownPlugin?(): string | null | undefined;
+  state?(): { focusedPaneId?: string } | null | undefined;
+  openItem?(surface: string, id: string): void;
+  openPlugin?(surface: string): void;
+}
+
+export interface SettingsReturnHost {
+  projectId: string;
+  prefix: string;
+  tabWorkspace(): SettingsReturnWorkspace | null | undefined;
+  showToast?(text: string): void;
+  setDirectory?(name: string, push: boolean, focus: boolean): void;
+}
+
+export interface SettingsReturn {
+  open(detail: unknown, cover: string, wasOpen: boolean): void;
+  refuse(id: unknown): void;
+  link(anchor: Element, href: string, cover: string, wasOpen: boolean): void;
+  saved(kind: ReturnNeed["kind"], known?: boolean): Promise<void>;
+  start(): void;
+  paint(): void;
+}
+
+type Detail = Record<string, unknown> & { answer?: unknown };
+const detailOf = (event: Event): Detail | null => {
+  const detail = (event as CustomEvent<unknown>).detail;
+  return detail && typeof detail === "object" ? detail as Detail : null;
+};
+const announceReturn = (id: string, status: ReturnStatus | "ended" | "refused") => document.dispatchEvent(new CustomEvent("molis-work:return-settled", { detail: { return_id: id, status } }));
+const refuseReturn = (id: unknown) => { if (typeof id === "string" && id.length <= 64) announceReturn(id, "refused"); };
+const IDLE_RETURN: SettingsReturn = { open: detail => refuseReturn((detail as Detail | null)?.return_id), refuse: refuseReturn, link() {}, saved: async () => {}, start() {}, paint() {} };
+
+function sessionStore(): Storage | null {
+  try { return sessionStorage; } catch { return null; }
+}
+
+async function readNeed(need: ReturnNeed, fallback: string): Promise<boolean> {
+  type Read = { health?: { status?: string }[]; connections?: { state?: string }[]; status?: string };
+  const path = need.kind === "model" ? "/api/settings/models" : need.kind === "connection" ? "/api/settings/connectors/connections?service_id=" + encodeURIComponent(need.service_id)
+    : need.kind === "setup" ? "/api/settings/connectors/authorizations/" + encodeURIComponent(need.authorization_id) : "";
+  if (!path) return false;
+  const read = await molisWorkRequest<Read>(path, { fallback });
+  return need.kind === "model" ? (read.health || []).some(entry => entry?.status === "ready")
+    : need.kind === "connection" ? (read.connections || []).some(row => row?.state === "connected") : read?.status === "connected";
+}
+
+function layoutHolds(place: ReturnPlace): boolean | undefined {
+  const detail: Detail = { pane: place.pane, surface: place.surface };
+  document.dispatchEvent(new CustomEvent("molis-work:layout-holds", { detail }));
+  return typeof detail.answer === "boolean" ? detail.answer : undefined;
+}
+
+const placeOfTrip = (trip: ReturnTrip) => trip.from.kind === "assistant" ? null : trip.from.place ?? null;
+type BarState = "waiting" | "look" | "ready" | "gone";
+const setText = (node: Element | null | undefined, text: string) => { if (node && node.textContent !== text) node.textContent = text; };
+
+/** One control next to the workbench input. Keep the outgoing words during the slide, but end interaction immediately. */
+function paintReturnBar(bar: HTMLElement, trip: ReturnTrip | null, name: string | null, ready: boolean) {
+  if (!trip) { delete bar.dataset.settingsReturnBar; bar.inert = true; return; }
+  const ui = (globalThis as unknown as { t: UiTextTool }).t;
+  const place = placeOfTrip(trip);
+  const state: BarState = place !== null && layoutHolds(place) === false ? "gone" : ready ? "ready" : trip.met_at_open || trip.need.kind === "none" ? "look" : "waiting";
+  const back = bar.querySelector<HTMLButtonElement>("[data-return-bar-back]")!;
+  const stay = bar.querySelector<HTMLButtonElement>("[data-return-bar-stay]")!;
+  const label = state === "gone" ? ui.text("workbench.settings-return.close-settings")
+    : name ? ui.text("workbench.settings-return.name", { name })
+    : state === "waiting" ? ui.text("workbench.settings-return.go-back-now") : ui.text("workbench.settings-return.go-back");
+  const hint = state === "gone" ? ui.text("workbench.settings-return.source-closed") : state === "ready" ? ui.text("workbench.settings-return.ready")
+    : state === "look" ? ui.text("workbench.settings-return.back-instruction")
+    : (trip.need.kind === "model" ? ui.text("workbench.settings-return.waiting-model") : ui.text("workbench.settings-return.waiting-connection"))
+      + (trip.carry?.draft_key ? ui.text("workbench.settings-return.what-wrote-kept") : "");
+  const cancel = state === "waiting" ? ui.text("workbench.settings-return.cancel-auto") : ui.text("workbench.settings-return.stay");
+  bar.dataset.settingsReturnBar = trip.id;
+  bar.dataset.returnBarState = state;
+  back.querySelector("use")?.setAttribute("href", state === "gone" ? "#icon-x" : "#icon-back");
+  back.setAttribute("aria-label", label);
+  back.setAttribute("aria-description", hint);
+  back.dataset.returnShort = state === "gone" ? label : ui.text("workbench.settings-return.go-back");
+  back.dataset.craftTip = label + " · " + hint;
+  setText(back.querySelector("[data-slot=button-label]"), label);
+  stay.hidden = state === "gone";
+  stay.setAttribute("aria-label", cancel);
+  setText(stay.querySelector(".mw-sr-only"), cancel);
+  bar.inert = false;
+  setText(bar.querySelector("[data-return-bar-body]"), hint);
+}
+
+/** Lay out the row once. Only the two backgrounds stretch; the text, caret and keys keep their own shape. */
+function slideReturn(bar: HTMLElement, change: () => void) {
+  const slot = bar.parentElement;
+  const dock = slot?.querySelector<HTMLElement>("[data-assistant-island]");
+  const input = dock?.querySelector<HTMLElement>(".work-line-paper");
+  const chip = bar.querySelector<HTMLElement>(".mw-return-bar__paper");
+  if (!slot || !dock || !input || !chip || document.documentElement.hasAttribute("data-craft-still") || matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    change();
+    return;
+  }
+  const moving = slot.querySelectorAll<HTMLElement>("[data-work-state], .assistant-composer .mw-composer__text, [data-work-keys]");
+  const from = input.getBoundingClientRect().width, shown = chip.getBoundingClientRect().width;
+  const left = Array.from(moving, node => node.getBoundingClientRect().left);
+  const timing = { id: "settings-return", duration: motionDuration(), easing: motionCurve() };
+  change();
+  for (const node of [bar, chip, dock, input, ...Array.from(moving)]) {
+    for (const animation of node.getAnimations()) if (animation.id === timing.id) animation.cancel();
+  }
+  const to = input.getBoundingClientRect().width, width = bar.getBoundingClientRect().width;
+  if (!from || !to || !width) return;
+  const shift = Array.from(moving, (node, i) => left[i] - node.getBoundingClientRect().left);
+  const { backgroundColor, boxShadow } = getComputedStyle(dock);
+  if (bar.inert) bar.animate([{ visibility: "visible" }, { visibility: "visible" }], timing);
+  chip.animate([{ transform: `scaleX(${shown / width})` }, { transform: `scaleX(${bar.inert ? 0 : 1})` }], timing);
+  dock.animate({ backgroundColor: ["transparent", "transparent"], boxShadow: ["none", "none"] }, timing);
+  input.animate([{ backgroundColor, boxShadow, transform: `scaleX(${from / to})` }, { backgroundColor, boxShadow, transform: "none" }], timing);
+  moving.forEach((node, i) => {
+    const x = shift[i];
+    if (Math.abs(x) < .5) return;
+    const crop = node.matches(".mw-composer__text") && x > 0;
+    node.animate([
+      { translate: x + "px", ...(crop ? { clipPath: `inset(0 ${x}px 0 0)` } : {}) },
+      { translate: "none", ...(crop ? { clipPath: "inset(0)" } : {}) },
+    ], timing);
+  });
+}
+
+function toastReturnOutcome(host: SettingsReturnHost, trip: ReturnTrip, landed: "here" | "gone", status: ReturnStatus, name: string | null): void {
+  const ui = (globalThis as unknown as { t: UiTextTool }).t;
+  if (landed === "gone") { host.showToast?.(ui.text("workbench.settings-return.source-closed")); return; }
+  if (status !== "ready" || trip.need.kind === "none") return;
+  const model = trip.need.kind === "model";
+  host.showToast?.(model
+    ? (name ? ui.text("workbench.settings-return.model-connected-back-name", { name }) : ui.text("workbench.settings-return.model-ready"))
+    : (name ? ui.text("workbench.settings-return.connected-back-name", { name }) : ui.text("workbench.settings-return.connected")));
+}
+
+/** The `settings-return` owner (specs/draft-and-return/spec.md §2.2): this window's return trips, in the outer document only. */
+export function createSettingsReturn(host: SettingsReturnHost): SettingsReturn {
+  const project = host.projectId || "", prefix = host.prefix || "";
+  if (!project || window.top !== window) return IDLE_RETURN;
+  const storage = sessionStore();
+  if (!storage) return IDLE_RETURN;
+  const ui = (globalThis as unknown as { t: UiTextTool }).t;
+  const windowId = startReturnWindow(storage, Date.now(), returnLanding(location.search, location.origin), () => crypto.randomUUID());
+  const workspace = () => host.tabWorkspace() || null;
+  const coverKind = () => workspace()?.exclusive?.() || null;
+  const fallback = ui.text("workbench.settings-return.try-again");
+  const ready = new Set<string>();
+  const owner = createReturnOwner({
+    storage, window: windowId, project, now: () => Date.now(), newId: () => crypto.randomUUID(),
+    setTimer: (run, ms) => setTimeout(run, ms), clearTimer: handle => clearTimeout(handle as ReturnType<typeof setTimeout>),
+    read: need => readNeed(need, fallback), holds: layoutHolds,
+    settled: (id, status) => { ready.delete(id); announceReturn(id, status); },
+    changed: () => paint(),
+  });
+  const nameOf = (trip: ReturnTrip) => {
+    if (trip.from.kind === "assistant") return ui.text("workbench.settings-return.assistant");
+    const place = placeOfTrip(trip);
+    return (place && workspace()?.pluginTitle?.(place.surface)) || null;
+  };
+  const sectionOf = (trip: ReturnTrip) => trip.cover.split(" ")[1] || "";
+  const shownSection = () => (workspace()?.coverPlace?.(coverKind()) || "").split(" ")[0];
+  let closing = false, started = false;
+  const closeSettings = () => {
+    closing = true;
+    try { if (!workspace()?.closeCover?.()) { host.setDirectory?.("root", true, false); workspace()?.setExclusive?.(null); } }
+    finally { closing = false; }
+  };
+  const travel = (trip: ReturnTrip): "here" | "gone" => {
+    if (coverKind()) closeSettings();
+    if (trip.from.kind === "assistant") { document.dispatchEvent(new CustomEvent("molis:assistant-open", { detail: { work_id: trip.from.work_id } })); return "here"; }
+    const place = placeOfTrip(trip);
+    if (!place) return "here";
+    const tabs = workspace();
+    if (tabs?.returnToTab?.(place.pane, place.surface)) return "here";
+    if (tabs?.shownPlugin?.() === place.surface && tabs?.state?.()?.focusedPaneId === place.pane) return "here";
+    const object = trip.carry?.object?.id;
+    if (!returnLink(prefix, place.surface, object) || (layoutHolds(place) === false && !object)) return "gone";
+    if (object) tabs?.openItem?.(place.surface, object); else tabs?.openPlugin?.(place.surface);
+    return "here";
+  };
+  const back = async (trip: ReturnTrip | null, met?: boolean) => {
+    if (!trip || trip.outcome) return;
+    const status: ReturnStatus = met === true || await owner.met(trip.need) ? "ready" : "not_ready";
+    if (owner.current(coverKind())?.id !== trip.id) return;
+    const landed = travel(trip);
+    owner.settle(trip.id, status);
+    toastReturnOutcome(host, trip, landed, status, nameOf(trip));
+  };
+  const bar = document.querySelector<HTMLElement>("[data-work-line-slot] [data-return-bar]");
+  function paint() {
+    if (!bar) return;
+    const trip = owner.current(coverKind());
+    const update = () => paintReturnBar(bar, trip, trip && nameOf(trip), Boolean(trip && ready.has(trip.id)));
+    if (trip ? bar.inert : !bar.inert) slideReturn(bar, update); else update();
+    document.body.toggleAttribute("data-settings-has-return", !!trip && bar.dataset.returnBarState !== "gone");
+  }
+  bar?.querySelector("[data-return-bar-back]")?.addEventListener("click", () => {
+    const trip = owner.current(coverKind());
+    if (trip && trip.id === bar.dataset.settingsReturnBar) void back(trip);
+  });
+  bar?.querySelector("[data-return-bar-stay]")?.addEventListener("click", () => {
+    const trip = owner.current(coverKind());
+    if (!trip || trip.id !== bar.dataset.settingsReturnBar) return;
+    ready.delete(trip.id); owner.drop(trip.id, true);
+    const line = bar.closest("[data-work-line-slot]");
+    const state = line?.querySelector<HTMLButtonElement>("[data-work-state]");
+    (state?.checkVisibility() ? state : line?.querySelector<HTMLButtonElement>("[data-dialog-open]"))?.focus({ preventScroll: true });
+  });
+  const claim = (event: Event) => { const detail = detailOf(event); if (detail) detail.answer = owner.claim(detail); };
+  document.addEventListener("molis-work:return-claim", claim);
+  document.addEventListener("molis-work:place-changed", event => {
+    const detail = detailOf(event), previous = detail?.previous && typeof detail.previous === "object" ? detail.previous as Detail : null;
+    const cover = detail?.cover ?? null, before = previous?.cover ?? null;
+    if (started && !closing && cover !== before) for (const trip of owner.list()) if (!trip.outcome && trip.cover.split(" ")[0] === before) void owner.check(trip.id);
+    paint();
+  });
+  addEventListener("pagehide", event => {
+    if (!event.persisted) document.removeEventListener("molis-work:return-claim", claim);
+    leaveReturnWindow(storage, windowId, Date.now());
+  });
+  addEventListener("pageshow", event => {
+    if (!event.persisted) return;
+    try { storage.removeItem(RETURN_TRIP_RULES.keys.handoff); } catch { return; }
+    owner.reload(); paint();
+  });
+  return {
+    start() { if (started) return; started = true; void owner.boot(coverKind()).then(paint); },
+    open(detail, cover, wasOpen) {
+      const asked = detail && typeof detail === "object" ? detail as Detail : {};
+      const id = typeof asked.return_id === "string" ? asked.return_id : null;
+      if (wasOpen && !id) return;
+      const from = returnFrom(asked.from) || { kind: "under-cover" as const, place: null };
+      const need = returnNeed(asked.need) || needOfAddress(String(asked.href || ""), location.origin, prefix);
+      const claim = id !== null && from.kind === "page";
+      const opened = owner.open({ ...(id ? { id } : {}), from, need, claim, ...(claim ? { carry: asked.carry } : {}), cover });
+      if (!opened && id) refuseReturn(id);
+      paint();
+    },
+    refuse: refuseReturn,
+    link(anchor, href, cover, wasOpen) {
+      if (wasOpen) return;
+      const surface = anchor.closest<HTMLElement>("[data-work-surface]")?.dataset.workSurface || "";
+      owner.open({ from: { kind: "under-cover", place: placeOf(anchor, surface) }, need: needOfAddress(href, location.origin, prefix), claim: false, cover });
+      paint();
+    },
+    async saved(kind, known) {
+      const trip = owner.current(coverKind());
+      if (!trip || trip.need.kind !== kind || !(known === true || await owner.met(trip.need))) return;
+      const current = owner.current(coverKind());
+      if (current?.id !== trip.id) return;
+      if (!current.met_at_open && sectionOf(current) === shownSection()) await back(current, true);
+      else { ready.add(trip.id); paint(); }
+    },
+    paint,
+  };
 }

@@ -1,0 +1,125 @@
+import type { IntegrationProviderItem } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { connectorGatewayBase, type ConnectorRequestTenant, type PluginConnectionWord } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
+import type { ConnectorDirectoryGroupId } from "@molis-ai/molis-work-contracts/services/connector-host";
+import { oauthTenantSiteOrigin } from "@molis-ai/molis-work-plugin-sdk/oauth";
+import { asList, asRecord, CatalogLiveError, USER_AGENT, type CatalogAuthContext, type CatalogHttp, type CatalogHttpRequest, type CatalogServiceSpec } from "./http.js";
+
+/**
+ * Where an Atlassian OAuth token is sent for a site (`ConnectorRequestTenant.gateway`). It lives here, not with the request profiles, so the
+ * workers that check it do not carry every service's profile.
+ */
+export const ATLASSIAN_GATEWAY: NonNullable<ConnectorRequestTenant["gateway"]> = { origin: "https://api.atlassian.com", path: "/ex/{service}/{cloud_id}" };
+
+/** Cloud origins only: no URL-normalized paths, credentials, ports or look-alike suffixes. */
+export function catalogCloudOrigin(raw: string, domain: "atlassian.net" | "salesforce.com"): string {
+  const origin = oauthTenantSiteOrigin(domain, raw);
+  if (!origin) throw new CatalogLiveError("configuration", undefined, "Invalid tenant origin");
+  return origin;
+}
+
+export function atlassianBase(ctx: CatalogAuthContext, service: "jira" | "confluence"): string {
+  const site = catalogCloudOrigin(ctx.extra.site_url ?? ctx.extra.site ?? "", "atlassian.net");
+  if (!ctx.extra.base) return site;
+  if (ctx.extra.auth_method !== "oauth" || !/^[a-zA-Z0-9-]{1,128}$/u.test(ctx.extra.cloud_id ?? "")
+    || ctx.extra.base !== connectorGatewayBase(ATLASSIAN_GATEWAY, service, ctx.extra.cloud_id ?? "")) {
+    throw new CatalogLiveError("configuration", undefined, "Invalid Atlassian gateway configuration");
+  }
+  return ctx.extra.base;
+}
+
+/*
+ * What the services' catalog entries (`services/<service>/spec.ts`) are written with. Each entry is its own module, so a service's plugin
+ * bundles only its own (plugin.ts); catalog.ts lists them all for the Manifests.
+ */
+
+type CatalogFeedItemInput = Omit<IntegrationProviderItem, "summary"> & { summary?: string };
+
+export function item(input: CatalogFeedItemInput): IntegrationProviderItem {
+  return {
+    kind: "update",
+    priority: "medium",
+    tags: [],
+    summary: "",
+    ...input,
+  };
+}
+
+export function mapList(
+  json: unknown,
+  connectorId: string,
+  pick: (row: Record<string, unknown>) => IntegrationProviderItem | null,
+): IntegrationProviderItem[] {
+  return asList(json).flatMap((entry) => {
+    const row = asRecord(entry);
+    if (!row) return [];
+    const mapped = pick(row);
+    if (!mapped?.externalId || !mapped.title) return [];
+    return [{ ...mapped, tags: [...new Set(["catalog", connectorId, ...(mapped.tags ?? [])])] }];
+  });
+}
+
+/**
+ * A listing read to its end, for an entry whose service cannot answer newest first: `next` is the service's token for the following page,
+ * empty after the last one.
+ */
+export async function readPages(
+  http: CatalogHttp,
+  request: (page: string) => CatalogHttpRequest,
+  read: (json: unknown) => { items: IntegrationProviderItem[]; next: string },
+): Promise<IntegrationProviderItem[]> {
+  const items = new Map<string, IntegrationProviderItem>();
+  const asked = new Set<string>();
+  let page = "";
+  do {
+    asked.add(page);
+    const found = read((await http.json(request(page))).json);
+    for (const entry of found.items) items.set(entry.externalId, entry);
+    page = found.next;
+    if (page && asked.has(page)) throw new CatalogLiveError("provider", undefined, "Catalog pagination returned a repeated page");
+  } while (page);
+  return [...items.values()];
+}
+
+export function get(url: string, headers: Record<string, string>): CatalogHttpRequest {
+  return { url, headers };
+}
+
+export function post(url: string, headers: Record<string, string>, body: unknown): CatalogHttpRequest {
+  return { url, method: "POST", headers: { "content-type": "application/json", ...headers }, body };
+}
+
+export function spec<Id extends string>(
+  id: Id,
+  title: string,
+  group_id: ConnectorDirectoryGroupId,
+  summary: PluginConnectionWord,
+  inbound: PluginConnectionWord,
+  rest: Omit<CatalogServiceSpec, "id" | "title" | "group_id" | "summary" | "inbound">,
+): CatalogServiceSpec & { id: Id } {
+  return {
+    id,
+    title,
+    group_id,
+    summary,
+    inbound,
+    ...rest,
+  };
+}
+
+export function nestedTextList(record: Record<string, unknown> | null, path: string[]): unknown {
+  let current: unknown = record;
+  for (const key of path) {
+    const next = asRecord(current);
+    if (!next) return current;
+    current = next[key];
+  }
+  return current;
+}
+
+export function bareHeaders(ctx: CatalogAuthContext): Record<string, string> {
+  return { Authorization: ctx.accessToken, Accept: "application/json", "User-Agent": USER_AGENT };
+}
+
+export function jiraHost(ctx: CatalogAuthContext): string {
+  return catalogCloudOrigin(ctx.extra.site_url ?? ctx.extra.site ?? "", "atlassian.net").slice(8);
+}

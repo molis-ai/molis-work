@@ -1,7 +1,8 @@
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
-import { isAbsolute, join, relative, resolve } from "node:path";
-import { DEFAULT_HOME_DIRNAME, resetSecretStoreCache, resolveHomeDirectory } from "@molis-ai/molis-work-storage";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { resetSecretStoreCache, resolveHomeDirectory } from "@molis-ai/molis-work-storage";
+import { EvaluationHomeRefused, refuseProductHome } from "@molis-ai/molis-work-service-evaluation/harness";
 
 export class EvaluationCliUsageError extends Error {
   constructor(message: string) {
@@ -10,28 +11,14 @@ export class EvaluationCliUsageError extends Error {
   }
 }
 
-function isSameOrInside(outer: string, candidate: string): boolean {
-  const step = relative(outer, candidate);
-  return step === "" || (!step.startsWith("..") && !isAbsolute(step));
+function refuseRealHome(candidate: string): string {
+  try { return refuseProductHome(candidate); }
+  catch (error) { throw error instanceof EvaluationHomeRefused ? new EvaluationCliUsageError(error.message) : error; }
 }
 
-export function resolveRealProductHome(): string {
-  return resolveHomeDirectory(join(homedir(), DEFAULT_HOME_DIRNAME));
-}
-
+/** The shared refusal (`refuseProductHome`), as this command's usage error, and an empty directory only. */
 export function assertIsolatedScratchHome(candidate: string): string {
-  const resolved = resolveHomeDirectory(candidate);
-  const realHome = resolveRealProductHome();
-  if (isSameOrInside(realHome, resolved)) {
-    throw new EvaluationCliUsageError(
-      `REFUSED: 目标路径 ${candidate} 指向真实产品 Home 或其子目录（${realHome}）；评测命令只能在隔离临时目录运行。`,
-    );
-  }
-  if (isSameOrInside(resolved, realHome)) {
-    throw new EvaluationCliUsageError(
-      `REFUSED: 目标路径 ${candidate} 包含真实产品 Home（${realHome}）；请指定独立的空白临时目录。`,
-    );
-  }
+  const resolved = refuseRealHome(candidate);
   if (existsSync(resolved) && readdirSync(resolved).length > 0) {
     throw new EvaluationCliUsageError(
       `REFUSED: 指定的 --home 目录非空（${resolved}）；为防覆盖或误删数据，请传入尚未创建或空白的临时目录。`,
@@ -47,27 +34,13 @@ export interface WithIsolatedHomeOptions {
 
 /** Refuse a report file inside the real product Home: `--json` must not write into data the command promised not to touch. */
 export function assertOutputPathOutsideRealHome(candidate: string): string {
-  const resolved = resolveHomeDirectory(candidate);
-  const realHome = resolveRealProductHome();
-  if (isSameOrInside(realHome, resolved)) {
-    throw new EvaluationCliUsageError(
-      `REFUSED: 报告输出 ${candidate} 位于真实产品 Home（${realHome}）内；请把 --json 写到隔离目录。`,
-    );
-  }
+  refuseRealHome(candidate);
   return resolve(candidate);
 }
 
 export function assertEnvEvaluationHomeSafe(requestedHome?: string): void {
-  const realHome = resolveRealProductHome();
   const envHome = process.env.MOLIS_WORK_HOME?.trim();
-  if (!requestedHome && envHome) {
-    const resolvedEnvHome = resolveHomeDirectory(envHome);
-    if (isSameOrInside(realHome, resolvedEnvHome) || isSameOrInside(resolvedEnvHome, realHome)) {
-      throw new EvaluationCliUsageError(
-        `REFUSED: 环境变量 MOLIS_WORK_HOME（${envHome}）与真实产品 Home（${realHome}）重叠；请清理该变量或显式传入 --home <临时目录>。`,
-      );
-    }
-  }
+  if (!requestedHome && envHome) refuseRealHome(envHome);
 }
 
 export async function withIsolatedEvaluationHome<T>(

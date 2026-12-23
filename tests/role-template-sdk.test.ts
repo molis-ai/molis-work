@@ -74,8 +74,8 @@ test("SPC-C06: tool lists preserve inheritance, explicit emptiness and Host name
   const hostTools = Array.from({ length: 100 }, (_, index) => `tool-${index}`);
   assert.deepEqual(inspectRoleTemplate({ ...draftRole, host_tools: hostTools }, draft), []);
   assert.deepEqual(inspectRoleTemplate({ ...draftRole, host_tools: [...hostTools, "extra"] }, draft), []);
-  assertProblem({ ...draftRole, host_tools: ["ask-user", "ask-user"] }, "$.host_tools", /重复/u);
-  assertProblem({ ...draftRole, host_tools: ["Ask_User"] }, "$.host_tools", /工具范围/u);
+  assertProblem({ ...draftRole, host_tools: ["ask-user", "ask-user"] }, "$.host_tools", /Invalid or duplicate character tool/u);
+  assertProblem({ ...draftRole, host_tools: ["Ask_User"] }, "$.host_tools", /Invalid or duplicate character tool/u);
   assertProblem({ ...draftRole, host_tools: new Array<string>(1) }, "$.host_tools", /bounded JSON/u);
 });
 

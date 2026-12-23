@@ -4,8 +4,10 @@ import os, { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { setImmediate } from "node:timers/promises";
-import { AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
-import { ComputerDesk, ComputerRecords, ComputerSettings, createBrowserSurfaceDriver } from "@molis-ai/molis-work-app-local-host";
+import { AgentReviewQueue, createPrologueNodeAdapter, reviewText } from "@molis-ai/molis-work-service-agent-host";
+import { ComputerSettings } from "@molis-ai/molis-work-app-local-host";
+import { ComputerDesk, ComputerRecords } from "@molis-ai/molis-work-service-computer";
+import { createBrowserSurfaceDriver } from "@molis-ai/molis-work-service-browser";
 import { isHostSurfaceRefusal, type HostSurfaceDriver, type HostSurfaceExpectedTarget } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { desktopState, surfaceContext, surfaceTarget } from "./fixtures/surface-target.js";
@@ -47,14 +49,15 @@ for (const next of ["document", "popup"] as const) test(`APR-11/13: the browser 
     await f.page.adoptPopup("replacement");
     f.page.targetInfo({ targetId: "replacement", title: "Other", url: "https://other.example/" });
   } else {
-    f.event("Page.frameNavigated", { frame: { id: "frame", loaderId: "replacement", url: "https://original.example/" } });
+    await f.event("Page.frameNavigated", { frame: { id: "frame", loaderId: "replacement", url: "https://original.example/" } });
   }
   for (let n = 0; n < 100 && (await f.surface.identity(control)) === original.identity; n++) await setImmediate();
   assert.notEqual(await f.surface.identity(control), original.identity);
   const before = f.frames.length;
-  await assert.rejects(f.surface.observe("dom", control, original), /原观察的页面或来源已变化/u);
-  await assert.rejects(f.surface.focusedField!(control, original), /原观察的页面或来源已变化/u);
-  await assert.rejects(f.surface.perform({ what: "text", text: "never send to replacement" }, control, original), /原观察的页面或来源已变化/u);
+  const changed = { code: "browser.load_failed", text_key: "workbench.prologue.error.surface-changed" };
+  await assert.rejects(f.surface.observe("dom", control, original), changed);
+  await assert.rejects(f.surface.focusedField!(control, original), changed);
+  await assert.rejects(f.surface.perform({ what: "text", text: "never send to replacement" }, control, original), changed);
   assert.equal(f.frames.slice(before).some(frame => frame.method.startsWith("Input.") || frame.method.startsWith("Runtime.")), false);
   assert.match(new TextDecoder().decode(await f.surface.observe("dom", control, await surfaceTarget(f.surface, control))), /original content/u);
 });
@@ -75,7 +78,9 @@ test("APR-11: browser text dispatches after the final focus read and before wait
 for (const change of ["sensitive", "hidden"] as const) test(`APR-11: the final browser focus read refuses a field that became ${change}`, { timeout: 15_000 }, async t => {
   const f = await browser(t), control = surfaceContext("original");
   const original = await surfaceTarget(f.surface, control), early = f.holdNext("Page.createIsolatedWorld");
-  const refused = assert.rejects(f.surface.perform({ what: "text", text: "focus refusal" }, control, { ...original, approved_focus: "7" }), /密码类输入框|无法核对原输入框/u);
+  const refused = assert.rejects(f.surface.perform({ what: "text", text: "focus refusal" }, control, { ...original, approved_focus: "7" }), {
+    code: "browser.load_failed", text_key: change === "sensitive" ? "workbench.browser.error.sensitive-field" : "workbench.computer.error.field",
+  });
   await early.reached;
   if (change === "sensitive") f.makeSensitive(); else f.hideFocus();
   early.release();
@@ -213,7 +218,7 @@ test("APR-11: a selected app losing its last window can return to the list and s
   assert.notEqual(listTarget.identity, before.identity);
   assert.equal(listTarget.scope, "desktop:no-app");
   assert.match(new TextDecoder().decode(await f.surface.observe("accessibility-tree", f.control, listTarget)), /Notes/u);
-  await assert.rejects(f.surface.perform({ what: "key", keys: ["Enter"] }, f.control, before), /原应用已变化/u);
+  await assert.rejects(f.surface.perform({ what: "key", keys: ["Enter"] }, f.control, before), { code: "computer.outside_target", text_key: "workbench.computer.error.app-changed" });
   await f.surface.perform({ what: "app", app: f.other.bundle_id }, f.control, listTarget);
   const opened = f.frames.filter(frame => frame.op === "app.open").at(-1)?.params;
   assert.deepEqual({ bundle_id: opened?.bundle_id, expected_window: opened?.expected_window }, { bundle_id: f.other.bundle_id, expected_window: null });
@@ -319,9 +324,10 @@ async function realRun(t: TestContext, surface: HostSurfaceDriver, actions: read
   });
   t.after(async () => { await adapter.close(); await rm(root, { recursive: true, force: true }); });
   const owner = { project_id: "project", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", install_id: "test", actor_id: "person" };
-  const session = await adapter.createSession({ ...owner, workspace: "business", role_id: "helper", title: "Original Surface" });
-  const role = { role_id: "helper", workspace: "business" as const, execution: "operate" as const, prompts: [], host_tools: [] };
-  const run = await adapter.start({ ...owner, session, workspace: "business", role_id: role.role_id, role, task: "Use the attached interface.", budget: { max_turns: Math.max(8, actions.length * 2 + 3) } });
+  const session = await adapter.createSession({ ...owner, role_id: "helper", title: "Original Surface" });
+  // The side panel is a grant its trusted caller gives the round (the Assistant gives it to its own conversation).
+  const role = { role_id: "helper", execution: "operate" as const, prompts: [], host_tools: ["context-remaining"], side_panel: true as const };
+  const run = await adapter.start({ ...owner, session, role_id: role.role_id, role, task: "Use the attached interface.", budget: { max_turns: Math.max(8, actions.length * 2 + 3) } });
   const pending = async (after?: string) => {
     for (let n = 0; n < 500; n++) {
       const item = queue.list(owner.project_id, "pending").find(review => review.review_id !== after);
@@ -371,7 +377,9 @@ test("APR-13: a browser coordinate review displays the exact position without bo
   const real = await realRun(t, f.surface, [{ do: "pointer", x: 24, y: 39, button: "right", clicks: 1 }]);
   const review = await real.pending();
   assert.equal(review.document.kind, "tool-operation");
-  assert.ok(review.document.fields?.some(field => field.value === "右键点击页面上的位置（24, 39）"));
+  const detail = review.document.kind === "tool-operation" ? review.document.fields.find(field => field.key === "detail") : undefined;
+  assert.deepEqual(detail?.value_text, [reviewText("workbench.assistant-review.surface.pointer-right"), " ",
+    reviewText("workbench.assistant-review.surface.page-position", { x: "24", y: "39" })], "the exact position, in words read in the viewer's language");
   assert.equal(f.frames.some(frame => typeof frame.params.expression === "string" && frame.params.expression.includes("elementFromPoint")), false);
   await real.queue.respond({ review_id: review.review_id, version: review.reference.version, actor_id: "person", decision: "reject" });
   assert.equal(f.frames.some(frame => frame.method === "Input.dispatchMouseEvent"), false);
@@ -403,6 +411,8 @@ for (const outcome of ["same", "changed", "truncated"] as const) test(`APR-11/13
     await real.queue.respond({ review_id: click.review_id, version: click.reference.version, actor_id: "person", decision: "reject" });
     await real.completed();
     assert.equal(f.frames.some(frame => frame.op === "input.pointer"), false);
+    const step = (await real.adapter.read(real.run.ref)).activity.at(-1)!;
+    assert.deepEqual([step.name, step.state, step.ended_by, step.output], ["surface-act", "failed", "person-declined", ""], "the step says the person declined it, not that it was done (134-2)");
     return;
   }
   await entered.reached;
@@ -418,10 +428,9 @@ test("APR-13: an original browser approval rejects a same-address replacement be
   const real = await realRun(t, f.surface), review = await real.pending();
   assert.match(JSON.stringify(review.document), /original approved text/u);
   assert.equal((await real.queue.decisions(review.review_id)).approve.available, true);
-  f.event("Page.frameNavigated", { frame: { id: "frame", loaderId: "replaced-before-approval", url: "https://original.example/" } });
-  await setImmediate(); await setImmediate();
+  await f.event("Page.frameNavigated", { frame: { id: "frame", loaderId: "replaced-before-approval", url: "https://original.example/" } });
   const decision = { review_id: review.review_id, version: review.reference.version, actor_id: "person" };
-  await assert.rejects(real.queue.respond({ ...decision, decision: "approve" }), /原观察的页面或窗口已变化/u);
+  await assert.rejects(real.queue.respond({ ...decision, decision: "approve" }), { code: "agent.review_not_permitted", text_key: "workbench.prologue.error.surface-changed" });
   assert.equal(real.queue.receipt(review.review_id)?.status, "pending");
   assert.equal(real.queue.receipt(review.review_id)?.decided_at, null);
   assert.equal(f.frames.some(frame => frame.method === "Input.insertText"), false);
@@ -472,7 +481,7 @@ for (const replacement of ["document", "same-label-focus"] as const) test(`APR-1
     assert.equal(dispatchTarget?.approved_focus, "7");
     f.replaceFocus();
   } else {
-    f.event("Page.frameNavigated", { frame: { id: "frame", loaderId: "replaced-at-input", url: "https://original.example/" } });
+    await f.event("Page.frameNavigated", { frame: { id: "frame", loaderId: "replaced-at-input", url: "https://original.example/" } });
   }
   await setImmediate(); await setImmediate();
   resume.release();

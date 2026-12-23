@@ -35,7 +35,7 @@ test("Prologue Node: frozen instructions, real file tool and same-session contin
     resolveCredential: () => key ?? null,
   });
   try {
-    const session = await adapter.createSession({ title: "真实读取与继续", project_id: "live", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "live", actor_id: "local-user", directory: { canonical_path: workspace, realpath_verified: true } });
+    const session = await adapter.createSession({ title: "真实读取与继续", project_id: "live", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "live", actor_id: "local-user" });
     const run = async (task: string): Promise<AgentRunView> => {
       const handle = await adapter.start({
         project_id: "live", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "live", actor_id: "local-user", session,

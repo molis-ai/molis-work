@@ -8,10 +8,10 @@
 import { declaresOnly, pluginErrors, type PluginManifest, type PluginAgentBody, type PluginPackagePayload } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { parseContentPackage, regexPatternSafetyProblem, type ContentPackage } from '@molis-ai/molis-work-plugin-sdk';
 import { pluginLocaleReader, type PluginLocaleReader } from '@molis-ai/molis-work-plugin-runtime';
-import { packagedMethodBodies } from './packaged-method-bodies.js';
+import { packagedMethodBodies } from './code-package.js';
 import { readCodePackage, type CodePackage } from './code-package.js';
 
-const refuse = (detail: string): never => { throw pluginErrors.declaration_invalid('插件包：' + detail); };
+const refuse = (detail: string): never => { throw pluginErrors.declaration_invalid(detail, { key: 'common.error.invalid' }); };
 
 const plain = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
 
@@ -22,8 +22,7 @@ const MAX_MANIFEST_PATTERN_DEFAULT_CHARS = 512;
  * `new RegExp(...)` during manifest parsing (`Q-cf2-04`).
  */
 export function assertSafeRegexPattern(source: string, label: string): void {
-  const problem = typeof source === 'string' ? regexPatternSafetyProblem(source) : '正则表达式长度超过安全上限';
-  if (problem) refuse(`${label} 的${problem}`);
+  if (typeof source !== 'string' || regexPatternSafetyProblem(source) !== null) refuse(`Unsafe package pattern in ${label}`);
 }
 
 /** Inspect untrusted manifest connection_services / schema regex declarations before `parsePluginManifest` compiles them (`Q-cf2-04`). */
@@ -43,9 +42,9 @@ export function assertSafeManifestPatterns(rawManifest: unknown): void {
       for (const setting of settings) {
         if (!plain(setting)) continue;
         if (typeof setting.pattern === 'string') {
-          assertSafeRegexPattern(setting.pattern, `setting ${String(setting.key ?? '')}`);
+          assertSafeRegexPattern(setting.pattern, 'setting');
           if (typeof setting.default === 'string' && setting.default.length > MAX_MANIFEST_PATTERN_DEFAULT_CHARS) {
-            refuse(`setting ${String(setting.key ?? '')} 默认值超过安全上限`);
+            refuse('Package setting default exceeds the pattern check limit');
           }
         }
       }
@@ -53,7 +52,7 @@ export function assertSafeManifestPatterns(rawManifest: unknown): void {
       for (const entry of contexts) {
         if (!plain(entry) || !plain(entry.pick)) continue;
         if (typeof entry.pick.pattern === 'string') {
-          assertSafeRegexPattern(entry.pick.pattern, `context ${String(entry.key ?? '')}`);
+          assertSafeRegexPattern(entry.pick.pattern, 'context');
         }
       }
       const checkKeeps = (keeps: unknown, scope: string) => {
@@ -61,7 +60,7 @@ export function assertSafeManifestPatterns(rawManifest: unknown): void {
         for (const keep of keeps) {
           if (!plain(keep) || !plain(keep.check)) continue;
           if (typeof keep.check.pattern === 'string') {
-            assertSafeRegexPattern(keep.check.pattern, `${scope} ${String(keep.key ?? '')}`);
+            assertSafeRegexPattern(keep.check.pattern, scope);
           }
         }
       };

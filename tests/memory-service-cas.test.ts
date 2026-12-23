@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
-import { MemoryService, memoryErrors, characterOwner, type MemoryCaller, initializeMemoryForgetting, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
+import { MemoryService, memoryErrors, characterOwner, type MemoryCaller, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import { acquireStorageOwner } from "@molis-ai/molis-work-storage";
 import { prologueMemoryBackend } from "@molis-ai/molis-work-app-local-host";
 import type { MemoryExportPackage } from "@molis-ai/molis-work-contracts/services/memory";
@@ -43,8 +43,7 @@ test("MEM-20 candidate decisions retain the observed candidate version and repla
 async function fixture(t: TestContext, character?: { project_id: string; owner: string; additionalOwners?: string[] }, plugin?: string, formedKinds = false) {
   const home = await mkdtemp(join(tmpdir(), "molis-memory-cas-"));
   const storageRoot = join(home, "agent-runtime"), initialOwner = acquireStorageOwner(storageRoot);
-  try { initializeMemoryForgetting({ homeDirectory: home, storageOwner: initialOwner, assertCurrent() {} }); }
-  finally { initialOwner.release(); }
+  initialOwner.release();
   let closeCurrent: (() => Promise<void>) | undefined;
   t.after(async () => { await closeCurrent?.(); await rm(home, { recursive: true, force: true }); });
   const appId = "7c22f42f-a847-4a61-bcec-0b646e381ca0";
@@ -133,7 +132,7 @@ test("an SDK append survives ledger failure; the same original request repairs o
   assert.equal(original.version, 1);
   assert.deepEqual(env.ledger.revisions(original.memory_id), []);
   for (const key of ["write", "commit", "append"]) {
-    const body = JSON.stringify(env.ledger.marker(who.actor_id, `memory-operation:append-a:${key}`));
+    const body = JSON.stringify(env.ledger.task("operation", who.actor_id, `append-a:${key}`));
     assert.equal(body.includes(input.text), false); assert.equal(body.includes('"meta"'), false);
   }
   fail.mock.restore(); await env.close(); env = await setup.open();
@@ -289,7 +288,7 @@ test("cancellation creates no marker, and a purged operation cannot reintroduce 
   try {
     const controller = new AbortController(); controller.abort();
     await assert.rejects(env.service.write({ ...caller("cancelled"), signal: controller.signal }, { scope: "personal", text: "Cancelled preference" }), { name: "AbortError" });
-    assert.equal(env.ledger.marker("memory-owner", "memory-operation:cancelled:commit"), null);
+    assert.equal(env.ledger.task("operation", "memory-owner", "cancelled:commit"), null);
     const request = { scope: "personal" as const, text: "A preference to forget" };
     const saved = await env.service.write(caller("save"), request);
     const fail = t.mock.method(env.ledger, "forget", () => { throw new Error("forget ledger interrupted"); });
@@ -301,8 +300,8 @@ test("cancellation creates no marker, and a purged operation cannot reintroduce 
     assert.deepEqual(env.ledger.uses({ memory_id: saved.memory!.memory_id }), []);
     const decisions = env.ledger.forgetting.read().decisions;
     assert.equal(decisions[0]!.operation_id, "delete");
-    assert.notEqual((env.ledger.marker("memory-owner", `memory-operation:delete:purge:${saved.memory!.memory_id}`)!.body as { phase: string }).phase, "closed");
-    assert.equal(env.ledger.marker("", `memory-forgotten:${saved.memory!.memory_id}`), null);
+    assert.notEqual((env.ledger.task("operation", "memory-owner", `delete:purge:${saved.memory!.memory_id}`)!.body as { phase: string }).phase, "closed");
+    assert.equal(env.ledger.removed(saved.memory!.memory_id), false);
     await env.close(); env = await setup.open();
     await env.service.change(caller("delete"), { action: "remove", memory_id: saved.memory!.memory_id, expected_version: 1 });
     await assert.rejects(env.service.write(caller("save"), request), { code: "memory.conflict" });
@@ -353,13 +352,13 @@ for (const interrupted of ["candidate-response", "candidate-projection"] as cons
       setup.afterCandidatePurge(edited ? async () => { purges++; } : undefined); projection.mock.restore();
       assert.equal((await env.raw.list("personal", who.actor_id))[0]!.version, 1);
       assert.ok(env.ledger.candidates(who.actor_id).some(item => item.candidate_id === proposal.candidate_id), "the interrupted ledger projection still needs repair");
-      const purgeKey = `memory-operation:${who.operation_id}:purge:${id}`;
-      assert.equal((env.ledger.marker(who.actor_id, purgeKey)!.body as { expected_version: number }).expected_version, 1);
-      assert.equal((env.ledger.marker(who.actor_id, `memory-operation:${who.operation_id}:change:${id}`)!.body as { expected_version: number }).expected_version, 1);
+      const purgeKey = `${who.operation_id}:purge:${id}`;
+      assert.equal((env.ledger.task("operation", who.actor_id, purgeKey)!.body as { expected_version: number }).expected_version, 1);
+      assert.equal((env.ledger.task("operation", who.actor_id, `${who.operation_id}:change:${id}`)!.body as { expected_version: number }).expected_version, 1);
       if (edited) await env.service.change(caller("external-editor"), { action: "update", memory_id: id, expected_version: 1, text: "The newer human edit must survive" });
       const before = { formal: await env.raw.list("personal", who.actor_id), revisions: env.ledger.revisions(id), changes: env.ledger.changesOf(id),
         candidates: await env.raw.candidates.list("personal", who.actor_id), notes: env.ledger.candidates(who.actor_id), decisions: env.ledger.forgetting.read().decisions,
-        purge: env.ledger.marker(who.actor_id, purgeKey), change: env.ledger.marker(who.actor_id, `memory-operation:${who.operation_id}:change:${id}`) };
+        purge: env.ledger.task("operation", who.actor_id, purgeKey), change: env.ledger.task("operation", who.actor_id, `${who.operation_id}:change:${id}`) };
       if (!edited) assert.partialDeepStrictEqual(before.decisions, [{ actor_id: who.actor_id, operation_id: who.operation_id, scope: "personal", owner: who.actor_id,
         memories: [{ memory_id: id, version: 1 }], candidates: [{ candidate_id: proposal.candidate_id, version: proposal.version }] }]);
       await env.close(); env = await setup.open();
@@ -373,8 +372,8 @@ for (const interrupted of ["candidate-response", "candidate-projection"] as cons
         assert.deepEqual(env.ledger.changesOf(id), before.changes);
         assert.deepEqual(env.ledger.candidates(who.actor_id), before.notes); assert.deepEqual(await env.raw.candidates.list("personal", who.actor_id), before.candidates);
         assert.deepEqual(env.ledger.forgetting.read().decisions, []); assert.equal(purges, 0); assert.equal(drops.mock.callCount(), 0);
-        assert.deepEqual(env.ledger.marker(who.actor_id, purgeKey), before.purge);
-        assert.deepEqual(env.ledger.marker(who.actor_id, `memory-operation:${who.operation_id}:change:${id}`), before.change);
+        assert.deepEqual(env.ledger.task("operation", who.actor_id, purgeKey), before.purge);
+        assert.deepEqual(env.ledger.task("operation", who.actor_id, `${who.operation_id}:change:${id}`), before.change);
       } else {
         const completed = await env.service.change(who, request);
         assert.equal(completed.memory, null);
@@ -388,7 +387,7 @@ for (const interrupted of ["candidate-response", "candidate-projection"] as cons
         assert.deepEqual(env.ledger.candidates(who.actor_id), [], "the original candidate purge receipt repairs the missing projection");
       }
       assert.deepEqual(env.ledger.forgetting.read().decisions, before.decisions);
-      assert.equal((env.ledger.marker(who.actor_id, purgeKey)!.body as { expected_version: number }).expected_version, 1);
+      assert.equal((env.ledger.task("operation", who.actor_id, purgeKey)!.body as { expected_version: number }).expected_version, 1);
     } finally { await env.close(); }
   });
 
@@ -409,17 +408,17 @@ test("a legacy purge marker that rebased the original delete refuses replay afte
     assert.deepEqual(env.ledger.forgetting.read().decisions, []);
     assert.deepEqual({ formal: await env.raw.list("personal", who.actor_id), candidates: await env.raw.candidates.list("personal", who.actor_id), notes: env.ledger.candidates(who.actor_id) }, initial);
     for (const suffix of [`change:${id}`, `purge:${id}`])
-      assert.partialDeepStrictEqual(env.ledger.marker(who.actor_id, `memory-operation:${who.operation_id}:${suffix}`)!.body, { expected_version: 1 });
+      assert.partialDeepStrictEqual(env.ledger.task("operation", who.actor_id, `${who.operation_id}:${suffix}`)!.body, { expected_version: 1 });
     await env.service.change(caller("external-editor"), { action: "update", memory_id: id, expected_version: 1, text: "The newer human edit must survive" });
-    const key = `memory-operation:${who.operation_id}:purge:${id}`, original = env.ledger.marker(who.actor_id, key)!;
+    const key = `${who.operation_id}:purge:${id}`, original = env.ledger.task("operation", who.actor_id, key)!;
     // Persisted upgrade fixture: c416 creates this v2 condition before a denied SDK purge, while change still confirms v1.
     const legacy = { ...(original.body as { operation_id: string }), expected_version: 2 };
-    env.ledger.setMarker(who.actor_id, key, legacy, original.at);
+    env.ledger.saveTask("operation", who.actor_id, key, legacy, original.at);
     setup.denyDelete(id);
     await assert.rejects(env.raw.remove({ scope: "personal", owner: who.actor_id, memory_id: id, expected_version: 2, operation_id: legacy.operation_id }), { code: "MEMORY_SCOPE_DENIED" });
     const before = { formal: await env.raw.list("personal", who.actor_id), revisions: env.ledger.revisions(id), changes: env.ledger.changesOf(id),
-      candidateNotes: env.ledger.candidates(who.actor_id), candidates: await env.raw.candidates.list("personal", who.actor_id), marker: env.ledger.marker(who.actor_id, key),
-      changeMarker: env.ledger.marker(who.actor_id, `memory-operation:${who.operation_id}:change:${id}`) };
+      candidateNotes: env.ledger.candidates(who.actor_id), candidates: await env.raw.candidates.list("personal", who.actor_id), marker: env.ledger.task("operation", who.actor_id, key),
+      changeMarker: env.ledger.task("operation", who.actor_id, `${who.operation_id}:change:${id}`) };
     await env.close(); setup.denyDelete(); env = await setup.open();
     await assert.rejects(env.service.change(who, request), { code: "memory.conflict" });
     assert.deepEqual(await env.raw.list("personal", who.actor_id), before.formal);
@@ -428,8 +427,8 @@ test("a legacy purge marker that rebased the original delete refuses replay afte
     assert.deepEqual(env.ledger.candidates(who.actor_id), before.candidateNotes, "inconsistent formal identity is refused before further cleanup");
     assert.deepEqual(await env.raw.candidates.list("personal", who.actor_id), before.candidates);
     assert.deepEqual(env.ledger.forgetting.read().decisions, []); assert.equal(purges, 0); assert.equal(projection.mock.callCount(), 0);
-    assert.deepEqual(env.ledger.marker(who.actor_id, key), before.marker);
-    assert.deepEqual(env.ledger.marker(who.actor_id, `memory-operation:${who.operation_id}:change:${id}`), before.changeMarker);
+    assert.deepEqual(env.ledger.task("operation", who.actor_id, key), before.marker);
+    assert.deepEqual(env.ledger.task("operation", who.actor_id, `${who.operation_id}:change:${id}`), before.changeMarker);
   } finally { await env.close(); }
 });
 
@@ -440,9 +439,13 @@ test("accepted-create replay cannot relabel a later edit as the original accepte
     const accepted = await env.service.accept(caller("accept"), proposal.candidate_id, { expected_version: proposal.version });
     await env.service.change(caller("later-edit"), { action: "update", memory_id: accepted.memory!.memory_id, expected_version: accepted.memory!.version, text: "Prefer detailed release summaries" });
     const before = env.ledger.revisions(accepted.memory!.memory_id);
-    await env.service.accept(caller("accept"), proposal.candidate_id, { expected_version: proposal.version }).catch(error => {
-      assert.match(String((error as { code?: string }).code), /CONFLICT|conflict/);
-    });
+    await assert.rejects(
+      env.service.accept(caller("accept"), proposal.candidate_id, { expected_version: proposal.version }),
+      error => {
+        assert.match(String((error as { code?: string }).code), /CONFLICT|conflict/);
+        return true;
+      },
+    );
     assert.deepEqual(env.ledger.revisions(accepted.memory!.memory_id), before);
     assert.equal((await env.raw.list("personal", "memory-owner"))[0]!.text, "Prefer detailed release summaries");
   } finally { await env.close(); }
@@ -467,26 +470,26 @@ for (const kind of ["undo", "move"] as const) for (const originalTargetReceipt o
     const decisions = env.ledger.forgetting.read().decisions;
     assert.partialDeepStrictEqual(decisions, [{ actor_id: who.actor_id, operation_id: who.operation_id, scope: "personal", owner: who.actor_id,
       memories: [{ memory_id: id, version: 1 }] }]);
-    assert.equal(env.ledger.marker("", `memory-forgotten:${id}`), null, "accepted visibility does not claim ledger cleanup committed");
-    assert.notEqual((env.ledger.marker(who.actor_id, `memory-operation:${who.operation_id}:purge:${id}`)!.body as { phase: string }).phase, "closed");
+    assert.equal(env.ledger.removed(id), false, "accepted visibility does not claim ledger cleanup committed");
+    assert.notEqual((env.ledger.task("operation", who.actor_id, `${who.operation_id}:purge:${id}`)!.body as { phase: string }).phase, "closed");
     const target = kind === "move" ? (await env.raw.list("project", "project-a"))[0]! : undefined;
     const targetHistory = target ? env.ledger.revisions(target.memory_id) : [];
     if (kind === "move" && !originalTargetReceipt) {
       // c416 wrote the target and its revision before purge, but left move-create pending without result.
-      const key = `memory-operation:${who.operation_id}:move-create`, marker = env.ledger.marker(who.actor_id, key)!;
+      const key = `${who.operation_id}:move-create`, marker = env.ledger.task("operation", who.actor_id, key)!;
       const { result: _result, ...body } = marker.body as Record<string, unknown>;
-      env.ledger.setMarker(who.actor_id, key, { ...body, phase: "pending" }, marker.at);
+      env.ledger.saveTask("operation", who.actor_id, key, { ...body, phase: "pending" }, marker.at);
     }
     await env.close(); env = await setup.open();
     const sourceHistory = env.ledger.revisions(id), sourceUses = env.ledger.uses({ memory_id: id }), sourceChanges = env.ledger.changesOf(id);
     const forget = t.mock.method(env.ledger, "forget"), readsBefore = setup.manageReadDenials(), appDenialsBefore = setup.appDenials(), removalsBefore = setup.removeCalls();
     if (kind === "move" && !originalTargetReceipt) {
       let writes = 0; setup.afterWrite(async () => { writes++; });
-      const markers = env.ledger.listMarkers(who.actor_id, { prefix: `memory-operation:${who.operation_id}:`, limit: 100 });
-      await assert.rejects(invoke(), { code: "memory.conflict", message: "原移动缺少目标创建回执，源记忆已不可用；请核对现有目标，本操作不能自动继续" });
+      const markers = env.ledger.tasks("operation", who.actor_id).filter(row => row.id.startsWith(`${who.operation_id}:`));
+      await assert.rejects(invoke(), { code: "memory.conflict", text_key: "workbench.memory.error.move-unconfirmed" });
       assert.equal(writes, 0); assert.equal(setup.removeCalls(), removalsBefore); assert.equal(forget.mock.callCount(), 0);
       assert.deepEqual(env.ledger.forgetting.read().decisions, decisions);
-      assert.deepEqual(env.ledger.listMarkers(who.actor_id, { prefix: `memory-operation:${who.operation_id}:`, limit: 100 }), markers);
+      assert.deepEqual(env.ledger.tasks("operation", who.actor_id).filter(row => row.id.startsWith(`${who.operation_id}:`)), markers);
       assert.deepEqual(await env.raw.list("personal", who.actor_id), []); assert.deepEqual(await env.raw.list("project", "project-a"), [target]);
       assert.deepEqual(env.ledger.revisions(id), sourceHistory); assert.deepEqual(env.ledger.uses({ memory_id: id }), sourceUses);
       assert.deepEqual(env.ledger.changesOf(id), sourceChanges); assert.deepEqual(env.ledger.revisions(target!.memory_id), targetHistory);
@@ -517,7 +520,7 @@ for (const kind of ["undo", "move"] as const) for (const originalTargetReceipt o
     const result = await invoke();
     assert.deepEqual(env.ledger.forgetting.read().decisions, decisions);
     assert.deepEqual(env.ledger.revisions(id), []); assert.deepEqual(env.ledger.uses({ memory_id: id }), []);
-    assert.ok(env.ledger.changesOf(id).every(change => change.text === ""));
+    assert.ok(env.ledger.changesOf(id).every(change => change.content === undefined));
     assert.deepEqual(await invoke(), result, "the original completed operation remains repeatable after markers close");
     if (kind === "undo") assert.equal(env.ledger.change(saved.change_id!)!.state, "undone");
     else {
@@ -532,11 +535,11 @@ test("a current move retries its SDK creation after the target ledger transactio
   const saved = (await env.service.write(caller("move-current-seed"), { scope: "personal", text: "Recover the current move transaction", kind: "convention" })).memory!;
   const source = (await env.raw.list("personal", "memory-owner"))[0]!, sourceHistory = env.ledger.revisions(saved.memory_id);
   const who = caller("move-target-transaction"), request = { action: "move" as const, memory_id: saved.memory_id, expected_version: saved.version, to: "project" as const };
-  const addRevision = env.ledger.addRevision.bind(env.ledger), key = `memory-operation:${who.operation_id}:move-create`;
+  const addRevision = env.ledger.addRevision.bind(env.ledger), key = `${who.operation_id}:move-create`;
   const interrupted = new Error("target creation transaction interrupted"); let faults = 0;
   const failure = t.mock.method(env.ledger, "addRevision", (...[memoryId, revision]: Parameters<typeof addRevision>) => {
     if (memoryId !== saved.memory_id && revision.change === "created" && faults === 0) {
-      assert.partialDeepStrictEqual(env.ledger.marker(who.actor_id, key)!.body, { phase: "committed", result: { memory_id: memoryId, version: revision.version } });
+      assert.partialDeepStrictEqual(env.ledger.task("operation", who.actor_id, key)!.body, { phase: "committed", result: { memory_id: memoryId, version: revision.version } });
       faults++; throw interrupted;
     }
     return addRevision(memoryId, revision);
@@ -544,7 +547,7 @@ test("a current move retries its SDK creation after the target ledger transactio
   await assert.rejects(env.service.change(who, request), error => { assert.equal(error, interrupted); return true; });
   failure.mock.restore(); assert.equal(faults, 1);
   const target = (await env.raw.list("project", "project-a"))[0]!; assert.ok(target); assert.equal(target.version, 1);
-  const marker = env.ledger.marker(who.actor_id, key)!.body as { phase: string; result?: unknown };
+  const marker = env.ledger.task("operation", who.actor_id, key)!.body as { phase: string; result?: unknown };
   assert.equal(marker.phase, "pending"); assert.equal(marker.result, undefined, "the target result was rolled back with its history");
   assert.deepEqual(env.ledger.revisions(target.memory_id), []);
   assert.deepEqual((await env.raw.list("personal", who.actor_id)), [source]); assert.deepEqual(env.ledger.revisions(saved.memory_id), sourceHistory);
@@ -574,7 +577,7 @@ for (const action of ["remove", "move", "undo"] as const)
     if (action === "undo") {
       await assert.rejects(invoke({ ...who, project_id: "project-b" }), { code: "memory.scope" });
       assert.equal((await env.raw.list("project", "project-a"))[0]!.version, 1, "a still-present source cannot be reached through undo's holder");
-      assert.equal(env.ledger.marker(who.actor_id, `memory-operation:${who.operation_id}:undo:${saved.change_id}`), null);
+      assert.equal(env.ledger.task("operation", who.actor_id, `${who.operation_id}:undo:${saved.change_id}`), null);
     }
     const failure = t.mock.method(env.ledger, "forget", () => { throw new Error("ledger forget interrupted"); });
     await assert.rejects(invoke(), acceptedPending(who)); assert.equal(failure.mock.callCount(), 1); failure.mock.restore();
@@ -583,12 +586,12 @@ for (const action of ["remove", "move", "undo"] as const)
       memories: [{ memory_id: id, version: 1 }] }]);
     await env.close(); env = await setup.open();
     const revisions = env.ledger.revisions(id), changes = env.ledger.changesOf(id);
-    const marker = env.ledger.marker(who.actor_id, `memory-operation:${who.operation_id}:purge:${id}`);
+    const marker = env.ledger.task("operation", who.actor_id, `${who.operation_id}:purge:${id}`);
     const forget = t.mock.method(env.ledger, "forget");
     await assert.rejects(invoke({ ...who, project_id: "project-b" }), { code: "memory.scope" });
     assert.equal(forget.mock.callCount(), 0); assert.deepEqual(env.ledger.revisions(id), revisions);
     assert.deepEqual(env.ledger.changesOf(id), changes);
-    assert.deepEqual(env.ledger.marker(who.actor_id, `memory-operation:${who.operation_id}:purge:${id}`), marker);
+    assert.deepEqual(env.ledger.task("operation", who.actor_id, `${who.operation_id}:purge:${id}`), marker);
     assert.deepEqual(env.ledger.forgetting.read().decisions, decisions);
     await invoke(); assert.deepEqual(env.ledger.revisions(id), []);
     assert.deepEqual(env.ledger.forgetting.read().decisions, decisions);
@@ -603,8 +606,8 @@ test("undo commits source cleanup and its undone receipt together, then recovers
   await env.service.recall(seed, { scopes: ["personal"], query: "release conventions" }, { readMode: "explicit" });
   const before = { revisions: env.ledger.revisions(id), uses: env.ledger.uses({ memory_id: id }), changes: env.ledger.changesOf(id) };
   assert.ok(before.revisions.length); assert.ok(before.uses.length);
-  const forgotten = env.ledger.marker("", `memory-forgotten:${id}`), seedKey = "memory-operation:atomic-undo-seed:append";
-  const seedMarker = env.ledger.marker(who.actor_id, seedKey); assert.ok(seedMarker);
+  const forgotten = env.ledger.removed(id), seedKey = "atomic-undo-seed:append";
+  const seedMarker = env.ledger.task("operation", who.actor_id, seedKey); assert.ok(seedMarker);
   let faults = 0;
   const save = env.ledger.saveChange.bind(env.ledger);
   const failure = t.mock.method(env.ledger, "saveChange", (change: Parameters<typeof save>[0]) => {
@@ -616,21 +619,22 @@ test("undo commits source cleanup and its undone receipt together, then recovers
   const decisions = env.ledger.forgetting.read().decisions;
   assert.partialDeepStrictEqual(decisions, [{ operation_id: who.operation_id, memories: [{ memory_id: id, version: 1 }] }]);
   assert.deepEqual(env.ledger.revisions(id), []); assert.deepEqual(env.ledger.uses({ memory_id: id }), []);
-  assert.deepEqual(env.ledger.changesOf(id), before.changes.map(change => ({ ...change, text: "", reason: null, undoable: false, undo: null })));
+  assert.deepEqual(env.ledger.changesOf(id), before.changes.map(({ content: _content, ...change }) => ({ ...change, text: "", reason: null, undoable: false, undo: null })),
+    "nothing is left to read back");
   assert.equal(env.ledger.change(saved.change_id!)!.state, before.changes.find(change => change.change_id === saved.change_id)!.state);
-  assert.deepEqual(env.ledger.marker("", `memory-forgotten:${id}`), forgotten);
-  assert.deepEqual(env.ledger.marker(who.actor_id, seedKey), seedMarker);
+  assert.deepEqual(env.ledger.removed(id), forgotten);
+  assert.deepEqual(env.ledger.task("operation", who.actor_id, seedKey), seedMarker);
   for (const key of [`undo:${saved.change_id}`, `purge:${id}`])
-    assert.notEqual((env.ledger.marker(who.actor_id, `memory-operation:${who.operation_id}:${key}`)!.body as { phase: string }).phase, "closed");
+    assert.notEqual((env.ledger.task("operation", who.actor_id, `${who.operation_id}:${key}`)!.body as { phase: string }).phase, "closed");
   await env.close(); env = await setup.open();
   const result = await env.service.undo(who, saved.change_id!);
   assert.equal(result.change.state, "undone");
-  assert.equal(result.change.change_id, saved.change_id); assert.ok(env.ledger.marker("", `memory-forgotten:${id}`));
+  assert.equal(result.change.change_id, saved.change_id); assert.ok(env.ledger.removed(id));
   assert.deepEqual(env.ledger.forgetting.read().decisions, decisions);
-  for (const key of [seedKey, `memory-operation:${who.operation_id}:undo:${saved.change_id}`, `memory-operation:${who.operation_id}:purge:${id}`])
-    assert.equal((env.ledger.marker(who.actor_id, key)!.body as { phase: string }).phase, "closed");
+  for (const key of [seedKey, `${who.operation_id}:undo:${saved.change_id}`, `${who.operation_id}:purge:${id}`])
+    assert.equal((env.ledger.task("operation", who.actor_id, key)!.body as { phase: string }).phase, "closed");
   assert.deepEqual(env.ledger.revisions(id), []); assert.deepEqual(env.ledger.uses({ memory_id: id }), []);
-  assert.ok(env.ledger.changesOf(id).every(change => change.text === ""));
+  assert.ok(env.ledger.changesOf(id).every(change => change.content === undefined));
   assert.deepEqual(await env.service.undo(who, saved.change_id!), result);
 });
 
@@ -639,8 +643,8 @@ for (const mismatch of ["missing-undo", "missing-purge", "different-operation", 
     const plugin = "a5808919-fc45-4338-b654-e180118556bd", setup = await fixture(t, undefined, plugin); let env = await setup.open();
     const seed = { ...caller("guard-seed"), consumer: "plugin" as const, plugin_id: plugin, person: false };
     const saved = await env.service.write(seed, { scope: "personal", text: "Only the original accepted undo may finish", kind: "convention" });
-    const id = saved.memory!.memory_id, who = caller("guard-undo"), undoKey = `memory-operation:${who.operation_id}:undo:${saved.change_id}`;
-    const purgeKey = `memory-operation:${who.operation_id}:purge:${id}`;
+    const id = saved.memory!.memory_id, who = caller("guard-undo"), undoKey = `${who.operation_id}:undo:${saved.change_id}`;
+    const purgeKey = `${who.operation_id}:purge:${id}`;
     const fault = t.mock.method(env.ledger, "forget", () => { throw new Error("guard cleanup interrupted"); });
     await assert.rejects(env.service.undo(who, saved.change_id!), acceptedPending(who)); assert.equal(fault.mock.callCount(), 1); fault.mock.restore();
     await env.close(); env = await setup.open();
@@ -648,27 +652,27 @@ for (const mismatch of ["missing-undo", "missing-purge", "different-operation", 
     assert.equal(record.undo, null); assert.equal(record.undoable, false); assert.equal(record.text, "");
     let changedId = saved.change_id!, actor = who;
     if (mismatch === "missing-undo" || mismatch === "missing-purge") {
-      const key = mismatch === "missing-undo" ? undoKey : purgeKey, marker = env.ledger.marker(who.actor_id, key)!;
-      env.ledger.setMarker(who.actor_id, key, null, marker.at);
+      const key = mismatch === "missing-undo" ? undoKey : purgeKey, marker = env.ledger.task("operation", who.actor_id, key)!;
+      env.ledger.saveTask("operation", who.actor_id, key, null, marker.at);
     } else if (mismatch === "different-operation") actor = caller("another-undo-operation");
     else if (mismatch === "different-change") {
       changedId = "another-change-on-the-same-memory";
       env.ledger.saveChange({ ...record, change_id: changedId });
     } else if (mismatch === "different-change-version") env.ledger.saveChange({ ...record, applied_version: record.applied_version! + 1 });
     else if (mismatch === "different-purge-version") {
-      const marker = env.ledger.marker(who.actor_id, purgeKey)!;
-      env.ledger.setMarker(who.actor_id, purgeKey, { ...marker.body as Record<string, unknown>, expected_version: record.applied_version! + 1 }, marker.at);
+      const marker = env.ledger.task("operation", who.actor_id, purgeKey)!;
+      env.ledger.saveTask("operation", who.actor_id, purgeKey, { ...marker.body as Record<string, unknown>, expected_version: record.applied_version! + 1 }, marker.at);
     } else env.ledger.saveChange({ ...record, kind: "auto_replaced" });
     const before = { raw: await env.raw.list("personal", who.actor_id), history: env.ledger.revisions(id), changes: env.ledger.changesOf(id),
       decisions: env.ledger.forgetting.read().decisions, original: env.ledger.change(saved.change_id!), selected: env.ledger.change(changedId),
-      markers: env.ledger.listMarkers(who.actor_id, { prefix: "memory-operation:", limit: 100 }), forgotten: env.ledger.marker("", `memory-forgotten:${id}`) };
+      markers: env.ledger.tasks("operation", who.actor_id), forgotten: env.ledger.removed(id) };
     const forget = t.mock.method(env.ledger, "forget"), removes = setup.removeCalls();
     const code = ["different-operation", "different-change-version", "different-kind"].includes(mismatch) ? "memory.invalid" : "memory.conflict";
     await assert.rejects(env.service.undo(actor, changedId), { code });
     assert.equal(setup.removeCalls(), removes); assert.equal(forget.mock.callCount(), 0);
     assert.deepEqual({ raw: await env.raw.list("personal", who.actor_id), history: env.ledger.revisions(id), changes: env.ledger.changesOf(id),
       decisions: env.ledger.forgetting.read().decisions, original: env.ledger.change(saved.change_id!), selected: env.ledger.change(changedId),
-      markers: env.ledger.listMarkers(who.actor_id, { prefix: "memory-operation:", limit: 100 }), forgotten: env.ledger.marker("", `memory-forgotten:${id}`) }, before);
+      markers: env.ledger.tasks("operation", who.actor_id), forgotten: env.ledger.removed(id) }, before);
   });
 
 for (const disabled of ["personal", "project"] as const)
@@ -703,9 +707,9 @@ for (const targetReceipt of [true, false])
     const decisions = env.ledger.forgetting.read().decisions;
     const target = (await env.raw.list("project", "project-a"))[0]!;
     if (!targetReceipt) {
-      const key = `memory-operation:${who.operation_id}:move-create`, marker = env.ledger.marker(who.actor_id, key)!;
+      const key = `${who.operation_id}:move-create`, marker = env.ledger.task("operation", who.actor_id, key)!;
       const { result: _result, ...body } = marker.body as Record<string, unknown>;
-      env.ledger.setMarker(who.actor_id, key, { ...body, phase: "pending" }, marker.at);
+      env.ledger.saveTask("operation", who.actor_id, key, { ...body, phase: "pending" }, marker.at);
     }
     await env.service.change(caller("target-editor"), { action: "update", memory_id: target.memory_id, expected_version: target.version, text: "Later target edit" });
     const current = await env.raw.list("project", "project-a"), history = env.ledger.revisions(target.memory_id);
@@ -735,7 +739,7 @@ test("undo refuses a newer formal version instead of rebasing an old assistant d
     const held = (await env.raw.list("personal", LOCAL_PERSON_ACTOR_ID))[0]!;
     await env.raw.update({ scope: "personal", owner: LOCAL_PERSON_ACTOR_ID, memory_id: held.memory_id, expected_version: held.version,
       operation_id: "outside-editor", change: { text: "Newer heading instruction", meta: held.meta } });
-    await assert.rejects(env.service.undo(env.person("undo"), disabled.change.change_id), /变化|版本|冲突/);
+    await assert.rejects(env.service.undo(env.person("undo"), disabled.change.change_id), { code: "memory.conflict", text_key: "workbench.memory.error.undo-newer" });
     const latest = (await env.raw.list("personal", LOCAL_PERSON_ACTOR_ID))[0]!;
     assert.equal(latest.version, held.version + 1); assert.ok(latest.disabled);
   } finally { await env.close(); }
@@ -818,7 +822,7 @@ for (const source of ["manual", "said", "unverified", "plugin", "auto"] as const
         : env.service.write(who, { ...input, ...(source === "said" || source === "unverified" ? { said: input.text } : {}) },
           source === "said" ? { originals: [input.text] } : {});
       assert.equal((await perform()).outcome, "duplicate");
-      const markerKey = "memory-operation:ordinary-duplicate:duplicate", marker = env.ledger.marker(who.actor_id, markerKey)!;
+      const markerKey = "ordinary-duplicate:duplicate", marker = env.ledger.task("operation", who.actor_id, markerKey)!;
       assert.deepEqual((marker.body as { result: unknown }).result, { outcome: "duplicate", memory_id: id, version: 1 });
       assert.equal(JSON.stringify(marker).includes(input.text), false);
       const before = await env.raw.list("personal", "memory-owner"), revisions = env.ledger.revisions(id), changes = env.ledger.changesOf(id);
@@ -827,11 +831,11 @@ for (const source of ["manual", "said", "unverified", "plugin", "auto"] as const
       assert.equal((await perform()).outcome, "duplicate");
       assert.equal(appends, 0); assert.deepEqual(await env.raw.list("personal", "memory-owner"), before);
       assert.deepEqual(env.ledger.revisions(id), revisions); assert.deepEqual(env.ledger.changesOf(id), changes);
-      assert.deepEqual(env.ledger.marker(who.actor_id, markerKey), marker);
+      assert.deepEqual(env.ledger.task("operation", who.actor_id, markerKey), marker);
     } finally { await env.close(); }
   });
 
-// The SDK bounds the entire serialized evidence reference, including the personal scope's null project.
+// The SDK bounds the whole command, including the serialized reference and the personal scope’s null project.
 function personalDocumentRef(serializedLength: number) {
   const kind = "document", overhead = JSON.stringify({ kind, id: "", project_id: null }).length;
   return { kind, id: "r".repeat(serializedLength - overhead) };
@@ -843,8 +847,8 @@ test("ordinary adoption refuses an oversized evidence reference without truncati
     const text = "Prefer concise release notes", who = { ...caller("oversized-adopt"), person: false };
     const original = await env.raw.write({ scope: "personal", owner: "memory-owner", operation_id: "oversized-auto", text, origin: "Original observation",
       meta: { kind: "preference", source: "auto", classification: { scenes: ["coding"], lifecycle: "long-term" } } });
-    await assert.rejects(env.service.write(who, { scope: "personal", text, said: text, kind: "preference", rests_on: personalDocumentRef(201) },
-      { originals: [text] }), { code: "MEMORY_META_INVALID" });
+    await assert.rejects(env.service.write(who, { scope: "personal", text, said: text, kind: "preference", rests_on: personalDocumentRef(32_769) },
+      { originals: [text] }), { code: "MEMORY_NOT_ACCEPTED" });
     assert.deepEqual(await env.raw.list("personal", "memory-owner"), [original]);
     assert.deepEqual(env.ledger.changesOf(original.memory_id), []);
   } finally { await env.close(); }
@@ -865,10 +869,10 @@ for (const state of ["active", "disabled"] as const) for (const failure of ["sdk
       const interruption = new Error(failure === "sdk-response" ? "ordinary adoption response lost" : "ordinary duplicate ledger interrupted");
       let responses = 0;
       setup.afterUpdate(async () => { responses++; if (failure === "sdk-response") throw interruption; });
-      const setMarker = env.ledger.setMarker.bind(env.ledger);
-      const fail = failure === "ledger" ? t.mock.method(env.ledger, "setMarker", (...args: Parameters<typeof env.ledger.setMarker>) => {
-        if (args[1].endsWith(":duplicate") && (args[2] as { phase?: string }).phase === "committed") throw interruption;
-        return setMarker(...args);
+      const saveTask = env.ledger.saveTask.bind(env.ledger);
+      const fail = failure === "ledger" ? t.mock.method(env.ledger, "saveTask", (...args: Parameters<typeof env.ledger.saveTask>) => {
+        if (args[2].endsWith(":duplicate") && (args[3] as { phase?: string }).phase === "committed") throw interruption;
+        return saveTask(...args);
       }) : undefined;
       await assert.rejects(env.service.write(who, input, { originals: [text] }), (error: unknown) => error === interruption);
       fail?.mock.restore(); setup.afterUpdate(async () => { responses++; });
@@ -882,7 +886,7 @@ for (const state of ["active", "disabled"] as const) for (const failure of ["sdk
       assert.equal(ref.length, 200);
       assert.deepEqual(JSON.parse(ref), { ...input.rests_on, project_id: null });
       assert.deepEqual(applied.disabled, original.disabled);
-      const key = "memory-operation:ordinary-adopt:duplicate", mark = env.ledger.marker(who.actor_id, key)!;
+      const key = "ordinary-adopt:duplicate", mark = env.ledger.task("operation", who.actor_id, key)!;
       assert.equal((mark.body as { evidence_count: number }).evidence_count, 2);
       assert.equal(JSON.stringify(mark).includes(text), false); assert.equal(JSON.stringify(mark).includes("Original evidence"), false);
       await env.close(); env = await setup.open();
@@ -908,14 +912,14 @@ for (const changed of ["replace-evidence", "delete-evidence", "same-text-edit"] 
       const applied = (await env.raw.list("personal", "memory-owner"))[0]!;
       if (changed === "same-text-edit") await env.raw.update({ scope: "personal", owner: "memory-owner", memory_id: original.memory_id,
         expected_version: applied.version, operation_id: "external-same-text", change: { text: applied.text, meta: applied.meta } });
-      const before = await env.raw.list("personal", "memory-owner"), key = "memory-operation:evidence-adopt:duplicate", marker = env.ledger.marker(who.actor_id, key);
+      const before = await env.raw.list("personal", "memory-owner"), key = "evidence-adopt:duplicate", marker = env.ledger.task("operation", who.actor_id, key);
       const { rests_on: _removed, ...withoutEvidence } = input;
       const retry = changed === "replace-evidence" ? { ...input, rests_on: { kind: "document", id: "replacement-evidence" } } : changed === "delete-evidence" ? withoutEvidence : input;
       await env.close(); env = await setup.open();
       await assert.rejects(env.service.write(who, retry), { code: "memory.conflict" });
       assert.deepEqual(await env.raw.list("personal", "memory-owner"), before);
-      assert.deepEqual(env.ledger.marker(who.actor_id, key), marker);
-      assert.equal(env.ledger.marker(who.actor_id, "memory-operation:evidence-adopt:append"), null);
+      assert.deepEqual(env.ledger.task("operation", who.actor_id, key), marker);
+      assert.equal(env.ledger.task("operation", who.actor_id, "evidence-adopt:append"), null);
       assert.deepEqual(env.ledger.revisions(original.memory_id), []); assert.deepEqual(env.ledger.changesOf(original.memory_id), []);
       if (changed !== "same-text-edit") {
         assert.equal((await env.service.write(who, input)).outcome, "duplicate", "the unchanged original input still repairs its receipt");
@@ -933,7 +937,7 @@ for (const after of ["edit", "delete", "revoke", "cancel", "other-project"] as c
       assert.equal((await env.service.write(who, input)).outcome, "duplicate");
       if (after === "edit") await env.service.change(caller("ordinary-later-edit"), { memory_id: id, action: "update", text: input.text, expected_version: 1 });
       if (after === "delete") await env.service.change(caller("ordinary-later-delete"), { memory_id: id, action: "remove", expected_version: 1 });
-      const before = await env.raw.list("project", "project-a"), key = "memory-operation:ordinary-guard:duplicate", mark = env.ledger.marker(who.actor_id, key);
+      const before = await env.raw.list("project", "project-a"), key = "ordinary-guard:duplicate", mark = env.ledger.task("operation", who.actor_id, key);
       const revisions = env.ledger.revisions(id), changes = env.ledger.changesOf(id);
       let appends = 0; setup.afterWrite(async () => { appends++; });
       await env.close(); env = await setup.open();
@@ -943,7 +947,7 @@ for (const after of ["edit", "delete", "revoke", "cancel", "other-project"] as c
         after === "revoke" ? { code: "MEMORY_SCOPE_DENIED" } : after === "cancel" ? { name: "AbortError" } : { code: "memory.conflict" });
       setup.authorize(true);
       assert.equal(appends, 0); assert.deepEqual(await env.raw.list("project", "project-a"), before);
-      assert.deepEqual(env.ledger.marker(who.actor_id, key), mark);
+      assert.deepEqual(env.ledger.task("operation", who.actor_id, key), mark);
       assert.deepEqual(env.ledger.revisions(id), revisions); assert.deepEqual(env.ledger.changesOf(id), changes);
     } finally { setup.authorize(true); await env.close(); }
   });
@@ -955,15 +959,15 @@ for (const revoke of [false, true]) test(`ordinary adoption stops ledger complet
     const text = "Prefer concise release notes", who = caller("ordinary-tail"), controller = new AbortController();
     const original = await env.raw.write({ scope: "personal", owner: "memory-owner", operation_id: "ordinary-tail-seed", text, origin: "Original observation",
       meta: { kind: "preference", source: "auto", classification: { scenes: ["coding"], lifecycle: "long-term" } } });
-    const input = { scope: "personal" as const, text, said: text, kind: "preference" as const }, key = "memory-operation:ordinary-tail:duplicate";
-    let checkpoint: ReturnType<typeof env.ledger.marker>;
-    setup.afterUpdate(async () => { checkpoint = env.ledger.marker(who.actor_id, key); if (revoke) setup.authorize(false); else controller.abort(); });
+    const input = { scope: "personal" as const, text, said: text, kind: "preference" as const }, key = "ordinary-tail:duplicate";
+    let checkpoint: ReturnType<typeof env.ledger.task>;
+    setup.afterUpdate(async () => { checkpoint = env.ledger.task("operation", who.actor_id, key); if (revoke) setup.authorize(false); else controller.abort(); });
     await assert.rejects(env.service.write({ ...who, signal: controller.signal }, input), revoke ? { code: "MEMORY_SCOPE_DENIED" } : { name: "AbortError" });
     setup.authorize(true); setup.afterUpdate();
     const applied = (await env.raw.list("personal", "memory-owner"))[0]!;
     assert.equal(applied.version, original.version + 1);
     assert.equal((checkpoint!.body as { phase: string }).phase, "pending");
-    assert.deepEqual(env.ledger.marker(who.actor_id, key), checkpoint!);
+    assert.deepEqual(env.ledger.task("operation", who.actor_id, key), checkpoint!);
     assert.deepEqual(env.ledger.revisions(original.memory_id), []); assert.deepEqual(env.ledger.changesOf(original.memory_id), []);
     await env.close(); env = await setup.open();
     assert.equal((await env.service.write(who, input)).outcome, "duplicate");
@@ -984,16 +988,16 @@ test("matching adoption metadata at version plus one is not an original SDK rece
       return { ...bound, update: async () => { throw new Error("stopped before SDK update"); } };
     });
     await assert.rejects(env.service.write(who, input), /stopped before SDK update/); fail.mock.restore();
-    const write = env.ledger.marker(who.actor_id, "memory-operation:uncommitted-adopt:write")!;
+    const write = env.ledger.task("operation", who.actor_id, "uncommitted-adopt:write")!;
     await env.raw.update({ scope: "personal", owner: "memory-owner", memory_id: original.memory_id, expected_version: original.version,
       operation_id: "unrelated-same-adoption", change: { text, meta: { ...original.meta, source: "manual", basis: "explicit", approved_by: { by: "person" },
         evidence: [{ kind: "said", text, at_ms: Date.parse(write.at) }] } } });
-    const before = await env.raw.list("personal", "memory-owner"), key = "memory-operation:uncommitted-adopt:duplicate", mark = env.ledger.marker(who.actor_id, key);
+    const before = await env.raw.list("personal", "memory-owner"), key = "uncommitted-adopt:duplicate", mark = env.ledger.task("operation", who.actor_id, key);
     assert.equal(before[0]!.version, original.version + 1);
-    assert.ok(env.ledger.marker(who.actor_id, `memory-operation:uncommitted-adopt:facts:${original.memory_id}`));
+    assert.ok(env.ledger.task("operation", who.actor_id, `uncommitted-adopt:facts:${original.memory_id}`));
     await env.close(); env = await setup.open();
     await assert.rejects(env.service.write(who, input), { code: "STORAGE_CONFLICT" });
-    assert.deepEqual(await env.raw.list("personal", "memory-owner"), before); assert.deepEqual(env.ledger.marker(who.actor_id, key), mark);
+    assert.deepEqual(await env.raw.list("personal", "memory-owner"), before); assert.deepEqual(env.ledger.task("operation", who.actor_id, key), mark);
     assert.deepEqual(env.ledger.revisions(original.memory_id), []); assert.deepEqual(env.ledger.changesOf(original.memory_id), []);
   } finally { await env.close(); }
 });
@@ -1003,17 +1007,17 @@ test("ordinary saving without a durable branch stays unknown after restart", asy
   try {
     const input = { scope: "personal" as const, text: "Prefer short release notes", kind: "preference" as const }, who = caller("ordinary-undecided");
     await env.service.write(caller("ordinary-undecided-seed"), input);
-    const setMarker = env.ledger.setMarker.bind(env.ledger);
-    const fail = t.mock.method(env.ledger, "setMarker", (...args: Parameters<typeof env.ledger.setMarker>) => {
-      if (args[1].endsWith(":duplicate")) throw new Error("duplicate decision interrupted");
-      return setMarker(...args);
+    const saveTask = env.ledger.saveTask.bind(env.ledger);
+    const fail = t.mock.method(env.ledger, "saveTask", (...args: Parameters<typeof env.ledger.saveTask>) => {
+      if (args[2].endsWith(":duplicate")) throw new Error("duplicate decision interrupted");
+      return saveTask(...args);
     });
     await assert.rejects(env.service.write(who, input), /duplicate decision interrupted/); fail.mock.restore();
     const before = await env.raw.list("personal", "memory-owner");
     await env.close(); env = await setup.open();
     await assert.rejects(env.service.write(who, input), { code: "memory.conflict" });
     assert.deepEqual(await env.raw.list("personal", "memory-owner"), before);
-    assert.equal(env.ledger.marker(who.actor_id, "memory-operation:ordinary-undecided:append"), null);
+    assert.equal(env.ledger.task("operation", who.actor_id, "ordinary-undecided:append"), null);
   } finally { await env.close(); }
 });
 
@@ -1028,7 +1032,7 @@ for (const kind of ["fact", "preference"] as const) test(`formed repeated ${kind
     const input = { ...draft, candidate_id: candidate.candidate_id, candidate_version: candidate.version };
     const first = await env.service.offer(who, input);
     assert.equal(first.outcome, "candidate"); assert.equal(first.candidate!.candidate_id, candidate.candidate_id);
-    const key = "memory-operation:repeat-offer:candidate-hold", mark = env.ledger.marker(who.actor_id, key)!;
+    const key = "repeat-offer:candidate-hold", mark = env.ledger.task("operation", who.actor_id, key)!;
     assert.deepEqual((mark.body as { result: unknown }).result, { outcome: "candidate", candidate_id: candidate.candidate_id, version: candidate.version });
     assert.equal(JSON.stringify(mark).includes(draft.text), false);
     env.service.savePrefs(caller("enable-auto-after-hold"), "personal", { auto: true });
@@ -1038,8 +1042,8 @@ for (const kind of ["fact", "preference"] as const) test(`formed repeated ${kind
     assert.deepEqual(retry.candidate, first.candidate);
     assert.deepEqual(await env.raw.list("personal", "memory-owner"), []);
     assert.deepEqual((await env.raw.candidates.list("personal", "memory-owner")).map(item => [item.candidate_id, item.version]), [[candidate.candidate_id, candidate.version]]);
-    assert.deepEqual(env.ledger.marker(who.actor_id, key), mark);
-    assert.equal(env.ledger.marker(who.actor_id, "memory-operation:repeat-offer:append"), null);
+    assert.deepEqual(env.ledger.task("operation", who.actor_id, key), mark);
+    assert.equal(env.ledger.task("operation", who.actor_id, "repeat-offer:append"), null);
   } finally { await env.close(); }
 });
 
@@ -1055,7 +1059,7 @@ for (const change of ["omit-id", "replace-id", "version", "decided", "scope", "r
       const other = change === "replace-id" ? await env.service.propose(caller("other-hold"), { ...draft, text: "Use another release reviewer" }) : undefined;
       if (change === "decided") await env.raw.candidates.close({ scope: "project", owner: "project-a", candidate_id: candidate.candidate_id,
         expected_version: candidate.version, operation_id: "external-discard" });
-      const notes = env.ledger.candidates(who.actor_id), key = "memory-operation:hold-guard:candidate-hold", mark = env.ledger.marker(who.actor_id, key);
+      const notes = env.ledger.candidates(who.actor_id), key = "hold-guard:candidate-hold", mark = env.ledger.task("operation", who.actor_id, key);
       await env.close(); env = await setup.open();
       const controller = new AbortController(); if (change === "cancel") controller.abort();
       if (change === "revoke") setup.authorize(false);
@@ -1065,9 +1069,9 @@ for (const change of ["omit-id", "replace-id", "version", "decided", "scope", "r
       await assert.rejects(env.service.offer({ ...who, signal: controller.signal, ...(change === "scope" ? { project_id: "project-b" } : {}) }, retry),
         change === "revoke" ? { code: "MEMORY_SCOPE_DENIED" } : change === "cancel" ? { name: "AbortError" } : { code: "memory.conflict" });
       setup.authorize(true);
-      assert.deepEqual(env.ledger.candidates(who.actor_id), notes); assert.deepEqual(env.ledger.marker(who.actor_id, key), mark);
+      assert.deepEqual(env.ledger.candidates(who.actor_id), notes); assert.deepEqual(env.ledger.task("operation", who.actor_id, key), mark);
       assert.deepEqual(await env.raw.list("project", "project-a"), []);
-      assert.equal(env.ledger.marker(who.actor_id, "memory-operation:hold-guard:append"), null);
+      assert.equal(env.ledger.task("operation", who.actor_id, "hold-guard:append"), null);
     } finally { setup.authorize(true); await env.close(); }
   });
 
@@ -1088,23 +1092,23 @@ test("a source forgotten while the SDK candidate list waits cannot settle its he
     const controlled = new MemoryService({ backend: env.backend, ledger: env.ledger, beforeEffect: async () => {
       sourceChecks++;
       const allowed = await Promise.resolve(env.service.sourceAllowed(who.actor_id, "personal", who.actor_id, [source]));
-      if (!allowed) throw memoryErrors.forbidden("原来源已遗忘，停止候选记账");
+      if (!allowed) throw memoryErrors.forbidden("Candidate source was forgotten", { key: "workbench.memory.error.source-forgotten" });
     } });
     assert.equal(env.service.sourceAllowed(who.actor_id, "personal", who.actor_id, [source]), true);
     let firstList = true;
     setup.afterCandidateList(async () => { if (firstList) { firstList = false; entered(); await barrier; } });
     const pending = controlled.offer(who, { ...draft, candidate_id: candidate.candidate_id, candidate_version: candidate.version });
-    const rejected = assert.rejects(pending, { code: "memory.forbidden" });
+    const rejected = assert.rejects(pending, { code: "memory.forbidden", text_key: "workbench.memory.error.source-forgotten" });
     await reached;
-    const before = env.ledger.candidates(who.actor_id), commit = env.ledger.marker(who.actor_id, "memory-operation:source-held-offer:commit");
+    const before = env.ledger.candidates(who.actor_id), commit = env.ledger.task("operation", who.actor_id, "source-held-offer:commit");
     await env.service.change(caller("forget-source-during-candidate-read"), { action: "remove", memory_id: sourceEntry.memory!.memory_id, expected_version: sourceEntry.memory!.version });
     assert.equal(env.service.sourceAllowed(who.actor_id, "personal", who.actor_id, [source]), false, "public removal actually suppresses the original event/version");
     release(); await rejected;
     assert.ok(sourceChecks > 0);
     assert.deepEqual(env.ledger.candidates(who.actor_id), before);
-    assert.deepEqual(env.ledger.marker(who.actor_id, "memory-operation:source-held-offer:commit"), commit);
-    assert.equal(env.ledger.marker(who.actor_id, "memory-operation:source-held-offer:candidate-hold"), null);
-    assert.equal(env.ledger.marker(who.actor_id, "memory-operation:source-held-offer:append"), null);
+    assert.deepEqual(env.ledger.task("operation", who.actor_id, "source-held-offer:commit"), commit);
+    assert.equal(env.ledger.task("operation", who.actor_id, "source-held-offer:candidate-hold"), null);
+    assert.equal(env.ledger.task("operation", who.actor_id, "source-held-offer:append"), null);
     assert.deepEqual((await env.raw.candidates.list("personal", "memory-owner")).map(item => [item.candidate_id, item.version]), [[candidate.candidate_id, candidate.version]]);
     assert.deepEqual(await env.raw.list("personal", "memory-owner"), []);
   } finally { release(); setup.afterCandidateList(); await env.close(); }
@@ -1132,10 +1136,10 @@ test("a concurrent same-operation request cannot validate changed evidence again
     await secondEntered;
     assert.equal((await env.raw.list("personal", "memory-owner"))[0]!.version, original.version, "both callers observed the pre-adoption version");
     releaseFirst(); assert.equal((await first).outcome, "duplicate");
-    const before = await env.raw.list("personal", "memory-owner"), key = "memory-operation:interleaved-adopt:duplicate", mark = env.ledger.marker(who.actor_id, key);
+    const before = await env.raw.list("personal", "memory-owner"), key = "interleaved-adopt:duplicate", mark = env.ledger.task("operation", who.actor_id, key);
     assert.equal(before[0]!.version, original.version + 1); assert.equal((mark!.body as { phase: string }).phase, "committed");
     releaseSecond(); await rejected;
-    assert.deepEqual(await env.raw.list("personal", "memory-owner"), before); assert.deepEqual(env.ledger.marker(who.actor_id, key), mark);
+    assert.deepEqual(await env.raw.list("personal", "memory-owner"), before); assert.deepEqual(env.ledger.task("operation", who.actor_id, key), mark);
     assert.deepEqual(env.ledger.revisions(original.memory_id), []); assert.deepEqual(env.ledger.changesOf(original.memory_id), []);
   } finally { releaseFirst(); releaseSecond(); setup.beforeUpdate(); setup.beforeEffect(); await env.close(); }
 });
@@ -1153,7 +1157,7 @@ for (const interruptLater of [false, true]) test(`import retains a skipped targe
     if (interruptLater) await assert.rejects(env.service.importScope(who, "personal", pack), { code: "memory.conflict" });
     else assert.deepEqual(await env.service.importScope(who, "personal", pack), { written: 0, skipped: 1, refused: 0 });
     fail?.mock.restore();
-    const marker = env.ledger.marker(who.actor_id, "memory-operation:fixed-duplicate-import:import:0:import-duplicate")!;
+    const marker = env.ledger.task("operation", who.actor_id, "fixed-duplicate-import:import:0:import-duplicate")!;
     assert.deepEqual((marker.body as { result: unknown }).result, { outcome: "duplicate", memory_id: id, version: 1 });
     assert.equal(JSON.stringify(marker).includes(pack.entries[0]!.text), false, "the operation has no body copy");
     await env.close(); env = await setup.open();
@@ -1171,10 +1175,10 @@ test("an import interrupted before a reliable duplicate decision stays unknown r
   try {
     await env.service.write(caller("undecided-seed"), { scope: "personal", text: "Prefer short release summaries", kind: "preference" });
     const pack = await env.service.exportScope(caller("undecided-export"), "personal"), who = caller("undecided-import");
-    const setMarker = env.ledger.setMarker.bind(env.ledger);
-    const fail = t.mock.method(env.ledger, "setMarker", (...args: Parameters<typeof env.ledger.setMarker>) => {
-      if (args[1].endsWith(":import-duplicate")) throw new Error("decision transaction interrupted");
-      return setMarker(...args);
+    const saveTask = env.ledger.saveTask.bind(env.ledger);
+    const fail = t.mock.method(env.ledger, "saveTask", (...args: Parameters<typeof env.ledger.saveTask>) => {
+      if (args[2].endsWith(":import-duplicate")) throw new Error("decision transaction interrupted");
+      return saveTask(...args);
     });
     await assert.rejects(env.service.importScope(who, "personal", pack), { code: "memory.conflict" }); fail.mock.restore();
     const before = await env.raw.list("personal", "memory-owner");
@@ -1184,7 +1188,7 @@ test("an import interrupted before a reliable duplicate decision stays unknown r
       assert.equal(failure.code, "memory.conflict"); assert.equal(failure.details?.failed_outcome, "unknown"); return true;
     });
     assert.deepEqual(await env.raw.list("personal", "memory-owner"), before);
-    assert.equal(env.ledger.marker(who.actor_id, "memory-operation:undecided-import:import:0:append"), null);
+    assert.equal(env.ledger.task("operation", who.actor_id, "undecided-import:import:0:append"), null);
   } finally { await env.close(); }
 });
 
@@ -1199,10 +1203,10 @@ for (const state of ["active", "disabled"] as const) for (const failure of ["sdk
       const pack = await env.service.exportScope(caller("export-adopt"), "personal"), who = caller("adopt-import");
       let responses = 0;
       setup.afterUpdate(async () => { responses++; if (failure === "sdk-response") throw new Error("facts response interrupted"); });
-      const setMarker = env.ledger.setMarker.bind(env.ledger);
-      const fail = failure === "ledger" ? t.mock.method(env.ledger, "setMarker", (...args: Parameters<typeof env.ledger.setMarker>) => {
-        if (args[1].endsWith(":import-duplicate") && (args[2] as { phase?: string }).phase === "committed") throw new Error("duplicate receipt interrupted");
-        return setMarker(...args);
+      const saveTask = env.ledger.saveTask.bind(env.ledger);
+      const fail = failure === "ledger" ? t.mock.method(env.ledger, "saveTask", (...args: Parameters<typeof env.ledger.saveTask>) => {
+        if (args[2].endsWith(":import-duplicate") && (args[3] as { phase?: string }).phase === "committed") throw new Error("duplicate receipt interrupted");
+        return saveTask(...args);
       }) : undefined;
       await assert.rejects(env.service.importScope(who, "personal", pack), { code: "memory.conflict" });
       fail?.mock.restore(); setup.afterUpdate(async () => { responses++; });
@@ -1228,15 +1232,15 @@ for (const revoke of [false, true]) test(`import adoption ${revoke ? "revocation
     const original = await env.raw.write({ scope: "personal", owner: "memory-owner", operation_id: "tail-seed", text: "Prefer concise release notes", origin: "Original observation",
       meta: { kind: "preference", source: "auto", classification: { scenes: ["coding"], lifecycle: "long-term" } } });
     const pack = await env.service.exportScope(caller("tail-export"), "personal"), who = caller("tail-import"), controller = new AbortController();
-    const key = "memory-operation:tail-import:import:0:import-duplicate";
-    let checkpoint: ReturnType<typeof env.ledger.marker>;
+    const key = "tail-import:import:0:import-duplicate";
+    let checkpoint: ReturnType<typeof env.ledger.task>;
     setup.afterUpdate(async () => {
-      checkpoint = env.ledger.marker(who.actor_id, key);
+      checkpoint = env.ledger.task("operation", who.actor_id, key);
       if (revoke) setup.authorize(false); else controller.abort();
     });
     await assert.rejects(env.service.importScope({ ...who, signal: controller.signal }, "personal", pack), { code: "memory.conflict" });
     setup.authorize(true); setup.afterUpdate();
-    assert.deepEqual(env.ledger.marker(who.actor_id, key), checkpoint!);
+    assert.deepEqual(env.ledger.task("operation", who.actor_id, key), checkpoint!);
     assert.equal((checkpoint!.body as { phase: string }).phase, "pending");
     assert.deepEqual(env.ledger.revisions(original.memory_id), []); assert.deepEqual(env.ledger.changesOf(original.memory_id), []);
     assert.equal((await env.raw.list("personal", "memory-owner"))[0]!.version, 2, "SDK committed before the authority changed");
@@ -1257,12 +1261,12 @@ test("an interrupted import adoption cannot use a later imported label as its SD
     const adopted = (await env.raw.list("personal", "memory-owner"))[0]!;
     await env.raw.update({ scope: "personal", owner: "memory-owner", memory_id: original.memory_id, expected_version: adopted.version,
       operation_id: "external-same-content-edit", change: { text: adopted.text, meta: adopted.meta } });
-    const before = await env.raw.list("personal", "memory-owner"), key = "memory-operation:successor-import:import:0:import-duplicate";
-    const marker = env.ledger.marker(who.actor_id, key);
+    const before = await env.raw.list("personal", "memory-owner"), key = "successor-import:import:0:import-duplicate";
+    const marker = env.ledger.task("operation", who.actor_id, key);
     await env.close(); env = await setup.open();
     await assert.rejects(env.service.importScope(who, "personal", pack), { code: "memory.conflict" });
     assert.deepEqual(await env.raw.list("personal", "memory-owner"), before);
-    assert.deepEqual(env.ledger.marker(who.actor_id, key), marker);
+    assert.deepEqual(env.ledger.task("operation", who.actor_id, key), marker);
     assert.deepEqual(env.ledger.revisions(original.memory_id), []); assert.deepEqual(env.ledger.changesOf(original.memory_id), []);
   } finally { setup.afterUpdate(); await env.close(); }
 });
@@ -1276,8 +1280,8 @@ for (const after of ["edit", "delete", "revoke", "cancel"] as const)
       await env.service.importScope(who, "personal", pack);
       if (after === "edit") await env.service.change(caller("later-edit"), { memory_id: id, action: "update", text: "A later human decision", expected_version: 1 });
       if (after === "delete") await env.service.change(caller("later-delete"), { memory_id: id, action: "remove", expected_version: 1 });
-      const before = await env.raw.list("personal", "memory-owner"), markerKey = "memory-operation:guard-import:import:0:import-duplicate";
-      const marker = env.ledger.marker(who.actor_id, markerKey), revisions = env.ledger.revisions(id), changes = env.ledger.changesOf(id);
+      const before = await env.raw.list("personal", "memory-owner"), markerKey = "guard-import:import:0:import-duplicate";
+      const marker = env.ledger.task("operation", who.actor_id, markerKey), revisions = env.ledger.revisions(id), changes = env.ledger.changesOf(id);
       let appends = 0; setup.afterWrite(async () => { appends++; });
       await env.close(); env = await setup.open();
       if (after === "revoke") setup.authorize(false);
@@ -1285,7 +1289,7 @@ for (const after of ["edit", "delete", "revoke", "cancel"] as const)
       await assert.rejects(env.service.importScope({ ...who, signal: controller.signal }, "personal", pack), after === "cancel" ? { name: "AbortError" } : { code: "memory.conflict" });
       setup.authorize(true);
       assert.equal(appends, 0); assert.deepEqual(await env.raw.list("personal", "memory-owner"), before);
-      assert.deepEqual(env.ledger.marker(who.actor_id, markerKey), marker);
+      assert.deepEqual(env.ledger.task("operation", who.actor_id, markerKey), marker);
       assert.deepEqual(env.ledger.revisions(id), revisions); assert.deepEqual(env.ledger.changesOf(id), changes);
     } finally { setup.authorize(true); await env.close(); }
   });
@@ -1307,12 +1311,12 @@ test("an append receipt arriving after an observed deletion cannot restore histo
     assert.deepEqual(await env.raw.list("personal", "memory-owner"), []);
     assert.deepEqual(env.ledger.revisions(held.memory_id), []);
     assert.equal(JSON.stringify(env.ledger.changesOf(held.memory_id)).includes("A later-forgotten preference"), false);
-    env.ledger.forgetScopes({ scopes: [{ scope: "personal", owner: "memory-owner" }], project_id: "project-a", prefs_keys: [], signal_prefixes: [], marker_keys: [`memory-forgotten:${held.memory_id}`] });
+    env.ledger.forgetScopes({ scopes: [{ scope: "personal", owner: "memory-owner" }], project_id: "project-a", prefs_keys: [], signal_prefixes: [] });
     await env.close(); env = await setup.open(); setup.afterWrite();
     await assert.rejects(env.service.write(caller("late-create"), { scope: "personal", text: "A later-forgotten preference", kind: "preference" }), { code: "memory.conflict" });
     assert.deepEqual(await env.raw.list("personal", "memory-owner"), []);
     assert.deepEqual(env.ledger.forgetting.read().decisions, decisions);
-    assert.throws(() => env.ledger.addRevision(held.memory_id, { version: 1, change: "created", by: "person", at: "2026-10-23T00:00:00Z" }), /已经删除/);
+    assert.throws(() => env.ledger.addRevision(held.memory_id, { version: 1, change: "created", by: "person", at: "2026-10-23T00:00:00Z" }), { code: "memory.conflict", text_key: "workbench.memory.error.forgotten" });
     assert.deepEqual(env.ledger.revisions(held.memory_id), []);
   } finally { release(); await env.close(); }
 });
@@ -1342,7 +1346,7 @@ test("an interrupted import cannot replace an unstarted entry under the same ope
     fail.mock.restore();
     const before = await env.raw.list("personal", who.actor_id);
     assert.deepEqual(before.map(entry => entry.text), [texts[0]]);
-    assert.equal(env.ledger.marker(who.actor_id, "memory-operation:whole-package-retry:import:2:import"), null);
+    assert.equal(env.ledger.task("operation", who.actor_id, "whole-package-retry:import:2:import"), null);
     const firstHistory = env.ledger.revisions(before[0]!.memory_id), firstChanges = env.ledger.changesOf(before[0]!.memory_id);
     await env.close(); env = await setup.open();
     const changed = structuredClone(pack); changed.entries[2]!.text = replacement;
@@ -1371,7 +1375,7 @@ test("an import's stored digest stays on the bytes it has always had, integer-sh
   Object.assign(pack.entries[0]!.applies!, { "10": ["x"], "2": "y" });
   assert.equal((await env.service.importScope(who, "personal", pack)).written, 1);
   // Produced by the handwritten form on main over this normalized entry. `canonicalJsonText`, which orders "10" before "2", gives a773d7cb….
-  assert.equal((env.ledger.marker(who.actor_id, "memory-operation:integer-keys:import-package")?.body as { input_digest?: string } | undefined)?.input_digest,
+  assert.equal((env.ledger.task("operation", who.actor_id, "integer-keys:import-package")?.body as { input_digest?: string } | undefined)?.input_digest,
     "6d8fda5be118eb1bee5e581beb40f9abe733a69c6917865f212efb9abf69a867");
 });
 
@@ -1416,7 +1420,7 @@ test("concurrent imports with one operation cannot dispatch different whole pack
     const rival = await env.service.importScope(who, "personal", changed).then(result => ({ result }), error => ({ error }));
     assert.deepEqual(await env.raw.list("personal", who.actor_id), before, "the rival must not dispatch any new item while the original awaits its first receipt");
     assert.ok("error" in rival); assert.equal((rival.error as { code?: string }).code, "memory.conflict");
-    assert.equal(env.ledger.marker(who.actor_id, "memory-operation:concurrent-whole-package:import:1:import"), null);
+    assert.equal(env.ledger.task("operation", who.actor_id, "concurrent-whole-package:import:1:import"), null);
     release(); assert.deepEqual(await pending, { written: 2, skipped: 0, refused: 0 });
     const entries = await env.raw.list("personal", who.actor_id);
     assert.deepEqual(entries.map(entry => entry.text).sort(), pack.entries.map(entry => entry.text).sort());
@@ -1432,7 +1436,7 @@ test("whole import identity includes ordered content and every retained constrai
     assert.deepEqual(await env.service.importScope(who, "personal", pack), { written: 2, skipped: 0, refused: 0 });
     const before = await env.raw.list("personal", who.actor_id);
     const snapshots = before.map(entry => ({ revisions: env.ledger.revisions(entry.memory_id), changes: env.ledger.changesOf(entry.memory_id) }));
-    const markKey = "memory-operation:package-field-identity:import-package", mark = env.ledger.marker(who.actor_id, markKey);
+    const markKey = "package-field-identity:import-package", mark = env.ledger.task("operation", who.actor_id, markKey);
     assert.ok(mark); for (const entry of pack.entries) assert.equal(JSON.stringify(mark).includes(entry.text), false);
     const changes: Array<[string, (value: MemoryExportPackage) => void]> = [
       ["text", value => { value.entries[1]!.text = "Different release examples"; }],
@@ -1468,23 +1472,23 @@ test("whole import identity includes ordered content and every retained constrai
     assert.deepEqual(await env.service.importScope(who, "personal", reordered), { written: 2, skipped: 0, refused: 0 });
     assert.deepEqual(await env.raw.list("personal", who.actor_id), before);
     assert.deepEqual(before.map(entry => ({ revisions: env.ledger.revisions(entry.memory_id), changes: env.ledger.changesOf(entry.memory_id) })), snapshots);
-    assert.deepEqual(env.ledger.marker(who.actor_id, markKey), mark);
+    assert.deepEqual(env.ledger.task("operation", who.actor_id, markKey), mark);
   } finally { await env.close(); }
 });
 
 test("an import with an existing first child cannot guess a missing whole-package identity", async t => {
   const setup = await fixture(t); const env = await setup.open(), who = caller("unbound-package");
-  const key = "memory-operation:unbound-package:import:0:import", at = "2026-10-24T00:00:00Z";
+  const key = "unbound-package:import:0:import", at = "2026-10-24T00:00:00Z";
   // The exact marker shape left by importScope before whole-package identities existed.
-  env.ledger.setMarker(who.actor_id, key, { kind: "import", scope: "personal", owner: who.actor_id,
+  env.ledger.saveTask("operation", who.actor_id, key, { kind: "import", scope: "personal", owner: who.actor_id,
     operation_id: "unbound-package:import:0:import", at, phase: "pending" }, at);
   try {
-    const first = env.ledger.marker(who.actor_id, key);
+    const first = env.ledger.task("operation", who.actor_id, key);
     await assert.rejects(env.service.importScope(who, "personal", importPackage(["An unproven continuation"])), { code: "memory.conflict" });
     assert.deepEqual(await env.raw.list("personal", who.actor_id), []);
-    assert.deepEqual(env.ledger.marker(who.actor_id, key), first);
-    assert.equal(env.ledger.marker(who.actor_id, "memory-operation:unbound-package:import-package"), null);
-    assert.equal(env.ledger.marker(who.actor_id, "memory-operation:unbound-package:import:0:append"), null);
+    assert.deepEqual(env.ledger.task("operation", who.actor_id, key), first);
+    assert.equal(env.ledger.task("operation", who.actor_id, "unbound-package:import-package"), null);
+    assert.equal(env.ledger.task("operation", who.actor_id, "unbound-package:import:0:append"), null);
   } finally { await env.close(); }
 });
 
@@ -1507,7 +1511,7 @@ test("concurrent imports keep the original character owner while caller identity
     const first = await env.raw.list("character", firstOwner), second = await env.raw.list("character", secondOwner);
     assert.deepEqual(second, [], "no later item may follow a changed caller reference into another authorized owner");
     assert.deepEqual(first.map(entry => entry.text).sort(), pack.entries.map(entry => entry.text).sort());
-    assert.equal((env.ledger.marker(who.actor_id, "memory-operation:character-package-snapshot:import-package")!.body as { owner: string }).owner, firstOwner);
+    assert.equal((env.ledger.task("operation", who.actor_id, "character-package-snapshot:import-package")!.body as { owner: string }).owner, firstOwner);
     await env.service.importScope(original, "character", pack);
     assert.deepEqual(await env.raw.list("character", firstOwner), first);
   } finally { release(); await pending.catch(() => undefined); await env.close(); }
@@ -1557,7 +1561,7 @@ test("D6 single-user Memory update, renew, disable and remove apply to the live 
   // (The Assistant's own forget tool is the change it may make here: switching one memory off.)
   await assert.rejects(memory.change(assistantCaller("mem-disable-assistant-stale"), { memory_id: memoryId, action: "disable",
     expected_version: live.version - 1 }), { code: "memory.conflict" }, "an assistant's stale version is refused");
-  assert.deepEqual([(await current(memoryId))?.text, (await current(memoryId))?.disabled], [live.text, live.disabled], "the person's newer edit stays");
+  assert.deepEqual([(await current(memoryId))?.text, (await current(memoryId))?.state, (await current(memoryId))?.state_reason], [live.text, live.state, live.state_reason], "the person's newer edit stays");
   // Look-alike: the same Assistant with the live version is not refused.
   const onLive = await memory.change(assistantCaller("mem-disable-assistant-live"), { memory_id: memoryId, action: "disable", expected_version: live.version });
   assert.equal(onLive.change.memory_id, memoryId, "the Assistant's change on the live version is not refused");

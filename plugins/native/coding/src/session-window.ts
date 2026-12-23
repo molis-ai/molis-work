@@ -1,9 +1,11 @@
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { createHash } from "node:crypto";
 import type { AgentRunUsage, AgentRunView, AgentUsageCoverage } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { submittedPlan } from "./plan-content.js";
+import { submittedPlan } from "./active-steps.js";
 import { codingManifest } from "./manifest.js";
 import { roundTask, type CodingRunView } from "./rounds.js";
+import { shownActivity } from "./shown-round.js";
+import { createInFlightCoalescer, sha256Json, type InFlightCaller } from "@molis-ai/molis-work-plugin-sdk";
+import { isCancelledOrDenied } from "./errors.js";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 
 /**
@@ -15,7 +17,7 @@ import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
  * session come from the summaries, so nothing is dropped from them because it is not on screen.
  */
 
-export { SESSION_PAGE, SESSION_WINDOW } from "./session-window-sizes.js";
+export { SESSION_PAGE, SESSION_WINDOW } from "./words.js";
 
 /** One earlier round as the session's navigation, totals and results list need it; never its transcript. */
 export interface CodingRunSummary {
@@ -47,24 +49,43 @@ export function codingRunSummary(run: CodingRunView): CodingRunSummary {
   };
 }
 
-/** Even a settled round can receive late usage. Share only concurrent reads, never a previous snapshot. */
+/** Even a settled round can receive late usage. Share only concurrent reads via `createInFlightCoalescer`, never a previous snapshot. */
 export function summaryCache() {
-  const loading = new Map<string, Promise<CodingRunSummary>>();
+  const coalescer = createInFlightCoalescer<CodingRunSummary>();
   return {
-    async read(session: string, refs: ReadonlyArray<AgentRunView["ref"]>, load: (ref: AgentRunView["ref"]) => Promise<CodingRunView>): Promise<CodingRunSummary[]> {
-      return Promise.all(refs.map(ref => {
-        const key = JSON.stringify([session, ref.run_id]), known = loading.get(key);
-        if (known) return known;
-        const current = load(ref).then(codingRunSummary).finally(() => loading.delete(key));
-        loading.set(key, current);
-        return current;
+    async read(
+      session: string,
+      refs: ReadonlyArray<AgentRunView["ref"]>,
+      load: (ref: AgentRunView["ref"], signal: AbortSignal) => Promise<CodingRunView>,
+      caller?: InFlightCaller,
+    ): Promise<CodingRunSummary[]> {
+      return Promise.all(refs.map(async ref => {
+        const key = JSON.stringify([session, ref.run_id]);
+        for (;;) {
+          let led = false;
+          try {
+            return await coalescer.run(
+              key,
+              signal => {
+                led = true;
+                return load(ref, signal).then(codingRunSummary);
+              },
+              caller,
+            );
+          } catch (error) {
+            if (led || !caller || caller.signal?.aborted) throw error;
+            caller.assertCurrent?.();
+            await caller.beforeReturn?.();
+            if (!isCancelledOrDenied(error)) throw error;
+          }
+        }
       }));
     },
   };
 }
 
 export function summariesFingerprint(summaries: readonly CodingRunSummary[]): string {
-  return createHash("sha256").update(JSON.stringify(summaries)).digest("hex").slice(0, 32);
+  return sha256Json(summaries).slice(0, 32);
 }
 
 /**
@@ -127,22 +148,11 @@ export function codingSessionUsage(usages: readonly AgentRunUsage[], digests?: C
     ...(digests?.calls ? { digests } : {}) };
 }
 
-/** The lines of tool output the timeline shows; the rest is counted, not sent. */
-const SHOWN_LINES: Record<string, number> = { reasoning: 120 };
-const SHOWN_CHARS = 6_000;
-
 /**
  * A run as the conversation draws it: tool output cut to what the timeline shows, with the hidden count kept. The run
  * itself is untouched. Its display fingerprint includes the page language, since skill lines and cards are drawn after this step.
  */
 export function codingRunForDisplay<Run extends AgentRunView>(run: Run, locale?: string): Run & { fingerprint: string } {
-  const activity = run.activity.map(item => {
-    if (!item.output) return item;
-    const all = item.output.replace(/\n$/, "").split("\n"), limit = SHOWN_LINES[item.name] ?? 24;
-    let kept = all.slice(0, limit).join("\n");
-    if (kept.length > SHOWN_CHARS) kept = cutHead(kept, SHOWN_CHARS);
-    return kept.length === item.output.length ? item : { ...item, output: kept, output_hidden_lines: Math.max(0, all.length - limit) };
-  });
-  const shown = { ...run, activity };
-  return { ...shown, fingerprint: createHash("sha256").update(JSON.stringify([locale ?? codingManifest.ui.locales!.default, shown])).digest("hex").slice(0, 20) };
+  const shown = { ...run, activity: shownActivity(run.activity) };
+  return { ...shown, fingerprint: sha256Json([locale ?? codingManifest.ui.locales!.default, shown]).slice(0, 20) };
 }

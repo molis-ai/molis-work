@@ -4,7 +4,9 @@ import test from "node:test";
 import { randomUUID } from "node:crypto";
 import { existsSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { assistantConnectionCard, connectorCliActions, connectorLocalActions, connectorManagementActions, connectorSetupAction, connectorSetupExecuteAction, ensureSystemAgentService, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { assistantConnectionCard, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
+import { connectorCliActions, connectorLocalActions, connectorSetupExecuteAction } from "@molis-ai/molis-work-service-connectors/testing";
+import { connectorManagementActions, connectorSetupAction, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, presentActionResult, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantCard } from "@molis-ai/molis-work-contracts/services/assistant";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -153,7 +155,7 @@ else process.exit(3);`);
   assert.equal(await status(interrupted), "failed", "a request left mid-check reads as failed at the next start");
   assert.equal(await status(untouched), "prepared", "a request that had not started stays as it was");
   writeFileSync(join(cli.state, "release"), "");
-  await assert.rejects(checking, Error, "the interrupted check ends without connecting");
+  await assert.rejects(checking, (error: unknown) => error instanceof Error && (Boolean((error as { code?: string }).code) || /interrupted|cancelled|abort|failed|ended|exit/i.test(error.message)), "the interrupted check ends without connecting");
   assert.equal(await status(interrupted), "failed");
   assert.deepEqual(withConnectorConnections(home.home, store => store.list()), [], "nothing was connected by the interrupted check");
   writeFileSync(join(cli.state, "identity"), "local-account", { mode: 0o600 });
@@ -313,13 +315,17 @@ test("S-37 an unknown or someone else's request is refused the same way on read 
   const home = await openTestHome(t), actions = home.host.homeActionClient();
   const prepared = await actions.invoke(preparer, connectorSetupAction, { service_id: "github", method: "token", display_name: "Work account" }) as Request;
   const otherSession = { ...preparer, runtime_session_id: "another-session" };
-  const answer = async (run: () => Promise<unknown>) => { try { await run(); } catch (error) { return error as { code?: string; message?: string }; } assert.fail("a request of another session was reached"); };
+  const answer = async (run: () => Promise<unknown>) => { try { await run(); } catch (error) { return error as { code?: string; message?: string; text_key?: string; text_args?: unknown }; } assert.fail("a request of another session was reached"); };
   const refusal = async (step: typeof connectorManagementActions.authorization, id: string) => (await answer(() => actions.invoke(otherSession, step, { authorization_id: id })))!;
   const foreignRead = await refusal(connectorManagementActions.authorization, prepared.authorization_id);
   const unknownRead = await refusal(connectorManagementActions.authorization, randomUUID());
   const foreignCancel = await refusal(connectorManagementActions.cancel, prepared.authorization_id);
   const unknownCancel = await refusal(connectorManagementActions.cancel, randomUUID());
-  for (const refused of [foreignRead, unknownRead, foreignCancel, unknownCancel]) assert.equal(refused.code, "connector.setup.foreign_request");
+  for (const refused of [foreignRead, unknownRead, foreignCancel, unknownCancel]) {
+    assert.equal(refused.code, "connector.setup.foreign_request");
+    assert.equal(refused.text_key, "workbench.connectors.error.foreign-request");
+    assert.equal(refused.text_args, undefined);
+  }
   for (const refused of [unknownRead, foreignCancel, unknownCancel]) {
     assert.equal(refused.message, foreignRead.message, "a request that is not the caller's is refused the same way whatever the id names");
     assert.doesNotMatch(String(refused.message), new RegExp(prepared.authorization_id));
@@ -346,7 +352,7 @@ test("S-36 project MCP management sees and changes only the caller's own project
   const library = (await ensureSystemAgentService(home.host, home.home).mcpLibrary())!;
   const save = (project: typeof mine, label: string) => {
     const owner = { project_id: project.project_id, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" };
-    return library.save(owner, { expected_version: 0, label, transport: "http", enabled: true, timeout_ms: 3000, endpoint: "http://127.0.0.1:9/mcp", auth: { kind: "none" } })
+    return library.save(owner, { expected_version: 0, label, transport: "http", enabled: true, connect_timeout_ms: 3000, idle_timeout_ms: 3000, endpoint: "http://127.0.0.1:9/mcp", auth: { kind: "none" } })
       .then(server => ({ owner, id: server.id }));
   };
   const own = await save(mine, "Own service"), foreign = await save(theirs, "Other service");

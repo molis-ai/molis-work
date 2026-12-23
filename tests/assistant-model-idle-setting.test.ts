@@ -1,4 +1,4 @@
-import { renderAssistantPreferenceForms } from "../apps/workbench/dist/settings-assistant-preference-forms.js";
+import { renderAssistantPreferenceForms } from "../apps/workbench/dist/settings-assistant.js";
 import { inAssistantPage } from "./fixtures/assistant-saved-text.js";
 import { pageText } from "./fixtures/page-text.js";
 import { ASSISTANT_BUDGET_SETTING, DEFAULT_ASSISTANT_BUDGETS, assistantBudgetFields } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
@@ -28,10 +28,7 @@ test("the Assistant settings route saves whole idle minutes, rejects a look-alik
   assert.equal((await entry()).source, "personal");
   assert.equal(store.modelIdleMinutes(LOCAL_PERSON_ACTOR_ID), 23);
   for (const value of ["23", 0, 1.5]) {
-    await assert.rejects(write({ set: value }), (error: unknown) => {
-      const detail = error as { code?: unknown; body?: { code?: unknown }; message?: unknown };
-      return [detail.code, detail.body?.code].includes("assistant.setting_invalid") || String(detail.message).includes("assistant.setting_invalid");
-    }, `${String(value)} is refused as an invalid idle setting`);
+    await assert.rejects(write({ set: value }), { code: "assistant.setting_invalid" }, `${String(value)} is refused as an invalid idle setting`);
     assert.equal(store.modelIdleMinutes(LOCAL_PERSON_ACTOR_ID), 23);
   }
   await write({ inherit: true });
@@ -48,11 +45,18 @@ test("personal run budgets accept a turn count above the old ceiling, reject fra
     return web.post<SettingsValues>(route, { key: entry.key, layer: "personal", expected_revision: entry.revision, request_id: randomUUID(), change });
   };
   const effective = () => host.assistantStore!().preferences.budgets(LOCAL_PERSON_ACTOR_ID);
+  assert.equal(effective().activeDelegations, 999);
+  assert.equal(effective().autoRounds, 8);
   const chosen = { ...effective(), roundTurns: 131, activeDelegations: 1, autoRounds: 0, observationLines: 70 };
   await write({ set: chosen });
   assert.deepEqual(effective(), chosen);
   await assert.rejects(write({ set: { ...chosen, roundTurns: 1.5 } }), { code: "assistant.setting_invalid" });
+  for (const activeDelegations of [-1, 1.5]) {
+    await assert.rejects(write({ set: { ...chosen, activeDelegations } }), { code: "assistant.setting_invalid" });
+  }
   assert.deepEqual(effective(), chosen);
+  await write({ set: { ...chosen, activeDelegations: 0 } });
+  assert.equal(effective().activeDelegations, 0);
   await write({ inherit: true });
   assert.deepEqual(effective(), DEFAULT_ASSISTANT_BUDGETS);
 });

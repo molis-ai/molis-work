@@ -1,264 +1,38 @@
 /**
- * The Host's side of the ExtensionHost: one process for every plugin that does not run in the Host, one worker in it per plugin. The
- * Host loads a plugin here and gets back its `PluginDefinition`, the same shape an in-process plugin exports: every function in it is a
- * stub that calls into the plugin's worker, and every function the Host hands the plugin (its services, a call's context) is called
- * back from there. Calls block on both sides until the function returns (`peer.ts`), so what is synchronous in process stays so.
+ * The Host's side of the ExtensionHost and its Home/standalone tier pools: one process per `local_access` tier, one worker in it per
+ * plugin. The Host loads a plugin here and gets back its `PluginDefinition`, the same shape an in-process plugin exports: every function
+ * in it is a stub that calls into the plugin's worker, and every function the Host hands the plugin is called back from there.
  *
- * Who is calling is never the plugin's word. Each plugin has its own channel: a message is the plugin's because it came from the worker
- * the ExtensionHost started for that plugin, and a function reference names a function in that plugin's table only. Each Host call into
- * a plugin carries a fresh token, bound to the plugin and to the Host context of the call; the plugin's calls back carry it, and the
- * Host runs them in that context, or refuses them when the token is not a live call of this plugin. The token of a call ends with it,
- * and so do the Host functions handed out in it; the activation's (`start`, `stop`, `health`, …) lasts until the plugin is unloaded.
+ * Ordinary plugins run in the strictly confined default tier (`none`); plugins whose `local_access` (`local:files` / `local:network`)
+ * was explicitly granted by the person run in a separate tier process carrying only the approved capability while enforcing C-03/C-04.
  */
-import { AsyncLocalStorage } from "node:async_hooks";
-import { randomBytes } from "node:crypto";
+import { resolve } from "node:path";
 import { MessageChannel, Worker, type MessagePort } from "node:worker_threads";
-import { ACTION_ERROR_KIND_NAMES, ActionError, type ActionErrorKind } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { currentPluginInvocation, platformRefusal } from "@molis-ai/molis-work-plugin-runtime";
+import { dropHomeTable, existingHomeTable, homeSlot, homeTable, hostLog } from "@molis-ai/molis-work-host-base";
+import { platformRefusal } from "@molis-ai/molis-work-plugin-runtime";
+import { resolveHomeDirectory } from "@molis-ai/molis-work-storage";
+import { catalogWorkspaceRoots } from "../catalog-lookup.js";
+import {
+  EXTENSION_HOST_SILENCE_MS, hostUiTextBridge, PluginChannel, pluginStopped, restoredPlatformRefusal,
+  type ExtensionHostPlugin,
+} from "./host-adapters.js";
 import type { FromRelay, RelayStart } from "./host-relay.js";
-import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { readWorkbenchText } from "../ui-error-words.js";
-import { releaseChannelHandles, resolveLiveHandle, sendDatabaseBridges } from "./host-adapters.js";
-import { Mailslot } from "./mailslot.js";
-import type { ExtensionHostLaunch } from "./launch.js";
-import type { NetworkForwarder } from "./network-forwarder.js";
-import { handleLifetime } from "./handle-lifetimes.js";
-import { encode, isAsyncRef, receiveErrorsAs, refOf, sendLifetimesAs } from "./marshal.js";
-import { Peer, type CallScope } from "./peer.js";
-import type { CallMessage, FromWorker, ToExtensionHost } from "./protocol.js";
-import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
+import {
+  EXTENSION_HOST_DIRECTORY, PREINSTALLED_PLUGINS_DIRECTORY, extensionHostCodeRoots, extensionHostLaunch,
+  type ExtensionHostLaunch, type LocalAccessPolicy,
+} from "./launch.js";
+import { encode, Mailslot, type CallMessage, type FromWorker, type ToExtensionHost } from "./marshal.js";
+import { startNetworkForwarder, type NetworkForwarder } from "./network-forwarder.js";
 
-/**
- * How long a plugin may leave the Host's main thread blocked on it without a word (no answer, no call back): the one wait this bounds is
- * the Host waiting, synchronously, for the plugin's synchronous code to return (a synchronous function of the plugin, or the part of a
- * function before it returns a promise). Nothing else interrupts synchronous code that never returns, and the Host's main thread serves
- * every project and every plugin, so past this the plugin's worker is ended (its open calls fail, its open transaction rolls back) and
- * the Home goes on. A physical floor, not a limit on how long a call may take: once the plugin's function has returned a promise, or
- * is an `async` function, the Host does not wait on it at all, and the call may run as long as it runs.
- */
-export const EXTENSION_HOST_SILENCE_MS = 30_000;
-
-/** The members of a definition the Host calls as the plugin's activation rather than as one call. */
-const ACTIVATION_MEMBERS = ["start", "stop", "health", "syncProjection"] as const;
-
-const kinds = new Set<string>(ACTION_ERROR_KIND_NAMES);
-// A plugin's error with a code is an `ActionError` here, as it would be in process; its kind is the plugin's, as it would be too.
-receiveErrorsAs(sent => new ActionError(sent.code!, sent.message, {
-  ...(sent.kind && kinds.has(sent.kind) ? { kind: sent.kind as ActionErrorKind } : {}),
-  ...(isRecord(sent.details) ? { details: sent.details } : {}),
-  ...(sent.text_key ? { text_key: sent.text_key } : {}),
-  ...(isRecord(sent.text_args) ? { text_args: sent.text_args as Record<string, string | number> } : {}),
-}));
-
-sendDatabaseBridges();
-sendLifetimesAs(handleLifetime);
-
-const refused = (message: string) => new ActionError("extension_host.call_refused", message, { kind: "forbidden" });
-/** A call into a plugin instance that is not running, or that stopped while the call ran. */
-export const pluginStopped = (plugin_uuid: string) => new ActionError("extension_host.plugin_stopped", "The plugin stopped", { kind: "unavailable", details: { plugin_uuid } });
-
-/** Which plugin an instance runs, for what the person and the logs are told about it. */
-export interface ExtensionHostPlugin {
-  readonly plugin_uuid: string;
-  /** The plugin's name as its Manifest gives it. */
-  readonly name: string;
-}
-
-const UI_TEXT_SYMBOL = Symbol.for("molis.work.ui-text.v1");
-interface HostUiText {
-  locale(): string | null;
-  intlLocale?(tag: string): string | undefined;
-  noContext(): "throw" | "default";
-  ownerOfPrefix(prefix: string): string | null;
-  message(owner: string, key: string, locale: string): string | null;
-  defaultLocale(owner: string): string | null;
-  problem?(problem: unknown): void;
-}
-const hostUiText = (): HostUiText | undefined => Reflect.get(globalThis, UI_TEXT_SYMBOL) as HostUiText | undefined;
-const providerIds = new WeakMap<HostUiText, number>();
-let nextProviderId = 0;
-const providerIdOf = (provider: HostUiText): number => {
-  let id = providerIds.get(provider);
-  if (id === undefined) providerIds.set(provider, id = ++nextProviderId);
-  return id;
-};
-/** Live Host UI text provider bridged into workers; every call runs inside the calling Host call's AsyncLocalStorage snapshot. */
-const hostUiTextBridge = {
-  context: () => {
-    const provider = hostUiText();
-    if (!provider) return null;
-    const locale = provider.locale();
-    return {
-      id: providerIdOf(provider),
-      locale,
-      intl: locale !== null ? provider.intlLocale?.(locale) : undefined,
-      noContext: provider.noContext(),
-    };
-  },
-  intlLocale: (tag: string) => hostUiText()?.intlLocale?.(tag),
-  ownerOfPrefix: (prefix: string) => hostUiText()?.ownerOfPrefix(prefix) ?? null,
-  message: (owner: string, key: string, locale: string) => hostUiText()?.message(owner, key, locale) ?? null,
-  defaultLocale: (owner: string) => hostUiText()?.defaultLocale(owner) ?? null,
-  problem: (problem: unknown) => { hostUiText()?.problem?.(problem); },
-};
-
-const calling = new AsyncLocalStorage<HostCall>();
-
-/** A Host call a plugin is running in: the token the plugin carries back, and the Host context its calls run in. */
-class HostCall {
-  readonly token = randomBytes(16).toString("base64url");
-  readonly invocation = currentPluginInvocation();
-  readonly #parent = calling.getStore();
-  #context = AsyncLocalStorage.snapshot();
-  constructor(readonly channel: string) {}
-  /** The activation's context is the one of its latest lifecycle call. */
-  renew(): void { this.#context = AsyncLocalStorage.snapshot(); }
-  /** Run a call the plugin made back, in this call's Host context. */
-  run<T>(body: () => T): T { return this.#context(() => calling.run(this, body)); }
-
-  /** Whether this call runs inside `owner`'s: a callback in it (a savepoint), or an action it called that called back into the plugin. */
-  belongsTo(owner: HostCall): boolean {
-    for (let call: HostCall | undefined = this; call; call = call.#parent) {
-      if (call === owner) return true;
-    }
-    return false;
-  }
-}
-
-interface PluginChannelHost {
-  send(message: ToExtensionHost): void;
-  next(plugin: string): CallMessage;
-  silenceMs(): number;
-  onSyncTimeout(plugin: string): void;
-}
-
-class PluginChannel {
-  readonly calls = new Map<string, HostCall>();
-  readonly kept = new Set<HostCall>();
-  readonly activation: HostCall;
-  readonly peer: Peer<HostCall>;
-  loading?: { resolve(definition: PluginDefinition): void; reject(error: unknown): void };
-  idle?: { lastUsed: number; hasResults(): boolean; unload(): Promise<void> };
-  #syncWatches = 0;
-  #syncTimer?: ReturnType<typeof setTimeout>;
-
-  constructor(readonly plugin: string, readonly about: ExtensionHostPlugin, private readonly host: PluginChannelHost, readonly onEnd?: () => void) {
-    this.activation = this.#hostCall();
-    this.calls.set(this.activation.token, this.activation);
-    this.peer = new Peer<HostCall>({
-      send: message => this.host.send({ t: "to_worker", plugin, message }),
-      next: () => this.host.next(plugin),
-      scope: () => this.#call(),
-      accept: (call, entry) => {
-        const current = this.calls.get(call.token);
-        if (!current) throw refused("The call this plugin made is not one of its live calls");
-        if (!entry) throw refused("The Host function this plugin called is no longer held");
-        if (entry.binding !== this.activation && !this.kept.has(entry.binding) && !current.belongsTo(entry.binding)) {
-          throw refused("The Host function belongs to another call");
-        }
-        return { fn: entry.fn, self: entry.self, binding: current, run: body => current.run(body) };
-      },
-      // The plugin is blocked on whatever it sent: serving it is the only way its answer to the Host comes.
-      servesWhileWaiting: () => true,
-      // The Host blocks only on what must stay synchronous: an `async` function's caller gets a promise anyway.
-      waitsOnAsync: false,
-      startSyncWatch: () => this.#startSyncWatch(),
-      syncRequired: () => new ActionError("actions.async_required", "可用性检查必须同步完成"),
-      adapt: () => { throw refused("A plugin cannot send a Host service"); },
-      resolveHandle: token => resolveLiveHandle(this.plugin, token),
-    });
-    this.peer.table.signalOf = call => call.invocation?.signal;
-    // A handle that outlives its call (a background run, a kept job): its functions are dropped when its life ends, or with the plugin.
-    this.peer.table.outlive = (_binding, until) => {
-      const kept = this.#hostCall();
-      this.kept.add(kept);
-      // Dropped a turn later: the promise the handle sent settles in the same turn, and what its settled value carries is bound to `kept`
-      // as it is encoded; dropped first, a function in that value would be held until the plugin stops.
-      const end = () => setImmediate(() => {
-        this.kept.delete(kept);
-        this.peer.table.drop(kept);
-        if (this.idle) this.idle.lastUsed = Date.now();
-      });
-      Promise.resolve(until).then(end, end);
-      return kept;
-    };
-  }
-
-  /** Reset the non-blocking silence timer when the worker sends a message while a `requireSynchronous` call is in flight. */
-  touchSyncWatch(): void {
-    if (this.#syncWatches > 0) this.#armSyncTimer();
-  }
-
-  /** Stop any active silence timer (on unload, crash, or timeout). */
-  clearSyncWatch(): void {
-    this.#syncWatches = 0;
-    if (this.#syncTimer !== undefined) {
-      clearTimeout(this.#syncTimer);
-      this.#syncTimer = undefined;
-    }
-  }
-
-  #startSyncWatch(): () => void {
-    this.#syncWatches += 1;
-    if (this.#syncWatches === 1) this.#armSyncTimer();
-    let active = true;
-    return () => {
-      if (!active) return;
-      active = false;
-      this.#syncWatches = Math.max(0, this.#syncWatches - 1);
-      if (this.#syncWatches === 0 && this.#syncTimer !== undefined) {
-        clearTimeout(this.#syncTimer);
-        this.#syncTimer = undefined;
-      }
-    };
-  }
-
-  #armSyncTimer(): void {
-    if (this.#syncTimer !== undefined) clearTimeout(this.#syncTimer);
-    this.#syncTimer = setTimeout(() => {
-      this.#syncTimer = undefined;
-      if (this.#syncWatches > 0) this.host.onSyncTimeout(this.plugin);
-    }, this.host.silenceMs());
-    this.#syncTimer.unref();
-  }
-
-  /** A fresh call: its functions are dropped, and its token refused, once it is over. */
-  #hostCall(): HostCall { return new HostCall(this.plugin); }
-
-  #call(): CallScope<HostCall> {
-    const call = this.#hostCall();
-    this.calls.set(call.token, call);
-    const end = () => {
-      this.calls.delete(call.token);
-      this.peer.table.drop(call);
-      if (this.idle) this.idle.lastUsed = Date.now();
-    };
-    return { token: call.token, binding: call, end };
-  }
-
-  activationScope = (): CallScope<HostCall> => {
-    this.activation.renew();
-    return { token: this.activation.token, binding: this.activation, end: () => {
-      if (this.idle) this.idle.lastUsed = Date.now();
-    } };
-  };
-
-  definition(sent: unknown): PluginDefinition {
-    const definition = this.peer.receive(sent) as PluginDefinition;
-    if (isRecord(sent)) for (const member of ACTIVATION_MEMBERS) {
-      const ref = refOf(sent[member]);
-      if (ref !== undefined) Object.assign(definition, { [member]: this.peer.stub(ref, this.activationScope, isAsyncRef(sent[member])) });
-    }
-    return definition;
-  }
-}
+export { EXTENSION_HOST_SILENCE_MS, pluginStopped, restoredPlatformRefusal, type ExtensionHostPlugin };
 
 export interface ExtensionHostOptions {
   /** The ExtensionHost process: the confined command and its arguments (`launch.ts`). */
   readonly launch: ExtensionHostLaunch;
   /** The Home owns the listener. Only its network tiers can issue and revoke worker credentials. */
-  readonly forwarder?: Pick<NetworkForwarder, "port" | "issue" | "revoke">;
+  readonly forwarder?: Pick<NetworkForwarder, "port" | "socketPath" | "issue" | "revoke">;
   /** A plugin's worker ended without the Host unloading it: it crashed, did not answer in time, or the process ended. */
   readonly onExit?: (plugin: string, error: Error) => void;
   readonly silenceMs?: number;
@@ -280,6 +54,7 @@ interface RunningProcess {
  */
 const workerOf = (instance: string, serial: number) => `${instance}#${serial}`;
 const instanceOf = (worker: string) => worker.slice(0, worker.lastIndexOf("#"));
+const isCallMessage = (message: FromWorker): message is CallMessage => message.t === "call" || message.t === "answer" || message.t === "settle" || message.t === "release" || message.t === "resolve" || message.t === "abort";
 
 export class ExtensionHost {
   /** Each running worker's channel, by its name on the wire. */
@@ -353,7 +128,9 @@ export class ExtensionHost {
 
   /** Only a fully started worker can be idle. Its definition owns unloading and releasing local access. */
   unloadWhenIdle(instance: string, unload: () => Promise<void>): void {
-    const channel = this.#plugins.get(this.#instances.get(instance)!)!;
+    const worker = this.#instances.get(instance);
+    const channel = worker === undefined ? undefined : this.#plugins.get(worker);
+    if (!channel) return;
     channel.idle = { lastUsed: Date.now(), hasResults: channel.peer.trackCallResults(), unload };
   }
 
@@ -402,13 +179,12 @@ export class ExtensionHost {
 
   /**
    * The plugin kept the Host waiting on its synchronous code too long: its worker is ended, its calls fail with `not_answering`, and
-   * the Host's owner hears of it (`onExit`). Nothing retries its calls; the next use starts it again. The failed call says so to the
-   * person, in their language, with the plugin's name.
+   * the Host's owner hears of it (`onExit`). Nothing retries its calls; the next use starts it again.
    */
   #notAnswering(plugin: string): Error {
     const about = this.#plugins.get(plugin)?.about, text_key = "workbench.extension-host.plugin-not-answering", text_args = { plugin: about?.name ?? plugin };
     // The Host's own words, raised around the plugin's call: they pass the plugin's door (`platformRefusal`), which drops foreign keys.
-    const error = platformRefusal(new ActionError("extension_host.not_answering", readWorkbenchText(text_key, null, textArgs(text_args)), {
+    const error = platformRefusal(new ActionError("extension_host.not_answering", "Plugin stopped responding", {
       kind: "timeout", details: { plugin_uuid: about?.plugin_uuid ?? plugin }, text_key, text_args,
     }));
     if (this.#end(plugin, error)) this.options.onExit?.(instanceOf(plugin), error);
@@ -425,7 +201,7 @@ export class ExtensionHost {
     }
     this.#forget(plugin);
     this.#send({ t: "unload", plugin });
-    this.#fail(channel, error);
+    channel.fail(error);
     return true;
   }
 
@@ -434,8 +210,7 @@ export class ExtensionHost {
     this.#closed = true;
     const running = this.#process;
     this.#process = undefined;
-    const stopError = new Error("The ExtensionHost stopped");
-    running?.started.failed(stopError);
+    running?.started.failed(new Error("The ExtensionHost stopped"));
     for (const instance of [...this.#instances.keys()]) this.unload(instance);
     if (!running) return;
     running.relay.ref();
@@ -450,12 +225,10 @@ export class ExtensionHost {
     const signal = new SharedArrayBuffer(Int32Array.BYTES_PER_ELEMENT);
     const { port1, port2 } = new MessageChannel();
     const start: RelayStart = { ...this.options.launch, signal, mailslot: port1 };
-    // The relay is the Host's own code and takes none of the flags the Host was started with (`--input-type`, a loader, an inspector):
-    // inherited, a Host started from `node -e` could start no plugin at all.
+    // The relay is the Host's own code and takes none of the flags the Host was started with (`--input-type`, a loader, an inspector).
     const relay = new Worker(new URL("./host-relay.js", import.meta.url), { workerData: start, transferList: [port1], execArgv: [] });
     let started!: RunningProcess["started"];
     const ready = new Promise<void>((resolve, reject) => { started = { ready: resolve, failed: reject }; });
-    // Nobody may be waiting yet when the process fails to start; `load` sees the failure through `ready`.
     ready.catch(() => {});
     const running: RunningProcess = { relay, port: port2, mailslot: new Mailslot<FromRelay>(signal, port2), ready, started, unloading: new Map() };
     port2.on("message", (message: FromRelay) => this.#route(message, running));
@@ -473,8 +246,7 @@ export class ExtensionHost {
     if (waiting >= 0) return (this.#deferred.splice(waiting, 1)[0] as Extract<FromRelay, { t: "from_worker" }>).message as CallMessage;
     const running = this.#process;
     if (!running) throw this.#stopped(plugin);
-    // Only a word from this plugin starts the wait over: another plugin's messages, set aside meanwhile, do not keep it going. There is
-    // no other bound, a transaction's included (decisions 72 and 99).
+    // Only a word from this plugin starts the wait over: another plugin's messages, set aside meanwhile, do not keep it going.
     const silenceEnds = Date.now() + this.#silenceMs;
     for (;;) {
       const message = running.mailslot.take(silenceEnds);
@@ -531,7 +303,7 @@ export class ExtensionHost {
         if (!channel) return;
         const error = pluginStopped(channel.about.plugin_uuid);
         this.#forget(message.plugin);
-        this.#fail(channel, error);
+        channel.fail(error);
         this.options.onExit?.(instanceOf(message.plugin), error);
         return;
       }
@@ -549,26 +321,149 @@ export class ExtensionHost {
         for (const [plugin, channel] of [...this.#plugins]) {
           this.#plugins.delete(plugin);
           const error = pluginStopped(channel.about.plugin_uuid);
-          this.#fail(channel, error);
+          channel.fail(error);
           this.options.onExit?.(instanceOf(plugin), error);
         }
         return;
       }
     }
   }
+}
 
-  #fail(channel: PluginChannel, error: Error): void {
-    channel.onEnd?.();
-    channel.clearSyncWatch();
-    channel.loading?.reject(error);
-    channel.loading = undefined;
-    for (const kept of channel.kept) channel.peer.table.drop(kept);
-    channel.kept.clear();
-    channel.peer.fail(error);
-    for (const call of channel.calls.values()) channel.peer.table.drop(call);
-    channel.calls.clear();
-    releaseChannelHandles(channel.plugin);
+// ---------------------------------------------------------------------------
+// Home & standalone ExtensionHost tier pools
+// ---------------------------------------------------------------------------
+
+interface HomeHosts {
+  readonly tiers: Map<string, Promise<ExtensionHost>>;
+  forwarder?: Promise<NetworkForwarder>;
+  retiring?: Promise<void>;
+  closing?: Promise<void>;
+}
+
+// Its Host ends them first (`closeHomeExtensionHost`); a pool still there when the Home is let go is ended here, never left running.
+const hosts = homeSlot<HomeHosts>("extension-hosts", () => ({ tiers: new Map() }), {
+  release: pool => { void stopPool(pool).catch(error => hostLog.warn("extension_host", "close_failed", error)); },
+});
+const standaloneHosts = new Map<string, { started: Promise<ExtensionHost>; closing?: Promise<void> }>();
+const networkTiers = ["network", "files+network"];
+const poolStopped = () => new ActionError("extension_host.runtime_unavailable", "The ExtensionHost stopped", { text_key: "common.error.unavailable", kind: "unavailable" });
+
+function accessTierKey(localAccess?: LocalAccessPolicy): string {
+  const files = localAccess?.files === true;
+  const network = localAccess?.network === true;
+  if (!files && !network) return "none";
+  return `${files ? "files" : ""}${files && network ? "+" : ""}${network ? "network" : ""}`;
+}
+
+// Both network tiers are pinned to this listener. Keep their exits visible to a concurrent Home close.
+async function retireNetwork(home: string, pool: HomeHosts): Promise<void> {
+  const forwarder = pool.forwarder;
+  pool.forwarder = undefined;
+  const stopping = [pool.retiring];
+  for (const key of networkTiers) {
+    const tier = pool.tiers.get(key);
+    if (!tier) continue;
+    pool.tiers.delete(key);
+    stopping.push(tier.then(host => host.stop()));
+  }
+  const retiring = Promise.allSettled(stopping).then(async () => (await forwarder)?.close());
+  pool.retiring = retiring;
+  try { await retiring; }
+  finally {
+    if (pool.retiring === retiring) pool.retiring = undefined;
+    if (!pool.closing && !pool.retiring && !pool.tiers.size) dropHomeTable(home, hosts, pool);
   }
 }
 
-const isCallMessage = (message: FromWorker): message is CallMessage => message.t === "call" || message.t === "answer" || message.t === "settle" || message.t === "release" || message.t === "resolve" || message.t === "abort";
+export function homeExtensionHost(homeDirectory: string, localAccess?: LocalAccessPolicy): Promise<ExtensionHost> {
+  // One Home, one pool, however its path is spelled: a link to it (macOS `/var` → `/private/var`) must not start a second set of processes.
+  const home = resolveHomeDirectory(homeDirectory);
+  const tier = accessTierKey(localAccess);
+  const pool = homeTable(home, hosts);
+  if (pool.closing) return Promise.reject(poolStopped());
+  const { tiers } = pool;
+  const existing = tiers.get(tier);
+  if (existing) return existing;
+  const effective = tier === "none" ? undefined : { ...(localAccess?.files ? { files: true } : {}), ...(localAccess?.network ? { network: true } : {}) };
+  const started: Promise<ExtensionHost> = (async () => {
+    const roots = extensionHostCodeRoots(home);
+    const workspaceRoots = process.platform === "linux" && effective?.files ? catalogWorkspaceRoots(home)() : undefined;
+    let listener: Promise<NetworkForwarder> | undefined;
+    if (effective?.network && (process.platform === "darwin" || process.platform === "linux")) {
+      listener = pool.forwarder ??= startNetworkForwarder({
+        unixSocket: process.platform === "linux",
+        onExit: () => {
+          if (!pool.closing && pool.forwarder === listener) void retireNetwork(home, pool);
+        },
+      }).catch(() => {
+        if (pool.forwarder === listener) pool.forwarder = undefined;
+        throw new ActionError("extension_host.runtime_unavailable", "The Home's network forwarder could not start", { text_key: "common.error.unavailable", kind: "unavailable" });
+      });
+    }
+    const forwarder = listener && await listener;
+    const launch = await extensionHostLaunch(roots, EXTENSION_HOST_DIRECTORY, {
+      home, localAccess: effective, workspaceRoots, forwarderPort: forwarder?.port, forwarderSocket: forwarder?.socketPath,
+    });
+    if (listener && pool.forwarder !== listener) throw poolStopped();
+    return new ExtensionHost({ launch, forwarder });
+  })().catch(async error => {
+    if (tiers.get(tier) === started) {
+      tiers.delete(tier);
+      if (!pool.closing && effective?.network && pool.forwarder && !networkTiers.some(key => tiers.has(key))) {
+        await retireNetwork(home, pool);
+      } else if (!pool.closing && !pool.retiring && !tiers.size) dropHomeTable(home, hosts, pool);
+    }
+    throw error;
+  });
+  tiers.set(tier, started);
+  return started;
+}
+
+/**
+ * A confined ExtensionHost for a Home-free standalone project (PG094-CLI-02/03): reads only the ExtensionHost and shipped
+ * preinstalled packages, with zero Home directories or installed package roots, and stops when its standalone project closes.
+ */
+export function standaloneExtensionHost(scopeKey: string): Promise<ExtensionHost> {
+  const key = resolve(scopeKey);
+  const existing = standaloneHosts.get(key);
+  if (existing?.closing) return Promise.reject(poolStopped());
+  if (existing) return existing.started;
+  const started = (async () => {
+    const roots = [EXTENSION_HOST_DIRECTORY, PREINSTALLED_PLUGINS_DIRECTORY];
+    return new ExtensionHost({ launch: await extensionHostLaunch(roots) });
+  })();
+  standaloneHosts.set(key, { started });
+  started.catch(() => { if (!standaloneHosts.get(key)?.closing) standaloneHosts.delete(key); });
+  return started;
+}
+
+/** Sweep only this Home's existing tiers, without starting a process for a dormant plugin. */
+export async function sweepHomeExtensionHosts(homeDirectory: string, cutoff: number): Promise<void> {
+  const pool = existingHomeTable(homeDirectory, hosts);
+  if (pool && !pool.closing) await Promise.all([...pool.tiers.values()].map(async host => (await host).sweepIdle(cutoff)));
+}
+
+/** End the Home's ExtensionHost processes (confined and any approved `local_access` tiers): all plugin workers end with them. */
+export async function closeHomeExtensionHost(homeDirectory: string): Promise<void> {
+  const pool = existingHomeTable(homeDirectory, hosts);
+  if (!pool) return;
+  return stopPool(pool).finally(() => { dropHomeTable(homeDirectory, hosts, pool); });
+}
+
+function stopPool(pool: HomeHosts): Promise<void> {
+  return pool.closing ??= (async () => {
+    // A pending issue cannot start a worker after stop(). Keep the forwarder listening until every tier has exited.
+    const forwarder = await pool.forwarder?.catch(() => undefined);
+    forwarder?.stopIssuing();
+    await Promise.allSettled([pool.retiring, ...Array.from(pool.tiers.values(), started => started.then(host => host.stop()))]);
+    await forwarder?.close();
+  })();
+}
+
+/** End a standalone Home-free project's ExtensionHost, when one was started. */
+export async function closeStandaloneExtensionHost(scopeKey: string): Promise<void> {
+  const key = resolve(scopeKey), entry = standaloneHosts.get(key);
+  if (!entry) return;
+  return entry.closing ??= entry.started.then(host => host.stop(), () => undefined).finally(() => { standaloneHosts.delete(key); });
+}

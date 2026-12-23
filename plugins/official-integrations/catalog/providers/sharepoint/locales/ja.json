@@ -15,7 +15,6 @@
     "sharepoint.connection.summary": "サイトとドキュメントライブラリ。",
     "sharepoint.connection.token-label": "Microsoft Graph アクセストークン（Sites.Read.All）",
     "sharepoint.guide.cli-link": "Microsoft Graph PowerShell を見る",
-    "sharepoint.guide.cli-note": "Connect-MgGraph でログインして Graph を呼び出せますが、Molis Work は PowerShell セッションを読み取りません。",
     "sharepoint.guide.mcp-link": "Microsoft Work IQ MCP",
     "sharepoint.guide.mcp-note": "テナント管理者が Work IQ プレビュー、Copilot ライセンス、Entra アプリ権限を有効にする必要があります。",
     "sharepoint.guide.oauth-link": "Microsoft Entra アプリを登録",
@@ -25,6 +24,9 @@
     "sharepoint.setup.register-azure-app": "Azure アプリを登録",
     "sharepoint.permission.network.reason": "SharePoint のファイルを読み取り、許可を得てアップロードと名前の変更を行います",
     "sharepoint.permission.connections.reason": "選択したアカウントでソースの更新を読み取り、リクエストした操作を実行します",
-    "sharepoint.permission.secret.reason": "安全に保存された SharePoint の接続資格情報を使用します"
+    "sharepoint.permission.secret.reason": "安全に保存された SharePoint の接続資格情報を使用します",
+    "sharepoint.does.things": "サイトのファイル",
+    "sharepoint.does.writes": "アップロードと名前変更",
+    "sharepoint.does.watches": "変更されたファイル"
   }
 }

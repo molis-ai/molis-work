@@ -46,14 +46,14 @@ test("RING-02 RING-05 current status and loading entrypoints use one accessible 
   assert.doesNotMatch(mark, /role="img"/);
 });
 
-test("RING-05 Goals keep their labels while only real execution moves", () => {
+test("RING-05 Goals keep their labels, and a Goal in progress spins whether or not it is executing (the person's decision, 2026-12-18)", () => {
   const renderer = goalsRenderers.status({ translate: text => text, escapeHtml: text => text, icon });
   const running = renderer.renderVisibleGoalStatus({ status: "executing", display_status: "in_progress", status_label: "正在检查实现" });
-  const doing = renderer.renderVisibleGoalStatus({ status: "execution_pending", display_status: "in_progress", status_label: "进行中" });
+  const pending = renderer.renderVisibleGoalStatus({ status: "execution_pending", display_status: "in_progress", status_label: "进行中" });
   assert.match(running, /data-mw-state="running"/);
   assert.match(running, /正在检查实现/);
-  assert.match(doing, /data-mw-state="doing"/);
-  assert.match(doing, /进行中/);
+  assert.match(pending, /data-mw-state="running"/);
+  assert.match(pending, /进行中/);
   assert.match(renderer.renderStatus("invalidated"), /data-mw-state="cancelled"/);
   assert.match(renderer.renderVisibleGoalStatus({ status: "archived", display_status: "completed" }), /data-mw-state="archived"/);
   assert.match(renderer.renderActionStatus("completed"), /data-mw-state="done"/);

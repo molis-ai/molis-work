@@ -4,7 +4,7 @@ import { join, resolve } from "node:path";
 import { UI_FORMAT_VERSIONS } from "@molis-ai/molis-work-contracts/platform/ui";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { reminderActions, samplePluginSource, sampleStateMachine, samplePluginActions, sampleManifestWords, sampleArtifactType } from "./sample-source.js";
+import { reminderActions, samplePageSource, samplePluginSource, sampleStateMachine, samplePluginActions, sampleManifestWords, sampleArtifactType } from "./sample-source.js";
 
 export interface CreatePluginProjectInput {
   directory: string;
@@ -37,7 +37,6 @@ const SAMPLE_WORDS: Readonly<Record<string, Readonly<Record<string, string | { p
     "permission.artifact-read.reason": "Read previously saved versions of sample results",
     "permission.artifact-write.reason": "Save sample results into the artifact library",
     "permission.storage-private.reason": "Save private counter data for this sample plugin",
-    "permission.ui-register.reason": "Show the sample plugin page in the workbench",
     "agent-prompt.helper.title": "Helper",
   },
   zh: {
@@ -49,7 +48,6 @@ const SAMPLE_WORDS: Readonly<Record<string, Readonly<Record<string, string | { p
     "permission.artifact-read.reason": "读取先前保存的示例结果版本",
     "permission.artifact-write.reason": "将示例结果保存到成果库",
     "permission.storage-private.reason": "在本地保存这个示例插件的计数数据",
-    "permission.ui-register.reason": "在工作台中显示示例插件页面",
     "agent-prompt.helper.title": "小助手",
   },
   ja: {
@@ -61,7 +59,6 @@ const SAMPLE_WORDS: Readonly<Record<string, Readonly<Record<string, string | { p
     "permission.artifact-read.reason": "保存済みのサンプル結果バージョンを読み取ります。",
     "permission.artifact-write.reason": "サンプルの結果を成果ライブラリに保存します。",
     "permission.storage-private.reason": "このサンプルプラグイン専用のカウントデータをローカルに保存します。",
-    "permission.ui-register.reason": "ワークベンチにサンプルプラグインのページを表示します。",
     "agent-prompt.helper.title": "ヘルパー",
   },
 };
@@ -110,10 +107,12 @@ export async function createPluginProject(given: CreatePluginProjectInput): Prom
       body: "skills/guide/SKILL.md",
     }],
     state_machines: [sampleStateMachine(input.plugin_id)],
-    capabilities: { provides: [] },
     artifacts: { produces: [resultType],
       consumes: [{ artifact_type_id: resultType.artifact_type_id, schema_version: resultType.schema_version }] },
-    ui: { contributions: [input.plugin_id + ".main"], locales: { default: "en", available: Object.keys(SAMPLE_WORDS), text_prefix: owner } },
+    ui: { contributions: [owner + ".main"],
+      views: [{ view_id: "main", slot: "navigator", title: name || "Local Plugin Sample", title_text: words.name, icon: "note",
+        stage_data: { action: owner + ".results.read" } }],
+      locales: { default: "en", available: Object.keys(SAMPLE_WORDS), text_prefix: owner } },
   }, (field, value) => field === "key" && typeof value === "string" ? value.replace(/^notes\./u, `${owner}.`) : value, 2);
   const manifest = parsePluginManifest(JSON.parse(manifestJson));
   // The sample's text_prefix (in its Manifest only) is its own plugin_uuid, so two samples made side by side never share a prefix; an author
@@ -122,13 +121,14 @@ export async function createPluginProject(given: CreatePluginProjectInput): Prom
     owner: input.plugin_id, locale, messages: Object.fromEntries(Object.entries(words).map(([key, text]) => [`${owner}.${key}`, key === "main.title" && safeLocaleName ? safeLocaleName : text])) }, null, 2) + "\n"]));
   const files: Record<string, string> = {
     "manifest.json": manifestJson + "\n",
+    "client.mjs": samplePageSource.replaceAll('"notes.', `"${owner}.`),
     "index.mjs": samplePluginSource.replaceAll('"notes.', `"${owner}.`),
     "prompts/helper.md": "# Helper Role\n\nAssist the user with status checks and scheduled reminders managed by this plugin.\n",
     "skills/guide/SKILL.md": "---\nname: guide\ndescription: Guide for using this sample plugin.\napplies_to: both\n---\n\nUse the status query to inspect delivered reminders, or schedule a reminder through the plugin action.\n",
     ...localeFiles,
     "package.json": JSON.stringify({ name: input.plugin_id.replaceAll(".", "-"), version: "0.0.0", private: true,
       type: "module",
-      files: ["index.mjs", "manifest.json", "locales", "prompts", "skills", "README.md"],
+      files: ["index.mjs", "client.mjs", "manifest.json", "locales", "prompts", "skills", "README.md"],
       dependencies: { "@molis-ai/molis-work-plugin-sdk": "0.0.0" } }, null, 2) + "\n",
     "README.md": `# ${name || "Local Plugin Sample"}\n\n` + "This is a local development sample, not a reviewed marketplace release.\n"
       + "The plugin UUID identifies the installation. The author label appears in its preview.\n\n"
@@ -143,7 +143,7 @@ export async function createPluginProject(given: CreatePluginProjectInput): Prom
   };
   // Validate and render the whole project first, so a malformed manifest leaves no partial scaffold.
   await mkdir(directory, { recursive: true });
-  if ((await readdir(directory)).length) throw pluginErrors.package_invalid(`目录不是空的，不会写进去：${directory}`);
+  if ((await readdir(directory)).length) throw pluginErrors.package_invalid("Plugin project directory is not empty", { key: "workbench.plugin-cli.error.directory-occupied", args: { directory: input.directory } });
   await mkdir(join(directory, "locales"));
   await mkdir(join(directory, "prompts"));
   await mkdir(join(directory, "skills/guide"), { recursive: true });

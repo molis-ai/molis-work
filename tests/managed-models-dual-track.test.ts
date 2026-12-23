@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { LocalSqliteStorage, ensureStorageSpace, personalStorageSpace, teamStorageSpace } from "@molis-ai/molis-work-storage";
+import { LocalSqliteStorage, ensureStorageSpace, teamStorageSpace } from "@molis-ai/molis-work-storage";
 import type { StorageSpace } from "@molis-ai/molis-work-contracts/platform/storage";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
@@ -19,7 +19,8 @@ import {
   saveManagedPreferences,
   type HostTextOptions,
 } from "@molis-ai/molis-work-app-local-host";
-import { defaultPrefs, initializeMemoryForgetting, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
+import { prepareMemoryHome } from "../apps/local-host/dist/memory/memory-plugin-scene.js";
+import { defaultPrefs, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { acquireStorageOwner } from "@molis-ai/molis-work-storage";
 
@@ -48,10 +49,10 @@ function bindLease(home: string, t: test.TestContext, userId = "alice") {
     authOrigin: "https://auth.test",
     signal: controller.signal,
     assertCurrent() {
-      if (controller.signal.aborted) throw new ActionError("space.changed", "ACCOUNT_CHANGED");
+      if (controller.signal.aborted) throw new ActionError("space.changed", "ACCOUNT_CHANGED", { text_key: "common.error.account-changed" });
     },
     async accessToken() {
-      if (controller.signal.aborted) throw new ActionError("space.changed", "ACCOUNT_CHANGED");
+      if (controller.signal.aborted) throw new ActionError("space.changed", "ACCOUNT_CHANGED", { text_key: "common.error.account-changed" });
       return `token-${userId}`;
     },
   };
@@ -230,7 +231,8 @@ test("BYOK track errors never silently switch to platform credits", async t => {
   assert.ok(complete);
   await assert.rejects(complete("hello"), (error: unknown) => {
     assert.ok(error instanceof Error);
-    assert.equal(error.message, "模型请求失败，材料已保留，可重试");
+    assert.ok(error instanceof ActionError);
+    assert.equal(error.code, "model_provider.provider_failed");
     return true;
   });
   assert.equal(calls.length, 1);
@@ -248,7 +250,7 @@ test("deepseek-v4-pro rejects image input locally before any request or credit s
   assert.ok(complete);
   await assert.rejects(complete("describe", {
     images: [{ root_path: "/unread", relative_path: "image.png" }] as unknown as NonNullable<Parameters<typeof complete>[1]>["images"],
-  }), /标为不能看图/);
+  }), { code: "actions.model_required", text_key: "workbench.host-complete-text.model-cannot-read-images" });
   assert.equal(calls.length, 0, "no model request is made for a vision-less model");
 });
 
@@ -275,7 +277,7 @@ test("system agent service uses managed track when selected and never silently f
   ensureStorageSpace(home);
   const owner = acquireStorageOwner(join(home, "agent-runtime"));
   try {
-    initializeMemoryForgetting({ homeDirectory: home, storageOwner: owner, assertCurrent() {} });
+    prepareMemoryHome(home, owner);
   } finally {
     owner.release();
   }

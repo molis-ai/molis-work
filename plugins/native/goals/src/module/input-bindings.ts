@@ -1,9 +1,9 @@
-import { libraryPartition } from "./library-partition.js";
+import { libraryPartition } from "./command-support.js";
 import { goalErrors } from "./errors.js";
 import type { GoalInputBindingRecord, GoalInputBindingsApi } from "../contract/goals.js";
 import type { ContextAccess, ContextLedgerApi } from "@molis-ai/molis-work-contracts/modules/context-ledger";
 import type { GoalsSqliteDatabase } from "./repository.js";
-import { feedItemRef, goalRef, isFeedItemRef, isGoalRef } from "../ledger-refs.js";
+import { feedItemRef, goalRef, isFeedItemRef, isGoalRef } from "../plugin-ports.js";
 
 type BindingRow = GoalInputBindingRecord & { source_edge_key: string | null };
 
@@ -32,7 +32,7 @@ export class GoalInputBindings implements GoalInputBindingsApi {
 
   register(input: GoalInputBindingRecord): void {
     if (!this.db.prepare("SELECT 1 FROM goals WHERE goal_id = ?").get(input.goal_id)) {
-      throw goalErrors["goals.not_found"]("输入绑定的 Goal 不属于这个 Project");
+      throw goalErrors["goals.not_found"]("Goal not found in project", { key: "goals.error.not-found" });
     }
     this.db.transaction(() => {
       const edgeKey = this.recordSource(input);
@@ -85,7 +85,7 @@ export class GoalInputBindings implements GoalInputBindingsApi {
     if (!input.source_edge_key) return input.source_ref;
     const edge = this.ledger.query.get(this.access(libraryPartition(this.db)), input.source_edge_key);
     if (!edge || edge.type !== "goal.input" || !isGoalRef(edge.source, input.goal_id) || !isFeedItemRef(edge.target)) {
-      throw goalErrors["goals.goal.input_source_missing"]("输入确认记录的来源关系缺失或不匹配");
+      throw goalErrors["goals.goal.input_source_missing"]("Goal input has a missing or mismatched source edge", { key: "common.error.invalid" });
     }
     return `feed-item:${edge.target.id}`;
   }

@@ -1,4 +1,4 @@
-import { roleDisplayKeys } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import { roleDisplayKeys, SKILL_DISPLAY_FIELDS, skillDisplayKey, type PluginMethodDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { PromptDefinition, PromptPlaceText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { promptHash } from "@molis-ai/molis-work-service-prompts";
 import type { TextArg, TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -7,10 +7,35 @@ import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { listArg, createTextReader, localeMessageArguments, textArgs, tryOwnedTextRef } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { workbenchDisplayReader, workbenchPlatformText, type AgentDisplayModel as DisplayModel } from "../ui-text-provider.js";
 
+export type SkillDisplayWords = Pick<PluginMethodDeclaration, (typeof SKILL_DISPLAY_FIELDS)[number]>;
+
 interface DisplaySource { reader: PluginTextReader; namespace: string; source: AgentDefinitionSource }
 
 // Only the current trusted construction binds these objects. JSON declarations and user edits carry no marker.
 const sources = new WeakMap<object, DisplaySource>();
+
+/** Lookup a zero-argument localized string from selected/fallback packs. */
+function plainMessage(selected: ReturnType<PluginTextReader["pack"]> | null, fallback: ReturnType<PluginTextReader["pack"]>, key: string): string | undefined {
+  const message = selected?.messages[key] ?? fallback?.messages[key];
+  return typeof message === "string" && localeMessageArguments(message).length === 0 ? message : undefined;
+}
+
+/**
+ * The caller supplies the reader for this exact registration or verified package. Optional keys only project fields it declares. The keys
+ * start with the prefix the reader carries (its Manifest's), installed or only previewed alike.
+ */
+export function skillDisplayWords(declaration: PluginMethodDeclaration, reader: PluginTextReader | null, locale: string | null): SkillDisplayWords {
+  if (!reader) return declaration;
+  const selected = locale === null ? null : reader.pack(locale);
+  const fallback = reader.pack(reader.default);
+  const projected: SkillDisplayWords = { ...declaration };
+  for (const field of SKILL_DISPLAY_FIELDS) {
+    if (declaration[field] === undefined) continue;
+    const message = plainMessage(selected, fallback, skillDisplayKey(reader.textOwner.prefix, declaration.skill_id, field));
+    if (message !== undefined) projected[field] = message;
+  }
+  return projected;
+}
 
 /**
  * Says whose words a declaration's rows are read in. Each prompt also takes its owner's default-language words along as the fallback of its
@@ -45,22 +70,31 @@ function sameSource(a: AgentDefinitionSource, b: AgentDefinitionSource): boolean
 }
 
 const ASSISTANT_ROLES = {
+  "assistant-arrange": { name: "workbench.agent-assistant-role.assistant-arrange.name", purpose: "workbench.agent-assistant-role.assistant-arrange.purpose" },
   "assistant-delegated": { name: "workbench.agent-assistant-role.assistant-delegated.name", purpose: "workbench.agent-assistant-role.assistant-delegated.purpose" },
   "assistant-report": { name: "workbench.agent-assistant-role.assistant-report.name", purpose: "workbench.agent-assistant-role.assistant-report.purpose" },
+  "assistant-scheduled": { name: "workbench.agent-assistant-role.assistant-scheduled.name", purpose: "workbench.agent-assistant-role.assistant-scheduled.purpose" },
   assistant: { name: "workbench.agent-assistant-role.assistant.name", purpose: "workbench.agent-assistant-role.assistant.purpose" },
   "thread-reply": { name: "workbench.agent-assistant-role.thread-reply.name", purpose: "workbench.agent-assistant-role.thread-reply.purpose" },
 } as const;
 
+const PLUGIN_STUDIO_ROLES = {
+  "plugin-builder": { name: "workbench.agent-plugin-studio-role.plugin-builder.name", purpose: "workbench.agent-plugin-studio-role.plugin-builder.purpose" },
+  "plugin-reviewer": { name: "workbench.agent-plugin-studio-role.plugin-reviewer.name", purpose: "workbench.agent-plugin-studio-role.plugin-reviewer.purpose" },
+} as const;
+
 function words(source: DisplaySource, id: string, original: { name: string; purpose?: string }, locale?: string): Record<string, string> {
   const { reader, namespace } = source, selected = locale ? reader.pack(locale) : null, fallback = reader.pack(reader.default);
-  const role = namespace ? (namespace === "assistant" ? ASSISTANT_ROLES[id as keyof typeof ASSISTANT_ROLES] : undefined)
+  const role = namespace
+    ? namespace === "assistant" ? ASSISTANT_ROLES[id as keyof typeof ASSISTANT_ROLES]
+      : namespace === "plugin-studio" ? PLUGIN_STUDIO_ROLES[id as keyof typeof PLUGIN_STUDIO_ROLES]
+        : undefined
     : roleDisplayKeys(reader.textOwner.prefix, id);
   const result = { ...original };
   if (!role) return result;
   for (const field of Object.keys(original) as (keyof typeof original)[]) {
-    const key = role[field];
-    const message = selected?.messages[key] ?? fallback?.messages[key];
-    if (typeof message === "string" && localeMessageArguments(message).length === 0) result[field] = message;
+    const message = plainMessage(selected, fallback, role[field]);
+    if (message !== undefined) result[field] = message;
   }
   return result;
 }
@@ -143,26 +177,30 @@ export function promptWords(owner: AgentDefinitionRegistration, prompt: PromptDe
 }
 
 const SOURCE_TITLES: Readonly<Record<string, string>> = {
-  onboarding: "workbench.agent-onboarding.source-title",
   memory: "workbench.agent-memory.source-title",
   contextual: "workbench.agent-contextual.source-title",
   knowledge: "workbench.agent-knowledge.source-title",
   skills: "workbench.agent-skills.source-title",
   sessions: "workbench.agent-sessions.source-title",
-  automation: "workbench.agent-automation.source-title",
+  automation: "workbench.agent-automation.source-title", calendar: "workbench.agent-calendar.source-title",
   "agent-host": "workbench.agent-agent-host.source-title",
   assistant: "workbench.agent-assistant.source-title",
   "team-ai": "workbench.agent-team-ai.source-title",
+  "judgment-rules": "workbench.agent-judgment-rules.source-title",
+  characters: "workbench.agent-characters.source-title",
+  evaluation: "workbench.agent-evaluation.source-title",
+  projects: "workbench.agent-projects.source-title",
+  computer: "workbench.agent-computer.source-title",
+  "plugin-studio": "workbench.provider.plugin-studio",
 } as const;
 
 /** A platform owner's own name (`source.title`) in the reader's language: its `agent-<module>.source-title` words; a plugin's, or one without words, as registered. */
 export function agentSourceTitle(owner: AgentDefinitionRegistration, locale?: string): string {
   const source = [...owner.roles, ...owner.prompts].map(row => sources.get(row)).find(row => row && sameSource(row.source, owner.source));
-  if (!source?.namespace) return owner.source.title;
-  const { reader, namespace } = source, key = SOURCE_TITLES[namespace];
+  const key = source?.namespace ? SOURCE_TITLES[source.namespace] : owner.source.kind === "system" ? SOURCE_TITLES[owner.source.module] : undefined;
   if (!key) return owner.source.title;
-  const message = (locale ? reader.pack(locale)?.messages[key] : undefined) ?? reader.pack(reader.default)?.messages[key];
-  return typeof message === "string" && localeMessageArguments(message).length === 0 ? message : owner.source.title;
+  const reader = source?.namespace ? source.reader : workbenchPlatformText;
+  return plainMessage(locale ? reader.pack(locale) : null, reader.pack(reader.default), key) ?? owner.source.title;
 }
 
 export function displayAgentRole(role: AgentRoleView, model: DisplayModel): AgentRoleView {

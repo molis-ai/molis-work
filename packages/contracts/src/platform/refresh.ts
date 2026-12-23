@@ -1,5 +1,5 @@
-import { ActionError } from "./action-errors.js";
-import type { ActionSubject } from "./action-subject.js";
+import { ActionError } from "./action-errors-and-client.js";
+import type { ActionSubject } from "./action-types-meta.js";
 
 /**
  * The surfaces plugins opt into with a refresh policy (specs/slimming-and-unified-permissions S01..S22). Host bindings, Manifest
@@ -23,7 +23,7 @@ export type AggregateTopic = NonNullable<PluginContributionPoint["topic"]>;
 /** "self" reaches this plugin's views in the calling partition. Other topics name one view or the plugin's slice of an aggregate. */
 export type InvalidateTopic = "self" | AggregateTopic | `view:${string}`;
 
-const AGGREGATE_TOPICS: ReadonlySet<string> = new Set(PLUGIN_CONTRIBUTION_POINTS.flatMap(point => point.topic ? [point.topic] : []));
+const AGGREGATE_TOPICS: ReadonlySet<string> = /* @__PURE__ */ new Set(PLUGIN_CONTRIBUTION_POINTS.flatMap(point => point.topic ? [point.topic] : []));
 
 /** The one recognizer for topics, shared by the Host, the shell and the SDK's Manifest reader. */
 export function isInvalidateTopic(value: unknown): value is InvalidateTopic {
@@ -109,7 +109,7 @@ export const OMITTED_SCHEMA = { type: "integer", minimum: 1 } as const;
 /** A positive safe integer. The owner supplies the default and can accept a different size on the next page. */
 export function pageSize(value: unknown, defaultSize: number): number {
   const size = value === undefined ? defaultSize : value;
-  if (typeof size !== "number" || !Number.isSafeInteger(size) || size < 1) throw new ActionError("actions.input_invalid", "page_size");
+  if (typeof size !== "number" || !Number.isSafeInteger(size) || size < 1) throw new ActionError("actions.input_invalid", "Invalid page_size", { text_key: "common.error.invalid" });
   return size;
 }
 
@@ -136,7 +136,7 @@ export function collectPagesSync<T>(
     for (const item of page.items) items.push(item);
     if (page.next_cursor === null) return items;
     if (typeof page.next_cursor !== "string" || !page.next_cursor || seen.has(page.next_cursor)) {
-      throw new ActionError("actions.output_invalid", "next_cursor");
+      throw new ActionError("actions.output_invalid", "Invalid next_cursor", { text_key: "common.error.internal" });
     }
     seen.add(page.next_cursor);
     cursor = page.next_cursor;

@@ -109,7 +109,7 @@ test("official MCP process uses the shared Host registry and durable writes with
     const scopeCancelled = new Promise<void>(resolve => { cancelled = resolve; });
     const scopeFinished = new Promise<void>(resolve => { finished = resolve; });
     barrier = new Promise<void>(resolve => { release = resolve; });
-    const scopedCall = assert.rejects(formal.callTool(name, { text: "old connection" }), /连接已变化/);
+    const scopedCall = assert.rejects(formal.callTool(name, { text: "old connection" }), { code: "actions.conflict", text_key: "workbench.mcp-access.error.rediscover" });
     await scopeEntered; formal.runtimeConnection = null;
     await scopeCancelled; release!(); await Promise.all([scopedCall, scopeFinished]);
     barrier = undefined; finished = undefined; await formal.close();
@@ -168,7 +168,7 @@ test("gateway never retries an uncertain invocation or follows a credential-bear
   const caller: ActionCallContext = { actor_id: "fixture", project_id: null, audience: "mcp", principal: { kind: "mcp_client", client_id: "fixture" }, permissions: [] };
   try {
     await client.discover(caller);
-    await assert.rejects(client.invoke(caller, save, { text: "once" }), { code: "actions.delivery_unknown" });
+    await assert.rejects(client.invoke(caller, save, { text: "once" }), { code: "actions.delivery_unknown", text_key: "common.error.outcome-unknown", recovery: "check_result" });
     assert.equal(invocations, 1);
     redirect = true;
     await assert.rejects(client.discover(caller), { code: "actions.service_unavailable" });
@@ -232,7 +232,7 @@ test("gateway: a reply that never completes leaves an invocation unknown, and a 
     await client.discover(caller);
     state.mode = "garbled";
     await assert.rejects(client.discover(caller), { code: "actions.service_unavailable" });
-    await assert.rejects(client.invoke(caller, save, { text: "c" }), { code: "actions.delivery_unknown" });
+    await assert.rejects(client.invoke(caller, save, { text: "c" }), { code: "actions.delivery_unknown", text_key: "common.error.outcome-unknown", recovery: "check_result" });
   } finally { await stop(); }
 });
 
@@ -241,7 +241,7 @@ test("gateway: an answer that is not a JSON object leaves an invocation unknown,
   try {
     await client.discover(caller);
     state.mode = "array";
-    await assert.rejects(client.invoke(caller, save, { text: "d" }), { code: "actions.delivery_unknown" });
+    await assert.rejects(client.invoke(caller, save, { text: "d" }), { code: "actions.delivery_unknown", text_key: "common.error.outcome-unknown", recovery: "check_result" });
     await assert.rejects(client.discover(caller), { code: "actions.service_unavailable" });
   } finally { await stop(); }
 });

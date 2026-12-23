@@ -1,4 +1,5 @@
 // RAC-2810: the platform Artifact HTTP composition reads Manifest file declarations at its current path.
+import { declarationRefusal } from "./fixtures/declaration-manifest.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { defineArtifactContinueAction, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
@@ -52,12 +53,12 @@ test("RAC-418: the Manifest check refuses a file declaration that cannot work", 
   };
   parsePluginManifest(withFile({ extensions: [".md"], stored_text: true }));
   for (const bad of [{ extensions: [] }, { extensions: ["md"] }, { extensions: [".MD"] }, { extensions: [".md", ".md"] }, { extensions: [".md"], stored_text: "yes" }, { extensions: [".md"], mime: "x" }, "md", null]) {
-    assert.throws(() => parsePluginManifest(withFile(bad)), Error, JSON.stringify(bad));
+    assert.throws(() => parsePluginManifest(withFile(bad)), { code: "plugin.declaration_invalid" }, JSON.stringify(bad));
   }
   // A 成果 type no longer says who continues from it or which files: a type that still does is refused and told where it goes now.
   for (const field of ["file", "continue"] as const) for (const side of ["consumes", "produces"] as const) {
     const manifest = structuredClone(pagesManifest);
     (manifest.artifacts[side][0]! as Record<string, unknown>)[field] = field === "file" ? { extensions: [".md"] } : { capability_id: "pages.artifacts.continue" };
-    assert.throws(() => parsePluginManifest(manifest), new RegExp(`不再声明 ${field}：「从这一版继续」写在继续动作的 intake 上`), side + " " + field);
+    assert.throws(() => parsePluginManifest(manifest), declarationRefusal(new RegExp(`不再声明 ${field}：「从这一版继续」写在继续动作的 intake 上`)), side + " " + field);
   }
 });

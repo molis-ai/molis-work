@@ -117,7 +117,12 @@ fn login_header<'a>(req: &PersonalHttpRequest<'a>) -> Result<Option<&'a str>, St
     }
 }
 
-fn idempotency_key() -> Result<String, String> {
+/// This Home's native session credential, which the Host made for the desktop shell alone.
+pub(crate) fn native_session() -> Result<String, String> {
+    read_token("native-session-token")
+}
+
+pub(crate) fn idempotency_key() -> Result<String, String> {
     let time = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_err(|_| text(words::FOLDER_FILES_SYSTEM_CLOCK_ISNT_VALID).to_string())?
@@ -189,7 +194,7 @@ pub(crate) async fn personal_account_request(
     let url = account_url(&path, &method)?;
     let target = format_request_target(&url);
     tauri::async_runtime::spawn_blocking(move || {
-        let native = read_token("native-session-token")?;
+        let native = native_session()?;
         let control = read_token("web-control-token")?;
         let host = crate::host_port::host();
         let origin = crate::host_port::origin();

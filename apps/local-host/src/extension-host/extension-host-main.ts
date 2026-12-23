@@ -12,10 +12,8 @@
  * Bundled alone into `dist/extension-host-process/extension-host.js`.
  */
 import { MessageChannel, Worker } from "node:worker_threads";
-import { startForwarderRelay } from "./forwarder-relay.js";
-import { sendError } from "./marshal.js";
-import type { FromExtensionHost, FromWorker, ToExtensionHost, WorkerStart } from "./protocol.js";
-import { deliver } from "./mailslot.js";
+import { deliver, sendError, type FromExtensionHost, type FromWorker, type ToExtensionHost, type WorkerStart } from "./marshal.js";
+import { startForwarderRelay } from "./network-forwarder.js";
 
 interface Running { readonly worker: Worker; readonly signal: SharedArrayBuffer; readonly mailslot: import("node:worker_threads").MessagePort }
 

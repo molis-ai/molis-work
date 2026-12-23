@@ -5,7 +5,7 @@ import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contra
 import { MATERIALS_PROVIDER_ID, materialsActions } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
-import { assertPinnedMaterialResult, pinnedMaterialRevisions, withPinnedKnowledgeRevision } from "@molis-ai/molis-work-service-agent-host";
+import { assertPinnedMaterialResult, pinnedMaterialRevisions, withPinnedKnowledgeRevision } from "@molis-ai/molis-work-service-agent-host/testing";
 import { KnowledgeOrganizer, KnowledgeService, knowledgeCatalog, locateSections, type KnowledgeLocateDraftInput, openKnowledgeCards } from "@molis-ai/molis-work-service-knowledge";
 import { person, referenceOwners } from "./fixtures/reference-owners.js";
 import { knowledgeWorkspace } from "./fixtures/knowledge-workspace.js";
@@ -30,7 +30,7 @@ test("S-41 a caller who may not read a kind neither finds nor reads it", async t
   assert.deepEqual([...new Set(found.cards.map(card => card.subject.kind))], ["page"], "no goal card for a caller who cannot read goals");
   await assert.rejects(() => f.knowledge.read(pagesOnly, { subject: { kind: "goal", id: "g1" } }), (error: unknown) => error instanceof ActionError && error.code.startsWith("actions."),
     "the read is refused with the directory's own code");
-  await assert.rejects(() => f.knowledge.outline(pagesOnly, { subject: { kind: "goal", id: "g1" } }), (error: unknown) => error instanceof ActionError);
+  await assert.rejects(() => f.knowledge.outline(pagesOnly, { subject: { kind: "goal", id: "g1" } }), (error: unknown) => error instanceof ActionError && (error.code.startsWith("actions.") || error.code.startsWith("knowledge.")));
   const grep = await f.knowledge.grep(pagesOnly, { pattern: "试用", subjects: [{ kind: "goal", id: "g1" }] });
   assert.deepEqual([grep.matches.length, grep.unread.map(item => item.subject.id)], [0, ["g1"]]);
 });
@@ -39,7 +39,7 @@ test("S-41 another project's piece is not read from this project", async t => {
   const f = await fixture(t);
   const access = f.access(agent("a"));
   assert.ok(!(await f.knowledge.search(access, { query: "B 项目" })).cards.some(card => card.subject.id === "gb"));
-  await assert.rejects(() => f.knowledge.read(access, { subject: { kind: "goal", id: "gb" } }), (error: unknown) => error instanceof ActionError);
+  await assert.rejects(() => f.knowledge.read(access, { subject: { kind: "goal", id: "gb" } }), (error: unknown) => error instanceof ActionError && (error.code.startsWith("actions.") || error.code.startsWith("knowledge.")));
 });
 
 test("S-41 a caller without a project is refused before anything is read", async t => {
@@ -80,8 +80,8 @@ test("S-41 PMAT-03 a card found by its own words, listed, or grepped across the 
 test("S-41 PMAT-13 the linked folder is read only with the caller's own grant, never through a link out of it or a climbing path, never from another project", async t => {
   const f = await knowledgeWorkspace(t);
   const ungranted = f.access(f.agent([]));
-  await assert.rejects(() => f.knowledge.glob(ungranted, { pattern: "**/*" }), (error: unknown) => error instanceof ActionError);
-  await assert.rejects(() => f.knowledge.read(ungranted, { subject: { kind: "workspace_file", id: "ws1:README.md" } }), (error: unknown) => error instanceof ActionError);
+  await assert.rejects(() => f.knowledge.glob(ungranted, { pattern: "**/*" }), (error: unknown) => error instanceof ActionError && (error.code.startsWith("actions.") || error.code.startsWith("knowledge.")));
+  await assert.rejects(() => f.knowledge.read(ungranted, { subject: { kind: "workspace_file", id: "ws1:README.md" } }), (error: unknown) => error instanceof ActionError && (error.code.startsWith("actions.") || error.code.startsWith("knowledge.")));
   const access = f.access(f.agent());
   const all = await f.knowledge.glob(access, { pattern: "**/*" });
   assert.ok(all.files.length > 0 && !all.files.some(file => file.path.startsWith("linked")), "a link out of the folder is not walked");

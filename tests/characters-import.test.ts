@@ -1,3 +1,4 @@
+import "./fixtures/host-provisions-source.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import assert from "node:assert/strict";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -127,6 +128,7 @@ test("manual import excludes credentials and dependencies, and reports unreadabl
   const { home, discover } = fixture(t), root = join(home, "custom"), skill = join(root, "skills/safe");
   put(join(root, "AGENTS.md"), "safe"); put(join(skill, "SKILL.md"), "Read references.");
   put(join(skill, ".env"), "PRIVATE"); put(join(skill, "node_modules/pkg/file.md"), "DEPENDENCY");
+  put(join(skill, ".config/gcloud/access_tokens.txt"), "PRIVATE");
   const clean = discover.discover({ runtime_id: "codex", config_root: root })[0]!;
   assert.deepEqual(clean.snapshot.skills[0]!.files.map(file => file.path), ["SKILL.md"]);
   assert.equal(clean.snapshot.skills[0]!.incomplete, undefined, "intentionally excluded files do not make a skill incomplete");
@@ -143,12 +145,14 @@ test("manual import excludes credentials and dependencies, and reports unreadabl
   assert.ok(candidate.warnings.some(warning => warning.includes("leak.txt")));
   const refusal = candidate.warnings.find(warning => warning.includes("too-big.txt"));
   assert.ok(refusal?.includes(String(CHARACTER_IMPORT_LIMITS.fileBytes)), "the reason identifies the buffer's byte limit");
-  assert.throws(() => discover.discover({ config_root: root }), { code: "characters.invalid" }); assert.throws(() => discover.discover({ runtime_id: "codex", config_root: "relative" }), { code: "characters.invalid" });
+  assert.throws(() => discover.discover({ config_root: root }), { code: "characters.invalid", text_key: "workbench.characters.choose-before-config" });
+  assert.throws(() => discover.discover({ runtime_id: "codex", config_root: "relative" }), { code: "characters.invalid", text_key: "workbench.characters.error.config-folder" });
   const snapshot = candidate.snapshot;
   assert.throws(() => parseCharacterImportSnapshot({ ...snapshot, rules: [{ ...snapshot.rules[0], content: oversized }] }),
-    error => error instanceof Error && error.message.includes(String(CHARACTER_IMPORT_LIMITS.fileBytes)));
+    { code: "characters.invalid", text_key: "workbench.characters.error.file-limit", text_args: { limit: CHARACTER_IMPORT_LIMITS.fileBytes } });
   for (const path of ["../outside", "/absolute", "foo/../../outside", "C:\\secret", "foo//bar"]) {
-    assert.throws(() => parseCharacterImportSnapshot({ ...snapshot, skills: [{ ...snapshot.skills[0], files: [{ path, encoding: "utf8", content: "malicious" }] }] }), { message: /安全的相对路径/ });
+    assert.throws(() => parseCharacterImportSnapshot({ ...snapshot, skills: [{ ...snapshot.skills[0], files: [{ path, encoding: "utf8", content: "malicious" }] }] }),
+      { code: "characters.invalid", text_key: "workbench.characters.error.resource-path" });
   }
 });
 

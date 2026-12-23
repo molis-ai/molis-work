@@ -1,50 +1,12 @@
-import type { DeclaredPageRouteMatch } from "@molis-ai/molis-work-plugin-sdk";
-import { GOALS_PLUGIN_ID } from "./identity.js";
-import type { TreeErrorCode } from "./goal-tree-errors.js";
+import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
+import type { TreeErrorCode } from "./goal-tree-submission.js";
 
 /** Goals' own code for a Goal this project does not have: a read that answers it says the record is gone, a bare 404 (a route) does not. */
 export const GOAL_NOT_FOUND = "goals.not_found" satisfies TreeErrorCode;
 
 export type GoalDocumentCollection = "current" | "archive" | "trash";
 
-/** A match of Goals' own declared routes (`GOALS_PAGE_ROUTES`), or null for anyone else's. */
-function ownMatch(match: DeclaredPageRouteMatch | null): DeclaredPageRouteMatch | null {
-  return match && match.plugin_id === GOALS_PLUGIN_ID ? match : null;
-}
-
-export type GoalsReadRoute =
-  | { kind: "refresh"; collection: GoalDocumentCollection; goal_id?: string; projection?: "collection" }
-  | { kind: "momentum"; collection: "current" | "archive"; goal_id: string }
-  | { kind: "document"; collection: GoalDocumentCollection; goal_id: string };
 export interface GoalsRouteError { status: 400 | 404; error: string; code?: typeof GOAL_NOT_FOUND }
-
-/** What the Host's match of a fragment route (`board-refresh`, `board-momentum`, `goal-document`) asks for, or the refusal; null when it is another route. */
-export function goalsReadRouteOf(declared: DeclaredPageRouteMatch | null): { route: GoalsReadRoute } | GoalsRouteError | null {
-  const match = ownMatch(declared);
-  const refresh = match?.route_id === "board-refresh", momentum = match?.route_id === "board-momentum", document = match?.route_id === "goal-document";
-  if (!match || !(refresh || momentum || document)) return null;
-  if (match.rejected) return document ? { status: 404, error: "Goal 内容不存在" } : { status: 400, error: "Goal 请求参数无效" };
-  const collection = match.params.view ?? "current";
-  if (momentum) {
-    if (collection !== "current" && collection !== "archive") return { status: 400, error: "Goal 推进态势集合无效" };
-    return { route: { kind: "momentum", collection, goal_id: match.params.goal_id?.trim() || "" } };
-  }
-  if (collection !== "current" && collection !== "archive" && collection !== "trash") return { status: 400, error: "Goal 正文集合无效" };
-  if (refresh) {
-    const projection = match.params.projection;
-    if (projection !== undefined && projection !== "collection") return { status: 400, error: "Goal 请求参数无效" };
-    return { route: { kind: "refresh", collection, goal_id: match.params.goal_id?.trim() || undefined,
-      ...(projection ? { projection } : {}) } };
-  }
-  return { route: { kind: "document", collection, goal_id: match.params.goal_id ?? "" } };
-}
-
-export function goalsReadRouteNotFound(route: GoalsReadRoute): string {
-  switch (route.kind) {
-    case "momentum": return "Goal 推进态势不存在";
-    default: return `找不到这个 Goal: ${route.goal_id}`;
-  }
-}
 
 export interface GoalsPageRoute { collection: GoalDocumentCollection; goal_id?: string }
 export interface GoalsPageCollections<TItem extends { goal: { goal_id: string } } = { goal: { goal_id: string } }> {
@@ -77,18 +39,7 @@ export function resolveGoalsPageCollection(route: GoalsPageRoute, view: GoalsPag
   const archiveView = !trashView && (route.collection === "archive" || requestedArchived);
   const collection = trashView ? view.trashed_goals : archiveView ? view.archived_goals : view.goals;
   if (goalId && !collection.some(item => item.goal.goal_id === goalId)) {
-    return { status: 404, error: `找不到这个 Goal: ${goalId}` };
+    return { status: 404, error: t.text("goals.error.not-found") };
   }
   return { route: { ...route, collection: trashView ? "trash" : archiveView ? "archive" : "current" } };
-}
-
-const PAGE_ROUTE_COLLECTIONS: Readonly<Record<string, GoalDocumentCollection>> = { "project-page": "current", "goal-page": "current", "archive-page": "archive", "archive-goal-page": "archive", "trash-page": "trash", "trash-goal-page": "trash" };
-
-/** What the Host's match of a page route (the project, archive and trash pages and a Goal's page in each) asks for, or the refusal; null when it is another route. */
-export function goalsPageRouteOf(declared: DeclaredPageRouteMatch | null): { route: GoalsPageRoute } | GoalsRouteError | null {
-  const match = ownMatch(declared);
-  const collection = match ? PAGE_ROUTE_COLLECTIONS[match.route_id] : undefined;
-  if (!match || !collection) return null;
-  if (match.rejected) return { status: 404, error: "Goal 页面不存在" };
-  return { route: match.params.goal_id === undefined ? { collection } : { collection, goal_id: match.params.goal_id } };
 }

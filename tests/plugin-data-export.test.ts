@@ -6,7 +6,7 @@ import { mkdir, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { imagesManifest } from "@molis-ai/molis-work-plugin-images";
-import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionClient, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionClient, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
   PLUGIN_DATA_EXPORT_FORMAT, PLUGIN_DATA_EXPORT_PERMISSION, PLUGIN_PACKAGE_FILES, pluginDataActions,
   type PluginDataExportResult, type PluginDataSectionDeclaration, type PluginManifest, type PluginPackageBundle,
@@ -42,7 +42,7 @@ export default {
     const services = context.services;
     return { views: [], actions: [
       { capability_id: ADD, version: 1, handle: async (caller, input) => {
-        await services.database.transaction(caller.beforeEffect, tx => { tx.run("INSERT INTO tp_items(label) VALUES (?)", [input.label]); tx.run("INSERT INTO sample_replica_notes VALUES (9007199254740993, '9007199254740993', X'0102')", []); });
+        await services.database.transaction(tx => { tx.run("INSERT INTO tp_items(label) VALUES (?)", [input.label]); tx.run("INSERT INTO sample_replica_notes VALUES (9007199254740993, '9007199254740993', X'0102')", []); });
         if (input.fileBase64) await services.ownerFiles.write(writer => { writer.mkdir("notes"); writer.writeFile("notes/hello.txt", bytesOf(input.fileBase64), "create"); });
         return true;
       } },
@@ -175,18 +175,19 @@ test("Audit #7 plugins.data.sections and plugins.data.export serve built-in and 
   assert.equal(wholeItems?.rows.length, 5006, "P2-10: the row written before and all 5005 written now");
 
   // Project-only plugin without project_id is refused; unknown plugin_id is refused; Home-scoped Shelf owner_files refused under project scope.
+  const refusal = (code: string, key: string) => (error: unknown) => error instanceof ActionError && error.code === code && error.text_key === key;
   assert.ok(listed.sections.some(section => section.plugin_id === "system.shelf" && section.scope === "home"), "P1-2: Shelf sections are home-scoped");
   await assert.rejects(
     projectClient.invoke(projectCaller, ref(pluginDataActions.export), { plugin_id: "system.shelf", project_id: projectA.project_id }),
-    refused("actions.scope_mismatch"),
+    refusal("actions.scope_mismatch", "workbench.plugin-data.error.shared-data"),
   );
   await assert.rejects(
     homeClient.invoke(homeCaller, ref(pluginDataActions.export), { plugin_id: CODING_PLUGIN_ID }),
-    refused("host.plugin_data_project_required"),
+    refusal("host.plugin_data_project_required", "workbench.plugin-data.error.project-required"),
   );
   await assert.rejects(
     homeClient.invoke(homeCaller, ref(pluginDataActions.export), { plugin_id: "05886b24-0ec3-48a5-b7c3-708cee407978" }),
-    refused("host.plugin_data_not_found"),
+    refusal("host.plugin_data_not_found", "workbench.plugin-data.error.plugin-not-found"),
   );
 });
 
@@ -229,4 +230,17 @@ test("UPP-06 B2R-06 Images data export reads owner files only from the requested
   await rm(join(home.home, "storage-space.json"), { force: true });
   await assert.rejects(client.invoke(caller, ref(pluginDataActions.export),
     { plugin_id: imagesManifest.plugin_uuid, project_id: project.project_id }), { code: "actions.forbidden" });
+
+  // PR-01: direct local person check rejects judgment_use and non-human principals even with audience: "user".
+  for (const [label, extra] of [
+    ["judgment_use", { judgment_use: { use_id: "s1" } }],
+    ["system principal", { principal: { kind: "system", subsystem: "scheduler" } }],
+    ["plugin principal", { principal: { kind: "plugin", plugin_uuid: imagesManifest.plugin_uuid } }],
+  ] as const) {
+    await assert.rejects(
+      client.invoke({ ...caller, ...extra } as ActionCallContext, ref(pluginDataActions.sections), {}),
+      { code: "actions.forbidden" },
+      label,
+    );
+  }
 });

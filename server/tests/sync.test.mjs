@@ -172,3 +172,192 @@ test('trigger-maintained references, shared quota categories and account-scoped 
     assert.equal(sql.prepare("SELECT count(*) AS n FROM sync_receipts WHERE space=? AND expires_at IS NULL").get(space(user)).n, 2);
   }
 });
+
+test('BL-mr21-personal-purge-finalize: real Rust Worker exposes server_purged_at on changes/current/round and personal sync pull finalizes expired recycled projects', async t => {
+  const { existsSync, mkdtempSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { DatabaseSync } = await import('node:sqlite');
+  const { ensureStorageSpace, personalStorageSpace } = await import('@molis-ai/molis-work-storage');
+  const { openMolisWorkProjectCatalog } = await import('@molis-ai/molis-work-app-desktop');
+  const { ProjectDeletionService, createPersonalSync, createWebCatalogAccess, projectCatalogSyncSelection } = await import('@molis-ai/molis-work-app-local-host');
+  const { syncNamespace } = await import('@molis-ai/molis-work-module-sync-replication');
+
+  const cloud = await openWorker(async (input, init) => {
+    const req = new Request(input, init);
+    const user = req.headers.get('Authorization')?.slice(7);
+    if (!['alice', 'bob'].includes(user)) return Response.json({ error: 'invalid' }, { status: 401 });
+    return Response.json({ data: { user: { issuer: origin, userId: user }, session: { applicationId: 'work' } } });
+  }, origin, 'work');
+  t.after(cloud.close);
+
+  const root = mkdtempSync(join(tmpdir(), 'molis-purge-finalize-worker-'));
+  const previous = { origin: process.env.MOLIS_WORK_SYNC_ORIGIN, local: process.env.MOLIS_WORK_SYNC_LOCAL };
+  process.env.MOLIS_WORK_SYNC_ORIGIN = 'https://sync.example.test';
+  delete process.env.MOLIS_WORK_SYNC_LOCAL;
+  t.after(() => {
+    rmSync(root, { recursive: true, force: true });
+    for (const [k, v] of [['MOLIS_WORK_SYNC_ORIGIN', previous.origin], ['MOLIS_WORK_SYNC_LOCAL', previous.local]]) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  });
+
+  const requestedPaths = [];
+  t.mock.method(globalThis, 'fetch', (input, init) => {
+    const url = new URL(String(input));
+    requestedPaths.push(url.pathname + url.search);
+    return cloud.request(String(input), init ?? {});
+  });
+
+  const aliceSpace = personalStorageSpace(origin, 'work', 'alice');
+  const homes = ['device-a', 'device-b', 'device-c'].map(name => {
+    const home = join(root, name);
+    ensureStorageSpace(home, aliceSpace);
+    return home;
+  });
+  const check = () => {};
+  const lease = {
+    userId: 'alice',
+    applicationId: 'work',
+    authOrigin: origin,
+    signal: new AbortController().signal,
+    assertCurrent: check,
+    accessToken: async () => 'alice',
+  };
+  const devices = await Promise.all(homes.map(async home => {
+    const access = createWebCatalogAccess(home, openMolisWorkProjectCatalog);
+    await access.warm();
+    const deletion = new ProjectDeletionService(access.withCatalog, {
+      isPanelAlive: () => false,
+      isProjectBusy: () => false,
+      async releaseProject() {},
+    });
+    const sync = await createPersonalSync(home, aliceSpace, lease, access.withCatalog, check, undefined, deletion, access.read);
+    assert.ok(sync);
+    return { home, access, deletion, sync };
+  }));
+  t.after(async () => {
+    for (const dev of devices) {
+      dev.sync.close();
+      await dev.access.close();
+    }
+  });
+
+  const [devA, devB, devC] = devices;
+  const catalogNs = syncNamespace(projectCatalogSyncSelection);
+
+  const expiring = await devA.access.withCatalog({ homeDirectory: devA.home }, c =>
+    c.createProject({ display_name: '待过期清理项目', actor_id: 'alice' }));
+  const activeSibling = await devA.access.withCatalog({ homeDirectory: devA.home }, c =>
+    c.createProject({ display_name: '保留中的活动项目', actor_id: 'alice' }));
+
+  await devA.sync.save({ ...devA.sync.policy(), selections: [projectCatalogSyncSelection] });
+  await devA.sync.run();
+  await devB.sync.run();
+  await devC.sync.run();
+  for (const dev of devices) assert.equal(dev.sync.status().error, null);
+
+  // Recycle `expiring` on Device A; sync Device A and Device B (both now hold recycled=1 and cursor >= tombstone.revision).
+  // Leave Device C offline so Device C pulls the already-purged tombstone directly via GET /v1/changes?after=....
+  await devA.deletion.changeRecycled(devA.home, {
+    project_id: expiring.project_id,
+    recycled: true,
+    actor_id: 'alice',
+    operation_id: 'recycle-expiring',
+  }, check);
+  await devA.sync.run();
+  await devB.sync.run();
+  assert.equal(devA.sync.status().error, null);
+  assert.equal(devB.sync.status().error, null);
+
+  // Before 30-day expiry: no purgedCount on /v1/round, no server_purged_at on /v1/changes or /v1/changes?key=.
+  const roundBefore = await (await cloud.request('https://sync.example.test/v1/round', { headers: { authorization: 'Bearer alice' } })).json();
+  assert.equal(roundBefore.heads[0].purgedCount, undefined);
+  const currentBefore = await (await cloud.request(
+    'https://sync.example.test/v1/changes?' + new URLSearchParams({ namespace: catalogNs, key: expiring.project_id }),
+    { headers: { authorization: 'Bearer alice' } },
+  )).json();
+  assert.equal(currentBefore.event.value, null);
+  assert.equal(currentBefore.event.server_purged_at, undefined);
+
+  // Idle round before expiry makes only one /v1/round call and does NOT finalize the recycled project.
+  const callsBeforeIdle = requestedPaths.length;
+  await devA.sync.run();
+  assert.deepEqual(requestedPaths.slice(callsBeforeIdle), ['/v1/round']);
+  await devA.access.withCatalog({ homeDirectory: devA.home }, c => {
+    assert.equal(c.recycle.isRecycled(expiring.project_id), true);
+  });
+
+  // Age tombstone past 30 days on server and run /v1/maintenance.
+  cloud.sql.prepare('UPDATE sync_heads SET deleted_at=unixepoch()*1000-? WHERE space=? AND namespace=? AND key=?')
+    .run(31 * 86400000, aliceSpace.spaceId, catalogNs, expiring.project_id);
+  const maint = await cloud.request('https://sync.example.test/v1/maintenance', {
+    method: 'POST',
+    headers: { authorization: 'Bearer alice', 'content-type': 'application/json' },
+    body: '{}',
+  });
+  assert.equal(maint.status, 200);
+
+  // Server now exposes purgedCount=1 on /v1/round and server_purged_at on both /v1/changes?after= and /v1/changes?key=.
+  const roundAfter = await (await cloud.request('https://sync.example.test/v1/round', { headers: { authorization: 'Bearer alice' } })).json();
+  assert.equal(roundAfter.heads[0].purgedCount, 1);
+  const pageAfter = await (await cloud.request(
+    'https://sync.example.test/v1/changes?' + new URLSearchParams({ namespace: catalogNs, after: '0' }),
+    { headers: { authorization: 'Bearer alice' } },
+  )).json();
+  const purgedPageEvent = pageAfter.events.find(e => e.key === expiring.project_id && e.value === null);
+  assert.ok(purgedPageEvent && Number.isSafeInteger(purgedPageEvent.server_purged_at) && purgedPageEvent.server_purged_at > 0);
+  const currentAfter = await (await cloud.request(
+    'https://sync.example.test/v1/changes?' + new URLSearchParams({ namespace: catalogNs, key: expiring.project_id }),
+    { headers: { authorization: 'Bearer alice' } },
+  )).json();
+  assert.equal(currentAfter.event.server_purged_at, purgedPageEvent.server_purged_at);
+  const activeCurrent = await (await cloud.request(
+    'https://sync.example.test/v1/changes?' + new URLSearchParams({ namespace: catalogNs, key: activeSibling.project_id }),
+    { headers: { authorization: 'Bearer alice' } },
+  )).json();
+  assert.equal(activeCurrent.event.server_purged_at, undefined);
+  // Cross-account isolation on personal /v1/changes?key=.
+  const bobRead = await cloud.request(
+    'https://sync.example.test/v1/changes?' + new URLSearchParams({ namespace: catalogNs, key: expiring.project_id }),
+    { headers: { authorization: 'Bearer bob' } },
+  );
+  assert.equal(bobRead.status, 403);
+
+  // Device A (already recycled at cursor >= tombstone), Device B (already recycled), and Device C (offline before tombstone) all finalize cleanly.
+  const devPaths = await Promise.all(devices.map(dev =>
+    dev.access.withCatalog({ homeDirectory: dev.home }, c => c.recycle.isRecycled(expiring.project_id)
+      ? c.recycle.inspect(expiring.project_id).database_path
+      : c.getProject(expiring.project_id).database_path)));
+  for (const [index, dev] of devices.entries()) {
+    await dev.sync.run();
+    assert.equal(dev.sync.status().error, null, `device ${index} finalized cleanly`);
+    assert.equal(existsSync(devPaths[index]), false, `device ${index} deleted project directory`);
+    await dev.access.withCatalog({ homeDirectory: dev.home }, c => {
+      assert.equal(c.recycle.isRecycled(expiring.project_id), false);
+      assert.equal(c.listProjects().some(p => p.project_id === expiring.project_id), false);
+      assert.equal(c.getProject(activeSibling.project_id).display_name, '保留中的活动项目');
+      const deletions = c.listProjectDeletions();
+      assert.equal(deletions.length, 1);
+      assert.equal(deletions[0].project_id, expiring.project_id);
+      assert.equal(deletions[0].actor_id, 'alice');
+      assert.equal(deletions[0].cleanup_state, 'complete');
+    });
+    const db = new DatabaseSync(join(dev.home, 'projects', 'catalog.db'), { readOnly: true });
+    try {
+      const restored = db.prepare("SELECT COUNT(*) AS n FROM project_events WHERE project_id=? AND type='project.restored'").get(expiring.project_id);
+      assert.equal(restored.n, 0, `device ${index} never emitted project.restored`);
+      const echo = db.prepare('SELECT COUNT(*) AS n FROM project_catalog_replica_changes WHERE key=?').get(expiring.project_id);
+      assert.equal(echo.n, 0, `device ${index} never queued a catalog sync echo`);
+    } finally {
+      db.close();
+    }
+  }
+
+  // Subsequent idle round on settled Device A uses only 1 /v1/round request and writes no duplicate receipts.
+  const callsAfterSettled = requestedPaths.length;
+  await devA.sync.run();
+  assert.equal(devA.sync.status().error, null);
+  assert.deepEqual(requestedPaths.slice(callsAfterSettled), ['/v1/round']);
+});

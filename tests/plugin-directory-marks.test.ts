@@ -1,7 +1,7 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { BUILTIN_PLUGIN_REGISTRY, PLATFORM_PLUGIN_REGISTRATIONS, builtinMarketDirectory, installHostUiText, runningPluginDirectory, type DirectorySource } from "@molis-ai/molis-work-app-local-host";
+import { BUILTIN_PLUGIN_REGISTRY, PREINSTALLED_LIST, pagePluginDirectory, installHostUiText, runningPluginDirectory, type DirectorySource } from "@molis-ai/molis-work-app-local-host";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { projectPluginRevisionAt } from "./fixtures/project-plugin-settings.js";
 
@@ -12,8 +12,8 @@ installHostUiText();
 // page only reads them, and what the page sends back is never read as one of them.
 
 test("RAC-711 the Host marks each built-in from its own registration: what it brings along, and 常开 only from what this Home agreed to", () => {
-  const market = builtinMarketDirectory();
-  assert.deepEqual(market.map(entry => entry.plugin_id), PLATFORM_PLUGIN_REGISTRATIONS.map(entry => entry.manifest.plugin_uuid), "every built-in, in the registration's order");
+  const market = pagePluginDirectory();
+  assert.deepEqual(market.map(entry => entry.plugin_id), PREINSTALLED_LIST.map(entry => entry.manifest.plugin_uuid), "every built-in, in the registration's order");
   assert.ok(market.every(entry => !Object.hasOwn(entry, "personal")), "the market exposes the current member contract");
   for (const entry of market) {
     const companions = BUILTIN_PLUGIN_REGISTRY.companions(entry.plugin_id);
@@ -25,7 +25,7 @@ test("RAC-711 the Host marks each built-in from its own registration: what it br
 
 test("RAC-711 a running plugin can use a build-owned directory key and its relationships only with the build's own Manifest", () => {
   // Feed is a built-in that brings Inbox along (no built-in is personal since batch 108): the mark a running copy may carry.
-  const feed = PLATFORM_PLUGIN_REGISTRATIONS.find(entry => entry.manifest.plugin_uuid === builtinPluginUuid("feed"))!;
+  const feed = PREINSTALLED_LIST.find(entry => entry.manifest.plugin_uuid === builtinPluginUuid("feed"))!;
   const manifests = new Map<string, ReturnType<DirectorySource["manifest"]>>([
     [feed.manifest.plugin_uuid, feed.manifest],
     ["36c0caec-8f06-4e7a-b6a8-e3842d06334e", { plugin_uuid: "36c0caec-8f06-4e7a-b6a8-e3842d06334e", name: "Notes", publisher: { publisher_id: "Example" }, ui: { views: [] } } as ReturnType<DirectorySource["manifest"]>],

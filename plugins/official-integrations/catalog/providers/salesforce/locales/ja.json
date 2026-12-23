@@ -18,16 +18,17 @@
     "salesforce.credential.instance-url": "インスタンスURL",
     "salesforce.credential.access-token": "アクセストークン",
     "salesforce.guide.cli-link": "Salesforce CLI のログインを見る",
-    "salesforce.guide.cli-note": "Salesforce CLI で組織にログインしてデータを照会できますが、Molis Work はローカルの組織認証を読み取りません。",
     "salesforce.guide.mcp-connected-note": "Hosted MCP は企業設定や Flex Credits の消費が必要な場合があります。",
     "salesforce.guide.mcp-link": "Salesforce Hosted MCP を見る",
-    "salesforce.guide.mcp-note": "Hosted MCP は企業設定や Flex Credits の消費が必要な場合があります。Molis Work ではまだ接続していません。",
     "salesforce.guide.oauth-link": "Salesforce OAuth を見る",
     "salesforce.guide.token-note": "Salesforce のインスタンス URL とアクセストークンを入力してください。",
     "salesforce.oauth.login-origin": "Salesforce ログイン URL",
     "salesforce.setup.view-salesforce-connected-app-guide": "Salesforce Connected App ガイドを見る",
     "salesforce.permission.network.reason": "Salesforce のレコードを検索し、確認を得てレコードを作成・更新します",
     "salesforce.permission.connections.reason": "選択したアカウントでソースの更新を読み取り、リクエストした操作を実行します",
-    "salesforce.permission.secret.reason": "安全に保存された Salesforce の接続資格情報を使用します"
+    "salesforce.permission.secret.reason": "安全に保存された Salesforce の接続資格情報を使用します",
+    "salesforce.does.things": "CRM レコード",
+    "salesforce.does.writes": "レコードの追加と変更",
+    "salesforce.does.watches": "レコードの更新"
   }
 }

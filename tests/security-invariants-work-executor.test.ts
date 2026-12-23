@@ -10,7 +10,7 @@ import { LOCAL_PERSON_ACTOR_ID, type ActionExecutionContext } from "@molis-ai/mo
 import { definePlugin } from "@molis-ai/molis-work-plugin-sdk";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
-import { answeringEndingReviews } from "./fixtures/ending-review.js";
+import { answeringTitles } from "./fixtures/background-calls.js";
 import { savedText } from "./fixtures/assistant-saved-text.js";
 import { EXECUTOR_MODES, roleDefinitions, roleOfCapability } from "./fixtures/work-executor-fake.js";
 import { grantPartitionFixture } from "./fixtures/home-runtime.js";
@@ -74,7 +74,7 @@ test("S-51 a follow-up scheduled before its executor plugin is revoked, or the p
   const reference = molisWorkHostProjectReference({ databasePath: created.database_path, projectId: created.project_id });
   const executor = executorPlugin();
   const local = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, pluginFixtures: { project: [executor.definition] } });
-  const modelEndpoint = await loopbackModel(t, answeringEndingReviews(() => reply(), async () => reply()));
+  const modelEndpoint = await loopbackModel(t, answeringTitles(() => reply(), async () => reply()));
   const reviews = new AgentReviewQueue({ permissions: testPermissionService() }), agents = new AgentHost({ prompts: declaredPrompts, reviews });
   const adapter = await createPrologueNodeAdapter({ permissions: reviews.permissions, boardPermission: sameProjectBoards, app: { appId: "1344c4be-2dad-45a9-ad4b-c4eef2a75704", appVersion: "1.0.0" },
     storageRoot: join(home, "sdk"), reviewQueue: reviews,
@@ -101,7 +101,7 @@ test("S-51 a follow-up scheduled before its executor plugin is revoked, or the p
     await service.dispatcher.handover(sent.work.work_id, { to: { kind: "plugin", plugin_id: EXECUTOR_ID } });
     assert.ok(executor.handled.includes("session.open"), "the work's session is opened with the executor plugin");
     const ranOnce = async (label: string) => {
-      const standing = await service.followUps.save({ work_id: sent.work.work_id, text: label, at: new Date(Date.now() + 1200).toISOString(), repeat: "daily", label, time_zone: "UTC" });
+      const standing = await service.followUps.save({ work_id: sent.work.work_id, text: label, at: new Date(Date.now() + 1200).toISOString(), label, time_zone: "UTC" });
       return { standing, ran: () => until(() => service.followUps.list(sent.work.work_id).find(row => row.followup_id === standing.followup_id)?.last?.due_at === standing.next_at) };
     };
 

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { goalsRenderers, testGoalUi as test, withGoalLocale } from "./goals-page-mount.js";
-import { type GoalsFactorsPrimitives } from "@molis-ai/molis-work-plugin-goals";
+import { type GoalsFactorsPrimitives } from "@molis-ai/molis-work-plugin-goals/page";
 import { icon, renderStateRing, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 const escapeHtml = (value: string) => value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");

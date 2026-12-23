@@ -1,8 +1,7 @@
 import { arraySchema, objectSchema, serviceAction, type ServiceCall } from "@molis-ai/molis-work-plugin-sdk";
 import type { ServiceActions } from "../../service-actions.js";
-import { authAndRateFailures, cursor, deliverMutation, segment, str } from "../action-helpers.js";
+import { authAndRateFailures, cursor, deliverMutation, idReceiptSchema as receipt, nonNegativeIntSchema as count, segment, str } from "../action-helpers.js";
 
-const count = { type: "integer", minimum: 0 } as const;
 const issue = objectSchema({ number: count, title: str, html_url: str, state: str });
 const results = objectSchema({ items: arraySchema(issue), total_count: count, incomplete_results: { type: "boolean" } });
 
@@ -23,13 +22,13 @@ async function find(query: string, { request, cursor }: ServiceCall) {
 const search = serviceAction("github.issue.search", {
   title: "Search issues", description: "Search GitHub issues visible to the selected account.",
   title_text: { key: "github.issue.search" }, description_text: { key: "github.issue.description" },
-  account, effect: "read", input: searchInput, output: searchOutput,
+  account, effect: "read", finds: true, input: searchInput, output: searchOutput,
 }, ({ query }, call) => find(query + " is:issue", call));
 
 const pulls = serviceAction("github.pull.search", {
   title: "GitHub · Search pull requests", description: "Search GitHub pull requests visible to this account.",
   title_text: { key: "github.pull.search" }, description_text: { key: "github.pull.search.help" },
-  account, effect: "read", input: searchInput, output: searchOutput,
+  account, effect: "read", finds: true, input: searchInput, output: searchOutput,
 }, ({ query }, call) => find(query + " is:pr", call));
 
 const repo = { owner: segment, repository: segment };
@@ -67,7 +66,6 @@ const readFile = serviceAction("github.file.read", {
 });
 
 const send = { method: "POST", path: "/graphql", definite_failures: authAndRateFailures } as const;
-const receipt = objectSchema({ id: str });
 const response = objectSchema({ data: objectSchema({ result: objectSchema({ record: receipt }) }) });
 
 const deliver = deliverMutation(send.path, response, data => data.data.result.record.id);
@@ -93,7 +91,7 @@ const postComment = serviceAction("github.issue.comment", {
 }, deliver);
 
 const close = { method: "PATCH", path: "/repos/{owner}/{repository}/issues/{number}",
-  definite_failures: { ...authAndRateFailures, "404": "not_found", "422": "invalid" } } as const;
+  definite_failures: { ...authAndRateFailures, 404: "not_found", 422: "invalid" } } as const;
 const closeIssue = serviceAction("github.issue.close", {
   title: "GitHub · Close issue", description: "Close a GitHub issue by repository and issue number.",
   title_text: { key: "github.issue.close" }, description_text: { key: "github.issue.close.help" },

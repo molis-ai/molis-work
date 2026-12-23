@@ -17,10 +17,10 @@ import { installHostUiText, LocalHost } from "@molis-ai/molis-work-app-local-hos
 import { AssistantStore } from "@molis-ai/molis-work-app-local-host";
 import { AssistantService } from "@molis-ai/molis-work-app-local-host";
 import { assistantRoundActions } from "@molis-ai/molis-work-app-local-host";
-import { checkLanding, landingMaterials } from "../apps/local-host/dist/assistant/assistant-landing.js";
-import { MATERIAL_PART_UNITS } from "../apps/local-host/dist/assistant/assistant-material-parts.js";
+import { checkLanding, landingMaterials } from "../apps/local-host/dist/assistant/assistant-external-sessions.js";
+import { MATERIAL_PART_UNITS } from "../apps/local-host/dist/assistant/assistant-external-sessions.js";
 import { roundMaterial, roundParts } from "./fixtures/round-parts.js";
-import { endingReviewReply } from "./fixtures/ending-review.js";
+import { titleReply } from "./fixtures/background-calls.js";
 import { pagePack } from "./fixtures/page-text.js";
 import { createTextReader } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
@@ -69,8 +69,8 @@ async function fixture(t: import("node:test").TestContext, script: Array<(body: 
   const project = { project_id: "project", storage_key: "memory:project" };
   const bump = (id: string, text: string, expected?: number) => {
     const current = notes.get(id);
-    if (!current) throw new ActionError("notes.not_found", "没有这条笔记");
-    if (expected !== undefined && expected !== current.version) throw new ActionError("notes.conflict", "笔记已改变");
+    if (!current) throw new ActionError("notes.not_found", "没有这条笔记", { text_key: "" });
+    if (expected !== undefined && expected !== current.version) throw new ActionError("notes.conflict", "笔记已改变", { text_key: "" });
     const value = { text, version: current.version + 1 };
     notes.set(id, value);
     return { note: { id, ...value } };
@@ -81,7 +81,7 @@ async function fixture(t: import("node:test").TestContext, script: Array<(body: 
       { ...update, handle(_c, input) { const value = input as { id: string; text: string; expected_version?: number }; return bump(value.id, value.text, value.expected_version); } },
       { ...subject, handle(_c, input) {
         const id = (input as { subject_id: string }).subject_id, value = notes.get(id);
-        if (!value) throw new ActionError("notes.not_found", "没有这条笔记");
+        if (!value) throw new ActionError("notes.not_found", "没有这条笔记", { text_key: "" });
         return subjectContext({ subject: { kind: "note", id }, revision: String(value.version), title: value.text.slice(0, 20), content: value.text, open: { surface: NOTES_PLUGIN_ID, id } });
       } },
     ] });
@@ -89,9 +89,8 @@ async function fixture(t: import("node:test").TestContext, script: Array<(body: 
   let turn = 0;
   const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
     const raw = typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array);
-    // A round that only suggested is reviewed once (D-61 / D18): the review is answered "nothing found" and spends no scripted turn.
-    const review = endingReviewReply(raw);
-    if (review !== undefined) return reply(undefined, review);
+    const title = titleReply(raw);
+    if (title !== undefined) return reply(undefined, title);
     const body = JSON.parse(raw);
     requests.push(body);
     return (script[turn++] ?? (() => reply()))(body);
@@ -297,24 +296,22 @@ test("an object the person moved to another project is named where it went, not 
   } finally { await f.close(); }
 });
 
-test("a subject reader may live in the Home, and one declared with the schema before `open` is still accepted", async () => {
-  const { SUBJECT_CONTEXT_INPUT_SCHEMA, SUBJECT_CONTEXT_OUTPUT_SCHEMA, SUBJECT_CONTEXT_OUTPUT_SCHEMA_WITHOUT_OPEN } = await import("@molis-ai/molis-work-contracts/platform/actions");
+test("a subject reader may live in the Home and accept schema extensions without breaking the protocol", async () => {
+  const { SUBJECT_CONTEXT_INPUT_SCHEMA, SUBJECT_CONTEXT_OUTPUT_SCHEMA } = await import("@molis-ai/molis-work-contracts/platform/actions");
   const { inspectActionDeclarations } = await import("@molis-ai/molis-work-plugin-sdk");
   const home = defineSubjectContextAction("fixture.calendar.subject.read", "calendar_item", "日历事项", ["calendar:read"], "home");
   assert.equal(home.action.scope, "home");
   assert.deepEqual(inspectActionDeclarations([home], undefined), []);
-  const older = { ...subject, action: { ...subject.action, output_schema: SUBJECT_CONTEXT_OUTPUT_SCHEMA_WITHOUT_OPEN } };
-  assert.deepEqual(inspectActionDeclarations([older], undefined), []);
   // SLIM-20-L1-ci: fields may extend the protocol, but a caller can use the shared input alone and rely on the nested result.
   const input = { ...SUBJECT_CONTEXT_INPUT_SCHEMA, properties: { ...SUBJECT_CONTEXT_INPUT_SCHEMA.properties, style: { type: "string", maxLength: 15 } } };
   const result = { ...SUBJECT_CONTEXT_OUTPUT_SCHEMA, properties: { ...SUBJECT_CONTEXT_OUTPUT_SCHEMA.properties, rating: { type: "number" } } };
   const check = (input_schema: object, output_schema: object) => inspectActionDeclarations([{ ...subject, action: { ...subject.action, input_schema, output_schema } }], undefined);
   assert.deepEqual(check(input, result), []);
-  assert.match(check({ ...input, required: ["subject_id", "style"] }, result).join(), /对象上下文协议/u);
+  assert.match(check({ ...input, required: ["subject_id", "style"] }, result).join(), /subject context v1 input\/output contract/);
   // The page position is the shared cursor (`{ cursor, page_size }`): redeclaring it with another type leaves the protocol.
-  assert.match(check({ ...input, properties: { ...input.properties, cursor: { type: "number" } } }, result).join(), /对象上下文协议/u);
+  assert.match(check({ ...input, properties: { ...input.properties, cursor: { type: "number" } } }, result).join(), /subject context v1 input\/output contract/);
   const malformedSubject = { ...result.properties.subject, properties: { ...result.properties.subject.properties, id: { type: "number" } } };
-  assert.match(check(input, { ...result, properties: { ...result.properties, subject: malformedSubject } }).join(), /对象上下文协议/u);
+  assert.match(check(input, { ...result, properties: { ...result.properties, subject: malformedSubject } }).join(), /subject context v1 input\/output contract/);
   const wrong = { ...subject, action: { ...subject.action, output_schema: { type: "object" } } };
   assert.equal(inspectActionDeclarations([wrong], undefined).length, 1);
 });

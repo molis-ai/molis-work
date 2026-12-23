@@ -5,13 +5,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import { AssistantStore, DEMO_PROJECT_ID, HOST_CODE_OWNERS } from "@molis-ai/molis-work-app-local-host";
+import { AssistantStore, DEMO_PROJECT_ID, isPreinstalledDefinition } from "@molis-ai/molis-work-app-local-host";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
-import { ownsDefinition } from "@molis-ai/molis-work-plugin-runtime";
 import { codingSessions, noEffect } from "./fixtures/coding-sessions.js";
 import { extractFencedMaterials } from "./fixtures/fenced-materials.js";
 import { setServiceSwitch } from "./fixtures/runtime-grants.js";
+import { inspectMemoryForgetting } from "./fixtures/memory-forgetting.js";
+import { untilSetup } from "./fixtures/connector-assistant-model.js";
 
 test("A4-M binding: Coding accepts one execution identity and retains it after a competing first binding and reopen", async t => {
   const home = await mkdtemp(join(tmpdir(), "molis-session-binding-coding-"));
@@ -57,7 +58,7 @@ test("A4-M binding: Assistant's own session is single-assignment without freezin
 test("global Assistant memory settings redirect only the person's work to its stored partition", async t => {
   const f = await serveHomeRuntime(t), personal = await f.personal(), project = await f.project("Atlas");
   const store = f.host.assistantStore!();
-  const get = (id: string, credential = f.token) => fetch(f.origin + "/settings/memory?" + new URLSearchParams({
+  const get = (id: string, credential: string = f.token) => fetch(f.origin + "/settings/memory?" + new URLSearchParams({
     memory_session_kind: "assistant", memory_session_id: id, project: "ignored",
   }), { redirect: "manual", headers: { "x-molis-work-control-token": credential } });
   for (const space of [personal, project]) {
@@ -178,7 +179,6 @@ test("A4-M global selected-remove and scope-clear retain their existing person s
   };
   const { ensureSystemAgentService } = await import("@molis-ai/molis-work-app-local-host");
   const { LOCAL_PERSON_ACTOR_ID } = await import("@molis-ai/molis-work-contracts/platform/actions");
-  const { inspectMemoryForgetting } = await import("@molis-ai/molis-work-service-memory");
   const raw = ensureSystemAgentService(f.host, f.home).agentHost.adapter("prologue").memory!.withCaller({ actor_id: LOCAL_PERSON_ACTOR_ID,
     project_id: project, person: true, consumer: "ui", current_scene: "common", purpose: "management" });
   const rows = () => raw.list("project", project);
@@ -255,13 +255,13 @@ test("bound single remove replays the same complete HTTP body, refuses other Ses
   assert.equal(noVersion.status, 200, JSON.stringify(noVersion.body)); assert.deepEqual(noVersion.body, first.body);
 });
 
-for (const failure of ["accepted-before-sdk-cleanup", "ledger-closed-before-response"] as const)
+for (const failure of ["accepted-before-sdk-cleanup", "record-not-written"] as const)
 test(`bound single remove resumes ${failure} after reopening without forgotten revision authority`, async t => {
   const { memoryServiceHome, observeMemoryBackend } = await import("./fixtures/memory-service-home.js");
   const { MemoryService } = await import("@molis-ai/molis-work-service-memory");
   const { LOCAL_PERSON_ACTOR_ID } = await import("@molis-ai/molis-work-contracts/platform/actions");
   const f = await memoryServiceHome(t, { projects: ["project-a"] }), base = await f.open();
-  const session = await f.adapter().createSession({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "coding", workspace: "none", role_id: "coding", title: failure });
+  const session = await f.adapter().createSession({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "coding", role_id: "coding", title: failure });
   const who: import("@molis-ai/molis-work-service-memory").MemoryCaller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", consumer: "ui", person: true, current_scene: "coding", purpose: "management", session_id: session.session_id,
     operation_id: "original-bound-remove", memory_session: { session, current_scene: "coding", target: { kind: "coding", id: "business", project_id: "project-a", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", provider_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" } } };
   const saved = (await base.write({ ...who, operation_id: "seed" }, { scope: "project", text: `Only original fixed ${failure}`, kind: "preference", classification: { scenes: ["coding"], lifecycle: "session" } })).memory!;
@@ -271,10 +271,11 @@ test(`bound single remove resumes ${failure} after reopening without forgotten r
   } }));
   const save = f.ledger().saveChange.bind(f.ledger());
   t.mock.method(f.ledger(), "saveChange", (...args: Parameters<typeof save>) => { save(...args);
-    if (failure === "ledger-closed-before-response" && args[0].kind === "removed" && fault) { fault = false; throw new Error("committed ledger response lost"); }
+    if (failure === "record-not-written" && args[0].kind === "removed" && fault) { fault = false; throw new Error("the last line could not be written"); }
   });
   const service = new MemoryService({ ledger: f.ledger(), backend });
-  await assert.rejects(service.change(who, request), failure === "accepted-before-sdk-cleanup" ? { code: "memory.unavailable" } : { message: "committed ledger response lost" }); assert.equal(fault, false);
+  await assert.rejects(service.change(who, request), { code: "memory.unavailable" }); assert.equal(fault, false);
+  assert.equal(f.ledger().removed(saved.memory_id), false, "the removal and the line saying so are one commit");
   assert.equal(f.ledger().forgetting.read().decisions.length, 1); assert.deepEqual(f.ledger().revisions(saved.memory_id), []);
   await f.close(); const reopened = await f.open();
   const result = await reopened.change(who, request); assert.equal(result.memory, null);
@@ -284,11 +285,11 @@ test(`bound single remove resumes ${failure} after reopening without forgotten r
   await assert.rejects(reopened.change({ ...who, memory_session: { ...who.memory_session!, target: { ...who.memory_session!.target, id: "other-business" } } }, request), { code: "memory.conflict" });
 });
 
-test("accepted bound removal is discoverable on its bound page and the reopened Home can globally continue only its explicit original request", { timeout: 60_000 }, async t => {
+test("accepted bound removal is discoverable on its bound page, the reopened Home finishes it, and only its original request is answered again", { timeout: 60_000 }, async t => {
   const { codingProductHost } = await import("./fixtures/coding-product-host.js"), { cogniaModelResponse } = await import("./fixtures/cognia-model-response.js");
   const { ensureSystemAgentService, MolisWorkLocalHost, workspaceRefFor } = await import("@molis-ai/molis-work-app-local-host");
   const { withMolisWorkProjectCatalog } = await import("@molis-ai/molis-work-app-desktop"), { createSingleHomeTestWebServer } = await import("./fixtures/local-web-core.js");
-  const { inspectMemoryForgetting } = await import("@molis-ai/molis-work-service-memory"), { LocalHostHttpClient } = await import("@molis-ai/molis-work-test-kit/local-host-http");
+  const { LocalHostHttpClient } = await import("@molis-ai/molis-work-test-kit/local-host-http");
   const f = await codingProductHost(t, () => cogniaModelResponse("已完成。")), project = f.project.project_id, coding = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";
   const created = await f.call<{ session: { session_id: string } }>(project, coding + "/sessions", { title: "Discover original removal after reopening" });
   const id = created.body.session.session_id, base = `/api/memory/sessions/coding/4195638c-0ef3-4d89-9f95-e97baad5e8c8/${id}`;
@@ -325,11 +326,9 @@ test("accepted bound removal is discoverable on its bound page and the reopened 
     const response = await fetch(web.origin + path, { headers: { accept: "application/json", origin: web.origin, "x-molis-work-control-token": token } });
     assert.equal(response.status, 200, path); return await response.json() as T;
   };
-  const pending = await read<{ items: Array<{ kind: string; operation_id: string; request?: unknown }> }>(prefix + "/api/memory/operations?scope=project");
-  const item = pending.items.find(one => one.operation_id === body.operation_id)!; assert.equal(item.kind, "remove"); assert.deepEqual(item.request, { action: "remove", memory_id: memory.memory_id, expected_version: memory.version });
-  const fixed = { ...(item.request as object), operation_id: item.operation_id };
-  const continued = await web.post<{ memory: unknown }>(prefix + "/api/memory/change", fixed); assert.equal(continued.memory, null);
-  assert.equal((await read<{ items: unknown[] }>(prefix + "/api/memory/operations?scope=project")).items.length, 0);
+  // Nobody asks again: the Host carries on with the accepted removal once the store is there, as the person and under the original operation.
+  await untilSetup(async () => (await read<{ items: unknown[] }>(prefix + "/api/memory/operations?scope=project")).items.length === 0 || undefined, "the accepted removal is finished after the restart");
+  const continued = await web.post<{ memory: unknown }>(prefix + "/api/memory/change", body); assert.equal(continued.memory, null);
   assert.deepEqual((await web.post<{ memory: unknown }>(prefix + base + "/change", body)).memory, null);
   // Only the original request continues: the same operation cannot change its action. The version it saw is only what it observed
   // (decision 88 / D6), so without one it replays the result.
@@ -398,9 +397,9 @@ test("BL-memory-shared-scene-session-binding dual plugins sharing coding scene d
   const altArtifactRead = (enabled: boolean) => setServiceSwitch(f.host.permissions!.service, ALT_CODER_PLUGIN_ID, project, "artifact:read", enabled);
   await altArtifactRead(true);
   const altProviderId = alt.providerId(project)!;
-  // Alt Coder is the test's own object, not code the Host owns; like every in-process installation it answers as its plugin id
-  // (`resolveActionProviderId`), which no shipped plugin can share (`assertInstallIdentity`).
-  assert.equal(ownsDefinition(HOST_CODE_OWNERS, alt.definition), false, "the Host does not own the fixture");
+  // Alt Coder is the test's own object, not a package the release preinstalls; like every in-process installation it answers as its plugin
+  // id (`resolveActionProviderId`), which no preinstalled plugin can share (`assertInstallIdentity`).
+  assert.equal(isPreinstalledDefinition(alt.definition), false, "the fixture is not the release's");
   assert.equal(altProviderId, ALT_CODER_PLUGIN_ID, "an in-process fixture registers under its plugin id");
 
   // 1. Memory formation + source session reading in BOTH plugins sharing `memory_scene: "coding"`, using the EXACT SAME business session_id!

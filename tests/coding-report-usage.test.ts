@@ -5,8 +5,8 @@ import test from "node:test";
 import {
   renderCodingReport as drawCodingReport,
   renderCodingUsage as drawCodingUsage,
-  type CodingUiPrimitives,
-} from "@molis-ai/molis-work-plugin-coding";
+} from "../plugins/native/coding/dist/browser/cards.js";
+import type { CodingUiPrimitives } from "../plugins/native/coding/dist/page/session-rows.js";
 
 const renderCodingReport: typeof drawCodingReport = (...args) => withPageText("zh", ["coding"], () => drawCodingReport(...args));
 const renderCodingUsage: typeof drawCodingUsage = (...args) => withPageText("zh", ["coding"], () => drawCodingUsage(...args));

@@ -9,7 +9,6 @@ import { grantMcpAction } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { codingProductHost, type CodingProviderRequest } from "./fixtures/coding-product-host.js";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { memorySelectionAnswer } from "./fixtures/memory-selection-answer.js";
-import { endingReviewAnswer } from "./fixtures/ending-review.js";
 
 type Request = CodingProviderRequest & { tools?: Array<{ name: string; description?: string }> };
 const body = { A: "BODY_NEVER_IN_TOOL_A", B: "BODY_NEVER_IN_TOOL_B" };
@@ -23,8 +22,7 @@ test("two live Coding Runs expand explicit reads into their own Context, with bo
   t.after(() => release.resolve());
   const seen: Record<"A" | "B", Request[]> = { A: [], B: [] };
   const f = await codingProductHost(t, async given => {
-    const request = given as Request, review = endingReviewAnswer(request, () => []);
-    if (review !== undefined) return cogniaScriptedResponse(undefined, review);
+    const request = given as Request;
     const selection = memorySelectionAnswer(request);
     if (selection) return cogniaScriptedResponse({ name: "submit_answer", input: { positions: [] } });
     const key = JSON.stringify(request.messages).includes("C1_RUN_A") ? "A" : "B", turns = seen[key]; turns.push(request);

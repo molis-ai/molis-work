@@ -3,7 +3,7 @@ import { chmod, mkdir, mkdtemp, readdir, rm, stat, symlink, writeFile } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { createPrologueImageIntake, takeImagesIn } from "@molis-ai/molis-work-service-agent-host";
+import { createPrologueImageIntake, takeImagesIn } from "@molis-ai/molis-work-service-agent-host/testing";
 
 const pixel = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l9sAAAAASUVORK5CYII=", "base64");
 /** The most one resource may hold in these runtimes: far above the one-pixel picture. */
@@ -62,23 +62,23 @@ test("a picture whose bytes were not read, or that the runtime does not take as 
   try {
     const { runtime, seen } = fakeRuntime();
     const port = { images: createPrologueImageIntake(runtime as never, join(home, "agent-runtime"), ITEM_MAX) } as never;
-    await assert.rejects(takeImagesIn(port, [image("one"), image("two")], { images: [{ material_id: "one", bytes: pixel }] } as never), /图片「two\.png」没有读到/);
+    await assert.rejects(takeImagesIn(port, [image("one"), image("two")], { images: [{ material_id: "one", bytes: pixel }] } as never), { code: "agent.capability_unavailable", text_key: "workbench.prologue.error.image-unreadable", text_args: { title: "two.png" } });
     await new Promise(resolve => setImmediate(resolve));
     assert.deepEqual(seen.revoked, ["res-1"], "the one already taken in is let go");
 
     const other = fakeRuntime("application/pdf");
     const refusing = { images: createPrologueImageIntake(other.runtime as never, join(home, "agent-runtime"), ITEM_MAX) } as never;
-    await assert.rejects(takeImagesIn(refusing, [image("one")], { images: [{ material_id: "one", bytes: pixel }] } as never), /只能带 PNG、JPEG、GIF 或 WebP 图片/);
+    await assert.rejects(takeImagesIn(refusing, [image("one")], { images: [{ material_id: "one", bytes: pixel }] } as never), { code: "agent.capability_unavailable", text_key: "workbench.assistant-attachments.only-png-jpeg-gif-web-p-images-can" });
     assert.equal(other.seen.cancelled, 1);
     assert.equal(other.seen.published, 0);
-    await assert.rejects(takeImagesIn({} as never, [image("one")], { images: [{ material_id: "one", bytes: pixel }] } as never), /没有发给模型/);
+    await assert.rejects(takeImagesIn({} as never, [image("one")], { images: [{ material_id: "one", bytes: pixel }] } as never), { code: "agent.capability_unavailable", text_key: "workbench.prologue.error.image-unreadable", text_args: { title: "one.png" } });
   } finally { await rm(home, { recursive: true, force: true }); }
 });
 
 test("BLIND-20 when the runtime takes no more pictures, the round is refused with the reason told from the Host's own facts", async () => {
   const home = await mkdtemp(join(tmpdir(), "prologue-images-"));
   // What the person reads comes from the platform's one code-to-words table (coding-images-http shows it through Coding's /runs).
-  type Refusal = { code: string; details: { reason: string; image: string } };
+  type Refusal = { code: string; text_key: string; details: { reason: string; image: string } };
   try {
     // Work counts no pictures of its own: seven go in, and the eighth is the one the runtime refuses, each well within one resource's size.
     const { runtime, seen } = fakeRuntime("image/png", 8);
@@ -87,6 +87,7 @@ test("BLIND-20 when the runtime takes no more pictures, the round is refused wit
     const refusal = await takeImagesIn(port, wanted, { images: wanted.map(one => ({ material_id: one.material_id, bytes: pixel })) } as never).then(() => null, (error: unknown) => error);
     assert.ok(refusal, "the round is refused");
     const { code, details } = refusal as Refusal;
+    assert.equal((refusal as Refusal).text_key, "common.error.images-over-runtime-total");
     assert.equal(code, "agent.images_over_runtime_total", "a picture within one resource's size was refused for all the runtime already holds");
     assert.deepEqual(details, { reason: "Publishing this batch would pass the total resource capacity limit.", image: "p7.png" });
     await new Promise(resolve => setImmediate(resolve));
@@ -97,6 +98,7 @@ test("BLIND-20 when the runtime takes no more pictures, the round is refused wit
     const tight = { images: createPrologueImageIntake(small.runtime as never, join(home, "agent-runtime"), pixel.byteLength - 1) } as never;
     const big = await takeImagesIn(tight, [image("big")], { images: [{ material_id: "big", bytes: pixel }] } as never).then(() => null, (error: unknown) => error);
     assert.equal((big as Refusal).code, "agent.image_over_runtime_size");
+    assert.equal((big as Refusal).text_key, "common.error.image-over-runtime-size");
     assert.equal((big as Refusal).details.image, "big.png");
 
     // The pool's earlier words under the earlier code are not the pool being full: a picture within one resource's size
@@ -116,7 +118,7 @@ test("an intake directory already there is used only as this user's real directo
     const { runtime, seen } = fakeRuntime();
     const port = { images: createPrologueImageIntake(runtime as never, join(home, "agent-runtime"), ITEM_MAX) } as never;
     const one = () => takeImagesIn(port, [image("one")], { images: [{ material_id: "one", bytes: pixel }] } as never);
-    await assert.rejects(one(), /图片暂存目录不可用/);
+    await assert.rejects(one(), { code: "agent.capability_unavailable", text_key: "common.error.invalid" });
     assert.deepEqual([seen.authorized, seen.published, await readdir(elsewhere)], [[], 0, []], "nothing is authorized or written through the link");
 
     // The link replaced by a loose directory holding a crash's picture and a file of someone else's: the next picture tries again.

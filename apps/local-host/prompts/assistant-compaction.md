@@ -1,1 +1,1 @@
-For the ongoing work, retain object names, IDs and versions, materials used, what changed and the actual results. Preserve unsettled or still-running effects from stopped rounds, delegated work and its acceptance criteria, scheduled follow-ups, open questions and next steps.
+Trace dependencies across plugins using the objects and receipts involved. Distinguish proposed, approved, completed and still-running actions, especially after a stop. Name blocking approvals, scheduled follow-ups and delegated work, including who owns each result and what still needs acceptance.

@@ -3,8 +3,8 @@ import test from "node:test";
 import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
 import { defineWorkEventsAction, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type WorkEvent } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { MemoryItem } from "@molis-ai/molis-work-contracts/services/memory";
-import { createHomeEventReader, createHomeEventHandlers, homeEventActions, type HomeEventsResult } from "../apps/local-host/dist/home-event-actions.js";
-import { memoryWorkEvents } from "../apps/local-host/dist/memory/memory-work-events.js";
+import { createHomeEventReader, createHomeEventHandlers, homeEventActions, type HomeEventsResult } from "../apps/local-host/dist/home-actions.js";
+import { memoryWorkEvents } from "../apps/local-host/dist/memory/memory-plugin-scene.js";
 import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
 
 installHostUiText();
@@ -13,14 +13,14 @@ const caller: ActionCallContext = { actor_id: "person", principal: { kind: "huma
 
 test("BL-home-recent-coverage any source declares its own event types; old active, future and undeclared events remain off Recent", async () => {
   const query = defineWorkEventsAction("third-party.events", ["note"], "Notes", [], ["saved"]);
-  const event = (event_id: string, event_kind?: string, occurred_at = window.now): WorkEvent => ({ event_id, event_kind, occurred_at,
-    subject: { kind: "note", id: event_id }, title: event_id, summary: "", content: "", facts: [], placement: "active", category: "personal", needs_attention: false });
+  const event = (event_id: string, event_kind?: string, occurred_at = window.now): WorkEvent => ({ event_id, ...(event_kind ? { event_kind } : {}), occurred_at,
+    subject: { kind: "note", id: event_id }, title: event_id, summary: "", content: "", facts: [], placement: "active", category: "personal", needs_attention: false, open: null });
   const rig = createIsolatedPluginHarness({ defaultCaller: caller, plugins: [{ id: "example", actions: [{ ...query,
     provider: { provider_id: "example", plugin_id: "example", kind: "plugin", title: "Notes" }, availability: { available: true } }],
     invoke: () => ({ source: { surface: "notes", title: "Notes", icon: "note" }, events: [event("saved", "saved"), event("other", "other"), event("no-kind"),
       event("old", "saved", "2020-01-01T00:00:00Z"), event("future", "saved", "2026-12-10T00:00:00Z")] }) }] });
   const handler = createHomeEventHandlers(rig.actions, { capability_id: "no-recommendations" }).find(item => item.capability_id === homeEventActions.events.capability_id)!;
-  const result = await handler.handle(caller, window) as HomeEventsResult;
+  const result = await handler.handle({ ...caller, beforeEffect: async () => {} }, window) as HomeEventsResult;
   assert.deepEqual(result.events.filter(event => event.recent).map(event => event.event_id), ["saved"]);
   assert.equal(result.events.length, 5, "the work-line events are still available");
 });

@@ -4,7 +4,7 @@ import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
-import { MemoryService, MEMORY_GATE_RULE, type MemoryCaller, type MemoryProposal, initializeMemoryForgetting, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
+import { MemoryService, MEMORY_GATE_RULE, type MemoryCaller, type MemoryProposal, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { acquireStorageOwner, openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
 import { ASSISTANT_STORE_NAME, AssistantStore, memoryRuntimePolicy, memorySources, memoryExtractor, prologueMemoryBackend, type HostTextGeneration } from "@molis-ai/molis-work-app-local-host";
@@ -54,7 +54,7 @@ test("a wish said once is only suggested; a second independent original is kept 
   assert.deepEqual(first.map(item => item.outcome), ["candidate"], "once is not repeated: it waits for the person");
   const [waiting] = await service.candidates(person, { scope: "project" });
   assert.equal(waiting!.basis, "explicit");
-  assert.match(waiting!.hold_reason!, /只有一份原始表态/);
+  assert.match(waiting!.hold_reason!, /appeared in only one message/);
   assert.equal((await service.list(person)).items.length, 0, "nothing kept yet");
 
   // A different original input, with the same complete meaning. A work label alone is never evidence.
@@ -69,7 +69,7 @@ test("a wish said once is only suggested; a second independent original is kept 
   assert.deepEqual((await service.candidates(person, { scope: "project" })).map(item => [item.candidate_id, item.state]), [[waiting!.candidate_id, "pending"]], "the original single-source suggestion retains its real pending state");
   const [change] = (await service.changes(person, { scope: "project" }));
   assert.equal(change!.kind, "auto_kept");
-  assert.match(change!.reason!, /两份独立的本人原始表态/);
+  assert.match(change!.reason!, /Two independent statements from you/);
   assert.ok((await service.recall(inWork("work-3", "周报 10/7"), { query: "写周报" })).items.some(item => item.memory_id === kept!.memory_id));
 
   // Undo: gone from the store, never recalled again.
@@ -95,7 +95,7 @@ test("only once, only inferred, a background fact, words the person never said, 
   const factCandidate = (await service.candidates(person, { scope: "project" })).find(item => item.kind === "fact")!;
   const repeated = await learn(inWork("work-4", "预算"), { said: ["记住这个预算约束", fact.text], sources: [sources.add("budget-2", fact.text)], proposals: [{ ...fact, quote: fact.text, same_as: factCandidate.candidate_id }] });
   assert.equal(repeated[0]!.outcome, "candidate");
-  assert.match(repeated[0]!.reason, /背景事实以原资料为准/);
+  assert.match(repeated[0]!.reason, /Background facts follow their original source/);
   assert.equal((await service.list(person)).items.length, 0);
 
   // “Don't remember this”: nothing is formed at all.
@@ -118,12 +118,12 @@ test("an experience repeated in independent originals remains pending until the 
   const proposal = { text: "记住预热缓存后发布告警通常更少", kind: "experience" as const, scope: "project" as const, basis: "explicit" as const, quote: "记住预热缓存后发布告警通常更少" };
   const first = await learn(inWork("experience-1", "首次复盘"), { said: [proposal.text], sources: [sources.add("experience-1", proposal.text)], proposals: [proposal] });
   assert.equal(first[0]!.outcome, "candidate");
-  assert.match(first[0]!.reason, /经验.*认可/);
-  assert.doesNotMatch(first[0]!.reason, /会自动记住/);
+  assert.match(first[0]!.reason, /This experience.*approval/);
+  assert.doesNotMatch(first[0]!.reason, /automatically/);
   const second = await learn(inWork("experience-2", "第二次复盘"), { said: [proposal.text], sources: [sources.add("experience-2", proposal.text)], proposals: [proposal] });
   assert.equal(second[0]!.outcome, "candidate");
   assert.notEqual(second[0]!.candidate_id, first[0]!.candidate_id, "a combined-source candidate cannot mutate the first original");
-  assert.match(second[0]!.reason, /经验.*认可/);
+  assert.match(second[0]!.reason, /review whether this experience applies/i);
   assert.deepEqual((await service.list(person, { scope: "project" })).items, []);
   const waiting = await service.candidates(person, { scope: "project" });
   assert.equal(waiting.length, 2);
@@ -139,7 +139,7 @@ test("the drawing-out sends one registered instruction and the person's original
   const reply = (structured: unknown): HostTextGeneration => async (prompt, options) => {
     sent.push({ prompt, options }); await options?.beforeDispatch?.();
     return { value: "{}", ...(structured === undefined ? { kept: "structure_invalid" as const } : { structured: typeof structured === "function" ? structured(prompt) : structured }), run_ref: { kind: "run", id: "r", revision: 1 } as never,
-      state: "completed", configuredModel: "m", reportedModels: [], usage: [], validateResult() {} };
+      state: "completed", configuredModel: "m", reportedModels: [], usage: [], attempts: [], validateResult() {} };
   };
   const text = "以后周报都把风险放最前面";
   const request = { caller: inWork("work-1", "周报 9/23"), said: [text], sources: [sources.add("instruction-original", text)] };
@@ -188,7 +188,7 @@ test("a personal wish learned in a project's works never names those works: not 
   assert.deepEqual(second.map(item => item.outcome), ["written"]);
   const [kept] = (await service.list(person, { scope: "personal" })).items;
   assert.equal(kept!.scope, "personal");
-  assert.match(kept!.origin, /两份独立的原始输入/);
+  assert.match(kept!.origin, /Requested in two independent messages/);
   assert.doesNotMatch(kept!.origin, /差旅费用|内容预算|18600|275000/);
   const [change] = (await service.changes(person, { scope: "personal" }));
   assert.doesNotMatch(change!.reason ?? "", /差旅费用|内容预算/);
@@ -273,7 +273,6 @@ async function reached<T>(read: () => Promise<T> | T): Promise<Exclude<T, false 
 async function queuedLearning(t: test.TestContext) {
   const home = await realpath(await mkdtemp(join(tmpdir(), "molis-memory-originals-")));
   const storageOwner = acquireStorageOwner(join(home, "agent-runtime"));
-  initializeMemoryForgetting({ homeDirectory: home, storageOwner, assertCurrent() {} });
   let roundGate: Promise<void> | null = null, modelCalls = 0, alive = true, completeEvidence = false;
   const asked = Promise.withResolvers<void>();
   const modelEndpoint = await loopbackModel(t, async () => { asked.resolve(); await roundGate; return cogniaModelResponse("完成。"); });
@@ -327,7 +326,7 @@ async function queuedLearning(t: test.TestContext) {
   const backend = prologueMemoryBackend(async () => adapter.memory!), ports = { backend, ledger, projectTitle: async () => "Q4 plan" };
   service = new MemoryService(ports);
   const outcomes: Awaited<ReturnType<typeof learnFromQueuedWork>>[] = [];
-  const failures: Array<{ formation?: AgentMemoryFormationResult; recording_error?: { code: string } }> = [];
+  const failures: Array<{ code: string; formation?: AgentMemoryFormationResult; recording_error?: { code: string } }> = [];
   const failed = Promise.withResolvers<void>();
   let inModel: () => Promise<void> = async () => {}, afterLearning: () => void = () => {}, projectExists = true;
   let duringReceiptSourceCheck: (() => Promise<void>) | undefined;
@@ -336,7 +335,7 @@ async function queuedLearning(t: test.TestContext) {
     const allSources = parseFencedMaterials<{ sources: Array<{ id: string; text: string }> }>(prompt);
     return { value: "{}", structured: { drafts: [{ slot_id: newProjectConvention(prompt), text: "以后周报都把风险放最前面", suggested_basis: "explicit", evidence: completeEvidence
       ? allSources.sources.map(source => ({ source_id: source.id, quote: source.text })) : [{ source_id: "s0", quote: "以后周报都把风险放最前面" }] }] }, run_ref: { kind: "run", id: "fixture", revision: 1 } as never,
-      state: "completed" as const, configuredModel: "fixture", reportedModels: [], usage: [], validateResult: () => undefined };
+      state: "completed" as const, configuredModel: "fixture", reportedModels: [], usage: [], attempts: [], validateResult: () => undefined };
   };
   const attach = () => adapter.schedule!.handle("memory.learn", async task => {
     try {
@@ -345,18 +344,18 @@ async function queuedLearning(t: test.TestContext) {
           projectExists: async () => { if (formed) { const check = duringReceiptSourceCheck; duringReceiptSourceCheck = undefined; await check?.(); } return projectExists; } }));
       afterLearning();
     } catch (error) {
-      if (error instanceof ActionError) failures.push(error.details ?? {});
+      if (error instanceof ActionError) failures.push({ ...error.details, code: error.code });
       failed.resolve(); throw error;
     }
   });
   const start = async (text = "以后周报都把风险放最前面", written_by?: "page") => {
     const owner = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-q4", plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID };
-    const session = await adapter.createSession({ ...owner, workspace: "none", role_id: "assistant", title: "周报" });
+    const session = await adapter.createSession({ ...owner, role_id: "assistant", title: "周报" });
     const work = originals.create({ actor_id: owner.actor_id, title: "周报", scope: owner.project_id, project_ref: { project_id: owner.project_id, storage_key: "memory:project-q4" }, origin: null });
     originals.update(owner.actor_id, work.work_id, null, { session_id: session.session_id });
-    const original_input = { input_id: crypto.randomUUID(), text, written_by: written_by ? "host" as const : "person" as const, occurred_at: new Date().toISOString() };
-    const handle = await adapter.start({ ...owner, session, workspace: "none", task: text, role_id: "assistant", original_input,
-      role: { role_id: "assistant", workspace: "none", execution: "read-only", prompts: [], host_tools: [],
+    const original_input = { input_id: crypto.randomUUID() as string, text, written_by: written_by ? "host" as const : "person" as const, occurred_at: new Date().toISOString() };
+    const handle = await adapter.start({ ...owner, session, task: text, role_id: "assistant", original_input,
+      role: { role_id: "assistant", execution: "read-only", prompts: [], host_tools: [],
         memory: (await service.forRun({ actor_id: owner.actor_id, project_id: owner.project_id, consumer: "assistant" }, { query: text })) ?? undefined } });
     originals.addRound(work.work_id, { run_id: handle.ref.run_id, text, ...(written_by ? { written_by } : {}), materials: [], context: null, started_at: new Date().toISOString() });
     const task = { key: `memory-learn:${work.work_id}:${handle.ref.run_id}`, session_id: session.session_id,
@@ -443,8 +442,8 @@ test("MEM-SOURCE-08: a completed supplementary source without its original time 
   const sent = await fixture.adapter.inputs!.send(first.ref, { text, key: "learning.unknown-time", mode: "after-run" });
   const session = (await fixture.adapter.readSession({ session_id: first.ref.session_id, runtime_id: fixture.adapter.descriptor.runtime_id })).session;
   const next = await fixture.adapter.start({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-q4", plugin_id: ASSISTANT_PLUGIN_ID,
-    install_id: ASSISTANT_INSTALL_ID, session, workspace: "none", task: "继续处理排队的输入", role_id: "assistant", queued: "carry",
-    role: { role_id: "assistant", workspace: "none", execution: "read-only", prompts: [], host_tools: [],
+    install_id: ASSISTANT_INSTALL_ID, session, task: "继续处理排队的输入", role_id: "assistant", queued: "carry",
+    role: { role_id: "assistant", execution: "read-only", prompts: [], host_tools: [],
       memory: (await fixture.service.forRun({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-q4", consumer: "assistant" }, { query: "继续处理排队的输入" })) ?? undefined } });
   fixture.originals.addRound(first.work.work_id, { run_id: next.ref.run_id, text: "继续处理排队的输入", written_by: "host",
     materials: [], context: null, started_at: new Date().toISOString() });
@@ -533,7 +532,7 @@ test("MEM-FORM receipt source check cannot register the old version after a real
   assert.equal((await fixture.settled(first.task.key)).state, "done", "the person's own decision is not a failure of the learning");
   assert.ok(closed);
   assert.deepEqual(fixture.outcomes.map(item => item.learned.map(one => [one.outcome, one.candidate_id, one.reason])),
-    [[["skipped", closed, "这份建议在登记前已有变化，以现在的为准"]]]);
+    [[["skipped", closed, "This suggestion changed before it was recorded; the current version stands"]]]);
   assert.deepEqual(fixture.notes(), [], "the old pending version is never saved over the current canonical decision");
   assert.deepEqual(await fixture.adapter.memory!.withCaller({ ...person, current_scene: "common", purpose: "management" }).candidates.list("project", "project-q4"), [],
     "the person's decision stands: the suggestion is no longer pending");
@@ -586,7 +585,8 @@ for (const when of ["before-model", "during-model", "sdk-write"] as const) test(
   assert.equal(settled.state, when === "before-model" ? "done" : "failed");
   if (when === "sdk-write") {
     assert.equal(intercepted, true);
-    assert.equal(settled.last_failure, "记忆形成尚未全部记账，请携原操作重试");
+    assert.equal(settled.last_failure, "QUEUE_RUNNER_FAILED");
+    assert.equal(fixture.failures[0]?.code, "memory.conflict");
     assert.deepEqual(fixture.outcomes, [], "the SDK source gate refused before a candidate result existed");
   }
   assert.equal(fixture.modelCalls, when === "before-model" ? 0 : 1); await fixture.empty();
@@ -613,7 +613,8 @@ test("MEM-SOURCE-06: an original archived after model checks is re-read at the a
   fixture.attach(); await fixture.enqueue(first.task);
   const settled = await fixture.settled(first.task.key);
   assert.equal(settled.state, "failed"); assert.equal(fixture.modelCalls, 1); assert.equal(intercepted, true);
-  assert.equal(settled.last_failure, "记忆形成尚未全部记账，请携原操作重试");
+  assert.equal(settled.last_failure, "QUEUE_RUNNER_FAILED");
+  assert.equal(fixture.failures[0]?.code, "memory.conflict");
   assert.deepEqual(fixture.outcomes, [], "archive invalidation reaches the SDK source gate before its commit");
   await fixture.empty(); await fixture.restart(); await fixture.empty();
 });
@@ -630,7 +631,8 @@ test("MEM-SOURCE-06: a new input after the final async learning check prevents t
   const settled = await fixture.settled(first.task.key);
   assert.equal(intercepted, true); assert.equal(fixture.modelCalls, 1);
   assert.equal(settled.state, "failed");
-  assert.equal(settled.last_failure, "记忆形成尚未全部记账，请携原操作重试");
+  assert.equal(settled.last_failure, "QUEUE_RUNNER_FAILED");
+  assert.equal(fixture.failures[0]?.code, "memory.conflict");
   assert.deepEqual(fixture.outcomes, [], "the final guard refuses the candidate rather than reporting learning success");
   assert.deepEqual(fixture.notes(), []);
   await fixture.empty(); await fixture.restart(); await fixture.empty();
@@ -641,7 +643,7 @@ test("MEM-SOURCE-06: a new input after the final async learning check prevents t
 
 test("MEM-V0-A4-L repeated source binding preserves the first business owner's check as well as canonical proofs", async t => {
   const f = await memoryServiceHome(t, { projects: ["binding-project"] }); await f.open();
-  const adapter = f.adapter(), actor = LOCAL_PERSON_ACTOR_ID, owner = { actor_id: actor, project_id: "binding-project", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "binding-install", workspace: "none" as const, role_id: "assistant", title: "Binding" };
+  const adapter = f.adapter(), actor = LOCAL_PERSON_ACTOR_ID, owner = { actor_id: actor, project_id: "binding-project", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "binding-install", role_id: "assistant", title: "Binding" };
   const a = await adapter.createSession(owner), b = await adapter.createSession(owner);
   const ref = (session_id: string) => ({ event_id: "molis-input:1:" + JSON.stringify([actor, session_id, "original", "input"]), version: "1" });
   const blocked = new Set<string>(), checked = new Set<string>();
@@ -655,7 +657,7 @@ test("MEM-V0-A4-L repeated source binding preserves the first business owner's c
     assert.throws(binding.assert_current, /original business source archived/);
     assert.equal((await adapter.sessionLifecycle!.read(a)).view.state, "active", "the regression specifically exercises a business-only change");
   } finally { binding.dispose(); }
-  assert.throws(binding.assert_current, /原形成调用已结束/);
+  assert.throws(binding.assert_current, { code: "memory.forbidden", text_key: "common.error.forbidden" });
 });
 
 
@@ -766,7 +768,7 @@ test("113-6 ③ B7 a memory the person edits while the model answers does not re
   const outcome = await learning;
   assert.deepEqual(seen, ["汇报里的金额统一用万元做单位"], "the round really read the memory the person then edited");
   assert.equal(outcome.recording_error, undefined); assert.equal(outcome.formation.outcome, "completed");
-  const note = "提炼期间这里的记忆或建议有变化，请核对后再认可";
+  const note = "Memories or suggestions here changed during extraction; please review before approving";
   assert.deepEqual(outcome.learned.map(item => [item.outcome, item.reason]), [["candidate", note]]);
   const [waiting] = await service.candidates(person, { scope: "project" });
   assert.equal(waiting!.text, text); assert.equal(waiting!.state, "pending"); assert.equal(waiting!.hold_reason, note);
@@ -791,8 +793,8 @@ test("the same suggestion formed again in another work is not registered twice, 
   assert.deepEqual(first.map(item => item.outcome), ["candidate"]);
   const [waiting] = await service.candidates(person, { scope: "project" });
   assert.equal(waiting!.basis, "inferred", "a sentence out of a longer message is not their whole words");
-  assert.equal(waiting!.hold_reason, "摘自你说的话，需要你认可才会生效");
-  assert.equal(waiting!.why, "摘自你在这次工作里说的话");
+  assert.equal(waiting!.hold_reason, "Quoted from what you said, so it needs your approval before taking effect");
+  assert.equal(waiting!.why, "Quoted from what you said in this work");
   const second = await learn(inWork("twin-2", "周报 2"), { said: [message], proposals: [{ ...riskFirst, text, quote: text }] });
   assert.deepEqual(second.map(item => [item.outcome, item.candidate_id]), [["skipped", waiting!.candidate_id]]);
   assert.equal((await service.candidates(person, { scope: "project" })).length, 1, "still one suggestion waiting");

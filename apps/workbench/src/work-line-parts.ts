@@ -1,6 +1,6 @@
 import { renderFullChange } from "./agent-review-diff.js";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
-import { escapeHtml, icon, renderButton, renderMenu, renderMenuItem, renderStateRing, say as sayOwned, t as uiText, type PluginIconName, type StateRingState } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { escapeHtml, icon, renderButton, renderReturnBar, renderMenu, renderMenuItem, renderStateRing, say as sayOwned, t as uiText, type PluginIconName, type StateRingState } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { PLATFORM_RECEIVE_STATION } from "@molis-ai/molis-work-contracts/platform/ui";
 
 const LIST_WORD = { now: "workbench.work-line.list-now", next: "workbench.work-line.list-next", done: "workbench.work-line.list-done" } as const;
@@ -46,7 +46,7 @@ export const workListName = (id: WorkListId) => uiText.text(LIST_WORD[id]);
 
 export type LineEventState = "" | "queued" | "running" | "wait" | "failed" | "stopped" | "verify" | "done" | "gone" | "denied";
 
-const ATTENTION: ReadonlySet<LineEventState> = new Set(["wait", "failed", "stopped", "verify", "gone", "denied"]);
+const ATTENTION: ReadonlySet<LineEventState> = /* @__PURE__ */ new Set(["wait", "failed", "stopped", "verify", "gone", "denied"]);
 
 export interface LineEventView {
   readonly id: string;
@@ -92,11 +92,11 @@ export function plainLine(value: string): string {
  */
 export type StateGlyph = "you" | "bad" | "run" | "wait" | "next" | "sug" | "done";
 export const renderStateGlyph = (glyph: StateGlyph) => glyph === "done" ? `<span class="work-dg" data-g="done" aria-hidden="true">${icon("check")}</span>` : `<i class="work-dg" data-g="${glyph}" aria-hidden="true"></i>`;
-const RING_RUN: ReadonlySet<StateRingState> = new Set(["doing", "starting", "running", "generating", "saving", "indexing", "syncing", "retrying"]);
-const RING_YOU: ReadonlySet<StateRingState> = new Set(["answer", "approval", "reauth", "verify", "conflict", "partial", "interrupted"]);
-const RING_BAD: ReadonlySet<StateRingState> = new Set(["failed", "blocked", "unavailable", "quarantined", "disconnected"]);
-const RING_DONE: ReadonlySet<StateRingState> = new Set(["done", "saved", "round-ended", "staged"]);
-const RING_WAIT: ReadonlySet<StateRingState> = new Set(["queued", "waiting"]);
+const RING_RUN: ReadonlySet<StateRingState> = /* @__PURE__ */ new Set(["doing", "starting", "running", "generating", "saving", "indexing", "syncing", "retrying"]);
+const RING_YOU: ReadonlySet<StateRingState> = /* @__PURE__ */ new Set(["answer", "approval", "reauth", "verify", "conflict", "partial", "interrupted"]);
+const RING_BAD: ReadonlySet<StateRingState> = /* @__PURE__ */ new Set(["failed", "blocked", "unavailable", "quarantined", "disconnected"]);
+const RING_DONE: ReadonlySet<StateRingState> = /* @__PURE__ */ new Set(["done", "saved", "round-ended", "staged"]);
+const RING_WAIT: ReadonlySet<StateRingState> = /* @__PURE__ */ new Set(["queued", "waiting"]);
 /** The mark a task's ring reads as. */
 export const glyphOfRing = (state: StateRingState): StateGlyph => RING_RUN.has(state) ? "run" : RING_YOU.has(state) ? "you" : RING_BAD.has(state) ? "bad" : RING_DONE.has(state) ? "done" : RING_WAIT.has(state) ? "wait" : "next";
 const GLYPH_OF: Readonly<Record<LineEventState, StateGlyph>> = { "": "next", queued: "wait", running: "run", wait: "you", failed: "bad", stopped: "next", verify: "you", done: "done", gone: "next", denied: "next" };
@@ -130,8 +130,7 @@ export function renderLineUnreadable(source: string): string {
 }
 
 /** What the line shows is the last it knew and is being checked (WLN-29): since when, and a press asks again. */
-export function renderLineChecking(since: string): string {
-  const label = since ? uiText.text("workbench.work-line.checking-as-of", { time: since }) : uiText.text("workbench.work-line.checking");
+function renderLineChecking(label: string): string {
   return `<button type="button" class="work-event" data-work-line-checking data-state="verify" aria-label="${escapeHtml(label)}" title="${escapeHtml(label)}">${icon("refresh")}${text("work-event-name", label)}</button>`;
 }
 
@@ -147,23 +146,39 @@ export type WorkListId = WorkLineWing;
 export const EARLIER_AFTER = 8;
 
 /**
- * The foot of the window (specs/screen-polish §4「底栏第十三版」; specs/work-line §2): the account bar on the left (`account`,
- * drawn by the shell), the one input in the middle (`slot`) with 办完, 在办 and 接下来 and their counts inside its top right, then
- * a hairline and the key that opens the conversation (a dot on it when a reply came while it was closed, amber when the
- * Assistant waits for the person's confirmation), and the card stack of what waits for the person on the right. The lists those
- * three open are the information column's (`renderInfoLists`, in the conversation). The page draws the counts and the cards from
- * the line read (browser/work-bar.ts), so it is served with empty ones.
+ * The foot of the window (decision 101; docs/design/whole-product): what stands `before` the one input and `after` it (the circles
+ * and the tools, drawn by the shell), and the input itself (`slot`) with the circle at its start that says how things stand —
+ * amber while something waits for the person, the accent while work is under way — and the key that opens the conversation (a dot
+ * on it when a reply came while it was closed). The circle opens what it is about above the input: the cards that wait, one in
+ * front, and the list of what is under way, next and done. The page draws both from the line read (browser/work-bar.ts).
  */
-export function renderWorkLine(line: { readonly slot: string; readonly account?: string }): string {
-  const keys = WORK_LISTS.map(({ id, glyph }) => {
-    const name = workListName(id);
-    return `<button type="button" class="work-count" data-work-list="${id}" data-zero aria-expanded="false" aria-controls="work-lists" aria-label="${escapeHtml(uiText.text("workbench.work-line.list-count", { name, n: 0 }))}" title="${escapeHtml(name)}">${renderStateGlyph(glyph)}<span data-n>0</span></button>`;
-  }).join("");
-  const open = uiText.text("workbench.work-line.open-conversation");
-  return `<div class="work-line" data-work-line role="region" aria-label="${uiText("workbench.work-line.foot")}"><div class="work-line-row">${line.account ?? ""}`
-    + `<div class="work-line-slot" data-work-line-slot>${line.slot}<div class="work-counts" data-work-counts role="group" aria-label="${uiText("workbench.work-line.lists")}"><button type="button" class="work-count work-your-turn" data-work-stack-toggle aria-expanded="false" hidden>${icon("status-needs-you")}<span data-n>0</span></button>${keys}`
-    + `<button type="button" class="work-expand" data-dialog-open aria-expanded="false" aria-controls="assistant-panel" aria-label="${escapeHtml(open)}" title="${escapeHtml(open)}">${icon("chevron-up")}<i class="work-expand-dot" data-work-expand-dot hidden></i></button></div></div>`
-    + `<div class="work-side"><div class="work-stack" data-work-stack role="region" aria-label="${uiText("workbench.work-line.stack")}" aria-live="polite">${renderStackEmpty()}</div></div></div></div>`;
+export function renderWorkLine(line: { readonly slot: string; readonly before?: string; readonly after?: string }): string {
+  const open = uiText.text("workbench.work-line.open-conversation"), idle = uiText.text("workbench.work-line.state-idle");
+  const back = renderReturnBar({
+    back: uiText.text("workbench.settings-return.go-back-now"), body: "", inactive: true, label: uiText.text("workbench.settings-directory.where-came"),
+    stay: uiText.text("workbench.settings-return.cancel-auto"),
+  });
+  return `<div class="work-line" data-work-line role="region" aria-label="${uiText("workbench.work-line.foot")}"><div class="work-line-row">${line.before ?? ""}`
+    + `<div class="work-line-slot" data-work-line-slot>${back}<div class="work-line-input"><div class="work-pop" id="work-pop" data-work-pop role="region" tabindex="-1" aria-label="${uiText("workbench.work-line.lists")}" hidden>`
+    + `<div class="work-stack" data-work-stack role="region" aria-label="${uiText("workbench.work-line.stack")}" aria-live="polite"></div><div class="work-pop-lists" data-work-overview></div></div>${line.slot}`
+    + `<button type="button" class="mw-capsule__state" data-work-state data-state="idle" aria-expanded="false" aria-controls="work-pop" aria-label="${escapeHtml(idle)}" title="${escapeHtml(idle)}">${icon("clock")}</button>`
+    + `<div class="work-keys" data-work-keys><button type="button" class="work-expand" data-dialog-open aria-expanded="false" aria-controls="assistant-panel" aria-label="${escapeHtml(open)}" title="${escapeHtml(open)}">${icon("chevron-up")}<i class="work-expand-dot" data-work-expand-dot hidden></i></button></div></div>`
+    + `</div>${line.after ?? ""}</div></div>`;
+}
+
+/** The circle's glyph and words: how many wait, else how many are under way; `checking` is said after them while the line is being read again. */
+export function workState(waiting: number, running: number, checking = ""): { state: "wait" | "run" | "idle"; glyph: PluginIconName; label: string } {
+  const label = waiting ? uiText.text("workbench.work-line.your-turn-n", { n: waiting }) : running ? uiText.text("workbench.work-line.state-running", { n: running }) : uiText.text("workbench.work-line.state-idle");
+  return { state: waiting ? "wait" : running ? "run" : "idle", glyph: waiting ? "clipboard" : "clock", label: [label, checking].filter(Boolean).join(" · ") };
+}
+
+/** The list the circle opens: what is under way, what comes next and what is done, each with its rows; a group with none is left out. First, that the line is being checked. */
+export function renderWorkOverview(groups: readonly { readonly id: WorkListId; readonly n: number; readonly rows: string }[], under: { readonly checking: string; readonly issues: string; readonly folded: boolean }): string {
+  const checking = under.checking && renderLineChecking(under.checking);
+  if (under.folded) return `${checking}<button type="button" class="work-pop-all" data-work-overview-open>${uiText("workbench.work-line.all-matters")}${icon("chevron-right")}</button>`;
+  const shown = groups.filter(group => group.rows);
+  return `${checking}${under.issues}${shown.length ? shown.map(group => `<section class="work-pop-group"><h3>${escapeHtml(workListName(group.id))}<small>${group.n}</small></h3><div class="work-list">${group.rows}</div></section>`).join("")
+    : `<p class="work-lists-empty">${uiText("workbench.work-line.nothing-under-way")}</p>`}`;
 }
 
 /**
@@ -201,9 +216,6 @@ export const renderListGroup = (label: string) => `<p class="work-list-group">${
 
 /** The end of 办完 when more than `EARLIER_AFTER` are done: the rest, on a press. */
 export const renderListEarlier = (n: number) => `<button type="button" class="work-lists-earlier" data-work-lists-earlier>${uiText("workbench.work-line.earlier-n", { n })}</button>`;
-
-/** The stack with nothing in it: the same block, one quiet line. */
-export const renderStackEmpty = () => `<p class="work-stack-empty">${icon("check")}<span>${uiText("workbench.work-line.stack-empty")}</span></p>`;
 
 export interface StackCardView {
   readonly id: string; readonly title: string; readonly owner: LineOwnerView;
@@ -503,7 +515,8 @@ export function renderCardOwn(own: { readonly words: string; readonly facts: rea
 /**
  * What the card of something done offers (WLN-11): the result in its owner's own words where the owner declared no display, the
  * way to open it as a tab, and 「放到…」 the places that receive it (M4: the platform's Shelf first, as its own button; each receive
- * station a plugin of the project declares is an item of one 「放到…」 menu that opens under the row), said as done where it went.
+ * station a plugin of the project declares is an item of one 「放到…」 menu that opens under the row, or its own button when there is
+ * only one), said as done where it went.
  */
 export function renderCardResult(result: { readonly id: string; readonly preview: string; readonly open: boolean; readonly shelf: "" | "busy" | "done";
   readonly targets?: readonly { readonly station: string; readonly title: string; readonly title_text?: OwnedTextRef; readonly icon: string }[]; readonly placed?: string; readonly choosing?: boolean }): string {
@@ -512,15 +525,16 @@ export function renderCardResult(result: { readonly id: string; readonly preview
   const busy = result.shelf ? { disabled: "" } : {};
   const placedIn = result.shelf === "done" ? [first!, ...rest].find(target => target.station === result.placed) : undefined;
   const elsewhere = placedIn && placedIn !== first ? placedIn : undefined;
+  const placeIn = (target: { readonly station: string; readonly title: string; readonly icon: string }) => renderButton({ variant: "secondary", size: "sm", icon: placedIn === target ? "check" : target.icon as never,
+    label: uiText.text(placedIn === target ? "workbench.work-line.placed-in-target" : "workbench.work-line.put-in-target", { target: target.title }), attrs: { "data-event-receive": target.station, ...busy } });
   return `${result.preview ? `<div class="work-card-quote work-card-preview">${escapeHtml(result.preview)}</div>` : ""}<div class="work-card-actions">`
     + (result.open ? renderButton({ variant: "secondary", size: "sm", icon: "external", label: uiText.text("workbench.work-line.open-as-tab"), attrs: { "data-event-open": id } }) : "")
-    + renderButton({ variant: "secondary", size: "sm", icon: placedIn === first ? "check" : first!.icon as never,
-      label: uiText.text(placedIn === first ? "workbench.work-line.placed-in-target" : "workbench.work-line.put-in-target", { target: first!.title }), attrs: { "data-event-receive": first!.station, ...busy } })
-    + (rest.length ? renderButton({ variant: "secondary", size: "sm", icon: elsewhere ? "check" : "chevron-down",
+    + placeIn(first!)
+    + (rest.length === 1 ? placeIn(rest[0]!) : rest.length ? renderButton({ variant: "secondary", size: "sm", icon: elsewhere ? "check" : "chevron-down",
       label: elsewhere ? uiText.text("workbench.work-line.placed-in-target", { target: elsewhere.title }) : uiText.text("workbench.work-line.put-elsewhere"),
       attrs: { "data-event-receive-more": id, "aria-haspopup": "menu", "aria-expanded": String(Boolean(result.choosing) && !result.shelf), ...busy } }) : "")
     + "</div>"
-    + (rest.length && result.choosing && !result.shelf ? renderMenu({ className: "work-place-menu work-receive-menu", attrs: { "data-event-receive-menu": id, "aria-label": uiText.text("workbench.work-line.put-elsewhere") },
+    + (rest.length > 1 && result.choosing && !result.shelf ? renderMenu({ className: "work-place-menu work-receive-menu", attrs: { "data-event-receive-menu": id, "aria-label": uiText.text("workbench.work-line.put-elsewhere") },
       items: rest.map(target => renderMenuItem({ label: target.title, iconName: target.icon as never, attrs: { "data-event-receive": target.station } })).join("") }) : "");
 }
 

@@ -1,8 +1,8 @@
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
-import { ImError, textInput } from "./errors.js";
+import { ImError, textInput } from "../errors.js";
 
-function invalidSubjects() { return new ImError("im.invalid_subjects", "消息引用格式无效"); }
+function invalidSubjects() { return new ImError("im.invalid_subjects", "Invalid message subject references", 400, { text_key: "common.error.invalid" }); }
 
 export function messageSubjects(value: unknown): ActionSubject[] {
   if (!Array.isArray(value)) throw invalidSubjects();
@@ -20,7 +20,7 @@ export function messageSubjects(value: unknown): ActionSubject[] {
 const validIdentity = (value: unknown, limit: number): value is string =>
   typeof value === "string" && value.length <= limit && value.trim().length > 0 && !value.includes("\u0000");
 
-export function messageBody(value: unknown, subjects: readonly ActionSubject[], label: string): string {
+export function messageBody(value: unknown, subjects: readonly ActionSubject[], field: "first" | "message"): string {
   if (subjects.length && typeof value === "string" && !value.trim()) return "";
-  return textInput(value, label);
+  return textInput(value, field);
 }

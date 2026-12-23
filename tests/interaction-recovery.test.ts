@@ -23,7 +23,7 @@ const ASKED = { why: "约下周的复盘会", questions: [
 ] };
 const GOOD = { w0: { date: "2026-10-23", time: "15:00" }, n1: "45", r2: [{ value: "goal g1", label: "页面写的标题" }] };
 const owner = { project_id: "recovery", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", install_id: "test", actor_id: "person" };
-const role = { role_id: "helper", workspace: "business" as const, execution: "operate" as const, prompts: [], host_tools: ["ask-user"] };
+const role = { role_id: "helper", execution: "operate" as const, prompts: [], host_tools: ["ask-user"] };
 const ENDED = ["completed", "failed", "stopped", "cancelled"];
 
 async function fixture(t: import("node:test").TestContext, name: string) {
@@ -70,8 +70,8 @@ test("AC-08, AC-11: two places answering the same question at once: one answer i
   const { bodies, open } = await fixture(t, "race");
   const adapter = await open();
   t.after(() => adapter.close());
-  const session = await adapter.createSession({ ...owner, workspace: "business", role_id: "helper", title: "Race" });
-  const handle = await adapter.start({ ...owner, session, workspace: "business", role_id: "helper", role, task: "帮我约一个下周的复盘会" });
+  const session = await adapter.createSession({ ...owner, role_id: "helper", title: "Race" });
+  const handle = await adapter.start({ ...owner, session, role_id: "helper", role, task: "帮我约一个下周的复盘会" });
   const deadline = Date.now() + 40_000;
   const pending = await waiting(adapter, handle.ref, deadline);
 

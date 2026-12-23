@@ -17,7 +17,7 @@
 
 依据为 `4547c26b5`。T-025 的任务书在 `7d179e65d9`，实现 `9688a61b5` 让项目侧 Module 与 Governance 拒绝不可解析的文本，保留 SQL NULL 的既有备用值。T-050 的任务书在 `5d35b5150`，实现 `4ff81e60e` 将同一判定接入 Home 的个人方法列表和保存事务。T-050 的交接记录了同一个坏 Home 上的进程内实测，Home 列表报记录读坏，项目采用方法报 Home 不可用，项目快照仍正常。当前设计证据来自源码、原任务及用例，另有下文的内存 SQLite 探针。 [T-025](https://github.com/molis-ai/molis-work/pull/1359) · [T-050](https://github.com/molis-ai/molis-work/pull/1374)
 
-本片处理两个解码入口及这次 Home 读取的失败回执。Goals 拥有 Home 的个人方法包和项目库的 Goal、事件及治理事实。平台拥有动作分派、授权、错误传输和调用诊断。合法 JSON 的业务形状校验、坏库维修入口及平台诊断页承载位置信息均属其他需求。恢复由维护者在对应库修正原值，随后通过原动作重新读取。 [事实主人](../../../../docs/SSOT-MATRIX.md) · [Goals 开发要求](../../../../plugins/native/goals/README.md#开发要求)
+本片处理两个解码入口及这次 Home 读取的失败回执。Goals 拥有 Home 的个人方法包和项目库的 Goal、事件及治理事实。平台拥有动作分派、授权、错误传输和调用诊断。合法 JSON 的业务形状校验、坏库维修入口及平台诊断页承载位置信息均属其他需求。恢复由维护者在对应库修正原值，随后通过原动作重新读取。 [事实主人](../../../../docs/SSOT-MATRIX.md) · [Goals 开发要求](../../../../plugins/native/goals/README.md#development-requirements)
 
 ## BL-819 项目读取 Home 的失败回执
 

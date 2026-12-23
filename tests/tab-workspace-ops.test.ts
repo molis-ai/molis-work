@@ -1,8 +1,9 @@
 import { SHELF_PLUGIN_ID, builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createTabWorkspaceOps as rawCreateTabWorkspaceOps, isCurrentTabWorkspace, isLoosePluginTab, settlePluginTabs, withLayout as rawWithLayout, withPluginGroups as rawWithPluginGroups, withSidePane as rawWithSidePane } from "../apps/workbench/src/tab-workspace-ops.js";
+import { createTabWorkspaceOps as rawCreateTabWorkspaceOps, isLoosePluginTab, readTabWorkspace, settlePluginTabs, withLayout as rawWithLayout, withPluginGroups as rawWithPluginGroups, withSidePane as rawWithSidePane } from "../apps/workbench/src/tab-workspace-ops.js";
 
+const isCurrentTabWorkspace = (saved: unknown): boolean => readTabWorkspace(saved) !== null;
 const CODING_PLUGIN_ID = builtinPluginUuid("coding");
 const FEED_PLUGIN_ID = builtinPluginUuid("feed");
 const GOALS_PLUGIN_ID = builtinPluginUuid("goals");
@@ -14,16 +15,17 @@ const TODO_PLUGIN_ID = builtinPluginUuid("todo");
 interface WorkspaceTab { id: string; plugin: string; kind: string; itemId?: string; title?: string; groupId?: string; pinned?: boolean; owner?: string; [key: string]: any }
 interface WorkspaceGroup { id: string; title?: string; color?: string; collapsed?: boolean; plugin?: string; [key: string]: any }
 interface WorkspacePane { id: string; tabs: WorkspaceTab[]; activeTabId: string | null; groups: WorkspaceGroup[]; viewPlugin: string | null; [key: string]: any }
-interface WorkspaceState { panes: WorkspacePane[]; layout: Record<string, any>; focusedPaneId: string; exclusive: any; solo?: any; sidePane?: any; side: { id: string; tabs: WorkspaceTab[]; activeTabId: string | null; open: any; ratio: number; closed: any; [key: string]: any }; [key: string]: any }
+interface WorkspaceState { panes: WorkspacePane[]; layout: Record<string, any>; focusedPaneId: string; exclusive: any; solo?: any; sidePane?: any; side: { id: string; blocks: WorkspaceTab[]; recent: string[]; open: any; width: number | null; [key: string]: any }; [key: string]: any }
 interface TabWorkspaceOps {
   create(): WorkspaceState;
   focused(state: WorkspaceState): WorkspacePane;
   openPlugin(state: WorkspaceState, plugin: string): WorkspaceTab;
   openItem(state: WorkspaceState, plugin: string, itemId: string, title?: string): WorkspaceTab;
   activeTab(state: WorkspaceState): WorkspaceTab | null;
+  viewTab(state: WorkspaceState, paneId: string): WorkspaceTab | null;
   pluginGroup(pane: WorkspacePane, plugin: string): WorkspaceTab[];
   closePluginGroup(state: WorkspaceState, paneId: string, plugin: string): { tabs: Array<{ tab: WorkspaceTab }>; [key: string]: any };
-  sideActive(state: WorkspaceState): WorkspaceTab;
+  sideFront(state: WorkspaceState): WorkspaceTab;
   [key: string]: any;
 }
 const createTabWorkspaceOps = rawCreateTabWorkspaceOps as unknown as (titles?: Record<string, string>, pluginOfSurface?: (surface: string) => string) => TabWorkspaceOps;
@@ -408,8 +410,6 @@ test("W1-18-TAB-FORMAT-01: unsupported saved shapes are rejected instead of beco
     state => { delete state.solo; },
     state => { state.solo = "pane"; },
     state => { state.panes[0].tabs[0].kind = "mother"; },
-    state => { state.panes[0].tabs[0].preview = true; },
-    state => { state.panes[0].collapsed = { [GOALS_PLUGIN_ID]: true }; },
     state => { state.panes[0].tabs[0] = { id: "saved", plugin: "task", kind: "item", goalId: "CORE", title: "Core" }; },
     state => { state.panes[0].tabs[0] = { id: "saved", plugin: "", kind: "item", itemId: "CORE", title: "Core" }; },
   ] as Array<(state: WorkspaceState) => void>)) {
@@ -426,10 +426,90 @@ test("PFG-22 a saved layout naming a plugin nobody knows any more is still curre
   ops.openItem(state, "gone-plugin", "entry-1", "Entry");
   ops.openBeside(state, GOALS_PLUGIN_ID, "CORE", "Core");
   state.panes[0].viewPlugin = "gone-plugin";
-  state.side.tabs.push({ id: "side-gone", kind: "side", plugin: "gone-plugin", itemId: "plugin:gone-plugin/side", title: "Gone" });
+  state.side.blocks.push({ id: "side-gone", kind: "side", plugin: "gone-plugin", itemId: "plugin:gone-plugin/side", title: "Gone" });
   const saved = JSON.parse(JSON.stringify(state));
-  assert.equal(isCurrentTabWorkspace(saved), true);
-  assert.deepEqual(saved, JSON.parse(JSON.stringify(state)), "nothing in it is changed by reading it");
+  assert.deepEqual(readTabWorkspace(saved), saved, "nothing in it is changed by reading it");
+});
+
+// User decision 2026-12-21: a field this version does not know costs nobody their tabs.
+test("a saved layout with a field this version does not know, at any level, keeps its tabs, groups, split and right side", () => {
+  const ops = grouped(), state = ops.create(), first = state.focusedPaneId;
+  const goal = ops.openItem(state, GOALS_PLUGIN_ID, "CORE", "Core");
+  ops.writeView(state, first, "work", goal.id);
+  ops.addTabToNewGroup(state, first, goal.id);
+  ops.openItem(state, PAGES_PLUGIN_ID, "SIDE", "Side");
+  ops.moveToSide(state, first);
+  ops.openSide(state, "browser", [{ key: "browser", plugin: "", title: "浏览器" }]);
+  ops.togglePluginGroup(state, first, GOALS_PLUGIN_ID);
+  ops.openBeside(state, PAGES_PLUGIN_ID, "DOC", "Doc");
+  ops.toggleSolo(state);
+  state.panes[0]!.tabs.push({ id: "system:wi-1", kind: "system", owner: "work-item", plugin: "", itemId: "wi-1", title: "轻量事项" });
+  const saved = () => JSON.parse(JSON.stringify(state));
+  const levels: Record<string, (layout: WorkspaceState) => object> = {
+    layout: layout => layout, solo: layout => layout.solo, side: layout => layout.side, "side view": layout => layout.side.blocks[1]!, "moved tab": layout => layout.side.blocks[0]!,
+    split: layout => layout.layout, "split node": layout => layout.layout.tree, "split leaf": layout => layout.layout.tree.children[0], pane: layout => layout.panes[0]!, group: layout => layout.panes[0]!.groups[0]!,
+    ...Object.fromEntries(["plugin", "item", "system"].map(kind => [kind + " tab", (layout: WorkspaceState) => layout.panes[0]!.tabs.find(tab => tab.kind === kind)!])),
+  };
+  assert.deepEqual(readTabWorkspace(saved()), saved());
+  const all = saved();
+  for (const [level, find] of Object.entries(levels)) {
+    const one = saved();
+    for (const layout of [one, all]) Object.assign(find(layout), { fromANewerVersion: { any: ["thing"] } });
+    assert.deepEqual(readTabWorkspace(one), saved(), level);
+  }
+  assert.deepEqual(readTabWorkspace(all), saved(), "and it is gone with the next save");
+});
+
+test("an optional part of another shape is left out and the tabs stay; nothing saved makes the reading throw", () => {
+  const ops = grouped(), state = ops.create();
+  ops.openItem(state, GOALS_PLUGIN_ID, "CORE", "Core");
+  ops.openBeside(state, PAGES_PLUGIN_ID, "DOC", "Doc");
+  const kept = (alter: (layout: WorkspaceState) => void) => {
+    const saved = JSON.parse(JSON.stringify(state)); alter(saved);
+    const read = readTabWorkspace(saved) as WorkspaceState | null;
+    assert.ok(read);
+    ops.normalizeLayout(read);
+    assert.deepEqual(read.panes, state.panes);
+    return read;
+  };
+  for (const [field, value] of [["view", 1], ["pinned", "yes"], ["groupId", {}], ["collapsed", "yes"]] as const) {
+    kept(layout => { for (const pane of layout.panes) for (const tab of pane.tabs) tab[field] = value; });
+  }
+  const [left, right] = state.panes.map(pane => pane.id);
+  for (const tree of [null, "row", {}, { children: null }, { ...state.layout.tree, children: [{ paneId: left }] }, { ...state.layout.tree, children: [{ paneId: left }, { paneId: left }] },
+    { ...state.layout.tree, children: [{ paneId: left }, { paneId: "gone" }] }, { ...state.layout.tree, ratio: "half" }]) {
+    const { layout } = kept(saved => { saved.layout.tree = tree; });
+    assert.deepEqual(layout.tree.children, [{ paneId: left }, { paneId: right }], "every pane is on screen again");
+  }
+  for (const saved of [null, undefined, 1, "layout", [], {}, { panes: [] }, { ...state, panes: [null] }, { ...state, panes: [{ ...state.panes[0], tabs: [null] }] }, { ...state, panes: [{ ...state.panes[0], groups: null }] },
+    { ...state, side: { ...state.side, blocks: [null] } }, { ...state, side: { ...state.side, blocks: {} } }, { ...state, layout: null }]) assert.equal(readTabWorkspace(saved), null);
+});
+
+// 口径 3, 4: the home is not a tab, and a layout saved with one is started again, so opening it beside must not write one.
+test("PFG-23 the project home opened beside is a pane with no tab of its own, and the saved layout is read back whole", () => {
+  for (const itemId of [undefined, "any"]) {
+    const ops = grouped(), state = ops.create(), left = ops.focused(state);
+    ops.openItem(state, GOALS_PLUGIN_ID, "CORE", "Core");
+    ops.openBeside(state, "home", itemId, itemId);
+    const right = ops.focused(state);
+    assert.equal(state.panes.length, 2);
+    assert.notEqual(right.id, left.id);
+    assert.deepEqual([right.tabs, right.activeTabId, ops.shownPlugin(right)], [[], null, "home"]);
+    assert.equal(left.tabs.find((tab) => tab.id === left.activeTabId)?.itemId, "CORE", "the pane it came from keeps what it showed");
+    const saved = JSON.parse(JSON.stringify(state));
+    assert.equal(isCurrentTabWorkspace(saved), true);
+    ops.normalizeLayout(saved);
+    assert.deepEqual(saved, JSON.parse(JSON.stringify(state)), "both panes and their tabs come back as they were");
+
+    // Into a pane already on the right: its tabs stay, and the home shows in front of them.
+    ops.openItem(state, PAGES_PLUGIN_ID, "DOC", "Doc");
+    const tabs = right.tabs.map((tab) => tab.id);
+    state.focusedPaneId = left.id;
+    ops.openBeside(state, "home", itemId, itemId);
+    assert.equal(state.panes.length, 2);
+    assert.deepEqual([ops.focused(state).id, right.tabs.map((tab) => tab.id), ops.shownPlugin(right)], [right.id, tabs, "home"]);
+    assert.equal(isCurrentTabWorkspace(JSON.parse(JSON.stringify(state))), true);
+  }
 });
 
 test("opening beside puts a second item of the same plugin in a pane to the right, and reuses that pane afterwards", () => {
@@ -601,7 +681,7 @@ test("PTG-08 a saved plugin page without its plugin tab gets one, and plugin tab
   assert.equal(isCurrentTabWorkspace(JSON.parse(JSON.stringify(saved))), true);
   const tampered = JSON.parse(JSON.stringify(saved));
   tampered.panes[0].tabs.find((tab: WorkspaceTab) => tab.kind === "item").collapsed = true;
-  assert.equal(isCurrentTabWorkspace(tampered), false);
+  assert.deepEqual(readTabWorkspace(tampered), JSON.parse(JSON.stringify(saved)), "only a plugin tab folds");
 });
 
 test("a plugin tab dragged to another pane takes its group, and the pane it left stops showing it", () => {
@@ -613,10 +693,52 @@ test("a plugin tab dragged to another pane takes its group, and the pane it left
   const right = state.focusedPaneId;
   const head = state.panes.find((pane) => pane.id === left)!.tabs.find((tab) => tab.kind === "plugin")!;
   ops.moveTab(state, left, head.id, right, null);
+  assert.equal(ops.viewTab(state, right)?.id, head.id);
   assert.deepEqual(strip(state.panes.find((pane) => pane.id === right)!), [GOALS_PLUGIN_ID, FEED_PLUGIN_ID, `${FEED_PLUGIN_ID}:f1`]);
   // With no home tab to hold it (07-S2), the pane it left had nothing else and closed.
   assert.equal(state.panes.some((pane) => pane.id === left), false);
   assert.equal(state.panes.some((pane) => pane.viewPlugin === FEED_PLUGIN_ID && pane.id !== right), false);
+});
+
+test("PTG-11 moving the last plugin to its own edge keeps a usable project home and carries the active record", () => {
+  for (const edge of ["left", "top", "right", "bottom"]) for (const withItems of [true, false]) {
+    const ops = grouped();
+    const state = ops.create();
+    const source = ops.focused(state);
+    const head = ops.openPlugin(state, PAGES_PLUGIN_ID);
+    if (withItems) ops.openItem(state, PAGES_PLUGIN_ID, "a", "First");
+    const current = withItems ? ops.openItem(state, PAGES_PLUGIN_ID, "b", "Second") : head;
+    const ids = source.tabs.map(tab => tab.id);
+    ops.splitPane(state, source.id, edge, "move", source.id, head.id);
+    assert.equal(state.panes.length, 2);
+    assert.equal(state.panes[["left", "top"].includes(edge) ? 1 : 0].id, source.id);
+    assert.equal(ops.shownPlugin(source), "home");
+    assert.equal(source.tabs.length, 0);
+    assert.deepEqual(ops.focused(state).tabs.map(tab => tab.id), ids);
+    assert.equal(ops.viewTab(state, state.focusedPaneId)?.id, current.id);
+    assert.equal(isCurrentTabWorkspace(JSON.parse(JSON.stringify(state))), true);
+    ops.moveTab(state, state.focusedPaneId, head.id, source.id);
+    assert.equal(state.panes.length, 1, "merging into another pane still removes the empty source");
+    assert.deepEqual(source.tabs.map(tab => tab.id), ids);
+    assert.equal(ops.viewTab(state, source.id)?.id, head.id, "merging selects the dragged head");
+  }
+});
+
+test("PTG-11 splitting a pinned or manually grouped plugin leaves its independent records behind", () => {
+  for (const mode of ["pinned", "manual"]) {
+    const ops = grouped();
+    const state = ops.create();
+    const original = ops.focused(state);
+    const plugin = ops.openPlugin(state, PAGES_PLUGIN_ID);
+    if (mode === "pinned") ops.togglePinned(state, original.id, plugin.id);
+    else ops.addTabToNewGroup(state, original.id, plugin.id);
+    const active = ops.openItem(state, PAGES_PLUGIN_ID, "page", "Contents");
+    ops.splitPane(state, original.id, "left", "move", original.id, plugin.id);
+    assert.deepEqual(ops.focused(state).tabs.map(tab => tab.id), [plugin.id]);
+    assert.equal(ops.viewTab(state, original.id)?.id, active.id);
+    assert.equal(original.tabs.filter(tab => tab.kind === "plugin").length, 1);
+    assert.equal(isCurrentTabWorkspace(JSON.parse(JSON.stringify(state))), true);
+  }
 });
 
 test("a plugin tab split off to an edge takes its group into the new pane", () => {
@@ -698,141 +820,115 @@ test("PTG-02 a saved pane with two plugin tabs of one plugin fails the saved-sta
   assert.equal(isCurrentTabWorkspace(saved), false);
 });
 
-// The right side as one pane of the workspace (07-S1; specs/product-flow-governance PFG-22, PFG-24).
+// The right side (decision 101): the blocks open beside the work, one under another, each once (PFG-22, PFG-24).
+const SHELF = `plugin:${SHELF_PLUGIN_ID}/main`, LINGGUANG = `plugin:${LINGGUANG_PLUGIN_ID}/main`;
 const sideViews = [
+  { key: SHELF, plugin: SHELF_PLUGIN_ID, title: "Shelf" },
+  { key: LINGGUANG, plugin: LINGGUANG_PLUGIN_ID, title: "灵光" },
   { key: "files", plugin: "", title: "资料" },
   { key: "browser", plugin: "", title: "浏览器" },
-  { key: `plugin:${SHELF_PLUGIN_ID}/main`, plugin: SHELF_PLUGIN_ID, title: "Shelf" },
-  { key: "tasks", plugin: "", title: "后台任务" },
 ];
-const sideKeys = (state: WorkspaceState) => state.side.tabs.map((tab) => tab.itemId);
+const sideKeys = (state: WorkspaceState) => state.side.blocks.map((block) => block.itemId);
 
-test("PFG-22 the side's open state, width and current tab live in the workspace state and survive saving", () => {
+test("PFG-22 several blocks are open at once in the order they were opened, and the state keeps them, their folds and the width", () => {
   const state = ops.create();
-  assert.deepEqual(state.side, { id: "side", tabs: [], activeTabId: null, open: false, ratio: .35, closed: [] });
-  ops.syncSide(state, sideViews);
-  assert.deepEqual(sideKeys(state), ["files", "browser", `plugin:${SHELF_PLUGIN_ID}/main`, "tasks"]);
-  assert.equal(ops.setSideOpen(state, true), true);
-  ops.selectSide(state, "browser");
-  assert.equal(ops.setSideRatio(state, .9), .55, "the width is held between a quarter and a little over half");
-  assert.equal(ops.setSideRatio(state, .1), .25);
-  ops.setSideRatio(state, .4);
-  const saved = JSON.parse(JSON.stringify(state));
+  assert.deepEqual(state.side, { id: "side", blocks: [], recent: [], open: false, width: null });
+  ops.openSide(state, "browser", sideViews);
+  ops.openSide(state, SHELF, sideViews);
+  ops.openSide(state, "files", sideViews);
+  assert.deepEqual(sideKeys(state), ["browser", SHELF, "files"]);
+  assert.equal(state.side.open, true);
+  ops.foldSide(state, SHELF, true);
+  ops.touchSide(state, "browser");
+  ops.setSideWidth(state, 411.6);
+  const saved: WorkspaceState = JSON.parse(JSON.stringify(state));
   assert.equal(isCurrentTabWorkspace(saved), true);
-  assert.equal(saved.side.open, true);
-  assert.equal(saved.side.ratio, .4);
-  assert.equal(ops.sideActive(saved).itemId, "browser");
-  // Collapsing keeps the tabs and the current one for the next open.
+  assert.equal(saved.side.width, 412);
+  assert.equal(ops.sideFront(saved).itemId, "browser", "the one touched last is in front, where it stands does not change");
+  assert.equal(saved.side.blocks[1].folded, true);
+  // Put away together and brought back as they were.
   ops.setSideOpen(saved, false);
-  assert.deepEqual(sideKeys(saved), ["files", "browser", `plugin:${SHELF_PLUGIN_ID}/main`, "tasks"]);
-  assert.equal(ops.sideActive(saved).itemId, "browser");
-  assert.equal(isCurrentTabWorkspace(JSON.parse(JSON.stringify(saved))), true);
+  assert.deepEqual(sideKeys(saved), ["browser", SHELF, "files"]);
+  ops.setSideOpen(saved, true);
+  assert.equal(saved.side.blocks[1].folded, true);
+  assert.equal(ops.setSideWidth(saved, null), null, "back to the page's own width");
 });
 
-test("PFG-22 a side with no tabs cannot be open", () => {
+test("PFG-22 a side with no blocks cannot be open, and closing the last one puts the column away", () => {
   const state = ops.create();
   assert.equal(ops.setSideOpen(state, true), false);
+  ops.openSide(state, "files", sideViews);
+  const record = ops.closeSide(state, ops.sideFront(state).id);
   assert.equal(state.side.open, false);
+  assert.equal(record.collapsed, true);
+  assert.equal(ops.sideFront(state), null);
+  assert.equal(isCurrentTabWorkspace(JSON.parse(JSON.stringify(state))), true);
+  ops.reopenSide(state, record);
+  assert.equal(state.side.open, true, "putting back the block whose close put the column away shows it again");
+  ops.openSide(state, "browser", sideViews);
+  ops.setSideOpen(state, false);
+  ops.reopenSide(state, ops.closeSide(state, ops.sideFront(state).id));
+  assert.equal(state.side.open, false, "one closed while the column was away comes back with it still away");
 });
 
-test("PFG-24 opening a view already on the right recalls its tab instead of adding a second one", () => {
+test("PFG-24 opening a view that is already there brings that block to the front, open, where it stands", () => {
   const state = ops.create();
-  ops.syncSide(state, sideViews);
-  const shelf = state.side.tabs.find((tab) => tab.itemId === `plugin:${SHELF_PLUGIN_ID}/main`)!;
-  const again = ops.openSide(state, `plugin:${SHELF_PLUGIN_ID}/main`, sideViews);
-  assert.equal(again.id, shelf.id);
-  assert.equal(state.side.tabs.length, sideViews.length);
-  assert.equal(state.side.activeTabId, shelf.id);
-  assert.equal(state.side.open, true);
+  const shelf = ops.openSide(state, SHELF, sideViews);
+  ops.openSide(state, "browser", sideViews);
+  ops.foldSide(state, SHELF, true);
+  assert.equal(ops.openSide(state, SHELF, sideViews).id, shelf.id);
+  assert.deepEqual(sideKeys(state), [SHELF, "browser"]);
+  assert.equal(state.side.blocks[0].folded, undefined);
+  assert.equal(ops.sideFront(state).id, shelf.id);
   assert.equal(ops.openSide(state, "plugin:missing/view", sideViews), null, "a view the page does not offer is not opened");
 });
 
-test("PFG-22 closing a side tab is undone in place, and an open of the same view meanwhile is not doubled", () => {
+test("PFG-22 closing a block is undone in place, and an open of the same view meanwhile is not doubled", () => {
   const state = ops.create();
-  ops.syncSide(state, sideViews);
-  ops.openSide(state, "browser", sideViews);
-  const browser = ops.sideActive(state);
-  const record = ops.closeSideTab(state, browser.id);
+  for (const view of sideViews) ops.openSide(state, view.key, sideViews);
+  const files = state.side.blocks[2];
+  const record = ops.closeSide(state, files.id);
   assert.equal(record.side, true);
-  assert.equal(record.index, 1);
-  assert.equal(record.active, true);
-  assert.deepEqual(sideKeys(state), ["files", `plugin:${SHELF_PLUGIN_ID}/main`, "tasks"]);
-  assert.equal(ops.sideActive(state).itemId, `plugin:${SHELF_PLUGIN_ID}/main`, "the tab after it is shown next");
-  ops.reopenSideTab(state, record);
-  assert.deepEqual(sideKeys(state), ["files", "browser", `plugin:${SHELF_PLUGIN_ID}/main`, "tasks"]);
-  assert.equal(ops.sideActive(state).id, browser.id, "the same tab comes back, current again");
-  const twice = ops.closeSideTab(state, browser.id);
-  ops.openSide(state, "browser", sideViews);
-  ops.reopenSideTab(state, twice);
-  assert.deepEqual(sideKeys(state), ["files", "browser", `plugin:${SHELF_PLUGIN_ID}/main`, "tasks"]);
-});
-
-// 07-S1 review, small fix 3: closing the last tab collapses the side; putting it back is the side as it was, open on it.
-test("PFG-22 putting back the tab whose close collapsed the side opens the side again; one closed while collapsed does not", () => {
-  const state = ops.create();
-  ops.syncSide(state, [sideViews[0]]);
+  assert.deepEqual(sideKeys(state), [SHELF, LINGGUANG, "browser"]);
+  assert.equal(ops.sideFront(state).itemId, "browser");
+  ops.reopenSide(state, record);
+  assert.deepEqual(sideKeys(state), [SHELF, LINGGUANG, "files", "browser"]);
+  assert.equal(ops.sideFront(state).id, files.id);
+  const twice = ops.closeSide(state, files.id);
   ops.openSide(state, "files", sideViews);
-  const record = ops.closeSideTab(state, ops.sideActive(state).id);
-  assert.equal(state.side.open, false, "no tab left, the side collapses");
-  assert.equal(record.collapsed, true);
-  ops.reopenSideTab(state, record);
-  assert.equal(state.side.open, true);
-  assert.equal(ops.sideActive(state).itemId, "files");
-  ops.syncSide(state, sideViews);
-  ops.setSideOpen(state, false);
-  const quiet = ops.closeSideTab(state, state.side.tabs.find((tab) => tab.itemId === "browser")!.id);
-  assert.equal(quiet.collapsed, false);
-  ops.reopenSideTab(state, quiet);
-  assert.equal(state.side.open, false, "a tab closed with the side collapsed comes back with the side still collapsed");
+  ops.reopenSide(state, twice);
+  assert.deepEqual(sideKeys(state), [SHELF, LINGGUANG, "browser", "files"]);
 });
 
-test("PFG-22 closing the last side tab collapses the side", () => {
-  const state = ops.create();
-  ops.syncSide(state, sideViews.slice(0, 1));
-  ops.openSide(state, "files", sideViews);
-  ops.closeSideTab(state, ops.sideActive(state).id);
-  assert.equal(state.side.open, false);
-  assert.equal(state.side.activeTabId, null);
-  assert.equal(isCurrentTabWorkspace(JSON.parse(JSON.stringify(state))), true);
-});
-
-// 07-S1 left this to S2: a side tab the person closed stays closed after a reload (the page offers every view again).
-test("PFG-22 the views a page offers settle the side: gone views leave, a closed view stays closed when the plugins change and after a reload", () => {
+test("PFG-22 the views a page offers settle the side: a gone view's block leaves unless it is held, and none is opened for the person", () => {
   const state = ops.create();
   ops.syncSide(state, sideViews);
-  ops.closeSideTab(state, state.side.tabs.find((tab) => tab.itemId === "files")!.id);
-  assert.deepEqual(state.side.closed, ["files"]);
-  const added = [...sideViews.filter((view) => view.key !== `plugin:${SHELF_PLUGIN_ID}/main`), { key: `plugin:${builtinPluginUuid("lingguang")}/main`, plugin: LINGGUANG_PLUGIN_ID, title: "灵光" }];
-  ops.syncSide(state, added);
-  assert.deepEqual(sideKeys(state), ["browser", "tasks", `plugin:${builtinPluginUuid("lingguang")}/main`]);
-  const reloaded = JSON.parse(JSON.stringify(state));
-  assert.equal(isCurrentTabWorkspace(reloaded), true);
-  ops.syncSide(reloaded, added);
-  assert.deepEqual(sideKeys(reloaded), ["browser", "tasks", `plugin:${builtinPluginUuid("lingguang")}/main`], "a reload does not bring it back");
-  // Asked for again, it comes back and is no longer remembered as closed.
-  ops.openSide(reloaded, "files", added);
-  assert.deepEqual(sideKeys(reloaded), ["files", "browser", "tasks", `plugin:${builtinPluginUuid("lingguang")}/main`]);
-  assert.deepEqual(reloaded.side.closed, []);
-  // A closed view the page no longer offers is forgotten.
-  ops.closeSideTab(reloaded, reloaded.side.tabs[0].id);
-  ops.syncSide(reloaded, added.slice(1));
-  assert.deepEqual(reloaded.side.closed, []);
+  assert.deepEqual(sideKeys(state), [], "what is offered is in the tools; a block is there because someone opened it");
+  ops.openSide(state, SHELF, sideViews);
+  ops.openSide(state, LINGGUANG, sideViews);
+  const left = sideViews.filter((view) => view.key !== SHELF && view.key !== LINGGUANG);
+  ops.syncSide(state, left, (block: WorkspaceTab) => block.plugin === SHELF_PLUGIN_ID);
+  assert.deepEqual(sideKeys(state), [SHELF], "a plugin taken out of the space keeps its block, the other one's is gone");
+  assert.equal(ops.sideFront(state).itemId, SHELF);
+  ops.syncSide(state, left);
+  assert.deepEqual([sideKeys(state), state.side.recent, state.side.open], [[], [], false]);
 });
 
 test("PFG-22 口径 4 a saved layout without the side, or with a side of another shape, is not read", () => {
   const plain = createTabWorkspaceOps().create();
   assert.equal(isCurrentTabWorkspace(JSON.parse(JSON.stringify(plain))), false, "a layout saved before the side joined is started again");
   for (const alter of ([
-    (state) => { state.side.ratio = .9; },
     (state) => { state.side.open = "true"; },
-    (state) => { state.side.width = 420; },
-    (state) => { state.side.tabs.push({ ...state.side.tabs[0], id: "t-double" }); },
-    (state) => { state.side.tabs[0].kind = "item"; },
-    (state) => { state.side.tabs[0].target = { url: "https://example.com" }; },
+    (state) => { Reflect.set(state.side, "width", "420"); },
+    (state) => { Reflect.set(state.side, "recent", [1]); },
+    (state) => { state.side.blocks.push({ ...state.side.blocks[0], id: "t-double" }); },
+    (state) => { state.side.blocks[0].kind = "item"; },
+    (state) => { state.side.blocks[0].kind = "pane"; },
     (state) => { state.side.id = "pane-2"; },
   ] as Array<(state: WorkspaceState) => void>)) {
     const state = ops.create();
-    ops.syncSide(state, sideViews);
+    ops.openSide(state, "browser", sideViews);
+    assert.equal(isCurrentTabWorkspace(JSON.parse(JSON.stringify(state))), true);
     alter(state);
     assert.equal(isCurrentTabWorkspace(JSON.parse(JSON.stringify(state))), false);
   }
@@ -857,6 +953,27 @@ test("PFG-24 locate finds an open view in the focused pane first, then another p
   assert.deepEqual(ops.locate(state, PAGES_PLUGIN_ID, "DOC"), { side: `pane:${PAGES_PLUGIN_ID}:item:DOC` });
 });
 
+test("91B-0a the same plugin page and the same record have separate places in two panes across reloads", () => {
+  const ops = grouped();
+  for (const item of [false, true]) {
+    const state = ops.create(), left = ops.focused(state);
+    const original = item ? ops.openItem(state, PAGES_PLUGIN_ID, "DOC") : ops.openPlugin(state, PAGES_PLUGIN_ID);
+    ops.splitPane(state, left.id, "right", "copy");
+    const right = ops.focused(state);
+    const copy = right.tabs.find(tab => tab.kind === original.kind && tab.plugin === original.plugin && tab.itemId === original.itemId);
+    assert.ok(copy);
+    assert.notEqual(copy.id, original.id);
+    const saved: WorkspaceState = JSON.parse(JSON.stringify(state));
+    assert.ok(isCurrentTabWorkspace(saved));
+    ops.normalizeLayout(saved);
+    assert.equal(ops.viewTab(saved, left.id)?.id, original.id);
+    assert.equal(ops.viewTab(saved, right.id)?.id, copy.id);
+    const moved = ops.moveToSide(saved, left.id, original.id);
+    assert.equal(moved.id, original.id);
+    assert.equal(ops.moveToMain(saved, moved.id).id, copy.id, "recalling a copy already in the focused pane keeps its place");
+  }
+});
+
 test("PFG-22 a main tab moved to the right keeps its record and view, opens the side on it, and goes back to the focused pane", () => {
   const ops = grouped();
   const state = ops.create();
@@ -867,27 +984,29 @@ test("PFG-22 a main tab moved to the right keeps its record and view, opens the 
   const moved = ops.moveToSide(state, paneId, doc.id);
   assert.deepEqual({ ...moved }, { id: doc.id, kind: "pane", plugin: PAGES_PLUGIN_ID, itemId: `pane:${PAGES_PLUGIN_ID}:item:DOC`, title: "Doc", item: "DOC", view: "outline" });
   assert.equal(state.side.open, true);
-  assert.equal(ops.sideActive(state).id, doc.id);
+  assert.equal(ops.sideFront(state).id, doc.id);
   assert.equal(ops.focused(state).tabs.some((tab) => tab.itemId === "DOC"), false, "it left the pane");
   const saved = JSON.parse(JSON.stringify(state));
   assert.equal(isCurrentTabWorkspace(saved), true);
   ops.syncSide(saved, sideViews);
-  assert.ok(saved.side.tabs.some((tab: WorkspaceTab) => tab.id === doc.id), "a moved tab is not a view the page offers: settling keeps it");
+  assert.ok(saved.side.blocks.some((tab: WorkspaceTab) => tab.id === doc.id), "a moved tab is not a view the page offers: settling keeps it");
   assert.equal(ops.moveToSide(saved, paneId, doc.id), null, "moving it again from the pane is nothing: it is not there");
   const back = ops.moveToMain(saved, doc.id);
+  assert.equal(back.id, doc.id);
+  assert.equal(ops.viewTab(saved, paneId)?.id, doc.id);
   assert.equal(back.itemId, "DOC");
   assert.equal(ops.activeTab(saved)!.itemId, "DOC");
   assert.equal(ops.readView(saved, paneId), "outline");
-  assert.equal(saved.side.tabs.some((tab: WorkspaceTab) => tab.kind === "pane"), false);
-  assert.deepEqual(saved.side.closed, [], "a moved tab that goes back is not a closed view");
+  assert.deepEqual(saved.side.blocks, []);
 });
 
 test("PFG-22 a plugin page moves to the right alone; a plugin tab with records behind it does not move", () => {
   const ops = grouped();
   const state = ops.create();
   const paneId = state.focusedPaneId;
-  ops.openPlugin(state, FEED_PLUGIN_ID);
+  const original = ops.openPlugin(state, FEED_PLUGIN_ID);
   const moved = ops.moveToSide(state, paneId);
+  assert.equal(moved.id, original.id);
   assert.equal(moved.itemId, `pane:${FEED_PLUGIN_ID}:plugin`);
   assert.equal(ops.focused(state).tabs.some((tab) => tab.plugin === FEED_PLUGIN_ID), false);
   assert.equal(ops.shownPlugin(ops.focused(state)), "home");
@@ -895,13 +1014,15 @@ test("PFG-22 a plugin page moves to the right alone; a plugin tab with records b
   const head = ops.focused(state).tabs.find((tab) => tab.kind === "plugin")!;
   assert.equal(ops.moveToSide(state, paneId, head.id), null);
   ops.moveToMain(state, moved.id);
+  assert.equal(ops.viewTab(state, paneId)?.id, original.id);
   assert.equal(ops.shownPlugin(ops.focused(state)), FEED_PLUGIN_ID);
 });
 
 test("PFG-22 口径 2 独看 shows only the focused pane, collapses the side, and brings both back", () => {
   const ops = grouped();
   const state = ops.create();
-  ops.syncSide(state, sideViews);
+  ops.openSide(state, "files", sideViews);
+  ops.setSideOpen(state, false);
   assert.equal(ops.toggleSolo(state), false, "one pane and a collapsed side: nothing to step aside");
   ops.openItem(state, GOALS_PLUGIN_ID, "g1", "发布");
   ops.openBeside(state, PAGES_PLUGIN_ID);
@@ -926,36 +1047,6 @@ test("PFG-22 口径 2 独看 shows only the focused pane, collapses the side, an
   assert.equal(state.side.open, true);
 });
 
-test("PFG-22 口径 2 独看 of the right side: solo names the side, the main area steps aside, and it ends as the main area's does", () => {
-  const ops = grouped();
-  const state = ops.create();
-  ops.syncSide(state, sideViews);
-  ops.openItem(state, GOALS_PLUGIN_ID, "g1", "发布");
-  assert.equal(ops.toggleSolo(state, true), false, "a collapsed side is no column to show alone");
-  ops.setSideOpen(state, true);
-  const panes = JSON.stringify(state.panes);
-  assert.equal(ops.toggleSolo(state, true), true);
-  assert.deepEqual(state.solo, { paneId: state.side.id, side: false });
-  assert.equal(ops.soloSide(state), true);
-  assert.equal(state.side.open, true, "the side stays open: it is the one shown");
-  assert.equal(JSON.stringify(state.panes), panes, "the main area keeps every pane and tab");
-  assert.equal(isCurrentTabWorkspace(JSON.parse(JSON.stringify(state))), true);
-  ops.settleSolo(state, true);
-  assert.equal(ops.soloSide(state), true, "the focus still in the side: still alone");
-  assert.equal(ops.toggleSolo(state, true), false, "again: everything comes back");
-  assert.equal(state.solo, null);
-  assert.equal(state.side.open, true);
-  // The focus going to the main area ends it, and so does collapsing the side.
-  ops.toggleSolo(state, true);
-  ops.settleSolo(state, false);
-  assert.equal(state.solo, null);
-  ops.toggleSolo(state, true);
-  ops.setSideOpen(state, false);
-  ops.settleSolo(state, true);
-  assert.equal(state.solo, null);
-  assert.equal(state.side.open, false, "the side's own 独看 collapsed nothing, so nothing reopens");
-});
-
 test("merging puts every pane's tabs into the focused one, which keeps what it shows", () => {
   const ops = grouped();
   const state = ops.create();
@@ -972,22 +1063,8 @@ test("merging puts every pane's tabs into the focused one, which keeps what it s
   assert.equal(isCurrentTabWorkspace(JSON.parse(JSON.stringify(state))), true);
 });
 
-test("PFG-22 口径 4 a saved side tab of another shape is not read", () => {
-  for (const alter of ([
-    (state) => { state.side.tabs[0].kind = "pane"; },
-    (state) => { state.side.closed = "files"; },
-    (state) => { delete state.side.closed; },
-  ] as Array<(state: WorkspaceState) => void>)) {
-    const state = ops.create();
-    ops.syncSide(state, sideViews);
-    alter(state);
-    assert.equal(isCurrentTabWorkspace(JSON.parse(JSON.stringify(state))), false);
-  }
-});
-
-test("MLN-05 / PFG-22 system tabs (lightweight work-item First Page) round-trip through isCurrentTabWorkspace", () => {
+test("MLN-05 / PFG-22 system tabs (lightweight work-item First Page) are read back from a saved layout", () => {
   const state = ops.create();
-  ops.syncSide(state, sideViews);
   const pane = state.panes[0];
   pane.tabs.push({ id: "system:wi-1", kind: "system", owner: "work-item", plugin: "", itemId: "wi-1", title: "轻量事项" });
   pane.activeTabId = "system:wi-1";
@@ -1001,4 +1078,83 @@ test("MLN-05 / PFG-22 system tabs (lightweight work-item First Page) round-trip 
   const badPlugin = JSON.parse(JSON.stringify(state));
   badPlugin.panes[0].tabs[0].plugin = TODO_PLUGIN_ID;
   assert.equal(isCurrentTabWorkspace(badPlugin), false);
+});
+
+test("PTG-13 splitting the only system page keeps the saved layout readable, including an Option drop", () => {
+  const ops = grouped();
+  for (const mode of ["move", "copy"]) {
+    const state = ops.create(), source = ops.focused(state);
+    const tab = { id: "system:one", kind: "system", owner: "work-item", plugin: "", itemId: "one", title: "One" };
+    source.tabs.push(tab);
+    source.activeTabId = tab.id;
+    ops.splitPane(state, source.id, "right", mode, source.id, tab.id);
+    const restored = JSON.parse(JSON.stringify(state));
+    assert.ok(isCurrentTabWorkspace(restored));
+    assert.equal(restored.panes.length, 2);
+    assert.deepEqual(ops.activeTab(restored), tab);
+    assert.equal(ops.shownPlugin(restored.panes[0]), "home");
+    assert.equal(restored.panes[0].tabs.length, 0);
+  }
+});
+
+test("PTG-11 a group drop affects only the dragged tab or its copy, including a drop back in place", () => {
+  const ops = grouped(), state = ops.create(), pane = ops.focused(state);
+  const first = ops.openItem(state, PAGES_PLUGIN_ID, "X");
+  ops.addTabToNewGroup(state, pane.id, first.id);
+  const group = pane.groups[0]!.id;
+  const dragged = ops.openItem(state, PAGES_PLUGIN_ID, "A");
+  ops.addTabToGroup(state, pane.id, dragged.id, group);
+  const other = ops.openItem(state, TODO_PLUGIN_ID, "B");
+  const saved = structuredClone(state);
+  ops.moveTab(state, pane.id, dragged.id, pane.id, dragged.id, false, group);
+  assert.deepEqual(state, saved);
+  ops.moveTab(state, pane.id, other.id, pane.id, undefined, true, group);
+  assert.equal(other.groupId, undefined);
+  assert.notEqual(ops.activeTab(state)?.id, other.id);
+  assert.equal(ops.activeTab(state)?.groupId, group);
+});
+
+test("a plugin left in the background after closing its record can split beside home", () => {
+  const ops = grouped(), state = ops.create();
+  const first = ops.focused(state);
+  const doc = ops.openItem(state, PAGES_PLUGIN_ID, "guide", "Guide");
+  ops.closeTab(state, first.id, doc.id);
+  ops.openPlugin(state, "home");
+  const tab = first.tabs[0]!;
+  ops.splitBeside(state, "right");
+  assert.equal(state.panes.length, 2);
+  assert.equal(ops.shownPlugin(state.panes[0]!), "home");
+  assert.deepEqual(first.tabs, []);
+  const second = ops.focused(state);
+  assert.equal(ops.shownPlugin(second), PAGES_PLUGIN_ID);
+  assert.deepEqual(second.tabs.map(item => item.id), [tab.id]);
+});
+
+test("splitting from the strip puts the other thing open here beside what shows, and home when there is nothing else", () => {
+  const state = ops.create();
+  ops.openItem(state, PAGES_PLUGIN_ID, "guide", "Guide");
+  ops.openItem(state, TODO_PLUGIN_ID, "chairs", "Chairs");
+  const first = ops.focused(state)!, shown = first.activeTabId;
+  ops.splitBeside(state, "right");
+  assert.equal(state.panes.length, 2);
+  const second = ops.focused(state)!;
+  assert.deepEqual(second.tabs.map(tab => tab.itemId), ["guide"], "moved, not doubled");
+  assert.equal(state.panes.find(pane => pane.id === first.id)?.activeTabId, shown, "what was shown still shows");
+  assert.equal(ops.splitDirection(state), "row");
+  ops.turnSplit(state);
+  assert.equal(ops.splitDirection(state), "column", "the same two panes, one over the other");
+  assert.deepEqual(state.panes.map(pane => pane.tabs.map(tab => tab.itemId)), [["chairs"], ["guide"]]);
+
+  const alone = ops.create();
+  ops.openItem(alone, PAGES_PLUGIN_ID, "guide", "Guide");
+  ops.splitBeside(alone, "bottom");
+  const home = ops.focused(alone)!;
+  assert.deepEqual([alone.panes.length, home.tabs.length, home.activeTabId, home.viewPlugin], [2, 0, null, null]);
+
+  // A page of the platform's own has no second copy to leave behind: it stays where it is.
+  const page = ops.create(), pane = ops.focused(page)!;
+  pane.tabs.push({ id: "system:one", kind: "system", owner: "reference", plugin: "", itemId: "one", title: "One" });
+  pane.activeTabId = "system:one";
+  ops.splitBeside(page, "right");
+  assert.deepEqual(page.panes.map(({ tabs }) => tabs.map(({ itemId }) => itemId)), [["one"], []]);
 });

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
-import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -10,7 +10,7 @@ import { skillDisplayKey } from "@molis-ai/molis-work-contracts/platform/plugin-
 import { parsePluginPackage } from "@molis-ai/molis-work-plugin-runtime";
 import { parseLocalePack, pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { parseContentPackage } from "@molis-ai/molis-work-plugin-sdk";
-import { BUNDLED_PACK_OPTIONS_FILE, packBundledContent } from "@molis-ai/molis-work-plugin-cli";
+import { BUNDLED_PACK_OPTIONS_FILE, packBundledContent, packSystemPack, readSystemPackChoice, runPluginCli } from "@molis-ai/molis-work-plugin-cli";
 
 // The design and accessibility pack (BL-165, batch 08 slice 08-10): five Skills in a plugin with only declarations, shipped with the
 // installer uninstalled. Its source is `plugins/content/design-accessibility/` (`skills/` plus the publishing choices in
@@ -119,11 +119,44 @@ test("08-10 pack-content.json is read strictly: a key it does not take refuses t
     await cp(PACK, copy, { recursive: true });
     const options = JSON.parse(await readFile(join(copy, BUNDLED_PACK_OPTIONS_FILE), "utf8")) as Record<string, unknown>;
     await writeFile(join(copy, BUNDLED_PACK_OPTIONS_FILE), JSON.stringify({ ...options, trust: "host" }));
-    await assert.rejects(packBundledContent(copy, join(out, "bundled")), (error: unknown) => error instanceof ActionError && error.code === "plugin.package_invalid" && /trust/u.test(error.message));
+    await assert.rejects(packBundledContent(copy, join(out, "bundled")), (error: unknown) => error instanceof ActionError && error.code === "plugin.package_invalid" && error.text_key === "workbench.plugin-cli.error.unknown-field" && error.text_args?.field === "trust");
     assert.equal(existsSync(join(out, "bundled")), false);
     // User decision 2026-11-28: `scope` accepts only `"project"` or `"home"`; any other value is refused by name.
     await writeFile(join(copy, BUNDLED_PACK_OPTIONS_FILE), JSON.stringify({ ...options, scope: "global" }));
-    await assert.rejects(packBundledContent(copy, join(out, "bundled")), (error: unknown) => error instanceof ActionError && error.code === "plugin.package_invalid" && /scope/u.test(error.message));
+    await assert.rejects(packBundledContent(copy, join(out, "bundled")), (error: unknown) => error instanceof ActionError && error.code === "plugin.package_invalid" && error.text_key === "workbench.plugin-cli.error.scope" && error.text_args?.field === "scope");
     assert.equal(existsSync(join(out, "bundled")), false);
+  } finally { await rm(out, { recursive: true, force: true }); }
+});
+
+test("P1-85 C-03 content pack packing refuses symlinked pack-content.json and skills/ root escaping the project", async () => {
+  const out = await temporary();
+  try {
+    const outside = join(out, "outside");
+    await cp(PACK, outside, { recursive: true });
+    const outsideSkill = join(outside, "skills", "accessibility-review", "SKILL.md");
+    await writeFile(outsideSkill, (await readFile(outsideSkill, "utf8")) + "\nSECRET_OUTSIDE_CONTENT=12345\n");
+
+    const linkedOptions = join(out, "linked-options");
+    await cp(PACK, linkedOptions, { recursive: true });
+    await rm(join(linkedOptions, BUNDLED_PACK_OPTIONS_FILE));
+    await symlink(join(outside, BUNDLED_PACK_OPTIONS_FILE), join(linkedOptions, BUNDLED_PACK_OPTIONS_FILE));
+    await assert.rejects(packBundledContent(linkedOptions, join(out, "out-1")), (error: unknown) => error instanceof ActionError && error.code === "plugin.package_invalid");
+    await assert.rejects(readSystemPackChoice(linkedOptions), (error: unknown) => error instanceof ActionError && error.code === "plugin.package_invalid");
+    const stderr1: string[] = [];
+    assert.equal(await runPluginCli(["pack", linkedOptions, join(out, "cli-1.json")], { stdout() {}, stderr: s => stderr1.push(s) }), 1);
+    assert.match(stderr1.join(""), /plugin\.package_invalid/u);
+
+    const linkedSkills = join(out, "linked-skills");
+    await cp(PACK, linkedSkills, { recursive: true });
+    await rm(join(linkedSkills, "skills"), { recursive: true });
+    await symlink(join(outside, "skills"), join(linkedSkills, "skills"));
+    await assert.rejects(packBundledContent(linkedSkills, join(out, "out-2")), (error: unknown) => error instanceof ActionError && error.code === "plugin.package_invalid");
+    const sysOptions = JSON.parse(await readFile(join(outside, BUNDLED_PACK_OPTIONS_FILE), "utf8")) as Record<string, unknown>;
+    await writeFile(join(linkedSkills, BUNDLED_PACK_OPTIONS_FILE), JSON.stringify({ ...sysOptions, system: { default_state: "manual" } }));
+    await assert.rejects(packSystemPack(linkedSkills, join(out, "out-3")), (error: unknown) => error instanceof ActionError && error.code === "plugin.package_invalid");
+    const stderr2: string[] = [];
+    assert.equal(await runPluginCli(["pack", linkedSkills, join(out, "cli-2.json")], { stdout() {}, stderr: s => stderr2.push(s) }), 1);
+    assert.match(stderr2.join(""), /plugin\.package_invalid/u);
+    assert.equal(existsSync(join(out, "cli-2.json")), false);
   } finally { await rm(out, { recursive: true, force: true }); }
 });

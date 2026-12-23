@@ -1,59 +1,59 @@
-# 项目资料
+# Project knowledge
 
-项目里所有 Agent 共用的资料目录与读取：经系统搜索找到资料，向资料所属插件读原文，按分节或位置一段段读，在几份资料里逐行查找。一律用调用者自己的授权；本服务不保存正文，卡片只是指路。需求与分期见 [specs/archive/project-knowledge/spec.md](../../specs/archive/project-knowledge/spec.md)。
+The catalog of materials that every Agent in a project shares, and how it is read: find materials through system search, read the original from the plugin that owns it, read piece by piece by section or position, and search line by line across several materials. It always uses the caller's own grants. This service does not store the body text; cards only point the way.
 
-包名：`@molis-ai/molis-work-service-knowledge`。工作区内部包，通过仓库构建和 Host 装配使用。
+Package name: `@molis-ai/molis-work-service-knowledge`. A workspace-internal package, used through the repository build and Host assembly.
 
-## 一次典型调用
+## A typical call
 
-Agent 像在代码库里找东西一样一步步找（spec §6.2）：`knowledge.list` 看项目里有什么，`knowledge.search` 按词拿卡片，`knowledge.grep` 找确切的行（不点名资料就查全项目，也可只要哪几份有、各几行），`knowledge.outline` 看分节树，`knowledge.read` 按节（连同子节）或从某一行起读原文；`knowledge.locate` 让项目的文字模型看几份资料的分节树、按问题选节（`src/locate.ts`）；`knowledge.glob` 找工作目录里的文件。Host（[apps/local-host/src/knowledge-actions.ts](../../apps/local-host/src/knowledge-actions.ts)）把这些动作注册成提供方 `system.knowledge`，与系统搜索同一处装配。
+The Agent looks step by step, the way it looks for things in a codebase (spec §6.2). `knowledge.list` shows what the project has. `knowledge.search` takes words and returns cards. `knowledge.grep` finds exact lines (without naming materials it searches the whole project, and it can also return only which materials have a match and how many lines each). `knowledge.outline` shows the section tree. `knowledge.read` reads the original by section (with its subsections) or from a given line. `knowledge.locate` lets the project's text model look at the section trees of several materials and pick sections for a question (`src/index.ts`). `knowledge.glob` finds files in the working folder. The Host ([apps/local-host/src/knowledge-actions.ts](../../apps/local-host/src/knowledge-actions.ts)) registers these actions as the provider `system.knowledge`, assembled in the same place as system search.
 
-| 文件 | 用途 |
+| File | Purpose |
 | --- | --- |
-| [src/index.ts](src/index.ts) | `KnowledgeService`：查找、结构、读取、逐行查找 |
-| [src/text.ts](src/text.ts) | 分节（Markdown 标题，没有标题时按段落切）、读取范围、逐行查找；都是纯函数 |
-| [src/related.ts](src/related.ts) | 宽松召回：索引正文与卡片文字两份「有其中一些词」的排序按名次合起来（spec §6.4） |
-| [src/locate.ts](src/locate.ts) | `knowledge.locate`：把分节树交给模型选节，只收回确实存在的节（spec §6.4） |
-| [src/errors.ts](src/errors.ts) | `knowledgeErrors` |
-| [src/cards-store.ts](src/cards-store.ts) | 卡片库：`home.db` 的 `knowledge_cards` 与 `search/search.db` 的卡片字（`KNOWLEDGE_HOME_TABLES`、`openKnowledgeCards`） |
+| [src/index.ts](src/index.ts) | `KnowledgeService`, workspace glob/read helpers, source-state reader helpers, and `knowledge.locate` (`locateSections`, `knowledgeLocateData`) |
+| [src/context.ts](src/context.ts) | Shared call access (`KnowledgeAccess`, `knowledgeReader`), project/abort/subject guards, `knowledgeErrors`, piece refs (`knowledgeRef`, `namedSubjects`), and `RoundBudget` |
+| [src/text.ts](src/text.ts) | Pure sectioning (Markdown headings; by paragraph when there are no headings), read ranges, line-by-line search, and loose reciprocal-rank recall (`relatedCards`, `relatedFirst`) |
+| [src/glob.ts](src/glob.ts) | Path-pattern matching for `knowledge.glob` and `knowledge.grep` (`pathPattern`, `nameMatches`) |
+| [src/organize.ts](src/organize.ts) | `KnowledgeOrganizer` (catalog reconciliation, draft generation, daily quota) and `KnowledgeCards` (person-facing card management) |
+| [src/cards-store.ts](src/cards-store.ts) | The card database: `knowledge_cards` in `home.db` and the card words in `search/search.db` (`KNOWLEDGE_HOME_TABLES`, `openKnowledgeCards`) |
 
-## 本地开发
+## Local development
 
-以下命令在**仓库根目录**执行，使用 Node.js 24+ 与仓库配置的 pnpm。
+Run these commands from the **repository root**, with Node.js 24+ and the pnpm the repository configures.
 
 ```bash
 pnpm --filter @molis-ai/molis-work-service-knowledge typecheck
 pnpm --filter @molis-ai/molis-work-service-knowledge build
 ```
 
-## 开发要求
+## Development requirements
 
-采用对象状态协议的来源归档后，两类卡均保留为 missing；只有当前主人明确 deleted 才清卡。缺状态、不可用、撤权或来源暂缺都不冒充删除。旧 opaque 整理版本无法证明与新材料相同时保留卡及原版本，显示失败，待本人沿原“重新整理”明确请求；不自动迁写或调用模型。状态标记不是授权或历史安装代事实。
+After a source that uses the object state protocol is archived, both kinds of card stay as missing; the cards are cleared only when the current owner states deleted explicitly. A missing state, an unavailable source, a revoked grant or a temporarily absent source never pretends to be a deletion. When an old opaque curated version cannot be proven the same as the new material, the card and its original version are kept and shown as failed, until the person makes the original explicit "re-curate" request; nothing is migrated automatically and no model is called. A state marker is not a grant and not a fact of a historical install generation.
 
-read/outline/grep/locate、显式 subject、旧 ref 及本次有界 list/search/Agent 开场目录均经当前来源状态门，原文仍走原主人和原调用授权。total/sources 是已授权索引目录快照，返回的有界资料再核当前状态；过滤后不称“全部列出”。当前实测覆盖各项查询返回时的状态核验；多个异步来源在共同交付时刻是否仍一致尚未证明，不能据此宣称完整归档读取验收通过。实际读取仍重新检查。没有逐次重读全项目正文。直接回归：`tests/knowledge-source-retention.test.ts`、`tests/knowledge-cards.test.ts`。
+read, outline, grep, locate, an explicit subject, an old ref, and this turn's bounded list, search and Agent opening catalog all pass through the current source-state gate. The original text still goes through the original owner and the original call's grants. total and sources are a snapshot of the authorized index catalog; the bounded materials returned are checked against the current state again. After filtering, it does not say "all listed". Current measurements cover the state check made when each query returns; whether several asynchronous sources are still consistent at the moment of joint delivery is not yet proven, so nobody can claim that the full archived-read acceptance has passed on this basis. The actual read still checks again. The whole project body is not reread each time. Direct regressions: `tests/knowledge-source-retention.test.ts`, `tests/knowledge-cards.test.ts`.
 
-- 负责：资料的查找结果（卡片）、按所属插件现在的正文给出分节、按分节或位置读原文、在指定资料里逐行查找；只在调用者自己的项目里。
-- 不负责：插件的表与正文（各插件的对象读取器）、索引（`horizontal/search`）、权限授予（动作服务与各入口）、模型调用（以后的整理经 `horizontal/agent-host`）。
-- 公开入口：`@molis-ai/molis-work-service-knowledge`（`src/index.ts`，经 `dist` 导出，不深入 `src/` 导入）；合同 `@molis-ai/molis-work-contracts/services/knowledge`。
-- 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-plugin-sdk`（只取 `whole-units` 的整字截，与其它层同一份规则）、`@molis-ai/molis-work-storage`（卡片库 [src/cards-store.ts](src/cards-store.ts) 所用的 SQLite、搜索分词与 FTS 语句）。全文与总览索引、SEL 适配由 `horizontal/search` 负责。搜索和知识共用的分词（`packages/storage/src/search-store.ts`）与 FTS 语句（`packages/storage/src/fts-statement.ts`）有意保留在 storage。系统搜索由 Host 作为端口传入，不 import 搜索包（[包边界规则](../../docs/system/PACKAGE-BOUNDARIES.md)第 1 节）。
-- 不变量：
-  - 每次读取都向所属插件的对象读取器读，带调用者的授权（`retainActionAuthority`）；所属插件的拒绝保留它自己的错误码，不改写成别的。
-  - 只读调用者自己项目里的资料；没有项目的调用者被拒绝（`knowledge.scope`），查找结果里不带个人或别的项目的内容。
-  - 卡片只有标题、来源和命中附近不超过 160 字的一小段，不当作原文；原文只经 `knowledge.read` 返回，并标明 `layer: "original"` 和实际读到的版本。
-  - 逐行查找只认字面文字，不接受正则，逐页查过调用方可读取的资料，每行最多 400 字。
-  - 不保存任何正文或读取结果。
-- 目录只对完整列过一遍的来源下「不在了」的结论：Search 的 `unsettled()` 列出的来源（Home 恢复后索引为空、首遍未完、同步失败）里的卡原样保留，不删、不标 missing、不重新整理；没有目录可依（无所有者授权、正在关闭）时整轮不判。完整列过且条目确实不在时，原有清理照旧。打开卡片与后台整理两个入口都经 `reconcile`，回归见 `tests/knowledge-cards.test.ts`、`tests/knowledge-fresh-catalog.test.ts` 的 BL-knowledge-restore-partial-catalog。
-- 后台整理的可信目录由宿主经 Search 的公开 indexedCatalog 注入，Knowledge 不读取 Search 实现。每份材料保留原来源同步检查，模型返回后重新读取当前目录和 revision，再复核原检查；撤权、停用或重新登记后都不提交旧草稿或业务失败账。
-- 后台整理逐份读取当前来源和排除状态；项目删除先取消整理，再由存储清除记录，晚到目录和模型结果不写回。同轮 read/grep 在授权复核后同步分配额度并保存回执，拒绝的调用不花额度。交错回归见 `tests/knowledge-cards.test.ts`、`tests/knowledge-reads.test.ts`、`tests/security-invariants-knowledge-lifecycle.test.ts`。
-- 改动后必跑：`node scripts/run-tests.mjs tests/knowledge-service.test.ts tests/security-invariants-knowledge.test.ts tests/knowledge-locate-budget.test.ts`
-- 相关手册：[specs/archive/project-knowledge/spec.md](../../specs/archive/project-knowledge/spec.md)、[docs/horizontal/knowledge.md](../../docs/horizontal/knowledge.md)；通用要求见 [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../docs/system/DEVELOPMENT-REQUIREMENTS.md)。
+- Owns: the lookup results for materials (cards), sectioning by the body the owning plugin has now, reading the original by section or position, and line-by-line search in the materials named; only inside the caller's own project.
+- Does not own: plugin tables and body text (each plugin's object reader), the index (`horizontal/search`), granting permissions (the action service and each entry), model calls (later curation goes through `horizontal/agent-host`).
+- Public entry: `@molis-ai/molis-work-service-knowledge` (`src/index.ts`, exported through `dist`; do not deep-import into `src/`); contract `@molis-ai/molis-work-contracts/services/knowledge`.
+- Depends on: `@molis-ai/molis-work-contracts`, `@molis-ai/molis-work-plugin-sdk` (only the whole-character truncation of `whole-units`, the same rule as the other layers), `@molis-ai/molis-work-storage` (the SQLite, search tokenizer and FTS statements used by the card database [src/cards-store.ts](src/cards-store.ts)). The full-text and overview index and the SEL adapter belong to `horizontal/search`. The tokenizer and FTS statements that search and knowledge share (`packages/storage/src/search-store.ts`) deliberately stay in storage. The Host passes system search in as a port; this package does not import the search package ([package boundary rules](../../docs/system/PACKAGE-BOUNDARIES.md) section 1).
+- Invariants:
+  - Every read goes to the owning plugin's object reader with the caller's grants (`retainActionAuthority`); a refusal from the owning plugin keeps its own error code and is not rewritten into another.
+  - It reads only materials in the caller's own project; a caller with no project is refused (`knowledge.scope`), and a lookup result carries nothing from the personal space or another project.
+  - A card has only a title, a source and a short passage of at most 160 characters near the hit, and is not treated as the original; the original is returned only by `knowledge.read`, marked with `layer: "original"` and the version actually read.
+  - Line-by-line search matches literal text only and takes no regex. It goes page by page through the materials the caller can read, with at most 400 characters per line.
+  - It stores no body text or read results.
+- The catalog supports a "no longer there" conclusion only for sources it has listed completely. For sources that Search's `unsettled()` lists (the index is empty after a Home restore, the first pass is unfinished, or sync failed), the cards are kept as they are: not deleted, not marked missing, not re-curated. When there is no catalog to rely on (no owner grant, or shutting down), the whole turn makes no judgment. When the listing was complete and the entry is really gone, the existing cleanup runs as before. Both entries, opening a card and background curation, go through `reconcile`; for the regression see BL-knowledge-restore-partial-catalog in `tests/knowledge-cards.test.ts` and `tests/knowledge-fresh-catalog.test.ts`.
+- The trusted catalog for background curation is injected by the Host through Search's public indexedCatalog; Knowledge does not read Search's implementation. Each material keeps its original source sync check. After the model returns, it rereads the current catalog and revision and rechecks the original check; after a revoke, a disable or a re-registration, it commits neither the old draft nor a business-failure ledger entry.
+- Background curation reads each current source and its exclusion state one by one. Project deletion first cancels curation, then storage clears the records; a late catalog or model result writes nothing back. Within one turn, read and grep allocate the quota synchronously after the grant recheck and save the receipt; a refused call spends no quota. For the interleaving regressions see `tests/knowledge-cards.test.ts`, `tests/knowledge-reads.test.ts` and `tests/security-invariants-knowledge-lifecycle.test.ts`.
+- Run after a change: `node scripts/run-tests.mjs tests/knowledge-service.test.ts tests/security-invariants-knowledge.test.ts tests/knowledge-locate-budget.test.ts`
+- Related handbooks: [docs/horizontal/knowledge.md](../../docs/horizontal/knowledge.md); for the general requirements see [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../docs/system/DEVELOPMENT-REQUIREMENTS.md).
 
-## 进一步阅读
+## Further reading
 
-- [职责与接入说明](../../docs/SSOT-MATRIX.md)
+- [Responsibilities and wiring](../../docs/SSOT-MATRIX.md)
 
 
-上述状态用于追踪架构实现范围；当前行为以本包公开入口、调用方和对应测试为准。
+The status above tracks the architecture implementation scope; the current behavior is defined by this package's public entry, its callers and the matching tests.
 
 The listing caller sets the page size and offset. Named card lookups pass one JSON parameter to SQLite and match the full set of subject keys, including collections larger than SQLite’s expression-depth limit.
 

@@ -1,5 +1,5 @@
 import { requestData } from "./coding-request-data.js";
-import { parseFencedMaterials } from "./fixtures/fenced-materials.js";
+import { compactionAnswer } from "./fixtures/compaction.js";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { codingPrompts } from "./fixtures/shipped-prompts.js";
 import assert from "node:assert/strict";
@@ -11,8 +11,8 @@ import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-a
 import { codingAgentManifest, executionSteps, parseCodingPlan, planMaterial } from "@molis-ai/molis-work-plugin-coding";
 import type { AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { withObservedSdk } from "./fixtures/observed-prologue-sdk.js";
-import { CONFIRMED_PLAN } from "../horizontal/agent-host/dist/coordination-prompts.js";
-import { freezeExecutionPlan } from "../horizontal/agent-host/dist/execution-plan.js";
+import { CONFIRMED_PLAN } from "../horizontal/agent-host/dist/run-prompts.js";
+import { freezeExecutionPlan } from "../horizontal/agent-host/dist/tool-catalog.js";
 import { createConfirmedPlanBoards } from "../horizontal/agent-host/dist/adapters/prologue-confirmed-plan.js";
 import { agentTextMaterialContent } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
@@ -48,9 +48,9 @@ test("plan steps name the earlier steps they wait for; left out, a step waits fo
   assert.deepEqual(sentSteps(old), old.steps);
   assert.deepEqual(sentSteps(plan), plan.steps, "the request preserves independent, dependent and sequential steps");
   for (const after of [[2], [3], [0], [1, 1], [1.5], "1"]) {
-    assert.throws(() => parseCodingPlan({ title: "t", steps: [{ title: "一", acceptance: "甲" }, { title: "二", acceptance: "乙", after }] }), /第 2 步的前置步骤只能是它之前的步骤编号/, JSON.stringify(after));
+    assert.throws(() => parseCodingPlan({ title: "t", steps: [{ title: "一", acceptance: "甲" }, { title: "二", acceptance: "乙", after }] }), { code: "coding.invalid", text_key: "coding.server.plan-after", text_args: { step: 2 } }, JSON.stringify(after));
   }
-  assert.throws(() => parseCodingPlan({ title: "t", steps: [{ title: "一", acceptance: "甲", after: [1] }] }), /第 1 步/);
+  assert.throws(() => parseCodingPlan({ title: "t", steps: [{ title: "一", acceptance: "甲", after: [1] }] }), { code: "coding.invalid", text_key: "coding.server.plan-after", text_args: { step: 1 } });
 });
 
 test("steps that wait on nothing are ready side by side on the SDK graph, and a joining step waits for all of them", { timeout: 45_000 }, async t => {
@@ -62,11 +62,9 @@ test("steps that wait on nothing are ready side by side on the SDK graph, and a 
   const adapter = await make();
   const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
-    // Reading the long plan can trigger a separate, tool-free history selection between board turns.
-    if (!body.tools?.length) {
-      assert.ok(Array.isArray(parseFencedMaterials<{ older: unknown[] }>(body.messages[0].content).older));
-      return response(JSON.stringify({ selections: [] }));
-    }
+    const working = compactionAnswer(body);
+    if (working !== undefined) return response(working);
+    assert.ok(body.tools?.length, "only a builder turn can advance the board");
     calls++;
     const system = JSON.stringify(body.system), messages = JSON.stringify(body.messages);
     if (calls === 1) {
@@ -106,11 +104,11 @@ test("steps that wait on nothing are ready side by side on the SDK graph, and a 
   const material = { material_id: "plan", source_version_uuid: plan.source.version_uuid, title: plan.title, text: JSON.stringify(plan) };
   try {
     const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() }); host.register(adapter); const authority = { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root] };
-    const session = await adapter.createSession({ ...owner, directory, title: "Deps" });
+    const session = await adapter.createSession({ ...owner, title: "Deps" });
     const request = (execution_plan: unknown) => ({ ...owner, session, directory, role_id: "builder", task: "按计划执行。", execution_plan, text_materials: [material] }) as never;
     // A step may only wait on steps before it: no forward edges, no unknown or repeated ids, so the graph has no cycles.
     for (const depends_on of [["step-2"], ["step-9"], ["step-1", "step-1"], "step-1"]) {
-      await assert.rejects(host.start("prologue", request({ ...plan, steps: [plan.steps[0], { ...plan.steps[1], depends_on }, plan.steps[2]] }), authority), /步骤格式无效/, JSON.stringify(depends_on));
+      await assert.rejects(host.start("prologue", request({ ...plan, steps: [plan.steps[0], { ...plan.steps[1], depends_on }, plan.steps[2]] }), authority), { code: "agent.plan_not_admitted", text_key: "workbench.agent-host.error.plan-invalid" }, JSON.stringify(depends_on));
     }
     assert.equal(calls, 0);
     const started = await host.start("prologue", request(plan), authority); ref = started.ref;
@@ -154,7 +152,7 @@ test("large confirmed plans retain every step, the pinned criteria and the compl
     const execution_plan = { source: ref, title: content.title, steps: executionSteps(content) };
     const plan = freezeExecutionPlan({ execution_plan, text_materials: [material] } as never)!;
     assert.deepEqual(plan, execution_plan);
-    assert.throws(() => freezeExecutionPlan({ execution_plan, text_materials: [{ ...material, source_version_uuid: "29f2823d-e95d-5f83-8eda-7206d10de314" }] } as never), /固定材料不一致/);
+    assert.throws(() => freezeExecutionPlan({ execution_plan, text_materials: [{ ...material, source_version_uuid: "29f2823d-e95d-5f83-8eda-7206d10de314" }] } as never), { code: "agent.plan_not_admitted", text_key: "workbench.agent-host.error.plan-invalid" });
     const runtime = sdk();
     const board = await runtime.boards.open({ key: "long-plan" });
     const boardHost = createConfirmedPlanBoards(runtime, { open: async () => board.ref } as never, async () => undefined,

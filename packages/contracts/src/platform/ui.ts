@@ -1,24 +1,29 @@
+import type { JsonValue } from "./json.js";
 import type { InvalidateTarget, RefreshEvent } from "./refresh.js";
-import type { ActionAvailability, ActionReference, ActionSubject } from "./actions.js";
+import type { ActionAvailability, ActionRecovery, ActionReference, ActionSubject } from "./actions.js";
 import type { AgentRuntimeDescriptor, AgentStepBoard } from "../services/agent-host.js";
 import type { AgentInputQuestion, AgentTurnSteer } from "../services/agent-inputs.js";
-import type { UiConnectionNeedOutcome, UiConnectionNeedTarget, UiConnectionSlotChoice, UiConnectionSlotRequest } from "./ui-connections.js";
-export * from "./ui-connections.js";
-import type { UiPackageInstallOutcome, UiPackageInstallTarget } from "./ui-installs.js";
-export * from "./ui-installs.js";
-import type { UiPageDrafts, UiPageReturns } from "./ui-returns.js";
-import type { UiLanguageTag } from "./ui-text.js";
-import type { UiSlotDescriptor } from "./ui-slots.js";
-export * from "./ui-returns.js";
-export * from "./ui-environment.js";
-export * from "./ui-selection.js";
-export * from "./ui-files.js";
-export * from "./ui-text.js";
-export * from "./ui-state-rings.js";
-export * from "./ui-views.js";
-export * from "./ui-slots.js";
-export * from "./ui-help.js";
-export type { ReviewOwner, ReviewReference, ReviewDelegationReference, ReviewDecisionSource, ReviewDecisionAvailability, ReviewDecisionRecord, ReviewDecisionReference, TrustedReviewDecisionRecord, ReviewTarget, ReviewEvidence, ReviewRequirement, ReviewRequest } from "./reviews.js";
+import type { UiConnectionNeedOutcome, UiConnectionNeedTarget, UiConnectionSlotChoice, UiConnectionSlotRequest, UiPackageInstallOutcome, UiPackageInstallTarget, UiSlotDescriptor } from "./ui-core-types.js";
+import type { UiLetterCard, UiLetterDraft, UiLetterOptions, UiPageDrafts, UiPageReturns, UiSendCardOutcome, UiSendCardTarget } from "./ui-surface-types.js";
+import type { UiPageTransfer } from "./ui-transfer.js";
+
+export type { UiLetterCard, UiLetterDraft, UiLetterOptions, UiLetterOutcome } from "./ui-surface-types.js";
+export type { UiConnectionNeedOutcome, UiConnectionNeedTarget, UiConnectionSlotChoice, UiConnectionSlotRequest } from "./ui-core-types.js";
+export type { UiPackageInstallOutcome, UiPackageInstallTarget } from "./ui-core-types.js";
+export { UI_RETURN_CARRY_LIMITS, type UiDraftFlushDetail, type UiPageDrafts, type UiPageReturns, type UiReturnCarry, type UiReturnNeed, type UiReturnOutcome } from "./ui-surface-types.js";
+export type { UiDevicePreferences, UiEnvironmentProblem, UiEnvironmentSnapshot } from "./ui-core-types.js";
+export { APPEARANCE_PROVIDER_ID, APPEARANCE_READ_PERMISSION, APPEARANCE_WRITE_PERMISSION, appearanceSelectionActions, type UiAppearanceApplied, type UiAppearanceApplyInput, type UiAppearanceBuiltin, type UiAppearanceChoice, type UiAppearanceSelection, type UiAppearanceSkin, type UiAppearanceView } from "./ui-core-types.js";
+export { UI_COMPONENT_VALUES, UI_FILE_LIMITS, UI_FILE_PATTERNS, UI_FONT_METRICS, UI_FONT_ROLE_NAMES, UI_FORMAT_VERSIONS, UI_RESOURCE_KINDS, UI_RESOURCE_LOADS, UI_ROLE_TYPES, UI_ROLE_VARIES_BY, type UiComponentIntent, type UiComponentSpec, type UiDefinitionRef, type UiFileProblem, type UiFileResult, type UiFontFace, type UiFontFamily, type UiFontRole, type UiFontRoleName, type UiFontRoleSpec, type UiFontSchemeFile, type UiFrameLanguage, type UiLanguageCatalog, type UiLanguageDescriptor, type UiLocalePack, type UiProjectedLocalePack, type UiResourceKind, type UiResourceLicense, type UiResourceLoad, type UiResourceRegistry, type UiResourceRow, type UiRgba, type UiRoleSpec, type UiShadowLayer, type UiSkinFile, type UiSpecFile, type UiTextDirection, type UiTokenGroup, type UiTokenMap, type UiTokenValue } from "./ui-core-types.js";
+export { LOCALE_TAG, OWNED_TEXT_REF_SCHEMA, type OwnedTextRef, type PluginLocalesDeclaration, readTextArgs, TEXT_DATE_STYLES, TEXT_NUMBER_STYLES, TEXT_REF_SCHEMA, type TextArg, type TextArgs, type TextArgValue, type TextDateOptions, type TextDateStyle, type TextNumberStyle, type TextRef, type UiFormatTool, type UiLanguageTag, type UiMessage, type UiSayOptions, type UiSayTool, type UiTextProvider, type UiTextTool } from "./ui-surface-types.js";
+export { STATE_RING_FAMILIES, type StateRingFamily, type StateRingState } from "./ui-core-types.js";
+export type { InteractionAction, InteractionBadge, InteractionCalendar, InteractionControl, InteractionEvidence, InteractionField, InteractionNextStep, InteractionOperationView, InteractionOption, InteractionQuestionView, InteractionReference, InteractionReferenceLabels, InteractionStepRow, InteractionTone, UiSendCardOutcome, UiSendCardTarget } from "./ui-surface-types.js";
+export type { UiIconDeclaration, UiViewCreateEntry, UiViewDeclaration, UiViewIntakeEntries, UiViewToolbarActionDeclaration } from "./ui-surface-types.js";
+export type { UiSlotDescriptor } from "./ui-core-types.js";
+export type { UiHelpDeclaration, UiHelpSectionDeclaration, UiHelpTopicDeclaration } from "./ui-core-types.js";
+export type { ReviewOwner, ReviewReference, ReviewDelegationReference, ReviewDecisionSource, ReviewDecisionAvailability, ReviewDecisionRecord, ReviewDecisionReference, TrustedReviewDecisionRecord, ReviewTarget, ReviewEvidence, ReviewRequirement, ReviewRequest } from "./placement-review-types.js";
+export type { UiPageInstructionSettings, UiPageWorkspaces } from "./ui-core-types.js";
+export { UI_HOST_CLIENT_CODES, type UiHostClientCode } from "./ui-core-types.js";
+
 /** The platform's own receiver of 「放到…」 on the work line, first in every list: the Shelf, by its identity as a platform part. No plugin's
  * station may take it. It lives here, not in services/mainline, so that the page drawing the line does not load the mainline action table. */
 export const PLATFORM_RECEIVE_STATION = "system.shelf";
@@ -53,6 +58,8 @@ export const PLUGIN_FRAME_STYLE_FEATURES = [
   "resting-state",
   "settings-document",
   "source-ladder",
+  "subtask-conversation",
+  "task-board",
   "tree-document",
 ] as const;
 
@@ -62,7 +69,7 @@ const MAX_ROW_SELECTOR_LENGTH = 160;
 const ROW_SELECTOR_PATTERN = /^(?:[a-z][a-z0-9-]*)?(?:\.[a-zA-Z_][a-zA-Z0-9_-]*)*(?:\[[a-z][a-z0-9-]*(?:=(?:"[a-zA-Z0-9_.:/-]*"|[a-zA-Z0-9_-]+))?\])+$/u;
 const ROW_DATA_ATTRIBUTE = /\[data-[a-z0-9-]+(?:=|\])/u;
 const ROW_DATASET_KEY = /^[A-Za-z][A-Za-z0-9]{0,63}$/u;
-const STYLE_FEATURE_SET = new Set<string>(PLUGIN_FRAME_STYLE_FEATURES);
+const STYLE_FEATURE_SET = /* @__PURE__ */ new Set<string>(PLUGIN_FRAME_STYLE_FEATURES);
 
 /**
  * Validates and normalizes a manifest-declared `search_row` / `record_row` against a strict, always-valid single
@@ -98,21 +105,80 @@ export function sanitizePluginFrameStyleFeatures(value: unknown): readonly Plugi
 
 type AgentStepState = AgentStepBoard["nodes"][number]["state"];
 
-/** The isolated page calls only its installation's own or declared consumed actions. Identity and grants stay with the Host. */
-/** The current contribution only; the Host chooses its address and rechecks its installation. */
-/** Refreshing the shell always uses its current address; plugins cannot select a host URL. */
+/** Project facts for pages declaring the corresponding stage context. */
+export interface UiStageContext {
+  readonly artifacts?: UiStageArtifactContext;
+  readonly demo: boolean;
+  readonly creatable_kinds: readonly { readonly station: string; readonly title: string; readonly label?: string; readonly plugin_id: string }[];
+}
+
+/** A pinned version's display data. No raw file, storage path or private metadata. */
+export interface UiStageArtifact {
+  readonly version_uuid: string;
+  readonly selected?: {
+    readonly artifact_id: string;
+    readonly title: string;
+    readonly version: number;
+    readonly type_title: string;
+    readonly personal: boolean;
+    readonly created_at: string;
+    readonly notice: string;
+    readonly unavailable_reason?: string;
+    readonly document?: {
+      readonly content: string;
+      readonly source_url?: string;
+      readonly warnings: readonly string[];
+    };
+  };
+}
+
+export interface UiStageArtifactContext {
+  readonly subject_id: string;
+  readonly outputs: number;
+  readonly inputs: readonly {
+    readonly version_uuid: string;
+    readonly version: number | null;
+    readonly title: string | null;
+    readonly state: "available" | "unavailable" | "archived" | "missing";
+    readonly reason: string | null;
+  }[];
+  readonly items: readonly UiStageArtifact[];
+  readonly unavailable?: string;
+}
+
+/** Only this view's declared query result and inputs. No Host rendering functions or enclosing page. */
+export interface UiPageData<Data = JsonValue> {
+  readonly context?: UiStageContext;
+  /** Only for settings. No methods or markup cross the frame boundary. */
+  readonly settings?: SettingsPageContext;
+  readonly data?: Data;
+  readonly request?: Readonly<Record<string, string>>;
+  readonly object?: { readonly id: string; readonly surface: string };
+}
+
+/** The frame selects a declared read of its own page, never a Host URL. */
+export interface UiPageQuery {
+  readonly object?: UiPageData["object"];
+  readonly input?: UiPageData["request"];
+  readonly signal?: AbortSignal;
+}
+
 export interface UiPageView<Element = unknown> {
+  /** Initial data delivered to the authorized frame before its client mounts. */
+  readonly initial: UiPageData;
+  /** Re-read this stage or a declared object with its current page grant. A request failure carries the
+   * message, code, status, callId and recovery of UiRequestFailure. The HTTP body stays outside the frame. */
+  readData(query?: UiPageQuery): Promise<UiPageData>;
   /** Open this same authorized contribution in the existing task float. Input only locates content; it grants no access.
    * Closing restores the opening control's focus. Give that control a stable DOM id if rendering may replace it. */
   openTask(input: Readonly<Record<string, string>>): Promise<void>;
   /** Present only in a shell-created task projection. Its composer stays separate from the main input. */
   readonly task?: {
+    /** Read the current selection here on mount. The subscription reports subsequent opens. */
     readonly input: Readonly<Record<string, string>>;
     subscribe(listener: (input: Readonly<Record<string, string>>) => void): () => void;
     close(): void;
   };
-  /** An object's HTML uses this same owner and one declared main surface; the Host chooses its address. */
-  readDocument(query?: { object?: { id: string; surface: string }; input?: Readonly<Record<string, string>>; signal?: AbortSignal }): Promise<string>;
   /** Replace the current own-action cleanup; null cancels it. The Host runs it before revoking this page. */
   onClosing(action: { reference: ActionReference; input: unknown } | null): void;
   /** The shell displays another current-project object inside this slot; its DOM and authority stay outside this page. */
@@ -121,6 +187,7 @@ export interface UiPageView<Element = unknown> {
   surfaceSlot(element: Element, options: { slot_id: string; subjects: readonly ActionSubject[] }): { ready: Promise<void>; dispose(): void };
 }
 
+/** The isolated page calls only its installation's own or declared consumed actions. Identity and grants stay with the Host. */
 export interface UiPageActions {
   invokeAction<Output = unknown>(reference: ActionReference, input: unknown): Promise<Output>;
   /** Metadata under this page's actual caller, grants and provider; no action is executed. */
@@ -136,8 +203,8 @@ export interface UiClientMount {
 
 /**
  * Public object reference on an owner's `data-frame-asset` row (`data-frame-subject-kind` and `data-frame-asset-id`).
- * The Host takes only the original finite Frame display fields from authorized owner HTML. A reference or row box
- * grants no Frame write; adding requires the person's Host picker or native Host drop.
+ * The shell gets display fields from the provider's authorized `UiStageProjection.frame_assets` query result.
+ * A reference or row box grants no write access. Adding an item requires the person's picker selection or native drop.
  */
 export interface UiFrameAssetReference {
   readonly kind: string;
@@ -152,8 +219,6 @@ export interface UiViewSelection {
   readonly intent?: "open" | "select";
 }
 
-export * from "./ui-workspaces.js";
-
 /** A Host-owned review surface. The page supplies filters and a slot, never a decision or review contents. */
 export interface UiPageReviewQuery {
   readonly runIds: readonly string[];
@@ -166,6 +231,15 @@ export interface UiPageReviewQuery {
 export type UiPageReviewOutcome = "unavailable" | "uncertain" | "rejected" | "reconciled" | "failed" | "settled" | "pending";
 export interface UiPageReviews<Element = unknown> {
   show(element: Element, query: UiPageReviewQuery, options?: { signal?: AbortSignal; onDecision?: (outcome: UiPageReviewOutcome) => void }): Promise<void>;
+}
+
+/**
+ * The platform's network menu beside an AI conversation of the page (115-2): `element` is an empty place the page keeps for its button. The
+ * shell draws the button and the menu, reads the person's switches and takes their changes; the page learns none of it. Called again when the
+ * page shows another conversation, `null` while the one shown has not started.
+ */
+export interface UiPageNetwork<Element = unknown> {
+  show(element: Element, session: import("../services/agent-host.js").AgentSessionRef | null): void;
 }
 
 /** Structured confirmation dialog options (Decision 60 / UXP-05): separates title, body, and destructive tone. */
@@ -286,7 +360,7 @@ export type UiViewHue = (typeof UI_VIEW_HUES)[number];
 /**
  * Where a settings page gets what it shows (W5-02 PR-D, PG-072). `action` is the `capability_id` of one of the same Manifest's own
  * actions: a query for the person (audience `user`) that only reads, with one version. The Host calls it with no input, in the Home,
- * and the page receives the answer as `SettingsPageModel.data`; a page that needs nothing of its own declares none.
+ * and the page receives the answer as `host.view.initial.data`; a page that needs nothing of its own declares none.
  */
 export interface UiSettingsDataDeclaration {
   readonly action: string;
@@ -310,17 +384,23 @@ export interface UiSettingsAddressParamsDeclaration {
  * Where a plugin's stage gets what it shows (T-133, PG-060): the same rule as `settings_data`. `action` is the `capability_id` of one of
  * the same Manifest's own actions, a query for the person (audience `user`) that only reads, with one version. The Host calls it with no
  * input (or with the request parameters `input` names), as the person in the project and with only that action's own permissions, and the stage receives the answer as
- * `StagePageModel.data`; the Host knows no plugin by name for it. A stage that needs nothing of its own declares none.
+ * `UiPageData.data`; the Host knows no plugin by name for it. A stage that needs nothing of its own declares none.
  */
 export interface UiStageDataDeclaration {
   readonly action: string;
-  /** The same owner's read-only query for one object, called with exactly `{ object_id }`. */
+  /** Additional parameters for readData, never forwarded from a URL opened by a person. */
+  readonly read_input?: readonly string[];
+  /** The main stage provides picker entries without mounting the page. */
+  readonly frame_assets?: Readonly<Record<string, string>>;
+  /** Optional project facts. An artifact subject still requires the page's existing read permission. */
+  readonly context?: readonly ("creatable_kinds" | "artifacts")[];
+  /** The same owner's read-only query for one object, with a path-bound `object_id` and only the additional inputs explicitly requested. */
   readonly object_action?: string;
   /**
    * The request parameters the stage reads (T-116, PG-060): names of parameters the same Manifest's `page_routes` declare, in a path
    * (`:name`) or in a query. When the page was opened by one of those routes, the Host takes exactly these parameters from the request,
    * each as a string of at most {@link UI_PAGE_ROUTE_PARAM_LIMIT} characters, calls `action` with them as its input (`{ name: value }`,
-   * the ones the request carries) and hands them to the stage as `StagePageModel.request`. A parameter the Manifest does not name
+   * the ones the request carries) and hands them to the stage as `UiPageData.request`. A parameter the Manifest does not name
    * is never given, whatever the request carried, and nor is the path, the query string, the project's trusted identity or a one-time
    * key. Omitted means the stage reads nothing from the request.
    */
@@ -332,6 +412,9 @@ export interface UiStageDataDeclaration {
  * route's own rejection and never cuts it: a cut identifier would name another object.
  */
 export const UI_PAGE_ROUTE_PARAM_LIMIT = 256;
+
+/** Maximum length of an optional tab label in openItem and openBeside, in UTF-16 code units. */
+export const UI_ITEM_TITLE_LIMIT = 1000;
 
 /** R8, C-10: only content rendered by the declared route owner can be returned to its frame. */
 export const PLUGIN_ROUTE_OWNER_HEADER = "x-molis-route-owner";
@@ -350,91 +433,37 @@ export interface UiPageRouteDeclaration {
   /** The route's name in this Manifest: lowercase letters, digits and hyphens. The plugin tells its routes apart by it. */
   readonly route_id: string;
   readonly path: string;
-  /** Full workbench page (default), HTML fragment rendered by the route's surface, or refresh document wrapping it. */
-  readonly kind?: "page" | "fragment" | "refresh_document";
   readonly query?: readonly string[];
   /** Bounded declaration constants, disjoint from path/query names; the request cannot override them. */
   readonly params?: Readonly<Record<string, string>>;
 }
 
-/** The finite page presentation a matched route's actual stage owner can publish during its synchronous render. */
+/** The finite page presentation a matched route owner may include in its data. */
 export interface StagePagePresentation {
   readonly title?: string;
-  readonly body_attributes?: Readonly<Record<string, string | boolean | null | undefined>>;
+  /** Scope of the directory width preference on this route. */
+  readonly collection?: "current" | "archive" | "trash";
   readonly open_stage?: boolean;
   /** An item directly addressed by this matched page route (e.g. `/goals/:id`), opened in its owner's tab on initial load. */
   readonly address_item?: { readonly item_id: string; readonly title?: string; readonly view?: string };
-  readonly bootstrap?: { readonly id: string; readonly value: unknown };
-  /** Surface ids of this same contribution, both targeting workbench.overlay. */
-  readonly overlays?: { readonly before_global_search?: string; readonly after_global_search?: string };
 }
 
-export interface StagePagePublisher {
-  /** Only effective during this main render; failed renders publish nothing. Never passed to another owner. */
-  publish(parts: StagePagePresentation): void;
-}
-
-/** Existing shell drawing services, bound to this stage's owner and the current page. No execution authority. */
-export interface StagePageDrawing {
-  mount: (contributionId: string, surface: string, model: unknown) => string;
-  currentLocale: () => UiLanguageTag;
-  formatDocumentDate: (value: string | null | undefined) => string;
-  renderList: (values: string[], empty: string) => string;
-  prefixLocalLinks: (html: string, routePrefix: string) => string;
-  renderReference: (value: string, label?: string) => string;
-  creatableKinds: readonly { readonly station: string; readonly title: string; readonly label?: string; readonly plugin_id: string }[];
-  renderHint: (options: { id: string; label: string; text?: string; html?: string; iconName?: string }) => string;
-  settingsContextHref: (path: string, project: { project_id: string } | null) => string;
-  /** Existing settings document services; omitted when drawing an embedded body. */
-  document?: {
-    readonly lang: string;
-    readonly navigation_html: string;
-    readonly request_client: string;
-    readonly foundation_client: string;
-    render(request: WorkbenchDocumentRenderRequest): string;
-  };
-}
-
-/** Page context supplied by the shell; business facts remain in the declared action's data. */
-export interface StagePageContext {
-  readonly project: { readonly project_id: string; readonly display_name: string } | null;
-  readonly demo: boolean;
-  readonly cli_availability: Record<string, boolean>;
-}
-
-/** What the Host writes text and markup with on a plugin's stage, in the page's locale. */
-export interface StagePagePrimitives {
-  escape(value: unknown): string;
-  text(value: string, values?: Record<string, string | number>): string;
-  /** An icon of the Host's catalog by name. */
-  icon(name: string): string;
-  /** A time as the page shows it (short month, day, hours and minutes); a value that is not a time comes back as it is. */
-  formatDate(value: string): string;
-}
-
-/** The model every plugin's stage is drawn with, whoever draws it: the page's place and plugins, and the answer of its `stage_data` action. */
-export interface StagePageModel<Data = unknown> {
-  readonly route_prefix: string;
-  /** The plugins the page shows. */
-  readonly shown_plugins: readonly string[];
-  /** The `stage_data` action's answer; absent when the view declares none, or when the plugin is not there to answer. */
-  readonly data?: Data;
-  /**
-   * The request parameters the view's `stage_data.input` names that the request carried, as strings; never any other part of the request
-   * (T-116). Absent when the stage names none, or the page was not opened by one of the plugin's `page_routes`.
-   */
-  readonly request?: Readonly<Record<string, string>>;
-  /** One explicit main surface of the same actual owner; never a raw URL or arbitrary query. */
-  readonly object?: { readonly id: string; readonly surface: string };
-  readonly primitives: StagePagePrimitives;
-  readonly drawing?: StagePageDrawing;
-  readonly context?: StagePageContext;
-  /** Only the actual stage owner of the matched page route receives this request-local port. */
-  readonly page?: StagePagePublisher;
+/** Read-only information a settings view can show even before the person chooses a project.
+ * The Manifest supplies TextRefs. The frame receives translated strings, never plugin code or actions. */
+export interface UiSettingsOverview<Word = string> {
+  readonly description: Word;
+  readonly sections: readonly {
+    readonly title: Word;
+    readonly label?: Word;
+    readonly note?: Word;
+    readonly rows: readonly { readonly name: Word; readonly hint: Word }[];
+  }[];
+  readonly projects?: { readonly title: Word; readonly hint: Word };
 }
 
 /** The platform facts the Host gives every plugin's settings page, in this one shape, whatever the plugin is. */
 export interface SettingsPageContext {
+  readonly overview?: UiSettingsOverview & { readonly title: string; readonly section_id: string };
   /** The projects the person has, for a page that offers to open something in one. */
   readonly projects: ReadonlyArray<{ readonly project_id: string; readonly name: string }>;
   /** The project the settings were opened from (`?project=`), and the address of its workbench; null when opened from none. */
@@ -449,7 +478,7 @@ export interface SettingsPagePrimitives {
   text(value: string, values?: Record<string, string | number>): string;
 }
 
-/** The model a plugin's settings page is rendered from: the platform context, and the answer of its declared `settings_data` action. */
+/** Input to the platform's own settings surfaces. Plugin views receive UiPageData in the browser. */
 export interface SettingsPageModel<Data = unknown> {
   readonly context: SettingsPageContext;
   /** The `settings_data` action's answer; absent when the view declares none. */
@@ -517,15 +546,20 @@ export interface UiMountResult {
   readonly html: string;
 }
 
-export interface UiContribution<TModel = unknown> {
+/** A plugin page returns its descriptor. Its browser client draws into host.root. */
+export interface UiPageContribution {
   readonly descriptor: UiContributionDeclaration;
+}
+
+/** Only the platform's own surfaces can be drawn by the workbench. */
+export interface UiContribution<TModel = unknown> extends UiPageContribution {
   render(request: UiRenderRequest<TModel>): string;
 }
 
 /** A contribution in the platform's registry: the plugin's, with the owner the platform filled in. */
 export interface OwnedUiContribution<TModel = unknown> {
   readonly descriptor: UiContributionDescriptor;
-  render(request: UiRenderRequest<TModel>): string;
+  render?(request: UiRenderRequest<TModel>): string;
 }
 
 /** The registration the platform makes for `pluginId`, the plugin its trusted Manifest names. Callers refuse a declaration that names an owner (`declaresOwner`) first. */
@@ -606,6 +640,26 @@ export interface OpenRecordRequest {
   readonly reason: "search" | "restore" | "link";
 }
 
+/** Optional display records returned by a stage read. Identity, grants and drag handles are supplied by the shell. */
+export interface UiStageProjection {
+  /** Read only on the matched route. The shell supplies the owner and escapes titles as text. */
+  readonly presentation?: StagePagePresentation;
+  readonly frame_assets?: {
+    readonly items: readonly Omit<UiSerializedFrameAsset, "sourceId">[];
+    readonly next_input?: Readonly<Record<string, string>>;
+  };
+  readonly connection_slots?: readonly { readonly slot_id: string; readonly record_key: string }[];
+}
+
+/** A provider's read-only excerpt. Only this field of an object result may cross into a different page. */
+export interface UiFrameReading {
+  readonly body: string;
+  readonly source: string;
+  readonly time: string;
+  readonly empty: string;
+  readonly original?: { readonly href: string; readonly label: string };
+}
+
 /** A serialized asset returned across the frame boundary for container frames (no DOM elements cross the port). */
 export interface UiSerializedFrameAsset {
   readonly kind: string;
@@ -620,6 +674,10 @@ export interface UiSerializedFrameAsset {
   readonly sourceId?: string;
 }
 
+export type UiFrameBlock =
+  | { readonly kind: "stage"; readonly reading: UiFrameReading }
+  | { readonly kind: "artifact"; readonly version: UiStageArtifact };
+
 export type UiFrameBlockTarget =
   | { readonly kind: "stage"; readonly surface: string; readonly objectId: string }
   | { readonly kind: "artifact"; readonly version_uuid: string };
@@ -629,11 +687,11 @@ export interface UiFrameAssetConsumer {
   list(signal?: AbortSignal): Promise<UiSerializedFrameAsset[]>;
   resolve(asset: UiSerializedFrameAsset, signal?: AbortSignal): Promise<UiSerializedFrameAsset | undefined>;
   drag(value: unknown, signal?: AbortSignal): Promise<UiSerializedFrameAsset | undefined>;
-  readBlock(target: UiFrameBlockTarget, signal?: AbortSignal): Promise<string>;
+  readBlock(target: UiFrameBlockTarget, signal?: AbortSignal): Promise<UiFrameBlock>;
 }
 
-/** Response from a plugin's own declared `fragment` / `refresh_document` page route read through the Host shell. */
-export interface UiPageFragmentResponse {
+/** A request or decision on a project review through the frame's own port. */
+export interface UiProjectReviewResponse {
   readonly ok: boolean;
   readonly status: number;
   readonly text: string;
@@ -642,8 +700,8 @@ export interface UiPageFragmentResponse {
 
 /** Trusted Host mediation for this plugin's own project-approval review actions (`C-08`). */
 export interface UiProjectReviewPort {
-  request(input: { readonly action: { readonly capability_id: string; readonly provider_id: string }; readonly request_id: string; readonly draft: Record<string, unknown> }, signal?: AbortSignal): Promise<UiPageFragmentResponse>;
-  decide(input: { readonly reference_token: string; readonly choice_id: string; readonly request_key: string }, signal?: AbortSignal): Promise<UiPageFragmentResponse>;
+  request(input: { readonly action: { readonly capability_id: string; readonly provider_id: string }; readonly request_id: string; readonly draft: Record<string, unknown> }, signal?: AbortSignal): Promise<UiProjectReviewResponse>;
+  decide(input: { readonly reference_token: string; readonly choice_id: string; readonly request_key: string }, signal?: AbortSignal): Promise<UiProjectReviewResponse>;
 }
 
 /** The public client factory input. DOM types are supplied by browser consumers, never imported by this package. */
@@ -651,9 +709,15 @@ export interface UiPluginClientHost<Element = unknown, Dialog = Element, Media =
   readonly root: Element;
   readonly scope: UiClientScope;
   readonly mount: UiClientMount | null;
+  /** Where this view sits in the workspace, as an opaque key: the same after a reload while the view stays there, different for two
+   *  copies open side by side. Key the view's own preferences, drafts and selection by it. It grants nothing. */
+  readonly placeKey: string;
   /** Public navigation parameters of the enclosing workbench; they grant no action or record access. */
   readonly search?: string;
   readonly view: UiPageView<Element>;
+  readonly messages: UiPageMessages;
+  /** True for a page in the workbench side panel. Placement confers no access. */
+  readonly side: boolean;
   openView(selection: UiViewSelection): void;
   /** Views declaring refresh register their handler at mount and release the subscription with the view. */
   onRefresh(handler: (event: RefreshEvent) => void | Promise<void>): () => void;
@@ -678,6 +742,19 @@ export interface UiPluginClientHost<Element = unknown, Dialog = Element, Media =
    */
   connectionNeed(place: Element, target: UiConnectionNeedTarget, options?: { signal?: AbortSignal }): Promise<UiConnectionNeedOutcome>;
   /**
+   * A letter the person may send from here, in the platform's own card over `place` (S-plugin-letter-card). The platform draws it, the person
+   * edits it there and presses Send there: the page can only hand words in. It says which mailbox it goes out from, offers to connect one when
+   * there is none, and to copy the letter instead. Give `place` its own room in the page; the card sets its height.
+   */
+  letter(place: Element, draft: UiLetterDraft, options?: UiLetterOptions): UiLetterCard;
+  /**
+   * The platform's card for one send of this plugin that waits for the person, at `place`, an empty element the page leaves for it
+   * (S-plugin-send-card). The platform reads what would go out from the command itself, draws every word of it with the account it leaves
+   * from, and lets the person change it there; only their press on that card sends. The page cannot say what the card shows, press it, or hear
+   * what was typed. Rejects with an `AbortError` when `signal` aborts, the view changes or the page closes, and with one fixed message when unavailable.
+   */
+  sendCard(place: Element, target: UiSendCardTarget, options?: { signal?: AbortSignal }): Promise<UiSendCardOutcome>;
+  /**
    * The platform's install sheet at `place`, an empty element the page leaves where a package it holds is to be installed
    * or upgraded. The shell draws the sheet outside the page: what the package may do, the switches for what is optional, the keys
    * it needs and the button that installs are the person's own in the trusted sheet; asking installs nothing. Resolves once the
@@ -689,6 +766,14 @@ export interface UiPluginClientHost<Element = unknown, Dialog = Element, Media =
   openItem(surface: string, itemId: string, title?: string, view?: string): void;
   openBeside(surface: string, itemId: string, title?: string): void;
   openPlugin(surface: string, view?: string, panel?: string): void;
+  /**
+   * Show something of this page going elsewhere (`send`) or arriving here (`pull`), drawn by the shell above every page
+   * (spatial transfer, specs/spatial-transfer). Presentation only: it grants, records and changes nothing, and is skipped when
+   * motion is reduced or the page is hidden. Platform actions this page starts through the host (placing, opening beside or
+   * behind, handing to the Assistant, the Shelf) show one by themselves, from what the person pressed; mark the whole card with
+   * `data-mw-transfer-source` for the picture to be the card. Call it for a move of the page's own (a card to another column).
+   */
+  readonly transfer: UiPageTransfer<Element>;
   setItemView?(view: string | undefined): void;
   recordGone?(itemId: string): void;
   recordSelected?(itemId: string, title: string): void;
@@ -699,7 +784,6 @@ export interface UiPluginClientHost<Element = unknown, Dialog = Element, Media =
   ownPathname?(): string;
   ownHash?(): string;
   onOwnUrlChange?(handler: (change: { readonly pathname: string; readonly hash: string }) => void): () => void;
-  readPageFragment?(path: string, options?: { readonly signal?: AbortSignal }): Promise<UiPageFragmentResponse>;
   readonly frameAssets?: UiFrameAssetConsumer;
   readonly projectReview?: UiProjectReviewPort;
   hideDirectory(): void;
@@ -723,9 +807,35 @@ export interface UiPluginClientHost<Element = unknown, Dialog = Element, Media =
   confirmBox(dialog: Dialog, ok: Element, run?: () => Promise<unknown>): Promise<boolean>;
   interaction(card: Element, options: { onSubmit?: () => void }): UiPageInteraction;
   readonly realtime?: import("./realtime.js").RealtimeBridge;
+  /** Follow a round of this plugin's own Agent session as it changes (91-2). */
+  readonly runs: UiRunFollower;
+  /** Follow the task board of one of this plugin's own conversations as it changes (91-2T). */
+  readonly boards: UiBoardFollower;
   readonly drafts: UiPageDrafts;
   /** Settings for what a step needs, and the way back to this page with the step named (specs/draft-and-return §2.4). */
   readonly returns: UiPageReturns;
+}
+
+/**
+ * A page follows a round of its own plugin's Agent session: `receive` gets the round's whole view each time it changes, at most as fast
+ * as the page takes it. `done(true)` follows the round's end; `done(false)` a stream that was cut (access withdrawn, account switched,
+ * connection lost) or refused, after which the page reads the round again if it still needs it. Subscribers to the same round on
+ * one page share immutable views and one stream. The returned function stops only this subscription.
+ */
+export interface UiRunFollower {
+  follow(session: { readonly runtime_id: string; readonly session_id: string }, run: { readonly session_id: string; readonly run_id: string },
+    receive: (view: import("../services/agent-host-run-view.js").AgentRunView) => void, done?: (ended: boolean) => void): () => void;
+}
+
+/**
+ * A page follows the task board of its own plugin's conversation (91-2T): `receive` gets the whole board each time it changes, the
+ * newest version only. `unreadable()` says the board could not be read just now (the work goes on); `done()` that the stream was cut
+ * or refused, after which the page shows the board as offline and follows again when it still needs it. The returned function stops.
+ */
+export interface UiBoardFollower {
+  follow(session: { readonly runtime_id: string; readonly session_id: string },
+    receive: (view: import("../services/agent-host-runtime.js").AgentConversationBoardView) => void,
+    unreadable?: () => void, done?: () => void): () => void;
 }
 
 /** A page's HTTP request to the Host (W3-10). The helper uses `cache: "no-store"` and leaves retries to the caller. */
@@ -779,6 +889,11 @@ export interface UiRequestFailure extends Error {
   readonly callId: string | null;
   /** The parsed JSON of the answer; the text when it is not JSON; `null` when there is no body. */
   readonly body: unknown;
+  /**
+   * The next step the failure offers (the error body's `recovery`). The browser names its own: `retry` for a read that got no answer,
+   * `check_result` for a write that got none. `null` when there is none: the page offers no step it was not given.
+   */
+  readonly recovery: ActionRecovery | null;
 }
 
 /** The request half: what `createUiRequest` returns. */
@@ -820,16 +935,37 @@ export interface UiShowToastOptions {
 }
 
 export interface UiToastOptions {
-  /** How long a toast without a diagnostic ID stays, in milliseconds. One with an ID stays about eight seconds. */
+  /** How long a toast without a diagnostic ID or a step stays, in milliseconds. One with either stays about eight seconds. */
   readonly ms?: number;
+  /** The steps this page carries out itself (`UiFailureSteps`). */
+  readonly steps?: UiFailureSteps;
+}
+
+/**
+ * The next steps a page carries out itself for a failure it shows. A step is offered only when the failure names it (`recovery`)
+ * and the page gives it here, so nothing is offered the failure did not say is safe. The model settings (`open_model_settings`)
+ * and the service connections (`reconnect`) are the platform's: the view links to them by itself.
+ */
+export interface UiFailureSteps {
+  /** Run the same request again: the failure said nothing it was to do was done. The page sends what the person had, unchanged. */
+  readonly retry?: () => void;
+  /** Save the answer that is kept, without asking the model again. */
+  readonly retry_save?: () => void;
+  /** Look at the result before doing anything again: whether the write was done is not known. */
+  readonly check_result?: () => void;
+  /** Go back to what is sent (the materials) to make it smaller. */
+  readonly adjust_materials?: () => void;
 }
 
 /** The display half: what `createUiFailureView` returns. */
 export interface UiFailureView {
   /** What to show for a failure: a request failure's message, a page's own `Error`'s message, otherwise the fallback. */
   text(error: unknown, fallback?: string): string;
-  /** Writes the text into `target`, with a "diagnostic ID" button that copies the whole ID when the failure has one. */
-  show(target: UiFailureTarget, error: unknown, fallback?: string): void;
+  /**
+   * Writes the text into `target`, with a "diagnostic ID" button that copies the whole ID when the failure has one, and the next
+   * step the failure names: a link to the model settings or the service connections, or one of the page's own `steps`.
+   */
+  show(target: UiFailureTarget, error: unknown, fallback?: string, steps?: UiFailureSteps): void;
   /** `show` as an error toast: held while pointed at or focused when it carries an ID, otherwise gone after `ms`. */
   toast(target: UiToastTarget, error: unknown, fallback?: string, options?: UiToastOptions): void;
 }
@@ -837,15 +973,7 @@ export interface UiFailureView {
 /** The shared request helper installed once per page. */
 export type UiRequest = UiRequestCall & UiFailureView;
 
-/**
- * One step beside a composer: a view of an existing record, never an execution by itself (§15.6). `waiting` marks a step
- * that waits on the person (an amber dot); `waitingLabel` is what a screen reader hears for it, in the caller's words.
- */
-export interface InteractionNextStep { id: string; label: string; source: string; primary?: boolean; busy?: boolean; disabled?: boolean; waiting?: boolean; waitingLabel?: string }
-
 export type ReceiptWords = {
   FACT: Record<AgentTurnSteer["state"], string>; QUESTION: Record<AgentInputQuestion["state"], string>;
   STEP: Record<AgentStepState, string>; MARK: Partial<Record<AgentStepState, string>>;
 };
-
-export { UI_HOST_CLIENT_CODES, type UiHostClientCode } from "./ui-request-errors.js";

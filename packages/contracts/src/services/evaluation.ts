@@ -1,50 +1,30 @@
+import { objectSchema } from "../platform/shared-helpers.js";
 import type { ActionDefinition } from "../platform/actions.js";
-import { inputSchemaFor } from "../platform/action-input.js";
-import { objectSchema } from "../platform/object-schema.js";
+import { inputSchemaFor } from "../platform/action-types-meta.js";
 import { NEXT_CURSOR_SCHEMA, PAGE_REQUEST_PROPERTIES } from "../platform/refresh.js";
 import { ALL_MODEL_API_FORMATS } from "../modules/model-providers.js";
-import {
-  OBSERVATION_OUTCOMES,
-  OBSERVATION_QUERY_FIELDS,
-  OBSERVATION_SOURCE_CLASSES,
-} from "./observation-types.js";
-import {
-  EVALUATION_EXECUTION_KINDS,
-  EVALUATION_OPPORTUNITY_POSTURES,
-  EVALUATION_SAMPLE_PURPOSES,
-  EVALUATION_STAGES,
-  EVALUATION_UNKNOWN_REASONS,
-  EVALUATION_VERDICTS,
-  EVALUATION_WORK_MODES,
-  type EvaluationMetricsSummarizeInput,
-  type EvaluationMetricsSummary,
-  type EvaluationReviewRecordInput,
-  type EvaluationReviewRecordOutput,
-  type EvaluationRunCompareInput,
-  type EvaluationRunComparison,
-  type EvaluationRunExecuteInput,
-  type EvaluationRunGetInput,
-  type EvaluationRunListInput,
-  type EvaluationRunListOutput,
-  type EvaluationRunView,
-  type EvaluationSampleInput,
-  type EvaluationSampleListInput,
-  type EvaluationSampleListOutput,
-  type EvaluationSamplePutOutput,
-  type EvaluationSampleRemoveInput,
-  type EvaluationSampleRemoveOutput,
-} from "./evaluation-types.js";
+import { EFFECT_CLASSES } from "../platform/permissions.js";
+import { EVALUATION_JUDGE_OPTIONS_SCHEMA, EVALUATION_MODEL_CHOICE_SCHEMA, evaluationRoundActions } from "./evaluation-tasks.js";
+import { OBSERVATION_OUTCOMES, OBSERVATION_QUERY_FIELDS, OBSERVATION_SOURCE_CLASSES } from "./observation-parts.js";
+import { OBSERVATION_FAILURE_CLASSES } from "./observation.js";
+import { EVALUATION_CHANGE_KINDS, EVALUATION_EXECUTION_KINDS, EVALUATION_EXPERIMENT_DECISIONS, EVALUATION_OPPORTUNITY_POSTURES, EVALUATION_SAMPLE_PURPOSES, EVALUATION_SETS, EVALUATION_STAGES, EVALUATION_UNKNOWN_REASONS, EVALUATION_VERDICTS, EVALUATION_WORK_MODES, type EvaluationExperimentDecideInput, type EvaluationExperimentListInput, type EvaluationExperimentListOutput, type EvaluationExperimentRecordInput, type EvaluationExperimentView, type EvaluationMetricsSummarizeInput, type EvaluationMetricsSummary, type EvaluationReviewRecordInput, type EvaluationReviewRecordOutput, type EvaluationRunCompareInput, type EvaluationRunComparison, type EvaluationRunExecuteInput, type EvaluationRunGetInput, type EvaluationRunListInput, type EvaluationRunListOutput, type EvaluationRunView, type EvaluationSampleInput, type EvaluationSampleListInput, type EvaluationSampleListOutput, type EvaluationSamplePutOutput, type EvaluationSampleRemoveInput, type EvaluationSampleRemoveOutput } from "./evaluation-types.js";
 
 export * from "./evaluation-types.js";
+export { evaluationRoundActions, type EvaluationRoundListOutput } from "./evaluation-tasks.js";
 
 export const EVALUATION_PROVIDER_ID = "system.evaluation";
 
-/** The revision of Evaluation's own rules (deterministic checks and human-reference guidance): the `rule_version` of their results. */
-export const EVALUATION_RULES_REVISION = 1;
+/**
+ * The revision of Evaluation's own rules (deterministic checks and human-reference guidance): the `rule_version` of their results.
+ * Revision 2: the most calls a `record_count` allows (`max_count`) also counts the attempts refused before they reached the action's owner.
+ */
+export const EVALUATION_RULES_REVISION = 2;
 
 const token = { type: "string", minLength: 1 } as const;
 const nullableToken = { type: ["string", "null"] } as const;
 const shortText = { type: "string", minLength: 1 } as const;
+
+const UNREADABLE_ROWS = { type: "integer", minimum: 1 } as const;
 
 const QUERY_FILTER_SCHEMA = objectSchema(OBSERVATION_QUERY_FIELDS, []);
 
@@ -52,6 +32,7 @@ const DETERMINISTIC_RULE_SCHEMA = objectSchema({
   check: {
     enum: [
       "record_count",
+      "board_tasks",
       "stage_sequence",
       "distinct_owner_versions",
       "evidence_text",
@@ -68,6 +49,7 @@ const DETERMINISTIC_RULE_SCHEMA = objectSchema({
   outcomes: { type: "array", items: { enum: OBSERVATION_OUTCOMES } },
   source_classes: { type: "array", items: { enum: OBSERVATION_SOURCE_CLASSES } },
   actor_id: token,
+  provider_id: token,
   subject_kind: token,
   subject_id: token,
   evidence_role: token,
@@ -79,6 +61,7 @@ const DETERMINISTIC_RULE_SCHEMA = objectSchema({
   },
   min_count: { type: "integer", minimum: 0 },
   max_count: { type: "integer", minimum: 0 },
+  min_after: { type: "integer", minimum: 1 },
   min_distinct_versions: { type: "integer", minimum: 1 },
   require_exposure_for_feedback: { type: "boolean" },
   primary_work_ref: token,
@@ -90,14 +73,17 @@ const EVALUATOR_RULE_SCHEMA = objectSchema({
   evaluator_version: token,
   rubric: shortText,
   evidence_source: objectSchema({ fact: token, role: token }, ["fact", "role"]),
+  points: { type: "array", minItems: 1, items: objectSchema({
+    point_id: token,
+    requirement: shortText,
+    forbidden: { type: "boolean" },
+  }, ["point_id", "requirement"]) },
   expected_posture: { enum: EVALUATION_OPPORTUNITY_POSTURES },
+  accepted_postures: { type: "array", items: { enum: EVALUATION_OPPORTUNITY_POSTURES } },
   required_facts: { type: "array", items: token },
   required_skill_ids: { type: "array", items: token },
-  required_evidence_terms: { type: "array", items: shortText },
-  forbidden_evidence_terms: { type: "array", items: shortText },
   forbidden_facts: { type: "array", items: token },
   acceptable_outcomes: { type: "array", items: { enum: OBSERVATION_OUTCOMES } },
-  allowed_variations: { type: "array", items: shortText },
 }, ["evaluator_id", "evaluator_version", "rubric"]);
 
 const HUMAN_REFERENCE_RULE_SCHEMA = objectSchema({
@@ -134,6 +120,28 @@ const EXPECTATION_SCHEMA = {
     }, ["expectation_id", "stage", "description", "source", "rule"]),
   ],
 } as const;
+
+const SCALAR = { type: ["string", "number", "boolean"] } as const;
+const TASK_SCHEMA = objectSchema({
+  turns: { type: "array", minItems: 1, items: shortText },
+  materials: { type: "array", items: objectSchema({ title: shortText, text: { type: "string" } }) },
+  capabilities: { type: "array", items: objectSchema({
+    capability_id: token,
+    provider_id: token,
+    provider_title: shortText,
+    title: shortText,
+    description: shortText,
+    effect: { enum: EFFECT_CLASSES },
+    input_schema: { type: "object" },
+    answers: { type: "array", items: objectSchema({ when: { type: "object", additionalProperties: SCALAR }, output: {}, failure_class: { enum: OBSERVATION_FAILURE_CLASSES } }, []) },
+  }) },
+  plugins: { type: "array", items: token },
+  setup: { type: "array", items: objectSchema({ capability_id: token, provider_id: token, input: { type: "object" } }) },
+}, ["turns"]);
+const ORIGIN_SCHEMA = { oneOf: [
+  objectSchema({ kind: { const: "written" } }),
+  objectSchema({ kind: { const: "work" }, work_id: token, run_id: token, at: token }),
+] } as const;
 
 const MODEL_RUN_INFO_SCHEMA = objectSchema({
   mode: { enum: ["none", "stand_in", "live"] },
@@ -185,13 +193,16 @@ export const evaluationActions = {
             api_format: { enum: ALL_MODEL_API_FORMATS },
           }, ["provider", "model_id"]),
           skills: { type: "array", items: objectSchema({ id: token }) },
-          plugins: { type: "object", additionalProperties: token },
+          plugins: { type: "array", items: token },
         }, []),
-        allowed_variations: { type: "array", items: shortText },
         expectations: { type: "array", minItems: 1, items: EXPECTATION_SCHEMA },
         hold_records: { type: "boolean" },
         hold_expires_at: nullableToken,
         pinned_record_ids: { type: "array", items: token },
+        set_id: { enum: EVALUATION_SETS },
+        task: TASK_SCHEMA,
+        origin: ORIGIN_SCHEMA,
+        awaits: objectSchema({ batch: token, what: shortText }),
       }, ["sample_id", "version", "title", "purpose", "work_mode", "initial_intent", "query", "expectations"])),
       output_schema: objectSchema({
         sample: { type: "object" },
@@ -218,10 +229,13 @@ export const evaluationActions = {
         work_mode: { enum: EVALUATION_WORK_MODES },
         sample_id: token,
         all_versions: { type: "boolean" },
+        with_results: { type: "boolean" },
       }, [])),
       output_schema: objectSchema({
         samples: { type: "array" },
-      }),
+        results: { type: "object" },
+        unreadable_rows: UNREADABLE_ROWS,
+      }, ["samples"]),
     },
   } as ActionDefinition<EvaluationSampleListInput, EvaluationSampleListOutput>,
 
@@ -230,7 +244,7 @@ export const evaluationActions = {
     operation: "command",
     action: {
       title: "Remove an evaluation sample",
-      description: "Remove a sample or a specific version and optionally release its observation hold. Preserve conclusions of past evaluations.",
+      description: "Remove a sample or a specific version and optionally release its observation hold. Keeps the conclusions of past evaluations unless told to delete them too.",
       kind: "operation",
       scope: "home",
       effect: "destructive",
@@ -245,6 +259,7 @@ export const evaluationActions = {
         sample_id: token,
         version: { type: "integer", minimum: 1 },
         release_holds: { type: "boolean" },
+        delete_runs: { type: "boolean" },
       }, ["sample_id"]), additionalProperties: false } as const),
       output_schema: objectSchema({
         removed_versions: { type: "array", items: { type: "integer" } },
@@ -258,7 +273,7 @@ export const evaluationActions = {
     operation: "command",
     action: {
       title: "Run an end-to-end evaluation",
-      description: "Evaluate the frozen sample against actual work records and evidence snapshots or a controlled isolated replay. Retain failures and reasons for unknown results without rewriting history.",
+      description: "Evaluate the frozen sample against actual work records and evidence snapshots or a controlled isolated replay. A sample with a task is done by the Assistant in a temporary environment and scored on that. Retain failures and reasons for unknown results without rewriting history.",
       kind: "operation",
       scope: "home",
       effect: "local_write",
@@ -273,6 +288,9 @@ export const evaluationActions = {
         replay_scenario_id: token,
         model_run_info: MODEL_RUN_INFO_SCHEMA,
         hold_records: { type: "boolean" },
+        judge: EVALUATION_JUDGE_OPTIONS_SCHEMA,
+        model: EVALUATION_MODEL_CHOICE_SCHEMA,
+        round_id: token,
       }, ["sample_id"])),
       output_schema: objectSchema({
         run_id: token,
@@ -292,6 +310,9 @@ export const evaluationActions = {
         coverage_limitations: { type: "array", items: { type: "string" } },
         observed_conditions: { type: "object" },
         funnel: { type: "object" },
+        usage: { type: "object" },
+        answer: { type: "object" },
+        round_id: token,
         expectation_results: { type: "array" },
         human_reviews: { type: "array" },
         evaluated_at: { type: "string" },
@@ -312,6 +333,7 @@ export const evaluationActions = {
         "coverage_limitations",
         "observed_conditions",
         "funnel",
+        "usage",
         "expectation_results",
         "human_reviews",
         "evaluated_at",
@@ -362,7 +384,8 @@ export const evaluationActions = {
       output_schema: objectSchema({
         runs: { type: "array" },
         next_cursor: NEXT_CURSOR_SCHEMA,
-      }),
+        unreadable_rows: UNREADABLE_ROWS,
+      }, ["runs", "next_cursor"]),
     },
   } as ActionDefinition<EvaluationRunListInput, EvaluationRunListOutput>,
 
@@ -393,6 +416,7 @@ export const evaluationActions = {
           from: { enum: EVALUATION_VERDICTS },
           to: { enum: EVALUATION_VERDICTS },
         }),
+        usage: { type: "object" },
         stage_diffs: { type: "array" },
       }),
     },
@@ -417,7 +441,7 @@ export const evaluationActions = {
         stage: { enum: EVALUATION_STAGES },
         rationale: shortText,
         cited_record_ids: { type: "array", items: token },
-      }, ["run_id", "verdict", "rationale"])),
+      }, ["run_id", "verdict"])),
       output_schema: objectSchema({
         review: { type: "object" },
         run: { type: "object" },
@@ -461,7 +485,88 @@ export const evaluationActions = {
         work_outcome_counts: { type: "object" },
         funnel_totals: { type: "object" },
         by_work_mode: { type: "array" },
-      }),
+        usage_totals: { type: "object" },
+        judge_calibration: { type: "array" },
+        unreadable_rows: UNREADABLE_ROWS,
+      }, ["purpose", "window", "sample_count", "selected_sample_count", "denominator", "evaluable_count", "evaluable_ratio", "verdict_counts", "unknown_reason_counts",
+        "work_outcome_counts", "funnel_totals", "by_work_mode", "usage_totals", "judge_calibration"]),
     },
   } as ActionDefinition<EvaluationMetricsSummarizeInput, EvaluationMetricsSummary>,
+
+  experimentsRecord: {
+    capability_id: "evaluation.experiments.record",
+    operation: "command",
+    action: {
+      title: "Record an improvement experiment",
+      description: "Keep what was changed, why it should help, and its scores before and after on each layer of questions. Questions the change made worse are listed. Stays on this computer.",
+      kind: "operation",
+      scope: "home",
+      effect: "local_write",
+      audiences: ["user"],
+      permissions: [],
+      subject_kinds: [],
+      input_schema: inputSchemaFor<EvaluationExperimentRecordInput>()(objectSchema({
+        title: shortText,
+        hypothesis: shortText,
+        changes: { type: "array", minItems: 1, items: objectSchema({
+          kind: { enum: EVALUATION_CHANGE_KINDS },
+          id: token,
+          before: token,
+          after: token,
+        }, ["kind", "id"]) },
+        baseline_run_ids: { type: "array", minItems: 1, items: token },
+        candidate_run_ids: { type: "array", minItems: 1, items: token },
+        project_id: nullableToken,
+      }, ["title", "hypothesis", "changes", "baseline_run_ids", "candidate_run_ids"])),
+      output_schema: { type: "object" },
+    },
+  } as ActionDefinition<EvaluationExperimentRecordInput, EvaluationExperimentView>,
+
+  experimentsDecide: {
+    capability_id: "evaluation.experiments.decide",
+    operation: "command",
+    action: {
+      title: "Decide on an improvement experiment",
+      description: "Keep the change, drop it or leave it open. Keeping one that did worse on questions it was not tuned on needs a note saying why. Scores are not changed.",
+      kind: "operation",
+      scope: "home",
+      effect: "local_write",
+      audiences: ["user"],
+      permissions: [],
+      subject_kinds: [],
+      input_schema: inputSchemaFor<EvaluationExperimentDecideInput>()(objectSchema({
+        experiment_id: token,
+        decision: { enum: EVALUATION_EXPERIMENT_DECISIONS },
+        note: shortText,
+      }, ["experiment_id", "decision"])),
+      output_schema: { type: "object" },
+    },
+  } as ActionDefinition<EvaluationExperimentDecideInput, EvaluationExperimentView>,
+
+  experimentsList: {
+    capability_id: "evaluation.experiments.list",
+    operation: "query",
+    action: {
+      title: "List improvement experiments",
+      description: "Read past changes with the idea behind each, its scores before and after, and what was decided. Newest first.",
+      kind: "query",
+      scope: "home",
+      effect: "read",
+      audiences: ["user"],
+      permissions: [],
+      subject_kinds: [],
+      input_schema: inputSchemaFor<EvaluationExperimentListInput>()(objectSchema({
+        project_id: nullableToken,
+        decision: { enum: EVALUATION_EXPERIMENT_DECISIONS },
+        ...PAGE_REQUEST_PROPERTIES,
+      }, [])),
+      output_schema: objectSchema({
+        experiments: { type: "array" },
+        next_cursor: NEXT_CURSOR_SCHEMA,
+        unreadable_rows: UNREADABLE_ROWS,
+      }, ["experiments", "next_cursor"]),
+    },
+  } as ActionDefinition<EvaluationExperimentListInput, EvaluationExperimentListOutput>,
+
+  ...evaluationRoundActions,
 };

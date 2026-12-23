@@ -1,15 +1,16 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { join } from "node:path";
-import { activateConnectorConnection, homeIntegrationRegistry, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
+import {
+  activateConnectorConnection, ApiOAuthError, completeApiOAuth, createPluginConnectionsPort, rememberCandidateCheck, startApiOAuth, withConnectorConnections,
+} from "@molis-ai/molis-work-service-connectors";
+import { pluginBindingScope, readConnectorConnectionView, sourceAccountRequests } from "@molis-ai/molis-work-service-connectors/testing";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
-import { createPluginConnectionsPort, sourceAccountRequests, readConnectorConnectionView, rememberCandidateCheck } from "../apps/local-host/dist/connectors/access.js";
-import { ApiOAuthError, startApiOAuth, completeApiOAuth } from "../apps/local-host/dist/connectors/oauth.js";
-import { pluginBindingScope } from "../apps/local-host/dist/connectors/store.js";
 import { connectorControl } from "./fixtures/connector-control.js";
 import { callerPlugin, projectPluginCaller } from "./fixtures/plugin-callers.js";
 import { grantPartitionFixture } from "./fixtures/home-runtime.js";
@@ -62,8 +63,10 @@ test("GitHub worker selects only a usable account, pins pagination and classifie
   await assert.rejects(search(expired), { code: "service.reauth_required" });
   const first = token("Work");
   const workflow = { ...person, audience: "workflow" as const };
-  await assert.rejects(call("connectors.accounts.list", { service_id: "github", methods: ["token"] }, workflow), { code: "actions.forbidden" });
-  await assert.rejects(call("github.issue.search", { query }, workflow), { code: "actions.forbidden" });
+  // A step reads through the account of the person who started the run (124-3b); what sends still waits for the person (`actions.person_required`, below).
+  assert.deepEqual((await call("connectors.accounts.list", {}, workflow) as { service_id: string; account: string }[]).map(row => [row.service_id, row.account]), [["github", first]]);
+  assert.equal((await call("github.issue.search", { query }, workflow) as { items: { title: string }[] }).items[0]?.title, "Readme");
+  sent.length = 0; keys.length = 0;
   const page = await search() as { next_cursor: string; items: { title: string }[] };
   assert.equal(page.items[0]?.title, "Readme");
   assert.ok(page.next_cursor);
@@ -75,7 +78,7 @@ test("GitHub worker selects only a usable account, pins pagination and classifie
   assert.deepEqual(new Set(choices.map(row => row.label)), new Set(["Work", "Private"]));
   await assert.rejects(search(), (error: any) => {
     assert.equal(error.code, "service.account_choice");
-    assert.deepEqual(error.details.accounts, choices);
+    assert.deepEqual(error.details.accounts.map((row: object) => ({ service_id: "github", ...row })), choices);
     return true;
   });
   await search(choices.find(row => row.label === "Private")!.account);
@@ -120,7 +123,7 @@ test("a calling plugin reads through its binding or the personal space grant and
   withConnectorConnections(home, store => store.bind({ scopeId, pluginId: consumer.id, slotId: "repo", serviceId: "github", connectionId: mine! }));
   await assert.rejects(search(other), { code: "service.account_unavailable" });
   assert.deepEqual(await client.invoke(caller, ref("connectors.accounts.list"), { service_id: "github", methods: ["token"] }),
-    [{ account: mine, label: "Chosen", method: "token" }]);
+    [{ service_id: "github", account: mine, label: "Chosen", method: "token" }]);
   assert.deepEqual((await search() as { items: unknown[] }).items, []);
   withConnectorConnections(home, store => store.unbind(scopeId, consumer.id, "repo"));
   await assert.rejects(search(mine), { code: "service.account_unavailable" });
@@ -291,7 +294,7 @@ test("Slack scope upgrade keeps the same account, never replays, and every Agent
   assert.equal(await authorize(home, origin, id), id);
   const remaining = addable.filter(scope => !forSend.includes(scope));
   assert.deepEqual(connection()?.missing_scopes, remaining.length ? remaining : undefined);
-  await assert.rejects(call(operation, input, { ...person, audience: "workflow" }), { code: "actions.forbidden" });
+  await assert.rejects(call(operation, input, { ...person, audience: "workflow" }), { code: "actions.person_required" });
   const agent = { ...person, actor_id: "agent:prologue", principal: { kind: "assistant" as const }, audience: "agent" as const };
   await assert.rejects(call(operation, input, agent), { code: "service.forbidden" });
   assert.deepEqual(delivered, []);
@@ -321,10 +324,9 @@ test("Slack scope upgrade keeps the same account, never replays, and every Agent
     resolveCredential: () => "fixture-only" });
   runner.register(adapter);
   t.after(async () => { await adapter.close(); queue.close(); });
-  const directory = { canonical_path: home, realpath_verified: true };
-  const session = await adapter.createSession({ ...owner, directory, title: "Send a message" });
-  const authority: AgentStartAuthority = { authorizedDirectories: [home],
-    manifest: { roles: [{ role_id: "writer", name: "Writer", execution: "workspace-write", prompts: ["base"], host_tools: [] }] },
+  const session = await adapter.createSession({ ...owner, title: "Send a message" });
+  const authority: AgentStartAuthority = { authorizedDirectories: [],
+    manifest: { roles: [{ role_id: "writer", name: "Writer", execution: "operate", prompts: ["base"], host_tools: [] }] },
     prompts: [agentPrompt("base", "Use the selected action.", { layer: "base" })],
     actions: async () => ({ discover: async () => [send],
       prepareReview: async (row, fields) => host.prepareActionReview(agent, row, fields, project.reference),
@@ -332,7 +334,7 @@ test("Slack scope upgrade keeps the same account, never replays, and every Agent
   };
   for (const decision of ["approve", "reject"] as const) {
     propose = true;
-    const run = await runner.start("prologue", { ...owner, session, directory, task: "Send it", role_id: "writer", action_tools: [selected] }, authority);
+    const run = await runner.start("prologue", { ...owner, session, task: "Send it", role_id: "writer", action_tools: [selected] }, authority);
     const review = await until(async () => {
       const pending = queue.list(project.project_id, "pending").find(item => item.run?.run_id === run.ref.run_id);
       const current = await adapter.read(run.ref);

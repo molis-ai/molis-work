@@ -1,10 +1,11 @@
+import "./fixtures/host-provisions.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { gitSnapshot } from "../apps/local-host/dist/source-git-snapshot.js";
-import { readSource } from "../apps/local-host/dist/source-https.js";
+import { gitSnapshot } from "../apps/local-host/dist/configured-sources.js";
+import { readSource } from "@molis-ai/molis-work-host-base";
 import { repositoryDns, RESEARCH_REVISION } from "./fixtures/research-library.js";
 
 test("a withdrawn pull and arbitrary request headers are refused before any dispatch", async () => {

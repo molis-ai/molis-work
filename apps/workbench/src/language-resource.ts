@@ -1,8 +1,63 @@
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
-import type { UiLanguageTag, UiLocalePack, UiMessage } from "@molis-ai/molis-work-contracts/platform/ui";
-import { WORKBENCH_LANGUAGES, workbenchPlatformText } from "./platform-languages.js";
+import { readdirSync, readFileSync, realpathSync } from "node:fs";
+import { dirname, join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
+import { BASELINE_REGISTRY } from "@molis-ai/molis-work-design-system";
+import { inspectLocaleSet, parseLocalePack, parseUiLanguageCatalog, platformTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
+import type { UiFileResult, UiLanguageTag, UiLocalePack, UiMessage } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { workbenchLanguageAssetTag } from "./language-asset.js";
+
+const root = realpathSync(fileURLToPath(new URL("../", import.meta.url)));
+const row = BASELINE_REGISTRY.resources.find(row => row.kind === "locale" && row.owner === "workbench");
+if (row?.package !== "@molis-ai/molis-work-app-workbench") throw new Error("Workbench locale resource registration is missing");
+
+function registeredPath(base: string, ...parts: string[]): string {
+  const target = realpathSync(join(base, ...parts)), inside = relative(base, target);
+  if (inside === ".." || inside.startsWith("../")) throw new Error("Language resource is outside its registered package");
+  return target;
+}
+
+function mustRead<T>(result: UiFileResult<T>): T {
+  if (result.ok) return result.value;
+  const issue = result.problems[0];
+  throw new Error(issue ? `${issue.file}: ${issue.path}: ${issue.reason}` : "Language resource is invalid");
+}
+
+const directory = registeredPath(root, row.path);
+const descriptor = registeredPath(root, dirname(row.path), "languages.json");
+export const WORKBENCH_LANGUAGES = mustRead(parseUiLanguageCatalog(readFileSync(descriptor, "utf8"), descriptor));
+const { owner } = row, textOwner = platformTextOwner(owner);
+
+function readPacks(dir: string, files: readonly string[]) {
+  const packs = files.map(name => {
+    const file = registeredPath(dir, name);
+    const pack = mustRead(parseLocalePack(readFileSync(file, "utf8"), { owner: textOwner, file }));
+    if (name !== pack.locale + ".json" || !WORKBENCH_LANGUAGES.languages.some(({ tag }) => tag === pack.locale)) {
+      throw new Error(file + ": wrong language or owner");
+    }
+    return pack;
+  });
+  const problem = inspectLocaleSet(packs, { default: WORKBENCH_LANGUAGES.default, directory: dir })
+    .find(issue => issue.blocking || issue.code === "ui.locale_missing_key");
+  if (problem) throw new Error(`${problem.file}: ${problem.key ?? problem.code}: ${problem.reason}`);
+  return packs;
+}
+
+const packs = readPacks(directory, WORKBENCH_LANGUAGES.languages.map(({ tag }) => tag + ".json"));
+export const workbenchPlatformText: PluginTextReader = {
+  owner, textOwner, default: WORKBENCH_LANGUAGES.default,
+  pack: tag => packs.find(pack => pack.locale === tag) ?? null,
+};
+
+/**
+ * One sub-pack of the Workbench language resource (`resources/locales/<name>/`), read and checked like the main packs. Only a caller that needs it
+ * reads it (the component board's `catalog`), so production start-up never opens board-only files.
+ */
+export function readWorkbenchSubPacks(name: string): UiLocalePack[] {
+  const target = registeredPath(directory, name);
+  return readPacks(target, readdirSync(target).filter(file => file.endsWith(".json")).sort());
+}
 
 interface LanguageAsset { readonly href: string; readonly body: string; readonly etag: string }
 const built = new Map<UiLanguageTag, LanguageAsset>();
@@ -61,20 +116,8 @@ function languagePackScript(pack: UiLocalePack): string {
     catalog: WORKBENCH_LANGUAGES, pack: metadata, strings: [...shared.keys()], fragments,
     groups: rows.map(([prefix, suffixes, values]) => [prefix, suffixes.replace(KEY_FRAGMENT, fragment => markers.get(fragment) ?? fragment), values]),
   });
-  return `
-{
-  const { catalog, pack, strings, fragments, groups } = ${payload};
-  const messages = Object.create(null);
-  for (const [prefix, suffixes, values] of groups) {
-    const keys = suffixes.split("|");
-    for (let index = 0; index < keys.length; index++) {
-      const key = keys[index].replace(/[^a-z0-9_.-]/g, marker => fragments[marker]);
-      const value = values[index];
-      messages[prefix + key] = typeof value === "number" ? strings[value] : value;
-    }
-  }
-  globalThis.molisWorkLanguageAsset({ catalog, pack: { ...pack, messages } });
-}`;
+  const install = readFileSync(new URL("../dist/language-pack-client.js", import.meta.url), "utf8").trim();
+  return `;${install}(${payload});`;
 }
 
 /** The same registered Workbench words the server uses, with only the selected language in a cacheable resource. */

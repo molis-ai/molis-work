@@ -3,6 +3,7 @@ import { constants, lstatSync, readdirSync, readSync, realpathSync } from "node:
 import { constants as bufferConstants } from "node:buffer";
 import { join } from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { BlobSource } from "@molis-ai/molis-work-contracts/platform/asset-ref";
 import {
   capability,
   permissionScopeKey,
@@ -25,8 +26,9 @@ import { isPluginUuid, pluginLibraryPath, pluginSubjectKey } from "@molis-ai/mol
 import type { LocalPermissionService } from "@molis-ai/molis-work-service-permissions";
 import { openHomeSqliteFile, OWNER_FILES_DIRECTORY, readDatabaseSpace, readStorageSpace } from "@molis-ai/molis-work-storage";
 import { assertReadStatement } from "./plugin-database-client.js";
-import { ownerFileErrors, ownerFileNode, ownerFileSegments, unsafeOwnerFile, withOwnerFile } from "./plugin-owner-files-paths.js";
-import { ownerFilesRoot } from "./plugin-sandbox-owner-files.js";
+import { authorizedBlob } from "@molis-ai/molis-work-plugin-runtime";
+import { ownerFileBlob, ownerFileErrors, ownerFileNode, ownerFileSegments, unsafeOwnerFile, withOwnerFile } from "./plugin-owner-files.js";
+import { ownerFilesRoot } from "./plugin-owner-files.js";
 
 /** Inputs for opening `services.predecessor` on a plugin activation (S14, S-predecessor-read). */
 export interface PluginPredecessorOptions {
@@ -56,7 +58,7 @@ function readPlainFile(file: string): Uint8Array {
       const size = readSync(fd, part);
       if (!size) break;
       total += size;
-      if (total > bufferConstants.MAX_LENGTH) throw ownerFileErrors.owner_file_invalid("文件超过运行环境可表示的字节长度");
+      if (total > bufferConstants.MAX_LENGTH) throw ownerFileErrors.owner_file_invalid("Predecessor file exceeds the buffer size limit", { key: "workbench.plugin-owner-files.error.too-large" });
       parts.push(part.subarray(0, size));
     }
     return Buffer.concat(parts, total);
@@ -74,6 +76,202 @@ function assertOptionalPlainFile(file: string): void {
   const stat = ownerFileNode(file);
   if (!stat) return;
   if (!stat.isFile() || realpathSync(file) !== file) throw unsafeOwnerFile();
+}
+
+function buildPredecessorGrantChecker(
+  permissions: UnifiedPermissionService,
+  options: PluginPredecessorOptions,
+  oldUuid: string,
+) {
+  const principal = { kind: "plugin", plugin_uuid: options.manifest.plugin_uuid } as const;
+  const scope: PermissionScope = options.partitionId === null ? { kind: "home" } : { kind: "partition", partitionId: options.partitionId };
+  const scopeKey = permissionScopeKey(scope);
+  const subject = permissionSubjectOf(principal);
+  const subjectKey = pluginSubjectKey(options.manifest.plugin_uuid);
+  const requiredCapability = capability.readPredecessor(oldUuid);
+  const isHomeScoped = options.manifest.runtime?.scope === "home";
+
+  const homeGrantState = (): "allow" | "deny" | "none" => {
+    if ("listGrantsSync" in permissions && typeof permissions.listGrantsSync === "function") {
+      const rows = (permissions as Pick<LocalPermissionService, "listGrantsSync">).listGrantsSync({
+        scopeKey: "home", subjectKey, capabilityPrefix: requiredCapability,
+      }).filter(row => row.capability === requiredCapability);
+      if (rows.some(row => row.effect === "deny")) return "deny";
+      if (rows.some(row => row.effect === "allow" && (row.origin === "action_as_grant" || row.origin === "explicit_grant"))) return "allow";
+      return "none";
+    }
+    const decision = permissions.check({ scope: { kind: "home" }, subject, caller: { principal, project_id: options.partitionId }, capability: requiredCapability, effect: "read" });
+    if (isExplicitGrant(decision)) return "allow";
+    if (decision.verdict === "deny" && decision.reasonKey === "permissions.deny.explicit") return "deny";
+    return "none";
+  };
+
+  const checkGrant = (): boolean => {
+    const decision = permissions.check({ scope, subject, caller: { principal, project_id: options.partitionId }, capability: requiredCapability, effect: "read" });
+    if (isExplicitGrant(decision)) return !(options.partitionId !== null && isHomeScoped && homeGrantState() === "deny");
+    if (options.partitionId === null || !isHomeScoped) return false;
+    // Fail closed: only fall back to Home-scoped consent when the partition check passed every other floor (C-09, C-03, explicit deny, cross-space, etc.)
+    // and refused solely because no partition-scoped predecessor grant was held (`permissions.deny.predecessor_not_held`).
+    if (decision.verdict !== "deny" || decision.reasonKey !== "permissions.deny.predecessor_not_held") return false;
+    return homeGrantState() === "allow";
+  };
+
+  return { scopeKey, subjectKey, requiredCapability, checkGrant };
+}
+
+function resolvePredecessorPartitionRoot(home: string, partitionId: string | null): string | null {
+  const root = ownerFilesRoot(home, partitionId);
+  const stat = lstatSync(root, { throwIfNoEntry: false });
+  if (!stat) return null;
+  if (stat.isSymbolicLink() || !stat.isDirectory() || realpathSync(root) !== root) throw unsafeOwnerFile();
+  return root;
+}
+
+function walkPredecessorTarget(base: string, relative: string): { path: string; stat: ReturnType<typeof ownerFileNode> } {
+  const parts = ownerFileSegments(relative);
+  let current = base;
+  for (let index = 0; index < parts.length - 1; index += 1) {
+    current = join(current, parts[index]!);
+    const stat = ownerFileNode(current);
+    if (!stat) return { path: join(base, ...parts), stat: null };
+    if (!stat.isDirectory()) throw unsafeOwnerFile();
+  }
+  const targetPath = join(current, parts[parts.length - 1]!);
+  return { path: targetPath, stat: ownerFileNode(targetPath) };
+}
+
+function createPredecessorFilesReader(home: string, partitionId: string | null, oldUuid: string, assertPermitted: () => void): PluginOwnerFilesReader | null {
+  let hasInitialFilesEntry = false;
+  try {
+    hasInitialFilesEntry = lstatSync(join(ownerFilesRoot(home, partitionId), OWNER_FILES_DIRECTORY, oldUuid), { throwIfNoEntry: false }) !== undefined;
+  } catch { hasInitialFilesEntry = false; }
+  if (!hasInitialFilesEntry) return null;
+
+  const resolveFilesBase = (): string | null => {
+    const root = resolvePredecessorPartitionRoot(home, partitionId);
+    if (!root) return null;
+    const ownerFilesDir = join(root, OWNER_FILES_DIRECTORY);
+    const dirStat = lstatSync(ownerFilesDir, { throwIfNoEntry: false });
+    if (!dirStat) return null;
+    if (dirStat.isSymbolicLink() || !dirStat.isDirectory() || realpathSync(ownerFilesDir) !== ownerFilesDir) throw unsafeOwnerFile();
+    const base = join(ownerFilesDir, oldUuid);
+    const baseStat = ownerFileNode(base);
+    if (!baseStat) return null;
+    if (!baseStat.isDirectory() || realpathSync(base) !== base) throw unsafeOwnerFile();
+    return base;
+  };
+
+  return Object.freeze<PluginOwnerFilesReader>({
+    stat(relative: string): PluginOwnerFileInfo | null {
+      assertPermitted();
+      const base = resolveFilesBase();
+      if (!base) return null;
+      if (relative === "") return { kind: "directory" };
+      const { stat } = walkPredecessorTarget(base, relative);
+      return !stat ? null : stat.isFile() ? { kind: "file", byte_length: stat.size } : { kind: "directory" };
+    },
+    read(relative: string): Uint8Array | null {
+      assertPermitted();
+      const base = resolveFilesBase();
+      if (!base) return null;
+      const { path, stat } = walkPredecessorTarget(base, relative);
+      if (!stat) return null;
+      if (!stat.isFile()) throw unsafeOwnerFile();
+      return readPlainFile(path);
+    },
+    open(relative: string): BlobSource | null {
+      assertPermitted();
+      const inspect = () => {
+        const base = resolveFilesBase();
+        const target = base ? walkPredecessorTarget(base, relative) : { path: "", stat: null };
+        if (target.stat && !target.stat.isFile()) throw unsafeOwnerFile();
+        return target;
+      };
+      const { stat } = inspect();
+      return stat && authorizedBlob(ownerFileBlob(stat, inspect), assertPermitted);
+    },
+    list(relative: string): readonly PluginOwnerFileEntry[] {
+      assertPermitted();
+      const base = resolveFilesBase();
+      if (!base) return [];
+      let directory = base;
+      if (relative !== "") {
+        const { path, stat } = walkPredecessorTarget(base, relative);
+        if (!stat) return [];
+        if (!stat.isDirectory()) throw unsafeOwnerFile();
+        directory = path;
+      }
+      return withOwnerFile(directory, constants.O_RDONLY, "directory", () =>
+        readdirSync(directory).sort().map(name => {
+          const entryStat = ownerFileNode(join(directory, name));
+          if (!entryStat) throw unsafeOwnerFile();
+          return { name, kind: entryStat.isDirectory() ? "directory" as const : "file" as const };
+        }),
+      );
+    },
+  });
+}
+
+type OpenedPredecessorDb = { readonly file: string; readonly db: ReturnType<typeof openHomeSqliteFile>; readonly reader: PluginDatabaseReader };
+
+function openPredecessorDatabase(
+  home: string,
+  partitionId: string | null,
+  oldUuid: string,
+  openedDatabases: Set<ReturnType<typeof openHomeSqliteFile>>,
+  getCached: () => OpenedPredecessorDb | null,
+  setCached: (next: OpenedPredecessorDb) => void,
+  assertPermitted: () => void,
+): PluginDatabaseReader | null {
+  assertPermitted();
+  const root = resolvePredecessorPartitionRoot(home, partitionId);
+  if (!root) return null;
+  const librariesDir = join(root, "libraries");
+  if (!lstatSync(librariesDir, { throwIfNoEntry: false })) return null;
+  assertRealDirectory(librariesDir);
+
+  const dbFile = join(root, pluginLibraryPath(oldUuid));
+  const dbStat = ownerFileNode(dbFile);
+  if (!dbStat) return null;
+  if (!dbStat.isFile() || realpathSync(dbFile) !== dbFile) throw unsafeOwnerFile();
+  assertOptionalPlainFile(`${dbFile}-wal`);
+  assertOptionalPlainFile(`${dbFile}-shm`);
+
+  const cached = getCached();
+  if (cached && cached.file === dbFile && openedDatabases.has(cached.db)) return cached.reader;
+
+  const db = openHomeSqliteFile(dbFile, { readOnly: true });
+  let kept = false;
+  try {
+    // C-11: verify the predecessor database belongs to this Home's exact StorageSpace before allowing any read.
+    const expected = readStorageSpace(home);
+    const actual = readDatabaseSpace(db);
+    if (!expected || !actual || JSON.stringify(expected) !== JSON.stringify(actual)) {
+      throw new ActionError("actions.forbidden", "Predecessor database is not bound to the current space", { text_key: "common.error.forbidden" });
+    }
+    db.exec(`PRAGMA query_only = ON; PRAGMA busy_timeout = ${SQLITE_BUSY_TIMEOUT_MS};`);
+    openedDatabases.add(db);
+    kept = true;
+  } finally {
+    if (!kept) try { db.close(); } catch { /* ignore */ }
+  }
+
+  const runRead = <Result>(sql: string, run: () => Result): Result => {
+    assertPermitted();
+    if (!openedDatabases.has(db)) throw new ActionError("actions.forbidden", "Predecessor database reader is closed", { text_key: "common.error.forbidden" });
+    assertReadStatement(sql);
+    return run();
+  };
+  const reader = Object.freeze<PluginDatabaseReader>({
+    get(sql: string, parameters: readonly PluginSqlValue[] = []): PluginSqlRow | null {
+      return runRead(sql, () => { const row = db.prepare(sql).get(...parameters) as PluginSqlRow | undefined; return row ? { ...row } : null; });
+    },
+    all(sql: string, parameters: readonly PluginSqlValue[] = []): PluginSqlRow[] {
+      return runRead(sql, () => (db.prepare(sql).all(...parameters) as PluginSqlRow[]).map(row => ({ ...row })));
+    },
+  });
+  setCached({ file: dbFile, db, reader });
+  return reader;
 }
 
 /**
@@ -94,74 +292,17 @@ export function pluginPredecessorFor(options: PluginPredecessorOptions): PluginP
   const permissions = options.permissions;
   if (!permissions || options.lifetime.aborted) return undefined;
 
-  const principal = { kind: "plugin", plugin_uuid: options.manifest.plugin_uuid } as const;
-  const scope: PermissionScope = options.partitionId === null
-    ? { kind: "home" }
-    : { kind: "partition", partitionId: options.partitionId };
-  const scopeKey = permissionScopeKey(scope);
-  const subject = permissionSubjectOf(principal);
-  const subjectKey = pluginSubjectKey(options.manifest.plugin_uuid);
-  const requiredCapability = capability.readPredecessor(oldUuid);
-
-  const isHomeScoped = options.manifest.runtime?.scope === "home";
-  const homeGrantState = (): "allow" | "deny" | "none" => {
-    if ("listGrantsSync" in permissions && typeof permissions.listGrantsSync === "function") {
-      const rows = (permissions as Pick<LocalPermissionService, "listGrantsSync">).listGrantsSync({
-        scopeKey: "home",
-        subjectKey,
-        capabilityPrefix: requiredCapability,
-      }).filter(row => row.capability === requiredCapability);
-      if (rows.some(row => row.effect === "deny")) return "deny";
-      if (rows.some(row => row.effect === "allow" && (row.origin === "action_as_grant" || row.origin === "explicit_grant"))) return "allow";
-      return "none";
-    }
-    const decision = permissions.check({
-      scope: { kind: "home" },
-      subject,
-      caller: { principal, project_id: options.partitionId },
-      capability: requiredCapability,
-      effect: "read",
-    });
-    if (isExplicitGrant(decision)) return "allow";
-    if (decision.verdict === "deny" && decision.reasonKey === "permissions.deny.explicit") return "deny";
-    return "none";
-  };
-
-  const checkGrant = (): boolean => {
-    const decision = permissions.check({
-      scope,
-      subject,
-      caller: { principal, project_id: options.partitionId },
-      capability: requiredCapability,
-      effect: "read",
-    });
-    if (isExplicitGrant(decision)) {
-      return !(options.partitionId !== null && isHomeScoped && homeGrantState() === "deny");
-    }
-    if (options.partitionId === null || !isHomeScoped) return false;
-    // Fail closed: only fall back to Home-scoped consent when the partition check passed every other floor (C-09, C-03, explicit deny, cross-space, etc.)
-    // and refused solely because no partition-scoped predecessor grant was held (`permissions.deny.predecessor_not_held`).
-    if (decision.verdict !== "deny" || decision.reasonKey !== "permissions.deny.predecessor_not_held") {
-      return false;
-    }
-    return homeGrantState() === "allow";
-  };
-
+  const { scopeKey, subjectKey, requiredCapability, checkGrant } = buildPredecessorGrantChecker(permissions, options, oldUuid);
   if (!checkGrant()) return undefined;
 
-  let disposed = false;
-  let revoked = false;
+  let disposed = false, revoked = false;
   const openedDatabases = new Set<ReturnType<typeof openHomeSqliteFile>>();
-  let cachedDatabase: { readonly file: string; readonly db: ReturnType<typeof openHomeSqliteFile>; readonly reader: PluginDatabaseReader } | null = null;
-
+  let cachedDatabase: OpenedPredecessorDb | null = null;
   const closeAllDatabases = () => {
     cachedDatabase = null;
-    for (const db of openedDatabases) {
-      try { db.close(); } catch { /* best-effort close on revoke/dispose */ }
-    }
+    for (const db of openedDatabases) { try { db.close(); } catch { /* best-effort close on revoke/dispose */ } }
     openedDatabases.clear();
   };
-
   const stopRevoked = permissions.onRevoked(event => {
     if (event.subjectKey !== subjectKey) return;
     if (event.scopeKey !== scopeKey && event.scopeKey !== "home") return;
@@ -169,7 +310,6 @@ export function pluginPredecessorFor(options: PluginPredecessorOptions): PluginP
     revoked = true;
     closeAllDatabases();
   });
-
   const dispose = () => {
     if (disposed) return;
     disposed = true;
@@ -182,165 +322,22 @@ export function pluginPredecessorFor(options: PluginPredecessorOptions): PluginP
   const assertPermitted = () => {
     if (disposed || revoked || options.lifetime.aborted) {
       closeAllDatabases();
-      throw new ActionError("actions.forbidden", "前代插件数据的只读权限已撤销");
+      throw new ActionError("actions.forbidden", "Predecessor read access ended", { text_key: "workbench.plugin-predecessor.error.no-access" });
     }
     options.assertActive();
     if (!checkGrant()) {
       revoked = true;
       closeAllDatabases();
-      throw new ActionError("actions.forbidden", "未获授权读取前代插件数据");
+      throw new ActionError("actions.forbidden", "Predecessor read grant is no longer held", { text_key: "workbench.plugin-predecessor.error.no-access" });
     }
   };
-
-  const resolvePartitionRoot = (): string | null => {
-    const root = ownerFilesRoot(options.home, options.partitionId);
-    const stat = lstatSync(root, { throwIfNoEntry: false });
-    if (!stat) return null;
-    if (stat.isSymbolicLink() || !stat.isDirectory() || realpathSync(root) !== root) throw unsafeOwnerFile();
-    return root;
-  };
-
-  const resolveFilesBase = (): string | null => {
-    const root = resolvePartitionRoot();
-    if (!root) return null;
-    const ownerFilesDir = join(root, OWNER_FILES_DIRECTORY);
-    const dirStat = lstatSync(ownerFilesDir, { throwIfNoEntry: false });
-    if (!dirStat) return null;
-    if (dirStat.isSymbolicLink() || !dirStat.isDirectory() || realpathSync(ownerFilesDir) !== ownerFilesDir) {
-      throw unsafeOwnerFile();
-    }
-    const base = join(ownerFilesDir, oldUuid);
-    const baseStat = ownerFileNode(base);
-    if (!baseStat) return null;
-    if (!baseStat.isDirectory() || realpathSync(base) !== base) throw unsafeOwnerFile();
-    return base;
-  };
-
-  const walkToTarget = (base: string, relative: string): { path: string; stat: ReturnType<typeof ownerFileNode> } => {
-    const parts = ownerFileSegments(relative);
-    let current = base;
-    for (let index = 0; index < parts.length - 1; index += 1) {
-      current = join(current, parts[index]!);
-      const stat = ownerFileNode(current);
-      if (!stat) return { path: join(base, ...parts), stat: null };
-      if (!stat.isDirectory()) throw unsafeOwnerFile();
-    }
-    const targetPath = join(current, parts[parts.length - 1]!);
-    return { path: targetPath, stat: ownerFileNode(targetPath) };
-  };
-
-  const database = (): PluginDatabaseReader | null => {
-    assertPermitted();
-    const root = resolvePartitionRoot();
-    if (!root) return null;
-    const librariesDir = join(root, "libraries");
-    const libStat = lstatSync(librariesDir, { throwIfNoEntry: false });
-    if (!libStat) return null;
-    assertRealDirectory(librariesDir);
-
-    const dbFile = join(root, pluginLibraryPath(oldUuid));
-    const dbStat = ownerFileNode(dbFile);
-    if (!dbStat) return null;
-    if (!dbStat.isFile() || realpathSync(dbFile) !== dbFile) throw unsafeOwnerFile();
-    assertOptionalPlainFile(`${dbFile}-wal`);
-    assertOptionalPlainFile(`${dbFile}-shm`);
-
-    if (cachedDatabase && cachedDatabase.file === dbFile && openedDatabases.has(cachedDatabase.db)) {
-      return cachedDatabase.reader;
-    }
-
-    const db = openHomeSqliteFile(dbFile, { readOnly: true });
-    let kept = false;
-    try {
-      // C-11: verify the predecessor database belongs to this Home's exact StorageSpace before allowing any read.
-      const expected = readStorageSpace(options.home);
-      const actual = readDatabaseSpace(db);
-      if (!expected || !actual || JSON.stringify(expected) !== JSON.stringify(actual)) {
-        throw new ActionError("actions.forbidden", "前代插件数据没有当前空间的有效归属，不能读取");
-      }
-      db.exec(`PRAGMA query_only = ON; PRAGMA busy_timeout = ${SQLITE_BUSY_TIMEOUT_MS};`);
-      openedDatabases.add(db);
-      kept = true;
-    } finally {
-      if (!kept) {
-        try { db.close(); } catch { /* ignore */ }
-      }
-    }
-
-    const runRead = <Result>(sql: string, run: () => Result): Result => {
-      assertPermitted();
-      if (!openedDatabases.has(db)) throw new ActionError("actions.forbidden", "前代插件只读数据库连接已关闭");
-      assertReadStatement(sql);
-      return run();
-    };
-
-    const reader = Object.freeze<PluginDatabaseReader>({
-      get(sql: string, parameters: readonly PluginSqlValue[] = []): PluginSqlRow | null {
-        return runRead(sql, () => {
-          const row = db.prepare(sql).get(...parameters) as PluginSqlRow | undefined;
-          return row ? { ...row } : null;
-        });
-      },
-      all(sql: string, parameters: readonly PluginSqlValue[] = []): PluginSqlRow[] {
-        return runRead(sql, () => (db.prepare(sql).all(...parameters) as PluginSqlRow[]).map(row => ({ ...row })));
-      },
-    });
-    cachedDatabase = { file: dbFile, db, reader };
-    return reader;
-  };
-
-  const hasInitialFilesEntry = (() => {
-    try {
-      const root = ownerFilesRoot(options.home, options.partitionId);
-      return lstatSync(join(root, OWNER_FILES_DIRECTORY, oldUuid), { throwIfNoEntry: false }) !== undefined;
-    } catch {
-      return false;
-    }
-  })();
-
-  const files: PluginOwnerFilesReader | null = hasInitialFilesEntry
-    ? Object.freeze<PluginOwnerFilesReader>({
-        stat(relative: string): PluginOwnerFileInfo | null {
-          assertPermitted();
-          const base = resolveFilesBase();
-          if (!base) return null;
-          if (relative === "") return { kind: "directory" };
-          const { stat } = walkToTarget(base, relative);
-          return !stat ? null : stat.isFile() ? { kind: "file", byte_length: stat.size } : { kind: "directory" };
-        },
-        read(relative: string): Uint8Array | null {
-          assertPermitted();
-          const base = resolveFilesBase();
-          if (!base) return null;
-          const { path, stat } = walkToTarget(base, relative);
-          if (!stat) return null;
-          if (!stat.isFile()) throw unsafeOwnerFile();
-          return readPlainFile(path);
-        },
-        list(relative: string): readonly PluginOwnerFileEntry[] {
-          assertPermitted();
-          const base = resolveFilesBase();
-          if (!base) return [];
-          let directory = base;
-          if (relative !== "") {
-            const { path, stat } = walkToTarget(base, relative);
-            if (!stat) return [];
-            if (!stat.isDirectory()) throw unsafeOwnerFile();
-            directory = path;
-          }
-          return withOwnerFile(directory, constants.O_RDONLY, "directory", () =>
-            readdirSync(directory).sort().map(name => {
-              const entryStat = ownerFileNode(join(directory, name));
-              if (!entryStat) throw unsafeOwnerFile();
-              return { name, kind: entryStat.isDirectory() ? "directory" as const : "file" as const };
-            }),
-          );
-        },
-      })
-    : null;
 
   return {
-    client: Object.freeze<PluginPredecessorClient>({ plugin_uuid: oldUuid, database, files }),
+    client: Object.freeze<PluginPredecessorClient>({
+      plugin_uuid: oldUuid,
+      database: () => openPredecessorDatabase(options.home, options.partitionId, oldUuid, openedDatabases, () => cachedDatabase, next => { cachedDatabase = next; }, assertPermitted),
+      files: createPredecessorFilesReader(options.home, options.partitionId, oldUuid, assertPermitted),
+    }),
     dispose,
   };
 }

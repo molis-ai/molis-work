@@ -13,7 +13,8 @@ import { capability, permissionScopeKey } from "@molis-ai/molis-work-contracts/p
 import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { createPackageProject, openTestHome } from "./fixtures/test-home.js";
 import { PACKAGE_ACTIONS, PACKAGE_CODE, PACKAGE_PLUGIN_ID, packageAuthor, codeBundle, type PackageFiles } from "./fixtures/code-package.js";
-import { GOALS_PLUGIN_ID } from "@molis-ai/molis-work-plugin-goals";
+import { GOALS_PLUGIN_ID, goalsActions } from "@molis-ai/molis-work-plugin-goals";
+import { SHELF_PLUGIN_ID } from "./fixtures/builtin-plugin-uuids.js";
 import { caller, installedPackageHost, sandboxTimeout, observePackageLifecycle, projectInstallation } from "./fixtures/installed-package-host.js";
 
 // BL-623 (ac-trust, S-84): what the person does with a plugin installed from a signed package once it is installed. A newer package of the same
@@ -21,7 +22,7 @@ import { caller, installedPackageHost, sandboxTimeout, observePackageLifecycle, 
 // the person's own, `plugins.installed.{disable,enable,uninstall}@1`. BL623-01 an upgrade keeps the installation and its data and runs the new
 // code; BL623-02 what is not an upgrade is refused and changes nothing; BL623-03 switching off keeps the data and stays off across a restart,
 // switching on runs it again; BL623-04 taking it off keeps or deletes the data as the person says; BL623-06 only the person, in a project, reaches the three actions; BL623-07 a plugin that did not
-// come from a signed package is not touched by them.
+// belong to an installed package is not touched by them. The release's own packages have the same controls.
 
 /** The other code of the same plugin: what it adds it keeps as `v2:` and the text. */
 const V2 = PACKAGE_CODE.replace("text: input.text,", "text: 'v2:' + input.text,");
@@ -165,7 +166,7 @@ for (const persistentCrash of [false, true]) {
     t.mock.method(PluginHostExecutor.prototype, "start", function (this: PluginHostExecutor, ...args: Parameters<typeof start>) {
       const [definition, context] = args;
       if (definition.manifest.plugin_uuid !== PACKAGE_PLUGIN_ID) return start.apply(this, args);
-      return start.call(this, { ...definition, start() {
+      return start.call(this, { ...definition, async start() {
         starts++;
         if (starts === 2 || persistentCrash && starts > 2) throw new Error("fixture startup failure");
         return { views: [], actions: [
@@ -355,7 +356,7 @@ test("BL623-06 S-84 only the person in a project reaches the three actions: an A
     const action: ActionReference = { capability_id: pluginControlActions[name].capability_id };
     for (const audience of ["agent", "mcp", "workflow", "plugin"] as const) {
       assert.deepEqual((await actions.discover(person({ audience }))).filter(view => view.capability_id === action.capability_id), [], `${name}: ${audience} does not see it`);
-      await assert.rejects(actions.invoke(person({ audience, user_action }), action, inputs[name]), error => error instanceof ActionError, `${name}: ${audience} cannot call it`);
+      await assert.rejects(actions.invoke(person({ audience, user_action }), action, inputs[name]), refused("actions.forbidden"), `${name}: ${audience} cannot call it`);
     }
     await assert.rejects(actions.invoke(person(), action, inputs[name]), refused("actions.forbidden"), `${name}: the person's call without the entry's credential`);
     await assert.rejects(actions.invoke(person({ user_action, project_id: null }), action, inputs[name]), refused("actions.project_required"), `${name}: without a project`);
@@ -369,13 +370,27 @@ test("BL623-06 S-84 only the person in a project reaches the three actions: an A
   assert.doesNotMatch(JSON.stringify(controlled), /dropped-field/u);
 });
 
-test("BL623-07 S-84 a plugin that did not come from a signed package is not touched by the three actions", sandboxTimeout, async () => {
-  const h = await installedPackageHost();
+test("BL623-07 S-84 controls accept an installed release package and refuse platform surfaces and absent plugins", sandboxTimeout, async () => {
+  const h = await installedPackageHost({ catalog: true });
   try {
-    for (const plugin_id of [GOALS_PLUGIN_ID, "de325989-5045-4369-9147-cd49f22a6534"]) {
-      await assert.rejects(h.control("disable", { plugin_id }), refused("plugin.state_invalid"), plugin_id);
-      await assert.rejects(h.control("uninstall", { plugin_id, keep_data: false }), refused("plugin.state_invalid"), plugin_id);
+    for (const [plugin_id, code] of [[SHELF_PLUGIN_ID, "actions.input_invalid"], ["de325989-5045-4369-9147-cd49f22a6534", "plugin.state_invalid"]] as const) {
+      await assert.rejects(h.control("disable", { plugin_id }), refused(code), plugin_id);
+      await assert.rejects(h.control("uninstall", { plugin_id, keep_data: false }), refused(code), plugin_id);
     }
+    const plugin_id = GOALS_PLUGIN_ID;
+    const reader = { ...caller, permissions: [...goalsActions.snapshot.action.permissions] };
+    const offered = () => h.client.discoverOne(reader, goalsActions.snapshot);
+    assert.ok(await offered());
+    assert.deepEqual(await h.control("disable", { plugin_id }), { plugin_id, state: "disabled" });
+    await h.reopen();
+    assert.equal(await offered(), undefined);
+    await assert.rejects(h.client.invoke(reader, goalsActions.snapshot, {}), refused("actions.plugin_disabled"));
+    assert.deepEqual(await h.control("enable", { plugin_id }), { plugin_id, state: "running" });
+    assert.ok(await offered());
+    assert.deepEqual(await h.control("uninstall", { plugin_id, keep_data: true }), { plugin_id, state: "uninstalled" });
+    await h.reopen();
+    assert.equal(await offered(), undefined);
+    await assert.rejects(h.client.invoke(reader, goalsActions.snapshot, {}), refused("actions.missing"));
   } finally { await h.close(); }
 });
 /** The approved code starts with empty storage and fails on later starts once the person has saved a note. */
@@ -391,7 +406,7 @@ async function quarantine(h: Host, bundle: PluginPackageBundle, observed: Return
   await add(h, "one");
   assert.deepEqual(await notes(h), ["one"], "the installation holds business data");
   await h.control("disable", { plugin_id: PACKAGE_PLUGIN_ID });
-  await assert.rejects(h.control("enable", { plugin_id: PACKAGE_PLUGIN_ID }), { message: /^启用没有完成：/ });
+  await assert.rejects(h.control("enable", { plugin_id: PACKAGE_PLUGIN_ID }), { code: "plugin.executor_failed", text_key: "workbench.installed.error.enable-failed" });
   const crashed = await only(h), { runtime } = observed();
   assert.equal(crashed.state, "crashed");
   await assert.rejects(h.control("enable", { plugin_id: PACKAGE_PLUGIN_ID }), refused("plugin.state_invalid"));

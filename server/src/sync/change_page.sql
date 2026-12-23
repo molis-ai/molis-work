@@ -15,8 +15,10 @@ WITH selected AS MATERIALIZED (
     SELECT revision, row_number() OVER (ORDER BY revision) AS position,
         sum(size) OVER (ORDER BY revision) AS bytes FROM candidates
 )
-SELECT s.revision,e.operation,e.key,e.base,e.value,e.attachments
+SELECT s.revision,e.operation,e.key,e.base,e.value,e.attachments,
+    CASE WHEN e.value='null' THEN h.purged_at ELSE NULL END AS purged_at
 FROM selected LEFT JOIN sized s ON true
 LEFT JOIN sync_events e ON e.revision=s.revision
     AND (s.position=1 OR (s.position<=?5 AND s.bytes<=?6))
+LEFT JOIN sync_heads h ON h.space=e.space AND h.namespace=e.namespace AND h.key=e.key AND h.revision=e.revision
 ORDER BY s.revision

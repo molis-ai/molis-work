@@ -118,7 +118,7 @@ test("a plugin query does not discover every action on each read; a command conf
   }, () => caller);
   const context: PluginStartContext = { install_id: "fixture", installation_generation: "1", provider_id: "fixture", plugin_id: "8b508f3e-cf1f-49d6-b999-dd5309faa691", deployment: "local", grants: [], actor_id: caller.actor_id,
     services: { actions: { ...actions, availability: () => ({ available: true }), invokeQuery: async () => { throw new Error("No query delegation expected"); } },
-      artifacts: { read: () => { throw new Error("No Artifact reads expected"); }, publish: () => { throw new Error("No Artifact writes expected"); }, head: () => null, readOwn: () => null, listConsumable: () => [] },
+      artifacts: { read: () => { throw new Error("No Artifact reads expected"); }, content: async () => null, listConsumable: () => [] },
       ui: { register: () => { throw new Error("No UI expected"); }, unregister: () => {}, invalidate: () => {} } },
     requireGrant: () => { throw new Error("No grant is declared"); } };
   const read: ActionDefinition<Record<string, never>, number> = { capability_id: "example.read", operation: "query", action: { title: "Read", description: "Read a value", kind: "query", effect: "read", audiences: ["user"], ...shape } };
@@ -167,14 +167,21 @@ test("services.actions.availability answers a stopping instance as stopped, and 
   const host = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} }, pluginPermits: permits.pluginPermits });
   const project = reference("stopping");
   offerBackend(host, project, () => 1);
-  let whileStopping: unknown;
+  let whileStopping: ReturnType<PluginActionClient["availability"]> | undefined;
   const plugin = await startPlugin(host, project, { onStop: actions => { whileStopping = actions.availability(backend); } });
   const unchecked = await startPlugin(host, reference("unchecked"), { check: false });
   try {
     assert.deepEqual(plugin.actions.availability(backend), { available: true });
     await plugin.stop();
-    assert.deepEqual(whileStopping, { available: false, code: "actions.provider_stopped", reason: "此插件实例已停止" });
-    assert.deepEqual(unchecked.actions.availability(backend), { available: false, code: "actions.dependency_unknown", reason: "宿主未提供依赖状态检查" });
+    for (const [state, code, text_key] of [
+      [whileStopping, "actions.provider_stopped", "common.error.plugin-unavailable"],
+      [unchecked.actions.availability(backend), "actions.dependency_unknown", "common.error.unavailable"],
+    ] as const) {
+      assert.ok(state && !state.available);
+      const { reason, ...refusal } = state;
+      assert.match(reason, /^[\x20-\x7e]+$/u);
+      assert.deepEqual(refusal, { available: false, code, text_key });
+    }
   } finally { await plugin.close(); await unchecked.close(); await host.close(); permits.close(); }
 });
 
@@ -289,7 +296,11 @@ test("declarative owner_only evaluates in Host RAM before plugin availability an
     const foreignDir = await client.discover(foreignCaller);
     assert.equal(workerAvailabilityCalls, 0, "Host-evaluated owner_only must refuse non-owner without calling plugin availability");
     const foreignRead = foreignDir.find(row => row.capability_id === ownerOnlyRead.capability_id)!;
-    assert.deepEqual(foreignRead.availability, { available: false, code: "actions.owner_mismatch", reason: "此入口使用本地用户的个人状态与成果；当前调用者尚未接通独立归属，不能借用该用户身份" });
+    const wrongOwner = foreignRead.availability;
+    assert.ok(!wrongOwner.available);
+    const { reason: wrongOwnerReason, ...wrongOwnerRefusal } = wrongOwner;
+    assert.ok(typeof wrongOwnerReason === "string" && wrongOwnerReason.length > 0);
+    assert.deepEqual(wrongOwnerRefusal, { available: false, code: "actions.owner_mismatch", text_key: "common.error.owner-only" });
     const foreignDep = foreignDir.find(row => row.capability_id === ownerAndDep.capability_id)!;
     assert.equal(foreignDep.availability.available, false);
     assert.equal(!foreignDep.availability.available && foreignDep.availability.code, "actions.owner_mismatch");

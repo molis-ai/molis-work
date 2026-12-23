@@ -8,7 +8,7 @@ import { join } from "node:path";
 import test from "node:test";
 import vm from "node:vm";
 
-import { ChromeHarness, launchHeadlessChrome, locateTestChrome } from "@molis-ai/molis-work-test-kit/browser";
+import { ChromeHarness, launchHeadlessChrome, locateTestChrome, PRESS_ATTEMPTS } from "@molis-ai/molis-work-test-kit/browser";
 
 // ---- locateTestChrome -------------------------------------------------------------------------------------------
 
@@ -102,8 +102,10 @@ test("launching reads the debugger address from stderr and passes the standard f
 
 test("the standard flags the README lists are exactly the ones the launcher passes", async () => {
   const readme = await readFile(new URL("../README.md", import.meta.url), "utf8");
-  const line = readme.split("\n").find((entry) => entry.trimStart().startsWith("- 经 `launchHeadlessChrome`"));
-  assert.ok(line, "the README states the standard launch flags");
+  const entries = readme.split("\n").filter((entry) =>
+    entry.includes("`launchHeadlessChrome`") && entry.includes("`STANDARD_ARGS`"));
+  assert.equal(entries.length, 1, "the README states the standard launch flags once");
+  const [line] = entries;
   const listed = [...line.matchAll(/`(--[a-z0-9-]+(?:=[^`]*)?)`/g)].map((match) => match[1]);
   await withFakeChrome("ready", async ({ directory, executable, report }) => {
     const chrome = await launchHeadlessChrome({ executable, profileDirectory: join(directory, "profile") });
@@ -853,8 +855,8 @@ test("click and fill wait like a person for the element to be there, enabled and
   const field = { disabled: true, value: "old title", scrollIntoView() {}, getBoundingClientRect: () => ({ x: 10, y: 20, width: 100, height: 30 }), contains: (node) => node === field };
   let selected = false;
   let shown = null, onTop = field;
-  const document = { querySelector: () => shown, elementFromPoint: () => onTop, addEventListener() {}, removeEventListener() {} };
-  const run = pageRuntime(document, { requestAnimationFrame: (callback) => setTimeout(callback, 1) });
+  const document = { querySelector: () => shown, elementFromPoint: () => onTop };
+  const run = pageRuntime(document, { window: { addEventListener() {}, removeEventListener() {} }, requestAnimationFrame: (callback) => setTimeout(callback, 1) });
   const mouse = [], typed = [];
   await withHarness((message, reply) => {
     if (message.method === "Target.attachToTarget") reply({ result: { sessionId: "s" } });
@@ -889,17 +891,26 @@ test("click and fill wait like a person for the element to be there, enabled and
   });
 });
 
-test("click measures again when the target moved before the press, names what is there when it keeps moving, and names what a press reached instead; a scale-in, a re-render and a page change are not misses", async () => {
+test("click measures again when the target moved before the press, names what is there when it keeps moving, and holds back a press that reached something else and presses again; a scale-in, a re-render and a page change are not misses", async () => {
   // A row that slides down 51px between measuring and pressing (AUT-06 on a loaded runner), then one that never stops moving.
   let rects = [];
   const at = (y) => ({ x: 10, y, width: 100, height: 30 });
   const button = { disabled: false, isConnected: true, scrollIntoView() {}, getBoundingClientRect: () => (rects.length > 1 ? rects.shift() : rects[0]), contains: (node) => node === button };
   const toast = { tagName: "DIV", id: "", className: "toast is-shown", outerHTML: '<div class="toast is-shown">Saved</div>', closest: () => null };
-  const listeners = new Set();
-  let reached = button;
-  const document = { querySelector: () => button, elementFromPoint: () => button,
-    addEventListener: (type, listener) => { if (type === "pointerdown") listeners.add(listener); }, removeEventListener: (type, listener) => listeners.delete(listener) };
-  const run = pageRuntime(document, { requestAnimationFrame: (callback) => setTimeout(callback, 1) }, { persistent: true });
+  // What each press reaches, in turn (the last one stays); and for each press, whether the page received it.
+  let reaches = [button];
+  const presses = [];
+  const listeners = new Map();
+  const recording = () => [...listeners.values()].reduce((count, set) => count + set.size, 0);
+  const fire = (type, target) => {
+    const event = { isTrusted: true, target, held: false, preventDefault() { this.held = true; }, stopImmediatePropagation() {} };
+    for (const listener of listeners.get(type) ?? []) listener(event);
+    return event.held;
+  };
+  const document = { querySelector: () => button, elementFromPoint: () => button };
+  const window = { addEventListener: (type, listener) => { if (!listeners.has(type)) listeners.set(type, new Set()); listeners.get(type).add(listener); },
+    removeEventListener: (type, listener) => listeners.get(type)?.delete(listener) };
+  const run = pageRuntime(document, { window, requestAnimationFrame: (callback) => setTimeout(callback, 1) }, { persistent: true });
   const mouse = [];
   let contextLost = false;
   await withHarness((message, reply) => {
@@ -910,7 +921,14 @@ test("click measures again when the target moved before the press, names what is
     else {
       if (message.method === "Input.dispatchMouseEvent") {
         mouse.push([message.params.type, message.params.x, message.params.y]);
-        if (message.params.type === "mousePressed") for (const listener of listeners) listener({ isTrusted: true, target: reached });
+        if (message.params.type === "mousePressed") {
+          const to = reaches.length > 1 ? reaches.shift() : reaches[0], held = fire("pointerdown", to);
+          // A held pointerdown sends no mousedown, as in the browser.
+          presses.push({ to, received: held ? [] : ["pointerdown", ...(fire("mousedown", to) ? [] : ["mousedown"])] });
+        } else {
+          const press = presses.at(-1);
+          for (const type of ["pointerup", "mouseup", "click"]) if (!fire(type, press.to)) press.received.push(type);
+        }
       }
       reply({ result: {} });
     }
@@ -920,29 +938,43 @@ test("click measures again when the target moved before the press, names what is
     rects = [at(20), at(71), at(71)];
     await page.click("#save", { timeoutMs: 500 });
     assert.deepEqual(mouse, [["mousePressed", 60, 86], ["mouseReleased", 60, 86]]);
-    assert.equal(listeners.size, 0, "the press recorder is removed after the press");
+    assert.deepEqual(presses.map((press) => press.received), [["pointerdown", "mousedown", "pointerup", "mouseup", "click"]]);
+    assert.equal(recording(), 0, "the press recorder is removed after the press");
     // Moving on every look: no press at all, and the error says where it went.
     let y = 20;
     rects = []; button.getBoundingClientRect = () => at(y += 51);
     await assert.rejects(page.click("#save", { timeoutMs: 500 }), /Click target #save kept moving away from where it was measured: the target moved from 10,(\d+),100,30 to 10,\d+,100,30/);
     assert.equal(mouse.length, 2, "a target that keeps moving gets no mouse events");
-    // Still in place, but the press reached a toast that appeared over it: fail now, naming the toast, not at a later wait.
+    // In place at the check, but the page moved before the press arrived and a toast took the point: that press is held back whole,
+    // nothing there receives it, and the target is pressed on the next try.
     button.getBoundingClientRect = () => at(20);
-    reached = toast;
+    mouse.length = 0; presses.length = 0;
+    reaches = [toast, button];
+    await page.click("#save", { timeoutMs: 500 });
+    assert.deepEqual(mouse.map(([type]) => type), ["mousePressed", "mouseReleased", "mousePressed", "mouseReleased"]);
+    assert.deepEqual(presses.map((press) => [press.to, press.received.length]), [[toast, 0], [button, 5]]);
+    assert.equal(recording(), 0);
+    // A toast that stays: every press is held back, and the last try names it.
+    mouse.length = 0; presses.length = 0;
+    reaches = [toast];
     await assert.rejects(page.click("#save", { timeoutMs: 500 }), /Click on #save at \(60, 35\) landed on div\.toast\.is-shown <div class="toast is-shown">Saved<\/div>/);
-    assert.equal(listeners.size, 0);
+    assert.equal(presses.length, PRESS_ATTEMPTS);
+    assert.ok(presses.every((press) => !press.received.length), "a press that reached something else did nothing there");
+    assert.equal(recording(), 0);
     // Another element matching the selector while the target is still there is a miss too.
     const twin = { ...toast, className: "save twin", outerHTML: '<button class="save twin"></button>', closest: () => twin };
-    reached = twin;
+    reaches = [twin];
     await assert.rejects(page.click("#save", { timeoutMs: 500 }), /landed on div\.save\.twin/);
     // The target re-rendered between the check and the press: what replaced it counts.
     button.isConnected = false;
+    presses.length = 0;
     await page.click("#save", { timeoutMs: 500 });
+    assert.equal(presses.length, 1);
     button.isConnected = true;
     // Scaling in about the same centre is not moving: pressed at once.
     mouse.length = 0;
     rects = [at(20), { x: 15, y: 22, width: 90, height: 26 }];
-    reached = button;
+    reaches = [button];
     await page.click("#save", { timeoutMs: 500 });
     assert.deepEqual(mouse, [["mousePressed", 60, 35], ["mouseReleased", 60, 35]]);
     // The press opened another page before the landing was read: nothing was recorded there, as for a press into a frame.

@@ -1,13 +1,16 @@
+import { chmodSync, closeSync, constants as fsConstants, fchmodSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { constants } from 'node:sqlite';
 import type { PluginSqlValue } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
-import type { SqliteBaselineDatabase } from './sqlite-baseline.js';
+import { isPathInsideRoot } from './path-containment.js';
+import type { SqliteBaselineDatabase } from './sqlite-connection.js';
 
 type Authorizer = (action: number, first: string | null, second: string | null, database: string | null, origin: string | null) => number;
 type SchemaRow = {name: string; type: string; sql: string | null};
 type AuthorizedConnection = SqliteBaselineDatabase & {setAuthorizer(callback: Authorizer | null): void};
 export type PluginSqlExecution = <T>(sql: string, parameters: readonly PluginSqlValue[], mode: 'read' | 'write', execute: () => T) => T;
-const forbidden = () => new ActionError('actions.forbidden', '插件数据库语句越过当前业务库的权限边界');
+const forbidden = () => new ActionError('actions.forbidden', 'Statement exceeds plugin database permissions', { text_key: 'common.error.forbidden' });
 // node:sqlite.setAuthorizer is the SQLite authorizer API (Node >=24.10). No unprotected fallback on earlier hosts.
 const codes: Readonly<Record<string, number>> = Object.fromEntries(Object.entries(constants).filter((entry): entry is [string, number] => typeof entry[1] === 'number'));
 const fold = (value: string) => value.replace(/[A-Z]/gu, letter => letter.toLowerCase());
@@ -17,7 +20,7 @@ const safeFunctions = new Set(('abs changes char coalesce concat concat_ws count
 /** SQLite itself authorizes the actual prepare and step; a preflight-only parse cannot race a different executed statement. */
 export function nativeSqliteOwnerBoundary(connection: SqliteBaselineDatabase, tables: ReadonlySet<string>, expectedTriggers: ReadonlyMap<string, string>, businessTriggers: ReadonlyMap<string, string> = new Map()): PluginSqlExecution {
   if (!('setAuthorizer' in connection) || typeof connection.setAuthorizer !== 'function' || codes.SQLITE_DENY === undefined) {
-    throw new ActionError('actions.service_unavailable', '此宿主缺少 SQLite 原生语句授权，需要 Node 24.10 或更新版本');
+    throw new ActionError('actions.service_unavailable', 'SQLite statement authorization requires Node 24.10 or later', { text_key: 'common.error.unavailable' });
   }
   const db = connection as AuthorizedConnection, own = new Set([...tables].map(fold));
   let active = false;
@@ -87,4 +90,144 @@ function unambiguousMainTables(db: SqliteBaselineDatabase, schema: readonly Sche
     for (const row of db.prepare(`SELECT name FROM ${quoted}.sqlite_schema WHERE type IN ('table','view')`).all() as {name:string}[]) main.delete(fold(row.name));
   }
   return main;
+}
+
+export const SQLITE_SIDECAR_SUFFIXES = ["", "-wal", "-shm", "-journal"] as const;
+
+const linkedFileError = () =>
+  new ActionError("actions.forbidden", "Storage file is a link", {
+    kind: "forbidden",
+    text_key: "workbench.storage.error.linked-file",
+  });
+
+const escapedPathError = () =>
+  new ActionError("actions.forbidden", "Storage path escapes its directory", {
+    kind: "forbidden",
+    text_key: "common.error.forbidden",
+  });
+
+const nonRegularFileError = () =>
+  new ActionError("actions.forbidden", "Storage target is not a regular file", {
+    kind: "forbidden",
+    text_key: "common.error.forbidden",
+  });
+
+/** Rejects any path that escapes `root` after canonicalizing symlinks (`C-03`). */
+export function assertPathInsideRoot(root: string, target: string): void {
+  if (!isPathInsideRoot(root, target)) throw escapedPathError();
+}
+
+/** Rejects symlinks (including dangling links) without following them (`C-03`). */
+export function assertNotSymbolicLink(file: string): void {
+  let isLink: boolean;
+  try {
+    isLink = lstatSync(file).isSymbolicLink();
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException | null)?.code === "ENOENT") return;
+    throw error;
+  }
+  if (isLink) throw linkedFileError();
+}
+
+/**
+ * Ensures a SQLite file, its parent directory, and its `-wal`/`-shm`/`-journal` sidecars stay inside `root`
+ * and are not symlinks (`C-03`).
+ */
+export function assertSafeSqlitePath(
+  root: string,
+  file: string,
+  options?: { createDirectory?: boolean },
+): void {
+  const directory = dirname(file);
+  assertPathInsideRoot(root, directory);
+  if (options?.createDirectory) mkdirSync(directory, { recursive: true, mode: 0o700 });
+  assertPathInsideRoot(root, file);
+  for (const suffix of SQLITE_SIDECAR_SUFFIXES) assertNotSymbolicLink(file + suffix);
+}
+
+/**
+ * Pre-creates or validates a SQLite file at `0600` using `O_NOFOLLOW` and `fchmodSync` BEFORE SQLite opens it,
+ * so symlinks are never followed and closing this descriptor never drops SQLite's advisory locks on POSIX.
+ */
+export function prepareOwnerOnlySqliteFile(file: string): void {
+  let fd: number;
+  try {
+    fd = openSync(file, fsConstants.O_CREAT | fsConstants.O_RDWR | fsConstants.O_NOFOLLOW, 0o600);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException | null)?.code === "ELOOP") throw linkedFileError();
+    throw error;
+  }
+  try {
+    const stat = fstatSync(fd);
+    if (!stat.isFile()) throw nonRegularFileError();
+    if ((stat.mode & 0o077) !== 0) {
+      try {
+        fchmodSync(fd, 0o600);
+      } catch {
+        // Mode is best-effort on this volume.
+      }
+    }
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/**
+ * Narrows a SQLite file and its sidecars to `0600` without opening/closing a descriptor (preserving POSIX
+ * `fcntl` advisory locks held by SQLite) and without following symlinks.
+ */
+export function narrowSqliteSidecarsOwnerOnly(file: string): void {
+  for (const suffix of ["", "-wal", "-shm"] as const) {
+    const target = file + suffix;
+    let stat;
+    try {
+      stat = lstatSync(target);
+    } catch {
+      continue;
+    }
+    if (!stat.isFile() || (stat.mode & 0o077) === 0) continue;
+    try {
+      chmodSync(target, 0o600);
+    } catch {
+      // Mode is best-effort on this volume.
+    }
+  }
+}
+
+/**
+ * Validates an existing SQLite store path without creating it: rejects symlinks (including dangling links)
+ * on the file and its sidecars, verifies root containment, and returns `undefined` if absent or zero bytes.
+ */
+export function statExistingSafeSqliteFile(root: string, file: string) {
+  for (const suffix of SQLITE_SIDECAR_SUFFIXES) assertNotSymbolicLink(file + suffix);
+  assertPathInsideRoot(root, file);
+  const stat = lstatSync(file, { throwIfNoEntry: false });
+  if (!stat) return undefined;
+  if (!stat.isFile()) throw nonRegularFileError();
+  if (stat.size === 0) return undefined;
+  return stat;
+}
+
+/**
+ * Reads a regular file without following symlinks (`O_NOFOLLOW | O_NONBLOCK`), optionally verifying containment
+ * inside `rootDir`. Returns `null` only on `ENOENT`; refuses symlinks (`ELOOP`) and non-regular files.
+ */
+export function readRegularFileNoFollow(filePath: string, rootDir?: string): Buffer | null {
+  if (rootDir !== undefined) assertPathInsideRoot(rootDir, filePath);
+  let fd: number;
+  try {
+    fd = openSync(filePath, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW | fsConstants.O_NONBLOCK);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException | null)?.code;
+    if (code === "ENOENT") return null;
+    if (code === "ELOOP") throw linkedFileError();
+    throw error;
+  }
+  try {
+    const stat = fstatSync(fd);
+    if (!stat.isFile()) throw nonRegularFileError();
+    return readFileSync(fd);
+  } finally {
+    closeSync(fd);
+  }
 }

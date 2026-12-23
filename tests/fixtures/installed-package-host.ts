@@ -104,8 +104,8 @@ export async function installedPackageHost(options: { catalog?: boolean } = {}) 
       });
       sent.on("error", reject); sent.end(payload);
     });
-    const body = JSON.parse(text) as { plugin_id: string; state: string } | { error: string; code: string };
-    if ("code" in body) throw new ActionError(body.code, body.error);
+    const body = JSON.parse(text) as { plugin_id: string; state: string } | { error: string; code: string; text_key?: string };
+    if ("code" in body) throw new ActionError(body.code, body.error, { text_key: body.text_key ?? "common.error.unavailable" });
     return body;
   };
   const operation = async (name: string) => {

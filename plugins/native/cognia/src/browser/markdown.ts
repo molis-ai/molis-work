@@ -1,62 +1,66 @@
+import { renderRichText } from "@molis-ai/molis-work-plugin-sdk/rich-text";
 import { escapeHtml as esc } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { button } from "./dom.js";
-import type { Link, Reference, Translate } from "./types.js";
+import type { AnswerFlags } from "../types.js";
+import type { Link, Reference } from "./page.js";
 
 const uiText = globalThis.t;
 
-const TOKENS = /`([^`]+)`|!?\[\[([^\]\n]+)\]\]|!?\[([^\]\n]*)\]\(<?([^\s)>]+)>?(?:\s+"[^"]*")?\)|\[S(\d+)\]/g;
-const plain = (line: string): string => esc(line).replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+// C-05: allow only http(s) and mailto external link schemes.
+const SAFE_EXTERNAL_LINK = /^(?:https?:|mailto:)/i;
 
-/** Wiki links, Markdown links and `[S1]` citations in one line; what the material's links resolved to decides what each becomes. */
-function inline(line: string, _L: Translate, outgoing: readonly Link[], references: readonly Reference[]): string {
-  let text = "", end = 0;
-  for (const match of line.matchAll(TOKENS)) {
-    const at = match.index ?? 0;
-    text += plain(line.slice(end, at));
-    end = at + match[0].length;
-    if (match[1] !== undefined) { text += `<code>${esc(match[1])}</code>`; continue; }
-    if (match[5]) {
-      const ref = references.find((candidate) => candidate.label === "S" + match[5]);
-      text += ref ? `<button type="button" class="cognia-inline-link" data-cognia-action="reference" data-id="${esc(ref.material_id)}" data-revision="${ref.revision}">${esc(match[0])}</button>` : esc(match[0]);
-      continue;
-    }
-    const parts = match[2]?.split("|");
-    const target = parts ? parts[0] : match[4];
-    const label = parts ? parts[1] || parts[0] : match[3] || target;
-    const link = outgoing.find((candidate) => candidate.target === target);
-    if (link?.status === "resolved") text += `<button type="button" class="cognia-inline-link" data-cognia-action="link" data-id="${esc(link.material_id)}">${esc(label)}</button>`;
-    else if (link?.status === "external" && /^(https?:|mailto:)/i.test(link.target)) text += `<a href="${esc(link.target)}" target="_blank" rel="noopener noreferrer">${esc(label)}</a>`;
-    else text += `<span title="${esc(uiText.text(link?.status === "ambiguous" ? "cognia.link.ambiguous" : "cognia.link.missing"))}">${esc(match[0])}</span>`;
-  }
-  return text + plain(line.slice(end));
+/** The number a citation reads as: the "3" of "S3". */
+export const citeNumber = (reference: Pick<Reference, "label">): string => reference.label.slice(1);
+
+/** Where a link leads, or why it leads nowhere: the same answer in the text and beside it. `words` is HTML. */
+function drawLink(link: Link | undefined, words: string): string {
+  if (link?.status === "resolved") return `<button type="button" class="cognia-link" data-cognia-action="link" data-id="${esc(link.material_id)}">${words}</button>`;
+  if (link?.status === "external" && SAFE_EXTERNAL_LINK.test(link.target.trim())) return `<a class="cognia-link" href="${esc(link.target.trim())}" target="_blank" rel="noopener noreferrer">${words}</a>`;
+  const why = !link || link.status === "missing" ? "cognia.link.missing" : link.status === "ambiguous" ? "cognia.link.ambiguous" : "cognia.link.unsafe";
+  return `<span class="cognia-lost" title="${uiText(why)}">${words}</span>`;
+}
+export const renderLink = (link: Link | undefined, label: string): string => drawLink(link, esc(label));
+
+/** The renderer writes an address encoded; a material's links keep it as it was typed. */
+const address = (target: string): string => { try { return decodeURIComponent(target); } catch { return target; } };
+
+/** `[S1]` in the words becomes the number that opens the version it names; one in code, in a link or without a source stays as written. */
+function cite(html: string, references: readonly Reference[]): string {
+  let kept = 0;
+  return html.split(/(<[^>]*>)/).map(part => {
+    if (part.startsWith("<")) { if (/^<\/?(?:code|a|button)\b/.test(part)) kept += part[1] === "/" ? -1 : 1; return part; }
+    // A citation stays with the words it supports: no space before it and no line of its own.
+    return kept ? part : part.replace(/\s*\[S(\d+)\]/g, (written, number: string) => {
+      const reference = references.find(candidate => candidate.label === "S" + number);
+      return reference ? `\u2060<button type="button" class="cognia-cite" data-cognia-action="reference" data-cite="${esc(number)}" data-id="${esc(reference.material_id)}" data-revision="${reference.revision}" title="${esc(reference.title)}" aria-label="${esc(uiText.text("cognia.reading.cite", { number, title: reference.title }))}">${esc(number)}</button>` : written;
+    });
+  }).join("");
 }
 
-/** The small Markdown the reader shows: headings, bullets, quotes, fenced code, bold, inline code and links. Everything is escaped first. */
-export function renderMarkdown(body: string, readText: Translate, outgoing: readonly Link[] = [], references: readonly Reference[] = []): string {
-  const draw = (line: string) => inline(line, readText, outgoing, references);
-  let code = false, output = "", paragraph: string[] = [], list = false;
-  const flush = () => {
-    if (paragraph.length) { output += "<p>" + paragraph.map(draw).join("\n") + "</p>"; paragraph = []; }
-    if (list) { output += "</ul>"; list = false; }
-  };
-  for (const line of body.split(/\r?\n/)) {
-    if (/^\s*(?:`{3,}|~{3,})/.test(line)) { flush(); output += code ? "</code></pre>" : "<pre><code>"; code = !code; continue; }
-    if (code) { output += esc(line) + "\n"; continue; }
-    const heading = /^(#{1,6})\s+(.*)$/.exec(line), bullet = /^\s*(?:[-*+] |\d+\. )(.*)$/.exec(line);
-    if (heading) { flush(); output += `<h${heading[1].length}>${draw(heading[2])}</h${heading[1].length}>`; }
-    else if (bullet) { if (paragraph.length) flush(); if (!list) { output += "<ul>"; list = true; } output += `<li>${draw(bullet[1])}</li>`; }
-    else if (/^>\s?/.test(line)) { flush(); output += `<blockquote>${draw(line.replace(/^>\s?/, ""))}</blockquote>`; }
-    else if (!line.trim()) flush();
-    else { if (list) flush(); paragraph.push(line); }
-  }
-  flush();
-  if (code) output += "</code></pre>";
-  return output;
+/** Review and the adopted material show the same reply. A malformed answer is plain text, including its Markdown marks. */
+export function renderBody(body: string, flags: AnswerFlags, references: readonly Reference[], outgoing: readonly Link[] = []): string {
+  const note = flags.truncated ? uiText.text("common.model.answer-truncated")
+    : flags.json_invalid ? uiText.text("cognia.ai.structure-invalid") : "";
+  const content = flags.json_invalid ? `<pre>${esc(body)}</pre>` : renderMarkdown(body, outgoing, references);
+  return (note ? `<p class="cognia-low">${esc(note)}</p>` : "") + content;
 }
 
-/** The sources a draft or an opened material cites, each one a button that opens that fixed version. */
-export function renderReferences(references: readonly Reference[], _L: Translate): string {
+/**
+ * A material as reading text, by the platform's own renderer; its links are drawn by what they resolved to. The page's title stands
+ * above, so a text's own first level starts at `h3`.
+ */
+export function renderMarkdown(body: string, outgoing: readonly Link[] = [], references: readonly Reference[] = []): string {
+  const known = new Map(outgoing.map(link => [address(link.target), link]));
+  const html = renderRichText(body, { as_written: true, link(target, words) {
+    const link = known.get(address(target));
+    return drawLink(link ?? (SAFE_EXTERNAL_LINK.test(target) ? { target, label: target, status: "external" } : undefined), words);
+  } });
+  return cite(html.replace(/<(\/?)h([1-6])>/g, (_tag, end: string, level: string) => `<${end}h${Math.min(6, Number(level) + 2)}>`), references);
+}
+
+/** The sources a draft or an opened material cites, each one a button that opens the version it was read in. */
+export function renderReferences(references: readonly Reference[]): string {
   if (!references.length) return "";
-  const rows = references.map((r) => button(`[${r.label}] ${r.title} · v${r.revision}`, "reference", `data-id="${esc(r.material_id)}" data-revision="${r.revision}"`));
-  return `<section class="cognia-relations"><h3>${esc(uiText.text("cognia.reading.references"))}</h3>${rows.join("")}</section>`;
+  const rows = references.map(reference => `<button type="button" class="cognia-beside" data-cognia-action="reference" data-cite="${esc(citeNumber(reference))}" data-id="${esc(reference.material_id)}" data-revision="${reference.revision}">`
+    + `<b>${esc(citeNumber(reference))}</b><span>${esc(reference.title)}<small>${esc(uiText.text(reference.changed ? "cognia.reading.version-changed" : "cognia.reading.version", { number: reference.revision }))}</small></span></button>`);
+  return `<section><h2>${uiText("cognia.reading.references")}</h2>${rows.join("")}</section>`;
 }

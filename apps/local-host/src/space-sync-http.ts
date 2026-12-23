@@ -1,19 +1,25 @@
 import { actionErrorBody, syncFailureCode } from '@molis-ai/molis-work-plugin-sdk';
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
-import { presentSyncProblems, presentSyncReason, presentSyncStatus } from './personal-sync-words.js';
-import { withConflictPartition } from './sync-partition-pages.js';
+import { presentSyncProblems, presentSyncReason, presentSyncStatus } from './personal-catalog-sync.js';
+import { withConflictPartition } from './sync-owner-connections.js';
 import { hostname } from "node:os";
 import type {IncomingMessage,ServerResponse} from 'node:http';
-import type { LocalPersonalSync } from './personal-sync-settings-status.js';
-import {readLocalWebBody,sendLocalWebJson,writeLocalJson} from './web-http.js';
+import type { LocalPersonalSync } from './personal-sync.js';
+import {readLocalWebBody,sendLocalWebJson,sendLocalWebRefusal,writeLocalJson} from './web-http.js';
 import {executeLocalProjectsCopy,listCopyableLocalProjects,previewLocalProjectsCopy,type LocalProjectsCopyContext} from './personal-project-copy.js';
-import { localizeActionErrorResponse, readSyncReason, readErrorWord } from "./ui-error-words.js";
+import { localizeActionErrorResponse, readSyncReason, readErrorWord } from "@molis-ai/molis-work-host-base";
 import { TEAM_POLICY_DENIED } from "@molis-ai/molis-work-contracts/platform/storage";
 import { syncNamespace } from "@molis-ai/molis-work-module-sync-replication";
 import { projectCatalogSyncSelection } from "./platform-sync-catalog.js";
-import { readCatalogAccess } from "./team-catalog-access.js";
+import { readCatalogAccess, teamPolicyDenied, teamReadOnlyError } from "./team-spaces.js";
 
 const TEAM_PROJECT_CATALOG_NAMESPACE = syncNamespace(projectCatalogSyncSelection);
+
+// The team protocol uses this code on both the sync and workspace routes.
+export function sendTeamReadOnly(response: ServerResponse) {
+  const { status, body } = localizeActionErrorResponse(teamReadOnlyError());
+  writeLocalJson(response, status, { ...body, code: "TEAM_SYNC_READ_ONLY" });
+}
 
 /** The caller has already checked the current space, Origin, control token and mutation key. */
 export async function serveSpaceSync(input:{request:IncomingMessage;response:ServerResponse;url:URL;spaceId:string;local:boolean;signedIn?:boolean;team?:boolean;teamHome?:string;readOnly?():boolean;expired?():boolean;service():Promise<LocalPersonalSync|null>;copy?():Promise<LocalProjectsCopyContext|null>|LocalProjectsCopyContext|null}){
@@ -24,24 +30,24 @@ export async function serveSpaceSync(input:{request:IncomingMessage;response:Ser
   const team=input.team===true||input.teamHome!==undefined;
   const copyRequest = url.pathname.startsWith('/api/sync/copy/');
   if (copyRequest && (input.local || team)) {
-    sendLocalWebJson(response, 409, { error: readErrorWord("common.error.sync-personal-required") });
+    sendLocalWebRefusal(response, new ActionError("actions.conflict", "Copy requires a personal space", { text_key: "common.error.sync-personal-required" }));
     return;
   }
   try{
     const body=request.method==='POST'||request.method==='PUT'?await readLocalWebBody(request):{};
     if(query.getAll('spaceId').some(spaceId=>spaceId!==input.spaceId)
       ||Object.hasOwn(body,'spaceId')&&body.spaceId!==input.spaceId){
-      sendLocalWebJson(response,409,{error:readErrorWord('common.error.account-changed')});return;
+      sendLocalWebRefusal(response, new ActionError("actions.conflict", "Sync space changed", { text_key: "common.error.account-changed" }));return;
     }
     if(input.readOnly?.() && request.method!=='GET') {
-      const allowed=request.method==='POST' && (['/api/sync/run','/api/sync/wake','/api/sync/purge-trash','/api/sync/history/purge'].includes(url.pathname)
+      const allowed=request.method==='POST' && (['/api/sync/run','/api/sync/purge-trash','/api/sync/history/purge'].includes(url.pathname)
         || url.pathname==='/api/sync/retry-item' && body.direction==='download');
-      if(!allowed){sendLocalWebJson(response,409,{code:'TEAM_SYNC_READ_ONLY',error:readErrorWord('common.error.sync-read-only')});return;}
+      if(!allowed){sendTeamReadOnly(response);return;}
     }
     if (copyRequest) {
       const copyCtx = (await input.copy?.()) ?? null;
       if (!copyCtx) {
-        sendLocalWebJson(response, 409, { error: readErrorWord("common.error.sync-personal-required") });
+        sendLocalWebRefusal(response, new ActionError("actions.conflict", "Copy requires a personal space", { text_key: "common.error.sync-personal-required" }));
         return;
       }
       if(request.method==='GET'&&url.pathname==='/api/sync/copy/projects'){
@@ -55,16 +61,18 @@ export async function serveSpaceSync(input:{request:IncomingMessage;response:Ser
         const ids=Array.isArray(body.projectIds)?body.projectIds.filter((v):v is string=>typeof v==='string'):[];
         sendLocalWebJson(response,200,await executeLocalProjectsCopy(copyCtx,{projectIds:ids,fingerprint:String(body.fingerprint??''),operationId:String(body.operationId??'')}));return;
       }
-      sendLocalWebJson(response,404,{error:readErrorWord("common.error.endpoint-not-found")});return;
+      sendLocalWebRefusal(response, new ActionError("actions.missing", "Unknown sync route", { text_key: "common.error.endpoint-not-found" }));return;
     }
     const permanentCleanup=request.method==='POST'&&(url.pathname==='/api/sync/purge-trash'||url.pathname==='/api/sync/history/purge');
     const confirmation=permanentCleanup?body:undefined;
     if(permanentCleanup&&(input.local||confirmation?.confirm!==true)){
-      sendLocalWebJson(response,409,{error:readErrorWord(input.local?"common.error.sync-purge-disabled":"common.error.sync-confirm-purge")});return;
+      sendLocalWebRefusal(response, new ActionError("actions.conflict", "Sync purge unavailable or unconfirmed", {
+        text_key: input.local ? "common.error.sync-purge-disabled" : "common.error.sync-confirm-purge",
+      }));return;
     }
     const service=await input.service();
     pluginWords = service?.pluginWords;
-    if(!service&&permanentCleanup){sendLocalWebJson(response,409,{error:readErrorWord("common.error.sync-purge-disabled")});return;}
+    if(!service&&permanentCleanup){sendLocalWebRefusal(response, new ActionError("actions.conflict", "Sync purge unavailable", { text_key: "common.error.sync-purge-disabled" }));return;}
     if(!service){
       // An expired login pauses sync until the same person signs in again; the page says so instead of hiding sync.
       const expired=input.expired?.()===true;
@@ -105,7 +113,7 @@ export async function serveSpaceSync(input:{request:IncomingMessage;response:Ser
         case '/api/sync/history/keys':value=await service.history.keys(namespace,query.get('after')??undefined);break;
         case '/api/sync/history':value=await service.history.versions(namespace,key,query.has('before')?Number(query.get('before')):undefined);break;
         case '/api/sync/history/version':value=await service.history.inspect(namespace,key,Number(query.get('revision')));break;
-        default:sendLocalWebJson(response,404,{error:readErrorWord("common.error.endpoint-not-found")});return;
+        default:sendLocalWebRefusal(response, new ActionError("actions.missing", "Unknown sync route", { text_key: "common.error.endpoint-not-found" }));return;
       }
       sendLocalWebJson(response,200,value);return;
     }
@@ -123,25 +131,24 @@ export async function serveSpaceSync(input:{request:IncomingMessage;response:Ser
         case '/api/sync/run':await service.run();break;
         case '/api/sync/retry-item':await service.retryItem(ns,asset,body.direction as 'upload'|'download');break;
         case '/api/sync/resolve':
-          if(!Number.isSafeInteger(body.revision)||typeof body.state!=='string'||!/^[a-f0-9]{64}$/.test(body.state))throw new ActionError('actions.conflict','actions.conflict',{text_key:'common.error.sync-conflict-review'});
+          if(!Number.isSafeInteger(body.revision)||typeof body.state!=='string'||!/^[a-f0-9]{64}$/.test(body.state))throw new ActionError('actions.conflict', 'Missing or invalid conflict review revision', { text_key: 'common.error.sync-conflict-review' });
           await service.resolve(ns,asset,body.choice as 'local'|'remote',revision,body.state);break;
         case '/api/sync/restore-recovery':await service.restoreRecovery(ns,String(body.id),body.choice as 'local'|'remote',revision);break;
         case '/api/sync/restore-trash':await service.restoreTrash(ns,asset,revision,String(body.operationId));break;
         case '/api/sync/purge-trash':await service.purgeTrash(ns,asset,revision,body.confirm===true);break;
         case '/api/sync/history/restore':await service.history.restore(ns,asset,Number(body.sourceRevision),revision,String(body.operationId));break;
         case '/api/sync/history/purge':await service.history.purge(ns,asset,Number(body.sourceRevision),revision,body.confirm===true);break;
-        default:sendLocalWebJson(response,404,{error:readErrorWord("common.error.endpoint-not-found")});return;
+        default:sendLocalWebRefusal(response, new ActionError("actions.missing", "Unknown sync route", { text_key: "common.error.endpoint-not-found" }));return;
       }
-    }else{sendLocalWebJson(response,404,{error:readErrorWord("common.error.endpoint-not-found")});return;}
+    }else{sendLocalWebRefusal(response, new ActionError("actions.missing", "Unknown sync route", { text_key: "common.error.endpoint-not-found" }));return;}
     service.invalidateSettings();
     sendLocalWebJson(response,200,{available:true,...presentSyncStatus(service.status(), service.pluginWords),copyAvailable:!input.local&&!team,device_label:hostname()});
   } catch (error) {
     if (!response.headersSent && !response.destroyed) {
-      if (team && ((error instanceof Error && error.message === TEAM_POLICY_DENIED)
-        || (error && typeof error === 'object' && 'code' in error && error.code === TEAM_POLICY_DENIED))) {
-        sendLocalWebJson(response,403,{code:TEAM_POLICY_DENIED,error:readErrorWord("common.error.team-policy-denied")});return;
+      if (team && error && typeof error === 'object' && 'code' in error && error.code === TEAM_POLICY_DENIED) {
+        sendLocalWebRefusal(response, teamPolicyDenied());return;
       }
-      const failure = error instanceof ActionError ? error : new ActionError('sync.unavailable', 'sync.unavailable', {kind:'unavailable'});
+      const failure = error instanceof ActionError ? error : new ActionError('sync.unavailable', 'Sync service unavailable', { kind:'unavailable', text_key: 'common.error.sync-unavailable' });
       const reason = syncFailureCode(failure, 'sync.unavailable');
       const details = failure.details;
       // Copy and the Host’s conflict-review prompt have their own presentation.

@@ -1,25 +1,31 @@
+import { pressSideTool } from "./fixtures/workbench-bar.js";
 import { SHELF_PLUGIN_ID, builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
+import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
-import { openProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
-import { addProjectPlugin, createProject } from "@molis-ai/molis-work-test-kit/local-host-http";
+import { molisWorkHostProjectReference, openProjectVersionStores, PLUGIN_INSTALL_PERMISSIONS, pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
+import { createProject } from "@molis-ai/molis-work-test-kit/local-host-http";
 import test from "node:test";
 import { pinnedArtifact } from "./fixtures/artifacts.js";
+import { codeBundle } from "./fixtures/code-package.js";
 import { createLocalFeedApplication } from "./fixtures/feed-library.js";
-import { GoalProjectApplication } from "./fixtures/goal-application.js";
+import { GoalProjectApplication, seedBoard } from "./fixtures/goal-application.js";
 import { installProducers } from "./fixtures/installed-producers.js";
+import { keepLibraryVersion } from "./fixtures/library-versions.js";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 
 const chrome = sharedGoalChrome();
-import { pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-frame-browser.js";
+import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 
 // SYS-15-V2: local media is allowed while independent network, socket and owner-credential access is refused.
 
 test("SYS-15 S-47 real opaque page cannot read owner credentials, bypass its broker or navigate to owner HTML", { timeout: 60_000 }, async t => {
-  const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome }); if (!browser) return;
+  const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome, requireChrome: true });
+  assert.ok(browser, "Chrome is required for security-invariants plugin-pages E2E");
   const child = await pluginFrameBrowser(t, browser, builtinPluginUuid("cognia"));
   await browser.command("Network.enable", {}, browser.sessionId);
   t.after(browser.on("Target.attachedToTarget", params => {
@@ -98,7 +104,8 @@ test("SYS-15 S-47 real opaque page cannot read owner credentials, bypass its bro
 // S-extension-host-isolation, C-10: the one nested frame a plugin frame may hold is a `blob:` document the page made itself (a PDF shown in place).
 // That document keeps the frame's sandbox and policy: it loads, and no script in it runs, inline or as a handler, so it cannot reach past the page.
 test("SEC: C-10 a blob document a plugin page frames itself loads but runs no script of its own", { timeout: 60_000 }, async t => {
-  const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome }); if (!browser) return;
+  const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome, requireChrome: true });
+  assert.ok(browser, "Chrome is required for security-invariants plugin-pages E2E");
   const child = await pluginFrameBrowser(t, browser, builtinPluginUuid("cognia"));
   await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/?openPlugin=${builtinPluginUuid("cognia")}` }, browser.sessionId));
   await browser.surfaceReady(builtinPluginUuid("cognia")); await child.waitFor("document.querySelector('[data-cognia-rows]')");
@@ -121,11 +128,12 @@ test("SEC: C-10 a blob document a plugin page frames itself loads but runs no sc
 // addresses the parent used to click through now open the settings surface in place; a shareable link address that is not
 // a settings address changes nothing, and neither path needs a gesture the page does not have.
 test("SYS-15 S-47 a page link never navigates the owner document: a settings address opens the settings surface in place", { timeout: 60_000 }, async t => {
-  const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome }); if (!browser) return;
+  const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome, requireChrome: true });
+  assert.ok(browser, "Chrome is required for security-invariants plugin-pages E2E");
   const child = await pluginFrameBrowser(t, browser, builtinPluginUuid("cognia"));
   const { command, sessionId, evaluate, navigate, waitFor } = browser;
   await navigate(() => command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/?openPlugin=${builtinPluginUuid("cognia")}` }, sessionId));
-  await browser.surfaceReady(builtinPluginUuid("cognia")); await child.waitFor("!document.querySelector('[data-cognia-rows]').textContent.includes('正在读取')");
+  await browser.surfaceReady(builtinPluginUuid("cognia")); await child.waitFor("document.querySelector('[data-cognia=directory]') && !document.querySelector('[data-cognia=directory] .cognia-loading')");
   const opened = "Boolean(document.querySelector('[data-work-surface=settings] [data-model-settings]') || document.querySelector('[data-directory-panel=settings] [data-settings-section=models][aria-current]'))";
   const owner = "({href:location.href,marker:window.__ownerMarker,frames:document.querySelectorAll('iframe[data-plugin-frame]').length,token:Boolean(document.querySelector('meta[name=molis-work-page-session]'))})";
   const page = await child.evaluate<string>("location.href");
@@ -152,23 +160,39 @@ test("SYS-15 S-47 a page link never navigates the owner document: a settings add
 // S-47 (user decision 2026-11-14): the one address a page link may send the owner document to is another project's bare home.
 // The same project with a query, a deeper path of it, or a fragment still changes nothing.
 test("WBR-24 S-47 a page link opens another project's home and nothing else of it: a query, a deeper path or a fragment moves nothing", { timeout: 60_000 }, async t => {
-  const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome }); if (!browser) return;
+  const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome, requireChrome: true });
+  assert.ok(browser, "Chrome is required for security-invariants plugin-pages E2E");
   const child = await pluginFrameBrowser(t, browser, builtinPluginUuid("cognia"));
   const { command, sessionId, evaluate, navigate, waitFor } = browser;
   const other = (await createProject(browser.web, "另一个项目")).project_id, projectId = browser.projectId;
   assert.ok(projectId);
   await navigate(() => command("Page.navigate", { url: `${browser.origin}/projects/${projectId}/?openPlugin=${builtinPluginUuid("cognia")}` }, sessionId));
-  await browser.surfaceReady(builtinPluginUuid("cognia")); await child.waitFor("!document.querySelector('[data-cognia-rows]').textContent.includes('正在读取')");
+  await browser.surfaceReady(builtinPluginUuid("cognia")); await child.waitFor("document.querySelector('[data-cognia=directory]') && !document.querySelector('[data-cognia=directory] .cognia-loading')");
   await evaluate("window.__ownerMarker='owner-page'");
-  const follow = (href: string) => child.evaluate(`(() => { const link = document.createElement("a"); link.setAttribute("href", ${JSON.stringify(href)}); document.body.append(link); link.click(); link.remove(); })()`);
+  const followSynthetic = (href: string) => child.evaluate(`(() => { const link = document.createElement("a"); link.setAttribute("href", ${JSON.stringify(href)}); document.body.append(link); link.click(); link.remove(); })()`);
+  const mountLink = (href: string) => child.evaluate(`(() => {
+    document.querySelector('[data-wbr24-link]')?.remove();
+    const link = document.createElement("a");
+    link.setAttribute("data-wbr24-link", "1");
+    link.setAttribute("href", ${JSON.stringify(href)});
+    link.textContent = "Go";
+    link.style.cssText = "position:fixed;left:24px;top:24px;z-index:2147483647;padding:8px 12px;background:#fff;color:#000;";
+    document.body.append(link);
+  })()`);
   const before = await evaluate<string>("location.href");
+  // C-05 / S-47: synthetic click without a trusted user gesture cannot hijack top-level navigation to another project home.
+  await followSynthetic(`/projects/${other}/`);
+  await child.evaluate("new Promise(resolve=>setTimeout(resolve,100))");
+  assert.deepEqual(await evaluate("[location.href, window.__ownerMarker]"), [before, "owner-page"], "synthetic cross-project link moved nothing");
   for (const refused of [`/projects/${other}/?openSurface=settings`, `/projects/${other}/desk`, `/projects/${other}/#x`, `/projects/${other}`, `/projects/${projectId}/`, `/projects/%${projectId.charCodeAt(0).toString(16)}${projectId.slice(1)}/`]) {
-    await follow(refused);
+    await mountLink(refused);
+    await child.click("[data-wbr24-link]");
     await child.evaluate("new Promise(resolve=>setTimeout(resolve,100))");
     assert.deepEqual(await evaluate("[location.href, window.__ownerMarker]"), [before, "owner-page"], `${refused} moved nothing`);
   }
-  // The owner document goes away under the page's click: the page's own answer to it may never arrive.
-  await navigate(() => follow(`/projects/${other}/`).catch(() => undefined));
+  // The owner document goes away under a real user click: the page's own answer to it may never arrive.
+  await mountLink(`/projects/${other}/`);
+  await navigate(() => child.click("[data-wbr24-link]").catch(() => undefined));
   await waitFor(`location.pathname === ${JSON.stringify(`/projects/${other}/`)} && window.__ownerMarker === undefined`, 15_000);
   assert.equal(await evaluate<string>("location.search"), "", "the home, with nothing named in it");
   assert.ok(Date.now() - Number(await evaluate<string>("sessionStorage.getItem('molis-work:page-project-jump')")) < 60_000, "the jump is recorded, so a second one within half a second is refused");
@@ -176,7 +200,8 @@ test("WBR-24 S-47 a page link opens another project's home and nothing else of i
 
 test("SYS-15-F1 SYS-15-F2 BLIND-07 desktop search releases only the file selected by a trusted click, then opens its owned copy", { timeout: 60_000 }, async t => {
   // Shelf is a Host surface (#3017). Exercise its real picker in a project with no optional plugins.
-  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome }); if (!browser) return;
+  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome, requireChrome: true });
+  assert.ok(browser, "Chrome is required for security-invariants plugin-pages E2E");
   const child = await pluginFrameBrowser(t, browser, SHELF_PLUGIN_ID);
   // The IPC adapter is simulated; the opaque page, trusted picker, authorization and Shelf import are production paths.
   await browser.command("Page.addScriptToEvaluateOnNewDocument", { source: `if(window===top){
@@ -230,46 +255,40 @@ test("SYS-15-F1 SYS-15-F2 BLIND-07 desktop search releases only the file selecte
 
 
 test("SYS-15-U7 S-47 embedded content is host owned, confined to the page and cannot be selected by an arbitrary URL", {timeout:60_000}, async t => {
-  const browser = await openGoalBrowser(t, "seeded", undefined, null, undefined, undefined, { chrome }); if (!browser) return;
+  const browser = await openGoalBrowser(t, "seeded", undefined, null, undefined, undefined, { chrome, requireChrome: true });
+  assert.ok(browser, "Chrome is required for security-invariants plugin-pages E2E");
   const child = await pluginFrameBrowser(t,browser,builtinPluginUuid("cognia"));
-  const embedded = await pluginFrameBrowser(t,browser,builtinPluginUuid("pages"),`iframe[data-plugin-embedded="${builtinPluginUuid("pages")}"]`);
+  const target = `[data-plugin-embedded="${builtinPluginUuid("pages")}"] > [data-surface-host] > iframe[data-plugin-frame="${builtinPluginUuid("pages")}"]`;
+  const embedded = await pluginFrameBrowser(t,browser,builtinPluginUuid("pages"),undefined,target);
   const store = openPagesStore(browser.homeDirectory, browser.projectId!);
   const page = (()=>{try{return store.create({title:"Embedded witness",body:{type:"doc",content:[{type:"paragraph",content:[{type:"text",text:"PRIVATE_EMBEDDED_WITNESS"}]}]}})}finally{store.close()}})();
   // Observe only the public host ports that the production plugin factory already receives.
-  await pluginFrameInitScript(t, browser, `
-    let factories;
-    Object.defineProperty(globalThis,'molisWorkbenchPluginFactories',{configurable:true,get:()=>factories,set:value=>{
-      factories=new Proxy(value,{set:(target,key,factory)=>{target[key]=host=>{window.publicViewForTest=host.view;return factory(host)};return true}});
-    }});
-  `);
+  browser.observePageClient(builtinPluginUuid("cognia"), "window.publicViewForTest = host.view;");
   await browser.navigate(()=>browser.command("Page.navigate",{url:browser.origin+"/projects/"+browser.projectId+`/?openPlugin=${builtinPluginUuid("cognia")}`},browser.sessionId));
   await child.waitFor("window.publicViewForTest && document.querySelector('[data-cognia-rows]')");
   await child.evaluate("window.slot=document.body.appendChild(document.createElement('div'));slot.style.cssText='position:absolute;left:-40px;top:-20px;width:2000px;height:1600px';");
   for(const surface of ["https://example.invalid/", "../settings", builtinPluginUuid("cognia"), "unavailable-surface"]){
     const rejected = await child.evaluate(`publicViewForTest.embed(slot,{surface:${JSON.stringify(surface)},itemId:'x'}).ready.then(()=>false,()=>true)`);
     assert.equal(rejected,true,surface);
-    assert.equal(await browser.evaluate("document.querySelectorAll('iframe[data-plugin-embedded]').length"),0);
+    assert.equal(await browser.evaluate("document.querySelectorAll('[data-plugin-embedded]').length"),0);
   }
   await child.evaluate(`window.openEmbed=publicViewForTest.embed(slot,{surface:'${builtinPluginUuid("pages")}',itemId:${JSON.stringify(page.id)},title:'Embedded witness'});openEmbed.ready`);
   await embedded.waitFor("document.querySelector('.ProseMirror')?.textContent.includes('PRIVATE_EMBEDDED_WITNESS')");
-  await browser.waitFor("document.querySelector('iframe[data-plugin-embedded]')?.parentElement.getBoundingClientRect().width>100");
+  await browser.waitFor("document.querySelector('[data-plugin-embedded]')?.getBoundingClientRect().width>100");
+  assert.equal(await browser.evaluate(`document.querySelector('${target}').getAttribute("sandbox")`), "allow-scripts allow-forms");
   assert.equal(await child.evaluate("document.body.textContent.includes('PRIVATE_EMBEDDED_WITNESS')"),false);
-  assert.equal(await child.evaluate("(()=>{try{return Boolean(parent.document.querySelector('[data-plugin-embedded]').contentDocument)}catch(error){return error.name}})()"),"SecurityError");
-  const clipped=await browser.evaluate<boolean>(`(()=>{const box=document.querySelector('iframe[data-plugin-embedded]').parentElement.getBoundingClientRect(),root=document.querySelector('[data-work-surface="${builtinPluginUuid("cognia")}"]').getBoundingClientRect();
-    return box.left>=root.left && box.top>=root.top && box.right<=root.right && box.bottom<=root.bottom;})()`);
+  assert.equal(await child.evaluate(`(()=>{try{return Boolean(parent.document.querySelector('${target}').contentDocument)}catch(error){return error.name}})()`),"SecurityError");
+  const clipped=await browser.evaluate<boolean>(`(()=>{const box=document.querySelector('[data-plugin-embedded]'),clip=box.getBoundingClientRect(),root=document.querySelector('[data-work-surface="${builtinPluginUuid("cognia")}"]').getBoundingClientRect();
+    return getComputedStyle(box).overflow === "hidden" && clip.left>=root.left && clip.top>=root.top && clip.right<=root.right && clip.bottom<=root.bottom;})()`);
   assert.equal(clipped,true,"a page cannot place its embedded region over owner controls");
   await child.evaluate("slot.remove()");
-  await browser.waitFor("!document.querySelector('iframe[data-plugin-embedded]')");
+  await browser.waitFor("!document.querySelector('[data-plugin-embedded]')");
 });
 
 test("D0033-02 S-47 plugin printing reaches the trusted print document without executing supplied HTML", { timeout: 60_000 }, async t => {
-  const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome }); if (!browser) return;
-  await pluginFrameInitScript(t, browser, `
-    globalThis.molisWorkbenchPluginFactories = new Proxy({}, { set(target, name, factory) {
-      target[name] = host => { globalThis.__printDocument = html => host.printDocument(html); return factory(host); };
-      return true;
-    } });
-  `);
+  const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome, requireChrome: true });
+  assert.ok(browser, "Chrome is required for security-invariants plugin-pages E2E");
+  browser.observePageClient(builtinPluginUuid("cognia"), "globalThis.__printDocument = html => host.printDocument(html);");
   const child = await pluginFrameBrowser(t, browser, builtinPluginUuid("cognia"));
   await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/?openPlugin=${builtinPluginUuid("cognia")}` }, browser.sessionId));
   await browser.surfaceReady(builtinPluginUuid("cognia")); await child.waitFor("typeof __printDocument === 'function'");
@@ -308,11 +327,12 @@ test("D0033-02 S-47 plugin printing reaches the trusted print document without e
 });
 
 test("D0033-01 S-47 the real side plugin cannot read either trusted ancestor, its token or IPC and cannot use another owner's bridge", { timeout: 60_000 }, async t => {
-  const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome }); if (!browser) return;
+  const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome, requireChrome: true });
+  assert.ok(browser, "Chrome is required for security-invariants plugin-pages E2E");
   const ownerFrame = `[data-side-body="plugin:${SHELF_PLUGIN_ID}/side"] iframe`;
   const child = await pluginFrameBrowser(t, browser, SHELF_PLUGIN_ID, ownerFrame);
   await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/` }, browser.sessionId));
-  await browser.evaluate(`document.dispatchEvent(new CustomEvent('molis:side-open',{detail:{tab:'plugin:${SHELF_PLUGIN_ID}/side'}}))`);
+  await pressSideTool(browser, `plugin:${SHELF_PLUGIN_ID}/side`);
   await browser.waitFor(`document.querySelector(${JSON.stringify(ownerFrame)})?.contentDocument?.querySelector('[data-work-surface="${SHELF_PLUGIN_ID}"]')?.dataset.uiClientState==='ready'`);
   await child.waitFor("document.querySelector('[data-shelf-search]')");
   assert.deepEqual(await child.evaluate(`(()=>{
@@ -324,13 +344,13 @@ test("D0033-01 S-47 the real side plugin cannot read either trusted ancestor, it
     assert.equal(await child.evaluate(`fetch(${JSON.stringify(path)}).then(response=>response.status)`), 403, path);
   }
   assert.equal(await child.evaluate(`fetch(${JSON.stringify(`/projects/${browser.projectId}/api/platform/shelf/`)}).then(response=>response.status)`), 200, "the same isolated bridge still serves the side plugin's own content");
-  // The page collapses the side from the layout menu (收起右侧); the side has no close event of its own (07-1 S4b).
-  await browser.evaluate("document.body.dataset.sideOpen === 'true' && (document.querySelector('[data-layout-open]').click(), document.querySelector('[data-layout-action=side]').click())");
+  await browser.click(`[data-side-block="plugin:${SHELF_PLUGIN_ID}/side"] [data-side-close]`);
   await browser.waitFor("document.body.dataset.sideOpen==='false'");
 });
 
 test("S-ui-text-page FSS-08 a replacement document before first connection never receives the frame port", { timeout: 120_000 }, async t => {
-  const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome }); if (!browser) return;
+  const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome, requireChrome: true });
+  assert.ok(browser, "Chrome is required for security-invariants plugin-pages E2E");
   const { command, sessionId, origin, waitFor, evaluate, navigate } = browser;
   // A project's plugin frame (Cognia's): the standalone Home page that framed the test Home plugin went with the Home runtime in batch 109-3.
   const probe = { key: builtinPluginUuid("cognia"), frame: `iframe[data-plugin-frame="${builtinPluginUuid("cognia")}"]` };
@@ -385,12 +405,9 @@ test("S-ui-text-page FSS-08 a replacement document before first connection never
 
 test("D0124 D0335 S-47 hidden plugin UI cannot navigate or open an object; visible typed requests still work", { timeout: 60_000 }, async t => {
   // A5: enable both participants so the visible frame can navigate to the same real target the hidden frame is denied.
-  const browser = await openGoalBrowser(t, "user", undefined, undefined, undefined, undefined, { chrome, projectPlugins: ["cognia", "todo"] }); if (!browser) return;
-  await pluginFrameInitScript(t, browser, `
-    let factories;Object.defineProperty(globalThis,'molisWorkbenchPluginFactories',{configurable:true,get:()=>factories,set:value=>{
-      factories=new Proxy(value,{set:(target,key,factory)=>{target[key]=host=>{window.uiForTest=host;return factory(host)};return true}});
-    }});
-  `);
+  const browser = await openGoalBrowser(t, "user", undefined, undefined, undefined, undefined, { chrome, requireChrome: true, projectPlugins: ["cognia", "todo"] });
+  assert.ok(browser, "Chrome is required for security-invariants plugin-pages E2E");
+  browser.observePageClient(builtinPluginUuid("cognia"), "window.uiForTest = host;");
   const child = await pluginFrameBrowser(t, browser, builtinPluginUuid("cognia"));
   await browser.navigate(() => browser.command("Page.navigate", { url: browser.origin + "/projects/" + browser.projectId + `/?openPlugin=${builtinPluginUuid("cognia")}` }, browser.sessionId));
   await child.waitFor("window.uiForTest && document.querySelector('[data-cognia-rows]')");
@@ -422,13 +439,9 @@ test("D0124 D0335 S-47 hidden plugin UI cannot navigate or open an object; visib
 
 // D0109 / S-47: use the actual child SDK and parent bridge, but keep the browser's print UI out of this lifecycle check.
 test("D0109 S-47 scriptless print frames release on timeout, afterprint and owner disposal", { timeout: 60_000 }, async t => {
-  const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome }); if (!browser) return;
-  await pluginFrameInitScript(t, browser, `
-    const factories = {};
-    globalThis.molisWorkbenchPluginFactories = new Proxy(factories, { set(target, name, factory) {
-      target[name] = host => { globalThis.__printHost = host; return factory(host); }; return true;
-    } });
-  `);
+  const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome, requireChrome: true });
+  assert.ok(browser, "Chrome is required for security-invariants plugin-pages E2E");
+  browser.observePageClient(builtinPluginUuid("cognia"), "globalThis.__printHost = host;");
   const child = await pluginFrameBrowser(t, browser, builtinPluginUuid("cognia"));
   await browser.command("Page.addScriptToEvaluateOnNewDocument", { source: `(() => {
     const schedule = window.setTimeout;
@@ -461,7 +474,8 @@ test("D0109 S-47 scriptless print frames release on timeout, afterprint and owne
 });
 
 test("C-04 D-19 a real workbench paste lets Shelf read the chosen local page through its opaque frame", async t => {
-  const browser = await openGoalBrowser(t, "seeded", undefined, null, undefined, undefined, { chrome }); if (!browser) return;
+  const browser = await openGoalBrowser(t, "seeded", undefined, null, undefined, undefined, { chrome, requireChrome: true });
+  assert.ok(browser, "Chrome is required for security-invariants plugin-pages E2E");
   const paths: string[] = [];
   const server = createServer((req, res) => {
     paths.push(req.url ?? "");
@@ -503,49 +517,56 @@ test("C-04 D-19 a real workbench paste lets Shelf read the chosen local page thr
   assert.deepEqual(paths, ["/handbook"]);
 });
 
-// Gate 1 · C-01/C-02/C-10/S-47: `readPageFragment` on a plugin's own declared `pageRoute` extracts ONLY that plugin's
-// embedded document on the parent side — never the shell's live `molis-work-page-session` proof or sibling plugin surfaces.
-test("SEC: C-01 C-02 C-10 S-47 readPageFragment on pageRoute leaks neither molis-work-page-session nor sibling plugin surfaces", { timeout: 60_000 }, async t => {
-  const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome }); if (!browser) return;
-  await pluginFrameInitScript(t, browser, `
-    const factories = {};
-    globalThis.molisWorkbenchPluginFactories = new Proxy(factories, { set(target, name, factory) {
-      target[name] = host => { globalThis.__secHost = host; return factory(host); }; return true;
-    } });
-  `);
+// Only data from the selected owner crosses the port. A page cannot select a shell URL as its data source.
+test("SEC: C-01 C-02 C-10 S-47 a page read returns neither molis-work-page-session nor sibling plugin surfaces", { timeout: 60_000 }, async t => {
+  const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome, requireChrome: true });
+  assert.ok(browser, "Chrome is required for security-invariants plugin-pages E2E");
+  browser.observePageClient(builtinPluginUuid("goals"), "globalThis.__secHost = host;");
   const goals = await pluginFrameBrowser(t, browser, builtinPluginUuid("goals"));
   await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/?openPlugin=${builtinPluginUuid("goals")}` }, browser.sessionId));
   await browser.surfaceReady(builtinPluginUuid("goals"));
-  await goals.waitFor("Boolean(globalThis.__secHost?.readPageFragment)");
+  await goals.waitFor("Boolean(globalThis.__secHost?.view?.readData)");
 
   const liveProof = await browser.evaluate<string>("document.querySelector('meta[name=\"molis-work-page-session\"]')?.content || ''");
   assert.ok(liveProof.length > 8, "parent shell holds a live page-session proof");
   const siblingSurfaces = await browser.evaluate<string[]>(`[...document.querySelectorAll('[data-work-surface]')].map(el => el.getAttribute('data-work-surface')).filter(id => id && id !== '${builtinPluginUuid("goals")}')`);
   assert.ok(siblingSurfaces.length > 0, "project shell embeds sibling plugin surfaces alongside Goals");
 
-  // A2 / C-10: the shared project root has no plugin owner. Goals owns the archive page response.
   const root = `/projects/${browser.projectId}/`;
-  const shared = await goals.evaluate<string>(`globalThis.__secHost.readPageFragment(${JSON.stringify(root)}).then(() => 'allowed', error => error.message)`);
-  assert.equal(shared, "View unavailable");
-  const pageRoute = root + "archive";
-  const result = await goals.evaluate<{ ok: boolean; status: number; text: string }>(`globalThis.__secHost.readPageFragment(${JSON.stringify(pageRoute)})`);
-  assert.equal(result.ok, true);
-  assert.equal(result.status, 200);
-  assert.equal(result.text.includes('id="molis-work-data"'), true, "own plugin embedded document is returned");
+  const refusals: [string, number][] = [];
+  browser.server.on("request", (request, response) => {
+    const url = new URL(request.url!, browser.origin);
+    const path = url.searchParams.get("path");
+    if (path !== null && url.pathname === root + "api/stage/" + builtinPluginUuid("goals"))
+      response.once("finish", () => refusals.push([path, response.statusCode]));
+  });
+  for (const path of [root, root + "settings"]) {
+    const refused = await goals.evaluate<boolean>(`globalThis.__secHost.view.readData({ input: { path: ${JSON.stringify(path)} } })
+      .then(() => false, () => true)`);
+    assert.equal(refused, true, path);
+  }
+  assert.deepEqual(refusals, [[root, 400], [root + "settings", 400]], "the owner rejects each undeclared input");
+  const page = await goals.evaluate<{ data: { selection: string } }>(`globalThis.__secHost.view.readData({ input: { collection: "archive" } })`);
+  // Check the original keys and values. JSON serialization escapes the quotes in surface attributes.
+  const pageText = (value: unknown): string => value && typeof value === "object"
+    ? Object.entries(value).map(([key, item]) => key + "\n" + pageText(item)).join("\n")
+    : String(value);
+  const marker = `data-work-surface="${siblingSurfaces[0]}"`;
+  assert.ok(pageText({ data: [{ body: `<section ${marker}></section>` }] }).includes(marker));
+  const result = { selection: page.data.selection, text: pageText(page) };
+  assert.equal(result.selection, "archive", "a permitted read returns the owner's actual archive");
   assert.equal(result.text.includes("molis-work-page-session"), false, "shell session meta tag never enters child frame");
   assert.equal(result.text.includes(liveProof), false, "live parent session proof never enters child frame");
   for (const sibling of siblingSurfaces) {
     assert.equal(result.text.includes(`data-work-surface="${sibling}"`), false, `sibling surface ${sibling} never enters child frame`);
   }
-
-  const undeclared = await goals.evaluate<string>(`globalThis.__secHost.readPageFragment(${JSON.stringify(`/projects/${browser.projectId}/settings`)}).then(() => 'allowed', error => error.message)`);
-  assert.equal(undeclared, "View unavailable");
 });
 
 // Gate 1 · C-08/C-10/S-17/S-47: `projectReview` requires active frame focus + fresh user activation on both `request`
 // and `decide`, restricts `action.provider_id` to the calling plugin, rejects forged tokens, and consumes tokens once decided.
 test("SEC: C-08 C-10 S-17 S-47 projectReview refuses cross-plugin provider_id, unfocused/no-gesture frames, forged tokens and replays", { timeout: 60_000 }, async t => {
-  const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome }); if (!browser) return;
+  const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome, requireChrome: true });
+  assert.ok(browser, "Chrome is required for security-invariants plugin-pages E2E");
   const projectId = browser.projectId!;
   const goalsUuid = "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891";
   const goalsApp = new GoalProjectApplication(browser.store);
@@ -564,12 +585,7 @@ test("SEC: C-08 C-10 S-17 S-47 projectReview refuses cross-plugin provider_id, u
   };
   const ownAction = { capability_id: "goals.tree.decide", provider_id: goalsUuid };
 
-  await pluginFrameInitScript(t, browser, `
-    const factories = {};
-    globalThis.molisWorkbenchPluginFactories = new Proxy(factories, { set(target, name, factory) {
-      target[name] = host => { globalThis.__reviewHost = host; return factory(host); }; return true;
-    } });
-  `);
+  browser.observePageClient(builtinPluginUuid("goals"), "globalThis.__reviewHost = host;");
   const goals = await pluginFrameBrowser(t, browser, builtinPluginUuid("goals"));
   await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${projectId}/?openPlugin=${builtinPluginUuid("goals")}` }, browser.sessionId));
   await browser.surfaceReady(builtinPluginUuid("goals"));
@@ -662,18 +678,21 @@ test("SEC: C-08 C-10 S-17 S-47 projectReview refuses cross-plugin provider_id, u
 // Gate 1 · C-09/C-10/C-11/S-15/S-47: `frameAssets.readBlock` carries `x-molis-plugin-page` and enforces server-side
 // `artifacts:read` manifest+grant checks and live `UnifiedPermissionService` checks on stage object blocks.
 test("SEC: C-09 C-10 C-11 S-15 S-47 frameAssets.readBlock enforces artifacts:read and UnifiedPermissionService authorization", { timeout: 60_000 }, async t => {
-  const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome }); if (!browser) return;
+  const browser = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, {
+    chrome, requireChrome: true, projectPlugins: ["cognia", "goals", "feed", "inbox"],
+  });
+  assert.ok(browser, "Chrome is required for security-invariants plugin-pages E2E");
   const projectId = browser.projectId!;
-  await addProjectPlugin(browser.web, projectId, builtinPluginUuid("feed"));
 
   // Seed one project artifact version and one Feed item.
   installProducers(browser.store.db, { plugin_id: "44ae035b-b4ac-4d0d-9e1f-54cb341b930f", artifact_types: ["example.note"] });
-  const { artifact } = openProjectVersionStores(browser.store).artifacts.commands.registerVersion({
+  // The 成果库 keeps the body in the Home the browser's Host reads (batch 111-3b).
+  const { artifact } = await keepLibraryVersion(browser.homeDirectory, openProjectVersionStores(browser.store).artifacts, {
     ...pinnedArtifact("Secret frame artifact", undefined, "1"),
     project_id: projectId, actor_id: "security-test", artifact_id: "sec-artifact", version: 1,
     artifact_type_id: "example.note", schema_version: 1,
     producer: { plugin_id: "44ae035b-b4ac-4d0d-9e1f-54cb341b930f", binding_signature: "fixture" },
-    content: { kind: "inline", payload: { text: "Top secret artifact body" } }, metadata: {},
+    payload: { text: "Top secret artifact body" }, metadata: {},
   });
   const feed = createLocalFeedApplication(browser.store.db);
   const now = new Date().toISOString();
@@ -688,12 +707,9 @@ test("SEC: C-09 C-10 C-11 S-15 S-47 frameAssets.readBlock enforces artifacts:rea
     summary: "Feed block summary", body: "Feed block private content", occurredAt: now, attention: false,
   }).item;
 
-  await pluginFrameInitScript(t, browser, `
-    const factories = {};
-    globalThis.molisWorkbenchPluginFactories = new Proxy(factories, { set(target, name, factory) {
-      target[name] = host => { globalThis.__blockHost = host; return factory(host); }; return true;
-    } });
-  `);
+  for (const owner of ["cognia", "goals", "inbox"]) {
+    browser.observePageClient(builtinPluginUuid(owner), "globalThis.__blockHost = host;");
+  }
 
   // 1. Cognia does NOT declare `artifacts:read`: reading an artifact block via frameAssets.readBlock is refused (403).
   const cognia = await pluginFrameBrowser(t, browser, builtinPluginUuid("cognia"));
@@ -714,8 +730,12 @@ test("SEC: C-09 C-10 C-11 S-15 S-47 frameAssets.readBlock enforces artifacts:rea
   await browser.surfaceReady(builtinPluginUuid("goals"));
   await goals.waitFor("Boolean(globalThis.__blockHost?.frameAssets?.readBlock)");
 
-  const artifactHtml = await goals.evaluate<string>(`globalThis.__blockHost.frameAssets.readBlock({ kind: 'artifact', version_uuid: '${artifact.version_uuid}' })`);
-  assert.match(artifactHtml, /example\.note|Secret frame artifact/, "Goals with active artifacts:read reads artifact block");
+  const artifactBlock = await goals.evaluate<{ kind: string; version: { version_uuid: string; selected: { artifact_id: string; title: string } } }>(`globalThis.__blockHost.frameAssets.readBlock({ kind: 'artifact', version_uuid: '${artifact.version_uuid}' })`);
+  assert.equal(artifactBlock.kind, "artifact");
+  assert.equal(artifactBlock.version.version_uuid, artifact.version_uuid);
+  assert.equal(artifactBlock.version.selected.artifact_id, "sec-artifact");
+  assert.equal(artifactBlock.version.selected.title, "Secret frame artifact");
+  assert.equal(JSON.stringify(artifactBlock).includes("Top secret artifact body"), false);
 
   const goalsFeedStageRead = await goals.evaluate<{ ok: boolean; error?: string }>(
     `globalThis.__blockHost.frameAssets.readBlock({ kind: 'stage', surface: '${builtinPluginUuid("feed")}', objectId: ${JSON.stringify(feedItem.item_id)} }).then(() => ({ ok: true }), error => ({ ok: false, error: error.message }))`,
@@ -745,8 +765,11 @@ test("SEC: C-09 C-10 C-11 S-15 S-47 frameAssets.readBlock enforces artifacts:rea
   await browser.surfaceReady(builtinPluginUuid("inbox"));
   await inbox.waitFor("Boolean(globalThis.__blockHost?.frameAssets?.readBlock)");
 
-  const stageHtml = await inbox.evaluate<string>(`globalThis.__blockHost.frameAssets.readBlock({ kind: 'stage', surface: '${builtinPluginUuid("feed")}', objectId: ${JSON.stringify(feedItem.item_id)} })`);
-  assert.match(stageHtml, /Feed block/, "Inbox with explicit feed:read reads Feed stage block");
+  const stageBlock = await inbox.evaluate<{ kind: string; reading: { body: string } }>(`globalThis.__blockHost.frameAssets.readBlock({ kind: 'stage', surface: '${builtinPluginUuid("feed")}', objectId: ${JSON.stringify(feedItem.item_id)} })`);
+  assert.equal(stageBlock.kind, "stage");
+  assert.equal(stageBlock.reading.body, "Feed block private content");
+  assert.deepEqual(Object.keys(stageBlock).sort(), ["kind", "reading"]);
+  assert.equal("item" in stageBlock.reading, false);
 
   const inboxUuid = "41df8c2c-f1c7-4cd6-8f20-e59848760bc1";
   await permissions.recordGrant(me, {
@@ -761,4 +784,141 @@ test("SEC: C-09 C-10 C-11 S-15 S-47 frameAssets.readBlock enforces artifacts:rea
     `globalThis.__blockHost.frameAssets.readBlock({ kind: 'stage', surface: '${builtinPluginUuid("feed")}', objectId: ${JSON.stringify(feedItem.item_id)} }).then(() => ({ ok: true }), error => ({ ok: false, error: error.message }))`,
   );
   assert.equal(revokedStageRead.ok, false, "denied feed.items.reader immediately blocks stage frame-block read (C-09/C-11)");
+});
+
+// Gate 1 · U-01/C-09/C-10/S-15/S-47: `host.frameAssets.list()`, `resolve()` and `drag()` carry `x-molis-plugin-page`
+// + `x-molis-work-fragment: frame-assets`, enforce UnifiedPermissionService (including U-01 explicit `feed:read` on
+// Feed and Inbox and live C-09 denies), and return only `{ producer, frame_assets }` display projections.
+test("SEC: U-01 C-09 C-10 S-15 S-47 host.frameAssets.list and resolve enforce UPS authorization and minimal projection", { timeout: 60_000 }, async t => {
+  const browser = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, {
+    chrome, requireChrome: true, projectPlugins: ["goals", "feed", "inbox"],
+  });
+  assert.ok(browser, "Chrome is required for security-invariants plugin-pages E2E");
+  const projectId = browser.projectId!;
+  const feedUuid = builtinPluginUuid("feed");
+  const goalsUuid = builtinPluginUuid("goals");
+  const inboxUuid = builtinPluginUuid("inbox");
+
+  // Seed one Feed item and one Inbox attention entry so BOTH Feed and Inbox have live frame_assets.
+  const feed = createLocalFeedApplication(browser.store.db);
+  const now = new Date().toISOString();
+  const source = feed.sources.upsert({
+    project_id: projectId, source_id: "sec-assets-feed-source", kind: "rss", definition_id: "rss", sync_kind: "manual",
+    name: "Private account feed", description: "", status: "active", enabled: true, item_count: 0, origin: "molis_work",
+    config: {}, schedule: { mode: "manual" }, cursor: null, credential_ref: null, account_label: null,
+    last_sync_at: null, last_outcome: null, last_error_code: null, imported_at: now, updated_at: now,
+  });
+  const feedItem = feed.ingestItem({
+    source, externalId: "sec-assets-feed-item", title: "Private account Feed secret title",
+    summary: "Private account Feed summary", body: "Private account Feed body", occurredAt: now, attention: false,
+  }).item;
+  feed.ensureInboxEntryForFeedItem(projectId, feedItem.item_id, "manual");
+
+  // Install a zero-permission external plugin (`permissions: []`) with a stage iframe.
+  const zeroPermId = "9d8a597c-2f2e-4f16-a011-7a9944c3185e";
+  const zeroBundle = codeBundle(undefined, (files, manifest) => {
+    const contribution_id = manifest.plugin_uuid + ".main";
+    const descriptor = {
+      contribution_id, kind: "primary-page", label: manifest.name, slots: [],
+      surfaces: [{ surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" }],
+    };
+    manifest.permissions = [];
+    manifest.actions = [];
+    manifest.ui = { contributions: [contribution_id], views: [{ slot: "stage", view_id: "probe", title: manifest.name, contribution_id }] };
+    files[PLUGIN_PACKAGE_FILES.entry] = `export default { start() { return { views: [{ descriptor: ${JSON.stringify(descriptor)} }], actions: [] }; } };`;
+    files[PLUGIN_PACKAGE_FILES.client] = "export default host => { globalThis.__assetsHost = host; host.root.dataset.ready = 'true'; };";
+  }, { pluginId: zeroPermId, name: "Zero Perm Probe" });
+  const reference = molisWorkHostProjectReference({ databasePath: browser.databasePath, projectId });
+  const person = {
+    actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user" as const,
+    principal: { kind: "human" as const, entry: "workbench" as const },
+    permissions: PLUGIN_INSTALL_PERMISSIONS, project_id: projectId,
+    user_action: { source: "management" as const, conversation_ref: "sec-assets:install", message_ref: "sec-assets:confirm" },
+  };
+  const installClient = browser.localHost!.actionClient(reference);
+  const preview = await installClient.invoke(person, { capability_id: pluginInstallActions.preview.capability_id }, { bundle: zeroBundle }) as { preview_id: string };
+  await installClient.invoke(person, { capability_id: pluginInstallActions.confirm.capability_id }, { preview_id: preview.preview_id, consent: true });
+
+  for (const owner of [goalsUuid, inboxUuid]) {
+    browser.observePageClient(owner, "globalThis.__assetsHost = host;");
+  }
+
+  // 1. Goals lacks `feed:read` (U-01): host.frameAssets.list() returns ZERO Feed items and ZERO Inbox items.
+  const goals = await pluginFrameBrowser(t, browser, goalsUuid);
+  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${projectId}/?openPlugin=${goalsUuid}` }, browser.sessionId));
+  await browser.surfaceReady(goalsUuid);
+  await goals.waitFor("Boolean(globalThis.__assetsHost?.frameAssets?.list)");
+
+  const goalsListed = await goals.evaluate<Array<{ kind: string; id: string }>>("globalThis.__assetsHost.frameAssets.list()");
+  assert.deepEqual(goalsListed.filter(item => item.kind === "feed"), [], "Goals without feed:read gets zero Feed items from frameAssets.list (U-01)");
+  assert.deepEqual(goalsListed.filter(item => item.kind === "inbox"), [], "Goals without feed:read gets zero Inbox items from frameAssets.list (U-01)");
+
+  // Plain unfragmented GET /api/stage/<producer> and undeclared frame-assets producers are refused 403 for plugin pages.
+  assert.equal(await goals.evaluate<number>(`fetch(${JSON.stringify(`/projects/${projectId}/api/stage/${feedUuid}`)}).then(r => r.status)`), 403,
+    "plugin page cannot read raw stage data without frame-assets fragment");
+  assert.equal(await goals.evaluate<number>(
+    `fetch(${JSON.stringify(`/projects/${projectId}/api/stage/${goalsUuid}`)}, { headers: { "x-molis-work-fragment": "frame-assets" } }).then(r => r.status)`,
+  ), 403, "plugin page cannot request frame-assets from a stage that does not declare stage_data.frame_assets");
+
+  // 2. Zero-permission external plugin calling host.frameAssets.list() gets ZERO Feed items and ZERO Inbox items.
+  const zeroFrame = await pluginFrameBrowser(t, browser, zeroPermId);
+  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${projectId}/?openPlugin=${zeroPermId}` }, browser.sessionId));
+  await browser.surfaceReady(zeroPermId);
+  await zeroFrame.waitFor("Boolean(globalThis.__assetsHost?.frameAssets?.list)");
+
+  const zeroListed = await zeroFrame.evaluate<Array<{ kind: string; id: string }>>("globalThis.__assetsHost.frameAssets.list()");
+  assert.deepEqual(zeroListed.filter(item => item.kind === "feed"), [], "zero-permission plugin gets zero Feed items from frameAssets.list");
+  assert.deepEqual(zeroListed.filter(item => item.kind === "inbox"), [], "zero-permission plugin gets zero Inbox items from frameAssets.list");
+
+  // 3. Inbox declares and holds `feed:read`: host.frameAssets.list() lists Feed items using only minimal `{ producer, frame_assets }`
+  //    (never full stage `page`/`data`/`snapshot`/`context`), and denying `feed:read` in UPS immediately blocks both `list()` and `resolve()` (C-09).
+  await browser.command("Network.enable", {}, browser.sessionId);
+  const feedStageRequestIds: string[] = [];
+  t.after(browser.on("Network.responseReceived", params => {
+    const response = params.response as { url: string; status: number };
+    if (response.url.includes(`/projects/${projectId}/api/stage/${feedUuid}?`) && response.status === 200) {
+      feedStageRequestIds.push(String(params.requestId));
+    }
+  }));
+
+  const inbox = await pluginFrameBrowser(t, browser, inboxUuid);
+  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${projectId}/?openPlugin=${inboxUuid}` }, browser.sessionId));
+  await browser.surfaceReady(inboxUuid);
+  await inbox.waitFor("Boolean(globalThis.__assetsHost?.frameAssets?.list)");
+
+  const inboxListed = await inbox.evaluate<Array<{ kind: string; id: string; sourceId?: string; reference: { kind: string; id: string } }>>("globalThis.__assetsHost.frameAssets.list()");
+  const feedAsset = inboxListed.find(item => item.kind === "feed" && item.id === feedItem.item_id);
+  assert.ok(feedAsset, "authorized plugin declaring feed:read lists Feed frame assets");
+  assert.ok(feedStageRequestIds.length > 0, "observed authorized GET /api/stage/<feed> response");
+  const { body: rawStageBody } = await browser.command<{ body: string }>(
+    "Network.getResponseBody", { requestId: feedStageRequestIds.at(-1)! }, browser.sessionId,
+  );
+  const parsedStageBody = JSON.parse(rawStageBody) as Record<string, unknown>;
+  assert.deepEqual(Object.keys(parsedStageBody).sort(), ["frame_assets", "producer"],
+    "plugin-page frame-assets stage read returns ONLY { producer, frame_assets } without full stage data or context (C-10/S-47)");
+  assert.equal("page" in parsedStageBody || "snapshot" in parsedStageBody || "context" in parsedStageBody, false);
+
+  const resolvedWhileGranted = await inbox.evaluate<{ id: string } | null>(
+    `globalThis.__assetsHost.frameAssets.resolve(${JSON.stringify(feedAsset)}).then(asset => asset ?? null)`,
+  );
+  assert.equal(resolvedWhileGranted?.id, feedItem.item_id, "resolve succeeds while feed:read is granted");
+
+  const me = { principal: { kind: "human" as const, entry: "workbench" as const }, project_id: projectId };
+  const permissions = browser.localHost!.permissions!.service;
+  await permissions.recordGrant(me, {
+    scope: { kind: "partition", partitionId: projectId },
+    subjectKey: pluginSubjectKey(inboxUuid),
+    capability: capability.service("feed:read"),
+    origin: "explicit_grant",
+    effect: "deny",
+  });
+
+  const inboxAfterDeny = await inbox.evaluate<Array<{ kind: string; id: string }>>("globalThis.__assetsHost.frameAssets.list()");
+  assert.deepEqual(inboxAfterDeny.filter(item => item.kind === "feed"), [],
+    "explicit UPS deny on feed:read immediately yields zero Feed items from frameAssets.list even for a plugin declaring feed:read (C-09)");
+
+  const resolveAfterDeny = await inbox.evaluate<{ ok: boolean; error?: string }>(
+    `globalThis.__assetsHost.frameAssets.resolve(${JSON.stringify(feedAsset)}).then(() => ({ ok: true }), error => ({ ok: false, error: error.message }))`,
+  );
+  assert.equal(resolveAfterDeny.ok, false, "explicit UPS deny on feed:read immediately blocks frameAssets.resolve on previously listed source (C-09)");
 });

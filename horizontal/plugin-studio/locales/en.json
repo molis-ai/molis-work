@@ -48,7 +48,6 @@
     "plugin-builder.studio.preview-failed": "Sandbox preview could not start: {reason}",
     "plugin-builder.studio.sandbox-reset-done": "Sandbox cleared. The next run starts empty.",
     "plugin-builder.studio.load-failed": "Could not load plugin drafts. Try again.",
-    "plugin-builder.studio.retry": "Retry",
     "plugin-builder.studio.action-failed": "That action could not finish. Try again."
   }
 }

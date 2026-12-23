@@ -1,4 +1,3 @@
-import { requestData } from "./coding-request-data.js";
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import test from "node:test";
@@ -8,7 +7,8 @@ import { artifactSubjectId, type ArtifactReference } from "@molis-ai/molis-work-
 import { ASSUMED_MODEL_WINDOW_TOKENS } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { isValidStoryPoints, type AgentRunRef, type AgentRunView, type AgentStepBoard, type AgentSubagentRequestResult } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { KNOWLEDGE_PROVIDER_ID, knowledgeActions } from "@molis-ai/molis-work-contracts/services/knowledge";
-import { ensureSystemAgentService, ModelProviderStore, molisWorkHostProjectReference, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { ensureSystemAgentService, ModelProviderStore, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { createFileSecretStore, LocalSqliteStorage, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import {
   renderCodingRoundMaterials,
@@ -22,31 +22,28 @@ import {
 } from "@molis-ai/molis-work-design-system";
 import { renderPrimitiveCatalog } from "@molis-ai/molis-work-design-board";
 import {
-  activeLeafSteps,
-  buildEnvironmentChecklistHtml,
-  buildRoundMaterialsHtml,
   codingContinuation,
   codingHistoryDigest,
-  codingTimelineWords,
-  createCodingTimeline,
-  formatBoardProgressSummary,
   historySummaryMaterial,
   executionSteps,
   isValidFibonacciStoryPoints,
   parseCodingPlan,
-  parseStepProgressPercent,
-  stepPointsBadge,
 } from "@molis-ai/molis-work-plugin-coding";
+import { activeLeafSteps } from "../plugins/native/coding/dist/active-steps.js";
+import { buildEnvironmentChecklistHtml, buildRoundMaterialsHtml, formatBoardProgressSummary, parseStepProgressPercent, stepPointsBadge } from "../plugins/native/coding/dist/page/recovery-parts.js";
+import { codingTimelineWords } from "../plugins/native/coding/dist/page/timeline-words.js";
+import { createCodingTimeline } from "../plugins/native/coding/dist/page/timeline.js";
 import {
   applyUnknownCommandOutcomes,
   assertPinnedMaterialResult,
   computeWeightedStepBoardProgress,
   effectiveCompactionAboveTokens,
+  observationRetention,
   effectiveContextWindow,
   pinnedMaterialRevisions,
   SUBAGENT_DEFAULT_MAX_ATTEMPTS,
   withPinnedKnowledgeRevision,
-} from "@molis-ai/molis-work-service-agent-host";
+} from "@molis-ai/molis-work-service-agent-host/testing";
 import { cogniaModelResponse, cogniaScriptedResponse, planningResponse } from "./fixtures/cognia-model-response.js";
 import { codingProductHost } from "./fixtures/coding-product-host.js";
 import { withPageText } from "./fixtures/page-text.js";
@@ -163,6 +160,9 @@ test("CHO-08, CHO-09, CHO-10: context window scaling, proportional compaction th
   // The person's rate for the model wins over the Agent's line, whether or not its window is known, and leaves the reply its room.
   const declared = { above_tokens: 48_000, window_ratio: 0.4 };
   assert.equal(effectiveCompactionAboveTokens(declared, { window_tokens: 1_000_000, compact_at_percent: 80 }), 800_000);
+  // Lookups stay only where the run compacts late and still before its window is full.
+  for (const [above, window, keeps] of [[750_000, 1_000_000, true], [120_000, 200_000, true], [119_999, 200_000, false], [150_000, 128_000, false], [150_000, undefined, false]] as const)
+    assert.equal(observationRetention(above, window).microCompaction !== undefined, keeps, `${above} in ${window}`);
   assert.equal(effectiveCompactionAboveTokens(declared, { window_tokens: 120_000, window_unknown: true, compact_at_percent: 80 }), 96_000);
   assert.equal(effectiveCompactionAboveTokens(declared, { window_tokens: 120_000, window_unknown: true }), 48_000);
   assert.equal(effectiveCompactionAboveTokens(declared, { window_tokens: 64_000, compact_at_percent: 95 }, { thinking: "adaptive" }), 32_000);
@@ -181,10 +181,10 @@ test("CHO-08, CHO-09, CHO-10: context window scaling, proportional compaction th
       { turn_id: "t2", kind: "assistant", text: "已经全部完成并通过！", at: null },
     ],
     activity: [
-      { call_id: "c1", name: "run-command", target: "pnpm test", state: "completed", summary: "", at: null, command_end: 0, output: "exit 0\nok" },
-      { call_id: "c2", name: "edit", target: "src/export.ts", state: "completed", summary: "", at: null },
-      { call_id: "c3", name: "run-command", target: "pnpm lint", state: "completed", summary: "", at: null, command_end: 1, output: "exit 1\nerror" },
-      { call_id: "c4", name: "start-command", target: "pnpm dev", state: "completed", summary: "", at: null, output: "started pid 99" },
+      { call_id: "c1", name: "run-command", activity_kind: "command", target: "pnpm test", state: "completed", summary: "", at: null, command_end: 0, output: "exit 0\nok" },
+      { call_id: "c2", name: "edit", activity_kind: "file-change", target: "src/export.ts", state: "completed", summary: "", at: null },
+      { call_id: "c3", name: "run-command", activity_kind: "command", target: "pnpm lint", state: "completed", summary: "", at: null, command_end: 1, output: "exit 1\nerror" },
+      { call_id: "c4", name: "start-command", activity_kind: "command", target: "pnpm dev", state: "completed", summary: "", at: null, output: "started pid 99" },
     ],
     step_board: {
       taskboard_id: "b1",
@@ -196,36 +196,37 @@ test("CHO-08, CHO-09, CHO-10: context window scaling, proportional compaction th
         { id: "step-2", title: "补齐回归用例", state: "running", reports: [], owner: { kind: "session", label: "本会话" } },
       ],
     },
-    frozen: { workspace: "none", role_id: "writer", execution: "workspace-write", model_id: "m", prompts: [], skills: [], mcp_tools: [], mcp_sources: [], host_tools: [], text_materials: [], budget: null },
+    frozen: { role_id: "writer", execution: "operate", model_id: "m", prompts: [], skills: [], mcp_tools: [], mcp_sources: [], host_tools: [], text_materials: [], budget: null },
   };
 
   const digest = codingHistoryDigest([fakeRun], "继续做完剩余步骤");
-  assert.match(digest, /含待核对结果/);
-  assert.match(digest, /失败命令：pnpm lint/);
-  assert.match(digest, /结果未知（待核对，不视作已完成）：pnpm dev/);
-  assert.match(digest, /最后一次通过的检查之后又改过文件/);
-  assert.match(digest, /未完成计划步骤：「补齐回归用例」（running）/);
+  assert.match(digest, /round ended, results pending verification/);
+  assert.match(digest, /Failed commands: pnpm lint/);
+  assert.match(digest, /Unknown command outcomes \(needs verification, not completed\): pnpm dev/);
+  assert.match(digest, /files were edited after the last passing check/);
+  assert.match(digest, /Unfinished plan steps: "补齐回归用例" \(running\)/);
   const material = historySummaryMaterial([fakeRun]);
-  assert.match(material, /失败命令：pnpm lint/);
+  assert.match(material, /Failed commands: pnpm lint/);
   const crowded: AgentRunView = { ...fakeRun, activity: Array.from({ length: 19 }, (_, i) => ({
-    call_id: "command-" + i, name: "run-command", target: "check-" + i, state: "completed", summary: "", at: null,
+    call_id: "command-" + i, name: "run-command", activity_kind: "command" as const, target: "check-" + i, state: "completed", summary: "", at: null,
     ...(i < 10 ? { command_end: 1 } : {}),
   })) };
   for (const text of [codingHistoryDigest([crowded], "继续"), historySummaryMaterial([crowded])]) {
-    assert.match(text, /失败命令：check-0 .*check-7（另有 2 条未列出）/);
-    assert.match(text, /结果未知.*check-10 .*check-17（另有 1 条未列出）/);
+    assert.match(text, /Failed commands: check-0 .*check-7 \(\+2 more\)/);
+    assert.match(text, /Unknown command outcomes.*check-10 .*check-17 \(\+1 more\)/);
     assert.doesNotMatch(text, /check-(8|9|18)\b/);
   }
-  assert.match(material, /未完成计划步骤：「补齐回归用例」/);
+  assert.match(material, /Unfinished plan steps: "补齐回归用例"/);
 });
 
-test("Coding explains a runtime permission denial from its code across languages", () => {
+test("Coding explains a runtime failure from structured error_code and stop_category across languages", () => {
   const packs = chinesePagePacks("coding");
   withPagePacks("zh", packs, () => {
     const text = pageTextForPacks("zh", packs);
     const timeline = createCodingTimeline(codingTimelineWords(text));
-    assert.equal(timeline.explainFailure("許可されていません", "EFFECT_NOT_AUTHORIZED")?.title, text("coding.failure.not-authorized"));
-    assert.equal(timeline.explainFailure("The document mentions EFFECT_NOT_AUTHORIZED"), null);
+    assert.equal(timeline.explainFailure({ error_code: "EFFECT_NOT_AUTHORIZED" })?.title, text("coding.failure.not-authorized"));
+    assert.equal(timeline.explainFailure({ stop_category: "model-failed", model_failure: "rate_limited" })?.title, text("coding.failure.rate-limit"));
+    assert.equal(timeline.explainFailure({}), null);
   });
 });
 
@@ -241,10 +242,10 @@ test("CHO-11, CHO-12, BL-222: round 4-section digest reports stale checks, unkno
       started_at: "2026-11-14T10:00:00.000Z",
       ended_at: "2026-11-14T10:00:12.000Z",
       activity: [
-        { call_id: "c0", name: "run-command", target: "pnpm test:baseline", state: "completed", command_end: 1, output: "exit 1\nbaseline red" },
-        { call_id: "c1", name: "run-command", target: "pnpm test:unit", state: "completed", command_end: 0, output: "exit 0\npass" },
-        { call_id: "c2", name: "edit", target: "src/app.ts", state: "completed" },
-        { call_id: "c3", name: "start-command", target: "pnpm watch", state: "completed" },
+        { call_id: "c0", name: "run-command", activity_kind: "command", target: "pnpm test:baseline", state: "completed", command_end: 1, output: "exit 1\nbaseline red" },
+        { call_id: "c1", name: "run-command", activity_kind: "command", target: "pnpm test:unit", state: "completed", command_end: 0, output: "exit 0\npass" },
+        { call_id: "c2", name: "edit", activity_kind: "file-change", target: "src/app.ts", state: "completed" },
+        { call_id: "c3", name: "start-command", activity_kind: "command", target: "pnpm watch", state: "completed" },
       ],
       turn_changes: [{ turn: 1, sequence: 1, files: [{ path: "src/app.ts", byte_length: 42, digest: "d1", checkpoint_id: "cp-1" }] }],
     }, 0, true, false);
@@ -255,7 +256,7 @@ test("CHO-11, CHO-12, BL-222: round 4-section digest reports stale checks, unkno
     assert.ok(staleHtml.includes("data-coding-rerun-checks=\"r-stale\""), "offers rerun-checks button on stale verification");
     assert.ok(staleHtml.includes('data-coding-check-call="c1"'), "a later background call without a receipt is not the passed check");
     assert.match(staleHtml, /结果已过期/);
-    assert.match(staleHtml, /改代码前跑过，改后未重跑/);
+    assert.match(staleHtml, /改之前 pnpm test:unit → 成功，没有重跑/);
     assert.match(staleHtml, /开始前已红/);
 
     const unknownBlock = makeFakeBlock();
@@ -265,7 +266,7 @@ test("CHO-11, CHO-12, BL-222: round 4-section digest reports stale checks, unkno
       started_at: "2026-11-14T10:01:00.000Z",
       ended_at: "2026-11-14T10:01:05.000Z",
       activity: [
-        { call_id: "u1", name: "run-command", target: "pnpm deploy:dry", state: "completed", output: "" },
+        { call_id: "u1", name: "run-command", activity_kind: "command", target: "pnpm deploy:dry", state: "completed", output: "" },
       ],
     }, 1, true, false);
     const unknownHtml = unknownBlock.lastElementChild!.innerHTML;
@@ -274,10 +275,10 @@ test("CHO-11, CHO-12, BL-222: round 4-section digest reports stale checks, unkno
     assert.match(unknownHtml, /结果未知/);
     assert.ok(!unknownHtml.includes("data-coding-rerun-checks"));
 
-    const succeeded = { call_id: "passed", name: "run-command", target: "pnpm check", state: "completed", command_end: 0 };
+    const succeeded = { call_id: "passed", name: "run-command", activity_kind: "command" as const, target: "pnpm check", state: "completed", command_end: 0 };
     const newer = { ...succeeded, call_id: "newer", name: "start-command", target: "pnpm test" };
     const failed = { ...newer, call_id: "failed", command_end: 1 };
-    const changed = { call_id: "edited", name: "edit", target: "app.ts", state: "completed" };
+    const changed = { call_id: "edited", name: "edit", activity_kind: "file-change" as const, target: "app.ts", state: "completed" };
     for (const [activity, expected] of [
       [[failed, changed], undefined],
       [[succeeded, changed, failed], "passed"],
@@ -367,7 +368,7 @@ test("B1, B5 & B7: withPinnedKnowledgeRevision gateway pinning, client progress 
       activity: [{ name: "knowledge.read@1", read_material_id: "mat-pdf", state: "completed" }],
     });
     assert.match(afterHtml, /已接着读/);
-    const unrelatedAction = { name: "molis-action-gateway-0123456789ab", target: baseFrozen.text_materials[0]!.source_version_uuid, state: "completed" };
+    const unrelatedAction = { name: "act__gateway__0123456789ab", target: baseFrozen.text_materials[0]!.source_version_uuid, state: "completed" };
     const unrelatedToolHtml = buildRoundMaterialsHtml({
       frozen: baseFrozen,
       activity: [unrelatedAction],
@@ -441,10 +442,10 @@ test("Audit hardening: activeLeafSteps, start-command exit digest, material cont
     original_input: { ref: { session_id: "s-audit", input_id: "initial", version: 1 }, written_by: "person", text: "验证历史摘要与断点续接", occurred_at: "2026-11-15T00:00:00.000Z" },
     turns: [{ turn_id: "t1", kind: "user", text: "验证历史摘要与断点续接", at: null }],
     activity: [
-      { call_id: "sc-ok", name: "start-command", target: "pnpm build", state: "completed", summary: "", at: null, command_end: 0, output: "exit 0\nbuilt" },
-      { call_id: "ed-1", name: "edit", target: "src/index.ts", state: "completed", summary: "", at: null },
-      { call_id: "sc-fail", name: "start-command", target: "pnpm typecheck", state: "completed", summary: "", at: null, command_end: 1, output: "exit 1\nts error" },
-      { call_id: "sc-bg", name: "start-command", target: "pnpm preview", state: "completed", summary: "", at: null, output: "started pid 42" },
+      { call_id: "sc-ok", name: "start-command", activity_kind: "command", target: "pnpm build", state: "completed", summary: "", at: null, command_end: 0, output: "exit 0\nbuilt" },
+      { call_id: "ed-1", name: "edit", activity_kind: "file-change", target: "src/index.ts", state: "completed", summary: "", at: null },
+      { call_id: "sc-fail", name: "start-command", activity_kind: "command", target: "pnpm typecheck", state: "completed", summary: "", at: null, command_end: 1, output: "exit 1\nts error" },
+      { call_id: "sc-bg", name: "start-command", activity_kind: "command", target: "pnpm preview", state: "completed", summary: "", at: null, output: "started pid 42" },
     ],
     step_board: {
       taskboard_id: "b1",
@@ -453,22 +454,20 @@ test("Audit hardening: activeLeafSteps, start-command exit digest, material cont
       terminal: false,
       nodes,
     },
-    frozen: { workspace: "none", role_id: "writer", execution: "workspace-write", model_id: "m", prompts: [], skills: [], mcp_tools: [], mcp_sources: [], host_tools: [], text_materials: [], budget: null },
+    frozen: { role_id: "writer", execution: "operate", model_id: "m", prompts: [], skills: [], mcp_tools: [], mcp_sources: [], host_tools: [], text_materials: [], budget: null },
   };
   const digest = codingHistoryDigest([sampleRun], "下一步");
   assert.doesNotMatch(digest, /pnpm build/, "start-command with exit 0 is ok and never misclassified as failed or unknown");
-  assert.match(digest, /验证提醒：最后一次通过的检查之后又改过文件/, "start-command exit 0 sets lastPassIndex so subsequent edit triggers staleAfterEdit");
-  assert.match(digest, /失败命令：pnpm typecheck/);
-  assert.match(digest, /结果未知（待核对，不视作已完成）：pnpm preview/);
-  assert.match(digest, /未完成计划步骤：「未知结果叶步」（needs-reconciliation）/);
+  assert.match(digest, /Verification note: files were edited after the last passing check/, "start-command exit 0 sets lastPassIndex so subsequent edit triggers staleAfterEdit");
+  assert.match(digest, /Failed commands: pnpm typecheck/);
+  assert.match(digest, /Unknown command outcomes \(needs verification, not completed\): pnpm preview/);
+  assert.match(digest, /Unfinished plan steps: "未知结果叶步" \(needs-reconciliation\)/);
   assert.doesNotMatch(digest, /父分组/, "digest excludes parent container steps");
 
-  const cont = codingContinuation({ number: 1, run: sampleRun, reviews: [], commands: [] });
-  assert.ok(cont, "stopped run produces continuation");
-  const resumedSteps = requestData(cont.task, "continuation").steps.items as Array<{ id: string; state: string; title: string }>;
-  assert.deepEqual(resumedSteps.find(step => step.id === "step-2"), { id: "step-2", title: "未知结果叶步", state: "unknown" });
-  assert.ok(!resumedSteps.some(step => step.id === "epic-1"), "continuation excludes parent container steps");
-  assert.deepEqual(resumedSteps.find(step => step.id === "step-3"), { id: "step-3", title: "用户跳过步", state: "cancelled" });
+  // The steps a stopped round left are the Host's record of it now (tests/agent-continuation-facts.test.ts); Coding offers to go on the same way.
+  const cont = codingContinuation({ number: 1, run: sampleRun });
+  assert.equal(cont.intent, "edit", "stopped run produces continuation");
+  assert.deepEqual(Object.keys(cont).sort(), ["intent", "line"]);
 
   // CodingRecordedMaterial (material_id = kind:id@rev, material_ref = undefined) pins both inline and overflow subjects.
   const knowledgeReadRef = { provider_id: KNOWLEDGE_PROVIDER_ID, capability_id: knowledgeActions.read.capability_id };
@@ -577,7 +576,7 @@ test("Decision 91: edited plan text fields preserve long multiline values", () =
     steps: [{ title: long("步骤"), acceptance: long("验收"), estimate_reason: long("估算理由"), after: [] }],
   };
   assert.deepEqual(parseCodingPlan(content), content);
-  assert.throws(() => parseCodingPlan({ ...content, steps: [{ ...content.steps[0], after: [1] }] }), { codingWord: { key: "coding.server.plan-after", values: { step: 1 } } });
+  assert.throws(() => parseCodingPlan({ ...content, steps: [{ ...content.steps[0], after: [1] }] }), { code: "coding.invalid", text_key: "coding.server.plan-after", text_args: { step: 1 } });
 });
 
 test("CHO-34, CHO-35: Coding plan confirmation, TaskBoard Fibonacci amendments, persistence, and last-write-wins plan edits", { timeout: 90_000 }, async t => {
@@ -626,48 +625,43 @@ test("CHO-34, CHO-35: Coding plan confirmation, TaskBoard Fibonacci amendments, 
   assert.equal(execView.step_board.progress_summary.total_points, 10);
 
   const badEst = await call(project.project_id, `${CODING_PREFIX}/sessions/${sid}/runs/${runId}/plan-amendments`, {
-    expected_version: execView.step_board.version,
     amendment: { kind: "estimate", node: "step-3", story_points: 4, reason: "非法非斐波那契数" },
   });
   assert.equal(badEst.status, 400, "non-Fibonacci story point amendment is rejected");
 
   const reEst = await call<{ board: AgentStepBoard }>(project.project_id, `${CODING_PREFIX}/sessions/${sid}/runs/${runId}/plan-amendments`, {
-    expected_version: execView.step_board.version,
     amendment: { kind: "estimate", node: "step-3", story_points: 8, reason: "需要额外兼容流式编码" },
   });
   assert.equal(reEst.status, 200, JSON.stringify(reEst.body));
   assert.equal(reEst.body.board.progress_summary?.total_points, 13);
   assert.equal(reEst.body.board.nodes.find(n => n.id === "step-3")?.estimate_source, "human");
 
-  // D6 (decision 88): a person's plan change is a local save, so a version older than the board's applies to the live board (last write wins)
-  // and leaves the newer step-3 estimate in place.
+  // D6 (decision 88): a person's plan change is a local save on the graph as it is now (last write wins); it leaves the newer step-3
+  // estimate in place.
   assert.notEqual(execView.step_board.nodes.find(n => n.id === "step-1")?.estimate_source, "human");
-  const stale = await call<{ board: AgentStepBoard }>(project.project_id, `${CODING_PREFIX}/sessions/${sid}/runs/${runId}/plan-amendments`, {
-    expected_version: execView.step_board.version,
+  const later = await call<{ board: AgentStepBoard }>(project.project_id, `${CODING_PREFIX}/sessions/${sid}/runs/${runId}/plan-amendments`, {
     amendment: { kind: "estimate", node: "step-1", story_points: 2, reason: "确认原估算" },
   });
-  assert.equal(stale.status, 200, JSON.stringify(stale.body));
-  assert.equal(stale.body.board.nodes.find(n => n.id === "step-1")?.estimate_source, "human", "the stale-version change is applied");
-  assert.equal(stale.body.board.nodes.find(n => n.id === "step-3")?.story_points, 8, "the newer change it did not see stays");
-  assert.equal(stale.body.board.progress_summary?.total_points, 13);
+  assert.equal(later.status, 200, JSON.stringify(later.body));
+  assert.equal(later.body.board.nodes.find(n => n.id === "step-1")?.estimate_source, "human", "the later change is applied");
+  assert.equal(later.body.board.nodes.find(n => n.id === "step-3")?.story_points, 8, "the newer change it did not see stays");
+  assert.equal(later.body.board.progress_summary?.total_points, 13);
 
   const prog = await call<{ board: AgentStepBoard }>(project.project_id, `${CODING_PREFIX}/sessions/${sid}/runs/${runId}/plan-amendments`, {
-    expected_version: stale.body.board.version,
     amendment: { kind: "progress", node: "step-1", progress: 0.5, basis: "解析器主函数与 6 个单测已绿" },
   });
   assert.equal(prog.status, 200, JSON.stringify(prog.body));
   assert.equal(prog.body.board.progress_summary?.completed_points, 1);
 
-  const reread = await call<{ taskboard_plans: Array<{ board: AgentStepBoard }> }>(project.project_id, `${CODING_PREFIX}/sessions/${sid}/taskboard`);
+  const reread = await call<{ round_plans: Array<{ board: AgentStepBoard }> }>(project.project_id, `${CODING_PREFIX}/sessions/${sid}`);
   assert.equal(reread.status, 200);
-  const persisted = reread.body.taskboard_plans[0]?.board;
+  const persisted = reread.body.round_plans[0]?.board;
   assert.equal(persisted?.progress_summary?.total_points, 13);
   assert.equal(persisted?.progress_summary?.completed_points, 1);
   assert.equal(persisted?.progress_summary?.weighted_percent, 7.7);
 
   // B3: skip stays in denominator (scope_removed undefined), whereas remove-scope drops points from denominator.
   const skipped = await call<{ board: AgentStepBoard }>(project.project_id, `${CODING_PREFIX}/sessions/${sid}/runs/${runId}/plan-amendments`, {
-    expected_version: persisted!.version,
     amendment: { kind: "skip", node: "step-2", reason: "暂缓流式背压验证" },
   });
   assert.equal(skipped.status, 200, JSON.stringify(skipped.body));
@@ -676,7 +670,6 @@ test("CHO-34, CHO-35: Coding plan confirmation, TaskBoard Fibonacci amendments, 
   assert.equal(skipped.body.board.progress_summary?.total_points, 13, "skipped step stays in denominator");
 
   const removedScope = await call<{ board: AgentStepBoard }>(project.project_id, `${CODING_PREFIX}/sessions/${sid}/runs/${runId}/plan-amendments`, {
-    expected_version: skipped.body.board.version,
     amendment: { kind: "remove-scope", node: "step-3", reason: "拆分到下一批独立交付" },
   });
   assert.equal(removedScope.status, 200, JSON.stringify(removedScope.body));
@@ -688,7 +681,7 @@ test("CHO-34, CHO-35: Coding plan confirmation, TaskBoard Fibonacci amendments, 
   const projectedUnknown = applyUnknownCommandOutcomes(
     {
       phase: "completed",
-      activity: [{ name: "start-command", state: "started", at: "2099-01-01T00:00:00.000Z" }],
+      activity: [{ name: "start-command", activity_kind: "command", state: "started", at: "2099-01-01T00:00:00.000Z" }],
     },
     {
       ...removedScope.body.board,
@@ -726,7 +719,8 @@ test("C12, C13, C14: Coding round materials structured failure recovery, mid-rou
   const sid = session.body.session.session_id;
   const missingRef = { version_uuid: "71fb0226-9be3-5470-a455-01cc436db7ab" };
 
-  // C12: unreadable materials return structured failed_materials distinguishing forbidden vs not_found without losing healthy picks.
+  // C12: unreadable materials return structured failed_materials distinguishing forbidden vs not_found without losing healthy picks;
+  // Coding has the Host check them before it opens anything (62-4B-1a), so the refusal is the Host's.
   const failedStart = await call<{ code?: string; details?: { failed_materials?: Array<{ title: string; failure_kind: string }> } }>(
     project.project_id,
     `${CODING_PREFIX}/sessions/${sid}/runs`,
@@ -736,7 +730,7 @@ test("C12, C13, C14: Coding round materials structured failure recovery, mid-rou
     },
   );
   assert.equal(failedStart.status, 400);
-  assert.equal(failedStart.body.code, "coding.material_unreadable");
+  assert.equal(failedStart.body.code, "agent.material_unreadable");
   const failures = failedStart.body.details?.failed_materials ?? [];
   assert.equal(failures.length, 2, JSON.stringify(failedStart.body));
   assert.equal(failures.find(f => f.title === "secret-scope.md")?.failure_kind, "forbidden");
@@ -792,13 +786,13 @@ test("BL-051, BL-182: subagent attempt budget tracking, exhaustion guard, +3 bud
       const character = sysText.match(/molis-child-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/)?.[0];
       assert.ok(character, `missing child character in coordinator system prompt: ${sysText.slice(0, 300)}`);
       return cogniaScriptedResponse({
-        name: "dispatch-subagent",
-        input: {
+        name: "delegate-work",
+        input: { subagent: {
           instruction: "CHILD_CHECK 检查导出模块边界并汇报",
           tools: ["read", "search", "context-remaining"],
           character,
           idempotencyKey: "check-export",
-        },
+        } },
       });
     }
     if (isChild) {

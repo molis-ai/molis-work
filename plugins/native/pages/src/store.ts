@@ -1,25 +1,27 @@
 import type { NewDocument, PagesCreateFolder, PagesImportDocuments, PagesUpdate, PagesUpdateFolder } from "./action-schema.js";
-import type { PagesVersionChoice } from "./version-diff.js";
-import { PagesComments } from "./comments-store.js";
-import { extractFromPagesBody, unpublishedKnowledgePages } from "./extract.js";
-import { ActionError, sameCarriedRecord, type ActionExecutionContext, type PlacementExport, type PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PagesBody, PagesCommentThread, PagesFolder, PagesRecord } from "./contract.js";
-import { EMPTY_PAGES_BODY, parsePagesBody } from "./document.js";
-import { mergeBody, parseBlockStamps, sameBody, stampBody, type StampedBody } from "./block-merge.js";
-import { pagesErrors } from "./error.js";
-import { PagesGenerationStore } from "./store-generations.js";
+import type { PagesVersionChoice } from "./operations.js";
+import { PAGES_DATABASE, PAGES_SUBJECT_KIND as PAGES_DOCUMENT_KIND, PagesComments, PagesGenerationStore, allItems, pageSize, pagesDisplayTitle, readPage, readPagesOverview, readPagesPresentation } from "./store-support.js";
+import type { PendingGenerationSave, RecordChange } from "./store-support.js";
+import { EMPTY_PAGES_BODY, extractFromPagesBody, mergeBody, pagesErrors, parseBlockStamps, parsePagesBody, sameBody, stampBody, unpublishedKnowledgePages } from "./document.js";
+import type { StampedBody } from "./document.js";
+import { createCreationTokenStore, isActionError, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
+import type { ActionError } from "@molis-ai/molis-work-plugin-sdk";
+import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
+import { outwardDocument } from "./outward.js";
+import { keepPicture, keepPictures, missingPictures, readPicture, sweepPictures, wholePictures } from "./pictures.js";
+import { pagesNodeJSON } from "./schema.js";
+import { sameCarriedRecord } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { PlacementExport, PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { PagesBody, PagesCommentThread, PagesFolder, PagesRecord, PagesRemovedFolder } from "./contract.js";
 import { pagesTemplateById } from "./templates.js";
-import { PAGES_DATABASE } from "./database.js";
-import { PAGES_SUBJECT_KIND as PAGES_DOCUMENT_KIND, pagesDisplayTitle, readPagesPresentation } from "./presentation.js";
-import { createHash, randomBytes } from "node:crypto";
+import type { PluginSqlRow } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { allItems, pageSize, readPage } from "./pagination.js";
-import type { RecordChange } from "./refresh.js";
 import type { PresentationValuesInput } from "@molis-ai/molis-work-contracts/platform/presentation";
+
 export { PAGES_DATABASE };
 
 /** The SQL the store runs: its own connection, or the library the Runtime gives the plugin, read or inside one write transaction. */
-export type PagesSqlValue = string | number | null;
+export type PagesSqlValue = string | number | Uint8Array | null;
 type SqlRow = Readonly<Record<string, unknown>>;
 export interface PagesSql {
   get(sql: string, parameters?: readonly PagesSqlValue[]): SqlRow | null | undefined;
@@ -29,33 +31,50 @@ export interface PagesSql {
 
 /** Where the actions read and write: reads run on their own; a write waits for the call's authority first. */
 export interface PagesStores {
+  readonly pendingSaves?: Map<string, PendingGenerationSave>;
   read<T>(run: (store: PagesStore) => T): T;
-  write<T>(caller: Pick<ActionExecutionContext, "beforeEffect" | "signal" | "assert_authority_current">, run: (store: PagesStore) => T): Promise<T>;
+  write<T>(run: (store: PagesStore) => T): Promise<T>;
 }
 
-/** Reads and writes on a store opened for each run, for tests and maintenance; the caller's beforeEffect is awaited, and the Store's own `atomically` still wraps each business operation. */
-export function ownPagesStores(withStore: <T>(run: (store: PagesStore) => T) => T): PagesStores {
-  return { read: withStore, async write(caller, run) { await caller.beforeEffect(); return withStore(run); } };
-}
+const PAGE_CREATION_TOKENS = createCreationTokenStore({
+  table: "page_creations",
+  idColumn: "page_id",
+  versionColumn: "created_version",
+  errors: {
+    invalidToken: () => pagesErrors.not_found("Invalid or consumed creation token", { key: "pages.error.creation-expired" }),
+    edited: () => pagesErrors.conflict("Document changed after creation", { key: "pages.error.discard-changed" }),
+  },
+});
 
+const tokenDb = (db: PagesSql) => ({
+  get: (sql: string, parameters?: readonly PagesSqlValue[]) => (db.get(sql, parameters) ?? null) as PluginSqlRow | null,
+  run: (sql: string, parameters?: readonly PagesSqlValue[]) => db.run(sql, parameters),
+});
+
+/** What makes a document: the template it starts from is looked up here, and `template_key` keeps it as a template itself. */
+export type DocumentDraft = NewDocument & Pick<PagesRecord, "template_key">;
 type DocumentPatch = Omit<PagesUpdate, "id" | "markdown" | "body"> & Partial<Pick<PagesRecord, "body">>;
 
 export interface PagesImportDocumentsInput extends Omit<PagesImportDocuments, "documents"> {
-  readonly documents: readonly Omit<NewDocument, "folder_id">[];
+  readonly documents: readonly Omit<DocumentDraft, "folder_id">[];
   /** How a request that was already made is told, and who learns it was: the import dialog keeps `IMPORT_REPLAY`. */
   readonly replay?: PagesReplay;
 }
 
 interface PagesReplay {
   /** Said when the same request comes with other content. */
-  readonly changed: string;
+  readonly changed: () => ActionError;
   /** Said when a document the request made has since been deleted. */
-  readonly removed: string;
+  readonly removed: () => ActionError;
   /** Called inside the same transaction when new documents were just created (not replayed). */
   readonly onCreate?: (documents: readonly PagesRecord[]) => void;
 }
 
-const IMPORT_REPLAY: PagesReplay = { changed: "这次导入的文件、选择或文件夹已改变，请重新预览后导入", removed: "这批导入已完成，但部分文档已删除；不会重新创建" };
+const IMPORT_REPLAY: PagesReplay = {
+  changed: () => pagesErrors.unavailable("Import files, selection or folder changed on replay", { key: "pages.error.import-changed" }),
+  removed: () => pagesErrors.unavailable("An imported document was deleted before replay", { key: "pages.error.import-removed" }),
+};
+const CHANGE_RETENTION_DAYS = 14;
 
 /**
  * The Pages library of one partition (`databases.partition`): `<partition root>/libraries/<plugin_uuid>.db`, that partition's documents and
@@ -95,8 +114,30 @@ export class PagesStore extends PagesGenerationStore {
   list(request?: PageRequest): PagesRecord[] | Page<PagesRecord> {
     if (!request) return allItems(page => this.list(page));
     const page = readPage(this.db, request, "pages", ["-starred", "-unixepoch(updated_at)", "lower(title)", "id"], row => fromPageRow(row, this.partition));
-    const fixed = this.fixedOrdinals(page.items.map(item => item.id));
-    return { ...page, items: page.items.map(item => ({ ...item, fixed_ordinal: fixed.get(item.id) ?? 0 })) };
+    const fixed = this.fixedOrdinals(page.items.map(item => item.id)), keys = this.templateKeys();
+    return { ...page, items: page.items.map(item => ({ ...item, fixed_ordinal: fixed.get(item.id) ?? 0, ...templateKey(keys.get(item.id)) })) };
+  }
+
+  private templateKeys(): ReadonlyMap<string, string> {
+    return new Map(this.db.all("SELECT page_id, template_key FROM page_templates").map(row => [String(row.page_id), String(row.template_key)]));
+  }
+
+  /** The documents kept as templates here, the last changed first. */
+  templates(): PagesRecord[] {
+    return this.db.all("SELECT pages.id FROM page_templates JOIN pages ON pages.id = page_templates.page_id ORDER BY unixepoch(pages.updated_at) DESC, pages.id")
+      .map(row => this.get(String(row.id)));
+  }
+
+  private keepTemplate(id: string, key: string): void {
+    this.db.run("INSERT INTO page_templates (page_id, template_key) VALUES (?, ?)", [id, key]);
+  }
+
+  /**
+   * What a document says now, as a template of its own under `title`. The words and their formatting come along (`outwardDocument`):
+   * comments, block notes and addresses inside this space would mean nothing where the template is used.
+   */
+  templateDraft(id: string, title: string): DocumentDraft {
+    return { title, body: pagesNodeJSON(outwardDocument(this.get(id).body)) as unknown as PagesBody, template_key: crypto.randomUUID() };
   }
 
   listFolders(): PagesFolder[];
@@ -111,7 +152,7 @@ export class PagesStore extends PagesGenerationStore {
     this.get(id);
     const size = pageSize(request);
     const start = request.cursor == null ? 0 : readable.findIndex(row => row.version_uuid === request.cursor) + 1;
-    if (request.cursor != null && start === 0) throw pagesErrors.invalid("固定版本的分页位置无效");
+    if (request.cursor != null && start === 0) throw pagesErrors.invalid("Invalid fixed version cursor", { key: "common.error.invalid" });
     const items = readable.slice(start, start + size);
     return { items, next_cursor: start + size < readable.length ? items.at(-1)!.version_uuid : null };
   }
@@ -120,19 +161,56 @@ export class PagesStore extends PagesGenerationStore {
     return readPagesPresentation(this.db, input);
   }
 
-  get(id: string): PagesRecord {
-    const row = this.db.get("SELECT * FROM pages WHERE id = ?", [id]);
-    if (!row) throw pagesErrors.not_found("找不到这篇文档");
-    return fromPageRow(row, this.partition, this.fixedOrdinals([id]).get(id) ?? 0);
+  presentationOverview() {
+    return readPagesOverview(this.db);
   }
 
-  create(input: NewDocument): PagesRecord {
+  get(id: string): PagesRecord {
+    const row = this.db.get("SELECT * FROM pages WHERE id = ?", [id]);
+    if (!row) throw pagesErrors.not_found("Document not found", { key: "pages.error.not-found" });
+    const kept = this.db.get("SELECT template_key FROM page_templates WHERE page_id = ?", [id]);
+    return { ...fromPageRow(row, this.partition, this.fixedOrdinals([id]).get(id) ?? 0), ...templateKey(kept && String(kept.template_key)) };
+  }
+
+  /**
+   * A document as it leaves this library: its pictures carried whole instead of referred to. While a teammate's picture is still on its way
+   * here the document is not handed over without it, unless `partial` only looks at what is here.
+   */
+  whole(id: string, { partial = false } = {}): PagesRecord {
+    const record = this.get(id);
+    return { ...record, body: wholePictures(this.db, record.body, partial ? undefined : () => {
+      throw pagesErrors.unavailable("A picture of the document has not arrived in this library", { key: "pages.error.picture-pending" });
+    }) };
+  }
+
+  keepPicture(src: string): string { return this.atomically(() => keepPicture(this.db, src)); }
+
+  /** One kept picture, by its reference in a body. */
+  picture(ref: string): { readonly media_type: string; readonly bytes: Uint8Array } {
+    const found = readPicture(this.db, ref);
+    if (!found) throw pagesErrors.not_found("Picture not found in this library", { key: "pages.error.picture-missing" });
+    return found;
+  }
+
+  missingPictures(refs: readonly string[]): string[] { return missingPictures(this.db, refs); }
+
+  sweepPictures(): void { this.atomically(() => sweepPictures(this.db)); }
+
+  /** A template by the id `pages.templates` gives it: a built-in one, or a document kept as one here. */
+  private template(id: string): Pick<PagesRecord, "title" | "body"> | undefined {
+    return pagesTemplateById(id) ?? (this.db.get("SELECT 1 FROM page_templates WHERE page_id = ?", [id]) ? this.get(id) : undefined);
+  }
+
+  /** Whether `template` finds it here; a version published into this project is read by the action first (`readPublishedTemplate`). */
+  hasTemplate(id: string): boolean { return this.template(id) !== undefined; }
+
+  create(input: DocumentDraft): PagesRecord {
     const now = new Date().toISOString();
-    const template = input.template_id ? pagesTemplateById(input.template_id) : undefined;
-    if (input.template_id && !template) throw pagesErrors.invalid("找不到这份模板");
+    const template = input.template_id ? this.template(input.template_id) : undefined;
+    if (input.template_id && !template) throw pagesErrors.invalid("Document template not found", { key: "pages.error.template-not-found" });
     const folder_id = normalizeFolderId(input.folder_id, this);
     const rawBody = input.body ?? template?.body ?? { type: "doc", content: [...(EMPTY_PAGES_BODY.content ?? [])] };
-    const written = stampBody(null, parsePagesBody(JSON.parse(JSON.stringify(rawBody))), 1);
+    const written = stampBody(null, keepPictures(this.db, parsePagesBody(JSON.parse(JSON.stringify(rawBody)))), 1);
     const record: PagesRecord = {
       id: crypto.randomUUID(),
       project_id: this.partition,
@@ -142,6 +220,7 @@ export class PagesStore extends PagesGenerationStore {
       starred: Boolean(input.starred),
       goal_id: normalizeGoalId(input.goal_id),
       fixed_ordinal: 0,
+      ...templateKey(input.template_key),
       created_at: now,
       updated_at: now,
       version: 1,
@@ -152,24 +231,25 @@ export class PagesStore extends PagesGenerationStore {
         record.folder_id, record.starred ? 1 : 0, record.goal_id,
         record.created_at, record.updated_at, record.version],
     );
+    if (input.template_key) this.keepTemplate(record.id, input.template_key);
     this.changed?.("document", record.id);
     return record;
   }
 
   /** Create a selected batch once; a retry returns current records without overwriting edits. */
   importDocuments(input: PagesImportDocumentsInput): PagesRecord[] {
-    if (!input.documents.length) throw pagesErrors.invalid("请至少选择一篇文档");
+    if (!input.documents.length) throw pagesErrors.invalid("No documents selected for import", { key: "pages.error.import-selection-empty" });
     return this.atomically(() => {
       const prior = this.db.get("SELECT request_hash, document_ids_json FROM page_imports WHERE request_id = ?", [input.request_id]);
       if (prior) {
         const replay = input.replay ?? IMPORT_REPLAY;
-        if (prior.request_hash !== input.request_hash) throw pagesErrors.unavailable(replay.changed);
+        if (prior.request_hash !== input.request_hash) throw replay.changed();
         const ids = JSON.parse(String(prior.document_ids_json)) as string[];
         const documents = ids.map((id) => {
           try { return this.get(id); }
           catch (error) {
-            if (error instanceof ActionError && error.code === "pages.not_found") {
-              throw pagesErrors.unavailable(replay.removed);
+            if (isActionError(error, "pages.not_found")) {
+              throw replay.removed();
             }
             throw error;
           }
@@ -192,7 +272,7 @@ export class PagesStore extends PagesGenerationStore {
     const current = this.get(id);
     const version = current.version + 1;
     const stored = this.stampedBody(id, current.body);
-    const body = patch.body === undefined ? stored : mergeBody(stored, parsePagesBody(patch.body), patch.read_version, patch.edited_blocks, version);
+    const body = patch.body === undefined ? stored : mergeBody(stored, keepPictures(this.db, parsePagesBody(patch.body)), patch.read_version, patch.edited_blocks, version);
     const next: PagesRecord = {
       ...current,
       title: patch.title !== undefined ? patch.title.trim() : current.title,
@@ -208,7 +288,7 @@ export class PagesStore extends PagesGenerationStore {
     };
     if (next.title === current.title && next.folder_id === current.folder_id && next.starred === current.starred
       && next.goal_id === current.goal_id
-      && (patch.body === undefined || sameBody(next.body, current.body))) return current;
+      && (patch.body === undefined || (next.body.room_checkpoint === current.body.room_checkpoint && sameBody(next.body, current.body)))) return current;
     const result = this.db.run(
       "UPDATE pages SET title = ?, body_json = ?, block_stamps_json = ?, folder_id = ?, starred = ?, goal_id = ?, updated_at = ?, version = ? WHERE id = ? AND version = ?",
       [next.title, JSON.stringify(next.body), JSON.stringify(body.stamps), next.folder_id, next.starred ? 1 : 0,
@@ -216,7 +296,7 @@ export class PagesStore extends PagesGenerationStore {
         next.updated_at, next.version, id, current.version],
     );
     // Two writers on one Home at once (C-12): the later finds the row moved under it.
-    if (result.changes !== 1) throw pagesErrors.conflict("文档已被其他窗口修改，请重新读取后保存");
+    if (result.changes !== 1) throw pagesErrors.conflict("Document changed before save", { key: "pages.error.save-conflict" });
     this.changed?.("document", id);
     return next;
   }
@@ -231,11 +311,11 @@ export class PagesStore extends PagesGenerationStore {
    * Goal and pinned versions only mean something here, so the record does not carry them.
    */
   exportRecord(id: string): PlacementExport {
-    const current = this.get(id);
+    const current = this.whole(id);
     const comments = this.db.all("SELECT body FROM page_comments WHERE page_id = ? ORDER BY created_at, thread_id", [id]).map(row => String(row.body));
     return { subject: { kind: PAGES_DOCUMENT_KIND, id }, revision: String(current.version),
       record: { title: current.title, body: current.body, starred: current.starred, created_at: current.created_at, updated_at: current.updated_at,
-        version: current.version, comments } };
+        version: current.version, comments, ...templateKey(current.template_key) } };
   }
 
   /**
@@ -246,20 +326,21 @@ export class PagesStore extends PagesGenerationStore {
   putRecord(record: PlacementRecord, requestId: string, targetId?: string): PagesRecord {
     const carried = carriedDocument(record);
     if (targetId === undefined) {
-      return this.importDocuments({ request_id: "copy:" + requestId, request_hash: "copy:" + createHash("sha256").update(JSON.stringify(record)).digest("hex"),
-        documents: [{ title: carried.title, body: carried.body, starred: carried.starred }] })[0]!;
+      return this.importDocuments({ request_id: "copy:" + requestId, request_hash: "copy:" + sha256Json(record),
+        documents: [{ title: carried.title, body: carried.body, starred: carried.starred, ...(carried.template_key ? { template_key: crypto.randomUUID() } : {}) }] })[0]!;
     }
     return this.atomically(() => {
       // An earlier attempt of the same move already put it here: only that exact record is a replay; anything written since is kept (conflict).
       if (this.db.get("SELECT 1 FROM pages WHERE id = ?", [targetId])) {
         // Compared with what this put would write (its own normalizing included), so a retry of the same move is found the same.
         if (sameCarriedRecord(this.exportRecord(targetId).record, { ...record, title: carried.title.trim(), body: carried.body })) return this.get(targetId);
-        throw pagesErrors.conflict("目标位置已经有这份文档，而且内容不同；没有覆盖它");
+        throw pagesErrors.conflict("Destination already has a different copy of this document", { key: "pages.error.destination-conflict" });
       }
       this.db.run("DELETE FROM page_comments WHERE page_id = ?", [targetId]);
-      const written = stampBody(null, carried.body, carried.version);
+      const written = stampBody(null, keepPictures(this.db, carried.body), carried.version);
       this.db.run("INSERT INTO pages (id, title, body_json, block_stamps_json, folder_id, starred, goal_id, created_at, updated_at, version) VALUES (?, ?, ?, ?, '', ?, '', ?, ?, ?)",
         [targetId, carried.title.trim(), JSON.stringify(written.body), JSON.stringify(written.stamps), carried.starred ? 1 : 0, carried.created_at, carried.updated_at, carried.version]);
+      if (carried.template_key) this.keepTemplate(targetId, carried.template_key);
       for (const thread of carried.comments) {
         this.db.run("INSERT INTO page_comments (page_id, thread_id, body, created_at) VALUES (?, ?, ?, ?)",
           [targetId, thread.thread_id, JSON.stringify({ ...thread, page_id: targetId }), new Date().toISOString()]);
@@ -274,10 +355,8 @@ export class PagesStore extends PagesGenerationStore {
     return this.atomically(() => {
       const row = this.db.get("SELECT version FROM pages WHERE id = ?", [id]);
       if (!row) return false;
-      if (String(row.version) !== revision) throw pagesErrors.conflict("文档刚被修改，请重新读取后再移动");
-      this.db.run("DELETE FROM page_changes WHERE page_id = ?", [id]);
-      this.db.run("DELETE FROM page_creations WHERE page_id = ?", [id]);
-      this.db.run("DELETE FROM pages_editor_versions WHERE id = ?", [id]);
+      if (String(row.version) !== revision) throw pagesErrors.conflict("Document changed before move", { key: "pages.error.move-conflict" });
+      clearPageLedgers(this.db, id, true);
       const removed = this.db.run("DELETE FROM pages WHERE id = ? AND version = ?", [id, row.version as number]).changes === 1;
       if (removed) this.changed?.("document", id);
       return removed;
@@ -287,7 +366,7 @@ export class PagesStore extends PagesGenerationStore {
   delete(id: string): void {
     this.atomically(() => {
       this.get(id);
-      this.db.run("DELETE FROM page_creations WHERE page_id = ?", [id]);
+      clearPageLedgers(this.db, id, false);
       this.db.run("DELETE FROM pages WHERE id = ?", [id]);
       this.changed?.("document", id);
     });
@@ -303,12 +382,7 @@ export class PagesStore extends PagesGenerationStore {
 
   /** Record a one-time creation token so only the call that made this document can discard it while unchanged (C-08, Decision 88 / Ruling 28 D1). */
   keepCreation(document: Pick<PagesRecord, "id" | "version">): string {
-    const token = randomBytes(32).toString("base64url");
-    this.db.run(
-      "INSERT INTO page_creations (token, page_id, created_version, created_at) VALUES (?, ?, ?, ?)",
-      [token, document.id, document.version, new Date().toISOString()],
-    );
-    return token;
+    return PAGE_CREATION_TOKENS.keep(this.db, document.id, document.version);
   }
 
   /** Keep what an edit replaced, so it can be taken back while nothing changed since; returns the change's id. */
@@ -319,9 +393,11 @@ export class PagesStore extends PagesGenerationStore {
   /** Take one kept edit back: the document returns to what it was before, only if no one changed it since. */
   revertChange(changeId: string): PagesRecord {
     const row = this.db.get("SELECT page_id, to_version, before_json FROM page_changes WHERE change_id = ?", [changeId]);
-    if (!row) throw pagesErrors.not_found("这次修改已经撤销过，或记录已过期（保留 14 天）");
+    if (!row) throw pagesErrors.not_found("Edit to revert was already reverted or expired", { key: "pages.error.edit-expired", args: { days: CHANGE_RETENTION_DAYS } });
     const current = this.get(String(row.page_id));
-    if (current.version !== Number(row.to_version)) throw pagesErrors.conflict(`《${pagesDisplayTitle(current)}》在这次修改之后又改过（现在是第 ${current.version} 版），没有撤销；需要时请在 Pages 里自己改回`);
+    if (current.version !== Number(row.to_version)) throw pagesErrors.conflict("Document changed after the edit to revert", {
+      key: "pages.error.revert-changed", args: { title: pagesDisplayTitle(current), version: current.version },
+    });
     const before = JSON.parse(String(row.before_json)) as Pick<PagesRecord, "title" | "body" | "folder_id" | "starred" | "goal_id">;
     const restored = this.update(String(row.page_id), before);
     this.db.run("DELETE FROM page_changes WHERE change_id = ?", [changeId]);
@@ -331,24 +407,23 @@ export class PagesStore extends PagesGenerationStore {
   /** Take back a document just created: requires the one-time creation token and deletes only while unchanged (C-08, Decision 88 / Ruling 28 D1). */
   discard(id: string, creationToken: string): void {
     this.atomically(() => {
-      const row = this.db.get("SELECT page_id, created_version FROM page_creations WHERE token = ?", [creationToken]);
-      if (!row || String(row.page_id) !== id) {
-        throw pagesErrors.not_found("这次新建的撤销凭据无效或已使用，没有撤销");
-      }
-      const current = this.get(id);
-      const createdVersion = Number(row.created_version);
-      if (this.db.get("SELECT 1 FROM page_comments WHERE page_id = ? LIMIT 1", [id])) {
-        throw pagesErrors.conflict("新建后已有评论，无法撤销创建。需要时请在文档中删除整页");
-      }
-      if (current.version !== createdVersion) {
-        throw pagesErrors.conflict(`《${pagesDisplayTitle(current)}》在新建之后改过（现在是第 ${current.version} 版），没有撤销；需要时请在 Pages 里自己删除`);
-      }
-      const consumed = this.db.run("DELETE FROM page_creations WHERE token = ? AND page_id = ?", [creationToken, id]);
-      if (consumed.changes !== 1) {
-        throw pagesErrors.not_found("这次新建的撤销凭据无效或已使用，没有撤销");
-      }
+      const createdVersion = PAGE_CREATION_TOKENS.consume(tokenDb(this.db), id, creationToken, {
+        readCurrentVersion: created => {
+          const current = this.get(id);
+          if (this.db.get("SELECT 1 FROM page_comments WHERE page_id = ? LIMIT 1", [id])) {
+            throw pagesErrors.conflict("Cannot discard a document with comments", { key: "pages.error.discard-comments" });
+          }
+          if (current.version !== created) {
+            throw pagesErrors.conflict("Document changed after creation", {
+              key: "pages.error.discard-changed", args: { title: pagesDisplayTitle(current), version: current.version },
+            });
+          }
+          return current.version;
+        },
+      });
+      this.db.run("DELETE FROM page_changes WHERE page_id = ?", [id]);
       const result = this.db.run("DELETE FROM pages WHERE id = ? AND version = ?", [id, createdVersion]);
-      if (result.changes !== 1) throw pagesErrors.conflict("文档刚被修改，没有撤销");
+      if (result.changes !== 1) throw pagesErrors.conflict("Document changed during discard", { key: "pages.error.discard-conflict" });
       this.changed?.("document", id);
     });
   }
@@ -380,7 +455,7 @@ export class PagesStore extends PagesGenerationStore {
 
   getFolder(id: string): PagesFolder {
     const row = this.db.get("SELECT * FROM folders WHERE id = ?", [id]);
-    if (!row) throw pagesErrors.not_found("找不到这个文件夹");
+    if (!row) throw pagesErrors.not_found("Folder not found", { key: "pages.error.folder-not-found" });
     return fromFolderRow(row, this.partition);
   }
 
@@ -397,26 +472,50 @@ export class PagesStore extends PagesGenerationStore {
     return next;
   }
 
-  deleteFolder(id: string): void {
-    this.atomically(() => {
-      this.getFolder(id);
+  deleteFolder(id: string): PagesRemovedFolder {
+    return this.atomically(() => {
+      const { title } = this.getFolder(id);
       const moved = this.db.all("SELECT id FROM pages WHERE folder_id = ?", [id]);
       this.db.run("UPDATE pages SET folder_id = '', version = version + 1, updated_at = ? WHERE folder_id = ?", [new Date().toISOString(), id]);
       this.db.run("DELETE FROM folders WHERE id = ?", [id]);
       for (const row of moved) this.changed?.("document", String(row.id));
       this.changed?.("folder", id);
+      return { id, title, document_ids: moved.map(row => String(row.id)) };
     });
   }
+
+  /** Takes a folder's deletion back: the same folder, holding those of its documents nobody filed elsewhere since. */
+  restoreFolder(removed: PagesRemovedFolder): PagesFolder {
+    return this.atomically(() => {
+      if (this.db.get("SELECT 1 FROM folders WHERE id = ?", [removed.id])) throw pagesErrors.conflict("Folder is already there", { key: "common.error.conflict" });
+      const now = new Date().toISOString();
+      this.db.run("INSERT INTO folders (id, title, created_at, updated_at) VALUES (?, ?, ?, ?)", [removed.id, removed.title, now, now]);
+      for (const id of removed.document_ids) {
+        const moved = this.db.run("UPDATE pages SET folder_id = ?, version = version + 1, updated_at = ? WHERE id = ? AND folder_id = ''", [removed.id, now, id]);
+        if (moved.changes) this.changed?.("document", id);
+      }
+      this.changed?.("folder", removed.id);
+      return this.getFolder(removed.id);
+    });
+  }
+}
+
+function clearPageLedgers(db: PagesSql, id: string, includeEditorVersion: boolean): void {
+  db.run("DELETE FROM page_changes WHERE page_id = ?", [id]);
+  PAGE_CREATION_TOKENS.clear(db, id);
+  if (includeEditorVersion) db.run("DELETE FROM pages_editor_versions WHERE id = ?", [id]);
 }
 
 function keepPagesChange(db: PagesSql, before: PagesRecord, after: PagesRecord): string {
   const changeId = crypto.randomUUID();
   const now = new Date();
-  db.run("DELETE FROM page_changes WHERE created_at < ?", [new Date(now.getTime() - 14 * 24 * 3600_000).toISOString()]);
+  db.run("DELETE FROM page_changes WHERE created_at < ?", [new Date(now.getTime() - CHANGE_RETENTION_DAYS * 24 * 3600_000).toISOString()]);
   db.run("INSERT INTO page_changes(change_id, page_id, to_version, before_json, created_at) VALUES (?, ?, ?, ?, ?)",
     [changeId, after.id, after.version, JSON.stringify({ title: before.title, body: before.body, folder_id: before.folder_id, starred: before.starred, goal_id: before.goal_id }), now.toISOString()]);
   return changeId;
 }
+
+const templateKey = (key: string | null | undefined) => key ? { template_key: key } : {};
 
 export function fromPageRow(row: SqlRow, partition: string, fixedOrdinal = 0): PagesRecord {
   return {
@@ -457,16 +556,17 @@ function normalizeFolderId(value: string | undefined, store: PagesStore): string
 
 /** A carried document's record, as `exportRecord` wrote it; anything else is refused before a row is written. */
 function carriedDocument(record: PlacementRecord): { title: string; body: PagesBody; starred: boolean; created_at: string; updated_at: string; version: number;
-  comments: Array<Omit<PagesCommentThread, "detached">> } {
-  const { title, body, starred, created_at, updated_at, version, comments } = record;
-  const invalid = () => pagesErrors.invalid("带来的文档内容不完整");
+  comments: Array<Omit<PagesCommentThread, "detached">>; template_key?: string } {
+  const { title, body, starred, created_at, updated_at, version, comments, template_key } = record;
+  const invalid = () => pagesErrors.invalid("Invalid carried document or comment data", { key: "common.error.invalid" });
   if (typeof title !== "string" || typeof starred !== "boolean" || typeof created_at !== "string" || typeof updated_at !== "string"
-    || !Number.isSafeInteger(version) || (version as number) < 1 || !Array.isArray(comments) || comments.some(comment => typeof comment !== "string")) throw invalid();
+    || !Number.isSafeInteger(version) || (version as number) < 1 || !Array.isArray(comments) || comments.some(comment => typeof comment !== "string")
+    || (template_key !== undefined && !isUuid(template_key))) throw invalid();
   const threads = (comments as string[]).map(comment => {
     let thread: unknown;
     try { thread = JSON.parse(comment); } catch { throw invalid(); }
     if (!thread || typeof thread !== "object" || typeof (thread as { thread_id?: unknown }).thread_id !== "string") throw invalid();
     return thread as Omit<PagesCommentThread, "detached">;
   });
-  return { title, body: parsePagesBody(body), starred, created_at, updated_at, version: version as number, comments: threads };
+  return { title, body: parsePagesBody(body), starred, created_at, updated_at, version: version as number, comments: threads, ...templateKey(template_key as string | undefined) };
 }

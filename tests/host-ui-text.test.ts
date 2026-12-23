@@ -5,16 +5,18 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { UiContribution, UiLocalePack } from "@molis-ai/molis-work-contracts/platform/ui";
-import { PLATFORM_PLUGIN_REGISTRATIONS, registeredBuiltinText, DEMO_PROJECT_ID, LocalProjectDatabase, PluginHostExecutor, seedDemoBoard, captureHostLog, hostTextProblems, type HostLogEntry, installHostUiText, runBackgroundWork, runDevelopmentText, runWithLocale, runWithPluginText } from "@molis-ai/molis-work-app-local-host";
+import type { UiPageContribution, UiLocalePack } from "@molis-ai/molis-work-contracts/platform/ui";
+import { PREINSTALLED_LIST, pluginPackageText, DEMO_PROJECT_ID, LocalProjectDatabase, PluginHostExecutor, seedDemoBoard, hostTextProblems, installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { captureHostLog, type HostLogEntry, runBackgroundWork, runDevelopmentText, runWithLocale, runWithPluginText } from "@molis-ai/molis-work-host-base";
 import { pluginTextReader, registerPluginText } from "@molis-ai/molis-work-ui-host";
-import { renderStagePage } from "@molis-ai/molis-work-app-workbench";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { MemoryPluginRuntimeRepository, PluginRuntime, definitionOrigin, pluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
 import { createActionDefinition } from "@molis-ai/molis-work-plugin-sdk";
 import { format, say, sentTextOwner, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { pluginActions } from "./fixtures/plugin-actions.js";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { homeWithWordedPackage, listedWord, WORDED_LOCALES } from "./fixtures/worded-installations.js";
 
 // The Host's text context (specs/font-and-skin-system/a-section-contract.md §5.2, §8.3): the words a session registers and takes back, the language a
 // scope gives and takes back when it ends, and one context for every Host a process opens.
@@ -29,9 +31,9 @@ const later = <T>(read: () => T) => new Promise<T>((resolve, reject) => setTimeo
 const SAVE = "workbench.env.save";
 const PROBE = "workbench";
 test("the Host can read every declared language from the build and never lends it to a different declaration", () => {
-  for (const { manifest } of PLATFORM_PLUGIN_REGISTRATIONS) {
+  for (const { manifest } of PREINSTALLED_LIST) {
     if (!manifest.ui.locales) continue;
-    const reader = registeredBuiltinText(manifest);
+    const reader = pluginPackageText(manifest);
     assert.ok(reader, manifest.plugin_uuid);
     for (const tag of manifest.ui.locales.available) {
       const words = reader.pack(tag);
@@ -39,7 +41,20 @@ test("the Host can read every declared language from the build and never lends i
       assert.equal(words.locale, tag);
       assert.equal(words.owner, manifest.plugin_uuid);
     }
-    assert.equal(registeredBuiltinText({ ...manifest, name: manifest.name + " (replacement)" }), null);
+    assert.equal(pluginPackageText({ ...manifest, name: manifest.name + " (replacement)" }), null);
+  }
+});
+
+// 129-6 ③: one way to a plugin's words, whoever made it: the package its installation runs, read for the Manifest that installation has.
+test("129-6 a preinstalled plugin and an installed package give their words the same way, and only for their own Manifest", async t => {
+  const fixture = await homeWithWordedPackage(t);
+  const todo = PREINSTALLED_LIST.find(entry => entry.plugin_uuid === builtinPluginUuid("todo"))!.manifest;
+  for (const [manifest, key, word] of [[todo, "todo.directory.name", (locale: string) => listedWord(todo, locale, "todo.directory.name")],
+    [fixture.manifest, "worded.name", (locale: typeof WORDED_LOCALES[number]) => fixture.word(locale, "worded.name")]] as const) {
+    const reader = pluginPackageText(manifest, fixture.home);
+    assert.ok(reader, manifest.plugin_uuid);
+    for (const locale of WORDED_LOCALES) assert.equal(reader.pack(locale)?.messages[key], word(locale), `${manifest.plugin_uuid} ${locale}`);
+    assert.equal(pluginPackageText({ ...manifest, name: manifest.name + " (replacement)" }, fixture.home), null, "a Manifest that merely claims the UUID has none");
   }
 });
 
@@ -138,8 +153,7 @@ function viewsProbe(title = "My own words", zhTitle = "我自己的词", oldWord
     "locales/zh.json": JSON.stringify(pack(id, "zh", { "views-probe.main.title": zhTitle })),
   };
   const reads: string[] = [];
-  const view: UiContribution = { descriptor: { contribution_id, kind: "embedded", label: "Probe", slots: [], surfaces: [{ surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" }] },
-    render: () => `<main data-work-surface="views-probe">${t("views-probe.main.title")}</main>` };
+  const view: UiPageContribution = { descriptor: { contribution_id, kind: "embedded", label: "Probe", slots: [], surfaces: [{ surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" }] } };
   const read = createActionDefinition(`${id}.read`, "query", { title: "Read", description: "Read the installation’s title", audiences: ["user"], permissions: [], subject_kinds: [],
     input_schema: { type: "object", properties: {} }, output_schema: { type: "string" } });
   const waiting = Promise.withResolvers<void>(), entered = Promise.withResolvers<void>(), tail = Promise.withResolvers<string>();
@@ -187,20 +201,21 @@ function projectRig(t: TestContext, localePacks?: (definition: PluginDefinition)
   return { runtime, actions, activation: (installId: string) => activations.get(installId)! };
 }
 
-test("FSS-60 FSS-63 a plugin with stage views draws its own words through renderStagePage; a second render in a language reads no file", async (t) => {
+test("FSS-60 FSS-63 the active stage owner supplies its own language pack and reads each file once", async (t) => {
   const probe = viewsProbe();
   const { runtime, activation } = projectRig(t, (definition) => definition.manifest.plugin_uuid === probe.definition.manifest.plugin_uuid ? probe.words : null);
   const installId = runtime.install({ definition: probe.definition, deployment: "local", grants: [] }).install.install_id;
   await runtime.start(installId);
   const stage = runtime.contribution(installId);
   assert.ok(stage);
-  const draw = (locale: "zh" | "en") => runWithLocale(locale, () => renderStagePage(stage.views![0]!, {}, "views-probe", false).html);
-  assert.match(draw("en"), /My own words/);
-  assert.match(draw("zh"), /我自己的词/);
+  assert.equal(stage.views?.length, 1);
+  const read = (locale: "zh" | "en") => pluginTextReader(activation(installId))!.pack(locale)!.messages["views-probe.main.title"];
+  assert.equal(read("en"), "My own words");
+  assert.equal(read("zh"), "我自己的词");
   assert.deepEqual(probe.reads, ["locales/en.json", "locales/zh.json"], "each language's file once");
-  draw("en");
-  draw("zh");
-  assert.deepEqual(probe.reads, ["locales/en.json", "locales/zh.json"], "a second render of a language reads nothing");
+  read("en");
+  read("zh");
+  assert.deepEqual(probe.reads, ["locales/en.json", "locales/zh.json"], "a second request reads no files");
   await runtime.uninstall(installId);
   assert.equal(pluginTextReader(activation(installId)), null, "released with the session");
 });
@@ -210,7 +225,7 @@ test("FSS-60 the words leave with the session even when something released befor
   const manifest = { ...probe.definition.manifest, permissions: [{ permission: "ui:register", reason: "Registers a page of its own" }],
     ui: { ...probe.definition.manifest.ui, contributions: [...probe.definition.manifest.ui.contributions, extra] } };
   const definition: PluginDefinition = { manifest, async start(context) {
-    context.services!.ui.register({ descriptor: { contribution_id: extra, kind: "primary-page", label: "Extra", slots: [] }, render: () => "<p>extra</p>" });
+    context.services!.ui.register({ descriptor: { contribution_id: extra, kind: "primary-page", label: "Extra", slots: [] } });
     return probe.definition.start(context);
   } };
   // Taking the page back throws, as a defect in any release before the words would (#1976 review ② item 3).
@@ -265,7 +280,8 @@ test("FSS-60 FSS-69 the same copied installation identifiers cannot mix readers;
   assert.equal((await pending).status, 403);
   assert.notEqual(await a.tail.promise, "First title", "a withdrawn handler cannot read the restarted installation's English words");
   assert.notEqual(await a.tail.promise, "甲的标题", "a withdrawn handler cannot read even the old default words");
-  assert.throws(() => runWithLocale("en", () => renderStagePage(one.views![0]!, {}, "views-probe", false)), { code: "actions.forbidden" });
+  assert.equal(pluginTextReader(old), null, "the withdrawn page cannot obtain a language pack");
+  assert.equal((await one.routes![0]!.handle(english)).status, 403, "a stale handler remains withdrawn");
   assert.equal((await two.routes![0]!.handle(english)).body, "Second title", "the unrelated Home remains live");
 });
 

@@ -5,6 +5,10 @@
   "messages": {
     "rss.directory.name": "RSS",
     "rss.directory.summary": "Read updates from public RSS and Atom feeds you subscribe to.",
+    "rss.error.address-invalid": "Enter a public HTTPS feed URL without a username, password or custom port.",
+    "rss.error.address-too-long": "The feed URL exceeds {limit} characters. Use a shorter address.",
+    "rss.error.use-channel": "Choose “YouTube channel” to add this feed.",
+    "rss.error.channel-invalid": "Enter the full link to a public YouTube channel or its channel code starting with UC.",
     "rss.permission.pages.reason": "Read public video subtitles and images in public posts",
     "rss.permission.images.reason": "Extract text from images in public posts",
     "rss.permission.network.reason": "Read the public RSS and Atom feeds you subscribe to",
@@ -74,6 +78,16 @@
     "rss.source.title": "RSS / Atom",
     "rss.source.address": "HTTPS feed URL",
     "rss.channel.title": "YouTube channel",
-    "rss.channel.address": "Channel ID or public channel URL"
+    "rss.channel.address": "Channel ID or public channel URL",
+    "rss.material.error.page-unreadable": "The public page couldn’t be read. The link is still saved. You can paste the text or upload a file.",
+    "rss.material.error.note-mismatch": "The page didn’t match the linked note. No other notes were read. Check the link.",
+    "rss.material.extract-failed": "Couldn’t read this image",
+    "rss.material.error.note-empty": "No text could be read from this note. The link is still saved. Paste the text to continue.",
+    "rss.material.error.video-unreadable": "The video’s public content couldn’t be read. The link is still saved. Paste the subtitles to continue.",
+    "rss.material.error.video-redirect": "The short link didn’t open a video. Paste the link to the video page directly.",
+    "rss.material.image-file": "source-material.{ext}",
+    "rss.material.topics": "Topics: {tags}",
+    "rss.material.image-heading": "[Image {index}]",
+    "rss.material.subtitle-line": "[{start}–{end} s] {text}"
   }
 }

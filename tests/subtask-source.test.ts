@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createAgentSubtaskSource, type AgentSubtaskSourcePorts } from "@molis-ai/molis-work-plugin-sdk/subtask-conversation";
 import type { AgentSubagentConversation } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { MwSubtaskConversationView } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { installTextForTest, type MwSubtaskConversationView } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { shippedPagePack } from "./fixtures/page-text-packs.js";
 
 const signal = () => new AbortController().signal;
 
@@ -27,8 +28,25 @@ test("SAI-03/07: public child source localizes empty notices without replacing o
   ]);
   assert.equal(shown.summary, "Translated notice.task-unavailable");
 });
+// Decision 97: the Host's own notices carry facts; the source words them from the platform's `common.agent.*` words in the page's language.
+test("the public child source words the Host's recovery and held-back history notices from platform words", async t => {
+  t.after(installTextForTest({ locale: "en", packs: [shippedPagePack("workbench", "en")] }));
+  const f = fixture(), conversation = data("A");
+  conversation.messages = [
+    { kind: "notice", text: "", notice: "recovered", recovered: { operations: [{ summary: "edit a.ts", outcome: "not-dispatched" }] } },
+    { kind: "notice", text: "", notice: "history-omitted", history: { omitted: 2 } },
+    { kind: "notice", text: "", notice: "repeat", repeat: { kind: "repeated-calls", count: 3 } },
+  ].map((turn, i) => ({ ...turn, turn_id: String(i), at: null, run: conversation.child.child_run! })) as AgentSubagentConversation["messages"];
+  f.ports.read = async () => ({ conversation, parent: { target: "parent", title: "Parent" } });
+  const shown = await f.view(createAgentSubtaskSource(f.ports), "A");
+  assert.equal(shown.messages.length, 2, "the repeat notice is not worded here yet");
+  const [recovered, history] = shown.messages.map(one => "text" in one.content ? one.content.text : "");
+  assert.equal(recovered!.split("\n")[1], "Not run: edit a.ts");
+  assert.match(history!, /\b2\b/);
+});
+
 const data = (target: string, phase: AgentSubagentConversation["phase"] = "completed"): AgentSubagentConversation => ({
-  child: { subagent_id: target, parent_run: { session_id: "parent", run_id: "parent-run" }, child_run: { session_id: target, run_id: `${target}-r1` }, role_id: "writer", execution: "workspace-write", task: target, state: "completed", result: "kept", workspace_path: null },
+  child: { subagent_id: target, parent_run: { session_id: "parent", run_id: "parent-run" }, child_run: { session_id: target, run_id: `${target}-r1` }, role_id: "writer", execution: "operate", task: target, state: "completed", result: "kept", workspace_path: null },
   phase, messages: [], questions: [], approvals: [],
 });
 function fixture() {

@@ -1,3 +1,4 @@
+import { declarationRefusal } from "./fixtures/declaration-manifest.js";
 import { reviewDecisionStorage } from "./fixtures/review-decision-storage.js";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -10,8 +11,7 @@ import {
   type PluginContribution, type PluginDefinition, type PluginEventDeliveryContext, type PluginEventDeliveryFailure, type PluginEventRecord,
   type PluginEventSubscribeDeclaration, type PluginHostServices, type PluginManifest, type PluginPermissionDeclaration,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
-import {
-  createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, observeReviewSettlements, reviewSettlementForwarder, seedDemoBoard, servicePermission, type AgentWritePlaces, registerHostCode } from "@molis-ai/molis-work-app-local-host";
+import { createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, observeReviewSettlements, reviewSettlementForwarder, seedDemoBoard, servicePermission, type AgentWritePlaces } from "@molis-ai/molis-work-app-local-host";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { currentPluginAction, PluginHostEvents, type PluginHostEventsLifecycle, SqlitePluginPrivateStorage } from "@molis-ai/molis-work-plugin-runtime";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
@@ -21,6 +21,7 @@ import { deferred } from "./fixtures/home-runtime.js";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 import { setServiceSwitch } from "./fixtures/runtime-grants.js";
+import { preinstalled, preinstalledEntry } from "./fixtures/preinstalled-fixture.js";
 
 // S-54: a host event (X-6) goes only to the installation it is addressed to — for `host.review.settled@1`, the one that asked for
 // the review — or, for a broadcast such as `host.workspace.changed@1`, to each installation of the project that holds the type's
@@ -87,14 +88,14 @@ async function platform(t: TestContext, extra: ReturnType<typeof probe>[] = [], 
   seedDemoBoard(file);
   const store = new LocalProjectDatabase(file), actions = pluginActions(store, DEMO_PROJECT_ID), privateStorage = new SqlitePluginPrivateStorage(store.db);
   // What each plugin holds is the person's switch in the permission service, as the Host's Runtime asks it (perm-11b).
-  const permissions = testPermissionService();
+  const permissions = testPermissionService({ cautious: [DEMO_PROJECT_ID] });
   const ports = { db: store.db, appendEvent: (event: Parameters<LocalProjectDatabase["appendEvent"]>[0]) => store.appendEvent(event),
     eventCursor: (projectId: string) => store.eventCursor(projectId) };
   const running = createPluginPlatform({ actions, project_id: DEMO_PROJECT_ID, actor_id: "tester", db: store.db, journal: store,
     artifacts: new ArtifactsModule(ports), processItems: new ProcessItemsModule(ports), ui: new UiHost(),
     privateStorageFor: (context, manifest) => privateStorage.forPlugin(context, manifest), home: null,
     servicePermits: servicePermission(() => permissions, DEMO_PROJECT_ID) });
-  const queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store }), forwarder = reviewSettlementForwarder(running.hostEvents);
+  const queue = new AgentReviewQueue({ permissions: testPermissionService({ cautious: [DEMO_PROJECT_ID] }), decisions: reviewDecisionStorage().store }), forwarder = reviewSettlementForwarder(running.hostEvents);
   queue.observe(review => queue.registerDecisionHandler(review.review_id, async (_input, commit) => commit()));
   forwarder.update(listener => observeReviewSettlements(queue, DEMO_PROJECT_ID, listener, places));
   const failures: PluginEventDeliveryFailure[] = [];
@@ -107,7 +108,7 @@ async function platform(t: TestContext, extra: ReturnType<typeof probe>[] = [], 
     } finally { store.close(); rmSync(home, { recursive: true, force: true }); }
   });
   const asker = probe(A, [SETTLED]), bystander = probe(B, [SETTLED]), deaf = probe(C, []), all = [asker, bystander, deaf, ...extra];
-  const report = await running.start(all.map(item => ({ definition: registerHostCode(item.definition) })));
+  const report = await running.start(all.map(item => (preinstalledEntry(running, item.definition))));
   assert.deepEqual(report.running.toSorted(), all.map(item => item.definition.manifest.plugin_uuid).toSorted(), JSON.stringify(report));
   const installOf = (pluginId: string) => running.runtime.list().find(install => install.plugin_id === pluginId)!;
   let counter = 0;
@@ -137,8 +138,8 @@ test("X6-01 S-54 a settled review goes only to the installation that asked for i
   const { running, queue, asker, bystander, ask, settled, installOf, db } = await platform(t);
   for (const outcome of ["succeeded", "failed", "unknown"] as const) {
     const reviewId = await ask(asker);
-    if (outcome === "unknown") queue.uncertain(reviewId, "结果未确认");
-    else queue.settle(reviewId, outcome === "succeeded" ? { ok: true } : { ok: false, error: "失败" });
+    if (outcome === "unknown") queue.uncertain(reviewId, { code: "actions.outcome_unknown", text_key: "workbench.assistant-card-view.status-unknown" });
+    else queue.settle(reviewId, outcome === "succeeded" ? { ok: true } : { ok: false, error: { code: "actions.execution_failed", text_key: "workbench.agent-review.error.effect-failed" } });
     await settled();
     const record = asker.heard().at(-1)!;
     assert.deepEqual(record.payload, { review_id: reviewId, kind: "git-operation", operation_id: reviewId.replace("review-", "operation-"), workspace_id: "w", outcome });
@@ -194,12 +195,12 @@ test("X6-03 S-54 a plugin cannot publish a host event, and its services offer no
 test("X6-04 S-54 a Manifest subscribes to a host event by type and version only, and only to one the Host publishes", () => {
   const parse = (subscribes: unknown[]) => parsePluginManifest({ ...manifestFor(A, []), events: { publishes: [], subscribes } } as PluginManifest);
   assert.doesNotThrow(() => parse([SETTLED]));
-  assert.throws(() => parse([{ ...SETTLED, from_plugin_ids: [B] }]), { code: "plugin.declaration_invalid", message: /订阅宿主事件 host\.review\.settled 不写来源插件/ });
-  assert.throws(() => parse([{ ...SETTLED, from_plugin_ids: [] }]), { code: "plugin.declaration_invalid", message: /不写来源插件/ });
-  assert.throws(() => parse([{ event_type_id: "host.review.other", type_version: 1 }]), { code: "plugin.declaration_invalid", message: /宿主没有事件 host\.review\.other@1/ });
-  assert.throws(() => parse([{ ...SETTLED, type_version: 2 }]), { code: "plugin.declaration_invalid", message: /宿主没有事件 host\.review\.settled@2/ });
-  assert.throws(() => parse([{ event_type_id: "molis.anything", type_version: 1 }]), { code: "plugin.declaration_invalid", message: /宿主没有事件 molis\.anything@1/ });
-  assert.throws(() => parse([{ event_type_id: `${B}.changed`, type_version: 1 }]), { code: "plugin.declaration_invalid", message: /必须显式限定来源插件/ },
+  assert.throws(() => parse([{ ...SETTLED, from_plugin_ids: [B] }]), declarationRefusal(/订阅宿主事件 host\.review\.settled 不写来源插件/));
+  assert.throws(() => parse([{ ...SETTLED, from_plugin_ids: [] }]), declarationRefusal(/不写来源插件/));
+  assert.throws(() => parse([{ event_type_id: "host.review.other", type_version: 1 }]), declarationRefusal(/宿主没有事件 host\.review\.other@1/));
+  assert.throws(() => parse([{ ...SETTLED, type_version: 2 }]), declarationRefusal(/宿主没有事件 host\.review\.settled@2/));
+  assert.throws(() => parse([{ event_type_id: "molis.anything", type_version: 1 }]), declarationRefusal(/宿主没有事件 molis\.anything@1/));
+  assert.throws(() => parse([{ event_type_id: `${B}.changed`, type_version: 1 }]), declarationRefusal(/必须显式限定来源插件/),
     "another plugin's event still names its source");
 });
 
@@ -210,7 +211,7 @@ test("X6-05 S-54 a reinstalled, disabled, stopped or restarted installation gets
   const beforeReinstall = await ask(asker);
   await running.runtime.stop(install());
   await running.runtime.uninstall(install());
-  running.runtime.install({ definition: registerHostCode(asker.definition), deployment: "local", grants: [] });
+  running.runtime.install({ definition: preinstalled(asker.definition), deployment: "local", grants: [] });
   await running.runtime.start(install());
   queue.settle(beforeReinstall, { ok: true });
   await settled();
@@ -294,7 +295,7 @@ test("X6-06 S-54 an Agent's own change sends no settlement to anyone, and a revi
   queue.restoreDecision(restored, { status: "approved", decided_by: "owner", decided_at: "2026-10-22T00:00:00Z", note: null });
   queue.settle("restored", { ok: true }, { restored: true });
   queue.restoreDecision({ ...restored, review_id: "restored-later", reference: { ...restored.reference, id: "restored-later" } }, { status: "approved", decided_by: "owner", decided_at: "2026-10-22T00:00:00Z", note: null });
-  queue.uncertain("restored-later", "重启后才确认");
+  queue.uncertain("restored-later", { code: "actions.outcome_unknown", text_key: "workbench.assistant-card-view.status-unknown" });
   await placed();
   await settled();
   // The restored ones ran in an earlier process, before anything running now started: no workspace change to announce either.
@@ -330,8 +331,8 @@ test("RAC-331 BL-366 S-54 an Agent's approved write is announced to the workspac
   const heard = () => watching.heard().map(record => record.payload);
 
   queue.settle(await approve(agent(edit())), { ok: true });
-  queue.settle(await approve(agent(command)), { ok: false, error: "失败" });
-  queue.uncertain(await approve(agent(command)), "结果未确认");
+  queue.settle(await approve(agent(command)), { ok: false, error: { code: "actions.execution_failed", text_key: "workbench.agent-review.error.effect-failed" } });
+  queue.uncertain(await approve(agent(command)), { code: "actions.outcome_unknown", text_key: "workbench.assistant-card-view.status-unknown" });
   // A subtask's root inside the project names the deepest workspace that holds it. (An integration is a plugin's operation since
   // batch 109-2, announced by its kind's `writes_workspace`: X6-12.)
   queue.settle(await approve(agent(edit({ workspace_path: "/repo/docs/guide" }), { run: "run-2" })), { ok: true });
@@ -350,7 +351,7 @@ test("RAC-331 BL-366 S-54 an Agent's approved write is announced to the workspac
   queue.settle(await approve(agent(edit(), { run: "run-2" })), { ok: true });
   queue.settle(await approve(agent(edit({ workspace_path: "/tmp/subtask" }))), { ok: true });
   queue.settle(await approve(agent(edit(), { run: "run-gone" })), { ok: true });
-  queue.settle(await approve(agent({ kind: "tool-operation", tool: "open", summary: "打开", fields: [] })), { ok: true });
+  queue.settle(await approve(agent({ kind: "tool-operation", tool: "open", summary_text: ["打开"], fields: [] })), { ok: true });
   queue.settle(await approve(agent({ kind: "mcp", server: "s", tool: "t", arguments_json: "{}" })), { ok: true });
   await placed(); await settled();
   assert.equal(heard().length, 4, JSON.stringify(heard()));
@@ -427,7 +428,7 @@ test("X6-05 S-54 a workspace change is not kept for a stopped, disabled or reins
   watching.state.handle = undefined;
   await running.runtime.stop(install());
   await running.runtime.uninstall(install());
-  running.runtime.install({ definition: registerHostCode(watching.definition), deployment: "local", grants: [] });
+  running.runtime.install({ definition: preinstalled(watching.definition), deployment: "local", grants: [] });
   await running.runtime.start(install());
   release.resolve();
   await settled();
@@ -508,7 +509,7 @@ test("X6-10 S-54 a workspace change names only the workspace and the cause: no r
   const first = watcher(W), second = watcher(V);
   const { running, queue, asker, ask, settled, installOf, db } = await platform(t, [first, second]);
   const reviewId = await ask(asker);
-  queue.settle(reviewId, { ok: false, error: "失败" });
+  queue.settle(reviewId, { ok: false, error: { code: "actions.execution_failed", text_key: "workbench.agent-review.error.effect-failed" } });
   await settled();
   const [mine, theirs] = [first, second].map(item => { assert.equal(item.heard().length, 1); return item.heard()[0]!; });
   for (const record of [mine!, theirs!]) {
@@ -536,30 +537,30 @@ test("X6-11 S-54 the type table fixes how a host event is sent: a settlement is 
   const { running, installOf } = await platform(t);
   const events = running.hostEvents;
   assert.throws(() => events.broadcast({ event_type_id: HOST_REVIEW_SETTLED_EVENT, type_version: 1, payload: {} }),
-    { code: "plugin.event_type_invalid", message: /宿主事件 host\.review\.settled@1 只发给指定的安装，不能广播/ });
+    { code: "plugin.event_type_invalid", text_key: "common.error.invalid", message: /host\.review\.settled@1\b.*\baddressed\b/u });
   assert.throws(() => events.notify({ plugin_id: A, install_id: installOf(A).install_id }, { event_type_id: HOST_WORKSPACE_CHANGED_EVENT, type_version: 1, payload: {} }),
-    { code: "plugin.event_type_invalid", message: /宿主事件 host\.workspace\.changed@1 是广播，不能定向发给一个安装/ });
+    { code: "plugin.event_type_invalid", text_key: "common.error.invalid", message: /host\.workspace\.changed@1\b.*\bbroadcast\b/u });
   assert.throws(() => events.broadcast({ event_type_id: "host.workspace.other", type_version: 1, payload: {} }),
-    { code: "plugin.event_type_invalid", message: /宿主没有事件 host\.workspace\.other@1/ });
+    { code: "plugin.event_type_invalid", text_key: "common.error.invalid", message: /\bunknown\b.*host\.workspace\.other@1\b/iu });
   assert.throws(() => events.broadcast({ event_type_id: HOST_WORKSPACE_CHANGED_EVENT, type_version: 2, payload: {} }),
-    { code: "plugin.event_type_invalid", message: /宿主没有事件 host\.workspace\.changed@2/ });
+    { code: "plugin.event_type_invalid", text_key: "common.error.invalid", message: /\bunknown\b.*host\.workspace\.changed@2\b/iu });
 });
 
 test("X6-12 S-54 every settled workspace operation is announced, whatever its outcome and whether its asker still runs; one that never ran is not", async t => {
   const watching = watcher(W);
   const { running, queue, asker, request, ask, settled, installOf } = await platform(t, [watching]);
   queue.settle(await ask(asker), { ok: true });
-  queue.settle(await ask(asker), { ok: false, error: "失败" });
-  queue.uncertain(await ask(asker), "结果未确认");
+  queue.settle(await ask(asker), { ok: false, error: { code: "actions.execution_failed", text_key: "workbench.agent-review.error.effect-failed" } });
+  queue.uncertain(await ask(asker), { code: "actions.outcome_unknown", text_key: "workbench.assistant-card-view.status-unknown" });
   await settled();
   assert.equal(watching.heard().length, 3, "a failed or unknown operation may have written part of its change");
   assert.equal(asker.heard().length, 3, "and the asker hears each of its own settlements");
   // S-54: only execution can produce a settlement, including when a request has been waiting for a person.
   const rejected = request(asker), cancelled = request(asker), pending = request(asker);
   await queue.respond({ review_id: rejected, version: "proposal-1", decision: "reject", actor_id: "owner" });
-  queue.cancel(cancelled, "已撤回");
+  queue.cancel(cancelled, { code: "actions.cancelled", text_key: "common.workspaces.cancelled" });
   assert.equal(queue.receipt(pending)?.status, "pending");
-  for (const reviewId of [rejected, cancelled, pending]) assert.throws(() => queue.settle(reviewId, { ok: true }), { message: /没有消费过批准的操作不能记录执行结果/ });
+  for (const reviewId of [rejected, cancelled, pending]) assert.throws(() => queue.settle(reviewId, { ok: true }), { code: "agent.review_not_approved", text_key: "common.error.invalid", message: /Cannot settle an operation before consuming approval/ });
   await settled();
   assert.equal(watching.heard().length, 3);
   // The asker stopped after asking: the operation ran all the same, so the others still hear of it, and the asker does not.
@@ -582,7 +583,32 @@ test("X6-13 S-54 a Manifest that subscribes to a workspace change must declare w
     parsePluginManifest({ ...manifestFor(A, [], [], permissions), events: { publishes: [], subscribes } } as PluginManifest);
   assert.doesNotThrow(() => parse([CHANGED], [READ]));
   for (const permissions of [[], [{ ...READ, permission: "workspace:write" }]]) {
-    assert.throws(() => parse([CHANGED], permissions), { code: "plugin.declaration_invalid", message: /订阅宿主事件 host\.workspace\.changed@1 要声明权限 workspace:read/ });
+    assert.throws(() => parse([CHANGED], permissions), declarationRefusal(/订阅宿主事件 host\.workspace\.changed@1 要声明权限 workspace:read/));
   }
   assert.doesNotThrow(() => parse([SETTLED], []), "an addressed host event asks for no permission of its own");
+});
+
+test("P1-10 PluginHostEvents.close() waits for an active onEvent callback to settle after abort", async t => {
+  const { running, queue, asker, ask } = await platform(t);
+  const entered = deferred(), release = deferred();
+  let handlerFinished = false;
+  asker.state.handle = async () => {
+    entered.resolve();
+    await release.promise;
+    handlerFinished = true;
+  };
+  const reviewId = await ask(asker);
+  queue.settle(reviewId, { ok: true });
+  await entered.promise;
+
+  let closeResolved = false;
+  const closing = running.hostEvents.close().then(() => { closeResolved = true; });
+  await new Promise(resolve => setTimeout(resolve, 25));
+  assert.equal(closeResolved, false, "close() must wait until the active host onEvent callback finishes unwinding");
+  assert.equal(handlerFinished, false);
+
+  release.resolve();
+  await closing;
+  assert.equal(closeResolved, true);
+  assert.equal(handlerFinished, true);
 });

@@ -1,9 +1,9 @@
+import type { HostHomeParts } from "./project-host-ports.js";
 import type { PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pluginManifestDigest, type PluginHostLifecycle } from "@molis-ai/molis-work-plugin-runtime";
 import { pluginTextReader, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
-import type { LocalProjectDatabase } from "./project-database.js";
-import type { MolisWorkLocalHost } from "./project-host.js";
-import { projectPluginPlatform, runningProjectPluginState } from "./project-plugins.js";
+import type { LocalProjectDatabase } from "./project-database-schema.js";
+import { projectPluginPlatform, runningProjectPluginState } from "./project-plugin-state.js";
 import type { ShelfPart } from "./shelf-part.js";
 
 type Scope = {
@@ -43,7 +43,7 @@ function runningShelfText(shelf: ShelfPart | undefined, release: RunningRelease)
 
 /** The running release behind a word in a project: its own Runtime, its installed plugins, then Shelf. */
 export function runningPluginTextIn({ store, localHost, projectId }: {
-  store: LocalProjectDatabase; localHost: MolisWorkLocalHost; projectId: string;
+  store: LocalProjectDatabase; localHost: HostHomeParts; projectId: string;
 }): (release: RunningRelease) => Promise<RunningPluginText | null> {
   let state: ReturnType<typeof runningProjectPluginState> | undefined;
   return async release => {
@@ -57,6 +57,6 @@ export function runningPluginTextIn({ store, localHost, projectId }: {
 }
 
 /** Outside a project only Shelf runs in the Home. */
-export function runningHomePluginText(localHost: Pick<MolisWorkLocalHost, "shelf">): (release: RunningRelease) => Promise<RunningPluginText | null> {
+export function runningHomePluginText(localHost: Pick<HostHomeParts, "shelf">): (release: RunningRelease) => Promise<RunningPluginText | null> {
   return async release => runningShelfText(localHost.shelf, release);
 }

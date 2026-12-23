@@ -3,7 +3,13 @@ import { callbackEnding } from "./fixtures/connector-callback-page.js";
 import { connectorControl } from "./fixtures/connector-control.js";
 import { oauthNetwork } from "./fixtures/oauth-network.js";
 import assert from "node:assert/strict";
-import { connectorMethodsOf } from "../apps/local-host/dist/host-connector-methods.js";
+import {
+  checkCandidateKey, completeApiOAuth, connectorAccountControl, connectorMethodsOf, createPluginConnectionsPort, inspectApiConnection, resolveApiConnection,
+  startApiOAuth, withConnectorConnections, withConnectorProtocols,
+} from "@molis-ai/molis-work-service-connectors";
+import {
+  apiOAuthContext, connectorProtocolSecrets, oauthRefreshGuard, pluginBindingScope, readConnectorAccount, resolveApiOAuthToken,
+} from "@molis-ai/molis-work-service-connectors/testing";
 import { builtinIntegrationDeclarations } from "../apps/local-host/dist/integration-registry.js";
 import { installHostUiText } from "../apps/local-host/dist/ui-text-provider.js";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -11,11 +17,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { createServer } from "node:http";
-import { startApiOAuth, completeApiOAuth, resolveApiOAuthToken, apiOAuthContext } from "../apps/local-host/dist/connectors/oauth.js";
-import { checkCandidateKey, inspectApiConnection, resolveApiConnection } from "../apps/local-host/dist/connectors/access.js";
-import { connectorAccountControl, oauthRefreshGuard } from "../apps/local-host/dist/connectors/oauth.js";
-import { connectorProtocolSecrets, createPluginConnectionsPort, handleConnectorApiMethodsHttp, onPlatformChange, readConnectorAccount, withConnectorConnections, withConnectorProtocols } from "@molis-ai/molis-work-app-local-host";
-import { pluginBindingScope } from "@molis-ai/molis-work-app-local-host";
+import { handleConnectorApiMethodsHttp, onPlatformChange } from "@molis-ai/molis-work-app-local-host";
 import { createCatalogProvider, catalogWhoami } from "@molis-ai/molis-work-integration-catalog";
 import { handleConnectorConnectionsHttp } from "../apps/local-host/dist/web-connector-connections.js";
 
@@ -64,7 +66,8 @@ test("product OAuth starts without browser credentials and never mixes a custom 
     process.env[idKey] = "changed-product-app"; process.env[secretKey] = "changed-secret";
     const resumed = await startApiOAuth(directory, { serviceId: "asana", displayName: "Work", clientId: "", connectionId: first.connection_id, origin });
     assert.equal(new URL(resumed.authorization_url).searchParams.get("client_id"), "molis-product-app");
-    await assert.rejects(startApiOAuth(directory, { serviceId: "asana", displayName: "Custom", clientId: "custom-app", origin }), /Client Secret/);
+    await assert.rejects(startApiOAuth(directory, { serviceId: "asana", displayName: "Custom", clientId: "custom-app", origin }),
+      { code: "connector.connection.invalid", text_key: "workbench.connectors.error.client-secret" });
     assert.equal(methodsOf("slack").find(m => m.kind === "oauth")?.login_ready, false);
     assert.equal(methodsOf("asana").find(m => m.kind === "mcp")?.login_ready, false);
   } finally {
@@ -85,7 +88,7 @@ test("S-upgrade-too-new-untouched: an entry in the vault that is not sealed stop
     const vault = join(directory, "security", "secrets.json"), file = JSON.parse(readFileSync(vault, "utf8")) as { entries: Record<string, string> };
     writeFileSync(vault, JSON.stringify({ ...file, entries: { ...file.entries, "another-owner:entry": "not-sealed" } }));
     const before = readFileSync(vault, "utf8");
-    const refusal = { code: "storage.secret_entry_invalid", message: /凭据格式/u };
+    const refusal = { code: "storage.secret_entry_invalid", kind: "invalid", text_key: "workbench.storage.error.credential-format" };
     await assert.rejects(completeApiOAuth(directory, callback(b.authorization_url), counted(transport("account-b"))), refusal);
     await assert.rejects(resolveApiOAuthToken(directory, a.connection_id, connectorControl(), true, counted(transport("account-a"))), refusal);
     assert.equal(sent, 0, "neither the code nor the refresh token reached the service");
@@ -110,7 +113,7 @@ test("API OAuth connects, survives host reload, refreshes with its own app and r
     assert.equal(calls[1]!.get("refresh_token"), "refresh-account-a-1");
     assert.equal(connectorProtocolSecrets(directory, b.connection_id).get("access"), "access-account-b");
     assert.equal(apiOAuthContext(directory, complete.connection.connection_id)?.account_id, ":account-a");
-    await assert.rejects(completeApiOAuth(directory, callback(a.authorization_url), transport("account-a")), /已使用|不存在/u);
+    await assert.rejects(completeApiOAuth(directory, callback(a.authorization_url), transport("account-a")), { code: "connector.connection.invalid", text_key: "workbench.connectors.error.session-used" });
     assert.equal(JSON.stringify(withConnectorConnections(directory, store => store.list())).includes("secret-a"), false);
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });
@@ -144,7 +147,7 @@ test("reauthorization rejects same display name from another account and allows 
     const first = await startApiOAuth(directory, input);
     await completeApiOAuth(directory, callback(first.authorization_url), transport("user-one", "Alex"));
     const swap = await startApiOAuth(directory, { ...input, connectionId: first.connection_id });
-    await assert.rejects(completeApiOAuth(directory, callback(swap.authorization_url), transport("user-two", "Alex")), /原账号/u);
+    await assert.rejects(completeApiOAuth(directory, callback(swap.authorization_url), transport("user-two", "Alex")), { code: "connector.connection.invalid", text_key: "workbench.connectors.error.account-unconfirmed" });
     assert.equal(connectorProtocolSecrets(directory, first.connection_id).get("access"), "access-user-one");
     const rename = await startApiOAuth(directory, { ...input, connectionId: first.connection_id });
     await completeApiOAuth(directory, callback(rename.authorization_url), transport("user-one", "New name"));
@@ -170,7 +173,7 @@ test("reauthorization reuses only the selected account's saved app without expos
     assert.equal(withConnectorConnections(directory, store => store.list()).length, 2);
     assert.equal(connectorProtocolSecrets(directory, other.connection_id).get("access"), "access-personal-account");
     await assert.rejects(startApiOAuth(directory, { serviceId: "clickup", displayName: "Wrong service", clientId: "", connectionId: first.connection_id, origin }),
-      { code: "connector.connection.service_mismatch", message: /不属于/u });
+      { code: "connector.connection.service_mismatch", text_key: "workbench.connectors.error.service-mismatch" });
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });
 test("B-12 a connection's read reports the exact account revision; an OAuth that ends tells the waiting pages and its own window", async () => {
@@ -232,15 +235,15 @@ test("OAuth without refresh token is usable, and disconnect during refresh never
     await started;
     withConnectorConnections(directory, store => store.disconnect(start.connection_id));
     release();
-    await assert.rejects(refreshing, /断开/u);
+    await assert.rejects(refreshing, { code: "connector.connection.invalid", text_key: "workbench.connectors.error.disconnected" });
     for (const name of ["access", "oauth", "client", "expires"]) assert.equal(connectorProtocolSecrets(directory, start.connection_id).get(name), null);
     const noRefresh = await startApiOAuth(directory, { serviceId: "clickup", displayName: "No refresh", clientId: "app", clientSecret: "secret", origin });
     await completeApiOAuth(directory, callback(noRefresh.authorization_url), (async url => String(url).includes("oauth/token") ? json({ access_token: "permanent-access" }) : String(url).endsWith("/team") ? json({ teams: [{ id: "team-one" }] }) : json({ user: { id: 9, username: "ClickUp user" } })) as typeof fetch);
     assert.equal(await resolveApiOAuthToken(directory, noRefresh.connection_id, connectorControl()), "permanent-access");
     // RAC-349: the plugin's optional refresh must not change existing API readers' boolean force-refresh contract.
     assert.equal((await resolveApiConnection(directory, noRefresh.connection_id, connectorControl())).token, "permanent-access");
-    await assert.rejects(resolveApiOAuthToken(directory, noRefresh.connection_id, connectorControl(), true), /重新授权/u);
-    await assert.rejects(resolveApiConnection(directory, noRefresh.connection_id, connectorControl(), "clickup", true), /重新授权/u);
+    await assert.rejects(resolveApiOAuthToken(directory, noRefresh.connection_id, connectorControl(), true), { code: "connector.connection.invalid", text_key: "workbench.connectors.error.reconnect" });
+    await assert.rejects(resolveApiConnection(directory, noRefresh.connection_id, connectorControl(), "clickup", true), { code: "connector.connection.invalid", text_key: "workbench.connectors.error.reconnect" });
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });
 test("expired and denied authorization removes temporary app credentials; HTTPS manual callback matches exactly", async () => {
@@ -251,13 +254,13 @@ test("expired and denied authorization removes temporary app credentials; HTTPS 
     const session = withConnectorProtocols(directory, store => store.consume(state, origin));
     const staged = session.configuration as typeof session.configuration & { sessionId: string };
     const expiredState = withConnectorProtocols(directory, store => store.begin(origin, session.configuration, Date.now() - 700_000));
-    assert.throws(() => withConnectorProtocols(directory, store => store.consume(expiredState, origin)), /过期/u);
+    assert.throws(() => withConnectorProtocols(directory, store => store.consume(expiredState, origin)), { code: "connector.connection.invalid", text_key: "workbench.connectors.error.expired" });
     assert.equal(connectorProtocolSecrets(directory, staged.sessionId).get("client"), null);
     const manual = await startApiOAuth(directory, { serviceId: "asana", displayName: "Manual", clientId: "app", clientSecret: "secret", origin, redirectUri: "https://my-app.example/callback" });
     const returned = new URL("https://other.example/callback"); returned.searchParams.set("state", callback(manual.authorization_url).state); returned.searchParams.set("code", "bad");
-    await assert.rejects(completeApiOAuth(directory, { origin, returnedUrl: returned.href }), /返回地址/u);
+    await assert.rejects(completeApiOAuth(directory, { origin, returnedUrl: returned.href }), { code: "connector.connection.invalid", text_key: "workbench.connectors.error.redirect-mismatch" });
     const denied = await startApiOAuth(directory, { serviceId: "asana", displayName: "Denied", clientId: "app", clientSecret: "secret", origin });
-    await assert.rejects(completeApiOAuth(directory, { ...callback(denied.authorization_url), error: "access_denied" }), /拒绝/u);
+    await assert.rejects(completeApiOAuth(directory, { ...callback(denied.authorization_url), error: "access_denied" }), { code: "connector.connection.invalid", text_key: "workbench.connectors.error.authorization-denied" });
     assert.equal(withConnectorConnections(directory, store => store.list()).length, 0);
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });
@@ -316,7 +319,7 @@ test("disconnect cancels an API preview already waiting on the provider", async 
     await started;
     withConnectorConnections(directory, store => store.disconnect(connection.connection_id));
     release();
-    await assert.rejects(pending, /连接已改变/u);
+    await assert.rejects(pending, { code: "connector.request.changed", text_key: "workbench.connectors.error.request-changed" });
   } finally { release?.(); rmSync(directory, { recursive: true, force: true }); }
 });
 
@@ -343,7 +346,7 @@ test("BM-1117 C-09 an account read refuses its answer when the connection was re
       });
       release();
       // Inside a connector request the change also aborts the request (connector-lifecycle); the guard alone is shown in the next test.
-      await assert.rejects(pending, /连接已改变/u);
+      await assert.rejects(pending, { code: "connector.request.changed", text_key: "workbench.connectors.error.request-changed" });
       assert.equal(answered, 1, "the request that was out came back and its answer was not used");
       assert.equal(withConnectorConnections(directory, store => store.resolveToken(connection.connection_id, "asana")), "another-private-token");
     } finally { release?.(); rmSync(directory, { recursive: true, force: true }); }
@@ -356,17 +359,17 @@ test("BM-1117 the account guard lets a rename and a disable and enable pass, and
     const connection = withConnectorConnections(directory, store => store.createToken({ serviceId: "asana", displayName: "A", token: "private-token" }));
     const guard = oauthRefreshGuard(directory, connection.connection_id);
     withConnectorConnections(directory, store => { store.rename(connection.connection_id, "Renamed"); store.setEnabled(connection.connection_id, false); });
-    assert.throws(guard, /停用或断开/u, "while it is disabled the read is stopped (C-09)");
+    assert.throws(guard, { code: "connector.connection.disconnected", text_key: "workbench.connectors.error.disconnected" }, "while it is disabled the read is stopped (C-09)");
     withConnectorConnections(directory, store => store.setEnabled(connection.connection_id, true));
     guard();
     withConnectorConnections(directory, store => store.replaceToken(connection.connection_id, "another-private-token"));
-    assert.throws(guard, /重新授权或断开/u);
+    assert.throws(guard, { code: "actions.conflict", text_key: "workbench.connectors.error.reauthorized" });
     // A reader that holds the account control outside a connector request (no abort on change) is stopped by the guard alone, at its next
     // check and before its next effect, once the connection was disconnected and connected again.
     const control = connectorAccountControl(directory, connection.connection_id);
     withConnectorConnections(directory, store => { store.disconnect(connection.connection_id); store.replaceToken(connection.connection_id, "third-private-token"); });
-    assert.throws(() => control.current(), /重新授权或断开/u);
-    await assert.rejects(control.beforeEffect(), /重新授权或断开/u);
+    assert.throws(() => control.current(), { code: "actions.conflict", text_key: "workbench.connectors.error.reauthorized" });
+    await assert.rejects(control.beforeEffect(), { code: "actions.conflict", text_key: "workbench.connectors.error.reauthorized" });
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });
 
@@ -383,14 +386,14 @@ test("S-97 FI-C-02 RAC-1085: a cancelled refresh keeps only the rotated credenti
     const id = started.connection_id, secrets = connectorProtocolSecrets(directory, id);
     const target = { install_id: "fixture-api-refusal", plugin_id: "8d807b2e-4809-449a-a7e0-20851a2f7ca2", slot_id: "account", service_id: "asana" };
     withConnectorConnections(directory, store => store.bind({ scopeId: pluginBindingScope(target), pluginId: target.plugin_id, slotId: target.slot_id, serviceId: target.service_id, connectionId: id }));
-    const port = createPluginConnectionsPort(directory), state = () => port.describe(target).state;
+    const port = createPluginConnectionsPort(directory), state = async () => (await port.describe(target)).state;
     oauthNetwork(t, async () => {
       if (first) { first = false; return json({ error: "invalid_grant" }, 400); }
       entered(); await wait;
       return priorRefusal ? json({ access_token: "late-access", refresh_token: "late-refresh", expires_in: 3600 }) : json({ error: "invalid_grant" }, 400);
     });
     if (priorRefusal) await assert.rejects(resolveApiConnection(directory, id, connectorControl(), "asana", true), { status: 400 });
-    assert.equal(state(), priorRefusal ? "reauth_required" : "connected");
+    assert.equal(await state(), priorRefusal ? "reauth_required" : "connected");
     const before = Object.fromEntries(["access", "oauth", "expires", "client"].map(key => [key, secrets.get(key)]));
     const protocol = withConnectorProtocols(directory, store => store.get(id));
     const connection = withConnectorConnections(directory, store => store.require(id));
@@ -407,7 +410,7 @@ test("S-97 FI-C-02 RAC-1085: a cancelled refresh keeps only the rotated credenti
     } else assert.deepEqual(after, before);
     assert.deepEqual(withConnectorProtocols(directory, store => store.get(id)), protocol);
     assert.equal(withConnectorConnections(directory, store => store.require(id)).updated_at, connection.updated_at);
-    assert.equal(state(), priorRefusal ? "reauth_required" : "connected", "a cancelled call neither sets nor clears the refusal mark");
+    assert.equal(await state(), priorRefusal ? "reauth_required" : "connected", "a cancelled call neither sets nor clears the refusal mark");
   });
 });
 

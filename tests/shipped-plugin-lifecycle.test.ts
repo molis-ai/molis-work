@@ -107,7 +107,7 @@ test("RAC-1034 W6-02 BL-755 a project's supervisor keeps uninstall, restarts a l
       assert.equal(modelActions.length, 2);
       for (const view of modelActions) {
         assert.equal(view.availability.available, false, 'this fixture explicitly has no model');
-        assert.match(view.availability.reason ?? '', /模型|model/i, 'the refusal is the actual model availability boundary');
+        assert.equal(view.availability.code, "actions.model_required", "the refusal is the actual model availability boundary");
       }
     };
     await noModel();
@@ -133,14 +133,14 @@ test("RAC-1034 W6-02 BL-755 a project's supervisor keeps uninstall, restarts a l
     // in the permission service (perm-11b) refuses that read where it is used; P1-34 (#2836): the start does not check every grant up front.
     const switchRead = (enabled: boolean) => setServiceSwitch(served.host.permissions!.service, pages.plugin_id, project.project_id, "pages:read", enabled);
     await switchRead(false);
-    assert.equal(await answer(pages.titles(served.web, pagesAt.routes, pagesAt.call)), "400 plugin.grant_denied", "Pages: the switched-off read is refused where it is used");
+    assert.equal(await answer(pages.titles(served.web, pagesAt.routes, pagesAt.call)), "403 plugin.grant_denied", "Pages: the switched-off read is refused where it is used");
     const person = await served.host.localPersonContext(project.reference);
     const isRead = (view: { provider: { plugin_id?: string }; capability_id: string }) => view.provider.plugin_id === pages.plugin_id && view.capability_id === "pages.list";
     assert.equal((await served.host.actionClient(project.reference).discover(person)).some(isRead), false, "the person's actual directory hides a read that this installation does not hold");
     await served.shut();
     served = await serve(home);
     scheduleAt = viewOf(served, project, schedule); pagesAt = viewOf(served, project, pages);
-    assert.equal(await answer(pages.titles(served.web, pagesAt.routes, pagesAt.call)), "400 plugin.grant_denied", "Pages: the person's switch outlasts a restart");
+    assert.equal(await answer(pages.titles(served.web, pagesAt.routes, pagesAt.call)), "403 plugin.grant_denied", "Pages: the person's switch outlasts a restart");
     await switchRead(true);
     assert.equal(await answer(pages.titles(served.web, pagesAt.routes, pagesAt.call)), 200, "Pages: switched back on, it holds every declared permission again");
     assert.deepEqual(await pages.titles(served.web, pagesAt.routes, pagesAt.call), ["kept through restart"], "the original content survives both restarts and the permission's return");
@@ -148,9 +148,13 @@ test("RAC-1034 W6-02 BL-755 a project's supervisor keeps uninstall, restarts a l
     assert.equal((await pagesAt.installation())?.install_id, pagesInstall.install_id);
     assert.deepEqual(await pagesAt.callable(), pagesCallable);
 
-    // Taken out of the project and added back: the list does not install it again either.
-    assert.equal(await answer(served.web.delete(settings, { plugin_id: builtinPluginUuid("schedule"), expected_revision: await projectPluginRevision(served.web, project.project_id) })), 200);
-    assert.equal(await answer(served.web.post(settings, { plugin_id: builtinPluginUuid("schedule"), expected_revision: await projectPluginRevision(served.web, project.project_id) })), 200);
+    // A stale settings page cannot manage a package after uninstall. Only an explicit reinstall can bring it back.
+    const revision = await projectPluginRevision(served.web, project.project_id);
+    const stale = { plugin_id: schedule.plugin_id, expected_revision: revision };
+    assert.equal(await answer(served.web.delete(settings, stale)), "404 catalog.plugin_not_found");
+    assert.equal(await answer(served.web.post(settings, stale)), "404 catalog.plugin_not_found");
+    assert.equal(await projectPluginRevision(served.web, project.project_id), revision);
+    assert.deepEqual(await scheduleAt.callable(), []);
     assert.equal(await answer(served.web.get(`${scheduleAt.routes}/list`)), "404 actions.missing", "Schedule: the project's list does not install it again");
     assert.equal((await scheduleAt.installation())?.state, "uninstalled");
   } finally {

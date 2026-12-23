@@ -58,9 +58,9 @@ test("W5-01-DATASET-02: Dataset standard MCP preserves tables and publications a
   const other = () => connect("other", b.project_id);
   const tools = await handleMcpMessage({ id: 1, method: "tools/list", params: {} }, writer);
   assert.deepEqual((tools!.result as { tools: Array<{ name: string }> }).tools.map(item => item.name).filter(name => name.startsWith("dataset.")).sort(),
-    ["list", "get", "create", "update", "delete", "columns.add", "columns.ai", "import", "export", "versions", "snapshot", "rollback", "promote", "artifacts.pin", "search.entries", "subject.read",
+    ["list", "get", "create", "update", "edit", "rows.list", "rows.append", "summary", "delete", "columns.add", "columns.ai", "import", "export", "versions", "snapshot", "rollback", "artifacts.pin", "search.entries", "subject.read",
       // The shared workflow content station (other work hands CSV in, reads the table out).
-      "content.list", "content.read", "content.receive", "content.create"].map(name => tool(name)).sort());
+      "content.list", "content.read", "content.receive", "content.create", "content.append", "content.summary"].map(name => tool(name)).sort());
   const restricted = await call(reader, "list");
   assert.equal(restricted.ai_available, false);
   assert.equal(restricted.ai_unavailable_reason, "actions.forbidden");
@@ -91,23 +91,24 @@ test("W5-01-DATASET-02: Dataset standard MCP preserves tables and publications a
   const db = openPartitionLibraryDatabase(home, a.project_id, DATASET_PLUGIN_ID);
   try {
     const sentinel = (await call(writer, "create", { title: "Constraint fixture" })).dataset;
-    const fixedSentinel = (await call(writer, "promote", { id: sentinel.id })).dataset;
+    await call(writer, "artifacts.pin", { subject_id: sentinel.id });
     db.exec("CREATE UNIQUE INDEX fail_dataset_mcp_publication ON molis_fixed_versions ((1))");
-    assert.equal((await answer(writer, "promote", { id: dataset.id })).isError, true);
+    assert.equal((await answer(writer, "artifacts.pin", { subject_id: dataset.id })).isError, true);
     const unchanged = (await call(reader, "get", { id: dataset.id })).dataset;
     assert.deepEqual(unchanged, dataset);
     dataset = (await call(writer, "update", { id: dataset.id, title: "发布后继续编辑", read_version: unchanged.version })).dataset;
     db.exec("DROP INDEX fail_dataset_mcp_publication");
-    await call(writer, "delete", { id: fixedSentinel.id });
+    await call(writer, "delete", { id: sentinel.id });
   } finally { db.close(); }
 
-  const fixed = await call(writer, "promote", { id: dataset.id });
-  assert.deepEqual([fixed.ordinal, fixed.recovered, fixed.dataset], [1, false, dataset]);
+  const fixed = await call(writer, "artifacts.pin", { subject_id: dataset.id });
+  assert.deepEqual([fixed.ordinal, fixed.recovered], [1, false]);
+  assert.deepEqual((await call(reader, "get", { id: dataset.id })).dataset, dataset, "pinning leaves the table unchanged");
 
   // The Host object is closed and rebuilt in this process; the tools reconnect to it.
   await stop(); await start();
   writer = connect("writer", a.project_id); reader = connect("reader", a.project_id);
-  const recovered = await call(writer, "promote", { id: dataset.id });
+  const recovered = await call(writer, "artifacts.pin", { subject_id: dataset.id });
   assert.deepEqual(recovered, { ...fixed, recovered: true });
   assert.equal((await call(reader, "list")).items[0].fixed_ordinal, 1);
   const project = new LocalProjectDatabase(a.database_path);
@@ -121,7 +122,7 @@ test("W5-01-DATASET-02: Dataset standard MCP preserves tables and publications a
     assert.deepEqual(library.artifacts.query.listArtifactVersions(a.project_id, artifact.artifact_id), [artifact]);
   } finally { project.close(); }
   const store = openDatasetStore(home, a.project_id);
-  try { assert.deepEqual(store.get(dataset.id), recovered.dataset); } finally { store.close(); }
+  try { assert.deepEqual(store.get(dataset.id), dataset); } finally { store.close(); }
   await call(writer, "delete", { id: dataset.id });
   assert.deepEqual((await call(reader, "list")).items, []);
 });

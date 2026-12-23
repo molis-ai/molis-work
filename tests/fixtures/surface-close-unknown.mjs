@@ -51,9 +51,9 @@ const adapter = await createPrologueNodeAdapter({ permissions, app, storageRoot:
   surfaces: { driverFor: () => null, desktop: () => surface, siteDecisions: () => [] },
 });
 const owner = { project_id: "project", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", install_id: "test", actor_id: "person" };
-const session = await adapter.createSession({ ...owner, workspace: "business", role_id: "helper", title: "Unknown original prepare" });
-const run = await adapter.start({ ...owner, session, workspace: "business", role_id: "helper", task: "Use the attached editor.",
-  role: { role_id: "helper", workspace: "business", execution: "operate", prompts: [], host_tools: [] }, budget: { max_turns: 5 } });
+const session = await adapter.createSession({ ...owner, role_id: "helper", title: "Unknown original prepare" });
+const run = await adapter.start({ ...owner, session, role_id: "helper", task: "Use the attached editor.",
+  role: { role_id: "helper", execution: "operate", prompts: [], host_tools: ["context-remaining"], side_panel: true }, budget: { max_turns: 5 } });
 for (const limit = Date.now() + 10_000; ;) {
   const view = await adapter.read(run.ref);
   if (phase === "prepare" ? lost === 1 : queue.list(owner.project_id, "pending").length === 1) break;
@@ -64,21 +64,14 @@ assert.equal(inputs, 0);
 const unknown = error => error === lostReply || ["STORAGE_RECONCILE_REQUIRED", "STORAGE_CONFLICT"].includes(error?.code) || error instanceof AggregateError && error.errors.some(unknown);
 const firstFailure = await adapter.close().then(() => assert.fail("original unknown close must fail"), error => error);
 assert.ok(unknown(firstFailure));
-const leaves = error => error instanceof AggregateError ? error.errors.flatMap(leaves) : [error];
-if (phase === "cancel-unresolved") assert.ok(leaves(firstFailure).includes(unreadable), "the original pending readback refuses before final drain");
-assert.equal(adapter.diagnostics().state, phase === "cancel-unresolved" ? "failed" : "stopped");
+assert.equal(adapter.diagnostics().state, "stopped");
 assert.equal(unsubscribed, 1);
 assert.equal(lost, 1);
 const busy = createPrologueNodeAdapter({ permissions, app, storageRoot: root, modelConfiguration: async () => { throw new Error("No model needed"); } });
 await assert.rejects(busy, { code: "agent.storage_busy" }); await busy.close();
-if (phase === "cancel") {
-  assert.equal(confirmedCancellations, 1, "the original SDK must read back and acknowledge its original cancellation before cleanup can succeed");
-  await adapter.close();
-  const reopened = await createPrologueNodeAdapter({ permissions, app, storageRoot: root, modelConfiguration: async () => { throw new Error("Cleanup must not call a model"); } });
-  await reopened.close();
-} else {
-  assert.equal(confirmedCancellations, 0); await assert.rejects(adapter.close(), unknown);
-}
+// The SDK settles a commit whose reply was lost only when its store is opened again (effect persistence): until then no close
+// succeeds and the borrow stays. The parent reopens the same records after this process ends.
+assert.equal(confirmedCancellations, 0); await assert.rejects(adapter.close(), unknown);
 assert.equal(unsubscribed, 1); assert.equal(lost, 1); assert.equal(inputs, 0);
 prototype.commitBatch = commit; prototype.list = list;
-process.stdout.write(JSON.stringify({ state: adapter.diagnostics().state, lost, inputs, unsubscribed, ownerRetained: phase !== "cancel", confirmedCancellations }), () => process.exit(0));
+process.stdout.write(JSON.stringify({ state: adapter.diagnostics().state, lost, inputs, unsubscribed, ownerRetained: true, confirmedCancellations }), () => process.exit(0));

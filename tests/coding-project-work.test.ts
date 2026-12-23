@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
-import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
+import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, reviewText } from "@molis-ai/molis-work-service-agent-host";
 import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
 import type { AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { readyWithin } from "./fixtures/continuation-ready.js";
@@ -52,8 +52,8 @@ test("conversations in one project see each other on the project board: overlaps
     const host = new AgentHost({ prompts: declaredPrompts, reviews: queue }); host.register(adapter);
     const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" }, directory = { canonical_path: root, realpath_verified: true };
     const authority = { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root] };
-    const sessionA = await adapter.createSession({ ...owner, directory, title: "新编码会话" });
-    const sessionB = await adapter.createSession({ ...owner, directory, title: "标签加前缀" });
+    const sessionA = await adapter.createSession({ ...owner, title: "" });
+    const sessionB = await adapter.createSession({ ...owner, title: "标签加前缀" });
     const title = "「格式」改标签结构";
     // A was created under a placeholder name; the person sees it by the name given with its round.
     const a = await host.start("prologue", { ...owner, session: sessionA, directory, role_id: "reader", task: "A_TASK 看看 " + Array.from({ length: 64 }, (_, i) => "src/part" + i + ".ts").join(" ") + " src/label.ts 该怎么改格式", session_title: title } as never, authority);
@@ -73,7 +73,7 @@ test("conversations in one project see each other on the project board: overlaps
     // B is parked on A's cell of the project board in the SDK, by the App.
     const parked = (await adapter.collaboration!.read("b", sessionB.session_id))[0]!.wait!;
     assert.deepEqual([parked.by, parked.state, parked.wait_id, parked.conditions.map(one => [one.kind, one.label])],
-      ["app", "waiting", waiting.wait_id, [["node", `${title}那一步`]]]);
+      ["app", "waiting", waiting.wait_id, [["node", `Step "${title}"`]]]);
     // The person starts B anyway: it takes over its waiting cell and the wait is dropped.
     const b = await host.start("prologue", { ...owner, session: sessionB, directory, role_id: "builder", task: "B_TASK 给 src/label.ts 加前缀", queued_wait_id: waiting.wait_id } as never, authority);
     let reviewed = false;
@@ -84,7 +84,7 @@ test("conversations in one project see each other on the project board: overlaps
       for (const review of queue.list("b", "pending")) {
         if (review.document.kind === "text-edit") {
           // The card names the other conversation working on the same file.
-          assert.deepEqual(review.document.concurrent, [`会话「${title}」（进行中）`]);
+          assert.deepEqual(review.document.concurrent_text, [[reviewText("workbench.assistant-review.overlap-running", { title })]]);
           reviewed = true;
         }
         await queue.respond({ review_id: review.review_id, version: review.reference.version, decision: "approve", actor_id: "user" });
@@ -130,7 +130,7 @@ test("case A and case B: a round queued behind another conversation sees how tha
     const host = new AgentHost({ prompts: declaredPrompts, reviews: queue }); host.register(adapter);
     const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" }, directory = { canonical_path: root, realpath_verified: true };
     const authority = { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root] };
-    const [sessionA, sessionB, sessionC, sessionD] = await Promise.all(["甲", "乙", "丙", "丁"].map(title => adapter.createSession({ ...owner, directory, title })));
+    const [sessionA, sessionB, sessionC, sessionD] = await Promise.all(["甲", "乙", "丙", "丁"].map(title => adapter.createSession({ ...owner, title })));
     await host.start("prologue", { ...owner, session: sessionA, directory, role_id: "reader", task: "A_TASK 看看 src/a.ts" } as never, authority);
     await host.start("prologue", { ...owner, session: sessionC, directory, role_id: "reader", task: "C_TASK 看看 src/c.ts" } as never, authority);
     const board = adapter.projectBoard!, collaboration = adapter.collaboration!;
@@ -142,11 +142,11 @@ test("case A and case B: a round queued behind another conversation sees how tha
     assert.deepEqual([behindA.state, behindC.state], ["waiting-conversation", "waiting-conversation"]);
     const viewOf = async (session: string) => (await collaboration.read("b", session))[0]!;
 
-    // C is deleted while D waits on it: its round stops, its cell is cancelled, and D's wait ends as failed at once,
-    // holding D for the person instead of waiting out its week.
+    // The wait settles before the board advances the armed continuation. Observe both transitions.
+    // Deleting C cancels its cell and holds D for the person instead of waiting out its week.
     await adapter.sessionLifecycle!.remove({ runtime_id: "prologue", session_id: sessionC.session_id });
     let held = await viewOf(sessionD.session_id);
-    for (const deadline = Date.now() + 10_000; held.wait?.state === "waiting"; held = await viewOf(sessionD.session_id)) {
+    for (const deadline = Date.now() + 10_000; held.wait?.state === "waiting" || held.continuation?.state === "armed"; held = await viewOf(sessionD.session_id)) {
       if (Date.now() > deadline) throw new Error("D still waits on the deleted conversation " + JSON.stringify(held)); await new Promise(resolve => setTimeout(resolve, 20));
     }
     assert.deepEqual([held.wait?.wait_id, held.wait?.state, held.wait?.conditions.map(one => [one.last.status, one.last.note])],
@@ -156,7 +156,7 @@ test("case A and case B: a round queued behind another conversation sees how tha
     // A finishes while B waits on it: the project board keeps the cell B watches until B has seen it succeed.
     releaseA();
     let ready = await viewOf(sessionB.session_id);
-    for (const deadline = Date.now() + 10_000; ready.wait?.state === "waiting"; ready = await viewOf(sessionB.session_id)) {
+    for (const deadline = Date.now() + 10_000; ready.wait?.state === "waiting" || ready.continuation?.state === "armed"; ready = await viewOf(sessionB.session_id)) {
       if (Date.now() > deadline) throw new Error("B never saw A finish " + JSON.stringify(ready)); await new Promise(resolve => setTimeout(resolve, 20));
     }
     assert.deepEqual([ready.wait?.wait_id, ready.wait?.state, ready.wait?.conditions.map(one => one.last.status)], [behindA.wait_id, "satisfied", ["satisfied"]], JSON.stringify(ready));
@@ -181,7 +181,7 @@ test(`C-09: a queued round whose start is revoked ${when} leaves its queue as it
     if (first.startsWith("A_TASK")) { await holdA; return response("A 做完了。"); }
     return response("其他。");
   });
-  let armed = false, revoked = false, handed = false, settling = 0;
+  let armed = false, revoked = false, handed = false, settling = false;
   // The Host's records, read beside the runtime: what the start has staged, and the conversation's scope.
   let records: ReturnType<typeof createNodeHost> | undefined;
   const storage = () => (records ??= createNodeHost({ storageRoot: join(root, "runtime") })).storage;
@@ -196,8 +196,12 @@ test(`C-09: a queued round whose start is revoked ${when} leaves its queue as it
       async beforeStart() {
         if (handed && !revoked && revokeAt !== "handing") {
           const labels = await stagedLabels();
-          // The first check that finds both texts stored is the runtime's own record of the last one; the next is the settling's.
-          if (STAGED.every(label => labels.includes(label)) && ++settling === (revokeAt === "scope-write" ? 3 : 2)) revoked = true;
+          // Host 5 commits the resource and its record together. The first check after staging is the
+          // settlement check. For an ended cell the next one guards the scope write itself.
+          if (STAGED.every(label => labels.includes(label))) {
+            revoked = revokeAt !== "scope-write" || settling;
+            settling = true;
+          }
         }
         if (revoked) throw Object.assign(new Error("授权已撤回"), { code: "actions.revoked" });
       },
@@ -206,7 +210,7 @@ test(`C-09: a queued round whose start is revoked ${when} leaves its queue as it
         handed = armed;
         if (armed && revokeAt === "handing") revoked = true;
       } };
-    const [sessionA, sessionB] = await Promise.all(["甲", "乙"].map(title => adapter.createSession({ ...owner, directory, title })));
+    const [sessionA, sessionB] = await Promise.all(["甲", "乙"].map(title => adapter.createSession({ ...owner, title })));
     await host.start("prologue", { ...owner, session: sessionA, directory, role_id: "reader", task: "A_TASK 看看 src/a.ts" } as never, authority);
     const board = adapter.projectBoard!;
     for (const deadline = Date.now() + 10_000; !(await board.read("b")).items.some(item => item.state === "running");) {
@@ -256,7 +260,7 @@ test(`C-09 S-18: a round ${ending} writes nothing more to the project board: its
     const authority = { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root] };
     let withdrawn = false;
     const authorityA = { ...authority, assertBeforeDispatch() { if (withdrawn) throw Object.assign(new Error("授权已撤回"), { code: "actions.revoked" }); } };
-    const [sessionA, sessionB, sessionC] = await Promise.all(["甲", "乙", "丙"].map(title => adapter.createSession({ ...owner, directory, title })));
+    const [sessionA, sessionB, sessionC] = await Promise.all(["甲", "乙", "丙"].map(title => adapter.createSession({ ...owner, title })));
     const runA = await host.start("prologue", { ...owner, session: sessionA, directory, role_id: "reader", task: "A_TASK 看看 src/a.ts" } as never, authorityA);
     await host.start("prologue", { ...owner, session: sessionC, directory, role_id: "reader", task: "C_TASK 看看 src/c.ts" } as never, authority);
     const board = adapter.projectBoard!;
@@ -278,4 +282,117 @@ test(`C-09 S-18: a round ${ending} writes nothing more to the project board: its
     const kept = (await adapter.collaboration!.read("b", sessionB.session_id))[0]!;
     assert.deepEqual([kept.wait?.wait_id, kept.wait?.state], [waiting.wait_id, "waiting"], JSON.stringify(kept));
   } finally { releaseA(); releaseC(); await adapter.close(); await rm(root, { recursive: true, force: true }); }
+});
+
+// The person gives a queued round up while the wait's end is already starting it (or the page asks to start it): the queue entry on
+// the Host decides. Whoever takes it first wins, and the other is told so; a round whose entry is gone never reaches a model or a tool.
+test("C-09: a start whose queue entry was given up is refused before anything runs, also across a restart; one that took it first is not given up", { timeout: 90_000 }, async t => {
+  const root = await mkdtemp(join(tmpdir(), "molis-project-queue-given-up-")); await mkdir(join(root, "src"));
+  let releaseA!: () => void; const holdA = new Promise<void>(resolve => { releaseA = resolve; });
+  const asked: string[] = [];
+  const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
+    const messages = JSON.stringify(bodyOf(init).messages);
+    asked.push(messages);
+    if (messages.includes("A_TASK")) { await holdA; return response("A 做完了。"); }
+    return response("做完了。");
+  });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() });
+  const open = () => createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "06b0e933-6612-422f-8634-67800f8e9abb", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
+  let adapter = await open(), host = new AgentHost({ prompts: declaredPrompts, reviews: queue }); host.register(adapter);
+  try {
+    const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" }, directory = { canonical_path: root, realpath_verified: true };
+    const authority = { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root] };
+    const sessions: Record<string, Awaited<ReturnType<typeof adapter.createSession>>> = {};
+    for (const name of ["A", "B", "C", "D", "E", "F", "G"]) sessions[name] = await adapter.createSession({ ...owner, title: name });
+    const start = (name: string, queued_wait_id: string | undefined, more: object = {}) => host.start("prologue", { ...owner, session: sessions[name], directory, role_id: "reader", task: `${name}_TASK 看看 src/a.ts`,
+      ...(queued_wait_id ? { queued_wait_id } : {}) } as never, { ...authority, ...more } as never);
+    const wait = async (name: string) => (await adapter.projectBoard!.queue("b", { session: sessions[name]!, directory: root, task: `${name}_TASK 等甲办完`, after: sessions.A!.session_id }, "user")).wait_id!;
+    const giveUp = (waitId: string) => adapter.projectBoard!.release("b", waitId, "user", "用户取消了等待");
+    const ran = (name: string) => asked.some(messages => messages.includes(`${name}_TASK`));
+    const nothingRan = async (name: string) => { assert.equal(ran(name), false, `${name} never reached the model`); assert.deepEqual((await adapter.readSession(sessions[name]!)).runs, [], `${name} has no round`); };
+    const finished = async (ref: AgentRunRef) => {
+      for (const deadline = Date.now() + 20_000; ;) {
+        const { phase } = await adapter.read(ref);
+        if (["completed", "failed", "cancelled", "stopped"].includes(phase)) return phase;
+        if (Date.now() > deadline) throw new Error("the round never ended: " + phase); await new Promise(resolve => setTimeout(resolve, 20));
+      }
+    };
+    await start("A", undefined);
+    for (const deadline = Date.now() + 10_000; !(await adapter.projectBoard!.read("b")).items.some(item => item.state === "running");) {
+      if (Date.now() > deadline) throw new Error("A never ran"); await new Promise(resolve => setTimeout(resolve, 20));
+    }
+    const waits: Record<string, string> = {};
+    for (const name of ["B", "C", "D", "E", "F", "G"]) waits[name] = await wait(name);
+
+    // Given up first: the start that was already on its way is refused, and says so.
+    await giveUp(waits.B!);
+    await assert.rejects(start("B", waits.B), { code: "agent.queue_given_up", text_key: "workbench.agent-host.error.wait-given-up" });
+    await nothingRan("B");
+    // Given up while the start is being prepared, after the Host accepted the call: the same.
+    let given: Promise<void> | undefined;
+    await assert.rejects(start("C", waits.C, { beforeStart: () => given ??= giveUp(waits.C!) }), { code: "agent.queue_given_up" });
+    await nothingRan("C");
+    // Another conversation's wait starts nothing here, and stays that conversation's.
+    await assert.rejects(start("B", waits.D), { code: "agent.queue_given_up" });
+    await nothingRan("B");
+
+    // At the same moment: exactly one of the two has it.
+    const [started, released] = await Promise.allSettled([start("D", waits.D), giveUp(waits.D!)]);
+    assert.notEqual(started.status, released.status, JSON.stringify([started, released]));
+    if (started.status === "fulfilled") assert.equal(await finished((started.value as { ref: AgentRunRef }).ref), "completed");
+    else await nothingRan("D");
+
+    // Started first ("start now", the wait not over): it runs, and giving the wait up is refused rather than reported as done.
+    const e = await start("E", waits.E);
+    await assert.rejects(giveUp(waits.E!), { code: "agent.session_unknown" });
+    assert.equal(await finished(e.ref), "completed");
+    assert.ok(ran("E"));
+
+    // A restart in between forgets neither: the one given up stays refused, the one still waiting can be started.
+    await giveUp(waits.F!);
+    releaseA();
+    await adapter.close();
+    adapter = await open(); host = new AgentHost({ prompts: declaredPrompts, reviews: queue }); host.register(adapter);
+    await assert.rejects(start("F", waits.F), { code: "agent.queue_given_up" });
+    await nothingRan("F");
+    assert.equal(await finished((await start("G", waits.G)).ref), "completed");
+    assert.ok(ran("G"));
+  } finally { releaseA(); await adapter.close(); await rm(root, { recursive: true, force: true }); }
+});
+
+test("a queued round the runtime refuses before it runs may be started again for the same wait: its entry was taken, not given up", { timeout: 60_000 }, async t => {
+  const root = await mkdtemp(join(tmpdir(), "molis-project-queue-again-")); await mkdir(join(root, "src"));
+  let releaseA!: () => void; const holdA = new Promise<void>(resolve => { releaseA = resolve; });
+  const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
+    if (JSON.stringify(bodyOf(init).messages).includes("A_TASK")) await holdA;
+    return response("做完了。");
+  });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() });
+  let window: number | undefined;
+  const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "06b0e933-6612-422f-8634-67800f8e9abb", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture", ...(window ? { context_tokens: window } : {}) }), resolveCredential: () => "test-only" });
+  try {
+    const host = new AgentHost({ prompts: declaredPrompts, reviews: queue }); host.register(adapter);
+    const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" }, directory = { canonical_path: root, realpath_verified: true };
+    const authority = { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root] };
+    const [sessionA, sessionB] = await Promise.all(["甲", "乙"].map(title => adapter.createSession({ ...owner, title })));
+    await host.start("prologue", { ...owner, session: sessionA, directory, role_id: "reader", task: "A_TASK 看看 src/a.ts" } as never, authority);
+    const board = adapter.projectBoard!;
+    for (const deadline = Date.now() + 10_000; !(await board.read("b")).items.some(item => item.state === "running");) {
+      if (Date.now() > deadline) throw new Error("A never ran"); await new Promise(resolve => setTimeout(resolve, 20));
+    }
+    const { wait_id } = await board.queue("b", { session: sessionB, directory: root, task: "B_TASK 等甲办完", after: sessionA.session_id }, "user");
+    const start = () => host.start("prologue", { ...owner, session: sessionB, directory, role_id: "reader", task: "B_TASK 看看 src/a.ts", queued_wait_id: wait_id } as never, authority);
+    // The round is measured against its model's window after the entry is taken: too small a one is refused there, before a run exists.
+    window = 64;
+    await assert.rejects(start(), { code: "CONTEXT_BUDGET_EXCEEDED" });
+    window = undefined;
+    const again = await start();
+    for (const deadline = Date.now() + 20_000; (await adapter.read(again.ref)).phase !== "completed";) {
+      if (Date.now() > deadline) throw new Error("B never finished"); await new Promise(resolve => setTimeout(resolve, 20));
+    }
+    // Once a round ran for the wait, the wait starts no second one.
+    await assert.rejects(start(), { code: "agent.queue_given_up" });
+  } finally { releaseA(); await adapter.close(); await rm(root, { recursive: true, force: true }); }
 });

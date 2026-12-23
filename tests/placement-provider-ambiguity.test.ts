@@ -8,6 +8,8 @@ import {
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { createContextLedger, createContextLedgerSchema, type ContextLedgerDatabase } from "@molis-ai/molis-work-module-context-ledger";
 import { PLACEMENT_LEDGER_ACCESS, PlacementService } from "@molis-ai/molis-work-service-placement";
+import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { shippedPagePack } from "./fixtures/page-text-packs.js";
 
 const NOTE = { kind: "note", id: "n1", project_id: "q4" };
 const FIVE: readonly PlacementRelationRole[] = ["list", "bind", "release", "candidates", "create"];
@@ -47,7 +49,7 @@ function fixture(t: TestContext, options: { relations?: RelationOwner[]; tools?:
     availability: () => options.readDisabled ? { available: false, code: "actions.plugin_disabled", reason: "未启用" } : { available: true },
     handle: (context, input) => {
       const id = (input as { subject_id: string }).subject_id, note = notes.get(id);
-      if (!note || note.project !== context.project_id) throw new ActionError("notes.not_found", "笔记不存在");
+      if (!note || note.project !== context.project_id) throw new ActionError("notes.not_found", "笔记不存在", { text_key: "" });
       return subjectContext({ subject: { kind: "note", id }, revision: "1", title: note.title, content: note.body });
     },
   }] });
@@ -128,6 +130,7 @@ async function refused(f: ReturnType<typeof fixture>, run: () => Promise<unknown
 for (const reverse of [false, true]) {
   for (const split of [false, true]) {
     test(`RAC-640 ${split ? "partial" : "complete"} parts: real directory refuses both providers (reverse=${reverse})`, async t => {
+      t.after(installTextForTest({ locale: "zh", packs: [shippedPagePack("workbench", "zh")] }));
       for (const operation of RELATION_OPERATIONS) await t.test(operation.name, async t => {
         const owners: RelationOwner[] = [
           { provider: "installation:one", prefix: reverse ? "z" : "a", ...(split ? { parts: ["list", "bind", "release"] as const } : {}) },
@@ -163,13 +166,14 @@ test("RAC-641 two matching actions from the same provider also cannot be selecte
 });
 
 test("RAC-643 a supplied payload does not cache its title before refusing ambiguous targets", async t => {
+  t.after(installTextForTest({ locale: "zh", packs: [shippedPagePack("workbench", "zh")] }));
   const f = fixture(t, { readDisabled: true, relations: [{ provider: "one", prefix: "a" }, { provider: "two", prefix: "z" }] });
   await refused(f, () => f.service.convert({ source: NOTE, to: { attach_kind: "topic" }, to_project_id: "q4", request_id: "payload", payload: { title: "未读取的标题", body: "未读取的正文" } }), 0, "placement.relation_ambiguous");
 });
 
 test("RAC-643 payload titles are cached after a successful target creation, but not after its refusal", async t => {
   for (const fail of [false, true]) await t.test(fail ? "target refuses" : "target creates", async t => {
-    const createFailure = new ActionError("topics.closed", "话题已关闭");
+    const createFailure = new ActionError("topics.closed", "话题已关闭", { text_key: "" });
     const f = fixture(t, { readDisabled: true, relations: [{ provider: "one", prefix: "z" }], ...(fail ? { createFailure } : {}) });
     const pending = f.service.convert({ source: NOTE, to: { attach_kind: "topic" }, to_project_id: "q4", request_id: "payload", payload: { title: "标题", body: "正文" } });
     if (fail) await assert.rejects(pending, error => error === createFailure);
@@ -182,7 +186,7 @@ test("RAC-643 payload titles are cached after a successful target creation, but 
 
 test("RAC-643 payload conversion keeps both original invocation-control checks and writes no cache after refusal", async t => {
   for (const failAt of [1, 2]) await t.test(`refuse at check ${failAt}`, async t => {
-    const refusal = new ActionError("actions.cancelled", "原调用已取消");
+    const refusal = new ActionError("actions.cancelled", "原调用已取消", { text_key: "" });
     let checks = 0;
     const f = fixture(t, { readDisabled: true, relations: [{ provider: "one", prefix: "z" }],
       beforeEffect: () => { if (++checks === failAt) throw refusal; },
@@ -256,7 +260,10 @@ test("RAC-642 directory failure keeps the existing unavailable description and a
   f.client.discover = () => { throw failure; };
   const described = await f.service.describe(NOTE);
   assert.equal(described.state, "unavailable");
-  assert.equal(described.reason, failure.message);
+  assert.equal(described.reason, "workbench.subject-reader.cannot-be-read-now");
+  await assert.rejects(f.service.link(NOTE, "interview"), {
+    code: "placement.unavailable", text_key: "workbench.subject-reader.cannot-be-read-now",
+  });
   assert.deepEqual(described.can, { move: false, copy: false, use_in_project: false });
   await assert.rejects(f.service.attachTargets("q4", NOTE), error => error === failure);
   await assert.rejects(f.service.move(NOTE, "interview"), { code: "placement.not_movable" });
@@ -291,7 +298,7 @@ test("RAC-645 absent read parts still list no candidates or bindings", async t =
 });
 
 test("RAC-644 an ambiguous rollback never calls a destination mover or pretends the initial move was undone", async t => {
-  const refusal = new ActionError("actions.cancelled", "原调用已取消");
+  const refusal = new ActionError("actions.cancelled", "原调用已取消", { text_key: "" });
   const f = fixture(t, { beforeEffect: () => { throw refusal; }, tools: [
     { provider: "source", prefix: "source", kind: "move", project: "q4" },
     { provider: "destination:one", prefix: "a", kind: "move", project: "interview" },

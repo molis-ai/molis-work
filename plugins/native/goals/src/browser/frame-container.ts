@@ -1,27 +1,26 @@
 import { GOALS_PLUGIN_ID } from "../identity.js";
 import type { UiFrameBlockTarget } from "@molis-ai/molis-work-contracts/platform/ui";
 import { elementOf } from "./dom.js";
+import { readStoredJson, readStoredText, writeStoredText } from "@molis-ai/molis-work-plugin-sdk/browser";
 import {
   blockArticle, containerTabs, type Frame, type FrameAsset, type FrameAssetService, type FrameBlock, fillBody, kindLabel, readAsset, readTransfer,
 } from "./frame-blocks.js";
-import type { GoalListItem, Route, SetWorkspaceMode, ShowToast } from "./types.js";
+import type { GoalListItem, SetWorkspaceMode, ShowToast } from "./dom.js";
 
 export interface FrameContainerHost {
   readonly showToast: ShowToast;
   readonly frameAssets: () => Promise<FrameAssetService>;
-  readonly readBlock?: (target: UiFrameBlockTarget) => Promise<string>;
-  readonly search?: string;
+  readonly readBlock: (target: UiFrameBlockTarget) => Promise<string>;
+  readonly placeKey: string;
   readonly visible?: () => boolean;
   readonly visibleGoals: () => readonly (GoalListItem & { readonly display_status?: string; readonly goal: { readonly outcome?: string } })[];
   readonly getSurface: () => string;
   readonly setWorkSurface: (surface: string) => void;
-  readonly setDirectory: (directory: string, persist?: boolean, focus?: boolean) => void;
   readonly setWorkspaceMode: SetWorkspaceMode;
   readonly setMobileView: (view: string) => void;
   readonly applySelection: (goalId: string) => void;
   readonly locateGraphNode: (goalId: string) => void;
   readonly getProjectId: () => string;
-  readonly route: Route;
   readonly pluginTitle?: (surface: string) => string | undefined;
   readonly openGoalTab?: (goalId: string) => void;
   readonly activateGoalsMother?: () => void;
@@ -33,11 +32,10 @@ const KANBAN_TAB = "kanban";
 const boardTab = (tab: unknown): tab is string => tab === LIST_TAB || tab === CANVAS_TAB || tab === KANBAN_TAB;
 const clampZoom = (z: number) => Math.min(1.6, Math.max(0.4, z));
 interface Pan { id: number; x: number; y: number; block: HTMLElement | null; goalId: string; origin: { x: number; y: number }; moved: boolean }
-interface Stored { openFrames?: unknown; activeTab?: unknown; lastBoardView?: unknown; frames?: unknown }
+interface Stored { openFrames?: unknown; lastBoardView?: unknown }
 
 interface SurfaceParts {
   readonly host: FrameContainerHost;
-  readonly route: Route;
   readonly goalOfSurface: (target: HTMLElement) => string;
   readonly frameOf: (goalId: string) => Frame;
   readonly setCamera: (target: HTMLElement, goalId: string) => void;
@@ -55,7 +53,7 @@ const noop = { releaseFrame: () => {}, isFrameTabActive: () => false, isKanbanTa
 
 /** The canvas, the board and the Goal frames. */
 export function frameContainerClient(host: FrameContainerHost) {
-  const { showToast, visibleGoals, getSurface, setWorkSurface, setDirectory, setWorkspaceMode, setMobileView, applySelection, locateGraphNode, getProjectId, route } = host;
+  const { showToast, visibleGoals, getSurface, setWorkSurface, setWorkspaceMode, setMobileView, applySelection, locateGraphNode, getProjectId } = host;
   const tabsEl = document.querySelector<HTMLElement>(".immersive-titlebar [data-container-tabs]") || document.querySelector<HTMLElement>("[data-container-tabs]");
   const surfaceEl = document.querySelector<HTMLElement>("[data-goal-frame-surface]");
   const canvasEl = document.querySelector<HTMLElement>("[data-frame-canvas]");
@@ -67,10 +65,11 @@ export function frameContainerClient(host: FrameContainerHost) {
   const pickerList = picker?.querySelector<HTMLElement>("[data-frame-picker-list]");
   if (!shell || !surfaceEl || !canvasEl || !worldEl || !picker || !pickQuery || !pickerKind || !pickerList) return noop;
   const storageKey = () => "molis-work-frame-container:" + (getProjectId() || "board");
+  const layoutKey = () => storageKey() + ":place:" + host.placeKey;
   let openIds: string[] = [];
   let curTab = LIST_TAB;
   let lastBoard = LIST_TAB;
-  let frames: Record<string, Frame> = {};
+  const frames: Record<string, Frame> = {};
   let blockSeq = 1;
   let ready = false;
   let assetServiceStarted = false;
@@ -88,10 +87,8 @@ export function frameContainerClient(host: FrameContainerHost) {
   const frameOf = (goalId: string): Frame => {
     if (!loadedFrames.has(goalId)) {
       loadedFrames.add(goalId);
-      try {
-        const saved = localStorage.getItem(frameKey(goalId));
-        if (saved) frames[goalId] = JSON.parse(saved) as Frame;
-      } catch { /* An unreadable saved frame starts empty. */ }
+      const saved = readStoredJson<Frame | null>(frameKey(goalId), null);
+      if (saved) frames[goalId] = saved;
       savedFrames.set(goalId, JSON.stringify(frames[goalId]));
     }
     const frame = frames[goalId] ??= { camera: { x: 0, y: 0, z: 1 }, blocks: [], expanded: "" };
@@ -104,17 +101,15 @@ export function frameContainerClient(host: FrameContainerHost) {
     if (!ready || !goalId || boardTab(goalId)) return;
     const serialized = JSON.stringify(frameOf(goalId));
     if (serialized !== savedFrames.get(goalId)) {
-      try {
-        localStorage.setItem(frameKey(goalId), serialized);
-        savedFrames.set(goalId, serialized);
-      } catch { /* A frame that cannot be saved stays as it is on this page. */ }
+      if (writeStoredText(frameKey(goalId), serialized)) savedFrames.set(goalId, serialized);
     }
   };
   const persist = (goalId: string = curTab) => {
     if (!ready) return;
     persistGoal(goalId);
-    if (new URLSearchParams(host.search ?? "").has("paneClone")) return;
-    try { localStorage.setItem(storageKey(), JSON.stringify({ openFrames: openIds, activeTab: curTab, lastBoardView: lastBoard, frames })); } catch { /* The open frames are kept for this page only. */ }
+    const layout = JSON.stringify({ openFrames: openIds, lastBoardView: lastBoard });
+    writeStoredText(layoutKey(), layout, "session");
+    writeStoredText(storageKey(), layout);
   };
   const prune = () => {
     const known = knownIds();
@@ -168,7 +163,7 @@ export function frameContainerClient(host: FrameContainerHost) {
     frame.blocks.forEach((block) => {
       const article = blockArticle(block, frame.expanded === block.id, host.pluginTitle);
       world.append(article);
-      if (frame.expanded === block.id) void fillBody(article, block, route, false, host.pluginTitle, host.readBlock);
+      if (frame.expanded === block.id) void fillBody(article, block, host.readBlock, false, host.pluginTitle);
     });
   };
   const drawGoalFrames = (goalId: string) => {
@@ -292,7 +287,6 @@ export function frameContainerClient(host: FrameContainerHost) {
     lastBoard = CANVAS_TAB;
     curTab = CANVAS_TAB;
     host.activateGoalsMother?.();
-    setDirectory(GOALS_PLUGIN_ID, true, false);
     setWorkSurface("goals");
     setWorkspaceMode("graph");
     applySelection(goalId);
@@ -450,24 +444,13 @@ export function frameContainerClient(host: FrameContainerHost) {
   });
 
   const restore = () => {
-    try {
-      const stored = JSON.parse(localStorage.getItem(storageKey()) || "null") as Stored | null;
-      if (stored && typeof stored === "object") {
-        openIds = Array.isArray(stored.openFrames) ? stored.openFrames.map(String) : [];
-        lastBoard = boardTab(stored.lastBoardView) ? stored.lastBoardView : LIST_TAB;
-        curTab = boardTab(stored.activeTab) || (typeof stored.activeTab === "string" && openIds.includes(stored.activeTab)) ? String(stored.activeTab) : lastBoard;
-        frames = stored.frames && typeof stored.frames === "object" ? stored.frames as Record<string, Frame> : {};
-      }
-    } catch {
-      openIds = [];
-      curTab = LIST_TAB;
-      lastBoard = LIST_TAB;
-      frames = {};
-    }
-    // A split pane's Goals page has no item in its URL. The project-level Frame selection
-    // may be a Goal open in another pane; its saved board view is the page's view.
-    const paneParams = new URLSearchParams(host.search ?? "");
-    if (paneParams.has("paneClone") && paneParams.get("panePlugin") === GOALS_PLUGIN_ID && !paneParams.has("paneItem")) curTab = lastBoard;
+    const raw = readStoredText(layoutKey(), "session") ?? readStoredText(storageKey());
+    let stored: Stored | null = null;
+    if (raw) { try { stored = JSON.parse(raw) as Stored | null; } catch { /* An unreadable layout starts on the list. */ } }
+    openIds = Array.isArray(stored?.openFrames) ? stored.openFrames.map(String) : [];
+    lastBoard = boardTab(stored?.lastBoardView) ? stored.lastBoardView : LIST_TAB;
+    // The Host selects an item explicitly. An empty place opens its own board.
+    curTab = lastBoard;
     prune();
     ready = true;
     sync();
@@ -507,7 +490,7 @@ export function frameContainerClient(host: FrameContainerHost) {
   const bindFrameSurface = (target: HTMLElement) => {
     if (boundSurfaces.has(target)) return;
     boundSurfaces.add(target);
-    bindSurfaceGestures(target, { host, route, goalOfSurface, frameOf, setCamera, persist, drawGoalFrames, locateGoal, openPicker, captureAsset, rejectGoal, routeAsset, dragAsset: () => dragAsset });
+    bindSurfaceGestures(target, { host, goalOfSurface, frameOf, setCamera, persist, drawGoalFrames, locateGoal, openPicker, captureAsset, rejectGoal, routeAsset, dragAsset: () => dragAsset });
   };
   bindPageGestures();
   bindFrameSurface(surfaceEl);
@@ -544,7 +527,7 @@ export function frameContainerClient(host: FrameContainerHost) {
 
 /** Moving blocks and the camera, opening and closing blocks, on one frame surface (the page's or a pane copy). */
 function bindSurfaceGestures(target: HTMLElement, parts: SurfaceParts) {
-  const { host, route, goalOfSurface, frameOf, setCamera, persist, drawGoalFrames, locateGoal, openPicker, captureAsset, rejectGoal, routeAsset, dragAsset } = parts;
+  const { host, goalOfSurface, frameOf, setCamera, persist, drawGoalFrames, locateGoal, openPicker, captureAsset, rejectGoal, routeAsset, dragAsset } = parts;
   let ignoreClick = false;
   const canvas = target.querySelector<HTMLElement>("[data-frame-canvas]");
   const world = target.querySelector<HTMLElement>("[data-frame-world]");
@@ -656,7 +639,7 @@ function bindSurfaceGestures(target: HTMLElement, parts: SurfaceParts) {
       event.preventDefault();
       const article = retry.closest<HTMLElement>("[data-frame-block]");
       const block = frameOf(goalId).blocks.find((item) => item.id === article?.dataset.frameBlock);
-      if (article && block) void fillBody(article, block, route, true, host.pluginTitle, host.readBlock);
+      if (article && block) void fillBody(article, block, host.readBlock, true, host.pluginTitle);
       return;
     }
     if (el.closest('[data-frame-block-body] :is(a, button, summary, input, select, textarea, [role="button"])')) return;

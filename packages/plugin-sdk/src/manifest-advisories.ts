@@ -1,12 +1,99 @@
+import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
+import { isInvalidateTopic } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { sanitizePluginFrameStyleFeatures, sanitizeUiRecordRow, type OwnedTextRef, type UiFileProblem } from "@molis-ai/molis-work-contracts/platform/ui";
+import { isRecord } from "./json-value.js";
 import { HOST_EVENT_TYPES } from "@molis-ai/molis-work-contracts/platform/plugin-events";
 import { PLUGIN_PACKAGE_FILES, contributionPolicies } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { AgentManifest, AgentRoleDeclaration, AgentSubagentRoleDeclaration, AgentSubagentsDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { PromptDeclaration } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import type { OwnedTextRef, UiFileProblem } from "@molis-ai/molis-work-contracts/platform/ui";
-import { isRecord } from "./json-value.js";
-import { isInvalidateTopic } from "./manifest-refresh.js";
 import { SYNC_COLLECTION_FIELDS, SYNC_DECLARATION_FIELDS } from "./plugin-sync.js";
-import { PLATFORM_TEXT_OWNER } from "./ui/text-keys.js";
+import { PLATFORM_TEXT_OWNER } from "./ui/text-lookup.js";
+
+type Reader = (value: unknown) => unknown;
+
+const string = (value: unknown) => typeof value === "string" ? value : undefined;
+
+const boolean = (value: unknown) => typeof value === "boolean" ? value : undefined;
+
+const yes = (value: unknown) => value === true ? true : undefined;
+
+/** Author checks and the effective manifest recognize exactly the same topics: the contracts' one recognizer. */
+export { isInvalidateTopic };
+
+/** Read only the optional refresh controls. Preserve extension fields and share unchanged declarations with the original manifest. */
+function fields(value: unknown, readers: Readonly<Record<string, Reader>>): Record<string, unknown> | undefined {
+  if (!isRecord(value)) return undefined;
+  let result = value;
+  for (const [key, read] of Object.entries(readers)) {
+    if (!Object.hasOwn(value, key)) continue;
+    const next = read(value[key]);
+    if (next === value[key]) continue;
+    if (result === value) result = { ...value };
+    if (next === undefined) delete result[key];
+    else result[key] = next;
+  }
+  return result;
+}
+
+function refreshList(value: unknown, read: Reader): unknown[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  let result: unknown[] | undefined;
+  for (const [index, entry] of value.entries()) {
+    const next = read(entry);
+    if (!result && (next !== entry || next === undefined)) result = value.slice(0, index);
+    if (result && next !== undefined) result.push(next);
+  }
+  return result ?? value;
+}
+
+const strings = (value: unknown) => refreshList(value, string);
+
+function refresh(value: unknown) {
+  return fields(value, {
+    interval_ms: interval => typeof interval === "number" && Number.isFinite(interval) && interval > 0 ? Math.min(interval, MAX_TIMER_MS) : undefined,
+    revalidate_on_visible: boolean,
+    revalidate_on_focus: boolean,
+    triggers: strings,
+    action: string,
+  });
+}
+
+/** The optional shell-facing view fields (S11): an unusable value is dropped on its own, the view stays. */
+function view(value: unknown) {
+  return fields(value, { refresh, keep_alive: boolean, deep_link_aliases: strings, record_kinds: strings, embeddable: yes, keys: string });
+}
+
+function searchKind(value: unknown) {
+  if (!isRecord(value) || typeof value.kind !== "string" || typeof value.title !== "string" || typeof value.surface !== "string") return undefined;
+  return fields(value, { glyph: string });
+}
+
+function searchSource(value: unknown) {
+  if (!isRecord(value) || !Array.isArray(value.kinds)) return undefined;
+  return fields(value, { refresh, kinds: kinds => refreshList(kinds, searchKind) });
+}
+
+/** Existing view/action/overview requirements have already been checked by parsePluginManifest. */
+export function readManifestRefreshFields(manifest: Record<string, unknown>): unknown {
+  return fields(manifest, {
+    ui: ui => fields(ui, {
+      views: views => refreshList(views, view),
+      search_row: sanitizeUiRecordRow,
+      record_row: sanitizeUiRecordRow,
+      style_features: sanitizePluginFrameStyleFeatures,
+    }),
+    home: home => fields(home, { refresh }),
+    overview_projection: overview => fields(overview, { refresh }),
+    mainline: mainline => fields(mainline, { refresh }),
+    badges: badges => fields(badges, { refresh }),
+    actions: actions => refreshList(actions, definition => fields(definition, {
+      action: action => fields(action, {
+        invalidates: targets => refreshList(targets, target => isInvalidateTopic(target) ? target : undefined),
+        search_source: searchSource,
+      }),
+    })),
+  });
+}
 
 const REFRESH_KEYS = {
   "query-invalidates": "common.plugin-refresh.query-invalidates",
@@ -26,16 +113,22 @@ export interface ManifestAdvisory extends Pick<UiFileProblem, "file" | "path"> {
 }
 
 const list = (value: unknown): readonly unknown[] => Array.isArray(value) ? value : [];
+
 const record = (value: unknown) => isRecord(value) ? value : undefined;
+
 const SUGGESTED_MIN_INTERVAL_MS = 1_000;
 
 const agentFields = { work_policies: true, directory_input_port: true, text_sources: true, roles: true, compaction: true,
-  ending_review: true, skills: true, mcp: true, characters: true, subagents: true } satisfies Record<keyof AgentManifest, true>;
-const roleFields = { role_id: true, name: true, execution: true, workspace: true, prompts: true,
+  conversation_board: true, skills: true, mcp: true, characters: true, subagents: true } satisfies Record<keyof AgentManifest, true>;
+
+const roleFields = { role_id: true, name: true, execution: true, prompts: true,
   skills: true, host_tools: true, result_schema: true, subagent_workspaces: true } satisfies Record<keyof AgentRoleDeclaration, true>;
+
 const promptFields = { prompt_id: true, kind: true, class: true, reply_language: true, title: true, purpose: true, used_by: true,
   layer: true, role_id: true, skills: true } satisfies Record<keyof PromptDeclaration, true>;
+
 const subagentFields = { parent_role_ids: true, roles: true } satisfies Record<keyof AgentSubagentsDeclaration, true>;
+
 const subagentRoleFields = { role_id: true, name: true, execution: true, host_tools: true,
   parent_role_ids: true } satisfies Record<keyof AgentSubagentRoleDeclaration, true>;
 
@@ -76,7 +169,9 @@ function syncFieldAdvisories(sync: unknown): ManifestAdvisory[] {
 
 // Look for a direct call in code, including optional chaining. Quoted examples and comments are not calls.
 const commentsAndStrings = /\/\/[^\r\n]*|\/\*[\s\S]*?(?:\*\/|$)|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|`(?:\\[\s\S]|[^`\\])*`/gu;
+
 const invalidateCall = /(?<![\w$])(?:services\s*\??\.\s*ui|host)\s*\??\.\s*invalidate\s*(?:\?\.\s*)?\(/u;
+
 function callsInvalidate(source: string): boolean {
   return source.includes("invalidate") && invalidateCall.test(source.replace(commentsAndStrings, token => token.startsWith("/") ? " " : "#"));
 }

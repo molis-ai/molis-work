@@ -18,12 +18,14 @@ import { type PluginDefinition, type PluginHostServices, type PluginManifest, ty
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
-import { DEMO_PROJECT_ID, LocalProjectDatabase, MolisWorkLocalHost, createPluginPlatform, installHostUiText, molisWorkHostProjectReference, runWithLocale, seedDemoBoard, type HostCompleteText, type HostTextRequestOptions, registerHostCode } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, LocalProjectDatabase, MolisWorkLocalHost, createPluginPlatform, installHostUiText, molisWorkHostProjectReference, seedDemoBoard, type HostCompleteText, type HostTextRequestOptions } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { startModelStandIn } from "./fixtures/model-stand-in.js";
 import { backgroundProbe } from "./fixtures/plugin-background.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 import { testPluginPlatformHome } from "./fixtures/plugin-home.js";
+import { preinstalledEntry } from "./fixtures/preinstalled-fixture.js";
 
 // W3-06 E: a plugin the Host runs itself can call the Host's text model through `services.model`, and only from inside one of its
 // own actions that declares model:invoke and is scheduled "concurrent". The Host decides which action is running (the plugin
@@ -414,13 +416,14 @@ test("availability is the model's: with no model set up it says so and complete 
         await item.platform.start([{ definition: plugin.definition, ...GRANTED }]);
         const client = plugin.model();
         // null says the Host was given no model.
-        assert.deepEqual(client.availability(), { available: false, code: "actions.connection_required", reason: "请先在「模型设置」里连接文字模型" });
-        await assert.rejects(item.invoke(plugin.ask), { code: "actions.connection_required" });
+        assert.deepEqual(client.availability(), { available: false, code: "actions.model_required", reason: "No usable text model",
+          text_key: "common.error.model-required" });
+        await assert.rejects(item.invoke(plugin.ask), { code: "actions.model_required" });
         // Nothing injected, nothing configured in this Home, no environment key: the Host's own check finds no model either.
         injection.current = undefined;
         assert.equal(client.availability().available, false);
-        assert.equal((client.availability() as { code: string }).code, "actions.connection_required");
-        await assert.rejects(item.invoke(plugin.ask), { code: "actions.connection_required" });
+        assert.equal((client.availability() as { code: string }).code, "actions.model_required");
+        await assert.rejects(item.invoke(plugin.ask), { code: "actions.model_required" });
         // A model, read when the call needs it, not when the plugin started.
         injection.current = model.complete;
         assert.deepEqual(client.availability(), { available: true, vision: true }, "a model the Host was given for a test takes images as they are");
@@ -459,7 +462,8 @@ test("PG047-01 S-15 model:read reads and never sends: a plugin that holds only m
       const handler = registered.flatMap(registration => registration.handlers).find(binding => binding.capability_id === both.ask.capability_id)
         ?? assert.fail("the Runtime registered the plugin's action");
       const context: ActionExecutionContext = { actor_id: "tester", project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [MODEL_INVOKE], beforeEffect: async () => {} };
-      await assert.rejects(Promise.resolve(handler.handle(context, {})), { code: "plugin.grant_denied" });
+      await assert.rejects(Promise.resolve(handler.handle(context, {})),
+        { code: "plugin.grant_denied", text_key: "workbench.plugin-runtime.error.permission-required" });
       assert.equal(model.calls.length, 0, "model:read never reached the model");
     } finally { item.store.close(); }
   }));
@@ -477,7 +481,11 @@ test("PG047-02 S-15 neither held: a plugin that declares the model permissions a
       for (const plugin of [both, invoker]) {
         const client = plugin.model();
         assert.throws(() => client.choices(), { code: "plugin.grant_denied" });
-        assert.deepEqual(client.availability(), { available: false, code: "actions.plugin_permission", reason: "插件缺少模型授权" });
+        const deniedModel = client.availability();
+        assert.ok(!deniedModel.available);
+        const { reason: deniedModelReason, ...deniedModelRefusal } = deniedModel;
+        assert.ok(typeof deniedModelReason === "string" && deniedModelReason.length > 0);
+        assert.deepEqual(deniedModelRefusal, { available: false, code: "actions.plugin_permission", text_key: "common.error.forbidden" });
       }
       assert.ok(Array.isArray(fallback.model().choices()), "model:invoke alone lists the models");
       assert.deepEqual(fallback.model().availability(), { available: true, vision: true });
@@ -552,7 +560,7 @@ test("RAC-194 an owner the platform registers itself is refused instructions fro
     // A built-in plugin is no exception: Todo's instructions come with its definition, and nothing else registers them (PG-051).
     const todo = platformIn(directory, { current: standIn().complete }), own = probe({ pluginId: "e09bb1cc-e709-492a-a1f8-b27ed89514c8" });
     try {
-      assert.deepEqual((await todo.platform.start([{ definition: registerHostCode(own.definition), ...GRANTED }])).running, ["e09bb1cc-e709-492a-a1f8-b27ed89514c8"]);
+      assert.deepEqual((await todo.platform.start([preinstalledEntry(todo.platform, own.definition)])).running, ["e09bb1cc-e709-492a-a1f8-b27ed89514c8"]);
       assert.deepEqual(await todo.invoke(own.ask), { text: "摘要结果" });
     } finally { todo.store.close(); }
   }));
@@ -777,7 +785,7 @@ test("production path: a fixture the Host is given reaches the model the Host wa
     // A Host given no model says there is none.
     const noModel = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, pluginFixtures: { project: [plugin.definition] } });
     try {
-      await assert.rejects(noModel.actionClient(reference).invoke(asUser, plugin.ask, {}), { code: "actions.connection_required" });
+      await assert.rejects(noModel.actionClient(reference).invoke(asUser, plugin.ask, {}), { code: "actions.model_required" });
     } finally { await noModel.close(); }
   }));
 
@@ -950,7 +958,9 @@ test("a plugin can tell an empty text reply from a provider outage while keeping
       await assert.rejects(f.complete(model, {}), (error: PluginModelFailure) => {
         assert.ok(error instanceof ActionError);
         assert.equal(error.code, "plugin.model_failed");
-        assert.equal(error.details?.reason, empty ? "agent.inference.empty" : undefined);
+        // Each has its own sentence: an empty reply says the model returned no text, an outage that the service is unavailable.
+        assert.equal(error.text_key, empty ? "workbench.host-complete-text.error.empty-answer" : "common.error.model-unavailable");
+        assert.equal(error.details?.reason, empty ? "agent.inference.empty" : "model_provider.provider_failed");
         assert.ok(error.execution);
         assert.deepEqual(error.execution, f.receipts.at(-1));
         assert.ok(error.validateResult);

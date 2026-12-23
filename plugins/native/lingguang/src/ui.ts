@@ -1,155 +1,122 @@
+import type { UiPageContribution } from "@molis-ai/molis-work-contracts/platform/ui";
+import { definePrimaryPageContribution } from "@molis-ai/molis-work-plugin-sdk";
 import { LINGGUANG_PLUGIN_ID } from "./contract.js";
-import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type {
-  UiContribution,
-  UiContributionDeclaration,
-  UiRenderRequest,
-} from "@molis-ai/molis-work-contracts/platform/ui";
-import { icon, renderPluginStageShell } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 export const LINGGUANG_UI_CONTRIBUTION_ID = "io.molis.work.lingguang.ui.v1";
 
-export type LingguangUiSurface = "directory" | "workbench" | "side";
-
-export interface LingguangUiPrimitives {
-  escape(value: unknown): string;
-  text(value: string, values?: Record<string, string | number>): string;
-}
-
-export interface LingguangUiModel {
-  readonly primitives: LingguangUiPrimitives;
-}
-
-export const lingguangUiDescriptor: UiContributionDeclaration = {
-  contribution_id: LINGGUANG_UI_CONTRIBUTION_ID,
-  kind: "primary-page",
-  label: "灵光",
+export const lingguangUiContribution: UiPageContribution = definePrimaryPageContribution(LINGGUANG_UI_CONTRIBUTION_ID, "灵光", {
   surfaces: [
-    { surface_id: "directory", target_slot_id: "workbench.directory", format: "declarative-html" },
     { surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" },
     // The same stage as a side panel tab: jot an idea down beside whatever else is open (specs/archive/side-panel).
     { surface_id: "side", target_slot_id: "workbench.side", format: "declarative-html" },
   ],
-  slots: [],
-};
+});
 
-export const lingguangUiContribution: UiContribution<LingguangUiModel> = {
-  descriptor: lingguangUiDescriptor,
-  render(request: UiRenderRequest<LingguangUiModel>): string {
-    switch (request.surface as LingguangUiSurface) {
-      case "directory":
-        return "";
-      case "workbench":
-      case "side":
-        return renderLingguangWorkbench(request.model);
-      default:
-        throw new Error(`Unknown Lingguang UI surface: ${(request as UiRenderRequest).surface}`);
+export const LINGGUANG_STYLES = `
+  [data-work-surface="${LINGGUANG_PLUGIN_ID}"] { --plugin-tint: var(--ink-soft); }
+  .lingguang-stage-chrome { pointer-events: auto; }
+  .lingguang-placement-line { margin: 2px 0 10px; }
+  [data-lingguang-empty]:not([hidden]) ~ .lingguang-placement-line { display: none; }
+  .plugin-stage-list .mw-empty { max-width: min(100%, 30em); padding: 8px 8px 16px; }
+
+  /* The list: what it is, how it begins, where it went and when, under each other from spark to spark. */
+  [data-lingguang-rows] [role="option"] {
+    &:focus-visible { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset, 1px); }
+    &[aria-selected="true"] { background: var(--nav-active); }
+  }
+  @container plugin-stage (min-width: 761px) {
+    body.immersive-workbench .plugin-stage-shell:not([data-expanded="true"]) [data-lingguang-rows] .mw-stage-entry { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 6.5rem 4rem; }
+    [data-lingguang-rows] .mw-stage-entry { .mw-entry-status { grid-column: 3; grid-row: 1; justify-self: start; } .plugin-stage-meta { grid-column: 4; grid-row: 1; justify-self: end; } }
+  }
+  [data-lingguang="directory"] > .mw-selection-bar { max-inline-size: 36rem; margin-inline: auto; margin-block-start: 16px; }
+
+  /* A note that stays until it is answered has its own line at the foot of the page: it never lies over what is being written. */
+  .lingguang-note { margin: 0; padding: 8px 24px 12px; font-size: 12px; line-height: 1.6; text-align: center; color: var(--muted); overflow-wrap: anywhere; &.is-error { color: var(--red); } }
+  body.immersive-workbench .plugin-stage-shell:has(> .lingguang-note:not([hidden])) {
+    display: flex; flex-direction: column;
+    > :is(.plugin-stage-list, .plugin-stage-workspace):not([hidden]) { position: relative; inset: auto; flex: 1; min-height: 0; height: auto; }
+    > .lingguang-note { flex: none; }
+  }
+
+  [data-lingguang-stage-workspace] > .plugin-stage-detail-bar { position: relative; min-width: 0; max-width: 100%; flex-wrap: wrap; }
+  .plugin-stage-detail-bar [data-lingguang-save-status] { flex: none; white-space: nowrap; .mw-btn--link { min-height: 0; margin-inline-start: 6px; padding: 0; } }
+  .lingguang-views { flex: none; }
+  [data-lingguang-stage-workspace] .plugin-stage-more > summary > svg { width: 14px; height: 14px; }
+
+  /* Writing, talking and handing over share one reading column: going from one to the other never moves its edge. */
+  .lingguang-editor, .lingguang-talk, .lingguang-chat-form, .lingguang-ask { --lingguang-edge: max(24px, calc((100% - 46rem) / 2)); }
+  .lingguang-hint { margin: 0; font-size: 12px; line-height: 1.6; color: var(--muted); }
+  .lingguang-ask {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; flex: none; padding: 8px var(--lingguang-edge) 12px;
+    > .lingguang-hint { grid-column: 1 / -1; }
+  }
+
+  .lingguang-editor { display: flex; flex-direction: column; gap: 8px; flex: 1; min-height: 0; padding: 24px var(--lingguang-edge) 48px; overflow: auto; overscroll-behavior: contain; }
+  .lingguang-editor :is(.mw-input, .mw-textarea) {
+    flex: none; width: calc(100% + 24px); margin-inline: -12px;
+    /* Written straight onto the page; the field's own edge shows while it is being written in. */
+    &:not(:focus) { border-color: transparent; background-color: transparent; box-shadow: none; }
+  }
+  .lingguang-editor .mw-input:hover:not(:focus) { background-color: var(--nav-hover); }
+  .lingguang-editor .mw-input { height: auto; padding: 8px 12px; font-size: 24px; font-weight: var(--weight-title, 600); letter-spacing: -.025em; line-height: 1.35; }
+  .lingguang-editor .mw-textarea { flex: 1 0 auto; min-height: 12rem; max-height: none; padding: 12px; overflow: hidden; font-size: 15px; line-height: 1.85; color: var(--ink); }
+
+  .lingguang-chat { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+  .lingguang-talk { display: flex; flex-direction: column; gap: 24px; flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 24px var(--lingguang-edge); }
+  .lingguang-context {
+    display: grid; gap: 12px; padding: 16px; border-radius: var(--r-card); background: var(--surface-soft);
+    &:empty { display: none; }
+    article { display: grid; gap: 4px; }
+    strong { font-size: 13px; font-weight: var(--weight-control, 500); color: var(--ink); }
+  }
+  .lingguang-context p, .lingguang-message p { margin: 0; font-size: 13px; line-height: 1.7; overflow-wrap: anywhere; white-space: pre-wrap; }
+  .lingguang-context p { color: var(--ink-soft); &:empty { display: none; } }
+  [data-lingguang-messages] { display: flex; flex-direction: column; gap: 24px; &:empty { display: none; } }
+  /* Nothing said yet: a word on where to begin, right above the line to write on. */
+  .lingguang-talk-start { margin-block-start: auto; [data-lingguang-messages]:not(:empty) + & { display: none; } }
+  .lingguang-message {
+    display: grid; justify-items: start; gap: 4px;
+    > strong { font-size: 12px; font-weight: 400; color: var(--muted); }
+    > p { color: var(--ink); font-size: 15px; }
+    /* What the person said stands at their side of the page. */
+    &[data-role="user"] { justify-items: end; > p { max-inline-size: 85%; padding: 8px 12px; border-radius: var(--r-card); background: var(--surface-soft); } }
+    &.is-draft > p { color: var(--ink-soft); }
+  }
+  .lingguang-message .lingguang-reply-note {
+    display: flex; align-items: baseline; gap: 8px; color: var(--ink-soft); font-size: 12px;
+    &::before { content: ""; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--amber); transform: translateY(-1px); }
+  }
+  .lingguang-chat-form {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px; flex: none; padding: 8px var(--lingguang-edge) 24px;
+    .mw-textarea { min-height: 36px; --fit-max: 200px; padding-block: 7px; line-height: 20px; }
+    .mw-btn { min-height: 36px; }
+  }
+
+  dialog.mw-dialog.creative-confirm { width: min(400px, calc(100vw - 32px)); }
+  .creative-confirm-form { display: flex; flex-direction: column; gap: 16px; padding: 16px 24px 16px; }
+  .creative-confirm-form p:not(.lingguang-hint) { margin: 0; font-size: 13px; line-height: 1.5; color: var(--ink); overflow-wrap: anywhere; }
+  .creative-confirm-actions { display: flex; justify-content: flex-end; gap: 8px; }
+  .lingguang-reading { display: flex; align-items: center; gap: 8px; .mw-spinner { flex: none; } }
+  .lingguang-link-field { display: grid; gap: 8px; font-size: 12px; color: var(--muted); }
+
+  /* What is open and its menu on the first line; the two views and what to do with it on the second. */
+  @container plugin-stage (max-width: 679px) {
+    [data-lingguang-stage-workspace] > .plugin-stage-detail-bar {
+      > .plugin-stage-about { flex-basis: calc(100% - 104px); }
+      > .plugin-stage-more:not([data-lingguang-keep-group]) { order: 1; }
+      > .lingguang-views { order: 2; margin-left: 0; }
+      > [data-lingguang-ask-toggle] { order: 3; margin-left: auto; }
+      > [data-lingguang-keep-group] { order: 4; }
     }
-  },
-};
-
-export function renderLingguangWorkbench(_model: LingguangUiModel): string {
-  return renderPluginStageShell({
-    surface: LINGGUANG_PLUGIN_ID,
-    label: uiText.text("lingguang.page.title"),
-    dataset: "lingguang",
-    body: `
-    <div class="plugin-stage-list mw-stage-list mw-stage-tree" data-lingguang="directory">
-      <header class="plugin-stage-chrome lingguang-stage-chrome">
-        <button class="mw-btn mw-btn--ghost tree-create" type="button" data-lingguang-capture>${icon("plus")}<span>${uiText("lingguang.action.capture")}</span></button>
-        <button class="mw-btn mw-btn--ghost" type="button" data-lingguang-import-file title="${uiText("lingguang.action.import-hint")}">${icon("upload")}<span>${uiText("lingguang.action.import")}</span></button>
-        <button class="mw-btn mw-btn--ghost" type="button" data-lingguang-read-link title="${uiText("lingguang.action.link-hint")}">${icon("link")}<span>${uiText("lingguang.action.link")}</span></button>
-        <input type="file" data-lingguang-file accept=".txt,.md,.markdown,.csv,.json,.html,.htm,.pdf,image/*,text/*" hidden>
-        <div class="lingguang-selection-bar" data-lingguang-selection hidden>
-          <span data-lingguang-selected-count></span>
-          <button class="mw-btn mw-btn--ghost" type="button" data-lingguang-clear-selection>${uiText("lingguang.action.clear")}</button>
-          <button class="mw-btn mw-btn--ghost" type="button" data-lingguang-discard>${uiText("lingguang.action.discard")}</button>
-          <button class="mw-btn mw-btn--ghost" type="button" data-lingguang-brainstorm>${uiText("lingguang.action.brainstorm")}</button>
-          <button class="mw-btn mw-btn--ghost" type="button" data-lingguang-dispatch>${uiText("lingguang.action.copy")}</button>
-        </div>
-      </header>
-      <div class="mw-empty" data-lingguang-empty>
-        <span class="mw-empty__mark">${icon("idea")}</span>
-        <strong>${uiText("lingguang.empty.title")}</strong>
-        <p>${uiText("lingguang.empty.hint")}</p>
-        <p data-placement-target></p>
-        <button class="mw-btn mw-btn--primary" type="button" data-lingguang-capture>${icon("plus")}<span>${uiText("lingguang.empty.capture")}</span></button>
-      </div>
-      <p class="lingguang-placement-line" data-placement-target></p>
-      <div data-lingguang-rows role="listbox" aria-multiselectable="true" aria-label="${uiText("lingguang.page.title")}"></div>
-      <button type="button" class="mw-btn mw-btn--ghost" data-lingguang-more hidden>${uiText("lingguang.list.more")}</button>
-    </div>
-    <div class="plugin-stage-workspace" data-lingguang-stage-workspace hidden>
-      <div class="plugin-stage-detail-bar">
-        <button class="plugin-stage-back" type="button" data-lingguang-back aria-label="${uiText("lingguang.editor.back")}" title="${uiText("lingguang.editor.back")}">${icon("chevron-right")}</button>
-        <h1 data-lingguang-editor-title>${uiText("lingguang.page.title")}</h1>
-        <span data-lingguang-save-status role="status" aria-live="polite"></span>
-        <button class="mw-btn mw-btn--ghost" type="button" data-lingguang-save-retry hidden>${uiText("lingguang.save.retry")}</button>
-        <span data-placement-slot data-placement-saved="off"></span>
-        <span class="lingguang-bar-group" data-lingguang-keep-group>
-        <button class="mw-btn mw-btn--secondary" type="button" data-lingguang-to-doc title="${uiText("lingguang.convert.doc-hint")}">${uiText("lingguang.convert.doc")}</button>
-        <button class="mw-btn mw-btn--ghost" type="button" data-lingguang-to-jelly title="${uiText("lingguang.convert.jelly-hint")}">${uiText("lingguang.convert.jelly")}</button>
-        <button class="mw-btn mw-btn--ghost" type="button" data-lingguang-to-goal title="${uiText("lingguang.convert.goal-hint")}">${uiText("lingguang.convert.goal")}</button>
-        <button class="mw-btn mw-btn--ghost" type="button" data-lingguang-todo data-context-intake="todo">${uiText("lingguang.convert.todo")}</button>
-        </span>
-        <span class="lingguang-bar-group">
-        <button class="mw-btn mw-btn--ghost" type="button" data-lingguang-brainstorm-current>${uiText("lingguang.action.brainstorm")}</button>
-        <button class="mw-btn mw-btn--ghost" type="button" data-lingguang-ask-toggle aria-expanded="false" aria-controls="lingguang-ask">${uiText("lingguang.assistant.hand")}</button>
-        </span>
-        <span class="lingguang-bar-group lingguang-bar-group--quiet">
-        <button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-lingguang-dispatch-current aria-label="${uiText("lingguang.action.copy")}" title="${uiText("lingguang.action.copy")}">${icon("copy")}</button>
-        <button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-lingguang-discard-current data-stage-danger aria-label="${uiText("lingguang.action.discard")}" title="${uiText("lingguang.action.discard")}">${icon("trash")}</button>
-        </span>
-      </div>
-      <form class="lingguang-ask" id="lingguang-ask" data-lingguang-ask hidden>
-        <input class="mw-input" data-lingguang-ask-input autocomplete="off" aria-label="${uiText("lingguang.assistant.ask")}" placeholder="${uiText("lingguang.assistant.ask")}">
-        <button class="mw-btn mw-btn--primary mw-btn--sm" type="submit">${uiText("lingguang.assistant.hand")}</button>
-        <button class="mw-btn mw-btn--ghost mw-btn--sm" type="button" data-lingguang-ask-bring>${uiText("lingguang.assistant.bring")}</button>
-        <p class="lingguang-note">${uiText("lingguang.assistant.note")}</p>
-      </form>
-      <div class="lingguang-editor" data-lingguang-pane="editor" data-draft-kept>
-        <input class="mw-input lingguang-title" data-lingguang-title autocomplete="off" aria-label="${uiText("lingguang.editor.title-label")}" placeholder="${uiText("lingguang.editor.title-placeholder")}">
-        <textarea class="mw-textarea lingguang-body" data-lingguang-body rows="12" aria-label="${uiText("lingguang.editor.body-label")}" placeholder="${uiText("lingguang.editor.body-placeholder")}"></textarea>
-      </div>
-      <div class="lingguang-chat" data-lingguang-pane="chat" hidden>
-        <div class="lingguang-context" data-lingguang-context></div>
-        <div data-lingguang-messages></div>
-        <form class="lingguang-chat-form" data-lingguang-chat>
-          <textarea class="mw-textarea" data-lingguang-chat-input data-fit rows="2" aria-label="${uiText("lingguang.chat.input")}" placeholder="${uiText("lingguang.chat.input")}"></textarea>
-          <div class="lingguang-chat-actions">
-            <button class="mw-btn mw-btn--ghost" type="button" data-lingguang-chat-stop hidden>${uiText("lingguang.chat.stop")}</button>
-            <button class="mw-btn mw-btn--primary" type="submit">${uiText("lingguang.chat.send")}</button>
-          </div>
-        </form>
-      </div>
-    </div>
-    <p class="lingguang-note" data-lingguang-note role="status" hidden></p>
-    <dialog class="mw-dialog creative-confirm" data-lingguang-reading aria-label="${uiText("lingguang.reading.title")}">
-      <form class="creative-confirm-form" method="dialog">
-        <p data-lingguang-reading-text>${uiText("lingguang.reading.loading")}</p>
-        <progress class="lingguang-reading-progress"></progress>
-        <p class="lingguang-note">${uiText("lingguang.reading.note")}</p>
-        <div class="creative-confirm-actions"><button class="mw-btn mw-btn--ghost" value="cancel">${uiText("lingguang.dialog.cancel")}</button></div>
-      </form>
-    </dialog>
-    <dialog class="mw-dialog creative-confirm" data-lingguang-link aria-label="${uiText("lingguang.action.link")}">
-      <form class="creative-confirm-form" method="dialog">
-        <label class="lingguang-link-field">${uiText("lingguang.link.label")}<input class="mw-input" type="url" data-lingguang-link-input placeholder="https://" autocomplete="off"></label>
-        <div class="creative-confirm-actions">
-          <button class="mw-btn mw-btn--primary" value="ok">${uiText("lingguang.link.read")}</button>
-          <button class="mw-btn mw-btn--ghost" type="button" data-lingguang-link-cancel>${uiText("lingguang.dialog.cancel")}</button>
-        </div>
-      </form>
-    </dialog>
-    <dialog class="mw-dialog creative-confirm" data-lingguang-confirm>
-      <form class="creative-confirm-form" method="dialog">
-        <p data-confirm-text></p>
-        <div class="creative-confirm-actions">
-          <button class="mw-btn mw-btn--ghost" value="cancel">${uiText("lingguang.dialog.cancel")}</button>
-          <button class="mw-btn mw-btn--primary" value="ok" data-confirm-ok>${uiText("lingguang.action.discard")}</button>
-        </div>
-      </form>
-    </dialog>
-
-  ` });
-}
+  }
+  @container plugin-stage (max-width: 420px) {
+    .plugin-stage-detail-bar > [data-lingguang-ask-toggle] > span, .plugin-stage-detail-bar > [data-lingguang-keep-group] > summary > svg { display: none; }
+  }
+  @container plugin-stage (max-width: 760px) {
+    .lingguang-editor, .lingguang-talk, .lingguang-chat-form, .lingguang-ask { --lingguang-edge: 16px; }
+    .lingguang-editor .mw-input { font-size: 20px; }
+    .lingguang-editor .mw-textarea, .lingguang-chat-form .mw-textarea, .lingguang-ask .mw-input { font-size: 16px; }
+    .lingguang-chat-form { .mw-textarea { min-height: 44px; padding-block: 11px; } .mw-btn { min-height: 44px; } }
+    .lingguang-ask { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); > .mw-input { grid-column: 1 / -1; } }
+  }
+`;

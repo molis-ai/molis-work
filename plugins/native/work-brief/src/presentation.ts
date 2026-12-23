@@ -1,13 +1,12 @@
-import { bindPresentationOverviewHandler, pageCaller, pageCursor, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
+import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { bindDirectoryListHandler, bindPresentationOverviewHandler, collectPagesSync, pageCaller, pageCursor, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
 import { bindActionHandler, defineSearchEntriesAction, defineSubjectContextAction, searchText,
   type ActionHandlerBinding, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import { bindPresentationValuesHandler, definePresentationOverviewAction, definePresentationValuesAction,
   type PresentationDeclaration, type PresentationLede, type PresentationValueItem } from "@molis-ai/molis-work-contracts/platform/presentation";
-import { WORK_BRIEF_READ } from "./actions.js";
 import { briefReader, type BriefPorts } from "./briefs.js";
-import { workBriefErrors } from "./error.js";
-import { BRIEF_KIND, WORK_BRIEF_PLUGIN_ID } from "./identity.js";
-import { briefSubjectKey, type BriefRecord, type BriefVersion } from "./model.js";
+import { BRIEF_KIND, WORK_BRIEF_PLUGIN_ID, briefSubjectKey, type BriefRecord, type BriefVersion } from "./model.js";
+import { WORK_BRIEF_READ, workBriefActions, workBriefErrors } from "./store.js";
 
 const values = definePresentationValuesAction("work-brief.presentation.values", [BRIEF_KIND], "简报显示字段", [...WORK_BRIEF_READ]);
 const overview = definePresentationOverviewAction("work-brief.presentation.overview", "简报首页概况", [...WORK_BRIEF_READ]);
@@ -92,6 +91,20 @@ export function createPresentationHandlers(ports: Pick<BriefPorts, "read" | "dir
         : { key: "work-brief.presentation.summary", args: count("count", total) },
         subjects: topics.map(id => ({ kind: BRIEF_KIND, id })), start: [] };
     })),
+    bindDirectoryListHandler(workBriefActions.directoryList, () => read(store => {
+      const briefs = collectPagesSync(cursor => store.list({ cursor }));
+      // The list pins the home brief. Only that row needs moving to restore date order.
+      const home = briefs[0];
+      if (home?.scope === "home") {
+        briefs.shift();
+        const next = briefs.findIndex(brief => brief.updated_at <= home.updated_at);
+        briefs.splice(next < 0 ? briefs.length : next, 0, home);
+      }
+      return [{ rows: briefs.map(brief => ({
+        id: brief.brief_id, title: brief.title || t.text("work-brief.page.title"), kind: BRIEF_KIND,
+        ...(waitingIn(store.version(brief)) ? { state: "waiting" as const } : {}),
+      })) }];
+    })),
     // Keyset over the library by id; the caller sees only the SDK's sealed position.
     bindActionHandler(entries, (input, caller) => read(store => {
       const cursor = pageCursor(["text"], pageCaller(caller), ["work-brief.search.entries"]);
@@ -103,7 +116,7 @@ export function createPresentationHandlers(ports: Pick<BriefPorts, "read" | "dir
     bindActionHandler(subject, async (input, caller) => {
       const stored = read(store => {
         const brief = store.find(input.subject_id);
-        if (!brief) throw workBriefErrors.not_found("这份简报已不存在", { brief_id: input.subject_id });
+        if (!brief) throw workBriefErrors.not_found("Brief not found", { key: "work-brief.error.not-found" }, { brief_id: input.subject_id });
         return { brief, version: store.version(brief) };
       });
       const visible = stored.version ? (await briefReader(ports.directory(), stored.version))(stored.version) : null;

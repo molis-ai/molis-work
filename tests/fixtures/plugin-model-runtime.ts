@@ -82,7 +82,7 @@ export async function modelRuntimeFixture(t: TestContext, format: "openai-chat-c
       directoryMode: (await stat(image.root_path)).mode & 0o777 });
     try {
       const result = await actual(input);
-      receipts.push({ run_ref: result.run_ref, state: result.state, configuredModel: result.configuredModel, reportedModels: result.reportedModels, usage: result.usage });
+      receipts.push({ run_ref: result.run_ref, state: result.state, configuredModel: result.configuredModel, reportedModels: result.reportedModels, usage: result.usage, attempts: result.attempts });
       return result;
     } catch (error) { if (error instanceof PrologueInferenceError && error.execution) receipts.push(error.execution); throw error; }
   });

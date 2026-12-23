@@ -1,5 +1,7 @@
-import { supplementContext, supplementIdentity, type SupplementContext } from "../supplement-context.js";
-import { projectInputReceipts, type InputReceipt, type ModelEvent, type SteerWithdrawal } from "@prologue/sdk";
+import { supplementContext, supplementIdentity, type SupplementContext } from "../material-instructions.js";
+import { projectInputReceipts, type InputReceipt, type ModelEvent, type QueuedInput, type SteerWithdrawal } from "@prologue/sdk";
+import type { PrologueEvent } from "./prologue-stream.js";
+import type { SessionIndexStore } from "./prologue-session-index.js";
 import type { AgentRunRef, AgentTurnView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentInputSend, AgentInputsPort, AgentInputWithdrawal, AgentSteerReceipt, AgentTurnSteer } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import { agentErrors } from "../errors.js";
@@ -18,6 +20,32 @@ import { agentErrors } from "../errors.js";
 /** The ledger events `projectInputReceipts` reads; the rest never change a receipt. */
 const INPUT_EVENTS = new Set(["prompt", "steer-applied", "steer-read", "steer-withdrawn", "awaiting-input",
   "pending-settled", "pending-expired", "pending-cancelled", "completed", "failed", "cancelled", "tripped"]);
+
+/** What people see of an input the Host gave the model: words of theirs or of a page, or which note it was with its facts and no text. */
+export type ShownHostInput = Pick<AgentTurnView, "text" | "notice" | "reminder" | "other_session">;
+
+/**
+ * The model's wording, its fenced data and the ids in it are for the model only (specs/conversation-execution-ui §8.4). People get the
+ * person's own words the Host sent on, words a page wrote for them, or which note it was and its facts; an input nothing was kept
+ * for only leaves that there was one. Decided by the Host's record of the input, joined by its key and exact text, never by reading
+ * the wording (decision 90).
+ */
+export function shownHostInput(input: Pick<QueuedInput, "text" | "key" | "original">, record?: (identity: string) => SupplementContext | undefined): ShownHostInput {
+  if (input.original) return { text: input.original.text };
+  const kept = input.key ? record?.(supplementIdentity(input.key, input.text)) : undefined;
+  if (kept?.reminder) return { text: "", notice: "execution-reminder", reminder: structuredClone(kept.reminder) };
+  if (kept?.note) return { text: "", ...structuredClone(kept.note) };
+  return kept?.relayed === undefined ? { text: "", notice: "host-note" } : { text: kept.relayed };
+}
+
+/** An event of the runtime's as every record of the round keeps it, live or read back: the wording of a Host input goes no further than here. */
+export function projectHostInput(index: Pick<SessionIndexStore, "supplement">, session: string, event: PrologueEvent): PrologueEvent {
+  if (event.type !== "prompt") return event;
+  const prompt = event as Extract<PrologueEvent, { type: "prompt" }>;
+  if (prompt.role !== "user" || prompt.source !== "app") return event;
+  const shown = shownHostInput(prompt, identity => index.supplement(session, identity));
+  return { ...prompt, text: shown.text, shown };
+}
 
 /** The part of the run projection these facts touch. */
 interface InputLedger {
@@ -74,7 +102,7 @@ export function closeInputs(state: InputLedger): void {
 }
 
 /** A supplement as the runtime takes it; `app` is the Host speaking, never the person. */
-export interface SteerInput { original?: import("@prologue/sdk").InputOriginal; text: string; source?: "person" | "app"; key?: string; interrupt?: boolean; about?: string }
+interface SteerInput { original?: import("@prologue/sdk").InputOriginal; text: string; source?: "person" | "app"; key?: string; interrupt?: boolean; about?: string }
 /** The session's own queue: what waits there for the next round, under the same keys the round's supplements use. */
 type QueueInput = (input: Omit<SteerInput, "interrupt">) => Promise<{ inputId: string; replayed: boolean }>;
 /** A live round's supplements: hand one over, or take back one it has not put in the context; a restored round has no withdraw. */
@@ -89,13 +117,15 @@ const codeOf = (error: unknown) => (error as { code?: unknown } | null)?.code;
  * Host's read and the runtime taking it (`RUN_NOT_RUNNING`), it waits in the session under the same key — so one the round
  * did take is answered with its own id and never lands twice (specs/ai-input-receipts §7). Nothing starts a round here.
  */
-export async function deliverSteer(input: AgentInputSend, ended: boolean, steer: (input: SteerInput) => Promise<{ steerId: string; replayed: boolean }>,
+async function deliverSteer(input: AgentInputSend, ended: boolean, steer: (input: SteerInput) => Promise<{ steerId: string; replayed: boolean }>,
   queue: QueueInput | undefined, beforeQueue?: () => void): Promise<AgentSteerReceipt> {
   const one = { ...(input.original ? { original: { ...input.original } } : {}), text: input.text, ...(input.source === "host" ? { source: "app" as const } : {}), ...(input.key ? { key: input.key } : {}), ...(input.about ? { about: input.about } : {}) };
-  if (input.require_running && input.mode === "after-run") throw agentErrors.control_failed("A running-only input cannot be queued for a later run");
+  if (input.require_running && input.mode === "after-run") throw agentErrors.control_failed("A running-only input cannot be queued for a later run", { key: "common.error.internal" });
   const keep = async (): Promise<AgentSteerReceipt> => {
-    if (input.require_running) throw agentErrors.control_failed("The selected run ended; choose to continue the subtask explicitly");
-    if (!queue) throw agentErrors.capability_unavailable(ended ? "这一轮已经结束，当前运行时不能把补充留到下一轮" : "当前运行时不能把补充留到下一轮");
+    if (input.require_running) throw agentErrors.control_failed("The selected run ended before the follow-up", { key: "workbench.agent-host.error.subtask-ended" });
+    if (!queue) throw ended
+      ? agentErrors.capability_unavailable("The round ended without a follow-up queue", { key: "workbench.agent-host.error.input-ended" })
+      : agentErrors.capability_unavailable("No follow-up queue is available", { key: "workbench.agent-host.error.input-no-queue" });
     beforeQueue?.();
     const kept = await queue(one);
     return { input_id: kept.inputId, replayed: kept.replayed, delivered: "queued" };
@@ -123,18 +153,18 @@ interface LiveRound { ended: boolean; control: RoundInputs; turns: readonly Agen
 async function withdrawInput(inputId: string, live: LiveRound, queue: ((inputId: string) => Promise<void>) | undefined, beforeWithdraw?: () => void): Promise<AgentInputWithdrawal> {
   const held = live.turns.find(turn => turn.steer?.id === inputId)?.steer?.state;
   if (held === "withdrawn") return { input_id: inputId, from: "run" };
-  if (held === "read" || (!live.ended && held === "applied")) throw agentErrors.input_applied("这条补充已经放进上下文，撤不回了；要改口可以发一条纠正");
+  if (held === "read" || (!live.ended && held === "applied")) throw agentErrors.input_applied("The follow-up has already been applied", { key: "workbench.agent-host.error.input-applied" });
   if (!live.ended && live.control.withdrawSteer) {
     beforeWithdraw?.();
     const { outcome } = await live.control.withdrawSteer(inputId);
     if (outcome === "withdrawn") return { input_id: inputId, from: "run" };
-    if (outcome === "already-applied") throw agentErrors.input_applied("这条补充已经放进上下文，撤不回了；要改口可以发一条纠正");
+    if (outcome === "already-applied") throw agentErrors.input_applied("The follow-up has already been applied", { key: "workbench.agent-host.error.input-applied" });
     // `not-found`: the round does not hold it (it ended, or the supplement went straight to the session); the session's queue answers.
   }
-  if (!queue) throw agentErrors.capability_unavailable("当前运行时不能撤回排在会话里的补充");
+  if (!queue) throw agentErrors.capability_unavailable("Queued input withdrawal is unavailable", { key: "workbench.agent-host.error.input-withdraw-unavailable" });
   beforeWithdraw?.();
   try { await queue(inputId); return { input_id: inputId, from: "queued" }; } catch (error) {
-    if (codeOf(error) === "SESSION_INPUT_NOT_QUEUED") throw agentErrors.input_not_queued("这条补充已经不在等着：它被带进了一轮，或会话里没有这一条");
+    if (codeOf(error) === "SESSION_INPUT_NOT_QUEUED") throw agentErrors.input_not_queued("Follow-up not found in the queue", { key: "workbench.agent-host.error.input-not-queued" });
     throw error;
   }
 }
@@ -148,7 +178,7 @@ export function inputsPort(round: (run: AgentRunRef) => Promise<LiveRound>, queu
       input = structuredClone(input);
       const live = await round(run), keep = queue();
       if (facts) {
-        if (!stage || !input.key) throw agentErrors.capability_unavailable("当前运行时不能保留这条补充的来源");
+        if (!stage || !input.key) throw agentErrors.capability_unavailable("Cannot stage the follow-up source", { key: "common.error.invalid" });
         beforeQueue?.();
         await stage(run.session_id, supplementIdentity(input.key, input.text), facts, beforeQueue);
       }

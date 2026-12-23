@@ -1,10 +1,8 @@
 import type { PluginWorkbenchRegistration, PluginRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
-import { jellyManifest, JELLY_CLIENT_FACTORY_SCRIPT, JELLY_STYLES, jellyUiContribution, createJellyPlugin } from "./index.js";
+import { RECURRENCE_EDITOR_STYLES } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { jellyManifest, JELLY_STYLES, jellyUiContribution, createJellyPlugin } from "./index.js";
 
-/**
- * This plugin's entry in the built-in catalog (W5-02). `node scripts/generate-plugin-registry.mjs` lists it in
- * apps/workbench/src/builtin-plugins.ts; change the entry here, then regenerate.
- */
+/** Build input for this package. The application loads its installed files. */
 export const registration: PluginRegistration = {
   manifest: jellyManifest,
   create: createJellyPlugin,
@@ -16,6 +14,6 @@ export const registration: PluginRegistration = {
 export const workbench: PluginWorkbenchRegistration = {
   order: 3,
   contributions: [jellyUiContribution],
-  stylesheet: JELLY_STYLES,
-  clientFactory: JELLY_CLIENT_FACTORY_SCRIPT,
+  stylesheet: RECURRENCE_EDITOR_STYLES + JELLY_STYLES,
+  clientFactory: new URL("./client.mjs", import.meta.url),
 };

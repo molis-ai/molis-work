@@ -1,17 +1,12 @@
 import fs from "node:fs";
 import { capability, subjectKeyOf, type PermissionCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { homePermissionServiceFor } from "../permission-host.js";
-import { tierOf } from "./app-tiers.js";
+import { computerErrors, tierOf, type ComputerSettingsView } from "@molis-ai/molis-work-service-computer";
 
 /**
  * The person's settings for the Assistant's use of this Mac (specs/computer-use + Decision 70),
  * stored solely in UnifiedPermissionService (`permission_grants`) per Home (zero legacy migration:
- * leftover `computer/settings.json` files are ignored so revoked grants cannot resurrect across restarts, C-09):
- *
- * - `enabled`: the master switch (`operate:computer`), **off by default** — requires an explicit allow in UPS.
- * - `forbidden`: apps the person added to the C-07 forbidden tier (`desktop_app:<bundleId>` + `operate:surface` deny).
- *   Built-in C-07 forbidden apps are enforced by `app-tiers.ts` and can never be taken away or allowed.
- * - `allowedAppIds`: ordinary apps permanently allowed by the person (`desktop_app:<bundleId>` + `operate:surface` allow).
+ * leftover `computer/settings.json` files are ignored so revoked grants cannot resurrect across restarts, C-09).
  */
 interface ComputerForbiddenApp { readonly bundle_id: string; readonly name: string; readonly at: string }
 
@@ -21,7 +16,7 @@ const ASSISTANT_SUBJECT = subjectKeyOf({ kind: "assistant" });
 const DESKTOP_SUBJECT_PREFIX = "desktop_app:";
 const BUNDLE_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9.-]{0,199}$/u;
 
-export class ComputerSettings {
+export class ComputerSettings implements ComputerSettingsView {
   private readonly homeDirectory: string;
 
   constructor(homeDirectory: string) {
@@ -80,7 +75,7 @@ export class ComputerSettings {
   }
 
   forbid(app: { readonly bundle_id: string; readonly name: string }): readonly ComputerForbiddenApp[] {
-    if (!BUNDLE_ID_PATTERN.test(app.bundle_id)) throw new Error("应用标识不对");
+    if (!BUNDLE_ID_PATTERN.test(app.bundle_id)) throw computerErrors.invalid("Invalid app bundle id", { key: "common.error.invalid" });
     const name = app.name.slice(0, 120);
     // C-07/C-09: storing explicit deny atomically removes any lasting allow for this desktop app and fires onRevoked.
     this.service().applySync(PERSON_CALLER, [{

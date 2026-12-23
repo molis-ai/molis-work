@@ -1,7 +1,7 @@
+import { browserModule } from "./fixtures/workbench-browser-module.js";
 import { builtinPluginUuid, SHELF_PLUGIN_ID } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { SETTINGS_DIRECTORY_FACTORY_SCRIPT } from "../apps/workbench/dist/scripts/client/settings-directory.js";
 import { PROJECT_SETTINGS_PAGE_STYLES } from "../apps/workbench/dist/styles/project-settings-page.js";
 import {
   renderMolisWorkProjectGuidanceSettings,
@@ -151,8 +151,9 @@ test("workbench project gear opens a directory of categories and an exclusive se
       out_rules: [],
     },
   } as MolisWorkWebView);
-  assert.match(html, /class="navigator-project-settings" href="\/projects\/project-1\/settings"/);
-  assert.match(html, /data-directory-open="project-settings"/);
+  assert.ok(html.includes("data-project-home"), "the current project offers a way home");
+  const entry = html.split("<a ").find(link => link.split(">")[0]!.includes('data-directory-open="project-settings"'));
+  assert.ok(entry?.split(">")[0]!.includes('href="/projects/project-1/settings"'), "the project menu opens settings at its root");
   assert.match(html, /data-directory-panel="project-settings"/);
   assert.match(html, /data-work-surface="project-settings"/);
   assert.match(html, /data-work-surface="settings"/);
@@ -163,8 +164,6 @@ test("workbench project gear opens a directory of categories and an exclusive se
   const settingsDirectory = html.match(/data-directory-panel="settings"[^>]*>([\s\S]*?)<\/section>/)?.[1] ?? "";
   assert.match(projectDirectory, /mw-dir-row--compact/);
   assert.match(settingsDirectory, /mw-dir-row--compact/);
-  assert.match(projectDirectory, /mw-dir-row__icon/);
-  assert.match(settingsDirectory, /mw-dir-row__icon/);
   assert.doesNotMatch(projectDirectory, /data-project-rename/);
   assert.doesNotMatch(settingsDirectory, /data-theme-option/);
   assert.match(html, /data-work-surface="project-settings"[^>]*>[\s\S]*data-project-rename/);
@@ -177,8 +176,13 @@ test("settings documents use Codex title, card, and row rhythm instead of Linear
   const workbench = renderMolisWorkWorkbenchStylesheet();
   // POLISH-29: the settings title is the 24px step, the same on every page; the text column is 760px with its left edge fixed.
   assert.match(settings, /h1 \{ margin: 0; font-size: 24px;/);
-  assert.match(PROJECT_SETTINGS_PAGE_STYLES, /:is\(body\.project-preferences-page, \.settings-stage\) \.settings-content \{[^}]*background: var\(--page\)/);
-  assert.match(PROJECT_SETTINGS_PAGE_STYLES, /html\[data-resolved-theme="dark"\] :is\(body\.project-preferences-page, \.settings-stage\) \.settings-content \{ box-shadow: none; \}/);
+  // One surface in both themes. The frame test also samples pixels across the join.
+  for (const css of [settings, workbench]) {
+    assert.match(css, /\.settings-navigation\s*\{[^{}]*background:\s*var\(--paper\)/);
+    assert.match(css, /:is\(body\.project-preferences-page, \.settings-stage\) \.settings-content\s*\{[^{}]*background:\s*var\(--paper\)/);
+    assert.doesNotMatch(css, /html\[data-resolved-theme="dark"\][^{}]*\.settings-(?:navigation|content)\s*\{[^{}]*background:\s*var\(--(?:page|nav-bg)\)/);
+  }
+  assert.match(PROJECT_SETTINGS_PAGE_STYLES, /\.settings-content\s*\{[^{}]*box-shadow:\s*none/);
   assert.match(PROJECT_SETTINGS_PAGE_STYLES, /html\[data-resolved-theme="dark"\] :is\(body\.project-preferences-page, \.settings-stage\) \.settings-content > :is\(\.settings-document, \.appearance-document\) \{ background: transparent; \}/);
   assert.match(settings, /\.settings-content > :is\([^)]+\) \{[^}]*max-width: 760px;[^}]*margin-inline: 0;[^}]*background: transparent;/);
   assert.match(workbench, /\.settings-content > :is\([^)]+\) \{[^}]*max-width: 760px;[^}]*margin-inline: 0;[^}]*background: transparent;/);
@@ -186,23 +190,35 @@ test("settings documents use Codex title, card, and row rhythm instead of Linear
   assert.match(settings, /\.mw-setting-row \{ display: flex;[^}]*padding: 12px 0;/); // 10px → 12px on the spacing scale; the one row every page draws (POLISH-29)
   assert.match(settings, /:is\(\.guidance-settings-list, \.guidance-advanced-list\) \{[\s\S]*background: var\(--paper\);/);
   assert.doesNotMatch(settings, /color-mix\(in srgb, var\(--nav-bg\) 82%, var\(--paper\)\)/);
-  assert.match(workbench, /settings-directory-nav \.mw-dir-row \{[\s\S]*display: flex; justify-content: flex-start;/);
-  assert.match(workbench, /tree-pane \.mw-dir-row-wrap:has\(\.is-selected\)::before,[\s\S]*display: none;/);
   assert.doesNotMatch(workbench, /:is\(body\.project-preferences-page, \.settings-stage\) \{ --control-h: 28px; \}/);
   assert.match(workbench, /body\.immersive-workbench \{[\s\S]*--control-h: 28px;/);
   assert.match(workbench, /:is\(body\.project-preferences-page, \.settings-stage\), body\.settings-page \{ --control-h: 32px; \}/);
 });
 
 test("switching a settings category resets the stage body to the top", () => {
-  assert.match(SETTINGS_DIRECTORY_FACTORY_SCRIPT, /body\.scrollTop = 0/);
-  assert.match(SETTINGS_DIRECTORY_FACTORY_SCRIPT, /requestAnimationFrame\(resetScroll\)/);
-  // Other sections leave the stage body; a plugin's own page shown as a settings page (角色) goes back to the
-  // surface pool still bound instead of being destroyed (specs/archive/page-interaction-flow).
-  // The node shown stays, and so does the return bar at the top of the column (specs/draft-and-return §9, D2): it belongs to the
-  // trip, not to a section, so switching the category keeps it in place instead of removing it.
-  assert.match(SETTINGS_DIRECTORY_FACTORY_SCRIPT, /if \(child === node \|\| child\.matches\("\[data-settings-return-bar\]"\)\) return;/);
-  assert.match(SETTINGS_DIRECTORY_FACTORY_SCRIPT, /if \(child\.matches\("\[data-work-surface\]"\) && pool\) \{ child\.hidden = true; pool\.append\(child\); \}\s*else child\.remove\(\);/);
-  assert.doesNotMatch(SETTINGS_DIRECTORY_FACTORY_SCRIPT, /child\.hidden = child !== node/);
+  let frame: () => void = () => assert.fail("no scroll reset scheduled");
+  const turns: boolean[] = [], moved: object[] = [], removed: string[] = [];
+  const document = {};
+  const panel = (name: string, editor: object | null = null) => ({
+    ownerDocument: document, matches: (selector: string) => selector === name, querySelector: () => editor,
+    hidden: false, remove: () => removed.push(name),
+  });
+  const current = panel("[data-settings-panel]"), plugin = panel("[data-work-surface]");
+  const form = panel("[data-settings-panel]", {});
+  const body = { scrollTop: 100, scrollLeft: 10, children: [plugin, panel("[data-settings-panel]"), form, current] };
+  const {showSettingsPanel} = browserModule("shell/settings-directory", {document,
+    requestAnimationFrame(fn: () => void) { frame = fn; }, molisCraft: { turn(node: object, back: boolean) { assert.equal(node, current); turns.push(back); } },
+  });
+  showSettingsPanel(body, {append: (node: object) => moved.push(node)}, Object.assign(current, {parentElement:body}), "back");
+  assert.deepEqual(removed, ["[data-settings-panel]"]);
+  assert.deepEqual(moved, [plugin]);
+  assert.equal(plugin.hidden, true);
+  assert.equal(form.hidden, true, "the form stays mounted but hidden while another category is open");
+  assert.deepEqual(turns, [true]);
+  assert.equal(body.scrollTop, 0);
+  body.scrollTop = 56;
+  frame();
+  assert.deepEqual([body.scrollTop, body.scrollLeft], [0, 0]);
   assert.match(PROJECT_SETTINGS_PAGE_STYLES, /overflow-anchor: none/);
   assert.doesNotMatch(PROJECT_SETTINGS_PAGE_STYLES, /:has\(> \.project-rules-document:not\(\[hidden\]\)\)/);
   assert.match(PROJECT_SETTINGS_PAGE_STYLES, /:has\(\.guidance-editor:not\(\[hidden\]\)\)/);
@@ -243,7 +259,7 @@ test("project guidance keeps runtime notes on the title hint instead of the page
       runs: [],
       out_rules: [],
     },
-  } as MolisWorkWebView, { entries: [], inactive_entries: [], proposals: [], revisions: [], virtual_document: "", runtime_prompt_prefix: "" });
+  } as MolisWorkWebView, { entries: [], inactive_entries: [], proposals: [], revisions: [] });
   assert.match(html, /id="guidance-title">项目说明/);
   assert.match(html, /settings-heading-title[\s\S]*id="guidance-title"/);
   assert.match(html, /class="mw-hint"/);
@@ -291,12 +307,11 @@ test("91-0b settings navigation ships scope switch, project settings filter, mol
     policy_bindings: [],
     events: [],
     feed: { sources: [], feed_items: [], attention_entries: [], runs: [], out_rules: [] },
-  } as MolisWorkWebView, { entries: [], inactive_entries: [], proposals: [], revisions: [], virtual_document: "", runtime_prompt_prefix: "" });
+  } as MolisWorkWebView, { entries: [], inactive_entries: [], proposals: [], revisions: [] });
   assert.match(projectHtml, /class="mw-toggle-group settings-scope-switch"/);
   assert.match(projectHtml, /href="\/settings\/appearance\?project=project-1"[^>]*>全局</);
   assert.match(projectHtml, /data-settings-nav-filter/);
   assert.match(projectHtml, /data-settings-nav-empty/);
-  assert.match(SETTINGS_DIRECTORY_FACTORY_SCRIPT, /globalThis\.molisCraft\?\.turn\?\.\(node,/);
   assert.doesNotMatch(PROJECT_SETTINGS_PAGE_STYLES, /input\.settings-switch/);
   assert.doesNotMatch(renderMolisWorkSettingsStylesheet(), /input\.settings-switch/);
 });

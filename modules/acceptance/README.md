@@ -1,46 +1,44 @@
-# 要求、证据与认可
+# Requirements, evidence and acceptance
 
-把一件工作要满足的各项要求挂到任何插件的对象上（助理的后台任务、待办、Goal……），记下每次交付的确切版本、每项要求的核对报告与客观证据引用、以及用户本人的认可或退回，并从这些记录现算每项此刻的状态。本包是平台中立能力，不认识 Goals；没有 Goals 的项目照样完整可用（[主动助理](../../specs/proactive-assistant/spec.md) §7.3.1；[授权需求书](../../specs/agent-approval/spec.md) §3.5）。
+Attaches the requirements a piece of work must meet to an object of any plugin (an assistant's background task, a to-do, a Goal, ...). It records the exact version of each delivery, the check report and objective evidence references for each requirement, and the person's own acceptance or return. From these records it computes the current state of each item. This package is a platform-neutral capability and does not know Goals; a project without Goals is still fully usable ([proactive assistant](../../specs/proactive-assistant/spec.md) §7.3.1; [authorization requirements](../../specs/agent-approval/spec.md) §3.5).
 
-包名：`@molis-ai/molis-work-module-acceptance`。由 Host 装配成 `system.acceptance` 的六个动作：`acceptance.requirements.set`、`acceptance.deliveries.record`、`acceptance.reports.submit`、`acceptance.read`、`acceptance.review`、`acceptance.decide`。`acceptance.read` 一次读取调用方指定的 `subjects` 并按原序返回 `views`；`acceptance.decide` 声明 `requires_trusted_decision: true`，由受保护可信决定入口（Web、CLI、管理 MCP）经 `acceptance.review` 冻结审查快照后，在项目库同一事务内写入逐项决定与不可变的 `ProjectTrustedDecision`。
+Package name: `@molis-ai/molis-work-module-acceptance`. The Host assembles it into the six actions of `system.acceptance`: `acceptance.requirements.set`, `acceptance.deliveries.record`, `acceptance.reports.submit`, `acceptance.read`, `acceptance.review`, `acceptance.decide`. `acceptance.read` reads the `subjects` the caller names in one call and returns `views` in the original order. `acceptance.decide` declares `requires_trusted_decision: true`. A protected trusted-decision entry point (Web, CLI, admin MCP) freezes the review snapshot through `acceptance.review`, then writes the per-item decisions and an immutable `ProjectTrustedDecision` in the same transaction of the project database.
 
-## 验收证据不分档原则
+## Acceptance evidence has no grades
 
-**验收证据不分档，由人结合上下文认可。** 平台不再设 `self_reported` / `peer_reviewed` / `machine_checked` 三档可信等级或由 `weigh()` 自动定级拒收，而是如实记录并展示三项客观事实：
+**Acceptance evidence has no grades; the person accepts it with its context in view.** The platform no longer has the three trust levels `self_reported` / `peer_reviewed` / `machine_checked`, and `weigh()` no longer rates evidence automatically or rejects it. It records and shows three objective facts as they are:
 
-1. **谁报的**（报告方身份与来源会话）；
-2. **跑了什么**（核对方式、引用的命令回执或成果版本）；
-3. **结果如何**（通过/未通过的客观结果、命令退出码或观测到的缺口）。
+1. **Who reported** (the reporter's identity and source session);
+2. **What was run** (the check method, the command receipt or artifact version cited);
+3. **What the result was** (the objective pass/fail result, the command exit code or the gap observed).
 
-所有合法提交的报告均按客观事实保留并呈现给本人；认可或退回的最终裁决权始终归用户本人。
+Every validly submitted report is kept and shown to the person according to these objective facts. The final say on accepting or returning always belongs to the person.
 
-## 一次典型调用
+## A typical call
 
-助理将任务交给后台执行时，通过 `acceptance.requirements.set` 挂上逐项要求（可标明需本人认可的项）。任务交回第 3 版时用 `acceptance.deliveries.record` 记下交付版本与来源轮次；随后通过 `acceptance.reports.submit` 如实记录每项要求的核对报告、执行检查与证据引用。
+When the assistant hands a task to background execution, it attaches the item-by-item requirements through `acceptance.requirements.set` (items that need the person's acceptance can be marked). When the task comes back as version 3, `acceptance.deliveries.record` records the delivered version and the source turn. Then `acceptance.reports.submit` records, as they are, each requirement's check report, the checks that were run and the evidence references.
 
-用户在要求栏中认可或退回各项（可附原因）：页面把本次选择连同所见要求版本和交付版本交给 `acceptance.decide`；若任一项在显示后发生变更，整次决定不生效。返工交回第 4 版时标明改动项：未动项沿用此前核验与认可，改动项回到「待核、待定」。
+The person accepts or returns each item in the requirements column (a reason may be added). The page hands this choice, together with the requirement version and delivery version it showed, to `acceptance.decide`. If any item changed after it was shown, the whole decision does not take effect. When rework comes back as version 4 and marks the items that changed, untouched items keep their earlier checks and acceptance, and changed items go back to “to check, undecided”.
 
-## 插件和页面怎样用
+## How plugins and pages use it
 
-- **插件给自己的对象挂要求**：在 Manifest 权限中声明 `acceptance:report`（读回状态再加 `acceptance:read`），通过动作服务调用 `acceptance.requirements.set`、`acceptance.deliveries.record`、`acceptance.reports.submit`，`subject` 填 `{ provider_id, subject: { kind, id } }`。认可与退回仅限本人，`acceptance.decide` 不对插件开放。
-- **助理的后台任务**：助理交办时随 `delegate-work` 写入要求，任务通过 `report-delivery` 交回；宿主将对象固定为任务自身（`system.assistant.rules` 的 `assistant_work`），模型无法指向他人对象（`S-assistant-delivery-own-object`）。实现见 `apps/local-host/src/assistant/assistant-delegation.ts`，验证见 `tests/assistant-delegation-acceptance.test.ts`。
-- **工作台页面**：事件卡概况与要求栏走受保护本人入口 `/api/acceptance/{read,decide,requirements}`（`apps/local-host/src/acceptance-http.ts`），绘制见 `apps/workbench/src/work-acceptance-parts.ts`，行为见 [事项线需求书](../../specs/work-line/spec.md) §6.5。
+- **A plugin attaches requirements to its own objects**: declare `acceptance:report` in the Manifest permissions (add `acceptance:read` to read the state back), then call `acceptance.requirements.set`, `acceptance.deliveries.record` and `acceptance.reports.submit` through the action service, with `subject` set to `{ provider_id, subject: { kind, id } }`. Accepting and returning are for the person only; `acceptance.decide` is not open to plugins.
+- **The assistant's background tasks**: when the assistant delegates, it writes the requirements along with `delegate-work`, and the task hands in through `report-delivery`. The Host fixes the object to the task itself (`assistant_work` in `system.assistant.rules`), so the model cannot point at anyone else's object (`S-assistant-delivery-own-object`). The implementation is in `apps/local-host/src/assistant/assistant-delegation.ts` and the verification in `tests/assistant-delegation-acceptance.test.ts`.
+- **Workbench pages**: the event card overview and the requirements column go through the protected person-only entry `/api/acceptance/{read,decide,requirements}` (`apps/local-host/src/acceptance-http.ts`). Drawing is in `apps/workbench/src/work-acceptance-parts.ts`, and behavior is in the [work line requirements](../../specs/work-line/spec.md) §6.5.
 
-## 从哪里读代码
+## Where to read the code
 
-| 文件 | 用途 |
+| File | Purpose |
 | --- | --- |
-| [src/schema.ts](src/schema.ts) | 项目库中平台认可的五张表：对象、要求版本、交付、报告、决定（业务表只追加） |
-| [src/store.ts](src/store.ts) | 追加与读取实现（不对外导出）；记录随项目库一起删除 |
-| [src/state.ts](src/state.ts) | `acceptanceView`：从记录现算每项要求的状态、各轮报告事实与进度（纯函数） |
-| [src/service.ts](src/service.ts) | 操作规则与证据事实记录；调用方身份由 Host 注入（`AcceptanceCaller`）；`openAcceptance` 为公开入口 |
-| [src/replica.ts](src/replica.ts) | 跨设备同步：按对象键同步，要求与交付单调前进（分叉即冲突由本人裁决），报告与决定取并集 |
+| [src/index.ts](src/index.ts) | Public entry, operation rules, evidence fact records, and `openAcceptance` (`AcceptanceCaller` is injected by the Host) |
+| [src/store.ts](src/store.ts) | Append and read implementation (not exported) and `acceptanceView`, which computes each requirement's state, turn facts and progress (a pure function) |
+| [src/replica.ts](src/replica.ts) | The five append-only platform acceptance tables in the project database and cross-device sync (requirements and deliveries move forward; reports and decisions take the union) |
 
-合同位于 `@molis-ai/molis-work-contracts/modules/acceptance`；Host 装配位于 `apps/local-host/src/acceptance-actions.ts`。Host 在项目库同一事务内先写逐项决定再写 `ProjectTrustedDecision`（`apps/local-host/src/acceptance-library.ts`），视图只将本库具备可信决定记录的决定计为本人认可。
+The contract is in `@molis-ai/molis-work-contracts/modules/acceptance`; the Host assembly is in `apps/local-host/src/acceptance-review.ts`. In the same transaction of the project database, the Host writes the per-item decisions first and then the `ProjectTrustedDecision` (`apps/local-host/src/acceptance-review.ts`). The view counts only a decision that has a trusted decision record in this database as the person's acceptance.
 
-## 本地开发
+## Local development
 
-在仓库根目录执行（Node.js 24+ 与 pnpm）：
+Run in the repository root (Node.js 24+ and pnpm):
 
 ```bash
 pnpm --filter @molis-ai/molis-work-module-acceptance typecheck
@@ -48,17 +46,17 @@ pnpm --filter @molis-ai/molis-work-module-acceptance build
 node scripts/run-tests.mjs tests/acceptance-requirements.test.ts tests/security-invariants-acceptance.test.ts
 ```
 
-## 开发要求
+## Development requirements
 
-- 负责：对象要求及其版本、交付版本与改动范围、核对报告的客观事实记录（谁报的、跑了什么、结果如何与证据引用）、用户本人的认可与退回、各轮记录，以及从记录现算视图状态。
-- 不负责：业务对象本身（归对应插件）、证据正文（成果库版本与 Agent Host 命令回执仅存引用，按调用方权限向原主人读取）、界面展示（归工作台）、动作注册与授权（归 Host 装配）。
-- 公开入口：`@molis-ai/molis-work-module-acceptance`（`src/index.ts`，经 `dist` 导出）；合同 `@molis-ai/molis-work-contracts/modules/acceptance`，审查形状沿用 `platform/reviews` 共用合同。
-- 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-plugin-sdk`、`@molis-ai/molis-work-storage`、`@molis-ai/molis-work-sync-journal`。不依赖 Goals、助理或任何插件包。
-- 不变量：
-  - 验收证据不分档：平台不对验收报告做等级分档（不设 `self_reported` / `peer_reviewed` / `machine_checked` 层级门槛或自动降级拒收），如实记录并呈现报告方、所跑检查与客观结果，由本人结合上下文决定认可与否。
-  - 本人受保护决定（`S-acceptance-person-decides`）：只有用户本人经受保护可信决定入口可认可或退回，`acceptance.decide` 绑定 `requires_trusted_decision: true` 与 `acceptance.review`；任何绕过受保护入口的直接调用、Agent、工作流、MCP、插件或转办调用一律拒绝且零写入（`C-05` / `C-09`）。
-  - 同库原子提交：逐项决定与 `ProjectTrustedDecision` 在项目库同一事务内提交，任一失败两边均不落盘，同幂等键重试返回原决定。
-  - 对象主人归属与项目隔离（`S-acceptance-subject-owner`、`C-11`）：`set` 仅限对象提供方、代理宿主或本人；`deliver`、`report`、`read` 须能经对象主人读取动作读到该对象；跨项目不可见。
-  - 交付后变更与只追加历史：交付后仅本人可修改要求并产生新版本，旧核验与认可不自动延续至新要求或已改动项；除对象表外记录只追加、不改写不删除；执行完成、核对报告与本人认可分开计数互不替代。
-- 改动后必跑：`node scripts/run-tests.mjs tests/acceptance-requirements.test.ts tests/security-invariants-acceptance.test.ts`
-- 相关手册：[specs/proactive-assistant/spec.md](../../specs/proactive-assistant/spec.md) §7.3.1、[specs/agent-approval/spec.md](../../specs/agent-approval/spec.md) §3.5、[docs/system/SECURITY-INVARIANTS.md](../../docs/system/SECURITY-INVARIANTS.md)；通用要求见 [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../docs/system/DEVELOPMENT-REQUIREMENTS.md)。
+- Owns: an object's requirements and their versions, delivery versions and the scope of changes, objective fact records of check reports (who reported, what was run, the result and evidence references), the person's own acceptance and return, the records of each turn, and computing the view state from the records.
+- Does not own: the business object itself (owned by the matching plugin), the evidence body (Artifacts library versions and Agent Host command receipts are stored only as references and read from their original owner with the caller's permissions), UI display (owned by the workbench), action registration and grants (owned by Host assembly).
+- Public entry: `@molis-ai/molis-work-module-acceptance` (`src/index.ts`, exported through `dist`); contract `@molis-ai/molis-work-contracts/modules/acceptance`; the review shape reuses the shared contract `platform/reviews`.
+- Depends on: `@molis-ai/molis-work-contracts`, `@molis-ai/molis-work-plugin-sdk`, `@molis-ai/molis-work-storage`, `@molis-ai/molis-work-sync-journal`. It does not depend on Goals, the assistant or any plugin package.
+- Invariants:
+  - Acceptance evidence has no grades: the platform does not grade acceptance reports (there is no `self_reported` / `peer_reviewed` / `machine_checked` threshold or automatic downgrade and rejection). It records and shows the reporter, the checks run and the objective result as they are, and the person decides whether to accept with the context in view.
+  - The person's protected decision (`S-acceptance-person-decides`): only the person, through the protected trusted-decision entry point, can accept or return. `acceptance.decide` is bound to `requires_trusted_decision: true` and `acceptance.review`. Any direct call that bypasses the protected entry point, and any call from an Agent, workflow, MCP, plugin or hand-off, is refused with zero writes (`C-05` / `C-09`).
+  - Atomic commit in the same database: the per-item decisions and the `ProjectTrustedDecision` commit in the same transaction of the project database. If either fails, neither is saved, and a retry with the same idempotency key returns the original decision.
+  - Object owner and project isolation (`S-acceptance-subject-owner`, `C-11`): `set` is limited to the object's provider, the proxy Host or the person. `deliver`, `report` and `read` must be able to read the object through the object owner's read action. Nothing is visible across projects.
+  - Changes after delivery and append-only history: after delivery only the person can change the requirements, which produces a new version. Old checks and acceptance do not carry over automatically to the new requirements or to changed items. Except for the object table, records are append-only and are never rewritten or deleted. Execution done, check reports and the person's acceptance are counted separately and do not replace each other.
+- Run after a change: `node scripts/run-tests.mjs tests/acceptance-requirements.test.ts tests/security-invariants-acceptance.test.ts`
+- Related handbooks: [specs/proactive-assistant/spec.md](../../specs/proactive-assistant/spec.md) §7.3.1, [specs/agent-approval/spec.md](../../specs/agent-approval/spec.md) §3.5, [docs/system/SECURITY-INVARIANTS.md](../../docs/system/SECURITY-INVARIANTS.md); for the general requirements see [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../docs/system/DEVELOPMENT-REQUIREMENTS.md).

@@ -1,37 +1,41 @@
+import { isAgentHostNotice, isAgentPeerNotice } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { ActivityView, ChangeView, PendingQuestion, RunView, TurnView } from "./shapes.js";
 
-type Entry =
-  | { readonly kind: "turn"; readonly value: TurnView; readonly sequence: number }
-  | { readonly kind: "activity"; readonly value: ActivityView; readonly sequence: number }
-  | { readonly kind: "question"; readonly value: PendingQuestion; readonly sequence: number }
-  | { readonly kind: "changes"; readonly value: ChangeView; readonly sequence: number };
-
-/** What a round's conversation is made of, in order: calls that follow each other are one group. */
+/**
+ * What a round's conversation is made of, in order. Its steps are one group, at the place of the first; the words between them stay
+ * where they were said, and so does what the Host told the round or says of it. The model's thinking is a group of its own.
+ */
 export type Group =
   | { readonly kind: "turn"; readonly value: TurnView }
-  | { readonly kind: "activity"; readonly values: ActivityView[]; lastSequence: number }
-  | { readonly kind: "question"; readonly value: PendingQuestion }
-  | { readonly kind: "changes"; readonly value: ChangeView };
+  | { readonly kind: "steps"; readonly values: ActivityView[]; readonly changes: readonly ChangeView[] }
+  | { readonly kind: "thinking"; readonly values: ActivityView[] }
+  | { readonly kind: "question"; readonly value: PendingQuestion };
 
-/** A round's turns, calls, open questions and changes, by the order they happened. */
+const THINKING = "reasoning";
+
+/** A turn this page shows: not the system part, nor the platform's repeat and reminder notices (62-4B-1f), which carry facts this page does not word yet. */
+const shown = (turn: TurnView) => turn.kind !== "system" && (turn.notice === undefined || isAgentPeerNotice(turn.notice) || isAgentHostNotice(turn.notice));
+
 export function groupEntries(run: RunView): Group[] {
-  const entries: Entry[] = [
-    ...run.turns.filter(turn => turn.kind !== "system").map((value, index): Entry => ({ kind: "turn", value, sequence: value.sequence ?? index })),
-    ...run.activity.map((value, index): Entry => ({ kind: "activity", value, sequence: value.sequence ?? run.turns.length + index })),
-    ...(run.awaiting_input || []).map((value, index): Entry => ({ kind: "question", value, sequence: value.sequence ?? run.turns.length + run.activity.length + index })),
-    ...(run.turn_changes || []).map((value): Entry => ({ kind: "changes", value, sequence: value.sequence })),
-  ].sort((a, b) => a.sequence - b.sequence);
-  const groups: Group[] = [];
-  for (const entry of entries) {
-    const previous = groups.at(-1);
-    if (entry.kind === "activity" && previous?.kind === "activity" && previous.lastSequence + 1 === entry.sequence) {
-      previous.values.push(entry.value);
-      previous.lastSequence = entry.sequence;
-    } else if (entry.kind === "activity") {
-      groups.push({ kind: "activity", values: [entry.value], lastSequence: entry.sequence });
-    } else {
-      groups.push(entry);
-    }
-  }
-  return groups;
+  const { turns, activity } = run, asked = turns.length + activity.length;
+  const steps: Extract<Group, { kind: "steps" }> = { kind: "steps", values: [], changes: run.turn_changes ?? [] }, thinking: Extract<Group, { kind: "thinking" }> = { kind: "thinking", values: [] };
+  const entries: Array<{ readonly sequence: number; readonly group: Group }> = [];
+  turns.forEach((value, index) => {
+    const sequence = value.sequence ?? index;
+    if (!shown(value)) return;
+    entries.push({ sequence, group: { kind: "turn", value } });
+  });
+  activity.forEach((value, index) => {
+    const group = value.name === THINKING ? thinking : steps;
+    if (!group.values.length) entries.push({ sequence: value.sequence ?? turns.length + index, group });
+    group.values.push(value);
+  });
+  (run.awaiting_input ?? []).forEach((value, index) => entries.push({ sequence: value.sequence ?? asked + index, group: { kind: "question", value } }));
+  return entries.sort((a, b) => a.sequence - b.sequence).map(entry => entry.group);
+}
+
+/** The reply being written: the round's last event, when that is the model's own words and not a step. */
+export function replyInHand(run: RunView): TurnView | undefined {
+  const reply = [...run.turns].reverse().find(shown), at = (reply && (reply.sequence ?? run.turns.indexOf(reply))) ?? -1;
+  return reply?.kind === "assistant" && run.activity.every((item, index) => (item.sequence ?? run.turns.length + index) < at) ? reply : undefined;
 }

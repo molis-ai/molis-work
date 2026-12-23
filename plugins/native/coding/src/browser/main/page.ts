@@ -1,31 +1,30 @@
-import type { CodingImages } from "./images.js";
+import type { CodingImages } from "./goals.js";
 import type { ComposerHandle, ComposerMention, ScrollFollower } from "@molis-ai/molis-work-plugin-sdk/page-globals";
-import type { codingComposerLabels } from "../../composer-labels.js";
-import { createCodingTimeline } from "../../timeline.js";
-import { createCodingTurnChanges } from "../../turn-changes-client.js";
-import { createCodingCodePaint } from "../../code-paint-client.js";
+import type { codingComposerLabels } from "../../words.js";
+import { createCodingTimeline } from "../../page/timeline.js";
+import { createCodingTurnChanges } from "../../page/turn-changes-client.js";
+import type { createCodingCodePaint } from "./code-paint.js";
 import type { ActionRef } from "../actions.js";
 import type { actionsClient } from "../actions.js";
-import type { CharacterRef } from "../characters.js";
+import type { CharacterRef } from "../composer-model.js";
 import type { ChangesetClient } from "../changeset.js";
-import type { CommandsClient } from "../commands.js";
+import type { CommandsClient } from "../draft.js";
 import type { ComposerModels } from "../composer-model.js";
 import type { CooperationClient } from "../cooperation.js";
-import type { InputEditor } from "../inputs.js";
+import type { InputEditor } from "../draft.js";
 import type { CodingDraft } from "../draft.js";
 import type { InputReceipts } from "../input-receipts.js";
 import type { PlanProgress } from "../plan-progress.js";
 import type { PlansClient } from "../plans.js";
-import type { PlanEntry } from "../shapes.js";
+import type { PlanEntry } from "../dom.js";
 import type { StepReports } from "../steps.js";
-import type { SubagentCards } from "../subagent-cards.js";
 import type { SubagentGroup, SubagentGroups } from "../subagents.js";
-import type { Taskboard } from "../taskboard.js";
-import type { Lifetime, PagePorts, Query, Translate } from "../types.js";
+import type { SubtaskRecord } from "../subagents.js";
+import type { Lifetime, PagePorts, Query, Translate } from "../dom.js";
 import type { UsageMeter } from "../usage-meter.js";
 import type { WriterDirectories } from "../writers.js";
-import type { WriterIntegration } from "../writer-integration.js";
-import type { CodingHost } from "./host.js";
+import type { WriterIntegration } from "../writers.js";
+import type { CodingHost } from "./helpers.js";
 import type {
   ArtifactRow, SessionRecord, GoalChoice, GoalSummary, McpSourceRef, McpToolRef, ProgressView, SkillSelection, ReportOutput, RunView, SessionConfiguration, SessionData, StateRead,
 } from "./shapes.js";
@@ -36,13 +35,18 @@ export interface State {
   SECTION_SHORT: Record<string, string>;
   SESSION_STATE: Record<string, string>;
   actionSelections: Map<string, readonly ActionRef[]>;
-  adoptedConfigurations: Map<string, string | undefined>;
   allRuns: RunView[];
   answeredQuestions: Set<string>;
   artifactRows: ArtifactRow[];
   artifactTicket: number;
-  /** The whole session's board, read when the board is open: the window of rounds alone is not all of it. */
-  boardAll: { id: string; key: string; value: { runs: RunView[]; taskboard_plans: PlanEntry[]; subagents: SubagentGroup[] } | null };
+  /** The task board of the session on show, as the page follows it (board.ts). */
+  board: import("./board.js").BoardFollow | null;
+  /** What the right column waits to hear, and what it already knows. */
+  boardAsk: { readonly request_id: string; readonly known: string } | null;
+  /** The right column shows this conversation's board. */
+  boardBeside: boolean;
+  /** The sessions whose board has been put beside them once. */
+  boardOffered: Set<string>;
   changeItem: string;
   characterSelections: Map<string, CharacterRef | null>;
   characterSkills: Map<string, readonly string[]>;
@@ -56,6 +60,8 @@ export interface State {
   composerDrawn: string;
   /** The composer's own send is on its way: unlike a round started by another button, the person may go on writing. */
   composerSending: boolean;
+  /** Sessions currently sending from the composer, scoped per session so switching sessions never locks another. */
+  composerSendingSessions?: Set<string>;
   configurations: Map<string, Partial<SessionConfiguration> | undefined>;
   creating: boolean;
   creatingCharacterSession: boolean;
@@ -69,6 +75,10 @@ export interface State {
   earlierRuns: RunView[];
   earlierWatch: IntersectionObserver;
   follow: ScrollFollower;
+  /** Runs started from this view before switching sessions: their user opening is never folded (CUI-06). */
+  freshRuns: Set<string>;
+  /** Supplement texts just sent in this view before switching sessions: never folded (CUI-06). */
+  freshSentText: Set<string>;
   generation: number;
   goalChoice: GoalChoice | null;
   goalCursor: string | null;
@@ -85,11 +95,15 @@ export interface State {
   itemTicket: number;
   lastData: SessionData | null;
   lastRun: RunView | null;
-  liveRun: string;
-  liveTicket: number;
+  /** The running round the page follows, or none. */
+  live: import("./read.js").LiveRound | null;
+  /** How many times in a row the stream was cut before it gave anything. */
+  liveCuts: number;
   loading: boolean;
   /** A read was asked for while one was under way: read again after it. */
   readAgain: boolean;
+  /** The read under way, the one asked for during it included. */
+  reading: Promise<import("./read.js").ReadEnd>;
   materialSelections: Map<string, readonly unknown[]>;
   materialTicket: number;
   mcpChoices: McpToolRef[];
@@ -100,6 +114,8 @@ export interface State {
   methodSelections: Map<string, readonly SkillSelection[]>;
   offeredApprovals: Set<string>;
   offsets: Map<string, number>;
+  /** The session the conversation shows the rounds of: "" from choosing another until the first read of that one draws (select.ts). */
+  drawn: string;
   olderPlanEntries: PlanEntry[];
   olderSubagents: SubagentGroup[];
   olderViews: Map<string, RunView>;
@@ -114,6 +130,11 @@ export interface State {
   questionDrafts: Map<string, Record<string, unknown>>;
   queuedInputs: readonly import("@molis-ai/molis-work-contracts/services/agent-inputs").AgentQueuedInput[] | undefined;
   queuedKey: string;
+  /** The records open beside the conversation, and the key of the one on show ("" the conversation itself) (records.ts). */
+  records: import("./records.js").RecordTab[];
+  record: string;
+  /** Where the conversation was being read when a record took its place; null while it followed the newest line. */
+  talkPlace: number | null;
   recovery: boolean;
   recoveryBusy: boolean;
   recoveryKey: string;
@@ -125,9 +146,15 @@ export interface State {
   reportSaving: boolean;
   reportTicket: number;
   reportTrigger: HTMLElement | undefined;
+  /** Tells when a round of the conversation has been laid out (round-heights.ts). */
+  roundSizes: ResizeObserver;
+  /** What the approvals on show were last asked for (run-block.ts). */
+  reviewsOf: string;
   runtimeSessionId: string | null;
-  selectionTask: Promise<void> | undefined;
+  selectionTask: Promise<unknown> | undefined;
   sending: boolean;
+  /** Sessions currently submitting a round or supplement, scoped per session so another session stays interactive. */
+  sendingSessions?: Set<string>;
   sessionOnShow: boolean;
   state: StateRead;
   stateLoaded: boolean;
@@ -147,7 +174,7 @@ export interface WorktreeChoice { readonly worktree_id: string; readonly canonic
 
 /** The pieces the page is made of, each built once when the page mounts. */
 export interface Refs {
-  filesFace: import("./files-face.js").FilesFace;
+  filesFace: import("./results-index.js").FilesFace;
   changeReview: ChangesetClient;
   codeSource: ReturnType<typeof createCodingCodePaint>["source"];
   commandsUi: CommandsClient;
@@ -168,9 +195,7 @@ export interface Refs {
   inputReceipts: InputReceipts;
   integrations: WriterIntegration;
   paintBlock: ReturnType<typeof createCodingCodePaint>["paintBlock"];
-  paintInto: ReturnType<typeof createCodingCodePaint>["paintInto"];
   paintRows: ReturnType<typeof createCodingCodePaint>["paintRows"];
-  pieceNode: ReturnType<typeof createCodingCodePaint>["pieceNode"];
   planProgress: PlanProgress;
   /** What `@` names in the composer: the workspace's files and their definitions (mentions.ts). */
   mentions: (query: string, signal: AbortSignal) => Promise<readonly ComposerMention[]>;
@@ -180,13 +205,37 @@ export interface Refs {
   plans: PlansClient;
   renderCards: ReturnType<typeof actionsClient>["renderCards"];
   stepReports: StepReports;
-  subagentCards: SubagentCards;
   subagents: SubagentGroups;
-  taskboard: Taskboard;
+  /** The subtask whose conversation a record tab shows. */
+  subtaskRecord: SubtaskRecord;
   timeline: ReturnType<typeof createCodingTimeline>;
   turnChanges: ReturnType<typeof createCodingTurnChanges>;
   usageMeter: UsageMeter;
   writerDirectories: WriterDirectories;
+  /** The markers in answers and the list of sources after them (CUI-11). */
+  citations: import("./report.js").Citations;
+  /** Folds tall historical user turns (>300px) with until-found search support (CUI-06 / D-41). */
+  historyFolds: import("./results-index.js").HistoryFolds;
+  /** Late-bound callbacks wired in mount() to keep the browser/main module graph acyclic. */
+  hooks: PageHooks;
+}
+
+export interface PageHooks {
+  mountComposer(page: Page, id: string): void;
+  applyConfiguration(page: Page): void;
+  refreshState(page: Page): Promise<void>;
+  retitle(page: Page, id: string, before: string | undefined, after: string): void;
+  renderRuns(page: Page, runs: readonly RunView[], allRuns: readonly RunView[]): void;
+  drawRecords(page: Page): void;
+  openRecord(page: Page, target: import("./records.js").RecordTarget, title: string, opts?: { readonly task?: string; readonly step?: string }): Promise<void>;
+  showRecord(page: Page, key: string): void;
+  followBoard(page: Page, session: import("./shapes.js").SessionRecord): void;
+  surfaceChanged(page: Page, id: string): void;
+  select(page: Page, id: string): Promise<unknown>;
+  renderQuestions(page: Page, block: HTMLElement, run: RunView): void;
+  stopRound(page: Page): void;
+  openMcp(page: Page): void;
+  promptCommands(page: Page): ReturnType<typeof import("./prompt-commands.js").promptCommands>;
 }
 
 /** What every function of the page is given: the Host's side, the page's markup, its memory and its pieces. */

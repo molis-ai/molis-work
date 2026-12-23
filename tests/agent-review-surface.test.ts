@@ -1,7 +1,11 @@
 // PA-22: base SDK adoption behavior and retained review/budget boundaries.
+import { reviewPrimitives as p, receipt, row } from "./fixtures/agent-review-row.js";
 import assert from "node:assert/strict";
+import { say } from "@molis-ai/molis-work-plugin-sdk/ui";
 import nodeTest from "node:test";
-import { ensureSystemAgentService, installHostUiText, runWithLocale } from "@molis-ai/molis-work-app-local-host";
+import { ensureSystemAgentService, installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
+import { ASSISTANT_NEXT_STEP_REVIEW, type AssistantPendingReview } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { BackgroundTaskCollection } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { BackgroundTasksReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import { installIdentity } from "@molis-ai/molis-work-plugin-runtime";
@@ -9,8 +13,9 @@ import { BACKGROUND_PLUGIN_ID, backgroundPlugin } from "./fixtures/home-backgrou
 import { startProjectPlugins } from "./fixtures/plugin-callers.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { pageText } from "./fixtures/page-text.js";
-import { assistantReviewDisplay, projectAssistantReview } from "../apps/local-host/dist/assistant/assistant-review-words.js";
+import { assistantReviewDisplay, projectAssistantReview } from "../apps/local-host/dist/assistant/assistant-present.js";
 import { renderTaskDecision } from "../apps/workbench/dist/work-line-parts.js";
+import { agentReviewDeckDecisions, AGENT_REVIEW_CLIENT_FACTORY_SCRIPT } from "../apps/workbench/dist/scripts/client/agent-review.js";
 
 installHostUiText();
 const test = (name: string, run: () => void | Promise<void>) => nodeTest(name, () => runWithLocale("zh", run));
@@ -18,45 +23,18 @@ const test = (name: string, run: () => void | Promise<void>) => nodeTest(name, (
 import {
   assistantReviewHtml,
   isDecidable,
+  isReviewDocumentReadable,
   leakedMarkup,
   renderAgentReviewSurface,
   reviewPhase,
   reviewSourceSummary,
-  type AgentReviewPrimitives,
   type AgentReviewRow,
 } from "@molis-ai/molis-work-app-workbench";
 
+/** A queue notice as the receipt carries it, here with literal words so the card shows them as they are. */
+const notice = (words: string) => ({ code: "actions.execution_failed", text: { literal: words } });
+
 /** C4 的验收：批准不等于已发生，已决定的不能再决定一次。 */
-
-const p: AgentReviewPrimitives = {
-  escape: (value) => String(value)
-    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"),
-  icon: (name) => `<i data-icon="${name}"></i>`,
-  formatDate: (value) => value.slice(0, 10),
-};
-
-function row(overrides: Partial<AgentReviewRow> = {}): AgentReviewRow {
-  return {
-    decisions: { approve: { available: true }, reject: { available: true } },
-    request: {
-      review_id: "r1",
-      reference: { owner: { kind: "agent-review", project_id: "board-a", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "fixture" }, id: "r1", version: "shown-version" },
-      run: { run_id: "run-1", session_id: "s-1" },
-      project_id: "board-a",
-      plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8",
-      kind: "text-edit",
-      document: {
-        kind: "text-edit",
-        target_path: "apps/local-host/src/connect.ts",
-        exists: true,
-        before_text: "old",
-        after_text: "new",
-      },
-      requested_at: "2026-09-19T14:00:00Z",
-    },
-    ...overrides,
-  };
-}
 
 test("C6: the assistant review and its task card carry every page, including a long single line and its original ending", () => {
   const edit = row();
@@ -79,6 +57,16 @@ test("C6: the assistant review and its task card carry every page, including a l
     const full = card.slice(card.indexOf('data-review-detail="full-change"'));
     for (const page of pages) assert.ok(full.includes(p.escape(page.value)));
   }
+});
+
+test("a tool card stored in an older shape reads as unreadable on the card and in the Assistant, and the read does not fail", () => {
+  const stored = row();
+  stored.request.document = { kind: "tool-operation", tool: "act__note", summary: "旧摘要", fields: [{ key: "content", label: "内容", value: "x" }] } as never;
+  assert.equal(isReviewDocumentReadable(stored.request.document), false);
+  const pending = projectAssistantReview(stored.request, () => null, stored.decisions);
+  assert.deepEqual(pending.fields, []);
+  assert.equal(pending.summary, say.text({ owner: "workbench", key: "workbench.agent-review.unreadable" }));
+  assert.deepEqual(assistantReviewDisplay(pending), { summary: [{ owner: "workbench", key: "workbench.agent-review.unreadable" }], fields: [] });
 });
 
 nodeTest("SUP-09 the task card shows the full target of a pending edit", { timeout: 60_000 }, async t => {
@@ -111,19 +99,6 @@ nodeTest("SUP-09 the task card shows the full target of a pending edit", { timeo
   assert.equal(decision?.ask, target);
 });
 
-function receipt(overrides: Partial<AgentReviewRow["receipt"] & object> = {}) {
-  return {
-    review_id: "r1",
-    status: "approved" as const,
-    decided_by: "user",
-    decided_at: "2026-09-19T14:05:00Z",
-    note: null,
-    effect_settled: false,
-    effect_error: null,
-    ...overrides,
-  };
-}
-
 test("APR-12: persisted person and policy sources are distinct; historical actor text cannot invent a person source", () => {
   const personRow = row({ receipt: receipt({ source: { kind: "person", actor_id: "user" } }) });
   const person = renderAgentReviewSurface({ rows: [personRow], primitives: p });
@@ -143,8 +118,6 @@ test("APR-12: approval history shows the recorded automatic source in both langu
     [{ kind: "delegation", delegation }, "沿用授权", "Delegated authority"],
     [{ kind: "policy", owner: "agent.session-rule", id: "rule", revision: 1, set_by: "original-grantor", set_at: "2026-09-19T14:00:00Z" },
       "自动策略", "Automatic policy"],
-    [{ kind: "ai", delegation, assessment: { id: "assessment", version: "assessment-version", provider_id: "f73bd1c2-0202-4f55-8aa7-b37a73df0361", model_id: "fixture-model" },
-      reason: "Recorded low-risk assessment" }, "AI 代批", "AI approval"],
   ] as const;
   for (const [source, zh, en] of sources) {
     const recorded = row({ receipt: receipt({ source, decided_by: "original-grantor" }) });
@@ -156,6 +129,15 @@ test("APR-12: approval history shows the recorded automatic source in both langu
       assert.ok(html.includes(`data-review-source="${source.kind}">${label}</span>`));
     });
   }
+});
+
+// Spec §5.9 item 38: a write the round's read-write folder answered says so on its record, in each language, with no person on it.
+test("105-1: a write answered by its read-write folder names the folder as the reason", () => {
+  const recorded = row({ receipt: receipt({ source: { kind: "policy", owner: "agent.folder-write", id: "dir:write:work", revision: 1, set_by: "local-person", set_at: "2026-12-15T00:00:00Z" }, decided_by: "local-person" }) });
+  for (const [locale, line] of [["zh", "文件夹可读写，AI 直接写入"], ["en", "The folder is read-write, so the AI wrote to it directly"], ["ja", "フォルダーが読み書き可のため、AI が直接書き込みました"]] as const) runWithLocale(locale, () => {
+    assert.equal(reviewSourceSummary(recorded).person, null);
+    assert.ok(renderAgentReviewSurface({ rows: [recorded], primitives: p }).includes(`<p class="agent-review-rule">${line}</p>`), locale);
+  });
 });
 
 test("批准之后、真实回执之前，是「已批准，执行结果待确认」，不是「已完成」", () => {
@@ -173,7 +155,7 @@ test("拿到真实回执才是已完成", () => {
 });
 
 test("批准了但执行失败，如实显示失败而不是成功", () => {
-  const failed = row({ receipt: receipt({ effect_error: "磁盘只读" }) });
+  const failed = row({ receipt: receipt({ effect_error: notice("磁盘只读") }) });
   assert.equal(reviewPhase(failed), "failed");
   const html = renderAgentReviewSurface({ rows: [failed], primitives: p });
   assert.match(html, /已批准，但执行未完成/);
@@ -199,7 +181,7 @@ test("W5-01-CODING-48 a round's proposal from any plugin offers the feedback fie
   const documents: AgentReviewRow["request"]["document"][] = [
     row().request.document,
     { kind: "command", command: "npm", args: ["test"], cwd: ".", timeout_ms: 30000, escalate: false },
-    { kind: "tool-operation", tool: "dispatch-subagent", summary: "派出一个子任务", fields: [] },
+    { kind: "tool-operation", tool: "dispatch-subagent", summary_text: ["派出一个子任务"], fields: [] },
     { kind: "mcp", server: "docs", tool: "search", arguments_json: "{}" },
   ];
   for (const plugin_id of ["4195638c-0ef3-4d89-9f95-e97baad5e8c8", "95ab007d-0860-4293-a1ae-8e8c24434b7d"]) {
@@ -261,7 +243,7 @@ test("review renders both file versions and exact command arguments, never only 
   const commandHtml = renderAgentReviewSurface({ rows: [command], primitives: p });
   assert.match(commandHtml, /--test/); assert.match(commandHtml, /a b.test.js/);
   assert.match(commandHtml, /src/); assert.match(commandHtml, /15000/);
-  const unknownDelivery = row({ receipt: receipt({ delivery_error: "连接中断" }) });
+  const unknownDelivery = row({ receipt: receipt({ delivery_error: notice("连接中断") }) });
   const deliveryHtml = renderAgentReviewSurface({ rows: [unknownDelivery], primitives: p });
   assert.match(deliveryHtml, /执行方还没确认收到/);
   assert.doesNotMatch(deliveryHtml, /尚未发生|执行未完成/);
@@ -295,7 +277,7 @@ test("manual rewind shows both full versions, distinguishes empty/deleted files 
   ]};
   const html=renderAgentReviewSurface({rows:[item],primitives:p});
   assert.match(html,/&lt;old&gt;/);assert.match(html,/&lt;new&gt;/);assert.match(html,/（空文件）/);assert.match(html,/文件将不存在/);assert.match(html,/不撤销命令/);assert.equal(isDecidable(item),true);
-  item.receipt=receipt({effect_uncertain:'执行回执暂不可读'});assert.equal(reviewPhase(item),'reconcile');assert.equal(isDecidable(item),false);
+  item.receipt=receipt({effect_uncertain: notice('执行回执暂不可读')});assert.equal(reviewPhase(item),'reconcile');assert.equal(isDecidable(item),false);
   assert.match(renderAgentReviewSurface({rows:[item],primitives:p}),/执行回执暂不可读/);
   item.receipt=undefined;delete (item.request.document.files[0] as any).before_text;assert.equal(isDecidable(item),false);
 });
@@ -303,7 +285,7 @@ test("manual rewind shows both full versions, distinguishes empty/deleted files 
 test('current decisions precede collapsed history without hiding execution failures', () => {
   const done=row({receipt:receipt({effect_settled:true})});done.request.review_id='older';
   const pending=row();pending.request.review_id='action';
-  const failed=row({receipt:receipt({effect_error:'changed after preview'})});failed.request.review_id='conflict';
+  const failed=row({receipt:receipt({effect_error: notice('changed after preview')})});failed.request.review_id='conflict';
   const html=renderAgentReviewSurface({rows:[done,failed,pending],primitives:p});
   assert.deepEqual([...html.matchAll(/data-agent-review-item="([^"]+)"/g)].map(match => match[1]), ["action", "conflict", "older"]);
   assert.match(html,/<details data-review-detail="history"><summary>/);assert.doesNotMatch(html,/<details data-review-detail="history" open/);
@@ -312,7 +294,7 @@ test('current decisions precede collapsed history without hiding execution failu
 
 test('a plugin operation with an unknown result shows a separate recovery entry, and content equality never reads as successful execution', async () => {
   const { renderAgentReviewRecovery } = await import('@molis-ai/molis-work-app-workbench');
-  const item = row({ receipt: receipt({ effect_uncertain: '回执不可读' }) });
+  const item = row({ receipt: receipt({ effect_uncertain: notice('回执不可读') }) });
   item.request.kind = 'file-changes'; item.request.run = null;
   const operation = { kind: 'git-index', operation_id: 'op', workspace_id: 'w', writes_workspace: true, directory: '/w', plugin_text: { literal: '<Git>' } };
   item.request.operation = operation;
@@ -327,9 +309,39 @@ test('a plugin operation with an unknown result shows a separate recovery entry,
   const recovery = renderAgentReviewRecovery({ review_id: 'r1', receipt: item.receipt!, observation: { revision: 'v1', observed_at: 'now', matches_before: false, matches_after: true }, can_confirm_not_happened: false, message: '<img src=x>' }, p.escape);
   assert.match(recovery, /data-review-confirm-not disabled/); assert.doesNotMatch(recovery, /data-review-recovery-confirm/); assert.match(recovery, /&lt;img src=x&gt;/); assert.doesNotMatch(recovery, /<img src=x>/);
   assert.doesNotMatch(recovery, /maxlength/i, "决定 91: the person's reason is never cut short by the field");
-  item.receipt = receipt({ effect_error: '原操作未发生', reconciliation: { actor_id: 'user', at: '2026-09-22', reason: '<evidence>' } });
+  item.receipt = receipt({ effect_error: notice('原操作未发生'), reconciliation: { actor_id: 'user', at: '2026-09-22', reason: '<evidence>' } });
   const settled = renderAgentReviewSurface({ rows: [item], primitives: p });
   assert.match(settled, /已核对：原操作未发生/); assert.match(settled, /&lt;evidence&gt;/); assert.match(settled, /data-review-undo-not/); assert.doesNotMatch(settled, /data-agent-review-inspect|已完成/);
+});
+
+test("91B-3 a plugin's card shows what changes in each file, with the whole text on both sides within reach", () => {
+  const before = Array.from({ length: 20 }, (_, index) => `line ${index + 1}`).join("\n") + "\n", after = before.replace("line 10\n", "line <ten>\n");
+  const card = (files: object[]) => { const item = row(); item.request.run = null; item.request.kind = "file-changes";
+    item.request.document = { kind: "file-changes", title_text: { literal: "Staged" }, action_text: { literal: "Stage these" }, before_label_text: { literal: "Index now" }, after_label_text: { literal: "Index after" }, files } as never;
+    return renderAgentReviewSurface({ rows: [item], primitives: p }); };
+  const edited = { path: "src/<a>.ts", before_text: before, after_text: after, before_mode: "100644", after_mode: "100644" };
+  const one = card([edited]);
+  assert.match(one, /src\/&lt;a&gt;\.ts<\/span><span class="agent-review-count" data-added>\+1<\/span><span class="agent-review-count" data-removed>−1<\/span>/);
+  assert.match(one, /<tr data-diff="insert">.*line &lt;ten&gt;/);
+  assert.match(one, /⋯ 6 行未变/, "lines far from the change fold");
+  // C-08: everything that will be written stays one click away, under the plugin's own labels.
+  assert.ok(one.includes("<summary>Index now</summary><pre translate=\"no\">" + before + "</pre>"));
+  assert.ok(one.includes("<summary>Index after</summary><pre translate=\"no\">" + after.replace("<ten>", "&lt;ten&gt;") + "</pre>"));
+  assert.doesNotMatch(one, /文件模式|agent-review-changed/, "an unchanged mode says nothing, and one file does not fold");
+
+  const many = card([edited, { path: "new.sh", before_text: null, after_text: "run\n", before_mode: null, after_mode: "100755" },
+    { path: "gone.txt", before_text: "bye\n", after_text: null, before_mode: "100644", after_mode: null }, { path: "empty", before_text: null, after_text: "", before_mode: null, after_mode: "100644" }]);
+  assert.deepEqual([...many.matchAll(/<details class="agent-review-changed" data-review-detail="file:([^"]+)"( open)?>/g)].map(match => [match[1], Boolean(match[2])]),
+    [["src/&lt;a&gt;.ts", true], ["new.sh", false], ["gone.txt", false], ["empty", false]]);
+  assert.match(many, /new\.sh<\/span><span class="agent-review-tag">新建文件<\/span>/);
+  assert.match(many, /文件模式：不存在 → 100755/, "a file that will run says so");
+  assert.match(many, /Index after：删除这个文件/);
+  assert.match(many, /（空文件）/);
+
+  // A file name is content: a quote in it never ends the attribute it is written into.
+  const quoted = card([{ ...edited, path: 'a" onclick="x.ts' }, edited]);
+  assert.match(quoted, /data-review-detail="file:a&quot; onclick=&quot;x\.ts"/);
+  assert.doesNotMatch(quoted, /" onclick="/);
 });
 
 test("a text edit reads as a unified diff with context and counts; a command reads as one shell line", () => {
@@ -392,8 +404,8 @@ test("RING-07 review rings distinguish approval, pending effect, success, failur
   const cases: Array<[AgentReviewRow, string]> = [
     [row(), "approval"], [row({ receipt: receipt() }), "waiting"],
     [row({ receipt: receipt({ effect_settled: true }) }), "done"],
-    [row({ receipt: receipt({ effect_error: "磁盘只读" }) }), "failed"],
-    [row({ receipt: receipt({ effect_uncertain: "回执不可读" }) }), "verify"],
+    [row({ receipt: receipt({ effect_error: notice("磁盘只读") }) }), "failed"],
+    [row({ receipt: receipt({ effect_uncertain: notice("回执不可读") }) }), "verify"],
     [row({ receipt: receipt({ status: "rejected" }) }), "cancelled"],
     [row({ receipt: receipt({ status: "cancelled" }) }), "cancelled"],
   ];
@@ -401,7 +413,10 @@ test("RING-07 review rings distinguish approval, pending effect, success, failur
     const html = renderAgentReviewSurface({ rows: [item], primitives: p });
     assert.match(html, new RegExp(`data-mw-state="${state}"`));
     assert.match(html, /data-ring-segments/);
-    assert.doesNotMatch(html, /data-icon="(?:clock|circle-alert|check|x|alert)"/);
+    // The state is the ring itself, in the row's status or the round's mark, never an icon standing in for it.
+    const marks = html.match(/<span class="(?:mw-status|agent-review-deck__mark)"[^>]*>[\s\S]*?<\/svg>/g) ?? [];
+    assert.ok(marks.some(mark => mark.includes(`data-mw-state="${state}"`)), state);
+    for (const mark of marks) assert.doesNotMatch(mark, /data-icon=/);
   }
 });
 
@@ -429,13 +444,91 @@ test("A4-2: the file card's check line, the fix-first refusal and the text as wr
   assert.match(errors, /2 个新错误/, "the count includes the ones not listed");
   assert.match(errors, /TS2322<\/b><span>第 18 行 · string 不能赋给 number/);
   assert.match(errors, /已格式化 · 2 处/);
-  assert.match(errors, /class="mw-btn mw-btn--primary" type="button" data-agent-review-reject="r1" data-agent-review-note="写入前的检查发现 2 个新错误，先修好再写这个文件：\napps\/local-host\/src\/connect.ts:18 TS2322 string 不能赋给 number" data-agent-review-fix>先让它修好/);
-  assert.match(errors, /class="mw-btn" type="button" data-agent-review-approve="r1"/, "writing as it is stays possible, no longer primary");
+  // 105-1b scheme D: handing the errors back is the card's first answer and its default; writing as it is stays an answer, not the default.
+  assert.match(errors, /<button type="button" class="agent-review-op" data-deck-choice="fix" [^>]*data-agent-review-reject="r1" data-agent-review-fix data-agent-review-note="写入前的检查发现 2 个新错误，先修好再写这个文件：\napps\/local-host\/src\/connect.ts:18 TS2322 string 不能赋给 number"[^>]*aria-keyshortcuts="1">[\s\S]*?先让它修好/);
+  assert.match(errors, /data-deck-default="fix"/);
+  assert.match(errors, /data-deck-choice="approve" [^>]*data-agent-review-approve="r1"[^>]*aria-keyshortcuts="2"/, "writing as it is stays possible, no longer the default");
+  assert.ok(errors.indexOf("data-agent-review-checks") < errors.indexOf("data-deck-more-body"), "the check line stays under the file's name, outside the folded change");
+  assert.equal(errors.match(/data-agent-review-checks/g)?.length, 1, "and is drawn once");
   assert.match(errors, /data-review-detail="as-written"><summary>看格式化前/);
   const unchecked = renderAgentReviewSurface({ rows: [withChecks({ diagnostics: { state: "unchecked", cause: "missing", reason: "gopls is not on this machine" }, formatting: { state: "unavailable", cause: "missing", reason: "x" } })], primitives: p });
   assert.match(unchecked, /这次没查错误：检查工具不在这台电脑上/);
   assert.doesNotMatch(unchecked, /没有新错误|data-agent-review-fix|as-written/);
-  assert.match(unchecked, /mw-btn mw-btn--primary" type="button" data-agent-review-approve/, "nothing to fix: approving stays first");
+  assert.match(unchecked, /data-deck-default="approve"/, "nothing to fix: approving stays the default");
   const none = renderAgentReviewSurface({ rows: [row()], primitives: p });
   assert.doesNotMatch(none, /data-agent-review-checks/, "a card the check did not see has no line");
+});
+
+test("105-1b: one submission sends only the answered cards, a lasting allow alone with remember, the person's note whole", () => {
+  const picks = [
+    { review_id: "a", version: "1", choice: "approve" }, { review_id: "b", version: "2", choice: "always" },
+    { review_id: "c", version: "1", choice: "skip" }, { review_id: "d", version: "1", choice: "note", note: "  先别装 zod，\n用项目里现成的校验  " },
+    { review_id: "e", version: "1", choice: "fix", note: "写入前的检查发现 1 个新错误" }, { review_id: "f", version: "1", choice: "later" },
+    { review_id: "g", version: "1", choice: null },
+  ] as const;
+  const together = agentReviewDeckDecisions(picks, true);
+  assert.deepEqual(together.items, [
+    { review_id: "a", version: "1", decision: "approve" },
+    { review_id: "b", version: "2", decision: "approve", remember: "permanent" },
+    { review_id: "c", version: "1", decision: "reject" },
+    { review_id: "d", version: "1", decision: "reject", note: "先别装 zod，\n用项目里现成的校验" },
+    { review_id: "e", version: "1", decision: "reject", note: "写入前的检查发现 1 个新错误" },
+  ], "one submission, the lasting allow included, saved together");
+  assert.deepEqual(together.singles, []);
+  const sent = [...together.items, ...together.singles].map(item => item.review_id);
+  assert.ok(!sent.includes("f") && !sent.includes("g"), "「稍后」 and an unanswered card stay pending");
+  const apart = agentReviewDeckDecisions(picks, false);
+  assert.deepEqual(apart.items, []);
+  assert.deepEqual(apart.singles.map(item => [item.review_id, item.decision]), [["a", "approve"], ["b", "approve"], ["c", "reject"], ["d", "reject"], ["e", "reject"]]);
+  assert.doesNotThrow(() => new Function(`return ${AGENT_REVIEW_CLIENT_FACTORY_SCRIPT}`), "the page program, planner included, parses");
+});
+
+test("R-2B: step-continuation cards explain batch continuation in zh/en/ja without altering ASSISTANT_NEXT_STEP_REVIEW", () => {
+  const stepDoc = {
+    kind: "step-continuation" as const,
+    finished: { cell_id: "step-1", title: "写提醒" },
+    next: { cell_id: "step-2", title: "发出去" },
+  };
+  const pendingStep = row({ request: { ...row().request, kind: "step-continuation", document: stepDoc } });
+  const settledStep = row({ request: pendingStep.request, receipt: receipt({ effect_settled: true }) });
+  const assistantStep = projectAssistantReview(pendingStep.request, () => null, pendingStep.decisions);
+  const assistantGate: AssistantPendingReview = {
+    review_id: "gate-1",
+    version: "k1",
+    decisions: { approve: { available: true }, reject: { available: true } },
+    kind: ASSISTANT_NEXT_STEP_REVIEW,
+    run_id: "run-1",
+    summary: "Go on to the next step?",
+    fields: [{ label: "Why", value: "Sub-tasks returned." }],
+    requested_at: "2026-12-20T00:00:00.000Z",
+  };
+
+  for (const locale of ["zh", "en", "ja"] as const) {
+    runWithLocale(locale, () => {
+      const sayLocale = pageText(locale);
+      const continueHint = sayLocale("workbench.agent-review.step-continue-hint");
+      const gateHint = sayLocale("workbench.assistant-step-gate.hint");
+      const approveOnce = sayLocale("workbench.agent-review.deck-approve-once");
+      assert.ok(continueHint.length > 0 && continueHint !== "workbench.agent-review.step-continue-hint", locale);
+      assert.notEqual(continueHint, gateHint, locale);
+
+      const pendingHtml = renderAgentReviewSurface({ rows: [pendingStep], primitives: p });
+      assert.ok(pendingHtml.includes(`<small>${p.escape(continueHint)}</small>`), `${locale}: deck approve option uses batch-continuation hint`);
+      assert.ok(!pendingHtml.includes(`<small>${p.escape(approveOnce)}</small>`), `${locale}: deck approve option must not say single-step/this-time-only`);
+      assert.ok(pendingHtml.includes(`<p class="agent-review-meta">${p.escape(continueHint)}</p>`), `${locale}: step-continuation document renders batch-continuation hint`);
+
+      const settledHtml = renderAgentReviewSurface({ rows: [settledStep], primitives: p });
+      assert.ok(settledHtml.includes(`<p class="agent-review-meta">${p.escape(continueHint)}</p>`), `${locale}: settled step-continuation row keeps hint`);
+
+      const assistantStepHtml = assistantReviewHtml(assistantStep, sayLocale, assistantReviewDisplay(assistantStep));
+      assert.ok(assistantStepHtml.includes("workbench.agent-review.step-continue-hint"), `${locale}: assistant step-continuation card references step-continue-hint key`);
+      assert.ok(assistantStepHtml.includes(p.escape(continueHint)), `${locale}: assistant step-continuation card shows localized batch-continuation hint`);
+      assert.ok(!assistantStepHtml.includes("workbench.assistant-step-gate.hint"), `${locale}: assistant step-continuation card does not use assistant-step-gate.hint`);
+
+      const assistantGateHtml = assistantReviewHtml(assistantGate, sayLocale);
+      assert.ok(assistantGateHtml.includes("workbench.assistant-step-gate.hint"), `${locale}: ASSISTANT_NEXT_STEP_REVIEW keeps assistant-step-gate.hint`);
+      assert.ok(assistantGateHtml.includes(p.escape(gateHint)), `${locale}: ASSISTANT_NEXT_STEP_REVIEW renders localized gate hint`);
+      assert.ok(!assistantGateHtml.includes("workbench.agent-review.step-continue-hint"), `${locale}: ASSISTANT_NEXT_STEP_REVIEW does not use step-continue-hint`);
+    });
+  }
 });

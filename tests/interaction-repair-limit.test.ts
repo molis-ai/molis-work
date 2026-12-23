@@ -13,17 +13,15 @@ import { testPermissionService } from "./fixtures/test-permissions.js";
 // A question the runtime refuses twice ends the round before a third model call (withInteractionRepairLimit). The Host stopped
 // it, not the person, so the round says why, while it is live and after the Host reopens.
 
-// The question carries a field the app does not read, so ask-user refuses it with TOOL_ARGUMENTS_INVALID (any text is a
-// valid id since the SDK's rc.4; an unknown field is still refused, not silently dropped).
-const MALFORMED = { why: "选一个 YAML 解析库", questions: [{ id: "yaml-lib", type: "text", prompt: "用哪个库", placeholder: "js-yaml" }] };
+// The SDK ignores unknown decorations. A text question's multiline flag must be a boolean.
+const MALFORMED = { why: "选一个 YAML 解析库", questions: [{ id: "yaml-lib", type: "text", prompt: "用哪个库", multiline: "yes" }] };
 const owner = { project_id: "repair-limit", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", install_id: "test", actor_id: "person" };
-const role = { role_id: "helper", workspace: "business" as const, execution: "operate" as const, prompts: [], host_tools: ["ask-user"] };
+const role = { role_id: "helper", execution: "operate" as const, prompts: [], host_tools: ["ask-user"] };
 const adapterIn = (home: string, modelEndpoint: string) => createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "5a7801ff-aa81-4dab-b500-e67ac7548f3e", appVersion: "1.0.0" },
   storageRoot: join(home, "sdk"), questionTypes: QUESTION_CARD_TYPES, referenceKinds: hostReferenceKinds(), reviewQueue: new AgentReviewQueue({ permissions: testPermissionService() }),
   modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
   resolveCredential: () => "fixture-only",
 });
-const REASON = /^要向你提的问题连续两次格式不合格，没能交给你，这一轮先停在这里；已完成的保留，可以说明怎么调整后继续$/;
 
 test("a question refused twice stops the round, and the round says so live and after the Host reopens", { timeout: 60_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "interaction-repair-limit-"));
@@ -33,8 +31,8 @@ test("a question refused twice stops the round, and the round says so live and a
   const open = () => adapterIn(home, modelEndpoint);
 
   let adapter = await open();
-  const session = await adapter.createSession({ ...owner, workspace: "business", role_id: "helper", title: "Repair limit" });
-  const handle = await adapter.start({ ...owner, session, workspace: "business", role_id: "helper", role, task: "让 src/config.js 也能读 YAML，先问我用哪个库" });
+  const session = await adapter.createSession({ ...owner, role_id: "helper", title: "Repair limit" });
+  const handle = await adapter.start({ ...owner, session, role_id: "helper", role, task: "让 src/config.js 也能读 YAML，先问我用哪个库" });
   const deadline = Date.now() + 40_000;
   let live = await adapter.read(handle.ref);
   while (!["completed", "failed", "stopped", "cancelled"].includes(live.phase)) {
@@ -43,16 +41,17 @@ test("a question refused twice stops the round, and the round says so live and a
     live = await adapter.read(handle.ref);
   }
   assert.equal(live.phase, "stopped");
-  assert.match(live.stop_reason ?? "", REASON, "the live round says which interaction was refused twice");
+  assert.equal(live.stop_category, "question-unreadable", "the live round says which interaction was refused twice");
   assert.equal(requests, 2, "no third model call after the second refusal");
-  assert.equal(live.activity.filter(item => item.name === "ask-user" && item.state === "failed").length, 2);
+  assert.deepEqual(live.activity.filter(item => item.name === "ask-user" && item.state === "failed").map(item => item.error_code),
+    ["TOOL_ARGUMENTS_INVALID", "TOOL_ARGUMENTS_INVALID"]);
 
   await adapter.close();
   adapter = await open();
   t.after(() => adapter.close());
   const restored = (await adapter.readSession(session)).latest_run;
   assert.equal(restored?.phase, "stopped", "after reopening it still reads as stopped, not as cancelled");
-  assert.equal(restored?.stop_reason, live.stop_reason, "and keeps the same reason");
+  assert.deepEqual([restored?.stop_category, restored?.stop_reason], [live.stop_category, live.stop_reason], "and keeps the same kind of stop");
   assert.equal(requests, 2);
 });
 
@@ -71,8 +70,8 @@ test("ISSUE-34 a question refused once is told why, its original shape kept, and
   const adapter = await adapterIn(home, modelEndpoint);
   // Closed before its storage goes: closing withdraws the waiting question, which writes.
   t.after(async () => { await adapter.close(); await rm(home, { recursive: true, force: true }); });
-  const session = await adapter.createSession({ ...owner, workspace: "business", role_id: "helper", title: "Repair once" });
-  const handle = await adapter.start({ ...owner, session, workspace: "business", role_id: "helper", role, task: "记录 Issue：111" });
+  const session = await adapter.createSession({ ...owner, role_id: "helper", title: "Repair once" });
+  const handle = await adapter.start({ ...owner, session, role_id: "helper", role, task: "记录 Issue：111" });
   const deadline = Date.now() + 40_000;
   async function waitForQuestion(previous?: string) {
     for (;;) {
@@ -120,8 +119,8 @@ test("101-2: round terminal cleanup runs exactly once whether zero or multiple o
 
   for (const observerCount of [0, 3]) {
     released.length = 0;
-    const session = await adapter.createSession({ ...owner, workspace: "business", role_id: "helper", title: `Observe ${observerCount}` });
-    const handle = await adapter.start({ ...owner, session, workspace: "business", role_id: "helper", role, task: "简短回复" });
+    const session = await adapter.createSession({ ...owner, role_id: "helper", title: `Observe ${observerCount}` });
+    const handle = await adapter.start({ ...owner, session, role_id: "helper", role, task: "简短回复" });
     const seen = Array.from({ length: observerCount }, () => 0);
     const offs = seen.map((_, index) => adapter.observe(handle.ref, view => {
       if (view.phase === "completed") seen[index] = (seen[index] ?? 0) + 1;

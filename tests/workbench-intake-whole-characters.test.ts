@@ -1,5 +1,8 @@
+import { CONTEXT_TOOLBAR_CLIENT_SCRIPT } from "@molis-ai/molis-work-design-system";
+import { browserExport } from "./fixtures/workbench-browser-module.js";
+
 // RAC-1869–1871 (决定 91): what a "put it in" control (data-context-intake) carries goes on whole, however long: the frame bridge
-// (browser/plugin-frame/intake.ts, bundled here from its source), and the context bus's intake handler and starters (the shipped
+// (browser/plugin-frame/pickers.ts, bundled here from its source), and the context bus's intake handler and starters (the shipped
 // CONTEXT_ACTIONS_FACTORY_SCRIPT on a small page port). Only the entry's id, an ASCII identifier, is bounded.
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -7,8 +10,10 @@ import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 import { buildSync } from "esbuild";
 import { LINGGUANG_PLUGIN_ID } from "@molis-ai/molis-work-plugin-lingguang";
-import { CONTEXT_ACTIONS_FACTORY_SCRIPT, PANE_MESSAGES_SCRIPT } from "@molis-ai/molis-work-app-workbench";
 import { pageText, pageTextScript } from "./fixtures/page-text.js";
+
+const PANE_MESSAGES_SCRIPT = browserExport("shell/pane-messages", "paneMessages");
+const CONTEXT_ACTIONS_FACTORY_SCRIPT = `(host) => ${browserExport("contextual/entry", "mount")}(host, (${CONTEXT_TOOLBAR_CLIENT_SCRIPT}), ${browserExport("shell/pane-messages", "sideFrameFrom")})`;
 
 const ORIGIN = "http://127.0.0.1:4173";
 const GREEN = "\u{1F7E2}"; // two UTF-16 units
@@ -24,7 +29,7 @@ const FIELDS = ["title", "text"] as const;
 
 // The frame bridge, bundled from its source: the shell's side of one frame. What the page posts goes through `pageIntake`; what it
 // dispatches on the surface is kept.
-const FRAME = buildSync({ entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/intake.ts", import.meta.url))],
+const FRAME = buildSync({ entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/pickers.ts", import.meta.url))],
   bundle: true, write: false, format: "iife", globalName: "Intake", platform: "browser", target: "es2022" }).outputFiles[0]!.text;
 interface Detail { intake_id: string; id: string; title: string; text: string }
 function frameBridge() {
@@ -32,9 +37,9 @@ function frameBridge() {
   class FakeEvent { constructor(readonly type: string, readonly init: { detail: Detail }) {} }
   const context = vm.createContext({ CustomEvent: FakeEvent, document: { activeElement: frame }, navigator: { userActivation: { isActive: true } } });
   vm.runInContext(FRAME, context);
-  const pageIntake = vm.runInContext("Intake.pageIntake", context) as (scope: unknown, frame: unknown, root: unknown) => (message: unknown) => void;
+  const pageIntake = vm.runInContext("Intake.pageIntake", context) as (scope: unknown, frame: unknown, root: unknown, consumeGesture?: () => boolean) => (message: unknown) => void;
   const root = { dispatchEvent: (event: FakeEvent) => { asked.push(JSON.parse(JSON.stringify(event.init.detail)) as Detail); return true; } };
-  return { asked, post: pageIntake({ visible: true }, frame, root) };
+  return { asked, post: pageIntake({ visible: true }, frame, root, () => true) };
 }
 
 // The page's context bus on a small port: what the shipped factory asks the Host (copied out of the vm as JSON), and the listeners it set

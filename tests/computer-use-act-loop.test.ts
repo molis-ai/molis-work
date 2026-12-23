@@ -1,11 +1,12 @@
-import { runWithLocale } from "../apps/local-host/dist/web-locale.js";
+import "./fixtures/host-provisions.js";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { desktopState, observeSurface, performSurface, surfaceContext } from "./fixtures/surface-target.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { HostSurfaceActReceipt, HostSurfaceAction } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
-import { ComputerDriver, type DeskContext } from "@molis-ai/molis-work-app-local-host";
+import { ComputerDriver, type DeskContext } from "@molis-ai/molis-work-service-computer/testing";
 
-import { deliverDesktopAct } from "@molis-ai/molis-work-service-agent-host";
+import { deliverDesktopAct } from "@molis-ai/molis-work-service-agent-host/testing";
 
 const TEST_CONTEXT = surfaceContext("s");
 
@@ -97,7 +98,7 @@ test("a node id is resolved on the tree read at injection, before the landing ch
   assert.deepEqual(calls[clickAt]?.payload?.point, [30, 20]);
   assert.match(receipt.tree, /保存/);
   const missed: Call[] = [];
-  await assert.rejects(() => acted(desk({ calls: missed }), click("9")), /重新观察/);
+  await assert.rejects(() => acted(desk({ calls: missed }), click("9")), { code: "computer.not_found", text_key: "workbench.computer.error.control-missing", text_args: { name: "9" } });
   assert.equal(missed.some(call => call.op === "input.pointer"), false);
 });
 
@@ -123,8 +124,8 @@ test("the model is offered a target-window picture only when the tree is not eno
 
   assert.deepEqual(await acted(desk({ truncated: true, picture: shot({ password_fields: 1, masked: 0 }) })), { tree: JSON.stringify({ action: "completed", observation: "unavailable" }) });
   assert.deepEqual(await acted(desk({ truncated: true, picture: shot({ included_pids: [4, 8] }) })), { tree: JSON.stringify({ action: "completed", observation: "unavailable" }) });
-  await assert.rejects(() => observeSurface(new ComputerDriver(desk({ picture: shot({ password_fields: 1, masked: 0 }) })).surface(), "screenshot", TEST_CONTEXT), /密码/);
-  await assert.rejects(() => observeSurface(new ComputerDriver(desk({ picture: shot({ included_pids: [4, 8] }) })).surface(), "screenshot", TEST_CONTEXT), /别的应用/);
+  await assert.rejects(() => observeSurface(new ComputerDriver(desk({ picture: shot({ password_fields: 1, masked: 0 }) })).surface(), "screenshot", TEST_CONTEXT), { code: "computer.capture_password", text_key: "workbench.computer.error.capture-password" });
+  await assert.rejects(() => observeSurface(new ComputerDriver(desk({ picture: shot({ included_pids: [4, 8] }) })).surface(), "screenshot", TEST_CONTEXT), { code: "computer.outside_target", text_key: "workbench.computer.error.capture-other" });
 });
 
 test("switching apps keeps that window's picture when the tree is not enough", async () => {
@@ -143,7 +144,7 @@ test("switching apps keeps that window's picture when the tree is not enough", a
   assert.equal(complete.model_image, undefined);
   assert.equal(deliverDesktopAct(complete), undefined);
 
-  await assert.rejects(() => acted(desk({ picture: shot({ password_fields: 1, masked: 0 }) }), app), /密码/);
+  await assert.rejects(() => acted(desk({ picture: shot({ password_fields: 1, masked: 0 }) }), app), { code: "computer.capture_password", text_key: "workbench.computer.error.capture-password" });
 });
 
 test("CU-G08: a step whose tree is not enough hands the model a close crop of the action point", async () => {
@@ -173,10 +174,10 @@ test("CU-G11: a node can be named by name, role and name, or a part of its name;
     { role: "AXButton", name: "删除", depth: 0, frame: [10, 10, 40, 20] },
     { role: "AXMenuItem", name: "删除", depth: 0, frame: [60, 10, 40, 20] },
   ];
-  await assert.rejects(() => acted(desk({ nodes: duplicate }), click("删除")), /2 个/);
-  await assert.rejects(() => acted(desk({ nodes }), click("不存在")), /重新观察/);
-  await assert.rejects(() => acted(desk({ nodes }), click("~存")), /2 个/);
-  await assert.rejects(() => acted(desk({ nodes }), click("/[/")), /重新观察/);
+  await assert.rejects(() => acted(desk({ nodes: duplicate }), click("删除")), { code: "computer.invalid", text_key: "workbench.computer.error.control-ambiguous", text_args: { name: "删除", count: 2 } });
+  await assert.rejects(() => acted(desk({ nodes }), click("不存在")), { code: "computer.not_found", text_key: "workbench.computer.error.control-missing", text_args: { name: "不存在" } });
+  await assert.rejects(() => acted(desk({ nodes }), click("~存")), { code: "computer.invalid", text_key: "workbench.computer.error.control-ambiguous", text_args: { name: "~存", count: 2 } });
+  await assert.rejects(() => acted(desk({ nodes }), click("/[/")), { code: "computer.not_found", text_key: "workbench.computer.error.control-missing", text_args: { name: "/[/" } });
 });
 
 test("F-host-subsystems-w2-06 AXSecureTextField role without a subrole is protected and keeps its AX identity", async () => {
@@ -201,11 +202,11 @@ test("desktop observation and execution share exact AX roles across UI languages
     assert.deepEqual(calls.find(call => call.op === "input.pointer")?.payload?.point, [80, 20]);
     for (const selector of [`按钮:${name}`, `Button:${name}`, `ボタン:${name}`, "AXButton:保存", "AXMenuItem:保存 Save:保存する"]) {
       const refused: Call[] = [];
-      await assert.rejects(acted(desk({ nodes, calls: refused }), click(selector)), /重新观察/);
+      await assert.rejects(acted(desk({ nodes, calls: refused }), click(selector)), { code: "computer.not_found", text_key: "workbench.computer.error.control-missing", text_args: { name: selector } });
       assert.ok(!refused.some(call => call.op === "input.pointer"));
     }
     const ambiguous: Call[] = [];
-    await assert.rejects(acted(desk({ nodes: [...nodes, nodes[0]!], calls: ambiguous }), click(`AXButton:${name}`)), /2 个/);
+    await assert.rejects(acted(desk({ nodes: [...nodes, nodes[0]!], calls: ambiguous }), click(`AXButton:${name}`)), { code: "computer.invalid", text_key: "workbench.computer.error.control-ambiguous", text_args: { name: `AXButton:${name}`, count: 2 } });
     assert.ok(!ambiguous.some(call => call.op === "input.pointer"));
   }
   assert.equal(observed.size, 1);

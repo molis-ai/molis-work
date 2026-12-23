@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { SHELF_PLUGIN_ID, builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { LocalHostHttpClient, projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
 import assert from "node:assert/strict";
@@ -36,6 +37,10 @@ async function setup(t: TestContext, options: Parameters<typeof openTestHome>[1]
       { plugin_id: pluginId, expected_revision: await projectPluginRevision(home.web, PERSONAL_SPACE_PROJECT_ID) }),
   };
 }
+
+const missingPage = (page: string) => (error: unknown) => error instanceof ActionError && error.code === "assistant.invalid"
+  && error.text_key === "workbench.assistant.error.pages-missing" && isDeepStrictEqual(error.text_args?.missing, { kind: "list", items: [page] })
+  && (error.text_args?.pages as { items?: readonly string[] } | undefined)?.items?.includes("home") === true;
 
 const addByAction = (home: TestHome, input: object) => home.host.homeActionClient().invoke(person,
   { capability_id: "assistant.rules.add", provider_id: ASSISTANT_RULES_PROVIDER }, input) as Promise<{ rules: AssistantRule[] }>;
@@ -83,7 +88,7 @@ test("PG-036: a plugin with no entry in the workbench rail is not a page a rule 
   for (const page of [SHELF_PLUGIN_ID]) {
     assert.ok(!pages.some(choice => choice.page_id === page), `${page} is not offered`);
     await assert.rejects(addRule(quiet([page])), new RegExp(page), `a rule naming ${page} is refused over HTTP`);
-    await assert.rejects(addByAction(home, quiet([page])), new RegExp(page), `a rule naming ${page} is refused as an action`);
+    await assert.rejects(addByAction(home, quiet([page])), missingPage(page), `a rule naming ${page} is refused as an action`);
   }
   assert.ok(pages.every(choice => choice.page_id === "home" || choice.label !== choice.page_id), "every page offered has the name its rail entry shows");
   assert.ok((await installed()).includes(builtinPluginUuid("schedule")), "a plugin the personal space shows that has a rail entry is still offered");
@@ -94,13 +99,13 @@ test("PG-036: a page no installed plugin has is refused, over HTTP and as an act
   const { home, addRule } = await setup(t);
   await assert.rejects(addRule(quiet(["no-such-page"])), (error: Error) => /no-such-page/.test(error.message) && /home/.test(error.message));
   await assert.rejects(addRule(quiet(["Bad Id"])), { code: "actions.input_invalid" }, "an id of the wrong shape is refused over HTTP too, not dropped");
-  await assert.rejects(addByAction(home, quiet(["no-such-page"])), (error: Error) => /no-such-page/.test(error.message) && /home/.test(error.message));
+  await assert.rejects(addByAction(home, quiet(["no-such-page"])), missingPage("no-such-page"));
   assert.deepEqual((await home.web.get<RulePages>("/api/assistant/rules")).rules, [], "nothing was kept");
 });
 
 test("PG-036: the add action accepts an installed page and refuses one whose plugin is not installed", async t => {
   const { home, install } = await setup(t);
-  await assert.rejects(addByAction(home, quiet([builtinPluginUuid("feed")])), new RegExp(builtinPluginUuid("feed")));
+  await assert.rejects(addByAction(home, quiet([builtinPluginUuid("feed")])), missingPage(builtinPluginUuid("feed")));
   await install(builtinPluginUuid("feed"));
   const added = await addByAction(home, quiet([builtinPluginUuid("feed")]));
   assert.deepEqual(added.rules.map(rule => rule.surfaces), [[builtinPluginUuid("feed")]]);
@@ -158,7 +163,7 @@ test("the settings page's rule is checked by the action's own schema: a field of
 for (const change of ["the request is closed", "its account signs out"] as const) {
   test(`C-09 a rule from the settings page is not saved once ${change} while the pages are read`, async t => {
     let accountCurrent = true;
-    const { home } = await setup(t, { assertAccountCurrent: () => { if (!accountCurrent) throw new ActionError("actions.forbidden", "signed out"); } });
+    const { home } = await setup(t, { assertAccountCurrent: () => { if (!accountCurrent) throw new ActionError("actions.forbidden", "signed out", { text_key: "" }); } });
     await home.web.get("/api/assistant/rules");
     const { service } = assistantServiceFor({ localHost: home.host, homeDirectory: home.home } as Parameters<typeof assistantServiceFor>[0]);
     const ports = service.followUps["ports"], pages = ports.pages, reading = Promise.withResolvers<void>(), read = Promise.withResolvers<void>();

@@ -16,9 +16,14 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability, type PermissionRevokedEvent } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { HostSurfaceActReceipt, HostSurfaceAction } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
 import {
-  ComputerDesk, ComputerDriver, ComputerRecords, ComputerSettings, createDesktopActionRiskAssessor,
-  hostTextGeneration, isRefused, type DeskContext, type DesktopActionRiskAssessor, type HostTextGeneration, type HostTextRequestOptions,
+  ComputerSettings,
+  createDesktopActionRiskAssessor,
+  hostTextGeneration,
+  type HostTextGeneration,
+  type HostTextRequestOptions,
 } from "@molis-ai/molis-work-app-local-host";
+import { ComputerDesk, ComputerRecords, type DesktopActionRiskAssessor } from "@molis-ai/molis-work-service-computer";
+import { ComputerDriver, isRefused, type DeskContext } from "@molis-ai/molis-work-service-computer/testing";
 import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
@@ -130,7 +135,7 @@ test("S-25 a model-supplied node selector is never compiled into a RegExp: /(a+)
   for (const node of [`/${PATHOLOGICAL}/`, `~${PATHOLOGICAL}`]) {
     const calls: Call[] = [];
     const started = performance.now();
-    const sources = await compiledDuring(() => assert.rejects(() => acted(selectorDesk(crowded, calls), click(node)), /没有「.+」这个可点的控件/u));
+    const sources = await compiledDuring(() => assert.rejects(() => acted(selectorDesk(crowded, calls), click(node)), { code: "computer.not_found", text_key: "workbench.computer.error.control-missing", text_args: { name: node } }));
     const elapsed = performance.now() - started;
     assert.equal(sources.some(source => source.includes(PATHOLOGICAL)), false, node);
     assert.ok(elapsed < 2_000, `${node} took ${Math.round(elapsed)} ms`);
@@ -149,8 +154,8 @@ test("S-25 `~text` matches a part of the name case-insensitively, and the tree t
   assert.match(receipt.tree, /~/u);
   assert.doesNotMatch(receipt.tree, /正则|\/[^/\s]+\//u);
 
-  await assert.rejects(() => acted(selectorDesk(nodes, []), click("~")), /「~」后面要写名称里的一段文字/u);
-  await assert.rejects(() => acted(selectorDesk(nodes, []), click("/Save|Open/")), /没有「\/Save\|Open\/」这个可点的控件/u);
+  await assert.rejects(() => acted(selectorDesk(nodes, []), click("~")), { code: "computer.invalid", text_key: "workbench.computer.error.name-fragment" });
+  await assert.rejects(() => acted(selectorDesk(nodes, []), click("/Save|Open/")), { code: "computer.not_found", text_key: "workbench.computer.error.control-missing", text_args: { name: "/Save|Open/" } });
 });
 
 type Probe = { window?: { pid?: number; title?: string }; element?: { pid?: number; window_title?: string } };
@@ -206,7 +211,7 @@ function guardedDesk(app: { bundle_id: string; name: string; title: string; pid?
 }
 
 const POINT: HostSurfaceAction = { what: "pointer", x: 1, y: 1, button: "left", clicks: 1 };
-const refusedBy = (pattern: RegExp) => (error: unknown) => isRefused(error) && pattern.test(error.message);
+const refusedBy = (key: string, refusal: "outside-target" | "capture-password" = "outside-target", code = refusal === "capture-password" ? "computer.capture_password" : "computer.outside_target") => (error: unknown) => isRefused(error) && error.refusal === refusal && error instanceof ActionError && error.code === code && error.text_key === key;
 
 test("C-07 S-25 password managers, Keychain, system authorization, payment and banking apps and Molis Work's own app are refused by identity, and a person's settings cannot let them back", async t => {
   const home = mkdtempSync(join(tmpdir(), "c07-settings-"));
@@ -238,7 +243,7 @@ test("C-07 S-25 password managers, Keychain, system authorization, payment and b
     for (const action of [POINT, { what: "text", text: "hunter2" } as HostSurfaceAction, { what: "app", app: app.bundle_id } as HostSurfaceAction]) {
       const steps: Step[] = [];
       const desk = guardedDesk({ ...app, title: "Vault" }, { settings, steps });
-      await assert.rejects(() => acted(desk, action), refusedBy(/禁区/u), `${app.bundle_id} ${action.what}`);
+      await assert.rejects(() => acted(desk, action), refusedBy(app.bundle_id === "com.molis.work" ? "workbench.computer.error.self" : "workbench.computer.error.blocked"), `${app.bundle_id} ${action.what}`);
       assert.equal(desk.inputs(), 0, `${app.bundle_id} ${action.what}: nothing reaches the input helper`);
     }
   }
@@ -246,7 +251,7 @@ test("C-07 S-25 password managers, Keychain, system authorization, payment and b
   const notes = { bundle_id: "com.apple.TextEdit", name: "TextEdit", title: "Notes" };
   settings.forbid(notes);
   const forbidden = guardedDesk(notes, { settings });
-  await assert.rejects(() => acted(forbidden, POINT), refusedBy(/禁止/u));
+  await assert.rejects(() => acted(forbidden, POINT), refusedBy("workbench.computer.error.blocked"));
   assert.equal(forbidden.inputs(), 0);
   settings.allow(notes.bundle_id);
   const allowed = guardedDesk(notes, { settings });
@@ -257,21 +262,21 @@ test("C-07 S-25 password managers, Keychain, system authorization, payment and b
 test("C-07 S-25 a password field takes no typing, a capture that shows another process or an uncovered password field is refused, and a pointer over another process is not sent", async () => {
   const notes = { bundle_id: "com.apple.TextEdit", name: "TextEdit", title: "Notes" };
   const secure = guardedDesk(notes, { field: { name: "Password", secure: true } });
-  await assert.rejects(() => acted(secure, { what: "text", text: "hunter2" }), refusedBy(/密码/u));
+  await assert.rejects(() => acted(secure, { what: "text", text: "hunter2" }), refusedBy("workbench.computer.error.password"));
   assert.equal(secure.inputs(), 0, "nothing was typed");
 
   for (const shot of [
     { png: "", included_pids: [4, 8], password_fields: 0, masked: 0 },
     { png: "", included_pids: [4], password_fields: 1, masked: 0 },
   ]) {
-    await assert.rejects(() => observeSurface(new ComputerDriver(guardedDesk(notes, { shot })).surface(), "screenshot", TEST_CONTEXT), refusedBy(/别的应用|密码框/u), JSON.stringify(shot));
+    await assert.rejects(() => observeSurface(new ComputerDriver(guardedDesk(notes, { shot })).surface(), "screenshot", TEST_CONTEXT), refusedBy(shot.password_fields ? "workbench.computer.error.capture-password" : "workbench.computer.error.capture-other", shot.password_fields ? "capture-password" : "outside-target"), JSON.stringify(shot));
   }
 
   // The window under the pointer belongs to process 9 while the step targets process 4: refused before any input, by process, not by
   // title. A hover is checked here at the Host; a click's landing is checked in its assessment and again by the native helper.
   const HOVER: HostSurfaceAction = { what: "hover", x: 1, y: 1 };
   const covered = guardedDesk(notes, { probe: { window: { pid: 9, title: "Notes" }, element: { pid: 9, window_title: "Notes" } } });
-  await assert.rejects(() => acted(covered, HOVER), refusedBy(/落点不在目标应用/u));
+  await assert.rejects(() => acted(covered, HOVER), refusedBy("workbench.computer.error.landing"));
   assert.equal(covered.inputs(), 0);
 
   const clear = guardedDesk(notes);
@@ -286,39 +291,39 @@ test("C-07 S-25 real OS PID self-window isolation refuses Molis Work's own proce
   const disguisedSelf = { bundle_id: "com.apple.Safari", name: "Safari", title: "Untitled", pid: SELF_PID };
   const steps: Step[] = [];
   const selfDesk = guardedDesk(disguisedSelf, { steps, selfPids: [SELF_PID] });
-  await assert.rejects(() => observeSurface(new ComputerDriver(selfDesk).surface(), "accessibility-tree", TEST_CONTEXT), refusedBy(/进程窗口|禁区/u));
+  await assert.rejects(() => observeSurface(new ComputerDriver(selfDesk).surface(), "accessibility-tree", TEST_CONTEXT), refusedBy("workbench.computer.error.self"));
   assert.equal(selfDesk.inputs(), 0);
   assert.equal(steps.at(-1)?.kind, "refused");
 
   await assert.rejects(() => observeSurface(new ComputerDriver(guardedDesk(disguisedSelf, {
     selfPids: [SELF_PID],
     shot: { png: Buffer.from("png").toString("base64"), included_pids: [SELF_PID], password_fields: 0, masked: 0 },
-  })).surface(), "screenshot", TEST_CONTEXT), refusedBy(/进程窗口|禁区/u));
+  })).surface(), "screenshot", TEST_CONTEXT), refusedBy("workbench.computer.error.self"));
 
   // Even when targeting an ordinary app (pid 4), a screenshot or landing point that hits Molis Work's OS PID is refused.
   const notes = { bundle_id: "com.apple.TextEdit", name: "TextEdit", title: "Notes", pid: 4 };
   await assert.rejects(() => observeSurface(new ComputerDriver(guardedDesk(notes, {
     selfPids: [SELF_PID],
     shot: { png: Buffer.from("png").toString("base64"), included_pids: [4, SELF_PID], password_fields: 0, masked: 0 },
-  })).surface(), "screenshot", TEST_CONTEXT), refusedBy(/进程窗口/u));
+  })).surface(), "screenshot", TEST_CONTEXT), refusedBy("workbench.computer.error.capture-self"));
 
   const hoverOverSelf = guardedDesk(notes, {
     selfPids: [SELF_PID],
     probe: { window: { pid: SELF_PID, title: "Untitled" }, element: { pid: SELF_PID, window_title: "Untitled" } },
   });
-  await assert.rejects(() => acted(hoverOverSelf, { what: "hover", x: 1, y: 1 }), refusedBy(/进程窗口/u));
+  await assert.rejects(() => acted(hoverOverSelf, { what: "hover", x: 1, y: 1 }), refusedBy("workbench.computer.error.self"));
   assert.equal(hoverOverSelf.inputs(), 0);
 
   const clickOverSelf = guardedDesk(notes, {
     selfPids: [SELF_PID],
     probe: { window: { pid: 4, title: "Notes" }, element: { pid: SELF_PID, window_title: "Untitled" } },
   });
-  await assert.rejects(() => acted(clickOverSelf, POINT), refusedBy(/进程窗口/u));
+  await assert.rejects(() => acted(clickOverSelf, POINT), refusedBy("workbench.computer.error.self"));
   assert.equal(clickOverSelf.inputs(), 0);
 
   // Switching to an app whose real OS process returns a self PID is refused before target adoption.
   const switchToSelf = guardedDesk(disguisedSelf, { selfPids: [SELF_PID] });
-  await assert.rejects(() => acted(switchToSelf, { what: "app", app: disguisedSelf.bundle_id }), refusedBy(/进程窗口/u));
+  await assert.rejects(() => acted(switchToSelf, { what: "app", app: disguisedSelf.bundle_id }), refusedBy("workbench.computer.error.self"));
   assert.equal(switchToSelf.inputs(), 0);
 });
 
@@ -540,6 +545,7 @@ test("S-computer-action-risk C-08 D9: AI risk assessment judges Japanese send, i
       configuredModel: "fixture-model",
       reportedModels: ["fixture-model"],
       usage: [],
+      attempts: [],
     };
   };
   const assessor = createDesktopActionRiskAssessor(home, () => fakeGenerate);
@@ -634,7 +640,7 @@ test("S-computer-action-risk C-08 D9: AI risk assessment judges Japanese send, i
     nextReply = async () => reply;
     assert.deepEqual(await assessOn(ok, POINT), malformed);
   }
-  for (const error of [new Error("network unavailable"), new ActionError("actions.timeout", "model timed out")]) {
+  for (const error of [new Error("network unavailable"), new ActionError("actions.timeout", "model timed out", { text_key: "" })]) {
     nextReply = async () => { throw error; };
     assert.deepEqual(await assessOn(ok, POINT), malformed);
   }
@@ -647,8 +653,8 @@ test("S-computer-action-risk C-08 D9: AI risk assessment judges Japanese send, i
   let allowed = true;
   const revokingCtx = {
     session_id: "s-revoke",
-    beforeEffect() { if (!allowed) throw new ActionError("actions.forbidden", "revoked during risk check"); },
-    assertCurrent() { if (!allowed) throw new ActionError("actions.forbidden", "revoked during risk check"); },
+    beforeEffect() { if (!allowed) throw new ActionError("actions.forbidden", "revoked during risk check", { text_key: "" }); },
+    assertCurrent() { if (!allowed) throw new ActionError("actions.forbidden", "revoked during risk check", { text_key: "" }); },
   };
   nextReply = async () => {
     allowed = false;
@@ -818,7 +824,7 @@ test("P1-27 C-03 S-25: desktop upload and download enforce sensitive path floor 
   ]) {
     await assert.rejects(
       () => acted(makeTransferDesk(), { what: "upload", from: blocked }),
-      refusedBy(/C-03/u),
+      refusedBy(blocked.includes("..") ? "workbench.computer.error.file-path" : [symlinkToSecret, symlinkToSafe, viaSymlinkDir].includes(join(sep, ...blocked)) ? "workbench.computer.error.link" : "workbench.computer.error.protected"),
       `upload must refuse ${blocked.join("/")}`,
     );
   }
@@ -833,21 +839,21 @@ test("P1-27 C-03 S-25: desktop upload and download enforce sensitive path floor 
     windowDoc = badDoc;
     await assert.rejects(
       () => acted(makeTransferDesk(), { what: "download", to: ["exported.txt"] }),
-      refusedBy(/C-03/u),
+      refusedBy([symlinkToSecret, symlinkToSafe].includes(badDoc) ? "workbench.computer.error.link" : "workbench.computer.error.protected"),
       `download must refuse window document ${badDoc}`,
     );
   }
 
   windowDoc = safeDoc;
-  await assert.rejects(() => acted(makeTransferDesk(), { what: "download", to: ["..", "escaped.txt"] }), refusedBy(/C-03/u));
-  await assert.rejects(() => acted(makeTransferDesk(), { what: "download", to: [".env"] }), refusedBy(/C-03/u));
-  await assert.rejects(() => acted(makeTransferDesk(), { what: "download", to: ["dangling.txt"] }), refusedBy(/C-03/u));
-  await assert.rejects(() => acted(makeTransferDesk(), { what: "download", to: toSegments(join(docs, "outside.txt")) }), refusedBy(/下载/u));
+  await assert.rejects(() => acted(makeTransferDesk(), { what: "download", to: ["..", "escaped.txt"] }), refusedBy("workbench.computer.error.file-path"));
+  await assert.rejects(() => acted(makeTransferDesk(), { what: "download", to: [".env"] }), refusedBy("workbench.computer.error.protected"));
+  await assert.rejects(() => acted(makeTransferDesk(), { what: "download", to: ["dangling.txt"] }), refusedBy("workbench.computer.error.link"));
+  await assert.rejects(() => acted(makeTransferDesk(), { what: "download", to: toSegments(join(docs, "outside.txt")) }), refusedBy("workbench.computer.error.downloads"));
 
   // Legitimate regular document downloads cleanly into Downloads via fd copy, and never overwrites an existing file.
   await acted(makeTransferDesk(), { what: "download", to: ["exported.txt"] });
   assert.equal(readFileSync(join(downloads, "exported.txt"), "utf8"), "safe report body");
-  await assert.rejects(() => acted(makeTransferDesk(), { what: "download", to: ["exported.txt"] }), /已经有/u);
+  await assert.rejects(() => acted(makeTransferDesk(), { what: "download", to: ["exported.txt"] }), { code: "computer.file_exists", text_key: "workbench.computer.error.file-exists", text_args: { name: "exported.txt" } });
 
   // 3. Case-variant `.MOLIS-WORK` / custom `MOLIS_WORK_HOME` on case-insensitive FS (macOS/Windows) and symlinked-HOME when MOLIS_WORK_HOME is unset.
   if (process.platform === "darwin" || process.platform === "win32") {
@@ -856,13 +862,13 @@ test("P1-27 C-03 S-25: desktop upload and download enforce sensitive path floor 
     for (const caseVariant of [upperDefaultStore, upperCustomStore]) {
       await assert.rejects(
         () => acted(makeTransferDesk(), { what: "upload", from: toSegments(caseVariant) }),
-        refusedBy(/C-03/u),
+        refusedBy("workbench.computer.error.protected"),
         `upload must refuse case-variant protected path ${caseVariant}`,
       );
       windowDoc = caseVariant;
       await assert.rejects(
         () => acted(makeTransferDesk(), { what: "download", to: ["case-variant-export.txt"] }),
-        refusedBy(/C-03/u),
+        refusedBy("workbench.computer.error.protected"),
         `download must refuse case-variant window document ${caseVariant}`,
       );
     }
@@ -882,14 +888,14 @@ test("P1-27 C-03 S-25: desktop upload and download enforce sensitive path floor 
   process.env.HOME = symlinkedHome;
   await assert.rejects(
     () => acted(makeTransferDesk(), { what: "upload", from: toSegments(realUserSecret) }),
-    refusedBy(/C-03/u),
+    refusedBy("workbench.computer.error.protected"),
     "upload must refuse canonical <realHome>/.molis-work even when HOME is a symlink and MOLIS_WORK_HOME is unset",
   );
   if (process.platform === "darwin" || process.platform === "win32") {
     const realUpperSecret = join(realUserHome, ".MOLIS-WORK", "secrets.json");
     await assert.rejects(
       () => acted(makeTransferDesk(), { what: "upload", from: toSegments(realUpperSecret) }),
-      refusedBy(/C-03/u),
+      refusedBy("workbench.computer.error.protected"),
       "upload must refuse case-variant canonical <realHome>/.MOLIS-WORK when HOME is a symlink and MOLIS_WORK_HOME is unset",
     );
   }
@@ -898,14 +904,14 @@ test("P1-27 C-03 S-25: desktop upload and download enforce sensitive path floor 
   windowDoc = realUserSecret;
   await assert.rejects(
     () => acted(makeTransferDesk(), { what: "download", to: ["symlink-home-export.txt"] }),
-    refusedBy(/C-03/u),
+    refusedBy("workbench.computer.error.protected"),
     "download must refuse <realHome>/.molis-work when MOLIS_WORK_HOME is unset",
   );
   // Restore HOME = symlinkedHome and verify download from realUserSecret is rejected before touching Downloads too.
   process.env.HOME = symlinkedHome;
   await assert.rejects(
     () => acted(makeTransferDesk(), { what: "download", to: ["symlink-home-export2.txt"] }),
-    refusedBy(/C-03/u),
+    refusedBy("workbench.computer.error.link"),
     "download must refuse when HOME/Downloads traverses a symlinked HOME",
   );
 
@@ -923,12 +929,12 @@ test("P1-27 C-03 S-25: desktop upload and download enforce sensitive path floor 
   windowDoc = canonicalRawSecret;
   await assert.rejects(
     () => acted(makeTransferDesk(), { what: "upload", from: toSegments(canonicalRawSecret) }),
-    refusedBy(/C-03/u),
+    refusedBy("workbench.computer.error.protected"),
     "upload must refuse canonical .molis-work when HOME uses OS root alias and MOLIS_WORK_HOME is unset",
   );
   await assert.rejects(
     () => acted(makeTransferDesk(), { what: "download", to: ["raw-home-export.txt"] }),
-    refusedBy(/C-03/u),
+    refusedBy("workbench.computer.error.protected"),
     "download must refuse canonical .molis-work when HOME uses OS root alias and MOLIS_WORK_HOME is unset",
   );
 });

@@ -1,7 +1,7 @@
+import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { fillMessage } from "@molis-ai/molis-work-plugin-sdk";
-import { BUILTIN_PLUGIN_CATALOG } from "@molis-ai/molis-work-app-workbench";
 import { catalogBoardText } from "@molis-ai/molis-work-app-workbench/board";
 
 import { runInNewContext } from "node:vm";
@@ -26,34 +26,34 @@ test("VUX-40: fillMessage fills named values once and picks the word that agrees
   assert.equal(fillMessage("{count} items", undefined), "{count} items");
 });
 
-const countPacks = ["zh", "en"].flatMap(locale => [projectedLocalePack(catalogBoardText.pack(locale)!, catalogBoardText.textOwner), pagePack("git", locale)]);
+const countPacks = ["zh", "en"].flatMap(locale => [projectedLocalePack(catalogBoardText.pack(locale)!, catalogBoardText.textOwner), pagePack("git", locale), pagePack("coding", locale)]);
 
 test("VUX-40 FSS-39 QEA-165: Host and browser fill the same whole sentences; every plural form shows its count", () => withPagePacks("en", countPacks, () => {
   const page = { document: { documentElement: {} }, t: undefined as typeof t | undefined };
   runInNewContext(pageTextScriptForPacks("en", countPacks), page);
   assert.ok(page.t);
   for (const read of [t.text, page.t.text]) {
-    assert.equal(read("git.commit.staged", { count: 1 }), "Commit 1 staged file…");
-    assert.equal(read("git.commit.staged", { count: 2 }), "Commit 2 staged files…");
+    assert.equal(read("git.commit.staged", { count: 1 }), "Commit 1 file");
+    assert.equal(read("git.commit.staged", { count: 2 }), "Commit 2 files");
     assert.equal(read("workbench.import.remaining-files", { count: 1 }), "1 file remains. Select Import to continue.");
     assert.equal(read("workbench.import.remaining-files", { count: 2 }), "2 files remain. Select Import to continue.");
     for (const count of [0, 1, 2]) {
+      assert.equal(read("coding.process.steps", { count }), count === 1 ? "1 step" : `${count} steps`);
       const skills = count === 1 ? "skill" : "skills";
       const pages = pagePack("workbench", "en").messages["workbench.assistant-attachments.pages"];
       assert.ok(pages && typeof pages !== "string");
       assert.equal(read("workbench.assistant-attachments.pages", { count }), fillMessage(pages.forms[count === 1 ? "one" : "other"]!, { count }));
       assert.equal(read("workbench.catalog-skill-packs.count-count-skill-skills-off-choose-which-to", { count }), `${count} ${skills} off. Choose which to use under Skills.`);
-      // T01-MODEL-COUNT-01, T01-TAB-COUNT-01, T01-REPOSITORY-COUNT-01.
+      // T01-MODEL-COUNT-01, T01-REPOSITORY-COUNT-01.
       assert.equal(read("workbench.settings-models.service-offers-count-count-pick-one-add", { count }),
         `The service offers ${count} ${count === 1 ? "model" : "models"}. Pick one to add it.`);
-      assert.equal(read("workbench.navigation-specimens.n-n", { n: count }), `${count} ${count === 1 ? "tab" : "tabs"}`);
       const noun = count === 1 ? "repository" : "repositories";
       assert.equal(read("workbench.service-connection-specimens.account-personal-sees-count-count", { account: "sample", count }), `sample · personal · sees ${count} ${noun}`);
       assert.equal(read("workbench.service-connection-specimens.account-team-sees-count-count-molis-ai", { account: "sample", count }), `sample · team · sees ${count} ${noun} in molis-ai`);
     }
   }
   let found = 0;
-  for (const owner of ["workbench", ...BUILTIN_PLUGIN_CATALOG.filter(entry => entry.manifest.ui.locales).map(entry => entry.manifest.ui.locales!.text_prefix!)]) {
+  for (const owner of ["workbench", ...PAGE_REGISTRATIONS.filter(entry => entry.manifest.ui.locales).map(entry => entry.manifest.ui.locales!.text_prefix!)]) {
     const zh = pagePack(owner, "zh").messages, en = pagePack(owner, "en").messages;
     for (const [key, word] of Object.entries(en)) {
       if (typeof word === "string") {

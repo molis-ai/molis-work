@@ -1,15 +1,9 @@
-/**
- * The public shape of the one unified permission service (batch 113, specs/slimming-and-unified-permissions §2.4, with the corrections of
- * contract-identity-design §2.2–§2.4). Every grant, trust tier, switch and revocation in the repository goes through it; no package keeps a
- * parallel approval, policy or delegation table. Grants are lasting by default and keyed by (scope, subject key, capability) only: no expiry,
- * install number, digest, inode or version is part of a key. The service is implemented by `horizontal/permissions`; this file is only
- * its contract and a few pure spelling helpers.
- */
-import type { TextRef } from "./ui-text.js";
+import type { TextRef } from "./ui-surface-types.js";
 import { pluginSubjectKey, type PluginUuid } from "./plugin-identity.js";
 import type { Page, PageRequest } from "./refresh.js";
 import type { ActionCallContext, ExactActionReference } from "./actions.js";
-import type { EffectClass } from "./effect-class.js";
+import { LOCAL_PERSON_ACTOR_ID, type EffectClass } from "./shared-helpers.js";
+export { EFFECT_CLASSES, type EffectClass } from "./shared-helpers.js";
 
 /** A stable logical scope. Never a session or round id. */
 export type PermissionScope =
@@ -64,8 +58,6 @@ export function subjectKeyOf(subject: PermissionSubject): string {
   return (SUBJECT_KEYS[subject.kind] as (value: PermissionSubject) => string)(subject);
 }
 
-export { EFFECT_CLASSES, type EffectClass } from "./effect-class.js";
-
 /**
  * Lasting, this one call, or this one conversation of an outside AI tool. `conversation` is only what the person picks on the card an outside
  * client's first use of the personal space raises (S-mcp-personal-binding; user 12-10: 「仅本次」 there means this conversation): it is kept in
@@ -102,7 +94,7 @@ export type PermissionGrantRecord = ({ readonly lifespan: "permanent" } | { read
   readonly source?: GrantSource;
   /** The subject's display name when the grant was recorded, so the row still reads once the subject is gone. */
   readonly subjectLabel?: TextRef;
-  /** The Prologue SDK's coverage (match, kinds, escalation, sandbox grants, upload), stored and returned as is; Work never reads it. */
+  /** Owner-defined scope and attribution, including the target identity on an MCP trust switch. */
   readonly coverage?: Readonly<Record<string, unknown>>;
 };
 
@@ -112,7 +104,7 @@ export type PermissionGrantRecord = ({ readonly lifespan: "permanent" } | { read
  * (`"personal"` for the personal space, `null` for a Home-wide caller): the cross-space floor (C-11) reads it from here and nowhere else. A
  * caller that is not an action (a conversation board's rule, for one) has it filled by the Host from its own records, never from input.
  */
-export type PermissionCaller = Pick<ActionCallContext, "principal" | "project_id" | "delegated_by" | "scene_binding" | "user_action" | "call_id" | "runtime_session_id">;
+export type PermissionCaller = Pick<ActionCallContext, "principal" | "project_id" | "delegated_by" | "judgment_use" | "user_action" | "call_id" | "runtime_session_id">;
 
 export interface PermissionCheckRequest {
   readonly scope: PermissionScope;
@@ -121,6 +113,8 @@ export interface PermissionCheckRequest {
   readonly caller: PermissionCaller;
   /** The id `recordGrant` returned for an "only this time" answer; it lets this one call (`caller.call_id`) through once. */
   readonly once_grant_id?: string;
+  /** D-22. A server's trust belongs to its target and source, never to a replacement at the same id. */
+  readonly mcpIdentity?: string;
   readonly capability: string;
   /**
    * The resolved real path, for the floors only (C-03: links, roots, the credential list). Which folder a write goes to is the capability's
@@ -244,7 +238,8 @@ export interface UnifiedPermissionService {
    *    after that, the person acting directly (`isDirectHuman(request.caller)`) → allow, except C-08 effects they have not confirmed;
    * 2. a lasting grant or an action that was itself the grant for (scope, subjectKey, capability) → allow;
    * 3. a call between enabled plugins, tools, skills or connected MCP servers of the same scope, for `read` / `local_write` → allow (`scope_default`);
-   * 4. a command inside a project folder follows the project's trust tier (`tier_default`): `trust:workspace-auto` → allow, cautious → prompt;
+   * 4. a command inside a project folder follows the project's trust tier (`tier_default`): efficient → allow, cautious → prompt. A project whose
+   *    person never chose is efficient (user 2026-12-21); the caller asks this only for a command inside a working system sandbox (D-28);
    *    a file write inside a folder does not look at the tier: the folder has the person's read-write (`dir:write:<dir_id>`) → allow, otherwise
    *    → deny as read-only (spec §5.9 item 38). That is the only road to a file write: the Host resolves the path to the folder it lies in and
    *    asks for `dir:write:<dir_id>`; a `local_write` with a `resourcePath` it did not resolve, a grant the subject holds itself, a one-time
@@ -291,7 +286,15 @@ export interface UnifiedPermissionService {
    * directory owner then gives the folder its default access (batch 113 D-10). Synchronous, from the index; it decides nothing by itself.
    */
   directoryAccess(partitionId: string, dirId: string): "read-only" | "read-write" | undefined;
+  /** Both choices are stored: `cautious` is the person's deny of `trust:workspace-auto`, so the default never brings it back. */
   setProjectTrustTier(caller: PermissionCaller, partitionId: string, tier: "cautious" | "workspace-auto"): Promise<void>;
+  /**
+   * The person's switch for whether AI work in this partition may reach the network (115-2, decision 106): on until they turn it off, kept as
+   * a deny of `trust:agent-network`. Only on or off: which sites it may reach is not this switch's (SRV-9). Turning it off notifies `onRevoked`.
+   */
+  setAgentNetwork(caller: PermissionCaller, partitionId: string, open: boolean): Promise<void>;
+  /** The stored switch, synchronous from the index like `directoryAccess`; it decides nothing else. */
+  agentNetworkOpen(partitionId: string): boolean;
   patchToggle(
     caller: PermissionCaller,
     input: { readonly scope: PermissionScope; readonly subjectKey: string; readonly capability: string; readonly enabled: boolean },
@@ -309,12 +312,15 @@ export interface UnifiedPermissionService {
   listGrants(caller: ActionCallContext, query: PermissionGrantQuery, page?: PageRequest): Promise<Page<PermissionGrantRecord>>;
 }
 
+// D-22. Reserve the switch itself without reserving the Manifest permission mcp:external.
+const MCP_TRUST_ANNOTATIONS = "mcp:trust-read-only-hint";
+
 /**
  * Capability prefixes only the platform writes. The SDK's Manifest parser refuses a permission under one of them (`plugin.permission_invalid`),
  * so a Manifest never grants itself one. `review:`, `surface:browser`, `vcs:run`, `workspace:read` and the like stay permissions a plugin may declare.
  */
 export const RESERVED_CAPABILITY_PREFIXES = [
-  "dir:", "local:", "asset:edit:", "asset:read:", "space:", "tool:", "action:", "mcp-tool:", "exec:", "trust:", "sessions:", "operate:", "service:", "client:", "plugin:",
+  "dir:", "local:", "asset:edit:", "asset:read:", "space:", "tool:", "action:", "mcp-tool:", MCP_TRUST_ANNOTATIONS, "exec:", "trust:", "sessions:", "operate:", "service:", "client:", "plugin:",
 ] as const;
 
 export function isReservedCapability(name: string): boolean {
@@ -330,7 +336,7 @@ export type EditableAssetKind = typeof EDITABLE_ASSET_KINDS[number];
  * (user decision 103: a plugin granted the manage permission may change every rule). One table for every plugin alike; a kind it does not
  * name is changed only by the person or a grant.
  */
-export const ASSET_MANAGE_PERMISSIONS: Readonly<Partial<Record<EditableAssetKind, string>>> = Object.freeze({ "judgment-rule": "functions:manage" });
+export const ASSET_MANAGE_PERMISSIONS: Readonly<Partial<Record<EditableAssetKind, string>>> = /* @__PURE__ */ Object.freeze({ "judgment-rule": "functions:manage" });
 
 /**
  * What the Assistant does to the person's own asset of a kind when the person asks it to, with no grant and no prompt: their asking is the
@@ -339,7 +345,7 @@ export const ASSET_MANAGE_PERMISSIONS: Readonly<Partial<Record<EditableAssetKind
  * `destructive` is erasing a passage from one memory: user decision 61, and the person's answer of 2026-12-05 「助理直接抹」 (the Assistant
  * erases it and says which entry; only in the person's own space). One table for every kind alike.
  */
-export const ASSISTANT_ON_REQUEST: Readonly<Partial<Record<EditableAssetKind, readonly EffectClass[]>>> = Object.freeze({ memory: Object.freeze(["destructive"] as const) });
+export const ASSISTANT_ON_REQUEST: Readonly<Partial<Record<EditableAssetKind, readonly EffectClass[]>>> = /* @__PURE__ */ Object.freeze({ memory: /* @__PURE__ */ Object.freeze(["destructive"] as const) });
 
 /** The kind an `asset:edit:<kind>:<id>` capability names, or undefined for any other capability. */
 export function editableAssetKindOf(capabilityId: string): EditableAssetKind | undefined {
@@ -348,11 +354,28 @@ export function editableAssetKindOf(capabilityId: string): EditableAssetKind | u
   return colon < 0 ? undefined : EDITABLE_ASSET_KINDS.find(kind => kind === rest.slice(0, colon));
 }
 
+/** The subject of the person's switches over every plugin at once. No installation has it: a plugin's own key carries its UUID. */
+export const ALL_PLUGINS_SUBJECT_KEY = "plugins";
+
 /** How each platform capability is spelled (contract-identity-design §2.3). Folders are keyed by their stable `dir_id`, never an inode. */
 export const capability = {
   dirRead: (dirId: string) => `dir:read:${dirId}` as const,
   dirWrite: (dirId: string) => `dir:write:${dirId}` as const,
   workspaceAuto: "trust:workspace-auto",
+  /** Whether AI work in a partition may reach the network (`setAgentNetwork`): on unless the person's deny is stored. */
+  agentNetwork: "trust:agent-network",
+  /**
+   * The person's informed consent to let commands run while this computer has no working system sandbox (D-28, 65-0): a lasting allow
+   * in the `home` scope under `human`, set and withdrawn only by the person in 「命令执行」. It changes nothing where the sandbox works.
+   * Without the sandbox every command is still asked: no lasting command allow and no efficient workspace tier answers one (S-22).
+   */
+  commandsWithoutSandbox: "trust:commands-without-sandbox",
+  /**
+   * The person's choice to have their dictation turned into text by a service instead of on this computer (120-2, S-voice-input): a lasting
+   * allow in the `home` scope under `human`, set and withdrawn only by the person. Its coverage is the choice itself (the service, its model
+   * and the address they saw), kept nowhere else: withdrawing it is what sends no more recordings there.
+   */
+  voiceTranscription: "trust:voice-transcription",
   exec: (commandPrefix: string) => `exec:${commandPrefix}` as const,
   tool: (toolName: string) => `tool:${toolName}` as const,
   action: (capabilityId: string) => `action:${capabilityId}` as const,
@@ -363,6 +386,13 @@ export const capability = {
    * P3: no new names). Its effect is the Host's, set once in its service table, never the plugin's.
    */
   service: (permission: string) => `service:${permission}` as const,
+  /**
+   * Whether a plugin may read what the person is working on (`plugin-context.ts`) at all: on until the person turns it off in the Home, for
+   * one plugin (its own subject) or for every plugin (`ALL_PLUGINS_SUBJECT_KEY`). One item is `service("context:<item>")`.
+   */
+  pluginContext: "service:context",
+  /** D-22. Only the person's lasting switch can trust this server's hints. */
+  mcpTrustAnnotations: MCP_TRUST_ANNOTATIONS,
   mcpTool: (serverId: string, toolName: string) => `mcp-tool:${serverId}:${toolName}` as const,
   operateSurface: "operate:surface",
   /** Master switch for whether the Assistant may use the side-panel browser (on by default; explicit deny turns it off). */
@@ -398,6 +428,14 @@ export const capability = {
   readPredecessor: (pluginUuid: PluginUuid) => `plugin:read-predecessor:${pluginUuid}` as const,
 } as const;
 
+/** D-22. Require the actual switch grant, never a scope default or the settings reader's human authority. */
+export function mcpReadTrust(service: Pick<UnifiedPermissionService, "check">, scope: PermissionScope, serverId: string, identity: string) {
+  const decision = service.check({ scope, subject: { kind: "mcp", serverId }, capability: capability.mcpTrustAnnotations,
+    caller: { principal: { kind: "system" }, project_id: scope.kind === "partition" ? scope.partitionId : null },
+    effect: "read", mcpIdentity: identity });
+  return decision.verdict === "allow" ? decision.grantId : undefined;
+}
+
 /** Reads only the provider-qualified form of an MCP action grant. */
 export function mcpActionReference(key: string): ExactActionReference | undefined {
   const prefix = capability.action("");
@@ -422,10 +460,42 @@ export type CallPrincipal =
 
 /**
  * The one answer to "is this the person acting directly?", replacing the separate `isPerson` checks: a signed human principal whose call no
- * plugin handed in (`delegated_by`) and no scene runs (`scene_binding`).
+ * plugin handed in (`delegated_by`) and no judgment makes (`judgment_use`).
  */
 export function isDirectHuman(caller: PermissionCaller): boolean {
-  return caller.principal.kind === "human" && caller.delegated_by === undefined && caller.scene_binding === undefined;
+  return caller.principal.kind === "human" && caller.delegated_by === undefined && caller.judgment_use === undefined;
+}
+
+export type DirectPersonCaller = Pick<
+  ActionCallContext,
+  "audience" | "principal" | "delegated_by" | "judgment_use" | "host_plugin" | "calling_plugin_uuid" | "calling_install_id" | "plugin_install_id" | "delegated_action"
+>;
+
+export type LocalPersonCaller = DirectPersonCaller & Pick<ActionCallContext, "actor_id">;
+
+/**
+ * Direct human caller whose call no plugin handed in and no judgment makes, without constraining `actor_id` to `LOCAL_PERSON_ACTOR_ID`.
+ */
+export function isDirectPerson(caller: DirectPersonCaller): boolean {
+  return (
+    caller.audience === "user"
+    && caller.principal?.kind === "human"
+    && caller.delegated_by === undefined
+    && caller.judgment_use === undefined
+    && caller.host_plugin === undefined
+    && caller.calling_plugin_uuid === undefined
+    && caller.calling_install_id === undefined
+    && caller.plugin_install_id === undefined
+    && caller.delegated_action === undefined
+  );
+}
+
+/**
+ * Single authoritative predicate for "the local person acting directly" — never delegated, never a judgment's own call,
+ * never a plugin/runtime/non-user context. Replaces hand-rolled `isPerson` / `assertPerson` guards.
+ */
+export function isDirectLocalPerson(caller: LocalPersonCaller): boolean {
+  return caller.actor_id === LOCAL_PERSON_ACTOR_ID && isDirectPerson(caller);
 }
 
 type PrincipalOf<K extends CallPrincipal["kind"]> = Extract<CallPrincipal, { readonly kind: K }>;

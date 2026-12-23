@@ -1,3 +1,4 @@
+import "./fixtures/host-provisions.js";
 import { shelfTestAi, shelfTestReceipt } from "./shelf-test-ai.js";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -7,7 +8,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { readMaterialLocalPage } from "@molis-ai/molis-work-app-local-host";
+import { readMaterialLocalPage } from "@molis-ai/molis-work-service-materials";
 import {
   isShelfFailure,
   defaultPanelKeys,
@@ -16,7 +17,8 @@ import {
   shortcutOutputName,
   shortcutSlotId,
 } from "@molis-ai/molis-work-module-shelf";
-import { openTestShelfStore, saveShelfSettings } from "./shelf-direct-actions.js";
+import { directShelfActions, openTestShelfStore, saveShelfSettings, ShelfPluginRouteTable } from "./shelf-direct-actions.js";
+import { createShelfRouteHandlers, shelfActions, shelfStorePorts } from "@molis-ai/molis-work-module-shelf/surface";
 
 async function withHome<T>(run: (home: string) => Promise<T>): Promise<T> {
   const home = await mkdtemp(join(tmpdir(), "molis-work-shelf-settings-"));
@@ -39,15 +41,47 @@ test("a fresh device carries DropAgent's defaults: wheel on, panel keys, recipe 
 });
 
 test("the settings route refuses a half-written action and takes a good one", () => {
-  assert.deepEqual(parseSettingsWriteBody({ shortcuts: [{ name: "", prompt: "写点什么" }] }), { error: "给这个动作起个名字" });
-  assert.deepEqual(parseSettingsWriteBody({ shortcuts: [{ name: "摘要", prompt: "" }] }), { error: "写一句话说明要做什么" });
-  assert.deepEqual(parseSettingsWriteBody({}), { error: "请提供要保存的设置" });
+  const refusal = (body: unknown) => {
+    const parsed = parseSettingsWriteBody(body);
+    assert.ok("error" in parsed);
+    return [parsed.error.code, parsed.error.text_key];
+  };
+  assert.deepEqual(refusal({ shortcuts: [{ name: "", prompt: "写点什么" }] }), ["shelf.invalid", "workbench.shelf.error.shortcut-name-required"]);
+  assert.deepEqual(refusal({ shortcuts: [{ name: "摘要", prompt: "" }] }), ["shelf.invalid", "workbench.shelf.error.shortcut-prompt-required"]);
+  assert.deepEqual(refusal({}), ["shelf.invalid", "workbench.shelf.error.settings-empty"]);
   const good = parseSettingsWriteBody({ shortcuts: [{ name: "抽联系人", prompt: "把联系人写成一张表。", kinds: ["pdf", "nope"] }] });
   assert.ok("ok" in good);
   assert.equal(good.ok.shortcuts?.[0]?.name, "抽联系人");
   assert.deepEqual(good.ok.shortcuts?.[0]?.kinds, ["pdf"]);
   assert.ok(good.ok.shortcuts?.[0]?.id);
 });
+
+test("words for a built-in action keep its name and its kinds, and one action takes only one set", () => {
+  const parsed = parseSettingsWriteBody({ shortcuts: [{ id: "mine", name: "", prompt: "译得口语一点。", kinds: ["image"], replaces: "translate" }] });
+  assert.ok("ok" in parsed);
+  assert.deepEqual(parsed.ok.shortcuts, [{ id: "mine", name: "", prompt: "译得口语一点。", kinds: [], replaces: "translate" }]);
+  for (const shortcuts of [
+    [{ name: "", prompt: "x", replaces: "extract_text" }],
+    [{ name: "", prompt: "x", replaces: "gone" }],
+    [{ name: "", prompt: "x", replaces: "redact" }, { name: "", prompt: "y", replaces: "redact" }],
+  ]) assert.ok("error" in parseSettingsWriteBody({ shortcuts }), JSON.stringify(shortcuts));
+});
+
+test("a run started from the page follows the words kept for that recipe at that moment; the same recipe asked for as an action is the built-in one", async () => withHome(async home => {
+  const ran: (string | undefined)[] = [];
+  const store = openTestShelfStore(home, {}, shelfTestAi(async input => { ran.push(input.shortcut?.prompt); return { text: "# Done", execution: shelfTestReceipt }; }));
+  const actions = directShelfActions(shelfStorePorts(() => store, () => ({ available: true })));
+  const routes = new ShelfPluginRouteTable(createShelfRouteHandlers({ actions }));
+  const item = await store.admit({ filename: "报价.md", bytes: Buffer.from("总价 12 万元") });
+  const fromPage = async () => (await routes.handle({ method: "POST", pathname: "/api/platform/shelf/jobs", query: new URLSearchParams(), body: { recipe: "translate", item_ids: [item.item_id], option_id: "ja" } }))!;
+  assert.equal((await fromPage()).status, 200);
+  await saveShelfSettings(store, { shortcuts: [{ id: "mine", name: "", prompt: "译得口语一点。", kinds: [], replaces: "translate" }] });
+  assert.equal((await fromPage()).status, 200);
+  await actions.invoke(shelfActions.generate, { recipe: "translate", item_ids: [item.item_id], option_id: "ja" });
+  await saveShelfSettings(store, { shortcuts: [] });
+  assert.equal((await fromPage()).status, 200, "restored meanwhile, it runs the built-in one instead of looking for words that are gone");
+  assert.deepEqual(ran, [undefined, "译得口语一点。", undefined, undefined]);
+}));
 
 test("决定 91: a saved action keeps every action, its whole name and its whole instruction", () => {
   const name = "抽联系人并按公司分组".repeat(10);
@@ -86,11 +120,11 @@ test("a saved shortcut action runs on the copy and writes 原名-动作.md", asy
     const image = await store.admit({ filename: "图.png", bytes: Buffer.from([0x89, 0x50, 0x4e, 0x47]), mime: "image/png" });
     await assert.rejects(
       store.runJob({ recipe: "shortcut", item_id: image.item_id, shortcut_id: "act1" }),
-      (error: Error) => error.message === "选中的材料不能用「抽联系人」",
+      { code: "shelf.recipe_unavailable", text_key: "workbench.shelf.error.shortcut-unsupported", text_args: { name: "抽联系人" } },
     );
     await assert.rejects(
       store.runJob({ recipe: "shortcut", item_id: item.item_id, shortcut_id: "gone" }),
-      (error: Error) => error.message === "这个快捷动作已经不在了",
+      { code: "shelf.recipe_unavailable", text_key: "workbench.shelf.error.shortcut-missing" },
     );
   });
 });
@@ -112,9 +146,9 @@ test("the action bar order keeps known slots, drops strangers, and adopts new ac
   });
 });
 
-// W1-18-SHELF-FORMAT-01: a catalog is read only in its current shape; an older one is refused and left as it is (no read-time
-// defaults, specs/archive/repository-anti-corruption §4.1). Stored catalogs are brought to the current shape by maintenance instead.
-test("an old catalog without the new settings is refused and left unchanged", async () => {
+// 3C #53 (D-59 lenient parsing): a current-version catalog with partial settings and bad item rows isolates the bad rows
+// and normalizes settings without rewriting the file on read.
+test("a catalog with partial settings and invalid items skips bad items without bricking settings", async () => {
   await withHome(async (home) => {
     const store = openTestShelfStore(home);
     await store.admit({ filename: "旧.md", bytes: Buffer.from("旧材料", "utf8"), mime: "text/markdown" });
@@ -129,8 +163,11 @@ test("an old catalog without the new settings is refused and left unchanged", as
     const bytes = JSON.stringify(catalog);
     writeFileSync(catalogPath, bytes);
     const reopened = openTestShelfStore(home);
-    assert.throws(() => reopened.snapshot(), error => isShelfFailure(error) && error.code === "shelf.invalid_file");
-    assert.equal(readFileSync(catalogPath, "utf8"), bytes, "the refused catalog is not rewritten");
+    const snapshot = reopened.snapshot();
+    assert.deepEqual(snapshot.materials, []);
+    assert.equal(snapshot.settings.drop_wheel_enabled, false);
+    assert.equal(reopened.settings().drop_wheel_enabled, false);
+    assert.equal(readFileSync(catalogPath, "utf8"), bytes, "read-time isolation does not rewrite the catalog");
   });
 });
 
@@ -142,13 +179,22 @@ test("a folder comes in whole: children stay in place and a recipe gets the tree
       entries: [
         { relative: "说明.md", bytes: Buffer.from("总价 12 万元。", "utf8"), mime: "text/markdown" },
         { relative: "附件/明细.md", bytes: Buffer.from("人力 8 万，硬件 4 万。", "utf8"), mime: "text/markdown" },
-        { relative: "../逃逸.md", bytes: Buffer.from("不该出现", "utf8") },
       ],
     });
     assert.equal(folder.kind, "folder");
-    assert.equal(folder.children.length, 3);
+    assert.equal(folder.children.length, 2);
     assert.equal(folder.children.some((child) => child.relative.includes("..")), false);
     assert.equal(folder.children.find((child) => child.relative === "附件/明细.md")?.name, "明细.md");
+
+    await assert.rejects(
+      () => store.admitFolder({
+        name: "越界材料",
+        entries: [
+          { relative: "../逃逸.md", bytes: Buffer.from("不该出现", "utf8") },
+        ],
+      }),
+      (error: unknown) => isShelfFailure(error) && error.code === "shelf.invalid",
+    );
 
     const child = store.readChild(folder.item_id, "附件/明细.md");
     assert.match(child.bytes.toString("utf8"), /人力 8 万/u);
@@ -159,12 +205,11 @@ test("a folder comes in whole: children stay in place and a recipe gets the tree
 
     const outcome = await store.runJob({ recipe: "summarize", item_id: folder.item_id });
     assert.equal(outcome.result?.name, "summary.md");
-    const staged = join(home, "plugin-files", "system.shelf", "jobs", outcome.job.job_id, "input", "报价材料", "附件", "明细.md");
-    assert.equal(readFileSync(staged, "utf8"), "人力 8 万，硬件 4 万。");
+    assert.equal(store.readChild(folder.item_id, "附件/明细.md").bytes.toString("utf8"), "人力 8 万，硬件 4 万。", "the run left the folder's own files as they were");
   });
 });
 
-test("a catalog whose jobs predate multi-material runs is refused and left unchanged", async () => {
+test("a catalog with a legacy job row isolates that job and keeps valid items usable", async () => {
   await withHome(async (home) => {
     const store = openTestShelfStore(home);
     const item = await store.admit({ filename: "旧.md", bytes: Buffer.from("旧材料", "utf8"), mime: "text/markdown" });
@@ -181,11 +226,12 @@ test("a catalog whose jobs predate multi-material runs is refused and left uncha
       created_at: new Date().toISOString(),
       finished_at: new Date().toISOString(),
     }];
-    const bytes = JSON.stringify(catalog);
-    writeFileSync(catalogPath, bytes);
+    writeFileSync(catalogPath, JSON.stringify(catalog));
     const reopened = openTestShelfStore(home);
-    await assert.rejects(() => reopened.hide(item.item_id), error => isShelfFailure(error) && error.code === "shelf.invalid_file");
-    assert.equal(readFileSync(catalogPath, "utf8"), bytes, "the refused catalog is not rewritten");
+    assert.deepEqual(reopened.snapshot().materials.map(entry => entry.item_id), [item.item_id]);
+    assert.deepEqual(reopened.snapshot().running_jobs, []);
+    await reopened.hide(item.item_id);
+    assert.deepEqual(reopened.snapshot().materials, []);
   });
 });
 
@@ -212,7 +258,7 @@ test("a link is shelved as a captured page, and a dead link still lands with its
 
       const dead = await store.admitText("http://127.0.0.1:1/missing");
       assert.equal(dead.kind, "website");
-      assert.match(dead.preview_text ?? "", /没有抓到正文/u);
+      assert.match(dead.preview_text ?? "", /No body text was captured|没有抓到正文/u);
       assert.match(dead.preview_text ?? "", /http:\/\/127\.0\.0\.1:1\/missing/u);
     } finally {
       await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
@@ -227,7 +273,7 @@ test("ONB-22/29 Shelf writes only the declared device group, restores inheritanc
   await withHome(async home => {
     // The model service as Shelf sees it, with one model that can be switched off.
     const ai = shelfTestAi(); let offlineModel: string | null = null;
-    const status: typeof ai.status = selection => selection?.model_id === offlineModel ? { ...ai.status(selection), available: false, reason: "offline" } : ai.status(selection);
+    const status: typeof ai.status = selection => selection?.model_id === offlineModel ? { ...ai.status(selection), available: false, code: "actions.model_required", reason: "offline", text_key: "common.error.model-required" } : ai.status(selection);
     const store = openTestShelfStore(home, {}, { ...ai, status });
     const declaration = shelfManifest.settings_entries!;
     const ref = (id: string) => shelfManifest.actions!.find(action => action.capability_id === id)!;
@@ -271,7 +317,8 @@ test("ONB-22/29 Shelf writes only the declared device group, restores inheritanc
     const catalog=join(home,"plugin-files", "system.shelf","catalog.json"), before=readFileSync(catalog,"utf8");
     for(const [key,value] of [["shelf.model",{provider_id:"missing",model_id:"no-model"}],["shelf.action_bar",{hidden:[]}]] as const) {
       const current=await result(key);
-      await assert.rejects(async () => write.handle(caller,{key,layer:"personal",expected_revision:current.revision,request_id:"invalid",change:{set:value}}),{code:"shelf.invalid"});
+      await assert.rejects(async () => write.handle(caller,{key,layer:"personal",expected_revision:current.revision,request_id:"invalid",change:{set:value}}),
+        key === "shelf.model" ? { code: "actions.model_required", text_key: "common.error.model-required", recovery: "open_model_settings" } : { code: "shelf.invalid" });
     }
     assert.equal(readFileSync(catalog,"utf8"),before);
     // SPC-04/07: a saved model that has gone offline stays the saved value (flagged unavailable); it can be replaced, and undoing the

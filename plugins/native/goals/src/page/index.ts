@@ -1,28 +1,18 @@
-import { createGoalsDocuments } from "./documents.js";
-import { createGoalsRendererFactories } from "./factories.js";
-import { createGoalsRenderers } from "./renderers.js";
-import type { GoalsPagePorts } from "./ports.js";
-import type { GoalsPageView } from "./view.js";
-
-export { renderGoalsPageRequest, renderGoalsReadRequest, renderGoalsReadRoute, type GoalsPageSelection, type GoalsReadRenderers } from "./routes.js";
-export { createGoalsFragmentRenderer, type GoalsFragmentRenderers } from "./fragments.js";
-export { renderGoalDetailsAside, renderImmersiveGoalHeader, type GoalChromePrimitives } from "./chrome.js";
+export { composeGoalsPage } from "./composition.js";
+export { createGoalsFragmentRenderer, type GoalsFragmentRenderers } from "./documents.js";
+export { renderGoalDetailsAside, renderImmersiveGoalHeader, type GoalChromePrimitives } from "./documents.js";
 export { renderGoalFrameStage } from "./frame-stage.js";
-export { createGoalsRendererFactories, type GoalsRendererFactories } from "./factories.js";
-export { surfaceRenderer, surfaceRenderers, type SurfaceCallModel } from "./surfaces.js";
-export type { GoalsHintOptions, GoalsPagePorts, GoalsTranslate, MountSurface } from "./ports.js";
-export type { GoalsPageView } from "./view.js";
+export type { GoalsPagePorts, GoalsTranslate } from "./documents.js";
+export type { GoalsPageView } from "./documents.js";
 export type { GoalsStageData } from "../stage-action.js";
-export type { GoalInputsCreatableKind } from "./inputs.js";
-
-/**
- * The Goals page's drawing, the parts the shell used to hold for Goals: the Goal document with its fragments and dialogs,
- * and the owners' renderers it is made of (T-116). The workbench gives only what Goals does not own (`ports`).
- */
-export function createGoalsPage<TView extends GoalsPageView>(ports: GoalsPagePorts<TView>) {
-  const factories = createGoalsRendererFactories(ports.mount);
-  const goals = createGoalsRenderers<TView>(ports, factories);
-  const documents = createGoalsDocuments<TView>({ ...ports, goals }, factories);
-  return { goals, documents };
-}
-
+export type { GoalInputsCreatableKind } from "./documents.js";
+export { createTreeRenderer } from "../tree-ui.js";
+export { createProposalRenderer } from "../proposal-ui.js";
+export { createRelationRenderer } from "../relation-ui.js";
+export { createDocumentRenderer } from "../document-ui.js";
+export { createContextRenderer } from "../context-ui.js";
+export { goalMomentumInput, createMomentumRenderer } from "../momentum-ui.js";
+export { createPolicyRenderer, createStatusRenderer, createFactorsRenderer, createDialogsRenderer, createKanbanRenderer, type GoalsDialogItem, type GoalsFactorsPrimitives } from "../panel-ui.js";
+export { renderGoalHistory, renderHistoryItemBody, renderWorkEventBody, formatEventTime } from "../event-history-body.js";
+export { createGoalsDecisionPresentation, type GoalsDecisionPresentationPrimitives, type DecisionEventKind } from "../decision-ui.js";
+export { GOALS_DECISION_ACTIONS } from "./decision-actions.js";

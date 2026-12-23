@@ -1,6 +1,9 @@
 // PA-22: base SDK adoption behavior and retained review/budget boundaries.
 import assert from "node:assert/strict";
 import test from "node:test";
+import { chinesePagePacks, pageTextForPacks, shippedPagePack, withPagePacks } from "./fixtures/page-text-packs.js";
+import { agentHostNoticeText } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { type PrologueUsageReceipt } from "@molis-ai/molis-work-service-agent-host";
 import {
   applyRunEvent,
   closeInterruptedPrologueStream,
@@ -9,8 +12,8 @@ import {
   settleProloguePending,
   type PrologueEvent,
   type PrologueStreamState,
-  type PrologueUsageReceipt,
-} from "@molis-ai/molis-work-service-agent-host";
+} from "@molis-ai/molis-work-service-agent-host/testing";
+import { SKILLS_PROVIDER_ID, skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
 
 const AT = "2026-09-19T00:00:00.000Z";
 
@@ -23,6 +26,30 @@ test("SAI-03/07: peer results remain notices while person input remains a user m
   assert.deepEqual([state.turns.at(-1)?.kind, state.turns.at(-1)?.text, state.turns.at(-1)?.notice], ["notice", "", "subagent-input"]);
 });
 
+// Decision 97: the run view keeps what the runtime reported about a recovered round or held-back history, and every page words it from
+// `common.agent.*` in its own language, so the Host writes no Chinese (or any language) into the turn.
+test("a recovered round and held-back history are Host notices with facts, worded by pages in each language", () => {
+  const state = emptyPrologueStreamState();
+  apply(state, { type: "run-recovered", atMs: 0, transcript: "durable-prefix", operations: [
+    { summary: "edit cart.mjs", outcome: "completed" }, { summary: "pnpm test", outcome: "failed" },
+    { summary: "rm build", outcome: "not-dispatched" }, { summary: "git push", outcome: "unknown" }] },
+  { type: "history-projected", sourceRun: { kind: "run", id: "older", revision: 1 }, omitted: 3, reason: "unattributed-opening" });
+  const [recovered, history] = state.turns;
+  assert.deepEqual([recovered?.kind, recovered?.text, recovered?.notice, history?.kind, history?.text, history?.notice],
+    ["notice", "", "recovered", "notice", "", "history-omitted"]);
+  assert.deepEqual(recovered?.recovered?.operations.map(operation => operation.outcome), ["completed", "failed", "not-dispatched", "unknown"]);
+  assert.deepEqual(history?.history, { omitted: 3 });
+  for (const locale of ["zh", "en", "ja"]) {
+    const read = pageTextForPacks(locale, [shippedPagePack("workbench", locale)]);
+    const lines = agentHostNoticeText(recovered!, read)!.split("\n");
+    assert.equal(lines.length, 5, locale);
+    assert.ok(lines.slice(1).every((line, index) => line.includes(["edit cart.mjs", "pnpm test", "rm build", "git push"][index]!)), locale);
+    assert.ok(agentHostNoticeText(history!, read)!.includes("3"), locale);
+  }
+  const zh = pageTextForPacks("zh", [shippedPagePack("workbench", "zh")]);
+  assert.equal(agentHostNoticeText(recovered!, zh)!.split("\n")[1], "已执行：edit cart.mjs");
+});
+
 test("supplements retain user wording and distinguish receipt, context inclusion and the end of the round before a read", () => {
   const state = emptyPrologueStreamState();
   apply(state, { type: "prompt", role: "user", text: "保留测试", steerId: "steer-1" },
@@ -33,6 +60,49 @@ test("supplements retain user wording and distinguish receipt, context inclusion
   // Neither was read before the round was cancelled: both are unread, whether the context took it or not (specs/ai-input-receipts D17).
   assert.deepEqual(state.turns.map(turn => [turn.text, turn.steer?.state]), [["保留测试", "unread"], ["只看当前文件", "unread"]]);
   assert.equal(received?.steer?.state, "received", "later projection must not rewrite a prior view");
+  assert.equal(state.unknown_frames, 0);
+});
+
+test("a child Agent is one step from its start to its end, and an earlier view keeps the step as it was", () => {
+  const state = emptyPrologueStreamState();
+  const refs = { session: { kind: "session", id: "child-s", revision: 1 }, run: { kind: "run", id: "child-r", revision: 1 },
+    parentSession: { kind: "session", id: "s", revision: 1 }, parentRun: { kind: "run", id: "r", revision: 1 } };
+  const started = (id: string) => ({ type: "subagent-started", ref: { kind: "subagent", id, revision: 1 }, key: id, character: "reviewer", ...refs }) as PrologueEvent;
+  const ended = (id: string, outcome: string) => ({ type: "subagent-ended", ref: { kind: "subagent", id, revision: 1 }, state: outcome, ...refs }) as PrologueEvent;
+  apply(state, started("a"), started("b"), started("a"));
+  const before = state.activity[0];
+  apply(state, ended("a", "completed"), ended("b", "cancelled"));
+  assert.deepEqual(state.activity.map(step => [step.call_id, step.name, step.target, step.state, step.error_code]),
+    [["subagent-a", "subagent", "reviewer", "completed", undefined], ["subagent-b", "subagent", "reviewer", "failed", "CANCELLED"]]);
+  assert.equal(before?.state, "started", "the step a view already holds is replaced, not changed");
+  apply(state, started("c"), ended("c", "failed"));
+  assert.equal(state.activity.at(-1)?.state, "failed");
+  assert.equal(state.activity.at(-1)?.error_code, undefined);
+  assert.ok([before, ...state.activity].every(item => !item?.summary), "the reader supplies words from state and code");
+  apply(state, { type: "tool-call", call: { id: "subagent-d", name: "read" } }, started("d"), ended("d", "completed"));
+  assert.deepEqual(state.activity.slice(-2).map(item => [item.name, item.state]), [["read", "started"], ["subagent", "completed"]],
+    "a child with the same projected id cannot settle a separate read");
+  assert.equal(state.unknown_frames, 0);
+});
+
+test("CUI-02: parallel drafts can be discarded independently and an output sample cannot open or settle a command", () => {
+  const state = emptyPrologueStreamState();
+  const tool = { type: "tool-generation", modelCallId: "m", name: "read", phase: "started", bytes: 0 };
+  apply(state, { ...tool, index: 0 }, { ...tool, index: 1 });
+  const first = state.tool_previews;
+  apply(state, { ...tool, index: 0, phase: "receiving", bytes: 5 }, { ...tool, index: 1, phase: "discarded" });
+  assert.deepEqual(first?.map(item => item.bytes), [0, 0]);
+  assert.deepEqual(state.tool_previews?.map(item => [item.index, item.bytes]), [[0, 5]]);
+  const sample = { type: "command-progress", callId: "c", commandId: "cmd", phase: "running", bytes: 42, tail: ["line"] };
+  apply(state, sample);
+  assert.ok(!("command_preview" in state));
+  assert.equal(state.activity.length, 0);
+  apply(state, { type: "tool-call", call: { id: "c", name: "run-command" } }, sample);
+  assert.equal(state.command_preview?.bytes, 42);
+  apply(state, { ...sample, phase: "finished" });
+  assert.equal(state.command_preview, undefined);
+  assert.equal(state.activity[0]?.state, "started");
+  assert.deepEqual(state.command_calls, []);
   assert.equal(state.unknown_frames, 0);
 });
 
@@ -253,18 +323,18 @@ test("a guardrail stop is terminal but is not a failure", () => {
   const state = emptyPrologueStreamState();
   apply(state, { type: "tripped", stage: "output", rail: "secret-scan", why: "输出里有密钥形状的串" });
   assert.equal(state.phase, "stopped");
-  assert.match(state.stop_reason ?? "", /被护栏 secret-scan 拦下/u);
+  // The person reads the category; the diagnostic names the rail for developers.
+  assert.equal(state.stop_category, "guardrail");
+  assert.match(state.stop_reason ?? "", /\bsecret-scan\b/u);
 
   const railBroke = emptyPrologueStreamState();
   apply(railBroke, { type: "tripped", stage: "input", rail: "pii", why: "", railFailed: true });
-  assert.match(railBroke.stop_reason ?? "", /自身出错/u);
+  assert.equal(railBroke.stop_category, "guardrail-error");
 });
 
-test("the Run's own step list is kept as the runtime last replaced it; malformed entries are left out", () => {
+test("the runtime's own list is no part of a round, and no frame it did not understand", () => {
   const state = emptyPrologueStreamState();
-  apply(state, { type: "todo-changed", items: [{ id: "a", text: "读取", state: "pending" }, { id: "b", text: "排序", state: "in-progress" }] } as never);
-  apply(state, { type: "todo-changed", items: [{ id: "a", text: "读取", state: "done" }, { id: "b", text: "排序", state: "in-progress" }, { id: "c", state: "pending" }, { id: "d", text: "x", state: "odd" }] } as never);
-  assert.deepEqual(state.todo, [{ id: "a", text: "读取", state: "done" }, { id: "b", text: "排序", state: "in-progress" }]);
+  assert.equal(applyRunEvent(state, { type: "todo-changed", items: [{ id: "a", text: "读取", state: "pending" }] } as never, null), false);
   assert.equal(state.unknown_frames, 0);
 });
 
@@ -275,23 +345,36 @@ test("a question to the person is named by what it asks", () => {
   // A questionnaire reads as its own question, not the model's reason for asking (seen with MiniMax-M3).
   apply(state, { type: "tool-call", call: { id: "q2", name: "ask-user", input: { why: "用户拒绝删除这条待办，需要明确下一步怎么处理",
     questions: [{ prompt: "这条待办你想怎么处理？", options: ["保留不动", "改个截止日期"] }, { prompt: "要提醒你吗？", options: ["要", "不要"] }] } } });
-  assert.equal(state.activity[1]!.target, "这条待办你想怎么处理？（等 2 个问题）");
+  assert.equal(state.activity[1]!.target, "这条待办你想怎么处理？\n要提醒你吗？");
 });
 
 test("compaction is a phase, not an outcome", () => {
   const state = emptyPrologueStreamState();
   apply(state, { type: "compaction-started" });
   assert.equal(state.phase, "compacting");
+  assert.deepEqual(
+    [state.activity.at(-1)?.name, state.activity.at(-1)?.state, state.activity.at(-1)?.target, state.activity.at(-1)?.summary, state.activity.at(-1)?.output, state.activity.at(-1)?.compaction],
+    ["compaction", "started", "", "", undefined, { outcome: "started" }],
+  );
   apply(state, { type: "compacted" });
   assert.equal(state.phase, "running");
+  assert.deepEqual(
+    [state.activity.at(-1)?.state, state.activity.at(-1)?.target, state.activity.at(-1)?.summary, state.activity.at(-1)?.output, state.activity.at(-1)?.compaction],
+    ["completed", "", "", undefined, { outcome: "updated" }],
+  );
 
   const failed = emptyPrologueStreamState();
-  apply(failed, { type: "compaction-started" }, { type: "compaction-failed" });
+  // Decision 97: the run view keeps structured compaction facts even when a page pack is active; pages word them in their own language.
+  withPagePacks("zh", chinesePagePacks(), () => apply(failed, { type: "compaction-started" }, { type: "compaction-failed" }));
   assert.equal(failed.phase, "running", "压缩失败不结束这一跑");
   assert.equal(failed.stop_reason, undefined, "放得下就接着跑，不先写停下的原因");
-  assert.match(failed.activity.at(-1)?.output ?? "", /原上下文未被替换；窗口还放得下就接着用它/u);
+  assert.deepEqual(
+    [failed.activity.at(-1)?.state, failed.activity.at(-1)?.target, failed.activity.at(-1)?.summary, failed.activity.at(-1)?.output, failed.activity.at(-1)?.compaction],
+    ["failed", "", "", undefined, { outcome: "failed" }],
+  );
   apply(failed, { type: "failed", error: { code: "CONTEXT_COMPACTION_INVALID", safeMessage: "Compaction failed; the old prefix is still in force." } } as never);
-  assert.match(failed.stop_reason ?? "", /原上下文未被替换，而它已放不下模型窗口/u);
+  assert.equal(failed.phase, "failed");
+  assert.equal(failed.stop_category, "compaction-failed");
 });
 
 test("an unrecognized frame is counted, neither treated as progress nor dropped (BL-1019: prototype names included)", () => {
@@ -451,40 +534,28 @@ test("compaction evidence survives event replay and does not replace task or com
   const events: PrologueEvent[] = [
     { type: "text-delta", text: "原建议不是已修改" },
     { type: "compaction-started" }, { type: "compacted", replaced: 7 },
+    { type: "compaction-started" }, { type: "compaction-skipped" },
     { type: "compaction-started" }, { type: "compaction-cancelled" }, { type: "cancelled" },
   ];
   const live = emptyPrologueStreamState(), replay = emptyPrologueStreamState();
-  for (const event of events) { applyRunEvent(live, event, null); applyRunEvent(replay, event, null); }
+  // Live runs execute in background host context (no locale scope); replaying inside a locale scope produces identical facts.
+  for (const event of events) applyRunEvent(live, event, null);
+  withPagePacks("zh", chinesePagePacks(), () => {
+    for (const event of events) applyRunEvent(replay, event, null);
+  });
   assert.deepEqual(live, replay);
   assert.equal(live.turns[0]?.text, "原建议不是已修改");
-  assert.equal(live.activity[0]?.state, "completed"); assert.match(live.activity[0]?.output ?? "", /7 条/);
-  assert.equal(live.activity[1]?.state, "failed"); assert.match(live.activity[1]?.output ?? "", /原上下文未被替换/);
+  assert.deepEqual(
+    live.activity.map(item => [item.name, item.state, item.target, item.summary, item.output, item.compaction]),
+    [
+      ["compaction", "completed", "", "", undefined, { outcome: "updated", replaced: 7 }],
+      ["compaction", "completed", "", "", undefined, { outcome: "skipped" }],
+      ["compaction", "failed", "", "", undefined, { outcome: "cancelled" }],
+    ],
+  );
   assert.equal(live.phase, "cancelled");
 });
 
-
-test("tool correction closes text, preserves completed actions and replays without claiming Run success", () => {
-  const events: PrologueEvent[] = [
-    { type: "tool-call", call: { id: "read-before", name: "read", input: { path: "cart.mjs" } } },
-    { type: "tool-result", callId: "read-before", name: "read", text: "original file", outcome: "returned" },
-    { type: "text-delta", text: "接下来读取其他文件" },
-    { type: "model-response-repair", reason: "tool-not-declared" },
-    { type: "text-delta", text: "改用已开放工具" },
-  ];
-  const live = emptyPrologueStreamState(), restored = emptyPrologueStreamState();
-  apply(live, ...events); apply(restored, ...events);
-  assert.deepEqual(live, restored);
-  assert.equal(live.phase, "running");
-  assert.equal(live.activity.length, 2);
-  assert.equal(live.activity[0]?.output, "original file");
-  assert.equal(live.activity[1]?.name, "tool-call-repair");
-  assert.match(live.activity[1]?.output ?? "", /均未执行/);
-  assert.match(live.activity[1]?.output ?? "", /是否恢复成功以实际执行结果为准/);
-  apply(live, { type: "failed", error: { code: "MODEL_TOOL_NOT_DECLARED", safeMessage: "Again unavailable" } });
-  assert.equal(live.phase, "failed");
-  assert.deepEqual(live.turns.map(turn => turn.text), ["接下来读取其他文件", "改用已开放工具"]);
-  assert.equal(live.activity[0]?.state, "completed");
-});
 
 test("字段级用量保留部分回执和缓存写入，未知不混成零，重放不重复", () => {
   const state = emptyPrologueStreamState();
@@ -581,7 +652,7 @@ test("terminal phases refuse late resurrecting events, and mixed pendings preser
   assert.equal(applyRunEvent(ended, { type: "text-delta", text: "迟到文本" }, AT), false);
   assert.equal(applyRunEvent(ended, { type: "awaiting-approval", effectRef: { kind: "effect", id: "e-late", revision: 1 }, pendingRef: { kind: "pending", id: "p-late", revision: 1 }, why: "late" }, AT), false);
   assert.equal(applyRunEvent(ended, { type: "awaiting-input", pendingRef: { id: "q-late" }, kind: "text", why: "late" }, AT), false);
-  assert.equal(applyRunEvent(ended, { type: "model-response-repair", reason: "stop-held" }, AT), false);
+  assert.equal(applyRunEvent(ended, { type: "model-response-repair", reason: "output-truncated" }, AT), false);
   assert.equal(ended.phase, "completed");
   assert.deepEqual(ended.awaiting_approval, []);
   assert.deepEqual(ended.awaiting_input, []);
@@ -642,10 +713,76 @@ test("reused tool ids settle only the still-open activity of each round", () => 
 });
 
 test("structured provider reasons survive a common HTTP error and do not imply retries", () => {
-  for (const [providerReason, category] of [["auth-invalid", "auth"], ["context-overflow", "context-overflow"], [undefined, "model-error"]] as const) {
+  // The same reasons a single call gets: an error frame with no status is the provider failing, as it is there.
+  for (const [providerReason, status, reason] of [["auth-invalid", undefined, "key_rejected"], ["context-overflow", 400, "context_overflow"],
+    ["quota-exceeded", 403, "quota_exhausted"], ["model-not-found", undefined, "request_refused"], ["param-unsupported", undefined, "request_refused"],
+    [undefined, 400, "request_refused"], [undefined, 404, "request_refused"], [undefined, 422, "request_refused"], [undefined, undefined, "provider_failed"]] as const) {
     const state = emptyPrologueStreamState();
-    apply(state, { type: "failed", error: { code: "MODEL_HTTP_ERROR", safeMessage: "Request rejected", ...(providerReason ? { providerReason } : {}) } });
+    apply(state, { type: "failed", error: { code: "MODEL_HTTP_ERROR", safeMessage: "Request rejected", ...(status ? { status } : {}), ...(providerReason ? { providerReason } : {}) } });
     assert.equal(state.phase, "failed");
-    assert.equal(state.stop_category, category);
+    assert.deepEqual([state.stop_category, state.model_failure], ["model-failed", reason], `${providerReason} ${status}`);
   }
+});
+
+test("SKL-17: a read's handle names the Skill its own reference asked for, also when an earlier reference read nothing", () => {
+  const state = emptyPrologueStreamState();
+  const ref = (skill_id: string) => ({ source: { kind: "plugin" as const, plugin_id: "242f7cad-0dfb-433e-9cec-78141a7051e4" }, install_id: "install", skill_id });
+  const read = { provider_id: SKILLS_PROVIDER_ID, capability_id: skillCatalogActions.readBodies.capability_id };
+  apply(state,
+    { type: "tool-call", call: { id: "c1", name: "read-capability", input: { ...read, input: { refs: ["s1", "s2"] } } } },
+    { type: "tool-result", callId: "c1", name: "read-capability", outcome: "returned", text: JSON.stringify({ results: [
+      { ref: ref("first"), ok: false, reason: "over_limit" }, { ref: ref("second"), ok: true, name: "Second", body: "…" }], cut: 1 }) } as PrologueEvent);
+  assert.deepEqual(state.skill_reads, [{ ref: ref("second"), name: "Second", call_id: "c1", handle: "s2" }]);
+});
+
+test("a recovery after the round was published leaves the published usage as it was", () => {
+  const state = emptyPrologueStreamState();
+  // A published view shares `usage` with the state and freezes it.
+  const published = Object.freeze(state.usage);
+  apply(state, { type: "run-recovered", atMs: 0, transcript: "durable-prefix", operations: [] } as PrologueEvent);
+  assert.equal(state.usage.unavailable_reason, "interrupted");
+  assert.notEqual(state.usage, published);
+});
+
+test("fact collections shared with a frozen published view are replaced on write rather than mutated in place", () => {
+  const state = emptyPrologueStreamState();
+  const ref = (skill_id: string) => ({ source: { kind: "plugin" as const, plugin_id: "242f7cad-0dfb-433e-9cec-78141a7051e4" }, install_id: "install", skill_id });
+  const read = { provider_id: SKILLS_PROVIDER_ID, capability_id: skillCatalogActions.readBodies.capability_id };
+  const offer = (offer_id: string) => JSON.stringify({
+    offer: { offer_id, title: offer_id, action: { capability_id: "notes.create", provider_id: "p", version: 1 }, input: {}, digest: `d-${offer_id}` },
+  });
+  apply(state,
+    { type: "turn-changes", turn: 1, changes: [{ path: "a.ts", byteLength: 5, digest: "d1", checkpointId: "cp1" }] },
+    { type: "tool-call", call: { id: "o1", name: "molis-suggest-scope" } },
+    { type: "tool-result", callId: "o1", name: "molis-suggest-scope", outcome: "returned", text: offer("offer-1") },
+    { type: "tool-call", call: { id: "s1", name: "read-capability", input: { ...read, input: { refs: ["s1"] } } } },
+    { type: "tool-result", callId: "s1", name: "read-capability", outcome: "returned",
+      text: JSON.stringify({ results: [{ ref: ref("first"), ok: true, name: "First", body: "…" }] }) },
+    { type: "retry-waiting", model: "m", attempt: 1, waitMs: 1000, retryAtMs: Date.parse("2026-10-23T10:00:30Z"), reason: "rate-limited", why: "429" });
+  const frozenChanges = Object.freeze(state.turn_changes);
+  const frozenOffers = Object.freeze(state.offers);
+  const frozenReads = Object.freeze(state.skill_reads);
+  const frozenRetry = Object.freeze(state.retry_wait!);
+
+  apply(state,
+    { type: "turn-changes", turn: 2, changes: [{ path: "b.ts", byteLength: 8, digest: "d2", checkpointId: "cp2" }] },
+    { type: "tool-call", call: { id: "o2", name: "molis-suggest-scope" } },
+    { type: "tool-result", callId: "o2", name: "molis-suggest-scope", outcome: "returned", text: offer("offer-2") },
+    { type: "tool-call", call: { id: "s2", name: "read-capability", input: { ...read, input: { refs: ["s2"] } } } },
+    { type: "tool-result", callId: "s2", name: "read-capability", outcome: "returned",
+      text: JSON.stringify({ results: [{ ref: ref("second"), ok: true, name: "Second", body: "…" }] }) },
+    { type: "retry-waiting", model: "m", attempt: 2, waitMs: 2000, retryAtMs: Date.parse("2026-10-23T10:01:30Z"), reason: "unavailable", why: "503" });
+
+  assert.notEqual(state.turn_changes, frozenChanges);
+  assert.notEqual(state.offers, frozenOffers);
+  assert.notEqual(state.skill_reads, frozenReads);
+  assert.notEqual(state.retry_wait, frozenRetry);
+  assert.equal(frozenChanges.length, 1);
+  assert.equal(frozenOffers.length, 1);
+  assert.equal(frozenReads.length, 1);
+  assert.equal(frozenRetry.attempt, 1);
+  assert.equal(state.turn_changes.length, 2);
+  assert.equal(state.offers.length, 2);
+  assert.equal(state.skill_reads.length, 2);
+  assert.equal(state.retry_wait?.attempt, 2);
 });

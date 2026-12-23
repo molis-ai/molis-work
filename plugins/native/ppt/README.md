@@ -1,53 +1,70 @@
-# PPT 演示稿入口
+# PPT presentation entry
 
-演示稿、配色、幻灯片顺序、要点和讲者备注一起同步。个人空间或项目里即使还没有对应的固定版本，也能编辑和同步原稿。固定版本由平台单独同步，另存回执留在接收端。见 `tests/plugin-aggregate-replication.test.ts`。
+The presentation, its colors, the slide order, the points, the speaker notes, the pictures and the charts sync together. A picture travels as its own content, named by digest, so a change to the words does not send it again. In the personal space or a project, the original deck can be edited and synced even when there is no matching fixed version yet. Fixed versions are synced separately by the platform, and the save-as receipt stays on the receiving end. See `tests/plugin-aggregate-replication.test.ts`.
 
-本机演示稿：改主题色、加幻灯片、预览、导出 JSON 与 PowerPoint 文件。数据在每个分区自己的 `libraries/<plugin_uuid>.db`，由宿主的按分区装配（`apps/local-host/src/partition-plugin-host.ts`）在每个启用它的分区（个人空间与项目）各起一个实例。
+A local presentation: change the theme color, add slides, preview, and export JSON and PowerPoint files. The data is in each partition's own `libraries/<plugin_uuid>.db`, and the Host's per-partition wiring (`apps/local-host/src/partition-plugin-host.ts`) starts one instance in each partition that enables it (the personal space and projects).
 
-包名：`@molis-ai/molis-work-plugin-ppt`。
+Package name: `@molis-ai/molis-work-plugin-ppt`.
 
-插件在 `src/actions.ts` 声明列表、读取、新建、编辑、删除、JSON 导出、PPTX 导出、按文字或授权文档生成大纲、AI 整理大纲和存成成果等能力。项目 Host 经 Plugin Runtime 装配 `createPptPlugin`，数据库事务使用 Runtime 端口；Manifest 的 11 条 HTTP 路由经 SDK 转发同一动作客户端，MCP 只经授权的动作工具，可信项目、调用者和权限由 Host 注入。文档原文经宿主动作目录的内容读取动作取得，使用原调用者的权限；每个发布阶段在实际写入前重新核对取消与授权。
+In `src/actions.ts` the plugin declares these abilities: list, read, create, edit, delete, JSON export, PPTX export, generating an outline from text or from an authorized document, AI outline polishing, pictures and charts on slides, and saving as an artifact. The project Host wires `createPptPlugin` through the Plugin Runtime, and database transactions use the Runtime port. The 20 HTTP routes of the Manifest forward to the same action client through the SDK, MCP goes only through authorized action tools, and the trusted project, caller and permissions are injected by the Host. The original document text comes from the content-read action in the Host's action catalog and uses the original caller's permission. Each publish stage re-checks cancellation and authorization before it actually writes.
 
-JSON 导出由动作服务读取已保存的演示稿，返回文件名、MIME 类型与完整 JSON；浏览器下载同一结果。`ppt.pptx` 导出 PowerPoint 文件（标题、要点、讲者备注与配色，不含图片与图表）。不生成 SVG。
+JSON export reads the saved presentation through the action service and returns the file name, the MIME type and the complete JSON. The browser downloads the same result. `ppt.pptx` exports a PowerPoint file (title, points, speaker notes, colors, pictures and charts).
 
-编辑携带读取版本。保存时保留其他人新加的幻灯片。同一页两边都改了，两份内容都会留下。保存失败时保留当前输入，阻止发布、导出和离开。
+An edit carries the version it read. A save keeps slides that others added in the meantime. When both sides changed the same slide, both versions stay. When saving fails, the current input is kept, and publishing, export and leaving are blocked.
 
-## 固定版本与发布
+## Pictures and charts
 
-`push.kinds` 声明 `presentation`。`ppt.promote` 和 `ppt.artifacts.pin` 都用 `services.fixedVersions.fix` 保存当前内容，返回 `artifact.version_uuid`。固定不改动原稿的编辑版本或时间。内容不变时复用最新未撤回的版本。`promote` 返回显示用的 `ordinal`。目录和单项刷新都从平台读取最新固定版号。演示稿移动时，固定版本随原稿移动，编号接续。固定版本属于本机用户，实际操作者记在 `created_by`。
+`src/visuals.ts` is the one place that says where a slide's words, picture and chart stand and what a chart is made of. The preview, the presenting stage, the printed page and the `.pptx` file all draw from it, so a file shows what the person saw. In the file a chart is a group of plain shapes: every presentation app shows it alike, and it holds no link to a table.
 
-`store.ts` 的 `fixedDeckContent` 只保留演示稿标题、说明、三种配色和按顺序排列的每页标题、要点及讲者备注。冲突时保留的两页都会发布，去掉原稿、幻灯片的编号和合并标记。预览、比较和另存按 UUID 从 `fixedVersions.readJson` 读取。预览给出 Markdown 大纲。另存时 `copyDeck` 重新分配幻灯片编号，新稿和请求回执一次提交。重试同一请求返回原有副本，保留后续编辑。撤回发布后，项目不能再打开或另存这一版，已存副本仍可编辑。
+A picture is a row of `presentation_pictures` beside its deck, and the slide names it by id (`image`). A save sends the id only. `ppt.images.add` reads the format and the size from the bytes and takes PNG, JPEG and GIF; the page draws WebP, pictures over 4 MB and photos that only their EXIF data turns upright again before it sends them. A picture no slide shows is removed with the save that took it off. When a whole slide is removed, its picture and chart wait ten minutes in `presentation_removed_slides`, so the undo offered on the page brings them back; a save itself never carries them. Pictures come from this computer, or from another plugin whose content station serves the `pictures` role. A picture a document only links to is counted and never fetched.
 
-页面的客户端是 `src/browser/` 下的 TypeScript：`tsconfig.browser.json` 做类型检查，构建时 esbuild 从 `src/browser/factory.ts` 打成 `dist/ppt-client.js`（banner/footer 包成工作台要的 `(host) => {…}` 工厂），`src/client.ts` 只读这份包；请求经共同的 `molisWorkRequest`，路径来自 `host.pluginRoute`，浏览器代码里不写插件 id。
+A chart (`chart`) holds its own figures: up to 12 bars, the total, the names of the table and its two columns, and when they were read. `src/charts.ts` finds tables by the `summary` role of a content station, never by a plugin's name, and asks with the caller's own authority. With more than 12 values the largest are drawn and the others are one bar that says how many they are.
 
-界面文字用 `ppt.*` 稳定键，在 Manifest 的 `ui.locales` 声明 [中文](locales/zh.json)和[英文](locales/en.json)词包，服务端和浏览器共用。
+- Figures change only through `ppt.charts.set` and `ppt.charts.refresh`. A save can rename a chart or take it off; figures it carries are ignored.
+- `ppt.charts.check` compares without writing. The page asks when a deck opens, when the pointer or the focus comes back to it, and after a refresh of the list.
+- A refresh that reads the same figures writes nothing. A chart someone else replaced while the table was read keeps the later one.
+- When the table, a column or its plugin is gone, the slide keeps its figures and says why they cannot be refreshed.
+- Which table a chart was read from (`source.table`) stays with the deck, also when it moves. A fixed version, a copy and an export do not have it, because they may be opened where the table may not. A chart without it says so (`detached`) and keeps its figures until its data is chosen again.
+- A picture's bytes are read once and given to the places that show it; the slides are not drawn again for it.
 
-验证与系统剩余范围见 [动作体系迁移记录](../../../specs/action-architecture/migration.md)。插件作者接入见 [Plugin 开发 · 对外 MCP](../../../docs/platform/PLUGIN-DEVELOPMENT.md#对外-mcp)。
+"Finalize" saves a fixed version. With charts on the deck the person first sees the figures it will keep, and is told when a table has newer ones. `ppt.artifacts.pin` takes the version the person saw (`read_version`) and refuses with `ppt.seen_changed` when the deck has changed since; the window then shows it as it is now. The draft stays editable.
+
+## Fixed versions and publishing
+
+`push.kinds` declares `presentation`. `ppt.artifacts.pin` saves the current content with `services.fixedVersions.fix` for the page, Goals, agents and outside clients alike, and returns `artifact.version_uuid` with an `ordinal` for display. Fixing does not change the original deck's edit version or time. When the content has not changed, the latest version that has not been withdrawn is reused. Both the directory and a single-item refresh read the latest fixed version number from the platform. When a presentation moves, its fixed versions move with the original deck, and the numbering continues. A fixed version belongs to the person on this machine, and the actual operator is recorded in `created_by`.
+
+`fixedDeckContent` in `store.ts` keeps only the presentation title, the description, the three colors, and the title, points, speaker notes, picture (with its bytes) and chart of each slide in order. In a conflict, both slides that were kept are published, and the original deck, the slide numbers and the merge marks are removed. Preview, compare and save-as read from `fixedVersions.readJson` by UUID. The preview gives a Markdown outline with the pictures in it and each chart as a table. On save-as, `copyDeck` assigns new slide numbers, and the new deck and the request receipt are committed together. Retrying the same request returns the existing copy and keeps later edits. After a publication is withdrawn, the project can no longer open or save as that version, and an already saved copy can still be edited.
+
+The browser loads `dist/client.mjs` on demand in the isolated frame and draws the generated list, the editing area, the palette and the outline dialog. At build time esbuild bundles from `src/browser/factory.ts`, and `tsconfig.browser.json` checks the types. Requests go through the shared `molisWorkRequest`, the path comes from `host.pluginRoute`, and browser code does not write the plugin id.
+
+The UI text uses stable `ppt.*` keys. The Manifest's `ui.locales` declares the [Chinese](locales/zh.json), [English](locales/en.json) and [Japanese](locales/ja.json) dictionaries, shared by the server and the browser.
+
+For verification and the remaining scope of the system, see the [action architecture migration record](../../../specs/action-architecture/migration.md). For how plugin authors connect, see [Plugin development · External MCP](../../../docs/platform/PLUGIN-DEVELOPMENT.md#the-molis-work-mcp-server).
 
 - Contract: `@molis-ai/molis-work-contracts/platform/plugin`
 - Migration: `goal-reorg-f2`
 
-演示稿目录 `ppt.list` 和大纲文档选择器 `ppt.outline_pages` 接受 `cursor`、`page_size`，返回 `items`、`next_cursor`，默认每页 50 项。目录可点「显示更多」，大纲选择器沿游标读完。目录与搜索按所属演示稿刷新，切回页面会重读已展开的范围。
+The presentation directory `ppt.list` and the outline document picker `ppt.outline_pages` accept `cursor` and `page_size` and return `items` and `next_cursor`, with 50 items per page by default. The directory has "Show more", and the outline picker reads to the end by cursor. The directory and search refresh by the presentation they belong to, and switching back to the page re-reads the range that was expanded.
 
-选择文档时，`ppt.outline_pages` 返回的 `id` 和 `page_source` 一起标识来源。调用 `ppt.outline` 或 `ppt.outline_ai` 时传入 `page_id` 和原样的 `page_source`（读取动作的 `provider_id` 与 `capability_id`）。页面始终携带这两个字段。已选来源失效时必须重新选择，不能改读同编号文档。直接调用动作只传 `page_id` 时，当前调用者必须恰好有一个可列举并读取的内容站，多站须指定来源。
+When a document is selected, the `id` and the `page_source` returned by `ppt.outline_pages` together identify the source. When calling `ppt.outline` or `ppt.outline_ai`, pass `page_id` and the `page_source` unchanged (the `provider_id` and `capability_id` of the read action). The page always carries both fields. When the selected source is no longer valid, the person must select again, and a document with the same number must not be read instead. When an action is called directly with only `page_id`, the current caller must have exactly one content station that it can list and read, and with several stations the source must be specified.
 
-## 开发要求
+## Development requirements
 
-- 负责：幻灯片目录、大纲、预览与 JSON／PPTX 导出。
-- 不负责：Goal 与成果库事实、SVG 生成、富排版（图片、图表、母版）。
-- 公开入口：`@molis-ai/molis-work-plugin-ppt`（`src/index.ts`，经 `dist` 导出，不深入 `src/` 导入）；插件协议 `@molis-ai/molis-work-contracts/platform/plugin`，数据合同 `@molis-ai/molis-work-plugin-ppt/contract`（`src/contract.ts`）。
-- 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-plugin-sdk`（`defineErrorCodes`，错误码都是 `ppt.<原因>`，状态由错误种类决定，PPT 不自带状态表）。方向：只依赖合同、SDK 与声明过的 Module/Service/UI 包；不导入另一个插件的实现（[包边界规则](../../../docs/system/PACKAGE-BOUNDARIES.md)第 1 节）。
-- 不变量：
-  - `ppt.draft-outline` 是粘贴文字和读取文档共用的可编辑英文指令，宿主按当前界面语言指定回复语言。插件将来源类型和正文交到 `materials`。运行时在用户消息中为它们单独加围栏，并用同一个调用编号记录材料声明和大纲指令。选用文档时沿用 Markdown 大纲的标题规则，正文没有一级标题开头时把文档标题放在最前。默认的 12 页、每页 2–5 个要点、每个要点 40 字是写作要求，收到合规的结构化答案后不会按这些数字截断。
-  - `ppt.outline_ai` 从宿主校验过的 `value` 读取演示稿标题，以及每页的标题、要点和讲者备注。收到 `json_invalid` 时，以 `ppt.invalid` 拒绝，保留已有幻灯片。原答仅通过错误的 `details.text` 交给调用方，弹窗在本地化提示下按原格式显示纯文本，不把正文写进错误消息或日志。本地粘贴、Pages 和内容站导入仍按 Markdown 分页。
-  - 演示稿标题、说明与每页标题、要点条数、要点长度、讲者备注不设人为长度或条数上限，也不在存储、`slidesFromMarkdown` 或个人同步校验里静默截断（决定 70 / C14）；仅 `.pptx` 导出文件名在 `src/pptx.ts` 按 80 个完整 Unicode 字符裁剪以保 POSIX 文件名安全。
-  - 大纲可带调用者读到的版本（`read_version`，可选；不带时以调用开始时的版本为准）；等待所选来源返回文档或等待模型期间保留原调用的授权，返回后经共享动作控制复查执行资格。演示稿在读取之后被改过时，「替换」改为追加到现有页之后，两边都保留，不整体覆盖。只有标题、正文与备注都空的唯一初始页可被自动填充，只有标题的页按已有内容保留。
-  - 大纲弹窗的一次请求只采用它开始时的演示稿、编辑版本与输入；关闭/Escape 中止该请求，迟到回包不能清空后来的输入或关掉重开的弹窗。
-  - 冲突保留当前输入，并阻止发布、导出和离开。
-  - 固定版本和另存都在写入前复查原调用权限。提交前取消、撤权或提供方变化都会阻止写入。见 `tests/creative-promote-authority.test.ts`、`tests/ppt-fixed-versions.test.ts`。
-  - 项目被删除时平台删掉这个分区自己的整份库（`<分区根>/libraries/<plugin_uuid>.db` 与它的日志），也就删掉了演示稿，连同复制回执；确认框里的说法与顺序来自 Manifest 的 `databases.partition.deletion`（`src/database.ts`）。插件的代码不参与，库不存在时不创建，重复运行没有副作用（PG-024，第 107 批起）。
-- 改动后必跑：`node scripts/run-tests.mjs tests/ppt-actions.test.ts tests/ppt-outline.e2e.test.ts tests/ppt-fixed-versions.test.ts tests/ppt-mcp.test.ts tests/plugin-client-bundles.test.ts tests/creative-tools-plugins.test.ts tests/creative-artifact-promote.test.ts tests/document-pin-after-move.test.ts tests/artifact-compare-moved.test.ts tests/project-deletion-owners.test.ts tests/document-plugins-error-model.test.ts`
-- 大纲等待、标题页与弹窗定向回归：`node scripts/run-tests.mjs tests/content-owner-regressions.test.ts`（provider 停用由目录注册的 disposer 模拟，不代替真实 Host Catalog 停用）。
-- 相关手册：[skills/molis-plugin-dev/SKILL.md](../../../skills/molis-plugin-dev/SKILL.md)；通用要求见 [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../../docs/system/DEVELOPMENT-REQUIREMENTS.md)。
+- Owns: the slide directory, the outline, the preview, the pictures and charts on slides, and the JSON/PPTX export.
+- Does not own: Goal and artifact library facts, the tables a chart reads, free layout and masters.
+- Public entry: `@molis-ai/molis-work-plugin-ppt` (`src/index.ts`, exported through `dist`; do not import deeply into `src/`); plugin protocol `@molis-ai/molis-work-contracts/platform/plugin`, data contract `@molis-ai/molis-work-plugin-ppt/contract` (`src/contract.ts`).
+- Depends on: `@molis-ai/molis-work-contracts`, `@molis-ai/molis-work-plugin-sdk` (`defineErrorCodes`; every error code is `ppt.<reason>`, the status is decided by the error kind, and PPT carries no status table of its own). Direction: it depends only on the contract, the SDK and the declared Module/Service/UI packages, and does not import another plugin's implementation (section 1 of the [package boundaries rule](../../../docs/system/PACKAGE-BOUNDARIES.md)).
+- Invariants:
+  - `ppt.draft-outline` is the editable English prompt shared by pasted text and document reads, and the Host specifies the reply language by the current UI language. The plugin hands the source type and the body to `materials`. At run time the Runtime fences them separately in the user message and records the material declaration and the outline prompt under the same call id. When a document is selected, the heading rule of the Markdown outline is followed: when the body does not start with a level-1 heading, the document title is placed first. The defaults of 12 slides, 2 to 5 points per slide and 40 characters per point are writing requirements, and a well-formed structured answer is not truncated to these numbers.
+  - `ppt.outline_ai` reads the presentation title, and the title, points and speaker notes of each slide, from the `value` that the Host validated. On `json_invalid` it refuses with `ppt.invalid` and keeps the existing slides. The original answer is passed to the caller only through `details.text` of the error. The dialog shows it as plain text in its original form under a localized prompt, and the body is not written into the error message or the log. Local paste, Pages and content station import still split pages by Markdown.
+  - The presentation title, the description, each slide's title, the number of points, the length of a point and the speaker notes have no artificial length or count limit, and are not silently truncated in storage, in `slidesFromMarkdown` or in personal-sync validation (decision 70 / C14). Only the `.pptx` export file name is cut to 80 whole Unicode characters in `src/pptx.ts`, to keep it a safe POSIX file name.
+  - An outline may carry the version the caller read (`read_version`, optional; when not carried, the version at the start of the call is used). While waiting for the selected source to return the document, or for the model, the authorization of the original call is kept, and after it returns, execution eligibility is checked again through the shared action control. When the presentation was changed after the read, "Replace" becomes an append after the existing slides, both sides are kept, and nothing is overwritten wholesale. Only the single initial slide whose title, body and notes are all empty may be filled automatically, and a slide with only a title keeps its existing content.
+  - A single request of the outline dialog adopts only the presentation, edit version and input at the time it started. Close or Escape aborts that request, and a late reply cannot clear later input or close a reopened dialog.
+  - A conflict keeps the current input and blocks publishing, export and leaving.
+  - A fixed version and a save-as both re-check the original call's permission before writing. A cancel, a revocation or a provider change before commit blocks the write. See `tests/creative-promote-authority.test.ts` and `tests/ppt-fixed-versions.test.ts`.
+  - When a project is deleted, the platform deletes this partition's whole database (`<partition root>/libraries/<plugin_uuid>.db` and its journal), which deletes the presentations together with the copy receipts. The wording and order in the confirmation dialog come from the Manifest's `databases.partition.deletion` (`src/store.ts`). The plugin's code takes no part, a database that does not exist is not created, and running it again has no side effect (PG-024, since batch 107).
+- Run after a change: `node scripts/run-tests.mjs tests/ppt-actions.test.ts tests/ppt-visuals.test.ts tests/ppt-visuals.e2e.test.ts tests/ppt-outline.e2e.test.ts tests/ppt-fixed-versions.test.ts tests/ppt-mcp.test.ts tests/plugin-client-bundles.test.ts tests/creative-tools-plugins.test.ts tests/creative-artifact-promote.test.ts tests/document-pin-after-move.test.ts tests/artifact-compare-moved.test.ts tests/project-deletion-owners.test.ts tests/document-plugins-error-model.test.ts tests/security-invariants-plugin-installations.test.ts`
+- Targeted regression for outline waiting, the title slide and the dialog: `node scripts/run-tests.mjs tests/content-owner-regressions.test.ts` (a provider being disabled is simulated by the disposer registered with the catalog and does not stand in for a real Host Catalog disable).
+- Related handbooks: [skills/molis-plugin-dev/SKILL.md](../../../skills/molis-plugin-dev/SKILL.md); for the general requirements see [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../../docs/system/DEVELOPMENT-REQUIREMENTS.md).
 
-项目复制由平台按 `src/replication.ts` 的 `presentation` 声明处理。单份演示稿的放置、移动和复制使用 `placement` 动作。复制时给每页分配新的编号。重试复制请求不会覆盖已经编辑过的副本。
+Project copy is handled by the platform according to the `presentation` declaration in `src/store.ts`. Placing, moving and copying a single presentation use the `placement` action. When copying, each slide is given a new number. Retrying a copy request does not overwrite a copy that has already been edited.

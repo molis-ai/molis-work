@@ -1,6 +1,7 @@
+import type { HostPersonEntry } from "./project-host-ports.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, requireSynchronous, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionUserAction,
-  type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
+  type ActionReference, type InferActionInput, type RetainedActionAuthority } from "@molis-ai/molis-work-contracts/platform/actions";
 import { defineAction } from "@molis-ai/molis-work-plugin-sdk";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { PROJECT_APPROVAL_RULE_CHANGE_SCHEMA, PROJECT_APPROVAL_RULE_FILTER_SCHEMA, TRUSTED_REVIEW_COMMAND_SCHEMA, TRUSTED_REVIEW_READ_SCHEMA,
@@ -9,23 +10,24 @@ import { PROJECT_APPROVAL_RULE_CHANGE_SCHEMA, PROJECT_APPROVAL_RULE_FILTER_SCHEM
 import { projectApprovalRules } from "@molis-ai/molis-work-service-permissions";
 import { authorizationSettingsControl } from "./authorization-settings-control.js";
 import { entryUserAction } from "./entry-user-action.js";
-import { withProtectedHostAction } from "./plugin-consent-settings-entry.js";
+import { withProtectedHostAction } from "./installed-stage-identity.js";
 import { openProjectPersonContext } from "./local-web-actions.js";
-import { decideProjectReview, readProjectReview, type ProtectedReviewEntry } from "./project-review-commands.js";
-import type { MolisWorkLocalHost } from "./project-host.js";
+import { decideProjectReview, readProjectReview, type ProtectedReviewEntry, type SendShown } from "./project-review-commands.js";
 import { webEntryDoor, webEntryProvider } from "./web-entry-actions.js";
 import { readLocalWebBody, sendLocalWebRefusal, sendLocalWebJson } from "./web-http.js";
-import { shellPageRead, webManagementAuthenticated } from "./web-sessions.js";
+import { shellPageRead, webManagementAuthenticated } from "@molis-ai/molis-work-host-base";
 import { requestHost } from "./web-http.js";
-import { castTeamApproval } from "./team-approval-vote.js";
+import { castTeamApproval } from "./team-spaces.js";
 import type { PersonalAccountLease } from "./personal-auth.js";
 
 interface Entry {
-  readonly host: MolisWorkLocalHost;
+  readonly host: HostPersonEntry;
   readonly project: LocalHostProjectReference;
   readonly vote?: ProtectedReviewEntry["vote"];
+  readonly shown?: SendShown;
+  readonly onSaved?: ProtectedReviewEntry["onSaved"];
 }
-const door = webEntryDoor<Entry>("project:approvals", () => "当前操作需要受保护的项目审批入口");
+const door = webEntryDoor<Entry>("project:approvals");
 
 /** Resolve the person's authority once in the project that owns the review. */
 export function projectReviewPerson({ host, project }: Entry, signal: AbortSignal | undefined, assertCurrent: () => void) {
@@ -36,13 +38,34 @@ export function projectReviewPerson({ host, project }: Entry, signal: AbortSigna
   }, { activatePlugins: true });
 }
 
-async function controls({ host, project, vote }: Entry, exposed: ActionExecutionContext): Promise<ProtectedReviewEntry> {
+/**
+ * What a decided command may go on with after this request has answered (a run that continues past its approved send) is still the person's: their
+ * session, this Host and each target are asked every time, and only the request itself is not.
+ */
+async function goingOn(entry: Entry, controls: ProtectedReviewEntry): Promise<ProtectedReviewEntry> {
+  const person = await projectReviewPerson(entry, undefined, controls.assertCurrent);
+  const retain = (references: readonly ActionReference[], permissions: readonly string[] = []): RetainedActionAuthority => {
+    const check = () => {
+      if (entry.host.lifecycle() !== "running") throw new ActionError("actions.host_closed", "Host is closing", { text_key: "common.error.unavailable" });
+      for (const reference of references) requireSynchronous(person.assert_authority_current?.(reference, permissions));
+    };
+    check();
+    return Object.assign(async () => {
+      check();
+      for (const reference of references) await person.validate_authority?.(reference);
+      check();
+    }, { assertCurrent: check, forTargets: (targets: readonly ActionReference[], options?: { readonly permissions?: readonly string[] }) => retain(targets, options?.permissions) });
+  };
+  return { ...controls, caller: { ...controls.caller, retain_background_authority: retain } };
+}
+
+async function controls({ host, project, vote, shown, onSaved }: Entry, exposed: ActionExecutionContext): Promise<ProtectedReviewEntry> {
   const assertCurrent = () => { exposed.signal?.throwIfAborted(); requireSynchronous(exposed.assert_authority_current?.()); };
   const action = exposed.user_action;
-  if (action?.source !== "web") throw new ActionError("actions.forbidden", "原决定入口已关闭");
+  if (action?.source !== "web") throw new ActionError("actions.forbidden", "Original approval entry closed", { text_key: "workbench.project.error.review-expired" });
   const caller = await projectReviewPerson({ host, project }, exposed.signal, assertCurrent);
   // A nested dispatch must carry the identical audit locator that the protected entry originally issued.
-  return { caller, action: action as ProtectedReviewEntry["action"], assertCurrent, vote };
+  return { caller, action: action as ProtectedReviewEntry["action"], assertCurrent, vote, ...(shown ? { shown } : {}), ...(onSaved ? { onSaved } : {}) };
 }
 
 /**
@@ -61,7 +84,7 @@ function managementEntryOf(caller: ActionCallContext): ManagementReview | undefi
   const held = caller.user_action ? managementIssued.get(caller.user_action) : undefined;
   if (!held) return undefined;
   if (caller.audience !== "user" || caller.actor_id !== LOCAL_PERSON_ACTOR_ID || caller.host_plugin || caller.delegated_by
-    || caller.project_id !== held.project.project_id) throw new ActionError("actions.forbidden", "原决定入口已关闭");
+    || caller.project_id !== held.project.project_id) throw new ActionError("actions.forbidden", "Original approval entry closed", { text_key: "workbench.project.error.review-expired" });
   return held;
 }
 
@@ -73,11 +96,11 @@ async function managementControls(held: ManagementReview): Promise<ProtectedRevi
 /** One of the two review actions, served to the page's door and to the management entry. */
 function reviewEntryAction<Input, Output>(defined: { readonly definition: ActionDefinition<Input, Output> },
   serve: (entry: Entry, input: Input, controls: ProtectedReviewEntry) => Promise<Output>) {
+  const decides = defined.definition.operation === "command";
   return defineAction<Input, Output>(defined.definition, async (caller, input) => {
-    const held = managementEntryOf(caller);
-    if (held) return await serve(held, input, await managementControls(held));
-    const entry = door.entryOf(caller);
-    return await serve(entry, input, await controls(entry, caller));
+    const held = managementEntryOf(caller), entry = held ?? door.entryOf(caller);
+    const own = held ? await managementControls(held) : await controls(entry, caller);
+    return await serve(entry, input, decides ? await goingOn(entry, own) : own);
   });
 }
 
@@ -91,7 +114,7 @@ export const projectReviewEntryActions = {
 };
 
 /** `door.define` gives the definition; the handler is `reviewEntryAction`'s, which serves both entries. */
-function unreachable(): never { throw new ActionError("actions.forbidden", "原决定入口已关闭"); }
+function unreachable(): never { throw new ActionError("actions.forbidden", "Original approval entry closed", { text_key: "workbench.project.error.review-expired" }); }
 
 const projectRuleEntries = {
   read: door.define({ ...projectApprovalRuleActions.read, scope: "project", effect: "read", title: "查看项目审批规则",
@@ -116,23 +139,22 @@ export const projectApprovalsProvider = () => webEntryProvider("system.project-a
   [...Object.values(projectReviewEntryActions), ...Object.values(projectRuleEntries)], { owner: "workbench", key: "workbench.provider.project-approvals" });
 
 export function projectRulesFromSettings(input: {
-  host: MolisWorkLocalHost; project: LocalHostProjectReference; request: IncomingMessage; assertCurrent(): void;
+  host: HostPersonEntry; project: LocalHostProjectReference; request: IncomingMessage; assertCurrent(): void;
 }, change?: unknown, cursor?: NonNullable<ProjectApprovalRulePage["next_cursor"]>): Promise<ProjectApprovalRulePage> {
   const call = { host: input.host, request: input.request, reference: input.project, entry: input, assertCurrent: input.assertCurrent };
   return change === undefined ? door.invoke(call, projectRuleEntries.read.definition, cursor ? { cursor } : {})
     : door.invoke(call, projectRuleEntries.change.definition, change as InferActionInput<typeof PROJECT_APPROVAL_RULE_CHANGE_SCHEMA>);
 }
 
-export async function handleProjectReviewHttp(request: IncomingMessage, response: ServerResponse, url: URL, host: MolisWorkLocalHost,
+export async function handleProjectReviewHttp(request: IncomingMessage, response: ServerResponse, url: URL, host: HostPersonEntry,
   project: LocalHostProjectReference, accountCurrent?: () => void, lease?: PersonalAccountLease) {
   const read = request.method === "POST" && url.pathname === "/api/project-approvals/request";
   if (!read && (request.method !== "POST" || url.pathname !== "/api/project-approvals/decide")) return false;
   const control = authorizationSettingsControl(request, response, host, accountCurrent);
   try {
-    if (!webManagementAuthenticated(request)) throw new ActionError("actions.forbidden", "需要当前页面的本人身份");
+    if (!webManagementAuthenticated(request)) throw new ActionError("actions.forbidden", "Missing authenticated page identity", { text_key: "common.error.forbidden" });
     control.assertCurrent();
-    const vote: ProtectedReviewEntry["vote"] = lease && shellPageRead(request, "http://" + requestHost(request))
-      ? (team, command, signal) => castTeamApproval(lease, team, command, control.assertCurrent, signal) : undefined;
+    const vote = shellPageRead(request, "http://" + requestHost(request)) ? workbenchVote(lease, control.assertCurrent) : undefined;
     const call = { host, request, reference: project, entry: { host, project, vote }, assertCurrent: control.assertCurrent };
     const body: unknown = await readLocalWebBody(request);
     const result = read ? await door.invoke(call, projectReviewEntryActions.read.definition, body as TrustedReviewRead)
@@ -144,13 +166,32 @@ export async function handleProjectReviewHttp(request: IncomingMessage, response
   return true;
 }
 
+const workbenchVote = (lease: PersonalAccountLease | undefined, assertCurrent: () => void): ProtectedReviewEntry["vote"] =>
+  lease && ((team, command, signal) => castTeamApproval(lease, team, command, assertCurrent, signal));
+
+/**
+ * Decides a command that sends, for the person's press on the platform's own card (`plugin-send-card-http.ts`, which has checked that the shell asks):
+ * `shown` is what that card had on it. Until the decision is saved `pageCurrent` is asked too: the card has to be there still. From then on the letter
+ * is on its way, and leaving the page neither takes it back nor loses what came of it (C-08): the session, the account and this Host are asked alone.
+ */
+export function decideFromSendCard({ host, project, request, lease, accountCurrent, pageCurrent }: { host: HostPersonEntry; project: LocalHostProjectReference; request: IncomingMessage; lease?: PersonalAccountLease; accountCurrent?(): void; pageCurrent(): void },
+  shown: SendShown, command: TrustedReviewCommand) {
+  let saved = false;
+  const assertCurrent = () => {
+    accountCurrent?.();
+    if (host.lifecycle() !== "running") throw new ActionError("actions.host_closed", "Host is closing", { text_key: "common.error.unavailable" });
+    if (!saved) pageCurrent();
+  };
+  return door.invoke({ host, request, reference: project, entry: { host, project, shown, onSaved: now => { saved = now; }, vote: workbenchVote(lease, assertCurrent) }, assertCurrent }, projectReviewEntryActions.decide.definition, command);
+}
+
 /** The resident management transport has verified Home, project, origin, token and one-time key. */
-export async function invokeProjectReviewManagement(host: MolisWorkLocalHost, project: LocalHostProjectReference, name: keyof typeof trustedReviewActions,
+export async function invokeProjectReviewManagement(host: HostPersonEntry, project: LocalHostProjectReference, name: keyof typeof trustedReviewActions,
   input: unknown, callId: string, signal?: AbortSignal, accountCurrent?: () => void) {
   const assertCurrent = () => {
     signal?.throwIfAborted();
     requireSynchronous(accountCurrent?.());
-    if (host.lifecycle() !== "running") throw new ActionError("actions.host_closed", "管理入口所在的宿主正在关闭");
+    if (host.lifecycle() !== "running") throw new ActionError("actions.host_closed", "Management host is closing", { text_key: "common.error.unavailable" });
   };
   assertCurrent();
   const action = Object.freeze({ ...entryUserAction("management", project.project_id, { id: callId }), source: "management" as const });

@@ -7,12 +7,13 @@ import { PAGES_ARTIFACT_TYPE_ID } from "@molis-ai/molis-work-plugin-pages/contra
 import { FORM_ARTIFACT_TYPE_ID } from "@molis-ai/molis-work-plugin-form/contract";
 import { DATASET_ARTIFACT_TYPE_ID } from "@molis-ai/molis-work-plugin-dataset/contract";
 import { PPT_ARTIFACT_TYPE_ID, PPT_SUBJECT_KIND } from "@molis-ai/molis-work-plugin-ppt/contract";
-import { pagesActions, createPagesActionHandlers, ownPagesStores, PAGES_SUBJECT_KIND } from "@molis-ai/molis-work-plugin-pages";
-import { formActions, createFormActionHandlers, ownFormStores } from "@molis-ai/molis-work-plugin-form";
+import { ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
+import { pagesActions, createPagesActionHandlers, PAGES_SUBJECT_KIND, type PagesStore } from "@molis-ai/molis-work-plugin-pages";
+import { formActions, createFormActionHandlers, type FormStore } from "@molis-ai/molis-work-plugin-form";
 import { openFormStore, openPagesStore } from "./fixtures/plugin-home-stores.js";
-import { datasetActions, createDatasetActionHandlers, ownDatasetStores } from "@molis-ai/molis-work-plugin-dataset";
+import { datasetActions, createDatasetActionHandlers, type DatasetStore } from "@molis-ai/molis-work-plugin-dataset";
 import { openDatasetStore } from "./fixtures/plugin-home-stores.js";
-import { pptActions, createPptActionHandlers, ownPptStores } from "@molis-ai/molis-work-plugin-ppt";
+import { pptActions, createPptActionHandlers, type PptStore } from "@molis-ai/molis-work-plugin-ppt";
 import { openPptStore } from "./fixtures/plugin-home-stores.js";
 
 // 「原文已改」 (specs/artifact-positioning A4b): the owner compares a pinned version with the object it came from. An object
@@ -20,13 +21,13 @@ import { openPptStore } from "./fixtures/plugin-home-stores.js";
 const unavailable = () => ({ available: false as const, code: "actions.connection_required", reason: "no model" });
 const owners = [
   { name: "Pages", type: PAGES_ARTIFACT_TYPE_ID, kind: PAGES_SUBJECT_KIND, definition: pagesActions.artifactCompare,
-    open: openPagesStore, handlers: (withStore: any) => createPagesActionHandlers({ ...ownPagesStores(withStore), modelAvailability: unavailable, prepareImport: async () => { throw new Error("n/a"); } }) },
+    open: openPagesStore, handlers: (withStore: any) => createPagesActionHandlers({ ...ownPartitionStores<PagesStore>(withStore), modelAvailability: unavailable, prepareImport: async () => { throw new Error("n/a"); } }) },
   { name: "Form", type: FORM_ARTIFACT_TYPE_ID, kind: "form", definition: formActions.artifactCompare,
-    open: openFormStore, handlers: (withStore: any) => createFormActionHandlers({ ...ownFormStores(withStore), modelAvailability: unavailable }) },
+    open: openFormStore, handlers: (withStore: any) => createFormActionHandlers({ ...ownPartitionStores<FormStore>(withStore), modelAvailability: unavailable }) },
   { name: "Dataset", type: DATASET_ARTIFACT_TYPE_ID, kind: "dataset", definition: datasetActions.artifactCompare,
-    open: openDatasetStore, handlers: (withStore: any) => createDatasetActionHandlers({ ...ownDatasetStores(withStore), modelAvailability: unavailable }) },
+    open: openDatasetStore, handlers: (withStore: any) => createDatasetActionHandlers({ ...ownPartitionStores<DatasetStore>(withStore), modelAvailability: unavailable }) },
   { name: "PPT", type: PPT_ARTIFACT_TYPE_ID, kind: PPT_SUBJECT_KIND, definition: pptActions.artifactCompare,
-    open: openPptStore, handlers: (withStore: any) => createPptActionHandlers({ ...ownPptStores(withStore) }) },
+    open: openPptStore, handlers: (withStore: any) => createPptActionHandlers({ ...ownPartitionStores<PptStore>(withStore) }) },
 ];
 
 for (const owner of owners) {

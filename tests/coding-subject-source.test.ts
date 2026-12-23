@@ -37,7 +37,7 @@ test("a Coding reference preserves long replies across pages and identifies the 
   }
   assert.equal(content.split(reply).length - 1, 3);
   assert.doesNotMatch(content, /任务编号1/);
-  assert.match(content, /前 1 轮未列出.*coding\.runs\.list.*session_id=history.*before=1/);
+  assert.match(content, /1 earlier turns omitted \(coding\.runs\.list, session_id=history, before=1\)/);
   const earlier = await read("runs", { before: "1" }) as { runs: unknown[]; runs_offset: number };
   assert.equal(earlier.runs_offset, 0);
   assert.equal(earlier.runs.length, 1);
@@ -52,8 +52,7 @@ test("A4-K changing next intent invalidates the source atomically; a failed writ
     // Coding keeps the next-round settings in its own library (`services.database`): the fault comes after the transaction's SQL ran.
     const database = services.database!;
     return definition.start({ ...context, services: { ...services,
-      database: { ...database, transaction: (beforeEffect, write) => database.transaction(async () => { await beforeEffect(); if (hold) { hold = false; started.resolve(); await release.promise; } },
-        tx => { const result = write(tx); if (fail) throw new Error("configuration write fault after SQL"); return result; }) },
+      database: { ...database, transaction: (write, options) => database.transaction(tx => { const result = write(tx); if (fail) throw new Error("configuration write fault after SQL"); return result; }, { before: async () => { await options?.before?.(); if (hold) { hold = false; started.resolve(); await release.promise; } } }) },
     } });
   } }) });
   const created = await f.create("s1"), pid = created.project_id;
@@ -63,10 +62,10 @@ test("A4-K changing next intent invalidates the source atomically; a failed writ
   const changed = await f.call("/sessions/s1", { configuration: config("discuss") }, "PATCH");
   assert.equal(changed!.status, 200); const first = f.sessions.get(pid, "s1"), material = await read();
   assert.notEqual(first.updated_at, created.updated_at); assert.notEqual(material.revision, before.revision);
-  assert.match(material.content, /下一轮方式：discuss/);
+  assert.match(material.content, /next turn mode: discuss/);
   fail = true;
   const failed = await f.call("/sessions/s1", { configuration: config("review") }, "PATCH");
-  assert.equal(failed!.status, 400); assert.match(JSON.stringify(failed!.body), /configuration write fault/); fail = false;
+  assert.equal(failed!.status, 500); assert.doesNotMatch(JSON.stringify(failed!.body), /configuration write fault/, "an internal fault is not quoted to the page (C-02)"); fail = false;
   assert.deepEqual(f.sessions.get(pid, "s1"), first, "the transaction's timestamp rolls back");
   assert.deepEqual(await read(), material, "the same actual SQLite transaction rolls back the private configuration write too");
   const original = await f.sessions.inputs.write(noEffect, "s1", 0, { draft: "保留原稿" });
@@ -126,7 +125,7 @@ test("A4-K the actual Coding subject reader rejects archive after its last async
     return definition.start({ ...context, services: { ...services, actions: controlled } });
   } }) });
   const row = await f.create("s1"), install = f.platform.supervisor.state("4195638c-0ef3-4d89-9f95-e97baad5e8c8")!.install_id!;
-  const session = await f.adapter.createSession({ project_id: row.project_id, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: install, actor_id: "web-user", directory: { canonical_path: f.home, realpath_verified: true }, title: "guarded source" });
+  const session = await f.adapter.createSession({ project_id: row.project_id, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: install, actor_id: "web-user", title: "guarded source" });
   await f.sessions.setRuntimeSession(noEffect, row.project_id, row.session_id, session.session_id, new Date().toISOString());
   const pending = f.call("/sessions/s1/subject");
   const reached = await Promise.race([started.promise.then(() => true), pending.then(result => { t.diagnostic("A4_SOURCE_BEFORE_HOLD " + JSON.stringify(result)); return false; })]);

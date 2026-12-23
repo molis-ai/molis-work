@@ -82,8 +82,8 @@ function fixture(): Promise<Fixture> {
     const directories: VcsDirectoryPort = {
       async workspace(projectId, workspaceId, mode) {
         const folder = projectId === "p1" ? folders[workspaceId] : undefined;
-        if (!folder) throw new ActionError("projects.directory_revoked", "not this project's folder");
-        if (mode === "write" && !folder.writable) throw new ActionError("projects.directory_read_only", "read-only", { details: { workspace_id: workspaceId } });
+        if (!folder) throw new ActionError("projects.directory_revoked", "not this project's folder", { text_key: "" });
+        if (mode === "write" && !folder.writable) throw new ActionError("projects.directory_read_only", "read-only", { text_key: "", details: { workspace_id: workspaceId } });
         return folder;
       },
     };
@@ -94,13 +94,13 @@ function fixture(): Promise<Fixture> {
       plugin_id: "920e5488-c8d1-41dc-a336-5bcfd3581a69", install_id: "install-1", project_id: "p1", programs: ["git", "gh"], directories, process: processPort, tempRoot: temp,
       environment: { ...cleanEnv, GIT_DIR: elsewhere, GIT_WORK_TREE: elsewhere, Git_Work_Tree: elsewhere, GIT_CONFIG_PARAMETERS: "'core.hooksPath'='/tmp'", GIT_CONFIG_COUNT: "21", GIT_CONFIG_KEY_20: "core.hooksPath", GIT_CONFIG_VALUE_20: INHERITED_HOOKS, GIT_CONFIG_GLOBAL: path.join(root, "person.gitconfig"), GIT_CONFIG_SYSTEM: path.join(root, "person-system.gitconfig"), GIT_CONFIG_NOSYSTEM: "1", GH_REPO: "someone/else", GH_HOST: "example.invalid", GIT_SSH_COMMAND: "ssh -o BatchMode=yes" },
       assertInstall: () => {
-        if (!state.active) throw new ActionError("vcs.not_given", "stopped");
-        if (!state.granted) throw new ActionError("vcs.not_given", "vcs:run withdrawn");
+        if (!state.active) throw new ActionError("vcs.not_given", "stopped", { text_key: "" });
+        if (!state.granted) throw new ActionError("vcs.not_given", "vcs:run withdrawn", { text_key: "" });
       },
     });
     const call: VcsReadCall = {
       project_id: "p1", origin: { kind: "background", entry: "background", actor_id: "plugin:920e5488-c8d1-41dc-a336-5bcfd3581a69", project_id: "p1" },
-      check: () => { if (state.revoked) throw new ActionError("actions.forbidden", "revoked"); }, beforeEffect: () => state.before(), open: () => state.open,
+      check: () => { if (state.revoked) throw new ActionError("actions.forbidden", "revoked", { text_key: "" }); }, beforeEffect: () => state.before(), open: () => state.open,
     };
     const read = createVcsReadClient(install, () => call);
     return {
@@ -139,7 +139,7 @@ test("S-git-plugin-command-scope ① an installed package may declare vcs; a cal
   const context = { install_id: "i", plugin_id: manifest.plugin_uuid, installation_generation: "1", grants: ["vcs:run"], requireGrant: () => {} } as Partial<PluginStartContext> as PluginStartContext;
   // The person's lasting allow of vcs:run, as the Host's permission service keeps it; `allowed` false is the person taking it back.
   const allow = { allowed: true };
-  const storedAllows = () => ({ whileAllowed: () => { if (!allow.allowed) throw new ActionError("plugin.grant_denied", "插件没有 vcs:run 授权"); return () => {}; }, end() {}, close() {} });
+  const storedAllows = () => ({ whileAllowed: () => { if (!allow.allowed) throw new ActionError("plugin.grant_denied", "插件没有 vcs:run 授权", { text_key: "" }); return () => {}; }, end() {}, close() {} });
   const host = { home: f.root, manifest, context, project_id: "p1", assertActive: () => {}, process: f.process, storedAllows };
   // No `vcs:run` and no `vcs`: no service at all; `vcs` without the permission is a declaration error.
   assert.equal(pluginVcsFor({ ...host, manifest: { ...manifest, permissions: [], vcs: undefined } as PluginManifest }), undefined);
@@ -231,8 +231,10 @@ test("S-git-plugin-command-scope ③ a pull request's title and description atta
   assert.deepEqual(plan("--title=- fix the parser", "--body=- first\n- second").argv, ["pr", "create", "--title=- fix the parser", "--body=- first\n- second"]);
   const description = "- 原因  和细节\r\n".repeat(2_000) + "最后一行 🟢";
   assert.equal(plan("--title=t", `--body=${description}`).argv.at(-1), `--body=${description}`);
-  assert.throws(() => plan("--title=t", `--body=${description.repeat(2)}`), { code: "vcs.args_too_large" });
-  assert.throws(() => plan(`--title=${description}`), { code: "vcs.args_too_large" });
+  assert.throws(() => plan("--title=t", `--body=${description.repeat(2)}`), {
+    code: "vcs.args_too_large", text_key: "workbench.plugin-vcs.error.pr-body-too-large", text_args: { limit: 64 }, details: { option: "--body", max_bytes: 65_536 },
+  });
+  assert.throws(() => plan(`--title=${description}`), { code: "vcs.args_too_large", text_key: "common.error.too-large" });
   assert.throws(() => plan("--title=t", `--body=${description}`, "--body=another"), { code: "vcs.option_not_allowed" });
   assert.throws(() => plan("--title=t", "--body", "-x"), (error: ActionError) => error.code.startsWith("vcs."), "a separate value is still read as an option");
   assert.throws(() => plan("--title="), (error: ActionError) => error.code.startsWith("vcs."), "a pull request needs a title");
@@ -288,9 +290,11 @@ test("S-git-plugin-command-scope ⑤ a parent repository and a .git pointer else
   await writeFile(path.join(checkout, "long.txt"), sample);
   const input = { directory: derived, path: "long.txt" };
   assert.equal((await f.read.readFile({ ...input, max_bytes: bytes })).text, sample);
-  await assert.rejects(f.read.readFile({ ...input, max_bytes: bytes - 1 }), { code: "vcs.output_too_large" });
+  await assert.rejects(f.read.readFile({ ...input, max_bytes: bytes - 1 }), {
+    code: "vcs.output_too_large", text_key: "workbench.plugin-vcs.error.file-too-large", text_args: { limit: bytes - 1 }, details: { max_bytes: bytes - 1 },
+  });
   await writeFile(path.join(checkout, "other.bin"), Buffer.from([0]));
-  await assert.rejects(f.read.readFile({ directory: derived, path: "other.bin" }), { code: "vcs.file_invalid" });
+  await assert.rejects(f.read.readFile({ directory: derived, path: "other.bin" }), { code: "vcs.file_invalid", text_key: "workbench.project.error.text-only" });
   const namespace = path.dirname(checkout);
   await mkdir(path.join(namespace, "w2"));
   await writeFile(path.join(namespace, "w2", ".git"), `gitdir: ${path.join(f.root, "projects", "in", ".git")}\n`);
@@ -469,6 +473,25 @@ test("S-git-plugin-command-scope ⑨ S-11 writeReviewedFiles and publishIndex re
   await w.close();
 });
 
+test("A reviewed write interrupted after the first file asks the person to check what changed", async t => {
+  const f = await fixture();
+  const files = ["first.txt", "second.txt"].map(name => ({ path: name, before_text: null, after_text: name, before_mode: null, after_mode: "100644" as const }));
+  const cancel = new AbortController();
+  const writer = f.writer(review(files), { signal: cancel.signal, before: async () => {
+    if ((await readdir(f.out)).includes("first.txt")) cancel.abort();
+  } });
+  t.after(async () => {
+    await writer.close();
+    for (const file of files) await rm(path.join(f.out, file.path), { force: true });
+  });
+  await assert.rejects(writer.writeReviewedFiles({ directory: { workspace_id: "out" },
+    files: files.map(({ path, after_text, after_mode }) => ({ path, before_fingerprint: null, after_text, after_mode })) }), {
+    code: "vcs.uncertain", text_key: "workbench.plugin-vcs.error.partial-write", recovery: "check_result", details: { written: 1 },
+  });
+  assert.equal(await readFile(path.join(f.out, "first.txt"), "utf8"), "first.txt");
+  await assert.rejects(lstat(path.join(f.out, "second.txt")), { code: "ENOENT" });
+});
+
 test("S-git-plugin-command-scope ⑩ writing outside a review's execution, a failing beforeEffect, a cancelled call, a stopped installation and a source run refused before execution start nothing", async () => {
   const f = await fixture();
   const dir = { workspace_id: "out" };
@@ -482,11 +505,11 @@ test("S-git-plugin-command-scope ⑩ writing outside a review's execution, a fai
   await refused(f, () => ended.run(status), "vcs.call_unbound", "after close");
   await refused(f, () => ended.allocate({ workspace_id: "out", name: "late" }), "vcs.call_unbound", "allocate after close");
   // The execution's beforeEffect refuses: nothing starts, nothing is written.
-  const fenced = f.writer({}, { before: async () => { throw new ActionError("agent.review_execution_stale", "stale"); } });
+  const fenced = f.writer({}, { before: async () => { throw new ActionError("agent.review_execution_stale", "stale", { text_key: "" }); } });
   await refused(f, () => fenced.run({ program: "git", args: ["commit", "-F", "-"], directory: dir, stdin: "m" }), "agent.review_execution_stale", "write beforeEffect");
   await refused(f, () => fenced.writeReviewedFiles({ directory: dir, files: [{ path: "a.txt", before_fingerprint: sha256("one\n"), after_text: "uno\n", after_mode: "100644" }] }), "agent.review_execution_stale", "write beforeEffect for files");
   assert.equal(await readFile(path.join(f.out, "a.txt"), "utf8"), "one\n");
-  f.state.before = async () => { throw new ActionError("actions.forbidden", "revoked at the fence"); };
+  f.state.before = async () => { throw new ActionError("actions.forbidden", "revoked at the fence", { text_key: "" }); };
   try { await refused(f, () => f.read.run(status), "actions.forbidden", "read beforeEffect"); } finally { f.state.before = async () => {}; }
   // A cancelled execution, a revoked call, an ended call and a stopped installation.
   const controller = new AbortController(); controller.abort();
@@ -501,7 +524,7 @@ test("S-git-plugin-command-scope ⑩ writing outside a review's execution, a fai
   const sourceRun = { session_id: "s1", run_id: "r1" };
   const asked: unknown[] = [];
   const guarded = createVcsInstall({ plugin_id: "920e5488-c8d1-41dc-a336-5bcfd3581a69", install_id: "install-2", project_id: "p1", programs: ["git"], directories: f.directories, process: f.process, tempRoot: f.temp, assertInstall: () => {},
-    sourceRuns: { resolveSourceRun: async caller => { asked.push(caller); throw new ActionError("agent.review_source_running", "a child started"); } } });
+    sourceRuns: { resolveSourceRun: async caller => { asked.push(caller); throw new ActionError("agent.review_source_running", "a child started", { text_key: "" }); } } });
   const coding = { plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "coding-install" };
   const readAs = (calling: typeof coding | null) => createVcsReadClient(guarded, () => ({ project_id: "p1", origin: { kind: "background", entry: "background", actor_id: "p", project_id: "p1" }, calling,
     check: () => {}, beforeEffect: async () => {}, open: () => true }));
@@ -561,7 +584,7 @@ async function vetFixture(t: { after(fn: () => Promise<void> | void): void }, op
   const install = createVcsInstall({
     plugin_id: "920e5488-c8d1-41dc-a336-5bcfd3581a69", install_id: "vet-1", project_id: "p1", programs: ["git"], tempRoot: temp, environment,
     directories: { async workspace(_project, id) {
-      if (!folders[id]) throw new ActionError("projects.directory_revoked", "not this project's folder");
+      if (!folders[id]) throw new ActionError("projects.directory_revoked", "not this project's folder", { text_key: "" });
       return { path: folders[id]!, writable: true };
     } },
     process: request => {
@@ -726,7 +749,7 @@ test("S-53 C-02 the configuration listing's values stay inside the check: a toke
   assert.equal(await v.cost(() => client.run(v.diff)), 0, "the check is held");
   await git(v.repo, "config", "core.worktree", path.join(v.root, "elsewhere"));
   let refusal: unknown;
-  await assert.rejects(() => client.run(v.diff), (error: unknown) => { refusal = error; return true; });
+  await assert.rejects(() => client.run(v.diff), (error: unknown) => { refusal = error; return error instanceof ActionError && (error.code.startsWith("vcs.") || error.code.startsWith("actions.")); });
   await git(v.repo, "config", "--unset", "core.worktree");
   // A configuration Git cannot read, the token on the broken line: the listing fails and its output stays inside the check too.
   await client.run(v.diff);
@@ -734,11 +757,12 @@ test("S-53 C-02 the configuration listing's values stay inside the check: a toke
   const config = path.join(v.repo, ".git", "config"), kept = await readFile(config, "utf8");
   await writeFile(config, `${kept}[broken\n\ttoken = ${token}\n`);
   let unreadable: unknown;
-  await assert.rejects(() => client.run(v.diff), (error: unknown) => { unreadable = error; return true; });
+  await assert.rejects(() => client.run(v.diff), (error: unknown) => { unreadable = error; return error instanceof ActionError && (error.code.startsWith("vcs.") || error.code.startsWith("actions.")); });
   await writeFile(config, kept);
   for (const failure of [refusal, unreadable]) {
-    const error = failure as { message?: string; code?: string; details?: unknown; stack?: string };
-    for (const text of [error.message, error.code, JSON.stringify(error.details ?? null), error.stack]) assert.ok(!String(text).includes(token), "no configuration value leaves the check");
+    const error = failure as ActionError;
+    for (const text of [error.message, error.code, JSON.stringify(error.details ?? null), error.stack, error.text_key, JSON.stringify(error.text_args ?? null)])
+      assert.ok(!String(text).includes(token), "no configuration value leaves the check");
   }
   assert.ok(!JSON.stringify(v.records).includes(token), "no configuration value in a record");
 });
@@ -803,7 +827,7 @@ test("D8 VCS processes run without platform wall-clock timeouts and still termin
     program: process.execPath as never, argv: ["-e", "setInterval(() => {}, 1000)"], cwd: v.repo, env: {}, purpose: "run", signal: cancel.signal,
   });
   setTimeout(() => cancel.abort(new Error("user cancelled vcs")), 20);
-  await assert.rejects(pending, { code: "vcs.cancelled" });
+  await assert.rejects(pending, { code: "vcs.cancelled", text_key: "common.error.cancelled" });
 });
 
 test("BL removal executor binds target and data loss to the exact approved review", async () => {
@@ -824,4 +848,67 @@ test("BL removal executor binds target and data loss to the exact approved revie
   const listed = await f.read.run({ program: "git", args: ["worktree", "list", "--porcelain"], directory });
   assert.ok(listed.stdout.includes("remove-other")); assert.ok(!listed.stdout.includes("remove-approved"));
   await Promise.all([creator.close(), approved.close(), cleanOnly.close()]);
+});
+
+test("PR-09 / P0-09 & 3C #6: vcs.readFile blocks credentials, allows .env.example, clamps max_bytes; mid-flight revoke aborts writes; read-only git show/diff remain permitted", async t => {
+  const f = await fixture();
+  const w = f.writer();
+  const head = (await git(f.out, "rev-parse", "HEAD")).trim();
+  const derived = await w.allocate({ workspace_id: "out", name: "pr09-creds" });
+  const added = await w.run({ program: "git", args: ["worktree", "add", "-b", "molis-work/writer/pr09-creds", "pr09-creds", head], directory: { workspace_id: "out" }, presets: ["no-hooks"] });
+  assert.equal(added.exit_code, 0, added.stderr);
+  const inDerived = await f.read.run({ ...status, directory: derived });
+  assert.equal(inDerived.exit_code, 0, inDerived.stderr);
+  const checkout = await realpath(f.requests.filter(request => request.purpose === "run").at(-1)!.cwd);
+  t.after(() => w.close());
+
+  await writeFile(path.join(checkout, ".env"), "API_KEY=secret\n");
+  await writeFile(path.join(checkout, ".env.production"), "TOKEN=prod\n");
+  await writeFile(path.join(checkout, ".env.example"), "API_KEY=placeholder\n");
+  for (const denied of [".env", ".env.production"]) {
+    await assert.rejects(f.read.readFile({ directory: derived, path: denied }), (error: unknown) => {
+      const err = error as ActionError;
+      return err.code === "actions.forbidden" && err.details?.floor === "C-03";
+    }, denied);
+  }
+  assert.equal((await f.read.readFile({ directory: derived, path: ".env.example" })).text, "API_KEY=placeholder\n");
+
+  // Omitted max_bytes stays bounded by the default 8 MiB VCS_OUTPUT_LIMIT budget (L5-16).
+  const oversize = Buffer.alloc(8 * 1024 * 1024 + 1, "x");
+  await writeFile(path.join(checkout, "oversize.txt"), oversize);
+  await assert.rejects(f.read.readFile({ directory: derived, path: "oversize.txt" }), { code: "vcs.output_too_large" });
+
+  // 3C #6 (non-default user ruling): read-only git cat-file/diff remain permitted without blocking historical args in plugin-vcs-arguments.ts.
+  const blobOid = await f.blob("a.txt");
+  const shown = await f.read.run({ program: "git", args: ["cat-file", "blob", "--end-of-options", blobOid], directory: { workspace_id: "out" } });
+  assert.equal(shown.exit_code, 0, shown.stderr);
+  assert.equal(shown.stdout, "one\n");
+  const diffed = await f.read.run({ program: "git", args: ["diff", "--no-ext-diff", "--no-textconv", "--", "a.txt"], directory: { workspace_id: "out" } });
+  assert.equal(diffed.exit_code, 0, diffed.stderr);
+
+  // Mid-flight watchInstall revocation aborts a running VCS write process and settles vcs.uncertain.
+  let triggerRevoke: (() => void) | undefined;
+  const revokingInstall = createVcsInstall({
+    plugin_id: "920e5488-c8d1-41dc-a336-5bcfd3581a69", install_id: "pr09-revoke", project_id: "p1", programs: ["git"],
+    directories: f.directories, tempRoot: f.temp, assertInstall: () => {},
+    watchInstall: onRevoked => { triggerRevoke = onRevoked; return () => { triggerRevoke = undefined; }; },
+    process: request => {
+      if (request.purpose !== "run") return spawnVcsProcess(request);
+      return new Promise((_, reject) => {
+        const abort = () => reject(new ActionError("vcs.cancelled", "revoked mid-flight", { text_key: "common.error.cancelled" }));
+        if (request.signal?.aborted) { abort(); return; }
+        request.signal?.addEventListener("abort", abort, { once: true });
+        setTimeout(() => triggerRevoke?.(), 10);
+      });
+    },
+  });
+  t.after(() => revokingInstall.dispose());
+  const revokingWriter = createVcsWriteClient({
+    install: revokingInstall, signal: new AbortController().signal, beforeEffect: async () => {}, review: review(),
+  });
+  t.after(() => revokingWriter.close());
+  await assert.rejects(
+    revokingWriter.run({ program: "git", args: ["commit", "-F", "-"], directory: { workspace_id: "out" }, stdin: "m" }),
+    { code: "vcs.uncertain" },
+  );
 });

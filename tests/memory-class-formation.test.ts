@@ -9,6 +9,7 @@ import { prologueMemoryBackend } from "@molis-ai/molis-work-app-local-host";
 import { MemoryService, type MemoryCaller } from "@molis-ai/molis-work-service-memory";
 import { acquireStorageOwner } from "@molis-ai/molis-work-storage";
 import { memoryServiceHome, observeMemoryBackend, originalMemorySources, purgeCandidate } from "./fixtures/memory-service-home.js";
+import { appStore } from "./fixtures/sdk-app-store.js";
 
 const person: MemoryCaller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", consumer: "ui", person: true };
 const worker = (operation_id: string): MemoryCaller => ({ ...person, person: false, consumer: "assistant", current_scene: "assistant", source_use: "learning", operation_id });
@@ -29,9 +30,9 @@ test("read-off formation still suppresses a second operation with the same pendi
     basis: "inferred" as const, why: "待本人核对", from: "gate" as const };
   const first = await memory.propose(worker("hidden-same-first"), input);
   assert.deepEqual(await memory.candidates({ ...worker("hidden-task"), purpose: "task" }, { scope: "project" }), []);
-  await assert.rejects(memory.propose(worker("hidden-same-second"), input), /已经建议过/);
+  await assert.rejects(memory.propose(worker("hidden-same-second"), input), { code: "memory.invalid", text_key: "workbench.memory.error.already-suggested" });
   await memory.discard(person, first.candidate_id, first.version);
-  await assert.rejects(memory.propose(worker("hidden-same-declined"), input), /已经建议过/);
+  await assert.rejects(memory.propose(worker("hidden-same-declined"), input), { code: "memory.invalid", text_key: "workbench.memory.error.already-suggested" });
   assert.equal(env.ledger().candidates(person.actor_id).length, 1);
   // Declining leaves a bodiless tombstone, which no candidate list shows; the ledger keeps the declined note that deduplicates.
   assert.deepEqual(await env.raw({ ...person, current_scene: "common", purpose: "management" }).candidates.list("project", "project-a"), []);
@@ -60,7 +61,8 @@ test("proposal intake preserves symbols and internal whitespace and replays the 
   await memory.discard(person, first.candidate_id, first.version);
   await assert.rejects(propose("lower", "Alert when x < 10"), { code: "MEMORY_NOT_ACCEPTED" });
   assert.equal(env.ledger().candidates(person.actor_id).find(one => one.candidate_id === first.candidate_id)?.state, "discarded");
-  assert.deepEqual(env.ledger().candidates(person.actor_id).map(one => one.text).sort(), ["Alert when x  < 10", "Alert when x < 10", "Alert when x > 10"].sort());
+  assert.deepEqual((await memory.candidates(person)).map(one => one.text).sort(), ["Alert when x  < 10", "Alert when x > 10"].sort());
+  assert.deepEqual(env.ledger().candidates(person.actor_id).map(one => one.text), ["", "", ""], "the notes of all three hold none of their words");
 });
 
 test("concurrent proposals with distinct operation IDs admit an exact text once", async t => {
@@ -93,17 +95,17 @@ test("proposal deduplication and the three-candidate limit use only authorized c
     class_restrictions: recipe.class_restrictions, work };
   const allowed = await memory.propose(caller, input(hidden[0]!.text));
   assert.notEqual(allowed.candidate_id, hidden[0]!.candidate_id, "invisible text and three invisible notes cannot veto an authorized proposal");
-  await assert.rejects(memory.propose({ ...caller, operation_id: "same" }, input(allowed.text)), /已经建议过/);
+  await assert.rejects(memory.propose({ ...caller, operation_id: "same" }, input(allowed.text)), { code: "memory.invalid", text_key: "workbench.memory.error.already-suggested" });
   const similar = await memory.propose({ ...caller, operation_id: "similar" }, input(allowed.text + "结果"));
   assert.notEqual(similar.candidate_id, allowed.candidate_id);
   await memory.propose({ ...caller, operation_id: "allowed-three" }, input("账单采用季度汇总"));
-  await assert.rejects(memory.propose({ ...caller, operation_id: "fourth" }, input("测试报告附性能数据")), /3 条建议/);
+  await assert.rejects(memory.propose({ ...caller, operation_id: "fourth" }, input("测试报告附性能数据")), { code: "memory.limit", text_key: "workbench.memory.error.suggestion-limit", text_args: { count: 3 } });
   const before = env.ledger().candidates(person.actor_id);
   assert.equal(before.length, 6);
   const lookup = { scope: "project" as const, owner: "project-a", candidate_id: hidden[0]!.candidate_id };
   await assert.rejects(env.raw({ ...caller, purpose: "management" }).candidates.get(lookup), { code: "MEMORY_SCOPE_DENIED" });
   assert.equal((await env.raw(person).candidates.get(lookup))?.candidate_id, lookup.candidate_id);
-  await assert.rejects(env.raw(person).candidates.get({ ...lookup, owner: "project-b" }), /候选不属于指定范围/);
+  await assert.rejects(env.raw(person).candidates.get({ ...lookup, owner: "project-b" }), { code: "MEMORY_SCOPE_DENIED" });
   const controller = new AbortController(); controller.abort();
   await assert.rejects(env.raw(person).candidates.get({ ...lookup, signal: controller.signal }), { name: "AbortError" });
 
@@ -116,8 +118,8 @@ test("proposal deduplication and the three-candidate limit use only authorized c
     operation_id: "closed-frozen" }, input("发布先做安全核验")), { code: "memory.forbidden" });
   assert.deepEqual(env.ledger().candidates(person.actor_id), before);
   await env.close(); memory = await env.open();
-  await assert.rejects(memory.propose({ ...caller, operation_id: "same-after-restart" }, input(allowed.text)), /已经建议过/);
-  await assert.rejects(memory.propose({ ...caller, operation_id: "fourth-after-restart" }, input("测试报告附性能数据")), /3 条建议/);
+  await assert.rejects(memory.propose({ ...caller, operation_id: "same-after-restart" }, input(allowed.text)), { code: "memory.invalid", text_key: "workbench.memory.error.already-suggested" });
+  await assert.rejects(memory.propose({ ...caller, operation_id: "fourth-after-restart" }, input("测试报告附性能数据")), { code: "memory.limit", text_key: "workbench.memory.error.suggestion-limit", text_args: { count: 3 } });
   assert.deepEqual(env.ledger().candidates(person.actor_id), before);
   assert.equal((await env.raw(person).candidates.list("project", "project-a")).length, 6);
 });
@@ -163,7 +165,7 @@ for (const boundary of ["formal-read", "candidate-read"] as const) test(`proposa
   assert.equal(proposed.state, "pending");
   assert.equal(env.ledger().candidates(person.actor_id).filter(row => row.candidate_id === proposed.candidate_id).length, 1);
   assert.equal((await env.raw(person).candidates.get({ scope: "project", owner: "project-a", candidate_id: proposed.candidate_id }))?.text, proposed.text);
-  await assert.rejects(service.propose({ ...caller, operation_id: "duplicate-explicit" }, input(proposed.text)), /已经建议过/,
+  await assert.rejects(service.propose({ ...caller, operation_id: "duplicate-explicit" }, input(proposed.text)), { code: "memory.invalid", text_key: "workbench.memory.error.already-suggested" },
     "explicit proposals still deduplicate while automatic work learning is off");
   assert.deepEqual(await env.raw(person).list("project", "project-a"), [], "proposal never creates formal memory");
 });
@@ -187,18 +189,17 @@ for (const damage of ["missing", "corrupt"] as const) test(`a ${damage} canonica
     await env.close();
     // Corrupt the actual persistent candidate through the public SDK store, preserving its metadata and CAS version.
     const requireSdk = createRequire(new URL("../horizontal/agent-host/package.json", import.meta.url));
-    const { createRuntime } = await import(requireSdk.resolve("@prologue/sdk"));
     const { createNodeHost } = await import(requireSdk.resolve("@prologue/sdk/node"));
     // The indexed store opens only under the App's declared format and its exclusive owner, as production does (prologue-node.ts).
     const owner = acquireStorageOwner(join(env.home, "agent-runtime"));
-    const runtime = await createRuntime({ app: { appId: "io.molis.work", appVersion: "1.0.0" }, host: createNodeHost({ storageRoot: join(env.home, "agent-runtime") }) });
+    const host = createNodeHost({ storageRoot: join(env.home, "agent-runtime") }), store = appStore(host, "io.molis.work");
     try {
-      const records = (await runtime.store.list({ kind: "memories" })).records; assert.equal(records.length, 1);
+      const records = (await store.list({ kind: "memories" })).records; assert.equal(records.length, 1);
       const record = records[0]!;
-      const body = JSON.parse(new TextDecoder().decode(await runtime.store.readSecure({ kind: "memories", id: record.id })));
-      await runtime.store.commit({ kind: "memories", id: record.id, expectedVersion: record.version,
+      const body = JSON.parse(new TextDecoder().decode(await store.readSecure({ kind: "memories", id: record.id })));
+      await store.commit({ kind: "memories", id: record.id, expectedVersion: record.version,
         metadata: record.metadata, secureBody: new TextEncoder().encode(JSON.stringify({ ...body, version: -1 })) });
-    } finally { await runtime.shutdown(); owner.release(); }
+    } finally { await host.closeStorage(); owner.release(); }
     memory = await env.open();
   }
   const original = notes.find(note => note.candidate_id === candidate.candidate_id); assert.ok(original);
@@ -210,6 +211,9 @@ for (const damage of ["missing", "corrupt"] as const) test(`a ${damage} canonica
     assert.deepEqual(env.ledger().candidates(person.actor_id).find(note => note.candidate_id === candidate.candidate_id), original);
     assert.deepEqual(await env.raw(person).list("project", "project-a"), []);
     assert.deepEqual((await env.raw(person).candidates.list("project", "project-a")).map(item => item.candidate_id), [next.candidate_id]);
+    const exact = env.raw(person).candidates.get({ scope: "project", owner: "project-a", candidate_id: candidate.candidate_id });
+    if (damage === "corrupt") await assert.rejects(exact, { code: "MEMORY_NOT_ACCEPTED" });
+    else assert.equal(await exact, undefined);
     await env.close(); memory = await env.open();
   }
 });

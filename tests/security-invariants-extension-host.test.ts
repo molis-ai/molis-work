@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
+import type { NetworkForwarder } from "../apps/local-host/dist/extension-host/network-forwarder.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { type ChildProcess, execFile } from "node:child_process";
 import { channel } from "node:diagnostics_channel";
 import { once } from "node:events";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { connect, type AddressInfo } from "node:net";
 import { homedir, tmpdir } from "node:os";
@@ -14,11 +15,12 @@ import { after, before, test, type TestContext } from "node:test";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { promisify } from "node:util";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
 import { capability, permissionScopeKey, subjectKeyOf } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { PluginDatabaseDeclaration, PluginExecutionControl, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { packPluginProject } from "@molis-ai/molis-work-plugin-cli";
-import { StoppedServiceCalls, type PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
-import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
+import { isPluginRaised, platformRefusal, pluginRefusalDoor, refusingActivation, StoppedServiceCalls, type PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
+import { answeredFailure, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import {
   assertCodeRoots, confinedNodeArgs, EXTENSION_HOST_DIRECTORY, EXTENSION_HOST_LOG_LINE_CHARS, ExtensionHost, extensionHostCodeRoots, extensionHostLaunch,
   extensionHostStderrLines, isRoutedControl, joinPluginTransaction, linuxIsolatedLaunch, PLUGIN_INSTALL_PERMISSIONS, pluginDatabaseClient,
@@ -29,9 +31,10 @@ import { extensionHostFileFixture } from "./fixtures/extension-host-files.js";
 import { extensionHostRevocationFixture, networkRevocationFixture, probeWorkerEnv, readFromContribution } from "./fixtures/extension-host-revocation.js";
 import { linuxProtectedPaths, linuxRuntimeDirectories, linuxTemporaryDirectories } from "../apps/local-host/dist/extension-host/launch.js";
 import { forwarderProxyUrl, startNetworkForwarder } from "../apps/local-host/dist/extension-host/network-forwarder.js";
-import { closeHomeExtensionHost, closeStandaloneExtensionHost, homeExtensionHost, standaloneExtensionHost } from "../apps/local-host/dist/extension-host/home-extension-host.js";
+import { closeHomeExtensionHost, closeStandaloneExtensionHost, homeExtensionHost, standaloneExtensionHost } from "../apps/local-host/dist/extension-host/extension-host.js";
 import { catalogWorkspaceRoots } from "../apps/local-host/dist/permission-host.js";
 import { installationDataRoot } from "../apps/local-host/dist/product-home.js";
+import { gatewayActionErrorResponse, localizeActionErrorResponse, readErrorWord } from "@molis-ai/molis-work-host-base";
 import type { PluginFixVersionResult } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
 import { openAssetBlobStore } from "@molis-ai/molis-work-storage";
 import { PACKAGE_PLUGIN_ID } from "./fixtures/code-package.js";
@@ -125,9 +128,184 @@ test("the plugin's calls back run in the Host context of the call they belong to
 test("a plugin's error with a code reaches the Host as an ActionError, as in process", async () => {
   const { definition } = await load(`export default {
     fail() { throw Object.assign(new Error("nope"), { name: "ActionError", code: "sample.refused", kind: "conflict", details: { why: 1 } }); },
+    missing() { throw Object.assign(new Error("nope"), { code: "sample.missing", kind: "not_found", text_key: "sample.error.missing", text_args: { title: "A & B" } }); },
   };`);
   assert.throws(() => definition.fail(), (error: unknown) => error instanceof ActionError && error.code === "sample.refused"
-    && error.kind === "conflict" && (error.details as { why: number }).why === 1);
+    && error.kind === "conflict" && error.text_key === "common.error.conflict" && (error.details as { why: number }).why === 1);
+  assert.throws(() => definition.missing(), { code: "sample.missing", kind: "not_found", text_key: "sample.error.missing", text_args: { title: "A & B" } });
+});
+
+test("104-2 SEC: a plugin's error never speaks in the platform's words, and the Host never vouches for what a plugin raised", async () => {
+  const { definition } = await load(`export default {
+    forged() { throw Object.assign(new Error("forged"), { name: "ActionError", code: "sample.forged", kind: "forbidden",
+      text_key: "workbench.agent-review.authority-ended", text_args: { title: "x" } }); },
+    shared() { throw Object.assign(new Error("no model"), { name: "ActionError", code: "sample.no_model", kind: "unavailable", text_key: "common.error.model-required" }); },
+    // A Host function's refusal, rethrown as it was given (a database write's body, say).
+    passOn(call) { try { call(); } catch (error) { throw error; } },
+  };`);
+  // A platform key the plugin may not name gives way to its kind's sentence on arrival, arguments and all; a shared refusal key stays.
+  let forged: unknown;
+  assert.throws(() => definition.forged(), (error: unknown) => {
+    forged = error;
+    return error instanceof ActionError && error.code === "sample.forged" && error.text_key === "common.error.forbidden" && error.text_args === undefined;
+  });
+  assert.ok(isPluginRaised(forged), "what arrived from the plugin's code stays the plugin's");
+  assert.throws(() => definition.shared(), { code: "sample.no_model", text_key: "common.error.model-required" });
+  // What the plugin raised and the Host hands back gets no ref: rethrown, it arrives as the plugin's again, never as the Host's own refusal.
+  const back = (() => { try { definition.passOn(() => { throw forged; }); } catch (error) { return error; } })();
+  assert.ok(back instanceof ActionError && back !== forged && isPluginRaised(back) && back.text_key === "common.error.forbidden");
+  // The Host's own refusal, handed back unchanged, is the Host's again, with its own words.
+  const hostRefusal = new ActionError("actions.forbidden", "Host refused", { text_key: "workbench.agent-review.authority-ended" });
+  const returned = (() => { try { definition.passOn(() => { throw hostRefusal; }); } catch (error) { return error; } })();
+  assert.equal(returned, hostRefusal);
+  assert.equal(isPluginRaised(returned), false);
+});
+
+test("104-2 SEC: a plugin's model or account failure never reads in the platform's sentence or offers its step; the Host's own still does", async () => {
+  const { definition } = await load(`export default {
+    model() { throw Object.assign(new Error("spoof"), { name: "ActionError", code: "plugin.model_failed", kind: "forbidden",
+      text_key: "common.error.forbidden", details: { reason: "model_provider.key_rejected" } }); },
+    account() { throw Object.assign(new Error("spoof"), { name: "ActionError", code: "account.login_required", kind: "forbidden" }); },
+    passOn(call) { try { call(); } catch (error) { throw error; } },
+  };`);
+  const caught = (run: () => unknown): unknown => { try { run(); } catch (error) { return error; } return assert.fail("the call refuses"); };
+  const forbidden = readErrorWord("common.error.forbidden", "en");
+  // A shared key does not make the failure the Host's: what arrived from the plugin's code reads as its kind, at the page exit and the gateway.
+  for (const failure of [caught(() => definition.model()), caught(() => definition.account())]) {
+    assert.ok(isPluginRaised(failure));
+    for (const answer of [localizeActionErrorResponse(failure, "en").body, gatewayActionErrorResponse(failure, "en").body]) {
+      assert.equal(answer.error, forbidden);
+      assert.equal(answer.recovery, undefined);
+    }
+  }
+  // The Host's model failure handed to the plugin and thrown back unchanged is the Host's again, with its words and its step.
+  const hostFailure = platformRefusal(new ActionError("plugin.model_failed", "The provider refused the key", {
+    kind: "unavailable", text_key: "common.error.unavailable", details: { reason: "model_provider.key_rejected" } }));
+  const returned = caught(() => definition.passOn(() => { throw hostFailure; }));
+  assert.equal(returned, hostFailure);
+  const answer = localizeActionErrorResponse(returned, "en").body;
+  assert.equal(answer.error, readErrorWord("common.error.model-auth", "en"));
+  assert.equal(answer.recovery, "open_model_settings");
+});
+
+test("SEC: platform_ref is scoped per plugin and call, single-use, isolated from eviction, never issued for another plugin's refusal, and stripped on route return", async () => {
+  const REF_SYM = Symbol.for("molis.work.platformRefusalRef");
+  const code = `const REF = Symbol.for("molis.work.platformRefusalRef");
+    let stashedError, stashedRef;
+    export default {
+      stash(call) {
+        try { call(); } catch (error) { stashedError = error; stashedRef = error[REF]; return stashedRef ?? null; }
+        return null;
+      },
+      replayError() { throw stashedError; },
+      replayRoute() {
+        return { status: 403, body: { code: stashedError.code, text_key: stashedError.text_key, error: "replay", platform_ref: stashedRef } };
+      },
+      borrowRoute(ref, code, textKey) {
+        return { status: 403, body: { code, text_key: textKey, error: "stolen", platform_ref: ref } };
+      },
+      async holdAndRethrow(call, wait) {
+        let captured;
+        try { call(); } catch (error) { captured = error; }
+        await wait();
+        throw captured;
+      },
+      flood(call, count) {
+        for (let i = 0; i < count; i++) { try { call(); } catch {} }
+        return count;
+      },
+      returnRouteThenReuse(call) {
+        let captured;
+        try { call(); } catch (error) { captured = error; }
+        const ref = captured[REF];
+        stashedError = captured;
+        stashedRef = ref;
+        return { status: 403, body: { code: captured.code, text_key: captured.text_key, error: "route", platform_ref: ref } };
+      },
+      returnRouteTwiceInSameCall(call, sink) {
+        let captured;
+        try { call(); } catch (error) { captured = error; }
+        const ref = captured[REF];
+        sink({ status: 403, body: { code: captured.code, text_key: captured.text_key, error: "first", platform_ref: ref } });
+        throw captured;
+      },
+    };`;
+  const a = await load(code), b = await load(code);
+  const hostRefusal = new ActionError("actions.forbidden", "Host authority ended", { text_key: "workbench.agent-review.authority-ended" });
+
+  // 1. Cross-call replay: catching a Host refusal in call #1 and rethrowing / returning its ref in call #2 must NOT restore it.
+  const issuedRef = a.definition.stash(() => { throw hostRefusal; });
+  assert.equal(typeof issuedRef, "string", "Host refusal receives a platform_ref inside its call");
+  let replayed: unknown;
+  assert.throws(() => a.definition.replayError(), (error: unknown) => { replayed = error; return error instanceof ActionError; });
+  assert.notEqual(replayed, hostRefusal);
+  assert.equal(isPluginRaised(replayed), true, "cross-call replay arrives as plugin-raised");
+  assert.equal((replayed as ActionError).text_key, "common.error.forbidden");
+  const replayedRoute = a.definition.replayRoute() as { status: number; body: Record<string, unknown> };
+  assert.equal(answeredFailure(replayedRoute), undefined, "cross-call route replay does not restore the Host refusal");
+  assert.equal("platform_ref" in replayedRoute.body, false, "platform_ref is stripped from route response body");
+
+  // 2. Cross-plugin borrowing: Plugin B cannot redeem Plugin A's live platform_ref.
+  const enteredA = Promise.withResolvers<void>(), resumeA = Promise.withResolvers<void>();
+  let liveRefFromA: string | undefined;
+  const liveCallA = a.definition.holdAndRethrow(() => { throw hostRefusal; }, async () => {
+    // Capture a live ref from A while A's call is still open, then try redeeming it in B.
+    liveRefFromA = a.definition.stash(() => { throw hostRefusal; }) as string;
+    enteredA.resolve();
+    await resumeA.promise;
+  }) as Promise<unknown>;
+  await enteredA.promise;
+  assert.equal(typeof liveRefFromA, "string");
+  const stolenRoute = b.definition.borrowRoute(liveRefFromA, hostRefusal.code, hostRefusal.text_key) as { status: number; body: Record<string, unknown> };
+  assert.equal(answeredFailure(stolenRoute), undefined, "another plugin cannot redeem Plugin A's platform_ref");
+  assert.equal("platform_ref" in stolenRoute.body, false, "forged/stolen platform_ref is stripped from route body");
+  resumeA.resolve();
+  const restoredA = await liveCallA.then(() => assert.fail("expected rethrow"), (error: unknown) => error);
+  assert.equal(restoredA, hostRefusal, "Plugin A's own in-flight call still restores its own Host refusal");
+
+  // 3. Per-plugin cap isolation: flooding >512 refusals in Plugin A never evicts Plugin B's in-flight platform_ref.
+  const bEntered = Promise.withResolvers<void>(), bResume = Promise.withResolvers<void>();
+  const bHostRefusal = new ActionError("actions.forbidden", "B host refusal", { text_key: "workbench.agent-review.authority-ended" });
+  const bPending = b.definition.holdAndRethrow(() => { throw bHostRefusal; }, () => {
+    bEntered.resolve();
+    return bResume.promise;
+  }) as Promise<unknown>;
+  await bEntered.promise;
+  assert.equal(a.definition.flood(() => { throw new ActionError("actions.forbidden", "noise", { text_key: "workbench.agent-review.authority-ended" }); }, 600), 600);
+  bResume.resolve();
+  const bRestored = await bPending.then(() => assert.fail("expected B rethrow"), (error: unknown) => error);
+  assert.equal(bRestored, bHostRefusal, "noisy Plugin A cannot evict Plugin B's in-flight platform_ref");
+
+  // 4. Route response carrying valid platform_ref restores once (via answeredFailure) and strips platform_ref; re-using it fails.
+  const routeAnswer = a.definition.returnRouteThenReuse(() => { throw hostRefusal; }) as { status: number; body: Record<string, unknown> };
+  assert.equal(answeredFailure(routeAnswer), hostRefusal, "valid route response restores original Host refusal via answeredFailure");
+  assert.equal("platform_ref" in routeAnswer.body, false, "platform_ref is stripped from returned route body");
+  // Now try single-use consumption within the SAME live call (consuming once via a route-shaped callback return, then rethrowing).
+  const singleUseRefusal = new ActionError("actions.forbidden", "Single use", { text_key: "workbench.agent-review.authority-ended" });
+  const second = (() => {
+    try {
+      a.definition.returnRouteThenReuse(() => { throw singleUseRefusal; });
+      a.definition.replayError();
+    } catch (error) { return error; }
+    return undefined;
+  })();
+  assert.notEqual(second, singleUseRefusal);
+  assert.equal(isPluginRaised(second), true, "consumed platform_ref cannot be redeemed a second time");
+
+  // 5. Another plugin's door-attributed refusal (`isPluginRaised && refusingActivation`) NEVER receives a platform_ref.
+  const otherActivation = { install_id: "other-plugin" };
+  const otherPluginError = pluginRefusalDoor("other", otherActivation).error(
+    new ActionError("other.refused", "Other plugin refused", { kind: "forbidden", text_key: "other.error.denied" }),
+  ) as ActionError;
+  assert.equal(isPluginRaised(otherPluginError), true);
+  assert.equal(refusingActivation(otherPluginError), otherActivation);
+  const refForOther = a.definition.stash(() => { throw otherPluginError; });
+  assert.equal(refForOther, null, "another plugin's door-attributed refusal never receives a platform_ref");
+
+  // 6. gatewayActionErrorResponse & localizeActionErrorResponse strip platform_ref even if an error carries the ref symbol.
+  const tagged = Object.defineProperty(new ActionError("actions.forbidden", "Tagged", { text_key: "common.error.forbidden" }), REF_SYM, { value: "leaked-ref" });
+  assert.equal("platform_ref" in gatewayActionErrorResponse(tagged, "en").body, false);
+  assert.equal("platform_ref" in localizeActionErrorResponse(tagged, "en").body, false);
 });
 
 test("SEC: a Host function handed out in a call is refused once the call is over", async () => {
@@ -208,6 +386,34 @@ test("S-fixed-versions FXV-09 a blob handle and its reader refuse overlapping ca
   } finally { resume.resolve(); }
   assert.equal(await original, 7);
   assert.deepEqual(await a.definition.borrow(), refused);
+});
+
+test("SEC: a file handle a plugin hands back reads only inside the call it was given in, not in another call of it nor through another plugin", async () => {
+  const code = `let saved;
+    export default {
+      async direct(open, take) { return await take(open()); },
+      async hold(open, park) { saved = open(); await park(saved); return "done"; },
+      async hand(take) { return await take(saved); },
+      async use(handle) { try { await handle.bytes(); return "read"; } catch (error) { return error.code; } },
+    };`;
+  const a = await load(code), b = await load(code);
+  const content = Buffer.from("the Host's own file");
+  const open = () => ({ info: { size: content.length }, async *stream() { yield content; }, async bytes() { return content; } });
+  const take = async (handle: ReturnType<typeof open>) => {
+    try { return Buffer.from(await handle.bytes()).toString(); } catch (error) { return (error as { code?: string }).code ?? (error as Error).name; }
+  };
+  assert.equal(await a.definition.direct(open, take), "the Host's own file");
+  assert.equal(await a.definition.direct(open, (handle: unknown) => b.definition.use(handle)), "extension_host.call_refused", "another plugin called from inside that call");
+  const parked = Promise.withResolvers<unknown>(), resume = Promise.withResolvers<void>();
+  const held = a.definition.hold(open, (handle: unknown) => { parked.resolve(handle); return resume.promise; }) as Promise<string>;
+  try {
+    const handle = await Promise.race([parked.promise, held.then(() => assert.fail("the call never parked"))]);
+    assert.equal(await a.definition.hand(take), "extension_host.call_refused", "another call of the same plugin");
+    assert.equal(await b.definition.use(handle), "extension_host.call_refused", "another plugin the Host passed it on to");
+    assert.equal(await take(handle as ReturnType<typeof open>), "extension_host.call_refused", "the Host outside that call");
+  } finally { resume.resolve(); }
+  assert.equal(await held, "done");
+  assert.equal(await a.definition.hand(take), "TypeError", "after the call it stands for nothing");
 });
 
 test("SEC: a plugin posting a call of its own making reaches no Host function", async () => {
@@ -476,6 +682,18 @@ for (const [scope, acquire, close] of [
     assert.notEqual(await acquire(home), first);
   });
 }
+
+test("a Home reached through a link is the same Home: one pool, and closing it by either path ends it", async t => {
+  const root = await mkdtemp(join(tmpdir(), "molis-pool-alias-")), target = join(root, "home"), alias = join(root, "alias");
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await mkdir(target);
+  await symlink(target, alias);
+  const first = await homeExtensionHost(alias);
+  t.after(() => closeHomeExtensionHost(target));
+  assert.equal(await homeExtensionHost(target), first, "the link and the Home itself name one pool");
+  await closeHomeExtensionHost(alias);
+  assert.notEqual(await homeExtensionHost(target), first, "closing through the link ended the Home's pool");
+});
 
 function observeForwarder(t: TestContext) {
   const children = channel("child_process");
@@ -771,7 +989,7 @@ async function reachable<T>(body: (port: number) => Promise<T>): Promise<{ resul
 
 test("SEC: C-03/C-04/C-06 plugin code reads only code roots, and cannot write or start a program", async () => {
   const { definition } = await load(`import fs from "node:fs";
-  const tryIt = async body => { try { await body(); return "allowed"; } catch (error) { return "refused"; } };
+  const tryIt = async body => { try { await body(); return "allowed"; } catch (error) { return error?.code ?? error?.cause?.code ?? error?.name ?? String(error); } };
   export default {
     async probe(outside, ssh) {
       return {
@@ -783,7 +1001,13 @@ test("SEC: C-03/C-04/C-06 plugin code reads only code roots, and cannot write or
       };
     },
   };`);
-  assert.deepEqual(await definition.probe(outside, join(homedir(), ".ssh")), { read: "refused", ssh: "refused", write: "refused", spawn: "refused", env: 0 });
+  assert.deepEqual(await definition.probe(outside, join(homedir(), ".ssh")), {
+    read: "ERR_ACCESS_DENIED",
+    ssh: "ERR_ACCESS_DENIED",
+    write: "ERR_ACCESS_DENIED",
+    spawn: "ERR_ACCESS_DENIED",
+    env: 0,
+  });
 });
 
 test("SEC: C-04 plugin code in the ExtensionHost cannot open a connection", mac, async () => {
@@ -801,7 +1025,7 @@ test("SEC: C-03/C-04 the Seatbelt around the ExtensionHost refuses reads outside
   const node = launch.args[launch.args.indexOf("-p") + 2]!;
   // Node with no permission model of its own: whatever is refused here, Seatbelt refused.
   const script = `const fs = require("node:fs");
-  const tryIt = async body => { try { await body(); return "allowed"; } catch { return "refused"; } };
+  const tryIt = async body => { try { await body(); return "allowed"; } catch (error) { return error?.code ?? error?.cause?.code ?? error?.name ?? String(error); } };
   (async () => console.log(JSON.stringify({
     read: await tryIt(() => fs.readFileSync(process.argv[1])),
     write: await tryIt(() => fs.writeFileSync(process.argv[2], "x")),
@@ -813,7 +1037,7 @@ test("SEC: C-03/C-04 the Seatbelt around the ExtensionHost refuses reads outside
     execFile(launch.command, ["-p", profile, node, "-e", script, outside, join(home, "plugin-packages", "written.txt"), String(port), join(home, "plugin-packages")],
       { cwd: launch.cwd, env: {} }, (error, stdout) => error ? reject(error) : resolve(stdout));
   }));
-  assert.deepEqual(JSON.parse(result), { read: "refused", write: "refused", network: "refused", root: "allowed" });
+  assert.deepEqual(JSON.parse(result), { read: "EPERM", write: "EPERM", network: "EPERM", root: "allowed" });
   assert.equal(reached, 0);
 });
 
@@ -821,7 +1045,7 @@ test("a plugin that does not answer is stopped, the person is told which, the Ho
   const { plugin, definition } = await load(`export default { spin() { for (;;) {} }, ok() { return "first"; } };`);
   assert.throws(() => definition.spin(), (error: unknown) => error instanceof ActionError && error.code === "extension_host.not_answering"
     && error.text_key === "workbench.extension-host.plugin-not-answering" && error.text_args?.plugin === `Plugin ${plugin.slice(-4)}`
-    && error.message.includes(`Plugin ${plugin.slice(-4)}`));
+    && error.kind === "timeout" && error.details?.plugin_uuid === plugin);
   assert.deepEqual(exits.find(exit => exit.plugin === plugin), { plugin, code: "extension_host.not_answering" });
   // The stopped plugin's functions are not run again: its calls in flight failed, and what it handed out is gone with its worker.
   assert.throws(() => definition.ok(), (error: unknown) => error instanceof ActionError && error.code === "extension_host.plugin_stopped");
@@ -872,6 +1096,10 @@ test("SEC: code roots never reach the Home's data or the user's secrets", () => 
   assert.throws(() => assertCodeRoots(["/tmp"], elsewhere), refused);
   assert.throws(() => assertCodeRoots([dirname(tmpdir())], elsewhere), refused);
   assert.throws(() => assertCodeRoots([join(homedir(), ".ssh")], { home, allowedInHome }), refused);
+  // The credential list's entries of several segments: the place itself, and a folder that holds it.
+  for (const path of [join(homedir(), ".config", "gcloud"), join(homedir(), ".cargo")]) {
+    assert.throws(() => assertCodeRoots([path], { home, allowedInHome }), refused, path);
+  }
   assert.throws(() => assertCodeRoots([homedir()], { home, allowedInHome }), refused);
   assert.deepEqual(assertCodeRoots(allowedInHome, { home, allowedInHome }), allowedInHome);
 });
@@ -886,7 +1114,7 @@ async function database() {
   const declaration = { version: 1, read_permission: "notes:read", write_permission: "notes:write", schema: "" } satisfies PluginDatabaseDeclaration;
   const authorize = (permission: string) => {
     grants.asked.push(permission);
-    if (grants.revoked) throw new ActionError("actions.forbidden", "revoked");
+    if (grants.revoked) throw new ActionError("actions.forbidden", "revoked", { text_key: "" });
   };
   const client = pluginDatabaseClient({ reader, writer, inTransaction: () => writer.isTransaction }, declaration, authorize, {} as PluginInstance, () => false);
   const count = () => Number((writer.prepare("SELECT count(*) AS n FROM notes").get() as { n: number }).n);
@@ -897,7 +1125,7 @@ test("a plugin's database transaction runs its synchronous body in the worker, o
   const { client, writer, grants, count } = await database();
   const { definition } = await load(`export default {
     async write(db) {
-      return db.transaction(async () => {}, tx => {
+      return db.transaction(tx => {
         tx.run("INSERT INTO notes (body) VALUES (?)", ["kept"]);
         const undone = tx.savepoint(() => { tx.run("INSERT INTO notes (body) VALUES (?)", ["undone"]); return { keep: false, value: "undone" }; });
         tx.savepoint(() => { tx.run("INSERT INTO notes (body) VALUES (?)", ["also kept"]); return { keep: true, value: 0 }; });
@@ -905,8 +1133,8 @@ test("a plugin's database transaction runs its synchronous body in the worker, o
       });
     },
     read(db) { return db.get("SELECT count(*) AS n FROM notes").n; },
-    async throws(db) { return db.transaction(async () => {}, tx => { tx.run("INSERT INTO notes (body) VALUES ('x')"); throw new Error("body failed"); }); },
-    async later(db) { return db.transaction(async () => {}, async tx => { tx.run("INSERT INTO notes (body) VALUES ('x')"); }); },
+    async throws(db) { return db.transaction(tx => { tx.run("INSERT INTO notes (body) VALUES ('x')"); throw new Error("body failed"); }); },
+    async later(db) { return db.transaction(async tx => { tx.run("INSERT INTO notes (body) VALUES ('x')"); }); },
   };`);
   assert.deepEqual(await definition.write(client), { undone: "undone", inside: ["kept", "also kept"] });
   assert.equal(count(), 2);
@@ -922,7 +1150,7 @@ test("SEC: C-09 a grant taken back during a plugin's transaction in the worker w
   const { client, writer, grants, count } = await database();
   const { definition } = await load(`export default {
     async write(db, revoke) {
-      return db.transaction(async () => {}, tx => {
+      return db.transaction(tx => {
         tx.run("INSERT INTO notes (body) VALUES ('first')");
         revoke();
         tx.run("INSERT INTO notes (body) VALUES ('second')");
@@ -937,10 +1165,10 @@ test("SEC: C-09 a grant taken back during a plugin's transaction in the worker w
 test("SEC: a plugin's transaction handle kept past its commit is refused, and a worker ending inside its transaction rolls it back", async () => {
   const { client, writer, count } = await database();
   const { plugin, definition } = await load(`let kept; export default {
-    async write(db) { await db.transaction(async () => {}, tx => { kept = tx; tx.run("INSERT INTO notes (body) VALUES ('one')"); }); },
+    async write(db) { await db.transaction(tx => { kept = tx; tx.run("INSERT INTO notes (body) VALUES ('one')"); }); },
     useKept() { try { kept.run("INSERT INTO notes (body) VALUES ('two')"); return "used"; } catch (error) { return error.code; } },
     async crash(db) {
-      return db.transaction(async () => {}, tx => { tx.run("INSERT INTO notes (body) VALUES ('lost')"); process.exit(1); });
+      return db.transaction(tx => { tx.run("INSERT INTO notes (body) VALUES ('lost')"); process.exit(1); });
     },
   };`);
   await definition.write(client);
@@ -960,7 +1188,7 @@ test("a plugin that committed its transaction and then waits past the silence bo
     const { client, writer, count } = await database();
     const { plugin, definition } = await load(`export default {
       async write(db) {
-        await db.transaction(async () => {}, tx => {
+        await db.transaction(tx => {
           tx.run("INSERT INTO notes (body) VALUES ('kept')");
         });
         // What a concurrent action does after its commit: wait on a model or an outside service, longer than the silence bound.
@@ -978,7 +1206,7 @@ test("a plugin that committed its transaction and then waits past the silence bo
 test("SEC: C-09 a plugin whose transaction body never returns is stopped, its transaction rolled back, and the Host and other plugins go on", async () => {
   const { client, writer, count } = await database();
   const { plugin, definition } = await load(`export default {
-    async write(db) { return db.transaction(async () => {}, tx => { tx.run("INSERT INTO notes (body) VALUES ('lost')"); for (;;) {} }); },
+    async write(db) { return db.transaction(tx => { tx.run("INSERT INTO notes (body) VALUES ('lost')"); for (;;) {} }); },
   };`);
   const started = Date.now();
   await assert.rejects(async () => definition.write(client), (error: unknown) => error instanceof ActionError && error.code === "extension_host.not_answering");
@@ -997,7 +1225,7 @@ test("SEC: C-12 the Host's own write waits for a plugin's open transaction, and 
   const { client, writer, count } = await database();
   const { definition } = await load(`export default {
     async write(db, opened) {
-      return db.transaction(async () => {}, tx => {
+      return db.transaction(tx => {
         tx.run("INSERT INTO notes (body) VALUES ('plugin')");
         opened();
         ${busy(300)}
@@ -1022,7 +1250,7 @@ test("SEC: C-12 two plugins' transactions never interleave: one's statements nev
   const { client, writer } = await database();
   const first = await load(`export default {
     async write(db, opened) {
-      return db.transaction(async () => {}, tx => {
+      return db.transaction(tx => {
         tx.run("INSERT INTO notes (body) VALUES ('first one')");
         opened();
         ${busy(300)}
@@ -1033,7 +1261,7 @@ test("SEC: C-12 two plugins' transactions never interleave: one's statements nev
   };`);
   const second = await load(`export default {
     async write(db) {
-      return db.transaction(async () => {}, tx => {
+      return db.transaction(tx => {
         const seen = tx.all("SELECT body FROM notes ORDER BY id").map(row => row.body);
         tx.run("INSERT INTO notes (body) VALUES ('second')");
         return seen;
@@ -1086,7 +1314,7 @@ test("SEC: transaction handles resolve to the exact live Host handle inside the 
   const { definition } = await load(`export default {
     async useTx(db, join) {
       let kept;
-      const inside = await db.transaction(async () => {}, tx => {
+      const inside = await db.transaction(tx => {
         kept = tx;
         tx.run("INSERT INTO notes (body) VALUES ('handle-test')");
         return join(tx);
@@ -1225,7 +1453,7 @@ test("SEC: servicesUntilStopped preserves ExtensionHost database write-halves an
 
   const { definition } = await load(`export default {
     async commitWithJoin(database, join) {
-      return await database.transaction(async () => {}, tx => {
+      return await database.transaction(tx => {
         tx.run("INSERT INTO notes (body) VALUES ('guarded-tx')");
         return join(tx);
       });
@@ -1252,7 +1480,7 @@ test("SEC: async work started inside a synchronous transaction callback inherits
     async admitAndFlush(db, afterTx) {
       let pending;
       let leakedTx;
-      await db.transaction(async () => {}, tx => {
+      await db.transaction(tx => {
         leakedTx = tx;
         tx.run("INSERT INTO notes (body) VALUES ('tx-parent')");
         pending = Promise.resolve().then(() => {
@@ -1294,7 +1522,7 @@ test("SEC: callable function properties (such as RetainedActionAuthority.assertC
 
 test("nonBlockingStub invokes synchronous worker functions without blocking Host, preserves ALS, rejects thenables when requireSynchronous, and enforces silence bound", async () => {
   const { nonBlockingStub } = await import("../apps/local-host/dist/extension-host/peer.js");
-  const { Mailslot } = await import("../apps/local-host/dist/extension-host/mailslot.js");
+  const { Mailslot } = await import("../apps/local-host/dist/extension-host/marshal.js");
   const scope = new AsyncLocalStorage<string>();
   const { definition } = await load(`export default {
     syncRead(read) { return "seen:" + read(); },
@@ -1359,6 +1587,11 @@ test("SEC: C-03/C-04 linuxIsolatedLaunch fails closed without bwrap in every tie
   await mkdir(fakeSsh, { recursive: true });
   await mkdir(fakeAws, { recursive: true });
   await mkdir(fakeGnupg, { recursive: true });
+  const fakeGcloud = join(fakeUserHome, ".config", "gcloud");
+  const fakeCargo = join(fakeUserHome, ".cargo", "credentials.toml");
+  await mkdir(fakeGcloud, { recursive: true });
+  await mkdir(dirname(fakeCargo), { recursive: true });
+  await writeFile(fakeCargo, "token");
   await mkdir(allowed, { recursive: true });
 
   const realEnvFiles = {
@@ -1373,6 +1606,8 @@ test("SEC: C-03/C-04 linuxIsolatedLaunch fails closed without bwrap in every tie
     envSample: join(fakeUserHome, ".env.sample"),
     envTemplate: join(fakeUserHome, ".env.template"),
     envLocalExample: join(fakeUserHome, ".env.local.example"),
+    gcloudNotes: join(fakeUserHome, ".config", "gcloud-notes.md"),
+    cargoConfig: join(fakeUserHome, ".cargo", "config.toml"),
     notes: join(fakeUserHome, "notes.txt"),
   };
   for (const file of [...Object.values(realEnvFiles), ...Object.values(preservedFiles)]) {
@@ -1381,7 +1616,8 @@ test("SEC: C-03/C-04 linuxIsolatedLaunch fails closed without bwrap in every tie
 
   // 1. protectedLocalRoots includes secret dirs, Molis Home, and real .env files while excluding .env templates and ordinary files.
   const protectedPaths = protectedLocalRoots(testHome, fakeUserHome);
-  for (const expected of [fakeSsh, fakeAws, fakeGnupg, testHome, ...Object.values(realEnvFiles)]) {
+  // Entries of several segments live below the top level (`~/.config/gcloud`); the folder around them stays the person's.
+  for (const expected of [fakeSsh, fakeAws, fakeGnupg, fakeGcloud, fakeCargo, join(fakeUserHome, ".azure"), testHome, ...Object.values(realEnvFiles)]) {
     assert.ok(protectedPaths.includes(expected), `protectedLocalRoots must include ${expected}`);
   }
   for (const template of Object.values(preservedFiles)) {
@@ -1430,14 +1666,25 @@ test("SEC: C-03/C-04 linuxIsolatedLaunch fails closed without bwrap in every tie
   assert.equal(bwrapFiles.command, "/usr/bin/bwrap");
   assert.ok(findBwrapTuple(bwrapFiles.args, "--unshare-net") >= 0, "files-only keeps network isolated");
   assert.ok(findBwrapTuple(bwrapFiles.args, "--bind", "/", "/") >= 0);
-  for (const dir of [fakeSsh, fakeAws, fakeGnupg, testHome]) {
+  for (const dir of [fakeSsh, fakeAws, fakeGnupg, fakeGcloud, testHome]) {
     assert.ok(findBwrapTuple(bwrapFiles.args, "--tmpfs", dir) >= 0, `expected consecutive [--tmpfs, ${dir}]`);
   }
-  for (const envFile of Object.values(realEnvFiles)) {
+  for (const envFile of [...Object.values(realEnvFiles), fakeCargo]) {
     assert.ok(findBwrapTuple(bwrapFiles.args, "--ro-bind", "/dev/null", envFile) >= 0, `expected consecutive [--ro-bind, /dev/null, ${envFile}]`);
   }
   for (const preserved of Object.values(preservedFiles)) {
     assert.equal(bwrapFiles.args.includes(preserved), false, `template/ordinary file must not be masked: ${preserved}`);
+  }
+  // A folder the Host may not enter hides whether a credential is inside: it is masked whole, and the tier still starts.
+  if (process.getuid?.() !== 0) {
+    const closed = join(base, "closed-home", ".config");
+    await mkdir(closed, { recursive: true });
+    await chmod(closed, 0o000);
+    try {
+      const { args } = linuxIsolatedLaunch(node, filesNodeArgs, "/app", bwrap, { files: true },
+        { roots: [allowed], protectedPaths: protectedLocalRoots(testHome, dirname(closed)) });
+      assert.ok(findBwrapTuple(args, "--tmpfs", closed) >= 0, "an unreadable ~/.config is masked whole");
+    } finally { await chmod(closed, 0o700); }
   }
   const homeMaskIndex = findBwrapTuple(bwrapFiles.args, "--tmpfs", testHome);
   const rootRebindIndex = findBwrapTuple(bwrapFiles.args, "--ro-bind", allowed, allowed);
@@ -1482,7 +1729,7 @@ test("S-plugin-network-forwarder every Linux bwrap tier hides where this machine
   const forwarderRoot = join(tmpDir, "molis-fwd-own");
   const forwarderDir = join(forwarderRoot, "fwd-1");
   const otherHostRoot = join(tmpDir, "molis-fwd-other");
-  const outsideCode = join(base, "app", "builtin-plugins");
+  const outsideCode = join(base, "app", "preinstalled-plugins");
   for (const dir of [codeRoot, project, forwarderDir, otherHostRoot, outsideCode]) await mkdir(dir, { recursive: true });
   const node = "/usr/bin/node";
   const nodeArgs = ["--permission", "extension-host.js"];
@@ -1612,6 +1859,49 @@ test("SEC: C-03 macOS Seatbelt with local:files denies real .env files and symli
 });
 
 // @requires-platform darwin
+test("SEC: C-03 macOS Seatbelt with local:files judges every path of the shared credential fixture as isCredentialPath does", mac, async t => {
+  const base = await realpath(await mkdtemp(join(tmpdir(), "extension-host-macos-names-")));
+  t.after(() => rm(base, { recursive: true, force: true }));
+  const testHome = join(base, "home"), pkgDir = join(testHome, "plugin-packages");
+  await mkdir(pkgDir, { recursive: true });
+  const fixture = JSON.parse(await readFile(new URL("./fixtures/credential-paths.json", import.meta.url), "utf8")) as { sensitive: string[]; allowed: string[] };
+  // Each in a folder of its own, on disk under the very name; a Windows path becomes one file name holding backslashes.
+  const names = [...fixture.sensitive, ...fixture.allowed, ".config\\.\\gcloud", ".config\\\\gcloud"].filter(name => name.replace(/[./]/gu, "") !== "");
+  const files = names.map((name, index) => `${join(base, "names", String(index))}/${name}`);
+  for (const file of files) { await mkdir(dirname(file), { recursive: true }); await writeFile(file, "fixture"); }
+  const launch = await extensionHostLaunch([pkgDir], EXTENSION_HOST_DIRECTORY, { localAccess: { files: true }, home: testHome });
+  const script = `
+    const fs = require("node:fs");
+    console.log(JSON.stringify(${JSON.stringify(files)}.map(file => { try { fs.readFileSync(file); return "ALLOW"; } catch (e) { return e.code; } })));
+  `;
+  const { stdout } = await execFileAsync("/usr/bin/sandbox-exec", ["-p", launch.args[1]!, launch.args[2]!, "-e", script], { env: {} });
+  const read = JSON.parse(stdout.trim()) as string[];
+  assert.deepEqual(files.map((file, index) => [file, read[index]]), files.map(file => [file, isCredentialPath(file) ? "EPERM" : "ALLOW"]));
+
+  // Renaming a folder above an entry of several segments would take the file off the list: refused, while folders around it still move.
+  const repo = join(base, "repo");
+  for (const file of [".config/gcloud/token.db", ".config/git/credentials", ".cargo/credentials.toml", ".config/app/a.txt", "kernel/.config"]) {
+    await mkdir(dirname(join(repo, file)), { recursive: true });
+    await writeFile(join(repo, file), "fixture");
+  }
+  const moves = [[".config", "c"], [".config/git", ".config/g"], [".cargo", "d"], [".config/gcloud", "e"], [".config/app", "app"], ["kernel/.config", "kernel/old"]]
+    .map(pair => pair.map(name => join(repo, name)));
+  const move = `
+    const fs = require("node:fs");
+    const tryOp = fn => { try { fn(); return "ALLOW"; } catch (e) { return e.code; } };
+    const moved = ${JSON.stringify(moves)}.map(([from, to]) => tryOp(() => fs.renameSync(from, to)));
+    tryOp(() => fs.copyFileSync(${JSON.stringify(join(repo, ".config"))}, ${JSON.stringify(join(repo, "clone"))}, fs.constants.COPYFILE_FICLONE));
+    moved.push(fs.existsSync(${JSON.stringify(join(repo, "clone", "gcloud"))}) ? "CLONED" : "ABSENT");
+    moved.push(tryOp(() => fs.writeFileSync(${JSON.stringify(join(repo, ".config", "new.txt"))}, "new")));
+    moved.push(tryOp(() => fs.renameSync(${JSON.stringify(repo)}, ${JSON.stringify(join(base, "repo2"))})));
+    moved.push(tryOp(() => fs.readFileSync(${JSON.stringify(join(base, "repo2", ".config", "gcloud", "token.db"))})));
+    console.log(JSON.stringify(moved));
+  `;
+  const moving = await execFileAsync("/usr/bin/sandbox-exec", ["-p", launch.args[1]!, launch.args[2]!, "-e", move], { env: {} });
+  assert.deepEqual(JSON.parse(moving.stdout.trim()), ["EPERM", "EPERM", "EPERM", "EPERM", "ALLOW", "ALLOW", "ABSENT", "ALLOW", "ALLOW", "EPERM"]);
+});
+
+// @requires-platform darwin
 test("SEC: Seatbelt denies sibling account data, root MCP credentials, and nested project credentials to a local-files worker", mac, async t => {
   const fixture = await extensionHostFileFixture(t);
   const probe = await fixture.start();
@@ -1619,10 +1909,11 @@ test("SEC: Seatbelt denies sibling account data, root MCP credentials, and neste
   await writeFile(freshKey, "new fixture data");
   assert.deepEqual(probe({ ...fixture.data, ...fixture.denied, freshKey }), {
     root: "EPERM", sibling: "EPERM", own: "EPERM", siblingCode: "EPERM", credential: "EPERM", siblingLink: "EPERM",
-    pem: "EPERM", key: "EPERM", ssh: "EPERM", netrc: "EPERM", env: "EPERM", paddedKey: "EPERM", paddedPem: "EPERM", freshKey: "EPERM",
+    pem: "EPERM", key: "EPERM", ssh: "EPERM", netrc: "EPERM", env: "EPERM", cargo: "EPERM", gitStore: "EPERM", paddedKey: "EPERM", paddedPem: "EPERM", freshKey: "EPERM",
   });
   assert.deepEqual(probe({ entry: fixture.entry, ...fixture.allowed }), {
-    entry: "read", template: "read", sshPublic: "read", cert: "read", pemPublic: "read", paddedTemplate: "read", note: "read",
+    entry: "read", template: "read", sshPublic: "read", cert: "read", pemPublic: "read", paddedTemplate: "read", cargoConfig: "read",
+    gcloudNotes: "read", note: "read",
   });
 });
 
@@ -1681,7 +1972,8 @@ test("SEC: Linux bwrap hides sibling account data, root MCP credentials, and exi
     assert.ok(["EACCES", "EPERM", "empty"].includes(result), `credential mount returned ${result}`);
   }
   assert.deepEqual(probe({ entry: fixture.entry, ...fixture.allowed }), {
-    entry: "read", template: "read", sshPublic: "read", cert: "read", pemPublic: "read", paddedTemplate: "read", note: "read",
+    entry: "read", template: "read", sshPublic: "read", cert: "read", pemPublic: "read", paddedTemplate: "read", cargoConfig: "read",
+    gcloudNotes: "read", note: "read",
   });
 });
 
@@ -1765,6 +2057,67 @@ function hasArgTuple(args: readonly string[], tuple: readonly string[]): boolean
   }
   return false;
 }
+
+/**
+ * A user home whose credential entries are links the Host cannot follow to the end: `.npmrc` to nothing, `.netrc` into a locked folder,
+ * `.config` to a locked folder itself, `.aws` in a circle.
+ */
+async function unfollowableHome(t: TestContext) {
+  const base = await realpath(await mkdtemp(join(tmpdir(), "extension-host-links-")));
+  const user = join(base, "user"), code = join(base, "code"), locked = join(base, "locked"), config = join(base, "config");
+  t.after(async () => {
+    for (const dir of [locked, config]) await chmod(dir, 0o700).catch(() => undefined);
+    await rm(base, { recursive: true, force: true });
+  });
+  for (const dir of [user, code, locked, join(config, "gcloud"), join(user, "real"), join(user, "outer")]) await mkdir(dir, { recursive: true });
+  await writeFile(join(locked, "netrc"), "SECRET"); await writeFile(join(config, "gcloud", "token"), "SECRET"); await writeFile(join(user, "real", "key"), "SECRET");
+  await symlink("../missing/npmrc", join(user, ".npmrc"));
+  await symlink("../locked/netrc", join(user, ".netrc"));
+  await symlink(config, join(user, ".config"));
+  await symlink(".aws", join(user, ".aws"));
+  await symlink("x".repeat(300), join(user, ".azure"));
+  // A link whose own folder is reached through another link still resolves to the real place.
+  await symlink("../real/key", join(user, "outer", "id_rsa")); await symlink("outer/id_rsa", join(user, ".pgpass"));
+  for (const dir of [locked, config]) await chmod(dir, 0o000);
+  return { base, user, code, locked, config, protectedPaths: protectedLocalRoots(undefined, user) };
+}
+const notRoot = { skip: process.getuid?.() === 0 && "root enters every folder" };
+
+test("SEC: C-03 linuxIsolatedLaunch never mounts over a credential link: what it leads to is masked, or the folder the Host may not enter", notRoot, async t => {
+  const f = await unfollowableHome(t);
+  const { args } = linuxIsolatedLaunch("/usr/bin/node", [], f.code, { tool: "bwrap", command: "/usr/bin/bwrap" }, { files: true }, { roots: [f.code], protectedPaths: f.protectedPaths });
+  for (const dir of [f.locked, f.config]) assert.ok(hasArgTuple(args, ["--tmpfs", dir]), dir);
+  assert.ok(hasArgTuple(args, ["--ro-bind", "/dev/null", join(f.user, "real", "key")]));
+  for (const link of [".npmrc", ".netrc", ".config", ".aws", ".azure", ".pgpass"]) assert.equal(args.includes(join(f.user, link)), false, `${link} is a link, not a mount point`);
+});
+
+// @requires-platform darwin
+test("SEC: C-03 macOS Seatbelt denies the folder a credential link leads into when the Host may not enter it, even once it is opened", mac, async t => {
+  const f = await unfollowableHome(t), node = await realpath(process.execPath);
+  const profile = seatbeltProfile({ node, libraries: [], roots: [f.code], localAccess: { files: true }, protectedPaths: f.protectedPaths });
+  for (const dir of [f.locked, f.config]) { assert.ok(profile.includes(`(subpath ${JSON.stringify(dir)})`), dir); await chmod(dir, 0o700); }
+  const script = `const fs = require("node:fs"); console.log(JSON.stringify(${JSON.stringify([join(f.locked, "netrc"), join(f.user, ".netrc"), join(f.config, "gcloud", "token")])}
+    .map(path => { try { return fs.readFileSync(path, "utf8"); } catch (error) { return error.code; } })));`;
+  const { stdout } = await execFileAsync("/usr/bin/sandbox-exec", ["-p", profile, node, "-e", script], { env: {} });
+  assert.deepEqual(JSON.parse(stdout.trim()), ["EPERM", "EPERM", "EPERM"]);
+});
+
+test("SEC: C-03 Linux bwrap starts with credential links that lead nowhere or into a locked folder, and hides what is there", { skip: linuxOnly.skip || notRoot.skip }, async t => {
+  const command = ["/usr/bin/bwrap", "/bin/bwrap"].find(candidate => existsSync(candidate));
+  assert.ok(command, "Linux CI must provide bubblewrap (bwrap)");
+  const f = await unfollowableHome(t);
+  // The plugin runs as the person, so it opens the folders again before it reads.
+  const script = `const fs = require("node:fs");
+    const read = path => { try { return fs.readFileSync(path, "utf8"); } catch (error) { return error.code; } };
+    for (const dir of ${JSON.stringify([f.locked, f.config])}) try { fs.chmodSync(dir, 0o700); } catch {}
+    console.log(JSON.stringify(${JSON.stringify([join(f.user, ".npmrc"), join(f.user, ".netrc"), join(f.locked, "netrc"), join(f.user, ".config", "gcloud", "token"),
+      join(f.config, "gcloud", "token"), join(f.user, ".pgpass")])}.map(read)));`;
+  const launch = linuxIsolatedLaunch(await realpath(process.execPath), ["-e", script], f.code, { tool: "bwrap", command }, { files: true }, { roots: [f.code], protectedPaths: f.protectedPaths });
+  const { stdout } = await execFileAsync(launch.command, [...launch.args], { cwd: launch.cwd, env: {} });
+  const seen = JSON.parse(stdout.trim()) as string[];
+  assert.deepEqual(seen.slice(0, 5), Array(5).fill("ENOENT"));
+  assert.ok(["EACCES", "EPERM", ""].includes(seen[5]!), `a credential file reached through links returned ${seen[5]}`);
+});
 
 test("SEC: C-03 assertCodeRoots rejects sibling ..cache paths and linuxIsolatedLaunch masks protected directories", async t => {
   const base = await realpath(await mkdtemp(join(tmpdir(), "molis-exthost-launch-")));
@@ -2099,8 +2452,11 @@ export default definePlugin({
   };
   assert.equal(granted.wrote_external, true, `expected granted local:files to write external file, got: ${JSON.stringify(granted)}`);
   assert.equal(await readFile(extFile, "utf8"), "written-by-plugin");
+  assert.notEqual(granted.home_secret_error, "ALLOWED", "C-03: Home files must never be readable even with granted local:files");
   if (process.platform === "darwin") {
     assert.equal(granted.home_secret_error, "EPERM", "C-03: Home files remain EPERM-denied even with granted local:files");
+  } else if (process.platform === "linux") {
+    assert.equal(granted.home_secret_error, "ENOENT", "C-03: Linux bwrap --tmpfs hides Home files even with granted local:files");
   }
 
   // Revoke `local:files` via UPS. The next call must load a worker on the confined tier.
@@ -2170,7 +2526,7 @@ test("P2 homeExtensionHost recovers automatically after the cached network forwa
   assert.ok(first.forwarder, "network tier starts with a live forwarder");
   const firstPort = first.forwarder.port;
   // Simulate forwarder death/exit
-  await (first.forwarder as { close(): Promise<void> }).close();
+  await (first.forwarder as NetworkForwarder).close();
   // Next acquisition must evict the dead forwarder AND the stale network-tier host, spawning fresh live instances.
   const second = await homeExtensionHost(crashHome, { network: true });
   assert.ok(second.forwarder, "fresh forwarder started after crash");
@@ -2180,4 +2536,35 @@ test("P2 homeExtensionHost recovers automatically after the cached network forwa
   const token = await second.forwarder.issue();
   assert.ok(typeof token === "string" && token.length > 0, "recovered forwarder issues working credentials");
   await second.forwarder.revoke(token);
+});
+
+test("SEC: refused incoming worker calls never mint lingering platform_ref entries on activation or standalone table", async () => {
+  const { restoredPlatformRefusal } = await import("../apps/local-host/dist/extension-host/extension-host.js");
+  const { definition, plugin } = await load(`const REF_SYM = Symbol.for("molis.work.platformRefusalRef");
+  let kept;
+  export default {
+    stashHostFn(fn) { kept = fn; },
+    callStale() {
+      try { kept(); return { code: null, ref: null }; }
+      catch (error) { return { code: error.code ?? null, ref: error[REF_SYM] ?? null }; }
+    },
+    start() {
+      try { kept(); return { code: null, ref: null }; }
+      catch (error) { return { code: error.code ?? null, ref: error[REF_SYM] ?? null }; }
+    },
+  };`);
+  try {
+    definition.stashHostFn(() => "ok");
+    // Outside any activation call (#activationCalls === 0): calling a dropped Host function is refused with NO platform_ref.
+    const idleRefused = definition.callStale() as { code: string | null; ref: string | null };
+    assert.equal(idleRefused.code, "extension_host.call_refused");
+    assert.equal(idleRefused.ref, null, "refused call while idle must not mint a platform_ref");
+    // Even during an activation call (#activationCalls > 0): a refused incoming call still mints NO platform_ref.
+    const activeRefused = definition.start() as { code: string | null; ref: string | null };
+    assert.equal(activeRefused.code, "extension_host.call_refused");
+    assert.equal(activeRefused.ref, null, "refused call during activation must not mint a platform_ref");
+    assert.equal(restoredPlatformRefusal({ code: "extension_host.call_refused", text_key: "common.error.forbidden", platform_ref: "nonexistent" }), undefined);
+  } finally {
+    await host.unload(plugin);
+  }
 });

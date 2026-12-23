@@ -24,7 +24,7 @@ export interface UnifiedHunk {
   rows: readonly TextDiffRow[];
 }
 
-export const unifiedErrors = defineErrorCodes("diff.unified", {
+export const unifiedErrors = /* @__PURE__ */ defineErrorCodes("diff.unified", {
   no_hunks: "invalid",
   bad_header: "invalid",
   count_mismatch: "invalid",
@@ -55,8 +55,9 @@ export function parseUnifiedDiff(diff: string): UnifiedHunk[] {
     const sawBefore = current.rows.filter((row) => row.kind !== "insert").length;
     const sawAfter = current.rows.filter((row) => row.kind !== "delete").length;
     if (sawBefore !== expectedBefore || sawAfter !== expectedAfter) {
-      throw unifiedErrors.count_mismatch(`hunk 行数与 @@ 头不一致：声明 ${expectedBefore}/${expectedAfter}，实际 ${sawBefore}/${sawAfter}`,
-      );
+      throw unifiedErrors.count_mismatch("Diff hunk line counts do not match its header", {
+        key: "common.error.diff-incomplete", args: { expectedBefore, expectedAfter, sawBefore, sawAfter },
+      });
     }
     hunks.push({
       before_start: Number(current.header[1]),
@@ -74,7 +75,7 @@ export function parseUnifiedDiff(diff: string): UnifiedHunk[] {
       close();
       const header = HEADER.exec(line);
       if (header === null) {
-        throw unifiedErrors.bad_header(`读不懂的 hunk 头：${line.slice(0, 80)}`);
+        throw unifiedErrors.bad_header("Malformed unified diff hunk header", { key: "common.error.diff-unreadable" });
       }
       current = {
         header,
@@ -112,7 +113,7 @@ export function parseUnifiedDiff(diff: string): UnifiedHunk[] {
   }
   close();
   if (hunks.length === 0) {
-    throw unifiedErrors.no_hunks("这段 diff 里没有可读的 hunk");
+    throw unifiedErrors.no_hunks("Unified diff contains no hunks", { key: "common.error.diff-unreadable" });
   }
   return hunks;
 }

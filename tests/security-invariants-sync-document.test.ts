@@ -15,20 +15,20 @@ function fixture(storage?: SyncDocumentStorage) {
   let text: string | null = null, active = true, missing = false, bad = false, unavailable = false;
   const port = storage ?? { read: () => text, compareAndSet(expected, value) { if (expected !== text) return false; text = value; return true; } };
   const open = (visibleKey?: string) => createSyncDocument<Data>({ spaceId: 'personal:alice', storage: port,
-    authorizeKey(_data, key) { if (visibleKey && key !== visibleKey) throw errors.revoked('outside project'); },
-    authorize() { if (!active) throw errors.revoked('revoked'); }, initial: () => ({ items: [] }),
+    authorizeKey(_data, key) { if (visibleKey && key !== visibleKey) throw errors.revoked('outside project', { key: "" }); },
+    authorize() { if (!active) throw errors.revoked('revoked', { key: "" }); }, initial: () => ({ items: [] }),
     validate(value) {
       if (!value || typeof value !== 'object' || !('items' in value) || !Array.isArray(value.items)
         || value.items.some(row => !row || typeof row.id !== 'string' || typeof row.body !== 'string')
-        || new Set(value.items.map(row => row.id)).size !== value.items.length) throw errors.invalid('invalid facts');
+        || new Set(value.items.map(row => row.id)).size !== value.items.length) throw errors.invalid('invalid facts', { key: "" });
       return value as Data;
     },
     locate(data,key){return data.items.some(row=>row.id===key)?`/?openPlugin=${NOTES_PLUGIN_ID}&openItem=${encodeURIComponent(key)}`:null;},
     observe: data => new Map(data.items.map(row => [row.id, createHash('sha256').update(row.body).digest('hex')])),
-    read(data, key) { if (bad) throw new SyntaxError('PRIVATE_DOCUMENT_SENTINEL'); if(unavailable&&key==='one')throw errors.unavailable('PRIVATE_ORIGINAL_PATH'); return data.items.find(row => row.id === key)?.body ?? null; },
+    read(data, key) { if (bad) throw new SyntaxError('PRIVATE_DOCUMENT_SENTINEL'); if(unavailable&&key==='one')throw errors.unavailable('PRIVATE_ORIGINAL_PATH', { key: "" }); return data.items.find(row => row.id === key)?.body ?? null; },
     apply(data, key, value) {
-      if (missing) throw errors.waiting('missing', { sync_waiting: true });
-      if (value !== null && typeof value !== 'string') { data.items.length = 0; throw errors.invalid('PRIVATE_DOCUMENT_SENTINEL'); }
+      if (missing) throw errors.waiting('missing', { key: "" }, { sync_waiting: true });
+      if (value !== null && typeof value !== 'string') { data.items.length = 0; throw errors.invalid('PRIVATE_DOCUMENT_SENTINEL', { key: "" }); }
       data.items = data.items.filter(row => row.id !== key);
       if (typeof value === 'string') data.items.push({ id: key, body: value });
     },
@@ -37,6 +37,23 @@ function fixture(storage?: SyncDocumentStorage) {
   const edit = (key: string, body: string | null) => doc.update(data => { data.items = data.items.filter(row => row.id !== key); if (body !== null) data.items.push({ id: key, body }); });
   return { doc, open, edit, port, raw: () => text, setRaw: (value: string) => { text = value; }, revoke: () => { active = false; }, missing: (value: boolean) => { missing = value; }, bad: () => { bad = true; }, unavailable(value:boolean){unavailable=value;} };
 }
+
+test('a copy this device could not take in, and never had, is not deleted elsewhere when the person keeps this device\'s side', () => {
+  const f = fixture(), incoming = { operationId: 'remote:1', key: 'item', base: 0, revision: 1, value: { newer: true } };
+  f.doc.replica.receive(incoming);
+  assert.equal(f.doc.replica.conflicts().length, 1);
+  f.doc.replica.resolve('item', 'local', 1);
+  assert.deepEqual([f.doc.replica.counts(), f.doc.replica.next()], [{ pending: 0, conflicts: 0 }, null]);
+  const [kept] = f.doc.replica.recoveries!();
+  f.doc.replica.restoreRecovery!(kept!.id, 'local', kept!.revision);
+  assert.equal(f.doc.replica.next(), null);
+
+  // This person's own deletion still goes out when it meets a change made elsewhere.
+  f.edit('own', 'first'); const own = f.doc.replica.next()!; f.doc.replica.acknowledge(own.key, own.operationId, 2);
+  f.edit('own', null); f.doc.replica.receive({ operationId: 'remote:3', key: 'own', base: 2, revision: 3, value: 'changed there' });
+  f.doc.replica.resolve('own', 'local', 3);
+  assert.deepEqual([f.doc.replica.next()!.key, f.doc.replica.next()!.value], ['own', null]);
+});
 
 test('PCSYNC-05/15 document commits journal additions/deletions atomically and ACK only the frozen prefix', () => {
   const f = fixture(); f.edit('__proto__', 'first'); const frozen = f.doc.replica.next()!;
@@ -120,7 +137,7 @@ test('S-135 PCSYNC-06/25 public document uses real private-KV CAS and rejects re
     publisher: { publisher_id: 'example' }, entrypoints: [{ deployment: 'local', entrypoint: './index.js' }], permissions: [{ permission: 'storage:private', reason: 'notes' }],
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } };
   let active = true;
-  const context = { plugin_id: manifest.plugin_uuid, install_id: 'notes-install', provider_id: manifest.plugin_uuid, installation_generation: '1', deployment: 'local' as const, grants: ['storage:private'], requireGrant() { if (!active) throw errors.revoked('revoked'); } };
+  const context = { plugin_id: manifest.plugin_uuid, install_id: 'notes-install', provider_id: manifest.plugin_uuid, installation_generation: '1', deployment: 'local' as const, grants: ['storage:private'], requireGrant() { if (!active) throw errors.revoked('revoked', { key: "" }); } };
   try {
     const absent = { read: () => null } as SyncDocumentStorage;
     assert.throws(() => createSyncDocument({ spaceId: 'personal:alice', storage: absent, authorize() {},authorizeKey(){}, initial: () => ({}), validate: value => value,
@@ -162,12 +179,12 @@ test('PCSYNC-20/25 document project inspection includes retained old ownership a
 });
 
 
-test('local document deletion retains an unfrozen original atomically and can undo offline without a cloud revision',()=>{
+test('a local document deletion keeps no copy here, still goes out as a deletion, and needs no readable original',()=>{
  const f=fixture();f.edit('unuploaded','unique original');f.edit('unuploaded',null);
- assert.equal(f.doc.read().items.length,0);const saved=f.doc.replica.recoveries!()[0]!;assert.equal(saved.choice,'local_delete');assert.equal(saved.revision,0);assert.equal(f.doc.replica.inspectRecovery!(saved.id)!.local,'unique original');
- f.doc.replica.restoreRecovery!(saved.id,'local',0);assert.equal(f.doc.read().items[0]!.body,'unique original');assert.equal(f.doc.replica.cursor(),0);assert.equal(f.doc.replica.next()!.base,0);
- const stale=fixture();stale.edit('one','original');stale.edit('one',null);const prior=stale.doc.replica.recoveries!()[0]!;stale.edit('one','later edit');assert.throws(()=>stale.doc.replica.restoreRecovery!(prior.id,'local',0), { code: "plugin.sync_conflict" });assert.equal(stale.doc.read().items[0]!.body,'later edit');
- const missing=fixture();missing.edit('one','irreplaceable');missing.unavailable(true);const before=missing.raw();assert.throws(()=>missing.edit('one',null), { code: "plugin.sync_unavailable" });assert.equal(missing.raw(),before,'failure to freeze unique bytes must roll back deletion');
+ assert.equal(f.doc.read().items.length,0);assert.deepEqual(f.doc.replica.recoveries!(),[]);assert.doesNotMatch(f.raw()!,/unique original/);
+ const deletion=f.doc.replica.next()!;assert.deepEqual([deletion.key,deletion.base,deletion.value],['unuploaded',0,null]);
+ const missing=fixture();missing.edit('one','its stored file is gone');missing.unavailable(true);missing.edit('one',null);missing.unavailable(false);
+ assert.equal(missing.doc.read().items.length,0);assert.equal(missing.doc.replica.next()!.value,null);
 });
 
 test('an SDK document at any version but the current one is refused without rewriting its original bytes',()=>{
@@ -179,12 +196,12 @@ test('an SDK document at any version but the current one is refused without rewr
 test('S-137 SDK documents require explicit pure key authority and retain historical project scope',()=>{
  type Row={project:string;body:string};type Scoped={items:Record<string,Row>};
  let raw:string|null=null,active=true,hidden=false,reads=0,failDuringKey=false,unknownFailure=false;
- const authorize=()=>{if(!active)throw errors.revoked('ACCOUNT_STOPPED');};
+ const authorize=()=>{if(!active)throw errors.revoked('ACCOUNT_STOPPED', { key: "" });};
  const owner={spaceId:'personal:alice',authorize,storage:{read:()=>raw,compareAndSet(expected:string|null,value:string){if(expected!==raw)return false;raw=value;return true;}},
   authorizeKey(data:Scoped,key:string,value?:unknown){
-   if(failDuringKey){active=false;throw errors.revoked('key refused');}if(unknownFailure)throw new Error('OWNER_FAILED');
+   if(failDuringKey){active=false;throw errors.revoked('key refused', { key: "" });}if(unknownFailure)throw new Error('OWNER_FAILED');
    const candidate=value&&typeof value==='object'&&'project' in value?value.project:null;
-   if(hidden&&(data.items[key]?.project==='a'||candidate==='a'))throw errors.revoked('hidden project');
+   if(hidden&&(data.items[key]?.project==='a'||candidate==='a'))throw errors.revoked('hidden project', { key: "" });
   },
   initial:():Scoped=>({items:{}}),validate:(value:unknown)=>value as Scoped,observe:(data:Scoped)=>new Map(Object.entries(data.items).map(([key,value])=>[key,JSON.stringify(value)])),
   read(data:Scoped,key:string){reads++;return data.items[key]??null;},apply(data:Scoped,key:string,value:unknown){if(value===null)delete data.items[key];else data.items[key]=value as Row;},

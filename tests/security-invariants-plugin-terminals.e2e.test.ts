@@ -13,7 +13,8 @@ import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { setProjectDefaultFolder } from "./fixtures/project-directories-http.js";
 
 test("SYS-15 integration preserves the CHR-1 Host terminal output, keyboard input and reattachment without relaunch", { timeout: 90_000 }, async t => {
-  const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome }); if (!browser) return;
+  const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome, requireChrome: true });
+  assert.ok(browser, "Chrome is required for security-invariants plugin-terminals E2E");
   assert.ok(browser.projectId);
   const child = browser; // CHR-1 moved Characters into the trusted Host; only actual plugins are isolated.
   const bin = join(browser.homeDirectory, "test-bin"), config = join(browser.homeDirectory, "test-config");
@@ -105,7 +106,8 @@ test("SYS-15 integration preserves the CHR-1 Host terminal output, keyboard inpu
 });
 
 test("PSD-06 desktop file copy reaches the shell from the workbench side panel", { timeout: 60_000 }, async t => {
-  const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome }); if (!browser) return;
+  const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome, requireChrome: true });
+  assert.ok(browser, "Chrome is required for security-invariants plugin-terminals E2E");
   const side = `#side-panel [data-side-body="plugin:${SHELF_PLUGIN_ID}/side"] iframe[data-side-frame]`;
   const child = await pluginFrameBrowser(t, browser, SHELF_PLUGIN_ID, side);
   await browser.command("Page.addScriptToEvaluateOnNewDocument", { source: `
@@ -131,7 +133,8 @@ test("PSD-06 desktop file copy reaches the shell from the workbench side panel",
 });
 
 test("SYS-15-F2 Shelf isolated page copies owned files through the shell", { timeout: 90_000 }, async t => {
-  const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome }); if (!browser) return;
+  const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome, requireChrome: true });
+  assert.ok(browser, "Chrome is required for security-invariants plugin-terminals E2E");
   const child = await pluginFrameBrowser(t, browser, SHELF_PLUGIN_ID);
   // Only the final desktop IPC is captured. Real page authorization, owner-file resolution and trusted mouse activation run.
   await browser.command("Page.addScriptToEvaluateOnNewDocument", { source: "if(parent===window){globalThis.nativeCalls=[];globalThis.__TAURI__={core:{invoke:async(name,input)=>{nativeCalls.push({name,input})}}}}" }, browser.sessionId);

@@ -1,8 +1,7 @@
-import { defineErrorCodes } from "./action-errors.js";
-import { inputSchemaFor } from "./action-input.js";
-import { ACTION_SUBJECT_SCHEMA, type ActionSubject } from "./action-subjects.js";
+import { objectSchema as closed } from "./shared-helpers.js";
+import { defineErrorCodes } from "./action-errors-and-client.js";
+import { ACTION_SUBJECT_SCHEMA, inputSchemaFor, type ActionSubject } from "./action-types-meta.js";
 import type { ActionSchema } from "./actions.js";
-import { objectSchema as closed } from "./object-schema.js";
 import { MATERIAL_REF_SCHEMA, type MaterialRef } from "./project-materials.js";
 
 /**
@@ -53,9 +52,13 @@ export const COMPOSER_PICK_OUTPUT_SCHEMA: ActionSchema = closed({
   items: { type: "array", maxItems: 50, items: closed({ ref: MATERIAL_REF_SCHEMA, title: { type: "string", minLength: 1 }, hint: { type: "string", maxLength: 300 } }, ["ref", "title"]) },
 });
 
-/** What a composer hands its mount page on send: an upload the page owns, or a picked reference. */
+/**
+ * What a composer hands its mount page on send: an upload the page owns, a picked reference, or (`mention`) one the page's own `@`
+ * gave (`ComposerOptions.mentions`), handed back to that page only, as its `take` gave it.
+ */
 export type ComposerMaterial =
   | { kind: "attachment"; ref: string; title: string }
+  | { kind: "mention"; ref: MaterialRef; title: string }
   /** `source` is for display only, as `AssistantMaterial.capability` is; the target authorizes by the reference's owner. */
   | { kind: "material"; ref: MaterialRef; title: string; source: { capability_id: string; provider_id: string };
       /** A system-search pick keeps its hit for search.open, including sources that offer only a snippet. */
@@ -66,7 +69,7 @@ export type ComposerMaterial =
  * pick it cannot read is its `not_found`, `forbidden` or `conflict`), and the client says it as `subject_unreadable`. Every one of
  * them leaves the way out to the person (pick again, fill the gap); the client never retries the same send by itself.
  */
-export const composerErrors = defineErrorCodes("composer", {
+export const composerErrors = /* @__PURE__ */ defineErrorCodes("composer", {
   /** A source the menu listed is off, uninstalled or no longer granted. */
   source_unavailable: "unavailable",
   /** The target cannot read a picked reference at send time; the send stops with the draft and the pick kept. */

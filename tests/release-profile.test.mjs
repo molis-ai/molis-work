@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { spawnSync } from "node:child_process";
+import { cp, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -8,7 +9,7 @@ import test from "node:test";
 import { parsePluginPackage } from "@molis-ai/molis-work-plugin-runtime";
 import { workEnvironment, workSettings } from "../scripts/account-environments.mjs";
 import { carrierIssues, connectorApplicationReferences, misplacedValues, missingProfileValues, nodeVersion, tauriSettings } from "../tooling/release/profile.mjs";
-import { createMolisWorkRuntimePayload, installMolisWorkHome, releaseProfile } from "@molis-ai/molis-work-app-local-host";
+import { hostInstaller, releaseProfile } from "@molis-ai/molis-work-app-local-host";
 import { packBundledReleasePackages } from "../tooling/release/pack-bundled.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
@@ -127,7 +128,7 @@ test("C-04 a release sync origin never names this machine or a network public DN
   const directory = await mkdtemp(join(tmpdir(), "molis-release-sync-origin-"));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const account = workSettings("prod", pathToFileURL(root), { publicOnly: true, installed: true }).account;
-  const payload = syncOrigin => createMolisWorkRuntimePayload({
+  const payload = syncOrigin => hostInstaller.runtimePayload({
     sourceDirectory: join(directory, "unread-source"), destinationDirectory: join(directory, "payload"), nodeExecutablePath: process.execPath,
     desktopDistribution: { profile: "release", account, syncOrigin },
   });
@@ -149,7 +150,7 @@ test("ENV-13: packaged test runtime isolates MCP, CLI, and Host home resolution 
   // Reject invalid release configuration before walking or fingerprinting the runtime source.
   for (const badSyncOrigin of ["https://work.molis.ai", "https://auth.test.molis.ai", "http://127.0.0.1:8788", "https://work.test.molis.ai/api"]) {
     await assert.rejects(
-      createMolisWorkRuntimePayload({
+      hostInstaller.runtimePayload({
         sourceDirectory: join(directory, "unread-source"),
         destinationDirectory: join(directory, "bad-payload"),
         nodeExecutablePath: process.execPath,
@@ -159,7 +160,7 @@ test("ENV-13: packaged test runtime isolates MCP, CLI, and Host home resolution 
     );
   }
   const payload = join(directory, "payload");
-  await createMolisWorkRuntimePayload({
+  await hostInstaller.runtimePayload({
     sourceDirectory: root,
     destinationDirectory: payload,
     nodeExecutablePath: process.execPath,
@@ -194,7 +195,7 @@ test("ENV-13: packaged test runtime isolates MCP, CLI, and Host home resolution 
   assert.equal(result.accountEnv.clientId, testSettings.account.clientId, "packaged account config ignores poisoned MOLIS_WORK_ACCOUNT_CONFIG");
   assert.equal(result.syncOrigin, testSettings.syncOrigin);
   // Installing the packaged test payload pins MOLIS_WORK_HOME in generated bin/molis-work, bin/molis-work-mcp, and bin/molis-work-web.
-  const installed = await installMolisWorkHome({ homeDirectory: expectedTestHome, sourceDirectory: payload });
+  const installed = await hostInstaller.installHome({ homeDirectory: expectedTestHome, sourceDirectory: payload });
   for (const launcher of [installed.launchers.cli, installed.launchers.mcp, installed.launchers.web]) {
     const text = await readFile(launcher, "utf8");
     assert.ok(text.includes("MOLIS_WORK_HOME="), launcher);
@@ -213,4 +214,51 @@ test("F-btd-01 F-btd-07: profile.mjs runs without prebuilt local-host dist and r
   assert.match(workflow, /rustup toolchain install 1\.96\.0/u);
   assert.equal(workflow.includes("profile.mjs --profile dev --ci-outputs"), false);
   assert.equal(workflow.includes("configured development publisher key Secret"), false);
+});
+
+test("P1-89 profile.mjs --check exits 1 on violations and real-repo misplacedValues() reports zero false positives", () => {
+  assert.deepEqual(misplacedValues(pathToFileURL(root)), []);
+  const check = spawnSync(process.execPath, [join(root, "tooling/release/profile.mjs"), "--profile", "release", "--check"], {
+    cwd: root,
+    encoding: "utf8",
+  });
+  assert.equal(check.status, 1, `expected exit 1, got ${check.status}: ${check.stdout}${check.stderr}`);
+  assert.match(check.stdout, /^release: missing /mu);
+  assert.doesNotMatch(check.stdout, /contains a release configuration value/u);
+});
+
+test("P1-89 C-04 workSettings refuses non-public IP literals for non-dev syncOrigin", async t => {
+  const directory = await mkdtemp(join(tmpdir(), "molis-release-ip-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  await cp(join(root, "config"), join(directory, "config"), { recursive: true });
+  const prodConfig = join(directory, "config", "prod.properties");
+  const contents = await readFile(prodConfig, "utf8");
+  for (const origin of [
+    "https://10.0.0.1", "https://192.168.1.1", "https://172.16.0.1", "https://169.254.169.254",
+    "https://0.0.0.0", "https://127.0.0.2", "https://100.64.0.1", "https://[fd00::1]",
+    "https://[fe80::1]", "https://[::ffff:169.254.169.254]",
+    // P1-6: WHATWG URL-normalized hex IPv4-mapped IPv6, multicast, reserved IPv4/NAT64, and local-only hostnames.
+    "https://[::ffff:a9fe:a9fe]", "https://[::ffff:7f00:1]", "https://[ff02::1]",
+    "https://[64:ff9b::1]", "https://224.0.0.1", "https://240.0.0.1",
+    "https://metadata.internal", "https://printer.local", "https://router.lan",
+  ]) {
+    await writeFile(prodConfig, contents.replace(/^syncOrigin=.*$/mu, "syncOrigin=" + origin));
+    assert.throws(() => workSettings("prod", pathToFileURL(directory + "/"), { publicOnly: true, installed: true }), /invalid field syncOrigin/u, origin);
+  }
+  // Sanity: a legitimate public hostname is still accepted.
+  await writeFile(prodConfig, contents.replace(/^syncOrigin=.*$/mu, "syncOrigin=https://sync.molis.example"));
+  assert.equal(workSettings("prod", pathToFileURL(directory + "/"), { publicOnly: true, installed: true }).syncOrigin, "https://sync.molis.example");
+});
+
+test("P1-85 packBundledReleasePackages refuses symlinked pack-content.json and skills/ directories", async t => {
+  const directory = await mkdtemp(join(tmpdir(), "molis-release-symlink-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const source = join(directory, "repo");
+  const packDir = join(source, "plugins/content/fake-pack");
+  const outside = join(directory, "outside");
+  await cp(join(root, "plugins/content/design-accessibility"), outside, { recursive: true });
+  await cp(outside, packDir, { recursive: true });
+  await rm(join(packDir, "skills"), { recursive: true });
+  await symlink(join(outside, "skills"), join(packDir, "skills"));
+  await assert.rejects(packBundledReleasePackages(source, join(directory, "out")), { code: "plugin.package_invalid" });
 });

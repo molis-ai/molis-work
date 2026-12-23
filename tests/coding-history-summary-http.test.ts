@@ -1,3 +1,4 @@
+import { pageText } from "./fixtures/page-text.js";
 import { pluginActions, withFakeAgentHost } from "./fixtures/plugin-actions.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -5,15 +6,15 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:http";
-import { draftText, LocalHost, LocalProjectDatabase, DEMO_PROJECT_ID, seedDemoBoard, releaseProjectPlugins, handleProjectPluginHttp, openProjectVersionStores, pluginInstallRecords } from "@molis-ai/molis-work-app-local-host";
+import { LocalHost, LocalProjectDatabase, DEMO_PROJECT_ID, seedDemoBoard, releaseProjectPlugins, handleProjectPluginHttp, openProjectVersionStores, pluginInstallRecords } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { HISTORY_DIGEST_MARKER } from "@molis-ai/molis-work-plugin-coding";
-import { agentHostCapabilities as agent, type AgentDraftTextRequest, type AgentDraftTextResult, type AgentRunView, type AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentHostCapabilities as agent, type AgentRunView, type AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
-import { ActionError, type ActionCallContext, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ActionCallContext, ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 
 import { codingSessions, noEffect } from "./fixtures/coding-sessions.js";
-import { seedConfiguredModels } from "./fixtures/configured-models.js";
-import { modelRuntimeFixture } from "./fixtures/plugin-model-runtime.js";
+import { draftModel } from "./fixtures/draft-model.js";
 import { hostPluginPermits } from "./fixtures/plugin-permits.js";
 
 const run = (index: number, task: string, over: Record<string, unknown> = {}) => ({
@@ -21,29 +22,24 @@ const run = (index: number, task: string, over: Record<string, unknown> = {}) =>
   frozen: { role_id: "builder", model_id: "m", text_materials: [], model_context: { window_tokens: 100_000, prompt_includes_cache: false } },
   original_input: { written_by: "person", text: task },
   turns: [{ turn_id: "u", kind: "user", text: task, at: null }, { turn_id: "a", kind: "assistant", text: `第 ${index} 轮的结论`, at: null }],
-  activity: [{ call_id: `edit-${index}`, name: "edit", target: `src/f${index}.ts`, state: "completed", summary: "", at: null, output: "工具原文不带入" }],
-  command_outputs: [], usage: { tokens: { input: 1000, output: 100 }, context: { tokens: 70_000, coverage: "reported" } }, awaiting_input: [],
+  activity: [{ call_id: `edit-${index}`, name: "edit", activity_kind: "file-change", target: `src/f${index}.ts`, state: "completed", summary: "", at: null, output: "工具原文不带入" }],
+  command_outputs: [], usage: { tokens: { input: 1000, output: 100 }, context: { tokens: 85_000, coverage: "reported" } }, awaiting_input: [],
   ...over,
 }) as unknown as AgentRunView;
 
-test("整理前面的对话由模型写摘要：接着上次的摘要写，宿主事实附在后面，用量计入会话；模型写不成时改用宿主记录并说明", { timeout: 30_000 }, async () => {
+test("整理前面的对话由模型写摘要：接着上次的摘要写，宿主事实附在后面，用量计入会话；模型写不成时改用宿主记录并说明", { timeout: 30_000 }, async t => {
   const root = mkdtempSync(join(tmpdir(), "coding-history-summary-")), dbPath = join(root, "board.db");
-  await seedConfiguredModels(root); seedDemoBoard(dbPath); const store = new LocalProjectDatabase(dbPath);
+  let draftFails = false;
+  const summary = "```md\n给习惯加归档，让周报跳过已归档的习惯。\n```";
+  // The Home's own Host opens it first, while it is still empty.
+  const drafts = await draftModel(t, root, () => draftFails ? { status: 400 } : { text: summary, ...(drafts.length === 1 ? { truncated: true as const } : {}), usage: { input: 5000, output: 400 } });
+  seedDemoBoard(dbPath); const store = new LocalProjectDatabase(dbPath);
   const sessions = codingSessions(root, DEMO_PROJECT_ID);
   await sessions.create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: "long", title: "长会话", runtime_id: "prologue", at: new Date().toISOString() });
   await sessions.setRuntimeSession(noEffect, DEMO_PROJECT_ID, "long", "sdk", new Date().toISOString());
   const earlier: AgentRunView[] = [run(1, "给习惯加归档"), run(2, "周报跳过已归档的习惯")];
-  const starts: AgentStartRequest[] = [], drafts: AgentDraftTextRequest[] = [];
-  let draftFails = false;
-  const summary = "\n```md\n给习惯加归档，让周报跳过已归档的习惯。\n```\n";
-  // The draft is an action like every other the plugin calls (PG-035): served here by a provider on the project's action service.
+  const starts: AgentStartRequest[] = [];
   const actions = pluginActions(store, DEMO_PROJECT_ID);
-  actions.registry.registerProvider({ provider: { provider_id: "agent-fixture", title: "Agent", kind: "system" }, definitions: [agent.draftText],
-    handlers: [{ ...agent.draftText, handle: (_caller, input) => {
-      drafts.push(structuredClone(input as AgentDraftTextRequest));
-      if (draftFails) throw new ActionError("actions.timeout", "模型两分钟内没有写完，已停止");
-      return { text: summary, truncated: drafts.length === 1, usage: { input: 5000, output: 400 } };
-    } }] });
   const host = () => ({ store, ...openProjectVersionStores(store), homeDirectory: root, projectId: DEMO_PROJECT_ID, actions: actions as unknown as ReturnType<typeof pluginActions>, actorId: "web-user",
     escapeHtml: (value: unknown) => String(value), translate: (value: string) => value,
     agentHost: { async invoke<Input, Output>(definition: { capability_id: string }, args: Input): Promise<Output> {
@@ -59,7 +55,8 @@ test("整理前面的对话由模型写摘要：接着上次的摘要写，宿�
       throw new Error(`Unexpected capability ${definition.capability_id}`);
     } },
   });
-  const server = createServer((request, response) => { void handleProjectPluginHttp(request, response, new URL(request.url!, "http://localhost"), withFakeAgentHost(host(), [agent.draftText])).catch(error => { response.writeHead(500); response.end(String(error)); }); });
+  // The web server answers a request in the person's language (`runWithLocale`); the refusal the digest reports is read in it.
+  const server = createServer((request, response) => { void runWithLocale("zh", () => handleProjectPluginHttp(request, response, new URL(request.url!, "http://localhost"), withFakeAgentHost(host()))).catch(error => { response.writeHead(500); response.end(String(error)); }); });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address(); assert.ok(address && typeof address !== "string");
   const send = async (task: string, extra: Record<string, unknown> = {}) => {
@@ -68,7 +65,7 @@ test("整理前面的对话由模型写摘要：接着上次的摘要写，宿�
     return { status: result.status, body: await result.json() };
   };
   try {
-    // The latest round ended with 70% of its window used: this round carries a digest, written by the round's own model.
+    // The latest round ended with 85% of its window used: this round carries a digest, written by the round's own model.
     const refused = await send("plain", { material_notice_offsets: [0] });
     assert.equal(refused.status, 400);
     assert.deepEqual([drafts.length, starts.length], [0, 0], "the invalid start must not pay for the pending summary");
@@ -77,16 +74,16 @@ test("整理前面的对话由模型写摘要：接着上次的摘要写，宿�
     assert.equal(first.body.history, "digest");
     assert.deepEqual(first.body.digest, { source: "model", truncated: true, usage: { input: 5000, output: 400 } });
     assert.equal(drafts.length, 1);
-    assert.equal(drafts[0]!.prompt, "coding.history-summary");
-    assert.equal((drafts[0]! as { instructions?: unknown }).instructions, undefined, "fixed instructions are resolved by the Host's register");
-    assert.deepEqual(drafts[0]!.model_selection, { provider_id: "p", model_id: "m" }, "the summary is written by the model the person chose for this round");
-    assert.match(drafts[0]!.material, /第 1 轮（已完成）\n- 要求：给习惯加归档/);
+    assert.match(drafts[0]!.system, /Write a continuation summary for a coding session/, "Coding's registered instruction is the system text");
+    assert.doesNotMatch(drafts[0]!.system, /Reply language/, "a digest keeps the language of the conversation it sums up");
+    assert.equal(drafts[0]!.model, "m", "the summary is written by the model the person chose for this round");
+    assert.match(drafts[0]!.material, /Round 1 \(completed\)\n- Request: 给习惯加归档/);
     assert.ok(!drafts[0]!.material.includes("工具原文不带入"), "tool output is never material for the summary");
     const task = starts[0]!.task;
     assert.equal(starts[0]!.history, "digest");
-    assert.ok(task.startsWith(HISTORY_DIGEST_MARKER + "本会话前 2 轮的摘要由模型根据执行记录整理"), task.slice(0, 80));
+    assert.ok(task.startsWith(HISTORY_DIGEST_MARKER + "Model-written summary of the first 2 rounds"), task.slice(0, 80));
     assert.ok(task.includes("\n\n" + summary + "\n\n"), "the model summary is carried verbatim");
-    assert.match(task, /前 2 轮改动过的文件：src\/f1\.ts、src\/f2\.ts/);
+    assert.match(task, /Files changed in rounds 1–2: src\/f1\.ts, src\/f2\.ts/);
     assert.ok(task.endsWith("把 unarchiveHabit 也补上"), "the round's own request comes last");
 
     // The next digest round builds on the summary that round carried instead of rereading every round.
@@ -94,16 +91,16 @@ test("整理前面的对话由模型写摘要：接着上次的摘要写，宿�
     const second = await send("再跑一遍测试");
     assert.equal(second.status, 200, JSON.stringify(second.body));
     assert.equal(second.body.digest.truncated, false);
-    assert.match(drafts[1]!.material, /^此前的摘要（概括第 1–2 轮）：\n本会话前 2 轮的摘要由模型根据执行记录整理/);
-    assert.match(drafts[1]!.material, /第 3 轮（已完成）\n- 要求：把 unarchiveHabit 也补上/);
-    assert.ok(!/第 1 轮（已完成）/.test(drafts[1]!.material), "rounds the earlier summary covers are not reread");
+    assert.match(drafts[1]!.material, /^Previous summary \(covering rounds 1–2\):\nModel-written summary of the first 2 rounds/);
+    assert.match(drafts[1]!.material, /Round 3 \(completed\)\n- Request: 把 unarchiveHabit 也补上/);
+    assert.ok(!/Round 1 \(completed\)/.test(drafts[1]!.material), "rounds the earlier summary covers are not reread");
 
     // When the model cannot write it, the Host's own record-based digest carries the round and the page is told why.
     draftFails = true;
     const third = await send("收尾");
     assert.equal(third.status, 200, JSON.stringify(third.body));
-    assert.deepEqual(third.body.digest, { source: "records", truncated: false, problem: "模型两分钟内没有写完，已停止" });
-    assert.ok(starts[2]!.task.startsWith(HISTORY_DIGEST_MARKER + "本会话前 3 轮的记录由宿主根据执行记录整理"));
+    assert.deepEqual(third.body.digest, { source: "records", truncated: false, problem: pageText("zh", "coding")("coding.error.digest-failed") });
+    assert.ok(starts[2]!.task.startsWith(HISTORY_DIGEST_MARKER + "Host record-based account of the first 3 rounds"));
 
     // What the summaries cost is the session's: two calls, counted in its usage beside the rounds.
     const read = await (await fetch(`http://127.0.0.1:${address.port}/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions/long?window=20`)).json();
@@ -112,18 +109,23 @@ test("整理前面的对话由模型写摘要：接着上次的摘要写，宿�
     assert.deepEqual(read.usage_total.digests, { calls: 2, tokens: { input: 10_000, output: 800 } });
     assert.deepEqual(read.usage_total.tokens, { input: 3 * 1000 + 10_000, output: 3 * 100 + 800 }, "the budget counts the summaries too");
     assert.equal(read.usage_total.rounds, 3, "a summary is not a round");
-  } finally { await new Promise<void>(resolve => server.close(() => resolve())); await releaseProjectPlugins(store, DEMO_PROJECT_ID); store.close(); rmSync(root, { recursive: true, force: true }); }
+  } finally { await new Promise<void>(resolve => server.close(() => resolve())); await releaseProjectPlugins(store, DEMO_PROJECT_ID); store.close(); t.after(() => rmSync(root, { recursive: true, force: true })); }
 });
 
-test("a round whose digest the model is still writing runs beside the project's queue, and a call withdrawn meanwhile starts nothing", { timeout: 30_000 }, async () => {
+test("a round whose digest the model is still writing runs beside the project's queue, and a call withdrawn meanwhile starts nothing", { timeout: 30_000 }, async t => {
   const root = mkdtempSync(join(tmpdir(), "coding-digest-queue-")), dbPath = join(root, "board.db");
-  await seedConfiguredModels(root); seedDemoBoard(dbPath); const store = new LocalProjectDatabase(dbPath);
+  let gate = Promise.withResolvers<void>(), asked = Promise.withResolvers<void>(), modelFails = false;
+  // The Home's own Host opens it first, while it is still empty.
+  await draftModel(t, root, async () => {
+    asked.resolve(); await gate.promise;
+    return modelFails ? { status: 400 } : { text: "1. 目标与要求：给习惯加归档。", usage: { input: 5000, output: 400 } };
+  });
+  seedDemoBoard(dbPath); const store = new LocalProjectDatabase(dbPath);
   const sessions = codingSessions(root, DEMO_PROJECT_ID);
   await sessions.create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: "long", title: "长会话", runtime_id: "prologue", at: new Date().toISOString() });
   await sessions.setRuntimeSession(noEffect, DEMO_PROJECT_ID, "long", "sdk", new Date().toISOString());
   const earlier: AgentRunView[] = [run(1, "给习惯加归档"), run(2, "周报跳过已归档的习惯")];
   const starts: AgentStartRequest[] = [];
-  let gate = Promise.withResolvers<void>(), asked = Promise.withResolvers<void>(), modelFails = false;
   // The project's own line, as the Host has it: the plugin's actions run through it like every other action.
   // A Home-less Host's own permission chain (113 P 0a): Coding is enabled in its space, so its draft call reaches the Host (PW-6).
   const permits = hostPluginPermits("4195638c-0ef3-4d89-9f95-e97baad5e8c8");
@@ -132,12 +134,6 @@ test("a round whose digest the model is still writing runs beside the project's 
   const ping = { capability_id: "fixture.queue.ping", operation: "command" as const, action: { title: "ping", description: "a serial command of the same project", kind: "operation" as const, effect: "local_write" as const,
     scope: "project" as const, audiences: ["user" as const], permissions: [], subject_kinds: [], input_schema: { type: "object" } } };
   localHost.actionRegistry(reference).registerProvider({ provider: { provider_id: "fixture", title: "Fixture", kind: "system" }, definitions: [ping], handlers: [{ ...ping, handle: () => ({}) }] });
-  // The draft is the Host's action (PG-035), registered on its action seam like the composition root registers it.
-  localHost.registerAction(agent.draftText, async () => {
-    asked.resolve(); await gate.promise;
-    if (modelFails) throw new ActionError("actions.timeout", "模型两分钟内没有写完，已停止");
-    return { text: "1. 目标与要求：给习惯加归档。", truncated: false, usage: { input: 5000, output: 400 } };
-  });
   // The page's own request can be cancelled: the signal reaches the action's call context.
   let cancel = new AbortController();
   const actions = { registry: localHost.actionRegistry(reference), project_id: DEMO_PROJECT_ID, client: { ...localHost.actionClient(reference),
@@ -157,7 +153,7 @@ test("a round whose digest the model is still writing runs beside the project's 
       throw new Error(`Unexpected capability ${definition.capability_id}`);
     } },
   });
-  const server = createServer((request, response) => { void handleProjectPluginHttp(request, response, new URL(request.url!, "http://localhost"), withFakeAgentHost(host(), [agent.draftText])).catch(error => { response.writeHead(500); response.end(String(error)); }); });
+  const server = createServer((request, response) => { void handleProjectPluginHttp(request, response, new URL(request.url!, "http://localhost"), withFakeAgentHost(host())).catch(error => { response.writeHead(500); response.end(String(error)); }); });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address(); assert.ok(address && typeof address !== "string");
   const send = async (task: string) => {
@@ -168,7 +164,7 @@ test("a round whose digest the model is still writing runs beside the project's 
   const caller = { actor_id: "web-user", project_id: DEMO_PROJECT_ID, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [] };
   const pinged = () => Promise.race([localHost.actionClient(reference).invoke(caller, ping, {}).then(() => "answered"), new Promise<string>(resolve => setTimeout(resolve, 1_000, "stuck behind the digest"))]);
   try {
-    // The latest round ended with 70% of its window used, so this round first has the model write the digest.
+    // The latest round ended with 85% of its window used, so this round first has the model write the digest.
     const sending = send("把 unarchiveHabit 也补上");
     await asked.promise;
     assert.equal(await pinged(), "answered", "another command of the project is not kept waiting for the model");
@@ -210,40 +206,31 @@ test("a round whose digest the model is still writing runs beside the project's 
     const carried = await standing;
     assert.equal(carried.status, 200, JSON.stringify(carried.body));
     assert.equal(carried.body.digest.source, "records"); assert.equal(starts.length, 2);
-  } finally { gate.resolve(); await new Promise<void>(resolve => server.close(() => resolve())); await localHost.close(); permits.close(); await releaseProjectPlugins(store, DEMO_PROJECT_ID); store.close(); rmSync(root, { recursive: true, force: true }); }
+  } finally { gate.resolve(); await new Promise<void>(resolve => server.close(() => resolve())); await localHost.close(); permits.close(); await releaseProjectPlugins(store, DEMO_PROJECT_ID); store.close(); t.after(() => rmSync(root, { recursive: true, force: true })); }
 });
 
 // Batch 109 (install means grant, user decision 2026-11-28): Coding's install holds model:invoke from the one consent at install, and a
-// start of the Host's build holds every permission it declares again (hostBuildGrants), so there is no product path that switches it
+// start of the Host's build holds every permission it declares again (install means grant), so there is no product path that switches it
 // off. The case that switched it off in the install record and expected the two drafts refused has no such path any more; what stays is
 // that Coding, as installed, drafts both: the commit message and the digest of earlier rounds.
 test("PG035-07 Coding holds model:invoke as installed, so its commit and history drafts run and the rest of Coding works", { timeout: 30_000 }, async t => {
-  const runtime = await modelRuntimeFixture(t);
   const value = { title: "补上归档", bullets: ["保留原记录", "周报跳过归档项"] };
   const json = JSON.stringify(value);
   let modelText = json;
-  let hostReply: AgentDraftTextResult | undefined;
-  runtime.answer(async () => ({ text: modelText }));
   const root = mkdtempSync(join(tmpdir(), "coding-draft-grant-")), dbPath = join(root, "board.db");
-  await seedConfiguredModels(root); seedDemoBoard(dbPath); const store = new LocalProjectDatabase(dbPath);
+  // The Home's own Host opens it first, while it is still empty.
+  const drafts = await draftModel(t, root, () => ({ text: modelText }));
+  seedDemoBoard(dbPath); const store = new LocalProjectDatabase(dbPath);
   const sessions = codingSessions(root, DEMO_PROJECT_ID);
   await sessions.create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: "long", title: "长会话", runtime_id: "prologue", at: new Date().toISOString() });
   await sessions.setRuntimeSession(noEffect, DEMO_PROJECT_ID, "long", "sdk", new Date().toISOString());
   const inDirectory = (index: number, task: string, path: string): AgentRunView => {
     const view = run(index, task);
-    return { ...view, frozen: { ...view.frozen, workspace: "required", directory: { canonical_path: path, realpath_verified: true } } };
+    return { ...view, frozen: { ...view.frozen, directory: { canonical_path: path, realpath_verified: true } } };
   };
   const earlier = [inDirectory(1, "给习惯加归档", root), inDirectory(2, "周报跳过已归档的习惯", root)];
-  const starts: AgentStartRequest[] = [], drafts: AgentDraftTextRequest[] = [];
+  const starts: AgentStartRequest[] = [];
   const actions = pluginActions(store, DEMO_PROJECT_ID);
-  actions.registry.registerProvider({ provider: { provider_id: "agent-fixture", title: "Agent", kind: "system" }, definitions: [agent.draftText],
-    handlers: [{ ...agent.draftText, handle: async (_caller, input) => {
-      const request = input as AgentDraftTextRequest;
-      drafts.push(structuredClone(request));
-      // The probe owns its instruction and provider. Coding supplies the output schema to the real Host draft action.
-      hostReply = await draftText({ homeDirectory: runtime.home }, { ...request, prompt: runtime.probe.instruction.prompt_id, model_selection: runtime.selection }, { plugin: { plugin_id: runtime.probe.id, declaration: runtime.probe.definition } });
-      return hostReply;
-    } }] });
   // Each round wrote one file and the write was applied: what a commit message is drafted from.
   const applied = (view: AgentRunView) => [{ request: { reference: { owner: { kind: "agent-review" as const, project_id: DEMO_PROJECT_ID, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "install" }, id: `review-${view.ref.run_id}`, version: "proposal-1" }, review_id: `review-${view.ref.run_id}`, project_id: DEMO_PROJECT_ID, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", run: view.ref, kind: "text-edit",
     document: { kind: "text-edit", target_path: `src/f-${view.ref.run_id}.ts`, exists: true, before_text: "a\n", after_text: "b\n" }, requested_at: "2026-09-26T00:00:00.000Z" },
@@ -264,7 +251,7 @@ test("PG035-07 Coding holds model:invoke as installed, so its commit and history
       throw new Error(`Unexpected capability ${definition.capability_id}`);
     } },
   });
-  const server = createServer((request, response) => { void handleProjectPluginHttp(request, response, new URL(request.url!, "http://localhost"), withFakeAgentHost(host(), [agent.draftText])).catch(error => { response.writeHead(500); response.end(String(error)); }); });
+  const server = createServer((request, response) => { void handleProjectPluginHttp(request, response, new URL(request.url!, "http://localhost"), withFakeAgentHost(host())).catch(error => { response.writeHead(500); response.end(String(error)); }); });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address(); assert.ok(address && typeof address !== "string");
   const base = `http://127.0.0.1:${address.port}/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions/long`;
@@ -281,9 +268,9 @@ test("PG035-07 Coding holds model:invoke as installed, so its commit and history
     assert.equal(drafts.length, 1);
 
     assert.equal(granted.body.message, "补上归档\n\n- 保留原记录\n- 周报跳过归档项");
-    assert.ok(typeof drafts[0]?.output === "object" && drafts[0].output.name);
+    assert.deepEqual(drafts[0]!.fields.sort(), ["bullets", "title"]);
     assert.deepEqual(granted.body.rounds, [1, 2]);
-    assert.ok(drafts[0].material.includes("f-r1.ts"));
+    assert.ok(drafts[0]!.material.includes("f-r1.ts"));
     earlier[0] = inDirectory(1, "另一个仓库的修改", join(root, "other"));
     modelText = "提交建议：\n" + json + "\n请审阅。";
 
@@ -295,7 +282,6 @@ test("PG035-07 Coding holds model:invoke as installed, so its commit and history
     assert.deepEqual(again.body.rounds, [2]);
     assert.ok(drafts[1]!.material.includes("f-r2.ts"));
     assert.ok(!drafts[1]!.material.includes("另一个仓库") && !drafts[1]!.material.includes("f-r1.ts"));
-    assert.equal(hostReply?.json_invalid, true);
     assert.equal(again.body.message, modelText);
     assert.equal(again.body.json_invalid, true);
     assert.equal(again.body.truncated, false);
@@ -312,7 +298,7 @@ test("PG035-07 Coding holds model:invoke as installed, so its commit and history
     earlier[1] = inDirectory(2, "详细说明".repeat(14_525), root);
     const large = await commitDraft();
     assert.equal(large.body.message, "只有标题");
-    assert.ok(drafts.at(-1)!.material.includes("f-r1.ts"));
+    assert.equal(drafts.at(-1)!.paged, true, "a long material goes whole, for the model to read on demand"); assert.equal(drafts.at(-1)!.material, "");
     assert.deepEqual(large.body.rounds, [1, 2], "report only the rounds that reached the model");
     earlier[1] = original;
     modelText = "接着上次的归档工作。";
@@ -327,5 +313,5 @@ test("PG035-07 Coding holds model:invoke as installed, so its commit and history
     const read = await fetch(`${base}?window=20`);
     assert.equal(read.status, 200);
     assert.equal((await read.json()).usage_total.rounds, 2);
-  } finally { await new Promise<void>(resolve => server.close(() => resolve())); await releaseProjectPlugins(store, DEMO_PROJECT_ID); store.close(); rmSync(root, { recursive: true, force: true }); }
+  } finally { await new Promise<void>(resolve => server.close(() => resolve())); await releaseProjectPlugins(store, DEMO_PROJECT_ID); store.close(); t.after(() => rmSync(root, { recursive: true, force: true })); }
 });

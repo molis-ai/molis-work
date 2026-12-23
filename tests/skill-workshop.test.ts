@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { parseFencedMaterials } from "./fixtures/fenced-materials.js";
-import { runWithLocale } from "../apps/local-host/dist/web-locale.js";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { createServer, request as httpRequest, type Server } from "node:http";
@@ -37,7 +37,8 @@ test("a category ends before the next word of the author’s sentence", () => {
 const ref = (action: { capability_id: string }) => ({ capability_id: action.capability_id });
 const fields = (name: string, extra: Partial<SkillAuthoredFields> = {}): SkillAuthoredFields =>
   ({ name, description: `用户要${name}时使用。`, applies_to: "assistant", body: `# ${name}\n\n1. 先问清楚。\n2. 再动手。`, ...extra });
-const refused = (code: string, field?: string) => (error: unknown) => error instanceof ActionError && error.code === code
+const refused = (code: string, field?: string, key?: string) => (error: unknown) => error instanceof ActionError && error.code === code
+  && (key === undefined || error.text_key === key)
   && (field === undefined || (error.details as { field?: string } | undefined)?.field === field);
 const KNOWN = { title: "上周的周报", task: "把上周的三条进展整理成周报", material: "进展：A 完成；B 延期到周五；C 新开", expected: "周报：A 完成；B 延期到周五；C 新开。按负责人分组。" };
 
@@ -84,7 +85,7 @@ async function harness(model: ReturnType<typeof modelDouble> | null) {
       sent.on("error", reject); sent.end(JSON.stringify(input));
     });
     const body = JSON.parse(text) as Result | { error: string; code: string; details?: unknown };
-    if (body && typeof body === "object" && "code" in body) throw new ActionError(body.code, body.error, { details: body.details as never });
+    if (body && typeof body === "object" && "code" in body) throw new ActionError(body.code, body.error, { text_key: "", details: body.details as never });
     return body as Result;
   };
   const save = (input: SkillAuthoredSaveRequest) => post<SkillAuthoredSaveResult>("skills/authored/save", input);
@@ -154,7 +155,7 @@ test("SKP-11 S-skill-authoring saving takes effect at once; the known answers st
         [skillWorkshopActions.runTrial, { scope: "project", skill_id: first.skill_id, fields: fields("周报整理"), case: KNOWN }],
         [skillWorkshopActions.revise, { scope: "project", fields: fields("周报整理"), instruction: "改一下" }],
       ] as const) {
-        await assert.rejects(h.call(other, action, input), (error: unknown) => error instanceof ActionError, `${action.capability_id} must be refused for ${audience}`);
+        await assert.rejects(h.call(other, action, input), { code: audience === "plugin" ? "host.plugin_caller_invalid" : "actions.forbidden" }, `${action.capability_id} must be refused for ${audience}`);
       }
     }
     assert.equal(model.calls.length, 0, "a refused try or revise calls no model");
@@ -168,7 +169,7 @@ test("SKP-11 S-skill-authoring saving takes effect at once; the known answers st
     assert.deepEqual(await h.call(h.person, skillWorkshopActions.removeCase, { scope: "project", skill_id: first.skill_id, case_id: kept.case_id }), { case_id: kept.case_id });
     assert.equal((await h.cases(first.skill_id)).length, 5);
     await assert.rejects(h.call(h.person, skillWorkshopActions.removeCase, { scope: "project", skill_id: first.skill_id, case_id: kept.case_id }), refused("skills.case_invalid", "case_id"));
-    await assert.rejects(h.call(h.person, skillWorkshopActions.putCase, { scope: "project", skill_id: first.skill_id, ...KNOWN, expected: "  " }), refused("skills.case_invalid", "expected"));
+    await assert.rejects(h.call(h.person, skillWorkshopActions.putCase, { scope: "project", skill_id: first.skill_id, ...KNOWN, expected: "  " }), refused("skills.case_invalid", "expected", "workbench.skill-authoring.error.case-expected"));
   } finally { await h.close(); }
 });
 
@@ -262,7 +263,7 @@ test("PWA-16 a try's results come back whole; a judge that fails leaves them unj
     // C-09: a cancel ends the try; nothing of it comes back.
     judgeFails = "cancel"; cancel = new AbortController();
     await assert.rejects(h.call({ ...h.person, signal: cancel.signal }, skillWorkshopActions.runTrial, { scope: "project", fields: fields("周报整理"), case: KNOWN }),
-      (error: unknown) => error instanceof Error, "a cancelled try returns nothing");
+      { name: "Error", message: "cancelled by the person" }, "a cancelled try returns nothing");
   } finally { await h.close(); }
 });
 
@@ -290,13 +291,14 @@ test("PWA-17 one cell that fails or runs out of time keeps the other cells' resu
 
     // No cell answered: there is no result to keep, and the try fails.
     everyCell = true;
-    await assert.rejects(h.call(h.person, skillWorkshopActions.runTrial, { scope: "project", fields: both, case: KNOWN }), (error: unknown) => error instanceof Error);
+    await assert.rejects(h.call(h.person, skillWorkshopActions.runTrial, { scope: "project", fields: both, case: KNOWN }),
+      { name: "Error", message: "the model ran out of time" });
     everyCell = false;
 
     // C-09: a cancel in any cell ends the whole try; the other cell's result does not come back.
     coding = "cancel"; cancel = new AbortController(); model.calls.length = 0;
     await assert.rejects(h.call({ ...h.person, signal: cancel.signal }, skillWorkshopActions.runTrial, { scope: "project", fields: both, case: KNOWN }),
-      (error: unknown) => error instanceof Error, "a cancelled try returns nothing");
+      { name: "Error", message: "cancelled by the person" }, "a cancelled try returns nothing");
     assert.equal(model.calls.filter(call => call.judging).length, 0, "a cancelled try is not judged");
   } finally { await h.close(); }
 });
@@ -364,7 +366,7 @@ test("QEA-107 a known answer is written only while its Skill is still there: the
     const store = homeAgentDefinitions(h.home).skillCases, owner = `skill:${DEMO_PROJECT_ID}/${first.skill_id}`;
     // A removal through the settings door waits for a write already under way (the action service runs them one at a time); the store
     // still checks the owner in the same transaction as the write, so a Skill gone by then leaves nothing behind.
-    assert.throws(() => store.putCase(owner, KNOWN, undefined, () => { throw new ActionError("skills.authored_unknown", "gone"); }), refused("skills.authored_unknown"));
+    assert.throws(() => store.putCase(owner, KNOWN, undefined, () => { throw new ActionError("skills.authored_unknown", "gone", { text_key: "" }); }), refused("skills.authored_unknown"));
     assert.deepEqual(store.cases(owner), [], "nothing is written when the owner is gone");
     await h.mine();
     await h.post("skills/authored/remove", { scope: "project", skill_id: first.skill_id });
@@ -404,8 +406,8 @@ test("PWA-14 「告诉助理怎么改」 returns the rewritten fields whole and 
   const none = await harness(null);
   try {
     await assert.rejects(none.call(none.person, skillWorkshopActions.runTrial, { scope: "project", fields: fields("周报整理"), case: KNOWN }),
-      refused("actions.connection_required"), "no text model says where to set one up");
-    await assert.rejects(none.call(none.person, skillWorkshopActions.revise, { scope: "project", fields: fields("周报整理"), instruction: "改一下" }), refused("actions.connection_required"));
+      refused("actions.model_required", undefined, "common.error.model-required"), "no text model says where to set one up");
+    await assert.rejects(none.call(none.person, skillWorkshopActions.revise, { scope: "project", fields: fields("周报整理"), instruction: "改一下" }), refused("actions.model_required", undefined, "common.error.model-required"));
   } finally { await none.close(); }
 });
 
@@ -462,10 +464,18 @@ test("BL-1002 a saved CJK method larger than the settings transport reaches tria
   assert.deepEqual(seen, [body, body, body]);
   const updated = await post("plugin-trust/skills/authored/save", { scope: "project", skill_id, fields: { ...form, body: "new" } });
   assert.equal(updated.status, 200);
-  for (const attempt of [post("skills/trial", trial), post("skills/revise", revise),
-    post("skills/revise", { ...revise, scope: "home" }), post("skills/trial", { ...trial, skill_id: "different" })]) {
-    const response = await attempt;
-    assert.ok(response.status >= 400 && response.status < 500);
+  const refusals: ReadonlyArray<{ label: string; route: string; payload: object; status: number; code: string; field?: string }> = [
+    { label: "stale sha256 on skills/trial", route: "skills/trial", payload: trial, status: 400, code: "skills.authored_invalid", field: "body" },
+    { label: "stale sha256 on skills/revise", route: "skills/revise", payload: revise, status: 400, code: "skills.authored_invalid", field: "body" },
+    { label: "cross-scope home on skills/revise", route: "skills/revise", payload: { ...revise, scope: "home" }, status: 404, code: "skills.authored_unknown" },
+    { label: "mismatched skill_id on skills/trial", route: "skills/trial", payload: { ...trial, skill_id: "different" }, status: 404, code: "skills.authored_unknown" },
+  ];
+  for (const { label, route, payload, status, code, field } of refusals) {
+    const response = await post(route, payload);
+    assert.equal(response.status, status, label);
+    const errorBody = await response.json() as { code?: string; details?: { field?: string } };
+    assert.equal(errorBody.code, code, label);
+    if (field !== undefined) assert.equal(errorBody.details?.field, field, label);
   }
   assert.equal(seen.length, 3, "no model receives text from a different owner, scope or a save in another tab");
 });

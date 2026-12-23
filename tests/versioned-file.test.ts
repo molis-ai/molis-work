@@ -52,7 +52,8 @@ test("a write may replace only a current file or none: another version or a dama
   for (const [name, value, found] of [["older.json", { version: 1, name: "a" }, 1], ["newer.json", { version: 9 }, 9], ["bad.json", "{", 0]] as const) {
     const file = place(home, join("conf", name), value), before = sha256(file);
     assert.throws(() => assertVersionedFileWritable(SETTINGS, file, home),
-      { code: "storage.schema_version_mismatch", details: { path: join("conf", name), found, expected: 3 } }, name);
+      { code: "storage.schema_version_mismatch", details: { path: join("conf", name), found, expected: 3 },
+        text_key: "workbench.storage.error.version-mismatch", text_args: { store: join("conf", name), found, expected: 3 } }, name);
     assert.equal(sha256(file), before, name);
   }
   assert.deepEqual(readdirSync(join(home, "conf")).sort(), ["bad.json", "newer.json", "older.json"], "and nothing is left beside them");

@@ -38,56 +38,56 @@ test("read groups of the plugin's own read-only agent queries parse, and a Manif
 });
 
 test("read_groups is a non-empty list of objects with only the four fields", () => {
-  assert.equal(problems([]), "read_groups 至少要声明一组，不分组就不要写这一项");
-  assert.equal(problems({ calendar: group() }), "read_groups 至少要声明一组，不分组就不要写这一项");
-  assert.equal(problems(["calendar"]), "read_groups 的每一项都必须是对象");
-  assert.equal(problems([group({ default_on: true })]), "read_groups 不认这些字段：default_on");
+  assert.equal(problems([]), "read_groups must declare at least one group; omit it otherwise");
+  assert.equal(problems({ calendar: group() }), "read_groups must declare at least one group; omit it otherwise");
+  assert.equal(problems(["calendar"]), "Each entry in read_groups must be an object");
+  assert.equal(problems([group({ default_on: true })]), "Unknown fields in read_groups: default_on");
 });
 
 test("a group has a stable id of its own, a title and a line saying what it contains", () => {
-  assert.equal(problems([group({ group_id: "Calendar" })]), "read_groups 的 group_id 只能用小写字母、数字和 -，以字母开头，至多 64 个字符");
-  assert.equal(problems([group({ group_id: "1st" })]), "read_groups 的 group_id 只能用小写字母、数字和 -，以字母开头，至多 64 个字符");
+  assert.equal(problems([group({ group_id: "Calendar" })]), "read_groups group_id must start with a lowercase letter and use only lowercase letters, digits, and '-' (at most 64 chars)");
+  assert.equal(problems([group({ group_id: "1st" })]), "read_groups group_id must start with a lowercase letter and use only lowercase letters, digits, and '-' (at most 64 chars)");
   // A group without a usable id is named by its place in the list, so its other problems still say which one.
   assert.equal(problems([group(), group({ group_id: 7, title: "", actions: ["notes.search"] })]),
-    "read_groups 的 group_id 只能用小写字母、数字和 -，以字母开头，至多 64 个字符；读取分组 第 2 组 要有标题（至多 80 个字符）");
-  assert.equal(problems([group(), group({ actions: ["notes.search"] })]), "read_groups 的 group_id 重复：calendar");
-  assert.equal(problems([group({ title: " " })]), "读取分组 calendar 要有标题（至多 80 个字符）");
-  assert.equal(problems([group({ description: "" })]), "读取分组 calendar 要有一句说明包含什么（至多 200 个字符）");
-  assert.equal(problems([group({ description: "长".repeat(201) })]), "读取分组 calendar 要有一句说明包含什么（至多 200 个字符）");
+    "read_groups group_id must start with a lowercase letter and use only lowercase letters, digits, and '-' (at most 64 chars)；Read group group #2 requires a title (at most 80 chars)");
+  assert.equal(problems([group(), group({ actions: ["notes.search"] })]), "Duplicate read_groups group_id: calendar");
+  assert.equal(problems([group({ title: " " })]), "Read group calendar requires a title (at most 80 chars)");
+  assert.equal(problems([group({ description: "" })]), "Read group calendar requires a description (at most 200 chars)");
+  assert.equal(problems([group({ description: "长".repeat(201) })]), "Read group calendar requires a description (at most 200 chars)");
 });
 
 test("a group lists at least one of the plugin's own declared actions, and an action is in one group only", () => {
-  assert.equal(problems([group({ actions: [] })]), "读取分组 calendar 至少要列一个动作");
-  assert.equal(problems([group({ actions: ["todo.items.list"] })]), "读取分组 calendar 只能列本插件声明的动作：todo.items.list");
-  assert.equal(problems([group(), group({ group_id: "notes", actions: ["notes.calendar.list"] })]), "动作 notes.calendar.list 只能在一个读取分组里");
-  assert.equal(problems([group({ actions: ["notes.calendar.list", "notes.calendar.list"] })]), "读取分组 calendar 重复列了动作 notes.calendar.list");
+  assert.equal(problems([group({ actions: [] })]), "Read group calendar must list at least one action");
+  assert.equal(problems([group({ actions: ["todo.items.list"] })]), "Read group calendar may only list actions declared by this plugin: todo.items.list");
+  assert.equal(problems([group(), group({ group_id: "notes", actions: ["notes.calendar.list"] })]), "Action notes.calendar.list may only belong to one read group");
+  assert.equal(problems([group({ actions: ["notes.calendar.list", "notes.calendar.list"] })]), "Read group calendar lists action notes.calendar.list more than once");
 });
 
 test("only a read-only query offered to agents may be in a group", () => {
   assert.equal(problems([group()], [action("notes.calendar.list", "query", { audiences: ["user"] })]),
-    "读取分组 calendar 的动作 notes.calendar.list 要对 agent 开放");
+    "Action notes.calendar.list in read group calendar must include the agent audience");
   assert.equal(problems([group({ actions: ["notes.add"] })], [action("notes.add", "command")]),
-    "读取分组 calendar 只能放只读的查询，notes.add 不是");
+    "Read group calendar may only contain read-only queries; notes.add is not");
   // A query that declares a write effect (the Home's aggregate test, S-49) is not read-only either.
   assert.equal(problems([group()], [action("notes.calendar.list", "query", { effect: "local_write" })]),
-    "读取分组 calendar 只能放只读的查询，notes.calendar.list 不是");
+    "Read group calendar may only contain read-only queries; notes.calendar.list is not");
 });
 
 
 test("a malformed Manifest is refused as a Manifest, never by a TypeError from the read group checks", () => {
   // An action that is not an object, and one with no metadata: the action checks report them; a group naming them is refused too.
   const told = problems([group({ actions: ["notes.calendar.list", "notes.search"] })], [null, { capability_id: "notes.calendar.list", operation: "query" }, search]);
-  assert.ok(told.includes("读取分组 calendar 的动作 notes.calendar.list 要对 agent 开放"), told);
-  assert.ok(told.includes("读取分组 calendar 只能放只读的查询，notes.calendar.list 不是"), told);
+  assert.ok(told.includes("Action notes.calendar.list in read group calendar must include the agent audience"), told);
+  assert.ok(told.includes("Read group calendar may only contain read-only queries; notes.calendar.list is not"), told);
   assert.ok(!told.includes("notes.search"), told);
 });
 
 // PWA-148 (moved here from the Schedule task grant tests): the read groups the five plugins declare, as the batch decided them (§3.2,
-// 2026-11-05): 日程 is Jelly's calendar and Schedule's reminders, not notes. Each Manifest is accepted as it is read.
+// 2026-11-05): 日程 is Jelly's calendar, not notes. Each Manifest is accepted as it is read.
 const MANIFESTS: Record<string, PluginManifest> = { todo: todoManifest, inbox: inboxManifest, goals: goalsManifest, jelly: jellyManifest, schedule: scheduleManifest };
 const EXPECTED: Record<string, Record<string, string>> = {
   todo: { todo: "待办" }, inbox: { inbox: "来信" }, goals: { goals: "目标" },
-  jelly: { calendar: "日历", notes: "随手记" }, schedule: { reminders: "提醒", operations: "定时操作" },
+  jelly: { calendar: "日历", notes: "随手记" }, schedule: { tasks: "定时" },
 };
 
 test("PWA-148 the five plugins declare their read groups, and each Manifest is accepted as it is read", () => {
@@ -107,25 +107,14 @@ test("PWA-148 the five plugins declare their read groups, and each Manifest is a
   }
 });
 
-test("PWA-148 日程 is Jelly's calendar and Schedule's reminders: notes, and other plugins' scheduled operations, are groups of their own", () => {
+test("PWA-148 日程 is Jelly's calendar: notes, and what is set to run on time, are groups of their own", () => {
   const jelly = new Map(jellyManifest.read_groups!.map(entry => [entry.group_id, entry.actions]));
   assert.deepEqual([...jelly.get("calendar")!].sort(), ["jelly.calendar.list", "jelly.item.get", "jelly.item.subject.read"]);
   for (const id of ["jelly.note.days", "jelly.note.list", "jelly.note.get", "jelly.note.subject.read", "jelly.content.read"]) {
     assert.ok(jelly.get("notes")!.includes(id), `${id} is a note read`);
     assert.ok(!jelly.get("calendar")!.includes(id), `and not in the calendar`);
   }
-  // `schedule.tasks.list` carries other plugins' scheduled operations with their original input: it is not part of 日程.
-  const schedule = new Map(scheduleManifest.read_groups!.map(entry => [entry.group_id, entry.actions]));
-  assert.ok(schedule.get("operations")!.includes(scheduleActions.list.capability_id));
-  assert.deepEqual(schedule.get("reminders"), [scheduleActions.reminders.capability_id]);
-  for (const id of [scheduleActions.list.capability_id, scheduleActions.searchEntries.capability_id, scheduleActions.subject.capability_id]) {
-    assert.ok(!schedule.get("reminders")!.includes(id), `${id} is not read through 提醒`);
-  }
-  const reminders = scheduleManifest.actions!.find(declared => declared.capability_id === scheduleActions.reminders.capability_id)!;
-  assert.equal(reminders.operation, "query");
-  assert.ok(reminders.action.audiences.includes("agent"));
-  assert.deepEqual(reminders.action.audiences, scheduleActions.list.action.audiences, "offered to the same callers as the task list");
-  assert.equal(reminders.action.effect, "read");
+  assert.deepEqual([...scheduleManifest.read_groups![0]!.actions].sort(), [scheduleActions.list, scheduleActions.get, scheduleActions.entries, scheduleActions.subject].map(action => action.capability_id).sort());
 });
 
 test("PWA-148 every group's words have their English in the plugin's own translations", () => {

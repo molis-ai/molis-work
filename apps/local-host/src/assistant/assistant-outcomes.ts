@@ -1,32 +1,49 @@
 import { queuedAnswerFor } from "@molis-ai/molis-work-contracts/services/agent-inputs";
-import type { ReviewDecision } from "./assistant-action-schema.js";
-import { assistantWords } from "./assistant-saved-text.js";
+import { type ReviewDecision, ownerOf, afterParkedAnswer, roundAfterParkedAnswer, workPartition, RUNTIME, sessionRef, type AssistantServicePorts, type AssistantCaller, type AssistantRoundControl } from "./assistant-service-shared.js";
+import { assistantWords, savedFailure, assistantErrors } from "./assistant-errors.js";
 import { isDeepStrictEqual } from "node:util";
-import { type AgentHost } from "@molis-ai/molis-work-service-agent-host";
-import { recordAssistantResultCard } from "./assistant-result-card.js";
-import { type AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { actionResultSubject, declaredUndo, requireSynchronous, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
+import { AGENT_QUESTION_UNAVAILABLE_KEYS, answerablePhase } from "@molis-ai/molis-work-contracts/services/agent-interaction";
+import { isTerminalOrReconcilingAgentPhase, type AgentRunRef, type AgentRuntimeAdapter, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { actionResultSubject, declaredUndo, requireSynchronous, type ActionView, presentActionResult } from "@molis-ai/molis-work-contracts/platform/actions";
+import { folderQuestion, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { identity, revisionOf } from "./assistant-relations.js";
 import { changeIdentity, type AssistantStore, type StoredWork } from "./assistant-store.js";
 import type { AssistantJobs } from "./assistant-jobs.js";
-import { assistantErrors } from "./assistant-errors.js";
 import { randomUUID } from "node:crypto";
 import { assertPersonDecisionProject, type AssistantPersonDecision, type PersonActions } from "./assistant-executor.js";
 import { AUTOMATION_ADOPTION_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/automation-recommender";
 import { exactRevision } from "./assistant-inputs.js";
-import { ownerOf } from "./assistant-round-start.js";
-import { afterParkedAnswer, answerablePhase, roundAfterParkedAnswer } from "./assistant-parked-answer.js";
-import { workPartition, RUNTIME, sessionRef, type AssistantServicePorts, type AssistantCaller, type AssistantRoundControl } from "./assistant-service-shared.js";
-import { titleIn, type CapabilityTitles } from "./assistant-present.js";
+import { activityLocale, activityTitles, titleIn, type CapabilityTitles } from "./assistant-present.js";
 import type { AssistantWorkReads } from "./assistant-work-reads.js";
 import type { AssistantDispatch } from "./assistant-dispatch.js";
 import { assistantEndControl, holdAssistantWorkLifetime, inAssistantWorkEffect } from "./assistant-work-permissions.js";
-import type { AssistantStepGate } from "./assistant-step-gate.js";
-import { isAccountQuestionId } from "../agent-definitions/skill-connector-categories.js";
+import type { AssistantStepGate } from "./assistant-continuations.js";
+import { isAccountQuestionId } from "../agent-definitions/skill-catalog.js";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 
-export type AssistantOutcomesLinks = Pick<AssistantDispatch, "executorOf" | "dispatch"> & Pick<AssistantWorkReads, "latestRun"> & { read(workId: string): Promise<AssistantWorkView>; jobs: Pick<AssistantJobs, "follow">; stepGate?: Pick<AssistantStepGate, "answer"> };
+// An SDK run's roots are frozen. Never interrupt a new question, a review, or a person's stop to attach a folder.
+async function finishedFolderQuestion(adapter: AgentRuntimeAdapter, ref: AgentRunRef, pending: string, signal: AbortSignal) {
+  let stop: (() => void) | undefined;
+  let off: (() => void) | undefined;
+  try {
+    return await new Promise<boolean>((resolve, reject) => {
+      const check = (view: AgentRunView) => {
+        if (isTerminalOrReconcilingAgentPhase(view.phase)) resolve(view.phase === "completed");
+        if (view.phase === "paused" || view.phase === "awaiting-review" ||
+          view.phase === "awaiting-input" && view.awaiting_input.some(q => q.pending_id !== pending)) resolve(false);
+      };
+      stop = () => resolve(false);
+      if (signal.aborted) return stop();
+      signal.addEventListener("abort", stop, { once: true });
+      off = adapter.observe(ref, check);
+      void adapter.read(ref).then(check, reject);
+    });
+  } finally { off?.(); if (stop) signal.removeEventListener("abort", stop); }
+}
+
+export type AssistantOutcomesLinks = Pick<AssistantDispatch, "executorOf" | "dispatch"> & Pick<AssistantWorkReads, "latestRun"> & { signal: AbortSignal; read(workId: string): Promise<AssistantWorkView>; jobs: Pick<AssistantJobs, "follow">; stepGate?: Pick<AssistantStepGate, "answer"> };
+
 export interface AssistantAnswerExecution {
   beforeEffect(): Promise<void>; assertCurrent(): void; handed(): void; accepted(): void;
 }
@@ -37,66 +54,120 @@ export interface AssistantAnswerExecution {
  * `link`.
  */
 export class AssistantOutcomes {
-  constructor(private readonly store: Pick<AssistantStore, "addCard" | "get" | "permissionTransitions" | "raiseNotice" | "relations" | "rounds" | "saveUndo" | "rememberObjectTitle" | "undos">, private readonly ports: AssistantServicePorts, private readonly actorId: string, private readonly now: () => Date, private readonly titles: Map<string, CapabilityTitles>, private readonly link: AssistantOutcomesLinks) {}
+  constructor(private readonly store: Pick<AssistantStore, "addCard" | "get" | "permissionTransitions" | "raiseNotice" | "relations" | "rounds" | "saveUndo" | "rememberObjectTitle" | "undos" | "workChanged">, private readonly ports: AssistantServicePorts, private readonly actorId: string, private readonly now: () => Date, private readonly titles: Map<string, CapabilityTitles>, private readonly link: AssistantOutcomesLinks) {}
 
-  async answer(workId: string, input: { run_id: string; pending_id: string; pending_revision?: number; text?: string;
-    answers?: ReadonlyArray<import("@molis-ai/molis-work-contracts/services/agent-interaction").AgentQuestionAnswer> }, caller: AssistantCaller | AssistantRoundControl = {}, execution?: AssistantAnswerExecution): Promise<AssistantWorkView> {
-    if (input.text !== undefined && typeof input.text !== "string") throw assistantErrors.invalid("回答须为文字");
+  async answer(workId: string, input: { run_id: string; pending_id: string; pending_revision?: number; text?: string; workspace_id?: string;
+    answers?: ReadonlyArray<import("@molis-ai/molis-work-contracts/services/agent-interaction").AgentQuestionAnswer> }, caller: AssistantCaller | AssistantRoundControl = {}, execution?: AssistantAnswerExecution, fromParent?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentParentAnswer): Promise<AssistantWorkView> {
+    if (input.text !== undefined && typeof input.text !== "string") throw assistantErrors.invalid("Answer must be text", { key: "common.error.invalid" });
     const work = this.store.get(this.actorId, workId);
     const entry = this.store.permissionTransitions.holdWorkInput(workId);
-    try { return await this.answerOriginal(work, input, caller, entry.assertCurrent, execution); }
+    try { return await this.answerOriginal(work, input, caller, entry, execution, fromParent); }
     finally { entry.release(); }
   }
 
-  private async answerOriginal(work: StoredWork, input: Parameters<AssistantOutcomes["answer"]>[1], caller: AssistantCaller | AssistantRoundControl, assertEntry: () => void, execution?: AssistantAnswerExecution): Promise<AssistantWorkView> {
+  private async answerOriginal(work: StoredWork, input: Parameters<AssistantOutcomes["answer"]>[1], caller: AssistantCaller | AssistantRoundControl, entry: ReturnType<AssistantStore["permissionTransitions"]["holdWorkInput"]>, execution?: AssistantAnswerExecution, fromParent?: Parameters<AssistantOutcomes["answer"]>[4]): Promise<AssistantWorkView> {
     const workId = work.work_id;
     const host = await this.ports.host();
     const assertLifetime = await holdAssistantWorkLifetime(host, work);
     const original = assistantEndControl(this.store, work);
     const assertCurrent = () => {
-      assertEntry(); assertLifetime?.(); original.assertCurrent(); execution?.assertCurrent();
+      entry.assertCurrent(); assertLifetime?.(); original.assertCurrent(); execution?.assertCurrent();
       const current = this.store.get(this.actorId, workId);
-      if (current.archived || current.delegated_by?.taken_back_at) throw assistantErrors.state("这项工作已经归档或收回");
-      requireSynchronous(caller.assertBeforeStart?.());
+      if (current.archived || current.delegated_by?.taken_back_at) throw assistantErrors.state("Work archived or taken back", { key: "workbench.assistant.error.work-closed" });
+      requireSynchronous(caller.assertBeforeStart?.(), "Final authority check must be synchronous");
     };
     const beforeEffect = async () => { await caller.beforeStart?.(); await execution?.beforeEffect(); assertCurrent(); };
+    if (input.workspace_id !== undefined && (work.executor.kind !== "assistant" || work.delegated_by || work.reply_target || execution
+      || input.text !== undefined || input.answers || !("holdFolder" in caller) || !caller.holdFolder || caller.project_ref.project_id !== workPartition(work)))
+      throw assistantErrors.scope("Choose a folder on this project's question", { key: "common.error.forbidden" });
+    const questionIn = (run: AgentRunView | undefined) => {
+      const question = run?.awaiting_input.find(item => item.pending_id === input.pending_id);
+      if (!question || run?.phase !== answerablePhase(question) ||
+        (input.pending_revision !== undefined && input.pending_revision !== question.pending_revision)) {
+        throw assistantErrors.stale("The original question is no longer open at this revision.", { key: "common.agent.question.closed" });
+      }
+      if (question.answerable === false) throw assistantErrors.state("The question cannot take an answer right now.",
+        { key: AGENT_QUESTION_UNAVAILABLE_KEYS[question.unavailable_code ?? "unreadable"] });
+      entry.answering(run.ref.run_id, question.pending_id, question.pending_revision);
+      return question;
+    };
     if (work.executor.kind === "plugin") {
       const executor = await this.link.executorOf(work, undefined, { control: { beforeEffect, assert_authority_current: assertCurrent } });
       const run = work.executor.session_id ? (await executor.read(work.executor.session_id, 6)).runs.find(item => item.ref.run_id === input.run_id) : undefined;
-      const question = run?.awaiting_input.find(item => item.pending_id === input.pending_id);
-      if (!run || !question || run.phase !== answerablePhase(question)) throw assistantErrors.stale("这个问题已经结束或被替换，回答没有发送");
+      const pending_revision = exactRevision(input.pending_revision, questionIn(run).pending_revision);
       await beforeEffect(); execution?.handed();
-      const result = await executor.control(work.executor.session_id!, run.ref.run_id, { kind: "answer", pending_id: input.pending_id, pending_revision: exactRevision(input.pending_revision, question.pending_revision),
+      await executor.control(work.executor.session_id!, input.run_id, { kind: "answer", pending_id: input.pending_id, pending_revision,
         ...(execution ? { continue_after_answer: false } : {}),
         ...(input.text !== undefined ? { text: input.text } : {}), ...(input.answers ? { answers: input.answers } : {}) });
-      if (!result.accepted) throw assistantErrors.state("执行方没有接受这份答案", { answer_accepted: false });
       execution?.accepted();
       return this.link.read(workId);
     }
-    if (!this.store.rounds(work.work_id).some(round => round.run_id === input.run_id)) throw assistantErrors.scope("这个问题不属于这项工作");
+    if (!this.store.rounds(work.work_id).some(round => round.run_id === input.run_id)) throw assistantErrors.scope("Question belongs to another work", { key: "workbench.assistant.error.question-scope" });
     const adapter = host.adapter(RUNTIME);
     const run = await adapter.read({ session_id: work.session_id!, run_id: input.run_id });
-    const question = run.awaiting_input.find(item => item.pending_id === input.pending_id);
-    // A late answer to a question that is already closed or replaced starts nothing; one parked at a restart ends its round.
-    if (!question || run.phase !== answerablePhase(question)) throw assistantErrors.stale("这个问题已经结束或被替换，回答没有发送");
+    const question = questionIn(run);
+    const requested = folderQuestion(question.questions);
+    const folder = input.workspace_id === undefined ? undefined : (() => {
+      if (!requested || !question.answerable || !("holdFolder" in caller) || !caller.holdFolder)
+        throw assistantErrors.scope("Only a folder question can accept a folder", { key: "common.error.forbidden" });
+      if (input.pending_revision !== question.pending_revision) throw assistantErrors.stale("This folder question changed", { key: "workbench.assistant.error.question-changed" });
+      return caller.holdFolder(workPartition(work), input.workspace_id);
+    })();
+    const answers = folder && requested ? [{ question: requested.index, value: folder.folder.name }] : input.answers;
     let commitChoice: (() => void) | undefined;
     if (question.questions?.some(item => isAccountQuestionId(item.id))) {
       if (!("allowConnectionChoice" in caller) || !caller.allowConnectionChoice || caller.project_ref.project_id !== workPartition(work))
-        throw assistantErrors.scope("请在这项工作所在的项目里本人选择账号");
+        throw assistantErrors.scope("Account choice requires the person in the work project", { key: "workbench.assistant.error.account-project" });
       if (!question.answerable || exactRevision(input.pending_revision, question.pending_revision) !== question.pending_revision)
-        throw assistantErrors.stale("这张账号选择卡已更新，请刷新后再选");
+        throw assistantErrors.stale("Account choices changed", { key: "workbench.assistant.error.accounts-changed" });
       if (!adapter.withEffect || !this.ports.prepareConnectionAnswer)
-        throw assistantErrors.state("当前宿主无法保存这项工作的账号选择");
+        throw assistantErrors.state("Account choice storage unavailable", { key: "common.error.conflict" });
       commitChoice = await this.ports.prepareConnectionAnswer(work, question.questions, input.answers);
     }
     await beforeEffect(); execution?.handed();
+    folder?.assertCurrent();
     const sendAnswer = () => adapter.control(run.ref, { kind: "answer", pending_id: input.pending_id,
       ...(input.pending_revision !== undefined ? { pending_revision: input.pending_revision } : question.pending_revision !== undefined ? { pending_revision: question.pending_revision } : {}),
-      ...(input.text !== undefined ? { text: input.text } : {}), ...(input.answers ? { answers: input.answers } : {}) });
+      ...(input.text !== undefined ? { text: input.text } : {}), ...(answers ? { answers } : {}) }, fromParent);
     if (commitChoice && adapter.withEffect) await adapter.withEffect({ beforeEffect, assert_current: () => { assertCurrent(); commitChoice!(); } }, sendAnswer);
     else await inAssistantWorkEffect(adapter, { beforeEffect, assertCurrent }, sendAnswer);
     execution?.accepted();
-    if (execution || !question.parked) return this.link.read(workId);
+    if (folder) {
+      // The SDK has accepted the answer. The follow-up belongs to the work, independent of this HTTP request.
+      const { signal } = this.link;
+      const continueWithFolder = async () => {
+        const held = this.store.permissionTransitions.holdWorkInput(workId);
+        try {
+          const guard = () => {
+            signal.throwIfAborted(); held.assertCurrent(); assertLifetime?.(); original.assertCurrent(); folder.assertCurrent();
+          };
+          let resume_answer;
+          if (question.parked) {
+            const session = await adapter.readSession(sessionRef(work));
+            const queued = queuedAnswerFor(session.queued_inputs, run.ref.run_id, question.pending_id);
+            if (!queued) return false;
+            resume_answer = { run_id: run.ref.run_id, pending_id: question.pending_id, queued_input_id: queued.input_id };
+          } else if (!await finishedFolderQuestion(adapter, run.ref, question.pending_id, signal)) return false;
+          guard();
+          const current = this.store.get(this.actorId, workId);
+          await this.link.dispatch(current, "", [], null, undefined, "host", undefined, undefined, guard, {
+            byHost: true, folder, folderAnswerRun: run.ref.run_id, event: { source: resume_answer ? "parked-answer" : "folder-answer" },
+            resume_answer, reply_locale: caller.reply_locale,
+          });
+          return true;
+        } finally { held.release(); }
+      };
+      void continueWithFolder().catch(() => false).then(used => {
+        if (!used && !signal.aborted) this.store.raiseNotice(this.actorId, { kind: "result", work_id: workId, work_title: work.title,
+          text: assistantWords("workbench.assistant-notice.folder-unused", { name: folder.folder.name }) }, `${run.ref.run_id}:folder:${question.pending_id}`);
+      });
+      if (question.parked) this.store.workChanged(workId);
+      return this.link.read(workId);
+    }
+    if (execution || !question.parked) {
+      if (question.parked) this.store.workChanged(workId);
+      return this.link.read(workId);
+    }
     // The answer is already durable. A competing Send can take it before either the automatic start or its one retry.
     const runId = run.ref.run_id, pendingId = question.pending_id;
     let receipt: string | undefined;
@@ -108,41 +179,45 @@ export class AssistantOutcomes {
       if (!queued || session.latest_run?.ref.run_id !== runId || (receipt && receipt !== queued.input_id)) return;
       receipt = queued.input_id;
       await this.link.dispatch(work, "", [], null, undefined, "host", undefined, beforeEffect, assertCurrent, {
-        byHost: true, event: { source: "parked-answer" }, resume_answer: { run_id: runId, pending_id: pendingId, queued_input_id: receipt },
+        byHost: true, ...(fromParent ? { parent_answer: true } : {}), event: { source: "parked-answer" }, resume_answer: { run_id: runId, pending_id: pendingId, queued_input_id: receipt },
         ...(caller.reply_locale ? { reply_locale: caller.reply_locale } : {}),
       });
     }, async () => adapter.recovery?.inspect(sessionRef(work)));
+    this.store.workChanged(workId);
     const view = await this.link.read(workId);
     return afterParkedAnswer(queuedAnswerFor(view.queued_inputs, runId, pendingId) ? refused : undefined, view);
   }
 
-  async decide(workId: string, input: ReviewDecision, boundary?: Parameters<AgentHost["reviews"]["respond"]>[1], subtaskRun?: AgentRunRef, assertSubtaskCurrent?: () => void): Promise<AssistantWorkView> {
+  async decide(workId: string, input: ReviewDecision & { remember?: "permanent" }, boundary?: Parameters<AgentHost["reviews"]["respond"]>[1], subtaskRun?: AgentRunRef, assertSubtaskCurrent?: () => void): Promise<AssistantWorkView> {
     const work = this.store.get(this.actorId, workId);
-    if (subtaskRun && work.step_gate?.id === input.review_id && work.step_gate.run_id !== subtaskRun.run_id) throw assistantErrors.stale("下一步确认不属于这次原执行");
+    if (subtaskRun && work.step_gate?.id === input.review_id && work.step_gate.run_id !== subtaskRun.run_id) throw assistantErrors.stale("Step confirmation has a different run", { key: "common.error.conflict" });
     await boundary?.beforeEffect?.();
     // 「接着做下一步？」 is the Host's own confirmation (PWA-156), answered here the same as through the task's row.
-    if (work.step_gate?.id === input.review_id && await this.link.stepGate?.answer(workId, input.review_id, input.version, input.decision, assertSubtaskCurrent)) return this.link.read(workId);
+    if (!input.remember && work.step_gate?.id === input.review_id && await this.link.stepGate?.answer(workId, input.review_id, input.version, input.decision, assertSubtaskCurrent)) return this.link.read(workId);
     const host = await this.ports.host();
     const review = host.reviews.get(String(input.review_id));
     // A plugin-carried work's confirmations are the plugin's own, in the same queue its page decides from.
     const session = work.executor.kind === "plugin" && work.executor.session_id
       ? (await (await this.link.executorOf(work)).read(work.executor.session_id, 1)).runtime_session_id ?? null : work.session_id;
     if (!review || review.run?.session_id !== session || review.project_id !== ownerOf(work)
-      || subtaskRun && (review.run.run_id !== subtaskRun.run_id || review.run.session_id !== subtaskRun.session_id)) throw assistantErrors.scope("这项确认不属于这项工作");
-    if (!["approve", "reject"].includes(input.decision)) throw assistantErrors.invalid("请选择允许或拒绝");
-    const receipt = await host.reviews.respond({ review_id: review.review_id, version: input.version, decision: input.decision, actor_id: this.actorId, ...(input.note ? { note: String(input.note) } : {}) }, {
+      || subtaskRun && (review.run.run_id !== subtaskRun.run_id || review.run.session_id !== subtaskRun.session_id)) throw assistantErrors.scope("Approval belongs to another work", { key: "common.error.forbidden" });
+    if (!["approve", "reject"].includes(input.decision)) throw assistantErrors.invalid("Approval decision required", { key: "workbench.assistant.error.decision-required" });
+    if (input.remember && (!review.remember_tool || work.reply_target || work.archived)) throw assistantErrors.invalid("Requested standing approval is outside the original review scope", { key: "workbench.agent-review.error.remember-unsupported" });
+    const receipt = await host.reviews.respond({ review_id: review.review_id, version: input.version, decision: input.decision, actor_id: this.actorId,
+      ...(input.note ? { note: String(input.note) } : {}), ...(input.remember ? { remember: input.remember } : {}) }, {
       beforeEffect: boundary?.beforeEffect,
       assertCurrent: request => {
         const current = this.store.get(this.actorId, workId);
         if (ownerOf(current) !== request.project_id || current.session_id !== work.session_id || current.archived !== work.archived || !isDeepStrictEqual(current.executor, work.executor)) {
-          throw assistantErrors.scope("这项工作的执行归属已经改变，原确认没有提交");
+          throw assistantErrors.scope("Executor changed before approval", { key: "workbench.assistant.error.approval-owner" });
         }
         return boundary?.assertCurrent?.(request);
       },
     });
     if (receipt.delivery_error) {
-      throw assistantErrors.state(`决定已保存，但送达执行方失败，结果待核对：${receipt.delivery_error}`);
+      throw assistantErrors.state("Decision recorded but delivery unconfirmed", { key: "workbench.assistant.error.decision-undelivered" });
     }
+    this.store.workChanged(workId);
     return this.link.read(workId);
   }
 
@@ -151,14 +226,14 @@ export class AssistantOutcomes {
    * restart it is read again from the current catalog rather than showing internal identifiers.
    */
   async capabilityTitles(work: StoredWork): Promise<CapabilityTitles | undefined> {
-    const known = this.titles.get(ownerOf(work));
+    const known = this.titles.get(activityLocale(work));
     if (known) return known;
     try {
       const authority = await this.ports.authority(work);
       if (!authority.actions) return undefined;
       const views = await (await authority.actions(RUNTIME)).discover();
-      const titles: CapabilityTitles = new Map(views.map(view => [view.capability_id, { title: view.action.title, provider: view.provider.title }]));
-      this.titles.set(ownerOf(work), titles);
+      const titles = await activityTitles(this.ports, work, views);
+      this.titles.set(activityLocale(work), titles);
       return titles;
     } catch { return undefined; }
   }
@@ -173,7 +248,7 @@ export class AssistantOutcomes {
     const source = input.source as { surface?: unknown; title?: unknown } | undefined;
     const text = (value: unknown) => typeof value === "string" && value.trim() && value.length <= 200 ? value.trim() : null;
     const kind = text(object?.kind), id = text(object?.id), from = text(source?.title) ?? text(source?.surface);
-    if (!kind || !id || !from) throw assistantErrors.invalid("交回的结果要说明对象种类、标识和来自哪里");
+    if (!kind || !id || !from) throw assistantErrors.invalid("Missing result subject or origin", { key: "common.error.invalid" });
     this.store.relations.link(identity(work), "result", { kind, id, revision: revisionOf(typeof object?.version === "number" || typeof object?.version === "string" ? object.version : undefined) }, `${from} 交回`);
     this.store.raiseNotice(this.actorId, { kind: "result", work_id: work.work_id, work_title: work.title,
       text: assistantWords("workbench.assistant-notice.result", { from, title: work.title }) }, `${work.work_id}:result:${kind}:${id}:${String(object?.version ?? "")}`);
@@ -204,7 +279,7 @@ export class AssistantOutcomes {
       if (undo.state !== "available" || undo.reference.capability_id !== view.capability_id
         || undo.reference.provider_id !== view.provider.provider_id) continue;
       if (!Object.entries(undo.input).every(([field, value]) => isDeepStrictEqual(given[field], value))) continue;
-      this.store.saveUndo(this.actorId, { ...undo, state: "undone", undone_at: this.now().toISOString() });
+      this.store.saveUndo(this.actorId, { ...undo, state: "undone", failure: undefined, undone_at: this.now().toISOString() });
     }
   }
 
@@ -225,9 +300,9 @@ export class AssistantOutcomes {
   async undo(workId: string, undoId: string, decision?: AssistantPersonDecision): Promise<AssistantWorkView> {
     const work = this.store.get(this.actorId, workId);
     const record = this.store.undos(this.actorId, workId).find(item => item.undo_id === undoId);
-    if (!record) throw assistantErrors.invalid("这项修改不能在这里撤销");
+    if (!record) throw assistantErrors.invalid("No undo record for this change", { key: "workbench.assistant.error.no-undo" });
     if (record.reference.provider_id === AUTOMATION_ADOPTION_PROVIDER_ID) assertPersonDecisionProject(workPartition(work), decision);
-    if (record.state === "undone") throw assistantErrors.state("这项修改已经撤销过了");
+    if (record.state === "undone") throw assistantErrors.state("Change already undone", { key: "workbench.assistant.error.undone" });
     // Claimed before anything is sent: a second request while the owner's undo runs (another tab, a retry) gets this one's outcome and sends nothing.
     const claimed = this.#undoing.get(undoId);
     if (claimed) return claimed;
@@ -236,23 +311,34 @@ export class AssistantOutcomes {
       let actions: PersonActions | null = null;
       try { actions = await this.ports.scopeActions?.(work, decision) ?? null; } catch { actions = null; }
       decision?.assertCurrent();
-      if (!actions) throw assistantErrors.unsupported("现在不能撤销，请到原处修改");
+      if (!actions) throw assistantErrors.unsupported("Undo action unavailable", { key: "workbench.assistant.error.undo-unavailable" });
       try {
         const outcome = await actions.invoke(record.reference, record.input);
         const summary = record.reference.provider_id === AUTOMATION_ADOPTION_PROVIDER_ID && outcome && typeof outcome === "object"
           && "summary" in outcome && typeof outcome.summary === "string" ? cutHead(outcome.summary, 600) : undefined;
-        this.store.saveUndo(this.actorId, { ...record, state: "undone", undone_at: this.now().toISOString(), detail: summary });
+        this.store.saveUndo(this.actorId, { ...record, state: "undone", failure: undefined, undone_at: this.now().toISOString(), detail: summary });
       } catch (error) {
         decision?.assertCurrent();
-        const detail = cutHead((error instanceof Error ? error.message : String(error)).replace(/^[A-Z_.]+:\s*/, ""), 300);
         // Spent meanwhile (the round made that very change itself): it is undone, whatever the owner said to this call.
         if (this.store.undos(this.actorId, workId).find(item => item.undo_id === undoId)?.state === "undone") return this.link.read(workId);
-        this.store.saveUndo(this.actorId, { ...record, state: "failed", detail });
-        throw assistantErrors.failed(`没能撤销「${record.title}」：${detail}`);
+        this.store.saveUndo(this.actorId, { ...record, state: "failed", failure: savedFailure(error) });
+        throw assistantErrors.failed("Undo action failed", { key: "workbench.assistant.error.undo-failed", args: { title: record.title } });
       }
       return this.link.read(workId);
     })();
     this.#undoing.set(undoId, running);
     try { return await running; } finally { this.#undoing.delete(undoId); }
   }
+}
+
+/** A directly executed command's declared entry stays usable even when the model omits it from its answer. */
+export function recordAssistantResultCard(store: Pick<AssistantStore, "addCard" | "rounds">, work: StoredWork, view: ActionView, output: unknown, now: Date): void {
+  const presentation = presentActionResult(view.action.result_view, output, workPartition(work));
+  if (view.operation !== "command" || !presentation?.link) return;
+  const at = now.toISOString();
+  store.addCard({ card_id: `card-${randomUUID()}`, work_id: work.work_id, run_id: store.rounds(work.work_id).at(-1)?.run_id ?? null,
+    revision: 1, status: "done", title: view.action.title, summary: presentation.summary, provider: view.provider.title,
+    capability_title: view.action.title, effect: view.action.effect,
+    reference: { capability_id: view.capability_id, provider_id: view.provider.provider_id },
+    input: {}, input_schema: {}, editable: [], missing: [], outcome: presentation.summary_text ?? { literal: presentation.summary }, presentation, created_at: at, updated_at: at });
 }

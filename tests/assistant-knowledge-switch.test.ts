@@ -42,15 +42,15 @@ test("RAC-2675 RAC-2676 an action switched off for the Assistant is refused with
   const authority = assistantRoundActions(home.host, work, () => disabled);
   // `validate` is the first thing the dispatch-time re-check runs, after this round's grants were worked out: switching the action off
   // there is the person switching it off while the call was on its way.
-  const actions = (await authority.actions!("prologue", () => { if (offAtDispatch) disabled = new Set([knowledgeListKey]); }))!;
+  const actions = (await authority.actions!("prologue", { validate: () => { if (offAtDispatch) disabled = new Set([knowledgeListKey]); } }))!;
   const knowledgeList = { capability_id: "knowledge.list", provider_id: "system.knowledge" };
   offAtDispatch = true;
   let atDispatch: unknown;
   try { await actions.invoke(knowledgeList, {}); } catch (error) { atDispatch = error; }
   assert.ok(atDispatch instanceof ActionError, "switched off on its way, it does not run");
-  assert.deepEqual([atDispatch.code, atDispatch.kind, atDispatch.message], ["assistant.action_revoked", "forbidden", "这项能力已对助理关闭或不再可用，未执行"]);
-  await assert.rejects(actions.check!(knowledgeList, {}), { code: "assistant.action_revoked", kind: "forbidden", message: "这项能力已对助理关闭或不再可用" });
+  assert.deepEqual([atDispatch.code, atDispatch.kind, atDispatch.text_key], ["assistant.action_revoked", "forbidden", "workbench.assistant.error.action-unavailable"]);
+  await assert.rejects(actions.check!(knowledgeList, {}), { code: "assistant.action_revoked", kind: "forbidden", text_key: "workbench.assistant.error.action-unavailable" });
   const { status, body } = actionErrorResponse(atDispatch);
   assert.equal(status, 403, "the status comes from the kind, by the one table in the plugin SDK");
-  assert.deepEqual(body, { error: "这项能力已对助理关闭或不再可用，未执行", code: "assistant.action_revoked" }, "the body is what it was");
+  assert.deepEqual(body, { error: atDispatch.message, code: "assistant.action_revoked", text_key: "workbench.assistant.error.action-unavailable" }, "the transport preserves the refusal");
 });

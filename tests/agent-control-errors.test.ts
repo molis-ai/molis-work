@@ -1,4 +1,4 @@
-import { agentPrompt } from "./fixtures/agent-prompts.js";
+import { resolvedPrompt } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import test from "node:test";
@@ -8,9 +8,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { agentHostCapabilities as agent, type AgentRunControl, type AgentRunRef, type AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { PrologueAgentAdapter, type PrologueEvent, type PrologueRuntimePort } from "@molis-ai/molis-work-service-agent-host";
+import { agentHostCapabilities as agent, type AgentRunControl, type AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { PrologueAgentAdapter, type PrologueEvent, type PrologueRuntimePort } from "@molis-ai/molis-work-service-agent-host/testing";
 import { LocalProjectDatabase, DEMO_PROJECT_ID, seedDemoBoard, releaseProjectPlugins, handleProjectPluginHttp, openProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { codingSessions, noEffect } from "./fixtures/coding-sessions.js";
 import { pluginActions, withFakeAgentHost } from "./fixtures/plugin-actions.js";
 
@@ -46,12 +47,12 @@ async function adapterFor(options: { answer?: Answer; stop?: () => void } = {}) 
     ...(options.answer ? { answerPending: options.answer } : {}),
   });
   const owner = { project_id: DEMO_PROJECT_ID, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "coding-test", actor_id: "web-user" };
-  await adapter.createSession({ ...owner, title: "t", directory: { canonical_path: "/tmp/ws", realpath_verified: true } });
+  await adapter.createSession({ ...owner, title: "t" });
   const handle = await adapter.start({
     ...owner, session: { session_id: "session-1", runtime_id: "prologue" }, task: "看看这段代码", role_id: "reader",
     directory: { canonical_path: "/tmp/ws", realpath_verified: true },
-    role: { role_id: "reader", execution: "read-only", prompts: [agentPrompt("p", "b")], host_tools: [] },
-  } as AgentStartRequest);
+    role: { role_id: "reader", execution: "read-only", prompts: [resolvedPrompt("p", "b")], host_tools: [] },
+  });
   for (const listener of listeners) listener({ type: "awaiting-input", pendingRef: { id: "q1", revision: 1 }, kind: "text", why: "重试几次？" });
   return { adapter, ref: handle.ref };
 }
@@ -60,8 +61,12 @@ const answer = { kind: "answer" as const, pending_id: "q1", pending_revision: 1,
 const refusal = async (control: Promise<void>) => { try { await control; } catch (error) { return error as ActionError; } assert.fail("the control was expected to be refused"); };
 
 test("a raw SDK PENDING_* code never reaches the caller: a closed or expired question is agent.pending_not_open", async () => {
-  const codes = ["PENDING_ALREADY_SETTLED", "PENDING_EXPIRED", "PENDING_KIND_MISMATCH"];
-  for (const code of codes) {
+  const cases = [
+    ["PENDING_ALREADY_SETTLED", "agent.pending_not_open", "common.agent.question.closed"],
+    ["PENDING_EXPIRED", "agent.pending_not_open", "workbench.agent-host.error.question-expired"],
+    ["PENDING_KIND_MISMATCH", "agent.control_failed", "common.error.internal"],
+  ] as const;
+  for (const [code, expected, key] of cases) {
     const sdkError = createPrologueError(code, "sdk words");
     const item = await adapterFor({ answer: async () => { throw sdkError; } });
     const error = await refusal(item.adapter.control(item.ref, answer));
@@ -69,23 +74,24 @@ test("a raw SDK PENDING_* code never reaches the caller: a closed or expired que
     assert.match(error.code, /^agent\./, `${code} reaches the caller as an Agent code`);
     assert.equal(error.details?.runtime_code, code, "the SDK code is kept for diagnostics");
     assert.equal(error.cause, sdkError);
-    if (code !== "PENDING_KIND_MISMATCH") assert.equal(error.code, "agent.pending_not_open", code);
+    assert.equal(error.code, expected, code);
+    assert.equal(error.text_key, key, code);
   }
 });
 
 test("BL-156: the three refusals of a round parked at a restart reach the caller as agent.session_busy, in the person's words", async () => {
   const words: Record<string, string> = {
-    SESSION_RECOVERY_BUSY: "这个会话正在恢复，请稍后再试",
-    SESSION_RUN_PARKED: "这个会话停在一道等你回答的问题上：先回答它，或结束那一轮",
-    SESSION_HISTORY_UNAVAILABLE: "这个会话的运行记录暂时读不出来，请稍后再试",
+    SESSION_RECOVERY_BUSY: "workbench.agent-host.error.session-recovering",
+    SESSION_RUN_PARKED: "workbench.agent-host.error.session-awaiting-answer",
+    SESSION_HISTORY_UNAVAILABLE: "workbench.agent-host.error.session-history-unavailable",
   };
-  for (const [code, message] of Object.entries(words)) {
+  for (const [code, key] of Object.entries(words)) {
     const sdkError = createPrologueError(code, "sdk words");
     const item = await adapterFor({ answer: async () => { throw sdkError; } });
     const error = await refusal(item.adapter.control(item.ref, answer));
     assert.equal(error.code, "agent.session_busy", code);
     assert.equal(error.kind, "conflict", `BL305-BUSY-01: ${code} is a state conflict`);
-    assert.equal(error.message, message, `${code} is said in the person's words, not the SDK's`);
+    assert.equal(error.text_key, key, code);
     assert.equal(error.details?.runtime_code, code);
   }
 });
@@ -122,8 +128,9 @@ test("BL305-BUSY-02 Agent busy reaches the production Coding HTTP failure route 
     });
     const body = await response.json();
     assert.equal(response.status, 409, JSON.stringify(body));
-    assert.equal(body.code, "agent.session_busy"); assert.equal(body.error, "这个会话正在恢复，请稍后再试");
+    assert.equal(body.code, "agent.session_busy"); assert.equal(body.error, readWorkbenchText("workbench.agent-host.error.session-recovering", "zh"));
     assert.ok(caught instanceof ActionError); assert.equal(caught.kind, "conflict");
+    assert.equal(caught.text_key, "workbench.agent-host.error.session-recovering");
     assert.equal(caught.cause, sdkError); assert.equal(caught.details?.runtime_code, "SESSION_RECOVERY_BUSY");
     assert.equal(controls, 1, "the route reached the real adapter's control, with no retry or replacement failure");
     const after = await item.adapter.read(item.ref);
@@ -140,6 +147,7 @@ test("an SDK error the table does not list, or a plain failure, reaches the call
   const unlisted = await refusal(sdk.adapter.control(sdk.ref, answer));
   assert.equal(unlisted.code, "agent.control_failed");
   assert.equal(unlisted.kind, "internal");
+  assert.equal(unlisted.text_key, "common.error.internal");
   assert.equal(unlisted.cause, sdkError);
   assert.equal(unlisted.details?.runtime_code, "RUNTIME_NOT_READY");
 
@@ -147,13 +155,13 @@ test("an SDK error the table does not list, or a plain failure, reaches the call
   const item = await adapterFor({ stop: () => { throw plain; } });
   const stopped = await refusal(item.adapter.control(item.ref, { kind: "stop" }));
   assert.equal(stopped.code, "agent.control_failed", "every control maps once, not only the answer");
-  assert.equal(stopped.message, "执行器没能完成这次操作，请刷新后按当前状态再试", "a plain failure's words are not shown to the person");
+  assert.equal(stopped.text_key, "common.error.internal", "a plain failure's words are not shown to the person");
   assert.equal(stopped.cause, plain);
   assert.equal(stopped.details, undefined, "a failure that is not the SDK's carries no runtime code");
 });
 
 test("a Molis refusal passes through unchanged", async () => {
-  const own = new ActionError("agent.answer_invalid", "请填写原问题的文字回答", { kind: "invalid" });
+  const own = new ActionError("agent.answer_invalid", "请填写原问题的文字回答", { text_key: "", kind: "invalid" });
   const item = await adapterFor({ answer: async () => { throw own; } });
   assert.equal(await refusal(item.adapter.control(item.ref, answer)), own);
   const unwired = await adapterFor();

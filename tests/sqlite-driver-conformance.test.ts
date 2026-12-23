@@ -2,7 +2,7 @@
 // case ran against better-sqlite3 as well (commit 32ec02312). The differences the design keeps are marked WAS, with what that driver did.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
@@ -388,13 +388,14 @@ test("SQLD-02 BL-home-library-second-statement a plugin's library in the Home is
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, routes: [],
     databases: { partition: { version: 1, read_permission: "probe:read", write_permission: "probe:write", schema: "CREATE TABLE t (v TEXT NOT NULL);" } },
   };
+  mkdirSync(scope.root, { recursive: true });
   const library = openPartitionPluginDatabase(scope, home, manifest, () => {}, { install_id: "conformance-probe", installation_generation: "1" });
   t.after(() => library.close());
   const { client } = library, TWO = /more than one statement/u;
-  await client.transaction(async () => {}, tx => tx.run("INSERT INTO t (v) VALUES ('kept')"));
-  await assert.rejects(client.transaction(async () => {}, tx => tx.run("INSERT INTO t (v) VALUES ('first'); DELETE FROM t")), TWO);
+  await client.transaction(tx => tx.run("INSERT INTO t (v) VALUES ('kept')"));
+  await assert.rejects(client.transaction(tx => tx.run("INSERT INTO t (v) VALUES ('first'); DELETE FROM t")), TWO);
   assert.throws(() => client.all("SELECT v FROM t; DELETE FROM t"), TWO);
-  await client.transaction(async () => {}, tx => tx.run("INSERT INTO t (v) VALUES ('one'); -- 尾注\n"));
+  await client.transaction(tx => tx.run("INSERT INTO t (v) VALUES ('one'); -- 尾注\n"));
   const file = new DatabaseSync(scope.libraryPath(), { readOnly: true });
   try { assert.deepEqual(file.prepare("SELECT v FROM t ORDER BY rowid").all().map(row => row.v), ["kept", "one"]); } finally { file.close(); }
 });

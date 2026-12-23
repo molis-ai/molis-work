@@ -1,14 +1,15 @@
 import type { AgentMcpServerView as McpServer } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
-import { el } from "../dom.js";
-import { codingRequest, errorMessage, type Workspace } from "./page.js";
+import type { UiPluginClientHost, UiRequestScope } from "@molis-ai/molis-work-contracts/platform/ui";
+import { el, showFailure } from "../dom.js";
+import { requiredQuery } from "@molis-ai/molis-work-plugin-sdk/browser";
 
 const uiText = globalThis.t;
+const mcpPart = requiredQuery(selector => "mcp settings: " + selector);
 
 type Control = "connect" | "disconnect" | "cancel" | "remove";
 type Field = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
 
-export type CodingSettingsHost = Pick<UiPluginClientHost, "onRefresh" | "invalidate" | "pluginRoute" | "scope"> & {
+export type CodingSettingsHost = Pick<UiPluginClientHost, "onRefresh" | "invalidate" | "pluginRoute" | "scope" | "confirm"> & {
   readonly root: Element;
 };
 
@@ -29,11 +30,17 @@ interface Mcp {
 const currentLocale = () => document.documentElement.lang || "";
 const isHidden = (state: Mcp) => document.hidden || Boolean(state.root.closest("[hidden]"));
 
+const unreadable = (state: Mcp, error: unknown) => {
+  showFailure(state.q("[data-mcp-status]"), error, uiText.text("coding.mcp-config.unreadable"), {
+    retry: () => void refresh(state).then(() => status(state, uiText.text("coding.mcp-config.read")), next => unreadable(state, next)),
+  });
+};
+
 const status = (state: Mcp, text: string) => {
   state.q("[data-mcp-status]").textContent = text;
 };
 const api = <Answer>(state: Mcp, path: string, body?: unknown) =>
-  codingRequest<Answer>(state.host.pluginRoute, path, body, uiText.text("coding.mcp-config.failed"));
+  codingRequest<Answer>(state.host.pluginRoute, path, body, uiText.text("coding.mcp-config.failed"), { scope: state.host.scope, signal: state.host.scope.signal });
 
 const transport = (state: Mcp) => {
   const kind = state.field("transport").value;
@@ -47,6 +54,16 @@ const reset = (state: Mcp) => {
   transport(state);
 };
 
+/** Selects a saved wait. One that is not on the list, such as one an Agent set, is shown as it is. */
+function chooseWait(select: HTMLSelectElement, ms: number) {
+  if (![...select.options].some(option => Number(option.value) === ms)) {
+    const option = el("option", uiText.text("coding.settings.mcp.wait-seconds", { count: ms / 1000 }));
+    option.value = String(ms);
+    select.append(option);
+  }
+  select.value = String(ms);
+}
+
 /** Puts a server in the form to change it. */
 function edit(state: Mcp, server: McpServer) {
   const { field } = state;
@@ -55,7 +72,8 @@ function edit(state: Mcp, server: McpServer) {
   field("label").value = server.label;
   field<HTMLSelectElement>("transport").value = server.transport;
   field("enabled").checked = server.enabled;
-  field("timeout").value = String(server.timeout_ms);
+  chooseWait(field<HTMLSelectElement>("connect_timeout_ms"), server.connect_timeout_ms);
+  chooseWait(field<HTMLSelectElement>("idle_timeout_ms"), server.idle_timeout_ms);
   field("executable").value = server.executable || "";
   field("argv").value = JSON.stringify(server.argv || []);
   field("endpoint").value = server.endpoint || "";
@@ -80,7 +98,7 @@ function serverActions(state: Mcp, server: McpServer, busy: string | undefined) 
     const button = el("button", label, "mw-btn mw-btn--secondary");
     button.type = "button";
     button.setAttribute("aria-label", uiText.text("coding.mcp-config.action-label", { action: label, name: server.label }));
-    button.addEventListener("click", () => void action());
+    button.addEventListener("click", () => void action(), { signal: state.host.scope.signal });
     actions.append(button);
   };
   if (!busy) {
@@ -133,6 +151,7 @@ async function refresh(state: Mcp) {
   state.inFlight = true;
   try {
     const result = await api<{ mcp?: McpServer[]; workspaces: Workspace[] }>(state, "/state");
+    if (!state.host.scope.alive) return;
     state.servers = result.mcp || [];
     state.workspaces = result.workspaces;
     const select = state.field<HTMLSelectElement>("workspace"), key = JSON.stringify(state.workspaces), previous = select.value;
@@ -154,27 +173,43 @@ async function refresh(state: Mcp) {
 /** Asks the Host to connect, disconnect, cancel or remove a server. */
 async function control(state: Mcp, server: McpServer, action: Control) {
   if (state.pending.has(server.id) && action !== "cancel") return;
+  if (action === "remove") {
+    // 3C #30: deleting an MCP server always requires explicit confirmation, regardless of secrets or active sessions.
+    const confirmed = await state.host.confirm({
+      title: uiText.text("coding.mcp-config.remove-confirm-title", { name: server.label }),
+      body: uiText.text("coding.mcp-config.remove-confirm-body"),
+      confirmLabel: uiText.text("coding.mcp-config.remove"),
+      cancelLabel: uiText.text("coding.common.cancel"),
+      tone: "danger",
+    });
+    if (!confirmed || !state.root.isConnected || state.host.scope.signal.aborted || state.pending.has(server.id)) return;
+  }
   if (action !== "cancel") state.pending.set(server.id, action);
   render(state);
   const doing = { connect: uiText.text("coding.mcp-config.doing.connect"), disconnect: uiText.text("coding.mcp-config.doing.disconnect"), cancel: uiText.text("coding.mcp-config.doing.cancel"), remove: uiText.text("coding.mcp-config.doing.remove") };
   status(state, doing[action]);
   try {
     await api(state, "/mcp/" + encodeURIComponent(server.id) + "/control", { action });
+    if (!state.host.scope.alive) return;
     state.host.invalidate?.();
     status(state, action === "connect" ? uiText.text("coding.mcp-config.connected") : action === "remove" ? uiText.text("coding.mcp-config.removed") : uiText.text("coding.mcp-config.confirmed"));
   } catch (error) {
-    status(state, errorMessage(error));
+    if (!state.host.scope.alive) return;
+    showFailure(state.q("[data-mcp-status]"), error);
   } finally {
     if (action !== "cancel") state.pending.delete(server.id);
-    await refresh(state).catch(error => status(state, errorMessage(error)));
-    render(state);
+    if (state.host.scope.alive) {
+      await refresh(state).catch(error => { if (state.host.scope.alive) showFailure(state.q("[data-mcp-status]"), error); });
+      if (state.host.scope.alive) render(state);
+    }
   }
 }
 
 /** What the form holds, as the Host's save route takes it. */
 function formBody(state: Mcp) {
   const { field, editing } = state, kind = field<HTMLSelectElement>("transport").value;
-  const body: Record<string, unknown> = { ...(editing ? { id: editing.id } : {}), expected_version: editing?.version ?? 0, label: field("label").value, transport: kind, enabled: field("enabled").checked, timeout_ms: Number(field("timeout").value) };
+  const body: Record<string, unknown> = { ...(editing ? { id: editing.id } : {}), expected_version: editing?.version ?? 0, label: field("label").value, transport: kind, enabled: field("enabled").checked,
+    connect_timeout_ms: Number(field<HTMLSelectElement>("connect_timeout_ms").value), idle_timeout_ms: Number(field<HTMLSelectElement>("idle_timeout_ms").value) };
   if (kind === "stdio") {
     body.workspace_id = field<HTMLSelectElement>("workspace").value;
     body.executable = field("executable").value;
@@ -194,12 +229,14 @@ async function submit(state: Mcp, event: Event) {
   button.disabled = true;
   try {
     await api(state, "/mcp", formBody(state));
+    if (!state.host.scope.alive) return;
     state.host.invalidate?.();
     reset(state);
     await refresh(state);
-    status(state, uiText.text("coding.mcp-config.saved"));
+    if (state.host.scope.alive) status(state, uiText.text("coding.mcp-config.saved"));
   } catch (error) {
-    status(state, errorMessage(error));
+    if (!state.host.scope.alive) return;
+    showFailure(state.q("[data-mcp-status]"), error);
   } finally {
     button.disabled = false;
   }
@@ -209,11 +246,7 @@ async function submit(state: Mcp, event: Event) {
 export function mountCodingSettings(host: CodingSettingsHost, settingsRoot: HTMLElement): void {
   const root = settingsRoot.querySelector<HTMLElement>("[data-coding-mcp-settings]");
   if (!root) return;
-  const q = <Found extends HTMLElement = HTMLElement>(selector: string) => {
-    const found = root.querySelector<Found>(selector);
-    if (!found) throw new Error("mcp settings: " + selector);
-    return found;
-  };
+  const q = <Found extends HTMLElement = HTMLElement>(selector: string) => mcpPart<Found>(root, selector);
   const form = q<HTMLFormElement>("[data-mcp-config]");
   const field = <Kind extends Field = HTMLInputElement>(name: string) => {
     const found = form.elements.namedItem(name);
@@ -221,7 +254,8 @@ export function mountCodingSettings(host: CodingSettingsHost, settingsRoot: HTML
     return found as Kind;
   };
   const state: Mcp = { host, root, form, q, field, servers: [], workspaces: [], editing: null, pending: new Map(), inFlight: false };
-  form.addEventListener("submit", event => void submit(state, event));
+  const listenOptions = { signal: host.scope.signal };
+  form.addEventListener("submit", event => void submit(state, event), listenOptions);
   field<HTMLSelectElement>("auth_connection_id").addEventListener("change", () => {
     const select = field<HTMLSelectElement>("auth_connection_id");
     const option = select.selectedOptions[0];
@@ -230,22 +264,47 @@ export function mountCodingSettings(host: CodingSettingsHost, settingsRoot: HTML
     field("endpoint").value = endpoint;
     field<HTMLSelectElement>("auth").value = "connection";
     if (!field("label").value.trim() && option.textContent) field("label").value = option.textContent;
-  });
-  field("transport").addEventListener("change", () => transport(state));
-  q("[data-mcp-reset]").addEventListener("click", () => reset(state));
+  }, listenOptions);
+  field("transport").addEventListener("change", () => transport(state), listenOptions);
+  q("[data-mcp-reset]").addEventListener("click", () => reset(state), listenOptions);
   const read = () => refresh(state)
-    .then(() => status(state, uiText.text("coding.mcp-config.read")))
-    .catch(error => status(state, uiText.text("coding.mcp-config.unreadable", { reason: errorMessage(error) })));
-  host.onRefresh(async () => { await refresh(state).catch(error => status(state, uiText.text("coding.mcp-config.unreadable", { reason: errorMessage(error) }))); });
+    .then(() => { if (host.scope.alive) status(state, uiText.text("coding.mcp-config.read")); })
+    .catch(error => { if (host.scope.alive) unreadable(state, error); });
+  const offRefresh = host.onRefresh(async () => {
+    if (!host.scope.alive) return;
+    await refresh(state).catch(error => { if (host.scope.alive) unreadable(state, error); });
+  });
+  if (typeof offRefresh === "function") host.scope.own(offRefresh);
   const onVisibilityChanged = () => {
-    if (!state.root.isConnected || host.scope.signal.aborted) {
+    if (!state.root.isConnected || !host.scope.alive || host.scope.signal.aborted) {
       document.removeEventListener("visibilitychange", onVisibilityChanged);
       return;
     }
-    if (!isHidden(state) && !state.inFlight) void refresh(state).catch(error => status(state, uiText.text("coding.mcp-config.unreadable", { reason: errorMessage(error) })));
+    if (!isHidden(state) && !state.inFlight) void refresh(state).catch(error => { if (host.scope.alive) unreadable(state, error); });
   };
-  document.addEventListener("visibilitychange", onVisibilityChanged);
+  document.addEventListener("visibilitychange", onVisibilityChanged, listenOptions);
   host.scope.own(() => document.removeEventListener("visibilitychange", onVisibilityChanged));
   transport(state);
-  void read();
+  // The first read fills both the server list above the form and its workspace selector.
+  void read().finally(() => { if (host.scope.alive) form.hidden = false; });
+}
+
+// Merged from browser/settings/page.ts
+/** A directory the project has granted. */
+export interface Workspace { readonly workspace_id: string; readonly canonical_path: string }
+
+/** One request to Coding's own routes through the plugin frame's scoped route builder. */
+export function codingRequest<Answer>(
+  pluginRoute: (path: string) => string,
+  path: string,
+  body?: unknown,
+  fallback?: string,
+  options?: { readonly scope?: UiRequestScope; readonly signal?: AbortSignal },
+): Promise<Answer> {
+  return molisWorkRequest<Answer>(pluginRoute(path), {
+    ...(body === undefined ? {} : { body }),
+    fallback,
+    ...(options?.scope ? { scope: options.scope } : {}),
+    ...(options?.signal ? { signal: options.signal } : {}),
+  });
 }

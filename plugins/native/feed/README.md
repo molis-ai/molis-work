@@ -1,137 +1,143 @@
-# 信息流用例与原生界面
+# Feed use cases and native UI
 
-把来源配置、同步、Signal、Feed 处置和注意事项接成完整的信息处理流程，并提供页面与路由。
+Connects source configuration, sync, Signals, Feed handling and Attention into one complete information-handling flow, and provides the pages and routes.
 
-包名：`@molis-ai/molis-work-plugin-feed`。工作区内部包，通过仓库构建和 Host 装配使用。
+The main area, the source details and the message reader are mounted by `src/browser/factory.ts`, each in its own isolated frame. The page gets the current project's data from `host.view.initial` and `host.view.readData`, and the list, the history and the message materials continue with their own cursors. The workbench directory locates an article by message ID. The main view switches subscriptions in the source menu, and the source details use `source-workbench`. A connection can use only the services and the record combination of that read, and a cross-page read returns display fields only. Browsing cancels only the page's reads: a write runs to its end wherever the person goes, its outcome is told, and what is on screen then is read again.
 
-## 一次典型调用
+The list and the reading page sit side by side, and a narrow pane shows one side at a time. A collapsed row writes only the source line (source, read-state ring or destination, time) and the title; the summary is left to the reading page. Opening a message marks it read, and the ring on the row turns to read at once. A row that already has a destination (saved, turned into a goal, added to Inbox, ignored) carries `data-dimmed`. The reading page sits on the page at the platform's reading measure (`--measure-reading`) and adds no card. "Ignore" takes effect immediately, and the undo is in the workbench notice (`host.showToast`); undo is offered only for a message that stays only in Feed, because restoring goes back only to Feed. In a view that does not show ignored messages, the row leaves in place and the neighboring rows fill in (`molisReflow`), and the keyboard lands on the row that takes over. Search reads after the input pauses for 250ms.
 
-FeedApplication 组合注入的 Module API；FeedSourceService、FeedConnectorSync 和 FeedSourceScheduler 处理来源同步用例。用户将条目推进为 Goal 时，promoteFeedItemToGoal 经 Host 提供的端口调用 Goals 的动作（`goals.create`、`goals.inputs.confirm`，以调用者自己的身份），再记下 Feed 自己的关联；Feed 不写 Goals 的数据，项目里没有 Goals 时升格不可用，「升格为 Goal」的入口（`feed.items.offers` 的清单、阅读页的按钮）跟着升格动作的可用性走、不可用时不出现；持精确动作授权的客户端（MCP）要同时授权 `goals.directory.read`、`goals.create`、`goals.inputs.confirm`（在对外接入设置里先授权这三项再授权升格，或一次请求带 `with` 一起授权；只授权升格会被拒并点出缺哪几个），经 MCP 调用还须有稳定 Session（升格声明 `authorship: "session"`，Goal 与输入回执记在 Session 名下；没有稳定 Session 的客户端经 `home.actions.execute` 这类包装动作也到不了它，动作服务在派发处拒绝）。升格出的输入只有本人升格时记为已确认，助理、Agent、工作流和外部工具升格只记为待确认，回执的理由也不写成用户确认。本人丢弃了升格中途失败留下的 Goal 之后，再升格会换同一版本的下一个幂等键另建一个，不会卡在被丢弃的那个上。Host 提供文件、凭据和网络适配。
+Package name: `@molis-ai/molis-work-plugin-feed`. A workspace-internal package, used through the repository build and the Host assembly.
 
-## 从哪里读代码
+## A typical call
 
-公开入口是 [src/index.ts](src/index.ts)。生产调用使用包名或 package.json 声明的子路径；下列链接用于定位实现，不是深层导入示例。
+FeedApplication composes the injected Module APIs; FeedSourceService and FeedConnectorSync handle the source sync use cases, and `pullDueSource` the pull of one source at its time. When the person advances an item into a Goal, promoteFeedItemToGoal calls Goals' actions (`goals.create`, `goals.inputs.confirm`, as the caller itself) through the port the Host provides, and then records Feed's own link. Feed does not write Goals' data. When a project has no Goals, promotion is unavailable, and the "Turn into Goal" entry (the list from `feed.items.offers`, the button on the reading page) follows the availability of the promotion action and does not appear when it is unavailable. A client (MCP) that holds exact action grants must be granted `goals.directory.read`, `goals.create` and `goals.inputs.confirm` at the same time (in the external-access settings, grant these three first and then the promotion, or grant them in one request that carries `with`; granting only the promotion is refused, and the refusal names the missing ones). A call through MCP must also have a stable Session (the promotion declares `authorship: "session"`, and the Goal and the input receipts are recorded under the Session; a client without a stable Session cannot reach it through a wrapper action such as `home.actions.execute` either, because the action service refuses at the dispatch point). An input created by promotion is recorded as confirmed only when the person promotes it; a promotion by the assistant, an Agent, a workflow or an external tool is recorded only as pending confirmation, and the reason in the receipt is not written as a confirmation by the person. After the person discards a Goal left behind by a promotion that failed midway, promoting again creates another one with the next idempotency key of the same version, and is not stuck on the discarded one. The Host provides file, credential and network adapters.
 
-| 文件 | 用途 |
+## Where to read the code
+
+The public entry is [src/index.ts](src/index.ts). Production calls use the package name or the subpaths declared in package.json; the links below are for locating implementations and are not examples of deep imports.
+
+| File | Purpose |
 | --- | --- |
-| [src/application.ts](src/application.ts) | 信息流应用组合 |
-| [src/source-service.ts](src/source-service.ts) | 来源操作 |
-| [src/connector-sync.ts](src/connector-sync.ts) | Connector 同步 |
-| [src/goal-promotion.ts](src/goal-promotion.ts) | Feed 推进为 Goal |
-| [src/route-handlers.ts](src/route-handlers.ts) | HTTP 用例适配 |
+| [src/application.ts](src/application.ts) | Feed application composition |
+| [src/source-service.ts](src/source-service.ts) | Source operations |
+| [src/connector-sync.ts](src/connector-sync.ts) | Connector sync |
+| [src/goal-promotion.ts](src/goal-promotion.ts) | Feed advances into a Goal |
+| [src/route-handlers.ts](src/route-handlers.ts) | HTTP use-case adapters |
 
-Runtime 里的装配方式见 [src/plugin.ts](src/plugin.ts)（平台服务做端口）；离线测试装配仅在测试 fixture 中。
+For how the Runtime assembles it see [src/plugin.ts](src/plugin.ts) (platform services as ports); the offline test assembly exists only in test fixtures.
 
-## 接入与边界
+## Integration and boundaries
 
-本包拥有 Source/Signal/Feed 数据表，Attention 与情境账经平台服务读写；不直接实现 GitHub/Gmail/RSS 协议。正文渲染用插件 SDK 的 `/rich-text`（`renderRichText`、`richPlainText`），送模型的上下文先过 SDK 的 `redactSecrets`；Provider 失败、部分接收与重试不能混成同一个成功状态。
+This package owns the Source, Signal and Feed data tables, and reads and writes Attention and the context ledger through platform services; it does not implement the GitHub, Gmail or RSS protocols directly. Body rendering uses the plugin SDK's `/rich-text` (`renderRichText`, `richPlainText`), and context sent to a model first passes the SDK's `redactSecrets`. A Provider failure, a partial receipt and a retry must not be merged into one success state.
 
-GitHub 集成的 worker 核对发布索引和文件哈希，再把研究发现、原始引用、阅读范围和包版本交给 Feed。来源规则默认 `admission: "suggest"`；明确选 `inbox` 时，Feed 将匹配内容或需复核的判断结果写入 Attention。`evaluateItems` 可对最近至多 20 条消息重新运行规则；Functions 本身不执行写入。
+The GitHub integration's worker checks the publication index and the file hashes, then hands the research findings, the original references, the reading scope and the package version to Feed. A source rule defaults to `admission: "suggest"`; when `inbox` is chosen explicitly, Feed writes matching content or a judgment result that needs review into Attention. `evaluateItems` can rerun the rules on at most the 20 most recent messages; Functions themselves perform no writes.
 
-入箱后的下一步判断走 `inboxJudgment` 注入端口，Host 将它接到统一 `inbox.next` 场景。`subscribeInboxCreated` 连接 Attention 的实际创建事件，覆盖直接携带 attention 的导入及来源故障；去重后在业务提交后的 `flushPendingJudgments` 中执行。已回滚或关闭的事项不触发判断。每个应用实例拥有自己的队列，来源、连接器、定时器和工作流须传入绑定可信调用上下文的 `feedOptions`；仅传 Home 路径不产生 Inbox 调用授权。首页建议通过 homeJudgment 接到共同 Home 场景。Feed 筛选通过 captureJudgment 接到本插件声明的 feed.capture 场景；手动处理和工作流向后续判断传递原调用者；等判断的并发动作（工作流收取 `ingestItemJudged`、试跑 `evaluateItems`、入箱）只判断自己导入的消息和由此产生的 Inbox 事项，不排空其他生产方的队列。捕捉结果由常驻实例入箱时，该实例立即消费新 Inbox 事件，避免把事件留在另一实例的队列。
+What a message still has to be asked is written with the message itself, in `feed_judgments_waiting`: its capture rules, the home page's next step, and Inbox's when an entry was filed. A rolled-back write leaves nothing to ask, a restart changes nothing, and a question no model could answer stays until one can. Each capture rule waits by itself, and one whose wording was edited while the model answered is asked again. A pull asks everything that waits once it has committed (`flushPendingJudgments`), as the pull's own caller; an action that hands in or files one message (`ingestItemJudged`, `evaluateItems`, the move into the inbox) asks only what its own step queued. The home page and Inbox are asked through their own public actions, so a page with no rule in use has nothing waiting for it, and it is looked for only once per pull. A call that may not ask what an earlier one left leaves it where it is; what it brought in itself is not kept for others.
 
-捕捉规则的目录、创建、修改、删除和关键词预览由本插件的 `feed.rules.*` 能力提供，定义及处理器位于 [src/rule-actions.ts](src/rule-actions.ts)。Host 只提供原 FeedApplication、项目范围和原文读取；HTTP 将旧字段转换后调用同一能力，MCP 按具体动作与项目授权。读规则和预览需要 `feed:read`，修改配置另需 `feed:write`；输入不能指定其他项目。指定来源必须属于当前项目，已有失效来源引用在修改其他字段时仍保留。
+The catalog, creation, editing, deletion and keyword preview of capture rules are provided by this plugin's `feed.rules.*` actions, and the definitions and handlers are in [src/rule-actions.ts](src/rule-actions.ts). The Host provides only the original FeedApplication, the project scope and the original-text read; HTTP converts the old fields and then calls the same action, and MCP is granted by the concrete action and project. Reading rules and previewing need `feed:read`, and changing configuration additionally needs `feed:write`; the input cannot name another project. A specified source must belong to the current project, and an existing stale source reference is kept when other fields are changed.
 
-关键词预览读取该来源最近五条原消息，不调用模型、不保存规则、不产生捕捉成果或 Inbox 条目。`feed.rules.judgments` 从共同目录返回带版本、提供方和可用状态的判断能力；`preview-judgment` 对原消息调用所选兼容能力，不保存捕捉结果或入箱；`evaluate` 才应用原规则并实际消费结果。界面不维护另一份 Functions 下拉名单，插件判断也使用相同预览、保存和运行路径。
+The keyword preview reads the five most recent original messages of that source. It does not call a model, save a rule, or produce a capture artifact or an Inbox item. `feed.rules.judgments` returns the judgment capabilities from the shared catalog with version, provider and availability; `preview-judgment` calls the chosen compatible capability on the original message and saves no capture result and moves nothing into the inbox; only `evaluate` applies the original rule and actually consumes the result. The UI keeps no second Functions drop-down list, and plugin judgments use the same preview, save and run path.
 
-规则与精确判断引用保存在原 `feed_out_rules`，每次编辑更新 revision。本机以最后一次保存为准：异步验证之后重读规则，只写这次给出的字段，等待期间别处改的字段保留；规则名与关键字没有 Feed 自己的长度上限。未知或停用能力可保留并编辑其他字段；重新启用须通过当前共同兼容检查。
+Rules and exact judgment references are saved in the original `feed_out_rules`, and every edit updates the revision. This machine takes the last save as the winner: after the asynchronous validation the rule is reread and only the fields given this time are written, and fields changed elsewhere during the wait are kept; rule names and keywords have no length limit of Feed's own. An unknown or disabled capability can be kept while other fields are edited; re-enabling it must pass the current shared compatibility check.
 
-`feed.capture` 自己实现 prepare/consume/failed：用原消息准备内容，结果落地前复核规则仍在、提供方和授权。模型等待期间消息被改过，已付费的判断照样记入历史（依据写明读的是哪一版），只是不再据此入箱（规则被改过时，平台的场景复核目前仍会拒绝这次结果）；只有判断时的规则与消息仍是当前版本、且 admission=inbox 时，inbox.admit 或 needs_review 才进入 Inbox。原判断历史增加绑定和消息版本依据，`feed.rules.recommendations` 只返回当前仍有效的建议；停用、改绑、内容变化或撤权后撤下建议，历史保留。系统“已用在哪”链接可直接打开来源内的具体捕捉规则。
+A capture rule is one place of the `feed.capture` judgment use (`src/judgments.ts`). Feed reads the original message, asks `services.judgments.judge`, and before the result lands rereads the rule and the message and rechecks the caller. If the message or the capture rule was edited while the model was waiting, the judgment that was already paid for is still recorded in the history (with the basis saying which version was read) but no longer moves the message into the inbox; if the rule was turned off or given another judgment, nothing is recorded. Only when both are still the current versions and admission=inbox does `inbox.admit` or `needs_review` go into the Inbox. `feed.rules.recommendations` returns only suggestions that are still valid; a suggestion is withdrawn after the rule is disabled or replaced, its content changes or the authorization is revoked, and the history is kept. The system's "Used where" link opens the specific capture rule inside the source directly.
 
-工作区依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-plugin-sdk`。其他运行依赖见 [package.json](package.json)。
+Workspace dependencies: `@molis-ai/molis-work-contracts`, `@molis-ai/molis-work-plugin-sdk`. For other runtime dependencies see [package.json](package.json).
 
-个人空间可选择同步项目捕捉规则。每条规则独立传输；接收端默认停用，用户确认后才能在该设备执行。来源连接凭据、拉取游标和运行租约不随规则传输，Feed 消息及 Inbox 事项仍分别由其业务 owner 管理。
+The personal space can choose to sync project capture rules. Each rule is transferred on its own; the receiving end disables it by default, and it can run on that device only after the person confirms. Source connection credentials, pull cursors and run leases are not transferred with the rules, and Feed messages and Inbox items are still managed by their own business owners.
 
-定时拉取失败也花掉当次计划：同步在失败时自己会把中断记在来源上（状态、错误码、更新时间），调度器随后只确认授权、来源未删除未暂停、配置与人改过的名称/说明/计划没有变化，再记录需要处理的故障并推进下次拉取；已被拒绝的执行仍然保持拒绝。删除来源并保留历史时，该来源未关闭的故障 Inbox 条目一并标为已忽略（来源再也无法同步），保留下来的消息各自的 Inbox 引用不动。之后再次添加同一来源（同样的配置，或同一服务、来源集成和名称的账号来源）会以原来的 id 恢复它，保留的历史接着用；账号来源删除时解开了账号，恢复后要重新选。插件提醒和定时操作结果由 Scheduler 的 wakeup 送进 Feed，项目装配时绑定与其他事件相同的判断触发器，投递提交后才执行；判断失败不撤销已投递的提醒。
+Automatic pulls have no timer here: each source that pulls on its own is one repeating entry in the platform's due registry (`source:<source_id>`, `services.due.repeat`), and at its time Feed calls its own `feed.sources.wake` for that source. Times missed while the computer slept are passed over, and the next one comes as planned.
 
-连同本地历史删除来源时，先在事务内记下来源的材料与运行收据指向的正文，提交后释放本来源的持有。别的来源或分区仍持有的正文保留。结果记在事件 `feed_source.history_released`。
+A failed scheduled pull also uses up that scheduled run: on failure, the sync itself records the interruption on the source (status, error code, update time), and `pullDueSource` then only confirms that the authorization holds, that the source is not deleted or paused, and that the configuration and the name, description and schedule edited by the person are unchanged. It then records the failure that needs handling and advances the next pull; an execution that has already been refused stays refused. When a source is deleted with its history kept, that source's unclosed failure Inbox items are marked ignored together (the source can never sync again), and the Inbox references of the messages that were kept are left alone. Adding the same source again afterwards (the same configuration, or an account source with the same service, source integration and name) restores it under its original id, and the kept history continues to be used; when an account source was deleted, the account was released, so it has to be chosen again after the restore. Plugin reminders and scheduled operation results are delivered into Feed by the Scheduler's wakeup, bound at project assembly to the same judgment trigger as other events and executed only after the delivery commits; a judgment failure does not undo a reminder that was already delivered.
 
-Feed 在每个启用它的分区一个实例（`createFeedPlugin`），第 109 批起没有 Home 那一半。证据正文按内容哈希存在 Home，几个分区的来源可以共用同一份；谁持有哪份正文记在平台证据账本（`packages/storage` `home/home.db` `evidence_holds`，经 `services.evidence`，S-98），分区与安装由宿主盖章，持有键是来源 id，只记引用，不存内容，也读不到任何分区库。账总是引用的超集：拉取要写正文之前先 `hold`（返回后才写文件），来源的行从分区库删除、事务提交之后才 `release`；崩溃只会多留一行（正文晚一点释放），不会少一行（误删仍被指着的正文）。`release` 与 `reclaim`（收回一次失败、取消或中断的拉取多登记的）在账本的一个写事务里先删本来源的持有，再只删此刻没有任何持有的候选正文；一次最多 5000 条引用（`FEED_CONTENT_LEDGER_BATCH`，超出的分批），读不全就一律保留。只有本存储的正文引用（`molis-work-evidence/sha256/<hash>`）进账，研究库素材之类的引用由 `isFeedBodyRef` 挑出去。收回与释放只在 Feed 自己正在执行、声明了 `evidence:collect` 的动作里才行（`feed.sources.delete`）。分区实例每次启动由保留的后台作业 `feed-reconcile`（`src/runtime-reconcile.ts`）把自己库里所有正文的引用幂等 `hold` 一遍，并按本人绑定的账号核对账号来源的状态（连接变化时平台发 `host.connection.changed@1`，实例订阅它，事件不入库，漏掉的由启动对账补上），所以从外面带进来的库（恢复、导入、拷贝）不会让账少于引用。
+When a source is deleted together with its local history, the bodies pointed to by the source's materials and run receipts are first recorded inside the transaction, and after the commit this source's holds are released. Bodies that other sources or partitions still hold are kept. The result is recorded in the event `feed_source.history_released`.
 
-来源拉取和规则判断在项目队列外等待。Host 为同一数据库/项目/来源提供共享活动租约；同一来源不能并发拉取。来源配置改变或原调用取消/撤权后，旧响应不提交结果和失败状态，原运行可在新调用中恢复。账号链路把相同执行检查传到 Listener 的每个异步提交点。
+Feed has one instance in every partition that enables it (`createFeedPlugin`), and since batch 109 there is no Home half. Evidence bodies are stored in Home by content hash, and the sources of several partitions can share one copy. Who holds which body is recorded in the platform evidence ledger (`packages/storage` `home/home.db` `evidence_holds`, through `services.evidence`, S-98); the partition and the installation are stamped by the Host, the hold key is the source id, only references are recorded and no content is stored, and no partition library can be read. The ledger is always a superset of the references: before a pull writes a body it first calls `hold` (the file is written only after it returns), and `release` runs only after a source's rows are deleted from the partition library and the transaction has committed. A crash can only leave one extra row (a body released a little later), never one row too few (a body still pointed to being deleted by mistake). In one write transaction of the ledger, `release` and `reclaim` (which takes back the extra registrations made by a pull that failed, was cancelled or was interrupted) first delete this source's holds and then delete only the candidate bodies that have no hold at that moment; at most 5000 references at a time (`FEED_CONTENT_LEDGER_BATCH`, the excess goes in batches), and anything that cannot be read in full is kept. Only references to bodies of this store (`molis-work-evidence/sha256/<hash>`) enter the ledger; references such as research-library materials are sorted out by `isFeedBodyRef`. Reclaiming and releasing are allowed only inside an action Feed itself is executing and that declares `evidence:collect` (`feed.sources.delete`). On every start, a partition instance runs the retained background job `feed-reconcile` (`src/runtime-reconcile.ts`), which idempotently `hold`s the references of all bodies in its own library and checks the state of account sources against the account the person bound (when a connection changes, the platform sends `host.connection.changed@1`, the instance subscribes to it, the event is not stored, and anything missed is caught up by the startup reconcile), so a library brought in from outside (restore, import, copy) never leaves the ledger with fewer entries than references.
+
+Source pulls and rule judgments wait outside the project queue. The Host provides a shared activity lease for the same database, project and source; the same source cannot be pulled concurrently. After the source configuration changes, or the original call is cancelled or revoked, the old response commits neither results nor failure state, and the original run can be resumed in a new call. That includes the end of its own run record: a read shows a run whose pull no longer holds the source as interrupted, and the source's next pull settles the record. The account path passes the same execution checks to every asynchronous commit point of the Listener.
 
 
-## 有界读取
+## Bounded reads
 
-消息列表默认读取 200 条元数据。`feed.snapshot` 返回 `items` 和 `next_cursor`，`feed.stage.read` 在 `snapshot` 中返回同一页。调用方按需指定 `page_size`，将上页的 `next_cursor` 原样传给下页的 `cursor`，直到收到 `null`。筛选条件放在 `filter` JSON 字符串中（`item_id`、`source_id`、`search`、`status`、`unread`、`since`、`provider`、`source_label`、`sort`）。来源计数和筛选选项覆盖整个集合，每个来源单独预览最近三条消息。阅读器 `feed.items.reader` 在 `materials` 中给出独立的材料页。工作台和阅读器的「显示更多」追加到现有列表。来源设置读完全部拉取历史，完整内容动作也读完全部材料。
+The message list reads 200 items of metadata by default. `feed.snapshot` returns `items` and `next_cursor`, and `feed.stage.read` returns the same page in `snapshot`. The caller specifies `page_size` as needed and passes the `next_cursor` of the previous page unchanged as the `cursor` of the next page, until it receives `null`. Filter conditions go in the `filter` JSON string (`item_id`, `source_id`, `search`, `status`, `unread`, `since`, `provider`, `source_label`, `sort`). Source counts and filter options cover the whole collection, and each source previews its three most recent messages on its own. The reader `feed.items.reader` gives a separate page of materials in `materials`. "Show more" in the workbench and the reader appends to the existing list. Source settings read the whole pull history, and the full-content action also reads all materials.
 
-`feed.rules.list`、`feed.rules.recommendations`、`feed.rules.judgments` 使用同一分页合同。规则编辑器的 HTTP 目录读完所有页。后台拉取、连接状态和页面命令在 Feed 的事务提交后按变化对象通知页面及相应聚合面。页面在重新可见或连接变化时重读，收到带对象的失效时更新对应消息、来源或规则。刷新保留阅读深度、滚动位置和编辑中的输入。
+`feed.rules.list`, `feed.rules.recommendations` and `feed.rules.judgments` use the same paging contract. The rule editor's HTTP catalog reads all pages. Background pulls, connection state and page commands notify the page and the matching aggregate surfaces, by changed object, after Feed's transaction commits. The page rereads when it becomes visible again or a connection changes, and on an invalidation that carries an object it updates the matching message, source or rule. A refresh keeps the reading depth, the scroll position and the input being edited.
 
-来源管理直接调用来源 owner；后台保留引用和历史清理通过 Feed 自己的数据库分页去重，单次返回最多 200 个引用，不聚合项目快照。公开搜索与工作流列表仍返回合同要求的完整元数据，不读取无关正文或材料。
+Source management calls the source owner directly; background retained references and history cleanup page through Feed's own database and deduplicate, with at most 200 references per return, and do not aggregate project snapshots. Public search and the workflow list still return the full metadata the contract requires, and read no unrelated bodies or materials.
 
-## 本地开发
+## Local development
 
-以下命令在**仓库根目录**执行，使用 Node.js 24+ 与仓库配置的 pnpm。首次准备运行 `pnpm install --frozen-lockfile` 和 `pnpm build`；之后可单独检查此包。
+The commands below run in the **repository root**, with Node.js 24+ and the pnpm the repository configures. For first-time setup run `pnpm install --frozen-lockfile` and `pnpm build`; after that this package can be checked on its own.
 
 ```bash
 pnpm --filter @molis-ai/molis-work-plugin-feed typecheck
 pnpm --filter @molis-ai/molis-work-plugin-feed build
 ```
 
-已有行为示例与回归：[feed-native-plugin.test.ts](../../../tests/feed-native-plugin.test.ts)、[feed-goal-promotion.test.ts](../../../tests/feed-goal-promotion.test.ts)。完成上述构建后运行：
+Existing behavior examples and regressions: [feed-native-plugin.test.ts](../../../tests/feed-native-plugin.test.ts), [feed-goal-promotion.test.ts](../../../tests/feed-goal-promotion.test.ts). After the build above, run:
 
 ```bash
 node scripts/run-tests.mjs tests/feed-native-plugin.test.ts tests/feed-goal-promotion.test.ts tests/feed-goal-promotion-authority.test.ts
 ```
 
-阅读测试中的输入与断言，可以看到接入方式、结果和错误分支。
+Reading the inputs and assertions in the tests shows how to integrate, and what the results and the error branches look like.
 
-## 开发要求
+## Development requirements
 
-- 负责：Feed 导航、来源工作台、界面、处置与模块组合。
-- 不负责：Attention 事实（平台服务）、Provider 实现。Feed Item、Source、Signal 与 Listener 的表和存取是本包的（`src/store/`，FI-5 前是 `modules/feed`、`modules/sources`、`modules/signals`、`horizontal/listener-host` 四个包）。
-- 公开入口：`@molis-ai/molis-work-plugin-feed`（`src/index.ts`，经 `dist` 导出，不深入 `src/` 导入）；合同 `@molis-ai/molis-work-contracts/platform/plugin`。
-- 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-plugin-sdk`；第三方依赖见 `package.json`。方向：只依赖合同、SDK 与声明过的 Module/Service/UI 包；不导入另一个插件的实现（[包边界规则](../../../docs/system/PACKAGE-BOUNDARIES.md)第 1 节）。
-- 不变量：
-  - 捕捉场景的判断（规则可用哪些判断、哪些建议仍成立、怎样记录）在本包的 `createFeedSceneRuntime`；Host 的 `feed-scene.ts` 只接判断账本与可读的消息，不写判断（`tests/feed-inbox-scene-runtime.test.ts`）。
-  - 拥有 `src/store/` 里的 11 张表和 `feed_out_rules`，不拥有 Attention 与情境账的表；不直接实现 GitHub 或 Gmail 协议。
-  - 失败都是 `ActionError`：码是 `feed.<原因>`（`feedErrors`，声明在本插件的公开合同 `./contract`，含 `feed.entry_not_found`；RSS、YouTube 集成和平台的来源拉取用各自的码 `rss.*`、`youtube.*`、`actions.input_invalid`）；状态只由 kind 推出，本插件没有错误类和状态表。提供方报告的失败是 `feed.connector_failed`，提供方自己的码（`connector.rate_limited` 等，运行与来源故障里存的就是它）放在 `details.error_code`。模块自己的 `FeedError`、`AttentionError` 在 `callFeed`、`callAttention` 处换成上面的码。
-  - Provider 失败、部分接收与重试不能混成同一个成功状态；指定来源必须属于当前项目。
-  - 关键词预览读最近五条原消息，不调模型、不保存规则、不入箱。
-  - 已忽略（归档）的 Item 只能先恢复：不能被加入 Inbox、不能重开它已关闭的条目，捕捉失败也不为它记条目。
-  - 连同本地历史删除来源时，只删没有任何项目的 Material 或拉取收据引用的加密正文；数不清引用（有项目库读不出来）就一律保留。
-  - 停用、改绑、内容变化或撤权后撤下建议，历史保留；外部内容是不可信输入。
-  - 外部私密账号 Feed 条目读取边界（A2 `U-01`）：同一分区内的其他插件读取外部私密账号的 Feed 条目时，**不适用同域默认放行（`scope_default`）**，必须在 Manifest 中显式声明 Feed 读取权限并经 `UnifiedPermissionService` 放行。
-- 改动后必跑：`node scripts/run-tests.mjs tests/feed-contract.test.ts tests/feed-item-actions.test.ts tests/feed-capture-scenes.test.ts tests/feed-connectors.test.ts tests/feed-goal-promotion.test.ts tests/feed-goal-promotion-authority.test.ts tests/feed-promote-mcp.test.ts tests/feed-promote-reader.test.ts tests/feed-native-plugin.test.ts tests/mcp-action-settings.test.ts tests/feed-inbox-lifecycle.test.ts tests/feed-local-history-delete.test.ts tests/feed-inbox-pages-loop.test.ts tests/local-web-actions.test.ts tests/feed-source-actions.test.ts tests/feed-inbox-scene-runtime.test.ts tests/feed-inbox-schedule-error-model.test.ts`
-- 相关手册：[docs/modules/feed.md](../../../docs/modules/feed.md)、[skills/molis-plugin-dev/integrations.md](../../../skills/molis-plugin-dev/integrations.md)；通用要求见 [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../../docs/system/DEVELOPMENT-REQUIREMENTS.md)。
+- Owns: Feed navigation, the source workbench, the UI, handling and module composition.
+- Does not own: Attention facts (a platform service), Provider implementations. The tables and access of Feed Item, Source, Signal and Listener belong to this package (`src/store/`; before FI-5 they were the four packages `modules/feed`, `modules/sources`, `modules/signals` and `horizontal/listener-host`).
+- Public entry: `@molis-ai/molis-work-plugin-feed` (`src/index.ts`, exported through `dist`; do not import from `src/`); contract `@molis-ai/molis-work-contracts/platform/plugin`.
+- Depends on: `@molis-ai/molis-work-contracts`, `@molis-ai/molis-work-plugin-sdk`; for third-party dependencies see `package.json`. Direction: depend only on contracts, the SDK and declared Module/Service/UI packages; do not import another plugin's implementation ([package boundary rules](../../../docs/system/PACKAGE-BOUNDARIES.md) section 1).
+- Invariants:
+  - Judging (which judgments a rule may use, which suggestions still hold, how they are recorded) lives in this package's `createFeedJudgments` (`src/judgments.ts`), and what still waits in `src/waiting-judgments.ts` (`tests/feed-inbox-judgments.test.ts`, `tests/feed-runtime-plugin.test.ts`).
+  - It owns the 11 tables in `src/store/` and `feed_out_rules`, and does not own the tables of Attention and the context ledger; it does not implement the GitHub or Gmail protocols directly.
+  - Every failure is an `ActionError`: the code is `feed.<reason>` (`feedErrors`, declared in this plugin's public contract `./contract`, including `feed.entry_not_found`; RSS, the YouTube integration and the platform's source pull use their own codes `rss.*`, `youtube.*` and `actions.input_invalid`); the status is derived from the kind only, and this plugin has no error class or status table. A failure the provider reports is `feed.connector_failed`, and the provider's own code (`connector.rate_limited` and the like; this is what is stored in runs and source failures) goes in `details.error_code`. The modules' own `FeedError` and `AttentionError` are replaced by the codes above at `callFeed` and `callAttention`.
+  - A Provider failure, a partial receipt and a retry must not be merged into one success state; a specified source must belong to the current project.
+  - The keyword preview reads the five most recent original messages, calls no model, saves no rule and moves nothing into the inbox.
+  - An ignored (archived) Item must be restored first: it cannot be added to the Inbox, it cannot reopen the item it closed, and a capture failure records no item for it either.
+  - When a source is deleted with its local history, only encrypted bodies that no project's Material or pull receipt references are deleted; if the references cannot be counted (a project library cannot be read), everything is kept.
+  - A suggestion is withdrawn after the rule is disabled, rebound, its content changes or the authorization is revoked, and the history is kept; external content is untrusted input.
+  - Read boundary for Feed items of an external private account (A2 `U-01`): when another plugin in the same partition reads Feed items of an external private account, **the same-domain default allow (`scope_default`) does not apply**; the plugin must declare the Feed read permission explicitly in its Manifest and be allowed through `UnifiedPermissionService`.
+- Run after a change: `node scripts/run-tests.mjs tests/feed-contract.test.ts tests/feed-item-actions.test.ts tests/feed-capture-judgments.test.ts tests/feed-connectors.test.ts tests/feed-goal-promotion.test.ts tests/feed-goal-promotion-authority.test.ts tests/feed-promote-mcp.test.ts tests/feed-promote-reader.test.ts tests/feed-native-plugin.test.ts tests/mcp-action-settings.test.ts tests/feed-inbox-lifecycle.test.ts tests/feed-local-history-delete.test.ts tests/feed-inbox-pages-loop.test.ts tests/local-web-actions.test.ts tests/feed-source-actions.test.ts tests/feed-inbox-judgments.test.ts tests/feed-inbox-schedule-error-model.test.ts tests/security-invariants-plugin-installations.test.ts`
+- Related handbooks: [docs/modules/feed.md](../../../docs/modules/feed.md), [skills/molis-plugin-dev/integrations.md](../../../skills/molis-plugin-dev/integrations.md); for the general requirements see [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../../docs/system/DEVELOPMENT-REQUIREMENTS.md).
 
-## 存储层（`src/store/`）
+## Storage layer (`src/store/`)
 
-四块，原来是四个包（FI-5 并进来），表由本包的 `FEED_DATABASE`（分区独立 WAL 库）声明，不在项目库基线里：
+Four parts, formerly four packages (merged in by FI-5). The tables are declared by this package's `FEED_DATABASE` (an independent WAL library per partition) and are not in the project library baseline:
 
-| 文件 | 内容 | 表 |
+| File | Contents | Tables |
 | --- | --- | --- |
-| `store/items/` | `FeedModule`（`query` / `commands` / `events`）、导入与材料写入、处置/已读/升格/随来源删除、Feed/Goal 关联端口 | `feed_items`、`feed_materials`、`feed_item_events` |
-| `store/sources.ts` | `SourcesModule`：来源身份、期望的监听状态、范围、计划意图与 Provider 绑定引用 | `feed_sources`、`source_events` |
-| `store/signals.ts` | `SignalsModule`：规范化的外部事件、去重身份、修订与来源 | `signals`、`signal_revisions`、`signal_events` |
-| `store/listener.ts` | `ListenerHost`：持久游标、租约、重试、隔离、原始事件投递与运行收据 | `listener_instances`、`listener_deliveries`、`feed_source_runs` |
+| `store/items.ts`, `store/items-model.ts`, `store/items-records.ts`, `store/items-ingest.ts` | `FeedModule` (`query` / `commands` / `events`), import and material writes, handling / read state / promotion / deletion with the source, schema, row mapping, replication, and the Feed-to-Goal link port | `feed_items`, `feed_materials`, `feed_item_events` |
+| `store/sources.ts` | `SourcesModule`: source identity, the desired listening state, scope, schedule intent and the Provider binding reference | `feed_sources`, `source_events` |
+| `store/signals.ts` | `SignalsModule`: normalized external events, deduplication identity, revisions and sources | `signals`, `signal_revisions`, `signal_events` |
+| `store/listener.ts` | `ListenerHost`: durable cursors, leases, retries, quarantine, raw event delivery and run receipts | `listener_instances`, `listener_deliveries`, `feed_source_runs` |
 
-- 存取只经 `FeedSql`（`store/sql.ts`：`get`/`all`/`run`/`transaction`，同步，和项目连接与平台的 `PluginDatabaseTransaction` 的交集）。存储层不 import 数据库驱动或 `@molis-ai/molis-work-storage` 的连接；`fromProjectConnection(db)` 从项目连接取得 `FeedSql`（有 `transaction` 的连接给整套接口，事务立即加锁；只读连接只给语句），现在只给测试用；Runtime 里的 Feed 在 `runtime-ports.ts` 用 `fromPluginReader(services.database)`（只读，写和事务都直接拒绝）和 `fromPluginTransaction(transaction)`（平台已开的写事务）包平台给的库。
-- 构造器只存引用：不执行建表语句、不缓存语句或连接、不读 `sqlite_master`。表由声明建（`FEED_DATABASE` 的 `schema` 是 `out-rules.ts`、`store/` 下四份建表语句以及 `ATTENTION_TABLE_SQL`/`OVERVIEW_TABLE_SQL` 的拼接，与本插件现行结构一致），所以每次调用现建一个 Module 是安全的（FI-6 的 `fromPluginTransaction` 依赖这一点）。测试要自己造库时，先执行对应的 `*_SCHEMA_SQL`。
-- 不变量：
-  - `FeedModule` 是 `feed_items`、`feed_materials`、处置与 Feed 事件的唯一写入者；入口不导出 Repository 或 Store，也不转出 Storage 的证据正文库（RAC-170）。别的包不读写 `feed_materials`（`scripts/gates/table-owners.mjs`）。
-  - 凭据正文不进 Source 记录，只存引用；来源想怎样被听（Sources）与实际游标、租约（Listener）是不同事实，不混。
-  - Integration Adapter 只产出 Draft，正式校验与去重在 `SignalsModule`；不同 Source 的事件身份不能混为同一事件；Signals 不判断事件是否进入 Feed、Inbox 或 Goal。
-  - 收到 Signals 回执之前 Listener 不推进游标、不确认投递；同一来源的有效租约阻止重复消费，多次转换失败进入隔离，终态重放不再调用 Provider。
-  - 运行账本 `feed_source_runs` 只由 `store/listener.ts` 读写；Listener 的表按来源 id 指向来源，不对 `feed_sources` 加外键，一个来源的运行记录经 `deleteListenerSourceState` 显式清掉。
-  - 不直接创建 Goal，升格经 Goals 的公开入口；`linked_goal_id` 等兼容输出由 Ledger 推导，不恢复旧字段双写；外部标题、正文与链接是不可信输入，不成为指令。
-- 改动后必跑：`node scripts/run-tests.mjs tests/feed-store-declaration.test.ts tests/feed-module-repositories.test.ts tests/feed-goal-query.test.ts tests/feed-receive-chain.test.ts tests/feed-sources.test.ts tests/plugin-runtime-integration.test.ts tests/plugin-contract-ownership.test.ts`
-- 合同在本插件的公开入口 `@molis-ai/molis-work-plugin-feed/contract`（`src/contract/`：条目、来源、Signal 与 Listener 的状态，PG-111，T-110）；`sourceErrors`、`listenerErrors` 声明在主人是 `sources`、`listener` 的 `store/sources.ts`、`store/listener.ts`，经 `./store` 出口可见。集成插件交出的 `RawEventAdapter` 与订阅源回执 `RssFetchReceipt` 是平台的，在 `@molis-ai/molis-work-contracts/platform/plugin-source-pull`。
+- Access goes only through `FeedSql` (`store/sql.ts`: `get` / `all` / `run` / `transaction`, synchronous, the intersection of the project connection and the platform's `PluginDatabaseTransaction`). The storage layer does not import a database driver or the connection of `@molis-ai/molis-work-storage`; `fromProjectConnection(db)` gets a `FeedSql` from a project connection (a connection with `transaction` gets the whole interface and the transaction takes its lock at once; a read-only connection gets statements only), and it is now used only by tests. Feed in the Runtime wraps the library the platform provides in `runtime-ports.ts` with `fromPluginReader(services.database)` (read-only; writes and transactions are refused outright) and `fromPluginTransaction(transaction)` (a write transaction the platform has already opened).
+- Constructors only store references: they execute no create-table statements, cache no statements or connections, and do not read `sqlite_master`. The tables are created by the declaration (the `schema` of `FEED_DATABASE` is the concatenation of `out-rules.ts`, the four create-table statements under `store/`, and `ATTENTION_TABLE_SQL` / `OVERVIEW_TABLE_SQL`, and matches this plugin's current structure), so creating a Module anew on every call is safe (FI-6's `fromPluginTransaction` depends on this). When a test has to build a library itself, it first runs the matching `*_SCHEMA_SQL`.
+- Invariants:
+  - `FeedModule` is the only writer of `feed_items`, `feed_materials`, handling and Feed events; the entry exports no Repository or Store, and does not re-export Storage's evidence body library (RAC-170). No other package reads or writes `feed_materials` (`scripts/gates/table-owners.mjs`).
+  - Credential bodies do not enter the Source record, and only references are stored; how a source wants to be listened to (Sources) and the actual cursor and lease (Listener) are different facts and are not mixed.
+  - An Integration Adapter produces only a Draft, and the formal validation and deduplication are in `SignalsModule`; events of different Sources cannot be mixed into the same event; Signals does not judge whether an event goes into Feed, Inbox or a Goal.
+  - Before the Signals receipt arrives, the Listener does not advance the cursor and does not acknowledge the delivery; a valid lease on the same source blocks duplicate consumption, a message that keeps failing to convert is set aside with its raw event (the cursor passes it, later messages arrive, the source says so, and only the person's retry tries it again), and replaying a terminal state no longer calls the Provider.
+  - The run ledger `feed_source_runs` is read and written only by `store/listener.ts`; the Listener's tables point to the source by source id and have no foreign key to `feed_sources`, and one source's run records are cleared explicitly through `deleteListenerSourceState`.
+  - It creates no Goal directly, and promotion goes through Goals' public entry; compatibility outputs such as `linked_goal_id` are derived by the Ledger, and the old fields are not restored as double writes; external titles, bodies and links are untrusted input and never become instructions.
+- Run after a change: `node scripts/run-tests.mjs tests/feed-store-declaration.test.ts tests/feed-module-repositories.test.ts tests/feed-goal-query.test.ts tests/feed-receive-chain.test.ts tests/feed-sources.test.ts tests/plugin-runtime-integration.test.ts tests/plugin-contract-ownership.test.ts`
+- The contract is at this plugin's public entry `@molis-ai/molis-work-plugin-feed/contract` (`src/contract/`: the states of items, sources, Signals and Listener; PG-111, T-110). `sourceErrors` and `listenerErrors` are declared in `store/sources.ts` and `store/listener.ts`, whose owners are `sources` and `listener`, and are visible through the `./store` export. The `RawEventAdapter` an integration plugin hands over and the subscription receipt `RssFetchReceipt` belong to the platform and are in `@molis-ai/molis-work-contracts/platform/plugin-source-pull`.
 
-## 进一步阅读
+## Further reading
 
-- [职责与接入说明](../../../docs/modules/feed.md)
-- [架构与当前实现索引](../../../docs/SSOT-MATRIX.md)
+- [Responsibilities and integration notes](../../../docs/modules/feed.md)
+- [Architecture and current implementation index](../../../docs/SSOT-MATRIX.md)
 
 
-上述状态用于追踪架构实现范围；当前行为以本包公开入口、调用方和对应测试为准。
+The statuses above track the scope of the architecture implementation; current behavior is defined by this package's public entry, its callers and the matching tests.
 
-项目首页的 Feed 卡片从项目 Runtime 读取近期材料和真实来源故障的行。条目命令（已读、入箱、保存或忽略、恢复、升格）同时失效本插件视图和首页切片（`invalidates: ["self", "home"]`），首页只重读 Feed 的那一片。项目或个人归属来自原来源的 `project_id`，来源缺失或已退休时省略归属，Gmail 与 RSS 使用同一规则。同步材料不算已接工作；条目打开原消息，来源打开原来源工作区。`feed.events` 继续服务仍使用事项窗口的调用方。
+The Feed card on the project home page reads recent materials and the rows of real source failures from the project Runtime. Item commands (read, move into the inbox, save or ignore, restore, promote) invalidate both this plugin's view and the home-page slice (`invalidates: ["self", "home"]`), and the home page rereads only Feed's slice. The project or personal ownership comes from the original source's `project_id`; when the source is missing or retired, the ownership is omitted, and Gmail and RSS use the same rule. Synced materials do not count as work taken on; an item opens the original message, and a source opens the original source workspace. `feed.events` continues to serve callers that still use the item window.
 
-来源用哪个账号是本人在平台上按来源绑定的（`connectors.plugin_slot.record.bind`，槽即服务、记录即来源；T-121），Feed 不在来源配置里写连接 id、凭据引用或 token 引用；换账号是先断开（`feed.sources.disconnect`，清游标并释放绑定）再选。新建账号来源时，`feed.sources.add_account` 读取 Home 目录中登记的 `kind: "source"` 集成，包括外装集成。服务号对应账号槽，集成号指定拉取驱动。新建来源后由本人选择账号。连接的使用位置由平台的 `connectors.plugin_slot.usages` 报，Feed 不另报。
+Which account a source uses is bound per source by the person on the platform (`connectors.plugin_slot.record.bind`; the slot is the service and the record is the source; T-121). Feed writes no connection id, credential reference or token reference in the source configuration; changing the account means disconnecting first (`feed.sources.disconnect`, which clears the cursor and releases the binding) and then choosing again. When a new account source is created, `feed.sources.add_account` reads the integrations of `kind: "source"` registered in the Home directory, including externally installed integrations. A service id corresponds to an account slot, and an integration id names the pull driver. After a source is created, the person chooses the account. Where a connection is used is reported by the platform's `connectors.plugin_slot.usages`, and Feed reports none of its own.
 
-Feed 主区声明通用 `data-frame-assets-input` / `data-frame-assets-next-input`，使冷启动内容选择器经 owner 的分页舞台读取全部元数据（包含归档），而普通列表继续使用当前筛选；不把完整正文、材料或全量元数据塞回页面快照。
+The Feed view declares `stage_data.frame_assets` in the Manifest, and the stage query returns paged metadata by `UiStageProjection.frame_assets`, so that the cold-start content picker reads all metadata (including archived items) through the owner's paged stage, while the ordinary list keeps using the current filter; full bodies, materials or the full metadata are not stuffed back into the page snapshot.
 
-需要发请求的无账号来源由服务声明 `setup`。Feed 经 `services.sourcePull.connector` 取目录、校验配置、发起拉取。正文引用先写运行，再登记持有。手动同步每次重新拉取，已收内容不重复添加。定时同步按计划时间识别同一次拉取，已完成的直接返回结果。中断后，下次拉取前核对保留引用，回收多余正文后重新取数。暂停、改配置、删除、取消或提供方撤回后不得追加结果。
+A source without an account that needs to send requests has its `setup` declared by the service. Feed gets the catalog, validates the configuration and starts the pull through `services.sourcePull.connector`. The body references are written into the run first, and then the hold is registered. A manual sync pulls again each time, and content already received is not added twice. A scheduled sync identifies the same pull by the planned time, and a completed one returns its result directly. After an interruption, before the next pull the retained references are checked, the extra bodies are reclaimed, and the data is fetched again. After a pause, a configuration change, a deletion, a cancel or a provider withdrawal, no results may be appended.
 
-网页查询经本人在设置「网页搜索」里选的默认来源搜，再由平台的公网读取器读前 3 条结果的网页正文；这个 3 是 Feed 在拉取请求里自己声明的（`read_pages`），平台不定条数。默认来源用不了时这次同步记为失败，并带上平台给的原因，不会改用别的来源。网页查询因本机代理设置而中断时，Feed 记下这次中断，并将宿主给出的代理修正提示交给界面。改好设置后可重新拉取。
+A web query searches through the default source the person chose in the "Web search" setting, and then the platform's public-web reader reads the page bodies of the first 3 results; this 3 is declared by Feed itself in the pull request (`read_pages`), and the platform does not decide the count. When the default source cannot be used, this sync is recorded as failed with the reason the platform gave, and does not switch to another source. When a web query is interrupted by the local proxy settings, Feed records the interruption and passes the proxy fix hint the Host gave to the UI. After the settings are fixed, the pull can be run again.

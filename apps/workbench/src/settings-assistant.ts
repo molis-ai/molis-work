@@ -1,8 +1,77 @@
-import { ASSISTANT_USAGE_FORMAT } from "./assistant-usage-format.js";
-import { ASSISTANT_BUDGET_SETTING, assistantBudgetFields } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
-import { MODEL_IDLE_SETTING } from "@molis-ai/molis-work-contracts/modules/model-providers";
-import { renderAssistantPreferenceForms } from "./settings-assistant-preference-forms.js";
-import { t as uiText, renderButton, renderListToolbar, renderObjectRow, renderPreActionFacts, renderSettingRow, renderSettingsSection, renderSwitch } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { assistantBudgetFields, budgetMinimum } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
+import { MODEL_IDLE_MINUTES_SCHEMA } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { renderButton, renderSettingRow, renderSettingsSection, renderSwitch, t, t as uiText, renderListToolbar, renderObjectRow, renderPreActionFacts } from "@molis-ai/molis-work-plugin-sdk/ui";
+
+const BUDGET_WORD = {
+  materialsPerSend: "workbench.settings-assistant.budget-materials-per-send",
+  materialChars: "workbench.settings-assistant.budget-material-chars",
+  materialCharsPerSend: "workbench.settings-assistant.budget-material-chars-per-send",
+  roundTurns: "workbench.settings-assistant.budget-round-turns",
+  childTurns: "workbench.settings-assistant.budget-child-turns",
+  planBaseTurns: "workbench.settings-assistant.budget-plan-base-turns",
+  planTurnsPerStep: "workbench.settings-assistant.budget-plan-turns-per-step",
+  activeDelegations: "workbench.settings-assistant.budget-active-delegations",
+  followUps: "workbench.settings-assistant.budget-follow-ups",
+  autoRounds: "workbench.settings-assistant.budget-auto-rounds",
+  backgroundPerSession: "workbench.settings-assistant.budget-background-per-session",
+  eagerToolSchemas: "workbench.settings-assistant.budget-eager-tool-schemas",
+  observationLines: "workbench.settings-assistant.budget-observation-lines",
+  observationBytes: "workbench.settings-assistant.budget-observation-bytes",
+  imagesPerResponse: "workbench.settings-assistant.budget-images-per-response",
+  peopleBodyChars: "workbench.settings-assistant.budget-people-body-chars",
+  untrustedChars: "workbench.settings-assistant.budget-untrusted-chars",
+  instructionChars: "workbench.settings-assistant.budget-instruction-chars",
+} as const;
+
+function savePreference(kind: "lookback" | "report" | "model-idle" | "budgets"): string {
+  const reset = renderButton({ label: t.text("workbench.settings-assistant.use-default"), variant: "ghost", size: "sm", attrs: { "data-inherit": true, hidden: true } });
+  const save = renderButton({ label: t.text("common.control.save"), variant: "secondary", size: "sm", type: "submit", disabled: true });
+  return `${renderSettingRow({ name: "", nameAttrs: { [`data-${kind}-source`]: true }, control: `${reset}${save}` })}
+    <p class="settings-form-error" data-${kind}-error role="alert" hidden></p>`;
+}
+
+export function renderAssistantPreferenceForms(): string {
+  const text = t.text;
+  const lookback = renderSettingsSection({
+    title: text("workbench.settings-assistant.lookback"), id: "assistant-lookback-title",
+    body: `<form data-assistant-lookback>
+      ${renderSettingRow({ name: text("workbench.settings-assistant.lookback-window"), label: true, control: '<input class="mw-input" type="number" min="1" step="1" required data-lookback-count>' })}
+      ${renderSettingRow({ name: text("workbench.settings-assistant.lookback-unit"), label: true,
+        control: `<select class="mw-select" data-lookback-unit>
+          <option value="hours">${t("workbench.settings-assistant.hours")}</option><option value="days">${t("workbench.settings-assistant.days")}</option><option value="weeks">${t("workbench.settings-assistant.weeks")}</option></select>` })}
+      ${savePreference("lookback")}</form>`,
+  });
+  const report = renderSettingsSection({
+    title: text("workbench.settings-assistant.report-schedule"), id: "assistant-report-title",
+    body: `<form data-assistant-report>
+      ${renderSettingRow({ name: text("workbench.settings-assistant.report-enabled"), hint: text("workbench.settings-assistant.report-effect"), label: true, control: renderSwitch({ name: "enabled" }) })}
+      ${renderSettingRow({ name: text("workbench.settings-assistant.report-frequency"), label: true, control: `<select class="mw-select" name="frequency">
+        <option value="daily">${t("workbench.settings-assistant.report-daily")}</option><option value="weekly">${t("workbench.settings-assistant.report-weekly")}</option><option value="monthly">${t("workbench.settings-assistant.report-monthly")}</option></select>` })}
+      ${renderSettingRow({ name: text("workbench.settings-assistant.report-weekday"), label: true, attrs: { "data-report-week": true, hidden: true }, control: '<select class="mw-select" name="weekday"></select>' })}
+      ${renderSettingRow({ name: text("workbench.settings-assistant.report-month-day"), label: true, attrs: { "data-report-month": true, hidden: true }, control: '<input class="mw-input" type="number" name="month_day" min="1" max="31" step="1" value="1">' })}
+      ${renderSettingRow({ name: text("workbench.settings-assistant.report-time"), label: true, control: '<input class="mw-input" type="time" name="time" required>' })}
+      ${renderSettingRow({ name: text("workbench.settings-assistant.report-timezone"), label: true, control: '<input class="mw-input" name="time_zone" list="assistant-report-zones" required><datalist id="assistant-report-zones"></datalist>' })}
+      ${savePreference("report")}</form>`,
+  });
+  const idle = renderSettingsSection({
+    title: text("workbench.settings-assistant.model-idle"), id: "assistant-model-idle-title",
+    body: `<form data-assistant-model-idle>
+      ${renderSettingRow({ name: text("workbench.settings-assistant.model-idle-minutes"), label: true,
+        control: `<input class="mw-input" type="number" name="minutes" min="${MODEL_IDLE_MINUTES_SCHEMA.minimum}" max="${MODEL_IDLE_MINUTES_SCHEMA.maximum}" step="1" required>` })}
+      ${savePreference("model-idle")}</form>`,
+  });
+  const budgets = renderSettingsSection({
+    title: text("workbench.settings-assistant.budgets"), id: "assistant-budgets-title",
+    body: `<form data-assistant-budgets>
+      ${assistantBudgetFields.map(field => renderSettingRow({
+        name: text(BUDGET_WORD[field]), label: true,
+        control: `<input class="mw-input" type="number" name="${field}" min="${budgetMinimum(field)}" step="1" required>`,
+      })).join("")}
+      <p class="mw-settings-section__note">${t("workbench.settings-assistant.budgets-effect")}</p>
+      ${savePreference("budgets")}</form>`,
+  });
+  return lookback + report + idle + budgets;
+}
 
 /** One "still tell me" exception of a rule being written: a switch whose label says which rule it belongs to (B27-AC01). */
 const exceptRow = (kind: string, label: string, checked: boolean) => renderSettingRow({
@@ -33,6 +102,7 @@ export function renderAssistantSettings({ projectId }: { readText(text: string):
           ${exceptRow("needs-decision", "workbench.settings-assistant.still-tell-me-when-i-need-decide", false)}
           ${exceptRow("reminder", "workbench.settings-assistant.still-tell-me-when-reminder-i-set-comes", true)}
           ${exceptRow("connection", "workbench.settings-assistant.still-tell-me-when-service-connection-needs-me", true)}
+          ${exceptRow("plugin", "workbench.settings-assistant.still-tell-me-when-plugin-no-longer-included", true)}
           <div class="mw-setting-open__actions">${renderButton({ label: text("workbench.settings-assistant.add-rule"), variant: "secondary", size: "sm", type: "submit" })}</div>` } })}
       </form>
       <form data-assistant-rule-pause>
@@ -43,6 +113,7 @@ export function renderAssistantSettings({ projectId }: { readText(text: string):
           </select>` })}
           ${exceptRow("failed", "workbench.settings-assistant.still-notify-failed-paused", true)}
           ${exceptRow("connection", "workbench.settings-assistant.still-tell-me-when-service-connection-needs-me", true)}
+          ${exceptRow("plugin", "workbench.settings-assistant.still-tell-me-when-plugin-no-longer-included", true)}
           <div class="mw-setting-open__actions">${renderButton({ label: text("workbench.settings-assistant.start-pause"), variant: "secondary", size: "sm", type: "submit" })}</div>` } })}
       </form>
       <p class="settings-form-error" data-assistant-rules-error role="alert" hidden></p>`,
@@ -116,480 +187,3 @@ export function renderAssistantSettings({ projectId }: { readText(text: string):
     ${(["div", "label"] as const).map(tag => `<template data-assistant-row="${tag}">${renderSettingRow({ name: "—", hint: "—", control: "<i></i>", label: tag === "label" })}</template>`).join("")}
   </section>`;
 }
-
-export const ASSISTANT_SETTINGS_CLIENT_SCRIPT = String.raw`
-globalThis.molisWorkBindAssistantSettings = (container = document) => {
-  const root = container.matches?.("[data-assistant-settings]") ? container : container.querySelector?.("[data-assistant-settings]");
-  if (!root || root.dataset.assistantBound) return;
-  root.dataset.assistantBound = "1";
-  const readText = globalThis.t.text;
-  const project = root.dataset.project || "";
-  const body = root.querySelector("[data-assistant-capabilities]");
-  const capError = root.querySelector("[data-assistant-capabilities-error]");
-  const search = root.querySelector("[data-assistant-capability-search]");
-  let scope = project ? "project" : "personal", rows = [], loadSeq = 0, contribSeq = 0;
-  const showCapError = (failure) => {
-    if (!capError) return;
-    if (!failure) { capError.hidden = true; capError.textContent = ""; return; }
-    molisWorkRequest.show(capError, failure);
-    capError.hidden = false;
-  };
-  if (!project) { const group = root.querySelector("[data-assistant-scope-group]"); if (group) group.hidden = true; }
-  const el = (tag, className, text) => { const node = document.createElement(tag); if (className) node.className = className; if (text !== undefined) node.textContent = text; return node; };
-  // The Assistant's routes answer for the project whose path they are under; the Home's own, for personal work.
-  const base = () => (scope === "project" && project ? "/projects/" + encodeURIComponent(project) : "") + "/api/assistant";
-  const api = (path, payload) => molisWorkRequest(base() + path, { body: payload });
-  const problem = (failure) => { const note = el("p", "settings-form-error"); molisWorkRequest.show(note, failure); return note; };
-  const note = (text) => el("p", "mw-settings-section__note", text);
-  // A row this page draws from what it read: a copy of the row the page was served with (the SDK's renderSettingRow), filled in.
-  const settingRow = (name, hint, controls, tag = "div", className = "") => {
-    const row = root.querySelector('template[data-assistant-row="' + tag + '"]').content.firstElementChild.cloneNode(true);
-    if (className) row.classList.add(className);
-    const [title, sentence] = row.firstElementChild.children;
-    title.textContent = name; if (hint) sentence.textContent = hint; else sentence.remove();
-    row.lastElementChild.replaceChildren(...controls); return row;
-  };
-  const switchOf = (checked, label) => {
-    const control = el("span", "mw-switch"), toggle = el("input"); toggle.type = "checkbox"; toggle.setAttribute("role", "switch"); toggle.checked = checked;
-    const track = el("span", "mw-switch__track"); track.setAttribute("aria-hidden", "true"); control.append(toggle, track);
-    if (label) toggle.setAttribute("aria-label", label);
-    return { control, toggle };
-  };
-  // Whether the Assistant brings up a project's new suggestions by itself (specs/automation-recommender §7): the person's, in every project.
-  const offers = root.querySelector("[data-assistant-offers]"), offersError = root.querySelector("[data-assistant-offers-error]");
-  if (offers && project) {
-    const offersPath = "/projects/" + encodeURIComponent(project) + "/api/automation/recommendations/offers";
-    molisWorkRequest(offersPath, { method: "GET" }).then((setting) => { offers.checked = setting.enabled === true; offers.disabled = false; },
-      (failure) => { offersError.hidden = false; molisWorkRequest.show(offersError, failure); });
-    offers.addEventListener("change", async () => {
-      const wanted = offers.checked;
-      offers.disabled = true; offersError.hidden = true;
-      try { offers.checked = (await molisWorkRequest(offersPath, { method: "POST", body: { enabled: wanted } })).enabled === true; }
-      catch (failure) { offers.checked = !wanted; offersError.hidden = false; molisWorkRequest.show(offersError, failure); }
-      finally { offers.disabled = false; }
-    });
-  }
-  const EFFECT = { read: "workbench.settings-assistant.read", local_write: "workbench.settings-assistant.change", exec: "workbench.settings-assistant.exec",
-    external_send: "workbench.settings-assistant.external-send", destructive: "workbench.settings-assistant.irreversible" };
-  function paint() {
-    const query = String(search.value || "").trim().toLowerCase();
-    const shown = rows.filter((row) => !query || [row.title, row.provider, row.description, row.capability_id].some((text) => String(text || "").toLowerCase().includes(query)));
-    body.replaceChildren();
-    if (!shown.length) { body.append(el("p", "mw-settings-section__note", rows.length ? globalThis.t.text("workbench.settings-assistant.no-matching-capabilities") : globalThis.t.text("workbench.settings-assistant.no-capabilities-open-assistant-here"))); return; }
-    const groups = new Map();
-    shown.forEach((row) => { if (!groups.has(row.provider)) groups.set(row.provider, []); groups.get(row.provider).push(row); });
-    groups.forEach((items, provider) => {
-      const off = items.filter((row) => !row.enabled).length;
-      body.append(el("h3", "mw-settings-subhead", provider + (off ? " · " + globalThis.t.text("workbench.settings-assistant.switched-off") + " " + off : "")));
-      const list = el("ul", "mw-setting-list");
-      items.forEach((row) => {
-        const item = el("li", "assistant-capability");
-        const { control, toggle } = switchOf(row.enabled, row.title);
-        const save = async (patch) => {
-          const saved = await api("/capabilities", { capability_id: row.capability_id, provider_id: row.provider_id, expected: row.expected, ...patch });
-          window.dispatchEvent(new CustomEvent("molis:authorization-changed"));
-          return saved;
-        };
-        toggle.addEventListener("change", async () => {
-          toggle.disabled = true; showCapError(null);
-          try { Object.assign(row, await save({ enabled: toggle.checked })); if (body.contains(item)) paint(); }
-          catch (failure) {
-            if (failure.status === 409 && failure.body?.details?.current) Object.assign(row, failure.body.details.current);
-            if (body.contains(item)) { paint(); showCapError(failure); }
-          }
-        });
-        item.append(settingRow(row.title, row.description || "", [el("span", "assistant-capability-effect", EFFECT[row.effect] ? globalThis.t.text(EFFECT[row.effect]) : row.effect), control]));
-        // A change that can be undone runs when asked without a confirmation; the person may want it confirmed each time.
-        if (row.reversible && row.enabled) {
-          const ask = switchOf(Boolean(row.confirm_always)), box = ask.toggle;
-          box.addEventListener("change", async () => {
-            box.disabled = true; showCapError(null);
-            try { Object.assign(row, await save({ confirm_always: box.checked })); }
-            catch (failure) {
-              if (failure.status === 409 && failure.body?.details?.current) Object.assign(row, failure.body.details.current);
-              if (body.contains(item)) { paint(); showCapError(failure); }
-            }
-            finally { box.disabled = false; }
-          });
-          item.append(settingRow(globalThis.t.text("workbench.settings-assistant.ask-me-before-each-run-can-be-undone"), "", [ask.control], "label", "mw-setting-row--sub"));
-        }
-        list.append(item);
-      });
-      body.append(list);
-    });
-  }
-  const load = async () => {
-    const seq = ++loadSeq, currentScope = scope;
-    showCapError(null);
-    body.replaceChildren(note(globalThis.t.text("workbench.settings-assistant.loading")));
-    try {
-      const data = await api("/capabilities");
-      if (seq !== loadSeq || scope !== currentScope || !root.isConnected) return;
-      rows = data.capabilities; paint();
-    } catch (failure) {
-      if (seq !== loadSeq || scope !== currentScope || !root.isConnected) return;
-      body.replaceChildren(problem(failure));
-    }
-  };
-  root.querySelectorAll("[data-assistant-scope]").forEach((button) => button.addEventListener("click", () => {
-    scope = button.dataset.assistantScope;
-    root.querySelectorAll("[data-assistant-scope]").forEach((other) => other.setAttribute("aria-pressed", String(other === button)));
-    contributions.dataset.loaded = ""; contribSeq++; if (contributionsFold.open) void loadContributions();
-    void load();
-  }));
-  search.addEventListener("input", paint);
-  // The row's own <details>: a toggle does not bubble, so it is listened for where it happens.
-  const contributions = root.querySelector("[data-assistant-contributions]"), contributionsFold = contributions.querySelector("details");
-  const contributionsBody = root.querySelector("[data-assistant-contributions-body]");
-  const AREA = { context: "workbench.settings-assistant.object-context", results: "workbench.settings-assistant.result-links", capabilities: "workbench.settings-assistant.capability-descriptions" };
-  const loadContributions = async () => {
-    if (contributions.dataset.loaded === scope) return;
-    const seq = ++contribSeq, currentScope = scope;
-    contributions.dataset.loaded = currentScope;
-    contributionsBody.replaceChildren(note(globalThis.t.text("workbench.settings-assistant.loading")));
-    try {
-      const data = await api("/contributions");
-      if (seq !== contribSeq || scope !== currentScope || !root.isConnected) return;
-      const list = el("ul", "prompt-diagnostics-list");
-      data.contributions.forEach((item) => {
-        const row = el("li", "prompt-diagnostics-owner");
-        const facts = [globalThis.t.text("workbench.settings-assistant.capabilities") + " " + item.actions + globalThis.t.text("common.punctuation.in-parens", { value: globalThis.t.text("workbench.settings-assistant.read") + " " + item.reads + " · " + globalThis.t.text("workbench.settings-assistant.change") + " " + item.changes }),
-          item.readable_kinds.length ? globalThis.t.text("workbench.settings-assistant.readable-objects", { kinds: globalThis.listArg(item.readable_kinds) }) : globalThis.t.text("workbench.settings-assistant.objects-cannot-be-read-back"),
-          item.changes ? globalThis.t.text("workbench.settings-assistant.linked-changes") + " " + item.linked_changes + "/" + item.changes : "", item.searchable ? globalThis.t.text("workbench.settings-assistant.search") : ""].filter(Boolean).join(" · ");
-        row.append(el("strong", "", item.title), el("span", "settings-muted", facts));
-        if (item.gaps.length) {
-          const gaps = el("ul", "prompt-diagnostics-issues");
-          item.gaps.forEach((gap) => gaps.append(el("li", "prompt-diagnostics-issue prompt-diagnostics-issue--warning", globalThis.t.text("common.punctuation.label-value", { label: globalThis.t.text(AREA[gap.area] ? AREA[gap.area] : "common.text.unavailable"), value: gap.text }))));
-          row.append(gaps);
-        }
-        list.append(row);
-      });
-      contributionsBody.replaceChildren(data.contributions.length ? list : el("p", "mw-settings-section__note", globalThis.t.text("workbench.settings-assistant.no-plugin-opens-capabilities-assistant-here")));
-    } catch (failure) {
-      if (seq !== contribSeq || scope !== currentScope || !root.isConnected) return;
-      delete contributions.dataset.loaded; contributionsBody.replaceChildren(problem(failure));
-    }
-  };
-  contributionsFold.addEventListener("toggle", () => { if (contributionsFold.open) void loadContributions(); });
-  // Attention rules belong to the person, not to a project: always the Home's own route.
-  const rulesApi = (path, payload) => molisWorkRequest("/api/assistant" + path, { body: payload });
-  // The pages a rule may name are the ones installed: the server sends them with the rules, so this page keeps no list of plugins.
-  const pageNames = {};
-  const surfaceName = (id) => pageNames[id] || globalThis.t.text("workbench.immersive-shell.plugin");
-  const KIND = { failed: "workbench.settings-assistant.failed", "needs-decision": "workbench.settings-assistant.decision-needed", completed: "workbench.settings-assistant.done", result: "workbench.settings-assistant.result-returned", material: "workbench.settings-assistant.related-new-material", reminder: "workbench.settings-assistant.reminders", connection: "workbench.settings-assistant.service-connections-that-need" };
-  const rulesList = root.querySelector("[data-assistant-rules-list]");
-  const rulesError = root.querySelector("[data-assistant-rules-error]");
-  const surfacesBox = root.querySelector("[data-assistant-rule-surfaces]");
-  const quietForm = root.querySelector("[data-assistant-rule-quiet]"), quietLabel = quietForm.querySelector("[data-assistant-places-label]");
-  const chosen = () => [...surfacesBox.querySelectorAll('[aria-pressed="true"]')].map((chip) => chip.dataset.assistantRuleSurface);
-  const paintChosen = () => { const count = chosen().length; quietLabel.textContent = count ? globalThis.t.text("workbench.settings-assistant.places-count", { count }) : globalThis.t.text("workbench.settings-assistant.choose-places"); };
-  const paintPages = (pages) => {
-    const kept = new Set(chosen());
-    surfacesBox.replaceChildren();
-    pages.forEach(({ page_id: id, label: name }) => {
-      pageNames[id] = name;
-      const chip = el("button", "mw-choice"), label = el("span", "mw-choice__label", name), check = el("span", "mw-choice__check");
-      chip.type = "button"; chip.dataset.assistantRuleSurface = id; chip.setAttribute("aria-pressed", String(kept.has(id)));
-      check.setAttribute("aria-hidden", "true"); check.innerHTML = '<svg class="icon" aria-hidden="true"><use href="#icon-check"></use></svg>';
-      chip.append(label, check);
-      chip.addEventListener("click", () => { chip.setAttribute("aria-pressed", String(chip.getAttribute("aria-pressed") !== "true")); paintChosen(); });
-      surfacesBox.append(chip);
-    });
-    paintChosen();
-  };
-  const quietRule = (rule) => rule.surfaces.length
-    ? globalThis.t.text("workbench.settings-assistant.stay-quiet", { surfaces: globalThis.listArg(rule.surfaces.map(surfaceName)) })
-    : globalThis.t.text("workbench.settings-assistant.stay-quiet-everywhere");
-  const exceptions = (rule) => globalThis.listArg(rule.except.map((kind) => globalThis.t.text(KIND[kind] ? KIND[kind] : "common.text.unavailable")));
-  const describe = (rule) => {
-    const base = rule.kind === "pause" ? globalThis.t.text("workbench.settings-assistant.pause-notices") : quietRule(rule);
-    const summary = rule.except.length ? globalThis.t.text("workbench.settings-assistant.still-notify", { rule: base, kinds: exceptions(rule) }) : base;
-    return rule.until ? globalThis.t.text("workbench.settings-assistant.until", { rule: summary, until: { kind: "date", at: rule.until, style: "datetime-with-seconds" } }) : summary;
-  };
-  const ruleTitle = (rule) => {
-    if (rule.kind === "pause") return rule.until ? globalThis.t.text("workbench.settings-assistant.paused-until", { until: globalThis.format.date(rule.until, "time") })
-      : globalThis.t.text("workbench.settings-assistant.pause-notices");
-    const summary = quietRule(rule);
-    return rule.except.length ? globalThis.t.text("workbench.settings-assistant.excepted", { rule: summary, kinds: exceptions(rule) }) : summary;
-  };
-  const paintRules = (rules) => {
-    rulesList.replaceChildren();
-    if (!rules.length) { rulesList.append(note(globalThis.t.text("workbench.settings-assistant.no-rules-yet-when-something-needs-assistant-shows"))); return; }
-    const list = el("ul", "mw-setting-list");
-    rules.forEach((rule) => {
-      const item = el("li"); item.dataset.ruleId = rule.rule_id;
-      const expired = rule.until && new Date(rule.until) <= new Date();
-      // The person's own words for the rule when it has some; one made here is named from what it does.
-      const title = rule.label || ruleTitle(rule);
-      const { control, toggle } = switchOf(rule.enabled, globalThis.t.text("workbench.settings-assistant.enable-rule", { label: title }));
-      toggle.addEventListener("change", () => void run(() => rulesApi("/rules", { rule_id: rule.rule_id, rule: Object.assign({}, rule, { enabled: toggle.checked }) })));
-      const remove = el("button", "mw-btn mw-btn--ghost mw-btn--sm", globalThis.t.text("common.control.delete")); remove.type = "button";
-      remove.addEventListener("click", () => void run(() => rulesApi("/rules/remove", { rule_id: rule.rule_id })));
-      item.append(settingRow(title, describe(rule) + (expired ? " · " + globalThis.t.text("workbench.settings-assistant.expired") : ""), [control, remove]));
-      list.append(item);
-    });
-    rulesList.append(list);
-  };
-  const run = async (work) => {
-    rulesError.hidden = true;
-    try { const data = await work(); if (data.pages) paintPages(data.pages); paintRules(data.rules); return true; } catch (failure) { molisWorkRequest.show(rulesError, failure); rulesError.hidden = false; return false; }
-  };
-  // Adding a rule: the button waits for the answer, so a second press cannot add it twice; once added, the row closes again
-  // and focus goes to the rule that was added (its switch), not to the page's start with the button that is now folded away.
-  const add = async (form, rule, added) => {
-    const submit = form.querySelector('[type="submit"]');
-    const before = new Set([...rulesList.querySelectorAll("[data-rule-id]")].map((item) => item.dataset.ruleId));
-    submit.disabled = true;
-    const done = await run(() => rulesApi("/rules", { rule }));
-    submit.disabled = false;
-    if (!done) return;
-    added?.(); form.querySelector("details").open = false;
-    [...rulesList.querySelectorAll("[data-rule-id]")].find((item) => !before.has(item.dataset.ruleId))?.querySelector("input")?.focus();
-  };
-  const exceptOf = (form) => [...form.querySelectorAll("[data-assistant-rule-except]")].filter((box) => box.checked).map((box) => box.dataset.assistantRuleExcept);
-  root.querySelector("[data-assistant-rule-quiet]").addEventListener("submit", (event) => {
-    event.preventDefault();
-    const form = event.currentTarget, surfaces = chosen();
-    const except = exceptOf(form);
-    void add(form, { kind: "quiet", surfaces, except }, () => { surfacesBox.querySelectorAll('[aria-pressed="true"]').forEach((chip) => chip.setAttribute("aria-pressed", "false")); paintChosen(); });
-  });
-  root.querySelector("[data-assistant-rule-pause]").addEventListener("submit", (event) => {
-    event.preventDefault();
-    const form = event.currentTarget, choice = form.querySelector("[data-assistant-rule-duration]").value;
-    const until = choice === "day" ? (() => { const end = new Date(); end.setHours(23, 59, 0, 0); return end; })() : new Date(Date.now() + Number(choice) * 60000);
-    const except = exceptOf(form);
-    void add(form, { kind: "pause", surfaces: [], except, until: until.toISOString() });
-  });
-  void run(() => rulesApi("/rules"));
-  // Memory is managed on its own pages (个人 → 记忆, 项目记忆): here only how much there is and whether the Assistant may use it.
-  const memorySummary = root.querySelector("[data-assistant-memory-summary]");
-  (async () => {
-    try {
-      const personal = await molisWorkRequest("/api/memory/overview?scope=personal");
-      const parts = [globalThis.t.text("workbench.settings-memory.personal-count", { count: personal.counts?.personal || 0 })];
-      if (project) {
-        const own = await molisWorkRequest("/projects/" + encodeURIComponent(project) + "/api/memory/overview?scope=project");
-        parts.push(globalThis.t.text("workbench.settings-memory.project-count", { count: own.counts?.project || 0 }));
-      }
-      const waiting = (personal.candidates || []).length;
-      if (waiting) parts.push(globalThis.t.text("workbench.settings-assistant.waiting-count", { count: waiting }));
-      const prefs = personal.prefs && personal.prefs.consumers ? personal.prefs : personal.prefs && personal.prefs.prefs;
-      if (prefs && prefs.consumers && prefs.consumers.assistant === false) parts.push(globalThis.t.text("workbench.settings-assistant.turned-off-assistant-s-use-personal-memories"));
-      memorySummary.textContent = parts.join(" · ");
-    } catch { memorySummary.textContent = globalThis.t.text("workbench.settings-assistant.memory-not-ready-yet-look-again-shortly"); }
-  })();
-  async function refreshUsage() {
-    const line = root.querySelector("[data-assistant-usage-today]");
-    try {
-      const { today } = await rulesApi("/usage");
-      ${ASSISTANT_USAGE_FORMAT}
-      line.textContent = [
-        subtotal(today),
-        globalThis.t.text("workbench.settings-assistant.token-breakdown", { input: marked(today.input, today.coverage.input), output: marked(today.output, today.coverage.output) }),
-        globalThis.t.text("workbench.settings-assistant.cached-count", { count: marked(today.cached_input, today.coverage.cached_input) }),
-        globalThis.t.text("workbench.assistant-usage.rounds", { count: today.rounds }),
-        today.unreported_rounds && globalThis.t.text("workbench.assistant-usage.unreported-rounds", { count: today.unreported_rounds }),
-      ].filter(Boolean).join(" · ");
-    } catch (failure) { molisWorkRequest.show(line, failure); }
-  }
-  const rangeForm = root.querySelector("[data-assistant-lookback]"), count = rangeForm.querySelector("[data-lookback-count]"), unit = rangeForm.querySelector("[data-lookback-unit]");
-  const rangeError = root.querySelector("[data-lookback-error]");
-  const fields = new Map();
-  function preference(key, form, reset, source, error, value, paint) {
-    const save = form.querySelector("button[type=submit]");
-    let latest, pending;
-    save.disabled = true;
-    const render = item => {
-      latest = item;
-      if (item.state !== "ok") { save.disabled = true; reset.hidden = true; error.hidden = false; error.textContent = item.reason; return; }
-      paint(item.value); save.disabled = false; reset.hidden = item.source === "provider_default";
-      // What is saved is what the fields start from: a language switch in another window then does not take it for unsaved typing.
-      for (const field of form.querySelectorAll("input, textarea")) { field.defaultValue = field.value; field.defaultChecked = field.checked; }
-      source.textContent = globalThis.t.text(item.source === "provider_default" ? "workbench.settings-assistant.provider-default" : "workbench.settings-assistant.my-preference");
-    };
-    fields.set(key, render);
-    const write = async change => {
-      if (!latest || latest.state !== "ok" || save.disabled) {
-        if (latest?.state === "ok") paint(latest.value);
-        return;
-      }
-      const request = { key, layer: "personal", expected_revision: latest.revision, change };
-      if (!pending || JSON.stringify(pending.change) !== JSON.stringify(change) || pending.expected_revision !== latest.revision)
-        pending = { ...request, request_id: crypto.randomUUID() };
-      save.disabled = true; reset.disabled = true; error.hidden = true;
-      try { const result = await rulesApi("/preferences", pending); pending = undefined; render(result.values[0]); }
-      catch (failure) {
-        if (latest?.state === "ok") paint(latest.value);
-        molisWorkRequest.show(error, failure); error.hidden = false;
-        if (failure.code === "assistant.setting_conflict") { pending = undefined; await loadPreferences(); }
-      } finally { save.disabled = latest?.state !== "ok"; reset.disabled = false; }
-    };
-    form.addEventListener("submit", event => { event.preventDefault(); void write({ set: value() }); });
-    reset.addEventListener("click", () => void write({ inherit: true }));
-  }
-  preference("assistant.lookback", rangeForm, rangeForm.querySelector("[data-inherit]"), root.querySelector("[data-lookback-source]"), rangeError,
-    () => ({ count: Number(count.value), unit: unit.value }), value => { count.value = String(value.count); unit.value = value.unit; });
-  const idleForm = root.querySelector("[data-assistant-model-idle]"), idleError = idleForm.querySelector("[data-model-idle-error]");
-  preference(${JSON.stringify(MODEL_IDLE_SETTING)}, idleForm, idleForm.querySelector("[data-inherit]"), idleForm.querySelector("[data-model-idle-source]"), idleError,
-    () => idleForm.elements.minutes.valueAsNumber, value => { idleForm.elements.minutes.value = String(value); });
-  const budgetForm = root.querySelector("[data-assistant-budgets]"), budgetError = budgetForm.querySelector("[data-budgets-error]");
-  const budgetFields = ${JSON.stringify(assistantBudgetFields)};
-  preference(${JSON.stringify(ASSISTANT_BUDGET_SETTING)}, budgetForm, budgetForm.querySelector("[data-inherit]"), budgetForm.querySelector("[data-budgets-source]"), budgetError,
-    () => Object.fromEntries(budgetFields.map(field => [field, budgetForm.elements[field].valueAsNumber])),
-    value => { for (const field of budgetFields) budgetForm.elements[field].value = String(value[field]); });
-  const report = root.querySelector("[data-assistant-report]"), reportError = root.querySelector("[data-report-error]");
-  const r = report.elements;
-  const dayNames = new Intl.DateTimeFormat(document.documentElement.lang, { weekday: "long", timeZone: "UTC" });
-  for (let day = 1; day <= 7; day++) r.weekday.add(new Option(dayNames.format(Date.UTC(2024, 0, day)), String(day)));
-  const zoneList = report.querySelector("datalist");
-  for (const zone of new Set(["UTC", ...Intl.supportedValuesOf("timeZone")])) zoneList.append(new Option(zone, zone));
-  function reportFields() {
-    r.weekday.disabled = report.querySelector("[data-report-week]").hidden = r.frequency.value !== "weekly";
-    r.month_day.disabled = report.querySelector("[data-report-month]").hidden = r.frequency.value !== "monthly";
-    r.month_day.required = !r.month_day.disabled;
-  }
-  r.frequency.addEventListener("change", reportFields);
-  preference("assistant.report_schedule", report, report.querySelector("[data-inherit]"), root.querySelector("[data-report-source]"), reportError,
-    () => ({ enabled: r.enabled.checked, frequency: r.frequency.value, time: r.time.value, time_zone: r.time_zone.value.trim(),
-      ...(r.frequency.value === "weekly" && { weekday: Number(r.weekday.value) }), ...(r.frequency.value === "monthly" && { month_day: Number(r.month_day.value) }) }),
-    value => {
-      r.enabled.checked = value.enabled; r.frequency.value = value.frequency; r.time.value = value.time; r.time_zone.value = value.time_zone;
-      r.weekday.value = String(value.weekday ?? 1); r.month_day.value = String(value.month_day ?? 1); reportFields();
-    });
-  async function loadPreferences() {
-    try { for (const item of (await rulesApi("/preferences")).values) fields.get(item.key)?.(item); }
-    catch (failure) { for (const error of [rangeError, reportError, idleError, budgetError]) { molisWorkRequest.show(error, failure); error.hidden = false; } }
-  }
-  void loadPreferences(); void refreshUsage();
-  if (location.hash === "#contributions") { contributionsFold.open = true; void loadContributions(); }
-  void load();
-
-  // 使用电脑: the master switch (off by default), the helper's system-permission status, and the forbidden apps the person added.
-  const computer = root.querySelector("[data-assistant-computer]");
-  if (computer) {
-    const enable = computer.querySelector("[data-computer-enable]");
-    const permsEl = computer.querySelector("[data-computer-perms]");
-    const forbiddenEl = computer.querySelector("[data-computer-forbidden]");
-    const forbidForm = computer.querySelector("[data-computer-forbid-form]");
-    const forbidId = computer.querySelector("[data-computer-forbid-id]");
-    const computerError = computer.querySelector("[data-computer-error]");
-    const appSearch = computer.querySelector("[data-computer-app-search]");
-    const appPicker = computer.querySelector("[data-computer-app-picker]");
-    let currentForbidden = [];
-    let discoveredApps = [];
-    let appsError = null;
-    const PERM = { accessibility: globalThis.t.text("workbench.settings-assistant.accessibility"), screen_recording: globalThis.t.text("workbench.settings-assistant.screen-recording"), input_monitoring: globalThis.t.text("workbench.settings-assistant.input-monitoring") };
-    const computerApi=(path,payload)=>molisWorkRequest("/api/computer"+path,{body:payload,fallback:globalThis.t.text("workbench.settings-assistant.not-done-please-try-again")});
-    const paintAppPicker = () => {
-      if (!appPicker) return;
-      appPicker.replaceChildren();
-      if (appsError) {
-        appPicker.append(problem(appsError));
-        return;
-      }
-      if (!discoveredApps.length) {
-        appPicker.append(note(globalThis.t.text("workbench.settings-assistant.no-local-apps-found")));
-        return;
-      }
-      const query = String(appSearch?.value || "").trim().toLowerCase();
-      const filtered = discoveredApps.filter((app) => !query || app.name.toLowerCase().includes(query) || app.bundle_id.toLowerCase().includes(query));
-      if (!filtered.length) {
-        appPicker.append(note(globalThis.t.text("workbench.settings-assistant.no-local-apps-match")));
-        return;
-      }
-      const userSet = new Set(currentForbidden.map((app) => app.bundle_id));
-      const list = el("ul", "mw-setting-list");
-      filtered.slice(0, 60).forEach((app) => {
-        const item = el("li");
-        item.dataset.computerAppId = app.bundle_id;
-        const isUserForbidden = userSet.has(app.bundle_id);
-        const isBuiltinForbidden = Boolean(app.built_in);
-        let control;
-        if (isBuiltinForbidden) {
-          control = el("span", "mw-status mw-status--quiet", globalThis.t.text("workbench.settings-assistant.builtin-forbidden-tag"));
-        } else if (isUserForbidden) {
-          control = el("button", "mw-btn mw-btn--ghost mw-btn--sm", globalThis.t.text("workbench.settings-assistant.remove"));
-          control.type = "button";
-          control.dataset.computerAppToggle = "remove";
-          control.addEventListener("click", () => runComputer(() => computerApi("/forbidden", { remove: app.bundle_id }).then((data) => paintForbidden(data.forbidden))));
-        } else {
-          control = el("button", "mw-btn mw-btn--secondary mw-btn--sm", globalThis.t.text("workbench.settings-assistant.add-off-limits"));
-          control.type = "button";
-          control.dataset.computerAppToggle = "add";
-          control.addEventListener("click", () => runComputer(() => computerApi("/forbidden", { bundle_id: app.bundle_id, name: app.name }).then((data) => paintForbidden(data.forbidden))));
-        }
-        item.append(settingRow(app.name, app.bundle_id, [control]));
-        list.append(item);
-      });
-      appPicker.append(list);
-    };
-    const paintForbidden = (forbidden) => {
-      currentForbidden = forbidden || [];
-      forbiddenEl.replaceChildren();
-      if (currentForbidden.length) {
-        const list = el("ul", "mw-setting-list");
-        currentForbidden.forEach((app) => {
-          const item = el("li");
-          const remove = el("button", "mw-btn mw-btn--ghost mw-btn--sm", globalThis.t.text("workbench.settings-assistant.remove"));
-          remove.type = "button";
-          remove.addEventListener("click", () => runComputer(() => computerApi("/forbidden", { remove: app.bundle_id }).then((data) => paintForbidden(data.forbidden))));
-          item.append(settingRow(app.name || app.bundle_id, app.name && app.name !== app.bundle_id ? app.bundle_id : "", [remove]));
-          list.append(item);
-        });
-        forbiddenEl.append(list);
-      }
-      paintAppPicker();
-    };
-    appSearch?.addEventListener("input", paintAppPicker);
-    const paintPerms = async () => {
-      if (!enable.checked) { permsEl.textContent = ""; return; }
-      try {
-        const data = await computerApi("/permissions");
-        if (!data.permissions) { permsEl.textContent = data.problem ? globalThis.t.text("workbench.settings-assistant.computer-helper", { reason: data.problem }) : globalThis.t.text("workbench.settings-assistant.computer-helper-not-ready-yet"); return; }
-        const missing = Object.keys(data.permissions).filter((key) => !data.permissions[key]).map((key) => PERM[key] || key);
-        permsEl.textContent = missing.length ? globalThis.t.text("workbench.settings-assistant.still-missing-system-permissions", { permissions: globalThis.listArg(missing) }) : globalThis.t.text("workbench.settings-assistant.all-system-permissions-granted");
-      } catch (failure) { molisWorkRequest.show(permsEl,failure); }
-    };
-    const runComputer = async (work) => { computerError.hidden = true; try { await work(); } catch (failure) { molisWorkRequest.show(computerError,failure); computerError.hidden = false; } };
-    enable.addEventListener("change", () => {
-      const wanted = enable.checked;
-      enable.disabled = true;
-      void runComputer(async () => {
-        try {
-          const data = await computerApi("/settings", { enabled: wanted });
-          enable.checked = data.enabled;
-          await paintPerms();
-        } catch (failure) {
-          enable.checked = !wanted;
-          throw failure;
-        } finally {
-          enable.disabled = false;
-        }
-      });
-    });
-    forbidForm.addEventListener("submit", (event) => { event.preventDefault(); const id = String(forbidId.value || "").trim(); if (!id) return; void runComputer(async () => { const data = await computerApi("/forbidden", { bundle_id: id, name: id }); forbidId.value = ""; paintForbidden(data.forbidden); }); });
-    void runComputer(async () => {
-      const [settingsRes, appsRes] = await Promise.allSettled([
-        computerApi("/settings"),
-        computerApi("/apps"),
-      ]);
-      if (appsRes.status === "fulfilled") {
-        appsError = null;
-        discoveredApps = Array.isArray(appsRes.value?.apps) ? appsRes.value.apps : [];
-      } else {
-        appsError = appsRes.reason;
-        discoveredApps = [];
-      }
-      if (settingsRes.status === "rejected") {
-        paintAppPicker();
-        throw settingsRes.reason;
-      }
-      const data = settingsRes.value;
-      enable.checked = data.enabled;
-      paintForbidden(data.forbidden);
-      await paintPerms();
-    });
-  }
-};
-globalThis.molisWorkBindAssistantSettings(document);
-`;

@@ -1,10 +1,10 @@
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
-import { bindPluginSyncProject, openPartitionPluginLibrary, partitionPluginScope, pluginSyncDatabaseDeclaration } from "@molis-ai/molis-work-app-local-host";
+import { bindPluginSyncProject, partitionPluginScope, pluginSyncDatabaseDeclaration } from "@molis-ai/molis-work-app-local-host";
 import { GOALS_DATABASE, GOALS_PLUGIN_ID, goalsManifest } from "@molis-ai/molis-work-plugin-goals";
-import { describeSqliteBaseline, ensureStorageSpace } from "@molis-ai/molis-work-storage";
+import { applySqliteBaseline, describeSqliteBaseline, ensureStorageSpace, openPartitionLibrary } from "@molis-ai/molis-work-storage";
 
 export const goalEventHistoryKinds = ["imported", "mixed", "approved", "approved-completed"] as const;
 export type GoalEventHistoryKind = (typeof goalEventHistoryKinds)[number];
@@ -24,7 +24,14 @@ export function populateGoalsPartitionFromDb(homeDirectory: string, projectId: s
   try {
     ensureStorageSpace(homeDirectory);
     const scope = partitionPluginScope(homeDirectory, projectId, GOALS_PLUGIN_ID, `${GOALS_PLUGIN_ID}-history`);
-    const lib = openPartitionPluginLibrary(scope, homeDirectory, pluginSyncDatabaseDeclaration(goalsManifest, GOALS_DATABASE));
+    mkdirSync(scope.root, { recursive: true });
+    const compiled = pluginSyncDatabaseDeclaration(goalsManifest, GOALS_DATABASE);
+    const lib = openPartitionLibrary({
+      homeDirectory,
+      partitionRoot: scope.root,
+      pluginUuid: scope.plugin_id,
+      initialize: db => applySqliteBaseline(db, scope.libraryPath(), compiled),
+    });
     try {
       bindPluginSyncProject(lib.writer, goalsManifest, projectId);
       lib.writer.exec("PRAGMA foreign_keys = OFF;");

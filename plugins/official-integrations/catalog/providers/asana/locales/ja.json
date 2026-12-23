@@ -15,7 +15,6 @@
     "asana.connection.token-label": "Asana Personal Access Token",
     "asana.guide.mcp-connected-note": "Asana MCP の認証は通常の REST API 認証とは別です。",
     "asana.guide.mcp-link": "Asana 公式 MCP を見る",
-    "asana.guide.mcp-note": "Asana MCP の認証は通常の REST API 認証とは別です。Molis Work ではまだ接続していません。",
     "asana.guide.oauth-link": "Asana OAuth アプリを見る",
     "asana.oauth.note": "ユーザー、ワークスペース、タスクの読み取りを有効にします。コメントの読み書きには stories:read と stories:write、タスクの作成と編集には tasks:write が必要です。",
     "asana.setup.create-asana-personal-access-token": "Asana Personal Access Token を作成",
@@ -25,6 +24,9 @@
     "asana.task.update": "Asana · タスクを編集",
     "asana.task.update.help": "Asana タスクの名前、完了状態、担当者、期限を変更します。",
     "asana.task.comment": "Asana · タスクにコメント",
-    "asana.task.comment.help": "指定した Asana タスクにコメントします。"
+    "asana.task.comment.help": "指定した Asana タスクにコメントします。",
+    "asana.does.things": "タスク",
+    "asana.does.writes": "作成・変更・コメント",
+    "asana.does.watches": "タスクの更新"
   }
 }

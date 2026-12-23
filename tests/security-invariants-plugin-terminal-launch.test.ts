@@ -10,7 +10,9 @@ import test, { type TestContext } from "node:test";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { WebSocket } from "ws";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { LocalHost, LocalProjectDatabase, PluginHostExecutor, captureHostLog, hostDependencyCheck, partitionMembersMoved, runningPluginPlatform, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
+import { workbenchPlatformText } from "@molis-ai/molis-work-app-workbench";
+import { localizeActionErrorResponse, captureHostLog, readWorkbenchText, type HostLogEntry } from "@molis-ai/molis-work-host-base";
+import { LocalHost, LocalProjectDatabase, PluginHostExecutor, hostDependencyCheck, partitionMembersMoved, runningPluginPlatform } from "@molis-ai/molis-work-app-local-host";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionDefinition, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginHostServices, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
@@ -34,14 +36,14 @@ import { typedActionClient } from "./fixtures/typed-actions.js";
 const TERMINAL = "terminal:run", WORKSPACE = "workspace:read";
 type Where = "project";
 type Use = (own: PluginHostServices, caller: ActionExecutionContext) => unknown;
-type Outcome = { outcome: string; message?: string; value?: unknown };
+type Outcome = { outcome: string; text_key?: string; text_args?: ActionError["text_args"]; message?: string; value?: unknown };
 type Fixture = Awaited<ReturnType<typeof serveHomeRuntime>>;
 type Project = Awaited<ReturnType<Fixture["project"]>>;
 
 /**
  * One plugin, in each partition (its project half). The half offers: `run`, a user command that declares terminal:run; `undeclared`, a user command
  * that does not; `query`, a user query that declares it; `others`, a command for Agents, workflows, MCP and plugins that declares it. The test says
- * what the next call does (`use`), and the action answers with what came back or the code and message it was refused with.
+ * what the next call does (`use`), and the action answers with what came back or the refusal it received.
  */
 function launchProbe(name: string, options: { terminal?: boolean; ownerFiles?: boolean } = {}) {
   const id = testPluginUuid(`com.example.${name}`), halves: readonly Where[] = ["project"];
@@ -72,7 +74,10 @@ function launchProbe(name: string, options: { terminal?: boolean; ownerFiles?: b
     return { actions: Object.values(actions[where]).map(action => ({ ...action, handle: async (caller: ActionExecutionContext): Promise<Outcome> => {
       const use = next; next = undefined;
       try { return { outcome: "ok", value: await use!(context.services!, caller) ?? null }; }
-      catch (error) { return error instanceof Error && "code" in error ? { outcome: String(error.code), message: error.message } : { outcome: "error", message: String(error) }; }
+      catch (error) {
+        if (error instanceof ActionError && error.text_key) return { outcome: error.code, text_key: error.text_key, ...(error.text_args ? { text_args: error.text_args } : {}) };
+        return error instanceof Error && "code" in error ? { outcome: String(error.code), message: error.message } : { outcome: "error", message: String(error) };
+      }
     } })) };
   } });
   const definitions = Object.fromEntries(halves.map(where => [where, half(where)])) as Record<Where, PluginDefinition>;
@@ -176,7 +181,10 @@ async function run(f: Served, probe: Probe, where: Where, action: keyof Probe["a
   const caller = options.caller ?? await f.host.localPersonContext(options.project?.reference);
   probe.use(use);
   try { return await client.invoke(caller, probe.actions[where][action], {}) as Outcome; }
-  catch (error) { return error instanceof Error && "code" in error ? { outcome: String(error.code), message: error.message } : { outcome: "error", message: String(error) }; }
+  catch (error) {
+    if (error instanceof ActionError && error.text_key) return { outcome: error.code, text_key: error.text_key, message: error.message };
+    return error instanceof Error && "code" in error ? { outcome: String(error.code), message: error.message } : { outcome: "error", message: String(error) };
+  }
 }
 
 /** The panel the Host derives for this installation, project, person and key (`pluginTerminalFor`). */
@@ -275,7 +283,8 @@ test("RAC-2550 S-103 a project plugin starts its terminal in a folder of the pro
   await own.wait(message => message.type === "data" && String(message.data).includes("LAUNCHED_INPUT"));
   for (const [page, why] of [[await pageSocket(t, f, b.id, project), "another plugin's page in the project"], [await pageSocket(t, f, a.id, other), "the same plugin's page in another project"]] as const) {
     page.send({ type: "spawn", panelId, attachOnly: true });
-    assert.match(String((await page.wait(message => message.type === "error")).message), /不属于/, why);
+    // The terminal channel shows only the dictionary words of the refusal ("Terminal belongs to another plugin page": common.error.forbidden).
+    assert.equal((await page.wait(message => message.type === "error")).message, readWorkbenchText("common.error.forbidden"), why);
     await page.close();
   }
   own.send({ type: "kill", panelId });
@@ -637,7 +646,7 @@ test("RAC-2556 S-103 revoking terminal:run or workspace:read, or cancelling the 
     // with the call's own abort. The checks between the awaits are defence in depth: this proves one of them refuses before the spawn.
     // The cancellation's answer is the DOMException the abort raises: its raw `code` is ABORT_ERR (20).
     assert.deepEqual(answer, invalidation === "cancel" ? { outcome: String(DOMException.ABORT_ERR), message: "This operation was aborted" }
-      : { outcome: "actions.forbidden", message: "此插件实例已停止，请重新打开" }, invalidation);
+      : { outcome: "actions.forbidden", text_key: "common.error.plugin-unavailable" }, invalidation);
     await nothingRan(f, marker, panelOf(install.install_id, project.project_id, key), invalidation);
   }
 });
@@ -694,6 +703,10 @@ test("RAC-2564 S-103 a command is an absolute path or a bare name on the platfor
     const marker = f.marker();
     const answer = await run(f, probe, "project", "run", own => opened(own, { key, title: "探针", program: { command, args: [marker] }, directory }), { project });
     await refused(f, answer, code, marker, panelOf(install.install_id, project.project_id, key), key);
+    if (key === "missing-name") {
+      assert.equal(answer.text_key, "workbench.runtime-host.error.command-missing");
+      assert.deepEqual(answer.text_args, { command });
+    }
   }
   const marker = f.marker();
   const answer = await run(f, probe, "project", "run", own => opened(own, { key: "named", program: { command: "sh", args: ["-c", `pwd -P > '${marker}.cwd'; env > '${marker}'; exec /bin/cat`] },
@@ -795,7 +808,7 @@ test("RAC-2565 S-103 a session a runtime reports or a record holds reaches the r
     // The Host's own kind of connection: a second SQLite library in this process would drop the Host's file locks when it closes.
     const db = openTestSqlite(join(f.home, "projects", "catalog.db"), { timeout: 5000 });
     try {
-      db.prepare("UPDATE plugin_terminal_panels SET host_session_id = ? WHERE panel_id = ?").run("--dangerously-bypass-approvals-and-sandbox", panelId("recorded-option"));
+      db.prepare("UPDATE terminal_panels SET host_session_id = ? WHERE panel_id = ?").run("--dangerously-bypass-approvals-and-sandbox", panelId("recorded-option"));
     } finally { db.close(); }
     assert.equal(await start("recorded-option"), "[]", "the recorded option never reaches the resume arguments");
     // A session in the format is the one it resumes.
@@ -872,6 +885,29 @@ test("C-06 S-103 a terminal's caller cannot hand it a name on C-06's list or in 
   assert.ok((env.PATH ?? "").split(":").includes("./node_modules/.bin"), "the login PATH is the person's, as they set it");
 });
 
+test("P1-05 C-06 win32 PTY PATH splits/joins with semicolon, omits Unix paths, and merges Path/PATH case-insensitively", () => {
+  const env = buildPtyEnvironment(
+    {},
+    { Path: "C:\\Windows\\System32;C:\\Tools", PATH: "c:\\tools;C:\\Extra" },
+    { platform: "win32" },
+  );
+  assert.equal(env.Path, undefined, "Path and PATH merge into a single canonical PATH key");
+  const entries = (env.PATH ?? "").split(";");
+  assert.ok(entries.includes("C:\\Windows\\System32"), "drive-letter colon is preserved on win32");
+  assert.ok(entries.includes("C:\\Tools"));
+  assert.ok(entries.includes("C:\\Extra"));
+  assert.equal(entries.filter(item => item.toLowerCase() === "c:\\tools").length, 1, "duplicate directories deduplicate case-insensitively on win32");
+  assert.ok(!entries.some(item => item.startsWith("/usr/") || item.startsWith("/bin") || item.startsWith("/opt/homebrew")), "Unix paths are omitted on win32");
+
+  const overlaid = buildPtyEnvironment(
+    { Path: "C:\\Bin;.;relative;C:\\More" },
+    { PATH: "C:\\Windows\\System32" },
+    { platform: "win32" },
+  );
+  assert.equal(overlaid.Path, undefined);
+  assert.equal(overlaid.PATH, "C:\\Bin;C:\\More", "overlay keeps only absolute win32 entries (C-06)");
+});
+
 test("RAC-2569 S-103 a terminal's record is its installation's, project's and person's: nobody else lists or closes it; one in the owner files is the project's too", { timeout: 60_000 }, async t => {
   const probe = launchProbe("launchowners"), other = launchProbe("launchownersother"), files = launchProbe("launchownersfiles", { ownerFiles: true });
   const f = await open(t, [probe, other, files]), project = await f.project("记录归属");
@@ -894,6 +930,7 @@ test("RAC-2569 S-103 a terminal's record is its installation's, project's and pe
   assert.deepEqual((await list(other)).value, [], "another installation lists nothing");
   for (const [answer, why] of [[await close(probe, stranger), "another person"], [await close(other), "another installation"]] as const) {
     assert.equal(answer.outcome, "actions.missing", `${why}: ${answer.message}`);
+    assert.equal(answer.text_key, "workbench.plugin-terminal.error.not-found", why);
     assert.deepEqual(await panelState(f, panelId), { started: false, attached: true }, `${why}: the terminal still runs`);
   }
   assert.equal((await close(probe)).outcome, "ok");
@@ -918,8 +955,8 @@ test("BTR-01 BTR-02 BTR-03 a terminal record whose arguments are damaged is refu
   const f = await open(t, [probe]), project = await f.project("终端记录损坏");
   const { folder, workspace_id } = await linkWorkspace(t, f, project);
   await grantInProject(f, project, probe);
-  // The program writes the folder it ran in to its marker and the argument after it to `<marker>.args`: a reopen runs the stored arguments.
-  const marker = f.marker(), stored = ["-c", "pwd -P > \"$0\"; printf '%s' \"$1\" > \"$0.args\"; exec /bin/cat", marker, "second argument"];
+  // The program writes the argument after it to `<marker>.args`, then the folder it ran in to its marker (the marker is the last write, so seeing it means both exist): a reopen runs the stored arguments.
+  const marker = f.marker(), stored = ["-c", "printf '%s' \"$1\" > \"$0.args\"; pwd -P > \"$0\"; exec /bin/cat", marker, "second argument"];
   const input = { key: "stored-record", title: "探针", program: { command: "sh", args: stored }, directory: { root: "workspace", workspace_id } };
   const list = () => run(f, probe, "project", "query", own => own.terminal!.list({}), { project });
   const reopen = () => run(f, probe, "project", "run", own => opened(own, input), { project });
@@ -938,10 +975,10 @@ test("BTR-01 BTR-02 BTR-03 a terminal record whose arguments are damaged is refu
   const catalogPath = await f.withCatalog({ homeDirectory: f.home }, catalog => catalog.databasePath);
   const db = openTestSqlite(catalogPath, { fileMustExist: true });
   t.after(() => db.close());
-  const replaceArgs = db.prepare("UPDATE plugin_terminal_panels SET launch_args = ? WHERE panel_id = ?");
+  const replaceArgs = db.prepare("UPDATE terminal_panels SET launch_args = ? WHERE panel_id = ?");
   const facts = () => ({
-    panels: db.prepare("SELECT * FROM plugin_terminal_panels ORDER BY panel_id").all(),
-    aliases: db.prepare("SELECT * FROM plugin_terminal_panel_aliases ORDER BY panel_id").all(),
+    panels: db.prepare("SELECT * FROM terminal_panels ORDER BY panel_id").all(),
+    aliases: db.prepare("SELECT * FROM terminal_panel_aliases ORDER BY panel_id").all(),
     events: db.prepare("SELECT * FROM project_events WHERE project_id = ? AND type IN ('project.terminal_opened', 'project.terminal_closed') ORDER BY event_id").all(project.project_id),
   });
   const original = facts();
@@ -951,7 +988,7 @@ test("BTR-01 BTR-02 BTR-03 a terminal record whose arguments are damaged is refu
     assert.equal(replaceArgs.run(damaged, panelId).changes, 1);
     const corrupted = facts();
     for (const [answer, why] of [[await list(), "list"], [await reopen(), "reopen"]] as const)
-      assert.deepEqual({ outcome: answer.outcome, message: answer.message }, { outcome: "actions.execution_failed", message: "终端面板的启动参数记录无效" }, `${why} refuses ${damaged}`);
+      assert.deepEqual({ outcome: answer.outcome, text_key: answer.text_key }, { outcome: "actions.execution_failed", text_key: "common.error.internal" }, `${why} refuses ${damaged}`);
     assert.deepEqual(facts(), corrupted, `refusing ${damaged} leaves the panel, its aliases and the project's terminal events as they are`);
     await nothingRan(f, marker, panelId, `refusing ${damaged}`);
   }
@@ -991,10 +1028,10 @@ test("TERM-CATALOG-01 TERM-CATALOG-02 TERM-CATALOG-03 terminal list hides a real
     // The real cached owner performs its schema/lease checks first; unrelated directory reads remain usable.
     const column = damagedColumn, db = openTestSqlite(catalog.databasePath);
     try {
-      db.exec(`ALTER TABLE plugin_terminal_panels RENAME COLUMN ${column} TO ${column}_hidden`);
+      db.exec(`ALTER TABLE terminal_panels RENAME COLUMN ${column} TO ${column}_hidden`);
       // commit may wait for its turn; keep the fault until the entire callback settles.
       try { return await read(catalog); }
-      finally { db.exec(`ALTER TABLE plugin_terminal_panels RENAME COLUMN ${column}_hidden TO ${column}`); }
+      finally { db.exec(`ALTER TABLE terminal_panels RENAME COLUMN ${column}_hidden TO ${column}`); }
     } finally { db.close(); }
   }));
   let observed: unknown;
@@ -1009,7 +1046,12 @@ test("TERM-CATALOG-01 TERM-CATALOG-02 TERM-CATALOG-03 terminal list hides a real
   }, { project });
   assert.equal(failed.outcome, "actions.unavailable", failed.message);
   assert.ok(observed instanceof ActionError, "the plugin sees the availability error, not SQLite");
-  assert.equal(observed.message, "项目目录暂时读不到");
+  const catalogWords = "workbench.chooser.can-t-read-project-list-right-now";
+  assert.equal(failed.text_key, catalogWords);
+  assert.equal(observed.code, "actions.unavailable");
+  assert.equal(observed.text_key, catalogWords);
+  assert.equal(observed.text_args, undefined);
+  assert.match(observed.message, /^[\x20-\x7E]+$/u);
   assert.equal(observed.details, undefined); assert.equal(observed.cause, undefined);
   assert.doesNotMatch(JSON.stringify(observed) + observed.message, /catalog\.db|actor_id|SQLITE|home-runtime-|\/(?:Users|private|var)\//u);
   assert.equal(logged.length, 1);
@@ -1020,15 +1062,21 @@ test("TERM-CATALOG-01 TERM-CATALOG-02 TERM-CATALOG-03 terminal list hides a real
   assert.doesNotMatch(JSON.stringify(warning), /catalog\.db|actor_id|home-runtime-|\/(?:Users|private|var)\//u);
   // D0256: the same catalog failure in command paths is projected identically, before a process/record effect.
   for (const method of ["open", "close"] as const) {
+    let commandError: unknown;
     const denied = await run(f, probe, "project", "run", async own => {
       damagedColumn = "panel_id";
       const stopCapturing = captureHostLog(logged);
       try { return method === "open" ? await own.terminal!.open({ ...launch(f, "kept", marker, { root: "workspace", workspace_id }), directory: { root: "workspace", workspace_id }, subject: "kept-subject" })
         : await own.terminal!.close({ key: "kept" }); }
+      catch (error) { commandError = error; throw error; }
       finally { damagedColumn = undefined; stopCapturing(); }
     }, { project });
     assert.equal(denied.outcome, "actions.unavailable", method + ": " + denied.message);
-    assert.equal(denied.message, "项目目录暂时读不到");
+    assert.equal(denied.text_key, catalogWords);
+    assert.ok(commandError instanceof ActionError);
+    assert.equal(commandError.message, observed.message);
+    assert.equal(commandError.text_args, undefined);
+    assert.doesNotMatch(JSON.stringify(commandError) + commandError.message, /SQLITE|panel_id|catalog\.db|未装配|尚未配置/);
     assert.doesNotMatch(JSON.stringify(denied), /SQLITE|panel_id|catalog\.db|未装配|尚未配置/);
     assert.deepEqual(await snapshot(), records, method + " leaves the terminal record unchanged");
     assert.deepEqual(await panelState(f, panelId), { started: false, attached: true }, method + " leaves the existing process running");
@@ -1039,6 +1087,9 @@ test("TERM-CATALOG-01 TERM-CATALOG-02 TERM-CATALOG-03 terminal list hides a real
   assert.deepEqual(await panelState(f, panelId), { started: false, attached: true }, "the existing process still runs");
   assert.equal(await ranIn(marker), folder);
   // D0256: a real catalog refusal rendered by the real workbench helper is readable to the person, without internal/old terms.
+  const { status, body } = localizeActionErrorResponse(observed, "zh");
+  assert.equal(status, 503);
+  assert.equal(body.text_key, catalogWords);
   const chrome = locateTestChrome(); assert.ok(chrome, "TERM-CATALOG visible negative needs the dedicated browser");
   const browser = await ChromeHarness.start(join(f.home, "catalog-visible-browser"), { executable: chrome });
   try {
@@ -1046,9 +1097,10 @@ test("TERM-CATALOG-01 TERM-CATALOG-02 TERM-CATALOG-03 terminal list hides a real
     await page.command("Page.navigate", { url: f.origin + "/projects/" + project.project_id + "/" });
     await page.wait("Boolean(globalThis.molisWorkRequest?.show)");
     await page.evaluate(`(() => { const notice = document.createElement('p'); notice.id = 'terminal-catalog-error'; document.body.append(notice);
-      molisWorkRequest.show(notice, Object.assign(new Error(${JSON.stringify(failed.message)}), { code: ${JSON.stringify(failed.outcome)} })); })()`);
+      molisWorkRequest.show(notice, Object.assign(new Error(${JSON.stringify(body.error)}), { code: ${JSON.stringify(body.code)} })); })()`);
     const visible = await page.evaluate<string>("document.getElementById('terminal-catalog-error').innerText");
-    assert.equal(visible, "项目目录暂时读不到");
+    assert.equal(visible, workbenchPlatformText.pack("zh")!.messages[catalogWords]);
+    assert.notEqual(visible, observed.message);
     assert.doesNotMatch(visible, /catalog|workspace|board|尚未配置|未装配|SQLITE|actor_id|\/(?:Users|private|var)\//iu);
   } finally { await browser.close(); }
 });
@@ -1066,7 +1118,7 @@ test("TERM-CATALOG-04 terminal list preserves ActionError identity and refuses a
     if (held) { held.entered.resolve(); await held.release.promise; if (held.error) throw held.error; }
     return f.withCatalog(options, read);
   });
-  const sentinel = new ActionError("actions.conflict", "controlled catalog refusal", { kind: "conflict" });
+  const sentinel = new ActionError("actions.conflict", "controlled catalog refusal", { text_key: "", kind: "conflict" });
   let observed: unknown;
   const rejected = await run(f, probe, "project", "query", async own => {
     fault = sentinel;
@@ -1092,15 +1144,25 @@ test("TERM-CATALOG-04 terminal list preserves ActionError identity and refuses a
       held.release.resolve();
       const answer = await pending; await invalidated; await finished.promise;
       const expected = invalidation === "cancel" ? { outcome: String(DOMException.ABORT_ERR), message: "This operation was aborted" }
-        : { outcome: "actions.forbidden", message: "此插件实例已停止，请重新打开" };
+        : { outcome: "actions.forbidden", text_key: "common.error.plugin-unavailable" };
       // A regrant re-registers the probe's own actions, and the kernel checks a query's registration before handing back its result:
       // the probe's answer (which carries the service's refusal) is itself refused. The service's own refusal is checked below.
-      const answered = invalidation === "cancel" ? expected : { outcome: "actions.provider_changed", message: "能力已重新加载，不能继续原副作用" };
-      assert.deepEqual(answer, answered, invalidation);
+      if (invalidation === "cancel") assert.deepEqual(answer, expected, invalidation);
+      else {
+        const { message, ...refusal } = answer;
+        assert.ok(message);
+        assert.deepEqual(refusal, { outcome: "actions.provider_changed", text_key: "workbench.kernel.error.action-reloaded" }, invalidation);
+      }
       assert.ok(observed instanceof Error && "code" in observed);
       assert.equal(String(observed.code), expected.outcome, "the service itself refuses; the kernel did not merely hide a list result");
-      assert.equal(observed.message, expected.message); assert.equal(value, undefined, "neither rows nor an empty list escaped");
-      if (invalidation === "cancel") assert.strictEqual(observed, controller.signal.reason, "the original cancellation wins even if the read fails");
+      assert.equal(value, undefined, "neither rows nor an empty list escaped");
+      if (invalidation === "cancel") {
+        assert.equal(observed.message, expected.message);
+        assert.strictEqual(observed, controller.signal.reason, "the original cancellation wins even if the read fails");
+      } else {
+        assert.ok(observed instanceof ActionError);
+        assert.equal(observed.text_key, expected.text_key);
+      }
       await f.withCatalog({ homeDirectory: f.home }, catalog => assert.deepEqual(catalog.terminalPanels.listIds(project.project_id), []));
     } finally { held.release.resolve(); gate = undefined; }
   }

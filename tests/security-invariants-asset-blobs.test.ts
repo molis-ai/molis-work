@@ -1,6 +1,7 @@
 // S-asset-bytes (batch 111-1): a fixed asset's bytes are written once, and from another space they are read only where they were published.
 // Every case runs in its own isolated Home.
 import assert from "node:assert/strict";
+import { createHash, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -9,7 +10,10 @@ import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
 import { forgetHomeProject, openAssetBlobStore, releaseHeldHomeSqlite, ASSET_BLOBS_HOME_TABLES, type AssetBlobInput } from "@molis-ai/molis-work-storage";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { createHomeSnapshot, createMolisWorkLocalHost, openAssetBlob, restoreHomeSnapshot, type HomeSnapshotManifest } from "@molis-ai/molis-work-app-local-host";
+import { createHomeSnapshot, createMolisWorkLocalHost, openAssetBlob, openLibraryOriginal, openVersionBody, restoreHomeSnapshot, type HomeSnapshotManifest } from "@molis-ai/molis-work-app-local-host";
+import { ARTIFACT_PRODUCER, ArtifactsModule, createArtifactsSchema, libraryBodyOf, libraryBytesBodyOf, libraryOriginalAsset, type ArtifactsSqliteDatabase } from "@molis-ai/molis-work-module-artifacts";
+import { IMPORTED_DOCUMENT_TYPE } from "@molis-ai/molis-work-contracts/modules/artifacts";
+import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { PERSONAL_SPACE_PROJECT_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability, permissionSubjectOf, type CallPrincipal, type PermissionScope } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { PluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
@@ -50,8 +54,8 @@ test("S-asset-bytes AST-01 a kept asset never changes: the same bytes are the sa
   const { keep, store, fileOf } = await rig(t);
   const first = await keep(V1, "第一版");
   assert.deepEqual(await keep(V1, "第一版"), first, "written again, it is the one kept the first time");
-  await assert.rejects(keep(V1, "改过的内容"), { code: "storage.asset.immutable" });
-  await assert.rejects(keep(V1, "第一版", { owner: OTHER }), { code: "storage.asset.foreign" });
+  await assert.rejects(keep(V1, "改过的内容"), { code: "storage.asset.immutable", text_key: "workbench.storage.error.fixed-version" });
+  await assert.rejects(keep(V1, "第一版", { owner: OTHER }), { code: "storage.asset.foreign", text_key: "common.error.forbidden" });
   await assert.rejects(keep(V1, "第一版", { object_id: "page-2" }), { code: "storage.asset.foreign" });
   await assert.rejects(keep(V1, "第一版", { partition_id: "project-a" }), { code: "storage.asset.foreign" }, "never answered as if it were kept in the other space");
   await assert.rejects(keep(V1, "第一版", { media_type: "image/png" }), { code: "storage.asset.immutable" });
@@ -145,18 +149,18 @@ test("S-asset-bytes AST-05 changed, missing or linked files are reported, never 
   await keep(V1, "原文");
   await writeFile(fileOf(V1), "被改");
   await assert.rejects(read(caller, V1), { code: "storage.asset.damaged" });
-  assert.throws(() => store.bytesSync(V1), { code: "storage.asset.damaged" });
+  assert.throws(() => store.bytesSync(V1), { code: "storage.asset.damaged", text_key: "workbench.storage.error.asset-damaged" });
   await rm(fileOf(V1));
   assert.equal(store.record(V1)?.local, false);
   await assert.rejects(read(caller, V1), { code: "storage.asset.not_local" });
-  assert.throws(() => store.bytesSync(V1), { code: "storage.asset.not_local" });
+  assert.throws(() => store.bytesSync(V1), { code: "storage.asset.not_local", text_key: "workbench.storage.error.asset-not-local" });
   assert.equal((await keep(V1, "原文")).local, true, "the same write puts the file back");
   const outside = join(home, "outside");
   await writeFile(outside, "原文");
   await rm(fileOf(V1));
   await symlink(outside, fileOf(V1));
   await assert.rejects(read(caller, V1), { code: "storage.asset.foreign" });
-  assert.throws(() => store.bytesSync(V1), { code: "storage.asset.foreign" });
+  assert.throws(() => store.bytesSync(V1), { code: "storage.asset.foreign", text_key: "workbench.storage.error.linked-file" });
   await mkdir(join(home, "elsewhere"));
   await symlink(join(home, "elsewhere"), join(home, "blobs", V2.slice(0, 2)));
   await assert.rejects(keep(V2, "写到别处"), { code: "storage.asset.foreign" });
@@ -237,4 +241,106 @@ test("S-asset-bytes AST-08 a Home snapshot carries assets after the libraries th
   assert.equal(restored.record(V2), null, "what came after the snapshot is gone with its bytes");
   assert.equal(existsSync(join(home, "blobs", V2.slice(0, 2), V2)), false);
   releaseHeldHomeSqlite(home);
+});
+
+// Batch 111-3b: a version the 成果库 keeps itself names its own body, and only that body is ever handed out as it.
+test("S-asset-bytes AST-10 a 成果库 row whose content_ref names a plugin's asset is refused at registration", async t => {
+  const { keep } = await rig(t), forged = await keep(V1, "插件自己的正文");
+  const db = openTestSqlite(":memory:");
+  t.after(() => db.close());
+  db.exec("CREATE TABLE project_root (project_id TEXT PRIMARY KEY); INSERT INTO project_root VALUES ('project-a'); CREATE TABLE events (seq INTEGER PRIMARY KEY AUTOINCREMENT);");
+  createArtifactsSchema(db as unknown as ArtifactsSqliteDatabase);
+  const library = new ArtifactsModule({ db: db as unknown as ArtifactsSqliteDatabase, appendEvent: () => Number(db.prepare("INSERT INTO events DEFAULT VALUES").run().lastInsertRowid), eventCursor: () => 0 });
+  const register = (version_uuid: string | undefined) => library.commands.registerVersion({ project_id: "project-a", actor_id: "person", artifact_id: "imported", version: 1,
+    artifact_type_id: IMPORTED_DOCUMENT_TYPE, schema_version: 1, producer: ARTIFACT_PRODUCER, ...(version_uuid ? { version_uuid } : {}),
+    content: { kind: "reference", content_ref: V1, digest: `sha256:${forged.sha256}`, size_bytes: forged.size },
+    origin: { kind: "imported", file_name: "a.md" }, title: "A", media_type: "text/markdown" });
+  for (const version of [V2, undefined]) assert.throws(() => register(version), { code: "artifacts.artifact.content_invalid", text_key: "common.error.invalid" });
+  assert.deepEqual(library.query.listArtifacts("project-a"), [], "nothing points at the plugin's bytes");
+});
+
+test("S-asset-bytes AST-11 a library-kept body is handed out only from the 成果库's own asset of that row: another owner, object, partition, type or content reads as unavailable", async t => {
+  const { home, store: blobs, permissions } = await rig(t), ports = { homeDirectory: home, permissions: () => permissions };
+  // The person reads their own from any space, so a body put in another partition would open but for the 成果库's own check.
+  const person = inSpace("project-a", HUMAN);
+  const row = (version_uuid: string, payload: unknown) => {
+    const body = libraryBodyOf({ project_id: "project-a", version_uuid, artifact_id: "imported" }, payload);
+    return { body, record: { project_id: "project-a", artifact_id: "imported", version_uuid, content_kind: "reference" as const, content_ref: body.content.content_ref, content_digest: body.content.digest, media_type: "text/markdown" } };
+  };
+  const cases: Array<[string, Partial<AssetBlobInput>]> = [["another owner", { owner: PAGES }], ["another object", { object_id: "another-line" }],
+    ["another partition", { partition_id: "project-b" }], ["another type", { media_type: "text/plain" }], ["other content", { content: text("{\"content\":\"改过的\"}") }]];
+  for (const [what, change] of cases) {
+    const { body, record } = row(randomUUID(), { content: what });
+    await blobs.put({ ...body.asset, ...change });
+    assert.throws(() => openVersionBody(ports, person, record), { code: "actions.subject_unavailable", text_key: "workbench.artifacts.error.version-unavailable" }, what);
+  }
+  const missing = row(randomUUID(), { content: "还没写入" });
+  assert.throws(() => openVersionBody(ports, person, missing.record), { code: "actions.subject_unavailable" }, "a body not kept yet");
+  const { body, record } = row(randomUUID(), { content: "成果库自己的正文" });
+  await blobs.put(body.asset);
+  assert.deepEqual(JSON.parse(new TextDecoder().decode(await openVersionBody(ports, person, record).bytes())), { content: "成果库自己的正文" });
+  assert.throws(() => openVersionBody(ports, inSpace("project-b", ASSISTANT), record), REFUSED, "and only to a caller the permission service lets read it (C-11)");
+});
+
+test("S-asset-bytes AST-14 a body restored as bytes is handed out only from the 成果库's own asset of that row, of the row's own media type: another owner, object, partition, type or content reads as unavailable", async t => {
+  const { home, store: blobs, permissions } = await rig(t), ports = { homeDirectory: home, permissions: () => permissions };
+  const person = inSpace("project-a", HUMAN), picture = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
+  // A picture an owner kept, restored from a bundle: the 成果库 keeps its bytes, of the row's media type, under the body's UUID.
+  const row = (version_uuid: string, bytes: Uint8Array) => {
+    const body = libraryBytesBodyOf({ project_id: "project-a", version_uuid, artifact_id: "picture", media_type: "image/png" }, bytes);
+    return { body, record: { project_id: "project-a", artifact_id: "picture", version_uuid, content_kind: "reference" as const, content_ref: body.content.content_ref, content_digest: body.content.digest, media_type: "image/png" } };
+  };
+  const cases: Array<[string, Partial<AssetBlobInput>]> = [["another owner", { owner: PAGES }], ["another object", { object_id: "another-line" }],
+    ["another partition", { partition_id: "project-b" }], ["another type", { media_type: "image/jpeg" }], ["other content", { content: Uint8Array.from([9, 9, 9]) }]];
+  for (const [what, change] of cases) {
+    const { body, record } = row(randomUUID(), picture);
+    await blobs.put({ ...body.asset, ...change });
+    assert.throws(() => openVersionBody(ports, person, record), { code: "actions.subject_unavailable", text_key: "workbench.artifacts.error.version-unavailable" }, what);
+  }
+  const { body, record } = row(randomUUID(), picture);
+  await blobs.put(body.asset);
+  assert.throws(() => openVersionBody(ports, person, { ...record, content_digest: `sha256:${"0".repeat(64)}` }), { code: "actions.subject_unavailable" }, "a row that records other bytes");
+  const handle = openVersionBody(ports, person, record);
+  assert.equal(handle.info.media_type, "image/png");
+  assert.deepEqual(new Uint8Array(await handle.bytes()), picture);
+  assert.throws(() => openVersionBody(ports, inSpace("project-b", ASSISTANT), record), REFUSED, "and only to a caller the permission service lets read it (C-11)");
+});
+
+test("S-asset-bytes AST-12 an imported original over 6 MB is handed out only from the 成果库's own asset its body names: another owner, object, partition, type, digest or size reads as unavailable", async t => {
+  const { home, store: blobs, permissions } = await rig(t), ports = { homeDirectory: home, permissions: () => permissions };
+  const person = inSpace("project-a", HUMAN), bytes = text("原件的字节"), sha256 = (value: Uint8Array) => createHash("sha256").update(value).digest("hex");
+  // The row is library-kept; what the body says of the original is its media type, digest and size, and the asset UUID follows from the version.
+  const row = (version_uuid = randomUUID()) => ({ project_id: "project-a", artifact_id: "imported", version_uuid, content_kind: "reference" as const,
+    content_ref: libraryBodyOf({ project_id: "project-a", version_uuid, artifact_id: "imported" }, {}).content.content_ref });
+  const named = { mime: "application/pdf", sha256: sha256(bytes), size_bytes: bytes.length };
+  const cases: Array<[string, Partial<AssetBlobInput>, Partial<typeof named>]> = [["another owner", { owner: PAGES }, {}], ["another object", { object_id: "another-line" }, {}],
+    ["another partition", { partition_id: "project-b" }, {}], ["another type", { media_type: "text/plain" }, {}], ["other bytes", { content: text("别的字节") }, {}],
+    ["another size", {}, { size_bytes: bytes.length + 1 }]];
+  for (const [what, change, says] of cases) {
+    const record = row();
+    await blobs.put({ ...libraryOriginalAsset(record, named.mime), content: bytes, ...change });
+    assert.throws(() => openLibraryOriginal(ports, person, record, { ...named, ...says }), { code: "actions.subject_unavailable", text_key: "workbench.artifacts.error.version-unavailable" }, what);
+  }
+  assert.throws(() => openLibraryOriginal(ports, person, row(), named), { code: "actions.subject_unavailable" }, "an original not kept yet");
+  const record = row();
+  await blobs.put({ ...libraryOriginalAsset(record, named.mime), content: bytes });
+  const owned = { ...record, content_ref: record.version_uuid };
+  assert.throws(() => openLibraryOriginal(ports, person, owned, named), { code: "actions.subject_unavailable" }, "a row that is not library-kept names no original of the 成果库's");
+  assert.deepEqual(Buffer.from(await openLibraryOriginal(ports, person, record, named).bytes()), Buffer.from(bytes));
+  assert.throws(() => openLibraryOriginal(ports, inSpace("project-b", ASSISTANT), record, named), REFUSED, "and only to a caller the permission service lets read it (C-11)");
+});
+
+test("S-asset-bytes AST-13 deleting a project takes the 成果库's bodies and originals of its versions, and leaves another project's", async t => {
+  const { home, store: blobs, fileOf } = await rig(t);
+  const kept = async (project_id: string) => {
+    const version = { project_id, version_uuid: randomUUID(), artifact_id: "imported" }, body = libraryBodyOf(version, { content: project_id });
+    const original = libraryOriginalAsset(version, "application/pdf");
+    await blobs.put(body.asset);
+    await blobs.put({ ...original, content: text(`${project_id} 的原件`) });
+    return [body.asset.asset_uuid, original.asset_uuid];
+  };
+  const gone = await kept("project-a"), stays = await kept("project-b");
+  forgetHomeProject(home, ASSET_BLOBS_HOME_TABLES, "project-a");
+  assert.deepEqual(gone.map(uuid => [blobs.record(uuid), existsSync(fileOf(uuid))]), [[null, false], [null, false]]);
+  assert.deepEqual(stays.map(uuid => blobs.record(uuid)?.local), [true, true]);
 });

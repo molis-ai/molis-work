@@ -123,7 +123,7 @@ test("S-49 WLHR-01 WLHR-02: only the page gets the original proposal and only th
       return receipt;
     });
   }
-  queue.cancel("cancelled", "The original run stopped");
+  queue.cancel("cancelled", { code: "actions.cancelled", text_key: "common.workspaces.cancelled" });
   const projectRoute = `/projects/${project.project_id}`, route = projectRoute + "/api/mainline/tasks";
   const attention = projectRoute + "/api/attention";
   const summary = await home.web.get<{ tasks: BackgroundTasksReadResult }>(attention);
@@ -207,7 +207,7 @@ test("WLN-39 background.tasks.read lists the project's task providers through th
   assert.equal(plugin.state.calls.length, before, "a provider that is off is not called");
 
   // A provider that fails is an issue by its code; what it says in its error stays out.
-  plugin.state.answer = () => { throw new ActionError("homebg.broken", "secret detail the provider wrote"); };
+  plugin.state.answer = () => { throw new ActionError("homebg.broken", "secret detail the provider wrote", { text_key: "" }); };
   const failed = await client.invoke(person(a.project_id), mainlineActions.tasks, {});
   assert.deepEqual(failed.tasks, []);
   assert.deepEqual(failed.issues.map(issue => [issue.source.capability_id, issue.code]), [["homebg.tasks", "homebg.broken"]]);
@@ -267,7 +267,7 @@ test("WLN-39, WLN-34 background.tasks.command asks the provider again and runs o
   assert.equal(plugin.state.stops.length, before);
 
   // The provider's own failure comes back as it is, with nothing retried.
-  plugin.state.stop = async () => { throw new ActionError("homebg.stop_refused", "这个任务停不下来"); };
+  plugin.state.stop = async () => { throw new ActionError("homebg.stop_refused", "这个任务停不下来", { text_key: "" }); };
   await assert.rejects(client.invoke(me, mainlineActions.command, request(j1)), code("homebg.stop_refused"));
   assert.equal(plugin.state.stops.length, before + 1, "called once");
 });
@@ -297,7 +297,13 @@ test("WLN-10, PWA-135 background.tasks.decide answers exactly what the task stil
 
   const refused = async (input: unknown, expected: string, why: string, caller = me) => {
     const before = plugin.state.answers.length;
-    await assert.rejects(client.invoke(caller, mainlineActions.decide, input as never), code(expected), why);
+    await assert.rejects(client.invoke(caller, mainlineActions.decide, input as never), error => {
+      assert.ok(error instanceof ActionError);
+      assert.equal(error.code, expected);
+      if (expected === "mainline.decision_changed") assert.equal(error.text_key, "workbench.mainline.error.decision-changed");
+      if (expected === "mainline.note_invalid") assert.equal(error.text_key, "workbench.mainline.error.revision-note");
+      return true;
+    }, why);
     assert.equal(plugin.state.answers.length, before, `${why}: nothing was called`);
   };
   await refused(ask("q2", "reject"), "mainline.decision_changed", "an answer the question does not offer");

@@ -10,7 +10,6 @@ import type { PluginActionClient, PluginDatabase, PluginHostServices, PluginPriv
 import { projectSettingsCapabilities } from "@molis-ai/molis-work-contracts/modules/projects";
 import { agentHostCapabilities as agent } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { CODING_DATABASE, CodingSessionStore, createCodingPlugin, type CodingBeforeEffect } from "@molis-ai/molis-work-plugin-coding";
-import { pageText } from "./fixtures/page-text.js";
 import { codingSdkRuntime } from "./fixtures/coding-sdk-runtime.js";
 import { codingSessions, noEffect } from "./fixtures/coding-sessions.js";
 import { codingFixtureRoutes } from "./fixtures/coding-surface.js";
@@ -25,7 +24,7 @@ import { memoryPluginDatabase } from "./fixtures/plugin-database.js";
 
 const P = DEMO_PROJECT_ID, AT = "2026-10-21T00:00:00Z";
 /** The refusal a revoked call gets from its own `beforeEffect()`. */
-const revoked: CodingBeforeEffect = async () => { throw new ActionError("actions.forbidden", "the original call was revoked"); };
+const revoked: CodingBeforeEffect = async () => { throw new ActionError("actions.forbidden", "the original call was revoked", { text_key: "" }); };
 type PlanDraft = Parameters<CodingSessionStore["savePlan"]>[4];
 const draft = (revision: number, title = "计划"): PlanDraft => ({
   revision, content: { title, steps: [{ title: "读", acceptance: "读完" }], blockers: "", change_reason: "" },
@@ -41,13 +40,13 @@ function snapshot(sessions: CodingSessionStore, ids: readonly string[]): string 
 test("W5-01-CODING-15 every write of the session store waits for the call and writes nothing when the call is refused, over the Host's real service", async () => {
   const directory = await mkdtemp(join(tmpdir(), "coding-session-effect-")), sessions = codingSessions(directory, P);
   try {
-    for (const id of ["s1", "s2"]) await sessions.create(noEffect, { project_id: P, session_id: id, title: "新会话", untitled: true, runtime_id: "prologue", at: "2026-10-20T00:00:00Z" });
+    for (const id of ["s1", "s2"]) await sessions.create(noEffect, { project_id: P, session_id: id, title: "", untitled: true, runtime_id: "prologue", at: "2026-10-20T00:00:00Z" });
     await sessions.savePlan(noEffect, P, "s1", 0, draft(1));
     const writes: ReadonlyArray<readonly [string, (beforeEffect: CodingBeforeEffect) => Promise<unknown>]> = [
       ["create", be => sessions.create(be, { project_id: P, session_id: "s3", title: "第三条", runtime_id: "prologue", at: AT })],
       ["setState", be => sessions.setState(be, P, "s1", "waiting-approval", AT)],
       ["setObservedState", be => sessions.setObservedState(be, P, "s1", "done")],
-      ["roundStarted", be => sessions.roundStarted(be, P, "s1", AT, { from: "新会话", to: "按首句命名" })],
+      ["roundStarted", be => sessions.roundStarted(be, P, "s1", AT, "按首句命名")],
       ["rename", be => sessions.rename(be, P, "s1", "改名", AT)],
       ["archive", be => sessions.archive(be, P, "s2", AT)],
       ["setGoal", be => sessions.setGoal(be, P, "s1", "g1", AT)],
@@ -71,21 +70,21 @@ test("W5-01-CODING-15 every write of the session store waits for the call and wr
 test("W5-01-CODING-16 a write that touches several rows is one transaction, and a refused or failed one leaves none of it", async () => {
   const database = memoryPluginDatabase(CODING_DATABASE.schema, [P]), sessions = new CodingSessionStore(database);
   try {
-    await sessions.create(noEffect, { project_id: P, session_id: "s1", title: "新会话", untitled: true, runtime_id: "prologue", at: "2026-10-20T00:00:00Z" });
+    await sessions.create(noEffect, { project_id: P, session_id: "s1", title: "", untitled: true, runtime_id: "prologue", at: "2026-10-20T00:00:00Z" });
     const created = database.committed();
     // The round's name and its running state are one write: the directory never shows the new name beside the old state.
-    await sessions.roundStarted(noEffect, P, "s1", AT, { from: "新会话", to: "按首句命名" });
+    await sessions.roundStarted(noEffect, P, "s1", AT, "按首句命名");
     assert.equal(database.committed(), created + 1, "a round's name and state were two transactions");
     assert.deepEqual([sessions.get(P, "s1").title, sessions.get(P, "s1").state], ["按首句命名", "running"]);
     await sessions.savePlan(noEffect, P, "s1", 0, draft(1));
     assert.equal(database.committed(), created + 2, "a plan and its session check were two transactions");
     // Refused before the body: nothing ran, nothing changed.
     const refused = database.committed();
-    await assert.rejects(sessions.roundStarted(revoked, P, "s1", "2026-10-22T00:00:00Z", { from: "按首句命名", to: "不该出现" }), { code: "actions.forbidden" });
+    await assert.rejects(sessions.roundStarted(revoked, P, "s1", "2026-10-22T00:00:00Z", "不该出现"), { code: "actions.forbidden" });
     assert.equal(database.committed(), refused, "the body ran for a refused call");
     // Failed inside the body: rolled back, the earlier plan is untouched.
     await assert.rejects(sessions.savePlan(noEffect, P, "s1", 0, draft(1, "另一页面的修改")), {
-      code: "coding.plan_conflict", message: pageText("zh", "coding")("coding.server.plan-changed-view"),
+      code: "coding.plan_conflict", kind: "conflict", text_key: "coding.server.plan-changed-view",
     });
     assert.equal(sessions.plan(P, "s1")?.content.title, "计划");
     assert.deepEqual([sessions.get(P, "s1").title, sessions.get(P, "s1").updated_at], ["按首句命名", AT]);
@@ -96,7 +95,7 @@ test("W5-01-CODING-17 Coding builds its store from the service the platform lend
   const definition = createCodingPlugin();
   // A Host that lends no library: the plugin says so in words and does not start.
   const without = startContext({});
-  await assert.rejects(definition.start(without), /services\.database/);
+  await assert.rejects(definition.start(without), /Coding requires a database to store sessions/);
   // With the real service (the Host lends Coding no port of its own since C2): it starts, and the session a route
   // makes is in Coding's own library in the partition, which a second client of the same file reads back.
   const fixture = await codingSdkRuntime(t);
@@ -123,7 +122,7 @@ function routesOver(services: { agent?: Pick<PluginActionClient, "invoke"> }) {
   installHostUiText();
   const database = memoryPluginDatabase(CODING_DATABASE.schema, ["board"]);
   const hooks = { onWrite: () => {} };
-  const watched: PluginDatabase = { ...database, transaction: (beforeEffect, write) => { hooks.onWrite(); return database.transaction(beforeEffect, write); } };
+  const watched: PluginDatabase = { ...database, transaction: (write, options) => { hooks.onWrite(); return database.transaction(write, options); } };
   const sessions = new CodingSessionStore(watched);
   // The fixture redeems Coding's own actions; the Agent Host's (R8) answer from `agent`, and one the test does not give answers nothing.
   const agentHost = services.agent ?? { invoke: async (definition: { capability_id: string }) => { throw new Error(`unexpected action ${definition.capability_id}`); } };
@@ -141,7 +140,7 @@ function routesOver(services: { agent?: Pick<PluginActionClient, "invoke"> }) {
 function callControl() {
   const controller = new AbortController();
   let valid = true;
-  const current = () => { controller.signal.throwIfAborted(); if (!valid) throw new ActionError("actions.forbidden", "original invocation revoked"); };
+  const current = () => { controller.signal.throwIfAborted(); if (!valid) throw new ActionError("actions.forbidden", "original invocation revoked", { text_key: "" }); };
   return { execution: { signal: controller.signal, beforeEffect: async () => { current(); }, assert_authority_current: current },
     stop: (how: "cancel" | "revoke") => { if (how === "cancel") controller.abort(); else valid = false; } };
 }
@@ -256,7 +255,7 @@ test("RAC-189 Coding message cancel and background stop keep the request fence t
   for (const [path, method] of [["messages/m1/cancel", "cancel"], ["background/t1/stop", "stop"]]) {
     seen.length = 0;
     let checks = 0;
-    const refused = await dispatch(path!, async () => { if (++checks > 1) throw new ActionError("actions.forbidden", "request withdrawn after entry"); });
+    const refused = await dispatch(path!, async () => { if (++checks > 1) throw new ActionError("actions.forbidden", "request withdrawn after entry", { text_key: "" }); });
     assert.equal(refused?.status, 403, JSON.stringify(refused));
     assert.equal((refused?.body as { code?: string }).code, "actions.forbidden");
     assert.ok(checks > 1, "the request was checked again after entering the route");
@@ -266,7 +265,7 @@ test("RAC-189 Coding message cancel and background stop keep the request fence t
     assert.deepEqual(seen, [method], "the real Host handler reaches the Runtime for a current request");
     seen.length = 0;
     const aborted = new AbortController(); checks = 0;
-    const cancelled = await dispatch(path!, async () => { if (++checks > 1) aborted.abort(new ActionError("actions.forbidden", "request aborted")); }, aborted.signal);
+    const cancelled = await dispatch(path!, async () => { if (++checks > 1) aborted.abort(new ActionError("actions.forbidden", "request aborted", { text_key: "" })); }, aborted.signal);
     assert.equal(cancelled?.status, 403, JSON.stringify(cancelled));
     assert.equal((cancelled?.body as { code?: string }).code, "actions.forbidden");
     assert.deepEqual(seen, [], "request cancellation still reaches the action's effect boundary");
@@ -320,18 +319,18 @@ test("Coding archive through the person's entry refuses a repeat; only a change 
     return runtimes.invoke(definition as never, input as never);
   } } });
   const update = (sessionId: string, archive: boolean) => h.call("coding.update-session", { method: "PATCH", params: { sessionId }, body: { archive }, execution: callControl().execution });
-  const refusedWith = (response: Awaited<ReturnType<typeof update>>, message: string) => {
+  const refusedWith = (response: Awaited<ReturnType<typeof update>>, textKey: string) => {
     assert.ok(response.status >= 400, JSON.stringify(response.body));
     assert.equal((response.body as { code?: string }).code, "coding.session_unknown", JSON.stringify(response.body));
-    assert.match(JSON.stringify(response.body), new RegExp(message));
+    assert.equal((response.body as { text_key?: string }).text_key, textKey);
   };
   try {
     // A session with no execution session: archive once, then the same request again is refused, not a silent success.
     await h.sessions.create(noEffect, { project_id: "board", session_id: "plain", title: "没有执行会话", runtime_id: "prologue", at: AT });
     { const first = await update("plain", true); assert.equal(first.status, 200, JSON.stringify(first.body)); }
-    refusedWith(await update("plain", true), "会话已归档");
+    refusedWith(await update("plain", true), "coding.error.already-archived");
     assert.equal((await update("plain", false)).status, 200);
-    refusedWith(await update("plain", false), "会话没有归档");
+    refusedWith(await update("plain", false), "coding.error.not-archived");
 
     // A change left half done: the execution session is archived, the business record is not. The same request finishes it.
     await h.sessions.create(noEffect, { project_id: "board", session_id: "bound", title: "有执行会话", runtime_id: "prologue", at: AT });
@@ -340,7 +339,7 @@ test("Coding archive through the person's entry refuses a repeat; only a change 
     assert.equal((await update("bound", true)).status, 200);
     assert.equal(h.sessions.get("board", "bound").archived, true);
     // Both halves are there now: a repeat is refused and changes nothing.
-    refusedWith(await update("bound", true), "会话已归档");
+    refusedWith(await update("bound", true), "coding.error.already-archived");
     assert.deepEqual([h.sessions.get("board", "bound").archived, executionArchived], [true, true]);
     assert.deepEqual(lifecycleCalls, [endSessionWork.capability_id], "a retry finishes work authorization without archiving the runtime again");
 

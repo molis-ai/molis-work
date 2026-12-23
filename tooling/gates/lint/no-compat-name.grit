@@ -11,7 +11,7 @@ or {
   JsLiteralMemberName(),
   JsPrivateClassMemberName()
 } as $name where {
-  $name <: r"#?(?:[Ll]egacy|[Cc]ompat|[Bb]ackfill)[A-Z_][A-Za-z0-9_]*",
+  $name <: r"#?(?:(?:[Ll]egacy|[Cc]ompat|[Bb]ackfill)(?:[A-Z_][A-Za-z0-9_]*)?|(?:LEGACY|COMPAT|BACKFILL)(?:_[A-Z0-9_]+)?)$",
   register_diagnostic(
     span = $name,
     message = "molis/no-compat-name: change the contract or store in place and move its consumers; pre-1.0 keeps no compatibility path.",

@@ -9,9 +9,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { actionReachesAudience, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
-import { homeIntegrationRegistry, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
-import { connectorManagementActions, CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE, MolisWorkLocalHost, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
-import { connectorAccountActions, CONNECTOR_ACCOUNT_PERMISSIONS } from "../apps/local-host/dist/connectors/actions.js";
+import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
+import {
+  CONNECTOR_ACCOUNT_PERMISSIONS, CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE, connectorManagementActions, withConnectorConnections,
+} from "@molis-ai/molis-work-service-connectors";
+import { connectorAccountActions } from "@molis-ai/molis-work-service-connectors/testing";
+import { ensureSystemAgentService, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 
 test("a connected account is read through one registered connector action; connecting grants nothing else", { timeout: 60_000 }, async () => {
   const home = await mkdtemp(join(tmpdir(), "connector-account-"));
@@ -24,7 +27,7 @@ test("a connected account is read through one registered connector action; conne
     const rows = (await client.discover(user)).filter(row => row.provider.provider_id === "system.connectors");
     assert.deepEqual(rows.map(row => row.capability_id), ["connectors.account.read"]);
     // CONACC-01/CONACC-02: The account is read through one connection; an unknown or disconnected one is never replaced by another account.
-    await assert.rejects(client.invoke(user, connectorAccountActions.read, { connection_id: "11111111-1111-4111-8111-111111111111" }), { code: "connector.account.unknown", kind: "invalid", message: "没有这条连接" });
+    await assert.rejects(client.invoke(user, connectorAccountActions.read, { connection_id: "11111111-1111-4111-8111-111111111111" }), { code: "connector.account.unknown", text_key: "workbench.connectors.error.missing", kind: "invalid" });
     const github = withConnectorConnections(home, store => store.createToken({ serviceId: "github", displayName: "GitHub", token: "fixture-github-token" }));
     withConnectorConnections(home, store => store.disconnect(github.connection_id));
     await assert.rejects(client.invoke(user, connectorAccountActions.read, { connection_id: github.connection_id }), { code: "connector.account.disconnected", kind: "invalid" });
@@ -168,7 +171,7 @@ test("ASC-01 ASC-12 ASC-13 ASC-14 ASC-32: Home management checks a saved project
   const library = (await service.mcpLibrary())!;
   const owner = { project_id: project.project_id, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" };
   const saved = await library.save(owner, { expected_version: 0, label: "Project notes", transport: "http", endpoint: `http://127.0.0.1:${address.port}/mcp`,
-    enabled: true, timeout_ms: 3000, auth: { kind: "none" } });
+    enabled: true, connect_timeout_ms: 3000, idle_timeout_ms: 3000, auth: { kind: "none" } });
   const caller: ActionCallContext = { actor_id: "assistant:inventory", audience: "agent", principal: { kind: "assistant" }, project_id: null, permissions: [CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE, "mcp:external"] };
   const homeClient = home.host.homeActionClient();
   const inventory = await homeClient.invoke(caller, connectorManagementActions.list, {}) as { connections: Array<{ connection_id: string; project_id?: string }> };

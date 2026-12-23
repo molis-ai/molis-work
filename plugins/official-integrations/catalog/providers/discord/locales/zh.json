@@ -8,7 +8,6 @@
     "discord.connection.summary": "服务器与频道。",
     "discord.connection.token-label": "Discord Bot Token",
     "discord.guide.oauth-link": "查看 Discord OAuth2",
-    "discord.guide.oauth-note": "Discord OAuth2 用于用户授权；当前 Molis Work 的服务器数据连接使用 Bot Token，暂未接入 OAuth。",
     "discord.guide.token-note": "在 Developer Portal 创建 Bot，把它加入目标服务器后粘贴 Bot Token。",
     "discord.oauth.note": "用户 OAuth 可读取身份与加入的服务器；消息能力由 Bot 授权单独提供。",
     "discord.setup.open-discord-developer-portal": "打开 Discord Developer Portal",
@@ -20,6 +19,9 @@
     "discord.channel.messages": "读取 Discord 频道消息",
     "discord.channel.messages.description": "读取 Discord 频道历史需要机器人有读取历史消息的权限，读取正文还需开启消息内容意图。",
     "discord.message.send": "发送 Discord 消息",
-    "discord.message.send.help": "向频道发送文字消息。机器人有读取消息历史的权限时，可指定 message_reference.message_id 回复消息。"
+    "discord.message.send.help": "向频道发送文字消息。机器人有读取消息历史的权限时，可指定 message_reference.message_id 回复消息。",
+    "discord.does.things": "频道和消息",
+    "discord.does.writes": "发消息",
+    "discord.does.watches": "服务器列表"
   }
 }

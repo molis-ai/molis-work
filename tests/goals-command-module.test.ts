@@ -85,9 +85,9 @@ test("Goals public Command API owns Goal, relation, and Guidance writes", () => 
         // I3-01: the common error preserves the owner's rejection and HTTP classification.
         assert.ok(error instanceof ActionError);
         assert.equal(error.code, "goals.relation.already_exists");
-        assert.equal(error.message, "这条关系已经生效");
-        assert.equal(error.kind, "invalid");
-        assert.equal(actionHttpStatus(error), 400);
+        assert.equal(error.text_key, "goals.error.relation.already-exists");
+        assert.equal(error.kind, "conflict");
+        assert.equal(actionHttpStatus(error), 409);
         assert.equal(Object.hasOwn(error, "details"), false);
         return true;
       },
@@ -95,15 +95,17 @@ test("Goals public Command API owns Goal, relation, and Guidance writes", () => 
 
     const eventsBeforeHook = (store.db.prepare("SELECT COUNT(*) AS count FROM events").get() as { count: number } | undefined)?.count;
     const relationsBeforeHook = (store.db.prepare("SELECT COUNT(*) AS count FROM goal_relations").get() as { count: number } | undefined)?.count;
-    for (const [code, status] of [["actions.conflict", 409], ["actions.forbidden", 403]] as const) {
-      const guarded = new GoalsModule(pluginLegalSql(store).db, store, { validateRelationGraph: () => ({ code, message: "关系图拒绝当前变更" }) });
+    const diagnostic = "Relation graph rejected the change";
+    for (const [code, status, key] of [["actions.conflict", 409, "common.error.conflict"], ["actions.forbidden", 403, "common.error.forbidden"]] as const) {
+      const guarded = new GoalsModule(pluginLegalSql(store).db, store, { validateRelationGraph: () => ({ code, message: diagnostic }) });
       // I3-02: a public graph hook still accepts platform codes without an owner-kind override.
       assert.throws(() => guarded.commands.addRelation("board-module", {
         from_goal_id: "goal-parent", to_goal_id: "goal-child", type: "part_of", reason: "被图校验拒绝",
       }, { actor_id: "user-1", idempotency_key: `hook-${code}` }), (error: unknown) => {
         assert.ok(error instanceof ActionError);
         assert.equal(error.code, code);
-        assert.equal(error.message, "关系图拒绝当前变更");
+        assert.equal(error.message, diagnostic);
+        assert.equal(error.text_key, key);
         assert.equal(actionHttpStatus(error), status);
         return true;
       });

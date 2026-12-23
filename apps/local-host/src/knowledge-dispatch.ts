@@ -1,4 +1,8 @@
-import { ActionError, requireSynchronous, type ActionCallContext, type ActionSubject, type ActionView, type RetainedSubjectState, type SubjectStateCapture, type ActionSubjectCurrentState } from "@molis-ai/molis-work-contracts/platform/actions";
+import {
+  ActionError, requireSynchronous,
+  type ActionCallContext, type ActionSubject, type ActionSubjectCurrentState, type ActionView,
+  type RetainedSubjectState, type SubjectStateCapture,
+} from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentSessionLifecycleCapability, AgentSessionRef, AgentSessionWriteObservation } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { KnowledgeCardStorePort, KnowledgeListEntry } from "@molis-ai/molis-work-contracts/services/knowledge";
 import type { KnowledgeAccess, KnowledgeSource } from "@molis-ai/molis-work-service-knowledge";
@@ -15,6 +19,7 @@ export interface PreparedKnowledgeCatalog {
 export interface KnowledgeCatalogAccess extends KnowledgeAccess {
   captureSubjectState?(subject: ActionSubject, source: KnowledgeSource, reader: ActionView, state: ActionView, sourceAction: ActionView): SubjectStateCapture;
 }
+
 interface SelectedSource {
   subject: ActionSubject;
   source: KnowledgeSource;
@@ -23,10 +28,11 @@ interface SelectedSource {
   session: ActionSubjectCurrentState["execution_session"];
 }
 interface HeldObservation { session: AgentSessionRef; value: AgentSessionWriteObservation }
+
 const sameSubject = (a: ActionSubject, b: ActionSubject) => a.kind === b.kind && a.id === b.id;
-const sameSession = (a: ActionSubjectCurrentState["execution_session"], b: ActionSubjectCurrentState["execution_session"]) => a === null ? b === null
-  : b !== null && a.runtime_id === b.runtime_id && a.session_id === b.session_id;
-const changed = () => new ActionError("knowledge.source_changed", "所选项目资料当前不可用于本轮，请重新发起");
+const sameSession = (a: ActionSubjectCurrentState["execution_session"], b: ActionSubjectCurrentState["execution_session"]) =>
+  a === null ? b === null : b !== null && a.runtime_id === b.runtime_id && a.session_id === b.session_id;
+const sourceChangedError = () => new ActionError("knowledge.source_changed", "Selected knowledge source is no longer current", { text_key: "workbench.knowledge.error.source-changed" });
 
 /** One bounded directory selection; ordinary title/brief edits keep their existing snapshot semantics. */
 export function prepareKnowledgeDispatch(caller: ActionCallContext, cards: Pick<KnowledgeCardStorePort, "get">,
@@ -36,7 +42,7 @@ export function prepareKnowledgeDispatch(caller: ActionCallContext, cards: Pick<
   dispose(): void;
 } {
   let selected: SelectedSource[] = [], observations: HeldObservation[] = [], disposed = false;
-  const assertLive = () => { if (disposed) throw changed(); };
+  const assertLive = () => { if (disposed) throw sourceChangedError(); };
   const dispose = () => {
     if (disposed) return;
     disposed = true;
@@ -48,14 +54,14 @@ export function prepareKnowledgeDispatch(caller: ActionCallContext, cards: Pick<
     for (const entry of entries) requireSynchronous(entry.retained.authority.assertCurrent());
     for (const entry of entries) {
       const card = cards.get(caller.project_id!, entry.subject);
-      if (!card || card.excluded || card.source_key !== entry.source.source_key || card.provider_id !== entry.source.provider_id || card.plugin_id !== entry.source.plugin_id) throw changed();
+      if (!card || card.excluded || card.source_key !== entry.source.source_key || card.provider_id !== entry.source.provider_id || card.plugin_id !== entry.source.plugin_id) throw sourceChangedError();
     }
     for (const entry of entries) {
-      const current = requireSynchronous(entry.retained.current(), "来源当前状态必须同步读取");
-      if (current.state !== "active" || !sameSubject(current.subject, entry.subject) || !sameSession(current.execution_session, entry.session)) throw changed();
+      const current = requireSynchronous(entry.retained.current(), "Knowledge source state must be read synchronously");
+      if (current.state !== "active" || !sameSubject(current.subject, entry.subject) || !sameSession(current.execution_session, entry.session)) throw sourceChangedError();
     }
     for (const observation of held) {
-      try { requireSynchronous(observation.value.assert_current()); } catch { throw changed(); }
+      try { requireSynchronous(observation.value.assert_current()); } catch { throw sourceChangedError(); }
     }
   };
   return {
@@ -79,8 +85,6 @@ export function prepareKnowledgeDispatch(caller: ActionCallContext, cards: Pick<
         async beforeDispatch() {
           assertLive();
           const entries = [...selected], held: HeldObservation[] = [];
-          // Only an observation already stale at entry may be renewed by this call.
-          // Pin every still-current object before authority yields, including other sources.
           for (const entry of entries) {
             const observation = entry.session && observations.find(item => sameSession(item.session, entry.session));
             if (!observation || held.includes(observation)) continue;
@@ -96,12 +100,12 @@ export function prepareKnowledgeDispatch(caller: ActionCallContext, cards: Pick<
             let observation = held.find(item => sameSession(item.session, session)) ?? observations.find(item => sameSession(item.session, session));
             if (observation) {
               try { requireSynchronous(observation.value.assert_current()); }
-              catch { throw changed(); }
+              catch { throw sourceChangedError(); }
             }
             let owner: Awaited<ReturnType<AgentSessionLifecycleCapability["read"]>>;
             try {
               const capability = lifecycle(session.runtime_id);
-              if (!capability?.observeWrites) throw changed();
+              if (!capability?.observeWrites) throw sourceChangedError();
               if (!observation) {
                 observation = { session: { ...session }, value: capability.observeWrites([session]) };
                 observations.push(observation);
@@ -109,12 +113,11 @@ export function prepareKnowledgeDispatch(caller: ActionCallContext, cards: Pick<
               if (!held.includes(observation)) held.push(observation);
               owner = await capability.read(session);
               assertLive();
-            } catch { throw changed(); }
+            } catch { throw sourceChangedError(); }
             if (owner.view.state !== "active" || !sameSession(owner.view.session, session)
               || owner.owner.actor_id !== caller.actor_id || owner.owner.project_id !== caller.project_id
-              || owner.owner.plugin_id !== entry.provider.plugin_id || owner.owner.install_id !== entry.provider.plugin_install_id) throw changed();
+              || owner.owner.plugin_id !== entry.provider.plugin_id || owner.owner.install_id !== entry.provider.plugin_install_id) throw sourceChangedError();
           }
-          // Bind this dispatch to these exact objects. A later fresh observation cannot revive this fence.
           assertSelection(entries, held);
           return () => assertSelection(entries, held);
         },

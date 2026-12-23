@@ -9,23 +9,23 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test, { mock, type TestContext } from "node:test";
 import type { JudgmentRuleRecord } from "@molis-ai/molis-work-contracts/modules/functions";
-import { createFunctionsService, FUNCTIONS_HOME_TABLES, judgmentConfigReplica, type TypeSafeProvider } from "@molis-ai/molis-work-module-judgment-rules";
+import { createFunctionsService, FUNCTIONS_HOME_TABLES, judgmentConfigReplica } from "@molis-ai/molis-work-module-judgment-rules";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
+import { judgeWith } from "./fixtures/judgment-provider.js";
 
 const criteria = [{ key: "save", description: "Save the note" }, { key: "skip", description: "No change" }];
-const provider: TypeSafeProvider = { async evaluate() { return { primitive: "choice", choice: "save", noul: null, score: null, legend: null,
-  probabilities: { save: 1 }, confidence: 1, model: "fixture" }; } };
+const provider = judgeWith(() => ({ choice: "save" }));
 
 async function fixture(t: TestContext, name: string) {
   const home = await mkdtemp(join(tmpdir(), `functions-versions-${name}-`));
-  const store = createFunctionsService({ home, credential: () => "fixture-only", provider });
+  const store = createFunctionsService({ home, provider });
   t.after(async () => { store.close(); await rm(home, { recursive: true, force: true }); });
   return { store, home };
 }
 
-const definitionOf = (rec: JudgmentRuleRecord) => ({ name: rec.name, function_key: rec.function_key, primitive: rec.primitive, model: rec.model,
-  instructions: rec.instructions, criteria: rec.criteria, scene_id: rec.scene_id, scene_version: rec.scene_version ?? null,
-  scene_provider_id: rec.scene_provider_id ?? null, subject_kinds: rec.subject_kinds, scene_map: rec.scene_map, action_map: rec.action_map ?? {} });
+const definitionOf = (rec: JudgmentRuleRecord) => ({ name: rec.name, function_key: rec.function_key, primitive: rec.primitive,
+  instructions: rec.instructions, criteria: rec.criteria, use_id: rec.use_id, use_owner: rec.use_owner ?? null,
+  subject_kinds: rec.subject_kinds, option_map: rec.option_map, action_map: rec.action_map ?? {} });
 
 test("AIC-09: two saves in the same millisecond both land, the last one wins, and the version still moves", async (t) => {
   const { store } = await fixture(t, "same-millisecond");
@@ -60,7 +60,7 @@ test("AIC-09: a save that changes nothing once normalized writes nothing; one th
   const previewed = await store.preview(rule.id, "Example");
   // The whole form again, the way the editor sends it: whitespace and nulls the normalization folds away.
   const same = store.update(rule.id, { name: "  Rule  ", function_key: previewed.function_key, instructions: " Decide ", criteria: criteria.map(row => ({ ...row, description: ` ${row.description} ` })),
-    scene_id: null, scene_version: null, scene_provider_id: null, subject_kinds: ["note"], scene_map: {}, action_map: {} });
+    use_id: null, use_owner: null, subject_kinds: ["note"], option_map: {}, action_map: {} });
   assert.deepEqual(same, previewed, "no field of the record changes, the trial result and samples included");
   assert.ok(store.update(rule.id, { name: "Renamed" }).updated_at > same.updated_at);
 });
@@ -114,11 +114,11 @@ test("AIC-09: undo cannot take a key another rule took meanwhile", async (t) => 
   assert.equal(store.list().length, 1);
 });
 
-test("F-modules-server-05 judgmentConfigReplica round-trips a rule, applies remote edits and deletes, rejects score+UI scene, and reports key_conflict", async (t) => {
+test("F-modules-server-05 judgmentConfigReplica round-trips a rule, applies remote edits and deletes, rejects a score written for a page, and reports key_conflict", async (t) => {
   const homeA = await mkdtemp(join(tmpdir(), "functions-sync-a-"));
   const homeB = await mkdtemp(join(tmpdir(), "functions-sync-b-"));
-  const storeA = createFunctionsService({ home: homeA, credential: () => "fixture-only", provider });
-  const storeB = createFunctionsService({ home: homeB, credential: () => "fixture-only", provider });
+  const storeA = createFunctionsService({ home: homeA, provider });
+  const storeB = createFunctionsService({ home: homeB, provider });
   const dbA = new DatabaseSync(homeSqlitePath(homeA, FUNCTIONS_HOME_TABLES.block));
   const dbB = new DatabaseSync(homeSqlitePath(homeB, FUNCTIONS_HOME_TABLES.block));
   t.after(async () => {
@@ -129,7 +129,6 @@ test("F-modules-server-05 judgmentConfigReplica round-trips a rule, applies remo
   const replicaA = judgmentConfigReplica(dbA, "space-1", () => {});
   const replicaB = judgmentConfigReplica(dbB, "space-1", () => {});
 
-  // A rule with FUNCTIONS_DEFAULT_MODEL ("jev-latest") round-trips cleanly.
   const rule = storeA.update(storeA.create({ primitive: "choice", name: "Sync Rule" }).id, { instructions: "Decide carefully", criteria });
   const outgoing = replicaA.next()!;
   assert.ok(outgoing);
@@ -148,16 +147,15 @@ test("F-modules-server-05 judgmentConfigReplica round-trips a rule, applies remo
   replicaB.receive(collideEvent);
   assert.throws(() => replicaB.resolve(collideEvent.key, "remote"), { code: "functions.key_conflict" });
 
-  // Score primitive bound to a UI scene is rejected during sync.
+  // A score written for a page's use is rejected during sync.
   const badScoreValue = structuredClone(collisionValue);
   const badData = badScoreValue.data as Record<string, unknown>;
-  badData.function_key = "score_scene_bad";
+  badData.function_key = "score_page_bad";
   badData.primitive = "score";
   badData.criteria = ["低", "高"];
-  badData.scene_id = "feed.inbox.triage";
-  badData.scene_version = 1;
-  badData.scene_provider_id = "04e96c4f-993a-405f-8b01-d65d1b47ef51";
-  const badScoreEvent = { key: "bad-score-scene", operationId: "bad-score", base: 0, revision: 4, value: badScoreValue };
+  badData.use_id = "feed.capture";
+  badData.use_owner = "04e96c4f-993a-405f-8b01-d65d1b47ef51";
+  const badScoreEvent = { key: "bad-score-page", operationId: "bad-score", base: 0, revision: 4, value: badScoreValue };
   replicaB.receive(badScoreEvent);
   assert.throws(() => replicaB.resolve(badScoreEvent.key, "remote"), { code: "functions.invalid" });
 
@@ -182,7 +180,63 @@ test("F-modules-server-05 judgmentConfigReplica round-trips a rule, applies remo
   assert.deepEqual(outValue.data.future_rule_option, { mode: "strict-v2" });
   replicaB.acknowledge(outboundB.key, outboundB.operationId, 7);
   replicaB.receive({ ...out2, operationId: "delete-2", base: 7, revision: 8, value: null });
-  assert.equal((dbB.prepare("SELECT COUNT(*) AS n FROM personal_judgment_rules_replica_extras").get() as { n: number }).n, 0);
+  assert.equal((dbB.prepare("SELECT COUNT(*) AS n FROM judgment_rules_config_replica_extras").get() as { n: number }).n, 0);
+});
+
+/** Two devices of one person, and what each uploads arriving at the other. */
+async function pair(t: TestContext, name: string) {
+  const devices = await Promise.all(["a", "b"].map(async side => {
+    const { store, home } = await fixture(t, `${name}-${side}`), db = new DatabaseSync(homeSqlitePath(home, FUNCTIONS_HOME_TABLES.block));
+    t.after(() => db.close());
+    return { store, replica: judgmentConfigReplica(db, "space-1", () => {}) };
+  }));
+  const [a, b] = devices as [(typeof devices)[number], (typeof devices)[number]];
+  let revision = 0;
+  const send = (from: typeof a, to: typeof a) => {
+    for (let change = from.replica.next(); change; change = from.replica.next()) {
+      to.replica.receive({ ...change, revision: ++revision });
+      from.replica.acknowledge(change.key, change.operationId, revision);
+    }
+  };
+  return { a, b, send };
+}
+
+test("two devices that each make a rule named in Chinese keep both", async t => {
+  const { a, b, send } = await pair(t, "chinese");
+  const made = [a.store.create({ name: "判断要不要留" }).id, b.store.create({ name: "整理收件" }).id];
+  send(a, b); send(b, a);
+  for (const { store } of [a, b]) assert.deepEqual(made.map(id => store.get(id).name), ["判断要不要留", "整理收件"]);
+});
+
+test("a key both devices already use never costs the other device its rule: keeping this side leaves the other rule out here, and it can come in later", async t => {
+  const { a, b, send } = await pair(t, "same-key");
+  const theirs = a.store.create({ name: "Theirs", function_key: "keep_note" }), mine = b.store.create({ name: "Mine", function_key: "keep_note" });
+  send(a, b);
+  assert.deepEqual(b.replica.conflicts(), [{ key: theirs.id, reason: "functions.key_conflict", waiting: false }]);
+  const seen = b.replica.inspectConflict!(theirs.id)!;
+  assert.equal(seen.local, null);
+  b.replica.resolve(theirs.id, "local", seen.revision, seen.state);
+  assert.deepEqual(b.replica.counts(), { pending: 1, conflicts: 0 }, "only this device's own rule is waiting to be sent");
+  assert.equal(b.replica.next()!.key, mine.id);
+
+  // The other rule stays among the kept versions: putting back "nothing here" sends nothing either, and it comes in once the key is free.
+  const kept = b.replica.recoveries!().find(row => row.key === theirs.id)!;
+  b.replica.restoreRecovery!(kept.id, "local", kept.revision);
+  assert.equal(b.replica.next({ excludeKeys: [mine.id] }), null);
+  b.store.update(mine.id, { function_key: "keep_note_here" });
+  b.replica.restoreRecovery!(kept.id, "remote", kept.revision);
+  assert.equal(b.store.get(theirs.id).name, "Theirs");
+});
+
+test("a rule this person deleted here, and another device changed, is still deleted there when the person keeps this device's side", async t => {
+  const { a, b, send } = await pair(t, "deleted"), rule = a.store.create({ name: "Shared" });
+  send(a, b);
+  a.store.update(rule.id, { name: "Changed there" });
+  b.store.delete(rule.id);
+  send(a, b);
+  b.replica.resolve(rule.id, "local");
+  const deletion = b.replica.next()!;
+  assert.deepEqual([deletion.key, deletion.base, deletion.value], [rule.id, 2, null]);
 });
 
 test("untitled scores retain their default endpoints and distinguish person-authored labels", async t => {

@@ -4,7 +4,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { MolisWorkLocalHost, connectorSetupAction } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { connectorSetupAction } from "@molis-ai/molis-work-service-connectors";
 import { pagesManifest } from "@molis-ai/molis-work-plugin-pages";
 import type { AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { openTestHome, serveTestHost, type TestHostServer } from "./fixtures/test-home.js";
@@ -12,7 +13,7 @@ import { connectorAssistantModel, modelMaterial, takingUpSteps, toolField, until
 
 const SOURCE = "Quarterly inventory: 17 blue notebooks remain.";
 const TITLE = "Inventory from the connected source";
-const SETUP_TITLE = "本会话未完成的服务接入（当前状态）";
+const SETUP_TITLE = "Unfinished connector setups in this session (current state)";
 type SetupSnapshot = { previous_wait_withdrawn: boolean; requests: Array<{ authorization_id: string; status: string }> };
 // A separate process serves the actual MCP resource and records every read outside the Assistant.
 const RESOURCE_SERVER = `import {createInterface} from 'node:readline';
@@ -40,7 +41,7 @@ for (const scenario of ["save", "read-only", "recover"] as const) {
     let authorization = "";
     const latest = "继续接入，但接好后只读取库存，不要创建或保存 Pages 文档";
     const call = (name: string, capability_id: string, provider_id: string, input: unknown) => ({ name, input: { capability_id, provider_id, input } });
-    const wait = () => ({ name: "board-wait", input: { on: [{ kind: "external", checker: "molis.connector-setup@1", params: { authorization_id: authorization } }], onFailure: "block", deadlineMinutes: 30, reason: "等待库存来源接入" } });
+    const wait = () => ({ name: "board-wait", input: { on: [{ kind: "external", checker: "molis.connector-setup", params: { authorization_id: authorization } }], onFailure: "block", deadlineMinutes: 30, reason: "等待库存来源接入" } });
     const page = () => call("change-capability", "pages.create", pagesManifest.plugin_uuid, { title: TITLE, markdown: SOURCE });
     // Each wait is preceded by a board-open: the first round adds the step, the read-only second round takes it up again.
     const steps = [[3, { name: "board-open", input: { id: "setup", title: "接入库存来源", onFailure: "block-for-human" } }]] as Array<readonly [number, ScriptedCall]>;
@@ -95,8 +96,13 @@ for (const scenario of ["save", "read-only", "recover"] as const) {
       }
       return "已用原来读到的库存完成保存。";
     };
-    const model = await connectorAssistantModel(t, home.home, takingUpSteps(reply, steps), undefined,
-      home.host.configurePersonalPlanning(home.home, withMolisWorkProjectCatalog), { retainToolText: SOURCE });
+    const model = await connectorAssistantModel(t, home.home, takingUpSteps(reply, steps), home.withCatalog, { retainToolText: SOURCE });
+    // Replay keeps every non-repeatable tool receipt, including the pages of the live catalog.
+    // Give the recovery model room for those receipts and keep compaction at 48k tokens.
+    if (scenario === "recover") await home.withCatalog({ homeDirectory: home.home }, catalog => {
+      const provider = catalog.models.get("setup-fixture")!;
+      catalog.models.upsert({ ...provider, models: provider.models.map(row => ({ ...row, context_tokens: 200_000, compact_at_percent: 24 })) });
+    });
     const sent = await home.web.post<AssistantSendResult>(prefix + "/api/assistant/send", { text: "接入库存来源，读取 inventory://quarter 并保存到 Pages", request_id: crypto.randomUUID() });
     const read = () => server.web.get<AssistantWorkView>(`${prefix}/api/assistant/works/${sent.work.work_id}`);
     const approved = new Set<string>();
@@ -130,6 +136,8 @@ for (const scenario of ["save", "read-only", "recover"] as const) {
       server = await serveTestHost(null, { home: home.home, host: restored });
       await server.web.post(prefix + "/api/assistant/send", { work_id: sent.work.work_id, text: "修正文档格式，用已读取的结果继续保存，不要重新读取来源", request_id: crypto.randomUUID() });
       done = await reach(view => view.work.state === "completed" && view.rounds.length === 3, "save after restart");
+      assert.ok(done.rounds.at(-1)?.activity.some(step => step.verb === "compact" && step.state === "completed"),
+        "the restarted round compacted its history and kept the original resource result");
     }
     assert.equal(readFileSync(join(home.home, "resource-reads.txt"), "utf8"), "read\n", "the external source was read once across all rounds");
     assert.doesNotMatch(JSON.stringify(model.allRequests), /fixture-business-resource-key|fixture-loopback-model/);
@@ -150,7 +158,7 @@ for (const scenario of ["save", "read-only", "recover"] as const) {
 test("ASC-25 ASC-34: setup context is scoped to the actor, session and project and respects the current read grant", { timeout: 60_000 }, async t => {
   const home = await openTestHome(t), project = await home.createProject("Setup context", [builtinPluginUuid("pages")]);
   const prefix = `/projects/${project.project_id}`;
-  const model = await connectorAssistantModel(t, home.home, () => "已查看本轮情况。", undefined, home.host.configurePersonalPlanning(home.home, withMolisWorkProjectCatalog));
+  const model = await connectorAssistantModel(t, home.home, () => "已查看本轮情况。", home.host.configurePersonalPlanning(home.home, withMolisWorkProjectCatalog));
   const sent = await home.web.post<AssistantSendResult>(prefix + "/api/assistant/send", { text: "先查看本轮情况", request_id: crypto.randomUUID() });
   const settled = (rounds: number) => untilSetup(async () => {
     const view = await home.web.get<AssistantWorkView>(`${prefix}/api/assistant/works/${sent.work.work_id}`);

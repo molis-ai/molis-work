@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { ActionError, defineFragmentOffersAction, type ActionView, type FragmentOfferChoice } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { SurfaceFocus, SurfaceLanding } from "@molis-ai/molis-work-contracts/services/contextual";
-import { fragmentCandidates, judgmentState } from "@molis-ai/molis-work-kernel/contextual";
+import { fragmentCandidates, judgmentState } from "../apps/local-host/dist/contextual/ranking.js";
 import { createContextualJudgmentService, readJudgeRequest, readLanding } from "@molis-ai/molis-work-app-local-host";
 
 /** W1-3 (context-program §18): where the thing in hand is, where it can be put, and what the Host reads of both. */
@@ -100,7 +100,7 @@ const choice = (offer_id: string): FragmentOfferChoice => ({ offer_id, title: of
 const catalog = (): ActionView[] => [
   { capability_id: "shelf.fragment.offers", provider_id: pages.provider_id, operation: "query", provider: pages, availability: { available: true },
     action: defineFragmentOffersAction("shelf.fragment.offers", ["shelf_item"], "t", [], [choice("explain")]).action } as ActionView,
-  { capability_id: "pages.ai", provider_id: pages.provider_id, operation: "command", provider: pages, availability: { available: true },
+  { capability_id: "pages.ai", provider_id: pages.provider_id, operation: "query", provider: pages, availability: { available: true },
     action: { title: "ai", description: "ai", kind: "operation", effect: "local_write", scope: "project", audiences: ["user"], permissions: [], subject_kinds: ["shelf_item"], input_schema: { type: "object" } } } as ActionView,
 ];
 
@@ -113,7 +113,7 @@ test("W1-03: the same thing in hand judged against another landing is asked agai
     directory: async () => catalog(),
     evaluate: async ({ state }) => {
       states.push(state);
-      return { basis: "jev", body: { answers: { next: { choice: key, probabilities: { [key]: 0.6 }, confidence: 0.7 }, intent: { choice: "question", probabilities: { question: 0.7 } }, surface: { choice: "none" }, speak_up: { noul: 0.1 } } } };
+      return { body: { answers: { next: { choice: key, probabilities: { [key]: 0.6 }, confidence: 0.7 }, intent: { choice: "question", probabilities: { question: 0.7 } }, surface: { choice: "none" }, speak_up: { noul: 0.1 } } } };
     },
   });
   await service.judge(request, "me"); await service.judge(request, "me");

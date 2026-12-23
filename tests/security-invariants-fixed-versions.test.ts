@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { artifactSyncSelection, existingPartitionPluginHost, molisWorkHostProjectReference, openAssetBlob, openPartitionPluginDatabase, partitionPluginScope,
   pluginInstallRecords, pluginSyncDatabaseDeclaration } from '@molis-ai/molis-work-app-local-host';
-import { carryKeptVersions } from '../apps/local-host/dist/kept-version-carry.js';
+import { carryKeptVersions } from '../apps/local-host/dist/placement-actions.js';
 import { pluginFixedVersionsFor } from '../apps/local-host/dist/plugin-fixed-versions.js';
 import { capability } from '@molis-ai/molis-work-contracts/platform/permissions';
 import type { PluginFixedVersion } from '@molis-ai/molis-work-contracts/platform/plugin-fixed-versions';
@@ -57,8 +57,8 @@ async function inPages<T>(device: Device, run: (library: ReturnType<typeof openP
       context: { ...record, project_id: partitionId, provider_id: PAGES_PLUGIN_ID, requireGrant },
       connections: library.fixedVersions!, database: library.client, permissions: () => device.host.permissions?.service,
       assertActive() {}, record: () => ({ ...record, state: 'running' }) })!;
-    const caller = { ...person(pagesActions.promote.action.permissions, partitionId), async beforeEffect() {} };
-    return await runInPluginAction({ ...record, caller, definition: pagesActions.promote }, () => run(library, fixed));
+    const caller = { ...person(pagesActions.artifactPin.action.permissions, partitionId), async beforeEffect() {} };
+    return await runInPluginAction({ ...record, caller, definition: pagesActions.artifactPin }, () => run(library, fixed));
   } finally { library.close(); }
 }
 
@@ -101,7 +101,7 @@ test('S-fixed-versions FXV-02 a live plugin can read its version through the ser
     const denied = { code: 'ERR_SQLITE_ERROR', errcode: 23 };
     assert.equal(client.get('SELECT count(*) AS total FROM pages')?.total, 0);
     assert.throws(() => client.get('SELECT * FROM molis_fixed_versions'), denied);
-    await assert.rejects(client.transaction(async () => {}, tx =>
+    await assert.rejects(client.transaction(tx =>
       tx.run('UPDATE molis_fixed_versions SET ordinal = 99 WHERE version_uuid = ?', [version.version_uuid])), denied);
     assert.deepEqual(fixed.get(version.version_uuid), version);
   });

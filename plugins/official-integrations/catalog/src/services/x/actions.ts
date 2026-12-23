@@ -3,7 +3,7 @@ import type { ServiceActions } from "../../service-actions.js";
 import { accessFailures, cursor, str } from "../action-helpers.js";
 
 const id = { ...str, pattern: "^[0-9]+$" };
-const account = { service_id: "x", methods: ["oauth"], scopes: ["tweet.read", "users.read"] } as const;
+const account = { service_id: "x", methods: ["oauth", "token"], scopes: ["tweet.read", "users.read"] } as const;
 const post = objectSchema({ id: str, text: str });
 const wire = objectSchema({ ...post.properties, note_tweet: objectSchema({ text: str }) }, ["id", "text"]);
 // X returns only the beginning of a long post in text.
@@ -14,7 +14,7 @@ function whole({ id, text, note_tweet }: InferActionInput<typeof wire>) {
 const search = serviceAction("x.post.search", {
   title: "Search recent posts", description: "Search X posts from the past seven days.",
   title_text: { key: "x.post.search" }, description_text: { key: "x.post.search.description" },
-  account, effect: "read", input: objectSchema({ query: str, cursor }, ["query"]),
+  account, effect: "read", finds: true, input: objectSchema({ query: str, cursor }, ["query"]),
   output: objectSchema({ items: arraySchema(post), next_cursor: cursor }),
 }, async ({ query }, { request, cursor, refuse }) => {
   const params = new URLSearchParams({ query, "tweet.fields": "note_tweet" });

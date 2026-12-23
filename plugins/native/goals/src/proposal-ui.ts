@@ -1,12 +1,92 @@
-import { format, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { UiContribution } from "@molis-ai/molis-work-contracts/platform/ui";
+import { type GoalsDecisionPresentationPrimitives, createGoalsDecisionPresentation } from "./decision-ui.js";
+import { t as uiText, format, say, storedTextRefOf } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { GoalTreeProposalRecord } from "./contract/governance-collaboration.js";
-import { goalTreeProposalNeedsDecision } from "./decision-groups.js";
-import { treeDecisionVersion } from "./decision-offers.js";
-import { goalRelationLabel } from "./relation-presentation.js";
-import { createGoalsDecisionPresentation } from "./decision-common-ui.js";
-import { createGoalsProposalPresentation } from "./proposal-presentation.js";
-import { findGoalView, type GoalsProposalView, type GoalsProposalUiPrimitives } from "./proposal-ui-model.js";
+import { goalRelationLabel } from "./relation-ui.js";
+import { GOALS_PLUGIN_ID } from "./identity.js";
+import { goalTreeProposalNeedsDecision } from "./decision-ui.js";
+
+export interface GoalsProposalView {
+  goals: Array<{ goal: { goal_id: string; title: string } }>;
+  archived_goals: Array<{ goal: { goal_id: string; title: string } }>;
+  events: Array<{ object_id: string; type: string; at: string }>;
+  snapshot?: {
+    goals?: ReadonlyArray<{ goal_id: string }>;
+    relations?: ReadonlyArray<{ from_goal_id?: string; to_goal_id?: string; type?: string; state?: string }>;
+  };
+}
+export interface GoalsProposalUiPrimitives extends GoalsDecisionPresentationPrimitives {
+  icon(name: "tree" | "chevron-down" | "blocked" | "check"): string;
+  proposalReviewVersion(proposalId: string): string;
+  renderList(values: string[], empty: string): string;
+}
+
+import { findGoalView } from "./decision-ui.js";
+export { allGoalViews } from "./decision-ui.js";
+export { findGoalView };
+
+export function createGoalsProposalPresentation(readText: GoalsProposalUiPrimitives["translate"]) {
+function proposedGoalName(
+  value: unknown,
+  view: GoalsProposalView,
+  proposal?: GoalTreeProposalRecord,
+): string {
+  const goalId = String(value ?? "");
+  if (!goalId) return uiText.text("goals.proposal-presentation.unspecified-goal");
+  const proposed = proposal?.items
+    .filter((item) => item.kind === "goal")
+    .map((item) => item.payload)
+    .find((goal) => String(goal.goal_id ?? "") === goalId);
+  if (proposed?.title) return String(proposed.title);
+  return findGoalView(view, goalId)?.goal.title ?? goalId;
+}
+
+/** One relation per item: its payload is the relation. */
+function goalTreeRelationPayloads(payload: Record<string, unknown>): Record<string, unknown>[] {
+  return [payload];
+}
+
+function goalTreeProposalItemCopy(
+  item: GoalTreeProposalRecord["items"][number],
+  view: GoalsProposalView,
+  proposal: GoalTreeProposalRecord,
+): { title: string; detail: string; facts: string[] } {
+  const payload = item.payload;
+  // What the assistant left out is said, not hidden (BP goals proposal provenance).
+  const unstated = [
+    ...(item.reason.trim() ? [] : [uiText.text("goals.proposal-presentation.no-reason")]),
+    ...(item.source_refs.length ? [] : [uiText.text("goals.proposal-presentation.no-source")]),
+  ];
+  const operation = item.operation === "create" ? uiText.text("goals.proposal-presentation.add") : uiText.text("goals.proposal-presentation.stop-using");
+  if (item.kind === "goal") {
+    const goal = payload;
+    const title = String(goal.title ?? proposedGoalName(goal.goal_id, view));
+    const outcome = String(goal.outcome ?? "").trim();
+    const why = String(goal.why ?? "").trim();
+    return {
+      title: readText("goals.proposal-presentation.operation-goal-title", { operation, title }),
+      detail: outcome || item.reason,
+      facts: [
+        ...(why ? [uiText.text("goals.proposal-presentation.why-why", { why })] : []),
+        ...(outcome ? [uiText.text("goals.proposal-presentation.outcome-outcome", { outcome })] : []),
+        ...unstated,
+      ],
+    };
+  }
+  const relations = goalTreeRelationPayloads(payload);
+  const facts = relations.map((relation) => {
+    const from = proposedGoalName(relation.from_goal_id, view, proposal);
+    const to = proposedGoalName(relation.to_goal_id, view, proposal);
+    const relationLabel = goalRelationLabel(String(relation.type ?? ""), "out") ?? uiText.text("goals.proposal-presentation.create-relation");
+    return readText("goals.proposal-presentation.from-relation-to", { from, relation: relationLabel, to });
+  });
+  return {
+    title: uiText.text("goals.proposal-presentation.operation-count-goal-relationships", { operation, count: facts.length || 1 }),
+    detail: item.reason,
+    facts: [...facts, ...unstated],
+  };
+}
+return { proposedGoalName, goalTreeRelationPayloads, goalTreeProposalItemCopy };
+}
 
 function renderProposalList(primitives: GoalsProposalUiPrimitives, proposals: readonly GoalTreeProposalRecord[], view: GoalsProposalView): string {
   const { escapeHtml } = primitives;
@@ -16,8 +96,7 @@ function renderProposalList(primitives: GoalsProposalUiPrimitives, proposals: re
     `<details class="decision-details" id="${escapeHtml(proposal.proposal_id)}" data-persist-open="${escapeHtml(proposal.proposal_id)}" data-goal-proposal-entry><summary>${escapeHtml(proposal.summary)}</summary>${renderGoalTreeProposalDecision(proposal, view)}</details>`).join("")}</section>` : "";
 }
 
-export const GOALS_PROPOSAL_UI_CONTRIBUTION_ID = "io.molis.work.native.goals.proposal";
-function createProposalRenderer(primitives: GoalsProposalUiPrimitives) {
+export function createProposalRenderer(primitives: GoalsProposalUiPrimitives) {
 const { translate: readText, escapeHtml, icon } = primitives;
 const { renderNewDecisionBadge, renderDecisionGuidance, renderDecisionScenario, proposedGoalNextStage } = createGoalsDecisionPresentation(primitives);
 const { proposedGoalName, goalTreeRelationPayloads, goalTreeProposalItemCopy } = createGoalsProposalPresentation(readText);
@@ -80,13 +159,13 @@ function renderGoalTreeProposalDecision(proposal: GoalTreeProposalRecord, view: 
   const undecidedItems = proposal.items.filter((item) => item.state === "pending" || item.state === "conflict");
   const issuesByItem = new Map<string, Array<{ message: string; recovery: string }>>();
   for (const item of undecidedItems) {
-    const persistedConflict = item.state === "conflict"
-      ? [{
-          message: String(item.conflict?.message ?? uiText.text("goals.proposal-ui.some-parts-proposal-still-cannot-be-written-safely")),
-          recovery: String(item.conflict?.recovery ?? uiText.text("goals.proposal-ui.current-goal-tree-stays-unchanged-runtime-will-revise")),
-        }]
-      : [];
-    if (persistedConflict.length) issuesByItem.set(item.item_id, persistedConflict);
+    if (item.state !== "conflict") continue;
+    const conflict = item.conflict;
+    const words = storedTextRefOf(conflict?.message_text, GOALS_PLUGIN_ID);
+    issuesByItem.set(item.item_id, [{
+      message: words ? say.text(words) : uiText.text("goals.proposal-ui.some-parts-proposal-still-cannot-be-written-safely"),
+      recovery: uiText.text("goals.proposal-ui.current-goal-tree-stays-unchanged-runtime-will-revise"),
+    }]);
   }
   const invalidItemCount = issuesByItem.size;
   const actionableItems = undecidedItems.filter((item) => item.state === "pending" && !issuesByItem.has(item.item_id));
@@ -108,14 +187,9 @@ function renderGoalTreeProposalDecision(proposal: GoalTreeProposalRecord, view: 
   );
   const prefilledRejectReason = [...new Set(problemItems.flatMap((item) => {
     const title = semanticItemCopies.get(item.item_id)?.title ?? "";
-    const issues = issuesByItem.get(item.item_id) ?? (item.state === "conflict"
-      ? [{
-          message: String(item.conflict?.message ?? uiText.text("goals.proposal-ui.some-parts-proposal-still-cannot-be-written-safely")),
-          recovery: "",
-        }]
-      : []);
+    const issues = issuesByItem.get(item.item_id) ?? [];
     return issues
-      .map((issue) => issue.message.trim())
+      .map((issue) => issue.message)
       .filter(Boolean)
       .map((message) => title ? uiText.text("common.punctuation.label-value", { label: title, value: message }) : message);
   }))].join("\n");
@@ -163,7 +237,9 @@ function renderGoalTreeProposalDecision(proposal: GoalTreeProposalRecord, view: 
   const invalidMessage = invalidItemCount
     ? `<section class="goal-tree-proposal-readiness" role="alert"><div>${icon("blocked")}</div><div><h4>${uiText("goals.proposal-ui.proposal-cannot-be-applied-yet")}</h4><p>${invalidSummary}</p><strong>${uiText("goals.proposal-ui.what-do-now-select-return-correction-return-reason")}</strong></div></section>`
     : "";
-  return `<form class="decision-record goal-tree-proposal-decision" data-goal-tree-decision-form data-live-form="goal-tree-${escapeHtml(proposal.proposal_id)}" data-goal-tree-proposal-id="${escapeHtml(proposal.proposal_id)}" data-review-version="${treeDecisionVersion(proposal)}" data-has-system-issues="${problemCount ? "true" : "false"}" novalidate>
+  // One primary per form: using the plan when it can be used, otherwise sending it back for correction, which is then what to do.
+  const confirmable = !problemCount && actionableItems.length > 0;
+  return `<form class="decision-record goal-tree-proposal-decision" data-goal-tree-decision-form data-live-form="goal-tree-${escapeHtml(proposal.proposal_id)}" data-goal-tree-proposal-id="${escapeHtml(proposal.proposal_id)}" data-review-version="${escapeHtml(primitives.proposalReviewVersion(proposal.proposal_id))}" data-has-system-issues="${problemCount ? "true" : "false"}" novalidate>
     <header class="decision-record-heading"><span class="decision-kind">${icon("tree")} ${uiText("goals.proposal-ui.goal-summary")}${renderNewDecisionBadge(proposal.created_at, view, "goalTree", proposal.proposal_id)}</span><details class="decision-record-tech"><summary>${uiText("goals.proposal-ui.record-details")}</summary><small>${uiText("goals.proposal-ui.plan-version-version", { version: proposal.version })} · ${escapeHtml(proposal.proposal_id)}</small></details></header>
     <div class="decision-record-body"><h3>${invalidItemCount ? invalidHeading : uiText("goals.proposal-ui.use-goal-plan-send-back-changes")}</h3><p>${invalidItemCount ? uiText("goals.proposal-ui.can-still-review-rest-proposal-but-cannot-be") : uiText("goals.proposal-ui.runtime-has-organized-goal-completion-conditions-relationship-ch")}</p>
       <div class="goal-tree-proposal-summary"><small>${uiText("goals.proposal-ui.goal-ready-approval")}</small><strong>${escapeHtml(proposedTitle)}</strong><p>${escapeHtml(proposedOutcome)}</p></div>
@@ -197,24 +273,8 @@ function renderGoalTreeProposalDecision(proposal: GoalTreeProposalRecord, view: 
       ? `<label class="decision-reason"><span>${uiText("goals.proposal-ui.decision-reason-revision-note")}${uiText.text("common.punctuation.in-parens", { value: uiText("goals.proposal-ui.optional") })}</span><textarea name="reason" rows="3" placeholder="${uiText("goals.proposal-ui.prefilled-issues-below-submit-rewrite")}">${escapeHtml(prefilledRejectReason)}</textarea></label>`
       : `<label class="decision-reason"><span>${uiText("goals.proposal-ui.decision-reason-revision-note")}${uiText.text("common.punctuation.in-parens", { value: uiText("goals.proposal-ui.optional") })}</span><textarea name="reason" rows="3" placeholder="${uiText("goals.proposal-ui.when-using-say-why-plan-accurate-when-sending")}"></textarea></label>`}
     <p class="form-error" data-decision-error role="alert" hidden></p>
-    <footer class="decision-actions"><button type="submit" name="decision" value="reject">${problemCount ? uiText("goals.proposal-ui.return-correction") : uiText("goals.proposal-ui.send-back-changes")}</button><button class="mw-btn mw-btn--primary" type="submit" name="decision" value="confirm"${problemCount || !actionableItems.length ? ` disabled aria-disabled="true"` : ""}>${invalidItemCount ? uiText("goals.proposal-ui.correct-proposal-first") : conflictCount ? uiText("goals.proposal-ui.update-conflicting-items-first") : uiText("goals.proposal-ui.use-whole-plan")}</button></footer>
+    <footer class="decision-actions"><button class="mw-btn ${confirmable ? "mw-btn--secondary" : "mw-btn--primary"}" type="submit" name="decision" value="reject">${problemCount ? uiText("goals.proposal-ui.return-correction") : uiText("goals.proposal-ui.send-back-changes")}</button><button class="mw-btn ${confirmable ? "mw-btn--primary" : "mw-btn--secondary"}" type="submit" name="decision" value="confirm"${confirmable ? "" : ` disabled aria-disabled="true"`}>${invalidItemCount ? uiText("goals.proposal-ui.correct-proposal-first") : conflictCount ? uiText("goals.proposal-ui.update-conflicting-items-first") : uiText("goals.proposal-ui.use-whole-plan")}</button></footer>
   </form>`;
 }
 return { renderGoalTreeProposalDecision, renderGoalTreeProposalList: (proposals: readonly GoalTreeProposalRecord[], view: GoalsProposalView) => renderProposalList(primitives, proposals, view) };
 }
-export type GoalsProposalRenderer = ReturnType<typeof createProposalRenderer>;
-export type GoalsProposalUiModel = { primitives: GoalsProposalUiPrimitives } & (
-  | { kind: "decision"; args: Parameters<GoalsProposalRenderer["renderGoalTreeProposalDecision"]> }
-  | { kind: "list"; args: Parameters<GoalsProposalRenderer["renderGoalTreeProposalList"]> }
-);
-/** Which surface each renderer method mounts (W5-06): the shell builds its renderer from this, and the descriptor lists these. */
-export const GOALS_PROPOSAL_UI_SURFACES = { renderGoalTreeProposalDecision: "decision", renderGoalTreeProposalList: "list" } as const satisfies Record<keyof GoalsProposalRenderer, GoalsProposalUiModel["kind"]>;
-export const goalsProposalUiContribution: UiContribution<GoalsProposalUiModel> = {
-  descriptor: { contribution_id: GOALS_PROPOSAL_UI_CONTRIBUTION_ID, kind: "embedded", label: "Goal tree proposal decision",
-    surfaces: Object.values(GOALS_PROPOSAL_UI_SURFACES).map(surface_id => ({ surface_id, target_slot_id: "workbench.main", format: "declarative-html" })), slots: [] },
-  render({ surface, model }) {
-    if (surface !== model.kind) throw new Error("Goals proposal surface does not match its model");
-    const renderer = createProposalRenderer(model.primitives);
-    return model.kind === "list" ? renderer.renderGoalTreeProposalList(...model.args) : renderer.renderGoalTreeProposalDecision(...model.args);
-  },
-};

@@ -14,7 +14,7 @@ test("RAC-1857: 存为文档 titles the document with the whole first line, and 
     const offered = (await bound.invoke(actions.intakeOffers, selection({ object: { kind: "pages_document", id: "doc-1", version: 3, title: longTitle },
       targets: [{ kind: "text_range", role: "paragraph", text: `${longTitle}\n第二行` }] }, "req-long"))).offers[0]!.input as { title: string; body: { content: Array<{ content: Array<{ text: string }> }> } };
     assert.equal(offered.title, longTitle, "the whole first line is the title");
-    assert.deepEqual(offered.body.content.map(block => block.content[0]!.text), [`${longTitle}\n第二行`, `摘自『${longTitle}』`]);
+    assert.deepEqual(offered.body.content.map(block => block.content[0]!.text), [`${longTitle}\n第二行`, pageText("zh", "pages")("pages.intake.source", { source: longTitle })]);
     assert.equal((await bound.invoke(actions.create, offered as never)).document.title, longTitle, "Pages stores the title as given");
   });
 });
@@ -48,10 +48,17 @@ test("RAC-1627: a workflow hand-off's long headline is the document's whole titl
   });
 });
 
-test("RAC-1688: a document created from Markdown takes its whole leading heading as its title", async () => {
+test("RAC-1688: a document created from Markdown takes its whole leading heading as its title and preserves it in the body (Dec 91)", async () => {
   await fixture(async ({ bound }) => {
     const { document } = await bound.invoke(actions.create, { markdown: "# " + longTitle + "\n\n正文" });
     assert.equal(document.title, longTitle);
+    const first = document.body.content?.[0] as { type?: string; attrs?: { level?: number }; content?: Array<{ text?: string }> } | undefined;
+    const second = document.body.content?.[1] as { type?: string; content?: Array<{ text?: string }> } | undefined;
+    assert.equal(first?.type, "heading");
+    assert.equal(first?.attrs?.level, 1);
+    assert.equal(first?.content?.[0]?.text, longTitle);
+    assert.equal(second?.type, "paragraph");
+    assert.equal(second?.content?.[0]?.text, "正文");
   });
 });
 

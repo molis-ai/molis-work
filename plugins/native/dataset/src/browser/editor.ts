@@ -1,15 +1,20 @@
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { itemsAfterSave, itemsForSave } from "@molis-ai/molis-work-plugin-sdk/merge";
 import { saveOnDraftFlush } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
-import type { DatasetEditedCell } from "../contract.js";
+import { createSaveWatcher, fieldAfterSave } from "@molis-ai/molis-work-plugin-sdk/page-work";
+import type { DatasetEditedCell, DatasetTable } from "../contract.js";
+import type { DatasetTaken } from "../actions.js";
+import { appendMoreButton, datasetUrl, uiText } from "./page.js";
 import type { Column, Dataset, DatasetPage, Draft, Row, Version } from "./types.js";
 
-const uiText = globalThis.t;
 const sameColumn = (a: Column, b: Column) => a.name === b.name && a.type === b.type;
 type Table = { readonly columns: readonly Column[]; readonly rows: readonly Row[] };
+type Sent = Pick<Draft, "title" | "description"> & Table;
 const cellOf = (row: Row | undefined, columnId: string) => row?.cells?.[columnId] ?? "";
 const sameRow = (a: Row, b: Row) => Object.keys({ ...a.cells, ...b.cells }).every(column => cellOf(a, column) === cellOf(b, column));
+
+/** Whether the Host may have stored a save that failed: no answer came back, or one that says nothing either way. */
+const unanswered = (error: unknown) => (error as { recovery?: unknown } | null)?.recovery === "check_result";
 
 /** The columns on the page that differ from the ones in `before`, and the rows new since then: the person's edits (by id). */
 const editedIds = (before: Table, after: Table) => {
@@ -21,7 +26,7 @@ const editedIds = (before: Table, after: Table) => {
 };
 
 /** The cells of rows already in `before` whose value the person changed since then. */
-const editedCells = (before: Pick<Table, "rows">, after: Table): DatasetEditedCell[] => {
+export const editedCells = (before: Pick<Table, "rows">, after: Table): DatasetEditedCell[] => {
   const rows = new Map(before.rows.map(row => [row.id, row]));
   return after.rows.flatMap(row => {
     const was = rows.get(row.id);
@@ -33,29 +38,30 @@ const editedCells = (before: Pick<Table, "rows">, after: Table): DatasetEditedCe
  * The table a save leaves on the page: the Host's, with what the person typed while it was in flight drawn over it. A field, column or
  * cell the person changed after sending stays theirs; a column or row they removed meanwhile stays removed; the rest is the Host's.
  */
-const afterSave = (read: Dataset, sent: Draft, now: Draft, saved: Dataset): Dataset => {
+const afterSave = (read: Dataset, sent: Sent, now: Draft, saved: Dataset): Dataset => {
   const columns = itemsAfterSave(sent.columns, {
     server: saved.columns, body: now.columns, readVersion: read.version,
     edited: new Set(editedIds({ columns: sent.columns, rows: [] }, { columns: now.columns, rows: [] })), same: sameColumn, bothChanged: "mine",
   }).map((column, index) => ({ ...column, order: index + 1 }));
   // A row the person typed in after sending keeps the cells they typed; its other cells are the Host's.
   const sentRows = new Map(sent.rows.map(row => [row.id, row]));
+  // A row this page did not have (the page was read again and moved along) is news, not one the person took away.
+  const server = saved.rows.map(row => sentRows.has(row.id) ? row : { ...row, added_at_version: read.version + 1 });
   const typed = (row: Row) => Object.fromEntries(Object.entries(row.cells ?? {}).filter(([column, value]) => cellOf(sentRows.get(row.id), column) !== value));
   const rows = itemsAfterSave(sent.rows, {
-    server: saved.rows, body: now.rows, readVersion: read.version,
+    server, body: now.rows, readVersion: read.version,
     edited: new Set([...editedIds({ columns: [], rows: sent.rows }, now), ...editedCells(sent, now).map(cell => cell.row_id)]), same: sameRow,
     bothChanged: (theirs, mine) => ({ ...mine, cells: { ...theirs.cells, ...typed(mine) } }),
   });
   return {
     ...saved, columns, rows,
-    title: now.title !== sent.title ? now.title : saved.title,
-    description: now.description !== sent.description ? now.description : saved.description,
+    title: fieldAfterSave(now.title, sent.title, saved.title),
+    description: fieldAfterSave(now.description, sent.description, saved.description),
   };
 };
 
-/** The open table: opening and closing the editor, and saving what has been typed. */
 /** Keep the caret in its cell or column name when a save or a refresh redraws the table. */
-export function redrawKeepingFocus(page: DatasetPage, record: Dataset): void {
+function redrawKeepingFocus(page: DatasetPage, record: Dataset): void {
   const { el } = page;
   const active = document.activeElement as HTMLInputElement | HTMLTextAreaElement | null;
   const inTable = active && el.tableEl.contains(active) ? active : null;
@@ -73,17 +79,16 @@ export function redrawKeepingFocus(page: DatasetPage, record: Dataset): void {
   if (caret) try { again.setSelectionRange(caret[0], caret[1]); } catch { /* a date or number input has no caret */ }
 }
 
-export function installEditor(page: DatasetPage): void {
+function createVersionLoader(page: DatasetPage) {
   const { el, s, scope } = page;
-  scope.own(() => clearTimeout(s.saveTimer));
-
   let versionRead = 0, versionCount = 0, versionCursor: string | null = null;
-  page.loadVersions = async (id, signal, more = false) => {
+  const reset = () => { versionCount = 0; versionCursor = null; };
+  const load = async (id: string, signal?: AbortSignal, more = false) => {
     const epoch = s.editorSeq, read = ++versionRead;
     const query = new URLSearchParams();
     if (more && versionCursor) query.set("cursor", versionCursor);
     else if (versionCount) query.set("page_size", String(Math.max(50, versionCount)));
-    const payload = await page.request<Page<Version>>("GET", `${page.api}/${encodeURIComponent(id)}/versions${query.size ? "?" + query : ""}`, undefined, signal);
+    const payload = await page.request<Page<Version>>("GET", datasetUrl(page, id, `/versions${query.size ? "?" + query : ""}`), undefined, signal);
     scope.assertCurrent(signal);
     if (read !== versionRead || epoch !== s.editorSeq || s.selected?.id !== id) return;
     versionCursor = payload.next_cursor;
@@ -91,54 +96,14 @@ export function installEditor(page: DatasetPage): void {
     el.versionsEl.querySelector("[data-more-versions]")?.remove();
     page.renderVersions(payload.items, more);
     if (versionCursor !== null) {
-      const button = document.createElement("button");
-      button.type = "button"; button.className = "mw-btn mw-btn--ghost"; button.dataset.moreVersions = "";
-      button.textContent = uiText.text("dataset.list.more");
-      button.addEventListener("click", () => {
-        button.disabled = true;
-        void page.loadVersions(id, undefined, true).catch(error => { button.disabled = false; page.showNote(messageOf(error), true); });
-      });
-      el.versionsEl.append(button);
+      appendMoreButton(el.versionsEl, uiText.text("dataset.list.more"), () => load(id, undefined, true), error => page.showFailure(error), "moreVersions");
     }
   };
+  return { reset, load };
+}
 
-  page.fillEditor = async (record) => {
-    scope.assertCurrent();
-    clearTimeout(s.saveTimer);
-    s.editRev = s.savedRev = 0;
-    s.saveError = null;
-    s.saveRun = null;
-    page.showNote("", false);
-    s.editorSeq++;
-    if (s.selected?.id !== record.id) { versionCount = 0; versionCursor = null; }
-    const opening = el.workspace.hidden;
-    el.bench.setAttribute("data-expanded", "true");
-    el.workspace.hidden = false;
-    if (opening) page.arrive(el.workspace);
-    el.titleInput.value = record.title;
-    el.descInput.value = record.description || "";
-    s.read = record;
-    page.remember(record, true);
-    await page.loadVersions(record.id);
-  };
-
-  page.closeEditor = () => {
-    if (!scope.alive) return;
-    clearTimeout(s.saveTimer);
-    s.editRev = s.savedRev = 0;
-    s.saveError = null;
-    s.saveRun = null;
-    s.editorSeq += 1;
-    s.selected = s.read = null;
-    el.bench.setAttribute("data-expanded", "false");
-    el.workspace.hidden = true;
-    // The list stops marking the closed table at once, before any refresh of the list arrives.
-    page.renderList();
-    page.publishContext();
-  };
-
-
-
+function createSaver(page: DatasetPage) {
+  const { s, scope } = page;
   // Preserve edits made while the previous request was in flight.
   const drain = async (): Promise<Dataset | null> => {
     s.saveError = null;
@@ -151,30 +116,45 @@ export function installEditor(page: DatasetPage): void {
       try {
         // Sent with the version this page read, the columns and rows changed since and the cells typed in: what another writer added or
         // changed meanwhile stays. A field goes only when the person changed it, so a page that read earlier does not put back another's.
-        const changed = Object.fromEntries((["title", "description"] as const).filter(field => draft[field] !== read[field]).map(field => [field, draft[field]]));
+        // The space kept in the title while the next word is on its way is no change.
+        const changed = { ...(draft.title.trim() !== read.title ? { title: draft.title } : {}), ...(draft.description !== read.description ? { description: draft.description } : {}) };
         const edited = editedIds(read, draft), cells = editedCells(read, draft);
         const touched = new Set([...edited, ...cells.map(cell => cell.row_id)]);
-        const payload = await page.request<{ dataset: Dataset }>("POST", `${page.api}/${encodeURIComponent(savingId)}`, {
+        const removed = [...s.removedRows], known = new Set(read.rows.map(row => row.id));
+        const { removal } = s, taking = removal !== null && !removal.kept && !draft.columns.some(column => column.id === removal.id) && !draft.rows.some(row => row.id === removal.id);
+        const payload = await page.request<{ dataset: DatasetTable; rows: readonly Row[]; removed?: DatasetTaken }>("POST", datasetUrl(page, savingId), {
           ...changed, read_version: read.version, edited, edited_cells: cells,
           columns: itemsForSave(read.columns, draft.columns, touched),
-          rows: itemsForSave(read.rows, draft.rows, touched),
+          rows: draft.rows.filter(row => touched.has(row.id)),
+          removed_rows: removed,
+          ...(taking ? { keep_removed: true } : {}),
+        }).catch((error: unknown) => {
+          if (taking && unanswered(error)) removal.lost = true;
+          throw error;
         });
         scope.assertCurrent();
+        if (taking && payload.removed && [...payload.removed.columns, ...payload.removed.rows].some(({ id }) => id === removal.id)) removal.kept = { taken: payload.removed, version: payload.dataset.version };
         if (seq !== s.editorSeq || s.selected?.id !== savingId) return null;
         s.savedRev = revision;
-        s.read = payload.dataset;
-        const before = page.readDraft(), next = afterSave(read, draft, before, payload.dataset);
-        // What the save kept from elsewhere reaches the fields and the cells the person is not typing in.
-        if (next.title !== before.title) el.titleInput.value = next.title;
-        if (next.description !== before.description) el.descInput.value = next.description;
-        const drawn = (table: Table) => JSON.stringify([table.columns.map(column => [column.id, column.name, column.type]),
-          table.rows.map(row => [row.id, table.columns.map(column => cellOf(row, column.id))])]);
-        page.remember(next, false);
-        if (drawn(next) !== drawn(before)) redrawKeepingFocus(page, next);
+        s.unconfirmed = false;
+        for (const id of removed) s.removedRows.delete(id);
+        const stored = new Map(payload.rows.map(row => [row.id, row]));
+        const rows = draft.rows.map(row => stored.get(row.id) ?? row);
+        const at = { ...read.at, row_count: read.at.row_count + draft.rows.filter(row => !known.has(row.id)).length - removed.filter(id => known.has(id)).length };
+        // This save alone moved the table on, so the page already shows it. Otherwise another writer did too, and the page is read again; until
+        // that works the version read stays, so the next save still keeps what the other one wrote.
+        const saved = payload.dataset.version === read.version + 1 ? { ...payload.dataset, rows, at }
+          : await page.readAgain().catch(() => ({ ...payload.dataset, rows, at, version: read.version }));
+        scope.assertCurrent();
+        if (seq !== s.editorSeq || s.selected?.id !== savingId) return null;
+        page.bringIn(saved, read, draft);
+        void page.loadTotals();
+        if (s.saveNote) page.showNote("");
       } catch (error) {
         if (scope.alive && seq === s.editorSeq && s.selected?.id === savingId) {
           if (s.editRev > revision) continue;
           s.saveError = error;
+          s.unconfirmed = unanswered(error);
         }
         throw error;
       }
@@ -182,7 +162,8 @@ export function installEditor(page: DatasetPage): void {
     return seq === s.editorSeq ? s.selected : null;
   };
 
-  page.save = () => {
+  /** One save at a time: a press that needs the table stored waits for the one already going out. */
+  const store = () => {
     clearTimeout(s.saveTimer);
     if (s.saveRun) return s.saveRun;
     const run = drain().finally(() => {
@@ -190,23 +171,147 @@ export function installEditor(page: DatasetPage): void {
       if (scope.alive && s.selected) page.paintStatus(s.selected);
     });
     s.saveRun = run;
-    if (s.selected) page.paintStatus(s.selected);
     return run;
   };
 
-  page.queueSave = () => {
+  const save = () => {
+    const waiting = page.unsaved();
+    const run = store();
+    // The save line follows this same save; with nothing to store it stays silent.
+    if (waiting) void s.autosave?.flush();
+    return run;
+  };
+
+  const queueSave = () => {
     const seq = s.editorSeq;
     s.editRev += 1;
     s.saveError = null;
+    s.autosave?.markDirty();
     if (s.selected) page.paintStatus(s.selected);
     clearTimeout(s.saveTimer);
     s.saveTimer = setTimeout(() => {
       if (!scope.alive || seq !== s.editorSeq) return;
-      void page.save().catch((error: unknown) => {
-        if (scope.alive && seq === s.editorSeq) page.showNote(messageOf(error) || uiText.text("dataset.save.failed"), true);
+      void save().catch((error: unknown) => {
+        if (scope.alive && seq === s.editorSeq) page.showSaveFailure(error);
       });
     }, 400);
   };
+
+  return { store, save, queueSave };
+}
+
+const drawn = (table: Table) => JSON.stringify([
+  table.columns.map(column => [column.id, column.name, column.type]),
+  table.rows.map(row => [row.id, table.columns.map(column => cellOf(row, column.id))]),
+]);
+
+/** The open table: opening and closing the editor, and saving what has been typed. */
+export function installEditor(page: DatasetPage): void {
+  const { el, s, scope } = page;
+  const fit = () => { for (const field of [el.titleInput, el.descInput]) window.molisFit?.(field); };
+  const versions = createVersionLoader(page);
+  const saver = createSaver(page);
+  scope.own(() => { clearTimeout(s.saveTimer); saveWatcher.dispose(); });
+
+  page.unsaved = () => Boolean(s.saveError || s.editRev > s.savedRev);
+  page.showSaveFailure = (error) => {
+    // The save line says this one, with the way to look it up.
+    if (unanswered(error)) return;
+    page.showFailure(error, uiText.text("dataset.save.failed"));
+    s.saveNote = true;
+  };
+  page.loadVersions = versions.load;
+  page.save = saver.save;
+  page.queueSave = saver.queueSave;
+
+  /** The save line of the table now open. 「重试」 on it sends the same edits again. */
+  const saveWatcher = createSaveWatcher({
+    line: el.statusEl,
+    words: { unsaved: uiText.text("dataset.save.unsaved"), saving: uiText.text("dataset.save.saving"), saved: uiText.text("dataset.save.saved"),
+      get failed() { return uiText.text(s.unconfirmed ? "dataset.save.unconfirmed" : "dataset.save.failed"); },
+      get retry() { return uiText.text(s.unconfirmed ? "dataset.save.check" : "dataset.save.retry"); } },
+    save: () => saver.store(),
+    retry: () => void (s.unconfirmed ? page.checkSave() : saver.save()).catch(page.showSaveFailure),
+  });
+  page.checkSave = async () => {
+    const table = s.selected, epoch = s.editorSeq;
+    if (!table || !s.read) return;
+    const draft = page.readDraft(), read = s.read, now = await page.readAgain();
+    if (!scope.alive || epoch !== s.editorSeq || s.selected?.id !== table.id) return;
+    // Everything typed is there already: it was stored, and only its answer was lost.
+    // The page read again may go on past the rows on screen: those are no difference, a removed row still among them is.
+    const same = now.title === draft.title.trim() && now.description === draft.description && !now.rows.some(row => s.removedRows.has(row.id))
+      && drawn({ columns: now.columns, rows: now.rows.slice(0, draft.rows.length) }) === drawn(draft);
+    if (same && drawn(page.readDraft()) === drawn(draft)) {
+      s.savedRev = s.editRev;
+      s.saveError = null;
+      s.unconfirmed = false;
+      s.removedRows.clear();
+      page.bringIn(now, read, draft);
+      watchSave();
+      void page.loadTotals();
+      page.host.showToast(uiText.text("dataset.save.checked"));
+    } else await saver.save();
+  };
+  const watchSave = () => { s.unconfirmed = false; s.autosave = saveWatcher.watch(); };
+
+  page.fillEditor = async (record) => {
+    scope.assertCurrent();
+    clearTimeout(s.saveTimer);
+    s.editRev = s.savedRev = 0;
+    s.saveError = null;
+    s.saveRun = null;
+    page.showNote("", false);
+    s.editorSeq++;
+    if (s.selected?.id !== record.id) {
+      versions.reset();
+      s.totals = null;
+      s.grouped = false;
+    }
+    el.filterInput.value = s.query = "";
+    s.removedRows.clear();
+    el.bench.setAttribute("data-expanded", "true");
+    el.openError.hidden = true;
+    el.workspace.hidden = false;
+    el.titleInput.value = record.title;
+    el.descInput.value = record.description || "";
+    s.read = record;
+    watchSave();
+    page.remember(record, true);
+    fit();
+    void page.loadTotals();
+    await versions.load(record.id);
+  };
+
+  page.closeEditor = () => {
+    if (!scope.alive) return;
+    clearTimeout(s.saveTimer);
+    s.editRev = s.savedRev = 0;
+    s.saveError = null;
+    s.saveRun = null;
+    s.editorSeq += 1;
+    s.selected = s.read = null;
+    saveWatcher.dispose();
+    s.autosave = null;
+    el.bench.setAttribute("data-expanded", "false");
+    el.workspace.hidden = true;
+    // The list stops marking the closed table at once, before any refresh of the list arrives.
+    page.renderList();
+    page.publishContext();
+  };
+
+  page.bringIn = (record, read = s.read ?? record, sent = read) => {
+    s.read = record;
+    const before = page.readDraft(), next = afterSave(read, sent, before, record);
+    // What came from elsewhere reaches the fields and the cells the person is not typing in.
+    if (next.title !== before.title) el.titleInput.value = next.title;
+    if (next.description !== before.description) el.descInput.value = next.description;
+    if (next.title !== before.title || next.description !== before.description) fit();
+    page.remember(next, false);
+    if (drawn(next) !== drawn(before)) redrawKeepingFocus(page, next);
+    else page.showView();
+  };
+
   // The title, description and table save after a pause: a reload (a language switch) saves them now, and waits for it.
-  saveOnDraftFlush(document, () => s.selected ? page.save() : null, scope.signal);
+  saveOnDraftFlush(document, () => s.selected ? saver.save() : null, scope.signal);
 }

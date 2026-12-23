@@ -13,9 +13,14 @@ import { todoActions, TODO_ACTION_PERMISSIONS, TODO_PLUGIN_ID } from "@molis-ai/
 import { BUILTIN_DEFINITIONS } from "./fixtures/builtin-definitions.js";
 import { ruleFunctionKey } from "@molis-ai/molis-work-contracts/modules/functions";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
-import { HOME_SCENES } from "../apps/local-host/dist/home-actions.js";
-import { sceneConfigurationActions, bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
-import { assistantServiceFor, ensureSystemAgentService, assembleMcpCatalog, MolisWorkLocalHost, molisWorkHostProjectReference, runWithLocale, type WebLocale } from "@molis-ai/molis-work-app-local-host";
+import { HOME_JUDGMENT_USES } from "../apps/local-host/dist/home-actions.js";
+import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { assistantServiceFor, ensureSystemAgentService, assembleMcpCatalog, installHostUiText, MolisWorkLocalHost, molisWorkHostProjectReference, PREINSTALLED_LIST, type WebLocale } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
+import { resolveActionLibraryWords } from "../apps/local-host/dist/action-words.js";
+import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { homeWithWordedPackage, listedWord, WORDED_LOCALES } from "./fixtures/worded-installations.js";
 
 /**
  * What the Assistant reads to pick an action (AI entry inventory §6, §7.4): a title that names the action, a description that
@@ -100,8 +105,11 @@ test("one oversized tool can be read through its last word, then the cursor cont
   });
   const first = view("fixture.first", description), last = view("fixture.last", "Read the last entry.");
   let views = [last, first];
+  let listings = 0;
   const gateway = prologueActionGateway({ operate: true, client: {
-    discover: async () => views, invoke: async () => assert.fail("browsing must not invoke any action"),
+    discover: async () => { listings++; return views; },
+    discoverOne: async ref => views.find(row => row.provider.provider_id === ref.provider_id && row.capability_id === ref.capability_id),
+    invoke: async () => assert.fail("browsing must not invoke any action"),
   } }, undefined, controller.signal, undefined, undefined, undefined, results);
   const find = gateway.executors["find-capabilities"]!;
   const browse = async (args: Record<string, unknown>) => {
@@ -125,6 +133,7 @@ test("one oversized tool can be read through its last word, then the cursor cont
   assert.ok(page.next_cursor);
   views = [last];
   await assert.rejects(results.read(pointer.id, 0, 100), { code: "actions.definition_changed" });
+  assert.equal(listings, 1, "only the initial search lists the directory, even when a later page loses access");
   const next = await browse({ cursor: page.next_cursor });
   assert.deepEqual(next.capabilities.map((row: { capability_id: string }) => row.capability_id), [last.capability_id]);
   assert.equal(next.next_cursor, null);
@@ -137,8 +146,8 @@ test("Assistant and MCP tool definitions and access are language-independent, wi
   const { prologueActionTools } = await import("../horizontal/agent-host/dist/adapters/prologue-action-tools.js");
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
   const ref = molisWorkHostProjectReference({ databasePath: join(home, "a.sqlite"), projectId: "a" });
-  const scenes = [...HOME_SCENES, ...BUILTIN_DEFINITIONS.flatMap(entry => entry.manifest.action_scenes ?? [])];
-  const declaredKeys = new Set(scenes.flatMap(scene => scene.default_rule ? [scene.default_rule.function_key] : []));
+  const uses = [...HOME_JUDGMENT_USES, ...BUILTIN_DEFINITIONS.flatMap(entry => entry.manifest.judgment_uses ?? [])];
+  const declaredKeys = new Set(uses.flatMap(use => use.default_rule ? [use.default_rule.function_key] : []));
   const found = new Map<string, { title: string; description: string }>();
   const scopes = new Set<string>(), effects = new Set<string>(), implementations = new Set<string>();
   try {
@@ -147,17 +156,16 @@ test("Assistant and MCP tool definitions and access are language-independent, wi
         const tools = await host.inspectActions({ actor_id: "web-user", project_id: project, locale,
           audience: "agent", principal: { kind: "assistant" }, permissions: [] }, reference);
         // Exercise the SDK encoder for every declaration. Discovery is not permission to invoke one.
-        const { pack } = prologueActionTools({ tools, client: {
+        const { tools: roundTools } = prologueActionTools({ tools, client: {
           discover: async () => tools, invoke: async () => assert.fail("listing actions must not execute them"),
         } });
         const access = new Map(tools.map(({ provider, capability_id, action, availability }) =>
           [JSON.stringify([provider.provider_id, capability_id]), {
             permissions: action.permissions, effect: action.effect, available: availability.available,
           }]));
-        const generated = tools.filter(({ provider, capability_id }) => capability_id.startsWith("scenes.")
-          || ruleFunctionKey({ capability_id, provider_id: provider.provider_id }));
+        const generated = tools.filter(({ provider, capability_id }) => ruleFunctionKey({ capability_id, provider_id: provider.provider_id }));
         const { titles, descriptions } = resolveActionLibraryWords(generated, { locale });
-        const sceneWords = new Map(generated.map(view => {
+        const ruleWords = new Map(generated.map(view => {
           const { title, description, input_schema } = view.action;
           assert.doesNotMatch(title, displayScripts, view.capability_id);
           assert.doesNotMatch(JSON.stringify([description, input_schema]), displayScripts, view.capability_id);
@@ -174,7 +182,7 @@ test("Assistant and MCP tool definitions and access are language-independent, wi
           assert.equal(display.titles.get(personal) ?? personal.action.title, "本人写的名字");
           assert.equal(display.descriptions.get(personal) ?? personal.action.description, "My edited rule");
         }
-        const registrations = new Map(pack.tools!.map(({ registration }) => [registration.name, registration]));
+        const registrations = new Map(roundTools.map(({ registration }) => [registration.name, registration]));
         assert.equal(access.size, tools.length);
         assert.ok(registrations.size >= tools.length);
         for (const [name, entry] of registrations) assert.doesNotMatch(JSON.stringify(entry), displayScripts, name);
@@ -182,20 +190,14 @@ test("Assistant and MCP tool definitions and access are language-independent, wi
           audience: "mcp", principal: { kind: "mcp_client", client_id: "local-mcp" }, permissions: [] }, reference));
         const withPermissions = await host.inspectActions({ actor_id: "web-user", project_id: project, locale,
           audience: "agent", principal: { kind: "assistant" }, permissions: [...new Set(tools.flatMap(view => view.action.permissions))] }, reference);
-        return { tools, access, registrations, mcp, sceneWords,
+        return { tools, access, registrations, mcp, ruleWords,
           restricted: await discoverForModel(tools), granted: await discoverForModel(withPermissions) };
       });
       const first = await inspect("zh");
-      for (const scene of scenes) {
-        if (!scene.configuration_permissions || !project && scene.scope === "project") continue;
-        for (const { capability_id } of Object.values(sceneConfigurationActions(scene))) {
-          assert.ok(first.sceneWords.has(capability_id), `missing generated action ${capability_id}`);
-        }
-      }
-      const words = [first.sceneWords];
+      const words = [first.ruleWords];
       for (const locale of ["en", "ja"] as const) {
         const current = await inspect(locale);
-        words.push(current.sceneWords);
+        words.push(current.ruleWords);
         assert.deepEqual(current.restricted, first.restricted, "same missing grants and identities in actual search results");
         assert.deepEqual(current.granted, first.granted, "same schemas, descriptions, availability and reasons with grants");
         assert.deepEqual(current.mcp, first.mcp, "same MCP tools, schemas, permissions and effects");
@@ -205,7 +207,7 @@ test("Assistant and MCP tool definitions and access are language-independent, wi
           assert.deepEqual(current.registrations.get(name), entry, "same provider, meaning, input and effect for " + name);
         }
       }
-      for (const id of first.sceneWords.keys()) {
+      for (const id of first.ruleWords.keys()) {
         for (const column of [0, 1]) {
           assert.equal(new Set(words.map(locale => locale.get(id)?.[column])).size, words.length, id);
         }
@@ -373,4 +375,23 @@ test("the assistant policy and capability library localize the same system actio
   }
   assert.equal(labels.size, 3);
   assert.equal(grants.size, 1);
+});
+
+// 129-6 ③: an action and its provider that do not run here are named from the package the plugin's installation runs, whoever made it.
+test("129-6 an action and its provider not running here read alike for a preinstalled plugin and an installed package", async t => {
+  installHostUiText();
+  const fixture = await homeWithWordedPackage(t);
+  const todo = PREINSTALLED_LIST.find(entry => entry.plugin_uuid === builtinPluginUuid("todo"))!.manifest;
+  const key = (ref: unknown) => (ref as { key: string }).key;
+  for (const [manifest, word] of [[todo, (locale: string, text: string) => listedWord(todo, locale, text)],
+    [fixture.manifest, (locale: typeof WORDED_LOCALES[number], text: string) => fixture.word(locale, text)]] as const) {
+    const row = (manifest as PluginManifest).actions!.find(item => item.action.title_text && "key" in item.action.title_text)!;
+    const view = { capability_id: row.capability_id, action: row.action,
+      provider: { kind: "plugin" as const, provider_id: manifest.plugin_uuid, plugin_id: manifest.plugin_uuid, title: manifest.name, title_text: { owner: manifest.plugin_uuid, key: key(manifest.name_text) } } } as unknown as Omit<ActionView, "availability">;
+    for (const locale of WORDED_LOCALES) {
+      const words = runWithLocale(locale, () => resolveActionLibraryWords([view], { homeDirectory: fixture.home, locale }));
+      assert.equal(words.titles.get(view), word(locale, key(row.action.title_text)), `${manifest.plugin_uuid} ${locale} action`);
+      assert.equal(words.providers.get(view), word(locale, key(manifest.name_text)), `${manifest.plugin_uuid} ${locale} provider`);
+    }
+  }
 });

@@ -137,11 +137,15 @@ test("matrix-05 in-scope cross-capability defaults across all 5 EffectClasses an
   assert.equal(service.check({ scope: PROJECT_A, subject: plugin, caller: PLUGIN_CALLER_A, capability: cap.action("other.send"), effect: "external_send" }).verdict, "prompt");
   assert.equal(service.check({ scope: PROJECT_A, subject: plugin, caller: PLUGIN_CALLER_A, capability: cap.action("other.delete"), effect: "destructive" }).verdict, "prompt");
 
-  // Commands inside a project folder prompt under cautious tier and allow via tier_default under workspace-auto.
+  // Commands inside a project folder: efficient by default (user 2026-12-21), prompt under the cautious tier, allow via tier_default under workspace-auto.
+  const byDefault = service.check({ scope: PROJECT_A, subject: plugin, caller: PLUGIN_CALLER_A, capability: cap.exec("git"), effect: "exec" });
+  assert.deepEqual(byDefault, { verdict: "allow", via: "tier_default" }, "a project whose person never chose is efficient, and names no grant");
+  await service.setProjectTrustTier(HUMAN_A, "proj-a", "cautious");
   assert.equal(service.check({ scope: PROJECT_A, subject: plugin, caller: PLUGIN_CALLER_A, capability: cap.exec("git"), effect: "exec" }).verdict, "prompt");
   await service.setProjectTrustTier(HUMAN_A, "proj-a", "workspace-auto");
-  assert.deepEqual(service.check({ scope: PROJECT_A, subject: plugin, caller: PLUGIN_CALLER_A, capability: cap.exec("git"), effect: "exec" }),
-    { verdict: "allow", via: "tier_default" });
+  const tiered = service.check({ scope: PROJECT_A, subject: plugin, caller: PLUGIN_CALLER_A, capability: cap.exec("git"), effect: "exec" });
+  assert.equal(tiered.verdict === "allow" && tiered.via, "tier_default");
+  assert.ok(tiered.verdict === "allow" && tiered.grantId, "the tier answer names the tier's own grant as its source");
 });
 
 test("matrix-06 directory two-tier model: read-only blocks everyone; read-write allows local_write while destructive still prompts (C-08)", async () => {
@@ -191,7 +195,7 @@ test("matrix-07 permanent persistence across cache invalidation vs single-use ca
   const sendCap = cap.action("mail.send");
 
   // Once grant cannot be deny and requires call_id.
-  await assert.rejects(service.recordGrant(HUMAN_A, { scope: PROJECT_A, subjectKey, capability: sendCap, origin: "explicit_grant", effect: "deny", lifespan: "once", call_id: "c1" }), { code: "actions.input_invalid" });
+  await assert.rejects(service.recordGrant(HUMAN_A, { scope: PROJECT_A, subjectKey, capability: sendCap, origin: "explicit_grant", effect: "deny", lifespan: "once", call_id: "c1" }), { code: "actions.input_invalid", text_key: "workbench.permissions.error.persistent-denial" });
   await assert.rejects(service.recordGrant(HUMAN_A, { scope: PROJECT_A, subjectKey, capability: sendCap, origin: "explicit_grant", lifespan: "once" } as never), { code: "actions.input_invalid" });
 
   // Once grant bound to call c1 cannot be spent by c2, succeeds once on c1, then is consumed.
@@ -283,6 +287,45 @@ test("matrix-10 asset:edit:* ownership: person, judgment-rule manage_permission,
     { verdict: "deny", floorId: "explicit_deny", reasonKey: "permissions.deny.asset_edit" });
   assert.deepEqual(service.check({ scope: PROJECT_A, subject: { kind: "plugin", pluginUuid: PLUGIN_A }, caller: PLUGIN_CALLER_A, capability: memoryCap, effect: "destructive" }),
     { verdict: "deny", floorId: "explicit_deny", reasonKey: "permissions.deny.asset_edit" });
+});
+
+test("matrix-10b P0-01 C-09: explicit deny on service:functions:manage in project or home scope blocks manage_permission asset:edit bypass", async () => {
+  const { service } = rig({
+    holdsPermission: (subj, _scope, perm) => subj.kind === "plugin" && subj.pluginUuid === PLUGIN_A && perm === "functions:manage",
+  });
+  const subject: PermissionSubject = { kind: "plugin", pluginUuid: PLUGIN_A };
+  const subjectKey = pluginSubjectKey(PLUGIN_A);
+  const manageCap = cap.service("functions:manage");
+  const rule1 = cap.assetEdit("judgment-rule", "r1");
+  const rule2 = cap.assetEdit("judgment-rule", "r2");
+  const checkInProject = (assetCap = rule1) => service.check({
+    scope: PROJECT_A, subject, caller: PLUGIN_CALLER_A, capability: assetCap, effect: "local_write",
+  });
+  const checkInHome = (assetCap = rule1) => service.check({
+    scope: HOME, subject, caller: { principal: { kind: "plugin", plugin_uuid: PLUGIN_A }, project_id: null }, capability: assetCap, effect: "local_write",
+  });
+
+  // Baseline: enabled plugin holding functions:manage edits judgment rules via manage_permission.
+  assert.deepEqual(checkInProject(rule1), { verdict: "allow", via: "manage_permission" });
+  assert.deepEqual(checkInHome(rule1), { verdict: "allow", via: "manage_permission" });
+
+  // 1. Explicit deny on service:functions:manage in project scope blocks manage_permission in that project.
+  await service.patchToggle(HUMAN_A, { scope: PROJECT_A, subjectKey, capability: manageCap, enabled: false });
+  assert.deepEqual(checkInProject(rule1), { verdict: "deny", floorId: "explicit_deny", reasonKey: "permissions.deny.asset_edit" });
+  assert.deepEqual(checkInProject(rule2), { verdict: "deny", floorId: "explicit_deny", reasonKey: "permissions.deny.asset_edit" });
+  // Re-enabling lifts the explicit deny.
+  await service.patchToggle(HUMAN_A, { scope: PROJECT_A, subjectKey, capability: manageCap, enabled: true });
+  assert.deepEqual(checkInProject(rule1), { verdict: "allow", via: "manage_permission" });
+
+  // 2. Explicit deny on service:functions:manage in home scope blocks manage_permission in BOTH home and project scopes.
+  await service.patchToggle(HUMAN_A, { scope: HOME, subjectKey, capability: manageCap, enabled: false });
+  assert.deepEqual(checkInProject(rule1), { verdict: "deny", floorId: "explicit_deny", reasonKey: "permissions.deny.asset_edit" });
+  assert.deepEqual(checkInProject(rule2), { verdict: "deny", floorId: "explicit_deny", reasonKey: "permissions.deny.asset_edit" });
+  assert.deepEqual(checkInHome(rule1), { verdict: "deny", floorId: "explicit_deny", reasonKey: "permissions.deny.asset_edit" });
+  // Re-enabling in home restores manage_permission.
+  await service.patchToggle(HUMAN_A, { scope: HOME, subjectKey, capability: manageCap, enabled: true });
+  assert.deepEqual(checkInProject(rule1), { verdict: "allow", via: "manage_permission" });
+  assert.deepEqual(checkInHome(rule1), { verdict: "allow", via: "manage_permission" });
 });
 
 test("matrix-11 local:* and THIS_COMPUTER_SERVICES home-vs-partition scoping and sticky deny on revoke", async () => {
@@ -381,4 +424,45 @@ test("SLIM-18 same-scope enabled capabilities allow via scope_default while prom
   await service.patchToggle(HUMAN_A, { scope: PERSONAL, subjectKey: spaceKey, capability: cap.spaceCross, enabled: false });
   assert.equal(revoked.length, 1);
   assert.equal(service.check({ scope: PROJECT_A, subject: assistant, caller: ASSISTANT_PERSONAL, capability: cap.action("peer.read"), effect: "read" }).verdict, "deny");
+});
+
+test("matrix-11 P0-02 C-09: Home explicit deny blocks holdsService in partition for all services, and C-09 disabled blocks Home fallback", async () => {
+  let disabledInPartition = false;
+  const { service } = rig({
+    enabled: (_subj, scope) => !(disabledInPartition && scope.kind === "partition" && scope.partitionId === "proj-a"),
+  });
+  const subjectKey = pluginSubjectKey(PLUGIN_A);
+  const cases = [
+    { permission: "terminal:run", effect: "exec" as const },
+    { permission: "vcs:run", effect: "exec" as const },
+    { permission: "model:invoke", effect: "external_send" as const },
+    { permission: "connections:use", effect: "external_send" as const },
+    { permission: "connections:use", effect: "external_send" as const, use: "read" as const },
+  ];
+
+  // Grant all services in partition proj-a first; holdsService allows each.
+  for (const c of cases) {
+    await service.patchToggle(HUMAN_A, { scope: PROJECT_A, subjectKey, capability: cap.service(c.permission), enabled: true });
+  }
+  for (const c of cases) {
+    assert.equal(service.holdsService({ plugin_uuid: PLUGIN_A, space: "proj-a", ...c }), true);
+  }
+
+  // Home explicit deny overrides partition allow for every service (not just THIS_COMPUTER_SERVICES).
+  for (const c of cases) {
+    await service.patchToggle(HUMAN_A, { scope: HOME, subjectKey, capability: cap.service(c.permission), enabled: false });
+  }
+  for (const c of cases) {
+    assert.equal(service.holdsService({ plugin_uuid: PLUGIN_A, space: "proj-a", ...c }), false, `Home deny must block ${c.permission}`);
+  }
+
+  // Re-enable in Home, remove partition grant, and disable plugin in partition: C-09 must block Home fallback.
+  await service.patchToggle(HUMAN_A, { scope: HOME, subjectKey, capability: cap.service("terminal:run"), enabled: true });
+  const grants = await service.listGrants(HUMAN_LIST, { scopeKey: permissionScopeKey(PROJECT_A), subjectKey });
+  for (const g of grants.items) {
+    if (g.capability === cap.service("terminal:run")) await service.revoke(HUMAN_A, g.grantId);
+  }
+  await service.patchToggle(HUMAN_A, { scope: PROJECT_A, subjectKey, capability: cap.service("terminal:run"), enabled: true });
+  disabledInPartition = true;
+  assert.equal(service.holdsService({ plugin_uuid: PLUGIN_A, space: "proj-a", permission: "terminal:run", effect: "exec" }), false);
 });

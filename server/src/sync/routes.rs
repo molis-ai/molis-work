@@ -150,11 +150,11 @@ async fn serve(
             let namespace = query(url, "namespace");
             trace.enter("changes.selection");
             policy_store::validate_namespace(&namespace)?;
-            if team.is_some()
-                && let Some((_, key)) = url.query_pairs().find(|(name, _)| name == "key")
-            {
+            if let Some((_, key)) = url.query_pairs().find(|(name, _)| name == "key") {
                 require(!key.is_empty() && key.len() <= 500, 400, "INVALID_KEY")?;
-                team_assets::catalog_key(&namespace, &key)?;
+                if team.is_some() {
+                    team_assets::catalog_key(&namespace, &key)?;
+                }
                 trace.enter("changes.current");
                 return Ok(Response::from_json(
                     &changes::current(db, space, &namespace, &key).await?,

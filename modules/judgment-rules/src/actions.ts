@@ -1,59 +1,123 @@
-import { SCORE_LEVEL_SCHEMA } from "@molis-ai/molis-work-contracts/modules/functions";
-import { createActionDefinition } from "@molis-ai/molis-work-plugin-sdk";
+import { isDeepStrictEqual } from "node:util";
+import { createActionDefinition, objectSchema, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { defineConnectorUsagesAction } from "@molis-ai/molis-work-contracts/services/connector-host";
-import { ACTION_REFERENCE_SCHEMA, bindActionHandler, type ActionSchema, type InferActionInput, type ActionDefinition, type ActionProviderRegistration, type ActionCallContext, type ActionReference, type ActionSceneReference } from "@molis-ai/molis-work-contracts/platform/actions";
-import { AGENT_MCP_DESTINATION_ID, FUNCTIONS_PROVIDER_ID, RULE_FUNCTION_PREFIX, ruleFunctionKey, type JudgmentRuleRecord, JudgmentRuleSummary, JudgmentRuleDescribe, JudgmentRuleInvokeResult } from "@molis-ai/molis-work-contracts/modules/functions";
-import { primitive, text } from "./action-schema.js";
-import type { FunctionsService } from "./service.js";
-import { functionAuthoringActions, functionAuthoringHandlers } from "./authoring-actions.js";
+import {
+  ACTION_REFERENCE_SCHEMA, bindActionHandler, requireSynchronous,
+  type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionMetadata,
+  type ActionProviderRegistration, type ActionSchema, type ExactActionReference, type InferActionInput, type JudgmentUseReference,
+} from "@molis-ai/molis-work-contracts/platform/actions";
+import {
+  AGENT_MCP_DESTINATION_ID, FUNCTIONS_PROVIDER_ID, RULE_FUNCTION_PREFIX, SCORE_LEVEL_SCHEMA, ruleFunctionKey,
+  type JudgmentRecord, type JudgmentRulePlace, type JudgmentRuleAuthoringCatalog, type JudgmentRuleDescribe,
+  type JudgmentRuleInvokeResult, type JudgmentRuleRecord, type JudgmentRuleSummary,
+} from "@molis-ai/molis-work-contracts/modules/functions";
+import { functionsErrors } from "./keys.js";
+import { addSampleInput, createInput, id, isReadyToEvaluate, patchSchema, primitive, samplesSchema, text } from "./records.js";
+import type { FunctionsService, NamesakeRules } from "./service.js";
 
 export { FUNCTIONS_PROVIDER_ID, ruleFunctionKey };
 
 const empty = { type: "object", properties: {} } as const;
-const summary = { type: "object", properties: { function_key: text, name: text, primitive, model: text },
-  required: ["function_key", "name", "primitive", "model"] };
+const summary = { type: "object", properties: { function_key: text, name: text, primitive },
+  required: ["function_key", "name", "primitive"] };
 const resultSchema = { type: "object", properties: {
   suggested_behavior_ids: { type: "array", items: text },
   recommended_actions: { type: "array", items: { ...ACTION_REFERENCE_SCHEMA, required: ["capability_id", "provider_id"] } },
   status: { enum: ["ok", "needs_review"] }, function_key: text, model: text, config_hash: text, primitive,
-  data: { type: "object", properties: { choice: { type: ["string", "null"] }, noul: { type: "number" }, score: { type: "number" }, legend: { type: "array", items: SCORE_LEVEL_SCHEMA } } },
+  data: { type: "object", properties: { choice: { type: ["string", "null"] }, holds: { type: "boolean" }, probability: { type: "number" }, score: { type: "number" }, legend: { type: "array", items: SCORE_LEVEL_SCHEMA } } },
   probabilities: { type: "object", additionalProperties: { type: "number" } }, confidence: { type: ["number", "null"] },
 }, required: ["suggested_behavior_ids", "status", "function_key", "model", "config_hash", "primitive", "data", "probabilities", "confidence"] };
+const recordSchema = { type: "object", properties: {
+  ...patchSchema.properties, id, primitive, config_hash: text,
+  last_preview: { type: ["object", "null"] }, samples: samplesSchema,
+  created_at: text, updated_at: text,
+}, required: ["id", "name", "function_key", "instructions", "criteria", "use_id", "subject_kinds", "option_map", "primitive", "config_hash", "last_preview", "samples", "created_at", "updated_at"] };
+const recordResult = { type: "object", properties: { function: recordSchema }, required: ["function"] };
+type RecordResult = { function: JudgmentRuleRecord };
 
 /** Which of the person's rules use the judgment connection, for the connection card on the settings page: the personal space's (C-11). */
 const personOnly = <I, O>(definition: ActionDefinition<I, O>): ActionDefinition<I, O> => ({ ...definition, action: { ...definition.action, space: "personal" } });
 
-const define = <O>() => <const S extends ActionSchema>(id: string, title: string, description: string, input: S, output: ActionSchema, judgment = false) => {
-  return createActionDefinition<InferActionInput<S>, O>(id, judgment ? "local_write" : "query", {
+const definePublic = <O>() => <const S extends ActionSchema>(actionId: string, title: string, description: string, input: S, output: ActionSchema, judgment = false) =>
+  createActionDefinition<InferActionInput<S>, O>(actionId, judgment ? "local_write" : "query", {
     title, description, kind: judgment ? "judgment" : "query", scope: "home", audiences: ["user", "agent", "workflow", "mcp"],
-    // The person's rules, kept in the personal space: reading their names, models and wording reaches a plugin enabled there and no other
+    // The person's rules, kept in the personal space: reading their names and wording reaches a plugin enabled there and no other
     // (C-11). Running a published rule reaches any, with `functions:invoke`, so Feed and Inbox judge their entries as before.
     ...(judgment ? {} : { space: "personal" as const }),
     permissions: judgment ? ["functions:invoke"] : [], subject_kinds: [], input_schema: input, output_schema: output,
     ...(judgment ? { scheduling: "concurrent" as const, execution: { cost: "metered" as const } } : {}),
   });
-};
+
+const defineAuthoring = <O>() => <const S extends ActionSchema>(suffix: string, title: string, description: string, input_schema: S, output_schema: ActionSchema, shape: ActionShape = "query", preview = false, plugin = false,
+  more: Partial<Pick<ActionMetadata, "audiences" | "plugin" | "undo">> = {}) =>
+  createActionDefinition<InferActionInput<S>, O>(`functions.authoring.${suffix}`, shape, {
+    // The person's rules are kept in the personal space: writing or reading them reaches a plugin enabled there and no other, ticked or not
+    // (统筹 12-05 ruling 2; batch 113 P3).
+    title, description, scope: "home", space: "personal", audiences: ["user", "agent", "workflow", "mcp", ...(plugin ? ["plugin" as const] : [])],
+    permissions: preview ? ["functions:manage", "functions:invoke"] : ["functions:manage"], subject_kinds: [], input_schema, output_schema,
+    ...(preview ? { scheduling: "concurrent" as const, execution: { cost: "metered" as const } } : {}), ...more,
+  });
+/** Taking something out of the person's rules stays out of reach of a workflow and of plugins (D-16), though it can be taken back. */
+const agentsOnly = { audiences: ["user", "agent", "mcp"], plugin: false } as const;
 
 export const functionsActions = {
   connectionUsages: personOnly(defineConnectorUsagesAction("functions.connection.usages", "判断规则使用的连接", [], "home")),
-  list: define<{ functions: JudgmentRuleSummary[] }>()("functions.list", "判断规则", "List saved decision rules with stable identities. Each is available to call immediately after saving.", empty,
+  list: definePublic<{ functions: JudgmentRuleSummary[] }>()("functions.list", "判断规则", "List saved decision rules with stable identities. Each is available to call immediately after saving.", empty,
     { type: "object", properties: { functions: { type: "array", items: summary } }, required: ["functions"] }),
-  describe: define<{ function: JudgmentRuleDescribe }>()("functions.describe", "查看判断合同", "Read the selected decision rule's required inputs and decision criteria.", {
+  describe: definePublic<{ function: JudgmentRuleDescribe }>()("functions.describe", "查看判断合同", "Read the selected decision rule's required inputs and decision criteria.", {
     type: "object", properties: { function_key: { type: "string", minLength: 1 } }, required: ["function_key"],
   }, { type: "object", properties: { function: { ...summary, properties: { ...summary.properties, instructions: text,
     input: { type: "object", properties: { content: { const: "string" } }, required: ["content"] }, criteria: { oneOf: [{ type: "array" }, { type: "object" }] } },
     required: [...summary.required, "instructions", "input", "criteria"] } }, required: ["function"] }),
-  invoke: define<JudgmentRuleInvokeResult>()("functions.invoke", "调用判断规则", "Evaluate the rule and save a decision record. needs_review requires human judgment. A result never authorizes a business operation.", {
+  invoke: definePublic<JudgmentRuleInvokeResult>()("functions.invoke", "调用判断规则", "Evaluate the rule and save a decision record. needs_review requires human judgment. A result never authorizes a business operation.", {
     type: "object", properties: { function_key: { type: "string", minLength: 1 }, input: { type: "string", minLength: 1 } },
     required: ["function_key", "input"],
   }, resultSchema, true),
 } as const;
 
-/** The callable action of a rule, by its key: every saved rule has one (D-16); its action version is always 1. */
-export const RULE_ACTION_VERSION = 1;
+export const functionAuthoringActions = {
+  list: defineAuthoring<{ functions: JudgmentRuleRecord[] }>()("list", "管理判断规则", "List saved decision rules. Rule management permission is required.", objectSchema({}, []), { type: "object", properties: { functions: { type: "array", items: recordSchema } }, required: ["functions"] }, "query", false, true),
+  get: defineAuthoring<RecordResult>()("get", "读取判断定义", "Read a decision rule by stable record ID with its definition, samples and last test result.", objectSchema({ id }, ["id"]), recordResult, "query", false, true),
+  create: defineAuthoring<RecordResult>()("create", "新建判断规则", "Save a rule, effective immediately without automatic binding. To undo deletion supply the full definition with its original key and optional samples. Existing references reconnect. Refuse a key already in use.", createInput, recordResult, "local_write", false, true),
+  update: defineAuthoring<RecordResult>()("update", "保存判断规则", "Update the decision rule. Saving takes effect immediately and the latest save wins.", objectSchema({ id, patch: patchSchema }, ["id", "patch"]), recordResult, "local_write", false, true),
+  preview: defineAuthoring<RecordResult>()("preview", "试跑判断", "Run the decision service on this input. Keep the result with the rule if it still matches its current version. Do not execute recommended business actions. Testing is optional and does not activate the rule.", objectSchema({ id, input: { type: "string", minLength: 1 } }, ["id", "input"]), recordResult, "local_write", true, true),
+  delete: defineAuthoring<RecordResult>()("delete", "删除判断规则", "Delete the rule and return its complete definition. Its uses show it as deleted until it is created again from that definition under the original key, which takes the deletion back.", objectSchema({ id }, ["id"]), recordResult, "local_write", false, false,
+    { ...agentsOnly, undo: { capability_id: "functions.authoring.create", input: { definition: "function", samples: "function.samples" } } }),
+  addSample: defineAuthoring<RecordResult>()("sample.add", "添加试跑样本", "Save this input as a sample for the selected decision rule.", addSampleInput, recordResult, "local_write"),
+  removeSample: defineAuthoring<RecordResult & { removed: { input: string; label: string } }>()("sample.remove", "移除试跑样本", "Remove the specified sample from the rule's test inputs. It can be added again.", objectSchema({ id, sample_id: id }, ["id", "sample_id"]),
+    { type: "object", properties: { function: recordSchema, removed: { type: "object", properties: { input: text, label: text }, required: ["input", "label"] } }, required: ["function", "removed"] }, "local_write", false, false,
+    { ...agentsOnly, undo: { capability_id: "functions.authoring.sample.add", input: { id: "function.id", input: "removed.input", label: "removed.label" } } }),
+} as const;
+
+const namesakes = { type: "object", properties: { rules: { type: "array", items: { type: "object", properties: { function_key: id, name: text, own_id: id, choice: { enum: ["undecided", "declared", "own"] } }, required: ["function_key", "name", "own_id", "choice"] } } }, required: ["rules"] } as const;
+/** A plugin's rule and one of the person's own with its name: which of the two is used, everywhere at once. */
+export const functionNamesakeActions = {
+  list: defineAuthoring<{ rules: NamesakeRules[] }>()("namesakes", "同名的判断规则", "List plugin rules that share a name with one of the person's own rules, and which of the two is used. Only rules that can stand in for each other are listed.", objectSchema({}, []), namesakes),
+  choose: defineAuthoring<{ rules: NamesakeRules[] }>()("namesakes.choose", "同名规则用哪一条", "Use the person's own rule wherever the plugin's rule of the same name is used, or go back to the plugin's. Places that use the rule stay as they are.", objectSchema({ function_key: id, own_id: id, use_own: { type: "boolean" } }, ["function_key", "own_id", "use_own"]), namesakes, "local_write", false, false,
+    { audiences: ["user", "agent"], plugin: false }),
+} as const;
+
+/** Contextual reads are composed by the Host from the same authorized action client. */
+export const functionContextActions = {
+  history: defineAuthoring<{ judgments: JudgmentRecord[] }>()("history", "判断调用记录", "Read saved decision results in the current project or personal scope. Exclude history from other projects.", objectSchema({}, []), { type: "object", properties: { judgments: { type: "array", items: { type: "object", required: ["judgment_id", "subject", "outcome"] } } }, required: ["judgments"] }),
+  places: defineAuthoring<{ places: readonly JudgmentRulePlace[] }>()("places", "判断规则用在哪", "Read the places the rule can be used in this scope, as their owners list them, with what is used there now. Do not create rules or grant permissions.", objectSchema({ id }, ["id"]), {
+    type: "object", properties: { places: { type: "array", items: { type: "object", properties: { use_id: id, provider_id: id, slot_id: id, title: text, state: { enum: ["on", "off", "other", "none"] } }, required: ["use_id", "provider_id", "slot_id", "title", "state"] } } }, required: ["places"],
+  }),
+  configure: defineAuthoring<{ ok: true }>()("configure", "配置判断使用位置", "Use a rule at one of the places its owner lists, replacing the rule used there, or stop using it. The latest local write wins.", objectSchema({
+    id, use_id: id, provider_id: id, slot_id: id, enabled: { type: "boolean" },
+  }, ["id", "use_id", "provider_id", "slot_id", "enabled"]), { type: "object", properties: { ok: { const: true } }, required: ["ok"] }, "local_write"),
+  catalog: defineAuthoring<{ catalog: JudgmentRuleAuthoringCatalog }>()("catalog", "判断规则能用在哪", "List available purposes, objects and result options within the caller's current scope. Include reasons for unavailable options. Listing grants no execution rights.", objectSchema({}, []), {
+    type: "object", properties: { catalog: { type: "object", properties: {
+      subjects: { type: "array", items: { type: "object" } }, destinations: { type: "array", items: { type: "object" } }, options: { type: "array", items: { type: "object" } },
+    }, required: ["subjects", "destinations", "options"] } }, required: ["catalog"],
+  }),
+} as const;
+
+const provider = { provider_id: FUNCTIONS_PROVIDER_ID, title: "Judgment rules", kind: "system" as const };
 
 /** Stable identity for a rule's callable action; callers do not need its complete action definition. */
-export function ruleFunctionReference(record: Pick<JudgmentRuleRecord, "function_key">): ActionReference {
+export function ruleFunctionReference(record: Pick<JudgmentRuleRecord, "function_key">): ExactActionReference {
   return { capability_id: `${RULE_FUNCTION_PREFIX}${record.function_key}`, provider_id: provider.provider_id };
 }
 
@@ -62,40 +126,40 @@ export function ruleFunctionAction(record: JudgmentRuleRecord): ActionDefinition
   const reference = ruleFunctionReference(record);
   const value = record.primitive === "choice"
     ? { choice: { enum: [...(record.criteria as readonly { key: string }[]).map(item => item.key), null] } }
-    : record.primitive === "noul" ? { noul: { type: "number" } }
+    : record.primitive === "noul" ? { holds: { type: "boolean" } }
       : { score: { type: "number" }, legend: { type: "array", items: SCORE_LEVEL_SCHEMA } };
-  const definition = define<JudgmentRuleInvokeResult>()(reference.capability_id, record.name || record.function_key,
+  const definition = definePublic<JudgmentRuleInvokeResult>()(reference.capability_id, record.name || record.function_key,
     record.instructions, ruleInput,
     { ...resultSchema, properties: { ...resultSchema.properties, function_key: { const: record.function_key },
-      primitive: { const: record.primitive }, data: { type: "object", properties: value, required: Object.keys(value) } } }, true);
-  const recommendations = record.scene_id !== AGENT_MCP_DESTINATION_ID && (!!record.scene_id || Object.keys(record.scene_map ?? {}).length > 0);
-  const choices = record.primitive === "choice" ? (record.criteria as readonly { key: string }[]).map(item => record.scene_map[item.key] ?? item.key)
-    : Object.values(record.scene_map ?? {});
+      primitive: { const: record.primitive }, data: { type: "object", properties: { ...value, ...(record.primitive === "noul" ? { probability: { type: "number" } } : {}) }, required: Object.keys(value) } } }, true);
+  const recommendations = record.use_id !== AGENT_MCP_DESTINATION_ID && (!!record.use_id || Object.keys(record.option_map ?? {}).length > 0);
+  const choices = record.primitive === "choice" ? (record.criteria as readonly { key: string }[]).map(item => record.option_map[item.key] ?? item.key)
+    : Object.values(record.option_map ?? {});
   return { ...definition, action: { ...definition.action, subject_kinds: [...record.subject_kinds],
     ...(Object.keys(record.action_map ?? {}).length ? { required_actions: Object.values(record.action_map!) } : {}),
-    ...(record.scene_id && record.scene_version && record.scene_provider_id ? { result_scene: { scene_id: record.scene_id, version: record.scene_version, provider_id: record.scene_provider_id } } : {}),
+    ...(record.use_id && record.use_owner && record.declared_by === null ? { result_use: { use_id: record.use_id, owner: record.use_owner } } : {}),
     output_type: recommendations ? "molis.behavior-recommendation.v1" : "molis.judgment.v1",
     ...(recommendations && choices.length ? { output_schema: { ...definition.action.output_schema,
       properties: { ...(definition.action.output_schema!.properties as Record<string, unknown>),
         suggested_behavior_ids: { type: "array", items: { enum: [...new Set(choices)] } } } } } : {}),
   } };
-
 }
 
-/** What `checkSave` found: the scene to pin the rule to, when it named one not yet pinned. */
+/** What `checkSave` found: whose use the rule is written for, when it named one without saying. */
 export interface JudgmentRuleSaveCheck {
-  readonly scene?: ActionSceneReference;
+  readonly use?: JudgmentUseReference;
 }
 
 export interface FunctionsActionPorts {
-  credentialAvailable(): boolean;
+  /** Whether there is a model to judge with now. */
+  modelAvailable(): boolean;
   /** A fresh Host snapshot shared by every row of one connection-usage query. */
   connectionStatus?(): { connection_id: string | null; available: boolean };
   validateRecommendations?(record: JudgmentRuleRecord, caller: ActionCallContext): Promise<void>;
   /**
    * Run before a rule is saved, on the rule as stored (`null` for a new one) and as it would be saved; refuses by throwing. What
-   * publishing checked moved here with D-16: the scene a rule names exists, the caller may see it and it is not ambiguous, and the
-   * answer pins that scene's version and provider. A rule that evaluates now and keeps evaluating is also checked against the bindings
+   * publishing checked moved here with D-16: the use a rule names exists, the caller may see it and it is not ambiguous, and the
+   * answer says whose use it is. A rule that evaluates now and keeps evaluating is also checked against the places
    * in the caller's own space that use it; other spaces are not searched, and their users show the reason code if it no longer fits.
    */
   checkSave?(current: JudgmentRuleRecord | null, next: JudgmentRuleRecord, caller: ActionCallContext): Promise<JudgmentRuleSaveCheck>;
@@ -109,40 +173,118 @@ export interface FunctionsActionPorts {
   read<T>(operation: (service: FunctionsService) => T): T;
   run<T>(operation: (service: FunctionsService) => Promise<T>): Promise<T>;
 }
-const provider = { provider_id: FUNCTIONS_PROVIDER_ID, title: "判断规则", kind: "system" as const };
-const credentialAvailability = (ports: Pick<FunctionsActionPorts, "credentialAvailable">) => ports.credentialAvailable()
-  ? { available: true as const } : { available: false as const, code: "actions.connection_required", reason: "请先连接判断服务" };
+
+const modelAvailability = (ports: Pick<FunctionsActionPorts, "modelAvailable">) => ports.modelAvailable()
+  ? { available: true as const } : { available: false as const, code: "actions.model_required", reason: "No model to judge with", text_key: "common.error.model-required" };
+
+/** Whose use a save names, when `checkSave` found it. */
+const pinned = (checked: JudgmentRuleSaveCheck | undefined) => checked?.use ? { use_id: checked.use.use_id, use_owner: checked.use.owner } : {};
+
+/** What `checkSave` judged: a save whose result differs here was not the one checked. */
+const checkedPart = (record: JudgmentRuleRecord) => [record.use_id, record.criteria, record.option_map, record.subject_kinds, isReadyToEvaluate(record)];
+
+/**
+ * A rule that can evaluate now is not saved as one that cannot: the last saved content stays in effect, wherever the rule is used and
+ * whichever space the save comes from, so no place has to be looked up. A rule that could not evaluate before saves as it is; to stop
+ * a rule, the person deletes it.
+ */
+const keepsEvaluating = (current: JudgmentRuleRecord, next: JudgmentRuleRecord): void => {
+  if (isReadyToEvaluate(current) && !isReadyToEvaluate(next)) throw functionsErrors.would_become_incomplete("Edit would leave an active rule incomplete", { key: "common.error.invalid" });
+};
+
+/** Read again inside the write: another save that landed while this one was checked means this one was not checked as it would land. */
+const stillChecked = (checked: JudgmentRuleRecord | undefined) => (current: JudgmentRuleRecord, next: JudgmentRuleRecord): void => {
+  if (checked && !isDeepStrictEqual(checkedPart(checked), checkedPart(next))) throw functionsErrors.conflict("Rule changed during validation", { key: "common.error.conflict" });
+  keepsEvaluating(current, next);
+};
+
+function invokeRule(ports: Pick<FunctionsActionPorts, "run" | "validateRecommendations">, functionKey: string, input: string, caller: ActionExecutionContext, configHash?: string) {
+  return ports.run(service => service.invoke(functionKey, input, {
+    ...(configHash !== undefined ? { config_hash: configHash } : {}),
+    project_id: caller.project_id ?? undefined, signal: caller.signal, record_history: !caller.judgment_use,
+    before_evaluate: record => ports.validateRecommendations?.(record, caller),
+    before_result: async record => {
+      if (caller.judgment_use) service.assertAsAsked(record, caller.project_id ?? undefined);
+      await ports.validateRecommendations?.(record, caller); await caller.beforeEffect();
+    },
+  }));
+}
+
+function functionAuthoringHandlers(ports: FunctionsActionPorts): ActionHandlerBinding[] {
+  /** Refuses a caller who may not edit this rule; the check it returns is asked again by a handler that waits before it writes. */
+  const mayEdit = (ruleId: string, caller: ActionExecutionContext) => {
+    const held = ports.holdEdit(ruleId, caller);
+    const assertHeld = () => { if (!held()) throw functionsErrors.edit_not_allowed("Caller may not edit this rule", { key: "common.error.forbidden" }); };
+    assertHeld();
+    return assertHeld;
+  };
+  // A rule a plugin declared stays as declared for everyone (M3), so that is answered before who may change it.
+  const mayChange = (ruleId: string, caller: ActionExecutionContext) => {
+    ports.read(service => service.requireOwn(ruleId));
+    return mayEdit(ruleId, caller);
+  };
+  return [
+    bindActionHandler(functionAuthoringActions.list, (_input, caller) => ports.read(service => ({ functions: service.list(caller.project_id ?? undefined) }))),
+    bindActionHandler(functionAuthoringActions.get, (args, caller) => ports.read(service => ({ function: service.get(args.id, caller.project_id ?? undefined) }))),
+    bindActionHandler(functionAuthoringActions.create, async (input, caller) => {
+      if (!("definition" in input)) return ports.read(service => ({ function: service.create(input) }));
+      const { definition, samples } = input;
+      const next = ports.read(service => service.planCreateFrom({ definition, samples }));
+      const checked = await ports.checkSave?.(null, next, caller);
+      await caller.beforeEffect();
+      return ports.read(service => ({ function: service.createFrom({ definition: { ...definition, ...pinned(checked) }, samples }) }));
+    }),
+    bindActionHandler(functionAuthoringActions.update, async (args, caller) => {
+      const assertMayEdit = mayChange(args.id, caller);
+      const { current, next } = ports.read(service => service.planUpdate(args.id, args.patch));
+      if (next === current) return { function: current };
+      keepsEvaluating(current, next);
+      const checked = await ports.checkSave?.(current, next, caller);
+      await caller.beforeEffect();
+      const unchanged = stillChecked(checked && next);
+      return ports.read(service => ({ function: service.update(args.id, { ...args.patch, ...pinned(checked) }, (stored, saved) => {
+        // Inside the write, after everything that waits (C-09): this call is still current, and so is the permission it was let in on.
+        caller.signal?.throwIfAborted(); requireSynchronous(caller.assert_authority_current?.(), "Final authorization check must be synchronous");
+        assertMayEdit();
+        unchanged(stored, saved);
+      }) }));
+    }),
+    bindActionHandler(functionAuthoringActions.preview, (args, caller) => ports.run(async service => ({ function: await service.preview(args.id, args.input, caller.signal, caller.beforeEffect, caller.project_id ?? undefined) })),
+      { availability: () => modelAvailability(ports) }),
+    bindActionHandler(functionAuthoringActions.delete, (args, caller) => { mayChange(args.id, caller); return ports.read(service => ({ function: service.delete(args.id) })); }),
+    bindActionHandler(functionNamesakeActions.list, () => ports.read(service => ({ rules: service.namesakes() }))),
+    bindActionHandler(functionNamesakeActions.choose, (args, caller) => { mayEdit(args.own_id, caller);
+      return ports.read(service => { service.chooseNamesake(args.function_key, args.own_id, args.use_own); return { rules: service.namesakes() }; }); }),
+    bindActionHandler(functionAuthoringActions.addSample, (args, caller) => { mayEdit(args.id, caller);
+      return ports.read(service => ({ function: service.addSample(args.id, { input: args.input, label: args.label }, caller.project_id ?? undefined) })); }),
+    bindActionHandler(functionAuthoringActions.removeSample, (args, caller) => { mayEdit(args.id, caller); return ports.read(service => {
+      const sample = service.get(args.id).samples.find(item => item.id === args.sample_id), record = service.removeSample(args.id, args.sample_id, caller.project_id ?? undefined);
+      return { function: record, removed: { input: sample!.input, label: sample!.label } };
+    }); }),
+  ];
+}
 
 export function functionsActionProvider(ports: FunctionsActionPorts): ActionProviderRegistration {
-  return { provider, definitions: [...Object.values(functionsActions), ...Object.values(functionAuthoringActions)], handlers: [
+  return { provider, definitions: [...Object.values(functionsActions), ...Object.values(functionAuthoringActions), ...Object.values(functionNamesakeActions)], handlers: [
     ...functionAuthoringHandlers(ports),
     bindActionHandler(functionsActions.connectionUsages, (input, caller) => {
       const connection = ports.connectionStatus?.();
       if (!connection || connection.connection_id !== input.connection_id) return { usages: [] };
       return { usages: ports.read(service => service.summaries(caller.project_id ?? undefined)).map(record => ({ usage_id: record.function_key, title: record.name,
-        detail: `判断模型：${record.model}`, enabled: connection.available,
+        detail: tryUiText("workbench.provider.judgment-rules") ?? "Judgment rules", enabled: connection.available,
         actions: [{ action: ruleFunctionReference(record), input: {} }] })) };
     }),
     bindActionHandler(functionsActions.list, (_input, caller) => ports.read(service => ({ functions: service.summaries(caller.project_id ?? undefined) }))),
     bindActionHandler(functionsActions.describe, (input, caller) => ports.read(service => ({ function: service.describe(input.function_key, caller.project_id ?? undefined) }))),
-    bindActionHandler(functionsActions.invoke, (args, caller) => {
-      return ports.run(service => service.invoke(args.function_key, args.input, { project_id: caller.project_id ?? undefined,
-        signal: caller.signal, record_history: !caller.scene_binding,
-        before_evaluate: record => ports.validateRecommendations?.(record, caller),
-        before_result: async record => { await ports.validateRecommendations?.(record, caller);
-          await caller.beforeEffect(); } }));
-    }, { availability: () => credentialAvailability(ports) }),
+    bindActionHandler(functionsActions.invoke, (args, caller) => invokeRule(ports, args.function_key, args.input, caller),
+      { availability: () => modelAvailability(ports) }),
   ] };
 }
 
-export function ruleFunctionProvider(record: JudgmentRuleRecord, ports: Pick<FunctionsActionPorts, "credentialAvailable" | "run" | "validateRecommendations">): ActionProviderRegistration {
+export function ruleFunctionProvider(record: JudgmentRuleRecord, ports: Pick<FunctionsActionPorts, "modelAvailable" | "run" | "validateRecommendations">): ActionProviderRegistration {
   const definition = ruleFunctionAction(record);
   return { provider, definitions: [definition], handlers: [
-    bindActionHandler(definition, (input, caller) => ports.run(service => service.invoke(record.function_key, input.content,
-      { config_hash: record.config_hash, project_id: caller.project_id ?? undefined, signal: caller.signal,
-        record_history: !caller.scene_binding, before_evaluate: current => ports.validateRecommendations?.(current, caller),
-        before_result: async current => { await ports.validateRecommendations?.(current, caller);
-          await caller.beforeEffect(); } })),
-      { availability: () => credentialAvailability(ports) }),
+    bindActionHandler(definition, (input, caller) => invokeRule(ports, record.function_key, input.content, caller, record.config_hash),
+      { availability: () => modelAvailability(ports) }),
   ] };
 }

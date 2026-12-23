@@ -1,24 +1,27 @@
+/**
+ * Computer records as a file source of the Assistant (the 文件 tab, specs/computer-use §5) and the Host's route that lists the
+ * records never filed under a project. The records themselves are `ComputerRecords` in `@molis-ai/molis-work-service-computer`.
+ */
 import { createHash } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { bindActionHandler, defineFileContentAction, defineFileEntriesAction, fileContentOf,
-  type ActionCallContext, type ActionDefinition, type ActionHandlerBinding, type BoundActionClient, type FileEntry } from "@molis-ai/molis-work-contracts/platform/actions";
-import { bindFileEntriesHandler, actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
+import {
+  bindActionHandler,
+  defineFileContentAction,
+  defineFileEntriesAction,
+  fileContentOf,
+  type ActionCallContext,
+  type ActionDefinition,
+  type ActionHandlerBinding,
+  type BoundActionClient,
+  type FileEntry,
+} from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindFileEntriesHandler } from "@molis-ai/molis-work-plugin-sdk";
 import { dateArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { writeNativePluginJsonResponse } from "../native-plugin-http.js";
-import { computerErrors } from "./computer-errors.js";
-import { ComputerRecords, type ComputerRecord } from "./computer-records.js";
+import { sendLocalWebRefusal } from "../web-http.js";
+import { COMPUTER_RECORD_KIND, ComputerRecords, computerErrors, presentComputerRecord, type ComputerRecord } from "@molis-ai/molis-work-service-computer";
 
-/**
- * The per-round computer operation record as a file in the 文件 tab (specs/computer-use §5): the goal, the steps in
- * time order, the outcome and what was left undone, previewed as text. It is home-scoped and not registered for search
- * or memory (§6); keeping it as a 成果 is the person's separate choice through the 成果库. The redacted screenshots are
- * served by the computer HTTP endpoint, not inlined here.
- */
-const COMPUTER_RECORD_KIND = "computer_record";
-/**
- * The id the 文件 tab sees once this source is folded into the Assistant's provider.
- * Kept as a literal so this file does not import the Assistant (that file already imports this one).
- */
+/** Kept as a literal so this file does not import the Assistant (that file already imports this one). */
 export const COMPUTER_RECORD_SOURCE_ID = "system.assistant.rules|computer.records.entries|1";
 
 /** Records whose `project_id` is exactly the caller's project. No project selected lists only records with none. */
@@ -26,20 +29,17 @@ export function recordsOwnedBy(records: readonly ComputerRecord[], projectId: st
   return records.filter(record => record.project_id === projectId);
 }
 
-const kinds = [{ kind: COMPUTER_RECORD_KIND, title: "电脑操作记录", surface: "computer" }];
+const recordKinds = [{ kind: COMPUTER_RECORD_KIND, title: "电脑操作记录", surface: "computer" }];
 
 export const computerRecordActions = {
-  entries: defineFileEntriesAction("computer.records.entries", kinds, "电脑操作记录", [], "home"),
-  content: defineFileContentAction("computer.records.content", kinds, "电脑操作记录", [], "home"),
+  entries: defineFileEntriesAction("computer.records.entries", recordKinds, "电脑操作记录", [], "home"),
+  content: defineFileContentAction("computer.records.content", recordKinds, "电脑操作记录", [], "home"),
 } as const;
 
 const STEP_LABEL: Record<string, string> = { look: "workbench.computer-record.look", act: "workbench.computer-record.act", asked: "workbench.computer-record.ask", allowed: "workbench.computer-record.allowed", declined: "workbench.computer-record.declined", refused: "workbench.computer-record.refused", failed: "workbench.computer-record.failed", note: "workbench.computer-record.note" };
-
-const OUTCOME: Record<string, string> = { completed: "workbench.computer-record.completed", failed: "workbench.computer-record.failed", stopped: "workbench.computer-record.stopped" };
-
+const OUTCOME_LABEL: Record<string, string> = { completed: "workbench.computer-record.completed", failed: "workbench.computer-record.failed", stopped: "workbench.computer-record.stopped" };
 const date = (iso: string) => dateArg(iso, "datetime");
 
-/** The record's goal is the round's request, whole (decision 91): a list may shorten the line it shows, the title does not. */
 function titleOf(record: ComputerRecord): string {
   const goal = record.goal.trim();
   return goal ? uiText.text("workbench.computer-record.titled-record", { goal, date: date(record.started_at) })
@@ -52,8 +52,9 @@ function receiptOf(receipt: NonNullable<ComputerRecord["steps"][number]["receipt
     : uiText.text("workbench.computer-record.receipt", args);
 }
 
-function renderMarkdown(record: ComputerRecord): string {
-  const outcome = uiText.text(record.outcome && OUTCOME[record.outcome] ? OUTCOME[record.outcome]! : "workbench.computer-record.in-progress");
+function renderMarkdown(source: ComputerRecord): string {
+  const record = presentComputerRecord(source);
+  const outcome = uiText.text(record.outcome && OUTCOME_LABEL[record.outcome] ? OUTCOME_LABEL[record.outcome]! : "workbench.computer-record.in-progress");
   const lines = [
     "# " + uiText.text("workbench.computer-record.title"),
     record.goal ? uiText.text("workbench.computer-record.goal", { goal: record.goal }) : "",
@@ -73,11 +74,7 @@ function renderMarkdown(record: ComputerRecord): string {
   return lines.filter(line => line !== "").join("\n");
 }
 
-/**
- * The record file-source's definitions and handlers, to be folded into an existing system provider's registration (the
- * Assistant's): the Host does not hand-register a new provider for it. `records` is read by home directory, so the file
- * source and the desk can hold their own instances of the same on-disk records.
- */
+/** The record file-source's definitions and handlers, to be folded into the Assistant's system provider registration. */
 export function computerRecordFileSource(homeDirectory: string): { definitions: ActionDefinition[]; handlers: ActionHandlerBinding[] } {
   const records = new ComputerRecords(homeDirectory);
   const file = (record: ComputerRecord) => {
@@ -98,7 +95,7 @@ export function computerRecordFileSource(homeDirectory: string): { definitions: 
     bindFileEntriesHandler(computerRecordActions.entries, entries),
     bindActionHandler(computerRecordActions.content, async ({ subject }, caller) => {
       const record = records.get(subject.id);
-      if (!record || record.project_id !== caller.project_id) throw computerErrors.not_found(uiText.text("workbench.computer-record.not-found"));
+      if (!record || record.project_id !== caller.project_id) throw computerErrors.not_found("Computer record not found", { key: "workbench.computer-record.not-found" });
       return fileContentOf({ subject, ...file(record), media_type: "text/markdown" });
     }),
   ];
@@ -110,24 +107,23 @@ export async function handleUnscopedComputerFiles(request: IncomingMessage, resp
   const route = /^\/api\/side\/files\/(sources|entries|content)$/u.exec(url.pathname)?.[1];
   if (!route) return false;
   const json = (status: number, body: unknown) => writeNativePluginJsonResponse(response, { status, body });
-  if (request.method !== "GET") { json(405, { error: uiText.text("workbench.computer-record.method") }); return true; }
-  const described = { id: COMPUTER_RECORD_SOURCE_ID, plugin_id: "system.assistant.rules", title: uiText.text("workbench.computer-record.title"), kinds: [{ ...kinds[0], title: uiText.text("workbench.computer-record.title") }] };
+  if (request.method !== "GET") { json(405, { error: "Method not allowed" }); return true; }
+  const described = { id: COMPUTER_RECORD_SOURCE_ID, plugin_id: "system.assistant.rules", title: uiText.text("workbench.computer-record.title"), kinds: [{ ...recordKinds[0], title: uiText.text("workbench.computer-record.title") }] };
   try {
     if (route === "sources") { json(200, { sources: [described] }); return true; }
-    if (url.searchParams.get("source") !== COMPUTER_RECORD_SOURCE_ID) { json(404, { error: uiText.text("workbench.computer-record.source-missing") }); return true; }
+    if (url.searchParams.get("source") !== COMPUTER_RECORD_SOURCE_ID) throw computerErrors.not_found("Computer record source missing", { key: "workbench.computer-record.source-missing" });
     if (route === "entries") {
       const page = await home.invoke(computerRecordActions.entries, { cursor: url.searchParams.get("cursor") || null, limit: 500 });
       json(200, { page });
       return true;
     }
     const kind = url.searchParams.get("kind") ?? "", id = url.searchParams.get("id") ?? "";
-    if (kind !== COMPUTER_RECORD_KIND || !id) { json(400, { error: uiText.text("workbench.computer-record.file-required") }); return true; }
+    if (kind !== COMPUTER_RECORD_KIND || !id) throw computerErrors.invalid("Invalid computer record reference", { key: "workbench.computer-record.file-required" });
     const content = await home.invoke(computerRecordActions.content, { subject: { kind, id } });
     json(200, { content, via: "content" });
     return true;
   } catch (error) {
-    const answer = actionErrorResponse(error);
-    json(answer.status, answer.body);
+    sendLocalWebRefusal(response, error);
     return true;
   }
 }

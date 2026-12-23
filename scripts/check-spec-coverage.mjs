@@ -6,8 +6,10 @@
 //
 //   node scripts/check-spec-coverage.mjs            report mode: print what was found and exit 0, whatever it is.
 //                                                   CI runs this form (continue-on-error), so it cannot fail a build yet.
-//   node scripts/check-spec-coverage.mjs --strict   the gate it becomes once the specs in progress are numbered: exit 1
-//                                                   when the report lists a problem. Nothing runs it yet.
+//   node scripts/check-spec-coverage.mjs --strict-refs  tiered gate (3C #57): exit 1 on stale-reference or duplicate-id while
+//                                                       leaving uncovered and other legacy items report-only.
+//   node scripts/check-spec-coverage.mjs --strict       the gate it becomes once the specs in progress are numbered: exit 1
+//                                                       when the report lists a problem. Nothing runs it yet.
 //   --json                                          print { specs, archived, problems, testFilesRead } instead of text
 //   --root <dir>                                    read another repository root (tests/health-gates-spec-coverage.test.ts)
 //
@@ -19,7 +21,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { renderReport, specCoverage } from "./gates/spec-coverage.mjs";
 
-const USAGE = "usage: check-spec-coverage.mjs [--strict] [--json] [--root <dir>]";
+const USAGE = "usage: check-spec-coverage.mjs [--strict | --strict-refs] [--json] [--root <dir>]";
+const TIERED_BLOCKING_KINDS = new Set(["stale-reference", "duplicate-id"]);
 const fail = (message) => { console.error(message); process.exit(2); };
 
 const args = process.argv.slice(2);
@@ -27,13 +30,14 @@ const flags = new Set();
 let rootOption;
 for (let index = 0; index < args.length; index++) {
   const [name, inline] = args[index].split(/=(.*)/s);
-  if (name === "--strict" || name === "--json") flags.add(name);
+  if (name === "--strict" || name === "--strict-refs" || name === "--json") flags.add(name);
   else if (name === "--root") {
     rootOption = inline ?? args[++index];
     if (!rootOption || rootOption.startsWith("--")) fail(`--root needs a value\n${USAGE}`);
   } else fail(`unknown argument ${args[index]}\n${USAGE}`);
 }
 const strict = flags.has("--strict");
+const strictRefs = flags.has("--strict-refs");
 const root = rootOption ? path.resolve(rootOption) : path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 let files;
@@ -46,6 +50,11 @@ try {
 const snapshot = { files, read: (file) => { try { return readFileSync(path.join(root, file), "utf8"); } catch { return null; } } };
 
 const result = specCoverage(snapshot);
+const blocking = strict
+  ? result.problems
+  : strictRefs
+    ? result.problems.filter((problem) => TIERED_BLOCKING_KINDS.has(problem.kind))
+    : [];
 if (flags.has("--json")) console.log(JSON.stringify(result, null, 2));
-else console.log(renderReport(result, { strict }).join("\n"));
-process.exitCode = strict && result.problems.length ? 1 : 0;
+else console.log(renderReport(result, { strict: strict || strictRefs }).join("\n"));
+process.exitCode = blocking.length ? 1 : 0;

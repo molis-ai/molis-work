@@ -1,6 +1,6 @@
 import { isGraphqlRead, CREDENTIAL_HEADERS, HEADER_NAME, HEADER_VALUE_INVALID, TRANSPORT_HEADERS, METHOD_OVERRIDE_HEADERS } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import { ACCOUNT_READ_AUDIENCES, type ActionAccount, SERVICE_SEND_FAILURES, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
-import { isStartupCodeVariable } from "@molis-ai/molis-work-contracts/platform/local-process";
+import { isForbiddenDeclaredEnvKey, isStartupCodeVariable } from "@molis-ai/molis-work-contracts/platform/local-process";
 import { isSafeOAuthPattern } from "./oauth-pattern.js";
 import { isRecord } from "./json-value.js";
 import { isLocalOnlyHostname, isLoopbackHttpUrl } from "@molis-ai/molis-work-contracts/platform/loopback";
@@ -17,8 +17,8 @@ import {
 import { uiIconDeclarationProblems } from "./view-placement-declarations.js";
 import { oauthMethodProblems } from "./oauth-declarations.js";
 import { regexPatternSafetyProblem } from "./oauth-pattern.js";
-import { tryOwnedTextRef } from "./ui/text-ref.js";
-import { draftTextOwner } from "./ui/text-owner.js";
+import { tryOwnedTextRef } from "./ui/text-lookup.js";
+import { draftTextOwner } from "./ui/text-lookup.js";
 
 // The shape of a Manifest's `connection_services` and `integrations` (PG-046): the services a plugin works with, the cards shown for
 // them, and what it does with each. Only the shape and the references between the two lists are checked here; whether an id is taken
@@ -36,7 +36,8 @@ const SERVICE_FIELDS = new Set([
   "outbound_note", "setup_links", "additional_scopes", "scope_upgrade", "account_reader", "origins", "account_origins", "tenant", "request_credential", "parameter_headers", "refresh",
   "categories", "category", "ui_kind", "mark", "project_hints", "card", "guides",
 ]);
-const CARD_FIELDS = new Set(["purpose", "provider", "preferred_method", "credential", "own_app", "client_note"]);
+const CARD_FIELDS = new Set(["purpose", "provider", "preferred_method", "credential", "own_app", "client_note", "does"]);
+const DOES_FIELDS = new Set(["things", "writes", "watches"]);
 const CREDENTIAL_FIELDS = new Set(["label", "type", "placeholder", "role"]);
 const CREDENTIAL_TYPES = new Set(["text", "email", "url", "password"]);
 const INTEGRATION_FIELDS = new Set(["integration_id", "kind", "service_id", "document_source", "title", "connection_methods", "read_methods", "max_query_characters", "setup", "presentation", "hosts"]);
@@ -264,7 +265,7 @@ function serviceProblems(value: unknown, seen: Map<string, ReadonlySet<string>>,
     const kinds = new Set<string>();
     if (!Array.isArray(value.guides) || value.guides.some(guide => {
       if (!isRecord(guide) || typeof guide.kind !== "string" || !METHOD_KINDS.has(guide.kind) || kinds.has(guide.kind)
-        || !["external", "in_app", "paste"].includes(String(guide.support)) || !word(guide.note)
+        || !["external", "in_app", "paste"].includes(String(guide.support)) || (guide.note !== undefined && !word(guide.note))
         || (guide.connected_note !== undefined && !word(guide.connected_note)) || linkProblems(id, guide.links, word).length) return true;
       kinds.add(guide.kind);
       return false;
@@ -303,6 +304,10 @@ function cardProblems(id: string, value: unknown, auth: unknown, word: WordCheck
   if (unknown.length > 0) problems.push(`连接服务 ${id} 的 card 不认这些字段：${unknown.join("、")}`);
   for (const field of ["purpose", "provider", "client_note"] as const) {
     if (value[field] !== undefined && !word(value[field])) problems.push(`连接服务 ${id} 的 card.${field} 要写原文、通用键或本插件的无参键`);
+  }
+  const does = value.does;
+  if (does !== undefined && (!isRecord(does) || Object.keys(does).length === 0 || Object.entries(does).some(([field, said]) => !DOES_FIELDS.has(field) || !word(said)))) {
+    problems.push(`连接服务 ${id} 的 card.does 只收 things、writes、watches，每项写原文、通用键或本插件的无参键`);
   }
   const methods = isRecord(auth) && Array.isArray(auth.methods) ? auth.methods.flatMap(method => isRecord(method) ? [method.kind] : []) : [];
   const preferred = value.preferred_method;
@@ -493,10 +498,8 @@ function cliProblems(id: string, method: Record<string, unknown>, word: WordChec
     })) {
     problems.push(`Invalid cli command declaration for ${id}`);
   }
-  // C-06: a declared child environment cannot reroute requests or replace trusted certificates.
-  const variable = (key: unknown) => typeof key === "string" && /^[A-Z_][A-Z0-9_]*$/u.test(key) && !isStartupCodeVariable(key)
-    && !key.endsWith("_PROXY") && !key.startsWith("SSL_CERT_") && !key.endsWith("_CA_BUNDLE") && key !== "NODE_EXTRA_CA_CERTS"
-    && key !== "PATH" && key !== "SHELL" && !key.startsWith("MOLIS_WORK_");
+  // C-06: a declared child environment cannot reroute requests, weaken TLS/CA trust, or overwrite Host/shell settings.
+  const variable = (key: unknown) => typeof key === "string" && /^[A-Z_][A-Z0-9_]*$/u.test(key) && !isForbiddenDeclaredEnvKey(key) && key !== "PATH";
   const fields = method.login_environment;
   if (method.environment !== undefined && (!isRecord(method.environment) || Object.entries(method.environment).some(([key, value]) =>
     !variable(key) || typeof value !== "string" || value.includes("\0")))
@@ -586,6 +589,8 @@ function stdioProblems(id: string, method: Record<string, unknown>): string[] {
   for (const [key, value] of Object.entries(stdio.environment)) {
     if (isStartupCodeVariable(key)) {
       problems.push(`连接服务 ${id} 的 stdio.environment 不能设置启动注入环境变量 ${key}`);
+    } else if (isForbiddenDeclaredEnvKey(key)) {
+      problems.push(`连接服务 ${id} 的 stdio.environment 不能覆盖代理、TLS/证书、Shell 或 Host 环境变量 ${key}`);
     } else if (key.toUpperCase() === "PATH" && !isSafeStdioPathValue(value)) {
       problems.push(`连接服务 ${id} 的 stdio.environment 不能将 PATH 设为相对路径或模板值`);
     }
@@ -644,7 +649,11 @@ function capabilityProblems(id: string, value: unknown, word: WordCheck): string
 
 function linkProblems(id: string, value: unknown, word: WordCheck): string[] {
   if (!Array.isArray(value)) return [`连接服务 ${id} 的 setup_links 必须是数组`];
-  const bad = value.some(link => !isRecord(link) || !word(link.label) || typeof link.url !== "string" || !link.url.startsWith("https://"));
+  const bad = value.some(link => {
+    if (!isRecord(link) || !word(link.label) || typeof link.url !== "string") return true;
+    const parsed = URL.parse(link.url);
+    return !parsed || parsed.protocol !== "https:" || Boolean(parsed.username || parsed.password);
+  });
   return bad ? [`连接服务 ${id} 的 setup_links 每项要有 label 和 https 地址`] : [];
 }
 

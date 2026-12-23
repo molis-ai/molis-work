@@ -1,9 +1,52 @@
-import { accountEventStream } from './account-event-stream.js';
-import { accountTransition } from './account-transition.js';
-export interface AccountPreparation {id: string; ownerPageId: string; intent: 'switch' | 'logout'; ready: boolean}
+import { declaredUnsaved, editedInputs, watchTypedInputs } from "@molis-ai/molis-work-design-system/unsaved-inputs";
+import { accountTransition } from "./account-transition.js";
+import { prepareOutcome } from "./page-dialog.js";
+
+export interface AccountPreparation { id: string; ownerPageId: string; intent: "switch" | "logout"; ready: boolean }
+
+/** A reconnect is bound to the original Host page registration, never to a replacement Cookie identity. */
+export function accountEventStream(
+  pageId: string,
+  receive: (value: { type: string; preparation?: AccountPreparation | null }) => void,
+  disconnected: () => void,
+  revoked: () => void,
+) {
+  let binding = "", source: EventSource | null = null, closed = false, delay = 500;
+  let retry: ReturnType<typeof setTimeout> | undefined, watchdog: ReturnType<typeof setTimeout> | undefined;
+  const stop = () => { source?.close(); source = null; clearTimeout(watchdog); };
+  const close = () => { closed = true; stop(); clearTimeout(retry); };
+  const lost = () => {
+    stop(); disconnected();
+    if (!closed && !retry) { retry = setTimeout(() => { retry = undefined; open(); }, delay); delay = Math.min(delay * 2, 10_000); }
+  };
+  const alive = () => { clearTimeout(watchdog); watchdog = setTimeout(lost, 35_000); };
+  const open = () => {
+    if (closed || source || !binding) return;
+    const stream = source = new EventSource("/api/personal/events?" + new URLSearchParams({ page: pageId, binding }));
+    alive();
+    stream.onmessage = event => {
+      if (source !== stream) return;
+      let value: Parameters<typeof receive>[0];
+      try { value = JSON.parse(event.data) as Parameters<typeof receive>[0]; }
+      catch { lost(); return; }
+      delay = 500; alive();
+      if (value.type === "revoked") { close(); revoked(); return; }
+      if (value.type !== "heartbeat") receive(value);
+    };
+    stream.onerror = () => { if (source === stream) lost(); };
+  };
+  return {
+    connect(value?: string) {
+      if (closed || !value) return;
+      if (binding && binding !== value) { close(); revoked(); return; }
+      binding = value; if (!retry) open();
+    },
+    close,
+  };
+}
 
 /** Host supplies the participant set and existing lease. This channel only prepares this page and reports its acknowledgement. */
-export function accountCohort(prepare: (signal: AbortSignal, intent: AccountPreparation['intent']) => Promise<boolean>, revoked: () => void, failure: (error: unknown) => void) {
+export function accountCohort(prepare: (signal: AbortSignal, intent: AccountPreparation["intent"]) => Promise<boolean>, revoked: () => void, failure: (error: unknown) => void) {
   const pageId: string = crypto.randomUUID();
   const transition = accountTransition();
   let current: AccountPreparation | null = null, preparing: string | null = null, revision = 0;
@@ -11,13 +54,13 @@ export function accountCohort(prepare: (signal: AbortSignal, intent: AccountPrep
   let preparationAbort: AbortController | null = null;
   // The preparation whose own wait (its saves, then its person answering the page's dialog) is running here.
   let ownWait: string | null = null;
-  let waiting: {id: string; resolve(value: string): void; reject(error: Error): void; timer: ReturnType<typeof setTimeout> | undefined} | null = null;
-  const request = (action: string, id?: string, intent?: string) => molisWorkRequest<AccountPreparation | {preparation: null}>(
-    '/api/personal/prepare?' + new URLSearchParams({action,page:pageId,...(id?{id}:{}),...(intent?{intent}:{})}), {method:'POST',body:{}});
+  let waiting: { id: string; resolve(value: string): void; reject(error: Error): void; timer: ReturnType<typeof setTimeout> | undefined } | null = null;
+  const request = (action: string, id?: string, intent?: string) => molisWorkRequest<AccountPreparation | { preparation: null }>(
+    "/api/personal/prepare?" + new URLSearchParams({ action, page: pageId, ...(id ? { id } : {}), ...(intent ? { intent } : {}) }), { method: "POST", body: {} });
   // The 30 seconds are for the other windows to answer (the Host's participant set); see observe for this page's own wait.
-  const unanswered = (reject: (error: Error) => void) => setTimeout(() => {reject(new Error(globalThis.t.text('workbench.personal-account.window-not-responding')));void cancel().catch(failure);},30000);
+  const unanswered = (reject: (error: Error) => void) => setTimeout(() => { reject(new Error(globalThis.t.text("workbench.personal-account.window-not-responding"))); void cancel().catch(failure); }, 30000);
   const rejectWaiting = () => {
-    if (waiting) {clearTimeout(waiting.timer); waiting.reject(new Error(globalThis.t.text('workbench.personal-account.cancelled'))); waiting = null;}
+    if (waiting) { clearTimeout(waiting.timer); waiting.reject(new Error(globalThis.t.text("workbench.personal-account.cancelled"))); waiting = null; }
   };
   const resume = () => {
     preparationAbort?.abort(); preparationAbort = null;
@@ -27,66 +70,96 @@ export function accountCohort(prepare: (signal: AbortSignal, intent: AccountPrep
     if (cancellation) return cancellation;
     const id = current?.id; rejectWaiting();
     cancellation = (async () => {
-      if(id) await request('cancel',id);
+      if (id) await request("cancel", id);
       // A failed request cannot prove that the Host cancelled its OAuth attempt.
       if (!id || current?.id === id) resume();
-    })().finally(() => {cancellation = null;});
+    })().finally(() => { cancellation = null; });
     return cancellation;
   };
   const observe = (value: AccountPreparation | null | undefined) => {
-    if (!value) {if (value === null && current) resume(); return;}
+    if (!value) { if (value === null && current) resume(); return; }
     if (current?.id !== value.id) preparationAbort?.abort();
     revision++;
     current = value;
-    if (value.ready && waiting?.id === value.id) {clearTimeout(waiting.timer); waiting.resolve(value.id); waiting = null;}
+    if (value.ready && waiting?.id === value.id) { clearTimeout(waiting.timer); waiting.resolve(value.id); waiting = null; }
     if (preparing === value.id) return;
     preparing = value.id;
     const controller = preparationAbort = new AbortController();
     void (async () => {
       try {
         ownWait = value.id;
-        const ready = await prepare(controller.signal, value.intent).finally(() => {if (ownWait === value.id) ownWait = null;});
-        if (!ready) {if (current?.id === value.id)await cancel();return;}
+        const ready = await prepare(controller.signal, value.intent).finally(() => { if (ownWait === value.id) ownWait = null; });
+        if (!ready) { if (current?.id === value.id) await cancel(); return; }
         if (controller.signal.aborted || current?.id !== value.id) return;
         // This page's own wait (its views' saves up to the deadline, then its person reading the dialog) is no other window failing
         // to answer: the 30 seconds wait for it (begin starts none while it runs) and start again once it is done.
-        if (waiting?.id === value.id) {clearTimeout(waiting.timer); waiting.timer = unanswered(waiting.reject);}
+        if (waiting?.id === value.id) { clearTimeout(waiting.timer); waiting.timer = unanswered(waiting.reject); }
         const acknowledgedRevision = revision;
-        const answer = await request('ack',value.id);
-        if (current?.id === value.id && revision === acknowledgedRevision && 'id' in answer) observe(answer);
-      } catch(error) {if (controller.signal.aborted || current?.id !== value.id)return;try {await cancel();} catch { /* The failure below keeps the preparation visibly unsuccessful. */ } failure(error);}
+        const answer = await request("ack", value.id);
+        if (current?.id === value.id && revision === acknowledgedRevision && "id" in answer) observe(answer);
+      } catch (error) { if (controller.signal.aborted || current?.id !== value.id) return; try { await cancel(); } catch { /* The failure below keeps the preparation visibly unsuccessful. */ } failure(error); }
     })();
   };
   const events = accountEventStream(pageId, value => {
-    if (value.type === 'cancelled') { resume(); return; }
+    if (value.type === "cancelled") { resume(); return; }
     observe(value.preparation);
   }, () => { if (current) void cancel().catch(failure); }, () => { resume(); revoked(); });
   let registered = false;
   const connect = (binding?: string) => events.connect(binding);
   const detach = transition.changed(() => { if (current) void cancel().catch(failure); });
-  return {pageId,connect,observe,cancel,
-    registerStatus(query: URLSearchParams) {
-      registered = true;
-      query.set('page', pageId);
-    },
+  return {
+    pageId, connect, observe, cancel,
+    registerStatus(query: URLSearchParams) { registered = true; query.set("page", pageId); },
     get revision() { return revision; },
-    async begin(intent: 'switch' | 'logout'): Promise<string | null> {
-      if(cancellation)await cancellation;
+    async begin(intent: "switch" | "logout"): Promise<string | null> {
+      if (cancellation) await cancellation;
       connect();
       const startedRevision = revision;
-      const answer = await request('start',undefined,intent).catch(error => {if (revision === startedRevision) throw error;return null;});
-      if (!answer || revision !== startedRevision && (!('id' in answer) || current?.id !== answer.id)) return null;
-      if (!('id' in answer)) throw new Error(globalThis.t.text('workbench.personal-account.preparation-incomplete'));
+      const answer = await request("start", undefined, intent).catch(error => { if (revision === startedRevision) throw error; return null; });
+      if (!answer || revision !== startedRevision && (!("id" in answer) || current?.id !== answer.id)) return null;
+      if (!("id" in answer)) throw new Error(globalThis.t.text("workbench.personal-account.preparation-incomplete"));
       if (current?.id !== answer.id) observe(answer);
       if (current?.id === answer.id && current.ready) return answer.id;
-      return new Promise<string>((resolve,reject) => { waiting = {id:answer.id,resolve,reject,timer:ownWait === answer.id ? undefined : unanswered(reject)}; });
+      return new Promise<string>((resolve, reject) => { waiting = { id: answer.id, resolve, reject, timer: ownWait === answer.id ? undefined : unanswered(reject) }; });
     },
     close() {
       preparationAbort?.abort(); preparationAbort = null;
-      events.close();detach();
+      events.close(); detach();
       if (!registered) return;
-      void molisWorkRequest('/api/personal/prepare?' + new URLSearchParams({action:'leave',page:pageId}),{method:'POST',body:{},keepalive:true})
+      void molisWorkRequest("/api/personal/prepare?" + new URLSearchParams({ action: "leave", page: pageId }), { method: "POST", body: {}, keepalive: true })
         .catch(() => { /* An unconfirmed departure remains a missing participant and cancels a later preparation. */ });
     },
+  };
+}
+
+/** Trusted same-origin carrier documents save through their parent; opaque plugin documents never receive this bridge. */
+export function accountFrameCohort(prepare: (signal: AbortSignal, intent: AccountPreparation["intent"]) => Promise<boolean>): ReturnType<typeof accountCohort> | null {
+  const frame = window.frameElement;
+  if (window.parent === window || !frame || window.parent.location.origin !== location.origin) return null;
+  const transition = accountTransition();
+  watchTypedInputs();
+  let detach: (() => void) | undefined, unwatch: (() => void) | undefined, closed = false, controller = new AbortController();
+  // The carrier joins the top window's preparation as soon as it loads, signed in or not: saving its views' drafts before a reload
+  // needs no account. Everything about an account stays in flush('switch' | 'logout'), which runs only when the top window prepares an
+  // account change; the top window's own `connect` (its server binding) still waits for a signed-in account.
+  const join = async () => {
+    // An arriving carrier is still inert; it joins only after the parent's account preparation ends.
+    while (!closed && (!window.parent.molisWorkAccountTransition || window.parent.molisWorkAccountTransition.preparing)) await new Promise(resolve => setTimeout(resolve, 50));
+    if (closed || detach) return;
+    const attach = () => window.parent.molisWorkAccountTransition!.page(frame as HTMLElement, async purpose => {
+      // The window loads again in the same account (a language change): this carrier saves its views' drafts and tells the top
+      // window what typed text it would lose; the top window asks once, and nothing here speaks of an account.
+      if (purpose === "reload") return prepareOutcome(await transition.prepare("reload")).unkept || editedInputs(document) || declaredUnsaved(document);
+      if (!await prepare(controller.signal, purpose)) throw new Error(globalThis.t.text("workbench.personal-account.cancelled"));
+    }, () => { closed = true; unwatch?.(); controller.abort(); return transition.invalidate(); }, () => { controller.abort(); controller = new AbortController(); transition.resume(); });
+    detach = attach();
+    // A nested carrier or plugin mounting/unmounting changes the top window's preparation too.
+    unwatch = transition.changed(() => { if (!closed) { detach?.(); detach = attach(); } });
+  };
+  void join();
+  return {
+    pageId: "", revision: 0, registerStatus() {}, async connect() {}, observe() {}, async cancel() {},
+    async begin() { throw new Error(globalThis.t.text("workbench.personal-account.main-window")); },
+    close() { closed = true; unwatch?.(); controller.abort(); detach?.(); },
   };
 }

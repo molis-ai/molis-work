@@ -1,6 +1,7 @@
-import { createServer, type Server } from "node:http";
+import { judgeAnswer, judgedIn, startStandInModelServer, type StandInModelServer } from "@molis-ai/molis-work-service-evaluation/harness";
 import type { ModelApiFormat } from "@molis-ai/molis-work-contracts/modules/model-providers";
-import { withConnectorConnections, type LocalWebCatalogRunner } from "@molis-ai/molis-work-app-local-host";
+import type { LocalWebCatalogRunner } from "@molis-ai/molis-work-app-local-host";
+import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 
 export const DEFAULT_GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai";
@@ -8,81 +9,19 @@ export const DEFAULT_GEMINI_MODEL_ID = "gemini-2.5-flash";
 export const DEFAULT_GEMINI_API_FORMAT: ModelApiFormat = "openai-chat-completions";
 export const STAND_IN_DUMMY_TOKEN = "stand-in-eval-token-not-a-secret";
 
-export interface StandInModelServer {
-  readonly baseUrl: string;
-  close(): Promise<void>;
-}
+export type { StandInModelServer } from "@molis-ai/molis-work-service-evaluation/harness";
 
-function renderSseReply(modelId: string, content: string): string {
-  const first = JSON.stringify({
-    id: "eval-stand-in-1",
-    object: "chat.completion.chunk",
-    model: modelId,
-    choices: [{ index: 0, delta: { role: "assistant", content }, finish_reason: null }],
-  });
-  const final = JSON.stringify({
-    id: "eval-stand-in-1",
-    object: "chat.completion.chunk",
-    model: modelId,
-    choices: [{ index: 0, delta: {}, finish_reason: "stop" }],
-    usage: { prompt_tokens: 48, completion_tokens: 24, total_tokens: 72 },
-  });
-  return `data: ${first}\n\ndata: ${final}\n\ndata: [DONE]\n\n`;
-}
+const REPLY = "评测摘要：本批补齐样本留存豁免清理与隔离回放能力，未知与失败严格区分。";
 
-function deterministicReplyFor(rawBody: string): { readonly model: string; readonly stream: boolean; readonly text: string } {
-  let model = DEFAULT_GEMINI_MODEL_ID;
-  let stream = false;
-  if (rawBody.trim().startsWith("{")) {
-    const parsed = JSON.parse(rawBody) as { model?: unknown; stream?: unknown };
-    if (typeof parsed.model === "string" && parsed.model.trim()) model = parsed.model.trim();
-    stream = parsed.stream === true;
-  }
-  const text = "评测摘要：本批补齐样本留存豁免清理与隔离回放能力，未知与失败严格区分。";
-  return { model, stream, text };
-}
-
+/**
+ * The shared stand-in model (`@molis-ai/molis-work-service-evaluation/harness`) with this suite's script: every round gets the one fixed summary,
+ * and the judge marks a point met when the text holds what the point asks to be mentioned.
+ */
 export async function startEvaluationStandInServer(): Promise<StandInModelServer> {
-  const server: Server = createServer((request, response) => {
-    const chunks: Buffer[] = [];
-    request.on("data", (chunk: Buffer) => {
-      chunks.push(Buffer.from(chunk));
-    });
-    request.on("end", () => {
-      const raw = Buffer.concat(chunks).toString("utf8");
-      const reply = deterministicReplyFor(raw);
-      if (reply.stream) {
-        response.writeHead(200, { "content-type": "text/event-stream; charset=utf-8" });
-        response.end(renderSseReply(reply.model, reply.text));
-        return;
-      }
-      response.writeHead(200, { "content-type": "application/json; charset=utf-8" });
-      response.end(
-        JSON.stringify({
-          id: "eval-stand-in-1",
-          object: "chat.completion",
-          model: reply.model,
-          choices: [{ index: 0, message: { role: "assistant", content: reply.text }, finish_reason: "stop" }],
-          usage: { prompt_tokens: 48, completion_tokens: 24, total_tokens: 72 },
-        }),
-      );
-    });
+  return startStandInModelServer(request => {
+    const asked = judgedIn(request);
+    return asked ? judgeAnswer(asked, (point, text) => text.includes(point.requirement.replace(/^提到/u, ""))) : { text: REPLY, usage: { input: 48, output: 24 } };
   });
-
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const address = server.address();
-  if (!address || typeof address === "string") {
-    server.close();
-    throw new Error("无法绑定本地评测替身模型端口");
-  }
-  return {
-    baseUrl: `http://127.0.0.1:${address.port}/v1`,
-    close: () =>
-      new Promise<void>((resolve) => {
-        server.closeAllConnections();
-        server.close(() => resolve());
-      }),
-  };
 }
 
 export interface IsolatedModelProviderInput {
@@ -94,6 +33,8 @@ export interface IsolatedModelProviderInput {
   readonly apiFormat: ModelApiFormat;
   readonly modelId: string;
   readonly apiKey: string;
+  /** The model's own output limit, as the settings page saves it. Left out, the platform assumes a small one, which a model that thinks can use up. */
+  readonly maxOutputTokens?: number;
 }
 
 export async function configureIsolatedModelProvider(input: IsolatedModelProviderInput): Promise<void> {
@@ -119,7 +60,7 @@ export async function configureIsolatedModelProvider(input: IsolatedModelProvide
         api_format: input.apiFormat,
         credential_ref: connection.credential_ref,
         enabled: true,
-        models: [{ model_id: input.modelId, enabled: true }],
+        models: [{ model_id: input.modelId, enabled: true, ...(input.maxOutputTokens ? { max_output_tokens: input.maxOutputTokens } : {}) }],
       });
     }),
   );

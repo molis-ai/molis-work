@@ -95,7 +95,7 @@ function sqliteOwner(db: DatabaseSync, owner_id: string): SettingsOwner {
           writeChange(input) {
             const value = "set" in input.change ? input.change.set : undefined;
             if (value && typeof value === "object" && !Array.isArray(value) && typeof value.cap === "number" && value.cap > 10) {
-              throw ownerErrors.setting_invalid("Owner limit is 10");
+              throw ownerErrors.setting_invalid("Owner limit is 10", { key: "" });
             }
             writeLayer.run(scope.owner_id, scope.actor_id, input.layer === "project" ? scope.project_id : "", input.key, input.layer, value === undefined ? null : JSON.stringify(value));
           },
@@ -135,11 +135,11 @@ test("SPC-C01: ActionService rejects forged scope, non-user writes, illegal laye
     await assert.rejects(api.write(input, { ...caller, audience }), { code: "actions.forbidden" });
   }
   for (const audience of ["agent", "plugin"] as const) assert.deepEqual(await api.read({ ...caller, audience }), before);
-  await assert.rejects(api.write({ ...input, key: unavailableKey }), { code: "settings_fixture.setting_invalid" });
-  await assert.rejects(api.write({ ...input, change: { set: { cap: 4, enabled: "yes" } } }), { code: "settings_fixture.setting_invalid" });
+  await assert.rejects(api.write({ ...input, key: unavailableKey }), { code: "settings_fixture.setting_invalid", text_key: "common.error.invalid" });
+  await assert.rejects(api.write({ ...input, change: { set: { cap: 4, enabled: "yes" } } }), { code: "settings_fixture.setting_invalid", text_key: "common.error.invalid" });
   await assert.rejects(api.write({ ...input, change: { set: budget(11) } }), { code: "settings_fixture.setting_invalid", message: "Owner limit is 10" });
   const home = settings(store.owner, undefined, "home");
-  await assert.rejects(home.write(input, { ...caller, project_id: null }), { code: "settings_fixture.setting_invalid", message: /项目上下文/u });
+  await assert.rejects(home.write(input, { ...caller, project_id: null }), { code: "settings_fixture.setting_invalid", text_key: "common.error.project-required" });
   assert.deepEqual(await api.read(caller, unavailableKey), { key: unavailableKey, revision: before.revision, state: "unavailable", reason: "Owner has not set this up" });
   assert.deepEqual(persisted(store.db), { layers: [], receipts: [] });
   // Identity and scope the input names are dropped before the handler (W1-b): the write is the caller's own, in the caller's project.
@@ -235,7 +235,7 @@ test("SPC-C02: replay returns the original result after another write and after 
   const before = persisted(first.db);
   const reordered = { ...original, change: { set: { enabled: false, cap: 4 } } };
   assert.deepEqual(await api.write(reordered), receipt);
-  await assert.rejects(api.write({ ...original, change: { set: budget(6) } }), { code: "settings_fixture.setting_conflict", message: /request_id/u });
+  await assert.rejects(api.write({ ...original, change: { set: budget(6) } }), { code: "settings_fixture.setting_conflict", text_key: "common.error.conflict", message: /request_id/u });
   first.close();
   const reopened = open(), live = settings(reopened.owner);
   assert.deepEqual(await live.write(reordered), receipt);
@@ -288,7 +288,7 @@ test("SPC-C02: revocation after the dispatcher effect check stops both new write
     let armed = false, revoked = false, scheduled = false;
     const api = settings(store.owner, { beforeEffect: async () => { entered.resolve(); await release.promise; armed = true; } });
     const pending = api.write(input, { ...caller, assert_authority_current() {
-      if (revoked) throw new ActionError("actions.forbidden", "Owner grant revoked");
+      if (revoked) throw new ActionError("actions.forbidden", "Owner grant revoked", { text_key: "" });
       if (armed && !scheduled) { scheduled = true; queueMicrotask(() => { revoked = true; }); }
     } });
     const rejected = assert.rejects(pending, { code: "actions.forbidden", message: "Owner grant revoked" });

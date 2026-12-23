@@ -1,3 +1,4 @@
+import { compactionAnswer } from "./fixtures/compaction.js";
 import { systemTextOf } from "./fixtures/prompt-body.js";
 import { codingPrompts } from "./fixtures/shipped-prompts.js";
 import assert from "node:assert/strict";
@@ -5,8 +6,9 @@ import { createRequire } from "node:module";
 import { join } from "node:path";
 import test from "node:test";
 import type { AgentRunRef, AgentStepBoard } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { ensureSystemAgentService, ModelProviderStore, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
-import { applyRunEvent, applyUnknownCommandOutcomes, emptyPrologueStreamState } from "@molis-ai/molis-work-service-agent-host";
+import { ensureSystemAgentService, ModelProviderStore } from "@molis-ai/molis-work-app-local-host";
+import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
+import { applyRunEvent, applyUnknownCommandOutcomes, emptyPrologueStreamState } from "@molis-ai/molis-work-service-agent-host/testing";
 import { createFileSecretStore, LocalSqliteStorage, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
 import { cogniaModelResponse, cogniaScriptedResponse, planningResponse } from "./fixtures/cognia-model-response.js";
@@ -42,7 +44,8 @@ test("BL-222, CHO-12, CHO-35: succeeded step with unknown command outcome deduct
 
   const { host, home, project, workspaceId, call } = await codingProductHost(t, (req) => {
     if (phase === "plan") return submitPlan();
-    if (!req.tools?.length) return cogniaModelResponse('{"selections":[]}');
+    const snapshot = compactionAnswer(req);
+    if (snapshot !== undefined) return cogniaModelResponse(snapshot);
     const sys = JSON.stringify((req as { system?: unknown }).system ?? "");
     const msgs = JSON.stringify(req.messages);
     const full = `${sys}\n${msgs}`;
@@ -144,7 +147,6 @@ test("BL-222, CHO-12, CHO-35: succeeded step with unknown command outcome deduct
 
     if (reconcileAction === "rerun") {
       const reconciled = await call<{ board: AgentStepBoard }>(project.project_id, `${CODING_PREFIX}/sessions/${sid}/runs/${runId}/plan-amendments`, {
-        expected_version: initialBoard.version,
         amendment: { kind: "reconcile", node: "step-1", action: "rerun", note: "未拿到退出码，重新执行" },
       });
       assert.equal(reconciled.status, 200, JSON.stringify(reconciled.body));
@@ -175,14 +177,12 @@ test("BL-222, CHO-12, CHO-35: succeeded step with unknown command outcome deduct
       assert.match(probeText, /rerun--step-1--1/, "continue_plan_of resumes from the replacement ready node");
     } else {
       const skippedStep2 = await call<{ board: AgentStepBoard }>(project.project_id, `${CODING_PREFIX}/sessions/${sid}/runs/${runId}/plan-amendments`, {
-        expected_version: initialBoard.version,
         amendment: { kind: "skip", node: "step-2", reason: "本轮暂缓下游联调" },
       });
       assert.equal(skippedStep2.status, 200, JSON.stringify(skippedStep2.body));
       assert.equal(skippedStep2.body.board.nodes.find(n => n.id === "step-2")?.skipped, true, "skip persists explicit skipped boolean");
 
       const reconciled = await call<{ board: AgentStepBoard }>(project.project_id, `${CODING_PREFIX}/sessions/${sid}/runs/${runId}/plan-amendments`, {
-        expected_version: skippedStep2.body.board.version,
         amendment: { kind: "reconcile", node: "step-1", action: "confirm-done", note: "已人工确认构建产物完整" },
       });
       assert.equal(reconciled.status, 200, JSON.stringify(reconciled.body));
@@ -253,7 +253,7 @@ test("BL-182 (R2-M1): subagent retry preserves parent's frozen resolved model ev
   parentDispatched = false;
   const directDir = { canonical_path: warmView.frozen.directory!.canonical_path, realpath_verified: true as const };
   const owner = { project_id: project.project_id, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "web-user" };
-  const directSession = await adapter.createSession({ ...owner, directory: directDir, title: "direct-r2-m1" });
+  const directSession = await adapter.createSession({ ...owner, title: "direct-r2-m1" });
   const directRun = await service.agentHost.start(
     "prologue",
     {
@@ -323,7 +323,8 @@ test("BL-222, CHO-35: in-place rerun on non-succeeded step (chain.length === 1) 
 
   const { host, home, project, workspaceId, call } = await codingProductHost(t, (req) => {
     if (phase === "plan") return submitPlan();
-    if (!req.tools?.length) return cogniaModelResponse('{"selections":[]}');
+    const snapshot = compactionAnswer(req);
+    if (snapshot !== undefined) return cogniaModelResponse(snapshot);
     const sys = JSON.stringify((req as { system?: unknown }).system ?? "");
     const msgs = JSON.stringify(req.messages);
     const full = `${sys}\n${msgs}`;
@@ -416,7 +417,6 @@ test("BL-222, CHO-35: in-place rerun on non-succeeded step (chain.length === 1) 
 
   // Reconcile via `rerun` on a non-succeeded (`running`) step resets `step-1` in place (`chain.length === 1`).
   const reconciled = await call<{ board: AgentStepBoard }>(project.project_id, `${CODING_PREFIX}/sessions/${sid}/runs/${runId1}/plan-amendments`, {
-    expected_version: ended1.step_board!.version,
     amendment: { kind: "reconcile", node: "step-1", action: "rerun", note: "后台命令未结束，重新跑一遍" },
   });
   assert.equal(reconciled.status, 200, JSON.stringify(reconciled.body));

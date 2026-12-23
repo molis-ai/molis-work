@@ -1,5 +1,6 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { defineAction } from "@molis-ai/molis-work-plugin-sdk";
+import { callStores } from "./fixtures/call-stores.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -7,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ActionError, bindActionClient, retainActionAuthority, type ActionCallContext, type ActionDefinition, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ActionService } from "@molis-ai/molis-work-kernel";
-import { formActions, FORM_ACTION_PERMISSIONS, createFormActionHandlers, ownFormStores } from "@molis-ai/molis-work-plugin-form";
+import { formActions, FORM_ACTION_PERMISSIONS, createFormActionHandlers } from "@molis-ai/molis-work-plugin-form";
 import { openFormStore, openPagesStore } from "./fixtures/plugin-home-stores.js";
 import { datasetActions, DATASET_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-dataset";
 import { openDatasetStore } from "./fixtures/plugin-home-stores.js";
@@ -37,13 +38,14 @@ test("same public provider replacement during Form model wait cannot commit to t
   const service = new ActionService(), entered = gate(), release = gate();
   const original = store.create({ title: "Original" });
   let models = 0;
+  const { stores, within } = callStores<typeof store>(run => run(store));
   const register = () => service.registerProvider({ provider: { provider_id: "same-install", title: "Form", kind: "plugin", project_id: "a" },
-    definitions: Object.values(formActions), handlers: createFormActionHandlers({ ...ownFormStores(run => run(store)), modelAvailability: () => ({ available: true }),
+    definitions: Object.values(formActions), handlers: createFormActionHandlers({ ...stores, modelAvailability: () => ({ available: true }),
       complete: async () => {
         models++; if (models === 1) { entered.resolve(); await release.promise; }
         const value = { status: "done", questions: [{ title: "Only the current registration may save", type: "text" }] };
         return { text: JSON.stringify(value), value };
-      } }) });
+      } }).map(within) });
   let dispose = register();
   try {
     const pending = service.invoke(caller, formActions.draft, { id: original.id, prompt: "Question" });
@@ -148,7 +150,7 @@ for (const kind of ["form", "dataset", "lingguang", "pages", "cognia", "ppt"] as
     const reference = molisWorkHostProjectReference({ databasePath: join(home, "project.sqlite"), projectId: "a" });
     const client = host.actionClient(reference);
     const context: ActionCallContext = { ...caller, project_id: "a", validate_authority: () => {
-      if (!allowed) throw new ActionError("actions.revoked", "Revoked");
+      if (!allowed) throw new ActionError("actions.revoked", "Revoked", { text_key: "" });
     } };
     const bound = bindActionClient(client, () => context), controller = new AbortController();
     t.signal.addEventListener("abort", () => { controller.abort(); release.resolve(); }, { once: true });
@@ -209,7 +211,7 @@ for (const kind of ["form", "dataset", "lingguang", "pages", "cognia", "ppt"] as
       ...caller,
       project_id: "a",
       validate_authority: () => {
-        if (!allowed) throw new ActionError("actions.revoked", "Revoked");
+        if (!allowed) throw new ActionError("actions.revoked", "Revoked", { text_key: "" });
       },
     };
     const bound = bindActionClient(client, () => context);

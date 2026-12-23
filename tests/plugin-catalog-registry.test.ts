@@ -1,11 +1,14 @@
+import { installHostUiText, pagePluginDirectory } from "@molis-ai/molis-work-app-local-host";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  builtinPluginDirectory, clientPluginDirectory, creatableKinds, islandEntries, pluginTabTitles, railEntries, settingsEntries,
+  clientPluginDirectory, islandEntries, pluginTabTitles, railEntries, settingsEntries,
 } from "@molis-ai/molis-work-app-workbench";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
-import { UiViewRegistry, type PluginDirectory } from "@molis-ai/molis-work-ui-host";
+import { creatableKinds, UiViewRegistry, type PluginDirectory } from "@molis-ai/molis-work-ui-host";
+
+installHostUiText();
 
 const sharedId = testPluginUuid("selected");
 const directory: PluginDirectory = [
@@ -80,11 +83,11 @@ test("BRC-03 · navigation keeps shell owners, titles and enabled views", () => 
 });
 
 test("BRC-03 U1 the tab directory carries platform icons and uses the plugin's opening view in Manifest order", () => {
-  const glyphs = new Map(clientPluginDirectory([...builtinPluginDirectory(), ...directory]).map(({ id, icon }) => [id, icon]));
+  const glyphs = new Map(clientPluginDirectory([...pagePluginDirectory(), ...directory]).map(({ id, icon }) => [id, icon]));
   assert.equal(glyphs.get("home"), "home");
   assert.equal(glyphs.get("market"), "grid");
   assert.equal(glyphs.get("artifacts"), "package");
   assert.equal(glyphs.get("sessions"), "history");
   assert.equal(glyphs.get(stageId), "package", "the first declared stage has no icon, even though the rail places the file view first");
-  assert.equal(railEntries([builtinPluginUuid("goals")]).find(entry => entry.surface === builtinPluginUuid("goals"))?.glyph, "target", "the navigator keeps its own icon");
+  assert.equal(railEntries([builtinPluginUuid("goals")], pagePluginDirectory()).find(entry => entry.surface === builtinPluginUuid("goals"))?.glyph, "target", "the navigator keeps its own icon");
 });

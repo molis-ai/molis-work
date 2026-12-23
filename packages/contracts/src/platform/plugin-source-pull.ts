@@ -1,5 +1,5 @@
 import type { ConnectionServiceCategory } from "./plugin-integrations.js";
-import type { OwnedTextRef } from "./ui-text.js";
+import type { OwnedTextRef } from "./ui-surface-types.js";
 import type { ConnectorPollResult, ConnectorRawEvent } from "../services/connector-host.js";
 
 /** What a plugin holds to read a declared HTTPS source or an address a person chose. */
@@ -106,6 +106,11 @@ export interface SourcePullResult {
   readonly receipts: readonly unknown[];
   readonly budget: unknown;
   readonly warnings: readonly string[];
+  /**
+   * The web search a `web_query` pull went through: its source id and the service's name. Absent when no search answered. The person's
+   * default and their other search sources are their connection settings and are not told to a plugin; neither is the account's name.
+   */
+  readonly search?: { readonly source_id: string; readonly title: string };
 }
 
 export interface PluginSourceVocabulary {

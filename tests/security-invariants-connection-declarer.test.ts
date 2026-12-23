@@ -12,8 +12,14 @@ import test, { type TestContext } from "node:test";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginConnectionDispatch, PluginConnectionTarget } from "@molis-ai/molis-work-plugin-runtime";
-import { uninstallConnectionServices } from "../apps/local-host/dist/connectors/oauth.js";
-import { connectorSetupAction, createPluginConnectionsPort, homeIntegrationRegistry, pluginSlotScope, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import {
+  assertConnectorSetup, connectorSetupExecuteAction, pluginSlotScope, prepareConnectorAuthorization, reopenFailedCliAuthorization,
+} from "@molis-ai/molis-work-service-connectors/testing";
+import {
+  connectorAuthorizationStatus, connectorSetupAction, createPluginConnectionsPort, HomeServices, startConnectorSetupSubmission, uninstallConnectionServices,
+  withConnectorConnections, withConnectorRequest,
+} from "@molis-ai/molis-work-service-connectors";
+import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
 import { packageAuthor } from "./fixtures/code-package.js";
 import { openTestHome, type TestHome } from "./fixtures/test-home.js";
 
@@ -159,4 +165,80 @@ test("S-104 RAC-2523 RAC-2529 a changed address stops all traffic until the pers
   assert.equal(seen.length, 1);
   assert.equal(await confirm(policy), true);
   assert.equal((await port.request(first, dispatch(next))).authenticated, true);
+});
+
+test("S-104 C-09 uninstall cancels prepared and pending setups and aborts in-flight requests while keeping active accounts usable", async t => {
+  const { seen, testServer, lookup } = await standIn(t, ["api.example-feed.com"]);
+  const home = await openTestHome(t), a = bringer(), actions = home.host.homeActionClient();
+  const port = createPluginConnectionsPort(home.home, { lookup, allowAddress: () => true, testServer });
+  const services = new HomeServices(home.home);
+  await attach(home, a);
+  assert.equal(services.get(SERVICE)?.installed, true);
+
+  // Establish an active account so uninstall retains the service row with installed=0 (S-101 / S-104).
+  const activeId = await paste(home, SERVICE, "Active account");
+  bind(home, first, activeId);
+  assert.equal((await port.request(first, dispatch(ORIGIN + "/feed"))).authenticated, true);
+  const beforeGeneration = services.get(SERVICE)?.generation;
+  assert.ok(beforeGeneration);
+
+  const prepared = await actions.invoke(caller, connectorSetupAction,
+    { service_id: SERVICE, method: "token", display_name: "Stale prepared" }) as { authorization_id: string };
+  const tokenPrepared = prepareConnectorAuthorization(home.home, { service_id: SERVICE, method: "token", display_name: "In-flight token" }, { actor_id: caller.actor_id, project_id: null });
+  const cliPrepared = prepareConnectorAuthorization(home.home, { service_id: SERVICE, method: "cli", display_name: "In-flight CLI" }, { actor_id: caller.actor_id, project_id: null });
+  const cliFailed = prepareConnectorAuthorization(home.home, { service_id: SERVICE, method: "cli", display_name: "Retryable CLI" }, { actor_id: caller.actor_id, project_id: null });
+
+  const tokenSubmission = startConnectorSetupSubmission(home.home, tokenPrepared.id, { service_id: SERVICE, method: "token" })!;
+  const cliSubmission = startConnectorSetupSubmission(home.home, cliPrepared.id, { service_id: SERVICE, method: "cli" })!;
+  startConnectorSetupSubmission(home.home, cliFailed.id, { service_id: SERVICE, method: "cli" })!.fail();
+  assert.equal(connectorAuthorizationStatus(home.home, prepared.authorization_id)?.status, "prepared");
+  assert.equal(connectorAuthorizationStatus(home.home, tokenPrepared.id)?.status, "pending");
+  assert.equal(connectorAuthorizationStatus(home.home, cliPrepared.id)?.status, "pending");
+  assert.equal(connectorAuthorizationStatus(home.home, cliFailed.id)?.status, "failed");
+
+  const tokenEntered = Promise.withResolvers<void>(), cliEntered = Promise.withResolvers<void>();
+  const tokenAborted = Promise.withResolvers<void>(), cliAborted = Promise.withResolvers<void>();
+  const hold = (id: string, entered: PromiseWithResolvers<void>, aborted: PromiseWithResolvers<void>) =>
+    withConnectorRequest(home.home, id, undefined, signal => new Promise<void>(resolve => {
+      entered.resolve();
+      if (signal.aborted) { aborted.resolve(); resolve(); return; }
+      signal.addEventListener("abort", () => { aborted.resolve(); resolve(); }, { once: true });
+    }));
+  const tokenRequest = assert.rejects(hold(tokenPrepared.id, tokenEntered, tokenAborted), code("connector.request.changed"));
+  const cliRequest = assert.rejects(hold(cliPrepared.id, cliEntered, cliAborted), code("connector.request.changed"));
+  await Promise.all([tokenEntered.promise, cliEntered.promise]);
+
+  await detach(home, a);
+  uninstallConnectionServices(home.home, a.manifest.plugin_uuid);
+
+  // S-101 / S-104: retained service stays readable with installed=false and active account keeps working.
+  const retained = services.get(SERVICE);
+  assert.ok(retained);
+  assert.equal(retained.installed, false);
+  assert.notEqual(retained.generation, beforeGeneration);
+  assert.equal((await port.request(first, dispatch(ORIGIN + "/feed"))).authenticated, true);
+  assert.equal(seen.length, 2);
+
+  // S-104 / C-09: every pre-uninstall prepared, pending, and retryable CLI authorization is cancelled and in-flight requests are aborted.
+  await Promise.all([tokenAborted.promise, cliAborted.promise, tokenRequest, cliRequest]);
+  for (const id of [prepared.authorization_id, tokenPrepared.id, cliPrepared.id, cliFailed.id]) {
+    assert.equal(connectorAuthorizationStatus(home.home, id)?.status, "cancelled", id);
+  }
+  assert.throws(() => tokenSubmission.assertCurrent(), code("connector.connection.invalid"));
+  assert.throws(() => cliSubmission.assertCurrent(), code("connector.connection.invalid"));
+  assert.throws(() => reopenFailedCliAuthorization(home.home, cliFailed.id), code("connector.connection.invalid"));
+
+  // Continuing the pre-uninstall prepared setup via assertConnectorSetup, setup.execute, or HTTP paste is refused with zero new connections written.
+  assert.throws(() => assertConnectorSetup(home.home, prepared.authorization_id, { service_id: SERVICE, method: "token" }), code("connector.connection.invalid"));
+  const executed = await actions.invoke(caller, connectorSetupExecuteAction, { authorization_id: prepared.authorization_id }) as { status: string };
+  assert.equal(executed.status, "cancelled");
+  const card = await tokenCard(home.home, SERVICE);
+  const response = await fetch(home.origin + "/api/settings/connectors/connections", {
+    method: "POST",
+    headers: { origin: home.origin, "content-type": "application/json", "x-molis-work-control-token": home.controlToken, "x-molis-work-idempotency-key": randomUUID() },
+    body: JSON.stringify({ ...card, display_name: "Stale prepared", token: BEARER, setup_id: prepared.authorization_id }),
+  });
+  assert.equal(response.status, 400);
+  assert.equal((await response.json() as { code?: string }).code, "connector.connection.invalid");
+  assert.deepEqual(withConnectorConnections(home.home, store => store.list(SERVICE).map(row => row.connection_id)), [activeId]);
 });

@@ -64,7 +64,7 @@ test("Ledger retains exact reference revisions, idempotent replay, removal and s
       // LEDGER-01: the same authorization rejection uses the common error and changes no records.
       assert.ok(error instanceof ActionError);
       assert.equal(error.code, "context_ledger.access_denied");
-      assert.equal(error.message, "无权访问这个关系分区");
+      assert.equal(error.text_key, "common.error.invalid");
       assert.equal(error.kind, "invalid");
       assert.equal(actionHttpStatus(error), 400);
       assert.equal(Object.hasOwn(error, "details"), false);

@@ -103,10 +103,10 @@ test("SCS-07 SCS-08 home is personal before reads and ranks visible current cata
   assert.ok(Object.values(plugin.counts).every(count => count === 0));
 
   for (const [label, indirectCaller] of [
-    ["scene_binding", { ...person, scene_binding: { scene_id: "s1", binding_id: "b1" } }],
+    ["judgment_use", { ...person, judgment_use: { use_id: "s1" } }],
     ["delegated_by", { ...person, delegated_by: ownerId("alpha") }],
     ["calling_plugin_uuid", { ...person, calling_plugin_uuid: ownerId("alpha") }],
-    ["host_plugin", { ...person, host_plugin: { plugin_id: ownerId("alpha"), install_id: "alpha-project" } }],
+    ["host_plugin", { ...person, host_plugin: { plugin_id: ownerId("alpha"), install_id: "alpha-project", actor_id: `plugin:${ownerId("alpha")}`, project_id: person.project_id, declaration: { manifest: {} as never }, assertActive: () => {} } }],
     ["plugin_install_id", { ...person, plugin_install_id: "alpha-project" }],
     ["plugin principal on user audience", { ...person, principal: { kind: "plugin" as const, plugin_uuid: ownerId("alpha") } }],
     ["missing principal on user audience", { actor_id: person.actor_id, project_id: person.project_id, audience: "user" as const }],
@@ -409,7 +409,7 @@ test("SCS-09 overview gateway timeouts keep their real in-flight slot through va
     start(signal);
     if (view === overviewViews[0]) {
       void timedOutProvider.promise.then(() => { live--; });
-      throw new ActionError("actions.timeout", "Gateway returned while provider still runs");
+      throw new ActionError("actions.timeout", "Gateway returned while provider still runs", { text_key: "" });
     }
     live--;
     return { summary: { literal: "Current summary" }, subjects: [], start: [] };
@@ -444,7 +444,7 @@ test("SCS-09 SCS-17 cancellation, retained overview authority, and catalog repla
   });
   const pending = h.compose();
   const child = await overviewReady.promise;
-  const cancellation = new ActionError("actions.cancelled", "Parent cancelled");
+  const cancellation = new ActionError("actions.cancelled", "Parent cancelled", { text_key: "" });
   parent.abort(cancellation);
   await assert.rejects(pending, cancellation);
   heldOverview.resolve({ summary: { key: "notes.home.summary" }, subjects: [a], start: [] });
@@ -454,7 +454,7 @@ test("SCS-09 SCS-17 cancellation, retained overview authority, and catalog repla
   for (const revoked of ["action", "catalog"] as const) {
     let current = true;
     const begun = Promise.withResolvers<void>(), held = Promise.withResolvers<PresentationValues>();
-    const error = new ActionError(revoked === "action" ? "actions.forbidden" : "actions.provider_changed", "Home authority changed");
+    const error = new ActionError(revoked === "action" ? "actions.forbidden" : "actions.provider_changed", "Home authority changed", { text_key: "" });
     const next = harness([notes], views, {
       discover: () => ({ views, retain: selected => () => { if (!current && revoked === "action" && selected.includes(read)) throw error; } }),
       values: () => { begun.resolve(); return held.promise; },
@@ -480,7 +480,7 @@ test("SCS-09 SCS-17 replacing the values registration during overview cannot att
     discover: () => {
       const original = registration;
       return { views: [read, reader!, values!], retain: actions => () => {
-        if (actions.includes(values!) && registration !== original) throw new ActionError("actions.provider_changed", "Registration replaced");
+        if (actions.includes(values!) && registration !== original) throw new ActionError("actions.provider_changed", "Registration replaced", { text_key: "" });
       } };
     },
   }, { overview: () => { began.resolve(); return held.promise; } });

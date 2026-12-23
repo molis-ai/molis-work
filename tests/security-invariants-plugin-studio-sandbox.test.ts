@@ -11,11 +11,12 @@ import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-w
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { registerHomeTables } from "@molis-ai/molis-work-storage";
 import { createServer } from "node:http";
+import { runInNewContext } from "node:vm";
 import {
   assertCodeRoots, closePluginStudioSandbox, confinedNodeArgs, EXTENSION_HOST_DIRECTORY, ExtensionHost, extensionHostCodeRoots, extensionHostLaunch,
   handlePluginStudioSandboxPreviewHttp, pluginStudioAgentPort, pluginStudioSandboxFor, stageStudioBuild, STUDIO_SANDBOX_DIRECTORY, studioSandboxLibraryScope,
 } from "@molis-ai/molis-work-app-local-host";
-import { PLUGIN_STUDIO_HOME_TABLES, PLUGIN_STUDIO_PROVIDER_ID, pluginStudioActionProvider, StudioDrafts, StudioSettingsStore, type StudioSandboxCall, type StudioSandboxPreview, type StudioSandboxReport } from "@molis-ai/molis-work-plugin-studio";
+import { PLUGIN_STUDIO_HOME_TABLES, PLUGIN_STUDIO_PROVIDER_ID, pluginStudioActionProvider, renderStudioSandboxPreviewSrcdoc, StudioDrafts, StudioSettingsStore, type StudioSandboxCall, type StudioSandboxPreview, type StudioSandboxReport } from "@molis-ai/molis-work-plugin-studio";
 import { simulatedPrincipal } from "./fixtures/principals.js";
 import { studioProbeRuntime } from "./fixtures/studio-probe-runtime.js";
 
@@ -81,7 +82,7 @@ test("S-studio-sandbox-contained: a builder round may call only the Studio's own
   const { client, tools } = starts[0]!.role!.actions!;
   assert.ok(tools.every(view => view.provider.provider_id === PLUGIN_STUDIO_PROVIDER_ID && view.capability_id !== "plugin_builder.drafts.delete"));
   const build = { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: "plugin_builder.build" };
-  await assert.rejects(client.invoke(build, { build_uuid: theirs.build_uuid }), (error: { code?: string }) => error.code === "plugin_builder.draft_missing");
+  await assert.rejects(client.invoke(build, { build_uuid: theirs.build_uuid }), { code: "plugin_builder.draft_missing", text_key: "workbench.plugin-studio.error.round-draft" });
   assert.equal(existsSync(drafts.folders(theirs.build_uuid).build), false, "the other draft was not built");
   await assert.rejects(client.invoke({ ...build, capability_id: "plugin_builder.drafts.delete" }, { build_uuid: own.build_uuid }),
     (error: { code?: string }) => error.code === "actions.missing");
@@ -205,6 +206,9 @@ test("S-studio-sandbox-contained: sandbox_preview guards client.mjs (C-01), isol
 
     // C-11: invoke endpoint routes exclusively to sandbox instance.
     const invokePath = `/api/plugin-studio/sandbox-preview/${draft.build_uuid}/invoke?i=${encodeURIComponent(preview.instance_id)}&k=${new URL(origin + preview.preview_url).searchParams.get("k")}`;
+    const invalid = await fetch(origin + invokePath, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+    assert.equal(invalid.status, 400);
+    assert.partialDeepStrictEqual(await invalid.json(), { ok: false, error: { code: "actions.input_invalid", text_key: "common.error.invalid" } });
     const invoked = await fetch(origin + invokePath, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ capability_id: "probe.echo", input: { text: "hello-sandbox" } }) });
     assert.equal(invoked.status, 200);
     assert.deepEqual((await invoked.json() as StudioSandboxCall).output, { echoed: "hello-sandbox" });
@@ -213,11 +217,93 @@ test("S-studio-sandbox-contained: sandbox_preview guards client.mjs (C-01), isol
     await sandbox.reset(draft.build_uuid);
     assert.equal((await fetch(origin + preview.preview_url)).status, 404, "C-09: preview page 404 immediately after reset");
     assert.equal((await fetch(origin + preview.client_url, { headers: { origin: "null", "sec-fetch-dest": "script" } })).status, 404, "C-09: client.mjs 404 immediately after reset");
-    assert.equal((await fetch(origin + invokePath, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ capability_id: "probe.echo", input: {} }) })).status, 404, "C-09: invoke 404 immediately after reset");
+    const expired = await fetch(origin + invokePath, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ capability_id: "probe.echo", input: {} }) });
+    assert.equal(expired.status, 404, "C-09: invoke 404 immediately after reset");
+    const refusal = await expired.json() as StudioSandboxCall;
+    assert.equal(refusal.ok, false);
+    assert.partialDeepStrictEqual(refusal.error, { code: "sandbox-not-running", text_key: "workbench.plugin-studio.error.sandbox-stopped" });
+    assert.ok(refusal.error?.text);
+    assert.deepEqual(refusal.invalidated, []);
   } finally {
     server?.closeAllConnections();
     if (server) await new Promise<void>(resolve => server!.close(() => resolve()));
     await closePluginStudioSandbox(home).catch(() => undefined);
     await host.stop();
   }
+});
+
+test("S-studio-sandbox-contained: preview srcdoc binds studio-sandbox-boot targetOrigin and verifies parent source and origin on studio-sandbox-init", () => {
+  const origin = "http://127.0.0.1:43210";
+  const challenge = "challenge-test-123";
+  const srcdoc = renderStudioSandboxPreviewSrcdoc({
+    origin,
+    clientUrl: "/studio-sandbox/00000000-0000-4000-8000-000000000001/client.mjs?i=inst&v=v1&k=k1",
+    challenge,
+    buildUuid: "00000000-0000-4000-8000-000000000001",
+    pluginUuid: "00000000-0000-4000-8000-000000000002",
+    nonce: "nonce123",
+    lang: "en",
+  });
+  const scriptMatch = /<script type="module" nonce="nonce123">([\s\S]*?)<\/script>/u.exec(srcdoc);
+  assert.ok(scriptMatch?.[1], "srcdoc includes module boot script");
+
+  const messageListeners: Array<(event: unknown) => void> = [];
+  const parentPosts: Array<{ message: unknown; targetOrigin: string }> = [];
+  const parentWin = {
+    postMessage(message: unknown, targetOrigin: string) {
+      parentPosts.push({ message, targetOrigin });
+    },
+  };
+  const otherWin = { name: "other-window" };
+  const rootEl = { id: "studio-sandbox-root" };
+  const sandbox: Record<string, unknown> = {
+    document: { getElementById: (id: string) => id === "studio-sandbox-root" ? rootEl : null },
+    addEventListener(type: string, fn: (event: unknown) => void) {
+      if (type === "message") messageListeners.push(fn);
+    },
+    parent: parentWin,
+  };
+  sandbox.window = sandbox;
+
+  runInNewContext(scriptMatch[1], sandbox);
+  assert.equal(parentPosts.length, 1);
+  assert.deepEqual(JSON.parse(JSON.stringify(parentPosts[0])), {
+    message: { type: "studio-sandbox-boot", challenge },
+    targetOrigin: origin,
+  });
+  assert.equal(messageListeners.length, 1);
+
+  const makePort = () => {
+    const state = { started: false, messages: [] as unknown[] };
+    return {
+      state,
+      port: {
+        onmessage: null as ((event: unknown) => void) | null,
+        start() { state.started = true; },
+        postMessage(msg: unknown) { state.messages.push(msg); },
+      },
+    };
+  };
+
+  // Refused: untrusted, wrong source, wrong origin, null origin, wrong challenge.
+  for (const bad of [
+    { isTrusted: false, source: parentWin, origin, data: { type: "studio-sandbox-init", challenge } },
+    { isTrusted: true, source: otherWin, origin, data: { type: "studio-sandbox-init", challenge } },
+    { isTrusted: true, source: parentWin, origin: "http://evil.invalid", data: { type: "studio-sandbox-init", challenge } },
+    { isTrusted: true, source: parentWin, origin: "null", data: { type: "studio-sandbox-init", challenge } },
+    { isTrusted: true, source: parentWin, origin, data: { type: "studio-sandbox-init", challenge: "wrong" } },
+  ]) {
+    const candidate = makePort();
+    messageListeners[0]!({ ...bad, ports: [candidate.port] });
+    assert.equal(candidate.state.started, false, `refused invalid init: ${JSON.stringify({ isTrusted: bad.isTrusted, sameParent: bad.source === parentWin, origin: bad.origin, challenge: bad.data.challenge })}`);
+  }
+
+  // Accepted: exact parent source + exact origin + exact challenge starts port; subsequent init is ignored.
+  const accepted = makePort();
+  messageListeners[0]!({ isTrusted: true, source: parentWin, origin, data: { type: "studio-sandbox-init", challenge }, ports: [accepted.port] });
+  assert.equal(accepted.state.started, true, "valid parent source and origin establishes sandbox channel");
+
+  const duplicate = makePort();
+  messageListeners[0]!({ isTrusted: true, source: parentWin, origin, data: { type: "studio-sandbox-init", challenge }, ports: [duplicate.port] });
+  assert.equal(duplicate.state.started, false, "second init after port connected is ignored");
 });

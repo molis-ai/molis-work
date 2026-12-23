@@ -1,7 +1,22 @@
+import { createHash } from "node:crypto";
 import { appendFileSync, closeSync, fstatSync, mkdirSync, openSync, readSync } from "node:fs";
 import path from "node:path";
-import { currentCallId, markCallRecorded, refusalExpected, type CallContext, type CallDescription, type CallOutcome } from "@molis-ai/molis-work-kernel";
+import { currentCallId, markCallRecorded, refusalExpected, type CallContext, type CallDescription, type CallOutcome, type CallWords } from "@molis-ai/molis-work-kernel";
 import { redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
+import { resolveHomeDirectory } from "@molis-ai/molis-work-storage";
+
+/** A Home reached through a link still has the same transport identity. */
+export const actionGatewayHomeId = (home: string) => createHash("sha256").update(resolveHomeDirectory(home)).digest("hex");
+
+/** What a forwarding process may ask the gateway for; each has its own checks and its own body size (`action-gateway-http.ts`). */
+export const ACTION_GATEWAY_OPERATIONS = ["discover", "discoverOne", "invoke", "home.snapshot", "management.invoke", "plugin.install",
+  "context.describe", "context.tool", "context.restore", "context.alias", "account.connect"] as const;
+export type ActionGatewayOperation = typeof ACTION_GATEWAY_OPERATIONS[number];
+/**
+ * The header that names the operation, so the Host knows which checks and which size limit apply before it reads any of the body.
+ * The body names the same operation (`operation`); a body for another operation is refused.
+ */
+export const ACTION_GATEWAY_OPERATION_HEADER = "x-molis-work-operation";
 
 /**
  * One finished call as the diagnostic log keeps it: what was called, for whom, how it ended, and the number of the operation it was part of.
@@ -17,12 +32,14 @@ export interface ActionCallRecord {
   provider_id: string;
   provider_title: string;
   title: string;
+  /** The keys `title` and `provider_title` were read from: a page shows the record in its reader's language (`localizeCallRecords`). */
+  words?: CallWords;
   actor_id: string;
   audience: string;
   project_id: string | null;
   ok: boolean;
   code?: string;
-  /** Only a command that ran and failed keeps a line of what went wrong. A refused call or a failed read keeps the error code and nothing that was said. */
+  /** S-12 developer diagnostic only for a command that ran and failed. Pages use the code, never this line. */
   message?: string;
   /** Turned away before its handler began (shown as 「未执行」): nothing was done, and the row only says who asked for what, that it ended so, and the error code. */
   refused?: true;
@@ -51,15 +68,15 @@ const OPERATIONS: readonly string[] = ["command", "query", "unknown"];
 const unknownId = (row: ActionCallRecord) => row.refused === true && row.code === "actions.missing";
 const sameCall = (a: ActionCallRecord, b: ActionCallRecord) => a.actor_id === b.actor_id && a.audience === b.audience && a.project_id === b.project_id
   && a.ok === b.ok && a.code === b.code && a.refused === b.refused && a.delegated_by === b.delegated_by
-  && (unknownId(a) && unknownId(b) || a.capability_id === b.capability_id && a.provider_id === b.provider_id && a.operation === b.operation && a.message === b.message);
+  && (unknownId(a) && unknownId(b) || a.capability_id === b.capability_id && a.provider_id === b.provider_id && a.operation === b.operation);
 /**
  * What the log keeps of the text a failed command gave (the only row that keeps one; a refused call and a failed read keep their code alone).
  * A contract failure lists the fields that did not fit (`/客户 type`), and for a record keyed by what a person typed those names are the input's
  * or the result's, which is never kept: only that the contract was not met stays. This holds for every message with these codes, whoever wrote it.
  */
 const reasonOf = (outcome: Extract<CallOutcome, { ok: false }>): string =>
-  outcome.code?.startsWith("actions.input_invalid") ? "输入不符合约定"
-    : outcome.code?.startsWith("actions.output_invalid") ? "输出不符合约定" : redactSecrets(outcome.message);
+  outcome.code?.startsWith("actions.input_invalid") ? "Action input failed validation"
+    : outcome.code?.startsWith("actions.output_invalid") ? "Action output failed validation" : redactSecrets(outcome.message);
 /** Which kind of row a call leaves, if any: every command, a read that failed or had an output mismatch, or a call to an unknown id. */
 function recordedOperation(operation: string, outcome: CallOutcome): ActionCallRecord["operation"] | undefined {
   if (operation === "command") return "command";
@@ -148,7 +165,7 @@ export class ActionCallLog {
     // A refusal that a page was looking for (an optional area its project does not have) is its answer, not something a person will look up.
     if (!operation || !outcome.ok && outcome.refused && refusalExpected(outcome.code)) return;
     const row: ActionCallRecord = { at: new Date().toISOString(), call_id: caller.call_id, operation, capability_id: action.capability_id, provider_id: action.provider_id ?? "",
-      provider_title: action.provider_title, title: action.title, actor_id: caller.actor_id, audience: caller.audience ?? "user", project_id: caller.project_id ?? null,
+      provider_title: action.provider_title, title: action.title, ...(action.words ? { words: action.words } : {}), actor_id: caller.actor_id, audience: caller.audience ?? "user", project_id: caller.project_id ?? null,
       ok: outcome.ok, ...(outcome.ok ? {} : { ...(outcome.code ? { code: outcome.code } : {}), ...(outcome.refused ? { refused: true as const } : {}),
         ...(operation === "command" && !outcome.refused ? { message: reasonOf(outcome) } : {}) }),
       ...(caller.delegated_by ? { delegated_by: caller.delegated_by } : {}),

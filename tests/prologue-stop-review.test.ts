@@ -33,13 +33,13 @@ test('AC-11: packed SDK: stop withdraws waiting reviews and never surfaces one a
     emit('content_block_stop',{index:0});emit('message_delta',{delta:{stop_reason:'tool_use',stop_sequence:null},usage:{output_tokens:10}});emit('message_stop',{});
     return new Response(events.join(''),{headers:{'content-type':'text/event-stream'}});
   });
-  const queue=new AgentReviewQueue({ permissions: testPermissionService() });
+  const queue=new AgentReviewQueue({ permissions: testPermissionService({ cautious: ["board"] }) });
   const adapter=await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards,app:{appId:'molis.stop-review.test',appVersion:'1.0.0'},storageRoot:join(root,'sdk'),reviewQueue:queue,
     modelConfiguration:async()=>({protocol:'anthropic-compatible',endpoint:modelEndpoint,model:'fixture',credential_ref:'test'}),resolveCredential:()=> 'test-only'});
   try{
     const owner={project_id:'board',plugin_id:'4195638c-0ef3-4d89-9f95-e97baad5e8c8',install_id:'installed',actor_id:'user'},directory={canonical_path:project,realpath_verified:true};
     const role={role_id:'writer',execution:'text-edit' as const,prompts:[],host_tools:['read-file','write']};
-    const session=await adapter.createSession({...owner,directory,title:'stop'});
+    const session=await adapter.createSession({...owner,title:'stop'});
 
     // A write is waiting on review when the person stops the round.
     const first=await adapter.start({...owner,directory,session,task:'Change a.ts.',role_id:'writer',role});
@@ -67,7 +67,7 @@ test('AC-11: packed SDK: stop withdraws waiting reviews and never surfaces one a
 
     // The same for a command waiting on review.
     hold=null;command=true;
-    const third=await adapter.start({...owner,directory,session,task:'Touch a file.',role_id:'builder',role:{role_id:'builder',execution:'workspace-write',prompts:[],host_tools:['read-file','run-command']}});
+    const third=await adapter.start({...owner,directory,session,task:'Touch a file.',role_id:'builder',role:{role_id:'builder',execution:'operate',prompts:[],host_tools:['read-file','run-command']}});
     const asked=await until(()=>queue.list('board','pending').find(row=>row.run?.run_id===third.ref.run_id),'a pending command review');
     assert.equal(asked.document.kind,'command');
     await adapter.control(third.ref,{kind:'stop'});

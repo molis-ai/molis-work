@@ -1,35 +1,43 @@
-import type { BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
-import { functionsConnectionStatus } from "./judgment-rules-host.js";
+import { localizeActionErrorResponse } from "@molis-ai/molis-work-host-base";
+import { ActionError, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { JudgmentRuleRecord } from "@molis-ai/molis-work-contracts/modules/functions";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { FunctionsHttpRouteTable } from "./judgment-rules-http/routes.js";
-import { createFunctionsRouteHandlers } from "./judgment-rules-http/route-handlers.js";
-import { functionsErrors } from "@molis-ai/molis-work-module-judgment-rules";
+import { dispatchFunctionsHttpRoute } from "./judgment-rules-http/routes.js";
+import { declaredRuleTitle } from "./judgment-rules-host.js";
 import { dispatchNativePluginJsonHttp } from "./native-plugin-http.js";
-import { bindTypeSafeConnection, unbindTypeSafeConnection } from "./typesafe-connection.js";
 
 interface FunctionsHttpOptions {
   readonly actions: BoundActionClient;
+  readonly homeDirectory?: string;
+}
+
+/** The page shows a plugin's rule under the name its plugin gives it in the page's language. The record keeps its own name. */
+function withTitles(body: unknown, home: string): unknown {
+  const { functions, function: one } = (body ?? {}) as { functions?: readonly JudgmentRuleRecord[]; function?: JudgmentRuleRecord };
+  const titled = (record: JudgmentRuleRecord) => {
+    const title = declaredRuleTitle(home, record);
+    return title ? { ...record, title } : record;
+  };
+  return { ...(body as object), ...(functions && { functions: functions.map(titled) }), ...(one && { function: titled(one) }) };
 }
 
 export async function handleFunctionsHttp(
   request: IncomingMessage,
   response: ServerResponse,
   url: URL,
-  homeDirectory: string,
   options: FunctionsHttpOptions,
 ): Promise<boolean> {
   return dispatchNativePluginJsonHttp(request, response, url, {
     prefix: "/api/functions",
     async handle(input) {
-      if (input.pathname === "/api/functions/settings") {
-        if (input.method === "GET") return { status: 200, body: functionsConnectionStatus(homeDirectory) };
-        if (input.body.clear === true) unbindTypeSafeConnection(homeDirectory);
-        else if (typeof input.body.connection_id === "string" && input.body.connection_id.trim()) {
-          bindTypeSafeConnection(homeDirectory, input.body.connection_id);
-        } else throw functionsErrors.invalid("请在「设置 › 服务连接」中选择 TypeSafe 连接");
-        return { status: 200, body: functionsConnectionStatus(homeDirectory) };
+      try {
+        const answer = await dispatchFunctionsHttpRoute(options.actions, input);
+        return answer && options.homeDirectory ? { ...answer, body: withTitles(answer.body, options.homeDirectory) } : answer;
       }
-      return new FunctionsHttpRouteTable(createFunctionsRouteHandlers({ actions: options.actions })).handle(input);
+      catch (error) {
+        if (error instanceof ActionError && error.text_key) return localizeActionErrorResponse(error);
+        throw error;
+      }
     },
   });
 }

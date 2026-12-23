@@ -20,7 +20,7 @@ import { AssistantStore } from "@molis-ai/molis-work-app-local-host";
 import { AssistantService, holdingRule } from "../apps/local-host/dist/assistant/assistant-service.js";
 import { assistantRoundActions } from "@molis-ai/molis-work-app-local-host";
 import { ActionService } from "@molis-ai/molis-work-kernel";
-import { ASSISTANT_FOLLOW_UP_ACTIONS, ASSISTANT_RULE_ACTIONS, registerAssistantRuleActions } from "../apps/local-host/dist/assistant/assistant-rule-actions.js";
+import { ASSISTANT_FOLLOW_UP_ACTIONS, ASSISTANT_RULE_ACTIONS, registerAssistantRuleActions } from "../apps/local-host/dist/assistant/assistant-line-actions.js";
 import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { inAssistantPage } from "./fixtures/assistant-saved-text.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
@@ -93,7 +93,7 @@ test("a round that finishes while the person is elsewhere raises one notice; the
     assert.equal(service.notices.notices(PAGES_PLUGIN_ID)[0]!.held?.label, "写文档时不提醒，失败除外");
     assert.equal(service.notices.settleNotices({ work_id: sent.work.work_id }, "seen"), 1);
     assert.deepEqual(service.notices.notices(CODING_PLUGIN_ID), [], "seen is settled");
-    assert.throws(() => service.followUps.saveRule({ kind: "pause", surfaces: [], except: [], label: "没有结束时间" }), /结束时间/);
+    assert.throws(() => service.followUps.saveRule({ kind: "pause", surfaces: [], except: [], label: "没有结束时间" }), { code: "assistant.invalid", text_key: "workbench.assistant.error.pause-until" });
     // The words are display only (CQ §8 R4): a rule without them is kept, told apart by its kind, and named from it.
     const unnamed = service.followUps.saveRule({ kind: "quiet", surfaces: [PAGES_PLUGIN_ID], except: [], label: "  " }).at(-1)!;
     assert.deepEqual([unnamed.kind, unnamed.label], ["quiet", undefined]);
@@ -165,7 +165,7 @@ for (const change of ["cancelled", "withdrawn", "withdrawn and granted again", "
     const add = (signal?: AbortSignal) => {
       const withdrawn = permissions.revocationSignal(key);
       return actions.invoke({ actor_id: "web-user", project_id: null, audience: "agent", principal: { kind: "assistant" }, permissions: [], ...(signal ? { signal } : {}),
-        assert_authority_current: () => { if (withdrawn.aborted) throw new ActionError("actions.forbidden", "withdrawn"); } }, ASSISTANT_RULE_ACTIONS.add, { kind: "quiet", surfaces: [PAGES_PLUGIN_ID], label: "写文档时不要提醒" });
+        assert_authority_current: () => { if (withdrawn.aborted) throw new ActionError("actions.forbidden", "withdrawn", { text_key: "" }); } }, ASSISTANT_RULE_ACTIONS.add, { kind: "quiet", surfaces: [PAGES_PLUGIN_ID], label: "写文档时不要提醒" });
     };
     const written = () => Number(db.prepare("SELECT total_changes() AS n").get()!.n);
     const before = written(), adding = assert.rejects(add(cancel.signal), change === "cancelled" ? { name: "AbortError" }
@@ -204,9 +204,9 @@ test("RAC-1602 RAC-1603: adding a timed round outside a work and removing anothe
     const added = actionErrorResponse(addError);
     assert.equal(added.status, 400, JSON.stringify(added.body));
     assert.equal(added.body.code, "assistant.invalid");
-    assert.equal(added.body.error, "定时要在一项助理工作里添加");
+    assert.equal(added.body.text_key, "workbench.assistant.error.schedule-work");
     // RAC-1603: one work's round cannot cancel another work's timed round; both records stay.
-    const followUp = (followupId: string, workId: string): AssistantFollowUp => ({ followup_id: followupId, work_id: workId, label: "定时", text: "做点事", repeat: "none", first_at: "2026-10-29T00:00:00.000Z",
+    const followUp = (followupId: string, workId: string): AssistantFollowUp => ({ followup_id: followupId, work_id: workId, label: "定时", text: "做点事", repeat: null,
       time_zone: "Asia/Tokyo", enabled: true, created_at: "2026-10-28T00:00:00.000Z" });
     store.followUps.save("web-user", followUp("fu-a", "work-a"));
     store.followUps.save("web-user", followUp("fu-b", "work-b"));
@@ -215,7 +215,7 @@ test("RAC-1602 RAC-1603: adding a timed round outside a work and removing anothe
     const removed = actionErrorResponse(removeError);
     assert.equal(removed.status, 404, JSON.stringify(removed.body));
     assert.equal(removed.body.code, "assistant.not_found");
-    assert.equal(removed.body.error, "这项工作没有这个定时");
+    assert.equal(removed.body.text_key, "workbench.assistant.error.schedule-gone");
     assert.deepEqual(store.followUps.list("web-user").map(item => item.followup_id).sort(), ["fu-a", "fu-b"], "the refused removal keeps both timed rounds");
     // The same round still cancels its own work's timed round.
     const own = await actions.invoke(worker, ASSISTANT_FOLLOW_UP_ACTIONS.remove, { followup_id: "fu-a" }) as { followups: AssistantFollowUp[] };
@@ -231,7 +231,7 @@ test("P1-10 / localhost-05 assistant attention rules persist past 50 without sil
   const service = new AssistantService(store, {
     personalSpace,
     pages: async () => ["home", PAGES_PLUGIN_ID],
-    host: async () => new AgentHost({ prompts: declaredPrompts, reviews: new AgentReviewQueue() }),
+    host: async () => new AgentHost({ prompts: declaredPrompts, reviews: new AgentReviewQueue({ permissions: testPermissionService() }) }),
     authority: async () => { throw new Error("unused"); },
     projectTitle: async () => "项目",
   }, "web-user");

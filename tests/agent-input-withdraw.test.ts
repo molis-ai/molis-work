@@ -17,7 +17,6 @@ const until = async <T>(read: () => T | Promise<T>, what: string): Promise<NonNu
   throw new Error(`not reached: ${what}`);
 };
 const steerOf = (turns: AgentTurnView[], text: string) => turns.find(turn => turn.text === text)?.steer;
-const code = (expected: string) => (error: unknown) => (error as { code?: string }).code === expected;
 
 function sse(content: { tool?: { name: string; input: unknown }; text?: string }, round: number): Response {
   const events: string[] = [], emit = (type: string, value: object) => events.push(`event: ${type}\ndata: ${JSON.stringify({ type, ...value })}\n\n`);
@@ -45,7 +44,7 @@ async function runtime(t: test.TestContext, reply: (request: number) => { tool?:
   let adapter = await open();
   t.after(async () => { await adapter.close?.(); await rm(root, { recursive: true, force: true }); });
   const owner = { project_id: "board", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "installed", actor_id: "user" }, directory = { canonical_path: root, realpath_verified: true };
-  const session = await adapter.createSession({ ...owner, directory, title: "withdraw" });
+  const session = await adapter.createSession({ ...owner, title: "withdraw" });
   const start = (task: string) => adapter.start({ ...owner, directory, session, task, role_id: "reader", queued: "carry",
     role: { role_id: "reader", execution: "read-only", prompts: [], host_tools: ["read-file"] } });
   const ended = (ref: AgentRunRef) => until(async () => { const view = await adapter.read(ref); return ["completed", "failed", "cancelled"].includes(view.phase) ? view : undefined; }, "the round's end");
@@ -68,7 +67,7 @@ test("RCPT-311/312/314: a round gives back a supplement it has not put in the co
   await item.asked(2);
   const applied = await until(async () => steerOf((await item.adapter.read(handle.ref)).turns, "顺便看日志")?.state === "applied", "the supplement in the context");
   assert.ok(applied);
-  await assert.rejects(item.adapter.inputs!.withdraw!(handle.ref, kept.input_id), code("agent.input_applied"), "RCPT-312 once in the context it cannot be taken back");
+  await assert.rejects(item.adapter.inputs!.withdraw!(handle.ref, kept.input_id), { code: "agent.input_applied", text_key: "workbench.agent-host.error.input-applied" }, "RCPT-312 once in the context it cannot be taken back");
   item.release(2);
 
   const view = await item.ended(handle.ref);
@@ -96,7 +95,7 @@ test("RCPT-313/314: a supplement waiting in the session can be taken back until 
   assert.deepEqual(await item.adapter.inputs!.withdraw!(first.ref, waiting.input_id), { input_id: waiting.input_id, from: "queued" }, "RCPT-313 the session gives it back");
   assert.deepEqual(await item.adapter.inputs!.withdraw!(first.ref, waiting.input_id), { input_id: waiting.input_id, from: "queued" }, "RCPT-313 again: the same answer, nothing more");
   assert.deepEqual((await item.adapter.readSession(item.session)).queued_inputs?.map(input => input.text), ["注册接口只看失败路径"]);
-  await assert.rejects(item.adapter.inputs!.withdraw!(first.ref, "no-such-input"), code("agent.input_not_queued"), "RCPT-313 an id the session does not hold is refused");
+  await assert.rejects(item.adapter.inputs!.withdraw!(first.ref, "no-such-input"), { code: "agent.input_not_queued", text_key: "workbench.agent-host.error.input-not-queued" }, "RCPT-313 an id the session does not hold is refused");
 
   const original = (await item.adapter.readSession(item.session)).queued_inputs![0]!;
   assert.equal(original.source, "person"); assert.equal(typeof original.accepted_at_ms, "number");
@@ -110,6 +109,6 @@ test("RCPT-313/314: a supplement waiting in the session can be taken back until 
   assert.equal(steerOf(view.turns, "注册接口只看失败路径")?.id, original.input_id);
   assert.ok(item.bodies[1]!.includes("注册接口只看失败路径"), "the kept bodies are the requests as sent");
   assert.ok(item.bodies.every(body => !body.includes("下一轮顺便看注册接口")), "RCPT-313 what was taken back never reached the model");
-  await assert.rejects(item.adapter.inputs!.withdraw!(first.ref, about.input_id), code("agent.input_not_queued"), "RCPT-313 a round took it: the session no longer holds it");
-  await assert.rejects(item.adapter.inputs!.withdraw!(second.ref, about.input_id), code("agent.input_applied"), "RCPT-313 and the round that took it has read it");
+  await assert.rejects(item.adapter.inputs!.withdraw!(first.ref, about.input_id), { code: "agent.input_not_queued", text_key: "workbench.agent-host.error.input-not-queued" }, "RCPT-313 a round took it: the session no longer holds it");
+  await assert.rejects(item.adapter.inputs!.withdraw!(second.ref, about.input_id), { code: "agent.input_applied", text_key: "workbench.agent-host.error.input-applied" }, "RCPT-313 and the round that took it has read it");
 });

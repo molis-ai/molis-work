@@ -12,6 +12,8 @@ import { AGENT_RUNTIME_CAPABILITIES, agentHostCapabilities as agent, defaultAgen
 import { projectDirectoryActions, projectSettingsCapabilities } from "@molis-ai/molis-work-contracts/modules/projects";
 import type { ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { codingSessions, noEffect } from "./fixtures/coding-sessions.js";
+import { requireProjectRuntime } from "../plugins/native/coding/dist/runtime-choice.js";
+import { pageText } from "./fixtures/page-text.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
 
 // PG-054 / BL-372: Coding and Characters never name a Runtime. Which one a project uses is the Home default of the platform's runtime
@@ -122,7 +124,7 @@ test("RAC-453 the state names the Runtime a new session runs on, and no source o
   assert.deepEqual(found, []);
 });
 
-test("RAC-455 a project that picked a Runtime runs new sessions on it; when it is no longer offered a new session is refused naming it, nothing is recorded, and going back to the default recovers", async () => {
+test("RAC-455 a project that picked a Runtime runs new sessions on it; when it is no longer offered a new session is refused with a pointer to project settings, nothing is recorded, and going back to the default recovers", async () => {
   const runtimes = [runtime("first-engine", {}, ["skills", "mcp"]), runtime("second-engine", {}, ["skills", "mcp"])];
   const env = await environment(runtimes);
   try {
@@ -136,7 +138,10 @@ test("RAC-455 a project that picked a Runtime runs new sessions on it; when it i
     runtimes.splice(1, 1);
     const refused = await env.newSession();
     assert.equal(refused.status, 503, JSON.stringify(refused.body));
-    assert.match(JSON.stringify(refused.body), /second-engine.*项目设置/, "it names the Runtime and points to the project's settings");
+    assert.deepEqual([refused.body.code, refused.body.text_key], ["coding.runtime_unavailable", "coding.error.project-runner-unavailable"]);
+    assert.equal(refused.body.error, pageText("zh", "coding")(refused.body.text_key));
+    assert.throws(() => requireProjectRuntime({ runtimes, picked: "second-engine" }),
+      { code: "coding.runtime_unavailable", text_key: refused.body.text_key, message: /second-engine/ }, "the missing selection stays in the diagnostic");
     assert.equal(await sessions(), before, "the refusal left no session behind"); assert.equal(env.created(), 0);
     assert.equal((await env.request("", "")).body.project_runtime_id, null, "no other Runtime stands in for it");
     assert.equal((await env.post("/mcp", {})).status, 503, "the project's MCP servers are refused the same way");

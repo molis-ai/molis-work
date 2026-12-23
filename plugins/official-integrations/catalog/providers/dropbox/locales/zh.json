@@ -11,7 +11,6 @@
     "dropbox.connection.token-label": "Dropbox 访问令牌",
     "dropbox.guide.mcp-connected-note": "Dropbox 官方远程 MCP 处于 Beta。",
     "dropbox.guide.mcp-link": "查看 Dropbox 官方 MCP（Beta）",
-    "dropbox.guide.mcp-note": "Dropbox 官方远程 MCP 处于 Beta；Molis Work 暂未接入。",
     "dropbox.guide.oauth-link": "查看 Dropbox OAuth 指南",
     "dropbox.guide.token-note": "在 Dropbox App Console 创建应用并取得访问令牌后可粘贴。",
     "dropbox.setup.open-dropbox-app-console": "打开 Dropbox App Console",
@@ -23,6 +22,9 @@
     "dropbox.file.read": "读取 Dropbox 文件",
     "dropbox.file.read.description": "按路径或文件 ID 下载 Dropbox 文件，保存为资料。",
     "dropbox.file.upload": "上传到 Dropbox",
-    "dropbox.file.upload.description": "将选中的文件上传到 Dropbox。填写包含文件名的新路径。"
+    "dropbox.file.upload.description": "将选中的文件上传到 Dropbox。填写包含文件名的新路径。",
+    "dropbox.does.things": "文件",
+    "dropbox.does.writes": "上传、改名",
+    "dropbox.does.watches": "新改的文件"
   }
 }

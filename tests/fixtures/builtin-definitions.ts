@@ -1,26 +1,16 @@
-import type { PluginRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createShelfPart } from "@molis-ai/molis-work-module-shelf/surface";
 import { projectRuntimeDeclarations } from "../../apps/local-host/dist/plugin-registry.js";
-import { SHELF_SURFACE } from "../../apps/local-host/dist/host-surface-list.js";
-import { registeredPackageDirectory } from "../../apps/local-host/dist/registered-plugin-files.js";
+import { SHELF_SURFACE } from "../../apps/local-host/dist/platform-sync-catalog.js";
+import { registeredPackageDirectory } from "../../apps/local-host/dist/preinstalled-packages.js";
+import { shippedRegistration } from "./shipped-registrations.js";
 
-// Runtime discovery now reads built declarations only. Load each package's actual registration once in the fixture,
-// including the single package that exports many independently installed integrations.
-const shipped = projectRuntimeDeclarations();
-const packages = new Map(await Promise.all([...new Set(shipped.map(entry => entry.package_name))].map(async name => {
-  const entrypoint = `${name}/registration`;
-  const { registration }: { registration: PluginRegistration | PluginRegistration[] } = await import(entrypoint);
-  const entries = Array.isArray(registration) ? registration : [registration];
-  return [name, { directory: registeredPackageDirectory(entrypoint), entries }] as const;
-})));
-
+// The Host reads only the release's preinstalled packages. Each plugin's definition here is made by the registration its package builds it
+// from, including the single package that builds many independently installed service plugins.
 export const SHIPPED_PARTS = [
-  ...shipped.map(({ package_name, manifest, workbench }) => {
-    const { directory, entries } = packages.get(package_name)!;
-    const matches = entries.filter(entry => entry.manifest.plugin_uuid === manifest.plugin_uuid);
-    if (matches.length !== 1) throw new Error(`${package_name}: expected one registration for ${manifest.plugin_uuid}`);
-    return { directory, definition: matches[0]!.create(), manifest, workbench };
+  ...projectRuntimeDeclarations().map(({ manifest }) => {
+    const { directory, create, workbench } = shippedRegistration(manifest.plugin_uuid);
+    return { directory, definition: create(), manifest, workbench };
   }),
   { directory: registeredPackageDirectory(`${SHELF_SURFACE.package_name}/surface`), definition: createShelfPart(), manifest: SHELF_SURFACE.manifest },
 ];

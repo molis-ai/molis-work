@@ -1,3 +1,4 @@
+import { integrationView } from "./fixtures/coding-change.js";
 import { requestData } from "./coding-request-data.js";
 import { fakeWriterActions, pluginActions, withFakeAgentHost } from "./fixtures/plugin-actions.js";
 import assert from "node:assert/strict";
@@ -129,7 +130,7 @@ test("CODING-WORKTREE-01..05 CODING-WORKTREE-07 CODING-WORKTREE-08 a session poi
       if (definition.capability_id === projectDirectoryActions.get.capability_id) return folders([output, notes]) as Output;
       if (definition.capability_id === agent.availableRoles.capability_id) return ["reader", "writers"].map(role_id => ({ role_id, available: true })) as Output;
       if (definition.capability_id === agent.listActions.capability_id) return [] as Output;
-      if (definition.capability_id === agent.createSession.capability_id) { sessions.push(structuredClone(((args as unknown[])[1] as { directory: unknown }).directory)); return { runtime_id: "prologue", session_id: "sdk" } as Output; }
+      if (definition.capability_id === agent.createSession.capability_id) { sessions.push(structuredClone((args as unknown[])[1])); return { runtime_id: "prologue", session_id: "sdk" } as Output; }
       if (definition.capability_id === agent.startRun.capability_id) {
         const started = structuredClone((args as unknown[])[1]) as AgentStartRequest, ref = { session_id: "sdk", run_id: `run-${starts.length + 1}` };
         starts.push(started);
@@ -172,27 +173,27 @@ test("CODING-WORKTREE-01..05 CODING-WORKTREE-07 CODING-WORKTREE-08 a session poi
     // dialog: the source is the session's latest round there, with no writers' child; whether that round ran there is the Host's to prove
     // from its frozen record (tests/writer-integration-host.test.ts).
     const read = await integration(tree.worktree_id);
-    assert.equal(read.status, 200, JSON.stringify(read.body)); assert.equal(typeof read.body.files[0].diff_html, "string", "drawn like a writer's result");
+    assert.equal(read.status, 200, JSON.stringify(read.body)); assert.match(integrationView(read.body.files[0])!, /data-phase="ready"/);
     const choice = { operation_id: "bring-back-1", files: [{ path: ["note.txt"], revision: "1" }] };
     assert.equal((await integration(tree.worktree_id, choice)).status, 200);
     assert.deepEqual(integrations, [[gitActions.integrationRead.capability_id, { session_id: "sdk", run_id: "run-2" }],
       [gitActions.integrationPrepare.capability_id, { session_id: "sdk", run_id: "run-2", ...choice }]]);
     // CODING-WORKTREE-08: a worktree the session never ran a round in has nothing of the session's to bring back; nothing is asked of the Host.
     const elsewhere = await integration("writer-ffffffffffffffffffffffff");
-    assert.equal(elsewhere.status, 400); assert.match(JSON.stringify(elsewhere.body), /还没在这个独立工作树里跑过一轮/u); assert.equal(integrations.length, 2);
+    assert.equal(elsewhere.status, 400); assert.deepEqual([elsewhere.body.code, elsewhere.body.text_key], ["coding.invalid", "coding.server.worktree-not-run"]); assert.equal(integrations.length, 2);
     // A saved worktree with anything besides its id and path is not read.
     assert.equal((await request("", "PATCH", { configuration: { ...configuration, worktree: { ...configuration.worktree, workspace_id: "main" } } })).status, 400);
     // CODING-WORKTREE-03: once the worktree is gone (integrated and removed), or no longer the Host's as it was made, the round is refused, never run in the output instead.
     for (const now of [[], [{ ...tree, problem: "分支被手动切换" }]]) {
       owned = now;
       const refused = await start({ worktree_id: tree.worktree_id });
-      assert.equal(refused.status, 400); assert.match(JSON.stringify(refused.body), /独立工作树已不在.*换回默认工作目录/u);
+      assert.equal(refused.status, 400); assert.deepEqual([refused.body.code, refused.body.text_key], ["coding.invalid", "coding.server.worktree-gone"]);
     }
     assert.equal(starts.length, 2, "nothing started in its place");
     owned = [tree];
     // Parallel writers split from the folder itself: a session in a worktree switches back first.
     const parallel = await start({ worktree_id: tree.worktree_id, intent: "parallel", writer_assignments: [{ worktree_id: tree.worktree_id, task: "补测试" }] });
-    assert.equal(parallel.status, 400); assert.match(JSON.stringify(parallel.body), /换回默认工作目录/u);
+    assert.equal(parallel.status, 400); assert.deepEqual([parallel.body.code, parallel.body.text_key], ["coding.invalid", "coding.server.worktree-parallel"]);
     // CODING-WORKTREE-07 整合后换回，下一轮在原文件夹: switching back is choosing the folder again, which drops the worktree from the
     // session; the round runs in the output. The worktree stays (this batch removes none), and bringing it back still reads the
     // session's latest round there, not its latest round.
@@ -203,6 +204,6 @@ test("CODING-WORKTREE-01..05 CODING-WORKTREE-07 CODING-WORKTREE-08 a session poi
     assert.equal((await integration(tree.worktree_id)).status, 200);
     assert.deepEqual(integrations.at(-1), [gitActions.integrationRead.capability_id, { session_id: "sdk", run_id: "run-2" }]);
     // CODING-WORKTREE-04: a read-only folder stays read-only; the Host refuses the round there (tests/security-invariants-directory-read-only.test.ts).
-    assert.deepEqual(sessions, [{ canonical_path: output.canonical_path, realpath_verified: true }]);
+    assert.deepEqual(sessions, [{ title: "独立工作树" }]);
   } finally { await closeCodingProject(server, store, root, library, DEMO_PROJECT_ID); }
 });

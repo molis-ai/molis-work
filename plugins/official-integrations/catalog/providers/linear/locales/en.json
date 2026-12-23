@@ -22,6 +22,9 @@
     "linear.permission.connections.reason": "Use the account you choose to read source updates and run actions you request",
     "linear.permission.secret.reason": "Use your securely stored Linear connection credentials",
     "linear.task.search": "Linear · Search tasks",
-    "linear.task.search.help": "Find Linear issues matching the search text."
+    "linear.task.search.help": "Find Linear issues matching the search text.",
+    "linear.does.things": "tasks",
+    "linear.does.writes": "creating, changing or commenting",
+    "linear.does.watches": "issue updates"
   }
 }

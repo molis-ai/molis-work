@@ -65,7 +65,7 @@ function deliveryPlan(batches){
     return 'local';
   }
   // Tie breaks only. These have no effect on who may start or claim work.
-  const priority=['111-1','91-0c','127-1','127-2','91-2','91B-0','129-1','118-1','117-1','122-1','121-1'];
+  const priority=['91-0c','127-1','127-2','91-2','91B-0','129-1','118-1','117-1','122-1','121-1'];
   for(const r of rows){
     r.group=group(r);
     r.i.condition=deliveryCondition(r);
@@ -166,14 +166,24 @@ function goalBoundaries(r){
 
 function goalCloseout(r,record){
   if(r.i.kind==='只读核查'||r.group==='check'||r.group==='paused'){
-    return '收尾只核对 '+record+'，报告现状、证据和待办，不改表。';
+    return '收尾只核对 '+record+'（或跑 pnpm roadmap:status '+r.code+'），报告现状、证据和待办，不改表。';
   }
+  const parts=[...new Set(deliveries.flatMap(row=>row.i.display?.requires?.[r.code]||[]))];
+  const block=[
+    '<!-- delivery',
+    '# status 可选：done（已合入）| partial（部分合入）| followup（已合入后的小修/文档）',
+    'item: '+r.code,
+    'status: done',
+    ...(parts.length?['# 仅 status: partial 且下游只等指定分片时取消下一行注释（可选：'+parts.join('、')+'）','# parts: '+parts.join(', ')]:[]),
+    'note: 本次完成内容（partial 时写清剩余项）',
+    '-->'
+  ].join('\n');
   const lines=[
-    '进度只登记一次（batch-runbook.md#delivery-status）。在本次交付 PR 合入前更新 '+record+'，把本次编号追加到 prs，保留原编号并去重。只读、未获授权、前置不满足或没有 PR 时不写表。',
-    '只交一部分时 s 填「部分合入」，note 写清已做与剩余。整项达到交付要求才填「已合入」。仅待本人验收的事项列入 BACKLOG，批次正文和看板无需重复登记。'
+    '开工占位与进度回执（batch-runbook.md#delivery-status）：Step 0 完成后立刻切工作树并建指向 main 的 Draft PR 占位（`pnpm worktree:new <lane> --claim '+r.code+' --title "..."`；若用 Codex 等自有工作树则空提交后 `gh pr create --draft --base main --title "'+r.code+' · ..."`），看板 ~1 分钟内即标为「实施中」，放弃时关 PR 释放。',
+    '平时不再手改 '+record+'。转 Ready 合入前在 PR 正文末尾填写以下交付回执块（CI 自动校验，合入 main 后自动结算；合后需修正直接 `gh pr edit <PR号>`，无需重开 PR）：\n'+block,
+    '只交一部分时 status 填 partial 且 note 写清已做与剩余；整项达到交付要求才填 done；仅待本人验收的事项列入 BACKLOG。'
   ];
-  const parts=new Set(deliveries.flatMap(row=>row.i.display?.requires?.[r.code]||[]));
-  if(parts.size)lines.push('部分交付时，在同一行 parts 数组保留已完成的分片号（下游用到 '+[...parts].join('、')+'）。');
+  if(parts.length)lines.push('部分交付且已完成下游指定分片时，在回执中填写 parts（下游用到 '+parts.join('、')+'）。');
   return lines.join('\n');
 }
 
@@ -187,7 +197,7 @@ function itemGoal(r){
   const lines=[
     '本次只处理 Molis Work 的 '+r.code+'「'+r.title+'」。只执行已授权的部分，交接给其他项的工作到此为止。',
     '本批目标　'+(b.goal||b.intro||b.title||b.id),
-    '先读 '+file+'#'+i.anchor+'、批次共同要求和 #goal-prompt 中适用于本项的约束，核对所引需求书与验收条款。按 '+reference+'batch-runbook.md 和决定 86 做 Step 0。先核实最新 origin/main、交付状态、开放 PR 和文件冲突。按最新决定、定稿与逐项表处理旧口径，未核清的差异先列出。',
+    '先读 '+file+'#'+i.anchor+'、批次共同要求和 #goal-prompt 中适用于本项的约束，核对所引需求书与验收条款。按 '+reference+'batch-runbook.md 和决定 86 做 Step 0。先跑 `pnpm roadmap:status '+r.code+'`（或核对最新 origin/main 与开放 PR）确认实时状态和文件冲突。按最新决定、定稿与逐项表处理旧口径，未核清的差异先列出。',
     ...goalBoundaries(r)
   ];
   if(i.display?.verify)lines.push('验收与交接　'+i.display.verify);

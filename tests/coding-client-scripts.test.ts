@@ -1,11 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { CODING_WORKBENCH_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-plugin-coding";
+import { codingFirstPaint, loadCodingClient } from "./coding-page.js";
 
-// The client ships as script text (one bundled factory covering the workbench, directory, subtask and settings srcdoc frames).
-// A stray character there breaks the whole page — every plugin, not just Coding — so the script must at least parse.
-test("every Coding client script is valid JavaScript", () => {
-  // The factory is embedded as an expression (and mounts settings when [data-coding-settings] is present).
-  assert.doesNotThrow(() => new Function(`return (${CODING_WORKBENCH_CLIENT_FACTORY_SCRIPT});`), "CODING_WORKBENCH_CLIENT_FACTORY_SCRIPT does not parse");
-  assert.match(CODING_WORKBENCH_CLIENT_FACTORY_SCRIPT, /data-coding-settings/u, "settings mounts inside the unified workbench srcdoc factory");
+test("Coding's registered module paints the active directory from the initial page data", async () => {
+  loadCodingClient();
+  const data = { sessions: [{ session_id: "first", state: "idle", title: "Confirm <label>", updated_at: "2026-05-03T18:30:00Z" }] };
+  const html = codingFirstPaint("p1", data, "en");
+  assert.match(html, /data-coding-session="first"/);
+  assert.ok(html.includes("Confirm &lt;label&gt;"));
+  assert.ok(html.includes('data-coding-rules-settings="/projects/p1/settings/workspaces"'));
+  assert.ok(html.includes('href="/settings/runtimes?client=agent%3Aprologue&amp;project=p1"'));
+  assert.doesNotMatch(html, /data-coding-settings|data-git-browser|data-companion=/);
+  assert.throws(() => codingFirstPaint("p1", undefined), /directory unavailable/i);
 });

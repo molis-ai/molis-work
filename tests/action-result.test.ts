@@ -24,6 +24,16 @@ test("SLIM-20-L1p result presentation keeps complete provider-selected fields an
   assert.equal(presentActionResult(view, { item: { id: "i", name: "t" } })?.link, undefined, "no project means no invented destination");
 });
 
+test("104-1b a declared truncated pointer marks the presentation only when the model's flag is true", () => {
+  const cut: ActionResultView = { summary: "拆分结果", text_pointer: "/text", truncated_pointer: "/truncated" };
+  assert.deepEqual(inspectActionDeclarations([definition(cut)], undefined), []);
+  assert.deepEqual(presentActionResult(cut, { json_invalid: true, text: "{\"steps\":[", truncated: true }),
+    { summary: "拆分结果", text: "{\"steps\":[", truncated: true });
+  for (const truncated of [undefined, false, "true", 1]) assert.equal(presentActionResult(cut, { text: "完整", truncated })?.truncated, undefined, String(truncated));
+  assert.equal(presentActionResult({ summary: "结果", text_pointer: "/text" }, { text: "半句", truncated: true })?.truncated, undefined, "undeclared, the flag stays in the output only");
+  assert.ok(inspectActionDeclarations([definition({ ...cut, truncated_pointer: "truncated" })], undefined).length);
+});
+
 test("result declarations reject unsafe destinations and invalid pointers before registration", () => {
   for (const href_template of ["https://elsewhere.test/", "//elsewhere.test/", "javascript:alert(1)", "/\\elsewhere.test/", "/\nelsewhere.test/", "/{unknown}", "/{unfinished"]) {
     assert.ok(inspectActionDeclarations([definition({ ...view, link: { label: "打开", href_template } })], undefined).length, href_template);
@@ -93,4 +103,27 @@ test("actionErrorFromAvailability preserves text_key and text_args", () => {
   assert.equal(err.code, "demo.not_ready");
   assert.equal(err.text_key, "demo.error.not-ready");
   assert.deepEqual(err.text_args, { count: 3 });
+});
+
+test("Decision 97: result_view.summary_text accepts only shared common.presentation keys and carries them into ActionResultPresentation", () => {
+  const localized: ActionResultView = { summary: "Completed", summary_text: { owner: "workbench", key: "common.presentation.done" }, text_pointer: "/text" };
+  assert.deepEqual(inspectActionDeclarations([definition(localized)], undefined), []);
+  assert.deepEqual(presentActionResult(localized, { text: "pong" }), {
+    summary: "Completed",
+    summary_text: { owner: "workbench", key: "common.presentation.done" },
+    text: "pong",
+  });
+  const forged = [
+    { owner: "workbench", key: "workbench.settings.title" },
+    { owner: "workbench", key: "common.error.internal" },
+    { owner: "other-plugin", key: "common.presentation.done" },
+    { owner: "workbench", key: "common.presentation.done", extra: true },
+    { key: "common.presentation.done" },
+    { literal: "Completed" },
+    "common.presentation.done",
+  ];
+  for (const summary_text of forged) {
+    assert.ok(inspectActionDeclarations([definition({ summary: "Completed", summary_text })], undefined).length, JSON.stringify(summary_text));
+    assert.deepEqual(presentActionResult({ summary: "Completed", summary_text } as unknown as ActionResultView, { text: "pong" }), { summary: "Completed" });
+  }
 });

@@ -11,9 +11,8 @@ import { planTextMaterial, type AgentTextMaterial, type AgentRunView } from "@mo
 
 /** Coding's immutable copy of the Goal facts used for a task, not a second Goal. */
 import { CODING_GOAL_CONTEXT_TYPE } from "./artifacts.js";
-import { codingData } from "./model-data.js";
-import { codingLocalFailure } from "./words.js";
-import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { codingData } from "./words.js";
+import { codingErrors, codingRefusalText } from "./words.js";
 const PREFIX = "coding-goal-context:";
 /** Not `canonicalJsonText`: the digest of this text is the stored artifact id, and a Goal's open fields can hold integer-shaped keys, which it orders differently. */
 function serialize(value: unknown, indent?: number): string {
@@ -36,12 +35,12 @@ export async function currentGoalDirectory(context: PluginStartContext, afterCur
 export async function readCurrentGoalSnapshot(context: PluginStartContext, goalId: string, control?: Pick<ActionExecutionContext, "signal" | "beforeEffect" | "assert_authority_current">) {
   const actions = context.services!.actions!;
   const { goal } = await actions.invoke(GOALS_ACTIONS.contract, { goal_id: goalId }, control);
-  if (!goal || goal.trashed_at || goal.archived_at) throw codingLocalFailure("coding.server.goal-unavailable", "这个目标已归档、删除或不属于当前项目，请重新选择");
+  if (!goal || goal.trashed_at || goal.archived_at) throw codingErrors.invalid("Goal is unavailable in this project", { key: "coding.server.goal-unavailable" });
   const { observed_event_cursor: _cursor, ...state } = await actions.invoke(GOALS_ACTIONS.state, { goal_id: goalId }, control);
   const snapshot: GoalContextSnapshot = { goal, state, requirements: await goalRequirements(actions, state.acceptance_subject, goalId, control) };
   if (snapshot.goal.project_id !== context.project_id || snapshot.goal.goal_id !== goalId
-    || snapshot.state.goal_id !== goalId || snapshot.state.project_id !== context.project_id) throw codingLocalFailure("coding.server.goal-owner-mismatch", "目标上下文归属不一致");
-  if (snapshot.goal.trashed_at || snapshot.goal.archived_at) throw codingLocalFailure("coding.server.goal-archived-deleted", "目标已归档或删除，请重新选择");
+    || snapshot.state.goal_id !== goalId || snapshot.state.project_id !== context.project_id) throw codingErrors.invalid("Goal context belongs to another project or goal", { key: "common.error.invalid" });
+  if (snapshot.goal.trashed_at || snapshot.goal.archived_at) throw codingErrors.invalid("Goal is archived or deleted", { key: "coding.server.goal-archived-deleted" });
   return snapshot;
 }
 /**
@@ -51,7 +50,7 @@ export async function readCurrentGoalSnapshot(context: PluginStartContext, goalI
 async function goalRequirements(actions: NonNullable<PluginStartContext["services"]>["actions"] & object, subject: unknown, goalId: string,
   control?: Pick<ActionExecutionContext, "signal" | "beforeEffect" | "assert_authority_current">): Promise<GoalRequirementTerms[]> {
   const named = subject as AcceptanceSubject | undefined;
-  if (!named?.provider_id || named.subject?.kind !== "goal" || named.subject.id !== goalId) throw codingLocalFailure("coding.server.goal-requirements-mismatch", "目标的要求来源不一致");
+  if (!named?.provider_id || named.subject?.kind !== "goal" || named.subject.id !== goalId) throw codingErrors.invalid("Goal requirements have a mismatched source", { key: "common.error.invalid" });
   const view = (await actions.invoke(acceptanceActions.read, { subjects: [named] }, control)).views[0];
   return (view?.requirements ?? []).map(({ id, version, statement, expected, requires_person }) => ({ id, version, statement, expected, requires_person }));
 }
@@ -63,15 +62,15 @@ export function savedGoalContext(context: PluginStartContext, sessionId: string)
   const value = context.services!.storage!.get(`goal-context:${sessionId}`);
   if (typeof value !== "string") return null;
   const reference = JSON.parse(value) as ArtifactReference;
-  if (!isUuid(reference.version_uuid)) throw codingLocalFailure("coding.server.goal-version-invalid", "已选目标版本无效，请重新关联");
+  if (!isUuid(reference.version_uuid)) throw codingErrors.invalid("Invalid linked goal version", { key: "coding.server.goal-version-invalid" });
   return readGoalContext(context, reference);
 }
 function readGoalSnapshot(context: PluginStartContext, reference: ArtifactReference) {
   const record = codingArtifacts(context).read(reference);
   if (!record || record.artifact_type_id !== CODING_GOAL_CONTEXT_TYPE || record.schema_version !== 1
-    || record.availability !== "available" || record.lifecycle_state !== "active") throw codingLocalFailure("coding.server.goal-fixed-unreadable", "固定目标版本不可读，请重新关联；历史执行不会被替换");
+    || record.availability !== "available" || record.lifecycle_state !== "active") throw codingErrors.invalid("Cannot read the fixed goal", { key: "coding.server.goal-fixed-unreadable" });
   const snapshot = record.payload as unknown as GoalContextSnapshot;
-  if (snapshot?.goal?.project_id !== context.project_id || record.artifact_id !== PREFIX + goalContextDigest(snapshot) || record.version !== 1 || record.version_uuid !== reference.version_uuid || record.producer_plugin_id !== context.plugin_id) throw codingLocalFailure("coding.server.goal-fixed-mismatch", "固定目标版本与来源不一致");
+  if (snapshot?.goal?.project_id !== context.project_id || record.artifact_id !== PREFIX + goalContextDigest(snapshot) || record.version !== 1 || record.version_uuid !== reference.version_uuid || record.producer_plugin_id !== context.plugin_id) throw codingErrors.invalid("Fixed goal does not match its source", { key: "common.error.invalid" });
   return { snapshot, reference };
 }
 function readGoalContext(context: PluginStartContext, reference: ArtifactReference) {
@@ -86,15 +85,15 @@ export function saveGoalContext(context: PluginStartContext, sessionId: string, 
     content: { kind: "inline", payload: JSON.parse(JSON.stringify(snapshot)) },
     metadata: { title: value.material.title, goal_id: snapshot.goal.goal_id } }).artifact;
   const reference = { version_uuid };
-  if (readGoalContext(context, reference).digest !== digest) throw codingLocalFailure("coding.server.goal-fixed-mismatch", "固定目标版本与来源不一致");
+  if (readGoalContext(context, reference).digest !== digest) throw codingErrors.invalid("Fixed goal does not match its source", { key: "common.error.invalid" });
   context.services!.storage!.set(`goal-context:${sessionId}`, JSON.stringify(reference));
 }
 export async function resolveGoalContext(context: PluginStartContext, sessionId: string, goalId: string | null, control?: Pick<ActionExecutionContext, "signal" | "beforeEffect" | "assert_authority_current">) {
   if (!goalId) return null;
   const saved = savedGoalContext(context, sessionId);
-  if (!saved || saved.snapshot.goal.goal_id !== goalId) throw codingLocalFailure("coding.server.goal-not-fixed", "关联目标还没有固定版本，请打开目标并确认版本");
+  if (!saved || saved.snapshot.goal.goal_id !== goalId) throw codingErrors.invalid("Linked goal has no fixed version", { key: "coding.server.goal-not-fixed" });
   const current = await currentGoalContext(context, goalId, control);
-  if (current.digest !== saved.digest) throw codingLocalFailure("coding.server.goal-context-changed", "目标内容或进展已变化，请打开关联目标查看并确认新版本后再发送");
+  if (current.digest !== saved.digest) throw codingErrors.invalid("Linked goal changed before submission", { key: "coding.server.goal-context-changed" });
   return saved;
 }
 /** Reads only this Run's frozen source, never the session's later association. */
@@ -103,7 +102,7 @@ export function runGoalContext(context: PluginStartContext, run: AgentRunView) {
   if (!refs.length) return { goal: null };
   const references = refs.flatMap(item => isUuid(item.source_version_uuid) ? [{ version_uuid: item.source_version_uuid }] : []);
   try {
-    if (refs.length !== 1 || references.length !== 1 || refs[0]!.material_id !== PREFIX + references[0]!.version_uuid) throw codingLocalFailure("coding.server.goal-source-ambiguous", "本轮目标来源不唯一");
+    if (refs.length !== 1 || references.length !== 1 || refs[0]!.material_id !== PREFIX + references[0]!.version_uuid) throw codingErrors.invalid("Round has ambiguous goal sources", { key: "common.error.invalid" });
     // Reporting reads historical facts; today's input formatting/size limit must
     // not make an already executed snapshot unavailable.
     const value = readGoalSnapshot(context, references[0]!);
@@ -113,6 +112,6 @@ export function runGoalContext(context: PluginStartContext, run: AgentRunView) {
   } catch (error) {
     // A missing input must not prevent preservation of a finished Run's output.
     // Keep its exact frozen references, without guessing from a later association.
-    return { goal: null, goal_source_error: { references, reason: error instanceof Error ? error.message : tryUiText("coding.server.goal-source-unreadable") ?? "固定目标来源无法读取" } };
+    return { goal: null, goal_source_error: { references, reason: codingRefusalText(error, "coding.server.goal-source-unreadable") } };
   }
 }

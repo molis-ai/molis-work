@@ -1,18 +1,14 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { listenerErrors } from "./store/listener.js";
-import { isAccountConnectorSyncKind } from "./contract/sources.js";
-import { feedErrors } from "./contract/feed.js";
-import { type ListenerRunReceipt } from "./contract/listener.js";
 import type { IntegrationAccountPresentation } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import type { FeedApplication } from "./application.js";
+import { toFeedPublicError } from "./application-support.js";
+import { feedErrors } from "./contract/feed.js";
+import type { ListenerRunReceipt } from "./contract/signals.js";
+import { isAccountConnectorSyncKind } from "./contract/sources.js";
+import { journalReason } from "./helpers.js";
 import type { FeedSourceRecord } from "./projection.js";
-import type { FeedSourceSyncResult, FeedSourceSyncInput } from "./source-ports.js";
-import { createFeedSourceSyncGuard } from "./source-sync-guard.js";
-import type { FeedConnectorSyncPorts, FeedConnectorListener, ConnectorSyncMode } from "./connector-sync-ports.js";
-import { stableId } from "./source-input.js";
-import { toFeedPublicError } from "./application-errors.js";
-import { resolveSourceFaults, safeErrorCode } from "./source-sync-result.js";
-import { journalReason } from "./journal-reason.js";
+import { createFeedSourceSyncGuard, recordSourceFault, resolveSourceFaults, safeErrorCode, stableId, type ConnectorSyncMode, type FeedConnectorListener, type FeedConnectorSyncPorts, type FeedSourceSyncInput, type FeedSourceSyncResult } from "./source-sync-support.js";
+import { listenerErrors } from "./store/listener.js";
 
 type AfterAccepted = Parameters<FeedConnectorSyncPorts["createListener"]>[1];
 
@@ -23,12 +19,12 @@ export class FeedConnectorSync {
   }
   async sync(
     sourceId: string,
-    input: FeedSourceSyncInput & { mode?: ConnectorSyncMode },
+    input: FeedSourceSyncInput & { mode?: ConnectorSyncMode; retry_set_aside?: boolean },
   ): Promise<FeedSourceSyncResult> {
     const release = this.ports.acquireSync?.(this.projectId, sourceId);
     try { return await this.run(sourceId, input); } finally { release?.(); }
   }
-  private async run(sourceId: string, input: FeedSourceSyncInput & { mode?: ConnectorSyncMode }): Promise<FeedSourceSyncResult> {
+  private async run(sourceId: string, input: FeedSourceSyncInput & { mode?: ConnectorSyncMode; retry_set_aside?: boolean }): Promise<FeedSourceSyncResult> {
     const source = this.feed.sources.get(this.projectId, sourceId);
     assertConnectorPullable(source);
     const connectionAuthority = this.ports.connectionAuthority?.(source);
@@ -44,6 +40,8 @@ export class FeedConnectorSync {
     if (prior?.phase === "terminal") {
       return { source: this.feed.sources.get(this.projectId, sourceId), run: prior, created: 0, deduped: 0, replayed: true };
     }
+    // A run an earlier pull could not end (its caller left, or lost its authority) is settled by this one, as a public pull settles its own.
+    await write(() => this.feed.sources.clearInterrupted(sourceId));
     let listener!: FeedConnectorListener;
     let listenerResult: ListenerRunReceipt;
     try {
@@ -80,9 +78,10 @@ export class FeedConnectorSync {
         ingest(item, signal, occurredAt);
       }, this.ports.commit ? write : undefined);
       await beforeEffect();
-      listenerResult = await listener.run(operationId, input.mode ?? "normal", { signal: input.signal, beforeEffect });
-      await this.feed.flushPendingJudgments();
+      listenerResult = await listener.run(operationId, input.mode ?? "normal", { signal: input.signal, beforeEffect, retry_set_aside: input.retry_set_aside });
     } catch (error) {
+      const current = this.feed.sources.runByOperationId(this.projectId, operationId);
+      if (current?.phase === "terminal") throw error;
       await beforeEffect();
       const updatedAt = new Date().toISOString();
       const errorCode = error instanceof ActionError && error.code.startsWith("listener.")
@@ -104,7 +103,7 @@ export class FeedConnectorSync {
           { operation_id: operationId, error_code: errorCode },
         );
       });
-      throw feedErrors.source_sync_interrupted("连接器同步未取得可信终态，本次没有写成成功；可稍后安全重试。");
+      throw feedErrors.source_sync_interrupted("Connector pull ended without a confirmed result", { key: "feed.error.pull-interrupted" });
     }
     await beforeEffect();
     const completedAt = new Date().toISOString();
@@ -120,9 +119,6 @@ export class FeedConnectorSync {
       const action = typeof connectorReceipt.recovery_action === "string"
         ? connectorReceipt.recovery_action
         : undefined;
-      const publicMessage = failure === "needs_auth"
-        ? `${source.name} 授权已失效或不可用，请打开任务设置中的“管理账号连接”重新授权。`
-        : action ? `${message} — ${action}` : message;
       await write(() => {
         const latest = this.feed.sources.get(this.projectId, source.source_id);
         const retrySchedule = failure === "rate_limited"
@@ -143,10 +139,11 @@ export class FeedConnectorSync {
           ...(action ? { action } : {}),
           ...(retryAfterAt ? { retry_after_at: retryAfterAt } : {}),
         });
-        this.recordActionableSourceFault(latest, listenerResult.error_code!, publicMessage, completedAt);
+        this.recordActionableSourceFault(latest, listenerResult.error_code!, completedAt);
       });
-      await this.feed.flushPendingJudgments();
-      throw feedErrors.connector_failed(publicMessage, { error_code: listenerResult.error_code! });
+      await this.feed.flushPendingJudgments(this.ports.caller);
+      throw feedErrors.connector_failed("Account source pull failed", connectorFailureText(failure, source.name), { error_code: listenerResult.error_code! },
+        failure === "needs_auth" ? "reconnect" : undefined);
     }
     const mode = connectorReceipt.mode === "fixture" ? "fixture" : "live";
     const cursor = listener.checkpoint().cursor;
@@ -169,6 +166,7 @@ export class FeedConnectorSync {
       if (mode === "live") resolveSourceFaults(this.feed, this.projectId, source.source_id);
       return durable;
     });
+    await this.feed.flushPendingJudgments(this.ports.caller);
     return {
       source: durableSource,
       run: this.feed.sources.runByOperationId(this.projectId, operationId)!,
@@ -183,45 +181,35 @@ export class FeedConnectorSync {
     return this.ports.commit ? await this.ports.commit(operation) : this.ports.transaction(operation);
   }
 
-  private recordActionableSourceFault(
-    source: FeedSourceRecord,
-    errorCode: string,
-    message: string,
-    at: string,
-  ): void {
-    const publicError = toFeedPublicError({ code: errorCode, message });
+  private recordActionableSourceFault(source: FeedSourceRecord, errorCode: string, at: string): void {
+    const publicError = toFeedPublicError({ code: errorCode });
     if (publicError.retryable || !["auth", "configuration", "stale_cursor"].includes(publicError.category)) return;
-    const stored = this.feed.createInboxEntry({
-      projectId: this.projectId,
-      subjectType: "source_fault",
-      subjectId: source.source_id,
-      reason: "source_fault",
-      detail: {
-        error_code: publicError.code,
-        category: publicError.category,
-        retryable: publicError.retryable,
-        user_action: publicError.user_action,
-        detected_at: at,
-      },
-      at,
-    });
-    if (stored.entry.status === "done" || stored.entry.status === "dismissed") {
-      this.feed.setInboxEntryStatus(this.projectId, stored.entry.entry_id, "open");
-    }
+    recordSourceFault(this.feed, this.projectId, source.source_id, {
+      error_code: publicError.code, category: publicError.category, retryable: publicError.retryable, user_action: publicError.user_action,
+    }, at);
   }
 
+}
+
+/** The provider's receipt stays in the journal. The refusal uses its structured failure, never the provider's prose. */
+function connectorFailureText(failure: string, name: string) {
+  if (failure === "needs_auth") return { key: "feed.error.source-reauthorize", args: { name } };
+  if (failure === "configuration") return { key: "feed.error.pull-configuration" };
+  if (failure === "rate_limited") return { key: "feed.error.pull-rate-limited" };
+  if (failure === "stale_history") return { key: "feed.error.pull-history-expired" };
+  return { key: "feed.run.source-unavailable" };
 }
 
 /** Refuses a source a connector pull cannot run on: not an account connector, disconnected, or paused. */
 function assertConnectorPullable(source: FeedSourceRecord): void {
   if (!isAccountConnectorSyncKind(source.sync_kind)) {
-    throw feedErrors.connector_wrong_sync_kind("这个来源不是账号连接器");
+    throw feedErrors.connector_wrong_sync_kind("Connector pull requires an account source", { key: "common.error.invalid" });
   }
   if (source.status === "disconnected") {
-    throw feedErrors.connector_needs_auth("连接已断开，请重新授权后再同步");
+    throw feedErrors.connector_needs_auth("Source account is disconnected", { key: "feed.error.account-disconnected" });
   }
   if (!source.enabled || source.status === "paused") {
-    throw feedErrors.source_paused("来源已暂停，请先恢复");
+    throw feedErrors.source_paused("Source is paused", { key: "feed.error.source-paused" });
   }
 }
 

@@ -10,7 +10,7 @@ import test, { after } from "node:test";
 import { fileURLToPath } from "node:url";
 import { plan, readDurations, runQueue, writeDurations } from "../scripts/run-tests/pool.mjs";
 import { readTestRetryPolicy } from "../scripts/run-tests/security-invariant-records.mjs";
-import { gateRuleFiles, isGateMetaTest, isVisualAuditTest, VISUAL_AUDIT_TESTS } from "../scripts/run-tests/strata.mjs";
+import { gateRuleFiles, isGateMetaTest, isLiveModelTest, isVisualAuditTest, LIVE_MODEL_TESTS, VISUAL_AUDIT_TESTS } from "../scripts/run-tests/strata.mjs";
 
 const runner = fileURLToPath(new URL("../scripts/run-tests.mjs", import.meta.url));
 const scratch: string[] = [];
@@ -466,6 +466,18 @@ test("strata: VISUAL_AUDIT_TESTS exist on disk, isGateMetaTest excludes only gat
   assert.match(output, /left out 1 gate-meta files of 2/);
   assert.match(output, /left out 1 visual-audit files of 1/);
   assert.match(output, /shard 1\/1 of 0 files has no file/);
+  // The person's decision of 2026-12-21: the live-model evaluations (every case needs a model key) are left out of the full suite.
+  assert.equal(LIVE_MODEL_TESTS.length, 2);
+  for (const file of LIVE_MODEL_TESTS) {
+    assert.equal(existsSync(path.join(root, file)), true, `${file} exists`);
+    assert.equal(isLiveModelTest(file), true, file);
+    assert.match(readFileSync(path.join(root, file), "utf8"), /MINIMAX_API_KEY/, `${file} needs the model key`);
+  }
+  assert.equal(isLiveModelTest("tests/live-product-integration.e2e.test.ts"), false, "a file with cases that run without a key stays in");
+  const live = spawnSync(process.execPath, [runner, "--exclude-live-model", "--shard", "1/1", ...LIVE_MODEL_TESTS], { encoding: "utf8", timeout: 60_000 });
+  const liveOutput = `${live.stdout}${live.stderr}`;
+  assert.equal(live.status, 0, liveOutput);
+  assert.match(liveOutput, /left out 2 live-model files of 2/);
 });
 
 test("P0-04 A4-2 --fail-on-all-skipped fails when every case in a file skips and passes when at least one case executes", () => {
@@ -491,13 +503,14 @@ test("a local run expected to take more than 30 minutes is refused before it que
   // Files with no recorded duration are guessed at 10 s each: 200 of them at one at a time is about 33 minutes.
   const made = directory();
   const files = Array.from({ length: 200 }, (_, index) => path.join(made, `never-run-${index}.test.mjs`));
-  const environment = { ...process.env, CI: "", MOLIS_WORK_TEST_JOBS: "", MOLIS_WORK_SLOT: "on", MOLIS_WORK_SLOT_HELD: "", MOLIS_WORK_SLOT_DIR: directory(), MOLIS_WORK_SLOTS: "1" };
+  const slotDir = directory();
+  const environment: NodeJS.ProcessEnv = { ...process.env, CI: "", MOLIS_WORK_TEST_JOBS: "", MOLIS_WORK_SLOT: "on", MOLIS_WORK_SLOT_HELD: "", MOLIS_WORK_SLOT_DIR: slotDir, MOLIS_WORK_SLOTS: "1" };
   delete environment.MOLIS_WORK_TEST_JOBS;
   const refused = spawnSync(process.execPath, [runner, ...files], { encoding: "utf8", env: environment, timeout: 15_000 });
   assert.equal(refused.status, 2, refused.stderr);
   assert.match(refused.stderr, /200 files would take about 33 min at 1 at a time/);
   assert.match(refused.stderr, /--allow-long/);
-  assert.equal(readdirSync(environment.MOLIS_WORK_SLOT_DIR).length, 0, "refused before taking a ticket or a slot");
+  assert.equal(readdirSync(slotDir).length, 0, "refused before taking a ticket or a slot");
   const shard = spawnSync(process.execPath, [runner, "--shard", "1/400", ...files], { encoding: "utf8", env: environment, timeout: 15_000 });
   assert.doesNotMatch(shard.stderr, /would take about/, "a shard is not refused");
 });

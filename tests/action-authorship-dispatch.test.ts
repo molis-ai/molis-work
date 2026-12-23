@@ -33,7 +33,7 @@ function fixture() {
 }
 
 const runtime = (extra: Partial<ActionCallContext> = {}): ActionCallContext => ({ actor_id: "runtime:codex", project_id: "project-one", audience: "mcp", principal: { kind: "mcp_client", client_id: "runtime:codex" }, permissions: [], ...extra });
-const refused = (error: unknown) => error instanceof ActionError && error.code === "kernel.runtime_identity_missing" && error.kind === "invalid" && /稳定 Session/.test(error.message);
+const refused = (error: unknown) => error instanceof ActionError && error.code === "kernel.runtime_identity_missing" && error.kind === "invalid" && error.text_key === "workbench.kernel.error.session-required";
 
 test("a context that says its Runtime has no stable Session is refused by an action that declares authorship, directly and nested", async () => {
   const { service, writes } = fixture();

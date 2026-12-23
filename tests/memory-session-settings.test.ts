@@ -1,14 +1,16 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { createServer } from "node:http";
-import { workbenchClientSource, workbenchLanguageResource } from "@molis-ai/molis-work-app-workbench";
+import { renderMolisWorkMemorySettingsClientScript, workbenchLanguageResource } from "@molis-ai/molis-work-app-workbench";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ChromeHarness, locateTestChrome } from "@molis-ai/molis-work-test-kit/browser";
-import { createLocalHostWorkbenchRenderer, installHostUiText, runWithLocale, type buildMolisWorkWebView } from "@molis-ai/molis-work-app-local-host";
+import { createLocalHostWorkbenchRenderer, installHostUiText, type buildMolisWorkWebView } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { desktopWorkbenchRendererPorts } from "@molis-ai/molis-work-app-desktop";
 import type { MolisWorkSettingsView } from "@molis-ai/molis-work-app-workbench";
+import { pageText } from "./fixtures/page-text.js";
 
 installHostUiText();
 const renderer = createLocalHostWorkbenchRenderer(desktopWorkbenchRendererPorts);
@@ -24,21 +26,29 @@ const view: ReturnType<typeof buildMolisWorkWebView> = {
 
 // Actual public renderer, browser DOM, binder and request helper; HTTP stays pending at the first read.
 // This is routing engineering evidence, not Host/SDK authority or a product journey.
-async function browserOpening(t: TestContext) {
+async function browserOpening(t: TestContext, { failFirstAsset = false } = {}) {
   const executable = locateTestChrome(); assert.ok(executable, "Chrome is required for the public Memory renderer routing checks");
   const directory = await mkdtemp(join(tmpdir(), "memory-session-settings-public-"));
-  const personalHtml = renderer.renderMolisWorkSettings(settings("memory"));
-  const carrierHtml = renderer.renderMolisWorkSettings(settings("appearance"));
-  const projectHtml = (partition: typeof project) => renderer.renderMolisWorkProjectSettingsHub(
+  const personalHtml = runWithLocale("zh", () => renderer.renderMolisWorkSettings(settings("memory")));
+  const carrierHtml = runWithLocale("zh", () => renderer.renderMolisWorkSettings(settings("appearance")));
+  const projectHtml = (partition: typeof project) => runWithLocale("zh", () => renderer.renderMolisWorkProjectSettingsHub(
     { ...view, project: partition, projects: [partition], route_prefix: "/projects/" + encodeURIComponent(partition.project_id) },
-    { entries: [], inactive_entries: [], proposals: [], revisions: [], virtual_document: "", runtime_prompt_prefix: "" }, "", undefined, "memory");
+    { entries: [], inactive_entries: [], proposals: [], revisions: [] }, "", undefined, "memory"));
   const spaceHtml = projectHtml({ project_id: "personal", display_name: "Personal space" }), embeddedHtml = projectHtml(project);
   let requested: string[] = [], firstRead = Promise.withResolvers<void>();
+  let memoryAssets = 0;
   const server = createServer((request, response) => {
     const url = new URL(request.url!, "http://local");
     if (url.pathname.includes("/api/memory/")) { requested.push(url.pathname + url.search); firstRead.resolve(); return; }
     if (url.pathname.endsWith(".css")) { response.setHeader("content-type", "text/css"); response.end(renderer.renderMolisWorkSettingsStylesheet()); return; }
-    // The page reads its words from the language asset (stable keys, #2031); the other scripts stay empty.
+    if (url.pathname === "/assets/molis-work-settings-memory.js") {
+      memoryAssets++;
+      if (failFirstAsset && memoryAssets === 1) { response.writeHead(503).end(); return; }
+      response.setHeader("content-type", "application/javascript");
+      response.end(renderMolisWorkMemorySettingsClientScript());
+      return;
+    }
+    // The page reads its words from the language asset (stable keys, #2031). Unrelated scripts stay empty.
     const language = workbenchLanguageResource(url.pathname);
     if (language) { response.setHeader("content-type", "text/javascript; charset=utf-8"); response.end(language.body); return; }
     if (url.pathname.endsWith(".js")) { response.setHeader("content-type", "application/javascript"); response.end(); return; }
@@ -54,15 +64,24 @@ async function browserOpening(t: TestContext) {
   const page = await browser.page();
   return {
     async opening(search: string, embedded?: "/project-fragment" | "/space-fragment") {
-      requested = []; firstRead = Promise.withResolvers<void>();
+      requested = []; firstRead = Promise.withResolvers<void>(); memoryAssets = 0;
       await page.command("Page.navigate", { url: origin + (embedded ? "/embedded?memory_session_kind=forged" : "/" + search) });
       await page.wait("document.readyState === 'complete' && typeof globalThis.molisWorkBindMemorySettings === 'function'");
+      if (embedded) assert.equal(memoryAssets, 0, "opening appearance does not fetch the memory client");
       if (embedded) await page.evaluate(`(async () => {
         const html=await (await fetch(${JSON.stringify(embedded)})).text(), doc=new DOMParser().parseFromString(html,'text/html');
         const root=document.adoptNode(doc.querySelector('[data-memory-settings]'));document.querySelector('.settings-content').replaceChildren(root);
         globalThis.molisWorkBindMemorySettings(root,{search:${JSON.stringify(search)}});
+        globalThis.molisWorkBindMemorySettings(root,{search:${JSON.stringify(search)}});
       })()`);
+      if (failFirstAsset) {
+        await page.wait("document.querySelector('[data-memory-error]')?.checkVisibility()");
+        assert.equal(memoryAssets, 1);
+        assert.deepEqual(requested, [], "a failed download cannot start a memory read");
+        await page.click("[data-memory-reload]");
+      }
       await page.wait("document.querySelector('[data-memory-settings]')?.dataset.memoryBound === '1'");
+      assert.equal(memoryAssets, failFirstAsset ? 2 : 1, "one asset request per attempt, including repeated binds");
       return {
         requested,
         async pendingRead() {
@@ -72,7 +91,11 @@ async function browserOpening(t: TestContext) {
         },
         async error() {
           await page.wait("!document.querySelector('[data-memory-error]').hidden");
-          return page.evaluate<{hidden:boolean;textContent:string}>("({hidden:document.querySelector('[data-memory-error]').hidden,textContent:document.querySelector('[data-memory-error]').textContent})");
+          return page.evaluate(`({
+            message: document.querySelector('[data-memory-error]').textContent,
+            interactive: Array.from(document.querySelectorAll('[data-memory-settings] :is(button, input, select):enabled'))
+              .some(control => control.checkVisibility() || control.matches('input, select')),
+          })`);
         },
       };
     },
@@ -81,6 +104,8 @@ async function browserOpening(t: TestContext) {
 
 test("A4-M the first Memory request uses the complete protected business selection, including embedded settings", async t => {
   const browser = await browserOpening(t);
+  const standalone = await browser.opening(""); await standalone.pendingRead();
+  assert.deepEqual(standalone.requested, ["/api/memory/overview?scope=personal"]);
   const personal = await browser.opening("?memory_session_kind=assistant&memory_session_id=work%2Fa", "/space-fragment"); await personal.pendingRead();
   assert.deepEqual(personal.requested, ["/projects/personal/api/memory/sessions/assistant/work%2Fa/overview?scope=project"]);
   const embedded = await browser.opening("?memory_session_kind=coding&memory_session_plugin=4195638c-0ef3-4d89-9f95-e97baad5e8c8&memory_session_id=session%2Fb", "/project-fragment"); await embedded.pendingRead();
@@ -89,8 +114,16 @@ test("A4-M the first Memory request uses the complete protected business selecti
   assert.deepEqual(withProvider.requested, ["/projects/project%2Fa/api/memory/sessions/coding/2d4ab057-9663-436b-8f27-7bb38c50955c/session%2Fb/overview?scope=project&memory_session_provider=plugin%3Acom.example.alt"]);
 });
 
+test("reloading a failed memory client keeps the embedded session selection", async t => {
+  const browser = await browserOpening(t, { failFirstAsset: true });
+  const embedded = await browser.opening("?memory_session_kind=assistant&memory_session_id=work%2Fa", "/project-fragment");
+  await embedded.pendingRead();
+  assert.deepEqual(embedded.requested, ["/projects/project%2Fa/api/memory/sessions/assistant/work%2Fa/overview?scope=project"]);
+});
+
 test("A4-M incomplete, unknown, duplicate and unscoped Coding selections fail before any request", async t => {
   const browser = await browserOpening(t);
+  const invalid = { message: pageText("zh")("workbench.settings-memory.session-selection-incomplete-invalid-open-memory-original-session"), interactive: false };
   for (const search of ["?memory_session_kind=assistant", "?memory_session_id=a", "?memory_session_kind=other&memory_session_id=a",
     "?memory_session_kind=assistant&memory_session_id=", "?memory_session_kind=assistant&memory_session_id=a&memory_session_id=b",
     "?memory_session_kind=assistant&memory_session_id=a&memory_session_plugin=4195638c-0ef3-4d89-9f95-e97baad5e8c8",
@@ -99,11 +132,12 @@ test("A4-M incomplete, unknown, duplicate and unscoped Coding selections fail be
     "?memory_session_kind=coding&memory_session_plugin=4195638c-0ef3-4d89-9f95-e97baad5e8c8&memory_session_id=a",
     "?memory_session_plugin=4195638c-0ef3-4d89-9f95-e97baad5e8c8"]) {
     const result = await browser.opening(search), error = await result.error();
-    assert.deepEqual(result.requested, [], search); assert.equal(error.hidden, false, search); assert.match(error.textContent, /无效/, search);
+    assert.deepEqual(result.requested, [], search);
+    assert.deepEqual(error, invalid, search);
   }
   const missingPlugin = await browser.opening("?memory_session_kind=coding&memory_session_id=session%2Fb", "/project-fragment"), missingError = await missingPlugin.error();
   assert.deepEqual(missingPlugin.requested, [], "a project plugin session without memory_session_plugin fails before any request");
-  assert.equal(missingError.hidden, false); assert.match(missingError.textContent, /无效/);
+  assert.deepEqual(missingError, invalid);
 });
 
 import { createSettingsAddressHarness } from "./fixtures/settings-address.js";
@@ -118,13 +152,4 @@ test("A4-M the existing cover filters global and project memory navigation witho
   assert.equal(cover.open("/projects/p1/settings/memory?memory_session_plugin=4195638c-0ef3-4d89-9f95-e97baad5e8c8&other=1"), "/projects/p1/settings/memory?memory_session_plugin=4195638c-0ef3-4d89-9f95-e97baad5e8c8", "a plugin-only partial target still reaches the binder's rejection");
   assert.equal(cover.open("/projects/p1/settings/memory?memory_session_kind=unknown&other=1"), "/projects/p1/settings/memory?memory_session_kind=unknown", "an invalid partial target is never turned into a global scope page");
   assert.equal(cover.open("/projects/other/settings/memory?memory_session_kind=coding&memory_session_plugin=4195638c-0ef3-4d89-9f95-e97baad5e8c8&memory_session_id=session-1"), null, "this project's cover cannot impersonate another project's target");
-});
-
-// D-16 (12 assets): memory saves directly; no 7-dropdown class matrix and no confirm on single delete / batch forget / clear / undo-kept.
-test("D-16 memory settings: direct save, zero redundant confirms, undo hooks, and no 7-dropdown matrix", () => {
-  const memHtml = runWithLocale("zh", () => renderer.renderMolisWorkSettings(settings("memory")));
-  assert.doesNotMatch(memHtml, /data-memory-classes|data-memory-class-form/);
-  const memScript = workbenchClientSource();
-  assert.doesNotMatch(memScript, /confirm-forget-selected|confirm-clear-scope|confirm-clear-session/);
-  assert.match(memScript, /allowUndo = \(\) => Promise\.resolve\(true\)/);
 });

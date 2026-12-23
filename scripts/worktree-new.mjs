@@ -5,12 +5,12 @@
 // `node_modules/.cache/molis-work-build/` when `pnpm-lock.yaml` & `tsconfig*.json` match, optionally
 // pre-builds a single package with `--filter <pkg>`, and prints ready-to-run T0 commands.
 //
-//   pnpm worktree:new <lane-name> [--from <ref>] [--branch <name>] [--filter <pkg>] [--no-install] [--no-cache]
+//   pnpm worktree:new <lane-name> [--from <ref>] [--branch <name>] [--filter <pkg>] [--claim <id>] [--title <text>] [--no-install] [--no-cache]
 //
 // Exit codes:
 //   0  worktree created (or --help shown)
-//   1  git/pnpm operation failed
-//   2  invalid CLI arguments or lane name
+//   1  git/pnpm/gh operation failed
+//   2  invalid CLI arguments, lane name, or missing required tool (e.g. gh for --claim)
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
@@ -23,16 +23,20 @@ export const WORKTREES_REL_DIR = path.join(".claude", "worktrees");
 export const BUILD_CACHE_REL_DIR = path.join("node_modules", ".cache", "molis-work-build");
 
 const LANE_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/;
+const CLAIM_ID_RE =
+  /^(?:(?:[0-9]+[A-Za-z]?|(?:SRV|REL)-[0-9]+)-(?:[0-9]+[A-Za-z]?(?:[/-][0-9A-Za-z]+)?|[A-Za-z]+(?:-[0-9]+)?)|(?:57|76|90|REL-5|SRV-1))$/;
 const TSCONFIG_FILE_RE = /^tsconfig(?:\.[^/\\]+)?\.json$/;
 
 const USAGE = [
-  "usage: worktree-new.mjs <lane-name> [--from <ref>] [--branch <name>] [--filter <pkg>] [--no-install] [--no-cache]",
+  "usage: worktree-new.mjs <lane-name> [--from <ref>] [--branch <name>] [--filter <pkg>] [--claim <delivery-id>] [--title <text>] [--no-install] [--no-cache]",
   "",
   "Options:",
   "  <lane-name>      Safe lane directory name under .claude/worktrees/<lane-name>",
   `  --from <ref>     Base git ref or stacked branch (default: ${DEFAULT_FROM_REF})`,
   "  --branch <name>  New branch name (default: lane/<lane-name>)",
   "  --filter <pkg>   Pre-build one package right away (pnpm --filter <pkg> run build)",
+  "  --claim <id>     Push an empty commit and open a Draft PR into main right away (e.g. --claim 91-3)",
+  "  --title <text>   Draft PR title suffix used with --claim (default: WIP)",
   "  --no-install     Skip pnpm install",
   "  --no-cache       Skip reusing node_modules/.cache/molis-work-build/",
   "  --root <dir>     Override repository root (optional; defaults to common git root)",
@@ -88,6 +92,39 @@ function validateBranchName(branch) {
   return { ok: true, branch: b };
 }
 
+export function validateClaimId(rawClaim) {
+  if (typeof rawClaim !== "string" || !rawClaim.trim()) {
+    return { ok: false, error: "claim delivery id must be non-empty" };
+  }
+  const claim = rawClaim.trim();
+  if (!CLAIM_ID_RE.test(claim)) {
+    return { ok: false, error: `invalid claim delivery id "${claim}" (expected e.g. 91-3, 91B-2, 62-4A, REL-2-1)` };
+  }
+  return { ok: true, claim };
+}
+
+export function buildDraftPrBody(claimId, title) {
+  const summary = title && title.trim() ? title.trim() : "开工占位（Draft PR）";
+  return [
+    "## 做了什么",
+    "",
+    `${claimId} · ${summary}（开工占位 Draft PR；完成后补充实现与验证，并填写下方交付回执后转 Ready）。`,
+    "",
+    "## 交付回执",
+    "",
+    "<!-- 转 Ready 合入前去掉下面代码块围栏并改写 status 与 note（无需手改 delivery-status.json）： -->",
+    "",
+    "```markdown",
+    "<!-- delivery",
+    "# status 可选：done（已合入）| partial（部分合入）| followup（已合入后的小修/文档）",
+    `item: ${claimId}`,
+    "status: done",
+    "note: 本次完成内容（partial 时写清剩余项）",
+    "-->",
+    "```",
+  ].join("\n");
+}
+
 /**
  * Parse CLI arguments for `worktree-new.mjs`. Throws an Error on invalid flags or missing values.
  */
@@ -97,6 +134,8 @@ export function parseArgs(argv) {
     from: DEFAULT_FROM_REF,
     branch: null,
     filter: null,
+    claim: null,
+    title: null,
     install: true,
     cache: true,
     root: null,
@@ -120,7 +159,14 @@ export function parseArgs(argv) {
         options.install = false;
       } else if (flag === "--no-cache" && inline === undefined) {
         options.cache = false;
-      } else if (flag === "--from" || flag === "--branch" || flag === "--filter" || flag === "--root") {
+      } else if (
+        flag === "--from" ||
+        flag === "--branch" ||
+        flag === "--filter" ||
+        flag === "--claim" ||
+        flag === "--title" ||
+        flag === "--root"
+      ) {
         const value = inline ?? argv[++i];
         if (value === undefined || value === "" || (!inline && value.startsWith("--"))) {
           throw new Error(`${flag} requires a value\n${USAGE}`);
@@ -140,6 +186,9 @@ export function parseArgs(argv) {
 
   if (!options.laneName) {
     throw new Error(`missing required <lane-name>\n${USAGE}`);
+  }
+  if (options.title && !options.claim) {
+    throw new Error(`--title requires --claim <delivery-id>\n${USAGE}`);
   }
   return options;
 }
@@ -176,6 +225,23 @@ export function planWorktree(options, repoRoot) {
   const install = options.install !== false;
   const cache = options.cache !== false;
 
+  let claim = null;
+  let draftPr = null;
+  if (options.claim) {
+    const claimCheck = validateClaimId(options.claim);
+    if (!claimCheck.ok) {
+      throw new Error(claimCheck.error);
+    }
+    claim = claimCheck.claim;
+    const titleSuffix = typeof options.title === "string" && options.title.trim() ? options.title.trim() : "WIP";
+    draftPr = {
+      claim,
+      title: `${claim} · ${titleSuffix}`,
+      commitMessage: `${claim}: 开工占位（Draft PR）`,
+      body: buildDraftPrBody(claim, titleSuffix),
+    };
+  }
+
   const pkgPlaceholder = filter ?? "<pkg>";
   return {
     laneName,
@@ -187,6 +253,8 @@ export function planWorktree(options, repoRoot) {
     install,
     cache,
     filter,
+    claim,
+    draftPr,
     gitArgs: ["worktree", "add", "-b", branch, worktreePath, from],
     t0Commands: [
       `cd ${worktreePath}`,
@@ -320,6 +388,7 @@ export function formatSummary(plan, status) {
     `  Install:     ${status.install}`,
     `  Build cache: ${status.cache}`,
     `  Pre-build:   ${status.prebuild}`,
+    ...(status.draftPr ? [`  Draft PR:    ${status.draftPr}`] : []),
     "",
     "T0 fast loop commands:",
     ...plan.t0Commands.map((cmd) => `  ${cmd}`),
@@ -382,17 +451,17 @@ function main() {
   };
 
   if (plan.install) {
-    const offlineCode = runCommand("pnpm", ["install", "--offline", "--prefer-offline"], plan.worktreePath);
+    const offlineCode = runCommand("pnpm", ["install", "--frozen-lockfile", "--offline", "--prefer-offline"], plan.worktreePath);
     if (offlineCode === 0) {
-      status.install = "ok (pnpm install --offline --prefer-offline)";
+      status.install = "ok (pnpm install --frozen-lockfile --offline --prefer-offline)";
     } else {
-      console.error("worktree:new: offline store miss; falling back to `pnpm install`...");
-      const onlineCode = runCommand("pnpm", ["install"], plan.worktreePath);
+      console.error("worktree:new: offline store miss; falling back to `pnpm install --frozen-lockfile`...");
+      const onlineCode = runCommand("pnpm", ["install", "--frozen-lockfile"], plan.worktreePath);
       if (onlineCode !== 0) {
-        console.error(`worktree:new: pnpm install failed (exit ${onlineCode})`);
+        console.error(`worktree:new: pnpm install --frozen-lockfile failed (exit ${onlineCode})`);
         process.exit(onlineCode);
       }
-      status.install = "ok (online fallback `pnpm install`)";
+      status.install = "ok (online fallback `pnpm install --frozen-lockfile`)";
     }
   }
 
@@ -420,7 +489,74 @@ function main() {
     status.prebuild = `ok (pnpm --filter ${plan.filter} run build)`;
   }
 
+  let claimExitCode = 0;
+  let claimError = null;
+  if (plan.draftPr) {
+    const ghProbe = spawnSync("gh", ["--version"], { cwd: plan.worktreePath, stdio: "ignore" });
+    if (ghProbe.error?.code === "ENOENT") {
+      status.draftPr = "failed (gh CLI not found; install GitHub CLI to use --claim)";
+      claimExitCode = 2;
+      claimError = "gh CLI not found (required for --claim)";
+    } else {
+      const commitCode = runCommand("git", ["commit", "--allow-empty", "-m", plan.draftPr.commitMessage], plan.worktreePath);
+      if (commitCode !== 0) {
+        status.draftPr = `failed (git commit failed, exit ${commitCode})`;
+        claimExitCode = 1;
+        claimError = `git commit failed during --claim (exit ${commitCode})`;
+      } else {
+        const pushCode = runCommand("git", ["push", "-u", "origin", plan.branch], plan.worktreePath);
+        if (pushCode !== 0) {
+          const quotedTitle = JSON.stringify(plan.draftPr.title);
+          status.draftPr = `push failed (run \`git push -u origin ${plan.branch}\` and \`gh pr create --draft --base main --title ${quotedTitle}\` once online)`;
+          claimExitCode = 1;
+          claimError = `git push failed during --claim (exit ${pushCode})`;
+        } else {
+          const prRes = spawnSync(
+            "gh",
+            [
+              "pr",
+              "create",
+              "--draft",
+              "--base",
+              "main",
+              "--head",
+              plan.branch,
+              "--title",
+              plan.draftPr.title,
+              "--body",
+              plan.draftPr.body,
+            ],
+            { cwd: plan.worktreePath, encoding: "utf8" },
+          );
+          if (!prRes.error && prRes.status === 0) {
+            const url = (prRes.stdout || "").trim().split("\n").pop() || "created";
+            status.draftPr = `ok (${url})`;
+          } else {
+            const detail = prRes.error
+              ? prRes.error.message
+              : (prRes.stderr || prRes.stdout || "").trim() || `exit ${prRes.status}`;
+            // Best-effort cleanup of the freshly pushed empty claim branch so origin is not left dirty.
+            const cleanupRes = spawnSync("git", ["push", "origin", "--delete", plan.branch], {
+              cwd: plan.worktreePath,
+              stdio: "ignore",
+            });
+            const cleanupNote = !cleanupRes.error && cleanupRes.status === 0
+              ? "remote claim branch removed"
+              : "remote branch remains pushed";
+            status.draftPr = `gh pr create failed (${detail}; ${cleanupNote})`;
+            claimExitCode = prRes.error?.code === "ENOENT" ? 2 : 1;
+            claimError = `gh pr create failed (${detail})`;
+          }
+        }
+      }
+    }
+  }
+
   console.log(`\n${formatSummary(plan, status)}`);
+  if (claimExitCode !== 0) {
+    console.error(`worktree:new: --claim failed: ${claimError}`);
+    process.exit(claimExitCode);
+  }
 }
 
 if (isMainScript(import.meta.url)) {

@@ -9,7 +9,7 @@ import { SkillCatalog, homeAgentDefinitions, type CatalogSkill } from "@molis-ai
 import type { ActionCallContext, ActionSkillRound } from "@molis-ai/molis-work-contracts/platform/actions";
 import { SKILL_AUTHORED_PLUGIN_UUIDS, skillAutoChars, SKILLS_PERMISSIONS, SKILLS_PROVIDER_ID, skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
 import { createHash } from "node:crypto";
-import { applyRunEvent, emptyPrologueStreamState, type PrologueEvent } from "@molis-ai/molis-work-service-agent-host";
+import { applyRunEvent, emptyPrologueStreamState, type PrologueEvent } from "@molis-ai/molis-work-service-agent-host/testing";
 
 // Skill selection (specs/prologue-strategies/skill.md): the AI picks by the task, the catalog keeps the text budget and the person's choices.
 
@@ -157,8 +157,8 @@ test("SKL-11: what a round read from the catalog comes from its own tool calls, 
   const state = emptyPrologueStreamState(), at = "2026-11-14T00:00:00.000Z";
   const a = skillOf("a").ref, b = skillOf("b").ref;
   const answer = (...rows: object[]) => JSON.stringify({ results: rows });
-  // A round's own action tool, as the Host names it: its pack's scope, then the digest of the exact action.
-  const direct = "molis-action-0123456789abcdef01234567-" + createHash("sha256").update(JSON.stringify([READ.capability_id, READ.provider_id])).digest("hex").slice(0, 24);
+  // A round's own action tool, as the Host names it: the capability, then the digest of exactly whose capability it is.
+  const direct = "act__" + READ.capability_id.replace(/[^A-Za-z0-9_-]+/g, "_") + "__" + createHash("sha256").update(JSON.stringify([READ.provider_id, READ.capability_id])).digest("hex").slice(0, 12);
   const events: PrologueEvent[] = [
     { type: "tool-call", call: { id: "c1", name: direct, input: { refs: [a, b] } } },
     { type: "tool-result", callId: "c1", name: direct, outcome: "returned", text: answer({ ref: a, ok: true, name: "Skill a", body: "…" }, { ref: b, ok: false, reason: "over_limit" }) },
@@ -171,7 +171,7 @@ test("SKL-11: what a round read from the catalog comes from its own tool calls, 
     { type: "tool-result", callId: "c4", name: direct, outcome: "failed", text: answer({ ref: skillOf("y").ref, ok: true, name: "Failed", body: "…" }) },
   ] as PrologueEvent[];
   for (const event of events) applyRunEvent(state, event, at);
-  assert.deepEqual(state.skill_reads, [{ ref: a, name: "Skill a" }, { ref: b, name: "Skill b" }]);
+  assert.deepEqual(state.skill_reads, [{ ref: a, name: "Skill a", call_id: "c1" }, { ref: b, name: "Skill b", call_id: "c2" }]);
 });
 
 test("SKL-11: resource-only and paged catalog reads record each skill once without its content or accounts", async () => {
@@ -192,11 +192,11 @@ test("SKL-11: resource-only and paged catalog reads record each skill once witho
   await send("other", { ...resource, provider_id: "other" }, { ref: refused, name: "C", content: "no" });
   assert.deepEqual(state.skill_reads, []);
   await send("reference", resource, { ref: a, name: "A", path: "private", content: material });
-  assert.deepEqual(state.skill_reads, [{ ref: a, name: "A" }]);
+  assert.deepEqual(state.skill_reads, [{ ref: a, name: "A", call_id: "reference" }]);
   await send("bodies", READ, { results: [{ ref: b, ok: true, name: "B", body: material, connections: [{ label: "private" }] },
     { ref: refused, ok: false, reason: "over_limit" }] });
   await send("again", resource, { ref: b, name: "B", path: "private", content: "short" });
-  assert.deepEqual(state.skill_reads, [{ ref: a, name: "A" }, { ref: b, name: "B" }]);
+  assert.deepEqual(state.skill_reads, [{ ref: a, name: "A", call_id: "reference" }, { ref: b, name: "B", call_id: "bodies" }]);
   controller.abort();
 });
 
@@ -218,7 +218,7 @@ test("SKL-11: multiple successful reads fit one small pointer, with identities k
   ] satisfies PrologueEvent[];
   const state = runStreamState(false, pages);
   for (const event of events) applyRunEvent(state, event, null);
-  assert.deepEqual(state.skill_reads, [{ ref: a, name }, { ref: b, name: "B" }]);
+  assert.deepEqual(state.skill_reads, [{ ref: a, name, call_id: "both" }, { ref: b, name: "B", call_id: "both" }]);
   assert.ok(!JSON.stringify(saved).includes("secret account data"));
   controller.abort();
   const restored = runStreamState(false, { skill_read_pages: saved });

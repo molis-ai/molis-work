@@ -18,7 +18,7 @@ import { projectRulesPage } from "./fixtures/project-review-entry.js";
 import { insertHistoricalPolicy } from "./historical-sql-fixture.js";
 import { callerPlugin, projectPluginCaller, type CallerPlugin } from "./fixtures/plugin-callers.js";
 import { goalApplicationOf, boardSnapshot } from "./fixtures/goal-application.js";
-import { pluginDocument } from "./fixtures/plugin-documents.js";
+import { goalStagePath, readGoalPage } from "./fixtures/goals-stage.js";
 
 async function fixture(plugin?: CallerPlugin) {
   const home = await mkdtemp(join(tmpdir(), "goals-configuration-"));
@@ -226,9 +226,7 @@ test("Web relations and rules use live action policy for writes and selected pag
     denied.clear();
     assert.equal((await readRules()).status, 200);
     const selectedParent = async () => {
-      const response = await fetch(prefix + "/goals/parent");
-      assert.equal(response.status, 200);
-      const html = pluginDocument(await response.text(), builtinPluginUuid("goals"));
+      const html = await readGoalPage(prefix, project.project_id, "parent");
       assert.match(html, /data-goal-canvas-shell/);
       assert.match(html, /data-goal-view="parent"/);
       assert.ok(html.includes(documentProof), "the actual selected parent document retains its note body");
@@ -245,7 +243,7 @@ test("Web relations and rules use live action policy for writes and selected pag
     }
     denied.add(goalsActions.stage.capability_id);
     await assert.rejects(actions.invoke(goalsActions.stage, { goal_id: "parent" }), { code: "actions.plugin_disabled", message: "Configuration disabled" });
-    for (const path of ["/api/board/refresh", "/api/goals/parent/document"]) {
+    for (const path of [goalStagePath + "?route_kind=refresh", goalStagePath + "?route_kind=document&goal_id=parent"]) {
       const response = await fetch(prefix + path);
       assert.ok(response.status >= 400, `${goalsActions.stage.capability_id} ${path}: expected rejection, received ${response.status}`);
       assert.equal((await response.json() as { code: string }).code, "actions.plugin_disabled");
@@ -264,7 +262,7 @@ test("Web relations and rules use live action policy for writes and selected pag
     const boardPayload = await board.text();
     assert.ok(!boardPayload.includes(documentProof), "the board view omits a denied stage");
     denied.clear();
-    for (const path of ["/api/board/refresh", "/api/goals/parent/document"]) {
+    for (const path of [goalStagePath + "?route_kind=refresh", goalStagePath + "?route_kind=document&goal_id=parent"]) {
       assert.equal((await fetch(prefix + path)).status, 200, `recovery ${path}`);
     }
     await selectedParent();

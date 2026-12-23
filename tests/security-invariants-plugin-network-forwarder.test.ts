@@ -8,11 +8,12 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, before, test, type TestContext } from "node:test";
 import { promisify } from "node:util";
-import { startForwarderRelay } from "../apps/local-host/dist/extension-host/forwarder-relay.js";
+import { startForwarderRelay } from "../apps/local-host/dist/extension-host/network-forwarder.js";
 import {
   createNetworkForwarderCore, FORWARDER_REFUSAL_HEADER, type ForwarderAddress, type ForwarderPorts, type NetworkForwarderCore,
-} from "../apps/local-host/dist/extension-host/network-forwarder-core.js";
+} from "../apps/local-host/dist/extension-host/network-forwarder.js";
 import { forwarderProxyUrl, startNetworkForwarder } from "../apps/local-host/dist/extension-host/network-forwarder.js";
+import { selectSystemProxy, SYSTEM_PROXY_ENV_NAMES } from "@molis-ai/molis-work-host-base/pinned-http";
 
 const run = promisify(execFile);
 
@@ -477,4 +478,173 @@ test("S-plugin-network-forwarder the relay copies bytes both ways and closes the
     first.destroy();
     await peerClosed;
   }
+});
+
+/** Starts a local HTTP/CONNECT upstream proxy that records every request and serves echo/site answers. */
+async function upstreamProxy(t: TestContext) {
+  const connects: { authority: string; headers: IncomingHttpHeaders }[] = [];
+  const requests: { url: string; headers: IncomingHttpHeaders }[] = [];
+  const open = new Set<Socket>();
+  const server = createServer((incoming, response) => {
+    requests.push({ url: incoming.url ?? "", headers: incoming.headers });
+    response.setHeader("proxy-authenticate", 'Basic realm="upstream"');
+    response.end(`via-proxy:${incoming.url}:${incoming.headers.host}`);
+  });
+  server.on("connect", (incoming, client) => {
+    connects.push({ authority: incoming.url ?? "", headers: incoming.headers });
+    const socket = client as Socket;
+    open.add(socket);
+    socket.once("close", () => open.delete(socket));
+    const upstream = connect((echo.address() as AddressInfo).port, "127.0.0.1");
+    open.add(upstream);
+    upstream.once("close", () => open.delete(upstream));
+    upstream.on("error", () => socket.destroy());
+    socket.on("error", () => upstream.destroy());
+    upstream.once("connect", () => {
+      socket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
+      socket.pipe(upstream);
+      upstream.pipe(socket);
+    });
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(async () => {
+    for (const socket of open) socket.destroy();
+    await new Promise<void>(done => server.close(() => done()));
+  });
+  return { port: (server.address() as AddressInfo).port, connects, requests };
+}
+
+test("S-plugin-network-forwarder M20 routes checked public targets via system proxy with pinned IP, strips plugin credentials, honours NO_PROXY, and keeps C-04/C-09 intact", async t => {
+  const proxy = await upstreamProxy(t);
+  const proxyEnv: NodeJS.ProcessEnv = {
+    HTTP_PROXY: `http://corp:s3cr3t@127.0.0.1:${proxy.port}`,
+    HTTPS_PROXY: `http://corp:s3cr3t@127.0.0.1:${proxy.port}`,
+    NO_PROXY: "direct.example,1.1.1.1",
+  };
+  const dials: string[] = [];
+  const names: Record<string, readonly string[]> = {
+    "public.example": [PUBLIC_V4],
+    "v6.example": [PUBLIC_V6],
+    "direct.example": [PUBLIC_V4],
+    "ip-exempt.example": ["1.1.1.1"],
+    "private.example": ["10.0.0.5"],
+    "fake-private.example": ["198.18.0.12"],
+  };
+  const core = createNetworkForwarderCore({
+    lookup: async hostname => {
+      const list = names[hostname];
+      if (!list) throw Object.assign(new Error("not found"), { code: "ENOTFOUND" });
+      return list.map(address => ({ address, family: address.includes(":") ? 6 : 4 }));
+    },
+    records: async hostname => hostname === "fake-private.example" ? [PUBLIC_V4, "10.1.2.3"] : [],
+    dial: (target, port) => {
+      dials.push(target.address);
+      const local = port === ECHO ? (echo.address() as AddressInfo).port : (site.address() as AddressInfo).port;
+      return connect(local, "127.0.0.1");
+    },
+    proxy: (url, target) => selectSystemProxy(url, target.address, proxyEnv),
+    dialProxy: selected => connect(Number(selected.port), selected.hostname),
+  });
+  core.server.listen(0, "127.0.0.1");
+  await once(core.server, "listening");
+  t.after(() => core.close());
+  const port = (core.server.address() as AddressInfo).port;
+  const token = core.issue();
+
+  // Plain HTTP goes via upstream HTTP proxy with the checked IP in the request target and original Host header.
+  const plain = await proxied(port, "http://public.example/feed?x=1", token);
+  assert.deepEqual([plain.status, plain.body], [200, `via-proxy:http://${PUBLIC_V4}/feed?x=1:public.example`]);
+  assert.equal(proxy.requests.length, 1);
+  assert.equal(proxy.requests[0]!.headers["proxy-authorization"], `Basic ${Buffer.from("corp:s3cr3t").toString("base64")}`,
+    "upstream proxy receives its own credentials, never the plugin's token");
+  assert.notEqual(proxy.requests[0]!.headers["proxy-authorization"], basic(token));
+  assert.deepEqual(dials, []);
+
+  // CONNECT goes via upstream HTTP proxy with pinned IPv4 and IPv6 authorities (no DNS rebinding at proxy).
+  const v4 = await tunnel(port, `public.example:${ECHO}`, token);
+  assert.equal(v4.status, 200);
+  v4.socket.write("proxied-v4");
+  assert.equal(((await once(v4.socket, "data")) as [Buffer])[0].toString(), "proxied-v4");
+  assert.equal(proxy.connects[0]!.authority, `${PUBLIC_V4}:${ECHO}`);
+  assert.equal(proxy.connects[0]!.headers["proxy-authorization"], `Basic ${Buffer.from("corp:s3cr3t").toString("base64")}`);
+
+  const v6 = await tunnel(port, `v6.example:${ECHO}`, token);
+  assert.equal(v6.status, 200);
+  v6.socket.destroy();
+  assert.equal(proxy.connects[1]!.authority, `[${PUBLIC_V6}]:${ECHO}`);
+
+  // C-09: revoking the credential closes the active tunneled connection through the upstream proxy.
+  core.revoke(token);
+  await closed(v4.socket);
+
+  // NO_PROXY bypasses the upstream proxy by either hostname or checked IP.
+  const fresh = core.issue();
+  const byHost = await proxied(port, "http://direct.example/ok", fresh);
+  assert.deepEqual([byHost.status, byHost.body], [200, "site:/ok"]);
+  const byIp = await tunnel(port, `ip-exempt.example:${ECHO}`, fresh);
+  assert.equal(byIp.status, 200);
+  byIp.socket.destroy();
+  assert.deepEqual(dials, [PUBLIC_V4, "1.1.1.1"]);
+  assert.equal(proxy.requests.length, 1);
+  assert.equal(proxy.connects.length, 2);
+
+  // C-04: protected addresses and names are still refused before ever contacting the upstream proxy.
+  for (const blocked of ["169.254.169.254:80", "127.0.0.1:80", "[::ffff:127.0.0.1]:80", "localhost:80", "metadata.google.internal:80", "private.example:443", "fake-private.example:443"]) {
+    const answer = await tunnel(port, blocked, fresh);
+    assert.deepEqual([answer.status, answer.refusal], [403, "private_address"], blocked);
+    answer.socket.destroy();
+  }
+  assert.equal(proxy.connects.length, 2, "protected targets must never reach the upstream proxy");
+
+  // SOCKS-only or invalid proxy settings fail closed rather than bypassing direct.
+  proxyEnv.HTTPS_PROXY = "socks5h://127.0.0.1:1080";
+  const socks = await tunnel(port, `public.example:${ECHO}`, fresh);
+  assert.deepEqual([socks.status, socks.refusal], [502, "connect"]);
+  socks.socket.destroy();
+  assert.deepEqual(dials, [PUBLIC_V4, "1.1.1.1"], "SOCKS refusal must not fall back to direct");
+
+  // Malformed percent-encoding in proxy credentials fails closed before dialing any socket.
+  proxyEnv.HTTPS_PROXY = `http://user%ZZ:pass@127.0.0.1:${proxy.port}`;
+  const badAuth = await tunnel(port, `public.example:${ECHO}`, fresh);
+  assert.deepEqual([badAuth.status, badAuth.refusal], [502, "connect"]);
+  badAuth.socket.destroy();
+  assert.equal(proxy.connects.length, 2, "malformed proxy credentials must fail closed before dialing upstream proxy");
+});
+
+test("S-plugin-network-forwarder M20 spawned forwarder process honours system proxy env while preserving C-04", async t => {
+  const proxy = await upstreamProxy(t);
+  const saved = new Map<string, string | undefined>();
+  for (const key of SYSTEM_PROXY_ENV_NAMES) {
+    saved.set(key, process.env[key]);
+    delete process.env[key];
+  }
+  process.env.HTTP_PROXY = `http://127.0.0.1:${proxy.port}`;
+  process.env.HTTPS_PROXY = `http://127.0.0.1:${proxy.port}`;
+  t.after(() => {
+    for (const [key, value] of saved) {
+      if (value === undefined) delete process.env[key]; else process.env[key] = value;
+    }
+  });
+  const forwarder = await startNetworkForwarder();
+  t.after(() => forwarder.close());
+  const token = await forwarder.issue();
+
+  const plain = await proxied(forwarder.port, `http://${PUBLIC_V4}/status`, token);
+  assert.deepEqual([plain.status, plain.body], [200, `via-proxy:http://${PUBLIC_V4}/status:${PUBLIC_V4}`]);
+  const tunneled = await tunnel(forwarder.port, `${PUBLIC_V4}:${ECHO}`, token);
+  assert.equal(tunneled.status, 200);
+  tunneled.socket.write("real-process-proxy");
+  assert.equal(((await once(tunneled.socket, "data")) as [Buffer])[0].toString(), "real-process-proxy");
+  tunneled.socket.destroy();
+  assert.equal(proxy.connects.length, 1);
+  assert.equal(proxy.connects[0]!.authority, `${PUBLIC_V4}:${ECHO}`);
+
+  // Protected targets remain refused in the spawned process even with HTTP_PROXY/HTTPS_PROXY set.
+  for (const blocked of ["169.254.169.254:80", "localhost:80", "metadata.google.internal:80", "127.0.0.1:4173"]) {
+    const answer = await tunnel(forwarder.port, blocked, token);
+    assert.deepEqual([answer.status, answer.refusal], [403, "private_address"], blocked);
+    answer.socket.destroy();
+  }
+  assert.equal(proxy.connects.length, 1, "spawned process must never forward protected targets to the upstream proxy");
 });

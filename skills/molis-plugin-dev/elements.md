@@ -1,27 +1,72 @@
 # Manifest Opt-In Blocks & Refresh Sovereignty
 
-Read exact field types in `packages/contracts/src/platform/plugin-manifest.ts` and `packages/contracts/src/platform/refresh.ts` rather than copying schemas from prose.
+Layer: Contract. This chapter describes Manifest fields, their shapes and what the Host does with them. The few craft recommendations in it (such as omitting unused blocks, or writing no goal loop of your own) are guidance the Host does not check.
+
+Read exact field types in `PluginManifest` (`@molis-ai/molis-work-contracts/platform/plugin`) and `@molis-ai/molis-work-contracts/platform/refresh` rather than copying schemas from prose.
 
 ## Core Design Rules
 
-- **Opt-In only**: Omit every block you do not use so an idle plugin causes zero wakeups and zero overhead. The optional blocks are the `?` fields of `PluginManifest` in `plugin-manifest.ts` (for example `sync`, `agent`, `methods`, `file_handlers`, `state_machines`, `read_groups`, `background`, `observation`, `dependencies`, `overview_projection`, `person_settings`, `local_tools`, `image_generation`, `vcs`, `attention`, `presentation`, `memory_scene`, `push`, `market`); read each one's type there.
-- **Security vs. evolution blocks**: Top-level Manifest and security blocks (`databases`, `owner_files`, `permissions`, `local_access`) are fail-closed on unknown keys (retired keys like `version`, `capabilities.consumes`, `signature` are refused, A1; `artifacts.consumes` and `process_items.consumes` remain active for artifact/process-item type consumption and port inputs). Evolution blocks ignore unknown keys at runtime and emit non-blocking `manifestAdvisories` at pack time.
-- **Refresh & targeted invalidation**: Never write fixed `setInterval` polling or `location.reload()`. Declare `invalidates` targets on write actions (e.g., `["view:overview", "view:record", "home", "search"]`), declare `refresh` (`manual` | `event` | `interval` | `push` / `revalidate_on_visible`) on views, and reconcile in place on `host.onRefresh`.
-- **Cursor pagination & streaming**: List queries accept `{ page_size, cursor }` and return `Page<T>` — `{ items, next_cursor: string | null, omitted? }` using `pageCursor(...)` bound to caller + filter. Never silently truncate results or enforce arbitrary small ceilings on batch/list inputs. Stream large binaries via `BlobHandle`.
-- **Due reminders (`services.due`, S08 / D14)**: Register wakeups via `services.due.register({ entry_key, due_at })` (paged via `services.due.list`) and handle deliveries in `PluginDefinition.onDue(entries, context)`. Legacy `services.scheduler.join` / `background.wakeups` are retired; missed runs while offline are not backfilled.
-- **UI views, custom icons & toolbars (`S07`/`S11`/`D17`)**:
+- **Opt-In only**: Omit every block you do not use so an idle plugin causes zero wakeups and zero overhead. The optional blocks are the optional (`?`) fields of `PluginManifest` (for example `sync`, `agent`, `methods`, `file_handlers`, `state_machines`, `read_groups`, `background`, `observation`, `dependencies`, `overview_projection`, `person_settings`, `local_tools`, `image_generation`, `vcs`, `attention`, `presentation`, `memory_scene`, `push`, `market`); read each one's type there.
+- **Security vs. evolution blocks**: Top-level Manifest and security blocks (`databases`, `owner_files`, `permissions`, `local_access`) are fail-closed on unknown keys (retired keys like `version`, `capabilities.consumes`, `signature` are refused; `artifacts.consumes` and `process_items.consumes` remain active for artifact/process-item type consumption and port inputs). Evolution blocks ignore unknown keys at runtime and emit non-blocking `manifestAdvisories` at pack time.
+- **Needing another plugin**: name the action id in `requires: [{ capability_id, reason, optional? }]`; the plugin that offers it lists the id in `capabilities.provides`. Without `optional`, the plugin cannot be installed or started where nothing offers it. Name the plugin to install in `reason`, and handle the action being unavailable later. Leave `capabilities` out when you promise nothing. See the [example and what the person sees](../../docs/platform/PLUGIN-DEVELOPMENT.md#needing-another-plugins-capability-requires-capabilitiesprovides).
+- **Refresh & targeted invalidation**. Set `actions[].action.invalidates` on writes and reconcile in place on `host.onRefresh`. A listening view receives its invalidations without a `refresh` policy. Optional view `refresh` fields add triggers (`revalidate_on_visible`, `revalidate_on_focus`, `interval_ms`, `triggers`) or name a refresh capability (`action`). Leave scheduling to the host.
+- **Cursor pagination & streaming**: List queries accept `{ page_size, cursor }` and return `Page<T>` — `{ items, next_cursor: string | null, omitted? }` using `pageCursor(...)` bound to caller + filter. Never silently truncate results or enforce arbitrary small ceilings on batch/list inputs. Stream large binaries through a file handle: `services.fixedVersions.open`, `services.ownerFiles.open`, or the SDK’s `blobFromBytes` for bytes already in memory. `services.materials.extract({ file_name, blob })` takes any of them. Pass a platform handle on unread and unwrapped, and only within the call that opened it. Never keep a format list of your own: ask `services.materials.extractors({ path })` first, take the entries with `plugin_uuid: null` other than `documents` (that one is `readDocuments`), ask `imageTextAvailable()` too for `image`, and name the file you cannot read. Say so when `coverage` tells you only part was read.
+- **Times (`services.due`)**: Register one time with `services.due.register({ entry_key, due_at })`, or a repeating one with `services.due.repeat(entry_key, timing)`, where `timing` is a calendar rule or `{ every_minutes, from }`. Handle each in `PluginDefinition.onDue(entry, context)`, which is called once for each due entry. Never run a timer of your own, register the next time yourself, or work out dates: the platform moves a repeating entry on. Missed times are not backfilled; read them with `services.due.missed()`. Let the person set a rule with `mountRecurrenceEditor` (`@molis-ai/molis-work-plugin-sdk/recurrence-editor`), take it in actions with `recurrenceTimingSchema`, and say it with `recurrenceTimingText` (`/ui`).
+- **A timed action the person should see**: call Schedule's `schedules.add` with `at` or `repeat` and the `local_id` of your own action. It appears in Schedule, can be turned off there, and a failure is told.
+- **Scene content (`adopts`)**: Declare the content types a scene may put in your plugin, each with your own `adopt`, `read` and optional `revert` actions and the platform's fixed envelope schemas ([rules](../../docs/platform/PLUGIN-DEVELOPMENT.md#scene-content)). Ordinary settings need only `settings_entries`.
+- **UI views, custom icons & toolbars**:
   - `file_handlers`: declare matching `extensions`/`mime_types` with `preview_view`/`import_action`/`export_action`.
   - `ui.icon`: named platform icon or package-relative `.svg` (`C-03` root containment + `C-05` sanitizer, rendered via `<img>` data URI only).
   - `ui.views[].toolbar_actions`: workbench-rendered header buttons dispatched via `action_id` or `host.onToolbarAction`.
-  - **Lazy frame mounting (`#127`/`D17`)**: each plugin view renders in its own isolated `srcdoc` frame (`C-10`, no cross-plugin embedding); no per-page pane ceiling — only visible frames mount.
-- **Public web access (`materials:fetch`, `#90`)**: Once the user consents to network reading, plugins may read any public web page without per-site allowlist prompts; `C-04` blocks private/intranet/metadata destinations unconditionally.
-- **Read groups & database (D11)**: Declare `read_groups` with `title_text`/`description_text` to expose safe reads to background tasks. Declare `databases.partition` (`CREATE TABLE IF NOT EXISTS` only, WAL SQLite; same-UUID replacement does not lock schema — add incremental tables/columns on open). Never touch foreign tables or attempt cross-DB transactions.
+  - **Lazy frame mounting** (`C-10`). Each plugin view runs in its own isolated `srcdoc` frame. Declare the main view once. The host can split it, move its tab to the right or [embed a target object](ui.md#objects-and-host-controls-in-your-page) without another Manifest entry. The target keeps its own permissions and DOM.
+- **Public web access (`materials:fetch`)**: Once the person consents to network reading, plugins may read any public web page without per-site allowlist prompts; `C-04` blocks private/intranet/metadata destinations unconditionally.
+- **Read groups & database**: Declare `read_groups` with `title_text`/`description_text` to expose safe reads to background tasks. Declare `databases.partition` (`CREATE TABLE IF NOT EXISTS` only, WAL SQLite; same-UUID replacement does not lock schema — add incremental tables/columns on open). Never touch foreign tables or attempt cross-DB transactions.
+
+## Side views
+
+Add entries to `ui.views`. In this example `pageId` is the existing contribution ID listed in `ui.contributions`. Keep each `view_id` nonempty and unique across the plugin. Supply a nonempty `title` and its `title_text` in the plugin's dictionaries. Omitting `contribution_id` selects `<plugin_uuid>.<view_id>`, which must also be declared.
+
+```ts
+const views = [
+  { view_id: "checklist", slot: "side", contribution_id: pageId, order: 70,
+    title: "Note checklist", title_text: { key: "notes.checklist.title" } },
+  { view_id: "detail", slot: "side", contribution_id: pageId, order: 71,
+    title: "Current note", title_text: { key: "notes.detail.title" },
+    context_binding: "focused-object", objects: ["sample_note"] },
+]
+```
+
+Return the shared contribution once in the `views` array from `start`. Add a surface for each side view to its descriptor. Match the `surface_id` to the `view_id`, for example `{ surface_id: "checklist", target_slot_id: "workbench.side", format: "declarative-html" }`. In `client.mjs`, use `host.mount?.surface` to draw the matching controls in `host.root`. The workbench supplies the tabs.
+
+| Field | Meaning and limits |
+| --- | --- |
+| `context_binding` | Omit it for a tool that keeps its own selection. Only a side view can specify `"focused-object"`, the sole allowed binding. It follows the focused object of this plugin. |
+| `objects` | Optional on side views only. List 1–8 distinct nonblank kinds shown here, up to 80 characters each. Each needs a reader in this Manifest with the kind in `subject_kinds`, `input_type: "molis.subject-reference.v1"` and `output_type: "molis.subject-context.v1"`. This declares what a person can pick up here. It grants no access and does not enable following. |
+| `opens_items` | Boolean. At most one view per plugin may set `true`, and it must be a side view. An item opened from elsewhere lands there first. Opens from the plugin's own frames, opens without an item and `openBeside` keep their usual destination. |
+| `keys` | Optional shortcut such as `Mod+Shift+N`. The workbench keeps side shortcuts starting with `Mod+`, optional `Shift+` or `Alt+` modifiers and an alphanumeric key. It acts only on a unique available match. |
+| `order` | Lower finite numbers come first. The default is 100. The workbench handles ordering and shortcut selection, so a successful Manifest check alone cannot confirm either behavior. |
+
+Use `slot: "side"` for a tool with its own tab. A moved main tab keeps its original `host.placeKey`. See [position and selection](ui.md#position-and-selection) for restoring a view and [side view lifecycle](ui.md#side-view-lifecycle) for opening a tool and following an object.
+
+## Conversations with a goal
+
+An Agent in your plugin can work until something is really done. Pass the person's own words as `goal` to `services.agents.run`, or set it on a conversation you keep with `agentConversationActions.setGoal`. The platform checks the goal's tasks at every reply.
+
+Add your own check only when your data can tell more than the tasks do:
+
+```ts
+const goalCheck = defineGoalCheckAction("notes.helper.check", ["storage:private"]);
+// Manifest: actions: [goalCheck], agent: { roles, conversation_board: { goal_verifier_action: goalCheck.capability_id } }
+bindActionHandler(goalCheck, () => ({ status: notes().length ? "met" : "continue" }));
+```
+
+`park` lets the turn end while the goal waits. `stalled` counts as a reply that changed nothing. Answer from what you keep, never from the model's wording. The same `agentConversationActions` set the pause before each step, continue in a fresh session, branch off after a turn (`forked_from` says where from) and answer a side question. Write no loop, ending check or step gate of your own. See [the AI handbook](../../docs/platform/PROLOGUE-AI.md#conversation-goal) and the `helper.*` actions of [the sample](../../examples/plugin-sample/README.md).
 
 ## Work records
 
 With work recording active, the Host records ordinary action calls at the gateway. A successful call can mean a job was accepted. Only the owner knows when the job actually delivered. Add a record if a consumer needs that distinction and existing receipts cannot supply it.
 
-Use the same public contract for bundled, Studio and installed plugins. Declare a plugin-owned fact in the Manifest's optional `observation.coverage` (S22). The declaration describes coverage. Only reporting writes a fact. Use the Manifest's lowercase `plugin_uuid` as the prefix. The Host supplies the project, actor and installation.
+Use the same public contract for bundled, Studio and installed plugins. Declare a plugin-owned fact in the Manifest's optional `observation.coverage`. The declaration describes coverage. Only reporting writes a fact. Use the Manifest's lowercase `plugin_uuid` as the prefix. The Host supplies the project, actor and installation.
 
 For example, an external TypeScript plugin can use the following fragment. Supply your existing `PLUGIN_UUID`, include `observation` in the Manifest and run the reporting block inside the authorized command after a successful commit. Here `deliveryId` identifies one delivery across retries, and `revision` is the version the owner actually saved.
 
@@ -45,7 +90,7 @@ try {
 }
 ```
 
-Use the installation's action client directly. Keep business writes and errors outside the reporting block. A failed attempt stays a failure. A later undo refers to the original delivery. Do not send a completion after cancellation or retry a business write when reporting fails. Keep draft text and credentials out of reports. Use `detail` for small codes or counts and `evidence` for an authorized version reference, snapshot input or missing reason.
+Use the installation's action client directly. Keep business writes and errors outside the reporting block. A failed attempt stays a failure. A later undo refers to the original delivery. Do not send a completion after cancellation or retry a business write when reporting fails. When your plugin only hands the work to another owner, set `work.confirmed_by: { owner, work_ref }` to that owner's delivery, so the two are not counted as two deliveries. The Host links a report made during an AI tool attempt to that attempt by itself; a `tool_call_id` or `parent_run_id` you put in `detail` is dropped. Keep draft text and credentials out of reports. Use `detail` for small codes or counts and `evidence` for an authorized version reference, snapshot input or missing reason.
 
 When checking a new fact, use an isolated Home and a permitted reader. Compare `observation.records.query` with the saved revision. Check `observation.coverage.get` for gaps. For a retry, look for separate attempts and one effective delivery. A declaration or an accepted report alone cannot prove this. See the [platform guide](../../docs/horizontal/observation.md#integration) for shared capture and counting rules.
 
@@ -63,7 +108,7 @@ Only `local_refs` is optional. Use entries such as `{ path: "/folder_id", on_pus
 
 ### Example: a note with an editable copy
 
-Use the same Manifest and `start` code in Studio, a packaged plugin, or a bundled one. The Host supplies the active partition and identifies the plugin by its `plugin_uuid`. For an object with a JSON snapshot, the SDK builds the existing artifact actions and their references together.
+Use the same Manifest and `start` code in a packaged plugin or a bundled one. The Host supplies the active partition and identifies the plugin by its `plugin_uuid`. For an object with a JSON snapshot, the SDK builds the existing artifact actions and their references together. Studio's isolated test sandbox gives a plugin only `services.ui` and `services.database`, so this code cannot fix or publish there. Try fixing with `molis-work plugin dev`, which runs in its own development Home, and publishing by packing and installing the plugin into an isolated Home; `examples/plugin-sample` shows a plugin that fixes with `services.fixedVersions.fix`.
 
 ```ts
 import { definePublishedKind } from "@molis-ai/molis-work-plugin-sdk";
@@ -91,7 +136,7 @@ const bindings = note.bind(fixedVersions, {
   },
   preview: ({ body }) => ({ media_type: "text/plain", text: body }),
   async save({ title, body }, caller, copyId) {
-    const saved = await database.transaction(() => caller.beforeEffect(), tx => {
+    const saved = await database.transaction(tx => {
       tx.run("INSERT INTO notes (id, title, body) VALUES (?, ?, ?) ON CONFLICT(id) DO NOTHING", [copyId, title, body]);
       return tx.get("SELECT title FROM notes WHERE id = ?", [copyId])!;
     });
@@ -105,3 +150,13 @@ Here `notes.get` reads the current partition and reports a missing note with the
 Keep the snapshot independent of the original. Include only portable content, omit local bindings and credentials, and preserve the order of child records. The Host compares content, assigns an ordinal and version UUID, and authorizes reads in the target. The same save request supplies the same `copyId`. Use it as the new primary key or as the request key for your existing creation operation. A retry must leave subsequent edits intact. For binary assets or an existing artifact type, use the individual actions above with `fixedVersions.open(versionUuid)` or `fixedVersions.readJson(versionUuid, artifactTypeId)`. A blob handle cannot outlive the call.
 
 For moves and copies, use `defineObjectExportAction` and `defineObjectPutAction` (`molis.placement.export.*` and `molis.placement.put.*`). Keep them out of `push`.
+
+To read another plugin's version, declare its type in `artifacts.consumes` and `artifact:read`, then use `services.artifacts.read` for the record, `services.artifacts.content` for the body and `services.artifacts.listConsumable` to list what you may take.
+
+## Opting into team collaboration
+
+A plugin can declare `realtime: { rooms: true }` and open a room through `connectRealtimeRoom` in the SDK (`@molis-ai/molis-work-plugin-sdk/realtime-room`). The plugin defines its operation payloads, conflict handling and draft persistence. The Host supplies the tenant and participant identity. Close the handle with the view. Persist unsent edits locally if the editor must recover them after access is withdrawn.
+
+Team actions use the same `services.model` port with the signed-in member's personal model. Forward the person's cancellation signal through the plugin request. Use the room's AI presence while work is active and clear it when cancellation starts, including when the provider takes longer to return.
+
+Pending operations, receipts, person-authored input provenance, and read-only previews in team rooms follow the [realtime room contract](../../docs/platform/PLUGIN-DEVELOPMENT.md).

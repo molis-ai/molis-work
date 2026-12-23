@@ -9,23 +9,26 @@ import { createServer, type Server } from "node:http";
 import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createFileSecretStore, LocalSqliteStorage, resetSecretStoreCache, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
+import { createFileSecretStore, LocalSqliteStorage, openHomeSqliteDatabase, resetSecretStoreCache, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
+import { AssistantStore } from "@molis-ai/molis-work-app-local-host";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { DEMO_PROJECT_ID, MolisWorkLocalHost, molisWorkHostProjectReference, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
-import { functionsConnectionStatus } from "../apps/local-host/dist/judgment-rules-host.js";
+import { judgmentModelOptions, judgmentModelStatus } from "../apps/local-host/dist/judgment-model.js";
+import type { JudgmentModelSetting } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { withFunctionsServiceAsync } from "./fixtures/functions-service.js";
 import { resolvePrologueInference } from "../apps/local-host/dist/prologue-inference-host.js";
 import { UNMARKED_IMAGES, type PrologueTextInput, type PrologueTextResult } from "@molis-ai/molis-work-service-agent-host";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { hostCompleteText, type HostCompleteText, type HostTextReceipt } from "@molis-ai/molis-work-app-local-host";
-import { recordInstallConsent, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { recordInstallConsent } from "@molis-ai/molis-work-app-local-host";
+import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { inboxManifest } from "@molis-ai/molis-work-plugin-inbox";
 import { lingguangActions, LINGGUANG_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-lingguang";
 import { feedInformationPlanAction } from "@molis-ai/molis-work-plugin-feed";
 import { readRecords } from "@molis-ai/molis-work-service-observation";
-import { asideReply } from "./fixtures/ending-review.js";
+import { asideReply } from "./fixtures/background-calls.js";
 import { SKILLS_PERMISSIONS, skillAuthoringActions, skillWorkshopActions, type SkillAuthoredFields, type SkillTrial, type SkillTrialRunRequest } from "@molis-ai/molis-work-contracts/services/skills";
-import { bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { observed } from "./fixtures/observation-block.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
 
@@ -114,7 +117,7 @@ test("OUTT-01 a Host call leaves output sizing to the provider default unless th
   const budgets: Array<number | undefined> = [];
   t.mock.method(inference, "completeTextResult", async (input: PrologueTextInput): Promise<PrologueTextResult> => {
     budgets.push(input.max_output_tokens);
-    return { value: "ok", configuredModel: input.model, state: "completed", run_ref: { kind: "run", id: "fixture", revision: 1 }, reportedModels: [], usage: [] };
+    return { value: "ok", configuredModel: input.model, state: "completed", run_ref: { kind: "run", id: "fixture", revision: 1 }, reportedModels: [], usage: [], attempts: [] };
   });
   const complete = hostCompleteText({ homeDirectory: f.home, selection: { provider_id: provider.provider_id, model_id: model.model_id } })!;
   for (const context_tokens of [32_768, 96_000]) {
@@ -123,7 +126,7 @@ test("OUTT-01 a Host call leaves output sizing to the provider default unless th
     await complete("window", { maxOutputTokens: "model-window" });
     const maxOutputTokens = 237;
     await complete("custom", { maxOutputTokens });
-    await assert.rejects(complete("invalid", { maxOutputTokens: 0 }), { message: "模型调用限制无效" });
+    await assert.rejects(complete("invalid", { maxOutputTokens: 0 }), { code: "actions.input_invalid", text_key: "common.error.invalid" });
     assert.deepEqual(budgets.splice(0), [undefined, undefined, maxOutputTokens]);
   }
   // User-configured per-model max_output_tokens wins over provider default, and explicit caller budget wins over both.
@@ -142,7 +145,7 @@ test("OUTT-04 Skill proposals, trial outputs and judge replies identify which an
   const partial = '  {"body":"按负责人分';
   let cutJudge = false;
   t.mock.method(await resolvePrologueInference(f.home), "completeTextResult", async (input: PrologueTextInput): Promise<PrologueTextResult> => {
-    const receipt = { configuredModel: input.model, state: "completed", run_ref: { kind: "run", id: "fixture", revision: 1 }, reportedModels: [], usage: [] } as const;
+    const receipt = { configuredModel: input.model, state: "completed", run_ref: { kind: "run", id: "fixture", revision: 1 }, reportedModels: [], usage: [], attempts: [] } as const;
     if (input.structured?.name === "skill_trial_judge" && !cutJudge) {
       return { ...receipt, value: "complete", structured: { results: [{ index: 0, verdict: "differs", differences: ["missing"] }] } };
     }
@@ -161,6 +164,10 @@ test("OUTT-04 Skill proposals, trial outputs and judge replies identify which an
   const second = await trial();
   assert.deepEqual([second.truncated, second.cells[0]?.truncated, second.judge_truncated, second.judge_answer, second.verdict], [true, false, true, partial, "unknown"]);
 }));
+
+/** A schema-shaped answer is asked for through the one required submit tool (decision 99); a plain call carries no tool. */
+const asksForAnswer = (body: { tools?: { function?: { name?: string } }[] } | undefined) =>
+  (body?.tools ?? []).some(tool => tool.function?.name === "submit_answer");
 
 test("B42-F01 Skills and Feed use the same work records for their Prologue receipts", { timeout: 60_000 }, async () => fixture(async f => {
   configure(f);
@@ -187,7 +194,7 @@ test("B42-F01 Skills and Feed use the same work records for their Prologue recei
   const { truncated: revisionTruncated, ...revised } = await actions.invoke(skillWorkshopActions.revise, { scope: "project", fields: initial, instruction: "按状态分组" });
   assert.equal(revisionTruncated, false);
   assert.equal(revised.body, "按状态归类。");
-  f.answer(async request => providerReply(request.response_format?.type === "json_schema"
+  f.answer(async request => providerReply(asksForAnswer(request)
     ? JSON.stringify({ results: [{ index: 0, verdict: "match", differences: [] }] }) : "按状态归类。"));
   const trial = await actions.invoke(skillWorkshopActions.runTrial, { scope: "project", fields: revised,
     case: { title: "一份周报", task: "只给模型看的回放材料", expected: "按状态归类。" } });
@@ -215,12 +222,12 @@ test("B42-F01 Skills and Feed use the same work records for their Prologue recei
   assert.ok(usage.at(-1)?.install_id, "Feed usage belongs to the installed action provider");
   assert.doesNotMatch(JSON.stringify(usage), /只给模型看|只给调用方看|configured-fixture-key/);
 
-  // A provider may ignore the requested schema. Keep the full answer across Prologue, the Host and the draft action.
+  // A provider may ignore the required submit tool and answer in prose. Keep the full answer across Prologue, the Host and the draft action.
   const raw = `  方案如下：\n${JSON.stringify(fields)}\n等你确认。  `;
   f.answer(async () => providerReply(raw));
   assert.deepEqual(await actions.invoke(skillAuthoringActions.draft, { intent: "起草周报" }),
     { name: "", description: "", applies_to: "assistant", body: raw, truncated: false, json_invalid: true });
-  assert.equal(f.requests.at(-1)?.body.response_format?.type, "json_schema");
+  assert.ok(asksForAnswer(f.requests.at(-1)?.body));
 }));
 
 test("B42-F01 a Prologue preflight refusal has no usage, and a response held back by the final authority check keeps its actual usage", async () => {
@@ -276,7 +283,8 @@ test("configured image input goes to an unmarked or vision model and is refused 
   await complete("Describe the original.", options); assert.equal(f.requests.length, 1);
   assert.ok(JSON.stringify(f.requests[0]!.body).includes(UNMARKED_IMAGES.body), "an unmarked model is told to say so rather than guess");
   setVision(false);
-  await assert.rejects(complete("Describe the original.", options), /标为不能看图/); assert.equal(f.requests.length, 1, "nothing was sent to a model marked as not seeing");
+  await assert.rejects(complete("Describe the original.", options),
+    { code: "actions.model_required", text_key: "workbench.host-complete-text.model-cannot-read-images", recovery: "open_model_settings" }); assert.equal(f.requests.length, 1, "nothing was sent to a model marked as not seeing");
   setVision(true);
   await complete("Describe the original.", options);
   assert.ok(!JSON.stringify(f.requests.at(-1)!.body).includes(UNMARKED_IMAGES.body), "a model marked as seeing images is not told");
@@ -351,16 +359,13 @@ test(`${format} accounts only for the structured answer tool actually sent and k
   const tool = register.inForce("system:agent-host", "tool.submit-answer");
   const seen = register.uses(tool.use.key);
   const request = f.requests[0]!.body;
-  if (format === "anthropic-messages") {
-    assert.deepEqual(request.tools.map((entry: { name: string; description: string }) => [entry.name, entry.description]), [["submit_answer", tool.body]]);
-    assert.equal(seen.length, 1);
-    assert.equal(seen[0]!.call_id, register.uses(`${SKILL_DRAFT.owner_id}/${SKILL_DRAFT.prompt_id}`)[0]!.call_id);
-    assert.ok(!JSON.stringify(seen).includes(raw));
-  } else {
-    assert.equal(request.response_format.type, "json_schema");
-    assert.equal(request.tools, undefined);
-    assert.equal(seen.length, 0, "a natively enforced schema uses no answer tool");
-  }
+  // Both lines ask through the one submit tool; no protocol's own structured-output field is sent (decision 99).
+  const declared = request.tools.map((entry: { name?: string; description?: string; function?: { name: string; description: string } }) => entry.function ?? entry);
+  assert.deepEqual(declared.map((entry: { name: string; description: string }) => [entry.name, entry.description]), [["submit_answer", tool.body]]);
+  assert.equal(request.response_format, undefined);
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0]!.call_id, register.uses(`${SKILL_DRAFT.owner_id}/${SKILL_DRAFT.prompt_id}`)[0]!.call_id);
+  assert.ok(!JSON.stringify(seen).includes(raw));
 }));
 
 test("SLIM-20-L1q the configured-model entrance delivers the full long prompt and rejects a blank one", async () => fixture(async f => {
@@ -369,14 +374,14 @@ test("SLIM-20-L1q the configured-model entrance delivers the full long prompt an
   const complete = hostCompleteText({ homeDirectory: f.home, selection: { provider_id: "configured", model_id: "configured-model" },
     resolveInference: (async () => ({ completeTextResult: async (input: { prompt: string; model: string }) => {
       seen.push(input.prompt);
-      return { value: "ok", configuredModel: input.model, state: "completed", run_ref: { kind: "run", id: "fixture", revision: 1 }, reportedModels: [], usage: [] };
+      return { value: "ok", configuredModel: input.model, state: "completed", run_ref: { kind: "run", id: "fixture", revision: 1 }, reportedModels: [], usage: [], attempts: [] };
     } })) as never })!;
   const sent = "\u{1F7E2}".repeat(180_000);
   assert.equal(await complete(sent), "ok");
   assert.ok(seen.length === 1 && seen[0] === sent, "the model got the prompt as written");
   const longer = "a".repeat(limit + 1);
   assert.equal(await complete(longer), "ok");
-  await assert.rejects(complete(" \n"), { message: "写作输入为空" });
+  await assert.rejects(complete(" \n"), { code: "actions.input_invalid", text_key: "workbench.host-complete-text.error.prompt-required" });
   assert.deepEqual(seen, [sent, longer]);
 }));
 
@@ -423,7 +428,7 @@ test("production settings HTTP -> shared connection -> Lingguang action actually
     await http(`/api/settings/connectors/connections/${connection.connection_id}`, undefined, 200, "DELETE");
     const directory = await host.actionClient(ref).discover(caller);
     assert.equal(directory.find(row => row.capability_id === lingguangActions.message.capability_id)!.availability.available, false);
-    // W3-02-D: a deleted connection is `actions.connection_required`, whose kind (unavailable) is 503 at every plugin; 灵光 answered 400 through its own mapper.
+    // W3-02-D: a deleted connection is `actions.model_required` (it offers the model settings), whose kind (unavailable) is 503 at every plugin; 灵光 answered 400 through its own mapper.
     await http(`${path}/conversations/${conversation.id}/messages`, { body: "已经断开" }, 503);
     assert.equal(f.requests.length, 1);
     assert.equal((await typedActionClient(host.actionClient(ref)).invoke(caller, lingguangActions.getConversation, { id: conversation.id })).messages.length, 2);
@@ -436,7 +441,7 @@ test("a saved model takes precedence over a MiniMax environment credential, incl
   const pending = hostCompleteText(options);
   assert.ok(pending);
   configure(f);
-  await assert.rejects(pending("request"), { code: "actions.connection_required" });
+  await assert.rejects(pending("request"), { code: "actions.model_required" });
   assert.equal(f.requests.length, 0);
   const chosen = hostCompleteText(options);
   assert.ok(chosen);
@@ -446,27 +451,58 @@ test("a saved model takes precedence over a MiniMax environment credential, incl
   assert.equal(hostCompleteText(options), undefined);
 }));
 
-test("TypeSafe dispatch uses the saved model endpoint and its credential together", async t => fixture(async f => {
-  configure(f);
-  const provider = f.catalog.models.upsert({ ...f.catalog.models.get("configured")!, api_format: "typesafe" });
-  const keys: Array<string | null> = [];
-  const inference = await resolvePrologueInference(f.home);
-  t.mock.method(inference, "evaluateTypeSafe", async (input: Parameters<typeof inference.evaluateTypeSafe>[0]) => {
-    assert.equal(input.endpoint, provider.base_url);
-    keys.push(await input.resolveCredential(input.credential_ref));
-    return { answers: { route: { choice: "yes" } } };
+const RULE = { instructions: "Choose", criteria: [{ key: "yes", description: "Yes" }, { key: "no", description: "No" }] };
+const pickJudge = (home: string, value: JudgmentModelSetting) => {
+  const db = openHomeSqliteDatabase(home, "home");
+  try { new AssistantStore(db).preferences.set(LOCAL_PERSON_ACTOR_ID, "judgment_model", JSON.stringify(value)); } finally { db.close(); }
+};
+
+test("124-3a a Home with no judging service judges with the person's default model, says no percentage, and TypeSafe is one of the models they may pick", async t => fixture(async f => {
+  const inference = await resolvePrologueInference(f.home), asked: string[] = [];
+  t.mock.method(inference, "completeTextResult", async (input: PrologueTextInput): Promise<PrologueTextResult> => {
+    asked.push(input.model);
+    const structured = Object.fromEntries(Object.entries(input.structured!.schema.properties as Record<string, { type: string }>).map(([key, field]) => [key, field.type === "boolean" ? true : "yes"]));
+    return { value: JSON.stringify(structured), structured, configuredModel: input.model, state: "completed", run_ref: { kind: "run", id: "judged", revision: 1 }, reportedModels: [], usage: [], attempts: [] };
   });
-  const options = { env: { MOLIS_WORK_RELEASE_PROFILE: "test", TYPESAFE_API_KEY: "fixture-env-key" } };
+  const keys: Array<string | null> = [];
+  t.mock.method(inference, "evaluateTypeSafe", async (input: Parameters<typeof inference.evaluateTypeSafe>[0]) => {
+    asked.push("typesafe"); keys.push(await input.resolveCredential(input.credential_ref));
+    return { answers: { route: { choice: "no", probabilities: { yes: .2, no: .8 } }, holds: { noul: .9 } } };
+  });
   await withFunctionsServiceAsync(f.home, async service => {
-    const rule = service.createChoice({ name: "Route", function_key: "route" });
-    service.update(rule.id, { instructions: "Choose", criteria: [{ key: "yes", description: "Yes" }, { key: "no", description: "No" }] });
-    assert.deepEqual(functionsConnectionStatus(f.home, options), { has_credential: true, source: "ui" });
-    await service.preview(rule.id, "input");
-    f.catalog.models.upsert({ ...provider, enabled: false });
-    assert.deepEqual(functionsConnectionStatus(f.home, options), { has_credential: false, source: "none" });
-    await assert.rejects(service.preview(rule.id, "input"), { code: "functions.provider_not_configured" });
-    assert.deepEqual(keys, ["configured-fixture-key"]);
-  }, options);
+    const rule = service.createChoice({ name: "Route", function_key: "route" }); service.update(rule.id, RULE);
+    const yesNo = service.create({ primitive: "noul", name: "Holds", function_key: "holds" }); service.update(yesNo.id, { instructions: "Is it so?" });
+    assert.equal(judgmentModelStatus(f.home).current, null);
+    await assert.rejects(service.preview(rule.id, "input"), { code: "actions.model_required" }, "with no model nothing is asked and nothing is made up");
+    configure(f, "configured"); configure(f, "quick");
+    assert.deepEqual([judgmentModelStatus(f.home).current?.model_id, judgmentModelStatus(f.home).follows_default], ["configured-model", true]);
+    const byDefault = (await service.preview(rule.id, "input")).last_preview!;
+    assert.deepEqual([byDefault.choice, byDefault.model, byDefault.probabilities], ["yes", "configured-model", {}]);
+    const held = (await service.preview(yesNo.id, "input")).last_preview!;
+    assert.deepEqual([held.holds, held.probability], [true, null], "a text model says yes or no and never how likely");
+    // The person picks a quick one; the rules stay as they are.
+    pickJudge(f.home, { provider_id: "quick", model_id: "quick-model" });
+    assert.equal((await service.preview(rule.id, "input")).last_preview!.model, "quick-model");
+    // Switched off, it gives way to the default and the sentence can say which one is gone; switched on again it judges again.
+    f.catalog.models.upsert({ ...f.catalog.models.get("quick")!, enabled: false });
+    const status = judgmentModelStatus(f.home);
+    assert.deepEqual([status.current?.model_id, status.follows_default, status.unavailable?.label, status.default_label], ["configured-model", true, "quick-model", "configured-model"]);
+    assert.equal((await service.preview(rule.id, "input")).last_preview!.model, "configured-model");
+    // TypeSafe is one of the choices and the one that computes probabilities; its endpoint and key are the saved service's own.
+    configure(f, "judge");
+    const typesafe = f.catalog.models.upsert({ ...f.catalog.models.get("judge")!, api_format: "typesafe" });
+    assert.deepEqual(judgmentModelOptions(f.home).map(option => [option.provider_id, option.probabilities]), [["configured", false], ["judge", true]]);
+    assert.equal((await service.preview(rule.id, "input")).last_preview!.model, "configured-model", "connecting it changes nothing until it is picked");
+    pickJudge(f.home, { provider_id: "judge", model_id: "judge-model" });
+    const likely = (await service.preview(rule.id, "input")).last_preview!;
+    assert.deepEqual([likely.choice, likely.probabilities], ["no", { yes: .2, no: .8 }]);
+    const probable = (await service.preview(yesNo.id, "input")).last_preview!;
+    assert.deepEqual([probable.holds, probable.probability], [true, .9]);
+    assert.deepEqual([...new Set(keys)], ["judge-fixture-key"]);
+    f.catalog.models.upsert({ ...typesafe, enabled: false });
+    assert.equal((await service.preview(rule.id, "input")).last_preview!.model, "configured-model");
+    assert.equal(judgmentModelStatus(f.home).unavailable?.label, "judge");
+  });
 }));
 
 test("discovery never decrypts; an explicit selection stays invalid rather than changing account", async t => fixture(async f => {
@@ -480,7 +516,7 @@ test("discovery never decrypts; an explicit selection stays invalid rather than 
   withConnectorConnections(f.home, store => store.disconnect(first.connection_id));
   process.env.MOLIS_WORK_TEXT_API_KEY = "legacy-environment-must-not-override-selection";
   assert.equal(hostCompleteText({ homeDirectory: f.home, selection }), undefined);
-  await assert.rejects(closure("must not switch to b"), { code: "actions.connection_required" });
+  await assert.rejects(closure("must not switch to b"), { code: "actions.model_required" });
   assert.equal(f.requests.length, 0);
   withConnectorConnections(f.home, store => store.replaceToken(first.connection_id, "restored-fixture-key"));
   assert.equal(await closure("restored"), "模型读取到了全局配置。");
@@ -603,7 +639,7 @@ for (const use of ["revise", "replay"] as const) test(
     const body = "# 按最新配置生成的做法";
     let answered = false, checksAfterReply = 0, switched = false;
     f.answer(async request => {
-      const judge = request.response_format?.json_schema?.name === "skill_trial_judge";
+      const judge = asksForAnswer(request);
       if (use === "revise" || judge) answered = true;
       const content = use === "revise" ? JSON.stringify({ ...fields, body }) : judge
         ? JSON.stringify({ results: [{ index: 0, verdict: "match", differences: [] }] }) : "按状态归类。";
@@ -635,7 +671,7 @@ test("QEA-128 replacing a connection after the Skill replies prevents sending th
   const bothStarted = Promise.withResolvers<void>(), firstChecked = Promise.withResolvers<void>();
   let outputs = 0, replied = 0, afterReply = 0, changed = false, judged = 0;
   f.answer(async request => {
-    if (request.response_format?.json_schema?.name === "skill_trial_judge") {
+    if (asksForAnswer(request)) {
       judged++;
       return { choices: [{ message: { content: JSON.stringify({ results: [0, 1].map(index => ({ index, verdict: "match", differences: [] })) }) } }] };
     }
@@ -736,7 +772,7 @@ test("a saved connection cannot send its credential to a changed provider origin
   const secrets = runWithMolisWorkHome(f.home, () => createFileSecretStore());
   const read = t.mock.method(secrets, "get", () => { throw new Error("must not decrypt mismatched connection"); });
   assert.equal(hostCompleteText({ homeDirectory: f.home }), undefined);
-  await assert.rejects(complete("must not send"), { code: "actions.connection_required" });
+  await assert.rejects(complete("must not send"), { code: "actions.model_required" });
   assert.equal(read.mock.callCount(), 0);
   assert.equal(f.requests.length, 0);
   read.mock.restore();

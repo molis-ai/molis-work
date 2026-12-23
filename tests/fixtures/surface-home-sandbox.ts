@@ -51,7 +51,7 @@ export default {
       if (!note) throw Error("Note not found");
       return fixtureSubjects.subjectContext({ subject: { kind: noteKind, id: note.id }, revision: note.id, title: note.text, content: note.text, open: { surface: "workbench", id: note.id } }, input);
     };
-    return { views: [{ descriptor, render: () => "" }], actions: [
+    return { views: [{ descriptor }], actions: [
       { capability_id: P + ".list", version: 1, handle: () => notes() },
       { capability_id: P + ".add", version: 1, handle: (_caller, input) => {
         const rows = notes();
@@ -81,6 +81,18 @@ export default {
 `);
     files[PLUGIN_PACKAGE_FILES.client] = `const LIST = { capability_id: ${JSON.stringify(PACKAGE_ACTIONS.list)}, version: 1 };
 export default host => {
+  const task = host.view.task;
+  if (task) {
+    const close = document.createElement("button");
+    close.textContent = "Close";
+    close.onclick = () => task.close();
+    const history = document.createElement("output");
+    const show = input => { history.append(input.id); };
+    show(task.input);
+    host.scope.own(task.subscribe(show));
+    host.root.replaceChildren(history, close);
+    return;
+  }
   const list = document.createElement("ul");
   host.root.replaceChildren(list);
   let wanted = null;
@@ -91,11 +103,36 @@ export default host => {
       if (current) { item.setAttribute("aria-current", "true"); item.focus(); }
     }
   };
-  host.root.addEventListener("molis-work:select-item", event => { wanted = event.detail?.itemId ?? null; event.preventDefault(); mark(); });
+  host.root.addEventListener("molis-work:select-item", event => {
+    event.preventDefault();
+    if (event.detail?.panel === "editor") {
+      const dialog = document.createElement("dialog");
+      const input = document.createElement("input");
+      input.name = "note";
+      const save = document.createElement("button");
+      save.textContent = "Save";
+      save.onclick = async () => {
+        await host.invokeAction({ capability_id: ${JSON.stringify(PACKAGE_ACTIONS.add)}, version: 1 }, { text: input.value });
+        dialog.close();
+      };
+      dialog.append(input, save);
+      dialog.onclose = () => { dialog.remove(); mark(); };
+      host.root.append(dialog);
+      dialog.showModal();
+      return;
+    }
+    wanted = event.detail?.itemId ?? null;
+    mark();
+  });
   host.invokeAction(LIST, {}).then(notes => {
     list.replaceChildren(...notes.map(note => {
       const item = document.createElement("li");
       item.tabIndex = -1; item.textContent = note.text; item.dataset.recordId = note.id;
+      const open = document.createElement("button");
+      open.id = "open-" + note.id;
+      open.textContent = "Open";
+      open.onclick = () => host.view.openTask({ id: note.id });
+      item.append(open);
       return item;
     }));
     mark();

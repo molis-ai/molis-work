@@ -6,7 +6,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionAudience, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { IMAGES_ACTION_PERMISSIONS, imagesActions, IMAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-images";
-import { MolisWorkLocalHost, molisWorkHostProjectReference, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { molisWorkHostProjectReference, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
 import { pinImageAccountByCard } from "./fixtures/images-runtime.js";
@@ -41,8 +42,9 @@ async function fixture(t: test.TestContext) {
 test("generating an image is unavailable to the Assistant until an image service can be used, and follows its connection", async t => {
   const f = await fixture(t);
   const none = await f.availability(imagesActions.start.capability_id, AGENT);
-  assert.ok(!none.available && none.code === "actions.connection_required" && /生图服务/.test(none.reason), JSON.stringify(none));
-  await assert.rejects(f.project(AGENT).invoke(imagesActions.start, { request_id: "r1", connection_id: "missing", prompt: "x" }), { code: "actions.connection_required" });
+  assert.partialDeepStrictEqual(none, { available: false, code: "actions.connection_required", text_key: "images.error.service-required" });
+  await assert.rejects(f.project(AGENT).invoke(imagesActions.start, { request_id: "r1", connection_id: "missing", prompt: "x" }),
+    { code: "actions.connection_required", text_key: "images.error.service-required", recovery: "reconnect" });
   assert.deepEqual(await f.availability(imagesActions.start.capability_id, USER), { available: true }, "the person's page still gets the chosen service's own reason");
 
   // A service with no key chosen cannot be used. Images uses only keyed HTTPS services (decision 98): a keyless plain-HTTP local one is

@@ -41,9 +41,11 @@ const COMBINED_SECRET_TOKEN_RE = new RegExp(
 );
 
 const SENSITIVE_KEY_RE =
-  /^(?:(?:[a-z0-9_]+_)?(?:authorization|cookie|password|passwd|passphrase|secret|secret_key|api_key|private_key|credentials?|token)|session)$/u;
+  /^(?:(?:[a-z0-9_]+_)?(?:authorization|cookie|password|passwd|passphrase|secrets?|secret_key|api_key|private_key|credentials?|token)|session)$/u;
 
-const COOKIE_KEY_RE = /^(?:[a-z0-9_]+_)?cookie$/u;
+// Recurse into nested object scalars for all secret-bearing keys, while keeping structured `session` metadata objects intact.
+const NESTED_OBJECT_SENSITIVE_KEY_RE =
+  /^(?:[a-z0-9_]+_)?(?:authorization|cookie|password|passwd|passphrase|secrets?|secret_key|api_key|private_key|credentials?|token)$/u;
 
 // Only an exact platform redaction marker is skipped; a `[REDACTED <secret>]` payload must still be redacted (C-02).
 const ALREADY_REDACTED_RE = /^\[REDACTED(?: TOKEN| PRIVATE KEY)?\]$/u;
@@ -66,6 +68,13 @@ const ESCAPED_JSON_KV_RE = new RegExp(
   String.raw`(\\"(?:${FLAT_KEY_NAMES})\\")([ \t]*:[ \t]*\\")(?!${FLAT_MARKER}\\")(?:[^"\\\r\n]|\\(?!"))*(\\")`,
   "gi",
 );
+
+/**
+ * After "basic" or "bearer" in prose, one ordinary word stays ("our basic principles"): letters only, all lower case or with one leading
+ * capital, with the full stops that end a sentence. Accepted cost (user decision, 2026-12-21): a credential made only of such letters is missed there. The header rules
+ * run first and take the whole `Authorization:` line, whatever its value looks like.
+ */
+const PLAIN_WORD = /^[A-Za-z][a-z]*\.*$/u;
 
 function normalizeSensitiveKey(key: string): string {
   return key
@@ -93,7 +102,7 @@ function redactFlatSecrets(value: string): string {
   // and a truncated PEM private key without a closing END marker is redacted to the end of the text.
   const parts: string[] = [];
   let begin = -1, kept = 0;
-  for (const marker of value.matchAll(/-----(BEGIN|END)(?: [A-Z0-9]+){0,4} PRIVATE KEY-----/gi)) {
+  for (const marker of value.matchAll(/-----(BEGIN|END)(?: [A-Z0-9]+){0,4} PRIVATE KEY(?:\s+BLOCK)?-----/gi)) {
     if (marker[1]!.toUpperCase() === "BEGIN") {
       if (begin < 0) begin = marker.index;
     } else if (begin >= 0) {
@@ -117,7 +126,7 @@ function redactFlatSecrets(value: string): string {
     )
     .replace(
       /(?:^|(?<=[^A-Za-z0-9_])|(?<=\\[nrt]))(Bearer|Basic)([ \t]+)(?!\[REDACTED(?: TOKEN| PRIVATE KEY)?\](?![A-Za-z0-9._+/=-]))(?:\[REDACTED(?: TOKEN| PRIVATE KEY)?\][A-Za-z0-9._+/=-]+|\[REDACTED[ \t][^\r\n\[\]]*\][A-Za-z0-9._+/=-]*|[A-Za-z0-9._+/=-]{6,})/gi,
-      "$1$2[REDACTED]",
+      (match, scheme: string, gap: string) => PLAIN_WORD.test(match.slice(scheme.length + gap.length)) ? match : `${scheme}${gap}[REDACTED]`,
     )
     .replace(ESCAPED_JSON_KV_RE, "$1$2[REDACTED]$3")
     .replace(FLAT_KV_RE, (field, key, separator, quoted, offset, text) => {
@@ -230,7 +239,7 @@ function redactJsonObject(
     const raw = obj[key];
     const normalizedKey = normalizeSensitiveKey(key);
     const next = SENSITIVE_KEY_RE.test(normalizedKey)
-      ? redactSensitiveJsonValue(raw, objectDepth, stringDepth, COOKIE_KEY_RE.test(normalizedKey))
+      ? redactSensitiveJsonValue(raw, objectDepth, stringDepth, NESTED_OBJECT_SENSITIVE_KEY_RE.test(normalizedKey))
       : redactJsonValue(raw, objectDepth, stringDepth);
     if (!next) return undefined;
     if (next.changed) changed = true;

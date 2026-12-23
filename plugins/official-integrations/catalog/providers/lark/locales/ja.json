@@ -5,13 +5,12 @@
   "messages": {
     "lark.cli.note": "先にlark-cli config initを実行して国際版Larkアプリを設定してください。CLIは現在のリージョン環境のみを使用します。",
     "lark.connection.auth-help": "国際版 Lark のカスタムアプリ認証情報を app_id:app_secret 形式で入力してください（Feishu の認証情報とは別々に保存されます）。本文の取り込みにはドキュメントの読み取り権限とアプリへの共有が必要です。Wiki リンクには Wiki 読み取り権限、Feed のチャット取得には im 権限も必要です。",
-    "lark.connection.inbound": "Feed でチャット取得・成果物へドキュメント取込",
+    "lark.connection.inbound": "成果物へドキュメントを取込",
     "lark.connection.summary": "国際版 Lark のメッセージとドキュメント。",
     "lark.connection.token-label": "Lark アプリ認証情報",
     "lark.credential.app-id": "アプリID",
     "lark.credential.app-secret": "アプリシークレット",
     "lark.guide.cli-link": "Lark 公式 CLI を見る",
-    "lark.guide.cli-note": "同じ公式 CLI で Lark 環境に対応していますが、Molis Work の Lark 接続ではまだログインを再利用していません。",
     "lark.guide.mcp-link": "Lark 公式 MCP を見る",
     "lark.guide.oauth-link": "Lark ユーザー認証を見る",
     "lark.guide.token-note": "国際版 Lark のカスタムアプリは app_id:app_secret 形式で入力してください。",
@@ -30,6 +29,19 @@
     "lark.message.reply": "Lark のメッセージに返信",
     "lark.message.reply.help": "Lark のメッセージに返信します。content に text フィールドを含む JSON 文字列を指定します。",
     "lark.document.create": "Lark のドキュメントを作成",
-    "lark.document.create.help": "タイトルを指定して空の Lark ドキュメントを作成します。保存先のフォルダも指定できます。"
+    "lark.document.create.help": "タイトルを指定して空の Lark ドキュメントを作成します。保存先のフォルダも指定できます。",
+    "lark.import.enter-document-s-https-url": "ドキュメントのHTTPS URLを入力してください。",
+    "lark.import.error.unsafe-link": "ユーザー名、パスワード、独自のポート番号を含まない HTTPS の文書リンクをお使いください。",
+    "lark.import.error.source-mismatch": "選択したサービスではこのリンクを取り込めません。サービスを確認し、文書への直接リンクを貼り付けてください。",
+    "lark.import.error.read-permission": "文書を読み込めませんでした。アプリに閲覧権限があり、文書がアプリに共有されているか確認してください。",
+    "lark.import.error.not-found": "文書が見つからないか、このアカウントでは読めません。リンクと共有設定を確認してください。",
+    "lark.import.document-tool-not-connected-yet-connect-capabilities-connections": "この文書ツールは未接続です。「設定 › 外部接続」で接続してから再取込してください。",
+    "lark.import.error.app-credentials": "アプリに接続できませんでした。外部接続でサービスとアプリの認証情報を確認してから、接続し直してください。",
+    "lark.import.error.too-large": "文書が取り込み上限の {limit} MB を超えています。分割してから個別に取り込んでください。",
+    "lark.import.error.network": "文書サービスに接続できませんでした。ネットワークを確認してからもう一度お試しください。",
+    "lark.import.error.empty": "取り込める本文がありません。文書の内容と閲覧権限を確認してください。",
+    "lark.import.error.unsupported": "この種類の文書は直接取り込めません。Markdown、プレーンテキスト、HTML のいずれかで書き出してから取り込んでください。",
+    "lark.does.things": "チャットとドキュメント",
+    "lark.does.writes": "送信・返信・ドキュメントの作成"
   }
 }

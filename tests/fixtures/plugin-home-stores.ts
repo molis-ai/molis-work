@@ -1,6 +1,7 @@
-import { openPartitionPluginLibrary, partitionPluginScope, PLATFORM_PLUGIN_REGISTRATIONS, pluginSyncDatabaseDeclaration } from "@molis-ai/molis-work-app-local-host";
+import { mkdirSync } from "node:fs";
+import { partitionPluginScope, PREINSTALLED_LIST, pluginSyncDatabaseDeclaration } from "@molis-ai/molis-work-app-local-host";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
-import { openSqliteConnection } from "@molis-ai/molis-work-storage";
+import { applySqliteBaseline, openPartitionLibrary, openSqliteConnection } from "@molis-ai/molis-work-storage";
 import { COGNIA_PLUGIN_ID, CogniaStore } from "@molis-ai/molis-work-plugin-cognia";
 import { DATASET_PLUGIN_ID, DatasetStore } from "@molis-ai/molis-work-plugin-dataset";
 import { FORM_PLUGIN_ID, FormStore } from "@molis-ai/molis-work-plugin-form";
@@ -34,10 +35,17 @@ const atomically = (db: DatabaseSync) => <T>(run: () => T): T => {
  * instance — the partition root checked, the complete baseline (with the platform's sync tables) applied, the Home's storage space bound.
  */
 function openPartition(home: string, partition: string, pluginUuid: string): { db: DatabaseSync; file: string } {
-  const manifest = PLATFORM_PLUGIN_REGISTRATIONS.find(row => row.manifest.plugin_uuid === pluginUuid)?.manifest;
+  const manifest = PREINSTALLED_LIST.find(row => row.manifest.plugin_uuid === pluginUuid)?.manifest;
   if (!manifest?.databases?.partition) throw new Error("没有申报这个分区库的内置插件");
   const scope = partitionPluginScope(home, partition, manifest.plugin_uuid, `${manifest.plugin_uuid}-test`);
-  const library = openPartitionPluginLibrary(scope, home, pluginSyncDatabaseDeclaration(manifest, manifest.databases.partition));
+  mkdirSync(scope.root, { recursive: true });
+  const declaration = pluginSyncDatabaseDeclaration(manifest, manifest.databases.partition);
+  const library = openPartitionLibrary({
+    homeDirectory: home,
+    partitionRoot: scope.root,
+    pluginUuid: scope.plugin_id,
+    initialize: sqlite => applySqliteBaseline(sqlite, scope.libraryPath(), declaration),
+  });
   // Opened with its baseline and space by the Host's own path, then handed to the store as a plain connection to the same file.
   library.close();
   const db = new DatabaseSync(scope.libraryPath());
@@ -102,7 +110,7 @@ export function openCogniaStore(home: string, partition = "personal"): CogniaSto
 }
 export function openWorkflowsStore(home: string, partition: string): WorkflowsStore {
   const { db } = openPartition(home, partition, WORKFLOWS_PLUGIN_ID);
-  return new WorkflowsStore(sqlOf(db), partition, () => db.close());
+  return new WorkflowsStore(sqlOf(db), () => db.close());
 }
 
 /**

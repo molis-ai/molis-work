@@ -4,11 +4,11 @@ import {
   OVERVIEW_KINDS, OVERVIEW_TABLE_SQL, PERSON_SETTING_KEY_PATTERN, PERSON_SETTING_KINDS, PLUGIN_MARKET_CATEGORIES,
   PUSH_POINTER_PATTERN,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { declaredActions } from "./artifact-declarations.js";
+import { declaredActions } from "./host-declarations.js";
 import { isRecord } from "./json-value.js";
-import { isPluginUuid } from "./plugin-uuid.js";
-import { staticDirectoryTextRefProblem } from "./ui/directory-words.js";
-import { pluginTextOwner, type TextOwner } from "./ui/text-owner.js";
+import { isPluginUuid } from "./declaration-problems.js";
+import { staticDirectoryTextRefProblem } from "./ui/plugin-locales.js";
+import { pluginTextOwner, type TextOwner } from "./ui/text-lookup.js";
 
 /**
  * The Manifest fields of the unified partitions (specs/unified-partition-plugins §4–§7, batch 106): `overview_projection`, `market`,

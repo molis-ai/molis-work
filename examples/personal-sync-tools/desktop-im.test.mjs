@@ -116,7 +116,7 @@ test("two desktop Homes share discussions, refresh on demand, recover offline se
     await b.navigate(() =>
       b.command("Page.navigate", { url: b.origin + "/projects/" + b.projectId + "/" }, b.sessionId),
     );
-    await b.waitFor("globalThis.molisWorkRequest && globalThis.molisWorkDiscussion && document.querySelector('[data-side-tab=discussion]')");
+    await b.waitFor("globalThis.molisWorkRequest && globalThis.molisWorkDiscussion && document.querySelector('[data-side-tool=discussion]')");
     await b.evaluate("molisWorkDiscussion.dockRight()");
     await b.waitFor("document.querySelector('[data-discussion-dock-name-form]')?.checkVisibility()");
     await b.evaluate(`(() => {
@@ -170,7 +170,8 @@ test("two desktop Homes share discussions, refresh on demand, recover offline se
     assert.equal(polls().length, count);
     expected.push(message);
   }
-  await b.evaluate("document.querySelector('[data-layout-open]').click(); document.querySelector('[data-layout-action=side]').click()");
+  // Its tool puts the discussion's block away; the only block open, the right column goes with it.
+  await b.evaluate("document.querySelector('[data-side-tool=discussion]').click()");
   await b.waitFor("document.body.dataset.sideOpen === 'false'");
   await receiveLater("sent with the sidebar closed");
   await b.evaluate("molisWorkDiscussion.dockRight()");

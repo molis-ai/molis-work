@@ -12,14 +12,14 @@
 4. **归档**：已完成、已被取代或只等用户验收的历史 spec；按开头判定读，剩余事项看它指向的待办。
 5. **相关族**：同一产品方向下暂未合并的 spec，先看文末「相关 spec 族」，不要当重复需求。
 
-截至 2026-12-08：61 个在做的、11 个现行规范、422 个归档目录；待办条数以 `backlog-index` 现算为准。
+截至 2026-12-19：68 个在做的（含 `agent-text-audit/` 审计目录及已合入待验收/待归档项）、11 个现行规范、445 个归档目录；待办条数以 `backlog-index` 现算为准。
 
 ## 在做的
 
 - [首页最近与成果正文读取](plugin-recent-and-artifact-read/spec.md) · [引用、工作树与技能目录](bl-product-followups/spec.md)。两项的工程验证和本人体验验收分别查各自记录。
 - 相关已交付工作见[硬编码整改](hardcoding-remediation/spec.md)。G 组另归第 127 批。
 
-- [全仓体验瘦身与统一轻量权限服务层](slimming-and-unified-permissions/spec.md)：2026-11-28 [决定 70](post-anticorruption-roadmap/reference/decisions.md#decision-70) 批准的双仓瘦身总规范——只守 12 条 Bucket C 真安全底线（`C-01` ～ `C-12`），确立防线左移、不干涉原则、平台-插件彻底解耦（`S01` ～ `S22` Opt-In Manifest）、插件大一统（零签名/UUID/无版本/独立分库/单扩展进程/懒加载 `srcdoc`）、目录极简两层模型、`UnifiedPermissionService`（22→1 收口＋默认长期/行为即授权/跨时间收口/同域默认互通）、Plugin Studio 特化 Coding Agent、Zero Dead Code 与测试/门禁/CI 革命，严守 `D-12`/`D-13` B/`D-40` B/`D-54`/`D-62` 与保留 `roadmap-board-sync.yml`，随路线书[第 113 批](post-anticorruption-roadmap/reference/batches/113.md)（`113-1` ～ `113-8`，验收 `SLIM-01` ～ `SLIM-20`）排在 `109` 之后、`110` 之前实施。
+- [全仓体验瘦身与统一轻量权限服务层](slimming-and-unified-permissions/spec.md)：2026-11-28 [决定 70](post-anticorruption-roadmap/reference/decisions.md#decision-70) 批准的双仓瘦身总规范——只守 12 条 Bucket C 真安全底线（`C-01` ～ `C-12`），确立防线左移、不干涉原则、平台-插件彻底解耦（`S01` ～ `S22` Opt-In Manifest）、插件大一统（零签名/UUID/无版本/独立分库/按档隔离扩展进程［A9，≤4 进程］/懒加载 `srcdoc`）、目录极简两层模型、`UnifiedPermissionService`（22→1 收口＋默认长期/行为即授权/跨时间收口/同域默认互通）、Plugin Studio 特化 Coding Agent、Zero Dead Code 与测试/门禁/CI 革命，严守 `D-12`/`D-13` B/`D-40` B/`D-54`/`D-62` 与保留 `roadmap-board-sync.yml`；第 `113` 批（`113-1` ～ `113-8`，验收 `SLIM-01` ～ `SLIM-20`）与 `113.1` 批已合入 `main`。
 
 - [任务板重构：上游给与粒度无关的能力，Work 按对话用](taskboard-refactor/spec.md)：2026-12-01 用户确认的第 113 批任务板方案（[总规范 §5.9](slimming-and-unified-permissions/spec.md) 第 24、27 ～ 30 条）——上游只提供与粒度无关的任务板能力，Work 一个对话一张板、项目常驻板每个对话一格，规矩用一份有主人的提示词讲给 AI；含上游与 Work 的接口、工具、切法、删除清单与验收编号。
 
@@ -27,18 +27,19 @@
 
 - [Agent 执行质量、防走歪与流程控制总纲](agent-execution-governance/spec.md)：2026-12-03 用户弹窗拍板五项口径（[决定 79](post-anticorruption-roadmap/reference/decisions.md#decision-79)）、2026-12-04 增补短期工作记忆上下文压缩体系（[决定 81](post-anticorruption-roadmap/reference/decisions.md#decision-81)）与 2026-12-05 增补真实意图拆解/先探究后选手段及真诚版三明治异议沟通（[决定 83](post-anticorruption-roadmap/reference/decisions.md#decision-83)，验收 `AEG-01` ～ `AEG-16`）——确立反填表与宿主客观事实自动挂接、说人话/决策杠杆与真诚版三明治异议沟通、真实意图拆解（目标/硬约束/授权余地/候选手段）与非强制起步对齐、宏观微观分离治理（复用 `AGENTS.md` 与独立「项目指导」）、TaskBoard 极简骨架与 5 秒纠偏、父子攒批与空闲续跑短窗合流、过程账本黑板/日记/草稿三类分离、T0–T3 分类黑板＋局部时序＋Cache-Safe 同前缀融合快照压缩（含 `beforeCompaction` 预沉淀）、去同源盲视双镜头客观校验、`116` 记忆自然语言反填表校准，以及「声明式三挂口＋4 象限分诊＋翻车即样本＋随模型消融瘦身」低成本演进闭环；不新增独立批次，增量挂入既有批次 [127](post-anticorruption-roadmap/reference/batches/127.md)、[62](post-anticorruption-roadmap/reference/batches/62.md)、[115](post-anticorruption-roadmap/reference/batches/115.md)、[116](post-anticorruption-roadmap/reference/batches/116.md)、[117](post-anticorruption-roadmap/reference/batches/117.md) 与上游 Prologue 窗口 B。
 
+- [Git 插件的 PR、检查、评论和提交签名](git-pull-requests/spec.md)：第 115-9 步的方案，2026-12-23 用户确认（[决定 116](post-anticorruption-roadmap/reference/decisions.md#decision-116)），还没开工；样稿在 [`docs/design/git-pull-requests`](../docs/design/git-pull-requests/README.md)。
+
 - [空间传递动效平台能力（Spatial Transfer）](spatial-transfer/spec.md)：2026-12-03 用户拍板的平台级跨区域/跨插件/AI 协作飞入收纳动效能力——覆盖 7 大类 31 个场景（置物架、右侧栏、跨插件搬运、主线事项、统一输入框、后台新开标签 `openBehind` 与克制的 AI 跨插件协作）、三阶段「原样卡片/缩略图 → 软夹紧（`280–300px`）→ 收拢成小胶囊 → 吸入落点」纯合成层编排、跨 `srcdoc` iframe 安全快照（守 `C-05`/`C-10`）与 `host.transfer` / 12 类逻辑锚点降级链；路线书[第 128 批](post-anticorruption-roadmap/reference/batches/128.md)（`128-1`～`128-3`），排在 `91B-1` 之后、`128-1` 先在 `/__ui/catalog` 交付交互标本定样（[决定 80](post-anticorruption-roadmap/reference/decisions.md#decision-80)，验收 `STF-01` ～ `STF-15`）。
 
-- [组件板与颜色板改版](component-board-refresh/spec.md) · [组件板收口与设计 Skill](catalog-consolidation/spec.md)。通用设计要求见[设计指南](../docs/design/DESIGN.md)，正式页面的采用情况按对应任务核实。
+- [组件板与颜色板改版](component-board-refresh/spec.md) · [组件板收口与设计 Skill（已归档）](archive/catalog-consolidation/spec.md)。通用设计要求见[设计指南](../docs/design/DESIGN.md)，正式页面的采用情况按对应任务核实。
 
-- [全仓架构收敛](architecture-convergence/spec.md)。负责人 Codex。基线依赖图、状态归属、重复清单、逐批迁移与验证。
 - [按 UUID 安装插件包](plugin-uuid-install/spec.md)：按唯一 `plugin_uuid` 安装内容包或代码包、零运行期/安装期验签与替换确认（`UUID-01`～`UUID-10`，113 X 线推进）。
 - [创作台生成插件的图标与原处连接卡](studio-icon-connection/spec.md)（已退役：已被第 113 批决定 70 / `113-5` 与决定 87 `A3` 取代，现行能力归 `114.md` 与 `skills/molis-plugin-dev/`）。
 - [项目删除、待办与生图一致性](architecture-review-fixes/spec.md)：独立分支已实现，工程验证见该需求书。
 
 刚合入、等真实 Home 采用或本人验收的项也留在这里，状态写在条目上。
 
-- [quality-experience-audit](quality-experience-audit/spec.md) 涵盖六方向代码质量与体验审查、逻辑缺陷、需求实现度和 BL 清理。负责人 Codex。实施与验收已完成，最新主干复验、最终检查及合入记录见报告及 PR。 [报告](quality-experience-audit/report.md) · [覆盖记录](quality-experience-audit/coverage.md) · [PR #2101](https://github.com/molis-ai/molis-work/pull/2101)
+- [quality-experience-audit](quality-experience-audit/spec.md) 涵盖六方向代码质量与体验审查、逻辑缺陷、需求实现度和 BL 清理。负责人 Codex。实施与验收已完成（历史审查报告，待按归档规程核对收口），最新主干复验、最终检查及合入记录见报告及 PR。 [报告](quality-experience-audit/report.md) · [覆盖记录](quality-experience-audit/coverage.md) · [PR #2101](https://github.com/molis-ai/molis-work/pull/2101)
 
 - [workbench-experience-upgrade](workbench-experience-upgrade/spec.md) 工作台体验走查与升级方案。含现状截图、界面样稿、交互动效和六项待评审决定。2026-11-13 方案整理，需求维护 Codex；第一轮全局设计语言（色彩搭配、动效语法、组件板分章）已随 #2056 合入（2026-11-13），五项设计决定用户已采纳，其余实施待分配。
 - [documentation-consolidation](documentation-consolidation/spec.md)：文档状态、索引与事实来源收口；2026-11-13 审计后立项，P0 状态修正、五份已完成 spec 归档与批次回填已完成；P1 主体完成、P2 主体完成（工作线保留两份），见正文。
@@ -47,7 +48,7 @@
 
 - [插件同等地位](plugin-equal-standing/spec.md)：第 44 批 #2155 已合入，外壳页面状态、通用样式分别经 #2219、#2258 收口。PEQ-11 待一骏实物验收，剩余外壳引用见 [BL-shell-goals-leftovers](backlog/BL-shell-goals-leftovers.md)。
 - [特殊逻辑平民化](plugin-specials-demotion/spec.md)：第 44B 批已合入保留前缀（#2262）、删除旧 Alchemist（#2279）、Shelf 平台化和官方集成驱动化（#2294）。独立复核修复已随 [#2308](https://github.com/molis-ai/molis-work/pull/2308) 合入，同步衔接见 #2260。
-- [unified-partition-plugins](unified-partition-plugins/spec.md)：统一工作分区——废除个人/项目插件分类，个人空间（保留右栏 IM 与双层自写 Skill）与项目同构、Home 装包一次分区按需启用、个人空间→项目单向推送（2026-11-30 决定 72 改为发布 + 引用：个人空间固定一版带资产 UUID、项目只存引用）、干净 v1 清零双轨；含 20 个平等内置插件与第三方沙箱包改造矩阵、同步规则、语义安全不变量、V1～V15、R1～R22 与 UPP-01～36。2026-11-22 用户已拍板，排期 `106`～`111`（按先加、后迁、再删接在 `44B` 之后，排在 `91-2..4`/`91B`/`105`/`45`～`90`/`REL-4`/`SRV` 之前），尚未实现。
+- [unified-partition-plugins](unified-partition-plugins/spec.md)：统一工作分区——废除个人/项目插件分类，个人空间（保留右栏 IM 与双层自写 Skill）与项目同构、Home 装包一次分区按需启用、个人空间→项目单向推送（2026-11-30 决定 72 改为发布 + 引用：个人空间固定一版带资产 UUID、项目只存引用）、干净 v1 清零双轨；含 20 个平等内置插件与第三方沙箱包改造矩阵、同步规则、语义安全不变量、V1～V15、R1～R22 与 UPP-01～36。2026-11-22 用户已拍板，`106`～`111` 批（含 `111-3a`/`111-3b`）主体已合入 `main`（实时状态见 `pnpm roadmap:status`）。
 
 - [unified-account](unified-account/spec.md)：WORK-01 至 WORK-09 的本地隔离实现与 V2 账号统一已完成，并随 [#2013](https://github.com/molis-ai/molis-work/pull/2013)、[#2021](https://github.com/molis-ai/molis-work/pull/2021)、[#2025](https://github.com/molis-ai/molis-work/pull/2025) 合入 main（2026-11-11；合入提交 `ef06fed603`、`93eb5590ac`、`4d025ff4c6`）；真实存量迁移、外部服务与最终全量回归仍待补验。
 
@@ -55,14 +56,18 @@
 
 - [team-memory](team-memory/spec.md)：独立团队记忆需求（BL-022）；像持续在线的 PMO 观察获准项目、沟通和工作，积累决策、风险、知识、偏好及协作模式，减少人与人／人与 AI／AI 与 AI 的上下文交接，支持主动协作、工作习惯与交付质量改善。发布、收回与管理员维护见该需求第 2 节。形成、融合及使用仍待完整验收。需求维护 Codex，实现待分配；不改变现有记忆 P0 边界。
 
+- [IM 项目讨论](project-discussion/spec.md)（[132](post-anticorruption-roadmap/reference/batches/132.md)）覆盖个人一人群和本地项目的阅读、发言、公开话题、搜索、引用和结论。1.0 前按第 90 批验收，团队协作接续多人差异。[132-1 已定样](project-discussion/spec.md#im-01-sample)，产品实现待分配。
+
 - [team-collaboration](team-collaboration/spec.md)：团队协作按项目明确共享，首版需要多人实时共同编辑，整体参考 Codex Projects；2026-10-28 已定成员只访问获准项目内容，个人空间、其他项目与个人外部 AI 会话不自动公开；工作记录、简报与 AI 输出遵守相同边界。首版查看／编辑／管理三档、后续插件／资产粒度，以及成员发布／管理员管理团队记忆已定；团队记忆已另立需求，本需求保留身份与访问衔接；实时编辑、人与 AI 共同工作及恢复已纳入目标，协作协议、覆盖清单与细粒度规则待细化，尚未实现或验收。需求维护 Codex，实现待分配；阶段 1 与个人同步共同设计，阶段 2 验关键并发与恢复，阶段 3 收拢方案、阶段 4 完整实施。
 
-- [sessions-rebuild](sessions-rebuild/spec.md)：Sessions 按平台能力重做，覆盖国内外主流 AI 开发工具的冷启动导入、持续跟进与直接控制。第 34 批已随 #2097 合入 `4a08c41ca7`，交付服务、来源适配、发现、历史、归属建议、搜索和工作台。持续跟进、恢复、发送和交接仍在原路线，[本人验收](backlog/BL-b34-sessions-acceptance.md)待做。需求维护 Codex，第 34 批实现 Antigravity。
+- [sessions-rebuild](sessions-rebuild/spec.md) 覆盖外部 AI 工具历史、整理、持续跟进与控制。第 34 批历史和第 35 批引导整理已合入。[131-1](post-anticorruption-roadmap/reference/batches/131.md#batch-131-item-1) 按[已定高保真](../docs/design/external-sessions/README.md)一并改版页面、接通工作台内整理，待实现。控制与交接归 [115-6](post-anticorruption-roadmap/reference/batches/115.md#batch-115-item-6)，持续跟进归 [115-12](post-anticorruption-roadmap/reference/batches/115.md#batch-115-item-12)。[34](backlog/BL-b34-sessions-acceptance.md)、[35](backlog/BL-b35-acceptance.md) 本人验收另记。
 
 - [product-flow-governance](product-flow-governance/spec.md)：全平台产品与架构系统性审查和优化——覆盖全部功能、入口、设置、交互与公共机制，核功能完整性、流程依赖、AI 效果和检查审查；Onboarding 与服务连接为已暴露案例，全平台覆盖与优化验证后才算专项完成。2026-10-27 首轮静态盘点已完成，具体发现与五批优化顺序见[核查记录](product-flow-governance/audit-2026-10-27.md)；真实路径实操与整改未完成。需求维护/本轮核查 Codex，后续整改统筹待分配。
 
 - [plugin-builder-upgrade](plugin-builder-upgrade/spec.md)：插件创作工作台整体升级；首要解决用户至今未跑通的端到端交付与整体体验，平台同时提供手动／个人助理共用的场景组装能力，保留新能力插件的创作，Alchemist 并为完整落地场景；2026-10-27 需求已整理，尚未实现。需求维护 Codex，实现待分配；与三项场景包／Onboarding 需求独立。
 
+- [content-origins](content-origins/spec.md)：AI 写的内容标明出处、改后撤标、导出干净，并能反查一份资料被哪些内容用过，是第 [123](post-anticorruption-roadmap/reference/batches/123.md) 批第 5 步的设计细节。2026-12-22 [决定 115](post-anticorruption-roadmap/reference/decisions.md#decision-115)本期暂停，方案和样稿留给恢复时用。
+- [memory-redesign](memory-redesign/spec.md)：记忆的需求、现有能力、存储与召回方案总览，是第 [116](post-anticorruption-roadmap/reference/batches/116.md) 批第 2～5 步的设计细节。2026-12-22 用户已定（决定 113），还没有开工。
 - [prologue-memory-strategy](prologue-memory-strategy/spec.md)：以记忆更精准、好用、省 token 为目标；App 自定义分类与读写策略矩阵、Prologue 多策略组合、首期质量闭环及 40 项验收。C0/Q0 已独立交付，Prologue C0 与 S1 已合并。Memory V0 按路线书决定 36 单独成批收口（[#2020](https://github.com/molis-ai/molis-work/pull/2020)）；Memory P1 已随第 31 批落地（有界历史/恢复、Molis 信封 v1 的 `state`/`applies.objects`、通用关联对象、单一写主人）；SDK Export v2/`maxEntries` 分批、显示副本与直接旧 SDK 降写三项边界见 [BL-memory-p1-residuals](backlog/BL-memory-p1-residuals.md)；原验收、历史失败及 BL-1071～BL-1077 的去向见正文。
 - [unified-input-voice](unified-input-voice/spec.md)：平台统一输入组件与本地语音；第 10 批已实现公共组件、首页与助理接入（#1991，2026-11-09 合入 main）；第 11 批 K4 Coding 与 K5「待办」来源随 #2016 合入（2026-11-11），框架页来源按 BL 留待 K6 灵光之前；其余入口与语音待后续批。10-27 已定整体体验归属、插件开放注册与补充／排队／打断操作。
 - [observation-collection](observation-collection/spec.md)：观测和采集层，统一记录全平台获准的用户行为、过程、结果与历史条件，供评测和主动助理共用；2026-10-27 从主动助理需求迁出，需求已整理；第 28 批已接入写入面（[#2059](https://github.com/molis-ai/molis-work/pull/2059)、[#2073](https://github.com/molis-ai/molis-work/pull/2073)），第 29 批接入历史查询与证据读取、用途与跨项目权限、暂停与保留清理、空间占用及「设置 › 工作记录」界面与组件板标本（实物验收见 [BL-work-records-acceptance](backlog/BL-work-records-acceptance.md)），第 30 批接入评测样本留存、独立判定与隔离回放（`horizontal/evaluation`；`observation.db` 现行基线为 v1）。需求维护 Codex；实施沿用 C 轨。
@@ -73,8 +78,8 @@
 - [intelligent-surfaces](intelligent-surfaces/spec.md)：智能呈现与操作层（Intelligent UI）。插件声明对象的字段、形态、操作和允许别人放东西的挂载位；平台的确定组合加上助理在候选内的组合，把插件内容、平台内容、MCP 与 Skill 拼成此刻最合适的展示与操作面，注入插件内、插件之间、对话、项目讨论、首页、Shelf、等你等位置。第一片已随第 15 批 #2017 合入（2026-11-13，`b819373250`）；实际文字、页面授权与项目成员接入已接回，整批验证与本人验收待完成，后续三片仍按路线书推进。
 - [work-mainline](work-mainline/spec.md)：主线。事项是平台的轻量容器（可以只起名字，Goal、待办等可以变成事项），用户把手头的事项按自己的分组和顺序排好，从事项线线头的切换器一下切到某件事，工作台状态、相关对象、助理范围与等你随之切换；插件对象的内容仍归插件。
 - [work-line](work-line/spec.md)：事项线。工作台底部是当前事项的一条线（已办、现在的输入框、接下来），线上的每一项是事件，由插件和助理按同一份登记放上来（待办、日程、Coding 会话、结果、值得跟的交办、建议）；点事件移到中间展开成卡，点和说都能办；后台任务是事件背后的执行，全部任务在输入框上方的后台任务面板里；输入后助理或所选的 Character 先回应、再写明去处，任务的结果回到它；线头切换事项。线只读各插件的登记、任务板、工作记录与呈现声明，不另存。2026-11-12 需求已整理、用户定四项并入路线书 32-3／36-2／37-2／53／58／64；2026-11-14 用户改方向（线是事件登记能力、任务在背后、面板在输入框上方、结果回流，路线书决定 48）；第一片已随第 32 批 #2093 实现（2026-11-16，WLN-01～18、27～40），WLN-19～26 与事项容器仍随 36、37、53。
-- [screen-polish](screen-polish/spec.md)：逐屏打磨第一轮。顶部栏、事项线、首页、助理对话框、Coding 和设置页逐屏的流程、交互、动效与视觉方案，样稿在 [`docs/design/screen-polish/`](../docs/design/screen-polish/README.md)。方案评审中（2026-11-16）：顶部（纸上的页签）、底部（一张纸 · 景深）、首页（项目的第一页）的方向用户已定，其余待定；没有改产品代码，P0 缺陷另在 `fix/screen-polish-p0` 分支上修。
-- [conversation-execution-ui](conversation-execution-ui/spec.md)：Coding 插件与个人助理执行过程中的对话与流式体验端到端优化——单连接 SSE 增量流、自适应帧率平滑吐字与连续 `.mw-fresh` 波浪渐显、恒定 `20px` 状态环原位流转、200 轮长会话零跳变回滚、思考折行与工具过程实时信号，以及 Prologue／Agent Host 流式热路径减负（验收 CUI-01～09）。折叠摘要、材料来源、子任务进展与用量见 [CUI-10～13](conversation-execution-ui/spec.md#run-and-material-acceptance)；2026-11-18 立项并与 `product-experience-polish` 合并排期为路线书[第 91 批（91A）](post-anticorruption-roadmap/reference/batches/91.md)（前置为 35-2、36A、37-2，不等 38～89；决定 54／55）。
+- [screen-polish](screen-polish/spec.md)：逐屏打磨第一轮。顶部栏、事项线、首页、助理对话框、Coding 和设置页逐屏的流程、交互、动效与视觉方案，样稿在 [`docs/design/screen-polish/`](../docs/design/screen-polish/README.md)。历史方案稿（2026-11-16）：顶部（纸上的页签）、底部（一张纸 · 景深）、首页（项目的第一页）方向已定并被后续 `91A`/`91B` 与 `128` 批吸收，待按归档规程核对收口。
+- [conversation-execution-ui](conversation-execution-ui/spec.md)：[第 134 批对话内阅读与资料归属](conversation-execution-ui/spec.md#conversation-134)已立需求，待定样。第 91 批覆盖 Coding 插件与个人助理执行过程中的对话与流式体验端到端优化——单连接 SSE 增量流、自适应帧率平滑吐字与连续 `.mw-fresh` 波浪渐显、恒定 `20px` 状态环原位流转、200 轮长会话零跳变回滚、思考折行与工具过程实时信号，以及 Prologue／Agent Host 流式热路径减负（验收 CUI-01～09）。折叠摘要、材料来源、子任务进展与用量见 [CUI-10～13](conversation-execution-ui/spec.md#run-and-material-acceptance)。91-3 个人助理的回复、过程播报与输入交互见 [CUI-14～19](conversation-execution-ui/spec.md#assistant-signal-checks)。[91-2T](conversation-execution-ui/spec.md#conversation-board) 交付共用对话任务板，91-3 与 91-4 并行接入，按 [CUI-20～23](conversation-execution-ui/spec.md#conversation-board-checks) 各验整屏、操作和跨轮恢复。2026-11-18 立项并与 `product-experience-polish` 合并排期为路线书[第 91 批（91A）](post-anticorruption-roadmap/reference/batches/91.md)（前置为 35-2、36A、37-2，不等 38～89；决定 54／55）。
 - [product-experience-polish](product-experience-polish/spec.md)：全产品界面、空间布局与行为反馈深度打磨及后续开发指引收口——覆盖内置插件、4 个官方集成、生成插件渲染器与入口／账号／市场／侧栏／IM／Artifacts／Sessions 的视觉文案与状态清理、窗格级 `@container` 三档分屏响应与四档居中版心、按钮微交互与 `molisBusy`／宿主 Toast／五态自动保存／轻动效闭环、全套开发指引与插件创作台 Skill 同步更新，以及三层防回归门禁焊死（桌面胶囊已随第 44 批移除。既有验收 UXP-01～19，组件组合、三类表格与图表的新增验收见 [UXP-20～28](product-experience-polish/spec.md#surface-composition-acceptance)）；2026-11-18 与 `conversation-execution-ui` 合并排期为路线书[第 91 批（91A）](post-anticorruption-roadmap/reference/batches/91.md)与[第 91B 批](post-anticorruption-roadmap/reference/batches/91b.md)（不等 38～89；决定 55）。
 - [draft-and-return](draft-and-return/spec.md)：草稿与返回（路线书 12 第三项）。平台共用的「回程」：从哪里进的设置、配好后回到哪里、回来后只接着做依赖新配置的那一步；插件页面用 `host.returns`，普通链接自动得到回到原处，第 13 批⑤是第一个消费者。R0～R4 已实现并随 #1952 合入（2026-11-08，`ad25b414e0`）；DRT-21 的实操与本人验收见 [BL-draft-return-acceptance](backlog/BL-draft-return-acceptance.md)。
 - [font-and-skin-system](font-and-skin-system/spec.md)：字体、皮肤与语言系统；A 段与第 16 批 B/C 已随 #2031 合入（2026-11-11，`206884b447`），D/E（自定义制作、助理外观）归第 71 批；真实模型、胶囊外观与本人验收待，整套未完成。
@@ -82,7 +87,7 @@
 - [subagent-interaction](subagent-interaction/spec.md)：个人助理与 Coding 的子代理固定入口、直接对话和父子动线；明确 Prologue/Molis Work 分工。58 的公共交互组件已随 [#2108](https://github.com/molis-ai/molis-work/pull/2108) 合入（`6359987103`，工程与隔离 frame 证据见 spec §11.7）；助理/Coding 真实双入口与 SAI-01～15 归 59，本人验收待。
 - [ai-development-handbook](ai-development-handbook/spec.md)：内部 AI 能力开发手册；context over control、prompt/Skill/context/tool 分工、基础实现与评测方法，手册正文已写入 `docs/platform/PROLOGUE-AI.md` 第二部分（2026-10-16），存量清理清单已做完。2026-10-18 补充技能包渐进披露、从一次过程生成 Skill、评测循环与作者侧校验，正文 2026-10-19 写入（第 13.2、13.5、16.6、16.7 节），一个技能包在两处各用一次那条等技能包实现；用户验收未做（BL-320）。
 - [ai-input-receipts](ai-input-receipts/spec.md)：输入回执与会话排队；SDK S1–S4 已在 Prologue main，Molis 现用的过渡包带 S1–S3，Molis 接入（阶段 1）进行中。
-- [feed-bounded-reads](feed-bounded-reads/spec.md)：Feed 完整快照改为分页与按需读取；#2026 已合入（2026-11-11，`96a1c70c37`）；#2045 的 FBR-08～11 补修在评审，待验收，不归档。
+- [feed-bounded-reads](feed-bounded-reads/spec.md)：Feed 完整快照改为分页与按需读取；#2026 已合入（2026-11-11，`96a1c70c37`）；#2045 的 FBR-08～11 补修已随 PR 合入，待验收核对。
 - [prologue-adoption](prologue-adoption/spec.md)：Prologue 完整能力采用——原 1–23 项及存储/预算决定，加 TaskBoard 统一协作与零模型外部等待；P1–P4、A0、A1、A2-1、A2-2、A2-3 已合；采用线 2026-10-20 交接，换包 #887 已合，接续见 spec 开头的「交接（2026-10-20）」与 BL-302、BL-306～308；A5 已按 main 重核（2026-11-11，[A5 重核](prologue-adoption/a5-recheck-2026-11.md)）。
 - [context-program](context-program/spec.md)：情境动作完整总纲与分期；三份子需求书已并入本目录：[情境浮条](context-program/context-toolbar.md)、[快速创建](context-program/quick-create.md)、[Side Shelf](context-program/side-shelf.md)。W0 原型已实操；W1、W2（浮条取代底栏、Pages 迁移）已在交接分支 #411 里通过工程用例，未验收。接续入口见第 20 节「远端交接」。
 - [personal-cloud-sync](personal-cloud-sync/spec.md)：联网个人版同步总纲，记录每账号 100 MB、删除保留 30 天的约定；五份子文档（Goals、关联资产、Pages、插件复制、同步基础）已并入本目录，见总纲的「子文档」。
@@ -93,12 +98,17 @@
 - [computer-use](computer-use/spec.md)：个人助理的完整 Computer Use——操作 macOS 桌面应用，过程与结果在侧栏的「电脑」「文件」与对话里交给用户（等真机验收，BL-325）。能力切片已合入，门禁与全量由 CI 证明；二十步、带截图的 Shelf、五类拒绝和同进程 sheet 等真机验收。
 - [capability-pack](capability-pack/spec.md)：能力包——技能、提示词、角色、工具、MCP 的声明与元数据进同一份聚合目录，执行仍走原机制；在技能包之上扩展；2026-11-08 新立，第 09 批已实现（#2015 + 收尾 #2019，2026-11-11）；余项自组包（[BL-kit-user-packs](backlog/BL-kit-user-packs.md)）等见 BACKLOG；CPK-11 的一手验收记录见 [BL-capability-cpk11](backlog/BL-capability-cpk11.md)；用户 11-10 的「视作我通过了」不免除这条记录。
 - [skill-packs](skill-packs/spec.md)：技能包（内容包）与个人助理 / Coding 的装配；只有内容、没有运行时/动作/存储的包可以安装，两边共享一份目录；第 08 批基础能力由 Codex 接续完成并随 #1984 合入，消费方随第 09 批（#2015 + 收尾 #2019，2026-11-11）接入同一目录、按精确版本冻结；SKP-11 随第 42 批（#2107，`4cf1c742e6`，2026-11-17）合入，草稿、已知答案回放、采用、版本恢复与通用技能定制有效，本人验收见 BL-b42-acceptance；SKP-10 的 Coding「自动」档 2026-11-11 审计整改补做（BL-coding-skill-auto 已补做并删除），SKP-09 脚本沙箱记 [BL-skill-scripts-sandbox](backlog/BL-skill-scripts-sandbox.md)；SKP-12 的真实项目/卸载/业务事实与本人验收 2026-11-10 以「视作我通过了」免走验收（未实际走查，11-11 追认范围），本人验收另行跟踪（[BL-skill-packs-acceptance](backlog/BL-skill-packs-acceptance.md)）。
-- [agent-approval](agent-approval/spec.md)：Agent 变更的授权复用与显式人审；有效委托内持续执行，明确启用的人审按人员与版本校验，Coding 可选 AI 代批不计真人票数；第 39 批已交有限委托、Layout B 统一管理页、可信决定回平台、BL-359/360 与共用审查合同（工程/实操/委托代验，见 [验收账](agent-approval/spec.md#batch-39-kickoff)）；CEX-08～10 执行器归第 65-2 批，真实 Home/云端交接待维护窗口。
+- [agent-approval](agent-approval/spec.md)：Agent 变更的授权复用与显式人审；有效委托内持续执行，明确启用的人审按人员与版本校验（AI 代批已按[决定 76](post-anticorruption-roadmap/reference/decisions.md#decision-76)取消）；第 39 批已交有限委托、Layout B 统一管理页、可信决定回平台、BL-359/360 与共用审查合同（工程/实操/委托代验，见 [验收账](agent-approval/spec.md#batch-39-kickoff)）；`CEX-08`～`10` 归第 `65-2` 批，真实 Home/云端交接待维护窗口。
 - [automation-recommender](automation-recommender/spec.md)：项目自动化建议；只读扫描项目，按 hooks/技能包/MCP/子代理/命令各推荐 1–2 个，有证据、可保存、不自动安装；第 39 批已交只读建议、忽略偏好与 Pages 报告（AUT-01～08，见 [证据](automation-recommender/spec.md#第-39-批证据)），第 61 批扩展推荐与采用。
 - [code-modernization](code-modernization/spec.md)：代码现代化工作流；评估 → 地图 → 业务规则 → 计划批准 → 增量改造 → 行为等价证明 → 报告；2026-10-18 新立，尚未实现。
 - [onboarding-coverage](onboarding-coverage/spec.md)：先接通真实文件选择、模型整理、失败恢复与材料进入项目/Coding；再扩场景包、动态引导、全局/项目/任务设置、项目助理团与 AI 交互首页；2026-11-02 补页面帮助与下一步进入引导、复用配置并返回原任务（ONB-47～49）。第 33 批已交 ONB-35～46 的混合材料、大清单、密钥扣留、增量改范围、错误分类、重启接续与 `onboarding.takes`（#2082，`91962f651c`，2026-11-15）；工程与自动化实操已过，本人验收见 [BL-batch33-acceptance](backlog/BL-batch33-acceptance.md)，其余场景与后续批次照旧。F 轨统筹；需求维护：Codex。
 - [prologue-strategies](prologue-strategies/spec.md)：Prologue Context、MCP、Skill、Tool 四份策略合并为一份总纲 + 四份子文档；需求已整理，尚未实施。
-- [post-anticorruption-roadmap](post-anticorruption-roadmap/spec.md)：防腐后的执行目录，01～129（含 36A、44B、44C、63A、91B）、[后续独立批次](post-anticorruption-roadmap/spec.md#later-batches)、服务端批与发行批每项一行；交付详情、需求来源、依赖、轨道、决策、阶段验收及历史分别放在 [reference 分类](post-anticorruption-roadmap/spec.md#reference)。[开发手册](post-anticorruption-roadmap/reference/development-workflow.md)规定每项／每片开工前先讲清具体工作。各批合入证据见批次页，实时认领与分支看[认领板 #1743](https://github.com/molis-ai/molis-work/issues/1743)。
+- [post-anticorruption-roadmap](post-anticorruption-roadmap/spec.md)：防腐后的执行目录，本期 01～129 和 132（含 36A、44B、44C、63A、91B）、[后续独立批次](post-anticorruption-roadmap/spec.md#later-batches)（130 行业规划暂停，131 外部会话、133 助理最大化、134 助理与 Coding 对话内体验单独排期）、服务端批与发行批每项一行；交付详情、需求来源、依赖、轨道、决策、阶段验收及历史分别放在 [reference 分类](post-anticorruption-roadmap/spec.md#reference)。[开发手册](post-anticorruption-roadmap/reference/development-workflow.md)规定每项／每片开工前先讲清具体工作。实时进度运行 `pnpm roadmap:status --all` 或看[自动全景图](https://molis-ai.github.io/molis-work/)（旧认领板 `#1743` 已停用，PR 正文末尾填写 `<!-- delivery ... -->` 回执自动结算）。
+- [agent-text-audit](agent-text-audit/README.md)：Agent 阅读的开发文档精简与可执行化审计台账（`P0`–`P2`、`inventory.jsonl`、`ledger.jsonl` 与交接说明 [HANDOFF.md](agent-text-audit/HANDOFF.md)）。
+- [bl-next-1212](bl-next-1212/spec.md)：2026-12-12 Backlog 独立修复和核账工作单。
+- [bl-next-1214](bl-next-1214/spec.md)：2026-12-14 Backlog 集成与核账工作单（[PR #3202](https://github.com/molis-ai/molis-work/pull/3202)）。
+- [desktop-startup](desktop-startup/spec.md)：桌面首次安装与启动顺序、20 秒就绪等待上限（`S-14`）与默认环境选择工作单。
+- [roadmap-delivery-order](roadmap-delivery-order/spec.md)：需求全景图按交付顺序阅读的静态页面与 PR 回执结算需求。
 
 
 
@@ -108,8 +118,8 @@
 
 - [account-switch-refresh](account-switch-refresh/spec.md)：单活动账号与平台刷新规范；工程、本机与用户桌面候选操作的证据分开记录，当前更新见第 13 节，最终 CI、合并队列及 main 核对以 [PR #1932](https://github.com/molis-ai/molis-work/pull/1932) 实际记录为准。
 - [action-architecture](action-architecture/spec.md)：能力怎样注册、发现、调用、授权（§3「基本合同」）。
-- [plugin-platform-v2](plugin-platform-v2/spec.md)：插件能声明什么、宿主怎么装配、插件之间怎么交换。2026-10-18 补充 Skill Pack、目录元数据、hooks 与 LSP 声明。
-- [molis-work-architecture-reorganization](molis-work-architecture-reorganization/spec.md)：架构与包重组基线。
+- [plugin-platform-v2](archive/plugin-platform-v2/spec.md)：插件能声明什么、宿主怎么装配、插件之间怎么交换。2026-10-18 补充 Skill Pack、目录元数据、hooks 与 LSP 声明。
+- [molis-work-architecture-reorganization](archive/molis-work-architecture-reorganization/spec.md)：架构与包重组基线。
 - [coding-plugin](coding-plugin/spec.md)：Coding 的单一需求来源，下一阶段见 [next-requirements.md](coding-plugin/next-requirements.md)（2026-10-18 补充 LSP 声明、钩子规则、多代理评审、真人批准门、结构化输出、有界迭代与计划页）。
 - [craft-finish](craft-finish/spec.md)记录各轮界面工艺与取舍。当前共享的界面、交互和组件设计统一查[设计指南](../docs/design/DESIGN.md)。
 - [ui-craft-floor](ui-craft-floor/spec.md)：界面工艺底线。
@@ -165,6 +175,7 @@
 
 ## 梳理记录
 
+- 2026-12-14（全仓评审收口 Wave 3-N）：归档 5 份已实现工作单——[bl-five-1212](archive/bl-five-1212/spec.md)（`#3130`）、[login-arrival](archive/login-arrival/spec.md)（`#3141`）、[audit-3047-resolution](archive/audit-3047-resolution/spec.md)（`#3142`）、[desktop-startup-mark](archive/desktop-startup-mark/spec.md)（`#3151`）与 [bl-next-1213](archive/bl-next-1213/spec.md)（`#3178`），并按用户裁定 #3 整目录归档 [architecture-convergence](archive/architecture-convergence/spec.md)（判定为已被取代／部分实现，`ARCV-01..24` 已分批提交，现行包边界与依赖图以 `docs/SSOT-MATRIX.md`、`docs/system/PACKAGE-BOUNDARIES.md` 与 `pnpm boundary:check` 为准）；全仓活文档与待办入链已同步改指 `specs/archive/`。
 - 2026-12-13（全仓审计收口 `P1-29`）：归档 16 份已完成且无外部入链的一次性批次／审查修复工作单——[113-extension-host-sandbox](archive/113-extension-host-sandbox/spec.md)、[113-review-c09](archive/113-review-c09/spec.md)、[audit-followup-dec12](archive/audit-followup-dec12/spec.md)、[batch-113-authorized-work](archive/batch-113-authorized-work/spec.md)、[batch-113-connector-drivers](archive/batch-113-connector-drivers/spec.md)、[batch-113-permission-identity](archive/batch-113-permission-identity/spec.md)、[decision-90-91-import-browser-text](archive/decision-90-91-import-browser-text/spec.md)、[decision-90-91-pr-3018-review](archive/decision-90-91-pr-3018-review/spec.md)、[integrate-audit-dec11](archive/integrate-audit-dec11/spec.md)、[out-tokens](archive/out-tokens/spec.md)、[partition-plugin-pages](archive/partition-plugin-pages/spec.md)、[project-home-dock-choices](archive/project-home-dock-choices/spec.md)、[redundant-code-cleanup](archive/redundant-code-cleanup/spec.md)、[review-fixes-1212](archive/review-fixes-1212/spec.md)、[shelf-subject-extraction](archive/shelf-subject-extraction/spec.md) 与 [structured-handoffs-and-proposals](archive/structured-handoffs-and-proposals/spec.md)；清理已完工僵尸清单 `BL-decision-90-91-codex-sweep`（入 [backlog-removed.md](../docs/backlog-removed.md)）；拆分 `architecture-convergence` 的 `AC-*` 前缀为 `ARCV-*` 消除与 `ai-interaction-experience` 的前缀碰撞；清理现役 `specs/` 全部开发机绝对路径与断链。
 - 2026-12-08（第 113.1 批文档收口）：集中归档 16 份已作废／已完成批次复核 spec——[页面客户端生命周期](archive/page-client-lifecycle/spec.md)（已作废，随 `113-6` 删除 `workbench.pageClient`）、[113-refresh-dataset-risk-cognia-lingguang](archive/113-refresh-dataset-risk-cognia-lingguang/spec.md)、[batch-06-call-cost](archive/batch-06-call-cost/spec.md)、[batch-06-runtime-cost](archive/batch-06-runtime-cost/spec.md)、[batch-06-shared-tools](archive/batch-06-shared-tools/spec.md)、[batch-35-audit-fixes](archive/batch-35-audit-fixes/spec.md)、[batch-36-audit-fixes](archive/batch-36-audit-fixes/spec.md)、[batch-61-audit-fixes](archive/batch-61-audit-fixes/spec.md)、[batch-112-review-fixes](archive/batch-112-review-fixes/spec.md)、[b108-review-remediation](archive/b108-review-remediation/spec.md)、[daily-quality-low-a1](archive/daily-quality-low-a1/spec.md)、[feed-product-version-replay](archive/feed-product-version-replay/spec.md)、[sqlite-driver-switch](archive/sqlite-driver-switch/spec.md)、[main-review-1119](archive/main-review-1119/spec.md)、[ci-conflict-reduction](archive/ci-conflict-reduction/spec.md) 与 [plugin-frame-desktop-load](archive/plugin-frame-desktop-load/spec.md)；同步更新 `specs/` 内全部相对入链并补列 `plugin-uuid-install`。
 - 2026-12-06：[升级后持续可用](archive/upgrade-continuity/spec.md)归档（已作废）。第 113 批 113-8 删除休眠期 Home 升级、连续性与回滚引擎。

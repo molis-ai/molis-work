@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
-import { createWorkbenchUiHost } from "@molis-ai/molis-work-app-workbench";
 import { goalsRenderers, testGoalUi as test } from "./goals-page-mount.js";
-import { GOALS_CONTEXT_UI_CONTRIBUTION_ID, type GoalsContextItem, type GoalsContextView } from "@molis-ai/molis-work-plugin-goals";
+import { type GoalsContextItem, type GoalsContextView } from "@molis-ai/molis-work-plugin-goals";
 import type { GoalRelationRecord } from "@molis-ai/molis-work-plugin-goals/contract";
 import { currentLocale } from "@molis-ai/molis-work-app-local-host";
 import { createGoalStateExplainer } from "@molis-ai/molis-work-plugin-goals";
@@ -25,7 +24,6 @@ const view = (goals: GoalsContextItem[], relations: GoalRelationRecord[] = []): 
   ({ goals, archived_goals: [], trashed_goals: [], snapshot: { relations } });
 
 test("RING-07 HumanReview summary keeps statements and pass conditions without becoming a second completion owner", () => {
-  assert.ok(createWorkbenchUiHost().list().some(x => x.contribution_id === GOALS_CONTEXT_UI_CONTRIBUTION_ID));
   const value = item("criteria");
   value.goal.acceptance_criteria = [
     { goal_id: "criteria", criterion_id: "c1", statement: 'Measured "<x>', decision_method: "measurement", pass_condition: "At least 90", target: { value: 90 }, required_evidence: ["report", "check"] },

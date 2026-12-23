@@ -1,6 +1,7 @@
 /// <reference lib="dom" />
 /// <reference lib="dom.iterable" />
 import type { UiTextTool } from "@molis-ai/molis-work-contracts/platform/ui";
+import { createImeGuard } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { InteractionValues, InteractionPicked, InteractionClientHost, InteractionClient } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 
 
@@ -266,7 +267,7 @@ export function interactionReferences(host: InteractionClientHost, fields: Retur
   };
   const key = (event: KeyboardEvent) => {
     const p = event.target instanceof Element && event.target.matches("[data-ix-ref-query]") && parts(event.target);
-    if (!p || p.list.hidden || event.isComposing) return false;
+    if (!p || p.list.hidden || event.isComposing || event.keyCode === 229 || event.key === "Process") return false;
     const options = [...p.list.children] as HTMLElement[], active = options.findIndex(option => option.ariaSelected === "true"), down = event.key === "ArrowDown";
     if (event.key === "Escape") close(p);
     else if (event.key === "Enter" && options[active]) pick(p, options[active]!);
@@ -288,8 +289,8 @@ export function interactionReferences(host: InteractionClientHost, fields: Retur
 
 /** Turns the card's events into the host's callbacks. Keeps no values: the consumer owns them. */
 export function assembleInteractionClient(fieldsFactory: typeof interactionFields, calendarFactory: typeof interactionCalendar, referencesFactory: typeof interactionReferences,
-  root: HTMLElement, host: InteractionClientHost = {}): InteractionClient {
-  let composing = false;
+  root: HTMLElement, host: InteractionClientHost, tailFactory: typeof createImeGuard): InteractionClient {
+  const tail = tailFactory();
   const fields = fieldsFactory(root);
   const q = <T extends Element = HTMLElement>(scope: ParentNode, selector: string) => scope.querySelector<T>(selector);
   const all = <T extends Element = HTMLElement>(scope: ParentNode, selector: string) => [...scope.querySelectorAll<T>(selector)];
@@ -339,15 +340,16 @@ export function assembleInteractionClient(fieldsFactory: typeof interactionField
     const input = typed(event.target);
     if (!input) return;
     fields.refreshWeekday(input.closest<HTMLElement>("[data-ix-date]"));
-    if (!composing) report(input);
+    if (!tail.active()) report(input);
   };
   const onCompositionEnd = (event: Event) => {
-    composing = false;
+    tail.ended(event.timeStamp);
     const input = typed(event.target);
     if (input) report(input);
   };
   const onKeyDown = (event: Event) => {
     const key = event as KeyboardEvent, target = key.target instanceof HTMLElement ? key.target : null;
+    if (target?.matches("[data-ix-ref-query]") && tail.isActive(key)) return;
     if (calendar.key(key) || references.key(key) || !target) return;
     const radio = target.closest<HTMLButtonElement>("[role=radio]");
     if (radio && ["ArrowDown", "ArrowRight", "ArrowUp", "ArrowLeft", "Home", "End"].includes(key.key)) {
@@ -363,7 +365,7 @@ export function assembleInteractionClient(fieldsFactory: typeof interactionField
     }
     const form = target.closest<HTMLFormElement>("[data-ix-form]");
     // keyCode 229 is the Enter that confirms an input-method candidate in WebKit, where isComposing is already false.
-    if (key.key !== "Enter" || key.isComposing || key.keyCode === 229 || composing || !form) return;
+    if (key.key !== "Enter" || tail.isActive(key) || !form) return;
     if (key.metaKey || key.ctrlKey) { key.preventDefault(); host.onSubmit?.(); return; }
     // Plain Enter in a single-line field moves on instead of answering early.
     if (target instanceof HTMLInputElement) {
@@ -379,20 +381,21 @@ export function assembleInteractionClient(fieldsFactory: typeof interactionField
     event.preventDefault();
     host.onSubmit?.();
   };
-  const onFocusOut = (event: Event) => { calendar.focusOut((event as FocusEvent).relatedTarget); references.focusOut(event.target, (event as FocusEvent).relatedTarget); };
+  const onFocusOut = (event: Event) => { tail.reset(); calendar.focusOut((event as FocusEvent).relatedTarget); references.focusOut(event.target, (event as FocusEvent).relatedTarget); };
   const listeners: Array<[string, (event: Event) => void]> = [
-    ["click", onClick], ["input", onInput], ["compositionstart", () => { composing = true; }], ["compositionend", onCompositionEnd],
+    ["click", onClick], ["input", onInput], ["compositionstart", () => { tail.start(); }], ["compositionend", onCompositionEnd],
     ["keydown", onKeyDown], ["submit", onSubmit], ["focusout", onFocusOut],
   ];
   for (const [name, listener] of listeners) root.addEventListener(name, listener);
   all(root, "[role=radiogroup]").forEach(fields.roving);
   return {
-    get composing() { return composing; },
+    get composing() { return tail.active(); },
     read: fields.read,
-    write: values => fields.write(values, composing),
+    write: values => fields.write(values, tail.active()),
     showErrors: fields.showErrors,
     focusField: fields.focusField,
     destroy() {
+      tail.reset();
       calendar.close();
       references.stop();
       for (const [name, listener] of listeners) root.removeEventListener(name, listener);
@@ -401,11 +404,11 @@ export function assembleInteractionClient(fieldsFactory: typeof interactionField
 }
 /** What a TypeScript consumer calls. */
 export const createInteractionClient = (root: HTMLElement, host: InteractionClientHost = {}): InteractionClient =>
-  assembleInteractionClient(interactionFields, interactionCalendar, interactionReferences, root, host);
+  assembleInteractionClient(interactionFields, interactionCalendar, interactionReferences, root, host, createImeGuard);
 /** The same client as a script expression, for a browser factory that cannot import: `(…)(root, host)`. */
-export const INTERACTION_CLIENT_SCRIPT = `((fields, calendar, refs, assemble) => (root, host) => assemble(fields, calendar, refs, root, host))(${interactionFields.toString()}, ${interactionCalendar.toString()}, ${interactionReferences.toString()}, ${assembleInteractionClient.toString()})`;
+export const INTERACTION_CLIENT_SCRIPT = `((fields, calendar, refs, assemble, tail) => (root, host) => assemble(fields, calendar, refs, root, host, tail))(${interactionFields.toString()}, ${interactionCalendar.toString()}, ${interactionReferences.toString()}, ${assembleInteractionClient.toString()}, ${createImeGuard.toString()})`;
 /**
  * The same client without the calendar popover (about a third of the script), for a page whose cards draw no calendar:
  * a date is typed, its weekday still shows. A page takes the full script in the change that opens a calendar on it.
  */
-export const INTERACTION_CLIENT_SCRIPT_TYPED_DATES = `((fields, refs, assemble) => (root, host) => assemble(fields, () => ({ click: () => false, key: () => false, focusOut() {}, close() {} }), refs, root, host))(${interactionFields.toString()}, ${interactionReferences.toString()}, ${assembleInteractionClient.toString()})`;
+export const INTERACTION_CLIENT_SCRIPT_TYPED_DATES = `((fields, refs, assemble, tail) => (root, host) => assemble(fields, () => ({ click: () => false, key: () => false, focusOut() {}, close() {} }), refs, root, host, tail))(${interactionFields.toString()}, ${interactionReferences.toString()}, ${assembleInteractionClient.toString()}, ${createImeGuard.toString()})`;

@@ -1,10 +1,7 @@
 import type { PluginWorkbenchRegistration, PluginRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
-import { imagesManifest, imagesUiContribution, IMAGES_STYLES, IMAGES_CLIENT_FACTORY_SCRIPT, createImagesPlugin } from "./index.js";
+import { imagesManifest, imagesUiContribution, IMAGES_STYLES, createImagesPlugin } from "./index.js";
 
-/**
- * This plugin's entry in the built-in catalog (W5-02). `node scripts/generate-plugin-registry.mjs` lists it in
- * apps/workbench/src/builtin-plugins.ts; change the entry here, then regenerate.
- */
+/** Build input for this package. The application loads its installed files. */
 export const registration: PluginRegistration = {
   manifest: imagesManifest,
   create: createImagesPlugin,
@@ -17,5 +14,5 @@ export const workbench: PluginWorkbenchRegistration = {
   order: 2,
   contributions: [imagesUiContribution],
   stylesheet: IMAGES_STYLES,
-  clientFactory: IMAGES_CLIENT_FACTORY_SCRIPT,
+  clientFactory: new URL("./client.mjs", import.meta.url),
 };
